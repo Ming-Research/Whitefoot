@@ -281,6 +281,15 @@ def HostSelections (caller callee : List RowEntry) {R : Reader} (w : Witness R) 
         actual.params.findIdx? (·.name == x) = some k →
         (x, []) ∈ actual.entriesOf .writes → BareWrite callee x
 
+theorem HostSelections.operands {caller callee : List RowEntry} {R : Reader} {w : Witness R} {src : SourceProgram}
+    {m : Machine SourcePt} {g : Frame SourcePt} {store : Store} {fn : String} {i : Nat} {site : CallSite}
+    {sig : EntrySig (R.setting src)} {params : List (RootEntry (R.setting src).toRelSetting)}
+    (h : HostSelections caller callee w src m g store fn i site sig params) :
+    HostOperands w src m g store fn i site sig params := by
+  intro k x ty rty u param refers at_ ref
+  obtain ⟨paths, path, l, ts, arg, mem, resolved, targets, holds, _⟩ := h k x ty rty u param refers at_ ref
+  exact ⟨paths, path, l, ts, arg, mem, resolved, targets, holds⟩
+
 /-- Keep the path and the physical write together. The formal used by
 the symbolic target must still be identified with this location's root. -/
 def HostWrittenArgument {R : Reader} (w : Witness R) (src : SourceProgram)

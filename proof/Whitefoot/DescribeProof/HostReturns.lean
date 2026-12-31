@@ -12,10 +12,8 @@ The callee edge, the row that called and the production identify one call. The
 theorem below puts together its parameter writes, its result and the way
 on from it. It takes no conclusion about calls that ran a body or were joined.
 
-Four facts are not proved here and are its hypotheses:
+Three facts are not proved here and are its hypotheses:
 
-- `HostReading`: chapters 7 and 9 and the caller's state read one declaration
-  of the host function, and one list of operands at the calling machine.
 - `HostOperandsOrdered`: each reference parameter is given the reference the
   last event of the row resolves at the same index.
 - `HostNamesStart`: the names the arguments start with hold what was saved.
@@ -31,45 +29,6 @@ namespace Kernel.DescribeProof.HostCalls
 open CallProof PrefixInduction StateProof StateProof.CallWrites
 open _root_.Kernel.DescribeProof.EntryArguments ReferentVersions
 open _root_.Kernel.DescribeProof.Formed (walkLeaves)
-
-/-- The declaration a call of a host function names, as the caller's state, the
-trusted base and the body chapter 7 gives the function have it. `index` is
-the body the last event of the row names, so no activation is needed. -/
-def HostDeclared {R : Reader} (w : Witness R) (src : SourceProgram) : Prop :=
-  ∀ caller offset target, (R.params src).target caller offset = some target →
-    ∀ host names, target.kind = .host host names false →
-    ∀ sig ty written, R.declaration src target.name = some (sig, ty, written) →
-    ∀ d, (R.stateParams src).declared target.name = some d →
-      ParameterClausesAgree sig d ∧
-      ∀ index cb, w.views.name index = target.name → (R.bodies src)[index]? = some cb →
-        HostReferenceParameters w src index cb sig
-
-/-- The counterpart of `SuppliedEvaluation` for a call of the host: at the
-machine that makes the call, the boundary chapter 9 has of the function lists
-what the declaration reads and writes, and the paths of the call's site lead
-to the operands. The host's answer and later machines have no part in it. -/
-def HostInterpreted {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env) (start : EntryStart)
-    (received : start.Formed) : Prop :=
-  letI := R.bodyTypes src
-  ∀ made s strand g, NoneTaken made → RunningFrame (R.started src start received) env made s strand g →
-    ∀ store events host args waits dest writes next,
-      execRow strand.reach (Code.rowAt (R.code src) g.point g.act) made.store [] =
-        .ok store events (.host host args waits dest writes next) →
-    ∀ sig ty written, R.declaration src host = some (sig, ty, written) →
-    ∀ fn i f b site, AtNode (R.functions src) (w.realization src) g.point fn i f b →
-      (b.node i).callSite? = some site → site.callee = host →
-    ∀ actual, boundaryOf (R.functions src) host = some actual →
-    ∀ caller callee params, HostSelections caller callee w src made g store fn i site sig params →
-      Captures sig made.store params →
-      ∃ (tyOf : R.BodyTy → (R.setting src).Ty) (o : OverlapAt R.BodyTy), o.tc = R.cells src ∧
-        SuppliedRegions sig tyOf actual o ∧
-        Interpreted (w.realization src) made g fn i site actual sig tyOf o params
-
-/-- What the reading of a program gives of the host functions its calls name. -/
-structure HostReading {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env) (start : EntryStart)
-    (received : start.Formed) : Prop where
-  declared : HostDeclared w src
-  interpreted : RaceFreeRuns (R.started src start received) env → HostInterpreted w src env start received
 
 /-- The references the call's arguments stand for, in the order of the
 parameters, are those chapter 7 resolves at the last event of the same row.
@@ -130,7 +89,7 @@ theorem host_body_named (h : DescribePremises w permits src env start received)
     q before info after into, callee⟩
 
 /-- A call of the host is what `HostCallDescribed` says at each machine of an
-execution, given the four hypotheses for the program and the execution. The
+execution, given the three hypotheses for the execution. The
 version of a parameter's referent comes from the caller's own run. -/
 theorem host_call_described (h : DescribePremises w permits src env start received)
     (covered : StepStaysCovered) (accepted : AcceptedCodeFormed)
@@ -144,7 +103,6 @@ theorem host_call_described (h : DescribePremises w permits src env start receiv
     (versions : ∀ s act made earlier g strand store events fn args waits dest writes next,
       CallRow R src prior s act made earlier g strand store events (.host fn args waits dest writes next) →
         HostVersionInputs w src made earlier s g)
-    (reading : HostReading w src env start received)
     (ordered : HostOperandsOrdered w src env start received prior)
     (names : HostNamesStart R src prior) (roots : HostRootsMatch w src prior) :
     HostCallDescribed R src env start m prior := by
@@ -157,7 +115,7 @@ theorem host_call_described (h : DescribePremises w permits src env start receiv
   obtain ⟨five, offset, target, listed, sig, ty, written, d, found, kind, _, name, callee, declared, symbolic, agree,
     contract, ctx, type⟩ := host_declaration h row landed here at_
   obtain ⟨clauses, parameters⟩ :=
-    reading.declared g.point.fn offset target found fn listed kind sig ty written declared d symbolic
+    h.hostRead.declared g.point.fn offset target found fn listed kind sig ty written declared d symbolic
   have before := soFar_before so row.before
   have reach := newest_reached before.execution
   refine written_delivery h covered free so known accepted writesBack apart reads ready arrives row at_ given dst here
@@ -168,13 +126,17 @@ theorem host_call_described (h : DescribePremises w permits src env start receiv
     obtain ⟨calleeName, body⟩ := host_body_named h r run hc at_.into
     exact ⟨parameters hc.f hc.cb (calleeName.symm.trans callee) body,
       ordered r run _ _ _ _ _ _ _ _ row ctl hc _ _ _ _ _ _ _ _ at_ given⟩
-  · intro params _ callerRow calleeRow fn' i f' b site node call selections named actual lookup _ captures
+  · intro params args_ callerRow calleeRow fn' i f' b site node call selections named actual lookup _ captures
     obtain ⟨alive, st', at', _, pending, mode, rest⟩ := row.ready
     obtain rfl := Option.some.inj (row.running.symm.trans at')
     rw [← name] at declared lookup named
-    obtain ⟨tyOf, o, cells, regions, operands⟩ := reading.interpreted free made s strand g before.inOrder
+    obtain ⟨⟨_, _, _, ret⟩, owned, _⟩ := args_
+    have good := EntryRows.owed_formed h.accepts
+      (InPlaceCalls.continuation_given h.accepts h.reads at_.into five).2 at_.state
+    have order := parameter_modes agree.formed (by rw [ctx]; exact agree.types) good ret
+    obtain ⟨tyOf, o, cells, regions, operands⟩ := h.hostRead.interpreted free made s strand g before.inOrder
       ⟨reach, alive, row.running, pending, mode, rest⟩ store events fn args waits dest writes next row.row
-      sig ty written declared fn' i f' b site node call named actual lookup callerRow calleeRow params selections captures
+      sig ty written declared fn' i f' b site node call named actual lookup params order owned selections.operands captures
     refine ⟨tyOf, o, ?_, regions, operands⟩
     rw [cells]
     exact CountRows.cells_lawful ((h.runsAt free reach).owned).1
@@ -186,14 +148,14 @@ theorem host_call_described (h : DescribePremises w permits src env start receiv
     · exact roots _ _ _ _ _ _ _ _ _ _ _ _ _ _ row _ _ _ _ _ _ _ _ at_ given params args_
 
 /-- The host half of the calls that enter no body, from the statements that
-other proofs own and the four hypotheses above. The versions are those of the
+other proofs own and the three hypotheses above. The versions are those of the
 caller where it makes the call. -/
 theorem hostCallsDescribed_of (referents : ReferentsTyped)
     (entries : LoopsPassTheirEntry) (headers : LoopHeadersUnderCuts) (calls : CallWritesUnderCuts)
     (ended : EndedStayEnded) (filled : WrittenReferentsThere)
     (given : ∀ (R : Reader) (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env)
       (start : EntryStart) (received : start.Formed), DescribePremises w permits src env start received →
-        RaceFreeRuns (R.started src start received) env → HostReading w src env start received ∧
+        RaceFreeRuns (R.started src start received) env →
         ∀ (m : Machine SourcePt) (prior : List (Machine SourcePt)),
           DescribedSoFar (R := R) src env start received m prior →
             HostOperandsOrdered w src env start received prior ∧ HostNamesStart R src prior ∧
@@ -201,8 +163,7 @@ theorem hostCallsDescribed_of (referents : ReferentsTyped)
     HostCallsDescribed := by
   intro _ back led reach writes covered formed typed others rows ways references reads R w permits src env start
     received h free m prior so
-  obtain ⟨reading, each⟩ := given R w permits src env start received h free
-  obtain ⟨ordered, names, roots⟩ := each m prior so
+  obtain ⟨ordered, names, roots⟩ := given R w permits src env start received h free m prior so
   exact host_call_described h covered formed free so (codeKnown covered formed startedCallsPrecede h.static)
     (fun p q e eacts acts info est st T => headerPartsFollow formed R src h.accepts h.reads h.laws q e p eacts acts info est st T)
     (back writes covered formed typed others rows ways references reads R w permits src env start received h free m
@@ -212,6 +173,6 @@ theorem hostCallsDescribed_of (referents : ReferentsTyped)
     (references covered formed ways)
     (fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ row => host_version_inputs covered typed ways references referents entries
       headers calls ended filled h free so row)
-    reading ordered names roots
+    ordered names roots
 
 end Kernel.DescribeProof.HostCalls

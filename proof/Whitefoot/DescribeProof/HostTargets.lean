@@ -72,16 +72,6 @@ theorem host_captures {R : Reader} {w : Witness R} {permits : HostPermits} {src 
     | ref | range => exact ⟨_, rfl⟩
   exact ⟨e, y, q, FormsProof.lookup_named (List.nodup_cons.mp ret.2.1).2 he, rfl, cap, sel⟩
 
-/-- Static correspondence for the body and signature selected by one
-host lookup. The update operand counts towards the parameter index. The kind
-recorded for a parameter says whether it takes a range, and of what. -/
-def HostReferenceParameters {R : Reader} (w : Witness R) (src : SourceProgram)
-    (index : Nat) (cb : Body R.BodyTy) (sig : EntrySig (R.setting src)) : Prop :=
-  ∀ (k : Nat) x ty rty, sig.params[k]? = some (x, ty, true) →
-    (R.setting src).referent ty = some rty → ∃ t, cb.params[k]? = some (x, t, BindMode.ref) ∧
-      R.ownType src rty = some t ∧
-        w.types.runs index x = (sig.ranges.lookup x).map fun _ => ((R.setting src).entryElement rty).isSome
-
 /-- The kind recorded for a reference parameter is that of the operand the
 last event resolves at its index, an empty range's included. -/
 theorem host_kind_at_row {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
