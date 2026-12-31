@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        side: [main, fixed]
+        side: [fixed]
     steps:
       - uses: actions/checkout@v7
       - name: Set up the host toolchain
