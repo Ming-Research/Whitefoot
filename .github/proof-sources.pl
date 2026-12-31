@@ -206,13 +206,17 @@
 #   modules     `rebuild`, the modules to make by CI's choice, of `total`. It counts
 #               all that import a changed or unfinished module. Lake makes fewer
 #               where a module it makes again comes out as it was or does not
-#               compile, so read it, and every number of seconds, as the most
-#               this choice can take. The real build may be far smaller.
-#   uncounted   how many more may be made at most, because a file that
-#               proof/fixture-inputs lists differs from that of a commit in the
-#               searched history with the start's tree. CI's choice compares only
-#               proof/ and does not know these readers. A build of the same tree
-#               from a commit outside that history cannot be excluded.
+#               compile, so the real build may be far smaller. Read `rebuild`
+#               with `uncounted` as the most there is to make. The seconds are
+#               those of `rebuild` alone.
+#   uncounted   how many more may be made at most, which CI's choice does not
+#               know, for two reasons. A file that proof/fixture-inputs lists
+#               differs from that of a commit in the searched history with the
+#               start's tree, so its readers and what imports them are made; a
+#               build of the same tree from a commit outside that history cannot
+#               be excluded. And where a module of the shared library is made, so
+#               is every module outside it that imports any of the library, as it
+#               loads the library's compiled code.
 #   work_seconds         the last times of the modules to make, added up. This is
 #                        work of a processor and not how long the check takes.
 #   chain_seconds        the longest chain of imports among them
@@ -227,7 +231,8 @@
 #                                      said at `modules`
 #               `failed_build_without_roots`  the key does not name what the build
 #                                      left, so more may be made than `rebuild`
-#               `fixture_inputs`       see `uncounted`
+#               `fixture_inputs`       `uncounted` holds readers of changed files
+#               `shared_library`       `uncounted` holds modules that load the library
 #               `order_by_module_count`  no times, so the candidates' order may
 #                                      differ from CI's
 #               `median_times`         a module has no time and takes the median
@@ -1673,9 +1678,19 @@ sub answer {
     $answer->{start} = { map { $_ => $answer->{candidates}[0]{$_} } qw(key tree commit build) } if $start;
     $answer->{modules} = { rebuild => scalar(keys %$rebuilt), total => scalar(keys %sha) };
     my %readers = $start ? input_readers($text->{'proof/fixture-inputs'} // '', $commit, $searched, $start->{tree}) : ();
-    $answer->{uncounted} = grep { !$rebuilt->{$_} } keys %readers;
+    delete @readers{ keys %$rebuilt };
+    # A module outside the precompiled library that imports some of it loads the
+    # whole library, and Lake makes it again with any change of the library.
+    my %library = library();
+    my %loading;
+    if (grep { $library{$_} } keys %$rebuilt, keys %readers) {
+        %loading = with_importers(keys %library);
+        delete @loading{ keys %library, keys %$rebuilt, keys %readers };
+    }
+    $answer->{uncounted} = keys(%readers) + keys %loading;
     push @$uncertain, 'importers_may_stay' if %$rebuilt;
-    push @$uncertain, 'fixture_inputs' if $answer->{uncounted};
+    push @$uncertain, 'fixture_inputs' if %readers;
+    push @$uncertain, 'shared_library' if %loading;
     my $known = grep { exists $interval{$_} } keys %$rebuilt;
     push @$uncertain, 'median_times' if %interval && $known < keys %$rebuilt;
     $answer->{timings} = { key => %interval ? $timings->{key} : undef, ci_key => $ci_key, known => $known };

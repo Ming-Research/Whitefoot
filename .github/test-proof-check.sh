@@ -1685,6 +1685,22 @@ print(hashlib.sha256(b"".join(hashlib.sha256(open(p, "rb").read()).digest() for 
     commit module
     inputs_request "$built"
     expect_answer 'a module that another reads and does not import' '.modules.rebuild == 1 and .uncounted == 1'
+    # A program that imports one module of the library is made again with any other.
+    printf 'import Far\nimport Solo\n' > proof/Whitefoot.lean
+    echo 'import Far' > proof/Program.lean
+    commit program
+    built=$(git rev-parse HEAD:proof)
+    echo '-- changed again' >> proof/Solo.lean
+    commit library
+    inputs_request "$built"
+    expect_answer 'a program outside a changed library' '.modules.rebuild == 2 and .uncounted == 2 and (.uncertain | contains(["fixture_inputs", "shared_library"]))'
+    built=$(git rev-parse HEAD:proof)
+    echo '-- changed' >> proof/Program.lean
+    commit alone
+    inputs_request "$built"
+    expect_answer 'a program changed alone' '.modules.rebuild == 1 and .uncounted == 0 and (.uncertain | index("shared_library")) == null'
+    git reset -q --hard HEAD~3
+    built=$(git rev-parse HEAD~1:proof)
     [ ! -e "$work/ran" ] || fail 'the estimate ran a script of the commit'
     [ -z "$(git status --porcelain)" ] || fail "the estimate wrote $(git status --porcelain)"
     # Two modules that import each other: no estimate in seconds.
