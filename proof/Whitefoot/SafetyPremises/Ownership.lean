@@ -109,6 +109,9 @@ structure OrderedOrigins (m : Machine SourcePt) : Prop where
   node's next (`RowsAttemptTheirNode`). `RealizesProgram` says so of the rows
   that complete (`attempts_of_realized`) and nothing of a stuck one. The
   construct table's rows owe it as they owe `realizes` (part L2, #1225).
+- `keys`: the ordered key captures of the body reading and their ranges at
+  each reached prefix agree with the source operands, including empty ranges
+  (part L2, #1225). The separate event proof types each answer.
 - `borrows`: each direct borrow a row has evaluated among a call's or an
   update's arguments, or holds in the first row of a part move, is the one its
   node has at that position, counted from the last argument
@@ -183,6 +186,9 @@ structure OwnershipPremises : Prop where
   constants : constantsHeld (R.cells src) (R.bodies src)
     (Machine.start (R.started src start received) : Machine SourcePt).store = true
   attempts : RaceFreeRuns (R.started src start received) env → RowsAttemptTheirNode (w.realized src env start received)
+  keys : RaceFreeRuns (R.started src start received) env →
+    KeysFollowTheirNode (R.started src start received) env (R.cells src) (R.answers src) (R.bodies src)
+      w.nodeOf w.types w.ownVal w.keyOrigins
   borrows : RaceFreeRuns (R.started src start received) env →
     BorrowsFollowTheirNode src (w.realized src env start received)
   headers : RaceFreeRuns (R.started src start received) env → HeadersMatchTheirStatements (w.realized src env start received)
