@@ -380,7 +380,8 @@ Hosted Lean checks choose the least rebuild from history, else main, using forma
 - rejected: an agent proposed both deleting superseded builds and keeping no passed fast one; the architect rejected it for the owner, because it loses passed builds too, for fewer saves (data: `research/investigations/lean-cache-size/README.md`).
 
 ### decision wide-lean-checks-build-on-eight-machines
-A formal Lean check estimated at 300 s or more builds on eight machines; a last job judges it unless Lean rejects a part in an engine run; a smaller or a waiting work's early check uses one.
+A formal Lean check estimated at 300 s or more builds on eight machines; a last job judges it unless Lean rejects a part in an engine run; a smaller one uses one.
+- replaced: Building a waiting work's early check on one machine was on main; the overseer changed it for the owner, because a wide one took 61 minutes, and 500 machines now leave room for the parts.
 - replaced: Building every formal Lean check on one machine was on main; the architect changed it for the owner, because a whole check is estimated at about 690 s on eight machines against 1,120 s (data: `research/investigations/test-economy/lean-split-build.md`).
 - rejected: an agent proposed a machine of their own for the test fixtures; the architect rejected it for the owner, because it still builds 82% to 90% of the work, 850 s against 960 s undivided (data: `research/investigations/test-economy/lean-split-build.md`).
 - rejected: an agent proposed four machines; the architect rejected it for the owner, because the whole check is estimated at about 810 s against 690 s on eight, with the same parts to maintain (data: `research/investigations/test-economy/lean-split-build.md`).

@@ -68,6 +68,8 @@ import Fixtures.CallViews
 import Fixtures.CallReadings
 import Fixtures.ComparedCalls
 import Fixtures.BoundAppend
+import Fixtures.AppendReading
+import Fixtures.SuppliedRows
 import Fixtures.CheckedWindow
 import Fixtures.EntryRanges
 import Fixtures.EntryPositions
@@ -695,6 +697,8 @@ import Fixtures.RootKeys
 import Fixtures.FormationCuts
 import Fixtures.SourceWaits
 import Fixtures.SelectionCuts
+import Fixtures.MemberJudgments
+import Fixtures.MemberSelection
 import Fixtures.ActualPlaces
 import Fixtures.LocalRanges
 import Fixtures.ReadRegions
