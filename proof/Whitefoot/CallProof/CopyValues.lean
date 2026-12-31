@@ -102,7 +102,7 @@ theorem args_of {args : List (String × Held)}
   have plain : (!a.1.startsWith copyPrefix) = true := List.all_eq_true.mp h a mem
   refine .inl ?_
   cases reserved : a.1.startsWith copyPrefix with
-  | false => rfl
+  | false => exact reserved
   | true =>
     rw [reserved] at plain
     cases plain
@@ -542,7 +542,7 @@ theorem start : Good (Machine.start c : Machine P) := by
   obtain ⟨p, hp⟩ := List.exists_mem_of_ne_nil _ ne
   obtain ⟨x, eq, _⟩ := Machine.start_selects (EntryStart.mem_of_lookup found) hp
   obtain ⟨a, i, member, eq'⟩ := copy
-  exact member ((congrArg Prod.fst (Root.binding.inj (eq'.symm.trans eq)).1).symm.trans (EntryStart.act_fst _))
+  exact member ((congrArg Prod.fst (Root.binding.inj (eq'.symm.trans eq)).1).trans (EntryStart.act_fst _))
 
 /-- At every machine an execution passes through no copy holds a reference. -/
 theorem free {z : Machine P} (names : CopiesUnnamedIn c env z) (stays : RowsStayLocalIn c env z)
@@ -593,7 +593,8 @@ theorem free {z : Machine P} (names : CopiesUnnamedIn c env z) (stays : RowsStay
     simp only [stepBy, next] at step
     split at step
     · cases step
-      exact own given refs.plain refs.result refs.host next hm
+      have good : Good n' := own given refs.plain refs.result refs.host next hm
+      exact good
     · cases step
 
 end CopyValues
