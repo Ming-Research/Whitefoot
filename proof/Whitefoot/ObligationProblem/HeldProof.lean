@@ -447,6 +447,40 @@ theorem runReferent_held (hm : ModelsUnder σ st f v) (hsrc : FrameSources σ st
     rw [hh] at h5
     exact ⟨e, b, es, ks, h1, h2, h3, hh, h5.2.2.2.1⟩
 
+/-- A read that begins where an available one does is available, where a range
+admits it. -/
+theorem available_along (laws : StateLaws σ) {b u : ReadUse} (hroot : b.root = u.root)
+    (hsel : b.selection = u.selection) (hent : entersRun u.term = true) (h : b.available σ f) : u.available σ f := by
+  unfold ReadUse.available at h ⊢
+  rw [hroot, hsel] at h
+  cases hs : u.selection with
+  | none =>
+    rw [hs] at h
+    exact h
+  | some a =>
+    rw [hs] at h
+    obtain ⟨e, ty, w, h1, h2, h3, h4, h5, _⟩ := h
+    have steps : ∀ g : RelFrame σ.toRelSetting, ∀ s ∈ u.term.observation (fun i =>
+        ((evalInt σ.toRelSetting g i).map ObservationStep.index).getD .missing), TermStep s = true :=
+      fun g => Frozen.obs_steps _ (fun i => by
+        show TermStep (((evalInt σ.toRelSetting g i).map ObservationStep.index).getD .missing) = true
+        cases evalInt σ.toRelSetting g i <;> rfl) u.term
+    refine ⟨e, ty, w, h1, h2, h3, h4, h5, ?_⟩
+    cases hh : e.held with
+    | owned _ =>
+      rw [hh] at h5
+      exact h5.elim
+    | ref p ks =>
+      rw [hh] at h5
+      exact underBinders_all (fun g => read_typed laws _ (steps g) [] ty (some w)
+        (fun x hx => by cases hx; exact typedHeld_typed h5) rfl) _ _
+    | range b es ks =>
+      rw [hh] at h4 h5
+      cases h4
+      exact underBinders_all (fun g => run_typed laws h5.2.2.1 _ (steps g) (enters_start (fun i => by
+        show RunStart [((evalInt σ.toRelSetting g i).map ObservationStep.index).getD .missing]
+        cases evalInt σ.toRelSetting g i <;> trivial) u.term hent)) _ _
+
 /-- A sourced read is available, and its reference points where the state
 records. -/
 theorem sourced_ok (laws : StateLaws σ) (hm : ModelsUnder σ st f v) (hsrc : FrameSources σ st v f us) {u : ReadUse}
@@ -454,11 +488,17 @@ theorem sourced_ok (laws : StateLaws σ) (hm : ModelsUnder σ st f v) (hsrc : Fr
   refine ⟨hsrc.1, fun u' hu' => ?_⟩
   rw [List.mem_singleton.1 hu']
   unfold sourced at h
-  rw [Bool.or_eq_true] at h
-  rcases h with h | h
+  rw [Bool.or_eq_true, Bool.or_eq_true] at h
+  rcases h with (h | h) | h
   · obtain ⟨b, hb, hs⟩ := List.any_eq_true.1 h
     rw [readUse_same_eq u b hs]
     exact hsrc.2 b hb
+  · rw [Bool.and_eq_true] at h
+    obtain ⟨b, hb, hs⟩ := List.any_eq_true.1 h.2
+    rw [Bool.and_eq_true, beq_iff_eq, beq_iff_eq] at hs
+    obtain ⟨hav, hsel⟩ := hsrc.2 b hb
+    rw [hs.1, hs.2] at hsel
+    exact ⟨available_along laws hs.1 hs.2 h.1 hav, hsel⟩
   · split at h
     · next a hsel =>
       have leads : ∃ run ty, heldReferent run st us u.root a = some ty ∧ (run = true → entersRun u.term = true) := by
@@ -1052,23 +1092,24 @@ theorem heldMeasures_true (laws : StateLaws σ) (hm : ModelsUnder σ st f v) (hs
       (closure_valued (visit := heldMeasureVisit σ base) (fun _ => True)
         (fun _ _ _ _ _ _ => trivial) _ _ _ _ walk (fun _ _ => trivial) item mem).1
 
+theorem heldFacts_each (laws : StateLaws σ) (hm : ModelsUnder σ st f v) (hsrc : FrameSources σ st v f us)
+    {ask : List Stated → Stated → Bool} (hask : AskSound f ask) {bs : List Binder} {gs : List Rel}
+    (hbs : eachTuple σ.toRelSetting (fun _ => True) f bs) : ∀ ts : List Term, InScope f bs gs fun g =>
+      ∀ r ∈ ts.flatMap (heldFacts st us ask bs gs), evalRel σ.toRelSetting g r = some true
+  | [] => InScope.of_all hbs fun g r hr => by simp at hr
+  | t :: ts => by
+    refine ((heldFacts_true laws hm hsrc hask hbs t).and (heldFacts_each laws hm hsrc hask hbs ts)).mono fun g hg r hr => ?_
+    rw [List.flatMap_cons] at hr
+    exact (List.mem_append.1 hr).elim (hg.1 r) (hg.2 r)
+
 theorem heldOf_owed (laws : StateLaws σ) (hm : ModelsUnder σ st f v) (hsrc : FrameSources σ st v f us)
     {ask : List Stated → Stated → Bool} (hask : AskSound f ask) {bs : List Binder} {gs : List Rel}
     (hbs : eachTuple σ.toRelSetting (fun _ => True) f bs) (reads : List ReadUse) :
     ∀ s ∈ heldOf st us ask bs gs reads, StatedOwed σ.toRelSetting f s := by
-  have each : ∀ ts : List Term, InScope f bs gs fun g =>
-      ∀ r ∈ ts.flatMap (heldFacts st us ask bs gs), evalRel σ.toRelSetting g r = some true := by
-    intro ts
-    induction ts with
-    | nil => exact InScope.of_all hbs fun g r hr => by simp at hr
-    | cons t ts ih =>
-      refine ((heldFacts_true laws hm hsrc hask hbs t).and ih).mono fun g hg r hr => ?_
-      rw [List.flatMap_cons] at hr
-      exact (List.mem_append.1 hr).elim (hg.1 r) (hg.2 r)
   let ts := distinctTerms (reads.map (·.term))
   let vs := (ts.filter fun t => !(variantValues t).isEmpty && heldValue st us ask bs gs t).flatMap variantValues
   apply knownAt_owed
-  refine ((each (distinctTerms (ts ++ vs))).and
+  refine ((heldFacts_each laws hm hsrc hask (gs := gs) hbs (distinctTerms (ts ++ vs))).and
     (heldMeasures_true laws hm hsrc hask (gs := gs) hbs ts)).mono fun g hg r mem => ?_
   exact (List.mem_append.mp mem).elim (hg.1 r) (hg.2 r)
 

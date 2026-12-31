@@ -524,6 +524,182 @@ theorem derivesHeld_sound (laws : StateLaws σ) {st : State σ} {ps : List State
     rw [List.mem_singleton.1 hu']
     exact hsrc.2 u (List.mem_flatMap.2 ⟨g, List.mem_append_right _ (List.mem_singleton.2 rfl), hu⟩)
 
+/-! ## Range clauses where their reads are defined -/
+
+theorem distinctTerms_mem {t : Term} {ts : List Term} (h : t ∈ distinctTerms ts) : t ∈ ts := by
+  have fold : ∀ (ts acc : List Term), t ∈ ts.foldl (fun ts t => if ts.any (·.beq t) then ts else ts ++ [t]) acc →
+      t ∈ acc ∨ t ∈ ts := by
+    intro ts
+    induction ts with
+    | nil => exact fun acc h => .inl h
+    | cons u ts ih =>
+      intro acc h
+      rw [List.foldl_cons] at h
+      rcases ih _ h with h | h
+      · split at h
+        · exact .inl h
+        · rcases List.mem_append.1 h with h | h
+          · exact .inl h
+          · exact .inr (List.mem_singleton.1 h ▸ List.mem_cons_self)
+      · exact .inr (List.mem_cons_of_mem _ h)
+  exact (fold ts [] h).elim (fun h => by cases h) id
+
+/-- A subscript that selects an element lies inside the length. -/
+theorem stepIndex_inside (laws : StateLaws σ) {c : Cursor} {ty : σ.Ty} {e : Bool} {z : Int}
+    (h : (stepIndex σ.toRelSetting z (c, ty, e)).isSome = true) :
+    ∃ n, c.measure σ.toRelSetting ty "len" = some n ∧ 0 ≤ z ∧ z < n := by
+  cases c with
+  | through s h' =>
+    simp only [stepIndex] at h
+    split at h
+    · next el p he hd =>
+      split at h
+      · next hc =>
+        rw [Bool.and_eq_true, decide_eq_true_eq] at hc
+        cases h' with
+        | owned _ => cases hd
+        | ref _ _ => cases hd
+        | range b es ks =>
+          have hd' : (es[z.toNat]?).map (Sum.inl (β := Nat)) = some (.inl p) := hd
+          obtain ⟨q, hq, _⟩ := Option.map_eq_some_iff.1 hd'
+          obtain ⟨hlt, _⟩ := List.getElem?_eq_some_iff.1 hq
+          exact ⟨es.length, rfl, hc.1, by omega⟩
+      · cases h
+    · cases h
+  | _ =>
+    simp only [stepIndex] at h
+    split at h
+    · next el w he hv =>
+      split at h
+      · next k hk =>
+        obtain ⟨n, hn, h0, h1⟩ := slot_within laws he hk
+        refine ⟨n, ?_, h0, h1⟩
+        simp only [Cursor.measure, hv, Option.bind_some]
+        exact hn
+      · cases h
+    · cases h
+
+/-- What a defined read says of its last step holds. -/
+theorem definedGuards_true (laws : StateLaws σ) {f : RelFrame σ.toRelSetting} {t : Term}
+    (h : t.definedIn σ.toRelSetting f = true) : ∀ r ∈ definedGuards t, evalRel σ.toRelSetting f r = some true := by
+  cases t with
+  | index t i =>
+    have hr : (readAt σ.toRelSetting f false (.index t i)).isSome = true := h
+    cases hi : (evalVal σ.toRelSetting f i).bind Val.asInt with
+    | none =>
+      rw [rel_readAt_index_none _ _ hi] at hr
+      cases hr
+    | some z =>
+      rw [rel_readAt_index_some _ _ hi] at hr
+      cases ht : readAt σ.toRelSetting f false t with
+      | none =>
+        rw [ht] at hr
+        cases hr
+      | some c =>
+        obtain ⟨c, ty, e⟩ := c
+        rw [ht, Option.bind_some] at hr
+        obtain ⟨n, hn, h0, h1⟩ := stepIndex_inside laws hr
+        have hz : evalVal σ.toRelSetting f i = some (.int z) := by
+          obtain ⟨x, hx, hxz⟩ := rel_bind_some hi
+          cases x with
+          | int y =>
+            cases hxz
+            exact hx
+          | other _ => cases hxz
+        have hl : evalVal σ.toRelSetting f (.measure t "len") = some (.int n) := by
+          simp only [evalVal, ht, hn, Option.map_some]
+        intro r hr
+        rcases List.mem_cons.1 hr with rfl | hr
+        · simp [evalRel, evalVal, hz, Cmp.eval, h0]
+        · rw [List.mem_singleton.1 hr]
+          simp [evalRel, hz, hl, Cmp.eval, h1]
+  | payload t vn fl =>
+    have hr : (readAt σ.toRelSetting f false (.payload t vn fl)).isSome = true := h
+    rw [rel_readAt_payload] at hr
+    cases ht : readAt σ.toRelSetting f false t with
+    | none =>
+      rw [ht] at hr
+      cases hr
+    | some c =>
+      obtain ⟨c, ty, e⟩ := c
+      rw [ht, Option.bind_some] at hr
+      have hrow : t.isRow = false := by
+        cases t with
+        | row _ _ _ => simp [readAt] at ht
+        | _ => rfl
+      intro r hmem
+      rw [List.mem_singleton.1 hmem, RelSubst.evalRel_isV _ t false vn hrow, ht, Option.bind_some]
+      simp only [stepPayload] at hr
+      split at hr
+      · next vs w hvs hv =>
+        split at hr
+        · next n tag i ty' hn htag hf =>
+          split at hr
+          · next hc => simp only [RelSubst.isVOf, hvs, hv, hn, htag, Bool.false_eq_true, ↓reduceIte, hc]
+          · cases hr
+        · cases hr
+      · cases hr
+  | _ => exact fun r hr => by cases hr
+
+theorem eachTuple_forall {τ : RelSetting} {α : Type} {P : α → RelFrame τ → Prop} {bs : List Binder} {f : RelFrame τ} :
+    ∀ (xs : List α), xs ≠ [] → (∀ x ∈ xs, eachTuple τ (P x) f bs) → eachTuple τ (fun g => ∀ x ∈ xs, P x g) f bs
+  | [], hne, _ => absurd rfl hne
+  | [x], _, h => eachTuple_mono (fun g hg y hy => by rw [List.mem_singleton.1 hy]; exact hg) _ _
+      (h x List.mem_cons_self)
+  | x :: y :: ys, _, h => eachTuple_mono (fun g hg z hz => (List.mem_cons.1 hz).elim (fun he => by rw [he]; exact hg.1)
+      (hg.2 z)) _ _ (eachTuple_and _ _ (h x List.mem_cons_self)
+        (eachTuple_forall (y :: ys) (fun h => by cases h) fun z hz => h z (List.mem_cons_of_mem _ hz)))
+
+/-- A range clause each of whose conclusions is derived where its reads are defined
+holds. -/
+theorem derivesWhereRead_sound (laws : StateLaws σ) {st : State σ} {ps : List Stated} {c : RangeClause}
+    (h : derivesWhereRead st ps c = true) {f : RelFrame σ.toRelSetting} {v : SValuation} (hm : ModelsUnder σ st f v)
+    (hsrc : FrameSources σ st v f ((ps ++ [.range c]).flatMap Stated.readUses)) (hfold : ConstantsInStore σ.toRelSetting f)
+    (hps : ∀ p ∈ ps, Holds σ.toRelSetting f p) : Holds σ.toRelSetting f (.range c) := by
+  unfold derivesWhereRead at h
+  dsimp only at h
+  generalize hus : (ps ++ [.range c]).flatMap Stated.readUses = us at h hsrc
+  rw [Bool.and_eq_true] at h
+  have hne : c.concl ≠ [] := fun he => by
+    rw [he] at h
+    cases h.1
+  have hpu : ∀ u ∈ ps.flatMap Stated.readUses, u ∈ us := fun u hu => by
+    rw [← hus, List.flatMap_append]
+    exact List.mem_append_left _ hu
+  have hask := asks_sound laws hm hsrc hfold hpu hps
+  refine (holdsFrom_each c.binders f).2 (eachTuple_forall c.concl hne fun r hr => ?_)
+  have h1 := List.all_eq_true.1 h.2 r hr
+  rw [Bool.and_eq_true] at h1
+  have owed : ReadMapProof.Owed σ.toRelSetting f (whereRead st us (asks st us ps) c r) := by
+    refine derivesHeld_sound laws h1.2 hm ⟨hsrc.1, fun u hu => ?_⟩ hfold hps
+    rw [List.flatMap_append, List.mem_append] at hu
+    rcases hu with hu | hu
+    · exact hsrc.2 u (hpu u hu)
+    · rw [List.flatMap_singleton] at hu
+      exact (sourced_ok laws hm hsrc (List.all_eq_true.1 h1.1 u hu)).2 u (List.mem_singleton.2 rfl)
+  have ends : eachTuple σ.toRelSetting (fun _ => True) f c.binders := eachTuple_mono (fun _ _ => trivial) _ _ owed
+  let ts := distinctTerms (c.guards.flatMap Rel.reads ++ r.reads)
+  let gs := c.guards ++ ts.flatMap definedGuards
+  have facts := heldFacts_each laws hm hsrc hask (gs := gs) ends ts
+  refine eachTuple_mono (fun g hg hdef hguards => ?_) _ _ (eachTuple_and _ _ facts owed)
+  have hgs : ∀ x ∈ gs, evalRel σ.toRelSetting g x = some true := fun x hx => by
+    rcases List.mem_append.1 hx with hx | hx
+    · exact hguards x hx
+    · obtain ⟨t, ht, hx⟩ := List.mem_flatMap.1 hx
+      exact definedGuards_true laws (hdef t (distinctTerms_mem ht)) x hx
+  exact hg.2 r (List.mem_singleton.2 rfl) fun x hx => (List.mem_append.1 hx).elim (hgs x) (hg.1 hgs x)
+
+theorem derivesHolds_sound (laws : StateLaws σ) {st : State σ} {ps : List Stated} {g : Stated}
+    (h : derivesHolds st ps g = true) {f : RelFrame σ.toRelSetting} {v : SValuation} (hm : ModelsUnder σ st f v)
+    (hsrc : FrameSources σ st v f ((ps ++ [g]).flatMap Stated.readUses)) (hfold : ConstantsInStore σ.toRelSetting f)
+    (hps : ∀ p ∈ ps, Holds σ.toRelSetting f p) : Holds σ.toRelSetting f g := by
+  cases g with
+  | rel r => exact (derivesHeld_sound laws h hm hsrc hfold hps).holds
+  | range c =>
+    rcases Bool.or_eq_true_iff.1 h with h | h
+    · exact (derivesHeld_sound laws h hm hsrc hfold hps).holds
+    · exact derivesWhereRead_sound laws h hm hsrc hfold hps
+
 /-- **The one derivation of an obligation in a state is sound.** -/
 theorem derives_sound (laws : StateLaws σ) : DerivesSound σ derives := by
   intro st o f v h hm hheld hsrc hfold
@@ -531,18 +707,18 @@ theorem derives_sound (laws : StateLaws σ) : DerivesSound σ derives := by
     fun hsub => ⟨hsrc.1, fun u hu => hsrc.2 u (hsub u hu)⟩
   cases o with
   | holds p i s cert =>
-    refine (derivesHeld_sound laws h hm (sources fun u hu => ?_) hfold fun _ h => by cases h).holds
+    refine derivesHolds_sound laws h hm (sources fun u hu => ?_) hfold fun _ h => by cases h
     obtain ⟨s', hs, hu⟩ := List.mem_flatMap.1 hu
     rw [List.mem_singleton.1 hs] at hu
     exact hu
   | routed i w s =>
-    refine (derivesHeld_sound laws h hm (sources fun u hu => ?_) hfold fun _ h => by cases h).holds
+    refine derivesHolds_sound laws h hm (sources fun u hu => ?_) hfold fun _ h => by cases h
     obtain ⟨s', hs, hu⟩ := List.mem_flatMap.1 hu
     rw [List.mem_singleton.1 hs] at hu
     exact hu
   | entails ps g =>
     intro hps
-    refine (derivesHeld_sound laws h hm (sources fun u hu => ?_) hfold hps).holds
+    refine derivesHolds_sound laws h hm (sources fun u hu => ?_) hfold hps
     rw [List.flatMap_append, List.mem_append] at hu
     refine List.mem_append.2 (hu.imp id fun hu => ?_)
     simpa using hu

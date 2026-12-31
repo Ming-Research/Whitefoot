@@ -309,7 +309,14 @@ def four : Stated := .rel (ge (len (deref "v")) (lit 4))
 #guard derived (on (.arr u64) [four, upto 3]) (upto 4)
 #guard !derived (on (.arr u64) [four, upto 3]) (upto 2)
 #guard derived (on (.arr u64) [four]) (all "k" (lit 4) (ge (.index (deref "v") (n "k")) (lit 0)))
-#guard !derived (on (.arr u64) []) (all "k" (lit 4) (ge (.index (deref "v") (n "k")) (lit 0)))
+-- Without the length some element is not there. The clause says nothing of it, and
+-- that each read is defined is an obligation of its own [REL-3, REL-4].
+#guard derived (on (.arr u64) []) (all "k" (lit 4) (ge (.index (deref "v") (n "k")) (lit 0)))
+#guard !derived (on (.arr u64) []) (all "k" (lit 4) (ge (.index (deref "v") (n "k")) (lit 1)))
+def owed (reqs : List Stated) (top : Int) (i : Term) : Bool :=
+  (on (.arr u64) reqs).WellFormed && ObligationProblem.derives (on (.arr u64) reqs)
+    (.scopedDefined .localInvariant 0 [{ var := "k", lo := lit 0, hi := lit top }] (.index (deref "v") i))
+#guard owed [four] 4 (n "k") && !owed [four] 5 (n "k") && !owed [] 4 (n "k")
 
 /-- The length is known from the requirement alone. A read of it under a
 binder that it does not name is that same read. -/
@@ -322,9 +329,9 @@ def below (i : Term) (guards : List Rel := []) (top : Int := 4) : Stated :=
 def nonneg (i : Term) (guards : List Rel := []) (top : Int := 4) : Stated :=
   all "k" (lit top) (ge (.index (deref "v") i) (lit 0)) guards
 #guard derived (on (.arr u64) [four]) (nonneg (.add (n "k") (lit 1)) [] 3)
-#guard !derived (on (.arr u64) [four]) (nonneg (.add (n "k") (lit 1)))
+#guard derived (on (.arr u64) [four]) (nonneg (.add (n "k") (lit 1))) && !owed [four] 4 (.add (n "k") (lit 1))
 #guard derived (on (.arr u64) [four]) (nonneg (n "k") [lt (n "k") (lit 4)] 9)
-#guard !derived (on (.arr u64) [four]) (nonneg (n "k") [lt (n "k") (lit 5)] 9)
+#guard derived (on (.arr u64) [four]) (nonneg (n "k") [lt (n "k") (lit 5)] 9)
 
 /-- `forall j in 0..4, i in 0..j: v^[i] <= v^[j]`, or the converse. -/
 def sorted (converse := false) : Stated :=
@@ -336,11 +343,11 @@ def sorted (converse := false) : Stated :=
 #guard !derived (on (.arr u64) [four, sorted]) (sorted true)
 
 /-- `forall k in 0..4, h in 0..k: v^[h] <= z`. No read has the subscript `k`, so
-no instance of what is known of `v^[h]` under both variables is formed [DER-1]. -/
+no instance of what is known of `v^[h]` under both variables is formed [DER-1]: it is known at the goal's own values. -/
 def below2 (z : Int) : Stated :=
   .range { name := "all", binders := [{ var := "k", lo := lit 0, hi := lit 4 }, { var := "h", lo := lit 0, hi := n "k" }],
            guards := [], concl := [le (.index (deref "v") (n "h")) (lit z)] }
-#guard limit (on (.arr u64) [four, upto 3]) (below2 3)
+#guard derived (on (.arr u64) [four, upto 3]) (below2 3)
 #guard !derived (on (.arr u64) [four, upto 3]) (below2 2)
 
 -- A binder with the reference's name takes it.
@@ -348,7 +355,8 @@ def below2 (z : Int) : Stated :=
 
 -- A read in a guard is defined by the binders alone.
 #guard derived (on (.arr u64) [four]) (nonneg (n "k") [le (.index (deref "v") (n "k")) (lit 9)])
-#guard !derived (on (.arr u64) [four]) (nonneg (n "k") [le (.index (deref "v") (n "k")) (lit 9)] 5)
+#guard derived (on (.arr u64) [four]) (nonneg (n "k") [le (.index (deref "v") (n "k")) (lit 9)] 5)
+#guard !derived (on (.arr u64) [four]) (all "k" (lit 5) (le (.index (deref "v") (n "k")) (lit 8)) [le (.index (deref "v") (n "k")) (lit 9)])
 
 /-- `forall k in 0..4: p^[v^[k]] >= 0`, each `v^[k]` below 8 and `z` elements in `p^`. -/
 def nested (z : Int) : St := stateAtEntry stSetting (sig [("v", .ref (.arr u64), true), ("p", .ref (.arr u64), true)]

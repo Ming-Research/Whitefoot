@@ -925,64 +925,6 @@ def evaluatedEach : Terms → List String
   | .cons t r => evaluated t ++ evaluatedEach r
 end
 
-/-- What a fact's guards need to have truth values. A goal's guards are true
-where they are used. -/
-def guardNeeds (goal : Bool) (gs : List RelRes) : Tr σ (List (List Lit)) :=
-  if goal then .ok [] else gs.mapM needOf
-
-/-- A clause's conclusions; one of a fact with no translation is left out. -/
-def conclsTr (E : Env σ) (C : Ctx) (goal : Bool) (guards : List Lit) (rs : List Rel) :
-    Tr σ (List (Lit × List Lit)) :=
-  if goal then rs.mapM (conclTr E C goal guards) else skipAll (conclTr E C goal guards) rs
-
-/-- A range clause under the condition `cond`, over the clause's own reads
-`locals`. `shown` says that a goal's ranges are known to have values. -/
-def clauseWith (E : Env σ) (cond : Cond) (goal shown : Bool) (route : List Lit) (c : RangeClause) (locals : List Der.Read) :
-    Tr σ Schema := do
-  let ends := match c.binders with
-    | b :: _ => evaluated b.lo ++ evaluated b.hi
-    | [] => []
-  let (vars, C) ← bindersTr E { cond, locals, read := if goal then [] else ends, needs := goal } (goal && !shown) 0 c.binders
-  let gs ← c.guards.mapM (relTr E { C with needs := !goal })
-  let ds ← guardNeeds goal gs
-  let concls ← conclsTr E C goal ds.flatten c.concl
-  return { vars, guards := route ++ gs.map (·.lit), concls, reads := locals }
-
-/-- A translation of a clause of `k` binders, the clause's own reads added one
-by one as they are met. -/
-def ownReads (tr : List Der.Read → Tr σ Schema) (k : Nat) : Nat → List Der.Read → Tr σ Schema
-  | 0, _ => .error .none
-  | n + 1, locals =>
-    match tr locals with
-    | .error (.loc v p) => ownReads tr k n (locals ++ [⟨localBase + k + locals.length, v, p⟩])
-    | r => r
-
-/-- A range clause with its own reads. -/
-def clauseTr (E : Env σ) (cond : Cond) (goal shown : Bool) (route : List Lit) (c : RangeClause) : Tr σ Schema :=
-  ownReads (clauseWith E cond goal shown route c) c.binders.length 64 []
-
-/-- A clause's reads name only its bound variables and its earlier reads of
-the numbers that are a clause's own. -/
-def readsOrdered (s : Schema) : Bool :=
-  s.reads.zipIdx.all fun (r, i) => (Der.pathAtoms r.path).all fun a =>
-    decide (a < localBase) || s.vars.any (·.atom == a) || (s.reads.take i).any (·.atom == a)
-
-/-- That a condition over the branches taken holds, by its atom. -/
-def givenTr (E : Env σ) (c : Cond) : Tr σ (List Lit) :=
-  if c.isEmpty then .ok [] else (E.key (.cond c)).map fun a => [isOne a]
-
-/-- A range fact under its condition: its instances take part once the literals
-entail the selector equalities [DER-1]. -/
-def schemaTr (E : Env σ) (f : Fact) : Tr σ Schema :=
-  match f.stated with
-  | .range c =>
-    do
-      let cond ← condTr E f.cond
-      let route ← routeTr E f.cond f.route
-      let s ← clauseTr E f.cond false false route.toList c
-      if readsOrdered s then return { s with cond } else .error .none
-  | .rel _ => .error .none
-
 /-- The term a relation says holds one of some variants. -/
 def variantOf : Rel → Option Term
   | .isV t false _ => some t
@@ -1018,6 +960,70 @@ def heldLits (E : Env σ) (C : Ctx) : Rel → Tr σ (List Lit)
       let ls ← madeTr E { C with needs := true } .tag t
       return bs ++ ls
     | none => .error .none
+
+/-- What a goal's guards, which hold where its conclusions are asked, say of the
+reads they make: that those have values (`heldLits`). -/
+def guardsMade (E : Env σ) (C : Ctx) (goal : Bool) (gs : List Rel) : Tr σ (List (List Lit)) :=
+  if goal then skipAll (heldLits E { C with needs := false }) gs else .ok []
+
+/-- What a fact's guards need to have truth values. A goal's guards are true
+where they are used. -/
+def guardNeeds (goal : Bool) (gs : List RelRes) : Tr σ (List (List Lit)) :=
+  if goal then .ok [] else gs.mapM needOf
+
+/-- A clause's conclusions; one of a fact with no translation is left out. -/
+def conclsTr (E : Env σ) (C : Ctx) (goal : Bool) (guards : List Lit) (rs : List Rel) :
+    Tr σ (List (Lit × List Lit)) :=
+  if goal then rs.mapM (conclTr E C goal guards) else skipAll (conclTr E C goal guards) rs
+
+/-- A range clause under the condition `cond`, over the clause's own reads
+`locals`. `shown` says that a goal's ranges are known to have values. -/
+def clauseWith (E : Env σ) (cond : Cond) (goal shown : Bool) (route : List Lit) (c : RangeClause) (locals : List Der.Read) :
+    Tr σ Schema := do
+  let ends := match c.binders with
+    | b :: _ => evaluated b.lo ++ evaluated b.hi
+    | [] => []
+  let (vars, C) ← bindersTr E { cond, locals, read := if goal then [] else ends, needs := goal } (goal && !shown) 0 c.binders
+  let gs ← c.guards.mapM (relTr E { C with needs := !goal })
+  let ds ← guardNeeds goal gs
+  let made ← guardsMade E C goal c.guards
+  let concls ← conclsTr E C goal ds.flatten c.concl
+  return { vars, guards := route ++ (gs.map (·.lit) ++ made.flatten), concls, reads := locals }
+
+/-- A translation of a clause of `k` binders, the clause's own reads added one
+by one as they are met. -/
+def ownReads (tr : List Der.Read → Tr σ Schema) (k : Nat) : Nat → List Der.Read → Tr σ Schema
+  | 0, _ => .error .none
+  | n + 1, locals =>
+    match tr locals with
+    | .error (.loc v p) => ownReads tr k n (locals ++ [⟨localBase + k + locals.length, v, p⟩])
+    | r => r
+
+/-- A range clause with its own reads. -/
+def clauseTr (E : Env σ) (cond : Cond) (goal shown : Bool) (route : List Lit) (c : RangeClause) : Tr σ Schema :=
+  ownReads (clauseWith E cond goal shown route c) c.binders.length 64 []
+
+/-- A clause's reads name only its bound variables and its earlier reads of
+the numbers that are a clause's own. -/
+def readsOrdered (s : Schema) : Bool :=
+  s.reads.zipIdx.all fun (r, i) => (Der.pathAtoms r.path).all fun a =>
+    decide (a < localBase) || s.vars.any (·.atom == a) || (s.reads.take i).any (·.atom == a)
+
+/-- That a condition over the branches taken holds, by its atom. -/
+def givenTr (E : Env σ) (c : Cond) : Tr σ (List Lit) :=
+  if c.isEmpty then .ok [] else (E.key (.cond c)).map fun a => [isOne a]
+
+/-- A range fact under its condition: its instances take part once the literals
+entail the selector equalities [DER-1]. -/
+def schemaTr (E : Env σ) (f : Fact) : Tr σ Schema :=
+  match f.stated with
+  | .range c =>
+    do
+      let cond ← condTr E f.cond
+      let route ← routeTr E f.cond f.route
+      let s ← clauseTr E f.cond false false route.toList c
+      if readsOrdered s then return { s with cond } else .error .none
+  | .rel _ => .error .none
 
 /-- A literal without the premises (`under`) that others state. -/
 def discharge (ls : List Lit) : Lit → Lit
@@ -2070,10 +2076,44 @@ def copiedTr (E : Env σ) (f : Fact) : Tr σ (List Lit × List Lit) :=
 
 /-! ## The obligation -/
 
+/-- The reads of a clause that name none of its bound variables. -/
+def closedReads (c : RangeClause) : List Term :=
+  ((c.binders.flatMap fun b => b.lo.reads ++ b.hi.reads) ++ (c.guards ++ c.concl).flatMap Rel.reads).filter
+    fun t => t.names.all fun x => !c.binders.any (·.var == x)
+
+def premiseReads : Stated → List Term
+  | .rel r => r.reads
+  | .range c => closedReads c
+
+/-- Each of some terms once. -/
+def distinctTerms (ts : List Term) : List Term :=
+  ts.foldl (fun ts t => if ts.any (·.beq t) then ts else ts ++ [t]) []
+
+/-- A read of the same parts of another name. -/
+def ofRoot (x : String) : Term → Option Term
+  | .name _ => some (.name x)
+  | .field t f => (ofRoot x t).map (.field · f)
+  | .payload t vn f => (ofRoot x t).map (.payload · vn f)
+  | .index t i => (ofRoot x t).map (.index · i)
+  | .measure t m => (ofRoot x t).map (.measure · m)
+  | _ => none
+
+/-- The parts that the facts read of a value not known to have its type, read of
+each value of that type that is known to. A version made after others in branches
+has its type where the obligation reads it, and the definitions of the versions
+carry what that says of a part back to the version a fact reads it of [STATE-4]. -/
+def Env.earlierReads (E : Env σ) : List Term :=
+  let ts := distinctTerms ((E.st.facts.filter (·.source != .type)).flatMap fun f => premiseReads f.stated)
+  distinctTerms (E.typed.flatMap fun x => ts.filterMap fun t =>
+    match E.st.tyOf x, t.root? with
+    | some ty, some z =>
+      if t.hasStep && !E.typed.contains z && (E.st.tyOf z).any (σ.sameTy ty) then ofRoot x t else none
+    | _, _ => none)
+
 /-- What the types of the names known to hold values state, and that they hold
 one; and what the types of the names read as the frame binds them
 state, since what it binds one to lies in its type's range whether or not the
-value exists. -/
+value exists; and what the types of the parts of `earlierReads` do. -/
 def typedFacts (E : Env σ) : Tr σ (List Lit) := do
   let raws := E.vers.filterMap fun k => match k with
     | .raw x => some x
@@ -2084,7 +2124,9 @@ def typedFacts (E : Env σ) : Tr σ (List Lit) := do
       | .range _ => none
     | _ => []
   let exs := ((E.typed ++ E.made).filter E.st.isVal).filterMap fun x => (findAt Key.same E.keys (.ex (E.holder x))).map exists_
-  return (← skipAll (relTr E {}) rs).map (·.lit) ++ exs
+  let own ← skipAll (relTr E {}) rs
+  let earlier ← skipAll (termTr E { needs := true }) E.earlierReads
+  return own.map (·.lit) ++ exs ++ earlier.flatMap (·.facts)
 
 /-- What the Measures cells and a measure's type state of the measures of
 `todo` and those reached from them, each where the measure has a value. -/
@@ -2105,11 +2147,6 @@ def measureFactsTr (E : Env σ) (todo : List (Term × String)) : Tr σ (List Lit
       return (ends ++ rs.map (·.lit)).map (under ds)) visits
   return ls.flatten
 
-/-- The reads of a clause that name none of its bound variables. -/
-def closedReads (c : RangeClause) : List Term :=
-  ((c.binders.flatMap fun b => b.lo.reads ++ b.hi.reads) ++ (c.guards ++ c.concl).flatMap Rel.reads).filter
-    fun t => t.names.all fun x => !c.binders.any (·.var == x)
-
 /-- The definedness of a subscript reads the base length even when
 the written term has no measure selection. In a premise these facts
 remain conditional on the measured term being defined, just as for
@@ -2118,10 +2155,6 @@ def neededMeasures (ts : List Term) : List (Term × String) :=
   measuresIn ts ++ ts.filterMap fun
     | .index t _ => some (t, "len")
     | _ => none
-
-def premiseReads : Stated → List Term
-  | .rel r => r.reads
-  | .range c => closedReads c
 
 /-- An obligation as a goal, with the facts it brings. `shown` says that a
 clause's ranges are known to have values. -/

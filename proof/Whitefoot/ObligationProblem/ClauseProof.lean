@@ -603,11 +603,13 @@ theorem Base.schema_holds (B : Base E v entry now hist) {I : Interp} (hI : Below
         obtain ⟨vars, C'⟩ := q
         obtain ⟨gs, hgs, hcl⟩ := bind_ok hcl
         obtain ⟨ds, hds, hcl⟩ := bind_ok hcl
+        obtain ⟨made, hmade, hcl⟩ := bind_ok hcl
+        cases (show (Except.ok [] : Tr σ (List (List Lit))) = .ok made from hmade)
         obtain ⟨concls, hconcl, hcl⟩ := bind_ok hcl
         cases pure_ok hcl
         have hvars := binders_atoms hb
         intro hgiven xs _ hrange hguards cl hcl hcs
-        have hJ := below_tuple (s := { vars, guards := route.toList ++ gs.map (·.lit), concls, reads := ls, cond })
+        have hJ := below_tuple (s := { vars, guards := route.toList ++ (gs.map (·.lit) ++ []), concls, reads := ls, cond })
           (xs := xs) hI hvars hbase
         have hv : v.holds fact.cond = true := (B.cond_iff hI hcond).1 hgiven
         have ht := hf hv (B.selected hJ hv hroute fun p hp =>
@@ -659,7 +661,7 @@ theorem Base.schema_holds (B : Base E v entry now hist) {I : Interp} (hI : Below
             have hmet : ∀ l ∈ d, l.holds _ := fun l hl =>
               hcs l (List.mem_append_left _ (List.mem_flatten.2 ⟨d, hd, hl⟩))
             obtain ⟨b, hb⟩ := D.need rfl d hyn hmet
-            have h1 := (D.truth (.inr ⟨d, hyn, hmet⟩) b hb).1.1 (hguards y.lit (List.mem_append_right _ (List.mem_map_of_mem hy)))
+            have h1 := (D.truth (.inr ⟨d, hyn, hmet⟩) b hb).1.1 (hguards y.lit (List.mem_append_right _ (List.mem_append_left _ (List.mem_map_of_mem hy))))
             rw [hb, h1]
           have D := relTr_den B.laws R r x hx
           have hmet : ∀ l ∈ ds1, l.holds _ := fun l hl => hcs l (List.mem_append_right _ hl)
@@ -1051,6 +1053,7 @@ theorem Base.clause_holds (B : Base E v entry now hist) {I : Interp} (hI : Below
   obtain ⟨vars, C'⟩ := q
   obtain ⟨gs, hgs, hcl⟩ := bind_ok hcl
   obtain ⟨ds, _, hcl⟩ := bind_ok hcl
+  obtain ⟨made, hmade, hcl⟩ := bind_ok hcl
   obtain ⟨concls, hconcl, hcl⟩ := bind_ok hcl
   cases pure_ok hcl
   have hvars := binders_atoms hb
@@ -1076,10 +1079,15 @@ theorem Base.clause_holds (B : Base E v entry now hist) {I : Interp} (hI : Below
       subst hcl'
       have D := relTr_den B.laws R r x hx
       have h1 := hs (fun _ hd => by cases hd) xs hlen hr (fun l hl => by
-        have hl' : l ∈ gs.map (·.lit) := hl
-        obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hl'
-        obtain ⟨g0, hg0, hy'⟩ := tr_mapM_mem hgs' hy
-        exact ((relTr_den B.laws R0 g0 y hy').truth (.inl rfl) true (hg g0 hg0)).1.2 rfl) _ hcl D.facts
+        have hl' : l ∈ gs.map (·.lit) ++ made.flatten := hl
+        rcases List.mem_append.1 hl' with hl' | hl'
+        · obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hl'
+          obtain ⟨g0, hg0, hy'⟩ := tr_mapM_mem hgs' hy
+          exact ((relTr_den B.laws R0 g0 y hy').truth (.inl rfl) true (hg g0 hg0)).1.2 rfl
+        · obtain ⟨k, hk, hl'⟩ := List.mem_flatten.1 hl'
+          obtain ⟨g0, hg0, hk'⟩ := skipAll_mem (show skipAll (heldLits E { C' with needs := false }) c.guards = .ok made
+            from hmade) k hk
+          exact heldLits_hold B.laws R0 rfl hk' (hg g0 hg0) l hl') _ hcl D.facts
       have h2 := holds_and.1 h1
       have hmet : ∀ l ∈ ds1, l.holds _ := fun l hl => h2 l (List.mem_append_left _ hl)
       obtain ⟨b, hb⟩ := D.need rfl ds1 hn hmet

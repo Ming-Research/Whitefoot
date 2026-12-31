@@ -22,6 +22,13 @@ open DerivedObligationsTesting (eq lo hi all small ite derived limit)
 open KeptFactsTesting (defined call)
 
 def is (t : Term) (z : Int) : Stated := .rel (eq t (lit z))
+/-- Whether each element a clause's conclusions read is defined at each tuple of its
+binders, which is an obligation of its own [REL-4]. -/
+def readsDefined {σ : StateSetting} (st : State σ) : Stated → Bool
+  | .rel _ => false
+  | .range c => st.WellFormed && (c.concl.flatMap Rel.reads).all fun t => match t with
+    | .index .. => ObligationProblem.derives st (.scopedDefined .localInvariant 0 c.binders t)
+    | _ => true
 def again (info : CallInfo stSetting) : CallInfo stSetting := { info with result := "got2", site := "call2" }
 
 /-! ## A reference to one of two elements
@@ -443,21 +450,31 @@ def room (v : Term) : Stated := .rel (le (.add (n "i") (lit 4)) (len v))
 -- The same read of an array the function holds, beside the one through `v`.
 #guard derived (owned [four (n "v")]) (nonneg (n "v") back)
 #guard derived (on (.arr u64) [four (deref "v")]) (nonneg (deref "v") back)
-#guard !derived (on (.arr u64) [four (deref "v")]) (nonneg (deref "v") back 5)
+-- A conclusion holds where its reads are defined [REL-3]; that each is defined is
+-- an obligation of its own, which a longer range does not meet [REL-4].
+#guard readsDefined (on (.arr u64) [four (deref "v")]) (nonneg (deref "v") back)
+#guard derived (on (.arr u64) [four (deref "v")]) (nonneg (deref "v") back 5)
+#guard !readsDefined (on (.arr u64) [four (deref "v")]) (nonneg (deref "v") back 5)
 #guard derived (owned [four (n "v")]) (nonneg (n "v") even 2)
--- `2 * k` takes no odd value, so `v[2 * k]` for each `k` is no `v[m]` for each `m` (`moveOf`).
-#guard limit (on (.arr u64) [four (deref "v")]) (nonneg (deref "v") even 2)
-#guard !derived (on (.arr u64) [four (deref "v")]) (nonneg (deref "v") even 3)
+-- `2 * k` takes no odd value, so `v[2 * k]` for each `k` is no `v[m]` for each `m`
+-- (`moveOf`): what is known of it is known at the goal's own values of `k`.
+#guard derived (on (.arr u64) [four (deref "v")]) (nonneg (deref "v") even 2)
+#guard derived (on (.arr u64) [four (deref "v")]) (nonneg (deref "v") even 3)
+#guard derived (on (.arr u64) []) (nonneg (deref "v") even 3)
+#guard !readsDefined (on (.arr u64) [four (deref "v")]) (nonneg (deref "v") even 3)
+#guard !derived (on (.arr u64) [four (deref "v")]) (.range { name := "all", binders := [{ var := "k", lo := lit 0, hi := lit 3 }],
+  guards := [], concl := [ge (.index (deref "v") even) (lit 1)] })
 #guard derived (owned [room (n "v")]) (nonneg (n "v") shift)
 #guard derived (on (.arr u64) [room (deref "v")]) (nonneg (deref "v") shift)
-#guard !derived (on (.arr u64) [room (deref "v")]) (nonneg (deref "v") shift 5)
+#guard derived (on (.arr u64) [room (deref "v")]) (nonneg (deref "v") shift 5)
+#guard !readsDefined (on (.arr u64) [room (deref "v")]) (nonneg (deref "v") shift 5)
 -- `v[k + i - 1]` for each `k` in `lo..hi`.
 def before (lo hi : Int) : Stated :=
   .range { name := "before", guards := [], concl := [ge (.index (deref "v") (.sub (.add (n "k") (n "i")) (lit 1))) (lit 0)],
            binders := [{ var := "k", lo := lit lo, hi := lit hi }] }
 #guard derived (on (.arr u64) [room (deref "v")]) (before 1 5)
-#guard !derived (on (.arr u64) [room (deref "v")]) (before 0 5)
-#guard !derived (on (.arr u64) [room (deref "v")]) (before 1 6)
+#guard derived (on (.arr u64) [room (deref "v")]) (before 0 5) && !readsDefined (on (.arr u64) [room (deref "v")]) (before 0 5)
+#guard derived (on (.arr u64) [room (deref "v")]) (before 1 6) && !readsDefined (on (.arr u64) [room (deref "v")]) (before 1 6)
 
 /-- `forall k in 0..v^.len when k + 1 < v^.len: v^[k] <= v^[k + 1]`. -/
 def adjacent (op : Cmp := .le) : Stated :=
@@ -760,25 +777,30 @@ def twoForms (r : Bool) : Stated :=
            concl := [pos (at' r (.add (n "i") (n "k"))), pos (at' r (.sub (lit 3) (n "k")))] }
 #guard derived (over false [four (vs false), room (vs false)]) (twoForms false)
 #guard derived (over true [four (vs true), room (vs true)]) (twoForms true)
-#guard !derived (over true [four (vs true)]) (twoForms true)
+#guard derived (over true [four (vs true)]) (twoForms true) && !readsDefined (over true [four (vs true)]) (twoForms true)
 /-- `forall k in 0..4: v[i - k] >= 0`, `3 <= i < v.len`. -/
 def down (r : Bool) (top : Int := 4) : Stated := all "k" (lit top) (pos (at' r (.sub (n "i") (n "k"))))
 def high (r : Bool) : List Stated := [.rel (lt (n "i") (len (vs r))), .rel (ge (n "i") (lit 3))]
 #guard derived (over false (high false)) (down false)
 #guard derived (over true (high true)) (down true)
-#guard !derived (over true (high true)) (down true 5)
+#guard derived (over true (high true)) (down true 5) && !readsDefined (over true (high true)) (down true 5)
 /-- `forall k in 0..9 when i + k < v.len: v[i + k] >= 0`. -/
 def guarded (r : Bool) (op : Cmp := .lt) : Stated :=
   all "k" (lit 9) (pos (at' r (.add (n "i") (n "k")))) [.cmp op (.add (n "i") (n "k")) (len (vs r))]
 #guard derived (over false []) (guarded false)
 #guard derived (over true []) (guarded true)
-#guard !derived (over true []) (guarded true .le)
+#guard derived (over true []) (guarded true .le)
 /-- `forall x in 0..2, y in 0..2: v[x + y] >= 0`, `v.len >= 4`. -/
 def summed (r : Bool) : Stated := clause2 2 2 [pos (at' r (.add (n "x") (n "y")))]
 #guard derived (over false [four (vs false)]) (summed false)
--- No subscript is a binder alone, and none adds one to values outside the clause (`moveOf`).
-#guard limit (over true [four (vs true)]) (summed true)
-#guard !derived (over true []) (summed true)
+#guard derived (over true [four (vs true)]) (summed true) && readsDefined (over true [four (vs true)]) (summed true)
+#guard derived (over true []) (summed true) && !readsDefined (over true []) (summed true)
+#guard !derived (over true [four (vs true)]) (clause2 2 2 [ge (at' true (.add (n "x") (n "y"))) (lit 1)])
+/-- Each conclusion of a clause holds where its own reads are defined, whatever the
+others' are, and one that fails there is one the clause fails by. -/
+def apart (z : Int) : Stated := clause2 9 2 [pos (at' true (.add (n "x") (n "y"))), le (at' true (n "x")) (lit z)]
+#guard derived (over true [four (vs true), all "k" (len (vs true)) (le (at' true (n "k")) (lit 5))]) (apart 5)
+#guard !derived (over true [four (vs true), all "k" (len (vs true)) (le (at' true (n "k")) (lit 5))]) (apart 4)
 
 /-- `forall k in 0..4: v^[i + k] <= p^[k]`, a run of one parameter and another. -/
 def copied (op : Cmp := .le) : Stated := all "k" (lit 4) (.cmp op (.index (deref "v") (.add (n "i") (n "k"))) (.index (deref "p") (n "k")))
@@ -793,7 +815,8 @@ def short (r : Bool) (c : Rel) (op : Cmp := .lt) : Stated := all "k" (lit 9) c [
 def cap (r : Bool) (z : Int) : Rel := le (at' r (n "k")) (lit z)
 #guard derived (over false []) (short false (pos (at' false (n "k"))))
 #guard derived (over true []) (short true (pos (at' true (n "k"))))
-#guard !derived (over true []) (short true (pos (at' true (n "k"))) .le)
+#guard derived (over true []) (short true (pos (at' true (n "k"))) .le)
+#guard !derived (over true []) (short true (ge (at' true (n "k")) (lit 1)) .le)
 #guard derived (over false [short false (cap false 5)]) (short false (cap false 5))
 #guard derived (over true [short true (cap true 5)]) (short true (cap true 5))
 #guard !derived (over true [short true (cap true 5)]) (short true (cap true 4))

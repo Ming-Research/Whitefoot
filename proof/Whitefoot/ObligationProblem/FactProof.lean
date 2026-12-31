@@ -972,8 +972,10 @@ theorem Base.typed_facts (B : Base E v entry now hist) {J : Interp} (hJ : Below 
     (h : typedFacts E = .ok ls) : ∀ l ∈ ls, l.holds J := by
   unfold typedFacts at h
   obtain ⟨rs, hrs, h⟩ := bind_ok h
+  obtain ⟨es, hes, h⟩ := bind_ok h
   cases pure_ok h
   intro l hl
+  rcases List.mem_append.1 hl with hl | hl
   rcases List.mem_append.1 hl with hl | hl
   · obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hl
     obtain ⟨r, hr, hy'⟩ := skipAll_mem hrs y hy
@@ -1007,6 +1009,9 @@ theorem Base.typed_facts (B : Base E v entry now hist) {J : Interp} (hJ : Below 
     obtain ⟨w, hw⟩ := hw
     rw [holds_exists, h4, hw]
     exact Int.le_refl _
+  · obtain ⟨r, hr, hl⟩ := List.mem_flatMap.1 hl
+    obtain ⟨t, _, ht⟩ := skipAll_mem hes r hr
+    exact (termTr_den B.laws (B.reading hJ (c := []) rfl true).toReading t r ht).2 l hl
 
 theorem Base.measure_facts (B : Base E v entry now hist) {J : Interp} (hJ : Below E (frameOf σ E.st (evalAll σ v E.st) entry now hist) v (evalAll σ v E.st) J)
     {todo : List (Term × String)} {ls : List Lit} (h : measureFactsTr E todo = .ok ls) : ∀ l ∈ ls, l.holds J := by

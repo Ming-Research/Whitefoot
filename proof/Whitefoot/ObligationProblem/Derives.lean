@@ -139,11 +139,11 @@ def entersRun : Term → Bool
   | .index t _ | .measure t _ => entersRun t
   | _ => true
 
-/-- Whether a read is one the clauses make, or goes through such a reference:
-the value that leads to has its type, and so has each part a read of it
-reaches. -/
+/-- Whether a read is one the clauses make, or begins where one of them does and
+a range admits it, or goes through such a reference: the value that leads to has
+its type, and so has each part a read of it reaches. -/
 def sourced (st : State σ) (us : List ReadUse) (u : ReadUse) : Bool :=
-  us.any u.same ||
+  us.any u.same || (entersRun u.term && us.any fun b => b.root == u.root && b.selection == u.selection) ||
     match u.selection with
     | some a => (heldReferent false st us u.root a).isSome ||
         (entersRun u.term && (heldReferent true st us u.root a).isSome)
@@ -239,10 +239,6 @@ def derivesFrom (st : State σ) (us : List ReadUse) (ps hs : List Stated) (g : S
 def asks (st : State σ) (us : List ReadUse) (ps hs : List Stated) (s : Stated) : Bool :=
   s.readUses.all (sourced st us) && derivesFrom st us ps hs s
 
-/-- Each of some terms once. -/
-def distinctTerms (ts : List Term) : List Term :=
-  ts.foldl (fun ts t => if ts.any (·.beq t) then ts else ts ++ [t]) []
-
 /-- The values a term reads a variant's field of. -/
 def variantValues : Term → List Term
   | .payload t _ _ => variantValues t ++ [t]
@@ -315,13 +311,43 @@ def derivesHeld (st : State σ) (ps : List Stated) (g : Stated) : Bool :=
         (heldReferent true st us u.root a).isSome) &&
       derivesFrom st us ps ((ps ++ [g]).foldl (heldIn st us fun hs ks => asks st us ps (hs ++ ks)) []) g
 
+/-- What holds of a read wherever it is defined [REL-4]: its subscript selects an
+existing element, and the value whose payload it reads holds that variant. -/
+def definedGuards : Term → List Rel
+  | .index t i => [.cmp .le (.lit 64 false 0) i, .cmp .lt i (.measure t "len")]
+  | .payload t vn _ => [.isV t false vn]
+  | _ => []
+
+/-- One conclusion of a range clause, at the tuples at which the clause says it
+holds: those at which its reads and the guards' are defined [REL-3]. What is known
+of those reads there is a guard as well, as an instance of a clause of its own would
+need a subscript that selects it [DER-1]. -/
+def whereRead (st : State σ) (us : List ReadUse) (ask : List Stated → Stated → Bool) (c : RangeClause) (r : Rel) :
+    RangeClause :=
+  let ts := distinctTerms (c.guards.flatMap Rel.reads ++ r.reads)
+  let gs := c.guards ++ ts.flatMap definedGuards
+  { c with guards := gs ++ ts.flatMap (heldFacts st us ask c.binders gs), concl := [r] }
+
+/-- Whether each conclusion of a range clause is derived at those tuples. -/
+def derivesWhereRead (st : State σ) (ps : List Stated) (c : RangeClause) : Bool :=
+  let us := (ps ++ [.range c]).flatMap Stated.readUses
+  !c.concl.isEmpty && c.concl.all fun r =>
+    let g := Stated.range (whereRead st us (asks st us ps) c r)
+    g.readUses.all (sourced st us) && derivesHeld st ps g
+
+/-- Whether a clause is derived as it is stated. A range clause's conclusions are
+so where their reads are defined, which obligations of their own ask. -/
+def derivesHolds (st : State σ) (ps : List Stated) : Stated → Bool
+  | .rel r => derivesHeld st ps (.rel r)
+  | .range c => derivesHeld st ps (.range c) || derivesWhereRead st ps c
+
 /-- The one derivation of an obligation in a state. A read is defined where it
 has a value, which the comparison of it with itself asks, or which the
 reference parameter it goes through gives (`heldValue`), and a range where
 its reference is one (`rangeReferent`). -/
 def derives (st : State σ) : Obligation → Bool
-  | .holds _ _ s _ | .routed _ _ s => derivesHeld st [] s
-  | .entails ps g => derivesHeld st ps g
+  | .holds _ _ s _ | .routed _ _ s => derivesHolds st [] s
+  | .entails ps g => derivesHolds st ps g
   | .defined _ _ t =>
     !t.hasStep || rangeReferent st t || derivesStated st [] [] (.rel (.paired t t)) ||
       heldValue st (t.readUses []) (asks st (t.readUses []) []) [] [] t
