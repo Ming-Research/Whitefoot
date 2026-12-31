@@ -23,8 +23,8 @@ mod places;
 #[cfg(test)]
 pub(crate) use places::sets::counted;
 pub(crate) use places::{
-    Places as CheckedPlaces, PlaceMap as CheckedPlaceMap, PlaceRoot as CheckedPlaceRoot, PlaceStep as CheckedResolvedStep,
-    ResolvedPlace as CheckedResolvedPlace,
+    PlaceMap as CheckedPlaceMap, PlaceRoot as CheckedPlaceRoot, PlaceStep as CheckedResolvedStep,
+    Places as CheckedPlaces, ResolvedPlace as CheckedResolvedPlace,
 };
 mod postcondition;
 mod range_facts;
@@ -41,17 +41,17 @@ pub use check::check_semantics;
 pub(crate) use check::check_semantics_arithmetic_obligations;
 #[cfg(test)]
 pub(crate) use check::check_semantics_division_obligations;
-#[cfg(test)]
-pub(crate) use check::{
-    contract_questions, decisions, judged_bindings, take_expansion_work, take_reads_met,
-};
-#[cfg(test)]
-pub(crate) use kernel::sources::own::withheld;
 pub(crate) use check::{
     ProofReceipts, check_semantics_with_receipts, executable_caller_repair,
     executable_runner_repair,
 };
+#[cfg(test)]
+pub(crate) use check::{
+    contract_questions, decisions, judged_bindings, take_expansion_work, take_reads_met,
+};
 pub(crate) use entry::{EntryRejection, EntryRequest};
+#[cfg(test)]
+pub(crate) use kernel::sources::own::withheld;
 
 /// Each checked function's analysis phase, built again for the rewrites
 /// that take it to the run phase.
@@ -71,10 +71,9 @@ pub(crate) use model::{
     CheckedMatchType, CheckedMeasure, CheckedMode, CheckedNominalKind, CheckedOwnedTakeCleanup,
     CheckedParameter, CheckedPlaceStep, CheckedProgramData, CheckedProjectedDrop,
     CheckedRangeElementPlace, CheckedRangeSource, CheckedReleaseClass, CheckedSegmentIndex,
-    CheckedSegmentSelect, CheckedSegmentSource, CheckedSetTarget, CheckedShared,
-    CheckedStateParts, CheckedStatement, CheckedTarget, CheckedTargetDomainObligation,
-    CheckedType, CheckedValue, FunctionId, FunctionMentions, MeasureCell, MeasuredKind,
-    NominalId, WindowShape,
+    CheckedSegmentSelect, CheckedSegmentSource, CheckedSetTarget, CheckedShared, CheckedStateParts,
+    CheckedStatement, CheckedTarget, CheckedTargetDomainObligation, CheckedType, CheckedValue,
+    FunctionId, FunctionMentions, MeasureCell, MeasuredKind, NominalId, WindowShape,
 };
 
 /// Numbered rule owning one post-resolution semantic rejection.
@@ -1789,7 +1788,10 @@ impl SemanticCompilerFailure {
     /// The failure of `function`'s state for `why`. It ends the check, so its
     /// words are kept for the rest of the process.
     pub(crate) fn state(function: model::FunctionId, why: kernel::state::StateFailure) -> Self {
-        Self::StateFormation { function: function.0, reason: why.0.leak() }
+        Self::StateFormation {
+            function: function.0,
+            reason: why.0.leak(),
+        }
     }
 }
 
@@ -1815,12 +1817,19 @@ impl CheckedProgram {
             .executable_functions()
             .filter(|function| functions.contains(&function.name))
         {
-            if matches!(function.body_disposition, CheckedBodyDisposition::Uninhabited) {
+            if matches!(
+                function.body_disposition,
+                CheckedBodyDisposition::Uninhabited
+            ) {
                 found.push(format!("the body of `{}`", function.name));
             }
         }
         for (id, goal) in &self.data.contradictions {
-            if let Some(function) = self.data.functions.iter().find(|function| function.id == *id)
+            if let Some(function) = self
+                .data
+                .functions
+                .iter()
+                .find(|function| function.id == *id)
                 && functions.contains(&function.name)
             {
                 found.push(format!("{goal} in `{}`", function.name));

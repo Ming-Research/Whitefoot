@@ -1701,17 +1701,30 @@ fn main() -> status: std::process::ExitStatus pure {
 /// Every probe that fails is reported.
 #[test]
 fn every_diagnostic_sentence_is_pinned_by_a_probe() {
-    let failures = PROBES.iter().filter_map(|probe| checked(probe).err()).collect::<Vec<_>>();
-    assert!(failures.is_empty(), "{} probes fail:\n{}", failures.len(), failures.join("\n\n"));
+    let failures = PROBES
+        .iter()
+        .filter_map(|probe| checked(probe).err())
+        .collect::<Vec<_>>();
+    assert!(
+        failures.is_empty(),
+        "{} probes fail:\n{}",
+        failures.len(),
+        failures.join("\n\n")
+    );
 }
 
 fn checked(probe: &Probe) -> Result<(), String> {
     let name = probe.name;
-    let Err(failure) = compile(&[SourceInput::new(name, probe.source)], CompilerLimits::default()) else {
+    let Err(failure) = compile(
+        &[SourceInput::new(name, probe.source)],
+        CompilerLimits::default(),
+    ) else {
         return Err(format!("{name}: accepted"));
     };
     if failure.kind() != CompilationFailureKind::Source {
-        return Err(format!("{name}: a probe rejects source, and never stops on compiler capability: {failure}"));
+        return Err(format!(
+            "{name}: a probe rejects source, and never stops on compiler capability: {failure}"
+        ));
     }
     if failure.rule_id() != Some(probe.rule) {
         return Err(format!("{name}: expected {}: {failure}", probe.rule));
@@ -1720,7 +1733,11 @@ fn checked(probe: &Probe) -> Result<(), String> {
     // field is one `\n  label: value` line; the closing newline lets a
     // probe pin a last field as a complete line too.
     let rendered = format!("{failure}\n");
-    match probe.sentences.iter().find(|sentence| !rendered.contains(**sentence)) {
+    match probe
+        .sentences
+        .iter()
+        .find(|sentence| !rendered.contains(**sentence))
+    {
         Some(sentence) => Err(format!(
             "{name}: the rendered rejection no longer carries this sentence.\nwanted: {sentence}\ngot:    {rendered}"
         )),

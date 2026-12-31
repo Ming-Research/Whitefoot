@@ -9,8 +9,8 @@ use crate::{
 };
 
 use super::super::model::{
-    CellContent, CheckedConstructor, CheckedField, CheckedNominal,
-    CheckedNominalKind, CheckedType, CheckedVariant, IntegerType, NominalId,
+    CellContent, CheckedConstructor, CheckedField, CheckedNominal, CheckedNominalKind, CheckedType,
+    CheckedVariant, IntegerType, NominalId,
 };
 use super::{CheckStop, Checker, PreludeType};
 
@@ -103,7 +103,10 @@ impl<'unit> TypeContext<'unit> {
     ///
     /// An element type's size and alignment are read at a constant capacity
     /// of zero too [TYPE-2, TYPE-12].
-    fn embedded_nominals(&self, mut pending: Vec<CheckedType>) -> Result<Vec<NominalId>, CheckStop> {
+    fn embedded_nominals(
+        &self,
+        mut pending: Vec<CheckedType>,
+    ) -> Result<Vec<NominalId>, CheckStop> {
         let mut visited = HashSet::new();
         let mut dependencies = Vec::new();
         while let Some(ty) = pending.pop() {
@@ -196,7 +199,9 @@ impl<'unit> TypeContext<'unit> {
                     .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
                 let coordinate = self.declarations.tree.coordinate(node)?;
                 let position = (coordinate.source(), coordinate.start());
-                if first.as_ref().is_some_and(|found| found.position <= position)
+                if first
+                    .as_ref()
+                    .is_some_and(|found| found.position <= position)
                     || !self.names_layout_nominal(check_context, written)?
                 {
                     continue;
@@ -214,8 +219,9 @@ impl<'unit> TypeContext<'unit> {
                 }
             }
         }
-        let LayoutCycle { node, field, path, .. } =
-            first.ok_or(SemanticCompilerFailure::InvalidResolution)?;
+        let LayoutCycle {
+            node, field, path, ..
+        } = first.ok_or(SemanticCompilerFailure::InvalidResolution)?;
         // The path runs from the nominal the field holds to the one that
         // declares the field, with which the payload begins.
         let mut cycle = Vec::with_capacity(path.len());
@@ -293,7 +299,10 @@ impl<'unit> TypeContext<'unit> {
         written: NodeId,
     ) -> Result<bool, CheckStop> {
         // The descendants leave the written type itself out.
-        let nested = self.declarations.tree.descendants_with(written, Production::Type)?;
+        let nested = self
+            .declarations
+            .tree
+            .descendants_with(written, Production::Type)?;
         for node in std::iter::once(written).chain(nested) {
             if !self.declarations.tree.names_nominal(node)? {
                 continue;

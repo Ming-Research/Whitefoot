@@ -237,7 +237,9 @@ fn a_checked_library_entry_stops_before_the_program_harness_links() {
     );
     assert!(failure.contains("repair: select a function"), "{failure}");
     assert_eq!(
-        std::fs::read_dir(&directory).expect("build directory").count(),
+        std::fs::read_dir(&directory)
+            .expect("build directory")
+            .count(),
         0
     );
     std::fs::remove_dir(&directory).expect("remove unused build directory");

@@ -4,9 +4,9 @@
 use std::process::{Command, Output};
 
 use super::support::{
-    build_program, build_program_from_fragments, build_program_with_guard_counters, compile_program,
-    compile_program_with_overlap, compile_program_without_overlap, fixture_directory,
-    program_permission_ledger, read_program,
+    build_program, build_program_from_fragments, build_program_with_guard_counters,
+    compile_program, compile_program_with_overlap, compile_program_without_overlap,
+    fixture_directory, program_permission_ledger, read_program,
 };
 use crate::support::run_command;
 use whitefoot::{FragmentGranularity, module_requires_parallel_runtime, split_module};
@@ -390,7 +390,11 @@ fn loops_and_calls_over_one_run_of_all_segments_keep_their_results() {
     ));
     for workers in ["1", "2", "4", "8"] {
         let output = parallel.run_with_workers(Some(workers));
-        assert_eq!(output.status.code(), Some(0), "workers={workers}: {output:?}");
+        assert_eq!(
+            output.status.code(),
+            Some(0),
+            "workers={workers}: {output:?}"
+        );
         assert!(output.stderr.is_empty(), "workers={workers}: {output:?}");
     }
 }
@@ -560,9 +564,9 @@ fn full_helper_guard_callbacks_admit_relevant_writes_on_one_driver_and_on_two() 
     let registration = fragments
         .iter()
         .find(|fragment| {
-            fragment.lines().any(|line| {
-                line.contains("store ptr @") && line.contains(".wake_filter,")
-            })
+            fragment
+                .lines()
+                .any(|line| line.contains("store ptr @") && line.contains(".wake_filter,"))
         })
         .expect("one fragment registers the full guard callback");
     let adapter_symbol = registration
@@ -599,7 +603,11 @@ fn full_helper_guard_callbacks_admit_relevant_writes_on_one_driver_and_on_two() 
     let program = build_program(&llvm);
     for drivers in ["1", "2"] {
         let output = program.run_with_settings(None, &[("WF_DRIVERS", drivers)]);
-        assert_eq!(output.status.code(), Some(0), "drivers {drivers}: {output:?}");
+        assert_eq!(
+            output.status.code(),
+            Some(0),
+            "drivers {drivers}: {output:?}"
+        );
         assert!(output.stdout.is_empty(), "drivers {drivers}: {output:?}");
         assert!(output.stderr.is_empty(), "drivers {drivers}: {output:?}");
     }
@@ -653,14 +661,21 @@ uint64_t wf__monitor_clock_ns(void) { return 1; }
             .lines()
             .filter_map(|line| line.strip_prefix("guard_counters,"))
             .collect::<Vec<_>>();
-        assert_eq!(reports.len(), 1, "{mode}: one real counter report: {stderr}");
+        assert_eq!(
+            reports.len(),
+            1,
+            "{mode}: one real counter report: {stderr}"
+        );
         let counters = reports[0]
             .split(',')
             .map(|field| field.parse::<u64>().expect("guard counter is an integer"))
             .collect::<Vec<_>>();
         assert_eq!(counters.len(), 4, "{mode}: counter report shape: {stderr}");
         assert_eq!(counters[1], 0, "{mode}: no false re-parks: {stderr}");
-        assert_eq!(counters[0], 1, "{mode}: only the final write wakes: {stderr}");
+        assert_eq!(
+            counters[0], 1,
+            "{mode}: only the final write wakes: {stderr}"
+        );
     }
 }
 
@@ -726,8 +741,7 @@ fn contexts_take_turns_appending_to_one_parked_file() {
             for record in log.chunks(5) {
                 let letter = record[0];
                 assert!(
-                    matches!(letter, b'a'..=b'c')
-                        && record == [letter, b'(', letter, b')', b'\n'],
+                    matches!(letter, b'a'..=b'c') && record == [letter, b'(', letter, b')', b'\n'],
                     "drivers {drivers}, round {round}: a record that two writers shared: {record:?}"
                 );
                 counts[usize::from(letter - b'a')] += 1;
@@ -964,9 +978,16 @@ fn writes_below_an_entry_of_a_map_held_whole_wake_its_guards() {
     for form in 0..17 {
         let arguments = vec![b"form".as_slice(); form];
         for drivers in ["1", "4"] {
-            let output = program.run_with_settings_and_arguments(None, &[("WF_DRIVERS", drivers)], &arguments);
+            let output = program.run_with_settings_and_arguments(
+                None,
+                &[("WF_DRIVERS", drivers)],
+                &arguments,
+            );
             if output.status.code() != Some(0) {
-                failed.push(format!("form {form}, drivers {drivers}: {:?}", output.status));
+                failed.push(format!(
+                    "form {form}, drivers {drivers}: {:?}",
+                    output.status
+                ));
             }
         }
     }
@@ -993,14 +1014,21 @@ fn reads_of_a_map_wake_no_guard() {
     let mut woken = Vec::new();
     for form in 0..6 {
         let arguments = vec![b"form".as_slice(); form];
-        let output = program.run_with_settings_and_arguments(None, &[("WF_DRIVERS", "1")], &arguments);
+        let output =
+            program.run_with_settings_and_arguments(None, &[("WF_DRIVERS", "1")], &arguments);
         assert_eq!(output.status.code(), Some(0), "form {form}: {output:?}");
         let stderr = String::from_utf8(output.stderr).expect("guard counters are UTF-8");
         let counters = stderr
             .lines()
             .find_map(|line| line.strip_prefix("guard_counters,"))
             .expect("the bridge reports its guard counters");
-        woken.push(counters.split(',').next().expect("the count of woken guards").to_owned());
+        woken.push(
+            counters
+                .split(',')
+                .next()
+                .expect("the count of woken guards")
+                .to_owned(),
+        );
     }
     assert_eq!(
         woken,
@@ -1016,7 +1044,9 @@ fn reads_of_a_map_wake_no_guard() {
 #[test]
 fn a_split_loop_in_a_statement_reads_under_its_locks() {
     let parallel = build_program(&compile_program_with_overlap("split_loop_in_statement.wf"));
-    let sequential = build_program(&compile_program_without_overlap("split_loop_in_statement.wf"));
+    let sequential = build_program(&compile_program_without_overlap(
+        "split_loop_in_statement.wf",
+    ));
     for (build, program, drivers) in [
         ("parallel", &parallel, "1"),
         ("parallel", &parallel, "2"),
@@ -1024,8 +1054,15 @@ fn a_split_loop_in_a_statement_reads_under_its_locks() {
     ] {
         let settings = [("WF_SPLIT_WORK", "1"), ("WF_DRIVERS", drivers)];
         let output = program.run_with_settings(Some("4"), &settings);
-        assert_eq!(output.status.code(), Some(0), "{build}, drivers {drivers}: {output:?}");
-        assert!(output.stderr.is_empty(), "{build}, drivers {drivers}: {output:?}");
+        assert_eq!(
+            output.status.code(),
+            Some(0),
+            "{build}, drivers {drivers}: {output:?}"
+        );
+        assert!(
+            output.stderr.is_empty(),
+            "{build}, drivers {drivers}: {output:?}"
+        );
     }
 }
 
@@ -1035,7 +1072,12 @@ fn definition<'module>(module: &'module str, name: &str) -> &'module str {
     let start = module
         .match_indices("\ndefine ")
         .map(|(at, _)| at + 1)
-        .find(|at| module[*at..].lines().next().is_some_and(|line| line.contains(&symbol)))
+        .find(|at| {
+            module[*at..]
+                .lines()
+                .next()
+                .is_some_and(|line| line.contains(&symbol))
+        })
         .unwrap_or_else(|| panic!("the module defines {name}"));
     let length = module[start..].find("\n}").expect("a definition ends");
     &module[start..start + length]
@@ -1056,8 +1098,14 @@ fn failed_forms(program: &str, parallel: &str, forms: usize) -> Vec<String> {
             let output = program.run_with_settings_and_arguments(Some("4"), &settings, &arguments);
             if output.status.code() != Some(0) || !output.stderr.is_empty() {
                 let stderr = String::from_utf8_lossy(&output.stderr);
-                let report = stderr.lines().find(|line| line.starts_with("SUMMARY")).unwrap_or_default();
-                failed.push(format!("form {form}, {build}: {:?} {report}", output.status));
+                let report = stderr
+                    .lines()
+                    .find(|line| line.starts_with("SUMMARY"))
+                    .unwrap_or_default();
+                failed.push(format!(
+                    "form {form}, {build}: {:?} {report}",
+                    output.status
+                ));
             }
         }
     }
@@ -1073,7 +1121,13 @@ fn failed_forms(program: &str, parallel: &str, forms: usize) -> Vec<String> {
 fn a_statement_locks_what_its_split_loop_is_the_first_to_use() {
     let parallel = compile_program_with_overlap("split_loop_locks.wf");
     let mut unlocked = Vec::new();
-    for name in ["one_object", "one_map", "two_maps", "nested_loop", "in_branch"] {
+    for name in [
+        "one_object",
+        "one_map",
+        "two_maps",
+        "nested_loop",
+        "in_branch",
+    ] {
         let split = format!("@wf__par_split_{name}");
         let (before, _) = definition(&parallel, name)
             .split_once(&split)
@@ -1107,9 +1161,27 @@ fn a_statement_locks_what_its_split_loop_is_the_first_to_use() {
 fn a_whole_map_read_runs_beside_no_selection_that_writes() {
     let parallel = compile_program_with_overlap("read_beside_selection.wf");
     let failed = failed_forms("read_beside_selection.wf", &parallel, 6);
-    let handed_out = ["beside_count", "beside_scan", "beside_key_set", "around_written", "around_read", "before_named"]
-        .map(|name| (name, definition(&parallel, name).matches("@wf__par_acquire_lane(").count()));
-    assert!(failed.is_empty(), "handed out: {handed_out:?}\n{}", failed.join("\n"));
+    let handed_out = [
+        "beside_count",
+        "beside_scan",
+        "beside_key_set",
+        "around_written",
+        "around_read",
+        "before_named",
+    ]
+    .map(|name| {
+        (
+            name,
+            definition(&parallel, name)
+                .matches("@wf__par_acquire_lane(")
+                .count(),
+        )
+    });
+    assert!(
+        failed.is_empty(),
+        "handed out: {handed_out:?}\n{}",
+        failed.join("\n")
+    );
     assert_eq!(
         handed_out,
         [
@@ -1125,7 +1197,10 @@ fn a_whole_map_read_runs_beside_no_selection_that_writes() {
 
 /// The functions `names` of the module `parallel`, each with whether it hands
 /// a loop of its own out in parts.
-fn split_loops<const N: usize>(parallel: &str, names: [&'static str; N]) -> [(&'static str, bool); N] {
+fn split_loops<const N: usize>(
+    parallel: &str,
+    names: [&'static str; N],
+) -> [(&'static str, bool); N] {
     names.map(|name| (name, definition(parallel, name).contains("@wf__par_split_")))
 }
 
@@ -1163,7 +1238,14 @@ fn loops_over_a_window_of_key_sets_give_the_sequential_result() {
     let failed = failed_forms("key_set_window_loops.wf", &parallel, 3);
     let split = split_loops(&parallel, ["own_set", "last_set", "read_own_set"]);
     assert!(failed.is_empty(), "split: {split:?}\n{}", failed.join("\n"));
-    assert_eq!(split, [("own_set", true), ("last_set", false), ("read_own_set", true)]);
+    assert_eq!(
+        split,
+        [
+            ("own_set", true),
+            ("last_set", false),
+            ("read_own_set", true)
+        ]
+    );
 }
 
 /// Whether the function `name` of `module` takes a lock before its split
@@ -1172,9 +1254,15 @@ fn locks_before_split(module: &str, name: &str) -> bool {
     let (before, _) = definition(module, name)
         .split_once("@wf__par_split_")
         .unwrap_or_else(|| panic!("{name}'s loop is split"));
-    ["shared_acquire(", "shared_take(", "table_hold_take(", "atomic_group_acquire(", "atomic_group_take("]
-        .iter()
-        .any(|lock| before.contains(&format!("@wf__{lock}")))
+    [
+        "shared_acquire(",
+        "shared_take(",
+        "table_hold_take(",
+        "atomic_group_acquire(",
+        "atomic_group_take(",
+    ]
+    .iter()
+    .any(|lock| before.contains(&format!("@wf__{lock}")))
 }
 
 /// [SHARE-3, PAR-2] the lock comes before the split loop also where the loop
@@ -1185,11 +1273,26 @@ fn locks_before_split(module: &str, name: &str) -> bool {
 fn a_statement_holds_what_a_writing_or_guarded_split_loop_first_uses() {
     let parallel = compile_program_with_overlap("split_loop_first_uses.wf");
     let failed = failed_forms("split_loop_first_uses.wf", &parallel, 5);
-    let locked = ["write_cells", "after_exit"].map(|name| (name, locks_before_split(&parallel, name)));
-    let split = split_loops(&parallel, ["guarded_gate", "guarded_entry", "key_set_entries"]);
-    assert!(failed.is_empty(), "locked: {locked:?}, split: {split:?}\n{}", failed.join("\n"));
+    let locked =
+        ["write_cells", "after_exit"].map(|name| (name, locks_before_split(&parallel, name)));
+    let split = split_loops(
+        &parallel,
+        ["guarded_gate", "guarded_entry", "key_set_entries"],
+    );
+    assert!(
+        failed.is_empty(),
+        "locked: {locked:?}, split: {split:?}\n{}",
+        failed.join("\n")
+    );
     assert_eq!(locked, [("write_cells", true), ("after_exit", true)]);
-    assert_eq!(split, [("guarded_gate", true), ("guarded_entry", true), ("key_set_entries", true)]);
+    assert_eq!(
+        split,
+        [
+            ("guarded_gate", true),
+            ("guarded_entry", true),
+            ("key_set_entries", true)
+        ]
+    );
 }
 
 /// [SHARE-2, SHARE-3, PAR-2] loops over entries: of two maps in a loop in
@@ -1200,7 +1303,15 @@ fn a_statement_holds_what_a_writing_or_guarded_split_loop_first_uses() {
 fn split_loops_over_entries_give_the_sequential_result() {
     let parallel = compile_program_with_overlap("split_loop_entries.wf");
     let failed = failed_forms("split_loop_entries.wf", &parallel, 4);
-    let split = split_loops(&parallel, ["entries_in_branch", "total_nested", "fill_beside_other", "fill_beside_same"]);
+    let split = split_loops(
+        &parallel,
+        [
+            "entries_in_branch",
+            "total_nested",
+            "fill_beside_other",
+            "fill_beside_same",
+        ],
+    );
     assert!(failed.is_empty(), "split: {split:?}\n{}", failed.join("\n"));
     assert_eq!(
         split,
@@ -1234,10 +1345,17 @@ fn a_selection_writes_only_where_no_reader_of_the_map_runs() {
         (name, body.matches("@wf__par_acquire_lane(").count(), writes)
     });
     let split = split_loops(&parallel, ["looked_up_in_rounds"]);
-    assert!(failed.is_empty(), "handed out: {selections:?}, split: {split:?}\n{}", failed.join("\n"));
+    assert!(
+        failed.is_empty(),
+        "handed out: {selections:?}, split: {split:?}\n{}",
+        failed.join("\n")
+    );
     assert_eq!(
         selections,
-        [("beside_named", 0, vec![true, true]), ("beside_two", 2, vec![false, false, true])]
+        [
+            ("beside_named", 0, vec![true, true]),
+            ("beside_two", 2, vec![false, false, true])
+        ]
     );
     assert_eq!(split, [("looked_up_in_rounds", true)]);
 }

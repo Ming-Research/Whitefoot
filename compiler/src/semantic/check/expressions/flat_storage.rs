@@ -1,6 +1,6 @@
 use crate::semantic::check::CheckContext;
-use crate::semantic::check::FunctionContext;
 use crate::semantic::check::DeclarationInventory;
+use crate::semantic::check::FunctionContext;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -607,7 +607,12 @@ impl<'unit> Checker<'_, 'unit> {
                     .chain(range.offsets.accesses)
                     .map(PlaceAccess::operand)
                     .collect::<Vec<_>>();
-                accesses.push(self.descriptor_read(&resolved.members, bindings, measure, &mut effects));
+                accesses.push(self.descriptor_read(
+                    &resolved.members,
+                    bindings,
+                    measure,
+                    &mut effects,
+                ));
                 return Ok(TypedExpression {
                     expression: CheckedExpression::RangeElementMeasure {
                         carrier: self.types.declarations.tree.path(use_node)?.clone(),
@@ -1232,8 +1237,9 @@ impl<'unit> Checker<'_, 'unit> {
         let subscript = self.run_element_subscript(context, node, suffixes, bindings, subscript)?;
         let FunctionContext { check_context, .. } = context;
         let suffix = suffixes[subscript];
-        let crate::syntax::views::PlaceSuffix::Index { offset: offset_node } =
-            self.types.declarations.tree.place_suffix(suffix)?
+        let crate::syntax::views::PlaceSuffix::Index {
+            offset: offset_node,
+        } = self.types.declarations.tree.place_suffix(suffix)?
         else {
             return Err(SemanticCompilerFailure::InvalidCanonicalTree.into());
         };
@@ -2087,8 +2093,10 @@ impl<'unit> Checker<'_, 'unit> {
                 .get(index + 1)
                 .map(|&node| tree.place_suffix(node))
                 .transpose()?;
-            if matches!(next, Some(PlaceSuffix::Index { .. } | PlaceSuffix::Range { .. }))
-                || next.is_none() && allow_terminal
+            if matches!(
+                next,
+                Some(PlaceSuffix::Index { .. } | PlaceSuffix::Range { .. })
+            ) || next.is_none() && allow_terminal
             {
                 continue;
             }
@@ -2117,15 +2125,13 @@ impl<'unit> Checker<'_, 'unit> {
             if matches!(
                 self.types.declarations.tree.place_suffix(*suffix)?,
                 crate::syntax::views::PlaceSuffix::Index { .. }
-            )
-                && self.is_run_selection(
-                    context,
-                    node,
-                    &suffixes[..position],
-                    bindings,
-                    LexicalUseRole::PlaceBase,
-                )?
-            {
+            ) && self.is_run_selection(
+                context,
+                node,
+                &suffixes[..position],
+                bindings,
+                LexicalUseRole::PlaceBase,
+            )? {
                 return Ok(position);
             }
         }
@@ -2170,13 +2176,31 @@ impl<'unit> Checker<'_, 'unit> {
             root_role,
         )?;
         let (root, mut path, step, element, element_type) = match &formed.expression {
-            CheckedExpression::BorrowSegment { root, segment, element, element_type, .. } => {
+            CheckedExpression::BorrowSegment {
+                root,
+                segment,
+                element,
+                element_type,
+                ..
+            } => {
                 let (base, path) = root.place();
                 (base, path, segment.place_step(), *element, *element_type)
             }
-            CheckedExpression::RangeOf { source, captured, element, element_type, .. } => {
+            CheckedExpression::RangeOf {
+                source,
+                captured,
+                element,
+                element_type,
+                ..
+            } => {
                 let (base, path) = source.place();
-                (base, path, PlaceStep::Range(*captured), *element, *element_type)
+                (
+                    base,
+                    path,
+                    PlaceStep::Range(*captured),
+                    *element,
+                    *element_type,
+                )
             }
             _ => return Ok(None),
         };
@@ -2186,7 +2210,10 @@ impl<'unit> Checker<'_, 'unit> {
             .tree
             .first_child_with(node, Production::Pbase)?
             .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
-        let usage = self.types.declarations.use_at(context.check_context, pbase, root_role)?;
+        let usage = self
+            .types
+            .declarations
+            .use_at(context.check_context, pbase, root_role)?;
         let ResolvedTarget::Source { declaration, .. } = usage.target() else {
             return Err(SemanticCompilerFailure::InvalidResolution.into());
         };

@@ -196,13 +196,16 @@ fn assert_split_with_table_slots(module: &str, base: &str, arms: usize, table_sl
         let targets = entries
             .iter()
             .map(|entry| {
-                entry.strip_prefix(&prefix)
+                entry
+                    .strip_prefix(&prefix)
                     .and_then(|arm| arm.parse::<usize>().ok())
                     .expect("every tag slot names an arm of this split")
             })
             .collect::<Vec<_>>();
-        assert!(targets.iter().all(|arm| *arm < arms)
-            && (0..arms).all(|arm| targets.contains(&arm)), "{table}");
+        assert!(
+            targets.iter().all(|arm| *arm < arms) && (0..arms).all(|arm| targets.contains(&arm)),
+            "{table}"
+        );
     }
     assert!(
         dispatch.contains(&format!("musttail call {convention}")),
@@ -1119,13 +1122,20 @@ fn a_two_variant_tag_indexes_the_handler_table_unsigned() {
 fn high_tag_program(high: u32) -> crate::IrProgram {
     super::system::with_ir(PARITY_TABLE.as_bytes(), |original| {
         let mut program = original.clone();
-        let id = program.nominals.iter().find(|n| n.name() == "Parity").unwrap().id();
+        let id = program
+            .nominals
+            .iter()
+            .find(|n| n.name() == "Parity")
+            .unwrap()
+            .id();
         let nominal = &mut program.nominals[id.index()];
         nominal.kind = crate::IrNominalKind::Enum {
-            variants: (0..=high).map(|tag| crate::IrVariant {
-                tag,
-                fields: Vec::new(),
-            }).collect(),
+            variants: (0..=high)
+                .map(|tag| crate::IrVariant {
+                    tag,
+                    fields: Vec::new(),
+                })
+                .collect(),
         };
         // OP-9 remains four bytes for every tag-only enum with >2 variants.
         program.nominal_ceilings[id.index()] = crate::IrLayoutCeiling {
@@ -1137,7 +1147,10 @@ fn high_tag_program(high: u32) -> crate::IrProgram {
             for block in &mut function.blocks {
                 for instruction in &mut block.instructions {
                     if let crate::IrInstruction::Define {
-                        operation: crate::IrOperation::ConstructEnum { nominal, variant, .. },
+                        operation:
+                            crate::IrOperation::ConstructEnum {
+                                nominal, variant, ..
+                            },
                         ..
                     } = instruction
                         && *nominal == id
@@ -1146,17 +1159,21 @@ fn high_tag_program(high: u32) -> crate::IrProgram {
                     }
                 }
                 if let crate::IrTerminator::Match {
-                    enum_type: crate::IrEnumType::Nominal(matched), targets, ..
+                    enum_type: crate::IrEnumType::Nominal(matched),
+                    targets,
+                    ..
                 } = &mut block.terminator
                     && *matched == id
                 {
                     assert_eq!(targets.len(), 2, "the source has two exhaustive arms");
                     let even = targets.iter().find(|t| t.tag == 0).unwrap().block;
                     let odd = targets.iter().find(|t| t.tag == 1).unwrap().block;
-                    *targets = (0..=high).map(|tag| crate::IrMatchTarget {
-                        tag,
-                        block: if tag == high { odd } else { even },
-                    }).collect();
+                    *targets = (0..=high)
+                        .map(|tag| crate::IrMatchTarget {
+                            tag,
+                            block: if tag == high { odd } else { even },
+                        })
+                        .collect();
                 }
             }
         }
@@ -1171,16 +1188,28 @@ fn high_tags_keep_their_bits_through_construction_storage_match_and_dispatch() {
         let mut module = crate::emit_llvm(&program).expect("dense high-tag enums emit");
         // Direct IR emission has the callable ABI; executable builds add
         // their selected entry's launcher after emission.
-        module.append(crate::driver::launcher::render(&program, "main")
-            .expect("the high-tag fixture's main has an executable launcher"))
+        module
+            .append(
+                crate::driver::launcher::render(&program, "main")
+                    .expect("the high-tag fixture's main has an executable launcher"),
+            )
             .expect("the launcher module appends");
         let module = module.into_string();
         let slots = usize::try_from(high).unwrap() + 1;
         assert_split_with_table_slots(&module, "wf_run", 2, slots);
-        let table = module.lines().find(|line| line.starts_with("@wf_run.dispatch.table = "))
+        let table = module
+            .lines()
+            .find(|line| line.starts_with("@wf_run.dispatch.table = "))
             .expect("the high-tag handler table is emitted");
-        assert_eq!(table.matches("ptr @wf_run.arm.0").count(), slots - 1, "{table}");
-        assert!(table.contains("ptr @wf_run.arm.1]"), "the highest tag selects Odd: {table}");
+        assert_eq!(
+            table.matches("ptr @wf_run.arm.0").count(),
+            slots - 1,
+            "{table}"
+        );
+        assert!(
+            table.contains("ptr @wf_run.arm.1]"),
+            "the highest tag selects Odd: {table}"
+        );
         let dispatch = definition(&module, "wf_run.dispatch");
         assert!(dispatch.contains(&format!("zext i{width} ")), "{dispatch}");
         assert!(!dispatch.contains(&format!("sext i{width} ")), "{dispatch}");
@@ -1193,14 +1222,19 @@ fn high_tags_keep_their_bits_through_construction_storage_match_and_dispatch() {
         assert!(kind.contains(&format!("i{width} {high}, label")), "{kind}");
         for (name, predicate) in [("same_parity", "eq"), ("different_parity", "ne")] {
             let body = emitted_body(&module, name);
-            assert!(body.contains(&format!("icmp {predicate} i{width} ")), "{body}");
+            assert!(
+                body.contains(&format!("icmp {predicate} i{width} ")),
+                "{body}"
+            );
         }
         // Only the 129-variant module is sent to clang. The 32769-variant
         // module has emission assertions, avoiding a large native build while
         // detecting truncation and signed table indexing at the i16 boundary.
         if high == 128 {
-            assert!(definition(&module, "wf__main_body").contains("wf_main"),
-                "the executable launcher invokes the mutated fixture's main");
+            assert!(
+                definition(&module, "wf__main_body").contains("wf_main"),
+                "the executable launcher invokes the mutated fixture's main"
+            );
             let output = compile_and_run(&module);
             assert_eq!(output.status.code(), Some(0), "{output:?}");
         }
@@ -1325,7 +1359,9 @@ fn the_host_text_leaves_out_the_dispatch_ledger() {
     .expect("the loop compiles");
     let ledger = super::assert_host_text_omits_only_ledger_lines(&module);
     assert!(
-        module.as_str().contains(&format!("{}wf_run: keeps ", crate::DISPATCH_LEDGER_PREFIX)),
+        module
+            .as_str()
+            .contains(&format!("{}wf_run: keeps ", crate::DISPATCH_LEDGER_PREFIX)),
         "the complete text keeps the dispatch ledger: {}",
         module.as_str()
     );
@@ -2501,24 +2537,38 @@ fn handler_words_preserve_copies_replacements_tags_and_four_byte_alignment() {
             .find(|n| n.name() == "Cell")
             .unwrap();
         let layout = crate::target::union_enum_layout(target, selected, cell.id()).unwrap();
-        assert_eq!((layout.size(), layout.handler_offset(), layout.handler_alignment()),
-            (16, Some(8), Some(4)));
+        assert_eq!(
+            (
+                layout.size(),
+                layout.handler_offset(),
+                layout.handler_alignment()
+            ),
+            (16, Some(8), Some(4))
+        );
         // The same shape with exactly two payload variants has OP-9 ceiling
         // 20 rather than 28, and still admits one word in a 16-byte value.
         // This is a layout-only nominal probe; no altered function is emitted.
         let mut halo_two = selected.clone().into_owned();
-        if let crate::IrNominalKind::Enum { variants } = &mut halo_two.nominals[cell.id().index()].kind {
+        if let crate::IrNominalKind::Enum { variants } =
+            &mut halo_two.nominals[cell.id().index()].kind
+        {
             variants.truncate(2);
         }
         halo_two.nominal_ceilings[cell.id().index()] = crate::IrLayoutCeiling {
-            size: crate::IrLayoutMagnitude::Finite(20), align: 4,
+            size: crate::IrLayoutMagnitude::Finite(20),
+            align: 4,
             stride: crate::IrLayoutMagnitude::Finite(20),
         };
         let two = crate::target::union_enum_layout(target, &halo_two, cell.id()).unwrap();
-        assert_eq!((two.size(), two.handler_offset(), two.handler_alignment()),
-            (16, Some(8), Some(4)));
+        assert_eq!(
+            (two.size(), two.handler_offset(), two.handler_alignment()),
+            (16, Some(8), Some(4))
+        );
         assert!(crate::target::threaded_enum_fits(target, &halo_two, cell.id()).unwrap());
-        (format!("wf.t.{}", cell.link_name()), super::payload_enums::enum_layout_probes(selected))
+        (
+            format!("wf.t.{}", cell.link_name()),
+            super::payload_enums::enum_layout_probes(selected),
+        )
     });
     let module = emit(HANDLER_CELLS);
     assert_handler_load(&module, "wf_run", 8, 4);
@@ -2527,7 +2577,14 @@ fn handler_words_preserve_copies_replacements_tags_and_four_byte_alignment() {
         made.contains("store ptr @wf_run.arm.0,") && made.contains(", align 4"),
         "{made}"
     );
-    let fields = [(0, "i8"), (1, "i8"), (2, "i8"), (3, "i8"), (4, "i32"), (8, "ptr")];
+    let fields = [
+        (0, "i8"),
+        (1, "i8"),
+        (2, "i8"),
+        (3, "i8"),
+        (4, "i32"),
+        (8, "ptr"),
+    ];
     // Incoming and local copies preserve every typed interval and handler word.
     let copied = emitted_body(&module, "copy_cell");
     super::layout_transfers::assert_typed_transfer(copied, &fields);
@@ -2586,11 +2643,20 @@ fn handler_words_preserve_copies_replacements_tags_and_four_byte_alignment() {
         "{main}"
     );
     let tag = emitted_body(&module, "tag");
-    assert!(tag.contains("load i8") && tag.contains("switch i8"), "{tag}");
-    assert!(!tag.contains("load ptr"), "an ordinary match reads only the tag: {tag}");
-    assert!(module.contains(&format!(
-        "%{ty} = type {{ i8, [7 x i8], [8 x i8], [0 x i8], [0 x %{ty}.v0] }}"
-    )), "{module}");
+    assert!(
+        tag.contains("load i8") && tag.contains("switch i8"),
+        "{tag}"
+    );
+    assert!(
+        !tag.contains("load ptr"),
+        "an ordinary match reads only the tag: {tag}"
+    );
+    assert!(
+        module.contains(&format!(
+            "%{ty} = type {{ i8, [7 x i8], [8 x i8], [0 x i8], [0 x %{ty}.v0] }}"
+        )),
+        "{module}"
+    );
     // Fixed layout constants plus LLVM DataLayout and the program's result
     // distinguish a coherent wrong layout from the approved representation.
     probes.insert(ty.clone(), (16, 4));

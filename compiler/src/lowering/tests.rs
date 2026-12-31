@@ -12,10 +12,10 @@ mod wake;
 
 use crate::lexer::{LexLimits, LexOutcome, lex};
 use crate::{
-    CallGrain, CanonicalLimits, CanonicalOutcome, FinalizeLimits,
-    FinalizeOutcome, OverlapLowering, ParseLimits, ParseOutcome, RecursionBudget,
-    ResolutionOutcome, SemanticOutcome, SourceBundle, SourceInput, SourceLimits, TerminalLimits,
-    TerminalOutcome, audit_canonical, check_semantics, classify_terminals, finalize, parse, resolve,
+    CallGrain, CanonicalLimits, CanonicalOutcome, FinalizeLimits, FinalizeOutcome, OverlapLowering,
+    ParseLimits, ParseOutcome, RecursionBudget, ResolutionOutcome, SemanticOutcome, SourceBundle,
+    SourceInput, SourceLimits, TerminalLimits, TerminalOutcome, audit_canonical, check_semantics,
+    classify_terminals, finalize, parse, resolve,
 };
 
 use super::{
@@ -750,8 +750,7 @@ fn main() -> status: std::process::ExitStatus pure {
         let called_records = ["box_new", "decision_cell_new"];
         let expected_emitted = |function: &crate::semantic::CheckedFunction| {
             function.body.is_some()
-                || !crate::lowering::COMPILER_OWNED_PRELUDE_ROWS
-                    .contains(&function.name.as_str())
+                || !crate::lowering::COMPILER_OWNED_PRELUDE_ROWS.contains(&function.name.as_str())
                 || called_records.contains(&function.name.as_str())
         };
         for function in checked.data.executable_functions() {
@@ -2299,7 +2298,13 @@ fn missing_lock_ledger_locations_preserve_lowering() {
             } else if missing_atomic {
                 assert!(checked.data.lock_ledger_sources.remove(&atomic).is_some());
             } else {
-                assert!(checked.data.lock_ledger_sources.remove(&first_use).is_some());
+                assert!(
+                    checked
+                        .data
+                        .lock_ledger_sources
+                        .remove(&first_use)
+                        .is_some()
+                );
             }
             let mut lowered = lower_checked(checked, OverlapLowering::Off)
                 .expect("missing report locations cannot prevent lowering");
@@ -2523,12 +2528,18 @@ fn rebound(k: &[u8]) -> result: unit reads(k) waits {
         );
         // A wait on a key the map does not hold takes the entry's place in it.
         let guarded = flags("guarded");
-        assert!(!guarded.is_empty() && guarded.iter().all(|flags| *flags == (false, true)), "{guarded:?}");
+        assert!(
+            !guarded.is_empty() && guarded.iter().all(|flags| *flags == (false, true)),
+            "{guarded:?}"
+        );
         // A map whose entry reference the body rebinds keeps the whole-entry
         // write made through it before; the other map's write stays in its
         // entry's payload. The first map's entry is taken where a statement
         // first reaches it, and the next that does takes it unless it is held.
-        assert_eq!(flags("rebound"), [(false, true), (false, true), (false, false)]);
+        assert_eq!(
+            flags("rebound"),
+            [(false, true), (false, true), (false, false)]
+        );
     });
 }
 
@@ -2545,7 +2556,9 @@ fn map_selections(function: &IrFunction) -> Vec<bool> {
                 ..
             } => Some(true),
             IrInstruction::Define {
-                operation: IrOperation::TableHeldEntry { write, .. } | IrOperation::TableHeldEntries { write, .. },
+                operation:
+                    IrOperation::TableHeldEntry { write, .. }
+                    | IrOperation::TableHeldEntries { write, .. },
                 ..
             } => Some(*write),
             _ => None,
@@ -3107,10 +3120,26 @@ fn atomic_statements_count_a_handle_a_later_arm_may_lose() {
         )
     };
     let cases = [
-        ("written_through_a_later_arm", ("first", "third", "trio.third", "chosen^"), 1),
-        ("written_beside_both_arms", ("first", "second", "trio.third", "chosen^"), 0),
-        ("read_from_a_later_arm", ("first", "third", "chosen^", "trio.third"), 1),
-        ("read_beside_the_written_field", ("first", "second", "chosen^", "trio.third"), 0),
+        (
+            "written_through_a_later_arm",
+            ("first", "third", "trio.third", "chosen^"),
+            1,
+        ),
+        (
+            "written_beside_both_arms",
+            ("first", "second", "trio.third", "chosen^"),
+            0,
+        ),
+        (
+            "read_from_a_later_arm",
+            ("first", "third", "chosen^", "trio.third"),
+            1,
+        ),
+        (
+            "read_beside_the_written_field",
+            ("first", "second", "chosen^", "trio.third"),
+            0,
+        ),
     ];
     let mut source = String::from(
         "struct Trio {\n  first: Shared<u64>;\n  second: Shared<u64>;\n  third: Shared<u64>;\n}\n\n",
@@ -3305,7 +3334,9 @@ fn run_borrows_below_range_elements_keep_the_outer_projection() {
 
 #[test]
 fn indexed_field_families_share_the_root_length_and_keep_distinct_projections() {
-    let source = include_bytes!("../../../tests/conformance/cases/par2-pos-indexed-fields-test-undecided.wf");
+    let source = include_bytes!(
+        "../../../tests/conformance/cases/par2-pos-indexed-fields-test-undecided.wf"
+    );
     with_ir_mode(source, OverlapLowering::On, |program| {
         for name in ["reduce", "different_maps"] {
             let function = program
@@ -3522,9 +3553,12 @@ fn indexed_helper_calls_share_root_blocks_remap_arguments_and_fill_mark_sentinel
                     .collect::<Vec<_>>();
                 fields.sort();
                 assert_eq!(fields, [vec![1], vec![2], vec![3]]);
-                assert!(definitions.iter().any(|(_, operation)| {
-                    matches!(operation, IrOperation::SliceFromRun { run, .. } if *run == block)
-                }), "direct updates project from the same root passed to the helper: {name}");
+                assert!(
+                    definitions.iter().any(|(_, operation)| {
+                        matches!(operation, IrOperation::SliceFromRun { run, .. } if *run == block)
+                    }),
+                    "direct updates project from the same root passed to the helper: {name}"
+                );
                 for (_, operation) in &definitions {
                     if let IrOperation::IndexedAddress { private, .. } = operation {
                         assert!(

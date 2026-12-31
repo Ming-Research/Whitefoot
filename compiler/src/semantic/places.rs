@@ -295,12 +295,10 @@ impl CapturedValue {
     /// binding, keep occurrence identity inside a goal datum.
     pub(crate) const fn goal_identity(self) -> Self {
         match self.term {
-            CapturedTerm::Literal(_) | CapturedTerm::Const(_) => {
-                Self {
-                    capture: VALUE_DETERMINED_CAPTURE,
-                    ..self
-                }
-            }
+            CapturedTerm::Literal(_) | CapturedTerm::Const(_) => Self {
+                capture: VALUE_DETERMINED_CAPTURE,
+                ..self
+            },
             // STATE-1 compares a current binding or projected proof path.
             // The occurrence is dropped here, not in `provably_same`:
             // term identity under-approximates aliasing while [OWN-7]'s
@@ -414,7 +412,8 @@ impl CapturedRange {
     /// positions are relative to its captured bounds.
     fn same_selector(self, other: Self) -> bool {
         self.all == other.all
-            && (self.all || self.start.provably_same(other.start) && self.end.provably_same(other.end))
+            && (self.all
+                || self.start.provably_same(other.start) && self.end.provably_same(other.end))
     }
 
     /// The identity this range carries inside a goal datum [STATE-1]. A range
@@ -807,9 +806,9 @@ impl ResolvedPlace {
                 ))
             };
             match step {
-                PlaceStep::Index(index)
-                | PlaceStep::Entries(index)
-                | PlaceStep::Page(index) => *index = identity(0)?,
+                PlaceStep::Index(index) | PlaceStep::Entries(index) | PlaceStep::Page(index) => {
+                    *index = identity(0)?
+                }
                 PlaceStep::Range(range) => {
                     range.start = identity(0)?;
                     range.end = identity(1)?;
@@ -972,12 +971,12 @@ impl ResolvedPlace {
     }
 
     fn depth_of(path: &[PlaceStep]) -> i32 {
-        let (depth, selected) = path
-            .iter()
-            .fold((0, Selected::Place), |(depth, selected), step| {
-                let (more, selected) = selected.then(step.selects());
-                (depth + more, selected)
-            });
+        let (depth, selected) =
+            path.iter()
+                .fold((0, Selected::Place), |(depth, selected), step| {
+                    let (more, selected) = selected.then(step.selects());
+                    (depth + more, selected)
+                });
         depth + selected.at_end()
     }
 
@@ -1213,7 +1212,8 @@ fn separation(
         // the walk: unequal subscripts below two different range steps never
         // establish separation by themselves.
         (PlaceStep::Range(left), PlaceStep::Range(right)) => {
-            if !left.all && !right.all
+            if !left.all
+                && !right.all
                 && (left.literally_disjoint(right) || oracle.ranges_disjoint(left, right))
             {
                 StepSeparation::Separate
@@ -1341,9 +1341,8 @@ fn separation(
 /// step pair alone cannot tell: two selections overlap, and only the step
 /// below each says whether it names an entry or the length.
 fn entries_length_beside_entry(left: &[PlaceStep], right: &[PlaceStep]) -> bool {
-    let length = |path: &[PlaceStep]| {
-        matches!(path, [PlaceStep::Entries(_), PlaceStep::Measure(_), ..])
-    };
+    let length =
+        |path: &[PlaceStep]| matches!(path, [PlaceStep::Entries(_), PlaceStep::Measure(_), ..]);
     let entry = |path: &[PlaceStep]| {
         matches!(
             path,
@@ -1854,8 +1853,9 @@ impl PlaceMap {
                 CheckedStatement::Let { binding, value, .. } => {
                     let range = match named_place(value).map(|named| named.form) {
                         Some(NamingForm::Range) => true,
-                        Some(NamingForm::Binding(named)) => self.summary(named)
-                            .is_some_and(|summary| summary.range),
+                        Some(NamingForm::Binding(named)) => {
+                            self.summary(named).is_some_and(|summary| summary.range)
+                        }
                         _ => false,
                     };
                     let names_reference = match named_place(value).map(|named| named.form) {
@@ -1944,7 +1944,6 @@ impl PlaceMap {
 /// listed places.
 #[cfg(test)]
 impl ResolvedPlace {
-
     /// Whether this place may select the same storage as a prefix of
     /// `other`, under [OWN-7]'s one overlap relation.
     ///
@@ -1977,7 +1976,6 @@ impl ResolvedPlace {
         };
         depth_admitted && places_overlap(oracle, self, other)
     }
-
 
     /// Exchange may tolerate equality, never possible proper ancestry.
     /// Positions in one fixed slot shape are equal or disjoint even when
@@ -2177,7 +2175,11 @@ mod tests {
         let below = |step: PlaceStep, capture: u32, last: u32| {
             place(
                 7,
-                &[step, PlaceStep::Index(literal(capture, 1)), PlaceStep::Field(last)],
+                &[
+                    step,
+                    PlaceStep::Index(literal(capture, 1)),
+                    PlaceStep::Field(last),
+                ],
             )
         };
         let first = carry(3, 9, &below(PlaceStep::Field(2), 11, 0));
@@ -2582,11 +2584,13 @@ mod tests {
     #[test]
     fn an_index_or_a_part_beside_a_range_is_separated_by_its_bounds() {
         let map = PlaceMap::default();
-        let range = |start, end| PlaceStep::Range(CapturedRange {
-            start,
-            end,
-            all: false,
-        });
+        let range = |start, end| {
+            PlaceStep::Range(CapturedRange {
+                start,
+                end,
+                all: false,
+            })
+        };
         let index = place(0, &[PlaceStep::Index(opaque(0))]);
         let span = place(0, &[range(opaque(1), opaque(2))]);
         assert!(map.overlaps(&DENIED, &index, &span));
@@ -2994,7 +2998,10 @@ mod tests {
             ],
         );
         assert_eq!(
-            path.path.iter().filter_map(|step| step.spelled_index()).collect::<Vec<_>>(),
+            path.path
+                .iter()
+                .filter_map(|step| step.spelled_index())
+                .collect::<Vec<_>>(),
             [
                 (CaptureId::source(0), CapturedTerm::Binding(BindingId(1))),
                 (CaptureId::source(1), CapturedTerm::Binding(BindingId(2)))
@@ -3014,7 +3021,10 @@ mod tests {
         assert_eq!(kept, binding(1, 2));
         assert_ne!(kept.goal_identity(), kept);
         assert_eq!(
-            path.path.iter().filter_map(|step| step.spelled_index()).collect::<Vec<_>>(),
+            path.path
+                .iter()
+                .filter_map(|step| step.spelled_index())
+                .collect::<Vec<_>>(),
             [(CaptureId::source(1), CapturedTerm::Binding(BindingId(2)))]
         );
     }

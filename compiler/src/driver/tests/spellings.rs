@@ -168,8 +168,8 @@ fn an_entry_build_is_reused_across_spellings_of_the_same_paths() {
     assert_eq!(again, cold(&spellings[0]));
     let without_edge = "pkg::base: [];\npkg::user: [];\npkg::tool: [];\npkg: [pkg::base, pkg::user, std::fs, std::io, std::process, std::text];\n\nentry app = pkg::main;\n";
     write_tree(&root, &[("app/modules.wfg", without_edge)]);
-    let refused = build(&spellings[1], Some(&cache))
-        .expect_err("the edited graph is checked, not reused");
+    let refused =
+        build(&spellings[1], Some(&cache)).expect_err("the edited graph is checked, not reused");
     assert_eq!(refused.kind(), driver::CompilationFailureKind::Source);
 }
 
@@ -227,7 +227,11 @@ fn a_waiting_entry_reuses_code_and_rebinds_each_host_spelling() {
             cached,
         )
         .expect("the waiting entry builds");
-        (module.into_string(), reused, display_of(&sources, "main.wf"))
+        (
+            module.into_string(),
+            reused,
+            display_of(&sources, "main.wf"),
+        )
     };
     let mut counts = None;
     let mut previous = Vec::new();
@@ -235,9 +239,7 @@ fn a_waiting_entry_reuses_code_and_rebinds_each_host_spelling() {
         let (module, reused, display) = build(spelling, Some(&cache));
         assert_eq!(reused, index != 0, "{spelling:?}");
         assert_eq!(module, build(spelling, None).0, "{spelling:?}");
-        let description = format!(
-            "waits for the guard of the atomic statement at {display}:3:3\0"
-        );
+        let description = format!("waits for the guard of the atomic statement at {display}:3:3\0");
         let literal = description
             .bytes()
             .map(|byte| format!("\\{byte:02X}"))
@@ -248,9 +250,8 @@ fn a_waiting_entry_reuses_code_and_rebinds_each_host_spelling() {
             "the lock comment also relocates: {module}"
         );
         for earlier in &previous {
-            let old_description = format!(
-                "waits for the guard of the atomic statement at {earlier}:3:3\0"
-            );
+            let old_description =
+                format!("waits for the guard of the atomic statement at {earlier}:3:3\0");
             let old_literal = old_description
                 .bytes()
                 .map(|byte| format!("\\{byte:02X}"))

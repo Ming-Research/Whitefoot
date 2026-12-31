@@ -53,9 +53,9 @@ fn source_input<'a, 'input>(
     inputs.iter().find(|input| {
         input.logical_path() == logical_path
             && match modules {
-                Some(modules) => modules.get(input.module().index()).is_some_and(|record| {
-                    module == Some(record.qualified_name().as_str())
-                }),
+                Some(modules) => modules
+                    .get(input.module().index())
+                    .is_some_and(|record| module == Some(record.qualified_name().as_str())),
                 None => module.is_none() && input.module() == ModuleId::BUNDLE_ROOT,
             }
     })
@@ -177,13 +177,7 @@ mod tests {
         );
         assert_ne!(
             site("old/main.wf", 2).identity(),
-            position(
-                Some("pkg::other".to_owned()),
-                "main.wf",
-                "old/main.wf",
-                2,
-            )
-            .identity()
+            position(Some("pkg::other".to_owned()), "main.wf", "old/main.wf", 2,).identity()
         );
 
         let mut description = SourceDescription::literal("old/main.wf mentioned literally; site ");

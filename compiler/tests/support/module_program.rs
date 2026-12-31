@@ -34,7 +34,9 @@ pub(crate) struct LoadedProgram {
 pub(crate) fn load(root: &Path, limits: CompilerLimits) -> Result<LoadedProgram, LoadFailure> {
     let graph = match form_module_program_graph(&root.join("modules.wfg"), limits) {
         Ok(graph) => graph,
-        Err(ModuleProgramFailure::Compilation(failure)) => return Err(LoadFailure::Source(failure)),
+        Err(ModuleProgramFailure::Compilation(failure)) => {
+            return Err(LoadFailure::Source(failure));
+        }
         Err(ModuleProgramFailure::Discovery(failure)) => {
             return Err(LoadFailure::Input(failure.to_string()));
         }
@@ -61,7 +63,12 @@ impl LoadedProgram {
         let inputs = self.inputs();
         check_module_program(&self.graph, &inputs, limits)?;
         for entry in self.graph.entries() {
-            check_module_entry(&self.graph, &inputs, ModuleEntry::Named(entry.name()), limits)?;
+            check_module_entry(
+                &self.graph,
+                &inputs,
+                ModuleEntry::Named(entry.name()),
+                limits,
+            )?;
         }
         Ok(())
     }

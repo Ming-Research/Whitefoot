@@ -68,7 +68,8 @@ fn main() -> status: std::process::ExitStatus pure {
             "\n  operand_types: [\"L\", \"R\"]\n",
             "\n  mechanical_fix: `>` orders integers and these operands have different float types `L` and `R`; when rounding the right operand to `L` is intended, bind `cvt.nearest::<R, L>(right)` to a fresh local with a preceding `let`, using the original right operand for `right`; replace this comparison with `fgt(left, converted)`, using the original left operand for `left` and that fresh binding for `converted`\n",
         ],
-        repaired: &[br#"fn compare<L: Float, R: Float>(left: L, right: R) -> result: Bool pure {
+        repaired: &[
+            br#"fn compare<L: Float, R: Float>(left: L, right: R) -> result: Bool pure {
   let converted = cvt.nearest::<R, L>(right);
   return fgt(left, converted);
 }
@@ -76,7 +77,8 @@ fn main() -> status: std::process::ExitStatus pure {
 fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
-"#],
+"#,
+        ],
     },
     RepairPair {
         name: "writer-nearest-integer-destination.wf",
@@ -227,14 +229,16 @@ fn main() -> status: std::process::ExitStatus pure {
             "\n  operand_types: [\"T\"]\n",
             "\n  mechanical_fix: `>` orders integers; replace this float comparison with `fgt(left, right)`, using the same two operands as positional arguments; float comparisons are `flt(left, right)`, `fle(left, right)`, `fgt(left, right)`, `fge(left, right)`, `feq(left, right)`, and `fne(left, right)`\n",
         ],
-        repaired: &[br#"fn compare<T: Float>(left: T, right: T) -> result: Bool pure {
+        repaired: &[
+            br#"fn compare<T: Float>(left: T, right: T) -> result: Bool pure {
   return fgt(left, right);
 }
 
 fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
-"#],
+"#,
+        ],
     },
     RepairPair {
         name: "writer-float-greater-equal.wf",
@@ -417,7 +421,8 @@ fn main() -> status: std::process::ExitStatus pure {
             "\n  operand_type: Box<Result<u8, unit>>\n",
             "\n  mechanical_fix: `propagate` needs an own `Result<T, E>` operand; this operand has type `Box<Result<u8, unit>>`; remove `propagate` and bind this value with an ordinary `let`\n",
         ],
-        repaired: &[br#"fn consume(holder: Box<Result<u8, unit>>) -> result: unit pure {
+        repaired: &[
+            br#"fn consume(holder: Box<Result<u8, unit>>) -> result: unit pure {
   let value = move holder;
   return unit;
 }
@@ -425,7 +430,8 @@ fn main() -> status: std::process::ExitStatus pure {
 fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
-"#],
+"#,
+        ],
     },
 ];
 
@@ -470,7 +476,10 @@ fn mixed_float_contract_ordering_has_no_runtime_conversion_repair() {
             "fn compare(left: {left_type}, right: {right_type}) -> result: unit pure contract {{\n  {clause}\n}} {{\n  return unit;\n}}\n"
         );
         let failure = compile(
-            &[SourceInput::new("mixed-float-contract.wf", source.as_bytes())],
+            &[SourceInput::new(
+                "mixed-float-contract.wf",
+                source.as_bytes(),
+            )],
             CompilerLimits::default(),
         )
         .expect_err("the integer comparison still rejects its first float operand");
@@ -490,7 +499,10 @@ fn mixed_float_type_invariant_ordering_has_no_runtime_conversion_repair() {
             "struct Pair {{\n  first: {left_type};\n  second: {right_type};\n  invariant ordered(pair): pair.first < pair.second;\n}}\n"
         );
         let failure = compile(
-            &[SourceInput::new("mixed-type-invariant.wf", source.as_bytes())],
+            &[SourceInput::new(
+                "mixed-type-invariant.wf",
+                source.as_bytes(),
+            )],
             CompilerLimits::default(),
         )
         .expect_err("the clause comparison still rejects its first float operand");

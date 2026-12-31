@@ -114,10 +114,7 @@ impl Program {
             ),
             (
                 "peer/module.wfm",
-                format!(
-                    "public fn spare() -> result: u8 pure doc \"{}\";\n",
-                    d[6]
-                ),
+                format!("public fn spare() -> result: u8 pure doc \"{}\";\n", d[6]),
             ),
             (
                 "peer/spare.wf",
@@ -222,7 +219,10 @@ fn a_doc_edit_in_each_record_of_a_multi_module_program_reuses_the_module() {
             .unwrap_or_else(|failure| panic!("{name}: {failure:?}"));
         assert!(reused, "{name}: a reworded `doc` string reuses the module");
         assert!(text == fresh, "{name}");
-        assert!(text == build(&graph, &edited, None).expect("the edit builds").0, "{name}");
+        assert!(
+            text == build(&graph, &edited, None).expect("the edit builds").0,
+            "{name}"
+        );
     }
     // Every place reworded at once, and then reworded again, and then back.
     let directory = CacheDirectory::new("doc-differential-all");
@@ -289,7 +289,10 @@ fn an_edit_of_code_is_never_taken_for_a_doc_edit() {
             "{label}"
         );
         if text_changes {
-            assert!(text != fresh, "{label}: the code changed what the module holds");
+            assert!(
+                text != fresh,
+                "{label}: the code changed what the module holds"
+            );
         }
         // Only `doc` strings change from here: the module of the edited code
         // stands in.
@@ -299,7 +302,10 @@ fn an_edit_of_code_is_never_taken_for_a_doc_edit() {
         assert!(again == text, "{label}");
         // And the code goes back to what it was: the module is built again.
         let (back, reused) = build(&graph, &plain, Some(&cache)).expect("builds");
-        assert!(!reused, "{label}: the code is the recorded module's no longer");
+        assert!(
+            !reused,
+            "{label}: the code is the recorded module's no longer"
+        );
         assert!(back == fresh, "{label}");
     }
 }
@@ -344,7 +350,10 @@ fn a_walk_of_doc_and_code_edits_agrees_with_fresh_builds_and_reuses_over_docs_al
         let (text, reused) = build(&graph, &program, Some(&cache))
             .unwrap_or_else(|failure| panic!("step {step}: {failure:?}"));
         let fresh = build(&graph, &program, None).expect("the program builds").0;
-        assert!(text == fresh, "step {step}: the cached build differs from a fresh one");
+        assert!(
+            text == fresh,
+            "step {step}: the cached build differs from a fresh one"
+        );
         let code = (program.div, program.arg);
         assert_eq!(
             reused,
@@ -358,7 +367,10 @@ fn a_walk_of_doc_and_code_edits_agrees_with_fresh_builds_and_reuses_over_docs_al
             recorded = Some(code);
         }
     }
-    assert!(composed >= 2 && reused_count >= 5, "{composed} composed, {reused_count} reused");
+    assert!(
+        composed >= 2 && reused_count >= 5,
+        "{composed} composed, {reused_count} reused"
+    );
 }
 
 /// `doc` texts, each with whether [FORM-5] and [FORM-7] make it a legal text
@@ -366,7 +378,11 @@ fn a_walk_of_doc_and_code_edits_agrees_with_fresh_builds_and_reuses_over_docs_al
 const TEXTS: &[(&str, bool, bool)] = &[
     ("", true, true),
     ("x", true, false),
-    ("raw ASCII: it's (a) {b} [c] <d> & e / f ~ ! # $ % ^ * + = | : , . ? @ - _ `", true, false),
+    (
+        "raw ASCII: it's (a) {b} [c] <d> & e / f ~ ! # $ % ^ * + = | : , . ? @ - _ `",
+        true,
+        false,
+    ),
     ("escapes \\\" \\\\ \\n \\t \\r", true, true),
     ("\\u{e9}", true, false),
     ("\\u{10ffff}", true, false),
@@ -427,10 +443,7 @@ fn every_doc_text_gets_the_verdict_a_fresh_build_gives() {
                 assert!(*reused, "{label}: a legal `doc` text is reused");
                 assert!(*module == fresh, "{label}");
             } else {
-                assert!(
-                    rule(&cached).is_some(),
-                    "{label}: a rejection names a rule"
-                );
+                assert!(rule(&cached).is_some(), "{label}: a rejection names a rule");
             }
             if place == 3 {
                 let cached = outcomes(&edited, Some(&cache));

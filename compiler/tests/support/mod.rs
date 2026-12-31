@@ -339,12 +339,7 @@ pub(crate) fn append_runtime_objects(
     needs_heap: bool,
 ) -> (Vec<PathBuf>, Vec<PathBuf>) {
     append_runtime_objects_with_counters(
-        command,
-        directory,
-        c_standard,
-        observer,
-        needs_heap,
-        false,
+        command, directory, c_standard, observer, needs_heap, false,
     )
 }
 

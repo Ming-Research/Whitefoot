@@ -52,12 +52,7 @@ fn write_locking_program(root: &Path, code: u8) {
 
 /// Runs a build of the program's first entry; the result is the process
 /// output so a caller may expect a failure.
-fn run_build(
-    root: &Path,
-    cache: &Path,
-    executable: &Path,
-    extra: &[&str],
-) -> std::process::Output {
+fn run_build(root: &Path, cache: &Path, executable: &Path, extra: &[&str]) -> std::process::Output {
     let _ = std::fs::remove_file(executable);
     output_within(
         Command::new(crate::compiler_under_test())
@@ -233,7 +228,10 @@ fn a_slot_survives_a_failed_build_a_damaged_record_and_a_moved_program() {
     let (cold, _, cold_stdout) =
         build_with_stdout(&program, &cache, &executable, &["--lock-ledger"]);
     let cold_lock = lock_lines(&cold_stdout);
-    assert!(!cold_lock.is_empty(), "the program has a lock ledger: {cold_stdout}");
+    assert!(
+        !cold_lock.is_empty(),
+        "the program has a lock ledger: {cold_stdout}"
+    );
     assert_eq!(exit_code(&executable), Some(3));
 
     // A source the compiler rejects publishes nothing and replaces nothing.

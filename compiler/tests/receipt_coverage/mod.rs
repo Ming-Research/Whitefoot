@@ -88,8 +88,8 @@ fn check(case: &Case, cache: &BuildCache, spelling: Spelling) {
 fn check_module_case(id: &str, root: &Path, cache: &BuildCache, limits: CompilerLimits) {
     let graph = form_module_program_graph(&root.join("modules.wfg"), limits)
         .unwrap_or_else(|failure| panic!("{id}: {failure:?}"));
-    let sources = discover_module_sources(root, &graph)
-        .unwrap_or_else(|failure| panic!("{id}: {failure}"));
+    let sources =
+        discover_module_sources(root, &graph).unwrap_or_else(|failure| panic!("{id}: {failure}"));
     let inputs = sources
         .iter()
         .map(|source| {

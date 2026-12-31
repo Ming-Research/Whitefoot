@@ -690,7 +690,8 @@ impl Module {
             }
             let (ty, value) = description_constant(description);
             let name = &entity.name;
-            entity.header = format!("@{name} = private unnamed_addr constant {ty} {value}, align 1");
+            entity.header =
+                format!("@{name} = private unnamed_addr constant {ty} {value}, align 1");
             entity.hidden_header =
                 format!("@{name} = hidden unnamed_addr constant {ty} {value}, align 1");
             entity.declaration = format!("@{name} = external hidden constant {ty}, align 1");
@@ -717,7 +718,9 @@ impl Module {
                 .filter(|file| file.prelude().is_none())
                 .map(|file| SourceReading {
                     module: if bundle.is_module_program() {
-                        bundle.module(file.module()).map(ModuleRecord::qualified_name)
+                        bundle
+                            .module(file.module())
+                            .map(ModuleRecord::qualified_name)
                     } else {
                         None
                     },
@@ -1285,7 +1288,10 @@ mod declaration_tests {
             1
         );
         assert_eq!(
-            module.render().matches("attributes #1 = { noreturn }").count(),
+            module
+                .render()
+                .matches("attributes #1 = { noreturn }")
+                .count(),
             1
         );
     }

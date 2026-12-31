@@ -36,17 +36,20 @@ use crate::{
 use super::super::model::{
     BindingId, CheckedContainerRoot, CheckedEffectStep, CheckedExpression, CheckedLoopId,
     CheckedMeasure, CheckedMode, CheckedNominalKind, CheckedPlaceStep, CheckedRangeRoot,
-    CheckedRangeSource, CheckedReferenceHolder, CheckedShared, CheckedTargetDomainObligation, CheckedType, EventNames,
-    WindowShape,
+    CheckedRangeSource, CheckedReferenceHolder, CheckedShared, CheckedTargetDomainObligation,
+    CheckedType, EventNames, WindowShape,
 };
 use super::super::place_graph::Side;
-use super::super::places::compare::{BelowWindow, Comparison, Known, Meeting};
-use super::super::places::{
-    CapturedRange, CapturedTerm, CapturedValue, DescendantTarget, HeaderPositions, PlaceRoot, PlaceStep, Places, ResolvedPlace,
-};
 #[cfg(test)]
 use super::super::places::Listing;
-use super::effect_set::{EffectPaths, EffectRow, EffectSet, EffectStep, GrowingPaths, effect_path_covers};
+use super::super::places::compare::{BelowWindow, Comparison, Known, Meeting};
+use super::super::places::{
+    CapturedRange, CapturedTerm, CapturedValue, DescendantTarget, HeaderPositions, PlaceRoot,
+    PlaceStep, Places, ResolvedPlace,
+};
+use super::effect_set::{
+    EffectPaths, EffectRow, EffectSet, EffectStep, GrowingPaths, effect_path_covers,
+};
 use super::separations::{EventSite, OpenPairs, OpenRule, Preservation, PreservationRule};
 use super::{AccessRole, CheckStop, Checker, LocalBinding, PlaceAccess, TypedExpression};
 
@@ -1130,7 +1133,8 @@ impl<'unit> Checker<'_, 'unit> {
             .tree
             .first_child_with(node, Production::Place)?
             .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
-        let mut formed = self.check_place_borrow(context, carrier, node, place_node, bindings, loop_depth)?;
+        let mut formed =
+            self.check_place_borrow(context, carrier, node, place_node, bindings, loop_depth)?;
         if formed.expression.formation_reads_place()
             && let Some(reference) = &formed.reference
         {
@@ -1340,26 +1344,21 @@ impl<'unit> Checker<'_, 'unit> {
             && let Some((&pages, base)) = prefix.split_last()
             && self.types.declarations.tree.source_spelling(pages)? == ".pages"
         {
-            let selected = match self.selected_place_shape(
-                context,
-                place_node,
-                base,
-                bindings,
-                root_role,
-            )? {
-                Some(shape) if !shape.run => Some(shape.ty),
-                Some(_) => None,
-                None => {
-                    let (_, selected, _) = self.resolve_storage_path(
-                        context,
-                        &base[usize::from(written_deref)..],
-                        root_type,
-                        bindings,
-                        loop_depth,
-                    )?;
-                    Some(selected)
-                }
-            };
+            let selected =
+                match self.selected_place_shape(context, place_node, base, bindings, root_role)? {
+                    Some(shape) if !shape.run => Some(shape.ty),
+                    Some(_) => None,
+                    None => {
+                        let (_, selected, _) = self.resolve_storage_path(
+                            context,
+                            &base[usize::from(written_deref)..],
+                            root_type,
+                            bindings,
+                            loop_depth,
+                        )?;
+                        Some(selected)
+                    }
+                };
             if matches!(
                 selected,
                 Some(CheckedType::Window {
@@ -1467,8 +1466,9 @@ impl<'unit> Checker<'_, 'unit> {
         };
         if let Some((range, bases, formation_operands, suffixes)) = range_base
             && let Some(first) = suffixes.first()
-            && let crate::syntax::views::PlaceSuffix::Index { offset: offset_node } =
-                self.types.declarations.tree.place_suffix(*first)?
+            && let crate::syntax::views::PlaceSuffix::Index {
+                offset: offset_node,
+            } = self.types.declarations.tree.place_suffix(*first)?
         {
             let mut probe = bindings.clone();
             let offset = self.check_atom(context, offset_node, &mut probe, loop_depth)?;
@@ -1521,7 +1521,9 @@ impl<'unit> Checker<'_, 'unit> {
             let mut reference = ReferenceInfo::formed(
                 ReferenceKind::Single,
                 places.clone(),
-                root_binding.as_ref().and_then(|local| local.reference.as_ref()),
+                root_binding
+                    .as_ref()
+                    .and_then(|local| local.reference.as_ref()),
             );
             self.follow_key_set(&mut reference, &place.path, bindings)?;
             let expression = CheckedExpression::BorrowRangeIndex {
@@ -1552,7 +1554,12 @@ impl<'unit> Checker<'_, 'unit> {
                 accesses,
             });
         }
-        if let Some(position) = self.types.declarations.tree.range_suffix_position(suffixes)? {
+        if let Some(position) = self
+            .types
+            .declarations
+            .tree
+            .range_suffix_position(suffixes)?
+        {
             return self.types.declarations.issue_node(
                 SemanticRule::Op4,
                 suffixes[position],
@@ -1692,13 +1699,8 @@ impl<'unit> Checker<'_, 'unit> {
         } else {
             prefix
         };
-        let (mut path, mut ty, mut carried) = self.resolve_storage_path(
-            context,
-            storage_prefix,
-            root_type,
-            bindings,
-            loop_depth,
-        )?;
+        let (mut path, mut ty, mut carried) =
+            self.resolve_storage_path(context, storage_prefix, root_type, bindings, loop_depth)?;
         if page_prefix {
             if let (
                 Some(last),
@@ -1960,8 +1962,7 @@ impl<'unit> Checker<'_, 'unit> {
             && matches!(
                 self.types.declarations.tree.place_suffix(last)?,
                 crate::syntax::views::PlaceSuffix::Range { .. }
-            )
-        {
+            ) {
             self.selected_run_place(
                 context,
                 place_node,
@@ -1976,10 +1977,10 @@ impl<'unit> Checker<'_, 'unit> {
         let direct_mode = direct_base.as_ref().map(|base| base.mode);
         let direct_range = if direct_base.is_none()
             && let Some(last) = self
-            .types
-            .declarations
-            .tree
-            .last_subscript(written_base_suffixes)?
+                .types
+                .declarations
+                .tree
+                .last_subscript(written_base_suffixes)?
         {
             let last = self.run_element_subscript(
                 context,
@@ -2034,8 +2035,9 @@ impl<'unit> Checker<'_, 'unit> {
             // [REF-4, OP-4] an indexable place below one element of the run
             // selected directly or named by a reference: select the element
             // as its borrow does, then continue the storage walk below it.
-            let crate::syntax::views::PlaceSuffix::Index { offset: offset_node } =
-                self.types.declarations.tree.place_suffix(suffixes[0])?
+            let crate::syntax::views::PlaceSuffix::Index {
+                offset: offset_node,
+            } = self.types.declarations.tree.place_suffix(suffixes[0])?
             else {
                 return self.types.declarations.issue_node(
                     SemanticRule::Op4,
@@ -2136,13 +2138,8 @@ impl<'unit> Checker<'_, 'unit> {
                 local.ty,
             )
         } else {
-            let (path, ty, offsets) = self.resolve_storage_path(
-                context,
-                base_suffixes,
-                root_type,
-                bindings,
-                loop_depth,
-            )?;
+            let (path, ty, offsets) =
+                self.resolve_storage_path(context, base_suffixes, root_type, bindings, loop_depth)?;
             carried = offsets;
             // [REF-4] a range over a `Ring` is refused: a wrapped window is
             // two extents and `&[T]` has one `len`.
@@ -2222,12 +2219,10 @@ impl<'unit> Checker<'_, 'unit> {
                     ..
                 }
             ),
-            CheckedRangeSource::Range(_) => {
-                direct_mode.map_or_else(
-                    || root_binding.is_some_and(|local| local.mode == CheckedMode::Run),
-                    |mode| mode == CheckedMode::Run,
-                )
-            }
+            CheckedRangeSource::Range(_) => direct_mode.map_or_else(
+                || root_binding.is_some_and(|local| local.mode == CheckedMode::Run),
+                |mode| mode == CheckedMode::Run,
+            ),
         };
         let element = self.types.intern_element(element_type)?;
         let mut endpoints = Vec::with_capacity(2);
@@ -2806,7 +2801,8 @@ impl<'unit> TypeContext<'unit> {
                     .first_ending(
                         &|root| {
                             read(self.selected_at_root(root, bindings).map(|selected| {
-                                selected.map_or(EntryReading::Entry, |ty| EntryReading::Above(Some(ty)))
+                                selected
+                                    .map_or(EntryReading::Entry, |ty| EntryReading::Above(Some(ty)))
                             }))
                         },
                         &|above, step| read(self.entry_below(above, step)),
@@ -2825,8 +2821,15 @@ impl<'unit> TypeContext<'unit> {
         let entry = match step {
             PlaceStep::Descendant(_) | PlaceStep::Entries(_) => true,
             PlaceStep::Index(_) => match selected {
-                None | Some(SelectedType { ty: CheckedType::Entries { .. }, .. }) => true,
-                Some(SelectedType { ty: CheckedType::Nominal(base), range: false }) => matches!(
+                None
+                | Some(SelectedType {
+                    ty: CheckedType::Entries { .. },
+                    ..
+                }) => true,
+                Some(SelectedType {
+                    ty: CheckedType::Nominal(base),
+                    range: false,
+                }) => matches!(
                     self.nominal(base)?.kind,
                     CheckedNominalKind::Shared {
                         shape: CheckedShared::Map { .. },
@@ -3238,7 +3241,8 @@ impl<'unit> TypeContext<'unit> {
             }
         }
         for (declaration, holder) in preserved {
-            let (Some(asked), Some((reference, anchors))) = (&asked, before.get(&declaration)) else {
+            let (Some(asked), Some((reference, anchors))) = (&asked, before.get(&declaration))
+            else {
                 continue;
             };
             let preservation = Rc::new(Preservation {
@@ -3706,10 +3710,18 @@ mod tests {
         let (listed, shapes) = described(&one);
         assert_eq!(listed, 2, "one for each root");
         assert_eq!(
-            shapes.iter().map(|location| location.path.root).collect::<Vec<_>>(),
+            shapes
+                .iter()
+                .map(|location| location.path.root)
+                .collect::<Vec<_>>(),
             [0, 5].map(|root| PlaceRoot::Binding(BindingId(root)))
         );
-        assert!(shapes.iter().all(|location| !location.path.has_descendant()), "{shapes:?}");
+        assert!(
+            shapes
+                .iter()
+                .all(|location| !location.path.has_descendant()),
+            "{shapes:?}"
+        );
 
         let parted = sets.all(&[at(0, 0, 0), at(0, 1, 1), at(0, 2, 0)]);
         let (listed, cover) = described(&parted);
@@ -3858,7 +3870,11 @@ mod tests {
         let joined = other_formation.paths.list(Listing::Rejection);
         assert_eq!(joined.len(), 2);
         assert_eq!(
-            joined[0].path.iter().filter_map(|step| step.spelled_index()).collect::<Vec<_>>(),
+            joined[0]
+                .path
+                .iter()
+                .filter_map(|step| step.spelled_index())
+                .collect::<Vec<_>>(),
             [(CaptureId::source(1), CapturedTerm::Binding(BindingId(1)))]
         );
     }

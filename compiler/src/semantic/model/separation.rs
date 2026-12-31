@@ -1,9 +1,7 @@
 //! The separations the checker leaves to the derivation: which places must be
 //! apart, at which site, and which judgment asks.
 
-use super::{
-    BindingId, CheckedCallSeparationPositions, CheckedMeasure, CheckedMode, CheckedType,
-};
+use super::{BindingId, CheckedCallSeparationPositions, CheckedMeasure, CheckedMode, CheckedType};
 use crate::{DeclarationId, NodePath};
 
 /// One position question the checker could not settle by syntax.
@@ -28,7 +26,10 @@ pub(crate) struct CheckedCallSeparation {
     pub(crate) positions: Vec<CheckedCallSeparationPositions>,
     /// Erased index expressions instantiated in this call's entry state.
     /// Their captures serve only this separation, never runtime evaluation.
-    pub(crate) contract_indices: Vec<(super::super::places::CapturedValue, super::super::goal::GoalExpression)>,
+    pub(crate) contract_indices: Vec<(
+        super::super::places::CapturedValue,
+        super::super::goal::GoalExpression,
+    )>,
     /// The window a position beside one of its parts reads `r.len` of
     /// [WIN-2]: the place both paths reach above the divergence.
     pub(crate) window: Option<super::super::places::ResolvedPlace>,
@@ -163,7 +164,10 @@ pub(crate) enum CheckedCallOffset {
     /// subscripts name stands for.
     Computed {
         goal: super::super::goal::GoalExpression,
-        captures: Vec<(super::super::places::CapturedValue, super::super::goal::GoalExpression)>,
+        captures: Vec<(
+            super::super::places::CapturedValue,
+            super::super::goal::GoalExpression,
+        )>,
     },
 }
 

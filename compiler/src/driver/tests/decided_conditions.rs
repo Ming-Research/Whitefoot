@@ -174,7 +174,9 @@ fn ends(source: &[u8]) -> Option<i32> {
     let inputs = [SourceInput::new("case.wf", source)];
     let module = compile(&inputs, CompilerLimits::default())
         .unwrap_or_else(|failure| panic!("{failure}\n{}", String::from_utf8_lossy(source)));
-    crate::backend::tests::compile_and_run_with(module.as_str(), &[]).status.code()
+    crate::backend::tests::compile_and_run_with(module.as_str(), &[])
+        .status
+        .code()
 }
 
 /// What the derivation decides of a source's conditions, held against its
@@ -200,7 +202,10 @@ fn held(source: &[u8], exit: i32) -> Result<Held, StateFailure> {
             .filter(|edge| ends(&marked(source, std::slice::from_ref(*edge)).source) != Some(exit))
             .cloned()
             .collect();
-        assert!(!taken.is_empty(), "the marked program ends otherwise, and no one edge does it");
+        assert!(
+            !taken.is_empty(),
+            "the marked program ends otherwise, and no one edge does it"
+        );
     }
     Ok(Held {
         unmarked: whole.unmarked.len(),
@@ -213,7 +218,11 @@ fn held(source: &[u8], exit: i32) -> Result<Held, StateFailure> {
 /// run, which exits with 0, and gives the edges it proves are never taken.
 fn holds_in_the_run(name: &str, source: &[u8]) -> Vec<Untaken> {
     let held = held(source, 0).unwrap_or_else(|stop| panic!("{name}: {}", stop.0));
-    assert_eq!(held.unmarked, 0, "{name}: edges with no block: {:?}", held.edges);
+    assert_eq!(
+        held.unmarked, 0,
+        "{name}: edges with no block: {:?}",
+        held.edges
+    );
     assert_eq!(ends(source), Some(0), "{name} runs to its success");
     assert!(
         held.taken.is_empty(),
@@ -225,17 +234,23 @@ fn holds_in_the_run(name: &str, source: &[u8]) -> Vec<Untaken> {
 
 /// Whether `edges` has the edge of `condition` at `truth`.
 fn decides(edges: &[Untaken], condition: &str, truth: bool) -> bool {
-    edges.iter().any(|edge| edge.condition == condition && edge.truth == truth)
+    edges
+        .iter()
+        .any(|edge| edge.condition == condition && edge.truth == truth)
 }
 
 fn case(id: &str) -> Vec<u8> {
-    std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../tests/conformance/cases/{id}.wf")))
-        .unwrap_or_else(|_| panic!("{id} reads"))
+    std::fs::read(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../tests/conformance/cases/{id}.wf")),
+    )
+    .unwrap_or_else(|_| panic!("{id} reads"))
 }
 
 fn next_case(id: &str) -> Vec<u8> {
-    std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../tests/conformance/cases/{id}.wf")))
-        .unwrap_or_else(|_| panic!("{id} reads"))
+    std::fs::read(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../tests/conformance/cases/{id}.wf")),
+    )
+    .unwrap_or_else(|_| panic!("{id} reads"))
 }
 
 /// [OP-5] The check rejects `source` at the `if` on `condition` because the
@@ -244,19 +259,30 @@ fn next_case(id: &str) -> Vec<u8> {
 /// decided, the program still exits with 0.
 fn decided_false_in_the_run(name: &str, source: &[u8], condition: &str) {
     let text = std::str::from_utf8(source).expect("UTF-8");
-    let failure = check(&[SourceInput::new("case.wf", source)], CompilerLimits::default())
-        .expect_err("the condition is decided");
+    let failure = check(
+        &[SourceInput::new("case.wf", source)],
+        CompilerLimits::default(),
+    )
+    .expect_err("the condition is decided");
     assert_eq!(failure.rule_id(), Some("OP-5"), "{name}: {failure}");
     let rendered = failure.to_string();
-    assert!(rendered.contains(&format!("\n  residual: {condition}\n  decided: False\n")), "{name}: {rendered}");
+    assert!(
+        rendered.contains(&format!("\n  residual: {condition}\n  decided: False\n")),
+        "{name}: {rendered}"
+    );
     let test = format!("  if {condition} {{\n");
     assert_eq!(text.matches(&test).count(), 1, "{name}");
     let told = text.replace(
         &test,
         &format!("  let seen = {condition};\n  let told = same(value: seen);\n  if told {{\n"),
     );
-    let run = format!("fn same(value: Bool) -> result: Bool pure {{\n  return value;\n}}\n\n{told}");
-    assert_eq!(ends(run.as_bytes()), Some(0), "{name}: the run finds the condition true");
+    let run =
+        format!("fn same(value: Bool) -> result: Bool pure {{\n  return value;\n}}\n\n{told}");
+    assert_eq!(
+        ends(run.as_bytes()),
+        Some(0),
+        "{name}: the run finds the condition true"
+    );
 }
 
 /// The control: an edge the run takes, named as one it never takes, ends the
@@ -276,7 +302,11 @@ fn a_run_that_takes_a_marked_edge_ends_there() {
         ends(&marked(source, &[edge]).source)
     };
     assert_eq!(ends(source), Some(0));
-    assert_eq!(ends_of("first == 3_u64", true), None, "the first condition holds");
+    assert_eq!(
+        ends_of("first == 3_u64", true),
+        None,
+        "the first condition holds"
+    );
     assert_eq!(ends_of("first == 3_u64", false), Some(0));
     assert_eq!(ends_of("next == 3_u64", false), None, "the second does not");
     assert_eq!(ends_of("next == 3_u64", true), Some(0));
@@ -322,7 +352,10 @@ fn a_segment_length_after_an_element_write_is_the_runs() {
         "op4-pos-segment-place-measure-and-element-test-undecided",
         &next_case("op4-pos-segment-place-measure-and-element-test-undecided"),
     );
-    for condition in ["storage.inner[0_u64].len != 2_u64", "arrays.inner[0_u64].len != 2_u64"] {
+    for condition in [
+        "storage.inner[0_u64].len != 2_u64",
+        "arrays.inner[0_u64].len != 2_u64",
+    ] {
         assert!(decides(&edges, condition, true), "{condition}: {edges:#?}");
     }
 }
@@ -381,7 +414,8 @@ fn main() -> status: std::process::ExitStatus pure {
 /// each with its exit status.
 fn run_cases() -> Vec<(String, i32)> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/conformance");
-    let manifest = std::fs::read_to_string(root.join("manifest.jsonl")).expect("the manifest reads");
+    let manifest =
+        std::fs::read_to_string(root.join("manifest.jsonl")).expect("the manifest reads");
     manifest
         .lines()
         .filter(|line| !line.contains("\"arrange\":"))
@@ -392,10 +426,19 @@ fn run_cases() -> Vec<(String, i32)> {
             if !expect.contains("\"kind\":\"run\"") {
                 return None;
             }
-            let exit = expect.split_once("\"exit\":")?.1.split(',').next()?.trim().parse();
-            root.join(format!("cases/{id}.wf"))
-                .is_file()
-                .then(|| (id.to_owned(), exit.unwrap_or_else(|_| panic!("{id} has an exit status"))))
+            let exit = expect
+                .split_once("\"exit\":")?
+                .1
+                .split(',')
+                .next()?
+                .trim()
+                .parse();
+            root.join(format!("cases/{id}.wf")).is_file().then(|| {
+                (
+                    id.to_owned(),
+                    exit.unwrap_or_else(|_| panic!("{id} has an exit status")),
+                )
+            })
         })
         .collect()
 }
@@ -405,7 +448,11 @@ fn run_cases() -> Vec<(String, i32)> {
 #[test]
 fn no_condition_the_checker_decides_is_contradicted_by_a_run() {
     let cases = run_cases();
-    assert!(cases.len() > 500, "the manifest is read: {} cases", cases.len());
+    assert!(
+        cases.len() > 500,
+        "the manifest is read: {} cases",
+        cases.len()
+    );
     let results = crate::in_parallel(&cases, |(id, exit)| held(&case(id), *exit));
     let (mut deciding, mut edges, mut unmarked) = (0, 0, 0);
     let mut wrong = Vec::new();
@@ -427,5 +474,9 @@ fn no_condition_the_checker_decides_is_contradicted_by_a_run() {
         cases.len()
     );
     assert!(deciding > 0, "the corpus has decided conditions");
-    assert!(wrong.is_empty(), "a run takes an edge the checker proves is never taken:\n{}", wrong.join("\n"));
+    assert!(
+        wrong.is_empty(),
+        "a run takes an edge the checker proves is never taken:\n{}",
+        wrong.join("\n")
+    );
 }

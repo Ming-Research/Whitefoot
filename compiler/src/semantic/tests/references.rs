@@ -215,10 +215,16 @@ fn main() -> status: std::process::ExitStatus pure {
             .find(|function| function.name == "recapture")
             .unwrap();
         let body = function.body.as_ref().unwrap();
-        let CheckedStatement::Let { binding: copied, .. } = &body[3] else {
+        let CheckedStatement::Let {
+            binding: copied, ..
+        } = &body[3]
+        else {
             panic!("expected the post-rebind reference copy");
         };
-        let CheckedStatement::Let { binding: stable, .. } = &body[1] else {
+        let CheckedStatement::Let {
+            binding: stable, ..
+        } = &body[1]
+        else {
             panic!("expected the unrelated captured reference");
         };
         let map = PlaceMap::for_function(function);
@@ -279,11 +285,7 @@ fn main() -> status: std::process::ExitStatus pure {{
         )
     };
     super::assert_accepts(
-        source(
-            "reads(c)",
-            "          return table^[c^.Some.value][i];\n",
-        )
-        .as_bytes(),
+        source("reads(c)", "          return table^[c^.Some.value][i];\n").as_bytes(),
     );
     // The second match establishes the payload again, so only the bound over
     // the value the write replaced is missing.
@@ -372,7 +374,13 @@ fn main() -> status: std::process::ExitStatus pure {{
 "
         )
     };
-    super::assert_accepts(source("reads(values[at])", "      return values^[at].Held.value;\n").as_bytes());
+    super::assert_accepts(
+        source(
+            "reads(values[at])",
+            "      return values^[at].Held.value;\n",
+        )
+        .as_bytes(),
+    );
     for body in [
         "      set at = other;\n      return values^[at].Held.value;\n",
         "      set values^[other] = Maybe::Empty();\n      return values^[at].Held.value;\n",
@@ -380,7 +388,11 @@ fn main() -> status: std::process::ExitStatus pure {{
         "      if other < at {\n        set at = other;\n      }\n      return values^[at].Held.value;\n",
         "      let total = 0_u64;\n      for @rounds (round in 0_u64..2_u64) {\n        set total = total +wrap values^[at].Held.value;\n        set at = other;\n      }\n      return total;\n",
     ] {
-        super::assert_rule_kind(source("writes(values)", body).as_bytes(), crate::SemanticRule::Ref1, |_| true);
+        super::assert_rule_kind(
+            source("writes(values)", body).as_bytes(),
+            crate::SemanticRule::Ref1,
+            |_| true,
+        );
     }
 }
 
@@ -1716,7 +1728,13 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
     assert_rule_kind(source, SemanticRule::Rel6, |kind| {
-        matches!(kind, SemanticIssueKind::UndischargedRelation { place: crate::RelationPlace::Requirement, .. })
+        matches!(
+            kind,
+            SemanticIssueKind::UndischargedRelation {
+                place: crate::RelationPlace::Requirement,
+                ..
+            }
+        )
     });
 }
 
@@ -1753,10 +1771,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
     assert_rule_kind(source, SemanticRule::Op17, |kind| {
-        matches!(
-            kind,
-            SemanticIssueKind::UnprovedObligation { .. }
-        )
+        matches!(kind, SemanticIssueKind::UnprovedObligation { .. })
     });
 }
 
@@ -2467,11 +2482,13 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
 
-
 #[test]
 fn nested_contract_index_rejects_the_resolved_equal_position() {
-    let positive = include_str!("../../../../tests/conformance/cases/eff5-pos-contract-nested-index-separate.wf");
-    let negative = include_str!("../../../../tests/conformance/cases/eff5-neg-contract-nested-index-alias.wf");
+    let positive = include_str!(
+        "../../../../tests/conformance/cases/eff5-pos-contract-nested-index-separate.wf"
+    );
+    let negative =
+        include_str!("../../../../tests/conformance/cases/eff5-neg-contract-nested-index-alias.wf");
     assert_eq!(positive.replace("j: 2_u64", "j: 1_u64"), negative);
     assert_accepts(positive.as_bytes());
     assert_rule_kind(negative.as_bytes(), SemanticRule::Eff5, |kind| {
@@ -2600,8 +2617,14 @@ fn a_used_reference_owes_its_preservation_and_an_unused_one_none() {
             .into_iter()
             .filter(|goal| goal.owed == Owed::Record(RecordKind::ReferencePreservation))
             .collect::<Vec<_>>();
-        assert!(preservations.len() >= least && preservations.is_empty() == (least == 0), "{name}: {preservations:?}");
-        assert!(preservations.iter().all(|goal| goal.discharged), "{name}: {preservations:?}");
+        assert!(
+            preservations.len() >= least && preservations.is_empty() == (least == 0),
+            "{name}: {preservations:?}"
+        );
+        assert!(
+            preservations.iter().all(|goal| goal.discharged),
+            "{name}: {preservations:?}"
+        );
     }
 }
 

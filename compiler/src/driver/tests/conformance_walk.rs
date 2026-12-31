@@ -84,7 +84,9 @@ pub(super) fn over_cases<T: Send>(
     std::thread::scope(|scope| {
         std::thread::Builder::new()
             .stack_size(crate::WORKER_STACK_BYTES)
-            .spawn_scoped(scope, || crate::in_parallel(cases, |case| (case.clone(), each(case))))
+            .spawn_scoped(scope, || {
+                crate::in_parallel(cases, |case| (case.clone(), each(case)))
+            })
             .expect("a thread for the walk")
             .join()
             .unwrap_or_else(|panic| std::panic::resume_unwind(panic))

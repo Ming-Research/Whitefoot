@@ -46,7 +46,11 @@ pub(crate) struct Audit {
 }
 
 /// The audit of `sources`, formed over `state` for `function`.
-pub(crate) fn audit(state: &mut State<'_>, function: &CheckedFunction, sources: &Sources) -> Result<Audit, StateFailure> {
+pub(crate) fn audit(
+    state: &mut State<'_>,
+    function: &CheckedFunction,
+    sources: &Sources,
+) -> Result<Audit, StateFailure> {
     let mut audit = Audit::default();
     let form = state.form();
     let owed = obligations::exits_owed(state)?;
@@ -56,7 +60,8 @@ pub(crate) fn audit(state: &mut State<'_>, function: &CheckedFunction, sources: 
         .map(|(record, why)| (*record, why))
         .collect::<HashMap<_, _>>();
     for (index, record) in function.obligations.iter().enumerate() {
-        let number = u32::try_from(index).map_err(|_| StateFailure("too many records".to_owned()))?;
+        let number =
+            u32::try_from(index).map_err(|_| StateFailure("too many records".to_owned()))?;
         let kind = obligations::kind(function, record);
         let answered = match (kind, sources.answers.get(index)) {
             // [OP-5] a condition is judged, or judged elsewhere, and owes no
@@ -65,22 +70,22 @@ pub(crate) fn audit(state: &mut State<'_>, function: &CheckedFunction, sources: 
             (
                 RecordKind::Postcondition | RecordKind::CarriedPostcondition,
                 Some(Slot::Exits(exits)),
-            ) => {
-                exits.len() == owed.get(&number).copied().unwrap_or(0)
-            }
+            ) => exits.len() == owed.get(&number).copied().unwrap_or(0),
             // [STATE-5] a header invariant is answered at its base input
             // first, and at each next-header input the walk reaches.
-            (
-                RecordKind::HeaderInvariant,
-                Some(Slot::Inputs(inputs)),
-            ) => !inputs.is_empty() && !listed.contains_key(&number),
+            (RecordKind::HeaderInvariant, Some(Slot::Inputs(inputs))) => {
+                !inputs.is_empty() && !listed.contains_key(&number)
+            }
             // [REL-3, OP-11] the specification's rules do not owe it.
             (RecordKind::CarriedRequirement, Some(Slot::Unowed)) => continue,
             (RecordKind::Postcondition | RecordKind::CarriedPostcondition, _)
-            | (_, Some(Slot::Condition(_) | Slot::Exits(_) | Slot::Inputs(_) | Slot::Unowed) | None) => {
-                audit
-                    .defects
-                    .push(format!("record {index} of kind {kind:?} has a slot of another kind"));
+            | (
+                _,
+                Some(Slot::Condition(_) | Slot::Exits(_) | Slot::Inputs(_) | Slot::Unowed) | None,
+            ) => {
+                audit.defects.push(format!(
+                    "record {index} of kind {kind:?} has a slot of another kind"
+                ));
                 continue;
             }
             (_, Some(Slot::One(_))) => true,
@@ -103,16 +108,17 @@ pub(crate) fn audit(state: &mut State<'_>, function: &CheckedFunction, sources: 
         } else if let Some(why) = listed.get(&number) {
             audit.unsupported.push((*why).clone());
         } else {
-            audit
-                .defects
-                .push(format!("record {index} of kind {kind:?} is not answered: {:?}", listed.get(&number)));
+            audit.defects.push(format!(
+                "record {index} of kind {kind:?} is not answered: {:?}",
+                listed.get(&number)
+            ));
         }
     }
     for judgment in separations::unrecorded(function) {
         let site = &function.separations[judgment as usize].site;
-        audit
-            .defects
-            .push(format!("the judgment {judgment} of places at {site:?} has no record"));
+        audit.defects.push(format!(
+            "the judgment {judgment} of places at {site:?} has no record"
+        ));
     }
     for (record, why) in sources.unanswered_own() {
         match why {
@@ -125,7 +131,12 @@ pub(crate) fn audit(state: &mut State<'_>, function: &CheckedFunction, sources: 
     }
     for own_goal in sources.own_goals() {
         // The shared list has a record of every obligation of the other kinds.
-        if own::stands_for(own_goal.kind, own_goal.carried.as_ref().map(|carried| carried.position)).is_none() {
+        if own::stands_for(
+            own_goal.kind,
+            own_goal.carried.as_ref().map(|carried| carried.position),
+        )
+        .is_none()
+        {
             audit.defects.push(format!(
                 "a {:?} goal in block {} has no record of the shared list",
                 own_goal.kind, own_goal.point.block.0
@@ -137,7 +148,9 @@ pub(crate) fn audit(state: &mut State<'_>, function: &CheckedFunction, sources: 
             (OwnKind::RangeEndpoints, Claim::Clause { clause, at, .. }) => {
                 check_read(state, *at, &mut audit.defects);
                 if !clause.conclusions.is_empty() || clause.endpoints.is_empty() {
-                    audit.defects.push("a goal of a requirement's ranges states other than their reads".to_owned());
+                    audit.defects.push(
+                        "a goal of a requirement's ranges states other than their reads".to_owned(),
+                    );
                 }
             }
             (_, claim) => check_claim(state, claim, &mut audit.defects),
@@ -162,7 +175,10 @@ pub(crate) fn audit(state: &mut State<'_>, function: &CheckedFunction, sources: 
     audit.defects.extend(shared_keys(state, function, sources));
     audit.defects.extend(carried_records(function, sources));
     for block in state.order().to_vec() {
-        let length = form.blocks.get(block).map_or(0, |block| block.instructions.len());
+        let length = form
+            .blocks
+            .get(block)
+            .map_or(0, |block| block.instructions.len());
         for fact in &state.facts_at(Point::at(block, length)?)? {
             check_fact(state, fact, &mut audit.defects);
         }
@@ -183,7 +199,12 @@ fn carried_records(function: &CheckedFunction, sources: &Sources) -> Vec<String>
         .own_goals()
         .filter_map(|goal| Some((&goal.carried.as_ref()?.key, goal.answer.order)))
         .collect::<HashSet<_>>();
-    for ((record, key), slot) in function.obligations.iter().zip(&sources.keys).zip(&sources.answers) {
+    for ((record, key), slot) in function
+        .obligations
+        .iter()
+        .zip(&sources.keys)
+        .zip(&sources.answers)
+    {
         if !obligations::kind(function, record).carried() {
             continue;
         }
@@ -199,7 +220,9 @@ fn carried_records(function: &CheckedFunction, sources: &Sources) -> Vec<String>
             _ => Vec::new(),
         };
         if orders.iter().any(|order| !members.contains(&(key, *order))) {
-            defects.push(format!("the record of {key:?} has an answer no goal of its identity gives"));
+            defects.push(format!(
+                "the record of {key:?} has an answer no goal of its identity gives"
+            ));
         }
     }
     defects
@@ -233,7 +256,9 @@ fn shared_keys(state: &State<'_>, function: &CheckedFunction, sources: &Sources)
             let mut left = HashSet::new();
             for exit in exits {
                 if !left.insert(boundary::leaving(state, exit.point())) {
-                    defects.push(format!("the obligation {key:?} is answered twice at one exit"));
+                    defects.push(format!(
+                        "the obligation {key:?} is answered twice at one exit"
+                    ));
                 }
             }
         }
@@ -243,7 +268,9 @@ fn shared_keys(state: &State<'_>, function: &CheckedFunction, sources: &Sources)
         match &goal.carried {
             Some(carried) => {
                 if keys.contains(&carried.key) || !seen.insert((&carried.key, &carried.exit)) {
-                    defects.push(format!("two goals or a goal and another record share the key {carried:?}"));
+                    defects.push(format!(
+                        "two goals or a goal and another record share the key {carried:?}"
+                    ));
                 }
             }
             None if goal.kind == OwnKind::CarriedInvariant => {
@@ -258,11 +285,16 @@ fn shared_keys(state: &State<'_>, function: &CheckedFunction, sources: &Sources)
 fn check_fact(state: &State<'_>, fact: &Fact, defects: &mut Vec<String>) {
     for value in fact.values() {
         if !state.interned(value) {
-            defects.push(format!("a fact names the value {} the state never interned", value.0));
+            defects.push(format!(
+                "a fact names the value {} the state never interned",
+                value.0
+            ));
         }
     }
     match fact {
-        Fact::Relation(relation) | Fact::Bound { relation } | Fact::Measured { relation } => check_relation(state, relation, defects),
+        Fact::Relation(relation) | Fact::Bound { relation } | Fact::Measured { relation } => {
+            check_relation(state, relation, defects)
+        }
         Fact::Guarded { fact, .. } => check_fact(state, fact, defects),
         Fact::When { guard, fact } => {
             check_fact(state, guard, defects);
@@ -281,7 +313,12 @@ fn check_claim(state: &State<'_>, claim: &Claim, defects: &mut Vec<String>) {
     match claim {
         Claim::Relation(relation) => check_relation(state, relation, defects),
         Claim::Defined(check) => {
-            if !check.selection.steps.last().is_some_and(|step| step.conditions().contains(&check.condition)) {
+            if !check
+                .selection
+                .steps
+                .last()
+                .is_some_and(|step| step.conditions().contains(&check.condition))
+            {
                 defects.push("a read obligation does not match its selection".to_owned());
             }
         }
@@ -292,7 +329,12 @@ fn check_claim(state: &State<'_>, claim: &Claim, defects: &mut Vec<String>) {
     }
 }
 
-fn check_clause(state: &State<'_>, clause: &RangeClause<Read>, at: Point, defects: &mut Vec<String>) {
+fn check_clause(
+    state: &State<'_>,
+    clause: &RangeClause<Read>,
+    at: Point,
+    defects: &mut Vec<String>,
+) {
     check_read(state, at, defects);
     if clause.conclusions.is_empty() {
         defects.push("a range clause concludes nothing".to_owned());
@@ -302,7 +344,10 @@ fn check_clause(state: &State<'_>, clause: &RangeClause<Read>, at: Point, defect
 /// A range clause is read where the walk arrives.
 fn check_read(state: &State<'_>, at: Point, defects: &mut Vec<String>) {
     if !state.reachable(at.block) {
-        defects.push(format!("a range clause is read at block {}, which is not reached", at.block.0));
+        defects.push(format!(
+            "a range clause is read at block {}, which is not reached",
+            at.block.0
+        ));
     }
 }
 
@@ -326,7 +371,12 @@ fn check_relation(state: &State<'_>, relation: &Relation<ValueId>, defects: &mut
                 // type the instance gives it, and one of any other type
                 // parameter is taken as an integer [REL-3].
                 if let Some(ty) = state.type_of(*value)
-                    && !matches!(ty, CheckedType::Integer(_) | CheckedType::GenericInt(_) | CheckedType::Generic(_))
+                    && !matches!(
+                        ty,
+                        CheckedType::Integer(_)
+                            | CheckedType::GenericInt(_)
+                            | CheckedType::Generic(_)
+                    )
                 {
                     defects.push(format!("a comparison reads a value of type {ty:?}"));
                 }
@@ -335,9 +385,15 @@ fn check_relation(state: &State<'_>, relation: &Relation<ValueId>, defects: &mut
         Relation::Atom(Atom::Whole(atom)) => {
             for operand in atom.operands() {
                 let value = match operand.terms.as_slice() {
-                    [(value, coefficient)] if *coefficient == Num::ONE && operand.constant.is_zero() => *value,
+                    [(value, coefficient)]
+                        if *coefficient == Num::ONE && operand.constant.is_zero() =>
+                    {
+                        *value
+                    }
                     _ => {
-                        defects.push(format!("a whole equality compares {operand:?}, which is no one value"));
+                        defects.push(format!(
+                            "a whole equality compares {operand:?}, which is no one value"
+                        ));
                         continue;
                     }
                 };

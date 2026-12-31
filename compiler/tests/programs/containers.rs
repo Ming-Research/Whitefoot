@@ -126,7 +126,11 @@ fn execute_container_program(
         // Exercise ordinary deallocation as well as the observed image below:
         // the ledger quarantines released allocations to distinguish identities.
         let output = build_program(&llvm).run_with_workers(None);
-        assert_eq!(output.status.code(), Some(expected_status), "{context}: {output:?}");
+        assert_eq!(
+            output.status.code(),
+            Some(expected_status),
+            "{context}: {output:?}"
+        );
         assert!(output.stdout.is_empty(), "{context}: {output:?}");
         assert!(output.stderr.is_empty(), "{context}: {output:?}");
 
@@ -159,7 +163,11 @@ fn execute_container_program(
             ],
         );
         let output = observed_program.run_with_workers(None);
-        assert_eq!(output.status.code(), Some(expected_status), "{context}: {output:?}");
+        assert_eq!(
+            output.status.code(),
+            Some(expected_status),
+            "{context}: {output:?}"
+        );
         assert!(output.stderr.is_empty(), "{context}: {output:?}");
         assert_eq!(
             output.stdout,
@@ -428,13 +436,19 @@ fn a_client_cannot_read_the_ordered_maps_tree() {
     };
     let public = program("map.length");
     whitefoot::check(
-        &[whitefoot::SourceInput::new("ordered-length.wf", public.as_bytes())],
+        &[whitefoot::SourceInput::new(
+            "ordered-length.wf",
+            public.as_bytes(),
+        )],
         whitefoot::CompilerLimits::default(),
     )
     .expect("the public length is readable");
     let private = program("map.root.len");
     let failure = whitefoot::check(
-        &[whitefoot::SourceInput::new("ordered-root.wf", private.as_bytes())],
+        &[whitefoot::SourceInput::new(
+            "ordered-root.wf",
+            private.as_bytes(),
+        )],
         whitefoot::CompilerLimits::default(),
     )
     .expect_err("the root link is private to the library");

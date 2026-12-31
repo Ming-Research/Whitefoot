@@ -3,7 +3,9 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use crate::semantic::model::{CheckedBodyDisposition, CheckedFunction, CheckedStatement, FunctionId};
+use crate::semantic::model::{
+    CheckedBodyDisposition, CheckedFunction, CheckedStatement, FunctionId,
+};
 use crate::source::DescriptionPosition;
 use crate::{NodePath, SourceDescription, SourceId, SyntaxCoordinate};
 
@@ -18,11 +20,7 @@ pub(super) struct SourceLines {
 impl DeclarationInventory<'_> {
     pub(super) fn lock_ledger_site(&self, coordinate: SyntaxCoordinate) -> SourceDescription {
         let site = || {
-            let bundle = self
-                .resolved
-                .syntax()
-                .classified_bundle()
-                .source_bundle();
+            let bundle = self.resolved.syntax().classified_bundle().source_bundle();
             let file = bundle.file(coordinate.source())?;
             let start = usize::try_from(coordinate.start().value()).ok()?;
             if start > file.bytes().len() {

@@ -198,7 +198,8 @@ fn a_call_that_uses_a_nested_maps_entries_keeps_its_order_with_a_write_of_their_
     let verdicts = PAIRS.map(|(name, first, second, _)| {
         let overlapped = lowered[name].pairs.iter().any(|[one, other]| {
             // In an atomic statement the call is the right side of a `set`.
-            [first, "a set statement"].contains(&one.callee_name.as_str()) && other.callee_name == second
+            [first, "a set statement"].contains(&one.callee_name.as_str())
+                && other.callee_name == second
         });
         let record = functions
             .iter()
@@ -217,5 +218,8 @@ fn a_call_that_uses_a_nested_maps_entries_keeps_its_order_with_a_write_of_their_
             .unwrap_or_else(|| panic!("{name}: the checker judges the two calls"));
         (name, overlapped, matches!(new.verdict, Verdict::Granted))
     });
-    assert_eq!(verdicts, PAIRS.map(|(name, _, _, overlaps)| (name, overlaps, overlaps)));
+    assert_eq!(
+        verdicts,
+        PAIRS.map(|(name, _, _, overlaps)| (name, overlaps, overlaps))
+    );
 }
