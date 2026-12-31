@@ -12,17 +12,17 @@ open Kernel Kernel.ReadProgram Kernel.ReadProgram.Fixtures ProgramReader
 open Kernel.Modules.Fixtures.Forms (inputOf mainFile libFile)
 local instance : DecidableEq Ty := Ty.decEq
 
-def mixed := bundle "fn pick(x: i64, y: u64, a: &Array<u64, 4>) -> result: u64 reads(a[y]) contract {
+def mixed (row : String) := bundle ("fn pick(x: i64, y: u64, a: &Array<u64, 4>) -> result: u64 reads(a[y]) contract {
   requires y < 4_u64;
 } {
   return a^[y];
 }
 
-fn main(a: Array<u64, 4>) -> result: u64 pure {
-  let n = pick(x: -1_i64, y: 0_u64, a: &a);
+fn main(a: &Array<u64, 4>) -> result: u64 " ++ row ++ " {
+  let n = pick(x: -1_i64, y: 0_u64, a: a);
   return n;
 }
-"
+")
 
 /-- At each mapped node of a function: the final answer to `<` for a
 negative literal argument and the literal zero, and whether the second
@@ -53,10 +53,9 @@ def mixedRows (p : SourceProgram) : List (Nat × Nat × Bool × Bool) := Id.run 
             out := (i,j,r.proves i j (.lt x y),used.contains y) :: out
   return out
 
-#eval (checksPass (R mixed) mixed, mixedRows mixed)
-#guard checksPass (R mixed) mixed
-#guard (mixedRows mixed).any fun (_,_,yes,_) => yes
-#guard (mixedRows mixed).any fun (_,_,yes,used) => yes && used
+#eval ["reads(a)","reads(a[0_u64])"].map fun row => (checksPass (R (mixed row)) (mixed row), mixedRows (mixed row))
+#guard ["reads(a)","reads(a[0_u64])"].any fun row => checksPass (R (mixed row)) (mixed row) &&
+  (mixedRows (mixed row)).any fun (_,_,yes,used) => yes && used
 
 /-- The declarations of the calls with no body, from the same outer
 calls and the same signatures the reader gives to the machine. -/
@@ -74,7 +73,7 @@ def linkedSource (b : Built) (o : Outer) : Source :=
   { b.source with linked := supplied ++ hosts }
 
 /-- `readParallel` on the same program with the declarations linked. -/
-def readLinked (g : Given) (p : SourceProgram) : Except (List ReadBodies.UnreadForm) Parallel := do
+def readLinked (g : ReadProgram.Given) (p : SourceProgram) : Except (List ReadBodies.UnreadForm) Parallel := do
   let plain := builtOf g p
   let o := outerOf plain
   let b := { plain with source := linkedSource plain o }
@@ -85,7 +84,6 @@ def readLinked (g : Given) (p : SourceProgram) : Except (List ReadBodies.UnreadF
   return ⟨b, o, calls, loops, unreadSource g p ++ b.unread o (selectedOf b) ++ loops.unread ++ unreadMembers b o calls⟩
 
 def twoClocks (second : String) :=
-  let p := timeCall clockFace
   let text := "fn main(clock: &std::time::Clock, other: &std::time::Clock) -> result: std::time::Instant writes(clock)" ++
     (if second == "other" then ", writes(other)" else "") ++ " {
   let x = std::time::now(clock: clock);
