@@ -4,7 +4,6 @@ public import Whitefoot.ConcurrencyProof.MemberLineage
 public import Whitefoot.ConcurrencyProof.SerialLevels
 public import Whitefoot.ConcurrencyProof.HeldLive
 public import Whitefoot.ConcurrencyProof.MemberOrdinaryControl
-public import Whitefoot.ConcurrencyProof.StepCounts
 public import Whitefoot.OwnProofs.StrandLocal
 public import Whitefoot.ConcurrencyProof.StrandOrigins
 public import Whitefoot.ConcurrencyProof.MemberBirths

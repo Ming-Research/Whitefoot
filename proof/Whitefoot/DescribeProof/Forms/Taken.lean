@@ -4,6 +4,7 @@ public import Whitefoot.DescribeProof.Runs
 public import Whitefoot.DescribeProof.Forms.Evaluating
 public import Whitefoot.DescribeProof.Forms.Walks
 public import Whitefoot.StateProof.Basics
+public import Whitefoot.RowActsStatements.Evaluation
 
 /-!
 # A row beside the acts of its edge (part L8, #2000)
@@ -280,23 +281,27 @@ theorem Along.inRow (h : Along R src m prior s f st0 inputs done a held) {acts :
 variable (R src m s f st0) in
 /-- The strand's row came to stand before `row` with the store of the arrival
 `a` and the records `acc`, and the arrival counts as valid exactly the
-references valid after them. -/
+references valid after them, among those the roots hold and those they were
+passed on entry. -/
 structure Stood (strand : Strand SourcePt) (row : Row SourcePt) (acc : List RowEvent)
     (done : List (Act (R.setting src))) (a : ArrivalAt (R.setting src)) : Prop where
   path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store row a.store acc
   valid : ValidAs m s f.readAct acc (st0.applyAll done) a
+  entries : EntriesValidAs m s f.readAct acc (st0.applyAll done) a
 
 /-- The strand's row stands at its start. -/
 theorem Stood.start {strand : Strand SourcePt} (reads : ReadsTrace (R.setting src) (R.history src)) :
     Stood R src m s f st0 strand (Code.rowAt (R.code src) f.point f.act) [] [] (R.reading src m prior s f) := by
-  refine ⟨.entry, fun r _ => ?_⟩
   have same : (m.emit s (([] : List RowEvent).map RowEvent.toEvKind)).trace = m.trace := by
     unfold Machine.emit
     split
     · simp
     · rfl
-  rw [same]
-  exact (reads m.trace (.binding f.readAct r.1)).1
+  refine ⟨.entry, fun r _ => ?_, fun r _ => ?_⟩
+  · rw [same]
+    exact (reads m.trace (.binding f.readAct r.1)).1
+  · rw [same]
+    exact (reads m.trace (.binding f.readAct (entryName r.1))).1
 
 theorem keepsComplete_refl (t : Store) : KeepsComplete t t :=
   ⟨fun _ _ h _ => h, fun _ _ h _ => h, fun _ _ _ h h' _ => Option.some.inj (h.symm.trans h')⟩
@@ -447,7 +452,8 @@ theorem does_expr_typed (expressions : ExpressionsTake R src env entryStart m pr
       (withExpr (R.params src) (R.source src) f.readAct rd.names fuel e k) a.store (k h) b.store events := passes
   have left : ValidOn m s f.readAct acc events (st0.applyAll done) a ((st0.applyAll done).applyAll acts) b := left
   exact rest h b out (acc ++ events) along' taken
-    ⟨prefix_after stood.path (passes k), by rw [State.applyAll_append]; exact left.2 stood.valid⟩
+    ⟨prefix_after stood.path (passes k), by rw [State.applyAll_append]; exact left.2.1 stood.valid,
+      by rw [State.applyAll_append]; exact left.2.2 stood.entries⟩
     (by rw [State.applyAll_append] at says ⊢; exact says)
 
 /-- A place of the statement, whose walk may have less fuel than the statement:
@@ -489,7 +495,8 @@ theorem does_place_near (expressions : ExpressionsTake R src env entryStart m pr
       (withPlace (R.params src) (R.source src) f.readAct rd.names near p k) a.store (k h) b.store events := passes
   have left : ValidOn m s f.readAct acc events (st0.applyAll done) a ((st0.applyAll done).applyAll acts) b := left
   exact rest h b out (acc ++ events) along' taken
-    ⟨prefix_after stood.path (passes k), by rw [State.applyAll_append]; exact left.2 stood.valid⟩ ⟨events, walk⟩
+    ⟨prefix_after stood.path (passes k), by rw [State.applyAll_append]; exact left.2.1 stood.valid,
+      by rw [State.applyAll_append]; exact left.2.2 stood.entries⟩ ⟨events, walk⟩
     (by rw [State.applyAll_append] at says ⊢; exact says)
 
 /-- An expression of the statement, evaluated: its acts are taken, and the name
@@ -595,7 +602,8 @@ theorem does_write_taken (writes : WritesTake R src env entryStart m prior) (rea
       have valid := left store (Or.inl ⟨_, _, _, _, stood.path, move⟩) (keepsReferences_refl _ _ _)
       have rest := rest b out (acc ++ RowEvent.ofWrite { kind := .write, place := p } p h)
         (along.step taken fun _ => placed) taken
-        ⟨by rw [eqs]; exact .step stood.path move, by rw [State.applyAll_append]; exact valid.2 stood.valid⟩
+        ⟨by rw [eqs]; exact .step stood.path move, by rw [State.applyAll_append]; exact valid.2.1 stood.valid,
+          by rw [State.applyAll_append]; exact valid.2.2 stood.entries⟩
         (by rw [eqs]; exact hp) placed
       rw [eqs] at rest
       refine ⟨fun t' events c eq => ?_, fun why eq => ?_⟩ <;> simp only [execRow, same, hd, hp] at eq

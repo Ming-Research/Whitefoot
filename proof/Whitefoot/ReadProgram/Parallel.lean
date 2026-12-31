@@ -4,6 +4,7 @@ public import Whitefoot.ReadProgram.ParallelTransfers
 public import Whitefoot.ReadProgram.Apart
 public import Whitefoot.ReadProgram.ParallelAccess
 public import Whitefoot.SafetyProof.MemberActions
+public import Whitefoot.SafetyProof.MemberTable
 
 /-! Chapter 12 on the expanded program. The sites are chosen before the
 ownership nodes are numbered. The bodies then supply the release parameters

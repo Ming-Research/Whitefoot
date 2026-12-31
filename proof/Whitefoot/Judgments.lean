@@ -1,7 +1,7 @@
 module
 
 public import Whitefoot.Constants
-public import Whitefoot.CertSetting
+public import Whitefoot.Disposition
 
 /-!
 # The judgments of TYPE-9, MSR-1 and CONST-2

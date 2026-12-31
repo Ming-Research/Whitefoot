@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.ConcurrencyProof.StepWalk
+public import Whitefoot.OwnProofs.Runs
 
 /-! # The walk over the shifts of a run
 

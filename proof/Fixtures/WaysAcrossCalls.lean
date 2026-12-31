@@ -92,7 +92,7 @@ theorem run_and_values :
   refine ⟨rfl, rfl, ?_, ChapterInput.stepsCover ChapterSettingCases.input_lawful ?_,
     ChapterInput.placeTy_one ?_⟩
   · have no : ¬ I.Placeable runTy := fun h => by
-      have bad : (none : Option MT) = some (.owned runTy) := (h _ (.here runTy)).1
+      have bad : (none : Option MT) = some (.owned runTy) := h _ (.here runTy)
       cases bad
     simp [ChapterInput.placeTy, no]
   · have all : I.inv.decls.all (fun e => decide (e.2.kind = .struct) == false || e.2.variants.isEmpty) = true :=
@@ -116,7 +116,7 @@ theorem distinct : ¬ (∀ t u s, confused t = some s → I.placeTy u = some s �
   have word : I.Placeable .u64 := by
     intro u part
     cases part with
-    | here => exact ⟨rfl, rfl⟩
+    | here => rfl
     | part child _ =>
       have fields : I.cells.fields .u64 = [] := rfl
       have variants : I.cells.variants .u64 = [] := rfl

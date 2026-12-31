@@ -1,7 +1,7 @@
 module
 
-public import Whitefoot.Statements
 public import Whitefoot.Scalars
+public import Whitefoot.Store
 
 /-!
 # The cells of the type property table that chapter 7 reads (TYPE-12)
