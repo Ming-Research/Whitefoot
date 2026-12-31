@@ -38,7 +38,7 @@ theorem rowCallsDescribed : RowCallsDescribed := by
     obtain ⟨strand', _, _, _, _, here⟩ := here_of runs covered (so.before _ row.before) row.ready
       (SiteCode.has_of_ran h.contexts.sites (Others.ready_plain runs row.ready) row.row)
     obtain rfl := Option.some.inj (here.at_.symm.trans row.running)
-    exact continuing_calls h covered formed free known (headerPartsFollow formed R src h.accepts h.reads h.laws) so
+    exact continuing_calls h covered formed free known (fun _ _ => parts_follow known.laws known.formed known.states _ _) so
       (reads covered formed R w permits src env start received h free m prior so) ready arrives row
       noCall noJoin noHost here (BoundRoots.reached_plain h free reach)
       (others covered formed R w permits src env start received h free made earlier before) takes
