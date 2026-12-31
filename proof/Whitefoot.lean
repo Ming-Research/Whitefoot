@@ -2897,6 +2897,7 @@ public import Whitefoot.StateProof.NamedClauses
 public import Whitefoot.StateProof.PointedNames
 public import Whitefoot.StateProof.AddedFacts
 public import Whitefoot.SafetyProof.SiteEdges
+public import Whitefoot.SafetyProof.SiteRows
 public import Whitefoot.DescribeProof.Transfers
 public import Whitefoot.DescribeProof.Operations
 public import Whitefoot.DescribeProof.Formed.Inputs
