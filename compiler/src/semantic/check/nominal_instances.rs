@@ -10,8 +10,9 @@ use crate::{
 };
 
 use super::super::model::{
-    CellContent, CheckedConstructor, CheckedElement, CheckedField, CheckedNominal, CheckedNominalKind,
-    CheckedNumericType, CheckedShared, CheckedType, CheckedVariant, IntegerType, NominalId,
+    CellContent, CheckedConstructor, CheckedElement, CheckedField, CheckedNominal,
+    CheckedNominalKind, CheckedNumericType, CheckedShared, CheckedType, CheckedVariant,
+    IntegerType, NominalId,
 };
 use super::generics::GenericSubstitution;
 use super::linearity::LinearityClass;
@@ -136,9 +137,14 @@ impl<'unit> Checker<'_, 'unit> {
                     GenericArgument::Type(ty) => GenericArgument::Type(
                         self.substitute_type_regions(check_context, *ty, regions)?,
                     ),
-                    GenericArgument::Function(value) => GenericArgument::Function(
-                        self.substitute_function_argument_regions(check_context, *value, regions, done)?,
-                    ),
+                    GenericArgument::Function(value) => {
+                        GenericArgument::Function(self.substitute_function_argument_regions(
+                            check_context,
+                            *value,
+                            regions,
+                            done,
+                        )?)
+                    }
                     GenericArgument::Const(value) => GenericArgument::Const(*value),
                 };
             bindings.push((*key, argument));
@@ -700,7 +706,10 @@ impl<'unit> Checker<'_, 'unit> {
                 continue;
             }
             #[cfg(test)]
-            judged::record(*id, self.types.checked_type_name(CheckedType::Nominal(*id))?);
+            judged::record(
+                *id,
+                self.types.checked_type_name(CheckedType::Nominal(*id))?,
+            );
             // [PROV-6] a type parameter written with no bound is linear at
             // the symbolic instance its function is checked at.
             let part =
@@ -760,7 +769,10 @@ impl<'unit> Checker<'_, 'unit> {
                 continue;
             }
             #[cfg(test)]
-            judged::record(*id, self.types.checked_type_name(CheckedType::Nominal(*id))?);
+            judged::record(
+                *id,
+                self.types.checked_type_name(CheckedType::Nominal(*id))?,
+            );
             let (template, substitution) = self.types.source_nominal_instances[id.0 as usize]
                 .as_ref()
                 .ok_or(SemanticCompilerFailure::InvalidResolution)?;
@@ -1241,22 +1253,21 @@ impl<'unit> Checker<'_, 'unit> {
         regions: &[(crate::DeclarationId, crate::DeclarationId)],
     ) -> Result<CheckedType, CheckStop> {
         if let Some(prelude) = self.types.prelude_type(id) {
-            let substituted = match prelude {
-                PreludeType::Option(value) => PreludeType::Option(self.substitute_type_regions(
-                    check_context,
-                    value,
-                    regions,
-                )?),
-                PreludeType::Result(ok, error) => PreludeType::Result(
-                    self.substitute_type_regions(check_context, ok, regions)?,
-                    self.substitute_type_regions(check_context, error, regions)?,
-                ),
-                PreludeType::Overflow
-                | PreludeType::DivError
-                | PreludeType::NarrowError
-                | PreludeType::ScanStep
-                | PreludeType::DecisionState => prelude,
-            };
+            let substituted =
+                match prelude {
+                    PreludeType::Option(value) => PreludeType::Option(
+                        self.substitute_type_regions(check_context, value, regions)?,
+                    ),
+                    PreludeType::Result(ok, error) => PreludeType::Result(
+                        self.substitute_type_regions(check_context, ok, regions)?,
+                        self.substitute_type_regions(check_context, error, regions)?,
+                    ),
+                    PreludeType::Overflow
+                    | PreludeType::DivError
+                    | PreludeType::NarrowError
+                    | PreludeType::ScanStep
+                    | PreludeType::DecisionState => prelude,
+                };
             if substituted == prelude {
                 return Ok(CheckedType::Nominal(id));
             }
@@ -1346,7 +1357,8 @@ impl<'unit> Checker<'_, 'unit> {
         }
         match self.types.nominal(id)?.kind {
             CheckedNominalKind::Box { content, .. } => {
-                let substituted = self.substitute_type_regions(check_context, content.read(), regions)?;
+                let substituted =
+                    self.substitute_type_regions(check_context, content.read(), regions)?;
                 if substituted == content.read() {
                     return Ok(CheckedType::Nominal(id));
                 }

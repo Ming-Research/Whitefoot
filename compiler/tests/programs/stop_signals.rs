@@ -16,9 +16,10 @@ fn stop_requests_and_default_termination_on_both_host_routes() {
     let program = build_program(&llvm);
     let directory = fixture_directory();
     let source = directory.path().join("stop_signals_driver.c");
-    let driver = directory
-        .path()
-        .join(format!("stop_signals_driver{}", std::env::consts::EXE_SUFFIX));
+    let driver = directory.path().join(format!(
+        "stop_signals_driver{}",
+        std::env::consts::EXE_SUFFIX
+    ));
     std::fs::write(&source, include_str!("stop_signals_driver.c")).expect("host oracle source");
     let built = run_command(
         clang_link()
@@ -27,11 +28,14 @@ fn stop_requests_and_default_termination_on_both_host_routes() {
             .arg("-o")
             .arg(&driver),
     );
-    assert!(built.status.success(), "host oracle construction: {built:?}");
+    assert!(
+        built.status.success(),
+        "host oracle construction: {built:?}"
+    );
     #[cfg(windows)]
     let lifecycle = {
-        use crate::conformance::corpus::{self, Expectation};
         use super::support::compile_sources;
+        use crate::conformance::corpus::{self, Expectation};
         let cases = corpus::load();
         let case = cases
             .iter()
@@ -54,8 +58,14 @@ fn stop_requests_and_default_termination_on_both_host_routes() {
             command.env("WF_IO_NO_NATIVE_RING", "1");
         }
         let output = run_command(&mut command);
-        assert!(output.status.success(), "stop requests, route {native}: {output:?}");
-        assert!(output.stdout.is_empty() && output.stderr.is_empty(), "{output:?}");
+        assert!(
+            output.status.success(),
+            "stop requests, route {native}: {output:?}"
+        );
+        assert!(
+            output.stdout.is_empty() && output.stderr.is_empty(),
+            "{output:?}"
+        );
         #[cfg(windows)]
         {
             // Reuse the isolated-console supervisor for the normative case.
@@ -70,8 +80,14 @@ fn stop_requests_and_default_termination_on_both_host_routes() {
                 command.env("WF_IO_NO_NATIVE_RING", "1");
             }
             let result = run_command(&mut command);
-            assert!(result.status.success(), "stop lifecycle, route {native}: {result:?}");
-            assert!(result.stdout.is_empty() && result.stderr.is_empty(), "{result:?}");
+            assert!(
+                result.status.success(),
+                "stop lifecycle, route {native}: {result:?}"
+            );
+            assert!(
+                result.stdout.is_empty() && result.stderr.is_empty(),
+                "{result:?}"
+            );
         }
     }
 }

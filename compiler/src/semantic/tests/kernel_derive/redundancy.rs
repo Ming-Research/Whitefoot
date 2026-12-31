@@ -66,7 +66,10 @@ pub(crate) fn judge_unit(check: impl FnOnce()) -> Result<Judged, StateFailure> {
 pub(crate) fn judge_forms(kept: &[KeptForm], times: usize) -> Result<Judged, StateFailure> {
     let mut forms: Vec<&KeptForm> = Vec::new();
     for form in kept {
-        if !forms.iter().any(|known| known.function.id == form.function.id) {
+        if !forms
+            .iter()
+            .any(|known| known.function.id == form.function.id)
+        {
             forms.push(form);
         }
     }
@@ -75,13 +78,17 @@ pub(crate) fn judge_forms(kept: &[KeptForm], times: usize) -> Result<Judged, Sta
         let mut judged = Judged::default();
         for form in &forms {
             if let Err(stop) = judge_form(form, instance(&forms, form), &mut judged) {
-                judged.stopped.push(format!("{}: {}", form.function.name, stop.0));
+                judged
+                    .stopped
+                    .push(format!("{}: {}", form.function.name, stop.0));
             }
         }
         if round == 0 {
             first = judged;
         } else if judged != first {
-            return Err(StateFailure(format!("a second judgment differs: {first:?} against {judged:?}")));
+            return Err(StateFailure(format!(
+                "a second judgment differs: {first:?} against {judged:?}"
+            )));
         }
     }
     Ok(first)
@@ -108,7 +115,11 @@ pub(crate) fn instance(forms: &[&KeptForm], form: &KeptForm) -> Instance {
     }
 }
 
-fn judge_form(kept: &KeptForm, instance: Instance, judged: &mut Judged) -> Result<(), StateFailure> {
+fn judge_form(
+    kept: &KeptForm,
+    instance: Instance,
+    judged: &mut Judged,
+) -> Result<(), StateFailure> {
     let name = &kept.function.name;
     let context = Context {
         vacuity: Vacuity::Asked,
@@ -123,7 +134,9 @@ fn judge_form(kept: &KeptForm, instance: Instance, judged: &mut Judged) -> Resul
         }
         match &walked.answers[condition.record as usize] {
             // [FN-2] the function's template judges it.
-            Slot::Unowed => judged.not_posed.push((name.clone(), NotPosed::ConcreteInstance)),
+            Slot::Unowed => judged
+                .not_posed
+                .push((name.clone(), NotPosed::ConcreteInstance)),
             Slot::Condition(None) => judged.admitted += 1,
             Slot::Condition(Some(found)) => judged.redundant.push((
                 name.clone(),
@@ -132,7 +145,13 @@ fn judge_form(kept: &KeptForm, instance: Instance, judged: &mut Judged) -> Resul
                     site: condition.site.clone(),
                     decided: Decided::Truth(found.truth),
                     deciding_facts: found.facts.clone(),
-                    repair: redundancy::repair(&mut state, &kept.form, &kept.function, &condition, found.truth)?,
+                    repair: redundancy::repair(
+                        &mut state,
+                        &kept.form,
+                        &kept.function,
+                        &condition,
+                        found.truth,
+                    )?,
                 },
             )),
             _ => judged.not_posed.push((name.clone(), NotPosed::Unsupported)),
@@ -143,39 +162,64 @@ fn judge_form(kept: &KeptForm, instance: Instance, judged: &mut Judged) -> Resul
             continue;
         }
         for instruction in &body.instructions {
-            let IrInstruction::Analysis(IrAnalysisInstruction::Proof(IrProof::SourceProof(proof))) = instruction else {
+            let IrInstruction::Analysis(IrAnalysisInstruction::Proof(IrProof::SourceProof(proof))) =
+                instruction
+            else {
                 continue;
             };
-            let answered = kept.function.obligations.iter().zip(&walked.answers).find_map(|(record, slot)| match slot {
-                Slot::One(answer)
-                    if obligations::kind(&kept.function, record) == RecordKind::LocalInvariant
-                        && record.site.components().starts_with(proof.node_path.components()) =>
-                {
-                    Some(answer)
-                }
-                _ => None,
-            });
+            let answered = kept
+                .function
+                .obligations
+                .iter()
+                .zip(&walked.answers)
+                .find_map(|(record, slot)| match slot {
+                    Slot::One(answer)
+                        if obligations::kind(&kept.function, record)
+                            == RecordKind::LocalInvariant
+                            && record
+                                .site
+                                .components()
+                                .starts_with(proof.node_path.components()) =>
+                    {
+                        Some(answer)
+                    }
+                    _ => None,
+                });
             let proved = answered.is_some_and(|answer| answer.outcome == Outcome::Proved);
             if proved && answered.is_some_and(|answer| answer.contradictory == Some(true)) {
-                judged.contradictory_successes.push(format!("{name}: {}", proof.name));
+                judged
+                    .contradictory_successes
+                    .push(format!("{name}: {}", proof.name));
             }
-            if context.contracts.certificate(kept.function.id, &proof.node_path).is_none() {
+            if context
+                .contracts
+                .certificate(kept.function.id, &proof.node_path)
+                .is_none()
+            {
                 if !proved {
                     judged.unproved.push(format!("{name}: {}", proof.name));
                 }
                 continue;
             }
-            let Some(certified) = walked.certificates.iter().find(|certified| certified.node == proof.node_path) else {
+            let Some(certified) = walked
+                .certificates
+                .iter()
+                .find(|certified| certified.node == proof.node_path)
+            else {
                 judged.not_posed.push((name.clone(), NotPosed::NoTarget));
                 continue;
             };
             let judgment = redundancy::certificate(&proof.node_path, &certified.verdict);
             // A redundant certificate's target is derived without it.
-            if !matches!(certified.verdict, Certificate::Holds) && !matches!(judgment, Posed::Judged(Some(_))) {
+            if !matches!(certified.verdict, Certificate::Holds)
+                && !matches!(judgment, Posed::Judged(Some(_)))
+            {
                 judged.unproved.push(format!("{name}: {}", proof.name));
             }
             if instance == Instance::Concrete {
-                judged.not_posed.push((name.clone(), NotPosed::ConcreteInstance));
+                judged
+                    .not_posed
+                    .push((name.clone(), NotPosed::ConcreteInstance));
                 continue;
             }
             match judgment {
@@ -217,7 +261,10 @@ fn a_condition_its_requirement_decides_is_redundant() {
     assert_eq!(found.rule, "OP-5");
     assert_eq!(found.decided, Decided::Truth(true));
     assert_eq!(found.deciding_facts, vec!["x <= 7_u64".to_owned()]);
-    assert!(matches!(found.repair.deletion, Deletion::RemoveTest { keep: true, .. }));
+    assert!(matches!(
+        found.repair.deletion,
+        Deletion::RemoveTest { keep: true, .. }
+    ));
     assert_eq!(found.repair.then_unreachable.len(), 1, "{found:?}");
 }
 
@@ -250,7 +297,9 @@ fn the_basis_decides_a_condition_over_a_sum() {
 #[test]
 fn a_condition_only_a_join_probe_decides_is_admitted() {
     let pick = |last: &str| {
-        format!("fn pick(n: u64) -> r: u64 pure {{\n  let x = if n < 10_u64 {{\n    give 1_u64;\n  }} else {{\n    give 3_u64;\n  }}\n  let y = x;\n{last}  return y;\n}}\n")
+        format!(
+            "fn pick(n: u64) -> r: u64 pure {{\n  let x = if n < 10_u64 {{\n    give 1_u64;\n  }} else {{\n    give 3_u64;\n  }}\n  let y = x;\n{last}  return y;\n}}\n"
+        )
     };
     let found = judged(&pick("  if x != 2_u64 {\n    set y = 0_u64;\n  }\n"));
     assert!(found.redundant.is_empty(), "{found:?}");
@@ -275,7 +324,9 @@ fn a_contradictory_state_admits_its_condition() {
 #[test]
 fn a_combination_of_flags_a_requirement_states_decides_its_condition() {
     let probe = |defines: &str, stated: &str, before: &str, test: &str| {
-        format!("fn probe(p: Bool, q: Bool, x: u64) -> r: u64 pure contract {{\n{defines}  requires {stated};\n}} {{\n{before}  let y = x;\n  if {test} {{\n    set y = 1_u64;\n  }}\n  return y;\n}}\n")
+        format!(
+            "fn probe(p: Bool, q: Bool, x: u64) -> r: u64 pure contract {{\n{defines}  requires {stated};\n}} {{\n{before}  let y = x;\n  if {test} {{\n    set y = 1_u64;\n  }}\n  return y;\n}}\n"
+        )
     };
     let either = "  define either = bor(p is True, q is True);\n";
     let both = "  define both = band(p is True, q is True);\n";
@@ -285,19 +336,55 @@ fn a_combination_of_flags_a_requirement_states_decides_its_condition() {
     let off = "  let off = bnot(p);\n";
     let wrong = [
         ("a flag", probe("", "p is True", "", "p"), Some(true)),
-        ("a negated flag", probe("", "p is False", "", "p"), Some(false)),
-        ("a disjunction", probe(either, "either", "", "bor(p, q)"), Some(true)),
-        ("a negated disjunction", probe(either, "bnot(either)", "", "bor(p, q)"), Some(false)),
-        ("a negated conjunction", probe(both, "bnot(both)", "", "band(p, q)"), Some(false)),
-        ("a disjunction of a negated flag", probe(negated, "bor(not_p, q is True)", off, "bor(off, q)"), Some(true)),
-        ("an exclusive disjunction", probe(one, "one", "", "bxor(p, q)"), Some(true)),
-        ("a negated exclusive disjunction", probe(one, "bnot(one)", "", "bxor(p, q)"), Some(false)),
-        ("a disjunction of others", probe(low, "bor(p is True, low)", "", "bor(p, q)"), None),
+        (
+            "a negated flag",
+            probe("", "p is False", "", "p"),
+            Some(false),
+        ),
+        (
+            "a disjunction",
+            probe(either, "either", "", "bor(p, q)"),
+            Some(true),
+        ),
+        (
+            "a negated disjunction",
+            probe(either, "bnot(either)", "", "bor(p, q)"),
+            Some(false),
+        ),
+        (
+            "a negated conjunction",
+            probe(both, "bnot(both)", "", "band(p, q)"),
+            Some(false),
+        ),
+        (
+            "a disjunction of a negated flag",
+            probe(negated, "bor(not_p, q is True)", off, "bor(off, q)"),
+            Some(true),
+        ),
+        (
+            "an exclusive disjunction",
+            probe(one, "one", "", "bxor(p, q)"),
+            Some(true),
+        ),
+        (
+            "a negated exclusive disjunction",
+            probe(one, "bnot(one)", "", "bxor(p, q)"),
+            Some(false),
+        ),
+        (
+            "a disjunction of others",
+            probe(low, "bor(p is True, low)", "", "bor(p, q)"),
+            None,
+        ),
     ]
     .into_iter()
     .filter_map(|(name, items, expected)| {
         let judged = judged(&items);
-        let found = judged.redundant.iter().map(|(_, found)| found.decided.clone()).collect::<Vec<_>>();
+        let found = judged
+            .redundant
+            .iter()
+            .map(|(_, found)| found.decided.clone())
+            .collect::<Vec<_>>();
         let expected = Vec::from_iter(expected.map(Decided::Truth));
         (found != expected || !judged.unproved.is_empty() || !judged.not_posed.is_empty())
             .then(|| format!("{name}: expected {expected:?}, found {judged:?}"))
@@ -313,7 +400,12 @@ fn a_combination_of_flags_a_requirement_states_decides_its_condition() {
 /// tests.
 #[test]
 fn a_fact_about_a_computed_flag_decides_its_condition() {
-    for (computed, test) in [("bor(q, p)", "known"), ("bor(p, q)", "bor(p, q)"), ("band(p, q)", "known"), ("x < 4_u64", "x < 4_u64")] {
+    for (computed, test) in [
+        ("bor(q, p)", "known"),
+        ("bor(p, q)", "bor(p, q)"),
+        ("band(p, q)", "known"),
+        ("x < 4_u64", "x < 4_u64"),
+    ] {
         let (kept, _) = super::checked(
             &format!(
                 "fn probe(p: Bool, q: Bool, x: u64) -> r: u64 pure {{\n  let known = {computed};\n  let y = x;\n  if known {{\n    set y = 1_u64;\n  }}\n  if {test} {{\n    set y = 2_u64;\n  }}\n  return y;\n}}\n"
@@ -335,10 +427,15 @@ fn a_fact_about_a_computed_flag_decides_its_condition() {
             let point = state.end(second.block);
             if let Some(truth) = stated {
                 let number = Sum::constant(Num::from(i128::from(truth_tag(truth))));
-                state.add(point, Fact::Relation(compare(&Sum::term(tag), Written::Equal, &number)));
+                state.add(
+                    point,
+                    Fact::Relation(compare(&Sum::term(tag), Written::Equal, &number)),
+                );
             }
             let tested = state.class(second.scrutinee).expect("the tested value");
-            let found = One::new(Shortcuts::On).condition(&mut state, point, tested).expect("the condition is judged");
+            let found = One::new(Shortcuts::On)
+                .condition(&mut state, point, tested)
+                .expect("the condition is judged");
             assert_eq!(found, expected, "{computed}, {test}, stated {stated:?}");
         }
     }
@@ -356,10 +453,22 @@ fn deciding_facts_are_spelled_as_source() {
         ))
     };
     for (tests, facts) in [
-        ("  if y > 9_u64 {\n    set y = 1_u64;\n  }\n", vec!["x <= 7_u64", "x + 1_u64 == y"]),
-        ("  if flag {\n    if flag {\n      set y = 1_u64;\n    }\n  }\n", vec!["flag"]),
-        ("  if flag {\n    set y = 2_u64;\n  } else {\n    if flag {\n      set y = 1_u64;\n    }\n    set y = 3_u64;\n  }\n", vec!["bnot(flag)"]),
-        ("  match sign {\n    Neg() => {\n      let least = Sign::Neg();\n      if sign == least {\n        set y = 1_u64;\n      }\n    }\n    Zero() => {\n      set y = 2_u64;\n    }\n  }\n", vec!["sign == Neg()"]),
+        (
+            "  if y > 9_u64 {\n    set y = 1_u64;\n  }\n",
+            vec!["x <= 7_u64", "x + 1_u64 == y"],
+        ),
+        (
+            "  if flag {\n    if flag {\n      set y = 1_u64;\n    }\n  }\n",
+            vec!["flag"],
+        ),
+        (
+            "  if flag {\n    set y = 2_u64;\n  } else {\n    if flag {\n      set y = 1_u64;\n    }\n    set y = 3_u64;\n  }\n",
+            vec!["bnot(flag)"],
+        ),
+        (
+            "  match sign {\n    Neg() => {\n      let least = Sign::Neg();\n      if sign == least {\n        set y = 1_u64;\n      }\n    }\n    Zero() => {\n      set y = 2_u64;\n    }\n  }\n",
+            vec!["sign == Neg()"],
+        ),
         ("  if x >= 0_u64 {\n    set y = 1_u64;\n  }\n", vec![]),
     ] {
         let found = probe(tests);
@@ -381,7 +490,9 @@ fn deciding_facts_of_arms_and_combinations_are_spelled_as_source() {
         ))
     };
     let arms = |one: &str, rest: &str| {
-        format!("  match x {{\n    1_u64 => {{\n{one}      set y = 1_u64;\n    }}\n    2_u64 => {{\n      set y = 2_u64;\n    }}\n    else => {{\n{rest}      set y = 3_u64;\n    }}\n  }}\n")
+        format!(
+            "  match x {{\n    1_u64 => {{\n{one}      set y = 1_u64;\n    }}\n    2_u64 => {{\n      set y = 2_u64;\n    }}\n    else => {{\n{rest}      set y = 3_u64;\n    }}\n  }}\n"
+        )
     };
     let test = |depth: usize, condition: &str| {
         let indent = "  ".repeat(depth);
@@ -427,7 +538,10 @@ fn a_certificate_is_redundant_where_its_basis_decides_the_target() {
     assert_eq!(found.rule, "PRF-1");
     assert_eq!(found.decided, Decided::Target);
     assert!(found.deciding_facts.is_empty(), "{found:?}");
-    assert!(matches!(found.repair.deletion, Deletion::RemoveUseBlock { .. }));
+    assert!(matches!(
+        found.repair.deletion,
+        Deletion::RemoveUseBlock { .. }
+    ));
     let kept = judged(
         "fn retain(value: u64) -> result: unit pure contract {\n  requires value <= 10_u64;\n} {\n  invariant small: value <= 5_u64 {\n    use (value <= 10_u64);\n  }\n  return unit;\n}\n",
     );
@@ -442,7 +556,9 @@ fn a_certificate_is_redundant_where_its_basis_decides_the_target() {
 #[test]
 fn a_certificate_s_redundancy_is_read_in_prf1_order() {
     use crate::semantic::kernel::certificate::rejection::{Condition, Prf1, Rejection};
-    let node = NodePath { components: vec![0] };
+    let node = NodePath {
+        components: vec![0],
+    };
     let rejected = |condition: Condition| {
         Certificate::Rejected(Rejection::Prf1(Prf1 {
             node: node.clone(),
@@ -457,16 +573,35 @@ fn a_certificate_s_redundancy_is_read_in_prf1_order() {
         Posed::NotPosed(reason) => Err(reason),
     };
     assert_eq!(judgment(rejected(Condition::Redundant)), Ok(Some("PRF-1")));
-    assert_eq!(judgment(rejected(Condition::Formation)), Err(NotPosed::EarlierRejection));
     assert_eq!(
-        judgment(rejected(Condition::Multiplicity { reason: "a decimal multiplicity" })),
+        judgment(rejected(Condition::Formation)),
         Err(NotPosed::EarlierRejection)
     );
-    assert_eq!(judgment(rejected(Condition::Repeated { earlier: "(j < n)".to_owned() })), Ok(None));
-    assert_eq!(judgment(rejected(Condition::Count { steps: 4097 })), Ok(None));
+    assert_eq!(
+        judgment(rejected(Condition::Multiplicity {
+            reason: "a decimal multiplicity"
+        })),
+        Err(NotPosed::EarlierRejection)
+    );
+    assert_eq!(
+        judgment(rejected(Condition::Repeated {
+            earlier: "(j < n)".to_owned()
+        })),
+        Ok(None)
+    );
+    assert_eq!(
+        judgment(rejected(Condition::Count { steps: 4097 })),
+        Ok(None)
+    );
     assert_eq!(judgment(Certificate::Holds), Ok(None));
-    let stopped = |stage| Certificate::Unsupported { stage, why: "a gap".to_owned() };
-    assert_eq!(judgment(stopped(Stage::Formation)), Err(NotPosed::Unsupported));
+    let stopped = |stage| Certificate::Unsupported {
+        stage,
+        why: "a gap".to_owned(),
+    };
+    assert_eq!(
+        judgment(stopped(Stage::Formation)),
+        Err(NotPosed::Unsupported)
+    );
     for later in [Stage::Repetition, Stage::Derivation, Stage::Target] {
         assert_eq!(judgment(stopped(later)), Ok(None), "{later:?}");
     }
@@ -478,7 +613,12 @@ fn a_certificate_s_redundancy_is_read_in_prf1_order() {
 fn a_redundant_row_entry_deletes_the_entry() {
     let covered = entry_deletion("reads(stats.count)", Some("reads(stats)".to_owned()));
     assert_eq!(covered.rule, "EFF-1");
-    assert_eq!(covered.repair.deletion, Deletion::RemoveRowEntry { entry: "reads(stats.count)" });
+    assert_eq!(
+        covered.repair.deletion,
+        Deletion::RemoveRowEntry {
+            entry: "reads(stats.count)"
+        }
+    );
     let unexhibited = entry_deletion("writes(cell)", None);
     assert_eq!(unexhibited.rule, "EFF-2");
     assert_eq!(unexhibited.decided, Decided::Entry { covering: None });

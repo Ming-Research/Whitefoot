@@ -34,10 +34,7 @@ enum Reservation {
 /// `taken` says whether a candidate spelling is already used where the
 /// rejection can see, so the suggested name never collides with one the
 /// program writes. `None` when `spelling` is not reserved.
-pub(crate) fn reserved_name_fix(
-    spelling: &str,
-    taken: impl Fn(&str) -> bool,
-) -> Option<String> {
+pub(crate) fn reserved_name_fix(spelling: &str, taken: impl Fn(&str) -> bool) -> Option<String> {
     let reason = description(spelling, reservation(spelling)?)?;
     let fresh = fresh_name(spelling, &taken);
     Some(format!(
@@ -116,9 +113,7 @@ fn occupants(terminal: FixedTerminal) -> Vec<Production> {
     productions()
         .iter()
         .copied()
-        .filter(|production| {
-            writes(production.root(), terminal)
-        })
+        .filter(|production| writes(production.root(), terminal))
         .collect()
 }
 
@@ -173,9 +168,7 @@ fn series(items: &[String]) -> String {
 fn fresh_name(spelling: &str, taken: &impl Fn(&str) -> bool) -> String {
     let base = format!("{spelling}_value");
     let free = |candidate: &str| {
-        is_identifier(candidate.as_bytes())
-            && reservation(candidate).is_none()
-            && !taken(candidate)
+        is_identifier(candidate.as_bytes()) && reservation(candidate).is_none() && !taken(candidate)
     };
     if free(&base) {
         return base;
@@ -257,7 +250,7 @@ const fn phrase(production: Production) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::{description, occupants, phrase, reservation, reserved_name_fix, writes};
-        use crate::resolution::{MODE_WORDS, OPERATION_FAMILIES};
+    use crate::resolution::{MODE_WORDS, OPERATION_FAMILIES};
     use crate::syntax::grammar::productions;
     use crate::syntax::terminal::ALL_FIXED_TERMINALS;
 
@@ -361,11 +354,7 @@ mod tests {
     #[test]
     fn a_free_spelling_has_no_repair() {
         for free in ["value", "held", "len", "box_new", "Copy"] {
-            assert_eq!(
-                reserved_name_fix(free, |_| false),
-                None,
-                "{free}"
-            );
+            assert_eq!(reserved_name_fix(free, |_| false), None, "{free}");
         }
     }
 }

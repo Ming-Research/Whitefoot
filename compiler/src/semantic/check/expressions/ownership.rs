@@ -14,11 +14,13 @@ impl Checker<'_, '_> {
         consumes: bool,
     ) -> Result<crate::SemanticRule, CheckStop> {
         let declarations = &self.types.declarations;
-        Ok(if consumes && declarations.tree.place_has_dereference(place)? {
-            crate::SemanticRule::Own1
-        } else {
-            crate::SemanticRule::Own16
-        })
+        Ok(
+            if consumes && declarations.tree.place_has_dereference(place)? {
+                crate::SemanticRule::Own1
+            } else {
+                crate::SemanticRule::Own16
+            },
+        )
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -41,7 +43,9 @@ impl Checker<'_, '_> {
         let constant_noncopy =
             copy && reference.is_none() && !self.types.is_copy_type(check_context, ty)?;
         let reason = if constant_noncopy {
-            format!("`{binding}` has type {ty_name}; this constant is not owned storage and cannot be consumed")
+            format!(
+                "`{binding}` has type {ty_name}; this constant is not owned storage and cannot be consumed"
+            )
         } else if copy {
             format!("`{binding}` has type {ty_name}; every part is copy")
         } else if reference.is_some() {
@@ -55,9 +59,8 @@ impl Checker<'_, '_> {
                 mechanical_fix: if constant_noncopy {
                     super::super::repairs::writer_ownership::constant().to_owned()
                 } else {
-                    repair.unwrap_or_else(|| {
-                        super::super::repairs::writer_ownership::copy(&binding)
-                    })
+                    repair
+                        .unwrap_or_else(|| super::super::repairs::writer_ownership::copy(&binding))
                 },
                 binding,
                 ty: ty_name,
@@ -84,9 +87,8 @@ impl Checker<'_, '_> {
                 _ => repair,
             };
             Ok(SemanticIssueKind::BareAffineUse {
-                mechanical_fix: repair.unwrap_or_else(|| {
-                    super::super::repairs::writer_ownership::consume(&binding)
-                }),
+                mechanical_fix: repair
+                    .unwrap_or_else(|| super::super::repairs::writer_ownership::consume(&binding)),
                 binding,
                 ty: ty_name,
                 reason,

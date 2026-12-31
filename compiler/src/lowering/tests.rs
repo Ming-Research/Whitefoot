@@ -653,14 +653,20 @@ pub(crate) fn with_checked<ResultValue>(
     let limits = CompilerLimits {
         source: SOURCE_LIMITS,
         lexer: LEX_LIMITS,
-        terminals: TerminalLimits { max_tokens: LEX_LIMITS.max_tokens },
+        terminals: TerminalLimits {
+            max_tokens: LEX_LIMITS.max_tokens,
+        },
         parser: PARSE_LIMITS,
         finalizer: FINALIZE_LIMITS,
         canonical: CANONICAL_LIMITS,
     };
-    crate::driver::with_checked_program(&inputs, None, limits, crate::VerdictScope::Bundle, |checked, _| {
-        Ok(run(checked))
-    })
+    crate::driver::with_checked_program(
+        &inputs,
+        None,
+        limits,
+        crate::VerdictScope::Bundle,
+        |checked, _| Ok(run(checked)),
+    )
     .unwrap_or_else(|failure| panic!("{}", failure.render_diagnostic(DiagnosticFormat::Text)))
 }
 
@@ -674,7 +680,12 @@ fn a_malformed_lowering_fixture_reports_the_first_diagnostic_location() {
 fn a_host_module_declaration_is_available_to_lowering_fixtures() {
     with_checked(PLAIN_ENTRY.as_bytes(), |checked| {
         let lowered = lower_checked(checked, OverlapLowering::Off).expect("lower the host call");
-        assert!(lowered.functions().iter().any(|function| function.name() == "main"));
+        assert!(
+            lowered
+                .functions()
+                .iter()
+                .any(|function| function.name() == "main")
+        );
     });
 }
 
@@ -741,8 +752,7 @@ fn main() -> status: std::process::ExitStatus pure {
         let called_records = ["box_new", "decision_cell_new"];
         let expected_emitted = |function: &crate::semantic::CheckedFunction| {
             function.body.is_some()
-                || !crate::lowering::COMPILER_OWNED_PRELUDE_ROWS
-                    .contains(&function.name.as_str())
+                || !crate::lowering::COMPILER_OWNED_PRELUDE_ROWS.contains(&function.name.as_str())
                 || called_records.contains(&function.name.as_str())
         };
         for function in checked.data.executable_functions() {
@@ -1278,11 +1288,16 @@ pub(super) fn redundant_block_parameters(function: &IrFunction) -> Vec<IrValueId
     use std::collections::{HashMap, HashSet};
     let mut incoming: HashMap<IrValueId, Vec<IrValueId>> = HashMap::new();
     // The entry block's parameters are fixed; a function without a body has none.
-    let mut fixed_blocks: HashSet<usize> = (!function.blocks().is_empty()).then_some(0).into_iter().collect();
+    let mut fixed_blocks: HashSet<usize> = (!function.blocks().is_empty())
+        .then_some(0)
+        .into_iter()
+        .collect();
     let mut incompatible = HashSet::new();
     for block in function.blocks() {
         match block.terminator() {
-            IrTerminator::Jump { target, arguments, .. } => {
+            IrTerminator::Jump {
+                target, arguments, ..
+            } => {
                 for ((parameter, ty), argument) in function.blocks()[target.index()]
                     .parameters()
                     .iter()
@@ -1297,7 +1312,9 @@ pub(super) fn redundant_block_parameters(function: &IrFunction) -> Vec<IrValueId
             IrTerminator::Match { targets, .. } => {
                 fixed_blocks.extend(targets.iter().map(|target| target.block().index()));
             }
-            IrTerminator::IntegerMatch { targets, default, .. } => {
+            IrTerminator::IntegerMatch {
+                targets, default, ..
+            } => {
                 fixed_blocks.extend(targets.iter().map(|target| target.block().index()));
                 fixed_blocks.extend(default.iter().map(|block| block.index()));
             }
@@ -2479,12 +2496,18 @@ fn rebound(k: &[u8]) -> result: unit reads(k) waits {
         );
         // A wait on a key the map does not hold takes the entry's place in it.
         let guarded = flags("guarded");
-        assert!(!guarded.is_empty() && guarded.iter().all(|flags| *flags == (false, true)), "{guarded:?}");
+        assert!(
+            !guarded.is_empty() && guarded.iter().all(|flags| *flags == (false, true)),
+            "{guarded:?}"
+        );
         // A map whose entry reference the body rebinds keeps the whole-entry
         // write made through it before; the other map's write stays in its
         // entry's payload. The first map's entry is taken where a statement
         // first reaches it, and the next that does takes it unless it is held.
-        assert_eq!(flags("rebound"), [(false, true), (false, true), (false, false)]);
+        assert_eq!(
+            flags("rebound"),
+            [(false, true), (false, true), (false, false)]
+        );
     });
 }
 
@@ -2501,7 +2524,9 @@ fn map_selections(function: &IrFunction) -> Vec<bool> {
                 ..
             } => Some(true),
             IrInstruction::Define {
-                operation: IrOperation::TableHeldEntry { write, .. } | IrOperation::TableHeldEntries { write, .. },
+                operation:
+                    IrOperation::TableHeldEntry { write, .. }
+                    | IrOperation::TableHeldEntries { write, .. },
                 ..
             } => Some(*write),
             _ => None,
@@ -3063,10 +3088,26 @@ fn atomic_statements_count_a_handle_a_later_arm_may_lose() {
         )
     };
     let cases = [
-        ("written_through_a_later_arm", ("first", "third", "trio.third", "chosen^"), 1),
-        ("written_beside_both_arms", ("first", "second", "trio.third", "chosen^"), 0),
-        ("read_from_a_later_arm", ("first", "third", "chosen^", "trio.third"), 1),
-        ("read_beside_the_written_field", ("first", "second", "chosen^", "trio.third"), 0),
+        (
+            "written_through_a_later_arm",
+            ("first", "third", "trio.third", "chosen^"),
+            1,
+        ),
+        (
+            "written_beside_both_arms",
+            ("first", "second", "trio.third", "chosen^"),
+            0,
+        ),
+        (
+            "read_from_a_later_arm",
+            ("first", "third", "chosen^", "trio.third"),
+            1,
+        ),
+        (
+            "read_beside_the_written_field",
+            ("first", "second", "chosen^", "trio.third"),
+            0,
+        ),
     ];
     let mut source = String::from(
         "struct Trio {\n  first: Shared<u64>;\n  second: Shared<u64>;\n  third: Shared<u64>;\n}\n\n",
@@ -3261,7 +3302,9 @@ fn run_borrows_below_range_elements_keep_the_outer_projection() {
 
 #[test]
 fn indexed_field_families_share_the_root_length_and_keep_distinct_projections() {
-    let source = include_bytes!("../../../tests/conformance/cases/par2-pos-indexed-fields-test-undecided.wf");
+    let source = include_bytes!(
+        "../../../tests/conformance/cases/par2-pos-indexed-fields-test-undecided.wf"
+    );
     with_ir_mode(source, OverlapLowering::On, |program| {
         for name in ["reduce", "different_maps"] {
             let function = program
@@ -3478,9 +3521,12 @@ fn indexed_helper_calls_share_root_blocks_remap_arguments_and_fill_mark_sentinel
                     .collect::<Vec<_>>();
                 fields.sort();
                 assert_eq!(fields, [vec![1], vec![2], vec![3]]);
-                assert!(definitions.iter().any(|(_, operation)| {
-                    matches!(operation, IrOperation::SliceFromRun { run, .. } if *run == block)
-                }), "direct updates project from the same root passed to the helper: {name}");
+                assert!(
+                    definitions.iter().any(|(_, operation)| {
+                        matches!(operation, IrOperation::SliceFromRun { run, .. } if *run == block)
+                    }),
+                    "direct updates project from the same root passed to the helper: {name}"
+                );
                 for (_, operation) in &definitions {
                     if let IrOperation::IndexedAddress { private, .. } = operation {
                         assert!(

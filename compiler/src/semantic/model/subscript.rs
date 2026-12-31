@@ -1,8 +1,9 @@
 //! One written subscript of a storage place [OP-4] and the path step it is.
 use super::super::places::{CapturedValue, PlaceStep};
 use super::{
-    CheckedExpression, CheckedPlaceStep, CheckedRangeElementPlace, CheckedRangeRoot, CheckedRangeSource,
-    CheckedSegmentSource, CheckedTargetDomainObligation, CheckedType, WindowShape,
+    CheckedExpression, CheckedPlaceStep, CheckedRangeElementPlace, CheckedRangeRoot,
+    CheckedRangeSource, CheckedSegmentSource, CheckedTargetDomainObligation, CheckedType,
+    WindowShape,
 };
 use crate::NodePath;
 

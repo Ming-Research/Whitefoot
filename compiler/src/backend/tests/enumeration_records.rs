@@ -501,7 +501,10 @@ fn a_record_name_beyond_the_extent_ends_the_walk() {
 fn the_self_and_parent_entries_are_left_out() {
     let dots = ScriptedEntry::kinded(b'.', 1, 4);
     let parent = ScriptedEntry::kinded(b'.', 2, 4);
-    let kept = [ScriptedEntry::regular(b'a', 3), ScriptedEntry::regular(b'.', 3)];
+    let kept = [
+        ScriptedEntry::regular(b'a', 3),
+        ScriptedEntry::regular(b'.', 3),
+    ];
     let output = published_records(&[dots, kept[0], parent, kept[1]]);
     assert!(
         output.status.success(),
@@ -533,7 +536,10 @@ fn a_batch_of_only_self_and_parent_entries_asks_the_host_again() {
 }
 
 fn only_self_and_parent() -> [ScriptedEntry; 2] {
-    [ScriptedEntry::kinded(b'.', 1, 4), ScriptedEntry::kinded(b'.', 2, 4)]
+    [
+        ScriptedEntry::kinded(b'.', 1, 4),
+        ScriptedEntry::kinded(b'.', 2, 4),
+    ]
 }
 
 #[test]

@@ -7,8 +7,8 @@
 use super::{RewriteFailure, intern};
 use crate::semantic::CheckedType;
 use crate::{
-    IrAnalysisInstruction, IrBlock, IrBlockId, IrFunction, IrInstruction, IrOrigin, IrPhase, IrRootId,
-    IrTerminator, IrType, IrValueId,
+    IrAnalysisInstruction, IrBlock, IrBlockId, IrFunction, IrInstruction, IrOrigin, IrPhase,
+    IrRootId, IrTerminator, IrType, IrValueId,
 };
 
 /// One guard's callback, in the expanded phase, and what it takes.
@@ -53,9 +53,12 @@ pub(super) fn outline(
             .get(root.index())
             .ok_or(RewriteFailure::malformed())?
             .ty;
-        let result = IrValueId::from_index(outlined.values.len()).ok_or(RewriteFailure::malformed())?;
+        let result =
+            IrValueId::from_index(outlined.values.len()).ok_or(RewriteFailure::malformed())?;
         outlined.values.push(IrType::Checked(ty));
-        instructions.push(IrInstruction::Analysis(IrAnalysisInstruction::EntryContent { result, root }));
+        instructions.push(IrInstruction::Analysis(
+            IrAnalysisInstruction::EntryContent { result, root },
+        ));
         origins.push(origin);
     }
     for (instruction, origin) in guard {
