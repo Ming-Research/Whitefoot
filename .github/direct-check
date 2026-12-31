@@ -39,6 +39,9 @@ START = time.monotonic()
 # One request runs at a time, so it has nearly all of the machine's memory.
 MEMORY = 80
 LEAN_MEMORY = 12
+# The seconds a stage may run, as in the hosted gate, and those a stopped one leaves for the reply.
+STAGE_LIMIT = 1320
+REPLY_TIME = 60
 # A test part runs on as many processors as a hosted runner has.
 SLOT = 4
 OUTPUT_LIMIT = 8 * 1024**2
@@ -334,11 +337,13 @@ def prepare(q, repo):
             "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1", "GIT_TERMINAL_PROMPT": "0",
             "GIT_ALLOW_PROTOCOL": "https"}
 
-    def fetch(what, args, cwd="/", **env):
+    def fetch(what, *commands, cwd="/", **env):
         print("fetching " + what, file=sys.stderr, flush=True)
+        env = {key: str(value) for key, value in {**base, **env}.items()}
         try:
-            command(list(map(str, args)), cwd=cwd, env={key: str(value) for key, value in {**base, **env}.items()},
-                    stdin=subprocess.DEVNULL, timeout=max(.01, q["deadline"] - time.monotonic()))
+            for args in commands:
+                command(list(map(str, args)), cwd=cwd, env=env, stdin=subprocess.DEVNULL,
+                        timeout=max(.01, q["deadline"] - time.monotonic()))
         except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
             raise BuilderFault(f"No verdict: the machine could not fetch {what}: {exc}") from None
 
@@ -379,7 +384,7 @@ def prepare(q, repo):
             (Path(tmp) / "Cargo.toml").write_text(crates_only(manifest, lock))
             (Path(tmp) / "Cargo.lock").write_text(lock)
             try:
-                fetch("the crates of compiler/Cargo.lock", [rust / "bin/cargo", "fetch", "--locked"], tmp,
+                fetch("the crates of compiler/Cargo.lock", [rust / "bin/cargo", "fetch", "--locked"], cwd=tmp,
                       RUSTC=rust / "bin/rustc")
             except BuilderFault as exc:
                 if "--locked" in str(exc):
@@ -401,9 +406,10 @@ def prepare(q, repo):
         skill.parent.mkdir(exist_ok=True)
         with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
             work = Path(tmp) / "skill"
-            for args in (["init", "-q", "--template=", work], ["-C", work, "fetch", "-q", "--depth", "1", url, links[SKILL]],
-                         ["-C", work, "checkout", "-q", "--detach", links[SKILL]]):
-                fetch(f"{SKILL} at {links[SKILL]}", ["git", *args])
+            git_in = ["git", "-C", work]
+            fetch(f"{SKILL} at {links[SKILL]}", ["git", "init", "-q", "--template=", work],
+                  [*git_in, "fetch", "-q", "--depth", "1", url, links[SKILL]],
+                  [*git_in, "checkout", "-q", "--detach", links[SKILL]])
             shutil.rmtree(work / ".git")
             work.rename(skill)
     return rust, lean, registry, skill
@@ -664,36 +670,22 @@ def checkout(q):
         git("reset", "--hard", q["commit"])
     if git("rev-parse", "HEAD") != q["commit"] or git(*status):
         raise ValueError("tracked files differ from the requested commit")
-    chain = first_parents(q["base"])
-    mends = [parents for _, *parents in chain[::-1]]
-    count = next((n for n, parents in enumerate(mends) if len(parents) > 1), 0)
-    if count > 1 and not q["whole"]:
-        # The commits of a mend land as one, and the checks read the landings.
-        who = ("-c", "user.name=direct-check", "-c", "user.email=direct-check@localhost")
-        git("checkout", "-q", "--detach",
-            git(*who, "commit-tree", "HEAD^{tree}", "-p", mends[count - 1][0], "-m", "Mend the batch"))
-
-
-def first_parents(base):
-    """Each commit from `base` to HEAD along the first parents, oldest first, with its parents."""
-    return [line.split() for line in
-            git("rev-list", "--first-parent", "--reverse", "--parents", base + "..HEAD").splitlines()]
 
 
 def landings(base):
-    """The batch in the form lot_manifest.py reads, taken from its history: every work lands as a merge and
-    one commit may mend them. The checks read only where each landing begins, so the numbers count them.
-    Nothing where the history is not a batch's."""
+    """The batch in the form lot_manifest.py reads, taken from its history. The checks read only where each
+    commit begins, so the numbers count them. Nothing where the history is not a batch's, which begins with
+    the merge of a work."""
     works, previous = [], base
-    for number, (commit, *parents) in enumerate(first_parents(base), 1):
-        head = parents[1] if len(parents) == 2 else previous if works and len(parents) == 1 else None
-        if head is None or parents[0] != previous or (works and works[-1]["head"] == works[-1]["parent"]):
+    listed = git("rev-list", "--first-parent", "--reverse", "--parents", base + "..HEAD").splitlines()
+    for number, line in enumerate(listed, 1):
+        commit, parent, *merged = line.split()
+        if parent != previous or not (works or merged):
             return ""
-        works.append({"work": number, "item": number, "head": head, "commit": commit, "parent": previous})
+        works.append({"work": number, "item": number, "head": merged[0] if merged else previous, "commit": commit})
         previous = commit
     if not works:
         return ""
-    works = [{key: value for key, value in work.items() if key != "parent"} for work in works]
     compact = lambda value: json.dumps(value, separators=(",", ":"))
     manifest = {"version": 1, "base": base, "works": works, "tail": previous}
     return compact({"manifest": manifest, "sha256": hashlib.sha256(compact(manifest).encode()).hexdigest()})
@@ -883,10 +875,11 @@ def full_proof(q):
 def needed(column, q):
     """Whether the change needs a check, by the table the hosted workflows read, and why."""
     changes = git("-c", "core.quotePath=false", "diff", "--name-only", "--no-renames", q["base"], "HEAD")
-    said = subprocess.run(["sh", ".github/change-scope.sh", "--decide", column, q["base"]], input=changes + "\n",
-                          check=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True).stdout
-    fields = dict(line.split("=", 1) for line in said.splitlines())
-    return {"true": True, "false": False}[fields["needed"]], fields["why"]
+    said = command(["sh", ".github/change-scope.sh", "--decide", column, q["base"]], input=changes + "\n")
+    fields = dict(re.findall(r"(?m)^(needed|why)=(.*)$", said))
+    if fields.get("needed") not in ("true", "false") or "why" not in fields:
+        raise ValueError(f"change-scope.sh did not decide on {column}:\n{said}")
+    return fields["needed"] == "true", fields["why"]
 
 
 class Job:
@@ -940,12 +933,19 @@ def jobs_of(check, q):
     return [Job(check, "map sanitizers", [*make, "map-sanitizers", "CC=clang"])], why
 
 
+def stage_limit(q):
+    """A stage that hangs is stopped before the request ends, and so fails by its name. With less time left than
+    any sound stage takes, a stopped stage would say nothing of the change, so the request ends without a verdict."""
+    left = int(q["deadline"] - time.monotonic()) - REPLY_TIME
+    return str(left if STAGE_LIMIT / 2 < left < STAGE_LIMIT else STAGE_LIMIT)
+
+
 def quiet(log):
     """A log without the lines of tests that passed and of stages still running."""
     return re.sub(r"(?m)^(?:test .* \.\.\. (?:ok|ignored)\b.*|== RUNNING .*|== BUDGET .*)\n", "", log)
 
 
-def do_job(job, cpus, reader):
+def do_job(job, cpus, reader, q):
     began = time.monotonic()
     LIVE.name = f"{job.check}: {job.name}"
     scratch = Path("/tmp", job.key)
@@ -953,7 +953,7 @@ def do_job(job, cpus, reader):
     record = str(scratch / "budget")
     env = dict(os.environ, GITHUB_ACTIONS="true", RUST_TEST_THREADS=str(len(cpus)),
                WHITEFOOT_SCRATCH_ROOT=str(scratch / "whitefoot"), WHITEFOOT_CHECK_LOCK_DIR=str(scratch / "lock"),
-               WHITEFOOT_TIME_BUDGET_RECORD=record, COMPLETION_TMP=f"/w/compiler/.scratch/{job.key}", **job.env)
+               WHITEFOOT_CHECK_TIMEOUT=stage_limit(q), WHITEFOOT_TIME_BUDGET_RECORD=record, COMPLETION_TMP=f"/w/compiler/.scratch/{job.key}", **job.env)
     try:
         job.log = stage(job.args, env=env)
         if Path(record).exists() or Path(record + ".stages").exists():
@@ -971,7 +971,7 @@ def do_job(job, cpus, reader):
     job.seconds = time.monotonic() - began
 
 
-def test_programs(jobs):
+def test_programs(jobs, q):
     """Builds each test program the jobs run, once and with every processor. Returns what did not build."""
     problems = {}
     for program in ("corpus", "unit"):
@@ -979,7 +979,8 @@ def test_programs(jobs):
             LIVE.name = f"build of the {program} tests"
             try:
                 stage(["make", "-C", "compiler", "test-build-" + program],
-                      env=dict(os.environ, WHITEFOOT_CHECK_LOCK_DIR="/tmp/build.lock"))
+                      env=dict(os.environ, WHITEFOOT_CHECK_LOCK_DIR="/tmp/build.lock",
+                               WHITEFOOT_CHECK_TIMEOUT=stage_limit(q)))
             except BuilderFault:
                 raise
             except RuntimeError as exc:
@@ -987,7 +988,7 @@ def test_programs(jobs):
     return problems
 
 
-def run_jobs(jobs, faults, reader):
+def run_jobs(jobs, faults, reader, q):
     """Runs the jobs, each on the processors of one hosted runner, so that a test meets here the load it meets
     there. The jobs that need no test program begin while the programs build."""
     every = sorted(os.sched_getaffinity(0))
@@ -1015,14 +1016,14 @@ def run_jobs(jobs, faults, reader):
                 if not waiting:
                     return
                 job = waiting.pop(0)
-            guarded(job.name, lambda: do_job(job, cpus, reader))
+            guarded(job.name, lambda: do_job(job, cpus, reader, q))
 
     def builder():
         nonlocal building
         problems = {}
 
         def make_them():
-            problems.update(test_programs(held))
+            problems.update(test_programs(held, q))
         guarded("a build", make_them)
         told = set()
         with ready:
@@ -1039,7 +1040,7 @@ def run_jobs(jobs, faults, reader):
             ready.notify_all()
 
     threads = [threading.Thread(target=worker, args=(cpus,)) for cpus in slots]
-    threads += [threading.Thread(target=guarded, args=(job.name, lambda job=job: do_job(job, every, reader)))
+    threads += [threading.Thread(target=guarded, args=(job.name, lambda job=job: do_job(job, every, reader, q)))
                 for job in jobs if job.wide]
     if held:
         threads.append(threading.Thread(target=builder))
@@ -1177,6 +1178,7 @@ def compiling(state, proc=Path("/proc")):
 
 
 def lean_over_limit(limit, state, proc=Path("/proc")):
+    """The Lean process with the largest peak, where that is over the limit, and what is said of it."""
     # VmHWM includes a peak between polls. Virtual size also includes Lean's
     # large address reservations and is not a measure of memory in use.
     largest = 0
@@ -1193,7 +1195,7 @@ def lean_over_limit(limit, state, proc=Path("/proc")):
                 file = next((s for s in args if s.endswith(".lean")), sources or " ".join(args).strip())
                 largest = int(peak[1])
                 if largest > limit * 1024**2:
-                    return f"Lean exceeded {limit} GiB while building {file} ({largest / 1024:.0f} MiB)"
+                    return int(path.parent.name), f"Lean exceeded {limit} GiB while building {file} ({largest / 1024:.0f} MiB)"
                 if file:
                     state["last_lean"] = file
         except OSError:
@@ -1210,7 +1212,7 @@ def resource_fault():
 
 
 def inside(q):
-    state = {"pending": q["pending"]}
+    state = {"pending": q["pending"], "over": []}
     results = {}
     logs = {}
     faults = []
@@ -1307,19 +1309,29 @@ def inside(q):
                 stage(["bash", ".github/test-proof-cache.sh"])
                 log += "\nCache cleanup self-test passed."
             results[name] = time.monotonic() - began, True, log
-        except (BuilderFault, OSError, subprocess.SubprocessError):
-            raise
         except Exception as exc:
-            if not resource_fault():
+            if state["over"]:
+                results[name] = time.monotonic() - began, False, "\n".join([*state["over"], str(exc)])
+            elif isinstance(exc, (BuilderFault, OSError, subprocess.SubprocessError)):
+                raise
+            elif not resource_fault():
                 results[name] = time.monotonic() - began, False, str(exc)
 
     def check_rest(names):
         for name in names:
-            chosen, state[name] = jobs_of(name, q)
+            try:
+                chosen, state[name] = jobs_of(name, q)
+            except (BuilderFault, OSError) as exc:
+                faults.append(f"Builder failed to choose what {name} runs: {exc}")
+                continue
+            except Exception as exc:
+                # The change broke a script or a Makefile that chooses. The other checks still run.
+                results[name] = 0, False, f"What {name} runs could not be chosen. {type(exc).__name__}: {exc}"
+                continue
             jobs.extend(chosen)
             if not chosen:
                 results[name] = 0, True, state[name]
-        run_jobs(jobs, faults, runpy.run_path(str(HELPERS / "junit.py")))
+        run_jobs(jobs, faults, runpy.run_path(str(HELPERS / "junit.py")), q)
 
     def check_tests():
         try:
@@ -1354,11 +1366,13 @@ def inside(q):
         threads.append(start("tests", check_tests))
     for thread in threads:
         while thread.is_alive() and not resource_fault():
-            problem = lean_over_limit(LEAN_MEMORY, state)
-            if problem:
-                for name in proofs:
-                    results[name] = time.monotonic() - START, False, problem
-                finish(problem if len(threads) > 1 else None)
+            if over := lean_over_limit(LEAN_MEMORY, state):
+                # Its file fails, and everything else goes on.
+                state["over"].append(over[1])
+                try:
+                    os.kill(over[0], signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
             thread.join(.1)
     if fault := resource_fault():
         where = state.get("last_lean") or compiling(state)

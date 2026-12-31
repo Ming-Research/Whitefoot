@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 import xml.etree.ElementTree as ET
@@ -51,15 +52,16 @@ class Direct(unittest.TestCase):
                 state = {}
                 message = direct["lean_over_limit"](12, state, proc)
                 if over:
-                    self.assertIn("Whitefoot/A.lean", message)
-                    self.assertIn("12 GiB", message)
+                    self.assertEqual(message[0], 31)
+                    self.assertIn("Whitefoot/A.lean", message[1])
+                    self.assertIn("12 GiB", message[1])
                 else:
                     self.assertIsNone(message)
                     if name == "lean":
                         self.assertIn("Whitefoot/A.lean", state["last_lean"])
             (task / "cmdline").write_bytes(b"lean\0--stdin\0")
             self.assertIn("Whitefoot/A.lean", direct["lean_over_limit"](
-                10, {"building": "Whitefoot/A.lean"}, proc))
+                10, {"building": "Whitefoot/A.lean"}, proc)[1])
 
     @unittest.skipUnless(sys.platform == "linux", "Linux user scopes")
     def test_scope_bounds(self):
@@ -641,7 +643,8 @@ print('b'*50000)"""
                 run = lambda *args: subprocess.check_output([*who, *args], text=True).strip()
                 run("init", "-q")
                 tree = run("write-tree")
-                commit = lambda *parents: run("commit-tree", tree, "-m", "c", *(x for p in parents for x in ("-p", p)))
+                commit = lambda *parents, said="c": run("commit-tree", tree, "-m", said,
+                                                        *(x for p in parents for x in ("-p", p)))
                 base = commit()
                 works = [commit(base) for _ in range(2)]
                 # A commit id depends on its parents alone here, so the second work begins from the first.
@@ -649,24 +652,26 @@ print('b'*50000)"""
                 first = commit(base, works[0])
                 second = commit(first, works[1])
                 mend = commit(second)
+                again = commit(mend)
+                main = commit(base, said="main moved")
+                joined = commit(again, main, said=f"Merge main at {main}\n\nWork: W9")
+                last = commit(joined)
 
                 def at(tip):
                     run("update-ref", "HEAD", tip)
                     return landings(base)
-                for tip, heads in ((second, works), (mend, [*works, second])):
+                for tip, heads in ((second, works), (mend, [*works, second]), (again, [*works, second, mend]),
+                                   (last, [*works, second, mend, main, joined])):
                     manifest = json.loads(at(tip))["manifest"]
                     self.assertEqual([work["head"] for work in manifest["works"]], heads)
                     self.assertEqual((manifest["base"], manifest["tail"]), (base, tip))
                     with patch.dict(os.environ, WHITEFOOT_LOT_MANIFEST=at(tip)):
                         lot_manifest.checked_batch()
-                for tip in (base, works[1], commit(mend), commit(mend, works[0])):
+                with patch.dict(os.environ, WHITEFOOT_LOT_MANIFEST=at(commit(mend, works[0]))), \
+                        self.assertRaisesRegex(ValueError, "after a repair"):
+                    lot_manifest.checked_batch()
+                for tip in (base, works[1]):
                     self.assertEqual(at(tip), "")
-                # The mender's commits so far are read as the one they will land as.
-                q = dict(REQUEST, base=base, commit=commit(mend), seed=base, whole=False)
-                Path(".git/objects/info/alternates").touch()
-                direct["checkout"](q)
-                self.assertEqual([work["head"] for work in json.loads(landings(base))["manifest"]["works"]],
-                                 [*works, second])
             finally:
                 os.chdir(before)
                 sys.path.pop(0)
@@ -689,7 +694,7 @@ print('b'*50000)"""
             with patch.dict(run_jobs.__globals__, **dict(settings, **replace)), \
                     patch("os.sched_getaffinity", lambda _: set(range(8)), create=True), \
                     patch("os.sched_setaffinity", create=True):
-                run_jobs(jobs, faults, {})
+                run_jobs(jobs, faults, {}, {"deadline": time.monotonic() + 1000})
             del live.logs
         return {job.name: job for job in jobs}, faults, began
 
@@ -703,7 +708,7 @@ print('b'*50000)"""
         self.assertTrue(all(job.seconds is not None for job in done.values()))
 
     def test_a_program_that_does_not_build_is_told_once_and_fails_what_needs_it(self):
-        def programs(jobs):
+        def programs(jobs, q):
             return {"corpus": "error: src/a.rs:1"}
         done, faults, began = self.jobs(("a.yml", "one", ["one"], "corpus"), ("b.yml", "two", ["two"], "corpus"),
                                         ("b.yml", "three", ["three"], "unit"), ("c.yml", "four", ["four"], None),
@@ -717,6 +722,79 @@ print('b'*50000)"""
         done, faults, _ = self.jobs(("a.yml", "one", ["one"], None), stage=broken)
         self.assertIsNone(done["one"].seconds)
         self.assertIn("signal 9", faults[0])
+
+    def test_a_stage_that_hangs_is_stopped_before_the_request_ends(self):
+        for left, limit in ((2400, 1320), (1000, 939), (300, 1320)):
+            self.assertAlmostEqual(int(direct["stage_limit"]({"deadline": time.monotonic() + left})), limit, delta=1)
+
+    def judged(self, checks, over=None, **replace):
+        """The reply of a sandbox whose checks are stood in for: each case's result and what it says."""
+        inside, said = direct["inside"], []
+
+        class Ended(BaseException):
+            pass
+
+        def end(status):
+            raise Ended
+
+        with tempfile.TemporaryDirectory() as tmp:
+            where = lambda *parts: Path(tmp, *[str(x).lstrip("/") for x in parts])
+            (Path(tmp) / "tmp").mkdir()
+            settings = dict(Path=where, landings=Mock(return_value=""), command=Mock(return_value=""),
+                            resource_fault=Mock(return_value=None), lean_over_limit=over or Mock(return_value=None),
+                            print=lambda text, **_: said.append(text), HELPERS=SCRIPT.parent)
+            os_ = SimpleNamespace(**dict(vars(os), environ={}, _exit=end, setpriority=Mock()))
+            with patch.dict(inside.__globals__, **dict(settings, os=os_, **replace)), self.assertRaises(Ended):
+                inside(dict(REQUEST, checks=checks, tests=[], pending=[], deadline=time.monotonic() + 60))
+        root = ET.fromstring(said[-1])
+        return {case.get("name"): (case[0].tag, case[0].text or case[0].get("message"))
+                for case in root.iter("testcase")}, root
+
+    def test_a_script_that_cannot_choose_fails_its_check_alone(self):
+        def jobs_of(check, q):
+            if check == "gate.yml":
+                raise RuntimeError("sh exited 2\ngate-matrix.sh: syntax error")
+            if check == "sanitizers.yml":
+                raise direct["BuilderFault"]("sh stopped by signal 9")
+            return [direct["Job"](check, "one", ["true"])], ""
+
+        def run_jobs(jobs, *_):
+            for job in jobs:
+                job.seconds = 1
+        cases, root = self.judged(["gate.yml", "sanitizers.yml", "io-hosts.yml", "proof.yml"], jobs_of=jobs_of,
+                                  run_jobs=run_jobs, needed=Mock(side_effect=RuntimeError("change-scope.sh: no table")))
+        self.assertEqual({name: tag for name, (tag, _) in cases.items()},
+                         {"gate.yml": "failure", "sanitizers.yml": "skipped", "io-hosts.yml": "system-out",
+                          "proof.yml": "failure"})
+        self.assertIn("syntax error", cases["gate.yml"][1])
+        self.assertIn("no table", cases["proof.yml"][1])
+        self.assertIn("signal 9", root.findtext("./testsuite[@name='direct']/error"))
+
+    def test_lean_over_its_memory_fails_the_proofs_alone(self):
+        lean = subprocess.Popen(["sleep", "60"])
+        self.addCleanup(lean.kill)
+        told = []
+
+        def over(limit, state):
+            if not told:
+                told.append(1)
+                return lean.pid, "Lean exceeded 12 GiB while building A.lean"
+
+        def full_proof(q):
+            raise RuntimeError(f"lake exited {lean.wait()}: error: B.lean:1:1: wrong")
+
+        def run_jobs(jobs, *_):
+            lean.wait()
+            for job in jobs:
+                job.seconds = 1
+        cases, root = self.judged(["proof.yml", "gate.yml"], over, full_proof=full_proof, run_jobs=run_jobs,
+                                  jobs_of=lambda check, q: ([direct["Job"](check, "one", ["true"])], ""),
+                                  needed=Mock(return_value=(True, "")))
+        self.assertEqual(cases["gate.yml"][0], "system-out")
+        self.assertEqual(cases["proof.yml"][0], "failure")
+        self.assertIn("Lean exceeded 12 GiB while building A.lean", cases["proof.yml"][1])
+        self.assertIn("B.lean:1:1", cases["proof.yml"][1])
+        self.assertIsNone(root.find("./testsuite[@name='direct']"))
 
     def test_the_parts_of_a_check_come_from_the_scripts_its_workflow_calls(self):
         jobs_of, before = direct["jobs_of"], os.getcwd()

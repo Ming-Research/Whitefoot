@@ -131,7 +131,9 @@ jobs:
           echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
           echo "WHITEFOOT_TIME_BUDGET_RECORD=$RUNNER_TEMP/time-budget-overruns.txt" >> "$GITHUB_ENV"
       - name: AddressSanitizer with UndefinedBehaviorSanitizer, and ThreadSanitizer
-        run: make -C compiler map-sanitizers CC=clang
+        run: |
+          grep -q '^map-sanitizers:' compiler/Makefile || { echo '::error::This branch lacks the make target map-sanitizers, which main has. Merge main into the branch.'; exit 1; }
+          make -C compiler map-sanitizers CC=clang
       # run-check.pl appended every stage over its budget in
       # .github/time-budgets.txt, or without one, to this record; the stages
       # themselves kept their own statuses.

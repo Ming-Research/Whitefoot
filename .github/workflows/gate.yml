@@ -295,7 +295,9 @@ jobs:
           ref: ${{ inputs.commit || github.event.pull_request.head.sha || github.sha }}
           sparse-checkout: .github/workflows
       - name: Fail while a temporary workflow exists
-        run: make no-temporary-workflow
+        run: |
+          grep -q '^no-temporary-workflow:' Makefile || { echo '::error::This branch lacks the make target no-temporary-workflow, which main has. Merge main into the branch.'; exit 1; }
+          make no-temporary-workflow
 
   gate:
     needs: [groups, no-tmp-workflow]

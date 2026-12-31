@@ -16,9 +16,10 @@
 # runtime-model.yml on main's head. The Gate there takes every group of the Makefile's inventory on Linux, and I/O hosts
 # and sanitizers each decide to check, because the event is a manual run, and
 # check main whole where they narrow a change (.github/change-scope.sh: the
-# head is on main). It judges no stage's time budget: the engine does, before a
-# merge, from the seconds and budgets each job uploads (.github/junit.py
-# `stages`); a stage over its budget is listed and fails nothing.
+# head is on main). It judges no stage's time budget: the engine does, from
+# the seconds and budgets each job of a work's own hosted check uploads
+# (.github/junit.py `stages`), and the build machine's check of a batch reports
+# none; a stage over its budget is listed and fails nothing.
 #
 # The wf-agents engine starts it once a week (`start_every` of `[ci.nightly]` in
 # wf-agents.toml), reads its runs on main, and says main is red while its latest

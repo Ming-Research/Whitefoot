@@ -157,6 +157,7 @@ jobs:
             echo "$needed"
             echo "$needed" >> "$GITHUB_OUTPUT"
             echo "$needed" | sed -n 's/^why=/sanitizers: /p' >> "$GITHUB_STEP_SUMMARY"
+            grep -q '^sanitized-parts:' checked/compiler/Makefile || { echo '::error::This branch lacks the make target sanitized-parts, which main has. Merge main into the branch.'; exit 1; }
             parts=$(make -s -C checked/compiler sanitized-parts)
             echo "parts=$parts" >> "$GITHUB_OUTPUT"
           fi

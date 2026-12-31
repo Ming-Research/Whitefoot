@@ -217,7 +217,9 @@ jobs:
       # The stages, each under its own label and time limit. One that fails
       # does not stop the others.
       - name: Native runtime, address and thread sanitizers (io_uring required)
-        run: make -C compiler linux-io-native CC=/usr/bin/clang
+        run: |
+          grep -q '^linux-io-native:' compiler/Makefile || { echo '::error::This branch lacks the make target linux-io-native, which main has. Merge main into the branch.'; exit 1; }
+          make -C compiler linux-io-native CC=/usr/bin/clang
 
       # The native C checks above keep their own compiler. The WF witness
       # below needs the gate's LLVM version for its emitted waiting entry.

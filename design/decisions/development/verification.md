@@ -61,7 +61,7 @@ The budget table has a column for the Xeon 6975P-C, which took 56% of the sample
 - rejected: an agent proposed no column for it, leaving it on each row's largest class value; the owner rejected it, because the candidate-build cell would then not tighten for most runs (data: `research/investigations/test-economy/time-budgets.md`).
 
 ### decision overruns-are-judged-by-the-engine-before-a-merge
-CI lists overruns without failing jobs and fails on missing budget rows or an unreadable table, and the engine reports overruns against the work before merge without blocking it.
+CI lists overruns and fails only on missing budget rows or an unreadable table. The engine reports those of a work's hosted checks and blocks nothing. The machine's check of a batch reports none.
 - replaced: Failing a Linux or Windows overrun only on main (a push, the nightly run) was on main; the architect changed it for the owner, because five of the seven nightly workflow runs reviewed for the change failed solely on budget overruns.
 - replaced: Failing the verdict on a Linux or Windows overrun in the check before a merge was on main; the owner changed it, because 9 of 82 full checks of 12-06 and 12-07 went red only from a stage 1.6% to 25% over its budget (data: `research/investigations/test-economy/time-budgets.md`).
 - replaced: Failing the verdict on a macOS overrun was on main; the owner changed it, because one macOS runner model varied 1.8 times between runs, so any fixed budget fails often or misses real slowdowns, which Linux catches (data: `research/investigations/test-economy/time-budgets.md`).
@@ -100,9 +100,13 @@ The machine reached over ssh runs the checks of the batch item. Every work's own
 - replaced: Answering every work's named and reach checks there was on main; the owner changed it, because one machine cannot carry dozens of works at once, and an answer in a minute or two from GitHub lets more of them run side by side.
 
 ### decision a-batch-is-checked-whole-on-the-build-machine
-Every Linux check of a batch runs on the build machine, by the make targets and choices of the hosted jobs. Without its verdict the batch waits. Only Windows and macOS jobs run hosted.
+Every Linux check of a batch runs on the build machine as hosted, but for the tests of the measurement lock, proof memory limit and fast box, and with clang 22 for all I/O. Without it the batch waits.
 - replaced: Running only `proof.yml` there and the other workflows on GitHub was on main; the owner changed it, because a repair tried in one environment and judged in another fails again and costs one more round.
 - replaced: Running the hosted workflows where the machine gave no verdict was on main; the owner changed it, because works check on GitHub and a batch on the machine, and a verdict from the other environment fails a repair that passed where it was tried.
+
+### decision the-machine-fetches-what-a-batch-pins
+Before the sandbox starts, the command fetches the toolchains, crates and `design/skill` a batch pins. It reads the pins as data and runs no code or setting of the project.
+- replaced: Giving no verdict on a batch whose submodule or toolchain differed from main's was on main; the owner changed it, because a batch is checked nowhere else and would wait until an operator built main with it.
 
 ### decision a-batch-item-has-one-build
 The mender's checks and the whole check share one tree and build. A request that runs anything withdraws the last pass, so only the build that passed can be promoted to main.

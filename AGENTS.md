@@ -491,7 +491,8 @@ CI lists overruns in the budget step log. Gate also includes them in its job
 summary. A missing row, an unreadable table or a timing collection error
 fails the job. In a check requested by the engine, each stage job uploads
 its stage seconds and budgets (`.github/junit.py stages`). The engine reports
-overruns against the work before merge. Those reports do not block a merge.
+the overruns of a work's own hosted checks, and the build machine's check of
+a batch reports none. Those reports do not block a merge.
 On a self-hosted runner, inspect an existing lock owner's PID
 instead of starting another heavy command, and after an uncatchable stop
 inspect the recorded PID and command before removing a stale lock.
