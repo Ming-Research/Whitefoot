@@ -152,7 +152,7 @@ linux-default-tsan              10         10         10         10          10 
 linux-deque-tsan                10         10         10         10          10          -      -
 linux-runtime-tsan              15         15         15         15          15          -      -
 
-# io-hosts.yml, completion-windows: every run step of the job but two runs under
+# io-hosts-windows.yml, completion-windows: every run step of the job but two runs under
 # run-check.pl and is held to the row its step id names. Each check within
 # windows-checks also has its own row. The Windows column follows the Windows
 # rule above on runs of the job (research/investigations/
