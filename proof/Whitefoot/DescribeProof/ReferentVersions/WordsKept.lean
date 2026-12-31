@@ -397,7 +397,7 @@ theorem TypedWord.idle (h : DescribePremises w permits src env start received)
     cases Option.some.inj (root'.symm.trans root)
     cases Option.some.inj (cap'.symm.trans cap)
     rw [old] at agree
-    have agree := agree (tracked_row I.mem I.cat I.param)
+    have agree := agree ⟨e, I.mem, I.cat, I.param⟩
     obtain ⟨shapes, words⟩ := steps_kept first physicalA known saved I
     constructor
     · intro u pre

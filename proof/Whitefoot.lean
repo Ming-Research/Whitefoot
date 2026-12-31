@@ -2749,9 +2749,7 @@ public import Whitefoot.DescribeProof.ReferentVersions.ProjectedFields
 public import Whitefoot.DescribeProof.ReferentVersions.ProjectedHeader
 public import Whitefoot.DescribeProof.ReferentVersions.HeaderStart
 public import Whitefoot.DescribeProof.ReferentVersions.HeaderEdges
-public import Whitefoot.DescribeProof.ReferentVersions.BackedgeCuts
 public import Whitefoot.DescribeProof.ReferentVersions.StoredWhole
-public import Whitefoot.DescribeProof.ReferentVersions.OverlayCuts
 public import Whitefoot.DescribeProof.ReferentVersions.IdleWords
 public import Whitefoot.DescribeProof.ReferentVersions.OverlayPaths
 public import Whitefoot.DescribeProof.ReferentVersions.OverlayAt

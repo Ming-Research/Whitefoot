@@ -1,7 +1,6 @@
 module
 
 public import Whitefoot.DescribeProof.ReferentVersions.OverlayPaths
-public import Whitefoot.DescribeProof.ReferentVersions.BackedgeCuts
 
 /-! # What an overlay holds where the selected input and the store agree (#2263)
 
@@ -384,11 +383,7 @@ theorem HeaderCuts.of_declared (laws : StateLaws σ) (wf : entering.WellFormed =
         contentValue (evalAll σ v entering) ev = some o → captureContents a.store (.ref base keys) = some x →
         σ.typed o ty = true → σ.typed x ty = true → ∀ c, Alone d ty c → IdleWord σ row d ty c o x) :
     HeaderCuts row alive entering input h nexts a v := by
-  refine ⟨stored, ?_, ?_⟩
-  · intro r d formal written part
-    obtain ⟨ev, _, _, root, _⟩ := start r d formal
-    obtain ⟨ty, c, p, type, _, _, _, _, _, held⟩ := entering_parts laws wf wi formed kept edge cover formal root
-    exact (declared r d formal written part ev ty _ p c root type held).written
+  refine ⟨stored, ?_⟩
   intro r d formal written part ev ty c o x root type cap old actual
   obtain ⟨t, saved, p, type', inputTy, cap', formal', entryTy, capture, held⟩ :=
     entering_parts laws wf wi formed kept edge cover formal root
@@ -415,7 +410,7 @@ theorem HeaderCuts.of_declared (laws : StateLaws σ) (wf : entering.WellFormed =
     | ref => cases single
     | range => exact path.1
   have mode := Bool.eq_false_iff.mpr projected
-  have tracked : Tracked row alive r d := tracked_row mem write param
+  have tracked : Tracked row alive r d := tracked_row mem write param fun range => absurd range projected
   obtain ⟨base, keys, rfl⟩ : ∃ base keys, c = .ref base keys := by
     have single := Writes.capture_mode held
     rw [mode] at single

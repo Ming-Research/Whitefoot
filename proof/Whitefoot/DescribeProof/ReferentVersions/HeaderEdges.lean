@@ -26,8 +26,7 @@ variable {σ : StateSetting} {row : List RowEntry} {alive : String → Prop} {a 
 
 /-- The physical facts still needed for one selected input. What the store
 holds at a place a header lists is asked only of the parameters followed: where
-one ended there can be nothing, or a value of another type. A list of parts of a
-referent comes of the parameter's own writes, which its row names. On a back
+one ended there can be nothing, or a value of another type. On a back
 edge the rebuilt version and the store agree at each declared cut, or the cut
 is reached in both. A cut may have no part, or lead by another variant's
 positions, so nothing is asked of its presence. -/
@@ -36,8 +35,6 @@ structure HeaderCuts (row : List RowEntry) (alive : String → Prop) (entering i
   stored : ∀ r d, entering.formal? r = some d → r ∈ h.overlayRoots → ∀ ty c,
       input.tyOf (entryVerName r) = some ty → contentIn (evalAll σ v input) d.capture = some c →
       Tracked row alive r d → ReferentThere σ a.store ty c
-  partly : ∀ r d, entering.formal? r = some d → r ∈ h.overlayRoots →
-      (h.placesOf r).any ChangedPlace.whole = false → ∃ e ∈ row, e.cat = .writes ∧ e.path.param = d.parameter
   cuts : ∀ r d, entering.formal? r = some d → r ∈ h.overlayRoots →
       (h.placesOf r).any ChangedPlace.whole = false → ∀ ev ty c o x,
       entering.rootVer r = some ev → entering.tyOf ev = some ty →
@@ -77,8 +74,8 @@ theorem AtFormals.headerEdges (derives : State σ → Obligation → Bool)
     exact backedge_nodes laws kept next
   have rooted := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp kept).1).1
   refine AtFormals.atHeader laws derives wf formed shares rooted values kept edge start cover incoming
-    keeps own facts.stored (fun r d formal written part => .inr (facts.partly r d formal written part)) ?_
-  intro r d formal written partial_ ev ty c prev first type last entryTy cap now there range x actual
+    keeps own facts.stored ?_
+  intro r d formal written partial_ tracked ev ty c prev first type last entryTy cap now there range x actual
   obtain ⟨old, t, saved, oldRoot, oldType, oldCap, before⟩ := start r d formal
   have same := Option.some.inj (oldRoot.symm.trans first)
   subst old
@@ -89,7 +86,6 @@ theorem AtFormals.headerEdges (derives : State σ → Obligation → Bool)
   have inputTy := (tyOf_cases wf shares.wf values (.inl hasTy)).trans oldType
   have typeEq := Option.some.inj (inputTy.symm.trans entryTy)
   subst t
-  have tracked : Tracked row alive r d := .inr (facts.partly r d formal written partial_)
   obtain ⟨o, oldVal⟩ := Option.isSome_iff_exists.mp (before.present tracked)
   rw [oldVal] at before
   refine ⟨o, oldVal, ?_⟩

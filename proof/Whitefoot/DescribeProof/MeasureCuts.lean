@@ -60,7 +60,7 @@ theorem returned_cut_at (laws : StateLaws σ)
     (first : walkPath σ idx old ty path = some (cut, el))
     (last : walkPath σ idx new ty path = some (cut, el)) :
     TypedCut σ row d ty (.ref z keys) old t cut ∧ Reaches old cut ∧ Reaches new cut := by
-  have base := value.base (tracked_row member writes param)
+  have base := value.base (tracked_row member writes param fun range => by simp [single] at range)
   rw [single] at base
   obtain ⟨x, held, typed⟩ := there
   have same := Option.some.inj (held.symm.trans actual)

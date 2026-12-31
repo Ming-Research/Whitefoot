@@ -173,10 +173,11 @@ theorem ValueAt.called (laws : StateLaws σ)
       (rootContent st b root) new old)
     (changed : Tracked row alive root d → new ≠ old → ReferentThere σ b.store ty h ∧
       ∀ w, ownedOf old = some w → ∀ x, captureContents b.store h = some x → ∃ cuts,
-        CallCuts σ row d ty h (DifferingWrite (PathAt st info v a.store root) w x) w b.store cuts) :
+        CallCuts σ row d ty h (DifferingWrite (PathAt st info v a.store root) w x) w b.store cuts)
+    (range : d.mode.isSome = true → ∃ base es ks, h = .range base es ks) :
     ValueAt σ row alive b.store root d ty h (ownedOf new) := by
   by_cases tracked : Tracked row alive root d
-  case neg => exact .untracked tracked
+  case neg => exact .untracked tracked range
   have agree : ∀ e ∈ row, e.cat = .writes → e.path.param = d.parameter →
       AgreesAt b.store e h (ownedOf new) := fun e mem cat param =>
     (before.agrees e mem cat param).returned returned capture (apart e mem cat param) writes

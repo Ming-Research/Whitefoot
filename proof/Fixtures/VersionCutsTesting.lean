@@ -120,10 +120,6 @@ theorem whole_listed (row : List RowEntry) (alive : String → Prop) (a : Arriva
     change some capture = some c at cap
     cases cap
     exact there tracked
-  partly := by
-    intro r d found _ part
-    obtain ⟨rfl, rfl⟩ := only rfl found
-    cases part
   cuts := by
     intro r d found _ part
     obtain ⟨rfl, rfl⟩ := only rfl found
@@ -167,13 +163,6 @@ example : ¬ HeaderCuts [] (fun _ => True) projected projected listing [] mistyp
   cases element
   cases at_
   exact absurd typed (by decide)
-
--- A header that lists a part needs an entry of the row that writes the parameter.
-example : ¬ HeaderCuts [] (fun _ => True) projected projected
-    { listing with writes := [("s", { path := [.index "i"] })] } [] atRead (valuation filled) := by
-  intro cuts
-  obtain ⟨_, mem, _⟩ := cuts.partly "s" formal rfl (by decide) rfl
-  cases mem
 
 /-! ## What a call wrote is under a cut of the row (`CallWritesUnderCuts`) -/
 

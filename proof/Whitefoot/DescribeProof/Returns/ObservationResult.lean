@@ -90,7 +90,7 @@ theorem shown_of_targets (h : DescribePremises w permits src env start received)
     rw [← ownedAt_suffix]
     exact atEnd r d (S.formal formal) base ks saved _ (ov_covers_below base u)
       (ov_covers_iff.mpr ⟨rfl, (List.prefix_append_right_inj _).mpr before⟩)
-  obtain ⟨value, shapes⟩ := agree (tracked_row hw cat named) aux use rfl
+  obtain ⟨value, shapes⟩ := agree ⟨writer, hw, cat, named⟩ aux use rfl
   have cut : CutPath aux (.ref base ks) aux.path.below (base.below aux.path.below) := ⟨rfl, rfl⟩
   rw [← auxPath]
   exact ⟨value.below cut (List.prefix_refl _), value.shapes cut (shapes base ks rfl) (List.prefix_refl _)⟩

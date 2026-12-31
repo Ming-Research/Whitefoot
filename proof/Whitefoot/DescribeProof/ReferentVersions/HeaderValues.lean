@@ -139,10 +139,8 @@ theorem AtFormals.atHeader {before_ : Store} (laws : StateLaws σ) (derives : St
     (stored : ∀ r d, entering.formal? r = some d → r ∈ h.overlayRoots → ∀ ty c,
       input.tyOf (entryVerName r) = some ty → contentIn (evalAll σ v input) d.capture = some c →
       Tracked row alive r d → ReferentThere σ a.store ty c)
-    (partly : ∀ r d, entering.formal? r = some d → r ∈ h.overlayRoots →
-      (patterns h r).any (·.whole) = false → Tracked row alive r d)
     (overlay : ∀ r d, entering.formal? r = some d → r ∈ h.overlayRoots →
-      (patterns h r).any (·.whole) = false → ∀ ev ty c prev,
+      (patterns h r).any (·.whole) = false → Tracked row alive r d → ∀ ev ty c prev,
       entering.rootVer r = some ev → entering.tyOf ev = some ty →
       input.rootVer r = some prev → input.tyOf (entryVerName r) = some ty →
       contentIn (evalAll σ v input) d.capture = some c →
@@ -177,6 +175,14 @@ theorem AtFormals.atHeader {before_ : Store} (laws : StateLaws σ) (derives : St
   refine ⟨ver, ty, c, found, (tyOf_cases hE made.wf made.enters (.inl ent)).trans
     ((tyOf_cases hE shares.wf values (.inl ent)).symm.trans entryTy),
     (carries.capture r d formal).trans cap, ?_⟩
+  have range : d.mode.isSome = true → ∃ base es ks, c = .range base es ks := by
+    obtain ⟨_, _, agree⟩ := cover.2.2.2.1 (r, prev) (mem_of_lookup _ prevRoot)
+    unfold RootAgreement at agree
+    dsimp only at agree
+    rw [formal] at agree
+    obtain ⟨_, _, F⟩ := formalParts_of laws agree
+    cases Option.some.inj (F.capture.symm.trans cap)
+    exact range_of_capture (d := d) F.held
   have summed := (made.roots r d formalE ver).1 (mem_of_lookup _ found)
   have unsummarized : h.summaries.any (·.1 == r) = false := by
     cases found : h.summaries.any (·.1 == r) with
@@ -212,7 +218,7 @@ theorem AtFormals.atHeader {before_ : Store} (laws : StateLaws σ) (derives : St
     · rw [no_write_value laws hE formed formalE unsummarized unchanged kept edge shares.wf cover
         first prevRoot (old_.present tracked) (before.present tracked)]
       exact before
-    · exact .untracked tracked
+    · exact .untracked tracked range
   · have named : ver = versionName h r := named
     have value : w.own (versionName h r) = rootContent entering a r := by
       refine own (versionName h r, _) (List.mem_filterMap.2 ⟨r, written, ?_⟩)
@@ -241,9 +247,11 @@ theorem AtFormals.atHeader {before_ : Store} (laws : StateLaws σ) (derives : St
       rw [actual]
       exact ValueAt.whole (a := a) F.held thereIf
     | false =>
-      have there := thereIf (partly r d formalE written whole)
-      have applyOverlay := overlay r d formalE written whole ev t c' prev root typed prevRoot entryTy cap before
-        there (range_of_capture (d := d) F.held)
+      by_cases tracked : Tracked row alive r d
+      case neg => exact .untracked tracked range
+      have there := thereIf tracked
+      have applyOverlay := overlay r d formalE written whole tracked ev t c' prev root typed prevRoot entryTy cap before
+        there range
       obtain ⟨x, now, _⟩ := there
       obtain ⟨o, old, done_⟩ := applyOverlay x now
       have hasEv := has_of_isVer (wf_rootVer hE (r, ev) (mem_of_lookup _ root))

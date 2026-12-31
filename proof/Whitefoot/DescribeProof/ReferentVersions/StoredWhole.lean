@@ -23,7 +23,7 @@ theorem ValueAt.stored_whole (value : ValueAt σ row alive s r d ty c x)
     (laws : StateLaws σ) (held : captureTyped σ ty d.mode entry p c = true)
     (mem : e ∈ row) (write : e.cat = .writes) (param : e.path.param = d.parameter)
     (bare : e.path.steps = []) : ReferentThere σ s ty c := by
-  have tracked : Tracked row alive r d := tracked_row mem write param
+  have tracked : Tracked row alive r d := tracked_row mem write param fun _ => bare
   have agree := value.agrees e mem write param
   have typed := value.base tracked
   rw [← Writes.capture_mode held] at typed

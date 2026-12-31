@@ -143,7 +143,7 @@ theorem AtFormals.regions (before : AtFormals st v (ValueAt σ row alive a.store
   apply before.region_updates laws wf formed cover returned kept place took inputs
   intro r d ty c old new p formal actual first last type F capture val writes
   rw [contentValue_eq] at val ⊢
-  apply val.called laws returned capture (cuts.apart r d c formal actual) writes
+  refine val.called laws returned capture (cuts.apart r d c formal actual) writes ?_ (range_of_capture (d := d) F.held)
   intro tracked ne
   obtain ⟨there, paths⟩ := cuts.changed r d c old new ty formal tracked actual first last type ne
   rw [contentValue_eq] at paths

@@ -132,7 +132,7 @@ earlier stop only the shapes along the path to the cut are needed. -/
 theorem ObservationAgreement.at_cut {row : List RowEntry} {s : Store} {r : String} {d : FormalReads}
     {p : Place} {ks : List Place} {x : Option Owned} {e : RowEntry}
     (agree : ObservationAgreement row s r d (.ref p ks) x)
-    (tracked : Tracked row (fun _ => False) r d)
+    (tracked : WrittenByRow row d)
     (member : e ∈ row) (param : e.path.param = d.parameter)
     (seen : RegionReads.Seen σ tc (RegionReads.Shaped tc) (fun _ => some 0) (fun _ => 0) ty o
       (e.path.steps.map RowStep.toStepR)) (mem : part ∈ observePath σ idx o [] ty w false)

@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.DescribeProof.ReferentVersions.OverlayCuts
+public import Whitefoot.DescribeProof.ReferentVersions.HeaderEdges
 public import Whitefoot.DescribeProof.ReferentVersions.IdleWords
 public import Whitefoot.DescribeProof.ReferentVersions.ReturnFields
 
