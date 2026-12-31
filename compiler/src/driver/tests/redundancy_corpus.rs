@@ -83,8 +83,3 @@ fn the_redundancy_judgments_repeat_over_the_corpus() {
         "the corpus poses judgments: {redundant} redundant, {admitted} admitted"
     );
 }
-
-#[test]
-fn tmp_w2114_redundancy() {
-    the_redundancy_judgments_repeat_over_the_corpus();
-}
