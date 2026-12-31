@@ -8,17 +8,16 @@ use whitefoot::{
     Architecture, BuildCache, CallGrain, CheckOutcome, CheckVerdict, CompilationFailure,
     CompilerLimits, DISPATCH_LEDGER_PREFIX, DiagnosticFormat, FLOOR_STACK_BYTES, FormatGrammar,
     FormattedFile, FragmentGranularity, HOST_LINK_LIBRARIES, HOST_OPTIMIZATION_ARGUMENTS,
-    LOCK_LEDGER_PREFIX,
-    ModuleEntry, ModuleProgramFailure, OverlapLowering, RecursionBudget, Sanitizer, SourceInput,
-    RedundantDeletion, build_module_entry_for_emission, canonical_format, check,
-    check_module_program, check_module_program_with_cache, check_with_cache,
-    compile_for_emission, content_digest, delete_redundant_in_program, delete_redundant_sources,
-    entry_verdict, format_module_program,
-    module_program_identity, module_verdict, prepare_toolchain, render_driver_failure,
-    render_driver_note, render_module_interface, resolved_toolchain, running_compiler_identity,
+    LOCK_LEDGER_PREFIX, ModuleEntry, ModuleProgramFailure, OverlapLowering,
+    RUNTIME_COMPILE_ARGUMENTS as TARGET_COMPILE_ARGUMENTS, RecursionBudget, RedundantDeletion,
+    RuntimeUnit, Sanitizer, SourceInput, build_module_entry_for_emission, canonical_format, check,
+    check_module_program, check_module_program_with_cache, check_with_cache, compile_for_emission,
+    content_digest, delete_redundant_in_program, delete_redundant_sources, entry_verdict,
+    format_module_program, module_program_identity, module_verdict, prepare_toolchain,
+    render_driver_failure, render_driver_note, render_module_interface, resolved_toolchain,
+    running_compiler_identity, runtime_unit_arguments, runtime_unit_language,
     source_bundle_identity, split_module_named, stack_ledger, toolchain_facts_report,
-    toolchain_probe_note, RuntimeUnit, RUNTIME_COMPILE_ARGUMENTS as TARGET_COMPILE_ARGUMENTS,
-    runtime_unit_arguments, runtime_unit_language,
+    toolchain_probe_note,
 };
 
 const USAGE: &str = "usage: whitefootc [--emit-llvm] [--par] [--par-call-grain auto|off] [--par-sequential-refusal] [--par-recursive-frontier auto|N|off] [--no-overlap] [--par-ledger] \
@@ -169,9 +168,11 @@ fn run(arguments: &[String]) -> Result<(), Stop> {
         if options.delete_redundant {
             let (graph, sources) = read_module_program(graph)?;
             let inputs = module_inputs(&sources);
-            let destinations = resolve_format_destinations(sources.iter().map(|source| Path::new(&source.display_path)))?;
-            let deletion =
-                delete_redundant_in_program(&graph, &inputs, CompilerLimits::default()).map_err(Stop::Compilation)?;
+            let destinations = resolve_format_destinations(
+                sources.iter().map(|source| Path::new(&source.display_path)),
+            )?;
+            let deletion = delete_redundant_in_program(&graph, &inputs, CompilerLimits::default())
+                .map_err(Stop::Compilation)?;
             let originals = sources.iter().map(|source| source.bytes.clone()).collect();
             return finish_deletion(deletion, originals, &destinations);
         }
@@ -204,7 +205,8 @@ fn run(arguments: &[String]) -> Result<(), Stop> {
         .collect();
     if let Some(destinations) = destinations {
         if options.delete_redundant {
-            let deletion = delete_redundant_sources(&inputs, CompilerLimits::default()).map_err(Stop::Compilation)?;
+            let deletion = delete_redundant_sources(&inputs, CompilerLimits::default())
+                .map_err(Stop::Compilation)?;
             return finish_deletion(deletion, bytes, &destinations);
         }
         let rendered = canonical_format(&inputs, FormatGrammar::Program, CompilerLimits::default())
@@ -281,7 +283,11 @@ fn finish_deletion(
         .sources
         .into_iter()
         .zip(destinations.iter().zip(originals))
-        .map(|(bytes, (path, original))| FormattedFile { path: path.clone(), original, bytes })
+        .map(|(bytes, (path, original))| FormattedFile {
+            path: path.clone(),
+            original,
+            bytes,
+        })
         .collect::<Vec<_>>();
     rewrite_formatted_destinations(&files, destinations)?;
     for statement in &deletion.unreachable {
@@ -671,7 +677,10 @@ fn read_module_program(
 
 /// Each record placed in its module and role.
 fn module_inputs(sources: &[whitefoot::ModuleSourceFile]) -> Vec<SourceInput<'_>> {
-    sources.iter().map(whitefoot::ModuleSourceFile::input).collect()
+    sources
+        .iter()
+        .map(whitefoot::ModuleSourceFile::input)
+        .collect()
 }
 
 /// Opens the build cache directory for this exact compiler.
@@ -997,7 +1006,10 @@ fn print_stack_ledger(llvm: &str) -> Result<Vec<String>, String> {
         std::fs::write(&module, llvm)
             .map_err(|error| format!("cannot write the ledger module: {error}"))?;
         let toolchain = resolved_toolchain()?;
-        #[allow(clippy::disallowed_methods, reason = "host toolchain, not a test program")]
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "host toolchain, not a test program"
+        )]
         let status = toolchain
             .command()
             .arg("-x")
@@ -1288,14 +1300,22 @@ fn link_cached_objects(
         .args(TARGET_COMPILE_ARGUMENTS)
         .args(sanitizing)
         .args(HOST_OPTIMIZATION_ARGUMENTS)
-        .args(objects.iter().map(|object| object.file_name().expect("staged object name")))
+        .args(
+            objects
+                .iter()
+                .map(|object| object.file_name().expect("staged object name")),
+        )
         .args(HOST_LINK_LIBRARIES);
     if fragments.is_some() {
         let optimized = cache
             .area("thinlto")
             .map_err(|error| format!("cannot open the ThinLTO cache: {error}"))?;
-        let optimized = std::path::absolute(&optimized)
-            .map_err(|error| format!("cannot resolve ThinLTO cache {}: {error}", optimized.display()))?;
+        let optimized = std::path::absolute(&optimized).map_err(|error| {
+            format!(
+                "cannot resolve ThinLTO cache {}: {error}",
+                optimized.display()
+            )
+        })?;
         let mut cache_argument = std::ffi::OsString::from(THIN_LINK_CACHE);
         cache_argument.push(&optimized);
         command
@@ -1319,7 +1339,10 @@ fn link_cached_objects(
     std::fs::create_dir_all(&staging)
         .map_err(|error| format!("cannot create {}: {error}", staging.display()))?;
     let partial = staging.join(name);
-    #[allow(clippy::disallowed_methods, reason = "host toolchain, not a test program")]
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "host toolchain, not a test program"
+    )]
     let status = command.arg("-o").arg(&partial).status().map_err(|error| {
         format!(
             "cannot start {}: {error}",
@@ -1438,14 +1461,20 @@ fn cached_object(
     }
     let mut command = resolved_toolchain()?.command();
     configure(&mut command)?;
-    run_in(&mut command, object.parent().expect("staged object directory"))?;
+    run_in(
+        &mut command,
+        object.parent().expect("staged object directory"),
+    )?;
     command
         .args(HOST_OPTIMIZATION_ARGUMENTS)
         .arg("-c")
         .arg("-o")
         .arg(object.file_name().expect("staged object name"))
         .stdin(Stdio::null());
-    #[allow(clippy::disallowed_methods, reason = "host toolchain, not a test program")]
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "host toolchain, not a test program"
+    )]
     let mut child = command.spawn().map_err(|error| {
         format!(
             "cannot start {}: {error}",
@@ -1474,7 +1503,10 @@ fn host_compiler_identity() -> Result<[u8; 32], String> {
 }
 
 fn link(command: &mut Command, llvm: &str, output: &Path) -> Result<(), String> {
-    #[allow(clippy::disallowed_methods, reason = "host toolchain, not a test program")]
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "host toolchain, not a test program"
+    )]
     let mut child = command
         .arg("-x")
         .arg("ir")
@@ -1916,7 +1948,11 @@ impl Options {
                 (against.is_some(), "--against"),
             ];
             if let Some((_, option)) = incompatible.iter().find(|(present, _)| *present) {
-                let rewriting = if format { "--format" } else { "--delete-redundant" };
+                let rewriting = if format {
+                    "--format"
+                } else {
+                    "--delete-redundant"
+                };
                 return Err(format!("{rewriting} is incompatible with {option}"));
             }
         }
@@ -2194,10 +2230,8 @@ mod tests {
             whitefoot::CompilerLimits::default(),
         )
         .expect("a u8 entry is valid library source");
-        let output = std::env::temp_dir().join(format!(
-            "whitefootc-entry-stop-{}",
-            std::process::id()
-        ));
+        let output =
+            std::env::temp_dir().join(format!("whitefootc-entry-stop-{}", std::process::id()));
         let failure = super::compile_executable(
             &module,
             &output,
@@ -2840,7 +2874,9 @@ mod tests {
                 assert!(error.contains(option), "{arguments:?}: {error}");
             }
         }
-        let error = parse(&["--format", "--delete-redundant", "value.wf"]).err().expect("two rewriting modes");
+        let error = parse(&["--format", "--delete-redundant", "value.wf"])
+            .err()
+            .expect("two rewriting modes");
         assert!(error.contains("--delete-redundant"), "{error}");
     }
 
@@ -2930,15 +2966,21 @@ mod tests {
 
         let mut omitted_source = units.clone();
         omitted_source.retain(|unit| unit.relative_path != "concurrent_map.c");
-        assert!(missing_runtime_inputs(&omitted_source, &compiled).iter().any(|failure| {
-            failure.contains("keyed_table.c includes `concurrent_map.c`")
-        }));
+        assert!(
+            missing_runtime_inputs(&omitted_source, &compiled)
+                .iter()
+                .any(|failure| { failure.contains("keyed_table.c includes `concurrent_map.c`") })
+        );
 
         let mut omitted_unit = units;
         omitted_unit.retain(|unit| unit.relative_path != "ordinary_values.ll");
-        assert!(missing_runtime_inputs(&omitted_unit, &compiled).iter().any(|failure| {
-            failure.contains("clang input `ordinary_values.ll` is not staged")
-        }));
+        assert!(
+            missing_runtime_inputs(&omitted_unit, &compiled)
+                .iter()
+                .any(|failure| {
+                    failure.contains("clang input `ordinary_values.ll` is not staged")
+                })
+        );
     }
 
     fn missing_runtime_inputs(units: &[RuntimeUnit], compiled: &[&str]) -> Vec<String> {

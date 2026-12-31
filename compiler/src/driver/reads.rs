@@ -221,8 +221,7 @@ impl<'unit> DeclarationReads<'unit> {
         let items = view.items().ok()?.len();
         let mut roots = BTreeMap::<_, Vec<_>>::new();
         let mut modules = BTreeMap::new();
-        for key in
-            (0..items).filter_map(|ordinal| resolved.item_key(u32::try_from(ordinal).ok()?))
+        for key in (0..items).filter_map(|ordinal| resolved.item_key(u32::try_from(ordinal).ok()?))
         {
             if let Some(module) = module_of(key) {
                 roots.entry(module).or_default().push(key);

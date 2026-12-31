@@ -68,7 +68,11 @@ pub const RUNTIME_COMPILE_ARGUMENTS: &[&str] = &[];
 
 /// Include roots shared by runtime C translation units and their native callers.
 pub fn runtime_include_arguments(command: &mut std::process::Command, root: &std::path::Path) {
-    command.arg("-I").arg(root).arg("-I").arg(root.join("completion"));
+    command
+        .arg("-I")
+        .arg(root)
+        .arg("-I")
+        .arg(root.join("completion"));
 }
 
 /// The arguments every compiler-owned runtime unit compiles with, for the
@@ -113,9 +117,15 @@ pub fn runtime_build_files(needs_heap: bool) -> (Vec<RuntimeUnit>, Vec<&'static 
     let mut staged = Vec::new();
     let mut compiled = Vec::new();
     for &(unit, posix, windows, role) in RUNTIME_FILES {
-        if if cfg!(target_os = "windows") { windows } else { posix } {
+        if if cfg!(target_os = "windows") {
+            windows
+        } else {
+            posix
+        } {
             staged.push(unit);
-            if matches!(role, RuntimeRole::Compile) || needs_heap && matches!(role, RuntimeRole::Heap) {
+            if matches!(role, RuntimeRole::Compile)
+                || needs_heap && matches!(role, RuntimeRole::Heap)
+            {
                 compiled.push(unit.relative_path);
             }
         }
@@ -263,7 +273,16 @@ mod tests {
     /// its descriptor registry's separate host-heap API.
     #[test]
     fn runtime_allocator_calls_are_confined_to_counted_entry_points() {
-        for &(RuntimeUnit { relative_path: name, source }, _, _, _) in RUNTIME_FILES {
+        for &(
+            RuntimeUnit {
+                relative_path: name,
+                source,
+            },
+            _,
+            _,
+            _,
+        ) in RUNTIME_FILES
+        {
             let remaining;
             let source = if name == "heap.c" {
                 remaining = without_heap_entry_points(source);

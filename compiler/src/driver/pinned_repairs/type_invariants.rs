@@ -168,8 +168,7 @@ fn main() -> status: std::process::ExitStatus pure {
             "\n  disposition: Refuted\n",
             "\n  mechanical_fix: change what reaches `return unit;`: its operands, arguments or returned value, or the statements and requirements that fix them, so that `index^.value < 16_u64` holds there, or change the operation or clause that poses it\n",
         ],
-        repaired: &[
-            br#"struct Index {
+        repaired: &[br#"struct Index {
   value: u64;
   invariant bounded(index): index.value < 16_u64;
 }
@@ -182,8 +181,7 @@ fn store(index: &Index) -> result: unit writes(index.value) {
 fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
-"#,
-        ],
+"#],
     },
     // An invariant of an element is stated for each element.
     RepairPair {
@@ -211,8 +209,7 @@ fn main() -> status: std::process::ExitStatus pure {
             "\n  instance: forall each(k in 0_u64..items^.len): items^[k].value < 16_u64\n",
             "\n  mechanical_fix: change what reaches `return unit;`: its operands, arguments or returned value, or the statements and requirements that fix them, so that `forall each(k in 0_u64..items^.len): items^[k].value < 16_u64` holds there, or change the operation or clause that poses it\n",
         ],
-        repaired: &[
-            br#"struct Index {
+        repaired: &[br#"struct Index {
   value: u64;
   invariant bounded(index): index.value < 16_u64;
 }
@@ -228,8 +225,7 @@ fn store(items: &Slots<Index, 4>) -> result: unit writes(items) contract {
 fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
-"#,
-        ],
+"#],
     },
     // Each edge that leaves an atomic block owes the invariants of the state.
     RepairPair {
@@ -267,8 +263,7 @@ fn main() -> status: std::process::ExitStatus pure {
             "\n  disposition: Refuted\n",
             "\n  mechanical_fix: change what the block writes to the state it holds, so that `s^.second.value < 16_u64` holds again before `return unit;` leaves the block, or change the invariant\n",
         ],
-        repaired: &[
-            br#"struct Index {
+        repaired: &[br#"struct Index {
   value: u64;
   invariant bounded(index): index.value < 16_u64;
 }
@@ -292,8 +287,7 @@ fn settle(state: Shared<State>, stop: Bool) -> result: unit pure waits {
 fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
-"#,
-        ],
+"#],
     },
     // A const item holds no guard or step, so its rejection offers its values
     // and its type alone, each carried out here.
@@ -485,8 +479,7 @@ fn main() -> status: std::process::ExitStatus pure {
             "\n  disposition: Unproved\n",
             "\n  mechanical_fix: add an invariant that states `f.at < f.rows.len` to the type ahead of the invariant that contains `invariant(f): forall small(k in 0_u64..f^.rows[f^.at].len): f^.cells[k] <= 3_u8;`, so that every value of the type satisfies it\n",
         ],
-        repaired: &[
-            br#"struct Rows {
+        repaired: &[br#"struct Rows {
   rows: Slots<Slots<u8, 8>, 4>;
   cells: Array<u8, 8>;
   at: u64;
@@ -497,7 +490,6 @@ fn main() -> status: std::process::ExitStatus pure {
 fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
-"#,
-        ],
+"#],
     },
 ];

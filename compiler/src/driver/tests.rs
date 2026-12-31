@@ -28,10 +28,10 @@ mod redundancy_corpus;
 mod redundant_deletion;
 mod rejection_texts;
 mod restated_requirement;
-mod wait_sites;
-mod wait_restoration_census;
 #[cfg(unix)]
 mod spellings;
+mod wait_restoration_census;
+mod wait_sites;
 
 mod materialized_types;
 
@@ -912,8 +912,11 @@ fn an_impact_report_lists_every_failing_definition_and_body() {
 /// a definition task.
 #[test]
 fn an_impact_task_of_a_correspondence_is_a_definition() {
-    let graph = crate::form_module_graph(SourceInput::new("modules.wfg", b"pkg::base: [];\n"), CompilerLimits::default())
-        .expect("the graph forms");
+    let graph = crate::form_module_graph(
+        SourceInput::new("modules.wfg", b"pkg::base: [];\n"),
+        CompilerLimits::default(),
+    )
+    .expect("the graph forms");
     let records: Vec<(&str, &[u8])> = vec![
         (
             "base/module.wfm",
@@ -926,7 +929,11 @@ fn an_impact_task_of_a_correspondence_is_a_definition() {
     let failure = super::check_module_program(&graph, &inputs, CompilerLimits::default())
         .expect_err("the definition takes one value");
     let task = super::impact_task(&failure, &inputs, Some(&definition));
-    assert_eq!((task.kind(), task.rule()), (super::TaskKind::Definition, Some("MOD-15")), "{failure}");
+    assert_eq!(
+        (task.kind(), task.rule()),
+        (super::TaskKind::Definition, Some("MOD-15")),
+        "{failure}"
+    );
 }
 
 /// [MOD-6, MOD-8] the interface rendering prints every resolved name as
@@ -1077,8 +1084,7 @@ fn main() -> status: std::process::ExitStatus pure {
     assert_eq!(warm, Ok(()));
     assert!(reused >= 3, "the warm check reuses the range participants");
     assert_eq!(recorded, 0, "the warm check analyzes nothing afresh");
-    let moved =
-        format!("fn unrelated() -> result: unit pure {{\n  return unit;\n}}\n\n{original}");
+    let moved = format!("fn unrelated() -> result: unit pure {{\n  return unit;\n}}\n\n{original}");
     let (relocated, (reused, recorded)) = analyzed(&moved);
     assert_eq!(relocated, Ok(()));
     assert!(reused >= 3, "moving items preserves the original receipts");
@@ -1098,7 +1104,10 @@ fn main() -> status: std::process::ExitStatus pure {
     );
     let (edited_warm, (reused, recorded)) = analyzed(&edited);
     assert_eq!(edited_warm, Ok(()));
-    assert!(reused >= 3, "the edited range participant's receipt is reused");
+    assert!(
+        reused >= 3,
+        "the edited range participant's receipt is reused"
+    );
     assert_eq!(recorded, 0, "the edited warm check analyzes nothing afresh");
     let (changed, _) = analyzed(&source.replace("NEEDED", "9"));
     assert!(
@@ -1156,9 +1165,8 @@ fn an_entry_build_is_reused_for_an_unchanged_composition() {
             // The table matches the sources, so a lookup that reached this
             // record would reuse it.
             let current = super::entry_records::read(&graph, &selected);
-            let table = super::entry_records::RecordTable::build(
-                &current, &selected, None, None, false,
-            );
+            let table =
+                super::entry_records::RecordTable::build(&current, &selected, None, None, false);
             let seeded = super::entry_records::Recorded::encode(&table, &cold.encode());
             // Seed all four alternatives before the first ordinary lookup.
             // Omitting any fact from the production key makes that alternative
@@ -1196,12 +1204,8 @@ fn an_entry_build_is_reused_for_an_unchanged_composition() {
                     OverlapLowering::Off,
                     &foreign,
                 );
-                let slot = super::entry_module_slot(
-                    &graph,
-                    &selection,
-                    OverlapLowering::Off,
-                    &foreign,
-                );
+                let slot =
+                    super::entry_module_slot(&graph, &selection, OverlapLowering::Off, &foreign);
                 cache
                     .store_slot(super::ENTRY_MODULES, &slot, &material, &seeded)
                     .expect("seed an entry module under foreign toolchain forms");
@@ -1298,7 +1302,10 @@ fn moving_a_source_keeps_wait_names_and_rebinds_its_ledger_without_rechecking_it
     let (relocated, reused) = build("new/main.wf", Some(&cache));
     let after = cache.receipt_counts();
     assert!(reused, "relocation reuses the already emitted code");
-    assert_eq!(after, before, "no frontend or proof work runs on relocation");
+    assert_eq!(
+        after, before,
+        "no frontend or proof work runs on relocation"
+    );
     assert_eq!(relocated, build("new/main.wf", None).0);
     let text = relocated.into_string();
     let literal = |value: &str| {
@@ -1345,10 +1352,16 @@ fn atomic_proof_receipts_ignore_the_targets_display_path() {
     };
     let (first, (_, recorded)) = analyzed("old/main.wf");
     assert_eq!(first, Ok(()));
-    assert!(recorded > 0, "the initial atomic function records its proof");
+    assert!(
+        recorded > 0,
+        "the initial atomic function records its proof"
+    );
     let (relocated, (reused, recorded)) = analyzed("new/main.wf");
     assert_eq!(relocated, Ok(()));
-    assert!(reused > 0, "the forced frontend walk reuses the atomic proof");
+    assert!(
+        reused > 0,
+        "the forced frontend walk reuses the atomic proof"
+    );
     assert_eq!(recorded, 0, "display paths require no new proof analysis");
 }
 
@@ -1709,10 +1722,7 @@ fn main() -> status: std::process::ExitStatus pure {
     );
     assert_answers(
         &ledger,
-        &[
-            ("PAR-1", 13, "granted"),
-            ("PAR-1", 27, "granted"),
-        ],
+        &[("PAR-1", 13, "granted"), ("PAR-1", 27, "granted")],
     );
     for line in [21, 33] {
         let answer = ledger_answer(&ledger, "PAR-1", line);
@@ -1762,7 +1772,11 @@ fn ledger_answer<'l>(ledger: &'l [String], rule: &str, line: usize) -> &'l str {
 /// Each named line of the ledger gives the answer named beside it.
 fn assert_answers(ledger: &[String], expected: &[(&str, usize, &str)]) {
     for (rule, line, answer) in expected {
-        assert_eq!(ledger_answer(ledger, rule, *line), *answer, "{rule} at line {line}: {ledger:#?}");
+        assert_eq!(
+            ledger_answer(ledger, rule, *line),
+            *answer,
+            "{rule} at line {line}: {ledger:#?}"
+        );
     }
 }
 
@@ -2126,7 +2140,10 @@ fn main() -> status: std::process::ExitStatus pure {{
 }}
 "
     );
-    assert_answers(&ledger_of("fold.wf", eligible.as_bytes()), &[("PAR-1", 22, "granted")]);
+    assert_answers(
+        &ledger_of("fold.wf", eligible.as_bytes()),
+        &[("PAR-1", 22, "granted")],
+    );
 
     // The same tree fold with one checked proof in the recursive closure.
     // `scaled` makes the fact explicit, the semantic checker verifies it,
@@ -2214,9 +2231,21 @@ fn main() -> status: std::process::ExitStatus pure {
     assert_answers(
         &ledger_of("bump.wf", overlapping),
         &[
-            ("PAR-1", 8, "not granted: the write `let cell = 1_u64;` (bump.wf:8) and the write `bump(slot: &cell)` (bump.wf:9) meet"),
-            ("PAR-1", 9, "not granted: the write `bump(slot: &cell)` (bump.wf:9) and the write `bump(slot: &cell)` (bump.wf:10) meet"),
-            ("PAR-1", 10, "not granted: the write `let hi = bump(slot: &cell);` (bump.wf:10) and the read `hi` (bump.wf:11) meet"),
+            (
+                "PAR-1",
+                8,
+                "not granted: the write `let cell = 1_u64;` (bump.wf:8) and the write `bump(slot: &cell)` (bump.wf:9) meet",
+            ),
+            (
+                "PAR-1",
+                9,
+                "not granted: the write `bump(slot: &cell)` (bump.wf:9) and the write `bump(slot: &cell)` (bump.wf:10) meet",
+            ),
+            (
+                "PAR-1",
+                10,
+                "not granted: the write `let hi = bump(slot: &cell);` (bump.wf:10) and the read `hi` (bump.wf:11) meet",
+            ),
         ],
     );
 
@@ -2241,7 +2270,11 @@ fn main() -> status: std::process::ExitStatus pure {
         &ledger_of("row.wf", capability_releases),
         &[
             ("PAR-1", 6, "granted"),
-            ("PAR-1", 7, "not granted: a member has an edge that leaves it"),
+            (
+                "PAR-1",
+                7,
+                "not granted: a member has an edge that leaves it",
+            ),
         ],
     );
 
@@ -2270,9 +2303,21 @@ fn main() -> status: std::process::ExitStatus pure {
     assert_answers(
         &ledger_of("propagate.wf", propagating),
         &[
-            ("PAR-1", 11, "not granted: a member has an edge that leaves it"),
-            ("PAR-1", 12, "not granted: a member has an edge that leaves it"),
-            ("PAR-1", 13, "not granted: a member has an edge that leaves it"),
+            (
+                "PAR-1",
+                11,
+                "not granted: a member has an edge that leaves it",
+            ),
+            (
+                "PAR-1",
+                12,
+                "not granted: a member has an edge that leaves it",
+            ),
+            (
+                "PAR-1",
+                13,
+                "not granted: a member has an edge that leaves it",
+            ),
         ],
     );
 }
@@ -2315,9 +2360,11 @@ fn main() -> status: std::process::ExitStatus pure {
 ";
     assert_answers(
         &ledger_of("counting.wf", source),
-        &[
-            ("PAR-2", 16, "granted; accumulates `set hits = hits +wrap 1_u64;` (counting.wf:19) by `+wrap`"),
-        ],
+        &[(
+            "PAR-2",
+            16,
+            "granted; accumulates `set hits = hits +wrap 1_u64;` (counting.wf:19) by `+wrap`",
+        )],
     );
 }
 
@@ -2343,9 +2390,11 @@ fn a_counted_loop_reducing_under_a_float_operation_is_not_granted() {
 ";
     assert_answers(
         &ledger_of("folding.wf", source),
-        &[
-            ("PAR-2", 4, "not granted: the read `total` (folding.wf:5) and the write `set total = fadd.strict(total, step);` (folding.wf:5) meet"),
-        ],
+        &[(
+            "PAR-2",
+            4,
+            "not granted: the read `total` (folding.wf:5) and the write `set total = fadd.strict(total, step);` (folding.wf:5) meet",
+        )],
     );
 
     // The identical loop over an integer accumulator is permitted, so the
@@ -2361,9 +2410,11 @@ fn a_counted_loop_reducing_under_a_float_operation_is_not_granted() {
 ";
     assert_answers(
         &ledger_of("folding.wf", integral),
-        &[
-            ("PAR-2", 4, "granted; accumulates `set total = total +wrap step;` (folding.wf:5) by `+wrap`"),
-        ],
+        &[(
+            "PAR-2",
+            4,
+            "granted; accumulates `set total = total +wrap step;` (folding.wf:5) by `+wrap`",
+        )],
     );
 }
 
@@ -2380,12 +2431,7 @@ fn a_proven_counted_binder_buffer_map_is_permitted() {
   return std::process::exit_status(code: 0_u8);
 }
 ";
-    assert_answers(
-        &ledger_of("mapping.wf", source),
-        &[
-            ("PAR-2", 4, "granted"),
-        ],
-    );
+    assert_answers(&ledger_of("mapping.wf", source), &[("PAR-2", 4, "granted")]);
 }
 
 /// [PAR-2] a counted loop whose callee writes carried state is not granted,
@@ -2412,9 +2458,11 @@ fn main() -> status: std::process::ExitStatus pure {
 ";
     assert_answers(
         &ledger_of("carrying.wf", source),
-        &[
-            ("PAR-2", 10, "not granted: the write `accum(slot: &total, x: 0.5_f64)` (carrying.wf:11) and the write `accum(slot: &total, x: 0.5_f64)` (carrying.wf:11) meet; accumulates `set count = count +wrap one;` (carrying.wf:12) by `+wrap`"),
-        ],
+        &[(
+            "PAR-2",
+            10,
+            "not granted: the write `accum(slot: &total, x: 0.5_f64)` (carrying.wf:11) and the write `accum(slot: &total, x: 0.5_f64)` (carrying.wf:11) meet; accumulates `set count = count +wrap one;` (carrying.wf:12) by `+wrap`",
+        )],
     );
 
     // The same loop over a callee that writes nothing is permitted, so the
@@ -2436,9 +2484,11 @@ fn main() -> status: std::process::ExitStatus pure {
 ";
     assert_answers(
         &ledger_of("carrying.wf", reading),
-        &[
-            ("PAR-2", 9, "granted; accumulates `set count = count +wrap one;` (carrying.wf:11) by `+wrap`"),
-        ],
+        &[(
+            "PAR-2",
+            9,
+            "granted; accumulates `set count = count +wrap one;` (carrying.wf:11) by `+wrap`",
+        )],
     );
 }
 
@@ -2483,9 +2533,11 @@ fn main() -> status: std::process::ExitStatus pure {
 ";
     assert_answers(
         &ledger_of("giving.wf", source),
-        &[
-            ("PAR-2", 6, "not granted: a member has an edge that leaves it; accumulates `set acc = acc +wrap v;` (giving.wf:8) by `+wrap`"),
-        ],
+        &[(
+            "PAR-2",
+            6,
+            "not granted: a member has an edge that leaves it; accumulates `set acc = acc +wrap v;` (giving.wf:8) by `+wrap`",
+        )],
     );
 
     // The same loop with the give removed is permitted, so the refusal is
@@ -2516,9 +2568,11 @@ fn main() -> status: std::process::ExitStatus pure {
 ";
     assert_answers(
         &ledger_of("giving.wf", contained),
-        &[
-            ("PAR-2", 6, "granted; accumulates `set acc = acc +wrap v;` (giving.wf:8) by `+wrap`"),
-        ],
+        &[(
+            "PAR-2",
+            6,
+            "granted; accumulates `set acc = acc +wrap v;` (giving.wf:8) by `+wrap`",
+        )],
     );
 }
 
@@ -2542,12 +2596,13 @@ fn a_loop_accumulating_under_each_boolean_operation_is_granted() {
 ";
     assert_answers(
         &ledger_of("booleans.wf", source),
-        &[
-            ("PAR-2", 5, "granted; accumulates `set every = band(every, bit);` (booleans.wf:8) by `band`, `set any = bor(any, bit);` (booleans.wf:9) by `bor`, `set parity = bxor(parity, bit);` (booleans.wf:10) by `bxor`"),
-        ],
+        &[(
+            "PAR-2",
+            5,
+            "granted; accumulates `set every = band(every, bit);` (booleans.wf:8) by `band`, `set any = bor(any, bit);` (booleans.wf:9) by `bor`, `set parity = bxor(parity, bit);` (booleans.wf:10) by `bxor`",
+        )],
     );
 }
-
 
 /// A program with no analyzed pair reports nothing, and the ledger never
 /// reaches the module: the same compilation with and without it emits the
@@ -3302,10 +3357,7 @@ fn the_carried_library_table_is_the_library_graph() {
         None,
     )
     .expect("the standard library's graph record forms");
-    assert_eq!(
-        formed.modules(),
-        crate::library::modules(0).as_slice()
-    );
+    assert_eq!(formed.modules(), crate::library::modules(0).as_slice());
     assert!(formed.entries().is_empty());
 }
 
@@ -3655,10 +3707,15 @@ fn main() -> status: std::process::ExitStatus pure {
   return unit;
 }}
 ");
-        let bounds: &[&str] = if valid { &["4_u64", "4_u64 * d"] } else { &["5_u64 * d"] };
+        let bounds: &[&str] = if valid {
+            &["4_u64", "4_u64 * d"]
+        } else {
+            &["5_u64 * d"]
+        };
         let mut probes = vec![(joined, "fill", "PAR-3")];
         for bound in bounds {
-            let checked = format!("fn probe(n: u64, d: u64) -> result: unit pure contract {{
+            let checked = format!(
+                "fn probe(n: u64, d: u64) -> result: unit pure contract {{
   requires 1_u64 <= d;
   requires d <= 16_u64;
   requires n < {bound};
@@ -3676,9 +3733,14 @@ fn main() -> status: std::process::ExitStatus pure {
   }}
   return unit;
 }}
-");
+"
+            );
             if *bound == "4_u64 * d" {
-                probes.push((checked.replace("match z {", "let saved = z;\n    match saved {"), "probe", "OP-4"));
+                probes.push((
+                    checked.replace("match z {", "let saved = z;\n    match saved {"),
+                    "probe",
+                    "OP-4",
+                ));
             } else if !valid {
                 // With n = 0 and d = 1 the second iteration reads 4.
                 // The first input's Ok facts cannot bound the second.
@@ -3701,7 +3763,9 @@ fn main() -> status: std::process::ExitStatus pure {
                 crate::VerdictScope::Bundle,
                 |_, _| Ok(()),
             );
-            let record = recording.finish().into_iter()
+            let record = recording
+                .finish()
+                .into_iter()
                 .flat_map(|group| group.functions)
                 .find(|record| record.function == name);
             if valid {

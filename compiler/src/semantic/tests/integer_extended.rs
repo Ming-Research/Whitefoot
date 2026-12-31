@@ -98,7 +98,15 @@ fn main() -> status: std::process::ExitStatus pure {
     let shifts = accepted_judgment(source, "shift_prefix")
         .operations
         .into_iter()
-        .filter(|goal| matches!(goal.owed, Owed::Record(RecordKind::IntegerDomain) | Owed::Own(OwnKind::IntegerDomain)))
+        .filter(|goal| {
+            matches!(
+                goal.owed,
+                Owed::Record(RecordKind::IntegerDomain) | Owed::Own(OwnKind::IntegerDomain)
+            )
+        })
         .collect::<Vec<_>>();
-    assert!(shifts.len() >= 2 && shifts.iter().all(|goal| goal.discharged), "{shifts:?}");
+    assert!(
+        shifts.len() >= 2 && shifts.iter().all(|goal| goal.discharged),
+        "{shifts:?}"
+    );
 }

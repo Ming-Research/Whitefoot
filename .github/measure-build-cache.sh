@@ -50,6 +50,29 @@ measure_cache_root() {
     printf '%s\n' "${MEASURE_CACHE_ROOT:-$HOME/.cache/whitefoot-measure}"
 }
 
+# Resolve Rust as the exported compiler tree will, without exporting the
+# entire source tree on a cache hit.
+measure_rust_version() (
+    local repo=$1 commit=$2 overlay_commit=$3 overlay_path=$4
+    local root probe path revision
+    root=$(measure_cache_root)
+    mkdir -p "$root" || exit 1
+    probe=$(mktemp -d "$root/.rust-toolchain.XXXXXX") || exit 1
+    trap 'rm -rf "$probe"' EXIT
+    mkdir "$probe/compiler" || exit 1
+    for path in rust-toolchain rust-toolchain.toml compiler/rust-toolchain compiler/rust-toolchain.toml; do
+        revision=$commit
+        if [ -n "$overlay_commit" ]; then
+            case "$path" in "$overlay_path"|"$overlay_path"/*) revision=$overlay_commit ;; esac
+        fi
+        if git -C "$repo" cat-file -e "$revision:$path" 2>/dev/null; then
+            git -C "$repo" show "$revision:$path" > "$probe/$path" || exit 1
+        fi
+    done
+    cd "$probe/compiler" || exit 1
+    rustc -vV
+)
+
 # measure_tree_key COMMIT [OVERLAY_COMMIT OVERLAY_PATH]: the key of the entry.
 measure_tree_key() {
     local commit=$1 overlay_commit=${2:-} overlay_path=${3:-}
@@ -65,12 +88,7 @@ measure_tree_key() {
         }
     fi
     llvm=$(git -C "$repo" show "$full:.github/llvm-major" 2>/dev/null || echo none)
-    toolchain=$(
-        # Older revisions kept the toolchain file inside the crate.
-        git -C "$repo" show "$full:rust-toolchain.toml" 2>/dev/null ||
-            git -C "$repo" show "$full:compiler/rust-toolchain.toml" 2>/dev/null
-        rustc -vV 2>/dev/null
-    )
+    toolchain=$(measure_rust_version "$repo" "$full" "$overlay_commit" "$overlay_path") || return 1
     clang=$("${MEASURE_CLANG:-/usr/bin/clang}" --version 2>/dev/null | head -n 1 || echo none)
     printf 'commit=%s\noverlay=%s:%s\nllvm=%s\ntoolchain=%s\nclang=%s\narch=%s\n' \
         "$full" "$overlay_path" "$overlay" "$llvm" "$toolchain" "$clang" "$(uname -m)" |
@@ -116,9 +134,7 @@ measure_tree() {
             return 1
         }
     else
-        (cd "$tree" &&
-            cargo fetch --locked --manifest-path compiler/Cargo.toml &&
-            make -C compiler build) >&2 || {
+        (cd "$tree/compiler" && cargo fetch --locked && make build) >&2 || {
             echo "measure-build-cache: the build of $key failed" >&2
             return 1
         }

@@ -23,24 +23,64 @@ const REFUSED: [(&str, &str, &str); 23] = [
     ("&Slots<u64, 4>", "writes(w.next)", "writes(w.next)"),
     ("&Slots<u64, 4>", "writes(w.free)", "writes(w.free)"),
     ("&Slots<u64, 4>", "reads(w.last)", "reads(w.last)"),
-    ("&Ring<u64, 4>", "reads(w.cap), writes(w.next)", "writes(w.next)"),
-    ("&Slots<Held, 4>", "reads(w.last.other)", "reads(w.last.other)"),
+    (
+        "&Ring<u64, 4>",
+        "reads(w.cap), writes(w.next)",
+        "writes(w.next)",
+    ),
+    (
+        "&Slots<Held, 4>",
+        "reads(w.last.other)",
+        "reads(w.last.other)",
+    ),
     ("&Paged<u64>", "writes(w.pages[k])", "writes(w.pages[k])"),
-    ("&Paged<u64>", "reads(w.pages[k].len)", "reads(w.pages[k].len)"),
-    ("&Outer", "writes(w.kept.last.items.last), writes(w.kept.len)", "writes(w.kept.last.items.last)"),
-    ("&Outer", "writes(w.kept.last.items.last), writes(w.kept.last.items.len)", "writes(w.kept.last.items.last)"),
+    (
+        "&Paged<u64>",
+        "reads(w.pages[k].len)",
+        "reads(w.pages[k].len)",
+    ),
+    (
+        "&Outer",
+        "writes(w.kept.last.items.last), writes(w.kept.len)",
+        "writes(w.kept.last.items.last)",
+    ),
+    (
+        "&Outer",
+        "writes(w.kept.last.items.last), writes(w.kept.last.items.len)",
+        "writes(w.kept.last.items.last)",
+    ),
     ("&Slots<u64, 4>", "writes(w.cap)", "writes(w.cap)"),
     ("&Ring<u64, 4>", "writes(w.head)", "writes(w.head)"),
-    ("&Ring<u64, 4>", "writes(w.head), writes(w.len)", "writes(w.head)"),
+    (
+        "&Ring<u64, 4>",
+        "writes(w.head), writes(w.len)",
+        "writes(w.head)",
+    ),
     ("&Array<u64, 4>", "writes(w.len)", "writes(w.len)"),
-    ("&Box<Segments<u64>>", "writes(w.inner.len)", "writes(w.inner.len)"),
+    (
+        "&Box<Segments<u64>>",
+        "writes(w.inner.len)",
+        "writes(w.inner.len)",
+    ),
     ("&[u64]", "writes(w.len)", "writes(w.len)"),
     ("&KeySet", "writes(w.len)", "writes(w.len)"),
     ("&KeySet", "writes(w.bytes)", "writes(w.bytes)"),
     ("&Paged<u64>", "writes(w.pages.len)", "writes(w.pages.len)"),
-    ("&Paged<u64>", "writes(w.len), writes(w.pages[k].len)", "writes(w.pages[k].len)"),
-    ("&Box<Segments<u64>>", "writes(w.inner[k].len)", "writes(w.inner[k].len)"),
-    ("&Paged<u64>", "writes(w.next), writes(w.pages.len)", "writes(w.pages.len)"),
+    (
+        "&Paged<u64>",
+        "writes(w.len), writes(w.pages[k].len)",
+        "writes(w.pages[k].len)",
+    ),
+    (
+        "&Box<Segments<u64>>",
+        "writes(w.inner[k].len)",
+        "writes(w.inner[k].len)",
+    ),
+    (
+        "&Paged<u64>",
+        "writes(w.next), writes(w.pages.len)",
+        "writes(w.pages.len)",
+    ),
 ];
 
 /// Rows that name the length, or a place above the part, and rows whose
@@ -55,7 +95,10 @@ const ADMITTED: [(&str, &str); 13] = [
     ("&Ring<u64, 4>", "reads(w.head)"),
     ("&Paged<u64>", "reads(w.len), writes(w.pages[k])"),
     ("&Paged<u64>", "reads(w.pages.len), writes(w.pages[k])"),
-    ("&Outer", "writes(w.kept.last.items.last), writes(w.kept.last.items.len), writes(w.kept.len)"),
+    (
+        "&Outer",
+        "writes(w.kept.last.items.last), writes(w.kept.last.items.len), writes(w.kept.len)",
+    ),
     ("&Outer", "reads(w.kept), writes(w.kept.last.items.last)"),
     ("&Named", "writes(w.cap), writes(w.next)"),
     ("&Array<u64, 4>", "reads(w.len)"),
@@ -106,24 +149,41 @@ fn a_window_passed_twice_is_refused_where_the_row_names_the_length() {
         "writes(a.filled), writes(a.len), writes(b.len), writes(b.next)",
     );
     let (failure, cited) = rejected(&source);
-    assert_eq!((failure.rule_id(), cited), (Some("EFF-5"), "both::<fn idle>(a: &s, b: &s)"), "{failure}");
+    assert_eq!(
+        (failure.rule_id(), cited),
+        (Some("EFF-5"), "both::<fn idle>(a: &s, b: &s)"),
+        "{failure}"
+    );
 }
 
 /// Without it, the function parameter's own row is refused.
 #[test]
 fn a_window_passed_twice_is_refused_at_the_row_without_the_length() {
-    let source = one_window_twice("writes(w.filled)", "writes(a.filled), writes(b.len), writes(b.next)");
+    let source = one_window_twice(
+        "writes(w.filled)",
+        "writes(a.filled), writes(b.len), writes(b.next)",
+    );
     let (failure, cited) = rejected(&source);
-    assert_eq!((failure.rule_id(), cited), (Some("EFF-1"), "writes(w.filled)"), "{failure}");
+    assert_eq!(
+        (failure.rule_id(), cited),
+        (Some("EFF-1"), "writes(w.filled)"),
+        "{failure}"
+    );
 }
 
 /// An interface member, a function that calls it and one that calls itself
 /// are judged as a function parameter is.
 #[test]
 fn every_kind_of_declaration_is_judged() {
-    let member = format!("interface Stage {{\n  fn f(w: &Slots<u64, 4>) -> result: unit writes(w.filled);\n}}\n{MAIN}");
-    let caller = format!("interface Stage {{\n  fn f(w: &Slots<u64, 4>) -> result: unit writes(w.filled), writes(w.len);\n}}\n\nfn call<interface Stage>(s: &Slots<u64, 4>) -> result: unit writes(s.filled) {{\n  Stage::f(w: s);\n  return unit;\n}}\n{MAIN}");
-    let itself = format!("fn again(s: &Slots<u64, 4>, n: u64) -> result: unit writes(s.last) {{\n  if n > 0_u64 {{\n    let less = n - 1_u64;\n    again(s: s, n: less);\n  }}\n  return unit;\n}}\n{MAIN}");
+    let member = format!(
+        "interface Stage {{\n  fn f(w: &Slots<u64, 4>) -> result: unit writes(w.filled);\n}}\n{MAIN}"
+    );
+    let caller = format!(
+        "interface Stage {{\n  fn f(w: &Slots<u64, 4>) -> result: unit writes(w.filled), writes(w.len);\n}}\n\nfn call<interface Stage>(s: &Slots<u64, 4>) -> result: unit writes(s.filled) {{\n  Stage::f(w: s);\n  return unit;\n}}\n{MAIN}"
+    );
+    let itself = format!(
+        "fn again(s: &Slots<u64, 4>, n: u64) -> result: unit writes(s.last) {{\n  if n > 0_u64 {{\n    let less = n - 1_u64;\n    again(s: s, n: less);\n  }}\n  return unit;\n}}\n{MAIN}"
+    );
     let mut wrong = Vec::new();
     for (name, source, entry) in [
         ("a member", member, "writes(w.filled)"),
@@ -152,13 +212,48 @@ fn a_row_that_fails_several_conditions_has_one_answer() {
         // The page count and the length are one word: a write entry may name
         // only the length, and a read entry beside one for the other repeats
         // its path or is covered by it.
-        ("&Paged<u64>", "writes(w.len), writes(w.pages.len)", "writes(w.pages.len)", "names no measure but"),
-        ("&Paged<u64>", "reads(w.len), reads(w.pages.len)", "reads(w.pages.len)", "repeats one"),
-        ("&Paged<u64>", "reads(w.pages.len), writes(w.len)", "reads(w.pages.len)", "covering"),
-        ("&Slots<u64, 4>", "reads(w.last), writes(w.last)", "reads(w.last)", "covering"),
-        ("&Slots<u64, 4>", "writes(w.filled), writes(w.last)", "writes(w.filled)", "also names that window's length"),
-        ("&Slots<u64, 4>", "writes(w.cap), writes(w.filled)", "writes(w.cap)", "names no measure but"),
-        ("&Slots<u64, 4>", "writes(w.filled), writes(w.cap)", "row", "byte order"),
+        (
+            "&Paged<u64>",
+            "writes(w.len), writes(w.pages.len)",
+            "writes(w.pages.len)",
+            "names no measure but",
+        ),
+        (
+            "&Paged<u64>",
+            "reads(w.len), reads(w.pages.len)",
+            "reads(w.pages.len)",
+            "repeats one",
+        ),
+        (
+            "&Paged<u64>",
+            "reads(w.pages.len), writes(w.len)",
+            "reads(w.pages.len)",
+            "covering",
+        ),
+        (
+            "&Slots<u64, 4>",
+            "reads(w.last), writes(w.last)",
+            "reads(w.last)",
+            "covering",
+        ),
+        (
+            "&Slots<u64, 4>",
+            "writes(w.filled), writes(w.last)",
+            "writes(w.filled)",
+            "also names that window's length",
+        ),
+        (
+            "&Slots<u64, 4>",
+            "writes(w.cap), writes(w.filled)",
+            "writes(w.cap)",
+            "names no measure but",
+        ),
+        (
+            "&Slots<u64, 4>",
+            "writes(w.filled), writes(w.cap)",
+            "row",
+            "byte order",
+        ),
     ] {
         let source = formal(ty, row);
         let expected = if entry == "row" { row } else { entry };
@@ -167,7 +262,9 @@ fn a_row_that_fails_several_conditions_has_one_answer() {
             continue;
         }
         let (failure, cited) = rejected(&source);
-        if (failure.rule_id(), cited) != (Some("EFF-1"), expected) || !failure.to_string().contains(words) {
+        if (failure.rule_id(), cited) != (Some("EFF-1"), expected)
+            || !failure.to_string().contains(words)
+        {
             wrong.push(format!("{row} over {ty} cites {cited}: {failure}"));
         }
     }
@@ -180,7 +277,10 @@ fn a_row_that_fails_several_conditions_has_one_answer() {
 #[test]
 fn a_page_count_read_overlaps_the_length_an_append_writes() {
     for (row, own) in [
-        ("reads(w.pages.len), writes(w.pages[k])", "reads(a.pages.len), writes(a.pages[k])"),
+        (
+            "reads(w.pages.len), writes(w.pages[k])",
+            "reads(a.pages.len), writes(a.pages[k])",
+        ),
         ("reads(w.pages.len)", "reads(a.pages.len)"),
     ] {
         let source = format!(
@@ -189,7 +289,10 @@ fn a_page_count_read_overlaps_the_length_an_append_writes() {
         let (failure, cited) = rejected(&source);
         assert_eq!(
             (failure.rule_id(), cited),
-            (Some("EFF-5"), "both::<fn idle>(a: &p.inner, b: &p.inner, k: 0_u64)"),
+            (
+                Some("EFF-5"),
+                "both::<fn idle>(a: &p.inner, b: &p.inner, k: 0_u64)"
+            ),
             "{failure}"
         );
     }

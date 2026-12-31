@@ -45,8 +45,8 @@ mod counted_ranges;
 mod derivation;
 mod descriptor_invalidation;
 mod division_obligations;
-mod enum_routed_ensures;
 mod entry_form;
+mod enum_routed_ensures;
 mod exclusive_contracts;
 mod first_iteration_corners;
 mod first_iteration_only;
@@ -106,11 +106,11 @@ mod written_subscripts;
 
 use crate::lexer::{LexLimits, LexOutcome, lex};
 use crate::{
-    ACTIVE_KERNEL_SPEC_TEXT, CanonicalLimits, CanonicalOutcome,
-    FinalizeLimits, FinalizeOutcome, ParseLimits, ParseOutcome, ResolutionOutcome,
-    SemanticIssueKind, SemanticLocation, SemanticOutcome, SemanticRule, SourceBundle, SourceInput,
-    SourceLimits, TerminalLimits, TerminalOutcome, UnsupportedSemanticFeature, audit_canonical,
-    check_semantics, classify_terminals, finalize, parse, resolve,
+    ACTIVE_KERNEL_SPEC_TEXT, CanonicalLimits, CanonicalOutcome, FinalizeLimits, FinalizeOutcome,
+    ParseLimits, ParseOutcome, ResolutionOutcome, SemanticIssueKind, SemanticLocation,
+    SemanticOutcome, SemanticRule, SourceBundle, SourceInput, SourceLimits, TerminalLimits,
+    TerminalOutcome, UnsupportedSemanticFeature, audit_canonical, check_semantics,
+    classify_terminals, finalize, parse, resolve,
 };
 
 use super::model::{CheckedExpression, CheckedStatement};
@@ -952,11 +952,27 @@ fn the_cited_rule_follows_the_callee_class_and_not_the_argument_problem() {
 #[test]
 fn failed_names_and_operand_types_are_located_at_their_rules_sites() {
     for (statement, rule, site) in [
-        ("let v = take(other: 1_i32);", SemanticRule::Gram8, "take(other: 1_i32)"),
-        ("let v = Pair(b: 1_i32, a: 2_i32);", SemanticRule::Gram8, "Pair(b: 1_i32, a: 2_i32)"),
-        ("let Pair(a: one, c: two) = pair;", SemanticRule::Gram8, "a: one, c: two"),
+        (
+            "let v = take(other: 1_i32);",
+            SemanticRule::Gram8,
+            "take(other: 1_i32)",
+        ),
+        (
+            "let v = Pair(b: 1_i32, a: 2_i32);",
+            SemanticRule::Gram8,
+            "Pair(b: 1_i32, a: 2_i32)",
+        ),
+        (
+            "let Pair(a: one, c: two) = pair;",
+            SemanticRule::Gram8,
+            "a: one, c: two",
+        ),
         ("let Pair(a: one) = pair;", SemanticRule::Gram8, "a: one"),
-        ("match pick {\n    Both(b: one, a: two) => {\n    }\n  }", SemanticRule::Gram8, "b: one, a: two"),
+        (
+            "match pick {\n    Both(b: one, a: two) => {\n    }\n  }",
+            SemanticRule::Gram8,
+            "b: one, a: two",
+        ),
         ("let v = 1.0_f64 < 2.0_f64;", SemanticRule::Op7, "1.0_f64"),
         ("let v = 1.0_f64 == 2.0_f64;", SemanticRule::Op7, "1.0_f64"),
         ("let v = fabs(1_i32);", SemanticRule::Op7, "1_i32"),
@@ -971,7 +987,11 @@ fn failed_names_and_operand_types_are_located_at_their_rules_sites() {
             let SemanticLocation::SourceNode(_, coordinate) = issue.location();
             let [start, end] = [coordinate.start(), coordinate.end()]
                 .map(|offset| usize::try_from(offset.value()).expect("test offset fits usize"));
-            assert_eq!((issue.rule(), &source[start..end]), (rule, site), "{statement}");
+            assert_eq!(
+                (issue.rule(), &source[start..end]),
+                (rule, site),
+                "{statement}"
+            );
         });
     }
 }

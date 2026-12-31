@@ -330,7 +330,7 @@ theorem entry_function (reads : R.Reads src) {p : SPt} {sig : EntrySig (R.settin
   obtain ⟨own, entry, _⟩ := reads.entry g hg
   rw [table] at mem
   refine ⟨g, hg, named, ?_⟩
-  rcases table_cases entry mem with ⟨_, eq⟩ | mem | ⟨_, _, _, eq⟩ | ⟨e, he, mem⟩ | ⟨q, part, hq, found, mem⟩ |
+  rcases table_cases entry mem with ⟨_, eq⟩ | mem | ⟨_, _, _, eq⟩ | edgeMem | ⟨q, part, hq, found, mem⟩ |
     ⟨t, r, found, eq⟩ | ⟨e, _, ⟨_, _, _, _, eq⟩ | ⟨_, _, _, eq⟩⟩
   · cases eq
     exact entry
@@ -340,7 +340,7 @@ theorem entry_function (reads : R.Reads src) {p : SPt} {sig : EntrySig (R.settin
     cases eq
   · cases eq
   · exfalso
-    rcases chainOf_kinds g ((R.stateParams src).localInvariant g) e _ mem with ⟨_, _, _, _, eq⟩ | ⟨_, _, _, _, eq⟩ <;>
+    rcases edge_row entry edgeMem with ⟨_, _, _, _, _, _, eq⟩ | ⟨_, _, _, _, eq⟩ | ⟨_, _, _, eq⟩ <;>
       cases eq
   · exfalso
     obtain ⟨_, _, _, _, _, shape, _⟩ := headerPart_whole found
@@ -378,8 +378,8 @@ theorem step_function (reads : R.Reads src) {p q : SPt} {a b : ArrivalAt (R.sett
     obtain ⟨part, hp, eq⟩ := List.mem_map.1 mem
     obtain ⟨header, _, found⟩ := List.mem_filterMap.1 hp
     obtain ⟨_, _, _, _, _, _, at', _⟩ := headerPart_whole found
-    rw [eq] at at'
-    rw [show q = headerPt g header from at', from_]
+    have key : part.2.1.1 = q := congrArg Prod.fst eq
+    rw [key.symm.trans at', from_]
 
 theorem way_function (reads : R.Reads src) {passes : SPt → ArrivalAt (R.setting src) → Prop} {p r : SPt}
     {a b : ArrivalAt (R.setting src)} {before after : SValuation → Prop}

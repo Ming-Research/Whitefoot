@@ -102,7 +102,7 @@ theorem legs_formed (laws : StateLaws (R.setting src))
     (formed : CodeFormed (R.setting src) (R.symbolic src) (R.derives src))
     (wf : ∀ p st, R.stateAt src p = some st → st.WellFormed = true)
     (stays : ∀ q, (∃ T, R.stateAt src q = some T) ∨ SymCode.into (R.symbolic src) q = .step q []) {H : Prop}
-    {End : Option (String × Nat) → Prop} {p d : SPt} {made gone : List (Act (R.setting src))}
+    {End : List (String × Nat) → Prop} {p d : SPt} {made gone : List (Act (R.setting src))}
     (legs : Legs (R.symbolic src) H End p made gone d) {st : State (R.setting src)}
     (state : R.stateAt src p = some st) : st.actsFormed made = true := by
   have one : ∀ {q : SPt} {now : List (Act (R.setting src))}, TransfersInto (R.symbolic src) p (made ++ now) q →
@@ -114,7 +114,7 @@ theorem legs_formed (laws : StateLaws (R.setting src))
     exact all.1
   cases legs with
   | last _ _ _ _ _ enters _ _ _ => exact one enters
-  | via _ _ _ _ _ _ enters _ _ _ _ _ => exact one enters
+  | via _ _ _ _ _ _ _ enters _ _ _ _ _ => exact one enters
 
 /-- Only a row beginning an atomic statement can open roots. -/
 theorem closed_row {w : Witness R} {permits : HostPermits} (h : StaticPremises w permits src env start received)
@@ -140,7 +140,7 @@ theorem closed_row {w : Witness R} {permits : HostPermits} (h : StaticPremises w
 
 /-! ## The way of an edge to the next arrival -/
 
-/-- The entry, opened states and join input recorded on arriving from a
+/-- The entry, opened states and ordered join inputs recorded on arriving from a
 statement, whether its row called a function or went on directly. -/
 theorem record_step {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (ex : Execution (R.started src start received) env (m :: prior)) {f : Frame SourcePt}
@@ -149,9 +149,7 @@ theorem record_step {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (statementG : PointReading.statement p = p) (statementF : PointReading.statement f.point = f.point) :
     ∃ r', recordOf R src (m :: prior) s f.readAct = some r' ∧ r'.entry = r.entry ∧
       r'.opened = openedAfter m.store f.readAct ((R.symbolic src).opens p) r.opened ∧
-      r'.took = match (R.symbolic src).joinOf f.point with
-        | some j => setTook r.took j (((R.symbolic src).preds f.point).findIdx? (· == p))
-        | none => r.took := by
+      r'.took = (R.symbolic src).joinOf.record (R.symbolic src).preds p f.point r.took := by
   obtain ⟨r', record', entry', opened'⟩ := record_after ex (arrives_any arrives) record
   obtain ⟨r'', record'', took'⟩ := SiteSteps.member_record ex arrives record (by
     unfold joinPoint
