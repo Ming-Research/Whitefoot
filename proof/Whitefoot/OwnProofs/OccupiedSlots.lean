@@ -950,7 +950,8 @@ private theorem binding_routes {x : String} (law : LawfulCells tc) (plain : Stat
 private theorem initial_routes {C P : Type} [Code C P] {R : SeqRun C P Ty} {m : Machine P}
     {strand : Strand P} {f : Frame P} {fn j : Nat} {a : AState Ty}
     (frames : FramesAgree) (hr : R.runs m strand f fn j) (hb : R.prog[fn]? = some b)
-    (ha : R.stateAt fn j = some a) :
+    (ha : R.stateAt fn j = some a)
+    (support : EntriesTyped.FrameBindings R.tc m.store (R.rootTy strand.frames m.store) b f.act a) :
     InitialRoutes R.tc m.store (R.rootTy strand.frames m.store) b f.act a := by
   have frame := frameAgrees_running frames hr hb ha
   have refs : refsTyped R.tc m.store (R.rootTy strand.frames m.store) b f.act a = true := by
@@ -959,9 +960,6 @@ private theorem initial_routes {C P : Type} [Code C P] {R : SeqRun C P Ty} {m : 
     exact frame.1.2.1.2
   have plain := static_bare (R := R) hr.1.2.2.1
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := hr.1.1
-  have support : EntriesTyped.FrameBindings R.tc m.store (R.rootTy strand.frames m.store) b f.act a := by
-    -- Requires typed support at the specific valid holder or saved argument.
-    sorry
   unfold refsTyped at refs
   obtain ⟨entries, holders⟩ := Bool.and_eq_true_iff.mp refs
   refine ⟨?_, plain, ?_, ?_⟩
@@ -1155,8 +1153,15 @@ end OccupiedSlots
 
 open OccupiedSlots in
 /-- Every successful selection of an in-bounds subscript in a first
-event holds a value, including through a reference [WIN-1]. -/
-theorem noHoleObserved_of_framesAgree (frames : FramesAgree) (ready : FirstEventReady) :
+event holds a value, including through a reference [WIN-1]. The stack
+types no frozen root, so each reference a running frame holds into a
+frozen value is typed through the handle that supports it
+(`EntriesTyped.FrameBindings`). -/
+theorem noHoleObserved_of_framesAgree (frames : FramesAgree) (ready : FirstEventReady)
+    (support : ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m : Machine P) (st : Strand P)
+      (f : Frame P) (fn j : Nat) (b : Body Ty) (a : AState Ty), R.runs m st f fn j → R.prog[fn]? = some b →
+        R.stateAt fn j = some a →
+          EntriesTyped.FrameBindings R.tc m.store (R.rootTy st.frames m.store) b f.act a) :
     SeqRun.NoHoleObserved := by
   intro C P Ty _ _ R m st f fn j hr b node hb hn ev hev p hp base u i eq bounds variants ht parts sel hs q hq
   have last : p.steps.getLast? = some (.index u i) := by
@@ -1174,7 +1179,7 @@ theorem noHoleObserved_of_framesAgree (frames : FramesAgree) (ready : FirstEvent
   have ha := Realized.stateAt_of hb ha'
   have frame := frameAgrees_running frames hr hb ha
   have place := ready C P Ty R m st f fn j hr b node a hb hn ha ev hev p hp
-  have routes := initial_routes frames hr hb ha
+  have routes := initial_routes frames hr hb ha (support C P Ty R m st f fn j b a hr hb ha)
   obtain ⟨prem, ⟨s, run⟩, point⟩ := hr
   obtain ⟨real, proves, reached, _, _, constants, passed⟩ := prem
   have frozen := (passed m reached (.refl m)).frozen.1 run.1.2.2 s st run.2.2.1

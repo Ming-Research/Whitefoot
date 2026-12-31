@@ -479,8 +479,6 @@ theorem consumedNotReused : ConsumedNotReused := consumedNotReused_of_framesAgre
 
 theorem headerSummaryCovers : HeaderSummaryCovers := headerSummaryCovers_of_framesAgree framesAgree
 
-theorem noHoleObserved : NoHoleObserved := noHoleObserved_of_framesAgree framesAgree firstEventReady
-
 theorem releaseFixedPerEdge : ReleaseFixedPerEdge :=
   releaseFixedPerEdge_of_parts distinctReleases (occupiedReleases_of_framesAgree framesAgree)
 

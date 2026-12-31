@@ -44,6 +44,16 @@ def HeadersMatchTheirStatements (R : SeqRun C P Ty) : Prop :=
     h.readOnly = readOnlyStatement c node ∧ (h.test (seen.map (·.1))).attemptsAll (h.held o)
       (guardRealizes c R.prog R.nodeOf st.frames (R.val m f) m.store f.act a node) m.store [] = true
 
+omit [DecidableEq Ty] in
+/-- `Kernel.WritesPermitted` at one machine of the run. -/
+def WritesPermittedAt (R : SeqRun C P Ty) (m : Machine P) : Prop :=
+  (∀ s st f, R.Running m s st f → StepWritesOrdinary (Code.rowAt R.code f.point f.act) st f m.store) ∧
+    HostWritesOrdinary m
+
+omit [DecidableEq Ty] in
+/-- `Kernel.WritesPermitted` at the machines of the run. -/
+def WritesPermitted (R : SeqRun C P Ty) : Prop := ∀ m, R.At m → R.WritesPermittedAt m
+
 end
 
 /-- `Kernel.RowStopsExcluded` of the run's machines. -/

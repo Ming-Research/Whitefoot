@@ -179,12 +179,12 @@ pairing follows from the actual binding lookup, independently of the
 row that will use it. -/
 theorem external_start (c : C) (R : SeqRun C P Ty) {b : Body Ty} {rt : Root → Option Ty}
     {g : Frame P} (act : g.act = (Code.entryStart c).act)
-    (args : EntryArguments R.tc (Machine.start c : Machine P).store rt b
+    (args : EntryInputs R.tc (Machine.start c : Machine P).store rt b
       (Code.entryStart c).act (Code.entryStart c).args
       (fun _ h => ∀ a ∈ h.selectors, selectorBacked ((Machine.start c : Machine P).store.get? a) = true))
     (kept : FrozenKept b (Code.entryStart c)) :
     ExternalKeys R b (Code.entryStart c) (Machine.start c : Machine P).store [g] := by
-  have values := (EntryArguments.external (c := c) args kept).1.values
+  have values := (EntryInputs.external (c := c) args kept).1.values
   have distinct : b.boundNames.Nodup := by
     rw [← args.names]
     exact (Code.entryStart_formed (P := P) c).args

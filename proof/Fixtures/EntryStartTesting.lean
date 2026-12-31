@@ -884,7 +884,7 @@ private theorem loanArguments :
     rcases List.mem_cons.mp mem with first | last
     · exact (Prod.mk.inj first).2
     · exact absurd (Prod.mk.inj (List.mem_singleton.mp last)).1 (by decide +kernel)
-  refine ⟨rfl, by decide +kernel, ?_, ⟨?_, ?_, ?_, ?_⟩, by decide +kernel, ?_, ?_, ?_⟩
+  refine ⟨⟨rfl, by decide +kernel, ?_, ⟨?_, ?_, ?_, ?_⟩, by decide +kernel⟩, ?_, ?_, ?_⟩
   · intro x t mem v hv
     obtain ⟨rfl, rfl⟩ := only x t mem
     obtain rfl := arg v hv
@@ -924,7 +924,7 @@ example : EntriesTyped.FrozenBinding frozenCells loanStore loanRT lentFrozen.act
   obtain ⟨formed, kept, typed⟩ := checked_start (constants := []) (tc := frozenCells) (b := loanBody) (s := lentFrozen)
     (callerTy := fun _ => "Shared") (objectTy := fun _ => "u64") (by decide +kernel) (one_walk rfl)
   refine HandleOrigin.frozen_bindings formed typed kept
-    (fun _ _ held => Machine.start_root?_of_holds (c := loanCode) held) ?_ loanArguments List.mem_cons_self
+    (fun _ _ held => Machine.start_root?_of_holds (c := loanCode) held) ?_ loanArguments.toEntryInputs List.mem_cons_self
   intro x v mem
   cases List.mem_singleton.mp mem
   rfl
@@ -940,7 +940,7 @@ example (val : Valuation) :
     intro x v mem
     cases List.mem_singleton.mp mem
     rfl
-  obtain ⟨frame, bindings, refs⟩ := HandleOrigin.external_entry (c := loanCode) typed kept decl loanArguments val
+  obtain ⟨frame, bindings, refs⟩ := HandleOrigin.external_entry (c := loanCode) typed kept decl loanArguments.toEntryInputs val
   obtain ⟨h, z, arg, _, sel, _, _, position⟩ := refs "r" "u64" List.mem_cons_self
   have atArg : h = .ref frozenValue := by
     have lookup : some (Held.ref frozenValue) = some h := EntryStart.lookup_of_mem loanFormed.args arg
@@ -954,8 +954,90 @@ example (R : SeqRun (Started Lowered) Pt T) (cellsEq : R.tc = frozenCells)
     EntryKeys.ExternalKeys R loanBody lentFrozen loanStore [g] := by
   apply EntryKeys.external_start loanCode R (rt := loanRT) act
   · rw [cellsEq]
-    exact loanArguments
+    exact loanArguments.toEntryInputs
   · exact kept_of_check (by decide +kernel)
+
+namespace LentWindow
+
+/-! A body whose declared `writes(r[lo..hi])` chapter 7 keeps as `writes(r)`,
+the steps before the first position, may receive a frozen window: with an
+empty interval it writes nothing. The base of the entry condition holds there
+and gives the whole frame. The condition that the body may write each place its
+row covers does not. -/
+
+example : staticSteps [.range "lo" "hi"] = [] := rfl
+
+/-- The cells where `Shared` stands for a handle of a frozen window. -/
+private def windowCells : TypeCells T :=
+  { cells with object := fun t => if t == "Shared" then some (.frozen, "Slots<u64>") else none }
+
+private def body : Body T :=
+  { params := [("r", "Slots<u64>", .ref)], row := [rowWrites "r"], nodes := [nd [retStatus 0] []] }
+
+/-- The caller keeps the handle of a frozen window with one filled slot and
+lends the window itself. -/
+private def start : EntryStart :=
+  { args := passes "r" frozenValue
+    caller := [("keep", .handle ([], 0))]
+    objects := [⟨.frozen, 1, slotsOf (u 1) (u 2), releaseWalk windowCells "Slots<u64>"⟩] }
+
+private theorem formed : start.Formed := formed_of_check (by decide +kernel)
+
+private def code : Started Lowered := ⟨{ prog := [body] }, start, formed⟩
+
+private abbrev store := (Machine.start code : Machine Pt).store
+
+private abbrev types := stackRootTy [body] loanTypes [] store
+
+private theorem inputs : EntryInputs windowCells store types body start.act start.args
+    (fun _ h => ∀ a ∈ h.selectors, selectorBacked (store.get? a) = true) := by
+  have only : ∀ x t, (x, t, BindMode.ref) ∈ body.params → x = "r" ∧ t = "Slots<u64>" := by
+    intro x t mem
+    cases List.mem_singleton.mp mem
+    exact ⟨rfl, rfl⟩
+  have arg : ∀ v, ("r", v) ∈ start.args → v = .ref frozenValue := by
+    intro v mem
+    rcases List.mem_cons.mp mem with first | last
+    · exact (Prod.mk.inj first).2
+    · exact absurd (Prod.mk.inj (List.mem_singleton.mp last)).1 (by decide +kernel)
+  refine ⟨rfl, by decide +kernel, ?_, ⟨?_, ?_, ?_, ?_⟩, by decide +kernel⟩
+  · intro x t mem v hv
+    obtain ⟨rfl, rfl⟩ := only x t mem
+    obtain rfl := arg v hv
+    exact ⟨.one frozenValue, rfl, by decide +kernel⟩
+  · intro x t mem
+    cases List.mem_singleton.mp mem
+  · intro x t mem v hv
+    obtain ⟨rfl, rfl⟩ := only x t mem
+    obtain rfl := arg v hv
+    exact ⟨.inl ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩, rfl⟩
+  · intro x t mem v hv a ha
+    obtain ⟨rfl, rfl⟩ := only x t mem
+    obtain rfl := arg v hv
+    cases ha
+  · intro x t mem _ q ks hq
+    obtain ⟨rfl, rfl⟩ := only x t mem
+    cases arg _ hq
+    exact ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩
+
+example (val : Valuation) :
+    EntryAnchors.InitialFrame windowCells val store (Machine.start code : Machine Pt).trace types body start ∧
+    EntriesTyped.FrameBindings windowCells store types body start.act (entryState body) := by
+  obtain ⟨_, kept, typed⟩ := checked_start (constants := []) (tc := windowCells) (b := body) (s := start)
+    (callerTy := fun _ => "Shared") (objectTy := fun _ => "Slots<u64>") (by decide +kernel) (one_walk rfl)
+  have decl : ∀ x v, (x, v) ∈ start.caller → types (.binding ([], 0) x) = some "Shared" := by
+    intro x v mem
+    cases List.mem_singleton.mp mem
+    rfl
+  obtain ⟨frame, bindings, _⟩ := HandleOrigin.external_entry (c := code) typed kept decl inputs val
+  exact ⟨frame, bindings⟩
+
+example (rt : Root → Option T) : ¬ EntryArguments windowCells store rt body start.act start.args := by
+  intro h
+  have written : (writeEntryPlaces store body start.act).contains frozenValue = true := by decide +kernel
+  exact h.unfrozen _ (List.contains_iff_mem.mp written) ([], 0) rfl
+
+end LentWindow
 
 #guard !heldFits frozenCells loanStore [] loanBody "r" (.ref frozenValue)
 #guard heldFits frozenCells loanStore [] loanBody "r" (.ref frozenValue)

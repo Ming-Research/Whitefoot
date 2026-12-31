@@ -4941,13 +4941,11 @@ structure ArgumentValues (tc : TypeCells Ty) (store : Store) (rt : Root → Opti
     ∀ q ks, (x, Held.ref q ks) ∈ args → TargetAt tc store rt t q
 
 /-- What the call of the entry passes body `b` in store `s`, which holds the
-arguments: they are named as a call names them, with the reference each
-reference parameter takes kept a second time (`entriesPaired`), have the
-parameters' types, and meet what a call checks of them: a place one of them
-writes is apart from what another reaches (`rowsApartHeld`) and from the key
-sets the arguments depend on (`entryKeysApart`), and is no named
-constant's [EFF-5, CONST-2]. -/
-structure EntryArguments (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (b : Body Ty) (act : ActId)
+arguments, whatever they permit the body to write: they are named as a call
+names them, with the reference each reference parameter takes kept a second
+time (`entriesPaired`), have the parameters' types, and a place one of them
+writes is apart from what another reaches (`rowsApartHeld`) [EFF-5]. -/
+structure EntryInputs (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (b : Body Ty) (act : ActId)
     (args : List (String × Held))
     (support : String → Held → Prop := fun _ v => selectorRootsLive s v = true) : Prop where
   names : args.map Prod.fst = b.boundNames
@@ -4956,6 +4954,14 @@ structure EntryArguments (tc : TypeCells Ty) (s : Store) (rt : Root → Option T
     ∃ z, v.sel? = some z ∧ argPlaced tc s rt b x t z = true
   values : ArgumentValues tc s rt b args support
   apart : rowsApartHeld s b act = true
+
+/-- Such arguments where the body may write each place its row does: it is
+apart from the key sets the arguments depend on (`entryKeysApart`), and is no
+named constant's and in no frozen value [EFF-5, CONST-2, SHARE-1]. -/
+structure EntryArguments (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (b : Body Ty) (act : ActId)
+    (args : List (String × Held))
+    (support : String → Held → Prop := fun _ v => selectorRootsLive s v = true) : Prop
+    extends EntryInputs tc s rt b act args support where
   keys : entryKeysApart s b act
   constants : ∀ q ∈ writeEntryPlaces s b act, ∀ x, q.root ≠ .constant x
   unfrozen : ∀ q ∈ writeEntryPlaces s b act, ∀ o, q.root ≠ .frozen o
@@ -5058,7 +5064,7 @@ theorem EntryRealized.empty {C P : Type} [Code C P] {c : C} {tc : TypeCells Ty} 
       | nil => rfl
       | cons e es => simp [h, none] at all
     rw [start]
-    refine ⟨?_, ?_, ?_, ⟨?_, ?_, ?_, ?_⟩, ?_, ?_, ?_, ?_⟩
+    refine ⟨⟨?_, ?_, ?_, ⟨?_, ?_, ?_, ?_⟩, ?_⟩, ?_, ?_, ?_⟩
     · simp [Body.boundNames, none]
     · simp [entriesPaired, none]
     · intro x t h; rw [none] at h; cases h

@@ -583,7 +583,7 @@ theorem mixed_realized : Realized mixed mixedStart mixedStart_formed where
   args := by
     intro b body
     obtain rfl := Option.some.inj body
-    refine ⟨by decide +kernel, by decide +kernel, ?_, ⟨?_, ?_, ?_, ?_⟩, by decide +kernel, ?_, ?_, ?_⟩
+    refine ⟨⟨by decide +kernel, by decide +kernel, ?_, ⟨?_, ?_, ?_, ?_⟩, by decide +kernel⟩, ?_, ?_, ?_⟩
     · intro x t param v arg
       obtain ⟨rfl, rfl⟩ := mixed_ref param
       obtain rfl := mixed_r arg

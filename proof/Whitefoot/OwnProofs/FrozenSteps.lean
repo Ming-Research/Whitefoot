@@ -34,44 +34,60 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m m₂
 
 /-! ## The places that are written in no frozen value -/
 
-/-- The places a host call names are in no frozen value. -/
-theorem named_unfrozen {d : RowDone C P Ty} {dest : Place} {writes : List Place}
-    (h : HostPlaces.HostCall d dest writes) {q : Place} (mem : q ∈ dest :: writes) : q.root.isFrozen = false := by
+/-- The places a host call names are at no constant and in no frozen value. -/
+theorem named_ordinary {d : RowDone C P Ty} {dest : Place} {writes : List Place}
+    (h : HostPlaces.HostCall d dest writes) {q : Place} (mem : q ∈ dest :: writes) : q.root.immutableB = false := by
   rcases h.source mem with ⟨e, he, cat, z, hz, cover⟩ | ⟨x, root, _⟩ | ⟨o, root, _⟩
-  · rw [ov_frozen_covers cover]
-    exact d.toRowContext.entry_unfrozen he cat hz
+  · rw [immutable_covers cover]
+    exact d.toRowContext.entry_ordinary he cat hz
   · rw [root]
     rfl
   · rw [root]
     rfl
 
-theorem call_unfrozen {store : Store} {evs : List RowEvent} {name : String} {args : List Owned} {waits : Bool}
+theorem call_ordinary {store : Store} {evs : List RowEvent} {name : String} {args : List Owned} {waits : Bool}
     {dest : Place} {writes : List Place} {n : P} (reach : R.Reached m) (run : R.AgreedRun m)
     (running : R.Running m s st f) (stack : st.frames = f :: callers)
     (res : R.result m st f = .ok store evs (.host name args waits dest writes n)) :
-    ∀ q ∈ dest :: writes, q.root.isFrozen = false :=
-  HostPlaces.with_call (Q := fun _ _ _ _ _ => ∀ q ∈ dest :: writes, q.root.isFrozen = false)
-    (fun _ _ h _ mem => named_unfrozen h mem) reach run running stack res
+    ∀ q ∈ dest :: writes, q.root.immutableB = false :=
+  HostPlaces.with_call (Q := fun _ _ _ _ _ => ∀ q ∈ dest :: writes, q.root.immutableB = false)
+    (fun _ _ h _ mem => named_ordinary h mem) reach run running stack res
 
 /-- They are in none while the strand waits for the host. -/
-theorem waiting_unfrozen (reach : R.Reached m) (run : R.AgreedRun m) (hy : y ∈ m.strands) {k : Nat} {dest : Place}
+theorem waiting_ordinary (reach : R.Reached m) (run : R.AgreedRun m) (hy : y ∈ m.strands) {k : Nat} {dest : Place}
     {writes : List Place} {next : P} {produced : Option Held} (mode : y.mode = .host k dest writes next produced) :
-    ∀ q ∈ dest :: writes, q.root.isFrozen = false := by
+    ∀ q ∈ dest :: writes, q.root.immutableB = false := by
   refine OtherRoots.waiting
     (Q := fun _ x => ∀ k dest writes next produced, x.mode = .host k dest writes next produced →
-      ∀ q ∈ dest :: writes, q.root.isFrozen = false) ?_ ?_ ?_ reach run y hy ⟨_, _, _, _, _, mode⟩
+      ∀ q ∈ dest :: writes, q.root.immutableB = false) ?_ ?_ ?_ reach run y hy ⟨_, _, _, _, _, mode⟩
     k dest writes next produced mode
   · intro m m₁ s st f callers store evs name args dest writes next here now _ _ made _ k' dest' writes' next' p' eq
     have same : (Mode.host (m.counts f.origin).hostCalls dest writes next none : Mode P) =
         .host k' dest' writes' next' p' := eq
     cases same
-    exact call_unfrozen here now made.running made.frames made.row
+    exact call_ordinary here now made.running made.frames made.row
   · intro _ _ _ _ _ _ _ _ _ old
     exact old
   · intro m m' x k d ws n _ _ _ _ mode old k' d' ws' n' p mode'
     cases (show (Mode.host k d ws n (some (R.env.inputs.hostOutcome x.origin k)) : Mode P) = .host k' d' ws' n' p
       from mode')
     exact old k d ws n none mode
+
+theorem named_unfrozen {d : RowDone C P Ty} {dest : Place} {writes : List Place}
+    (h : HostPlaces.HostCall d dest writes) {q : Place} (mem : q ∈ dest :: writes) : q.root.isFrozen = false :=
+  Root.unfrozen_of_mutable (named_ordinary h mem)
+
+theorem call_unfrozen {store : Store} {evs : List RowEvent} {name : String} {args : List Owned} {waits : Bool}
+    {dest : Place} {writes : List Place} {n : P} (reach : R.Reached m) (run : R.AgreedRun m)
+    (running : R.Running m s st f) (stack : st.frames = f :: callers)
+    (res : R.result m st f = .ok store evs (.host name args waits dest writes n)) :
+    ∀ q ∈ dest :: writes, q.root.isFrozen = false :=
+  fun q mem => Root.unfrozen_of_mutable (call_ordinary reach run running stack res q mem)
+
+theorem waiting_unfrozen (reach : R.Reached m) (run : R.AgreedRun m) (hy : y ∈ m.strands) {k : Nat} {dest : Place}
+    {writes : List Place} {next : P} {produced : Option Held} (mode : y.mode = .host k dest writes next produced) :
+    ∀ q ∈ dest :: writes, q.root.isFrozen = false :=
+  fun q mem => Root.unfrozen_of_mutable (waiting_ordinary reach run hy mode q mem)
 
 /-- The places a frame above the first of its strand returns to are in no
 frozen value. -/

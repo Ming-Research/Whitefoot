@@ -328,7 +328,7 @@ theorem inherited_selection {b : Body T} {s : Store} {rt : Root → Option T}
     (kept : FrozenKept b start)
     (roots : ∀ r h, start.Holds r h → s.root? r = some h)
     (decl : ∀ x v, (x, v) ∈ start.caller → rt (.binding ([], 0) x) = some (callerTy x))
-    (args : EntryArguments tc s rt b start.act start.args support)
+    (args : EntryInputs tc s rt b start.act start.args support)
     {x : String} {t : T} (param : (x, t, BindMode.ref) ∈ b.params) :
     ∃ h z, (x, h) ∈ start.args ∧ (entryName x, h) ∈ start.args ∧ h.sel? = some z ∧
       z.wellFormed = true ∧ EntryAnchors.TypedSelection tc b start x s rt t z := by
@@ -356,7 +356,7 @@ theorem frozen_bindings {b : Body T} {s : Store} {rt : Root → Option T}
     (kept : FrozenKept b start)
     (roots : ∀ r h, start.Holds r h → s.root? r = some h)
     (decl : ∀ x v, (x, v) ∈ start.caller → rt (.binding ([], 0) x) = some (callerTy x))
-    (args : EntryArguments tc s rt b start.act start.args support)
+    (args : EntryInputs tc s rt b start.act start.args support)
     {x : String} {t : T} (param : (x, t, BindMode.ref) ∈ b.params) :
     EntriesTyped.FrozenBinding tc s rt start.act x t ∧
     EntriesTyped.FrozenBinding tc s rt start.act (entryName x) t := by
@@ -373,7 +373,7 @@ theorem frozen_frame {b : Body T} {s : Store} {rt : Root → Option T}
     (kept : FrozenKept b start)
     (roots : ∀ r h, start.Holds r h → s.root? r = some h)
     (decl : ∀ x v, (x, v) ∈ start.caller → rt (.binding ([], 0) x) = some (callerTy x))
-    (args : EntryArguments tc s rt b start.act start.args support) :
+    (args : EntryInputs tc s rt b start.act start.args support) :
     EntriesTyped.FrameBindings tc s rt b start.act (entryState b) :=
   EntriesTyped.FrameBindings.entry (by rw [← args.names]; exact formed.args)
     (fun _ _ param => frozen_bindings formed typed kept roots decl args param)
@@ -385,7 +385,7 @@ theorem external_entry [Code C P] {c : C} {b : Body T} {rt : Root → Option T}
     (typed : StartTyped tc (some b) constants (Code.entryStart c) callerTy objectTy)
     (kept : FrozenKept b (Code.entryStart c))
     (decl : ∀ x v, (x, v) ∈ (Code.entryStart c).caller → rt (.binding ([], 0) x) = some (callerTy x))
-    (args : EntryArguments tc (Machine.start c : Machine P).store rt b
+    (args : EntryInputs tc (Machine.start c : Machine P).store rt b
       (Code.entryStart c).act (Code.entryStart c).args
       (fun _ h => ∀ a ∈ h.selectors, selectorBacked ((Machine.start c : Machine P).store.get? a) = true))
     (val : Valuation) :
@@ -400,7 +400,7 @@ theorem external_entry [Code C P] {c : C} {b : Body T} {rt : Root → Option T}
         EntryAnchors.Supports b (Code.entryStart c) (Machine.start c : Machine P).store x h ∧
         EntryAnchors.TypedSelection tc b (Code.entryStart c) x (Machine.start c : Machine P).store rt t z := by
   have roots := fun r h (held : (Code.entryStart c).Holds r h) => Machine.start_root?_of_holds (c := c) held
-  have supported := (EntryArguments.external (c := c) args kept).1
+  have supported := (EntryInputs.external (c := c) args kept).1
   refine ⟨StartState.external_frame c args kept val,
     frozen_frame (Code.entryStart_formed c) typed kept roots decl supported, ?_⟩
   intro x t param

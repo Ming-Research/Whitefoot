@@ -18,17 +18,38 @@ namespace Kernel
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
-theorem RowContext.entry_unfrozen (d : RowContext C P Ty) {e : RowEntry} (mem : e ∈ d.b.row)
+/-- A root that is no constant and no frozen value is no frozen value. -/
+theorem Root.unfrozen_of_mutable {r : Root} (h : r.immutableB = false) : r.isFrozen = false := by
+  cases r <;> first | rfl | cases h
+
+/-- A place under another has its root's permission. -/
+theorem immutable_covers {p q : Place} (h : p.covers q = true) : q.root.immutableB = p.root.immutableB := by
+  rw [(ov_covers_iff.mp h).1]
+
+/-- Where the entry permits its row's writes, a `writes` entry of a row selects
+no constant and no place of a frozen value. -/
+theorem RowContext.entry_ordinary (d : RowContext C P Ty) {e : RowEntry} (mem : e ∈ d.b.row)
     (writes : e.cat = .writes) {z : Place}
     (selected : z ∈ heldRowPlaces e.path (d.m.store.root? (.binding d.f.act (entryName e.path.param)))) :
-    z.root.isFrozen = false := by
+    z.root.immutableB = false := by
   obtain ⟨callers, stack⟩ := d.running.2.2.2.2.2
   have below := d.reached.stack d.running.2.1 d.running.2.2.1
   rw [stack] at below
   have all := d.history.agree.2 d.running.2.1 d.strand d.st d.running.2.2.1
   rw [d.running.2.2.2.1, stack] at all
-  exact writesNotFrozen callers d.st.awaited d.f _ all.2 below d.fn d.j d.b d.point d.body z
-    (WriteSource.entry_place mem writes selected)
+  have place := WriteSource.entry_place mem writes selected
+  have frozen := writesNotFrozen callers d.st.awaited d.f _ all.2 below d.fn d.j d.b d.point d.body z place
+  have constant := writesNotConstant callers d.st.awaited d.f _ all.2 below d.fn d.j d.b d.point d.body z place
+  cases root : z.root with
+  | constant c => exact (constant c root).elim
+  | frozen o => rw [root] at frozen; cases frozen
+  | _ => rfl
+
+theorem RowContext.entry_unfrozen (d : RowContext C P Ty) {e : RowEntry} (mem : e ∈ d.b.row)
+    (writes : e.cat = .writes) {z : Place}
+    (selected : z ∈ heldRowPlaces e.path (d.m.store.root? (.binding d.f.act (entryName e.path.param)))) :
+    z.root.isFrozen = false :=
+  Root.unfrozen_of_mutable (d.entry_ordinary mem writes selected)
 
 /-- A reference whose slots stand in order selects in the root of its base. -/
 theorem heldRowPlaces_root {path : RowPath} {v : Held} {z : Sel} {q : Place} (sel : v.sel? = some z)
@@ -51,8 +72,8 @@ theorem heldRowPlaces_root {path : RowPath} {v : Held} {z : Sel} {q : Place} (se
 
 /-- Neither is a place the row's control writes later: a result goes to a
 binding, and the row covers an update's target for a write. -/
-theorem RowDone.pendingUnfrozen (d : RowDone C P Ty) {q : Place} (hq : q ∈ d.ctl.pendingDest) :
-    q.root.isFrozen = false := by
+theorem RowDone.pendingOrdinary (d : RowDone C P Ty) {q : Place} (hq : q ∈ d.ctl.pendingDest) :
+    q.root.immutableB = false := by
   have acts := d.stepChecks.1
   simp only [stepActs, Bool.and_eq_true] at acts
   rcases RowOwners.pending_shape acts.2 hq with ⟨_, y, _, _, eq⟩ | ⟨p, f, args, ws, last, _, hit⟩
@@ -66,11 +87,15 @@ theorem RowDone.pendingUnfrozen (d : RowDone C P Ty) {q : Place} (hq : q ∈ d.c
   have refs := (rowPrefixReferences C P Ty d (rowPrefixBindings C P Ty d).1).2.1
   rcases WriteSource.location_source d.toRowRun under (Bool.and_eq_true_iff.mp both).2 (fun name _ => refs name) with
     ⟨e, mem, writes, z, hz, cover⟩ | ⟨y, _, root⟩ | ⟨y, o, _, root, _⟩
-  · rw [ov_frozen_covers cover]
-    exact d.toRowContext.entry_unfrozen mem writes hz
+  · rw [immutable_covers cover]
+    exact d.toRowContext.entry_ordinary mem writes hz
   · rw [root]
     rfl
   · rw [root]
     rfl
+
+theorem RowDone.pendingUnfrozen (d : RowDone C P Ty) {q : Place} (hq : q ∈ d.ctl.pendingDest) :
+    q.root.isFrozen = false :=
+  Root.unfrozen_of_mutable (d.pendingOrdinary hq)
 
 end Kernel

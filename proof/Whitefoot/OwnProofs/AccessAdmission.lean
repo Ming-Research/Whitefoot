@@ -3,7 +3,7 @@ module
 public import Whitefoot.OwnProofs.CallHistory
 public import Whitefoot.OwnProofs.EventCut
 public import Whitefoot.OwnProofs.WritableStates
-public import Whitefoot.OwnProofs.WrittenUnfrozen
+public import Whitefoot.OwnProofs.WritesPermitted
 public import Whitefoot.OwnProofs.RunStops
 
 /-!
@@ -81,30 +81,6 @@ theorem src_holding (S : CutRow.Standing d pre) {ts : List (Loc Ty)} {ds : List 
     exact StateHeld.named_held atomicStackHolds d.reached d.running.2.1 d.running.2.2.1 d.f
       (by rw [stack]; exact List.mem_cons_self) o (.inl named)
   · exact held
-
-/-- No `writes` entry of the row selects a place of a constant. -/
-theorem not_constant (d : RowPart C P Ty) {z : Place} (write : z ∈ writeEntryPlaces d.m.store d.b d.f.act) (c : String) :
-    z.root ≠ .constant c := by
-  obtain ⟨callers, stack⟩ := d.running.2.2.2.2.2
-  have below := d.reached.stack d.running.2.1 d.running.2.2.1
-  rw [stack] at below
-  exact writesNotConstant callers [] d.f _ (OpenStates.running_agrees d.history d.running stack).2 below
-    d.fn d.j d.b d.point d.body z write c
-
-/-- A place the row could write is in no frozen value [SHARE-1]. -/
-theorem stores_unfrozen {path₁ : RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row₁ s₁ acc₁}
-    (S : CutRow.Standing (d.cut path₁) pre) {l : Loc Ty} (under : underRow d.R.tc (d.R.pr d.fn d.j) d.b.row true l = true) {W : Place}
-    (stored : l.stored d.R.tc (d.R.val d.m d.f) (formationStore d.m.store d.store d.f.act l.known.root) d.f.act W =
-      true) : W.root.isFrozen = false := by
-  rcases WriteSource.location_source S.row.toRowRun (st := formationStore d.m.store d.store d.f.act l.known.root)
-    under stored (fun name eq => by rw [eq]; exact RowOperands.rootSel_formationStore _ _ _ _) with
-    ⟨e, mem, writes, z, hz, cover⟩ | ⟨y, _, root⟩ | ⟨y, o, _, root, _⟩
-  · rw [ov_frozen_covers cover]
-    exact S.row.entry_unfrozen mem writes hz
-  · rw [root]
-    rfl
-  · rw [root]
-    rfl
 
 section Cut
 variable (path₁ : RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row₁ s₁ acc₁)

@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.Attempts
 public import Whitefoot.MemberKinds
+public import Whitefoot.RowPrefix
 public import Whitefoot.WaitingForm
 
 /-!
@@ -235,6 +236,48 @@ def stopSites : List StopEntry :=
    ⟨.input, whyWriteUndefined, .hosts, .rules ["EXEC-7", "OWN-17"]⟩,
    ⟨.reduction, whyWriteUndefined, .unadmitted,
       .notTaken "at NoneTaken machines no launch has started a reduction to join (#2118 after a taken launch)"⟩]
+
+/-! ## What the entry permits the program to write -/
+
+/-- The places a control of a completed row writes, in its own step or, for a
+host call that waits, when the host produces its outcome and the strand
+resumes. A return writes the destinations of its frame. -/
+def Control.written {P : Type} : Control P → List Place
+  | .create _ _ _ dest _ => [dest]
+  | .share _ dest _ => [dest]
+  | .close _ dest _ => [dest]
+  | .input dest _ => [dest]
+  | .host _ _ _ dest writes _ => dest :: writes
+  | _ => []
+
+/-- What a step of the row `row` at frame `f` of strand `st` writes in the
+store `store`, whether or not the machine admits it, is at no constant and in
+no frozen value: a place the row attempts to write or to take, a place its
+control writes, and a destination a return writes [CONST-2, SHARE-1]. -/
+structure StepWritesOrdinary {P : Type} (row : Row P) (st : Strand P) (f : Frame P) (store : Store) : Prop where
+  attempt : ∀ next u acc a value, RowPrefix st.reach row store next u acc →
+    next.attempt st.reach = .access a value → a.kind ≠ .read → a.place.root.immutableB = false
+  control : ∀ u evs ctl, execRow st.reach row store [] = .ok u evs ctl →
+    ∀ p ∈ ctl.written, (st.reached p).root.immutableB = false
+  result : ∀ u evs vs, execRow st.reach row store [] = .ok u evs (.ret vs) →
+    ∀ p ∈ f.dests, (st.reached p).root.immutableB = false
+
+/-- The same of the places an outstanding host call writes after its row. -/
+def HostWritesOrdinary {P : Type} (m : Machine P) : Prop :=
+  m.ended = none → ∀ s st k dest writes next produced, m.strand? s = some st →
+    st.mode = .host k dest writes next produced → ∀ p ∈ dest :: writes, (st.reached p).root.immutableB = false
+
+/-- The entry permits each write an ordered execution attempts: none is at a
+constant or in a frozen value. Chapter 7 keeps `writes(rows)` of
+`writes(rows[lo..hi])`, so its row covers a frozen window whose writing
+interval is empty; that no such write is attempted follows from the entry's
+own row and not from the cover. A premise of the statements that exclude an
+undefined write, proved where the entry condition is available. Stops after a
+taken launch are outside it (#2118). -/
+def WritesPermitted {C P Ty : Type} [Code C P] (R : Realized C P Ty) : Prop :=
+  (∀ m s st f, OrderedFrame R.code R.env m s st f →
+    StepWritesOrdinary (Code.rowAt R.code f.point f.act) st f m.store) ∧
+  ∀ m : Machine P, OrderedAt R.code R.env m → HostWritesOrdinary m
 
 /-! ## The statements -/
 

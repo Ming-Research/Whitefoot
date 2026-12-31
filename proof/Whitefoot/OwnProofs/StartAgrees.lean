@@ -81,7 +81,7 @@ private theorem before_ranges (c : C) : rangesWellFormed (before (P := P) c) = t
 /-- The external frame follows from the original retained handles and
 the entry's argument checks. No argument needs a synthetic selector. -/
 theorem external_frame {tc : TypeCells Ty} {b : Body Ty} {rt : Root → Option Ty} (c : C)
-    (args : EntryArguments tc (Machine.start c : Machine P).store rt b
+    (args : EntryInputs tc (Machine.start c : Machine P).store rt b
       (Code.entryStart c).act (Code.entryStart c).args
       (fun _ h => ∀ a ∈ h.selectors, selectorBacked ((Machine.start c : Machine P).store.get? a) = true))
     (kept : FrozenKept b (Code.entryStart c)) (val : Valuation) :
@@ -92,7 +92,7 @@ theorem external_frame {tc : TypeCells Ty} {b : Body Ty} {rt : Root → Option T
     exact (Code.entryStart_formed (P := P) c).args
   have bound : EntryBindings b (before (P := P) c) (Code.entryStart c).act (Code.entryStart c).args :=
     ⟨before_fresh c, distinct, args.names, args.copies⟩
-  have values := (EntryArguments.external (c := c) args kept).2
+  have values := (EntryInputs.external (c := c) args kept).2
   have apart := args.apart
   rw [store_eq c] at apart
   rw [store_eq c, trace_eq c]

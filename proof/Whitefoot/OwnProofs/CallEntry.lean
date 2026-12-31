@@ -681,6 +681,24 @@ theorem ArgumentValues.external_binding {start : EntryStart}
 /-- The caller establishes selector values and retains the source of
 each frozen place. This supplies the same support on both sides of the
 machine's entry bindings without changing any selector list. -/
+theorem EntryInputs.external [Code C P] {c : C}
+    (args : EntryInputs tc (Machine.start c : Machine P).store rt b
+      (Code.entryStart c).act (Code.entryStart c).args
+      (fun _ h => ∀ a ∈ h.selectors, selectorBacked ((Machine.start c : Machine P).store.get? a) = true))
+    (kept : FrozenKept b (Code.entryStart c)) :
+    EntryInputs tc (Machine.start c : Machine P).store rt b
+      (Code.entryStart c).act (Code.entryStart c).args
+      (EntryAnchors.Supports b (Code.entryStart c) (Machine.start c : Machine P).store) ∧
+    ArgumentValues tc (StartState.before (P := P) c) rt b (Code.entryStart c).args
+      (EntryAnchors.Supports b (Code.entryStart c) (StartState.before (P := P) c)) := by
+  have supported := EntryAnchors.arguments args.values kept
+    (fun _ _ held => Machine.start_root?_of_holds (c := c) held)
+  refine ⟨⟨args.names, args.copies, args.selections, supported, args.apart⟩, ?_⟩
+  rw [StartState.store_eq c] at supported
+  exact (ArgumentValues.external_binding (StartState.before_unborn c)
+    (fun _ _ arg _ part => StartState.outside c arg part)).mp supported
+
+/-- The same of arguments whose writes the entry permits. -/
 theorem EntryArguments.external [Code C P] {c : C}
     (args : EntryArguments tc (Machine.start c : Machine P).store rt b
       (Code.entryStart c).act (Code.entryStart c).args
@@ -690,14 +708,9 @@ theorem EntryArguments.external [Code C P] {c : C}
       (Code.entryStart c).act (Code.entryStart c).args
       (EntryAnchors.Supports b (Code.entryStart c) (Machine.start c : Machine P).store) ∧
     ArgumentValues tc (StartState.before (P := P) c) rt b (Code.entryStart c).args
-      (EntryAnchors.Supports b (Code.entryStart c) (StartState.before (P := P) c)) := by
-  have supported := EntryAnchors.arguments args.values kept
-    (fun _ _ held => Machine.start_root?_of_holds (c := c) held)
-  refine ⟨⟨args.names, args.copies, args.selections, supported, args.apart, args.keys,
-    args.constants, args.unfrozen⟩, ?_⟩
-  rw [StartState.store_eq c] at supported
-  exact (ArgumentValues.external_binding (StartState.before_unborn c)
-    (fun _ _ arg _ part => StartState.outside c arg part)).mp supported
+      (EntryAnchors.Supports b (Code.entryStart c) (StartState.before (P := P) c)) :=
+  have ⟨inputs, values⟩ := args.toEntryInputs.external kept
+  ⟨⟨inputs, args.keys, args.constants, args.unfrozen⟩, values⟩
 
 theorem ReferenceAt.present (h : ReferenceAt tc store rt t v) :
     (v.targets.getD []).all store.placeExists = true := by

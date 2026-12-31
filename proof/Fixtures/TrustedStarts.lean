@@ -358,7 +358,7 @@ theorem scalar_realized {C P : Type} [Code C P] (c : C) :
   args b found := by
     change some ({} : Body Ty) = some b at found
     cases found
-    refine ⟨rfl, rfl, ?_, ⟨?_, ?_, ?_, ?_⟩, rfl, ?_, ?_, ?_⟩
+    refine ⟨⟨rfl, rfl, ?_, ⟨?_, ?_, ?_, ?_⟩, rfl⟩, ?_, ?_, ?_⟩
     · intro _ _ mem; cases mem
     · intro _ _ mem; cases mem
     · intro _ _ mem; cases mem
