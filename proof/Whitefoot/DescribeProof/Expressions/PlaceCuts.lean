@@ -272,7 +272,7 @@ theorem root_based (given : EdgePremises W K fn rd q written)
     exact reads d formal
   · exact absurd (none_ : some r = none) (by simp)
 
-variable (W rd) in
+variable (rd W) in
 /-- A cut `S` of the edge where acceptance judges a step of a place that the acts `acts` from
 `st0` give: the acts `rest` of operands lead on from it to `T`, where the place has been found,
 the offsets of the steps `front` before the one judged are made, as is the reference the place
@@ -293,7 +293,7 @@ structure JudgedAt (acts later : List (Act (R.setting src))) (st0 : State (R.set
 
 variable (R src m prior s f rd) in
 /-- Such a cut of an edge of the program's code. -/
-abbrev JudgedCut := JudgedAt (wholeEdge R src m prior s f) rd
+abbrev JudgedCut := JudgedAt rd (wholeEdge R src m prior s f)
 
 /-- What a judgment at the cut `S` reads at a place: the value `U` of type `t`, or a value of
 that type with the length of `U`, where it asks the length. -/
@@ -310,7 +310,7 @@ theorem own_judged (given : EdgePremises W K fn rd q written)
     {acts later : List (Act (R.setting src))} {st0 S T : State (R.setting src)}
     {b c1 c : ArrivalAt (R.setting src)} {held mid out : SValuation → Prop} {rest : List (Act (R.setting src))}
     {r : String} {front : SPath}
-    (cut : JudgedAt W rd acts later st0 b held T c out (.root r) front S rest c1 mid)
+    (cut : JudgedAt rd W acts later st0 b held T c out (.root r) front S rest c1 mid)
     (placed : NamesPlaced rd.names f.readAct T c out) (own : T.formal? r = none) {v : SValuation}
     (holds : out v) (covers : CoversUnder (R.setting src) T c v) {p0 : Place} (at_place : v.place r = some p0) {w : Owned}
     (here : ownedAt c.store p0 = some w) {ver : String} (at_ver : T.rootVer r = some ver)
@@ -374,7 +374,7 @@ theorem step_index (given : EdgePremises W K fn rd q written)
     (offsets : ∀ y ∈ SPath.subscripts at_.path, OffsetTyped T v y)
     {front tail : SPath} {i : String} (split_ : at_.path = front ++ .index i :: tail) {t : (R.setting src).Ty}
     {U : Owned} (typedU : (R.setting src).typed U t = true)
-    (judges : ∀ {S rest c1 mid}, JudgedAt W rd acts later st0 b held T c out base front S rest c1 mid →
+    (judges : ∀ {S rest c1 mid}, JudgedAt rd W acts later st0 b held T c out base front S rest c1 mid →
       Judged (R.setting src) f.readAct S T c1 c v mid base front U t) :
     StepHolds (R.setting src) (offsetAt (R.setting src) T v) U t (.index i) := by
   have h := given.facts
@@ -449,7 +449,7 @@ theorem step_index (given : EdgePremises W K fn rd q written)
       ∃ ty, (st0.applyAll done).tyOf ((st0.applyAll done).canon y) = some ty := fun y hy =>
     made_typed h.laws wf0 formedDone.1 rootless1 (inDone y (List.mem_append_right _ hy))
   obtain ⟨c1, mid, first, second⟩ := taken_split done taken
-  have cut : JudgedAt W rd (done ++ rest) (l1 ++ act :: l2) st0 b held T c out base front
+  have cut : JudgedAt rd W (done ++ rest) (l1 ++ act :: l2) st0 b held T c out base front
       (st0.applyAll done) rest c1 mid := {
     is := is.trans (State.applyAll_append _ _ _)
     edge := EdgeSource.At.after (by rw [← List.append_assoc]; exact edge) first
@@ -475,7 +475,7 @@ theorem step_index (given : EdgePremises W K fn rd q written)
     (madeName_of (by decide)) (madeName_of (by decide)) long asked
   exact of_decide_eq_true below
 
-variable (W rd) in
+variable (rd W) in
 /-- Where an act goes to a place with a payload step after the place's own acts, the acts
 from the last that can say which variant the enum has [REF-1] to the end of the place's are
 those of operands: none writes a part of a root or gives one a new value. -/
@@ -504,7 +504,7 @@ def PayloadsSettled : Prop :=
 /-- A payload step of a place names the variant the enum has, where the judgment reads the
 enum. -/
 theorem step_payload (given : EdgePremises W K fn rd q written)
-    (settles : PayloadsSettledOn W rd) {p : Tree} {name : String} {fuel : Nat}
+    (settles : PayloadsSettledOn rd W) {p : Tree} {name : String} {fuel : Nat}
     {acts later : List (Act (R.setting src))} {at_ : PlaceAt} (found : placeActs rd name fuel p = some (acts, at_))
     {base : PathBase} (reach : (⟨base, at_.path⟩ : ActPath) ∈ at_.paths) {st0 T : State (R.setting src)}
     {b c : ArrivalAt (R.setting src)} {held out : SValuation → Prop}
@@ -513,7 +513,7 @@ theorem step_payload (given : EdgePremises W K fn rd q written)
     (use : ∃ act ∈ later, ∃ more, act.place? = some ⟨base, at_.path ++ more⟩) {v : SValuation}
     {front tail : SPath} {u g : String} (split_ : at_.path = front ++ .payload u g :: tail)
     {t : (R.setting src).Ty} {U : Owned} (typedU : (R.setting src).typed U t = true)
-    (judges : ∀ {S rest c1 mid}, JudgedAt W rd acts later st0 b held T c out base front S rest c1 mid →
+    (judges : ∀ {S rest c1 mid}, JudgedAt rd W acts later st0 b held T c out base front S rest c1 mid →
       Judged (R.setting src) f.readAct S T c1 c v mid base front U t) :
     StepHolds (R.setting src) (offsetAt (R.setting src) T v) U t (.payload u g) := by
   have h := given.facts
@@ -608,7 +608,7 @@ theorem step_payload (given : EdgePremises W K fn rd q written)
     (post := l2 ++ after) (st := st00) (act := act)
     (by simpa only [List.append_assoc, List.cons_append] using transfer) place
   rw [cutIs] at bound
-  have cut1 : JudgedAt W rd acts (l1 ++ act :: l2) (st00.applyAll before) b held T c out base front
+  have cut1 : JudgedAt rd W acts (l1 ++ act :: l2) (st00.applyAll before) b held T c out base front
       (st00.applyAll done) rest c1 mid := {
     is := by rw [is, ← State.applyAll_append, cut, State.applyAll_append]
     edge := edge1
@@ -627,7 +627,7 @@ theorem step_payload (given : EdgePremises W K fn rd q written)
 /-- What acceptance settled of the steps of a place below a root that holds a value of its
 own holds where a later act goes to the place by the root. -/
 theorem own_holds (given : EdgePremises W K fn rd q written)
-    (settles : PayloadsSettledOn W rd)
+    (settles : PayloadsSettledOn rd W)
     {p : Tree} {name : String} {fuel : Nat}
     {acts later : List (Act (R.setting src))} {at_ : PlaceAt} (found : placeActs rd name fuel p = some (acts, at_))
     {r : String} (root : at_.root = some r) {st0 T : State (R.setting src)}
