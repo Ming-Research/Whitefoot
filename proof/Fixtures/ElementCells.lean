@@ -85,7 +85,7 @@ def combines (f : Owned → Owned → Owned) (path : Nat → Path := fun k => [k
 
 /-- Both choices end with `h` holding `x`, without a race. -/
 def endsWith (c : Script) (x : Owned) : Bool :=
-  sameUnderBoth c takeAll && (finals c takeAll).map (·.ended) == [some (renderHeld (.owned x))]
+  sameUnderBoth c takeAll && (finals c takeAll).map (·.ended) == [some [renderHeld (.owned x)]]
 
 /-! ## A site that lists one element -/
 
@@ -315,7 +315,7 @@ def matrixRaces (n : Machine Pt) : Bool :=
 -- The first program of "Some of the elements" with every element listed: the
 -- plain write reaches the member's copy, and the join adds it to the old value.
 #guard !sameUnderBoth (oneApart fun _ => true) takeAll
-#guard (finals (oneApart fun _ => true) takeAll).map (·.ended) == [some (renderHeld (.owned (arr [6, 3, 3, 6])))]
+#guard (finals (oneApart fun _ => true) takeAll).map (·.ended) == [some [renderHeld (.owned (arr [6, 3, 3, 6]))]]
 
 /-- What the first member leaves in its copy of element 0, started from `x`. -/
 def leaves (c : Script) (x : Int) : Option Held := do

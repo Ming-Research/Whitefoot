@@ -1,3 +1,4 @@
+import Whitefoot.DescriptorShape
 import Whitefoot.RowWalks
 import Whitefoot.SourceRowsProof
 import Whitefoot.DescribeProof.Expressions.AtomForms
@@ -399,10 +400,68 @@ reference reached by a place whose acts consume something is of these. -/
 def Late (steps : List Tree) : Prop :=
   ∀ hs s tail, steps = hs ++ s :: tail → isReferentStep s = true → (∀ t ∈ tail, Named t) → False
 
+/- Keep the actual consuming step. A selector can take off one or two
+steps before evaluating the base, so stopping at a suffix is insufficient. -/
+variable (c) in
+def HitStep (s : Tree) : Prop :=
+  (∃ o a more, s.kids = .leaf o :: a :: more ∧ a.prod = "atom" ∧ hasNode more "range_tail" = false ∧
+    c.prm.key c.src s = none ∧ c.Atom a) ∨
+  ∃ lo hi, RangeStep s lo hi ∧ (c.Atom lo ∨ c.Atom hi)
+
+variable (c) in
+def Hit (ss : List Tree) : Prop := ∃ s ∈ ss, c.HitStep s
+
+theorem Hit.steps {ss} (h : c.Hit ss) : c.Steps ss := by
+  obtain ⟨s,mem,hit⟩ := h
+  obtain ⟨above,tail,rfl⟩ := List.append_of_mem mem
+  apply Steps.below
+  rcases hit with ⟨_,_,_,kids,atom,single,key,takes⟩ | ⟨_,_,range,takes⟩
+  · exact takes.head kids atom single key
+  · exact range_head range takes
+
+theorem Hit.later {ss s} (h : c.Hit ss) : c.Hit (s :: ss) := by
+  obtain ⟨u,mem,how⟩ := h
+  exact ⟨u,List.mem_cons_of_mem _ mem,how⟩
+
+theorem Hit.extend {ss} (h : c.Hit ss) (tail : List Tree) : c.Hit (ss ++ tail) := by
+  obtain ⟨u,mem,how⟩ := h
+  exact ⟨u,List.mem_append_left _ mem,how⟩
+
+theorem Hit.below {ss} (h : c.Hit ss) (above : List Tree) : c.Hit (above ++ ss) := by
+  obtain ⟨u,mem,how⟩ := h
+  exact ⟨u,List.mem_append_right _ mem,how⟩
+
+variable (c) in
+def HitPlace (t : Tree) : Prop :=
+  ∃ x steps, t.kids = .node "pbase" [.leaf x] :: steps ∧ c.Hit steps
+
+theorem HitPlace.last {t s} (h : c.HitPlace t) (last : t.kids.getLast? = some s) :
+    c.HitPlace (.node t.prod t.kids.dropLast) ∨ c.HitStep s := by
+  obtain ⟨x,steps,kids,hit⟩ := h
+  rcases List.eq_nil_or_concat steps with rfl | ⟨before,u,rfl⟩
+  · obtain ⟨_,mem,_⟩ := hit
+    cases mem
+  rw [List.concat_eq_append] at kids hit
+  rw [kids, ← List.cons_append,List.getLast?_concat] at last
+  cases last
+  obtain ⟨v,mem,how⟩ := hit
+  rcases List.mem_append.1 mem with pre | end_
+  · exact .inl ⟨x,before,by rw [kids,← List.cons_append,List.dropLast_concat]; rfl,v,pre,how⟩
+  · exact .inr (List.mem_singleton.1 end_ ▸ how)
+
+theorem HitPlace.field {t s} (h : c.HitPlace t) (last : t.kids.getLast? = some s) {o f}
+    (pair : s.kids = [.leaf o,.leaf f]) : c.HitPlace (.node t.prod t.kids.dropLast) := by
+  refine (h.last last).resolve_right ?_
+  rintro (⟨_,_,_,kids,atom,_⟩ | ⟨_,_,range,_⟩)
+  · rw [pair] at kids
+    cases kids
+    exact absurd (show "" = "atom" from atom) (by decide)
+  · exact range.not_named ⟨_,_,pair⟩
+
 variable (c) in
 /-- The walk to the place takes `c.place`. -/
 def Way (t : Tree) : Prop :=
-  ∃ x steps, t.kids = .node "pbase" [.leaf x] :: steps ∧ c.Steps steps ∧ Late steps
+  ∃ x steps, t.kids = .node "pbase" [.leaf x] :: steps ∧ c.Hit steps ∧ Late steps
 
 variable (c) in
 /-- The evaluation of the run takes `c.place`. -/
@@ -414,9 +473,9 @@ def Measure (b : Tree) (how : MeasureRead) : Prop :=
   (∃ run, runBorrow? b = some run ∧ c.Run run ∧ (how = .elements ∨ how = .entries)) ∨
     c.Way b ∧ (how = .elements ∨ how = .entries → runBorrow? b = none)
 
-theorem Way.takes {t : Tree} (h : c.Way t) (m : Nat) (k : KeyedPlace → Row P) :
+theorem HitPlace.takes {t : Tree} (h : c.HitPlace t) (m : Nat) (k : KeyedPlace → Row P) :
     Takes c.place c.ends (withPlace c.prm c.src c.act c.scope m t k) := by
-  obtain ⟨x, steps, kids, takes, _⟩ := h
+  obtain ⟨x, steps, kids, takes⟩ := h
   cases m with
   | zero =>
     simp only [withPlace]
@@ -427,9 +486,16 @@ theorem Way.takes {t : Tree} (h : c.Way t) (m : Nat) (k : KeyedPlace → Row P) 
     · rename_i eq
       cases kids.symm.trans eq
       split
-      · exact takes.run _ _ _
+      · exact takes.steps.run _ _ _
       · exact .outside _
     · exact .outside _
+
+theorem Way.hit {t} (h : c.Way t) : c.HitPlace t := by
+  obtain ⟨x,ss,kids,hit,_⟩ := h
+  exact ⟨x,ss,kids,hit⟩
+
+theorem Way.takes {t : Tree} (h : c.Way t) (m : Nat) (k : KeyedPlace → Row P) :
+    Takes c.place c.ends (withPlace c.prm c.src c.act c.scope m t k) := h.hit.takes m k
 
 theorem last_referent {l : List Tree} (h : l.getLast?.any isReferentStep = true) :
     ∃ hs s, l = hs ++ [s] ∧ isReferentStep s = true := by
@@ -550,7 +616,24 @@ theorem borrowed_place {w : Tree} (kids : n.kids = [.node "borrow_expr" [w, t]])
       split
       · next holder held => exact (h.no_measured found held).elim
       · exact .outside _
-    · exact h.takes _ _
+    · split
+      · rename_i d desc
+        obtain ⟨s,last,shape⟩ := descriptor_shape desc
+        rcases shape with ⟨_,_,pair,_,b⟩ | ⟨_,a,_,step,e,b⟩
+        · rw [b]; exact (h.hit.field last pair).takes _ _
+        · rcases h.hit.last last with prior | hit
+          · rcases b with b | ⟨u,_,_,prev,pair,b⟩
+            · rw [b]; exact prior.takes _ _
+            · rw [b]; exact (prior.field (s := u) prev pair).takes _ _
+          · rcases hit with ⟨_,_,_,kids',_,_,_,takes⟩ | ⟨_,_,⟨_,_,_,kids',found⟩,_⟩
+            · rw [step] at kids'
+              cases kids'
+              rw [e]
+              exact pass_place fun _ => takes _ _
+            · rw [step] at kids'
+              cases kids'
+              cases found
+      · exact h.takes _ _
 
 /-- An entry selection evaluates the map before the set. -/
 theorem borrowed_selection {w : Tree} (kids : n.kids = [.node "borrow_expr" [w, t]]) (formed : runBorrow? t = none)
@@ -794,7 +877,7 @@ after the run. -/
 theorem ranged {t s : Tree} {x : Tok} {steps rest : List Tree} {run : RunBorrow} {f : Tree → Bool}
     (kids : t.kids = .node "pbase" [.leaf x] :: steps) (dropped : steps.drop (steps.takeWhile f).length = s :: rest)
     (formed : runBorrow? (.node t.prod (t.kids.take ((steps.takeWhile f).length + 1) ++ [s])) = some run)
-    (takes : c.Run run ∨ c.Steps rest) (quiet : ∀ u ∈ rest, isReferentStep u ≠ true) : c.Way t := by
+    (takes : c.Run run ∨ c.Hit rest) (quiet : ∀ u ∈ rest, isReferentStep u ≠ true) : c.Way t := by
   obtain ⟨s', last, base, _, range⟩ := run_shape formed
   have last : (t.kids.take ((steps.takeWhile f).length + 1) ++ [s]).getLast? = some s' := last
   rw [List.getLast?_concat] at last
@@ -812,7 +895,7 @@ theorem ranged {t s : Tree} {x : Tok} {steps rest : List Tree} {run : RunBorrow}
     rcases takes with (⟨x', steps', kids', takes, _⟩ | ends) | takes
     · obtain ⟨_, rfl⟩ := List.cons.inj (base.symm.trans kids')
       exact takes.extend _
-    · exact (range_head range ends).below _
+    · exact Hit.below ⟨_,List.mem_cons_self,.inr ⟨_,_,range,ends⟩⟩ _
     · exact (takes.later).below _
   · intro hs u tail eq is named
     rcases List.append_eq_append_iff.1 (whole.symm.trans eq) with ⟨as, _, split⟩ | ⟨bs, _, split⟩
@@ -840,7 +923,7 @@ structure WalksTake (c : Taking P) (rd : ActReads σ) (r : String) (fuel : Nat) 
   run : ∀ name run e, Gives (runActs rd name fuel run e) fun x => Consumes r x.1 → c.Run run
   measure : ∀ name p b how, Gives (measureActs rd name fuel p b how) fun x => Consumes r x → c.Measure b how
   place : ∀ name p, Gives (placeActs rd name fuel p) fun x => Consumes r x.1 → c.Way p
-  steps : ∀ name j ss, Gives (stepsActs rd name fuel j ss) fun x => Consumes r x.1 → c.Steps ss
+  steps : ∀ name j ss, Gives (stepsActs rd name fuel j ss) fun x => Consumes r x.1 → c.Hit ss
 
 theorem walks_take (names : rd.names = c.scope) (measures : rd.measure = measured? c.prm c.src)
     (keys : rd.key = c.prm.key c.src)
@@ -894,13 +977,20 @@ theorem walks_take (names : rd.names = c.scope) (measures : rd.measure = measure
             rw [keys] at ordinary
             refine gives_bind (ih.place _ _) fun ⟨_, _⟩ h => ?_
             refine gives_bind (gives_any _) fun _ _ => ?_
-            unfold PlaceAt.forming
+            dsimp only
             split
-            · exact gives_bind (Q := fun a => ¬ Consumes r [a]) (gives_some (still_one fun _ e => by cases e))
-                fun _ still => gives_some fun cons => Taking.borrowed_place kids formed ordinary (h (consumes_first cons still))
-            · exact gives_bind (Q := fun a => ¬ Consumes r [a])
-                (gives_map (gives_any _) fun _ _ => still_one fun _ e => by cases e)
-                fun _ still => gives_some fun cons => Taking.borrowed_place kids formed ordinary (h (consumes_first cons still))
+            · refine gives_bind (gives_any _) fun ⟨_,_⟩ _ => ?_
+              refine gives_bind (gives_any _) fun ⟨_,_⟩ _ => ?_
+              exact gives_some fun cons => Taking.borrowed_place kids formed ordinary
+                (h (consumes_first cons (still_cons (fun _ e => by cases e) (still_one fun _ e => by cases e))))
+            ·
+              unfold PlaceAt.forming
+              split
+              · exact gives_bind (Q := fun a => ¬ Consumes r [a]) (gives_some (still_one fun _ e => by cases e))
+                  fun _ still => gives_some fun cons => Taking.borrowed_place kids formed ordinary (h (consumes_first cons still))
+              · exact gives_bind (Q := fun a => ¬ Consumes r [a])
+                  (gives_map (gives_any _) fun _ _ => still_one fun _ e => by cases e)
+                  fun _ still => gives_some fun cons => Taking.borrowed_place kids formed ordinary (h (consumes_first cons still))
       · exact gives_none
       · next p kids =>
         refine gives_bind (Q := fun x => (Consumes r x.1 → c.Way p) ∧ placeActs rd name fuel p = some x)
@@ -991,7 +1081,7 @@ theorem walks_take (names : rd.names = c.scope) (measures : rd.measure = measure
         · next s rest dropped =>
           refine gives_bind (Q := fun run => runBorrow? _ = some run) (fun _ e => e) fun run formed => ?_
           refine gives_bind (ih.run _ _ _) fun ⟨_, _⟩ inRun => ?_
-          refine gives_bind (Q := fun y => (Consumes r y.1 → c.Steps rest) ∧
+          refine gives_bind (Q := fun y => (Consumes r y.1 → c.Hit rest) ∧
             stepsActs rd name fuel steps.length rest = some y) (fun y e => ⟨ih.steps _ _ _ y e, e⟩)
             fun ⟨_, _⟩ ⟨inRest, after⟩ => ?_
           exact gives_some fun cons => Taking.ranged kids dropped formed ((consumes_split cons).imp inRun inRest)
@@ -1001,7 +1091,7 @@ theorem walks_take (names : rd.names = c.scope) (measures : rd.measure = measure
           | cons s rest =>
             dsimp only
             split
-            · refine gives_map (Q := fun y => (Consumes r y.1 → c.Steps rest) ∧ stepsActs rd name fuel 0 rest = some y)
+            · refine gives_map (Q := fun y => (Consumes r y.1 → c.Hit rest) ∧ stepsActs rd name fuel 0 rest = some y)
                 (fun y e => ⟨ih.steps _ _ _ y e, e⟩) fun ⟨as, _⟩ ⟨h, after⟩ cons => ?_
               have cons : Consumes r as := (consumes_split (xs := [_]) cons).resolve_left
                 (still_one fun _ e => by cases e)
@@ -1014,7 +1104,7 @@ theorem walks_take (names : rd.names = c.scope) (measures : rd.measure = measure
               | cons h' hs =>
                 obtain ⟨_, rfl⟩ := List.cons.inj eq
                 exact steps_referent is _ _ _ _ (List.mem_append_right _ List.mem_cons_self) after
-            · refine gives_map (Q := fun y => (Consumes r y.1 → c.Steps (s :: rest)) ∧
+            · refine gives_map (Q := fun y => (Consumes r y.1 → c.Hit (s :: rest)) ∧
                 stepsActs rd name fuel 0 (s :: rest) = some y) (fun y e => ⟨ih.steps _ _ _ y e, e⟩)
                 fun ⟨as, _⟩ ⟨h, after⟩ cons => ?_
               refine ⟨x, _, kids, h cons, fun hs u tail eq is _ => ?_⟩
@@ -1039,7 +1129,7 @@ theorem walks_take (names : rd.names = c.scope) (measures : rd.measure = measure
               split
               · rename_i one two
                 exact gives_some fun cons => (consumes_split cons).elim
-                  (fun first => (ih.atom _ _ _ one first).head kids cond.1.2 cond.2 unkeyed)
+                  (fun first => ⟨_,List.mem_cons_self,.inl ⟨_,_,_,kids,cond.1.2,cond.2,unkeyed,ih.atom _ _ _ one first⟩⟩)
                   fun later => (ih.steps _ _ _ _ two later).later
               · exact gives_none
           · split

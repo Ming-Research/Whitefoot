@@ -13,6 +13,10 @@ One fixed derivation proves a range fact and every other obligation: instances a
 - rejected: an agent proposed written instances for every obligation, as a certificate gives a loop; the owner rejected it, because a preservation proof would restate at every write instances the problem's own reads already select.
 - replaced: a separate range judgment beside ordinary entailment and an affine family was on main; the owner changed it, because a fact one of them held could not be used by another, and a range clause elsewhere in a function changed verdicts on ordinary goals.
 
+### decision operand-reads-select-range-instances
+Range instantiation counts reads reached through the operands of a row value in the problem [DER-1].
+- rejected: an agent proposed counting only reads named directly in the goal, facts or opened definitions; the owner rejected it, because a condition on a computed truth value would lose the range instance for the element that its computation reads.
+
 ### decision some-arm-facts-survive-joins
 A fact of only some inputs of a join stays a fact after it under the condition that one of those inputs was taken.
 - replaced: dropping every fact some arm lacks was on main; the owner changed it, because a loop that calls a length-preserving helper in one arm, as v2h's slot move does, needs the helper's ensures on its back edge.

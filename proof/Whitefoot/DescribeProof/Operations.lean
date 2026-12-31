@@ -1,3 +1,5 @@
+import Whitefoot.SafetyProof.MemberIntervals
+import Whitefoot.DescribeProof.MeasureBound
 import Whitefoot.DescribeProof.Transfers
 import Whitefoot.StateProof.JudgedViews
 
@@ -86,7 +88,7 @@ theorem subscript_at {c : SrcCode σ} {derives : State σ → Obligation → Boo
   rw [place, List.take_left] at h2
   have h3 : judgeSubscripts derives st pre ⟨base, front ++ .index i :: tl⟩ = [] := by
     simpa only [Option.toList_some, List.flatMap_cons, List.flatMap_nil, List.append_nil] using h2
-  unfold judgeSubscripts at h3
+  unfold judgeSubscripts judgeSubscriptsWith at h3
   have atStep : (SStep.index i, front.length) ∈ (front ++ .index i :: tl).zipIdx := by
     rw [List.mem_zipIdx_iff_getElem?]
     simp
@@ -163,6 +165,33 @@ theorem range_judged (hl : StateLaws σ) {derives : State σ → Obligation → 
         simpa [Cmp.eval] using e
       · omega
 
+/-- The two strict comparisons asked by judgeRange rule out the
+corresponding past-the-end selector at the formation cut. -/
+theorem descriptor_judged (laws : StateLaws σ) {derives : State σ → Obligation → Bool} (sound : DerivesSound σ derives)
+    {st : State σ} {a : ArrivalAt σ} {v : SValuation} (covers : CoversUnder σ st a v) (folds : StoresFold a)
+    {root i : String} {path : SPath} {z : Nat} {capture : Capture}
+    (view : DescriptorView σ st v root path i z capture)
+    (kind : capture = .segment i ∨ capture = .page i)
+    (judged : judgeRange derives st root path capture = []) : False := by
+  obtain ⟨S,w,name,u,ty,n,well,cov,content,type,typed,notInt,offset,past,read⟩ := view a covers
+  dsimp only at read
+  rcases kind with rfl | rfl
+  · obtain ⟨measure,len,base,term⟩ := read
+    rw [judgeRange, base] at judged
+    have less := FormsProof.asked_measure_bound laws sound well cov folds (op := .lt)
+      content type typed notInt offset measure (root := "the segment") (ver := "the segment's version")
+      (madeName_of (by decide)) (madeName_of (by decide)) (term.imp_left fun h => ⟨rfl,h⟩) judged
+    exact (Int.not_lt.mpr past) (by simpa [Cmp.eval] using less)
+  · obtain ⟨measure,base⟩ := read
+    rw [judgeRange, base] at judged
+    dsimp only at judged
+    split at judged
+    · have less := FormsProof.asked_measure_bound laws sound well cov folds (op := .lt)
+        content type typed notInt offset measure (root := "the page") (ver := "the page's version")
+        (madeName_of (by decide)) (madeName_of (by decide)) (.inr rfl) judged
+      exact (Int.not_lt.mpr past) (by simpa [Cmp.eval] using less)
+    · cases judged
+
 end DescribeProof
 
 open DescribeProof in
@@ -176,10 +205,10 @@ theorem acceptedOperationsDefined : AcceptedOperationsDefined := by
   have judged := accepts.states
   unfold stateRejections at judged
   simp only [List.append_eq_nil_iff] at judged
-  obtain ⟨⟨⟨⟨⟨⟨⟨rows, subscripts⟩, ranges⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := judged
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨rows, subscripts⟩, _⟩, ranges⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := judged
   rcases undefined v hv hc with ⟨rfl, site⟩ | ⟨names, past, ⟨init, last, rfl, gives⟩, apart⟩
   · rw [List.append_nil] at transfer
-    rcases site with ⟨name, r, args, ty, ws, rfl, len, holds, undefined, domain⟩ |
+    rcases site with ⟨name, r, args, ty, ws, rfl, len, holds, undefined, domain⟩ | past |
       ⟨lo, hi, parent, l, h, ends, hlo, hhi, bad⟩
     · have j : judgeRowAct (R.stateParams src) (R.derives src) (st.applyAll pre) r args = [] :=
         act_judged rows transfer rfl
@@ -197,10 +226,18 @@ theorem acceptedOperationsDefined : AcceptedOperationsDefined := by
           rw [undefined] at h
           cases h
         | occurrence inv bounds occ =>
-          have read := occurrence _ r args inv bounds occ reading
+          obtain ⟨raw, read, form⟩ := occurrence _ r args inv bounds occ reading
           obtain ⟨h1, h2, _⟩ := readOccurrence_spec read
-          exact judged_occurrence laws sound ints queries hw hc folds reading read len holds j
-            (domain occ.op occ.targs h1 h2)
+          have bad := domain raw.op raw.targs h1 h2
+          rcases form with rfl | rfl
+          · exact judged_occurrence laws sound ints queries hw hc folds reading read len holds j bad
+          · exact intervalOccurrence_domain laws ints queries hw hc folds read reading len holds sound j bad
+    · unfold PastDescriptor at past
+      split at past
+      · obtain ⟨_,_,_,_,_,i,z,_,_,_,_,_,_,view,kind⟩ := past
+        exact descriptor_judged laws sound hc folds view (kind.imp And.left And.left)
+          (act_judged ranges transfer rfl)
+      · exact past
     · obtain ⟨mode, root, path, j⟩ : ∃ mode root path,
           judgeRange (R.derives src) (st.applyAll pre) root path (.interval mode lo hi parent) = [] := by
         unfold Act.interval? at ends

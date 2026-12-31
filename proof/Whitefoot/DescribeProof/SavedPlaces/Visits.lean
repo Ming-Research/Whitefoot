@@ -1,0 +1,64 @@
+import Whitefoot.DescribeProof.HeldReferences.NumberStanding
+import Whitefoot.DescribeProof.ClauseReads.Invariants
+import Whitefoot.DescribeProof.Headers.Apart
+import Whitefoot.DescribeProof.Headers.Chain
+import Whitefoot.DescribeProof.SavedPlaces.Further
+
+/-!
+# Both edges of a loop header [STATE-5, REF-1]
+
+The input carries the places of live references. For an ordinary
+root on a further iteration the preceding visit supplies the comparison
+with the first arrival, including for the counter. The new header need
+not yet cover the arrival.
+-/
+
+namespace Kernel.DescribeProof.SavedPlaces
+
+open StateProof StateProof.Iterations Headers _root_.Kernel.DescribeProof.Formed
+
+variable {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+
+/-- At the end of a transfer the incoming references are live, and name their
+places in the input version and the store. -/
+def NamedInputs (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
+    (prior : List (Machine SourcePt)) : Prop :=
+  ∀ s act p st acts a b inputs out,
+    (p, stateAt (R.symbolic src) (R.derives src) p, acts) ∈ (R.symbolic src).transfers (R.derives src) →
+    R.stateAt src p = some st → R.Traced src s act (m :: prior) p a inputs →
+    ActsTaken (R.setting src) st acts a b inputs out →
+    ∀ v, out v → CoversUnder (R.setting src) (st.applyAll acts) b v →
+      (∃ A, HeldReferences.AliveNumbers (st.applyAll acts) v b A) ∧ PlacesNamed (st.applyAll acts) v b
+
+theorem visits {w : Witness R} {permits : HostPermits} {env : Env} {start : EntryStart} {received : start.Formed}
+    (h : StaticPremises w permits src env start received) (covered : StepStaysCovered)
+    (inputsNamed : NamedInputs R src m prior) :
+    HeaderVisits R src (HeaderPlaced (R.setting src)) (FurtherPlaced R src) m prior := by
+  refine ⟨?_, ?_⟩
+  · intro s f _ _ q p acts i st a b inputs out into state taken way v hv cover
+    have listed := RootsLive.into_listed h.reads into fun e => by cases e
+    have empty := (RootsLive.header_shape h.reads listed).2
+    obtain ⟨_, _, wf, formed, _, _, listing⟩ := RootsLive.header_formed h into state
+    have transfer := transfer_into (derives := R.derives src) listed (Or.inl ⟨i, rfl⟩)
+    have n := inputsNamed s f.readAct p st acts a b inputs out transfer state way.1 taken v hv cover
+    exact entering_placed h.laws wf formed listing empty (header_judged h into state).2.1 cover n.1 n.2
+  · intro s f _ _ q p e acts eacts i st est a b inputs out into next stateE state taken way v hv cover
+      previous earlier run unwritten ⟨u, admits, _, keeps⟩
+    have listed := RootsLive.into_listed h.reads into fun e => by cases e
+    have empty := (RootsLive.header_shape h.reads listed).2
+    obtain ⟨nexts, member, wf, formed, _, _, kept⟩ := RootsLive.header_formed h into stateE
+    have transfer := transfer_next (derives := R.derives src) next
+    have n := inputsNamed s f.readAct p st acts a b inputs out transfer state way.1 taken v hv cover
+    have state' : stateAt (R.symbolic src) (R.derives src) p = some st := state
+    rw [state'] at transfer
+    have wi := (transfer_covers (post := []) covered R src h.accepts h.reads h.laws h.sound
+      (by rw [List.append_nil]; exact transfer) state (traced_run way.1) taken).1
+    obtain ⟨a0, v0, F, _⟩ := run_from_first covered h into stateE wf formed run admits
+    have parts := headerParts_of h.laws formed
+    have rooted : ∀ x ∈ (est.applyAll eacts).known, ∀ y ∈ x.2.parameter :: x.2.params,
+        ∃ ver, (y, ver) ∈ (est.applyAll eacts).roots := fun x hx y hy => (parts.params x hx y hy).1
+    exact further_placed h.laws wf wi formed kept (member p acts st next state) empty
+      ((header_judged h into stateE).2.2 p acts st next state) cover
+      (F.next rooted keeps unwritten) n.1 n.2
+
+end Kernel.DescribeProof.SavedPlaces

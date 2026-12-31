@@ -105,7 +105,7 @@ theorem binder_start (d : RowRun C P Ty) {y : String} (binder : y ∈ d.b.atomic
 
 /-- The place of an access that is no read has an origin among entries that
 cover the location it matched for a write. -/
-private theorem access_origin (d : RowContext C P Ty) {row : List RowEntry} (x : RowAccess d.toRowRun)
+private theorem access_origin (d : RowInput C P Ty) {row : List RowEntry} (x : RowAccess d.toRowRun)
     (nonread : x.access.kind ≠ .read) {pre : List (Ev Ty)} {e : Ev Ty} {sa : SAccess Ty} (at' : x.atEvent pre e sa)
     (nonread' : sa.kind ≠ .read) {l : Loc Ty} (loc : l ∈ sa.locs)
     (under : underRow d.context.tc d.context.proves row true l = true)
@@ -135,7 +135,7 @@ private theorem access_origin (d : RowContext C P Ty) {row : List RowEntry} (x :
 
 /-- Each write of a row has an origin, but a claim of a cell's word, whose cell
 an event names by the handle it reads [SHARE-3]. -/
-theorem write_origin (d : RowContext C P Ty) (x : RowAccess d.toRowRun) (writes : x.access.writes = true)
+theorem write_origin (d : RowInput C P Ty) (x : RowAccess d.toRowRun) (writes : x.access.writes = true)
     (off : x.access.atWord = false) :
     Origin d.toRowRun x.access.place := by
   have nonread : x.access.kind ≠ .read := by
@@ -158,7 +158,7 @@ theorem write_origin (d : RowContext C P Ty) (x : RowAccess d.toRowRun) (writes 
 
 /-- The window of an end take of the row has an origin among entries that
 cover each location of the window for a write. -/
-private theorem window_origin (d : RowContext C P Ty) {row : List RowEntry} {pre post : List (Ev Ty)} {op : RPlace Ty}
+private theorem window_origin (d : RowInput C P Ty) {row : List RowEntry} {pre post : List (Ev Ty)} {op : RPlace Ty}
     {dest : String} {s : Store} {prior : List RowEvent} (events : d.node.evs = pre ++ .pop op dest :: post)
     (boundary : d.boundary pre s prior) (k : d.toRowRun.TakeAccesses pre op dest s prior)
     (under : ∀ loc ∈ resolve (d.captures pre).input op,
@@ -190,7 +190,7 @@ private theorem window_origin (d : RowContext C P Ty) {row : List RowEntry} {pre
     exact .statement y binder o proot ⟨ks, kept _ _ bound rfl⟩
 
 /-- The window of an end take of the row has an origin. -/
-theorem take_origin (d : RowContext C P Ty) {pre post : List (Ev Ty)} {op : RPlace Ty} {dest : String} {s : Store}
+theorem take_origin (d : RowInput C P Ty) {pre post : List (Ev Ty)} {op : RPlace Ty} {dest : String} {s : Store}
     {prior : List RowEvent} (events : d.node.evs = pre ++ .pop op dest :: post) (boundary : d.boundary pre s prior)
     (k : d.toRowRun.TakeAccesses pre op dest s prior) :
     Origin d.toRowRun k.window := by
@@ -245,7 +245,7 @@ private theorem placed_index {c : Ctx Ty} {st : AState Ty} {k : Nat} {e : Ev Ty}
     · exact (covers mem).elim
 
 /-- What `structuralWritesCovered` checks of an event of the row. -/
-private theorem structural_check (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty}
+private theorem structural_check (d : RowInput C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty}
     (events : d.node.evs = pre ++ e :: post) :
     (∀ k, ∀ sa ∈ evAccesses d.widths d.context (d.captures pre).input k e, sa.kind ≠ .read → ∀ p, sa.place = some p →
       d.b.structural d.R.tc p = true → ∀ l ∈ sa.locs,
@@ -278,7 +278,7 @@ private theorem structural_check (d : RowContext C P Ty) {pre post : List (Ev Ty
 
 /-- A write at an address whose type is not primitive has an origin among the
 structural entries of the row. -/
-theorem write_structural (d : RowContext C P Ty) (x : RowAccess d.toRowRun) (nonread : x.access.kind ≠ .read) {t : Ty}
+theorem write_structural (d : RowInput C P Ty) (x : RowAccess d.toRowRun) (nonread : x.access.kind ≠ .read) {t : Ty}
     (address : RowEdit.addressTy d.R.tc x.before (d.R.rootTy d.st.frames x.before) x.access.place = some t)
     (parts : d.R.tc.primitive t = false) :
     OriginIn d.toRowRun (d.b.structuralRow d.R.tc).row x.access.place := by
@@ -346,7 +346,7 @@ private theorem window_parts {d : RowRun C P Ty} {pre : List (Ev Ty)} {op : RPla
 
 /-- The window of an end take of the row has an origin among the structural
 entries of the row. -/
-theorem take_structural (d : RowContext C P Ty) {pre post : List (Ev Ty)} {op : RPlace Ty} {dest : String} {s : Store}
+theorem take_structural (d : RowInput C P Ty) {pre post : List (Ev Ty)} {op : RPlace Ty} {dest : String} {s : Store}
     {prior : List RowEvent} (events : d.node.evs = pre ++ .pop op dest :: post) (boundary : d.boundary pre s prior)
     (k : d.toRowRun.TakeAccesses pre op dest s prior) :
     OriginIn d.toRowRun (d.b.structuralRow d.R.tc).row k.window :=
@@ -516,7 +516,7 @@ end Consumed
 /-- A row consumes, besides the target of an atomic update, only parts of the
 activation's own bindings and the slots its end takes empty: a move takes from
 an own-mode binding [OWN-1]. -/
-theorem consume_origin (d : RowContext C P Ty) (x : RowAccess d.toRowRun) (kind : x.access.kind = .consume)
+theorem consume_origin (d : RowInput C P Ty) (x : RowAccess d.toRowRun) (kind : x.access.kind = .consume)
     (mark : x.access.updateTarget = false) :
     (∃ y, x.access.place.root = .binding d.f.act y) ∨
     ∃ pre op dest post s prior, d.node.evs = pre ++ .pop op dest :: post ∧ d.boundary pre s prior ∧

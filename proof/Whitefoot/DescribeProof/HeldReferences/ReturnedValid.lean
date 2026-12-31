@@ -62,30 +62,29 @@ theorem operands_back {q : Place} {g : Held} (refers : g.targets.isSome = true) 
     exact ⟨holds, fun _ _ _ mem => by cases mem⟩
   | act :: acts, st, a, c, prior, out, evals, formed, taken, some_, holds => by
     obtain ⟨one, rest⟩ := formed_cons formed
-    cases taken with
-    | cons _ _ _ _ a' _ _ _ here later =>
-      obtain ⟨_, v, batch, _, covers, _, took, _⟩ := PassedLive.taken_from later some_
-      have same : v.place = a.place := covers.2.1
-      have places := PassedLive.operand_act_place (evals act List.mem_cons_self) one took same
-      obtain ⟨there, off⟩ := operands_back refers (fun x mem => evals x (List.mem_cons_of_mem _ mem)) rest later
-        some_ holds
-      have off : ∀ root ver p, Act.write root [] .consumed ver ∈ acts → a.place root = some p → p.root ≠ q.root :=
-        fun root ver p mem at_ => off root ver p mem (by rw [places]; exact at_)
-      rcases PassedLive.argument_act_cases (evals act List.mem_cons_self) with ⟨moved, ver', rfl⟩ | ⟨quiet, keeps⟩
-      · obtain ⟨p', at_', put, _, _⟩ := PassedLive.move_taken one took same
-        have ne := emptied_apart put there refers
-        refine ⟨(get?_put_apart put (ov_overlaps_of_root ne)).symm.trans there, fun root ver p mem at_ => ?_⟩
-        rcases List.mem_cons.1 mem with eq | mem
-        · cases eq
-          cases at_'.symm.trans at_
-          exact ne
-        · exact off _ _ _ mem at_
-      · obtain rfl := (keeps st _ a a').2 took
-        refine ⟨there, fun root ver p mem at_ => ?_⟩
-        rcases List.mem_cons.1 mem with eq | mem
-        · subst eq
-          exact absurd quiet (by simp [Act.quiet])
-        · exact off _ _ _ mem at_
+    obtain ⟨a', _, first, later⟩ := FormsProof.taken_split [act] (ys := acts) taken
+    obtain ⟨v, _, _, covers, _, took⟩ := PassedLive.one_covered first (PassedLive.taken_from later some_)
+    have same : v.place = a.place := covers.2.1
+    have places := PassedLive.operand_act_place (evals act List.mem_cons_self) one took same
+    obtain ⟨there, off⟩ := operands_back refers (fun x mem => evals x (List.mem_cons_of_mem _ mem)) rest later
+      some_ holds
+    have off : ∀ root ver p, Act.write root [] .consumed ver ∈ acts → a.place root = some p → p.root ≠ q.root :=
+      fun root ver p mem at_ => off root ver p mem (by rw [places]; exact at_)
+    rcases PassedLive.argument_act_cases (evals act List.mem_cons_self) with ⟨moved, ver', rfl⟩ | ⟨quiet, keeps⟩
+    · obtain ⟨p', at_', put, _, _⟩ := PassedLive.move_taken one took same
+      have ne := emptied_apart put there refers
+      refine ⟨(get?_put_apart put (ov_overlaps_of_root ne)).symm.trans there, fun root ver p mem at_ => ?_⟩
+      rcases List.mem_cons.1 mem with eq | mem
+      · cases eq
+        cases at_'.symm.trans at_
+        exact ne
+      · exact off _ _ _ mem at_
+    · obtain rfl := (keeps st _ a a').2 took
+      refine ⟨there, fun root ver p mem at_ => ?_⟩
+      rcases List.mem_cons.1 mem with eq | mem
+      · subst eq
+        exact absurd quiet (by simp [Act.quiet])
+      · exact off _ _ _ mem at_
 
 /-- A reference a root holds after an evaluation is valid there where it was
 valid before, and the moves spare it. -/
@@ -398,7 +397,7 @@ theorem call_recorded (h : DescribePremises w permits src env start received)
       a.history = R.history src made.trace ∧ a2.history = R.history src last.trace ∧
         Recorded pre act a made last := by
   obtain ⟨now, prior, made, earlier, g, strand, store, events, c, atEnd, params, within, row, rfl, rfl, ends, _,
-    leaves⟩ := ended
+    leaves, _⟩ := ended
   have sub := (List.suffix_cons now prior).trans within
   have reach := newest_reached (execution_suffix ms made earlier ex (row.before.trans sub))
   have reached := (h.runsAt free reach).owned.1
