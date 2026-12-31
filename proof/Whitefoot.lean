@@ -1919,6 +1919,7 @@ public import Whitefoot.SafetyProof.LaunchHomes
 public import Whitefoot.SafetyProof.FirstHomes
 public import Whitefoot.SafetyProof.FirstOperands
 public import Whitefoot.SafetyProof.FirstStops
+public import Whitefoot.SafetyProof.OperandStops
 public import Whitefoot.SafetyProof.LaunchBinder
 public import Whitefoot.SafetyProof.LaunchTurn
 public import Whitefoot.SafetyProof.MemberFirstRow
