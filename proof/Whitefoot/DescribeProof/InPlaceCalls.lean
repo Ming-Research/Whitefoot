@@ -5,6 +5,7 @@ public import Whitefoot.DescribeProof.EntryArrivals
 public import Whitefoot.DescribeProof.CallPoints
 public import Whitefoot.DescribeProof.ClauseReads.Invariants
 public import Whitefoot.DescribeProof.ExitReads
+public import Whitefoot.DescribeProof.PointEdges
 public import Whitefoot.StateProof.CallWrites.Roots
 
 /-!

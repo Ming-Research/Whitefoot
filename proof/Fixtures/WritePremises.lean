@@ -294,20 +294,59 @@ open ComparedCalls (realization)
 
 def names : ViewMap := { name := fun _ => "main", node := fun _ j => j }
 
-theorem agree : RunsAgree names (fun _ => some (0, 0)) (realization true 0 1) (realization true 0 1).val :=
-  And.intro (fun _ _ _ h => by cases h; rfl) (And.intro (fun _ _ _ _ => ⟨0, 0, rfl⟩) fun _ _ => rfl)
+theorem agree : RunsAgree (Ty := FTy) names { node := fun _ => some (0, 0) } (realization true 0 1) (realization true 0 1).val :=
+  ⟨(fun _ _ _ h => by cases h; rfl), fun _ _ _ _ => ⟨0, 0, rfl⟩, fun _ _ => rfl,
+    (fun _ _ h => by cases h), fun _ _ h => by cases h⟩
 
 /-- Another node for the point. -/
-theorem other_node : ¬ RunsAgree names (fun _ => some (0, 1)) (realization true 0 1) (realization true 0 1).val := by
+theorem other_node : ¬ RunsAgree (Ty := FTy) names { node := fun _ => some (0, 1) } (realization true 0 1) (realization true 0 1).val := by
   intro h
-  have same : some ("main", 0) = some ("main", 1) := h.1 0 0 1 rfl
+  have same : some ("main", 0) = some ("main", 1) := h.site 0 0 1 rfl
   cases same
 
 /-- Another value for a position. -/
-theorem other_value : ¬ RunsAgree names (fun _ => some (0, 0)) (realization true 0 1) (realization true 2 1).val := by
+theorem other_value : ¬ RunsAgree (Ty := FTy) names { node := fun _ => some (0, 0) } (realization true 0 1) (realization true 2 1).val := by
   intro h
-  have same := congrFun (h.2.2 (ComparedCalls.machine (.owned .unit)) ComparedCalls.frame) (symIx "i")
+  have same := congrFun (h.values (ComparedCalls.machine (.owned .unit)) ComparedCalls.frame) (symIx "i")
   exact absurd same (by decide +kernel)
+
+/-- A supplied point at the entry of the same definition in both views. -/
+private def library : Realization FTy Nat :=
+  { realization true 0 1 with
+    site := fun _ => none
+    supplied := fun _ => some "append"
+    entry := fun _ => some 0 }
+
+private def linkedNames : ViewMap :=
+  { names with name := fun i => if i = 1 then "append" else "main" }
+
+private def linked (fn : Nat) (entry : Bool) : NodeMap Nat FTy :=
+  { node := fun _ => none, supplied := fun p => some ⟨fn, 0, entry && p == 0, none⟩ }
+
+theorem linked_agree : RunsAgree linkedNames (linked 1 true) library library.val := by
+  refine ⟨(fun _ _ _ h => by cases h), (fun _ _ _ h => by cases h), fun _ _ => rfl, ?_,
+    fun _ _ _ => ⟨_, rfl⟩⟩
+  intro p a found
+  cases found
+  refine ⟨rfl, rfl, ?_⟩
+  change (true && p == 0) = true ↔ some 0 = some p
+  simp only [Bool.true_and, beq_iff_eq, Option.some.injEq]
+  exact eq_comm
+
+theorem wrong_function : ¬ RunsAgree linkedNames (linked 0 true) library library.val := by
+  intro h
+  have wrong : some "append" = some "main" := (h.supplied 0 ⟨0, 0, true, none⟩ rfl).2.1
+  exact absurd wrong (by decide +kernel)
+
+theorem continuation : ¬ RunsAgree linkedNames (linked 1 false) library library.val := by
+  intro h
+  have wrong : false = true := (h.supplied 0 ⟨1, 0, false, none⟩ rfl).2.2.mpr rfl
+  cases wrong
+
+theorem missing_point : ¬ RunsAgree (Ty := FTy) linkedNames { node := fun _ => none } library library.val := by
+  intro h
+  obtain ⟨_, found⟩ := h.marked 0 "append" rfl
+  cases found
 
 end Runs
 

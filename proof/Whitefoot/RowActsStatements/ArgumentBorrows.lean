@@ -3,6 +3,7 @@ module
 public import Whitefoot.ArgumentCuts
 public import Whitefoot.DescribeProof.Forms.ArgumentPrefix
 public import Whitefoot.DescribeProof.RowCalls
+public import Whitefoot.DescribeStatements.Premises
 
 /-!
 # Earlier direct borrows when a later argument stops (#2231)

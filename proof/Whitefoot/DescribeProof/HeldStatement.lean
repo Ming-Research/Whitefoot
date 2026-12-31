@@ -39,7 +39,7 @@ theorem ResultName.unnamed {σ : StateSetting} {src : Source} {prm : RowParams} 
   have off : ∀ y : String, y.toList[1]? ≠ some 'r' → y ≠ "#" ++ w := fun y ne e => ne (by
     rw [e, chars]
     rfl)
-  rcases known with ⟨n, q, rfl⟩ | bind | ⟨y, rfl⟩ | ⟨v, hv, q, rfl⟩
+  rcases known with ⟨n, q, rfl⟩ | bind | ⟨y, _, rfl⟩ | ⟨v, hv, q, rfl⟩
   · refine word (off _ ?_)
     rw [held_chars]
     simp

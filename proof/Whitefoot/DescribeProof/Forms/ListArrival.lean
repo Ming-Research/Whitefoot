@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.Forms.ResultOrigin
 public import Whitefoot.DescribeProof.Forms.ListRows
+public import Whitefoot.DescribeProof.Forms.ListStages
 
 /-!
 # The phase naming a returned value (#2122)

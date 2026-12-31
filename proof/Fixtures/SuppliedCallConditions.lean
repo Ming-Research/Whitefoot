@@ -285,7 +285,7 @@ open StateProof.ComparedCalls (chosen comparedApart_of_apart)
 
 /-- All fields of `CallViewsAgree` that a declaration and a boundary have, with
 the kind of each parameter. -/
-def declarationAgrees (p : Prog) (sig : EntrySig p.setting) (b : Boundary Ty RelClause) : Bool :=
+def windowDeclaration (p : Prog) (sig : EntrySig p.setting) (b : Boundary Ty RelClause) : Bool :=
   decide (∀ a ∈ b.params, (a.mode == .rangeRef) = (sig.ranges.lookup a.name).isSome) &&
     decide (sig.params.map (·.1) = b.params.map (·.name)) &&
     decide (∀ q ∈ sig.params, ∀ a ∈ b.params, q.1 = a.name → q.2.2 = (a.mode != .owned)) &&
@@ -323,16 +323,16 @@ private theorem entries_at {α : Type} {f : α → Option (List String)} {xs : L
         simp only [List.filterMap_cons, List.filter_cons, hit, List.map_cons, tokens, later, ↓reduceIte,
           Bool.false_eq_true]
 
-theorem declarationAgrees_sound {p : Prog} {sig : EntrySig p.setting} {b : Boundary Ty RelClause}
-    (h : declarationAgrees p sig b = true) :
+theorem windowDeclaration_sound {p : Prog} {sig : EntrySig p.setting} {b : Boundary Ty RelClause}
+    (h : windowDeclaration p sig b = true) :
     CallViewsAgree sig.fn sig MT.owned b ∧
       ∀ a ∈ b.params, (a.mode == .rangeRef) = (sig.ranges.lookup a.name).isSome := by
-  simp only [declarationAgrees, Bool.and_eq_true, decide_eq_true_eq] at h
+  simp only [windowDeclaration, Bool.and_eq_true, decide_eq_true_eq] at h
   obtain ⟨⟨⟨⟨⟨⟨⟨ranges, names⟩, modes⟩, types⟩, reads⟩, writes⟩, regions⟩, clauses⟩ := h
   refine ⟨⟨names, modes, types, fun x => ?_, writes, regions, clauses⟩, ranges⟩
   exact entries_at reads x
 
-private def callerView (p : Prog) : Realization Ty Nat where
+def callerView (p : Prog) : Realization Ty Nat where
   site _ := some ("main", 0)
   entry _ := none
   states _ _ := LinkedRegions.view p.input
@@ -341,32 +341,32 @@ private def callerView (p : Prog) : Realization Ty Nat where
   okTag := 0
   errTag := 1
 
-private def judged (r : Realization Ty Nat) (m : Machine Nat) (site : CallSite) (b : Boundary Ty RelClause)
+def judged (r : Realization Ty Nat) (m : Machine Nat) (site : CallSite) (b : Boundary Ty RelClause)
     (args : List (String × Held)) : Bool :=
   pairsApart false r m site b && aroundHolds r m site b && belowHolds r m site b && positionsHold r m site b args
 
 private def regionCheck (p : Prog) (sig : EntrySig p.setting) (b : Boundary Ty RelClause) : Bool :=
   sig.params.all fun (x, _, ref) => !ref ||
     (decide (∃ a ∈ b.params, a.name = x ∧ a.type = slots1) &&
-      LinkedRegions.checks p.input b (formalReads p.setting sig x))
+      LinkedRegions.checks p.input 1 b (formalReads p.setting sig x))
 
 private theorem regions_of_check {p : Prog} {sig : EntrySig p.setting} {b : Boundary Ty RelClause}
-    (decl : declarationAgrees p sig b = true) (regions : regionCheck p sig b = true) :
+    (decl : windowDeclaration p sig b = true) (regions : regionCheck p sig b = true) :
     SuppliedRegions sig MT.owned b ((callerView p).states "main" 0) := by
-  obtain ⟨views, modes⟩ := declarationAgrees_sound decl
+  obtain ⟨views, modes⟩ := windowDeclaration_sound decl
   refine ⟨views, modes, ?_⟩
   intro x ty mem
   have ok := List.all_eq_true.mp regions (x, ty, true) mem
   simp only [Bool.not_true, Bool.false_or, Bool.and_eq_true, decide_eq_true_eq] at ok
   obtain ⟨a, ha, name, same⟩ := ok.1
-  refine ⟨slots1, ⟨a, ha, name, same⟩, ?_, LinkedRegions.listed p.input ok.2⟩
+  refine ⟨slots1, ⟨a, ha, name, same⟩, ?_, LinkedRegions.listed p.input 1 ⟨rfl, rfl, fun _ => rfl⟩ ok.2⟩
   rw [← same]
   exact views.types (x, ty, true) mem a ha name.symm
 
 private theorem entry_of_judgment {p : Prog} {sig : EntrySig p.setting} {b : Boundary Ty RelClause}
     {m : Machine Nat} {site : CallSite} {args : List (String × Held)} {s : Store}
     {roots : List (RootEntry p.setting.toRelSetting)}
-    (decl : declarationAgrees p sig b = true) (regions : regionCheck p sig b = true)
+    (decl : windowDeclaration p sig b = true) (regions : regionCheck p sig b = true)
     (ok : judged (callerView p) m site b args = true)
     (paths : (comparisonParts p.setting sig s roots).any (chosen (callerView p) m frame "main" 0 site b) = true) :
     SuppliedRegions sig MT.owned b ((callerView p).states "main" 0) ∧ comparedApart p.setting sig s roots = true :=
@@ -380,7 +380,7 @@ private def certify (p : Prog) (sig : EntrySig p.setting) (b : Boundary Ty RelCl
     (roots : List (RootEntry p.setting.toRelSetting)) :
     Option (PLift (SuppliedRegions sig MT.owned b ((callerView p).states "main" 0) ∧
       comparedApart p.setting sig s roots = true)) :=
-  if hd : declarationAgrees p sig b = true then
+  if hd : windowDeclaration p sig b = true then
     if hr : regionCheck p sig b = true then
       if hj : judged (callerView p) m site b args = true then
         if hc : (comparisonParts p.setting sig s roots).any (chosen (callerView p) m frame "main" 0 site b) = true then
@@ -419,7 +419,7 @@ private def linkedComparison (p : Prog) (idx : Nat) (site : CallSite) : Option (
   guard (regionCheck p sig b)
   let proof := certify p sig b input site args a.entry roots
   guard (proof.isSome == judged (callerView p) input site b args)
-  return (declarationAgrees p sig b, judged (callerView p) input site b args,
+  return (windowDeclaration p sig b, judged (callerView p) input site b args,
     chosen (callerView p) input frame "main" 0 site b parts, comparedApart p.setting sig a.entry roots)
 
 #guard linkedComparison (placing 1) 1

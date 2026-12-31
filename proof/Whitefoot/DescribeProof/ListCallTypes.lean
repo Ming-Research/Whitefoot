@@ -109,7 +109,7 @@ theorem stage_scope {pt : SourcePt} {pi : PosInfo} {es : List Tree} {i : Nat} {s
       exact List.mem_of_getElem? item
     have clean := kid plain.stmt (List.mem_filter.1 inside).1
     have held := (partMove_plain plain.scope (single clean) moves).2.1
-    exact (heldNames held pt.pos).append plain.scope
+    exact (SourceNames.heldNames held pt.pos).append plain.scope
 
 /-- At the stage that evaluates the item, the machine and the symbolic
 edge read the same expression under the same names. The earlier stage

@@ -302,7 +302,7 @@ theorem value_dispatched
     root := by rw [store]; exact Store.root?_setRoot_self _ _ _
     own, now
     typed := typed1
-    valid := valid_of_trace history past f.readAct _ }
+    valid := (valid_of_trace history past f.readAct _).1 }
   -- They read the payloads there.
   obtain ⟨last, takenX, aside2, values⟩ := aside_parts row.atReads (full _ _ _ rfl) (zs.map part) along1 edgeD.before asideB
     fun y mem => by

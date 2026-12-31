@@ -225,14 +225,6 @@ theorem expr_takes
 
 /-! ## A binding of an expression's value -/
 
-/-- A root that stands for no referent is the activation's binding of its
-name. -/
-theorem reading_place {root : String} (own : referentBinding root = none) :
-    (R.reading src m prior s f).place root = some (Place.binding f.readAct root) := by
-  show placesAt _ _ _ _ root = _
-  unfold placesAt
-  rw [own]
-
 /-- An ordinary binding retains its frame placement, even when the
 walk starts at a call continuation. Only referents can be redirected. -/
 theorem declares {done : List (Act (R.setting src))} {origin : Option (ArrivalAt (R.setting src))}

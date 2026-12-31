@@ -137,9 +137,8 @@ theorem operation_store (h : DescribePremises w permits src env start received)
   have ended : ∀ x ∈ goneNames S d [] roots,
       ∀ y ∈ ((S.applyAll first).applyAll (roots.map Act.leave)).roots, y.1 ≠ x := by
     intro x mem
-    rw [← State.applyAll_append]
     have off := (mem_gone.mp mem).2
-    rw [going.acts] at off
+    rw [going_state going] at off
     exact off
   refine (end_same (extra := []) (gone := roots) beside (fun _ mem => by cases mem) going.left.apart ended places).trans (sameOn_fewer same ?_)
   have mine : g.readAct.1 = s := by rw [here.own]; exact ready_own (h.runsAt free reach).toLandsAt row.ready
@@ -217,7 +216,9 @@ theorem operation_walk (h : DescribePremises w permits src env start received)
   obtain ⟨point, saved⟩ := operation_store h free ex ready arrives row here kept going fromRow
   obtain ⟨present, U, state, fewer⟩ := operation_next h.accepts h.reads known here.mem live source
     (dst.symm.trans point.symm) called at_ split whole
-  have moment := operation_moment h free ex ready arrives row going caller state (by rw [going.acts]; exact fewer)
+  have moment := operation_moment h free ex ready arrives row going caller state (by
+    rw [going_state going, ← State.applyAll_append]
+    exact fewer)
   have reach := newest_reached (execution_suffix _ made earlier ex (row.before.trans (List.suffix_cons _ _)))
   obtain ⟨places, holds, leaves⟩ := operation_cleanup h free reach here kept row.row going fromRow present
   refine finish_walk h.laws split whole going.along.taken same wf formal follow moment ?_ holds (saved places) empty

@@ -107,9 +107,9 @@ def wholeRegions (p : Prog) (sig : EntrySig p.setting) (b : Boundary Ty RelClaus
   sig.params.all fun (x, _, ref) => !ref ||
     (decide (∃ a ∈ b.params, a.name = x) && wholeRow b (formalReads p.setting sig x))
 
-theorem regions_of (views : declarationAgrees p sig b = true) (regions : wholeRegions p sig b = true) :
+theorem regions_of (views : windowDeclaration p sig b = true) (regions : wholeRegions p sig b = true) :
     SuppliedRegions sig MT.owned b (wholePlaces p.input) := by
-  obtain ⟨views, modes⟩ := declarationAgrees_sound views
+  obtain ⟨views, modes⟩ := windowDeclaration_sound views
   refine ⟨views, modes, ?_⟩
   intro x ty mem
   have ok := List.all_eq_true.mp regions (x, ty, true) mem
@@ -355,7 +355,7 @@ private def certify (p : Prog) (sig : EntrySig p.setting) (b : Boundary Ty RelCl
     Option (PLift (RowRead p sig b m f site args params)) :=
   if values : HostValuesAgree params args then
     if captured : capturesHeld p sig m.store params = true then
-      if views : declarationAgrees p sig b = true then
+      if views : windowDeclaration p sig b = true then
         if regions : wholeRegions p sig b = true then
           if h : noPositions p sig = true ∧ b.contractReads.isEmpty = true ∧ b.row.all (·.steps.isEmpty) = true ∧
               sig.params.all (fun q => (sig.ranges.lookup q.1).isNone) = true ∧ site.args.all someArgument = true ∧

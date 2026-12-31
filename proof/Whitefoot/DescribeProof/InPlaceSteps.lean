@@ -55,7 +55,7 @@ theorem stood_after_call (reads : ReadsTrace (R.setting src) (R.history src))
   cases named.symm.trans named'
   cases read.symm.trans read'
   cases item.symm.trans item'
-  refine ⟨?_, ?_, fun root _ => ?_⟩
+  refine ⟨?_, ?_, fun root _ => ?_, fun root _ => ?_⟩
   · rw [shape, walk k [], List.nil_append]
   · rw [shape]
     obtain ⟨fin, ran, passes⟩ := ends_expr (P := SourcePt) (r := strand.reach)
@@ -70,6 +70,8 @@ theorem stood_after_call (reads : ReadsTrace (R.setting src) (R.history src))
       contradiction
   · rw [afterRow_events]
     exact (reads _ (.binding f.readAct root.1)).1
+  · rw [afterRow_events]
+    exact (reads _ (.binding f.readAct (entryName root.1))).1
 
 /-- Both outcomes of a test use the actual result in the continuation. -/
 theorem after_test (edge : EdgeFrom R src m prior s f st a inputs)
