@@ -113,16 +113,22 @@ theorem independent (running : p.ended = none) :
     change d ∈ stepEvents m q at hd
     simp [F.silent] at hd
 
-theorem diamond (running : p.ended = none) :
+/-- The two steps in either order, with their whole labels. -/
+theorem exchange (running : p.ended = none) :
     ∃ r t, stepAt c env.unordered p b = some r ∧ stepAt c env.unordered q a = some t ∧
-      stepEvents p r = [] ∧ EventsAlike (stepEvents q t) (stepEvents m p) ∧ Machine.Alike r t := by
+      (stepLabelOf p r b).Alike (stepLabelOf m q b) ∧ (stepLabelOf q t a).Alike (stepLabelOf m p a) ∧
+      Machine.Alike r t := by
   have host : ∀ i, i < ((stepEvents m p).filter Event.host).length +
       ((stepEvents m q).filter Event.host).length → terminatesBy env (m.hostDone + i) = false := by
     intro i lt
     simp only [F.silent, List.filter_nil, List.length_nil, Nat.add_zero] at lt
     exact IndependentReads.hostOpen F.reach F.left F.live lt
-  obtain ⟨r, t, R, T, one, two, al⟩ := stepsExchangeDiamond C P c env m p q a b
-    F.reach F.left F.right host (F.independent running)
+  exact stepsExchangeDiamond C P c env m p q a b F.reach F.left F.right host (F.independent running)
+
+theorem diamond (running : p.ended = none) :
+    ∃ r t, stepAt c env.unordered p b = some r ∧ stepAt c env.unordered q a = some t ∧
+      stepEvents p r = [] ∧ EventsAlike (stepEvents q t) (stepEvents m p) ∧ Machine.Alike r t := by
+  obtain ⟨r, t, R, T, one, two, al⟩ := F.exchange running
   refine ⟨r, t, R, T, ?_, two.2.1, al⟩
   have h : EventsAlike (stepEvents p r) (stepEvents m q) := one.2.1
   simpa [F.silent] using h.1

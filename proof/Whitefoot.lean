@@ -639,6 +639,8 @@ public import Whitefoot.ConcurrencyProof.MemberRowControl
 public import Whitefoot.ConcurrencyProof.ReplayOwed
 public import Whitefoot.ConcurrencyProof.ObjectBirths
 public import Whitefoot.ConcurrencyProof.ReplayAdvance
+public import Whitefoot.ConcurrencyProof.SoloAgreement
+public import Whitefoot.ConcurrencyProof.BirthAgreement
 public import Whitefoot.ConcurrencyProof.SoloHeld
 public import Whitefoot.ConcurrencyProof.ReplayCleanup
 public import Whitefoot.ConcurrencyProof.ReplayRelease

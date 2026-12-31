@@ -416,10 +416,9 @@ theorem begun_exist (step : stepAt c env m src = some m')
   ((begins step).made act b).imp id fun d => ⟨d, fun al => absurd al b.fresh⟩
 
 /-- So the step compares each of them. -/
-theorem born_compared (reach : Reaches c env (Machine.start c) m) (step : stepAt c env m src = some m')
+theorem born_compared (inv : Inv m) (step : stepAt c env m src = some m')
     (b : Born (m.originOf src.concerns) (m.counts (m.originOf src.concerns))
       (m'.counts (m.originOf src.concerns)) act) : act ∈ m.stepActs m' src.concerns := by
-  have inv := inv_reaches reach (inv_start c)
   rcases begun_exist step b with yes | gone
   · have no : act ∉ m.store.acts := fun h => b.fresh (inv.acts act h)
     unfold Machine.stepActs
@@ -461,14 +460,17 @@ theorem compared_of_drops (d : Drops m s act) (off : stays m' s act = false) : a
     rw [off]
     exact List.mem_singleton.mpr rfl
 
-theorem stepActs_sub {env' : Env} (reachM : Reaches c env (Machine.start c) m)
-    (reachN : Reaches c env' (Machine.start c) n) (stepM : stepAt c env m src = some m')
+/-- Neither machine need be one an execution reaches: the first keeps the
+invariant of a step, and the strand's frames run in activations that exist
+after the second step. -/
+theorem stepActs_among {env' : Env} (inv : Inv m)
+    (there : ∀ y, n'.strand? src.concerns = some y → ∀ g ∈ y.frames, g.act ∈ n'.store.acts)
+    (stepM : stepAt c env m src = some m')
     (stepN : stepAt c env' n src = some n') (strand : n.strand? src.concerns = m.strand? src.concerns)
     (counts : n.counts (m.originOf src.concerns) = m.counts (m.originOf src.concerns))
     (strand' : (n'.strand? src.concerns).map (·.frames) = (m'.strand? src.concerns).map (·.frames))
     (counts' : n'.counts (m.originOf src.concerns) = m'.counts (m.originOf src.concerns))
     (ended' : n'.ended = m'.ended) : ∀ act ∈ n.stepActs n' src.concerns, act ∈ m.stepActs m' src.concerns := by
-  have reachN' : Reaches c env' (Machine.start c) n' := reachN.tail stepN
   have origin : n.originOf src.concerns = m.originOf src.concerns := by
     unfold Machine.originOf
     rw [strand]
@@ -478,7 +480,7 @@ theorem stepActs_sub {env' : Env} (reachM : Reaches c env (Machine.start c) m)
     rw [hs, Option.map_some] at strand'
     obtain ⟨y, hy, frames⟩ := Option.map_eq_some_iff.mp strand'
     have hg : g ∈ y.frames := by rwa [frames]
-    exact stays_iff.mpr ⟨ended'.trans going, e ▸ StrandOrigins.frameLive reachN' hy hg, y, hy, g, hg, e⟩
+    exact stays_iff.mpr ⟨ended'.trans going, e ▸ there y hy g hg, y, hy, g, hg, e⟩
   intro act h
   unfold Machine.stepActs at h
   rcases List.mem_append.mp h with h | h
@@ -495,7 +497,7 @@ theorem stepActs_sub {env' : Env} (reachM : Reaches c env (Machine.start c) m)
         Classical.byContradiction fun no => diff ⟨fun h => absurd h hn, fun h => absurd h no⟩
       have b := ((begins stepN).new act hn').resolve_left hn
       rw [origin, counts, counts'] at b
-      exact born_compared reachM stepM b
+      exact born_compared inv stepM b
   · unfold Machine.stepActs
     refine List.mem_append_right _ ?_
     rw [strand] at h
@@ -522,6 +524,16 @@ theorem stepActs_sub {env' : Env} (reachM : Reaches c env (Machine.start c) m)
               rw [ite_eq_right fun yes => no (live yes)]
               exact h
         | _ => exact h
+
+theorem stepActs_sub {env' : Env} (reachM : Reaches c env (Machine.start c) m)
+    (reachN : Reaches c env' (Machine.start c) n) (stepM : stepAt c env m src = some m')
+    (stepN : stepAt c env' n src = some n') (strand : n.strand? src.concerns = m.strand? src.concerns)
+    (counts : n.counts (m.originOf src.concerns) = m.counts (m.originOf src.concerns))
+    (strand' : (n'.strand? src.concerns).map (·.frames) = (m'.strand? src.concerns).map (·.frames))
+    (counts' : n'.counts (m.originOf src.concerns) = m'.counts (m.originOf src.concerns))
+    (ended' : n'.ended = m'.ended) : ∀ act ∈ n.stepActs n' src.concerns, act ∈ m.stepActs m' src.concerns :=
+  stepActs_among (inv_reaches reachM (inv_start c))
+    (fun _ hy _ hg => StrandOrigins.frameLive (reachN.tail stepN) hy hg) stepM stepN strand counts strand' counts' ended'
 
 /-- Two machines that agree on what a step reads compare the same activations
 over it. -/
