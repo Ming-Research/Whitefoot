@@ -1831,10 +1831,11 @@ theorem run_complete (A : List Atom) (ch : TheoryChoice) (sol : Sol) (eqs : List
     obtain ⟨t', ht'⟩ := hc t (by rw [← eval_on hl.1 ht]; exact hz v hv)
     exact ⟨t', fun a ha => (ht a ha).trans (ht' a ha).symm⟩
 
-theorem init_inv (A : List Atom) : Inv A ⟨[], freshAbove A⟩ := by
-  refine ⟨by intro t ht; simp at ht, fun a ha => lt_freshAbove ha, ?_⟩
+/-- A run starts from no equality solved, with its parameters above `A`. -/
+theorem fresh_inv {A : List Atom} {n : Atom} (h : ∀ a ∈ A, a < n) : Inv A ⟨[], n⟩ := by
+  refine ⟨by intro t ht; simp at ht, h, ?_⟩
   intro a ha u hu
-  have hl : (⟨[], freshAbove A⟩ : Sol).lookup a = Affine.var a := rfl
+  have hl : (⟨[], n⟩ : Sol).lookup a = Affine.var a := rfl
   rw [hl] at hu
   simp only [Affine.var, List.mem_singleton] at hu
   rw [hu]
@@ -1842,6 +1843,8 @@ theorem init_inv (A : List Atom) : Inv A ⟨[], freshAbove A⟩ := by
   have h := htt a ha
   rw [vals_init, vals_init] at h
   exact h
+
+theorem init_inv (A : List Atom) : Inv A ⟨[], freshAbove A⟩ := fresh_inv fun _ ha => lt_freshAbove ha
 
 /-- Two vectors that give the atoms of `A` the same values agree on every
 parameter the solution writes them over. -/

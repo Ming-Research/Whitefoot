@@ -755,7 +755,7 @@ private theorem step_hosts (at' : w.At m) (h : R.StepFrom m w.call.strand st m')
     have res : R.result m st f = .ok store evs (.host name args true d ws p) := made.row
     obtain ⟨above, g, shape, act, point, _, _⟩ := at'.parts found
     rw [made.frames] at shape
-    obtain ⟨fn, j, b, node, a, out, here⟩ := SharesKept.at_of reach run res
+    obtain ⟨fn, j, b, node, a, out, here⟩ := SharesKept.at_of_outside reach run res
     exact host_allowed (SharesKept.contextOf reach h.2.2.2.2.2.1 run made.frames res here) w made.frames
       ⟨shape, act, point⟩ at'.body at'.live.1 rfl
 
@@ -1293,7 +1293,7 @@ private theorem own_spares (at' : w.At m) (h : R.StepFrom m w.call.strand st m')
         (HostCalls.supplied_at reach.1 run going res)
       by_cases calls : ∃ name args waits d ws next, ctl = .host name args waits d ws next
       · obtain ⟨name, args, waits, d, ws, next, rfl⟩ := calls
-        obtain ⟨fn, j, b, node, a, out, here⟩ := SharesKept.at_of reach run res
+        obtain ⟨fn, j, b, node, a, out, here⟩ := SharesKept.at_of_outside reach run res
         obtain ⟨above', g', shape', act', point, _, _⟩ := at'.parts found
         rw [stack] at shape'
         have allowed := host_allowed (SharesKept.contextOf reach h.2.2.2.2.2.1 run stack res here) w stack
