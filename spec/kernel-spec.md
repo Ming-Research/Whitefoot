@@ -830,11 +830,6 @@ A type's element type is the type its Parts cell names as elements, and a cell i
 | Release does work | `handle` | Its release does work: its action ends the handle [EXEC-2], and the walk never enters the object the handle names. |
 | Release does work | `by bound` | Its release does work unless its bound grants copy [FN-2]. |
 | Release does work | `-` | The column does not apply, as for Copy. |
-| Changes by itself | `yes` | A host function given the value observes a value that the host changes with no write by the program, so an atomic statement's guard reaches none [SHARE-2]. |
-| Changes by itself | `no` | Nothing but a write by the program changes what a value of the type names. |
-| Changes by itself | `by host table` | The `yes` or `no` that the table of the host module declaring the type gives it [PRE-2], and `no` for a type no such table names; the cell holds that value. |
-| Changes by itself | `by argument` | Its argument's, in each instance. |
-| Changes by itself | `-` | The column does not apply, as for Copy. |
 | Settles once | `yes` | The state of a shared object of the type changes at most once, and only by a function of the host module that declares the type, so an atomic statement may name the object beside another [SHARE-2]. |
 | Settles once | `no` | Nothing bounds how often such a state changes. |
 | Settles once | `by host table` | The `yes` or `no` that the table of the host module declaring the type gives it [PRE-2], and `no` for a type no such table names; the cell holds that value. |
@@ -857,38 +852,38 @@ A type's element type is the type its Parts cell names as elements, and a cell i
 | Reference origin | `range` | A range step over a place of the type forms a contiguous range reference `&[T]` [REF-4]. |
 | Reference origin | `run` | A range step over a place of the type forms a run reference `&Run<T>`, which may cross page boundaries [REF-4]. |
 
-| Type form | Parts | Copy | Drop | `==` | Placement | Storage | Subscript (slot map injective; contiguous) | Measures | Release does work | Changes by itself | Settles once | Shared access (shared handle; one-word cell; host handle) | Layout ceiling | Reference origin |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `i8`, `u8` | none | yes | yes | yes | any | inline | none | none | no | no | no | none | (1, 1) | none |
-| `i16`, `u16` | none | yes | yes | yes | any | inline | none | none | no | no | no | none | (2, 2) | none |
-| `i32`, `u32` | none | yes | yes | yes | any | inline | none | none | no | no | no | none | (4, 4) | none |
-| `i64`, `u64` | none | yes | yes | yes | any | inline | none | none | no | no | no | none | (8, 8) | none |
-| `f32` | none | yes | yes | no | any | inline | none | none | no | no | no | none | (4, 4) | none |
-| `f64` | none | yes | yes | no | any | inline | none | none | no | no | no | none | (8, 8) | none |
-| `unit` | none | yes | yes | yes | any | inline | none | none | no | no | no | none | (1, 1) | none |
-| a struct that is not opaque | fields owned | by parts | by parts | by parts | any | inline | none | none | parts | no | no | none | fields in sequence | none |
-| an enum | payload fields owned | by parts | by parts | by parts | any | inline | none | none | parts | no | no | none | tag then payloads | none |
-| an opaque struct with fields that no row names | fields owned | by parts | by parts | by parts | any but const item | inline | none | none | parts | by host table | by host table | none | fields in sequence | none |
-| a fieldless opaque struct that no row names | none | by parts | by parts | by parts | any but const item | inline | none | none | no | by host table | by host table | none | (32, 16) | none |
-| `Array<T, N>` | elements owned | by parts | by parts | by parts | any | inline | offset; injective; contiguous | len constant | parts | no | no | none | elements repeated | range |
-| `Array<T>` | elements owned | no | by parts | no | cell content | in a cell; static at capacity 0 | offset; injective; contiguous | len exact | parts | no | no | none | (16, 8) | range |
-| `Slots<T, N>` | elements owned | by parts | by parts | no | any but const item | inline | offset; injective; contiguous | len exact; cap constant | parts | no | no | none | elements repeated, then a word | range |
-| `Slots<T>` | elements owned | by parts | by parts | no | cell content | in a cell; static at capacity 0 | offset; injective; contiguous | len exact; cap exact | parts | no | no | none | (24, 8) | range |
-| `Ring<T, N>` | elements owned | by parts | by parts | no | any but const item | inline | offset; injective | len exact; cap constant; head bounded | parts | no | no | none | elements repeated, then two words | none |
-| `Ring<T>` | elements owned | by parts | by parts | no | cell content | in a cell; static at capacity 0 | offset; injective | len exact; cap exact; head bounded | parts | no | no | none | (32, 8) | none |
-| `Segments<T>` | elements owned | by parts | by parts | no | cell content | in a cell | segment offset; injective; contiguous | len exact | parts | no | no | none | (16, 8) | none |
-| `Paged<T>` | elements owned | by parts | by parts | no | cell content | in a cell, with pages; static at capacity 0 | offset; injective; page | len exact; cap exact; page count | parts, then pages | no | no | none | (32, 8) | run |
-| `Box<T>` | content owned | by parts | by parts | no | any but const item | cell | none | none | parts, then cell | no | no | none | (8, 8) | none |
-| `Shared<T>` | state reached | by parts | as state | by parts | any but const item | runtime | none | none | handle | no | no | shared handle | (8, 8) | none |
-| `SharedRead<T>` | state reached | by parts | by parts | by parts | any but const item | runtime | none | none | handle | no | no | shared handle | (8, 8) | none |
-| `Frozen<T>` | value reached | by parts | by parts | by parts | any but const item | runtime | none | none | handle | no | no | none | (8, 8) | none |
-| `ConcurrentHashMap<V>` | entries owned | by parts | by parts | by parts | any but const item | runtime | key | none | parts, then storage | no | no | none | (8, 8) | none |
-| `KeySet` | none | by parts | by parts | by parts | any but const item | runtime | none | len bounded; bytes bounded | storage | no | no | none | (16, 8) | none |
-| `Entries<V>` | entries reached | by parts | by parts | by parts | any but const item | runtime | entry offset; injective | len exact | no | no | no | none | (24, 8) | none |
-| `DecisionCell` | none | by parts | by parts | by parts | any but const item | runtime | none | none | handle | no | no | one-word cell | (8, 8) | none |
-| the run a `&[T]` names | elements reached | - | - | - | none | - | offset; injective; contiguous | run len | - | - | - | - | - | range |
-| the run a `&Run<T>` names | elements reached | - | - | - | none | - | offset; injective | run len | - | - | - | - | - | run |
-| a type parameter | by argument | by bound | by bound | by bound | by argument | by argument | none | none | by bound | by argument | no | by argument | by argument | none |
+| Type form | Parts | Copy | Drop | `==` | Placement | Storage | Subscript (slot map injective; contiguous) | Measures | Release does work | Settles once | Shared access (shared handle; one-word cell; host handle) | Layout ceiling | Reference origin |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `i8`, `u8` | none | yes | yes | yes | any | inline | none | none | no | no | none | (1, 1) | none |
+| `i16`, `u16` | none | yes | yes | yes | any | inline | none | none | no | no | none | (2, 2) | none |
+| `i32`, `u32` | none | yes | yes | yes | any | inline | none | none | no | no | none | (4, 4) | none |
+| `i64`, `u64` | none | yes | yes | yes | any | inline | none | none | no | no | none | (8, 8) | none |
+| `f32` | none | yes | yes | no | any | inline | none | none | no | no | none | (4, 4) | none |
+| `f64` | none | yes | yes | no | any | inline | none | none | no | no | none | (8, 8) | none |
+| `unit` | none | yes | yes | yes | any | inline | none | none | no | no | none | (1, 1) | none |
+| a struct that is not opaque | fields owned | by parts | by parts | by parts | any | inline | none | none | parts | no | none | fields in sequence | none |
+| an enum | payload fields owned | by parts | by parts | by parts | any | inline | none | none | parts | no | none | tag then payloads | none |
+| an opaque struct with fields that no row names | fields owned | by parts | by parts | by parts | any but const item | inline | none | none | parts | by host table | none | fields in sequence | none |
+| a fieldless opaque struct that no row names | none | by parts | by parts | by parts | any but const item | inline | none | none | no | by host table | none | (32, 16) | none |
+| `Array<T, N>` | elements owned | by parts | by parts | by parts | any | inline | offset; injective; contiguous | len constant | parts | no | none | elements repeated | range |
+| `Array<T>` | elements owned | no | by parts | no | cell content | in a cell; static at capacity 0 | offset; injective; contiguous | len exact | parts | no | none | (16, 8) | range |
+| `Slots<T, N>` | elements owned | by parts | by parts | no | any but const item | inline | offset; injective; contiguous | len exact; cap constant | parts | no | none | elements repeated, then a word | range |
+| `Slots<T>` | elements owned | by parts | by parts | no | cell content | in a cell; static at capacity 0 | offset; injective; contiguous | len exact; cap exact | parts | no | none | (24, 8) | range |
+| `Ring<T, N>` | elements owned | by parts | by parts | no | any but const item | inline | offset; injective | len exact; cap constant; head bounded | parts | no | none | elements repeated, then two words | none |
+| `Ring<T>` | elements owned | by parts | by parts | no | cell content | in a cell; static at capacity 0 | offset; injective | len exact; cap exact; head bounded | parts | no | none | (32, 8) | none |
+| `Segments<T>` | elements owned | by parts | by parts | no | cell content | in a cell | segment offset; injective; contiguous | len exact | parts | no | none | (16, 8) | none |
+| `Paged<T>` | elements owned | by parts | by parts | no | cell content | in a cell, with pages; static at capacity 0 | offset; injective; page | len exact; cap exact; page count | parts, then pages | no | none | (32, 8) | run |
+| `Box<T>` | content owned | by parts | by parts | no | any but const item | cell | none | none | parts, then cell | no | none | (8, 8) | none |
+| `Shared<T>` | state reached | by parts | as state | by parts | any but const item | runtime | none | none | handle | no | shared handle | (8, 8) | none |
+| `SharedRead<T>` | state reached | by parts | by parts | by parts | any but const item | runtime | none | none | handle | no | shared handle | (8, 8) | none |
+| `Frozen<T>` | value reached | by parts | by parts | by parts | any but const item | runtime | none | none | handle | no | none | (8, 8) | none |
+| `ConcurrentHashMap<V>` | entries owned | by parts | by parts | by parts | any but const item | runtime | key | none | parts, then storage | no | none | (8, 8) | none |
+| `KeySet` | none | by parts | by parts | by parts | any but const item | runtime | none | len bounded; bytes bounded | storage | no | none | (16, 8) | none |
+| `Entries<V>` | entries reached | by parts | by parts | by parts | any but const item | runtime | entry offset; injective | len exact | no | no | none | (24, 8) | none |
+| `DecisionCell` | none | by parts | by parts | by parts | any but const item | runtime | none | none | handle | no | one-word cell | (8, 8) | none |
+| the run a `&[T]` names | elements reached | - | - | - | none | - | offset; injective; contiguous | run len | - | - | - | - | range |
+| the run a `&Run<T>` names | elements reached | - | - | - | none | - | offset; injective | run len | - | - | - | - | run |
+| a type parameter | by argument | by bound | by bound | by bound | by argument | by argument | none | none | by bound | no | by argument | by argument | none |
 
 Rejection: none.
 
