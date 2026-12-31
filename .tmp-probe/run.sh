@@ -8,7 +8,7 @@ for p in "$@"; do
   "$wf" $p.wf -o x.seq > x.log 2>&1 || { echo "seq compile failed"; head -30 x.log; continue; }
   ./x.seq; echo "seq exit $?"
   "$wf" --par --par-ledger $p.wf -o x.par > x.log 2>&1 || { echo "par compile failed"; head -30 x.log; continue; }
-  grep "PAR split\|error" x.log | cut -c1-200
+  grep "PAR" x.log | cut -c1-260
   for w in 1 4; do
     bad=0; last=0
     for k in $(seq 1 $runs); do WF_WORKERS=$w timeout 60 ./x.par; s=$?; [ $s -eq 0 ] || { bad=$((bad+1)); last=$s; }; done

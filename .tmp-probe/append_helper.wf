@@ -8,7 +8,7 @@ fn add(w: &Box<Slots<u64>>, i: u64, x: u64) -> result: unit writes(w.inner[i]) c
 fn row(w: &Box<Slots<u64>>, i: u64) -> result: unit writes(w.inner[i]) contract {
   requires i < w^.inner.len;
 } {
-    for (j in 0_u64..100000_u64) {
+    for (j in 0_u64..2000000_u64) {
       let x = j *wrap 11400714819323198485_u64;
       add(w: w, i: i, x: x);
     }
@@ -20,7 +20,7 @@ fn main() -> status: std::process::ExitStatus pure {
   place_back(window: &w.inner, value: 0_u64);
   place_back(window: &w.inner, value: 0_u64);
   for (
-    i in 0_u64..500_u64,
+    i in 0_u64..50_u64,
     invariant low: 2_u64 + i == w.inner.len,
     invariant cap: w.inner.cap == 1024_u64
   ) {

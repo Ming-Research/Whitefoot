@@ -1,7 +1,7 @@
 fn row(cells: &Box<Array<u64>>, i: u64) -> result: unit writes(cells.inner[i]) contract {
   requires i < cells^.inner.len;
 } {
-    for (j in 0_u64..100000_u64) {
+    for (j in 0_u64..2000000_u64) {
       let x = j *wrap 11400714819323198485_u64;
       set cells^.inner[i] = cells^.inner[i] +wrap x;
     }
@@ -11,24 +11,23 @@ fn row(cells: &Box<Array<u64>>, i: u64) -> result: unit writes(cells.inner[i]) c
 fn sums() -> made: Box<Array<u64>> pure {
   let cells = box_array_filled::<u64>(count: 1024_u64, value: 0_u64);
   let last = 1_u64;
-  for (i in 0_u64..1024_u64) {
+  for (i in 0_u64..50_u64) {
     let scaled = last *wrap 3_u64;
     set last = scaled +wrap i;
-    if i < 512_u64 {
-      let k = i + 512_u64;
-      row(cells: &cells, i: i);
-      row(cells: &cells, i: k);
-    }
+    row(cells: &cells, i: 0_u64);
+    row(cells: &cells, i: 1_u64);
   }
   return move cells;
 }
 
 fn main() -> status: std::process::ExitStatus pure {
   let cells = sums();
-  let count = cells.inner.len;
-  for (i in 0_u64..count) {
-    let seen = cells.inner[i];
-    if seen != 923015048159958128_u64 {
+  let n = cells.inner.len;
+  if 1_u64 < n {
+    if cells.inner[0_u64] != 872910215185663360_u64 {
+      return std::process::exit_status(code: 1_u8);
+    }
+    if cells.inner[1_u64] != 872910215185663360_u64 {
       return std::process::exit_status(code: 1_u8);
     }
   }
