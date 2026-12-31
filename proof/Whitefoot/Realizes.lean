@@ -4,6 +4,7 @@ public import Whitefoot.Interface.Relations
 public import Whitefoot.PointReading
 public import Whitefoot.Release
 public import Whitefoot.DescriptorBorrow
+public import Whitefoot.PropertyTable
 
 /-!
 # Code that realizes a checked program
@@ -240,16 +241,21 @@ def formedRun (p : RPlace Ty) : Option (StepR Ty) :=
   else none
 
 omit [DecidableEq Ty] in
+theorem endsInLength_last {ss : List (StepR Ty)} (h : endsInLength ss = true) :
+    ss.getLast? = some (.measure Layout.len) := by
+  unfold endsInLength at h
+  split at h
+  · rename_i w last
+    rw [last, beq_iff_eq.mp h]
+  · cases h
+
+omit [DecidableEq Ty] in
 theorem formedRun_last {p : RPlace Ty} (h : (formedRun p).isSome = true) :
     p.steps.getLast? = some (.measure Layout.len) := by
   unfold formedRun at h
   split at h
   · rename_i ends
-    unfold endsInLength at ends
-    split at ends
-    · rename_i w last
-      rw [last, beq_iff_eq.mp ends]
-    · cases ends
+    exact endsInLength_last ends
   · cases h
 
 /-- Whether a list with the widths `kw` holds no read at `p` itself. -/
@@ -286,6 +292,12 @@ theorem valueRead_read {kw : ReadWidths} {c : Ctx Ty} {st : AState Ty} {p : RPla
   rw [valueRead_mem h]
 
 omit [DecidableEq Ty] in
+/-- The accesses of a bare use only read. -/
+theorem bareUse_read {kw : ReadWidths} {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty} {sa : SAccess Ty}
+    (h : sa ∈ resolveAccesses kw c st p ++ valueRead kw c st p) : sa.kind = .read :=
+  (List.mem_append.mp h).elim resolveAccesses_read valueRead_read
+
+omit [DecidableEq Ty] in
 /-- The static list holds the read of every place read by value. -/
 theorem valueRead_static (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) :
     valueRead oneRead c st p = [⟨.read, resolve st p, false, some p, none⟩] := by
@@ -319,7 +331,7 @@ theorem captured_resolve {kw : ReadWidths} {c : Ctx Ty} {st : AState Ty} {p : RP
 (`valueRead`) or a consumption. -/
 def leafAccesses (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) : Leaf Ty → List (SAccess Ty)
   | .lit _ => []
-  | .use p .bare => resolveAccesses kw c st p ++ valueRead kw c st p
+  | .use p (.bare _) => resolveAccesses kw c st p ++ valueRead kw c st p
   | .use p .move => resolveAccesses kw c st p ++ [⟨.consume, resolve st p, false, some p, none⟩]
 
 /-- The temporary a node's step puts a value in that its control releases. -/
@@ -3992,6 +4004,11 @@ def capturedCount : Held → Option Held
   | .range _ es _ => countHeld es.length
   | _ => none
 
+/-- Whether a use is spelled bare. -/
+def Spell.isBare : Spell → Bool
+  | .bare _ => true
+  | .move => false
+
 /-- What a use gives of the value its last access found: the value, or where
 the access read the reference a captured length is in, that length. -/
 def givenBy (captured : Bool) (h : Option Held) : Option Held :=
@@ -4016,21 +4033,32 @@ def formedCount (kw : ReadWidths) (val : Valuation) (c : Ctx Ty) (st : AState Ty
   | some (.page t i) => selected i (.page (c.tc.pageSize t))
   | _ => none
 
-/-- The value an operand gives: a literal's own value, and a use's value as
-the step's access to its place found it, the operand's last access [EXEC-5],
-or, for a run's length whose read the list leaves out, the length of the
-range the read of the reference found (`givenBy`) or that of the run the
-operand forms (`formedCount`).
+/-- What the place of a use gives: the value the step's access to it found, the
+operand's last access [EXEC-5], or, for a run's length whose read the list
+leaves out, the length of the range the read of the reference found
+(`givenBy`) or that of the run the operand forms (`formedCount`). -/
+def placeValue (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (before : Nat → Option Store) (accs : List Access) (n : Nat)
+    (p : RPlace Ty) (m : Spell) : Option Held :=
+  match kw.length, m.isBare && (formedRun p).isSome with
+  | some val, true => (formedCount kw val c st before accs n p).bind countHeld
+  | _, _ =>
+    givenBy (m.isBare && lengthOmitted kw c p) (foundAt before accs (n + (leafAccesses kw c st (.use p m)).length - 1))
+
+/-- What a use gives of the value of its place: that value, or, for a page
+count, the number of pages that hold as many elements as the length `len`
+there [OP-15]. -/
+def Spell.gives (p : RPlace Ty) : Spell → Option Held → Option Held
+  | .bare (some size), h => if endsInLength p.steps then ((h.bind selectorWord).map (pageCount size)).bind countHeld else none
+  | _, h => h
+
+/-- The value an operand gives: a literal's own value, and what a use gives of
+its place (`placeValue`, `Spell.gives`).
 `n` counts the accesses the row made before the operand's, each judged in
 the event's state `st`, as `evAccesses` judges them. -/
 def leafValue (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (before : Nat → Option Store) (accs : List Access) (n : Nat) :
     Leaf Ty → Option Held
   | .lit v => some (.owned v)
-  | .use p m =>
-    match kw.length, m == .bare && (formedRun p).isSome with
-    | some val, true => (formedCount kw val c st before accs n p).bind countHeld
-    | _, _ =>
-      givenBy (m == .bare && lengthOmitted kw c p) (foundAt before accs (n + (leafAccesses kw c st (.use p m)).length - 1))
+  | .use p m => m.gives p (placeValue kw c st before accs n p m)
 
 omit [DecidableEq Ty] in
 theorem capturedCount_bound {h v : Held} (e : capturedCount h = some v) :
@@ -4041,65 +4069,74 @@ theorem capturedCount_bound {h v : Held} (e : capturedCount h = some v) :
 
 omit [DecidableEq Ty] in
 /-- A use makes the access at its place after those that resolve it, and gives
-what that access found; or it is a run's length the list leaves out, whose
-value is a `u64`. -/
+what that access found; or it is a count, a run's length whose read the list
+leaves out or a page count, whose value is a `u64`. -/
 theorem leaf_split (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) (m : Spell) :
-    (∃ kind, kind = (match m with | .bare => AccessKind.read | .move => .consume) ∧
+    (∃ kind, kind = (match m with | .bare _ => AccessKind.read | .move => .consume) ∧
       leafAccesses kw c st (.use p m) = resolveAccesses kw c st p ++ [⟨kind, resolve st p, false, some p, none⟩] ∧
       ∀ before accs n, leafValue kw c st before accs n (.use p m) =
         foundAt before accs (n + (resolveAccesses kw c st p).length)) ∨
-    (m = .bare ∧ (∀ sa ∈ leafAccesses kw c st (.use p m), sa.kind = .read) ∧
+    ((∃ pages, m = .bare pages) ∧ (∀ sa ∈ leafAccesses kw c st (.use p m), sa.kind = .read) ∧
       ∀ before accs n v, leafValue kw c st before accs n (.use p m) = some v →
         p.steps.getLast? = some (.measure Layout.len) ∧ ∃ k : Nat, k < 2 ^ 64 ∧ v = .owned (.int 64 false k)) := by
   have made {kind : AccessKind}
       (eq : leafAccesses kw c st (.use p m) = resolveAccesses kw c st p ++ [⟨kind, resolve st p, false, some p, none⟩])
-      (off : (m == .bare && lengthOmitted kw c p) = false) (before : Nat → Option Store) (accs : List Access) (n : Nat) :
-      leafValue kw c st before accs n (.use p m) = foundAt before accs (n + (resolveAccesses kw c st p).length) := by
+      (off : (m.isBare && lengthOmitted kw c p) = false) (before : Nat → Option Store) (accs : List Access) (n : Nat) :
+      placeValue kw c st before accs n p m = foundAt before accs (n + (resolveAccesses kw c st p).length) := by
     have len : n + (leafAccesses kw c st (.use p m)).length - 1 = n + (resolveAccesses kw c st p).length := by
       rw [eq, List.length_append, List.length_singleton]
       omega
-    simp only [leafValue]
+    unfold placeValue
     split
     · rename_i widths formed
-      simp only [Bool.and_eq_true] at formed
-      simp [lengthOmitted, widths, formed.1, formed.2] at off
+      obtain ⟨bare, formed⟩ := Bool.and_eq_true_iff.mp formed
+      simp [lengthOmitted, widths, bare, formed] at off
     · rw [off, len]
       rfl
   cases m with
   | move => exact .inl ⟨.consume, rfl, rfl, made rfl rfl⟩
-  | bare =>
-    cases omitted : lengthOmitted kw c p with
-    | false =>
-      have eq : leafAccesses kw c st (.use p .bare) =
-          resolveAccesses kw c st p ++ [⟨.read, resolve st p, false, some p, none⟩] := by
-        simp [leafAccesses, valueRead, omitted]
-      exact .inl ⟨.read, rfl, eq, made eq (by rw [omitted]; rfl)⟩
-    | true =>
-      have eq : leafAccesses kw c st (.use p .bare) = resolveAccesses kw c st p := by
-        simp [leafAccesses, valueRead, omitted]
-      have last : p.steps.getLast? = some (.measure Layout.len) := by
-        rcases Bool.or_eq_true_iff.mp (Bool.and_eq_true_iff.mp omitted).2 with captured | formed
-        · exact (captured_resolve (kw := kw) (st := st) captured).1
-        · exact formedRun_last formed
-      refine .inr ⟨rfl, fun sa h => resolveAccesses_read (eq ▸ h), fun before accs n v gives => ⟨last, ?_⟩⟩
-      simp only [leafValue] at gives
+  | bare pages =>
+    cases pages with
+    | some size =>
+      refine .inr ⟨⟨_, rfl⟩, fun sa h => bareUse_read h, fun before accs n v gives => ?_⟩
+      simp only [leafValue, Spell.gives] at gives
       split at gives
-      · obtain ⟨_, _, counted⟩ := Option.bind_eq_some_iff.mp gives
-        exact countHeld_bound counted
-      · simp only [omitted, givenBy, beq_self_eq_true, Bool.and_self, ↓reduceIte] at gives
+      · rename_i ends
         obtain ⟨_, _, counted⟩ := Option.bind_eq_some_iff.mp gives
-        exact capturedCount_bound counted
+        exact ⟨endsInLength_last ends, countHeld_bound counted⟩
+      · cases gives
+    | none =>
+      cases omitted : lengthOmitted kw c p with
+      | false =>
+        have eq : leafAccesses kw c st (.use p .bare) =
+            resolveAccesses kw c st p ++ [⟨.read, resolve st p, false, some p, none⟩] := by
+          simp [leafAccesses, valueRead, omitted]
+        exact .inl ⟨.read, rfl, eq, made eq (by rw [omitted]; rfl)⟩
+      | true =>
+        have last : p.steps.getLast? = some (.measure Layout.len) := by
+          rcases Bool.or_eq_true_iff.mp (Bool.and_eq_true_iff.mp omitted).2 with captured | formed
+          · exact (captured_resolve (kw := kw) (st := st) captured).1
+          · exact formedRun_last formed
+        refine .inr ⟨⟨_, rfl⟩, fun sa h => bareUse_read h, fun before accs n v gives => ⟨last, ?_⟩⟩
+        have gives : placeValue kw c st before accs n p .bare = some v := gives
+        unfold placeValue at gives
+        split at gives
+        · obtain ⟨_, _, counted⟩ := Option.bind_eq_some_iff.mp gives
+          exact countHeld_bound counted
+        · simp only [omitted, givenBy, Spell.isBare, Bool.and_self, ↓reduceIte] at gives
+          obtain ⟨_, _, counted⟩ := Option.bind_eq_some_iff.mp gives
+          exact capturedCount_bound counted
 
 omit [DecidableEq Ty] in
 /-- A use that is no length of a run it forms makes an access. Such a length
 makes none where its base is a binding's own value and its range is written
 with literals. -/
 theorem leaf_pos {kw : ReadWidths} {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty} {m : Spell}
-    (other : m = .bare → kw.length.isSome = true → (formedRun p).isSome = false) :
+    (other : m.isBare = true → kw.length.isSome = true → (formedRun p).isSome = false) :
     0 < (leafAccesses kw c st (.use p m)).length := by
   cases m with
   | move => simp [leafAccesses]
-  | bare =>
+  | bare pages =>
     cases omitted : lengthOmitted kw c p with
     | false => simp [leafAccesses, valueRead, omitted]
     | true =>
@@ -4117,17 +4154,22 @@ theorem leafValue_found {kw : ReadWidths} {c : Ctx Ty} {st : AState Ty} {b₁ b�
   cases l with
   | lit v => rfl
   | use p m =>
-    simp only [leafValue]
+    refine congrArg (m.gives p) ?_
+    unfold placeValue
     split
     · rename_i formed
-      obtain rfl : m = .bare := beq_iff_eq.mp (Bool.and_eq_true_iff.mp formed).1
+      obtain ⟨pages, rfl⟩ : ∃ pages, m = .bare pages := by
+        cases m with
+        | bare pages => exact ⟨pages, rfl⟩
+        | move => cases formed
       refine congrArg (·.bind countHeld) ?_
       have selected : ∀ (k : Nat) (f : Held → Option Nat),
           (if k < (leafAccesses kw c st (.use p .bare)).length then (foundAt b₁ accs₁ (n + k)).bind f else none) =
             if k < (leafAccesses kw c st (.use p .bare)).length then (foundAt b₂ accs₂ (n + k)).bind f else none := by
         intro k f
         split
-        · rw [h _ (by omega)]
+        · rename_i lt
+          rw [h _ (Nat.add_lt_add_left lt n)]
         · rfl
       unfold formedCount
       dsimp only
@@ -4136,11 +4178,10 @@ theorem leafValue_found {kw : ReadWidths} {c : Ctx Ty} {st : AState Ty} {b₁ b�
       | some s => cases s <;> first | rfl | exact selected _ _
     · rename_i off
       have pos : 0 < (leafAccesses kw c st (.use p m)).length := leaf_pos fun bare widths => by
-        subst bare
         obtain ⟨val, widths⟩ := Option.isSome_iff_exists.mp widths
         cases formed : (formedRun p).isSome with
         | false => rfl
-        | true => exact (off val widths (by simp [formed])).elim
+        | true => exact (off val widths (by simp [bare, formed])).elim
       rw [h _ (by omega)]
 
 /-- The values a source's operands give, in order (`leafValue`). -/

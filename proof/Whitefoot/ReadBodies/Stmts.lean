@@ -137,7 +137,7 @@ def ready (at_ : At Ty) (t : Ty) (s : Src Ty) : Rd Ty (Src Ty) := do
   let m ← get
   let b := { sig with locals := m.locals, consts := m.consts }
   for l in s.leaves do
-    if let .use p .bare := l then
+    if let .use p (.bare _) := l then
       -- A saved result can name a local of an earlier row, such as #list0.
       -- Its spelling affects no edge and is checked in the ordered pass.
       unless m.edgesOnly do
@@ -242,7 +242,7 @@ def testValue (at_ : At Ty) (e : Tree) : Rd Ty Unit := do
   match e.kids with
   | [.node "atom" ak] =>
     match ← atomOf at_ (fuelOf e) (.node "atom" ak) with
-    | .val (.use p .bare) => emit (.branch p)
+    | .val (.use p (.bare _)) => emit (.branch p)
     | o => spend o
   | _ => spendAll at_ (operandsOf e)
 

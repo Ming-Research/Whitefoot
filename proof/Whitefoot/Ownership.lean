@@ -29,9 +29,11 @@ inductive BindMode where
   deriving DecidableEq, Repr
 
 /-- How a use of an owned place is spelled: bare, or as a consumption with
-`move` [OWN-16]. -/
+`move` [OWN-16]. A page count `p.pages.len` is a bare use of the word `len`
+its container stores, of which it takes the number of pages of `pages`
+elements that hold as many [OP-15]. -/
 inductive Spell where
-  | bare
+  | bare (pages : Option Nat := none)
   | move
   deriving DecidableEq, Repr
 
@@ -490,7 +492,7 @@ the spelling is judged once per written body, against the cells of the type
 as written there, a type parameter's being its bound's. -/
 def spellingRejection (c : Ctx Ty) (p : RPlace Ty) (sp : Spell) : Option OwnRejection :=
   match c.body.placeTy c.tc p, sp with
-  | some t, .bare => if c.tc.copy t then none else some (c.reject "OWN-16" "a bare use of a place whose type lacks copy")
+  | some t, .bare _ => if c.tc.copy t then none else some (c.reject "OWN-16" "a bare use of a place whose type lacks copy")
   | some t, .move => if c.tc.copy t then some (c.reject "OWN-16" "a consumption written on a value of a copy type") else none
   | none, _ => none
 

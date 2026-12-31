@@ -208,6 +208,16 @@ def At.measureAt (at_ : At Ty) (p : Tree) : Option MeasureRead :=
       if (at_.types.field t m.text).isSome then none else at_.ownershipMeasure t m.text
   | _ => none
 
+/-- The page length of the count of pages a place names [OP-15]. -/
+def At.countedPages (at_ : At Ty) (p : Tree) : Option Nat :=
+  match p.kids.getLast?, pagedOwner? (.node p.prod p.kids.dropLast) with
+  | some (.node _ [.leaf _, .leaf m]), some _ =>
+    (at_.types.place at_.pos (at_.source p) (p.kids.length - 3)).bind fun (t, _) =>
+      if m.text == "len" && (at_.types.field t "pages").isNone && at_.inp.tc.pageSize t != 0 then
+        some (at_.inp.tc.pageSize t)
+      else none
+  | _, _ => none
+
 mutual
 /-- The operand an atom gives (`withAtom`). -/
 def atomOf (at_ : At Ty) : Nat → Tree → Rd Ty (Operand Ty)
@@ -244,7 +254,7 @@ def atomOf (at_ : At Ty) : Nat → Tree → Rd Ty (Operand Ty)
           | .binding _ =>
             if (← at_.wholeMode p) == .ref then return .ref { q with steps := [.deref] }
           | _ => pure ()
-        return .val (.use q .bare)
+        return .val (.use q (.bare (at_.countedPages p)))
     | _ => throw (.form "an atom of no form")
 
 /-- The place a `place` node names (`withPlace`). A name that is no binding in
@@ -323,7 +333,7 @@ def stepsOf (at_ : At Ty) : Nat → Tree → Nat → RPlace Ty → List Tree →
             | .ref q => pure q
             -- OP-4 takes a KeySet place. For keys^ the atom reads a value,
             -- but the selecting place is still named by the reference keys.
-            | .val (.use q .bare) =>
+            | .val (.use q (.bare _)) =>
               match q.root, q.steps with
               | .binding _, [.deref] =>
                 if at_.inp.tc.keySet k then pure q else throw .key
@@ -366,7 +376,7 @@ def offsetOf (at_ : At Ty) : Nat → Tree → Rd Ty Sym
       if (← get).accessed then throw .order
       match ← atomOf at_ fuel a with
       | .val (.lit _) => pure ()
-      | .val (.use p .bare) => emit (.read p)
+      | .val (.use p (.bare _)) => emit (.read p)
       | .val (.use p .move) => emit (.destructure (.use p .move) [] [])
       | .ref _ => throw (.form "an offset that is a reference")
       capture at_ a none
@@ -434,7 +444,7 @@ def valueOf (at_ : At Ty) (e : Tree) : Rd Ty (Value Ty) :=
 /-- The reads and consumptions of an operand that no event binds. -/
 def spend : Operand Ty → Rd Ty Unit
   | .val (.lit _) => pure ()
-  | .val (.use p .bare) => emit (.read p)
+  | .val (.use p (.bare _)) => emit (.read p)
   | .val (.use p .move) => emit (.destructure (.use p .move) [] [])
   | .ref ⟨root, [.deref]⟩ => emit (.read ⟨root, []⟩)
   | .ref _ => throw (.form "a reference that nothing takes")

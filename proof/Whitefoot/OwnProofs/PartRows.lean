@@ -55,7 +55,7 @@ theorem quiet_values {before : Nat → Option Store} {accs : List Access} : ∀ 
       ∀ (i : Nat) (l : Leaf Ty), ls[i]? = some l →
         ∃ h, (leafValues kw c a before accs n ls)[i]? = some h ∧
           ((∃ v, l = .lit v ∧ h = some (.owned v)) ∨
-            ∃ p, l = .use p .bare ∧ ∀ w, h = some w →
+            ∃ p pages, l = .use p (.bare pages) ∧ ∀ w, h = some w →
               p.steps.getLast? = some (.measure Layout.len) ∧ ∃ k : Nat, k < 2 ^ 64 ∧ w = .owned (.int 64 false k))
   | [], _, _ => ⟨rfl, fun i l h => by simp at h⟩
   | l :: ls, n, quiet => by
@@ -71,10 +71,10 @@ theorem quiet_values {before : Nat → Option Store} {accs : List Access} : ∀ 
       cases l with
       | lit v => exact .inl ⟨v, rfl, rfl⟩
       | use p m =>
-        rcases leaf_split kw c a p m with ⟨_, _, eq, _⟩ | ⟨rfl, _, gives⟩
+        rcases leaf_split kw c a p m with ⟨_, _, eq, _⟩ | ⟨⟨pages, rfl⟩, _, gives⟩
         · rw [eq] at one
           simp at one
-        · exact .inr ⟨p, rfl, fun w => gives _ _ _ _⟩
+        · exact .inr ⟨p, pages, rfl, fun w => gives _ _ _ _⟩
     | succ i => exact each i l (by simpa using h)
 
 /-- A selection that takes a whole binding and binds one field makes two
@@ -242,14 +242,14 @@ theorem ready_after_init {x : String} {src : Src Ty} {rest : List (Ev Ty)}
     obtain ⟨len, each⟩ := quiet_values (before := rowStoreBefore d.R.code d.m d.st d.f) (accs := []) src.leaves 0 quiet
     obtain ⟨w, m, rfl, fit⟩ := FitEdit.source_fit typed stores len
       (fun i u h hl hv => by
-        obtain ⟨h', value, ⟨u', eq, is⟩ | ⟨_, eq, _⟩⟩ := each i _ hl
+        obtain ⟨h', value, ⟨u', eq, is⟩ | ⟨_, _, eq, _⟩⟩ := each i _ hl
         · cases eq
           exact (Option.some.inj (hv.symm.trans value)).trans is
         · cases eq)
       (fun i l h u hl hv ty => by
         obtain ⟨h', value, seen⟩ := each i _ hl
         obtain rfl := Option.some.inj (hv.symm.trans value)
-        rcases seen with ⟨u', rfl, is⟩ | ⟨p, rfl, gives⟩
+        rcases seen with ⟨u', rfl, is⟩ | ⟨p, pages, rfl, gives⟩
         · cases is
           exact ⟨u', _, rfl, ty⟩
         · obtain ⟨last, k, bound, rfl⟩ := gives _ rfl
@@ -338,12 +338,14 @@ theorem ready_after_select {y x : String} {v i : Nat} {rest : List (Ev Ty)}
   simp only [exemptUnder, List.filterMap_nil] at fitO
   have value : leafValue d.widths d.context d.input (rowStoreBefore d.R.code d.m d.st d.f) [a₁] 0
       (.use (wholeOf y) .move) = some (.owned o) := by
-    have len : (leafAccesses d.widths d.context d.input (.use (wholeOf y) .move)).length = 1 := by
-      simp [leafAccesses, resolveAccesses, holderOf, writtenSteps, wholeOf]
+    have quiet : resolveAccesses d.widths d.context d.input (wholeOf y) = [] := by
+      simp [resolveAccesses, holderOf, writtenSteps, wholeOf]
     have found : foundAt (rowStoreBefore d.R.code d.m d.st d.f) [a₁] 0 = some (.owned o) := by
       simp [foundAt, rowStoreBefore, thereY, getY]
-    simp only [leafValue, len]
-    exact found
+    rcases leaf_split d.widths d.context d.input (wholeOf y) .move with ⟨_, _, _, gives⟩ | ⟨⟨_, bare⟩, _⟩
+    · rw [gives, quiet]
+      exact found
+    · cases bare
   have variant : ∃ hp ps, o = .agg hp v ps := by
     have h := (d.cut path₁).variants
     have h : variantsHeldTo d.widths d.context (rowStoreBefore d.R.code d.m d.st d.f) (RowEvent.accesses acc₁) 0 0 d.input

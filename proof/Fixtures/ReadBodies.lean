@@ -348,7 +348,7 @@ def capacityRead (ty : String) (viaRef : Bool) : Bool := Id.run do
   if !programFormed inp.tc (fun _ _ _ => true) r.prog then return false
   return r.prog.any fun b => b.nodes.any fun n => n.evs.any fun ev =>
     match ev with
-    | .ret [.leaf (.use p .bare)] _ | .init _ (.leaf (.use p .bare)) =>
+    | .ret [.leaf (.use p (.bare none))] _ | .init _ (.leaf (.use p (.bare none))) =>
       (p.steps.getLast?.map StepR.tag) == some (.measure Layout.cap)
     | _ => false
 

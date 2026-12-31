@@ -144,7 +144,10 @@ theorem fin_leafRow {b : Body T} {act : ActId} (l : Leaf T) {k : Held → Row Pt
   | lit v => exact hk _
   | use p sp =>
     cases sp with
-    | bare => exact fin_readRow hk
+    | bare pages =>
+      cases pages with
+      | none => exact fin_readRow hk
+      | some _ => exact .outside _
     | move => exact fin_resolveRow fun _ => fin_onePlace fun _ => .consume _ _ hk
 
 theorem fin_leavesRow {b : Body T} {act : ActId} :

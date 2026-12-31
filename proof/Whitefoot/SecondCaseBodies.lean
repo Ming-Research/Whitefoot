@@ -246,7 +246,7 @@ structure IndexUse where
 /-- SET-1 judges a target after its right side. W copies a bare local
 whose type has copy. This preserves both the reference and the offset. -/
 def copiesLocal (b : Body String) : Src String → Bool
-  | .leaf (.use ⟨.binding x, []⟩ .bare) =>
+  | .leaf (.use ⟨.binding x, []⟩ (.bare none)) =>
     b.locals.any fun (y, ty, mode) => x == y && mode == .own && secondCaseCells.copy ty
   | _ => false
 

@@ -212,8 +212,8 @@ theorem useLeaf_steps (c : Ctx Ty) (a : AState Ty) (l : Leaf Ty) (clean : (useLe
       simp at clean
     | none =>
       cases sp with
-      | bare =>
-        have e : useLeaf c a (.use p .bare) = (a, (spellingRejection c p .bare).toList) := by
+      | bare pages =>
+        have e : useLeaf c a (.use p (.bare pages)) = (a, (spellingRejection c p .bare).toList) := by
           simp [useLeaf, hr]
         exact ⟨[], by rw [e]; exact .refl, fun q h => by cases h⟩
       | move =>

@@ -85,7 +85,7 @@ private def inlineLength (lo hi : Nat) (ordered bounded : Bool) (result : Option
   let val := fun (s : Sym) => if s == i then lo else hi
   return b.body.nodes.any fun n => n.evs.any fun ev =>
     match ev with
-    | .ret [.leaf (.use p .bare)] _ | .init _ (.leaf (.use p .bare)) =>
+    | .ret [.leaf (.use p (.bare none))] _ | .init _ (.leaf (.use p (.bare none))) =>
       match p.steps with
       | [.deref, step@(.range _ x y), .measure m] =>
         let sel := Sel.one base

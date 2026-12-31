@@ -478,7 +478,8 @@ def readRow (b : Body T) (act : ActId) (p : RPlace T) (k : Held → Row Pt) : Ro
 /-- An operand: its resolution, then a read of a bare place or a consumption. -/
 def leafRow (b : Body T) (act : ActId) : Leaf T → (Held → Row Pt) → Row Pt
   | .lit v, k => k (.owned v)
-  | .use p .bare, k => readRow b act p k
+  | .use p (.bare none), k => readRow b act p k
+  | .use _ (.bare (some _)), _ => .outside "a count of pages"
   | .use p .move, k => resolveRow b act p fun sel => onePlace sel fun q => .consume q k
 
 /-- Operands in order. -/

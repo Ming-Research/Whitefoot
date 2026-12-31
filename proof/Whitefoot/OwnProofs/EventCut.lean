@@ -73,9 +73,9 @@ theorem Operands.next (h : Operands c a b gone) {x : Arg Ty} (rooted : Rooted x)
     | lit v => exact ⟨still rfl rfl, fun _ e => by cases e⟩
     | use p m =>
       cases m with
-      | bare =>
+      | bare pages =>
         refine ⟨still rfl ?_, fun _ e => by cases e⟩
-        show (useLeaf c b (.use p .bare)).1 = b
+        show (useLeaf c b (.use p (.bare pages))).1 = b
         unfold useLeaf
         dsimp only
         split <;> rfl

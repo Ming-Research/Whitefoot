@@ -486,7 +486,7 @@ theorem leaf_quiet {l : Leaf Ty} (h : leafAccesses kw c a l = []) : ∀ b, (useL
   cases l with
   | lit v => rfl
   | use p sp =>
-    rcases leaf_split kw c a p sp with ⟨_, _, eq, _⟩ | ⟨rfl, _, _⟩
+    rcases leaf_split kw c a p sp with ⟨_, _, eq, _⟩ | ⟨⟨_, rfl⟩, _, _⟩
     · rw [eq] at h
       simp at h
     · simp only [useLeaf]

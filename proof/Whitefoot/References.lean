@@ -243,7 +243,7 @@ def useLeaf (c : Ctx Ty) (st : AState Ty) : Leaf Ty → AState Ty × List OwnRej
     | some r => (st, [r])
     | none =>
       match sp with
-      | .bare => (st, (spellingRejection c p .bare).toList)
+      | .bare _ => (st, (spellingRejection c p .bare).toList)
       | .move =>
         match consumeRejection c p, countedRejection c c.counted ((resolve st p).map Loc.root) with
         | some r, _ => (st, [r])

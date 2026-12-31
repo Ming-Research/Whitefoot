@@ -1000,10 +1000,10 @@ theorem Here.use_step (H : Here d pre e post s prior) {a : AState Ty} {u : Store
       | false => rfl
       | true => simp [accessRejection, placeRejection, h] at accept
     rcases leaf_split d.widths d.context (d.captures pre).input p m with
-      ⟨kind, hkind, eq, value⟩ | ⟨rfl, reads, value⟩
+      ⟨kind, hkind, eq, value⟩ | ⟨⟨pages, rfl⟩, reads, value⟩
     rotate_left
     · -- a run's length: what resolves the place is read, and nothing after it
-      have state : (useLeaf d.context a (.use p .bare)).1 = a := by simp only [useLeaf]; split <;> rfl
+      have state : (useLeaf d.context a (.use p (.bare pages))).1 = a := by simp only [useLeaf]; split <;> rfl
       refine ⟨u, by rw [state]; exact M, H.reads_keep _ left right reads inside at',
         fun v h => (by cases h), fun w t hw typed => ?_⟩
       obtain ⟨last, n, bound, rfl⟩ := value _ _ _ _ hw
@@ -1039,9 +1039,9 @@ theorem Here.use_step (H : Here d pre e post s prior) {a : AState Ty} {u : Store
     rw [found]
     refine ⟨x.after, ?_, by rw [eq]; simpa [Nat.add_assoc] using next, good⟩
     cases m with
-    | bare =>
+    | bare pages =>
       have same := advance_read x.advance (made.trans (skind.trans hkind))
-      have state : (useLeaf d.context a (.use p .bare)).1 = a := by simp [useLeaf, accept]
+      have state : (useLeaf d.context a (.use p (.bare pages))).1 = a := by simp [useLeaf, accept]
       rw [state, same, bef]
       exact M
     | move =>
