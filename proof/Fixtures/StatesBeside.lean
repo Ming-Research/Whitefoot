@@ -544,13 +544,15 @@ private def projected (operation : String) (event : String → Ev T)
     { prog := if helper then [b, callee] else [b]
       parts := if helper then [("main", some part), ("change", none)] else [("main", some part)] }
   let settlesAt := fun i => !ordinary && workOrdinal != some i
-  let prm := { firstCaseParams with settles := fun _ _ i => some (settlesAt i),
-               readOnlyTarget := fun _ _ _ => some ro }
+  let prm := { firstCaseParams with
+    settles := fun _ _ i => some (settlesAt i)
+    readOnlyTarget := fun _ _ _ => some ro }
   let inp : ReadBodies.Inputs T :=
     { prm, src, tc := cells, types := fun _ => none, sigs := if helper then [("main", b), ("change", callee)] else [("main", b)],
       atomicModules := fun _ _ _ => writer.map (·, issuer) }
   let ty ← r.atomicTyping inp (fun _ _ _ => false)
-    { firstCaseTyping with settles := fun _ _ i => settlesAt i,
+    { firstCaseTyping with
+      settles := fun _ _ i => settlesAt i
       handle := fun _ _ _ => if ro then .sharedRead else .shared }
   if allSites then
     return (ty.atomicWrites "main" [0] 0).map fun site => ("site", site)

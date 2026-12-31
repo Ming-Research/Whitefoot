@@ -93,19 +93,21 @@ private def stateMove (handle state : T) (indirect : Bool) (outside : Bool := fa
           nd [retUnit] []] }
   let L : Lowered := { prog := [b] }
   let issues := (analyzeBody cells (L.pr 0) b).rejections.filter (·.node == moveNode)
-  let aliasPoints := if indirect then [(([0, 0, 0], 0), 1)] else []
+  let aliasPoints : List (ReadBodies.BodyPt × Nat) := if indirect then [(([0, 0, 0], 0), 1)] else []
   let part : ReadBodies.ReadBody T :=
     { body := b, points := [(([0], 0), 0)] ++ aliasPoints ++ [((movePos, 0), moveNode)] }
   let bodies : ReadBodies.ReadBodies T := { prog := L.prog, parts := [("main", some part)] }
-  let prm := { firstCaseParams with settles := fun _ _ _ => some settles,
-               readOnlyTarget := fun _ _ _ => some ro }
+  let prm := { firstCaseParams with
+    settles := fun _ _ _ => some settles
+    readOnlyTarget := fun _ _ _ => some ro }
   let owner : Modules.ModId := { pkg := ["std"], path := ["time"] }
   let writer : Modules.ModId := if outside then { pkg := ["pkg"], path := [] } else owner
   let inp : ReadBodies.Inputs T :=
     { prm, src, tc := cells, types := fun _ => none, sigs := [("main", b)],
       atomicModules := fun _ _ _ => some (writer, owner) }
   let ty ← bodies.atomicTyping inp L.pr
-    { firstCaseTyping with settles := fun _ _ _ => settles,
+    { firstCaseTyping with
+      settles := fun _ _ _ => settles
       handle := fun _ _ _ => if ro then .sharedRead else .shared }
   let refused := (sourceRejections prm src ty).map fun e => (e.rule, e.location)
   return (issues.map (·.rule), readOnlyStatesKept cells L.pr L.prog,
