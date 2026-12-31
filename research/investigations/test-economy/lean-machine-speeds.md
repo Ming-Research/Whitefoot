@@ -148,11 +148,12 @@ it, median and 90th percentile:
 | 1,800 s | 36.0 / 63.5 s | 8.5 / 21.1 s |
 | 2,000 s | 47.1 / 67.8 s | 4.7 / 8.3 s |
 
-It no longer grows. In the first 600 s it is longer than before, as the room is now
-spread evenly over the build. With room for about 109 pieces in 2,050 s a machine
-sends one every 19 s at best, so the median stays near 15 s. The aim had been at
-most 15 s in every window, which 6 of the 11 windows miss. A smaller spread than 1.25 gives no earlier end in the replays, and
-with 1.0 the pieces run out and the build ends 300 to 700 s later.
+It no longer grows. In the first 600 s it is longer than before, as the room is
+now spread evenly over the build. With room for about 109 pieces in 2,050 s a
+machine sends one every 19 s at best, so the median stays near 15 s. The aim had
+been at most 15 s in every window, which 6 of the 11 windows miss. A smaller
+spread than 1.25 gives no earlier end in the replays, and with 1.0 the pieces
+run out and the build ends 300 to 700 s later.
 
 **The sample** ([run 52998463962](https://github.com/Ming-Research/Whitefoot/actions/runs/52998463962)):
 on twelve machines the rule's four modules took 4.7 to 6.7 s and told the time of
