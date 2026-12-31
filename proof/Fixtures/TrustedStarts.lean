@@ -1148,6 +1148,55 @@ private def compareLast (full : Bool) : Option (Bool × List Place) := do
 
 end LastOnly
 
+namespace IntervalWrite
+
+-- The endpoints are arguments, so the static write names the whole
+-- window for every interval. Only 0..1 selects its one element.
+-- As in LastOnly the body exhibits no write, and EFF-2 rejects it.
+private def one := sized "Slots" 1
+private def element (q : Place) := q.below [Layout.slots, 0]
+
+private def program : SuppliedCallStates.Prog :=
+  { what := "declare a write of an interval without executing it"
+    text := FirstCaseCorners.textOf [
+      "fn main(w: &Slots<u64, 1>, lo: u64, hi: u64) -> result: u64 writes(w[lo..hi]) {",
+      "  return 0_u64;", "}"]
+    spelled := [("Slots<u64,1>", one)]
+    tys := [("w", .ref (.one one)), ("lo", .owned .u64), ("hi", .owned .u64)]
+    parts := [("main", [("w", { path := [], selection := .interval "lo" "hi" })])] }
+
+private def body : Body Ty :=
+  { params := [("w", one, .ref), ("lo", .u64, .own), ("hi", .u64, .own)]
+    results := [.u64], row := [⟨.writes, ⟨"w", []⟩⟩] }
+
+private def check (q : Place) (hi : Nat) : Option (Bool × List Place) := do
+  let v := OwnFixture.storage 1 1 0 [some (OwnFixture.u 7)]
+  let args := [("w", Held.ref q), ("lo", .owned (OwnFixture.u 0)), ("hi", .owned (OwnFixture.u hi)),
+    (entryName "w", Held.ref q)]
+  let start : EntryStart := if q == frozenValue then
+      { args, caller := [("k", .handle ([], 0))],
+        objects := [⟨.frozen, 1, v, releaseWalk actual one⟩] }
+    else { args, caller := [("x", v)] }
+  let ct := fun _ : String => if q == frozenValue then Ty.prelude "Frozen" [one] else one
+  guard (startCheck actual body start ct (fun _ => one))
+  let l ← program.linked
+  let m := startWith (siteCodeOf ⟨l.src, l.prm⟩) start
+  let st ← m.strand? []
+  let f ← st.frames.head?
+  let a := arrivalRead program.setting ValidityDigest.ofTrace referentBinding none [] f m
+  let (params, contract, _) ← program.written l.src "main"
+  let sig : EntrySig program.setting := { fn := "main", params, contract, ctx := {} }
+  guard (sig.formed && SafetyControls.meetsChecked sig args a)
+  guard (writeEntryPlaces m.store body f.act == [q])
+  let ps ← comparisonParts program.setting sig a.entry (entryFrame program.setting sig a).roots
+  return (SafetyControls.writesChecked sig a, (ps.filter (·.writes)).map (·.place))
+
+#guard [frozenValue, lent "x"].all fun q => check q 0 == some (true, [])
+#guard check frozenValue 1 == some (false, [element frozenValue])
+#guard check (lent "x") 1 == some (true, [element (lent "x")])
+
+end IntervalWrite
+
 namespace PayloadWrite
 
 -- The access projection of change_content in
@@ -1239,6 +1288,9 @@ private def check (q : Place) (active : Bool) : Option (Bool × List Place) := d
   guard (sig.formed && SafetyControls.meetsChecked sig args a)
   guard (a.place (referentName "cell") == some q && a.entry.get? q == some (.owned v))
   guard (writeEntryPlaces m.store body f.act == [q.below [0]])
+  -- A listed write under a constant excludes nothing. Its base still
+  -- has the parameter's type in the store the entry starts with.
+  guard (RowEdit.selectionTyped actual m.store (startRootTy constants ct (fun _ => ty)) ty (.one q))
   let observations := region.parts program.setting (fun _ => none) (.owned ty) (some v) false
   let tag ← observations.head?
   guard (tag.support && tag.path.isEmpty && tag.number == some (if active then 1 else 0))

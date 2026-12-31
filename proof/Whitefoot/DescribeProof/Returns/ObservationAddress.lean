@@ -76,18 +76,104 @@ section
 variable {tc : TypeCells T} {s : Store} {rt : Root → Option T} {b : Body T}
   {a : ActId} {x : String} {t : T} {e : RowEntry}
 
+omit [DecidableEq T] in
+theorem written_param (member : e ∈ b.row) (root : e.path.param = x) (writes : e.cat = .writes) :
+    b.writesParam x = true :=
+  List.any_eq_true.mpr ⟨e, member, by simp [root, writes]⟩
+
+omit [DecidableEq T] in
+theorem written_fit (fit : entryTargetsFit tc s b a [] = true) (param : (x, t, .ref) ∈ b.params)
+    (member : e ∈ b.row) (root : e.path.param = x) :
+    selFitsExcept tc s [] t (rootSel s a (.refParam x)) = true := by
+  have listed : b.inRow x = true := List.any_eq_true.mpr ⟨e, member, beq_iff_eq.mpr root⟩
+  unfold entryTargetsFit at fit
+  have holds := List.all_eq_true.mp fit _ param
+  simpa [listed] using holds
+
 theorem written_binding (typed : entriesTyped tc s rt b a = true) (fit : entryTargetsFit tc s b a [] = true)
     (param : (x, t, .ref) ∈ b.params) (member : e ∈ b.row) (root : e.path.param = x)
     (writes : e.cat = .writes) :
     bindingTyped tc s rt a t (entryName x) = true ∧ selFitsExcept tc s [] t (rootSel s a (.refParam x)) = true := by
   have listed : b.inRow x = true := List.any_eq_true.mpr ⟨e, member, beq_iff_eq.mpr root⟩
-  have wr : b.writesParam x = true := List.any_eq_true.mpr ⟨e, member, by simp [root, writes]⟩
+  have wr := written_param member root writes
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp param
   unfold entriesTyped at typed
   have one := List.all_eq_true.mp typed i (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hi).1)
-  unfold entryTargetsFit at fit
-  have holds := List.all_eq_true.mp fit _ param
-  exact ⟨by simpa [hi, listed, argTyped, wr] using one, by simpa [listed] using holds⟩
+  exact ⟨by simpa [hi, listed, argTyped, wr] using one, written_fit fit param member root⟩
+
+/-- The addresses of what each written reference parameter holds: its
+target, or the elements of its range. The root can be a named constant,
+whose storage the row reaches and does not write. -/
+def WrittenAddresses (tc : TypeCells T) (s : Store) (rt : Root → Option T) (b : Body T) (a : ActId) : Prop :=
+  ∀ x t, (x, t, BindMode.ref) ∈ b.params → b.writesParam x = true →
+    ∀ held, s.root? (.binding a (entryName x)) = some held →
+      match held with
+      | .owned _ => True
+      | .ref p _ => RowEdit.addressTy tc s rt p = some t
+      | .range _ es _ => ∃ u, tc.elem t = some u ∧ ∀ q ∈ es, RowEdit.addressTy tc s rt q = some u
+
+/-- An element of a typed range selection has an address of the element's type. -/
+theorem selected_element {run : RunBase} {es : List Place} {q : Place} {u : T}
+    (typed : RowEdit.selectionTyped tc s rt t (.elems run es) = true) (elem : tc.elem t = some u)
+    (mem : q ∈ es) : RowEdit.addressTy tc s rt q = some u := by
+  obtain ⟨storage, slots⟩ := Bool.and_eq_true_iff.mp typed
+  obtain ⟨k, rfl⟩ := (ov_range_ok slots).1 q mem
+  obtain ⟨v, base, same⟩ := (Option.any_eq_true _ _).mp storage
+  obtain ⟨address, leaf, c, el⟩ := RowEdit.storage_facts base
+  have agree := eq_of_beq (Bool.and_eq_true_iff.mp same).1
+  rw [el] at agree
+  have eq := Option.some.inj (elem.symm.trans (EntriesTyped.elem_of_rangeElem agree.symm))
+  rw [eq]
+  exact RowHeldFit.addressTy_below address (RowHeldFit.route_slot leaf el)
+
+/-- The position test says nothing of a place under a named constant. There
+the call's test of the selection gives the type, and both stores and both
+root types agree at a constant. -/
+theorem written_addresses {s0 : Store} {rt0 : Root → Option T}
+    (typed : entriesTyped tc s rt b a = true) (fit : entryTargetsFit tc s b a [] = true)
+    (given : ∀ x t held, (x, t, BindMode.ref) ∈ b.params → s.root? (.binding a (entryName x)) = some held →
+      ∃ z, held.sel? = some z ∧ argPlaced tc s0 rt0 b x t z = true)
+    (constants : ∀ y, s.root? (.constant y) = s0.root? (.constant y))
+    (types : ∀ y, rt (.constant y) = rt0 (.constant y)) : WrittenAddresses tc s rt b a := by
+  intro x t param writes held saved
+  obtain ⟨e, member, both⟩ := List.any_eq_true.mp writes
+  obtain ⟨root, cat⟩ := Bool.and_eq_true_iff.mp both
+  have binding := (written_binding typed fit param member (beq_iff_eq.mp root) (beq_iff_eq.mp cat)).1
+  obtain ⟨z, sel, placed⟩ := given x t held param saved
+  simp only [argPlaced, writes, Bool.not_true, Bool.false_and, Bool.or_false] at placed
+  have constant : ∀ y, RowShares.selRoot z = .constant y → RowEdit.selectionTyped tc s rt t z = true := by
+    intro y at_
+    have stores : s.root? (RowOperands.anchor z).root = s0.root? (RowOperands.anchor z).root := by
+      have eq : (RowOperands.anchor z).root = .constant y := by cases z <;> exact at_
+      rw [eq]
+      exact constants y
+    exact (RowOperands.typed_congr stores).trans
+      ((RowShares.selectionTyped_rt (by rw [at_]; exact types y) t).trans placed)
+  cases held with
+  | owned v => trivial
+  | ref p ks =>
+    change some (Sel.one p) = some z at sel
+    obtain rfl := Option.some.inj sel
+    show RowEdit.addressTy tc s rt p = some t
+    by_cases h : ∃ y, p.root = .constant y
+    · obtain ⟨y, at_⟩ := h
+      simpa only [RowEdit.selectionTyped, beq_iff_eq] using constant y at_
+    · exact CallFill.address_of_typed (fun y eq => h ⟨y, eq⟩) (by simpa only [bindingTyped, saved] using binding)
+  | range run es ks =>
+    change some (Sel.elems run es) = some z at sel
+    obtain rfl := Option.some.inj sel
+    simp only [bindingTyped, saved] at binding
+    obtain ⟨u, elem⟩ : ∃ u, tc.elem t = some u := by
+      cases elem : tc.elem t with
+      | none => rw [elem] at binding; cases binding
+      | some u => exact ⟨u, rfl⟩
+    rw [elem] at binding
+    refine ⟨u, elem, fun q mem => ?_⟩
+    by_cases h : ∃ y, q.root = .constant y
+    · obtain ⟨y, at_⟩ := h
+      obtain ⟨k, eq⟩ := (ov_range_ok (Bool.and_eq_true_iff.mp placed).2).1 q mem
+      exact selected_element (constant y (by rw [eq] at at_; exact at_)) elem mem
+    · exact CallFill.address_of_typed (fun y eq => h ⟨y, eq⟩) (List.all_eq_true.mp binding q mem)
 
 omit [DecidableEq T] in
 theorem fits_below_address (law : LawfulCells tc) (fit : holdsFitExcept tc s t base [] = true)

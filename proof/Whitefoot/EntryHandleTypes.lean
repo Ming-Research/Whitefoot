@@ -829,7 +829,9 @@ theorem StartTyped.constant_range {tc : TypeCells T} [DecidableEq T] {b : Body T
     have selected := typed.declared_range param arg
     simp [RowEdit.selectionTyped, RowEdit.storageAt, RowEdit.addressTy, root, startRootTy, found] at selected
   | some item =>
-    have eq : item.1 = name := eq_of_beq (List.find?_some found)
+    have eq : item.1 = name := by
+      have test := List.find?_some found
+      simpa using test
     refine ⟨item.2.1, item.2.2, ?_, ?_⟩
     · rw [← eq]
       exact List.mem_of_find?_eq_some found
