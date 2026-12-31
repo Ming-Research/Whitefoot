@@ -467,7 +467,6 @@ public import Whitefoot.ConcurrencyProof.CopyAccess
 public import Whitefoot.ConcurrencyProof.CopyProgress
 public import Whitefoot.ConcurrencyProof.CopyRedirect
 public import Whitefoot.ConcurrencyProof.CopyReturn
-public import Whitefoot.ConcurrencyProof.CopyRows
 public import Whitefoot.ConcurrencyProof.CopyWriteback
 public import Whitefoot.ConcurrencyProof.SourceCopyProgress
 public import Whitefoot.ConcurrencyProof.JoinHistory

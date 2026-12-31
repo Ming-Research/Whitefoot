@@ -26,7 +26,7 @@ theorem permittedLaunches_started {views : SourcePt → SiteView R.OverlapPlace}
     choice m st f members cells next ((reaches_started (c := R.started src start received)).mp reach) site taken
 
 /-- Use the same launch reading for physical coverage and the statement of a copy access. -/
-theorem ContextPremises.redirectInputs (h : ContextPremises w src env start received) (plain : start.CallerPlain)
+theorem ContextFacts.redirectInputs (h : ContextFacts w src env start received) (plain : start.CallerPlain)
     (accepts : R.Accepts src) (texts : ReaderTexts (R.code src).base.params (R.code src).base.source)
     (choice : PermittedLaunches (R.started src start received) env (R.judges src) (R.views src)
       (Machine.start (R.started src start received))) :
@@ -45,7 +45,7 @@ theorem ContextPremises.redirectInputs (h : ContextPremises w src env start rece
 /-- Every machine one step from one whose trace has no race is faithful to
 the views read at its launches, where the caller keeps no binding under a name
 of a member's copy. -/
-theorem ContextPremises.faithful (h : ContextPremises w src env start received) (plain : start.CallerPlain)
+theorem ContextFacts.faithful (h : ContextFacts w src env start received) (plain : start.CallerPlain)
     (accepts : R.Accepts src) (texts : ReaderTexts (R.code src).base.params (R.code src).base.source)
     (choice : PermittedLaunches (R.started src start received) env (R.judges src) (R.views src)
       (Machine.start (R.started src start received))) :
@@ -72,11 +72,11 @@ theorem ContextPremises.faithful (h : ContextPremises w src env start received) 
     exact .of_parts covered words (siteCode_launchesFit h.sites h.views den cells words)
       D.waits h.places h.counted tails D.copies
 
-#print axioms ContextPremises.faithful
+#print axioms ContextFacts.faithful
 
 /-- Use the actual launch and the actual writing turn for both readings
 of a numbered copy, including at a site chosen from a shorter list. -/
-theorem ContextPremises.copyLayer (h : ContextPremises w src env start received) (plain : start.CallerPlain)
+theorem ContextFacts.copyLayer (h : ContextFacts w src env start received) (plain : start.CallerPlain)
     (accepts : R.Accepts src) (texts : ReaderTexts (R.code src).base.params (R.code src).base.source)
     (choice : PermittedLaunches (R.started src start received) env (R.judges src) (R.views src)
       (Machine.start (R.started src start received)))
@@ -107,7 +107,7 @@ theorem ContextPremises.copyLayer (h : ContextPremises w src env start received)
   exact I.result L.row cut endpoint facts.firstFrame
     (I.copy_step L.row endpoint L.reserved L.callCopies L.otherCopies) L.other L.calls
 
-#print axioms ContextPremises.copyLayer
+#print axioms ContextFacts.copyLayer
 
 /-- No execution has a race, by induction on its steps: the start makes
 no access, and a step from a machine with no race is faithful, so chapter 12's

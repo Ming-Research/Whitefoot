@@ -17,8 +17,9 @@ variable {R : Reader} {w : Witness R} {src : SourceProgram} {env : Env} {start :
 
 /-- No join of an overlap site misses a member's copy, once each step in
 an active member's subtree has its source writes. The other inputs are
-those the safety theorem already has. No reduction is assumed to succeed. -/
-theorem ContextPremises.copyStops (h : ContextPremises w src env start received) (plain : start.CallerPlain)
+those the safety theorem already has, without `ReductionsAreDefined`, whose
+first reason is this conclusion. No reduction is assumed to succeed. -/
+theorem ContextFacts.copyStops (h : ContextFacts w src env start received) (plain : start.CallerPlain)
     (accepts : R.Accepts src) (texts : ReaderTexts (R.code src).base.params (R.code src).base.source)
     (once : (R.typing src).SettlesAsRows (R.code src).base.params (R.code src).base.source)
     (choice : PermittedLaunches (R.started src start received) env (R.judges src) (R.views src)
@@ -40,6 +41,6 @@ theorem ContextPremises.copyStops (h : ContextPremises w src env start received)
     (free m step.before) step.step
   exact step.sourceWrites endpoint part (source free last b z k m n turn step active under x part e f op)
 
-#print axioms ContextPremises.copyStops
+#print axioms ContextFacts.copyStops
 
 end Kernel
