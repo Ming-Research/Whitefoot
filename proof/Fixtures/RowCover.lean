@@ -417,67 +417,6 @@ def takesThenReads : Case :=
     [into "w" fun w => takeFrom w (goTo (1, 1)), readSlot 0 (1, 2), leave]
     (some ("zero", 0))
 
-/-- A machine row probe, not a source operation. Removing slot 3 moves
-the origin of free from 4 to 3. The same offset 3 now names slot 6.
-The crossed slot is covered by the removal, but slot 6 is not. -/
-private def shiftedFree : Case :=
-  oneArg "Slots<u64>" (window 4 8)
-    [ent .writes "w" [.part .free, .index "i"], writesLast, writesLen]
-    [node [1] (takes (par "w")), node [2] [wr (par "w" [.part .free, .index "i"])], finished]
-    [into "w" fun w => takeFrom w (goTo (1, 1)),
-      into "w" fun w => .write (slot w 6) (.owned (u 9)) (goTo (1, 2)), leave]
-    (some ("i", 3))
-
-private def freeOffset (st : Store) (q : Place) : Option (List Place) := do
-  let step := selStep cells values st
-  let group ← step (.one q) (.part "Slots<u64>" .free)
-  return (← step group (.index "Slots<u64>" (.at 100))).places
-
-#guard [.free, .filled].all fun (part : WinPart) =>
-  let group : List RStep := [.part part]
-  typeBelow ("Slots<u64>" : T) (group ++ [.index "i"]) == some "u64" &&
-    (typeBelow ("Slots<u64>" : T) (group ++ [.part .last])).isNone &&
-    (typeBelow ("Slots<u64>" : T) (group ++ [.measure "cap"])).isNone &&
-    (readSteps "Slots<u64>" (group ++ [.index "i"])).isSome
-
-#guard [.last, .next].all fun (part : WinPart) =>
-  typeBelow ("Slots<u64>" : T) [.part part] == some "u64" &&
-    (typeBelow ("Slots<u64>" : T) [.part part, .index "i"]).isNone
-
-#guard shiftedFree.prog.all fun f =>
-  (eff1Check f.boundary.params f.boundary.row).isNone &&
-    (fnCheck shiftedFree.prog (shiftedFree.states f.name) f).isNone
-
-#guard
-  let q : Place := ⟨.constant "window", []⟩
-  let store := fun n => ({ roots := [(q.root, .owned (window n 8))] } : Store)
-  let touched := fun p => p == slot q 3 || p == lenOfWindow q
-  alike (store 4) (store 3) touched q (.part "Slots<u64>" .free) &&
-    !(touched (slot q 6)) && freeOffset (store 4) q == some [slot q 7] &&
-    freeOffset (store 3) q == some [slot q 6]
-
-#guard shiftedFree.runs.any fun steps =>
-  let h := Run.of steps
-  shiftedFree.rowsReached h && shiftedFree.crossings h && (shiftedFree.passedAccesses h).any fun (b, y) =>
-    y.access.writes && y.access.place.path == Layout.slotPath 6 &&
-      !shiftedFree.covered h b y && (steps[y.turn]?).any fun step =>
-        let root := y.access.place.root
-        step.before.store.root? root == some (.owned (window 3 8)) &&
-          match step.after.store.root? root with
-          | some (.owned w) =>
-            w.at? [Layout.len] == some (u 3) && w.at? (Layout.slotPath 6) == some (u 9) &&
-              !windowShaped cells "Slots<u64>" w
-          | _ => false
-
--- The fixture's static position check excludes all symbolic offsets.
--- Keep this separate from the failure of the actual entry coverage.
-#eval expectEq "shifted free offset, argument checks"
-  (shiftedFree.runs.map shiftedFree.refused).eraseDups [["CoverPositionsKeptAt"]]
-#eval expectEq "shifted free offset, coverage checks"
-  (shiftedFree.runs.map shiftedFree.fails).eraseDups [["RowCoveredFromStart", "PartsEndPaths"]]
-#eval expectEq "shifted free offset, all premises" shiftedFree.unmet
-  [["RowCoveredFromStart", "PartsEndPaths", "CoverPositionsKeptAt"]]
-
 /-- `f(w)` removes the first of four elements as `remove_at` does, the three
 above it moving down one slot, then reads the new first one. -/
 def removesFirst : Case :=

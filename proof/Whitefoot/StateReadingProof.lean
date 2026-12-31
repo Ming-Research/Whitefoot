@@ -162,26 +162,14 @@ theorem partsDirect_iff {src : Source} : PartsMovedDirectly src ↔ partsDirect 
     rw [stands] at at_
     exact List.all_eq_true.mp (List.all_eq_true.mp at_ e he) a ha
 
-omit [DecidableEq σ.Ty] in
-/-- A signature without range parameters owes no projected slot equations. -/
-theorem listsRuns_of_empty {src : Source} {sp : SourceStateParams σ}
-    (empty : (src.fns.all fun f => (sp.entry f).all fun sig => sig.ranges.isEmpty) = true)
-    {f : SourceFn} (hf : f ∈ src.fns) {sig : EntrySig σ} (entered : sp.entry f = some sig) :
-    sig.ListsRuns := by
-  intro x t ty _ ranged
-  have none := List.all_eq_true.mp empty f hf
-  rw [entered, Option.all_some, List.isEmpty_iff] at none
-  rw [none] at ranged
-  cases ranged
-
-/-- Facts of a source without invariants or separation certificates and its
-reading, including the slot equations for its range parameters. -/
+/-- What the kernel decides of a source that writes no invariant, no
+separation certificate and no range parameter, and its reading. -/
 structure ReadingFacts (src : Source) (prm : RowParams) (sp : SourceStateParams σ) : Prop where
   names : (src.fns.map (·.name)).Nodup
   roots : ∀ f ∈ src.fns, (bindingRoots f).Nodup
   entries : (src.fns.all (entryRead sp)) = true
   calls : (src.fns.all (declaredRead sp)) = true
-  listed : ∀ f ∈ src.fns, ∀ sig, sp.entry f = some sig → sig.formed = true → sig.ListsRuns
+  noRanges : (src.fns.all fun f => (sp.entry f).all fun sig => sig.ranges.isEmpty) = true
   literals : (src.decls.all fun d => d.tokens.all (literalRead sp)) = true
   rowKeys : (src.fns.all fun f => (typedExprs f).all fun p => rowKeyRead prm src p.2) = true
   borrows : (src.fns.all fun f => (typedExprs f).all fun p => borrowsPlain prm src p.2) = true
@@ -215,8 +203,8 @@ private theorem noInstanceResults {src : Source} {prm : RowParams} {sp : SourceS
   cases found
 
 /-- What the kernel decides, and what holds of a reading at every state,
-value and type, make a reading that is true of a source without invariants
-or separation certificates. -/
+value and type, make a reading that is true of a source without invariants,
+separation certificates and range parameters. -/
 theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateParams σ}
     {bound : List (String × Owned)} (facts : ReadingFacts (readSource tree) prm sp)
     (instances : InstanceArgumentsWritten (readSource tree) prm)
@@ -325,7 +313,12 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
       rw [hd, he] at h
       simp only [Bool.and_eq_true, decide_eq_true_eq] at h
       exact ⟨sig, rfl, h.1.1, called f hf d sig hd he h.1.1, h.1.2, h.2⟩
-  listed := facts.listed
+  listed := by
+    intro f hf sig entered _ x t ty _ ranged
+    have none := List.all_eq_true.mp facts.noRanges f hf
+    rw [entered, Option.all_some, List.isEmpty_iff] at none
+    rw [none] at ranged
+    cases ranged
   routeNames := by
     intro _ _ _ _ _ _ _ b _
     rw [constants b.bound]
@@ -700,8 +693,7 @@ theorem firstCaseReadingFacts :
   roots := by decide +kernel
   entries := by decide +kernel
   calls := by decide +kernel
-  listed := fun _ hf _ entered _ => listsRuns_of_empty
-    (src := firstCaseSource) (sp := stateParamsOf firstCaseParams firstCaseSource) (by decide +kernel) hf entered
+  noRanges := by decide +kernel
   literals := by decide +kernel
   rowKeys := by decide +kernel
   borrows := by decide +kernel
@@ -821,8 +813,7 @@ theorem secondCaseReadingFacts :
   roots := by decide +kernel
   entries := by decide +kernel
   calls := by decide +kernel
-  listed := fun _ hf _ entered _ => listsRuns_of_empty
-    (src := secondCaseSource) (sp := secondCaseStateParams secondCaseSource) (by decide +kernel) hf entered
+  noRanges := by decide +kernel
   literals := by decide +kernel
   rowKeys := by decide +kernel
   borrows := by decide +kernel

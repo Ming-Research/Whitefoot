@@ -1724,8 +1724,8 @@ theorem fitsTy_agg_steps {tc : TypeCells Ty} {t : Ty} {heap : Bool} {tag : Nat} 
   simp [hp]
 
 /-- The type a step selects from a place of type `t`: a field's, a payload
-field's, an element's for an index or a single slot, the base's own for a
-range, page, segment or group of slots whose subscripts select elements, the word type for a
+field's, an element's for an index or a part, the base's own for a range, a
+page or a segment, whose subscripts select elements, the word type for a
 measure, and the referent type for a referent step. -/
 def stepTy (tc : TypeCells Ty) (t : Ty) : StepR Ty → Option Ty
   | .deref => some t
@@ -1733,8 +1733,7 @@ def stepTy (tc : TypeCells Ty) (t : Ty) : StepR Ty → Option Ty
   | .payload v i => ((tc.variants t)[v]?).bind (·[i]?)
   | .index _ _ | .key _ => tc.elem t
   | .keys _ => some t
-  | .part _ .last | .part _ .next => tc.elem t
-  | .part _ .filled | .part _ .free => (tc.elem t).map fun _ => t
+  | .part _ _ => tc.elem t
   | .range _ _ _ => some t
   | .segAll _ => some t
   | .segment _ _ => some t

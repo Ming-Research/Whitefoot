@@ -68,9 +68,7 @@ theorem single_not_range [DecidableEq Ty] {p : RPlace Ty} {q : Place} {tc : Type
     rw [hl] at hr
     rw [split_last hl, ov_conc_snoc] at hc
     obtain ⟨sel, _, hs⟩ := Option.bind_eq_some_iff.mp hc
-    cases s
-    case part _ w => cases w <;> simp at hr <;> cases sel <;> simp [selStep, Option.map_eq_some_iff] at hs
-    all_goals simp at hr
+    cases s <;> simp at hr
     all_goals cases sel <;> simp [selStep, Option.map_eq_some_iff] at hs
     all_goals split at hs <;> simp [Option.map_eq_some_iff] at hs
 
@@ -110,22 +108,7 @@ theorem range_base {b : Body Ty} {tc : TypeCells Ty} {p : RPlace Ty} {u : Ty}
       have eq := split_last last
       rw [List.dropLast_eq_take] at eq
       exact congrArg (fun xs => (⟨p.root, xs⟩ : RPlace Ty)) eq
-    cases s
-    case part a w =>
-      simp only [atLast] at check
-      obtain ⟨t, ht, ok⟩ := any_witness check
-      simp only [Bool.and_eq_true, Bool.not_eq_true'] at ok
-      rw [shape, placeTy_extend ht] at type
-      have eq : t = u := by
-        have type : stepTy tc t (.part a w) = some u := type
-        cases w
-        case filled | free =>
-          obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.mp type
-          exact eq
-        all_goals simp at range
-      rw [← eq]
-      exact ok.1
-    all_goals simp at range
+    cases s <;> simp at range
     all_goals
       simp only [atLast] at check
       obtain ⟨t, ht, ok⟩ := any_witness check

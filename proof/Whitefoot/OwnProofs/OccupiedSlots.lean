@@ -232,8 +232,7 @@ def Selected (tc : TypeCells Ty) (st : Store) (t : Ty)
   | .one q => FitsIfPresent tc st t q ∧
     match last with
     | some (.index ..) => st.holds q = true
-    | some (.range ..) | some (.page ..) | some (.segment ..) | some (.segAll _)
-    | some (.part _ .filled) | some (.part _ .free) => False
+    | some (.range ..) | some (.page ..) | some (.segment ..) | some (.segAll _) => False
     | _ => True
   | .elems _ es => ∃ e, tc.elem t = some e ∧ ∀ q ∈ es, Fits tc st e q
 
@@ -259,10 +258,7 @@ private theorem single_not_range {p : RPlace Ty}
   unfold RPlace.formsRange
   cases hs : p.steps.getLast? with
   | none => rfl
-  | some s =>
-    cases s
-    case part _ w => cases w <;> first | rfl | simp [hs] at last
-    all_goals first | rfl | simp [hs] at last
+  | some s => cases s <;> first | rfl | simp [hs] at last
 
 variable {val : Valuation} {act : ActId} {b : Body Ty} {p : RPlace Ty}
   {pr : Query Ty → Bool} {n : Nat} {sel out : Sel}
