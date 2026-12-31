@@ -104,14 +104,15 @@ theorem second_resumed_walk {R : Reader} {src : SourceProgram} {m : Machine Sour
     (called : (leaving f.point held e).call = some actual)
     (within_ : Formed.Within first)
     (went : WentCut R src m prior s f st inputs (some a) r
-      (mkEdge fn (opening f.point) names k target c.after none []) first [] extra t events ctl) :
+      (mkEdge fn (opening f.point) names k target c.after none []) first [] extra t events ctl)
+    (only : ∀ x ∈ extra, ActsOnly x) :
     ∃ (d : SymEdge (R.setting src)) (roots : List String), ∃ taken late aside b out,
       d.dst = (leaving f.point held e).dst ∧ d.passed = (leaving f.point held e).passed ∧
       Formed.walkLeaves (leaving f.point held e) actual.after = (late, first ++ taken) ∧
       taken ++ late = (extra ++ roots ++ held).map Act.leave ∧
       GoingCut R src m prior s f st inputs (some a) r d t events ctl first [] extra roots aside b out := by
   obtain ⟨gone, shape, _⟩ := resumed_edge mem
-  obtain ⟨d, roots, aside, b, out, dst, passed, suffix, going⟩ := resumed_walk mem shape went
+  obtain ⟨d, roots, aside, b, out, dst, passed, suffix, going⟩ := resumed_walk mem shape went only
   simp only [leaving, shape, Option.some.injEq] at called
   subst actual
   obtain ⟨taken, late, split, whole⟩ := split_call_leaves
@@ -399,7 +400,7 @@ theorem second_receives {names : List String} {k : Nat} {target : Option Arrival
       (∃ v, vs v ∧ CoversUnder (R.setting src) S b v) →
       (∀ name ∈ move.names g.point.pos,
         Unselected (made.emit s (events.map RowEvent.toEvKind)).trace (.binding g.readAct name.2)) ∧
-      ∃ first extra, Formed.Within first ∧ Opening.Closed first ∧
+      ∃ first extra, Formed.Within first ∧ Opening.Closed first ∧ (∀ x ∈ extra, ActsOnly x) ∧
         WentCut R src made earlier s g S vs (some b) strand.reach
           (mkEdge fn (opening g.point) names k target c.after none []) first [] extra store events ctl) :
     Receives R src m prior s f made earlier g e actual initial a args := by
@@ -410,11 +411,11 @@ theorem second_receives {names : List String} {k : Nat} {target : Option Arrival
     rw [← eq]
     exact ⟨rfl, rfl⟩
   intro own r targs called b S vs T origin result typed held admits follow
-  obtain ⟨off, first, extra, within_, closed, went⟩ := resume own r targs called origin result typed held admits
+  obtain ⟨off, first, extra, within_, closed, only, went⟩ := resume own r targs called origin result typed held admits
   have lifted := call
   rw [lift] at lifted
   obtain ⟨d, roots, taken, late, aside, last, out, dst, _, split, whole, going⟩ :=
-    second_resumed_walk mem lifted within_ went
+    second_resumed_walk mem lifted within_ went only
   rw [← lift] at dst split
   have arg := at_
   rw [split] at arg
@@ -502,7 +503,7 @@ theorem second_binding_receives {x ver : String} {dest : SPos} {expr : Tree} {fu
   have acts : c.after = [.declare x (binderName x dest) actual.info.result ver] := by rw [same, bind]
   rw [acts] at atWrite within_ ⊢
   have closed := Opening.closed_cons (Opening.opening_binder (σ := R.setting src) x x dest actual.info.result ver) Opening.closed_nil
-  refine ⟨off, _, [], within_, closed, ?_⟩
+  refine ⟨off, _, [], within_, closed, fun _ no => nomatch no, ?_⟩
   obtain ⟨exec, stood⟩ := stood_after_call (a := a) (st := S) h.validity here.at_ here.fn_ read item shape called
   have ran := row.row
   rw [exec] at ran
@@ -555,7 +556,7 @@ theorem second_discard_receives {expr : Tree} {fuel : Nat} {scope : List (String
   intro ev value ts called b S vs origin result typed held _
   have off := spent.after_operation here.at_ row.row here.fn_ read item shape operation
     (quiet_discard _ _ _ _)
-  refine ⟨off, [], [], Formed.within_nil, Opening.closed_nil, ?_⟩
+  refine ⟨off, [], [], Formed.within_nil, Opening.closed_nil, fun _ no => nomatch no, ?_⟩
   obtain ⟨exec, stood⟩ := stood_after_call (a := a) (st := S) h.validity here.at_ here.fn_
     read item shape called
   have ran := row.row
@@ -883,7 +884,7 @@ theorem second_assignment_receives {p expr original : Tree} {dc : DeclaredCall (
   refine second_receives h free known ex ready arrives row here kept writes mem lift live call at_ empty ?_
   intro ev value ts called b S vs origin result typed held admits
   have rootless := Formed.target_rootless write
-  refine ⟨off, after, [], rootless.within, Opening.closed_rootless rootless, ?_⟩
+  refine ⟨off, after, [], rootless.within, Opening.closed_rootless rootless, fun _ no => nomatch no, ?_⟩
   obtain ⟨same, taken, atWrite⟩ := second_arguments mem lift call at_ rootless.within
   have acts : e.acts = before := by
     obtain ⟨_, localCall, _⟩ := resumed_edge mem

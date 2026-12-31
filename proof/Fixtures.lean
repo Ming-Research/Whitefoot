@@ -615,6 +615,7 @@ import Fixtures.CountedEndpoints
 import Fixtures.RowGroups
 import Fixtures.StartedArguments
 import Fixtures.StartedArgumentsTesting
+import Fixtures.ListCalls
 import Fixtures.ConstantBindingsTesting
 import Fixtures.TakenParts
 import Fixtures.JoinHistories
@@ -725,6 +726,7 @@ import Fixtures.InPlaceExitTrace
 import Fixtures.HostWriteBack
 import Fixtures.ListCalls
 import Fixtures.SelectionCuts
+import Fixtures.HostWriteBack
 import Fixtures.MemberJudgments
 import Fixtures.MemberSelection
 import Fixtures.ActualPlaces

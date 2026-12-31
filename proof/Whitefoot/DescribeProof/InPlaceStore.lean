@@ -163,8 +163,8 @@ theorem operation_store {own extra : List String} (h : DescribePremises w permit
   have ended : ∀ x ∈ goneNames S d own roots,
       ∀ y ∈ ((S.applyAll first).applyAll ((extra ++ roots).map Act.leave)).roots, y.1 ≠ x := by
     intro x mem
-    rw [← State.applyAll_append]
     have off := (mem_gone.mp mem).2
+    rw [← State.applyAll_append]
     rw [going.ordered] at off
     exact off
   refine (end_same (extra := extra) (gone := extra ++ roots) beside (fun _ mem => List.mem_append_left _ mem)

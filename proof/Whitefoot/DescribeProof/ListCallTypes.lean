@@ -176,7 +176,7 @@ theorem read_item {fn : SourceFn} {pt : SourcePt} {pi : PosInfo} {es : List Tree
     | true =>
       simp [moves, rows] at listed
       subst value
-      exact ⟨_, dc', rfl, by rw [rows]; rfl, (heldNames held pt.pos).append plain.scope, made, same⟩
+      exact ⟨_, dc', rfl, by rw [rows]; rfl, (SourceNames.heldNames held pt.pos).append plain.scope, made, same⟩
 
 /-- A row without a listed expression only holds operands. Its successor
 is the second row of this item, before the stage for the next item. -/

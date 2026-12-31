@@ -882,7 +882,7 @@ def HostCallWritesBack (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntrySt
           CoversUnder (R.setting src) (callContinuation (R.setting src) (st.applyAll before) info) a2 v →
             WritesBackAt (callContinuation (R.setting src) (st.applyAll before) info) a2 v q act
 
-/-- #2203. It speaks of the store after the host wrote through the arguments, and
+/-- #2441. It speaks of the store after the host wrote through the arguments, and
 of nothing after it. -/
 def HostCallsWriteBack : Prop := OfCalls HostCallWritesBack
 

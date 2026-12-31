@@ -144,6 +144,7 @@ theorem discard_returns {w : Witness R} {permits : HostPermits} {env : Env}
     (first := []) (fun _ h => by cases h) Formed.within_nil (congrFun at_.place) along (.same stood.valid [])).1
   rw [phase] at went
   obtain ⟨d, roots, aside, last, out, dst, _, ends, going⟩ := resumed_walk madeEdge call (went _ _ _ ran)
+    (fun _ no => nomatch no)
   have nil : ActsTaken (R.setting src) S [] b last vs out := going.along.taken
   cases nil
   obtain ⟨taken, late, split, whole⟩ := split_call_leaves (e := ed) Formed.within_nil ([] ++ roots)

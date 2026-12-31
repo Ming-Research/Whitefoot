@@ -493,7 +493,7 @@ theorem operation_arm_walk {R : Reader} {source : SourceProgram}
     (mem : base ∈ mkEdge fn { f.point with phase := ph } established k target before (some localCall) [])
     (called : base.call = some localCall) (dstEq : ed.dst = base.dst)
     (suffix : c.after = localCall.after ++ saved.map Act.leave)
-    (steps : localCall.after = first ++ extra.map Act.leave)
+    (steps : localCall.after = first ++ extra.map Act.leave) (only : ∀ x ∈ extra, ActsOnly x)
     (at_ : ArgumentsAt R source m prior s f ed.callPoint ed.acts c.info
       (Formed.walkLeaves ed c.after).2 initial inputs a args)
     (places : b.place = a.place)
@@ -525,7 +525,7 @@ theorem operation_arm_walk {R : Reader} {source : SourceProgram}
   obtain ⟨within_, closed, does_⟩ := walked
   have went := does_.1 _ _ _ ran
   rw [← steps] at went
-  obtain ⟨d, roots, aside, last, out, dst, _, ends, going⟩ := resumed_walk mem called went
+  obtain ⟨d, roots, aside, last, out, dst, _, ends, going⟩ := resumed_walk mem called went only
   obtain ⟨taken, late, split, whole⟩ := split_call_leaves (e := ed) within_ (extra ++ roots ++ saved)
   rw [List.map_append, ← List.append_assoc, ← ends, ← suffix] at split
   have arg := at_
@@ -605,13 +605,14 @@ theorem arm_receives {R : Reader} {source : SourceProgram}
   have est : established = (boundIn tree k (pos ++ [k])).map (·.2) := add.established
   rw [dispatched_arm (P := { f.point with phase := ph }) sel atArm est, List.append_nil] at stood
   suffices ∃ (first : List (Act (R.setting source))) (extra : List String),
-      localCall.after = first ++ extra.map Act.leave ∧ Formed.Within first ∧ Opening.Closed first ∧
+      localCall.after = first ++ extra.map Act.leave ∧ (∀ x ∈ extra, ActsOnly x) ∧
+      Formed.Within first ∧ Opening.Closed first ∧
       Does strand.reach (WentCut R source m prior sid f S vs (some b) strand.reach
         (mkEdge fn { f.point with phase := ph } established k dest (first ++ extra.map Act.leave) none []) first [] extra)
         True actual b.store ev by
-    obtain ⟨first, extra, steps, walked⟩ := this
+    obtain ⟨first, extra, steps, only, walked⟩ := this
     obtain ⟨d, roots, taken, late, aside, last, out, dst, split, whole, going, kept, versions⟩ :=
-      operation_arm_walk (b := b) (vs := vs) h writes here.ready mem baseCall dstEq suffix steps at_ rfl
+      operation_arm_walk (b := b) (vs := vs) h writes here.ready mem baseCall dstEq suffix steps only at_ rfl
         sel atArm est rfl ran admits follow walked
     have caller : ed.dst.caller = none := by
       rw [dstEq]
@@ -627,7 +628,7 @@ theorem arm_receives {R : Reader} {source : SourceProgram}
       have eq := add.steps
       dsimp only at eq
       rw [eq, noHold, noDrop, bare] <;> rfl
-    refine ⟨first, [], steps, ?_⟩
+    refine ⟨first, [], steps, fun _ no => nomatch no, ?_⟩
     have within_ : Formed.Within first := (show Formed.Rootless first from Formed.rootless_one rfl).within
     obtain ⟨taken, late, split, _⟩ := split_call_leaves (e := ed) within_ saved
     have full : c.after = first ++ saved.map Act.leave := by rw [suffix, steps, List.map_nil, List.append_nil]
@@ -664,7 +665,7 @@ theorem arm_receives {R : Reader} {source : SourceProgram}
   have arg := at_
   rw [split] at arg
   change ArgumentsAt R source m prior sid f ed.callPoint ed.acts c.info (first ++ taken) initial inputs a args at arg
-  refine ⟨first, [o], steps, ?_⟩
+  refine ⟨first, [o], steps, fun x mem => ⟨pos, .inl (List.mem_singleton.1 mem)⟩, ?_⟩
   exact operation_arm_binds (tree := tree) (tail := taken) (site := site) (target := target) h known plain here others writes stays quiet
     kids table add.binders member fresh declares pattern variants index read typed held each arg origin stood
 

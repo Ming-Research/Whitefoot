@@ -96,10 +96,9 @@ theorem does_goOn_from {origin : Option (ArrivalAt (R.setting src))}
       show done ++ extra.map Act.leave ++
         (leavingRootsBy posInfo fn P.pos P.phase pos phase established).map Act.leave = _
       simp only [empty, List.append_nil, List.map_nil]
-    refine does_finish ⟨e, made e ?_, rfl, rfl, within.opens acts, [], [], aside, a, held, fun _ => rfl, {
-      along, places, only
+    refine does_finish ⟨a, held, e, made e ?_, rfl, rfl, within.opens acts, [], [], aside, fun _ => rfl, acts, {
+      along, places
       acts := ⟨_, acts, .refl _⟩
-      ordered := acts
       early := fun _ mem => (within.leaves mem).elim
       leaves := fun _ root _ eq => (within.leaves (root := root) (by rw [eq]; simp)).elim
       bound := fun x mem => bound x (by rwa [List.append_nil] at mem)

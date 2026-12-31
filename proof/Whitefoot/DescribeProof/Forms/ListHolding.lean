@@ -160,8 +160,8 @@ theorem arguments_kept {prm : RowParams} {src : Source} {scope : List (String ×
     (ran : execRow r (withAtoms prm src act scope fuel args k) u acc = .ok t events ctl) :
     ∃ hs v more, StorePlain v ∧ execRow r (k hs) v more = .ok t events ctl ∧
       ∀ j, v.get? (listSlot act j) = u.get? (listSlot act j) := by
-  obtain ⟨hs, v, more, _, safe, run, kept⟩ := arguments_plain sc straight plain ran
-  exact ⟨hs, v, more, safe, run, kept⟩
+  obtain ⟨hs, v, more, _, clean, rest, same⟩ := arguments_plain sc straight plain ran
+  exact ⟨hs, v, more, clean, rest, same⟩
 
 private theorem holds_slots {prm : RowParams} {src : Source} {scope : List (String × String)}
     {fuel : Nat} {pos : SPos} {held : List (String × Tree)} {c : Control SourcePt}

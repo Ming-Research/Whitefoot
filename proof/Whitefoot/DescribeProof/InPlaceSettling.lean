@@ -69,7 +69,8 @@ theorem second_success_receives {x : String} {expr : Tree} {scope : List (String
       (((R.stateParams src).declared fn.name).map (·.resultTy)) r := by rw [info]; exact read
   rw [← info] at arg
   refine ⟨off, successPrefix g.point.pos 0 x actual.info.result, [outcomeName g.point.pos],
-    success_within _ _ _, success_closed _ _ _, ?_⟩
+    success_within _ _ _, success_closed _ _ _,
+    fun x mem => ⟨g.point.pos, .inr (.inl (List.mem_singleton.1 mem))⟩, ?_⟩
   rw [steps, ← info]
   obtain ⟨exec, stood⟩ := stood_after_call (a := a) (st := S) h.validity here.at_ here.fn_
     statement item shape called

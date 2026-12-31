@@ -149,11 +149,11 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
 
 /-- The act that writes the found place writes there the value an earlier act
 named, which the acts that find the place keep. -/
-theorem target_written (row : AtRow R src env entryStart m prior s f st0 strand fn pt pi rd fuel written) {p : Tree}
+theorem target_written (laws : StateLaws (R.setting src)) (wf : st0.WellFormed = true) {p : Tree}
     {tag v : String}
     {as done : List (Act (R.setting src))} {q : PlaceAt} {act : Act (R.setting src)}
     (found : placeActs rd tag fuel p = some (as, q)) (writes : q.writing (σ := R.setting src) v tag = some act)
-    (edge : OnEdge R src f st0 (done ++ as ++ [act])) {b : ArrivalAt (R.setting src)} {out : SValuation → Prop}
+    (all : st0.actsFormed (done ++ as ++ [act]) = true) {b : ArrivalAt (R.setting src)} {out : SValuation → Prop}
     (walked : ActsTaken (R.setting src) (st0.applyAll done) as a b held out) {h : Held}
     (value : ∀ w, held w → CoversUnder (R.setting src) (st0.applyAll done) a w →
       contentIn (evalAll (R.setting src) w (st0.applyAll done)) ((st0.applyAll done).canon v) = some h ∧
@@ -165,18 +165,14 @@ theorem target_written (row : AtRow R src env entryStart m prior s f st0 strand 
     (covers : CoversUnder (R.setting src) (st0.applyAll (done ++ as)) b w) :
     WrittenAt (st0.applyAll (done ++ as)) w b place.place (some h) act ∧
       WriteStands (st0.applyAll (done ++ as)) w b act := by
-  have formed : st0.actsFormed (done ++ as) = true := by
-    obtain ⟨after, mem⟩ := edge.before
-    exact row.formed _ after mem
+  rw [actsFormed_append, Bool.and_eq_true] at all
+  obtain ⟨formed, last⟩ := all
   rw [actsFormed_append, Bool.and_eq_true] at formed
   have used : act.formedIn (st0.applyAll (done ++ as)) = true := by
-    obtain ⟨after, mem⟩ := edge
-    have all := row.formed _ after mem
-    rw [actsFormed_append, Bool.and_eq_true] at all
-    simpa only [State.actsFormed, Bool.and_true] using all.2
+    simpa only [State.actsFormed, Bool.and_true] using last
   refine writing_written writes ((is w holds covers there (writing_inUse writes used)).written writes used) ?_
   rw [State.applyAll_append] at covers ⊢
-  exact valued_kept row.laws walked (acts_wellFormed row.laws row.wellFormed formed.1) formed.2
+  exact valued_kept laws walked (acts_wellFormed laws wf formed.1) formed.2
     (place_rootless found) value w holds covers
 
 /-- A target found, to be written with a value an earlier act named: the row
@@ -184,7 +180,7 @@ goes on from the arrival after the target's acts, where one act of the edge is
 left, the write. -/
 theorem does_target {origin : Option (ArrivalAt (R.setting src))} {base : State (R.setting src)}
     (row : AtRow R src env entryStart m prior s f base strand fn pt pi rd fuel written) {p : Tree}
-    (sourceOrigin : RowOrigin R src f fn rd f.point.pos written p)
+    (sourceRow : RowOrigin R src f fn rd f.point.pos written p)
     (inside : Walked fn f.point.pos written p) (place : p.prod = "place") {tag v : String} {ws done : List (Act (R.setting src))}
     (gives : targetActs rd fuel tag v p = some ws) (along : AlongFrom R src m prior s f st0 inputs origin done a held)
     (edge : OnEdge R src f st0 (done ++ ws)) (wf : st0.WellFormed = true)
@@ -213,21 +209,12 @@ theorem does_target {origin : Option (ArrivalAt (R.setting src))} {base : State 
       have edge : OnEdge R src f st0 (done ++ as ++ [act]) := by
         rw [List.append_assoc]
         exact edge
-      rw [← List.append_assoc, actsFormed_append, Bool.and_eq_true] at formedAll
-      obtain ⟨formed, last⟩ := formedAll
-      rw [actsFormed_append, Bool.and_eq_true] at formed
-      refine does_place row.expressions row.ready row.at_ row.fn_ row.reads inside sourceOrigin place found along edge
+      refine does_place row.expressions row.ready row.at_ row.fn_ row.reads inside sourceRow place found along edge
         (fun _ => ?_) stood fun h' b out acc along' walked stood is => ?_
       · obtain ⟨path, mem, used⟩ := writing_place writes
         exact ⟨act, path, mem, used, edge⟩
-      · refine rest h' act (done ++ as) b out acc along' stood (List.append_assoc _ _ _) fun there w holds covers => ?_
-        have used : act.formedIn (st0.applyAll (done ++ as)) = true := by
-          simpa only [State.actsFormed, Bool.and_true] using last
-        refine writing_written writes
-          ((is w holds covers there (writing_inUse writes used)).written writes used) ?_
-        rw [State.applyAll_append] at covers ⊢
-        exact valued_kept row.laws walked (acts_wellFormed row.laws wf formed.1) formed.2
-          (place_rootless found) value w holds covers
+      · exact rest h' act (done ++ as) b out acc along' stood (List.append_assoc _ _ _)
+          (target_written row.laws wf found writes (by rw [List.append_assoc]; exact formedAll) walked value is)
 
 variable (R src st0) in
 /-- The last of the acts that give the place `p` the value of `e` writes one of
@@ -453,8 +440,8 @@ theorem set_takes (row : AtRow R src env entryStart m prior s f st0 strand fn �
       refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside valueOrigin gives begun.along
         edge_.before stood present ?_
       intro h b out acc along _ stood value
-      refine does_target row (row.childOrigin rfl (by rw [kind]; decide)
-        (List.mem_of_find?_eq_some target) (.inr (.inr place))) within place writes along edge_ row.wellFormed formed_
+      refine does_target row (row.childOrigin rfl (by rw [kind]; decide) (List.mem_of_find?_eq_some target) (.inr (.inr place))) within place writes along edge_
+        row.wellFormed formed_
         (fun v holds covers => ⟨(value v holds covers).1, (value v holds covers).2 (given _ _ _ writes)⟩) stood
         fun q act before c last acc along' stood eq written => ?_
       have edge' : OnEdge R src f st0 (before ++ [act]) := by

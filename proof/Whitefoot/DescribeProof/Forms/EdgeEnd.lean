@@ -126,6 +126,16 @@ structure Closes (m1 : Machine SourcePt) (owed : List RowEvent) : Prop where
 
 variable {fn : SourceFn}
 
+/-- The order in which the roots leave does not change the state after the edge. -/
+theorem going_state {origin : Option (ArrivalAt (R.setting src))} {r : StrandReach}
+    (going : GoingFrom R src m prior s f st0 inputs origin r e t events c made own extra roots aside a out) :
+    st0.applyAll e.acts = (st0.applyAll made).applyAll ((extra ++ roots).map Act.leave) := by
+  obtain ⟨order, ordered, perm⟩ := going.acts
+  rw [ordered, State.applyAll_append]
+  exact DescribeProof.Formed.leaves_perm (perm.map _) (fun x mem => by
+    obtain ⟨root, _, rfl⟩ := List.mem_map.1 mem
+    exact ⟨root, rfl⟩) _
+
 /-- The second row appends symbolic leaves for its consumed operands.
 These names are separate from the roots ended by the control. -/
 theorem going_leaves_with (reads : ReadsTrace (R.setting src) (R.history src)) (recording : m.record = true)
@@ -210,11 +220,7 @@ theorem going_taken (reads : ReadsTrace (R.setting src) (R.history src)) (record
       ((own ++ roots).map (Root.binding f.readAct)) inputs := by
   subst owes
   obtain ⟨order, ordered, perm⟩ := going.acts
-  have eq : st0.applyAll e.acts = (st0.applyAll made).applyAll ((extra ++ roots).map Act.leave) := by
-    rw [ordered, State.applyAll_append]
-    exact DescribeProof.Formed.leaves_perm (perm.map _) (fun x mem => by
-      obtain ⟨root, _, rfl⟩ := List.mem_map.1 mem
-      exact ⟨root, rfl⟩) _
+  have eq := going_state going
   have ended : ∀ x ∈ goneNames st0 e own roots,
       ∀ y ∈ ((st0.applyAll made).applyAll ((extra ++ roots).map Act.leave)).roots, y.1 ≠ x := by
     intro x mem

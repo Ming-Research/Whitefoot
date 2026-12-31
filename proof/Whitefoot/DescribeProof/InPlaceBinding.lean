@@ -312,7 +312,7 @@ theorem binding_returns {w : Witness R} {permits : HostPermits} {env : Env}
     rw [← phase]
     exact point.goesBy (k := 0) (target := followingWith fn.body dest) (owns := [])
       (first := []) (fun _ h => by cases h) within_ (congrFun (placed.trans at_.place)) more (.same valid [])
-  obtain ⟨d, roots, aside, last, out, dst, _, ends, going⟩ := resumed_walk madeEdge call went
+  obtain ⟨d, roots, aside, last, out, dst, _, ends, going⟩ := resumed_walk madeEdge call went (fun _ no => nomatch no)
   have endEq : first ++ gone.map Act.leave = first ++ roots.map Act.leave := ends
   have leaves := whole.trans (List.append_cancel_left endEq)
   have onEdge : FormsProof.OnEdge R src g S first := ⟨taken, after_listed atWrite⟩

@@ -296,7 +296,7 @@ theorem Saving.goes (o : Saving R src m prior s f S inputs cut done a held u acc
   · have rest : returnRest (R.setting src) (R.params src) fn (opening f.point) stmt 12 = [] := rfl
     rw [rest, List.append_nil] at mem
     rw [rest, List.append_nil]
-    have went := (does_edge_at (Site := True) (prm := R.params src) (pt := opening f.point) (hidden := [])
+    have went := (does_edge_by (Site := True) (prm := R.params src) (pt := opening f.point) (hidden := [])
       (established := []) (extra := []) (first := []) (k := k) (owns := [])
       (target := some ((f.point.pos, 12), []))
       (es := mkEdge fn (opening f.point) [] k (some ((f.point.pos, 12), [])) done none [])
@@ -309,9 +309,9 @@ theorem Saving.goes (o : Saving R src m prior s f S inputs cut done a held u acc
         intro e mem
         rw [List.map_nil, List.append_nil] at mem
         exact mem)).1 _ _ _ (deferred_completion (pt := opening f.point) rfl via delivery)
-    obtain ⟨e, member, _, _, _, own, roots, _, going⟩ := went
+    obtain ⟨e, member, _, _, _, own, roots, _, _, ends, going⟩ := went
     obtain rfl := edge_unique mem member
-    exact ⟨own, roots, _, a, held, .nil _ _ _, going⟩
+    exact ⟨own, roots, _, a, held, .nil _ _ _, ⟨going, ends, fun _ no => nomatch no⟩⟩
   · have rest : returnRest (R.setting src) (R.params src) fn (opening f.point) stmt 14 = [] := rfl
     rw [rest, List.append_nil] at mem
     rw [rest, List.append_nil]

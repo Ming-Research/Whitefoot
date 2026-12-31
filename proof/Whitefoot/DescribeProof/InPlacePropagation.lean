@@ -1171,6 +1171,7 @@ theorem success_walk (h : DescribePremises w permits source env start received)
   have went := (operation_success (ph := f.point.phase) (x := x) h known plain here others writes read decoded arg operands typed held
     origin stood).1 _ _ _ ran
   obtain ⟨d, roots, aside, last, out, dst, passed, ends, going⟩ := resumed_walk mem call went
+    fun x mem => ⟨f.point.pos, .inr (.inl (List.mem_singleton.1 mem))⟩
   have closed : Opening.Closed first := success_closed _ _ _
   have onEdge : FormsProof.OnEdge R source f S first := ⟨taken, after_listed arg⟩
   obtain ⟨_, _, _, wf, _⟩ := call_continues_of_reads h.accepts h.reads h.laws arg.into arg.state

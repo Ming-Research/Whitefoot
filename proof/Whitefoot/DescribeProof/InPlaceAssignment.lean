@@ -148,17 +148,18 @@ theorem resumed_walk {fn : SourceFn} {pt : SourcePt} {names extra : List String}
     (mem : e ∈ mkEdge fn pt names k target before (some c) [])
     (called : e.call = some actual)
     (went : WentCut R src m prior s f st inputs (some a) r
-      (mkEdge fn pt names k target c.after none []) first [] extra t events ctl) :
+      (mkEdge fn pt names k target c.after none []) first [] extra t events ctl)
+    (only : ∀ x ∈ extra, ActsOnly x) :
     ∃ (d : SymEdge (R.setting src)) (roots : List String), ∃ aside b out,
       d.dst = e.dst ∧ d.passed = e.passed ∧
       actual.after = first ++ (extra ++ roots).map Act.leave ∧
       GoingCut R src m prior s f st inputs (some a) r d t events ctl first [] extra roots aside b out := by
   obtain ⟨gone, shape, d, _, dst, passed, acts, unique⟩ := resumed_edge mem
-  obtain ⟨other, member, _, _, _, own, roots, aside, b, out, empty, going⟩ := went
+  obtain ⟨b, out, other, member, _, _, _, own, roots, aside, empty, ends, going⟩ := went
   obtain rfl := unique other member
   obtain rfl := empty rfl
   cases Option.some.inj (called.symm.trans shape)
-  exact ⟨_, roots, aside, b, out, dst, passed, acts.symm.trans going.ordered, going⟩
+  exact ⟨_, roots, aside, b, out, dst, passed, acts.symm.trans ends, ⟨going, ends, only⟩⟩
 
 /-- Closed acts after a call keep the entry, root placements, joins and
 constants, and the versions follow the store. A temporary can leave among
@@ -358,7 +359,7 @@ theorem assignment_walk {env : Env} {entryStart : EntryStart} {strand : Strand S
     assignment_typed here h.accepts h.reads h.laws at_ kind target expr decl built writes
   have went := assignment_follow (own := own) h free reach at_ typed writes row phase .plain
     insideTarget place slots fits edgeFrom admits stood ran
-  obtain ⟨d, roots, aside, last, vs, dst, passed, ends, going⟩ := resumed_walk mem call went
+  obtain ⟨d, roots, aside, last, vs, dst, passed, ends, going⟩ := resumed_walk mem call went (fun _ no => nomatch no)
   obtain ⟨_, _, _, wf, _⟩ := call_continues_of_reads h.accepts h.reads h.laws at_.into at_.state
   have onEdge : FormsProof.OnEdge R src f S after := ⟨taken, after_listed at_⟩
   refine ⟨d, roots, taken, late, aside, last, vs, dst, passed, split, ?_, going, ?_⟩
