@@ -734,7 +734,7 @@ theorem consume_step {d R : Root} {ts : List Place} {base : RefSupport} {t : His
     all_goals
       refine ⟨List.any_eq_false.mpr (fun q hq => ?_), ?_, rfl⟩
       · have ne : a.place.root ≠ q.root := by rw [hr]; exact Ne.symm (hts q hq)
-        simp [invalidates, machineRel, Place.covers, ne]
+        simp [invalidates, machineRel, Place.covers, ne, ne.symm]
       · show base.places.any a.place.covers = false
         exact StrandLocal.any_eq_false_of fun q hq =>
           StrandLocal.covers_false (by rw [hr]; exact hb q hq)

@@ -56,7 +56,7 @@ theorem window_survives {σ : StateSetting} {tc : TypeCells T} {placeTy : σ.Ty 
     (head : a.wordAt Layout.head = some h) (cap : a.wordAt Layout.cap = some c)
     (len : a.wordAt Layout.len = some l)
     (lost : ∀ j, l' ≤ j → j < l →
-      ConsumedSince history i (p.below [Layout.slots, (tc.subscript u).slot h c j])) :
+      ConsumedSince history i root held (p.below [Layout.slots, (tc.subscript u).slot h c j])) :
     z.toNat < l' := by
   obtain ⟨path, _, physical, inside⟩ := layout.physical t u a z k known selected
   refine Nat.lt_of_not_ge fun le => ?_
@@ -101,8 +101,8 @@ theorem window_length_change {σ : StateSetting} {tc : TypeCells T} {placeTy : �
     (tag : a.tag? = b.tag?) (count : a.partCount = b.partCount)
     (support : ∀ d ∈ σ.layoutSupport t a (.slot z), a.at? d = b.at? d)
     (lost : ∀ j, l' ≤ j → j < l →
-      ConsumedSince history i (p.below [Layout.slots, (tc.subscript u).slot h c j])) :
-    LengthChange σ history i (p.below (σ.toRelSetting.slotPath t k)) t a b z := by
+      ConsumedSince history i root held (p.below [Layout.slots, (tc.subscript u).slot h c j])) :
+    LengthChange σ history i root held (p.below (σ.toRelSetting.slotPath t k)) t a b z := by
   have after := window_survives layout valid bound along known window selected above head cap len lost
   have there := window_slot_same laws layout known window selected len len' tag count support after
   obtain ⟨n, hn, _, lt⟩ := ObligationProblem.slot_within laws element selected
@@ -113,13 +113,13 @@ theorem window_length_change {σ : StateSetting} {tc : TypeCells T} {placeTy : �
 indices and lengths here are the machine's, before applying the
 setting's bounds on measures. -/
 def WindowEdit {σ : StateSetting} (tc : TypeCells T) (placeTy : σ.Ty → Option T)
-    (history : History) (i : Nat) (p : Place) (t : σ.Ty) (a b : Owned) : Prop :=
+    (history : History) (i : Nat) (root : Root) (held : Held) (p : Place) (t : σ.Ty) (a b : Owned) : Prop :=
   ∃ u h c l l', placeTy t = some u ∧ tc.window u = true ∧
     a.wordAt Layout.head = some h ∧ a.wordAt Layout.cap = some c ∧
     a.wordAt Layout.len = some l ∧ b.wordAt Layout.len = some l' ∧
     a.at? [Layout.cap] = b.at? [Layout.cap] ∧ a.at? [Layout.head] = b.at? [Layout.head] ∧
     ∀ j, l' ≤ j → j < l →
-      ConsumedSince history i (p.below [Layout.slots, (tc.subscript u).slot h c j])
+      ConsumedSince history i root held (p.below [Layout.slots, (tc.subscript u).slot h c j])
 
 /-- A changed lookup word on this walk can only be the length. The
 walk supplies strict ancestry at this step, including when its endpoint
@@ -134,9 +134,9 @@ theorem WindowEdit.keeps {σ : StateSetting} {tc : TypeCells T} {placeTy : σ.Ty
     (element : (σ.element ty).isSome = true) (selected : σ.slot ty a z = some k)
     (above : (p.below (σ.toRelSetting.slotPath ty k)).covers q = true)
     {word : Path} (lookup : word ∈ layoutPaths σ ty a (.slot z)) (diff : a.at? word ≠ b.at? word)
-    (edit : WindowEdit (σ := σ) tc placeTy history i p ty a b) :
+    (edit : WindowEdit (σ := σ) tc placeTy history i root held p ty a b) :
     σ.measurePath ty a "len" = some word ∧
-    LengthChange σ history i (p.below (σ.toRelSetting.slotPath ty k)) ty a b z := by
+    LengthChange σ history i root held (p.below (σ.toRelSetting.slotPath ty k)) ty a b z := by
   obtain ⟨u, h, c, l, l', known, window, head, cap, len, len', sameCap, sameHead, lost⟩ := edit
   have support : ∀ d ∈ σ.layoutSupport ty a (.slot z), a.at? d = b.at? d := by
     intro d mem

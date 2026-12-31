@@ -72,7 +72,7 @@ jobs:
           targets=$(for d in $PART; do find "$d" -name '*.lean'; done | sed 's/\.lean$//; s,/,.,g')
           perl ../.github/run-check.pl tmp-keep lake build $targets > "$RUNNER_TEMP/build.log" 2>&1 || true
           grep -c Built "$RUNNER_TEMP/build.log" || true
-          grep -v 'Built\|Replayed\|RUNNING' "$RUNNER_TEMP/build.log" | tail -n 60
+          grep -v 'Built\|Replayed\|RUNNING\|^info: ' "$RUNNER_TEMP/build.log" | tail -n 300
       - name: Print the errors
         if: ${{ !cancelled() }}
         env:

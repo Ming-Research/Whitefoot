@@ -125,7 +125,7 @@ theorem return_step {b : Started SiteCode} {last : Machine SourcePt} (known : So
       · rename_i store evs ctl ran
         have held := reached_bare reach
         have plain := (rowStep_bare b env (Machine.bare_members held) (st := { x with steps := x.steps + 1 })
-          (Machine.bare_strand held hs) fr' ran).symm.trans whole
+          (Machine.bare_strand (st := x) held hs) fr' ran).symm.trans whole
         obtain ⟨kept, silent, rfl⟩ := return_row (c := b.code) called returns ran
         subst kept
         subst silent

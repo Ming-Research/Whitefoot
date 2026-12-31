@@ -397,8 +397,8 @@ theorem stood_of {last : Machine P} (entry : ∀ a, PointReading.act (Code.entry
             simp [rowStep, frames] at raw
           | cons f fs =>
             obtain ⟨store, evs, ctl, m2, e, row, control, eq⟩ := ReplaySteps.rowNext step here owes run frames
-            generalize rowStamp _ _ _ _ _ _ _ = stamp at control
-            generalize windowBoundary _ _ _ _ _ _ _ = boundary at control
+            generalize rowStamp R.code u store x f fs ctl = stamp at control
+            generalize windowBoundary R.code u.store store x f fs ctl = boundary at control
             have there : y ∈ m2.strands := by
               rw [eq] at mem
               exact mem
@@ -611,7 +611,7 @@ theorem joins_plain {last : Machine P} (rows : ∀ u, Reaches R.code R.env (Mach
               have some_ : ms.isEmpty = false := by
                 have runs : RunningFrame R.code R.env u x.id x f :=
                   ⟨path, going, here, ran.owes, ran.mode, fs, ran.frames⟩
-                rcases rows u path more before _ _ _ _ runs ran.frames with
+                rcases (rows u path more before _ _ _ _ runs ran.frames).2 with
                   ⟨fn, j, c, a, node, _, _, ok⟩ | ⟨below, tail, rfl, ends⟩
                 · rw [show R.result u x f = .ok store evs (.overlap ms cells nx) from ran.row] at ok
                   obtain ⟨seen, read, _⟩ := checked_control ok

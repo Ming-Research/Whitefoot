@@ -1055,9 +1055,14 @@ theorem strandStep (rows : RowsStayLocalIn c env last) (old : Places m) {x : Str
     have safe : Redirects f.origin x.reach.redirect := by rw [← org]; exact ok.safe
     obtain ⟨ops, q⟩ := rowQuiet (N := N) stamp old.roots fit.home safe row src
     rw [org]
-    exact Row.control (st := { st with windows }) ⟨here, old.roots, q,
+    have left := Row.control (st := { st with windows }) ⟨here, old.roots, q,
       ⟨ok.result, ok.redirects, ok.frames, ok.pending, ok.mode⟩, frames, pending, mode, active, ops,
       fun len y h => anew len y (by rw [origin, org]; exact h)⟩ run
+    -- The window changes are no part of what a step leaves.
+    cases left with
+    | goes t extra ids upd id roots trace edges fit new kids done =>
+      exact .goes t extra ids upd id roots trace edges fit new kids done
+    | ends strands roots trace => exact .ends strands roots trace
   · rename_i ids cells next mode
     split at run
     · cases run

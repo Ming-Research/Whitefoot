@@ -248,7 +248,7 @@ theorem listed (reach : Reaches c env (Machine.start c) m) (step : stepAt c env 
         rw [rowStamp_host] at control
         have start : Tally x.id m (m.afterRow x.id store evs)
             (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) := by
-          have made := rowTally hr store x.id evs (WindowStamp.mk none [] none)
+          have made := rowTally hr store x.id evs (WindowStamp.mk Option.none [] Option.none)
           rw [WindowStamp.kinds_none] at made
           exact made
         have rec' : (m.afterRow x.id store evs).record = true := start.record.trans hr

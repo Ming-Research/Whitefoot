@@ -491,7 +491,7 @@ private theorem own (rows : RowsKeepFirst c G) (reach : Reaches c env (Machine.s
           have strands := ReplaySteps.stamped_strands m st.id store evs stamp
           have members : (m.afterStampedRow st.id store evs stamp).members = m.members := by
             rw [Machine.afterStampedRow_eq]
-            exact Machine.members_of_kept (noteClaims_kept _ _)
+            exact Machine.members_of_kept ((noteClaims_kept _ _).trans (emit_kept _ _ _))
           have counts := ReplaySteps.stamped_counts m st.id store evs stamp
           have stays : FirstOf m.members f → ctl.StaysFirst G := fun first =>
             own_execRow_finishes _ (rows.stays _ _ (hst.frames f (by rw [eq]; exact List.mem_cons_self) first)) row

@@ -76,8 +76,8 @@ theorem shifted (w : ControlWalk c env s Rl Q) (h : Rl m m) (sh : R.Shift m s m'
       ⟨live, found, going, pending, mode, frames, waits, node, home, used, under, longest, above⟩
   | note _ => exact set (w.note (w.counts h here rfl rfl (Nat.le_refl _)))
   | begins _ _ _ _ _ _ _ _ =>
-    exact set (w.emit (w.inOrder h here ⟨x, found⟩) (fixedArgs _ _) (stillArgs _ _) (locatedArgs _ _))
-  | retires _ _ _ _ _ _ => exact set (gone _ _ (w.emit h (fixedExit _ _) (stillExit _ _) (locatedExit _ _)))
+    exact set (w.emit (w.inOrder h here ⟨x, found⟩) (fixedArgs _ _) (stillArgs _ _))
+  | retires _ _ _ _ _ _ => exact set (gone _ _ (w.emit h (fixedExit _ _) (stillExit _ _)))
 
 /-- A step of a run relates its two machines where a step of any source of the
 machine does, by the walk, and the end of an activation and a turn do. -/

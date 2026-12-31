@@ -86,7 +86,7 @@ theorem sameBare (bm : m.unrecorded = m) (bn : n.unrecorded = n) {t : StrandId}
   have r := m.unrecorded_strand? t
   rw [bn] at l
   rw [bm] at r
-  exact l.trans (h.trans r.symm)
+  exact Eq.trans l (Eq.trans h r.symm)
 
 theorem _root_.Kernel.ReadsAgree.same {env : Env} (ag : ReadsAgree env m n m' s) (bm : m.unrecorded = m)
     (bn : n.unrecorded = n) : n.strand? s = m.strand? s := sameBare bm bn ag.strand
@@ -216,7 +216,7 @@ theorem stepRow [RecordFree C P] (bare : m.unrecorded = m) (going : m.ended = no
       applyControl env.unordered (afterRow m st.id t evs) { st with steps := st.steps + 1 } f callers ctl
         (RowEvent.accesses evs) (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) := by
   refine Eq.trans ?_ (rowStep_bare c env.unordered (Machine.bare_members bare)
-    (st := { st with steps := st.steps + 1 }) (Machine.bare_strand bare hs) top row)
+    (st := { st with steps := st.steps + 1 }) (Machine.bare_strand (st := st) bare hs) top row)
   cases st
   dsimp only at hs active owes mode
   subst active owes mode

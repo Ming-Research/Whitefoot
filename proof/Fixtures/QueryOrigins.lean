@@ -120,14 +120,15 @@ example (v : Valuation) (ok : arrives v) :
   ⟨atStep [] (.range "Array<u64>" 0 1) [] [] ok.1 (i := 1) (e := 1) rfl,
    atStep [] (.range "Array<u64>" 2 3) [] [] ok.2 (i := 2) (e := 0) rfl⟩
 
--- The two empty selections and lengths cannot distinguish the exchange.
+-- The lengths of the two empty selections cannot distinguish the exchange.
+-- The offsets where the selections start do.
 private def incomingPath (g : String) : RPlace String :=
   ⟨.binding "xs", if g == "s" then secondEnds else ends⟩
 
 private def rangeAt (g : String) := (incomingPath g).atHeader 2 g
 
 private def bothEmpty : Store :=
-  { emptyStore with roots := (.binding a "s", .range xs.run []) :: emptyStore.roots }
+  { emptyStore 0 with roots := (.binding a "s", .range (xs.run.advance 1) []) :: (emptyStore 0).roots }
 
 #guard ["r", "s"].all fun g =>
   holderSelected OwnFixture.cells incomingValues bothEmpty a
@@ -136,8 +137,14 @@ private def bothEmpty : Store :=
 #guard [together 0 1, together 1 0].all fun v =>
   ["r", "s"].all fun g =>
     match concretize OwnFixture.cells v bothEmpty a (rangeAt g) with
-    | some (.elems b []) => b == xs.run && lenOf OwnFixture.cells v bothEmpty a (rangeAt g) == some 0
+    | some (.elems b []) => b.toPlace == xs && lenOf OwnFixture.cells v bothEmpty a (rangeAt g) == some 0
     | _ => false
+
+private def startsAgree (v : Valuation) (g : String) : Bool :=
+  holderSelected OwnFixture.cells v bothEmpty a { name := g, targets := [.path (rangeAt g)] }
+
+#guard ["r", "s"].map (startsAgree (together 0 1)) == [true, true]
+#guard ["r", "s"].map (startsAgree (together 1 0)) == [false, false]
 
 #guard lenOf OwnFixture.cells (changeKeys (values 0)) (store 0) a (rangeAt "r") == some 1
 

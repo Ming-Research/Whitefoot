@@ -999,8 +999,8 @@ theorem EvKind.access_of_clear {k : EvKind} {a : Access} (h : k.clear = (EvKind.
   cases k with
   | access b =>
     refine ⟨b.deferred, congrArg EvKind.access ?_⟩
-    have h : EvKind.access { b with deferred := [] } = .access { a with deferred := [] } := h
-    exact congrArg (fun x : Access => ({ x with deferred := b.deferred } : Access)) (EvKind.access.inj h)
+    have h : ({ b with deferred := [] } : Access) = { a with deferred := [] } := EvKind.access.inj h
+    exact congrArg (fun x : Access => ({ x with deferred := b.deferred } : Access)) h
   | _ => cases h
 
 theorem EvKind.clear_of_other {k : EvKind} (no : ∀ a, k ≠ .access a) : k.clear = k := by

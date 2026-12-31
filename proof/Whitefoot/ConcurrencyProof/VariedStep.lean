@@ -1047,7 +1047,7 @@ theorem stepAlikeLoose [Code C P] [RecordFree C P] {c : C} {env : Env} {m₁ : M
           rw [rowStep_ok noneM (st := { st with steps := st.steps + 1 }) windows frames row] at raw
           obtain ⟨opened', free⟩ := rowFree found active run owed frames row rfl raw opened quiet
           obtain ⟨u, row', al⟩ := h.store.row _ row free
-          rw [rowStep_ok noneN (st := { st with steps := st.steps + 1 }) windows frames row']
+          rw [← frames, rowStep_ok noneN (st := { st with steps := st.steps + 1 }) windows frames row']
           have base := ((h.withStore al).emit st.id (evs.map RowEvent.toEvKind)).claims (RowEvent.accesses evs)
           refine controlAlike base raw opened' quiet binds ?_ live ?_ inOrder
           · have counts : ((({ m with store := t } : Machine P).emit st.id (evs.map RowEvent.toEvKind)).noteClaims

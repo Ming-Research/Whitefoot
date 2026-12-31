@@ -130,7 +130,7 @@ theorem replay : ∃ r, StepSquare.Side SameStrand c env a m p q r := by
     rw [window] at use
     cases use
   · have host := (stepCountsFromEvents C P c env.unordered m q b F.reach F.right).2.1
-    simp [silent_host F.silent] at host
+    rw [silent_host F.silent] at host
     simp [host]
 
 theorem independent (running : p.ended = none) :
@@ -162,7 +162,7 @@ theorem diamond (running : p.ended = none) :
   have host : ∀ i, i < ((stepEvents m p).filter Event.host).length +
       ((stepEvents m q).filter Event.host).length → terminatesBy env (m.hostDone + i) = false := by
     intro i lt
-    simp only [silent_host F.silent, List.filter_nil, List.length_nil, Nat.add_zero] at lt
+    simp only [silent_host F.silent, List.length_nil, Nat.add_zero] at lt
     exact IndependentReads.hostOpen F.reach F.left F.live lt
   obtain ⟨r, t, R, T, one, two, al⟩ := stepsExchangeDiamond C P c env m p q a b
     F.reach F.left F.right host (F.independent running)

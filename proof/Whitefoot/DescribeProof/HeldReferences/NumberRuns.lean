@@ -33,7 +33,7 @@ theorem selection_unkeyed {tc : TypeCells σ.Ty} {s : Store} {p : Place} {ty : �
         rfl
       · split at sel
         · cases sel
-        next no => cases Option.some.inj sel; exact Bool.eq_false_iff.mpr no
+        next no => cases Option.some.inj sel; exact (RunBase.advance_keyed _ _).trans (Bool.eq_false_iff.mpr no)
     · obtain ⟨_, _, sel⟩ := Option.bind_eq_some_iff.mp sel
       obtain ⟨_, _, sel⟩ := Option.bind_eq_some_iff.mp sel
       obtain ⟨_, _, sel⟩ := Option.bind_eq_some_iff.mp sel
@@ -155,7 +155,14 @@ theorem slice_runs (laws : StateLaws σ) (wf : S.WellFormed = true) {len ref lo 
       split at result
       case h_2 => cases result
       obtain ⟨_, _, result⟩ := Option.bind_eq_some_iff.mp result
-      cases Option.some.inj result
+      obtain ⟨same, rfl, rfl⟩ := Held.range.inj (Option.some.inj result)
+      obtain ⟨p, start⟩ := b
+      have unkeyed : start = none := by
+        cases start with
+        | none => rfl
+        | some n => exact absurd (congrArg RunBase.start same) (by simp [RunBase.advance])
+      subst unkeyed
+      obtain rfl : p = m := congrArg RunBase.toPlace same
       have canon := canon_of_has wf (has_of_isVal isRef)
       have known' : S.placesKnown (S.canon ref) = true := by
         unfold State.placesKnown

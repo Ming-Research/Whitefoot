@@ -541,7 +541,9 @@ theorem shape_step {env env' : Env} {x x' : Machine P} {s : StrandId} (rec : x.r
     obtain ⟨calm, _, _, notEnd⟩ := rows t f fs store evs ctl found (mode t found) hp frames row
     have kept : ∀ t', (x.afterStampedRow t.id store evs stamp).strand? t.id = some t' → t'.pending = [] := by
       intro t' ht'
-      rw [ChildWrites.strand?_of (ReplaySteps.stamped_strands _ _ _ _ _), found] at ht'
+      rw [show (x.afterStampedRow t.id store evs stamp).strand? t.id = x.strand? t.id from by
+        unfold Machine.strand?
+        rw [ReplaySteps.stamped_strands], found] at ht'
       cases ht'
       exact hp
     have plain := controlQueue calm notEnd

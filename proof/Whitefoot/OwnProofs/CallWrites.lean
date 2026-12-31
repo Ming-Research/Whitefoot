@@ -1631,13 +1631,16 @@ theorem PreservesRef.nothing {e : Event} {r : Root} {ts : List Place} {base : Re
       exact ⟨StrandLocal.any_eq_false_of targets, StrandLocal.any_eq_false_of support, rfl⟩
     · rename_i takes
       obtain ⟨targets, support⟩ := h.written a kind (by rw [takes]; decide)
-      split at hev
-      · cases hev
+      have taken : some (if (a.updateTarget || a.deferred.contains r) = true then InvEv.write a.place
+          else InvEv.consume a.place) = some ev := hev
+      by_cases mark : (a.updateTarget || a.deferred.contains r) = true
+      · rw [if_pos mark] at taken
+        cases taken
         exact ⟨StrandLocal.any_eq_false_of targets, StrandLocal.any_eq_false_of support, rfl⟩
-      · rename_i mark
-        cases hev
-        exact ⟨StrandLocal.any_eq_false_of (h.taken a kind takes (by exact Bool.eq_false_iff.mpr fun ha => mark (by simp [ha]))),
-          StrandLocal.any_eq_false_of support, rfl⟩
+      · rw [if_neg mark] at taken
+        cases taken
+        exact ⟨StrandLocal.any_eq_false_of (h.taken a kind takes
+            (Bool.or_eq_false_iff.mp (Bool.eq_false_iff.mpr mark)).1), StrandLocal.any_eq_false_of support, rfl⟩
     · cases hev
   · rename_i rs kind
     cases hev
@@ -1653,7 +1656,10 @@ theorem PreservesRef.nothing {e : Event} {r : Root} {ts : List Place} {base : Re
       | false => rfl
       | true => exact ((h.ends rs kind r (List.contains_iff_mem.mp has)).1 rfl).elim
   · rename_i b kind
-    simp [h.windows b kind] at hev
+    have ended : (if b.holders.contains r = true then some (InvEv.other fun _ => b.ends r ts base) else none) =
+        some ev := hev
+    rw [h.windows b kind] at ended
+    cases ended
   · simp at hev
 
 /-- A valid reference stays in its root and valid over events that end no

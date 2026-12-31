@@ -38,7 +38,7 @@ theorem gain_read (run : RunTo c env ms p) (lt : t < p)
     exact ⟨reach, _, step, run.reaches lt (Nat.le_refl _)⟩
   have localRows := rows.1 (ms t) z
   have reads {f : Frame SourcePt} {accs : List Access} {words : List Place}
-      (all : ∀ b ∈ accs, .access b ∈ before)
+      (all : StepUses.ReadsIn before accs)
       (sources : HandleSources (ms t) z f accs words)
       (sel : SelectsHandle (ms t).store z f (ReadIn accs) o) :
       ∃ d ∈ stepEvents (ms t) (ms (t + 1)), ∃ q, d.kind = .access { kind := .read, place := q } ∧

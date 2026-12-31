@@ -290,10 +290,10 @@ theorem entries_evaluated (given : OperandPremises env start received m prior s 
   | range rb es ks =>
     obtain ⟨p, keyed⟩ := rb
     cases keyed with
-    | false =>
+    | some _ =>
       rw [other fun _ _ _ is => by cases is]
       exact .outside (by decide +kernel)
-    | true =>
+    | none =>
       have same := alike.leaf rfl
       subst same
       show Evaluated K (fun k => .read (p.below [Layout.lengths, es.length]) k) k _ _ _ _ _ _ _ _

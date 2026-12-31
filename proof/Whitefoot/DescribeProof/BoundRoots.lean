@@ -222,13 +222,13 @@ theorem valid_after {P : Type} {M : Machine P} {s o o' : StrandId} {callee : Act
     rcases List.mem_append.mp he with he | he
     · obtain ⟨k, hk, rfl⟩ := List.mem_map.mp he
       obtain ⟨roots, rfl, mine⟩ := OwedRetire.activationEnd_own hk
-      refine ⟨(fun _ _ _ eq => by cases eq), (fun _ eq => by cases eq), ?_, fun _ eq => by cases eq⟩
+      refine ⟨(fun _ _ _ eq => by cases eq), (fun _ eq => by cases eq), ?_, (fun _ eq => by cases eq), fun _ eq => by cases eq⟩
       intro rs eq q hq z
       cases eq
       obtain ⟨x, at_⟩ := mine q hq
       exact z.1 x at_
     · obtain ⟨p, hp, rfl⟩ := List.mem_map.mp he
-      refine ⟨(fun _ _ _ eq => by cases eq), ?_, (fun _ eq => by cases eq), fun _ eq => by cases eq⟩
+      refine ⟨(fun _ _ _ eq => by cases eq), ?_, (fun _ eq => by cases eq), (fun _ eq => by cases eq), fun _ eq => by cases eq⟩
       intro a eq _ z
       cases eq
       exact z.2 p hp rfl

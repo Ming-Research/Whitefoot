@@ -615,9 +615,14 @@ theorem row_in {s : StrandId} {x : Strand P} {f : Frame P} {callers : List (Fram
   obtain ⟨es₀, tr₀, kinds⟩ := row_lists recs x.id store evs (RowEvent.accesses evs)
   obtain ⟨es₁, tr₁, _⟩ := controls made raw
   intro a mem
-  obtain ⟨d, hd, kind⟩ := List.mem_map.mp (kinds.symm ▸
-    (by simpa only [WindowStamp.kind_none] using kind_seen ⟨none, [], none⟩ mem :
-      EvKind.access a ∈ evs.map RowEvent.toEvKind) : EvKind.access a ∈ es₀.map (·.kind))
+  have inRow : EvKind.access a ∈ evs.map RowEvent.toEvKind := by
+    obtain ⟨ev, there, is⟩ := List.mem_filterMap.mp mem
+    cases ev with
+    | access b v =>
+      cases is
+      exact List.mem_map.mpr ⟨_, there, rfl⟩
+    | refBind => cases is
+  obtain ⟨d, hd, kind⟩ := List.mem_map.mp (kinds.symm ▸ inRow : EvKind.access a ∈ es₀.map (·.kind))
   obtain ⟨q, hq⟩ := List.getElem?_of_mem hd
   refine ⟨m.trace.size + q, d, Nat.le_add_right _ _, ?_, kind⟩
   show b.trace[m.trace.size + q]? = some d

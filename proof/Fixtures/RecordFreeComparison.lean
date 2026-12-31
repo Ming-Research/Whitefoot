@@ -13,6 +13,8 @@ execution. A machine holds no record where `unrecorded` leaves it as it is.
 
 namespace Kernel.RecordFreeComparison
 
+open RecountSide (keeps strip AlikeOwing)
+
 variable {P : Type}
 
 /-! ## Events -/
@@ -59,7 +61,8 @@ theorem strand_bare {m : Machine P} (h : m.unrecorded = m) (s : StrandId) :
 /-- What the frame of reads and the exchange of steps compare of a strand. -/
 theorem strands {m n : Machine P} (h : m.unrecorded = m) (h' : n.unrecorded = n) (s t : StrandId) :
     SameStrand (m.strand? s) (n.strand? t) ↔ m.strand? s = n.strand? t :=
-  ⟨fun same => (strand_bare h s).trans (same.trans (strand_bare h' t).symm), fun same => congrArg _ same⟩
+  ⟨fun same => (strand_bare h s).trans
+    (Eq.trans (b := (n.strand? t).map Strand.unrecorded) same (strand_bare h' t).symm), fun same => congrArg _ same⟩
 
 /-- A strand's record without the ends of life it owes of the objects `O`
 admits. -/

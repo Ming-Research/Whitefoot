@@ -149,7 +149,7 @@ structure Allowed (c : C) (env : Env) (f g : StepSource) (m p w : Machine P) : P
 
 theorem count_alike {l l' : List Event} (h : EventsAlike l l') (z : Effect) :
     l.countP (ordered z) = l'.countP (ordered z) := by
-  rw [List.countP_eq_length_filter, List.countP_eq_length_filter, h.ordered z]
+  rw [← ReorderEvents.orderedIn_length, ← ReorderEvents.orderedIn_length, h.ordered z]
 
 /-- Events alike use the same objects. -/
 theorem used_alike {l l' l'' : List Event} (h : UsedApart l l') (al : EventsAlike l' l'') : UsedApart l l'' := by

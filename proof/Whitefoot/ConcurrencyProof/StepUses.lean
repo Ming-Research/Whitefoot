@@ -697,7 +697,8 @@ theorem row_events (w : WindowStamp) {f : Frame P} {callers : List (Frame P)} {s
   rcases List.append_eq_append_iff.mp split with ⟨mid, _, right⟩ | ⟨mid, left, right⟩
   · exact window (by rw [right]; exact List.mem_append_right _ List.mem_cons_self)
   cases mid with
-  | nil => exact window (by rw [← (show k :: post = _ from right)]; exact List.mem_cons_self)
+  | nil => exact window
+    (show k ∈ [] ++ w.boundary.toList.map EvKind.window from by rw [← right]; exact List.mem_cons_self)
   | cons d mid =>
     obtain ⟨rfl, _⟩ := List.cons.inj right
     obtain ⟨l₁, l₂, parts, rfl, tail⟩ := List.map_eq_append_iff.mp left
@@ -1015,7 +1016,7 @@ theorem atomicPath {es : List Effect} {st : Strand P} {o : ObjId} {h : Atomic} {
         · obtain ⟨l₁, l₂, eq, rfl, tail⟩ := List.map_eq_append_iff.mp parts
           obtain ⟨a, l₃, rfl, rfl, _⟩ := List.map_eq_cons_iff.mp tail
           exact .test owes mode all tested eq fun b hb =>
-            List.mem_append_right _ (List.mem_map.mpr ⟨b, hb, rfl⟩)
+            List.mem_append_right _ (List.mem_map.mpr ⟨_, hb, rfl⟩)
         · cases mid with
           | nil =>
             obtain ⟨a, l₃, eq, rfl, _⟩ := List.map_eq_cons_iff.mp parts.symm

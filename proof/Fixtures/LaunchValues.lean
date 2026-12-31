@@ -83,7 +83,9 @@ example : refValid #[bindEmpty holder] holder = true ∧
     refValid #[bindEmpty holder, wholeWrite, bindEmpty holder] holder = true ∧
     refValid #[{ strand := [], origin := [], kind := .refBind holder [w] (Held.ref w).support },
       wholeWrite] holder = true ∧
-    emptySelection.support.endedBy (.other (fun _ => true)) = false := by decide +kernel
+    -- An empty range has no target, but a window operation can end it at its base.
+    emptySelection.support.endedBy (.other (fun _ => true)) = true ∧
+    emptySelection.support.endedBy (.other (fun _ => false)) = false := by decide +kernel
 
 example : (2 : Int) + (2 : Nat) = 4 ∧ (2 : Int) + (2 : Nat) ≠ 2 ∧
     ¬ 3 < ((5 : Int) - 2).toNat ∧ ((2 : Int) - 2).toNat = 0 ∧

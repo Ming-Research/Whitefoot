@@ -834,7 +834,7 @@ theorem held_unselected (reads : StateReading src prm sp bound) {f : SourceFn} (
     (pt := { fn := pt.fn, pos := pt.pos }) (pi := { pi with stmt := m.stmt, scope := m.names pt.pos ++ pi.scope }) straight
     (held_lookup (scope := pi.scope) pt.pos held) (held_use reads hf stands moves pt.fn held)
     _ _ _ _ _ _ _ _ ran
-  exact unselected_emit recording rfl rfl rfl quiet
+  exact unselected_emit recording rfl rfl rfl rfl quiet
 
 /-- The stage of a result list whose expression moves a part does too. -/
 theorem listed_unselected (reads : StateReading src prm sp bound) {f : SourceFn} (hf : f ∈ src.fns) {pt : SourcePt}
@@ -931,7 +931,7 @@ theorem listed_unselected (reads : StateReading src prm sp bound) {f : SourceFn}
           · exact False.elim (own_execRow_finishes r (Q := NoCall)
               (RowFinishes.of_withExpr fun h => .write _ _ _ (.finish _ (show NoCall (.goto _) from True.intro))) ran)
     obtain ⟨pre, w, more, rfl, quiet⟩ := result
-    exact unselected_emit recording rfl rfl rfl quiet
+    exact unselected_emit recording rfl rfl rfl rfl quiet
 
 end Held
 

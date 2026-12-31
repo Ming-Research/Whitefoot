@@ -81,6 +81,7 @@ end
 
 variable {R : Realized C P Ty}
 
+omit [PointReading P] [DecidableEq Ty] in
 /-- While no site has been taken, an execution whose rows are in no call of a
 supplied window operation holds no window record. -/
 theorem bare_of_read {last m : Machine P}

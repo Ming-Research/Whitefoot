@@ -384,10 +384,10 @@ theorem originsSwap (swaps : Swaps (fun i j : Item => Exchangeable m i.origin j.
   rintro i j ⟨apart, fitI, fitJ⟩ a ha b hb
   obtain ⟨e, he, rfl⟩ := List.mem_map.mp ha
   obtain ⟨e', he', rfl⟩ := List.mem_map.mp hb
-  obtain ⟨e, he, is, rfl⟩ := mem_orderedIn he
-  obtain ⟨e', he', is', rfl⟩ := mem_orderedIn he'
+  obtain ⟨e, old, is, rfl⟩ := mem_orderedIn he
+  obtain ⟨e', old', is', rfl⟩ := mem_orderedIn he'
   show Exchangeable m e.origin e'.origin
-  rw [fitI.origin e he x hx is, fitJ.origin e' he' x hx is']
+  rw [fitI.origin e old x hx is, fitJ.origin e' old' x hx is']
   exact apart
 
 /-- Exchanged items make their host events in an order the exchanges allow. -/

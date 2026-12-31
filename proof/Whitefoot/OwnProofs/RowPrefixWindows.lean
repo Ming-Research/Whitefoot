@@ -735,7 +735,7 @@ theorem RowRun.grounded (d : RowRun C P Ty) (p q : RPlace Ty)
   have allSteps := d.reached.1
   unfold SeqRun.RealizesOn at allSteps
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, step, _⟩ := allSteps
-  obtain ⟨fn, j, point, _, _, ground⟩ := step d.m (Or.inr ⟨trivial, rfl⟩) d.strand d.st d.f d.running
+  obtain ⟨fn, j, point, _, _, _, ground⟩ := step d.m (Or.inr ⟨trivial, rfl⟩) d.strand d.st d.f d.running
   rw [d.point] at point
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
   obtain ⟨body, lookup, answer'⟩ := ground p q answer

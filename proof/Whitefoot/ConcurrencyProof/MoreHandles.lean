@@ -446,7 +446,7 @@ theorem emitLike (h : Fewer g T V a b) (s : StrandId) {ks ks' : List EvKind}
   by_cases ha : a.record = true
   · rw [ite_eq_left ha, ite_eq_left (hr.symm.trans ha)]
     refine hn.append ?_
-    simp only [List.toList_toArray, unrecorded_events, same]
+    simp only [unrecorded_events, same]
   · rw [ite_eq_right ha, ite_eq_right (fun hb : b.record = true => ha (hr.trans hb))]
     exact hn
 
@@ -1841,8 +1841,8 @@ theorem joining (h : Fewer g T V a b) (s : StrandId) (y : Strand P) (k : Nat) (w
       · exact .stops
       · exact ((hj.emitActivationEnds s _).dropActivations _).install (goto_strip rfl)
 
-theorem resuming (h : Fewer g T V a b) (s : StrandId) (y : Strand P) (k call : Nat) (dest : Place) (v : Held)
-    (next : P) :
+theorem resuming (h : Fewer g T V a b) (s : StrandId) (y : Strand P) (k : Nat)
+    (wn : StepCongr.Carried) (call : Nat) (dest : Place) (v : Held) (next : P) :
     Ans g T V clear
       (match lifecycleWrite (a.emit s [.hostResume call]) s y.writes (y.reached dest) v with
       | .ok m => .next (m.setStrand (Strand.goto { y with steps := k, windows := wn, mode := .run } next)) [.host]

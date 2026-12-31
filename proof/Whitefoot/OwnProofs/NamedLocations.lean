@@ -30,7 +30,7 @@ theorem holdsPlace (inj : ∀ a b, g a = g b → a = b) (z : Sel) (q : Place) :
       rw [bne_iff_ne, bne_iff_ne]
       exact not_congr ⟨place_inj inj, congrArg (Place.renamed g)⟩
     simp only [renamed, show (b.toPlace.renamed g).below [Layout.lengths] =
-      (b.below [Layout.lengths]).renamed g from rfl, Place.covers_renamed inj, neq]
+      (b.below [Layout.lengths]).renamed g from rfl, Place.covers_renamed inj, neq, RunBase.keyed]
 
 theorem lengths (seen : NamedAs g ok s t) (inj : ∀ a b, g a = g b → a = b)
     (tc : TypeCells T) (v : Valuation) (z : Option Sel) (steps : List (StepR T)) :

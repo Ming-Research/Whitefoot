@@ -158,20 +158,20 @@ example (path : RowPrefix child.reach (Code.rowAt code f.point f.act) (ms (j+1))
     (∃ h, s.get? (child.reached dest) = some h) ∧
     ({kind := .read, place := child.reached dest} : Access).admitted child.reach.holding = true :=
   ⟨⟨v, (firstMiss L lookup path dest kept miss live).2.trans get⟩,
-    firstAdmission L lookup ⟨.read,dest,false,false⟩ (fun _ => allowed)⟩
+    firstAdmission L lookup ⟨.read,dest,false,false,[]⟩ (fun _ => allowed)⟩
 
 include L lookup in
 example (mark : Bool)
     (allowed : (newCopies cs (y,0)).find? (fun (cell, _) => cell.covers dest) = none →
       ({kind := .consume, place := st.reached dest, updateTarget := mark} : Access).admitted st.writes = true) :
     ({kind := .consume, place := child.reached dest, updateTarget := mark} : Access).admitted child.writes = true :=
-  firstAdmission L lookup ⟨.consume,dest,false,mark⟩ allowed
+  firstAdmission L lookup ⟨.consume,dest,false,mark,[]⟩ allowed
 
 include L lookup in
 example (allowed : (newCopies cs (y,0)).find? (fun (cell, _) => cell.covers dest) = none →
       ({kind := .write, place := st.reached dest, claim := true} : Access).admitted st.writes = true) :
     ({kind := .write, place := child.reached dest, claim := true} : Access).admitted child.writes = true :=
-  firstAdmission L lookup ⟨.write,dest,true,false⟩ allowed
+  firstAdmission L lookup ⟨.write,dest,true,false,[]⟩ allowed
 
 /-- An empty range still carries a base. A direct removal precludes a
 surviving selection even before any subsequent control transfer. -/

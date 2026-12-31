@@ -470,6 +470,7 @@ theorem runs_after {c : C} {env : Env} {n n1 : Machine P} {g : Frame P} {store :
     (step : stepBy c env n s = some n1) (once : GoesAtOnce control) :
     ∃ st1 g1 callers, n1.strand? s = some st1 ∧ st1.mode = .run ∧ st1.frames = g1 :: callers ∧ g1.act = g.act ∧ CleanupOnly st1.pending := by
   obtain ⟨sid, mode, pending, callers, eff, N, es, raw, rfl⟩ := row_step ready running row step
+    (by cases control <;> first | rfl | exact False.elim once)
   have plain : CleanupOnly st.pending := by rw [pending]; exact fun _ mem => by cases mem
   have kept : (n.afterRow s store events).strands = n.strands := Machine.afterRow_strands n s store events
   have self : ∀ {xs : List (Strand P)} {X : Strand P}, N.strands = Strands.setL xs X → Strands.strandAt xs s = some st →

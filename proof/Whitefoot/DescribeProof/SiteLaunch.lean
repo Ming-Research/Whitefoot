@@ -273,7 +273,7 @@ private theorem launch_own {b : Started SiteCode} {last : Machine SourcePt} (kno
         · rename_i store evs ctl row
           have held := reached_bare reach
           have plain := (rowStep_bare b env (Machine.bare_members held)
-            (st := { x with steps := x.steps + 1, completed := false }) (Machine.bare_strand held hs) fr row).symm.trans whole
+            (st := { x with steps := x.steps + 1, completed := false }) (Machine.bare_strand (st := x) held hs) fr row).symm.trans whole
           replace h : ∃ M : Machine SourcePt, M.strands = a.strands ∧ M.store = store ∧
               (evs = [] → M.trace = a.trace) ∧
               applyControl env M { x with steps := x.steps + 1, completed := false } f callers ctl

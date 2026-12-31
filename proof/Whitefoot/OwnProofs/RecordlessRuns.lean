@@ -34,9 +34,8 @@ theorem Shift.unrecorded (sh : R.Shift m s m') (bare : m.unrecorded = m) : m'.un
         (x.setCounts sh.f.origin { x.counts sh.f.origin with sites := (x.counts sh.f.origin).sites + 1 }).noteLaunch
           sh.f.origin (x.counts sh.f.origin).sites pt) bare
     | begins entry site i args =>
-      exact Machine.emit_holds_none
-        (congrArg (fun x : Machine P => (inOrderMembers x sh.f.origin site i [(entry, args)]).1) bare) s
-        (StepCongr.Plain.binds _ _)
+      refine Machine.emit_holds_none ?_ s (StepCongr.Plain.binds _ _)
+      exact congrArg (fun x : Machine P => (inOrderMembers x sh.f.origin site i [(entry, args)]).1) bare
     | retires =>
       refine congrArg (fun x : Machine P => x.dropActivation (sh.f.origin, 0))
         (Machine.emit_holds_none bare s fun k mem => ?_)
@@ -44,7 +43,10 @@ theorem Shift.unrecorded (sh : R.Shift m s m') (bare : m.unrecorded = m) : m'.un
       rfl
   have own : ∀ y : Strand P, y.windows = sh.st.windows → y.unrecorded = y := fun y same =>
     Strand.unrecorded_of_bare (same.trans (Machine.bare_strand bare sh.found))
-  rw [sh.after, Machine.unrecorded_setStrand, base, own _ rfl]
+  rw [sh.after, Machine.unrecorded_setStrand, base]
+  refine congrArg (fun y : Strand P => sh.base.setStrand y) ?_
+  apply own
+  rfl
 
 variable [DecidableEq Ty]
 
@@ -115,7 +117,7 @@ theorem StepFrom.control {st : Strand P} {f : Frame P} {rest : List (Frame P)} {
       ⟨⟨reach.2.2.1, still⟩, hend, hst, hp, hm, rest, hs⟩ hs
     rw [stepStrand_row hend hst hc hx hp hm] at hss
     have plain := rowStep_unapplied R.code R.env (Machine.bare_members bare)
-      (st := { st with steps := st.steps + 1 }) (Machine.bare_strand bare hst) named hs hr
+      (st := { st with steps := st.steps + 1 }) (Machine.bare_strand (st := st) bare hst) named hs hr
     exact plain.symm.trans hss
   · unfold stepBy at hstep
     simp only [hss] at hstep

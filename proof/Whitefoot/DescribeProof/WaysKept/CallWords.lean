@@ -263,7 +263,8 @@ theorem WordHeld.step (h : WordHeld w p i T m) (binders : BindersKept w) (old : 
           st.frames = f :: callers → R.result m st f = .ok store evs ctl → ¬ ReplacedBy evs p := by
       rintro st f callers store evs ctl found pending mode stack res ⟨b, mem, ne, over⟩
       obtain ⟨e, he, kind⟩ := HandleRoom.row_events (Realized.run_at.mp reach.2.2.1) byStep found pending mode stack res mem
-      refine covered ⟨e, he, b, kind, ?_, over⟩
+      refine covered ⟨e, he, _, kind, ?_, over⟩
+      show b.writes = true
       cases hk : b.kind with
       | read => exact (ne hk).elim
       | write => simp [Access.writes, hk]

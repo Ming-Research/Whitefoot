@@ -921,7 +921,7 @@ theorem endingEvent (reach : Reaches c env (Machine.start c) m) (step : stepAt c
     rcases how with ⟨root, rfl, results, rfl⟩ | ⟨fn, args, status, dest, rfl⟩
     · have empty : st.id = [] := id.trans root
       rw [empty] at rowEnds
-      simp only [applyControl, empty, List.isEmpty_nil, Bool.and_self, ↓reduceIte] at control
+      simp only [applyControl, empty, List.isEmpty_nil, ↓reduceIte] at control
       split at control
       · cases control
       · cases control

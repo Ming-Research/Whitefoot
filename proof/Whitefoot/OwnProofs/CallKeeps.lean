@@ -355,6 +355,9 @@ private theorem passes_of (fixed : Fixed w r₀ v ts) {e : Event} (spares : w.Sp
       spares.ends rs kind x hx (.inl (by rw [← same]; exact fixed.support hq))⟩
   · intro o kind q hq same
     exact spares.completes o kind (.inl (by rw [← same]; exact fixed.support hq))
+  · intro b kind
+    exact Bool.eq_false_iff.mpr fun has =>
+      spares.windows b kind r₀ (List.contains_iff_mem.mp has) (.inl fixed.old)
   · intro a kind ne
     obtain ⟨_, all⟩ := leaves a kind ne
     refine ⟨fun q hq => Bool.eq_false_iff.mpr fun hit => ?_, fun q hq => ?_⟩
@@ -704,6 +707,7 @@ private theorem passes_end {e : Event} {roots : List Root} {base : RefSupport} (
     cases is
     exact off
   completes _ no := by rw [kind] at no; cases no
+  windows _ no := by rw [kind] at no; cases no
   written _ no := by rw [kind] at no; cases no
   taken _ no := by rw [kind] at no; cases no
 
@@ -715,6 +719,7 @@ private theorem passes_write (fixed : Fixed w r₀ v ts) {e : Event} {q : Place}
   binds _ _ _ no := by rw [kind] at no; cases no
   ends _ no := by rw [kind] at no; cases no
   completes _ no := by rw [kind] at no; cases no
+  windows _ no := by rw [kind] at no; cases no
   written a is _ := by
     rw [kind] at is
     cases is

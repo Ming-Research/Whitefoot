@@ -851,8 +851,11 @@ theorem member_called (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Ru
       (n.counts f.origin).acts ctl')
     faithful run early step raw held sub low (by rw [eqU, eqV]; exact like_shared both _ _ e)
     (by rw [eqU, eqV]; exact both.members) ?_ h.live (fun v₁ goes => ?_) (fun r freed => ?_) ?_ ?_ fun s other => ?_
-  · have found := turnN.strand (stamped_look stampN x.id above evs h.look)
-    rw [countsN, record] at found
+  · have found : n₁.strand? x.id = some (after nextN f fs (n.counts f.origin).acts ctl) := by
+      have seen := turnN.strand (stamped_look stampN x.id above evs h.look)
+      rw [countsN] at seen
+      exact seen
+    rw [record] at found
     exact found
   · rcases goes with ⟨⟨r, _, _, look, pend, _⟩, _⟩ | ⟨_, move⟩
     · obtain rfl := Option.some.inj (h.look.symm.trans look)
@@ -870,9 +873,11 @@ theorem member_called (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Ru
     exact found
   · refine ⟨?_, fun current prior => by
       obtain ⟨inside, apart⟩ := window_frames h run.first
-      exact called_windows c m.store below
+      have kept := called_windows c m.store below
         (later.flatMap (·.frames) ++ (Strand.goto o.site.starter o.site.next).frames)
-        (n.counts f.origin).acts prior frames inside apart calls' last'⟩
+        (n.counts f.origin).acts prior frames inside apart calls' last'
+      rw [← List.append_assoc] at kept
+      exact ⟨kept.1, kept.2⟩⟩
     -- The frames and pending releases follow the varied control.
     have pend : owing nextM f ctl' =
         (owing nextN f ctl').map (Pending.onStack o.site x.id) :=

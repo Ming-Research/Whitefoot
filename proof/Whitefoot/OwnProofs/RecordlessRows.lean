@@ -36,7 +36,7 @@ theorem ReachedWith.unapplied (reach : R.ReachedWith K x) {e : List Effect}
     (row : execRow st.reach (Code.rowAt R.code f.point f.act) x.store [] = .ok store evs ctl) :
     appliesNoWindow R.code f fs = true := by
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, rows, _⟩ := reach.1
-  exact (rows x (.inr trivial)).unapplied (reach.running raw look empty mode frames row) frames
+  exact (rows x (.inr ⟨trivial, rfl⟩)).unapplied (reach.running raw look empty mode frames row) frames
 
 /-- `ReplaySteps.rowRaw` in a realized run. -/
 theorem ReachedWith.rowRaw (reach : R.ReachedWith K x) {e : List Effect}

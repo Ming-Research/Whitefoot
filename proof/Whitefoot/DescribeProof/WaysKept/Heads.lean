@@ -202,6 +202,16 @@ theorem spared_since {r : Root} {i : Nat} {ts : List Place} {base : RefSupport}
   rw [List.getElem?_drop, Array.getElem?_toList] at at_
   exact spared_after valid last (Nat.lt_of_lt_of_le old (Nat.le_add_right _ _)) at_ is mem
 
+/-- So no such event writes at or above a place strictly above a target. -/
+theorem spared_apart {r : Root} {i : Nat} {ts : List Place} {base : RefSupport}
+    (valid : refValid n.trace r = true) (last : lastBind n.trace r = some (i, ts, base)) (old : i < m.trace.size)
+    {q z : Place} (mem : z ∈ ts) {e : Event} (he : e ∈ stepEvents m n) {x : Access} (kind : e.kind = .access x)
+    (writes : x.writes = true) (covers : x.place.covers q = true) (above : q.covers z = true)
+    (lt : q.path.length < z.path.length) : False := by
+  obtain ⟨ev, is, ended⟩ := covered_ends r ts base kind writes covers above lt
+  rw [spared_since valid last old mem e he ev is] at ended
+  cases ended
+
 /-- A reference that a root had at the machine `m` and that is valid at a later
 one keeps the head of every value above each place it refers to. -/
 theorem Path.valid (path : Path m n) {r : Root} {i : Nat} {ts : List Place} {base : RefSupport}

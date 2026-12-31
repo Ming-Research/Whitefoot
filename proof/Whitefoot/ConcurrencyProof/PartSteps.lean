@@ -132,7 +132,8 @@ theorem row [Code C P] [RecordFree C P] {c : C} {y : StrandId} {events : List Ro
       stepStrand c env z y = rowStep c env z {st with steps := st.steps + 1} := by
     simp only [stepStrand, on_, at_, active, space, Bool.false_eq_true, ↓reduceIte, pending, mode]
   rw [runRow {m with store := s i} running atY ex, rowStep_ok (m := {m with store := s i}) (c := c)
-    (st := {st with steps := st.steps + 1}) (Machine.bare_members bare) (Machine.bare_strand bare found) (f := f) (fs := fs) (s₁ := t i) (evs := events) (ctl := ctl) stack (runs i)]
+    (st := {st with steps := st.steps + 1}) (Machine.bare_members (m := m) bare)
+    (Machine.bare_strand (st := st) bare found) (f := f) (fs := fs) (s₁ := t i) (evs := events) (ctl := ctl) stack (runs i)]
   change applyControl env ((({m with store := t i} : Machine P).emit st.id
     (events.map RowEvent.toEvKind)).noteClaims (RowEvent.accesses events)) _ _ _ _ _ _ = _
   rw [Vary.emit_on, claims]

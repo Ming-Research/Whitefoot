@@ -285,9 +285,8 @@ theorem unrecorded_mark (l : List Event) :
       exact (unrecorded_window (e := { e with byHost := true }) hr _).trans
         (ih.trans (congrArg (List.map (fun e : Event => { e with byHost := true })) (unrecorded_window hr l)).symm)
     | false =>
-      exact (unrecorded_cons (e := { e with byHost := true }) hr _).trans
-        ((congrArg (List.cons _) ih).trans (congrArg (List.map (fun e : Event => { e with byHost := true }))
-          (unrecorded_cons hr l)).symm)
+      rw [unrecorded_cons hr l]
+      exact (unrecorded_cons (e := { e with byHost := true }) hr _).trans (congrArg (List.cons _) ih)
 
 theorem Strand.unrecorded_of_bare {st : Strand P} (h : st.windows = []) : st.unrecorded = st := by
   show ({ st with windows := [] } : Strand P) = st
@@ -328,7 +327,7 @@ theorem Machine.unrecorded_emit (m : Machine P) (s : StrandId) (ks : List EvKind
         (Kernel.unrecorded m.trace.toList).toArray ++ ((clearKinds ks).map fun k =>
           ({ strand := s, kind := k, origin := m.originOf s } : Event)).toArray := by
       apply Array.toList_inj.mp
-      simp only [Array.toList_append, List.toList_toArray, unrecorded_append, unrecorded_events]
+      simp only [Array.toList_append, unrecorded_append, unrecorded_events]
     rw [left, right, trace, noteBindings_clear, noteMembers_clear, m.unrecorded_originOf]
   · have right : m.unrecorded.emit s (clearKinds ks) = m.withEvents (Kernel.unrecorded m.trace.toList).toArray
         ((clearKinds ks).foldl Machine.noteBindingEvent m.endedBindings)
@@ -345,9 +344,9 @@ theorem Machine.emit_trace (m : Machine P) (s : StrandId) (ks : List EvKind) :
     have emitted : (m.emit s ks).trace =
         m.trace ++ (ks.map fun k => ({ strand := s, kind := k, origin := m.originOf s } : Event)).toArray :=
       congrArg Machine.trace (ite_eq_left yes)
-    simp only [emitted, Array.toList_append, List.toList_toArray]
+    simp only [emitted, Array.toList_append]
   · have same : m.emit s ks = m.noteBindings ks := ite_eq_right yes
-    have emitted : (m.emit s ks).trace = m.trace := congrArg Machine.trace same
+    have emitted : (m.emit s ks).trace = m.trace := by rw [same]; rfl
     exact ⟨[], by rw [emitted, List.append_nil]⟩
 
 /-! ## The step -/
@@ -447,7 +446,7 @@ theorem markHost {m n : Machine P} {es : List Event} (tr : n.trace.toList = m.tr
   have left := Machine.markHost_append tr
   have there : n.unrecorded.trace.toList = m.unrecorded.trace.toList ++ unrecorded es := by
     show (unrecorded n.trace.toList).toArray.toList = (unrecorded m.trace.toList).toArray.toList ++ _
-    simp only [List.toList_toArray, tr, unrecorded_append]
+    simp only [tr, unrecorded_append]
   have right := Machine.markHost_append there
   have traces : (unrecorded (n.markHost m.trace.size).trace.toList).toArray =
       (n.unrecorded.markHost m.unrecorded.trace.size).trace := by
@@ -600,6 +599,15 @@ theorem Machine.bare_strand {m : Machine P} (h : m.unrecorded = m) {s : StrandId
   rw [h, found] at there
   exact congrArg Strand.windows (Option.some.inj there)
 
+theorem Machine.bare_event {m : Machine P} (h : m.unrecorded = m) {e : Event} (mem : e ∈ m.trace.toList) :
+    e.kind.plain = true := by
+  have there : Kernel.unrecorded m.trace.toList = m.trace.toList := congrArg (fun x : Machine P => x.trace.toList) h
+  rw [← there] at mem
+  obtain ⟨d, inside, rfl⟩ := List.mem_map.mp mem
+  have kept := (List.mem_filter.mp inside).2
+  obtain ⟨s, k, o, host⟩ := d
+  cases k <;> first | rfl | exact (Bool.false_ne_true kept).elim
+
 /-- From a machine that holds no record, a row in no call of a supplied window
 operation is the row of the code with its window operations left out. -/
 theorem rowStep_recordless [Code C P] (c : C) (env : Env) {m : Machine P} (none_ : m.memberWindows = [])
@@ -647,7 +655,7 @@ theorem stepBy_holds_none [Code C P] {c : C} {env : Env} {m m' : Machine P} {s :
               cases mode : st.mode with
               | run =>
                 exact rowStep_recordless c env (Machine.bare_members bare)
-                  (st := { st with steps := st.steps + 1 }) (Machine.bare_strand bare found)
+                  (st := { st with steps := st.steps + 1 }) (Machine.bare_strand (st := st) bare found)
                   (named st live found pending mode)
               | _ => rfl
   have same : stepBy (Recordless.mk c) env m s = some m' := by
