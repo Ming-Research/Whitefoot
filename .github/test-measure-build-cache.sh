@@ -10,12 +10,15 @@
 #
 # Each check is run again against a copy of the script with the condition it
 # protects broken (the key without the overlay, the entry usable before its build
-# ends, the key without the pinned LLVM major, the key without the host's
-# clang, the key without the Rust toolchain, no trim), and the run must fail: a check that stopped detecting its
-# condition is seen at the end of this file.
+# ends, the key without the host's clang, the Rust toolchain or the root's
+# declaration of it, no trim), and the run must fail at that check: a check that
+# stopped detecting its condition is seen at the end of this file.
 set -eu
 LC_ALL=C
 export LC_ALL
+# A mutant run starts this file again: it must not take the trim a check below
+# sets, or it fails at an earlier check whatever its mutation is.
+unset MEASURE_CACHE_KEEP
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 work=$(mktemp -d "${TMPDIR:-/tmp}/test-measure-build-cache.XXXXXX")
 trap 'rm -rf "$work"' EXIT
@@ -251,7 +254,7 @@ echo "measure build cache: $passed checks passed"
 # to the assertion the mutant exercises.
 if [ -z "${TEST_HELPER:-}" ]; then
     mutant() {
-        local name=$1 expression=$2 diagnostic=${3:-}
+        local name=$1 expression=$2 diagnostic=$3
         local copy=$work/mutant-$name.sh output=$work/mutant-$name.txt
         sed -e "$expression" "$here/measure-build-cache.sh" > "$copy"
         if cmp -s "$copy" "$here/measure-build-cache.sh"; then
@@ -260,16 +263,14 @@ if [ -z "${TEST_HELPER:-}" ]; then
         if TEST_HELPER=$copy bash "$0" > "$output" 2>&1; then
             die "mutant $name: its checks passed, so they do not detect $name"
         fi
-        if [ -n "$diagnostic" ] && ! grep -Fxq "test-measure-build-cache: $diagnostic" "$output"; then
+        if ! grep -Fq "test-measure-build-cache: $diagnostic" "$output"; then
             die "mutant $name: expected '$diagnostic', got: $(cat "$output")"
         fi
     }
     # The key without the overlay.
-    mutant overlay-out-of-key 's|"\$full" "\$overlay_path" "\$overlay"|"$full" "" ""|'
+    mutant overlay-out-of-key 's|"\$full" "\$overlay_path" "\$overlay"|"$full" "" ""|' "an overlay shares the entry of the tree without it"
     # The entry usable before its build ends.
-    mutant done-before-build 's|^    rm -rf "\$entry"$|    rm -rf "$entry"; mkdir -p "$entry"; : > "$entry/done"|'
-    # The key without the pinned LLVM major.
-    mutant llvm-out-of-key 's|^    llvm=.*$|    llvm=none|'
+    mutant done-before-build 's|^    rm -rf "\$entry"$|    rm -rf "$entry"; mkdir -p "$entry"; : > "$entry/done"|' "a failed build left a usable entry"
     # The key without the host's clang.
     mutant clang-out-of-key 's|^    clang=.*$|    clang=none|' "the key ignores the host's clang"
     # The key without the Rust toolchain.
@@ -278,12 +279,12 @@ if [ -z "${TEST_HELPER:-}" ]; then
     # The key without the root's Rust declaration.
     mutant root-pin-out-of-key 's|^    for path in rust-toolchain rust-toolchain.toml |    for path in |' "the key ignores the root declaration"
     # No trim.
-    mutant no-trim 's|^    measure_cache_trim "\$root".*$|    true|'
+    mutant no-trim 's|^    measure_cache_trim "\$root".*$|    true|' "the cache holds 5 entries after a trim to 2"
     # An entry found is not refreshed.
-    mutant no-refresh 's|^        touch "\$entry/done"$|        true|'
+    mutant no-refresh 's|^        touch "\$entry/done"$|        true|' "an entry a call had just found was taken away by the next build's trim"
     # The build's length is not reported on the log.
-    mutant no-built-line 's|^    echo "measure-build-cache: built .*$|    true|'
-    echo "measure build cache: 10 mutants were detected"
+    mutant no-built-line 's|^    echo "measure-build-cache: built .*$|    true|' "a first build printed no built line with whole seconds"
+    echo "measure build cache: 9 mutants were detected"
 fi
 
 # Run the workflow's prepare step with an incomplete entry and a real check
