@@ -694,3 +694,36 @@ theorem hostFromCut {R : Reader} {src : SourceProgram} {start : EntryStart}
 
 #print axioms hostFromCut
 end Probe.MemberReading
+
+namespace Probe.MemberReading
+open Kernel Kernel.MemberEntry Kernel.StateProof
+
+variable {R : Reader} {w : Witness R} {src : SourceProgram} {start : EntryStart}
+  {received : start.Formed} {env : Env} {m b : Machine SourcePt} {y : StrandId} {k : MemberKey}
+  {row : Row SourcePt} {ctx : MemberCtx}
+
+theorem plainAtCut (c : FirstCut w src start received env m b y k row)
+    {val : CutValuation w src start received env m b y k} (d : OperationInput ctx)
+    (args : c.argumentsAt val d) (ok : ctx.proved = true)
+    (laws : StateLaws (siteStateSetting ctx.src)) (wf : d.here.WellFormed = true)
+    {a : ArrivalAt (siteStateSetting ctx.src)}
+    (cover : CoversUnder _ d.here a (val _ c d.point)) (fold : StoresFold a)
+    (plain : ∀ f ∈ (d.here.bindOperands d.args).1.facts, rowFamily f = none) :
+    d.raw.op.domainAt d.raw.targs d.ws ≠ some false :=
+  d.localDomain (v := val _ c d.point)
+    (fun _ => ⟨laws, SoloMember.Instances.ofPlain plain, wf, a, cover, fold⟩) args.1 ok
+
+theorem selectedAtCut (c : FirstCut w src start received env m b y k row)
+    {val : CutValuation w src start received env m b y k} (d : OperationInput ctx)
+    (args : c.argumentsAt val d) (ok : ctx.proved = true)
+    (laws : StateLaws (siteStateSetting ctx.src)) (wf : d.here.WellFormed = true)
+    {a : ArrivalAt (siteStateSetting ctx.src)}
+    (cover : CoversUnder _ d.here a (val _ c d.point)) (fold : StoresFold a)
+    (selected : let s := (d.here.bindOperands d.args).1
+      ∀ o t, rowProblem s o = some t → t ≠ s → ∀ fr v, ModelsUnder (siteStateSetting ctx.src) s fr v →
+        FactsHold (siteStateSetting ctx.src) t v fr.entry fr.now fr.history) :
+    d.raw.op.domainAt d.raw.targs d.ws ≠ some false :=
+  d.localDomain (v := val _ c d.point)
+    (fun _ => ⟨laws, selected, wf, a, cover, fold⟩) args.1 ok
+
+end Probe.MemberReading
