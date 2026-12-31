@@ -47,7 +47,7 @@ private theorem outer_in {inside : Option MemberAt} {act : ActId} {names : List 
   obtain ⟨n, hn, rfl⟩ := List.mem_map.mp mem
   exact hn
 
-private theorem scoped (prm : RowParams) (src : Source) (s : SourceSite) (g : Frame SourcePt) :
+private theorem row_scoped (prm : RowParams) (src : Source) (s : SourceSite) (g : Frame SourcePt) :
     RowFinishes (Scoped src s) (siteRow prm src s g.point g.act) := by
   unfold siteRow
   split
@@ -140,7 +140,7 @@ theorem supplied_given (at_ : WrapperInput.InstalledAt c env ms p j st g entries
     have control : Scoped c.code.base.source s (.overlap entries cells next) := by
       change execRow st.reach (c.code.rowAt g.point g.act) _ [] = _ at row
       simp only [SiteCode.rowAt, found] at row
-      exact own_execRow_finishes _ (scoped _ _ s g) row
+      exact own_execRow_finishes _ (row_scoped _ _ s g) row
     obtain ⟨f, m, solo, outside, fn, scope, names⟩ :=
       control entry (List.mem_of_getElem? index) w (by simp only [SourcePt.inside, role])
     exact ⟨s, f, m, solo, found, fn, .inl ⟨outside, scope, names _ outer⟩⟩

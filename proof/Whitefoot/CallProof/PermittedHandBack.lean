@@ -96,7 +96,6 @@ private theorem before_shallow (mem : r ∈ rootsBefore f pos) : r ∈ f.params 
   have deep := in_shallow (fun s q => if s.stmt.prod == "for_stmt" then (countedCaptures q).map fun x => (x, x) else [])
     (by
       intro s q e mem
-      dsimp only at mem
       split at mem
       · obtain ⟨x, hx, rfl⟩ := List.mem_map.mp mem
         rcases List.mem_cons.mp hx with rfl | hx
@@ -246,9 +245,9 @@ private theorem inner_deep {m : SoloMember}
     have le := pre.length_le
     rcases List.mem_append.mp mem with own | block
     · by_cases here : (p == m.region) = true
-      · rw [if_pos here] at own
+      · rw [ite_eq_left here] at own
         cases own
-      · rw [if_neg here] at own
+      · rw [ite_eq_right here] at own
         unfold declaredBy at own
         split at own
         · obtain ⟨x, _, rfl⟩ := List.mem_map.mp own
@@ -327,7 +326,7 @@ private theorem bound_binding {region : SPos} {outside : List String} (mem : r �
   refine ⟨?_, b, at_, Option.some.inj name⟩
   by_cases under : region.isPrefixOf q = true
   · exact under
-  · rw [guard, if_neg under] at pass
+  · rw [guard, ite_eq_right under] at pass
     cases pass
 
 /-- **A permitted site hands nothing back.** -/
@@ -368,7 +367,7 @@ theorem handsNothing {c : SiteCode} (reads : StateReading c.base.source prm sp c
       have forms : (FnReads.of c.base.params c.base.source f).formsAt q = some (b.name, b.value.bind borrowedBy) := by
         unfold FnReads.formsAt
         rw [show sourceBindingAt (FnReads.of c.base.params c.base.source f).f q = some b from at_, Option.bind_some]
-        refine if_neg fun hit => ?_
+        refine ite_eq_right fun hit => ?_
         split at hit
         · rename_i u eq
           exact types f hf _ refers u eq
