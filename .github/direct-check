@@ -1,0 +1,1073 @@
+#!/usr/bin/env python3
+"""Whitefoot's direct checks. Copy this file outside the checkout.
+
+Run from the ssh login directory. WF_DIRECT_ROOT defaults to ~/wf-direct.
+The engine locks the work and sends one line to run, reach, whole, main or remove.
+An operator can also call main REVISION DIRECTORY, with a complete, stopped build
+on the same filesystem, including design/skill and the offline caches.
+"""
+
+import codecs
+import ctypes
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import resource
+import runpy
+import shutil
+import signal
+import selectors
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import xml.etree.ElementTree as ET
+
+
+ROOT = Path(os.environ.get("WF_DIRECT_ROOT", Path.home() / "wf-direct")).absolute()
+MAIN = ROOT / "main"
+HELPERS = Path("/main/.github")
+RUN = ["perl", "/w/.github/run-check.pl"]
+START = time.monotonic()
+LIMIT = 300
+REACH_LIMIT = 1800
+WHOLE_LIMIT = 2400
+RUN_MEMORY = 10
+REACH_MEMORY = 28
+LEAN_MEMORY = 12
+OUTPUT_LIMIT = 8 * 1024**2
+# These two only list every module, so building one builds all of them. Their lists are read instead.
+LISTS = {"Whitefoot", "Fixtures"}
+PINS = ("rust-toolchain.toml", "proof/lean-toolchain")
+REV = r"[0-9a-f]{40}(?:[0-9a-f]{24})?"
+
+
+def require(value, pattern, field):
+    if not isinstance(value, str) or not re.fullmatch(pattern, value):
+        raise ValueError(f"invalid {field}")
+    return value
+
+
+def location(q):
+    repo = require(q["repository"], r"wf-checks/[\w-][\w.-]*/[\w-][\w.-]*\.git", "repository")
+    installation = require(q["installation"], r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", "installation")
+    if type(q["work"]) is not int or q["work"] < 0:
+        raise ValueError("invalid work")
+    key = f"{installation}/{q['work']}"
+    return Path(repo).absolute(), ROOT / "works" / key, f"refs/wf/{key}/"
+
+
+def validate(q):
+    require(q["call"], r"[0-9a-f]{32}", "call")
+    for key in ("commit", "base"):
+        require(q[key], REV, key)
+    for key in ("tests", "checks"):
+        if not isinstance(q[key], list) or not all(isinstance(s, str) for s in q[key]):
+            raise ValueError(f"invalid {key}")
+    if q.get("test_seconds") is not None and (type(q["test_seconds"]) is not int or q["test_seconds"] < 0):
+        raise ValueError("invalid test_seconds")
+    if type(q["seconds"]) is not int or q["seconds"] < 0:
+        raise ValueError("invalid seconds")
+
+
+def document(deferred=0, request=None):
+    root = ET.Element("testsuites")
+    properties = ET.SubElement(root, "properties")
+    ET.SubElement(properties, "property", name="wf.deferred", value=str(deferred))
+    for key in ("call", "commit"):
+        ET.SubElement(properties, "property", name="wf." + key, value=str((request or {}).get(key, "")))
+    return root
+
+
+def error(root, unit, message):
+    suite = ET.SubElement(root, "testsuite", name=unit)
+    ET.SubElement(suite, "error").text = message
+
+
+def xml(root):
+    return re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]", "�",
+                  ET.tostring(root, encoding="unicode"))
+
+
+def failed(root):
+    return any(node.tag in ("error", "failure") for node in root.iter())
+
+
+def atomic(path, text):
+    temp = path.with_suffix(".tmp")
+    with temp.open("w", encoding="utf-8") as out:
+        out.write(text)
+        out.flush()
+        os.fsync(out.fileno())
+    temp.replace(path)
+    fd = os.open(path.parent, os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+class BuilderFault(RuntimeError):
+    pass
+
+
+LIVE = threading.local()
+
+
+def shorten(text, size):
+    if len(text) <= size:
+        return text
+    # A lone diagnostic can sit between megabytes of progress output.
+    # Keep both ends of its line as well as both ends of the log.
+    match = re.search(r"(?m)^error(?:\[\w+\])?:.*", text)
+    edge = size // 4
+    if match and match.start() < len(text) - edge and match.end() > edge:
+        return (clip(text[:match.start()], edge) + clip(match[0], size // 2, " ")
+                + clip(text[match.end():], edge))
+    return clip(text, size)
+
+
+def clip(text, size, sep="\n"):
+    if len(text) <= size:
+        return text
+    half = size // 2
+    return text[:half] + f"{sep}[truncated {len(text)-2*half} characters]{sep}" + text[-half:]
+
+
+def check_signal(status, program):
+    if status is not None and status < 0:
+        raise BuilderFault(f"{program} stopped by signal {-status}")
+
+
+def bounded(root):
+    # Keep verdicts, units, names and timings. Reduce only diagnostic payloads.
+    size = OUTPUT_LIMIT // 4
+    while len((doc := xml(root)).encode()) > OUTPUT_LIMIT - 16384:
+        if size < 64:
+            raise BuilderFault("result names alone exceed 8 MiB")
+        for node in root.iter():
+            if node.tag in ("failure", "error", "system-out", "system-err", "skipped"):
+                if node.text:
+                    node.text = shorten(node.text, size)
+                if "message" in node.attrib:
+                    node.set("message", shorten(node.get("message"), size))
+        size //= 2
+    return doc
+
+
+def stage(args, **kwargs):
+    # Publish a snapshot after every read. The watchdog can report errors
+    # already emitted by Lake even while a sibling is still elaborating.
+    log = ""
+    decode = codecs.getincrementaldecoder("utf-8")(errors="replace")
+    with subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **kwargs) as proc:
+        while chunk := proc.stdout.read1(65536):
+            log += decode.decode(chunk)
+            if len(log) > OUTPUT_LIMIT:
+                log = shorten(log, OUTPUT_LIMIT // 2)
+            if hasattr(LIVE, "logs"):
+                LIVE.logs[LIVE.name] = log
+        log += decode.decode(b"", final=True)
+        status = proc.wait()
+    if status:
+        check_signal(status, args[0])
+        raise RuntimeError(f"{args[0]} exited {status}\n{log}")
+    return log
+
+
+def command(args, **kwargs):
+    result = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                            encoding="utf-8", errors="replace", **kwargs)
+    if result.returncode:
+        check_signal(result.returncode, args[0])
+        raise RuntimeError(f"{args[0]} exited {result.returncode}\n{result.stdout}")
+    return result.stdout
+
+
+def remove(repo, work, prefix):
+    git = ["git", "-C", repo]
+    refs = command([*git, "for-each-ref", "--format=%(refname)", prefix])
+    if refs:
+        command([*git, "update-ref", "--stdin"],
+                input="".join(f"delete {ref}\n" for ref in refs.splitlines()))
+    if work.exists():
+        shutil.rmtree(work)
+
+
+def promote(commit, directory):
+    require(commit, REV, "commit")
+    source = Path(directory).resolve(strict=True)
+    if (not source.is_dir() or source == MAIN or source in MAIN.parents
+            or MAIN in source.parents or source.is_relative_to(ROOT / "works")):
+        raise ValueError("main needs a separate finished build")
+    ROOT.mkdir(parents=True, exist_ok=True)
+    atomic(source / ".wf-revision", commit)
+    with (ROOT / "main.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if not MAIN.exists():
+            source.rename(MAIN)
+            return
+        # RENAME_EXCHANGE puts the previous build at the operator's old path.
+        libc = ctypes.CDLL(None, use_errno=True)
+        if libc.renameat2(-100, os.fsencode(source), -100, os.fsencode(MAIN), 2):
+            raise OSError(ctypes.get_errno(), "cannot exchange main and the finished build")
+        # An old reader can outlive the engine's one-minute main call.
+        # Put the old tree outside the batch before acknowledging landing.
+        retired = ROOT / "retired"
+        retired.mkdir(exist_ok=True)
+        source.rename(retired / str(source.stat().st_ino))
+    reap()
+
+
+def reap():
+    # Hold the inode lock through deletion. A build drops its shared lock
+    # after Bubblewrap exits and can then reclaim the main it used.
+    for old in (ROOT / "retired").glob("*"):
+        try:
+            fd = os.open(old, os.O_DIRECTORY)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                shutil.rmtree(old)
+            finally:
+                os.close(fd)
+        except (BlockingIOError, FileNotFoundError):
+            pass
+
+
+def batch_dir(q):
+    return ROOT / "whole" / q["repository"] / q["installation"] / str(q["work"])
+
+
+def landed(q):
+    commit = require(q["commit"], REV, "commit")
+    call = require(q["call"], r"[0-9a-f]{32}", "call")
+    work = batch_dir(q)
+    receipt = work / ("landed-" + call)
+    if receipt.exists() and receipt.read_text() == commit:
+        return
+    # Older ready records predate the comparison with main's submodule.
+    record = work / "ready-v2"
+    ready = json.loads(record.read_text()) if record.exists() else []
+    if ready[:2] != [commit, call] or json.loads((work / call).read_text())[0]:
+        raise ValueError("no matching completed whole build")
+    # A restart can find the exchange done but the receipt still unwritten.
+    if MAIN.stat().st_ino != ready[2]:
+        tree = work / "tree"
+        if tree.stat().st_ino != ready[2]:
+            raise ValueError("whole build has been replaced")
+        promote(commit, tree)
+    atomic(receipt, commit)
+
+
+def enter_scope(fd, args):
+    group = Path("/proc/self/cgroup").read_text().strip().removeprefix("0::/")
+    i = args.index("--remount-ro")
+    for events in ("memory.events", "pids.events"):
+        args[i:i] = ["--ro-bind", Path("/sys/fs/cgroup") / group / events, "/" + events]
+    # Only the installed checkout step gets a writable index. Both steps
+    # consume their copy of the directory descriptor in Bubblewrap.
+    status = subprocess.call(args[:-1] + ["_checkout"], stdout=sys.stderr, pass_fds=(int(fd),))
+    if status:
+        return status
+    os.lseek(0, 0, os.SEEK_SET)
+    args[args.index("/w/.git") - 2] = "--ro-bind"
+    os.execvp(args[0], args)
+
+
+def sandbox(repo, tree, main_fd, reach=False, whole=False):
+    home = Path.home()
+    rust = (MAIN / "rust-toolchain.toml").read_text()
+    channel = re.search(r'^channel\s*=\s*"([\w.-]+)"', rust, re.M)[1]
+    lean = (MAIN / "proof/lean-toolchain").read_text().strip().replace("/", "--").replace(":", "---")
+    threads = str(len(os.sched_getaffinity(0)))
+    scope = [
+        "systemd-run", "--user", "--scope", "--quiet", "-p", f"CPUWeight={10 if whole else 20 if reach else 100}",
+        "-p", f"MemoryMax={REACH_MEMORY if reach or whole else RUN_MEMORY}G", "-p", "MemorySwapMax=0",
+        # Keep the reporter alive after the kernel kills a compiler process.
+        "-p", "OOMPolicy=continue",
+        "-p", "TasksMax=" + os.environ.get("WF_DIRECT_TASKS", "1024"),
+    ]
+    scope += [sys.executable, "-I", Path(__file__).resolve(), "_scope", str(main_fd)]
+    return scope + [
+        "setpriv", "--no-new-privs", "bwrap", "--unshare-all", "--unshare-user",
+        "--disable-userns", "--new-session", "--die-with-parent", "--clearenv",
+        "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin",
+        "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
+        "--ro-bind", "/etc/alternatives", "/etc/alternatives",
+        "--ro-bind", "/etc/ld.so.cache", "/etc/ld.so.cache",
+        "--ro-bind", home / ".rustup/toolchains" / (channel + "-x86_64-unknown-linux-gnu"), "/rust",
+        "--ro-bind", home / ".elan/toolchains" / lean, "/lean",
+        "--ro-bind", home / ".cargo/registry", "/registry",
+        "--ro-bind", repo / "objects", "/objects",
+        "--ro-bind-fd", str(main_fd), "/main",
+        "--ro-bind", Path(__file__).resolve(), "/direct",
+        "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp",
+        "--bind", tree, "/w", "--bind", tree.parent / "git", "/w/.git",
+        "--chdir", "/w", "--remount-ro", "/",
+        "--setenv", "PATH", "/rust/bin:/usr/bin:/lean/bin",
+        "--setenv", "HOME", "/tmp/user", "--setenv", "LANG", "C.UTF-8",
+        "--setenv", "CARGO_HOME", "/tmp/cargo", "--setenv", "CARGO_INCREMENTAL", "1",
+        "--setenv", "CARGO_BUILD_JOBS", threads, "--setenv", "LEAN_NUM_THREADS", threads,
+        "--setenv", "RUST_TEST_THREADS", threads,
+        "--", "python3", "-I", "/direct", "_inside",
+    ]
+
+
+def collect(repo, current):
+    # Match the supervisor's byte-range locks. Never wait behind a live work.
+    cutoff = time.time() - 14 * 86400
+    with (repo / "wf-lock").open("a") as lock:
+        for work in (ROOT / "works").glob("*/*"):
+            if work == current or not work.name.isdecimal():
+                continue
+            try:
+                owner = work / "repository"
+                if owner.exists() and owner.read_text() != str(repo):
+                    continue
+                if not owner.exists() and work.parent != current.parent:
+                    continue
+                fcntl.lockf(lock, fcntl.LOCK_EX | fcntl.LOCK_NB, 1, int(work.name))
+                if work.stat().st_mtime < cutoff:
+                    remove(repo, work, f"refs/wf/{work.parent.name}/{work.name}/")
+                elif (work / "copy").exists():
+                    shutil.rmtree(work / "copy")
+            except (BlockingIOError, FileNotFoundError):
+                continue
+
+
+def run(q, repo, work, reach=False, whole=False):
+    validate(q)
+    work.mkdir(parents=True, exist_ok=True)
+    os.utime(work)
+    saved = work / (("reach-" if reach else "") + q["call"])
+    if saved.exists():
+        return tuple(json.loads(saved.read_text()))
+    passed = work / "proof"
+    q = dict(q, reach=reach, whole=whole, since=q["base"], pending=[])
+    try:
+        if whole:
+            if q["checks"] != ["proof.yml"] or q["tests"]:
+                raise ValueError("whole expects proof.yml only")
+            (work / "ready-v2").unlink(missing_ok=True)
+        if reach and (q["checks"] or q["tests"]):
+            raise ValueError("reach takes no names")
+        if passed.exists() and (record := passed.read_text()).startswith("{"):
+            q.update(json.loads(record))
+        if reach:
+            q.update(since=q["base"], pending=[])
+        limit = WHOLE_LIMIT if whole else REACH_LIMIT if reach else LIMIT
+        if whole or reach:
+            limit = min(limit, q["seconds"])
+        limit = min(limit, int(os.environ.get("WF_DIRECT_LIMIT", limit)))
+        # Stopping many compilers on a busy machine takes seconds, and the reply must still arrive in time.
+        q["deadline"] = START + limit - max(5 + min(1.5, limit / 100), min(15, limit / 20))
+        root = build(q, repo, work)
+        pending = json.loads(root.findtext("pending", "[]"))
+        if root.tag != "testsuites" or not isinstance(pending, list):
+            raise ValueError("invalid sandbox result")
+        reply = document(len(pending), q)
+        reply.extend(root.findall("testsuite"))
+    except Exception as exc:
+        reply = document(len(q["pending"]), q)
+        error(reply, "direct", str(exc))
+    fault = reply.find("./testsuite[@name='direct']/error") is not None
+    if whole and fault:
+        # The batch reader treats every suite error as an unbuilt unit,
+        # even on exit 124. A skipped workflow leaves the verdict open.
+        problem = reply.find("./testsuite[@name='direct']")
+        reason = problem.findtext("error")
+        reply.remove(problem)
+        case = reply.find("./testsuite[@name='checks']/testcase[@name='proof.yml']")
+        if case is None:
+            suite = ET.SubElement(reply, "testsuite", name="checks")
+            case = ET.SubElement(suite, "testcase", name="proof.yml")
+        if (failure := case.find("failure")) is not None:
+            failure.text = (failure.text or "") + "\n" + reason
+        elif case.find("skipped") is None:
+            ET.SubElement(case, "skipped", message=reason)
+    result = 124 if fault else int(failed(reply)), bounded(reply)
+    if whole and not result[0]:
+        case = reply.find("./testsuite[@name='checks']/testcase[@name='proof.yml']")
+        if pending or case is None or case.find("skipped") is not None:
+            raise ValueError("incomplete whole result")
+        atomic(work / "ready-v2", json.dumps([q["commit"], q["call"], (work / "tree").stat().st_ino]))
+    atomic(saved, json.dumps(result))
+    case = reply.find("./testsuite[@name='checks']/testcase[@name='proof']")
+    if case is not None and not failed(case) and case.find("skipped") is None:
+        try:
+            atomic(passed, json.dumps(dict(since=q["commit"], pending=pending)))
+        except OSError as exc:
+            # The call is durable. Rechecking from an older pass is safe.
+            print(exc, file=sys.stderr)
+    return result
+
+
+def capture(proc, deadline):
+    out, err = bytearray(), bytearray()
+    with selectors.DefaultSelector() as pipes:
+        pipes.register(proc.stdout, selectors.EVENT_READ, out)
+        pipes.register(proc.stderr, selectors.EVENT_READ, err)
+        while pipes.get_map() and time.monotonic() < deadline:
+            for key, _ in pipes.select(max(0, deadline - time.monotonic())):
+                chunk = os.read(key.fd, 65536)
+                if not chunk:
+                    pipes.unregister(key.fd)
+                if key.data is err and len(err) + len(chunk) > 8192:
+                    err[:] = (err + chunk)[:8160] + b"\n[truncated sandbox stderr]"
+                    continue
+                key.data.extend(chunk)
+                if len(out) + len(err) > OUTPUT_LIMIT:
+                    raise RuntimeError("sandbox output exceeded 8 MiB")
+        if not out:
+            reason = "timed out" if pipes.get_map() else "stopped"
+            raise RuntimeError(f"sandbox {reason}: " + err.decode(errors="replace")[:8192])
+    try:
+        root = ET.fromstring(out)
+    except ET.ParseError:
+        if time.monotonic() >= deadline:
+            raise RuntimeError("sandbox timed out sending its result") from None
+        raise
+    try:
+        status = proc.wait(timeout=max(0, deadline - time.monotonic()))
+    except subprocess.TimeoutExpired:
+        status = None
+    if status is None or time.monotonic() >= deadline:
+        if root.find("./testsuite[@name='direct']/error") is None:
+            error(root, "direct", "sandbox timed out")
+    elif status and not failed(root):
+        error(root, "direct", err.decode(errors="replace")[:8192] or "sandbox failed")
+    return root
+
+
+def contains(repo, old, new):
+    status = subprocess.run(["git", "--git-dir", repo, "merge-base", "--is-ancestor", old, new],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode
+    return {0: True, 1: False}.get(status)  # None: the repository lacks one of them
+
+
+def build(q, repo, work):
+    tree, new = work / "tree", work / "copy"
+    (work / "repository").write_text(str(repo))
+    collect(repo, work)
+    with (ROOT / "main.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_SH)
+        pins = json.dumps([(MAIN / path).read_text() for path in PINS])
+        q["seed"] = (MAIN / ".wf-revision").read_text().strip()
+        has_main = contains(repo, q["seed"], q["commit"])
+        q["behind"] = has_main is False
+        stamp, seed = work / "pins", work / "seed"
+        if new.exists():
+            shutil.rmtree(new)
+        # Once a work has taken in the main built here, that build is nearer to it than its own older one.
+        if (not tree.exists() or not stamp.exists() or stamp.read_text() != pins
+                or has_main and (not seed.exists() or seed.read_text() != q["seed"])):
+            if shutil.disk_usage(work).free < 50 * 10**9:
+                raise RuntimeError("builder has less than 50 GB free")
+            for old in (tree, work / "git"):
+                if old.exists():
+                    shutil.rmtree(old)
+            subprocess.run(["cp", "-a", "--reflink=always", MAIN, new], check=True,
+                           timeout=max(.01, q["deadline"] - time.monotonic()))
+            (work / "git").mkdir()
+            atomic(stamp, pins)
+            atomic(seed, q["seed"])
+            new.rename(tree)
+        # What main changed since the last pass is main's, not this work's.
+        if not contains(repo, q["base"], q["since"]):
+            q.update(since=q["base"], pending=[])
+        fd = os.open(MAIN, os.O_DIRECTORY)
+        fcntl.flock(fd, fcntl.LOCK_SH)
+        args = sandbox(repo, tree, fd, q["reach"], q["whole"])
+    try:
+        with os.fdopen(os.memfd_create("request"), "wb+") as data:
+            data.write(json.dumps(q).encode())
+            data.seek(0)
+            proc = subprocess.Popen(args, pass_fds=(fd,), stdin=data,
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            try:
+                return capture(proc, q["deadline"])
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+    finally:
+        os.close(fd)
+        reap()
+
+
+# Everything below that touches a checkout runs in the new namespaces.
+def git(*args):
+    return command(["git", *args]).rstrip("\n")
+
+
+def changed_submodule(seed):
+    changes = git("diff-tree", "--raw", "-r", "--no-renames", "--ignore-submodules=none", seed, "HEAD")
+    for line in changes.splitlines():
+        old, new, rest = line[1:].split(" ", 2)
+        if "160000" in (old, new):
+            return rest.split("\t", 1)[1]
+
+
+def checkout(q):
+    dot = Path(".git")
+    for path in ("index.lock", "HEAD.lock", "refs/remotes/origin/main.lock"):
+        (dot / path).unlink(missing_ok=True)
+    if not (dot / "objects/info/alternates").exists():
+        Path(".wf-revision").unlink(missing_ok=True)
+        git("init", "--template=", "-q")
+        (dot / "objects/info/alternates").write_text("/objects\n")
+    if not (dot / "index").exists():
+        git("read-tree", q["seed"])
+        git("update-index", "-q", "--refresh")
+    git("checkout", "-q", "--force", "--detach", q["commit"])
+    git("clean", "-ffdxq", "-e", "/compiler/target/", "-e", "/compiler/.scratch/", "-e", "/proof/.lake/")
+    git("update-ref", "refs/remotes/origin/main", q["base"])
+    status = ("status", "--porcelain", "-uno", "--ignore-submodules=all")
+    if git(*status):
+        git("reset", "--hard", q["commit"])
+    if git("rev-parse", "HEAD") != q["commit"] or git(*status):
+        raise ValueError("tracked files differ from the requested commit")
+
+
+def closure(graph, start):
+    seen = set(start)
+    pending = list(seen)
+    while pending:
+        for name in graph.get(pending.pop(), ()):
+            if name not in seen:
+                pending.append(name)
+                seen.add(name)
+    return seen
+
+
+def module(path):
+    name = path[:-5].replace("/", ".")
+    if not name or name.replace(".", "/") + ".lean" != path:
+        raise ValueError(f"{path} does not resolve back from {name}")
+    return name
+
+
+def imports(paths):
+    # The pinned Lean exposes Lake's header parser for a list of sources.
+    names = [module(path) for path in paths]
+    if len(names) != len(set(names)):
+        raise ValueError("duplicate Lean module")
+    raw = command(["lean", "--deps-json", "--stdin"], cwd="proof",
+                  input="".join(f"{p}\n" for p in paths))
+    rows = json.loads(raw)["imports"]
+    if len(rows) != len(paths):
+        raise ValueError("Lean did not read every header")
+    errors = [error if error.startswith(path + ":") else f"{path}: {error}"
+              for path, row in zip(paths, rows) for error in row["errors"]]
+    if errors:
+        raise ValueError("\n".join(errors))
+    graph = {}
+    for name, row in zip(names, rows):
+        graph[name] = {i["module"] for i in row["result"]["imports"]}
+    return graph
+
+
+def plan(graph, changed, deleted, pending=()):
+    roots = {"Whitefoot", "Fixtures", "StandardAxioms", "Coverage", "Theorems", "Runs", "Syntax"}
+    reachable = closure(graph, roots)
+    users = {}
+    errors = [f"deleted build target {name}" for name in sorted(roots & deleted)]
+    for name, deps in graph.items():
+        for dep in deps:
+            users.setdefault(dep, set()).add(name)
+            if dep in deleted:
+                errors.append(f"{name} still imports deleted module {dep}")
+            elif dep not in graph and dep.partition(".")[0] in LISTS:
+                errors.append(f"{name} imports {dep}, which has no file")
+        root = name.partition(".")[0]
+        if root in LISTS and name != root and name not in graph.get(root, ()):
+            errors.append(f"{name} is not imported by {root}.lean")
+    for name in sorted(changed - reachable):
+        errors.append(f"no build target imports {name}")
+    if errors:
+        raise ValueError("\n".join(errors))
+    return sorted(((closure(users, changed) | set(pending)) & graph.keys()) - closure(graph, changed))
+
+
+def axioms(names):
+    # As in StandardAxioms.lean, ask Lean for the transitive axioms of
+    # declarations, including private declarations. No scan of source text.
+    names = sorted(n for n in names if n.split(".")[0] in LISTS)
+    if not names:
+        return
+    source = "import Lean\n" + "".join(f"import {n}\n" for n in names)
+    source += """
+open Lean Elab Command
+run_cmd do
+  let env ← getEnv
+  let modules := [%s]
+  for i in [:env.header.moduleNames.size] do
+    if modules.contains env.header.moduleNames[i]! then
+      for name in env.header.moduleData[i]!.constNames do
+        let axioms ← liftCoreM <| collectAxioms name
+        let extra := axioms.toList.filter (fun a => ![``propext, ``Classical.choice, ``Quot.sound].contains a)
+        unless extra.isEmpty do
+          logError m!"{name} depends on {extra}"
+""" % ", ".join("`" + name for name in names)
+    command(["lake", "env", "lean", "--stdin"], cwd="proof", input=source)
+
+
+def proof(q, state):
+    table = Path("proof/fixture-inputs")
+    rows = [line.removeprefix("?").split() for line in table.read_text().splitlines()] if table.exists() else []
+    diff = git("diff", "--no-renames", "--name-only", "-z", q["since"], "HEAD", "--",
+               "proof", *(row[0] for row in rows))
+    touched = set(diff.split("\0"))
+    files = {p[6:] for p in touched if p.startswith("proof/")}
+    files.update("Fixtures/" + name + ".lean" for path, *names in rows if path in touched for name in names)
+    state["building"] = ", ".join(sorted(files))
+    if files:
+        print("proof build of " + state["building"], file=sys.stderr, flush=True)
+    paths = [p[6:] for p in git("ls-files", "-z", "proof").split("\0")
+             if p.endswith(".lean") and p != "proof/lakefile.lean"]
+    config = {"fixture-inputs", "lean-toolchain", "lakefile.lean", "lakefile.toml", "lake-manifest.json"}
+    if q["reach"] or q.get("whole") or files & config:
+        for path in paths:
+            module(path)
+        log = full_proof()
+        state["pending"] = []
+        limit = REACH_MEMORY if q["reach"] or q.get("whole") else RUN_MEMORY
+        return f"Scope memory limit {limit} GiB for all stages together.\n" + log
+    # A stopped checkout can leave products for modules absent on both sides.
+    command(["perl", HELPERS / "proof-cache.pl"], cwd="proof")
+    if not diff:
+        return "No changes under proof/ since " + q["since"]
+    changed = {module(p) for p in files.intersection(paths)}
+    deleted = {module(p) for p in files.difference(paths) if p.endswith(".lean") and p != "lakefile.lean"}
+    graph = imports(paths)
+    lists = changed & LISTS
+    changed -= lists
+    remaining = plan(graph, changed, deleted, lists.union(q["pending"]))
+    state["pending"] = sorted(set(remaining).union(q["pending"]))
+    targets = ["+" + n for n in sorted(changed)]
+    if not targets:
+        state["pending"] = remaining
+        return "No changed Lean module to build."
+    output = stage([*RUN, "proof-build-unestimated", "lake", "build", "--wfail", *targets],
+                   cwd="proof", env=dict(os.environ, WHITEFOOT_CHECK_LOCK_DIR="/tmp/proof.lock"))
+    axioms(changed)
+    state["pending"] = remaining
+    return output
+
+
+def outdated(q, checks, main=Path("/main")):
+    # A branch from before such a change would compile every proof again, or lacks the script.
+    if not q["behind"]:
+        return None
+    built = ("proof/lakefile.lean", "proof/lake-manifest.json")
+    changed = lambda since: set(git("diff", "--no-renames", "--name-only", "-z", since, "HEAD", "--", *built).split("\0"))
+    old = sorted(changed(q["seed"]) - changed(q["base"])) if "proof" in checks else []
+    script = ".github/direct-static.sh"
+    if "static" in checks and (main / script).exists() and not Path(script).exists():
+        old.append(script)
+    if old:
+        return ("Nothing was checked: main changed " + ", ".join(old) + " after this branch left it. "
+                "Merge origin/main, commit, and ask again.")
+
+
+def reach_checks(base):
+    # gate-matrix reads the Makefile inventory and change-scope.sh, including
+    # the rule that an unmapped dependency needs every group.
+    matrix = command(["sh", ".github/gate-matrix.sh", '["ubuntu-24.04"]', "--changed", base])
+    selected = next(line[9:] for line in matrix.splitlines() if line.startswith("selected="))
+    groups = json.loads(selected)
+    if "static" not in groups:
+        raise ValueError("gate selection omitted static")
+    # The other comparison is the scope job of proof.yml.
+    paths = ["spec/kernel-spec.md", "spec/kernel-appendix.md", "proof", "tests/conformance",
+             "lib/std/process/module.wfm", "tests/programs/bound_context_block_end.wf", "tests/programs/heap_run.wf",
+             ".github/workflows/proof.yml", ".github/proof-check.sh", ".github/proof-sources.pl",
+             ".github/proof-join.sh", ".github/proof-cache.pl", ".github/proof-cache-modules.lean",
+             ".github/test-proof-cache.sh"]
+    if git("diff", "--name-only", "--no-renames", "-z", base, "HEAD", "--", *paths):
+        groups.append("proof")
+    return groups
+
+
+def full_proof():
+    print("proof/.lake full build", file=sys.stderr, flush=True)
+    record = "/tmp/proof.budget"
+    env = dict(os.environ, WHITEFOOT_CHECK_LOCK_DIR="/tmp/proof.lock",
+               WHITEFOOT_TIME_BUDGET_RECORD=record, WHITEFOOT_PROOF_CACHE="restored")
+    log = stage(["bash", ".github/proof-check.sh", "/tmp/proof-logs"], env=env)
+    command([*RUN, "--budget-verdict", record])
+    return "\n".join(line for line in log.splitlines() if line.startswith(("== END ", "proof-check:"))
+                     and not line.startswith("proof-check: no memory limit:"))
+
+
+def group(name, q, units):
+    print("make check-group GROUP=" + name, file=sys.stderr, flush=True)
+    record = f"/tmp/{name}.budget"
+    env = dict(os.environ, WHITEFOOT_CHECK_LOCK_DIR=f"/tmp/{name}.lock",
+               WHITEFOOT_TIME_BUDGET_RECORD=record, REVIEW_BASE=q["base"],
+               DESIGN_REVIEW_BASE=q["base"], WHITEFOOT_PARALLEL_STATIC="1", WHITEFOOT_PARALLEL_INVARIANTS="1",
+               GITHUB_ACTIONS="true")
+    note = ""
+    args = ["make", "check-group", "GROUP=" + name]
+    if name == "static":
+        omit = ["test-measure-lock.py"]
+        if not q["reach"]:
+            omit.extend(command(["sh", ".github/direct-static.sh", q["base"]]).split())
+        env.update(WHITEFOOT_DIRECT="1", DIRECT_OMIT=" ".join(omit))
+        note = "Left for the full check: test-proof-check.sh memory groups, " + ", ".join(omit) + "\n"
+    if name in ("unit", "corpus"):
+        args.append("CARGO=cargo --config /main/.github/fast-cargo.toml")
+    try:
+        log = stage(args, env=env)
+    except BuilderFault:
+        raise
+    except RuntimeError as exc:
+        if name in ("unit", "corpus"):
+            units[name] = compiler_results(name, str(exc), "failure")
+        raise RuntimeError(note + str(exc)) from None
+    if name in ("unit", "corpus"):
+        units[name] = compiler_results(name, log, "success")
+    command([*RUN, "--budget-verdict", record])
+    return note + "\n".join(line for line in log.splitlines() if line.startswith("== END "))
+
+
+def compiler_results(name, log, outcome):
+    # The gate records the tests in each binary as well as the group verdict.
+    reader = runpy.run_path(str(HELPERS / "junit.py"))
+    with tempfile.NamedTemporaryFile(mode="w") as out:
+        out.write(log)
+        out.flush()
+        suites = reader["job_results"](name, [Path(out.name)], False, [(outcome, name)], name)
+    return [ET.fromstring(s) for s in suites]
+
+
+def test_sources(selection):
+    paths = []
+    for arg in selection:
+        kind, _, name = arg.partition("=")
+        if kind == "--lib":
+            paths.append("compiler/src/lib.rs")
+        elif kind == "--bin":
+            paths.append(f"compiler/src/bin/{name}.rs")
+        elif kind == "--test":
+            paths.append(f"compiler/tests/{name}.rs")
+    return ", ".join(paths) or "compiler/Cargo.toml"
+
+
+def tests(q, tmp=Path("/tmp/tests"), state=None):
+    # Run main's selector and result reader, including its refusal list for
+    # whole walks. Names never become shell text or options to the harness.
+    tmp.mkdir()
+    script = ["bash", HELPERS / "fast-state.sh"]
+    given = tmp / "given"
+    given.write_text("".join(n + "\n" for n in q["tests"] if "\n" not in n and "\r" not in n))
+    command([*script, "names", given, HELPERS / "fast-whole-walks.txt", tmp])
+    selected = subprocess.run([*script, "select", tmp / "names", tmp / "cases"],
+                              check=True, stdout=subprocess.PIPE, text=True)
+    selection = selected.stdout.splitlines()
+    names = (tmp / "names").read_text().splitlines()
+    cases = (tmp / "cases").read_text().splitlines()
+    log = tmp / "tests.log"
+    listed = tmp / "list.log"
+    reader = runpy.run_path(str(HELPERS / "junit.py"))
+    def reasons(file):
+        return [line.split("\t", 1) for line in (tmp / file).read_text().splitlines()]
+    result = []
+    if reasons("skipped") or reasons("refused") or not selection:
+        suites = reader["job_results"]("tests", [], False, [], "run",
+                                       skipped=reasons("skipped"), refused=reasons("refused"))
+        result.extend(ET.fromstring(s) for s in suites)
+    if selection:
+        sources = test_sources(selection)
+        if state is not None:
+            state["tests"] = sources
+        print("test build of " + sources, file=sys.stderr, flush=True)
+        cargo = ["cargo", "test", "--manifest-path", "compiler/Cargo.toml",
+                 *command([*script, "cargo-args"]).splitlines(),
+                 "--locked", "--offline"]
+        env = dict(os.environ, WHITEFOOT_CHECK_LOCK_DIR="/tmp/tests.lock")
+        record = str(tmp / "build.budget")
+        build_env = dict(env, WHITEFOOT_TIME_BUDGET_RECORD=record)
+        stage([*RUN, "fast/test-build", *cargo, *selection, "--no-run"], env=build_env)
+        command([*RUN, "--budget-verdict", record])
+        cargo += ["--config", "target.'cfg(unix)'.runner=['env','RUSTC_BOOTSTRAP=1']"]
+        times = ["--", "-Z", "unstable-options", "--report-time", "--exact"]
+        jobs = []
+        if names:
+            with listed.open("w") as out:
+                listing = subprocess.run([*RUN, "fast/list", *cargo, *selection,
+                                "--", "--list", "--exact", "--include-ignored", *names],
+                               stdout=out, stderr=subprocess.STDOUT, env=env)
+            check_signal(listing.returncode, "test runner")
+            jobs.append(("fast/tests", names, [*selection, "--no-fail-fast", *times, "--include-ignored"]))
+        if cases:
+            walk = "conformance::adapter::the_corpus_reaches_its_declared_verdict_through_the_ordinary_compiler_path"
+            jobs.append(("fast/cases", cases, ["--test", "corpus", *times, "--nocapture", walk]))
+        held = reader["listed"]([listed])
+        env["WHITEFOOT_CHECK_KILL_AFTER"] = "0"
+        per = q.get("test_seconds")
+        deadline = time.monotonic() + q["seconds"]
+        for label, items, args in jobs:
+            # libtest can stop only a whole process. Split only when needed.
+            for batch in ([item] for item in items) if per is not None else [items]:
+                case = label == "fast/cases"
+                named = ["conformance/" + item for item in batch] if case else batch
+                unit = "tests/corpus.rs" if case else held.get(named[0], ["tests"])[0].rsplit(" ", 1)[0]
+                if case:
+                    env["WHITEFOOT_CONFORMANCE_CASES"] = " ".join(batch)
+                if state is not None:
+                    if resource_fault():
+                        return result
+                    state["completed"] = result.copy()
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    skipped = [(n, "not run", reader["NOT_RUN"]) for n in named]
+                    result.append(ET.fromstring(reader["suite"](unit if len(batch) == 1 else "tests", skipped)))
+                    if not any(map(failed, result)):
+                        result.append(ET.fromstring(reader["suite"]("tests", error="test budget exhausted")))
+                    continue
+                with log.open("w") as out:
+                    proc = subprocess.Popen([*RUN, label, *cargo, *args, *([] if case else batch)],
+                                            env=env, stdout=out, stderr=subprocess.STDOUT)
+                    try:
+                        status = proc.wait(timeout=left if per is None else min(per, left))
+                    except subprocess.TimeoutExpired:
+                        proc.terminate()
+                        proc.wait()
+                        if per is not None:
+                            reason = f'{reader["STOPPED"]}: limit {per} s per test, {q["seconds"]} s total'
+                            result.append(ET.fromstring(reader["suite"](unit, [(named[0], "stopped", reason)])))
+                            continue
+                        status = None
+                check_signal(status, "test runner")
+                suites = reader["job_results"](
+                    "tests", [] if case else [log], False, [("success" if status == 0 else "failure", "run")],
+                    "run", named=named, held=held, cases_log=log if case else None,
+                    budget_out=q["seconds"] if status is None else None)
+                result.extend(ET.fromstring(s) for s in suites)
+                if status is None and not any(map(failed, result)):
+                    result.append(ET.fromstring(reader["suite"]("tests", error="test budget exhausted")))
+    return result
+
+
+def compiling(state, proc=Path("/proc")):
+    names = set()
+    stages = set()
+    for path in proc.glob("[0-9]*/cmdline"):
+        try:
+            args = path.read_bytes().decode(errors="replace").split("\0")
+        except OSError:
+            continue
+        if len(args) > 2 and args[1] == RUN[1]:
+            stages.add(args[2])
+        if "/target/" in args[0]:
+            stages.add(args[0])
+        names.update(a for a in args if a.endswith((".lean", ".rs", ".c", ".py", ".sh")))
+    lean = {name for name in names if name.endswith(".lean")}
+    return ", ".join(sorted(lean or names or stages)) or ", ".join(
+        state[key] for key in ("building", "tests") if key in state) or "checkout"
+
+
+def lean_over_limit(limit, state, proc=Path("/proc")):
+    # VmHWM includes a peak between polls. Virtual size also includes Lean's
+    # large address reservations and is not a measure of memory in use.
+    largest = 0
+    for path in proc.glob("[0-9]*/status"):
+        try:
+            status = path.read_text(errors="replace")
+            if not status.startswith("Name:\tlean\n"):
+                continue
+            peak = re.search(r"^VmHWM:\s+(\d+)", status, re.M)
+            if peak and int(peak[1]) > largest:
+                args = path.with_name("cmdline").read_bytes().decode(errors="replace").split("\0")
+                # The header and axiom checks send Lean input on stdin.
+                sources = state.get("building")
+                file = next((s for s in args if s.endswith(".lean")), sources or " ".join(args).strip())
+                largest = int(peak[1])
+                if largest > limit * 1024**2:
+                    return f"Lean exceeded {limit} GiB while building {file} ({largest / 1024:.0f} MiB)"
+                if file:
+                    state["last_lean"] = file
+        except OSError:
+            continue  # The process ended.
+
+
+def resource_fault():
+    # Each request has a fresh systemd scope. A child may hit its task
+    # limit several processes below make and exit with an ordinary status.
+    if re.search(r"^oom_kill [1-9]", Path("/memory.events").read_text(), re.M):
+        return "Linux killed a process"
+    if re.search(r"^max [1-9]", Path("/pids.events").read_text(), re.M):
+        return "Linux refused a new task at the process limit"
+
+
+def inside(q):
+    state = {"pending": q["pending"]}
+    results = {}
+    logs = {}
+    faults = []
+    proof_name = "proof.yml" if q["whole"] else "proof"
+    units = {}
+    requested = list(dict.fromkeys(q["checks"]))
+
+    def finish(timeout=None):
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        root = document(len(state["pending"]), q)
+        ET.SubElement(root, "pending").text = json.dumps(state["pending"])
+        if timeout:
+            error(root, "direct", timeout)
+            log = logs.get(proof_name, "")
+            if proof_name not in results and re.search(r"(?m)^error: .*?\.lean:\d+:\d+:", log):
+                results[proof_name] = time.monotonic() - START, False, log
+        if requested:
+            suite = ET.SubElement(root, "testsuite", name="checks")
+            for name in requested:
+                duration, ok, log = results.get(name, (time.monotonic() - START, False, timeout))
+                case = ET.SubElement(suite, "testcase", name=name, time=f"{duration:.3f}")
+                if name not in results:
+                    ET.SubElement(case, "skipped", message=timeout)
+                    if name in logs:
+                        ET.SubElement(case, "system-out").text = logs[name]
+                else:
+                    ET.SubElement(case, "system-out" if ok else "failure").text = log
+                    root.extend(units.get(name, ()))
+        if q["tests"]:
+            completed = results.get(None, state.get("completed", []))
+            root.extend(completed)
+            if None not in results:
+                done = {t.get("name") for s in completed for t in s.findall("testcase")}
+                suite = ET.SubElement(root, "testsuite", name="tests")
+                for test in dict.fromkeys(q["tests"]):
+                    if test in done:
+                        continue
+                    ET.SubElement(ET.SubElement(suite, "testcase", name=test), "skipped", message=timeout)
+        print(bounded(root), flush=True)
+        # Exiting tears down the PID namespace, including any process that
+        # started a new session. Never wait for an overdue worker at shutdown.
+        os._exit(int(failed(root)))
+
+    def alarm(*_):
+        finish("Direct check timed out while building " + compiling(state))
+
+    signal.signal(signal.SIGALRM, alarm)
+    signal.setitimer(signal.ITIMER_REAL, max(.01, q["deadline"] - time.monotonic() - 1))
+    Path("/tmp/user").mkdir()
+    Path("/tmp/cargo").mkdir()
+    Path("/tmp/cargo/registry").symlink_to("/registry")
+    os.environ["GIT_OPTIONAL_LOCKS"] = "0"
+    if path := changed_submodule(q["seed"]):
+        finish("No verdict: submodule differs from main: " + path)
+    # This work may have been copied before main changed its pin.
+    command(["rm", "-rf", "design/skill"])
+    command(["cp", "-a", "/main/design/skill", "design/skill"])
+    if not Path("design/skill/test_lint.py").is_file():
+        finish("main was built without design/skill")
+    if q["reach"]:
+        requested = reach_checks(q["base"])
+
+    needed = (q["tests"] or set(requested) - {"proof"}, proof_name in requested)
+    for pin, used in zip(PINS, needed):
+        if used and Path(pin).read_bytes() != (Path("/main") / pin).read_bytes():
+            finish(f"{pin} differs from the installed toolchain")
+
+    if problem := outdated(q, requested):
+        finish(problem)
+
+    def check(name):
+        began = time.monotonic()
+        LIVE.logs, LIVE.name = logs, name
+        try:
+            if name == proof_name:
+                log = proof(q, state)
+                if q["whole"]:
+                    stage(["bash", ".github/test-proof-cache.sh"])
+                    log += "\nCache cleanup self-test passed."
+                if q["whole"] and git("status", "--porcelain", "-uno", "--ignore-submodules=all"):
+                    raise RuntimeError("proof changed tracked files")
+            elif name in ("static", "runtime") or q["reach"]:
+                log = group(name, q, units)
+            elif name is None:
+                suites = tests(q, state=state)
+                if not resource_fault():
+                    results[None] = suites
+                return
+            else:
+                raise ValueError(f"unknown check {name}")
+            results[name] = time.monotonic() - began, True, log
+        except Exception as exc:
+            if resource_fault():
+                return
+            if isinstance(exc, (BuilderFault, OSError, subprocess.SubprocessError)):
+                faults.append(f"Builder failed during {name or 'tests'}: {shorten(str(exc), 1024)}")
+                return
+            if name is None:
+                root = document()
+                error(root, "tests", str(exc))
+                results[None] = root.findall("testsuite")
+            else:
+                results[name] = time.monotonic() - began, False, str(exc)
+
+    jobs = [threading.Thread(target=check, args=(n,)) for n in requested + ([None] if q["tests"] else [])]
+    for job in jobs:
+        try:
+            job.start()
+        except RuntimeError as exc:
+            finish(f"Builder could not start a check: {exc}")
+    limit = REACH_MEMORY if q["reach"] or q["whole"] else RUN_MEMORY
+    for job in jobs:
+        while job.is_alive() and not resource_fault():
+            problem = lean_over_limit(min(LEAN_MEMORY, limit), state)
+            if problem:
+                results[proof_name] = time.monotonic() - START, False, problem
+                finish(problem if len(jobs) > 1 else None)
+            job.join(.1)
+    if fault := resource_fault():
+        where = state.get("last_lean") or compiling(state)
+        finish(f"{fault} in the {limit} GiB build. Last seen building {where}")
+    finish("\n".join(faults) or None)
+
+
+def main(request):
+    if sys.argv[1:2] == ["_scope"]:
+        return enter_scope(sys.argv[2], sys.argv[3:])
+    if sys.argv[1:2] == ["main"] and len(sys.argv) > 2:
+        promote(*sys.argv[2:])
+        return 0
+    q = json.loads(sys.stdin.buffer.readline())
+    if not isinstance(q, dict):
+        raise ValueError("expected a request object")
+    request.update(q)
+    if sys.argv[1:] == ["_checkout"]:
+        checkout(q)
+        return 0
+    if sys.argv[1:] == ["_inside"]:
+        inside(q)
+    repo, work, prefix = location(q)
+    if sys.argv[1:] == ["remove"]:
+        remove(repo, work, prefix)
+        if batch_dir(q).exists():
+            shutil.rmtree(batch_dir(q))
+        return 0
+    if sys.argv[1:] == ["main"]:
+        landed(q)
+        return 0
+    if sys.argv[1:] not in (["run"], ["reach"], ["whole"]):
+        raise ValueError("expected run, reach, whole, remove or main")
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    whole = sys.argv[1] == "whole"
+    status, result = run(q, repo, batch_dir(q) if whole else work, sys.argv[1] == "reach", whole)
+    print(result)
+    return status
+
+
+if __name__ == "__main__":
+    request = {}
+    try:
+        sys.exit(main(request))
+    except Exception as exc:
+        root = document(request=request)
+        error(root, "direct", str(exc))
+        print(xml(root))
+        sys.exit(124 if isinstance(exc, (OSError, BuilderFault)) else 1)

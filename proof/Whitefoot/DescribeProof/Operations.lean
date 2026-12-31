@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.MeasureBound
 import Whitefoot.DescribeProof.Transfers
 import Whitefoot.StateProof.JudgedViews
 
@@ -163,6 +164,33 @@ theorem range_judged (hl : StateLaws σ) {derives : State σ → Obligation → 
         simpa [Cmp.eval] using e
       · omega
 
+/-- The two strict comparisons asked by judgeRange rule out the
+corresponding past-the-end selector at the formation cut. -/
+theorem descriptor_judged (laws : StateLaws σ) {derives : State σ → Obligation → Bool} (sound : DerivesSound σ derives)
+    {st : State σ} {a : ArrivalAt σ} {v : SValuation} (covers : CoversUnder σ st a v) (folds : StoresFold a)
+    {root i : String} {path : SPath} {z : Nat} {capture : Capture}
+    (view : DescriptorView σ st v root path i z capture)
+    (kind : capture = .segment i ∨ capture = .page i)
+    (judged : judgeRange derives st root path capture = []) : False := by
+  obtain ⟨S,w,name,u,ty,n,well,cov,content,type,typed,notInt,offset,past,read⟩ := view a covers
+  dsimp only at read
+  rcases kind with rfl | rfl
+  · obtain ⟨measure,len,base,term⟩ := read
+    rw [judgeRange, base] at judged
+    have less := FormsProof.asked_measure_bound laws sound well cov folds (op := .lt)
+      content type typed notInt offset measure (root := "the segment") (ver := "the segment's version")
+      (madeName_of (by decide)) (madeName_of (by decide)) (term.imp_left fun h => ⟨rfl,h⟩) judged
+    exact (Int.not_lt.mpr past) (by simpa [Cmp.eval] using less)
+  · obtain ⟨measure,base⟩ := read
+    rw [judgeRange, base] at judged
+    dsimp only at judged
+    split at judged
+    · have less := FormsProof.asked_measure_bound laws sound well cov folds (op := .lt)
+        content type typed notInt offset measure (root := "the page") (ver := "the page's version")
+        (madeName_of (by decide)) (madeName_of (by decide)) (.inr rfl) judged
+      exact (Int.not_lt.mpr past) (by simpa [Cmp.eval] using less)
+    · cases judged
+
 /-- A single transfer cut suffices. The valuation and the coverage are
 local to the code being judged. A member can use its own code here.
 Only the subscript case inspects actions beyond the cut, to determine
@@ -178,6 +206,9 @@ theorem cutDefined (laws : StateLaws σ) {derives : State σ → Obligation → 
       (∀ x w, (x,w) ∈ args.zip ws → OperandHolds σ (st.applyAll pre) v x (.owned w)) →
       σ.apply r ws = none → ∃ o ts, OpFamily.ofSpelling? (rowKeyParts r).1 = some (.op o) ∧
         (rowKeyParts r).2.mapM numTyNamed? = some ts ∧ o.domainAt ts ws ≠ some false)
+    (descriptor : rest = [] → ∀ x y root path ty selector last,
+      act = .formRange x y root path ty selector last →
+      judgeRange derives (st.applyAll pre) root path selector = [])
     (range : rest = [] → ∀ lo hi parent, act.interval? = some (lo, hi, parent) →
       ∃ mode root path, judgeRange derives (st.applyAll pre) root path (.interval mode lo hi parent) = [])
     (index : ∀ base i tl, act.place? = some ⟨base, .index i :: tl⟩ →
@@ -187,10 +218,14 @@ theorem cutDefined (laws : StateLaws σ) {derives : State σ → Obligation → 
           (.cmp .lt (r.1.bindOperand "the offset" "the offset's version" i).2 r.2) = []) :
     ¬ UndefinedBefore σ (st.applyAll pre) v pre rest act := by
   rintro (⟨done, site⟩ | ⟨names, past, ⟨init, last, rfl, gives⟩, apart⟩)
-  · rcases site with ⟨name, r, args, ty, ws, eq, len, holds, failed, domain⟩ |
+  · rcases site with ⟨name, r, args, ty, ws, eq, len, holds, failed, domain⟩ | past |
       ⟨lo, hi, parent, l, h, ends, hlo, hhi, bad⟩
     · obtain ⟨o, ts, spelling, types, valid⟩ := row done name r args ty ws eq len holds failed
       exact valid (domain o ts spelling types)
+    · cases act <;> try exact past
+      obtain ⟨_, _, _, _, _, i, z, _, _, _, _, _, _, view, kind⟩ := past
+      exact descriptor_judged laws sound hc folds view (kind.imp And.left And.left)
+        (descriptor done _ _ _ _ _ _ _ rfl)
     · obtain ⟨_, _, _, judged⟩ := range done lo hi parent ends
       obtain ⟨h1, h2⟩ := range_judged laws sound lengths hw hc folds judged hlo hhi
       rcases bad with bad | ⟨ref, es, hp, hs, hes, bad⟩
@@ -223,7 +258,7 @@ theorem acceptedOperationsDefined : AcceptedOperationsDefined := by
   simp only [List.append_eq_nil_iff] at judged
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨rows, subscripts⟩, _⟩, ranges⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := judged
   refine cutDefined (st := st) (pre := pre) (rest := rest) (act := act) laws sound reads.lengths
-    hw hc folds ?_ ?_ ?_ (undefined v hv hc)
+    hw hc folds ?_ ?_ ?_ ?_ (undefined v hv hc)
   · rintro rfl name r args ty ws rfl len holds undefined
     rw [List.append_nil] at transfer
     have j : judgeRowAct (R.stateParams src) (R.derives src) (st.applyAll pre) r args = [] :=
@@ -245,6 +280,9 @@ theorem acceptedOperationsDefined : AcceptedOperationsDefined := by
         have read := occurrence _ r args inv bounds occ reading
         obtain ⟨h1, h2, _⟩ := readOccurrence_spec read
         exact ⟨occ.op, occ.targs, h1, h2, judged_occurrence laws sound ints queries hw hc folds reading read len holds j⟩
+  · rintro rfl x y root path ty selector last rfl
+    rw [List.append_nil] at transfer
+    exact act_judged ranges transfer rfl
   · rintro rfl lo hi parent ends
     rw [List.append_nil] at transfer
     unfold Act.interval? at ends
