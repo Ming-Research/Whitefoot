@@ -327,6 +327,7 @@ fn decimal_left(decimal: &Decimal, multiplier: u64) -> result: unit writes(decim
 }
 
 fn decimal_right(decimal: &Decimal, shift: u32) -> result: unit writes(decimal) contract {
+  requires 1_u32 <= shift;
   requires shift <= 60_u32;
   requires 1_u64 <= decimal^.count;
   requires 1_u8 <= decimal^.digits[0_u64];
@@ -336,9 +337,9 @@ fn decimal_right(decimal: &Decimal, shift: u32) -> result: unit writes(decimal) 
   ensures forall leading(k in 0_u64..1_u64): 1_u8 <= decimal^.digits[k];
   ensures entry(decimal)^.point - 19_i64 <= decimal^.point;
   ensures decimal^.point <= entry(decimal)^.point;
-  ensures bor(shift < 3_u32, bor(decimal^.point < entry(decimal)^.point, decimal^.digits[0_u64] < entry(decimal)^.digits[0_u64]));
+  ensures bor(decimal^.point < entry(decimal)^.point, decimal^.digits[0_u64] < entry(decimal)^.digits[0_u64]);
 } {
-  doc "Divides a nonzero normalized decimal by 2^shift with schoolbook long division. Leading quotient zeros lower the decimal point; quotient digits occupy the consumed input slots, then remainder digits extend the tail. A remainder masked by the named power of two stays below the divisor, so every quotient is a decimal digit.";
+  doc "Divides a nonzero normalized decimal by 2^shift with schoolbook long division. Leading quotient zeros lower the decimal point. The prefix that ends them covers the divisor at least once, so the first digit is one more than the quotient of the rest. Later quotient digits occupy the consumed input slots, then remainder digits extend the tail. A remainder masked by the named power of two stays below the divisor, so every quotient is a decimal digit.";
   let divisor = ishl(1_u64, shift);
   let mask = divisor - 1_u64;
   let count = decimal^.count;
@@ -381,9 +382,11 @@ fn decimal_right(decimal: &Decimal, shift: u32) -> result: unit writes(decimal) 
     let tens = prefix * 10_u64;
     set prefix = tens + wide;
   }
-  let head = ishr(prefix, shift);
-  invariant nonzero: 1_u64 <= head;
-  invariant progress: bor(shift < 3_u32, bor(0_u64 < skipped, head < first));
+  let beyond = prefix - divisor;
+  let further = ishr(beyond, shift);
+  invariant further_small: further <= 8_u64;
+  let head = further + 1_u64;
+  invariant progress: bor(0_u64 < skipped, head < first);
   set decimal^.digits[0_u64] = cvt::<u64, u8>(head);
   let remainder = iand(prefix, mask);
   let written = 1_u64;
@@ -394,7 +397,7 @@ fn decimal_right(decimal: &Decimal, shift: u32) -> result: unit writes(decimal) 
     invariant consumed_digits: written + skipped == index,
     invariant written_bound: written <= 800_u64,
     invariant nonempty: 1_u64 <= written,
-    invariant leading: decimal^.digits[0_u64] == head,
+    invariant head_kept: decimal^.digits[0_u64] == head,
     invariant forall small(k in 0_u64..decimal^.digits.len): decimal^.digits[k] <= 9_u8
   ) {
     let digit = decimal^.digits[index];
@@ -412,7 +415,7 @@ fn decimal_right(decimal: &Decimal, shift: u32) -> result: unit writes(decimal) 
     invariant remainder_bound: remainder <= mask,
     invariant written_bound: written <= 800_u64,
     invariant nonempty: 1_u64 <= written,
-    invariant leading: decimal^.digits[0_u64] == head,
+    invariant head_kept: decimal^.digits[0_u64] == head,
     invariant forall small(k in 0_u64..decimal^.digits.len): decimal^.digits[k] <= 9_u8
   ) {
     if remainder != 0_u64 {

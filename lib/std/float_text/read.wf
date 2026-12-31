@@ -369,7 +369,11 @@ fn decimal_binary_bits(decimal: &Decimal) -> result: u64 writes(decimal) contrac
       break @subnormal;
     }
     let distance = -1022_i64 - exponent;
-    let capped = imin(distance, 60_i64);
+    let capped = if 60_i64 < distance {
+      give 60_i64;
+    } else {
+      give distance;
+    }
     let shift = cvt::<i64, u32>(capped);
     decimal_right(decimal: decimal, shift: shift);
     set exponent = exponent + capped;

@@ -46,12 +46,20 @@ fn digits_binary_decimal(mantissa: u64, exponent: i64) -> result: Decimal pure c
   ) {
     if remaining < 0_i64 {
       let magnitude = 0_i64 - remaining;
-      let amount = imin(magnitude, 60_i64);
+      let amount = if 60_i64 < magnitude {
+        give 60_i64;
+      } else {
+        give magnitude;
+      }
       let shift = cvt::<i64, u32>(amount);
       decimal_right(decimal: &decimal, shift: shift);
       set remaining = remaining + amount;
     } else if 0_i64 < remaining {
-      let amount = imin(remaining, 60_i64);
+      let amount = if 60_i64 < remaining {
+        give 60_i64;
+      } else {
+        give remaining;
+      }
       let shift = cvt::<i64, u32>(amount);
       let multiplier = ishl(1_u64, shift);
       decimal_left(decimal: &decimal, multiplier: multiplier);
