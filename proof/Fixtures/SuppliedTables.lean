@@ -195,7 +195,7 @@ theorem rows {p : SuppliedCallStates.Prog} {l : Linked} (linked : p.linked = som
     | .resume i => l.code.definitions[i]?.bind fun d => d.after.map fun _ => d.fn.name
   have read : ∀ q, ((linkedReader p l).layout SafetyControls.program).supplied q = marks (linkedAt q) := by
     intro q
-    change (l.code.realization _ _).supplied (linkedAt q) = _
+    change (l.code.realization (CalleeNames.sourceLayout l.src) fun _ _ _ => 0).supplied (linkedAt q) = _
     cases linkedAt q <;> rfl
   intro pt name marked
   rw [read] at marked
@@ -205,27 +205,21 @@ theorem rows {p : SuppliedCallStates.Prog} {l : Linked} (linked : p.linked = som
   | enter i =>
     obtain ⟨d, at_, named⟩ := Option.map_eq_some_iff.mp marked
     obtain ⟨_, _, d', _, _, built, rfl⟩ := linkedDefinition made at_
-    refine ⟨_, _, _, _, _, _, _, d', d'.first, built, .inl rfl, fun a => ?_, fun more => ?_⟩
-    · change (match l.code.definitions[i]? with
-        | some d => d.first a
-        | none => .outside "unknown prelude entry") = _
-      rw [at_]
-    · obtain ⟨row, after⟩ := Option.isSome_iff_exists.mp more
-      rw [read, (linkedAt_pointOf i).2]
-      change (l.code.definitions[i]?.bind fun d => d.after.map fun _ => d.fn.name) = some name
-      rw [at_, Option.bind_some, after, Option.map_some, named]
+    refine ⟨_, _, _, _, _, _, _, d', d'.first, built, .inl rfl,
+      fun a => (linkedRows at_ a).1, fun more => ?_⟩
+    obtain ⟨row, after⟩ := Option.isSome_iff_exists.mp more
+    rw [read, (linkedAt_pointOf i).2]
+    change (l.code.definitions[i]?.bind fun d => d.after.map fun _ => d.fn.name) = some name
+    rw [at_, Option.bind_some, after, Option.map_some, named]
   | resume i =>
     obtain ⟨d, at_, more⟩ := Option.bind_eq_some_iff.mp marked
     obtain ⟨row, after, named⟩ := Option.map_eq_some_iff.mp more
     obtain ⟨_, _, d', _, _, built, rfl⟩ := linkedDefinition made at_
-    refine ⟨_, _, _, _, _, _, _, d', row, built, .inr after, fun a => ?_, fun _ => ?_⟩
-    · change (match l.code.definitions[i]?.bind (·.after) with
-        | some row => row a
-        | none => .outside "unknown prelude continuation") = _
-      rw [at_, Option.bind_some, after]
-    · rw [read, (linkedAt_pointOf i).2]
-      change (l.code.definitions[i]?.bind fun d => d.after.map fun _ => d.fn.name) = some name
-      rw [at_, Option.bind_some, after, Option.map_some, named]
+    refine ⟨_, _, _, _, _, _, _, d', row, built, .inr after,
+      fun a => (linkedRows at_ a).2 row after, fun _ => ?_⟩
+    rw [read, (linkedAt_pointOf i).2]
+    change (l.code.definitions[i]?.bind fun d => d.after.map fun _ => d.fn.name) = some name
+    rw [at_, Option.bind_some, after, Option.map_some, named]
 
 #print axioms rows
 
@@ -236,11 +230,12 @@ private def marked (p : SuppliedCallStates.Prog) : Option (List (Nat × Nat × S
   return (List.range 3).flatMap fun i => [0, 1].filterMap fun phase =>
     (layout.supplied { suppliedPt i with phase }).map fun name => (i, phase, name)
 
--- Only the close goes on after its first row, and past the last definition
--- nothing is marked.
+-- The object operations go on after their first row and the window rows do not.
+-- Past the last definition nothing is marked.
 #guard marked (placing 1) == some [(0, 0, "slots_new#0"), (1, 0, "place_back#1")]
 #guard (forms.find? (·.what == "a started close")).any fun p =>
-  marked p == some [(0, 0, "shared_new#0"), (1, 0, "shared_close#1"), (1, 1, "shared_close#1")]
+  marked p == some [(0, 0, "shared_new#0"), (0, 1, "shared_new#0"),
+    (1, 0, "shared_close#1"), (1, 1, "shared_close#1")]
 
 /-! ## The evaluation of a returned row -/
 

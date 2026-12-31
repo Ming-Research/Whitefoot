@@ -621,6 +621,22 @@ theorem linkedDefinition {inv : Inventory} {inputs : Inputs} {start : P} {apps :
   obtain ⟨d', built, made⟩ := Option.bind_eq_some_iff.mp made
   exact ⟨app, selected, d', index, chose, built, (Option.some.inj made).symm⟩
 
+/-- The linked code runs the rows of the definition at an instance's index, at
+its entry and at its continuation. -/
+theorem linkedRows {code : LinkedCode P} {i : Nat} {d : Definition (CallPoint P)}
+    (h : code.definitions[i]? = some d) (a : ActId) :
+    Code.rowAt code (.enter i) a = d.first a ∧
+      ∀ row, d.after = some row → Code.rowAt code (.resume i) a = row a := by
+  constructor
+  · exact congrArg (fun o : Option (Definition (CallPoint P)) => match o with
+      | some d => d.first a
+      | none => .outside "unknown prelude entry") h
+  · intro row after
+    have next : code.definitions[i]?.bind (·.after) = some row := by simp [h, after]
+    exact congrArg (fun o : Option (ActId → Row (CallPoint P)) => match o with
+      | some row => row a
+      | none => .outside "unknown prelude continuation") next
+
 private theorem linked_stays {inv : Inventory} {inputs : Inputs} {start : P} {apps : List Application}
     {source : List (Definition (CallPoint P)) → P → ActId → Row (CallPoint P)} {code : LinkedCode P}
     (h : LinkedCode.ofInstances inv inputs start apps source = some code) :
