@@ -50,6 +50,15 @@ theorem exists_above {s : Store} {p a : Place} (over : p.covers a = true) (there
     rw [← split, List.take_left, root] at value
     exact exists_of_value rooted value
 
+/-- A single part that is a word has no range step among it. -/
+theorem word_no_range {n : String} {t : Tok} {above rest : List Tree} {step : Tree}
+    (same : [Tree.node n [.leaf t]] = above ++ step :: rest) (range : hasNode step.kids "range_tail" = true) : False := by
+  cases above with
+  | nil =>
+    obtain ⟨rfl, _⟩ := List.cons.inj same
+    exact absurd range (by simp [hasNode, Tree.kids, Tree.prod])
+  | cons a more => exact absurd (List.cons.inj same).2.symm (by simp)
+
 namespace RowReach
 
 section Rows
@@ -128,7 +137,7 @@ theorem operand_base {o p base : Tree} (atom : o.prod = "atom") (refers : referr
       have shape : cs = [.node "place" [top]] := shape
       subst cs
       cases refers
-      exact absurd (List.append_eq_nil_iff.1 (List.cons.inj kids).2.symm).2 (List.cons_ne_nil _ _)
+      exact (word_no_range (List.cons.inj kids).2 range.ranged).elim
     · cases refers
   obtain ⟨g, form⟩ := form
   obtain ⟨m, same⟩ := base_row (Q := Q) (prm := prm) (source := source) (act := act) (names := names) steps more

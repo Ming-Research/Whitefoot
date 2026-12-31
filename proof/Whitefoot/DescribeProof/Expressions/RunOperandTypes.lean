@@ -26,10 +26,10 @@ open FormsProof StateProof StateProof.Growing StateProof.Extend StateProof.Value
 
 /-! ## Shapes -/
 
-/-- An operand with steps below its binding is a borrow. -/
+/-- An operand with a range step is a borrow. -/
 theorem borrowed_operand {o p : Tree} (atom : o.prod = "atom") (refers : referredPlace? o = some p) {x : Tok}
-    {above rest : List Tree} {step : Tree} (kids : p.kids = .node "pbase" [.leaf x] :: (above ++ step :: rest)) :
-    ∃ b, o = .node "atom" [.node "borrow_expr" [b, p]] := by
+    {above rest : List Tree} {step : Tree} (kids : p.kids = .node "pbase" [.leaf x] :: (above ++ step :: rest))
+    (range : hasNode step.kids "range_tail" = true) : ∃ b, o = .node "atom" [.node "borrow_expr" [b, p]] := by
   obtain ⟨cs, rfl⟩ := node_of atom (by decide)
   unfold referredPlace? at refers
   split at refers
@@ -42,7 +42,7 @@ theorem borrowed_operand {o p : Tree} (atom : o.prod = "atom") (refers : referre
     have shape : cs = [.node "place" [top]] := shape
     subst cs
     cases refers
-    exact absurd (List.append_eq_nil_iff.1 (List.cons.inj kids).2.symm).2 (List.cons_ne_nil _ _)
+    exact (word_no_range (List.cons.inj kids).2 range).elim
   · cases refers
 
 /-- The acts of a place without a range step go on from its binding, or from what that
@@ -300,7 +300,7 @@ theorem ranged_same (places : PlacesStep) (forms : ReferencesForm) (entries : En
     obtain ⟨mv', atoms, same, names⟩ := reading_scope h.reads hf listed
     exact (names _ _ (operand_token h.reads hf types.atoms atom mem refers single kids) scope).2
   -- the source's trees of the run
-  obtain ⟨sign, shape⟩ := borrowed_operand atom refers kids
+  obtain ⟨sign, shape⟩ := borrowed_operand atom refers kids range
   have seen := borrow_back h.reads hf types.atoms (o := sign) (p := p) (by rw [← shape]; exact mem)
   have isPlace := seen.1
   obtain ⟨pks, rfl⟩ := node_of isPlace (by decide)
