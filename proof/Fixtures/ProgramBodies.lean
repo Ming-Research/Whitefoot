@@ -56,7 +56,7 @@ def checks (p : SourceProgram) :=
   contracts,constants,twice,relying false,requiring "3_u64",savedOffset, ParallelVariants.boxed false,
   ParallelVariants.boxed true].map checks ==
   [(true,false,[22]),(true,false,[22]),(true,false,[17,22]),(true,false,[22]),(false,false,[]),
-   (true,true,[]),(false,false,[]),(false,false,[22]),(false,false,[]),(false,false,[]),(true,true,[]),
+   (true,true,[]),(false,false,[]),(true,false,[22]),(true,true,[]),(false,false,[]),(true,true,[]),
    (true,true,[]),(true,true,[]),(false,false,[]),(false,false,[])]
 
 def writePair (aliasing : Bool) := bundle ("struct Pair {
@@ -132,7 +132,10 @@ def libraryOnly := bundle "fn main() -> result: unit pure {
 "
 
 def probes := [hostWrite "",hostWrite " contract {\n  ensures p^ < 9_u64;\n}",libraryOnly]
-#guard probes.all fun p => ((R p).readable p) &&
+/-- The second interface's postcondition reads through a reference that the
+function writes, so its declaration withholds the program's verdict. -/
+#guard probes.map (fun p => (R p).readable p) == [true,false,true]
+#guard probes.all fun p =>
   ((R p).functions p).all fun f => ((R p).declaration p f.name).all fun (s,_,_) => s.formed
 #guard probes.map (fun p => checksPass (R p) p) == [false,false,true]
 
@@ -141,7 +144,7 @@ def packageOnly (p : SourceProgram) : Reader :=
       | .decl m _ => m.pkg == p.stdRoot
       | _ => false }
 
-#guard probes.all fun p => checksPass (packageOnly p) p
+#guard probes.map (fun p => checksPass (packageOnly p) p) == [true,false,true]
 
 def selectionFound (a : Reader) (p : SourceProgram) (caller : String) (off : Nat) : Bool :=
   ((a.params p).target caller off).any fun t =>
