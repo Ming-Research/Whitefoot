@@ -140,7 +140,7 @@ private def cap : CapturedHost (reader code) program f "fill" [] answer [slot] (
   kind := rfl
   waits := rfl
   pass := rfl
-  result := ⟨.inl answer, ⟨_,rfl,.inl (by decide)⟩, readArg _ _ _⟩
+  result := ⟨.inl answer, ⟨_,rfl,by decide,.inl (by decide)⟩, readArg _ _ _⟩
   owned := rfl
   place := rfl
   places := rfl
@@ -314,7 +314,7 @@ private theorem sameRead : HostSource.Gives w own copied
   rfl
 example : ¬ readUpdate answer := by
   rintro ⟨d | u, shape, eval⟩
-  · obtain ⟨_,_,bad | bad⟩ := shape
+  · obtain ⟨_,_,_,bad | bad⟩ := shape
     · exact bad rfl
     · cases bad
   · obtain ⟨_,found,_⟩ := shape
@@ -342,4 +342,19 @@ example : hostTargets? rangeSetting mixed names ≠ some [(slot,byte),(b,byte),(
     change some [(slot,byte),(b,wide),(slot,byte)] = _ at eq
     cases eq
   cases bad
+end Review2401
+
+namespace Review2401
+open Kernel Kernel.MemberEntry
+-- Raw statement trees may contain competing right sides. The grammar
+-- excludes this case, whereas a call witness alone does not.
+private def rhs := Tree.node "expr" [call]
+private def competing := Tree.node "let_stmt"
+  [.node "propagate_let_rhs" [.node "expr" []], .node "ordinary_let_rhs" [rhs]]
+example : DescribeProof.RowCall competing rhs :=
+  .bound (rhs := .node "ordinary_let_rhs" [rhs]) rfl rfl rfl rfl
+example : hostExpression code.params code.source pt {pi with stmt := competing} ≠ some rhs := by
+  intro h
+  cases h
+
 end Review2401

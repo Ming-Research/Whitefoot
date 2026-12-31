@@ -1,6 +1,8 @@
 module
 
 public import Whitefoot.SafetyProof.HostTable
+public import Whitefoot.DescribeProof.Expressions.OperationShape
+public import Whitefoot.ReadProgram.SourceProof
 public import Whitefoot.SafetyProof.HostStorage
 public import Whitefoot.SafetyProof.HostSelection
 
@@ -22,6 +24,129 @@ variable (c : HostCut w src start received env m b y k fn args dest ps q)
 
 abbrev HostCut.capture :=
   CapturedHost R src c.f fn args dest ps q ⟨c.child.reach,b.store,c.t,c.events⟩
+
+open DescribeProof
+
+/-- The grammar gives a single right side even when several different
+productions can supply the expression of a let. -/
+def SingleLet (source : Source) : Prop :=
+  ∀ name fn pos pi, source.fn? name = some fn → posInfo fn pos = some pi →
+    pi.stmt.prod = "let_stmt" → (RootTypes.among RootTypes.letParts pi.stmt.kids).length ≤ 1
+
+open RootTypes in
+theorem SingleLet.ofReading {source : Source} {σ : StateSetting} {prm : RowParams}
+    {sp : SourceStateParams σ} {bound} (reads : StateReading source prm sp bound) :
+    SingleLet source := by
+  intro name fn pos pi found atPos kind
+  obtain ⟨s,here,rfl⟩ := Option.map_eq_some_iff.mp atPos
+  change s.stmt.prod = "let_stmt" at kind
+  have derived := (stmt_derived reads (List.mem_of_find?_eq_some found) here).self
+  obtain ⟨ks,eq⟩ := node_of kind (by decide)
+  change (among letParts s.stmt.kids).length ≤ 1
+  rw [eq] at derived ⊢
+  exact few_kids (by decide) let_parts derived
+
+open RootTypes ReadProgram in
+theorem SingleLet.ofParallel {given : ReadProgram.Given} {r : ReadProgram.Parallel}
+    (read : readParallel given src = .ok r) (same : R.code src = r.code) :
+    SingleLet (R.source src) := by
+  change SingleLet (R.code src).base.source
+  rw [same,(parallelSource read).2.2.1]
+  intro name fn pos pi found atPos kind
+  obtain ⟨d,hd,_,rfl⟩ := source_functions (g := given) (src := src) fn (List.mem_of_find?_eq_some found)
+  have readable := source_readable d hd
+  have tree : Each RootTypes.Derived d := by
+    refine shapes_derived readable.shapes (fun t ht => readable.tokens t ?_) d List.mem_cons_self
+    rwa [show Tree.tokensList [d] = d.tokens ++ [] from rfl, List.append_nil] at ht
+  have body : ∀ s ∈ (readFn d).body, Each RootTypes.Derived s := by
+    intro s hs
+    have hs := (List.mem_filter.1 hs).1
+    cases e : bracedBlocks d.kids with
+    | nil => rw [e] at hs; cases hs
+    | cons b l =>
+      rw [e] at hs
+      exact tree.kid (DeliveryProof.mem_bracedBlocks (by rw [e]; exact List.mem_cons_self) hs)
+  obtain ⟨s,here,rfl⟩ := Option.map_eq_some_iff.mp atPos
+  have derived := (down_stmt (each_down RootTypes.Derived) (down_stmtAt (each_down RootTypes.Derived) body here)).self
+  change s.stmt.prod = "let_stmt" at kind
+  obtain ⟨ks,eq⟩ := node_of kind (by decide)
+  change (among letParts s.stmt.kids).length ≤ 1
+  rw [eq] at derived ⊢
+  exact few_kids (by decide) let_parts derived
+
+theorem HostCut.phase (formed : SitesFormed (R.code src)) : c.f.point.phase = 0 := by
+  have lookup := (congrArg (fun m => Machine.strand? m y) c.post).trans c.lookup
+  have batch : SourceBatch (R.started src start received) (c.ms c.j) (c.ms (c.j+1))
+      c.st c.g c.es c.cs c.q := by rw [c.post]; exact c.batch
+  obtain ⟨site,here,_⟩ := sourceLaunchRow c.launch
+  obtain ⟨_,_,_,_,_,run | ⟨loop,_⟩⟩ := indexedEntry c.launch batch lookup c.frames here
+  · obtain ⟨pos,_,_,_,made⟩ := run
+    unfold siteMember at made
+    repeat' split at made
+    all_goals try contradiction
+    all_goals rw [← (Prod.mk.inj (Except.ok.inj made)).1]
+    all_goals simp [MemberAt.next,runMember,SourceSite.entry]
+  · have path : RowPrefix c.child.reach c.initial (c.ms (c.j+1)).store
+        (.finish (.host fn args false dest ps q)) c.t c.events := by rw [c.post]; exact c.path
+    obtain ⟨_,_,_,⟨_,_,_,_,_,phase⟩ | ⟨bad,_⟩⟩ :=
+      formedIterationCut c.launch batch lookup c.frames here loop formed path
+    · exact phase
+    · cases bad
+
+/-- A staged return uses its indexed expression. A member's first row
+cannot return from the enclosing function, so this is separate from
+the single-expression case of a captured member call. -/
+theorem HostSite.ofStage {prm : RowParams} {source : Source} {pt : SourcePt}
+    {caller pi es i second e target trees}
+    (found : source.fn? pt.fn = some caller) (position : posInfo caller pt.pos = some pi)
+    (stage : listStage? prm source pt.fn pi.stmt pt.sourcePhase = some (es,i,second))
+    (atIndex : es[i]? = some e)
+    (inst : instanceOf? prm source pt.fn none e = some (target,trees)) :
+    ∃ offset, HostSite prm source pt offset target := by
+  obtain ⟨ck,_,kids,_,_,atCall⟩ := instance_shape inst
+  unfold Kernel.instanceAt at atCall
+  obtain ⟨tok,token,_⟩ := Option.bind_eq_some_iff.mp atCall
+  exact ⟨tok.start,caller,pi,e,ck,trees,tok,found,position,by rw [hostExpression,stage]; exact atIndex,
+    kids,inst,token,rfl⟩
+
+theorem CapturedHost.expression {f : Frame SourcePt} {cut}
+    (a : CapturedHost R src f fn args dest ps q cut)
+    (single : SingleLet (R.source src)) (phase : f.point.phase = 0) :
+    hostExpression (R.params src) (R.source src) f.point a.info = some a.expr := by
+  have stmt : a.stmt = a.info.stmt := by
+    rcases a.carried with ⟨eq,_⟩ | ⟨_,_,_,_,ne⟩
+    · exact eq
+    · exact (ne phase).elim
+  have call := a.site
+  have outside : a.stmt.prod ≠ "value_match" := by
+    obtain ⟨d | u,mode,_⟩ := a.result
+    · obtain ⟨_,_,ne,_⟩ := mode
+      exact ne
+    · obtain ⟨_,_,_,_,_,kind⟩ := mode
+      rw [kind]
+      decide
+  rw [stmt] at call outside
+  unfold hostExpression
+  split
+  · rename_i stage
+    obtain ⟨kind,rfl,many,_⟩ := EntryCalls.stage_facts stage
+    have one : ∀ {s e : Tree}, s.prod = "return_stmt" → RowCall s e →
+        s.kids.filter (·.prod == "expr") = [e] := by
+      intro s e ret h
+      cases h with
+      | returned _ eq => exact eq
+      | tested other => rcases other with other | other | other | other <;> simp [ret] at other
+      | _ => simp_all
+    rw [one kind call] at many
+    cases Nat.not_succ_le_self 1 many
+  · exact CallShape.first_expression (single _ _ _ _ a.function a.position) call outside
+
+theorem CapturedHost.hostSite {f : Frame SourcePt} {cut}
+    (a : CapturedHost R src f fn args dest ps q cut)
+    (single : SingleLet (R.source src)) (phase : f.point.phase = 0) :
+    HostSite (R.params src) (R.source src) f.point a.offset a.target := by
+  obtain ⟨ck,tok,kids,token,offset⟩ := a.token
+  exact ⟨_,_,_,ck,_,tok,a.function,a.position,a.expression single phase,kids,a.instanceAt,token,offset⟩
 
 /-- Physical placement at birth, before any argument is consumed. -/
 def AtBirth (roots : Root → Option R.BodyTy) (holes : List Place) (z : Place) (a : (R.setting src).Ty) : Prop :=
@@ -120,6 +245,8 @@ theorem sourceHostOperands
     (checks : WaitPoints.Checks (R.code src) (R.typing src)) (tells : ViewsTellWaits (R.code src) (R.views src))
     (names : ReaderNames (R.code src).base.params (R.code src).base.source)
     (past : PrefixInduction.Before (R.started src start received) env (fun v => ¬ Race v.trace ∧ Prior v) m)
+    {given : ReadProgram.Given} {r : ReadProgram.Parallel}
+    (read : ReadProgram.readParallel given src = .ok r) (same : R.code src = r.code)
     (launch : LaunchPreparation w src start received env m b y k)
     (typed : ∀ a u, R.ownType src a = some u → ∀ v, (R.setting src).typed v a = fitsTy (R.cells src) u v)
     (history : HostHistory w src start received env m b y k) :
@@ -133,7 +260,7 @@ theorem sourceHostOperands
       lookup0,frames,t,events,path0⟩
   obtain ⟨earlier,outer,readings⟩ := history fn args dest ps q c
   obtain ⟨a⟩ := c.edge.captureHost checks tells c.lookup c.frames c.path
-  refine ⟨_,_,_,_,_,a.found,a.kind,?_⟩
+  refine ⟨_,_,_,a.hostSite (SingleLet.ofParallel (R := R) read same) (HostCut.phase c checks.formed),a.kind,a.waits,?_⟩
   intro sig ty written d dec state ag
   obtain ⟨params,table,passed,actual⟩ := a.passed ag
   refine ⟨_,_,passed,?_⟩

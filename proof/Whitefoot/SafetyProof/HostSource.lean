@@ -17,7 +17,7 @@ variable {prm : RowParams} {src : Source} {act : ActId} {scope : List (String ×
 def Mode (prm : RowParams) (src : Source) (caller : String) (act : ActId)
     (s : Tree) (target : CallTarget) (ts : List Tree) : Place ⊕ TargetUpdate → Prop
   | .inl d => ∃ name, d = Place.binding act name ∧
-      (s.prod ≠ "set_stmt" ∨ targetUpdateOf? prm src caller s = none)
+      s.prod ≠ "value_match" ∧ (s.prod ≠ "set_stmt" ∨ targetUpdateOf? prm src caller s = none)
   | .inr u => ∃ first, targetUpdateOf? prm src caller s = some u ∧ u.target = target ∧
       ts = first :: u.rest ∧ updatedPlace? first = some (u.place, u.moves) ∧ s.prod = "set_stmt"
 
@@ -42,10 +42,10 @@ private def Form (prm : RowParams) (src : Source) (caller : String) (act : ActId
       enterTarget (fun q _ => q) t v.2 v.1 resume
 
 private theorem direct (site : RowCall s e) (inst : instanceOf? prm src caller none e = some (t, ts))
-    (ordinary : s.prod ≠ "set_stmt" ∨ targetUpdateOf? prm src caller s = none)
+    (outside : s.prod ≠ "value_match") (ordinary : s.prod ≠ "set_stmt" ∨ targetUpdateOf? prm src caller s = none)
     {name : String} : Form prm src caller act s scope fuel
       (targetRow (fun q _ => q) prm src act scope fuel t ts (Place.binding act name) resume) :=
-  Or.inr ⟨e,t,ts,.inl (Place.binding act name),resume,site,inst,⟨name,rfl,ordinary⟩,rfl⟩
+  Or.inr ⟨e,t,ts,.inl (Place.binding act name),resume,site,inst,⟨name,rfl,outside,ordinary⟩,rfl⟩
 
 private theorem tuple (kind : s.prod = "let_stmt")
     (form : (formOf s).map (·.2) = some "tuple")
@@ -53,7 +53,7 @@ private theorem tuple (kind : s.prod = "let_stmt")
       some (t, ts)) {name : String} : Form prm src caller act s scope fuel
       (targetRow (fun q _ => q) prm src act scope fuel t ts (Place.binding act name) resume) := by
   obtain ⟨c, call, inst⟩ := Option.bind_eq_some_iff.mp found
-  exact direct (.tuple kind form call) inst (.inl (by rw [kind]; decide))
+  exact direct (.tuple kind form call) inst (by rw [kind]; decide) (.inl (by rw [kind]; decide))
 
 private theorem update {u : TargetUpdate} (kind : s.prod = "set_stmt")
     (found : targetUpdateOf? prm src caller s = some u) : Form prm src caller act s scope fuel
@@ -87,27 +87,38 @@ private theorem statement (prm : RowParams) (src : Source) (pt : SourcePt) (act 
        first
          | exact direct (.tuple (by assumption) (by simp only [*, Option.map_some]) (by assumption))
              (by assumption)
+             (by rw [show pi.stmt.prod = "let_stmt" from by assumption]; decide)
              (.inl (by rw [show pi.stmt.prod = "let_stmt" from by assumption]; decide))
          | exact direct (.value (by assumption) (by assumption) (by assumption)) (by assumption)
+             (by rw [show pi.stmt.prod = "let_stmt" from by assumption]; decide)
              (.inl (by rw [show pi.stmt.prod = "let_stmt" from by assumption]; decide))
          | exact direct (.bound (by assumption) (by assumption) (by assumption) (by assumption))
              (by assumption)
+             (by rw [show pi.stmt.prod = "let_stmt" from by assumption]; decide)
              (.inl (by rw [show pi.stmt.prod = "let_stmt" from by assumption]; decide))
          | exact direct (.passed (by assumption) (by assumption) (by assumption) (by assumption))
              (by assumption)
+             (by rw [show pi.stmt.prod = "let_stmt" from by assumption]; decide)
              (.inl (by rw [show pi.stmt.prod = "let_stmt" from by assumption]; decide))
          | exact direct (.tested (.inl (by assumption)) (by assumption)) (by assumption)
+             (by rw [show pi.stmt.prod = "if_stmt" from by assumption]; decide)
              (.inl (by rw [show pi.stmt.prod = "if_stmt" from by assumption]; decide))
          | exact direct (.tested (.inr (.inl (by assumption))) (by assumption)) (by assumption)
+             (by rw [show pi.stmt.prod = "match_stmt" from by assumption]; decide)
              (.inl (by rw [show pi.stmt.prod = "match_stmt" from by assumption]; decide))
          | exact direct (.tested (.inr (.inr (.inl (by assumption)))) (by assumption)) (by assumption)
+             (by rw [show pi.stmt.prod = "value_if" from by assumption]; decide)
              (.inl (by rw [show pi.stmt.prod = "value_if" from by assumption]; decide))
-         | exact direct (.assigned (by assumption) (by assumption)) (by assumption) (.inr (by assumption))
+         | exact direct (.assigned (by assumption) (by assumption)) (by assumption)
+             (by rw [show pi.stmt.prod = "set_stmt" from by assumption]; decide) (.inr (by assumption))
          | exact direct (.given (by assumption) (by assumption)) (by assumption)
+             (by rw [show pi.stmt.prod = "give_stmt" from by assumption]; decide)
              (.inl (by rw [show pi.stmt.prod = "give_stmt" from by assumption]; decide))
          | exact direct (.alone (by assumption) (by assumption)) (by assumption)
+             (by rw [show pi.stmt.prod = "expr_stmt" from by assumption]; decide)
              (.inl (by rw [show pi.stmt.prod = "expr_stmt" from by assumption]; decide))
          | exact direct (.returned (by assumption) (by assumption)) (by assumption)
+             (by rw [show pi.stmt.prod = "return_stmt" from by assumption]; decide)
              (.inl (by rw [show pi.stmt.prod = "return_stmt" from by assumption]; decide))
          | exact tuple (by assumption) (by simp only [*, Option.map_some]) (by assumption))
     | (with_reducible show Form _ _ _ _ _ _ _ (targetUpdateRow _ _ _ _ _ _ _ _)
@@ -148,7 +159,7 @@ private theorem statement (prm : RowParams) (src : Source) (pt : SourcePt) (act 
 
 def ScopeAt (pi : PosInfo) (pt : SourcePt) (s : Tree) (scope : List (String × String)) : Prop :=
   (s = pi.stmt ∧ scope = pi.scope) ∨ ∃ m, partMove? pi.scope pi.stmt = some m ∧
-    s = m.stmt ∧ scope = m.names pt.pos ++ pi.scope
+    s = m.stmt ∧ scope = m.names pt.pos ++ pi.scope ∧ pt.phase ≠ 0
 
 private def AtRow (c : SiteCode) (pt : SourcePt) (act : ActId) (row : Row SourcePt) : Prop :=
   RowFinishes Quiet row ∨ ∃ f pi s scope, c.base.source.fn? pt.fn = some f ∧
@@ -181,7 +192,7 @@ private theorem source {c : SiteCode} {pt : SourcePt} {w : MemberAt}
         · rename_i m moved
           split
           · left; exact holdRow_scope fun _ => True.intro
-          · exact .inr ⟨f,pi,_,_,fn,info,.inr ⟨m,moved,rfl,rfl⟩,statement c.marking.base.params c.base.source
+          · exact .inr ⟨f,pi,_,_,fn,info,.inr ⟨m,moved,rfl,rfl,by assumption⟩,statement c.marking.base.params c.base.source
             {p with phase := if p.phase = afterPartMove then 0 else p.phase} act f
             {pi with stmt := m.stmt, scope := m.names pt.pos ++ pi.scope}⟩
 

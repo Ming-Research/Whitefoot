@@ -1,3 +1,4 @@
+import Fixtures.Review2358Reader
 import Whitefoot.SafetyProof.HostFinish
 import Fixtures.FirstLaunch
 
@@ -14,6 +15,7 @@ variable {R : Reader} {src : SourceProgram} {start : EntryStart} {received : sta
 -- Give the actual callback its two fixed lookups, getting the slots from
 -- a separately supplied host-cut proof. Test this last input below.
 theorem withCut (w : Witness R)
+    (single : SingleLet (R.source src))
     (checks : WaitPoints.Checks (R.code src) (R.typing src))
     (tells : ViewsTellWaits (R.code src) (R.views src))
     (decls : DeclarationsAgree R src) (agree : HostArgumentsAgree R src env start)
@@ -24,7 +26,7 @@ theorem withCut (w : Witness R)
   intro fn args dest ps q c
   obtain ⟨a, sig, ty, written, d, params, targets, dec, state, ag, passed, _, selected⟩ :=
     c.edge.hostTable checks tells c.lookup c.frames c.path decls agree
-  refine ⟨_, _, _, _, _, a.found, a.kind, ?_⟩
+  refine ⟨_, _, _, a.hostSite single (HostCut.phase c checks.formed), a.kind, a.waits, ?_⟩
   intro sig' ty' written' d' dec' state' _
   cases Option.some.inj (dec.symm.trans dec')
   cases Option.some.inj (state.symm.trans state')
@@ -37,6 +39,7 @@ theorem withCut (w : Witness R)
 
 -- Only this restricted client has both steps without an extra storage proof.
 theorem bindings (w : Witness R)
+    (single : SingleLet (R.source src))
     (checks : WaitPoints.Checks (R.code src) (R.typing src))
     (tells : ViewsTellWaits (R.code src) (R.views src))
     (decls : DeclarationsAgree R src) (agree : HostArgumentsAgree R src env start)
@@ -44,7 +47,7 @@ theorem bindings (w : Witness R)
         (.finish (.host fn args false dest ps q)),
       ∀ p ∈ dest :: ps, ∃ name, c.child.reached p = Place.binding (c.child.id,0) name) :
     HostAtFinish w src start received env m b y k := by
-  apply withCut w checks tells decls agree
+  apply withCut w single checks tells decls agree
   intro fn args dest ps q c
   have all := whole fn args dest ps q c
   exact c.edge.hostSourceBindings checks tells c.lookup c.frames c.path decls agree
@@ -63,8 +66,19 @@ example (p : Place) (allowed : List ObjId) :
 -- Use the same witness through the general launch and first-run client.
 theorem fromSource (w : Witness R)
     (decls : DeclarationsAgree R src) (agree : HostArgumentsAgree R src env start)
-    (prepare : LaunchPreparation w src start received env m b y k)
-    (evaluate : PrefixEvaluation w src start received env m b y k)
+    (prior : BeforeLaunch w src start received env m b y k)
+    {given : ReadProgram.Given} {r : ReadProgram.Parallel}
+    (read : ReadProgram.readParallel given src = .ok r) (complete : r.unread = [])
+    (same : R.code src = r.code)
+    (permission : ∀ row, ∀ c : FirstCut w src start received env m b y k row,
+      (R.views src c.g.point).permits (R.judges src) = true →
+      (r.views c.g.point).permits r.judges = true)
+    {val : CutValuation w src start received env m b y k} (expressions : ExpressionReading w src start received env m b y k val)
+    (models : OperandModels w src start received env m b y k val)
+    (sources : ReadOrigins w src start received env m b y k)
+    (authority : MissAuthority w src start received env m b y k)
+    (writes : WriteShapes w src start received env m b y k)
+    (claims : ClaimHandles w src start received env m b y k)
     (homes : EnclosingHomes w src start received env m b y k)
     (typed : ∀ a u, R.ownType src a = some u → ∀ v, (R.setting src).typed v a = fitsTy (R.cells src) u v)
     (history : HostHistory w src start received env m b y k)
@@ -72,9 +86,6 @@ theorem fromSource (w : Witness R)
     (names : ReaderNames (R.code src).base.params (R.code src).base.source)
     (past : PrefixInduction.Before (R.started src start received) env (fun u => ¬ Race u.trace ∧ Prior u) m)
     (birth : MemberStart (R.started src start received) env m y k b)
-    (bodies : ReadBodies.ReadBodies R.BodyTy)
-    (release : (R.params src).release = releaseParam (R.cells src) bodies.edge)
-    (remaining : (R.params src).remaining = fun pt act _ => bodies.remaining (R.cells src) pt act)
     (texts : ReaderTexts (R.code src).base.params (R.code src).base.source)
     (stay : MembersStayInRegion (R.code src))
     (calls : CallsDeclareWaits (R.code src).base.params (R.code src).base.source = true)
@@ -93,9 +104,9 @@ theorem fromSource (w : Witness R)
           es[k.index]?.map Prod.fst = some f.point ∧ FirstRun (R.started src start received) env b n y child f := by
   have checks : WaitPoints.Checks (R.code src) (R.typing src) :=
     ⟨(sourceBirth w accepted base names past birth).1, formed, texts, stay, calls⟩
-  exact sourceFirstFromCuts w decls agree prepare evaluate homes
-    (sourceHostOperands w accepted checks tells names past prepare typed history)
-    accepted base names past birth bodies release remaining texts stay calls tells formed members proved
+  exact sourceFirstFromCuts w decls agree prior read complete same permission expressions models sources authority writes claims homes
+    (sourceHostOperands w accepted checks tells names past read same (prepareLaunch prior) typed history)
+    accepted base names past birth texts stay calls tells formed members proved
 
 #print axioms fromSource
 end Probe.Review2401Client
@@ -137,3 +148,16 @@ private def slot := state.below (Layout.slotPath 0)
   | none => false
 
 end Probe.ReviewHostStorage
+
+namespace Probe.Review2401Client
+open Kernel Kernel.MemberEntry Probe.Review2358Reader
+
+example : HostSite params calls (point 22) 19 target := by
+  obtain ⟨offset,site⟩ := HostSite.ofStage (prm := params) (source := calls) (pt := point 22)
+    (caller := caller) (pi := (posInfo caller [0]).get (by rfl))
+    (es := [.node "expr" [call 7], .node "expr" [call 19]]) (i := 1) (second := false)
+    (e := .node "expr" [call 19]) (target := target) (trees := []) rfl rfl rfl rfl rfl
+  rw [← (uniqueSite site stages.2.1).1]
+  exact site
+
+end Probe.Review2401Client
