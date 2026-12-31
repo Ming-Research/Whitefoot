@@ -2822,6 +2822,8 @@ public import Whitefoot.StateProof.Header.CarriedReads
 public import Whitefoot.StateProof.Header.RowPaths
 public import Whitefoot.StateProof.Header.ChosenVisits
 public import Whitefoot.StateProof.Header.CutVisits
+public import Whitefoot.StateProof.Header.FreeAnswers
+public import Whitefoot.StateProof.Header.EveryValuation
 public import Whitefoot.QueryOperations
 public import Whitefoot.QueryOrigins
 public import Whitefoot.QueryAnswers
