@@ -96,6 +96,7 @@ theorem handBackAnswers {r : StrandReach} (plain : r.redirect = [])
       rw [afterWrite read] at found
       exact typed x (List.mem_cons_of_mem _ hx) z found
 
+omit [DecidableEq T] in
 /-- Transport the declaration and run classification at the resumed
 node through the actual name of each private binding. -/
 theorem handBackNamed {r : StrandReach} (plain : r.redirect = []) {m : Machine SourcePt}
@@ -122,6 +123,7 @@ theorem lengthWord (word : ∀ v, fitsTy tc tc.word v = true ↔ v.isInt 64 fals
     ↓reduceIte, decide_eq_true_eq]
   omega
 
+omit [DecidableEq T] in
 theorem ReturnValue.admits {x : String} {v : Held} (value : ReturnValue b runs x v)
     (word : ∀ h, fitsTy tc tc.word h = true ↔ h.isInt 64 false = true)
     (count : v.counted) : Kind.admitsAt tc (bindingKind b runs x) v := by
@@ -137,6 +139,7 @@ theorem ReturnValue.admits {x : String} {v : Held} (value : ReturnValue b runs x
     rw [bindingKind, decl, ← table]
     exact ⟨rfl, (lengthWord word es.length).mpr count⟩
 
+omit [DecidableEq T] in
 /-- Only the names actually handed back need classifications. All
 lengths are bounded in the reachable store at the start of this row. -/
 theorem Handed.typedReads {r : StrandReach} (h : Handed w own ns t u)
