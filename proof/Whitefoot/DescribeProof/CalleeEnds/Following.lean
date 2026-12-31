@@ -109,7 +109,7 @@ theorem following_trace (covered : StepStaysCovered) (accepts : R.Accepts src) (
   | returned ms p q a b before after a1 args a2 _ back _ ih =>
     have source : ∃ pre info post, SymCode.into (R.symbolic src) q = .continuation p pre info post := by
       cases back with
-      | mk _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ into _ _ _ _ _ _ _ => exact ⟨_, _, _, into⟩
+      | mk _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ into _ _ _ _ _ _ _ => exact ⟨_, _, _, into⟩
     obtain ⟨pre, info, post, into⟩ := source
     constructor
     · intro pt s eq fn caller stands finish _ st state

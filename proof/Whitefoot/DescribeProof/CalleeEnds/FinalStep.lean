@@ -64,7 +64,7 @@ theorem final_step (covered : StepStaysCovered) (accepts : R.Accepts src) (reads
     exact supply _ _ (following_trace covered accepts reads laws sound hf result prev) at_
   | returned _ _ _ _ _ _ _ _ _ _ _ back _ _ =>
     cases back with
-    | mk _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ into => cases rule.symm.trans into
+    | mk _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ into => cases rule.symm.trans into
   | later _ _ _ _ _ _ ih => exact ih rule state
   | settles _ _ _ _ _ _ _ _ _ _ _ ih => exact ih rule state
 

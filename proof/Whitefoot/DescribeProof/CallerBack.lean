@@ -54,7 +54,7 @@ theorem ended_reference {R : Reader} {w : Witness R} {permits : HostPermits} {sr
       rw [eq] at root
       obtain ⟨old, us, there, was, _⟩ :=
         (FrameSteps.row_holds (R := Q.run) owned (Realized.run_running.mpr run) ran s ne).1 x t ⟨v, ts, root, targets, .inl sel⟩
-      have pointed := (origin.given z p points).1
+      have pointed := origin.given z p points
       have more : Parameters.Pointed Q strand.holding g.readAct (g' :: callers) ⟨p.root, []⟩ :=
         { reaches := pointed.reaches
           away := pointed.away
