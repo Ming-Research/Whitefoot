@@ -1254,7 +1254,7 @@ fn main() -> status: std::process::ExitStatus pure {
             &resolved[2]
         ));
         let run = &elements[0].root;
-        let whole = places.resolve(PlaceRoot::Binding(run.binding), &run.place_path());
+        let whole = places.resolve(run.root, &run.place_path());
         assert!(places_overlap(
             &UnprovedSeparations,
             &resolved[0],
