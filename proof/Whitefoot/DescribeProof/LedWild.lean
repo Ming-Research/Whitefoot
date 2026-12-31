@@ -1,6 +1,7 @@
 module
 
-public import Whitefoot.DescribeProof.LedSources
+public import Whitefoot.DescribeProof.KnownReferents.Source
+public import Whitefoot.DescribeProof.LedSupplied
 
 /-!
 # Paths inherited from an earlier borrow (#2191)

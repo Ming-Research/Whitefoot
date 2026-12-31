@@ -350,7 +350,7 @@ theorem kept_goes {slot : String}
     dsimp only
     rw [there]
     dsimp only
-    rw [content v holds]
+    rw [slotContent, content v holds]
     exact held_itself _
   have known : ∀ o v, FromKnown (st0.applyAll acts) (.own name ty) a a out name (.owned (.handle o)) v →
       contentIn (evalAll (R.setting src) v (st0.applyAll (acts ++ [.own name ty])))
@@ -388,7 +388,7 @@ theorem slots_one {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams 
   rw [result_name]
   intro y mem
   have taken : ∀ p : Place, y ∈ (if p = Place.binding act (hiddenName "result" pos) then
-      [(hiddenName "result" pos, s!"{pos}.0 result", (none : Option Nat))] else []) →
+      [(hiddenName "result" pos, s!"{pos}.0 result", (none : Option (Nat × Nat)))] else []) →
       y = (hiddenName "result" pos, s!"{pos}.0 result", none) := fun p mem => by
     split at mem
     · exact List.mem_singleton.1 mem

@@ -210,7 +210,7 @@ theorem Here.loop_opens (h : Here R src m prior s f strand fn s0 st0 inputs)
     exact ⟨counted_typed premises.reads h.mem here h.stands kind found mem,
       counted_operand premises.reads h.mem here h.stands kind found mem⟩
   rw [point] at row begun
-  have takes := for_takes row (by rw [is]; exact kind) h.stands is.symm (by rw [is]; exact found) two
+  have takes := for_takes row first (by rw [is]; exact kind) h.stands is.symm (by rw [is]; exact found) two
     (by rw [is]; exact one) (fun a mem => (each a mem).1) (fun a mem => by
       show ((R.stateParams src).exprTy fn f.point.pos (atomExpr a)).isSome = true
       rw [(each a mem).2]

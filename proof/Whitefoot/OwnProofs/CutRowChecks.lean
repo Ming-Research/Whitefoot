@@ -1,7 +1,6 @@
 module
 
 public import Whitefoot.OwnProofs.AttemptsRealized
-public import Whitefoot.OwnProofs.FirstAccess
 public import Whitefoot.OwnProofs.RowPart
 
 /-!

@@ -47,6 +47,44 @@ private theorem other_roots (reach : R.Reached m) (start : R.Arrival m)
     obtain ⟨_, _, _, _, _, _, store, _⟩ := stepAt_terminate step
     rw [store]
 
+omit [PointReading P] in
+theorem other_binding {s : StrandId} (reach : R.Reached m) (start : R.Arrival m)
+    (live : m.ended = none) (step : stepAt R.code R.env m src = some n)
+    (goes : R.Goes m src n) (look : m.strand? s = some y) (mem : g ∈ y.frames)
+    (away : src.concerns ≠ s) (name : String) :
+    n.store.root? (.binding g.act name) = m.store.root? (.binding g.act name) := by
+  have member : y ∈ m.strands := List.mem_of_find?_eq_some look
+  have busy : y.frames ≠ [] := by intro empty; rw [empty] at mem; cases mem
+  exact other_roots reach start step goes member busy
+    (fun eq => away (eq.symm.trans (ExitOthers.strand_id look))) _
+    (ExitHistory.frame_ids reach live member g mem)
+
+omit [PointReading P] in
+theorem other_selection {s : StrandId} {fn j : Nat} {b : Body Ty} {a : AState Ty}
+    {G : TargetMap} {w : RowSelection Ty} {h : Holder Ty}
+    (reach : R.Reached m) (start : R.Arrival m) (live : m.ended = none)
+    (step : stepAt R.code R.env m src = some n) (goes : R.Goes m src n)
+    (look : m.strand? s = some y) (mem : g ∈ y.frames) (away : src.concerns ≠ s)
+    (point : R.nodeOf g.point = some (fn, j)) (body : R.prog[fn]? = some b)
+    (state : R.stateAt fn j = some a) (good : Joins.Holders (fun _ => True) a.holders)
+    (member : h ∈ a.holders) (valid : h.invalid = none)
+    (wit : w.Witness R.tc v g.act G m.store (R.rootTy y.frames m.store) b h) :
+    w.Witness R.tc v g.act G n.store (R.rootTy y.frames n.store) b h := by
+  have strand : y ∈ m.strands := List.mem_of_find?_eq_some look
+  have busy : y.frames ≠ [] := by intro empty; rw [empty] at mem; cases mem
+  have bindings := fun f (hf : f ∈ y.frames) => other_binding reach start live step goes look hf away
+  have types : R.rootTy y.frames n.store = R.rootTy y.frames m.store := rootTy_same bindings
+  refine Paths.keep_selection (a := a) good (ranges_at live start.agreed.agree look mem)
+    (.of_same (bindings g mem)) ?_ (fun _ _ _ r _ _ => congrFun types r) member valid wit
+  intro z hz ok r hit
+  obtain ⟨value, ts, root, targets, sel⟩ := hit
+  have named : Named R m.store g r :=
+    ⟨z.name, value, ts, root, targets, sel, fn, j, b, a, point, body, state, z, hz, ok, rfl⟩
+  obtain ⟨accessible, owned⟩ := named_at reach live look mem named
+  exact other_roots reach start step goes strand busy
+    (fun eq => away (eq.symm.trans (ExitOthers.strand_id look))) r
+    (StrandLocal.readable_of_accessible (ExitHistory.frame_ids reach live strand g mem) r accessible owned)
+
 /-- Transfer the chosen witnesses, including the selectors of every
 valid holder. The source agreement gives the frame's actual site.
 No sharing or capture judgment at the destination is needed. -/
@@ -159,6 +197,57 @@ theorem Landing.started (d : RowDone C P Ty) {entry p : P} {args : List (String 
 /-- Reduce a turn to its own stack and any newly started strand.
 An existing strand may become the next reader even when it did not
 take this step. A missing activation needs no operand assignment. -/
+theorem turn_cases {past future : ActId → List (Nat × Nat)} {old : ActId → Valuation}
+    {origins : ActId → Holder Ty → Loc Ty → Prop}
+    (accounts : ∀ act, Account R.toRealized m act (origins act) (past act) (old act))
+    (free : R.toRealized.MemberFree) (before : Reaches R.code R.env (Machine.start R.code) m)
+    (reach : R.Reached m) (start : R.Arrival m) (live : m.ended = none)
+    (step : stepAt R.code R.env m src = some n) (goes : R.Goes m src n)
+    (shape : ∀ (fn : Nat) (b : Body Ty), R.prog[fn]? = some b → CaptureFresh.sourceShape b = true)
+    (same : ∀ act i z w, (i, z) ∈ future act → (i, w) ∈ future act → z = w)
+    (present : ∀ act, future act ≠ [] → ∃ t ∈ n.strands, ∃ h ∈ t.frames, h.act = act)
+    (reading : ∀ t ∈ n.strands, ∀ h ∈ t.frames, future h.act ≠ [] →
+      (∃ rest, t.frames = h :: rest) ∧ t.mode = .run ∧
+      ∀ fn j b, R.nodeOf h.point = some (fn, j) → R.prog[fn]? = some b →
+        ∀ i z, (i, z) ∈ future h.act → CaptureFresh.freshAt b j i = true)
+    (result : ActId → Prop)
+    (ordinary : ∀ act next origin, Landing R.toRealized m n src act (old act) (origins act)
+      (future act) next origin → result act)
+    (moving : ∀ t, n.strand? src.concerns = some t → ∀ h ∈ t.frames, result h.act)
+    (created : ∀ t ∈ n.strands, m.strand? t.id = none → ∀ e ∈ stepEvents m n, e.kind = .start t.id →
+      ∀ h ∈ t.frames, result h.act) : ∀ act, result act := by
+  intro act
+  have after := before.tail step
+  by_cases has : ∃ t ∈ n.strands, ∃ h ∈ t.frames, h.act = act
+  · obtain ⟨t, ht, h, hh, rfl⟩ := has
+    have found := strand?_of_nodup (strandIds_nodup after) ht
+    by_cases active : t.id = src.concerns
+    · rw [active] at found
+      exact moving t found h hh
+    by_cases changed : n.strand? t.id ≠ m.strand? t.id
+    · obtain ⟨missing, e, he, kind⟩ := (frameRecords C P R.code R.env m n src before step).1 t.id active changed
+      exact created t ht missing e he kind h hh
+    have eq : n.strand? t.id = m.strand? t.id := Classical.byContradiction changed
+    have look := eq.symm.trans found
+    have kept := Landing.other (R := R) (accounts h.act) free before reach start live step goes
+      (List.mem_of_find?_eq_some look) hh active
+    by_cases empty : future h.act = []
+    · apply ordinary h.act (old h.act) (origins h.act)
+      rw [empty]
+      exact ⟨⟨by simp, kept.account.paths⟩, kept.update, kept.waiting, kept.history⟩
+    obtain ⟨⟨rest, frames⟩, run, fresh⟩ := reading t ht h hh empty
+    obtain ⟨fn, j, b, a, _, point, body, state, _⟩ := start.agreed.share live t.id t look h hh
+    obtain ⟨next, land⟩ := Landing.resume (R := R) kept free after found frames run point body state
+      (shape fn b body) (fresh fn j b point body) (same h.act)
+    exact ordinary _ next _ land
+  · apply ordinary act (old act) (origins act)
+    rw [show future act = [] from Classical.byContradiction fun ne => has (present act ne)]
+    refine Landing.absent ?_
+    intro t ht h hh eq
+    have plain := free.stack after (strand?_of_nodup (strandIds_nodup after) ht)
+    rw [speakers_plain plain] at hh
+    exact has ⟨t, ht, h, hh, (plain h hh).symm.trans eq⟩
+
 theorem turn_landings {past future : ActId → List (Nat × Nat)} {old : ActId → Valuation}
     {origins : ActId → Holder Ty → Loc Ty → Prop}
     (accounts : ∀ act, Account R.toRealized m act (origins act) (past act) (old act))
@@ -178,34 +267,8 @@ theorem turn_landings {past future : ActId → List (Nat × Nat)} {old : ActId �
       ∀ h ∈ t.frames, ∃ next origin, Landing R.toRealized m n src h.act (old h.act)
         (origins h.act) (future h.act) next origin) :
     ∀ act, ∃ next origin, Landing R.toRealized m n src act (old act) (origins act) (future act) next origin := by
-  intro act
-  have after := before.tail step
-  by_cases has : ∃ t ∈ n.strands, ∃ h ∈ t.frames, h.act = act
-  · obtain ⟨t, ht, h, hh, rfl⟩ := has
-    have found := strand?_of_nodup (strandIds_nodup after) ht
-    by_cases active : t.id = src.concerns
-    · rw [active] at found
-      exact moving t found h hh
-    by_cases changed : n.strand? t.id ≠ m.strand? t.id
-    · obtain ⟨missing, e, he, kind⟩ := (frameRecords C P R.code R.env m n src before step).1 t.id active changed
-      exact created t ht missing e he kind h hh
-    have eq : n.strand? t.id = m.strand? t.id := Classical.byContradiction changed
-    have look := eq.symm.trans found
-    have kept := Landing.other (R := R) (accounts h.act) free before reach start live step goes
-      (List.mem_of_find?_eq_some look) hh active
-    by_cases empty : future h.act = []
-    · rw [empty]
-      exact ⟨_, _, ⟨by simp, kept.account.paths⟩, kept.update, kept.waiting, kept.history⟩
-    obtain ⟨⟨rest, frames⟩, run, fresh⟩ := reading t ht h hh empty
-    obtain ⟨fn, j, b, a, _, point, body, state, _⟩ := start.agreed.share live t.id t look h hh
-    obtain ⟨next, land⟩ := Landing.resume (R := R) kept free after found frames run point body state
-      (shape fn b body) (fresh fn j b point body) (same h.act)
-    exact ⟨next, _, land⟩
-  · rw [show future act = [] from Classical.byContradiction fun ne => has (present act ne)]
-    refine ⟨_, _, Landing.absent ?_⟩
-    intro t ht h hh eq
-    have plain := free.stack after (strand?_of_nodup (strandIds_nodup after) ht)
-    rw [speakers_plain plain] at hh
-    exact has ⟨t, ht, h, hh, (plain h hh).symm.trans eq⟩
+  exact turn_cases accounts free before reach start live step goes shape same present reading
+    (fun act => ∃ next origin, Landing R.toRealized m n src act (old act) (origins act)
+      (future act) next origin) (fun _ _ _ land => ⟨_, _, land⟩) moving created
 
 end Kernel.CaptureArrival

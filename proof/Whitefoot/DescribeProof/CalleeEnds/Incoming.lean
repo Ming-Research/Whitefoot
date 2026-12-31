@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.CalleeEnds.TraceSteps
+public import Whitefoot.DescribeProof.CalleeEnds.Statements
 
 /-!
 # Inputs of the phases that finish a return (part L8, #2189)

@@ -3,6 +3,7 @@ module
 public import Whitefoot.DescribeProof.RootTypes.Edged
 public import Whitefoot.DescribeProof.RootTypes.Slots
 public import Whitefoot.DescribeProof.RootTypes.Taken
+public import Whitefoot.DescribeProof.RootTypes.RowStatement
 
 /-!
 # Each edge of a point's row gives its roots their types (#2031)
@@ -30,26 +31,6 @@ variable {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateP
 
 /-! ## The statement a row carries out -/
 
-/-- The statement of a position's rows: what a part move leaves of it, or its
-own. -/
-def rowStmt (f : SourceFn) (pos : SPos) (s0 : Tree) : Tree :=
-  match partMove? (scopeAt f pos) s0.stmt with
-  | some m => m.stmt
-  | none => s0.stmt
-
-theorem rowStmt_none (h : partMove? (scopeAt f pos) s0.stmt = none) : rowStmt f pos s0 = s0.stmt := by
-  unfold rowStmt
-  rw [h]
-
-theorem rowStmt_some (h : partMove? (scopeAt f pos) s0.stmt = some m) : rowStmt f pos s0 = m.stmt := by
-  unfold rowStmt
-  rw [h]
-
-theorem rowStmt_prod (f : SourceFn) (pos : SPos) (s0 : Tree) : (rowStmt f pos s0).prod = s0.stmt.prod := by
-  cases h : partMove? (scopeAt f pos) s0.stmt with
-  | none => rw [rowStmt_none h]
-  | some m => rw [rowStmt_some h, partMove_prod h]
-
 /-- What a point's state has beside the types of its roots: at the second row
 of a part move the parts it moves are places, and at phase 1 the result the
 statement takes is there. -/
@@ -69,8 +50,8 @@ theorem Returned.keeps {caller : String} {T : State σ} (h : Returned prm sp src
     Returned prm sp src caller s pos T := by
   refine ⟨fun kind e he => ?_, fun kind => ?_, fun kind tuple dc called t way =>
     k.value (h.listed kind tuple dc called t way), h.named⟩
-  · obtain ⟨dc, called, val⟩ := h.outcome kind e he
-    exact ⟨dc, called, k.value val⟩
+  · obtain ⟨dc, called, enters, val⟩ := h.outcome kind e he
+    exact ⟨dc, called, enters, k.value val⟩
   · obtain ⟨c, dc, found, called, val⟩ := h.scrutinee kind
     exact ⟨c, dc, found, called, k.value val⟩
 

@@ -1,7 +1,8 @@
-import Whitefoot.DescribeProof.Expressions.GuardPositions
 import Whitefoot.DescribeProof.Expressions.WaitingHandles
+import Whitefoot.DescribeProof.Expressions.GuardPositions
 import Fixtures.GuardEntry
 import Fixtures.DeclaredPlaces
+import Whitefoot.DescribeProof.Expressions.WaitingCuts
 
 /-!
 # Source and waiting-frame inputs to the expression walks (#2225)

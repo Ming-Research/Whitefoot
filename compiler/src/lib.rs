@@ -172,6 +172,11 @@ pub use backend::{
 pub use backend::{
     FragmentGranularity, LlvmModule, Sanitizer, SplitFailure, split_module, split_module_named,
 };
+#[doc(hidden)]
+pub use backend::{
+    RUNTIME_COMPILE_ARGUMENTS, RuntimeUnit, runtime_build_files, runtime_include_arguments, runtime_unit_arguments,
+    runtime_unit_language,
+};
 pub use driver::*;
 pub use graph::*;
 /// Where one call into an actualized recursive component starts counting the

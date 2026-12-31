@@ -240,6 +240,10 @@ theorem Chosen.views {n k : Nat} {vs : Nat → ActId → Valuation}
     (le : k ≤ n) (calls : Realization Ty P) (vm : ViewMap)
     (ownToCall : ∀ pt fn j, own.nodeOf pt = some (fn, j) → calls.site pt = some (vm.name fn, vm.node fn j))
     (callToOwn : ∀ pt name i, calls.site pt = some (name, i) → ∃ fn j, own.nodeOf pt = some (fn, j))
+    (supplied : ∀ pt a, own.nodeOf.supplied pt = some a →
+      own.nodeOf pt = none ∧ calls.supplied pt = some (vm.name a.fn) ∧
+        (a.entry = true ↔ calls.entry (vm.name a.fn) = some pt))
+    (marked : ∀ pt name, calls.supplied pt = some name → ∃ a, own.nodeOf.supplied pt = some a)
     (outside : Machine P → Frame P → Valuation) :
     let val := valuation ms k (fun i f => vs i f.readAct) outside
     RunsAgree vm own.nodeOf { calls with val } val ∧
@@ -248,7 +252,7 @@ theorem Chosen.views {n k : Nat} {vs : Nat → ActId → Valuation}
       ∀ i ≤ k, ∀ f : Frame P, ∀ x z, (x, z) ∈ reads i f.readAct → val (ms i) f (.at x) = z := by
   have cut := chosen.cut le
   have run : RunTo own.code own.env ms k := ⟨start, fun i hi => ⟨ss i, (cut.edges i hi).1⟩⟩
-  refine ⟨views_agree own calls vm ownToCall callToOwn ms k (fun i f => vs i f.readAct) outside,
+  refine ⟨views_agree own calls vm ownToCall callToOwn supplied marked ms k (fun i f => vs i f.readAct) outside,
     cut.captures run outside, ?_⟩
   intro i hi f x z hit
   have eq := valuation_at run hi (fun j g => vs j g.readAct) outside

@@ -23,3 +23,38 @@ def subject : OverlapStatesProbe.Subject setting :=
   unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
 
 end Kernel.OverlapFacts
+
+namespace Kernel.OverlapFacts
+
+/-- The first call changes left and the second changes right. Read both
+bindings before and after each call, on the same walk as the coverage check. -/
+def memberStores (read : Frame SourcePt → ActId) : List (SPos × Nat × Int × Int) :=
+  (OverlapStatesProbe.inOrder storedCode).flatMap fun m =>
+    (readyOf m).filterMap fun (_, f) => do
+      guard f.point.callAct?.isSome
+      let some (.owned (.int _ _ left)) := m.store.root? (.binding (read f) (binderName "left" [0])) | none
+      let some (.owned (.int _ _ right)) := m.store.root? (.binding (read f) (binderName "right" [1])) | none
+      return (f.point.pos, f.point.phase, left, right)
+
+def onlyCalls (m : Machine SourcePt) : Bool :=
+  m.strands.all fun st => st.frames.all fun f =>
+    (f.point.caller.isNone || f.point.callAct?.isSome) && !storedCode.between f.point
+
+theorem callsOnly_of_check {m : Machine SourcePt} (h : onlyCalls m = true) : m.CallsOnly storedCode := by
+  intro st mem f held
+  have frame := List.all_eq_true.mp (List.all_eq_true.mp h st mem) f held
+  obtain ⟨caller, outside⟩ := Bool.and_eq_true_iff.mp frame
+  refine ⟨?_, by simpa only [Bool.not_eq_true'] using outside⟩
+  simp only [SourcePt.callAct?] at caller
+  cases eq : f.point.caller with
+  | none => exact .inl rfl
+  | some kind =>
+    cases kind <;> simp [eq] at caller ⊢
+
+#guard (OverlapStatesProbe.inOrder storedCode).all onlyCalls
+#guard (memberStores (·.act)).isEmpty
+-- This code has no discarded result, so returns use memberReturnPhase.
+#guard memberStores (·.readAct) ==
+  [([2], 0, 0, 0), ([2], memberReturnPhase, 3, 0), ([3], 0, 3, 0), ([3], memberReturnPhase, 3, 5)]
+
+end Kernel.OverlapFacts

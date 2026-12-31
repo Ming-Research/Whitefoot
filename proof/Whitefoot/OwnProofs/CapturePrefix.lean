@@ -138,16 +138,20 @@ theorem waiting_values {m m' : Machine P} {old renewed : ActId → Valuation} {s
 end Waiting
 
 omit [Code C P] in
-/-- The two node correspondences are supplied by the program reading.
+/-- The program reading supplies the correspondences of nodes and linked points.
 Both views use the same function on this prefix and on its extension. -/
 theorem views_agree {Ty : Type} (own : Realized C P Ty) (calls : Realization Ty P) (vm : ViewMap)
     (ownToCall : ∀ pt fn j, own.nodeOf pt = some (fn, j) → calls.site pt = some (vm.name fn, vm.node fn j))
     (callToOwn : ∀ pt name i, calls.site pt = some (name, i) → ∃ fn j, own.nodeOf pt = some (fn, j))
+    (supplied : ∀ pt a, own.nodeOf.supplied pt = some a →
+      own.nodeOf pt = none ∧ calls.supplied pt = some (vm.name a.fn) ∧
+        (a.entry = true ↔ calls.entry (vm.name a.fn) = some pt))
+    (marked : ∀ pt name, calls.supplied pt = some name → ∃ a, own.nodeOf.supplied pt = some a)
     (ms : Nat → Machine P) (n : Nat) (values : Nat → Frame P → Valuation)
     (outside : Machine P → Frame P → Valuation) :
     let own' := { own with val := valuation ms n values outside }
     let calls' := { calls with val := valuation ms n values outside }
     RunsAgree vm own'.nodeOf calls' own'.val :=
-  ⟨ownToCall, callToOwn, fun _ _ => rfl⟩
+  ⟨ownToCall, callToOwn, fun _ _ => rfl, supplied, marked⟩
 
 end Kernel.CapturePrefix

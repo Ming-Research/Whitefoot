@@ -2241,6 +2241,7 @@ fn unresolved_and_body_local_effect_targets_reject_under_eff1() {
     for source in [
         &b"fn probe() -> result: unit reads(missing) {\n  return unit;\n}\n"[..],
         &b"fn probe() -> result: unit reads(local) {\n  let local = 0_u64;\n  return unit;\n}\n"[..],
+        &b"fn probe() -> result: unit reads(result) {\n  return unit;\n}\n"[..],
     ] {
         with_one_resolution(source, |outcome| {
             let ResolutionOutcome::SourceIssue { issue, .. } = outcome else {
@@ -3309,7 +3310,7 @@ fn keys_of(source: &[u8]) -> (DeclarationKeys, UseKeys) {
 
 /// [MOD-3] an item added before the others moves every later item's node
 /// paths but renames no declaration and no occurrence: keys are relative to
-/// the item that holds them (`design/compiler/incremental-compilation.md`).
+/// the item that holds them (`design/decisions/compiler/incremental-compilation.md`).
 #[test]
 fn an_unrelated_item_renames_no_declaration_or_occurrence() {
     let body = br#"fn probe(limit: u64) -> result: unit pure {

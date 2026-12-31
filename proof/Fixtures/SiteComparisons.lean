@@ -1,4 +1,4 @@
-import Fixtures.SiteCertificates
+import Fixtures.CertificatePrograms
 
 /-! # Certificates that rest on the branches taken
 

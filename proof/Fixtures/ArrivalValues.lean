@@ -2,17 +2,13 @@ import Whitefoot.ConcurrencyProof.PlainPoints
 import Fixtures.Examples
 import Fixtures.HeaderIdentities
 import Whitefoot.ArrivalValues
-<<<<<<< aca3831b4e4ca9e329c2d00a3ad245a570980f08
-import Whitefoot.OwnProofs.CapturePrefix
-import Whitefoot.OwnProofs.CaptureTransport
-import Whitefoot.QueryReads
-import Whitefoot.SafetyProof.PrefixInduction
-import Whitefoot.StateProof.Header.CapturePositions
-=======
 import Fixtures.LaunchedRuns
 import Whitefoot.SafetyProof.SelectedLanding
 import Whitefoot.QueryReads
->>>>>>> de7dcff8b2
+import Whitefoot.OwnProofs.CapturePrefix
+import Whitefoot.OwnProofs.CaptureTransport
+import Whitefoot.SafetyProof.PrefixInduction
+import Whitefoot.StateProof.Header.CapturePositions
 import Whitefoot.WalkClosure
 
 /-! # Reading captured values at an arrival -/
@@ -21,17 +17,14 @@ namespace Kernel.ArrivalValues
 
 open ReadyArrivalsProof
 
-<<<<<<< aca3831b4e4ca9e329c2d00a3ad245a570980f08
 /-- The ordinal of a turn on a given execution can be recovered from
 its machine. This makes no uniqueness claim about histories. -/
-theorem oneRun {C P : Type} [Code C P] {c : C} {env : Env} {ms : Nat → Machine P} {n : Nat}
+theorem capturePrefixRun {C P : Type} [Code C P] {c : C} {env : Env} {ms : Nat → Machine P} {n : Nat}
     (run : RunTo c env ms n) (v : Nat → Frame P → Valuation) :
     ∃ val : Machine P → Frame P → Valuation, ∀ i ≤ n, val (ms i) = v i := by
   let outside : Machine P → Frame P → Valuation := fun _ _ _ => 0
   exact ⟨CapturePrefix.valuation ms n v outside, fun _ hi => CapturePrefix.valuation_at run hi v outside⟩
 
-=======
->>>>>>> de7dcff8b2
 /-- The established ownership interface can consume the rows and
 transports on just the steps that were taken. -/
 theorem onRun {C P T : Type} [Code C P] [DecidableEq T] {R : Realized C P T}
@@ -94,7 +87,7 @@ theorem retained (first : Bool) :
   have path := scheduled first
   have earlier := path.cut (k := 2) (by decide)
   have initial := earlier.cut (k := 0) (by decide)
-  obtain ⟨old, saved⟩ := oneRun earlier.run (fun i _ _ => (turn first i).trace.size)
+  obtain ⟨old, saved⟩ := capturePrefixRun earlier.run (fun i _ _ => (turn first i).trace.size)
   obtain ⟨v, same, last⟩ := extendValues (earlier.extend (path.taken 2 (by decide))) old (fun _ _ => 0)
   have kept := (same 2 (by decide)).trans (saved 2 (by decide))
   have start := (same 0 (by decide)).trans (saved 0 (by decide))
@@ -267,7 +260,6 @@ open HeaderIdentity in
   (Query.le Element.subscript Element.subscript : Query String).holds OwnFixture.cells
     (changeKeys (values 0)) (store 0) a
 
-<<<<<<< aca3831b4e4ca9e329c2d00a3ad245a570980f08
 open CaptureTransport
 
 namespace Combining
@@ -552,7 +544,7 @@ def throughCall : Option (List Nat) := do
 #guard throughCall == some [11, 11, 11, 17]
 
 end WaitingValues
-=======
+
 /-- Even in-order execution can launch a group. -/
 example : (∀ m, Reaches ParallelCaseRealizes.code {} (Machine.start ParallelCaseRealizes.code) m →
     NoneTaken m) ∧ ¬ LaunchesNone ParallelCaseRealizes.code {} :=
@@ -618,6 +610,5 @@ theorem reader {R : Reader} {w : Witness R} {permits : HostPermits} {src : Sourc
 #print axioms Kernel.Witness.extendJoint
 #print axioms Kernel.Realized.InputsOn.otherEffects
 #print axioms Kernel.Realized.InputsOn.extendValues
->>>>>>> de7dcff8b2
 
 end Kernel.ArrivalValues

@@ -285,9 +285,9 @@ private theorem slots_kept {σ : StateSetting} {prm : RowParams} {sp : SourceSta
     hiddenSlots prm sp source c row pt act =
       (match row with
       | .read p _ => if p = Place.binding act (hiddenName "result" pt.pos) then
-          [(hiddenName "result" pt.pos, s!"{pt.pos}.0 result", (none : Option Nat))] else []
+          [(hiddenName "result" pt.pos, s!"{pt.pos}.0 result", (none : Option (Nat × Nat)))] else []
       | .consume p _ _ => if p = Place.binding act (hiddenName "result" pt.pos) then
-          [(hiddenName "result" pt.pos, s!"{pt.pos}.0 result", (none : Option Nat))] else []
+          [(hiddenName "result" pt.pos, s!"{pt.pos}.0 result", (none : Option (Nat × Nat)))] else []
       | _ => []) := by
   unfold hiddenSlots
   dsimp only
@@ -295,7 +295,7 @@ private theorem slots_kept {σ : StateSetting} {prm : RowParams} {sp : SourceSta
     simp only [List.contains_iff_mem, List.mem_cons, List.not_mem_nil, or_false]
     omega
   rw [ite_eq_right kept, List.append_nil]
-  have drop : ∀ xs ys : List (String × String × Option Nat), ys = [] → xs ++ ys = xs := by
+  have drop : ∀ xs ys : List (String × String × Option (Nat × Nat)), ys = [] → xs ++ ys = xs := by
     intro xs ys eq
     rw [eq, List.append_nil]
   apply drop
@@ -314,9 +314,9 @@ theorem early_slots {σ : StateSetting} {prm : RowParams} {sp : SourceStateParam
     hiddenSlots prm sp source c row pt act =
       (match row with
       | .read p _ => if p = Place.binding act (hiddenName "result" pt.pos) then
-          [(hiddenName "result" pt.pos, s!"{pt.pos}.0 result", (none : Option Nat))] else []
+          [(hiddenName "result" pt.pos, s!"{pt.pos}.0 result", (none : Option (Nat × Nat)))] else []
       | .consume p _ _ => if p = Place.binding act (hiddenName "result" pt.pos) then
-          [(hiddenName "result" pt.pos, s!"{pt.pos}.0 result", (none : Option Nat))] else []
+          [(hiddenName "result" pt.pos, s!"{pt.pos}.0 result", (none : Option (Nat × Nat)))] else []
       | _ => []) :=
   slots_kept (by omega)
 
