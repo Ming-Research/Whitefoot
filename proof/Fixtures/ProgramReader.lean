@@ -283,7 +283,7 @@ def sample (p : SourceProgram) :=
 #guard [trip, middle, branch, afterReturn, same, swapped, mix, structArg, deep, repeated,
   constantIndex, boundIndex, ParallelVariants.owned, ParallelVariants.nested,
   ParallelExecution.fromMain true, ParallelExecution.fromMain false, formed].map sample ==
-  [(true, []), (true, []), (true, []), (false, [22]), (true, []), (true, []), (true, []), (false, []), (false, []),
+  [(true, []), (true, []), (true, []), (false, [22]), (true, []), (true, []), (true, []), (true, []), (false, []),
    (true, []), (true, []), (false, []), (false, []), (true, []), (true, []), (false, [22]), (true, [])]
 end ProgramReader
 

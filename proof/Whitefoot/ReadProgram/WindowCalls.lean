@@ -106,7 +106,7 @@ private theorem applies_window {b : Built} {o : Outer} {prm : RowParams} {I : Ch
     obtain ⟨sig, got, rfl⟩ := Option.map_eq_some_iff.mp at_
     exact ⟨c, call, (Option.any_eq_true _ _).mpr ⟨sig, got, (Option.any_eq_true _ _).mpr ⟨(a,s), app, hit⟩⟩⟩
 
-local instance : DecidableEq Ty := Ty.decEq
+local instance windowTypes : DecidableEq Ty := Ty.decEq
 
 private theorem point_rows {b : Built} {o : Outer} {ss : List SourceSite} {ps : Points}
     (read : readPointsChecked b o ss = .ok ps) {fn : String} {part : ReadBody Ty}
