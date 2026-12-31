@@ -52,6 +52,7 @@ public import Whitefoot.Execution
 public import Whitefoot.Heap
 public import Whitefoot.Objects
 public import Whitefoot.RowPrefix
+public import Whitefoot.StampedRow
 public import Whitefoot.Interpreter
 public import Whitefoot.Statements
 public import Whitefoot.HappensBefore
@@ -439,6 +440,7 @@ public import Whitefoot.ConcurrencyLemmas
 public import Whitefoot.CleanupTransfers
 public import Whitefoot.ConcurrencyProof.Judgments
 public import Whitefoot.ConcurrencyProof.FrameReads
+public import Whitefoot.ConcurrencyProof.WindowFrames
 public import Whitefoot.ConcurrencyProof.FrameRows
 public import Whitefoot.ConcurrencyProof.FrameObjects
 public import Whitefoot.ConcurrencyProof.FrameSites
@@ -515,6 +517,7 @@ public import Whitefoot.ConcurrencyProof.CleanupSettle
 public import Whitefoot.ConcurrencyProof.MoreHandles
 public import Whitefoot.ConcurrencyProof.OwedEnds
 public import Whitefoot.ConcurrencyProof.StepQueue
+public import Whitefoot.ConcurrencyProof.NoticeOrder
 public import Whitefoot.ConcurrencyProof.CleanupBeside
 public import Whitefoot.ConcurrencyProof.CleanedMachines
 public import Whitefoot.ConcurrencyProof.CleanupsAfterStep
@@ -611,6 +614,7 @@ public import Whitefoot.ConcurrencyProof.ReplaySteps
 public import Whitefoot.ConcurrencyProof.ReplayEffects
 public import Whitefoot.ConcurrencyProof.ReplayControl
 public import Whitefoot.ConcurrencyProof.ReplayPlaces
+public import Whitefoot.ConcurrencyProof.ReplayWindows
 public import Whitefoot.ConcurrencyProof.ReplayRows
 public import Whitefoot.ConcurrencyProof.ReplayKeep
 public import Whitefoot.ConcurrencyProof.ReplayTurn
