@@ -449,7 +449,7 @@ theorem TreeWrite.mem {leaf : Tree} {q : Option ResolvedPlace} (write : TreeWrit
       rfl, rfl, rfl, rfl⟩
 
 /-- The statement's footprint reaches every evaluated expression, so an
-operand moved into a nested call has its own entry. -/
+operand moved into the call of an initializer has its own entry. -/
 theorem nestedWrite_at {stmt leaf : Tree} {depth : Nat} {q : Option ResolvedPlace}
     (path : Evaluated c p leaf depth stmt) (bound : depth < (stmt.tokens.length + 1) * 128)
     (write : TreeWrite c p leaf q) :

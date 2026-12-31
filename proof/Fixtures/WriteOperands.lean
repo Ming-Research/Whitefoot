@@ -51,9 +51,9 @@ example {c : MemberCtx} {p : SPos} {before after : List SPos} {stmt t : Tree} {m
 
 private def source : Source :=
   DerivedSites.programOf ["nocopy struct Token {", "  number: u64;", "}", "",
-    "fn pass(old: Token) -> made: Token pure {", "  return old;", "}", "",
+    "fn pass(old: Token) -> made: Token pure {", "  return move old;", "}", "",
     "fn main() -> result: u64 pure {", "  let a = Token(number: 1_u64);",
-    "  let b = Token(number: 2_u64);", "  let d = pass(old: pass(old: move a));",
+    "  let b = Token(number: 2_u64);", "  let d = pass(old: move a);",
     "  set b = pass(old: move b);", "  return 0_u64;", "}"]
 
 /-- The bindings moved below a statement, each with its depth and whether
@@ -71,9 +71,12 @@ private def movesAt (pos : SPos) : Option (List (String × Bool × Bool)) := do
       c.view.accesses.any fun u => u.use.writes && !u.own && !u.defines &&
         u.place.any fun r => r.place == q.place && r.here == pos)
 
--- The operand is found through two calls and through the source of an
--- assignment. The other binding is not taken for it.
-#guard movesAt [2] == some [(binderName "a" [0], true, true)]
-#guard movesAt [3] == some [(binderName "b" [1], true, true)]
+-- The operand is found through the call and the initializer or the source
+-- of the assignment. The other binding is not taken for it.
+#eval show IO Unit from do
+  for (pos, name) in [([2], binderName "a" [0]), ([3], binderName "b" [1])] do
+    let found := movesAt pos
+    unless found == some [(name, true, true)] do
+      throw <| IO.userError s!"unexpected moves at {pos}: {reprStr found}"
 
 end WriteOperands

@@ -100,7 +100,7 @@ theorem MemberLaunch.write_at_launch [DecidableEq T]
     interval_write installs after made write program below
   have root := (ov_covers_iff.mp hit.cover).1
   have alive : ∀ i, j ≤ i → i ≤ t → b.place.root.inLifetime (ms i) := by
-    rw [root]
+    rw [← root]
     exact active
   rcases sources d u m z v b last.start hit with
     ⟨path, completes, source, vacant⟩ | source
