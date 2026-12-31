@@ -14,7 +14,7 @@ in the evaluated prefix.
 
 namespace Kernel.DescribeProof.LengthEdges
 
-open Formed
+open _root_.Kernel.DescribeProof.Formed
 variable {σ : StateSetting} {f : SourceFn} {pt : SourcePt}
 
 def After : Option (SymCall σ) → Prop

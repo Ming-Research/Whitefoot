@@ -16,7 +16,7 @@ of completed declarations only.
 
 namespace Kernel.DescribeProof
 
-open FormsProof Formed
+open FormsProof _root_.Kernel.DescribeProof.Formed
 
 variable {σ : StateSetting} {rd : ActReads σ} {st : State σ}
   {xs ys : List (Act σ)}
@@ -57,7 +57,7 @@ theorem LengthStages.append (front : LengthStages rd st xs) (kept : KeepsCounts 
   rcases length_split eq with ⟨tail, left⟩ | ⟨before, rfl, right⟩
   · exact front _ _ _ _ left
   · obtain ⟨pre, inside, tail, rfl, prior, ops, walk⟩ := back _ _ _ _ right
-    exact ⟨xs ++ pre, inside, tail, (List.append_assoc _ _ _).symm, kept.append prior, ops, walk⟩
+    exact ⟨xs ++ pre, inside, tail, (List.append_assoc _ _ _).symm, KeepsCounts.append kept prior, ops, walk⟩
 
 /-- A declaration cannot itself be the length read. -/
 theorem LengthStages.declare (ops : OperandActs xs) (walk : LengthWalk rd xs) (y r x ver : String) :
@@ -93,11 +93,12 @@ theorem held_length_stages (laws : StateLaws σ) {fuel : Nat} {pos : SPos} {nm :
     have head := formed.1
     rw [actsFormed_append, Bool.and_eq_true] at head
     have operand := atom_operands atom
-    have count := counts _ List.mem_cons_self st ⟨[], _, rfl, rfl⟩ well _ _ _ _ _ first head.1
+    have count : OperandCount st as v := counts _ List.mem_cons_self st ⟨[], _, rfl, rfl⟩ well _ _ _ _ _ first head.1
       (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 head.2).1).2
-    have bound := count.bind operand x (binderName x pos) (nm s!"{x} version")
+    have bound : KeepsCounts st (as ++ [.declare x (binderName x pos) v (nm s!"{x} version")]) :=
+      OperandCount.bind count operand x (binderName x pos) (nm s!"{x} version")
     rw [List.flatten_cons]
-    exact ⟨(LengthStages.declare operand ((length_walks rd fuel).atom _ _ _ atom) _ _ _ _).append bound stages, bound.append kept⟩
+    exact ⟨(LengthStages.declare operand ((length_walks rd fuel).atom _ _ _ atom) _ _ _ _).append bound stages, KeepsCounts.append bound kept⟩
 
 /-- The final consumptions of a part move introduce no lengths. -/
 theorem LengthStages.ending (front : LengthStages rd st xs) (no : ∀ act ∈ ys, readsLength act = false) :
@@ -189,6 +190,6 @@ theorem LengthAt.after {first inside : List (Act σ)} {name ref : String}
     (kept : KeepsCounts st first) (atRead : LengthAt rd (st.applyAll first) inside name ref) :
     LengthAt rd st (first ++ inside) name ref := by
   obtain ⟨pre, rest, tail, rfl, prior, ops, walk⟩ := atRead
-  exact ⟨first ++ pre, rest, tail, (List.append_assoc _ _ _).symm, kept.append prior, ops, walk⟩
+  exact ⟨first ++ pre, rest, tail, (List.append_assoc _ _ _).symm, KeepsCounts.append kept prior, ops, walk⟩
 
 end Kernel.DescribeProof

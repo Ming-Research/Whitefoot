@@ -96,7 +96,8 @@ private theorem fixed_run {σ : StateSetting} (laws : StateLaws σ) {st : State 
     rw [formal]
     simp [mode, name, guard]
   constructor
-  · simp [State.startsInRun, projection, targets, run]
+  · change (T.projectionOf root).any (fun ref => (T.targetsOf T.nodes.length ref).any (·.capture.isRun)) = true
+    rw [projection, Option.any_some, targets, List.any_cons, run, Bool.true_or]
   · simp [runElements, formal, name, value]
 
 variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}

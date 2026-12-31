@@ -17,7 +17,7 @@ a plain reference, so neither act adds a range.
 
 namespace Kernel.DescribeProof
 
-open FormsProof Formed StateProof StateProof.Growing StateProof.ValueActs StateProof.Extend
+open FormsProof _root_.Kernel.DescribeProof.Formed StateProof StateProof.Growing StateProof.ValueActs StateProof.Extend
 
 variable {σ : StateSetting} {st : State σ} {root ver name site : String} {ty : σ.Ty}
 
@@ -99,9 +99,9 @@ theorem OperandCount.forming (laws : StateLaws σ) (well : st.WellFormed = true)
   unfold PlaceAt.forming at made
   split at made
   · cases made
-    exact .plain laws well formed
+    exact OperandCount.plain laws well formed
   · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 made
-    exact .projected laws well formed
+    exact OperandCount.projected laws well formed
 
 /-- All object bindings precede the guard. Each triple acts on the
 state left by the earlier handles, including aliases of one object. -/
@@ -128,10 +128,11 @@ theorem state_binds_counted (laws : StateLaws σ) {sp : SourceStateParams σ} {r
     obtain ⟨tail, no⟩ := ih later (acts_wellFormed laws well formed.1) formed.2
     have head := formed.1
     simp only [State.actsFormed, Bool.and_eq_true] at head
-    have opened := KeepsCounts.atomic laws well head.1
+    have opened : KeepsCounts st _ := KeepsCounts.atomic laws well head.1
     have next := ((transfersExtend σ (fun _ _ => false) laws).2.1 st _ well head.1).2
-    have bound := (OperandCount.plain laws next head.2.1).bind (operand_one rfl) x binder (tag i "binding")
-    refine ⟨(opened.append bound).append tail, ?_⟩
+    have bound : KeepsCounts (st.perform _) _ :=
+      OperandCount.bind (OperandCount.plain laws next head.2.1) (operand_one rfl) x binder (tag i "binding")
+    refine ⟨KeepsCounts.append (KeepsCounts.append opened bound) tail, ?_⟩
     intro act mem
     rcases List.mem_append.1 mem with first | last
     · simp only [List.mem_cons, List.not_mem_nil, or_false] at first

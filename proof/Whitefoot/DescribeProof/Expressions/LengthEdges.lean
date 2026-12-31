@@ -15,7 +15,7 @@ A transfer can change its reading, in particular on entering a guard.
 
 namespace Kernel.DescribeProof.LengthEdges
 
-open FormsProof Formed HeldReferences
+open FormsProof _root_.Kernel.DescribeProof.Formed HeldReferences
 
 variable {σ : StateSetting} {xs ys : List (Act σ)} {rd : ActReads σ}
   {fuel : Nat} {name x : String} {prm : RowParams} {sp : SourceStateParams σ} {src : Source}
@@ -73,7 +73,7 @@ theorem Sequence.append (h : Sequence xs) (k : Sequence ys) : Sequence (xs ++ ys
   intro keep drops st laws entry formed
   rw [List.filter_append] at formed ⊢
   obtain ⟨front, back⟩ := RootTypes.formed_append formed
-  exact (h.2 keep drops laws entry front).append (k.2 keep drops laws (entry.acts laws front) back)
+  exact KeepsCounts.append (h.2 keep drops laws entry front) (k.2 keep drops laws (entry.acts laws front) back)
 
 theorem operands (ops : OperandActs xs) (walk : LengthWalk rd xs) : Sequence xs := by
   constructor
@@ -206,7 +206,9 @@ theorem parts {α : Type} {l : List α} {g : α → Option (List (Act σ) × Str
   have all := gives_mapM (P := fun y => Sequence y.1) l each _ made
   clear made
   induction results with
-  | nil => exact ⟨Free.located (fun _ mem => nomatch mem), fun _ _ _ _ _ => KeepsCounts.operands operand_nil⟩
+  | nil => exact ⟨Free.located (fun _ mem => nomatch mem), by
+    intro _ _ _ _ _ _
+    exact KeepsCounts.operands operand_nil⟩
   | cons part rest ih =>
     exact (all part List.mem_cons_self).append (ih fun p mem => all p (List.mem_cons_of_mem _ mem))
 

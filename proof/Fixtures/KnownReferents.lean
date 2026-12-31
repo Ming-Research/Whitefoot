@@ -276,9 +276,10 @@ parameter the row does not write, `source^` is in it. -/
 #eval show IO Unit from do
   let some tree := treeOf writesOne | throw (IO.userError "the write of one parameter did not parse")
   let src := readSource tree
-  let listed := src.fns.flatMap fun f =>
+  let listed : List (List String × List String) := src.fns.flatMap fun f =>
     (buildFn DeclaredPlaces.params (declaredParams tree none) src f).headers.map fun (_, h) =>
-      (h.anywhere.map (·.1), ((h.header fun _ _ _ => none).writes.map (·.1)).eraseDups)
+      (h.anywhere.map (fun x : String × ChangedPlace => x.1),
+        ((h.header fun _ _ _ => none).writes.map (fun x : String × ChangedPlace => x.1)).eraseDups)
   unless listed.length == 1 && listed.all (fun (possible, writes) =>
       ["dest^", "source^"].all (fun r => possible.contains r) && writes.contains "dest^" && !writes.contains "source^") do
     throw (IO.userError s!"the unresolved list of the loop: {repr listed}")

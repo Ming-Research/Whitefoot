@@ -62,7 +62,7 @@ theorem lengths_counted {R : Reader} {src : SourceProgram} {m : Machine SourcePt
   obtain ⟨rd, prior, inside, tail, rfl, kept, ops, walk⟩ :=
     found know.laws entry formed before (later ++ after) n x rfl
   obtain ⟨_, _, _, _, pre, acts, length, gives, rfl⟩ := walk inside tail n x rfl
-  have keeps := kept.append (KeepsCounts.operands (acts := pre)
+  have keeps : KeepsCounts initial (prior ++ pre) := KeepsCounts.append kept (KeepsCounts.operands (acts := pre)
     (fun act mem => ops act (List.mem_append_left _ mem)))
   rw [← List.append_assoc prior pre acts] at taken cover value formed
   obtain ⟨mid, midVals, left, right⟩ := taken_split (prior ++ pre) taken

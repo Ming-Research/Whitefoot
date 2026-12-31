@@ -326,7 +326,7 @@ private theorem range_given_run {x : String} {b es ks}
       exact run
     · have saved : t.capture.isSaved = true := by rw [cap]; rfl
       unfold RefTarget.given at got
-      rw [if_neg run, if_pos saved] at got
+      rw [ite_eq_right run, ite_eq_left saved] at got
       cases own : v.own x with
       | none => rw [own] at got; cases got
       | some g =>
@@ -720,8 +720,8 @@ theorem OperandPremises.parent_paths (given : OperandPremises env start received
   obtain ⟨_, _, kept⟩ := kept
   obtain ⟨pre, producer, since, name, rfl, main, same, safe⟩ :=
     parent_in_prefix prem.laws wf ok evals made kept parent empty (by rw [typed, Option.bind_some, refers]; rfl)
-  obtain ⟨b, mid, first, later⟩ := taken_split pre taken
-  obtain ⟨d, after, step, remaining⟩ := taken_split [producer] (ys := since) later
+  obtain ⟨b, mid, first, next_⟩ := taken_split pre taken
+  obtain ⟨d, after, step, remaining⟩ := taken_split [producer] (ys := since) next_
   obtain ⟨sameArrival, still⟩ := unended_arrival remaining (fun x mem => evals x (by simp [mem])) safe ⟨w, holds⟩
   subst d
   obtain ⟨firstOk, tailOk⟩ := RootTypes.formed_append ok

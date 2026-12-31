@@ -18,7 +18,7 @@ the count of the store at the read.
 
 namespace Kernel.DescribeProof
 
-open FormsProof Formed StateProof StateProof.Growing StateProof.Extend StateProof.ValueActs
+open FormsProof _root_.Kernel.DescribeProof.Formed StateProof StateProof.Growing StateProof.Extend StateProof.ValueActs
 open HeldReferences
 
 variable {σ : StateSetting} {st : State σ} {name root : String} {path : SPath}
@@ -29,7 +29,7 @@ theorem OperandCount.read (laws : StateLaws σ) (entry : HasEntry st)
     OperandCount st [.read name root path] name := by
   by_cases ordinary : path = [] ∧ st.formal? root = none
   · obtain ⟨rfl, own⟩ := ordinary
-    exact .copy laws entry.1 own formed
+    exact OperandCount.copy laws entry.1 own formed
   intro a b prior out _ taken w holds _ h value
   obtain ⟨_, _, _, cover, _, step, output⟩ := from_one taken w holds
   have val := (read_source_version laws entry.1 formed output).1.2
@@ -109,7 +109,7 @@ private theorem last_count {ys : List (Act σ)} (laws : StateLaws σ) (entry : H
     (last : HasEntry (st.applyAll xs) → (st.applyAll xs).actsFormed ys = true →
       OperandCount (st.applyAll xs) ys name) : OperandCount st (xs ++ ys) name := by
   obtain ⟨front, back⟩ := RootTypes.formed_append formed
-  exact (last (entry.acts laws front) back).after (KeepsCounts.operands (fun a ha => ops a (List.mem_append_left _ ha)))
+  exact OperandCount.after (last (entry.acts laws front) back) (KeepsCounts.operands (fun a ha => ops a (List.mem_append_left _ ha)))
 
 theorem OperandCount.atom (laws : StateLaws σ) (entry : HasEntry st) {a : Tree} {x : String}
     (gives : atomActs rd name fuel a = some (xs, x)) (formed : st.actsFormed xs = true)
@@ -130,7 +130,7 @@ theorem OperandCount.atom (laws : StateLaws σ) (entry : HasEntry st) {a : Tree}
     · split at gives
       · obtain ⟨⟨_, _⟩, found, is⟩ := Option.map_eq_some_iff.1 gives
         cases is
-        exact .run laws entry.1 found formed
+        exact OperandCount.run laws entry.1 found formed
       · split at gives
         · obtain ⟨⟨as, p⟩, _, gives⟩ := Option.bind_eq_some_iff.1 gives
           obtain ⟨⟨bs, q⟩, _, gives⟩ := Option.bind_eq_some_iff.1 gives
@@ -147,25 +147,25 @@ theorem OperandCount.atom (laws : StateLaws σ) (entry : HasEntry st) {a : Tree}
           obtain ⟨ty, _, made⟩ := Option.bind_eq_some_iff.1 made
           cases made
           rw [List.append_cons] at ops formed ⊢
-          exact last_count laws entry ops formed fun e ok => .entries laws e.1 (RootTypes.formed_one ok)
+          exact last_count laws entry ops formed fun e ok => OperandCount.entries laws e.1 (RootTypes.formed_one ok)
         · obtain ⟨⟨as, q⟩, _, gives⟩ := Option.bind_eq_some_iff.1 gives
           obtain ⟨_, _, gives⟩ := Option.bind_eq_some_iff.1 gives
           obtain ⟨form, one, gives⟩ := Option.bind_eq_some_iff.1 gives
           cases gives
-          exact last_count laws entry ops formed fun e ok => .forming laws e.1 one (RootTypes.formed_one ok)
+          exact last_count laws entry ops formed fun e ok => OperandCount.forming laws e.1 one (RootTypes.formed_one ok)
     · cases gives
     · obtain ⟨⟨as, q⟩, _, gives⟩ := Option.bind_eq_some_iff.1 gives
       dsimp only at gives
       split at gives
       · split at gives
         · cases gives
-          exact last_count laws entry ops formed fun e ok => .move laws e ok
+          exact last_count laws entry ops formed fun e ok => OperandCount.move laws e ok
         · cases gives
       · cases gives
     · split at gives
       · obtain ⟨_, found, is⟩ := Option.map_eq_some_iff.1 gives
         cases is
-        exact .measure laws entry.1 found formed read
+        exact OperandCount.measure laws entry.1 found formed read
       · obtain ⟨⟨as, q⟩, _, gives⟩ := Option.bind_eq_some_iff.1 gives
         obtain ⟨act, reading, gives⟩ := Option.bind_eq_some_iff.1 gives
         cases gives
@@ -175,9 +175,9 @@ theorem OperandCount.atom (laws : StateLaws σ) (entry : HasEntry st) {a : Tree}
         unfold PlaceAt.reading at reading
         split at reading
         · cases reading
-          exact .read laws e (RootTypes.formed_one ok)
+          exact OperandCount.read laws e (RootTypes.formed_one ok)
         · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 reading
-          exact .through read
+          exact OperandCount.through read
     · cases gives
 
 /-- Each earlier held operand contributes a count at its own declaration.

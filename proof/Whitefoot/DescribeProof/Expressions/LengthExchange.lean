@@ -14,7 +14,7 @@ write uses the first value node, even if its original binding has changed.
 
 namespace Kernel.DescribeProof
 
-open FormsProof Formed StateProof StateProof.Growing StateProof.Extend
+open FormsProof _root_.Kernel.DescribeProof.Formed StateProof StateProof.Growing StateProof.Extend
 
 variable {σ : StateSetting} {st : State σ} {x y ver : String} {act : Act σ} {p q : PlaceAt}
   {xs ys : List (Act σ)}
@@ -47,9 +47,9 @@ private theorem after_read (laws : StateLaws σ) (entry : HeldReferences.HasEntr
   unfold PlaceAt.reading at made
   split at made
   · cases made
-    exact .read laws entry ok
+    exact OperandCount.read laws entry ok
   · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 made
-    exact .through read
+    exact OperandCount.through read
 
 private theorem write_count (front : KeepsCounts st xs) (source : OperandCount st xs x)
     (write : p.writing x ver = some act) : KeepsCounts st (xs ++ [act]) := by
@@ -98,15 +98,16 @@ private theorem exchange_writes (laws : StateLaws σ) (entry : HeldReferences.Ha
   have type' := (RootTypes.keeps_act laws wa hb).value type
   have named := read_back laws wa (xs := [b, u]) (by
     simp only [State.actsFormed, hb, hu, Bool.and_self]) type (write_reads right hv)
-  have ownsA := after_read laws entry first ha named
-  have ownsB := after_read laws (entry.acts laws (acts := [a]) (by simp [State.actsFormed, ha]))
+  have ownsA : OperandCount st [a] x := after_read laws entry first ha named
+  have ownsB : OperandCount (st.perform a) [b] y := after_read laws (entry.acts laws (acts := [a]) (by simp [State.actsFormed, ha]))
     second hb (write_reads left hu)
   have keepA : KeepsCounts st [a] := KeepsCounts.operands (operand_one (reading_operand p x _ first))
   have keepB : KeepsCounts (st.perform a) [b] := KeepsCounts.operands (operand_one (reading_operand q y _ second))
-  have keepU := write_count (keepA.append keepB) (ownsB.after keepA) left
+  have keepU : KeepsCounts st ([a] ++ [b] ++ [u]) :=
+    write_count (KeepsCounts.append keepA keepB) (OperandCount.after ownsB keepA) left
   have before : st.actsFormed [a] = true := by simp [State.actsFormed, ha]
   have pair : st.actsFormed [a, b] = true := by simp [State.actsFormed, ha, hb]
-  have saved := count_next laws entry.1 before hb type ownsA
+  have saved : OperandCount st ([a] ++ [b]) x := count_next laws entry.1 before hb type ownsA
   exact write_count keepU (count_next laws entry.1 pair hu type' saved) right
 
 theorem KeepsCounts.exchange (laws : StateLaws σ) (entry : HeldReferences.HasEntry st)
@@ -126,9 +127,9 @@ theorem KeepsCounts.exchange (laws : StateLaws σ) (entry : HeldReferences.HasEn
   have walks := operand_walks rd fuel
   have ops := operand_append (walks.place _ _ _ left) (walks.place _ _ _ right)
   refine KeepsCounts.append (KeepsCounts.operands ops) ?_
-  have changes := exchange_writes laws (entry.acts laws front) read1 read2 write1 write2
+  have changes : KeepsCounts (st.applyAll (as ++ bs)) [_, _, _, _] := exchange_writes laws (entry.acts laws front) read1 read2 write1 write2
     (RootTypes.formed_append (xs := [_, _, _, _]) (ys := [_]) tail).1
-  exact changes.append (KeepsCounts.operands (operand_one rfl))
+  exact KeepsCounts.append (xs := [_, _, _, _]) (ys := [_]) changes (KeepsCounts.operands (operand_one rfl))
 
 theorem KeepsCounts.expr (laws : StateLaws σ) (entry : HeldReferences.HasEntry st)
     {rd : ActReads σ} {fuel : Nat} {name : String} {e : Tree} {prm : RowParams}

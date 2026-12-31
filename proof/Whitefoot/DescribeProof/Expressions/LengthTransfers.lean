@@ -16,7 +16,7 @@ scope exits, but cannot delay an operand from the same expression.
 
 namespace Kernel.DescribeProof.LengthEdges
 
-open Formed
+open _root_.Kernel.DescribeProof.Formed
 
 variable {σ : StateSetting}
 
