@@ -377,17 +377,6 @@ private def orderedInstallation (c : Started SiteCode) : Nat → Machine SourceP
       post.store.root? (.binding first.act ("%arg." ++ binderName "x" [0])) == some (Held.ref x) &&
       post.store.get? x == some (MemberProbe.u64V 0) && waitingCall c second n post
 
-#eval show IO Unit from do
-  let src := mainWith putFn (words ++ ["  put(s: &x, v: 1_u64);", "  put(s: &y, v: 2_u64);"])
-  let c : Started SiteCode := ⟨siteCodeOf (codeOf src), {}, EntryStart.formed_empty⟩
-  unless orderedInstallation c fuel (Machine.start c) do
-    throw <| IO.userError "ordered call installation, waiting input or first runnable turn"
-  unless orderedLayer c do throw <| IO.userError "the inputs of the second call's layer"
-  let got := orderedWrites c fuel [] (Machine.start c)
-  unless got == some [(0, Place.binding ([], 0) (binderName "x" [0]), true, false),
-      (1, Place.binding ([], 0) (binderName "y" [1]), true, false)] do
-    throw <| IO.userError s!"ordered call writes {reprStr got}"
-
 /-- The machines of the execution in order, from `m` on. -/
 private def inOrderRun (c : Started SiteCode) : Nat → Machine SourcePt → List (Machine SourcePt)
   | 0, m => [m]
@@ -455,6 +444,17 @@ private def orderedLayer (c : Started SiteCode) : Bool := Id.run do
     taken.store.root? slot == some (Held.ref y) && (taken.strand? second.origin).isSome &&
     !layerInputs c pre taken first 1 yName y &&
     !layerInputs c pre post without 1 yName y && !layerInputs c pre post saving 1 yName y
+
+#eval show IO Unit from do
+  let src := mainWith putFn (words ++ ["  put(s: &x, v: 1_u64);", "  put(s: &y, v: 2_u64);"])
+  let c : Started SiteCode := ⟨siteCodeOf (codeOf src), {}, EntryStart.formed_empty⟩
+  unless orderedInstallation c fuel (Machine.start c) do
+    throw <| IO.userError "ordered call installation, waiting input or first runnable turn"
+  unless orderedLayer c do throw <| IO.userError "the inputs of the second call's layer"
+  let got := orderedWrites c fuel [] (Machine.start c)
+  unless got == some [(0, Place.binding ([], 0) (binderName "x" [0]), true, false),
+      (1, Place.binding ([], 0) (binderName "y" [1]), true, false)] do
+    throw <| IO.userError s!"ordered call writes {reprStr got}"
 
 /-- Take only the outer calls. Inside each called function the first call
 runs before the assignment, which waits on the same strand. At its write
