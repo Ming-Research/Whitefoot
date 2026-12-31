@@ -33,7 +33,8 @@
 // has the plan, and an equal share of what is left is its room, about 118 for each
 // of eight machines in a first attempt. It spreads that room over the time it
 // still expects to build (`pause`), since modules of other machines wait for each
-// piece. An artifact past the
+// piece, and keeps enough of it for as long as a part may take (the input `minutes`
+// of action.yml). An artifact past the
 // 1000 may not be listed: its machine is then given up, as below.
 //
 // An upload that fails leaves its products in `out/`, and they go out with the
@@ -58,8 +59,6 @@ const PLAN_DAYS = 30;
 const LISTED = 1000;
 const OTHERS = 50;
 const KEPT = 8;
-// The longest a part may take, 95 minutes.
-const END = 5700000;
 
 function sleep(milliseconds) { return new Promise((done) => setTimeout(done, milliseconds)); }
 
@@ -110,16 +109,23 @@ export function openings(base) {
 // quarter more than that. Where every module can have a piece of its own there is
 // nothing to save. A machine whose work is uneven can be far from its end when it
 // looks near, so the pause is the longest as soon as what is left, but for a few
-// uploads that fail, would only just last until END with such pauses. Replays: research/investigations/test-economy/lean-machine-speeds.md.
-export function pause({ elapsed, estimate, done, remaining, left }, least) {
+// uploads that fail, would only just last with such pauses until `lasts`, the
+// longest a part may take. Replays: research/investigations/test-economy/lean-machine-speeds.md.
+export function pause({ elapsed, estimate, done, remaining, left, lasts }, least) {
   const free = left - KEPT;
   if (free <= 0) return Math.max(AFTER, least);
   if (remaining <= free) return least;
-  if (left - KEPT / 2 <= (END - elapsed) / AFTER) return Math.max(AFTER, least);
+  if (left - KEPT / 2 <= (lasts - elapsed) / AFTER) return Math.max(AFTER, least);
   const expected = (elapsed + estimate / 10) / (done + 0.1);
   // A machine is given up after 300 s with nothing from it.
   const most = free <= 4 ? AFTER : LONGEST;
   return Math.max(least, Math.min(most, (1.25 * expected - elapsed) / Math.max(1, free - 5)));
+}
+
+// The minutes a part may take, from the action's input.
+export function minutesOf(text) {
+  if (!/^[1-9]\d*$/.test(text ?? '')) throw new Error(`the input minutes is '${text ?? ''}', not a positive whole number`);
+  return Number(text);
 }
 
 // Tells this machine's speed, and as machine 0 divides the build, until the plan
@@ -213,7 +219,7 @@ async function divide({ at, say, client, machine, attempt, decideAfter, callLimi
   return false;
 }
 
-export async function exchange(directory, client, { pieceEvery = 5000, decideAfter = DECIDE, callLimit = CALL, lookEvery = PAUSE } = {}) {
+export async function exchange(directory, client, minutes, { pieceEvery = 5000, decideAfter = DECIDE, callLimit = CALL, lookEvery = PAUSE } = {}) {
   const start = Date.now();
   const at = (name) => path.join(directory, name);
   const say = (text) => console.log(`${((Date.now() - start) / 1000).toFixed(1)} s: ${text}`);
@@ -224,6 +230,7 @@ export async function exchange(directory, client, { pieceEvery = 5000, decideAft
   const write = process.stdout.write.bind(process.stdout);
   process.stdout.write = (text, ...rest) => (/^\d+\.\d s: |::(warning|error)/.test(text) ? write(text, ...rest) : true);
 
+  say(`a part may take ${minutes} minutes`);
   // The build's step may not have made them yet.
   for (const one of ['in', 'out', 'gone']) fs.mkdirSync(at(one), { recursive: true });
   if (!await divide({ at, say, client, machine, attempt, decideAfter, callLimit, every: lookEvery })) {
@@ -273,7 +280,7 @@ export async function exchange(directory, client, { pieceEvery = 5000, decideAft
         ready += awaited.get(one) ?? 0;
         awaited.delete(one);
       }
-      const wait = pause({ elapsed: now - began, estimate, done: ready / whole, remaining: awaited.size, left: room - count }, pieceEvery);
+      const wait = pause({ elapsed: now - began, estimate, done: ready / whole, remaining: awaited.size, left: room - count, lasts: minutes * 60000 }, pieceEvery);
       try {
         if (failed && now - last < pieceEvery) {
           // What failed is tried again a turn later, also once the build ended.
