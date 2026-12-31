@@ -99,10 +99,21 @@ theorem hit : RowPrefix {} (readAt x) store (.outside why) store [event x] :=
   .step (a := { kind := .read, place := x }) (added := [event x]) .entry
     (.read (p := x) (k := fun _ => .outside why) (v := .owned (u8 7)) rfl rfl rfl)
 
+private def reason : RowResult Pt → Option String
+  | .stuck message => some message
+  | .ok .. => none
+
+private theorem stopped {result : RowResult Pt} (h : reason result = some why) :
+    result = .stuck why := by
+  cases result with
+  | ok => cases h
+  | stuck message => exact congrArg RowResult.stuck (Option.some.inj h)
+
 theorem sameFailure :
     execRow {} (readAt x) store [] = .stuck why ∧
     execRow {} (readAt y) store [] = .stuck why ∧
-    stuckOwner why = some .operations := ⟨rfl, rfl, by decide +kernel⟩
+    stuckOwner why = some .operations :=
+  ⟨stopped (by decide +kernel), stopped (by decide +kernel), by decide +kernel⟩
 
 def checked : Row Pt → Store → List RowEvent → Bool
   | .outside _, _, es => decide (RowEvent.accesses es = [{ kind := .read, place := x }])
@@ -111,7 +122,7 @@ def checked : Row Pt → Store → List RowEvent → Bool
 theorem needsAccess {es : List RowEvent}
     (path : RowPrefix {} (readAt x) store (.outside why) store es) :
     checked (.outside why) store es = true :=
-  Row.attempts_here (path.attemptsAll (check := checked) rfl)
+  Row.attempts_here (path.attemptsAll (check := checked) (by decide +kernel))
 
 theorem controls :
     ¬ RowPrefix {} (readAt x) store (.outside why) store [] ∧
@@ -134,7 +145,7 @@ theorem omitted : ¬ RowPrefix {} twice store (.outside why) store [event x] := 
     | .outside _ => decide (es.length = 2)
     | _ => true
   exact Bool.noConfusion (show false = true from
-    Row.attempts_here (path.attemptsAll (check := check) rfl))
+    Row.attempts_here (path.attemptsAll (check := check) (by unfold check; decide +kernel)))
 
 open AttemptReplay
 
@@ -219,14 +230,18 @@ def edited (win : Bool) : Row Pt :=
 theorem edits (win : Bool) :
     ∃ out es, RowPrefix {} (edited win) store (.outside why) out es ∧
       (RowEvent.accesses es).map (·.kind) = [.write, .read, .write, .consume] ∧ out.get? x = none := by
-  have stop : execRow {} (edited win) store [] = .stuck why := by cases win <;> rfl
+  have stop : execRow {} (edited win) store [] = .stuck why := by
+    apply stopped
+    cases win <;> decide +kernel
   obtain ⟨out, es, path⟩ := rowCut sameFailure.2.2 stop
   let check : Row Pt → Store → List RowEvent → Bool := fun row t events =>
     match row with
     | .outside _ => t.get? x == none && (RowEvent.accesses events).map (·.kind) ==
         [.write, .read, .write, .consume]
     | _ => true
-  have all : (edited win).attemptsAll {} check store [] = true := by cases win <;> rfl
+  have all : (edited win).attemptsAll {} check store [] = true := by
+    unfold check
+    cases win <;> decide +kernel
   have atEnd := Row.attempts_here (path.attemptsAll all)
   change (out.get? x == none && (RowEvent.accesses es).map (·.kind) ==
     [.write, .read, .write, .consume]) = true at atEnd
@@ -268,7 +283,8 @@ end Targets
 end OverlapAttempts
 
 namespace OverlapAttempts.Interposed
-open Kernel Probe Probe.MemberEntryCase (go go_ok)
+open Kernel Probe
+open Probe.MemberEntryCase (go go_ok)
 
 def program : Script := ⟨[
   [fun _ => .finish (.overlap [((1, 0), []), ((2, 0), [("n", .owned (u8 7))])] [] (0, 1)),
