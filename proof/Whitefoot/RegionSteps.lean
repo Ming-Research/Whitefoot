@@ -40,7 +40,7 @@ def DeclaredStep.map (f : String → String) (h : SRowSelection → SRowSelectio
   | .inl s => .inl (s.rename f)
   | .inr sel => .inr (h sel)
 
-def RowStep.map (f : String → String) (h : SRowSelection → SRowSelection) : RowStep → RowStep
+def RegionStep.map (f : String → String) (h : SRowSelection → SRowSelection) : RegionStep → RegionStep
   | .step s => .step (s.rename f)
   | .select sel picks => .select (h sel) (picks.map (RunPick.map f))
   | .measure m => .measure m
@@ -94,12 +94,12 @@ theorem RunPick.map_id {α : Type} (p : RunPick α) : p.map id = p := by cases p
 
 theorem readRowSteps_map {f : String → String} {h : SRowSelection → SRowSelection} (m : SelectionMap f h) :
     ∀ t : List DeclaredStep, readRowSteps (t.map (DeclaredStep.map f h)) =
-      ((readRowSteps t).1.map (RowStep.map f h), (readRowSteps t).2.1.map (RunPick.map f),
-        (readRowSteps t).2.2.map (RowStep.map f h))
+      ((readRowSteps t).1.map (RegionStep.map f h), (readRowSteps t).2.1.map (RunPick.map f),
+        (readRowSteps t).2.2.map (RegionStep.map f h))
   | [] => rfl
   | .inl s :: t => by
     have ih := readRowSteps_map m t
-    cases s <;> simp only [List.map_cons, DeclaredStep.map, SStep.rename, readRowSteps, ih, RowStep.map, RunPick.map,
+    cases s <;> simp only [List.map_cons, DeclaredStep.map, SStep.rename, readRowSteps, ih, RegionStep.map, RunPick.map,
       List.map_nil]
   | .inr sel :: t => by
     have ih := readRowSteps_map m t
@@ -121,12 +121,12 @@ theorem readRowSteps_map {f : String → String} {h : SRowSelection → SRowSele
         rw [m.measure]
         by_cases e : n = "len"
         · subst e
-          simp [readRowSteps, ih, RowStep.map, RunPick.map]
-        · simp [readRowSteps, ih, RowStep.map, e]
+          simp [readRowSteps, ih, RegionStep.map, RunPick.map]
+        · simp [readRowSteps, ih, RegionStep.map, e]
       | interval a b =>
         show readRowSteps (.inr (h (.interval a b)) :: _) = _
         rw [m.interval]
-        simp only [readRowSteps, ih, List.map_cons, RowStep.map, m.interval, RunPick.map]
+        simp only [readRowSteps, ih, List.map_cons, RegionStep.map, m.interval, RunPick.map]
       | _ => cases hs
 
 theorem after_map (f : String → String) (h : SRowSelection → SRowSelection) (r : RowRegion) :
@@ -149,11 +149,11 @@ theorem after_map (f : String → String) (h : SRowSelection → SRowSelection) 
     rfl
 
 theorem RowRegion.tail_rename (f : String → String) (r : RowRegion) :
-    (r.rename f).tail = r.tail.map (RowStep.map f (SRowSelection.rename f)) := by
+    (r.rename f).tail = r.tail.map (RegionStep.map f (SRowSelection.rename f)) := by
   unfold RowRegion.tail RowRegion.rename
   rw [after_map, readRowSteps_map (rename_selections f)]
 
-theorem RowRegion.tail_reached (r : RowRegion) : r.reached.tail = r.tail.map (RowStep.map id SRowSelection.atBody) := by
+theorem RowRegion.tail_reached (r : RowRegion) : r.reached.tail = r.tail.map (RegionStep.map id SRowSelection.atBody) := by
   have same : r.reached = { path := r.path.map (SStep.rename id), selection := r.selection.atBody,
       suffix := r.suffix.map (SStep.rename id),
       rest := r.rest.map fun x => (x.1.atBody, x.2.map (SStep.rename id)) } := by
@@ -172,7 +172,7 @@ def RunPick.positions : RunPick String → List String
   | .within lo hi => [lo, hi]
   | .count => []
 
-def RowStep.positions : RowStep → List String
+def RegionStep.positions : RegionStep → List String
   | .step s => SPath.subscripts [s]
   | .select sel picks => sel.positions ++ picks.flatMap RunPick.positions
   | .measure _ => []
@@ -192,14 +192,14 @@ theorem readRowSteps_positions : ∀ (t : List DeclaredStep) (n : String),
       fun ⟨e, he, hn⟩ => ⟨e, List.mem_cons_of_mem _ he, hn⟩
     have here : n ∈ DeclaredStep.positions d → ∃ e ∈ d :: t, n ∈ DeclaredStep.positions e :=
       fun hn => ⟨d, List.mem_cons_self, hn⟩
-    have single : ∀ s : RowStep, (n ∈ s.positions → n ∈ DeclaredStep.positions d) →
+    have single : ∀ s : RegionStep, (n ∈ s.positions → n ∈ DeclaredStep.positions d) →
         (∃ x ∈ s :: (readRowSteps t).1, n ∈ x.positions) → ∃ e ∈ d :: t, n ∈ DeclaredStep.positions e := by
       rintro s hs ⟨x, hx, hn⟩
       rcases List.mem_cons.mp hx with rfl | hx
       · exact here (hs hn)
       · exact up (one ⟨x, hx, hn⟩)
     have picked : ∀ sel : SRowSelection, (n ∈ sel.positions → n ∈ DeclaredStep.positions d) →
-        (∃ x ∈ RowStep.select sel (readRowSteps t).2.1 :: (readRowSteps t).2.2, n ∈ x.positions) →
+        (∃ x ∈ RegionStep.select sel (readRowSteps t).2.1 :: (readRowSteps t).2.2, n ∈ x.positions) →
           ∃ e ∈ d :: t, n ∈ DeclaredStep.positions e := by
       rintro sel hs ⟨x, hx, hn⟩
       rcases List.mem_cons.mp hx with rfl | hx
@@ -230,7 +230,7 @@ theorem readRowSteps_positions : ∀ (t : List DeclaredStep) (n : String),
       cases hs : sel.starts with
       | true =>
         rw [readRowSteps_starts hs]
-        have both : (∃ x ∈ (if sel.ordered then RowStep.select sel (readRowSteps t).2.1 :: (readRowSteps t).2.2
+        have both : (∃ x ∈ (if sel.ordered then RegionStep.select sel (readRowSteps t).2.1 :: (readRowSteps t).2.2
             else .select sel [] :: (readRowSteps t).1), n ∈ x.positions) →
               ∃ e ∈ (Sum.inr sel :: t : List DeclaredStep), n ∈ DeclaredStep.positions e := by
           cases sel.ordered with
@@ -272,7 +272,7 @@ theorem RowRegion.positions_path {r : RowRegion} {n : String} (h : n ∈ r.path.
   exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ h))
 
 /-- Every name a region is read by is one of its positions. -/
-theorem RowRegion.positions_tail {r : RowRegion} {s : RowStep} (hs : s ∈ r.tail) {n : String} (hn : n ∈ s.positions) :
+theorem RowRegion.positions_tail {r : RowRegion} {s : RegionStep} (hs : s ∈ r.tail) {n : String} (hn : n ∈ s.positions) :
     n ∈ r.positions := by
   obtain ⟨d, hd, hn⟩ := (readRowSteps_positions r.after n).1 ⟨s, hs, hn⟩
   have path : ∀ {p : SPath}, d ∈ (p.map Sum.inl : List DeclaredStep) → n ∈ p.subscripts := by
@@ -321,7 +321,7 @@ theorem SStep.observed_rename {f : String → String} {eval read : Term → Opti
     show _ = (((eval (.name n)).map ObservationStep.index).getD .missing).rename f
     cases eval (.name n) <;> rfl
 
-theorem RowStep.observed_rename {f : String → String} {eval read : Term → Option Int} {s : RowStep}
+theorem RegionStep.observed_rename {f : String → String} {eval read : Term → Option Int} {s : RegionStep}
     (same : ∀ n ∈ s.positions, read (.name (f n)) = eval (.name n)) :
     (s.map f (SRowSelection.rename f)).observed read = (s.observed eval).rename f := by
   cases s with
@@ -349,7 +349,7 @@ theorem RowRegion.region_rename {f : String → String} {eval read : Term → Op
     rw [List.mem_singleton.mp hy] at e
     exact List.mem_filterMap.mpr ⟨s, hs, e⟩
   · rw [List.map_map, List.map_map]
-    exact List.map_congr_left fun s hs => RowStep.observed_rename fun n hn => same n (positions_tail hs hn)
+    exact List.map_congr_left fun s hs => RegionStep.observed_rename fun n hn => same n (positions_tail hs hn)
 
 /-- The part a body reaches, in an observation. -/
 def reachedStep : ObservationStep → ObservationStep

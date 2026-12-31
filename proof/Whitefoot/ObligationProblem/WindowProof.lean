@@ -61,7 +61,7 @@ def RowPart (σ : StateSetting) (idx : String → Option Int) (ty : σ.Ty) (a : 
   | .measure m => σ.measurePath ty a m = some r
   | sel => ∃ k el r', σ.element ty = some el ∧ r = (σ.slotsPath ty ++ [k]) ++ r' ∧
       (∀ t e, fieldsAt σ el (fieldSteps row.suffix) = some (t, e) → t <+: r') ∧
-      ∀ part, sel = .window part → ∃ ks, σ.rowSlots ty a sel idx = some ks ∧ k ∈ ks
+      ∀ part, sel.slots = .window part → ∃ ks, σ.rowSlots ty a sel.slots idx = some ks ∧ k ∈ ks
 
 /-- An observation below some fields is one of the value they lead to. -/
 theorem observe_into (idx : String → Option Int) (m : ObservationPath)
@@ -109,7 +109,7 @@ theorem region_part {idx : String → Option Int} (ev : Term → Option Int) {ro
     (hx : x ∈ observePath σ idx (row.region ev) [] ty (some a) false) (hs : x.support = false) :
     ∃ t cty b r, fieldsAt σ ty (fieldSteps row.path) = some (t, cty) ∧ a.at? t = some b ∧ x.path = t ++ r ∧
       RowPart σ idx cty b row r := by
-  obtain ⟨path, sel, suffix⟩ := row
+  obtain ⟨path, sel, suffix, others⟩ := row
   dsimp only at hpath hsel ⊢
   have hfields : ∀ (F : SStep → ObservationStep), (∀ f, F (.field f) = .field f) → ∀ p : SPath, p.all isField = true →
       p.map F = (fieldSteps p).map ObservationStep.field := by
@@ -125,36 +125,36 @@ theorem region_part {idx : String → Option Int} (ev : Term → Option Int) {ro
       | payload _ _ => exact Bool.noConfusion (show false = true from hp)
       | index _ => exact Bool.noConfusion (show false = true from hp)
   -- below a slot the suffix's fields lie first
-  have below : ∀ (F : SStep → ObservationStep), (∀ f, F (.field f) = .field f) →
-      ∀ {base : Path} {el : σ.Ty} {w : Option Owned}, x ∈ observePath σ idx (suffix.map F) base el w false →
+  have below : ∀ (m : ObservationPath) {base : Path} {el : σ.Ty} {w : Option Owned},
+      x ∈ observePath σ idx ((fieldSteps suffix).map ObservationStep.field ++ m) base el w false →
         ∃ r', x.path = base ++ r' ∧ ∀ t e, fieldsAt σ el (fieldSteps suffix) = some (t, e) → t <+: r' := by
-    intro F hF base el w h
+    intro m base el w h
     obtain ⟨r', hr⟩ := Writes.observe_prefix idx _ base el w x h
     refine ⟨r', hr.symm, fun t e ht => ?_⟩
-    obtain ⟨m, hm⟩ := steps_fields hF suffix
-    rw [hm] at h
     have h1 := observe_fields idx m _ base el e t w ht x h hs
     rw [← hr] at h1
     exact (List.prefix_append_right_inj base).1 h1
-  have hgroup : (∀ m, sel ≠ .measure m) → ∀ (F : SStep → ObservationStep), (∀ f, F (.field f) = .field f) →
-      x ∈ observePath σ idx (path.map F ++ [.group sel] ++ suffix.map F) [] ty (some a) false →
+  have hgroup : ∀ (picks : List (RunPick (Option Int))) (m : ObservationPath),
+      x ∈ observePath σ idx (path.map (SStep.observed ev) ++
+        .group sel.slots picks :: ((fieldSteps suffix).map ObservationStep.field ++ m)) [] ty (some a) false →
       ∃ t cty b r, fieldsAt σ ty (fieldSteps path) = some (t, cty) ∧ a.at? t = some b ∧ x.path = t ++ r ∧
         ∃ k el r', σ.element cty = some el ∧ r = (σ.slotsPath cty ++ [k]) ++ r' ∧
           (∀ t e, fieldsAt σ el (fieldSteps suffix) = some (t, e) → t <+: r') ∧
-          ∀ part, sel = .window part → ∃ ks, σ.rowSlots cty b sel idx = some ks ∧ k ∈ ks := by
-    intro _ F hF hx
-    rw [hfields F hF path hpath, List.append_assoc] at hx
+          ∀ part, sel.slots = .window part → ∃ ks, σ.rowSlots cty b sel.slots idx = some ks ∧ k ∈ ks := by
+    intro picks m hx
+    rw [hfields (SStep.observed ev) (fun _ => rfl) path hpath] at hx
     obtain ⟨t, cty, b, h1, h2, h3⟩ := observe_into idx _ (fun base ty y hy => by
-      rw [List.singleton_append, Writes.observe_group_none, List.mem_singleton] at hy
+      rw [Writes.observe_group_none, List.mem_singleton] at hy
       subst hy
       rfl) _ _ _ _ x hx hs
-    rw [List.nil_append, List.singleton_append] at h3
+    rw [List.nil_append] at h3
     have habs : ∀ y : ObservedPart, y.support = true → x ≠ y := by
       intro y hy he
       rw [he, hy] at hs
       cases hs
-    by_cases hint : ∃ lo hi, sel = .interval lo hi
-    · obtain ⟨lo, hi, rfl⟩ := hint
+    by_cases hint : ∃ lo hi, sel.slots = .interval lo hi
+    · obtain ⟨lo, hi, same⟩ := hint
+      rw [same] at h3 ⊢
       rw [Writes.observe_interval] at h3
       unfold Writes.offsetsPart at h3
       split at h3
@@ -175,20 +175,21 @@ theorem region_part {idx : String → Option Int} (ev : Term → Option Int) {ro
               · next k _ =>
                 rcases List.mem_cons.1 h3 with h3 | h3
                 · exact absurd h3 (habs _ rfl)
-                · obtain ⟨r', hr, hf⟩ := below F hF h3
+                · obtain ⟨r', hr, hf⟩ := below m h3
                   exact ⟨t, cty, b, (σ.slotsPath cty ++ [k]) ++ r', h1, h2, by rw [hr, List.append_assoc]; rfl, k, el, r',
                     he, rfl, hf, fun _ h => by cases h⟩
               · exact absurd (List.mem_singleton.1 h3) (habs _ rfl)
-    · have hint : ∀ lo hi, sel ≠ .interval lo hi := fun lo hi h => hint ⟨lo, hi, h⟩
-      rw [Writes.observe_group idx sel _ _ _ b hint] at h3
+    · have hint : ∀ lo hi, sel.slots ≠ .interval lo hi := fun lo hi h => hint ⟨lo, hi, h⟩
+      rw [Writes.observe_group idx sel.slots picks _ _ _ b hint] at h3
       rcases List.mem_append.1 h3 with h3 | h3
       · exact absurd rfl (habs x (Writes.layoutWords_marks _ _ _ _ x h3).2)
-      · cases hks : σ.rowSlots cty b sel idx with
+      · cases hks : (σ.rowSlots cty b sel.slots idx).bind (pickRun picks) with
         | none =>
           rw [hks] at h3
           exact absurd (List.mem_singleton.1 h3) (habs _ rfl)
-        | some ks =>
+        | some out =>
           rw [hks] at h3
+          obtain ⟨ks, hks, among⟩ := picked_from hks
           rcases List.mem_cons.1 h3 with h3 | h3
           · exact absurd h3 (habs _ rfl)
           · obtain ⟨k, hk, h3⟩ := List.mem_flatMap.1 h3
@@ -200,24 +201,32 @@ theorem region_part {idx : String → Option Int} (ev : Term → Option Int) {ro
               rw [stored_whole idx _ _ _ el b k he] at h3
               rcases List.mem_cons.1 h3 with h3 | h3
               · exact absurd h3 (habs _ rfl)
-              · obtain ⟨r', hr, hf⟩ := below F hF h3
+              · obtain ⟨r', hr, hf⟩ := below m h3
                 exact ⟨t, cty, b, (σ.slotsPath cty ++ [k]) ++ r', h1, h2, by rw [hr, List.append_assoc]; rfl, k, el, r',
-                  he, rfl, hf, fun _ _ => ⟨ks, hks, hk⟩⟩
-  unfold RowRegion.region at hx
+                  he, rfl, hf, fun _ _ => ⟨ks, hks, among k hk⟩⟩
+  have hother : sel ≠ .whole → (∀ m, sel ≠ .measure m) → ∃ picks m, x ∈ observePath σ idx
+      (path.map (SStep.observed ev) ++ .group sel.slots picks ::
+        ((fieldSteps suffix).map ObservationStep.field ++ m)) [] ty (some a) false := fun whole measure => by
+    obtain ⟨picks, m, tail⟩ := tail_fields ev (row := ⟨path, sel, suffix, others⟩) whole measure
+    refine ⟨picks, m, ?_⟩
+    rw [← tail]
+    exact hx
   unfold RowPart
-  dsimp only at hx ⊢
+  dsimp only
   cases sel with
   | whole => exact absurd rfl hsel
   | measure m =>
-    dsimp only at hx ⊢
-    rw [hfields _ (fun _ => rfl) path hpath, List.append_assoc] at hx
+    have hx : x ∈ observePath σ idx (path.map (SStep.observed ev) ++
+        .measure m :: (readRowSteps (suffix.map .inl ++ others.flatMap fun x => .inr x.1 :: x.2.map .inl)).1.map
+          (RegionStep.observed ev)) [] ty (some a) false := hx
+    rw [hfields _ (fun _ => rfl) path hpath] at hx
     obtain ⟨t, cty, b, h1, h2, h3⟩ := observe_into idx _ (fun base ty y hy => by
-      rw [List.singleton_append, step_measure] at hy
+      rw [step_measure] at hy
       rcases List.mem_append.1 hy with hy | hy
       · cases (show y ∈ ([] : List ObservedPart) from hy)
       · cases List.mem_singleton.1 hy
         rfl) _ _ _ _ x hx hs
-    rw [List.nil_append, List.singleton_append, Writes.observe_measure] at h3
+    rw [List.nil_append, Writes.observe_measure] at h3
     rcases List.mem_append.1 h3 with h3 | h3
     · have h4 := (Writes.layoutWords_marks _ _ _ _ x h3).2
       rw [hs] at h4
@@ -229,8 +238,8 @@ theorem region_part {idx : String → Option Int} (ev : Term → Option Int) {ro
         cases hs
       | some r => exact ⟨t, cty, b, r, h1, h2, by rw [h4, hd]; rfl, hd⟩
   | _ =>
-    refine hgroup (fun _ h => by cases h) _ ?_ hx
-    exact fun _ => rfl
+    obtain ⟨picks, m, h⟩ := hother nofun nofun
+    exact hgroup picks m h
 
 /-! ## Where the parts an entry writes lie -/
 
@@ -250,11 +259,11 @@ theorem rowPart_hit (laws : StateLaws σ) (hoff : ∀ b : ZBound, val { b with o
       (∃ n, σ.measure ty "len" o = some n ∧ x < n) ∧ ∃ n, σ.measure ty "len" z = some n ∧ x < n)
     (hlen : ∀ b, len = some b → SameWindow σ ty a o ∧ LenBound σ ty a (val b)) :
     Hit σ o z ty ((rowPart σ ty len ends row).steps.map (·.sem val)) ((rowPart σ ty len ends row).wordAt val) false r := by
-  obtain ⟨path, sel, suffix⟩ := row
+  obtain ⟨path, sel, suffix, others⟩ := row
   have group : (∀ m, sel ≠ .measure m) → (∃ k el r', σ.element ty = some el ∧ r = (σ.slotsPath ty ++ [k]) ++ r' ∧
       (∀ t e, fieldsAt σ el (fieldSteps suffix) = some (t, e) → t <+: r') ∧
-      ∀ part, sel = .window part → ∃ ks, σ.rowSlots ty a sel idx = some ks ∧ k ∈ ks) →
-      Hit σ o z ty (((match (generalizing := false) len, sel with
+      ∀ part, sel.slots = .window part → ∃ ks, σ.rowSlots ty a sel.slots idx = some ks ∧ k ∈ ks) →
+      Hit σ o z ty (((match (generalizing := false) len, sel.slots with
         | some b, .window part =>
           if part == "next" || part == "free" then ZoneStep.span b none
           else if part == "last" then .span { b with off := b.off - 1 } none
@@ -282,7 +291,8 @@ theorem rowPart_hit (laws : StateLaws σ) (hoff : ∀ b : ZBound, val { b with o
       refine key _ ?_
       exact any
     | some b =>
-      cases sel with
+      generalize sel.slots = slots at hks ⊢
+      cases slots with
       | window part =>
         obtain ⟨hwin, hbound⟩ := hlen b rfl
         obtain ⟨ks, hrow, hk⟩ := hks part rfl
@@ -377,10 +387,10 @@ theorem under_steps (fs : List String) (z : Zone) :
 
 theorem rowPart_ne (laws : StateLaws σ) {idx : String → Option Int} {ty : σ.Ty} {a : Owned} {row : RowRegion} {r : Path}
     (h : RowPart σ idx ty a row r) (hsel : row.selection ≠ .whole) : r ≠ [] := by
-  obtain ⟨path, sel, suffix⟩ := row
+  obtain ⟨path, sel, suffix, others⟩ := row
   have group : (∃ k el r', σ.element ty = some el ∧ r = (σ.slotsPath ty ++ [k]) ++ r' ∧
       (∀ t e, fieldsAt σ el (fieldSteps suffix) = some (t, e) → t <+: r') ∧
-      ∀ part, sel = .window part → ∃ ks, σ.rowSlots ty a sel idx = some ks ∧ k ∈ ks) → r ≠ [] := by
+      ∀ part, sel.slots = .window part → ∃ ks, σ.rowSlots ty a sel.slots idx = some ks ∧ k ∈ ks) → r ≠ [] := by
     rintro ⟨k, _, r', _, rfl, _⟩
     simp
   unfold RowPart at h
@@ -452,7 +462,7 @@ theorem writesPart_spec {row : RowRegion} (h : writesPart row = true) :
     row.path = [] ∧ row.suffix = [] ∧ row.selection ≠ .whole := by
   unfold writesPart at h
   simp only [Bool.and_eq_true, List.isEmpty_iff, bne_iff_ne, ne_eq] at h
-  exact ⟨h.1.1.1, h.1.1.2, h.1.2⟩
+  exact ⟨h.1.1.1.1, h.1.1.1.2, h.1.2⟩
 
 /-- A part apart from each part the entries write is spared. -/
 theorem rows_spare {rows : List RowRegion} {ty : σ.Ty} {a : Owned} {p : Path}
@@ -480,7 +490,7 @@ theorem rows_spare {rows : List RowRegion} {ty : σ.Ty} {a : Owned} {p : Path}
 theorem rowPart_slots {idx : String → Option Int} {ty : σ.Ty} {a : Owned} {row : RowRegion} {r : Path}
     (h : RowPart σ idx ty a row r) (hsel : row.selection ≠ .whole) (hm : ∀ m, row.selection ≠ .measure m) :
     ∃ k el r', σ.element ty = some el ∧ r = (σ.slotsPath ty ++ [k]) ++ r' := by
-  obtain ⟨path, sel, suffix⟩ := row
+  obtain ⟨path, sel, suffix, others⟩ := row
   unfold RowPart at h
   dsimp only at h hsel hm
   cases sel with
@@ -548,7 +558,7 @@ theorem rowPart_elems (laws : StateLaws σ) (hoff : ∀ b : ZBound, val { b with
       exact hx
   have hsteps : ∃ st : ZoneStep, (rowPart σ ty (some len) ends row).steps = [st] ∧
       (rowPart σ ty (some len) ends row).word = none ∧ ∃ I, st.sem val = .elems I := by
-    obtain ⟨path, sel, suffix⟩ := row
+    obtain ⟨path, sel, suffix, others⟩ := row
     obtain ⟨_, hsuf, hwhole⟩ := writesPart_spec hw
     dsimp only at hsuf hwhole hsel
     subst hsuf
@@ -561,8 +571,8 @@ theorem rowPart_elems (laws : StateLaws σ) (hoff : ∀ b : ZBound, val { b with
     cases sel with
     | whole => exact absurd rfl hwhole
     | measure m => exact absurd rfl (hsel m)
-    | window part =>
-      dsimp only
+    | window part | reached part =>
+      dsimp only [SRowSelection.slots]
       rw [hbelow]
       refine ⟨_, rfl, rfl, ?_⟩
       split
@@ -571,7 +581,7 @@ theorem rowPart_elems (laws : StateLaws σ) (hoff : ∀ b : ZBound, val { b with
         · exact ⟨_, rfl⟩
         · exact ⟨_, rfl⟩
     | _ =>
-      dsimp only
+      dsimp only [SRowSelection.slots]
       rw [hbelow]
       exact ⟨_, rfl, rfl, _, rfl⟩
   obtain ⟨st, h1, h2, I, hI⟩ := hsteps
@@ -618,10 +628,10 @@ theorem window_leaf (laws : StateLaws σ) (hoff : ∀ b : ZBound, val { b with o
       refine .inl fun d hd => rows_spare hrows fun row hr r hp => ?_
       have hnt := hq row hr
       obtain ⟨_, _, hsel⟩ := writesPart_spec (hrows row hr).1
-      obtain ⟨path, sel, suffix⟩ := row
+      obtain ⟨path, sel, suffix, others⟩ := row
       have group : (∃ j el r', σ.element ty = some el ∧ r = (σ.slotsPath ty ++ [j]) ++ r' ∧
           (∀ t e, fieldsAt σ el (fieldSteps suffix) = some (t, e) → t <+: r') ∧
-          ∀ part, sel = .window part → ∃ ks, σ.rowSlots ty a sel (fun _ => none) = some ks ∧ j ∈ ks) →
+          ∀ part, sel.slots = .window part → ∃ ks, σ.rowSlots ty a sel.slots (fun _ => none) = some ks ∧ j ∈ ks) →
           pathsApart r d = true := by
         rintro ⟨j, el, r', he, rfl, _⟩
         exact apart_extend r' (apart_extend [j] (laws.slots_beside ty el a k x he d hd))
@@ -697,7 +707,7 @@ theorem window_leaf (laws : StateLaws σ) (hoff : ∀ b : ZBound, val { b with o
             obtain ⟨x, hx⟩ := (Writes.step_apart laws hp).2.2 (by rw [he]; rfl)
             exact hne x hx
           obtain ⟨_, _, hsel⟩ := writesPart_spec (hrows row hr).1
-          obtain ⟨path, sl, suffix⟩ := row
+          obtain ⟨path, sl, suffix, others⟩ := row
           unfold RowPart at hr'
           dsimp only at hr' hsel
           cases sl with

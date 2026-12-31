@@ -113,82 +113,11 @@ end Row
 
 /-- Whether a selection names its slots by the length. -/
 def SRowSelection.byLength : SRowSelection → Bool
-  | .window _ | .page _ => true
+  | .window _ | .reached _ | .page _ => true
   | _ => false
-
-theorem SRowSelection.declared_cases (s : SRowSelection) :
-    s = .whole ∨ (∃ i, s = .segment i) ∨ s.declared = [.inr s] := by
-  cases s with
-  | whole => exact .inl rfl
-  | segment i => exact .inr (.inl ⟨i, rfl⟩)
-  | _ => exact .inr (.inr rfl)
 
 private theorem some_inj {l l' : List DeclaredStep} (h : l.map some = l'.map some) : l = l' :=
   (List.map_inj_right (f := some) (fun _ _ => Option.some.inj)).mp h
-
-private theorem inl_inj {l l' : SPath} (h : (l.map Sum.inl : List DeclaredStep) = l'.map Sum.inl) : l = l' :=
-  (List.map_inj_right (f := (Sum.inl : SStep → DeclaredStep)) (fun _ _ => Sum.inl.inj)).mp h
-
-private theorem not_plain {l : SPath} {s : SRowSelection} : (Sum.inr s : DeclaredStep) ∉ l.map Sum.inl := by
-  intro h
-  obtain ⟨_, _, e⟩ := List.mem_map.mp h
-  cases e
-
-private theorem split_plain : ∀ {a b : SPath} {x y : SRowSelection} {c d : List DeclaredStep},
-    a.map Sum.inl ++ Sum.inr x :: c = b.map Sum.inl ++ Sum.inr y :: d → a = b ∧ x = y ∧ c = d
-  | [], [], _, _, _, _, h => by
-    cases h
-    exact ⟨rfl, rfl, rfl⟩
-  | [], _ :: _, _, _, _, _, h => by simp at h
-  | _ :: _, [], _, _, _, _, h => by simp at h
-  | s :: a, t :: b, x, y, c, d, h => by
-    simp only [List.map_cons, List.cons_append, List.cons.injEq, Sum.inl.injEq] at h
-    obtain ⟨rfl, h⟩ := h
-    obtain ⟨rfl, rest⟩ := split_plain h
-    exact ⟨rfl, rest⟩
-
-/-- A region whose declared path is a measure below the steps `q` is that
-measure at `q`. -/
-theorem RowRegion.of_measure {r : RowRegion} {q : SPath} {m : String}
-    (h : r.declared = q.map Sum.inl ++ [Sum.inr (.measure m)]) :
-    r.path = q ∧ r.selection = .measure m ∧ r.suffix = [] := by
-  obtain ⟨p, sel, suf⟩ := r
-  have h : p.map Sum.inl ++ sel.declared ++ suf.map Sum.inl = q.map Sum.inl ++ [Sum.inr (.measure m)] := h
-  have ends : (Sum.inr (.measure m) : DeclaredStep) ∈ p.map Sum.inl ++ sel.declared ++ suf.map Sum.inl := by
-    rw [h]
-    exact List.mem_append_right _ List.mem_cons_self
-  rcases sel.declared_cases with rfl | ⟨i, rfl⟩ | e
-  · rcases List.mem_append.mp ends with e | e
-    · rcases List.mem_append.mp e with e | e
-      · exact (not_plain e).elim
-      · cases e
-    · exact (not_plain e).elim
-  · rcases List.mem_append.mp ends with e | e
-    · rcases List.mem_append.mp e with e | e
-      · exact (not_plain e).elim
-      · cases List.mem_singleton.mp e
-    · exact (not_plain e).elim
-  · rw [e, List.append_assoc] at h
-    obtain ⟨e1, e2, e3⟩ := split_plain
-      (show p.map Sum.inl ++ Sum.inr sel :: suf.map Sum.inl = q.map Sum.inl ++ [Sum.inr (.measure m)] from h)
-    exact ⟨e1, e2, List.map_eq_nil_iff.mp e3⟩
-
-/-- The step of a path that writes a region's selection, and what stands
-before and after it. -/
-private theorem step_of {r : RowRegion} {p : List RStep} (h : writtenAs r p = true)
-    (hs : r.selection.declared = [.inr r.selection]) :
-    ∃ before step after, p = before ++ step :: after ∧
-      before.map declaredStep = (r.path.map Sum.inl : List DeclaredStep).map some ∧
-      declaredStep step = some (.inr r.selection) ∧
-      after.map declaredStep = (r.suffix.map Sum.inl : List DeclaredStep).map some := by
-  have e : p.map declaredStep =
-      ((r.path.map Sum.inl ++ r.selection.declared ++ r.suffix.map Sum.inl : List DeclaredStep)).map some :=
-    of_decide_eq_true h
-  rw [hs, List.append_assoc, List.map_append] at e
-  obtain ⟨before, rest, hp, hb, hr⟩ := List.map_eq_append_iff.mp e
-  obtain ⟨step, after, hrest, hstep, hafter⟩ := List.map_eq_cons_iff.mp
-    (show rest.map declaredStep = some (Sum.inr r.selection) :: (r.suffix.map Sum.inl).map some from hr)
-  exact ⟨before, step, after, by rw [hp, hrest], hb, hstep, hafter⟩
 
 /-- A step that writes such a selection names its slots by the length too. -/
 private theorem step_byLength {step : RStep} {s : SRowSelection} (h : declaredStep step = some (.inr s))
@@ -231,28 +160,18 @@ theorem mem_rowRegions {σ : StateSetting} {name x : String} {r : RowRegion} :
     · exact .inr (List.mem_map.mpr ⟨(x, r), List.mem_filter.mpr ⟨h, beq_self_eq_true x⟩, rfl⟩)
     · exact .inl h
 
-private theorem original_region {σ : StateSetting} {name x : String} {r : RowRegion}
-    (h : r ∈ rowRegions σ name x) (ne : r.selection ≠ .measure "len") :
-    (x, r) ∈ σ.rowWrites name ∨ r ∈ σ.rowPaths name x := by
-  rcases mem_rowRegions.mp h with hw | hr
-  · exact .inl hw
-  obtain ⟨q, hq, eq⟩ := List.mem_map.mp hr
-  unfold RowRegion.readWord at eq
-  split at eq
-  · exact absurd (congrArg RowRegion.selection eq.symm) ne
-  · exact .inr (eq ▸ hq)
-
 /-- What an accepted function's rows say of lengths.
 
 - `written`: a measure the row writes is a length.
 - `beside`: each part of a window and each page the row names below a
-  parameter has among the regions below that parameter the length of the place
-  it is taken from, or that place or one around it as a whole. -/
+  parameter, wherever the path has it, has among the regions below that
+  parameter the length of the place it is taken from, or that place or one
+  around it as a whole. -/
 structure RowLengths (σ : StateSetting) (name : String) : Prop where
-  written : ∀ x r m, (x, r) ∈ σ.rowWrites name → r.selection = .measure m → m = "len"
-  beside : ∀ x, ∀ r ∈ rowRegions σ name x, r.selection.byLength = true → ∃ r' ∈ rowRegions σ name x,
-    (r'.path = r.path ∧ r'.selection = .measure "len" ∧ r'.suffix = []) ∨
-      (r'.selection = .whole ∧ r'.path ++ r'.suffix <+: r.path)
+  written : ∀ x r m, (x, r) ∈ σ.rowWrites name → r.declared.getLast? = some (.inr (.measure m)) → m = "len"
+  beside : ∀ x, ∀ r ∈ rowRegions σ name x, ∀ front sel back, r.declared = front ++ .inr sel :: back →
+    sel.byLength = true → ∃ r' ∈ rowRegions σ name x,
+      r'.declared = front ++ [.inr (.measure "len")] ∨ r'.declared <+: front
 
 section Regions
 
@@ -320,18 +239,16 @@ private theorem entry_region (agrees : CallViewsAgree name sig tyOf b) (form : e
 
 /-- The length stands beside a region that lies by it, by declared paths. -/
 private theorem length_beside (agrees : CallViewsAgree name sig tyOf b) (form : eff1Check b.params b.row = none)
-    {x : String} {r : RowRegion} (hr : r ∈ rowRegions σ name x) (hs : r.selection.byLength = true) :
-    ∃ r' ∈ rowRegions σ name x, r'.declared = r.path.map Sum.inl ++ [Sum.inr (.measure "len")] ∨
-      r'.declared <+: r.path.map Sum.inl := by
+    {x : String} {r : RowRegion} (hr : r ∈ rowRegions σ name x) {front back : List DeclaredStep} {sel : SRowSelection}
+    (at_ : r.declared = front ++ .inr sel :: back) (hs : sel.byLength = true) :
+    ∃ r' ∈ rowRegions σ name x, r'.declared = front ++ [.inr (.measure "len")] ∨ r'.declared <+: front := by
   obtain ⟨e, he, root, hw⟩ := region_entry agrees form hr
-  have shown : r.selection.declared = [.inr r.selection] := by
-    rcases r.selection.declared_cases with h | ⟨i, h⟩ | h
-    · rw [h] at hs
-      cases hs
-    · rw [h] at hs
-      cases hs
-    · exact h
-  obtain ⟨before, step, after, hp, hb, hstep, _⟩ := step_of hw shown
+  have eq : e.steps.map declaredStep = r.declared.map some := of_decide_eq_true hw
+  rw [at_, List.map_append] at eq
+  obtain ⟨before, rest, hp, hb, hrest⟩ := List.map_eq_append_iff.mp eq
+  obtain ⟨step, after, htail, hstep, _⟩ := List.map_eq_cons_iff.mp
+    (show rest.map declaredStep = some (Sum.inr sel) :: back.map some from hrest)
+  rw [htail] at hp
   have here : e.steps[before.length]? = some step := by rw [hp]; simp
   obtain ⟨o, ho, sameRoot, covers⟩ := eff1Check_length form he here (step_byLength hstep hs)
   rw [show e.steps.take before.length = before by rw [hp]; simp] at covers
@@ -343,24 +260,21 @@ private theorem length_beside (agrees : CallViewsAgree name sig tyOf b) (form : 
   · refine .inl (some_inj ?_)
     rw [← written, eq_of_beq same, List.map_append, List.map_append, hb]
     rfl
-  · obtain ⟨rest, h⟩ := List.isPrefixOf_iff_prefix.mp around
+  · obtain ⟨more, h⟩ := List.isPrefixOf_iff_prefix.mp around
     rw [← h, List.map_append, written] at hb
-    obtain ⟨front, back, whole, hfront, _⟩ := List.map_eq_append_iff.mp hb.symm
-    rw [some_inj hfront] at whole
-    exact .inr ⟨back, whole.symm⟩
+    obtain ⟨own, left, whole, hown, _⟩ := List.map_eq_append_iff.mp hb.symm
+    rw [some_inj hown] at whole
+    exact .inr ⟨left, whole.symm⟩
 
 private theorem length_written (agrees : CallViewsAgree name sig tyOf b) (form : eff1Check b.params b.row = none)
-    {x : String} {r : RowRegion} {m : String} (hr : (x, r) ∈ σ.rowWrites name) (hs : r.selection = .measure m)
-    (last : r.suffix = []) : m = "len" := by
+    {x : String} {r : RowRegion} {m : String} (hr : (x, r) ∈ σ.rowWrites name)
+    (last : r.declared.getLast? = some (.inr (.measure m))) : m = "len" := by
   obtain ⟨e, he, kind, _, hw⟩ := write_entry agrees hr
-  obtain ⟨before, step, after, hp, _, hstep, hafter⟩ := step_of hw (by rw [hs]; rfl)
-  rw [last] at hafter
-  have none_ : after = [] := List.map_eq_nil_iff.mp hafter
-  rw [hs] at hstep
-  have isMeasure : step = .measure m := declaredStep_injective (by rw [hstep]; rfl) hstep
   have ends : e.steps.getLast? = some (.measure m) := by
-    rw [hp, none_, isMeasure]
-    simp
+    have eq := congrArg List.getLast? (show e.steps.map declaredStep = r.declared.map some from of_decide_eq_true hw)
+    rw [List.getLast?_map, List.getLast?_map, last] at eq
+    obtain ⟨step, listed, is_⟩ := Option.map_eq_some_iff.mp eq
+    rw [listed, declaredStep_injective (a := step) (b := .measure m) (by rw [is_]; rfl) is_]
   obtain ⟨isRef, fixed, _⟩ := eff1Check_entry form he
   obtain ⟨p, hmem, hname⟩ := List.mem_map.mp isRef
   cases found : b.params.find? (·.name == e.root) with
@@ -374,37 +288,6 @@ private theorem length_written (agrees : CallViewsAgree name sig tyOf b) (form :
     · simp [Entry.writesOtherMeasure, kind, ends, hm] at fixed
 
 end Regions
-
-/-! ## The types a region is taken at -/
-
-/-- A subscript on a path of elements is taken from a type whose subscript
-selects no segment. -/
-theorem SubscriptsElements.at_index {σ : StateSetting} {i : String} {rest : SPath} : ∀ {p : SPath} {t base : σ.Ty},
-    SubscriptsElements σ t (p ++ .index i :: rest) → pathTy σ t p = some base →
-      ∀ tc, σ.rangeCells = some tc → tc.segmented base = false
-  | [], _, _, h, e, tc, hc => by
-    cases e
-    exact h.1 i rfl tc hc
-  | s :: p, t, base, h, e, tc, hc => by
-    rw [pathTy_cons] at e
-    cases hu : pathTy σ t [s] with
-    | none =>
-      rw [hu] at e
-      cases e
-    | some u =>
-      rw [hu] at e
-      exact SubscriptsElements.at_index (h.2 u hu) e tc hc
-
-private theorem same_entry {α : Type} : ∀ {l : List (String × α)}, (l.map (·.1)).Nodup → ∀ {p q : String × α},
-    p ∈ l → q ∈ l → p.1 = q.1 → p = q
-  | [], _, _, _, h, _, _ => absurd h List.not_mem_nil
-  | a :: l, distinct, p, q, hp, hq, e => by
-    rw [List.map_cons, List.nodup_cons] at distinct
-    rcases List.mem_cons.mp hp with ep | hp <;> rcases List.mem_cons.mp hq with eq | hq
-    · rw [ep, eq]
-    · exact absurd (List.mem_map.mpr ⟨q, hq, by rw [← e, ep]⟩) distinct.1
-    · exact absurd (List.mem_map.mpr ⟨p, hp, by rw [e, eq]⟩) distinct.1
-    · exact same_entry distinct.2 hp hq e
 
 /-! ## The rows of an accepted program -/
 
@@ -432,65 +315,7 @@ theorem rowLengths {σ : StateSetting} {T K : Type} [DecidableEq T] [TypeSys T] 
     rfl
   have form := fnCheck_row (accepts g hg)
   obtain ⟨sig, he, agrees, _⟩ := stateCallsAgree reading calls hf hb
-  have placed := reading.rows.placed f hf sig he
-  refine ⟨fun x r m hr hs => ?_, fun x r hr hs => ?_⟩
-  · obtain ⟨_, _, _, _, t, _, typed, _⟩ := placed x r (.inl hr)
-    refine length_written agrees form hr hs ?_
-    unfold RowRegion.typedAt at typed
-    cases hp : pathTy σ t r.path with
-    | none =>
-      rw [hp] at typed
-      cases typed
-    | some base =>
-      rw [hp, hs] at typed
-      exact List.isEmpty_iff.mp (Bool.and_eq_true_iff.mp typed).1
-  · obtain ⟨r', hr', beside⟩ := length_beside agrees form hr hs
-    refine ⟨r', hr', beside.imp RowRegion.of_measure fun around => ?_⟩
-    obtain ⟨rest, h⟩ := around
-    have h : r'.path.map Sum.inl ++ r'.selection.declared ++ r'.suffix.map Sum.inl ++ rest = r.path.map Sum.inl := h
-    rcases r'.selection.declared_cases with whole | ⟨i, segment⟩ | shown
-    · refine ⟨whole, ?_⟩
-      rw [whole] at h
-      have h : (r'.path ++ r'.suffix).map Sum.inl ++ rest = r.path.map Sum.inl := by
-        rw [← h, List.map_append]
-        simp [SRowSelection.declared]
-      obtain ⟨front, back, all, hfront, _⟩ := List.map_eq_append_iff.mp h.symm
-      rw [inl_inj hfront] at all
-      exact ⟨back, all.symm⟩
-    · exfalso
-      rw [segment] at h
-      have h : (r'.path ++ [SStep.index i]).map Sum.inl ++ (r'.suffix.map Sum.inl ++ rest) = r.path.map Sum.inl := by
-        rw [← h, List.map_append]
-        simp [SRowSelection.declared]
-      obtain ⟨front, back, all, hfront, _⟩ := List.map_eq_append_iff.mp h.symm
-      rw [inl_inj hfront, List.append_assoc] at all
-      obtain ⟨p, hp, ep, _, t, ht, _, elements, _⟩ := placed x r (original_region hr (by intro e; rw [e] at hs; cases hs))
-      obtain ⟨p', hp', ep', _, t', ht', typed, _, selects⟩ := placed x r' (original_region hr' (by rw [segment]; nofun))
-      obtain ⟨sig', he', _, names, _⟩ := reading.entry f hf
-      rw [he] at he'
-      cases he'
-      have distinct : (sig.params.map (·.1)).Nodup := by
-        rw [names]
-        exact (List.nodup_append.mp (reading.keys f hf)).1
-      have one := same_entry distinct hp hp' (ep.trans ep'.symm)
-      rw [← one, ht] at ht'
-      cases ht'
-      rw [all] at elements
-      cases hbase : pathTy σ t r'.path with
-      | none =>
-        unfold RowRegion.typedAt at typed
-        rw [hbase] at typed
-        cases typed
-      | some base =>
-        have at_ := (selects base hbase).1
-        rw [segment] at at_
-        obtain ⟨tc, cells, segmented, _⟩ := at_
-        rw [SubscriptsElements.at_index elements hbase tc cells] at segmented
-        cases segmented
-    · exfalso
-      rw [shown] at h
-      refine not_plain (l := r.path) (s := r'.selection) ?_
-      rw [← h]
-      exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ List.mem_cons_self))
+  exact ⟨fun x r m hr hs => length_written agrees form hr hs,
+    fun x r hr front sel back at_ hs => length_beside agrees form hr at_ hs⟩
 
 end Kernel

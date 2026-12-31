@@ -464,7 +464,7 @@ def linkedAt? (n : Tree) : Option LinkedDecl := do
 /-- The descriptor word or part named by a supplied declaration. Retain
 the element type for the shared-handle check on a selected slot. -/
 def selectedRegion (r : RowRegion) (q : ResolvedPlace) : Option ResolvedPlace := do
-  guard (r.path.isEmpty && r.suffix.isEmpty)
+  guard (r.path.isEmpty && r.suffix.isEmpty && r.rest.isEmpty)
   match r.selection with
   | .whole => return q
   | .measure m =>

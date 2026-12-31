@@ -40,10 +40,14 @@ def EffStep.rowTokens : EffStep → List String
 def stepTokens (steps : List RStep) : List String :=
   (steps.flatMap RStep.spell).flatMap EffStep.rowTokens
 
+/-- The word that stores a measure: a page count has none of its own. -/
+def SRowSelection.word : SRowSelection → SRowSelection
+  | .measure m => if m = "pages.len" then .measure "len" else .measure m
+  | sel => sel
+
 /-- EFF-1 compares reads at the descriptor word supporting the measure.
 The original region still gives the spelling and the value of a page count. -/
-def RowRegion.readWord (r : RowRegion) : RowRegion :=
-  if r.selection = .measure "pages.len" then { r with selection := .measure "len" } else r
+def RowRegion.readWord (r : RowRegion) : RowRegion := r.select SRowSelection.word
 
 namespace Boundary
 

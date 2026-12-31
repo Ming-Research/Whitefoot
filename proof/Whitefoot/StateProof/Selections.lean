@@ -1006,10 +1006,7 @@ theorem matches_along {st : State σ} {kept : Term → Bool} {eval : Term → Op
 theorem rowCovers_follows {st : State σ} {eval : Term → Option Int} {idx : String → Option Int}
     (hi : IndexAgrees st eval idx) :
     ∀ (row path : SPath), st.rowCovers row path = true →
-      Follows idx (row.map fun s => match s with
-        | .field f => ObservationStep.field f
-        | .payload v f => .payload v f
-        | .index x => ((eval (.name x)).map ObservationStep.index).getD .missing) path
+      Follows idx (row.map (SStep.observed eval)) path
   | [], path, _ => .whole path
   | s :: row, [], h => by simp [State.rowCovers] at h
   | s :: row, t :: path, h => by
@@ -1021,7 +1018,7 @@ theorem rowCovers_follows {st : State σ} {eval : Term → Option Int} {idx : St
         have ih := rowCovers_follows hi row path h.2
         have hs := sameStep_position hi h.1
         rw [List.map_cons]
-        dsimp only
+        show Follows idx ((((eval (.name x)).map ObservationStep.index).getD .missing) :: _) _
         cases he : eval (.name x) with
         | none => exact .missing
         | some z =>
@@ -1071,14 +1068,13 @@ theorem versionRead_follows {st : State σ} {eval : Term → Option Int} {idx : 
     rfl
   rcases Bool.or_eq_true_iff.1 h with h | h
   · obtain ⟨row, hrow, hc⟩ := List.any_eq_true.1 h
-    rw [Bool.and_eq_true] at hc
+    simp only [Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff] at hc
+    obtain ⟨⟨whole, rest⟩, covers⟩ := hc
     refine ⟨row.region eval, List.mem_append_left _ (List.mem_append_left _ (List.mem_map_of_mem hrow)), ?_⟩
-    have hf := rowCovers_follows hi _ _ hc.2
-    have hw : row.selection = .whole := beq_iff_eq.1 hc.1
+    have hf := rowCovers_follows hi _ _ covers
     unfold RowRegion.region
-    rw [hw]
-    dsimp only
-    rw [List.append_nil, ← List.map_append]
+    rw [RowRegion.tail_whole whole rest, List.map_map]
+    rw [List.map_append] at hf
     exact hf
   · rcases Bool.or_eq_true_iff.1 h with h | h
     · obtain ⟨u, hu, hc⟩ := List.any_eq_true.1 h

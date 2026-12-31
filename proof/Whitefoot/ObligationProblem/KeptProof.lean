@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.ObligationProblem.Interp
 public import Whitefoot.ObligationProblem.HeaderProof
+public import Whitefoot.RegionSteps
 
 /-!
 # What a call's version keeps
@@ -73,22 +74,55 @@ theorem steps_append {F : SStep → ObservationStep} (hF : ∀ f, F (.field f) =
 
 theorem region_fields (eval : Term → Option Int) (row : RowRegion) :
     ∃ m, row.region eval = (fieldSteps (rowSteps row)).map ObservationStep.field ++ m := by
-  obtain ⟨path, sel, suffix⟩ := row
-  unfold RowRegion.region rowSteps
-  dsimp only
-  cases sel with
-  | whole =>
-    dsimp only
-    rw [List.append_nil, ← List.map_append]
-    refine steps_fields ?_ _
-    intro _
-    rfl
-  | _ =>
-    dsimp only
-    rw [List.append_assoc]
-    refine steps_append ?_ _ _
-    intro _
-    rfl
+  unfold rowSteps
+  split
+  · next whole rest =>
+    unfold RowRegion.region
+    rw [RowRegion.tail_whole whole rest, List.map_map]
+    obtain ⟨m, h⟩ := steps_fields (F := SStep.observed eval) (fun _ => rfl) (row.path ++ row.suffix)
+    exact ⟨m, by rw [← h, List.map_append]; rfl⟩
+  · exact steps_append (F := SStep.observed eval) (fun _ => rfl) row.path _
+
+/-- An entry that selects elements is observed below its path by the slots of
+the selection, and below each of these the leading fields of its suffix come
+first: a step a run takes itself is no field. -/
+theorem tail_fields (eval : Term → Option Int) {row : RowRegion} (whole : row.selection ≠ .whole)
+    (measure : ∀ m, row.selection ≠ .measure m) :
+    ∃ picks m, row.tail.map (RegionStep.observed eval) =
+      .group row.selection.slots picks :: ((fieldSteps row.suffix).map ObservationStep.field ++ m) := by
+  obtain ⟨path, sel, suffix, others⟩ := row
+  dsimp only at whole measure ⊢
+  let t : List DeclaredStep := suffix.map .inl ++ others.flatMap fun x => .inr x.1 :: x.2.map .inl
+  have one : ∃ m, (readRowSteps t).1.map (RegionStep.observed eval) =
+      (fieldSteps suffix).map ObservationStep.field ++ m := by
+    rw [show (readRowSteps t).1 = _ from readRowSteps_path suffix _, List.map_append, List.map_map]
+    exact steps_append (F := SStep.observed eval) (fun _ => rfl) suffix _
+  have run : ∃ m, (readRowSteps t).2.2.map (RegionStep.observed eval) =
+      (fieldSteps suffix).map ObservationStep.field ++ m := by
+    cases suffix with
+    | nil => exact ⟨_, rfl⟩
+    | cons s suffix =>
+      cases s with
+      | field f => exact one
+      | index i => exact ⟨_, rfl⟩
+      | payload u f => exact ⟨_, rfl⟩
+  show ∃ picks m, (readRowSteps (.inr sel :: t)).1.map _ = _
+  cases hs : sel.starts with
+  | true =>
+    rw [readRowSteps_starts hs]
+    obtain ⟨m1, h1⟩ := one
+    obtain ⟨m2, h2⟩ := run
+    cases sel.ordered with
+    | true => exact ⟨_, m2, congrArg (List.cons _) h2⟩
+    | false => exact ⟨_, m1, congrArg (List.cons _) h1⟩
+  | false =>
+    cases sel with
+    | whole => exact absurd rfl whole
+    | measure m => exact absurd rfl (measure m)
+    | interval lo hi =>
+      obtain ⟨m, h⟩ := run
+      exact ⟨_, m, congrArg (List.cons _) h⟩
+    | _ => cases hs
 
 /-- Each terminal part of an observation lies at or below the fields the
 observation starts with. -/

@@ -35,10 +35,7 @@ def ObservesPart (eval : Term → Option Int) (n : NamedPart) (o : ObservationPa
     (.at none ∉ n.steps ∨ ∀ s ∈ tail, Frozen.Plain s = true)
 
 theorem row_steps (eval : Term → Option Int) (path : SPath) :
-    path.named.map (observedStep eval) = path.map (fun s => match s with
-      | .field f => ObservationStep.field f
-      | .payload v f => .payload v f
-      | .index x => ((eval (.name x)).map ObservationStep.index).getD .missing) := by
+    path.named.map (observedStep eval) = path.map (SStep.observed eval) := by
   unfold SPath.named
   rw [List.map_map]
   apply List.map_congr_left
@@ -46,7 +43,7 @@ theorem row_steps (eval : Term → Option Int) (path : SPath) :
   cases s with
   | field _ | payload _ _ => rfl
   | index x =>
-    simp only [Function.comp_apply, observedStep, keptStep, Term.norm, Term.normAt, Term.direct,
+    simp only [Function.comp_apply, SStep.observed, observedStep, keptStep, Term.norm, Term.normAt, Term.direct,
       Bool.false_eq_true, ↓reduceIte]
     cases eval (.name x) <;> rfl
 
@@ -56,16 +53,17 @@ theorem row_part (eval : Term → Option Int) (r : RowRegion) :
     intro listed
     obtain ⟨s, _, eq⟩ := List.mem_map.1 listed
     cases s <;> cases eq
-  unfold RowRegion.namedPart RowRegion.region
-  cases r.selection with
-  | whole =>
+  unfold RowRegion.namedPart
+  split
+  · next whole rest =>
     refine ⟨[], ?_, fun _ => rfl, .inr (by simp)⟩
-    simp only [row_steps, List.map_append, List.append_nil]
+    unfold RowRegion.region
+    rw [RowRegion.tail_whole whole rest, List.append_nil]
+    show _ = (SPath.named (r.path ++ r.suffix)).map _
+    rw [row_steps, List.map_append, List.map_map]
     rfl
-  | _ =>
-    dsimp only
-    rw [List.append_assoc]
-    erw [← row_steps eval r.path]
+  · unfold RowRegion.region
+    rw [← row_steps eval r.path]
     exact ⟨_, rfl, by simp, .inl fixed⟩
 
 theorem term_steps (eval : Term → Option Int) (kept : Term → Bool) :

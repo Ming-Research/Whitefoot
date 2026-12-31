@@ -3586,9 +3586,9 @@ theorem Base.runs_held (B : Base E v entry now hist) : ∀ (n : Nat) (x : String
 theorem runWrite_region {name old before : String} {src : RangeSource} {row : RowRegion} {ty : σ.Ty}
     {w : String × RangeSource × Option String × SPath}
     (h : runWrite (⟨name, .ver (.region old before src row), ty⟩ : SNode σ) = some w) :
-    w = (old, src, none, []) ∨ ∃ x rest sel suffix, row = ⟨.index x :: rest, sel, suffix⟩ ∧
-      w = (old, src, some x, rowSteps ⟨rest, sel, suffix⟩) := by
-  obtain ⟨path, sel, suffix⟩ := row
+    w = (old, src, none, []) ∨ ∃ x rest sel suffix others, row = ⟨.index x :: rest, sel, suffix, others⟩ ∧
+      w = (old, src, some x, rowSteps ⟨rest, sel, suffix, others⟩) := by
+  obtain ⟨path, sel, suffix, others⟩ := row
   cases path with
   | nil =>
     cases h
@@ -3597,7 +3597,7 @@ theorem runWrite_region {name old before : String} {src : RangeSource} {row : Ro
     cases s with
     | index x =>
       cases h
-      exact .inr ⟨x, rest, sel, suffix, rfl, rfl⟩
+      exact .inr ⟨x, rest, sel, suffix, others, rfl, rfl⟩
     | field f =>
       cases h
       exact .inl rfl
@@ -3675,7 +3675,7 @@ theorem Base.run_changed (B : Base E v entry now hist) {n : SNode σ} (hn : n �
           obtain ⟨old', src', k', more⟩ := wr
           dsimp only at hproj hus hall part ⊢
           have h5 : old' = old ∧ src' = src := by
-            rcases h4 with h4 | ⟨_, _, _, _, _, h4⟩ <;> cases h4 <;> exact ⟨rfl, rfl⟩
+            rcases h4 with h4 | ⟨_, _, _, _, _, _, h4⟩ <;> cases h4 <;> exact ⟨rfl, rfl⟩
           obtain ⟨rfl, rfl⟩ := h5
           have h3 : src'.applyRegion σ row (row.positions.map fun x => (x, contentIndex (evalAll σ v E.st) x))
               (v.place src'.root) (src'.projection.bind (contentIn (evalAll σ v E.st)))
@@ -3713,7 +3713,7 @@ theorem Base.run_changed (B : Base E v entry now hist) {n : SNode σ} (hn : n �
               have hat : (∀ x, k' = some x → Int.ofNat i = E.mem v (evalAll σ v E.st) x []) ∧
                   ∀ e, ((E.st.tyOf src'.ref).bind σ.referent).bind σ.element = some e → ∀ t e',
                     fieldsAt σ e (fieldSteps more) = some (t, e') → t <+: r := by
-                rcases h4 with h4 | ⟨x, rest, sel, suffix, hrow, h4⟩
+                rcases h4 with h4 | ⟨x, rest, sel, suffix, others, hrow, h4⟩
                 · cases h4
                   refine ⟨fun x hx => (by cases hx), fun e _ t e' ht => ?_⟩
                   cases ht
@@ -3721,15 +3721,15 @@ theorem Base.run_changed (B : Base E v entry now hist) {n : SNode σ} (hn : n �
                 · cases h4
                   subst hrow
                   have key : ∀ (idx : String → Option Int) (ev : Term → Option Int),
-                      pt ∈ observePath σ idx ((⟨.index x :: rest, sel, suffix⟩ : RowRegion).region ev) [] rty (some tgt)
+                      pt ∈ observePath σ idx ((⟨.index x :: rest, sel, suffix, others⟩ : RowRegion).region ev) [] rty (some tgt)
                         true → (∀ z, ev (.name x) = some z → contentIndex (evalAll σ v E.st) x = some z) →
                       (∀ y, some x = some y → Int.ofNat i = E.mem v (evalAll σ v E.st) y []) ∧
                         ∀ e, ((E.st.tyOf src'.ref).bind σ.referent).bind σ.element = some e → ∀ t e',
-                          fieldsAt σ e (fieldSteps (rowSteps ⟨rest, sel, suffix⟩)) = some (t, e') → t <+: r := by
+                          fieldsAt σ e (fieldSteps (rowSteps ⟨rest, sel, suffix, others⟩)) = some (t, e') → t <+: r := by
                     intro idx ev hpt hev
-                    have hreg : (⟨.index x :: rest, sel, suffix⟩ : RowRegion).region ev =
+                    have hreg : (⟨.index x :: rest, sel, suffix, others⟩ : RowRegion).region ev =
                         (((ev (.name x)).map ObservationStep.index).getD .missing) ::
-                          (⟨rest, sel, suffix⟩ : RowRegion).region ev := rfl
+                          (⟨rest, sel, suffix, others⟩ : RowRegion).region ev := rfl
                     rw [hreg] at hpt
                     cases hz : ev (.name x) with
                     | none =>
@@ -3741,7 +3741,7 @@ theorem Base.run_changed (B : Base E v entry now hist) {n : SNode σ} (hn : n �
                       cases hpath
                     | some z =>
                       rw [hz] at hpt
-                      have hpt : pt ∈ observePath σ idx (.index z :: (⟨rest, sel, suffix⟩ : RowRegion).region ev) [] rty
+                      have hpt : pt ∈ observePath σ idx (.index z :: (⟨rest, sel, suffix, others⟩ : RowRegion).region ev) [] rty
                         (some tgt) true := hpt
                       obtain ⟨e1, w1, he1, hz0, hpt⟩ := projected_index hpt hsup
                       have h7 := hev z hz
@@ -3753,7 +3753,7 @@ theorem Base.run_changed (B : Base E v entry now hist) {n : SNode σ} (hn : n �
                         exact Int.toNat_of_nonneg hz0
                       · rw [hrty, Option.bind_some, he1] at he
                         cases he
-                        obtain ⟨m, hm⟩ := region_fields ev ⟨rest, sel, suffix⟩
+                        obtain ⟨m, hm⟩ := region_fields ev ⟨rest, sel, suffix, others⟩
                         rw [hm] at hpt
                         have h9 : z.toNat :: t <+: pt.path :=
                           observe_fields _ m _ [z.toNat] e1 e' t w1 ht pt hpt hsup

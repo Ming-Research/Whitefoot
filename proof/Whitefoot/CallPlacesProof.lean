@@ -35,16 +35,14 @@ variable {σ : StateSetting} {T K : Type} {info : CallInfo σ} {st : State σ}
   {b : Boundary T K} {args : List CallArg} {name : String → String}
   {paths : Nat → String → List CodePath}
 
-private theorem suffixes (b : Boundary T K) (args : List CallArg) (body : Bool)
+private theorem suffixes (b : Boundary T K) (args : List CallArg)
     (f : String → String) (xs : List RStep) :
-    Aligned ((xs.map (substStep b args)).map RStep.duringCall)
-      ((xs.map (atCall body f)).map RStep.duringCall) true := by
+    Aligned (xs.map (substStep b args)) (xs.map (atCall f)) true := by
   induction xs with
   | nil => exact .exactEnd
   | cons x xs ih =>
     apply Aligned.step _ ih
-    cases x <;> cases body <;> simp [substStep, atCall, RStep.duringCall, RStep.alike]
-    all_goals rename_i w; cases w <;> rfl
+    cases x <;> simp [substStep, atCall, RStep.alike]
 
 private theorem extend {xs ys us vs : List RStep} {whole : Bool} (h : Aligned xs ys whole)
     (suffix : Aligned us vs true) :
@@ -64,7 +62,7 @@ def TargetsRead (st : State σ) (args : List CallArg) (paths : Nat → String �
     args[i]? = some (.ref (paths i (st.canon ref))) →
     ∀ t ∈ st.targetsOf st.nodes.length (st.canon ref), ∀ d, st.formal? t.root = some d →
     ∀ k ∈ st.targetSteps t [], ∃ p ∈ paths i (st.canon ref), p.root = .refParam d.parameter ∧
-      Aligned (p.steps.map RStep.duringCall) (k.1.map RStep.duringCall) k.2
+      Aligned p.steps k.1 k.2
 
 theorem writesListed (a : ArgumentsRead info st.canon b args name paths)
     (regions : b.regionsRead σ info.callee = true)
@@ -104,10 +102,7 @@ theorem writesListed (a : ArgumentsRead info st.canon b args name paths)
       exact List.mem_map.mpr ⟨p, hp, rfl⟩
     apply List.any_eq_true.mpr
     refine ⟨path, present, Bool.and_eq_true_iff.mpr ⟨beq_iff_eq.mpr atRoot, ?_⟩⟩
-    apply isAt
-    dsimp only [path]
-    rw [List.map_append]
-    have ok := extend aligned (suffixes b args (!(σ.rowOp info.callee).isSome) (name ∘ substName b args) steps)
-    cases whole <;> simpa only [List.map_append, ↓reduceIte, Bool.false_eq_true] using ok
+    refine Bool.or_eq_true_iff.mpr (.inl (isAt p ?_))
+    exact extend aligned (suffixes b args (name ∘ substName b args) steps)
 
 end Kernel.CallPlaces

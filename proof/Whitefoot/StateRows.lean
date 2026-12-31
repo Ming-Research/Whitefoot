@@ -231,7 +231,7 @@ def SubscriptsElements (σ : StateSetting) : σ.Ty → SPath → Prop
 /-- The steps of a region select what their tokens write at the types they are
 taken from. The steps a run takes count its own elements, whatever the type
 whose elements they are. -/
-def StepsSelect (σ : StateSetting) : σ.Ty → List RowStep → Prop
+def StepsSelect (σ : StateSetting) : σ.Ty → List RegionStep → Prop
   | _, [] => True
   | t, .step s :: rest => SubscriptsElements σ t [s] ∧ ∀ u, pathTy σ t [s] = some u → StepsSelect σ u rest
   | t, .measure m :: rest => (SRowSelection.measure m).SelectsAt σ t ∧ StepsSelect σ t rest

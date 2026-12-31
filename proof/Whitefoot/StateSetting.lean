@@ -322,6 +322,10 @@ structure RowRegion where
   rest : List (SRowSelection × SPath) := []
   deriving DecidableEq, Repr
 
+/-- A region with each of its selections replaced. -/
+def RowRegion.select (h : SRowSelection → SRowSelection) (r : RowRegion) : RowRegion :=
+  { r with selection := h r.selection, rest := r.rest.map fun x => (h x.1, x.2) }
+
 /-- Whether the row ends at a measure, not at contents. -/
 def RowRegion.measured (r : RowRegion) : Bool :=
   match r.selection with
@@ -362,7 +366,7 @@ def SRowSelection.ordered : SRowSelection → Bool
 /-- A step of an effect path by what it selects: an ordinary step from one
 place, a selection of a container's elements with the steps that are taken
 from the run it gives, or a measure. -/
-inductive RowStep where
+inductive RegionStep where
   | step (s : SStep)
   | select (sel : SRowSelection) (picks : List (RunPick String))
   | measure (name : String)
@@ -384,7 +388,7 @@ def SRowSelection.slots : SRowSelection → SRowSelection
 
 /-- The steps of an effect path, read from one place, and, beside it, read
 from an ordered run: the steps the run itself takes, and those after them. -/
-def readRowSteps : List (Sum SStep SRowSelection) → List RowStep × List (RunPick String) × List RowStep
+def readRowSteps : List (Sum SStep SRowSelection) → List RegionStep × List (RunPick String) × List RegionStep
   | [] => ([], [], [])
   | .inl s :: t =>
     let r := readRowSteps t
@@ -406,7 +410,7 @@ def RowRegion.after (r : RowRegion) : List (Sum SStep SRowSelection) :=
   .inr r.selection :: (r.suffix.map .inl ++ r.rest.flatMap fun x => .inr x.1 :: x.2.map .inl)
 
 /-- What the steps of a region after its first path select. -/
-def RowRegion.tail (r : RowRegion) : List RowStep := (readRowSteps r.after).1
+def RowRegion.tail (r : RowRegion) : List RegionStep := (readRowSteps r.after).1
 
 theorem readRowSteps_path (p : SPath) (t : List (Sum SStep SRowSelection)) :
     (readRowSteps (p.map .inl ++ t)).1 = p.map .step ++ (readRowSteps t).1 := by
@@ -472,7 +476,7 @@ its origin [OWN-7]. A measure's word overlaps no slot [WIN-2], so it is no part
 of that place. An entry that goes on below a measure names no place, for a
 measure has no parts, and the number of elements of a run is no word of its
 own. -/
-def changedBelow : List RowStep → Option (SPath × Option String)
+def changedBelow : List RegionStep → Option (SPath × Option String)
   | [] => some ([], none)
   | .step s :: t => (changedBelow t).map fun c => (s :: c.1, c.2)
   | .measure m :: t => if t.isEmpty then some ([], some m) else none

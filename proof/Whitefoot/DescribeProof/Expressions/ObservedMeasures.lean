@@ -318,10 +318,7 @@ theorem measureKnown_along {st : State σ} {eval : Term → Option Int} {idx : S
     (formal : st.formal? root = some d) (known : st.measureKnown root path m = true) :
     ∃ o, o ++ [.measure m] ∈ d.regions σ eval false ∧ Along idx o path := by
   have row : ∀ (r p : SPath), r.length = p.length → st.rowCovers r p = true →
-      Along idx (r.map fun s => match s with
-        | .field f => ObservationStep.field f
-        | .payload v f => .payload v f
-        | .index x => ((eval (.name x)).map ObservationStep.index).getD .missing) p := by
+      Along idx (r.map (SStep.observed eval)) p := by
     intro r
     induction r with
     | nil =>
@@ -377,13 +374,11 @@ theorem measureKnown_along {st : State σ} {eval : Term → Option Int} {idx : S
   rcases Bool.or_eq_true_iff.1 known with known | known
   · obtain ⟨r, listed, names⟩ := List.any_eq_true.1 known
     simp only [Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff] at names
-    obtain ⟨⟨⟨selection, suffix⟩, long⟩, covers⟩ := names
+    obtain ⟨⟨⟨⟨selection, suffix⟩, rest⟩, long⟩, covers⟩ := names
     refine ⟨_, ?_, row r.path path long covers⟩
     refine List.mem_append_left _ (List.mem_append_left _ (List.mem_map.2 ⟨r, listed, ?_⟩))
-    unfold RowRegion.region
-    rw [selection, suffix]
-    dsimp only
-    rw [List.map_nil, List.append_nil]
+    unfold RowRegion.region RowRegion.tail RowRegion.after
+    rw [selection, suffix, rest]
     rfl
   · rcases Bool.or_eq_true_iff.1 known with known | known
     · obtain ⟨u, listed, names⟩ := List.any_eq_true.1 known

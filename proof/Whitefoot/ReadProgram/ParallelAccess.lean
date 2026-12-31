@@ -11,6 +11,14 @@ public import Whitefoot.CallOperands
 namespace Kernel.ReadProgram
 open CallPlaces
 
+/-- Steps that name parts and elements alone, as the states write a path. -/
+def plainSteps (xs : List RStep) : Option SPath :=
+  xs.mapM fun
+    | .field f => some (.field f)
+    | .payload v f => some (.payload v f)
+    | .index i => some (.index i)
+    | _ => none
+
 /-- Only paths representable in the symbolic language have a projection.
 The original call footprint is retained also when this projection fails. -/
 def symbolicPlace (p : CodePath) : Option SourcePlace := do

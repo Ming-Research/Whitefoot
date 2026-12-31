@@ -68,14 +68,17 @@ def call (c : TableCall) : TableCall :=
       | .value x => .value (g.node x)
       | .ref ts => .ref (ts.map g.tableTarget) }
 
+/-- A selection of an entry, its positions renamed. -/
+def selects : SRowSelection → SRowSelection
+  | .interval lo hi => .interval (g.node lo) (g.node hi)
+  | .page i => .page (g.node i)
+  | .segment i => .segment (g.node i)
+  | s => s
+
 /-- An entry of a call's row, its positions renamed. -/
 def row (r : RowRegion) : RowRegion :=
-  { path := g.path r.path, suffix := g.path r.suffix,
-    selection := match r.selection with
-      | .interval lo hi => .interval (g.node lo) (g.node hi)
-      | .page i => .page (g.node i)
-      | .segment i => .segment (g.node i)
-      | s => s }
+  { path := g.path r.path, selection := g.selects r.selection, suffix := g.path r.suffix,
+    rest := r.rest.map fun x => (g.selects x.1, g.path x.2) }
 
 def written : WriteKind → WriteKind
   | .value x => .value (g.node x)

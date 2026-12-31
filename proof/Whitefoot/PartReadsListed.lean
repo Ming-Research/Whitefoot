@@ -51,9 +51,9 @@ def SPath.named (path : SPath) : List NamedStep :=
 /-- The part an entry names. One that ends in a selection of many elements or in a
 measure names the way to the value it selects in. -/
 def RowRegion.namedPart (r : RowRegion) : NamedPart :=
-  match r.selection with
-  | .whole => ⟨SPath.named (r.path ++ r.suffix), true⟩
-  | _ => ⟨r.path.named, false⟩
+  match r.selection, r.rest with
+  | .whole, [] => ⟨SPath.named (r.path ++ r.suffix), true⟩
+  | _, _ => ⟨r.path.named, false⟩
 
 /-- The steps of a read below a parameter's referent, `kept` saying which positions are
 observed at their value at the entry. -/

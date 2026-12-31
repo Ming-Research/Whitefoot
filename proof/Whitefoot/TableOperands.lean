@@ -17,14 +17,14 @@ namespace Kernel
 /-- The declaration names the operand itself or a part of its window.
 An entry naming only a measure stops too far down. -/
 def RowRegion.atWindow (r : RowRegion) : Prop :=
-  r.path = [] ∧ r.suffix = [] ∧ (r.selection = .whole ∨ ∃ part, r.selection = .window part)
+  r.path = [] ∧ r.suffix = [] ∧ r.rest = [] ∧ (r.selection = .whole ∨ ∃ part, r.selection = .window part)
 
 namespace WindowRecords
 
 theorem windowRef_written {op : WinOp} {x : String} {i : Nat} (mem : (x, i) ∈ windowRefs op) :
     ∃ r, (x, r) ∈ windowWrites op ∧ r.atWindow := by
   let matchesWindow := fun (r : RowRegion) =>
-    (r.path.isEmpty && r.suffix.isEmpty) && match r.selection with
+    (r.path.isEmpty && r.suffix.isEmpty && r.rest.isEmpty) && match r.selection with
       | .whole | .window _ => true
       | _ => false
   have checked : (windowRefs op).all (fun a =>
@@ -36,8 +36,9 @@ theorem windowRef_written {op : WinOp} {x : String} {i : Nat} (mem : (x, i) ∈ 
   have eq : y = x := eq_of_beq name
   subst y
   obtain ⟨both, kind⟩ := Bool.and_eq_true_iff.mp shape
+  obtain ⟨both, rest⟩ := Bool.and_eq_true_iff.mp both
   obtain ⟨path, suffix⟩ := Bool.and_eq_true_iff.mp both
-  refine ⟨r, member, List.isEmpty_iff.mp path, List.isEmpty_iff.mp suffix, ?_⟩
+  refine ⟨r, member, List.isEmpty_iff.mp path, List.isEmpty_iff.mp suffix, List.isEmpty_iff.mp rest, ?_⟩
   change (match r.selection with | .whole | .window _ => true | _ => false) = true at kind
   cases sel : r.selection <;> simp [sel] at kind ⊢
 

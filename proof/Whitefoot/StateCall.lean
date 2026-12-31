@@ -277,7 +277,7 @@ def CallInfo.clausesFormed {σ : StateSetting} (info : CallInfo σ) : Bool :=
 elements of a container, and a step goes on from one element, or from each of
 several, and not from a run of them, which has neither fields nor parts
 [EFF-1]. A measure ends the path. -/
-def stepsTypedAt (σ : StateSetting) : σ.Ty → List RowStep → Bool
+def stepsTypedAt (σ : StateSetting) : σ.Ty → List RegionStep → Bool
   | _, [] => true
   | ty, .step s :: rest => (pathTy σ ty [s]).any fun u => stepsTypedAt σ u rest
   | ty, .measure m :: rest => rest.isEmpty && σ.hasMeasure ty m

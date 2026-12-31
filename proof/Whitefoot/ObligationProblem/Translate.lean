@@ -1167,9 +1167,9 @@ def fieldsAt (σ : StateSetting) : σ.Ty → List String → Option (Path × σ.
 
 /-- The path every place of an effect row lies at or below. -/
 def rowSteps (row : RowRegion) : SPath :=
-  match row.selection with
-  | .whole => row.path ++ row.suffix
-  | _ => row.path
+  match row.selection, row.rest with
+  | .whole, [] => row.path ++ row.suffix
+  | _, _ => row.path
 
 /-- Whether the path `path` of a root still leads to the part it led to after a
 change at or below the place `place` of the same root: the change is beside the
@@ -1259,7 +1259,7 @@ def Env.fieldsTo (E : Env σ) (c : Cond) (src : RangeSource) (ty : σ.Ty) : Opti
 /-- What an effect row's entry writes of the window its parameter names: a
 word, or some elements that no argument selects. -/
 def writesPart (row : RowRegion) : Bool :=
-  row.path.isEmpty && row.suffix.isEmpty && row.selection != .whole && row.positions.isEmpty
+  row.path.isEmpty && row.suffix.isEmpty && row.rest.isEmpty && row.selection != .whole && row.positions.isEmpty
 
 /-- An entry of a call's effect row, with the reference it goes through and the
 place of the window that names. -/
@@ -1578,7 +1578,8 @@ the element. -/
 def runWrite (n : SNode σ) : Option (String × RangeSource × Option String × SPath) :=
   match n.kind with
   | .ver (.slots old src (.index k :: rest) _) => some (old, src, some k, rest)
-  | .ver (.region old _ src ⟨.index k :: rest, sel, suffix⟩) => some (old, src, some k, rowSteps ⟨rest, sel, suffix⟩)
+  | .ver (.region old _ src ⟨.index k :: rest, sel, suffix, others⟩) =>
+    some (old, src, some k, rowSteps ⟨rest, sel, suffix, others⟩)
   | .ver (.region old _ src _) => some (old, src, none, [])
   | _ => none
 
@@ -1611,7 +1612,7 @@ def rowPart (σ : StateSetting) (ty : σ.Ty) (len : Option ZBound) (ends : List 
   | .whole => { steps := [] }
   | .measure m => { steps := [], word := some (m, if m == "len" then some ends else none) }
   | sel =>
-    { steps := (match len, sel with
+    { steps := (match len, sel.slots with
         | some b, .window part =>
           if part == "next" || part == "free" then .span b none
           else if part == "last" then .span { b with off := b.off - 1 } none

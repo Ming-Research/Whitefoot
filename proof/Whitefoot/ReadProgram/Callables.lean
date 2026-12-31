@@ -89,32 +89,39 @@ def entrySteps (inv : Inventory) : Ty → List String → Option (List RStep × 
       else (windowPart? n).bind fun w => next (.part w)
     | _ => none
 
-/-- Steps that name parts and elements alone, as the states write a path. -/
-def plainSteps (xs : List RStep) : Option SPath :=
-  xs.mapM fun
-    | .field f => some (.field f)
-    | .payload v f => some (.payload v f)
-    | .index i => some (.index i)
-    | _ => none
+/-- A region below a selection: what the selection gives goes on as the region
+says. -/
+def under (sel : SRowSelection) (r : RowRegion) : RowRegion :=
+  if r.selection = .whole then { path := [], selection := sel, suffix := r.path ++ r.suffix, rest := r.rest }
+  else { path := [], selection := sel, suffix := r.path, rest := (r.selection, r.suffix) :: r.rest }
 
 /-- The region some steps from a type name: the path to the first step that is
-no part and no element, what that step selects, and the rest below it. A
-subscript of a run of segments selects a segment [OP-13]. -/
+no part and no element, what that step selects, and the rest below it, which can
+select again at the type the step gives. A subscript of a container of segments
+selects a segment [OP-13], and one of a run an element of it. A measure ends the
+steps. -/
 def regionOf (inv : Inventory) : Ty → List RStep → Option RowRegion
   | _, [] => some { path := [] }
   | t, s :: rest =>
-    let below (x : SStep) := (l3Step inv t s).bind fun u =>
-      (regionOf inv u rest).map fun r => { r with path := x :: r.path }
-    let selects (sel : SRowSelection) := (plainSteps rest).map fun suffix => ({ path := [], selection := sel, suffix } : RowRegion)
+    let after := (l3Step inv t s).bind fun u => regionOf inv u rest
+    let below (x : SStep) := after.map fun r => { r with path := x :: r.path }
+    let selects (sel : SRowSelection) :=
+      if rest.isEmpty then some ({ path := [], selection := sel } : RowRegion) else after.map (under sel)
     match s with
     | .field f => below (.field f)
     | .payload v f => below (.payload v f)
     | .index i => if (rowOf inv t).subscript.contains .segmentOffset then selects (.segment i) else below (.index i)
-    | .measure m => if rest.isEmpty then selects (.measure m) else none
+    | .measure m => if rest.isEmpty then some { path := [], selection := .measure m } else none
     | .part w => selects (.window (partWord w))
     | .page i => selects (.page i)
     | .range lo hi => selects (.interval lo hi)
     | .below .. => none
+
+/-- The page count a region ends at, where chapter 9 has the word that stores
+it: no step follows a measure, so it is the one measure of the region. -/
+def pageCounted : SRowSelection → SRowSelection
+  | .measure m => .measure (if m = "len" then "pages.len" else m)
+  | sel => sel
 
 /-- An entry read at the referent of its parameter. -/
 structure RowEntry where
@@ -133,7 +140,7 @@ def readEntry (inv : Inventory) (params : List (String × MT)) : WrittenEntry �
     let (steps, pageCount) ← entrySteps inv t suffixes
     let region ← regionOf inv t steps
     -- the states name a page count itself, which has no word of its own
-    let region := if pageCount then { region with selection := .measure MeasureCell.pageCount.name } else region
+    let region := if pageCount then region.select pageCounted else region
     return { entry := { cat, root, steps, pageCount }, region }
 
 /-! ## A function at an instance -/

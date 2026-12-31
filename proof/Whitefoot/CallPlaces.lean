@@ -2,13 +2,13 @@ module
 
 public import Whitefoot.WriteActs
 public import Whitefoot.StateCallsAgree
-public import Whitefoot.DescribeProof.Returns.Positions
+public import Whitefoot.RegionSteps
 
 /-!
 # From declared regions to substituted effects (EFF-1, EFF-5)
 
-A region has at most one selection. Its code forgets whether an index
-selects a segment, but keeps every position name. The supporting word of
+A region's code forgets whether an index selects a segment, but keeps every
+selection in order and every position name. The supporting word of
 a page count has already been chosen by Boundary.regionsRead.
 -/
 
@@ -17,59 +17,70 @@ a page count has already been chosen by Boundary.regionsRead.
 
 namespace Kernel.CallPlaces
 
-open DescribeProof.Returns.Positions
-
-private theorem plain (p : SPath) :
-    (p.map SStep.code).map declaredStep = (p.map Sum.inl : List DeclaredStep).map some := by
-  induction p with
-  | nil => rfl
-  | cons h t ih => cases h <;> simp only [List.map_cons, ih] <;> rfl
-
-private theorem named {r : RowRegion} {p : List RStep} (h : writtenAs r p = true)
-    {s : SRowSelection} (sel : r.selection = s) (one : s.declared = [.inr s]) :
-    ∃ a, declaredStep a = some (.inr s) := by
-  have eq := of_decide_eq_true h
-  have mem : some (.inr s) ∈ p.map declaredStep := by
-    rw [eq]
-    simp [RowRegion.declared, sel, one]
-  obtain ⟨a, _, ha⟩ := List.mem_map.mp mem
-  exact ⟨a, ha⟩
-
-private theorem unique {p q : List RStep} {ds : List DeclaredStep}
-    (hp : p.map declaredStep = ds.map some) (hq : q.map declaredStep = ds.map some) : p = q := by
-  induction ds generalizing p q with
-  | nil => exact (List.map_eq_nil_iff.mp hp).trans (List.map_eq_nil_iff.mp hq).symm
-  | cons d ds ih =>
-    cases p <;> cases q <;> simp only [List.map_cons, List.cons.injEq] at hp hq
-    all_goals try contradiction
-    rw [declaredStep_injective (by rw [hp.1]; rfl) (hp.1.trans hq.1.symm), ih hp.2 hq.2]
+/-- The steps that declare the parts of a region have its code. -/
+private theorem code_of_steps : ∀ {ds : List DeclaredStep} {xs : List RStep},
+    xs.map declaredStep = (ds.flatMap DeclaredStep.declared).map some → stepsCode ds = some xs
+  | [], _, h => by
+    cases List.map_eq_nil_iff.mp h
+    rfl
+  | d :: ds, xs, h => by
+    rw [List.flatMap_cons, List.map_append] at h
+    have one {x : DeclaredStep} (is_ : DeclaredStep.declared d = [x]) :
+        ∃ a ys, xs = a :: ys ∧ declaredStep a = some x ∧ stepsCode ds = some ys := by
+      rw [is_] at h
+      cases xs with
+      | nil => cases h
+      | cons a ys =>
+        obtain ⟨first, rest⟩ := List.cons.inj h
+        exact ⟨a, ys, rfl, first, code_of_steps rest⟩
+    cases d with
+    | inl s =>
+      obtain ⟨a, ys, rfl, first, rest⟩ := one rfl
+      have same : a = s.code := declaredStep_injective (by rw [first]; rfl) (by rw [first]; cases s <;> rfl)
+      show (stepsCode ds).map _ = _
+      rw [rest, same]
+      rfl
+    | inr sel =>
+      show (sel.code.bind fun here => (stepsCode ds).map (here ++ ·)) = _
+      cases sel with
+      | whole =>
+        rw [code_of_steps h]
+        rfl
+      | segment i =>
+        obtain ⟨a, ys, rfl, first, rest⟩ := one rfl
+        rw [rest]
+        cases a <;> simp [declaredStep] at first
+        subst first
+        rfl
+      | _ =>
+        obtain ⟨a, ys, rfl, first, rest⟩ := one rfl
+        rw [rest]
+        cases a <;> simp [declaredStep] at first
+        all_goals
+          first
+          | (subst first; first | rfl | (rename_i w; cases w <;> rfl))
+          | (obtain ⟨rfl, rfl⟩ := first; rfl)
 
 /-- Each complete declared region has exactly the steps of its entry. -/
 theorem code_of_written {r : RowRegion} {p : List RStep} (h : writtenAs r p = true) :
     r.code = some p := by
-  obtain ⟨a, sel, b⟩ := r
-  have make : ∀ xs : List RStep, xs.map declaredStep = sel.declared.map some →
-      a.map SStep.code ++ xs ++ b.map SStep.code = p := by
-    intro xs eq
-    apply unique (ds := (RowRegion.mk a sel b).declared) _ (of_decide_eq_true h)
-    simp only [RowRegion.declared, List.map_append, plain, eq]
-  cases sel with
-  | all =>
-    obtain ⟨s, hs⟩ := named h (s := .all) rfl rfl
-    cases s <;> simp [declaredStep] at hs
-  | window x =>
-    obtain ⟨s, hs⟩ := named h (s := .window x) rfl rfl
-    cases s <;> simp [declaredStep] at hs
-    case part w =>
-      subst x
-      have part : windowPart? (partWord w) = some w := by cases w <;> rfl
-      simp only [RowRegion.code, part, Option.map_some]
-      exact congrArg some (make [.part w] rfl)
-  | whole => exact congrArg some (make [] rfl)
-  | page i => exact congrArg some (make [.page i] rfl)
-  | interval l u => exact congrArg some (make [.range l u] rfl)
-  | segment i => exact congrArg some (make [.index i] rfl)
-  | measure m => exact congrArg some (make [.measure m] rfl)
+  have all : stepsCode (r.path.map Sum.inl ++ r.after) = some p := by
+    refine code_of_steps ?_
+    rw [of_decide_eq_true h, List.flatMap_append]
+    refine congrArg (List.map some) (congrArg (· ++ _) ?_)
+    induction r.path with
+    | nil => rfl
+    | cons s l ih => exact congrArg (List.cons _) ih
+  have split : ∀ (q : SPath) (ds : List DeclaredStep),
+      stepsCode (q.map Sum.inl ++ ds) = (stepsCode ds).map (q.map SStep.code ++ ·) := by
+    intro q ds
+    induction q with
+    | nil => cases h : stepsCode ds <;> simp [h]
+    | cons s q ih =>
+      show (stepsCode (q.map Sum.inl ++ ds)).map _ = _
+      rw [ih, Option.map_map]
+      rfl
+  exact (split r.path r.after).symm.trans all
 
 /-- Region comparison keeps the full list, including its order and multiplicities. -/
 theorem codes_of_regions {ds : List (String × RowRegion)} {ps : List (String × List RStep)}
@@ -87,62 +98,87 @@ theorem codes_of_regions {ds : List (String × RowRegion)} {ps : List (String ×
       rw [List.map_cons, List.map_cons, ih h.2]
       simp only [h.1.1, code_of_written h.1.2]
 
-/-- Positions take their actual values, and a body's window parts stand
-for all slots it may reach. -/
-def atCall (body : Bool) (f : String → String) : RStep → RStep
+/-- Positions take their actual values. A part of a window stays the one the row
+names: a body reaches more slots by it than one, and the steps after it are
+taken from each of these. -/
+def atCall (f : String → String) : RStep → RStep
   | .index x => .index (f x)
   | .range l u => .range (f l) (f u)
   | .page x => .page (f x)
-  | s => if body then s.duringCall else s
+  | s => s
 
-private theorem path_code (p : SPath) (body : Bool) (f : String → String) :
-    (p.map (step f)).map SStep.code = (p.map SStep.code).map (atCall body f) := by
-  rw [List.map_map, List.map_map]
-  apply List.map_congr_left
-  intro s _
-  cases s <;> cases body <;> rfl
+private theorem steps_mapped {f g : String → String} {h : SRowSelection → SRowSelection}
+    (step : ∀ s : SStep, (s.rename g).code = atCall f s.code)
+    (sel : ∀ s : SRowSelection, (h s).code = s.code.map (·.map (atCall f))) :
+    ∀ ds : List DeclaredStep, stepsCode (ds.map (DeclaredStep.map g h)) = (stepsCode ds).map (·.map (atCall f))
+  | [] => rfl
+  | .inl s :: ds => by
+    show (stepsCode (ds.map (DeclaredStep.map g h))).map ((s.rename g).code :: ·) = ((stepsCode ds).map (s.code :: ·)).map _
+    rw [steps_mapped step sel ds, step s, Option.map_map, Option.map_map]
+    rfl
+  | .inr s :: ds => by
+    show ((h s).code.bind fun here => (stepsCode (ds.map (DeclaredStep.map g h))).map (here ++ ·)) =
+      (s.code.bind fun here => (stepsCode ds).map (here ++ ·)).map _
+    rw [steps_mapped step sel ds, sel s]
+    cases s.code <;> cases stepsCode ds <;> simp
 
-theorem substitute_code (body : Bool) (f : String → String) (r : RowRegion)
-    {p : List RStep} (h : r.code = some p) :
-    (if body then (substitute f r).reached else substitute f r).code = some (p.map (atCall body f)) := by
-  obtain ⟨a, sel, b⟩ := r
-  have paths := fun q => path_code q body f
-  have window : ∀ x w, windowPart? x = some w → x = partWord w := by
-    intro x w e
-    unfold windowPart? at e
-    split at e <;> cases e <;> rfl
-  have both : ∀ xs ys : List RStep, ys = xs.map (atCall body f) →
-      (a.map (step f)).map SStep.code ++ ys ++ (b.map (step f)).map SStep.code =
-        (a.map SStep.code ++ xs ++ b.map SStep.code).map (atCall body f) := by
-    intro xs ys same
-    rw [paths, paths, same, List.map_append, List.map_append]
-  cases sel with
-  | window x =>
-    cases e : windowPart? x with
-    | none => simp [RowRegion.code, e] at h
-    | some w =>
-      have eq := window x w e
-      subst x
-      simp only [RowRegion.code, e, Option.map_some, Option.some.injEq] at h
-      subst p
-      have same := both [.part w] _ rfl
-      cases w <;> cases body <;> exact congrArg some same
-  | all => cases h
-  | whole =>
-    cases h
-    cases body <;> exact congrArg some (both [] _ rfl)
-  | interval l u =>
-    cases h
-    cases body <;> exact congrArg some (both [.range l u] _ rfl)
-  | measure m =>
-    cases h
-    cases body <;> exact congrArg some (both [.measure m] _ rfl)
-  | page i =>
-    cases h
-    cases body <;> exact congrArg some (both [.page i] _ rfl)
-  | segment i =>
-    cases h
-    cases body <;> exact congrArg some (both [.index i] _ rfl)
+theorem substitute_code (f : String → String) (r : RowRegion) {p : List RStep} (h : r.code = some p) :
+    (r.rename f).code = some (p.map (atCall f)) := by
+  obtain ⟨ys, tail, rfl⟩ := Option.map_eq_some_iff.mp h
+  have after : (r.rename f).after = r.after.map (DeclaredStep.map f (SRowSelection.rename f)) :=
+    after_map f (SRowSelection.rename f) r
+  have steps := steps_mapped (f := f) (g := f) (h := SRowSelection.rename f) (fun s => by cases s <;> rfl)
+    (fun s => by
+      cases s with
+      | window p | reached p =>
+        show (windowPart? p).map _ = ((windowPart? p).map _).map _
+        cases windowPart? p <;> rfl
+      | _ => rfl) r.after
+  show (stepsCode (r.rename f).after).map ((r.path.map (SStep.rename f)).map SStep.code ++ ·) = _
+  rw [after, steps, tail, Option.map_some, Option.map_some, List.map_append, List.map_map, List.map_map]
+  refine congrArg some (congrArg (· ++ _) (List.map_congr_left fun s _ => ?_))
+  cases s <;> rfl
+
+/-- Marking the parts a body reaches keeps the steps the row names. -/
+theorem reached_code (r : RowRegion) : r.reached.code = r.code := by
+  have marked : ∀ s : SRowSelection, s.atBody.code = s.code := by
+    intro s
+    cases s with
+    | window p =>
+      show SRowSelection.code (if _ then SRowSelection.reached p else .window p) = _
+      split <;> rfl
+    | _ => rfl
+  have rest : ∀ l : List (SRowSelection × SPath),
+      stepsCode ((l.map fun x => (x.1.atBody, x.2)).flatMap fun x => .inr x.1 :: x.2.map .inl) =
+        stepsCode (l.flatMap fun x => .inr x.1 :: x.2.map .inl) := by
+    have path : ∀ (q : SPath) (a b : List DeclaredStep), stepsCode a = stepsCode b →
+        stepsCode (q.map .inl ++ a) = stepsCode (q.map .inl ++ b) := by
+      intro q a b same
+      induction q with
+      | nil => exact same
+      | cons s q ih => exact congrArg (Option.map (s.code :: ·)) ih
+    intro l
+    induction l with
+    | nil => rfl
+    | cons x l ih =>
+      rw [List.map_cons, List.flatMap_cons, List.flatMap_cons]
+      show (x.1.atBody.code.bind fun here => (stepsCode (x.2.map .inl ++ _)).map (here ++ ·)) =
+        (x.1.code.bind fun here => (stepsCode (x.2.map .inl ++ _)).map (here ++ ·))
+      rw [marked, path x.2 _ _ ih]
+  have whole : stepsCode r.reached.after = stepsCode r.after := by
+    show (r.selection.atBody.code.bind fun here => (stepsCode (r.suffix.map .inl ++ _)).map (here ++ ·)) =
+      (r.selection.code.bind fun here => (stepsCode (r.suffix.map .inl ++ _)).map (here ++ ·))
+    have path : ∀ (q : SPath), stepsCode (q.map .inl ++ (r.rest.map fun x => (x.1.atBody, x.2)).flatMap
+        fun x => .inr x.1 :: x.2.map .inl) = stepsCode (q.map .inl ++ r.rest.flatMap fun x => .inr x.1 :: x.2.map .inl) := by
+      intro q
+      induction q with
+      | nil => exact rest r.rest
+      | cons s q ih => exact congrArg (Option.map (s.code :: ·)) ih
+    rw [marked]
+    show (r.selection.code.bind fun here => (stepsCode (r.suffix.map .inl ++ (r.rest.map fun x => (x.1.atBody, x.2)).flatMap
+        fun x => .inr x.1 :: x.2.map .inl)).map (here ++ ·)) = _
+    rw [path r.suffix]
+  exact congrArg (Option.map (r.path.map SStep.code ++ ·)) whole
 
 variable {σ : StateSetting} {info : CallInfo σ} {canon : String → String}
 
@@ -152,9 +188,8 @@ def Supplies (info : CallInfo σ) (canon f : String → String) (xs : List Strin
 
 private theorem path_subst {f : String → String} (p : SPath)
     (ok : Supplies info canon f p.subscripts) :
-    p.mapM (fun s => match s with
-      | .index n => ((info.values.lookup n).map canon).map SStep.index
-      | s => some s) = some (p.map (step f)) := by
+    p.placed (fun x => (info.values.lookup x).map canon) = some (p.map (SStep.rename f)) := by
+  unfold SPath.placed
   induction p with
   | nil => rfl
   | cons a p ih =>
@@ -165,42 +200,65 @@ private theorem path_subst {f : String → String} (p : SPath)
     cases a with
     | index n =>
       have eq := ok n (List.mem_filterMap.mpr ⟨.index n, List.mem_cons_self, rfl⟩)
-      simp [eq, step]
+      simp [eq, SStep.rename]
     | _ => rfl
 
+private theorem selection_subst {f : String → String} (s : SRowSelection) (ok : Supplies info canon f s.positions) :
+    s.placed (fun x => (info.values.lookup x).map canon) = some (s.rename f) := by
+  cases s with
+  | interval l u =>
+    have lo := ok l List.mem_cons_self
+    have hi := ok u (List.mem_cons_of_mem _ List.mem_cons_self)
+    simp only [SRowSelection.placed, lo, hi, Option.bind_some, Option.map_some, SRowSelection.rename]
+  | segment i | page i =>
+    have pos := ok i List.mem_cons_self
+    simp only [SRowSelection.placed, pos, Option.map_some, SRowSelection.rename]
+  | _ => rfl
+
+private theorem rest_subst {f : String → String} : ∀ (l : List (SRowSelection × SPath)),
+    Supplies info canon f (l.flatMap fun x => x.1.positions ++ x.2.subscripts) →
+    l.mapM (fun x => (x.1.placed fun y => (info.values.lookup y).map canon).bind fun s =>
+      (x.2.placed fun y => (info.values.lookup y).map canon).map (s, ·)) =
+        some (l.map fun x => (x.1.rename f, x.2.map (SStep.rename f)))
+  | [], _ => rfl
+  | x :: l, ok => by
+    have here : ∀ n ∈ x.1.positions ++ x.2.subscripts, (info.values.lookup n).map canon = some (f n) :=
+      fun n hn => ok n (by rw [List.flatMap_cons]; exact List.mem_append_left _ hn)
+    rw [List.mapM_cons, rest_subst l fun n hn => ok n (by rw [List.flatMap_cons]; exact List.mem_append_right _ hn),
+      selection_subst x.1 fun n hn => here n (List.mem_append_left _ hn),
+      path_subst x.2 fun n hn => here n (List.mem_append_right _ hn)]
+    rfl
+
 /-- A supplied entry survives filterMap. This also covers a segment's
-index and both ends of a range. -/
+index and both ends of a range, and each selection after the first. -/
 theorem actual {x ref : String} {r : RowRegion} {f : String → String}
     (root : info.refs.lookup x = some ref) (ok : Supplies info canon f r.positions) :
     info.actualWrite canon (x, r) = some (canon ref,
-      if !(σ.rowOp info.callee).isSome then (substitute f r).reached else substitute f r) := by
-  obtain ⟨a, sel, b⟩ := r
-  have left := path_subst (info := info) (canon := canon) (f := f) a
-    fun n hn => ok n (List.mem_append_left _ (List.mem_append_left _ hn))
-  have right := path_subst (info := info) (canon := canon) (f := f) b
+      if (σ.rowOp info.callee).isSome then r.rename f else (r.rename f).reached) := by
+  have path := path_subst (info := info) (canon := canon) (f := f) r.path
+    fun n hn => ok n (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ hn)))
+  have selection := selection_subst (info := info) (canon := canon) (f := f) r.selection
+    fun n hn => ok n (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ hn)))
+  have suffix := path_subst (info := info) (canon := canon) (f := f) r.suffix
+    fun n hn => ok n (List.mem_append_left _ (List.mem_append_right _ hn))
+  have rest := rest_subst (info := info) (canon := canon) (f := f) r.rest
     fun n hn => ok n (List.mem_append_right _ hn)
   unfold CallInfo.actualWrite
   refine Option.bind_eq_some_iff.mpr ⟨ref, root, ?_⟩
-  refine Option.bind_eq_some_iff.mpr ⟨_, left, ?_⟩
-  refine Option.bind_eq_some_iff.mpr ⟨_, right, ?_⟩
-  cases sel with
-  | interval l u =>
-    have lo := ok l (by simp [RowRegion.positions])
-    have hi := ok u (by simp [RowRegion.positions])
-    simp only [lo, hi]
-    cases (σ.rowOp info.callee).isSome <;> rfl
-  | segment i | page i =>
-    have pos := ok i (by simp [RowRegion.positions])
-    simp only [pos]
-    cases (σ.rowOp info.callee).isSome <;> rfl
-  | _ => cases (σ.rowOp info.callee).isSome <;> rfl
+  refine Option.bind_eq_some_iff.mpr ⟨_, path, ?_⟩
+  refine Option.bind_eq_some_iff.mpr ⟨_, suffix, ?_⟩
+  refine Option.bind_eq_some_iff.mpr ⟨_, selection, ?_⟩
+  exact Option.bind_eq_some_iff.mpr ⟨_, rest, rfl⟩
 
 theorem actual_code {x ref : String} {r : RowRegion} {p : List RStep} {f : String → String}
     (root : info.refs.lookup x = some ref) (ok : Supplies info canon f r.positions)
     (written : writtenAs r p = true) :
     ∃ q, info.actualWrite canon (x, r) = some (canon ref, q) ∧
-      q.code = some (p.map (atCall (!(σ.rowOp info.callee).isSome) f)) :=
-  ⟨_, actual root ok, substitute_code _ _ _ (code_of_written written)⟩
+      q.code = some (p.map (atCall f)) := by
+  refine ⟨_, actual root ok, ?_⟩
+  split
+  · exact substitute_code _ _ (code_of_written written)
+  · exact (reached_code _).trans (substitute_code _ _ (code_of_written written))
 
 variable {T K : Type} {b : Boundary T K} {args : List CallArg}
 
@@ -231,10 +289,10 @@ theorem supplied (a : ArgumentsRead info canon b args name paths) {r : RowRegion
 
 /-- Read one substituted effect in state value names. Only the suffix from
 the declaration can be widened. The actual path belongs to the caller. -/
-def observed (body : Bool) (name : String → String) (e : CallEffect) : Nat × CodePath :=
+def observed (name : String → String) (e : CallEffect) : Nat × CodePath :=
   let p := e.access.path
   let n := p.steps.length - (e.declared.getD []).length
-  (e.arg, { p with steps := p.steps.take n ++ (p.steps.drop n).map (atCall body name) })
+  (e.arg, { p with steps := p.steps.take n ++ (p.steps.drop n).map (atCall name) })
 
 def expand (i : Nat) (ps : List CodePath) (steps : List RStep) : List (Nat × CodePath) :=
   ps.map fun p => (i, { p with steps := p.steps ++ steps })
@@ -247,13 +305,13 @@ def expanded (b : Boundary T K) (paths : Nat → String → List CodePath)
     let i := (b.params.findIdx? (·.name == x)).getD b.params.length
     expand i (paths i ref) (r.code.getD [])
 
-def fromEntry (b : Boundary T K) (args : List CallArg) (body : Bool) (name : String → String)
+def fromEntry (b : Boundary T K) (args : List CallArg) (name : String → String)
     (d : String × List RStep) : List (Nat × CodePath) :=
   match b.params.findIdx? (·.name == d.1) with
   | none => []
   | some i =>
     match args[i]? with
-    | some (.ref ps) => expand i ps (d.2.map (atCall body (name ∘ substName b args)))
+    | some (.ref ps) => expand i ps (d.2.map (atCall (name ∘ substName b args)))
     | _ => []
 
 theorem actuals_eq (a : ArgumentsRead info canon b args name paths)
@@ -261,7 +319,7 @@ theorem actuals_eq (a : ArgumentsRead info canon b args name paths)
     (formed : Formed b ds) (written : regionsWritten ds ps = true) :
     let actuals := ds.filterMap (info.actualWrite canon)
     actuals.length = ds.length ∧ expanded b paths ds actuals =
-      ps.flatMap (fromEntry b args (!(σ.rowOp info.callee).isSome) name) := by
+      ps.flatMap (fromEntry b args name) := by
   induction ds generalizing ps with
   | nil => cases ps <;> simp_all [regionsWritten, expanded]
   | cons d ds ih =>
@@ -281,28 +339,28 @@ theorem actuals_eq (a : ArgumentsRead info canon b args name paths)
         List.flatMap_cons, hi, Option.getD_some, code, fromEntry, arg]
       exact ⟨trivial, congrArg (_ ++ ·) eq⟩
 
-private theorem at_subst (b : Boundary T K) (args : List CallArg) (body : Bool)
+private theorem at_subst (b : Boundary T K) (args : List CallArg)
     (name : String → String) (s : RStep) :
-    atCall body name (substStep b args s) = atCall body (name ∘ substName b args) s := by
+    atCall name (substStep b args s) = atCall (name ∘ substName b args) s := by
   cases s <;> rfl
 
-private theorem observed_path (b : Boundary T K) (args : List CallArg) (body : Bool)
+private theorem observed_path (b : Boundary T K) (args : List CallArg)
     (name : String → String) (i : Nat) (p : CodePath) (steps : List RStep) (w : Bool) :
-    observed body name { arg := i, declared := some steps, access :=
+    observed name { arg := i, declared := some steps, access :=
       { write := w, path := { p with steps := p.steps ++ steps.map (substStep b args) } } } =
-      (i, { p with steps := p.steps ++ steps.map (atCall body (name ∘ substName b args)) }) := by
-  have same : (atCall body name ∘ substStep b args) = atCall body (name ∘ substName b args) :=
-    funext (at_subst b args body name)
+      (i, { p with steps := p.steps ++ steps.map (atCall (name ∘ substName b args)) }) := by
+  have same : (atCall name ∘ substStep b args) = atCall (name ∘ substName b args) :=
+    funext (at_subst b args name)
   simp [observed, List.map_map, same]
 
 /-- Project the declared effects of one category, optionally restricted
 to an argument. Values used in the actual prefix are unchanged. -/
-theorem from_entries (b : Boundary T K) (args : List CallArg) (body : Bool)
+theorem from_entries (b : Boundary T K) (args : List CallArg)
     (name : String → String) (cat : Cat) (keep : Nat → Bool) :
     (((b.substRow args).filter fun e => e.access.write == (cat == .writes) && keep e.arg).map
-      (observed body name)) =
+      (observed name)) =
     ((b.entriesOf cat).filter fun d => keep ((b.params.findIdx? (·.name == d.1)).getD b.params.length)).flatMap
-      (fromEntry b args body name) := by
+      (fromEntry b args name) := by
   unfold Boundary.substRow Boundary.entriesOf
   induction b.row with
   | nil => rfl
@@ -338,10 +396,10 @@ theorem callWrites_eq_substRow (a : ArgumentsRead info canon b args name paths)
     (callWrites σ info canon).length = (σ.rowWrites info.callee).length ∧
       expanded b paths (σ.rowWrites info.callee) (callWrites σ info canon) =
         ((b.substRow args).filter (·.access.write)).map
-          (observed (!(σ.rowOp info.callee).isSome) name) := by
+          (observed name) := by
   obtain ⟨len, eq⟩ := actuals_eq a formed (Bool.and_eq_true_iff.mp regions).2
   refine ⟨len, eq.trans ?_⟩
-  have all := from_entries b args (!(σ.rowOp info.callee).isSome) name .writes (fun _ => true)
+  have all := from_entries b args name .writes (fun _ => true)
   have keep : (b.entriesOf .writes).filter (fun _ => true) = b.entriesOf .writes :=
     List.filter_eq_self.mpr fun _ _ => rfl
   simpa [keep] using all.symm
@@ -374,11 +432,11 @@ theorem reads_eq_substRow (a : ArgumentsRead info canon b args name paths)
     let actuals := ds.filterMap (info.actualWrite canon)
     actuals.length = ds.length ∧ expanded b paths ds actuals =
       ((b.substRow args).filter fun e => !e.access.write && e.arg == i).map
-        (observed (!(σ.rowOp info.callee).isSome) name) := by
+        (observed name) := by
   have here := List.all_eq_true.mp (Bool.and_eq_true_iff.mp regions).1 x hx
   obtain ⟨len, eq⟩ := actuals_eq a formed here
   refine ⟨len, eq.trans ?_⟩
-  have all := from_entries b args (!(σ.rowOp info.callee).isSome) name .reads (· == i)
+  have all := from_entries b args name .reads (· == i)
   simpa [at_param hi, show (Cat.reads == Cat.writes) = false from rfl] using all.symm
 
 end Kernel.CallPlaces

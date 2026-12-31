@@ -1093,13 +1093,13 @@ def RunPick.map {α β : Type} (f : α → β) : RunPick α → RunPick β
   | .within lo hi => .within (f lo) (f hi)
   | .count => .count
 
-def RowStep.observed (eval : Term → Option Int) : RowStep → ObservationStep
+def RegionStep.observed (eval : Term → Option Int) : RegionStep → ObservationStep
   | .step s => s.observed eval
   | .select sel picks => .group sel.slots (picks.map (RunPick.map fun x => eval (.name x)))
   | .measure m => .measure m
 
 def RowRegion.region (eval : Term → Option Int) (r : RowRegion) : ObservationPath :=
-  r.path.map (SStep.observed eval) ++ r.tail.map (RowStep.observed eval)
+  r.path.map (SStep.observed eval) ++ r.tail.map (RegionStep.observed eval)
 
 /-- The elements the steps of a run of elements select, by the offsets the run
 has: these elements, in order, or their number. None where a position has no

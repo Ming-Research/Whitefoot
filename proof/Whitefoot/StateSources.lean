@@ -678,7 +678,7 @@ def versionRead (st : State σ) (root : String) (path : SPath) : Bool :=
   match st.formal? root with
   | none => true
   | some d =>
-    (d.rows.any fun row => row.selection == .whole && st.rowCovers (row.path ++ row.suffix) path) ||
+    (d.rows.any fun row => row.selection == .whole && row.rest.isEmpty && st.rowCovers (row.path ++ row.suffix) path) ||
       let names := fun (req : Bool) (u : ReadUse) =>
         u.selection == some false && st.pathNames (u.keepPosition σ d req) path u.term
       d.requirements.any (names true) || d.postconditions.any (names false)
@@ -690,8 +690,8 @@ def measureKnown (st : State σ) (root : String) (path : SPath) (m : String) : B
   match st.formal? root with
   | none => true
   | some d =>
-    (d.rows.any fun row => row.selection == .measure m && row.suffix.isEmpty && row.path.length == path.length &&
-        st.rowCovers row.path path) ||
+    (d.rows.any fun row => row.selection == .measure m && row.suffix.isEmpty && row.rest.isEmpty &&
+        row.path.length == path.length && st.rowCovers row.path path) ||
       let names := fun (req : Bool) (u : ReadUse) =>
         u.selection == some false && (match u.term with
           | .measure t k => k == m && st.pathNames (u.keepPosition σ d req) path t
