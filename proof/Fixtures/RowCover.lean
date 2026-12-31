@@ -599,11 +599,11 @@ covers nothing, since the member has no parameters (`JoinCoveredByRowAt`). A row
 of `f` that states the write as a read does not cover it. -/
 #eval expectEq "a join of a member that runs the function's own statements"
   (let x := sumsInMember [writesAll]
-    let hs := x.runs.map Run.of
-    (hs.all x.joinsCovered, (hs.flatMap x.wrapperJoins).eraseDups)) (true, [false])
+   let hs := x.runs.map Run.of
+   (hs.all x.joinsCovered, (hs.flatMap x.wrapperJoins).eraseDups)) (true, [false])
 #eval expectEq "the same with a row that omits the write"
   (let x := sumsInMember [ent .reads "w" []]
-    (x.runs.map Run.of).all x.joinsCovered) false
+   (x.runs.map Run.of).all x.joinsCovered) false
 
 /-- The programs that meet every premise, those of `ArgumentRuns` whose paths
 stay among them. The build's own `place_back` is apart: it reads the whole
