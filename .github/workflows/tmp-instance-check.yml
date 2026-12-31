@@ -28,21 +28,13 @@ jobs:
           grep 'Unexpected success for Whitefoot Probe.unused' old
           git show HEAD:proof/StandardAxioms.lean > proof/StandardAxioms.lean
           bash .github/test-standard-instances.sh
-      - name: Exercise individual old rules with the other fixes present
-        if: always()
+          grep -hE '^(protected )?(class|abbrev) ' "$(cd proof && lean --print-prefix)"/src/lean/Init/{Prelude,Core,Data/OfScientific}.lean | head -250 || true
+      - name: Omit main history after the selected build disappears
         run: |
           set -eu
-          for test in part single unestimated keys mixed verdict; do
-            git restore .github
-            case "$test" in
-              part) sed -i 's/+ 155 \* 60/+ 55 * 60/' .github/workflows/fast.yml ;;
-              single) sed -i 's/+ 230 \* 60/+ 80 * 60/' .github/workflows/fast.yml ;;
-              unestimated) git show 2ab8e8fe05:.github/proof-check.sh > .github/proof-check.sh ;;
-              keys) git show 3dacd92262:.github/proof-sources.pl > .github/proof-sources.pl ;;
-              mixed) sed -i '/# Readers prefer/,/^}/c\}' .github/proof-sources.pl ;;
-              verdict) git show 3dacd92262:.github/proof-join.sh > .github/proof-join.sh ;;
-            esac
-            echo "$test"
-            if perl .github/run-check.pl repository-invariants bash .github/test-proof-check.sh >out 2>&1; then cat out; exit 1; fi
-            grep 'test-proof-check:' out | head -5
-          done
+          sed -i '/^sub main_keys {/,/^}/s/^        @keys = @available.*/        @keys = ();/' .github/proof-sources.pl
+          status=0
+          perl .github/run-check.pl repository-invariants bash .github/test-proof-check.sh >out 2>&1 || status=$?
+          echo "old no fallback exit $status"
+          test "$status" = 1
+          grep "main fallback gave '', expected 'formal:main2 formal:main1'" out

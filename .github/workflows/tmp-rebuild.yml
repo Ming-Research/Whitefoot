@@ -1,0 +1,169 @@
+name: Cold Lean build with fixed module timings
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+  actions: read
+env:
+  WHITEFOOT_PROOF_BUILD_TIMEOUT: 1260
+  WHITEFOOT_PROOF_UNESTIMATED_TIMEOUT: 5400
+  WHITEFOOT_CHECK_TIMEOUT: 900
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      began: ${{ steps.divide.outputs.began }}
+    steps:
+      - uses: actions/checkout@v7
+        with: &checkout
+          ref: 4dc31cfb43af8fa6a8e66fd86fac6a7e88992e02
+          persist-credentials: false
+      - uses: actions/cache/restore@v6
+        with:
+          path: proof/whitefoot-times
+          key: proof-times-Linux-b426edb9aae22776a8d3cc4f6e798b6b0d6037bd
+          restore-keys: proof-times-Linux-
+          fail-on-cache-miss: true
+      - uses: actions/checkout@v7
+        with:
+          path: candidate
+          sparse-checkout: .github
+          persist-credentials: false
+      - id: divide
+        run: |
+          mkdir plan
+          cp candidate/.github/{proof-sources.pl,proof-join.sh,proof-check.sh,run-check.pl,time-budgets.txt,junit.py} plan/
+          cp plan/* .github/
+          cp proof/whitefoot-times plan/
+          sha256sum plan/whitefoot-times
+          for n in 3 6; do
+            GITHUB_OUTPUT=plan/$n perl .github/proof-sources.pl split '' "$n" 600
+            cat plan/$n
+            test "$(sed -n '/^parts<</{n;p;}' plan/$n | jq length)" = "$n"
+          done
+          echo "began=$(date +%s)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: plan
+          path: plan
+  build:
+    needs: plan
+    name: Lean part (${{ matrix.id }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 115
+    strategy:
+      fail-fast: false
+      matrix:
+        id: [0,1,2,3,4,5,6,7,8,single]
+    env:
+      ID: ${{ matrix.id }}
+    steps:
+      - run: &clock |
+          sudo sysctl -w kernel.core_pattern=core
+          grep -m1 'model name' /proc/cpuinfo
+          now=$(date +%s)
+          echo "deadline origin $now"
+          echo "WHITEFOOT_PROOF_DEADLINE=$(( now + MINUTES * 60 ))" >> "$GITHUB_ENV"
+          date -u
+        env:
+          MINUTES: 110
+      - uses: actions/checkout@v7
+        with: *checkout
+      - uses: actions/download-artifact@v8
+        with: &plan
+          name: plan
+          path: plan
+      - run: &setup |
+          sha256sum plan/whitefoot-times
+          cp plan/{proof-sources.pl,proof-join.sh,proof-check.sh,run-check.pl,time-budgets.txt,junit.py} .github/
+          cp plan/whitefoot-times proof/
+          curl -sSfL --retry 5 https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          cd proof
+          "$HOME/.elan/bin/lake" --version
+      - id: build
+        run: |
+          if [ "$ID" != single ]; then
+            if (( ID < 3 )); then n=3; i=$ID; else n=6; i=$((ID-3)); fi
+            field() { sed -n "/^$1<</{n;p;}" plan/$n | jq -er ".[$i]"; }
+            WHITEFOOT_PROOF_TARGETS=$(field targets)
+            WHITEFOOT_PROOF_ESTIMATE=$(field estimates)
+            export WHITEFOOT_PROOF_TARGETS WHITEFOOT_PROOF_ESTIMATE
+          fi
+          touch "$RUNNER_TEMP/mark"
+          bash .github/proof-check.sh "$RUNNER_TEMP/proof-logs"
+      - if: ${{ !cancelled() && steps.build.outcome != 'skipped' }}
+        env:
+          RESULT: ${{ steps.build.outcome }}
+        run: &report |
+          mkdir -p products
+          cp -R "$RUNNER_TEMP/proof-logs" products/logs
+          cat products/logs/stages
+          logs=()
+          for log in products/logs/proof-build*.log; do
+            if [ -f "$log" ]; then logs+=(--log "$log"); fi
+          done
+          python3 -B .github/junit.py job "${logs[@]}" --job proof --out products/proof.xml --tests-step proof --step "$RESULT" proof
+          head -c 2048 products/proof.xml
+      - if: ${{ !cancelled() && matrix.id != 'single' && steps.build.outcome != 'skipped' }}
+        run: |
+          cd proof
+          find .lake/build -type f -newer "$RUNNER_TEMP/mark" -print0 |
+            tar --format=posix -I 'zstd -T0 -3' --null -T - -cf ../products/part.tar.zst
+      - name: Upload what this machine made
+        if: ${{ !cancelled() && steps.build.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: proof-part-${{ matrix.id }}
+          path: products
+          compression-level: 0
+          retention-days: 1
+  join:
+    needs: [plan, build]
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        parts: ['[0,1,2]', '[3,4,5,6,7,8]']
+    steps:
+      - run: *clock
+        env:
+          MINUTES: 30
+      - uses: actions/checkout@v7
+        with: *checkout
+      - uses: actions/download-artifact@v8
+        with: *plan
+      - run: *setup
+      - id: join
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PARTS: ${{ matrix.parts }}
+          BEGAN: ${{ needs.plan.outputs.began }}
+          PLANNED: cold
+          START: chosen
+          FAILED: 'false'
+        run: |
+          cp .github/proof-sources.pl "$RUNNER_TEMP/proof-start.pl"
+          bash .github/proof-join.sh
+          cat "$RUNNER_TEMP/parts.txt"
+      - if: steps.join.outputs.failed != 'false'
+        run: |
+          cat "$RUNNER_TEMP/parts-left"
+          exit 1
+      - id: build
+        run: bash .github/proof-check.sh "$RUNNER_TEMP/proof-logs"
+      - if: ${{ !cancelled() && steps.build.outcome != 'skipped' }}
+        env:
+          RESULT: ${{ steps.build.outcome }}
+        run: *report
+      - if: ${{ !cancelled() && steps.build.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: joined-${{ strategy.job-index }}
+          path: products
+          retention-days: 1

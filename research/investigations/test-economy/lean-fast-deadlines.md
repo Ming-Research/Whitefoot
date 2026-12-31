@@ -238,3 +238,29 @@ located error. Six modules remained. A new partial entry for
 The first partial was eligible but never restored by this follow-up.
 The shorter run cannot measure the benefit of resuming it or extending
 the deadline.
+
+## Hosted controls and trial bounds
+
+On 4b3646094e, run 52726267314 used real Actions caches under isolated
+keys with a compiled Sample module. The exact key restored work, the
+missing key restored main, and an absent first fallback with main second
+also restored main. Neither a double miss nor an initially cold check
+restored files. Single-machine alternatives restored work before main.
+The labels describe fixture keys, not a live eviction. Lake with
+`--no-build` returned 0 both before and after the mixed interval was
+removed and 3 both times after a source edit. The job took 39 seconds.
+
+Run 52726267208 independently restored each old rule. The deadline
+tests reported 2947 and 4402 seconds for the part and single cases and
+rejected the old cold fallback. The join tests rejected twelve keys,
+a mixed interval and the old verdict. The separate Lean control failed
+on an expected name missing the generated suffix `_fixtures`.
+
+For the cold trial, keep the selected proof tree and its other source
+inputs. Use candidate scripts and budgets, one timing artifact from
+main and distinct part numbers 0–2 and 3–8 in the same run. Limit
+planning to 5 minutes, concurrent builds to 115 and joins to 35,
+leaving 15 for gaps under the original engine wait. Stage deadlines
+are 110 and 30 minutes respectively, so builds stop at 105 and 25
+minutes including preparation. Only parts and the single build can
+demonstrate a crossing. A join tests product reuse and the final verdict.
