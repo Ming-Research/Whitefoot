@@ -165,16 +165,16 @@ theorem afterRow_new (m : Machine P) (y : StrandId) (store : Store) (evs : List 
     obtain ⟨ev, hev, hk⟩ := List.mem_map.mp (h2 e he)
     exact ⟨ev, hev, hk.symm⟩
 
-/-- Every write a row makes lies outside the roots another
-strand `t`, which holds none of the objects the stepping strand holds, reads. -/
-theorem exit_writes_apart {C Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty}
+/-- Every write a row makes lies outside the roots another strand `t`, which
+holds none of the objects the stepping strand holds, reads, where each write
+outside the activation is under a place a reference it was passed selects. -/
+theorem writes_apart_under {C Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty}
     {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} {store : Store}
     {evs : List RowEvent} {ctl : Control P} {t : StrandId} {held : List ObjId}
-    (reach : R.Reached m) (run : R.Running m s st f)
-    (res : R.result m st f = .ok store evs ctl)
-    (agrees : ∃ fn j b a, R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧
-      R.stateAt fn j = some a ∧
-      frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] a = true)
+    (reach : R.Reached m) (res : R.result m st f = .ok store evs ctl)
+    (under : ∀ a ∈ RowEvent.accesses evs, a.kind ≠ .read → OutsideActivation f.act a.place →
+      ∃ e : RowEntry, ∃ q ∈ heldRowPlaces e.path (m.store.root? (.binding f.act (entryName e.path.param))),
+        q.covers a.place = true)
     (fid : R.order.home f.act.1 = s) (within : st.within = []) (hne : t ≠ s)
     (hex : ∀ o ∈ st.holding, o ∉ held) :
     ∀ a ∈ RowEvent.accesses evs, a.kind ≠ .read → ¬ Readable R.order.home t held a.place.root := by
@@ -198,13 +198,8 @@ theorem exit_writes_apart {C Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun 
       fun h (hz : R.order.home a'.1 = t) => hne (hz.symm.trans h)
     by_cases hact : a' = f.act
     · exact own (by rw [hact]; exact fid)
-    · have hw : a.writes = true := by
-        unfold Access.writes
-        simpa using hk
-      have hout : OutsideActivation f.act a.place := ⟨a', x, hr, hact⟩
-      obtain ⟨fn, j, b, st', hn, hb, hstate, hag⟩ := agrees
-      obtain ⟨e, he, hcat, q, hq, hqc⟩ :=
-        writesUnderRow C P Ty R m s st f fn j b st' store evs ctl reach run hn hb hstate hag res a ha hw hout
+    · have hout : OutsideActivation f.act a.place := ⟨a', x, hr, hact⟩
+      obtain ⟨e, q, hq, hqc⟩ := under a ha hk hout
       cases hroot : m.store.root? (.binding f.act (entryName e.path.param)) with
       | none =>
         rw [hroot] at hq
@@ -225,6 +220,46 @@ theorem exit_writes_apart {C Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun 
           rw [e1] at acc'
           have near : R.order.home a'.1 = R.order.home f.act.1 := acc'.1
           exact own (near.trans fid)
+
+/-- Every write a row makes lies outside the roots another
+strand `t`, which holds none of the objects the stepping strand holds, reads. -/
+theorem exit_writes_apart {C Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty}
+    {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} {store : Store}
+    {evs : List RowEvent} {ctl : Control P} {t : StrandId} {held : List ObjId}
+    (reach : R.Reached m) (run : R.Running m s st f)
+    (res : R.result m st f = .ok store evs ctl)
+    (agrees : ∃ fn j b a, R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧
+      R.stateAt fn j = some a ∧
+      frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] a = true)
+    (fid : R.order.home f.act.1 = s) (within : st.within = []) (hne : t ≠ s)
+    (hex : ∀ o ∈ st.holding, o ∉ held) :
+    ∀ a ∈ RowEvent.accesses evs, a.kind ≠ .read → ¬ Readable R.order.home t held a.place.root := by
+  refine writes_apart_under reach res (fun a ha hk hout => ?_) fid within hne hex
+  have hw : a.writes = true := by
+    unfold Access.writes
+    simpa using hk
+  obtain ⟨fn, j, b, st', hn, hb, hstate, hag⟩ := agrees
+  obtain ⟨e, _, _, q, hq, hqc⟩ :=
+    writesUnderRow C P Ty R m s st f fn j b st' store evs ctl reach run hn hb hstate hag res a ha hw hout
+  exact ⟨e, q, hq, hqc⟩
+
+/-- The same of a row of a library body. -/
+theorem library_writes_apart {C Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty}
+    {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} {store : Store}
+    {evs : List RowEvent} {ctl : Control P} {t : StrandId} {held : List ObjId}
+    (reach : R.Reached m) (library : R.SuppliedRow m st f) (res : R.result m st f = .ok store evs ctl)
+    (fid : R.order.home f.act.1 = s) (within : st.within = []) (hne : t ≠ s)
+    (hex : ∀ o ∈ st.holding, o ∉ held) :
+    ∀ a ∈ RowEvent.accesses evs, a.kind ≠ .read → ¬ Readable R.order.home t held a.place.root := by
+  refine writes_apart_under reach res (fun a ha hk hout => ?_) fid within hne hex
+  rcases library.under res ha hk with ⟨x, own⟩ | ⟨_, b, _, _, q, hq, cover⟩
+  · obtain ⟨_, _, root, ne⟩ := hout
+    exact (ne (Root.binding.inj (root.symm.trans own)).1).elim
+  · obtain ⟨e, _, mem⟩ := List.mem_flatMap.mp hq
+    by_cases writes : e.cat = .writes
+    · simp only [writes, beq_self_eq_true, ↓reduceIte] at mem
+      exact ⟨e, q, mem, cover⟩
+    · simp [writes] at mem
 
 end ExitSeparate
 end Kernel

@@ -273,6 +273,57 @@ theorem arguments_formed (h : DescribePremises w permits src env start received)
   simp only [Into.formedIn, state, Option.map_some, Option.getD_some, Bool.and_eq_true] at formed
   exact formed.1.1
 
+/-- Lift the typed parts to the caller's whole store. Only the calling row is needed for the formal regions. -/
+theorem typed_at_call (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (frames : FramesAgree) (reach : ParametersReachStorage)
+    {ctl : Control SourcePt} {params : List (RootEntry (R.setting src).toRelSetting)}
+    (row : CallRow R src prior s f.readAct made earlier g strand store events ctl)
+    (at_ : ArgumentsAt R src made earlier s g q before info after st inputs a1 args)
+    (well : (st.applyAll before).WellFormed = true)
+    {v : SValuation} (cov : CoversUnder (R.setting src) (st.applyAll before) a1 v)
+    (taken : TakenAfter R src (m :: prior) s made earlier g store events ctl
+      (callPlaces (R.setting src) (st.applyAll before) info v a1.store) a1 a2 params atEnd)
+    (separate : let ws := callPlaces (R.setting src) (st.applyAll before) info v a1.store
+      ∀ x ∈ ws, ∀ y ∈ ws, y.2.covers x.2 = true → y.1 = x.1)
+    (apart : ∀ z ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store,
+      PhysicalApart (st.applyAll before) a2 z.1 z.2)
+    (lookups : lookupsKept (st.applyAll before) a1 a2
+      (callPlaces (R.setting src) (st.applyAll before) info v a1.store) = true)
+    (source : ∀ z ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store,
+      ∃ c rty, (∃ p ∈ heldPlaces c, p.covers z.2 = true) ∧ ReferentThere (R.setting src) a1.store rty c ∧
+        (∀ y ∈ c.typedPlaces rty, Part a1.store a2.store y) ∧
+        (∀ y ∈ c.typedPlaces rty, ∃ u ∈ rootPlaces (st.applyAll before) a1 z.1, ∃ q, y.1 = u.1.below q ∧
+          TypeLeads (R.setting src) (tagsAt a1.store u.1) u.2 q y.2) ∧
+        ∀ d c ty, (st.applyAll before).formal? z.1 = some d → a1.capture d = some c →
+          ((st.applyAll before).rootVer z.1).bind (st.applyAll before).tyOf = some ty →
+          ReferentThere (R.setting src) a1.store ty c) :
+    StoreTyped (R.setting src) (st.applyAll before) a2 := by
+  letI := R.bodyTypes src
+  have laws := h.laws
+  have formed := (CallWriteApart.call_formed h.accepts h.reads at_.into at_.state).1
+  have rooted := CallWriteApart.formed_roots formed
+  have once : OneEach (st.applyAll before) := by
+    have state : stateAt (R.symbolic src) (R.derives src) (SPt.of g.point) = some st := at_.state
+    have wf := Formed.accepted_wellFormed R src h.accepts h.reads laws _ _ state
+    exact acts_once laws (StateProof.Extend.wellFormed_iff.1 wf) (arguments_formed h at_.into state)
+      (states_once h.accepts h.reads laws _ _ at_.state)
+  obtain ⟨_, on, _, _, _, _, _, _, _, _, K⟩ := facts_at_call h frames reach covered free so row at_
+  have changed := changed_at_return taken.outside taken.around
+  refine store_typed laws cov well once rooted taken.same changed (quiet_shape changed) separate lookups
+    apart (fun z hz => ?_) fun z hz d c ty hd cap hty => ?_
+  · obtain ⟨c, rty, ⟨p, hp, over⟩, there, parts, leads, _⟩ := source z hz
+    obtain ⟨el, mem⟩ := (named_typed there).1 p hp
+    exact ⟨(p, el), over, parts _ mem, leads _ mem⟩
+  · obtain ⟨_, _, _, _, _, _, captured⟩ := source z hz
+    refine ⟨captured d c ty hd cap hty, ?_⟩
+    obtain ⟨ver, hold, tyVer⟩ := Option.bind_eq_some_iff.1 hty
+    obtain ⟨_, _, _, _, _, ty2, G, _, _⟩ := formal_at K on cov rooted (mem_of_lookup _ hold) hd (t := a1.store) fun _ _ => rfl
+    obtain rfl := Option.some.inj (tyVer.symm.trans ty2)
+    obtain ⟨numbers, positioned⟩ := K.reach.evaluated _ _ a1 args on _ d hd
+    exact WholeTyped.region_selecting G.listed.selects numbers positioned
+
 /-- Any candidate for this body return holds typed observations. Only the
 physical comparison is required, so typing can complete the place check. -/
 theorem taken_typed (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
@@ -305,15 +356,8 @@ theorem taken_typed (h : DescribePremises w permits src env start received) (cov
       (callPlaces (R.setting src) (st.applyAll before) info v a1.store) = true) :
     StoreTyped (R.setting src) (st.applyAll before) a2 := by
   letI := R.bodyTypes src
-  have laws := h.laws
   have formed := (CallWriteApart.call_formed h.accepts h.reads at_.into at_.state).1
-  have rooted := CallWriteApart.formed_roots formed
   have changed := changed_at_return taken.outside taken.around
-  have once : OneEach (st.applyAll before) := by
-    have state : stateAt (R.symbolic src) (R.derives src) (SPt.of g.point) = some st := at_.state
-    have wf := Formed.accepted_wellFormed R src h.accepts h.reads laws _ _ state
-    exact acts_once laws (StateProof.Extend.wellFormed_iff.1 wf) (arguments_formed h at_.into state)
-      (states_once h.accepts h.reads laws _ _ at_.state)
   -- What the call writes lies under a place an argument selects.
   have source : ∀ z ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store,
       ∃ c rty, (∃ p ∈ heldPlaces c, p.covers z.2 = true) ∧ ReferentThere (R.setting src) a1.store rty c ∧
@@ -369,18 +413,6 @@ theorem taken_typed (h : DescribePremises w permits src env start received) (cov
       obtain ⟨_, _, mapped⟩ := Option.bind_eq_some_iff.mp places
       obtain ⟨_, _, physical⟩ := Extend.mapM_mem _ mapped z among
       exact FollowsProof.physical_held physical
-  obtain ⟨_, on, _, _, _, _, _, _, _, _, K⟩ := facts_at_call h frames reach covered free so row at_
-  refine store_typed laws cov well once rooted taken.same changed (quiet_shape changed) separate lookups
-    apart (fun z hz => ?_) fun z hz d c ty hd cap hty => ?_
-  · obtain ⟨c, rty, ⟨p, hp, over⟩, there, parts, leads, _⟩ := source z hz
-    obtain ⟨el, mem⟩ := (named_typed there).1 p hp
-    exact ⟨(p, el), over, parts _ mem, leads _ mem⟩
-  · obtain ⟨_, _, _, _, _, _, captured⟩ := source z hz
-    refine ⟨captured d c ty hd cap hty, ?_⟩
-    obtain ⟨ver, hold, tyVer⟩ := Option.bind_eq_some_iff.1 hty
-    obtain ⟨_, _, _, _, _, ty2, G, _, _⟩ := formal_at K on cov rooted (mem_of_lookup _ hold) hd (t := a1.store) fun _ _ => rfl
-    obtain rfl := Option.some.inj (tyVer.symm.trans ty2)
-    obtain ⟨numbers, positioned⟩ := K.reach.evaluated _ _ a1 args on _ d hd
-    exact WholeTyped.region_selecting G.listed.selects numbers positioned
+  exact typed_at_call h covered free so frames reach row at_ well cov taken separate apart lookups source
 
 end Kernel.DescribeProof.Returns

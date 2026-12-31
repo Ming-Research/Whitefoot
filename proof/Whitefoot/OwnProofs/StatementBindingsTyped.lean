@@ -233,7 +233,10 @@ theorem entry_args (reach : R.Reached m) (run : R.Running m s st f)
     (∀ entry args dest n walk, ctl = .start entry args dest n walk →
       ∃ fn', R.nodeOf entry = some (fn', 0) ∧
         args.map (·.1) = ((R.prog[fn']?).map Body.boundNames).getD []) := by
-  obtain ⟨fn0, j0, point, hz⟩ := realizes_at reach.1 run
+  by_cases library : ctl.suppliedRow = true
+  · refine ⟨fun _ _ _ _ eq => ?_, fun _ _ _ _ _ eq => ?_⟩ <;>
+      (subst eq; exact (Bool.false_ne_true library).elim)
+  obtain ⟨fn0, j0, point, hz⟩ := source_of_control reach.1 run res (Bool.eq_false_iff.mpr library)
   have exec := res
   unfold Realized.result at exec
   rw [exec] at hz
@@ -264,7 +267,7 @@ theorem tail_args (reach : R.Reached m) (run : R.Running m s st f)
     (res : R.result m st f = .ok u es (.tail entry args rs)) :
     ∃ fn', R.nodeOf entry = some (fn', 0) ∧
       args.map (·.1) = ((R.prog[fn']?).map Body.boundNames).getD [] := by
-  obtain ⟨fn0, j0, point, hz⟩ := realizes_at reach.1 run
+  obtain ⟨fn0, j0, point, hz⟩ := source_of_control reach.1 run res rfl
   have exec := res
   unfold Realized.result at exec
   rw [exec] at hz

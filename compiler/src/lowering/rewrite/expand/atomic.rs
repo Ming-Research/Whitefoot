@@ -173,7 +173,7 @@ struct Target<'a> {
     written: bool,
     /// The holder's content after the hold: the address of the state.
     state: IrValueId,
-    /// How the statement takes a map target.
+    /// How the statement takes a map unit.
     table: Option<IrTableTake>,
 }
 
@@ -896,30 +896,24 @@ impl<'a> Expansion<'_, '_, 'a> {
         }
         let eager = eager_direct.keys().next_back().copied();
 
-        let mut runs = Vec::with_capacity(holds.len());
-        let mut start = first;
-        for (position, ..) in holds {
-            runs.push(start..position + 1);
-            start = position + 1;
-        }
+        // Handle expressions and Holds run in source order [SHARE-2].
+        // Only the preparations and acquisitions below follow lock order.
         let block = &self.function.blocks[entry.index()];
-        let taken = |range: &std::ops::Range<usize>| {
-            block.instructions[range.clone()]
-                .iter()
-                .cloned()
-                .zip(block.origins[range.clone()].iter().copied())
-                .collect::<Vec<_>>()
-        };
-        let runs = runs.iter().map(taken).collect::<Vec<_>>();
+        let end = holds.last().map_or(first, |(position, ..)| position + 1);
         let mut setup = vec![(
             IrInstruction::Analysis(IrAnalysisInstruction::Atomic(IrAtomicStep::Begin)),
             origin,
         )];
+        setup.extend(
+            block.instructions[first..end]
+                .iter()
+                .cloned()
+                .zip(block.origins[first..end].iter().copied()),
+        );
         for indexes in grouped.into_values() {
             if let Some((index, parts, units)) =
                 apart.take_if(|(index, ..)| indexes.contains(index))
             {
-                setup.extend(runs[index].iter().cloned());
                 self.unit_groups(
                     statement,
                     &targets[index],
@@ -944,7 +938,6 @@ impl<'a> Expansion<'_, '_, 'a> {
             let grouped = indexes.len() > 1;
             let mut members = Vec::with_capacity(indexes.len());
             for index in indexes {
-                setup.extend(runs[index].iter().cloned());
                 statement.bindings.insert(targets[index].binding, group);
                 let target = &targets[index];
                 let (_, root, state) = holds[index];

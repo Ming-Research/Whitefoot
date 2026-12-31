@@ -345,15 +345,12 @@ theorem Queues.strand (h : Queues R m.strands) {K : Machine P → Prop} (reach :
           have run : R.Running m s st f :=
             ⟨⟨reach.2.2.1, reach.2.2.1.busy_row res, reach.2.2.1.calm hex⟩, hend, hs, hp, mode, callers, hfr⟩
           simp only [hfr, res] at step
-          obtain ⟨_, _, _, hz⟩ := realizes_at reach.1 run
-          rw [res] at hz
-          obtain ⟨_, _, _, _, acts, _⟩ := stepRealizes_ok hz
-          simp only [stepActs, Bool.and_eq_true] at acts
+          have admitted := admitted_control reach.1 run res
           have post : Queues R (m.afterRow st.id store es).strands := by
             rw [Machine.afterRow_strands]
             exact h
           refine post.control (st := { st with steps := st.steps + 1, frames := f :: callers })
-            hp shape.redirect (reach.2.2.1.home (x := st) mem) (controlMatches_realizable acts.2) ?_ ?_ ?_ step
+            hp shape.redirect (reach.2.2.1.home (x := st) mem) admitted ?_ ?_ ?_ step
           · intro ends rs next eq
             subst ctl
             exact scope_due reach run res callers
