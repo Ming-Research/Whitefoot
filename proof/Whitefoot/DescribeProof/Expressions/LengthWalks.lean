@@ -139,7 +139,13 @@ theorem length_walks (rd : ActReads σ) : ∀ fuel, LengthWalks rd fuel
             exact gives_bind (selecting_length_free _ _ _ _ _ _ _ h h') fun _ all => gives_some all
           refine gives_bind (ih.place _ _) fun ⟨_, _⟩ h => ?_
           refine gives_bind (gives_any _) fun _ _ => ?_
-          exact gives_bind (forming_length_free _ _ _ _) fun _ h' => gives_some (length_append h (length_one h'))
+          dsimp only
+          split
+          · refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
+            refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
+            unfold descriptorActs
+            exact gives_some (length_append h (length_cons rfl (length_one rfl)))
+          · exact gives_bind (forming_length_free _ _ _ _) fun _ h' => gives_some (length_append h (length_one h'))
       · exact gives_none
       · refine gives_bind (ih.place _ _) fun ⟨_, _⟩ h => ?_
         dsimp only

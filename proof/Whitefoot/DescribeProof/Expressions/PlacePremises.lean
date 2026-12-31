@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.Expressions.DescriptorCuts
 public import Whitefoot.DescribeProof.Expressions.PlaceCuts
+public import Whitefoot.DescribeProof.HeldReferences.Access
 
 /-!
 # What the step for places takes from other works (part L8, #2200)
