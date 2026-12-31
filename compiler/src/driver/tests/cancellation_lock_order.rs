@@ -130,3 +130,23 @@ fn a_cancellation_locked_before_an_objects_parts_keeps_them_on_every_way_out() {
         assert!(output.stderr.is_empty(), "{overlap:?}: {output:?}");
     }
 }
+
+/// [SHARE-2, SHARE-3] the same with several cancellations, which are then the
+/// first locks of a statement: a statement that waits among them asks again,
+/// and one whose guard is false starts its next attempt from the first.
+#[test]
+fn several_cancellations_locked_before_an_object_are_held_at_one_point() {
+    let source = include_str!("../../../../tests/programs/cancellation_groups.wf");
+    let interface = "public fn main() -> status: std::process::ExitStatus pure waits doc \"Runs the program.\";\n";
+    for overlap in [OverlapLowering::Off, OverlapLowering::On] {
+        let text = compile_in_a_late_module(source, interface, overlap);
+        let locks = locks(&text, "wait_direct");
+        assert!(
+            locks.len() == 2 && locks[0].starts_with("first, second)") && locks[1].starts_with("t)"),
+            "the cancellations' locks come first: {locks:?}"
+        );
+        let output = crate::backend::tests::compile_and_run_with(&text, &[]);
+        assert_eq!(output.status.code(), Some(0), "{overlap:?}: {output:?}");
+        assert!(output.stderr.is_empty(), "{overlap:?}: {output:?}");
+    }
+}

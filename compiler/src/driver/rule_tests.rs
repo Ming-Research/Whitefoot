@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 mod boxed_contents;
+mod cancellation_roots;
 mod carried_limit;
 mod carried_limit_corners;
 mod carried_positions;
