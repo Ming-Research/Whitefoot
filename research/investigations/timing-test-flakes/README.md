@@ -67,3 +67,44 @@ their only cause.
 that also never asks for a yield, and one that serves nothing after a yield.
 A witness, as it is or changed, is kept only if it notices the faults it
 covers; `ready-meeting.wf` is the variant that places every run.
+
+### Results of the larger sample (2026-12-31)
+
+Run [53043167942](https://github.com/Ming-Research/Whitefoot/actions/runs/53043167942)
+on 21b05ce505, ten runners of four models with 4 processors. The table leaves
+out the read witness, which only measures a longer wait. Largest lateness in
+ms, both sanitizers, and runs over 44 ms:
+
+| Beside | Runs of the nine other cells | Largest | Over 44 |
+|---|---:|---:|---:|
+| nothing | 119,187 | 12 | 0 |
+| the sanitized corpus programs | 137,475 | 26 | 0 |
+| 12 busy loops | 13,302 | 68 | 2 |
+
+Beside 12 loops, five more runs of the held-statement witness ended with 251:
+its computing statement had not begun within 50 ms, so they measured nothing.
+In both late runs the threads repeatedly waited 3 to 21 ms for a processor.
+The timing tests take 31 s (asan) and 40 s (tsan) one at a time.
+
+On a runtime that never hands a role over, every run of the changed ready
+witness failed at one and two drivers under both sanitizers (160 of 160). The
+present one missed the fault in 16 of 40 tsan runs at two drivers, the runs in
+which nothing had to be handed over. The job then hung on the runtime without
+a monitor, because this script, unlike the tests, had no time limit.
+
+### Where the two failures ran
+
+No GitHub run of `sanitizers.yml` on c0d9bfab3f or 771166b354 failed. The
+engine's records show the batch's Linux checks of both commits on the build
+machine (`.github/direct-check`), and the failing check of c0d9bfab3f took
+841 s against 374 s for the later passing check of 771166b354. That machine
+runs the test jobs in slots of four processors while the Lean proofs use every
+processor at nice 10, so its load is not the hosted runners'.
+
+## A verdict that subtracts the host's part
+
+`judge.py` gives the runtime's report the time the program's threads waited
+for a processor and judges lateness less that time; 250, which stands for any
+longer time, is never reduced. Accept it if no run of the runtime as it is
+fails beside any load, and every fault that a witness notices alone still
+fails there under the new verdict. Otherwise reject it.
