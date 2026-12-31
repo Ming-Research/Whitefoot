@@ -20,19 +20,19 @@ theorem recordedEdge {steps : List Turn} {pick : Nat → Nat → Nat}
     ∃ z, stepBy c taking.unordered (machines start steps i) z =
       some (machines start steps (i+1)) := by
   induction remaining generalizing start steps i with
-  | zero => simp [traceOf] at record
+  | zero => simp [traceOf, traceWith] at record
   | succ n ih =>
     cases chosen : (strandSteps c taking.unordered start)[pick n (strandSteps c taking.unordered start).length]? with
     | none =>
-      simp [traceOf, chosen] at record
+      simp [traceOf, traceWith, chosen] at record
       subst steps
       simp at lt
     | some pair =>
       obtain ⟨z, u⟩ := pair
-      cases tail : traceOf c pick n u with
-      | none => simp [traceOf, chosen, tail] at record
+      cases tail : traceWith c taking pick n u with
+      | none => simp [traceOf, traceWith, chosen, tail] at record
       | some rest =>
-        simp [traceOf, chosen, tail] at record
+        simp [traceOf, traceWith, chosen, tail] at record
         subst steps
         cases i with
         | zero =>
