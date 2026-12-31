@@ -3,7 +3,6 @@ module
 public import Whitefoot.DescribeProof.Forms.DeliveryScope
 public import Whitefoot.DescribeProof.Forms.ObjectStatements
 public import Whitefoot.DescribeProof.Forms.SharingHead
-public import Whitefoot.DescribeProof.Forms.SharingJumps
 public import Whitefoot.DescribeProof.Forms.StartGoes
 
 /-!

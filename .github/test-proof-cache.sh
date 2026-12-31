@@ -29,10 +29,10 @@ package «whitefoot-proof»
   precompileModules := true
   defaultFacets := #[LeanLib.leanArtsFacet, LeanLib.sharedFacet]
 
-lean_exe coverage where root := `Probe
-lean_exe theorems where root := `Theorems
-lean_exe runs where root := `Runs
-lean_exe «syntax» where root := `Syntax
+@[default_target] lean_exe coverage where root := `Probe
+@[default_target] lean_exe theorems where root := `Theorems
+@[default_target] lean_exe runs where root := `Runs
+@[default_target] lean_exe «syntax» where root := `Syntax
 LEAN
 cat > proof/Whitefoot.lean <<'LEAN'
 import Whitefoot.OpRows

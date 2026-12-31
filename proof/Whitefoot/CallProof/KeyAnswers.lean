@@ -51,12 +51,12 @@ structure NodesAlike [DecidableEq T] [TypeSys T] [ContractReads K] (tc : TypeCel
 point is of a body chapter 7 has. -/
 theorem NodesAlike.of_views [DecidableEq T] [TypeSys T] [ContractReads K] {tc : TypeCells T}
     {pr : Nat → Nat → Query T → Bool} {bodies : OwnProgram T} {prog : Prog T K} {r : Realization T P}
-    {vm : ViewMap} {nodeOf : P → Option (Nat × Nat)} {val : Machine P → Frame P → Valuation}
+    {vm : ViewMap} {nodeOf : NodeMap P T} {val : Machine P → Frame P → Valuation}
     (views : ViewsAgree tc pr bodies prog r.states vm) (runs : RunsAgree vm nodeOf r val)
     (listed : ∀ pt k j, nodeOf pt = some (k, j) → k < bodies.length) : NodesAlike tc pr prog r vm nodeOf val where
-  site := runs.1
-  placed := runs.2.1
-  values := runs.2.2
+  site := runs.site
+  placed := runs.placed
+  values := runs.values
   cells := views.cells
   answers pt k j f q node hf := views.answers k f (listed pt k j node) hf j q
   raw := views.raw

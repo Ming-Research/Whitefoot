@@ -318,11 +318,15 @@ unbuilt_stages=
 # After a build that could not run for another reason, or that was killed, the
 # later stages still build what they need.
 no_build=
+built=
 build_stopped=
 not_run=
 for stage in "${stages[@]}"; do
     read -r -a words <<< "$stage"
     label=${words[0]}
+    # `lake exe` looks at every module again before it runs a program. After a
+    # `lake build` that passed, which builds the programs, there is nothing to look for.
+    [ -z "$built" ] || words=("$label" lake env ".lake/build/bin/${words[3]}")
     cap_option=()
     if [ -n "$deadline" ]; then
         remaining=$(( deadline - $(date +%s) ))
@@ -374,6 +378,7 @@ for stage in "${stages[@]}"; do
         if [ "$label" = "$build_label" ] && grep -q "^== END $label: .*, exit 1 ==\$" "$logs/$label.log"; then
             no_build=--no-build
         fi
+        [ "$label" != "$build_label" ] || [ "$status" -ne 0 ] || built=1
     fi
     if [ -n "$cg" ]; then
         limit_mib=$(( memory_limit / 1048576 ))

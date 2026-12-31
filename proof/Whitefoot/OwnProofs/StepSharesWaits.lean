@@ -70,17 +70,6 @@ theorem same_keeps (reach : R.Reached m) (live : m.ended = none) (agree : R.AllA
 
 /-! ## A node of one event -/
 
-theorem single_of {c : Ctx Ty} {a : AState Ty} {node : Node Ty} {e : Ev Ty}
-    (formed : nodeFormed c a node.evs = true) (last : node.evs.getLast? = some e)
-    (alone : e.standsAlone = true) : node.evs = [e] := by
-  have any : node.evs.any Ev.standsAlone = true :=
-    List.any_eq_true.mpr ⟨e, Ev.mem_of_getLast? last, alone⟩
-  simp only [nodeFormed, Bool.and_eq_true, any, Bool.not_true, Bool.false_or, beq_iff_eq] at formed
-  obtain ⟨x, eq⟩ := List.length_eq_one_iff.mp formed.1.1.2
-  rw [eq] at last ⊢
-  simp only [List.getLast?_singleton, Option.some.injEq] at last
-  rw [last]
-
 /-- The store after all the accesses of a row. -/
 theorem final_snapshot (d : RowDone C P Ty) :
     d.snapshot (RowEvent.accesses d.events).length = some d.store := by
@@ -434,19 +423,6 @@ theorem joinResults_result {r : StrandReach} {i : StrandId} {n w : Machine P} {y
   cases result : y.result with
   | some v => exact ⟨v, rfl⟩
   | none => simp [joinResults, hy, to, result] at h
-
-/-- The state a node's events leave, from its state on entry. -/
-theorem out_of {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOver now K m) {fn j : Nat} {b : Body Ty} {node : Node Ty} {a : AState Ty}
-    (body : R.prog[fn]? = some b) (atNode : b.nodes[j]? = some node) (state : R.stateAt fn j = some a) :
-    R.outAt fn j = some (passEvents (ctxAt R.tc (R.pr fn) b j) a node.evs).1 ∧
-      nodeFormed (ctxAt R.tc (R.pr fn) b j) a node.evs = true := by
-  obtain ⟨_, pass⟩ := Joins.final_pass reach.1.1 reach.1.2.1 body
-  have inside := (List.getElem?_eq_some_iff.mp atNode).1
-  have ins := Realized.ins_of_stateAt body state
-  have left := (pass.atNode inside).after
-  have input := Option.some.inj (Option.some.inj ((pass.atNode inside).before.symm.trans ins))
-  simp only [Joins.output, input, atNode, Option.getD_some] at left
-  exact ⟨SeqRun.outAt_of (R := R) body left, Creation.formed_at reach.1.2.1 body ins atNode⟩
 
 /-- A joined strand has completed, so a strand with a frame is not one of
 those a join goes on from. -/
