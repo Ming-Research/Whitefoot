@@ -1,0 +1,40 @@
+fn renew(b: &Box<Array<u64>>, k: u64) -> result: unit writes(b) {
+  let sum = 0_u64;
+  for (j in 0_u64..200000_u64) {
+    let y = j *wrap 11400714819323198485_u64;
+    set sum = ixor(sum, y);
+  }
+  let value = sum *wrap k;
+  let fresh = box_array_filled::<u64>(count: 512_u64, value: value);
+  set b^ = move fresh;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let b = box_array_filled::<u64>(count: 1024_u64, value: 1_u64);
+  let out = array_filled::<u64, 1024>(value: 0_u64);
+  for (i in 0_u64..1024_u64) {
+    if i == 0_u64 {
+      renew(b: &b, k: 0_u64);
+    }
+    let r = &b.inner;
+    let sum = 5_u64;
+    for (j in 0_u64..20000_u64) {
+      let y = j *wrap 11400714819323198485_u64;
+      set sum = ixor(sum, y);
+    }
+    if i == 0_u64 {
+      if 0_u64 < r^.len {
+        set sum = r^[0_u64];
+      }
+    }
+    set out[i] = sum;
+  }
+  if out[0_u64] != 0_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  if b.inner.len != 512_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
