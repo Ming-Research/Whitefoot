@@ -117,23 +117,32 @@ theorem PassedHandBack.atLayer (event : PassedHandBack c r env ms t n s x a)
 #print axioms HandBackPath.atLaunch
 #print axioms PassedHandBack.atLayer
 
-/-- A receiver still holding a reference after the turn cannot be
-selected by a reference parameter at the layer's first run. The caller
-must establish retention through the rest of the row and frame exit. -/
-theorem handBack_separate {K : Type} {prog : Prog T K} {j e : Nat} {root : Root}
-    (refs : ReferencesKept c env prog r ms p) (lt : t < p)
-    (first : FirstRuns c env ms j A e) (et : e ≤ t)
-    (held : (ms (t + 1)).store.holdsReference root = true) :
+/-- A binding that held a reference at any turn up to `p` cannot be
+selected by a reference parameter at a layer's first run. -/
+theorem reference_separate {K : Type} {prog : Prog T K} {j e q : Nat} {root : Root}
+    (refs : ReferencesKept c env prog r ms p) (ep : e ≤ p) (qp : q ≤ p)
+    (first : FirstRuns c env ms j A e) (held : (ms q).store.holdsReference root = true) :
     ¬ RefersTo (ms e).store A root := by
   rintro ⟨key, sel, selected, atRoot⟩
   have has : (ms e).hasFrame A := by
     obtain ⟨_, _, _, run, rfl⟩ := first.runs
     exact running_has run
-  have absent : (ms (t + 1)).store.holdsReference root = false :=
-    atRoot (fun R => (ms (t + 1)).store.holdsReference R = false)
-      (refs.referents e (t + 1) A key sel (Nat.le_trans et (Nat.le_of_lt lt))
-        (Nat.succ_le_of_lt lt) has selected)
+  have absent : (ms q).store.holdsReference root = false :=
+    atRoot (fun R => (ms q).store.holdsReference R = false)
+      (refs.referents e q A key sel ep qp has selected)
   exact Bool.false_ne_true (absent.symm.trans held)
+
+#print axioms reference_separate
+
+/-- The case of a receiver that still holds a reference after the turn.
+The caller must establish retention through the rest of the row and
+frame exit. -/
+theorem handBack_separate {K : Type} {prog : Prog T K} {j e : Nat} {root : Root}
+    (refs : ReferencesKept c env prog r ms p) (lt : t < p)
+    (first : FirstRuns c env ms j A e) (et : e ≤ t)
+    (held : (ms (t + 1)).store.holdsReference root = true) :
+    ¬ RefersTo (ms e).store A root :=
+  reference_separate refs (Nat.le_trans et (Nat.le_of_lt lt)) (Nat.succ_le_of_lt lt) first held
 
 #print axioms handBack_separate
 

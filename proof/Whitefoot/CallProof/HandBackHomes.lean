@@ -30,12 +30,16 @@ def Bound (src : Source) (w : MemberAt) : Prop :=
   ∃ f outside, src.fn? w.fn = some f ∧ w.bound = boundRefs f w.region outside
 
 /-- Retain the installing turn for this activation, including an
-ordered sibling waiting below the currently executing member. -/
+ordered sibling waiting below the currently executing member. A name
+this member hands back goes to its home at that launch. -/
 def Initial (c : Started SiteCode) (env : Env) (ms : Nat → Machine SourcePt)
     (t : Nat) (a : ActId) (w : MemberAt) : Prop :=
   ∃ j < t, ∃ s st g, BeginsAt c env (ms j) s st g (ms (j+1)) a ∧
-    ∀ key, w.owner a key ≠ a → PlainName key →
-      ∀ v, (ms (j+1)).store.root? (.binding a key) = some v → ∃ z, v.sel? = some z
+    (∀ key, w.owner a key ≠ a → PlainName key →
+      w.owner a key = homeIn g.point.inside g.act key ∧
+      ∀ v, (ms (j+1)).store.root? (.binding a key) = some v → ∃ z, v.sel? = some z) ∧
+    ∃ entries cells next, AtSite c (ms j) st g entries cells next ∧
+      ∃ (i : Nat) (e : SourcePt × Launch.Args), entries[i]? = some e ∧ a = (g.origin ++ [((ms j).counts g.origin).started + i], 0)
 
 private theorem selectedArg {pt : SourcePt} {w : MemberAt} {key : String} {v : Held}
     (mem : (key, v) ∈ w.inputs ++ pt.refs) : ∃ z, v.sel? = some z := by
@@ -88,6 +92,21 @@ private theorem outer_mem {names : List String} {w : MemberAt} {key : String}
     simp only [outerNames, List.map_cons, List.lookup_cons, beq_eq_false_iff_ne.mpr eq] at other
     exact List.mem_cons_of_mem _ (ih other)
 
+private theorem outer_home {names : List String} {w : MemberAt} {key : String}
+    (out : w.outer = outerNames g.point.inside g.act names) (other : w.owner a key ≠ a) :
+    w.owner a key = homeIn g.point.inside g.act key := by
+  unfold MemberAt.owner at other ⊢
+  rw [out] at other ⊢
+  clear out
+  induction names with
+  | nil => exact (other rfl).elim
+  | cons x xs ih =>
+    by_cases eq : key = x
+    · subst x
+      simp [outerNames, homeIn, List.lookup_cons]
+    simp only [outerNames, List.map_cons, List.lookup_cons, beq_eq_false_iff_ne.mpr eq] at other ⊢
+    exact ih other
+
 def Homes (c : Started SiteCode) (env : Env) (ms : Nat → Machine SourcePt) (t : Nat)
     (a : ActId) (q : SourcePt) : Prop :=
   c.code.Good q ∧ ∀ w, q.inside = some w → Bound c.code.base.source w ∧ Initial c env ms t a w ∧ ∀ key,
@@ -120,13 +139,16 @@ private theorem child (h : Homes c env ms t g.act g.point) (good : c.code.Good q
     (installed : ∀ key, PlainName key → (ms (j+1)).store.root? (.binding a key) =
       (bindArgs {} a args).root? (.binding a key)) {s st entries cells next}
     (begins : BeginsAt c env (ms j) s st g (ms (j+1)) a)
-    (site : AtSite c (ms j) st g entries cells next) (early : j < t) :
+    (site : AtSite c (ms j) st g entries cells next) (early : j < t)
+    {i : Nat} {e : SourcePt × Launch.Args} (index : entries[i]? = some e)
+    (named : a = (g.origin ++ [((ms j).counts g.origin).started + i], 0)) :
     Homes c env ms t a q := by
   refine ⟨good, ?_⟩
   intro w inside
   obtain ⟨bound, outer, seen, out, view, _, selected⟩ := from_ w inside
-  refine ⟨bound, ⟨j, early, _, _, _, begins, ?_⟩, ?_⟩
-  · intro key other plainName v get
+  refine ⟨bound, ⟨j, early, _, _, _, begins, ?_, _, _, _, site, _, _, index, named⟩, ?_⟩
+  · intro key other plainName
+    refine ⟨outer_home out other, fun v get => ?_⟩
     exact selected key (outer_mem (g := g) out other) v (installedArg ((installed key plainName).symm.trans get))
   intro key
   have lookup (names : List String) :
@@ -371,7 +393,7 @@ private theorem advance (inputs : CalleeRows.Inputs c ty) (early : j < t)
       obtain ⟨_, _, batch⟩ := installed
       exact child old (settled.1 e mem) (shape.2 e mem).2
         (fun key h => (batch.entry i e at_).2.2.2 key h) (launch reach ready step at_)
-        ⟨look, pend, mode, ⟨fs, top⟩, u, evs, exec⟩ early
+        ⟨look, pend, mode, ⟨fs, top⟩, u, evs, exec⟩ early at_ rfl
 
 theorem running (inputs : CalleeRows.Inputs c ty) (run : RunTo c env ms t)
     {s st} (active : RunningFrame c env (ms t) s st g) : Homes c env ms t g.act g.point := by
