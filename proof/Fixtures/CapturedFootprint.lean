@@ -52,7 +52,8 @@ private def signature (ty : MT) : EntrySig ChapterSettingCases.input.chapterSett
   params := [("r", ty, true)]
   ranges := [("r", .run)]
   ctx := {}
-  contract := { params := ["r"], result := "made", ensures := [],
+  contract := {
+    params := ["r"], result := "made", ensures := []
     requires := [.rel (.cmp .eq (.measure (.deref (.name "r")) "len") (.lit 64 false 2))] }
 
 private def statePaths (ty : MT) := (signature ty).contractPaths "r"

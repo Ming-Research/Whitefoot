@@ -547,8 +547,10 @@ def Stated.withCounts (counts : ArgumentCounts) : Stated → Stated
   | .rel r => .rel (r.withCounts counts)
   | .range c =>
     let inside := ArgumentCounts.under counts c.binders
-    .range { c with binders := bindersWithCounts counts c.binders,
-      guards := c.guards.map (·.withCounts inside), concl := c.concl.map (·.withCounts inside) }
+    .range { c with
+      binders := bindersWithCounts counts c.binders
+      guards := c.guards.map (·.withCounts inside)
+      concl := c.concl.map (·.withCounts inside) }
 
 /-- Route selection still inspects the actual result. Only the clause
 body reads the captured argument counts. -/

@@ -154,7 +154,7 @@ theorem remaining_parameter {f : RelFrame σ.toRelSetting} (laws : StateLaws σ)
   rw [root] at original
   obtain ⟨ne, ref, mention⟩ := read_parameter laws plain shape outside hs x original
   refine ⟨ne, ref, ?_⟩
-  by_contra absent
+  refine Classical.byContradiction fun absent => ?_
   obtain ⟨n, count⟩ := counts x mention absent
   obtain ⟨_, _, early, _, direct⟩ := only_counts laws plain shape absent hs mem root sel
   exact other n count early direct
