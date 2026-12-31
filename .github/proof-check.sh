@@ -161,6 +161,9 @@
 # the last machine puts the products together, records what they hold and runs
 # the five stages over all of them.
 #
+# After a verified check, proof.yml sets WHITEFOOT_PROOF_BUILD_ONLY
+# to true to populate the hosted cache with a complete build and its timings.
+#
 # .github/proof-sources.pl holds the reading of sources, imports and timings,
 # the division of a build, and the workflows' choice of the kept directory.
 #
@@ -289,7 +292,11 @@ stages=(
     "proof-runs lake exe runs"
     "proof-syntax lake exe syntax"
 )
-[ -z "$part_targets" ] || stages=("$build_label lake build --wfail $part_targets")
+if [ -n "$part_targets" ]; then
+    stages=("$build_label lake build --wfail $part_targets")
+elif [ "${WHITEFOOT_PROOF_BUILD_ONLY:-}" = true ]; then
+    stages=("$build_label lake build --wfail")
+fi
 failed=0
 # The stages the kernel stopped a process of for memory, and those run with
 # `--no-build`.

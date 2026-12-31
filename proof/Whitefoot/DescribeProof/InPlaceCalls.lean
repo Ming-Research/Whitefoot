@@ -549,7 +549,11 @@ makes, but at the join of a started call. -/
 theorem continuation_scoped (reads : R.Reads src) {q p : SPt} {before after : List (Act (R.setting src))}
     {info : CallInfo (R.setting src)} (into : SymCode.into (R.symbolic src) q = .continuation p before info after)
     (five : p.phase ≠ 5) : ∃ f ∈ (R.source src).fns, p.fn = f.name ∧ ∃ names dc,
+<<<<<<< f493e84ae10f3e6cdf5c89511237009de63bce71
       FormsProof.ScopeOwn names ∧ CallEdges.GivenBy (R.params src) (R.source src) names (referentPlaceAt f p.pos) (R.stateParams src) dc before
+=======
+      CallEdges.GivenBy (R.params src) (R.source src) names (selectedReferent ((R.params src).storage (R.source src)) f p.pos) (R.stateParams src) dc before
+>>>>>>> de7dcff8b2
         info := by
   obtain ⟨f, hf, e, he, at_, acts, c, called, given⟩ := continuation_edge reads into
   obtain ⟨here, named, caller⟩ := edge_from he

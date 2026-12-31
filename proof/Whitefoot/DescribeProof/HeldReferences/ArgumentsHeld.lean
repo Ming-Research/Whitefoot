@@ -154,7 +154,7 @@ theorem argument_scope (reads : R.Reads src) {pt : SourcePt} (plain : pt.caller 
     {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
     (into : SymCode.into (R.symbolic src) q = .continuation (SPt.of pt) before info after) (five : pt.phase ≠ 5) :
     ∃ g ∈ (R.source src).fns, pt.fn = g.name ∧ ∃ names dc, FormsProof.ScopeOwn names ∧
-      CallEdges.GivenBy (R.params src) (R.source src) names (referentPlaceAt g pt.pos) (R.stateParams src) dc before
+      CallEdges.GivenBy (R.params src) (R.source src) names (selectedReferent ((R.params src).storage (R.source src)) g pt.pos) (R.stateParams src) dc before
         info := by
   obtain ⟨f, hf, e, he, same, acts, c, called, given⟩ := InPlaceCalls.continuation_edge reads into
   obtain ⟨here, named, caller⟩ := edge_from he
