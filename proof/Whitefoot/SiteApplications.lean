@@ -422,6 +422,27 @@ private theorem holds_parts {w : SValuation} {c d : Cond} (h : w.holds ((c ++ d)
   · exact List.all_eq_true.mpr fun x mem => h x (List.mem_eraseDups.mpr (List.mem_append_left _ mem))
   · exact List.all_eq_true.mpr fun x mem => h x (List.mem_eraseDups.mpr (List.mem_append_right _ mem))
 
+/-- An application that has a value has its operands' types there, and so the
+type it has where more names have one. -/
+private theorem row_type {σ : RelSetting} {fr : RelFrame σ} {U : String → Option σ.Ty}
+    (more : ∀ x t, fr.tyOf x = some t → U x = some t) {op : String} {ts : List String} {xs : Terms} {v : Val}
+    {ty : σ.Ty} (value : evalVal σ fr (.row op ts xs) = some v) (right : typeOf σ U (.row op ts xs) = some ty) :
+    typeOf σ fr.tyOf (.row op ts xs) = some ty := by
+  simp only [evalVal] at value
+  simp only [typeOf] at right ⊢
+  cases names : ts.mapM σ.named with
+  | none =>
+    rw [names] at value
+    cases value
+  | some targs =>
+    cases types : typesOf σ fr.tyOf xs with
+    | none =>
+      rw [names, types] at value
+      cases value
+    | some ats =>
+      rw [names, typesOf_mono more xs ats types] at right
+      exact right
+
 section Operands
 
 variable {st next : SiteState src} {w : SValuation} {b : ArrivalAt (siteStateSetting src)}
@@ -482,22 +503,8 @@ theorem operand_through (wf' : next.WellFormed = true) (typed : RowsTyped st)
             have eq : k = m := of_decide_eq_true (Option.some.inj truth)
             rw [eq]
       refine ⟨?_, value.trans (congrArg some integer.symm)⟩
-      simp only [evalVal] at value
-      simp only [typeOf] at right ⊢
-      cases names : ts.mapM (siteRelSetting src).named with
-      | none =>
-        rw [names] at value
-        cases value
-      | some targs =>
-        cases types : typesOf (siteRelSetting src)
-            (frameOf _ next (evalAll _ w next) b.entry b.store b.history).tyOf xs with
-        | none =>
-          rw [names, types] at value
-          cases value
-        | some ats =>
-          rw [names, typesOf_mono (frame_typing wf' (evalAll _ w next) b.entry b.store b.history) xs ats types]
-            at right
-          exact right
+      exact row_type (σ := siteRelSetting src) (frame_typing wf' (evalAll _ w next) b.entry b.store b.history)
+        value right
     · cases eq
   · cases eq
 
@@ -588,10 +595,14 @@ private theorem fits {T : Ty} (numeric : Numeric T) {u : Owned} (typed : HasType
     have typed : HasType (Inventory.of []) (.int i.bits i.signed) u := typed
     cases typed with
     | int _ _ _ _ => rfl
+    | handle _ _ bad => exact absurd bad (Accumulate.int_release_ne _ i)
   | float f =>
     have typed : HasType (Inventory.of []) (.float f.width) u := typed
     cases typed with
     | float _ _ _ _ _ => rfl
+    | handle _ _ bad =>
+      have free : (rowOf (Inventory.of []) (.float f.width)).release ≠ .handle := by cases f <;> decide
+      exact absurd bad free
 
 private theorem reads_of {fr : RelFrame (siteRelSetting src)} : ∀ {xs : List Term} {us : List Owned} {Ts : List Ty},
     xs.length = us.length → Ts.length = us.length →

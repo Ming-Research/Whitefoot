@@ -188,7 +188,7 @@ theorem div_cell (c : FactCtx) : Shaped Orders (divFacts c) := by
 
 theorem rem_cell (c : FactCtx) : Shaped Calm (remFacts c) := by
   unfold remFacts
-  refine .append (.cons rfl .nil) (.at_int fun t => .append (interval (fun _ _ => rfl) _ _ _) ?_)
+  refine .append (.cons rfl (.cons rfl (.cons rfl .nil))) (.at_int fun t => .append (interval (fun _ _ => rfl) _ _ _) ?_)
   split
   · exact .cons rfl ((div_cell c).map fun _ h => (h.subst _).calm)
   · exact .nil

@@ -670,7 +670,32 @@ private theorem numbered_operand {src : Source} (rd : ActReads (siteStateSetting
     (SoloArgumentNames.named_walks rd fuel).atom _ marked atom pair hit⟩
 
 /-- The acts of a call that is an operation are those of its operands and the
-operation, under names that keep the position separator. -/
+operation, where each numbered operand's acts have the two properties. -/
+private theorem operation_named (prm : RowParams) (src : Source) (name row : String)
+    (rd : ActReads (siteStateSetting src)) (fuel : Nat) (e : Tree) (ck : List Tree)
+    (acts : List (Act (siteStateSetting src))) (x : String) (kids : e.kids = [.node "call" ck])
+    (target : resolveCall prm src (.node "call" ck) = .operation row)
+    (each : ∀ (atom : Tree) (i : Nat), Gives (atomActs rd s!"{name} operand {i}" fuel atom) fun pair =>
+      ArgumentActs pair.1 ∧ SoloArgumentNames.Named pair.1)
+    (made : exprActs prm (siteStateParams src prm) src rd (siteStateSetting src).truth fuel name e =
+      some (acts, x)) :
+    ∃ before args ty, acts = before ++ [.row name (rowKeyOf row (callTargs ck)) args ty] ∧
+      ArgumentActs before ∧ SoloArgumentNames.Named before := by
+  have all := gives_mapM (f := fun ((a, i) : Tree × Nat) => atomActs rd s!"{name} operand {i}" fuel a)
+    (P := fun pair => ArgumentActs pair.1 ∧ SoloArgumentNames.Named pair.1)
+    ((callArgs ck).map (·.2)).zipIdx (fun p _ => each p.1 p.2)
+  simp only [exprActs, kids, target] at made
+  split at made
+  · cases made
+  obtain ⟨parts, evaluated, made⟩ := Option.bind_eq_some_iff.mp made
+  obtain ⟨ty, _, made⟩ := Option.bind_eq_some_iff.mp made
+  cases Option.some.inj made
+  have all := all parts evaluated
+  refine ⟨_, _, ty, rfl, argument_flat (fun p mem => (all p mem).1), fun a mem => ?_⟩
+  obtain ⟨p, hp, ha⟩ := List.mem_flatMap.mp mem
+  exact (all p hp).2 a ha
+
+/-- At a point of the source, these names keep the position separator. -/
 private theorem operation_acts (prm : RowParams) (src : Source) (pt : SourcePt) (tag row : String)
     (rd : ActReads (siteStateSetting src)) (fuel : Nat) (e : Tree) (ck : List Tree)
     (acts : List (Act (siteStateSetting src))) (x : String) (kids : e.kids = [.node "call" ck])
@@ -678,21 +703,8 @@ private theorem operation_acts (prm : RowParams) (src : Source) (pt : SourcePt) 
     (made : exprActs prm (siteStateParams src prm) src rd (siteStateSetting src).truth fuel
       s!"{pt.pos}.{pt.phase} {tag}" e = some (acts, x)) :
     ∃ before args ty, acts = before ++ [.row s!"{pt.pos}.{pt.phase} {tag}" (rowKeyOf row (callTargs ck)) args ty] ∧
-      ArgumentActs before ∧ SoloArgumentNames.Named before := by
-  have each := numbered_operand rd fuel pt tag
-  generalize s!"{pt.pos}.{pt.phase} {tag}" = name at made each ⊢
-  simp only [exprActs, kids, target] at made
-  split at made
-  · cases made
-  obtain ⟨parts, evaluated, made⟩ := Option.bind_eq_some_iff.mp made
-  obtain ⟨ty, _, made⟩ := Option.bind_eq_some_iff.mp made
-  cases Option.some.inj made
-  have all := gives_mapM (f := fun ((a, i) : Tree × Nat) => atomActs rd s!"{name} operand {i}" fuel a)
-    (P := fun pair => ArgumentActs pair.1 ∧ SoloArgumentNames.Named pair.1)
-    ((callArgs ck).map (·.2)).zipIdx (by rintro ⟨atom, i⟩ _; exact each atom i) parts evaluated
-  refine ⟨_, _, ty, rfl, argument_flat (fun p mem => (all p mem).1), fun a mem => ?_⟩
-  obtain ⟨p, hp, ha⟩ := List.mem_flatMap.mp mem
-  exact (all p hp).2 a ha
+      ArgumentActs before ∧ SoloArgumentNames.Named before :=
+  operation_named prm src _ row rd fuel e ck acts x kids target (numbered_operand rd fuel pt tag) made
 
 /-- Shifts use the call syntax. Preserve the position separator through
 each numbered operand, including any nested offset or reference walk. -/

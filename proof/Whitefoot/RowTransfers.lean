@@ -62,22 +62,24 @@ private theorem formed (s : State σ) (name root : String) (path : SPath) (ty : 
     cases extent with
     | none => exact value _ _ _ _
     | some e =>
-      refine (((value s name _ ty).trans (place _ (s.formationTarget name) root path)).trans ?_).trans
-        (fact _ _ _ _ _ (by decide))
       intro g mem row
-      exact before_measure_read row mem
+      rcases added mem with old | rfl
+      · exact value s name _ ty g (place _ _ _ _ g (before_measure_read row old) row) row
+      · cases row
 
 private theorem through (s : State σ) (ref : String) (targets : List RefTarget) (path : SPath) (w : WriteKind)
-    (ver : String) (region : ThroughSource) : RowsFrom s (s.writeThrough ref targets path w ver region) := by
+    (ver : String) (region : State.ThroughSource) : RowsFrom s (s.writeThrough ref targets path w ver region) := by
   unfold State.writeThrough
   refine fold ?_ _ _
   rintro s ⟨t, i⟩
   dsimp only
-  split
-  · split
-    · exact same ((addNode_facts _ _ _ _).trans (addNode_facts _ _ _ _))
-    · exact refl _
-  · exact refl _
+  cases s.rootVer t.root with
+  | none => exact refl _
+  | some old =>
+    dsimp only
+    cases s.tyOf old with
+    | none => exact refl _
+    | some ty => exact same ((addNode_facts _ _ _ _).trans (addNode_facts _ _ _ _))
 
 private theorem arm (s : State σ) (x : String) (arms : List ArmPattern) (k : Nat) (site : String) :
     RowsFrom s (s.arm x arms k site) := by
