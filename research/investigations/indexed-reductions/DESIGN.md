@@ -662,6 +662,32 @@ observed.
 
 To run one, build it with `--par --sanitize thread` and set `WF_WORKERS=4`.
 
+### More shapes, with the repaired join merged
+
+Run 53056735040 built the compiler of commit 9b45c54460, whose compiler
+sources are those of main at e536fba209, on a hosted runner of four cores. It
+ran each program ten times on one and on four workers, then once under
+ThreadSanitizer on four. The four shapes above still race: 1, 1, 6 and 2
+races, no wrong result. Six more programs are in `added-reads/`:
+
+| Program | What it adds | Layers split | Races |
+|---|---|---|---|
+| `certified_box.wf` | `replaced_box.wf` with a separation certificate | both | 2 |
+| `certified_records.wf` | `records.wf` with a separation certificate | both | 16 |
+| `replaced_owner.wf` | a call replaces an owned `Box`; the inner loop is a scalar reduction, with no indexed family, and its split loads the pointer to capture it | both | 1 |
+| `early_reference.wf` | an iteration forms `&b.inner` on every path and uses it only on one; no inner split takes part | outer and an unrelated inner | 1 |
+| `ancestor_scalar.wf` | one outer iteration writes a scalar beside the `Box` that the inner leaves copy with its owner | both | 0 |
+| `own_windows.wf` | each iteration appends to its own window, then a call accumulates into it in parallel | both | 0 |
+
+`early_reference.wf` shows that a split of an inner loop is not needed: a
+formation loads the `Box` pointer where the reference is formed, the source
+counts no access there, and the use that would count one stands under a
+condition. `ancestor_scalar.wf` has no report, although the emitter copies the
+whole ancestor; that the optimizer removes the unused load is a guess. The ten
+runs of `own_windows.wf` on each worker count, and its sequential build,
+exited with 1 because the program then expected the sum of fifty calls and not
+of one; the constant is corrected and has not been run since.
+
 ### What the code shows about a repair
 
 A repair must judge these reads beside the accesses of the source. Reading the
