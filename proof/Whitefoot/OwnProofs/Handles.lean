@@ -974,12 +974,11 @@ theorem of_reaches (hWF : SeqRun.MachinesWellFormed) {C Ty : Type} [Code C P] [D
             | stuck why => simp [hfr, hex] at hss
             | ok store evs ctl =>
               have hrun : R.Running m s st f := ⟨⟨hrm, hrm.busy_row hex, hrm.calm hexh⟩, hend, hs, hp, hxm, callers, hfr⟩
-              obtain ⟨fn, j, _, hrz⟩ := realizes_at hreal hrun
-              rw [hex] at hrz
+              have admitted := admitted_control hreal hrun hex
               simp only [hfr, hex] at hss
               have hb : bounded m := (hWF _ _ _ R m hrm).2.2.2.2.1
               obtain ⟨ht, hb'⟩ := after_row hm hb st.id store evs
-              exact control_ok ht hb' (stepRealizes_controls hrz) hss
+              exact control_ok ht hb' admitted hss
         · exact joining_ok hm hend hs hcomp hexh hp hmode hss
         · simp only [stepStrand, hend, hs, hcomp, hexh, hp, hmode, Bool.false_eq_true, ↓reduceIte] at hss
           exact atomic_ok hm hss

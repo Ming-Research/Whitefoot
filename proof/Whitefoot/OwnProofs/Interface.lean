@@ -894,10 +894,12 @@ def FrameAgreesAt (R : SeqRun C P Ty) (m : Machine P) (frames : List (Frame P)) 
 `above` may write is covered, avoids dead bindings and respects the result
 places saved in `above.dests`; what it may write at a structural path is also
 covered by `g`'s structural entries and preserves `g`'s valid references
-(`waitsHeld`). -/
-def WaitsHeldAt (R : SeqRun C P Ty) (m : Machine P) (g above : Frame P) : Prop :=
+(`waitsHeld`). The caller supplies the incoming edge. Preserving the
+judgment must preserve that same choice. -/
+def WaitsHeldAt (R : SeqRun C P Ty) (m : Machine P) (g above : Frame P)
+    (edge : Option WaitEdge := none) : Prop :=
   ∃ fn r fa, R.nodeOf g.point = some (fn, r) ∧ R.nodeOf.functionAt above.point = some fa ∧
-    waitsHeld R.tc R.prog R.pr m.store fn r g.act fa above.act above.dests = true
+    waitsHeld R.tc R.prog R.pr m.store fn r g.act fa above.act above.dests edge = true
 
 /-- Frame `g` of `m`, with the frames `rest` below it, waits below frames
 that write the places `holes` on their return: no reference its state holds
@@ -989,8 +991,7 @@ theorem entryBody_of_realizes {R : SeqRun C P Ty} {on : Machine P → Prop}
       { id := [], frames := [{ point := Code.entry R.code, act := (Code.entryStart R.code).act, origin := [] }] }
       { point := Code.entry R.code, act := (Code.entryStart R.code).act, origin := [] } :=
     ⟨⟨reach, reach.idles.entry, reach.calm_start⟩, rfl, rfl, rfl, rfl, [], rfl⟩
-  obtain ⟨fn, j, at_, step⟩ := realizes_at h run (fun _ => here)
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans at_))
+  have step := realizes_at_node h run point (fun _ => here)
   unfold stepRealizes stepRealizesAt at step
   split at step
   · cases step
@@ -1525,10 +1526,10 @@ theorem frameAgreesAt_valuedAt {C P Ty : Type} [Code C P] [DecidableEq Ty]
 write at machine `x` under the valuations of machine `m` exactly when it does
 at a machine `y` of `x`'s store: the clause reads no valuation
 (`waitsHeld`). -/
-theorem waitsHeldAt_valuedAt {C P Ty : Type} [Code C P] [DecidableEq Ty]
+theorem waitsHeldAt_valuedAt {edge : Option WaitEdge} {C P Ty : Type} [Code C P] [DecidableEq Ty]
     {R : SeqRun C P Ty} {m x y : Machine P} {g above : Frame P}
     (hs : y.store = x.store) :
-    (R.valuedAt m).WaitsHeldAt x g above ↔ R.WaitsHeldAt y g above := by
+    (R.valuedAt m).WaitsHeldAt x g above edge ↔ R.WaitsHeldAt y g above edge := by
   unfold WaitsHeldAt valuedAt
   rw [hs] <;> exact Iff.rfl
 
@@ -3700,11 +3701,7 @@ theorem agreedRun_step_of_obligations (hOwed : OwedStepAgrees)
         have hrun : R.Running m₁ s st f := by
           unfold SeqRun.Running
           exact ⟨⟨hr, hr.still hstep hs hpend hmode hfr⟩, hend, hs, hpend, hmode, callers, hfr⟩
-        obtain ⟨fn, j, _, hrz⟩ := realizes_at hreached.1 hrun
-        have hres' := hres
-        unfold Realized.result at hres'
-        rw [hres'] at hrz
-        have hk := stepRealizes_controls hrz
+        have hk := admitted_control hreached.1 hrun hres
         cases ctl with
         | goto n =>
           exact ⟨hGoto C P Ty R m₁ m₂ s st f callers store evs n hfrom hpend hmode hfr hres,

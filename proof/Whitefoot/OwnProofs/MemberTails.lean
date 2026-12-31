@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.ViewsAgree
 public import Whitefoot.OwnProofs.MemberControls
 public import Whitefoot.ConcurrencyProof.StrandOrigins
 
@@ -19,7 +20,43 @@ namespace Kernel.InOrder
 
 variable {C P Ty : Type} [Code C P] [PointReading P]
 
-/-- The two ways a running frame is checked at a boundary of the induction. -/
+/-- Only the control facts needed by the member simulation. The
+ownership checks on accesses and values belong to the full row relation. -/
+structure SuppliedTurn (R : Realized C P Ty) (m : Machine P) (st : Strand P) (f : Frame P) : Prop where
+  absent : R.nodeOf f.point = none
+  marked : ∃ a, R.nodeOf.supplied f.point = some a
+  own : f.readAct = f.act
+  ends : ∀ {store events ctl}, R.result m st f = .ok store events ctl →
+    (ownedByNoKind ctl ∨ ∃ values, ctl = .ret values) ∧
+    ∀ ms cells next, ctl ≠ .overlap ms cells next
+
+/-- Obtain the simulation facts from the two views of this same point.
+Confinement excludes a nonempty group. The linked row must also
+exclude the empty group, which has no member entry to inspect. -/
+theorem SuppliedTurn.of_confined {R : Realized C P Ty} {m : Machine P} {st : Strand P} {f : Frame P}
+    {T K : Type} {prog : Prog T K} {layout : Realization T P} {vm : ViewMap}
+    {a : SuppliedPoint Ty} {decl : Fn T K}
+    (agree : RunsAgree vm R.nodeOf layout R.val)
+    (marked : R.nodeOf.supplied f.point = some a)
+    (confined : SuppliedCodeConfined R.code prog layout)
+    (found : prog.fn? (vm.name a.fn) = some decl) (body : decl.body = none) (host : decl.host = false)
+    (own : f.readAct = f.act)
+    (noEmpty : ∀ store events cells next, R.result m st f ≠ .ok store events (.overlap [] cells next)) :
+    SuppliedTurn R m st f := by
+  obtain ⟨absent, point, _⟩ := agree.supplied _ _ marked
+  refine ⟨absent, ⟨a, marked⟩, own, ?_⟩
+  intro store events ctl ran
+  have ends := ((confined.2 _ decl found body host).2 f.point f.act point).exec
+    (show execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .ok store events ctl from ran)
+  rcases ends with ⟨kind, members, _⟩ | ⟨values, rfl, _⟩
+  · refine ⟨.inl kind, ?_⟩
+    rintro ms cells next rfl
+    cases ms with
+    | nil => exact noEmpty store events cells next ran
+    | cons => cases members
+  · exact ⟨.inr ⟨values, rfl⟩, fun _ _ _ eq => by cases eq⟩
+
+/-- A source statement, a silent member return or a private library row. -/
 def RowsAt [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) : Prop :=
   ∀ s st f rest, RunningFrame R.code R.env m s st f → st.frames = f :: rest →
     (∃ fn j c a node, R.nodeOf f.point = some (fn, j) ∧
@@ -27,7 +64,8 @@ def RowsAt [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) : Prop :=
       checkedRow c fn R.prog R.nodeOf (R.val m f) a node m.store (rowStoreBefore R.code m st f)
         f rest (m.counts f.origin).started (R.result m st f) = true) ∨
     (∃ below tail, rest = below :: tail ∧
-      MemberControl.ends R.nodeOf f below (Code.rowAt R.code f.point f.act) = true)
+      MemberControl.ends R.nodeOf f below (Code.rowAt R.code f.point f.act) = true) ∨
+    SuppliedTurn R m st f
 
 omit [PointReading P] in
 private theorem tail_source {pt : P} {k : Option (ActId × List (Frame P))} {res : RowResult P}
@@ -51,7 +89,7 @@ variable [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
 theorem RowsAt.tail {s st f rest u es p args rel} (rows : RowsAt R m)
     (running : RunningFrame R.code R.env m s st f) (frames : st.frames = f :: rest)
     (ran : R.result m st f = .ok u es (.tail p args rel)) : f.readAct = f.act := by
-  rcases rows s st f rest running frames with ⟨_, _, _, _, _, _, _, ok⟩ | ⟨below, _, _, ends⟩
+  rcases rows s st f rest running frames with ⟨_, _, _, _, _, _, _, ok⟩ | ⟨below, _, _, ends⟩ | lib
   · rw [ran] at ok
     obtain ⟨_, read, _⟩ := checked_control ok
     apply Classical.byContradiction
@@ -61,6 +99,7 @@ theorem RowsAt.tail {s st f rest u es p args rel} (rows : RowsAt R m)
     unfold Realized.result at ran
     rw [finish] at ran
     cases ran
+  · exact lib.own
 
 /-- Reading the execution at the boundaries suffices for the tail-call
 condition. Intermediate machines have no scheduled row. -/
