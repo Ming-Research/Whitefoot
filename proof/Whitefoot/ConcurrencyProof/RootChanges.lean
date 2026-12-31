@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.ObjectRoots
-import Whitefoot.ConcurrencyProof.ReplayOwed
-import Whitefoot.OwnProofs.HandleCount
+module
+
+public import Whitefoot.ConcurrencyProof.ObjectRoots
+public import Whitefoot.ConcurrencyProof.ReplayOwed
+public import Whitefoot.OwnProofs.HandleCount
 
 /-! # What the machine's part of a step does to an object's frozen root and word
 
@@ -15,6 +17,9 @@ release of the root and that release empties it (`CleanupOwned.lean`).
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine for part L12's premises on handles.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace RootChanges

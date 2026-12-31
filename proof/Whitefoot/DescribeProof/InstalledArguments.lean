@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.EntryRows
+module
+
+public import Whitefoot.DescribeProof.EntryRows
 
 /-! # Recovering the ordered arguments from an installation
 
@@ -7,9 +9,12 @@ prepending their values recovers the caller's order, including copies.
 No event log or comparison of values is needed.
 -/
 
+@[expose] public section
+
+
 namespace Kernel.DescribeProof.EntryRows
 
-private def peel (a : ActId) : List (Root × Held) → List (String × Held) →
+def peel (a : ActId) : List (Root × Held) → List (String × Held) →
     List (String × Held) × List (Root × Held)
   | (.binding b x, v) :: rest, acc =>
     if b == a then peel a rest ((x, v) :: acc)
@@ -48,7 +53,7 @@ private theorem peel_fold (a : ActId) (args : List (String × Held)) (s : Store)
 
 variable {m : Machine SourcePt} {s t : Store} {a : ActId} {args values : List (String × Held)}
 
-private theorem Bound.unbind (h : Bound m s a args) :
+theorem Bound.unbind (h : Bound m s a args) :
     peel a m.store.roots [] = (args, s.roots) ∧ m.store.acts = a :: s.acts := by
   have absent : ∀ x, ∀ z ∈ s.roots, z.1 ≠ .binding a x := by
     intro x z hz eq

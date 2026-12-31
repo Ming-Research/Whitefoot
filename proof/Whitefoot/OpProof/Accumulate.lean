@@ -1,4 +1,6 @@
-import Whitefoot.OpProof.Common
+module
+
+public import Whitefoot.OpProof.Common
 
 /-!
 # The proofs of part L5: the accumulation identities
@@ -19,6 +21,9 @@ which holds the prelude's declaration of `Bool` (`Inventory.of`), through its
 two values. `AccumulationIdentityLaws` goes through the table's rows, of
 which only these nine have an accumulation identity.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

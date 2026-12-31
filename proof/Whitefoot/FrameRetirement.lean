@@ -1,7 +1,9 @@
-import Whitefoot.FrameHistory
-import Whitefoot.ConcurrencyProof.ReplaySteps
-import Whitefoot.OwnProofs.ExitOthers
-import Whitefoot.OwnProofs.StrandJoins
+module
+
+public import Whitefoot.FrameHistory
+public import Whitefoot.ConcurrencyProof.ReplaySteps
+public import Whitefoot.OwnProofs.ExitOthers
+public import Whitefoot.OwnProofs.StrandJoins
 
 /-! # The end of an invocation on a return step
 
@@ -9,6 +11,9 @@ An entry returning from the main strand ends execution. Every other
 return removes the running frame, even if releasing a discarded result
 will require further work on the same strand.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FrameSlot
 

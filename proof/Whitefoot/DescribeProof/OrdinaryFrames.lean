@@ -1,12 +1,17 @@
-import Whitefoot.FrameHistory
-import Whitefoot.DescribeProof.FrameLevels
-import Whitefoot.CallProof.Standing
+module
+
+public import Whitefoot.FrameHistory
+public import Whitefoot.DescribeProof.FrameLevels
+public import Whitefoot.CallProof.Standing
 
 /-! # Ordinary activation numbers identify a continuous frame interval
 
 This direction uses monotone allocation. A retry that reuses numbers
 must instead supply the interval from its actual frame transitions.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

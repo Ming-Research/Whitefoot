@@ -1,10 +1,15 @@
-import Whitefoot.ThirdCaseBodies
-import Whitefoot.ReadRecords.Program
-import Whitefoot.Chapter6
+module
+
+public import Whitefoot.ThirdCaseBodies
+public import Whitefoot.ReadRecords.Program
+public import Whitefoot.Chapter6
 
 /-! Acceptance and composition for the heap program. The source bundle
 contains one record. The environment supplies the part of the process
 interface this record names. -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace HeapCase

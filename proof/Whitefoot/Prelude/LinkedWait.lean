@@ -1,11 +1,16 @@
-import Whitefoot.Prelude.LinkedLayout
-import Whitefoot.SuppliedConditions
-import Whitefoot.DescribeProof.Forms.Waiting
+module
+
+public import Whitefoot.Prelude.LinkedLayout
+public import Whitefoot.SuppliedConditions
+public import Whitefoot.DescribeProof.Forms.Waiting
 
 /-! # A supplied frame cannot be waiting at an atomic statement
 
 Use the begin row in the execution prefix. A pending release, an input
 report or a continuation can delay a frame without initiating a guard. -/
+
+@[expose] public section
+
 
 namespace Kernel.Prelude.LinkedSites
 

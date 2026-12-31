@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Expressions.FoundMeasures
-import Whitefoot.DescribeProof.Expressions.ObservedMeasures
+module
+
+public import Whitefoot.DescribeProof.Expressions.FoundMeasures
+public import Whitefoot.DescribeProof.Expressions.ObservedMeasures
 
 /-!
 # A measure below a parameter that a contract names (part L8, #2181)
@@ -8,6 +10,9 @@ import Whitefoot.DescribeProof.Expressions.ObservedMeasures
 where the state knows the measure of the place and not the place (`MeasureHeld`), and
 `measure_at_taken` takes the act.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

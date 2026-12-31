@@ -1,11 +1,16 @@
-import Whitefoot.ChapterSettingProof.Stored
-import Whitefoot.OpProof.WindowFacts
+module
+
+public import Whitefoot.ChapterSettingProof.Stored
+public import Whitefoot.OpProof.WindowFacts
 
 /-! # Element lookup for an evaluated window row
 
 A zero-capacity window exposes no stored element. Use the concrete
 operand types, including the content of the box for both growth rows.
 The exclusion of nested runs is a type formation obligation. -/
+
+@[expose] public section
+
 
 namespace Kernel.ChapterInput
 open WinFacts

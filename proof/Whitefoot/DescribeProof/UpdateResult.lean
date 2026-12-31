@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.ReturnApart
-import Whitefoot.DescribeProof.ResultTaken
-import Whitefoot.DescribeProof.WriteBackTaken
+module
+
+public import Whitefoot.DescribeProof.ReturnApart
+public import Whitefoot.DescribeProof.ResultTaken
+public import Whitefoot.DescribeProof.WriteBackTaken
 
 /-!
 # An update that takes a body's result (part L8, #2187)
@@ -11,6 +13,9 @@ the two are one place. The machine left that place empty while the callee ran,
 and the arrival kept its old value there, so the two are compared at every
 other place and agree once both have written.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

@@ -1,9 +1,14 @@
-import Whitefoot.GuardAllocation
-import Whitefoot.ConcurrencyProof.SerialMemberShared
-import Whitefoot.OwnProofs.ExitSeparate
-import Whitefoot.ConcurrencyProof.ReplaySteps
+module
+
+public import Whitefoot.GuardAllocation
+public import Whitefoot.ConcurrencyProof.SerialMemberShared
+public import Whitefoot.OwnProofs.ExitSeparate
+public import Whitefoot.ConcurrencyProof.ReplaySteps
 
 /-! # Allocation and external events at helper dispatch -/
+
+@[expose] public section
+
 
 namespace Kernel.GuardAllocation
 

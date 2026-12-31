@@ -1,7 +1,12 @@
-import Whitefoot.DescribeProof.ReportInterval
-import Whitefoot.Prelude.ReaderWindows
+module
+
+public import Whitefoot.DescribeProof.ReportInterval
+public import Whitefoot.Prelude.ReaderWindows
 
 /-! # Installed arguments at a window row that returns directly -/
+
+@[expose] public section
+
 
 namespace Kernel.Prelude
 

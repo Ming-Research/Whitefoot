@@ -1,7 +1,12 @@
-import Whitefoot.Prelude.LinkedLayout
-import Whitefoot.CallProof.RowSources
+module
+
+public import Whitefoot.Prelude.LinkedLayout
+public import Whitefoot.CallProof.RowSources
 
 /-! # Destinations of supplied controls under member redirection -/
+
+@[expose] public section
+
 
 namespace Kernel.Prelude
 

@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.InstalledArguments
-import Whitefoot.DescribeProof.OrdinaryFrames
-import Whitefoot.FrameHistory
-import Whitefoot.DescribeProof.SuppliedEntry
+module
+
+public import Whitefoot.DescribeProof.InstalledArguments
+public import Whitefoot.DescribeProof.OrdinaryFrames
+public import Whitefoot.FrameHistory
+public import Whitefoot.DescribeProof.SuppliedEntry
 
 /-! # The actual installation cut of an ordinary supplied invocation
 
@@ -9,6 +11,9 @@ The entry step is fresh in the ordinary allocator. From that cut onward
 the frame stays on its own strand at its original depth, including when
 other frames stand above it. The interval is on the given execution.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

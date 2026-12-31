@@ -1,9 +1,14 @@
-import Whitefoot.ChapterSettingProof.WindowSelection
-import Whitefoot.Prelude.LinkedWindows
-import Whitefoot.StateProof.Entry
-import Whitefoot.Safety
+module
+
+public import Whitefoot.ChapterSettingProof.WindowSelection
+public import Whitefoot.Prelude.LinkedWindows
+public import Whitefoot.StateProof.Entry
+public import Whitefoot.Safety
 
 /-! # The entry operands of an executed window operation -/
+
+@[expose] public section
+
 
 namespace Kernel.ChapterInput
 

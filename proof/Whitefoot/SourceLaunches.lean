@@ -1,7 +1,9 @@
-import Whitefoot.LaunchViewsProof
-import Whitefoot.SourceRowsProof
-import Whitefoot.ContextParts
-import Whitefoot.ConcurrencyProof.FirstFrames
+module
+
+public import Whitefoot.LaunchViewsProof
+public import Whitefoot.SourceRowsProof
+public import Whitefoot.ContextParts
+public import Whitefoot.ConcurrencyProof.FirstFrames
 
 /-!
 # The launches of a source's code
@@ -17,6 +19,9 @@ activations its calls begin [FN-10]. Where a reader's sites are formed and its
 views have their members, each launch fits its view
 (`siteCode_launchesFit`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

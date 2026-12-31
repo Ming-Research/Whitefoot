@@ -1,9 +1,14 @@
-import Whitefoot.DescribeProof.Others
-import Whitefoot.DescribeStatements.Began
-import Whitefoot.ReturningFrame
-import Whitefoot.Prelude.ReportStep
+module
+
+public import Whitefoot.DescribeProof.Others
+public import Whitefoot.DescribeStatements.Began
+public import Whitefoot.ReturningFrame
+public import Whitefoot.Prelude.ReportStep
 
 /-! # A report from the input instruction through the returning frame -/
+
+@[expose] public section
+
 
 namespace Kernel.FrameSlot
 

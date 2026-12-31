@@ -1,6 +1,8 @@
-import Whitefoot.SourceRowsProof
-import Whitefoot.Realize
-import Whitefoot.Prelude.LinkedSource
+module
+
+public import Whitefoot.SourceRowsProof
+public import Whitefoot.Realize
+public import Whitefoot.Prelude.LinkedSource
 
 /-!
 # The rows of calls and self-tail transfers meet chapter 9's realization
@@ -26,6 +28,9 @@ Every one of these calls binds its arguments and their entry targets through
 `boundArgs`, a source function's among them, so one lemma (`bound_refArgs`)
 gives the reference arguments of each.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

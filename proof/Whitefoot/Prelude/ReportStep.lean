@@ -1,8 +1,13 @@
-import Whitefoot.Prelude.LinkedReports
-import Whitefoot.GuardAllocation
-import Whitefoot.ConcurrencyProof.ReplaySteps
+module
+
+public import Whitefoot.Prelude.LinkedReports
+public import Whitefoot.GuardAllocation
+public import Whitefoot.ConcurrencyProof.ReplaySteps
 
 /-! # The actual input index at a supplied report instruction -/
+
+@[expose] public section
+
 
 namespace Kernel.Prelude
 

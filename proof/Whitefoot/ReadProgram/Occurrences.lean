@@ -1,11 +1,16 @@
-import Whitefoot.ReadProgram.Calls
-import Whitefoot.ReadBodies.Launches
-import Whitefoot.ReadBodies.Releases
-import Whitefoot.ReadBodies.Unread
-import Whitefoot.ViewsAgree
-import Whitefoot.StateSourceCode
+module
+
+public import Whitefoot.ReadProgram.Calls
+public import Whitefoot.ReadBodies.Launches
+public import Whitefoot.ReadBodies.Releases
+public import Whitefoot.ReadBodies.Unread
+public import Whitefoot.ViewsAgree
+public import Whitefoot.StateSourceCode
 
 /-! # The ownership input and reference facts at a recorded call -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram
 
@@ -13,7 +18,7 @@ local instance : DecidableEq Ty := Ty.decEq
 
 /-- A supplied signature has no declaration tree. Its static row ends
 at the first selection that depends on the actual arguments. -/
-private def externalRow (I : ChapterInput) (f : Fn Ty RelClause) (e : Entry) :
+def externalRow (I : ChapterInput) (f : Fn Ty RelClause) (e : Entry) :
     Option Kernel.RowEntry := do
   let p ← f.boundary.params.find? (·.name == e.root)
   let mut t := p.type
@@ -112,7 +117,7 @@ structure PositionFacts where
   captures : List (Modules.Site × Sym)
   terms : List (Sym × Term)
 
-private def argumentTerm {σ : StateSetting} (st : State σ) (r : RecordBody) (i : Nat) (pos : SPos) :
+def argumentTerm {σ : StateSetting} (st : State σ) (r : RecordBody) (i : Nat) (pos : SPos) :
     Modules.AtomW → Option Term
   | .lit text [.prim suffix] _ => do
     let (_, bits, signed) ← intSuffixes.find? (·.1 == suffix)
@@ -155,7 +160,7 @@ def positionFacts (r : RecordBody) (part : ReadBodies.ReadBody Ty)
   let missing := defaults.filter fun p => (positions.lookup p.1).isNone
   return ⟨positions ++ missing, captures, terms⟩
 
-private def captureObligation (I : ChapterInput) (part : ReadBodies.ReadBody Ty)
+def captureObligation (I : ChapterInput) (part : ReadBodies.ReadBody Ty)
     (j : Nat) (st : State I.chapterSetting) (facts : PositionFacts) (q : Query Ty) : Option Obligation :=
   let term := fun k => facts.terms.lookup k <|> literalCapture part k <|> symTerm part.body j st k
   let base := fun p => placeTerm part.body j st p

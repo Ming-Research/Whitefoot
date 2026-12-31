@@ -1,6 +1,11 @@
-import Whitefoot.Safety
+module
+
+public import Whitefoot.Safety
 
 /-! # Installation edges on execution histories -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace FrameSlot

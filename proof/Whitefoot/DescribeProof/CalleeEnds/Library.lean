@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.CalleeEnds.Close
-import Whitefoot.OwnProofs.RowNext
+module
+
+public import Whitefoot.DescribeProof.CalleeEnds.Close
+public import Whitefoot.OwnProofs.RowNext
 
 /-!
 # The return of a library definition (#2189)
@@ -9,6 +11,9 @@ The final row gives one value. Its declaration supplies the written
 postconditions, and the invariant of a closed state comes separately
 from the state handed back by that row.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CalleeEnds
 

@@ -1,10 +1,15 @@
-import Whitefoot.Prelude.InstanceApplications
-import Whitefoot.Prelude.LinkedWindows
-import Whitefoot.DescribeStatements.Began
-import Whitefoot.DescribeProof.TargetInstallation
-import Whitefoot.Prelude.StoredOperands
+module
+
+public import Whitefoot.Prelude.InstanceApplications
+public import Whitefoot.Prelude.LinkedWindows
+public import Whitefoot.DescribeStatements.Began
+public import Whitefoot.DescribeProof.TargetInstallation
+public import Whitefoot.Prelude.StoredOperands
 
 /-! # Window edits of the instance selected at a reader call -/
+
+@[expose] public section
+
 
 namespace Kernel.Reader
 open Prelude ReadRecords

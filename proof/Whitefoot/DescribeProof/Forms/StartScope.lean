@@ -1,8 +1,11 @@
-import Whitefoot.ConcurrencyProof.OwedJoins
-import Whitefoot.DescribeProof.ClauseReads.RootsToward
-import Whitefoot.DescribeProof.RootTypes.Roots
-import Whitefoot.DescribeProof.SiteResume
-import Whitefoot.SourceStarts
+module
+
+import all Init.Data.ToString.Extra
+public import Whitefoot.ConcurrencyProof.OwedJoins
+public import Whitefoot.DescribeProof.ClauseReads.RootsToward
+public import Whitefoot.DescribeProof.RootTypes.Roots
+public import Whitefoot.DescribeProof.SiteResume
+public import Whitefoot.SourceStarts
 
 /-!
 # A binding that starts a call leaves no scope (part L8, #2123)
@@ -15,6 +18,9 @@ has the statement's position (`position_inj`). Nor does a binding leave on the w
 into an atomic statement's block, which goes to a statement of the block or to the
 statement's own end (`entering_quiet`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

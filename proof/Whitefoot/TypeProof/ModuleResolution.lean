@@ -1,12 +1,17 @@
-import Whitefoot.TypeProof.InitializerValues
-import Whitefoot.TypeProof.PartTypes
-import Whitefoot.TypeProof.SourceTokens
-import Whitefoot.TypeProof.Sources
+module
+
+public import Whitefoot.TypeProof.InitializerValues
+public import Whitefoot.TypeProof.PartTypes
+public import Whitefoot.TypeProof.SourceTokens
+public import Whitefoot.TypeProof.Sources
 
 /-! # Name resolution from source module verdicts (L3, piece 11, part 4c)
 
 A qualified miss belongs to the module checks. Recover those checks at
 the written paths before interpreting the declaration's own reports. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.Resolution
 open Modules (Params ModId FileId DeclView DeclRef Site Domain CallW TyW WTok CVTok)
@@ -111,12 +116,12 @@ private theorem callable_noMiss (checks : ModuleReports pr l3 p m) (hf : f ∈ p
 
 /-! ## Paths in the recorded token streams -/
 
-private def SoundToken : WTok → Prop
+def SoundToken : WTok → Prop
   | .name a _ => Proper a
   | .fnArg a .. => Proper (a.memberQualifier?.getD a)
   | _ => True
 
-private def Sound (w : TyW) : Prop := ∀ t ∈ w, SoundToken t
+def Sound (w : TyW) : Prop := ∀ t ∈ w, SoundToken t
 
 private theorem source_sound {w : TyW} (h : ∀ t ∈ w, SourceToken t) : Sound w := by
   intro t mem
@@ -299,7 +304,7 @@ theorem raw_origin {k a : Nat} {rest : TyW}
 
 /-- Separate streams in rawItems reappear concatenated in an application.
 The synthetic head of a call or destructuring has no argument role. -/
-private def Written (d : DeclView) (q : Modules.Path) (k : Nat) : Prop :=
+def Written (d : DeclView) (q : Modules.Path) (k : Nat) : Prop :=
   ∃ pt w site, (pt,w,site) ∈ rawItems d ∧ WTok.name q k ∈ w
 
 private theorem from_args {xs : List TyW} {k : Nat}

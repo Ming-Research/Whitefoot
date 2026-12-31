@@ -1,4 +1,6 @@
-import Whitefoot.ConcurrencyProof.StepWalk
+module
+
+public import Whitefoot.ConcurrencyProof.StepWalk
 
 /-! # Allocation by one origin during a guard attempt
 
@@ -6,6 +8,9 @@ The starting and ending counts are those visible to ordinary rows. Only
 allocation may advance in this interval. The checks here concern counters
 alone. An unchanged host count does not prove the absence of host events.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -52,7 +57,7 @@ def append (a b : GuardAllocation) (mid : a.used = b.base) : GuardAllocation whe
 
 variable {P : Type} {m n : Machine P} {o : StrandId} {a : GuardAllocation}
 
-private def sameCounts (x y : Counts) : Bool :=
+def sameCounts (x y : Counts) : Bool :=
   x.acts == y.acts && x.started == y.started && x.creations == y.creations &&
     x.sites == y.sites && x.inputs == y.inputs && x.hostCalls == y.hostCalls
 

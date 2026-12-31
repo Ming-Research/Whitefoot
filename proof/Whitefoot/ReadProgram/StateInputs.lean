@@ -1,7 +1,9 @@
-import Whitefoot.OperandIntervals
-import Whitefoot.ReadProgram.Carries
-import Whitefoot.ReadProgram.RowInputs
-import Whitefoot.StateReading
+module
+
+public import Whitefoot.OperandIntervals
+public import Whitefoot.ReadProgram.Carries
+public import Whitefoot.ReadProgram.RowInputs
+public import Whitefoot.StateReading
 
 /-!
 # What the state chapter reads of a program (STATE-1, REL-1, REL-3, CALL-6)
@@ -17,6 +19,9 @@ without the module that writes the relation, which decides it [MOD-5], so the
 field is always accessible in it and `ClauseAccess.lean` lists the relations
 that would be refused.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram
 

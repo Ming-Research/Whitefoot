@@ -1,8 +1,13 @@
-import Whitefoot.Prelude.ReaderCode
-import Whitefoot.ReadRecords.InstanceNamesProof
-import Whitefoot.TypeProof.ArgumentEncoding
+module
+
+public import Whitefoot.Prelude.ReaderCode
+public import Whitefoot.ReadRecords.InstanceNamesProof
+public import Whitefoot.TypeProof.ArgumentEncoding
 
 /-! # The concrete instance supplying a PRE-1 row -/
+
+@[expose] public section
+
 
 namespace Kernel.Prelude
 open ReadRecords

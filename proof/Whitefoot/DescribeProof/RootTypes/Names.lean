@@ -1,6 +1,8 @@
-import Whitefoot.BodyPositions
-import Whitefoot.DescribeProof.RootTypes.Typed
-import Whitefoot.SourceRootTypes
+module
+
+public import Whitefoot.BodyPositions
+public import Whitefoot.DescribeProof.RootTypes.Typed
+public import Whitefoot.SourceRootTypes
 
 /-!
 # The walks of a statement, in a state whose roots have the source's types (#2031)
@@ -13,6 +15,9 @@ statement's guard the statement's bindings are the newest names (`scope_inner`).
 So `row_typed` says of each walk `rowReads` lists that its value has the type
 the reading gives, where the roots have the source's types (`RootsTyped`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.RootTypes
 

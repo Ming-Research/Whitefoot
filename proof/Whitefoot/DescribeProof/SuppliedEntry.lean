@@ -1,10 +1,12 @@
-import Whitefoot.DescribeProof.OrdinaryFrames
-import Whitefoot.CallProof.RowSources
-import Whitefoot.ConcurrencyProof.StepReasons
-import Whitefoot.DescribeProof.EntriesProof
-import Whitefoot.DescribeProof.Entries
-import Whitefoot.DescribeProof.PointsLaid
-import Whitefoot.OwnProofs.BegunFrames
+module
+
+public import Whitefoot.DescribeProof.OrdinaryFrames
+public import Whitefoot.CallProof.RowSources
+public import Whitefoot.ConcurrencyProof.StepReasons
+public import Whitefoot.DescribeProof.EntriesProof
+public import Whitefoot.DescribeProof.Entries
+public import Whitefoot.DescribeProof.PointsLaid
+public import Whitefoot.OwnProofs.BegunFrames
 
 /-!
 # What a call or a start gives the library definition it enters (part L8, #2176)
@@ -25,6 +27,9 @@ call and of a start alike (`EntryRows.Entering`).
 No part of this rests on the ownership views, or chapter 9's, having no node for
 a point of a library definition.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

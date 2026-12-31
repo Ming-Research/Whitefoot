@@ -1,11 +1,16 @@
-import Whitefoot.DescribeProof.OrdinaryFrames
-import Whitefoot.SafetyPremises.States
+module
+
+public import Whitefoot.DescribeProof.OrdinaryFrames
+public import Whitefoot.SafetyPremises.States
 
 /-! # Supplied calls with ordinary activation allocation
 
 These conversions use the ordinary machine's monotone allocation. A
 private guard frame instead needs the actual installation interval.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.SuppliedRuns
 

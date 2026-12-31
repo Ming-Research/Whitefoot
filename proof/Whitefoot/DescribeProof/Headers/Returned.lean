@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Headers.Passed
-import Whitefoot.StateProof.CallWrites
+module
+
+public import Whitefoot.DescribeProof.Headers.Passed
+public import Whitefoot.StateProof.CallWrites
 
 /-!
 # Presence through a call on a loop's continuing path (part L8, #2265)
@@ -8,6 +10,9 @@ A listed version allows a whole-root effect only for a table operation that
 gives a window in that root. Otherwise every written path descends at least
 one step, and the return keeps the ancestors above those writes.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Headers
 

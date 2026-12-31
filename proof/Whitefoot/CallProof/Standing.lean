@@ -1,6 +1,8 @@
-import Whitefoot.ArgumentStatements
-import Whitefoot.CallProof.Beginnings
-import Whitefoot.ConcurrencyProof.StrandOrder
+module
+
+public import Whitefoot.ArgumentStatements
+public import Whitefoot.CallProof.Beginnings
+public import Whitefoot.ConcurrencyProof.StrandOrder
 
 /-!
 # Where a strand that steps stands beside an activation in use
@@ -17,6 +19,9 @@ strand and the activation's are under two members of one taken run, or a
 started context contains one of the two and not the other. A strand above the
 activation's waits to join a member and does not step.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace CallProof

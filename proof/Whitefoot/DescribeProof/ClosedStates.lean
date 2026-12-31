@@ -1,11 +1,13 @@
-import Whitefoot.DescribeProof.EntryArguments
-import Whitefoot.DescribeProof.PassedRows
-import Whitefoot.DescribeProof.GuardedStates
-import Whitefoot.StateProof.NamedClauses
-import Whitefoot.StateProof.CarriedOwed
-import Whitefoot.DescribeProof.SuppliedEntry
-import Whitefoot.OwnProofs.ConstantsKept
-import Whitefoot.StateProof.ValueFrames
+module
+
+public import Whitefoot.DescribeProof.EntryArguments
+public import Whitefoot.DescribeProof.PassedRows
+public import Whitefoot.DescribeProof.GuardedStates
+public import Whitefoot.StateProof.NamedClauses
+public import Whitefoot.StateProof.CarriedOwed
+public import Whitefoot.DescribeProof.SuppliedEntry
+public import Whitefoot.OwnProofs.ConstantsKept
+public import Whitefoot.StateProof.ValueFrames
 
 /-!
 # The state handed back by a close (part L8, #2176)
@@ -14,6 +16,9 @@ Both a direct call and a started call return from a frame. Locate that
 frame's entry on the execution, then use the prefix ending at the handback
 to read the invariant of the unheld object [STATE-2].
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.ClosedStates
 

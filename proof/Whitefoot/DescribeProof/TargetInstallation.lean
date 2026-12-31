@@ -1,6 +1,8 @@
-import Whitefoot.SourceRowsRealize
-import Whitefoot.OwnProofs.CallCover
-import Whitefoot.ConcurrencyProof.ReplaySteps
+module
+
+public import Whitefoot.SourceRowsRealize
+public import Whitefoot.OwnProofs.CallCover
+public import Whitefoot.ConcurrencyProof.ReplaySteps
 
 /-! # From the selected target's operands to the installed frame
 
@@ -8,6 +10,9 @@ The two controls have different sources of activation numbers. Both
 install the ordered arguments on the store left by the operand events.
 Neither conclusion needs a node for the callee or a later return.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.TargetInstallation
 

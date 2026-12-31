@@ -1,15 +1,20 @@
-import Whitefoot.Prelude.LinkedSites
+module
+
+public import Whitefoot.Prelude.LinkedSites
 
 /-! # Execution inputs and link failure
 
 Keep the outer option. Failure, an empty table and a table of entries
 without continuations are three different observations. -/
 
+@[expose] public section
+
+
 namespace Kernel.Prelude
 
 variable {P : Type}
 
-private def phase (d : Definition P) : Bool := d.after.isSome
+def phase (d : Definition P) : Bool := d.after.isSome
 
 private theorem object_phases (tc uc : TypeCells Ty) (fn : Fn Ty RelClause)
     (p : BoundaryParam Ty) (entry next : P) :

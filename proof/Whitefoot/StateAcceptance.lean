@@ -1,4 +1,6 @@
-import Whitefoot.StateSourceCode
+module
+
+public import Whitefoot.StateSourceCode
 
 /-!
 # The requirements a call owes, derived in the caller's state (REL-6, part L8)
@@ -20,6 +22,9 @@ point, and match source calls against the same list. An incomplete
 projection gives no source verdict, and neither does one with a step that is
 not formed (`unformedSteps`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -142,7 +147,7 @@ whose roots the arrival finds by the reference's value (`writtenRoots`), one
 root for each of its targets. A write of a selection is recorded as one of the
 whole referent is: the arrival's input is the root's content after the call,
 of which the call's version takes the selected places. -/
-private def writesRecorded (c : SrcCode σ) (p : SPt) (st : State σ) (info : CallInfo σ) : Bool :=
+def writesRecorded (c : SrcCode σ) (p : SPt) (st : State σ) (info : CallInfo σ) : Bool :=
   let writes := callWrites σ info st.canon
   if writes.isEmpty then true
   else

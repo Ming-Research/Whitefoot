@@ -1,6 +1,11 @@
-import Whitefoot.Prelude.LinkedSites
+module
+
+public import Whitefoot.Prelude.LinkedSites
 
 /-! # Input reports in linked definitions -/
+
+@[expose] public section
+
 
 namespace Kernel.Prelude
 
@@ -16,7 +21,7 @@ private theorem report_object {n : String} (name : UsesReport n) (walk : Owned â
     simp only [objectOp, found, Option.bind_eq_bind, Option.bind_some, eq]
     rcases name with rfl | rfl | rfl | rfl <;> rfl
 
-private def reportRow (tc : TypeCells Ty) (inputs : Inputs) (fn : Fn Ty RelClause)
+def reportRow (tc : TypeCells Ty) (inputs : Inputs) (fn : Fn Ty RelClause)
     (a : ActId) : Row SourcePt :=
   .consume (resultPlace a) fun report =>
     takeArgs tc a fn.boundary.params fun args => withReport inputs fn.name args report

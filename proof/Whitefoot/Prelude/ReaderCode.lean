@@ -1,4 +1,6 @@
-import Whitefoot.Prelude.LinkedLayout
+module
+
+public import Whitefoot.Prelude.LinkedLayout
 
 /-! # Execution of a reader's resolved calls
 
@@ -7,6 +9,9 @@ reader. Retain the sites and host targets it chose. Refresh supplied
 targets from the same table as the rows so their walks see this run's
 release order. A missing resolution stays missing.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.Reader
 open Prelude

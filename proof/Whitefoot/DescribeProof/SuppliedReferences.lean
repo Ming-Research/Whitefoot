@@ -1,10 +1,12 @@
-import Whitefoot.DescribeProof.Others
-import Whitefoot.DescribeProof.SuppliedEntry
-import Whitefoot.OwnProofs.CallWrites
-import Whitefoot.OwnProofs.ExitTrace
-import Whitefoot.OwnProofs.StackLocal
-import Whitefoot.OwnProofs.StackOrder
-import Whitefoot.OwnProofs.StateHeld
+module
+
+public import Whitefoot.DescribeProof.Others
+public import Whitefoot.DescribeProof.SuppliedEntry
+public import Whitefoot.OwnProofs.CallWrites
+public import Whitefoot.OwnProofs.ExitTrace
+public import Whitefoot.OwnProofs.StackLocal
+public import Whitefoot.OwnProofs.StackOrder
+public import Whitefoot.OwnProofs.StateHeld
 
 /-!
 # The references a library function was passed stay valid (part L8, #2176)
@@ -24,6 +26,9 @@ there to the return (`kept_since`):
 The steps are those of the execution. No part of this reads a node of the
 definition's.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

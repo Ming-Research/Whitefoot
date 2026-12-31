@@ -1,7 +1,12 @@
-import Whitefoot.Prelude.LinkedWindows
-import Whitefoot.StateProof.Basics
+module
+
+public import Whitefoot.Prelude.LinkedWindows
+public import Whitefoot.StateProof.Basics
 
 /-! # Stored window outputs and temporary release owners -/
+
+@[expose] public section
+
 
 namespace Kernel.Prelude
 

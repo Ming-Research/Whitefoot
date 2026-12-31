@@ -1,7 +1,12 @@
-import Whitefoot.Prelude.LinkedSites
-import Whitefoot.OpProof.WindowFacts
+module
+
+public import Whitefoot.Prelude.LinkedSites
+public import Whitefoot.OpProof.WindowFacts
 
 /-! # Window evaluation at the selected supplied entry -/
+
+@[expose] public section
+
 
 namespace Kernel.Prelude
 

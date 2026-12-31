@@ -1,6 +1,8 @@
-import Whitefoot.OwnProofs.ExitWholeNames
-import Whitefoot.OwnProofs.ExitRootKept
-import Whitefoot.OwnProofs.RowKept
+module
+
+public import Whitefoot.OwnProofs.ExitWholeNames
+public import Whitefoot.OwnProofs.ExitRootKept
+public import Whitefoot.OwnProofs.RowKept
 
 /-!
 # Which roots a row writes (#1584)
@@ -14,6 +16,9 @@ of a decision cell. So a root that is no cell's word, that no event of the node
 writes whole, and that the stack gives no type, holds what it held when the row
 ends (`root_same`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace RowRoots

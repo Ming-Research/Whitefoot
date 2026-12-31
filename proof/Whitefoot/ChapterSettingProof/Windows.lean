@@ -1,5 +1,7 @@
-import Whitefoot.ChapterSettingProof.Layout
-import Whitefoot.OwnProofs.Overlap
+module
+
+public import Whitefoot.ChapterSettingProof.Layout
+public import Whitefoot.OwnProofs.Overlap
 
 /-!
 # The laws of the chapters' setting on the elements of windows and runs
@@ -10,6 +12,9 @@ ranges is no circular window, so its slots are its offsets (`range_plain`). A
 window's parts are those WIN-2 names by offset (`partOffsets`), and the slots of
 different offsets below the capacity differ (`slot_offset`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

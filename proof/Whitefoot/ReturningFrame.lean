@@ -1,7 +1,12 @@
-import Whitefoot.FrameRetirement
-import Whitefoot.ConcurrencyProof.StrandSteps
+module
+
+public import Whitefoot.FrameRetirement
+public import Whitefoot.ConcurrencyProof.StrandSteps
 
 /-! # A ready return cannot step and keep the invocation alive -/
+
+@[expose] public section
+
 
 namespace Kernel.FrameSlot
 

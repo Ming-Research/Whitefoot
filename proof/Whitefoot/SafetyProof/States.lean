@@ -1,4 +1,9 @@
-import Whitefoot.SafetyProof.Start
+module
+
+public import Whitefoot.SafetyProof.Start
+
+@[expose] public section
+
 
 namespace Kernel
 

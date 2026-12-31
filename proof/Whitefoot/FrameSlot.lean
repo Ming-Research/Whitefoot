@@ -1,4 +1,6 @@
-import Whitefoot.Interpreter
+module
+
+public import Whitefoot.Interpreter
 
 /-! # A frame's uninterrupted presence on one execution prefix
 
@@ -6,6 +8,9 @@ Depth counts callers below the frame. Pushing a callee changes neither
 this depth nor the strand. The ordinal returned by `born?` is meaningful
 only on the history that supplied it. No event recording is required.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

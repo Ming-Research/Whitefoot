@@ -1,8 +1,13 @@
-import Whitefoot.Prelude.LinkInputs
-import Whitefoot.Safety
-import Whitefoot.SiteStates
+module
+
+public import Whitefoot.Prelude.LinkInputs
+public import Whitefoot.Safety
+public import Whitefoot.SiteStates
 
 /-! # Point layout of source code with linked definitions -/
+
+@[expose] public section
+
 
 namespace Kernel.Prelude.LinkedSites
 

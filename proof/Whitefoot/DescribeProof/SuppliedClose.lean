@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.CallerRecords
-import Whitefoot.Prelude.LinkedSites
-import Whitefoot.Reachability
-import Whitefoot.SuppliedConditions
+module
+
+public import Whitefoot.DescribeProof.CallerRecords
+public import Whitefoot.Prelude.LinkedSites
+public import Whitefoot.Reachability
+public import Whitefoot.SuppliedConditions
 
 /-!
 # The machine that hands back the state of a shared object
@@ -10,6 +12,9 @@ The lifetime step consumes the state before the supplied continuation
 consumes the result. The two stores can be separated by steps of other
 strands. Only the receiver has to keep its value across that interval.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.SuppliedClose
 
