@@ -78,8 +78,8 @@ theorem Reads.suspended (h : Reads Z x.store y.store frames) (trace : y.trace = 
     refine ⟨⟨fn, j, b, a, hn, hb, hst, fun z hz valid v hv => free z hz valid v ?_⟩, fun i p hp => ?_, distinct⟩
     · rw [← h.same.root _ (h.own g (sub g hg) z.name)]
       exact hv
-    · obtain ⟨fa, ja, b', t, h1, h2, h3, position⟩ := ready i p hp
-      refine ⟨fa, ja, b', t, h1, h2, h3, ?_⟩
+    · obtain ⟨fa, b', t, h1, h2, h3, position⟩ := ready i p hp
+      refine ⟨fa, b', t, h1, h2, h3, ?_⟩
       have mine : ∀ w ∈ g :: rest, w ∈ frames := by
         intro w hw
         rcases List.mem_cons.mp hw with same | hw

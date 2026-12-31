@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.CallProof.Named
 public import Whitefoot.CallProof.Standing
+public import Whitefoot.CallProof.RowApart
 
 /-!
 # No code begun from an activation names what its arguments step through [EFF-5]

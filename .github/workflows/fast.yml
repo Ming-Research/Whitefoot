@@ -7,7 +7,7 @@
 # gate's correctness groups `static` and `runtime` when it is given them as
 # checks, and the Lean model's check `proof`, the stages proof.yml runs
 # (.github/proof-check.sh). A Lean build estimated at 600 seconds or more is
-# divided over six or three machines while there is room (the jobs `proof-start`
+# divided over eight, six or three machines while there is room (the jobs `proof-start`
 # and `proof-part`), and `proof` alone judges the check, building nothing more
 # where a part did not pass. Every other check is the full workflows' (gate.yml,
 # io-hosts.yml, sanitizers.yml, proof.yml and the others of `[ci.full]`), which the check before a merge runs once on the commit
@@ -628,6 +628,7 @@ jobs:
       parts: ${{ steps.divide.outputs.parts || '[]' }}
       targets: ${{ steps.divide.outputs.targets }}
       estimates: ${{ steps.divide.outputs.estimates }}
+      plan: ${{ steps.divide.outputs.plan }}
     # Listing the cache's entries, the runs and their jobs needs the read scope.
     permissions:
       contents: read
@@ -716,15 +717,15 @@ jobs:
         run: |
           divide() {
             rm -f "$RUNNER_TEMP/split"
-            GITHUB_OUTPUT="$RUNNER_TEMP/split" perl "$RUNNER_TEMP/proof-start.pl" split "$KEY" "$1" 600
+            GITHUB_OUTPUT="$RUNNER_TEMP/split" perl "$RUNNER_TEMP/proof-start.pl" share "$KEY" "$1" 600 "$RUNNER_TEMP/plan"
           }
-          divide 6
+          divide 8
           parts=$(sed -n '/^parts<</{n;p;}' "$RUNNER_TEMP/split")
           if [ "$parts" != '[]' ]; then
             : > "$RUNNER_TEMP/machines"
-            if GITHUB_OUTPUT="$RUNNER_TEMP/machines" bash "$RUNNER_TEMP/proof-room.sh" 96 30 6 3; then
+            if GITHUB_OUTPUT="$RUNNER_TEMP/machines" bash "$RUNNER_TEMP/proof-room.sh" 96 30 8 6 3; then
               machines=$(sed -n 's/^machines=//p' "$RUNNER_TEMP/machines")
-              if [ "$machines" != 6 ]; then divide "$machines"; fi
+              if [ "$machines" != 8 ]; then divide "$machines"; fi
               echo "room=true" >> "$GITHUB_OUTPUT"
             fi
           fi
@@ -736,6 +737,8 @@ jobs:
         run: |
           echo "began=$(date +%s)" >> "$GITHUB_OUTPUT"
           cat "$RUNNER_TEMP/split" >> "$GITHUB_OUTPUT"
+          # Which machine makes each module, as in the job `scope` of proof.yml.
+          echo "plan=$(gzip -9c "$RUNNER_TEMP/plan" | base64 | tr -d '\n')" >> "$GITHUB_OUTPUT"
 
   # One machine's part, as the job `part` of proof.yml builds it. Only a commit
   # whose own proof-check.sh knows how is divided, so the scripts are the
@@ -784,8 +787,33 @@ jobs:
           key: ${{ needs.proof-start.outputs.key }}
           restore-keys: ${{ needs.proof-start.outputs.restore_keys }}
 
+      # The scripts of the exchange are this workflow's, as those that divide.
+      - name: Take the scripts of the exchange
+        run: |
+          git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth=1 origin "$GITHUB_SHA"
+          git show "$GITHUB_SHA:.github/proof-share.pl" > "$RUNNER_TEMP/proof-share.pl"
+          mkdir -p .github/actions/proof-share/dist
+          for file in action.yml dist/index.js; do
+            git show "$GITHUB_SHA:.github/actions/proof-share/$file" > ".github/actions/proof-share/$file"
+          done
+      - name: Put the exchange in Lean's place
+        env:
+          PART: ${{ matrix.part }}
+          PLAN: ${{ needs.proof-start.outputs.plan }}
+        run: |
+          mkdir "$RUNNER_TEMP/share"
+          printf '%s' "$PLAN" | base64 -d | gzip -d > "$RUNNER_TEMP/share/plan"
+          printf '%s' "$PART" > "$RUNNER_TEMP/share/machine"
+          perl "$RUNNER_TEMP/proof-share.pl" install "$RUNNER_TEMP/share" "$(cd proof && elan which lean)"
+      - name: Exchange products with the other machines
+        if: ${{ hashFiles('.github/actions/proof-share/action.yml') != '' }}
+        uses: ./.github/actions/proof-share
+        with:
+          directory: ${{ runner.temp }}/share
+
       # The files made since the mark are this part's products. The build's limit
-      # is that of the job `proof`.
+      # is that of the job `proof`. Lake has a thread for each module that may wait
+      # for another machine, as in the job `part` of proof.yml.
       - name: Build this machine's modules
         id: build
         env:
@@ -795,6 +823,7 @@ jobs:
           WHITEFOOT_PROOF_ESTIMATE: ${{ fromJSON(needs.proof-start.outputs.estimates)[matrix.part] }}
         run: |
           touch "$RUNNER_TEMP/mark"
+          export LEAN_NUM_THREADS=$(( $(wc -l < "$RUNNER_TEMP/share/plan") + 4 ))
           bash .github/proof-check.sh "$RUNNER_TEMP/proof-logs"
 
       # The posix format keeps the fractions of a file's time, which the module
@@ -803,9 +832,11 @@ jobs:
         id: pack
         if: ${{ !cancelled() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure') }}
         run: |
+          touch "$RUNNER_TEMP/share/end"
           mkdir -p "$RUNNER_TEMP/products" proof/.lake/build
           cd proof
           find .lake/build -type f -newer "$RUNNER_TEMP/mark" -print0 |
+            perl "$RUNNER_TEMP/proof-share.pl" made "$RUNNER_TEMP/share" |
             tar --format=posix -I 'zstd -T0 -3' --null -T - -cf "$RUNNER_TEMP/products/part.tar.zst"
           ls -l "$RUNNER_TEMP/products"
 
@@ -839,6 +870,23 @@ jobs:
           compression-level: 0
           retention-days: 1
           if-no-files-found: error
+
+      # The last products of this machine may still be on their way to the others.
+      - name: Say what was exchanged
+        if: always()
+        run: |
+          touch "$RUNNER_TEMP/share/end"
+          for _ in $(seq 60); do
+            [ ! -e "$RUNNER_TEMP/share/ended" ] || break
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/share/exchange.log" || true
+          if [ -s "$RUNNER_TEMP/share/compiled-here" ]; then
+            sed 's/ .*//' "$RUNNER_TEMP/share/compiled-here" | sort | uniq -c | while read -r modules machine; do
+              why=$(cat "$RUNNER_TEMP/share/gone/$machine" 2>/dev/null) || why='may be there, but the exchange of this machine stopped'
+              echo "::warning::This machine compiled $modules modules of machine $machine itself: machine $machine $why."
+            done
+          fi
 
       - name: Hold the stage to its time budget
         if: ${{ !cancelled() && steps.pack.outcome == 'success' }}

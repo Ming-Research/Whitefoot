@@ -6,6 +6,7 @@ public import Whitefoot.OwnProofs.OtherRoots
 public import Whitefoot.OwnProofs.RowBoundary
 public import Whitefoot.OwnProofs.StatementBindingsTyped
 public import Whitefoot.OwnProofs.TailArguments
+public import Whitefoot.OwnProofs.UpdateReturn
 
 /-!
 # The key sets an activation's arguments were passed with stay held (#766)

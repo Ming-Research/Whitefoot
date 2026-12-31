@@ -30,6 +30,7 @@ cat > "$work/bin/lake" <<'STANDIN'
 stage="$*"
 echo "$stage" >> "$FAKE_LAKE_LOG"
 stage=${stage#--no-build }
+stage=${stage/#env .lake\/build\/bin\//exe }
 # A part's build names its targets after the flag.
 case $stage in "build --wfail"*) stage=build ;; esac
 stage=${stage% --wfail}
@@ -132,10 +133,12 @@ for workflow in ('proof', 'map-sanitizers'):
             raise SystemExit('proof: a cache fill must skip an already kept build')
         if "WHITEFOOT_PROOF_BUILD_ONLY: ${{ needs.scope.outputs.build_only }}" not in text:
             raise SystemExit('proof: the build step must receive the cache fill decision')
-        for job in ('scope', 'cache'):
-            body = text.split(f'\n  {job}:\n', 1)[1].split('\n  #', 1)[0]
-            if "outputs.build_only != 'true'" not in body:
-                raise SystemExit(f'proof: a cache fill must skip the split and cleanup test ({job})')
+        cleanup = text.split('\n  cache:\n', 1)[1].split('\n  #', 1)[0]
+        if "outputs.build_only != 'true'" not in cleanup:
+            raise SystemExit('proof: a cache fill must skip the cleanup test')
+        divide = text.split('      - name: Divide the build over the machines\n', 1)[1].split('        run:', 1)[0]
+        if 'build_only' in divide:
+            raise SystemExit('proof: a cache fill must be divided as a check is')
         [steps] = junit['results_job_steps'](text, 'scope')
         [step] = [step for step in steps if step[0].strip() == '- name: Divide the build over the machines']
         (Path(sys.argv[1]) / 'proof-divide.sh').write_text(junit['step_run'](step))
@@ -145,13 +148,12 @@ for workflow in ('proof', 'map-sanitizers'):
         [steps] = junit['results_job_steps'](text, 'proof')
         [step] = [step for step in steps if step[0].strip() == '- name: Name the build to keep']
         (Path(sys.argv[1]) / 'proof-keep.sh').write_text(junit['step_run'](step))
-        # The tests below set KIND themselves; only these lines take it from
+        # The tests below set KIND themselves; only this line takes it from
         # the dispatch.
-        for job, name in (('scope', 'Divide the build over the machines'), ('proof', 'Name the build to keep')):
-            [steps] = junit['results_job_steps'](text, job)
-            [step] = [step for step in steps if step[0].strip() == f'- name: {name}']
-            if '          KIND: ${{ inputs.kind }}' not in [line.rstrip() for line in step]:
-                raise SystemExit(f"proof: '{name}' does not take the kind of the run")
+        [steps] = junit['results_job_steps'](text, 'proof')
+        [step] = [step for step in steps if step[0].strip() == '- name: Name the build to keep']
+        if '          KIND: ${{ inputs.kind }}' not in [line.rstrip() for line in step]:
+            raise SystemExit("proof: 'Name the build to keep' does not take the kind of the run")
 fast = Path('.github/workflows/fast.yml').read_text()
 for job, name, script in (('proof-start', 'Tell a small build', 'fast-size.sh'),
                           ('proof-start', 'Divide the build and look for room', 'fast-room.sh'),
@@ -261,7 +263,7 @@ rm "$work/bin/nproc"
 # no failed-stages line, status 0.
 : > "$FAKE_LAKE_LOG"
 FAKE_LAKE_FAILS= bash "$script" "$work/logs-ok" > "$work/ok.txt" 2>&1 || fail "a check whose stages pass exited non-zero"
-[ "$(tr '\n' ',' < "$FAKE_LAKE_LOG")" = "exe coverage,build --wfail,exe theorems,exe runs,exe syntax," ] \
+[ "$(tr '\n' ',' < "$FAKE_LAKE_LOG")" = "exe coverage,build --wfail,env .lake/build/bin/theorems,env .lake/build/bin/runs,env .lake/build/bin/syntax," ] \
     || fail "the stages did not run in order: $(tr '\n' ',' < "$FAKE_LAKE_LOG")"
 [ "$(cat "$work/logs-ok/stages")" = "proof-coverage 0
 proof-build-unestimated 0
@@ -1771,23 +1773,18 @@ STANDIN
     [ "$(cat share/compiled-here)" = '2 Sub/C.lean' ] || fail 'the module compiled for another machine is not named'
 )
 
-# The workflow's own step: a waiting work's check before its turn, which the
-# engine names by the kind of the run, is not divided, and the next lot's early
-# run, a check and a run with no kind are, whatever the commit's subject says. A
-# module takes 100 times as long as above, so that the build is over the step's
-# limit.
-# expect_divided PARTS KIND SUBJECT
+# The workflow's own step divides a wide build. A module takes 100 times as long
+# as above, so that the build is over the step's limit.
 expect_divided() {
-    local want=$1 runner=$work/divide-step
+    local runner=$work/divide-step
     rm -rf "$runner"
     mkdir "$runner"
     cp "$sources" "$runner/proof-start.pl"
-    git commit -q --allow-empty -m "$3"
-    KIND=$2 RUNNER_TEMP=$runner GITHUB_OUTPUT=$runner/output KEY='' bash -e "$work/proof-divide.sh" > "$runner/log" 2>&1 \
-        || fail "the division of '$3' as '$2' failed: $(cat "$runner/log")"
-    grep -q '^began=[0-9]' "$runner/output" || fail "'$3' as '$2' has no time to begin from"
-    [ "$(grep -c '^part_jobs="Lean part (0)": "success", ' "$runner/output")" = "$want" ] \
-        || fail "'$3' as '$2' was divided wrongly: $(cat "$runner/log" "$runner/output")"
+    RUNNER_TEMP=$runner GITHUB_OUTPUT=$runner/output KEY='' bash -e "$work/proof-divide.sh" > "$runner/log" 2>&1 \
+        || fail "the division failed: $(cat "$runner/log")"
+    grep -q '^began=[0-9]' "$runner/output" || fail 'the division has no time to begin from'
+    grep -q '^part_jobs="Lean part (0)": "success", ' "$runner/output" \
+        || fail "a wide build was not divided: $(cat "$runner/log" "$runner/output")"
 }
 divided_times
 sed 's/^[0-9]*/&00/' proof/whitefoot-times > "$work/long-times"
@@ -1803,11 +1800,7 @@ for extra in 1 2 3 4 5; do
     echo "import Extra$extra" >> proof/Whitefoot.lean
     echo "4000000 Extra$extra.lean" >> proof/whitefoot-times
 done
-expect_divided 0 precheck 'Land a lot (#1)'
-expect_divided 1 check 'Check of W12 before its turn; never merged'
-expect_divided 1 ahead 'Check of W12 before its turn; never merged'
-expect_divided 1 ahead 'Run of W12 before its turn; never merged'
-expect_divided 1 '' 'Check of W12 before its turn; never merged'
+expect_divided
 rm proof/Extra?.lean
 git checkout -q -- proof/Whitefoot.lean
 
@@ -1859,13 +1852,21 @@ fast_room() {
         bash -e "$work/fast-room.sh" > "$runner/log" 2>&1 || fail "$1: $(cat "$runner/log")"
     [ "$(cat "$runner/output")" = "$5" ] || fail "$1: said '$(cat "$runner/output")': $(cat "$runner/log")"
     [ "$(sed -n '/^parts<</{n;p;}' "$runner/split")" = "$6" ] || fail "$1: left the parts $(cat "$runner/split"): $(cat "$runner/log")"
-    if [ -n "$7" ]; then want="asked $7 30 6 3"; fi
+    if [ -n "$7" ]; then want="asked $7 30 8 6 3"; fi
     [ "$(grep '^asked ' "$runner/log" || true)" = "$want" ] || fail "$1: expected '$want': $(cat "$runner/log")"
 }
-fast_room 'a large build with room for six' 0 6 '' room=true '[0,1,2,3]' 96
+# More modules than eight machines compile at once.
+for extra in {10..50}; do
+    echo 'def x := 1' > "proof/Extra$extra.lean"
+    echo "import Extra$extra" >> proof/Whitefoot.lean
+    echo "4000000 Extra$extra.lean" >> proof/whitefoot-times
+done
+fast_room 'a large build with room for eight' 0 8 '' room=true '[0,1,2,3,4,5,6,7]' 96
 fast_room 'a large build with room for three' 0 3 '' room=true '[0,1,2]' 96
-fast_room 'a large build without room' 1 6 '' '' '[0,1,2,3]' 96
-fast_room 'nothing to divide' 0 6 "proof-lake-v2-Linux-cfg-$(git rev-parse HEAD:proof)" '' '[]' ''
+fast_room 'a large build without room' 1 8 '' '' '[0,1,2,3,4,5,6,7]' 96
+rm proof/Extra??.lean
+git checkout -q -- proof/Whitefoot.lean
+fast_room 'nothing to divide' 0 8 "proof-lake-v2-Linux-cfg-$(git rev-parse HEAD:proof)" '' '[]' ''
 git reset -q --hard "$before_kinds"
 rm -r .github proof/whitefoot-times
 }
@@ -2201,7 +2202,9 @@ STANDIN
     logged_part() {
         local number=$1 conclusion=$2 broken=$3 runner=$FAKE_JOIN/runner-$1
         shift 3
-        mkdir -p "$runner/proof" "$runner/temp/proof-logs"
+        mkdir -p "$runner/proof" "$runner/temp/proof-logs" "$runner/temp/share"
+        cp "$(dirname "$script")/proof-share.pl" "$runner/temp/"
+        : > "$runner/temp/share/plan"
         touch -d '@1800000000' "$runner/temp/mark"
         make_products "$runner" 1800000010.5 "$@"
         {
