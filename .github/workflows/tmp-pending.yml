@@ -44,7 +44,7 @@ jobs:
         if: always()
         working-directory: proof
         run: |
-          for n in PendingProbe1 PendingRealizes PendingRun; do
+          for n in PendingRealizes PendingRun PendingNames; do
             echo "== $n"
             ( ulimit -v 14000000; /usr/bin/time -f "%e s, %M kB" timeout 900 lake build "Fixtures.$n" ) 2>&1 || echo "$n failed with $?"
           done

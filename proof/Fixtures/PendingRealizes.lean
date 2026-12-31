@@ -277,12 +277,12 @@ theorem main_call : Ends "main" 3 ⟨"main", [2], 0, none⟩ := by pending_row
 theorem main_discard : Ends "main" 4 ⟨"main", [2], discardPhase, none⟩ := by pending_row
 
 section
-variable (base : ActId) (outer seen : List (String × ActId)) (given : List String)
+variable (base : ActId) (outer seen : List (String × ActId)) (gave : List String)
 
-theorem work_reads : Ends "work" 5 ⟨"work", [0, 0, 0], 0, some (.member ⟨"work", [0, 0], base, outer, given, seen, []⟩)⟩ := by
+theorem work_reads : Ends "work" 5 ⟨"work", [0, 0, 0], 0, some (.member ⟨"work", [0, 0], base, outer, gave, seen, []⟩)⟩ := by
   pending_row
 theorem work_launch (h k : Held) : Ends "work" 6 ⟨"work", [0, 0, 0], 0, some (.launch none [("a", h), ("b", k)]
-    (some ⟨"work", [0, 0], base, outer, given, seen, []⟩))⟩ := by
+    (some ⟨"work", [0, 0], base, outer, gave, seen, []⟩))⟩ := by
   pending_row
 
 end
@@ -329,10 +329,10 @@ abbrev loopPt (lower upper : Int) (h k : Held) : SourcePt :=
 
 /-- The iterations the loop launches differ in the value of the binder alone. -/
 theorem loop_row (lower upper : Int) (h k : Held) (act : ActId) :
-    ∃ (w : MemberAt) (given : Nat → List (String × Held)) (cells : List Cell), wipe w = iteration ∧
+    ∃ (w : MemberAt) (gave : Nat → List (String × Held)) (cells : List Cell), wipe w = iteration ∧
       Code.rowAt termCode (loopPt lower upper h k) act =
         .finish (.overlap ((List.range (upper - lower).toNat).map fun i =>
-          (w.next ⟨"work", [0, 0, 0], 0, none⟩, given i)) cells ⟨"work", [0], loopLaunchPhase, none⟩) := by
+          (w.next ⟨"work", [0, 0, 0], 0, none⟩, gave i)) cells ⟨"work", [0], loopLaunchPhase, none⟩) := by
   cases info : posInfo workFn [0] with
   | none =>
     have some_ : (posInfo workFn [0]).isSome = true := by kernel_rfl
@@ -363,14 +363,14 @@ theorem loop_row (lower upper : Int) (h k : Held) (act : ActId) :
 
 theorem iteration_next {w : MemberAt} (e : wipe w = iteration) :
     key (w.next ⟨"work", [0, 0, 0], 0, none⟩) = key (iteration.next ⟨"work", [0, 0, 0], 0, none⟩) := by
-  obtain ⟨fn, region, base, outer, given, seen, bound⟩ := w
+  obtain ⟨fn, region, base, outer, gave, seen, bound⟩ := w
   have e : (⟨fn, region, ([], 0), [], [], [], bound⟩ : MemberAt) = ⟨"work", [0, 0], ([], 0), [], [], [], []⟩ := e
   cases e
   kernel_rfl
 
 theorem work_loop (lower upper : Int) (h k : Held) : Ends "work" 2 (loopPt lower upper h k) := by
   intro act
-  obtain ⟨w, given, cells, same, row⟩ := loop_row lower upper h k act
+  obtain ⟨w, gave, cells, same, row⟩ := loop_row lower upper h k act
   rw [row]
   refine .finish _ ⟨by kernel_rfl, fun n mem => ?_, fun n mem => ?_, rfl⟩
   · obtain rfl := List.mem_singleton.mp mem
@@ -461,34 +461,34 @@ theorem next_outside {w : MemberAt} {q : SourcePt} (h : outside w.region q = tru
 theorem no_tail : ¬ L6Stuck MemberAt.whyTail := by unfold L6Stuck; decide
 
 section
-variable (base : ActId) (outer seen : List (String × ActId)) (given : List String)
+variable (base : ActId) (outer seen : List (String × ActId)) (gave : List String)
 
-theorem work_call : Ends "work" 7 ⟨"work", [0, 0, 0], 0, some (.member ⟨"work", [0, 0, 0], base, outer, given, seen, []⟩)⟩ := by
+theorem work_call : Ends "work" 7 ⟨"work", [0, 0, 0], 0, some (.member ⟨"work", [0, 0, 0], base, outer, gave, seen, []⟩)⟩ := by
   intro act
   rw [member_row (by kernel_rfl) rfl (by kernel_rfl) rfl]
   refine MemberAt.row_ends _ _ (fun ctl h => h.member act (by kernel_rfl) fun q at_ => ?_) no_tail (call_leaves act)
   obtain rfl := eq_of_beq at_
   kernel_rfl
 theorem work_discard :
-    Ends "work" 9 ⟨"work", [0, 0, 0], discardPhase, some (.member ⟨"work", [0, 0, 0], base, outer, given, seen, []⟩)⟩ := by
+    Ends "work" 9 ⟨"work", [0, 0, 0], discardPhase, some (.member ⟨"work", [0, 0, 0], base, outer, gave, seen, []⟩)⟩ := by
   intro act
   rw [member_row (by kernel_rfl) rfl (by kernel_rfl) rfl]
   refine MemberAt.row_ends _ _ (fun ctl h => h.member act (by kernel_rfl) fun q at_ => ?_) no_tail (discard_leaves act)
   rw [next_outside at_]
   kernel_rfl
-theorem work_assign : Ends "work" 8 ⟨"work", [0, 0, 1], 0, some (.member ⟨"work", [0, 0, 1], base, outer, given, seen, []⟩)⟩ := by
+theorem work_assign : Ends "work" 8 ⟨"work", [0, 0, 1], 0, some (.member ⟨"work", [0, 0, 1], base, outer, gave, seen, []⟩)⟩ := by
   intro act
   rw [member_row (by kernel_rfl) rfl (by kernel_rfl) rfl]
   refine MemberAt.row_ends _ _ (fun ctl h => h.member act (by kernel_rfl) fun q at_ => ?_) no_tail (assign_leaves act)
   rw [next_outside at_]
   kernel_rfl
-theorem main_a : Ends "main" 1 ⟨"main", [0], 0, some (.member ⟨"main", [0], base, outer, given, seen, []⟩)⟩ := by
+theorem main_a : Ends "main" 1 ⟨"main", [0], 0, some (.member ⟨"main", [0], base, outer, gave, seen, []⟩)⟩ := by
   intro act
   rw [member_row (by kernel_rfl) rfl (by kernel_rfl) rfl]
   refine MemberAt.row_ends _ _ (fun ctl h => h.member act (by kernel_rfl) fun q at_ => ?_) no_tail (a_leaves act)
   rw [next_outside at_]
   kernel_rfl
-theorem main_b : Ends "main" 2 ⟨"main", [1], 0, some (.member ⟨"main", [1], base, outer, given, seen, []⟩)⟩ := by
+theorem main_b : Ends "main" 2 ⟨"main", [1], 0, some (.member ⟨"main", [1], base, outer, gave, seen, []⟩)⟩ := by
   intro act
   rw [member_row (by kernel_rfl) rfl (by kernel_rfl) rfl]
   refine MemberAt.row_ends _ _ (fun ctl h => h.member act (by kernel_rfl) fun q at_ => ?_) no_tail (b_leaves act)
@@ -560,7 +560,7 @@ theorem key_none (e : (⟨f, p, n, none⟩ : SourcePt) = key pt) : pt = ⟨f, p,
     cases r <;> cases (show false = true from no)
 
 theorem key_member {v : MemberAt} (e : (⟨f, p, n, some (.member v)⟩ : SourcePt) = key pt) :
-    ∃ base outer given seen, pt = ⟨f, p, n, some (.member ⟨v.fn, v.region, base, outer, given, seen, v.bound⟩)⟩ := by
+    ∃ base outer gave seen, pt = ⟨f, p, n, some (.member ⟨v.fn, v.region, base, outer, gave, seen, v.bound⟩)⟩ := by
   obtain ⟨f', p', n', c⟩ := pt
   rcases c with _ | r
   · cases (SourcePt.mk.inj e).2.2.2
