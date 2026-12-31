@@ -1,0 +1,35 @@
+# TEMPORARY: prints every per-function refusal of std::float_text while its
+# proofs are open. Removed before the full check.
+name: tmp-float-text
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  module:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build whitefootc
+        run: cargo build --manifest-path compiler/Cargo.toml --locked --profile gate --bin whitefootc
+      - name: Check the module
+        shell: bash
+        run: |
+          out="$RUNNER_TEMP/probe"
+          mkdir -p "$out/probe"
+          printf 'pkg::probe: [std::float_text];\n' > "$out/modules.wfg"
+          printf '\n' > "$out/probe/module.wfm"
+          set +e
+          time timeout 600 compiler/target/gate/whitefootc --graph "$out/modules.wfg" \
+            --check-module std::float_text --report --diagnostic-format json \
+            > "$out/report.jsonl" 2> "$out/driver.jsonl"
+          status=$?
+          set -e
+          echo "Module check exit status: $status"
+          jq . "$out/report.jsonl" || cat "$out/report.jsonl"
+          echo 'Driver diagnostics:'
+          jq . "$out/driver.jsonl" || cat "$out/driver.jsonl"
+          exit "$status"
