@@ -25,10 +25,92 @@ jobs:
           path: proof/.lake
           key: proof-lake-v2-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-${{ env.tree }}
           restore-keys: proof-lake-v2-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-
+      - name: Print the kept timings
+        run: |
+          echo "tree $tree times ${{ steps.times.outputs.cache-matched-key }} build ${{ steps.build.outputs.cache-matched-key }}"
+          echo "BEGIN times"; gzip -9c proof/whitefoot-times | base64 -w 3000; echo "END times"
       - name: Install Lean
         run: |
           curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Print the modules each module uses
+        run: |
+          cat > uses.lean <<'L'
+          import Lean
+          import Whitefoot
+          import Fixtures
+          open Lean
+          run_cmd do
+            let env ← getEnv
+            let names := env.header.moduleNames
+            let ours := fun (n : Name) => (`Whitefoot).isPrefixOf n || (`Fixtures).isPrefixOf n
+            let out ← IO.FS.Handle.mk "../uses.txt" .write
+            for i in [0:names.size] do
+              unless ours names[i]! do continue
+              let mut used : Std.HashMap Nat (Nat × Name) := {}
+              for c in env.header.moduleData[i]!.constants do
+                for d in c.getUsedConstantsAsSet do
+                  if let some j := env.getModuleIdxFor? d then
+                    if j.toNat != i && ours names[j.toNat]! then
+                      let (n, first) := used.getD j.toNat (0, d)
+                      used := used.insert j.toNat (n + 1, first)
+              out.putStrLn s!"{names[i]!}|{" ".intercalate (used.toList.map fun (j, n, d) => s!"{names[j]!}:{n}:{d}")}"
+          L
+          (cd proof && perl ../.github/run-check.pl uses lake env lean ../uses.lean) || true
+          wc uses.txt
+          echo "BEGIN uses"; gzip -9c uses.txt | base64 -w 3000; echo "END uses"
+      - name: Print the declarations that use each hub
+        run: |
+          cat > decl.lean <<'L'
+          import Lean
+          import Whitefoot
+          import Fixtures
+          open Lean
+          def hubs : List Name := [`Whitefoot.StateCode, `Whitefoot.Realizes, `Whitefoot.Rows, `Whitefoot.State,
+            `Whitefoot.OwnProofs.StackOrder, `Whitefoot.OwnProofs.Interface, `Whitefoot.RowReasons, `Whitefoot.SourceRowsProof,
+            `Whitefoot.ReadProgram.Parallel, `Whitefoot.ConcurrencyProof.OwedRows, `Whitefoot.ConcurrencyProof.FlowRows,
+            `Whitefoot.ConcurrencyProof.SourceStops, `Whitefoot.ConcurrencyProof.JoinsOwed,
+            `Whitefoot.FormedRows.Branches, `Whitefoot.FormedRows.Let, `Whitefoot.DescribeProof.RowCalls,
+            `Whitefoot.DescribeProof.CallEdges, `Whitefoot.DescribeProof.MovedRows, `Whitefoot.RowsAlong,
+            `Whitefoot.DescribeProof.Forms.SetTargets, `Fixtures.SiteCertificates, `Fixtures.MemberProbe,
+            `Fixtures.NestedSites, `Fixtures.DescriptorPrograms, `Fixtures.Review2427Fourth, `Fixtures.ReadingAdmission,
+            `Fixtures.ReadingProbe, `Fixtures.Review2427]
+          run_cmd do
+            let env ← getEnv
+            let names := env.header.moduleNames
+            let ours := fun (n : Name) => (`Whitefoot).isPrefixOf n || (`Fixtures).isPrefixOf n
+            let line (n : Name) : Elab.Command.CommandElabM (Option Nat) := do
+              return (← Elab.Command.liftCoreM (findDeclarationRanges? n)).map (fun r => r.range.pos.line)
+            let out ← IO.FS.Handle.mk "../decls.txt" .write
+            for i in [0:names.size] do
+              unless ours names[i]! do continue
+              let hub := hubs.contains names[i]!
+              let mut seen : Std.HashMap Nat (Std.HashSet Name) := {}
+              for c in env.header.moduleData[i]!.constants do
+                let mut near : Array String := #[]
+                for d in c.getUsedConstantsAsSet do
+                  if let some j := env.getModuleIdxFor? d then
+                    let m := names[j.toNat]!
+                    if ours m then
+                      if hub then near := near.push s!"{m}:{d}"
+                      if j.toNat != i && hubs.contains m then
+                        seen := seen.insert j.toNat ((seen.getD j.toNat {}).insert d)
+                if hub then
+                  out.putStrLn s!"D|{names[i]!}|{c.name}|{(← line c.name).getD 0}|{" ".intercalate near.toList}"
+              for (j, ds) in seen.toList do
+                out.putStrLn s!"U|{names[i]!}|{names[j]!}|{" ".intercalate (ds.toList.map toString)}"
+          L
+          (cd proof && perl ../.github/run-check.pl uses lake env lean ../decl.lean) || true
+          wc decls.txt
+          echo "BEGIN decls"; xz -9ec decls.txt | base64 -w 3000; echo "END decls"
+      - name: Time the slow modules by declaration
+        if: ${{ !cancelled() }}
+        run: |
+          cd proof
+          for m in Whitefoot/ReadProgram/Parallel Whitefoot/ReadProgram/ParallelTransfers Whitefoot/ReadProgram/Apart Whitefoot/RowReasons Fixtures/ReadingAdmission Fixtures/ReadingEdges Fixtures/ReadingAfter Fixtures/Review2427Third Whitefoot/ConcurrencyProof/OwedRows; do
+            echo "MODULE $m"
+            /usr/bin/time -f "MODULE $m %e s %M KB" lake env lean --setup=.lake/build/ir/$m.setup.json -j1 -Dprofiler=true -Dprofiler.threshold=700 $m.lean 2>&1 | grep -E "took|MODULE|^\s+[a-z ]+ [0-9.]+m?s|cumulative|error" | cut -c1-240 || true
+          done
       - name: Time what each compiled module computes as it loads
         if: ${{ !cancelled() }}
         run: |
@@ -75,3 +157,6 @@ jobs:
           cc -o /tmp/load /tmp/load.c -ldl
           prefix=$(lake env lean --print-prefix)
           LD_LIBRARY_PATH=$prefix/lib/lean:$prefix/lib lake env /tmp/load "$prefix/lib/lean/libleanshared.so" | sort -t' ' -k2,2nr
+          for s in .lake/build/ir/Fixtures.setup.json .lake/build/ir/StandardAxioms.setup.json; do
+            m=$(basename $s .setup.json); echo "ROOT $m"; /usr/bin/time -f "%e s %U user %M KB" lake env lean --setup=$s -j1 $m.lean
+          done
