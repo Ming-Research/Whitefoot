@@ -1504,7 +1504,7 @@ fn require_same(left: Bool, right: Bool) -> result: unit pure contract {
 }
 
 fn put(object: &Shared<Row>, value: Row) -> result: unit reads(object) waits {
-  let fresh = move value;
+  let fresh = value;
   let yes = True();
   atomic inside = &object^ when inside^.ready {
     swap(first: inside, second: &fresh);
@@ -1518,5 +1518,6 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 ";
     let (failure, cited) = rejected(source);
-    assert!(cited.contains("require_same"), "{cited}: {failure}");
+    assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
+    assert_eq!(cited, "require_same(left: inside^.ready, right: yes)");
 }
