@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.Executed
+public import Whitefoot.OwnProofs.Arrivals
 public import Whitefoot.OwnProofs.MemberReading
 public import Whitefoot.OwnProofs.ReadsTyped
 public import Whitefoot.OwnProofs.ReferenceTracking
@@ -81,7 +82,26 @@ theorem writableOfLanded (landed : LandsAt w permits src env start received (ms 
     cases head
     simp [Strand.reach, holds, free]
 
+/-- The word of each cell a stored handle names is there. It is read from the
+rows before the launch: their evidence, and the types they keep handles at. -/
+theorem wordsOfLanded (landed : LandsAt w permits src env start received (ms j))
+    (plain : literalsWithoutHandles (R.bodies src) = true)
+    (past : CountSteps.EvidenceBefore (w.realized src env start received).run (ms j))
+    (types : (w.realized src env start received).run.Before
+      (w.realized src env start received).run.RowsKeepHandleTypesAt (ms j))
+    (live : (ms j).ended = none) {st : Strand SourcePt} (look : (ms j).strand? st.id = some st) :
+    StarterWords w src (ms j) st := by
+  have mem : st ∈ (ms j).strands := List.mem_of_find?_eq_some look
+  have own := plainPoints (c := R.started src start received) (sourceJudged landed.accepts) landed.contexts.sites
+    (sitesFollow_of_formed landed.contexts.sites) landed.rows.texts landed.rows.once landed.reaches landed.launchFree st mem
+  have there := words_on_arrival (R := (w.realized src env start received).run) plain past types landed.landed.arrived
+    live st mem
+  unfold StarterWords
+  rw [readFrames_plain _ own]
+  exact there
+
 #print axioms rowsOfLanded
 #print axioms writableOfLanded
+#print axioms wordsOfLanded
 
 end Kernel.MemberEntry

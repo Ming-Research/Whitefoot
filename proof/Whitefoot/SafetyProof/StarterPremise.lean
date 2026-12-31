@@ -19,6 +19,7 @@ over the run (#2118). -/
 @[expose] public section
 
 namespace Kernel.MemberEntry
+open CallProof
 
 variable {R : Reader} {w : Witness R} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
   {env : Env} {m b : Machine SourcePt} {y : StrandId} {k : MemberKey}
@@ -27,7 +28,7 @@ variable {R : Reader} {w : Witness R} {src : SourceProgram} {start : EntryStart}
 `StarterFacts` when it launched. -/
 def StarterPremise (w : Witness R) (src : SourceProgram) (start : EntryStart) (received : start.Formed)
     (env : Env) (m b : Machine SourcePt) (y : StrandId) (k : MemberKey) : Prop :=
-  ∀ ms p j, RunTo (R.started src start received) env ms p → ms p = m → ms (j+1) = b → ∀ st g es cs q,
+  ∀ (ms : Nat → Machine SourcePt) p j, RunTo (R.started src start received) env ms p → ms p = m → ms (j+1) = b → ∀ st g es cs q,
     MemberLaunch (R.started src start received) env ms p j st g es cs q y k →
     Layers (R.started src start received) env (R.judges src) (R.views src) ms p j y →
     StarterFacts w src start received env ms j st g
@@ -37,7 +38,7 @@ launch too: the edge into a member ends no reference. It is a fact of the
 program's analysis, of no run. -/
 def EntryCarries (w : Witness R) (src : SourceProgram) (start : EntryStart) (received : start.Formed)
     (env : Env) (m b : Machine SourcePt) (y : StrandId) (k : MemberKey) : Prop :=
-  ∀ ms p j, ms p = m → ms (j+1) = b → ∀ st g es cs q,
+  ∀ (ms : Nat → Machine SourcePt) p j, ms p = m → ms (j+1) = b → ∀ st g es cs q,
     ∀ L : MemberLaunch (R.started src start received) env ms p j st g es cs q y k,
     ∀ x c a place, x ∈ g.point.refs.map Prod.fst → Uses w src (es[k.index]'L.index).1 c a place x →
       ValidAt w src g.point x
