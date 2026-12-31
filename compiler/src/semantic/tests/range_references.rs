@@ -1205,7 +1205,7 @@ fn direct_page_element_bound_dies_after_take_back() {
 #[test]
 fn direct_segment_elements_retain_borrowed_place_identity() {
     use crate::semantic::model::{CheckedExpression, CheckedSetTarget, CheckedStatement};
-    use crate::semantic::places::{PlaceMap, PlaceRoot, UnprovedSeparations, places_overlap};
+    use crate::semantic::places::{PlaceMap, UnprovedSeparations, places_overlap};
     let source =
         br#"fn inspect_runs(runs: &Segments<u64>, slot: u64) -> result: u64 writes(runs) contract {
   requires 1_u64 < runs^.len;
