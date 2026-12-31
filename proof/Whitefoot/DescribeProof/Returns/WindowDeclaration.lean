@@ -1,7 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.Returns.SuppliedEffects
-public import Whitefoot.DescribeProof.Returns.PairedOperands
+public import Whitefoot.StateProof.DomainAtom
 public import Whitefoot.StateProof.ExitView
 public import Whitefoot.WindowRecords
 
@@ -15,6 +15,12 @@ namespace Kernel.DescribeProof.Returns
 open WindowRecords
 
 variable {σ : StateSetting} {info : CallInfo σ}
+
+/-- Count references for the output ordinal, but count all operands
+for the input index (including the count argument of split_off). -/
+def heldRefs (entries : List (RootEntry σ.toRelSetting)) (base : Nat) : List (String × Nat) :=
+  (entries.zipIdx base).filterMap fun x =>
+    if x.1.held.targets.isSome then some (x.1.name, x.2) else none
 
 private theorem context_refs (ps : List (String × σ.Ty)) (base : Nat) :
     (ps.zipIdx base).filterMap (fun p =>

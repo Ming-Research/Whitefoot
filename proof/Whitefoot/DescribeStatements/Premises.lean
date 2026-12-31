@@ -278,13 +278,13 @@ chapter 7's, `fitsTy` (#2087). `entryReads` is EFF-5's comparison of the
 entry's own arguments (`EntryReadsApart`), which no call in the program makes.
 It has the limit the calls have (#2018).
 
-The last seven are of the functions with no source body
-(`SuppliedConditions.lean`): `declarations` and `hostArguments`, that a caller's
+The last eight are of the functions with no source body
+(`SuppliedConditions.lean` and `SuppliedTables.lean`): `declarations` and `hostArguments`, that a caller's
 state and the trusted base agree on the declaration, and on the postconditions and the places written with
 the arguments passed (#2173); `tableRows`, `keeps` and `guards`, what
 a library function does beyond its declaration, and `closes` and `closeTypes`, the state a close hands back and its type (#2301).
 `suppliedTables` says what the store after a library call takes of the declarations, the linked rows and
-the operation table (`SuppliedTables.lean`; #2173 and #2301).
+the operation table (#2173 and #2301).
 
 `types` and `bindings` say that chapter 7's view of the program gives its
 types and bindings the types this part's view does (`Reader.ownType`). The

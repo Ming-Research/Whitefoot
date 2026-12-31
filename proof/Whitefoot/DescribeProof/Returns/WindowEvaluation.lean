@@ -11,27 +11,6 @@ public import Whitefoot.DescribeStatements.SuppliedTables
 
 namespace Kernel.DescribeProof.Returns
 
-theorem window_outputs {σ : StateSetting} {name op : String} {before after : Store}
-    {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
-    (selected : σ.rowOp name = some op)
-    (complete : completeWindows σ op before params = true)
-    (ran : rowExecuted σ name params result before after = true) :
-    ∃ ws r, storeGives σ op before params = some (ws, r) ∧
-      ws.length = (windowPlaces params).length ∧ ownedOf (some result.held) = some r ∧
-      ∀ (i : Nat) (p : Place), (windowPlaces params)[i]? = some p →
-        ∃ w, ws[i]? = some w ∧ ownedAt after p = some w := by
-  unfold completeWindows at complete
-  obtain ⟨⟨ws, r⟩, ev, size⟩ := (Option.any_eq_true _ _).mp complete
-  have count : ws.length = (windowPlaces params).length := eq_of_beq size
-  simp only [rowExecuted, selected, ev, Option.all_some, Bool.and_eq_true, decide_eq_true_eq] at ran
-  refine ⟨ws, r, ev, count, ran.1, ?_⟩
-  intro i p place
-  have lt : i < ws.length := by rw [count]; exact (List.getElem?_eq_some_iff.mp place).1
-  have atSlot := List.getElem?_eq_getElem lt
-  have pair : (p, ws[i]) ∈ (windowPlaces params).zip ws :=
-    List.mem_of_getElem? (i := i) (List.getElem?_zip_eq_some.mpr ⟨place, atSlot⟩)
-  exact ⟨_, atSlot, of_decide_eq_true (List.all_eq_true.mp ran.2 _ pair)⟩
-
 /-- Pass the successful machine result through the chapter evaluator.
 The count comes from the writes, independently of the zipped row check. -/
 theorem stored_windows {I : ChapterInput} {op : String} {before : Store}

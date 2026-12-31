@@ -35,32 +35,4 @@ theorem window_root (laws : StateLaws σ) (cov : CoversUnder σ st a v)
   have capture := (formal_frame cov rooted mem formal parts).1
   exact ⟨c, ty, capture, by rw [before, Option.bind_some, parts.verTy]⟩
 
-/-- Move an existing comparison to the suffix read inside a window.
-A lookup still compares admission at its index, not the whole length. -/
-theorem part_inside {x y : Option Owned} {part : ObservedPart} {base tail : Path}
-    (same : partAlike x y part = true) (path : part.path = base ++ tail) :
-    partAlike (x.bind (·.at? base)) (y.bind (·.at? base)) { part with path := tail } = true := by
-  have reads := alike_of_partAlike same
-  apply part_alike
-  refine ⟨?_, ?_, ?_⟩
-  · intro q pre proper
-    have along : base ++ q <+: part.path := by
-      obtain ⟨rest, eq⟩ := pre
-      exact ⟨rest, by rw [path, List.append_assoc, eq]⟩
-    have shape := reads.1 _ along (by
-      intro lookup eq
-      rw [path] at eq
-      exact proper lookup (List.append_cancel_left eq))
-    unfold shapeAt at shape
-    rw [at_append, at_append] at shape
-    exact shape
-  · intro none value
-    have eq := reads.2.1 none value
-    rw [path, at_append, at_append] at eq
-    exact eq
-  · intro z mark lookup
-    have eq := reads.2.2 z mark lookup
-    rw [path, at_append, at_append] at eq
-    exact eq
-
 end Kernel.DescribeProof.Returns

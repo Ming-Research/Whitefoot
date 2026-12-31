@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.DescribeProof.Returns.PartialAgreement
+public import Whitefoot.DescribeProof.Returns.RetainedAgreement
 public import Whitefoot.DescribeProof.Returns.Statements
 
 /-!

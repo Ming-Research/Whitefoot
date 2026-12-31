@@ -79,12 +79,4 @@ theorem ordered_operands (well : st.WellFormed = true) (formed : info.formedIn s
       · change st.tyOf (st.canon (st.canon r)) = _
         rw [canon, typed]
 
-theorem OrderedOperands.unique {args : List TableOperand}
-    (inputs : OrderedOperands σ st v s args params) :
-    args.all (TableOperand.picksOne v (evalAll σ v st)) = true := by
-  induction inputs with
-  | nil => rfl
-  | value _ _ _ _ ih => simp [TableOperand.picksOne, ih]
-  | ref only _ _ _ _ _ ih => simp [TableOperand.picksOne, only, ih]
-
 end Kernel.DescribeProof.Returns

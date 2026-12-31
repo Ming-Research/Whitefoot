@@ -2,14 +2,12 @@ module
 
 public import Whitefoot.DescribeProof.CallWriteApart
 public import Whitefoot.DescribeProof.Returns.TableStores
-public import Whitefoot.DescribeProof.Returns.PairedOperands
 public import Whitefoot.DescribeProof.Returns.WindowComparison
-public import Whitefoot.DescribeProof.Returns.PartialObservations
 public import Whitefoot.DescribeProof.Returns.WindowDeclaration
 public import Whitefoot.DescribeProof.Returns.WindowShapes
 public import Whitefoot.DescribeProof.Returns.WindowWrites
 
-/-! # Comparing table calls that may retain different hidden elements -/
+/-! # Comparing a call of a retained operation with its evaluation at the store -/
 
 @[expose] public section
 
@@ -43,7 +41,7 @@ theorem chapter_comparison (I : ChapterInput) :
 
 variable {σ : StateSetting} {st : State σ} {info : CallInfo σ} {v : SValuation}
   {a a' : ArrivalAt σ} {params : List (RootEntry σ.toRelSetting)} {op : String}
-  {row : WindowRow} {related : WinOp → List (σ.Ty × Owned) → List (σ.Ty × Owned) → Prop}
+  {row : WindowRow}
 
 private theorem held_positions (formed : info.formedIn st = true)
     (args : ReturnArgs σ st info v params) :
@@ -103,91 +101,5 @@ theorem retained_agreement (shaped : WindowResultsShaped σ)
   intro k t mem p q placed ws x store w atOutput
   exact ⟨retained_root laws cov rooted rows well formed args one mem placed,
     shapes ws x store w (List.mem_of_getElem? atOutput)⟩
-
-/-- Independent comparison when the input windows themselves differ.
-The evaluator must still succeed at the store, even if the version fails. -/
-theorem partial_agreement (law : WindowComparisonLaw σ related)
-    (selected : σ.rowOp info.callee = some op)
-    (found : windowRows.find? (·.op.spelling == op) = some row)
-    (complete : completeWindows σ op a.store params = true)
-    (laws : StateLaws σ) (cov : CoversUnder σ st a v)
-    (rows : WindowParameters info row.op)
-    (positions : info.ctx.params.zipIdx.filterMap (fun p =>
-      if (σ.referent p.1.2).isSome then some (p.1.1, p.2) else none) = windowRefs row.op)
-    (call : TableInputs σ st info v a.store params)
-    (exactRecord : σ.changesLess info.callee = false)
-    (inputs : ∀ xs ys,
-      PairedOperands σ st v a.store (tableCall st info op).operands params xs ys →
-      related row.op xs ys)
-    (retained : ∀ k t, (k, t) ∈ (tableCall st info op).windows → ∀ p q,
-      t.place v (evalAll σ v st) = some (p, q) →
-      ∀ xs, (tableCall st info op).operands.mapM
-        (TableOperand.operand σ v (evalAll σ v st) st.tyOf) = some xs →
-      ∀ name i, (windowRefs row.op)[k]? = some (name, i) →
-      ∀ old actual out, (xs.map Prod.snd)[i]? = some old →
-      ∀ ws x, σ.rowStored op xs = some (ws, x) → ws[k]? = some out →
-      ownedAt a'.store p = some actual → PartialOutputs old actual out →
-      RetainedReads st a a' t.src.root p old actual out)
-    (result : RootEntry σ.toRelSetting)
-    (ran : rowExecuted σ info.callee params result a.store a'.store = true) :
-    rowAgrees σ st info v a a' params = true := by
-  have shapes : ∀ ws x, storeGives σ op a.store params = some (ws, x) →
-      ∀ w ∈ ws, w.shape.isSome = true := by
-    intro ws x store
-    obtain ⟨xs, _, answer⟩ := Option.bind_eq_some_iff.mp store
-    exact law.shapes op row found xs ws x answer
-  obtain ⟨well, formed, args, initial, one⟩ := call
-  have rooted := CallWriteApart.formed_roots formed
-  have ordered := ordered_operands well formed args initial op
-  have bounds := fun k t (mem : (k, t) ∈ (tableCall st info op).windows) =>
-    retained_bounds rows well formed args initial one mem
-  obtain ⟨us, y, store, _, _, delivered⟩ := window_outputs selected complete ran
-  simp only [rowAgrees, selected, Option.all_some, Bool.and_eq_true]
-  constructor
-  · apply List.all_eq_true.mpr
-    rintro ⟨k, t⟩ mem
-    rw [Bool.not_eq_true']
-    unfold TableCall.lacks
-    cases chosen : t.target.selected v (evalAll σ v st) with
-    | false => rfl
-    | true =>
-      rw [ordered.unique, bounds k t mem chosen]
-      have full : σ.changesLess (tableCall st info op).callee = false := exactRecord
-      rw [full]
-      rfl
-  rw [Option.all_eq_true]
-  rintro ⟨ws, x⟩ gave
-  obtain ⟨xs, left, ver⟩ := Option.bind_eq_some_iff.mp gave
-  obtain ⟨ys, right, machine⟩ := Option.bind_eq_some_iff.mp store
-  have pair := ordered.paired left right
-  obtain ⟨eq, count, _, outputs⟩ :=
-    law.compare op row found xs ys ws us x y ver machine pair.types (inputs xs ys pair)
-  rw [store, Option.any_some, Bool.and_eq_true]
-  refine ⟨decide_eq_true eq, List.all_eq_true.mpr ?_⟩
-  rintro ⟨k, t⟩ mem
-  rw [Option.all_eq_true]
-  rintro ⟨p, q⟩ placed
-  rw [Option.all_eq_true]
-  intro out atOutput
-  have index := pair.position mem placed
-  have root := retained_root laws cov rooted rows well formed args one mem placed
-  obtain ⟨actual, atActual, held⟩ := delivered k p index
-  rw [Bool.and_eq_true, atActual, Option.any_some]
-  refine ⟨decide_eq_true index, ?_⟩
-  rw [Bool.and_eq_true]
-  have inside : k < (windowRefs row.op).length := by
-    rw [← count]
-    exact (List.getElem?_eq_some_iff.mp atOutput).1
-  obtain ⟨name, i, ref⟩ : ∃ name i, (windowRefs row.op)[k]? = some (name, i) :=
-    ⟨(windowRefs row.op)[k].1, (windowRefs row.op)[k].2, List.getElem?_eq_getElem inside⟩
-  rcases outputs k name i ref with same | ⟨old, _, _, first, second, third, partialWrite⟩
-  · cases Option.some.inj (atOutput.symm.trans (same.trans atActual))
-    exact ⟨root.identical a' p (shapes us y store _ (List.mem_of_getElem? atActual)), identical_leads⟩
-  · cases Option.some.inj (second.symm.trans atActual)
-    cases Option.some.inj (third.symm.trans atOutput)
-    have version := pair.version mem placed (name := name) (i := i) (by rw [held_positions formed args, positions]; exact ref)
-    rw [← version, first]
-    exact ⟨partialWrite.window_alike root (retained k t mem p q placed xs left name i ref
-      old _ _ first ws x ver atOutput held partialWrite), partialWrite.leads⟩
 
 end Kernel.DescribeProof.Returns

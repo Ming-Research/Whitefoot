@@ -5,7 +5,7 @@ import all Init.Data.String.Slice
 import all Init.Data.String.Pattern.String
 import all Init.Data.String.Pattern.Basic
 public import Whitefoot.DescribeProof.Returns.ConstructionRanges
-public import Whitefoot.DescribeProof.Returns.PartialAgreement
+public import Whitefoot.DescribeProof.Returns.RetainedAgreement
 public import Whitefoot.Prelude.Supplied
 public import Whitefoot.ReadProgram.StateInputs
 public import Whitefoot.ReadRecords.InstanceNamesProof

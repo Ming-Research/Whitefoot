@@ -661,19 +661,6 @@ theorem supply_control {tc : TypeCells Ty} {inputs : Inputs} {fn : Fn Ty RelClau
   · exact (stays.first a).exec ran
   · exact ((stays.after row after a).exec ran).imp_left fun h => ⟨h.1, by rw [after]; rfl⟩
 
-/-- On both the entry and the resume row of the selected instance,
-control effects use private bindings until the result is delivered. -/
-theorem linked_control {inv : Inventory} {inputs : Inputs} {start : P} {apps : List Application}
-    {source : List (Definition (CallPoint P)) → P → ActId → Row (CallPoint P)} {code : LinkedCode P}
-    (linked : LinkedCode.ofInstances inv inputs start apps source = some code)
-    {i : Nat} {d : Definition (CallPoint P)} (found : code.definitions[i]? = some d)
-    {a : ActId} {row : ActId → Row (CallPoint P)} (which : row = d.first ∨ d.after = some row)
-    {reach : StrandReach} {s t : Store} {events : List RowEvent} {ctl : Control (CallPoint P)}
-    (ran : execRow reach (row a) s [] = .ok t events ctl) :
-    PrivateControl a (.resume i) ctl ∨ ∃ v, ctl = .ret [v] := by
-  obtain ⟨_, _, _, _, _, built, rfl⟩ := linkedDefinition linked found
-  exact (supply_control built which ran).imp_left And.left
-
 theorem linkedEntriesConfined : LinkedEntriesConfined := by
   intro P inv inputs start apps source code src val linked
   have stays := linked_stays linked

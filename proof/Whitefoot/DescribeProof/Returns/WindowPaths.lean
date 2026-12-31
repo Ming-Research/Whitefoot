@@ -1,7 +1,6 @@
 module
 
 public import Whitefoot.DescribeProof.Returns.WindowLevels
-public import Whitefoot.StateProof.Header.WindowPlaces
 
 /-! # Paths below each window delivered by a table row -/
 
@@ -9,8 +8,6 @@ public import Whitefoot.StateProof.Header.WindowPlaces
 
 
 namespace Kernel.DescribeProof.Returns
-
-open StateProof.NamedPlaces
 
 variable {σ : StateSetting} {st : State σ} {v : SValuation} {a : ArrivalAt σ}
   {root : String} {p : Place} {old actual out : Owned}
@@ -66,23 +63,9 @@ theorem PartialOutputs.levels {s : Path} (outputs : PartialOutputs old actual ou
     (List.take_append_drop i s).symm.trans (congrArg (s.take i ++ ·) (List.drop_eq_getElem_cons lt))
   exact (outputs.level before after cut).imp LevelFrom.equal LevelFrom.equal
 
-private theorem head_of_level {x y : Option Owned} {s : Path} {i : Nat}
-    (eq : windowLevel x s i = windowLevel y s i) :
-    (x.bind (·.at? (s.take i))).map (fun w => (w.tag?, w.partCount)) =
-      (y.bind (·.at? (s.take i))).map (fun w => (w.tag?, w.partCount)) := by
-  have project : ∀ w, (windowLevel w s i).map (fun t => (t.1, t.2.1)) =
-      (w.bind (·.at? (s.take i))).map (fun u => (u.tag?, u.partCount)) := by
-    intro w
-    unfold windowLevel
-    cases w.bind (·.at? (s.take i)) <;> rfl
-  rw [← project x, ← project y, eq]
-
-/-- The comparison holds on every suffix, so filtering for surviving
-references does not require a hypothesis on the history. -/
-private theorem leads_of_paths {x y z : Option Owned}
-    (paths : ∀ s, Stands x s → Stands y s → Stands z s ∧
-      ∀ i, i < s.length → windowLevel z s i = windowLevel x s i ∨ windowLevel z s i = windowLevel y s i) :
-    leadsBelow σ st v a root p x y z = true := by
+/-- A window compared with itself leads to the same places, whatever the
+version had there. It needs no hypothesis on the history. -/
+theorem identical_leads {x y : Option Owned} : leadsBelow σ st v a root p x y y = true := by
   unfold leadsBelow
   apply List.all_eq_true.mpr
   rintro ⟨r, ver⟩ _
@@ -96,22 +79,9 @@ private theorem leads_of_paths {x y z : Option Owned}
   · rw [both, Bool.not_true, Bool.or_false]
     apply Bool.or_eq_true_iff.mpr
     right
-    obtain ⟨first, last⟩ := Bool.and_eq_true_iff.mp both
-    obtain ⟨above, levels⟩ := paths s (aggregates_stand.mp first) (aggregates_stand.mp last)
-    refine Bool.and_eq_true_iff.mpr ⟨aggregates_stand.mpr above, List.all_eq_true.mpr ?_⟩
-    intro i hi
-    exact Bool.or_eq_true_iff.mpr ((levels i (List.mem_range.mp hi)).imp
-      (fun eq => beq_iff_eq.mpr (head_of_level eq)) (fun eq => beq_iff_eq.mpr (head_of_level eq)))
+    exact Bool.and_eq_true_iff.mpr ⟨(Bool.and_eq_true_iff.mp both).2, List.all_eq_true.mpr fun _ _ =>
+      Bool.or_eq_true_iff.mpr (.inr (beq_iff_eq.mpr rfl))⟩
   · rw [Bool.eq_false_iff.mpr both]
     simp
-
-theorem identical_leads {x : Option Owned} :
-    leadsBelow σ st v a root p x (some actual) (some actual) = true :=
-  leads_of_paths fun _ _ after => ⟨after, fun _ _ => .inr rfl⟩
-
-theorem PartialOutputs.leads (outputs : PartialOutputs old actual out) :
-    leadsBelow σ st v a root p (some old) (some actual) (some out) = true :=
-  leads_of_paths fun s before after =>
-    ⟨outputs.above (path := s) before after, outputs.levels (s := s) before after⟩
 
 end Kernel.DescribeProof.Returns
