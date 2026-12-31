@@ -50,12 +50,11 @@ def rangeLength : SourceProgram := Declarations.extra "fn count(a: &[u8]) -> r: 
 
 -- The two chapters read one entry of it, which ends at the length.
 #guard Review2428.faults rangeLength == []
-#guard testRead rangeLength fun r =>
-  ((r.calls.points.bodies.parts.lookup "count").join).any fun b =>
+#guard testRead rangeLength fun r => (boundaries r).any fun (d, c) => (readFn d).params == ["a"] &&
+  ((r.calls.points.bodies.parts.lookup (readFn d).name).join).any fun b =>
+    letI : DecidableEq Ty := Ty.decEq
     b.body.row.map (·.path) == [{ param := "a", steps := [.measure Layout.len] }] &&
-      (boundaryOf r.calls.functions "count").any fun d =>
-        letI : DecidableEq Ty := Ty.decEq
-        (r.calls.nodeStates "count" 0).sameRow d.row b.body.row
+      (r.calls.nodeStates (readFn d).name 0).sameRow c.row b.body.row
 
 /-- A function of this boundary with no source body, as a host call names it. -/
 def hostOf (r : Parallel) (d : Tree) (b : Boundary Ty RelClause) : CallTarget :=

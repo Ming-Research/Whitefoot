@@ -55,17 +55,19 @@ def acts (p : SourceProgram) : Option (List (Bool × Bool)) :=
           return ((r.code.siteAt pt).isSome, writesListed node.evs
             (writtenPaths r.calls.functions r.calls.nodeStates (views r) i j) (← s) acts)
 
-def callWrites (p : SourceProgram) : Option (List (Bool × Bool)) :=
+def calledWrites (p : SourceProgram) : Option (List (Bool × Bool)) :=
   (readParallel (Review2428.choose p) p).toOption.map fun (r : Parallel) =>
     (r.symbolic.calls ObligationProblem.derives).flatMap fun (p, s, info) =>
-      if p.fn != "both" then [] else (pointsAt r p).filterMap fun (pt, i, j) => do
+      (pointsAt r p).filterMap fun (pt, i, j) => do
+        let s ← s
+        guard !(Kernel.callWrites r.input.chapterSetting info s.canon).isEmpty
         return ((r.code.siteAt pt).isSome,
-          info.writesListed (← s) (contributedPaths r.calls.functions r.calls.nodeStates (views r) i j))
+          info.writesListed s (contributedPaths r.calls.functions r.calls.nodeStates (views r) i j))
 
 #guard Review2428.faults fill == []
 #guard Review2428.faults calls == []
 
 #eval acts fill
-#eval callWrites calls
+#eval calledWrites calls
 
 end Kernel.ReadProgram.Fixtures.LaunchedWrites
