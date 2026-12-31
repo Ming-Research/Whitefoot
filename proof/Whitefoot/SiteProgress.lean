@@ -74,7 +74,7 @@ theorem listed (final : Bounded after) (r : Ends tc act R) (sound : x.Sound tc p
       · rename_i e no pre args a eq; exact (no e.1 a (by rw [← eq])).elim
       · exact r.stop ok
     · have h := ok
-      change Check (Walk.expr x tc prm src _ _ _ >>= fun _ => pure ()) s after at h
+      change Check (Walk.expr x tc prm src _ _ _ _ >>= fun _ => pure ()) s after at h
       rw [bind] at h
       apply (expr r.toRules sound law Knows.start _ _ _).use h
       intro _ _ _ _ _

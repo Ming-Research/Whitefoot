@@ -121,12 +121,12 @@ theorem expr (r : Rules tc act R) (sound : x.Sound tc prm src) (law : RowTypeTab
       (fun _ k => withExpr prm src act scope fuel e k) := by
   have many := atoms r sound law here scope fuel
   simp only [Walk.expr, withExpr]
-  split
+  split <;> try simp only [*]
   · apply (many _).bind; intro _ _ h; exact operate r sound _ _ h
   · exact (operands r sound law scope fuel).1 _ _ here _
   · apply (many _).bind; intro _ _ h; exact operate r sound _ _ h
   · rename_i ck _
-    split
+    split <;> try simp only [*]
     · apply (many _).bind; intro _ _ h; exact operate r sound _ _ h
     · rename_i tag fields resolved
       apply (many _).bind
@@ -134,7 +134,7 @@ theorem expr (r : Rules tc act R) (sound : x.Sound tc prm src) (law : RowTypeTab
       obtain ⟨missing,ordered⟩ := h.fields ((callArgs ck).map (·.1)) fields
       unfold parts at missing ordered
       rw [missing]
-      split
+      split <;> try simp only [*]
       · exact Gives.stop r _ _
       · split
         · rename_i ts ty

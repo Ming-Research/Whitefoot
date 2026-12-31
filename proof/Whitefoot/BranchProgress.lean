@@ -140,7 +140,6 @@ theorem targetUpdate (r : Ends tc act R) (sound : x.Sound tc prm src) (law : Row
     intro _ _ yes _ rest
     exact enter r (.cons (by assumption) rest) yes
 
-omit [DecidableEq T] in
 theorem wordRow (r : Ends tc act R) (sound : x.Sound tc prm src)
     {why : String} (h : Check (Walk.word tc why) s after) (owner : stuckOwner why = some .typing)
     {p} {k : Held → Row SourcePt} (cont : ∀ t, after () t → ∀ z, Holds R Any t (k (.owned (.int 64 false z)))) :

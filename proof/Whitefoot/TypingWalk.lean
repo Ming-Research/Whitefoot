@@ -238,6 +238,31 @@ structure WalkState (T : Type) where
 
 abbrev Walk (T α : Type) := ExceptT TypeWalkEnd (StateM (WalkState T)) α
 
+/-- An evaluation whose value `f` changes as it is handed on. -/
+def Row.handing (f : Held → Held) : Row Held → Row Held
+  | .read p k => .read p fun h => handing f (k h)
+  | .consume p k mark => .consume p (fun h => handing f (k h)) mark
+  | .write p v n => .write p v (handing f n)
+  | .finish (.goto h) => .finish (.goto (f h))
+  | row => row
+
+/-- A key of a row that `caller` evaluates, at a point another activation is
+at: the call row of a member (`memberCallRow`). -/
+def KeySite.runBy (caller : ActId) (site : KeySite) : KeySite :=
+  { site with evaluate := fun _ => site.evaluate caller }
+
+/-- A key of a statement member's row. The row reads each of its bytes in the
+activation that byte's name belongs to (`MemberAt.row`). -/
+def KeySite.inMember (w : MemberAt) (site : KeySite) : KeySite :=
+  { site with evaluate := fun act => (site.evaluate act).handing (w.held act) }
+
+def WalkState.moved {T : Type} (f : KeySite → KeySite) (s : WalkState T) : WalkState T :=
+  { s with sites := s.sites.map f }
+
+/-- The walk of a whole row, each of whose keys `f` moves. -/
+def Walk.moved {T α : Type} (f : KeySite → KeySite) (w : Walk T α) : Walk T α :=
+  ExceptT.mk fun s => (((ExceptT.run w).run s).1, ((ExceptT.run w).run s).2.moved f)
+
 /-- The ordinary typing projection, independent of all runtime widths. -/
 def Walk.run {T α : Type} (w : Walk T α) (tape : Tape T) : Except TypeWalkEnd (α × Tape T) :=
   let (result, st) := (ExceptT.run w).run { rest := tape }
@@ -1054,27 +1079,28 @@ def plainWalk (code : SiteCode) (pt : SourcePt) (act : ActId) : Walk T Unit :=
     else sourceWalk x tc code.base.params code.base.source pt act
 
 /-- The walk of the row at a point of a source's code (`SiteCode.rowAt`). A
-member runs the statement in another activation (`MemberAt.row`). Its marks
+member runs the statement in another activation (`MemberAt.row`), and a
+member that is a call evaluates its arguments in its caller's. Its marks
 displace no value (`SiteCode.marking`), and a member's return reads nothing. -/
 def codeWalk (code : SiteCode) (pt : SourcePt) (act : ActId) : Walk T Unit :=
   match code.siteAt pt, pt.caller with
   | some s, _ => siteWalk code.base.source s pt
   | none, none => plainWalk x tc code pt act
-  | none, some (.call _) =>
+  | none, some (.call caller) =>
     if code.inRun pt.fn pt.pos then
       if pt.returnsMember then pure ()
-      else if pt.phase == 0 then memberWalk x tc code.base.params code.base.source pt
+      else if pt.phase == 0 then (memberWalk x tc code.base.params code.base.source pt).moved (.runBy caller)
       else sourceWalk x tc code.base.params code.base.source pt act
     else sourceWalk x tc code.base.params code.base.source pt act
   | none, some (.member w) =>
     if code.hasMember w then
-      if pt.phase == memberReturnPhase then pure () else plainWalk x tc code.marking { pt with caller := none } act
+      if pt.phase == memberReturnPhase then pure ()
+      else (plainWalk x tc code.marking { pt with caller := none } act).moved (.inMember w)
     else sourceWalk x tc code.base.params code.base.source pt act
   | none, some (.launch _ _ _) => sourceWalk x tc code.base.params code.base.source pt act
 
-/-- The walk of the guard of the atomic statement at a point
-(`atomicHeader`). -/
-def headerWalk (code : SiteCode) (pt : SourcePt) : Walk T Unit :=
+/-- The walk of the guard the source has at a point (`atomicHeader`). -/
+def guardWalk (code : SiteCode) (pt : SourcePt) : Walk T Unit :=
   let prm := code.base.params
   let src := code.base.source
   match (src.fn? pt.fn).bind (fun f => posInfo f pt.pos) with
@@ -1086,6 +1112,13 @@ def headerWalk (code : SiteCode) (pt : SourcePt) : Walk T Unit :=
       let κ ← Walk.expr x tc prm src (bound ++ pi.scope) .start pi.fuel g
       if κ = .value x.truth then pure () else .outside "a guard that is no Bool"
     | none => pure ()
+
+/-- The walk of the guard of the atomic statement at a point of a source's
+code (`SiteCode.headerAt`). -/
+def headerWalk (code : SiteCode) (pt : SourcePt) : Walk T Unit :=
+  match pt.caller with
+  | some (.member w) => (guardWalk x tc code pt).moved (.inMember w)
+  | _ => guardWalk x tc code pt
 
 end
 

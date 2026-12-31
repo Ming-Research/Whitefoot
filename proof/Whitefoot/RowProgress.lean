@@ -303,7 +303,6 @@ theorem Gives.consume (r : Rules tc act R) (p : Place) (mark := false) :
   exact r.consume _ _ _ _ _ _ _ k (by simpa using ne) fun v fit =>
     cont a _ ok v fit _ ⟨used,[v],q,fun _ _ => rfl,rfl⟩
 
-omit [Journal T] in
 theorem skip {s : WalkState T} {post : Unit → WalkState T → Prop} (h : Check Walk.skip s post) :
     ∃ a t, s.rest = a :: t ∧ a ≠ some .keyByte ∧ post () (advance s t) := by
   obtain ⟨rest,off,sites⟩ := s
@@ -432,17 +431,17 @@ theorem Gives.between (r : Rules tc act R) (sound : x.Sound tc prm src)
       cases sub with
       | none => exact Gives.halt r (by decide +kernel)
       | some sub =>
-        refine Gives.bind (rel := fun _ (c : Nat × Nat) => True) (ev := fun P k => if sub.reads then
+        refine Gives.bind (f := fun _ => Pure.pure (Kind.run false)) (rel := fun _ (c : Nat × Nat) => True) (ev := fun P k => if sub.reads then
             .read { q with path := q.path ++ [Layout.head] } fun
               | .owned (.int 64 false a) => .read { q with path := q.path ++ [Layout.cap] } fun
                 | .owned (.int 64 false b) => k (a.toNat, b.toNat)
                 | _ => .outside "a capacity that is no u64"
               | _ => .outside "a head that is no u64"
             else k (0, 0))
-          (j := fun c _ k => k (.range (Place.run q) (slotPlaces sub q c.1 c.2 (offsets i.toNat j.toNat)) deps))
+          (j := fun c _ k => k (Held.range (Place.run q) (slotPlaces sub q c.1 c.2 (offsets i.toNat j.toNat)) deps))
           (Gives.heads r sound sub _ _ (j := fun a b _ k => k (a, b)) fun _ _ _ => Gives.pure trivial) ?_
         intro _ c _
-        refine Gives.pure ⟨rfl, fits _ ?_⟩
+        refine Gives.pure (a := Kind.run false) ⟨rfl, fits _ ?_⟩
         simp [slotPlaces, offsets]
     · rename_i b es deps hb len
       by_cases past : es.length < j.toNat

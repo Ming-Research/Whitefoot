@@ -14,7 +14,7 @@ variable {T : Type} [Journal T] {tc : TypeCells T} {x : SourceTypes T} {prm : Ro
 
 variable [DecidableEq T]
 
-local macro "followEval " final:ident r:ident snd:ident law:ident act:ident ok:ident : tactic =>
+local macro "followEval " final:ident r:ident snd:ident law:ident ok:ident : tactic =>
   `(tactic| (
     unfold Walk.evalThen at $ok:ident
     split <;> simp only [*] at $ok:ident
@@ -81,9 +81,9 @@ theorem statement (final : Bounded after) (r : Ends tc act R) (sound : x.Sound t
   case h_24 => endRow r
   case h_25 => endRow r
   case h_12 | h_20 =>
-    split <;> simp only [*,↓reduceIte] at ok
+    split <;> simp only [*,Bool.false_eq_true,↓reduceIte] at ok
     · split <;> simp only [*] at ok
-      · followEval final r sound law act ok
+      · followEval final r sound law ok
         intro a t good v fit
         apply branch r sound good fit <;> split <;> first | exact r.finish _ _ | exact r.out (by decide +kernel)
       · exact r.stop ok
@@ -101,9 +101,9 @@ theorem statement (final : Bounded after) (r : Ends tc act R) (sound : x.Sound t
       · simp only [*,↓reduceIte] at ok
         exact targetUpdate final r sound law ok
       · exact r.jump
-    split <;> simp only [*,↓reduceIte] at ok
+    split <;> simp only [*,Bool.false_eq_true,↓reduceIte] at ok
     · split <;> simp only [*] at ok
-      · followEval final r sound law act ok
+      · followEval final r sound law ok
         intro a t good v fit
         split <;> simp only [*,bind,Walk.assign] at good
         · refine Gives.use ((operands r.toRules sound law _ _).2.1 _ _ ?_ _) good ?_
@@ -137,7 +137,7 @@ theorem statement (final : Bounded after) (r : Ends tc act R) (sound : x.Sound t
             · exact r.finish _ _
             · simp only [*] at ok
               exact tail final r sound law ok
-        · followEval final r sound law act ok
+        · followEval final r sound law ok
           intro a t good v fit
           unfold Walk.returns at good
           split at good
@@ -162,7 +162,7 @@ theorem statement (final : Bounded after) (r : Ends tc act R) (sound : x.Sound t
           · unfold routeReturn
             endRow r
         · exact absurd (by decide +kernel) ((outside ..).mp good).1
-    · split <;> simp only [*,↓reduceIte] at ok
+    · split <;> simp only [*,Bool.false_eq_true,↓reduceIte] at ok
       · rw [bind] at ok
         apply takeList (by boundPost) r _ ok
         · intro t good vs len
@@ -228,7 +228,7 @@ theorem statement (final : Bounded after) (r : Ends tc act R) (sound : x.Sound t
         · exact r.put (r.finish _ _)
         · exact r.skipped h fun _ _ _ => r.put (r.put (r.finish _ _))
   case h_21 =>
-    split <;> simp only [*,↓reduceIte] at ok
+    split <;> simp only [*,Bool.false_eq_true,↓reduceIte] at ok
     · split <;> simp only [*] at ok
       · unfold Walk.matchOn at ok
         split <;> simp only [*] at ok
@@ -251,7 +251,7 @@ theorem statement (final : Bounded after) (r : Ends tc act R) (sound : x.Sound t
             · exact r.out (select (by assumption))
             · apply r.writes
               split <;> first | exact r.finish _ _ | exact r.out (by decide +kernel)
-        · followEval final r sound law act ok
+        · followEval final r sound law ok
           intro _ _ good _ fit
           obtain ⟨w,rfl⟩ := dispatch good fit
           simp only
@@ -373,10 +373,10 @@ theorem statement (final : Bounded after) (r : Ends tc act R) (sound : x.Sound t
             · grind
           · exact absurd (by decide +kernel) ((outside ..).mp h).1
     · simp only [*] at ok
-      split <;> simp only [*,↓reduceIte] at ok
+      split <;> simp only [*,Bool.false_eq_true,↓reduceIte] at ok
       · split <;> simp only [*] at ok
         · split <;> simp only [*,Bool.false_eq_true,↓reduceIte] at ok
-          · followEval final r sound law act ok
+          · followEval final r sound law ok
             intro _ _ good _ fit
             apply branch r sound good fit <;> split <;> first | exact r.finish _ _ | exact r.out (by decide +kernel)
           · unfold Walk.matchOn at ok
@@ -400,7 +400,7 @@ theorem statement (final : Bounded after) (r : Ends tc act R) (sound : x.Sound t
                 · exact r.out (select (by assumption))
                 · apply r.writes
                   split <;> first | exact r.finish _ _ | exact r.out (by decide +kernel)
-            · followEval final r sound law act ok
+            · followEval final r sound law ok
               intro _ _ good _ fit
               obtain ⟨w,rfl⟩ := dispatch good fit
               simp only
@@ -463,9 +463,9 @@ theorem statement (final : Bounded after) (r : Ends tc act R) (sound : x.Sound t
               intro _ _ _ _ _
               exact r.put r.jump
         · exact r.out (by decide +kernel)
-      · split <;> simp only [*,↓reduceIte] at ok
+      · split <;> simp only [*,Bool.false_eq_true,↓reduceIte] at ok
         · split <;> simp only [*] at ok
-          · followEval final r sound law act ok
+          · followEval final r sound law ok
             intro _ _ good _ _
             apply r.propagate sound
             · intro _; endRow r

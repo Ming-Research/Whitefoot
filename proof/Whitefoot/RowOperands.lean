@@ -153,8 +153,8 @@ theorem operands (r : Rules tc act R) (sound : x.Sound tc prm src) (law : RowTyp
     refine ⟨?_,?_,?_,?_,?_,?_⟩
     · intro Q before here n
       simp only [Walk.atom, withAtom]
-      split
-      · split
+      split <;> try simp only [*]
+      · split <;> try simp only [*]
         · exact Gives.literal
         · exact Gives.stop r _ _
       · rename_i p _
@@ -164,17 +164,18 @@ theorem operands (r : Rules tc act R) (sound : x.Sound tc prm src) (law : RowTyp
         | some b => exact runOf _ _ here b
         | none =>
           simp only
-          split
+          split <;> try simp only [*]
           · rename_i m set _
             exact (place _ _ here m).bind fun _ q _ =>
               (place _ _ (by exact Knows.drop (here.and fun _ ran => ran)) set).bind fun _ s _ => entries r sound law q s
-          · split
-            · split
+          · split <;> try simp only [*]
+            · split <;> try simp only [*]
               · rename_i holder _
                 exact (place _ _ here holder).bind fun _ q _ => selected r q.place
-                  (fun p keys _ k => k (.ref p keys)) (fun _ _ _ => Gives.pure trivial)
+                  (rel := Admits tc) (w := pure Kind.ref)
+                  (fun p keys _ k => k (Held.ref p keys)) (fun _ _ _ => Gives.pure trivial)
               · exact Gives.stop r _ _
-            · split
+            · split <;> try simp only [*]
               · rename_i d _
                 apply (place _ _ here d.base).bind
                 intro _ q _
@@ -197,24 +198,24 @@ theorem operands (r : Rules tc act R) (sound : x.Sound tc prm src) (law : RowTyp
                       simp [inRange] at ok
                       simp [selectorWord,ok])
               · exact (place _ _ here p).bind fun _ q _ => Gives.pure trivial
-      · split
+      · split <;> try simp only [*]
         · rename_i b n _
           apply (place _ _ here b).bind
           intro _ q _
           unfold Walk.wordOf
-          split
+          split <;> try simp only [*]
           · rename_i ok; exact Gives.pure ok
           · exact Gives.fault
         · rename_i b path _
           exact (place _ _ here b).bind fun _ q _ => Gives.read r (q.below path).place
-        · split
+        · split <;> try simp only [*]
           · rename_i b _
             exact (runOf _ _ here b).bind fun _ _ fit => Gives.count r fit
-          · split
+          · split <;> try simp only [*]
             · rename_i holder _
               exact (place _ _ here holder).bind fun _ q _ => (Gives.read r q.place).bind fun _ _ fit => Gives.count r fit
             · exact Gives.stop r _ _
-        · split
+        · split <;> try simp only [*]
           · rename_i holder _
             exact (place _ _ here holder).bind fun _ q _ => selected r q.place
               (fun p _ _ => Row.read p) fun _ p _ => Gives.read r p
@@ -223,8 +224,8 @@ theorem operands (r : Rules tc act R) (sound : x.Sound tc prm src) (law : RowTyp
       · exact Gives.stop r _ _
     · intro Q before here n
       simp only [Walk.place, withPlace]
-      split
-      · split
+      split <;> try simp only [*]
+      · split <;> try simp only [*]
         · exact steps _ _ _ (by exact here.pass fun _ => rfl) _
         · exact Gives.stop r _ _
       · exact Gives.stop r _ _
@@ -233,11 +234,11 @@ theorem operands (r : Rules tc act R) (sound : x.Sound tc prm src) (law : RowTyp
       | nil => simp only [Walk.steps, withSteps]; exact Gives.pure trivial
       | cons s ss =>
         simp only [Walk.steps, withSteps]
-        split
-        · split
+        split <;> try simp only [*]
+        · split <;> try simp only [*]
           · exact steps _ _ _ (by exact here.pass fun _ => rfl) _
           · exact Gives.stop r _ _
-        · split
+        · split <;> try simp only [*]
           · exact steps _ _ _ (by exact here.pass fun _ => rfl) _
           · exact Gives.stop r _ _
         · apply (Gives.read r p.place).bind
@@ -251,14 +252,14 @@ theorem operands (r : Rules tc act R) (sound : x.Sound tc prm src) (law : RowTyp
             | nil => exact Gives.stop r _ _
             | cons s ss =>
               simp only
-              split
+              split <;> try simp only [*]
               · exact range _ _ _ (by exact here.and fun _ ran => ran) _ (by constructor <;> assumption) _ _
               · exact elem _ _ _ (by exact here.and fun _ ran => ran) _
           · exact Gives.fault
         · rename_i a more _ _ _
-          split
+          split <;> try simp only [*]
           · exact range _ _ _ (by exact here.pass fun _ => rfl) .ref trivial s ss
-          · split
+          · split <;> try simp only [*]
             · apply (atom _ _ here.drop a).bind
               intro b v fit
               split
@@ -292,11 +293,14 @@ theorem operands (r : Rules tc act R) (sound : x.Sound tc prm src) (law : RowTyp
                   | range base ps ds =>
                     simp only
                     refine Gives.bind (Gives.key r (base := base) (ds := ds) ?_) fun _ key _ =>
-                      steps _ _ { p with place := p.place.entry key } (by exact here.and₂ fun _ _ one two k ys =>
-                        (one (fun h => match h with
-                          | .range _ ps _ => Row.readKeyBytes ps fun key => k { p with place := p.place.entry key }
-                          | _ => .outside "a map subscript needs a map and a byte range") _).trans
-                            (two (fun key => k { p with place := p.place.entry key }) ys)) ss
+                      steps _ _ { p with place := p.place.entry key } ?_ ss
+                    rotate_left
+                    · refine here.and₂ ?_
+                      intro _ _ one two k ys
+                      exact (one (fun h => match h with
+                        | .range _ ps _ => Row.readKeyBytes ps fun key => k { p with place := p.place.entry key }
+                        | _ => .outside "a map subscript needs a map and a byte range") _).trans
+                          (two (fun key => k { p with place := p.place.entry key }) ys)
                     · rintro _ ⟨used, taken, q, ran, rfl⟩
                       have back := ran (fun h => .finish (.goto h)) []
                       rw [List.append_nil] at back
@@ -330,7 +334,7 @@ theorem operands (r : Rules tc act R) (sound : x.Sound tc prm src) (law : RowTyp
           fun κ v fit => run _ _ κ v (by exact Knows.and (here.and fun _ ran => ran) fun _ ran => ran) fit
     · intro Q before v here a fit s ss
       simp only [Walk.rangeStep, withRangeStep]
-      split
+      split <;> try simp only [*]
       · rename_i l u _
         exact (atom _ _ here.drop l).bind fun _ _ hl =>
           (atom _ _ (by exact Knows.drop (here.and fun _ ran => ran)) u).bind fun _ _ hu =>
@@ -344,11 +348,11 @@ theorem operands (r : Rules tc act R) (sound : x.Sound tc prm src) (law : RowTyp
       | nil => simp only [Walk.element, withElement]; exact Gives.stop r _ _
       | cons s ss =>
         simp only [Walk.element, withElement]
-        split
+        split <;> try simp only [*]
         · rename_i a tail _
-          split
+          split <;> try simp only [*]
           · exact Gives.stop r _ _
-          split
+          split <;> try simp only [*]
           · exact Gives.stop r _ _
           apply (atom _ _ here.drop a).bind
           intro b i fit
