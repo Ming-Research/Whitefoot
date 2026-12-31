@@ -173,7 +173,7 @@ def published (pub : Bool) (signature : String) : String :=
 /-- Programs with the rule and condition that refuse each, none where it is accepted. -/
 def misjudged (cases : List (String × String × Option (String × Option String))) : List String :=
   cases.filterMap fun (what, text, expected) =>
-    let right := match expected with
+    let right : Bool := match expected with
       | none => Forms.accepted text
       | some r => Forms.refusal text == some r
     if right then none else some s!"{what}: accepted {Forms.accepted text}, refused by {Forms.refusal text}, not {expected}"
@@ -213,9 +213,9 @@ def atomics (params body : String) : String := s!"fn f({params}) -> result: unit
 /-- The rule alone: OP-5 has no numbered condition. -/
 def misruled (cases : List (String × String × Option String)) : List String :=
   cases.filterMap fun (what, text, expected) =>
-    let right := match expected with
+    let right : Bool := match expected with
       | none => Forms.accepted text
-      | some r => (Forms.refusal text).map (·.1) == some r
+      | some r => (Forms.refusal text).any fun x => x.1 == r
     if right then none else some s!"{what}: accepted {Forms.accepted text}, refused by {Forms.refusal text}, not {expected}"
 
 -- [OP-5] judges "each further conditional link", statement and value alike
