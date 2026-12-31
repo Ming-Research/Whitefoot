@@ -1,4 +1,6 @@
-import Whitefoot.Modules.View
+module
+
+public import Whitefoot.Modules.View
 
 /-!
 # Types and declarations (part L3)
@@ -23,6 +25,9 @@ appendix B's records (PRE-2, part L6) state them, and those parts mark them.
 number of const parameters against its declaration line in the appendices
 (`Theorems.lean`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

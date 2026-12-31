@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Expressions.Exchange
-import Whitefoot.DescribeProof.Complete
+module
+
+public import Whitefoot.DescribeProof.Expressions.Exchange
+public import Whitefoot.DescribeProof.Complete
 
 /-!
 # The records of both writes of an exchange [OP-11]
@@ -9,9 +11,12 @@ its own saved values. They agree on the records of both writes and on
 every reference the arrival holds after either write.
 -/
 
+@[expose] public section
+
+
 namespace Kernel.DescribeProof
 
-private def SameReferences (row arrival : Store) : Prop :=
+def SameReferences (row arrival : Store) : Prop :=
   ∀ r x, arrival.root? r = some x → x.targets.isNone = false → row.root? r = some x
 
 private theorem alike_records {x y : Held} (alike : Alike False x y) (p : Place) :
@@ -25,7 +30,7 @@ private theorem alike_records {x y : Held} (alike : Alike False x y) (p : Place)
     | ref | range => exact (same (alike.whole rfl)).elim
     | owned w => cases p with | mk root path => cases path <;> rfl
 
-private theorem SameReferences.put {s t s' t' : Store} {x y : Held} {p : Place}
+theorem SameReferences.put {s t s' t' : Store} {x y : Held} {p : Place}
     (kept : SameReferences s t) (alike : Alike False x y)
     (row : s.put p (some y) = some s') (arrival : t.put p (some x) = some t') :
     SameReferences s' t' := by

@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.KnownReferents.Syntax
+module
+
+public import Whitefoot.DescribeProof.KnownReferents.Syntax
 
 /-!
 # The first row of a move of a part (part L8, #2193)
@@ -7,6 +9,9 @@ A move ends a root only when its path starts there and takes no referent
 step. The row's other new versions are those of the temporary bindings
 that hold its operand values. Their names begin with `#`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.KnownReferents
 

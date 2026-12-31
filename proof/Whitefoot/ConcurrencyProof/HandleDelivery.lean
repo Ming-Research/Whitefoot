@@ -1,8 +1,13 @@
-import Whitefoot.ConcurrencyProof.HandleRows
-import Whitefoot.ConcurrencyProof.ChildQueue
-import Whitefoot.OwnProofs.HostCalls
+module
+
+public import Whitefoot.ConcurrencyProof.HandleRows
+public import Whitefoot.ConcurrencyProof.ChildQueue
+public import Whitefoot.OwnProofs.HostCalls
 
 /-! # A delayed delivery uses the inputs of the original call -/
+
+@[expose] public section
+
 
 namespace Kernel.HandleRows
 

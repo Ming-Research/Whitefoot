@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Expressions.EdgeTypes
-import Whitefoot.DescribeProof.Expressions.PlaceSteps
-import Whitefoot.DescribeProof.Expressions.RunsFormed
+module
+
+public import Whitefoot.DescribeProof.Expressions.EdgeTypes
+public import Whitefoot.DescribeProof.Expressions.PlaceSteps
+public import Whitefoot.DescribeProof.Expressions.RunsFormed
 
 /-!
 # The steps of a walked place, from the type of its root (part L8, #2200)
@@ -15,6 +17,9 @@ are the source's own words, and a subscript's step differs from the source's in 
 in its brackets (`TakesPart.written`). The rows look a subscript's cell up by the step
 itself, and the reading gives both steps one cell (`PlacesRead.heldCells`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

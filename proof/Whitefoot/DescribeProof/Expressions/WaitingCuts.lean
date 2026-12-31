@@ -1,12 +1,14 @@
-import Whitefoot.DescribeProof.Others.Holds
-import Whitefoot.DescribeProof.Forms.Waiting
-import Whitefoot.DescribeProof.PointEdges
-import Whitefoot.DescribeProof.Expressions.GuardPositions
-import Whitefoot.DescribeProof.Forms.Opening
-import Whitefoot.DescribeProof.Forms.Taken
-import Whitefoot.DescribeProof.InPlaceCalls
-import Whitefoot.DescribeProof.RootTypes.Proved
-import Whitefoot.DescribeProof.Transfers
+module
+
+public import Whitefoot.DescribeProof.Others.Holds
+public import Whitefoot.DescribeProof.Forms.Waiting
+public import Whitefoot.DescribeProof.PointEdges
+public import Whitefoot.DescribeProof.Expressions.GuardPositions
+public import Whitefoot.DescribeProof.Forms.Opening
+public import Whitefoot.DescribeProof.Forms.Taken
+public import Whitefoot.DescribeProof.InPlaceCalls
+public import Whitefoot.DescribeProof.RootTypes.Proved
+public import Whitefoot.DescribeProof.Transfers
 
 /-!
 # The origin of a symbolic cut at an atomic entry
@@ -14,6 +16,9 @@ import Whitefoot.DescribeProof.Transfers
 Even if the same acts occur later on the edge, the edge starts at the
 waiting frame's reading. No call continuation starts there.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.WaitingCuts
 

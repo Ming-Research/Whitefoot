@@ -1,9 +1,14 @@
-import Whitefoot.ThirdCaseState
-import Whitefoot.Prelude.LinkedPoints
-import Whitefoot.Safety
+module
+
+public import Whitefoot.ThirdCaseState
+public import Whitefoot.Prelude.LinkedPoints
+public import Whitefoot.Safety
 
 /-! The heap case's execution goals. Only symbolic arrivals forget the
 distinction between a supplied point and a reserved source point. -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace HeapCase

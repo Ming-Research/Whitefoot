@@ -1,4 +1,6 @@
-import Whitefoot.StateSourceEdges
+module
+
+public import Whitefoot.StateSourceEdges
 
 /-!
 # Where a walk arrives
@@ -8,6 +10,9 @@ loop the walk passes is a function of the point it arrives at (`entryLoop`).
 So two transfers that pass different loops' headers, or one a header and one
 none, arrive at different points.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Formed
 

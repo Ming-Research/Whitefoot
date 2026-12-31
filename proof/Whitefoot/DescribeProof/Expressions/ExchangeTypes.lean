@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Expressions.Exchange
+module
+
+public import Whitefoot.DescribeProof.Expressions.Exchange
 
 /-!
 # The type of a saved operand at the opposite write [OP-11]
@@ -7,6 +9,9 @@ A parameter's referent has a root of its own. A read can use that root,
 but the write still goes through the reference. Compare both with the
 type of the same source path, even after a write has changed the version.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.RootTypes
 

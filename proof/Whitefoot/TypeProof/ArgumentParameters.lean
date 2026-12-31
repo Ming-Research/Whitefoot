@@ -1,13 +1,18 @@
-import Whitefoot.TypeProof.ArgumentReaders
-import Whitefoot.TypeProof.ArgumentRoots
-import Whitefoot.TypeProof.ConstApplications
-import Whitefoot.TypeProof.ModuleInputCompose
-import Whitefoot.TypeProof.ModuleVerdicts
+module
+
+public import Whitefoot.TypeProof.ArgumentReaders
+public import Whitefoot.TypeProof.ArgumentRoots
+public import Whitefoot.TypeProof.ConstApplications
+public import Whitefoot.TypeProof.ModuleInputCompose
+public import Whitefoot.TypeProof.ModuleVerdicts
 
 /-! # Children hidden by an atomic type-name expansion
 
 The positive elaboration guard concerns the parent. Obtain the children
 from the checks at their own positions before using FN-2 at the parent. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ArgumentExpansion
 

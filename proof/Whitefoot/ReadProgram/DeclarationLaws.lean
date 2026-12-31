@@ -1,7 +1,12 @@
-import Whitefoot.ReadProgram.ParallelLaws
-import Whitefoot.ReadProgram.ComponentsProof
-import Whitefoot.ReadProgram.Unread
-import Whitefoot.StateRowsProof
+module
+
+public import Whitefoot.ReadProgram.ParallelLaws
+public import Whitefoot.ReadProgram.ComponentsProof
+public import Whitefoot.ReadProgram.Unread
+public import Whitefoot.StateRowsProof
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram.Declarations
 

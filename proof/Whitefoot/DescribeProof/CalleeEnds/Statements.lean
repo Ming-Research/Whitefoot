@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.CalleeEnds.Propagation
+module
+
+public import Whitefoot.DescribeProof.CalleeEnds.Propagation
 
 /-!
 # All phases of a statement with an exit (part L8, #2189)
@@ -7,6 +9,9 @@ A phase used to leave a test can only resume between statements.
 In particular its destination at phase 1 would be a loop, never
 the return that forwards a result.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CalleeEnds
 

@@ -1,12 +1,17 @@
-import Whitefoot.DescribeProof.Expressions.ExchangeRecords
-import Whitefoot.DescribeProof.Expressions.ExchangePaths
-import Whitefoot.DescribeProof.Expressions.OwnNames
-import Whitefoot.DescribeProof.Expressions.PartReads
-import Whitefoot.DescribeProof.OwnWriteTyped
+module
+
+public import Whitefoot.DescribeProof.Expressions.ExchangeRecords
+public import Whitefoot.DescribeProof.Expressions.ExchangePaths
+public import Whitefoot.DescribeProof.Expressions.OwnNames
+public import Whitefoot.DescribeProof.Expressions.PartReads
+public import Whitefoot.DescribeProof.OwnWriteTyped
 
 /-!
 # Writing the two saved values and returning unit [OP-11]
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

@@ -1,9 +1,11 @@
-import Whitefoot.DescribeProof.Expressions.LaterReads
-import Whitefoot.DescribeProof.ReferentVersions.Carry
-import Whitefoot.DescribeProof.Expressions.PlaceReads
-import Whitefoot.DescribeProof.Expressions.ExchangeLocated
-import Whitefoot.DescribeProof.Expressions.PlaceCuts
-import Whitefoot.DescribeProof.Expressions.ReadsFound
+module
+
+public import Whitefoot.DescribeProof.Expressions.LaterReads
+public import Whitefoot.DescribeProof.ReferentVersions.Carry
+public import Whitefoot.DescribeProof.Expressions.PlaceReads
+public import Whitefoot.DescribeProof.Expressions.ExchangeLocated
+public import Whitefoot.DescribeProof.Expressions.PlaceCuts
+public import Whitefoot.DescribeProof.Expressions.ReadsFound
 
 /-!
 # The first operand across a consumption in the second [OP-11]
@@ -11,6 +13,9 @@ import Whitefoot.DescribeProof.Expressions.ReadsFound
 A subscript may take a binding. The first read witnesses that its own
 root survived, and the evaluated subscripts keep their names and values.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.EntryArrivals
-import Whitefoot.DescribeProof.KnownReferents.Proved
-import Whitefoot.DescribeProof.ReferentVersions.Acts
+module
+
+public import Whitefoot.DescribeProof.EntryArrivals
+public import Whitefoot.DescribeProof.KnownReferents.Proved
+public import Whitefoot.DescribeProof.ReferentVersions.Acts
 
 /-!
 # The writes a function's acts name (#2199)
@@ -11,6 +13,9 @@ direct write reaches no parameter's referent in the state it is made in
 (`write_beside`). A write through a reference has the rest from
 `ThroughWritesFilled`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

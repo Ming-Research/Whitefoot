@@ -1,10 +1,15 @@
-import Whitefoot.StateProof.Follows
-import Whitefoot.DescribeProof.Expressions.StaysFound
-import Whitefoot.DescribeProof.Forms.Writing
+module
+
+public import Whitefoot.StateProof.Follows
+public import Whitefoot.DescribeProof.Expressions.StaysFound
+public import Whitefoot.DescribeProof.Forms.Writing
 
 /-!
 # The versions between the writes of an exchange [OP-11]
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

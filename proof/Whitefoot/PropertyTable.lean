@@ -1,4 +1,6 @@
-import Whitefoot.Types
+module
+
+public import Whitefoot.Types
 
 /-!
 # The type property table (TYPE-12)
@@ -10,6 +12,9 @@ definition below that reads it. Each row of the table is one `TypeRow`, and
 its class. `lake exe theorems` checks each row and each column's values
 against the specification's text, cell by cell (`Theorems.lean`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

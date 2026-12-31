@@ -1,7 +1,12 @@
-import Whitefoot.FormedRows.Atomic
-import Whitefoot.FormedRows.Branches
+module
+
+public import Whitefoot.FormedRows.Atomic
+public import Whitefoot.FormedRows.Branches
 
 /-! # Atomic entry at the chosen object and the test of the resulting header -/
+
+@[expose] public section
+
 
 namespace Kernel.FormedRows
 

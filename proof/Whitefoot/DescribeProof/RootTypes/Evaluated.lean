@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.Forms.Held
-import Whitefoot.DescribeProof.RootTypes.Written
-import Whitefoot.DescribeProof.RootTypes.Values
-import Whitefoot.StateProof.ReadKey
+module
+
+public import Whitefoot.DescribeProof.Forms.Held
+public import Whitefoot.DescribeProof.RootTypes.Written
+public import Whitefoot.DescribeProof.RootTypes.Values
+public import Whitefoot.StateProof.ReadKey
 
 /-!
 # The value of an evaluation has the type the source gives it (#2031)
@@ -14,6 +16,9 @@ whose type its act does not state (`AtomTyped`, `PlaceTyped`, `ExprTyped`):
 a literal's, a truth row's, an exchange's, a measure's and a place's. The
 source's equations give them (`RootTypes/Typed.lean`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.RootTypes
 

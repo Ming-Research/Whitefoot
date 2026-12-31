@@ -1,10 +1,15 @@
-import Whitefoot.DescribeProof.Expressions.ExchangeMiddle
-import Whitefoot.DescribeProof.ReferencesSelect.WalksKept
-import Whitefoot.StateProof.Header.Places
+module
+
+public import Whitefoot.DescribeProof.Expressions.ExchangeMiddle
+public import Whitefoot.DescribeProof.ReferencesSelect.WalksKept
+public import Whitefoot.StateProof.Header.Places
 
 /-!
 # Two exchange operands below one version [OP-11]
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

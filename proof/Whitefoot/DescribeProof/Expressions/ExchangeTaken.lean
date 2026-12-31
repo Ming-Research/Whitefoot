@@ -1,9 +1,14 @@
-import Whitefoot.DescribeProof.Expressions.ExchangeReads
-import Whitefoot.DescribeProof.Expressions.ExchangeTypes
+module
+
+public import Whitefoot.DescribeProof.Expressions.ExchangeReads
+public import Whitefoot.DescribeProof.Expressions.ExchangeTypes
 
 /-!
 # Taking an exchange after the two operands have been located [OP-11]
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

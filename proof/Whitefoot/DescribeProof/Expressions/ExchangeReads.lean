@@ -1,10 +1,15 @@
-import Whitefoot.DescribeProof.Expressions.ExchangeStore
-import Whitefoot.DescribeProof.Expressions.LaterReads
-import Whitefoot.DescribeProof.RootTypes.Values
+module
+
+public import Whitefoot.DescribeProof.Expressions.ExchangeStore
+public import Whitefoot.DescribeProof.Expressions.LaterReads
+public import Whitefoot.DescribeProof.RootTypes.Values
 
 /-!
 # Saving an exchange operand before either write [OP-11]
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

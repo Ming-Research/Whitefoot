@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.BlockBindings
-import Whitefoot.DescribeProof.BodyEdges
+module
+
+public import Whitefoot.DescribeProof.BlockBindings
+public import Whitefoot.DescribeProof.BodyEdges
 
 /-!
 # The successor of a delivery leaving an atomic block (part L8, #2187)
@@ -9,6 +11,9 @@ block, the initializer itself is outside. Its successor has a shorter
 position than the atomic statement, so even the bindings of a block
 opened at that successor cannot include the atomic block's bindings.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.BlockBindings
 

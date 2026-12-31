@@ -1,5 +1,7 @@
-import Whitefoot.CallProof.FrameMoves
-import Whitefoot.DescribeProof.Since
+module
+
+public import Whitefoot.CallProof.FrameMoves
+public import Whitefoot.DescribeProof.Since
 
 /-!
 # Where an activation's next row stands (part L8, #2123)
@@ -12,6 +14,9 @@ strand that waits names the point it goes on at (`targets`).
 Nothing here formalizes a sentence of the specification: it is proof machinery
 over the machine's steps.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

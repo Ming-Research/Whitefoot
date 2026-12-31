@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Expressions.Evaluated
+module
+
+public import Whitefoot.DescribeProof.Expressions.Evaluated
 
 /-!
 # A row stopped where a reference is expected [OP-11]
@@ -9,6 +11,9 @@ reference: one goes on to the other operand and the other stops. `Cut` says
 that a row is another one stopped earlier, and `cutting` lets a walker stand
 at such a row, so the common step for places serves the operand.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

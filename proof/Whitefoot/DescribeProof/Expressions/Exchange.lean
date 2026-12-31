@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Expressions.Taken
-import Whitefoot.StateProof.DomainAtom
+module
+
+public import Whitefoot.DescribeProof.Expressions.Taken
+public import Whitefoot.StateProof.DomainAtom
 
 /-!
 # The two saved values of an exchange [OP-11]
@@ -8,6 +10,9 @@ After resolving the operands the only possible stops are ownership stops.
 The first store update supplies the store of the second, but neither value
 comes from that intermediate store.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

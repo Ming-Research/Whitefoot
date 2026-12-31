@@ -1,5 +1,7 @@
-import Whitefoot.StateProof.Header.Places
-import Whitefoot.StateProof.Header.Observed
+module
+
+public import Whitefoot.StateProof.Header.Places
+public import Whitefoot.StateProof.Header.Observed
 
 /-!
 # One place a header's location names (REF-1, STATE-5, #2195)
@@ -16,6 +18,9 @@ follows one of them.
   names are named by the locations `State.locationsIn` gives them.
 - `Named.mixed`: a content that mixes two that name a place alike names it.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

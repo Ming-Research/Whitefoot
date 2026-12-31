@@ -1,4 +1,6 @@
-import Whitefoot.OwnProofs.EventAccesses
+module
+
+public import Whitefoot.OwnProofs.EventAccesses
 
 /-!
 # A write of a place inside an event goes on (part L4)
@@ -15,6 +17,9 @@ took none of what it uses (`after_usable`), and what it writes is the value its
 source gives, whose operands fitted their types where the row read them
 (`found_fit`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace EventCut

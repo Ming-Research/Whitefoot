@@ -1,7 +1,9 @@
-import Whitefoot.OwnProofs.Interface
-import Whitefoot.OwnProofs.NodeAcceptance
-import Whitefoot.OwnProofs.Overlap
-import Whitefoot.OwnProofs.Store
+module
+
+public import Whitefoot.OwnProofs.Interface
+public import Whitefoot.OwnProofs.NodeAcceptance
+public import Whitefoot.OwnProofs.Overlap
+public import Whitefoot.OwnProofs.Store
 
 /-!
 # Part L4, block G (#820, #934): consequences of frame agreement
@@ -13,6 +15,9 @@ for the other parts of block G.
 `research/investigations/spec-redesign/LEAN-L4.md` gives the blocks and what
 each may take as a premise.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

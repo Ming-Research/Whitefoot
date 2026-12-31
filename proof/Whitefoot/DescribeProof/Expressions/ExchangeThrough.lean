@@ -1,11 +1,13 @@
-import Whitefoot.DescribeProof.Expressions.LaterReads
-import Whitefoot.DescribeProof.HeldReferences.Put
-import Whitefoot.DescribeProof.SavedPlaces.Written
-import Whitefoot.DescribeProof.HeldReferences.WriteTyped
-import Whitefoot.DescribeProof.Expressions.ThroughFound
-import Whitefoot.DescribeProof.Expressions.StaysFound
-import Whitefoot.DescribeProof.Expressions.ReadsFound
-import Whitefoot.DescribeProof.HeldReferences.Resolved
+module
+
+public import Whitefoot.DescribeProof.Expressions.LaterReads
+public import Whitefoot.DescribeProof.HeldReferences.Put
+public import Whitefoot.DescribeProof.SavedPlaces.Written
+public import Whitefoot.DescribeProof.HeldReferences.WriteTyped
+public import Whitefoot.DescribeProof.Expressions.ThroughFound
+public import Whitefoot.DescribeProof.Expressions.StaysFound
+public import Whitefoot.DescribeProof.Expressions.ReadsFound
+public import Whitefoot.DescribeProof.HeldReferences.Resolved
 
 /-!
 # The second selection across the first write [OP-11]
@@ -13,6 +15,9 @@ import Whitefoot.DescribeProof.HeldReferences.Resolved
 The physical selection uses the saved subscripts and the new store. Its
 agreement with the version and the location check are separate obligations.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

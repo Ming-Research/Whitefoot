@@ -1,7 +1,9 @@
-import Whitefoot.StatementHeaders
-import Whitefoot.OwnProofs.HostCalls
-import Whitefoot.RowPrefix
-import Whitefoot.OwnProofs.Strands
+module
+
+public import Whitefoot.StatementHeaders
+public import Whitefoot.OwnProofs.HostCalls
+public import Whitefoot.RowPrefix
+public import Whitefoot.OwnProofs.Strands
 
 /-!
 # The frame invariant of part L4 and its induction
@@ -43,6 +45,9 @@ state on entry to the node to agreement with the state after it
 (`CreateKeepsSuspended`).
 `research/investigations/spec-redesign/LEAN-L4.md` gives each to its block.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

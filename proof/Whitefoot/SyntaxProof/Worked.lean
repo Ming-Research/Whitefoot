@@ -1,10 +1,12 @@
-import Whitefoot.SyntaxProof.LiteralRecord
-import Whitefoot.SyntaxProof.WorkedTokens
-import Whitefoot.SyntaxProof.WorkedShapes
-import Whitefoot.SyntaxProof.WorkedSegments
-import Whitefoot.SyntaxProof.WorkedCanon
-import Whitefoot.SyntaxProof.WorkedBytes
-import Whitefoot.SyntaxProof.WorkedGive
+module
+
+public import Whitefoot.SyntaxProof.LiteralRecord
+public import Whitefoot.SyntaxProof.WorkedTokens
+public import Whitefoot.SyntaxProof.WorkedShapes
+public import Whitefoot.SyntaxProof.WorkedSegments
+public import Whitefoot.SyntaxProof.WorkedCanon
+public import Whitefoot.SyntaxProof.WorkedBytes
+public import Whitefoot.SyntaxProof.WorkedGive
 
 /-!
 # The proof that the worked example passes the syntactic stages
@@ -23,6 +25,9 @@ the deliveries. The example is a literal record, and the facts of its
 tokens, items and segments are those `LitFacts` names, from which it derives
 its literal tree (`LiteralRecord.lean`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Expressions.ExchangeCuts
-import Whitefoot.DescribeProof.Expressions.ExchangeStops
-import Whitefoot.DescribeProof.Expressions.Taken
+module
+
+public import Whitefoot.DescribeProof.Expressions.ExchangeCuts
+public import Whitefoot.DescribeProof.Expressions.ExchangeStops
+public import Whitefoot.DescribeProof.Expressions.Taken
 
 /-!
 # Locating one operand of an exchange [OP-11]
@@ -11,6 +13,9 @@ reference (`referred_evaluated`). Where a variable holds no reference, its
 read is still taken, since the row evaluates the other operand before it
 stops.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 
@@ -26,16 +31,16 @@ section Bare
 variable {σ : StateSetting} {Q : Type} {prm : RowParams} {source : Source} {act : ActId}
 
 /-- The atom that is the name `x`. -/
-private def bareAtom (x : Tok) : Tree := .node "atom" [.node "place" [.node "pbase" [.leaf x]]]
+def bareAtom (x : Tok) : Tree := .node "atom" [.node "place" [.node "pbase" [.leaf x]]]
 
 /-- The place the reference named `x` leads to. -/
-private def bareReferent (x : Tok) : Tree :=
+def bareReferent (x : Tok) : Tree :=
   .node "place" [.node "pbase" [.leaf x], .node "psuffix" [wordLeaf "^"]]
 
 private theorem tree_kids (p : String) (ks : List Tree) : (Tree.node p ks).kids = ks := rfl
 
 /-- What the walk of the referent does with the value of the variable. -/
-private def follow (k : KeyedPlace → Row Q) : Held → Row Q
+def follow (k : KeyedPlace → Row Q) : Held → Row Q
   | .ref q ks => k { place := q, keys := ks }
   | .range _ _ _ => .outside "a range reference's referent read whole"
   | .owned _ => .outside "a referent step of a value that is no reference"

@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.RootTypes.Operands
+module
+
+public import Whitefoot.DescribeProof.RootTypes.Operands
 
 /-!
 # The type of the root a reference refers to (#2031)
@@ -10,6 +12,9 @@ one type (`let_refers`). So the root is a binding of the type the reference
 refers to, or the referent of a binding that refers to that type
 (`referent_type`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.RootTypes
 

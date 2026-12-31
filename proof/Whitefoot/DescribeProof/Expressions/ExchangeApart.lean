@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.Expressions.HolderReads
-import Whitefoot.DescribeProof.Expressions.RowReads
-import Whitefoot.OwnProofs.ExchangeEvents
-import Whitefoot.OwnProofs.LaterAccesses
+module
+
+public import Whitefoot.DescribeProof.Expressions.HolderReads
+public import Whitefoot.DescribeProof.Expressions.RowReads
+public import Whitefoot.OwnProofs.ExchangeEvents
+public import Whitefoot.OwnProofs.LaterAccesses
 
 /-!
 # The two places of an exchange are one or apart, and hold owned values [OP-11]
@@ -12,6 +14,9 @@ reads the places its node's event names, so what the judgment says of the
 event holds of the row's two places. That the row's exchange is the node's
 event is a premise on the two readings of one source, `ExchangesAtTheirEvents`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.Expressions.ExchangeApart
-import Whitefoot.DescribeProof.Expressions.ExchangeKept
-import Whitefoot.DescribeProof.Expressions.ExchangeTaken
-import Whitefoot.DescribeProof.Expressions.ListedRuns
-import Whitefoot.DescribeProof.HeldReferences.Known
+module
+
+public import Whitefoot.DescribeProof.Expressions.ExchangeApart
+public import Whitefoot.DescribeProof.Expressions.ExchangeKept
+public import Whitefoot.DescribeProof.Expressions.ExchangeTaken
+public import Whitefoot.DescribeProof.Expressions.ListedRuns
+public import Whitefoot.DescribeProof.HeldReferences.Known
 
 /-!
 # The exchange of a row, from its two located operands [OP-11]
@@ -12,6 +14,9 @@ and references, and `values_of_found` supplies it to `values_of_exchange`.
 The two operand cuts supply local reference facts. Only the indirect
 second write uses the open statement `ExchangeSecondTarget`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

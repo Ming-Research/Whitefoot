@@ -1,4 +1,7 @@
-import Lean
+module
+
+public import Lean
+public meta import Lean
 
 /-!
 # Literal data computed as a file is elaborated
@@ -15,14 +18,17 @@ The shared library precompiles the elaborators so they run as native code.
 `StandardAxioms` checks them with the other declarations under `Whitefoot`.
 -/
 
+@[expose] public section
+
+
 open Lean Elab Term Meta
 
 /-- The value of a term of type `List Nat`, evaluated as native code. -/
-unsafe def evalNatsUnsafe (e : Expr) : MetaM (List Nat) :=
+meta unsafe def evalNatsUnsafe (e : Expr) : MetaM (List Nat) :=
   evalExpr (List Nat) (mkApp (mkConst ``List [Level.zero]) (mkConst ``Nat)) e
 
 @[implemented_by evalNatsUnsafe]
-def evalNats (_e : Expr) : MetaM (List Nat) := throwError "not evaluated"
+meta def evalNats (_e : Expr) : MetaM (List Nat) := throwError "not evaluated"
 
 /-- The literal list of the value of a term of type `List Nat`. -/
 elab "nats% " t:term : term => do
@@ -34,11 +40,11 @@ elab "nats% " t:term : term => do
   return toExpr v
 
 /-- The value of a term of type `List String`, evaluated as native code. -/
-unsafe def evalStringsUnsafe (e : Expr) : MetaM (List String) :=
+meta unsafe def evalStringsUnsafe (e : Expr) : MetaM (List String) :=
   evalExpr (List String) (mkApp (mkConst ``List [Level.zero]) (mkConst ``String)) e
 
 @[implemented_by evalStringsUnsafe]
-def evalStrings (_e : Expr) : MetaM (List String) := throwError "not evaluated"
+meta def evalStrings (_e : Expr) : MetaM (List String) := throwError "not evaluated"
 
 /-- The literal list of the value of a term of type `List String`. -/
 elab "strs% " t:term : term => do

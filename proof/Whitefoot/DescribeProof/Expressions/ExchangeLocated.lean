@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Expressions.CallRows
-import Whitefoot.DescribeProof.Expressions.ExchangeOperands
-import Whitefoot.DescribeProof.Expressions.ExchangeTypes
+module
+
+public import Whitefoot.DescribeProof.Expressions.CallRows
+public import Whitefoot.DescribeProof.Expressions.ExchangeOperands
+public import Whitefoot.DescribeProof.Expressions.ExchangeTypes
 
 /-!
 # An exchange from its two operands [OP-11]
@@ -10,6 +12,9 @@ of the exchange, whose acts are taken up to the undefined one, and an operand
 that holds no reference ends the row. What is left is the case where both are
 located and the row stands at the exchange itself (`Located`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

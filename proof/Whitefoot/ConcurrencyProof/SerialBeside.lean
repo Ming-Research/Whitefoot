@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.SerialShared
-import Whitefoot.ConcurrencyProof.ReplayKeep
+module
+
+public import Whitefoot.ConcurrencyProof.SerialShared
+public import Whitefoot.ConcurrencyProof.ReplayKeep
 
 /-!
 # The two stores inside a step of the running member
@@ -19,6 +21,9 @@ So a control is compared by the edits it makes, in their order. `projects_put`
 says that a write keeps what two places have in common, for the places the step
 accesses later.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.SerialBeside
 

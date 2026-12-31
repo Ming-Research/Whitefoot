@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.Forms.Formals
-import Whitefoot.DescribeProof.Forms.ListStages
-import Whitefoot.DescribeProof.Forms.PartMoves
-import Whitefoot.DescribeProof.RootTypes.Proved
+module
+
+public import Whitefoot.DescribeProof.Forms.Formals
+public import Whitefoot.DescribeProof.Forms.ListStages
+public import Whitefoot.DescribeProof.Forms.PartMoves
+public import Whitefoot.DescribeProof.RootTypes.Proved
 
 /-!
 # What the source gives of the operands a part move holds (part L8, #2122)
@@ -13,6 +15,9 @@ read it (`held_typed`). A part that is moved is a field of a binding: moving
 out of an element is refused [WIN-3], and a subscript is a `u64`, which no
 source moves [OWN-16]. `StateReading.parts` says so of the source.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

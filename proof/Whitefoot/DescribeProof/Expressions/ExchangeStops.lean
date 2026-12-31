@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Expressions.Exchange
+module
+
+public import Whitefoot.DescribeProof.Expressions.Exchange
 
 /-!
 # A stopped subscript before the other operand [OP-4, OP-11]
@@ -7,6 +9,9 @@ The first use of either place can be separated from its evaluation by
 the other offsets or a read. Those acts give no name used by a failing
 run subscript. The undefined act therefore still has the same last giver.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

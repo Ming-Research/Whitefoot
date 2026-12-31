@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.ClauseReads.RootsLive
-import Whitefoot.DescribeProof.SiteOnward
-import Whitefoot.DescribeProof.VersionsKept
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.RootsLive
+public import Whitefoot.DescribeProof.SiteOnward
+public import Whitefoot.DescribeProof.VersionsKept
 
 /-!
 # The record keeps the edge a join took (part L8, #2020)
@@ -19,6 +21,9 @@ walk from the edge's source (`way_back`), which is where the activation stood
 last (`left_at`), and that is the point the machine's record names the input by
 (`took_recorded`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof.Headers

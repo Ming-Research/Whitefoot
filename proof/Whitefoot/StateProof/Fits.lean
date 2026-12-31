@@ -1,5 +1,7 @@
-import Whitefoot.CoverCheck
-import Whitefoot.StateProof.Selections
+module
+
+public import Whitefoot.CoverCheck
+public import Whitefoot.StateProof.Selections
 
 /-!
 # What a formation captures lies where its target says
@@ -13,6 +15,9 @@ content it starts from (`walkPath`), and `RefTarget.past` reads no content: the
 part a walk finds has the numbers `afterPath` asks for, a subscript's slot being
 its offset in each type a range is formed of (`StateLaws.run_slots`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof
