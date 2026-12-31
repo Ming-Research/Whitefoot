@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Returns.BeforeCall
-import Whitefoot.DescribeProof.Returns.ObservationArguments
+module
+
+public import Whitefoot.DescribeProof.Returns.BeforeCall
+public import Whitefoot.DescribeProof.Returns.ObservationArguments
 
 /-!
 # Shapes supplied by a listed write
@@ -8,6 +10,9 @@ Membership rules out failed resolution for this entry alone. In a range
 the first step is the original element ordinal, so every listed write
 compares the shape of the projection at the empty path.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

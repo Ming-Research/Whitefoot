@@ -1,4 +1,6 @@
-import Whitefoot.Store
+module
+
+public import Whitefoot.Store
 
 /-!
 # What the relation language reads from other chapters (part L7)
@@ -16,6 +18,9 @@ What chapter 9 gives a place (its parameters and their modes, the rows that
 write a referent, the instance after substitution and a formal's binding) is
 not here: it is `PlaceCtx` in `Contract.lean`, which part L6 will fill.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

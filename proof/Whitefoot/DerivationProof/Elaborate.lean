@@ -1,5 +1,7 @@
-import Whitefoot.DerivationProof.Affine
-import Whitefoot.DerivationStatements
+module
+
+public import Whitefoot.DerivationProof.Affine
+public import Whitefoot.DerivationStatements
 
 /-!
 # The proof of DER-1 steps 1 and 2
@@ -29,6 +31,9 @@ because its range fact holds at the tuple its expressions take, which
 gives the fact's atoms there (`bindSchema_ext`). The helpers live in
 `Kernel.Der.Elaborate`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.Der.Elaborate
 

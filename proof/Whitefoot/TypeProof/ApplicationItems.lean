@@ -1,11 +1,16 @@
-import Whitefoot.TypeProof.BindingTable
-import Whitefoot.TypeProof.ConstSources
+module
+
+public import Whitefoot.TypeProof.BindingTable
+public import Whitefoot.TypeProof.ConstSources
 
 /-! # Reading a prefix of a binding application
 
 At the stable table, a successful read can be followed by any further
 items. The same tokens are consumed, whatever suffix follows them.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.BindingProjection
 

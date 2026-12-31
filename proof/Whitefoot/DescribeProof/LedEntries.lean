@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.LedChecked
-import Whitefoot.DescribeProof.LedParameters
-import Whitefoot.StateProof.Join
+module
+
+public import Whitefoot.DescribeProof.LedChecked
+public import Whitefoot.DescribeProof.LedParameters
+public import Whitefoot.StateProof.Join
 
 /-!
 # Integer operands from a function's entry (#2191)
@@ -8,6 +10,9 @@ import Whitefoot.StateProof.Join
 An entry comparison can use a read allocated after the parameter was
 reassigned. Carry the original version, not the set of read nodes.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.LedAlike
 

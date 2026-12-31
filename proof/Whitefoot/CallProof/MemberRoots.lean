@@ -1,8 +1,13 @@
-import Whitefoot.CallProof.MemberSupplied
-import Whitefoot.CallProof.OtherAccesses
-import Whitefoot.ConcurrencyProof.MemberWords
+module
+
+public import Whitefoot.CallProof.MemberSupplied
+public import Whitefoot.CallProof.OtherAccesses
+public import Whitefoot.ConcurrencyProof.MemberWords
 
 /-! # Private words and objects created by a member [SHARE-3, PAR-1] -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 

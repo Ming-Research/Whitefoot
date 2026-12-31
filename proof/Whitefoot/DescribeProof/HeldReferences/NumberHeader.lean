@@ -1,7 +1,12 @@
-import Whitefoot.DescribeProof.HeldReferences.ProjectedNumbers
-import Whitefoot.StateProof.Header.SavedInput
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.ProjectedNumbers
+public import Whitefoot.StateProof.Header.SavedInput
 
 /-! # Ordinary paths and projected lengths at the same header -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HeldReferences
 

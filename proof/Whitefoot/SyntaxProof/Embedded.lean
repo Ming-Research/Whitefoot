@@ -1,5 +1,9 @@
-import Whitefoot.Embed
-import Whitefoot.SyntaxProof.Lowered
+module
+
+public meta import Whitefoot.Analysis
+public meta import Whitefoot.Derive
+public import Whitefoot.Embed
+public import Whitefoot.SyntaxProof.Lowered
 
 /-!
 # The lowered grammar and its tables as literal data
@@ -15,6 +19,9 @@ tables lie below the literal tables, and the kernel checks of the pieces
 read the literals (`research/investigations/spec-redesign/LEAN-L2.md`, "The
 pieces of the proofs").
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

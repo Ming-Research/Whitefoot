@@ -1,5 +1,7 @@
-import Whitefoot.Delivery
-import Whitefoot.ReadProgram.Callables
+module
+
+public import Whitefoot.Delivery
+public import Whitefoot.ReadProgram.Callables
 
 /-!
 # The fields that clauses and rows select (MOD-5, MOD-14)
@@ -16,6 +18,9 @@ function its clients may access it too, in the declaring module as elsewhere
 [MOD-14]. A declaration is read as written, its type parameters standing for
 themselves, so a generic function needs no instance here.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram
 

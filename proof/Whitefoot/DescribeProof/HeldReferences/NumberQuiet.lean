@@ -1,6 +1,11 @@
-import Whitefoot.DescribeProof.HeldReferences.NumberRuns
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.NumberRuns
 
 /-! # Acts with no update to existing places -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HeldReferences
 

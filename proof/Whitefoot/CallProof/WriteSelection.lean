@@ -1,8 +1,13 @@
-import Whitefoot.CallProof.MemberInitial
-import Whitefoot.CallProof.WriteCopies
-import Whitefoot.CallProof.WriteCover
+module
+
+public import Whitefoot.CallProof.MemberInitial
+public import Whitefoot.CallProof.WriteCopies
+public import Whitefoot.CallProof.WriteCover
 
 /-! # A launch selection in the predecessor of a member write [PAR-1] -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 

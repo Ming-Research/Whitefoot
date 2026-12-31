@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.ReferentVersions.Entry
-import Whitefoot.DescribeProof.KnownReferents.Proved
-import Whitefoot.DescribeProof.Forms.Taken
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.Entry
+public import Whitefoot.DescribeProof.KnownReferents.Proved
+public import Whitefoot.DescribeProof.Forms.Taken
 
 /-!
 # Validity up to a read or formation (#2199)
@@ -10,6 +12,9 @@ have its support, and the holder of a selected element need not have
 the other elements of a run. The individual event checks below are
 therefore on the parameter, even when a copy prompts the later use.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

@@ -1,7 +1,12 @@
-import Whitefoot.CallProof.MemberChildren
-import Whitefoot.ConcurrencyProof.SerialFirst
+module
+
+public import Whitefoot.CallProof.MemberChildren
+public import Whitefoot.ConcurrencyProof.SerialFirst
 
 /-! # The first frame during a member access [WAIT-2] -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 

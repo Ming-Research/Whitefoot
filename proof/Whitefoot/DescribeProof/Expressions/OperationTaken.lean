@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Expressions.CallTaken
-import Whitefoot.DescribeProof.Expressions.OperationShape
-import Whitefoot.ConcurrencyProof.FrameStep
+module
+
+public import Whitefoot.DescribeProof.Expressions.CallTaken
+public import Whitefoot.DescribeProof.Expressions.OperationShape
+public import Whitefoot.ConcurrencyProof.FrameStep
 
 /-!
 # Arguments of a declared operation in the caller's row (#2154)
@@ -9,6 +11,9 @@ The operation runs at the end of the argument walk. The row continues from
 there, possibly evaluating a target and assigning the result. The store and
 validity at the call belong to the walk alone.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CallTaken
 

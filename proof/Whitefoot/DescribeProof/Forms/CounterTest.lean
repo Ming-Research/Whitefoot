@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Forms.Counted
-import Whitefoot.StateProof.Header.Binder
-import Whitefoot.StateProof.ValuesFor
+module
+
+public import Whitefoot.DescribeProof.Forms.Counted
+public import Whitefoot.StateProof.Header.Binder
+public import Whitefoot.StateProof.ValuesFor
 
 /-!
 # The test of a counted loop (part L8, #2122)
@@ -11,6 +13,9 @@ body where the binder is below it and leaves the loop where it is not
 the comparison decided [STATE-5] (`taken_binder`). It changes neither the store
 nor a root, so the row and the edge go to one point (`for_header_takes`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

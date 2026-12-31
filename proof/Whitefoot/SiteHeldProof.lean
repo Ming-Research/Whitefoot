@@ -1,8 +1,10 @@
-import Whitefoot.SiteHeld
-import Whitefoot.CertProofs
-import Whitefoot.StateProof.Bounds.Contents
-import Whitefoot.StateProof.JoinStages
-import Whitefoot.StateProof.ReadMap
+module
+
+public import Whitefoot.SiteHeld
+public import Whitefoot.CertProofs
+public import Whitefoot.StateProof.Bounds.Contents
+public import Whitefoot.StateProof.JoinStages
+public import Whitefoot.StateProof.ReadMap
 
 /-!
 # What a type range supplies at a separation step
@@ -11,6 +13,9 @@ The launch selects candidates. The proof uses the plain fact in the
 state that actually consumes the step and the versions bound there.
 The path's extra bound variables and guards stay in that fact.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.LaunchRange
 

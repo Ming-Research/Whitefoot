@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.HeldReferences.Header
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.Header
 
 /-!
 # Comparing a header path with the prefix it describes
@@ -7,6 +9,9 @@ The summary records its own subscripts. Even without comparing their
 values with the input's, two successful paths of the same shape that
 cover one place end at the same location [STATE-5].
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HeldReferences
 

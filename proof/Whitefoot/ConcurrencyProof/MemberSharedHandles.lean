@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.MemberOutside
-import Whitefoot.ConcurrencyProof.ObjectRoots
+module
+
+public import Whitefoot.ConcurrencyProof.MemberOutside
+public import Whitefoot.ConcurrencyProof.ObjectRoots
 
 /-!
 # The shared handles that a member holds (#1958)
@@ -19,6 +21,9 @@ ends its last handle (`Inner.uses`, `Outer.keptStays`).
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine for part L12's simulation.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace MemberSharedHandles

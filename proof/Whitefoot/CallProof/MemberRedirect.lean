@@ -1,10 +1,15 @@
-import Whitefoot.CallProof.MemberStart
-import Whitefoot.CallProof.MemberTrace
-import Whitefoot.ConcurrencyProof.LaunchAccesses
-import Whitefoot.ConcurrencyProof.JoinSiblingsApart
-import Whitefoot.ConcurrencyProof.MemberOrdinaryPlaces
+module
+
+public import Whitefoot.CallProof.MemberStart
+public import Whitefoot.CallProof.MemberTrace
+public import Whitefoot.ConcurrencyProof.LaunchAccesses
+public import Whitefoot.ConcurrencyProof.JoinSiblingsApart
+public import Whitefoot.ConcurrencyProof.MemberOrdinaryPlaces
 
 /-! # Where an earlier member write went [PAR-4, WAIT-2] -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 

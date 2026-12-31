@@ -1,5 +1,7 @@
-import Whitefoot.CallProof.Arms
-import Whitefoot.CallProof.Reasons
+module
+
+public import Whitefoot.CallProof.Arms
+public import Whitefoot.CallProof.Reasons
 
 /-!
 # What a dispatch at a typed value excludes (ERR-2, ERR-3)
@@ -10,6 +12,9 @@ row is not stuck for the two reasons those premises are about, `whyNoArm` and
 `whyForwarded`. Neither takes a statement left open. `callStepsProgress`
 (`CallProof/Progress.lean`) reads them at each row a run reaches.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

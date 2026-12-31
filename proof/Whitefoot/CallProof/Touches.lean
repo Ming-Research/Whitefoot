@@ -1,6 +1,8 @@
-import Whitefoot.SiblingStatements
-import Whitefoot.ViewsProof.Written
-import Whitefoot.CallProof.Climb
+module
+
+public import Whitefoot.SiblingStatements
+public import Whitefoot.ViewsProof.Written
+public import Whitefoot.CallProof.Climb
 
 /-!
 # What a member's access touches of a storage [PAR-1, EFF-2, EFF-5]
@@ -17,6 +19,9 @@ its starter's (`touch_transfer`, `LocTouches.alike`). Two locations that OWN-7
 separates on true grounds are not one of each kind for one storage
 (`touches_apart`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace CallProof

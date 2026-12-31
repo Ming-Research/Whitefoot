@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Returns.ObservationCuts
-import Whitefoot.DescribeProof.Returns.ObservationSelectors
+module
+
+public import Whitefoot.DescribeProof.Returns.ObservationCuts
+public import Whitefoot.DescribeProof.Returns.ObservationSelectors
 
 /-!
 # The declaration cut of an observation after the call
@@ -7,6 +9,9 @@ import Whitefoot.DescribeProof.Returns.ObservationSelectors
 The running frame identifies the entry node used for the static
 comparison. The read itself uses the actual frozen argument values.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns.BodyReturn
 

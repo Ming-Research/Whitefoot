@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Formed.Edges
+module
+
+public import Whitefoot.DescribeProof.Formed.Edges
 
 /-!
 # The edges to a statement's third phase (part L8, #2024)
@@ -8,6 +10,9 @@ its own statement: a call statement's, which releases the results no name takes
 (`discardPhase`). So where such an edge arrives at a call statement, the edge
 starts there (`symEdges_third`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Formed
 

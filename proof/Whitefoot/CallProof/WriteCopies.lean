@@ -1,8 +1,13 @@
-import Whitefoot.CallProof.CopyOrigins
-import Whitefoot.CallProof.PhysicalLaunch
-import Whitefoot.CallProof.MemberHistory
+module
+
+public import Whitefoot.CallProof.CopyOrigins
+public import Whitefoot.CallProof.PhysicalLaunch
+public import Whitefoot.CallProof.MemberHistory
 
 /-! # The image of the listed ancestor in an inherited copy [PAR-4, WAIT-2] -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 
@@ -10,7 +15,7 @@ open JoinProtection
 
 variable {c : Started SiteCode} {env : Env} {m : Machine SourcePt}
 
-private def WholeJoins (m : Machine SourcePt) : Prop :=
+def WholeJoins (m : Machine SourcePt) : Prop :=
   ∀ s x, m.strand? s = some x → ∀ ids cells next, x.mode = .joining ids cells next →
     ∀ cl ∈ cells, cl.cell.path = [] ∧ cl.elements = none
 

@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.KnownReferents.SetTargets
-import Whitefoot.DescribeProof.KnownReferents.UpdateArgument
+module
+
+public import Whitefoot.DescribeProof.KnownReferents.SetTargets
+public import Whitefoot.DescribeProof.KnownReferents.UpdateArgument
 
 /-!
 # Both ways to write a set target (part L8, #2193)
@@ -8,6 +10,9 @@ A direct assignment uses the target. An in-place update uses an operand
 of the call. A moved operand already has the stronger condition. For a
 read operand, the target's spelling excludes a bare fixed reference.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.KnownReferents
 

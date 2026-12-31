@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.CalleeEnds.Transport
-import Whitefoot.DescribeProof.Returns.Compared
-import Whitefoot.SuppliedConditions
+module
+
+public import Whitefoot.DescribeProof.CalleeEnds.Transport
+public import Whitefoot.DescribeProof.Returns.Compared
+public import Whitefoot.SuppliedConditions
 
 /-!
 # What a supplied declaration promises (part L8, #2189)
@@ -10,6 +12,9 @@ whose type carries invariants. A close includes its handed-back state's
 invariants in the contract the caller reads. They remain separate from
 the postconditions the trusted result meets.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CalleeEnds
 

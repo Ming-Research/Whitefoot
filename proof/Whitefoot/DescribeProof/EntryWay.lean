@@ -1,9 +1,11 @@
-import Whitefoot.DescribeProof.AlikeContents
-import Whitefoot.DescribeProof.Entries
-import Whitefoot.DescribeProof.Forms.Acts
-import Whitefoot.DescribeProof.Forms.Points
-import Whitefoot.StateProof.Entry
-import Whitefoot.StateProof.Measures
+module
+
+public import Whitefoot.DescribeProof.AlikeContents
+public import Whitefoot.DescribeProof.Entries
+public import Whitefoot.DescribeProof.Forms.Acts
+public import Whitefoot.DescribeProof.Forms.Points
+public import Whitefoot.StateProof.Entry
+public import Whitefoot.StateProof.Measures
 
 /-!
 # The way from a function's entry to its first point (part L8, #1992)
@@ -22,6 +24,9 @@ has one arrival, the machine's own (`entry_way`).
 - `slots_new`: the first row of a statement takes no hidden slot but the
   result of an earlier row, which an activation that ran no row has none of.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

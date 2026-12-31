@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.HeldReferences.NumberPaths
-import Whitefoot.DescribeProof.SavedPlaces.Acts
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.NumberPaths
+public import Whitefoot.DescribeProof.SavedPlaces.Acts
 
 /-!
 # Reference names at a prefix of an edge [REF-1]
@@ -8,6 +10,9 @@ A pending address need not divide a reference. Use the producer of
 the name and the intervening acts, independently of the next act.
 What a part was taken of still names its places there (`source_within_prefix`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.SavedPlaces
 

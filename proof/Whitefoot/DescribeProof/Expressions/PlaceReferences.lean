@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Expressions.PlacePremises
-import Whitefoot.DescribeProof.HeldReferences.Spots
+module
+
+public import Whitefoot.DescribeProof.Expressions.PlacePremises
+public import Whitefoot.DescribeProof.HeldReferences.Spots
 
 /-!
 # The steps of a place below a reference (part L8, #2200)
@@ -17,6 +19,9 @@ judgment read the value the walk found:
   the acts know it to refer to, read the walk's value;
 - `ref_step`: so each step of the place holds of the value the walk took it of.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

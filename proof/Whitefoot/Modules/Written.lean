@@ -1,9 +1,14 @@
-import Whitefoot.Modules.View
+module
+
+public import Whitefoot.Modules.View
 
 /-! # The paths and arguments a record writes
 
 Selection and typing read the same occurrences, including the arguments of
 calls before typing has computed their instance keys. -/
+
+@[expose] public section
+
 
 namespace Kernel
 open Modules (DeclView Site Param FnSigW AtomW ExprW CallW TyW WTok)
@@ -306,13 +311,13 @@ def DeclView.pathsIn (d : DeclView) (m : ModId) : List Path :=
 def RecordView.references (r : RecordView) (m : ModId) : List Path :=
   r.uses.filterMap (fun u => u.kind.path?) ++ r.decls.flatMap (·.pathsIn m)
 
-private def Use.pathSite? (u : Use) : Option (Path × Site) :=
+def Use.pathSite? (u : Use) : Option (Path × Site) :=
   u.kind.path?.map (·, u.site)
 
 /-- A view can give the path's span on the construct or as a separate
 use within it. Keep every explicit use. Only use the enclosing site when
 it represents the path itself and no separate use supplies its span. -/
-private def pathAt (uses : List (Path × Site)) (q : Path) (parent : Site) (span : Option Site) :
+def pathAt (uses : List (Path × Site)) (q : Path) (parent : Site) (span : Option Site) :
     Option (Path × Site) :=
   match span with
   | some s => some (q, s)

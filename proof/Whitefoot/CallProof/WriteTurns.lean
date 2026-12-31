@@ -1,7 +1,12 @@
-import Whitefoot.LiveRootTypes
-import Whitefoot.ConcurrencyProof.MemberRestrict
+module
+
+public import Whitefoot.LiveRootTypes
+public import Whitefoot.ConcurrencyProof.MemberRestrict
 
 /-! # Carry a listed write back to the step that was asked about [PAR-1] -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 

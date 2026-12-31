@@ -1,11 +1,13 @@
-import Whitefoot.DescribeProof.Forms.ConditionOrigin
-import Whitefoot.DescribeProof.Forms.Hidden
-import Whitefoot.DescribeProof.Forms.Resumed
-import Whitefoot.DescribeProof.Forms.RootsApart
-import Whitefoot.DescribeProof.Forms.SecondStatement
-import Whitefoot.DescribeProof.Forms.Simple
-import Whitefoot.DescribeProof.Forms.SlotReads
-import Whitefoot.DescribeProof.Forms.Slots
+module
+
+public import Whitefoot.DescribeProof.Forms.ConditionOrigin
+public import Whitefoot.DescribeProof.Forms.Hidden
+public import Whitefoot.DescribeProof.Forms.Resumed
+public import Whitefoot.DescribeProof.Forms.RootsApart
+public import Whitefoot.DescribeProof.Forms.SecondStatement
+public import Whitefoot.DescribeProof.Forms.Simple
+public import Whitefoot.DescribeProof.Forms.SlotReads
+public import Whitefoot.DescribeProof.Forms.Slots
 
 /-!
 # The row a statement is resumed at (part L8, #2122)
@@ -16,6 +18,9 @@ source writes, or of the one it became by moving a part (`Here.resumed_read`).
 Those with nothing left to write jump to the statement that follows
 (`resumed_jumps`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

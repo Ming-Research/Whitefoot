@@ -1,7 +1,12 @@
-import Whitefoot.CallProof.MemberFrozen
-import Whitefoot.CallProof.WriteSelection
+module
+
+public import Whitefoot.CallProof.MemberFrozen
+public import Whitefoot.CallProof.WriteSelection
 
 /-! # Declaration and runtime inputs to member write typing [PAR-1, PAR-4] -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 

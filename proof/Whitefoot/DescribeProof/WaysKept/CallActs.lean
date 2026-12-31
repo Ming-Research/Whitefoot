@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.ClauseReads.Joined
-import Whitefoot.DescribeProof.Forms.Evaluating
-import Whitefoot.DescribeProof.InPlaceCalls
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.Joined
+public import Whitefoot.DescribeProof.Forms.Evaluating
+public import Whitefoot.DescribeProof.InPlaceCalls
 
 /-!
 # The acts before a call evaluate its arguments (#2136)
@@ -11,6 +13,9 @@ store (`ArgumentActs`). `stmtEdges_read` says so of each edge of a statement's r
 that makes a call, and `call_operands` of each continuation the symbolic code
 has.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.WaysKept
 

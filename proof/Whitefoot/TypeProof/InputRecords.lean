@@ -1,5 +1,7 @@
-import Whitefoot.TypeProof.InputTables
-import Whitefoot.TypeProof.ModuleLookups
+module
+
+public import Whitefoot.TypeProof.InputTables
+public import Whitefoot.TypeProof.ModuleLookups
 
 /-! # A module's own records in each restricted input (#1560)
 
@@ -7,6 +9,9 @@ Only the target module's lookup agreement is a premise. A supplier's own
 records, read in its own restricted input, are its original records, so
 its TYPE-6 inventory check is a check of the original inventory. The
 records are read by #1556's `view_read`. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ModuleInput
 

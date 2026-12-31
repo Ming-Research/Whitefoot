@@ -1,11 +1,16 @@
-import Whitefoot.ReadProgram.ParallelTransfers
-import Whitefoot.ReadProgram.Apart
-import Whitefoot.ReadProgram.ParallelAccess
-import Whitefoot.SafetyProof.MemberActions
+module
+
+public import Whitefoot.ReadProgram.ParallelTransfers
+public import Whitefoot.ReadProgram.Apart
+public import Whitefoot.ReadProgram.ParallelAccess
+public import Whitefoot.SafetyProof.MemberActions
 
 /-! Chapter 12 on the expanded program. The sites are chosen before the
 ownership nodes are numbered. The bodies then supply the release parameters
 of the very code whose launches and nodes are read here. -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram
 
@@ -75,8 +80,8 @@ theorem noNode {pt : SourcePt} {name : String} (ended : r.memberEnd pt = some na
 
 end Parallel
 
-private def equalParams (a z : List (String × MT × Bool)) := decide (a = z)
-private def equalContext (a z : List (String × MT)) := decide (a = z)
+def equalParams (a z : List (String × MT × Bool)) := decide (a = z)
+def equalContext (a z : List (String × MT)) := decide (a = z)
 
 def entriesMatch (b : Built) (o : Outer) (prm : RowParams) (f : SourceFn) : Bool :=
   let sp := stateParams b o prm (chapterInput b o prm)

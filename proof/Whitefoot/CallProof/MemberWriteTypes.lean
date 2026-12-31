@@ -1,8 +1,13 @@
-import Whitefoot.CallProof.WriteSources
-import Whitefoot.CallProof.WriteConflicts
-import Whitefoot.SourceRowsProof
+module
+
+public import Whitefoot.CallProof.WriteSources
+public import Whitefoot.CallProof.WriteConflicts
+public import Whitefoot.SourceRowsProof
 
 /-! # External program writes of taken source members [PAR-1, PAR-4] -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 

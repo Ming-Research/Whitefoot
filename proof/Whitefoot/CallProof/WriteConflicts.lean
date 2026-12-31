@@ -1,8 +1,13 @@
-import Whitefoot.CallProof.MemberBesideCall
-import Whitefoot.CallProof.MemberLayer
-import Whitefoot.CallProof.MemberWrites
+module
+
+public import Whitefoot.CallProof.MemberBesideCall
+public import Whitefoot.CallProof.MemberLayer
+public import Whitefoot.CallProof.MemberWrites
 
 /-! # Earlier writes to an inherited copy [PAR-1, WAIT-2] -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 

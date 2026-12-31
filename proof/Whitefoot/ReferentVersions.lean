@@ -1,4 +1,6 @@
-import Whitefoot.RowActsStatements
+module
+
+public import Whitefoot.RowActsStatements
 
 /-!
 # A parameter's referent at a cut of an edge
@@ -20,6 +22,9 @@ What holds of a version is said of two kinds of use:
 Nothing is said of the version of any other parameter. `Fixtures/ReferentVersions.lean`
 and `Fixtures/ReferentCombinations.lean` have the programs that need it so.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
