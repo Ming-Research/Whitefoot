@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.CalleeEnds.EntryRecord
-import Whitefoot.DescribeProof.ClauseReads.Selected
-import Whitefoot.StateProof.ExitView
-import Whitefoot.StateStatements
+module
+
+public import Whitefoot.DescribeProof.CalleeEnds.EntryRecord
+public import Whitefoot.DescribeProof.ClauseReads.Selected
+public import Whitefoot.StateProof.ExitView
+public import Whitefoot.StateStatements
 
 /-!
 # Where the references an exit reads through point (part L8, #2189)
@@ -14,6 +16,9 @@ at the exit, so the referent's place is where the reference was captured. The
 exit's view, and its view on a route, name the parameter by that entry version,
 so the read selects that target there (`exitSources_of`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CalleeEnds
 

@@ -1,9 +1,11 @@
-import Whitefoot.DescribeProof.CalleeEnds.FinalStep
-import Whitefoot.DescribeProof.Entries
-import Whitefoot.DescribeProof.Others
-import Whitefoot.DescribeProof.CalleeEnds.Arguments
-import Whitefoot.DescribeProof.CalleeEnds.Checked
-import Whitefoot.DescribeProof.ClauseReads.Return
+module
+
+public import Whitefoot.DescribeProof.CalleeEnds.FinalStep
+public import Whitefoot.DescribeProof.Entries
+public import Whitefoot.DescribeProof.Others
+public import Whitefoot.DescribeProof.CalleeEnds.Arguments
+public import Whitefoot.DescribeProof.CalleeEnds.Checked
+public import Whitefoot.DescribeProof.ClauseReads.Return
 
 /-!
 # A source function's guarantees at its caller (part L8, #2189)
@@ -14,6 +16,9 @@ of histories needed for a reference read comes from that row's EndReads.
 For invariants, the continuation identifies the exact declaration whose
 clauses are owed.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CalleeEnds
 

@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.ArrivalReads
-import Whitefoot.DescribeProof.Forms.ObjectEnd
-import Whitefoot.OwnProofs.StartStep
+module
+
+public import Whitefoot.DescribeProof.ArrivalReads
+public import Whitefoot.DescribeProof.Forms.ObjectEnd
+public import Whitefoot.OwnProofs.StartStep
 
 /-!
 # The end of a row that starts a call (part L8, #2123)
@@ -11,6 +13,9 @@ reference is bound, and the start ends none (`valid_started`). No root the
 activation reads is a binding of the new context (`started_taken`), so the arrival
 after the arguments' acts agrees with the machine after the step.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

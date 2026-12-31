@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.ClauseReads.Uses
-import Whitefoot.EntryReturnStatements
-import Whitefoot.StateProof.ReadMap.Through
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.Uses
+public import Whitefoot.EntryReturnStatements
+public import Whitefoot.StateProof.ReadMap.Through
 
 /-!
 # The parameters an exit's obligations read through (part L8)
@@ -14,6 +16,9 @@ where no binder of the clause's route has the parameter's name: a clause reads
 through a name outside its own binders (`StatedThrough`), and a capture-avoiding
 substitution of other names keeps the read (`subst_used`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ClauseRoots
@@ -283,15 +288,15 @@ def Remaining (cs : ArgumentCounts) (x : String) (us : List ReadUse) : Prop :=
   ∃ u ∈ us, u.root = x ∧ u.selection.isSome = true ∧
     ∀ n, cs x = some n → ∀ early, u.term.directLength? ≠ some (x, early)
 
-private theorem Remaining.left {cs : ArgumentCounts} {us vs : List ReadUse}
+theorem Remaining.left {cs : ArgumentCounts} {us vs : List ReadUse}
     (h : Remaining cs x us) : Remaining cs x (us ++ vs) :=
   h.imp fun _ h => ⟨List.mem_append_left _ h.1, h.2⟩
 
-private theorem Remaining.right {cs : ArgumentCounts} {us vs : List ReadUse}
+theorem Remaining.right {cs : ArgumentCounts} {us vs : List ReadUse}
     (h : Remaining cs x vs) : Remaining cs x (us ++ vs) :=
   h.imp fun _ h => ⟨List.mem_append_right _ h.1, h.2⟩
 
-private theorem Remaining.changeCounts {cs ds : ArgumentCounts} {us : List ReadUse}
+theorem Remaining.changeCounts {cs ds : ArgumentCounts} {us : List ReadUse}
     (h : Remaining cs x us) (eq : ds x = cs x) : Remaining ds x us := by
   obtain ⟨u, mem, root, sel, other⟩ := h
   exact ⟨u, mem, root, sel, fun n hn => other n (eq ▸ hn)⟩

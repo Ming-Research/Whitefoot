@@ -1,9 +1,11 @@
-import Whitefoot.DescribeProof.ClauseReads.PassedTyped
-import Whitefoot.DescribeProof.CalleeEnds.Source
-import Whitefoot.DescribeProof.ReturnEntry
-import Whitefoot.DescribeProof.EndedStates
-import Whitefoot.DescribeProof.ClauseReads.Begins
-import Whitefoot.DescribeProof.Returns.Selection
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.PassedTyped
+public import Whitefoot.DescribeProof.CalleeEnds.Source
+public import Whitefoot.DescribeProof.ReturnEntry
+public import Whitefoot.DescribeProof.EndedStates
+public import Whitefoot.DescribeProof.ClauseReads.Begins
+public import Whitefoot.DescribeProof.Returns.Selection
 
 /-!
 # Identifying the activation that returned (#2189)
@@ -13,6 +15,9 @@ activations began in the first machine after the same call, at the top
 of the same strand. This identifies the parameters' saved bindings
 without assuming that the return witnesses themselves are identical.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CalleeEnds
 

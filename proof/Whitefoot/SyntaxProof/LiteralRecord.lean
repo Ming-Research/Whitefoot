@@ -1,5 +1,7 @@
-import Whitefoot.SyntaxProof.WorkedSound
-import Whitefoot.SyntaxProof.WorkedToks
+module
+
+public import Whitefoot.SyntaxProof.WorkedSound
+public import Whitefoot.SyntaxProof.WorkedToks
 
 /-!
 # A literal source record derives its literal tree
@@ -26,6 +28,9 @@ gives is the literal one (`GrammarUnambiguous`). The worked example
 (`FirstCaseProof/Parses.lean`) and the first overlap case with its two
 controls (`OverlapCaseProof/Parses.lean`) are such records.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

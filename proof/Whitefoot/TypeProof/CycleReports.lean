@@ -1,5 +1,7 @@
-import Whitefoot.TypeProof.CycleSearch
-import Whitefoot.TypeProof.Names
+module
+
+public import Whitefoot.TypeProof.CycleSearch
+public import Whitefoot.TypeProof.Names
 
 /-! # TYPE-2 condition 4, part 16.4: the report of a returning cycle (#1564)
 
@@ -14,6 +16,9 @@ finds the written field that elaborated it, and the written field's
 first name resolves to that identity. So the report has at least one
 eligible field, and the fold of `first` keeps the earliest of all of
 them in source order. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.LayoutReports
 

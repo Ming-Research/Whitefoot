@@ -1,4 +1,6 @@
-import Whitefoot.ConcurrencyLemmas
+module
+
+public import Whitefoot.ConcurrencyLemmas
 
 /-! # The reduction of completed children and restoration of the starter (#1034)
 
@@ -6,6 +8,9 @@ The raw join exists before the turn test and independently of replay.
 On a committed join, run the site on the starter's isolated stack from
 each supplied pause. Every child boundary gives one link for every cell.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -37,7 +42,7 @@ private theorem appendSolo {a b d : Machine P} {inside : Machine P → Prop}
 variable {T : CellDomain} {st : Strand P} {b : MemberSite P}
   {ids : List StrandId} {a u : Machine P}
 
-private theorem JoinSegments.path (segments : JoinSegments c env T m y st b ids a u) :
+theorem JoinSegments.path (segments : JoinSegments c env T m y st b ids a u) :
     StepsAlone c env.solo y (fun _ => True) a u := by
   induction segments with
   | nil => exact .refl _

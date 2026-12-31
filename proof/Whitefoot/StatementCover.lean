@@ -1,6 +1,8 @@
-import Whitefoot.ReferenceLedger
-import Whitefoot.SourceSites
-import Whitefoot.ContextParts
+module
+
+public import Whitefoot.ReferenceLedger
+public import Whitefoot.SourceSites
+public import Whitefoot.ContextParts
 
 /-!
 # The accesses of a member, statement by statement (PAR-1, PAR-2)
@@ -31,6 +33,9 @@ of `ObligationsSound` that #2345 has as its task for a member that is a call, an
 #2144 for the others. `statementCovers_of_test` proves one step's cover from an
 evaluated test.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

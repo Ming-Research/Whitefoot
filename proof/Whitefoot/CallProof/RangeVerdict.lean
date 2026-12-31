@@ -1,4 +1,6 @@
-import Whitefoot.OwnProofs.RowCuts
+module
+
+public import Whitefoot.OwnProofs.RowCuts
 
 /-!
 # A verdict on a range also holds on its remaining interval [OWN-7]
@@ -6,6 +8,9 @@ import Whitefoot.OwnProofs.RowCuts
 Only the terminal range changes. Its upper end is a fresh symbol, and
 the lower end stays fixed unless the new interval is empty.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace CallProof

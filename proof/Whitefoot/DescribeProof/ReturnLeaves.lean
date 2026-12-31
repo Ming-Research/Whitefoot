@@ -1,8 +1,10 @@
-import Whitefoot.OwnProofs.FrameSteps
-import Whitefoot.DescribeProof.Forms.Carrying
-import Whitefoot.DescribeProof.Forms.Formals
-import Whitefoot.DescribeProof.Forms.RowEnd
-import Whitefoot.DescribeProof.RootTypes.Roots
+module
+
+public import Whitefoot.OwnProofs.FrameSteps
+public import Whitefoot.DescribeProof.Forms.Carrying
+public import Whitefoot.DescribeProof.Forms.Formals
+public import Whitefoot.DescribeProof.Forms.RowEnd
+public import Whitefoot.DescribeProof.RootTypes.Roots
 
 /-!
 # Leaving the operands held over a call (part L8, #2187)
@@ -13,6 +15,9 @@ another root selects an operand or depends on it for its path. Each such
 leave removes an ordinary binding, so the versions of the remaining roots
 follow the store through the leaves and the continuation's measure reads.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

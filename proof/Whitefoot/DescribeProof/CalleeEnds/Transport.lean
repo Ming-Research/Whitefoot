@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.CalleeEnds.Derived
-import Whitefoot.StateProof.FramesAlike
-import Whitefoot.ConcurrencyProof.JoinFrozen
+module
+
+public import Whitefoot.DescribeProof.CalleeEnds.Derived
+public import Whitefoot.StateProof.FramesAlike
+public import Whitefoot.ConcurrencyProof.JoinFrozen
 
 /-!
 # From a callee's return frame to the caller's (part L8, #2189)
@@ -9,6 +11,9 @@ The two frames agree on values and types. Only the parameters through
 which a clause reads need agree on validity and on the two contents of
 the reference. In particular the result can be placed at another root.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CalleeEnds
 

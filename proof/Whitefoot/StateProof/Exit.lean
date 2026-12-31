@@ -1,4 +1,6 @@
-import Whitefoot.StateProof.ExitView
+module
+
+public import Whitefoot.StateProof.ExitView
 
 /-!
 # Piece 10 of part L8's proofs: the postconditions at an exit (#903)
@@ -19,6 +21,9 @@ another variant.
 `research/investigations/spec-redesign/LEAN-L8.md`, "The pieces of the
 proofs", says what this piece proves.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ExitProof

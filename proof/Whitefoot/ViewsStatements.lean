@@ -1,8 +1,10 @@
-import Whitefoot.ExchangeOf
-import Whitefoot.ArgumentPaths
-import Whitefoot.Judgments
-import Whitefoot.MemberKinds
-import Whitefoot.ViewsTyped
+module
+
+public import Whitefoot.ExchangeOf
+public import Whitefoot.ArgumentPaths
+public import Whitefoot.Judgments
+public import Whitefoot.MemberKinds
+public import Whitefoot.ViewsTyped
 
 /-!
 # What two views of one program give part L4
@@ -20,6 +22,9 @@ and `ViewsOverlapSound` its overlap answers. `GuardReadsCovered`
 statement's guard, whose reads are accesses of no row, and
 `GuardReadsDeclared` puts them under the declared one.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

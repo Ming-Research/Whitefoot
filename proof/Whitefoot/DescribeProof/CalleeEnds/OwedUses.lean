@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.ClauseReads.ReturnUses
-import Whitefoot.DescribeProof.ClauseReads.RootedReads
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.ReturnUses
+public import Whitefoot.DescribeProof.ClauseReads.RootedReads
 
 /-!
 # What an exit's obligations read (part L8, #2189)
@@ -11,6 +13,9 @@ reads through a reference parameter only, one that a clause of a call's return
 reads through too (`OwedReads`). So what a call gives of the references its
 return reads through covers what the exit reads.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CalleeEnds
 

@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.RowBinding
-import Whitefoot.OwnProofs.RowPrefixReferences
+module
+
+public import Whitefoot.OwnProofs.RowBinding
+public import Whitefoot.OwnProofs.RowPrefixReferences
 
 /-!
 # Part L4, block D. The row that begins an atomic statement
@@ -14,6 +16,9 @@ The bindings that name one object are declared alike (`rowNamesAlike`), so
 the state a binding of the frame references has the type the binding declares
 at every cut (`begin_types`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.RowBegins
 

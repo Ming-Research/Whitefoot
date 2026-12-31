@@ -1,5 +1,7 @@
-import Whitefoot.StateProof.ReadMap.Norm
-import Whitefoot.StateProof.ReadMap.Source
+module
+
+public import Whitefoot.StateProof.ReadMap.Norm
+public import Whitefoot.StateProof.ReadMap.Source
 
 /-!
 # The roots a formed clause reads (part L8)
@@ -12,6 +14,9 @@ replaced by a parameter or by its referent. So each use the clause makes
 (`Stated.readUses`) names such a root (`stated_uses`), which is what the frames
 of an entry, a return and a header have entries for.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ClauseRoots
@@ -562,7 +567,7 @@ spine, even when that spine is an index or an operand of another read. -/
 def LocatedUse (A D : String → Prop) (u : ReadUse) : Prop :=
   RootUse A D u ∧ (∀ b ∈ u.scope, b.var ≠ u.root) ∧ u ∈ Term.usesIn u.scope u.term u.term
 
-private def SpineUse (A D : String → Prop) (bs : List Binder) (whole : Term) (u : ReadUse) : Prop :=
+def SpineUse (A D : String → Prop) (bs : List Binder) (whole : Term) (u : ReadUse) : Prop :=
   RootUse A D u ∧ (∀ b ∈ u.scope, b.var ≠ u.root) ∧
     ((u.scope = bs ∧ u.term = whole) ∨ u ∈ Term.usesIn u.scope u.term u.term)
 

@@ -1,7 +1,9 @@
-import Whitefoot.TypeProof.Cells
-import Whitefoot.OwnProofs.FitEdit
-import Whitefoot.Realize
-import Whitefoot.Equality
+module
+
+public import Whitefoot.TypeProof.Cells
+public import Whitefoot.OwnProofs.FitEdit
+public import Whitefoot.Realize
+public import Whitefoot.Equality
 
 /-!
 # The types chapter 9 reads are those chapter 7's cells judge
@@ -17,6 +19,9 @@ It gives `TypeValuesExact` (`CellsMatchTypes.exact`).
 `scalarOf_iff` says that the cells' scalars are those part L3 gives a
 primitive type.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,5 +1,7 @@
-import Whitefoot.Realize
-import Whitefoot.OwnStatements
+module
+
+public import Whitefoot.Realize
+public import Whitefoot.OwnStatements
 
 /-!
 # Chapter 7's and chapter 9's views describe one program
@@ -24,6 +26,9 @@ that passes chapter 9 and not these is outside what is proved.
 #2047 takes the parameters a row does not name out of the comparison, after
 which the second is not needed.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

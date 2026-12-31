@@ -1,6 +1,8 @@
-import Whitefoot.EntryReturnStatements
-import Whitefoot.StateProof.ExitView
-import Whitefoot.StateProof.Header.Invariants
+module
+
+public import Whitefoot.EntryReturnStatements
+public import Whitefoot.StateProof.ExitView
+public import Whitefoot.StateProof.Header.Invariants
 
 /-!
 # What an exit's obligations read is there (part L8, #1994)
@@ -17,6 +19,9 @@ names, types and variants is of the contract's formation [REL-5]. Two parts of
 `ExitNamed` are of the run: a parameter of a reference's type holds a reference,
 and a named constant that does not fold to an integer has a value in the store.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

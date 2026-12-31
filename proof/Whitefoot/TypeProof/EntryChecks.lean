@@ -1,6 +1,8 @@
-import Whitefoot.TypeProof.Closure
-import Whitefoot.TypeProof.EntryViews
-import Whitefoot.TypeProof.ModuleReports
+module
+
+public import Whitefoot.TypeProof.Closure
+public import Whitefoot.TypeProof.EntryViews
+public import Whitefoot.TypeProof.ModuleReports
 
 /-!
 # Entry checks under a change of entries, L3 piece 14's part 5
@@ -12,6 +14,9 @@ Replacing the graph's entries changes none of these, so the run lists the
 same functions, inspections and reports, and its schedule ends at the
 same fuel [MOD-9].
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace EntryChange

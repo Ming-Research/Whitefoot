@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.ClauseReads.PassedAtEnd
-import Whitefoot.CallProof.OutsideKept
-import Whitefoot.DescribeProof.BodyKept
-import Whitefoot.DescribeProof.Returns.Supplied
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.PassedAtEnd
+public import Whitefoot.CallProof.OutsideKept
+public import Whitefoot.DescribeProof.BodyKept
+public import Whitefoot.DescribeProof.Returns.Supplied
 
 /-!
 # What the return reads through a parameter
@@ -11,6 +13,9 @@ valuation of the caller's state. The entry copy leads to a root the
 caller can read. The comparison that protects the contract read also
 excludes each destination the caller left empty.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

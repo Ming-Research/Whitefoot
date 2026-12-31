@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.ReferentVersions.Carry
-import Whitefoot.DescribeProof.EdgeBegins
-import Whitefoot.DescribeProof.InPlaceCalls
-import Whitefoot.StateProof.Extend.Call
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.Carry
+public import Whitefoot.DescribeProof.EdgeBegins
+public import Whitefoot.DescribeProof.InPlaceCalls
+public import Whitefoot.StateProof.Extend.Call
 
 /-!
 # A call of an operation on values in the middle of a row (#2199)
@@ -10,6 +12,9 @@ The result can supply an index to the remaining acts. The continuation
 has new nodes for the result and facts about it. When the operands are
 all values, neither a region update nor a stored window is among them.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

@@ -1,6 +1,8 @@
-import Whitefoot.StateProof.PointReads
-import Whitefoot.StateProof.FrozenValue
-import Whitefoot.StateProof.CallReads
+module
+
+public import Whitefoot.StateProof.PointReads
+public import Whitefoot.StateProof.FrozenValue
+public import Whitefoot.StateProof.CallReads
 
 /-!
 # The values a point reads keep an arrival covered (piece 4b)
@@ -19,6 +21,9 @@ point the value it was fixed to at entry (`Frozen.value_kept`), so the
 clause's steps lie within the formal's (`outer_steps`), and the version is
 observed along them as the store is (`Frozen.refine`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

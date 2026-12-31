@@ -1,6 +1,8 @@
-import Whitefoot.Relation
-import Whitefoot.Equality
-import Whitefoot.Interface.Deref
+module
+
+public import Whitefoot.Relation
+public import Whitefoot.Equality
+public import Whitefoot.Interface.Deref
 
 /-!
 # What a relation means (REL-1, REL-2, REL-4, MSR-3)
@@ -14,6 +16,9 @@ into a store, or, for a range reference, the element places it holds
 (`derefStep`). A relation evaluates nothing: its meaning is a function of the
 frame, which returns no store and makes no access.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

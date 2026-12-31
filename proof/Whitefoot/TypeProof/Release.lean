@@ -1,5 +1,7 @@
-import Whitefoot.TypeProof.Interface
-import Whitefoot.TypeProof.RootCycles
+module
+
+public import Whitefoot.TypeProof.Interface
+public import Whitefoot.TypeProof.RootCycles
 
 /-! # Release work after substitution (TYPE-12)
 
@@ -7,6 +9,9 @@ The search reads only types a value can hold. The larger closure of owned
 parts bounds the search even though that closure includes the element at
 zero capacity. Its finite list is needed only in the proof.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 open L3
@@ -36,14 +41,14 @@ private theorem extend (path : Reach (holdingStepTys inv) root t)
 
 /-- Every visited type was a miss and has contributed all its children.
 The pending list can contain duplicates, including types already seen. -/
-private structure Frontier (inv : Inventory) (ctx : List Bound) (root : Ty)
+structure Frontier (inv : Inventory) (ctx : List Bound) (root : Ty)
     (seen pending : List Ty) : Prop where
   first : root ∈ seen ∨ root ∈ pending
   reached : ∀ x ∈ pending, Reach (holdingStepTys inv) root x
   visited : ∀ x ∈ seen, releaseAction inv ctx x ≠ true ∧
     ∀ y ∈ holdingStepTys inv x, y ∈ seen ∨ y ∈ pending
 
-private theorem Frontier.trim (h : Frontier inv ctx root seen pending) :
+theorem Frontier.trim (h : Frontier inv ctx root seen pending) :
     Frontier inv ctx root seen (pending.dropWhile seen.contains) ∧
     ∀ x xs, pending.dropWhile seen.contains = x :: xs → x ∉ seen := by
   induction pending with
@@ -66,7 +71,7 @@ private theorem Frontier.trim (h : Frontier inv ctx root seen pending) :
       rw [keep]
       exact ⟨h, by rintro _ _ e; cases e; exact mem⟩
 
-private theorem Frontier.advance (h : Frontier inv ctx root seen (t :: pending))
+theorem Frontier.advance (h : Frontier inv ctx root seen (t :: pending))
     (miss : releaseAction inv ctx t ≠ true) :
     Frontier inv ctx root (t :: seen) (holdingStepTys inv t ++ pending) := by
   have keep (y : Ty) (hy : y ∈ seen ∨ y ∈ t :: pending) :
@@ -86,7 +91,7 @@ private theorem Frontier.advance (h : Frontier inv ctx root seen (t :: pending))
     · exact ⟨miss, fun _ edge => .inr (List.mem_append_left _ edge)⟩
     · exact ⟨(h.visited y old).1, fun z hz => keep z ((h.visited y old).2 z hz)⟩
 
-private theorem Frontier.empty (h : Frontier inv ctx root seen []) :
+theorem Frontier.empty (h : Frontier inv ctx root seen []) :
     ¬ ReleaseWorks inv ctx root := by
   rintro ⟨x, path, hit⟩
   have closed (a b : Ty) (p : Reach (holdingStepTys inv) a b) (ha : a ∈ seen) : b ∈ seen := by

@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.ClauseReads.Host
-import Whitefoot.DescribeProof.ClauseReads.PassedTyped
-import Whitefoot.DescribeProof.InPlaceReturns
-import Whitefoot.DescribeProof.ReturnEntry
-import Whitefoot.DescribeProof.SuppliedReferences
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.Host
+public import Whitefoot.DescribeProof.ClauseReads.PassedTyped
+public import Whitefoot.DescribeProof.InPlaceReturns
+public import Whitefoot.DescribeProof.ReturnEntry
+public import Whitefoot.DescribeProof.SuppliedReferences
 
 /-!
 # Reading the postconditions of supplied calls
@@ -12,6 +14,9 @@ For a library definition, recover the entry of the frame that returned. The
 reference in the caller's clause is the argument bound there. Its selection
 has typed contents both at the call and after the last row.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ClauseReads

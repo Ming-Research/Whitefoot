@@ -1,4 +1,6 @@
-import Whitefoot.StateProof.Header.Overlaid
+module
+
+public import Whitefoot.StateProof.Header.Overlaid
 
 /-!
 # An overlay is observed as the content it takes the listed places from (STATE-5, #2265)
@@ -18,6 +20,9 @@ overlay is the back edge's or the store's or stands so again (`overlays_blend`).
 What lies between, the slot sequence of a window, may have another number of parts
 in the overlay than in either, and no observation tells it.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

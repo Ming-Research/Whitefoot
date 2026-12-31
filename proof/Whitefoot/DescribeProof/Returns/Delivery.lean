@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.ClauseReads.Return
-import Whitefoot.DescribeProof.Returns.Statements
-import Whitefoot.OwnProofs.StepSharesWaits
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.Return
+public import Whitefoot.DescribeProof.Returns.Statements
+public import Whitefoot.OwnProofs.StepSharesWaits
 
 /-! # A supplied child's return at the join of its binding
 
@@ -8,6 +10,9 @@ The join evaluates no new arguments. Its caller retains the values of
 the start in reach. The child returns a single result to the destination
 selected by the join, which can receive it later than the return.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns.Supplied
 

@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Runs
-import Whitefoot.HeaderStatements
+module
+
+public import Whitefoot.DescribeProof.Runs
+public import Whitefoot.HeaderStatements
 
 /-!
 # The parts give the statement about joins and headers (part L8, #2020)
@@ -12,6 +14,9 @@ visit of a stretch of the run since the header. Of what they take,
 and `Reader.NoEntrySelections`. Their unrestricted statements remain open,
 as do `WaysKept` and `HeadersLedAlike`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

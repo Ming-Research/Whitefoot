@@ -1,5 +1,7 @@
-import Whitefoot.TypingStatements
-import Whitefoot.SourceSitesFormed
+module
+
+public import Whitefoot.TypingStatements
+public import Whitefoot.SourceSitesFormed
 
 /-!
 # Form of rows at the points of a source
@@ -7,6 +9,9 @@ import Whitefoot.SourceSitesFormed
 The site judgment excludes returns in a member's own statements. This is
 needed before relocation, where a tail transfer would become a form stop.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

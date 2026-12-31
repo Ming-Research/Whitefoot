@@ -1,6 +1,8 @@
-import Whitefoot.OwnProofs.PassedApart
-import Whitefoot.ViewsProof.Arguments
-import Whitefoot.ViewsProof.Targets
+module
+
+public import Whitefoot.OwnProofs.PassedApart
+public import Whitefoot.ViewsProof.Arguments
+public import Whitefoot.ViewsProof.Targets
 
 /-!
 # A contract's reads beside a call's writes, from chapter 9's judgment (#2030)
@@ -13,6 +15,9 @@ argument in chapter 7's terms (`CallWrites.ReadApart`): the path compared is
 the argument's with the contract's or cut row's steps appended, which place resolution
 appends to the argument's location (`PathsResolveByStep.appended`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ViewsProof

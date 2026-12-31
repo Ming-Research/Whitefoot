@@ -1,5 +1,7 @@
-import Whitefoot.RowActsStatements
-import Whitefoot.StateProof.Writes.Observations
+module
+
+public import Whitefoot.RowActsStatements
+public import Whitefoot.StateProof.Writes.Observations
 
 /-!
 # A row that consumes keeps the complete values (part L8)
@@ -10,6 +12,9 @@ consumes before its acts do has a store that lacks a value the acts still
 have. `KeepsComplete.of_consume` proves that such a store meets it: a place
 above what was consumed holds a value with a hole, which is not complete.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

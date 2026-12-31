@@ -1,5 +1,7 @@
-import Whitefoot.RelMeaning
-import Whitefoot.Modules.View
+module
+
+public import Whitefoot.RelMeaning
+public import Whitefoot.Modules.View
 
 /-!
 # Where a relation is written, when it is formed, and what it owes
@@ -12,6 +14,9 @@ to REL-5's seven conditions. An owed instance is an obligation, and so is the
 definedness of each read it owes; whether an obligation is derived is the
 derivation's (chapter 11, parts L8 and L9), which `Derivation` stands for.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -813,19 +818,19 @@ structure ExitOccurrence where
 
 namespace ExitOccurrence
 
-private def domain : Obligation → Option Term
+def domain : Obligation → Option Term
   | .defined _ _ t | .scopedDefined _ _ _ t => some t
   | _ => none
 
 /-- Consecutive domain checks can share a prefix only inside one clause
 and under exactly the same preceding binders. -/
-private def sameScope : List Binder → List Binder → Bool
+def sameScope : List Binder → List Binder → Bool
   | [], [] => true
   | a :: as, b :: bs =>
     a.var == b.var && a.lo == b.lo && a.hi == b.hi && sameScope as bs
   | _, _ => false
 
-private def sameClause : Obligation → Obligation → Bool
+def sameClause : Obligation → Obligation → Bool
   | .defined k i _, .defined l j _ => decide (k = l) && i == j
   | .scopedDefined k i bs _, .scopedDefined l j cs _ =>
     decide (k = l) && i == j && sameScope bs cs

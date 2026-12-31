@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.HeldReferences.Parts
-import Whitefoot.DescribeProof.HeldReferences.Opened
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.Parts
+public import Whitefoot.DescribeProof.HeldReferences.Opened
 
 /-!
 # The arrival after an act that changes nothing of the store
@@ -9,6 +11,9 @@ activation reads through can be taken with them (`alive_quiet`). A reference val
 of a list of targets is settled where the one target that is selected is, with what that
 target gives (`made_tracked`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

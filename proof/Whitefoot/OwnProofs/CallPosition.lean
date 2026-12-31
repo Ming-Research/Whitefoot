@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.CallAccess
-import Whitefoot.OwnProofs.SlotFilled
+module
+
+public import Whitefoot.OwnProofs.CallAccess
+public import Whitefoot.OwnProofs.SlotFilled
 
 /-!
 # Slot membership at an update (L4, block F, part 3)
@@ -10,6 +12,9 @@ A subscript of an existing range instead keeps one of its saved slots.
 the access of an update's destination, independently of the fit of the value
 being taken or returned.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.CallPosition
 

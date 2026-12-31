@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.WaysKept.SelectedLength
-import Whitefoot.DescribeProof.HeldReferences.Alive
-import Whitefoot.DescribeProof.WaysKept.HostTargets
+module
+
+public import Whitefoot.DescribeProof.WaysKept.SelectedLength
+public import Whitefoot.DescribeProof.HeldReferences.Alive
+public import Whitefoot.DescribeProof.WaysKept.HostTargets
 
 /-!
 # Host outcomes and ancestors of a surviving reference [HOST-2]
@@ -9,6 +11,9 @@ The declaration lists whole parameters. A surviving reference rules
 out production at a strict ancestor. Every other produced place is
 apart from that parameter, so even the words below it stay unchanged.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.WaysKept
 

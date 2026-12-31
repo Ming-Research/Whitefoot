@@ -1,7 +1,9 @@
-import Whitefoot.Effects
-import Whitefoot.Forward
-import Whitefoot.RelLink
-import Whitefoot.Step
+module
+
+public import Whitefoot.Effects
+public import Whitefoot.Forward
+public import Whitefoot.RelLink
+public import Whitefoot.Step
 
 /-!
 # Calls: the interference of arguments, self-tail transfers, waiting calls
@@ -15,6 +17,9 @@ different roots are apart is the function's row and contract (`rowApart`).
 The forwarding construct's reading of its operand and its dispatch are in
 `Forward.lean`, which part L2's rows share.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

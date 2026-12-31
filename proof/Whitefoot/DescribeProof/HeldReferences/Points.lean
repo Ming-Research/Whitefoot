@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Forms.EdgeRoots
-import Whitefoot.DescribeProof.HeldReferences.HeaderRoots
+module
+
+public import Whitefoot.DescribeProof.Forms.EdgeRoots
+public import Whitefoot.DescribeProof.HeldReferences.HeaderRoots
 
 /-!
 # What an incoming edge supplies to a point
@@ -8,6 +10,9 @@ Selection holds without a typing premise. Under the additional premise
 P, the same induction carries referent types. Both use the valuation
 of the input taken, including when taking a loop back edge.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HeldReferences
 
