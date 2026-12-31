@@ -1,15 +1,17 @@
-import Whitefoot.DescribeProof.EdgeBegins
-import Whitefoot.DescribeProof.FormalsApart
-import Whitefoot.DescribeProof.Forms.Simple
-import Whitefoot.DescribeProof.Transfers
-import Whitefoot.ConcurrencyProof.SerialJoins
-import Whitefoot.OwnProofs.RowOperands
-import Whitefoot.RowActsStatements
-import Whitefoot.SafetyProof
-import Whitefoot.StateProof.CallWrites.Roots
-import Whitefoot.StateProof.OwnEntry
-import Whitefoot.StateProof.RowTrail
-import Whitefoot.ViewsProof.Program
+module
+
+public import Whitefoot.DescribeProof.EdgeBegins
+public import Whitefoot.DescribeProof.FormalsApart
+public import Whitefoot.DescribeProof.Forms.Simple
+public import Whitefoot.DescribeProof.Transfers
+public import Whitefoot.ConcurrencyProof.SerialJoins
+public import Whitefoot.OwnProofs.RowOperands
+public import Whitefoot.RowActsStatements
+public import Whitefoot.SafetyProof
+public import Whitefoot.StateProof.CallWrites.Roots
+public import Whitefoot.StateProof.OwnEntry
+public import Whitefoot.StateProof.RowTrail
+public import Whitefoot.ViewsProof.Program
 
 /-!
 # A row's own write is apart from what the other roots read (part L8, #2010)
@@ -30,6 +32,9 @@ each referent, and `StateProof/RowTrail.lean` reads the parameters there.
   state (`PlaceApart`). It compares nothing made when the call began.
 - `attributed_through`: a write through a reference is attributed to the row.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof.OwnWriteApart
@@ -119,7 +124,7 @@ theorem nodeRow_of {m : Machine SourcePt} (h : RunsAt w permits src env start re
     rw [hf, Option.bind_some, hv]
     rfl
   have at_ := ViewsProof.node_at views hb hn view
-  have site := h.runs.1 f.point i j point
+  have site := h.runs.site f.point i j point
   have sig := ViewsProof.functionsAll_at cl.signatures hb hf
   have params : body.params = fn.boundary.bodyParams :=
     of_decide_eq_true (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp sig).1).2

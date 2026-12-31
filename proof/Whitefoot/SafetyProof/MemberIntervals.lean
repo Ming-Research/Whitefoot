@@ -1,0 +1,198 @@
+module
+
+public import Whitefoot.StateProof.JudgedViews
+public import Whitefoot.StateProof.Bounds
+public import Whitefoot.OpProof.AccumulateOperands
+
+/-! # Product intervals at an operand prefix
+
+The state may hold the operand as a version. Give it a root in the
+interpretation used for the bound. Every old fact reads only values and
+constants, so the extra root either repeats the existing entry or is fresh.
+-/
+
+@[expose] public section
+
+
+namespace Kernel
+open StateProof StateProof.Growing StateProof.Iterations
+
+variable {σ : StateSetting} {s : State σ} {a : ArrivalAt σ} {v : SValuation}
+
+theorem basisInterval_mem (laws : StateLaws σ) (wf : s.WellFormed = true)
+    (cover : CoversUnder σ s a v) (fold : StoresFold a)
+    {x : String} {t : IntTy} {z : Int} {I : Itv}
+    (held : OperandHolds σ s v x (.owned (t.val z))) (typed : t.mem z = true)
+    (read : basisInterval s x t = some I) : I.mem z = true := by
+  let old := frameOf σ s (evalAll σ v s) a.entry a.store a.history
+  let fs := s.plainRels ++ rangeRels σ s [s.canon x]
+  obtain ⟨ty, hty, fit⟩ := held.2
+  let e : RootEntry σ.toRelSetting :=
+    { name := s.canon x, root := .binding ([], 0) (s.canon x), held := .owned (t.val z), ty }
+  let fr := { old with roots := e :: old.roots }
+  have here : fr.lookup (s.canon x) = some e := by simp [fr, RelFrame.lookup, e]
+  have has := has_of_content held.1
+  have same (y : String) (hy : Bounds.OldName s y) : old.lookup y = fr.lookup y := by
+    by_cases eq : s.canon x = y
+    · subst y
+      rw [here]
+      rcases hy with hv | hc
+      · obtain ⟨n, hn, name, sv, kind⟩ := isVal_mem hv
+        have lookup := node?_of_mem (wf_parts wf).1 hn
+        rw [name] at lookup
+        rw [State.tyOf, lookup, Option.map_some] at hty
+        change (frameOf σ s _ _ _ _).lookup _ = _
+        rw [frame_lookup _ _ _ _ (wf_parts wf).1, lookup]
+        have value := held.1
+        simp only [Option.bind_some, frameEntry, kind, frameHeld, name, value, Option.map_some, e,
+          Option.some.inj hty]
+      · rw [Bounds.no_const wf hc] at has
+        contradiction
+    · simp [fr, RelFrame.lookup, e, eq]
+  have constants : ConstantsRead σ.toRelSetting fr := by
+    refine ⟨fold, fun y hy => ⟨rfl, ?_⟩⟩
+    rw [← same y (.inr hy)]
+    exact ((Bounds.constants_read (v := v) wf fold).2 y hy).2
+  have truth : ∀ r ∈ fs, evalRel σ.toRelSetting fr r = some true := by
+    intro r hr
+    rcases List.mem_append.mp hr with hr | hr
+    · obtain ⟨fact, hfact, he⟩ := List.mem_filterMap.mp hr
+      obtain ⟨member, plain⟩ := List.mem_filter.mp hfact
+      obtain ⟨cond, route⟩ := Bool.and_eq_true_iff.mp plain
+      have yes := (cover.2.2.2.2 fact member (by rw [List.isEmpty_iff.mp cond]; rfl)).1
+        (by unfold Fact.Selected; rw [Option.isNone_iff_eq_none.mp route]; trivial)
+      cases q : fact.stated <;> rw [q] at he yes
+      · cases he
+        exact (evalRel_roots old fr.roots _ (fun y hy _ =>
+          same y (Bounds.old_of_reads (Bounds.fact_reads wf member q) y
+            (RelSubst.relNames_names _ _ hy)))).symm.trans yes
+      · cases he
+    · obtain ⟨y, hy, hr⟩ := List.mem_flatMap.mp hr
+      rw [List.mem_singleton.mp hy, hty] at hr
+      obtain ⟨g, hg, he⟩ := List.mem_filterMap.mp hr
+      have yes := typeFacts_of_inTypeRange laws (f := fr) rfl here (inTypeRange_of_typedHeld fit) g hg
+      cases g with
+      | rel r' => cases he; exact yes
+      | range _ => cases he
+  have operand : evalVal σ.toRelSetting fr (.name (s.canon x)) = some (.int z) := by
+    rw [Bounds.evalVal_name (f := fr) rfl here]
+    rfl
+  have bound : ∀ e w k, evalVal σ.toRelSetting fr e = some (.int w) →
+      σ.theorySup fs e = some k → w ≤ k := by
+    intro e w k ev sup
+    have le := laws.sup_holds fs e k fr constants sup truth
+    simpa [evalRel, ev, evalVal, Cmp.eval] using le
+  have neg := evalVal_sub_int (a := tK 0) (x := 0) rfl operand
+  unfold basisInterval at read
+  split at read
+  · cases read
+  cases read
+  obtain ⟨lo, hi⟩ := IntTy.mem_iff.mp typed
+  apply Itv.mem_iff.mpr
+  constructor
+  · change ((σ.theorySup fs (.sub (tK 0) (.name (s.canon x)))).map (- ·)).getD t.lo ≤ z
+    cases eq : σ.theorySup fs (.sub (tK 0) (.name (s.canon x))) with
+    | none => exact lo
+    | some k =>
+      have h := bound _ _ _ neg eq
+      change -k ≤ z
+      omega
+  · change z ≤ (σ.theorySup fs (.name (s.canon x))).getD t.hi
+    cases eq : σ.theorySup fs (.name (s.canon x)) with
+    | none => exact hi
+    | some k => exact bound _ _ _ operand eq
+
+
+
+private theorem decodedRange {ts : List Ty} {ws : List Owned}
+    (bad : Op.mul.domainAt ts ws = some false) (t : IntTy) (z : Int)
+    (mem : t.val z ∈ ws) : t.mem z = true := by
+  rw [Op.domainAt_single (row := rowMul) (by rfl)] at bad
+  change ((int2? ws).map fun d => exactDomain .mul d.1 d.2.1 d.2.2) = some false at bad
+  obtain ⟨⟨u, x, y⟩, h, _⟩ := Option.map_eq_some_iff.mp bad
+  obtain ⟨rfl, hx, hy⟩ := int2?_some h
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
+  rcases mem with eq | eq
+  · cases Accumulate.val_type eq
+    have : z = x := (Owned.int.inj eq).2.2
+    exact this.symm ▸ hx
+  · cases Accumulate.val_type eq
+    have : z = y := (Owned.int.inj eq).2.2
+    exact this.symm ▸ hy
+
+/-- A zipped interval belongs to the argument at the same index. Existing
+literal intervals survive the refinement unchanged. -/
+theorem memberIntervals {st : State σ} {a : ArrivalAt σ} {ownTy : σ.Ty → Option Ty}
+    {args : List String} {raw : Occurrence} {ws : List Owned}
+    (laws : StateLaws σ)
+    (ints : ∀ ty b sign w, ownTy ty = some (.int b sign) → σ.typed w ty = true → ∃ z, w = .int b sign z)
+    (wf : st.WellFormed = true)
+    (cover : CoversUnder _ st a v) (fold : StoresFold a)
+    (len : args.length = ws.length)
+    (held : ∀ u w, (u, w) ∈ args.zip ws → OperandHolds _ st v u (.owned w))
+    (types : args.mapM (fun x => (st.tyOf (st.canon x)).bind ownTy) = some raw.tys)
+    (range : ∀ t : IntTy, ∀ z, t.val z ∈ ws → t.mem z = true)
+    (literal : SingletonIntervals raw ws) : IntervalsRead (allIntervals st args raw) ws := by
+  intro i I hi
+  unfold allIntervals at hi
+  dsimp only at hi
+  rw [List.getElem?_map] at hi
+  obtain ⟨⟨⟨x, ty⟩, known⟩, hz, he⟩ := Option.map_eq_some_iff.mp hi
+  obtain ⟨hp, hk⟩ := List.getElem?_zip_eq_some.mp hz
+  obtain ⟨hx, ht⟩ := List.getElem?_zip_eq_some.mp hp
+  cases known with
+  | some J =>
+    cases he
+    exact literal.mem i _ hk
+  | none =>
+    cases ty with
+    | int b sign =>
+      obtain ⟨t, shape, bound⟩ := Option.bind_eq_some_iff.mp he
+      obtain ⟨rfl, rfl⟩ := IntTy.ofShape?_some shape
+      obtain ⟨y, hy, hty⟩ := mapM_get types ht
+      rw [hx] at hy
+      cases hy
+      obtain ⟨w, hw⟩ := get_of_length len hx
+      have holds := held x w (zip_mem hx hw)
+      obtain ⟨u, hu, typed⟩ := holds.2
+      rw [hu] at hty
+      have own : ownTy u = some (.int t.bits t.signed) := hty
+      obtain ⟨z, rfl⟩ := ints u _ _ w own (typedHeld_owned typed)
+      exact ⟨_, _, z, hw, basisInterval_mem laws wf cover fold holds
+        (range t z (List.mem_of_getElem? hw)) bound⟩
+    | _ => cases he
+
+/-- Keep the actual OP-17 route, including a constant or the corner test
+of a product. Only the interval evidence changes from the raw reading. -/
+theorem intervalOccurrence_domain {st : State σ} {a : ArrivalAt σ}
+    {sp : SourceStateParams σ} {ownTy : σ.Ty → Option Ty} {inv : Inventory} {bounds : List Bound} {r : String} {args : List String} {raw : Occurrence} {ws : List Owned}
+    (laws : StateLaws σ)
+    (ints : ∀ ty b sign w, ownTy ty = some (.int b sign) → σ.typed w ty = true → ∃ z, w = .int b sign z)
+    (queries : QueriesRead σ.toRelSetting ownTy)
+    (wf : st.WellFormed = true) (cover : CoversUnder _ st a v) (fold : StoresFold a)
+    (read : readOccurrence ownTy st r args = some raw)
+    (reading : sp.rowReading st r args =
+      some (.occurrence inv bounds (withIntervals st args raw)))
+    (len : args.length = ws.length)
+    (held : ∀ u w, (u, w) ∈ args.zip ws → OperandHolds _ st v u (.owned w))
+    {derives : State σ → Obligation → Bool} (sound : DerivesSound σ derives)
+    (judged : judgeRowAct sp derives st r args = []) :
+    raw.op.domainAt raw.targs ws ≠ some false := by
+  intro bad
+  have safe := judged_occurrence_with laws sound ints queries
+    wf cover fold reading read len held (by
+      intro f ops R
+      unfold withIntervals
+      split
+      · exact ⟨R.tys, R.targs, R.numeric, R.shape, R.consts, R.length, R.itvs.mem, R.vals⟩
+      · rename_i mul
+        have eq : raw.op = .mul := by simpa using mul
+        rw [eq] at bad
+        exact ⟨R.tys, R.targs, R.numeric, R.shape, R.consts, R.length,
+          memberIntervals laws ints wf cover fold len held (readOccurrence_spec read).2.2.1
+            (decodedRange bad) R.itvs, R.vals⟩)
+    judged
+  unfold withIntervals at safe
+  split at safe <;> exact safe bad
+
+end Kernel

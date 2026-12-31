@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.JoinStarts
+module
+
+public import Whitefoot.DescribeProof.JoinStarts
 
 /-!
 # Where a joined context returned its result (part L8, #2187)
@@ -9,6 +11,9 @@ returning from its only frame. The one destination forces one value. Tracing
 the completed record back from the join to that step also shows that the
 frame was never ready again.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.ChildReturn
 

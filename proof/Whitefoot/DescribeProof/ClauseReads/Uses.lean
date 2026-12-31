@@ -1,5 +1,7 @@
-import Whitefoot.StateProof.ReadMap.Norm
-import Whitefoot.StateProof.ReadMap.Source
+module
+
+public import Whitefoot.StateProof.ReadMap.Norm
+public import Whitefoot.StateProof.ReadMap.Source
 
 /-!
 # The roots a formed clause reads (part L8)
@@ -12,6 +14,9 @@ replaced by a parameter or by its referent. So each use the clause makes
 (`Stated.readUses`) names such a root (`stated_uses`), which is what the frames
 of an entry, a return and a header have entries for.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ClauseRoots

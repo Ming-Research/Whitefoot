@@ -1,4 +1,6 @@
-import Whitefoot.Chapter6
+module
+
+public import Whitefoot.Chapter6
 
 /-!
 # Elaboration under a change of scope
@@ -9,6 +11,9 @@ every elaborated type, argument list and nominal declaration. Replacing the
 program's entries is one such change (`EntryCongruence`), and replacing the
 parameters of part L13 is another (`paramsInventory`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 open Modules (Program FileId ModId DeclRef DeclView Generic CTerm ConstW TyW Site)
@@ -28,7 +33,7 @@ structure ScopeMap (φ : NameScope → NameScope) : Prop where
   keyEq : ∀ sc (k : L3.FullArguments.Key), k.scope (φ sc) = φ (k.scope sc)
 
 /-- Each parameter's head, its source scope changed. -/
-private def headIn (φ : NameScope → NameScope) : ParamHead → ParamHead
+def headIn (φ : NameScope → NameScope) : ParamHead → ParamHead
   | .c n (some (src, w)) => .c n (some (φ src, w))
   | h => h
 

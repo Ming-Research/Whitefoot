@@ -1,15 +1,17 @@
-import Whitefoot.DescribeProof.Returns.Ancestors
-import Whitefoot.DescribeProof.Returns.Covering
-import Whitefoot.DescribeProof.Returns.EntryNode
-import Whitefoot.DescribeProof.CallWriteApart
-import Whitefoot.DescribeProof.ClauseReads.Return
-import Whitefoot.DescribeProof.Returns.Reads
-import Whitefoot.DescribeProof.Returns.Selection
-import Whitefoot.DescribeProof.Returns.Shown
-import Whitefoot.DescribeProof.Returns.Source
-import Whitefoot.DescribeProof.Returns.Typed
-import Whitefoot.DescribeProof.Returns.Written
-import Whitefoot.DescribeProof.WaysKept.Slots
+module
+
+public import Whitefoot.DescribeProof.Returns.Ancestors
+public import Whitefoot.DescribeProof.Returns.Covering
+public import Whitefoot.DescribeProof.Returns.EntryNode
+public import Whitefoot.DescribeProof.CallWriteApart
+public import Whitefoot.DescribeProof.ClauseReads.Return
+public import Whitefoot.DescribeProof.Returns.Reads
+public import Whitefoot.DescribeProof.Returns.Selection
+public import Whitefoot.DescribeProof.Returns.Shown
+public import Whitefoot.DescribeProof.Returns.Source
+public import Whitefoot.DescribeProof.Returns.Typed
+public import Whitefoot.DescribeProof.Returns.Written
+public import Whitefoot.DescribeProof.WaysKept.Slots
 
 /-!
 # Combining the store and the argument facts of a body return
@@ -18,6 +20,9 @@ The arrival and its parameters are common to all valuations. The table
 equations are needed only for a callee with an operation row. The source
 of a clause read uses the entry copy, never the parameter's final value.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 
@@ -48,7 +53,7 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
     (ends : CalleeEnds R src prior s g.act earlier k rs atEnd)
     (running : atEnd.strand? s = some under)
     (entries : EveryDescribed EntryComparedApart)
-    (supplied : SuppliedAt R src g.point entry →
+    (supplied : SuppliedAt R src g.point entry passed →
       (∃ sig, R.SignatureOf src entry info.callee sig) ∧
       comparedApart (R.setting src) info.sig store (parameters k.act info passed) = true)
     (frames : FramesAgree) (reach : ParametersReachStorage)
@@ -64,7 +69,7 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
             ParentsThere (ms (earlier.length + 1)).store d) ∧
             KeptRoot s under.holding k.act d.root ∧ ∀ x, d.root ≠ .constant x)
           (a1.store.emptied ((Control.call entry passed dests resume).vacated store)) atEnd.store)
-    (suppliedEdits : SuppliedAt R src g.point entry →
+    (suppliedEdits : SuppliedAt R src g.point entry passed →
       ∃ D : Place → Prop, (∀ d, D d → KeptRoot s under.holding k.act d.root) ∧
         (∀ d, D d → ∀ x, d.root ≠ .constant x) ∧
         CallProof.KeptOutside (KeptRoot s under.holding k.act) D

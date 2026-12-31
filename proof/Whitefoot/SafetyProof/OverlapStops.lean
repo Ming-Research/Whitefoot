@@ -1,8 +1,12 @@
-import Whitefoot.SafetyProof.GuardAttempt
-import Whitefoot.SafetyProof.MemberAttempt
-import Whitefoot.SafetyProof.SuppliedOrigin
+module
+
+public import Whitefoot.SafetyProof.GuardAttempt
+public import Whitefoot.SafetyProof.MemberAttempt
+public import Whitefoot.SafetyProof.SuppliedOrigin
 
 /-! Localize an operations stop on the caller's chosen history. -/
+
+@[expose] public section
 
 namespace Kernel.AttemptReplay
 open CallProof PrefixInduction

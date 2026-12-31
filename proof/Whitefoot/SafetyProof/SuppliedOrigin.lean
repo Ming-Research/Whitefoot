@@ -1,11 +1,15 @@
-import Whitefoot.SafetyProof.SupplySite
-import Whitefoot.SafetyProof.EntryTransfer
-import Whitefoot.CallProof.RowNodes
-import Whitefoot.DescribeProof.SuppliedEntry
-import Whitefoot.SafetyPremises.Calls
+module
+
+public import Whitefoot.SafetyProof.SupplySite
+public import Whitefoot.SafetyProof.EntryTransfer
+public import Whitefoot.CallProof.RowNodes
+public import Whitefoot.DescribeProof.SuppliedEntry
+public import Whitefoot.SafetyPremises.Calls
 
 /-! The origin of a supplied activation, before any entry-value proof.
 None of the lemmas assumes that launches are absent. -/
+
+@[expose] public section
 
 namespace Kernel.SuppliedOrigin
 
@@ -218,14 +222,18 @@ arguments and call information the local transfer uses. -/
 theorem Issue.meets {R : Reader} {src : SourceProgram} {point : SourcePt} {a : ActId}
     {reach : StrandReach} {store : Store} {ctl : Control SourcePt}
     {m : Machine SourcePt} {s : StrandId} {f : Frame SourcePt} {sig : EntrySig (R.setting src)}
-    (i : Issue R src point a reach store ctl f.point) (decls : DeclarationsAgree R src)
+    (i : Issue R src point a reach store ctl f.point)
+    (bound : DescribeProof.EntryRows.Bound m i.out f.act i.args)
     (signed : DescribeProof.EntryRows.Signed R src f.point i.info sig)
     (t : EntryTransfer (R.setting src) (R.history src) m s f sig)
-    (info : t.info = i.info) (args : t.args = i.args) :
+    (info : t.info = i.info) (args : t.args = i.args) (out : t.store = i.out) :
     EntryMeets (R.setting src) sig (arrivalRead (R.setting src) (R.history src) referentBinding none s f m) :=
-  t.meets (by rw [args]; exact i.distinct decls) (by rw [info]; exact signed.entered) signed.plain
+  t.meets (by rw [args, out]; exact bound) (by rw [info]; exact signed.entered) signed.plain
 
-/-- The entry evidence still needed from argument installation. -/
+/-- The evidence still needed at the issuing row: the arguments' evaluation
+in the caller's local state, and, for the parameters that evaluation gives,
+the observations of `EntryTransfer`. The row itself supplies the binding of
+the arguments, the freshness of their activation and their validity. -/
 def Installs (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart)
     (received : start.Formed) (history : Nat → Machine SourcePt) (p : Nat) (act : ActId) : Prop :=
   ∀ j y z g ctl s₀ st₀ f₀, j < p →
@@ -241,11 +249,14 @@ def Installs (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart)
       DeclarationsAgree R src ∧
       ∃ i : Issue R src g.point g.act z.reach (history j).store ctl f₀.point,
         ∀ sig, DescribeProof.EntryRows.Signed R src f₀.point i.info sig →
-          ∃ t : EntryTransfer (R.setting src) (R.history src) (history (j + 1)) s₀ f₀ sig,
-            t.info = i.info ∧ t.args = i.args ∧ t.store = i.out ∧
-            ∃ st, ∃ a : ArrivalAt (R.setting src), ∃ inputs values, a.store = (history j).store ∧
-              ArgumentsGiven R src (history j) y g st i.before i.info a inputs
-                i.out i.events ctl t.caller values ∧ t.st = st.applyAll i.before ∧ values t.v
+          ∃ st, ∃ a caller : ArrivalAt (R.setting src), ∃ inputs values v, a.store = (history j).store ∧
+            ArgumentsGiven R src (history j) y g st i.before i.info a inputs i.out i.events ctl caller values ∧
+            values v ∧ CoversUnder (R.setting src) (st.applyAll i.before) caller v ∧
+            ∀ params, ReturnArgs (R.setting src) (st.applyAll i.before) i.info v params →
+              (∀ e ∈ params, (e.name, e.held) ∈ i.args) →
+              ∃ t : EntryTransfer (R.setting src) (R.history src) (history (j + 1)) s₀ f₀ sig,
+                t.info = i.info ∧ t.args = i.args ∧ t.store = i.out ∧ t.params = params ∧
+                t.st = st.applyAll i.before ∧ t.caller = caller ∧ t.v = v
 
 /-- Reduce a non-source attempt to entry evidence on its own issuing
 edge. The callback sees the actual control even for an immediate attempt.
@@ -275,9 +286,14 @@ theorem excluded {R : Reader} {w : Witness R} {src : SourceProgram}
       (installed edge row tail site began same)
   obtain ⟨sig, _, _, declared, entry, marked, signed⟩ :=
     DescribeProof.EntryRows.supplied_signed decls i.given i.site.lookup i.site.kind i.site.named
-  obtain ⟨t, info, args, _⟩ := transfer sig signed
+  obtain ⟨state, a, caller, inputs, values, v, _, taken, hv, cov, observed⟩ := transfer sig signed
+  obtain ⟨params, given, passed⟩ := givenParams i.enters taken hv cov
+  obtain ⟨t, info, args, out, _⟩ := observed params given passed
+  obtain ⟨rest, frames₀⟩ := began.2.2.2.2.2
+  have bound := i.bound edge (List.mem_of_find?_eq_some began.2.2.1)
+    (by rw [frames₀]; exact List.mem_cons_self) same decls
   exact through (w := w) (j := j) run base laid paths placed lt began now same outside
-    entry marked declared (i.meets decls signed t info args)
+    entry marked declared (i.meets bound signed t info args out)
 
 /-- An operation failure must be in the source once the linked entry
 and guard obligations are supplied. Neither case needs a sequential

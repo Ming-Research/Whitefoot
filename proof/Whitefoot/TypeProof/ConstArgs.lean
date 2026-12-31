@@ -1,5 +1,7 @@
-import Whitefoot.Chapter6Statements
-import Whitefoot.TypeProof.Subst
+module
+
+public import Whitefoot.Chapter6Statements
+public import Whitefoot.TypeProof.Subst
 
 /-! # Const arguments at their written type and in instance keys
 
@@ -7,6 +9,9 @@ The prefix readers leave the tokens of every subsequent argument intact.
 This also gives symbolic identity, by reading equal encodings with the same
 fuel. Only the outer instance reader requires an empty tail.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

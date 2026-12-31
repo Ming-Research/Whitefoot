@@ -1,8 +1,10 @@
-import Whitefoot.CopyNames
-import Whitefoot.ConcurrencyProof.ReferencesOpen
-import Whitefoot.ConcurrencyProof.FirstFrames
-import Whitefoot.ConcurrencyProof.StepWalk
-import Whitefoot.ReadyArrivalsProof
+module
+
+public import Whitefoot.CopyNames
+public import Whitefoot.ConcurrencyProof.ReferencesOpen
+public import Whitefoot.ConcurrencyProof.FirstFrames
+public import Whitefoot.ConcurrencyProof.StepWalk
+public import Whitefoot.ReadyArrivalsProof
 
 /-!
 # No strand's row names a member's copy, and no reference selects a temporary
@@ -18,6 +20,9 @@ is (`copyNamesApart_of_plainRows`).
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

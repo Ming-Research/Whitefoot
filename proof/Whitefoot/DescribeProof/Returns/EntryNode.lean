@@ -1,8 +1,10 @@
-import Whitefoot.CallProof.Climb
-import Whitefoot.DescribeProof.EntryArguments
-import Whitefoot.DescribeProof.Returns.Listed
-import Whitefoot.DescribeProof.Returns.Selection
-import Whitefoot.OwnProofs.ExitOthers
+module
+
+public import Whitefoot.CallProof.Climb
+public import Whitefoot.DescribeProof.EntryArguments
+public import Whitefoot.DescribeProof.Returns.Listed
+public import Whitefoot.DescribeProof.Returns.Selection
+public import Whitefoot.OwnProofs.ExitOthers
 
 /-!
 # What a called function's first node reads
@@ -11,6 +13,9 @@ The arguments' comparison already reads the callee's regions at the node it begi
 (`entry_node`), with the entry frame's list of parameters. A return reads the same
 arguments under the entry copies' bindings. The bindings do not matter to the reading.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 
@@ -83,7 +88,7 @@ theorem entry_readings {R : Reader} {w : Witness R} {permits : HostPermits} {src
   intro s' y' fr gn i' gf gb run same node
   rw [actual.act] at same ⊢
   obtain rfl : fr = f := running_same run actual.running same
-  have site := h.runs.1 fr.point i j K.node
+  have site := h.runs.site fr.point i j K.node
   obtain ⟨hf, hb, hn, ho⟩ := ViewsProof.viewAt_some K.view
   cases Option.some.inj (node.site.symm.trans site)
   obtain rfl := Option.some.inj (node.fn.symm.trans hf)

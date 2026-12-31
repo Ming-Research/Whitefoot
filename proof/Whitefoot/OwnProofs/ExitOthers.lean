@@ -1,7 +1,9 @@
-import Whitefoot.OwnProofs.StackLocal
-import Whitefoot.OwnProofs.ExitSeparate
-import Whitefoot.Reachability
-import Whitefoot.OwnProofs.RowOperands
+module
+
+public import Whitefoot.OwnProofs.StackLocal
+public import Whitefoot.OwnProofs.ExitSeparate
+public import Whitefoot.Reachability
+public import Whitefoot.OwnProofs.RowOperands
 
 /-!
 # A stack no root of which a step changes (#1586)
@@ -14,6 +16,9 @@ references stay well formed, `t`'s stack keeps the frame invariant
 `OwnProofs/OtherStrands.lean` gives those premises for every step of another
 strand.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ExitOthers
@@ -196,8 +201,8 @@ theorem pendingHeld_roots {C : Type} {R : SeqRun C P Ty} {m m' : Machine P} {fra
   refine ⟨⟨fn, j, b, a, hn, hb, hs, fun z hz hinv x hx => ?_⟩, fun i d hd => ?_, distinct⟩
   · rw [hSame.root _ (hframes g hg z.name)] at hx
     exact hfree z hz hinv x hx
-  · obtain ⟨fa, ja, b', t', h1, h2, h3, hpos⟩ := hpend i d hd
-    refine ⟨fa, ja, b', t', h1, h2, h3, ?_⟩
+  · obtain ⟨fa, b', t', h1, h2, h3, hpos⟩ := hpend i d hd
+    refine ⟨fa, b', t', h1, h2, h3, ?_⟩
     have hsub : ∀ x ∈ g :: rest, x ∈ frames := by
       intro x hx
       rcases List.mem_cons.mp hx with rfl | hx

@@ -1,11 +1,15 @@
-import Whitefoot.Rows
-import Whitefoot.OwnProofs.RowSteps
-import Whitefoot.ConcurrencyProof.StepReasons
-import Whitefoot.ConcurrencyProof.MemberRowRun
-import Whitefoot.OwnProofs.RowPart
+module
+
+public import Whitefoot.Rows
+public import Whitefoot.OwnProofs.RowSteps
+public import Whitefoot.ConcurrencyProof.StepReasons
+public import Whitefoot.ConcurrencyProof.MemberRowRun
+public import Whitefoot.OwnProofs.RowPart
 
 /-! Replay up to a failed instruction under a fixed redirection.
 The events belong to a row prefix, even when no step commits them. -/
+
+@[expose] public section
 
 namespace Kernel.AttemptReplay
 

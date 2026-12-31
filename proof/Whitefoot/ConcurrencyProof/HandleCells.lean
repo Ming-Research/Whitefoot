@@ -1,8 +1,10 @@
-import Whitefoot.ConcurrencyProof.FrameStep
-import Whitefoot.ConcurrencyProof.HandlePlaces
-import Whitefoot.ConcurrencyProof.MemberHandles
-import Whitefoot.ConcurrencyProof.StorePut
-import Whitefoot.OwnProofs.HandleCount
+module
+
+public import Whitefoot.ConcurrencyProof.FrameStep
+public import Whitefoot.ConcurrencyProof.HandlePlaces
+public import Whitefoot.ConcurrencyProof.MemberHandles
+public import Whitefoot.ConcurrencyProof.StorePut
+public import Whitefoot.OwnProofs.HandleCount
 
 /-! # The handles a store holds, counted by their places (#1964)
 
@@ -15,6 +17,9 @@ before a step with the store after it and the store after another step.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.HandleCells
 

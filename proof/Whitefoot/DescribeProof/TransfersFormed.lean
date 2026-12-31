@@ -1,8 +1,13 @@
-import Whitefoot.DescribeProof.SiteOnward
-import Whitefoot.DescribeProof.StartedCalls
-import Whitefoot.HeaderIdentities
+module
+
+public import Whitefoot.DescribeProof.SiteOnward
+public import Whitefoot.DescribeProof.StartedCalls
+public import Whitefoot.HeaderIdentities
 
 /-! # Formation along symbolic runs and on all incoming edges -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

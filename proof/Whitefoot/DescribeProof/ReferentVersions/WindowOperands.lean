@@ -1,13 +1,18 @@
-import Whitefoot.DescribeProof.ReferentVersions.RunOperands
-import Whitefoot.DescribeProof.PassedGiven
-import Whitefoot.DescribeProof.WaysKept.CallActs
-import Whitefoot.DescribeProof.Runs
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.RunOperands
+public import Whitefoot.DescribeProof.PassedGiven
+public import Whitefoot.DescribeProof.WaysKept.CallActs
+public import Whitefoot.DescribeProof.Runs
 
 /-! # The windows selected by the arguments of a call
 
 The parameter check supplies a type for every reference listed at the
 call. The evaluation supplies its name and the earlier run its selected
 target. No result or return from this call is used. -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

@@ -1,7 +1,9 @@
-import Whitefoot.ConcurrencyProof.ChildObjectEvents
-import Whitefoot.ConcurrencyProof.ReplaySides
-import Whitefoot.ConcurrencyProof.MemberObjectPlaces
-import Whitefoot.ConcurrencyProof.MemberBirths
+module
+
+public import Whitefoot.ConcurrencyProof.ChildObjectEvents
+public import Whitefoot.ConcurrencyProof.ReplaySides
+public import Whitefoot.ConcurrencyProof.MemberObjectPlaces
+public import Whitefoot.ConcurrencyProof.MemberBirths
 
 /-! # The child's writes of older objects' roots (#1170)
 
@@ -28,6 +30,9 @@ lemmas of `ChildEventsFine.lean` and `ChildQueue.lean`: the accesses a row's
 event makes, and how an event and a strand's origin are found again after a
 step.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ChildWrites

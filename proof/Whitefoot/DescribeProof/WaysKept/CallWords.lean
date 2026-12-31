@@ -1,11 +1,13 @@
-import Whitefoot.OwnProofs.DirectRuns
-import Whitefoot.ConcurrencyProof.HandleRoom
-import Whitefoot.DescribeProof.Others
-import Whitefoot.DescribeProof.Since
-import Whitefoot.DescribeProof.WaysKept.Words
-import Whitefoot.OwnProofs.CallBegins
-import Whitefoot.OwnProofs.HostSites
-import Whitefoot.OwnProofs.PassedFits
+module
+
+public import Whitefoot.OwnProofs.DirectRuns
+public import Whitefoot.ConcurrencyProof.HandleRoom
+public import Whitefoot.DescribeProof.Others
+public import Whitefoot.DescribeProof.Since
+public import Whitefoot.DescribeProof.WaysKept.Words
+public import Whitefoot.OwnProofs.CallBegins
+public import Whitefoot.OwnProofs.HostSites
+public import Whitefoot.OwnProofs.PassedFits
 
 /-!
 # What a call leaves of the words of its caller's windows (#2136)
@@ -24,6 +26,9 @@ row saved, or the host one that a host call names. Those places have a type, and
 no part of a storage has one (`saved_off`, `host_off`). A step of another strand
 writes no root the caller names.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.WaysKept
 
@@ -77,7 +82,7 @@ private theorem saved_off (reach : R.run.Reached m) (history : R.run.AgreedRun m
   rw [frames] at all
   obtain ⟨_, waiting⟩ := all
   obtain ⟨_, _, pending, _⟩ := waiting
-  obtain ⟨_, _, _, t, _, _, _, position⟩ := pending.ready d hd
+  obtain ⟨_, _, t, _, _, _, position⟩ := pending.ready d hd
   unfold pendingPosition at position
   have typed := (Bool.and_eq_true_iff.mp position).1
   have low : (f :: rest) <:+ st.frames := by
@@ -164,7 +169,7 @@ private theorem below_types (at' : w.At m) (reach : R.run.Reached m) (binders : 
   exact reach.2.2.1.frameLive found (by rw [frames]; simp [hk])
 
 /-- A step none of whose events covers the storage or its word keeps both. -/
-private theorem WordHeld.after (h : WordHeld w p i T m) (reach : R.run.Reached m) (binders : BindersKept w)
+theorem WordHeld.after (h : WordHeld w p i T m) (reach : R.run.Reached m) (binders : BindersKept w)
     (old : w.Old p.root) (next : w.At m') (rel : FrameStep.Rel s m m')
     (moves : ∀ r, w.Old r → Standing r m.store →
       Standing r m'.store ∧ Edits (WritesUnder.Under w.chosen) r m.store m'.store)
@@ -192,7 +197,7 @@ private theorem WordHeld.after (h : WordHeld w p i T m) (reach : R.run.Reached m
 
 /-- No event of the call's own step, or of the host's production for it, is at
 the word, where no row it ran replaced the storage. -/
-private theorem WordHeld.off (h : WordHeld w p i T m) (old : w.Old p.root) (nc : ∀ c, p.root ≠ .constant c)
+theorem WordHeld.off (h : WordHeld w p i T m) (old : w.Old p.root) (nc : ∀ c, p.root ≠ .constant c)
     (word : i ≠ Layout.slots) (notLen : i ≠ Layout.len) (reach : R.run.Reached m) (history : R.run.AgreedRun m)
     (live : m.ended = none)
     (kept : ∀ {st : Strand P} {f : Frame P} {callers : List (Frame P)} {store : Store} {evs : List RowEvent}
@@ -353,7 +358,7 @@ theorem begun_binders {before : Store} {args : List (String × Held)} {rt : Root
   have reach := h.reached
   have history := allAgree_of_agreeing returnAgrees R.run m reach
   obtain ⟨_, live, found, pending, mode, cs, stack⟩ := run
-  obtain ⟨above, g', shape, act', ⟨j, point⟩, _⟩ := h.under.parts found
+  obtain ⟨above, g', shape, act', ⟨_, point⟩, _⟩ := h.under.parts found
   have order := WaitingWrites.order_of reach live found
   rw [stack] at order shape
   obtain ⟨rfl, rfl⟩ := (front_order shape order.acts).2.2.2 (act.trans act'.symm)
@@ -368,7 +373,7 @@ theorem begun_binders {before : Store} {args : List (String × Held)} {rt : Root
   have writes : ∀ c, w.chosen c → WaitingWrites.Writes R.run m id g c := by
     intro c hc
     obtain ⟨e, inRow, cat, v, passed, sel⟩ := checked.writes c hc
-    refine ⟨w.call.fn, j, w.body, point, h.under.body, ?_⟩
+    refine ⟨w.call.fn, w.body, by simp [NodeMap.functionAt, point], h.under.body, ?_⟩
     show c ∈ writeEntryPlaces m.store w.body g.act
     rw [act]
     refine List.mem_flatMap.mpr ⟨e, inRow, ?_⟩

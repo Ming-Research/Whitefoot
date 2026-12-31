@@ -1,8 +1,10 @@
-import Whitefoot.ConcurrencyProof.ForeignNames
-import Whitefoot.ConcurrencyProof.FrameRepeated
-import Whitefoot.ConcurrencyProof.GuardPoints
-import Whitefoot.ConcurrencyProof.SerialAbove
-import Whitefoot.WalkChoice
+module
+
+public import Whitefoot.ConcurrencyProof.ForeignNames
+public import Whitefoot.ConcurrencyProof.FrameRepeated
+public import Whitefoot.ConcurrencyProof.GuardPoints
+public import Whitefoot.ConcurrencyProof.SerialAbove
+public import Whitefoot.WalkChoice
 
 /-!
 # A step after another strand's step (#779)
@@ -17,6 +19,9 @@ another strand's statement every step is taken as it was, with alike events
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.StepAfter
 

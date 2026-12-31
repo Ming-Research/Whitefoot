@@ -1,7 +1,9 @@
-import Whitefoot.DescribeStatements.Began
-import Whitefoot.ConcurrencyProof.HeldLive
-import Whitefoot.DescribeProof.CallerRecords
-import Whitefoot.DescribeProof.Others
+module
+
+public import Whitefoot.DescribeStatements.Began
+public import Whitefoot.ConcurrencyProof.HeldLive
+public import Whitefoot.DescribeProof.CallerRecords
+public import Whitefoot.DescribeProof.Others
 
 /-!
 # The step that starts an activation (part L8, #1992)
@@ -17,6 +19,9 @@ program begins a site (`DescribePremises.unlaunched`). That no row transfers
 is a hypothesis here: chapter 8's acceptance gives it at a described machine
 (`EntryRows.never_tails`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

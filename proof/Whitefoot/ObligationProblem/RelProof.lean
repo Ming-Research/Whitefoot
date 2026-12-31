@@ -1,4 +1,6 @@
-import Whitefoot.ObligationProblem.TermProof
+module
+
+public import Whitefoot.ObligationProblem.TermProof
 
 /-!
 # A relation's translation has its truth value
@@ -8,6 +10,9 @@ Under it a translated relation's literal holds where the relation is true and
 fails where it is false, and the literals the translation asks for
 (`RelRes.need`) give it a truth value (`relTr_den`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ObligationProblem
 

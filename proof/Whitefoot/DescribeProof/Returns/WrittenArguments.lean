@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.ClauseReads.PassedAtEnd
-import Whitefoot.OwnProofs.WrittenFits
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.PassedAtEnd
+public import Whitefoot.OwnProofs.WrittenFits
 
 /-!
 # The arguments a call writes through, at its end
@@ -9,6 +11,9 @@ row in chapter 7 names the parameter (`writesParam`), so what the call passed
 for it holds values of its type at the callee's end (`written_fits`), and the
 values above it keep their shape (`written_above`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 
@@ -127,7 +132,7 @@ theorem written_passed (h : DescribePremises w permits src env start received)
   have cat : (e₉.cat == .writes) = true := cat
   obtain ⟨rfl, _⟩ := Prod.mk.inj eq
   obtain ⟨g₉, hg, rfl⟩ := Option.map_eq_some_iff.mp of_name
-  have here := ViewsProof.functionsAll_at (ViewsProof.clauses h.ownership.views.agree.program).rows callee hg
+  have here := (Bool.and_eq_true_iff.mp (ViewsProof.functionsAll_at (ViewsProof.clauses h.ownership.views.agree.program).rows callee hg)).1
   obtain ⟨_, begun, checked, _⟩ := CallWrites.call_checked_with_destinations from_ owned₁ pending mode stack row.row at_ caller atNode
     last called callee
   have written : cb.writesParam e₉.root = true := by

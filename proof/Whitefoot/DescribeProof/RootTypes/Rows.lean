@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.DeclaredCalls
-import Whitefoot.DescribeProof.RootTypes.Shapes
-import Whitefoot.DescribeProof.RootTypes.Fuel
-import Whitefoot.DescribeProof.RootTypes.Calls
+module
+
+public import Whitefoot.DescribeProof.DeclaredCalls
+public import Whitefoot.DescribeProof.RootTypes.Shapes
+public import Whitefoot.DescribeProof.RootTypes.Fuel
+public import Whitefoot.DescribeProof.RootTypes.Calls
 
 /-!
 # What the source types in a row (#2031)
@@ -11,6 +13,9 @@ binding takes and that the source gives the binding that value's type. The
 tree is the source's, or, at the second row of a statement that moves a part,
 the one that reads the held values (`Back`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.RootTypes
 

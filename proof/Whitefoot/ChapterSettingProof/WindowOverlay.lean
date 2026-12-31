@@ -1,7 +1,12 @@
-import Whitefoot.StateProof.Header.Windows
-import Whitefoot.WindowRecords
+module
+
+public import Whitefoot.StateProof.Header.Windows
+public import Whitefoot.WindowRecords
 
 /-! # Partial window writes in either order -/
+
+@[expose] public section
+
 
 namespace Kernel.ChapterInput
 open WinFacts StateProof.WindowChanges

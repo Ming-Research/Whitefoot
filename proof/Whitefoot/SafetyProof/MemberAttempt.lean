@@ -1,9 +1,13 @@
-import Whitefoot.ConcurrencyProof.AttemptReplay
-import Whitefoot.ConcurrencyProof.LateSteps
-import Whitefoot.ReadyArrivalsProof
-import Whitefoot.SafetyProof.SourceValues
+module
+
+public import Whitefoot.ConcurrencyProof.AttemptReplay
+public import Whitefoot.ConcurrencyProof.LateSteps
+public import Whitefoot.ReadyArrivalsProof
+public import Whitefoot.SafetyProof.SourceValues
 
 /-! The first attempted row on a particular launch history. -/
+
+@[expose] public section
 
 namespace Kernel.MemberEntry
 open CallProof

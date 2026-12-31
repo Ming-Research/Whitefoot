@@ -1,8 +1,10 @@
-import Whitefoot.ConcurrencyProof.HeldApart
-import Whitefoot.ConcurrencyProof.StrandOrigins
-import Whitefoot.OwnProofs.Strands
-import Whitefoot.OwnProofs.Interface
-import Whitefoot.OwnProofs.HostCalls
+module
+
+public import Whitefoot.ConcurrencyProof.HeldApart
+public import Whitefoot.ConcurrencyProof.StrandOrigins
+public import Whitefoot.OwnProofs.Strands
+public import Whitefoot.OwnProofs.Interface
+public import Whitefoot.OwnProofs.HostCalls
 
 /-!
 # The objects strands hold are disjoint (#1584)
@@ -21,6 +23,9 @@ start begins the started strand's first activation in its own identity. A step
 of the induction has the cases of `step_shape`, which `controlMatches`
 restricts to the controls a realized step ends with (`ControlStays`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace Strands
@@ -430,7 +435,7 @@ theorem reached_kept {Ty : Type} [DecidableEq Ty] {C P : Type} [Code C P] {R : S
     have mem : sh.st ∈ m₁.strands := List.mem_of_find?_eq_some sh.found
     have own := hq.2 _ mem
     rw [sh.frames] at own
-    refine ⟨shift_shape hq.1 sh, ?_⟩
+    refine ⟨shift_shape hrm.idles hq.1 sh, ?_⟩
     rw [sh.strands]
     refine hq.2.set (st := sh.st) rfl (own.head rfl ?_)
     have id : sh.st.id = _ := StepWalk.found_id sh.found

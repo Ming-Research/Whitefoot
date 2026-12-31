@@ -1,7 +1,9 @@
-import Whitefoot.OwnProofs.CallSteps
-import Whitefoot.OwnProofs.ExitControlSame
-import Whitefoot.OwnProofs.HostCalls
-import Whitefoot.OwnProofs.OpenStateShaped
+module
+
+public import Whitefoot.OwnProofs.CallSteps
+public import Whitefoot.OwnProofs.ExitControlSame
+public import Whitefoot.OwnProofs.HostCalls
+public import Whitefoot.OwnProofs.OpenStateShaped
 
 /-!
 # The places a host call writes (#1876)
@@ -18,6 +20,9 @@ The last part gives what each of the three steps that write for a host call
 leaves of the store: the call itself where it does not wait, the host's
 production of the outcome, and the step that takes it (`Written`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace HostPlaces
@@ -446,7 +451,7 @@ theorem source_apart (stack : d.st.frames = d.f :: callers)
   have order := WaitingWrites.order_of d.reached d.running.2.1 d.running.2.2.1
   rw [stack] at order
   rcases src with ⟨e, he, writes, z, hz, cover⟩ | ⟨x, root, _⟩ | ⟨o, root, opened⟩
-  · exact .inl ⟨z, ⟨d.fn, d.j, d.b, d.point, d.body, WriteSource.entry_place he writes hz⟩, cover⟩
+  · exact .inl (WaitingWrites.entry_writes (d := d) (view := id) ⟨e, he, writes, z, hz, cover⟩)
   · refine .inr fun foot => ?_
     rw [root] at foot
     obtain ⟨y, hy, _, le⟩ := foot

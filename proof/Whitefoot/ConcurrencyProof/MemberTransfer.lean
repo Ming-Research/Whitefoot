@@ -1,12 +1,17 @@
-import Whitefoot.ConcurrencyLemmas
-import Whitefoot.ConcurrencyProof.MemberRows
-import Whitefoot.ConcurrencyProof.MemberPending
+module
+
+public import Whitefoot.ConcurrencyLemmas
+public import Whitefoot.ConcurrencyProof.MemberRows
+public import Whitefoot.ConcurrencyProof.MemberPending
 
 /-! # Transfer of ordinary steps and cleanup (#1033)
 
 The actual queue selects the same branch as in `stepStrand`, even if
 the isolated strand has already finished its cleanup.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,7 +1,9 @@
-import Whitefoot.Forward
-import Whitefoot.OpTable
-import Whitefoot.ReadBodies.Types
-import Whitefoot.ReadProgram.BoundaryInputs
+module
+
+public import Whitefoot.Forward
+public import Whitefoot.OpTable
+public import Whitefoot.ReadBodies.Types
+public import Whitefoot.ReadProgram.BoundaryInputs
 
 /-!
 # What the rows ask of a program's types and names (GRAM-13, TYPE-6, OP-4)
@@ -15,6 +17,9 @@ which the row reports, and is listed as unread.
 The releases an edge owes depend on the bodies of chapter 7, which read these
 parameters, and are not among them.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram
 
@@ -167,14 +172,14 @@ def calleeAt (hosts : List String) (src : Source) : List String → Callee
       | some (.op _), _, _, _ => .operation n
       | _, some c, _, _ => .construction c.tag (c.variant.fields.map (·.name))
       | _, _, some fields, _ => .construction 0 fields
-      | _, _, _, some d => if d.fields.isEmpty then .unresolved s!"{n} is no construction"
+      | _, _, _, some d => if d.fields.isEmpty then .unresolved ("the name " ++ n ++ " is not in scope")
           else .construction 0 (d.fields.map (·.name))
-      | _, _, _, _ => .unresolved s!"{n} names nothing"
+      | _, _, _, _ => .unresolved ("the name " ++ n ++ " is not in scope")
   | [e, v] =>
     match (src.enums.lookup e).bind fun vs => (vs.findIdx? (·.1 == v)).bind fun k => (vs[k]?).map (k, ·.2) with
     | some (k, fields) => .construction k fields
-    | none => .unresolved s!"{e}::{v} names no variant"
-  | path => .unresolved ("::".intercalate path ++ " names nothing")
+    | none => .unresolved ("the name " ++ (e ++ "::" ++ v) ++ " is not in scope")
+  | path => .unresolved ("the name " ++ "::".intercalate path ++ " is not in scope")
 
 /-! ## The parameters -/
 

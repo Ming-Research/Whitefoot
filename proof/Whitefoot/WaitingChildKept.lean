@@ -1,11 +1,16 @@
-import Whitefoot.WaitingChild
-import Whitefoot.Walk
-import Whitefoot.ConcurrencyProof.FrameStep
-import Whitefoot.FirstCaseWalk
-import Whitefoot.FirstCaseSchedules
-import Whitefoot.FirstCaseProof.Fixed
-import Whitefoot.LevelsProof
-import Whitefoot.RelayLevels
+module
+
+import all Init.Data.Repr
+import all Init.Data.ToString.Extra
+import all Init.Data.String.Defs
+public import Whitefoot.WaitingChild
+public import Whitefoot.Walk
+public import Whitefoot.ConcurrencyProof.FrameStep
+public import Whitefoot.FirstCaseWalk
+public import Whitefoot.FirstCaseSchedules
+public import Whitefoot.FirstCaseProof.Fixed
+public import Whitefoot.LevelsProof
+public import Whitefoot.RelayLevels
 
 /-!
 # A context waiting at its guard across the root context's steps
@@ -25,6 +30,9 @@ excludes for every binding of the context's frames that either machine holds
 (`bindingsApart`, through `inFootprintB_iff`); a binding neither holds has
 no value in either. The guard is the walk's own test.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

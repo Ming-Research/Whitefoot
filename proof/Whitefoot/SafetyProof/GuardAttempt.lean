@@ -1,8 +1,12 @@
-import Whitefoot.ConcurrencyProof.AttemptReplay
-import Whitefoot.DescribeProof.Expressions.GuardWalks
+module
+
+public import Whitefoot.ConcurrencyProof.AttemptReplay
+public import Whitefoot.DescribeProof.Expressions.GuardWalks
 
 /-! Recover the source expression of an attempted guard, including a
 guard evaluated in a member's relocated frame. -/
+
+@[expose] public section
 
 namespace Kernel.AttemptReplay
 

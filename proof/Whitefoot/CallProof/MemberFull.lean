@@ -1,6 +1,11 @@
-import Whitefoot.CallProof.MemberContributions
+module
+
+public import Whitefoot.CallProof.MemberContributions
 
 /-! # A contributing node at the first activation of a member -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 

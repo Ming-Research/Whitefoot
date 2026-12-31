@@ -1,13 +1,18 @@
-import Whitefoot.DescribeProof.EntryArrivals
+module
+
+public import Whitefoot.DescribeProof.EntryArrivals
 
 /-! Transfer a call judgment to a freshly installed supplied frame. -/
+
+@[expose] public section
 
 namespace Kernel.SuppliedOrigin
 open DescribeProof.EntryRows
 
 /-- The caller's local judgment and observations at the issuing turn.
 The state is the one used to judge the call, which need not be the
-state recorded at the corresponding sequential program point. -/
+state recorded at the corresponding sequential program point. What the
+machine binds is not listed: `Issue.bound` reads it off the row. -/
 structure EntryTransfer (σ : StateSetting) (hist : Array Event → σ.History)
     (m : Machine SourcePt) (s : StrandId) (f : Frame SourcePt) (sig : EntrySig σ) where
   st : State σ
@@ -31,9 +36,6 @@ structure EntryTransfer (σ : StateSetting) (hist : Array Event → σ.History)
     (info.owed (callArgView st info).2) = none
   given : ReturnArgs σ st info v params
   own : f.readAct = f.act
-  stored : m.store = bindArgs store f.act args
-  fresh : ∀ x, store.root? (.binding f.act x) = none
-  valid : ∀ x v ts, (x, v) ∈ args → v.targets = some ts → refValid m.trace (.binding f.act x) = true
   passed : ∀ e ∈ params, (e.name, e.held) ∈ args
   captures : ∀ e ∈ params, ∀ rty, σ.referent e.ty = some rty →
     ∃ q, captureTyped σ rty (sig.ranges.lookup e.name) store q e.held = true
@@ -48,12 +50,10 @@ structure EntryTransfer (σ : StateSetting) (hist : Array Event → σ.History)
 
 theorem EntryTransfer.meets {σ : StateSetting} {hist : Array Event → σ.History}
     {m : Machine SourcePt} {s : StrandId} {f : Frame SourcePt} {sig : EntrySig σ}
-    (t : EntryTransfer σ hist m s f sig) (distinct : (t.args.map (·.1)).Nodup)
+    (t : EntryTransfer σ hist m s f sig) (bound : DescribeProof.EntryRows.Bound m t.store f.act t.args)
     (entered : EntryFrame.Entered sig t.info)
     (plain : ∀ p ∈ sig.params, referentBinding p.1 = none ∧ declaredInBody p.1 = false) :
     EntryMeets σ sig (arrivalRead σ hist referentBinding none s f m) := by
-  have bound : DescribeProof.EntryRows.Bound m t.store f.act t.args :=
-    ⟨t.stored, distinct, t.fresh, t.valid⟩
   let a := arrivalRead σ hist referentBinding none s f m
   have place : a.place = placesAt m.store [] f.act referentBinding := by
     change placesAt m.store [] f.readAct referentBinding = _

@@ -1,12 +1,17 @@
-import Whitefoot.ConcurrencyProof.WaitCalls
-import Whitefoot.DescribeProof.EntryCalls
-import Whitefoot.RowReasons
-import Whitefoot.SourceSitesFollow
+module
+
+public import Whitefoot.ConcurrencyProof.WaitCalls
+public import Whitefoot.DescribeProof.EntryCalls
+public import Whitefoot.RowReasons
+public import Whitefoot.SourceSitesFollow
 
 /-! # Waiting at a call, after the row has selected its expression
 
 A part move may replace operands before a call. The occurrence in the
 original statement still has the same marker, resolution and instance. -/
+
+@[expose] public section
+
 
 namespace Kernel.WaitCalls
 

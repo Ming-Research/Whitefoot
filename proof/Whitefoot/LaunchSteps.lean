@@ -1,10 +1,15 @@
-import Whitefoot.SiteJudgesProof
-import Whitefoot.LaunchAnswers
+module
+
+public import Whitefoot.SiteJudgesProof
+public import Whitefoot.LaunchAnswers
 
 /-! # Separation steps at the two entries and at the two accesses [PAR-3]
 
 Formation checks even the steps inactive at this instance. Only the
 remaining steps need sources, all from the same entering frame. -/
+
+@[expose] public section
+
 
 namespace Kernel.CertifiedAt
 
@@ -114,7 +119,7 @@ private theorem loop_keeps {α β : Type} {xs : List α} {init out : β}
 
 /-- Selecting quotient instances changes only the facts. In particular the
 frame still reads the same roots and the same reference targets. -/
-private theorem selected_facts {σ : StateSetting} {s t : State σ} {o : Obligation}
+theorem selected_facts {σ : StateSetting} {s t : State σ} {o : Obligation}
     (selected : rowProblem s o = some t) : ∃ fs, t = { s with facts := fs } := by
   unfold rowProblem at selected
   dsimp only at selected
@@ -141,7 +146,7 @@ private theorem selected_facts {σ : StateSetting} {s t : State σ} {o : Obligat
   dsimp only [P, State.addFact]
   split <;> exact ⟨_, rfl⟩
 
-private theorem sources_facts {σ : StateSetting} {s : State σ} {v : SValuation}
+theorem sources_facts {σ : StateSetting} {s : State σ} {v : SValuation}
     {f : RelFrame σ.toRelSetting} {us : List ReadUse} (fs : List Fact)
     (sources : FrameSources σ s v f us) : FrameSources σ { s with facts := fs } v f us := by
   have targets : ∀ n x, ({ s with facts := fs } : State σ).targetsOf n x = s.targetsOf n x := by

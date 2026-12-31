@@ -368,7 +368,7 @@ theorem lowering_creationsWalkTheirType (L : Lowered) (hL : L.patch = []) (env :
   intro m s st f store evs k w v d n _ hx
   obtain ⟨b, node, x, src, t, hb, hn, he, hw⟩ :=
     (own_execRow_finishes st.reach (lowering_walkAt L hL f.point f.act) hx).1 k w v d n rfl
-  exact ⟨f.point.1, f.point.2, b, node, x, src, t, rfl, hb, hn, he, hw⟩
+  exact ⟨t, NodeMap.creationType_of_share (fn := f.point.1) (j := f.point.2) rfl hb hn he k, hw⟩
 
 /-! ## The releases a control carries where it leaves scopes -/
 

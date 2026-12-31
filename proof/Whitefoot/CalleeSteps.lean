@@ -1,6 +1,11 @@
-import Whitefoot.CalleeControl
+module
+
+public import Whitefoot.CalleeControl
 
 /-! # Frame alignment across machine steps, independently of the schedule -/
+
+@[expose] public section
+
 
 namespace Kernel.CalleeRows
 
@@ -9,7 +14,7 @@ open FrameStep StepWalk ReadyArrivalsProof DescribeProof.MemberStacks
 variable {ms : Ledger} {c : Started SiteCode} {ty : SourceTyping} {env : Env} {m n : Machine SourcePt}
   {x t : Strand SourcePt} {p : Option (Frame SourcePt)} {s : StrandId} {e : List Effect}
 
-private theorem Moving.resume (mv : Moving ms c m x p) {q : SourcePt}
+theorem Moving.resume (mv : Moving ms c m x p) {q : SourcePt}
     (same : n.strands = m.strands) (back : Onward c x.frames q)
     (id : t.id = x.id) (member : t.member = x.member) (starter : t.starter = x.starter)
     (frames : t.frames = x.frames) (run : t.mode = .run) : Aligned ms c (n.setStrand (t.goto q)) := by
@@ -23,7 +28,7 @@ private theorem Moving.resume (mv : Moving ms c m x p) {q : SourcePt}
     exact mv.set same id member starter ⟨stack.onward rfl rfl back.1 (back.2 _ _ head), mode _⟩
   · exact mv.set same id member starter ⟨frames.symm ▸ stack, mode _⟩
 
-private theorem Moving.pending (mv : Moving ms c m x p) {a : Pending} {rest : List Pending}
+theorem Moving.pending (mv : Moving ms c m x p) {a : Pending} {rest : List Pending}
     (h : pendingStep m { x with steps := x.steps + 1, pending := rest } a = .next n e) :
     Aligned ms c n := by
   cases a <;> simp only [pendingStep] at h <;> split at h
@@ -110,7 +115,7 @@ theorem Aligned.strand (ok : Aligned ms c m) (i : Inputs c ty)
         | (cases h; exact mv.resume (Machine.emit_strands _ _ _) onward rfl rfl rfl rfl rfl)
         | (cases h; exact mv.set rfl rfl rfl rfl ⟨fit.1, onward⟩)
 
-private theorem Aligned.produced (ok : Aligned ms c m) (h : produceStep env m s = some n) :
+theorem Aligned.produced (ok : Aligned ms c m) (h : produceStep env m s = some n) :
     Aligned ms c n := by
   unfold produceStep at h
   split at h
@@ -170,7 +175,8 @@ theorem Inputs.start (i : Inputs c ty) (future : Future ms (Machine.start c)) : 
   have mem : st ∈ (Machine.start c : Machine SourcePt).strands := List.mem_of_find?_eq_some hs
   rw [List.mem_singleton.mp mem]
   refine ⟨none, ?_, ?_, True.intro⟩
-  · intro impossible
+  · refine ⟨fun _ => rfl, ?_⟩
+    intro impossible
     cases impossible
   · apply Stack.single
     · exact settle.entry

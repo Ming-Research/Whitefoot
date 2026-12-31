@@ -1,5 +1,7 @@
-import Whitefoot.Rows
-import Whitefoot.SyntaxProof.DeliveryBasics
+module
+
+public import Whitefoot.Rows
+public import Whitefoot.SyntaxProof.DeliveryBasics
 
 /-!
 # The statement positions of a body are all of them
@@ -9,6 +11,9 @@ import Whitefoot.SyntaxProof.DeliveryBasics
 a smaller tree than the statement that holds the block, so the fuel of each
 list, a count of nodes, is enough for any tree.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

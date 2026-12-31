@@ -1,5 +1,7 @@
-import Whitefoot.DerivationProof.Affine
-import Whitefoot.DerivationStatements
+module
+
+public import Whitefoot.DerivationProof.Affine
+public import Whitefoot.DerivationStatements
 
 /-!
 # The proof of DER-1's Fourier-Motzkin elimination
@@ -21,6 +23,9 @@ the statement, whichever atom each step eliminates. Normality makes a step
 exact: elimination reads a row's coefficient of the atom as its only term for
 that atom, so every row it derives is free of the atom and normal again.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.Der.FM
 

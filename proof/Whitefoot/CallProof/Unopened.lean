@@ -1,9 +1,11 @@
-import Whitefoot.OwnProofs.DirectRuns
-import Whitefoot.CallProof.ClosedStates
-import Whitefoot.CallProof.RowClimb
-import Whitefoot.CallRuns
-import Whitefoot.OwnProofs.PassedValid
-import Whitefoot.OwnProofs.WaitingAbove
+module
+
+public import Whitefoot.OwnProofs.DirectRuns
+public import Whitefoot.CallProof.ClosedStates
+public import Whitefoot.CallProof.RowClimb
+public import Whitefoot.CallRuns
+public import Whitefoot.OwnProofs.PassedValid
+public import Whitefoot.OwnProofs.WaitingAbove
 
 /-!
 # No state opened under a call made inside an atomic statement [WAIT-1]
@@ -14,6 +16,9 @@ rules out even the *name* of an open state at each of their nodes, including
 a suspended caller's resume point. The store in which the binding is read
 does not matter.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 
@@ -41,7 +46,7 @@ excludes waiting by the callee. This suffices throughout the call, including
 the stores before individual accesses within a row. -/
 theorem unopened_of_begun {vm : ViewMap} {s : StrandId} {st : Strand P} {g : Frame P}
     {store : Store} {args : List (String × Held)}
-    (M : RowPremises prog R.code r R.env ms p) (agree : RunsAgree vm R.nodeOf.node r R.val)
+    (M : RowPremises prog R.code r R.env ms p) (agree : RunsAgree vm R.nodeOf r R.val)
     (waiting : WaitsDeclared R.prog prog vm) (opens : OpensOnlyWhereWaiting prog r)
     (starts : BeginsAt R.code R.env (ms j) s st g (ms (j + 1)) w.call.act) (lt : j < p)
     (begun : CallWrites.Begun w (ms (j + 1)) store args) (le : e ≤ p) :
@@ -62,7 +67,7 @@ theorem unopened_of_begun {vm : ViewMap} {s : StrandId} {st : Strand P} {g : Fra
   have shut : WaitingAbove.Above R.run waits h.point rest :=
     WaitingAbove.at_top (WaitingAbove.waitingTracking formed _) begun.reached active stack
   have first := (M.laid.began M.paths.selfTail (M.run.before (show j + 1 ≤ p from lt)) (Realized.run_running.mp active)
-    (agree.1 _ _ _ point)).1
+    (agree.site _ _ _ point)).1
   rw [is] at first
   refine DoesNotWait.unopened ?_ M opens le o
   intro t fn f bound began found

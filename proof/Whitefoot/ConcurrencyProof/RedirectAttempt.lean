@@ -1,9 +1,13 @@
-import Whitefoot.ConcurrencyProof.AttemptReplay
+module
+
+public import Whitefoot.ConcurrencyProof.AttemptReplay
 
 /-! Replay a partial row across a change of copy redirection.
 The comparison is at each intermediate store. A copy root can represent
 a slot, so the right side needs to admit the payload even when the left
 side can store any binding. -/
+
+@[expose] public section
 
 namespace Kernel.AttemptReplay
 

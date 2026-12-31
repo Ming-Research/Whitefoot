@@ -1,6 +1,8 @@
-import Whitefoot.OwnProofs.StrandLocal
-import Whitefoot.OwnProofs.ExitStacks
-import Whitefoot.OwnProofs.StackOrder
+module
+
+public import Whitefoot.OwnProofs.StrandLocal
+public import Whitefoot.OwnProofs.ExitStacks
+public import Whitefoot.OwnProofs.StackOrder
 
 /-!
 # A strand's stack under the roots it reads (#1586)
@@ -16,6 +18,9 @@ frame invariant reads is that every range reference holds distinct slots of its
 base (`rangesWellFormed`), which the step's own frame can break; it is a
 premise.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StrandLocal
@@ -281,8 +286,8 @@ theorem waitsHeldAt_local {R : SeqRun C P Ty} {m m' : Machine P} {g above : Fram
     (h : SameOn Z m.store m'.store) (hg : ∀ n, Z (.binding g.act n))
     (ha : ∀ n, Z (.binding above.act n)) (hw : R.WaitsHeldAt m g above) :
     R.WaitsHeldAt m' g above := by
-  obtain ⟨fn, r, fa, ja, h1, h2, h3⟩ := hw
-  refine ⟨fn, r, fa, ja, h1, h2, ?_⟩
+  obtain ⟨fn, r, fa, h1, h2, h3⟩ := hw
+  refine ⟨fn, r, fa, h1, h2, ?_⟩
   rw [waitsHeld_congr h hg ha]
   exact h3
 

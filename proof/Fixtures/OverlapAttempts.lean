@@ -1,4 +1,5 @@
 import Whitefoot.SafetyProof.OverlapStops
+import Whitefoot.SafetyProof.MemberCut
 import Whitefoot.OpTable
 import Whitefoot.DescribeProof.Operations
 import Fixtures.AppendBirth
@@ -370,7 +371,30 @@ example (σ : StateSetting) :
     (evaluating (path.namesTo 1) (reads σ "r")).length = 3 :=
   ⟨rfl, rfl, rfl, rfl⟩
 
+/-- The member's own judgment excludes a failure at its own cut. The state
+is that of its acts, the views carry no row family, and neither the success
+of the row nor a fact of the original program's state is among the inputs. -/
+example {src : Source} {prm : RowParams} {f : SourceFn} {m : SoloMember}
+    {c : SrcCode (siteStateSetting src)} {p : SPt} {st : SiteState src}
+    {pre rest post : List (Act (siteStateSetting src))} {act : Act (siteStateSetting src)}
+    (laws : StateLaws (siteStateSetting src))
+    (lengths : ∀ (n : Nat) (k : Int) (ty : (siteStateSetting src).Ty),
+      (siteStateSetting src).typed (.int 64 false k) ty = true → (n : Int) ≤ k →
+        typedHeld (siteStateSetting src) (.owned (.int 64 false n)) ((siteStateSetting src).int 64 false) = true)
+    (always : ∀ (s : SiteState src) (r : String) (args : List String),
+      (siteStateParams src prm).rowReading s r args = some .always → ∀ ws : List Owned, ws.length = args.length →
+        (∀ x w, (x, w) ∈ args.zip ws → ∃ t, s.tyOf (s.canon x) = some t ∧ (siteStateSetting src).typed w t = true) →
+        ((siteStateSetting src).apply r ws).isSome = true)
+    (ok : m.owesNothing prm src f c = true) (here : m.holds f.name p = true)
+    (edge : (p, some st, (pre ++ rest) ++ act :: post) ∈ siteEdges c (siteStatesOf c (siteDerivationFor src c)))
+    {a : ArrivalAt (siteStateSetting src)} {v : SValuation}
+    (wf : (siteActs st pre).WellFormed = true) (cover : CoversUnder _ (siteActs st pre) a v) (fold : StoresFold a)
+    (plain : ∀ t, SoloMember.Asked (siteActs st pre) act t → ∀ x ∈ t.facts, rowFamily x = none) :
+    ¬ UndefinedBefore (siteStateSetting src) (siteActs st pre) v pre rest act :=
+  SoloMember.cutDefined laws lengths always ok here edge wf cover fold fun t asked => .ofPlain (plain t asked)
+
 #print axioms DescribeProof.cutDefined
+#print axioms SoloMember.cutDefined
 end OverlapAttempts.Offsets
 
 namespace OverlapAttempts.GuardHomes
@@ -421,7 +445,32 @@ example {C P : Type} [Code C P] {c : C} {env : Env} {m n : Machine P}
       ∃ a ∈ stepArrivals m n, a.strand = t ∧ a.frame = f :=
   SuppliedOrigin.installed edge row tail site now rfl
 
+-- The binding follows from the row alone, for a call and for a start, with
+-- no premise on the arrival or on what any other strand runs.
+example {C : Type} [Code C SourcePt] {c : C} {env : Env} {m n : Machine SourcePt}
+    {s : StrandId} {x y : Strand SourcePt} {g f : Frame SourcePt} {ctl : Control SourcePt}
+    {out : Store} {events : List RowEvent} {entry : SourcePt} {args : List (String × Held)}
+    (edge : BeginsAt c env m s x g n f.act) (mem : y ∈ n.strands) (live : f ∈ y.frames)
+    (ran : execRow x.reach (Code.rowAt c g.point g.act) m.store [] = .ok out events ctl)
+    (enters : DescribeProof.EntryRows.Entering ctl entry args) (distinct : (args.map (·.1)).Nodup) :
+    n.store = bindArgs out f.act args ∧ ∀ z, out.root? (.binding f.act z) = none :=
+  have bound := SuppliedOrigin.bindsArguments edge mem live rfl ran enters distinct
+  ⟨bound.stored, bound.fresh⟩
+
+-- A list with another value at a bound name does not describe the machine.
+example {m : Machine SourcePt} {store : Store} {act : ActId} {args other : List (String × Held)}
+    (bound : DescribeProof.EntryRows.Bound m store act args) (names : (other.map (·.1)).Nodup)
+    {x : String} {v w : Held} (mine : (x, v) ∈ args) (theirs : (x, w) ∈ other) (differ : v ≠ w) :
+    ¬ m.store = bindArgs store act other := by
+  intro same
+  have a := bindArgs_lookup store act args bound.distinct mine
+  have b := bindArgs_lookup store act other names theirs
+  rw [← bound.stored] at a
+  rw [← same] at b
+  exact differ (Option.some.inj (a.symm.trans b))
+
 #print axioms SuppliedOrigin.installed
+#print axioms SuppliedOrigin.Issue.bound
 end OverlapAttempts.Installed
 
 namespace OverlapAttempts.Installation
@@ -430,12 +479,13 @@ open Kernel Kernel.SuppliedOrigin
 example {R : Reader} {src : SourceProgram} {p : SourcePt} {act : ActId}
     {reach : StrandReach} {store : Store} {ctl : Control SourcePt}
     {m : Machine SourcePt} {s : StrandId} {f : Frame SourcePt} {sig : EntrySig (R.setting src)}
-    (decls : DeclarationsAgree R src) (i : Issue R src p act reach store ctl f.point)
+    (i : Issue R src p act reach store ctl f.point)
+    (bound : DescribeProof.EntryRows.Bound m i.out f.act i.args)
     (signed : DescribeProof.EntryRows.Signed R src f.point i.info sig)
     (t : EntryTransfer (R.setting src) (R.history src) m s f sig)
-    (info : t.info = i.info) (args : t.args = i.args) :
+    (info : t.info = i.info) (args : t.args = i.args) (out : t.store = i.out) :
     EntryMeets (R.setting src) sig (arrivalRead (R.setting src) (R.history src) referentBinding none s f m) :=
-  i.meets decls signed t info args
+  i.meets bound signed t info args out
 
 #print axioms Issue.distinct
 #print axioms EntryTransfer.meets

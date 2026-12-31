@@ -1,6 +1,9 @@
-import Whitefoot.DescribeProof.MeasureBound
-import Whitefoot.DescribeProof.Transfers
-import Whitefoot.StateProof.JudgedViews
+module
+
+public import Whitefoot.SafetyProof.MemberIntervals
+public import Whitefoot.DescribeProof.MeasureBound
+public import Whitefoot.DescribeProof.Transfers
+public import Whitefoot.StateProof.JudgedViews
 
 /-!
 # Acceptance excludes every undefined operation, subscript and run
@@ -15,6 +18,9 @@ operands' values (`JudgedViews.lean`), and an undefined site contradicts it.
 The proof takes no reading of a guard or an invariant to hold beside what
 `StepStaysCovered` gives, so it uses `ProvesHolds` at no step.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -66,6 +72,28 @@ theorem evaluating_append {names : List String} {init rest : List (Act σ)} {las
     List.singleton_append, List.dropWhile_cons, hl]
   simp
 
+/-- The judgment at a single path yields each bound at its own prefix. -/
+theorem index_judged {advance : State σ → List (Act σ) → State σ} {derives : State σ → Obligation → Bool} {st : State σ} {pre : List (Act σ)}
+    {base : PathBase} {i : String} {front tl : SPath}
+    (h3 : judgeSubscriptsWith derives advance st pre ⟨base, front ++ .index i :: tl⟩ = []) :
+    ∃ r, (advance st (evaluating ((⟨base, front ++ .index i :: tl⟩ : ActPath).namesTo (front.length + 1)) pre)).lengthAt
+        ⟨base, front⟩ = some r ∧
+      askRel derives (r.1.bindOperand "the offset" "the offset's version" i).1
+        (.cmp .lt (r.1.bindOperand "the offset" "the offset's version" i).2 r.2) = [] := by
+  unfold judgeSubscriptsWith at h3
+  have atStep : (SStep.index i, front.length) ∈ (front ++ .index i :: tl).zipIdx := by
+    rw [List.mem_zipIdx_iff_getElem?]
+    simp
+  have h4 := List.flatMap_eq_nil_iff.1 h3 _ atStep
+  dsimp only at h4
+  rw [List.take_left] at h4
+  cases hr : (advance st (evaluating ((⟨base, front ++ .index i :: tl⟩ : ActPath).namesTo (front.length + 1)) pre)).lengthAt
+      ⟨base, front⟩ with
+  | none => rw [hr] at h4; cases h4
+  | some r =>
+    rw [hr] at h4
+    exact ⟨r, rfl, h4⟩
+
 /-- Each subscript of an act's place is judged at its own offset, including
 one below other subscripts. -/
 theorem subscript_at {c : SrcCode σ} {derives : State σ → Obligation → Bool}
@@ -87,19 +115,8 @@ theorem subscript_at {c : SrcCode σ} {derives : State σ → Obligation → Boo
   rw [place, List.take_left] at h2
   have h3 : judgeSubscripts derives st pre ⟨base, front ++ .index i :: tl⟩ = [] := by
     simpa only [Option.toList_some, List.flatMap_cons, List.flatMap_nil, List.append_nil] using h2
-  unfold judgeSubscripts judgeSubscriptsWith at h3
-  have atStep : (SStep.index i, front.length) ∈ (front ++ .index i :: tl).zipIdx := by
-    rw [List.mem_zipIdx_iff_getElem?]
-    simp
-  have h4 := List.flatMap_eq_nil_iff.1 h3 _ atStep
-  dsimp only at h4
-  rw [List.take_left] at h4
-  cases hr : (st.applyAll (evaluating ((⟨base, front ++ .index i :: tl⟩ : ActPath).namesTo (front.length + 1)) pre)).lengthAt
-      ⟨base, front⟩ with
-  | none => rw [hr] at h4; cases h4
-  | some r =>
-    rw [hr] at h4
-    exact ⟨r, rfl, h4⟩
+  exact index_judged (advance := State.applyAll) (front := front) (tl := tl) h3
+
 
 /-- The bound of a subscript of a run a transfer's act steps through is asked
 after the last act that gives its base or its offset. -/
@@ -191,6 +208,41 @@ theorem descriptor_judged (laws : StateLaws σ) {derives : State σ → Obligati
       exact (Int.not_lt.mpr past) (by simpa [Cmp.eval] using less)
     · cases judged
 
+/-- What excludes an undefined act at a cut, for any state there. The state
+is not computed here, so code whose transfers add facts of their own can be
+judged too. Only the subscript case inspects acts beyond the cut, to
+determine which earlier act supplied the base or the offset. -/
+theorem cutExcluded {s : State σ} {pre rest : List (Act σ)} {act : Act σ} {v : SValuation}
+    (row : rest = [] → ∀ name r args ty (ws : List Owned), act = .row name r args ty → args.length = ws.length →
+      (∀ x w, (x,w) ∈ args.zip ws → OperandHolds σ s v x (.owned w)) →
+      σ.apply r ws = none → ∃ o ts, OpFamily.ofSpelling? (rowKeyParts r).1 = some (.op o) ∧
+        (rowKeyParts r).2.mapM numTyNamed? = some ts ∧ o.domainAt ts ws ≠ some false)
+    (descriptor : rest = [] → ¬ PastDescriptor σ s v act)
+    (range : rest = [] → ∀ lo hi parent (l h : Int), act.interval? = some (lo, hi, parent) →
+      OperandHolds σ s v lo (.owned (.int 64 false l)) → OperandHolds σ s v hi (.owned (.int 64 false h)) →
+      l ≤ h ∧ ∀ ref es, parent = some ref → s.startsInRun (.through ref) = true →
+        runElements s (evalAll σ v s) (.through ref) = some es → h ≤ es.length)
+    (index : ∀ base i tl (es : List Place) (z : Int), act.place? = some ⟨base, .index i :: tl⟩ →
+      evaluating ((⟨base, .index i :: tl⟩ : ActPath).namesTo 1) (pre ++ rest) = pre →
+      s.startsInRun base = true → runElements s (evalAll σ v s) base = some es →
+      OperandHolds σ s v i (.owned (.int 64 false z)) → z < es.length) :
+    ¬ UndefinedBefore σ s v pre rest act := by
+  rintro (⟨done, site⟩ | ⟨names, past, ⟨init, last, rfl, gives⟩, apart⟩)
+  · rcases site with ⟨name, r, args, ty, ws, eq, len, holds, failed, domain⟩ | past |
+      ⟨lo, hi, parent, l, h, ends, hlo, hhi, bad⟩
+    · obtain ⟨o, ts, spelling, types, valid⟩ := row done name r args ty ws eq len holds failed
+      exact valid (domain o ts spelling types)
+    · exact descriptor done past
+    · obtain ⟨h1, h2⟩ := range done lo hi parent l h ends hlo hhi
+      rcases bad with bad | ⟨ref, es, hp, hs, hes, bad⟩
+      · omega
+      · have := h2 ref es hp hs hes
+        omega
+  · obtain ⟨⟨base, path⟩, i, tl, es, z, place, hpath, rfl, starts, elements, offset, past⟩ := past
+    cases hpath
+    have := index base i tl es z place (evaluating_append gives apart) starts elements offset
+    omega
+
 /-- A single transfer cut suffices. The valuation and the coverage are
 local to the code being judged. A member can use its own code here.
 Only the subscript case inspects actions beyond the cut, to determine
@@ -217,31 +269,25 @@ theorem cutDefined (laws : StateLaws σ) {derives : State σ → Obligation → 
         askRel derives (r.1.bindOperand "the offset" "the offset's version" i).1
           (.cmp .lt (r.1.bindOperand "the offset" "the offset's version" i).2 r.2) = []) :
     ¬ UndefinedBefore σ (st.applyAll pre) v pre rest act := by
-  rintro (⟨done, site⟩ | ⟨names, past, ⟨init, last, rfl, gives⟩, apart⟩)
-  · rcases site with ⟨name, r, args, ty, ws, eq, len, holds, failed, domain⟩ | past |
-      ⟨lo, hi, parent, l, h, ends, hlo, hhi, bad⟩
-    · obtain ⟨o, ts, spelling, types, valid⟩ := row done name r args ty ws eq len holds failed
-      exact valid (domain o ts spelling types)
-    · cases act <;> try exact past
-      obtain ⟨_, _, _, _, _, i, z, _, _, _, _, _, _, view, kind⟩ := past
-      exact descriptor_judged laws sound hc folds view (kind.imp And.left And.left)
-        (descriptor done _ _ _ _ _ _ _ rfl)
-    · obtain ⟨_, _, _, judged⟩ := range done lo hi parent ends
-      obtain ⟨h1, h2⟩ := range_judged laws sound lengths hw hc folds judged hlo hhi
-      rcases bad with bad | ⟨ref, es, hp, hs, hes, bad⟩
-      · omega
-      · have := h2 ref es hp hs hes
-        omega
-  · obtain ⟨⟨base, path⟩, i, tl, es, z, place, hpath, rfl, starts, elements, offset, past⟩ := past
-    cases hpath
+  refine cutExcluded row ?_ ?_ ?_
+  · intro done past
+    cases act <;> try exact past
+    obtain ⟨_, _, _, _, _, i, z, _, _, _, _, _, _, view, kind⟩ := past
+    exact descriptor_judged laws sound hc folds view (kind.imp And.left And.left)
+      (descriptor done _ _ _ _ _ _ _ rfl)
+  · intro done lo hi parent l h ends hlo hhi
+    obtain ⟨_, _, _, judged⟩ := range done lo hi parent ends
+    exact range_judged laws sound lengths hw hc folds judged hlo hhi
+  · intro base i tl es z place at_ starts elements offset
     obtain ⟨r, hr, asked⟩ := index base i tl place
-    rw [evaluating_append gives apart] at hr
+    rw [at_] at hr
     obtain ⟨ref, captured, e⟩ := lengthAt_run starts hr
     obtain ⟨b, ks, held⟩ := runElements_captured hw captured elements
-    have h := asked_length (op := .lt) laws sound lengths hw hc folds held offset past (madeName_of (by decide))
-      (madeName_of (by decide)) e asked
-    have h' : z < es.length := by simpa [Cmp.eval] using h
-    omega
+    by_cases past : (es.length : Int) ≤ z
+    · have h := asked_length (op := .lt) laws sound lengths hw hc folds held offset past (madeName_of (by decide))
+        (madeName_of (by decide)) e asked
+      simpa [Cmp.eval] using h
+    · omega
 
 end DescribeProof
 
@@ -277,9 +323,12 @@ theorem acceptedOperationsDefined : AcceptedOperationsDefined := by
         rw [undefined] at h
         cases h
       | occurrence inv bounds occ =>
-        have read := occurrence _ r args inv bounds occ reading
+        obtain ⟨raw, read, form⟩ := occurrence _ r args inv bounds occ reading
         obtain ⟨h1, h2, _⟩ := readOccurrence_spec read
-        exact ⟨occ.op, occ.targs, h1, h2, judged_occurrence laws sound ints queries hw hc folds reading read len holds j⟩
+        refine ⟨raw.op, raw.targs, h1, h2, fun bad => ?_⟩
+        rcases form with rfl | rfl
+        · exact judged_occurrence laws sound ints queries hw hc folds reading read len holds j bad
+        · exact intervalOccurrence_domain laws ints queries hw hc folds read reading len holds sound j bad
   · rintro rfl x y root path ty selector last rfl
     rw [List.append_nil] at transfer
     exact act_judged ranges transfer rfl

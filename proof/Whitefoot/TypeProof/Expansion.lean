@@ -1,6 +1,11 @@
-import Whitefoot.TypeProof.Domains
+module
+
+public import Whitefoot.TypeProof.Domains
 
 /-! # FN-3 expansion and the two numberings of FN-2 parameters -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace L3

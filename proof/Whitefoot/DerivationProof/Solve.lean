@@ -1,5 +1,7 @@
-import Whitefoot.DerivationProof.Affine
-import Whitefoot.DerivationStatements
+module
+
+public import Whitefoot.DerivationProof.Affine
+public import Whitefoot.DerivationStatements
 
 /-!
 # The proofs of DER-1's integer solving
@@ -24,6 +26,9 @@ solutions are such a set for a smaller one, a larger problem being any that
 holds every literal of the smaller in any order (`solve_mono_sub`), which
 gives the two monotonicity parts of `DerSolveExact`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.Der.SolveProof
 

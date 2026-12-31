@@ -1,6 +1,8 @@
-import Whitefoot.OwnProofs.DirectRuns
-import Whitefoot.OwnProofs.CallBegins
-import Whitefoot.DescribeProof.Returns.ObservationInterval
+module
+
+public import Whitefoot.OwnProofs.DirectRuns
+public import Whitefoot.OwnProofs.CallBegins
+public import Whitefoot.DescribeProof.Returns.ObservationInterval
 
 /-!
 # Descriptor contents throughout a call
@@ -8,6 +10,9 @@ import Whitefoot.DescribeProof.Returns.ObservationInterval
 The address follows from exclusion of ancestor writes. For contents,
 compare every actual event, including writes from host production.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 
@@ -25,7 +30,7 @@ private theorem get_after_edits {s t : Store} {p : Place} {S : Place → Option 
   | put _ here _ put ih => exact (get?_put_apart put (off _ _ here)).trans ih
   | same _ eq ih => exact (get?_of_root eq).trans ih
 
-private theorem SupportWindow.contents {x : StrandId} {new : List Event}
+theorem SupportWindow.contents {x : StrandId} {new : List Event}
     (h : SupportWindow w c j b) (during : w.At m) (reach : R.run.Reached m)
     (live : m.ended = none) (history : R.run.AgreedRun m)
     (addr : RowEdit.addressTy R.tc m.store (R.run.rootTy w.below m.store) c = some b)
@@ -64,7 +69,7 @@ theorem binders_at_entry {st : Strand P} {f : Frame P} (during : w.At m)
   obtain ⟨_, rfl⟩ := List.cons.inj shape
   have all := (allAgree_of_agreeing returnAgrees R.run m reach).agree.2 run.2.1 _ _ run.2.2.1
   rw [Strand.awaited_run run.2.2.2.2.1, run.2.2.2.1, stack] at all
-  obtain ⟨j, node⟩ := point
+  obtain ⟨_, node⟩ := point
   intro k hk fk jk bk at' body x binder
   constructor
   · show k.act.1 = w.call.act.1 ∧ k.act.2 < w.call.act.2
@@ -72,7 +77,7 @@ theorem binders_at_entry {st : Strand P} {f : Frame P} (during : w.At m)
     exact (List.pairwise_cons.mp order.acts).1 k hk
   · intro q hq
     have write : WaitingWrites.Writes R.run m id f q :=
-      ⟨_, _, _, node, during.body, by rw [here]; exact chosen q hq⟩
+      ⟨w.call.fn, w.body, by simp [NodeMap.functionAt, node], during.body, by rw [here]; exact chosen q hq⟩
     exact CallKeeps.writes_binder reach all.2 order.tail write hk at' body binder
 
 private theorem below_types (during : w.At m) (binders : BindersOutside w)

@@ -1,6 +1,11 @@
-import Whitefoot.DescribeProof.EntryArguments
+module
+
+public import Whitefoot.DescribeProof.EntryArguments
+public import Whitefoot.ArgumentPaths
 
 /-! A supplied instance may be called more than once by the same function. -/
+
+@[expose] public section
 
 namespace Kernel.SuppliedOrigin
 open DescribeProof
@@ -92,5 +97,100 @@ theorem ordinaryIssue {R : Reader} {src : SourceProgram} (accepts : R.Accepts sr
     ordinarySite accepts reads decls plain outside state listed ran enters
   exact ⟨⟨offset, path, target, before, info, args, store', events, ran, enters, binds, site, given⟩,
     rfl, rfl, rfl, rfl, rfl⟩
+
+/-- Read the installation off the issuing row itself. The new frame shows
+which activation the control numbered. No other strand's control and no
+property of the callee's first row is used, so members may overlap. -/
+theorem bindsArguments {C : Type} [Code C SourcePt] {c : C} {env : Env} {m n : Machine SourcePt}
+    {s : StrandId} {x y : Strand SourcePt} {g f : Frame SourcePt} {act : ActId} {ctl : Control SourcePt}
+    {out : Store} {events : List RowEvent} {entry : SourcePt} {args : List (String × Held)}
+    (edge : BeginsAt c env m s x g n act) (mem : y ∈ n.strands) (live : f ∈ y.frames) (same : f.act = act)
+    (ran : execRow x.reach (Code.rowAt c g.point g.act) m.store [] = .ok out events ctl)
+    (enters : EntryRows.Entering ctl entry args) (distinct : (args.map (·.1)).Nodup) :
+    EntryRows.Bound n out f.act args := by
+  obtain ⟨reach, _, look, owes, mode, callers, frames⟩ := edge.running
+  obtain ⟨record, roots, bounds⟩ := PlaceFrame.reached reach
+  have old : x ∈ m.strands := List.mem_of_find?_eq_some look
+  have top : g ∈ x.frames := by rw [frames]; exact List.mem_cons_self
+  have below : ∀ h ∈ callers, h ∈ x.frames := by
+    intro h hh
+    rw [frames]
+    exact List.mem_cons_of_mem _ hh
+  have missing : ∀ a, a ∉ m.store.acts → ∀ z, out.root? (.binding a z) = none := by
+    intro a no z
+    refine PlaceFrame.missing (RootsExist.row roots ran) ?_
+    simp [Store.rootExists, (PlaceFrame.rowFrame ran).1, no]
+  obtain ⟨m₂, e, raw, done⟩ := ReplaySteps.rowNextOf edge.step look owes mode frames ran
+  have mem₂ : y ∈ m₂.strands := by rw [done] at mem; exact mem
+  have stores : n.store = m₂.store := congrArg Machine.store done
+  have traces : n.trace = m₂.trace := congrArg Machine.trace done
+  have record₂ : (ReplaySteps.rowMachine m x.id out events).record = true := afterRow_record record _ _ _
+  rcases enters with ⟨dests, resume, rfl⟩ | ⟨dest, next, walk, rfl⟩
+  · have hs := Strands.call_strands raw
+    have stored := call_store raw
+    rw [ReplaySteps.rowMachine_strands] at hs
+    rw [ReplaySteps.rowMachine_store, ReplaySteps.rowMachine_counts] at stored
+    rw [ReplaySteps.rowMachine_counts] at hs
+    have names : f.act = (g.origin, (m.counts g.origin).acts) := by
+      rw [hs] at mem₂
+      rcases HostCalls.mem_setL mem₂ with rfl | ⟨before, _⟩
+      · rcases List.mem_cons.1 live with rfl | rest
+        · rfl
+        · rcases List.mem_cons.1 rest with rfl | rest
+          · exact (edge.fresh x old g top same).elim
+          · exact (edge.fresh x old f (below f rest) same).elim
+      · exact (edge.fresh y before f live same).elim
+    rw [names]
+    refine ⟨stores.trans stored, distinct, missing _ fun h => Nat.lt_irrefl _ (bounds.number _ h), ?_⟩
+    intro z v ts given refers
+    have now := call_valid raw record₂ given refers
+    rw [ReplaySteps.rowMachine_counts] at now
+    rw [traces]
+    exact now
+  · obtain ⟨stored, hs⟩ := start_grown raw
+    rw [ReplaySteps.rowMachine_strands] at hs
+    rw [ReplaySteps.rowMachine_store, ReplaySteps.rowMachine_counts] at stored
+    rw [ReplaySteps.rowMachine_counts] at hs
+    have names : f.act = (g.origin ++ [(m.counts g.origin).started], 0) := by
+      rw [hs] at mem₂
+      rcases HostCalls.mem_setL mem₂ with rfl | ⟨before, _⟩
+      · rcases List.mem_cons.1 live with rfl | rest
+        · exact (edge.fresh x old g top same).elim
+        · exact (edge.fresh x old f (below f rest) same).elim
+      · rcases List.mem_append.1 before with before | new
+        · exact (edge.fresh y before f live same).elim
+        · obtain rfl := List.mem_singleton.1 new
+          obtain rfl := List.mem_singleton.1 live
+          rfl
+    rw [names]
+    refine ⟨stores.trans stored, distinct, missing _ fun h => Nat.lt_irrefl _ (bounds.child _ _ h), ?_⟩
+    intro z v ts given refers
+    have now := start_valid raw record₂ given refers
+    rw [ReplaySteps.rowMachine_counts] at now
+    rw [traces]
+    exact now
+
+/-- The same row gives the issue's own argument list its store and names. -/
+theorem Issue.bound {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
+    {env : Env} {m n : Machine SourcePt} {s : StrandId} {x y : Strand SourcePt}
+    {g f : Frame SourcePt} {act : ActId} {ctl : Control SourcePt}
+    (edge : BeginsAt (R.started src start received) env m s x g n act)
+    (mem : y ∈ n.strands) (live : f ∈ y.frames) (same : f.act = act)
+    (i : Issue R src g.point g.act x.reach m.store ctl f.point) (decls : DeclarationsAgree R src) :
+    EntryRows.Bound n i.out f.act i.args :=
+  bindsArguments edge mem live same i.ran i.enters (i.distinct decls)
+
+/-- The arguments a judged row evaluated are among those its control passes. -/
+theorem givenParams {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {s : StrandId}
+    {f : Frame SourcePt} {st : State (R.setting src)} {before : List (Act (R.setting src))}
+    {info : CallInfo (R.setting src)} {a a1 : ArrivalAt (R.setting src)} {inputs values : SValuation → Prop}
+    {store : Store} {events : List RowEvent} {ctl : Control SourcePt} {entry : SourcePt}
+    {args : List (String × Held)} (enters : EntryRows.Entering ctl entry args)
+    (taken : ArgumentsGiven R src m s f st before info a inputs store events ctl a1 values)
+    {v : SValuation} (hv : values v) (cov : CoversUnder (R.setting src) (st.applyAll before) a1 v) :
+    ∃ params, ReturnArgs (R.setting src) (st.applyAll before) info v params ∧
+      ∀ e ∈ params, (e.name, e.held) ∈ args := by
+  have passed := taken.2.2.2.2.2
+  rcases enters with ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩ <;> exact passed v hv cov
 
 end Kernel.SuppliedOrigin
