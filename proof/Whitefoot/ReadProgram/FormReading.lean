@@ -369,7 +369,6 @@ theorem originAnswer {g : Given} {program : SourceProgram} (read : readParallel 
     obtain ⟨base,hb,eq⟩ := Option.bind_eq_some_iff.mp eq
     obtain ⟨⟨last,tail⟩,cut,eq⟩ := Option.bind_eq_some_iff.mp eq
     obtain ⟨lastRun,hl,eq⟩ := Option.bind_eq_some_iff.mp eq
-    dsimp only at eq
     split at eq <;> try contradiction
     rename_i single
     obtain ⟨path,hp,eq⟩ := Option.bind_eq_some_iff.mp eq

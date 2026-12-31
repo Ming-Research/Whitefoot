@@ -23,6 +23,7 @@ assignment [OP-4]. The loop in `total` has a literal upper bound.
 
 namespace Kernel
 
+set_option maxRecDepth 8192 in
 /-- The parsed program passes all parts of the combined judgment. -/
 theorem secondCaseAccepted : SecondCaseAccepted :=
   ⟨secondCaseParses, by decide +kernel⟩

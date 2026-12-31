@@ -215,9 +215,9 @@ def sliced (reqs : List Rel) : Runs := fill ((entry (le (lit 3) (len (deref "v")
 #guard derived (entry bound .pair) (.rel (ge (hi (item "i")) (lit 0)))
 #guard !derived (entry bound .pair) (.rel (ge (hi (item "i")) (lit 1)))
 -- The subscript is an element itself. That it is inside is a requirement on an
--- element, which is not known of a later read (LEAN-L9/1205.md).
+-- element, and a later read of it at the same version is the same value [STATE-3].
 #guard (entry (lt (item "i") (len (deref "v")) :: bound)).WellFormed &&
-  !defined (entry (lt (item "i") (len (deref "v")) :: bound)) (.index (deref "v") (item "i"))
+  defined (entry (lt (item "i") (len (deref "v")) :: bound)) (.index (deref "v") (item "i"))
 #guard !defined (entry) (.index (deref "v") (item "i"))
 
 end Parameter

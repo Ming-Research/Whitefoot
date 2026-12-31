@@ -115,9 +115,9 @@ theorem domainValues_hold {p : Problem} {I J : Interp} (hW : p.WellFormed) (hM :
   intro l hl
   unfold Problem.domainValues at hl
   by_cases known : p.domains.isEmpty = true
-  · rw [if_pos known] at hl
+  · rw [ite_eq_left known] at hl
     cases hl
-  rw [if_neg known] at hl
+  rw [ite_eq_right known] at hl
   obtain ⟨d, _, hd⟩ := List.mem_filterMap.1 hl
   obtain ⟨f, hf, hd⟩ := Option.bind_eq_some_iff.1 hd
   obtain ⟨zs, hz, hb⟩ := Option.bind_eq_some_iff.1 hd
@@ -132,9 +132,9 @@ theorem domainValues_sub (p : Problem) (reads : List Read) {ls ls' : List Lit} (
   intro l hl
   unfold Problem.domainValues at hl ⊢
   by_cases known : p.domains.isEmpty = true
-  · rw [if_pos known] at hl
+  · rw [ite_eq_left known] at hl
     cases hl
-  rw [if_neg known] at hl ⊢
+  rw [ite_eq_right known] at hl ⊢
   obtain ⟨d, hd, hv⟩ := List.mem_filterMap.1 hl
   refine List.mem_filterMap.2 ⟨d, ?_, hv⟩
   obtain ⟨m, hm, hmd⟩ := List.mem_filterMap.1 ((FM.mem_dedup _ _).1 hd)

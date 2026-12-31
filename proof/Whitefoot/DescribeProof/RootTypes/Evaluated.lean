@@ -601,7 +601,8 @@ theorem place_initial {rd : ActReads σ} {name : String} {fuel : Nat} {p : Tree}
           unfold runActs at ran
           obtain ⟨_, placed, _⟩ := Option.bind_eq_some_iff.1 ran
           rw [base] at placed
-          exact ih fuel (by omega) placed rfl
+          have found := ih fuel (by omega) placed rfl
+          exact found
 
 /-- The guard on the outer cut applies to the last range in its base.
 In particular the next step cannot be the outer range itself. -/
@@ -611,8 +612,7 @@ theorem RunStart.index {pr : String} {x : Tok} {front mid tail : List Tree} {a s
     mid.head?.any runElementStep = true := by
   obtain ⟨pre, first, more, _, _, _, eq, no, _, _, _, cut⟩ := start
   have le : pre.length ≤ front.length := by
-    by_contra bad
-    have lt : front.length < pre.length := by omega
+    refine Nat.le_of_not_lt fun lt => ?_
     have atA := congrArg (fun xs : List Tree => xs[front.length]?) eq
     dsimp only at atA
     rw [List.append_assoc, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self,
@@ -711,7 +711,6 @@ theorem run_path {rd : ActReads σ} {name : String} {fuel : Nat} {run : RunBorro
   unfold placeActs at made
   simp only [Tree.kids] at made
   obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.1 made
-  dsimp only at made
   split at made
   · next first more hd =>
     obtain ⟨⟨last, tail⟩, selected, made⟩ := Option.bind_eq_some_iff.1 made
