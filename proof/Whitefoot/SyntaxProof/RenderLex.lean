@@ -1,5 +1,7 @@
-import Whitefoot.SyntaxProof.Shared
-import Whitefoot.SyntaxProof.RenderLexTables
+module
+
+public import Whitefoot.SyntaxProof.Shared
+public import Whitefoot.SyntaxProof.RenderLexTables
 
 /-!
 # The proof that a rendering forms its tokens again
@@ -10,6 +12,9 @@ lowering premises give the restrictions on adjacent terminal predicates.
 The lexical argument uses those restrictions wherever the layout emits
 no gap. At a gap, a space or LF suffices to keep the preceding token.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -454,7 +459,7 @@ private theorem span_all (p : Nat → Bool) (xs : Bytes) (h : xs.all p = true) :
     rw [List.all_cons, Bool.and_eq_true] at h
     rw [spanWhile, ite_eq_left h.1, ih h.2, List.length_cons]
 
-private def numByte (prev b : Nat) : Bool :=
+def numByte (prev b : Nat) : Bool :=
   isWordByte b || b == 46 || ((b == 43 || b == 45) && (prev == 101 || prev == 69))
 
 private theorem num_step (p b : Nat) (bs : Bytes) (h : b = 46 → bs.head? ≠ some 46) :
@@ -511,9 +516,9 @@ private theorem num_append (p : Nat) (xs ys : Bytes) (hy : ∀ q, numericRun q y
       rw [List.cons_append, num_step p x _ h', num_step p x xs (fun e e' => h ⟨e, e'⟩),
         ih x tail]
 
-private def wordHead (xs : Bytes) : Bool := (xs.head?.map isWordByte).getD false
+def wordHead (xs : Bytes) : Bool := (xs.head?.map isWordByte).getD false
 
-private def matchMode (xs : Bytes) (w : String) : Option Nat :=
+def matchMode (xs : Bytes) (w : String) : Option Nat :=
   let ws := bytesOf w
   if xs.take ws.length == ws && !wordHead (xs.drop ws.length) then some (ws.length + 1)
   else none
@@ -954,7 +959,7 @@ private theorem punct_test (b : Nat) (xs ys : Bytes)
       rw [single_not_compound]
       simpa [Stops] using hs
 
-private def lowerAt (xs : Bytes) : Formed :=
+def lowerAt (xs : Bytes) : Formed :=
   let k := spanWhile isLowerCont xs
   match modeSuffix (xs.drop k) with
   | some n => .token .opname (k + 1 + n)
@@ -983,7 +988,7 @@ private theorem lower_append (b : Nat) (xs ys : Bytes) (sh : Shape) (n : Nat)
     have eq : spanWhile isLowerCont xs + 1 + k = xs.length + 1 := by omega
     exact congrArg (Formed.token .opname) eq
 
-private def quoteAt (pos b : Nat) (xs : Bytes) : Formed :=
+def quoteAt (pos b : Nat) (xs : Bytes) : Formed :=
   match scanQuoted b pos (xs.length + 1) (pos + 1) xs with
   | .defect r s e what => .defect r s e what
   | .closed k =>
@@ -1467,7 +1472,7 @@ private theorem left_stop {x y : Tok} (hx : x.shaped = true) (hy : y.shaped = tr
 
 /-- The right attachment set and both whitespace bytes have these
 properties. Only a dot can start a mode suffix or continue a number. -/
-private def boundaryByte (b : Nat) : Bool :=
+def boundaryByte (b : Nat) : Bool :=
   decide (b < 128) && !isWordByte b && b != 43 && b != 45 && b != 42 && b != 47 && b != 61
 
 private theorem boundary_stop {x : Tok} (hx : x.shaped = true) (b : Nat) (rest : Bytes)
@@ -1672,7 +1677,7 @@ private theorem skip_gap (prev : Option Piece) (x : Piece) (hx : x.tok.shaped = 
 
 /-- For the mode-suffix test one token of lookahead beyond a dot is
 needed. Keep the reading of the bytes after the first piece as well. -/
-private def TailRead : List Piece → Prop
+def TailRead : List Piece → Prop
   | [] => True
   | p :: ps => Reads (laid (some p) ps) (ps.map Piece.tok)
 

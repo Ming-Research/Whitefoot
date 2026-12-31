@@ -1,7 +1,9 @@
-import Whitefoot.HandBack
-import Whitefoot.Judge
-import Whitefoot.Host
-import Whitefoot.Realizes
+module
+
+public import Whitefoot.HandBack
+public import Whitefoot.Judge
+public import Whitefoot.Host
+public import Whitefoot.Realizes
 
 /-!
 # Code that realizes a program's calls, and the premises other parts owe
@@ -14,6 +16,9 @@ about executions takes it as a premise, with the premises below. Each names
 the part that owes it; the few that no part owes rest on a condition on the
 trusted base.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

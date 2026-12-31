@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.CleanedMachines
-import Whitefoot.ConcurrencyProof.StepCounts
+module
+
+public import Whitefoot.ConcurrencyProof.CleanedMachines
+public import Whitefoot.ConcurrencyProof.StepCounts
 
 /-!
 # The events of a step beside the cleanups
@@ -9,6 +11,9 @@ A step that is no cleanup leaves the reading of the events before it as it was
 strand's own events grow by those the step makes of it, and the events of the
 cleanups stay the same (`after_events`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StepReadings

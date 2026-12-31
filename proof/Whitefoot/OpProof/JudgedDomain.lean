@@ -1,8 +1,10 @@
-import Whitefoot.OpProof.FactsExact
-import Whitefoot.OpProof.Accumulate
-import Whitefoot.OpProof.Values
-import Whitefoot.OpProof.Rounding
-import Whitefoot.OpProof.Hull
+module
+
+public import Whitefoot.OpProof.FactsExact
+public import Whitefoot.OpProof.Accumulate
+public import Whitefoot.OpProof.Values
+public import Whitefoot.OpProof.Rounding
+public import Whitefoot.OpProof.Hull
 
 /-!
 # An operation OP-17 accepts is inside its Domain
@@ -13,6 +15,9 @@ the operand values, the family's Domain does not fail at those values
 [OP-17]. It is the operation table's part of the statement that an accepted
 program reaches no operation outside its Domain.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,9 +1,11 @@
-import Whitefoot.DescribeProof.ClauseReads.PassedAtEnd
-import Whitefoot.DescribeProof.Forms.Hidden
-import Whitefoot.DescribeProof.Returns.CallerRoots
-import Whitefoot.DescribeProof.Returns.End
-import Whitefoot.DescribeProof.SiteReturns
-import Whitefoot.SafetyProof.Contexts
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.PassedAtEnd
+public import Whitefoot.DescribeProof.Forms.Hidden
+public import Whitefoot.DescribeProof.Returns.CallerRoots
+public import Whitefoot.DescribeProof.Returns.End
+public import Whitefoot.DescribeProof.SiteReturns
+public import Whitefoot.SafetyProof.Contexts
 
 /-!
 # Writes of a source call up to the row that returns
@@ -11,6 +13,9 @@ import Whitefoot.SafetyProof.Contexts
 The store at the first turn includes the argument bindings. The last
 store includes the effects of the return row but excludes writeback.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

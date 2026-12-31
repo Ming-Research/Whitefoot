@@ -1,11 +1,13 @@
-import Whitefoot.RowPlaceParts
-import Whitefoot.ConcurrencyProof.HandleCells
-import Whitefoot.ConcurrencyProof.HandlePlaces
-import Whitefoot.OwnProofs.Common
-import Whitefoot.OwnProofs.RowSteps
-import Whitefoot.StartTyped
-import Whitefoot.EntryHandleTypes
-import Whitefoot.SafetyProof.SourceBirth
+module
+
+public import Whitefoot.RowPlaceParts
+public import Whitefoot.ConcurrencyProof.HandleCells
+public import Whitefoot.ConcurrencyProof.HandlePlaces
+public import Whitefoot.OwnProofs.Common
+public import Whitefoot.OwnProofs.RowSteps
+public import Whitefoot.StartTyped
+public import Whitefoot.EntryHandleTypes
+public import Whitefoot.SafetyProof.SourceBirth
 
 /-! # Frozen reads at an access prefix
 
@@ -13,6 +15,9 @@ The source supplies the evaluation of the particular operand. A row alone
 loses that information when it emits a read of the resulting place. The
 data below are proof inputs only. They add no access to the machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FrozenBorrow
 
@@ -222,7 +227,7 @@ theorem Resources.live (res : Resources m) {l : Link} (at_ : l.atStore m.store)
     omega
   simp [Machine.liveRoot, get, kind ob get, ObjKind.root, live, pos]
 
-private theorem Chain.headLink {ls : List Link} {o : ObjId} (chain : Chain ls o) :
+theorem Chain.headLink {ls : List Link} {o : ObjId} (chain : Chain ls o) :
     ∃ l ∈ ls, l.obj = o := by
   cases chain with
   | first l _ => exact ⟨l, List.mem_cons_self, rfl⟩

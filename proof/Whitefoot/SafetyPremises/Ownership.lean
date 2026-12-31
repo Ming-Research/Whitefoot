@@ -1,6 +1,11 @@
-import Whitefoot.OperandsFollow
-import Whitefoot.Unlaunched
-import Whitefoot.SafetyPremises.Common
+module
+
+public import Whitefoot.OperandsFollow
+public import Whitefoot.Unlaunched
+public import Whitefoot.SafetyPremises.Common
+
+@[expose] public section
+
 
 namespace Kernel
 

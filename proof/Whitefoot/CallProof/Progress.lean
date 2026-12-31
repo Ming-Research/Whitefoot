@@ -1,5 +1,7 @@
-import Whitefoot.CallProof.ResultCounts
-import Whitefoot.MatchProof
+module
+
+public import Whitefoot.CallProof.ResultCounts
+public import Whitefoot.MatchProof
 
 /-!
 # No strand is stuck for a reason of chapter 9
@@ -12,6 +14,9 @@ so an arm selects it (`matchDefined`) and the dispatch reads its variant
 (`Laid.paid`), a started context's too, since a start that names a destination
 is of a function with one result (`Laid.starts_paid`): `CallStepsProgress`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace CallProof

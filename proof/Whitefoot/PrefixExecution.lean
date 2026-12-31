@@ -1,6 +1,11 @@
-import Whitefoot.ByteProgress
+module
+
+public import Whitefoot.ByteProgress
 
 /-! # Following the actual answers of one continuation -/
+
+@[expose] public section
+
 
 namespace Kernel.RowProgress
 variable {I P : Type} {K : List Held → (I → Row P) → Prop}

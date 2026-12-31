@@ -1,5 +1,7 @@
-import Whitefoot.TypeProof.SelectedItems
-import Whitefoot.TypeProof.BindingTable
+module
+
+public import Whitefoot.TypeProof.SelectedItems
+public import Whitefoot.TypeProof.BindingTable
 
 /-! # What item elaboration produces (#1619)
 
@@ -12,6 +14,9 @@ of every argument its bindings expand to, holds of every type it produces.
 `items_hold` is the one induction over `shapeItems`' fuel and `binding_hold`
 the one over `bindingShapes`' depth. The identities a written type names and
 the type parameters a field names are instances. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ModuleInput
 

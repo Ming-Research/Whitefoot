@@ -1,6 +1,8 @@
-import Whitefoot.TypeProof.Subst
-import Whitefoot.TypeProof.ModuleTables
-import Whitefoot.Typing
+module
+
+public import Whitefoot.TypeProof.Subst
+public import Whitefoot.TypeProof.ModuleTables
+public import Whitefoot.Typing
 
 /-! # Inventory reads on known types (#1560)
 
@@ -10,6 +12,9 @@ summary rows of those identities, every inventory read typing makes of that
 type agrees. The identities are a parameter here, and a type naming only
 them is `ModuleTables.Known` of #1558. The reads at a type's head come
 from `ModuleTables`' own lemmas over `Head`. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.InputInventory
 

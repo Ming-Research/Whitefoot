@@ -1,6 +1,8 @@
-import Whitefoot.PathStands
-import Whitefoot.RowCover
-import Whitefoot.WaitingForm
+module
+
+public import Whitefoot.PathStands
+public import Whitefoot.RowCover
+public import Whitefoot.WaitingForm
 
 /-!
 # What an execution gives the writes of its calls [EFF-2, EFF-5, WAIT-1]
@@ -12,6 +14,9 @@ part L8 gives. S5-PREMISES/2179.md gives the owner of each.
 
 Nothing here formalizes a sentence of the specification.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

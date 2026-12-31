@@ -1,7 +1,12 @@
-import Whitefoot.ViewsProof.Written
-import Whitefoot.CallProof.MemberChildren
+module
+
+public import Whitefoot.ViewsProof.Written
+public import Whitefoot.CallProof.MemberChildren
 
 /-! # Operand selections in the member's own row [EFF-2, EXEC-3] -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 

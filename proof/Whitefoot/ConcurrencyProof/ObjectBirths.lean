@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.ReplayOwed
-import Whitefoot.ConcurrencyProof.MemberPlaceFrame
+module
+
+public import Whitefoot.ConcurrencyProof.ReplayOwed
+public import Whitefoot.ConcurrencyProof.MemberPlaceFrame
 
 /-! # The write that creates an object's root (#1679)
 
@@ -15,6 +17,9 @@ object's creation, which the exchange of two steps reads (`created`,
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine for part L12's replay proofs.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ObjectBirths

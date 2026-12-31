@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.MemberMachines
-import Whitefoot.ConcurrencyProof.StrandTrace
+module
+
+public import Whitefoot.OwnProofs.MemberMachines
+public import Whitefoot.ConcurrencyProof.StrandTrace
 
 /-!
 # Ordering the activations of one finite execution
@@ -12,16 +14,19 @@ activation numbers rise, and descending into a child origin puts every
 activation above the numbers its parent has used along this path.
 -/
 
+@[expose] public section
+
+
 namespace Kernel.InOrder
 
 open Lineage
 
 variable {C P : Type} {m last : Machine P} {s o : StrandId}
 
-private def Longest (m : Machine P) (o s : StrandId) : Prop :=
+def Longest (m : Machine P) (o s : StrandId) : Prop :=
   Present m s ∧ s <+: o ∧ ∀ t, Present m t → t <+: o → t <+: s
 
-private noncomputable def home (m : Machine P) (o : StrandId) : StrandId := by
+noncomputable def home (m : Machine P) (o : StrandId) : StrandId := by
   classical
   exact if h : ∃ s, Longest m o s then Classical.choose h else o
 
@@ -32,7 +37,7 @@ private theorem home_eq (h : Longest m o s) : home m o = s := by
   rw [dite_eq_left some_]
   exact Lineage.equal (h.2.2 _ chosen.1 chosen.2.1) (lengthLe (chosen.2.2 _ h.1 h.2.1))
 
-private def capacity (m : Machine P) : Nat :=
+def capacity (m : Machine P) : Nat :=
   (m.origins.map fun x => x.2.acts).sum + 1
 
 private theorem capacity_ge (m : Machine P) (o : StrandId) : (m.counts o).acts ≤ capacity m := by
@@ -61,10 +66,10 @@ private theorem member_le {xs : List StrandId} {x : StrandId} (mem : x ∈ xs) :
   omega
 
 /-- More than the length of each origin a stack of the execution runs in. -/
-private def depth (m : Machine P) : Nat :=
+def depth (m : Machine P) : Nat :=
   ((m.origins.map (·.1)).map (·.length)).sum + ((m.strands.map (·.id)).map (·.length)).sum + 1
 
-private def level (m : Machine P) (a : ActId) : Nat := a.1.length * capacity m + a.2
+def level (m : Machine P) (a : ActId) : Nat := a.1.length * capacity m + a.2
 
 /-- The first activation of an origin that another strand runs is an in-order
 member's. No frame of the run runs it, so it is put above every activation that

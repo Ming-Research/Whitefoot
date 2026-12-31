@@ -1,10 +1,15 @@
-import Whitefoot.TypeProof.InputScopes
+module
+
+public import Whitefoot.TypeProof.InputScopes
 
 /-! # Fields of the restricted walk's reads at a retained declaration (#1560)
 
 The written types, headers, function-kind formals and destructuring
 lookups of a retained declaration, read in its restricted and original
 scopes. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ModuleInput
 

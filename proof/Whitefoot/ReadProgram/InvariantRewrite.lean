@@ -1,9 +1,14 @@
-import Whitefoot.ReadProgram.InvariantParsing
+module
+
+public import Whitefoot.ReadProgram.InvariantParsing
 
 /-! The invariant reader observes the children of the productions in
 `live`. It uses the text of callees and type arguments only in the value
 it returns. The other productions still need derivations so that the whole
 declaration can be compared with the parser result. -/
+
+@[expose] public section
+
 namespace Kernel.ReadProgram.Declarations.Transfer
 open ReadRecords DeliveryProof Ebnf
 

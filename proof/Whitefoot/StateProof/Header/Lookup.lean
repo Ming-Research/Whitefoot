@@ -1,4 +1,6 @@
-import Whitefoot.StateProof.Header.Observed
+module
+
+public import Whitefoot.StateProof.Header.Observed
 
 /-!
 # What a plain path reads to select a place [REF-1, STATE-5]
@@ -8,6 +10,9 @@ root version. A final part need only exist. A lookup below that part
 requires a value there. A length test records admission of the captured
 offset, while the other layout words are read in full.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.StateProof.HeaderLookup
 

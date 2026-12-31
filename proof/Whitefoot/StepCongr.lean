@@ -1,4 +1,6 @@
-import Whitefoot.Forget
+module
+
+public import Whitefoot.Forget
 
 /-!
 # One step of a strand from two related machines
@@ -23,6 +25,9 @@ Two stores are related by `T`, which gives at least that they hold the same
 values and activations (`StoreLike`), and two records of one strand by their
 counts of steps alone (`Steps`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.StepCongr
 

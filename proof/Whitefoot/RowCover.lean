@@ -1,5 +1,7 @@
-import Whitefoot.ArgumentStatements
-import Whitefoot.WrittenPaths
+module
+
+public import Whitefoot.ArgumentStatements
+public import Whitefoot.WrittenPaths
 
 /-!
 # What an activation reaches of the storage it was passed [EFF-2, EFF-5, PAR-1]
@@ -31,6 +33,9 @@ PAR-4]. It reads the copies the members kept, bindings the machine alone names
 object's own release consumes its state as a step the strand owes (`OwnRelease`),
 and no row names it [EXEC-2, EXEC-6].
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

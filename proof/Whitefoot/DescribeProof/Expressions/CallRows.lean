@@ -1,11 +1,13 @@
-import Whitefoot.DescribeProof.Expressions.Arguments
-import Whitefoot.DescribeProof.ClauseReads.InPlace
-import Whitefoot.DescribeProof.Expressions.OwnNames
-import Whitefoot.DescribeProof.Expressions.OperandTrees
-import Whitefoot.DescribeProof.Forms.Simple
-import Whitefoot.DescribeProof.Transfers
-import Whitefoot.DescribeProof.Expressions.MovedTarget
-import Whitefoot.SourceRowsProof
+module
+
+public import Whitefoot.DescribeProof.Expressions.Arguments
+public import Whitefoot.DescribeProof.ClauseReads.InPlace
+public import Whitefoot.DescribeProof.Expressions.OwnNames
+public import Whitefoot.DescribeProof.Expressions.OperandTrees
+public import Whitefoot.DescribeProof.Forms.Simple
+public import Whitefoot.DescribeProof.Transfers
+public import Whitefoot.DescribeProof.Expressions.MovedTarget
+public import Whitefoot.SourceRowsProof
 
 /-!
 # A row that evaluates a call's arguments first (part L8, #2154)
@@ -22,6 +24,9 @@ of the edge.
 call into a body or of a start does: the values it passes are what the names of
 the call stand for.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Arguments
 
@@ -73,7 +78,7 @@ end Typed
 
 section Presence
 
-private def Needed (r : StrandReach) (u : Store) (evs : List RowEvent) (c : Control SourcePt)
+def Needed (r : StrandReach) (u : Store) (evs : List RowEvent) (c : Control SourcePt)
     (p : Place) (row : Row SourcePt) : Prop :=
   ∀ s acc, execRow r row s acc = .ok u evs c → s.borrowedThere p = true
 

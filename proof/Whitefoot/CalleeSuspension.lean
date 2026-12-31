@@ -1,6 +1,11 @@
-import Whitefoot.CalleeSchedule
+module
+
+public import Whitefoot.CalleeSchedule
 
 /-! # A caller's saved row while a call is on the stack -/
+
+@[expose] public section
+
 
 namespace Kernel.CalleeRows
 

@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.Arrivals
-import Whitefoot.SafetyProof.PrefixInduction
+module
+
+public import Whitefoot.OwnProofs.Arrivals
+public import Whitefoot.SafetyProof.PrefixInduction
 
 /-!
 # Arrivals after a launch that runs in order
@@ -27,6 +29,9 @@ step of the machine.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L4's relation and part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.SequentialArrivals
 

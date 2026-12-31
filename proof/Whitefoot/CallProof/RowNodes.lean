@@ -1,4 +1,6 @@
-import Whitefoot.CallProof.RowClimb
+module
+
+public import Whitefoot.CallProof.RowClimb
 
 /-!
 # The path of a node that covers an access of its step [EFF-2]
@@ -17,6 +19,9 @@ once.
 Nothing here formalizes a sentence of the specification: it is proof machinery
 for the statements of `RowCover.lean`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 attribute [local instance] PointReading.own

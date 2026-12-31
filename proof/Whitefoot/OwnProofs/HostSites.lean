@@ -1,10 +1,12 @@
-import Whitefoot.OwnProofs.CallerShaped
-import Whitefoot.OwnProofs.HostPlaces
-import Whitefoot.OwnProofs.HostWrites
-import Whitefoot.OwnProofs.OpenStateRootTyped
-import Whitefoot.OwnProofs.SavedKeys
-import Whitefoot.OwnProofs.StepSharesReturns
-import Whitefoot.OwnProofs.UpdateReturn
+module
+
+public import Whitefoot.OwnProofs.CallerShaped
+public import Whitefoot.OwnProofs.HostPlaces
+public import Whitefoot.OwnProofs.HostWrites
+public import Whitefoot.OwnProofs.OpenStateRootTyped
+public import Whitefoot.OwnProofs.SavedKeys
+public import Whitefoot.OwnProofs.StepSharesReturns
+public import Whitefoot.OwnProofs.UpdateReturn
 
 /-!
 # The places a host call writes take their values where its row ends (#1876)
@@ -23,6 +25,9 @@ none either: such a place is under one the calling frame's row writes, or in a
 root no frame below it names (`source_apart`), and what a frame waits for keeps
 its references from every place the frame above it writes.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace HostSites

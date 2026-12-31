@@ -1,6 +1,9 @@
-import Whitefoot.ReadRecords.InstanceNames
-import Whitefoot.TypeProof.BoundaryNames
-import Whitefoot.TypeProof.Names
+module
+
+import Std.Data.String.ToNat
+public import Whitefoot.ReadRecords.InstanceNames
+public import Whitefoot.TypeProof.BoundaryNames
+public import Whitefoot.TypeProof.Names
 
 /-!
 # Two instances with one name are one instance (FN-6)
@@ -9,6 +12,9 @@ Every part of an instance's name stands in a frame its reader leaves whole,
 so the name gives back the instance. The first character is `@`, so it is no
 declaration's name and no name of the machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadRecords
 

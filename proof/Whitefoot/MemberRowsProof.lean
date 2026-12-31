@@ -1,7 +1,9 @@
-import Whitefoot.MemberRows
-import Whitefoot.CopyNames
-import Whitefoot.Realize
-import Whitefoot.OwnProofs.Store
+module
+
+public import Whitefoot.MemberRows
+public import Whitefoot.CopyNames
+public import Whitefoot.Realize
+public import Whitefoot.OwnProofs.Store
 
 /-!
 # What the rows of a member keep of the source's
@@ -12,6 +14,9 @@ with holds of the member's, once it holds of the control moved
 (`MemberAt.row_finishes`, `MemberAt.row_ends`), and a row that names no
 member's copy of a cell still names none (`MemberAt.row_plain`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.MemberAt
 
@@ -166,7 +171,7 @@ theorem held_plain {h : Held} (plain : h.Plain) : (w.held own h).Plain := by
   exact place_open w own (plain q hq)
 
 /-- The names a control binds its arguments to, and a guard's words. -/
-private def NamesOutside : Control SourcePt → Prop
+def NamesOutside : Control SourcePt → Prop
   | .call _ as _ _ | .start _ as _ _ _ | .tail _ as _ => ∀ a ∈ as, (!a.1.startsWith copyPrefix) = true
   | .overlap ms _ _ => ∀ e ∈ ms, ∀ a ∈ e.2, (!a.1.startsWith copyPrefix) = true
   | .atomicBegin _ h _ => ∀ p ∈ h.words, p.outsideCopies = true

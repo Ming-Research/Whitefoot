@@ -1,6 +1,11 @@
-import Whitefoot.SafetyProof.LaunchOrder
+module
+
+public import Whitefoot.SafetyProof.LaunchOrder
 
 /-! # Counts and launch evidence on each history, including after a join -/
+
+@[expose] public section
+
 
 namespace Kernel.PrefixInduction
 open ReadyArrivalsProof

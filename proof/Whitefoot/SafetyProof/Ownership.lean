@@ -1,5 +1,10 @@
-import Whitefoot.SafetyProof.Start
-import Whitefoot.OwnProofs.Stops
+module
+
+public import Whitefoot.SafetyProof.Start
+public import Whitefoot.OwnProofs.Stops
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,10 +1,15 @@
-import Whitefoot.TypeProof.Domains
+module
+
+public import Whitefoot.TypeProof.Domains
 
 /-! # Substitution of type and const arguments
 
 Composition needs scope in the inner substitution. Out of scope, getD
 would leave a parameter in place for the outer substitution to read.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.L3
 

@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.CallWaits
-import Whitefoot.OwnProofs.StateLanding
+module
+
+public import Whitefoot.OwnProofs.CallWaits
+public import Whitefoot.OwnProofs.StateLanding
 
 /-!
 # What a self-tail transfer passes
@@ -12,6 +14,9 @@ depends on, lie outside the activation. The accesses from the call on move
 bindings of the activation alone, so both are at the end of the row what they
 were at the call.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

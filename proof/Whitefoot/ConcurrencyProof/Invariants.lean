@@ -1,9 +1,11 @@
-import Whitefoot.ConcurrencyLemmas
-import Whitefoot.ConcurrencyProof.HeldLive
-import Whitefoot.ConcurrencyProof.JoinLaunch
-import Whitefoot.ConcurrencyProof.MemberOrdinaryControl
-import Whitefoot.ConcurrencyProof.MemberRestrict
-import Whitefoot.SafetyMachine
+module
+
+public import Whitefoot.ConcurrencyLemmas
+public import Whitefoot.ConcurrencyProof.HeldLive
+public import Whitefoot.ConcurrencyProof.JoinLaunch
+public import Whitefoot.ConcurrencyProof.MemberOrdinaryControl
+public import Whitefoot.ConcurrencyProof.MemberRestrict
+public import Whitefoot.SafetyMachine
 
 /-!
 # Block I of part L12's proofs (#827)
@@ -28,6 +30,9 @@ changes no strand, and the store it leaves is its machine's or that row's
 
 `HeldObjectsLive` is `HeldLive.All.passed` at the machine reached.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace Invariants

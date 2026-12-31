@@ -1,9 +1,14 @@
-import Whitefoot.SafetyProof.Ordered
-import Whitefoot.OwnProofs.NamedAnswers
-import Whitefoot.OwnProofs.NamedBindings
-import Whitefoot.SafetyProof.MemberOwnership
+module
+
+public import Whitefoot.SafetyProof.Ordered
+public import Whitefoot.OwnProofs.NamedAnswers
+public import Whitefoot.OwnProofs.NamedBindings
+public import Whitefoot.SafetyProof.MemberOwnership
 
 /-! # Ordered answers and the locations of member accesses -/
+
+@[expose] public section
+
 
 namespace Kernel.SafetyAssembly.Input
 

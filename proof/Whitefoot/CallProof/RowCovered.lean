@@ -1,5 +1,7 @@
-import Whitefoot.CallProof.RowNodes
-import Whitefoot.ConcurrencyProof.StepWalk
+module
+
+public import Whitefoot.CallProof.RowNodes
+public import Whitefoot.ConcurrencyProof.StepWalk
 
 /-!
 # Nodes, rows and returned member bindings [EFF-2, EFF-5]
@@ -19,6 +21,9 @@ layer in `rowCoveredFromStart` and `nodesCoverAccesses`.
 Nothing here formalizes a sentence of the specification: it is proof machinery
 for the statements of `RowCover.lean`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 attribute [local instance] PointReading.own

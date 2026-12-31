@@ -1,6 +1,11 @@
-import Whitefoot.SafetyProof.Start
-import Whitefoot.SafetyProof.CallPrefix
-import Whitefoot.ViewsProof.Constants
+module
+
+public import Whitefoot.SafetyProof.Start
+public import Whitefoot.SafetyProof.CallPrefix
+public import Whitefoot.ViewsProof.Constants
+
+@[expose] public section
+
 
 namespace Kernel
 

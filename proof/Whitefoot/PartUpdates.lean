@@ -1,11 +1,16 @@
-import Whitefoot.Sparse
-import Whitefoot.OpProof.WindowFacts
+module
+
+public import Whitefoot.Sparse
+public import Whitefoot.OpProof.WindowFacts
 
 /-! # Reads after a part update
 
 Both the frame property of concurrent steps and symbolic state updates
 use these laws for ordinary and keyed children, at any nesting depth.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.Owned
 

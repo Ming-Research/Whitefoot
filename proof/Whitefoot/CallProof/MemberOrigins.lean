@@ -1,8 +1,13 @@
-import Whitefoot.CallProof.MemberReleases
-import Whitefoot.CallProof.Members
-import Whitefoot.ConcurrencyProof.MemberHolders
+module
+
+public import Whitefoot.CallProof.MemberReleases
+public import Whitefoot.CallProof.Members
+public import Whitefoot.ConcurrencyProof.MemberHolders
 
 /-! # Activation and node witnesses for an access under a launch [WAIT-2, EFF-2] -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 

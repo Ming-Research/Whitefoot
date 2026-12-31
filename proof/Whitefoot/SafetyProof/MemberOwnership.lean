@@ -1,8 +1,10 @@
-import Whitefoot.SafetyProof.PrefixInduction
-import Whitefoot.DescribeProof.LoopRows
-import Whitefoot.OwnProofs.NamedAnswers
-import Whitefoot.OwnProofs.NamedFrame
-import Whitefoot.OwnProofs.NamedGrounds
+module
+
+public import Whitefoot.SafetyProof.PrefixInduction
+public import Whitefoot.DescribeProof.LoopRows
+public import Whitefoot.OwnProofs.NamedAnswers
+public import Whitefoot.OwnProofs.NamedFrame
+public import Whitefoot.OwnProofs.NamedGrounds
 
 /-! # Ownership consumers at one turn of the original execution
 
@@ -10,6 +12,9 @@ Use the incoming history and the answer for this turn. No execution of
 a sequence of renamed machines is required. A continuation after a return
 uses the new running list, even if the history contains earlier members.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.MemberOwnership
 

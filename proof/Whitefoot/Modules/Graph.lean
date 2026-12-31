@@ -1,4 +1,6 @@
-import Whitefoot.Modules.Written
+module
+
+public import Whitefoot.Modules.Written
 
 /-!
 # Graph formation and the bound unit (part L13)
@@ -9,6 +11,9 @@ the first failure of graph formation in the order MOD-1 states, and the
 bound unit's module and record order [MOD-1, MOD-2, MOD-9, MOD-10, MOD-11,
 MOD-16].
 -/
+
+@[expose] public section
+
 
 namespace Kernel.Modules
 

@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Formed
+module
+
+public import Whitefoot.DescribeProof.Formed
 
 /-!
 # The acts of an edge in the symbolic code (part L8, #2000)
@@ -11,6 +13,9 @@ from a point, and `live_listed` and `exit_listed` that it has one for each edge
 the function reaches: the edge's acts, or, where the edge passes an invariant
 statement, those acts without the roots that leave after it (`Begins`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Formed
 

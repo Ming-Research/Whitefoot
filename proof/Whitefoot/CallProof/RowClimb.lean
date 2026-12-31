@@ -1,8 +1,10 @@
-import Whitefoot.CallProof.RowPaths
-import Whitefoot.CallProof.HandBackAccess
-import Whitefoot.CallProof.RowApart
-import Whitefoot.CallProof.RowComposes
-import Whitefoot.CallProof.Kept
+module
+
+public import Whitefoot.CallProof.RowPaths
+public import Whitefoot.CallProof.HandBackAccess
+public import Whitefoot.CallProof.RowApart
+public import Whitefoot.CallProof.RowComposes
+public import Whitefoot.CallProof.Kept
 
 /-!
 # From a cover where an access is made to the store its activation began in
@@ -20,6 +22,9 @@ the entry.
 Nothing here formalizes a sentence of the specification: it is proof machinery
 for the statements of `RowCover.lean`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 attribute [local instance] PointReading.own

@@ -1,12 +1,14 @@
-import Whitefoot.OwnProofs.MemberLaunch
-import Whitefoot.ConcurrencyProof.MemberLineage.Advance
-import Whitefoot.DescribeProof.MemberFrames
-import Whitefoot.SourceCopies
-import Whitefoot.ConcurrencyProof.PlainPoints
-import Whitefoot.SourceSitesFormed
-import Whitefoot.DescribeProof.PassedRows
-import Whitefoot.DescribeProof.Prefix
-import Whitefoot.SafetyProof.PrefixInduction
+module
+
+public import Whitefoot.OwnProofs.MemberLaunch
+public import Whitefoot.ConcurrencyProof.MemberLineage.Advance
+public import Whitefoot.DescribeProof.MemberFrames
+public import Whitefoot.SourceCopies
+public import Whitefoot.ConcurrencyProof.PlainPoints
+public import Whitefoot.SourceSitesFormed
+public import Whitefoot.DescribeProof.PassedRows
+public import Whitefoot.DescribeProof.Prefix
+public import Whitefoot.SafetyProof.PrefixInduction
 
 /-! # Source stores along prefixes that read their own activations
 
@@ -14,13 +16,16 @@ The first nonempty ordered launch would give a new top whose reading
 activation differs. Preserve the point invariant through the entire stack
 before projecting the store. -/
 
+@[expose] public section
+
+
 namespace Kernel.DescribeProof.MemberStacks
 
 open FrameStep Lineage StrandOrigins EndOf StepWalk ReadyArrivalsProof RowReasons SourceJoins
 
 variable {b : Started SiteCode} {env : Env} {last : Machine SourcePt} {ty : SourceTyping}
 
-private def ReadsHere (b : Started SiteCode) (env : Env) (last : Machine SourcePt) :=
+def ReadsHere (b : Started SiteCode) (env : Env) (last : Machine SourcePt) :=
   ∀ u, PassesThrough b env last u → ∀ s st f, RunningFrame b env u s st f → f.readAct = f.act
 
 private theorem noFirst {m : Machine SourcePt} {s : StrandId} {st : Strand SourcePt}

@@ -1,11 +1,16 @@
-import Whitefoot.WriteActs
-import Whitefoot.WindowRecords
+module
+
+public import Whitefoot.WriteActs
+public import Whitefoot.WindowRecords
 
 /-! # The operands read at a table call (#2263)
 
 The symbolic call lists reference operands in contract order. The effect
 view substitutes paths by argument number, including value arguments in
 that count. A range input need not be written at all. -/
+
+@[expose] public section
+
 
 namespace Kernel
 

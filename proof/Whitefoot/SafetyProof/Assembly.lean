@@ -1,15 +1,20 @@
-import Whitefoot.ReadProgram.WindowProof
-import Whitefoot.CallProof.WrapperInput
-import Whitefoot.CallProof.ReturnBindings
-import Whitefoot.OwnProofs.ReadsTyped
-import Whitefoot.SafetyProof.PrefixFrames
-import Whitefoot.CallProof.Progress
-import Whitefoot.SafetyProof.Calls
+module
+
+public import Whitefoot.ReadProgram.WindowProof
+public import Whitefoot.CallProof.WrapperInput
+public import Whitefoot.CallProof.ReturnBindings
+public import Whitefoot.OwnProofs.ReadsTyped
+public import Whitefoot.SafetyProof.PrefixFrames
+public import Whitefoot.CallProof.Progress
+public import Whitefoot.SafetyProof.Calls
 
 /-! # Conditional construction of the safety statements
 
 Each input chooses one reading. Only the downstream chapter consumers
 see a proof of race freedom over all executions. -/
+
+@[expose] public section
+
 
 namespace Kernel.SafetyAssembly
 open PrefixInduction ReadyArrivalsProof

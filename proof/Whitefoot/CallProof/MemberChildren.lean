@@ -1,6 +1,11 @@
-import Whitefoot.CallProof.MemberWrites
+module
+
+public import Whitefoot.CallProof.MemberWrites
 
 /-! # The first call below an overlapped member [PAR-1, EFF-2] -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 

@@ -1,5 +1,7 @@
-import Whitefoot.HandBack
-import Whitefoot.CallProof.RowSources
+module
+
+public import Whitefoot.HandBack
+public import Whitefoot.CallProof.RowSources
 
 /-!
 # A binding handed back at member exit
@@ -9,6 +11,9 @@ following write use the same store. Only the write can add a binding
 record. The receiver is the owner of the name, even if the strand
 actually writes a redirected place.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 

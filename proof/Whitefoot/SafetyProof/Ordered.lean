@@ -1,20 +1,25 @@
-import Whitefoot.SafetyProof.OwnReadStore
-import Whitefoot.EntryHandleTypes
-import Whitefoot.FrozenBorrow
-import Whitefoot.SafetyProof.History
-import Whitefoot.SafetyProof.CallPrefix
-import Whitefoot.SafetyProof.Composition
-import Whitefoot.OwnProofs.MemberConclusions
-import Whitefoot.OwnProofs.MemberRelation
-import Whitefoot.MemberSteps
-import Whitefoot.DescribeProof.Prefix
-import Whitefoot.DescribeProof.StartsPrecede
+module
+
+public import Whitefoot.SafetyProof.OwnReadStore
+public import Whitefoot.EntryHandleTypes
+public import Whitefoot.FrozenBorrow
+public import Whitefoot.SafetyProof.History
+public import Whitefoot.SafetyProof.CallPrefix
+public import Whitefoot.SafetyProof.Composition
+public import Whitefoot.OwnProofs.MemberConclusions
+public import Whitefoot.OwnProofs.MemberRelation
+public import Whitefoot.MemberSteps
+public import Whitefoot.DescribeProof.Prefix
+public import Whitefoot.DescribeProof.StartsPrecede
 
 /-! # The ordered part of the safety construction
 
 The running-row condition is separated into the points it preserves and
 the two ways to read a row. In particular the empty member return need
 not have a node. -/
+
+@[expose] public section
+
 
 namespace Kernel.SafetyAssembly
 open PrefixInduction ReadyArrivalsProof

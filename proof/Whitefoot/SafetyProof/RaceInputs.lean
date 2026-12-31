@@ -1,6 +1,11 @@
-import Whitefoot.SafetyProof.PrefixInduction
+module
+
+public import Whitefoot.SafetyProof.PrefixInduction
 
 /-! # Race freedom and handle order for one machine step -/
+
+@[expose] public section
+
 
 namespace Kernel.JointInduction
 open PrefixInduction ReadyArrivalsProof

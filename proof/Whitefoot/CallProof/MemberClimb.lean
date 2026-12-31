@@ -1,6 +1,11 @@
-import Whitefoot.CallProof.MemberOrigins
+module
+
+public import Whitefoot.CallProof.MemberOrigins
 
 /-! # Reading a row through live callers before excluding earlier writes -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 

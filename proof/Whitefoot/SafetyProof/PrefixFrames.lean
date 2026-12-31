@@ -1,7 +1,12 @@
-import Whitefoot.ViewsStatements
-import Whitefoot.SafetyProof.PrefixMembers
+module
+
+public import Whitefoot.ViewsStatements
+public import Whitefoot.SafetyProof.PrefixMembers
 
 /-! # The ownership frame before the outgoing stage of a prefix -/
+
+@[expose] public section
+
 
 namespace Kernel.SafetyAssembly.Input
 open PrefixInduction MemberSelections

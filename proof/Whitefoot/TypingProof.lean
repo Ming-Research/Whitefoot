@@ -1,6 +1,8 @@
-import Whitefoot.HandBack
-import Whitefoot.TypingStatements
-import Whitefoot.StopStatements
+module
+
+public import Whitefoot.HandBack
+public import Whitefoot.TypingStatements
+public import Whitefoot.StopStatements
 
 /-!
 # No strand is stuck on a type or on its form (parts L2 and L3)
@@ -10,6 +12,9 @@ run. `stops_at` puts a strand stuck for one of their reasons at a row of a
 point the rows lead to, or at the guard of a header such a row begins, so
 they exclude those reasons from every execution.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

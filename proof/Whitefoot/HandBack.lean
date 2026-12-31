@@ -1,7 +1,12 @@
-import Whitefoot.Concurrency
+module
+
+public import Whitefoot.Concurrency
 
 /-! The last row of a member [REF-2]. The caller supplies the names and
 their owners independently of the row and of the values read. -/
+
+@[expose] public section
+
 
 namespace Kernel
 

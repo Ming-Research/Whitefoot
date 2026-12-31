@@ -1,9 +1,14 @@
-import Whitefoot.DescribeProof.LoopLaunch
-import Whitefoot.DescribeProof.WaysKept.Stack
-import Whitefoot.SafetyProof.PrefixInduction
+module
+
+public import Whitefoot.DescribeProof.LoopLaunch
+public import Whitefoot.DescribeProof.WaysKept.Stack
+public import Whitefoot.SafetyProof.PrefixInduction
 
 /-! The stack at the first exposure of an iteration, including after calls
 and nested launches. Depth is measured on the selected execution. -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Loop
 

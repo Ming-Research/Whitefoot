@@ -1,12 +1,14 @@
-import Whitefoot.CallProof.RowPlaces
-import Whitefoot.CallProof.AccessCauses
-import Whitefoot.CallProof.Climb
-import Whitefoot.CallProof.Members
-import Whitefoot.ConcurrencyProof.HostWaits
-import Whitefoot.OwnProofs.CutRow
-import Whitefoot.OwnProofs.RowSteps
-import Whitefoot.ConcurrencyProof.HeldLive
-import Whitefoot.ConcurrencyProof.MemberLineage.Invariant
+module
+
+public import Whitefoot.CallProof.RowPlaces
+public import Whitefoot.CallProof.AccessCauses
+public import Whitefoot.CallProof.Climb
+public import Whitefoot.CallProof.Members
+public import Whitefoot.ConcurrencyProof.HostWaits
+public import Whitefoot.OwnProofs.CutRow
+public import Whitefoot.OwnProofs.RowSteps
+public import Whitefoot.ConcurrencyProof.HeldLive
+public import Whitefoot.ConcurrencyProof.MemberLineage.Invariant
 
 /-!
 # What an activation was passed, along an execution
@@ -22,6 +24,9 @@ event (`create_event`), and that a frame at a node runs no supplied definition
 Nothing here formalizes a sentence of the specification: it is proof machinery
 for the statements of `RowCover.lean`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 
@@ -262,7 +267,7 @@ theorem _root_.Kernel.PassedTo.not_own (h : PassedTo c env r ms p A t q) {d : Ac
 /-- State of the transfer at an event boundary. A skipped name advances
 directly to the suffix. A pending write keeps the value of the read in
 the very store in which the write will be attempted. -/
-private inductive ReturnCursor {P : Type} (st : Strand P) (own : ActId)
+inductive ReturnCursor {P : Type} (st : Strand P) (own : ActId)
     (owner : String → ActId) (names : List String) : Row P → Store → Prop where
   | ready {ns : List String} {u : Store} (left : ∀ x ∈ ns, x ∈ names) :
       ReturnCursor st own owner names (Row.handBackEach own owner ns) u
