@@ -224,7 +224,7 @@ theorem row_shared (h : Runner c env J T L n os o x st k) (mem : o ∈ os) {G : 
     SerialLike.Like (fun _ => False) (fun _ => False) G L S
       (ReplaySteps.rowMachine m s below (evs'.map (RowEvent.onStack o.site x.id)))
       (ReplaySteps.rowMachine n t above evs) :=
-  stamped_shared ⟨none, []⟩ ⟨none, []⟩ h mem like sites same s t below above
+  stamped_shared ⟨none, [], none⟩ ⟨none, [], none⟩ h mem like sites same s t below above
 
 end running
 

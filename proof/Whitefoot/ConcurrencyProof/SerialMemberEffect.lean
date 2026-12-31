@@ -124,6 +124,7 @@ theorem of_row (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Running c
     obtain ⟨gs, eq⟩ := h.site.launch.2.2.2.2.1
     exact ⟨{ o.site.frame with point := o.site.next }, gs, by simp only [Strand.goto, eq]⟩
   have down := effects_added next stays' keeps goes (by rw [starts]; simp)
+  change e' = ofRow (evs'.map (RowEvent.onStack o.site x.id)) ++ added ctl' at down
   rw [ofRow_below h run.listed evs' fun a ha => (known a ha).1, effects, ← up] at down
   exact ⟨m', by rw [below', next, down]⟩
 

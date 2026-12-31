@@ -1831,9 +1831,7 @@ theorem Moved.old (h : Moved n st o x ks pend n₀ w) (g : n.Cleanable) (s : Str
     n₀.splitCleanup none (unrecorded (strandEvents n.trace s)) =
       n.splitCleanup none (unrecorded (strandEvents n.trace s)) := by
   refine split_same h.unshared _ _ (fun e he y b kind => ?_) (by simp)
-  obtain ⟨e, he, rfl⟩ := List.mem_map.mp he
-  have he := (List.mem_filter.mp he).1
-  have kind : e.kind = .endOfLife y b := EvKind.of_clear kind (by simp)
+  obtain ⟨e, he, kind⟩ := kind_of_unrecorded he kind (by simp)
   obtain ⟨ob, found, dead⟩ := g.lives s e he y b kind
   exact h.dead found dead
 

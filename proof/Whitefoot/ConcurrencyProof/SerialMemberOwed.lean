@@ -80,22 +80,22 @@ theorem queued_step (F : ReplaySides.SoloFacts c env J V den k u z) (quiet : Rep
       exact set _ (PendingStep.dropStrands raw (ok.frames active)) rfl tail
   | nil =>
     obtain ⟨f, fs, hfr⟩ := List.exists_cons_of_ne_nil (ok.frames active)
-    obtain ⟨store, evs, ctl, m₂, e₂, rowT, ctlT, rfl⟩ := ReplaySteps.rowNext step look hp mode hfr
+    obtain ⟨store, evs, ctl, stamp, windows, m₂, e₂, rowT, ctlT, rfl⟩ := ReplaySteps.rowNextWith step look hp mode hfr
     obtain ⟨waits, -, -, noEnd⟩ := F.rows t f fs store evs ctl look mode hp hfr rowT
     have names : ctl.outsideCopies = true :=
       own_execRow_finishes _ (JoinWrites.checkedControl _) (F.names t f fs store evs ctl look mode hp hfr rowT)
     have place : ∀ p ∈ ctl.places, p.outsideCopies = true := fun p mem =>
       List.all_eq_true.mp (Bool.and_eq_true_iff.mp names).1 p (List.mem_append_left _ mem)
     have set : ∀ X : Strand P,
-        m₂.strands = Strands.setL (ReplaySteps.rowMachine u t.id store evs).strands X → X.id = t.id →
+        m₂.strands = Strands.setL (u.afterStampedRow t.id store evs stamp).strands X → X.id = t.id →
         Queued z X → ∃ t', (commit m₂ e₂).strand? z = some t' ∧ Queued z t' :=
       fun X eq id q => ⟨X, ReplaySteps.found look (id.trans tid)
-        (by rw [ReplaySteps.rowMachine_strands] at eq; exact eq), q⟩
+        (by rw [ReplaySteps.stamped_strands] at eq; exact eq), q⟩
     have none : ∀ X : Strand P, X.pending = [] → Queued z X := by
       intro X empty p w mem
       rw [empty] at mem
       cases mem
-    have go : ∀ E, ReplayEffects.controlEffect f ((ReplaySteps.rowMachine u t.id store evs).counts f.origin) ctl =
+    have go : ∀ E, ReplayEffects.controlEffect f ((u.afterStampedRow t.id store evs stamp).counts f.origin) ctl =
         some E → (∀ x ∈ E.rel, x.1.outsideCopies = true) →
         ∃ t', (commit m₂ e₂).strand? z = some t' ∧ Queued z t' := by
       intro E shape named

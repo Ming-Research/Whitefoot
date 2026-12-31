@@ -302,8 +302,10 @@ theorem strandStep_fine [Code C P] {c : C} {env : Env} {a n : Machine P} {s : St
       · contradiction
       · split at ok
         · contradiction
-        · refine controls_fine (st := { x with steps := x.steps + 1, completed := false }) (base.same ?_) rfl empty ok
-          rw [Machine.noteClaims_strands, Machine.emit_strands]
+        · obtain ⟨_, windows, ok⟩ := Machine.stamped ok
+          refine controls_fine (st := { x with steps := x.steps + 1, completed := false, windows })
+            (base.same ?_) rfl empty ok
+          rw [Machine.afterStampedRow_eq, Machine.noteClaims_strands, Machine.emit_strands]
     · split at ok
       · contradiction
       · split at ok

@@ -633,10 +633,8 @@ theorem window_frames (h : Runner c env J T L n os o x st k)
       split
       · rename_i eq
         rw [eq] at stack
-        exact stack
-      · rename_i eq
-        rw [eq] at stack
         exact stack.point _
+      · exact stack
     have le := Lineage.lengthLe ((below.frame g parent).owner.longest x.id ⟨x, h.look⟩ under)
     have bound := Lineage.lengthLe ((state h).get h.waiter.look).owner.under
     rw [xi, List.length_append, List.length_singleton] at le
@@ -773,7 +771,9 @@ theorem member_called (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Ru
   obtain ⟨u, w, both, eqU, eqV, strandsU⟩ := turned_like like turnM turnN
     (begun_same calls' calls (a := (n.counts f.origin).acts) stacks)
   rw [countsM] at eqU
-  rw [countsN, record] at eqV
+  rw [countsN] at eqV
+  change n₁ = w.setStrand (after nextN f fs (n.counts f.origin).acts ctl) at eqV
+  rw [record] at eqV
   -- The places named.
   have reached : ∀ p : Place, p.outsideCopies = true → y.reached p = o.site.onStack x.id (x.reached p) :=
     fun p plain => names_below h layer redirectY plain

@@ -230,18 +230,27 @@ theorem rested {t : Store} {y : StrandId} {ks : List EvKind} {xs : List Access} 
 theorem row_control {st : Strand P} {i : Nat} {f : Frame P} {fs : List (Frame P)} {t : Store}
     {evs : List RowEvent} {ctl : Control P} (frames : st.frames = f :: fs)
     (exec : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok t evs ctl) :
-    rowStep c env m { st with steps := i } =
-      applyControl env ((({ m with store := t } : Machine P).emit st.id (evs.map RowEvent.toEvKind)).noteClaims
-        (RowEvent.accesses evs)) { st with steps := i } f fs ctl (RowEvent.accesses evs)
+    ∃ stamp windows, rowStep c env m { st with steps := i } =
+      applyControl env ((({ m with store := t } : Machine P).emit st.id (WindowStamp.kinds stamp evs)).noteClaims
+        (RowEvent.accesses evs)) { st with steps := i, windows } f fs ctl (RowEvent.accesses evs)
         (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) := by
+  refine ⟨rowStamp c m t { st with steps := i } f fs ctl,
+    (windowStrand { st with steps := i } fs ctl
+      (windowBoundary c m.store t { st with steps := i } f fs ctl)).windows, ?_⟩
   unfold rowStep
   split
   · rename_i none
     cases frames.symm.trans none
   · rename_i f' fs' some_
     cases frames.symm.trans some_
-    simp only [show execRow ({ st with steps := i } : Strand P).reach (Code.rowAt c f.point f.act) m.store [] =
-      .ok t evs ctl from exec]
+    have exec : execRow ({ st with steps := i } : Strand P).reach (Code.rowAt c f.point f.act) m.store [] =
+      .ok t evs ctl := exec
+    split
+    · rename_i stuck
+      cases exec.symm.trans stuck
+    · rename_i ran
+      cases exec.symm.trans ran
+      rfl
 
 /-- Where strand `s` takes a step at `m`, that step needs nothing `n` lacks. -/
 theorem clear (premises : CleanupPremises c env) (reached : Reaches c env.unordered (Machine.start c) m)
@@ -320,15 +329,16 @@ theorem clear (premises : CleanupPremises c env) (reached : Reaches c env.unorde
           obtain ⟨a, ha, gone⟩ := names t evs ctl rfl
           rw [accesses a ha] at gone
           cases gone
-      have control : applyControl env.unordered ((({ m with store := t } : Machine P).emit x.id
-          (evs.map RowEvent.toEvKind)).noteClaims (RowEvent.accesses evs))
-          { x with steps := x.steps + 1 } f callers ctl (RowEvent.accesses evs)
+      obtain ⟨stamp, windows, control⟩ : ∃ stamp windows, applyControl env.unordered
+          ((({ m with store := t } : Machine P).emit x.id (WindowStamp.kinds stamp evs)).noteClaims
+            (RowEvent.accesses evs)) { x with steps := x.steps + 1, windows } f callers ctl (RowEvent.accesses evs)
           (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) = .next u eff := by
-        rw [stepStrand_row going here open_ room owes mode, row_control frames exec] at raw
-        exact raw
-      obtain ⟨store, same⟩ := rested (m := m) (t := t) (y := x.id) (ks := evs.map RowEvent.toEvKind)
+        obtain ⟨stamp, windows, same⟩ := row_control (c := c) (env := env.unordered) (i := x.steps + 1) frames exec
+        rw [stepStrand_row going here open_ room owes mode, same] at raw
+        exact ⟨stamp, windows, raw⟩
+      obtain ⟨store, same⟩ := rested (m := m) (t := t) (y := x.id) (ks := stamp.kinds evs)
         (xs := RowEvent.accesses evs)
-      generalize ((({ m with store := t } : Machine P).emit x.id (evs.map RowEvent.toEvKind)).noteClaims
+      generalize ((({ m with store := t } : Machine P).emit x.id (stamp.kinds evs)).noteClaims
         (RowEvent.accesses evs)) = m₁ at control store same
       cases ctl with
       | share o d next => exact selected_counts h acc live counted handles

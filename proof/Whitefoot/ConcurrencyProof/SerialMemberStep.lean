@@ -149,7 +149,8 @@ theorem row_known (h : Runner c env J T L n os o x st k) (b : Between c env J T 
     obtain ⟨i, ev, le, found, kind⟩ := seen a ha
     obtain ⟨_, _, defined, _⟩ := row_defined ran a ha
     have shape := kind_shape defined
-    exact event_facts h frames lookA control step access rowA needs le found kind shape.1 shape.2
+    exact event_facts (a := (rowStamp c S S' t f fs ct).access a) h frames lookA control step access rowA needs le
+      found kind shape.1 shape.2
       fun j root => by rw [reach]; exact SerialSites.row_held ran a ha j root
   have knownA := facts (S := o.actual) rowA seenA
   have knownV := facts (S := o.varied) rowV fun a ha => by
@@ -193,7 +194,7 @@ theorem row_known (h : Runner c env J T L n os o x st k) (b : Between c env J T 
       unfold stepEvents
       rw [← doneA, ← tw.trace, List.getElem?_drop, Nat.add_sub_cancel' (by rw [← h.twin.trace]; exact le),
         Array.getElem?_toList]
-      exact found⟩) _ kind)
+      exact found⟩) ((rowStamp c o.varied storeV t f fs ctlV).access a) kind)
     obtain ⟨p, plain, eq⟩ := row_plain _ _ _ _ _ _ checkedV (fun a ha => by simp [RowEvent.accesses] at ha) a ha
     obtain ⟨s₀, _, defined, acts⟩ := row_defined rowV a ha
     refine ⟨site, same_at h b mem first site ?_ ?_ loc
