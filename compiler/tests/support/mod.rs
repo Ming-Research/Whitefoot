@@ -14,6 +14,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
 use whitefoot::{HOST_OPTIMIZATION_ARGUMENTS, RuntimeUnit, runtime_build_files, runtime_unit_arguments, runtime_unit_language};
+// The program corpus links its observers with these; the unit tests do not.
+#[allow(unused_imports)]
 pub(crate) use whitefoot::RUNTIME_COMPILE_ARGUMENTS as COMPILE_ARGUMENTS;
 
 /// The toolchain every test compiles and links with: the one the compiler

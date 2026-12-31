@@ -18,7 +18,7 @@ use whitefoot::{
     render_driver_note, render_module_interface, resolved_toolchain, running_compiler_identity,
     source_bundle_identity, split_module_named, stack_ledger, toolchain_facts_report,
     toolchain_probe_note, RuntimeUnit, RUNTIME_COMPILE_ARGUMENTS as TARGET_COMPILE_ARGUMENTS,
-    runtime_include_arguments, runtime_unit_language,
+    runtime_unit_arguments, runtime_unit_language,
 };
 
 const USAGE: &str = "usage: whitefootc [--emit-llvm] [--par] [--par-call-grain auto|off] [--par-sequential-refusal] [--par-recursive-frontier auto|N|off] [--no-overlap] [--par-ledger] \
