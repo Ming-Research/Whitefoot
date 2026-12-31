@@ -353,6 +353,34 @@ fn a_binding_has_the_invariants_of_its_types() {
     ]);
 }
 
+/// [INV-2, REL-6, DER-2] a carried invariant a binding owes and does not derive
+/// rejects it, here one whose problem is over the atoms' ceiling: its two sides
+/// have 4500 numbers each.
+#[test]
+fn a_binding_that_leaves_a_type_invariant_unproved_is_rejected() {
+    let fields = (0..9)
+        .map(|at| format!("p{at}: Array<u64, 500>; "))
+        .collect::<String>();
+    let program = |invariant: &str| {
+        format!(
+            "struct Part {{ {fields}}}\n\nstruct Twin {{ x: Part; y: Part; {invariant}}}\n\ninterface Take {{ fn take(window: &Slots<Twin, 4>) -> value: Twin writes(window) contract {{ requires window^.len > 0_u64; }}; }}\n\nbinding Bound : Take {{ take = take_back::<Slots<Twin, 4>, Twin>; }}\n\n{IDLE}\n"
+        )
+    };
+    hold(vec![
+        (
+            "the invariant over the ceiling",
+            program("invariant same(t): t.x == t.y; "),
+            Reject("REL-6", "take = take_back::<Slots<Twin, 4>, Twin>;"),
+        ),
+        ("no invariant", program(""), Accept),
+        (
+            "one within it",
+            program("invariant first(t): t.x.p0[0_u64] <= t.y.p0[0_u64]; "),
+            Accept,
+        ),
+    ]);
+}
+
 /// [REL-6] a member bound to another binding's member is judged by the
 /// function that one names.
 #[test]

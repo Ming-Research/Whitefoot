@@ -99,6 +99,9 @@ the work-branch and merge boundary.
   agent writers established and the checker dropped (loop exit, conjunction,
   value `if`, `Option`, chained certificates), each classified against v0.77
   with its proposed rule change and the URL parser's clamp census.
+- [Facts about places a write does not name](investigations/kept-place-facts/README.md):
+  which facts a write through a slice, a payload, two conditions or a reference
+  of unknown depth takes away, in the compiler and by the specification (#2445).
 - [Loop relations at joins](investigations/join-relations/DESIGN.md): the
   Q137 design for transporting written header relations over current input
   images, canonical merge boundaries, per-input induction, the independent

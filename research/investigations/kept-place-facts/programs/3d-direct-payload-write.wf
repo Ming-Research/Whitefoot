@@ -1,0 +1,55 @@
+struct Pair {
+  left: u64;
+  right: u64;
+}
+
+enum Side {
+  Bare();
+  Held(cells: Array<Pair, 3>);
+  Spare(rest: Array<Pair, 3>);
+}
+
+struct Crate {
+  first: Array<Pair, 3>;
+  side: Side;
+}
+
+fn fill(count: u64) -> made: Side pure {
+  if count == 0_u64 {
+    return Side::Bare();
+  }
+  let c = Pair(left: count, right: 3_u64);
+  let v = array_filled::<Pair, 3>(value: c);
+  return Side::Held(cells: v);
+}
+
+fn crate(count: u64) -> made: Crate pure {
+  let c = Pair(left: 1_u64, right: 2_u64);
+  let v = array_filled::<Pair, 3>(value: c);
+  let w = fill(count: count);
+  return Crate(first: v, side: w);
+}
+
+fn work(a: u64) -> r: u64 pure {
+  let b = crate(count: 5_u64);
+  let q = &b;
+  match q^.side {
+    Bare() => {
+    }
+    Held(cells: p) => {
+      set b.side.Held.cells[0_u64].left = 9_u64;
+      invariant held: b.side is Held;
+      let last = &b.side.Held.cells[2_u64];
+      set last^.right = 4_u64;
+    }
+    Spare(rest: o) => {
+    }
+  }
+  return 3_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let r0 = work(a: 1_u64);
+  let r1 = work(a: 0_u64);
+  return std::process::exit_status(code: 0_u8);
+}

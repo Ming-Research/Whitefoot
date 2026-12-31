@@ -31,20 +31,20 @@ fn crate(count: u64) -> made: Crate pure {
 }
 
 fn work(a: u64) -> r: u64 pure {
-  let b = crate(count: 5_u64);
-  let q = &b;
-  match q^.side {
+  let w = fill(count: 5_u64);
+  let v = array_filled::<Side, 3>(value: w);
+  let q = &v;
+  match q^[0_u64] {
     Bare() => {
     }
     Held(cells: p) => {
-      let x = &b.first[0_u64..1_u64];
+      let all = &v[0_u64..3_u64];
+      let x = &all^[1_u64..2_u64];
       if a == 1_u64 {
-        set x = &p^[1_u64..2_u64];
+        set x = &all^[2_u64..3_u64];
       }
-      set x^[0_u64].right = 5_u64;
-      invariant held: b.side is Held;
-      let last = &p^[1_u64..2_u64];
-      set last^[0_u64].right = 4_u64;
+      set x^[0_u64] = Side::Bare();
+      invariant held: v[0_u64] is Held;
     }
     Spare(rest: o) => {
     }
