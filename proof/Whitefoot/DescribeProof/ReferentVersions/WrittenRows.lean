@@ -156,7 +156,8 @@ theorem FnRow.header_written (row : FnRow R w src g body) (h : StaticPremises w 
   obtain ⟨region, rowMem⟩ := HeaderRows.overlay_row h.reads into hg name names.1 mem
   have written : region ∈ (formalReads (R.setting src) sig x).writes := by
     rw [← fnName] at rowMem
-    exact List.mem_filterMap.mpr ⟨_, rowMem, by simp⟩
+    have own : (x, region) ∈ (R.setting src).rowWrites sig.fn := rowMem
+    exact List.mem_filterMap.mpr ⟨(x, region), own, by simp⟩
   obtain ⟨ver, version⟩ := Option.isSome_iff_exists.mp root
   obtain ⟨_, _, agree⟩ := cover.2.2.2.1 _ (StateProof.mem_of_lookup _ version)
   dsimp only at agree
