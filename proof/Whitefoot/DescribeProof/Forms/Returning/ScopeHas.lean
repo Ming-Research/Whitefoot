@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Forms.Returning.ScopeEdges
-import Whitefoot.DescribeProof.RootTypes.Placed
+module
+
+public import Whitefoot.DescribeProof.Forms.Returning.ScopeEdges
+public import Whitefoot.DescribeProof.RootTypes.Placed
 
 /-!
 # The bindings a return leaves are in the state (part L8, #2124)
@@ -11,6 +13,9 @@ state (`entry_has`), and each edge carries what is due where it arrives
 (`live_kept`), so each such binding is a root of the point's state
 (`scope_has`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Scope
 

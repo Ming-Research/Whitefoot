@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.SiteWays
-import Whitefoot.DescribeProof.Forms.Returning.Nine
-import Whitefoot.DescribeProof.Forms.Routes
+module
+
+public import Whitefoot.DescribeProof.SiteWays
+public import Whitefoot.DescribeProof.Forms.Returning.Nine
+public import Whitefoot.DescribeProof.Forms.Routes
 
 /-!
 # A reachable join leads to a return (#2124)
@@ -9,6 +11,9 @@ Even a statement that never returns has a row at phase 14. Follow its
 edge to phase 9 and, if releases remain, on to 4. Acceptance gives an edge
 at the last point, which is possible only for a return or propagation.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

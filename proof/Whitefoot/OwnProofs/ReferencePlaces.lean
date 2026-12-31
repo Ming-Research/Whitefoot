@@ -1,6 +1,8 @@
-import Whitefoot.OwnProofs.CutRow
-import Whitefoot.OwnProofs.EventCut
-import Whitefoot.OwnProofs.RowEditFacts
+module
+
+public import Whitefoot.OwnProofs.CutRow
+public import Whitefoot.OwnProofs.EventCut
+public import Whitefoot.OwnProofs.RowEditFacts
 
 /-!
 # Where a row finds a reference (part L4, #2124)
@@ -10,6 +12,9 @@ reference (`CutRow.found_clean`), or a whole binding, or a byte of a key
 (`unplaced_access`). So a read or a consumption of a completed row that finds
 a reference is of a whole binding of its activation (`reference_place`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferencePlaces
 

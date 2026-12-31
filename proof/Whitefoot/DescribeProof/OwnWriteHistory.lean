@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.Complete
-import Whitefoot.DescribeProof.Expressions.HoldersKept
-import Whitefoot.DescribeProof.Expressions.HolderReads
-import Whitefoot.DescribeProof.Forms.Acts
+module
+
+public import Whitefoot.DescribeProof.Complete
+public import Whitefoot.DescribeProof.Expressions.HoldersKept
+public import Whitefoot.DescribeProof.Expressions.HolderReads
+public import Whitefoot.DescribeProof.Forms.Acts
 
 /-!
 # The history after a write or a consumption of a row (part L8, #2010)
@@ -15,6 +17,9 @@ the first asks, and elsewhere what the trace after the row's records says.
 the references of the arrival's (`KeepsReferences`), and the trace records each of
 those as the last bound at its root (`makes_recorded`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof.OwnWriteHistory

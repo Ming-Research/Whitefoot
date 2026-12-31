@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Forms.Simple
+module
+
+public import Whitefoot.DescribeProof.Forms.Simple
 
 /-!
 # The points of objects and contexts whose row only goes on (part L8, #2123)
@@ -9,6 +11,9 @@ nothing leaves its handle in the statement's hidden binding, and the row at its
 own phase ends that binding with the release of the handle (`released_takes`).
 The state has no root for the binding, so the edge has no act.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

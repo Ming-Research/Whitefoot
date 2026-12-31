@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.Forms.PlaceTaken
-import Whitefoot.DescribeProof.Forms.Selection
-import Whitefoot.DescribeProof.Forms.Slots
-import Whitefoot.DescribeProof.RootTypes.Edges
-import Whitefoot.DescribeProof.RootTypes.Fuel
+module
+
+public import Whitefoot.DescribeProof.Forms.PlaceTaken
+public import Whitefoot.DescribeProof.Forms.Selection
+public import Whitefoot.DescribeProof.Forms.Slots
+public import Whitefoot.DescribeProof.RootTypes.Edges
+public import Whitefoot.DescribeProof.RootTypes.Fuel
 
 /-!
 # The edges and the row of a match (part L8, #2122)
@@ -15,6 +17,9 @@ on at the arm's own point, or at a phase of its edge where the arm's block runs
 no statement; the binders are in scope there (`arm_quiet`), so no root leaves on
 the way (`does_goOn_with`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.Forms.MatchTrees
-import Whitefoot.DescribeProof.Forms.Opening
-import Whitefoot.DescribeProof.Forms.Selection
-import Whitefoot.DescribeProof.Forms.Returning.ScopeDue
-import Whitefoot.DescribeProof.Forms.Returning.ScopeStates
+module
+
+public import Whitefoot.DescribeProof.Forms.MatchTrees
+public import Whitefoot.DescribeProof.Forms.Opening
+public import Whitefoot.DescribeProof.Forms.Selection
+public import Whitefoot.DescribeProof.Forms.Returning.ScopeDue
+public import Whitefoot.DescribeProof.Forms.Returning.ScopeStates
 
 /-!
 # What the acts of an edge bind and let leave (part L8, #2124)
@@ -16,6 +18,9 @@ by acts of its row: the names of a `let` (`let_name`, `destructure_field`,
 `kept_mk` puts the acts of an edge beside where it goes on (`Flows`): the edge
 carries a binding that is due where it arrives (`Carries`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Scope
 

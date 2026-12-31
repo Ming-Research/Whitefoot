@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.Forms.Returning.CallReturn
-import Whitefoot.DescribeProof.Forms.Returning.OutcomeNames
-import Whitefoot.DescribeProof.Forms.Returning.OutcomeType
-import Whitefoot.DescribeProof.Forms.Returning.Propagating
-import Whitefoot.DescribeProof.Forms.Returning.TypedOperation
+module
+
+public import Whitefoot.DescribeProof.Forms.Returning.CallReturn
+public import Whitefoot.DescribeProof.Forms.Returning.OutcomeNames
+public import Whitefoot.DescribeProof.Forms.Returning.OutcomeType
+public import Whitefoot.DescribeProof.Forms.Returning.Propagating
+public import Whitefoot.DescribeProof.Forms.Returning.TypedOperation
 
 /-!
 # Propagating an operation in the calling row (#2124)
@@ -10,6 +12,9 @@ import Whitefoot.DescribeProof.Forms.Returning.TypedOperation
 The result has the declared type before the row branches. The source
 reading therefore decodes it, including when the row held operands first.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

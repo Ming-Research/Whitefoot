@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Forms.PartReads
-import Whitefoot.DescribeProof.Forms.RowEnd
-import Whitefoot.DescribeProof.Forms.Returning.Aside
+module
+
+public import Whitefoot.DescribeProof.Forms.PartReads
+public import Whitefoot.DescribeProof.Forms.RowEnd
+public import Whitefoot.DescribeProof.Forms.Returning.Aside
 
 /-!
 # Payloads read in a binding only the acts have (part L8, #2122)
@@ -10,6 +12,9 @@ acts put it into a binding of their own (`aside_declared`), read the payloads
 there (`aside_parts`) and declare the arm's binders. The row writes those from a
 store that lacks the acts' binding (`does_binds_beside`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,12 +1,14 @@
-import Whitefoot.DescribeProof.Forms.CounterStep
-import Whitefoot.DescribeProof.Forms.Formals
-import Whitefoot.DescribeProof.Forms.Hidden
-import Whitefoot.DescribeProof.Forms.Plain
-import Whitefoot.DescribeProof.Forms.PlainTrees
-import Whitefoot.DescribeProof.Forms.RootsApart
-import Whitefoot.DescribeProof.Operations
-import Whitefoot.DescribeProof.RootTypes.Proved
-import Whitefoot.ReadRecords.Derived
+module
+
+public import Whitefoot.DescribeProof.Forms.CounterStep
+public import Whitefoot.DescribeProof.Forms.Formals
+public import Whitefoot.DescribeProof.Forms.Hidden
+public import Whitefoot.DescribeProof.Forms.Plain
+public import Whitefoot.DescribeProof.Forms.PlainTrees
+public import Whitefoot.DescribeProof.Forms.RootsApart
+public import Whitefoot.DescribeProof.Operations
+public import Whitefoot.DescribeProof.RootTypes.Proved
+public import Whitefoot.ReadRecords.Derived
 
 /-!
 # A counted loop's first row and its update, where an execution stands (part L8, #2122)
@@ -17,6 +19,9 @@ adds, `u64` [GRAM-13] (`counted_operand`). So the binder has it too, and the
 rows of the preheader and of the update go on by their edges
 (`Here.loop_opens`, `Here.loop_updates`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

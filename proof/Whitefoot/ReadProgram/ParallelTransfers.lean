@@ -1,9 +1,14 @@
-import Whitefoot.StateTypesProof
-import Whitefoot.SiteStates
+module
+
+public import Whitefoot.StateTypesProof
+public import Whitefoot.SiteStates
 
 /-! Static information at each action of a transfer. The two state settings
 have the same type language. Their states, proofs and derived intervals can
 differ, even at a common operation. -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram
 

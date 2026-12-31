@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.SiteFrames
-import Whitefoot.DescribeProof.SitePlaces
+module
+
+public import Whitefoot.DescribeProof.SiteFrames
+public import Whitefoot.DescribeProof.SitePlaces
 
 /-!
 # The step that begins a site's members (part L8, #2024)
@@ -10,6 +12,9 @@ the row of the member's site, executed by the activation that reached it
 (`Low`). That row makes no access and no event, and the step leaves the store
 as it was but for the activations it begins (`LaunchStep`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof
@@ -24,7 +29,7 @@ variable {c : SiteCode} {env : Env} {a m n : Machine SourcePt} {s : StrandId} {x
 
 /-- At `n` strand `s`, whose record was `x`, has no more frames than it had, or
 has a frame at no member's point on top. -/
-private def Low (s : StrandId) (x : Strand SourcePt) (n : Machine SourcePt) : Prop :=
+def Low (s : StrandId) (x : Strand SourcePt) (n : Machine SourcePt) : Prop :=
   ∀ y, n.strand? s = some y →
     y.frames.length ≤ x.frames.length ∨ ∃ g rest, y.frames = g :: rest ∧ g.point.callAct? = none
 

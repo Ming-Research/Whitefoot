@@ -1,14 +1,16 @@
-import Whitefoot.DescribeProof.Forms.Returning.CallOutcome
-import Whitefoot.DescribeProof.Forms.Returning.CallRows
-import Whitefoot.DescribeProof.Forms.Returning.DirectOutcome
-import Whitefoot.DescribeProof.Forms.Returning.Group
-import Whitefoot.DescribeProof.Forms.Returning.ListComplete
-import Whitefoot.DescribeProof.Forms.Returning.ListRows
-import Whitefoot.DescribeProof.Forms.Returning.Resuming
-import Whitefoot.DescribeProof.Forms.Returning.SecondOutcome
-import Whitefoot.DescribeProof.Forms.Returning.SpentReturn
-import Whitefoot.DescribeProof.Forms.Returning.SpentValues
-import Whitefoot.DescribeProof.Forms.Returning.Waiting
+module
+
+public import Whitefoot.DescribeProof.Forms.Returning.CallOutcome
+public import Whitefoot.DescribeProof.Forms.Returning.CallRows
+public import Whitefoot.DescribeProof.Forms.Returning.DirectOutcome
+public import Whitefoot.DescribeProof.Forms.Returning.Group
+public import Whitefoot.DescribeProof.Forms.Returning.ListComplete
+public import Whitefoot.DescribeProof.Forms.Returning.ListRows
+public import Whitefoot.DescribeProof.Forms.Returning.Resuming
+public import Whitefoot.DescribeProof.Forms.Returning.SecondOutcome
+public import Whitefoot.DescribeProof.Forms.Returning.SpentReturn
+public import Whitefoot.DescribeProof.Forms.Returning.SpentValues
+public import Whitefoot.DescribeProof.Forms.Returning.Waiting
 
 /-!
 # The rows of the returning group take their steps (#2124)
@@ -17,6 +19,9 @@ import Whitefoot.DescribeProof.Forms.Returning.Waiting
 `returning_phase`, and gives each the step theorem of its form. Calls use the current
 description for argument stops and earlier histories for completed items.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Forms.PlaceMatched
+module
+
+public import Whitefoot.DescribeProof.Forms.PlaceMatched
 
 /-!
 # A match on a value a reference goes to (part L8, #2122)
@@ -14,6 +16,9 @@ gives what the row binds, is a fact of the evaluation of places as a read's is
 (`PlaceReads`): `PlaceForms` states it, and `FoundPlacesForm`
 (`Forms/PlacePremises.lean`) of every machine an execution reaches.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

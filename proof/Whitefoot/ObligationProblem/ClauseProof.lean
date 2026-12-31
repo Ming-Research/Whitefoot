@@ -1,5 +1,7 @@
-import Whitefoot.ObligationProblem.FactProof
-import Whitefoot.StateProof.ReadMap.Clause
+module
+
+public import Whitefoot.ObligationProblem.FactProof
+public import Whitefoot.StateProof.ReadMap.Clause
 
 /-!
 # Range clauses of a problem
@@ -10,6 +12,9 @@ of their versions there (`atTuple_read`). So a range fact's schema holds
 where the fact does (`Base.schema_holds`), and what a range clause owes holds
 where its schema as a goal does (`Base.clause_holds`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ObligationProblem
 

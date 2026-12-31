@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Forms.Returning.ExitKind
+module
+
+public import Whitefoot.DescribeProof.Forms.Returning.ExitKind
 
 /-!
 # The rows after saving the return values (#2124)
@@ -7,6 +9,9 @@ An exit that forwards a failure comes from a propagation in the source,
 even when the row uses held operands. This identifies the scope to release
 at phase 9 and rules out a delivery at phase 14.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

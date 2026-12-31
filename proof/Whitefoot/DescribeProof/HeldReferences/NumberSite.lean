@@ -1,8 +1,13 @@
-import Whitefoot.DescribeProof.HeldReferences.HeaderPaths
-import Whitefoot.DescribeProof.HeldReferences.NumberAlias
-import Whitefoot.DescribeProof.HeldReferences.NumberRuns
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.HeaderPaths
+public import Whitefoot.DescribeProof.HeldReferences.NumberAlias
+public import Whitefoot.DescribeProof.HeldReferences.NumberRuns
 
 /-! # Recovering the map named by a number lookup -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HeldReferences
 

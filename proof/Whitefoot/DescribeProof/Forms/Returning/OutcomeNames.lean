@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Forms.Returning.OutcomeType
-import Whitefoot.DescribeProof.Forms.Returning.After
+module
+
+public import Whitefoot.DescribeProof.Forms.Returning.OutcomeType
+public import Whitefoot.DescribeProof.Forms.Returning.After
 
 /-!
 # The names of a propagation (#2124)
@@ -8,11 +10,14 @@ The outcome is a temporary of the symbolic code. Even for a position past
 the end of a block, no source binding in the scope has a machine name.
 -/
 
+@[expose] public section
+
+
 namespace Kernel.FormsProof
 
 open DescribeProof DescribeProof.RootTypes
 
-private def SourceNames (env : List (String × String)) : Prop :=
+def SourceNames (env : List (String × String)) : Prop :=
   ∀ x ∈ env, ¬ RootTypes.Machine x.2
 
 private theorem source_append {xs ys : List (String × String)} (left : SourceNames xs)

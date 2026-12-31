@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Forms.Returning.SecondEdges
-import Whitefoot.DescribeProof.Forms.Returning.SpentForms
+module
+
+public import Whitefoot.DescribeProof.Forms.Returning.SecondEdges
+public import Whitefoot.DescribeProof.Forms.Returning.SpentForms
 
 /-!
 # Classifying the rewritten opening at phase 11 (#2124)
@@ -8,6 +10,9 @@ Appending the leaves of the held bindings preserves every call. Thus the
 absence of a continuation rules out a call in the rewritten expression,
 even before knowing whether evaluation completes.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

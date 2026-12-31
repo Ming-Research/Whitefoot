@@ -1,4 +1,6 @@
-import Whitefoot.StateProof.Header.Names
+module
+
+public import Whitefoot.StateProof.Header.Names
 
 /-!
 # Putting back the window a row supplies (STATE-5)
@@ -9,6 +11,9 @@ Outside the list, the row has to supply a window that differs from the
 entering one only at listed places. This gives an occupied slot in the
 entering version. The version after the effects still has room for it.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

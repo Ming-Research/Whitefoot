@@ -1,6 +1,11 @@
-import Whitefoot.CallProof.RowHits
+module
+
+public import Whitefoot.CallProof.RowHits
 
 /-! # Selection through the entry spelling of a captured position -/
+
+@[expose] public section
+
 
 namespace Kernel
 open CallProof

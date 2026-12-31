@@ -1,9 +1,11 @@
-import Whitefoot.DescribeProof.Forms.Binding
-import Whitefoot.DescribeProof.Forms.EndedOwners
-import Whitefoot.DescribeProof.Forms.Simple
-import Whitefoot.RowActsStatements.ArgumentBorrows
-import Whitefoot.RowReasons
-import Whitefoot.StateProof.DomainAtom
+module
+
+public import Whitefoot.DescribeProof.Forms.Binding
+public import Whitefoot.DescribeProof.Forms.EndedOwners
+public import Whitefoot.DescribeProof.Forms.Simple
+public import Whitefoot.RowActsStatements.ArgumentBorrows
+public import Whitefoot.RowReasons
+public import Whitefoot.StateProof.DomainAtom
 
 /-!
 # The first row of a statement that moves a part (part L8, #2122)
@@ -13,6 +15,9 @@ and ends the owners the parts were moved out of (`holdRow`). Its acts are those
 of `partMoveActs`, which end the owners last. `hold_takes` says the row goes on
 by the edge with these acts.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

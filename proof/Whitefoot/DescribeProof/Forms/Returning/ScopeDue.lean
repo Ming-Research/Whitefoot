@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Forms.Returning.ScopeFrom
-import Whitefoot.DescribeProof.Forms.Returning.ScopeRows
-import Whitefoot.SourceStarts
+module
+
+public import Whitefoot.DescribeProof.Forms.Returning.ScopeFrom
+public import Whitefoot.DescribeProof.Forms.Returning.ScopeRows
+public import Whitefoot.SourceStarts
 
 /-!
 # The points where a binding has to be in the state (part L8, #2124)
@@ -17,6 +19,9 @@ For each way an edge goes on, a lemma says that a binding due where the edge
 arrives does not leave on it, and is due where the edge starts or is one the
 edge binds (`flow_next`, `flow_enter`, `flow_later`, `flow_jump`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Scope
 

@@ -1,9 +1,11 @@
-import Whitefoot.DescribeProof.ClauseReads.RootsToward
-import Whitefoot.DescribeProof.RootTypes.Arrive
-import Whitefoot.DescribeProof.RootTypes.Placed
-import Whitefoot.DescribeProof.RootTypes.Rowed
-import Whitefoot.SourceRootTypes
-import Whitefoot.StateProof.ExitView
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.RootsToward
+public import Whitefoot.DescribeProof.RootTypes.Arrive
+public import Whitefoot.DescribeProof.RootTypes.Placed
+public import Whitefoot.DescribeProof.RootTypes.Rowed
+public import Whitefoot.SourceRootTypes
+public import Whitefoot.StateProof.ExitView
 
 /-!
 # The roots of a state have the source's types (#2031)
@@ -15,6 +17,9 @@ has the types its point wants (`Coded`), which are the source's
 (`sourceRootsTyped`). Each root of such a state is one the source or the
 machine names (`roots_named`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.RootTypes
 

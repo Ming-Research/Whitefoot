@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.Forms.Returning.Quiet
-import Whitefoot.DescribeProof.Forms.RowEnd
-import Whitefoot.DescribeProof.Forms.Taken
-import Whitefoot.DescribeProof.Forms.Unreferred
+module
+
+public import Whitefoot.DescribeProof.Forms.Returning.Quiet
+public import Whitefoot.DescribeProof.Forms.RowEnd
+public import Whitefoot.DescribeProof.Forms.Taken
+public import Whitefoot.DescribeProof.Forms.Unreferred
 
 /-!
 # The slots a return keeps its values in (part L8, #2124)
@@ -12,6 +14,9 @@ arrival has: the store they leave agrees with the one before them but at these
 bindings, and since no reference selects a place of one, every other reference
 stays as valid as it was (`does_slots`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

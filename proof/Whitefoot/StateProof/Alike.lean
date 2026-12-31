@@ -1,5 +1,7 @@
-import Whitefoot.DescribeStatements
-import Whitefoot.StateProof.Header.Places
+module
+
+public import Whitefoot.DescribeStatements
+public import Whitefoot.StateProof.Header.Places
 
 /-!
 # Two contents alike but at some paths (part L8, #2010)
@@ -10,6 +12,9 @@ write: a put changes no node but at and below its own path (`setAt_node_above`,
 `setAt_node_beside`). `versionsFollow` asks this of the version of each
 reference parameter's referent.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

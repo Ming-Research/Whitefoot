@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Forms.Eaten
-import Whitefoot.DescribeProof.Forms.Returning.Aside
-import Whitefoot.DescribeProof.RootTypes.Evaluated
+module
+
+public import Whitefoot.DescribeProof.Forms.Eaten
+public import Whitefoot.DescribeProof.Forms.Returning.Aside
+public import Whitefoot.DescribeProof.RootTypes.Evaluated
 
 /-!
 # References before dispatching an outcome (#2124)
@@ -9,6 +11,9 @@ An exchange can write through a reference, but its result is unit. A
 propagated value has a variant, so its evaluation can only have read or
 consumed operands. Each reference still held was there before evaluation.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

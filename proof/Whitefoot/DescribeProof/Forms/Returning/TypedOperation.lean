@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Forms.CallStops
-import Whitefoot.DescribeProof.Forms.Returning.Suffix
-import Whitefoot.DescribeProof.InPlaceCalls
+module
+
+public import Whitefoot.DescribeProof.Forms.CallStops
+public import Whitefoot.DescribeProof.Forms.Returning.Suffix
+public import Whitefoot.DescribeProof.InPlaceCalls
 
 /-!
 # A typed result before a stopped continuation (#2124)
@@ -9,6 +11,9 @@ Propagation examines the result even when the row has no successor.
 Use the covered valuation after the argument acts to type the concrete
 operands of the operation before interpreting that result.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CallTaken
 

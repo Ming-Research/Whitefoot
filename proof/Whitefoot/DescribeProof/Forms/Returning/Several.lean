@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Forms.Holding
-import Whitefoot.DescribeProof.Forms.Returning.Packing
-import Whitefoot.DescribeProof.Forms.Returning.Single
+module
+
+public import Whitefoot.DescribeProof.Forms.Holding
+public import Whitefoot.DescribeProof.Forms.Returning.Packing
+public import Whitefoot.DescribeProof.Forms.Returning.Single
 
 /-!
 # A return of several expressions (part L8, #2124)
@@ -10,6 +12,9 @@ evaluates them in one row, and the edges of its point make one value of theirs,
 whose fields are the function's results (`several_edges`). `several_takes` says
 that the row goes on, or ends the activation, as those edges do.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

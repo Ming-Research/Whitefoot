@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Forms.Returning.Propagating
-import Whitefoot.DescribeProof.Forms.Slots
+module
+
+public import Whitefoot.DescribeProof.Forms.Returning.Propagating
+public import Whitefoot.DescribeProof.Forms.Slots
 
 /-!
 # A return and a propagation resumed (part L8, #2124)
@@ -10,6 +12,9 @@ the slot `#result` first (`does_take`). No act of the point's edges names the
 slot, so the rest is that of a row that evaluated the expression where it
 stands: `returns_after` and `propagates_after`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

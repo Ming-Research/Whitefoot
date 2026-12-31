@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.ReferentVersions.Replacements
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.Replacements
 
 /-!
 # A loop overlay along one observation
@@ -7,6 +9,9 @@ The incoming version agrees with the capture at the cut and in shape
 on the way there. Neither side has to reach the cut. If a child is
 absent, comparison stops at that child.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Forms.Returning.SecondMatch
-import Whitefoot.DescribeProof.Forms.TakingGroup
+module
+
+public import Whitefoot.DescribeProof.Forms.Returning.SecondMatch
+public import Whitefoot.DescribeProof.Forms.TakingGroup
 
 /-!
 # Taking rows after a partial move (#2124)
@@ -8,6 +10,9 @@ The same description supplies the reads of rewritten places and the
 assignment target after an in-place call. List stages have their own
 points, handled by the taking group outside this case.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

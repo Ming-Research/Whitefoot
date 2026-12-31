@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.LedWild
+module
+
+public import Whitefoot.DescribeProof.LedWild
 
 /-!
 # The offsets of evaluated places and ranges (#2191)
@@ -7,6 +9,9 @@ A direct step borrows its offset from the actions of its place. A range
 may also inherit a path from its parent. Keep that source when evaluating
 the steps following a range, even though the intervening place has no root.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.LedAlike
 

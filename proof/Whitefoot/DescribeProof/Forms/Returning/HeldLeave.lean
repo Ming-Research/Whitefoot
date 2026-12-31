@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.Forms.ObjectEdge
-import Whitefoot.DescribeProof.Forms.Closed
-import Whitefoot.DescribeProof.Forms.Returning.Direct
-import Whitefoot.DescribeProof.Forms.Returning.Successor
+module
+
+public import Whitefoot.DescribeProof.Forms.ObjectEdge
+public import Whitefoot.DescribeProof.Forms.Closed
+public import Whitefoot.DescribeProof.Forms.Returning.Direct
+public import Whitefoot.DescribeProof.Forms.Returning.Successor
 
 /-!
 # What a statement held leaves with its second row (part L8, #2124)
@@ -12,6 +14,9 @@ edge without these leavings takes the point's with them (`going_held`,
 `went_held`), and one that ends the activation ends it so (`ends_held`), where
 no valid reference goes into one of these bindings after the row.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

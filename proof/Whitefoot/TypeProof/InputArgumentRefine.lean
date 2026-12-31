@@ -1,6 +1,8 @@
-import Whitefoot.TypeProof.InputArgumentEntries
-import Whitefoot.TypeProof.InputArgumentTypes
-import Whitefoot.TypeProof.RootBoundary
+module
+
+public import Whitefoot.TypeProof.InputArgumentEntries
+public import Whitefoot.TypeProof.InputArgumentTypes
+public import Whitefoot.TypeProof.RootBoundary
 
 /-! # The argument reports of a module's input: refinement (#1660)
 
@@ -11,6 +13,9 @@ resolved list, which names it by a `DeclRef` (`actualSignature`). A resolved
 reference names a function of a kept record (`Fns`), so the inventory's
 search finds the same function in both programs. The expansion functions
 keep that property, because it is one `InputExpand` carries (`fns_carried`). -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ModuleInput
 

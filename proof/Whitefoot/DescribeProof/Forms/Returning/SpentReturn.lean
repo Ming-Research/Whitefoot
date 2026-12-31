@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Forms.Returning.SecondRow
-import Whitefoot.DescribeProof.Forms.SpentRows
+module
+
+public import Whitefoot.DescribeProof.Forms.Returning.SecondRow
+public import Whitefoot.DescribeProof.Forms.SpentRows
 
 /-!
 # A return leaves its held bindings unselected (part L8, #2124)
@@ -11,6 +13,9 @@ recorded. In the second the write closes the row (`ClosesOff`). Either way no
 valid reference goes into a binding that held an operand
 (`Here.spent_return`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

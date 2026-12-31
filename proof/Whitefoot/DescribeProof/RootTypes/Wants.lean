@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.RootTypes.Arrive
-import Whitefoot.DescribeProof.RootTypes.Placed
-import Whitefoot.DescribeProof.RootTypes.Referents
-import Whitefoot.DescribeProof.RootTypes.Restored
-import Whitefoot.DescribeProof.RootTypes.Roots
+module
+
+public import Whitefoot.DescribeProof.RootTypes.Arrive
+public import Whitefoot.DescribeProof.RootTypes.Placed
+public import Whitefoot.DescribeProof.RootTypes.Referents
+public import Whitefoot.DescribeProof.RootTypes.Restored
+public import Whitefoot.DescribeProof.RootTypes.Roots
 
 /-!
 # The types a point wants of the roots (#2031)
@@ -13,6 +15,9 @@ the slot of a held value has the type of the atom the first row evaluated. A
 slot is there only at the points of the statement that holds it
 (`slotsAt`), and every other root is wanted alike everywhere (`Clean`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.RootTypes
 

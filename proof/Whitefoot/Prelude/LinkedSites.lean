@@ -1,5 +1,7 @@
-import Whitefoot.Prelude.LinkedPoints
-import Whitefoot.SourceSites
+module
+
+public import Whitefoot.Prelude.LinkedPoints
+public import Whitefoot.SourceSites
 
 /-! # Running source sites with supplied definitions
 
@@ -8,10 +10,13 @@ the return point of a member. Translate the control points only. In
 particular the callee can be a supplied entry while the continuation is
 still a source point carrying its member. -/
 
+@[expose] public section
+
+
 namespace Kernel.Prelude
 open LinkedPoints
 
-private def linkControl : Control SourcePt → Control (CallPoint SourcePt)
+def linkControl : Control SourcePt → Control (CallPoint SourcePt)
   | .goto q => .goto (linkedAt q)
   | .call e args dests q => .call (linkedAt e) args dests (linkedAt q)
   | .ret vs => .ret vs
@@ -30,7 +35,7 @@ private def linkControl : Control SourcePt → Control (CallPoint SourcePt)
   | .input dest q => .input dest (linkedAt q)
   | .endExecution fn args status dest => .endExecution fn args status dest
 
-private def linkRow : Row SourcePt → Row (CallPoint SourcePt)
+def linkRow : Row SourcePt → Row (CallPoint SourcePt)
   | .read p k => .read p fun h => linkRow (k h)
   | .consume p k mark => .consume p (fun h => linkRow (k h)) mark
   | .write p v n => .write p v (linkRow n)

@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.RootTypes.Rowed
-import Whitefoot.SyntaxProof.DeliveryBasics
+module
+
+public import Whitefoot.DescribeProof.RootTypes.Rowed
+public import Whitefoot.SyntaxProof.DeliveryBasics
 
 /-!
 # What a row's statement binds (part L8, #2124)
@@ -10,6 +12,9 @@ the statement in the source does, after it and in its blocks, and has the same
 arms and as many blocks (`row_binds`). A value conditional has two blocks or
 more (`value_if_blocks`), so each of its tests goes on into a block.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Scope
 
@@ -61,7 +66,7 @@ theorem refill_filter {is q : Tree → Bool} (off : ∀ k, is k = true → q k =
     · rfl
     · rw [none_ k' mem, off k here, ite_eq_right (by decide), ite_eq_right (by decide)]
 
-private def isExpr (t : Tree) : Bool := t.prod == "expr"
+def isExpr (t : Tree) : Bool := t.prod == "expr"
 
 theorem refill_braced : ∀ (ks es : List Tree) (st st' : Option (List Tree)), (∀ e ∈ es, e.prod = "expr") →
     st.isSome = st'.isSome →
@@ -164,7 +169,7 @@ theorem refill_blocks (p : String) {ks es : List Tree} (all : ∀ e ∈ es, e.pr
 /-! ## A `let` whose parts are put in their places -/
 
 /-- What `withRowExprs` puts for each part of a `let`. -/
-private def placed (es : List Tree) (k : Tree) : Tree :=
+def placed (es : List Tree) (k : Tree) : Tree :=
   if k.prod == "call" then ((es.flatMap Tree.kids).find? (·.prod == "call")).getD k
   else if letRights.contains k.prod then .node k.prod (refill isExpr k.kids es)
   else if k.prod == "place" then (((es.flatMap Tree.kids).flatMap Tree.kids).find? (·.prod == "place")).getD k
@@ -211,7 +216,7 @@ private theorem placed_find {es : List Tree} {q : Tree → Bool} (by_prod : ∀ 
     rw [List.map_cons, List.find?_cons, List.find?_cons, by_prod _ k (placed_prod es k), placed_find by_prod ks]
     cases q k <;> rfl
 
-private def lowName (k : Tree) : Option String :=
+def lowName (k : Tree) : Option String :=
   match k with
   | .leaf t => if t.shape == .lower then some t.text else none
   | .node _ _ => none

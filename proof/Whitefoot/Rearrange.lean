@@ -1,4 +1,6 @@
-import Whitefoot.Confluence
+module
+
+public import Whitefoot.Confluence
 
 /-!
 # Rearranging a path by exchanges of adjacent steps, apart from the machine
@@ -16,6 +18,9 @@ runs the members of each site one after another, with a label a strand and
 the exchange of two steps the statements of `ConcurrencyLemmas.lean`, which
 instantiate `Exchanges` there.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

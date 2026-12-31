@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Forms.Returning.LateRows
-import Whitefoot.DescribeProof.Forms.SlotReads
+module
+
+public import Whitefoot.DescribeProof.Forms.Returning.LateRows
+public import Whitefoot.DescribeProof.Forms.SlotReads
 
 /-!
 # The outcome of a call at phase 1 (#2124)
@@ -8,6 +10,9 @@ Use the same predecessor information as the proof of root types. The
 continuation gives the result node its declared type. Restoring any held
 operands identifies the source expression whose outcome the machine reads.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

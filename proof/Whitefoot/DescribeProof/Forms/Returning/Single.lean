@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Forms.Returning.Direct
-import Whitefoot.DescribeProof.Forms.RootNames
+module
+
+public import Whitefoot.DescribeProof.Forms.Returning.Direct
+public import Whitefoot.DescribeProof.Forms.RootNames
 
 /-!
 # A return of one expression (part L8, #2124)
@@ -9,6 +11,9 @@ goes on, or ends the activation, with its value (`one_takes`). The edges of
 its point have the acts of that evaluation (`one_edges`), and an end there
 gives the value the name those acts do.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

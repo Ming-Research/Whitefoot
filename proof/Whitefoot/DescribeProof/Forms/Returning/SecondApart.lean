@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Forms.Returning.SecondKinds
+module
+
+public import Whitefoot.DescribeProof.Forms.Returning.SecondKinds
 
 /-!
 # Destructuring a held value (#2124)
@@ -6,6 +8,9 @@ import Whitefoot.DescribeProof.Forms.Returning.SecondKinds
 The rewritten let reads the temporary in place of the moved part.
 The type path and the list of field bindings still come from the source.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

@@ -1,9 +1,11 @@
-import Whitefoot.DescribeProof.Forms.Returning.ArgumentSlots
-import Whitefoot.DescribeProof.Forms.Returning.CalleeEnded
-import Whitefoot.DescribeProof.Forms.Returning.ListArrived
-import Whitefoot.DescribeProof.Forms.Returning.ListCalls
-import Whitefoot.DescribeProof.Forms.Returning.Occupied
-import Whitefoot.RowActsStatements.ListCalls
+module
+
+public import Whitefoot.DescribeProof.Forms.Returning.ArgumentSlots
+public import Whitefoot.DescribeProof.Forms.Returning.CalleeEnded
+public import Whitefoot.DescribeProof.Forms.Returning.ListArrived
+public import Whitefoot.DescribeProof.Forms.Returning.ListCalls
+public import Whitefoot.DescribeProof.Forms.Returning.Occupied
+public import Whitefoot.RowActsStatements.ListCalls
 
 /-!
 # The row before each arrival in a returned list (#2124)
@@ -14,6 +16,9 @@ that stage can end gives the predecessor of the arrival
 body that has returned since. What a call that entered no body wrote is
 `ListCallsFill` (#2192).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof.ListStage
 

@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Forms.Opening
-import Whitefoot.DescribeProof.Others.Nesting
-import Whitefoot.DescribeProof.RootTypes.Edges
+module
+
+public import Whitefoot.DescribeProof.Forms.Opening
+public import Whitefoot.DescribeProof.Others.Nesting
+public import Whitefoot.DescribeProof.RootTypes.Edges
 
 /-!
 # The edges of a point while an atomic statement is open
@@ -16,6 +18,9 @@ statement's first row, which gives the state that root, enters the block
 Nothing here formalizes a sentence of the specification: it is proof machinery
 over the acts `symEdgesOf` gives.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.AtomicPoints
 

@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.RootTypes.Edged
-import Whitefoot.DescribeProof.RootTypes.Slots
-import Whitefoot.DescribeProof.RootTypes.Taken
+module
+
+public import Whitefoot.DescribeProof.RootTypes.Edged
+public import Whitefoot.DescribeProof.RootTypes.Slots
+public import Whitefoot.DescribeProof.RootTypes.Taken
 
 /-!
 # Each edge of a point's row gives its roots their types (#2031)
@@ -12,6 +14,9 @@ first row hands its slots to the second (`slots_carried`), a call's result is
 there where phase 1 takes it (`takes_back`), and a counted loop's preheader
 binds the loop's binder (`binder_bound`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.RootTypes
 

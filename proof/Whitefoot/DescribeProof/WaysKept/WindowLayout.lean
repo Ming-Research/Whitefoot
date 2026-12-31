@@ -1,8 +1,10 @@
-import Whitefoot.PlaceTypes
-import Whitefoot.ChapterSettingProof.Windows
-import Whitefoot.ObligationProblem.WindowProof
-import Whitefoot.OwnProofs.EntryOccupancy
-import Whitefoot.DescribeProof.WaysKept.Slots
+module
+
+public import Whitefoot.PlaceTypes
+public import Whitefoot.ChapterSettingProof.Windows
+public import Whitefoot.ObligationProblem.WindowProof
+public import Whitefoot.OwnProofs.EntryOccupancy
+public import Whitefoot.DescribeProof.WaysKept.Slots
 
 /-!
 # Reading an offset of a stored window in both chapters [WIN-1]
@@ -11,6 +13,9 @@ The state can bound a measure by the constant capacity. The machine
 keeps the actual length. Only the implication from successful lookup
 to admission by the actual length is needed at the first store.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Forms.Closed
+module
+
+public import Whitefoot.DescribeProof.Forms.Closed
 
 /-!
 # The slots at the next row of a return (part L8, #2124)
@@ -8,6 +10,9 @@ The next row sees those slots after the releases. `WentWithSlots` compares
 them under the valuations of the very run that took the edge's acts.
 `WentWithSlots.taken` uses that comparison to close the edge.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

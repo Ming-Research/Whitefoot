@@ -1,4 +1,6 @@
-import Whitefoot.OpProof.Common
+module
+
+public import Whitefoot.OpProof.Common
 
 /-!
 # The proofs of part L5: Result values
@@ -27,6 +29,9 @@ meet them:
 - each row's results typed (`RowResultsTyped`, `scalarRows_typed`), giving
   `resultsInResultType`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

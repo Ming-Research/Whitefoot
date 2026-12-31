@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Forms.Returning.SecondSet
-import Whitefoot.DescribeProof.Forms.RootsApart
+module
+
+public import Whitefoot.DescribeProof.Forms.Returning.SecondSet
+public import Whitefoot.DescribeProof.Forms.RootsApart
 
 /-!
 # Ordinary statements over held operands (#2124)
@@ -8,6 +10,9 @@ The rewritten opening reads the source expression through the move's
 mapping. Its shape determines the destination without requiring that
 the temporary names themselves were parsed from the source.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

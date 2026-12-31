@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Forms.Returning.SecondCalls
-import Whitefoot.DescribeProof.Forms.Returning.SecondRow
+module
+
+public import Whitefoot.DescribeProof.Forms.Returning.SecondCalls
+public import Whitefoot.DescribeProof.Forms.Returning.SecondRow
 
 /-!
 # Lifting an opening over held values to phase 11 (#2124)
@@ -8,6 +10,9 @@ A non-call opening takes its own acts first. The actual edge appends
 the held leaves. Its destination is unchanged, so the same landing
 argument rules out any hidden slots there.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

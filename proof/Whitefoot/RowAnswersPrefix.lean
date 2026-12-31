@@ -1,6 +1,11 @@
-import Whitefoot.RowProgress
+module
+
+public import Whitefoot.RowProgress
 
 /-! # Following a row up to the last answer supplied by the machine -/
+
+@[expose] public section
+
 
 namespace Kernel.RowProgress
 variable {T P I : Type} {tc : TypeCells T}

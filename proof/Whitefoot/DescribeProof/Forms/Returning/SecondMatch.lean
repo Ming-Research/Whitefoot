@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Forms.Returning.SecondApart
-import Whitefoot.DescribeProof.Forms.Returning.SecondPlain
+module
+
+public import Whitefoot.DescribeProof.Forms.Returning.SecondApart
+public import Whitefoot.DescribeProof.Forms.Returning.SecondPlain
 
 /-!
 # Dispatch on a held expression (#2124)
@@ -8,6 +10,9 @@ A non-calling taking opening of one expression is a match or a nested
 conditional. The second row tests the rewritten expression and uses the
 arms of the original statement.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

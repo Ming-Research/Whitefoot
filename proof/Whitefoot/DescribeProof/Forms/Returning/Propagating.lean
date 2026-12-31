@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Forms.Returning.OutcomeActs
-import Whitefoot.DescribeProof.Forms.Returning.Packing
-import Whitefoot.DescribeProof.Forms.Returning.Single
+module
+
+public import Whitefoot.DescribeProof.Forms.Returning.OutcomeActs
+public import Whitefoot.DescribeProof.Forms.Returning.Packing
+public import Whitefoot.DescribeProof.Forms.Returning.Single
 
 /-!
 # A propagation (part L8, #2124)
@@ -13,6 +15,9 @@ activation, by the edge of the value's variant, from any point where it has the
 value, and `propagates` that a propagation whose operand enters no function
 does so from its start.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

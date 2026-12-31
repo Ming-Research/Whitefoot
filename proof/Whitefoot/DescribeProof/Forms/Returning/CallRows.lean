@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Forms.Returning.SecondOutcome
+module
+
+public import Whitefoot.DescribeProof.Forms.Returning.SecondOutcome
 
 /-!
 # A return or a propagation of a call (#2124)
@@ -9,6 +11,9 @@ from the row's point (`Here.passes`) and the step asks nothing
 of the row's end. A call of a function with no declaration has no edge, which
 an accepted source does not leave at a point it reaches.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

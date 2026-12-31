@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.Forms.SlotReads
-import Whitefoot.DescribeProof.ClauseReads.InPlace
-import Whitefoot.DescribeProof.Forms.Returning.Ends
-import Whitefoot.DescribeProof.Forms.Returning.Releasing
+module
+
+public import Whitefoot.DescribeProof.Forms.SlotReads
+public import Whitefoot.DescribeProof.ClauseReads.InPlace
+public import Whitefoot.DescribeProof.Forms.Returning.Ends
+public import Whitefoot.DescribeProof.Forms.Returning.Releasing
 
 /-!
 # The row that gives back the returned values (part L8, #2124)
@@ -14,6 +16,9 @@ one edge ends the activation and has no act (`back_edges`). The slots held the
 parts of the value the edge names (`Reader.SlotsHold`), so the row returns that
 value (`packed_of`), and the run stands at the end (`gives_back`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

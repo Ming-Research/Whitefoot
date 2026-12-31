@@ -1,7 +1,12 @@
-import Whitefoot.CallProof.MemberInitial
-import Whitefoot.ConcurrencyProof.ObjectRoots
+module
+
+public import Whitefoot.CallProof.MemberInitial
+public import Whitefoot.ConcurrencyProof.ObjectRoots
 
 /-! # Roots passed to a member predate the whole group [PAR-1, SHARE-2] -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 

@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Forms.Returning.DirectOutcome
-import Whitefoot.DescribeProof.Forms.Returning.SpentReturn
+module
+
+public import Whitefoot.DescribeProof.Forms.Returning.DirectOutcome
+public import Whitefoot.DescribeProof.Forms.Returning.SpentReturn
 
 /-!
 # A propagation over held values (#2124)
@@ -10,6 +12,9 @@ payload or returns the failure as the propagation of phase 0 does
 (`propagates`), and leaves no valid reference into a held binding
 (`Here.spent_outcome`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

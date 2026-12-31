@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.EntryRows
-import Whitefoot.DescribeProof.Expressions.HeldOrigins
-import Whitefoot.DescribeProof.Expressions.OperandTrees
-import Whitefoot.DescribeProof.Expressions.CallShape
-import Whitefoot.DescribeProof.Expressions.CallCloses
+module
+
+public import Whitefoot.DescribeProof.EntryRows
+public import Whitefoot.DescribeProof.Expressions.HeldOrigins
+public import Whitefoot.DescribeProof.Expressions.OperandTrees
+public import Whitefoot.DescribeProof.Expressions.CallShape
+public import Whitefoot.DescribeProof.Expressions.CallCloses
 
 /-!
 # The row of an edge's call (part L8, #2154)
@@ -14,6 +16,9 @@ names (`At`): the statement at the position, or the one the second row of a
 part's move carries out. So the edge and the row have one call (`call_at`,
 `start_at`), and the reading types it (`call_inside`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CallPoints
 

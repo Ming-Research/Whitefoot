@@ -1,10 +1,12 @@
-import Whitefoot.DescribeProof.FirstReads
-import Whitefoot.DescribeProof.Forms.Following
-import Whitefoot.DescribeProof.Forms.Returning.Slots
-import Whitefoot.DescribeProof.Forms.Returning.Values
-import Whitefoot.DescribeProof.Forms.NamesKept
-import Whitefoot.DescribeProof.Forms.Names
-import Whitefoot.StateProof.Values
+module
+
+public import Whitefoot.DescribeProof.FirstReads
+public import Whitefoot.DescribeProof.Forms.Following
+public import Whitefoot.DescribeProof.Forms.Returning.Slots
+public import Whitefoot.DescribeProof.Forms.Returning.Values
+public import Whitefoot.DescribeProof.Forms.NamesKept
+public import Whitefoot.DescribeProof.Forms.Names
+public import Whitefoot.StateProof.Values
 
 /-!
 # Values written for a later return row (#2124)
@@ -13,6 +15,9 @@ The row numbers the slots in the same order as the result fields. A single
 result fills its slot directly. With several results the symbolic name holds
 the aggregate, and the slot comparison reads its corresponding part.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

@@ -1,10 +1,12 @@
-import Whitefoot.DescribeProof.Forms.ArmEdges
-import Whitefoot.DescribeProof.Forms.Destructured
-import Whitefoot.DescribeProof.Forms.ExchangedRows
-import Whitefoot.DescribeProof.Forms.Returning.SpentReturn
-import Whitefoot.DescribeProof.Forms.Returning.SpentValues
-import Whitefoot.DescribeProof.Forms.Writing
-import Whitefoot.OwnProofs.ExitWholeNames
+module
+
+public import Whitefoot.DescribeProof.Forms.ArmEdges
+public import Whitefoot.DescribeProof.Forms.Destructured
+public import Whitefoot.DescribeProof.Forms.ExchangedRows
+public import Whitefoot.DescribeProof.Forms.Returning.SpentReturn
+public import Whitefoot.DescribeProof.Forms.Returning.SpentValues
+public import Whitefoot.DescribeProof.Forms.Writing
+public import Whitefoot.OwnProofs.ExitWholeNames
 
 /-!
 # A statement of one expression leaves its held bindings unselected (#2124)
@@ -21,6 +23,9 @@ into a held binding (`Here.spent_taking`).
 A destructuring that moved a part takes the whole held binding at once and binds
 parts of an owned value (`Here.spent_apart`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

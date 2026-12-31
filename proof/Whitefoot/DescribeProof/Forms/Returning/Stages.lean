@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.Forms.ListStages
-import Whitefoot.DescribeProof.Forms.PartMoves
-import Whitefoot.DescribeProof.Forms.Returning.Lists
-import Whitefoot.DescribeProof.Forms.Returning.Successor
+module
+
+public import Whitefoot.DescribeProof.Forms.ListStages
+public import Whitefoot.DescribeProof.Forms.PartMoves
+public import Whitefoot.DescribeProof.Forms.Returning.Lists
+public import Whitefoot.DescribeProof.Forms.Returning.Successor
 
 /-!
 # The first row of a returned list (part L8, #2124)
@@ -13,6 +15,9 @@ expression and writes the value into the slot `#list0`, which no act names, and
 the edge has the evaluation's acts. The next row reads that value under
 the name the evaluation gave it (`stage_opens`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

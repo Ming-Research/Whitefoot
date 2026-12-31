@@ -1,9 +1,11 @@
-import Whitefoot.DescribeProof.CallerRecords
-import Whitefoot.DescribeProof.FirstReads
-import Whitefoot.DescribeProof.Others
-import Whitefoot.DescribeProof.SiteEdges
-import Whitefoot.ConcurrencyProof.PlacesAbove
-import Whitefoot.OwnProofs.CallEntry
+module
+
+public import Whitefoot.DescribeProof.CallerRecords
+public import Whitefoot.DescribeProof.FirstReads
+public import Whitefoot.DescribeProof.Others
+public import Whitefoot.DescribeProof.SiteEdges
+public import Whitefoot.ConcurrencyProof.PlacesAbove
+public import Whitefoot.OwnProofs.CallEntry
 
 /-!
 # What a site's members keep of the activation that reached it (part L8, #2024)
@@ -18,6 +20,9 @@ is of an origin below that one, so:
 - an arrival whose entry, places and edges taken are those of an earlier one,
   and whose store is kept so, reads what the earlier one read (`kept_reading`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof
@@ -189,7 +194,7 @@ theorem bind_same {Z : Root → Prop} (s : Store) (a : ActId) (args : List (Stri
     · exact h
 
 /-- Whether an entry of the store stays where activation `a` ends. -/
-private def stays (a : ActId) : Root × Held → Bool
+def stays (a : ActId) : Root × Held → Bool
   | (.binding b _, _) => b != a
   | _ => true
 

@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Forms.Returning.SecondKinds
-import Whitefoot.DescribeProof.Forms.PlainRows
+module
+
+public import Whitefoot.DescribeProof.Forms.Returning.SecondKinds
+public import Whitefoot.DescribeProof.Forms.PlainRows
 
 /-!
 # Assignment after a partial move (#2124)
@@ -8,6 +10,9 @@ The right side uses the held values. The target retains its written base
 and offsets. Only its base needs a lookup in the extended scope to show
 that the source gives it a type.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

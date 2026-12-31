@@ -1,10 +1,12 @@
-import Whitefoot.DescribeProof.Forms.Acts
-import Whitefoot.DescribeProof.Forms.Held
-import Whitefoot.DescribeProof.Forms.NamesKept
-import Whitefoot.DescribeProof.Forms.Taken
-import Whitefoot.StateProof.Extend
-import Whitefoot.StateProof.Identities
-import Whitefoot.StateProof.Values
+module
+
+public import Whitefoot.DescribeProof.Forms.Acts
+public import Whitefoot.DescribeProof.Forms.Held
+public import Whitefoot.DescribeProof.Forms.NamesKept
+public import Whitefoot.DescribeProof.Forms.Taken
+public import Whitefoot.StateProof.Extend
+public import Whitefoot.StateProof.Identities
+public import Whitefoot.StateProof.Values
 
 /-!
 # Several values, and the one they make (part L8, #2124)
@@ -15,6 +17,9 @@ takes the acts of the evaluations beside the row, and leaves each value at its
 name. `construct_taken` takes the act that makes the one value, where it is of
 the type the act gives it.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

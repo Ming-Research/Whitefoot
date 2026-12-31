@@ -1,13 +1,15 @@
-import Whitefoot.DescribeProof.Forms.Returning.CallSlots
-import Whitefoot.DescribeProof.Forms.Returning.ListOrigin
-import Whitefoot.DescribeProof.Forms.Returning.Group
-import Whitefoot.DescribeProof.Forms.ListTypes
-import Whitefoot.DescribeProof.Forms.ListValues
-import Whitefoot.DescribeProof.AfterReturn
-import Whitefoot.DescribeProof.Entries
-import Whitefoot.DescribeProof.Others
-import Whitefoot.DescribeProof.Forms.ListReady
-import Whitefoot.DescribeProof.Forms.Returning.ListTypes
+module
+
+public import Whitefoot.DescribeProof.Forms.Returning.CallSlots
+public import Whitefoot.DescribeProof.Forms.Returning.ListOrigin
+public import Whitefoot.DescribeProof.Forms.Returning.Group
+public import Whitefoot.DescribeProof.Forms.ListTypes
+public import Whitefoot.DescribeProof.Forms.ListValues
+public import Whitefoot.DescribeProof.AfterReturn
+public import Whitefoot.DescribeProof.Entries
+public import Whitefoot.DescribeProof.Others
+public import Whitefoot.DescribeProof.Forms.ListReady
+public import Whitefoot.DescribeProof.Forms.Returning.ListTypes
 
 /-!
 # Completed list items along one execution (#2124)
@@ -17,6 +19,9 @@ count unchanged and a call can take many steps before its result arrives.
 The comparison for a completed item includes the write and all cleanup
 up to the ready machine. No valuation crosses from one prefix to another.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof.ListStage
 

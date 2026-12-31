@@ -1,11 +1,13 @@
-import Whitefoot.DescribeProof.CallPoints
-import Whitefoot.DescribeProof.Forms.ArgumentBorrows
-import Whitefoot.DescribeProof.Forms.CallStops
-import Whitefoot.DescribeProof.Forms.Routes
-import Whitefoot.DescribeProof.Forms.PlainTrees
-import Whitefoot.DescribeProof.Forms.Returning.Back
-import Whitefoot.DescribeProof.Forms.Returning.Stages
-import Whitefoot.OwnProofs.StepSharesReturns
+module
+
+public import Whitefoot.DescribeProof.CallPoints
+public import Whitefoot.DescribeProof.Forms.ArgumentBorrows
+public import Whitefoot.DescribeProof.Forms.CallStops
+public import Whitefoot.DescribeProof.Forms.Routes
+public import Whitefoot.DescribeProof.Forms.PlainTrees
+public import Whitefoot.DescribeProof.Forms.Returning.Back
+public import Whitefoot.DescribeProof.Forms.Returning.Stages
+public import Whitefoot.OwnProofs.StepSharesReturns
 
 /-!
 # From a returning row to its step (part L8, #2124)
@@ -15,6 +17,9 @@ ends the execution, a child finishes without a frame, and a return to a
 caller exposes an older activation. A row with a call still owes a site
 if it stops while evaluating the arguments.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 
@@ -82,7 +87,7 @@ def ReturningStep : Prop :=
 
 /-- A call at the first stage cannot use a non-list statement reading.
 The stage proof follows the argument walk up to its undefined operation. -/
-private theorem Here.first_stops (h : Here R src m prior s f strand fn s0 st0 inputs)
+theorem Here.first_stops (h : Here R src m prior s f strand fn s0 st0 inputs)
     (H : CallTaken.Known w permits src env start received m prior)
     (now : R.Described src env start (m :: prior))
     {x : List Tree × Nat × Bool}

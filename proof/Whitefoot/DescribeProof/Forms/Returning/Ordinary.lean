@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Forms.Returning.LateRows
-import Whitefoot.DescribeProof.Forms.Returning.Points
+module
+
+public import Whitefoot.DescribeProof.Forms.Returning.LateRows
+public import Whitefoot.DescribeProof.Forms.Returning.Points
 
 /-!
 # Returning from a statement row (#2124)
@@ -8,6 +10,9 @@ The row and the symbolic edges use the same statement after substitution
 of held operands. At the opening, each expression is still the original
 one at its source position.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

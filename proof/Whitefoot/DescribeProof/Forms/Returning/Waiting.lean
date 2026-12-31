@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.Forms.Returning.WrittenSlots
-import Whitefoot.DescribeProof.Forms.Returning.Group
-import Whitefoot.DescribeProof.Forms.Returning.Later
-import Whitefoot.DescribeProof.Forms.Carrying
+module
+
+public import Whitefoot.DescribeProof.Forms.Returning.WrittenSlots
+public import Whitefoot.DescribeProof.Forms.Returning.Group
+public import Whitefoot.DescribeProof.Forms.Returning.Later
+public import Whitefoot.DescribeProof.Forms.Carrying
 
 /-!
 # A return that goes on to a join or leaves a completed atomic block (#2124)
@@ -10,6 +12,9 @@ A jump can end bindings. Its edge has only leaves, which keep the
 valuation of the packed result. Emptying whole bindings can remove a
 slot but cannot put a different value into it.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

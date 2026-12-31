@@ -1,12 +1,14 @@
-import Whitefoot.DescribeProof.Since
-import Whitefoot.OwnProofs.CallWaits
-import Whitefoot.DescribeProof.Forms.Edges
-import Whitefoot.ConcurrencyProof.PlainPoints
-import Whitefoot.DescribeProof.CallerRecords
-import Whitefoot.DescribeProof.Others
-import Whitefoot.DescribeProof.Transfers
-import Whitefoot.DescribeProof.Expressions.Listed
-import Whitefoot.DescribeProof.PointEdges
+module
+
+public import Whitefoot.DescribeProof.Since
+public import Whitefoot.OwnProofs.CallWaits
+public import Whitefoot.DescribeProof.Forms.Edges
+public import Whitefoot.ConcurrencyProof.PlainPoints
+public import Whitefoot.DescribeProof.CallerRecords
+public import Whitefoot.DescribeProof.Others
+public import Whitefoot.DescribeProof.Transfers
+public import Whitefoot.DescribeProof.Expressions.Listed
+public import Whitefoot.DescribeProof.PointEdges
 
 /-!
 # Where a strand stands that executes a row next (part L8, #2025)
@@ -18,6 +20,9 @@ executes the statement, prepares a run of members or tests a counted site's
 header. `here_of` gives it. The point has an edge (`point_edge`),
 and the code then has a transfer for each edge of it (`Here.listed`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

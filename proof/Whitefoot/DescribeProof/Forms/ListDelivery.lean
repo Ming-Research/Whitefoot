@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Forms.ListObjects
-import Whitefoot.DescribeProof.BodyKept
+module
+
+public import Whitefoot.DescribeProof.Forms.ListObjects
+public import Whitefoot.DescribeProof.BodyKept
 
 /-!
 # Delivering one result to a list slot (#2122)
@@ -8,6 +10,9 @@ The earlier slots are compared to the store before the row, even for a
 control that changes another root after writing the result. The type is
 that of the original item, before a part move rewrites the expression.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof.ListStage
 

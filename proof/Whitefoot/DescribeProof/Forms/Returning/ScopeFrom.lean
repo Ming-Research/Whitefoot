@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.OwedEdges
-import Whitefoot.DescribeProof.Forms.Returning.ScopeNames
-import Whitefoot.DescribeProof.Forms.Returning.ScopeWalk
+module
+
+public import Whitefoot.ConcurrencyProof.OwedEdges
+public import Whitefoot.DescribeProof.Forms.Returning.ScopeNames
+public import Whitefoot.DescribeProof.Forms.Returning.ScopeWalk
 
 /-!
 # Where a binding in scope is made (part L8, #2124)
@@ -15,6 +17,9 @@ starting call whose join is still owed there; `Settled` says the same at a point
 Where a walk arrives at such a point, the root is based at the statement the walk
 starts from, or that statement binds it (`follow_settled`, `enter_settled`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Scope
 

@@ -1,7 +1,9 @@
-import Whitefoot.ConcurrencyProof.StorePut
-import Whitefoot.ConcurrencyProof.MemberPlaces
-import Whitefoot.ConcurrencyProof.ReplaySides
-import Whitefoot.ConcurrencyProof.SoloHeld
+module
+
+public import Whitefoot.ConcurrencyProof.StorePut
+public import Whitefoot.ConcurrencyProof.MemberPlaces
+public import Whitefoot.ConcurrencyProof.ReplaySides
+public import Whitefoot.ConcurrencyProof.SoloHeld
 
 /-! # Whether a needed place is a map's entry (#1124)
 
@@ -26,6 +28,9 @@ would touch the needed place itself (`actualObserve`, `soloObserve`).
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine for part L12's comparison.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace MemberParents

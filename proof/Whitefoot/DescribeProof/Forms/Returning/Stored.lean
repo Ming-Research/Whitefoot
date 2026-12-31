@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Forms.Returning.Several
-import Whitefoot.DescribeProof.Others
-import Whitefoot.OwnProofs.ReferenceNames
+module
+
+public import Whitefoot.DescribeProof.Forms.Returning.Several
+public import Whitefoot.DescribeProof.Others
+public import Whitefoot.OwnProofs.ReferenceNames
 
 /-!
 # Reference names in a completed return row (#2124)
@@ -10,6 +12,9 @@ would need a reference declaration there, since the slot cannot be an
 entry copy, and `DescribePremises.returnSlots` excludes the declaration. This
 applies also when the result was a range.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

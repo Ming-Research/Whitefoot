@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.Forms.Carrying
-import Whitefoot.DescribeProof.Forms.RowEnd
-import Whitefoot.DescribeProof.Forms.Simple
-import Whitefoot.RowActsStatements
+module
+
+public import Whitefoot.DescribeProof.Forms.Carrying
+public import Whitefoot.DescribeProof.Forms.RowEnd
+public import Whitefoot.DescribeProof.Forms.Simple
+public import Whitefoot.RowActsStatements
 
 /-!
 # A row that went on by an edge took it (part L8, #2025)
@@ -15,6 +17,9 @@ row's trace, the bindings that leave scope and the state at the next point
 order (`leaves_chain`), and the machine after the step holds what the state reads
 there (`end_step`, `end_same`, `end_follows`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Forms.Returning.Scope
+module
+
+public import Whitefoot.DescribeProof.Forms.Returning.Scope
 
 /-!
 # No walk brings a binding into scope (part L8, #2124)
@@ -10,6 +12,9 @@ and its own (`following_scope`), at the start of its block those and what it
 binds there (`enter_scope`), and past a site's last join those before the site
 (`joined_scope`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Scope
 

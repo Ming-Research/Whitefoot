@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Forms.ListStages
-import Whitefoot.DescribeProof.Forms.Returning.Lists
+module
+
+public import Whitefoot.DescribeProof.Forms.ListStages
+public import Whitefoot.DescribeProof.Forms.Returning.Lists
 
 /-!
 # Field types and the slots of a returned list (#2124)
@@ -8,6 +10,9 @@ The declaration gives the field at each result ordinal. The passing
 equations give its type to the expression at that ordinal. At phase 17
 the occupied list slots supply the contents of these expressions.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

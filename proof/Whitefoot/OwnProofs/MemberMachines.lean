@@ -1,4 +1,6 @@
-import Whitefoot.OwnProofs.MemberStack
+module
+
+public import Whitefoot.OwnProofs.MemberStack
 
 /-!
 # The machines of the in-order reading
@@ -8,6 +10,9 @@ The numbering recovers each strand's original step count at the boundaries.
 At those boundaries the valuation sees the entire original machine, even
 if it consults another strand's stack or the record of earlier launches.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.InOrder
 

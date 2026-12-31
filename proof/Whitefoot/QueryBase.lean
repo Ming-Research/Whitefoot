@@ -1,6 +1,11 @@
-import Whitefoot.QueryPath
+module
+
+public import Whitefoot.QueryPath
 
 /-! # Roots of storage paths at an ownership node -/
+
+@[expose] public section
+
 
 namespace Kernel.ArrivalValues
 

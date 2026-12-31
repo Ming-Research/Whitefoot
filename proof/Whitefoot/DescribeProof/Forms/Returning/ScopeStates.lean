@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.ClauseReads.RootsToward
-import Whitefoot.DescribeProof.TakenFrom
-import Whitefoot.DescribeProof.RootTypes.Placed
-import Whitefoot.DescribeProof.Forms.Returning.Roots
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.RootsToward
+public import Whitefoot.DescribeProof.TakenFrom
+public import Whitefoot.DescribeProof.RootTypes.Placed
+public import Whitefoot.DescribeProof.Forms.Returning.Roots
 
 /-!
 # A root that stays along a function's points (part L8, #2124)
@@ -13,6 +15,9 @@ and a loop's header, so an edge's acts are parted over points of their own:
 `edge_parts` says which of them each point takes. A join has the roots all its
 inputs have (`join_root`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Scope
 

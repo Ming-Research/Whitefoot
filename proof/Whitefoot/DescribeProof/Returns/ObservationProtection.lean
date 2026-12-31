@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Returns.ObservationRoute
-import Whitefoot.DescribeProof.Returns.ObservationPassage
+module
+
+public import Whitefoot.DescribeProof.Returns.ObservationRoute
+public import Whitefoot.DescribeProof.Returns.ObservationPassage
 
 /-!
 # Protecting a window's auxiliary subtree during ordinary acts
@@ -7,6 +9,9 @@ import Whitefoot.DescribeProof.Returns.ObservationPassage
 Both parameters use the types of the same entry stack. Only the
 ancestors within the writing parameter's saved target are compared.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

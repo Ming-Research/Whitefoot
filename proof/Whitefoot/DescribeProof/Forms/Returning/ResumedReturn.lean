@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Forms.Returning.ResumedOutcome
+module
+
+public import Whitefoot.DescribeProof.Forms.Returning.ResumedOutcome
 
 /-!
 # The source of a resumed return (#2124)
@@ -6,6 +8,9 @@ import Whitefoot.DescribeProof.Forms.Returning.ResumedOutcome
 An in-place call takes a return edge immediately. Only an entered call
 or a handle operation gives the single result to the phase 1 row.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

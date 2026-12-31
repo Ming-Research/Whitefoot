@@ -1,5 +1,7 @@
-import Whitefoot.LaunchViewsProof
-import Whitefoot.ConcurrencyProof.RunningFrames
+module
+
+public import Whitefoot.LaunchViewsProof
+public import Whitefoot.ConcurrencyProof.RunningFrames
 
 /-!
 # Where a member's first frame stands
@@ -14,6 +16,9 @@ member's activation.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -76,7 +81,7 @@ variable {G : P → Prop} {m n : Machine P} {ms : List (StrandId × MemberKey)}
 
 /-! ## The strands of a machine -/
 
-private def All (K : Strand P → Prop) (m : Machine P) : Prop := ∀ st ∈ m.strands, K st
+def All (K : Strand P → Prop) (m : Machine P) : Prop := ∀ st ∈ m.strands, K st
 
 variable {K : Strand P → Prop}
 
@@ -108,12 +113,12 @@ private theorem cons {Q : Frame P → Prop} {f : Frame P} {fs : List (Frame P)} 
 
 /-- What beginning members of origin `o` from `m` leaves: each member it adds
 is numbered by a count of `o` from `m`'s up to `n`'s. -/
-private structure Adds (o : StrandId) (m n : Machine P) : Prop where
+structure Adds (o : StrandId) (m n : Machine P) : Prop where
   grow : (m.counts o).started ≤ (n.counts o).started
   members : ∀ x ∈ n.members, x ∈ m.members ∨
     ∃ j, (m.counts o).started ≤ j ∧ j < (n.counts o).started ∧ x.1 = o ++ [j]
 
-private theorem Adds.next {o : StrandId} {u v w : Machine P} {k : MemberKey}
+theorem Adds.next {o : StrandId} {u v w : Machine P} {k : MemberKey}
     (count : (v.counts o).started = (u.counts o).started + 1)
     (one : v.members = u.members ++ [(o ++ [(u.counts o).started], k)]) (h : Adds o v w) : Adds o u w := by
   have grow := h.grow
@@ -163,7 +168,7 @@ private theorem inOrder (o : StrandId) (site : Nat) :
 
 /-- Every strand's first frames stand where they may, and each member is
 numbered by its origin's count of what it started. -/
-private structure Good (G : P → Prop) (m : Machine P) : Prop where
+structure Good (G : P → Prop) (m : Machine P) : Prop where
   strands : All (Strand.FirstAt G m.members) m
   numbered : ∀ x ∈ m.members, ∀ o i, x.1 = o ++ [i] → i < (m.counts o).started
 

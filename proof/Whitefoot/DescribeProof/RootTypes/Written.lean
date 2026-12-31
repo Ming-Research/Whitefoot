@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.RootTypes.Selected
-import Whitefoot.DescribeProof.RootTypes.Trees
+module
+
+public import Whitefoot.DescribeProof.RootTypes.Selected
+public import Whitefoot.DescribeProof.RootTypes.Trees
 
 /-!
 # A tree over held values and the tree the source wrote (#2031)
@@ -11,6 +13,9 @@ does, so the rewriting changes the atoms alone: a place has the same base, the
 same path and the same measure (`StepsAs.written`, `measured_written`), and a
 call the same callee.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.RootTypes
 

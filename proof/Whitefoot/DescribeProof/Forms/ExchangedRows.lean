@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.Expressions.HolderReads
-import Whitefoot.DescribeProof.Forms.SpentRows
-import Whitefoot.DescribeProof.Forms.Walks
-import Whitefoot.OwnProofs.ReferencePlaces
+module
+
+public import Whitefoot.DescribeProof.Expressions.HolderReads
+public import Whitefoot.DescribeProof.Forms.SpentRows
+public import Whitefoot.DescribeProof.Forms.Walks
+public import Whitefoot.OwnProofs.ReferencePlaces
 
 /-!
 # A row that exchanges two places over held values (part L8, #2124)
@@ -18,6 +20,9 @@ A part of the row either keeps a binding that no valid reference goes into so
 (`StaysOff`), or comes to that whatever it starts from, as it consumes the binding
 (`ComesOff`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

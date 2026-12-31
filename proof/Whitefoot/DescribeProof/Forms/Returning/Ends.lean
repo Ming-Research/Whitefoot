@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Forms.Start
-import Whitefoot.DescribeProof.StartedCalls
-import Whitefoot.StateProof.MeasuresBack
+module
+
+public import Whitefoot.DescribeProof.Forms.Start
+public import Whitefoot.DescribeProof.StartedCalls
+public import Whitefoot.StateProof.MeasuresBack
 
 /-!
 # An activation comes to its end by an edge that leaves the function (part L8, #2124)
@@ -13,6 +15,9 @@ holds what the machine holds after the row at what the reference parameters
 refer to, counts their references as the machine does, and has the returned
 value at the name the edge gives it.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

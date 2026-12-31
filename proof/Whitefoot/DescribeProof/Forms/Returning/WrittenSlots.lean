@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.Forms.Carrying
-import Whitefoot.DescribeProof.Forms.Returning.ExitNames
-import Whitefoot.DescribeProof.Forms.Returning.Later
-import Whitefoot.DescribeProof.Forms.Returning.Successor
-import Whitefoot.StateProof.Identities
+module
+
+public import Whitefoot.DescribeProof.Forms.Carrying
+public import Whitefoot.DescribeProof.Forms.Returning.ExitNames
+public import Whitefoot.DescribeProof.Forms.Returning.Later
+public import Whitefoot.DescribeProof.Forms.Returning.Successor
+public import Whitefoot.StateProof.Identities
 
 /-!
 # The slots a return writes agree at the next row (#2124)
@@ -11,6 +13,9 @@ Use the valuation before the releases on this very edge to read the
 packed result. The consumptions keep each occupied part, and the leaves
 at the end of the edge keep the name and its content.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

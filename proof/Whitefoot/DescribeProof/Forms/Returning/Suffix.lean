@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Forms.ArmEdges
-import Whitefoot.DescribeProof.Forms.Returning.Direct
+module
+
+public import Whitefoot.DescribeProof.Forms.ArmEdges
+public import Whitefoot.DescribeProof.Forms.Returning.Direct
 
 /-!
 # Stops after the arguments or results have been computed (#2124)
@@ -8,6 +10,9 @@ An operation stop cannot come from passing completed arguments to a
 target, writing completed results or choosing the return control. These
 claims allow arbitrary stores and records left by operand evaluation.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof.ReturnSuffix
 

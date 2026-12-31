@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Forms.Following
-import Whitefoot.DescribeProof.Forms.Returning.Releasing
+module
+
+public import Whitefoot.DescribeProof.Forms.Following
+public import Whitefoot.DescribeProof.Forms.Returning.Releasing
 
 /-!
 # The roots a statement's acts keep (part L8, #2124)
@@ -10,6 +12,9 @@ leaving takes a root out of the state: an evaluation's acts, a write and a
 binding's declaration leave every root the state has (`act_root`,
 `acts_root`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

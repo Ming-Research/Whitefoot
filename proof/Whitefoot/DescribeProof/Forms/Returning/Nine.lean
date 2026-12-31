@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Forms.Returning.Waiting
+module
+
+public import Whitefoot.DescribeProof.Forms.Returning.Waiting
 
 /-!
 # The return after a join (#2124)
@@ -7,6 +9,9 @@ With no remaining release the row returns to the caller. Otherwise the
 strand owes the releases and the next row reads the same return slots.
 At phases 9 and 4 the scopes agree, also outside a completed atomic block.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

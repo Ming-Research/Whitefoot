@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Forms.Landing
-import Whitefoot.DescribeProof.RootTypes.Rowed
+module
+
+public import Whitefoot.DescribeProof.Forms.Landing
+public import Whitefoot.DescribeProof.RootTypes.Rowed
 
 /-!
 # The name read by every exit at a position (#2124)
@@ -8,6 +10,9 @@ A list stage never exits. For a part move, the first row only holds
 operands and the second adds leaves without changing the exit. Thus the
 same statement supplies the name at all phases of the return.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

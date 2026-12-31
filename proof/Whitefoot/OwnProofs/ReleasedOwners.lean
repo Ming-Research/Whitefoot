@@ -1,6 +1,8 @@
-import Whitefoot.OwnProofs.ExitScopeOwn
-import Whitefoot.OwnProofs.ReferenceNames
-import Whitefoot.OwnProofs.WaitingAbove
+module
+
+public import Whitefoot.OwnProofs.ExitScopeOwn
+public import Whitefoot.OwnProofs.ReferenceNames
+public import Whitefoot.OwnProofs.WaitingAbove
 
 /-!
 # What a scope exit releases holds no reference (part L4, #2124)
@@ -12,6 +14,9 @@ the function and no entry copies (`ExitHistory.Due`),
 and only under such names does an activation hold a reference
 (`ReferenceNames.Names`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ReferenceNames

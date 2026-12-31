@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Forms.Returning.Points
-import Whitefoot.DescribeProof.Forms.Simple
+module
+
+public import Whitefoot.DescribeProof.Forms.Returning.Points
+public import Whitefoot.DescribeProof.Forms.Simple
 
 /-!
 # The rows of a return that evaluate nothing (part L8, #2124)
@@ -12,6 +14,9 @@ edge of each, whose only acts are the releases, and `past_takes` and
 `joining_takes` the rows of phases 13 and 14. No root leaves on the way from one
 to the next (`later_quiet`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,5 +1,10 @@
-import Whitefoot.ReadProgram.Unread
-import Whitefoot.OpProof.FactsExact
+module
+
+public import Whitefoot.ReadProgram.Unread
+public import Whitefoot.OpProof.FactsExact
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram.Declarations
 

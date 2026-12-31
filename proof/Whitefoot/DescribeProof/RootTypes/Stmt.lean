@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.RootTypes.Edges
-import Whitefoot.DescribeProof.RootTypes.Arrive
+module
+
+public import Whitefoot.DescribeProof.RootTypes.Edges
+public import Whitefoot.DescribeProof.RootTypes.Arrive
 
 /-!
 # The types a statement's edges give its roots (#2031)
@@ -10,6 +12,9 @@ wanted of them, and at phase 1 the result of the call the statement made.
 `stmtEdges_good` says that each edge of the row then gives each root it makes
 the type of the binding, the reference or the machine's own root it is.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.RootTypes
 

@@ -1,6 +1,11 @@
-import Whitefoot.FormedRows.Statements
+module
+
+public import Whitefoot.FormedRows.Statements
 
 /-! # Where each binding statement keeps its right side -/
+
+@[expose] public section
+
 
 namespace Kernel.FormedRows
 

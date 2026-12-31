@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Forms.ListTypes
-import Whitefoot.DescribeProof.Forms.Returning.Resuming
-import Whitefoot.DescribeProof.EntryCalls
+module
+
+public import Whitefoot.DescribeProof.Forms.ListTypes
+public import Whitefoot.DescribeProof.Forms.Returning.Resuming
+public import Whitefoot.DescribeProof.EntryCalls
 
 /-!
 # Incoming edges of a staged return (#2124)
@@ -9,6 +11,9 @@ Phase 17 comes only from the final element. At a return statement the
 higher phases also come only from the list, even though other statements
 use those numbers for tests.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

@@ -1,7 +1,12 @@
-import Whitefoot.ConcurrencyProof.ChildObjectEvents
-import Whitefoot.ConcurrencyProof.HandleOrder
+module
+
+public import Whitefoot.ConcurrencyProof.ChildObjectEvents
+public import Whitefoot.ConcurrencyProof.HandleOrder
 
 /-! # Object cleanup on a recorded trace prefix -/
+
+@[expose] public section
+
 
 namespace Kernel.ChildEvents
 

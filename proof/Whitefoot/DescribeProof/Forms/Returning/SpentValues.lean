@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.Forms.ExchangedRows
-import Whitefoot.DescribeProof.Forms.Returning.AtReturn
-import Whitefoot.DescribeProof.Forms.Returning.SpentReturn
-import Whitefoot.DescribeProof.Forms.Returning.Stored
-import Whitefoot.DescribeProof.Forms.Walks
+module
+
+public import Whitefoot.DescribeProof.Forms.ExchangedRows
+public import Whitefoot.DescribeProof.Forms.Returning.AtReturn
+public import Whitefoot.DescribeProof.Forms.Returning.SpentReturn
+public import Whitefoot.DescribeProof.Forms.Returning.Stored
+public import Whitefoot.DescribeProof.Forms.Walks
 
 /-!
 # A return of several values leaves its held bindings unselected (#2124)
@@ -16,6 +18,9 @@ the end is owned (`Here.stored_results`), so their writes put no reference
 anywhere. So no valid reference goes into a held binding
 (`Here.spent_several`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Forms.Plain
-import Whitefoot.DescribeProof.RootTypes.Rowed
+module
+
+public import Whitefoot.DescribeProof.Forms.Plain
+public import Whitefoot.DescribeProof.RootTypes.Rowed
 
 /-!
 # The rows of the returning group (part L8, #2124)
@@ -10,6 +12,9 @@ row of a return or propagation that moves a part (`returning_row`).
 `returning_phase` gives the phases of such a statement, and `returning_opening`
 what its phase 0 evaluates.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

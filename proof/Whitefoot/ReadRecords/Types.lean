@@ -1,5 +1,7 @@
-import Whitefoot.ReadRecords.Core
-import Whitefoot.TypeShapes
+module
+
+public import Whitefoot.ReadRecords.Core
+public import Whitefoot.TypeShapes
 
 /-!
 # Written types, type arguments and callees (GRAM-3, GRAM-5, CONST-1)
@@ -8,6 +10,9 @@ A type is read into prefix order with the span of each of its tokens. A
 function argument writes a callee, and a callee's group application writes
 arguments again, so the two are read together.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadRecords
 

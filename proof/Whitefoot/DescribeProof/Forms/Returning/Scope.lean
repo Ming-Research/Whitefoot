@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.Formed.Entered
-import Whitefoot.DescribeProof.RootTypes.Backed
-import Whitefoot.DescribeProof.RootTypes.Names
-import Whitefoot.DescribeProof.Forms.Edges
+module
+
+public import Whitefoot.DescribeProof.Formed.Entered
+public import Whitefoot.DescribeProof.RootTypes.Backed
+public import Whitefoot.DescribeProof.RootTypes.Names
+public import Whitefoot.DescribeProof.Forms.Edges
 
 /-!
 # The scope where a walk arrives (part L8, #2124)
@@ -12,6 +14,9 @@ resumes in (`walk_scope`). So past a statement are the bindings that were in
 scope before it and those it binds (`following_scope`), and at the start of its
 block `k` are those and what it binds inside that block (`enter_scope`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Scope
 

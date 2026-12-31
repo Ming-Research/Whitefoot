@@ -1,6 +1,11 @@
-import Whitefoot.TypingStatements
+module
+
+public import Whitefoot.TypingStatements
 
 /-! # The sites of a subexpression form a prefix of the sites seen so far -/
+
+@[expose] public section
+
 
 namespace Kernel.RowProgress
 variable {T A B : Type}

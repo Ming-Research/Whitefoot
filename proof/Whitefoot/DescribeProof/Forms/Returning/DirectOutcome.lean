@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Forms.Returning.ResumedOutcome
+module
+
+public import Whitefoot.DescribeProof.Forms.Returning.ResumedOutcome
 
 /-!
 # Propagation without a call (#2124)
@@ -6,6 +8,9 @@ import Whitefoot.DescribeProof.Forms.Returning.ResumedOutcome
 The type of the expression is the input to the payload projection of the
 new binding. Use that type for both variants before the binding is made.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

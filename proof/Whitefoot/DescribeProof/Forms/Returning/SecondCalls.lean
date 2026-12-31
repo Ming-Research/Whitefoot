@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Forms.FirstForms
-import Whitefoot.DescribeProof.Forms.Returning.CallReturn
-import Whitefoot.RowActsStatements.SecondRows
+module
+
+public import Whitefoot.DescribeProof.Forms.FirstForms
+public import Whitefoot.DescribeProof.Forms.Returning.CallReturn
+public import Whitefoot.RowActsStatements.SecondRows
 
 /-!
 # Calls after a partial move (#2124)
@@ -9,6 +11,9 @@ At phase 11 a listed edge witnesses the move. The statement reading for
 the argument walk is the rewritten opening, including its original target
 when an in-place call succeeds before an assignment stops.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

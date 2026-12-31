@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.FirstReads
-import Whitefoot.DescribeProof.Forms.Following
-import Whitefoot.DescribeProof.Forms.Names
-import Whitefoot.DescribeProof.Forms.RootsApart
-import Whitefoot.DescribeProof.Forms.Start
+module
+
+public import Whitefoot.DescribeProof.FirstReads
+public import Whitefoot.DescribeProof.Forms.Following
+public import Whitefoot.DescribeProof.Forms.Names
+public import Whitefoot.DescribeProof.Forms.RootsApart
+public import Whitefoot.DescribeProof.Forms.Start
 
 /-!
 # Hidden results between rows of a return list (part L8, #2122)
@@ -12,6 +14,9 @@ ordinal. Holding parts leaves this prefix alone. Finishing an expression
 adds one pair, including when the machine's control wrote a handle.
 The return at phase 17 reads all the pairs.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof.ListStage
 

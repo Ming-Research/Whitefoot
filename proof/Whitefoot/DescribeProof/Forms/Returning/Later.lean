@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.Forms.Landing
-import Whitefoot.DescribeProof.Forms.Params
-import Whitefoot.ReadRecords.Derived
-import Whitefoot.DescribeProof.Forms.Returning.Filled
+module
+
+public import Whitefoot.DescribeProof.Forms.Landing
+public import Whitefoot.DescribeProof.Forms.Params
+public import Whitefoot.ReadRecords.Derived
+public import Whitefoot.DescribeProof.Forms.Returning.Filled
 
 /-!
 # Reading saved results on the way out (#2124)
@@ -10,6 +12,9 @@ At the next point of a return, the first access can read a saved return
 value but cannot take the result of a call. The exit names at that point
 are the same as before the jump or join, even for a list of results.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

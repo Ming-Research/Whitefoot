@@ -1,13 +1,15 @@
-import Whitefoot.DescribeProof.CallerRecords
-import Whitefoot.DescribeProof.ClauseReads.PassedAtEnd
-import Whitefoot.DescribeProof.Entries
-import Whitefoot.DescribeProof.Forms.ListDelivery
-import Whitefoot.DescribeProof.Forms.Returning.Single
-import Whitefoot.DescribeProof.Forms.Hidden
-import Whitefoot.DescribeProof.Others
-import Whitefoot.OwnProofs.DirectRuns
-import Whitefoot.OwnProofs.PassedFits
-import Whitefoot.ConcurrencyProof.StepActs
+module
+
+public import Whitefoot.DescribeProof.CallerRecords
+public import Whitefoot.DescribeProof.ClauseReads.PassedAtEnd
+public import Whitefoot.DescribeProof.Entries
+public import Whitefoot.DescribeProof.Forms.ListDelivery
+public import Whitefoot.DescribeProof.Forms.Returning.Single
+public import Whitefoot.DescribeProof.Forms.Hidden
+public import Whitefoot.DescribeProof.Others
+public import Whitefoot.OwnProofs.DirectRuns
+public import Whitefoot.OwnProofs.PassedFits
+public import Whitefoot.ConcurrencyProof.StepActs
 
 /-!
 # The waiting caller's list slots (#2124)
@@ -17,6 +19,9 @@ is what it held at the call. The caller's frame is on the waiting stack. Its act
 slot. No write selected by a passed argument has that root. The interval
 ends before dropping the callee and writing the destinations.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof.ListStage
 

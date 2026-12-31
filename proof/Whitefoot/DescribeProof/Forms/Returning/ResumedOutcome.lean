@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Forms.Returning.OutcomeNames
-import Whitefoot.DescribeProof.Forms.Returning.Ordinary
+module
+
+public import Whitefoot.DescribeProof.Forms.Returning.OutcomeNames
+public import Whitefoot.DescribeProof.Forms.Returning.Ordinary
 
 /-!
 # Propagating the result of a call (#2124)
@@ -8,6 +10,9 @@ Only a call that enters a function reaches phase 1. A declared operation
 executed in place has its two outgoing edges at the first row instead.
 The resumed row takes the result slot before testing its variant.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

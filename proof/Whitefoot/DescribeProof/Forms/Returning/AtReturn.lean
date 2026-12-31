@@ -1,10 +1,12 @@
-import Whitefoot.DescribeProof.ClauseReads.Invariants
-import Whitefoot.DescribeProof.Forms.Hidden
-import Whitefoot.DescribeProof.Forms.Returning.ScopeHas
-import Whitefoot.DescribeProof.Forms.Returning.Single
-import Whitefoot.DescribeProof.Forms.RootsApart
-import Whitefoot.DescribeProof.Forms.Slots
-import Whitefoot.DescribeProof.HeaderCounters
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.Invariants
+public import Whitefoot.DescribeProof.Forms.Hidden
+public import Whitefoot.DescribeProof.Forms.Returning.ScopeHas
+public import Whitefoot.DescribeProof.Forms.Returning.Single
+public import Whitefoot.DescribeProof.Forms.RootsApart
+public import Whitefoot.DescribeProof.Forms.Slots
+public import Whitefoot.DescribeProof.HeaderCounters
 
 /-!
 # The roots at a return (part L8, #2124)
@@ -14,6 +16,9 @@ that propagates a failure. The state has the bindings the return leaves in
 scope, but no slots in which the machine keeps results. Neither a reference
 passed at entry nor one formed on the way selects a place in those slots.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 
@@ -122,7 +127,7 @@ theorem return_unselected (premises : DescribePremises w permits src env entrySt
     return_slot_free premises plain (kept x mem).reserved
   exact ⟨fun x mem => (each x mem).trace, fun x mem => (each x mem).records⟩
 
-private theorem Here.root_kind (h : Here R src m prior s f strand fn s0 st0 inputs)
+theorem Here.root_kind (h : Here R src m prior s f strand fn s0 st0 inputs)
     (premises : DescribePremises w permits src env entryStart received) {x : String} (has : HasRoot st0 x) :
     Slot x ∨ Kinds fn x := by
   by_cases slot : Slot x

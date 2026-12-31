@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Forms.Holding
-import Whitefoot.DescribeProof.Forms.Returning.ScopeActs
+module
+
+public import Whitefoot.DescribeProof.Forms.Holding
+public import Whitefoot.DescribeProof.Forms.Returning.ScopeActs
 
 /-!
 # Every edge carries the bindings due where it arrives (part L8, #2124)
@@ -11,6 +13,9 @@ edge's acts give it. `symEdges_kept` adds the first row of a statement that
 moves a part and the rows of a result list, and so holds of every edge of a
 point.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Scope
 

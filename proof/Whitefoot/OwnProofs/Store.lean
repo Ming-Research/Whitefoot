@@ -1,4 +1,6 @@
-import Whitefoot.Step
+module
+
+public import Whitefoot.Step
 
 /-!
 # The store and row lemmas the proofs of part L4 share
@@ -10,6 +12,9 @@ a reference through a step, and for code that meets `RealizesProgram`. Reading a
 place under a root that holds a value is part L7's (`rel_get?_owned`,
 `rel_get?_of_root`, `rel_placeExists_of_get` in `RelProofs.lean`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

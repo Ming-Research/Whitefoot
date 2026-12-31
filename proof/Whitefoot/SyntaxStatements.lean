@@ -1,7 +1,9 @@
-import Whitefoot.Constructs
-import Whitefoot.Example
-import Whitefoot.SyntaxProof.Embedded
-import Whitefoot.SyntaxProof.FloatInterval
+module
+
+public import Whitefoot.Constructs
+public import Whitefoot.Example
+public import Whitefoot.SyntaxProof.Embedded
+public import Whitefoot.SyntaxProof.FloatInterval
 
 /-!
 # The statements of part L2
@@ -14,6 +16,9 @@ premise of an implication (`research/investigations/spec-redesign/LEAN-L2.md`,
 "The pieces of the proofs"). `lake exe theorems`
 says which are proved.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

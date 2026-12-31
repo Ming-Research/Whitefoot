@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.RootTypes.Roots
-import Whitefoot.StateProof.CallReads
+module
+
+public import Whitefoot.DescribeProof.RootTypes.Roots
+public import Whitefoot.StateProof.CallReads
 
 /-!
 # A binding's name gives back its position (part L8, #2124)
@@ -8,12 +10,15 @@ Two bindings of one name declared at different positions are different roots
 (`binder_position`): a position's text reads back as the position.
 -/
 
+@[expose] public section
+
+
 namespace Kernel.DescribeProof.Scope
 
 open _root_.Kernel.StateProof.CallReads (digits_sep digits_of digits_inj)
 
 /-- The text of a position after its first index. -/
-private def tail (l : List Nat) : List Char := l.flatMap fun r => ',' :: ' ' :: (toString r).toList
+def tail (l : List Nat) : List Char := l.flatMap fun r => ',' :: ' ' :: (toString r).toList
 
 private theorem fold_chars : ∀ (l : List Nat) (s : String),
     (l.foldl (fun l r => l ++ ", " ++ toString r) s).toList = s.toList ++ tail l

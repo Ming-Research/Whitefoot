@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Forms.Returning.ResumedReturn
-import Whitefoot.DescribeProof.Formed.Released
+module
+
+public import Whitefoot.DescribeProof.Forms.Returning.ResumedReturn
+public import Whitefoot.DescribeProof.Formed.Released
 
 /-!
 # Phase 1 of a returning statement (#2124)
@@ -8,6 +10,9 @@ A result list reaches phase 17 or another list position, never phase 1.
 For a single return, recover the expression from the incoming edge,
 including when a part move put the evaluation at phase 11.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.AfterReturn
+module
+
+public import Whitefoot.DescribeProof.AfterReturn
 
 /-!
 # The callee that returned before its caller arrives again (#2124)
@@ -10,6 +12,9 @@ top. So the callee's last row ran at the machine right before the arrival
 (`callee_ended`). `returned_at` and the comparisons of the slots take the
 `CalleeEnds` this gives.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

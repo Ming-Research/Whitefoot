@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.Forms.Returning.ListOrigin
-import Whitefoot.DescribeProof.Forms.Returning.Ordinary
-import Whitefoot.DescribeProof.Forms.Returning.Occupied
-import Whitefoot.DescribeProof.Forms.Returning.Stored
+module
+
+public import Whitefoot.DescribeProof.Forms.Returning.ListOrigin
+public import Whitefoot.DescribeProof.Forms.Returning.Ordinary
+public import Whitefoot.DescribeProof.Forms.Returning.Occupied
+public import Whitefoot.DescribeProof.Forms.Returning.Stored
 
 /-!
 # Returning multiple values in one row or from saved slots (#2124)
@@ -9,6 +11,9 @@ import Whitefoot.DescribeProof.Forms.Returning.Stored
 The field equations come from the original expressions. At phase 17 the
 row uses only the count of expressions, since earlier rows saved the values.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

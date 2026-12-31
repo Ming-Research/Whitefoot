@@ -1,9 +1,11 @@
-import Whitefoot.DescribeProof.Expressions.AtomShapes
-import Whitefoot.DescribeProof.Forms.ListArrival
-import Whitefoot.DescribeProof.Forms.Returning.Group
-import Whitefoot.DescribeProof.Forms.Returning.HeldLeave
-import Whitefoot.DescribeProof.Forms.Returning.ListRows
-import Whitefoot.DescribeProof.Forms.SecondStatement
+module
+
+public import Whitefoot.DescribeProof.Expressions.AtomShapes
+public import Whitefoot.DescribeProof.Forms.ListArrival
+public import Whitefoot.DescribeProof.Forms.Returning.Group
+public import Whitefoot.DescribeProof.Forms.Returning.HeldLeave
+public import Whitefoot.DescribeProof.Forms.Returning.ListRows
+public import Whitefoot.DescribeProof.Forms.SecondStatement
 
 /-!
 # Returning from the second row of a statement that moved a part (#2124)
@@ -14,6 +16,9 @@ held values, and the point's edges then let the held bindings leave
 activation, as one of the values the source wrote does, where no valid
 reference goes into a held binding after the row (`Here.second_return`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Forms.Returning.Several
-import Whitefoot.DescribeProof.Forms.Slots
+module
+
+public import Whitefoot.DescribeProof.Forms.Returning.Several
+public import Whitefoot.DescribeProof.Forms.Slots
 
 /-!
 # The return of a result list whose expressions had a row each (part L8, #2124)
@@ -10,6 +12,9 @@ expression has a row of its own, which leaves its value in a hidden slot
 (`does_takes`) and returns them, and the edges of its point make one value of
 theirs, as those of a list evaluated in one row do (`listed_takes`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

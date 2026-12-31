@@ -1,9 +1,11 @@
-import Whitefoot.DescribeProof.Forms.Returning.Quiet
-import Whitefoot.DescribeProof.Forms.RowEnd
-import Whitefoot.OwnProofs.ReleasedOwners
-import Whitefoot.OwnProofs.RowPart
-import Whitefoot.RelSubstitution
-import Whitefoot.StateProof.Header.Iterations
+module
+
+public import Whitefoot.DescribeProof.Forms.Returning.Quiet
+public import Whitefoot.DescribeProof.Forms.RowEnd
+public import Whitefoot.OwnProofs.ReleasedOwners
+public import Whitefoot.OwnProofs.RowPart
+public import Whitefoot.RelSubstitution
+public import Whitefoot.StateProof.Header.Iterations
 
 /-!
 # The releases of a return (part L8, #2124)
@@ -19,6 +21,9 @@ A row can release a slot of its own too, which the state has not as a root and
 no act names. No reference selects a place of it, so its release changes no
 reference's validity wherever it comes (`valid_between`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

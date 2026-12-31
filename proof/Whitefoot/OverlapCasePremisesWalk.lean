@@ -1,5 +1,14 @@
-import Whitefoot.OverlapCaseProof.PremisesPart0
-import Whitefoot.OverlapCaseProof.PremisesPart1
+module
+
+import all Init.Data.Repr
+import all Init.Data.ToString.Extra
+import all Init.Data.String.Defs
+import all Init.Data.String.TakeDrop
+import all Init.Data.String.Slice
+import all Init.Data.String.Pattern.String
+import all Init.Data.String.Pattern.Basic
+public import Whitefoot.OverlapCaseProof.PremisesPart0
+public import Whitefoot.OverlapCaseProof.PremisesPart1
 
 /-!
 # The walks of the first case of automatic overlap with every per-machine premise's form
@@ -19,6 +28,9 @@ the walks of `OverlapCaseWalk.lean` test the ends. No sequence of steps takes
 
 `OverlapCasePremises.lean` turns the two walks into the case's premises.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Forms.Returning.Stages
-import Whitefoot.DescribeProof.Forms.ListValues
+module
+
+public import Whitefoot.DescribeProof.Forms.Returning.Stages
+public import Whitefoot.DescribeProof.Forms.ListValues
 
 /-!
 # The call of a list item before and after its operands are held (#2124)
@@ -10,6 +12,9 @@ declared function exactly when the item does (`ValueRow.declared_same`). A
 stage whose value enters a function has an edge, so the declaration of that
 function is known (`called_declared`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof.ListStage
 

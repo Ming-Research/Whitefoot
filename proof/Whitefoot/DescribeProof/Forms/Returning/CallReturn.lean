@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.RootTypes.Rowed
-import Whitefoot.DescribeProof.Forms.Returning.Group
-import Whitefoot.DescribeProof.Forms.Returning.Single
-import Whitefoot.DescribeProof.Forms.Returning.Suffix
+module
+
+public import Whitefoot.DescribeProof.RootTypes.Rowed
+public import Whitefoot.DescribeProof.Forms.Returning.Group
+public import Whitefoot.DescribeProof.Forms.Returning.Single
+public import Whitefoot.DescribeProof.Forms.Returning.Suffix
 
 /-!
 # A call in a single return expression (#2124)
@@ -10,6 +12,9 @@ The statement reading used for the argument walk chooses the same rewritten
 tree as the return edge. An operation executed here has only the return
 control and the result writes left after its operands and computation.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

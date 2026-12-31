@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.ClauseReads.Begins
-import Whitefoot.DescribeProof.ClauseReads.OwedReads
-import Whitefoot.DescribeProof.Forms.Params
-import Whitefoot.DescribeProof.ClauseReads.PassedAtEnd
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.Begins
+public import Whitefoot.DescribeProof.ClauseReads.OwedReads
+public import Whitefoot.DescribeProof.Forms.Params
+public import Whitefoot.DescribeProof.ClauseReads.PassedAtEnd
 
 /-!
 # The references a function's postconditions read, where it returned (part L8)
@@ -22,6 +24,9 @@ the machine it began in (`entry_begins`).
 
 `returnedReferencesValid` is `ReturnedReferencesValid`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

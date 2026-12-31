@@ -1,9 +1,11 @@
-import Whitefoot.CopyNames
-import Whitefoot.DescribeProof.Expressions.HeldOrigins
-import Whitefoot.DescribeProof.Forms.Held
-import Whitefoot.DescribeProof.Forms.Points
-import Whitefoot.DescribeProof.Forms.Stores
-import Whitefoot.DescribeProof.Forms.Unreferred
+module
+
+public import Whitefoot.CopyNames
+public import Whitefoot.DescribeProof.Expressions.HeldOrigins
+public import Whitefoot.DescribeProof.Forms.Held
+public import Whitefoot.DescribeProof.Forms.Points
+public import Whitefoot.DescribeProof.Forms.Stores
+public import Whitefoot.DescribeProof.Forms.Unreferred
 
 /-!
 # A row that goes on by an edge (part L8, #2000)
@@ -21,6 +23,9 @@ and those releases leave (`RowLeaves`). The roots that leave can then be taken
 tests a value, whose row only chooses the point it goes on at. `AtRow` is what
 a form is read by, and `jump_takes` the form of a row that only goes on.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

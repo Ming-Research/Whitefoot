@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Forms.ListHolding
-import Whitefoot.DescribeProof.Forms.ListRows
-import Whitefoot.DescribeProof.Forms.Start
+module
+
+public import Whitefoot.DescribeProof.Forms.ListHolding
+public import Whitefoot.DescribeProof.Forms.ListRows
+public import Whitefoot.DescribeProof.Forms.Start
 
 /-!
 # The slots of a returned list while a call's arguments are read (#2124)
@@ -10,6 +12,9 @@ The reads consume no slot of the list (`arguments_kept`), and nothing after
 them writes (`Rests`). So the store at the call has the slots of the items
 before it as the row found them (`call_keeps`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof.ListStage
 

@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.RootTypes.Stmt
+module
+
+public import Whitefoot.DescribeProof.RootTypes.Stmt
 
 /-!
 # Where a call's result is taken (#2031)
@@ -8,6 +10,9 @@ own, where they take the call's result by the name phase 0 gives it. No other
 edge of their first row goes there (`stmtEdges_back`), so a state at that phase
 has the result (`Returned`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.RootTypes
 

@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.AttemptsRealized
-import Whitefoot.OwnProofs.ExitBinderSet
+module
+
+public import Whitefoot.OwnProofs.AttemptsRealized
+public import Whitefoot.OwnProofs.ExitBinderSet
 
 /-!
 # What a row leaves of a cell's word
@@ -9,6 +11,9 @@ finds a value there and leaves one that holds no handle (`Written.leaves`), so
 the object keeps a value and the store's handles stay what they were
 (`row_words`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace WordsKept

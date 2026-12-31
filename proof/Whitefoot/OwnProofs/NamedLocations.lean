@@ -1,6 +1,11 @@
-import Whitefoot.OwnProofs.NamedSelections
+module
+
+public import Whitefoot.OwnProofs.NamedSelections
 
 /-! # Static locations at the store before a member access -/
+
+@[expose] public section
+
 
 namespace Kernel.MemberSelections
 

@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Forms.Holes
-import Whitefoot.DescribeProof.Forms.Returning.AtReturn
-import Whitefoot.DescribeProof.Forms.Returning.Later
+module
+
+public import Whitefoot.DescribeProof.Forms.Holes
+public import Whitefoot.DescribeProof.Forms.Returning.AtReturn
+public import Whitefoot.DescribeProof.Forms.Returning.Later
 
 /-!
 # The last row after a join or release (part L8, #2124)
@@ -9,6 +11,9 @@ Every function declares a result [GRAM-2]. Its last row takes each result from
 its slot and gives them back. A failed read or consumption on this row cannot
 be an operation outside its domain.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

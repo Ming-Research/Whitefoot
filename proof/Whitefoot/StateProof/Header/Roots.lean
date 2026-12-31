@@ -1,6 +1,11 @@
-import Whitefoot.StateProof.Header.Physical
+module
+
+public import Whitefoot.StateProof.Header.Physical
 
 /-! # Root placement and the plain target of a summary (REF-1, STATE-5) -/
+
+@[expose] public section
+
 
 namespace Kernel.HeaderPaths
 open StateProof StateProof.HeaderSummary

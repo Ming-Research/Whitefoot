@@ -1,5 +1,7 @@
-import Whitefoot.TypeProof.RecursionReads
-import Whitefoot.TypeProof.Interfaces
+module
+
+public import Whitefoot.TypeProof.RecursionReads
+public import Whitefoot.TypeProof.Interfaces
 
 /-! # FN-6 on a module's restricted input (#1561)
 
@@ -11,6 +13,9 @@ holds is a template's, a declaration the input keeps, where each reader
 reads alike (`edgesOf_onto`, `calls_onto`, `header_onto`). The two
 judgments therefore give the same reports, in the same order, at the
 same sites and with the same payloads. -/
+
+@[expose] public section
+
 
 namespace Kernel
 

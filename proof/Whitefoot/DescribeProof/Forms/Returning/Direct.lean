@@ -1,9 +1,11 @@
-import Whitefoot.DescribeProof.Forms.Returning.WrittenSlots
-import Whitefoot.DescribeProof.Forms.Returning.Filled
-import Whitefoot.DescribeProof.Forms.Returning.Ends
-import Whitefoot.DescribeProof.Forms.Returning.Roots
-import Whitefoot.DescribeProof.Forms.Returning.Slots
-import Whitefoot.DescribeProof.Forms.Returning.Values
+module
+
+public import Whitefoot.DescribeProof.Forms.Returning.WrittenSlots
+public import Whitefoot.DescribeProof.Forms.Returning.Filled
+public import Whitefoot.DescribeProof.Forms.Returning.Ends
+public import Whitefoot.DescribeProof.Forms.Returning.Roots
+public import Whitefoot.DescribeProof.Forms.Returning.Slots
+public import Whitefoot.DescribeProof.Forms.Returning.Values
 
 /-!
 # A return once its values are known (part L8, #2124)
@@ -14,6 +16,9 @@ the values. The row goes to the completion of an atomic block, joins the calls
 the activation started, ends the function's scope or ends the activation, and
 an edge of the point does the same (`returning_does`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
