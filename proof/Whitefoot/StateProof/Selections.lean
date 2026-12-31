@@ -126,6 +126,11 @@ def storedParts (σ : StateSetting) (i : String → Option Int) (o : Observation
           (w.bind fun a => a.at? (if projected then [k] else σ.toRelSetting.slotPath ty k)) false
     | none => [absentPart base]
 
+/-- The mark of a selection that succeeded, with the number of its elements where
+that is what the path names. The number is no word of the store. -/
+def markPart (base : Path) (count : Option Nat) : ObservedPart :=
+  { absentPart base with number := count.map Int.ofNat, backed := count.isNone }
+
 /-- What a group lists of the element at one of its positions: an interval's
 is a subscript, any other selector's a slot. -/
 def selectedParts (σ : StateSetting) (i : String → Option Int) (o : ObservationPath) (base : Path)
@@ -509,20 +514,20 @@ theorem step_every (o : ObservationPath) (base : Path) (ty : σ.Ty) (w : Option 
     | rfl
     | (simp only [observePath]; rfl)
 
-theorem step_group (sel : SRowSelection) (o : ObservationPath) (base : Path) (ty : σ.Ty) (w : Option Owned)
-    (projected : Bool) :
-    observePath σ idx (.group sel :: o) base ty w projected =
+theorem step_group (sel : SRowSelection) (picks : List (RunPick (Option Int))) (o : ObservationPath) (base : Path)
+    (ty : σ.Ty) (w : Option Owned) (projected : Bool) :
+    observePath σ idx (.group sel picks :: o) base ty w projected =
       positionWords σ idx projected base ty w sel ++
-        (match positionsOf σ idx projected ty w sel with
+        (match (positionsOf σ idx projected ty w sel).bind (pickRun picks) with
           | none => [{ absentPart base with typed := false }]
-          | some ks => absentPart base :: ks.flatMap fun k => selectedParts σ idx o base ty w projected sel k) := by
+          | some ks => markPart base ks.2 :: ks.1.flatMap fun k => selectedParts σ idx o base ty w projected sel k) := by
   first
     | rfl
     | (cases sel <;> first
         | rfl
         | (simp only [observePath]; rfl)
         | (rw [observePath]
-           simp only [positionWords, positionsOf, selectedParts, storedParts, absentPart]
+           simp only [positionWords, positionsOf, selectedParts, storedParts, absentPart, markPart]
            rfl))
 
 end Steps

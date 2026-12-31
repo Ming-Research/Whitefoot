@@ -308,25 +308,133 @@ inductive SRowSelection where
   | segment (index : String)
   | window (part : String)
   | all
+  /-- The part `last` or `next` of a row, at a call that runs the function's
+  body: each slot the body can reach by it. -/
+  | reached (part : String)
   deriving DecidableEq, Repr
 
+/-- An effect path below its parameter: ordinary steps, a selection and the
+steps after it, and each selection after that with its own steps. -/
 structure RowRegion where
   path : SPath
   selection : SRowSelection := .whole
   suffix : SPath := []
+  rest : List (SRowSelection × SPath) := []
   deriving DecidableEq, Repr
 
 /-- Whether the row ends at a measure, not at contents. -/
 def RowRegion.measured (r : RowRegion) : Bool :=
   match r.selection with
   | .measure _ => true
-  | _ => false
+  | _ => r.rest.any fun x => match x.1 with
+    | .measure _ => true
+    | _ => false
+
+/-- The names a selection takes its positions from. -/
+def SRowSelection.positions : SRowSelection → List String
+  | .interval lo hi => [lo, hi]
+  | .page i | .segment i => [i]
+  | _ => []
 
 def RowRegion.positions (r : RowRegion) : List String :=
-  r.path.subscripts ++ (match r.selection with
-    | .interval lo hi => [lo, hi]
-    | .page i | .segment i => [i]
-    | _ => []) ++ r.suffix.subscripts
+  r.path.subscripts ++ r.selection.positions ++ r.suffix.subscripts ++
+    r.rest.flatMap fun x => x.1.positions ++ x.2.subscripts
+
+/-! ### What the steps of an effect path select, in order -/
+
+/-- A step of an effect path that is taken from an ordered run of elements
+[OP-13, REF-4]: the element at an offset of the run, the elements between two
+offsets of it, or their number. -/
+inductive RunPick (α : Type) where
+  | at (z : α)
+  | within (lo hi : α)
+  | count
+  deriving DecidableEq, Repr
+
+/-- Whether a selection gives an ordered run, whose own offsets the next
+subscript counts. `last` and `next` give one slot, and a call that runs a body
+each slot it can reach by them, which are places of the element type. -/
+def SRowSelection.ordered : SRowSelection → Bool
+  | .interval .. | .page _ | .segment _ | .all => true
+  | .window p => p != "last" && p != "next"
+  | _ => false
+
+/-- A step of an effect path by what it selects: an ordinary step from one
+place, a selection of a container's elements with the steps that are taken
+from the run it gives, or a measure. -/
+inductive RowStep where
+  | step (s : SStep)
+  | select (sel : SRowSelection) (picks : List (RunPick String))
+  | measure (name : String)
+  deriving DecidableEq, Repr
+
+/-- What the part of a window an entry of a function's row names selects at
+a call that runs the function's body. One `last` stands for every slot the
+body's successive removals reach, and one `next` for every slot its successive
+appends do [WIN-2, EFF-2], so the call can write any filled slot under the one
+and any free slot under the other. -/
+def reachedPart (p : String) : String :=
+  if p == "last" then "filled" else if p == "next" then "free" else p
+
+/-- The selection whose slots a selection takes, each of which the next step is
+taken from. -/
+def SRowSelection.slots : SRowSelection → SRowSelection
+  | .reached p => .window (reachedPart p)
+  | sel => sel
+
+/-- The steps of an effect path, read from one place, and, beside it, read
+from an ordered run: the steps the run itself takes, and those after them. -/
+def readRowSteps : List (Sum SStep SRowSelection) → List RowStep × List (RunPick String) × List RowStep
+  | [] => ([], [], [])
+  | .inl s :: t =>
+    let r := readRowSteps t
+    (.step s :: r.1, match s with
+      | .index i => ([.at i], r.1)
+      | _ => ([], .step s :: r.1))
+  | .inr sel :: t =>
+    let r := readRowSteps t
+    match sel with
+    | .whole => r
+    | .measure m => (.measure m :: r.1, if m == "len" then ([.count], r.1) else ([], .measure m :: r.1))
+    | .interval lo hi => (.select sel r.2.1 :: r.2.2, .within lo hi :: r.2.1, r.2.2)
+    | _ =>
+      let here := if sel.ordered then .select sel r.2.1 :: r.2.2 else .select sel [] :: r.1
+      (here, [], here)
+
+/-- The steps of a region after its first path, as written. -/
+def RowRegion.after (r : RowRegion) : List (Sum SStep SRowSelection) :=
+  .inr r.selection :: (r.suffix.map .inl ++ r.rest.flatMap fun x => .inr x.1 :: x.2.map .inl)
+
+/-- What the steps of a region after its first path select. -/
+def RowRegion.tail (r : RowRegion) : List RowStep := (readRowSteps r.after).1
+
+theorem readRowSteps_path (p : SPath) (t : List (Sum SStep SRowSelection)) :
+    (readRowSteps (p.map .inl ++ t)).1 = p.map .step ++ (readRowSteps t).1 := by
+  induction p with
+  | nil => rfl
+  | cons s p ih => exact congrArg (List.cons _) ih
+
+/-- A region with no selection goes on by its suffix alone. -/
+theorem RowRegion.tail_whole {r : RowRegion} (whole : r.selection = .whole) (rest : r.rest = []) :
+    r.tail = r.suffix.map .step := by
+  unfold RowRegion.tail RowRegion.after
+  rw [whole, rest]
+  show (readRowSteps (r.suffix.map .inl ++ [])).1 = _
+  rw [readRowSteps_path]
+  exact List.append_nil _
+
+/-- Whether the picks end at the number of the elements. -/
+def RunPick.counts {α : Type} (picks : List (RunPick α)) : Bool :=
+  picks.any fun
+    | .count => true
+    | _ => false
+
+/-- Whether a selection with its picks gives one element or each of several,
+from which the next step is taken, and not a run of them. -/
+def SRowSelection.single {α : Type} (sel : SRowSelection) (picks : List (RunPick α)) : Bool :=
+  !sel.ordered || picks.any fun
+    | .at _ => true
+    | _ => false
 
 /-- A place a step may change, below a root: the places at or below a path,
 or the one word that stores a measure of the window at the path [WIN-1]. The
@@ -362,12 +470,18 @@ slots of an interval, of a segment and of every row selector, a vacant slot's
 too, and those of a page, whose step overlaps every element index and range at
 its origin [OWN-7]. A measure's word overlaps no slot [WIN-2], so it is no part
 of that place. An entry that goes on below a measure names no place, for a
-measure has no parts. -/
+measure has no parts, and the number of elements of a run is no word of its
+own. -/
+def changedBelow : List RowStep → Option (SPath × Option String)
+  | [] => some ([], none)
+  | .step s :: t => (changedBelow t).map fun c => (s :: c.1, c.2)
+  | .measure m :: t => if t.isEmpty then some ([], some m) else none
+  | .select _ picks :: t =>
+    if RunPick.counts picks then none else (changedBelow t).map fun c => (.index "*" :: c.1, c.2)
+
+@[inherit_doc changedBelow]
 def RowRegion.changed (base : SPath) (r : RowRegion) : Option ChangedPlace :=
-  match r.selection with
-  | .whole => some { path := base ++ r.path ++ r.suffix }
-  | .measure m => if r.suffix.isEmpty then some { path := base ++ r.path, word := some m } else none
-  | _ => some { path := base ++ r.path ++ (SStep.index "*" :: r.suffix) }
+  (changedBelow r.tail).map fun c => { path := base ++ r.path ++ c.1, word := c.2 }
 
 /-- The activation retains the original reads, including their scopes.
 Only the comparison of footprints widens a variable position. -/

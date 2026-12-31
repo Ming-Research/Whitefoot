@@ -73,11 +73,17 @@ def SRowSelection.rowTokens : SRowSelection → Option (List String)
   | .page i => some [".", "pages", "[", i, "]"]
   | .segment i => some ["[", i, "]"]
   | .window p => some [".", p]
-  | .all => none
+  | .all | .reached _ => none
+
+/-- The tokens that write the steps of a region. -/
+def regionTokens : List DeclaredStep → Option (List String)
+  | [] => some []
+  | .inl s :: rest => (regionTokens rest).map (s.rowTokens ++ ·)
+  | .inr sel :: rest => sel.rowTokens.bind fun here => (regionTokens rest).map (here ++ ·)
 
 /-- The tokens that write a region after its parameter. -/
 def RowRegion.rowTokens (r : RowRegion) : Option (List String) :=
-  r.selection.rowTokens.map fun s => r.path.flatMap SStep.rowTokens ++ s ++ r.suffix.flatMap SStep.rowTokens
+  (regionTokens r.after).map fun s => r.path.flatMap SStep.rowTokens ++ s
 
 /-! ### A region as chapter 9 writes it -/
 
@@ -213,7 +219,7 @@ def SRowSelection.SelectsAt (σ : StateSetting) (t : σ.Ty) : SRowSelection → 
   | .window p => ∃ tc part, σ.rangeCells = some tc ∧ tc.window t = true ∧ σ.field t p = none ∧
       σ.hasMeasure t p = false ∧ windowPart? p = some part ∧
       ∀ idx, SlotsGiven σ tc t (.window p) idx fun _ n c => partOffsets part n c
-  | .all => False
+  | .all | .reached _ => False
 
 /-- Each subscript of a path from the type `t` selects an element, and so is
 taken from a type whose subscript selects no segment. -/
@@ -222,17 +228,29 @@ def SubscriptsElements (σ : StateSetting) : σ.Ty → SPath → Prop
   | t, s :: rest => (∀ i, s = .index i → ∀ tc, σ.rangeCells = some tc → tc.segmented t = false) ∧
       ∀ u, pathTy σ t [s] = some u → SubscriptsElements σ u rest
 
-/-- An entry's steps and its selection are the ones its tokens write at the
+/-- The steps of a region select what their tokens write at the types they are
+taken from. The steps a run takes count its own elements, whatever the type
+whose elements they are. -/
+def StepsSelect (σ : StateSetting) : σ.Ty → List RowStep → Prop
+  | _, [] => True
+  | t, .step s :: rest => SubscriptsElements σ t [s] ∧ ∀ u, pathTy σ t [s] = some u → StepsSelect σ u rest
+  | t, .measure m :: rest => (SRowSelection.measure m).SelectsAt σ t ∧ StepsSelect σ t rest
+  | t, .select sel _ :: rest => sel.SelectsAt σ t ∧ ∀ el, σ.element t = some el → StepsSelect σ el rest
+
+theorem stepsSelect_path {σ : StateSetting} : ∀ {p : SPath} {t : σ.Ty}, SubscriptsElements σ t p →
+    StepsSelect σ t (p.map .step)
+  | [], _, _ => trivial
+  | _ :: _, _, h => ⟨⟨h.1, fun _ _ => trivial⟩, fun u hu => stepsSelect_path (h.2 u hu)⟩
+
+/-- An entry's steps and its selections are the ones its tokens write at the
 types they are taken from, `t` being its parameter's referent's. -/
 def RowRegion.Selects (σ : StateSetting) (r : RowRegion) (t : σ.Ty) : Prop :=
-  SubscriptsElements σ t r.path ∧ ∀ base, pathTy σ t r.path = some base → r.selection.SelectsAt σ base ∧
-    match r.selection with
-    | .whole | .measure _ => SubscriptsElements σ base r.suffix
-    | _ => ∀ el, σ.element base = some el → SubscriptsElements σ el r.suffix
+  SubscriptsElements σ t r.path ∧ ∀ base, pathTy σ t r.path = some base → StepsSelect σ base r.tail
 
 /-- An entry that names a whole place below no subscript is read one way. -/
 theorem RowRegion.selects_plain {σ : StateSetting} {r : RowRegion} (whole : r.selection = .whole)
-    (path : r.path.subscripts = []) (suffix : r.suffix.subscripts = []) (t : σ.Ty) : r.Selects σ t := by
+    (path : r.path.subscripts = []) (suffix : r.suffix.subscripts = []) (rest : r.rest = []) (t : σ.Ty) :
+    r.Selects σ t := by
   have plain : ∀ (p : SPath) (t : σ.Ty), p.subscripts = [] → SubscriptsElements σ t p := by
     intro p
     induction p with
@@ -243,9 +261,9 @@ theorem RowRegion.selects_plain {σ : StateSetting} {r : RowRegion} (whole : r.s
       | field f => exact ⟨fun _ e => (nomatch e), fun u _ => ih u h⟩
       | payload v f => exact ⟨fun _ e => (nomatch e), fun u _ => ih u h⟩
       | index i => exact absurd h (by simp [SPath.subscripts])
-  obtain ⟨p, sel, s⟩ := r
-  cases whole
-  exact ⟨plain p t path, fun base _ => ⟨trivial, plain s base suffix⟩⟩
+  refine ⟨plain r.path t path, fun base _ => ?_⟩
+  rw [RowRegion.tail_whole whole rest]
+  exact stepsSelect_path (plain r.suffix base suffix)
 
 /-! ## The call graph -/
 

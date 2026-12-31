@@ -1371,8 +1371,12 @@ def SRowSelection.declared : SRowSelection → List DeclaredStep
   | .segment i => [.inl (.index i)]
   | sel => [.inr sel]
 
+def DeclaredStep.declared : DeclaredStep → List DeclaredStep
+  | .inl s => [.inl s]
+  | .inr sel => sel.declared
+
 def RowRegion.declared (r : RowRegion) : List DeclaredStep :=
-  r.path.map Sum.inl ++ r.selection.declared ++ r.suffix.map Sum.inl
+  r.path.map Sum.inl ++ r.after.flatMap DeclaredStep.declared
 
 def DeclaredStep.fixedOverlap : DeclaredStep → DeclaredStep → Bool
   | .inl (.payload x _), .inl (.payload y _) => x != y

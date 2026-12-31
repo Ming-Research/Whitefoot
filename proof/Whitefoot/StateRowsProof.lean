@@ -45,7 +45,7 @@ def readsRead (σ : StateSetting) (d : Tree) (x : String) : Bool :=
 
 /-- Whether an entry names a whole place below no subscript. -/
 def RowRegion.plain (r : RowRegion) : Bool :=
-  decide (r.selection = .whole) && r.path.subscripts.isEmpty && r.suffix.subscripts.isEmpty
+  decide (r.selection = .whole) && r.path.subscripts.isEmpty && r.suffix.subscripts.isEmpty && r.rest.isEmpty
 
 /-- Whether an entry of a row names a whole place of a reference parameter's
 referent. -/
@@ -158,6 +158,7 @@ theorem regionPlaced_spec {sig : EntrySig σ} {x : String} {r : RowRegion} (h : 
     ∃ p ∈ sig.params, p.1 = x ∧ p.2.2 = true ∧ ∃ t, σ.referent p.2.1 = some t ∧ r.typedAt σ t = true ∧
       r.Selects σ t := by
   obtain ⟨plain, h⟩ := Bool.and_eq_true_iff.mp h
+  obtain ⟨plain, rest⟩ := Bool.and_eq_true_iff.mp plain
   obtain ⟨plain, suffix⟩ := Bool.and_eq_true_iff.mp plain
   obtain ⟨whole, path⟩ := Bool.and_eq_true_iff.mp plain
   obtain ⟨p, hp, h⟩ := List.any_eq_true.mp h
@@ -168,7 +169,7 @@ theorem regionPlaced_spec {sig : EntrySig σ} {x : String} {r : RowRegion} (h : 
   | some t =>
     rw [ht] at h
     exact ⟨p, hp, eq_of_beq hx, hr, t, ht, h, RowRegion.selects_plain (of_decide_eq_true whole)
-      (List.isEmpty_iff.mp path) (List.isEmpty_iff.mp suffix) t⟩
+      (List.isEmpty_iff.mp path) (List.isEmpty_iff.mp suffix) (List.isEmpty_iff.mp rest) t⟩
 
 /-- A relation that goes down in a measure goes down over any number of
 steps. -/

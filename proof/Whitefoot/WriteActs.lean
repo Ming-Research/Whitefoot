@@ -174,29 +174,39 @@ def WriteActsListed {σ : StateSetting} {Ty : Type}
 
 /-! ## What a call writes -/
 
-/-- The steps chapter 9 has for an entry of a row. A segment is written as an
-element, and no path selects every element by a step. -/
-def RowRegion.code (r : RowRegion) : Option (List RStep) :=
-  let selected : Option (List RStep) := match r.selection with
-    | .whole => some []
-    | .measure m => some [.measure m]
-    | .interval lo hi => some [.range lo hi]
-    | .page i => some [.page i]
-    | .segment i => some [.index i]
-    | .window p => (windowPart? p).map fun w => [.part w]
-    | .all => none
-  selected.map fun steps => r.path.map SStep.code ++ steps ++ r.suffix.map SStep.code
+/-- The steps chapter 9 has for a selection. A segment is written as an element,
+a part the body reaches as the row names it, and no path selects every element by
+a step. -/
+def SRowSelection.code : SRowSelection → Option (List RStep)
+  | .whole => some []
+  | .measure m => some [.measure m]
+  | .interval lo hi => some [.range lo hi]
+  | .page i => some [.page i]
+  | .segment i => some [.index i]
+  | .window p | .reached p => (windowPart? p).map fun w => [.part w]
+  | .all => none
 
-/-- `StepR.duringCall` of a step of a path of the source. -/
-def RStep.duringCall : RStep → RStep
-  | .part w => .part w.duringCall
-  | s => s
+def stepsCode : List DeclaredStep → Option (List RStep)
+  | [] => some []
+  | .inl s :: rest => (stepsCode rest).map (s.code :: ·)
+  | .inr sel :: rest => sel.code.bind fun here => (stepsCode rest).map (here ++ ·)
+
+/-- The steps chapter 9 has for an entry of a row. -/
+def RowRegion.code (r : RowRegion) : Option (List RStep) :=
+  (stepsCode r.after).map (r.path.map SStep.code ++ ·)
+
+/-- `stepsDuringCall` of the steps of a path of the source: the part a path ends
+in as the call reaches it. A part with a step after it stays the one the path
+names, for there `last` and `filled` select different elements. -/
+def endDuringCall : List RStep → List RStep
+  | [] => []
+  | [.part w] => [.part w.duringCall]
+  | s :: rest => s :: endDuringCall rest
 
 /-- Whether each target under a reference parameter of each entry the call
 writes has its place among the paths `contributed`, rooted at that parameter,
-whichever way the state gives its steps. A part of a window is compared as the
-call reaches it: the state names the slots the callee's body can reach
-(`reachedPart`), and chapter 9 the one its row names. -/
+whichever way the state gives its steps. A contributed path that ends in the part
+of a window that takes in the entry's, as `filled` takes in `last`, lists it too. -/
 def CallInfo.writesListed {σ : StateSetting} (info : CallInfo σ) (st : State σ) (contributed : List CodePath) : Bool :=
   (callWrites σ info st.canon).all fun (ref, row) =>
     (st.targetsOf st.nodes.length ref).all fun t =>
@@ -204,8 +214,9 @@ def CallInfo.writesListed {σ : StateSetting} (info : CallInfo σ) (st : State �
       | none => true
       | some d => row.code.any fun steps => (st.targetSteps t []).all fun (known, whole) =>
           contributed.any fun p => p.root == .refParam d.parameter &&
-            ({ p with steps := p.steps.map RStep.duringCall } : CodePath).isAt
-              ((if whole then known ++ steps else known).map RStep.duringCall) whole
+            let named := if whole then known ++ steps else known
+            (p.isAt named whole ||
+              ({ p with steps := endDuringCall p.steps } : CodePath).isAt (endDuringCall named) whole)
 
 /-- The calls of a symbolic code: the point of each, the state the call is made
 in, after the acts before it, where the point has one, and what it is given. -/

@@ -47,41 +47,45 @@ structure CallInfo (σ : StateSetting) where
   ctx : PlaceCtx σ.toRelSetting := {}
   site : String
 
-/-- What the part of a window an entry of a function's row names stands for at
-a call that runs the function's body. One `last` stands for every slot the
-body's successive removals reach, and one `next` for every slot its successive
-appends do [WIN-2, EFF-2], so the call can write any filled slot under the one
-and any free slot under the other. OWN-7 gives the two the answers of `filled`
-and `free` beside an index, a range and a page. -/
-def reachedPart (p : String) : String :=
-  if p == "last" then "filled" else if p == "next" then "free" else p
+/-- A selection as a call that runs the function's body reaches it: `last` and
+`next` select each slot the body can reach by them (`reachedPart`), and a step
+after them is taken from each of these slots by itself. OWN-7 gives the two
+the answers of `filled` and `free` beside an index, a range and a page. -/
+def SRowSelection.atBody : SRowSelection → SRowSelection
+  | .window p => if p == "last" || p == "next" then .reached p else .window p
+  | sel => sel
 
-/-- An entry with the part its function's body can reach. -/
+/-- An entry with the parts its function's body can reach. -/
 def RowRegion.reached (r : RowRegion) : RowRegion :=
-  match r.selection with
-  | .window p => { r with selection := .window (reachedPart p) }
-  | _ => r
+  { r with selection := r.selection.atBody, rest := r.rest.map fun x => (x.1.atBody, x.2) }
+
+/-- A selection with its positions resolved. -/
+def SRowSelection.placed (pos : String → Option String) : SRowSelection → Option SRowSelection
+  | .interval lo hi => (pos lo).bind fun l => (pos hi).map (.interval l)
+  | .page i => (pos i).map .page
+  | .segment i => (pos i).map .segment
+  | sel => some sel
+
+/-- The steps of a path with their positions resolved. -/
+def SPath.placed (pos : String → Option String) (path : SPath) : Option SPath :=
+  path.mapM fun
+    | .index x => (pos x).map SStep.index
+    | s => some s
 
 /-- Resolve each position exactly once, in the caller before the call.
 A formal absent from the value arguments cannot identify a write. A window part
-of a body's row stands for the slots the body can reach (`reachedPart`). An
-operation table row takes or fills one slot, which its part names. -/
+of a body's row stands for the slots the body can reach (`RowRegion.reached`).
+An operation table row takes or fills one slot, which its part names. -/
 def CallInfo.actualWrite {σ : StateSetting} (info : CallInfo σ) (canon : String → String)
     (w : String × RowRegion) : Option (String × RowRegion) := do
   let r ← info.refs.lookup w.1
   let pos := fun x => (info.values.lookup x).map canon
-  let steps := fun (path : SPath) => path.mapM fun step => match step with
-    | .index x => (pos x).map SStep.index
-    | s => some s
-  let path ← steps w.2.path
-  let suffix ← steps w.2.suffix
-  let selection ← match w.2.selection with
-    | .interval lo hi => do pure (SRowSelection.interval (← pos lo) (← pos hi))
-    | .page i => (pos i).map SRowSelection.page
-    | .segment i => (pos i).map SRowSelection.segment
-    | .window p => some (.window (if (σ.rowOp info.callee).isSome then p else reachedPart p))
-    | s => some s
-  return (canon r, { path, selection, suffix })
+  let path ← w.2.path.placed pos
+  let suffix ← w.2.suffix.placed pos
+  let selection ← w.2.selection.placed pos
+  let rest ← w.2.rest.mapM fun x => (x.1.placed pos).bind fun s => (x.2.placed pos).map (s, ·)
+  let row : RowRegion := { path, selection, suffix, rest }
+  return (canon r, if (σ.rowOp info.callee).isSome then row else row.reached)
 
 -- spec CALL-6 cf24398f5de6bfe1
 /-- The call's writes: the entries its callee's row writes, with the actual
@@ -269,15 +273,20 @@ def CallInfo.clausesFormed {σ : StateSetting} (info : CallInfo σ) : Bool :=
         else (ctx.params.lookup x).bind σ.referent
       k != .postcondition || ty.any fun bt => carriedFormed σ ctx bt c
 
-/-- Follow the same type transitions as `RowRegion.region`. A group
-selects elements before the suffix. A measure ends the path. -/
+/-- The type transitions of the steps a region is observed by. A selection takes
+elements of a container, and a step goes on from one element, or from each of
+several, and not from a run of them, which has neither fields nor parts
+[EFF-1]. A measure ends the path. -/
+def stepsTypedAt (σ : StateSetting) : σ.Ty → List RowStep → Bool
+  | _, [] => true
+  | ty, .step s :: rest => (pathTy σ ty [s]).any fun u => stepsTypedAt σ u rest
+  | ty, .measure m :: rest => rest.isEmpty && σ.hasMeasure ty m
+  | ty, .select sel picks :: rest =>
+    (σ.element ty).any fun el => if sel.single picks then stepsTypedAt σ el rest else rest.isEmpty
+
+/-- Follow the same type transitions as `RowRegion.region`. -/
 def RowRegion.typedAt (σ : StateSetting) (row : RowRegion) (ty : σ.Ty) : Bool :=
-  (pathTy σ ty row.path).any fun base =>
-    match row.selection with
-    | .whole => (pathTy σ base row.suffix).isSome
-    | .measure m => row.suffix.isEmpty && σ.hasMeasure base m
-    | .all | .interval .. | .window .. | .page .. | .segment .. =>
-      (σ.element base).any fun el => (pathTy σ el row.suffix).isSome
+  (pathTy σ ty row.path).any fun base => stepsTypedAt σ base row.tail
 
 /-- The arguments and generated names of a call: each value and
 reference it passes stands for a value of the state, its result is new to

@@ -242,18 +242,19 @@ theorem observe_every_range (i : String → Option Int) (o : ObservationPath) (b
           observePath σ i (.index (Int.ofNat j) :: o) base ty (some a) true :=
   step_every i o base ty (some a) true
 
-/-- What a selection of offsets observes. -/
+/-- What a selection of offsets observes, with the number of them where the path
+names that. -/
 def offsetsPart (σ : StateSetting) (i : String → Option Int) (o : ObservationPath) (base : Path) (ty : σ.Ty)
-    (a : Owned) (projected : Bool) : Option (List Nat) → List ObservedPart
+    (a : Owned) (projected : Bool) : Option (List Nat × Option Nat) → List ObservedPart
   | none => [{ absentPart base with typed := false }]
-  | some offsets => absentPart base :: offsets.flatMap fun j =>
+  | some offsets => markPart base offsets.2 :: offsets.1.flatMap fun j =>
       observePath σ i (.index (Int.ofNat j) :: o) base ty (some a) projected
 
 /-- What a selection of slots observes. -/
 def slotsPart (σ : StateSetting) (i : String → Option Int) (o : ObservationPath) (base : Path) (ty : σ.Ty)
-    (a : Owned) : Option (List Nat) → List ObservedPart
+    (a : Owned) : Option (List Nat × Option Nat) → List ObservedPart
   | none => [{ absentPart base with typed := false }]
-  | some ks => absentPart base :: ks.flatMap (storedParts σ i o base ty (some a) false)
+  | some ks => markPart base ks.2 :: ks.1.flatMap (storedParts σ i o base ty (some a) false)
 
 theorem positionsOf_slots {sel : SRowSelection} (hs : ∀ lo hi, sel ≠ .interval lo hi) (i : String → Option Int)
     (projected : Bool) (ty : σ.Ty) (a : Owned) :
@@ -292,43 +293,44 @@ theorem stored_projected (i : String → Option Int) (o : ObservationPath) (base
     · have h1 : ¬ (0 ≤ Int.ofNat j ∧ (Int.ofNat j).toNat < a.partCount) := fun h => hc h.2
       simp only [ite_eq_right hc, ite_eq_right h1]
 
-theorem observe_interval (i : String → Option Int) (lo hi : String) (o : ObservationPath) (base : Path) (ty : σ.Ty)
-    (a : Owned) (projected : Bool) :
-    observePath σ i (.group (.interval lo hi) :: o) base ty (some a) projected =
-      offsetsPart σ i o base ty a projected (intervalOffsets i lo hi) := by
+theorem observe_interval (i : String → Option Int) (lo hi : String) (picks : List (RunPick (Option Int)))
+    (o : ObservationPath) (base : Path) (ty : σ.Ty) (a : Owned) (projected : Bool) :
+    observePath σ i (.group (.interval lo hi) picks :: o) base ty (some a) projected =
+      offsetsPart σ i o base ty a projected ((intervalOffsets i lo hi).bind (pickRun picks)) := by
   rw [step_group, show positionsOf σ i projected ty (some a) (.interval lo hi) = intervalOffsets i lo hi from rfl]
-  cases intervalOffsets i lo hi <;> rfl
+  cases (intervalOffsets i lo hi).bind (pickRun picks) <;> rfl
 
-theorem observe_group (i : String → Option Int) (sel : SRowSelection) (o : ObservationPath) (base : Path) (ty : σ.Ty)
-    (a : Owned) (hs : ∀ lo hi, sel ≠ .interval lo hi) :
-    observePath σ i (.group sel :: o) base ty (some a) false =
-      layoutWords σ false base ty (some a) (.group i sel) ++ slotsPart σ i o base ty a (σ.rowSlots ty a sel i) := by
+theorem observe_group (i : String → Option Int) (sel : SRowSelection) (picks : List (RunPick (Option Int)))
+    (o : ObservationPath) (base : Path) (ty : σ.Ty) (a : Owned) (hs : ∀ lo hi, sel ≠ .interval lo hi) :
+    observePath σ i (.group sel picks :: o) base ty (some a) false =
+      layoutWords σ false base ty (some a) (.group i sel) ++
+        slotsPart σ i o base ty a ((σ.rowSlots ty a sel i).bind (pickRun picks)) := by
   rw [step_group, positionWords_slots hs,
     show positionsOf σ i false ty (some a) sel = σ.rowSlots ty a sel i from positionsOf_slots hs i false ty a]
   congr 1
-  cases σ.rowSlots ty a sel i with
+  cases (σ.rowSlots ty a sel i).bind (pickRun picks) with
   | none => rfl
   | some ks =>
-    exact congrArg (fun F => absentPart base :: List.flatMap F ks)
+    exact congrArg (fun F => markPart base ks.2 :: List.flatMap F ks.1)
       (funext fun k => selectedParts_slots hs i o base ty (some a) false k)
 
-theorem observe_group_range (i : String → Option Int) (sel : SRowSelection) (o : ObservationPath) (base : Path)
-    (ty : σ.Ty) (a : Owned) (hs : ∀ lo hi, sel ≠ .interval lo hi) :
-    observePath σ i (.group sel :: o) base ty (some a) true =
-      offsetsPart σ i o base ty a true (σ.rowSlots (σ.projectionTy ty) a sel i) := by
+theorem observe_group_range (i : String → Option Int) (sel : SRowSelection) (picks : List (RunPick (Option Int)))
+    (o : ObservationPath) (base : Path) (ty : σ.Ty) (a : Owned) (hs : ∀ lo hi, sel ≠ .interval lo hi) :
+    observePath σ i (.group sel picks :: o) base ty (some a) true =
+      offsetsPart σ i o base ty a true ((σ.rowSlots (σ.projectionTy ty) a sel i).bind (pickRun picks)) := by
   rw [step_group, positionWords_slots hs,
     show positionsOf σ i true ty (some a) sel = σ.rowSlots (σ.projectionTy ty) a sel i from
       positionsOf_slots hs i true ty a,
     show layoutWords σ true base ty (some a) (.group i sel) = [] from rfl, List.nil_append]
-  cases σ.rowSlots (σ.projectionTy ty) a sel i with
+  cases (σ.rowSlots (σ.projectionTy ty) a sel i).bind (pickRun picks) with
   | none => rfl
   | some ks =>
-    exact congrArg (fun F => absentPart base :: List.flatMap F ks) (funext fun k =>
+    exact congrArg (fun F => markPart base ks.2 :: List.flatMap F ks.1) (funext fun k =>
       (selectedParts_slots hs i o base ty (some a) true k).trans (stored_projected i o base ty a k))
 
-theorem observe_group_none (i : String → Option Int) (sel : SRowSelection) (o : ObservationPath) (base : Path)
-    (ty : σ.Ty) :
-    observePath σ i (.group sel :: o) base ty none false = [{ absentPart base with typed := false }] := by
+theorem observe_group_none (i : String → Option Int) (sel : SRowSelection) (picks : List (RunPick (Option Int)))
+    (o : ObservationPath) (base : Path) (ty : σ.Ty) :
+    observePath σ i (.group sel picks :: o) base ty none false = [{ absentPart base with typed := false }] := by
   rw [step_group]
   cases sel <;> rfl
 
@@ -457,7 +459,7 @@ theorem observe_prefix (i : String → Option Int) : ∀ (o : ObservationPath) (
           · exact habs x (by rw [h]; rfl)
           · obtain ⟨j, _, hj⟩ := List.mem_flatMap.1 h
             exact hindex _ a x hj
-    | group sel =>
+    | group sel picks =>
       cases w with
       | none =>
         rw [observe_group_none, List.mem_singleton] at hx
@@ -467,7 +469,7 @@ theorem observe_prefix (i : String → Option Int) : ∀ (o : ObservationPath) (
         · obtain ⟨lo, hi, rfl⟩ := hs
           rw [observe_interval] at hx
           exact hoff a _ x hx
-        · rw [observe_group i sel o base ty a fun lo hi h => hs ⟨lo, hi, h⟩] at hx
+        · rw [observe_group i sel picks o base ty a fun lo hi h => hs ⟨lo, hi, h⟩] at hx
           rcases List.mem_append.1 hx with h | h
           · exact hwords a _ x h
           · exact hslots a _ x h
@@ -532,15 +534,16 @@ theorem observe_terminal (i : String → Option Int) : ∀ (o : ObservationPath)
         · exact (hno _ rfl h).elim
         · obtain ⟨j, _, hj⟩ := List.mem_flatMap.1 h
           exact hindex _ a hj
-    have hslots : ∀ a sel', x ∈ slotsPart σ i o base ty a (σ.rowSlots ty a sel' i) →
+    have hslots : ∀ a sel' picks, x ∈ slotsPart σ i o base ty a ((σ.rowSlots ty a sel' i).bind (pickRun picks)) →
         ∃ r, r ≠ [] ∧ x.path = base ++ r ∧ Reach σ (some a) ty r ∧ x.value = (some a).bind fun a => a.at? r := by
-      intro a sel' hy
-      cases hks : σ.rowSlots ty a sel' i with
+      intro a sel' picks hy
+      cases hp : (σ.rowSlots ty a sel' i).bind (pickRun picks) with
       | none =>
-        rw [hks] at hy
+        rw [hp] at hy
         exact (hno _ rfl (List.mem_singleton.1 hy)).elim
       | some l =>
-        rw [hks] at hy
+        obtain ⟨ks, hks, among⟩ := picked_from hp
+        rw [hp] at hy
         rcases List.mem_cons.1 hy with h | h
         · exact (hno _ rfl h).elim
         · obtain ⟨k, hkl, hk⟩ := List.mem_flatMap.1 h
@@ -552,7 +555,7 @@ theorem observe_terminal (i : String → Option Int) : ∀ (o : ObservationPath)
             rw [stored_whole i o base ty el a k he] at hk
             rcases List.mem_cons.1 hk with h | h
             · exact (hno _ rfl h).elim
-            · exact hbelow a _ el (.slot he hks hkl) h
+            · exact hbelow a _ el (.slot he hks (among k hkl)) h
     cases s with
     | missing =>
       rw [observe_missing, List.mem_singleton] at hx
@@ -617,7 +620,7 @@ theorem observe_terminal (i : String → Option Int) : ∀ (o : ObservationPath)
           · exact (hno _ rfl h).elim
           · obtain ⟨j, _, hj⟩ := List.mem_flatMap.1 h
             exact hindex _ a hj
-    | group sel =>
+    | group sel picks =>
       cases w with
       | none =>
         rw [observe_group_none, List.mem_singleton] at hx
@@ -627,10 +630,10 @@ theorem observe_terminal (i : String → Option Int) : ∀ (o : ObservationPath)
         · obtain ⟨lo, hi, rfl⟩ := hs
           rw [observe_interval] at hx
           exact hoff a _ hx
-        · rw [observe_group i sel o base ty a fun lo hi h => hs ⟨lo, hi, h⟩] at hx
+        · rw [observe_group i sel picks o base ty a fun lo hi h => hs ⟨lo, hi, h⟩] at hx
           rcases List.mem_append.1 hx with h | h
           · exact (hno x (layoutWords_marks base ty a _ x h).2 rfl).elim
-          · exact hslots a sel h
+          · exact hslots a sel picks h
 
 /-! ## One value on the way to the written part -/
 
@@ -836,7 +839,7 @@ theorem Both.flat (laws : StateLaws σ) (B : Both σ ty t el a b a' b') (i : Str
     exact flat_transfer Ba Bb (fun j j' hj => B.index laws i o base _ _ hj) l l' h
 
 theorem Both.offsets (laws : StateLaws σ) (B : Both σ ty t el a b a' b') (i : String → Option Int)
-    (o : ObservationPath) (base : Path) (l l' : Option (List Nat))
+    (o : ObservationPath) (base : Path) (l l' : Option (List Nat × Option Nat))
     (h : offsetsPart σ i o base ty a false l = offsetsPart σ i o base ty b false l') :
     offsetsPart σ i o base ty a' false l = offsetsPart σ i o base ty b' false l' := by
   cases l with
@@ -847,7 +850,10 @@ theorem Both.offsets (laws : StateLaws σ) (B : Both σ ty t el a b a' b') (i : 
   | some l =>
     cases l' with
     | none => exact nomatch congrArg ObservedPart.typed (List.cons.inj h).1
-    | some l' => exact congrArg (List.cons _) (B.flat laws i o base l l' (List.cons.inj h).2)
+    | some l' =>
+      show markPart base l.2 :: _ = markPart base l'.2 :: _
+      rw [show markPart base l.2 = markPart base l'.2 from (List.cons.inj h).1]
+      exact congrArg (List.cons _) (B.flat laws i o base l.1 l'.1 (List.cons.inj h).2)
 
 theorem Both.stored (laws : StateLaws σ) (B : Both σ ty t el a b a' b') (i : String → Option Int)
     (o : ObservationPath) (base : Path) (j j' : Nat)
@@ -875,10 +881,12 @@ theorem Both.slots (laws : StateLaws σ) (B : Both σ ty t el a b a' b') (i : St
     cases l' with
     | none => exact nomatch congrArg ObservedPart.typed (List.cons.inj h).1
     | some l' =>
-      have h1 : l.flatMap (storedParts σ i o base ty (some a) false) =
-          l'.flatMap (storedParts σ i o base ty (some b) false) := (List.cons.inj h).2
-      refine congrArg (List.cons _) (?_ : l.flatMap (storedParts σ i o base ty (some a') false) =
-        l'.flatMap (storedParts σ i o base ty (some b') false))
+      have h1 : l.1.flatMap (storedParts σ i o base ty (some a) false) =
+          l'.1.flatMap (storedParts σ i o base ty (some b) false) := (List.cons.inj h).2
+      show markPart base l.2 :: _ = markPart base l'.2 :: _
+      rw [show markPart base l.2 = markPart base l'.2 from (List.cons.inj h).1]
+      refine congrArg (List.cons _) (?_ : l.1.flatMap (storedParts σ i o base ty (some a') false) =
+        l'.1.flatMap (storedParts σ i o base ty (some b') false))
       cases he : σ.element ty with
       | none =>
         have hc : ∀ w : Owned, storedParts σ i o base ty (some w) false = fun _ => [absentPart base] :=
@@ -889,10 +897,10 @@ theorem Both.slots (laws : StateLaws σ) (B : Both σ ty t el a b a' b') (i : St
       | some e =>
         obtain ⟨_, _, _, Ba⟩ := stored_blocks i o base he a
         obtain ⟨_, _, _, Bb⟩ := stored_blocks i o base he b
-        exact flat_transfer Ba Bb (fun j j' hj => B.stored laws i o base j j' hj) l l' h1
+        exact flat_transfer Ba Bb (fun j j' hj => B.stored laws i o base j j' hj) l.1 l'.1 h1
 
 theorem slotsPart_head (i : String → Option Int) (o : ObservationPath) (base : Path) (ty : σ.Ty) (a : Owned)
-    (l : Option (List Nat)) :
+    (l : Option (List Nat × Option Nat)) :
     ∃ m R, slotsPart σ i o base ty a l = m :: R ∧ m.descriptor = false := by
   cases l with
   | none => exact ⟨_, _, rfl, rfl⟩
@@ -996,21 +1004,21 @@ theorem Both.observe (laws : StateLaws σ) (B : Both σ ty t el a b a' b')
       have e1 : σ.measurePath ty a "len" = σ.measurePath ty a' "len" ∧ σ.measure ty "len" a = σ.measure ty "len" a' := l1.2
       have e2 : σ.measurePath ty b "len" = σ.measurePath ty b' "len" ∧ σ.measure ty "len" b = σ.measure ty "len" b' := l2.2
       rw [w1, w2, ← e1.2, ← e2.2, h1, h2, B.flat laws i o base _ _ h3]
-    | group sel =>
+    | group sel picks =>
       by_cases hs : ∃ lo hi, sel = .interval lo hi
       · obtain ⟨lo, hi, rfl⟩ := hs
         rw [observe_interval, observe_interval] at h ⊢
         exact B.offsets laws i o base _ _ h
       · have hs' : ∀ lo hi, sel ≠ .interval lo hi := fun lo hi h => hs ⟨lo, hi, h⟩
-        rw [observe_group i sel o base ty _ hs', observe_group i sel o base ty _ hs'] at h ⊢
-        obtain ⟨m, R, hm, hd⟩ := slotsPart_head i o base ty a (σ.rowSlots ty a sel i)
-        obtain ⟨m', R', hm', hd'⟩ := slotsPart_head i o base ty b (σ.rowSlots ty b sel i)
+        rw [observe_group i sel picks o base ty _ hs', observe_group i sel picks o base ty _ hs'] at h ⊢
+        obtain ⟨m, R, hm, hd⟩ := slotsPart_head i o base ty a ((σ.rowSlots ty a sel i).bind (pickRun picks))
+        obtain ⟨m', R', hm', hd'⟩ := slotsPart_head i o base ty b ((σ.rowSlots ty b sel i).bind (pickRun picks))
         have h0 := h
         rw [hm, hm'] at h0
         obtain ⟨h1, h2, h3⟩ := words_eq (fun x hx => (layoutWords_marks base ty a _ x hx).1)
           (fun x hx => (layoutWords_marks base ty b _ x hx).1) hd hd' h0
-        have h4 : slotsPart σ i o base ty a (σ.rowSlots ty a sel i) =
-            slotsPart σ i o base ty b (σ.rowSlots ty b sel i) := by rw [hm, hm', h2, h3]
+        have h4 : slotsPart σ i o base ty a ((σ.rowSlots ty a sel i).bind (pickRun picks)) =
+            slotsPart σ i o base ty b ((σ.rowSlots ty b sel i).bind (pickRun picks)) := by rw [hm, hm', h2, h3]
         obtain ⟨w1, w2, l1, l2⟩ := B.lookups laws h1
         have e1 : σ.rowSlots ty a sel i = σ.rowSlots ty a' sel i := group_slots l1
         have e2 : σ.rowSlots ty b sel i = σ.rowSlots ty b' sel i := group_slots l2
@@ -1187,13 +1195,13 @@ theorem observe_range_set (laws : StateLaws σ) {ty e : σ.Ty} (he : σ.element 
     obtain ⟨_, _, _, Ba⟩ := range_blocks i o base he a
     obtain ⟨_, _, _, Bb⟩ := range_blocks i o base he b
     exact flat_transfer Ba Bb (fun j j' hj => hat o _ _ hj) l l' hl
-  have hoff : ∀ (o : ObservationPath) (l : Option (List Nat)),
+  have hoff : ∀ (o : ObservationPath) (l : Option (List Nat × Option Nat)),
       offsetsPart σ i o base ty a true l = offsetsPart σ i o base ty b true l →
       offsetsPart σ i o base ty a' true l = offsetsPart σ i o base ty b' true l := by
     intro o l hl
     cases l with
     | none => rfl
-    | some l => exact congrArg (List.cons _) (hflat o l l (List.cons.inj hl).2)
+    | some l => exact congrArg (List.cons _) (hflat o l.1 l.1 (List.cons.inj hl).2)
   obtain ⟨hfield, hpay⟩ := range_steps laws he
   cases o with
   | nil =>
@@ -1243,13 +1251,13 @@ theorem observe_range_set (laws : StateLaws σ) {ty e : σ.Ty} (he : σ.element 
       rw [observe_every_range, observe_every_range] at h ⊢
       have h1 := hflat o _ _ (List.cons.inj h).2
       rw [S.count, S'.count, h1, hc]
-    | group sel =>
+    | group sel picks =>
       by_cases hs : ∃ lo hi, sel = .interval lo hi
       · obtain ⟨lo, hi, rfl⟩ := hs
         rw [observe_interval, observe_interval] at h ⊢
         exact hoff o _ h
       · have hs' : ∀ lo hi, sel ≠ .interval lo hi := fun lo hi h => hs ⟨lo, hi, h⟩
-        rw [observe_group_range i sel o base ty _ hs', observe_group_range i sel o base ty _ hs'] at h ⊢
+        rw [observe_group_range i sel picks o base ty _ hs', observe_group_range i sel picks o base ty _ hs'] at h ⊢
         rw [← laws.projection_row_slots ty e a b sel i he hc] at h
         rw [laws.projection_row_slots ty e a' a sel i he S.count,
           laws.projection_row_slots ty e b' a sel i he (S'.count.trans hc.symm)]
@@ -1331,12 +1339,12 @@ theorem range_terminal (laws : StateLaws σ) (i : String → Option Int) {ty e :
       · exact (hno _ rfl h).elim
       · obtain ⟨j, _, hj⟩ := List.mem_flatMap.1 h
         exact hindex o _ ho hj
-    | group sel =>
+    | group sel picks =>
       by_cases hs : ∃ lo hi, sel = .interval lo hi
       · obtain ⟨lo, hi, rfl⟩ := hs
         rw [observe_interval] at hx
         exact hoff _ hx
-      · rw [observe_group_range i sel o [] ty a fun lo hi h => hs ⟨lo, hi, h⟩] at hx
+      · rw [observe_group_range i sel picks o [] ty a fun lo hi h => hs ⟨lo, hi, h⟩] at hx
         exact hoff _ hx
 
 end Writes

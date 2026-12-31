@@ -1077,21 +1077,63 @@ inductive ObservationStep where
   | payload (variant field : String)
   | index (z : Int)
   | every
-  | group (selector : SRowSelection)
+  | group (selector : SRowSelection) (picks : List (RunPick (Option Int)))
   | measure (name : String)
   | missing
 
 abbrev ObservationPath := List ObservationStep
 
+def SStep.observed (eval : Term → Option Int) : SStep → ObservationStep
+  | .field f => .field f
+  | .payload v f => .payload v f
+  | .index x => ((eval (.name x)).map ObservationStep.index).getD .missing
+
+def RunPick.map {α β : Type} (f : α → β) : RunPick α → RunPick β
+  | .at x => .at (f x)
+  | .within lo hi => .within (f lo) (f hi)
+  | .count => .count
+
+def RowStep.observed (eval : Term → Option Int) : RowStep → ObservationStep
+  | .step s => s.observed eval
+  | .select sel picks => .group sel.slots (picks.map (RunPick.map fun x => eval (.name x)))
+  | .measure m => .measure m
+
 def RowRegion.region (eval : Term → Option Int) (r : RowRegion) : ObservationPath :=
-  let steps := fun (path : SPath) => path.map fun s => match s with
-    | .field f => ObservationStep.field f
-    | .payload v f => .payload v f
-    | .index x => ((eval (.name x)).map ObservationStep.index).getD .missing
-  steps r.path ++ (match r.selection with
-    | .whole => []
-    | .measure m => [.measure m]
-    | sel => [.group sel]) ++ steps r.suffix
+  r.path.map (SStep.observed eval) ++ r.tail.map (RowStep.observed eval)
+
+/-- The elements the steps of a run of elements select, by the offsets the run
+has: these elements, in order, or their number. None where a position has no
+value. An offset past the run selects nothing. -/
+def pickRun : List (RunPick (Option Int)) → List Nat → Option (List Nat × Option Nat)
+  | [], ks => some (ks, none)
+  | .at (some z) :: rest, ks => pickRun rest (if 0 ≤ z then ks[z.toNat]?.toList else [])
+  | .within (some lo) (some hi) :: rest, ks =>
+    if 0 ≤ lo ∧ 0 ≤ hi then pickRun rest ((ks.drop lo.toNat).take (hi - lo).toNat) else none
+  | .count :: _, ks => some ([], some ks.length)
+  | _, _ => none
+
+/-- The elements picked are among those of the run. -/
+theorem pickRun_mem : ∀ {picks : List (RunPick (Option Int))} {ks out : List Nat} {n : Option Nat},
+    pickRun picks ks = some (out, n) → ∀ k ∈ out, k ∈ ks
+  | [], _, _, _, h, k, hk => by
+    cases h
+    exact hk
+  | .at none :: _, _, _, _, h, _, _ => nomatch h
+  | .at (some z) :: rest, ks, _, _, h, k, hk => by
+    have h1 := pickRun_mem (picks := rest) h k hk
+    split at h1
+    · exact List.mem_of_getElem? (Option.mem_toList.mp h1)
+    · cases h1
+  | .within none _ :: _, _, _, _, h, _, _ => nomatch h
+  | .within (some _) none :: _, _, _, _, h, _, _ => nomatch h
+  | .within (some lo) (some hi) :: rest, ks, _, _, h, k, hk => by
+    unfold pickRun at h
+    split at h
+    · exact List.mem_of_mem_drop (List.mem_of_mem_take (pickRun_mem (picks := rest) h k hk))
+    · cases h
+  | .count :: _, _, _, _, h, k, hk => by
+    cases h
+    cases hk
 
 /-- A terminal content or measure, or the support of a selection.
 Support records success and the layout or tag used at that step.
@@ -1273,18 +1315,25 @@ def observePath (σ : StateSetting) (idx : String → Option Int) :
         if projected then some (Int.ofNat a.partCount) else σ.measure ty "len" a
       dependencies (.measure "len") ++ ({ absent with number := count } ::
         (List.range (count.getD 0).toNat).flatMap fun i => atIndex (Int.ofNat i))
-    | .group sel =>
-      let positions := w.bind fun a => match sel with
+    | .group sel picks =>
+      let positions := (w.bind fun a => match sel with
         | .interval lo hi => intervalOffsets idx lo hi
-        | _ => σ.rowSlots (if projected then σ.projectionTy ty else ty) a sel idx
+        | _ => σ.rowSlots (if projected then σ.projectionTy ty else ty) a sel idx).bind (pickRun picks)
       let deps := match sel with
         | .interval .. => []
         | _ => dependencies (.group idx sel)
       deps ++ (match positions with
       | none => [{ absent with typed := false }]
-      | some positions => absent :: positions.flatMap fun i => match sel with
+      | some (positions, count) =>
+        { absent with number := count.map Int.ofNat, backed := count.isNone } :: positions.flatMap fun i => match sel with
         | .interval .. => atIndex (Int.ofNat i)
         | _ => atStored i)
+
+/-- What a path picks of a selection, it picks among its elements. -/
+theorem picked_from {picks : List (RunPick (Option Int))} {l : Option (List Nat)} {out : List Nat × Option Nat}
+    (h : l.bind (pickRun picks) = some out) : ∃ ks, l = some ks ∧ ∀ k ∈ out.1, k ∈ ks := by
+  obtain ⟨ks, hks, hp⟩ := Option.bind_eq_some_iff.mp h
+  exact ⟨ks, hks, pickRun_mem (n := out.2) hp⟩
 
 /-- Resolve the logical slot before appending its physical suffix.
 A range's own length and offset bounds depend only on its capture. -/
@@ -2320,10 +2369,11 @@ def rowPlace (st : State σ) (src : RangeSource) (row : RowRegion) :
   | none, some ⟨_, .val (.ref [t]), _⟩ =>
     if t.projection.isSome || t.root != src.root then none
     else match t.capture, row.selection with
-      | .plain, .whole => some (t.path ++ row.path ++ row.suffix, none, [])
-      | .plain, .interval lo hi => some (t.path ++ row.path, some (lo, hi), row.suffix)
+      | .plain, .whole => if row.rest.isEmpty then some (t.path ++ row.path ++ row.suffix, none, []) else none
+      | .plain, .interval lo hi =>
+        if row.suffix.isEmpty && row.rest.isEmpty then some (t.path ++ row.path, some (lo, hi), []) else none
       | .interval _ lo hi none, .whole =>
-        if row.path.isEmpty && row.suffix.isEmpty then some (t.path, some (lo, hi), []) else none
+        if row.path.isEmpty && row.suffix.isEmpty && row.rest.isEmpty then some (t.path, some (lo, hi), []) else none
       | _, _ => none
   | _, _ => none
 
