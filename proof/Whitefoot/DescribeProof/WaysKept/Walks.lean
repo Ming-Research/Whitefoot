@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.HeldReferences.Targets
 import Whitefoot.DescribeProof.ReferencesSelect.WalksKept
 import Whitefoot.OwnProofs.Overlap
 
@@ -250,6 +251,14 @@ theorem selected_same_from {s t : Store} {idx : String → Option Int} {ty : σ.
             exact under _ _ _ (.range b es ks i rest z el q' hz (of_guard_some hu) he at_) found
           | inr _ => cases found
 
+theorem selected_same {s t : Store} {idx : String → Option Int} {ty : σ.Ty} {h : Held} {path : SPath} {q : Place}
+    (found : selectedPlace σ s idx ty h path = some q)
+    (same : ∀ (p : Place) (el tp : σ.Ty) (tail : SPath) (w : Owned) (r : Path), ownedAt s p = some w →
+      walkPath σ idx w el tail = some (r, tp) → q = p.below r → tail ≠ [] →
+        ∃ w', ownedAt t p = some w' ∧ walkPath σ idx w' el tail = some (r, tp)) :
+    selectedPlace σ t idx ty h path = some q := by
+  exact selected_same_from found fun p el tp tail w r _ => same p el tp tail w r
+
 /-! ## The target a held reference has in two stores -/
 
 /-- The place is at or above one the reference refers to, or at or above the place its
@@ -288,17 +297,29 @@ theorem selected_under {s : Store} {idx : String → Option Int} {ty : σ.Ty} {g
     · cases found
   · cases found
 
+/-- The walk of a range ends at or above the base, even if no
+element of the range is held. -/
+def AboveAnchor (h : Held) (q : Place) : Prop :=
+  ∃ x ∈ DescribeProof.HeldReferences.anchors h, q.covers x = true
+
+theorem AboveAnchor.along {h : Held} {q : Place} (over : AboveAnchor h q) : LiesAlong h q := by
+  obtain ⟨x, hx, above⟩ := over
+  cases h with
+  | owned => cases hx
+  | ref => exact .inl ⟨x, hx, above⟩
+  | range b es ks =>
+    obtain rfl := List.mem_singleton.mp hx
+    exact .inr ⟨b, es, ks, rfl, above⟩
+
 /-- A target a held reference has in a store it has in another where each path to a
 place at or above those it refers to selects that place too, and where such a place
-that holds a value holds one there. The length of a selection of a map's entries
-(`RefTarget.entriesLength`) is apart: its target also reads the map's table of numbers. -/
+that holds a value holds one there. -/
 theorem target_moves_from {st : State σ} {v : SValuation} {s t : Store} {r : RefTarget} {h : Held} {ty : σ.Ty}
     (selected : ∀ (ty' : σ.Ty) (g : Held) (path : SPath) (q : Place),
-      SelectionSource st v r ty' g path → selectedPlace σ s (contentIndex (evalAll σ v st)) ty' g path = some q → LiesAlong h q →
+      SelectionSource st v r ty' g path → selectedPlace σ s (contentIndex (evalAll σ v st)) ty' g path = some q → AboveAnchor h q →
         selectedPlace σ t (contentIndex (evalAll σ v st)) ty' g path = some q)
-    (owned : ∀ b : Place, LiesAlong h b → (ownedAt s b).isSome = true → (ownedAt t b).isSome = true)
-    (ordinary : r.entriesLength = false)
-    (at_ : targetAt σ st v s r h ty = true) : targetAt σ st v t r h ty = true := by
+    (owned : ∀ b : Place, AboveAnchor h b → (ownedAt s b).isSome = true → (ownedAt t b).isSome = true)
+    (noLength : r.entriesLength = false) (at_ : targetAt σ st v s r h ty = true) : targetAt σ st v t r h ty = true := by
   cases hp : v.place r.root with
   | none => simp [targetAt, hp] at at_
   | some p =>
@@ -323,18 +344,18 @@ theorem target_moves_from {st : State σ} {v : SValuation} {s t : Store} {r : Re
     decide es.Nodup && (σ.element ty).isSome && (known S).any (r.capture.leadsTo · b) &&
       ((r.path.isEmpty && (st.projectionOf r.root).isSome) || (ownedAt S b).isSome) &&
       es.all fun q => b.covers q && versioned q
-  have knows : ∀ q0, known s = some q0 → LiesAlong h q0 → known t = some q0 := by
+  have knows : ∀ q0, known s = some q0 → AboveAnchor h q0 → known t = some q0 := by
     intro q0 eq reach
     simp only [known] at eq ⊢
     split at eq
     · next c => rw [ite_eq_left c]; exact eq
     · next c => rw [ite_eq_right c]; exact selected _ _ _ _ origin eq reach
-  have any : ∀ f : Place → Bool, (known s).any f = true → (∀ q0, f q0 = true → LiesAlong h q0) →
+  have any : ∀ f : Place → Bool, (known s).any f = true → (∀ q0, f q0 = true → AboveAnchor h q0) →
       (known t).any f = true := by
     intro f holds reach
     obtain ⟨q0, eq, here⟩ := (Option.any_eq_true _ _).1 holds
     exact (Option.any_eq_true _ _).2 ⟨q0, knows q0 eq (reach q0 here), here⟩
-  have runs : ∀ (b : Place) (es : List Place) (ty : σ.Ty), (∀ q0 : Place, q0.covers b = true → LiesAlong h q0) →
+  have runs : ∀ (b : Place) (es : List Place) (ty : σ.Ty), (∀ q0 : Place, q0.covers b = true → AboveAnchor h q0) →
       runAt s b es ty = true → runAt t b es ty = true := by
     intro b es ty reach holds
     simp only [runAt, Bool.and_eq_true] at holds ⊢
@@ -350,10 +371,10 @@ theorem target_moves_from {st : State σ} {v : SValuation} {s t : Store} {r : Re
       intro S
       simp [targetAt, hp, hr, hv, hty, hb, runAt, known, versioned]
     rw [eq, Bool.and_eq_true] at at_ ⊢
-    exact ⟨at_.1, runs _ _ _ (fun q0 cover => .inr ⟨b, es, ks, rfl, cover⟩) at_.2⟩
+    exact ⟨at_.1, runs _ _ _ (fun q0 cover => ⟨b.toPlace, List.mem_cons_self, cover⟩) at_.2⟩
   | ref q ks =>
-    have reach : ∀ q0 : Place, q0.covers q = true → LiesAlong (.ref q ks) q0 :=
-      fun q0 cover => .inl ⟨q, List.mem_singleton.2 rfl, cover⟩
+    have reach : ∀ q0 : Place, q0.covers q = true → AboveAnchor (.ref q ks) q0 :=
+      fun q0 cover => ⟨q, List.mem_singleton.2 rfl, cover⟩
     by_cases plain : r.capture = .plain
     · have eq : ∀ S, targetAt σ st v S r (.ref q ks) ty = ((pathTy σ baseTy r.path).any (σ.sameTy ty) &&
           selectedPlace σ S (contentIndex (evalAll σ v st)) baseTy parent r.path == some q) := by
@@ -366,7 +387,7 @@ theorem target_moves_from {st : State σ} {v : SValuation} {s t : Store} {r : Re
       have eq : ∀ S, targetAt σ st v S r (.ref q ks) ty =
           (!r.capture.isRun && (known S).any (·.covers q) && versioned q) := by
         intro S
-        simp [targetAt, hp, hr, hv, hty, hb, plain, saved, ordinary, known, versioned]
+        simp [targetAt, hp, hr, hv, hty, hb, plain, saved, noLength, known, versioned]
       rw [eq, Bool.and_eq_true, Bool.and_eq_true] at at_ ⊢
       exact ⟨⟨at_.1.1, any _ at_.1.2 reach⟩, at_.2⟩
     | false =>
@@ -381,13 +402,13 @@ theorem target_moves_from {st : State σ} {v : SValuation} {s t : Store} {r : Re
         | none => simp [targetAt, hp, hr, hv, hty, hb, taken, hs, hg, Capture.isSaved] at at_
         | some g =>
         cases g with
-        | owned _ => simp [targetAt, hp, hr, hv, hty, hb, taken, hs, hg, ordinary, Capture.isSaved] at at_
+        | owned _ => simp [targetAt, hp, hr, hv, hty, hb, taken, hs, hg, noLength, Capture.isSaved] at at_
         | ref p' ks' =>
           have eq : ∀ S, targetAt σ st v S r (.ref q ks) ty = ((pathTy σ sourceTy below).any (σ.sameTy ty) &&
               selectedPlace σ S (contentIndex (evalAll σ v st)) sourceTy (.ref p' ks') below == some q &&
               ((known S).any (·.covers p') && versioned p')) := by
             intro S
-            simp [targetAt, hp, hr, hv, hty, hb, taken, hs, hg, ordinary, Capture.isSaved, known, versioned]
+            simp [targetAt, hp, hr, hv, hty, hb, taken, hs, hg, noLength, Capture.isSaved, known, versioned]
           rw [eq, Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true, beq_iff_eq] at at_ ⊢
           obtain ⟨⟨h1, h2⟩, h3, h4⟩ := at_
           obtain ⟨z, mem, cover⟩ := selected_under h2
@@ -400,7 +421,7 @@ theorem target_moves_from {st : State σ} {v : SValuation} {s t : Store} {r : Re
               selectedPlace σ S (contentIndex (evalAll σ v st)) sourceTy (.range b es ks') below == some q &&
               (runAt S b.toPlace es sourceTy && b.toPlace != q)) := by
             intro S
-            simp [targetAt, hp, hr, hv, hty, hb, taken, hs, hg, ordinary, Capture.isSaved, runAt, known, versioned]
+            simp [targetAt, hp, hr, hv, hty, hb, taken, hs, hg, noLength, Capture.isSaved, runAt, known, versioned]
           rw [eq, Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true, beq_iff_eq] at at_ ⊢
           obtain ⟨⟨h1, h2⟩, h3, h4⟩ := at_
           obtain ⟨z, mem, cover⟩ := selected_under h2
@@ -413,6 +434,124 @@ theorem target_moves_from {st : State σ} {v : SValuation} {s t : Store} {r : Re
           exact ⟨⟨h1, selected _ _ _ _ (.element source below sourceTy _ taken hs hg) h2
             (reach q (ov_covers_refl q))⟩,
             runs _ _ _ (fun q0 above => reach q0 (ov_covers_trans above (ov_covers_trans inside cover))) h3, h4⟩
+      | _ => simp [targetAt, hp, hr, hv, hty, hb, taken, Capture.isSaved] at at_
+
+theorem target_moves {st : State σ} {v : SValuation} {s t : Store} {r : RefTarget} {h : Held} {ty : σ.Ty}
+    (selected : ∀ (ty' : σ.Ty) (g : Held) (path : SPath) (q : Place),
+      selectedPlace σ s (contentIndex (evalAll σ v st)) ty' g path = some q → LiesAlong h q →
+        selectedPlace σ t (contentIndex (evalAll σ v st)) ty' g path = some q)
+    (owned : ∀ b : Place, LiesAlong h b → (ownedAt s b).isSome = true → (ownedAt t b).isSome = true)
+    (noLength : r.entriesLength = false) (at_ : targetAt σ st v s r h ty = true) : targetAt σ st v t r h ty = true := by
+  exact target_moves_from (fun baseTy parent path q _ found above =>
+    selected baseTy parent path q found above.along) (fun b above => owned b above.along) noLength at_
+
+/-- Whether a target is what a reference holds asks one thing of the type and another of
+the store: a target of one type that is so in a second store with some type is so there
+with its own. -/
+theorem target_retyped {st : State σ} {v : SValuation} {s t : Store} {r : RefTarget} {h : Held} {ty ty' : σ.Ty}
+    (at_ : targetAt σ st v s r h ty = true) (now : targetAt σ st v t r h ty' = true) :
+    targetAt σ st v t r h ty = true := by
+  cases hp : v.place r.root with
+  | none => simp [targetAt, hp] at at_
+  | some p =>
+  cases hr : st.rootVer r.root with
+  | none => simp [targetAt, hp, hr] at at_
+  | some ver =>
+  cases hv : st.isVer ver with
+  | false => simp [targetAt, hp, hr, hv] at at_
+  | true =>
+  cases hty : st.tyOf ver with
+  | none => simp [targetAt, hp, hr, hv, hty] at at_
+  | some baseTy =>
+  cases hb : parentIn (evalAll σ v st) (st.projectionOf r.root) p with
+  | none => simp [targetAt, hp, hr, hv, hty, hb] at at_
+  | some parent =>
+  let known : Store → Option Place := fun S =>
+    if r.path.isEmpty then some p else selectedPlace σ S (contentIndex (evalAll σ v st)) baseTy parent r.path
+  let versioned : Place → Bool := fun q =>
+    ((st.rangeSource r.root "").versionPath (some p) (some parent) q).isSome
+  let runAt : Store → Place → List Place → σ.Ty → Bool := fun S b es ty =>
+    decide es.Nodup && (σ.element ty).isSome && (known S).any (r.capture.leadsTo · b) &&
+      ((r.path.isEmpty && (st.projectionOf r.root).isSome) || (ownedAt S b).isSome) &&
+      es.all fun q => b.covers q && versioned q
+  cases h with
+  | owned _ => simp [targetAt, hp, hr, hv, hty, hb] at at_
+  | range b es ks =>
+    have eq : ∀ S u, targetAt σ st v S r (.range b es ks) u = (r.capture.isRun && runAt S b.toPlace es u) := by
+      intro S u
+      simp [targetAt, hp, hr, hv, hty, hb, runAt, known, versioned]
+    rw [eq, Bool.and_eq_true] at at_ now ⊢
+    refine ⟨now.1, ?_⟩
+    obtain ⟨_, was⟩ := at_
+    obtain ⟨_, here⟩ := now
+    simp only [runAt, Bool.and_eq_true] at was here ⊢
+    exact ⟨⟨⟨⟨here.1.1.1.1, was.1.1.1.2⟩, here.1.1.2⟩, here.1.2⟩, here.2⟩
+  | ref q ks =>
+    by_cases plain : r.capture = .plain
+    · have eq : ∀ S u, targetAt σ st v S r (.ref q ks) u = ((pathTy σ baseTy r.path).any (σ.sameTy u) &&
+          selectedPlace σ S (contentIndex (evalAll σ v st)) baseTy parent r.path == some q) := by
+        intro S u
+        simp [targetAt, hp, hr, hv, hty, hb, plain]
+      rw [eq, Bool.and_eq_true] at at_ now ⊢
+      exact ⟨at_.1, now.2⟩
+    cases noLength : r.entriesLength with
+    | true =>
+      cases saved : r.capture.isSaved with
+      | true =>
+        simp [targetAt, hp, hr, hv, hty, hb, plain, saved, noLength] at at_ now ⊢
+        exact ⟨⟨now.1.1, at_.1.2⟩, now.2⟩
+      | false =>
+        cases taken : r.capture with
+        | plain => exact absurd taken plain
+        | saved _ => rw [taken] at saved; cases saved
+        | element source below =>
+          cases hs : (st.tyOf source).bind σ.referent with
+          | none => simp [targetAt, hp, hr, hv, hty, hb, taken, hs, Capture.isSaved] at at_
+          | some sourceTy =>
+          cases hg : contentIn (evalAll σ v st) source with
+          | none => simp [targetAt, hp, hr, hv, hty, hb, taken, hs, hg, Capture.isSaved] at at_
+          | some g =>
+            simp [targetAt, hp, hr, hv, hty, hb, taken, hs, hg, noLength, Capture.isSaved] at at_ now ⊢
+            exact ⟨⟨now.1.1, at_.1.2⟩, now.2⟩
+        | _ => simp [targetAt, hp, hr, hv, hty, hb, taken, Capture.isSaved] at at_
+    | false =>
+    cases saved : r.capture.isSaved with
+    | true =>
+      have eq : ∀ S u, targetAt σ st v S r (.ref q ks) u =
+          (!r.capture.isRun && (known S).any (·.covers q) && versioned q) := by
+        intro S u
+        simp [targetAt, hp, hr, hv, hty, hb, plain, saved, noLength, known, versioned]
+      rw [eq] at now ⊢
+      exact now
+    | false =>
+      cases taken : r.capture with
+      | plain => exact absurd taken plain
+      | saved _ => rw [taken] at saved; cases saved
+      | element source below =>
+        cases hs : (st.tyOf source).bind σ.referent with
+        | none => simp [targetAt, hp, hr, hv, hty, hb, taken, hs, Capture.isSaved] at at_
+        | some sourceTy =>
+        cases hg : contentIn (evalAll σ v st) source with
+        | none => simp [targetAt, hp, hr, hv, hty, hb, taken, hs, hg, Capture.isSaved] at at_
+        | some g =>
+        cases g with
+        | owned _ => simp [targetAt, hp, hr, hv, hty, hb, taken, hs, hg, noLength, Capture.isSaved] at at_
+        | ref p' ks' =>
+          have eq : ∀ S u, targetAt σ st v S r (.ref q ks) u = ((pathTy σ sourceTy below).any (σ.sameTy u) &&
+              selectedPlace σ S (contentIndex (evalAll σ v st)) sourceTy (.ref p' ks') below == some q &&
+              ((known S).any (·.covers p') && versioned p')) := by
+            intro S u
+            simp [targetAt, hp, hr, hv, hty, hb, taken, hs, hg, noLength, Capture.isSaved, known, versioned]
+          rw [eq, Bool.and_eq_true, Bool.and_eq_true] at at_ now ⊢
+          exact ⟨⟨at_.1.1, now.1.2⟩, now.2⟩
+        | range b es ks' =>
+          have eq : ∀ S u, targetAt σ st v S r (.ref q ks) u = ((pathTy σ sourceTy below).any (σ.sameTy u) &&
+              selectedPlace σ S (contentIndex (evalAll σ v st)) sourceTy (.range b es ks') below == some q &&
+              (runAt S b.toPlace es sourceTy && b.toPlace != q)) := by
+            intro S u
+            simp [targetAt, hp, hr, hv, hty, hb, taken, hs, hg, noLength, Capture.isSaved, runAt, known, versioned]
+          rw [eq, Bool.and_eq_true, Bool.and_eq_true] at at_ now ⊢
+          exact ⟨⟨at_.1.1, now.1.2⟩, now.2⟩
       | _ => simp [targetAt, hp, hr, hv, hty, hb, taken, Capture.isSaved] at at_
 
 end WaysKept

@@ -151,6 +151,25 @@ theorem reading_key {pt : SourcePt} {tree : Tree} {rd : ActReads σ} {fuel : Nat
           rfl
         · cases listed
 
+theorem reading_storage {pt : SourcePt} {tree : Tree} {rd : ActReads σ} {fuel : Nat} {q : SPos}
+    {written : Tree → Tree} (listed : (tree, rd, fuel, q, written) ∈ rowReads prm sp source fn pt) :
+    rd.storage = prm.storage source := by
+  unfold rowReads at listed
+  split at listed
+  · cases listed
+  · dsimp only at listed
+    rcases List.mem_cons.1 listed with is | listed
+    · cases is
+      rfl
+    · rcases List.mem_append.1 listed with listed | listed
+      · obtain ⟨mv, _, is⟩ := List.mem_map.1 listed
+        cases is
+        rfl
+      · split at listed
+        · cases List.mem_singleton.1 listed
+          rfl
+        · cases listed
+
 end Tokens
 
 /-! ## The place of a `move` -/
