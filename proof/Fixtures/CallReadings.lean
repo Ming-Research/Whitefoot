@@ -78,7 +78,7 @@ def unmet {σ : StateSetting} {T K : Type} [TypeSys T] [ContractReads K] [Decida
     (tyOf : T → σ.Ty) (b : Boundary T K) : List String :=
   (if b.params.map (·.name) = (readFn d).params then [] else ["params"]) ++
   (if ∀ p ∈ b.params, (p.mode != .owned) = (readFn d).refParams.contains p.name ∧
-      (p.mode == .rangeRef) = (writtenRanges d).any (·.1 == p.name) then [] else ["modes"]) ++
+      p.overRun σ tyOf = (writtenRanges d).any (·.1 == p.name) then [] else ["modes"]) ++
   (if ∀ p ∈ b.params, ∀ q ∈ sig.params, q.1 = p.name →
       (if q.2.2 then σ.referent q.2.1 else some q.2.1) = some (tyOf p.type) then [] else ["types"]) ++
   (if b.rowEntries .reads = writtenEffects d "reads" then [] else ["reads"]) ++

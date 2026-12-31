@@ -132,7 +132,7 @@ private theorem written_element {σ : StateSetting} {sig : EntrySig σ}
   simpa [refers] using valid.2
 
 /-- The range bit in the state and in the chapter 9 parameter comes from
-the same declaration. Chapter 7 records the referent type in either case. -/
+the same declaration. A reference to selected entries has it in the state alone. Chapter 7 records the referent type in either case. -/
 theorem passed_parameter (h : StaticPremises w permits src env start received)
     {i : Nat} {b : Body R.BodyTy} (body : (R.bodies src)[i]? = some b)
     (distinct : b.boundNames.Nodup)
@@ -144,14 +144,15 @@ theorem passed_parameter (h : StaticPremises w permits src env start received)
     (refers : (R.setting src).referent ty = some rty) :
     ∃ boundary p, boundaryOf (R.functions src) g.name = some boundary ∧ p ∈ boundary.params ∧
       p.name = x ∧ (x, p.type, BindMode.ref) ∈ b.params ∧ R.ownType src rty = some p.type ∧
-      (sig.ranges.lookup x).isSome = (p.mode == .rangeRef) ∧
+      (sig.ranges.lookup x).isSome =
+        (p.mode == .rangeRef || p.mode == .ref && ((R.setting src).entryElement rty).isSome) ∧
       ((sig.ranges.lookup x).isSome = true → ((R.setting src).element rty).isSome = true) ∧
       parameterRunMatches ((R.setting src).element rty).isSome ((R.setting src).entryElement rty).isSome
         (sig.ranges.lookup x) (w.types.runs i x) = true := by
   letI := R.bodyTypes src
   obtain ⟨boundary, of_name, params, _⟩ := ViewsProof.body_view h.ownership.views.agree body
   have of_g : boundaryOf (R.functions src) g.name = some boundary := by rw [name]; exact of_name
-  obtain ⟨_, reading⟩ := h.callsRead
+  obtain ⟨tyOf, reading⟩ := h.callsRead
   obtain ⟨_, same, agree, _⟩ := stateCallsAgree h.reads reading mem of_g
   cases Option.some.inj (same.symm.trans entry)
   rw [← entered.params] at param
@@ -188,7 +189,8 @@ theorem passed_parameter (h : StaticPremises w permits src env start received)
   obtain ⟨d, hd, prod, decl⟩ := h.reads.functions g mem
   subst g
   have written := (reading.boundary d hd prod _ entry boundary of_g).modes p hp
-  rw [lookup_range, h.reads.rows.ranges d hd prod _ entry, ← pname]
+  have type : (R.setting src).referent u = some (tyOf p.type) := agree.types _ inSig p hp pname.symm
+  rw [lookup_range, h.reads.rows.ranges d hd prod _ entry, ← pname, Option.some.inj (refers.symm.trans type)]
   exact written.2.symm
 
 end Kernel.DescribeProof.EntryRows

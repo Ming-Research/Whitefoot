@@ -203,6 +203,13 @@ def writtenSig (d : Tree) (sig : EntrySig σ) : EntrySig σ :=
 def samePaths (ps qs : List (List String)) : Bool :=
   ps.all qs.contains && qs.all ps.contains
 
+/-- Whether a state takes the parameter `p` for a reference to a run: one of
+TYPE-8's range kinds, or a reference to the entries of a map that a key set
+selects, a referent like any other in chapter 9, whose elements a state reaches
+by their numbers [REF-4, PRE-1]. -/
+def BoundaryParam.overRun (σ : StateSetting) (tyOf : T → σ.Ty) (p : BoundaryParam T) : Bool :=
+  p.mode == .rangeRef || p.mode == .ref && (σ.entryElement (tyOf p.type)).isSome
+
 /-- One function's boundary in chapter 9's view is what its declaration `d`
 writes, `sig` being the signature by which the symbolic code enters it, whose
 parameters' types and contract are the source's (`TypesRead.signatures`,
@@ -210,7 +217,8 @@ parameters' types and contract are the source's (`TypesRead.signatures`,
 setting's.
 
 - `params`, `modes`, `types`: the parameters are the declaration's, each by
-  value, a reference or a reference to a run as it is written [FN-1, REF-4],
+  value, a reference or a reference to a run (`BoundaryParam.overRun`) as it is
+  written [FN-1, REF-4],
   and of its type, a reference's its referent's.
 - `reads`, `writes`: the row's entries of each category are those written, in
   order [EFF-1].
@@ -229,7 +237,7 @@ setting's.
 structure BoundaryRead [TypeSys T] [ContractReads K] (d : Tree) (sig : EntrySig σ) (tyOf : T → σ.Ty) (b : Boundary T K) : Prop where
   params : b.params.map (·.name) = (readFn d).params
   modes : ∀ p ∈ b.params, (p.mode != .owned) = (readFn d).refParams.contains p.name ∧
-    (p.mode == .rangeRef) = (writtenRanges d).any (·.1 == p.name)
+    p.overRun σ tyOf = (writtenRanges d).any (·.1 == p.name)
   types : ∀ p ∈ b.params, ∀ q ∈ sig.params, q.1 = p.name →
     (if q.2.2 then σ.referent q.2.1 else some q.2.1) = some (tyOf p.type)
   reads : b.rowEntries .reads = writtenEffects d "reads"
@@ -243,7 +251,7 @@ instance [TypeSys T] [ContractReads K] [DecidableEq σ.Ty] (d : Tree) (sig : Ent
   decidable_of_iff
     ((b.params.map (·.name) = (readFn d).params) ∧
       (∀ p ∈ b.params, (p.mode != .owned) = (readFn d).refParams.contains p.name ∧
-        (p.mode == .rangeRef) = (writtenRanges d).any (·.1 == p.name)) ∧
+        p.overRun σ tyOf = (writtenRanges d).any (·.1 == p.name)) ∧
       (∀ p ∈ b.params, ∀ q ∈ sig.params, q.1 = p.name →
         (if q.2.2 then σ.referent q.2.1 else some q.2.1) = some (tyOf p.type)) ∧
       (b.rowEntries .reads = writtenEffects d "reads") ∧ (b.rowEntries .writes = writtenEffects d "writes") ∧
