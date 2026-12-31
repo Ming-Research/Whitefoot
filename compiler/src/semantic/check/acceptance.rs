@@ -1,4 +1,4 @@
-//! Acceptance of one analyzed function (`design/compiler/acceptance-records.md`):
+//! Acceptance of one analyzed function (`design/decisions/compiler/checker/acceptance-records.md`):
 //! every obligation record answered and discharged.
 //!
 //! The rule of an undischarged record was fixed where the checker formed it,

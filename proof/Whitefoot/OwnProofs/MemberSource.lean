@@ -127,6 +127,19 @@ theorem Ordered.passed_last (h : Ordered R sizes last) : Passed R sizes last las
 theorem Ordered.untaken (h : Ordered R sizes last) {u : Machine P} (p : Passed R sizes last u) : NoneTaken u :=
   h.limit.before p.reach p.finish
 
+/-- Under the current member row classification, an empty member return cannot create. -/
+theorem Ordered.creation_node (h : Ordered R sizes last) {u : Machine P} {s : StrandId} {st : Strand P}
+    {f : Frame P} {rest : List (Frame P)} {store : Store} {es : List RowEvent} {kind : ObjKind}
+    {w : Owned → List ObjId} {x : Owned} {d : Place} {q : P}
+    (p : Passed R sizes last u) (running : RunningFrame R.code R.env u s st f) (frames : st.frames = f :: rest)
+    (row : execRow st.reach (Code.rowAt R.code f.point f.act) u.store [] = .ok store es (.create kind w x d q)) :
+    ∃ pos, R.nodeOf f.point = some pos := by
+  rcases h.rows u p.reach p.finish (h.untaken p) s st f rest running frames with
+    ⟨_, _, _, _, _, at_, _⟩ | ⟨_, _, _, ends⟩
+  · exact ⟨_, at_⟩
+  · rw [(MemberControl.handover ends).1] at row
+    cases row
+
 theorem Ordered.stood (h : Ordered R sizes last) {u : Machine P} (p : Passed R sizes last u) :
     Stood R.nodeOf R.prog u :=
   InOrder.stood h.entry h.rows h.points p.reach p.finish (h.untaken p)

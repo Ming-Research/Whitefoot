@@ -108,7 +108,6 @@ sub parse_corpus_part {
 # per-test times of full runs when the parts drift apart.
 my @heavy = (
     ['driver::tests::decided_conditions::no_condition_the_checker_decides_is_contradicted_by_a_run', 58629],
-    ['driver::tests::doc_edit_differential::every_doc_text_gets_the_verdict_a_fresh_build_gives', 24132],
     ['semantic::tests::kernel_derive::probes::a_chain_of_joins_that_move_by_a_joined_part_grows_at_most_five_fold_when_it_doubles', 23506],
     ['driver::tests::doc_edit_differential::a_walk_of_doc_and_code_edits_agrees_with_fresh_builds_and_reuses_over_docs_alone', 22120],
     ['semantic::tests::place_sets::every_decision_on_the_graph_is_that_of_the_listed_places', 13447],
@@ -116,7 +115,6 @@ my @heavy = (
     ['semantic::tests::kernel_permission::a_certificate_reads_the_branches_each_iteration_takes', 11000],
     ['semantic::kernel::derive::tests::a_bound_over_more_than_4096_atoms_is_computed', 10436],
     ['semantic::kernel::derive::tests::reference::the_decision_is_the_one_the_specification_s_sentences_give', 10252],
-    ['backend::tests::ranges::blocked_compute_matches_independent_oracles_at_runtime_dimensions', 9492],
     ['driver::tests::place_oracle::random_places_are_apart_where_every_assignment_of_their_indices_says_so', 8991],
     ['backend::tests::ranges::irregular_compute_matches_independent_sort_and_graph_oracles', 8767],
     ['backend::tests::ranges::stable_scatter_matches_an_independent_oracle_and_hands_out_output_work', 8498],
@@ -130,7 +128,6 @@ my @heavy = (
     ['semantic::tests::kernel_derive::held_values::what_joins_say_of_places_that_share_values_holds_in_every_run', 6746],
     ['semantic::tests::kernel_derive::probes::a_guarded_chain_s_work_grows_at_most_five_fold_when_it_doubles', 6237],
     ['backend::tests::parallel::recursive_controls_preserve_scalar_and_destination_results', 6171],
-    ['backend::tests::enumeration_records::a_record_that_contradicts_its_family_layout_ends_the_walk', 5945],
     ['semantic::tests::kernel_derive::merged_facts::a_goal_has_the_outcome_it_has_with_an_entry_for_each_path', 5664],
     ['semantic::tests::kernel_derive::probes::a_condition_of_shared_truth_rows_grows_at_most_five_fold_when_it_doubles', 5565],
     ['semantic::tests::range_facts::the_instance_ceiling_counts_both_rounds_without_recounting_duplicates', 5541],
