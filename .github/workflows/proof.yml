@@ -180,6 +180,7 @@ jobs:
       targets: ${{ steps.split.outputs.targets }}
       estimates: ${{ steps.split.outputs.estimates }}
       part_jobs: ${{ steps.split.outputs.part_jobs }}
+      plan: ${{ steps.split.outputs.plan }}
     # Read the cache and, on main, the App's record and hosted receipts.
     permissions:
       contents: read
@@ -296,16 +297,9 @@ jobs:
             cat "$RUNNER_TEMP/split" >> "$GITHUB_OUTPUT"
             sed -n '/^parts<</{n;p;}' "$RUNNER_TEMP/split" |
               jq -r '"part_jobs=" + (map("\"Lean part (\(.))\": \"success\"") | join(", "))' >> "$GITHUB_OUTPUT"
+            # Which machine makes each module. Packed, 2,000 of them take 30 kB.
+            echo "plan=$(gzip -9c "$RUNNER_TEMP/plan" | base64 | tr -d '\n')" >> "$GITHUB_OUTPUT"
           fi
-
-      # Which machine makes each module, for the parts.
-      - uses: actions/upload-artifact@v7
-        if: ${{ steps.split.outputs.parts && steps.split.outputs.parts != '[]' }}
-        with:
-          name: proof-plan
-          path: ${{ runner.temp }}/plan
-          retention-days: 1
-          if-no-files-found: error
 
   part:
     name: Lean part (${{ matrix.part }})
@@ -369,14 +363,13 @@ jobs:
           for file in action.yml index.js; do
             git show "$GITHUB_SHA:.github/actions/proof-share/$file" > ".github/actions/proof-share/$file"
           done
-      - uses: actions/download-artifact@v8
-        with:
-          name: proof-plan
-          path: ${{ runner.temp }}/share
       - name: Put the exchange in Lean's place
         env:
           PART: ${{ matrix.part }}
+          PLAN: ${{ needs.scope.outputs.plan }}
         run: |
+          mkdir "$RUNNER_TEMP/share"
+          printf '%s' "$PLAN" | base64 -d | gzip -d > "$RUNNER_TEMP/share/plan"
           printf '%s' "$PART" > "$RUNNER_TEMP/share/machine"
           perl "$RUNNER_TEMP/proof-share.pl" install "$RUNNER_TEMP/share" "$(cd proof && elan which lean)"
       - name: Exchange products with the other machines
