@@ -115,10 +115,10 @@ theorem walk_once (once : SlotOnce σ) : ∀ (path : SPath) (w : Owned) (ty : σ
     walkPath σ i w ty path = some (p, t) → walkPath σ j w ty path = some (q, t') → p <+: r → q <+: r →
       ∀ y ∈ path.subscripts, i y = j y
   | [], _, _ => by
-    intro p q r t t' _ _ _ _ y mem
+    intro _ _ _ _ y mem
     simp [SPath.subscripts] at mem
   | .field f :: rest, w, ty => by
-    intro p q r t t' hp hq pr qr y mem
+    intro hp hq pr qr y mem
     have mem : y ∈ SPath.subscripts rest := mem
     obtain ⟨k, el, p', at_, rfl, next⟩ := walk_field hp
     obtain ⟨k', el', q', at', rfl, next'⟩ := walk_field hq
@@ -135,7 +135,7 @@ theorem walk_once (once : SlotOnce σ) : ∀ (path : SPath) (w : Owned) (ty : σ
     have tails : p' ++ a = q' ++ b := (List.cons.inj (eq.trans eq'.symm)).2
     exact walk_once once rest w' el walk walk' ⟨a, rfl⟩ ⟨b, tails.symm⟩ y mem
   | .payload vn f :: rest, w, ty => by
-    intro p q r t t' hp hq pr qr y mem
+    intro hp hq pr qr y mem
     have mem : y ∈ SPath.subscripts rest := mem
     obtain ⟨k, el, p', at_, rfl, next⟩ := walk_payload hp
     obtain ⟨k', el', q', at', rfl, next'⟩ := walk_payload hq
@@ -152,7 +152,7 @@ theorem walk_once (once : SlotOnce σ) : ∀ (path : SPath) (w : Owned) (ty : σ
     have tails : p' ++ a = q' ++ b := (List.cons.inj (eq.trans eq'.symm)).2
     exact walk_once once rest w' el walk walk' ⟨a, rfl⟩ ⟨b, tails.symm⟩ y mem
   | .index x :: rest, w, ty => by
-    intro p q r t t' hp hq pr qr y mem
+    intro hp hq pr qr y mem
     obtain ⟨el, z, k, p', elem, at_, slot, rfl, next⟩ := walk_index hp
     obtain ⟨el', z', k', q', elem', at', slot', rfl, next'⟩ := walk_index hq
     cases elem.symm.trans elem'
@@ -236,19 +236,18 @@ private theorem range_parts {ty : σ.Ty} {b : RunBase} {es ks : List Place} {x :
       under σ s idx e el rest = some q := by
   unfold selectedPlace at h
   dsimp only at h
-  cases at_ : idx x with
-  | none => simp [at_] at h
-  | some z =>
-  by_cases pos : 0 ≤ z
-  · cases elem : σ.element ty with
-    | none => simp [at_, pos, elem] at h
-    | some el =>
-    cases found : es[z.toNat]? with
-    | none => simp [at_, pos, elem, derefStep, found] at h
-    | some e =>
-      refine ⟨z, el, e, rfl, pos, rfl, found, ?_⟩
-      simpa [at_, pos, elem, derefStep, found, under] using h
-  · simp [at_, pos] at h
+  obtain ⟨z, at_, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨_, checked, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨el, elem, h⟩ := Option.bind_eq_some_iff.1 h
+  have pos : 0 ≤ z := Decidable.byContradiction fun no => by
+    unfold guard at checked
+    rw [ite_eq_right no] at checked
+    exact nomatch (show (none : Option Unit) = some _ from checked)
+  cases found : es[z.toNat]? with
+  | none => simp [derefStep, found] at h
+  | some e =>
+    refine ⟨z, el, e, at_, pos, elem, found, ?_⟩
+    simpa [derefStep, found, under] using h
 
 /-- One path selects places above the same place only by the same integers,
 from a place or from a range whose elements lie apart. -/

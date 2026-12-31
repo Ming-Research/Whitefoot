@@ -38,7 +38,7 @@ inductive Completes (ms : Nat → Machine P) (ss : Nat → StepSource) (i : Nat)
     (d : RowDone C P Ty) (l : Nat) : Prop where
   | now {p : P} (source : d.m = ms i) (turn : ss i = .strand d.strand)
       (step : d.R.Goes d.m (.strand d.strand) (ms (i+1))) (same : d.f.act = act)
-      (point : d.R.nodeOf p = some (d.fn, l)) (leaves : GoesOn d.ctl p) : Completes ms ss i act d l
+      (point : d.R.nodeOf p = some (d.fn, l)) (leaves : CaptureArrival.GoesOn d.ctl p) : Completes ms ss i act d l
   | waited {p : P} {y z : Strand P} {start : Nat} (wait : WaitingOn d p ms ss start i y)
       (turn : ss i = .strand d.strand) (found : (ms (i+1)).strand? d.strand = some z) (run : z.mode = .run)
       (same : d.f.act = act) (point : d.R.nodeOf p = some (d.fn, l)) : Completes ms ss i act d l
