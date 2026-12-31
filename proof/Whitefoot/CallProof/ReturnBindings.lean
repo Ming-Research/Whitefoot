@@ -54,8 +54,8 @@ private theorem handBackCut {r : StrandReach} {row : Row SourcePt} {pre : List R
           refine ⟨same, ?_⟩
           rename_i v _
           by_cases gone : departing own v = true
-          · exact .inl ⟨names, (List.suffix_cons n names).trans suffix, if_pos gone⟩
-          · exact .inr ⟨n, names, v, suffix, get, if_neg gone⟩
+          · exact .inl ⟨names, (List.suffix_cons n names).trans suffix, ite_eq_left gone⟩
+          · exact .inr ⟨n, names, v, suffix, get, ite_eq_right gone⟩
     · cases advance with
       | write ha _ put =>
         rw [ha, plain] at put
