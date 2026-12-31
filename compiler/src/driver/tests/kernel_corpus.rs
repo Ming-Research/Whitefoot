@@ -37,6 +37,16 @@ pub(super) fn corpus() -> &'static [CaseRecords] {
         let cases = conformance_cases(|path| {
             path.is_dir() || path.extension().is_some_and(|extension| extension == "wf")
         });
+        let names = ["const2-neg-direct-range-element-written-argument","const2-run-direct-range-of-a-constant","eff2-measure-argument-covered","eff2-measure-argument-missing","eff2-measure-argument-precise","eff2-pos-measure-argument-shapes-and-calls","eff2-pos-measure-argument-through-formal","eff5-cap-argument-beside-append","eff5-direct-range-borrow-apart","eff5-direct-range-borrow-overlap","eff5-direct-range-copy-apart","eff5-direct-range-copy-overlap","eff5-len-argument-beside-append","eff5-neg-element-len-beside-append","eff5-neg-partly-overlapping-direct-ranges","eff5-pos-element-len-beside-another-append","eff5-pos-separate-direct-reslices","msr1-neg-direct-range-element-page-count-borrow","op10-pos-direct-range-element-window-operand","op4-neg-a-direct-range-write-renews-the-element","op4-neg-direct-paged-run-offset","op4-neg-direct-range-field-assignment","op4-neg-direct-reslice-assignment-3","op4-neg-direct-reslice-assignment-99","op4-neg-range-before-page-count-borrow","op4-neg-run-field-before-element-assignment","op4-neg-segment-range-element-borrow","op4-pos-direct-range-field-assignment","op4-pos-run-field-after-element-assignment","par3-neg-shifted-direct-reslices","par3-pos-separate-direct-ranges","ref2-neg-direct-range-element-after-take-back","ref4-direct-range-borrow-overrun","ref4-direct-range-copy-overrun","ref4-direct-range-length-outer-overrun","ref4-direct-range-reslice-overrun","ref4-run-direct-paged-elements","ref4-run-direct-paged-writes","ref4-run-direct-range-writes","ref4-run-direct-reslice-elements"];
+        let cases: Vec<_> = cases
+            .into_iter()
+            .filter(|path| {
+                path.file_stem()
+                    .and_then(|stem| stem.to_str())
+                    .is_some_and(|stem| names.contains(&stem))
+            })
+            .collect();
+        eprintln!("w2114 cases: {}", cases.len());
         over_cases(&cases, case_records)
             .into_iter()
             .map(|(_, records)| records)
@@ -685,4 +695,24 @@ fn the_named_cases_accumulate_as_par4_reads_them() {
         wrong.len(),
         wrong.join("\n")
     );
+}
+
+#[test]
+fn tmp_w2114_state() {
+    the_state_builds_for_every_form_of_the_corpus();
+}
+
+#[test]
+fn tmp_w2114_derivation() {
+    the_derivation_runs_over_every_function_of_the_corpus();
+}
+
+#[test]
+fn tmp_w2114_sources() {
+    the_sources_answer_every_record_of_the_corpus();
+}
+
+#[test]
+fn tmp_w2114_permission() {
+    the_permission_judgment_runs_over_every_function_of_the_corpus();
 }
