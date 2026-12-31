@@ -226,13 +226,13 @@ theorem accumulates (h : SetPoint c w pt f pi x e) (target : pi.scope.lookup x =
         show displace _ _ _ (.scopeExit _ (w.releases act ends _) _) _ = _
         rw [releases_own w act old home]
 
-/-- The row at which a member marks a binding: it writes the binding, and reads
-and releases nothing. -/
-theorem marks (h : SetPoint c w pt f pi x e) (found : pi.scope.lookup x = some r) {v : Owned}
+/-- The row at which a member marks a binding is one write of the constant, and
+what follows the write is a transfer or the statement's missing successor. -/
+theorem marksRow (h : SetPoint c w pt f pi x e) (found : pi.scope.lookup x = some r) {v : Owned}
     (constant : constant? c.base.params c.base.source e = some v)
     (marked : c.marks pt.fn pt.pos = true) :
-    Dead (Code.rowAt c pt act : Row SourcePt) ∨ ∃ ctl, Transfers ctl ∧
-      (Code.rowAt c pt act : Row SourcePt) = .write (w.place act (.binding act r)) (.owned v) (.finish ctl) := by
+    ∃ last, (Code.rowAt c pt act : Row SourcePt) = .write (w.place act (.binding act r)) (.owned v) last ∧
+      ((∃ why, last = .outside why) ∨ ∃ ctl, last = .finish ctl ∧ Transfers ctl) := by
   have made := marking_row (mk := fun q _ => q) (info := posInfo) (act := act) (f := f) (prm := c.marking.base.params)
     (src := c.base.source) (pt := { pt with caller := none }) h.set_ h.first found h.fuel constant
   have shown : c.marking.base.params.displaced c.base.source { pt with caller := none } act = some .vacant :=
@@ -245,11 +245,23 @@ theorem marks (h : SetPoint c w pt f pi x e) (found : pi.scope.lookup x = some r
       (pos := pt.pos) (phase := pt.phase) (established := []) (target := pi.next) (first := []) with
     ⟨why, out⟩ | ⟨C, eq, ⟨_, q, rfl⟩ | ⟨ends, more, q, rfl⟩⟩
   · rw [out]
+    exact ⟨_, rfl, .inl ⟨why, rfl⟩⟩
+  · rw [eq]
+    exact ⟨_, rfl, .inr ⟨_, rfl, .inl ⟨_, rfl⟩⟩⟩
+  · rw [eq]
+    exact ⟨_, rfl, .inr ⟨_, rfl, .inr ⟨_, _, _, rfl⟩⟩⟩
+
+/-- The row at which a member marks a binding: it writes the binding, and reads
+and releases nothing. -/
+theorem marks (h : SetPoint c w pt f pi x e) (found : pi.scope.lookup x = some r) {v : Owned}
+    (constant : constant? c.base.params c.base.source e = some v)
+    (marked : c.marks pt.fn pt.pos = true) :
+    Dead (Code.rowAt c pt act : Row SourcePt) ∨ ∃ ctl, Transfers ctl ∧
+      (Code.rowAt c pt act : Row SourcePt) = .write (w.place act (.binding act r)) (.owned v) (.finish ctl) := by
+  obtain ⟨last, row, ⟨why, rfl⟩ | ⟨ctl, rfl, moves⟩⟩ := h.marksRow (act := act) found constant marked
+  · rw [row]
     exact .inl True.intro
-  · rw [eq]
-    exact .inr ⟨_, .inl ⟨_, rfl⟩, rfl⟩
-  · rw [eq]
-    exact .inr ⟨_, .inr ⟨_, _, _, rfl⟩, rfl⟩
+  · exact .inr ⟨ctl, moves, row⟩
 
 end SetPoint
 
