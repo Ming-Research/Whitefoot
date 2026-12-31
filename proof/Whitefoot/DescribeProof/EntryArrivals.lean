@@ -80,6 +80,23 @@ theorem parameter_place {entry : Store} {opened : List (String × Place)} {act :
     placesAt entry opened act referentBinding x = some (Place.binding act x) := by
   simp only [placesAt, plain]
 
+/-- Both a directly called frame and a new child read each argument at
+its own binding before any of the callee's steps. This includes the
+entry copies of reference parameters when their names are supplied. -/
+theorem Bound.argument {m : Machine SourcePt} {store : Store} {f : Frame SourcePt}
+    {args : List (String × Held)} (bound : Bound m store f.act args)
+    (σ : StateSetting) (hist : Array Event → σ.History) (s : StrandId)
+    (read : f.readAct = f.act) {x : String} {v : Held}
+    (mem : (x, v) ∈ args) (plain : referentBinding x = none) :
+    (arrivalRead σ hist referentBinding none s f m).place x = some (Place.binding f.act x) ∧
+      m.store.get? (Place.binding f.act x) = some v := by
+  constructor
+  · change placesAt m.store [] f.readAct referentBinding x = _
+    rw [read]
+    exact parameter_place plain
+  · rw [bound.stored]
+    exact bindArgs_lookup store f.act args bound.distinct mem
+
 theorem referent_place {entry : Store} {act : ActId} {x : String} (undeclared : declaredInBody x = false) :
     placesAt entry [] act referentBinding (referentName x) = referredPlace entry act x := by
   simp [placesAt, referentBinding_referentName, undeclared]

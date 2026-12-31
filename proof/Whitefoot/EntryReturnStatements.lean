@@ -30,7 +30,7 @@ proved.
   the callee returns (`ReturnedReferencesValid`, proved), that what the clauses of
   a library or host function read is there (`SuppliedReturnsReadThere`, #2176),
   and that the state a close hands back satisfies its type's invariants
-  (`ClosedStatesHold`, #2176, with the handback facts from #2303). It is in two halves, which
+  (`ClosedStatesHold`, #2176, with the handback facts from #2301). It is in two halves, which
   `returnsGiveGuarantees` puts together: `CalleesGuarantee`
   (proved in `DescribeProof/CalleeEnds/Guarantees.lean`, #2189) and
   `ReturnsGoOn` (#2187), which takes the first. Of a join both take that it is
@@ -538,7 +538,7 @@ def DescribeProof.JoinStore.JoinedEntries (R : Reader) (src : SourceProgram) (en
           (arrivalRead (R.setting src) (R.history src) referentBinding none s₀ f₀ m₀).place x = some p ∧
             m₀.store.get? p = some v
 
-/-- #2176. At a join of a library operation the entry of the child
+/-- #2274. At a join of a library operation the entry of the child
 is the one that received the start's actual arguments. This uses the
 description before the join, without the guarantees of the return. -/
 def JoinedEntriesMeet : Prop :=

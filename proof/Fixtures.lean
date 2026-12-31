@@ -203,6 +203,7 @@ import Fixtures.SuccessiveRowsTesting
 import Fixtures.ReachedSlotsTesting
 import Fixtures.HeaderFactsTesting
 import Fixtures.WindowLaws
+import Fixtures.WindowLevels
 import Fixtures.SourcedReads
 import Fixtures.ArrayLayout
 import Fixtures.SpawnJoins
@@ -534,6 +535,7 @@ import Fixtures.SuppliedCallStates
 import Fixtures.ThirdCase
 import Fixtures.SuppliedCallTesting
 import Fixtures.CalleeNames
+import Fixtures.SuppliedTables
 import Fixtures.CallEntry
 import Fixtures.AppendHistory
 import Fixtures.TrustedStarts
