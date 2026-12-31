@@ -1,7 +1,6 @@
 module
 
 public import Whitefoot.OwnProofs.CallEntry
-public import Whitefoot.OwnProofs.CallerShaped
 public import Whitefoot.OwnProofs.ExitFrames
 public import Whitefoot.OwnProofs.Narrowing
 public import Whitefoot.OwnProofs.OpenBelow

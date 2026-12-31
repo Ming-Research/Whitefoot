@@ -1,7 +1,7 @@
 module
 
-public import Whitefoot.DescribeProof.ReferentVersions.EntryOperands
 public import Whitefoot.DescribeProof.HeldReferences.Header
+public import Whitefoot.DescribeProof.ReferentVersions.CreatedOperands
 
 /-! # Evaluated operands at a loop summary (#2263)
 

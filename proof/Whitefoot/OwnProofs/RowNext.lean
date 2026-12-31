@@ -95,12 +95,6 @@ theorem Machine.afterRow_record (m : Machine P) (s : StrandId) (store : Store) (
     (m.afterRow s store evs).record = m.record := by
   simp only [Machine.afterRow, Machine.noteClaims_record, Machine.emit_record]
 
-/-- The strand a machine finds by an identity has that identity. -/
-theorem strand?_id {m : Machine P} {s : StrandId} {st : Strand P} (h : m.strand? s = some st) : st.id = s := by
-  have h₁ : m.strands.find? (·.id == s) = some st := h
-  have h₂ := List.find?_some h₁
-  simpa using h₂
-
 /-- A strand that redirects nothing reaches each place itself. -/
 theorem Strand.reached_nil {st : Strand P} (h : st.redirect = []) (p : Place) : st.reached p = p := by
   have hr : st.reach.redirect = [] := by

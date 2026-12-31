@@ -5,10 +5,10 @@ public import Whitefoot.OwnProofs.Interface
 public import Whitefoot.OwnProofs.CallFill
 public import Whitefoot.OwnProofs.Overlap
 public import Whitefoot.OwnProofs.RowCreate
-public import Whitefoot.OwnProofs.Exits
 public import Whitefoot.OwnProofs.PendingObjectsEnded
 public import Whitefoot.OwnProofs.StackOrder
 public import Whitefoot.OwnProofs.StrandLocal
+public import Whitefoot.OwnProofs.ExitFrames
 
 /-!
 # Part L4: the frames still agree after a root is consumed (#1631)

@@ -1,6 +1,9 @@
 module
 
-public import Whitefoot.ConcurrencyProof.StepUses
+public import Whitefoot.ConcurrencyProof.ChildQueue
+public import Whitefoot.ConcurrencyProof.MemberRestrict
+public import Whitefoot.ConcurrencyProof.StepConditions
+public import Whitefoot.ConcurrencyProof.StepKeeps
 
 /-! # What an execution has done before a step it owes or a guard's read (#1931)
 

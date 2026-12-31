@@ -4,6 +4,7 @@ public import Whitefoot.DescribeProof.Returns.ObservationOrigin
 public import Whitefoot.OwnProofs.CallFill
 public import Whitefoot.OwnProofs.RowHeldFit
 public import Whitefoot.OwnProofs.OpenBelow
+public import Whitefoot.DescribeProof.Returns.ObservationWindow
 
 /-!
 # Entry addresses of written reference parameters

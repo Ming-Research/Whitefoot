@@ -6,7 +6,6 @@ public import Whitefoot.OwnProofs.ExitSeparate
 public import Whitefoot.OwnProofs.OpenStateRootTyped
 public import Whitefoot.OwnProofs.RowShape
 public import Whitefoot.OwnProofs.StateRuns
-public import Whitefoot.OwnProofs.StepSharesWaits
 public import Whitefoot.OwnProofs.Suspended
 
 /-!

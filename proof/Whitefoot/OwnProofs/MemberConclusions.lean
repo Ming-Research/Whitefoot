@@ -5,6 +5,7 @@ public import Whitefoot.OwnProofs.MemberFacts
 public import Whitefoot.OwnProofs.MemberRelation
 public import Whitefoot.OwnProofs.MemberStops
 public import Whitefoot.OwnProofs.WholeRuns
+public import Whitefoot.OwnProofs.RowStops
 
 /-!
 # Chapter 7's conclusions of an execution read in order

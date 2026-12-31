@@ -4,8 +4,8 @@ public import Whitefoot.CallProof.ExecutionEnd
 public import Whitefoot.SafetyProof.SelectedPrefix
 public import Whitefoot.OwnProofs.Arrivals
 public import Whitefoot.OwnProofs.WholeRuns
-public import Whitefoot.DescribeProof.Prefix
 public import Whitefoot.SafetyProof.CallPrefix
+public import Whitefoot.DescribeProof.Others
 
 /-! # The ownership evidence of a Reader execution
 
