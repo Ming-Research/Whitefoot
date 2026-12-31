@@ -24,6 +24,9 @@ public import Whitefoot.ReadProgram.SlotReading
 public import Whitefoot.ReadProgram.OperationSpellings
 public import Whitefoot.ReadProgram.DescriptorCells
 public import Whitefoot.ChapterSettingProof.OwnSteps
+public import Whitefoot.ChapterSettingProof.Occupied
+public import Whitefoot.ChapterSettingProof.Equality
+public import Whitefoot.ChapterSettingProof.Presence
 public import Whitefoot.DescribeProof.Expressions.DescriptorActs
 public import Whitefoot.DescribeProof.Expressions.DescriptorCase
 public import Whitefoot.DescribeProof.Expressions.DescriptorCuts
@@ -3182,6 +3185,8 @@ public import Whitefoot.ChapterSettingProof.Layout
 public import Whitefoot.ChapterSettingProof.Values
 public import Whitefoot.HostMeetsFit
 public import Whitefoot.ChapterSettingProof.Windows
+public import Whitefoot.ChapterSettingProof.Bounds
+public import Whitefoot.ChapterSettingProof.Measures
 public import Whitefoot.ChapterSettingProof.RangeWords
 public import Whitefoot.ChapterSettingProof.CountWords
 public import Whitefoot.ChapterSettingProof.Inside
