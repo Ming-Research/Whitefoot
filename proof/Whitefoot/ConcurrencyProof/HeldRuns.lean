@@ -52,7 +52,7 @@ variable [Code C P] {c : C} {env : Env} {cells : CellMap} {temps temps' : Temps}
 
 /-- The row of an assignment. `stores` are what it leaves in each run, and `temps'`
 the temporaries after it. -/
-theorem Kept.assign (h : Kept cells temps start m n) (base : ι) (raw : stepStrand c env m s = .next m' es) {st : Strand P}
+theorem Kept.assign [RecordFree C P] (h : Kept cells temps start m n) (base : ι) (raw : stepStrand c env m s = .next m' es) (bare : m.unrecorded = m) {st : Strand P}
     {f : Frame P} {fs : List (Frame P)} (found : m.strand? s = some st) (run : st.mode = .run)
     (idle : st.pending = []) (frames : st.frames = f :: fs) {s₁ : Store} {stores : ι → Store}
     {evs : List RowEvent} {ctl : Control P} (goes : Transfers ctl)
@@ -69,12 +69,12 @@ theorem Kept.assign (h : Kept cells temps start m n) (base : ι) (raw : stepStra
       ∀ r, differs cells temps' r = true → n₁.store.root? r = (stores i).root? r := by
     intro i
     obtain ⟨ks, ls, al⟩ := h.alike i
-    obtain ⟨_, n₁, e₁, al₁⟩ := transferAlike al raw found run idle frames goes row (rows i) (same i) (ordered i)
+    obtain ⟨_, n₁, e₁, al₁⟩ := transferAlike al raw bare found run idle frames goes row (rows i) (same i) (ordered i)
     exact ⟨n₁, e₁, ⟨_, _, al₁⟩, fun r at_ => al₁.at_ at_⟩
   refine ⟨fun i => (each i).choose, fun i => (each i).choose_spec.1, ⟨fun i => (each i).choose_spec.2.1,
     holds.kept fun i r at_ => (each i).choose_spec.2.2 r at_⟩, ?_⟩
   obtain ⟨ks, ls, al⟩ := h.alike base
-  exact (transferAlike al raw found run idle frames goes row (rows base) (same base) (ordered base)).1
+  exact (transferAlike al raw bare found run idle frames goes row (rows base) (same base) (ordered base)).1
 
 /-- The places at which the runs differ, one temporary set apart. -/
 theorem differs_put {r : Root} (free : cells r = none) {t : Temp} (temp : temps r = some t) :

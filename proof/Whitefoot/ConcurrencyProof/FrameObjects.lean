@@ -165,9 +165,9 @@ def Uses (m m' : Machine P) (adds : Bool) (x : ObjId) : Prop :=
 def scopeOf (m m' : Machine P) (s : StrandId) : Scope :=
   ⟨Named m m', (· ∈ m.stepActs m' s), Uses m m' false, Uses m m' true⟩
 
-theorem Twin.start {env : Env} (im : Inv m) (inn : Inv n) (here : (m.strand? s).isSome = true)
-    (ag : ReadsAgree env m n m' s) : Twin (scopeOf m m' s) s (m.originOf s) m n [] m n :=
-  ⟨Pair.start im inn ag, fun x ⟨e, he, k⟩ => ⟨(ag.used e he x k).1.symm, (ag.used e he x k).2.symm⟩,
+theorem Twin.start {env : Env} (im : Inv m) (inn : Inv n) (bm : m.unrecorded = m) (bn : n.unrecorded = n)
+    (here : (m.strand? s).isSome = true) (ag : ReadsAgree env m n m' s) : Twin (scopeOf m m' s) s (m.originOf s) m n [] m n :=
+  ⟨Pair.start im inn bm bn ag, fun x ⟨e, he, k⟩ => ⟨(ag.used e he x k).1.symm, (ag.used e he x k).2.symm⟩,
     fun x ⟨e, he, k⟩ => (ag.added e he x k).symm, here, rfl, rfl⟩
 
 /-! ## An operation that goes the same way from both -/
@@ -784,7 +784,7 @@ theorem repeats_from (rm : Framed m)
       exact ⟨ev, hv, u⟩
     · obtain ⟨ev, hv, rfl⟩ := event k hk
       exact ⟨ev, hv, u⟩
-  obtain ⟨n₁, r, t⟩ := goes _ n cov (Twin.start im inn here ag)
+  obtain ⟨n₁, r, t⟩ := goes _ n cov (Twin.start im inn rm.bare rn.bare here ag)
   refine t.pair.repeatsMade (added := []) rfl rfl
     (stepAt_of (again kinds n₁ r) (turnAlike (fun i hi => ag.terminates i ?_) turn))
     (t.membersL.trans (List.append_nil _).symm) (t.membersR.trans (List.append_nil _).symm)
@@ -801,7 +801,7 @@ def Taken (env : Env) (st : Strand P) (f : Frame P) (callers : List (Frame P)) (
       ∀ x, EvKind.create x ∈ new → n₁.obj? x = m₁.obj? x ∧ n₁.walk? x = m₁.walk? x
 
 /-- A row whose control goes the same way. -/
-theorem repeats_control {t : Store} {evs : List RowEvent} {ctl : Control P}
+theorem repeats_control [RecordFree C P] {t : Store} {evs : List RowEvent} {ctl : Control P}
     (rm : Framed m) (rn : Framed n)
     (hs : m.strand? s = some st) (owes : st.pending = []) (mode : st.mode = .run)
     (top : st.frames = f :: callers)
@@ -817,7 +817,7 @@ theorem repeats_control {t : Store} {evs : List RowEvent} {ctl : Control P}
   obtain rfl : st.id = s := StepWalk.found_id hs
   have ho := originOf_top hs top
   have run := hn
-  rw [stepRow going hs active owes mode top row] at run
+  rw [stepRow rm.bare going hs active owes mode top row] at run
   obtain ⟨new, starts, g⟩ := goes _ _ _ _ _ run
   refine repeats_from rm rn (by rw [hs]; rfl) hn turn ag (by rw [ho]; exact (begins_row row).comp g) ?_ ?_ ?_
   · intro k hk
@@ -829,7 +829,7 @@ theorem repeats_control {t : Store} {evs : List RowEvent} {ctl : Control P}
     · exact absurd rfl ((row_plain h).1 x)
     · exact made x h
   · rintro _ n₁ ⟨_, ⟨u, run', rfl⟩, again, _⟩
-    exact (stepRow (ag.ended.trans going) (ag.strand.trans hs) active owes mode top run').trans again
+    exact (stepRow rn.bare (ag.ended.trans going) ((ag.same rm.bare rn.bare).trans hs) active owes mode top run').trans again
 
 end Step
 
@@ -1020,7 +1020,7 @@ theorem repeats_owed (rm : Framed m)
   obtain ⟨new, plain, g⟩ := goes_owed (o := m.originOf st.id) rm.inv.bound no run
   refine repeats_from rm rn (by rw [hs]; rfl) hn turn ag g.begins (fun k hk => (plain k hk).2)
     (fun x hx => absurd rfl ((plain _ hx).1 x)) fun _ n₁ again => ?_
-  exact (stepOwed (ag.ended.trans going) (ag.strand.trans hs) active owes).trans again
+  exact (stepOwed (ag.ended.trans going) ((ag.same rm.bare rn.bare).trans hs) active owes).trans again
 
 /-- Two machines that agree on an activation find the same of the values its
 bindings hold. -/
@@ -1066,7 +1066,7 @@ theorem repeats_drop {act : ActId} (rm : Framed m)
   · cases hn
   · rename_i idle
     cases hn
-    have p := Pair.start im inn ag
+    have p := Pair.start im inn rm.bare rn.bare ag
     have mine : ∀ u, act ∈ m.stepActs u st.id := fun u => by
       unfold Machine.stepActs
       refine List.mem_append_right _ ?_
@@ -1078,7 +1078,7 @@ theorem repeats_drop {act : ActId} (rm : Framed m)
       { st with steps := st.steps + 1, pending := rest,
                 completed := st.completed || (st.frames.isEmpty && rest.isEmpty) } rfl
     refine q.repeats (added := []) rfl rfl
-      (stepAt_of ((stepOwed (ag.ended.trans going) (ag.strand.trans hs) active owes).trans ?_)
+      (stepAt_of ((stepOwed (ag.ended.trans going) ((ag.same rm.bare rn.bare).trans hs) active owes).trans ?_)
       (turnAlike (fun i hi => absurd hi (Nat.not_lt_zero i)) turn))
       ((emit_members _ _ _).trans (List.append_nil _).symm) ((emit_members _ _ _).trans (List.append_nil _).symm) ?_ ?_
     · rw [activation_alike (p.agree.acts act (mine _)) rm.roots rn.roots] at idle
@@ -1177,7 +1177,7 @@ theorem repeats_atomic (rm : Framed m)
   have here : (m.strand? st.id).isSome = true := by rw [hs]; rfl
   have run := hn
   rw [stepAtomic going hs active owes mode] at run
-  have there := stepAtomic (c := c) (env := env) (ag.ended.trans going) (ag.strand.trans hs) active owes mode
+  have there := stepAtomic (c := c) (env := env) (ag.ended.trans going) ((ag.same rm.bare rn.bare).trans hs) active owes mode
   cases word : h.words[seen.length]? with
   | some p =>
     simp only [atomicStep, word] at run
@@ -1259,7 +1259,7 @@ end Atomic
 
 /-- A step of the class of objects is taken alike from every machine that
 agrees on what it reads. -/
-theorem repeats [Code C P] {c : C} {env : Env} {src : StepSource} (rm : Framed m) (rn : Framed n)
+theorem repeats [Code C P] [RecordFree C P] {c : C} {env : Env} {src : StepSource} (rm : Framed m) (rn : Framed n)
     (cls : sourceClass c m src = .objects) (step : stepAt c env.unordered m src = some m')
     (ag : ReadsAgree env.unordered m n m' src.concerns) : Repeats c env m m' n src := by
   cases src with

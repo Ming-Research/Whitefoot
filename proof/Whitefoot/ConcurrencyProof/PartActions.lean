@@ -92,13 +92,13 @@ theorem RowChange.op {x : CellPart} {e d : Owned} {op : Owned → Owned → Owne
 
 /-- This is the step field of Comparison for a row. The caller checks
 the postcondition of its own control invariant after the transfer. -/
-theorem RowChange.step [Code C P] {c : C} {env : Env} {y : StrandId}
+theorem RowChange.step [Code C P] [RecordFree C P] {c : C} {env : Env} {y : StrandId}
     {m m' : Machine P} {k : I → Machine P} {es : List Effect}
     {st : Strand P} {f : Frame P} {fs : List (Frame P)} {out : I → Store}
     {R : Machine P → (I → Machine P) → Prop}
     (a : RowChange D W b st.reach (Code.rowAt c f.point f.act) (fun i => (k i).store) t events ctl)
     (common : ∀ i, k i = {m with store := (k i).store}) (base : k b = m)
-    (raw : stepStrand c env m y = .next m' es)
+    (raw : stepStrand c env m y = .next m' es) (bare : m.unrecorded = m)
     (running : m.ended = none) (found : m.strand? y = some st) (active : st.completed = false)
     (room : m.exhausted env = false) (pending : st.pending = []) (mode : st.mode = .run)
     (stack : st.frames = f :: fs)
@@ -108,7 +108,7 @@ theorem RowChange.step [Code C P] {c : C} {env : Env} {y : StrandId}
     (post : R m' (fun i => {m' with store := out i})) :
     ∃ k' : I → Machine P, (∀ i, stepStrand c env (k i) y = .next (k' i) es) ∧ R m' k' ∧
       ∀ z, D.listed z → Change (D.values z) z.family (D.read z k) (D.read z k') := by
-  obtain ⟨n, all⟩ := PartSteps.row (s := fun i => (k i).store) running found active room pending mode stack
+  obtain ⟨n, all⟩ := PartSteps.row (s := fun i => (k i).store) bare running found active room pending mode stack
     a.runs transfer
   have actual := all b
   rw [base] at actual

@@ -47,7 +47,7 @@ theorem project_afterRow (m : Machine P) (s : StrandId) (store : Store) (evs : L
 window operation, or where it is in no call of one and nothing is recorded. -/
 theorem row_control {Q D : Type} [Code D Q] {code : D} {env : Env} {m : Machine Q}
     {st : Strand Q} {f : Frame Q} {rest : List (Frame Q)} {store evs ctl}
-    (frames : st.frames = f :: rest) (plain : ctl.endsWindow = false ∨ RowPlain code m st f rest)
+    (frames : st.frames = f :: rest) (plain : ctl.endsWindow = false ∨ RowUnapplied code m st f rest)
     (ran : execRow st.reach (Code.rowAt code f.point f.act) m.store [] = .ok store evs ctl) :
     rowStep code env m st =
       applyControl env (m.afterRow st.id store evs) st f rest ctl (RowEvent.accesses evs)
@@ -63,7 +63,7 @@ local notation "mapped" => strand Point.own (stack n) clock.number
 member. The store, events and access list are identical at the control. -/
 theorem projected_control {C : Type} [Code C P] {code : C} (env : Env) {m : Machine P}
     {st : Strand P} {f : Frame P} {rest : List (Frame P)} {store evs ctl}
-    (frames : st.frames = f :: rest) (plain : RowPlain code m st f rest) (top : speaks n f rest)
+    (frames : st.frames = f :: rest) (plain : RowUnapplied code m st f rest) (top : speaks n f rest)
     (ran : execRow st.reach (Code.rowAt code f.point f.act) m.store [] = .ok store evs ctl) :
     ∃ g gs, (mapped st).frames = g :: gs ∧ original g = f ∧ g.act = f.readAct ∧
       rowStep (Program.mk code) (environment clock env) (projected m) (mapped st) =
@@ -113,7 +113,7 @@ local notation "readSt" => strand Point.own (stack n) (boundary extra) st
 step once its control does. -/
 theorem row_scheduled (timed : Timed c env extra m (.strand s) w)
     {f : Frame P} {rest : List (Frame P)} {store evs ctl}
-    (runs : RunningFrame c env m s st f) (frames : st.frames = f :: rest) (plain : RowPlain c m st f rest)
+    (runs : RunningFrame c env m s st f) (frames : st.frames = f :: rest) (plain : RowUnapplied c m st f rest)
     (active : st.completed = false) (ready : m.exhausted env = false)
     (top : speaks n f rest)
     (ran : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl)

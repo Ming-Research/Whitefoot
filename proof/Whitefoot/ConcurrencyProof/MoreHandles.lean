@@ -431,10 +431,10 @@ theorem append (h : Fewer g T V a b) {es es' : Array Event}
 
 /-- Events that differ in window records alone. -/
 theorem emitLike (h : Fewer g T V a b) (s : StrandId) {ks ks' : List EvKind}
-    (same : Unrecorded.clearKinds ks = Unrecorded.clearKinds ks') : Fewer g T V (a.emit s ks) (b.emit s ks') := by
+    (same : clearKinds ks = clearKinds ks') : Fewer g T V (a.emit s ks) (b.emit s ks') := by
   have ended : ks.foldl Machine.noteBindingEvent a.endedBindings =
       ks'.foldl Machine.noteBindingEvent b.endedBindings := by
-    rw [← Unrecorded.noteBindings_clear ks, ← Unrecorded.noteBindings_clear ks', same,
+    rw [← noteBindings_clear ks, ← noteBindings_clear ks', same,
       show a.endedBindings = b.endedBindings from h.view Machine.endedBindings]
   have hn : Fewer g T V (a.noteBindings ks) (b.noteBindings ks') := by
     refine ⟨h.fits, h.store, h.kept, h.obj, h.strands, ?_, h.trace, h.kinds⟩
@@ -446,7 +446,7 @@ theorem emitLike (h : Fewer g T V a b) (s : StrandId) {ks ks' : List EvKind}
   by_cases ha : a.record = true
   · rw [ite_eq_left ha, ite_eq_left (hr.symm.trans ha)]
     refine hn.append ?_
-    simp only [List.toList_toArray, Unrecorded.unrecorded_events, same]
+    simp only [List.toList_toArray, unrecorded_events, same]
   · rw [ite_eq_right ha, ite_eq_right (fun hb : b.record = true => ha (hr.trans hb))]
     exact hn
 
@@ -1624,8 +1624,8 @@ theorem stepRow [Code C P] (h : Fewer g T V a b)
         h.withStore (kept.trans h.kept.symm)
       have plain := execRow_plain _ right fun _ mem => absurd mem List.not_mem_nil
       have at1 := (start.emitLike st.id
-        ((Unrecorded.clearKinds_stamp (rowStamp c a (t.without g.root) { st with steps := k, windows := wn } f fs ctl)
-          plain).trans (Unrecorded.clearKinds_stamp (rowStamp c b t st f fs ctl) plain).symm)).claims
+        ((clearKinds_stamp (rowStamp c a (t.without g.root) { st with steps := k, windows := wn } f fs ctl)
+          plain).trans (clearKinds_stamp (rowStamp c b t st f fs ctl) plain).symm)).claims
             (RowEvent.accesses evs)
       have counted : ∀ o, ((({ b with store := t } : Machine P).emit st.id
           ((rowStamp c b t st f fs ctl).kinds evs)).noteClaims (RowEvent.accesses evs)).counts o = b.counts o :=
@@ -1955,7 +1955,7 @@ private theorem marks {m : Machine P} {es : Array Event} (e : m.trace = T ++ es)
 theorem marked (h : Fewer g T V a b) : Fewer g T V (a.markHost T.size) (b.markHost V.size) := by
   obtain ⟨es, es', hx, hy, same⟩ := h.trace
   exact ⟨h.fits, h.store, h.kept, h.obj, h.strands, h.core, ⟨_, _, marks hx, marks hy, by
-    rw [Array.toList_map, Array.toList_map, Unrecorded.unrecorded_mark, Unrecorded.unrecorded_mark, same]⟩, h.kinds⟩
+    rw [Array.toList_map, Array.toList_map, unrecorded_mark, unrecorded_mark, same]⟩, h.kinds⟩
 
 theorem produce (h : Fewer g T V a b) (s : StrandId) (hs : List ObjId) (call : Nat) (v : Held)
     (ws : List (Place × Held)) :

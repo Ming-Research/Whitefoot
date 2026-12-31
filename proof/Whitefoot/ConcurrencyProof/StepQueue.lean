@@ -5,6 +5,7 @@ public import Whitefoot.ConcurrencyProof.CleanupReached
 public import Whitefoot.ConcurrencyProof.Guards
 public import Whitefoot.ConcurrencyProof.OwedEnds
 public import Whitefoot.OwnProofs.RowSteps
+public import Whitefoot.Unrecorded
 
 /-!
 # A step beside the cleanups the strands owe

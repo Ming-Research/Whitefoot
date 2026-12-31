@@ -24,7 +24,7 @@ variable {C P Ty : Type} [Code C P] [PointReading P]
 row changes no window record. -/
 def RowsAt [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) : Prop :=
   ∀ s st f rest, RunningFrame R.code R.env m s st f → st.frames = f :: rest →
-    RowPlain R.code m st f rest ∧ ((∃ fn j c a node, R.nodeOf f.point = some (fn, j) ∧
+    RowUnapplied R.code m st f rest ∧ ((∃ fn j c a node, R.nodeOf f.point = some (fn, j) ∧
       nodeAt? R.tc R.prog R.pr fn j = some (c, a, node) ∧
       checkedRow c fn R.prog R.nodeOf (R.val m f) a node m.store (rowStoreBefore R.code m st f)
         f rest (m.counts f.origin).started (R.result m st f) = true) ∨

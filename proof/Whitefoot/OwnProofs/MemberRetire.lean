@@ -33,7 +33,7 @@ theorem retire_objects {Q : Type} (u : Machine Q) (s : StrandId) (a : ActId) :
 omit [PointReading P] in
 theorem empty_return
     (running : Launch.Running c env m t f (below :: tail) m.store [] (.ret []))
-    (plain : RowPlain c m t f (below :: tail)) (ds : f.dests = []) (cs : f.children = []) (step : stepBy c env m t.id = some w) :
+    (plain : RowUnapplied c m t f (below :: tail)) (ds : f.dests = []) (cs : f.children = []) (step : stepBy c env m t.id = some w) :
     (m.store.held f.act (t.redirect.map (·.2))).any Held.releaseWork = false ∧
     w = (retireBase m t.id f.act).setStrand
       { t with frames := below :: tail, steps := t.steps + 1 } := by
@@ -78,7 +78,7 @@ theorem project_retire (clock : Numbering) (n : NodeMap P Ty) (u : Machine P)
 has the destinations and children of the waiting activation. -/
 theorem projected_return
     (running : Launch.Running c env m t f (below :: tail) m.store [] (.ret []))
-    (plain : RowPlain c m t f (below :: tail)) (exposed : Exposes n f below tail)
+    (plain : RowUnapplied c m t f (below :: tail)) (exposed : Exposes n f below tail)
     (ends : MemberControl.ends n f below (Code.rowAt c f.point f.act) = true)
     (timed : Timed c env extra m (.strand t.id) w) :
     let view := project (ofExtra extra) n

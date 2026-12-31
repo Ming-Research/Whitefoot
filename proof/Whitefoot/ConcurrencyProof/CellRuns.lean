@@ -149,8 +149,8 @@ variable [Code C P] {c : C} {env : Env} {cells : CellMap} {start : ι → Root �
   {m m' : Machine P} {n : ι → Machine P} {es : List Effect} {base : ι}
 
 /-- A step from machines that differ at the cells alone. -/
-theorem level_step (h : Level cells start m n) (here : n base = m) (laws : cells.Lawful)
-    (raw : stepStrand c env m s = .next m' es) (kind : CellStep c cells s m m') (inv : Inv m)
+theorem level_step [RecordFree C P] (h : Level cells start m n) (here : n base = m) (laws : cells.Lawful)
+    (raw : stepStrand c env m s = .next m' es) (bare : m.unrecorded = m) (kind : CellStep c cells s m m') (inv : Inv m)
     (inOrder : ∀ o k, env.overlap o k = false) :
     ∃ n' : ι → Machine P, (∀ i, stepStrand c env (n i) s = .next (n' i) es) ∧ Together cells start s m' n' := by
   cases kind with
@@ -159,7 +159,7 @@ theorem level_step (h : Level cells start m n) (here : n base = m) (laws : cells
         ∀ r, cells.varied r = true → n₁.store.root? r = (n i).store.root? r := by
       intro i
       obtain ⟨ks, ls, al⟩ := h.alike i
-      obtain ⟨n₁, e₁, al₁⟩ := stepAlike al raw inv fits still live inOrder
+      obtain ⟨n₁, e₁, al₁⟩ := stepAlike al raw bare inv fits still live inOrder
       exact ⟨n₁, e₁, ⟨_, _, al₁⟩, fun r at_ => kept_right al.store al₁.store at_⟩
     refine ⟨fun i => (each i).choose, fun i => (each i).choose_spec.1, .inl ⟨fun i => (each i).choose_spec.2.1, ?_⟩⟩
     intro r F T cell
@@ -180,7 +180,7 @@ theorem level_step (h : Level cells start m n) (here : n base = m) (laws : cells
       rw [row] at ran'
       obtain ⟨rfl, _, _, t₁, ran₁, same, ordered, marked, others⟩ := markRow_alike al.store at_ varied ran'
       rw [← row] at ran₁
-      obtain ⟨_, n₁, e₁, al₁⟩ := transferAlike al raw found run idle frames goes ran ran₁ same ordered
+      obtain ⟨_, n₁, e₁, al₁⟩ := transferAlike al raw bare found run idle frames goes ran ran₁ same ordered
       exact ⟨n₁, e₁, ⟨_, _, al₁⟩, (al₁.at_ varied).trans marked,
         fun r hr ne => (al₁.at_ hr).trans (others r hr ne)⟩
     refine ⟨fun i => (each i).choose, fun i => (each i).choose_spec.1, .inl ⟨fun i => (each i).choose_spec.2.1, ?_⟩⟩
@@ -234,7 +234,7 @@ theorem level_step (h : Level cells start m n) (here : n base = m) (laws : cells
       obtain ⟨t₁, ran₁, alike, ordered, newCell, newOld, others⟩ :=
         more _ _ now (combines.value _ _ (closed _ _ tu typed₀) typed)
       rw [← row] at ran₁
-      obtain ⟨strand, n₁, e₁, al₁⟩ := transferAlike al raw found run idle frames goes ran ran₁ alike ordered
+      obtain ⟨strand, n₁, e₁, al₁⟩ := transferAlike al raw bare found run idle frames goes ran ran₁ alike ordered
       have inCells : ∀ r, cells.varied r = true → withOld cells.varied (.binding own y) r = true := by
         intro r hr
         simp [withOld, hr]
@@ -282,12 +282,12 @@ theorem owing_step {own : ActId} {y : String} (h : Owing cells start s m n own y
   exact h.shared r F T cell
 
 /-- The machines take one step together, with the same effects. -/
-theorem together_step (h : Together cells start s m n) (here : n base = m) (laws : cells.Lawful)
-    (raw : stepStrand c env m s = .next m' es) (kind : CellStep c cells s m m') (inv : Inv m)
+theorem together_step [RecordFree C P] (h : Together cells start s m n) (here : n base = m) (laws : cells.Lawful)
+    (raw : stepStrand c env m s = .next m' es) (bare : m.unrecorded = m) (kind : CellStep c cells s m m') (inv : Inv m)
     (inOrder : ∀ o k, env.overlap o k = false) :
     ∃ n' : ι → Machine P, (∀ i, stepStrand c env (n i) s = .next (n' i) es) ∧ Together cells start s m' n' := by
   rcases h with h | ⟨own, y, h⟩
-  · exact level_step h here laws raw kind inv inOrder
+  · exact level_step h here laws raw bare kind inv inOrder
   · obtain ⟨n', steps, level⟩ := owing_step h here raw
     exact ⟨n', steps, .inl level⟩
 
@@ -450,11 +450,23 @@ theorem follow {T : Machine P → (ι → Machine P) → Prop} {a : Machine P}
     refine ⟨m', n', reached', fun i => ?_, at_, isBase, together⟩
     exact .step _ _ _ (strands _ _ ((strandsOf i).trans (strandsOf j).symm) within) (taken i) (runs i)
 
-/-- The machines run together. Where one of them runs from `n j` to `u`, the base
+/-- A run of a code that names no window operation holds no window record where
+it starts with none. -/
+theorem _root_.Kernel.StepsAlone.bare [RecordFree C P] {a x : Machine P} (path : StepsAlone c env s inside a x)
+    (first : a.unrecorded = a) : x.unrecorded = x := by
+  induction path with
+  | refl => exact first
+  | step m m' m'' _ step _ ih =>
+    exact ih (stepBy_holds_none first (fun _ _ _ _ _ f callers _ => appliesNoWindow_free c f callers) step)
+
+/-- The machines run together, in a code that names no window operation. A run
+of another code is one of `Recordless.mk` of it, from the machine with its window
+records left out (`stepAt_unrecorded`): a record may say what a cell held.
+Where one of them runs from `n j` to `u`, the base
 and every other machine run under that same input order; and they are
 together at the end. `free` says of the base's own run that no step is stuck or
 waits at a guard, and `kind` what each step of it is. -/
-theorem follow_runs {a : Machine P} (laws : cells.Lawful) (inOrder : ∀ o k, env.overlap o k = false)
+theorem follow_runs [RecordFree C P] {a : Machine P} (first : a.unrecorded = a) (laws : cells.Lawful) (inOrder : ∀ o k, env.overlap o k = false)
     (strands : ∀ x y : Machine P, y.strands = x.strands → inside x → inside y)
     (free : ∀ x, StepsAlone c env s inside a x → inside x → Inv x ∧
       (∀ why, stepStrand c env x s ≠ .stop (.stuck why)) ∧
@@ -468,7 +480,7 @@ theorem follow_runs {a : Machine P} (laws : cells.Lawful) (inOrder : ∀ o k, en
       (∀ i, StepsAlone c env s inside (n i) (n' i)) ∧ n' j = u ∧ n' base = m' ∧ Together cells start s m' n' :=
   follow (T := Together cells start s) strands (fun x path atX => (free x path atX).2)
     (fun _ _ h i => by obtain ⟨_, _, _, al⟩ := h.alike i; exact al.rest) (fun _ _ es h => h.commit es)
-    (fun x _ _ _ path atX h here raw => together_step h here laws raw (kind _ _ _ path atX raw) (free x path atX).1 inOrder)
+    (fun x _ _ _ path atX h here raw => together_step h here laws raw (path.bare first) (kind _ _ _ path atX raw) (free x path atX).1 inOrder)
     reached h here j from_ run
 
 end Runs

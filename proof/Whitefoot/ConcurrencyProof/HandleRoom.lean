@@ -197,7 +197,7 @@ theorem ends_shape [Code C P] {c : C} {env : Env} {u k : Machine P} {s : StrandI
           · rcases cs with ⟨p, q, next, rfl⟩ | ⟨_, _, count⟩
             · obtain ⟨m', pend, _, strands⟩ := ReplaySteps.close_strands raw
               refine .inr ⟨?_, _, strands.trans (congrArg (fun l => Strands.setL l _)
-                (ReplaySteps.rowMachine_strands u x.id t evs)), ⟨rfl, rfl, rfl, rfl, fun v => ?_⟩⟩
+                (ReplaySteps.stamped_strands u x.id t evs ⟨none, [], none⟩)), ⟨rfl, rfl, rfl, rfl, fun v => ?_⟩⟩
               · simp only [applyControl] at raw
                 split at raw
                 · rename_i closed

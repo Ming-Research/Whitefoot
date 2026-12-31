@@ -297,10 +297,9 @@ theorem ending_strand [Code C P] {c : C} {env : Env} (step : stepAt c env m (.st
     have row : rowStep c env m { st with steps := st.steps + 1 } = .next n' es := by
       rw [← raw]
       simp only [stepStrand, live, found, active, room, owes, mode, Bool.false_eq_true, ↓reduceIte]
-    have row : applyControl env
-        ((({ m with store := store } : Machine P).emit st.id (evs.map RowEvent.toEvKind)).noteClaims
-          (RowEvent.accesses evs))
-        { st with steps := st.steps + 1 } f callers ctl (RowEvent.accesses evs)
+    have row : ∃ (stamp : WindowStamp) (windows : List (ActId × List WindowExtent)), applyControl env
+        (m.afterStampedRow st.id store evs stamp)
+        { st with steps := st.steps + 1, windows } f callers ctl (RowEvent.accesses evs)
         (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) = .next n' es := by
       unfold rowStep at row
       split at row
@@ -313,7 +312,8 @@ theorem ending_strand [Code C P] {c : C} {env : Env} (step : stepAt c env m (.st
           cases exec.symm.trans e
         · rename_i e
           cases exec.symm.trans e
-          exact row
+          exact Machine.stamped row
+    obtain ⟨stamp, windows, row⟩ := row
     have more : ∀ eff rest : List Effect, es = eff ++ .host :: rest → m.hostDone < (commit n' es).hostDone := by
       intro eff rest e
       show m.hostDone < n'.hostDone + es.count .host
@@ -329,8 +329,7 @@ theorem ending_strand [Code C P] {c : C} {env : Env} (step : stepAt c env m (.st
           refine ⟨?_, st, f, [], _, [.ending], found, frames, none _, turn, more _ _ rfl⟩
           show (Machine.emit _ _ _).strands = _
           rw [Machine.emit_strands]
-          show (Machine.noteClaims _ _).strands = _
-          rw [Machine.noteClaims_strands, Machine.emit_strands]
+          exact ReplaySteps.stamped_strands _ _ _ _ _
         · rename_i no
           exact absurd (show (st.id.isEmpty && ([] : List (Frame P)).isEmpty) = true by rw [hid, hs]; rfl) no
     · simp only [applyControl] at row
@@ -340,8 +339,7 @@ theorem ending_strand [Code C P] {c : C} {env : Env} (step : stepAt c env m (.st
         refine ⟨?_, st, f, callers, _, [.host, .ending], found, frames, none _, turn, more _ _ rfl⟩
         show (Machine.emit _ _ _).strands = _
         rw [Machine.emit_strands]
-        show (Machine.noteClaims _ _).strands = _
-        rw [Machine.noteClaims_strands, Machine.emit_strands]
+        exact ReplaySteps.stamped_strands _ _ _ _ _
   · cases step
 
 /-- The place of the order of host effects that a step which ends the

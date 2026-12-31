@@ -306,48 +306,36 @@ theorem controlMakes (member : st.member = true) (named : st.id.isEmpty = false)
     cases ok
     exact Makes.set (Makes.count (makesWrite made) _ _) _
 
-theorem accessMember {a : Access} : ∀ {evs : List RowEvent},
-    EvKind.access a ∈ evs.map RowEvent.toEvKind ↔ a ∈ RowEvent.accesses evs := by
-  intro evs
-  constructor
-  · intro h
-    obtain ⟨r, hr, eq⟩ := List.mem_map.mp h
-    cases r with
-    | access x to =>
-      have eq : x = a := by simpa [RowEvent.toEvKind] using eq
-      exact List.mem_filterMap.mpr ⟨_, hr, by rw [← eq]⟩
-    | refBind => simp [RowEvent.toEvKind] at eq
-  · intro h
-    obtain ⟨r, hr, eq⟩ := List.mem_filterMap.mp h
-    cases r with
-    | access x to =>
-      have eq : x = a := by simpa using eq
-      exact List.mem_map.mpr ⟨_, hr, by rw [← eq]; rfl⟩
-    | refBind => simp at eq
+theorem accessMember {a : Access} (stamp : WindowStamp) {evs : List RowEvent} :
+    EvKind.access a ∈ stamp.kinds evs ↔ a ∈ (RowEvent.accesses evs).map stamp.access :=
+  stamp.mem.trans List.mem_map.symm
 
 variable {C Q : Type} [Code C P] {c : C}
 
-/-- The accesses of a member's step that runs a row: those of the row and the
-writes of its control. -/
+/-- The accesses of a member's step that runs a row: those of the row, under its
+stamp, and the writes of its control. -/
 theorem rowAccesses {store : Store} {evs : List RowEvent} (record : m.record = true)
     (step : stepBy c env m y = some n) (look : m.strand? y = some st) (empty : st.pending = [])
     (mode : st.mode = .run) (frames : st.frames = f :: fs) (member : st.member = true)
     (named : st.id.isEmpty = false) (to : st.resultTo = none)
     (row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl)
-    (now : ctl.waits = false) (notEnd : ∀ k, ctl ≠ .atomicEnd k) (a : Access) :
-    (∃ e ∈ stepEvents m n, e.kind = .access a) ↔
-      a ∈ RowEvent.accesses evs ++
+    (now : ctl.waits = false) (notEnd : ∀ k, ctl ≠ .atomicEnd k) :
+    ∃ stamp : WindowStamp, ∀ a : Access, (∃ e ∈ stepEvents m n, e.kind = .access a) ↔
+      a ∈ (RowEvent.accesses evs).map stamp.access ++
         controlWrites st.reached (m.counts f.origin) (env.inputs.hostWrites f.origin) f fs ctl := by
-  obtain ⟨m₂, e, done, rfl⟩ := ReplaySteps.rowNextOf step look empty mode frames row
-  have first : Makes m (rowMachine m st.id store evs) (RowEvent.accesses evs) := by
-    have one : Makes m (({ m with store } : Machine P).emit st.id (evs.map RowEvent.toEvKind))
-        (RowEvent.accesses evs) := Makes.before (Makes.emit _ _ fun a => accessMember) rfl rfl
-    have two : Makes (({ m with store } : Machine P).emit st.id (evs.map RowEvent.toEvKind))
-        (rowMachine m st.id store evs) [] :=
+  obtain ⟨stamp, windows, m₂, e, done, rfl⟩ := ReplaySteps.rowNextOfWith step look empty mode frames row
+  refine ⟨stamp, fun a => ?_⟩
+  have first : Makes m (m.afterStampedRow st.id store evs stamp) ((RowEvent.accesses evs).map stamp.access) := by
+    rw [Machine.afterStampedRow_eq]
+    have one : Makes m (({ m with store } : Machine P).emit st.id (stamp.kinds evs))
+        ((RowEvent.accesses evs).map stamp.access) :=
+      Makes.before (Makes.emit _ _ fun a => accessMember stamp) rfl rfl
+    have two : Makes (({ m with store } : Machine P).emit st.id (stamp.kinds evs))
+        ((({ m with store } : Machine P).emit st.id (stamp.kinds evs)).noteClaims (RowEvent.accesses evs)) [] :=
       .none (Machine.noteClaims_record _ _) (PlaceFrame.trace_note _ _)
     simpa only [List.append_nil] using one.trans two
-  have second := controlMakes (st := { st with steps := st.steps + 1 }) member named to now notEnd done
-  rw [ReplaySteps.rowMachine_counts] at second
+  have second := controlMakes (st := { st with steps := st.steps + 1, windows }) member named to now notEnd done
+  rw [ReplaySteps.stamped_counts] at second
   obtain ⟨_, es, trace, each⟩ := (first.trans second) record
   have events : stepEvents m (commit m₂ e) = es := LaunchAccesses.eventsOf trace
   rw [events]
@@ -398,22 +386,31 @@ theorem rowCovered (facts : MemberFacts c env J V den T m) (running : m.ended = 
     cases h : y with
     | nil => exact (solo.nonroot h).elim
     | cons _ _ => rfl
-  have actual := (rowAccesses (FrameStep.inv_reaches facts.reached (FrameStep.inv_start c)).record step
+  obtain ⟨stamp, seen⟩ := rowAccesses (FrameStep.inv_reaches facts.reached (FrameStep.inv_start c)).record step
     pos.strand empty control.2.2.2.2.2.1 framesS control.2.2.2.2.2.2.2.2.1 (by rw [pos.id]; exact named)
-    control.2.2.2.2.2.2.2.2.2.2.1 rowS now notEnd a).mp ⟨e, he, kind⟩
+    control.2.2.2.2.2.2.2.2.2.2.1 rowS now notEnd
+  have actual := (seen a).mp ⟨e, he, kind⟩
   have reached : st.reached = t.reached := by
     funext p
     unfold Strand.reached
     rw [reach]
   rw [reached, pos.counts _ under] at actual
-  obtain ⟨e', he', kind'⟩ := (rowAccesses (env := env.solo) solo.frame.record stepN lookT emptyT modeT
+  obtain ⟨other, alone⟩ := rowAccesses (env := env.solo) solo.frame.record stepN lookT emptyT modeT
     framesT control.2.2.2.2.2.2.2.2.2.1 (by rw [ReplaySteps.foundId lookT]; exact named)
-    control.2.2.2.2.2.2.2.2.2.2.2 run.row now notEnd a).mpr actual
-  have bind : MemberBindingsAgree m n st := fun f fs frames name =>
-    place _ ⟨t, lookT, trivial, .inl ⟨f, fs, name, control.1.symm.trans frames, rfl⟩⟩
-  obtain ⟨_, _, _, covers⟩ := PlaceSource.stepCovers facts hist pos bind stepN
-  obtain ⟨members, cover, _⟩ := covers e' he' a kind'
-  exact ⟨after, members, cover⟩
+    control.2.2.2.2.2.2.2.2.2.2.2 run.row now notEnd
+  -- What the member does alone at the same place; only what the stamps note may differ.
+  suffices ∃ b : Access, (∃ e ∈ stepEvents n after, e.kind = .access b) ∧
+      ∀ m : Machine P, EnclosingCover V den m y b → EnclosingCover V den m y a by
+    obtain ⟨b, ⟨e', he', kind'⟩, back⟩ := this
+    have bind : MemberBindingsAgree m n st := fun f fs frames name =>
+      place _ ⟨t, lookT, trivial, .inl ⟨f, fs, name, control.1.symm.trans frames, rfl⟩⟩
+    obtain ⟨_, _, _, covers⟩ := PlaceSource.stepCovers facts hist pos bind stepN
+    obtain ⟨members, cover, _⟩ := covers e' he' b kind'
+    exact ⟨after, members, back after cover⟩
+  rcases List.mem_append.mp actual with row | write
+  · obtain ⟨raw, mem, rfl⟩ := List.mem_map.mp row
+    exact ⟨other.access raw, (alone _).mpr (List.mem_append_left _ (List.mem_map_of_mem mem)), fun _ cover => cover⟩
+  · exact ⟨a, (alone a).mpr (List.mem_append_right _ write), fun _ cover => cover⟩
 
 /-! ## The members a launch lists -/
 

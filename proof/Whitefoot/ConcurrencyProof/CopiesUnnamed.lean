@@ -432,20 +432,25 @@ private theorem own (rows : ∀ pt act, RowPlain (Code.rowAt c pt act)) {s : Str
             (by simpa using List.find?_some hs) run owes eq row
           obtain ⟨_, plain, records, _, inputs, passes⟩ :=
             (rows f.point f.act).checked _ _ _ _ _ hm.store (fun _ none_ => by cases none_) row
+          obtain ⟨stamp, windows, h⟩ := Machine.stamped h
           refine control h ?_ hst passes inputs ?_
           rotate_left
           · rintro fn args dest writes next rfl
-            have count := FrameSample.afterRow_counts m st.id store evs f.origin
-            unfold FrameSample.afterRow at count
-            rw [count]
+            rw [ReplaySteps.stamped_counts]
             exact received
+          rw [Machine.afterStampedRow_eq]
           refine remade hm ?_ ?_ fun old =>
             KindsAll.claims (KindsAll.emit (m := { m with store }) (fun k hk => ?_) (KindsAll.of_trace rfl old)) _
           · rw [Machine.noteClaims_strands, Machine.emit_strands]
           · rw [Machine.noteClaims_store, Machine.emit_store]
             exact plain
-          · obtain ⟨e, he, rfl⟩ := List.mem_map.mp hk
-            exact records e he
+          · rcases List.mem_append.mp hk with hk | hk
+            · obtain ⟨e, he, rfl⟩ := List.mem_map.mp hk
+              cases e with
+              | access => trivial
+              | refBind => exact records _ he
+            · obtain ⟨_, _, rfl⟩ := List.mem_map.mp hk
+              trivial
     · split at h
       · cases h
       · split at h

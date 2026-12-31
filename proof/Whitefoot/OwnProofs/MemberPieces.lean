@@ -358,7 +358,7 @@ theorem retire_passes {pieces : Machine (Point P) → StepSource → Machine (Po
     (given : ∀ a src b, PieceOf R sizes last u t v a src b → pieces a src b)
     (start : startTo u) (timed : Timed R.code R.env sizes u (.strand t.id) v) (finish : Reaches R.code R.env v last)
     (running : Launch.Running R.code R.env u t f (below :: tail) u.store [] (.ret []))
-    (plain : RowPlain R.code u t f (below :: tail)) (exposed : Exposes R.nodeOf f below tail)
+    (plain : RowUnapplied R.code u t f (below :: tail)) (exposed : Exposes R.nodeOf f below tail)
     (ends : MemberControl.ends R.nodeOf f below (Code.rowAt R.code f.point f.act) = true)
     (stand : Standing R.nodeOf R.prog t.id t.frames) :
     StepPath pieces (view u) (view v) := by

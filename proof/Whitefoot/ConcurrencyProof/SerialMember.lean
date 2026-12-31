@@ -52,7 +52,7 @@ theorem member_unended (step : stepAt c env v (.strand z) = some w) (look : v.st
       obtain rfl : t = y := Option.some.inj (look.symm.trans look')
       rcases how with ⟨root, _⟩ | ⟨fn, args, status, dest, rfl⟩
       · exact ne root
-      · obtain ⟨m₂, e₂, raw, _⟩ := ReplaySteps.rowNextOf step look idle mode frames row
+      · obtain ⟨m₂, e₂, raw, _⟩ := ReplaySteps.rowNextOfPlain step look idle mode frames row rfl
         simp [applyControl, member] at raw
 
 theorem inv_along (path : StepsAlone c env z (fun _ => True) v w) : FrameStep.Inv v → FrameStep.Inv w := by

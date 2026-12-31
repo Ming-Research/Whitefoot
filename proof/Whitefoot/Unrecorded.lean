@@ -127,7 +127,7 @@ theorem rowStep_unapplied [Code C P] (c : C) (env : Env) {m : Machine P} (none_ 
 
 /-- A machine and a strand that hold no window record, at a frame that is in no
 call of a supplied window operation: its row leaves none either. -/
-def RowPlain [Code C P] (c : C) (m : Machine P) (st : Strand P) (f : Frame P) (callers : List (Frame P)) : Prop :=
+def RowUnapplied [Code C P] (c : C) (m : Machine P) (st : Strand P) (f : Frame P) (callers : List (Frame P)) : Prop :=
   m.memberWindows = [] ∧ st.windows = [] ∧ appliesNoWindow c f callers = true
 
 /-- `rowStep_unapplied` of a code that names no window operation. -/

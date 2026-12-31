@@ -98,7 +98,7 @@ theorem simulateGroups (limit : NoneTaken last)
     (retire : ∀ u (t : Strand P) v, startTo u → Timed R.code R.env sizes u (.strand t.id) v →
       Reaches R.code R.env v last → NoneTaken v →
       ∀ f below tail, Launch.Running R.code R.env u t f (below :: tail) u.store [] (.ret []) →
-      RowPlain R.code u t f (below :: tail) → Exposes R.nodeOf f below tail →
+      RowUnapplied R.code u t f (below :: tail) → Exposes R.nodeOf f below tail →
       MemberControl.ends R.nodeOf f below (Code.rowAt R.code f.point f.act) = true →
       Turns R sizes (scheduled) u (.strand t.id) v) :
     Simulation R sizes last (scheduled) := by

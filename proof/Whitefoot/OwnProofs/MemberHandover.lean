@@ -41,7 +41,7 @@ def betweenReturn (m : Machine P) (t : Strand P) (f : Frame P) (g : Frame (Point
 
 theorem handover_steps
     (running : Launch.Running R.code R.env m t f (below :: tail) m.store [] (.ret []))
-    (plain : RowPlain R.code m t f (below :: tail)) (exposed : Exposes R.nodeOf f below tail)
+    (plain : RowUnapplied R.code m t f (below :: tail)) (exposed : Exposes R.nodeOf f below tail)
     (ends : MemberControl.ends R.nodeOf f below (Code.rowAt R.code f.point f.act) = true)
     (timed : Timed R.code R.env sizes m (.strand t.id) w)
     (node : hasNode R (.own below.point) = true)

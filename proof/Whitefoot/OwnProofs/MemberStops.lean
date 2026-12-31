@@ -95,7 +95,7 @@ theorem Ordered.end_moves (h : Ordered R sizes last)
       (last.store.activation a).any Held.releaseWork = false)
     {st : Strand P} (found : last.strand? st.id = some st) {f below : Frame P} {tail : List (Frame P)}
     (frames : st.frames = f :: below :: tail)
-    (plain_ : RowPlain R.code last st f (below :: tail))
+    (plain_ : RowUnapplied R.code last st f (below :: tail))
     (ends : MemberControl.ends R.nodeOf f below (Code.rowAt R.code f.point f.act) = true) {why : String} :
     rowStep R.code R.env last { st with steps := st.steps + 1 } ≠ .stop (.stuck why) := by
   intro stop
