@@ -1,4 +1,6 @@
-import Whitefoot.OwnProofs.CountHost
+module
+
+public import Whitefoot.OwnProofs.CountHost
 
 /-!
 # A return keeps the count of handles
@@ -10,6 +12,9 @@ takes it from (`last`). The entry leaves all results in the final machine,
 whose strands take no further step (`root`). Each return finds the
 bindings of its activation without handles, so dropping them loses none.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace CountControls

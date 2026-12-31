@@ -1,6 +1,8 @@
-import Whitefoot.OwnProofs.MemberSource
-import Whitefoot.OwnProofs.RunStops
-import Whitefoot.ConcurrencyProof.MemberLineage.Invariant
+module
+
+public import Whitefoot.OwnProofs.MemberSource
+public import Whitefoot.OwnProofs.RunStops
+public import Whitefoot.ConcurrencyProof.MemberLineage.Invariant
 
 /-!
 # The facts about shared state in an execution read in order
@@ -10,6 +12,9 @@ passes (`PassedFacts`). The run of the induction passes the machines of one
 path of the execution, so the facts pass to the run, and those proved of the
 run pass back along a path chosen for each creation they speak of.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

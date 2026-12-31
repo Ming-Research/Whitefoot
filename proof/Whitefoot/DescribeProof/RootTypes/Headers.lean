@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.ClauseReads.HeaderReads
-import Whitefoot.DescribeProof.RootTypes.Kept
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.HeaderReads
+public import Whitefoot.DescribeProof.RootTypes.Kept
 
 /-!
 # What a loop's header does to the types of a state's roots (#2031)
@@ -9,6 +11,9 @@ one's type (`ClauseReads.summary_root`), and its counted binder a version of the
 type of the root its lower endpoint names (`ClauseReads.headerReads`).
 `rootTyOf_header` states both of the types of the roots.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.RootTypes
 

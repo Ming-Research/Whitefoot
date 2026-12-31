@@ -1,6 +1,8 @@
-import Whitefoot.MemberKinds
-import Whitefoot.ViewsProof.Covered
-import Whitefoot.ViewsProof.Projection
+module
+
+public import Whitefoot.MemberKinds
+public import Whitefoot.ViewsProof.Covered
+public import Whitefoot.ViewsProof.Projection
 
 /-!
 # A step's accesses lie under what its body exhibits and its row states
@@ -14,6 +16,9 @@ body exhibits is such a cut, and so is each cut of it (`rowCover_of_views`);
 the entry of the declared row that states it is one of these (`entry_states`,
 `access_declared`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ViewsProof

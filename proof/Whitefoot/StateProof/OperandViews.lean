@@ -1,6 +1,8 @@
-import Whitefoot.OperandViews
-import Whitefoot.StateProof.ExitView
-import Whitefoot.StateProof.Selections
+module
+
+public import Whitefoot.OperandViews
+public import Whitefoot.StateProof.ExitView
+public import Whitefoot.StateProof.Selections
 
 /-!
 # The proofs that a view of operands describes an arrival
@@ -9,6 +11,9 @@ import Whitefoot.StateProof.Selections
 a judgment makes it; `viewsDescribe` gives the frame it describes. The rest
 says what the terms of a view read in that frame.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

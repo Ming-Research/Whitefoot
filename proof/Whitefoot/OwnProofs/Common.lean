@@ -1,6 +1,8 @@
-import Whitefoot.OwnProofs.Runs
-import Whitefoot.OwnProofs.NodeAcceptance
-import Whitefoot.OwnProofs.StaticAccesses
+module
+
+public import Whitefoot.OwnProofs.Runs
+public import Whitefoot.OwnProofs.NodeAcceptance
+public import Whitefoot.OwnProofs.StaticAccesses
 
 /-!
 # What the proofs of part L4 share
@@ -20,6 +22,9 @@ every strand of any realized run, `reached_strands`). What the start's store
 holds is `StartStore.lean`'s; that no step changes the named constants' roots
 is `ConstantsKept.lean`'s.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,11 +1,13 @@
-import Whitefoot.OwnProofs.CallEntry
-import Whitefoot.OwnProofs.ExitFrames
-import Whitefoot.OwnProofs.ExitTrace
-import Whitefoot.OwnProofs.Narrowing
-import Whitefoot.OwnProofs.StackOrder
-import Whitefoot.OwnProofs.StartStore
-import Whitefoot.OwnProofs.StateRuns
-import Whitefoot.OwnProofs.Waiting
+module
+
+public import Whitefoot.OwnProofs.CallEntry
+public import Whitefoot.OwnProofs.ExitFrames
+public import Whitefoot.OwnProofs.ExitTrace
+public import Whitefoot.OwnProofs.Narrowing
+public import Whitefoot.OwnProofs.StackOrder
+public import Whitefoot.OwnProofs.StartStore
+public import Whitefoot.OwnProofs.StateRuns
+public import Whitefoot.OwnProofs.Waiting
 
 /-!
 # The call each frame of a stack remembers
@@ -16,6 +18,9 @@ storage of the entry's caller (`StackBelow.first`), so no frame writes a place
 rooted at a named constant (`writesNotConstant`). None of this asks the program
 to be sequential.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -38,7 +43,7 @@ where the frame below it waits. Each reference an entry binding of that
 caller holds is as `entries` says, from the store where that row started. A
 strand's first frame saves nothing, and of what its function may write
 through a reference `first` holds. -/
-private def CalledBy (R : SeqRun C P Ty) (entries : Store → ActId → Prop) (first : Prop) (fn : Option Nat)
+def CalledBy (R : SeqRun C P Ty) (entries : Store → ActId → Prop) (first : Prop) (fn : Option Nat)
     (dests : List Place) : List (Frame P) → Prop
   | [] => dests = [] ∧ first
   | g :: _ =>
@@ -49,12 +54,12 @@ private def CalledBy (R : SeqRun C P Ty) (entries : Store → ActId → Prop) (f
 
 /-- Each reference an entry binding of `a` holds, with its last record, is one
 the binding held in `s`. -/
-private def EntriesRecorded (u : Store) (t : History) (s : Store) (a : ActId) : Prop :=
+def EntriesRecorded (u : Store) (t : History) (s : Store) (a : ActId) : Prop :=
   ∀ x k ts support r, lastBind t (.binding a (entryName x)) = some (k, ts, support) →
     ExitHistory.RootPoints u a (entryName x) r →
     ∃ w, s.root? (.binding a (entryName x)) = some w ∧ w.targets = some ts ∧ w.support = support
 
-private theorem CalledBy.mono {p q : Store → ActId → Prop} {k l : Prop} {fn : Option Nat} {dests : List Place}
+theorem CalledBy.mono {p q : Store → ActId → Prop} {k l : Prop} {fn : Option Nat} {dests : List Place}
     {rest : List (Frame P)} (h : CalledBy R p k fn dests rest) (weaken : ∀ g ∈ rest, ∀ s, p s g.act → q s g.act)
     (first : rest = [] → k → l) : CalledBy R q l fn dests rest := by
   cases rest with
@@ -64,7 +69,7 @@ private theorem CalledBy.mono {p q : Store → ActId → Prop} {k l : Prop} {fn 
     exact ⟨m, s, st, f, store, evs, entry, args, reach, run, act, res, callee,
       weaken g List.mem_cons_self _ entries⟩
 
-private theorem EntriesRecorded.keep {s : Store} {a : ActId} (h : EntriesRecorded u t s a)
+theorem EntriesRecorded.keep {s : Store} {a : ActId} (h : EntriesRecorded u t s a)
     (hk : FrameSteps.Holds u t v t' a) : EntriesRecorded v t' s a := by
   intro x k ts support r last points
   obtain ⟨selects, quiet⟩ := hk
@@ -108,16 +113,16 @@ def Lent (R : SeqRun C P Ty) (a : ActId) (q : Place) : Prop :=
 
 /-- Binding `n` of activation `a` holds a reference, and `w` is the one its
 last record names. -/
-private def LastRef (u : Store) (t : History) (a : ActId) (n : String) (w : Held) : Prop :=
+def LastRef (u : Store) (t : History) (a : ActId) (n : String) (w : Held) : Prop :=
   (∃ k ts, lastBind t (.binding a n) = some (k, ts, w.support) ∧ w.targets = some ts) ∧
     ∃ r, ExitHistory.RootPoints u a n r
 
-private theorem LastRef.back {a : ActId} {n : String} {w : Held} (hk : FrameSteps.Holds u t v t' a)
+theorem LastRef.back {a : ActId} {n : String} {w : Held} (hk : FrameSteps.Holds u t v t' a)
     (h : LastRef v t' a n w) : LastRef u t a n w := by
   obtain ⟨⟨k, ts, last, targets⟩, r, points⟩ := h
   exact ⟨⟨k, ts, (hk.2 n).symm.trans last, targets⟩, r, hk.1 n r points⟩
 
-private theorem LastRef.held (logged : ExitHistory.Logged u t) {a : ActId} {n : String} {w : Held}
+theorem LastRef.held (logged : ExitHistory.Logged u t) {a : ActId} {n : String} {w : Held}
     (h : LastRef u t a n w) : u.root? (.binding a n) = some w := by
   obtain ⟨⟨k, ts, last, targets⟩, r, w', ts', get, targets', _⟩ := h
   obtain ⟨_, _, last', _⟩ := logged _ w' ts' get targets'
@@ -139,28 +144,28 @@ private theorem lastRef_of (logged : ExitHistory.Logged u t) {a : ActId} {n : St
 
 /-- Each place the row of function `fn` may write in activation `a` is one of
 the entry's caller. -/
-private def WritesLent (R : SeqRun C P Ty) (u : Store) (a : ActId) (fn : Option Nat) : Prop :=
+def WritesLent (R : SeqRun C P Ty) (u : Store) (a : ActId) (fn : Option Nat) : Prop :=
   ∀ i b, fn = some i → R.prog[i]? = some b → ∀ q ∈ writeEntryPlaces u b a, Lent R a q
 
 /-- The same, read from the records of the references. -/
-private def WritesRecorded (R : SeqRun C P Ty) (u : Store) (t : History) (a : ActId) (fn : Option Nat) : Prop :=
+def WritesRecorded (R : SeqRun C P Ty) (u : Store) (t : History) (a : ActId) (fn : Option Nat) : Prop :=
   ∀ i b, fn = some i → R.prog[i]? = some b → ∀ e ∈ b.row, e.cat = .writes →
     ∀ w, LastRef u t a (entryName e.path.param) w → ∀ q ∈ heldRowPlaces e.path (some w), Lent R a q
 
 omit [DecidableEq Ty] in
-private theorem WritesRecorded.keep {a : ActId} {fn : Option Nat} (h : WritesRecorded R u t a fn)
+theorem WritesRecorded.keep {a : ActId} {fn : Option Nat} (h : WritesRecorded R u t a fn)
     (hk : FrameSteps.Holds u t v t' a) : WritesRecorded R v t' a fn :=
   fun i b eq body e he hw w bound => h i b eq body e he hw w (bound.back hk)
 
 omit [DecidableEq Ty] in
-private theorem WritesRecorded.lent (logged : ExitHistory.Logged u t) {a : ActId} {fn : Option Nat}
+theorem WritesRecorded.lent (logged : ExitHistory.Logged u t) {a : ActId} {fn : Option Nat}
     (h : WritesRecorded R u t a fn) : WritesLent R u a fn := by
   intro i b eq body q hq
   obtain ⟨e, he, hw, w, get, places⟩ := writeEntry_held hq
   exact h i b eq body e he hw w (lastRef_of logged get places) q places
 
 omit [DecidableEq Ty] in
-private theorem WritesLent.recorded (logged : ExitHistory.Logged u t) {a : ActId} {fn : Option Nat}
+theorem WritesLent.recorded (logged : ExitHistory.Logged u t) {a : ActId} {fn : Option Nat}
     (h : WritesLent R u a fn) : WritesRecorded R u t a fn := by
   intro i b eq body e he hw w bound q hq
   refine h i b eq body q (List.mem_flatMap.mpr ⟨e, he, ?_⟩)
@@ -170,17 +175,17 @@ private theorem WritesLent.recorded (logged : ExitHistory.Logged u t) {a : ActId
 
 /-- What the calls of a run keep of a frame in activation `a`, of function
 `fn`, over the frames `rest`. -/
-private def Saved (R : SeqRun C P Ty) (u : Store) (t : History) (a : ActId) (fn : Option Nat)
+def Saved (R : SeqRun C P Ty) (u : Store) (t : History) (a : ActId) (fn : Option Nat)
     (dests : List Place) (rest : List (Frame P)) : Prop :=
   CalledBy R (EntriesRecorded u t) (WritesRecorded R u t a fn) fn dests rest
 
-private theorem Saved.keep {a : ActId} {fn : Option Nat} {dests : List Place} {rest : List (Frame P)}
+theorem Saved.keep {a : ActId} {fn : Option Nat} {dests : List Place} {rest : List (Frame P)}
     (h : Saved R u t a fn dests rest) (own : FrameSteps.Holds u t v t' a)
     (hk : ∀ g ∈ rest, FrameSteps.Holds u t v t' g.act) : Saved R v t' a fn dests rest :=
   CalledBy.mono h (fun g hg _ old => old.keep (hk g hg)) fun _ old => old.keep own
 
 /-- The last record of a binding that holds a reference is that reference's. -/
-private theorem EntriesRecorded.held (logged : ExitHistory.Logged u t) {s : Store} {a : ActId}
+theorem EntriesRecorded.held (logged : ExitHistory.Logged u t) {s : Store} {a : ActId}
     (h : EntriesRecorded u t s a) : CallScope.EntriesFrom s u a := by
   intro x w ts hr ht
   obtain ⟨k, _, last, _⟩ := logged _ w ts hr ht
@@ -392,7 +397,7 @@ private theorem tail_lent {entry : P} {args : List (String × Held)} {rel : List
   exact ⟨same.trans id, x, (ov_covers_iff.mp cover).1.trans at_, lent⟩
 
 /-- The saved call as a fact of the induction over a run. -/
-private def callTracking (R : SeqRun C P Ty) : FrameSteps.Tracking R R.SourceFacts where
+def callTracking (R : SeqRun C P Ty) : FrameSteps.Tracking R R.SourceFacts where
   At u t _ g rest := Saved R u t g.act ((R.nodeOf g.point).map Prod.fst) g.dests rest
   Wait u t _ g rest := Saved R u t g.act ((R.nodeOf g.point).map Prod.fst) g.dests rest
   Closed _ := True
@@ -407,7 +412,7 @@ private def callTracking (R : SeqRun C P Ty) : FrameSteps.Tracking R R.SourceFac
     exact k
   reheld _ _ _ k := k
   closed _ _ _ _ _ _ := trivial
-  initial reach := ⟨rfl, (start_lent reach).recorded (ExitHistory.recordedAt reach)⟩
+  initial reach := by exact ⟨rfl, (start_lent reach).recorded (ExitHistory.recordedAt reach)⟩
   landing := @fun m s st f _ u es _ reach run stack res _ input => by
     obtain ⟨_, _, _, point, stays⟩ := row_stays reach run res
     refine called_lands point stays (CalledBy.mono input (fun g hg _ old => old.keep
@@ -441,7 +446,7 @@ private def callTracking (R : SeqRun C P Ty) : FrameSteps.Tracking R R.SourceFac
 
 /-- The saved call of each frame, with the caller's entry references read in
 the store `now`, and what a first frame may write there. -/
-private def Calls (R : SeqRun C P Ty) (now : Store) : List (Frame P) → Prop
+def Calls (R : SeqRun C P Ty) (now : Store) : List (Frame P) → Prop
   | [] => True
   | f :: fs => CalledBy R (fun s a => CallScope.EntriesFrom s now a)
         (WritesLent R now f.act ((R.nodeOf f.point).map Prod.fst)) ((R.nodeOf f.point).map Prod.fst) f.dests fs ∧

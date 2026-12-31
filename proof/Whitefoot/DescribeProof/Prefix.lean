@@ -1,13 +1,15 @@
-import Whitefoot.DescribeProof.EdgeArrivals
-import Whitefoot.DescribeProof.Entries
-import Whitefoot.DescribeProof.HeaderParts
-import Whitefoot.DescribeProof.Headers.Whole
-import Whitefoot.DescribeProof.ObjectPrefix
-import Whitefoot.DescribeProof.ObjectStates
-import Whitefoot.DescribeProof.Others.Proved
-import Whitefoot.DescribeProof.Rows
-import Whitefoot.DescribeProof.SitePrepares
-import Whitefoot.DescribeProof.SiteReturns
+module
+
+public import Whitefoot.DescribeProof.EdgeArrivals
+public import Whitefoot.DescribeProof.Entries
+public import Whitefoot.DescribeProof.HeaderParts
+public import Whitefoot.DescribeProof.Headers.Whole
+public import Whitefoot.DescribeProof.ObjectPrefix
+public import Whitefoot.DescribeProof.ObjectStates
+public import Whitefoot.DescribeProof.Others.Proved
+public import Whitefoot.DescribeProof.Rows
+public import Whitefoot.DescribeProof.SitePrepares
+public import Whitefoot.DescribeProof.SiteReturns
 
 /-! # Description at one execution prefix
 
@@ -28,6 +30,9 @@ outgoing row does is asked separately, once its machine is described
 rows give (`LandsAt`), where no row launched a site: up to and including the
 machine at which a strand first stands before a launch. Past a launch those
 fields are inputs, which chapter 7 describes and this chapter does not yet (#2253). -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

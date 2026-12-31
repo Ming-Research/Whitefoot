@@ -1,7 +1,9 @@
-import Whitefoot.OwnProofs.CountReturns
-import Whitefoot.OwnProofs.Receivers
-import Whitefoot.OwnProofs.RowTyped
-import Whitefoot.ConcurrencyProof.StrandOrigins
+module
+
+public import Whitefoot.OwnProofs.CountReturns
+public import Whitefoot.OwnProofs.Receivers
+public import Whitefoot.OwnProofs.RowTyped
+public import Whitefoot.ConcurrencyProof.StrandOrigins
 
 /-!
 # Every machine of a run counts its handles
@@ -17,6 +19,9 @@ So at every machine a realized run reaches each live object has the handles
 the machine holds (`countHandles`). On one path to a machine the same induction
 keeps the types of those handles (`trailed`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace CountSteps

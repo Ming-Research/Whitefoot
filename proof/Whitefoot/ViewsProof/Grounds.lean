@@ -1,4 +1,6 @@
-import Whitefoot.ViewsProof.Covered
+module
+
+public import Whitefoot.ViewsProof.Covered
 
 /-!
 # What a row holds apart, in chapter 7's view
@@ -8,6 +10,9 @@ Where chapter 9's answers hold two places apart by the function's row alone
 `apartGround` holds as far as it speaks of the row. What it asks of the store
 is `EntriesApartAt`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ViewsProof

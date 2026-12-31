@@ -1,6 +1,8 @@
-import Whitefoot.OwnProofs.DirectRuns
-import Whitefoot.OwnProofs.CallBegins
-import Whitefoot.DescribeProof.Returns.ObservationInterval
+module
+
+public import Whitefoot.OwnProofs.DirectRuns
+public import Whitefoot.OwnProofs.CallBegins
+public import Whitefoot.DescribeProof.Returns.ObservationInterval
 
 /-!
 # Descriptor contents throughout a call
@@ -8,6 +10,9 @@ import Whitefoot.DescribeProof.Returns.ObservationInterval
 The address follows from exclusion of ancestor writes. For contents,
 compare every actual event, including writes from host production.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 
@@ -25,7 +30,7 @@ private theorem get_after_edits {s t : Store} {p : Place} {S : Place → Option 
   | put _ here _ put ih => exact (get?_put_apart put (off _ _ here)).trans ih
   | same _ eq ih => exact (get?_of_root eq).trans ih
 
-private theorem SupportWindow.contents {x : StrandId} {new : List Event}
+theorem SupportWindow.contents {x : StrandId} {new : List Event}
     (h : SupportWindow w c j b) (during : w.At m) (reach : R.run.Reached m)
     (live : m.ended = none) (history : R.run.AgreedRun m)
     (addr : RowEdit.addressTy R.tc m.store (R.run.rootTy w.below m.store) c = some b)

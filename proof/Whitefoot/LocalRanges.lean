@@ -1,4 +1,6 @@
-import Whitefoot.SiteJudgesProof
+module
+
+public import Whitefoot.SiteJudgesProof
 
 /-!
 # Lexical range instances at a local proof (PRF-1, PRF-2)
@@ -7,6 +9,9 @@ A declaration supplies the spelling and arity even when no unconditional
 fact was saved. A saved fact supplies its own reads at their original
 versions. Bind those values before deriving any of the certificate's steps.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,9 +1,14 @@
-import Whitefoot.ReadRecords.GraphsProof
-import Whitefoot.ChapterSettingLaws
-import Whitefoot.ReadProgram.WindowProof
-import Whitefoot.SiteStates
+module
+
+public import Whitefoot.ReadRecords.GraphsProof
+public import Whitefoot.ChapterSettingLaws
+public import Whitefoot.ReadProgram.WindowProof
+public import Whitefoot.SiteStates
 
 /-! State laws at a launch and in the independent member reading. -/
+
+@[expose] public section
+
 
 namespace Kernel
 

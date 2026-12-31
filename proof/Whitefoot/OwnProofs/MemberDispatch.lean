@@ -1,7 +1,9 @@
-import Whitefoot.OwnProofs.MemberReturns
-import Whitefoot.OwnProofs.MemberLaunch
-import Whitefoot.OwnProofs.MemberBegins
-import Whitefoot.OwnProofs.NodeAcceptance
+module
+
+public import Whitefoot.OwnProofs.MemberReturns
+public import Whitefoot.OwnProofs.MemberLaunch
+public import Whitefoot.OwnProofs.MemberBegins
+public import Whitefoot.OwnProofs.NodeAcceptance
 
 /-!
 # Dispatching checked rows in the projection
@@ -10,6 +12,9 @@ Only a launch and a member's empty return need intermediate machines.
 The environment's decision at the launch follows from the successor's
 membership record. Its predecessor still admits either choice.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.InOrder
 

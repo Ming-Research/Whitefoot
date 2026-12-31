@@ -1,11 +1,16 @@
-import Whitefoot.OwnProofs.NamedLocations
-import Whitefoot.OwnProofs.NamedTypes
+module
+
+public import Whitefoot.OwnProofs.NamedLocations
+public import Whitefoot.OwnProofs.NamedTypes
 
 /-! # Source checks for an actual member operand
 
 The static location and the written operand give independent evidence.
 In particular the anchor of a cover cannot supply the fresh hit.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.MemberSelections
 

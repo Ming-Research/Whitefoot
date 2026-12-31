@@ -1,9 +1,19 @@
-import Whitefoot.SecondCaseStatements
-import Whitefoot.FactsStep
-import Whitefoot.OpenOrders
-import Whitefoot.WalkSafe
-import Whitefoot.RaceByEvents
-import Whitefoot.ConcurrencyProof.MemberRestrict
+module
+
+import all Init.Data.String.TakeDrop
+import all Init.Data.String.Slice
+import all Init.Data.String.Pattern.String
+import all Init.Data.String.Pattern.Basic
+import all Init.Data.Repr
+import all Init.Data.ToString.Extra
+import all Init.Data.String.Defs
+import all Whitefoot.ArrayRows
+public import Whitefoot.SecondCaseStatements
+public import Whitefoot.FactsStep
+public import Whitefoot.OpenOrders
+public import Whitefoot.WalkSafe
+public import Whitefoot.RaceByEvents
+public import Whitefoot.ConcurrencyProof.MemberRestrict
 
 /-!
 # The second whole program's execution (part L14)
@@ -16,6 +26,9 @@ arrival records equal to the execution's at the same index. The walk
 carries the call results along with those records.
 -/
 
+@[expose] public section
+
+
 namespace Kernel
 namespace SecondCaseWalk
 
@@ -27,7 +40,7 @@ def spec (c : SrcCode secondCaseStateSetting) : FactsSpec secondCaseStateSetting
 /-- A call result is a value of its own even when the caller discards
 it. Read it from the returning row before advancing the caller's witness
 over the continuation [CALL-6]. -/
-private def returnedWitness (code : SourceCodeK) (c : SrcCode secondCaseStateSetting) (k : FactsCarry) (sa : StepArrival SourcePt) :
+def returnedWitness (code : SourceCodeK) (c : SrcCode secondCaseStateSetting) (k : FactsCarry) (sa : StepArrival SourcePt) :
     Option (ActId × Wit) := do
   let .back := sa.how | none
   let act := sa.frame.act
@@ -49,11 +62,11 @@ def advanceWith (code : SourceCodeK) (c : SrcCode secondCaseStateSetting) (k : F
 
 def advance := advanceWith secondCaseCode
 
-private def finish (k : FactsCarry) (m : Machine SourcePt) : Bool :=
+def finish (k : FactsCarry) (m : Machine SourcePt) : Bool :=
   k.problems.isEmpty && decide (m.ended = some [(.owned (exitStatusValue 0))]) &&
     m.trace.toList.all (fun e => e.strand == [])
 
-private def start := factsStart (spec secondCaseSym) (Machine.start secondCaseCode)
+def start := factsStart (spec secondCaseSym) (Machine.start secondCaseCode)
 
 /-- The one execution takes 86 steps, and the bound includes the terminal
 machine. Running out of steps fails the walk. -/

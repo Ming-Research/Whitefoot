@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.KnownReferents.Scopes
+module
+
+public import Whitefoot.DescribeProof.KnownReferents.Scopes
 
 /-!
 # Arrivals at a join site (part L8, #2193)
@@ -7,6 +9,9 @@ Normal control flow can arrive at phase 5 only by selecting a member of
 `joinsAt`. That member has the starting call and block that give the site
 its scope. Phase 6 is reached only from phase 5 of the same position.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.KnownReferents
 

@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.EntryArrivals
-import Whitefoot.DescribeProof.KnownReferents.Typed
-import Whitefoot.DescribeProof.Others.Roots
-import Whitefoot.DescribeProof.PassedGiven
+module
+
+public import Whitefoot.DescribeProof.EntryArrivals
+public import Whitefoot.DescribeProof.KnownReferents.Typed
+public import Whitefoot.DescribeProof.Others.Roots
+public import Whitefoot.DescribeProof.PassedGiven
 
 /-!
 # The types of what an evaluation reads and divides (part L8, #2162)
@@ -15,6 +17,9 @@ since it is read whole from a binding the code follows to a referent
 and the formed acts, not from the places the reference selects, so that it holds
 of an empty run too.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.PassedLive
 

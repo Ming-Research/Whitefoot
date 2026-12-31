@@ -1,4 +1,6 @@
-import Whitefoot.Prelude.LinkedPoints
+module
+
+public import Whitefoot.Prelude.LinkedPoints
 
 /-! # The two controls of a supplied object constructor
 
@@ -6,6 +8,9 @@ The name at a continuation also names the entry. Track the exact points
 and constrain every successful execution of each row, including executions
 with other stores or redirections.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 open Prelude

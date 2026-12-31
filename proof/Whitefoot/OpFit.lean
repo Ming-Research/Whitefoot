@@ -1,5 +1,7 @@
-import Whitefoot.CellTypes
-import Whitefoot.OpProof.Values
+module
+
+public import Whitefoot.CellTypes
+public import Whitefoot.OpProof.Values
 
 /-!
 # Fit and part L5's types at the operation rows
@@ -15,6 +17,9 @@ another enum as an operand agreement is not proved; both judgments go into the
 parts and compare a constant capacity with the one its type writes. These rows give a `Bool` whatever their
 operands are, so their result fits with no premise on the operands.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace L3
@@ -230,7 +235,7 @@ local instance : LawfulBEq Ty where
 /-! ## The types each row takes and gives -/
 
 /-- A row takes and gives only the types above. -/
-private def RowTypes (row : ScalarRow) : Prop :=
+def RowTypes (row : ScalarRow) : Prop :=
   ∀ (inv : Inventory) (o : Op) (targs tys : List Ty) (rt : Ty),
     row.admits inv [] o targs tys = some rt → (∀ t ∈ tys, RowTy t) ∧ RowTy rt
 
@@ -279,7 +284,7 @@ private theorem pair_primitive {ts td : Ty} {p : NumTy × NumTy} (h : p ∈ conv
   · exact flat h
 
 /-- What a row's Result type is, of a primitive operand type. -/
-private abbrev Gives (res : Ty → Ty) : Prop := ∀ t, isPrimitive t = true → RowTy (res t)
+abbrev Gives (res : Ty → Ty) : Prop := ∀ t, isPrimitive t = true → RowTy (res t)
 
 private theorem two {t u : Ty} (ht : RowTy t) (hu : RowTy u) : ∀ x ∈ [t, u], RowTy x := by
   intro x m

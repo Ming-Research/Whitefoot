@@ -1,11 +1,16 @@
-import Whitefoot.DescribeProof.CreatedStates
-import Whitefoot.DescribeProof.SuppliedEntry
-import Whitefoot.DescribeProof.ClauseReads.RootedReads
-import Whitefoot.StateProof.FramesAlike
-import Whitefoot.CallProof.CallWritten
-import Whitefoot.DescribeProof.Since
+module
+
+public import Whitefoot.DescribeProof.CreatedStates
+public import Whitefoot.DescribeProof.SuppliedEntry
+public import Whitefoot.DescribeProof.ClauseReads.RootedReads
+public import Whitefoot.StateProof.FramesAlike
+public import Whitefoot.CallProof.CallWritten
+public import Whitefoot.DescribeProof.Since
 
 /-! # The value installed by a supplied shared constructor -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.SuppliedBirth
 

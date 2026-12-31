@@ -1,11 +1,13 @@
-import Whitefoot.OwnProofs.DirectRuns
-import Whitefoot.ConcurrencyProof.HandleRoom
-import Whitefoot.DescribeProof.Others
-import Whitefoot.DescribeProof.Since
-import Whitefoot.DescribeProof.WaysKept.Words
-import Whitefoot.OwnProofs.CallBegins
-import Whitefoot.OwnProofs.HostSites
-import Whitefoot.OwnProofs.PassedFits
+module
+
+public import Whitefoot.OwnProofs.DirectRuns
+public import Whitefoot.ConcurrencyProof.HandleRoom
+public import Whitefoot.DescribeProof.Others
+public import Whitefoot.DescribeProof.Since
+public import Whitefoot.DescribeProof.WaysKept.Words
+public import Whitefoot.OwnProofs.CallBegins
+public import Whitefoot.OwnProofs.HostSites
+public import Whitefoot.OwnProofs.PassedFits
 
 /-!
 # What a call leaves of the words of its caller's windows (#2136)
@@ -24,6 +26,9 @@ row saved, or the host one that a host call names. Those places have a type, and
 no part of a storage has one (`saved_off`, `host_off`). A step of another strand
 writes no root the caller names.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.WaysKept
 
@@ -164,7 +169,7 @@ private theorem below_types (at' : w.At m) (reach : R.run.Reached m) (binders : 
   exact reach.2.2.1.frameLive found (by rw [frames]; simp [hk])
 
 /-- A step none of whose events covers the storage or its word keeps both. -/
-private theorem WordHeld.after (h : WordHeld w p i T m) (reach : R.run.Reached m) (binders : BindersKept w)
+theorem WordHeld.after (h : WordHeld w p i T m) (reach : R.run.Reached m) (binders : BindersKept w)
     (old : w.Old p.root) (next : w.At m') (rel : FrameStep.Rel s m m')
     (moves : ∀ r, w.Old r → Standing r m.store →
       Standing r m'.store ∧ Edits (WritesUnder.Under w.chosen) r m.store m'.store)
@@ -192,7 +197,7 @@ private theorem WordHeld.after (h : WordHeld w p i T m) (reach : R.run.Reached m
 
 /-- No event of the call's own step, or of the host's production for it, is at
 the word, where no row it ran replaced the storage. -/
-private theorem WordHeld.off (h : WordHeld w p i T m) (old : w.Old p.root) (nc : ∀ c, p.root ≠ .constant c)
+theorem WordHeld.off (h : WordHeld w p i T m) (old : w.Old p.root) (nc : ∀ c, p.root ≠ .constant c)
     (word : i ≠ Layout.slots) (notLen : i ≠ Layout.len) (reach : R.run.Reached m) (history : R.run.AgreedRun m)
     (live : m.ended = none)
     (kept : ∀ {st : Strand P} {f : Frame P} {callers : List (Frame P)} {store : Store} {evs : List RowEvent}

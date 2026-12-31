@@ -1,4 +1,6 @@
-import Whitefoot.OwnProofs.MemberEffects
+module
+
+public import Whitefoot.OwnProofs.MemberEffects
 
 /-!
 # Projecting work owed before the next row
@@ -6,6 +8,9 @@ import Whitefoot.OwnProofs.MemberEffects
 The walks of owned values and the pending work they produce do not
 mention code points. Their events still use the origin of the strand.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.InOrder
 

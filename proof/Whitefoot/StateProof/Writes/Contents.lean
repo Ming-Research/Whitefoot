@@ -1,7 +1,9 @@
-import Whitefoot.StateProof.Writes.Observations
-import Whitefoot.StateProof.Extend.Acts
-import Whitefoot.StateProof.Header.Iterations
-import Whitefoot.StateProof.Values
+module
+
+public import Whitefoot.StateProof.Writes.Observations
+public import Whitefoot.StateProof.Extend.Acts
+public import Whitefoot.StateProof.Header.Iterations
+public import Whitefoot.StateProof.Values
 
 /-!
 # A written root's new version agrees with the store (piece 2b)
@@ -15,6 +17,9 @@ capture (`Lands`). The new version is the old one with the value at that path
 after the write: an ordinary root's version equals the store's content, and a
 formal's agrees at each of its observations, by `Writes/Observations.lean`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

@@ -1,14 +1,16 @@
-import Whitefoot.ConcurrencyProof.MemberPlaceFrame
-import Whitefoot.DescribeProof.WaysKept.Callers
-import Whitefoot.DescribeProof.WaysKept.CallActs
-import Whitefoot.DescribeProof.WaysKept.Operands
-import Whitefoot.DescribeProof.WaysKept.Paths
-import Whitefoot.DescribeProof.WaysKept.Returned
-import Whitefoot.DescribeProof.ClauseReads.Joined
-import Whitefoot.DescribeProof.ClauseReads.Return
-import Whitefoot.DescribeProof.EdgeBegins
-import Whitefoot.DescribeProof.InPlaceCalls
-import Whitefoot.StateRowsProof
+module
+
+public import Whitefoot.ConcurrencyProof.MemberPlaceFrame
+public import Whitefoot.DescribeProof.WaysKept.Callers
+public import Whitefoot.DescribeProof.WaysKept.CallActs
+public import Whitefoot.DescribeProof.WaysKept.Operands
+public import Whitefoot.DescribeProof.WaysKept.Paths
+public import Whitefoot.DescribeProof.WaysKept.Returned
+public import Whitefoot.DescribeProof.ClauseReads.Joined
+public import Whitefoot.DescribeProof.ClauseReads.Return
+public import Whitefoot.DescribeProof.EdgeBegins
+public import Whitefoot.DescribeProof.InPlaceCalls
+public import Whitefoot.StateRowsProof
 
 /-!
 # What a call leaves of the ways of its caller's references (#2136)
@@ -23,6 +25,9 @@ A call that passes no reference, as each started one is, leaves the store
 (`joined_keeps`). The row itself evaluates only operations in place
 (`inPlace_operation`), with values for arguments (`inPlace_keeps`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace WaysKept

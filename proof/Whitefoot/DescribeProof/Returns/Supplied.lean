@@ -1,11 +1,13 @@
-import Whitefoot.SourceRowsRealize
-import Whitefoot.DescribeProof.ClauseReads.PassedTyped
-import Whitefoot.DescribeProof.Returns.Statements
-import Whitefoot.OwnProofs.ExitTrace
-import Whitefoot.OwnProofs.OtherSteps
-import Whitefoot.DescribeProof.WaysKept.Paths
-import Whitefoot.OwnProofs.RowCreate
-import Whitefoot.OwnProofs.WrittenFits
+module
+
+public import Whitefoot.SourceRowsRealize
+public import Whitefoot.DescribeProof.ClauseReads.PassedTyped
+public import Whitefoot.DescribeProof.Returns.Statements
+public import Whitefoot.OwnProofs.ExitTrace
+public import Whitefoot.OwnProofs.OtherSteps
+public import Whitefoot.DescribeProof.WaysKept.Paths
+public import Whitefoot.OwnProofs.RowCreate
+public import Whitefoot.OwnProofs.WrittenFits
 
 /-! # References across a supplied call
 
@@ -13,6 +15,9 @@ The caller supplies the selection and the empty destinations. The definition
 gives typing on return for a written parameter only. For a read through a
 different parameter use the separation of the actual edits instead.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns.Supplied
 

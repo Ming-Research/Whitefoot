@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.KnownReferents.Transfers
-import Whitefoot.DescribeProof.Forms.Taken
-import Whitefoot.DescribeProof.VersionsKept
-import Whitefoot.StateProof.Edges
+module
+
+public import Whitefoot.DescribeProof.KnownReferents.Transfers
+public import Whitefoot.DescribeProof.Forms.Taken
+public import Whitefoot.DescribeProof.VersionsKept
+public import Whitefoot.StateProof.Edges
 
 /-!
 # Key sets at the declaration of a reference and through later acts
@@ -11,6 +13,9 @@ even when the current history no longer lets us use it. Reading the key sets
 from that version makes the invariant independent of history. At a use,
 `keys_eq` connects this reading to the one guarded by validity.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.RootKeys
 

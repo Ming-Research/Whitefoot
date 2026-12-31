@@ -1,16 +1,21 @@
-import Whitefoot.ViewsProof.Consumed
-import Whitefoot.ViewsProof.Constants
-import Whitefoot.ViewsProof.Grounds
-import Whitefoot.ViewsProof.Overlap
-import Whitefoot.ViewsProof.Typed
-import Whitefoot.ViewsProof.Written
-import Whitefoot.ViewsStatements
+module
+
+public import Whitefoot.ViewsProof.Consumed
+public import Whitefoot.ViewsProof.Constants
+public import Whitefoot.ViewsProof.Grounds
+public import Whitefoot.ViewsProof.Overlap
+public import Whitefoot.ViewsProof.Typed
+public import Whitefoot.ViewsProof.Written
+public import Whitefoot.ViewsStatements
 
 /-!
 # Two agreeing views of an accepted program realize it
 
 The proofs of `ViewsStatements.lean`, each from the files beside this one.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

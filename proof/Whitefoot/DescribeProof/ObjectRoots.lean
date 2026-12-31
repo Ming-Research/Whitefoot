@@ -1,10 +1,12 @@
-import Whitefoot.DescribeProof.ClauseReads.Invariants
-import Whitefoot.DescribeProof.ClauseReads.RootsSites
-import Whitefoot.DescribeProof.Forms.Formals
-import Whitefoot.DescribeProof.Forms.Start
-import Whitefoot.DescribeProof.LeftStates
-import Whitefoot.DescribeProof.Others.Edges
-import Whitefoot.DescribeProof.RootTypes.Proved
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.Invariants
+public import Whitefoot.DescribeProof.ClauseReads.RootsSites
+public import Whitefoot.DescribeProof.Forms.Formals
+public import Whitefoot.DescribeProof.Forms.Start
+public import Whitefoot.DescribeProof.LeftStates
+public import Whitefoot.DescribeProof.Others.Edges
+public import Whitefoot.DescribeProof.RootTypes.Proved
 
 /-!
 # The root of an atomic statement's object, from its first act to its last (#2011)
@@ -17,6 +19,9 @@ root leave before it does anything else (`symEdges_seven_root`,
 statement's binding a reference to (`root_typed`), so it is the type the first
 edge gave it [SHARE-2, STATE-3].
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace FormsProof

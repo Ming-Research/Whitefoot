@@ -1,9 +1,11 @@
-import Whitefoot.DescribeProof.ClauseReads.RootsLive
-import Whitefoot.DescribeProof.EntryArrivals
-import Whitefoot.DescribeProof.WaysKept.Arguments
-import Whitefoot.OwnProofs.SharesKept
-import Whitefoot.OwnProofs.StartStep
-import Whitefoot.ViewsProof.Arguments
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.RootsLive
+public import Whitefoot.DescribeProof.EntryArrivals
+public import Whitefoot.DescribeProof.WaysKept.Arguments
+public import Whitefoot.OwnProofs.SharesKept
+public import Whitefoot.OwnProofs.StartStep
+public import Whitefoot.ViewsProof.Arguments
 
 /-!
 # The places an activation begins with (#2136)
@@ -21,6 +23,9 @@ place is typed from the root of another activation or of an object (`row_gave`),
 binding the arguments changes no such root, so the steps lead there in the store the
 activation reads first (`arguments_hold`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

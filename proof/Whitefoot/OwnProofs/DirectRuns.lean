@@ -1,7 +1,12 @@
-import Whitefoot.OwnProofs.CallWrites
-import Whitefoot.OwnProofs.WholeRuns
+module
+
+public import Whitefoot.OwnProofs.CallWrites
+public import Whitefoot.OwnProofs.WholeRuns
 
 /-! # Direct call paths in the machine's own run -/
+
+@[expose] public section
+
 
 namespace Kernel
 

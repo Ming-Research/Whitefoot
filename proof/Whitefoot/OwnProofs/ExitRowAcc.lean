@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.ExitBinderSet
-import Whitefoot.OwnProofs.ExitRowKept
+module
+
+public import Whitefoot.OwnProofs.ExitBinderSet
+public import Whitefoot.OwnProofs.ExitRowKept
 
 /-!
 # Which places a row writes (#1584)
@@ -10,6 +12,9 @@ also shows that no write or consumption of the row is at the root
 (`root_accesses`), which `accesses_avoid` states for the row of a running frame
 at an ordinary node.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace RowRoots

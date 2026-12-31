@@ -1,4 +1,6 @@
-import Whitefoot.StateProof.Bounds.Places
+module
+
+public import Whitefoot.StateProof.Bounds.Places
 
 /-!
 # The value a state names of a place (piece 7 of part L8's proofs)
@@ -11,6 +13,9 @@ one type and one content are one (`same_read`), and so are the measures of
 them (`same_measure`). Each reads the same in the frames of the two states
 (`same_eval`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

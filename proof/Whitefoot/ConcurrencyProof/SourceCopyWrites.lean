@@ -1,11 +1,16 @@
-import Whitefoot.CallProof.MemberLayer
-import Whitefoot.CallProof.CopyOrigins
+module
+
+public import Whitefoot.CallProof.MemberLayer
+public import Whitefoot.CallProof.CopyOrigins
 
 /-! # Locating a write through a member's inherited redirects [WAIT-2]
 
 The source statement constrains the original place. The edit at the
 numbered copy uses the actor's first matching redirect, which need not
 be the first entry of the owner's layer. -/
+
+@[expose] public section
+
 
 namespace Kernel.SourceCopyWrites
 

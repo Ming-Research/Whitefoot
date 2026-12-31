@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.LedEntrySteps
-import Whitefoot.DescribeProof.ReferencesSelect.JoinNames
+module
+
+public import Whitefoot.DescribeProof.LedEntrySteps
+public import Whitefoot.DescribeProof.ReferencesSelect.JoinNames
 
 /-!
 # Entry operands along a symbolic run (#2191)
@@ -8,6 +10,9 @@ Retain the values at their original names. At a header retain them
 also in the state on entry to the loop, the domain of KeepsInputs on
 the next iteration. This argument does not compare saved paths.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.LedAlike
 

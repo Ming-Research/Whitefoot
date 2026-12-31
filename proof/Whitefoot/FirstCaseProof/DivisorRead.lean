@@ -1,5 +1,10 @@
-import Whitefoot.FirstCaseDivisionStuck
-import Whitefoot.SyntaxProof.ReferentOperand
+module
+
+import all Init.Data.Repr
+import all Init.Data.ToString.Extra
+import all Init.Data.String.Defs
+public import Whitefoot.FirstCaseDivisionStuck
+public import Whitefoot.SyntaxProof.ReferentOperand
 
 /-!
 # The divisor read by the started context's assignment
@@ -8,6 +13,9 @@ The guarded variant and the original program have different right sides
 at the same position. On the unguarded variant the schedule reaches the
 assignment. Compare the store's value there with what the stop implies.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -39,7 +47,7 @@ theorem firstCaseParams_div (vs : List Owned) :
 
 /-- Read the value directly, checking that the started context is ready,
 with no copies, at the assignment to the atomic statement's binding. -/
-private def readDivisor (m : Machine SourcePt) : Option Int :=
+def readDivisor (m : Machine SourcePt) : Option Int :=
   match m.ended, m.strand? [0] with
   | none, some st =>
     match st.completed, st.pending, st.mode, st.frames, st.redirect with

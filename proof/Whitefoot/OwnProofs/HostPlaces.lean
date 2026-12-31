@@ -1,7 +1,9 @@
-import Whitefoot.OwnProofs.CallSteps
-import Whitefoot.OwnProofs.ExitControlSame
-import Whitefoot.OwnProofs.HostCalls
-import Whitefoot.OwnProofs.OpenStateShaped
+module
+
+public import Whitefoot.OwnProofs.CallSteps
+public import Whitefoot.OwnProofs.ExitControlSame
+public import Whitefoot.OwnProofs.HostCalls
+public import Whitefoot.OwnProofs.OpenStateShaped
 
 /-!
 # The places a host call writes (#1876)
@@ -18,6 +20,9 @@ The last part gives what each of the three steps that write for a host call
 leaves of the store: the call itself where it does not wait, the host's
 production of the outcome, and the step that takes it (`Written`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace HostPlaces

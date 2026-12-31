@@ -1,6 +1,8 @@
-import Whitefoot.OwnProofs.CountRows
-import Whitefoot.OwnProofs.StatementBindingsTyped
-import Whitefoot.OwnProofs.ReleaseWalks
+module
+
+public import Whitefoot.OwnProofs.CountRows
+public import Whitefoot.OwnProofs.StatementBindingsTyped
+public import Whitefoot.OwnProofs.ReleaseWalks
 
 /-!
 # The controls of a row keep the count of handles
@@ -13,6 +15,9 @@ new activation's bindings, and a return's in the places it writes, in the
 strand's result for its join, in the binding the strand's own release takes
 them from, or in the ordered results of the entry.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace CountControls

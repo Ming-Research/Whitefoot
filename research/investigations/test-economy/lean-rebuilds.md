@@ -871,3 +871,25 @@ The job took 1,269 s. The other stages took 4.198, 3.480, 5.320,
 36.369 and 4.955 s in coverage, theorem, conformance, run and syntax
 order. This is a successful build close to the 1,260 s build limit
 on the later tree, separate from the matched layout comparison.
+
+## Lean's module system, 30 December 2026
+
+Measured once each on a virtual machine with 32 threads and 92 GB, on main
+`de7dcff8b2`, with `lake build +Whitefoot`, which holds the 3,080 files of the
+model and no fixture. Both sides had the faster repeat removal in
+`Theory.lean`. In each edit, `have _p : 1 + 1 = 2 := rfl` was put first in one
+proof. Before each edit the build was complete.
+
+| What was done | Before: seconds, files built | Module system: seconds, files built |
+| --- | --- | --- |
+| Build from nothing | 884, 3,080 | 846, 3,080 |
+| Change the proof of `Part.root` in `Store.lean` | 748, 2,981 | 21, 1 |
+| Change the proof of `PlaceAt.formationRoot_known` in `StateSource.lean` | 595, 1,701 | 22, 1 |
+| Change the proof of `activationEnd_scope` in `Interpreter.lean` | not measured | 25, 1 |
+
+Adding a theorem or changing a statement or definition still rebuilds the
+files that import it.
+
+`Fixtures/MemberClauses.lean` took 1,210 s in the kept record and 7.7 s once
+`elimRows` found repeats by hash in compiled code. `elimRows_eq_hashed`
+proves both forms equal.
