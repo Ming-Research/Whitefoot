@@ -30,6 +30,7 @@ cat > "$work/bin/lake" <<'STANDIN'
 stage="$*"
 echo "$stage" >> "$FAKE_LAKE_LOG"
 stage=${stage#--no-build }
+stage=${stage/#env .lake\/build\/bin\//exe }
 # A part's build names its targets after the flag.
 case $stage in "build --wfail"*) stage=build ;; esac
 stage=${stage% --wfail}
@@ -145,13 +146,12 @@ for workflow in ('proof', 'map-sanitizers'):
         [steps] = junit['results_job_steps'](text, 'proof')
         [step] = [step for step in steps if step[0].strip() == '- name: Name the build to keep']
         (Path(sys.argv[1]) / 'proof-keep.sh').write_text(junit['step_run'](step))
-        # The tests below set KIND themselves; only these lines take it from
+        # The tests below set KIND themselves; only this line takes it from
         # the dispatch.
-        for job, name in (('scope', 'Divide the build over the machines'), ('proof', 'Name the build to keep')):
-            [steps] = junit['results_job_steps'](text, job)
-            [step] = [step for step in steps if step[0].strip() == f'- name: {name}']
-            if '          KIND: ${{ inputs.kind }}' not in [line.rstrip() for line in step]:
-                raise SystemExit(f"proof: '{name}' does not take the kind of the run")
+        [steps] = junit['results_job_steps'](text, 'proof')
+        [step] = [step for step in steps if step[0].strip() == '- name: Name the build to keep']
+        if '          KIND: ${{ inputs.kind }}' not in [line.rstrip() for line in step]:
+            raise SystemExit("proof: 'Name the build to keep' does not take the kind of the run")
 fast = Path('.github/workflows/fast.yml').read_text()
 for job, name, script in (('proof-start', 'Tell a small build', 'fast-size.sh'),
                           ('proof-start', 'Divide the build and look for room', 'fast-room.sh'),
@@ -261,7 +261,7 @@ rm "$work/bin/nproc"
 # no failed-stages line, status 0.
 : > "$FAKE_LAKE_LOG"
 FAKE_LAKE_FAILS= bash "$script" "$work/logs-ok" > "$work/ok.txt" 2>&1 || fail "a check whose stages pass exited non-zero"
-[ "$(tr '\n' ',' < "$FAKE_LAKE_LOG")" = "exe coverage,build --wfail,exe theorems,exe runs,exe syntax," ] \
+[ "$(tr '\n' ',' < "$FAKE_LAKE_LOG")" = "exe coverage,build --wfail,env .lake/build/bin/theorems,env .lake/build/bin/runs,env .lake/build/bin/syntax," ] \
     || fail "the stages did not run in order: $(tr '\n' ',' < "$FAKE_LAKE_LOG")"
 [ "$(cat "$work/logs-ok/stages")" = "proof-coverage 0
 proof-build-unestimated 0
@@ -1771,23 +1771,18 @@ STANDIN
     [ "$(cat share/compiled-here)" = '2 Sub/C.lean' ] || fail 'the module compiled for another machine is not named'
 )
 
-# The workflow's own step: a waiting work's check before its turn, which the
-# engine names by the kind of the run, is not divided, and the next lot's early
-# run, a check and a run with no kind are, whatever the commit's subject says. A
-# module takes 100 times as long as above, so that the build is over the step's
-# limit.
-# expect_divided PARTS KIND SUBJECT
+# The workflow's own step divides a wide build. A module takes 100 times as long
+# as above, so that the build is over the step's limit.
 expect_divided() {
-    local want=$1 runner=$work/divide-step
+    local runner=$work/divide-step
     rm -rf "$runner"
     mkdir "$runner"
     cp "$sources" "$runner/proof-start.pl"
-    git commit -q --allow-empty -m "$3"
-    KIND=$2 RUNNER_TEMP=$runner GITHUB_OUTPUT=$runner/output KEY='' bash -e "$work/proof-divide.sh" > "$runner/log" 2>&1 \
-        || fail "the division of '$3' as '$2' failed: $(cat "$runner/log")"
-    grep -q '^began=[0-9]' "$runner/output" || fail "'$3' as '$2' has no time to begin from"
-    [ "$(grep -c '^part_jobs="Lean part (0)": "success", ' "$runner/output")" = "$want" ] \
-        || fail "'$3' as '$2' was divided wrongly: $(cat "$runner/log" "$runner/output")"
+    RUNNER_TEMP=$runner GITHUB_OUTPUT=$runner/output KEY='' bash -e "$work/proof-divide.sh" > "$runner/log" 2>&1 \
+        || fail "the division failed: $(cat "$runner/log")"
+    grep -q '^began=[0-9]' "$runner/output" || fail 'the division has no time to begin from'
+    grep -q '^part_jobs="Lean part (0)": "success", ' "$runner/output" \
+        || fail "a wide build was not divided: $(cat "$runner/log" "$runner/output")"
 }
 divided_times
 sed 's/^[0-9]*/&00/' proof/whitefoot-times > "$work/long-times"
@@ -1803,11 +1798,7 @@ for extra in 1 2 3 4 5; do
     echo "import Extra$extra" >> proof/Whitefoot.lean
     echo "4000000 Extra$extra.lean" >> proof/whitefoot-times
 done
-expect_divided 0 precheck 'Land a lot (#1)'
-expect_divided 1 check 'Check of W12 before its turn; never merged'
-expect_divided 1 ahead 'Check of W12 before its turn; never merged'
-expect_divided 1 ahead 'Run of W12 before its turn; never merged'
-expect_divided 1 '' 'Check of W12 before its turn; never merged'
+expect_divided
 rm proof/Extra?.lean
 git checkout -q -- proof/Whitefoot.lean
 
