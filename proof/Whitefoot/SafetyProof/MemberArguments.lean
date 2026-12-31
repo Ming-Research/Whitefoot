@@ -1,11 +1,15 @@
 module
 
 import all Init.Data.String.Defs
+public import Whitefoot.CallProof.Forwarding
+public import Whitefoot.CallProof.FrameMoves
+public import Whitefoot.ReadyArrivalsProof
 public import Whitefoot.DescribeProof.RootTypes.Backed
 public import Whitefoot.DescribeProof.RootTypes.Names
-public import Whitefoot.DescribeProof.LoopRows
+public import Whitefoot.DescribeProof.LoopHeader
 public import Whitefoot.DescribeProof.MemberFrames
 public import Whitefoot.SafetyProof.MemberOldValue
+public import Whitefoot.SafetyProof.FirstReturn
 public import Whitefoot.DescribeProof.Expressions.Borrows
 public import Whitefoot.DescribeProof.Expressions.Operations
 public import Whitefoot.RowPrefix
@@ -237,7 +241,7 @@ end Kernel.MemberEntry
 
 namespace Kernel.MemberEntry
 
-private theorem finishesAtCut {P : Type} {Q : Control P → Prop} {r : StrandReach}
+theorem finishesAtCut {P : Type} {Q : Control P → Prop} {r : StrandReach}
     {start row : Row P} {s t : Store} {events : List RowEvent}
     (all : RowFinishes Q start) (path : RowPrefix r start s row t events) :
     RowFinishes Q row := by
@@ -887,28 +891,44 @@ end Kernel.MemberEntry
 
 namespace Kernel.MemberEntry
 
-private theorem outsideCandidate {c : MemberCtx} {r : String} (mem : r ∈ c.candidates) :
-    r ∉ c.inner ∧ ((c.tys.lookup r).bind cellTy?).isNone = false := by
+private theorem candidateUse {c : MemberCtx} {r : String} (mem : r ∈ c.candidates) :
+    (∃ u, c.tys.lookup r = some (.owned u)) ∧
+    ((c.tys.lookup r).bind cellTy?).isNone = false ∧ r ∉ c.inner ∧
+    ∃ p n name, (p,n) ∈ c.nodes ∧ name ∈ c.mayCell n ∧
+      (scopeAt c.f p).lookup name = some r := by
   unfold MemberCtx.candidates at mem
-  obtain ⟨⟨_, _⟩, _, mem⟩ := List.mem_flatMap.mp mem
-  obtain ⟨_, _, mem⟩ := List.mem_filterMap.mp mem
-  obtain ⟨_, _, mem⟩ := Option.bind_eq_some_iff.mp mem
+  obtain ⟨⟨p,n⟩, node, mem⟩ := List.mem_flatMap.mp mem
+  obtain ⟨name, used, mem⟩ := List.mem_filterMap.mp mem
+  obtain ⟨root, scope, mem⟩ := Option.bind_eq_some_iff.mp mem
   split at mem
   · cases mem
   · rename_i excluded
-    cases mem
-    constructor
+    have eq : root = r := Option.some.inj mem
+    subst r
+    have typed : ((c.tys.lookup root).bind cellTy?).isNone = false :=
+      Bool.eq_false_iff.mpr fun missing => excluded (Bool.or_eq_true_iff.mpr (.inr missing))
+    refine ⟨?_, typed, ?_, p, n, name, node, used, scope⟩
+    · cases h : c.tys.lookup root with
+      | none => rw [h] at typed; cases typed
+      | some t =>
+        rw [h] at typed
+        cases t with
+        | owned u => exact ⟨u,rfl⟩
+        | ref | unread => cases typed
     · intro localRoot
       exact excluded (Bool.or_eq_true_iff.mpr (.inl (List.contains_iff_mem.mpr localRoot)))
-    · exact Bool.eq_false_iff.mpr fun missing => excluded (Bool.or_eq_true_iff.mpr (.inr missing))
 
-/-- The singleton iteration table filters out every binding declared
-by the iteration, including its counted binder. -/
-theorem iterationCandidate {prm : RowParams} {src : Source} {site : SourceSite}
-    (loop : site.form ≠ .run) {fn : SourceFn} (found : src.fn? site.fn = some fn)
+/-- Recover the occurrence that put a root into the site's candidate list.
+Deduplication preserves existence but does not identify the running member. -/
+theorem cellCandidate {prm : RowParams} {src : Source} {site : SourceSite}
+    {fn : SourceFn} (found : src.fn? site.fn = some fn)
     {i : Nat} {x : SiteCell} (listed : (site.cells prm src)[i]? = some x) :
-    x.root ∉ declaredInside (.iteration site.first) fn ∧
-      (((siteBindings src fn prm).lookup x.root).bind cellTy?).isNone = false := by
+    ∃ u, (siteBindings src fn prm).lookup x.root = some (.owned u) ∧
+      (((siteBindings src fn prm).lookup x.root).bind cellTy?).isNone = false ∧
+      ∃ m ∈ site.solo, x.root ∉ declaredInside m fn ∧
+        ∃ p n name, (p,n) ∈ m.statementNodes fn ∧
+          name ∈ (MemberCtx.of prm src fn site.outer m).mayCell n ∧
+          (scopeAt fn p).lookup name = some x.root := by
   have mem := List.mem_of_getElem? listed
   rw [SourceSite.cells, found] at mem
   change x ∈ cellsOf prm src fn site.outer site.serves site.solo at mem
@@ -917,6 +937,22 @@ theorem iterationCandidate {prm : RowParams} {src : Source} {site : SourceSite}
   obtain ⟨r, roots, result⟩ := List.mem_filterMap.mp mem
   obtain ⟨c, contexts, candidate⟩ := List.mem_flatMap.mp (List.mem_eraseDups.mp roots)
   obtain ⟨m, member, rfl⟩ := List.mem_map.mp contexts
+  obtain ⟨_, _, result⟩ := Option.bind_eq_some_iff.mp result
+  obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp result
+  obtain ⟨⟨u, typed⟩, scalar, outer, use⟩ :=
+    candidateUse (c := MemberCtx.of prm src fn site.outer m) candidate
+  exact ⟨u, typed, scalar, m, member, outer, use⟩
+
+#print axioms cellCandidate
+
+/-- The singleton iteration table filters out every binding declared
+by the iteration, including its counted binder. -/
+theorem iterationCandidate {prm : RowParams} {src : Source} {site : SourceSite}
+    (loop : site.form ≠ .run) {fn : SourceFn} (found : src.fn? site.fn = some fn)
+    {i : Nat} {x : SiteCell} (listed : (site.cells prm src)[i]? = some x) :
+    x.root ∉ declaredInside (.iteration site.first) fn ∧
+      (((siteBindings src fn prm).lookup x.root).bind cellTy?).isNone = false := by
+  obtain ⟨_, _, scalar, m, member, outside, _⟩ := cellCandidate found listed
   have solo : site.solo = [.iteration site.first] := by
     unfold SourceSite.solo
     cases h : site.form
@@ -924,9 +960,7 @@ theorem iterationCandidate {prm : RowParams} {src : Source} {site : SourceSite}
     all_goals rfl
   rw [solo, List.mem_singleton] at member
   subst m
-  obtain ⟨_, _, result⟩ := Option.bind_eq_some_iff.mp result
-  obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp result
-  exact outsideCandidate (c := MemberCtx.of prm src fn site.outer (.iteration site.first)) candidate
+  exact ⟨outside, scalar⟩
 
 private theorem skippedLets (body : List Tree) (b : SPos) (env : List (String × String))
     (n j : Nat) (first : firstRunnable body n = some j) : letsBefore body b n j env = env := by
@@ -1075,4 +1109,290 @@ theorem iterationStart {code : Started SiteCode} {env : Env} {ms : Nat → Machi
 
 #print axioms iterationStart
 
+end Kernel.MemberEntry
+
+namespace Kernel.MemberEntry
+
+private theorem advanceEndpoint {r : StrandReach} {initial : Row SourcePt} {s : Store}
+    {before after : List RowEvent} {p : Place} {next : Held → Row SourcePt} {dest : SourcePt}
+    (path : RowPrefix r initial s (.read p next) s before)
+    (ran : execRow r (.read p next) s before = .ok s after (.goto dest)) :
+    ∃ h pre, RowPrefix r initial s (next h) s pre ∧
+      execRow r (next h) s pre = .ok s after (.goto dest) := by
+  rw [execRow] at ran
+  split at ran
+  · rename_i h defined got
+    exact ⟨h, _, path.step (.read rfl defined got), ran⟩
+  · cases ran
+
+private theorem headerEvidence {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {j : Nat} {st parent : Strand SourcePt} {g frame : Frame SourcePt} {fs : List (Frame SourcePt)}
+    {n : Fin j} (starter : (ms n.val).strand? st.id = some parent)
+    (frames : parent.frames = frame :: fs)
+    (step : stepBy code env (ms n.val) st.id = some (ms (n.val+1)))
+    {lower upper home names next leave events}
+    (row : Code.rowAt code frame.point frame.act = headerReads lower upper home names next leave)
+    (ran : execRow parent.reach (Code.rowAt code frame.point frame.act) (ms n.val).store [] =
+      .ok (ms n.val).store events (.goto g.point))
+    (distinct : leave ≠ g.point)
+    (saves : ∀ lo hi refs, ∃ inside, (next lo hi refs).caller = some (.launch (some (lo,hi)) refs inside))
+    (low : UnsignedAt (ms n.val).store (parent.reached lower))
+    (high : UnsignedAt (ms n.val).store (parent.reached upper)) :
+    HeaderInput code env ms j st g ∧
+      (∀ p, RunTo code env ms p → j < p →
+        (∀ l, n.val < l → l < j → (ms l).strand? st.id = some st) →
+        Preparation code env ms j st g) := by
+  refine ⟨⟨n.val,parent,frame,fs,_,_,_,_,_,events,_,n.isLt,starter,frames,step,row,ran,
+    distinct,saves,low,high⟩, ?_⟩
+  intro p run lt stable x v mem
+  have path : RowPrefix parent.reach (Code.rowAt code frame.point frame.act) (ms n.val).store
+      (headerReads lower upper home names next leave) (ms n.val).store [] := by
+    rw [row]
+    exact .entry
+  rw [row] at ran
+  unfold headerReads at path ran
+  obtain ⟨_,_,first,rest⟩ := advanceEndpoint path ran
+  obtain ⟨_,_,second,finish⟩ := advanceEndpoint first rest
+  split at finish
+  · rename_i lo hi
+    split at finish
+    · rename_i less
+      simp only [ite_eq_left less] at second
+      obtain ⟨a,z,whole⟩ := reachedWholeBinding
+        (run.started (Nat.le_of_lt (Nat.lt_trans n.isLt lt))) starter (home x) x
+      refine ⟨n.val,.binding a z,parent,frame,fs,home,names,_,events,next lo hi,
+        n.isLt,starter,step,stable,frames,second,finish,?_,whole,mem⟩
+      exact fun refs => ⟨some (lo,hi), saves lo hi refs⟩
+    · simp only [execRow] at finish
+      cases finish
+      exact absurd rfl distinct
+  · cases finish
+
+/-- Recover the header instruction at the strict predecessor. The
+destination's site rules out the exit continuation. The same instruction
+determines which names could have been copied into the launch. -/
+theorem guardInput {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {j : Nat} {st parent : Strand SourcePt} {g frame : Frame SourcePt} {fs : List (Frame SourcePt)}
+    {site : SourceSite} (atSite : code.code.siteAt g.point = some site)
+    (loop : site.form ≠ .run) {fn : SourceFn} (found : code.code.base.source.fn? site.fn = some fn)
+    {pi : PosInfo} (info : posInfo fn site.first = some pi)
+    {n : Fin j} (starter : (ms n.val).strand? st.id = some parent)
+    (frames : parent.frames = frame :: fs)
+    (step : stepBy code env (ms n.val) st.id = some (ms (n.val+1)))
+    (name : frame.point.fn = site.fn) (pos : frame.point.pos = site.first)
+    (phase : frame.point.phase = 2)
+    (role : frame.point.caller = none ∨ ∃ w, frame.point.caller = some (.member w) ∧
+      code.code.hasMember w = true ∧ w.region.isPrefixOf frame.point.pos = true)
+    {events : List RowEvent}
+    (ran : execRow parent.reach (Code.rowAt code frame.point frame.act) (ms n.val).store [] =
+      .ok (ms n.val).store events (.goto g.point))
+    (low : UnsignedAt (ms n.val).store (parent.reached (Place.binding
+      (homeIn frame.point.inside frame.act (loopBinder pi.stmt site.first)) (loopBinder pi.stmt site.first))))
+    (high : UnsignedAt (ms n.val).store (parent.reached (Place.binding
+      (homeIn frame.point.inside frame.act (hiddenName "upper" site.first)) (hiddenName "upper" site.first)))) :
+    HeaderInput code env ms j st g ∧
+      Code.rowAt code frame.point frame.act = DescribeProof.Loop.withinFrame frame.point.inside
+        frame.act (loopHeaderRow fn {frame.point with caller := none} frame.act) ∧
+      g.point.refs.map Prod.fst ⊆ usedRefs fn [site.first] ∧
+      (∀ p, RunTo code env ms p → j < p →
+        (∀ l, n.val < l → l < j → (ms l).strand? st.id = some st) →
+        Preparation code env ms j st g) := by
+  have isLoop : code.code.isLoop frame.point.fn frame.point.pos = true := by
+    apply List.any_eq_true.mpr
+    exact ⟨site, List.mem_of_find?_eq_some atSite, by simp [name, pos, loop]⟩
+  have valid : frame.point.caller = none ∨
+      ∃ w, frame.point.caller = some (.member w) ∧ code.code.hasMember w = true := by
+    rcases role with plain | ⟨w, member, has, _⟩
+    · exact .inl plain
+    · exact .inr ⟨w, member, has⟩
+  have body : code.code.base.source.fn? frame.point.fn = some fn := by rw [name]; exact found
+  have row := (DescribeProof.Loop.atHeader (b := code) (g := frame) valid (.inl phase) body isLoop).2
+  rw [ite_eq_left phase] at row
+  have info' : posInfo fn frame.point.pos = some pi := pos.symm ▸ info
+  have names : g.point.refs.map Prod.fst ⊆ usedRefs fn [site.first] := by
+    rw [row] at ran
+    rw [← pos]
+    exact guardNames (pt := frame.point) info' ran
+  suffices evidence : HeaderInput code env ms j st g ∧
+      (∀ p, RunTo code env ms p → j < p →
+        (∀ l, n.val < l → l < j → (ms l).strand? st.id = some st) →
+        Preparation code env ms j st g) from ⟨evidence.1, row, names, evidence.2⟩
+  · have caller := List.find?_some atSite
+    have plainExit : g.point.caller ≠ none := by
+      intro eq
+      cases form : site.form <;> simp [form, eq] at caller <;> exact loop form
+    have memberExit : ∀ w, g.point.caller ≠ some (.member w) := by
+      intro w eq
+      cases form : site.form <;> simp [form, eq] at caller <;> exact loop form
+    unfold DescribeProof.Loop.localPoint at row
+    rw [ordinaryHeader fn {frame.point with caller := none} frame.act pi info'] at row
+    rw [← pos] at low high
+    rcases role with plain | ⟨w, member, _, region⟩
+    · have inside : frame.point.inside = none := by simp [SourcePt.inside, plain]
+      rw [inside, DescribeProof.Loop.withinFrame] at row
+      rw [inside] at low high
+      exact headerEvidence (n := n) starter frames step row ran
+        (fun eq => plainExit (congrArg SourcePt.caller eq.symm)) (fun _ _ _ => ⟨none,rfl⟩) low high
+    · have inside : frame.point.inside = some w := by simp [SourcePt.inside, member]
+      rw [inside, DescribeProof.Loop.withinFrame, nestedHeader] at row
+      rw [inside] at low high
+      refine headerEvidence (n := n) starter frames step row ran ?_ ?_ ?_ ?_
+      · intro eq
+        apply memberExit w
+        rw [← eq]
+        simp [MemberAt.next, region]
+      · intro lo hi refs
+        exact ⟨some w, by simp [MemberAt.next, region]⟩
+      · simpa [MemberAt.place, Place.binding, homeIn] using low
+      · simpa [MemberAt.place, Place.binding, homeIn] using high
+
+#print axioms guardInput
+end Kernel.MemberEntry
+
+namespace Kernel.MemberEntry
+open CallProof
+
+private theorem lastArrival (present : Nat → Prop) (absent : ¬ present 0)
+    {j : Nat} (here : present j) :
+    ∃ n : Fin j, ¬ present n.val ∧ ∀ l, n.val < l → l ≤ j → present l := by
+  induction j with
+  | zero => exact (absent here).elim
+  | succ j ih =>
+    by_cases prev : present j
+    · obtain ⟨n,changed,stable⟩ := ih prev
+      refine ⟨⟨n.val, Nat.lt_succ_of_lt n.isLt⟩,changed,?_⟩
+      intro l after upto
+      rcases Nat.eq_or_lt_of_le upto with rfl | lt
+      · exact here
+      · exact stable l after (Nat.le_of_lt_succ lt)
+    · refine ⟨⟨j, Nat.lt_succ_self j⟩,prev,?_⟩
+      intro l after upto
+      exact (Nat.le_antisymm upto (Nat.succ_le_of_lt after)).symm ▸ here
+
+/-- Locate the arrival of the actual starter record on this numbered
+history. If it replaced a running strand, only that strand could have
+taken the turn. A creation or resumption needs separate inversion. -/
+theorem launchPredecessor {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {p j : Nat} {st : Strand SourcePt} {g : Frame SourcePt} {es : Entries}
+    {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey}
+    (run : RunTo code env ms p)
+    (L : MemberLaunch code env ms p j st g es cs q y k)
+    (need : g.point.refs ≠ [] ∨ ∃ site, code.code.siteAt g.point = some site ∧ site.form ≠ .run) :
+    ∃ n : Fin j, ∃ source, stepAt code env (ms n.val) source = some (ms (n.val+1)) ∧
+      (ms n.val).strand? st.id ≠ some st ∧
+      (∀ l, n.val < l → l ≤ j → (ms l).strand? st.id = some st) ∧
+      (∀ parent, (ms n.val).strand? st.id = some parent → parent.mode = .run →
+        stepBy code env (ms n.val) st.id = some (ms (n.val+1))) := by
+  have absent : (ms 0).strand? st.id ≠ some st := by
+    rw [run.1]
+    intro eq
+    have mem := List.mem_of_find?_eq_some eq
+    change st ∈ [{ id := [], frames := [{point := Code.entry code, act := code.start.act, origin := []}] }] at mem
+    obtain ⟨fs, frames⟩ := L.site.2.2.2.1
+    rw [List.mem_singleton.mp mem] at frames
+    have point : (Code.entry code : SourcePt) = g.point :=
+      congrArg Frame.point (List.cons.inj frames).1
+    have plain : g.point.caller = none := by rw [← point]; exact code.code.entry_caller
+    rcases need with refs | ⟨site,atSite,loop⟩
+    · exact refs (by simp [SourcePt.refs, plain])
+    · have found := List.find?_some atSite
+      cases form : site.form <;> simp [form, plain] at found <;> exact loop form
+  obtain ⟨n,changed,stable⟩ :=
+    lastArrival (fun i => (ms i).strand? st.id = some st) absent L.site.1
+  have earlier := Nat.lt_trans n.isLt L.begins.lt
+  obtain ⟨source,step⟩ := run.2 n.val earlier
+  refine ⟨n,source,step,changed,stable,?_⟩
+  intro parent prior running
+  by_cases own : source = .strand st.id
+  · subst source
+    exact step
+  have kept := other_step (run.started (Nat.le_of_lt earlier)) step prior running own
+  have now := stable (n.val+1) (Nat.lt_succ_self _) (Nat.succ_le_of_lt n.isLt)
+  exact (changed (prior.trans (kept.symm.trans now))).elim
+
+#print axioms launchPredecessor
+end Kernel.MemberEntry
+
+namespace Kernel.MemberEntry
+open CallProof ReadyArrivalsProof
+
+/-- A change that leaves this strand ready cannot be a host production.
+An existing strand can resume from a non-running mode on its own turn. -/
+private theorem existingTurn {code : Started SiteCode} {env : Env}
+    {u v : Machine SourcePt} {source : StepSource} {st parent : Strand SourcePt}
+    (reach : Reaches code env (Machine.start code) u)
+    (step : stepAt code env u source = some v) (live : v.ended = none)
+    (old : u.strand? st.id = some parent) (now : v.strand? st.id = some st)
+    (changed : v.strand? st.id ≠ u.strand? st.id) (mode : st.mode = .run) :
+    source = .strand st.id := by
+  have mine : source.concerns = st.id := by
+    apply Classical.byContradiction
+    intro other
+    have absent := ((frameRecords _ _ code env u v source reach step).1 st.id (Ne.symm other) changed).1
+    rw [old] at absent
+    cases absent
+  cases source with
+  | strand s => exact congrArg StepSource.strand mine
+  | terminate =>
+    have ended := terminate_ended step
+    rw [live] at ended
+    cases ended
+  | host s =>
+    have eq : s = st.id := mine
+    subst s
+    simp only [stepAt] at step
+    split at step
+    · exact (produce_mode step now mode).elim
+    · cases step
+
+/-- The last change is the recorded arrival of this exact frame. A new
+strand has a start or overlap control in its parent. For an existing
+strand the actual turn advances the counter and identifies the stack
+transition, including a return from a waiting mode. -/
+theorem launchArrival {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {p j : Nat} {st : Strand SourcePt} {g : Frame SourcePt} {es : Entries}
+    {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey}
+    (run : RunTo code env ms p)
+    (L : MemberLaunch code env ms p j st g es cs q y k)
+    (need : g.point.refs ≠ [] ∨ ∃ site, code.code.siteAt g.point = some site ∧ site.form ≠ .run) :
+    ∃ n : Fin j, (ms n.val).strand? st.id ≠ some st ∧
+      (∀ l, n.val < l → l ≤ j → (ms l).strand? st.id = some st) ∧
+      (∃ a ∈ stepArrivals (ms n.val) (ms (n.val+1)), a.strand = st.id ∧ a.frame = g) ∧
+      ((st.steps = 0 ∧ ∃ source, stepAt code env (ms n.val) source = some (ms (n.val+1)) ∧
+        ∃ x ∈ (ms n.val).strands, Born code (Opens (ms n.val) source x) x.frames st) ∨
+       ∃ parent frame fs, (ms n.val).strand? st.id = some parent ∧ parent.frames = frame :: fs ∧
+         stepBy code env (ms n.val) st.id = some (ms (n.val+1)) ∧ st.steps = parent.steps + 1 ∧
+         Move code (Opens (ms n.val) (.strand st.id) parent) parent.frames parent.mode st.frames st.mode) := by
+  obtain ⟨n,source,step,changed,stable,_⟩ := launchPredecessor run L need
+  have reach := run.started (Nat.le_of_lt (Nat.lt_trans n.isLt L.begins.lt))
+  have now := stable (n.val+1) (Nat.lt_succ_self _) (Nat.succ_le_of_lt n.isLt)
+  have diff : (ms (n.val+1)).strand? st.id ≠ (ms n.val).strand? st.id :=
+    fun eq => changed (eq.symm.trans now)
+  obtain ⟨_,_,_,running⟩ := L.running
+  obtain ⟨_,following⟩ := run.2 (n.val+1) (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt n.isLt) L.begins.lt)
+  have live := running_of_stepAt following
+  have ready : Ready (ms (n.val+1)) st.id g :=
+    ⟨live,st,now,running.active,running.empty,running.mode,_,running.frames⟩
+  refine ⟨n,changed,stable,stepArrives reach step ready diff,?_⟩
+  have unique := strandIds_nodup reach
+  rcases step_moves step st (List.mem_of_find?_eq_some now) with old | ⟨x,mem,moved⟩
+  · exact (changed (strand?_of_nodup unique old)).elim
+  rcases moved with ⟨move,_,same⟩ | born
+  · have old := strand?_of_nodup unique mem
+    rw [← same] at old
+    have own := existingTurn reach step live old now diff running.mode
+    subst source
+    have advance := (ownStep (s := st.id) reach step old now).resolve_left fun eq =>
+      changed (old.trans (congrArg some eq.symm))
+    cases stack : x.frames with
+    | nil =>
+      have empty := advance.2 stack
+      rw [running.frames] at empty
+      cases empty
+    | cons frame fs => exact .inr ⟨x,frame,fs,old,stack,step,advance.1,move⟩
+  · refine .inl ⟨?_,source,step,x,mem,born⟩
+    obtain ⟨_,_,_,_,_,_,⟨_,_,zero⟩,_⟩ := born
+    exact zero
+
+#print axioms launchArrival
 end Kernel.MemberEntry

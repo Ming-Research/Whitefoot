@@ -1,3 +1,5 @@
+import Whitefoot.DescribeProof.Expressions.OperationShape
+import Whitefoot.SafetyProof.FirstHomes
 import Whitefoot.SiteLaunches
 import Fixtures.SafetyControls
 import Fixtures.Review2358Evaluation
@@ -484,4 +486,244 @@ theorem writerSucceeds :
   exact ⟨row,c,(Review2358.atCutIff c).mp (writer witness)⟩
 
 #print axioms writerSucceeds
+end Probe.MemberReading
+
+namespace Probe.MemberReading
+open Kernel Kernel.MemberEntry
+
+variable {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
+  {env : Env} {m b : Machine SourcePt} {y : StrandId} {k : MemberKey} {w : Witness R}
+
+/-- A local whole write needs no displaced value or history of reads. -/
+example (accepted : R.Accepts src) (rows : RowPremises w src env start received)
+    (formed : SitesFormed (R.code src)) {a : ActId} {x : String} {v next}
+    (c : FirstCut w src start received env m b y k (.write (Place.binding a x) v next))
+    (localAct : a = c.f.act) :
+    CutOperands R src c.child c.f c.t (.write (Place.binding a x) v next) :=
+  c.bindingWrite accepted rows formed ⟨x, .inl (congrArg (fun u => Place.binding u x) localAct)⟩
+
+/-- A relocated binding uses the same member table as the selected frame.
+The prefix may include earlier writes. -/
+example (accepted : R.Accepts src) (rows : RowPremises w src env start received)
+    (formed : SitesFormed (R.code src)) {a : ActId} {x : String} {v next}
+    (c : FirstCut w src start received env m b y k (.write (Place.binding a x) v next))
+    {member : MemberAt} (caller : c.f.point.caller = some (.member member))
+    (home : a = member.home c.f.act x) :
+    CutOperands R src c.child c.f c.t (.write (Place.binding a x) v next) :=
+  c.bindingWrite accepted rows formed ⟨x, .inr ⟨member, caller, congrArg (fun u => Place.binding u x) home⟩⟩
+
+end Probe.MemberReading
+
+namespace Probe.MemberReading
+open Kernel Kernel.MemberEntry
+
+/-- A read or a marked or unmarked take can use the last assignment,
+including a component reached through another name. -/
+example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
+    {env : Env} {m b : Machine SourcePt} {y : StrandId} {k : MemberKey} {w : Witness R}
+    {row} (c : FirstCut w src start received env m b y k row)
+    {p x v next s pre a added t h} {d : Path}
+    (useAt : (∃ cont, row = .read p cont) ∨ (∃ cont mark, row = .consume p cont mark))
+    (before : RowPrefix c.child.reach c.initial b.store (.write x v next) s pre)
+    (edit : RowAdvance c.child.reach (.write x v next) s a added next t)
+    (lt : (RowEvent.accesses pre).length < (RowEvent.accesses c.events).length)
+    (dest : c.child.reached p = a.place.below d)
+    (part : StorePut.descend (some v) d = some h)
+    (apart : ∀ u ∈ (RowEvent.accesses c.events).drop ((RowEvent.accesses pre).length + 1),
+      u.writes = true → u.place.overlaps (c.child.reached p) = false) :
+    c.t.get? (c.child.reached p) = some h ∧ CutOperands R src c.child c.f c.t row :=
+  c.useAfterWrite useAt before edit lt dest part apart
+
+end Probe.MemberReading
+
+namespace Probe.MemberReading
+open Kernel Kernel.MemberEntry Kernel.CallProof
+
+/-- A starter carrying a range or saved references must have taken a
+turn. No positive step count or prior mode is given. -/
+example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {p j : Nat} {st : Strand SourcePt} {g : Frame SourcePt} {es : Entries}
+    {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey} {ty : SourceTyping}
+    (inputs : CalleeRows.Inputs code ty) (run : RunTo code env ms p)
+    (L : MemberLaunch code env ms p j st g es cs q y k)
+    (need : g.point.refs ≠ [] ∨ ∃ site, code.code.siteAt g.point = some site ∧ site.form ≠ .run) :
+    st.steps ≠ 0 ∧ ∃ n : Fin j, ∃ parent frame fs,
+      (ms n.val).strand? st.id = some parent ∧ parent.frames = frame :: fs ∧
+      stepBy code env (ms n.val) st.id = some (ms (n.val+1)) ∧
+      (∀ l, n.val < l → l < j → (ms l).strand? st.id = some st) := by
+  obtain ⟨n,parent,frame,fs,old,stack,turn,count,stable,_⟩ := starterTurn inputs run L need
+  exact ⟨by rw [count]; exact Nat.succ_ne_zero _, n,parent,frame,fs,old,stack,turn,stable⟩
+
+end Probe.MemberReading
+
+namespace Probe.MemberReading
+open Kernel Kernel.MemberEntry Kernel.CallProof
+
+/-- Include the finish cut, where the loop body can be empty. -/
+theorem finishContext {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
+    {w : Witness R} {e : Env} {m b : Machine SourcePt} {y : StrandId} {k : MemberKey}
+    {given : ReadProgram.Given} {r : ReadProgram.Parallel} {ctl : Control SourcePt}
+    (cut : FirstCut w src start received e m b y k (.finish ctl))
+    (read : ReadProgram.readParallel given src = .ok r) (complete : r.unread = [])
+    (same : R.code src = r.code)
+    (permission : (R.views src cut.g.point).permits (R.judges src) = true →
+      (r.views cut.g.point).permits r.judges = true) :
+    ∃ s fn member, MemberEntry.Indexed r.code cut.g.point s k.index fn member ∧
+      (context r.code s fn member).proved = true := by
+  obtain ⟨s,fn,member,idx,ok⟩ := cut.birthContext read complete same permission
+  exact ⟨s,fn,member,idx,ok⟩
+
+end Probe.MemberReading
+
+namespace Probe.MemberReading
+open Kernel Kernel.MemberEntry Kernel.CallProof
+
+variable {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
+  {env : Env} {permits : HostPermits} {m b : Machine SourcePt} {y : StrandId} {k : MemberKey}
+
+/-- Apply the two source proofs at one launch. Only the host finish
+still needs a control supplier. The evaluation premises are explicit. -/
+theorem committedOrigins (w : Witness R)
+    (decls : DeclarationsAgree R src) (agree : HostArgumentsAgree R src env start)
+    (history : BeforeLaunch w src start received env m b y k)
+    {given : ReadProgram.Given} {r : ReadProgram.Parallel}
+    (read : ReadProgram.readParallel given src = .ok r) (complete : r.unread = [])
+    (same : R.code src = r.code)
+    (permission : ∀ row, ∀ c : FirstCut w src start received env m b y k row,
+      (R.views src c.g.point).permits (R.judges src) = true →
+      (r.views c.g.point).permits r.judges = true)
+    {val : CutValuation w src start received env m b y k} (expressions : ExpressionReading w src start received env m b y k val)
+    (models : OperandModels w src start received env m b y k val)
+    (sources : ReadOrigins w src start received env m b y k)
+    (authority : MissAuthority w src start received env m b y k)
+    (writes : WriteShapes w src start received env m b y k)
+    (claims : ClaimHandles w src start received env m b y k)
+    (rows : RowPremises w src env start received)
+    (host : HostAtFinish w src start received env m b y k)
+    (accepted : R.Accepts src) (base : R.TrustedBase permits src env start)
+    (names : ReaderNames (R.code src).base.params (R.code src).base.source)
+    (past : PrefixInduction.Before (R.started src start received) env (fun u => ¬ Race u.trace ∧ Prior u) m)
+    (birth : MemberStart (R.started src start received) env m y k b)
+    (texts : ReaderTexts (R.code src).base.params (R.code src).base.source)
+    (stay : MembersStayInRegion (R.code src))
+    (calls : CallsDeclareWaits (R.code src).base.params (R.code src).base.source = true)
+    (tells : ViewsTellWaits (R.code src) (R.views src))
+    (formed : SitesFormed (R.code src))
+    (members : ViewsHaveTheirMembers (R.code src) (R.judges src) (R.views src))
+    (proved : (R.judges src).obligations
+      ((viewsAt (R.started src start received) (R.views src) m k.origin k.site).member k.index) = .proved) :
+    ∃ ms p j, ∃ run : RunTo (R.started src start received) env ms p,
+      ms p = m ∧ ms (j+1) = b ∧
+      Layers (R.started src start received) env (R.judges src) (R.views src) ms p j y ∧
+      ∃ st g es cs q, ∃ L : MemberLaunch (R.started src start received) env ms p j st g es cs q y k,
+        SourceBatch (R.started src start received) (ms j) b st g es cs q ∧
+        BirthValues w src start received run L ∧
+        ∃ child f n, b.strand? y = some child ∧ child.frames = [f] ∧ f.act = (y,0) ∧
+          es[k.index]?.map Prod.fst = some f.point ∧ stepBy (R.started src start received) env.solo b y = some n ∧
+          ∃ t evs ctl raw effects,
+            Executed (R.started src start received) env b n child f t evs ctl raw effects ∧
+            stepStrand (R.started src start received) env.solo b y = .next raw effects ∧
+            ∀ i e a, b.trace.size ≤ i → n.trace[i]? = some e → e.kind = .access a →
+              e.strand = y ∧ e.origin = y ∧
+              (accessesOf (stepEvents b n))[ordinal b n i]? = some a ∧
+              (RowCause child.reach (Code.rowAt (R.started src start received) f.point f.act)
+                b.store evs (ordinal b n i) a ∨
+                ((RowEvent.accesses evs).length ≤ ordinal b n i ∧
+                  ControlCause env.solo (b.afterRow child.id t evs) raw (tick child) f ctl
+                    (ordinal b n i - (RowEvent.accesses evs).length) a)) := by
+  obtain ⟨ms,p,j,run,last,post,layers,st,g,es,cs,q,L,batch,values,child,f,n,lookup,frames,
+      act,point,first⟩ :=
+    sourceFirstFromCuts w decls agree history read complete same permission expressions models
+      sources authority writes claims (enclosingHomes w accepted rows formed) host accepted base
+      names past birth texts stay calls tells formed members proved
+  obtain ⟨t,evs,ctl,raw,effects,exec,next⟩ := first.executed
+  exact ⟨ms,p,j,run,last,post,layers,st,g,es,cs,q,L,batch,values,child,f,n,lookup,frames,
+    act,point,first.committed,t,evs,ctl,raw,effects,exec,next,
+    fun _ _ _ fresh seen kind => first.originAt exec fresh seen kind⟩
+
+#print axioms committedOrigins
+end Probe.MemberReading
+
+namespace Probe.MemberReading
+open Kernel Kernel.MemberEntry Kernel.DescribeProof Kernel.DescribeProof.RootTypes
+
+theorem selectedHost {code : SiteCode} {pt : SourcePt} {w : MemberAt}
+    {act : ActId} {reach : StrandReach} {s t : Store} {events : List RowEvent}
+    {f : SourceFn} {pi : PosInfo} {fn args dest ps q}
+    (plain : code.siteAt pt = none) (member : pt.caller = some (.member w))
+    (inside : code.hasMember w = true) (phase : pt.phase = 0)
+    (found : code.base.source.fn? pt.fn = some f) (atPos : posInfo f pt.pos = some pi)
+    (one : pi.stmt.prod = "let_stmt" → (among letParts pi.stmt.kids).length ≤ 1)
+    (outside : pi.stmt.prod ≠ "value_match")
+    (path : RowPrefix reach (code.rowAt pt act) s (.finish (.host fn args false dest ps q)) t events) :
+    ∃ offset target writes, HostSite code.base.params code.base.source pt offset target ∧
+      code.base.params.target pt.fn offset = some target ∧
+      target.kind = .host fn writes false ∧ target.waits = false := by
+  obtain ⟨offset,target,writes,site,kind,waits⟩ :=
+    memberHostSite plain member inside phase found atPos one outside path
+  exact ⟨offset,target,writes,site,site.lookup,kind,waits⟩
+
+end Probe.MemberReading
+
+namespace Probe.MemberReading
+open Kernel Kernel.MemberEntry Kernel.CallProof Kernel.DescribeProof.RootTypes
+
+/-- The host operand supplier gets the resolved syntax and both
+declarations. No phase, target name or destination lookup is supplied. -/
+theorem hostFromCut {R : Reader} {src : SourceProgram} {start : EntryStart}
+    {received : start.Formed} {w : Witness R} {env : Env} {m b : Machine SourcePt}
+    {y : StrandId} {k : MemberKey} {fn args dest ps q}
+    (c : FirstCut w src start received env m b y k (.finish (.host fn args false dest ps q)))
+    (formed : SitesFormed (R.code src))
+    (shape : ∀ f pi, (R.source src).fn? c.f.point.fn = some f →
+      posInfo f c.f.point.pos = some pi →
+      (pi.stmt.prod = "let_stmt" → (among letParts pi.stmt.kids).length ≤ 1) ∧
+        pi.stmt.prod ≠ "value_match")
+    (decls : DeclarationsAgree R src) (agree : HostArgumentsAgree R src env start)
+    (provide : ∀ i target writes, HostSite (R.params src) (R.source src) c.f.point i target →
+      target.kind = .host fn writes false → target.waits = false →
+      ∀ sig ty written d, R.declaration src target.name = some (sig,ty,written) →
+        (R.stateParams src).declared target.name = some d →
+        DeclarationAgrees R src target sig ty written d →
+        ∃ params targets, HostPassed (R.setting src) sig args ps params targets ∧
+          HostSlots (R.setting src) c.child (c.child.reached dest) ty targets c.t) :
+    CutOperands R src c.child c.f c.t (.finish (.host fn args false dest ps q)) := by
+  obtain ⟨i,target,writes,site,kind,waits⟩ := c.hostSite formed shape
+  exact c.edge.hostOperands c.lookup c.frames c.path decls agree site.lookup kind
+    (provide i target writes site kind waits)
+
+#print axioms hostFromCut
+end Probe.MemberReading
+
+namespace Probe.MemberReading
+open Kernel Kernel.MemberEntry Kernel.StateProof
+
+variable {R : Reader} {w : Witness R} {src : SourceProgram} {start : EntryStart}
+  {received : start.Formed} {env : Env} {m b : Machine SourcePt} {y : StrandId} {k : MemberKey}
+  {row : Row SourcePt} {ctx : MemberCtx}
+
+theorem plainAtCut (c : FirstCut w src start received env m b y k row)
+    {val : CutValuation w src start received env m b y k} (d : OperationInput ctx)
+    (args : c.argumentsAt val d) (ok : ctx.proved = true)
+    (laws : StateLaws (siteStateSetting ctx.src)) (wf : d.here.WellFormed = true)
+    {a : ArrivalAt (siteStateSetting ctx.src)}
+    (cover : CoversUnder _ d.here a (val _ c d.point)) (fold : StoresFold a)
+    (plain : ∀ f ∈ (d.here.bindOperands d.args).1.facts, rowFamily f = none) :
+    d.raw.op.domainAt d.raw.targs d.ws ≠ some false :=
+  d.localDomain (v := val _ c d.point)
+    (fun _ => ⟨laws, SoloMember.Instances.ofPlain plain, wf, a, cover, fold⟩) args.1 ok
+
+theorem selectedAtCut (c : FirstCut w src start received env m b y k row)
+    {val : CutValuation w src start received env m b y k} (d : OperationInput ctx)
+    (args : c.argumentsAt val d) (ok : ctx.proved = true)
+    (laws : StateLaws (siteStateSetting ctx.src)) (wf : d.here.WellFormed = true)
+    {a : ArrivalAt (siteStateSetting ctx.src)}
+    (cover : CoversUnder _ d.here a (val _ c d.point)) (fold : StoresFold a)
+    (selected : let s := (d.here.bindOperands d.args).1
+      ∀ o t, rowProblem s o = some t → t ≠ s → ∀ fr v, ModelsUnder (siteStateSetting ctx.src) s fr v →
+        FactsHold (siteStateSetting ctx.src) t v fr.entry fr.now fr.history) :
+    d.raw.op.domainAt d.raw.targs d.ws ≠ some false :=
+  d.localDomain (v := val _ c d.point)
+    (fun _ => ⟨laws, selected, wf, a, cover, fold⟩) args.1 ok
+
 end Probe.MemberReading

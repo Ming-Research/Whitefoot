@@ -113,6 +113,18 @@ theorem cleanRow {src : Source} {prm : RowParams} {f : SourceFn} {m : SoloMember
   rw [← clean, siteFaults]
   exact List.mem_flatMap.mpr ⟨((here, .row name r args ty), i), listed, List.mem_append_right _ mem⟩
 
+theorem occurrenceReading {src : Source} {here : SiteState src} {r : String}
+    {args : List String} {raw : Kernel.Occurrence}
+    (read : readOccurrence (σ := siteStateSetting src) MT.ownedTy? here r args = some raw) :
+    siteRowReading src here r args =
+      some (.occurrence (Inventory.of []) [] (withIntervals here args raw)) := by
+  have other : (rowKeyParts r).1 ≠ "array_filled" := by
+    intro eq
+    have spelling := (readOccurrence_spec read).1
+    rw [eq, show OpFamily.ofSpelling? "array_filled" = none by decide +kernel] at spelling
+    cases spelling
+  simp [siteRowReading, other, read]
+
 theorem independentDomain {src : Source} {prm : RowParams} {f : SourceFn} {m : SoloMember}
     {c : SrcCode (siteStateSetting src)} (ok : m.owesNothing prm src f c = true)
     {p : SPt} {s here : SiteState src} {acts : List (Act (siteStateSetting src))}
@@ -129,14 +141,7 @@ theorem independentDomain {src : Source} {prm : RowParams} {f : SourceFn} {m : S
     (len : args.length = ws.length)
     (held : ∀ u w, (u, w) ∈ args.zip ws → OperandHolds _ here v u (.owned w)) :
     raw.op.domainAt raw.targs ws ≠ some false := by
-  have other : (rowKeyParts r).1 ≠ "array_filled" := by
-    intro eq
-    have spelling := (readOccurrence_spec read).1
-    rw [eq, show OpFamily.ofSpelling? "array_filled" = none by decide +kernel] at spelling
-    cases spelling
-  have reading : siteRowReading src here r args =
-      some (.occurrence (Inventory.of []) [] (withIntervals here args raw)) := by
-    simp [siteRowReading, other, read]
+  have reading := occurrenceReading read
   apply intervalOccurrence_domain laws _ (ReadProgram.Laws.queries (siteInput src))
     wf cover fold read reading len held sound (cleanRow ok mine edge input)
   intro ty bits signed w ht hw
