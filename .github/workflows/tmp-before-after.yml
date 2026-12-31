@@ -55,7 +55,10 @@ jobs:
           expect_failure returned-entry-poison make -C compiler concurrent-map-test-sanitized CC=clang
 
           mutate compiler/src/backend/concurrent_map.c 'wf_cmap_refuse("invalid concurrent map key tag");' 'abort();'
-          expect_failure map-diagnostic sh -c 'make -C compiler .scratch/completion-test/concurrent-map-test-copy-out CC=clang COMPLETION_TMP="$PWD/compiler/.scratch/completion-test" || true; clang -std=c11 -O2 -pthread compiler/src/backend/concurrent_map_test.c -o "$RUNNER_TEMP/map" && "$RUNNER_TEMP/map" invalid-map-requests'
+          map_test="$PWD/compiler/.scratch/completion-test/concurrent-map-test-copy-out"
+          rm -f "$map_test"
+          make -C compiler "$map_test" CC=clang
+          expect_failure map-diagnostic "$map_test" invalid-map-requests
 
           echo "not failing without their fix:${wrong:- none}"
           test -z "$wrong"
