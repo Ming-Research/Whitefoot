@@ -98,10 +98,16 @@ private theorem judge_pair {tc : TypeCells T} {ans : Query T → Bool} (a d : Lo
   | .path x, .path y => exact check x y
   | .path x, .cover y _ _ _ | .cover y _ _ _, .path x =>
     exact congrArg (fun yes : Bool => if yes = true then PathVerdict.disjoint else .overlap) (before y x)
-  | .cover x t ss _, .cover y u ts _ =>
-    exact congr (congrArg (fun (v : PathVerdict) (yes : Bool) =>
-      if (t == u) = true then v else if yes = true then PathVerdict.disjoint else .overlap)
-      (steps _ x ss ts true)) (before x y)
+  | .cover x t ss m, .cover y u ts m' =>
+    have one := steps (comparedPaths (.cover x t ss m) (.cover y u ts m')) x ss ts true
+    have two := before x y
+    show (if (t == u) = true then
+        judgeSteps tc (onlyPair ans (comparedPaths (.cover x t ss m) (.cover y u ts m'))) x ss ts true
+      else if separatedBefore tc (onlyPair ans (x.take (min x.steps.length y.steps.length),
+          y.take (min x.steps.length y.steps.length))) x y = true then PathVerdict.disjoint else .overlap) =
+      (if (t == u) = true then judgeSteps tc ans x ss ts true
+        else if separatedBefore tc ans x y = true then PathVerdict.disjoint else .overlap)
+    rw [one, two]
 
 /-- The joining valuation preserves positions used by the enclosing
 row. Only its reference comparisons come from the row. The other

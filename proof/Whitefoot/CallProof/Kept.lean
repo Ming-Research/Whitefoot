@@ -997,7 +997,7 @@ theorem Given.step {n : Nat} (G : Given prog c r J R env e ms (n + 1)) (old : Pa
   G.toArgumentPrefix.step (G.before (Nat.le_succ n)).beside old
 
 theorem Given.kept (G : Given prog c r J R env e ms p) : PathsKept prog c r env e ms p :=
-  G.toArgumentPrefix.kept fun n lt => (G.before (Nat.le_of_lt lt)).beside
+  G.toArgumentPrefix.kept fun _ lt => (G.before (Nat.le_of_lt lt)).beside
 
 #print axioms ArgumentPrefix.select_at
 
