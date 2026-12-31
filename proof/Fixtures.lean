@@ -389,6 +389,20 @@ import Fixtures.AppendOrder
 import Fixtures.AppendNested
 import Fixtures.SoloPrefixes
 import Fixtures.MemberEntry
+import Fixtures.MemberFirst
+import Fixtures.FirstWrite
+import Fixtures.FirstLaunch
+import Fixtures.Review2358Cuts
+import Fixtures.Review2358Evaluation
+import Fixtures.Review2358Mixed
+import Fixtures.Review2358Reader
+import Fixtures.MemberReading
+import Fixtures.MemberFirstRow
+import Fixtures.MemberOperands
+import Fixtures.MemberArguments
+import Fixtures.MemberOldValue
+import Fixtures.MemberBinder
+import Fixtures.MemberLayers
 import Fixtures.LaunchValues
 import Fixtures.LaunchRows
 import Fixtures.MemberLaunch
@@ -688,3 +702,5 @@ import Fixtures.RangeInterference
 import Fixtures.Review2391SecondAxioms
 import Fixtures.Review2391SecondSource
 import Fixtures.Review2391SecondVariants
+import Fixtures.Review2358Again
+import Fixtures.Review2358Ordinary
