@@ -166,7 +166,7 @@ theorem relation_over {r : Rel} (h : OperationFacts.Relation ns r) (names : ∀ 
 /-- What a state asks of the clause of a fact. -/
 structure Formed (P : String → Prop) (s : Stated) : Prop where
   names : ∀ y ∈ s.names, P y
-  scoped : s.scoped = true
+  closed : s.scoped = true
   stable : s.stable = true
 
 theorem formed_rel {r : Rel} (h : OverRel P r) : Formed P (.rel r) := ⟨h.names, rfl, h.stable⟩
@@ -216,9 +216,13 @@ theorem formed_family {a b q : Term} (ha : Over P a) (hb : Over P b) (hq : Over 
   have bound : Over (fun y => P y ∨ y ∈ [idx]) (.name idx) := over_name (.inr List.mem_cons_self)
   refine formed_range (.inr rfl) (fun g hg => ?_) fun p hp => ?_
   · obtain rfl := List.mem_singleton.1 hg
-    refine over_compare .le (over_two (lift ha) (over_two (over_two bound ?_ rfl rfl) (lift hb) rfl rfl) rfl rfl) ?_
-    · exact over_literal ..
-    · exact over_literal ..
+    have next : Over (fun y => P y ∨ y ∈ [idx]) (.add (.name idx) (tK 1)) :=
+      over_two bound (over_literal _ _ _) rfl rfl
+    have product : Over (fun y => P y ∨ y ∈ [idx]) (.mul (.add (.name idx) (tK 1)) b) :=
+      over_two next (lift hb) rfl rfl
+    have rest : Over (fun y => P y ∨ y ∈ [idx]) (.sub a (.mul (.add (.name idx) (tK 1)) b)) :=
+      over_two (lift ha) product rfl rfl
+    exact over_compare .le rest (over_literal _ _ _)
   · obtain rfl := List.mem_singleton.1 hp
     exact over_compare .le (lift hq) bound
 
@@ -252,8 +256,7 @@ private theorem formed_plain (operands : ∀ t ∈ args, Over P t) {gs : List Re
     (mem : (s, route) ∈
       if gs.isEmpty then
         (resultParts (if named = true then resultDomain occ args q else q)).map fun q => (Stated.rel q, way)
-      else [(.range { name := "", binders := [], guards := gs,
-        concl := resultParts (if named = true then resultDomain occ args q else q) }, way)]) :
+      else [(.range ⟨"", [], gs, resultParts (if named = true then resultDomain occ args q else q)⟩, way)]) :
     route = way ∧ Formed P s := by
   have chosen : OverRel P (if named = true then resultDomain occ args q else q) := by
     split
@@ -299,7 +302,7 @@ theorem binding_over (value : P v) (operands : ∀ t ∈ args, Over P t) (ok : B
   have at_r : Over P ((Term.name "r").substMany (binding v args ok)) := by
     have eq : (Term.name "r").substMany (binding v args ok) =
         if ok then Term.payload (.name v) "Ok" "value" else .name v := by
-      simp [Term.substMany, List.lookup, binding]
+      simp [Term.substMany, binding]
     rw [eq]
     cases ok
     · exact over_name value
@@ -320,7 +323,7 @@ theorem binding_over (value : P v) (operands : ∀ t ∈ args, Over P t) (ok : B
       simp [Term.substMany, List.lookup, binding, opdName]
     have right : (Term.name "b").substMany (binding v (a :: b :: rest) ok) = b := by
       simp [Term.substMany, List.lookup, binding, opdName]
-    have mem : x ∈ ["r", "a", "b"] := mem
+    have mem : x ∈ ["r", "a", "b"] := by simpa [OperationFacts.names] using mem
     simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
     rcases mem with rfl | rfl | rfl
     · exact at_r
@@ -426,7 +429,7 @@ def Readable {σ : StateSetting} (st : State σ) (y : String) : Prop :=
 private theorem fact_formed {σ : StateSetting} {st : State σ} {v : String} (value : st.isVal v = true)
     {id : String} {c : Cond} {s : Stated} {route : Option (String × String)} (formed : Formed (Readable st) s)
     (way : route = none ∨ route = some (v, "Ok")) : FactOk st ⟨id, c, s, .row, route⟩ := by
-  refine ⟨List.all_eq_true.2 formed.names, formed.scoped, ?_, formed.stable, ?_⟩
+  refine ⟨List.all_eq_true.2 formed.names, formed.closed, ?_, formed.stable, ?_⟩
   · rcases way with rfl | rfl
     · rfl
     · show (st.isVal v && st.readsValues (routeTest v "Ok")) = true
@@ -446,7 +449,7 @@ theorem records_formed (laws : StateLaws (siteStateSetting src)) {st : SiteState
   cases record with
   | @row name r args ty occ row rt _ read selected quiet open_ _ made =>
     have ordinary : taken st (.row name r args ty) = .row name r args ty := by
-      simp only [taken, read, selected, quiet, open_, Bool.and_false, Bool.false_eq_true, if_false]
+      simp only [taken, read, selected, quiet, open_, Bool.and_false, Bool.false_eq_true, ite_false]
     rw [ordinary] at formed ⊢
     have parts : (st.fresh name && args.all st.readsVal && st.operandTypes r (args.map st.canon)) = true := formed
     simp only [Bool.and_eq_true] at parts

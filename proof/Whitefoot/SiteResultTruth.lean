@@ -395,7 +395,7 @@ private theorem application_reads {fr : RelFrame (siteRelSetting src)} {lay : La
             cases ws with
             | nil => cases values
             | cons u' ws =>
-              have mem : x ∈ ["r", "a", "b"] := mem
+              have mem : x ∈ ["r", "a", "b"] := by simpa [OperationFacts.names] using mem
               simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
               rcases mem with rfl | rfl | rfl
               · exact first

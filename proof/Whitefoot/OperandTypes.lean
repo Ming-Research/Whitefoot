@@ -30,7 +30,7 @@ theorem numeric_ty (n : NumTy) : Numeric n.ty := by
     rfl
   | float f => cases f <;> rfl
 
-theorem Numeric.primitive {t : Ty} (h : Numeric t) : isPrimitive t = true := by
+theorem Numeric.primitive {t : Ty} (h : Numeric t) : L3.isPrimitive t = true := by
   obtain ⟨n, hn⟩ := h
   cases t with
   | int _ _ => rfl
@@ -206,7 +206,8 @@ private theorem truth (k : Nat) {row : ScalarRow} (is : row.admits = admitsBool 
 
 private theorem equal : Operands rowEq := by
   intro op targs tys rt known h
-  refine .inr ⟨?_, Values.admitsEq_rt h⟩
+  have same : admitsEq (Inventory.of []) [] op targs tys = some rt := h
+  refine .inr ⟨?_, Values.admitsEq_rt (o := op) same⟩
   have known : op = .eq ∨ op = .ne := by simpa [rowEq] using known
   rcases known with rfl | rfl <;> rfl
 

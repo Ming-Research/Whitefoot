@@ -1,5 +1,6 @@
 module
 
+import all Init.Data.String.Defs
 public import Whitefoot.SiteWithdrawal
 public import Whitefoot.QuotientRows
 public import Whitefoot.SoloArgumentNames
@@ -149,14 +150,14 @@ private theorem carried_kind (σ : StateSetting) (x : String) (k : PlaceKind)
   | nil => rfl
   | cons p ps ih =>
     by_cases h : (p.2.2 == k) = true
-    · rw [List.filter_cons_of_pos h, List.filterMap_cons, List.filterMap_cons, ih]
+    · rw [List.filter_cons_of_pos (p := fun q : String × σ.Carried × PlaceKind => q.2.2 == k) h, List.filterMap_cons, List.filterMap_cons, ih]
     · have none : carriedAt σ x k p = none := by
         unfold carriedAt
         split
         · rename_i both
           exact (h ((Bool.and_eq_true _ _).mp both).2).elim
         · rfl
-      rw [List.filter_cons_of_neg h, List.filterMap_cons, none]
+      rw [List.filter_cons_of_neg (p := fun q : String × σ.Carried × PlaceKind => q.2.2 == k) h, List.filterMap_cons, none]
       exact ih
 
 /-- The written guarantees and the result and written-referent invariants
@@ -266,7 +267,7 @@ private theorem paths_retained (rows : List (List ComparedPart))
       refine ⟨ds, hd, ?_⟩
       rw [List.flatten_cons]
       exact sub.trans (List.sublist_append_right _ _)
-    | cons₂ x _ ih =>
+    | cons_cons x _ ih =>
       intro cs h
       rw [List.mapM_cons] at h
       obtain ⟨a, ha, h⟩ := Option.bind_eq_some_iff.mp h
@@ -330,7 +331,7 @@ theorem separated_retained {small large : List ComparedPart}
   | cons x _ ih =>
     rw [List.cons_append, ComparedPart.separated, Bool.and_eq_true] at checked
     exact ih checked.2
-  | cons₂ x tail ih =>
+  | cons_cons x tail ih =>
     rw [List.cons_append, ComparedPart.separated, Bool.and_eq_true] at checked ⊢
     exact ⟨List.all_eq_true.mpr fun y mem =>
       List.all_eq_true.mp checked.1 y ((tail.append_right values).subset mem), ih checked.2⟩
@@ -487,7 +488,7 @@ theorem in_place_without_posts {R : Reader} {src : SourceProgram} {st : State (R
     have projected := projected_formed formed
     unfold CallInfo.formedIn at projected
     refine returned_values (info := info.withoutPosts) (history := b.history) laws wf cover folds
-      (Bool.and_eq_true_iff.mp projected).1 (accesses_none given) args (values_owned helds) executed ?_
+      (Bool.and_eq_true_iff.mp projected).1 (show info.withoutPosts.valueAccesses = [] from accesses_none given) args (values_owned helds) executed ?_
     intro clause tag mem
     rw [info.withoutPosts_clauses] at mem
     cases mem
@@ -540,6 +541,7 @@ private theorem argument_rows {src : Source} (s : SiteState src)
     | none => exact QuotientProof.RowsFrom.refl _
     | some => exact QuotientProof.RowsFrom.range _ _ _ _ _ _
   | refPart => exact QuotientProof.RowsFrom.value _ _ _ _
+  | own => exact QuotientProof.RowsFrom.value _ _ _ _
   | slice => exact QuotientProof.RowsFrom.range _ _ _ _ _ _
   | entries => exact QuotientProof.RowsFrom.range _ _ _ _ _ _
   | write => exact QuotientProof.RowsFrom.write _ _ _ _ _
@@ -576,8 +578,8 @@ This remains true for any caller-supplied tag. -/
 theorem phase_marked (pt : SourcePt) (tag : String) :
     SoloArgumentNames.Marked s!"{pt.pos}.{pt.phase} {tag}" := by
   unfold SoloArgumentNames.Marked
-  simp only [String.toList_append, List.mem_append, show ".".toList = ['.'] by decide,
-    List.mem_singleton, or_true, true_or]
+  simp only [String.toList_append, List.mem_append, show toString "." = "." from rfl,
+    show ".".toList = ['.'] by decide, List.mem_singleton, or_true, true_or]
 
 theorem phase_name (pt : SourcePt) (tag : String) :
     s!"{pt.pos}.{pt.phase} {tag}" ≠ "%quotient bound" :=
@@ -675,10 +677,8 @@ theorem published_shift (prm : RowParams) (src : Source) (pt : SourcePt) (tag : 
   have each : ∀ input : Tree × Nat, Gives (walk input) fun pair =>
       ArgumentActs pair.1 ∧ SoloArgumentNames.Named pair.1 := by
     rintro ⟨atom, i⟩ pair hit
-    have marked : SoloArgumentNames.Marked s!"{name} operand {i}" := by
-      have base : SoloArgumentNames.Marked name := phase_marked pt tag
-      unfold SoloArgumentNames.Marked at base ⊢
-      simp only [String.toList_append, List.mem_append, base, true_or]
+    have marked : SoloArgumentNames.Marked s!"{name} operand {i}" :=
+      ((phase_marked pt tag).more " operand ").more (toString i)
     exact ⟨(argument_walks rd fuel).atom _ atom pair hit,
       (SoloArgumentNames.named_walks rd fuel).atom _ marked atom pair hit⟩
   simp only [exprActs, kids, target] at made
