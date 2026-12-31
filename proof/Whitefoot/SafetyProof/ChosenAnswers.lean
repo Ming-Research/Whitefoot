@@ -28,7 +28,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
 running frame, up to the node `(i, j)` where its row asks. The operand reads
 are those of the frame's own row. No answer is part of it. -/
 structure FrameWalk (w : Witness R) (src : SourceProgram) (env : Env) (start : EntryStart) (received : start.Formed)
-    (sites : ArrivalValues.ReaderSites R src w.nodeOf.node atNode heads)
+    {atNode : Nat → Nat → Option (State (R.setting src))} (sites : ArrivalValues.ReaderSites R src w.nodeOf.node atNode heads)
     (ms : Nat → Machine SourcePt) (ss : Nat → StepSource) (n : Nat) (vs : Nat → ActId → Valuation)
     (s : StrandId) (f : Frame SourcePt) (i j : Nat) (point : w.nodeOf.node f.point = some (i, j)) where
   first : Nat
@@ -92,7 +92,8 @@ theorem FrameWalk.observed {val : Machine SourcePt → Frame SourcePt → Valuat
     (select : SelectsReferences R src env start (ms n) (prior ms n))
     (small : ∀ i ≤ n, ∀ a, ∀ p ∈ reads i a, p.2 < 2 ^ 64) :
     ArrivalValues.Observed sites (ms n) (prior ms n) val s f i j point := by
-  have values : val (ms n) f = vs n f.act := by rw [held n (Nat.le_refl n), own]
+  have values : val (ms n) f = vs n f.act :=
+    (congrFun (held n (Nat.le_refl n)) f).trans (congrArg (vs n) own)
   have fits : ∀ k ≤ n, ∀ x, inTypeRange (R.setting src)
       (.owned (.int 64 false (Int.ofNat (vs k f.act x)))) ((R.setting src).int 64 false) = true :=
     fun k le x => fits_index laws counts (cut.small (small := (· < 2 ^ 64)) (Nat.two_pow_pos 64) small k le f.act x)
