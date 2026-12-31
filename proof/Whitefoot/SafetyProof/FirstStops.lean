@@ -260,14 +260,15 @@ theorem FirstCut.stuckStep (c : FirstCut w source start received env m b y k (.o
   have live : b.ended = none := (c.edge.runningFrom c.lookup c.frames).2.1
   have ran : execRow c.child.reach (Code.rowAt (R.started source start received) c.f.point c.f.act) b.store [] =
       .stuck why := (CutRow.path_runs c.path).trans (by rw [execRow])
-  have row : rowStep (R.started source start received) env b { c.child with steps := c.child.steps + 1 } =
-      .stop (.stuck why) := by
+  have row : ∀ st : Strand R.source.sig, st.frames = [c.f] → st.reach = c.child.reach →
+      rowStep (R.started source start received) env b st = .stop (.stuck why) := by
+    intro st frames reach
     unfold rowStep
-    simp only [c.frames]
-    rw [show execRow (Strand.reach { c.child with steps := c.child.steps + 1 })
-      (Code.rowAt (R.started source start received) c.f.point c.f.act) b.store [] = .stuck why from ran]
+    rw [frames]
+    dsimp only
+    rw [reach, ran]
   simp only [stepStrand, live, c.lookup, done, room, pending, mode, Bool.false_eq_true, ↓reduceIte]
-  exact row
+  exact row _ c.frames rfl
 
 /-- The forms the construct table leaves out are excluded where the machine
 could take the step. -/
