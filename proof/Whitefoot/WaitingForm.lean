@@ -1,4 +1,6 @@
-import Whitefoot.Realizes
+module
+
+public import Whitefoot.Realizes
 
 /-!
 # Which functions wait, judged on the program alone (#1943)
@@ -14,6 +16,9 @@ and is not asked again here.
 The assignment is a parameter: a source declares which of its functions wait,
 and chapter 7's bodies do not keep the declaration.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

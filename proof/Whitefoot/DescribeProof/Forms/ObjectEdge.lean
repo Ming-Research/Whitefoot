@@ -1,12 +1,14 @@
-import Whitefoot.DescribeProof.Forms.Carrying
-import Whitefoot.DescribeProof.Forms.Closing
-import Whitefoot.DescribeProof.Forms.Completed
-import Whitefoot.DescribeProof.Forms.EdgeEnd
-import Whitefoot.DescribeProof.Forms.Following
-import Whitefoot.DescribeProof.Forms.HeldObjects
-import Whitefoot.DescribeProof.Forms.Inside
-import Whitefoot.DescribeProof.Forms.Names
-import Whitefoot.DescribeProof.Forms.Plain
+module
+
+public import Whitefoot.DescribeProof.Forms.Carrying
+public import Whitefoot.DescribeProof.Forms.Closing
+public import Whitefoot.DescribeProof.Forms.Completed
+public import Whitefoot.DescribeProof.Forms.EdgeEnd
+public import Whitefoot.DescribeProof.Forms.Following
+public import Whitefoot.DescribeProof.Forms.HeldObjects
+public import Whitefoot.DescribeProof.Forms.Inside
+public import Whitefoot.DescribeProof.Forms.Names
+public import Whitefoot.DescribeProof.Forms.Plain
 
 /-!
 # The edges that end with an object's event (part L8, #2123)
@@ -21,6 +23,9 @@ statement there is one whose row takes no value a statement kept (`unread_row`),
 and the hidden slots the point asks for are those the completion's own point had
 (`slots_after`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

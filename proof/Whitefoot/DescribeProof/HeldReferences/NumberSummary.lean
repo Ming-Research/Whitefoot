@@ -1,8 +1,13 @@
-import Whitefoot.DescribeProof.HeldReferences.HeaderRoots
-import Whitefoot.DescribeProof.HeldReferences.NumberHeader
-import Whitefoot.DescribeProof.HeldReferences.NumberTracking
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.HeaderRoots
+public import Whitefoot.DescribeProof.HeldReferences.NumberHeader
+public import Whitefoot.DescribeProof.HeldReferences.NumberTracking
 
 /-! # The selected target before and after a header summary -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HeldReferences
 

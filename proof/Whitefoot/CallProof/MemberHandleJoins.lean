@@ -1,6 +1,11 @@
-import Whitefoot.CallProof.MemberHandleSources
+module
+
+public import Whitefoot.CallProof.MemberHandleSources
 
 /-! # Joins while a call member is still running [WAIT-2] -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 

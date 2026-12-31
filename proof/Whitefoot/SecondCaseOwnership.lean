@@ -1,4 +1,14 @@
-import Whitefoot.SecondCaseStatements
+module
+
+import all Init.Data.String.TakeDrop
+import all Init.Data.String.Slice
+import all Init.Data.String.Pattern.String
+import all Init.Data.String.Pattern.Basic
+import all Whitefoot.ArrayRows
+import all Init.Data.String.Defs
+import all Init.Data.Repr
+import all Init.Data.ToString.Extra
+public import Whitefoot.SecondCaseStatements
 
 /-!
 # Ownership from covered arrivals
@@ -8,6 +18,9 @@ one recorded prefix. The second program restricts these answers to its two
 subscripts. Its chapter 7 conclusions apply to any realization with these
 premises, in particular the lowering in the fixtures.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -56,7 +69,7 @@ theorem secondCase_fromState (fn j : Nat) (q : Query String) (yes : secondCasePr
 
 /-- Check all first-event places, so the selection premises also cover
 any additional index that an edit might introduce. -/
-private def selections : Bool :=
+def selections : Bool :=
   (List.range secondCaseProg.length).all fun fn =>
     match secondCaseProg[fn]? with
     | none => false

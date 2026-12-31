@@ -1,5 +1,7 @@
-import Whitefoot.EntryReturnStatements
-import Whitefoot.StateProof.CallReads
+module
+
+public import Whitefoot.EntryReturnStatements
+public import Whitefoot.StateProof.CallReads
 
 /-!
 # The parameters a return reads
@@ -9,6 +11,9 @@ that made the call fixes the held values, and the signature fixes their
 order and types. Use the callee's entry bindings even if the body has
 since rebound a parameter.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 
@@ -33,7 +38,7 @@ theorem at_entry (act : ActId) :
     obtain ⟨_, look, rfl⟩ := Option.map_eq_some_iff.mp found
     exact RelSubst.mem_of_lookup look
 
-private def saved (act : ActId) (e : RootEntry σ.toRelSetting) : RootEntry σ.toRelSetting :=
+def saved (act : ActId) (e : RootEntry σ.toRelSetting) : RootEntry σ.toRelSetting :=
   { e with root := .binding act (entryName e.name) }
 
 private theorem saved_eq (act : ActId) (distinct : (passed.map Prod.fst).Nodup)

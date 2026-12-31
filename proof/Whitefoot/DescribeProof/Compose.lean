@@ -1,6 +1,8 @@
-import Whitefoot.RowActsStatements.Arrivals
-import Whitefoot.DescribeProof.Moments
-import Whitefoot.DescribeProof.StartedCalls
+module
+
+public import Whitefoot.RowActsStatements.Arrivals
+public import Whitefoot.DescribeProof.Moments
+public import Whitefoot.DescribeProof.StartedCalls
 
 /-!
 # The pieces give that symbolic execution describes real execution (part L8)
@@ -27,6 +29,9 @@ the record's (`JoinsTake.took`) and the references valid there valid at the way'
 end (`moment_from`). The names of a started call's arguments stand there for what
 the start gave the function (`kept_way`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,7 +1,12 @@
-import Whitefoot.SafetyProof.ReaderDescription
-import Whitefoot.QueryAnswers
+module
+
+public import Whitefoot.SafetyProof.ReaderDescription
+public import Whitefoot.QueryAnswers
 
 /-! # Composing the local steps for a Reader execution -/
+
+@[expose] public section
+
 
 namespace Kernel.JointInduction.ReaderCalls
 open PrefixInduction ReadyArrivalsProof StateProof DescribeProof

@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.Expressions.ReadingRoots
-import Whitefoot.DescribeProof.Forms.PartReads
-import Whitefoot.OwnProofs.RowFormedStep
-import Whitefoot.OwnProofs.RowSteps
+module
+
+public import Whitefoot.DescribeProof.Expressions.ReadingRoots
+public import Whitefoot.DescribeProof.Forms.PartReads
+public import Whitefoot.OwnProofs.RowFormedStep
+public import Whitefoot.OwnProofs.RowSteps
 
 /-!
 # Roots at a found place and after taking parts (part L8, #2122)
@@ -11,6 +13,9 @@ For a delayed consumption the two stores can disagree. At a root the row
 has already taken from, use the recorded access and the fact that no row
 instruction removes an activation.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

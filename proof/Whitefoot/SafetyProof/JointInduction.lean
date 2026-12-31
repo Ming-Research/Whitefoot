@@ -1,5 +1,7 @@
-import Whitefoot.SafetyProof.RaceInputs
-import Whitefoot.SafetyProof.StatePath
+module
+
+public import Whitefoot.SafetyProof.RaceInputs
+public import Whitefoot.SafetyProof.StatePath
 
 /-! # The invariant of a machine and of one history that ends there
 
@@ -15,6 +17,9 @@ valuation that types what its plain facts measure, from the edges the
 activation took (`StatePath`). No premise states either. The other stages are
 predicates of the instance, since a source program and a program whose code is a
 lowering say them of different code. -/
+
+@[expose] public section
+
 
 namespace Kernel.JointInduction
 open PrefixInduction ReadyArrivalsProof StateProof StateProof.Extend

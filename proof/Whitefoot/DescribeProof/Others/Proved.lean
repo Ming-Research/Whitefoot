@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.EdgeArrivals
-import Whitefoot.DescribeProof.EdgeLeaves
-import Whitefoot.DescribeProof.Others
-import Whitefoot.DescribeProof.Others.Begun
-import Whitefoot.DescribeProof.Others.Places
+module
+
+public import Whitefoot.DescribeProof.EdgeArrivals
+public import Whitefoot.DescribeProof.EdgeLeaves
+public import Whitefoot.DescribeProof.Others
+public import Whitefoot.DescribeProof.Others.Begun
+public import Whitefoot.DescribeProof.Others.Places
 
 /-!
 # What the steps between a strand's rows leave of its arrival (part L8, #2021)
@@ -24,6 +26,9 @@ says why, and what the members add.
 Nothing here formalizes a sentence of the specification: it is proof machinery
 over the symbolic code and the machine's steps.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

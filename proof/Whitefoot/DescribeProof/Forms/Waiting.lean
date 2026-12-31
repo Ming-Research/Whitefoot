@@ -1,10 +1,12 @@
-import Whitefoot.DescribeProof.Others.Home
-import Whitefoot.DescribeProof.Entries
-import Whitefoot.ConcurrencyProof.StepHistory
-import Whitefoot.DescribeProof.CallerRecords
-import Whitefoot.DescribeProof.StartedCalls
-import Whitefoot.OwnProofs.Strands
-import Whitefoot.RowActsStatements
+module
+
+public import Whitefoot.DescribeProof.Others.Home
+public import Whitefoot.DescribeProof.Entries
+public import Whitefoot.ConcurrencyProof.StepHistory
+public import Whitefoot.DescribeProof.CallerRecords
+public import Whitefoot.DescribeProof.StartedCalls
+public import Whitefoot.OwnProofs.Strands
+public import Whitefoot.RowActsStatements
 
 /-!
 # From the row of an atomic statement to its guard (part L8, #2123)
@@ -18,6 +20,9 @@ that tests the guard (`waiting_run`): `OthersKeep.waits` says what the steps
 between leave of the arrival, and the calls the activation had started then are
 those it has started since, the row being no start.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

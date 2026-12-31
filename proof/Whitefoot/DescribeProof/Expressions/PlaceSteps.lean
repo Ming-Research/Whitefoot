@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Expressions.TargetReads
-import Whitefoot.DescribeProof.RootTypes.Selected
-import Whitefoot.StatePlaces
+module
+
+public import Whitefoot.DescribeProof.Expressions.TargetReads
+public import Whitefoot.DescribeProof.RootTypes.Selected
+public import Whitefoot.StatePlaces
 
 /-!
 # The part a place's steps lead to (part L8, #2200)
@@ -13,6 +15,9 @@ below the length of what it selects in [OP-4], and each payload step names the
 variant the enum has [REF-1]. Neither follows from the part being there. A window
 has slots past its length, and two variants can have a payload field at one place.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

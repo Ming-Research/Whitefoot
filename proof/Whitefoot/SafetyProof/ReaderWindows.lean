@@ -1,7 +1,12 @@
-import Whitefoot.SafetyProof.ArgumentWindows
-import Whitefoot.SafetyProof.ReaderAnswers
+module
+
+public import Whitefoot.SafetyProof.ArgumentWindows
+public import Whitefoot.SafetyProof.ReaderAnswers
 
 /-! # Window evidence at the calling turn, before the return -/
+
+@[expose] public section
+
 
 namespace Kernel.JointInduction.ReaderCalls
 open PrefixInduction StateProof DescribeProof ReferentVersions

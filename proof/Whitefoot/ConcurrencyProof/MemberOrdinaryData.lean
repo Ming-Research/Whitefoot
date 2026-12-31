@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.MemberOrdinaryMachine
-import Whitefoot.OwnProofs.Handles
-import Whitefoot.OwnProofs.RowSteps
+module
+
+public import Whitefoot.ConcurrencyProof.MemberOrdinaryMachine
+public import Whitefoot.OwnProofs.Handles
+public import Whitefoot.OwnProofs.RowSteps
 
 /-! # Ordinary accesses within a step
 
@@ -9,6 +11,9 @@ Keep the original strand, its rights and the original object table fixed
 throughout. A queued release either retains the permission of its scope
 exit or follows the last handle end of the object it consumes.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.Ordinary
 

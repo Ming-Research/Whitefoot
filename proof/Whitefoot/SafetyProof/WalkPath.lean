@@ -1,4 +1,6 @@
-import Whitefoot.SafetyProof.ReaderPath
+module
+
+public import Whitefoot.SafetyProof.ReaderPath
 
 /-! # The path of edges a walk of a source activation takes
 
@@ -10,6 +12,9 @@ arrival, and no valuation is chosen.
 The path is inside the loops whose body or header its last point is in. Each has the
 last visit of its header, which is the visit `Headers.Visits` keeps, so what
 `IterationKeeps` says of the stretch since is said of that visit. -/
+
+@[expose] public section
+
 
 namespace Kernel.StateProof
 open Extend DescribeProof ReferentVersions DescribeProof.Formed
@@ -24,7 +29,7 @@ def VisitListed (R : Reader) (src : SourceProgram) (inside : List (Visit (R.sett
 
 /-- `Headers.Visits` compares valuations too. A list of visits has none, so
 one valuation stands for each of them. -/
-private def anyValues : SValuation := ⟨fun _ => none, fun _ => none, fun _ => none, fun _ => none⟩
+def anyValues : SValuation := ⟨fun _ => none, fun _ => none, fun _ => none, fun _ => none⟩
 
 /-- The loops the point `p` of a run is in are listed by the last visits of
 their headers, and only visits of the code's own headers are listed. -/
@@ -51,7 +56,7 @@ variable {s : StrandId} {act : ActId} {inside : List (Visit (R.setting src))} {m
 
 /-- The state at a point of a loop's body has every node the loop was entered
 with. -/
-private theorem LoopsListed.stay (rules : MeasureRules R src) (h : LoopsListed R src s act inside ms p a prior)
+theorem LoopsListed.stay (rules : MeasureRules R src) (h : LoopsListed R src s act inside ms p a prior)
     {t : State (R.setting src)} (state : stateAt (R.symbolic src) (R.derives src) r = some t) :
     StaysInside inside (staying inside r) t := by
   intro V mem
@@ -61,7 +66,7 @@ private theorem LoopsListed.stay (rules : MeasureRules R src) (h : LoopsListed R
   exact ⟨old, (Headers.body_grows rules.accepts rules.reads rules.laws into entered state (.inr within)).nodes⟩
 
 /-- So has the state an inner loop is entered with. -/
-private theorem LoopsListed.stayOuter (rules : MeasureRules R src)
+theorem LoopsListed.stayOuter (rules : MeasureRules R src)
     (h : LoopsListed R src s act inside ms p a prior) {e : SPt} {eacts : List (Act (R.setting src))} {i : HeaderInfo}
     {est : State (R.setting src)} (into : SymCode.into (R.symbolic src) r = .header e eacts i)
     (state : stateAt (R.symbolic src) (R.derives src) e = some est) :
@@ -83,7 +88,7 @@ private theorem listed_in {new : List (Visit (R.setting src))}
   exact ⟨visited, previous, earlier, u, since,
     fun e' eacts' i' est' into' state' => sub _ (known e' eacts' i' est' into' state') within, keep⟩
 
-private theorem LoopsListed.plain (h : LoopsListed R src s act inside ms p a prior)
+theorem LoopsListed.plain (h : LoopsListed R src s act inside ms p a prior)
     (around : Headers.Visits R src s act (VisitListed R src inside) ms r b after anyValues)
     (other : ∀ e eacts i, SymCode.into (R.symbolic src) r ≠ .header e eacts i) :
     LoopsListed R src s act (staying inside r) ms r b after where
@@ -91,7 +96,7 @@ private theorem LoopsListed.plain (h : LoopsListed R src s act inside ms p a pri
   here := fun e eacts i into => (other e eacts i into).elim
   entered := fun V mem => h.entered V (mem_staying.1 mem).1
 
-private theorem LoopsListed.header (h : LoopsListed R src s act inside ms p a prior)
+theorem LoopsListed.header (h : LoopsListed R src s act inside ms p a prior)
     (around : Headers.Visits R src s act (VisitListed R src inside) ms r b after anyValues) {e : SPt}
     {eacts : List (Act (R.setting src))} {i : HeaderInfo} {est : State (R.setting src)}
     (into : SymCode.into (R.symbolic src) r = .header e eacts i)

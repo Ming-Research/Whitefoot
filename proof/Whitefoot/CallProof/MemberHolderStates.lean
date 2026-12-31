@@ -1,6 +1,11 @@
-import Whitefoot.CallProof.MemberHolderLayers
+module
+
+public import Whitefoot.CallProof.MemberHolderLayers
 
 /-! # The state enclosing a handle written by a member [WAIT-2] -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 

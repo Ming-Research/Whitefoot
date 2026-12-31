@@ -1,4 +1,6 @@
-import Whitefoot.Boundary
+module
+
+public import Whitefoot.Boundary
 
 /-!
 # Effect rows and their exactness (EFF-1, EFF-2)
@@ -9,6 +11,9 @@ by no other entry. A function's row is exact: what its body exhibits, each
 access attributed to the most precise static path, is exactly what its
 entries state.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

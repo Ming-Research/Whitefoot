@@ -1,8 +1,13 @@
-import Whitefoot.SafetyProof.ReaderFrames
-import Whitefoot.SafetyProof.ReaderAnswers
-import Whitefoot.SafetyProof.ReaderRace
+module
+
+public import Whitefoot.SafetyProof.ReaderFrames
+public import Whitefoot.SafetyProof.ReaderAnswers
+public import Whitefoot.SafetyProof.ReaderRace
 
 /-! # Argument separation and judgments on the Reader's selected execution -/
+
+@[expose] public section
+
 
 namespace Kernel.JointInduction
 open PrefixInduction ReadyArrivalsProof CallProof

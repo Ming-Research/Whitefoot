@@ -1,10 +1,12 @@
-import Whitefoot.DescribeProof.Forms.Plain
-import Whitefoot.DescribeProof.Expressions.HeldOrigins
-import Whitefoot.DescribeProof.Forms.Start
-import Whitefoot.DescribeProof.Forms.Taken
-import Whitefoot.DescribeProof.ObjectRows
-import Whitefoot.DescribeProof.Expressions.EdgeTypes
-import Whitefoot.DescribeProof.RootTypes.Proved
+module
+
+public import Whitefoot.DescribeProof.Forms.Plain
+public import Whitefoot.DescribeProof.Expressions.HeldOrigins
+public import Whitefoot.DescribeProof.Forms.Start
+public import Whitefoot.DescribeProof.Forms.Taken
+public import Whitefoot.DescribeProof.ObjectRows
+public import Whitefoot.DescribeProof.Expressions.EdgeTypes
+public import Whitefoot.DescribeProof.RootTypes.Proved
 
 /-!
 # The argument an object is made with (#2011)
@@ -19,6 +21,9 @@ object is made with, which is of that type (`created_value`) [SHARE-1].
 Nothing here formalizes a sentence of the specification: it is proof machinery
 over the symbolic code.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.RootTypes
 

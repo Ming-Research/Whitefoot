@@ -1,4 +1,6 @@
-import Whitefoot.OwnProofs.LiveTargets
+module
+
+public import Whitefoot.OwnProofs.LiveTargets
 
 /-!
 # Part L4, block E (#1070): valid references depend on live key sets
@@ -12,6 +14,9 @@ access finds live. A join keeps a reference valid only where every incoming
 edge does, over one liveness, and a loop head holds invalid a reference whose
 summary depends on a set not live there [REF-1].
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace LiveSelectors

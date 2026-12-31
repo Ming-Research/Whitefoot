@@ -1,8 +1,13 @@
-import Whitefoot.HeaderPaths
-import Whitefoot.StateProof.Header.SummaryInputs
-import Whitefoot.StateProof.Identities
+module
+
+public import Whitefoot.HeaderPaths
+public import Whitefoot.StateProof.Header.SummaryInputs
+public import Whitefoot.StateProof.Identities
 
 /-! # The reference carried to this visit of a loop header (REF-1, STATE-5) -/
+
+@[expose] public section
+
 
 namespace Kernel.HeaderPaths
 

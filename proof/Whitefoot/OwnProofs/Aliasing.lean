@@ -1,4 +1,6 @@
-import Whitefoot.OwnProofs.Narrowing
+module
+
+public import Whitefoot.OwnProofs.Narrowing
 
 /-!
 # Part L4, block F, part 4 (#1147). The writes of a live call
@@ -7,6 +9,9 @@ The places selected by the original call stay fixed, and what its activation
 may write only narrows below them (`Narrowing.lean`), from the call to the
 row that writes.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace CallScope

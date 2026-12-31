@@ -1,9 +1,14 @@
-import Whitefoot.SafetyProof.ReaderFrames
-import Whitefoot.SafetyProof.ReaderWindows
-import Whitefoot.DescribeProof.Forms.Start
-import Whitefoot.DescribeProof.Entries
+module
+
+public import Whitefoot.SafetyProof.ReaderFrames
+public import Whitefoot.SafetyProof.ReaderWindows
+public import Whitefoot.DescribeProof.Forms.Start
+public import Whitefoot.DescribeProof.Entries
 
 /-! # Returning to the caller on one selected execution -/
+
+@[expose] public section
+
 
 namespace Kernel.JointInduction.ReaderCalls
 open PrefixInduction ReadyArrivalsProof DescribeProof FormsProof

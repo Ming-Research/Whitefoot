@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.RootTypes.Edges
-import Whitefoot.DescribeProof.EntryCalls
-import Whitefoot.DescribeProof.Expressions.CallShape
-import Whitefoot.DescribeProof.SiteEdges
+module
+
+public import Whitefoot.DescribeProof.RootTypes.Edges
+public import Whitefoot.DescribeProof.EntryCalls
+public import Whitefoot.DescribeProof.Expressions.CallShape
+public import Whitefoot.DescribeProof.SiteEdges
 
 /-!
 # A call's row opens no atomic state (part L8, #2154)
@@ -11,6 +13,9 @@ Only the first edge of an atomic statement opens an object's state
 declared function is none, so no edge from the point of that row opens one
 (`symEdges_shut`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CallCloses
 

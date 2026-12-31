@@ -1,9 +1,11 @@
-import Whitefoot.DescribeProof.Expressions.Arguments
-import Whitefoot.DescribeProof.Expressions.OwnNames
-import Whitefoot.DescribeProof.Forms.Simple
-import Whitefoot.DescribeProof.InstanceArguments
-import Whitefoot.OwnProofs.ExitHistory
-import Whitefoot.OwnProofs.SharesKept
+module
+
+public import Whitefoot.DescribeProof.Expressions.Arguments
+public import Whitefoot.DescribeProof.Expressions.OwnNames
+public import Whitefoot.DescribeProof.Forms.Simple
+public import Whitefoot.DescribeProof.InstanceArguments
+public import Whitefoot.OwnProofs.ExitHistory
+public import Whitefoot.OwnProofs.SharesKept
 
 /-!
 # Operand walks at a call or a stage of a result list (#2154)
@@ -11,6 +13,9 @@ import Whitefoot.OwnProofs.SharesKept
 The function and the reading identify the operands. The shape of the row
 that executes them is supplied separately by the statement or list proof.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CallTaken
 

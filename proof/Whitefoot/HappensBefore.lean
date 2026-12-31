@@ -1,4 +1,6 @@
-import Whitefoot.Statements
+module
+
+public import Whitefoot.Statements
 
 /-!
 # Happens-before is a strict partial order (EXEC-4)
@@ -9,6 +11,9 @@ transitive closure of the five orders (`direct`), which is how EXEC-4 defines
 happens-before: the model is faithful to that definition.
 `happensBeforeStrict`, the statement of `Statements.lean`, follows from it.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

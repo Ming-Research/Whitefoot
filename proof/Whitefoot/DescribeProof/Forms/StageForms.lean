@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.CallPoints
-import Whitefoot.DescribeProof.Forms.ListValues
-import Whitefoot.DescribeProof.Forms.Routes
-import Whitefoot.DescribeProof.RootTypes.Backed
+module
+
+public import Whitefoot.DescribeProof.CallPoints
+public import Whitefoot.DescribeProof.Forms.ListValues
+public import Whitefoot.DescribeProof.Forms.Routes
+public import Whitefoot.DescribeProof.RootTypes.Backed
 
 /-!
 # The row that evaluates an item of a returned list (part L8, #2122)
@@ -11,6 +13,9 @@ A row over held operands calls what the source's expression calls
 does. A stage that calls one is a point with a call (`stage_passes`), and every
 other stage goes on by its edge (`stage_continues`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof.ListStage
 

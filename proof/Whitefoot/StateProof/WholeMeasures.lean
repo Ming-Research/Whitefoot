@@ -1,6 +1,11 @@
-import Whitefoot.StateProof.BoundReads
+module
+
+public import Whitefoot.StateProof.BoundReads
 
 /-! # Sources of whole-value join bounds and carried forms -/
+
+@[expose] public section
+
 
 namespace Kernel.StateProof.BoundReads
 open Extend Bounds ObligationProblem

@@ -1,7 +1,9 @@
-import Whitefoot.ConcurrencyProof.OwedReceivers
-import Whitefoot.DescribeProof.ClauseReads.RootsLeft
-import Whitefoot.DescribeProof.Forms.RowEnd
-import Whitefoot.OwnProofs.OtherSteps
+module
+
+public import Whitefoot.ConcurrencyProof.OwedReceivers
+public import Whitefoot.DescribeProof.ClauseReads.RootsLeft
+public import Whitefoot.DescribeProof.Forms.RowEnd
+public import Whitefoot.OwnProofs.OtherSteps
 
 /-!
 # From the machine after a row to the strand's next arrival (part L8, #2026)
@@ -19,6 +21,9 @@ those contexts began in (`join_ends`), so from the row that waits there to the
 machine at which the strand runs again the store is the same at those roots, and
 no reference the strand can read is ended (`join_since`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof.Arrivals

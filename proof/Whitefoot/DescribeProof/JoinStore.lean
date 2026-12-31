@@ -1,9 +1,11 @@
-import Whitefoot.DescribeProof.DeclaredCalls
-import Whitefoot.ConcurrencyProof.OwedRows
-import Whitefoot.DescribeProof.InPlaceCalls
-import Whitefoot.DescribeProof.Others
-import Whitefoot.DescribeProof.CallerRecords
-import Whitefoot.DescribeProof.StartsPrecede
+module
+
+public import Whitefoot.DescribeProof.DeclaredCalls
+public import Whitefoot.ConcurrencyProof.OwedRows
+public import Whitefoot.DescribeProof.InPlaceCalls
+public import Whitefoot.DescribeProof.Others
+public import Whitefoot.DescribeProof.CallerRecords
+public import Whitefoot.DescribeProof.StartsPrecede
 
 /-!
 # The caller's store at the join of a started call (part L8, #2187)
@@ -15,6 +17,9 @@ values, so the caller can keep the store of the join until it binds the
 result. The child supplies that result even if it finished before the caller
 began to wait.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.JoinStore
 

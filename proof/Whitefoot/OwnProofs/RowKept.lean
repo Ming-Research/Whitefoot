@@ -1,10 +1,12 @@
-import Whitefoot.OwnProofs.RowCreate
-import Whitefoot.OwnProofs.WordPlaces
-import Whitefoot.OwnProofs.Cover
-import Whitefoot.OwnProofs.RowEdit
-import Whitefoot.OwnProofs.RowPrefixBindings
-import Whitefoot.OwnProofs.RowPrefixReferences
-import Whitefoot.OpProof.WindowFacts
+module
+
+public import Whitefoot.OwnProofs.RowCreate
+public import Whitefoot.OwnProofs.WordPlaces
+public import Whitefoot.OwnProofs.Cover
+public import Whitefoot.OwnProofs.RowEdit
+public import Whitefoot.OwnProofs.RowPrefixBindings
+public import Whitefoot.OwnProofs.RowPrefixReferences
+public import Whitefoot.OpProof.WindowFacts
 
 /-!
 # What a surviving reference keeps across one row access
@@ -15,6 +17,9 @@ the typed positions along its known path are replayed by `RowEditWalk`,
 from the classification of the edit the matched static access gives.
 `RowSelection.lean` joins these clauses into `RowSelectionKept`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,5 +1,7 @@
-import Whitefoot.SafetyProof.PrefixInduction
-import Whitefoot.SafetyProof.WalkPath
+module
+
+public import Whitefoot.SafetyProof.PrefixInduction
+public import Whitefoot.SafetyProof.WalkPath
 
 /-! # What the edges to a machine's arrivals give, one machine after the other
 
@@ -7,6 +9,9 @@ import Whitefoot.SafetyProof.WalkPath
 arrivals. An induction over the strict predecessors has it at each earlier
 machine of the same history, so a walk that ends at the newest machine is a
 path of edges with their own evidence (`EdgeFacts.path`). -/
+
+@[expose] public section
+
 
 namespace Kernel.PrefixInduction
 open ReadyArrivalsProof

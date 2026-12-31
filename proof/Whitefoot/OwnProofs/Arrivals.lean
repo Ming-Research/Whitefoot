@@ -1,9 +1,11 @@
-import Whitefoot.ConcurrencyProof.HeldLive
-import Whitefoot.OwnProofs.CountSteps
-import Whitefoot.OwnProofs.ReturnStep
-import Whitefoot.OwnProofs.SharesReached
-import Whitefoot.OwnProofs.WaitingAbove
-import Whitefoot.OwnProofs.WordsThere
+module
+
+public import Whitefoot.ConcurrencyProof.HeldLive
+public import Whitefoot.OwnProofs.CountSteps
+public import Whitefoot.OwnProofs.ReturnStep
+public import Whitefoot.OwnProofs.SharesReached
+public import Whitefoot.OwnProofs.WaitingAbove
+public import Whitefoot.OwnProofs.WordsThere
 
 /-!
 # What holds on reaching a machine
@@ -26,6 +28,9 @@ machine: the word of a cell is there for as long as a handle of it is
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L4's relation and part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

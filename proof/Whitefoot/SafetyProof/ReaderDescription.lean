@@ -1,9 +1,14 @@
-import Whitefoot.SafetyProof.ReaderCalls
-import Whitefoot.SafetyProof.SelectedMoments
-import Whitefoot.SafetyProof.ReaderReturns
-import Whitefoot.DescribeProof.StartsPrecede
+module
+
+public import Whitefoot.SafetyProof.ReaderCalls
+public import Whitefoot.SafetyProof.SelectedMoments
+public import Whitefoot.SafetyProof.ReaderReturns
+public import Whitefoot.DescribeProof.StartsPrecede
 
 /-! # The local description and the measured edges of a Reader arrival -/
+
+@[expose] public section
+
 
 namespace Kernel.JointInduction.ReaderCalls
 open PrefixInduction ReadyArrivalsProof StateProof DescribeProof

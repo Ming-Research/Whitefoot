@@ -1,8 +1,13 @@
-import Whitefoot.RowActsStatements.Evaluation
+module
+
+public import Whitefoot.RowActsStatements.Evaluation
 
 /-!
 See `research/investigations/spec-redesign/LEAN-L8/RowForms.md` for the division at the step that takes an edge.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

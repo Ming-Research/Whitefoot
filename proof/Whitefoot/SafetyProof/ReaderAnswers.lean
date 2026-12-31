@@ -1,9 +1,11 @@
-import Whitefoot.SafetyProof.JointInduction
-import Whitefoot.SafetyProof.EdgeFacts
-import Whitefoot.SafetyProof.CallPrefix
-import Whitefoot.QuerySites
-import Whitefoot.DescribeProof.Compose
-import Whitefoot.DescribeProof.Entries
+module
+
+public import Whitefoot.SafetyProof.JointInduction
+public import Whitefoot.SafetyProof.EdgeFacts
+public import Whitefoot.SafetyProof.CallPrefix
+public import Whitefoot.QuerySites
+public import Whitefoot.DescribeProof.Compose
+public import Whitefoot.DescribeProof.Entries
 
 /-! # One input valuation for the two branches of an ownership answer
 
@@ -11,6 +13,9 @@ The activation identifies the formal parameters. The strand which is
 running the frame identifies the arrival record. Keep both when projecting
 a path, even where the node has no affirmative answers.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.JointInduction
 open StateProof DescribeProof ArrivalValues PrefixInduction

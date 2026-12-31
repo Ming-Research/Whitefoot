@@ -1,7 +1,9 @@
-import Whitefoot.ConcurrencyProof.SerialApart
-import Whitefoot.ConcurrencyProof.StorePut
-import Whitefoot.ConcurrencyProof.ReplayEdits
-import Whitefoot.ConcurrencyProof.StrandOrigins
+module
+
+public import Whitefoot.ConcurrencyProof.SerialApart
+public import Whitefoot.ConcurrencyProof.StorePut
+public import Whitefoot.ConcurrencyProof.ReplayEdits
+public import Whitefoot.ConcurrencyProof.StrandOrigins
 
 /-!
 # A join's reductions in two stores that agree at the cells
@@ -14,6 +16,9 @@ starts from is the same after such a step (`Known.reduced_like`), and they
 leave what no cell covers (`kept_cells`), as writes at other places do
 (`fold_observe`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.SerialJoins
 

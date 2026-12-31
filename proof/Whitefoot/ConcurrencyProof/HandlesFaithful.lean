@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.CleanupOwned
-import Whitefoot.ConcurrencyProof.OutsideHandles
-import Whitefoot.HandlePremises
+module
+
+public import Whitefoot.ConcurrencyProof.CleanupOwned
+public import Whitefoot.ConcurrencyProof.OutsideHandles
+public import Whitefoot.HandlePremises
 
 /-!
 # The premises on handles of shared objects
@@ -11,6 +13,9 @@ each proved in a module of its own: `CleanupOwned.lean` proves
 `FrozenHoldsNoShared` and `CleanupOwned`, and `OutsideHandles.lean` proves
 `MembersEndNoOutsideShared`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

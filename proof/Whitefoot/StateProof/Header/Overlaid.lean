@@ -1,4 +1,6 @@
-import Whitefoot.StateProof.Header.Names
+module
+
+public import Whitefoot.StateProof.Header.Names
 
 /-!
 # An overlay at listed places (STATE-5, #2128)
@@ -8,6 +10,9 @@ only at what they name (`overlay_differs`). It holds the other's parts
 there and has sequences at least as long as the other's where a measure
 is listed (`overlay_takes`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

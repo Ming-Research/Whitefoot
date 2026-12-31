@@ -1,4 +1,6 @@
-import Whitefoot.Grammar
+module
+
+public import Whitefoot.Grammar
 
 /-!
 # Raw lexical formation (FORM-1, FORM-3, FORM-4, FORM-5, FORM-8)
@@ -16,6 +18,9 @@ Every token's bytes are ASCII: a non-ASCII scalar is a defect at every
 cursor, inside a quoted candidate as outside it, so a token's text is a
 string of ASCII characters.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

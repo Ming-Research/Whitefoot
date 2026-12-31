@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.Expressions.Calls
-import Whitefoot.DescribeProof.Expressions.OperationRest
-import Whitefoot.DescribeProof.Forms.ArgumentPresence
-import Whitefoot.DescribeProof.Forms.Start
-import Whitefoot.RowActsStatements.InPlaceTargets
+module
+
+public import Whitefoot.DescribeProof.Expressions.Calls
+public import Whitefoot.DescribeProof.Expressions.OperationRest
+public import Whitefoot.DescribeProof.Forms.ArgumentPresence
+public import Whitefoot.DescribeProof.Forms.Start
+public import Whitefoot.RowActsStatements.InPlaceTargets
 
 /-!
 # A call's row that stops for an operation (#2122)
@@ -17,6 +19,9 @@ operation, except in the target of an assignment, which `InPlaceTargetsReach`
 covers. `call_stops` joins the forms at a statement and at a stage of a result
 list.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CallTaken
 

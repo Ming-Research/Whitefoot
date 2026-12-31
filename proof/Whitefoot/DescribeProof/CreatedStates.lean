@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.ClauseReads.RootsLeft
-import Whitefoot.DescribeProof.GuardedStates
-import Whitefoot.OwnProofs.WaitingCreate
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.RootsLeft
+public import Whitefoot.DescribeProof.GuardedStates
+public import Whitefoot.OwnProofs.WaitingCreate
 
 /-!
 # The state of a newly made shared object (#2011)
@@ -10,6 +12,9 @@ Acceptance judged the carried clauses at that name. The machine installs
 the value at the object's root and writes the handle to a separate binding
 [SHARE-1, INV-2]. The constants the clauses read survive both writes.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CreatedStates
 

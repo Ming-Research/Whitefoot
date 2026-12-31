@@ -1,9 +1,11 @@
-import Whitefoot.DescribeProof.Expressions.GuardSite
-import Whitefoot.DescribeProof.Forms.Landing
-import Whitefoot.DescribeProof.Forms.ObjectGoes
-import Whitefoot.DescribeProof.Forms.StartScope
-import Whitefoot.DescribeProof.Forms.WaitingOpened
-import Whitefoot.DescribeProof.KnownReferents.AtomicSyntax
+module
+
+public import Whitefoot.DescribeProof.Expressions.GuardSite
+public import Whitefoot.DescribeProof.Forms.Landing
+public import Whitefoot.DescribeProof.Forms.ObjectGoes
+public import Whitefoot.DescribeProof.Forms.StartScope
+public import Whitefoot.DescribeProof.Forms.WaitingOpened
+public import Whitefoot.DescribeProof.KnownReferents.AtomicSyntax
 
 /-!
 # The step into an atomic statement's block (part L8, #2123)
@@ -16,6 +18,9 @@ store and validity stay as they were (`statement_enters`, `valid_emit_quiet`), s
 the arrival before the guard (`Opened`) is also the one the edge ends at
 (`waiting_enters`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

@@ -1,16 +1,18 @@
-import Whitefoot.SuppliedConditions
-import Whitefoot.StateCallsAgree
-import Whitefoot.ComparedCalls
-import Whitefoot.RowWalks
-import Whitefoot.SourceRootTypes
-import Whitefoot.ViewsProof.Targets
-import Whitefoot.LedPlaces
-import Whitefoot.PlaceTypes
-import Whitefoot.MemberView
-import Whitefoot.EntryRegions
-import Whitefoot.WriteActs
-import Whitefoot.OwnProofs.StrandLocal
-import Whitefoot.PartReadsListed
+module
+
+public import Whitefoot.SuppliedConditions
+public import Whitefoot.StateCallsAgree
+public import Whitefoot.ComparedCalls
+public import Whitefoot.RowWalks
+public import Whitefoot.SourceRootTypes
+public import Whitefoot.ViewsProof.Targets
+public import Whitefoot.LedPlaces
+public import Whitefoot.PlaceTypes
+public import Whitefoot.MemberView
+public import Whitefoot.EntryRegions
+public import Whitefoot.WriteActs
+public import Whitefoot.OwnProofs.StrandLocal
+public import Whitefoot.PartReadsListed
 
 /-!
 # The shared readings of symbolic execution (part L8)
@@ -24,6 +26,9 @@ passes no machine point (`StepWay`). Its arrivals count the scope ends and
 owner releases that have already taken effect there (`ValidIn`).
 `DescribeProof/Compose.lean` composes the pieces by induction over machines.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

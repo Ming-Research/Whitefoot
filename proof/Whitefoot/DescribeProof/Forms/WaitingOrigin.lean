@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Forms.ObjectEdge
-import Whitefoot.DescribeProof.Forms.WaitingHandle
+module
+
+public import Whitefoot.DescribeProof.Forms.ObjectEdge
+public import Whitefoot.DescribeProof.Forms.WaitingHandle
 
 /-!
 # The source point of a waiting strand (part L8, #2123)
@@ -8,6 +10,9 @@ The source of the begin control identifies the statement. Of its
 reachable phases, completion and the following jump cannot begin it,
 and it has no edge after a part move.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

@@ -1,8 +1,13 @@
-import Whitefoot.SafetyProof.SelectedLanding
-import Whitefoot.SafetyProof.JointInduction
-import Whitefoot.SafetyProof.EdgeFacts
+module
+
+public import Whitefoot.SafetyProof.SelectedLanding
+public import Whitefoot.SafetyProof.JointInduction
+public import Whitefoot.SafetyProof.EdgeFacts
 
 /-! # The incoming frame stage on each choice of actual sources -/
+
+@[expose] public section
+
 
 namespace Kernel.JointInduction
 open PrefixInduction ReadyArrivalsProof

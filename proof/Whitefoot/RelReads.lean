@@ -1,4 +1,6 @@
-import Whitefoot.RelStatements
+module
+
+public import Whitefoot.RelStatements
 
 /-!
 # The read lemmas of part L7
@@ -12,6 +14,9 @@ its two arms (`relIndexValue` and a range reference's referent); and a read
 with its entry former moved to its root (`Term.normAt`) reads the same
 place.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

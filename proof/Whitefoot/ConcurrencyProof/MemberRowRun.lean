@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.MemberEdits
-import Whitefoot.ConcurrencyProof.ReplayRows
+module
+
+public import Whitefoot.ConcurrencyProof.MemberEdits
+public import Whitefoot.ConcurrencyProof.ReplayRows
 
 /-! # A row that runs in isolation runs in the actual store (#1124)
 
@@ -15,6 +17,9 @@ on. The proof about rows (`MemberRows.lean`) starts from this.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's store for part L12's comparison.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace MemberRowRun

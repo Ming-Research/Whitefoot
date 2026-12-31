@@ -1,5 +1,7 @@
-import Whitefoot.SafetyProof.StatePath
-import Whitefoot.StateProof.Pinned
+module
+
+public import Whitefoot.SafetyProof.StatePath
+public import Whitefoot.StateProof.Pinned
 
 /-! # What one valuation gives of an edge, for every valuation the path admits
 
@@ -11,6 +13,9 @@ computed from older ones, has its own value given by the edge, or is what the
 store holds at a root (`State.settled`). `Alike` carries the evidence of an edge
 from the one valuation to the others. No lemma concludes that a state covers an
 arrival. -/
+
+@[expose] public section
+
 
 namespace Kernel.StateProof
 open Extend FollowsProof ReferentVersions

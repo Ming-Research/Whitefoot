@@ -1,8 +1,13 @@
-import Whitefoot.SafetyProof.JointInduction
-import Whitefoot.SafetyProof.LaunchOrder
-import Whitefoot.ConcurrencyProof.PlainPoints
+module
+
+public import Whitefoot.SafetyProof.JointInduction
+public import Whitefoot.SafetyProof.LaunchOrder
+public import Whitefoot.ConcurrencyProof.PlainPoints
 
 /-! # The race step for a Reader history without launches -/
+
+@[expose] public section
+
 
 namespace Kernel.JointInduction
 open PrefixInduction ReadyArrivalsProof

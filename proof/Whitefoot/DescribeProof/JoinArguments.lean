@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.CallWay
-import Whitefoot.DescribeProof.JoinStarts
-import Whitefoot.DescribeProof.JoinTarget
+module
+
+public import Whitefoot.DescribeProof.CallWay
+public import Whitefoot.DescribeProof.JoinStarts
+public import Whitefoot.DescribeProof.JoinTarget
 
 /-!
 # The arrival that supplies a join's arguments (part L8, #2187)
@@ -9,6 +11,9 @@ The join's row and its edge are read at one statement. The row begins
 the wait without changing storage or making an event, and the edge uses
 the names of the arguments directly at the arrival of that row.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.JoinEdges
 

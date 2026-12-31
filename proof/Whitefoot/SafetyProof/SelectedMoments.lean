@@ -1,7 +1,12 @@
-import Whitefoot.SafetyProof.ReaderFrames
-import Whitefoot.DescribeProof.Moments
+module
+
+public import Whitefoot.SafetyProof.ReaderFrames
+public import Whitefoot.DescribeProof.Moments
 
 /-! # The selected step out of the row preceding an arrival -/
+
+@[expose] public section
+
 
 namespace Kernel.LandsOn
 open PrefixInduction DescribeProof ReadyArrivalsProof JointInduction

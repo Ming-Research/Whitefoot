@@ -1,5 +1,7 @@
-import Whitefoot.Concurrency
-import Whitefoot.Confluence
+module
+
+public import Whitefoot.Concurrency
+public import Whitefoot.Confluence
 
 /-!
 # What `InputsDetermineContexts` rests on
@@ -35,6 +37,9 @@ The file also states `StepsAppendToTheTrace`, a fact of the model's trace
 that `inputsDetermineContexts_of` does not rest on: the first concurrent
 case's schedules read it (`FirstCaseSchedules.lean`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

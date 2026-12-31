@@ -1,4 +1,6 @@
-import Whitefoot.OwnProofs.MemberRetire
+module
+
+public import Whitefoot.OwnProofs.MemberRetire
 
 /-!
 # The two shifts at the end of a member
@@ -6,6 +8,9 @@ import Whitefoot.OwnProofs.MemberRetire
 Both shifts stay at the node of the next statement. The first drops the
 activation. The second changes only the point, origin and turn number.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.InOrder
 

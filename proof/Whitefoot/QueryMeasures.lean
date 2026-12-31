@@ -1,7 +1,12 @@
-import Whitefoot.QueryBase
-import Whitefoot.DescribeProof.LedBounds
+module
+
+public import Whitefoot.QueryBase
+public import Whitefoot.DescribeProof.LedBounds
 
 /-! # Length and initialized page count of a translated base -/
+
+@[expose] public section
+
 
 namespace Kernel.ArrivalValues
 

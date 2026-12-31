@@ -1,5 +1,7 @@
-import Whitefoot.Modules.CompositionProof
-import Whitefoot.TypeProof.ViewSources
+module
+
+public import Whitefoot.Modules.CompositionProof
+public import Whitefoot.TypeProof.ViewSources
 
 /-! # The function arguments of an accepted program's calls
 
@@ -7,6 +9,9 @@ A call's view keeps only the identity of each function its arguments name.
 The argument checks found a header for every such function, at each depth,
 in the inventory of a module of the unit, so part L13 can walk the closure
 of an entry through them. -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace L3.CallArguments

@@ -1,7 +1,12 @@
-import Whitefoot.SafetyProof.ReaderSteps
-import Whitefoot.SafetyProof.Composition
+module
+
+public import Whitefoot.SafetyProof.ReaderSteps
+public import Whitefoot.SafetyProof.Composition
 
 /-! # Consequences of the joint Reader steps for the safety proof -/
+
+@[expose] public section
+
 
 namespace Kernel.JointInduction.ReaderCalls
 open PrefixInduction ReadyArrivalsProof StateProof DescribeProof CallProof

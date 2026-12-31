@@ -1,9 +1,14 @@
-import Whitefoot.SafetyProof.StatePath
+module
+
+public import Whitefoot.SafetyProof.StatePath
 
 /-! # The rules of an accepted source program's symbolic code
 
 What the fold along a `StatePath` asks of the code, for a program that chapter
 12's reader accepts. -/
+
+@[expose] public section
+
 
 namespace Kernel.StateProof
 open Extend DescribeProof ReferentVersions

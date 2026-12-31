@@ -1,6 +1,8 @@
-import Whitefoot.SecondCase
-import Whitefoot.FirstCaseState
-import Whitefoot.StateReading
+module
+
+public import Whitefoot.SecondCase
+public import Whitefoot.FirstCaseState
+public import Whitefoot.StateReading
 
 /-!
 # The second whole program's symbolic code
@@ -32,6 +34,9 @@ with its rule, owner and the points it is used at:
 * the one derivation (L9): `ObligationProblem.derives`, whose
   theory step and least bound the setting takes.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,5 +1,7 @@
-import Whitefoot.StateProof.Identities
-import Whitefoot.StateProof.Follows
+module
+
+public import Whitefoot.StateProof.Identities
+public import Whitefoot.StateProof.Follows
 
 /-! # One valuation that stands for every valuation a path admits
 
@@ -8,6 +10,9 @@ Where each of them gives the nodes of the state what one valuation gives them
 (`Pinned`), it is enough to know the act taken under that one. An act keeps
 this where the nodes it makes are computed from older ones, or take a content
 that the act's evidence fixes. -/
+
+@[expose] public section
+
 
 namespace Kernel.StateProof
 open Extend FollowsProof

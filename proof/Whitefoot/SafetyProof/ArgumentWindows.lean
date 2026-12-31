@@ -1,6 +1,8 @@
-import Whitefoot.SafetyProof.EdgeFacts
-import Whitefoot.DescribeProof.ReferentVersions.WindowOperands
-import Whitefoot.DescribeProof.CallWriteApart
+module
+
+public import Whitefoot.SafetyProof.EdgeFacts
+public import Whitefoot.DescribeProof.ReferentVersions.WindowOperands
+public import Whitefoot.DescribeProof.CallWriteApart
 
 /-! # Window targets before a call
 
@@ -9,6 +11,9 @@ Extending by later machines preserves the original arrival and its input
 predicate. The measured path provides one covered valuation at each such
 passage. The formal comparison then applies to *every* compatible valuation.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.StateProof
 open DescribeProof ReferentVersions PrefixInduction

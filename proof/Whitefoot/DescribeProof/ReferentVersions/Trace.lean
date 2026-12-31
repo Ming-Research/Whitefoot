@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.ReferencesSelect.JoinNames
-import Whitefoot.DescribeProof.ReferentVersions.HeaderEdges
+module
+
+public import Whitefoot.DescribeProof.ReferencesSelect.JoinNames
+public import Whitefoot.DescribeProof.ReferentVersions.HeaderEdges
 
 /-!
 # Following the symbolic run of one activation (#2199)
@@ -14,6 +16,9 @@ followed for the parameters that last (`Lasting`): valid, and never assigned. Th
 arrival before it (`Back`). A loop's header compares with the arrival that
 entered it, which the run passed (`TracedOver`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

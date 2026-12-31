@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Entries
-import Whitefoot.StateProof.CallWrites
+module
+
+public import Whitefoot.DescribeProof.Entries
+public import Whitefoot.StateProof.CallWrites
 
 /-!
 # Separation for the result write (part L8, #2187)
@@ -8,6 +10,9 @@ The comparison at the end of a call gives the premises for checking
 its destination. The valuation witnessing the caller's arguments is
 the one from which the continuation takes its inputs.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

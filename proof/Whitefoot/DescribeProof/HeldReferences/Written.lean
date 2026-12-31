@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.HeldReferences.Access
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.Access
 
 /-!
 # The arrival after a write
@@ -7,6 +9,9 @@ import Whitefoot.DescribeProof.HeldReferences.Access
 reference: the references valid after it keep their targets, and so does each reference
 value an act named before it that the write does not end (`After`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

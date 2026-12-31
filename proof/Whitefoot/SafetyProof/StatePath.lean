@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.MeasuredTrace
+module
+
+public import Whitefoot.DescribeProof.MeasuredTrace
 
 /-! # Coverage and measure typing along a path of symbolic edges
 
@@ -10,6 +12,9 @@ states that the state it reaches covers the arrival. `StatePath.record` folds th
 one valuation that covers the last arrival and types what its plain facts
 measure. The code is any symbolic code of source points, so the same fold
 serves a source program and a program whose machine code is a lowering. -/
+
+@[expose] public section
+
 
 namespace Kernel.StateProof
 open Extend DescribeProof ReferentVersions

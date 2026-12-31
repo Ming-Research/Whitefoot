@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.SavedPlaces.Acts
+module
+
+public import Whitefoot.DescribeProof.SavedPlaces.Acts
 
 /-!
 # Reading a reference and taking its parts [REF-1]
@@ -7,6 +9,9 @@ A read can produce a new node or an alias. In either case the whole
 binding supplies both the held value and the list of targets. A later
 part can use that name even when no binding holds it.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.SavedPlaces
 

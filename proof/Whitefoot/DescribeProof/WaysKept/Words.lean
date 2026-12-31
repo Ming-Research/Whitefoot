@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.WaysKept.Heads
-import Whitefoot.OwnProofs.EntryOccupancy
-import Whitefoot.OwnProofs.RowEdits
-import Whitefoot.OwnProofs.RowFormedStep
+module
+
+public import Whitefoot.DescribeProof.WaysKept.Heads
+public import Whitefoot.OwnProofs.EntryOccupancy
+public import Whitefoot.OwnProofs.RowEdits
+public import Whitefoot.OwnProofs.RowFormedStep
 
 /-!
 # What a row leaves of the words of a window (#2136)
@@ -13,6 +15,9 @@ capacity (`row_word`), whichever parts of it the row writes. A place at or
 above a window is above each of its slots, so a row after which a reference into
 the window is still valid has written no such place [REF-2].
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace WaysKept
@@ -57,7 +62,7 @@ theorem word_length (d : RowInput C P Ty) (x : RowAccess d.toRowRun) (nr : x.acc
 
 /-- What a row has left of the word `i` of the storage at `p`, as far as it has
 replaced nothing at or above the storage. -/
-private structure WordKept (d : RowInput C P Ty) (p : Place) (i : Nat) (s : Store) : Prop where
+structure WordKept (d : RowInput C P Ty) (p : Place) (i : Nat) (s : Store) : Prop where
   roots : d.node.beginsAtomic = false → d.R.rootTy d.st.frames s = startTy d
   storage : RowEdit.storageAt d.R.tc s (startTy d) p = RowEdit.storageAt d.R.tc d.m.store (startTy d) p
   word : RowKept.SameHead (d.m.store.get? (p.below [i])) (s.get? (p.below [i]))

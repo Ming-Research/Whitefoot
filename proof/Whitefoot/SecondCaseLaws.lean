@@ -1,9 +1,11 @@
-import Whitefoot.ChapterSettingProof.Layout
-import Whitefoot.ChapterSettingProof.TableRows
-import Whitefoot.StatePlacesProof
-import Whitefoot.StateProof.Bounds.Lin
-import Whitefoot.StateReadingProof
-import Whitefoot.WholeCaseSettings
+module
+
+public import Whitefoot.ChapterSettingProof.Layout
+public import Whitefoot.ChapterSettingProof.TableRows
+public import Whitefoot.StatePlacesProof
+public import Whitefoot.StateProof.Bounds.Lin
+public import Whitefoot.StateReadingProof
+public import Whitefoot.WholeCaseSettings
 
 /-!
 # The second program's setting meets the laws of types and storage
@@ -15,6 +17,9 @@ that take the laws of a setting speak of this program too. The setting has no
 field, no payload field, no word of a layout and no row that is a function's
 record, so the laws about them hold of nothing.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace SecondCaseLaws
