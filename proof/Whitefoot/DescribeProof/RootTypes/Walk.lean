@@ -635,7 +635,7 @@ theorem base_all (hl : StateLaws σ) (P : StateTable prm sp src f settled derive
   intro p st hst came fn
   refine (?_ : Base f S want clean Res p) fn
   rcases came fn with ⟨i, hi, from_⟩ | ⟨a, b, rfl, ⟨afn, acaller, aphase⟩, ⟨_, bcaller, bphase⟩, s, hs, base, m⟩
-  swap
+  rotate_left
   · -- Another statement's first point takes the state.
     have A := (base (by rw [SPt.of_plain acaller]; exact afn)).1
       (.inl (by rw [SPt.of_plain acaller]; exact tagClass_empty)) s (by rw [of_tagged acaller]; exact hs)
