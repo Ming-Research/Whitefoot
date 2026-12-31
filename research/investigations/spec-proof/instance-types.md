@@ -282,8 +282,8 @@ counts as that variable, because `Same` may be an alias.
 
 This leaves two limits. A constructor that rearranges its parameter, such as
 `fun α => List (α × Nat)`, is not taken for `List`, and neither function
-types nor `Prop` are carriers. The class list stays one of operators and
-conversions: `ForIn` or `MonadStateOf` on a library type is not checked.
+types nor `Prop` are carriers. The class list stays one of operators:
+`ForIn` or `MonadStateOf` on a library type is not checked.
 
 [53009784225](https://github.com/Ming-Research/Whitefoot/actions/runs/53009784225)
 at `51db760c43` passed the complete proof and static checks with this rule,
@@ -324,10 +324,12 @@ classes found.
 
 Repeat this when the pinned Lean changes.
 
-## Conversions
+## Conversions are not checked
 
 `local instance : CoeSort Bool Prop := ⟨fun _ => True⟩` makes
-`(false : Bool)` a true statement, without an axiom. The check now covers the
-classes of Lean's coercions where both ends are built in, a sort or a function
-type counting as built in at the far end. A conversion from or to a project
-type, such as the model's `Coe Bool EntryDefault`, is the project's own.
+`(false : Bool)` a true statement, without an axiom, and so does a replaced
+`Coe Bool Prop`. The check passes both. The approved scope is literals,
+operators, order and `BEq`. A trial of the same rule on conversions between
+built-in types also rejected harmless new ones such as `Coe Nat (List Nat)`,
+for which Lean has no standard instance to compare with. Whether to restrict
+conversions, and how far, is a choice of its own.

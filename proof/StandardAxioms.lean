@@ -36,16 +36,9 @@ private def operands (cls : Name) : List Nat :=
   else if [``MonadExcept, ``MonadExceptOf, ``EStateM.Backtrackable].contains cls then [1]
   else []
 
--- A conversion between two built-in types changes a statement in silence, as
--- one from Bool to Prop does. A project type at either end is the project's.
-private def conversions : List Name :=
-  [``Coe, ``CoeTC, ``CoeOut, ``CoeOTC, ``CoeHead, ``CoeHTC, ``CoeTail, ``CoeHTCT,
-    ``CoeDep, ``CoeT, ``CoeFun, ``CoeSort]
-
 -- A class built from a protected one (Std.PreorderPackage, Monad) supplies it
 -- too, and the library's projection to that one is not scanned.
 private def positions (cls : Name) : MetaM (List Nat) := do
-  if conversions.contains cls then return [0]
   let own := operands cls
   if own.isEmpty && isClass (← getEnv) cls && isStructure (← getEnv) cls then
     if (← getAllParentStructures cls).any fun p => !(operands p).isEmpty then return [0]
@@ -89,11 +82,6 @@ private partial def protected? (operand : Expr) : MetaM (Option Expr) := do
     return (← getConstInfo n) matches .inductInfo _ | .opaqueInfo _ | .axiomInfo _
   return if settledHead then none else some last
 
--- The far end of a conversion may also be a sort or a function type.
-private def convertsTo (target : Expr) : MetaM Bool := do
-  if (← protected? target).isSome then return true
-  lambdaTelescope (← whnf target) fun _ b => return (← whnf b) matches .sort _ | .forallE ..
-
 private structure Candidate where
   cls : Name
   carrier : Expr
@@ -107,8 +95,6 @@ private def candidate? (ty : Expr) : MetaM (Option Candidate) := do
   let some cls := t.getAppFn.constName? | return none
   let mut args := t.getAppArgs
   let mut found := none
-  if conversions.contains cls then
-    unless ← convertsTo args.back! do return none
   for i in ← positions cls do
     let some operand := args[i]? | throwError "missing operand {i} of {t}"
     if let some carrier ← protected? operand then
