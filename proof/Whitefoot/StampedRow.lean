@@ -33,6 +33,21 @@ theorem rowStamp_create {C : Type} [Code C P] (c : C) (m : Machine P) (store : S
     (walk : Owned → List ObjId) (v : Owned) (dest : Place) (next : P) :
     rowStamp c m store st f fs (.create kind walk v dest next) = ⟨none, [], none⟩ := rfl
 
+/-- The controls at which an application's record can be made. -/
+def Control.endsWindow : Control P → Bool
+  | .ret .. | .scopeExit .. => true
+  | _ => false
+
+theorem rowStamp_plain {C : Type} [Code C P] (c : C) (m : Machine P) (store : Store) (st : Strand P)
+    (f : Frame P) (fs : List (Frame P)) {ctl : Control P} (plain : ctl.endsWindow = false) :
+    rowStamp c m store st f fs ctl = ⟨none, [], none⟩ := by
+  cases ctl <;> first | rfl | cases plain
+
+theorem windowStrand_plain (st : Strand P) (fs : List (Frame P)) {ctl : Control P}
+    (boundary : Option WindowBoundary) (plain : ctl.endsWindow = false) :
+    windowStrand st fs ctl boundary = st := by
+  cases ctl <;> first | rfl | cases plain
+
 /-- The control receives the row's physical claims and its attributed events.
 For a row without a boundary this reduces to the ordinary row machine. -/
 def Machine.afterStampedRow (m : Machine P) (s : StrandId) (store : Store)
