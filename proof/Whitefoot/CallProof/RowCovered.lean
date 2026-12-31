@@ -55,7 +55,7 @@ theorem Reading.at_node (F : Reading prog c r env ms p t n s x a) {j : Nat} {s�
   have tp := F.lt
   obtain ⟨bound, X, mem, ⟨y, root⟩, write, cov⟩ := h
   refine ⟨F.from_contributed begins lt from_ passed le upto run at_ bound mem write root (covers_same (fun R' => ?_) cov),
-    .inr (.inr ⟨q, s₁, st, fr, fn, i, f, b, run, .self, at_, executing, X, mem, ⟨y, root⟩, write, e, when, cov⟩)⟩
+    .inr (.inr ⟨q, s₁, st, fr, fr.act, fn, i, f, b, run, .self, .self, at_, executing, X, mem, ⟨y, root⟩, write, e, when, cov⟩)⟩
   exact (root_store_same root (R.same_entry (by omega) (by omega) (running_has run) has y) R').symm
 
 /-- As `at_node`, for a place that an earlier control of the activation named. -/
@@ -244,7 +244,8 @@ theorem Reading.base (F : Reading prog c r env ms p t n s x a)
 /-! ## The activations above it -/
 
 /-- A function supplies its two claims. A wrapper supplies its installed
-operand and, where needed, a path of the launching node. Only a supplied
+operand and, where needed, a path of the launching node or of a node that a
+member ran. Only a supplied
 definition can use a result destination in the second branch. -/
 def Followed (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (ms : Nat → Machine P)
     (p t n : Nat) (s' : StrandId) (x y : ActId) (a : Access) : Prop :=
@@ -253,7 +254,7 @@ def Followed (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (ms : N
       NodeClaim prog c r env ms p t s' x q y a.writes a.place) ∨
     (SuppliedRun r ms p y ∧ InResult (ms (q + 1)) y a.place) ∨
     (SuppliedRun r ms p y ∨ InstalledLayer c r env ms q st g y t n s' x a) ∧
-      ParentPath prog c r env ms p q t g a
+      ParentPath prog c r env ms p q t s' x g a
 
 theorem Reading.over_base (F : Reading prog c r env ms p t n s x a)
     (ordinary : ¬ PassedHandBack c r env ms t n s x a) (passed : PassedTo c env r ms p x t a.place) :
@@ -270,7 +271,7 @@ theorem Reading.over_base (F : Reading prog c r env ms p t n s x a)
     rcases R.supplied q s₁ st₁ g x gn k gf gb t n s a begins lt at_ supplied F.lt F.made passed F.named with
       res | ⟨X, mem, write, root, cov⟩
     · exact .inr (.inl ⟨supplied, res⟩)
-    · exact .inr (.inr ⟨.inl supplied, fun _ parent =>
+    · exact .inr (.inr ⟨.inl supplied, .of_launch fun _ parent =>
         ⟨gn, k, gf, gb, X, at_, call_bound node, mem, write, root parent, cov⟩⟩)
   · exact .inl ⟨function, F.base ordinary begins lt supplied function passed⟩
 
@@ -297,7 +298,7 @@ theorem Reading.at_call (F : Reading prog c r env ms p t n s x a) {j : Nat} {s�
   have executing : Executing c env ms p g.act q s₁ st₁ g t s x := .inr ⟨less, .inl ⟨next, begins, below⟩⟩
   have claim : NodePath prog r (ms q) g (ms q).store gn k gb a.writes a.place →
       NodeClaim prog c r env ms p t s x j g.act a.writes a.place := fun ⟨_, X, mem, root, write, cov⟩ =>
-    .inr (.inr ⟨q, s₁, st₁, g, gn, k, gf, gb, run, .self, at_, executing, X, mem, root, write, q, .inl rfl, cov⟩)
+    .inr (.inr ⟨q, s₁, st₁, g, g.act, gn, k, gf, gb, run, .self, .self, at_, executing, X, mem, root, write, q, .inl rfl, cov⟩)
   by_cases touched : Touched ms q (q + 1) 0 a.place
   · obtain ⟨t', n', s', x', a', since, pre, made, writes, over⟩ := touched
     have same : t' = q := by
@@ -392,8 +393,13 @@ theorem Reading.rise (F : Reading prog c r env ms p t n s x a) {q : Nat} {s₁ :
         obtain ⟨X, mem, write, ⟨y, root⟩, cov⟩ := R.call_over lt less le begins at_ node_ passed row
         exact F.at_call begins₀ lt₀ function begins lt below passed less at_ (call_bound node_) mem write root cov
   · exact result res
-  · obtain ⟨_, _, _, _, X, at', bound, mem, write, ⟨y, root⟩, cov⟩ := path function passed
-    exact F.at_call begins₀ lt₀ function begins lt below passed less at' bound mem write root cov
+  · rcases path function passed with ⟨_, _, _, _, X, at', bound, mem, write, ⟨y, root⟩, cov⟩ |
+      ⟨u, s₂, st₂, fr, fn, i, f, b, X, run, within, at', exec, bound, mem, write, ⟨y, root⟩, e, when, has, cov⟩
+    · exact F.at_call begins₀ lt₀ function begins lt below passed less at' bound mem write root cov
+    · have times := executing_times exec when
+      exact ⟨F.from_within begins₀ lt₀ from_ passed times.1 times.2 run within at' bound mem write root has cov,
+        .inr (.inr ⟨u, s₂, st₂, fr, g.act, fn, i, f, b, run, .self, within, at', exec, X, mem, ⟨y, root⟩, write,
+          e, when, cov⟩)⟩
 
 theorem Reading.climb (F : Reading prog c r env ms p t n s x a) {A y : ActId}
     (ordinary : ¬ PassedHandBack c r env ms t n s x a) (above : BegunFrom c env ms p A y) :

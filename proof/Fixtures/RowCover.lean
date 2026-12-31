@@ -178,6 +178,11 @@ def Case.runsFor (x : Case) (h : Run) (A : ActId) : List ActId :=
       | .call .. => false
       | _ => true) then b.act :: xs else xs) [A]
 
+/-- `RunsWithin`: `A` and the members launched from it at nodes that are no call. -/
+def Case.runsWithin (x : Case) (h : Run) (A : ActId) : List ActId :=
+  h.begun.foldl (fun xs b => if xs.contains b.frame.act &&
+    (x.nodeAt b.frame.point).any (fun (_, k, _, gb) => (gb.node k).callSite?.isNone) then b.act :: xs else xs) [A]
+
 /-- `NodesCoverAccesses` of one access. It says nothing of what a join combines
 where the joining activation runs the function's own nodes. -/
 def Case.nodeCovers (x : Case) (h : Run) (b : Beginning) (y : Made) : Bool :=
@@ -185,7 +190,7 @@ def Case.nodeCovers (x : Case) (h : Run) (b : Beginning) (y : Made) : Bool :=
   let write := y.access.writes
   let runs := (h.machines[y.turn]?).any fun m => (running m).any (·.1.id == y.strand)
   inResult b d || h.reduces y && (x.runsFor h b.act).contains y.actor ||
-  (h.atNodes x).any fun (q, m, _, fr, fn, i, _, body) => (x.runsFor h b.act).contains fr.act && decide (q ≤ y.turn) &&
+  (h.atNodes x).any fun (q, m, _, fr, fn, i, _, body) => decide (q ≤ y.turn) &&
       (q == y.turn || (y.actor == fr.act && !runs) ||
         h.begun.any fun b' => b'.index == q + 1 && b'.frame.act == fr.act && (h.under b'.act).contains y.actor) &&
       (nodeContributes x.prog body i).any fun a => (match a.path.root with
@@ -195,7 +200,8 @@ def Case.nodeCovers (x : Case) (h : Run) (b : Beginning) (y : Made) : Bool :=
             match st.mode with
             | .atomic .. => true
             | _ => false).any fun n =>
-          coversDuring (x.states fn i) n.store fr.act write (a.path.upTo (anchorSteps a.path.steps).length) d
+          (x.runsFor h b.act).any fun home => (x.runsWithin h home).contains fr.act &&
+            coversDuring (x.states fn i) n.store home write (a.path.upTo (anchorSteps a.path.steps).length) d
 
 /-- The class of `OtherPlace` an access is in, by name. -/
 def Case.otherClass (x : Case) (h : Run) (A : ActId) (y : Made) : Option String :=

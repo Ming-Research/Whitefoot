@@ -592,6 +592,18 @@ inductive RunsFor [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realizat
       j < p → AtNode prog r g.point gn k gf gb →
       ((gb.node k).callSite? = none ∨ ∃ site facts, gb.node k = .tail site facts) → RunsFor c env prog r ms p A B
 
+/-- Activation `B` runs statements of the frames of `A` themselves: it is `A`, or
+a member that such an activation launched at a node that is no call. A call or a
+self-tail transfer between the two gives `B` parameters of its own, so neither
+is a step here. The name of a reference parameter in a statement that `B` runs
+is the one `A` was passed. -/
+inductive RunsWithin [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realization T P) (ms : Nat → Machine P)
+    (p : Nat) (A : ActId) : ActId → Prop
+  | self : RunsWithin c env prog r ms p A A
+  | member {j : Nat} {s : StrandId} {st : Strand P} {g : Frame P} {gn : String} {k : Nat} {gf : Fn T K}
+      {gb : BodyView T} {B : ActId} : RunsWithin c env prog r ms p A g.act → BeginsAt c env (ms j) s st g (ms (j + 1)) B →
+      j < p → AtNode prog r g.point gn k gf gb → (gb.node k).callSite? = none → RunsWithin c env prog r ms p A B
+
 /-- Apart from member handbacks and result destinations, for each access
 covered by `RowCoveredFromStart`, the node of the statement that `A`, or one that
 runs its function for it (`RunsFor`), executes contributes a path that covers it,
@@ -601,6 +613,9 @@ before the step at which its statement takes effect, since other statements may
 have changed the state until then. What a join combines is left out where the
 joining activation is itself one that runs `A`'s function: it executes no node
 that names the cell. In a function called from there the call's node covers it.
+The path's parameter is read at `home`, the activation that was passed it and
+whose statement the frame runs (`RunsWithin`). The positions and the targets
+of references have the running frame's values, a loop's binder among them.
 A member can use its installed argument or a place it borrowed as it began. A handback at a member launch carries its own source and access index. -/
 def NodesCoverAccesses [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
     (r : Realization T P) (ms : Nat → Machine P) (p : Nat) : Prop :=
@@ -611,12 +626,12 @@ def NodesCoverAccesses [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] 
     CallProof.InstalledLayer c r env ms j st₀ g A t n s x a ∨
     CallProof.ReturnLayer c r env ms j st₀ g t n s x a ∨
     InResult (ms (j + 1)) A a.place ∨
-      ∃ q s₁ st fr fn i f b, RunningFrame c env (ms q) s₁ st fr ∧ RunsFor c env prog r ms p A fr.act ∧
-        AtNode prog r fr.point fn i f b ∧ Executing c env ms p fr.act q s₁ st fr t s x ∧
+      ∃ q s₁ st fr home fn i f b, RunningFrame c env (ms q) s₁ st fr ∧ RunsFor c env prog r ms p A home ∧
+        RunsWithin c env prog r ms p home fr.act ∧ AtNode prog r fr.point fn i f b ∧ Executing c env ms p fr.act q s₁ st fr t s x ∧
         ∃ y ∈ nodeContributes prog b i, (∃ z, y.path.root = .refParam z) ∧ (a.writes = true → y.write = true) ∧
           ∃ e, (e = q ∨ e = t ∧ x = fr.act ∧ ∃ st' o h seen next, (ms t).strand? s = some st' ∧
               st'.mode = .atomic o h seen next) ∧
-          (r.states fn i).CoversDuring (r.val (ms q) fr) (ms e).store fr.act (r.targets (ms q) fr) a.writes
+          (r.states fn i).CoversDuring (r.val (ms q) fr) (ms e).store home (r.targets (ms q) fr) a.writes
             (y.path.upTo (anchorSteps y.path.steps).length) a.place
 
 end Kernel

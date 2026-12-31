@@ -311,7 +311,7 @@ theorem wrapper_before_exit (F : Reading prog c r env ms p t n s x a)
     (below : BegunFrom c env ms p (y, 0) x)
     (passed : PassedTo c env r ms p (y, 0) t a.place)
     (layer : InstalledLayer c r env ms j st g (y, 0) t n s x a) :
-    ParentPath prog c r env ms p j t g a := by
+    ParentPath prog c r env ms p j t s x g a := by
   have start := L.begins.begins
   have no := F.all.member_body L
   rcases F.climb layer.1 below .self passed (F.over_base layer.1 (passed.under below))

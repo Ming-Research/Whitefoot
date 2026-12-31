@@ -415,7 +415,7 @@ def WrapperOperands (prog : Prog T K) (c : Started SiteCode) (env : Env)
     (∀ entries cells next y i entry, WrapperInput.InstalledAt c env ms p j st g entries cells next y i →
       entries[i]? = some entry → A = (y, 0) →
         InputOperand r ms j g A entry a ∨ ∃ key, LentBy ms j (t + 1) A key a.place) ∧
-    ParentPath prog c r env ms p j t g a
+    ParentPath prog c r env ms p j t s x g a
 
 theorem WrapperOperands.inputs {ty : SourceTyping} (callee : CalleeRows.Inputs c ty)
     (run : RunTo c env ms p) (refs : ReferencesKept c env prog r ms p)

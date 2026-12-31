@@ -31,8 +31,8 @@ installed members make outside themselves.
 - `states`: an access in the state of an object that the member was passed lies
   under a place the member borrowed as it began. `RowsStayLocalIn` says this of
   one step only for places at bindings, so the execution gives nothing here.
-- `parents`: the launch's node contributes the access to the row of the function
-  that launched the member. -/
+- `parents`: the launch's node, or a node that a member ran for the access,
+  contributes it to the row of the function that launched the member. -/
 structure WrapperReads (prog : Prog T K) (c : Started SiteCode) (env : Env)
     (r : Realization T SourcePt) (ms : Nat → Machine SourcePt) (p : Nat) : Prop where
   copies : InputReach.CopiesHoldNone ms p
@@ -44,7 +44,7 @@ structure WrapperReads (prog : Prog T K) (c : Started SiteCode) (env : Env)
     ¬ PassedHandBack c r env ms t n s x a →
     BeginsAt c env (ms j) z st g (ms (j + 1)) A → j < p →
     BegunFrom c env ms p A x → PassedTo c env r ms p A t a.place →
-    ¬ FunctionAt c env ms p A → ParentPath prog c r env ms p j t g a
+    ¬ FunctionAt c env ms p A → ParentPath prog c r env ms p j t s x g a
 
 /-- An activation that a launch begins has no destination for a result, in
 either schedule. -/

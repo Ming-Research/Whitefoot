@@ -58,8 +58,8 @@ theorem installer (laid : Laid prog c r) (paths : PathsResolveByStep prog r) (ru
   exact quiet
 
 /-- Climb the wrappers above the actor to the first function that
-launched one. Its launching node contributes the access, so its row
-states an entry for it. The descent from a call member starts with a
+launched one. Its launching node contributes the access, or a node that
+a member ran for it does, so its row states an entry for it. The descent from a call member starts with a
 call, so that function lies strictly below the member. Neither launch
 on the way needs to overlap. -/
 theorem RowPremises.nested_entry (R : RowPremises prog c r env ms p)
@@ -92,7 +92,17 @@ theorem RowPremises.nested_entry (R : RowPremises prog c r env ms p)
           (installer R.laid R.paths R.run site jp (List.mem_of_getElem? at_) node)
       by_cases function : FunctionAt c env ms p g.act
       case neg => exact ih up proper function
-      obtain ⟨gn, k, gf, gb, X, node, bound, mem, _, ⟨_, root⟩, cov⟩ := path function (passed.under before)
+      rcases path function (passed.under before) with ⟨gn, k, gf, gb, X, node, bound, mem, _, ⟨_, root⟩, cov⟩ |
+        ⟨u, s₂, st₂, fr, fn, i, f, b, X, run, within, node, exec, bound, mem, _, ⟨_, root⟩, e, when, has, cov⟩
+      case inr =>
+        obtain ⟨le, et⟩ := executing_times exec when
+        obtain ⟨q, s₃, st₃, h, k, en, before₂, run₂, own, node₂, he, _, entry⟩ :=
+          R.within_entry le (Nat.le_trans et tp) run within node bound mem root has
+            (covers_less (w := false) (fun h => nomatch h) (ov_covers_refl _) cov)
+        have current := R.recalled_entry (Nat.le_trans before₂ le) (Nat.le_trans et tp) run₂ node₂ he entry
+        rw [own] at current
+        obtain ⟨z, hz, h', hh, same⟩ := has
+        exact ⟨e, g.act, et, before, up, function, ⟨z, hz, h', hh, by rw [same]; exact .self⟩, proper, current⟩
       have weak := covers_cut (covers_less (w := false) (fun h => nomatch h) (ov_covers_refl _) cov)
         (anchorSteps X.path.steps).length
       obtain ⟨en, he, same, entry⟩ := R.path_entry node bound mem root weak
