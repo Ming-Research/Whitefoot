@@ -312,11 +312,11 @@ inductive Source (c : Context P) : List RowEvent → Store → Place → Route �
       Source c es s p (.nested parent i r) o
 
 /-- The direct case still supplies the original concrete selection. -/
-theorem Crossing.selects {es r o} (read : Crossing c es r o)
+theorem Crossing.selects {kept : ObjId → Prop} {es r o} (read : Crossing c es r o)
     (local_ : LocalTo [c.machine.store] c.frame.act c.strand.reach.redirect r.access.place)
     (root : (∃ a n, r.access.place.root = .binding a n) ∨
         ∃ t, r.access.place.root = .state t ∧ t ∈ c.strand.reach.holding) :
-    SelectsHandle c.machine.store c.strand c.frame (ReadIn (RowEvent.accesses es)) o :=
+    SelectsHandle kept c.machine.store c.strand c.frame (ReadIn (RowEvent.accesses es)) o :=
   .selected (read.occurs.earlier read.earlier) local_ read.lookup List.mem_cons_self root
 
 theorem Crossing.extend {es r o} (h : Crossing c es r o) (tail : List RowEvent) :
@@ -425,7 +425,8 @@ variable {es : List RowEvent} {ctl : Control P} {env : Env} {ops : Operands}
 
 theorem oldRow (h : RowPlaces.RowFacts c.machine c.strand c.frame env es ctl) :
     Rest c env es ctl (ctl.handleSelected c.machine
-      (SelectsHandle c.machine.store c.strand c.frame (ReadIn (RowEvent.accesses es)))) := by
+      (SelectsHandle (Order.Keeps c.machine c.strand.id) c.machine.store c.strand c.frame
+        (ReadIn (RowEvent.accesses es)))) := by
   refine ⟨h.supplied, h.origins, ⟨?_, ?_⟩, h.words, h.selected, h.events, h.control, h.arguments⟩
   · intro pre a rest eq o root
     simpa [RowPlaces.Live, root] using h.live.1 pre a rest eq

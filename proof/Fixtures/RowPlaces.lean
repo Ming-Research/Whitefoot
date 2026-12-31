@@ -119,7 +119,7 @@ def strand : Strand SourcePt := { id := [], frames := [frame] }
 def param : Access := { kind := .read, place := Place.binding loan.act "r" }
 def value : Access := { kind := .read, place := frozenValue }
 
-private theorem missing {o : ObjId} (sel : SelectsHandle initial.store strand frame (ReadIn [param]) o) : False := by
+private theorem missing {o : ObjId} (sel : SelectsHandle (fun _ => False) initial.store strand frame (ReadIn [param]) o) : False := by
   have no : ∀ p h, ReadIn [param] p → initial.store.get? p = some h → o ∉ h.handleList := by
     intro p h read get
     have eq := congrArg Access.place (List.mem_singleton.mp read)
@@ -132,14 +132,16 @@ private theorem missing {o : ObjId} (sel : SelectsHandle initial.store strand fr
   cases sel with
   | selected read _ get has _ => exact no _ _ read get has
   | frozen _ read _ get has => exact no _ _ read get has
+  | field none_ => exact none_
 
 private def startsWithReads : RowResult SourcePt → Bool
   | .ok _ es _ => (RowEvent.accesses es).take 2 == [param, value]
   | .stuck _ => false
 
-/-- The first step already contradicts the handle clause of the proposition
-itself, independently of the executable check. -/
-theorem not_local : ¬ RowsNameTheirPlaces (P := SourcePt) program {} := by
+/-- Reads of handles alone do not reach the lent value: a premise that admits
+no route fails at the first step, independently of the executable check. -/
+theorem reads_alone : ¬ AfterRaceFree program {} fun m : Machine SourcePt =>
+    RowsKeptBy (fun _ _ _ => False) program {} m := by
   intro allRows
   have enabled : (stepBy program {} initial []).isSome = true := by decide +kernel
   obtain ⟨next, step⟩ := Option.isSome_iff_exists.mp enabled
@@ -156,9 +158,26 @@ theorem not_local : ¬ RowsNameTheirPlaces (P := SourcePt) program {} := by
     have reads : (RowEvent.accesses es).take 2 = [param, value] := eq_of_beq first
     have split := List.take_append_drop 2 (RowEvent.accesses es)
     rw [reads] at split
-    have source := row.2.2.1.1 [param] value ((RowEvent.accesses es).drop 2) split.symm
-    exact missing (o := ([], 0)) (show SelectsHandle initial.store strand frame (ReadIn [param]) ([], 0) ∧
-      initial.liveRoot ([], 0) frozenValue.root = true from source).1
+    have source := row.1.1 [param] value ((RowEvent.accesses es).drop 2) split.symm
+    exact ((show (SelectsHandle (fun _ => False) initial.store strand frame (ReadIn [param]) ([], 0) ∨
+      False) ∧ initial.liveRoot ([], 0) frozenValue.root = true from source).1.elim missing id)
+
+/-- The caller's binding holds the handle for the whole call. -/
+theorem kept : FrozenBorrow.Order.Keeps initial [] ([], 0) := by
+  refine ⟨[⟨.binding ([], 0) "k", ([], 0)⟩], ⟨.first _ (.inl ⟨_, _, rfl⟩), ?_⟩, ?_, ?_⟩
+  all_goals
+    intro l hl
+    obtain rfl := List.mem_singleton.mp hl
+  · exact ⟨rfl, rfl⟩
+  · intro _ root
+    cases root
+  · refine ⟨?_, ?_⟩
+    · intro _ _ root
+      cases root
+      exact fun _ _ => Iff.rfl
+    · intro _ _ root
+      cases root
+      exact List.nil_prefix
 
 open Kernel.RowPlaces
 
@@ -233,18 +252,31 @@ theorem ordinary_row :
   refine ⟨store, events lentRead, .goto next, eq, ok, (row_iff ..).mpr ⟨ok, ?_⟩⟩
   apply uses <;> intros _ _ bad <;> cases bad
 
+/-- The same row has its sources through the caller's handle, and not by reads
+alone. -/
 theorem loan_row :
     initial.liveRoot ([], 0) frozenValue.root = true ∧
     ∃ store es ctl, execRow strand.reach (Code.rowAt program frame.point frame.act)
-      initial.store [] = .ok store es ctl ∧ RowFacts initial strand frame {} es ctl ∧
-      ¬ Uses (RowEvent.accesses es) ctl.guardWords (FrozenRead initial strand frame) := by
+      initial.store [] = .ok store es ctl ∧ RowSources {} initial strand frame es ctl ∧
+      ¬ HandleSources (fun _ => False) initial strand frame (RowEvent.accesses es) ctl.guardWords := by
   have live : initial.liveRoot ([], 0) frozenValue.root = true := by decide +kernel
   have h : shape value (execRow strand.reach (Code.rowAt program frame.point frame.act)
       initial.store []) = true := by decide +kernel
   obtain ⟨store, next, eq⟩ := complete h
-  refine ⟨live, store, events value, .goto next, eq, facts next (by decide +kernel) rfl
-    (fun _ => live) (by intros _ _ bad; cases bad), ?_⟩
-  intro reads
-  exact missing (reads.1 [param] value [resultWrite] rfl ([], 0) rfl)
+  have ok : RowFacts initial strand frame {} (events value) (.goto next) :=
+    facts next (by decide +kernel) rfl (fun _ => live) (by intros _ _ bad; cases bad)
+  refine ⟨live, store, events value, .goto next, eq, (row_iff ..).mpr ⟨ok, ?_⟩, ?_⟩
+  · refine uses ?_ ?_ ?_
+    · intros _ _ bad
+      cases bad
+    · intro _ o root
+      cases root
+      exact .inr kept
+    · intros _ _ bad
+      cases bad
+  · intro reads
+    have source := reads.1 [param] value [resultWrite] rfl
+    exact ((show (SelectsHandle (fun _ => False) initial.store strand frame (ReadIn [param]) ([], 0) ∨
+      False) ∧ initial.liveRoot ([], 0) frozenValue.root = true from source).1.elim missing id)
 
 end RowPlaces.Frozen

@@ -78,11 +78,12 @@ example {C P Q : Type} [Code C P] {c : C} {env : Env}
     (sound : SeparationSound J V den) (choice : PermittedChoice J V env) (values : StartArgsAreValues c)
     (covered : CoveredIn V den m) (positions : PositionReadsApart J V den)
     (sites : SitesFaithfulIn c J V den env m) (localRows : RowsStayLocalIn c env m)
+    (layered : RowsKeptBy (FrozenBorrow.Order.Supported c env V den m) c env m)
     (tails : FirstFrameTailsIn c V env m) (names : CopiesUnnamedIn c env m) :
     ¬ Race m.trace ∧ HandlesInOrder m := by
   have reach := execution_reaches run _ u (fromStart_last u xs)
   obtain ⟨_, free, order⟩ := past u m s reach step (.refl _) xs run
-  exact orderStep reach step free order sound choice values covered positions sites localRows tails names
+  exact orderStep reach step free order sound choice values covered positions sites localRows layered tails names
     (past.project fun _ _ _ h => h.1) now
 
 #print axioms prefixes

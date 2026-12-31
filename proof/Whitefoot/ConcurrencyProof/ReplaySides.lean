@@ -721,7 +721,7 @@ theorem soloFacts {y : StrandId} {key : MemberKey} {start x : Machine P}
     (live : m.ended = none) (solo : StepsAlone c env.solo y (fun _ => True) start x) :
     SoloFacts c env J V den key x y := by
   obtain ⟨nonroot, proved, valid, unended⟩ := Launch.fromBirth facts birth live solo
-  obtain ⟨defined, rows, names, cover⟩ := facts.obligations y key start birth proved x solo
+  obtain ⟨defined, rows, names, cover, _⟩ := facts.obligations y key start birth proved x solo
   obtain ⟨handlesLive, counted⟩ := facts.soloHandles y key start birth x solo
   obtain ⟨_, s, reached, step, _, _, _, _⟩ := birth
   have toStart : Reaches c env (Machine.start c) start :=

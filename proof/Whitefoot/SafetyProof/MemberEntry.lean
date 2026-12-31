@@ -186,7 +186,8 @@ theorem assemble (J : Judges Q) (V : Views Q) (den : Denotes Q)
     (initial : ∀ y k b, MemberStart c env m y k b → I y k b b)
     (advance : ∀ y k b u v, I y k b u → stepBy c env.solo u y = some v → I y k b v)
     (read : ∀ y k b n, I y k b n →
-      J.obligations ((V k.origin k.site).member k.index) = .proved → At c env V den y n)
+      J.obligations ((V k.origin k.site).member k.index) = .proved →
+        At c env V den y n ∧ SoloLayers c env V den b m n y)
     (count : ∀ y k b n, I y k b n → StoredHandlesLive n ∧ HandlesCountedIn n) :
     ObligationsSound c J V den env m ∧
     ∀ y k b, MemberStart c env m y k b →
@@ -194,7 +195,7 @@ theorem assemble (J : Judges Q) (V : Views Q) (den : Denotes Q)
   constructor
   · intro y k b birth ok n path
     have h := read y k b n (along path (advance y k b) (initial y k b birth)) ok
-    exact ⟨h.defined, h.row, h.names, h.cover⟩
+    exact ⟨h.1.defined, h.1.row, h.1.names, h.1.cover, h.2⟩
   · intro y k b birth n path
     exact count y k b n (along path (advance y k b) (initial y k b birth))
 

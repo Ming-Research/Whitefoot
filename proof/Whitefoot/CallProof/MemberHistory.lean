@@ -3,6 +3,7 @@ module
 public import Whitefoot.CallProof.MemberPairs
 public import Whitefoot.CallProof.RowCovered
 public import Whitefoot.CallProof.RowOutside
+public import Whitefoot.CallProof.LaunchReadings
 public import Whitefoot.SourceSiblings
 public import Whitefoot.CalleeCover
 
@@ -25,23 +26,33 @@ theorem turn_of_made (made : MadeAt ms t n s x a) :
   rw [stepEvents, List.getElem?_drop, Array.getElem?_toList] at seen
   exact ⟨_, e, ⟨Nat.le_add_right _ i, seen⟩, kind, strand⟩
 
+/-- Strand `s` makes an access or another use at turn `t`. -/
+def ActsAt (ms : Nat → Machine P) (t : Nat) (s : StrandId) : Prop :=
+  ∃ i e, AtTurn ms t i e ∧ e.strand = s ∧ e.kind.isUse = true
+
+omit [Code C P] in
+theorem MadeAt.acts (made : MadeAt ms t n s x a) : ActsAt ms t s := by
+  obtain ⟨i, e, turn, kind, strand⟩ := turn_of_made made
+  exact ⟨i, e, turn, strand, HandleOrder.use_of_access kind⟩
+
 /-- A different strand acts later, so this step began within the original
 race-free prefix, even on the path chosen by the launch reading. -/
 theorem TraceCut.before_other {before : Array Event} {last : StrandId}
     (cut : TraceCut (ms p) before last) (run : RunTo c env ms p)
     {t' n' : Nat} {s' : StrandId} {x' : ActId} {d : Access}
-    (lt : t < p) (less : t' < t) (made : MadeAt ms t n s x a)
+    (lt : t < p) (less : t' < t) (acts : ActsAt ms t s)
     (prior : MadeAt ms t' n' s' x' d) (ne : s' ≠ s) {j : Nat} (le : j ≤ t') :
     ¬ Race (ms j).trace := by
   obtain ⟨i, e, old, one, rfl⟩ := turn_of_made prior
-  obtain ⟨k, f, now, two, rfl⟩ := turn_of_made made
+  obtain ⟨k, f, now, rfl, two⟩ := acts
   have sizes : ∀ u v, u ≤ v → v ≤ p → (ms u).trace.size ≤ (ms v).trace.size := by
     intro u v h bound
     simpa using (prefix_of_reaches (run.started (Nat.le_trans h bound)) (run.reaches h bound)).length_le
   have h := sizes _ _ less (Nat.le_of_lt lt)
   have inside := StrandTrace.inside old.seen
   have atLeast := now.fresh
-  have early := cut.earlier (old.endpoint run (Nat.lt_trans less lt)) (now.endpoint run lt) one two
+  have early := cut.earlier (old.endpoint run (Nat.lt_trans less lt)) (now.endpoint run lt)
+    (HandleOrder.use_of_access one) two
     (Nat.lt_of_lt_of_le inside (Nat.le_trans h atLeast)) ne
   have limit := StrandTrace.inside early
   have pre := prefix_of_reaches (run.started (show j ≤ p by omega))
@@ -159,6 +170,7 @@ structure MemberInputs (c : Started SiteCode) (env : Env) (r : Realization T Sou
   spared : WritesSpareWords c env view
   joint : ∀ j st g xs cs next y k, MemberLaunch c env ms p j st g xs cs next y k →
     ¬ Race (ms j).trace → Physical.PlainJoint (launchDenotes view (ms j) g) k.index
+  borrowed : RoutesOnPath c env view.views (physical c view.views (launchDenotes view)) ms p
 
 omit [TypeSys T] [ContractReads K] in
 theorem MemberInputs.unchanged (I : MemberInputs c env r J view ms p)
@@ -207,8 +219,8 @@ theorem MemberInputs.common_write (I : MemberInputs c env r J view ms p)
     rw [same] at vz
     have len : v.length = y.length := by rw [L.id, R.id]; simp
     exact diff (Lineage.equal (Lineage.shorter vz ys (Nat.le_of_eq len)) (Nat.le_of_eq len.symm))
-  have beforeWrite := cut.before_other run lt less made prior distinct (Nat.le_refl u)
-  have free := cut.before_other run lt less made prior distinct (Nat.le_of_lt L.begins.lt)
+  have beforeWrite := cut.before_other run lt less made.acts prior distinct (Nat.le_refl u)
+  have free := cut.before_other run lt less made.acts prior distinct (Nat.le_of_lt L.begins.lt)
   have early := Nat.lt_trans L.begins.lt less
   have left := L.within (Nat.lt_trans early lt)
   have right := R.within (Nat.lt_trans early lt)

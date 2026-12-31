@@ -508,15 +508,12 @@ def resumed (m : Machine Pt) : Bool :=
     heldSame (u.store.get? other) (some (.owned (.handle firstObject))) &&
     heldSame (u.store.get? objectValue) (some (.owned (u8 3)))
 
--- The isolated frame can select the object even if its next row is a return.
-example (u : Machine Pt) (s : Strand Pt) (f : Frame Pt) (frame : f ∈ s.frames)
-    (refers : u.store.root? (.binding f.act "r") = some (.ref other))
+-- The isolated execution still stores a handle of the object, even if the
+-- next row of its frame is a return.
+example (u : Machine Pt) (s : Strand Pt)
     (has : u.store.get? other = some (.owned (.handle firstObject))) :
-    MemberStorage u s objectValue := by
-  refine ⟨f, frame, .selected (p := other) trivial ?_ has ?_ (.inl ⟨([], 0), "b", rfl⟩)⟩
-  · intro _ _ _
-    exact .inr (.inr ⟨u.store, by simp, "r", .ref other, refers, other, by decide, by decide⟩)
-  · simp [Held.handleList, Owned.handles]
+    MemberStorage u s objectValue :=
+  ⟨other, _, has, by simp [Held.handleList, Owned.handles]⟩
 
 def agrees (ends : Bool) : Option Bool := do
   let m ← afterSteps script takeAll (beforeJoin ends)

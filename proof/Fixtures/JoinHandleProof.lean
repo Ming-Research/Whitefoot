@@ -481,6 +481,20 @@ theorem stayLocal : RowsStayLocalIn prog takeEnv (mach readyS) := by
     have h1 := List.all_eq_true.mp (node_parts (passes pass)).2.2.2.2.2.2.1 st hst
     simp [hmode] at h1
 
+/-- Each row reads the handles it uses, so no route is needed for any. -/
+theorem rowsKept (kept : Machine Pt → StrandId → ObjId → Prop) : RowsKeptBy kept prog takeEnv (mach readyS) := by
+  refine ⟨?_, ?_⟩
+  · intro m₀ st f callers s' evs ctl took hst hmode hp hf hrow
+    obtain ⟨reach, m₁, step, rest⟩ := took
+    have parts := node_parts (passes ⟨reach, .step _ _ _ (.strand st.id) step rest⟩)
+    exact rowHandles_of_rowSourcesB _
+      (rowsStayLocalAt_row parts.2.1 hst hmode hp hf hrow (by simp [step]))
+  · intro m₀ st f callers o hd seen next b reads took hst hmode _ _ _
+    obtain ⟨reach, m₁, step, rest⟩ := took
+    have parts := node_parts (passes ⟨reach, .step _ _ _ (.strand st.id) step rest⟩)
+    have h1 := List.all_eq_true.mp parts.2.2.2.2.2.2.1 st hst
+    simp [hmode] at h1
+
 theorem resources_of {m : Machine Pt} (h : resourcesAt m = true) {st : Strand Pt}
     (mem : st ∈ m.strands) : MemberResources m st := by
   simp only [resourcesAt, Bool.and_eq_true] at h
@@ -527,10 +541,17 @@ theorem obligations : ObligationsSound prog judges caseViews casePlaces takeEnv 
   have parts := node_parts (passes ⟨hbefore, .step _ _ _ (.strand s) hstep hrest⟩)
   have solo := launch_solo parts.2.2.2.2.2.2.2.2.1 hstep hmem hfresh
   have hnode := soloWalk_alone hn solo
-  obtain ⟨hstuck, hnames, hcov, _⟩ := soloNode_parts hnode
-  refine ⟨not_stuck_of_stuckB hstuck, soloRow_node hnode, copyNamesApart_of_copyNamesAt hnames y, ?_⟩
+  obtain ⟨hstuck, hnames, hcov, _, hrows, _⟩ := soloNode_parts hnode
+  refine ⟨not_stuck_of_stuckB hstuck, soloRow_node hnode, copyNamesApart_of_copyNamesAt hnames y, ?_, ?_⟩
   · intro i e a hi hpre hkind hrel z k' hmem' htaken hz
     exact coveredIn_of_coveredInB hcov i e a z k' hi hkind hrel hmem' htaken (prefix_trans hz hpre)
+  · intro st f fs store evs ctl hst hmode hp hf hrow
+    have hid : st.id = y := id_of_strand? hst
+    have hloc : soloLocations prog takeEnv.solo n st = true := by
+      rw [hst] at hrows
+      simpa [Option.all] using hrows
+    exact rowHandles_of_rowSourcesB _ (rowSourcesB_of_soloLocations hloc
+      (copyNamesApart_of_copyNamesAt hnames st.id) (hid.symm ▸ hst) hmode hp hf hrow)
 
 /-- Each machine of a member's run alone from its launch, as the walk
 tested it, keeps its stored handles live and counted. -/
@@ -585,7 +606,7 @@ theorem readyFacts : MemberFacts prog takeEnv judges caseViews casePlaces anyVal
   reached := ready_reached
   faithful :=
     ⟨coveredIn_of_coveredInB (S := views) (by decide +kernel),
-      views.positionsApart judges, sitesHold, stayLocal,
+      views.positionsApart judges, sitesHold, stayLocal, rowsKept _,
       fun _ pass => handlesCounted_of_handlesCountedAt (node_parts (passes pass)).2.2.1,
       FirstFrameTailsIn.of_noTail rows_noTail, by
         intro n y took

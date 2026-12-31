@@ -14,8 +14,8 @@ predecessors, on every path. `Realized.orderStep` gives it both from the arrival
 execution whose launches run in order.
 
 What else `orderStep` asks of the step stays a premise here: the soundness of
-the separation answers, that the parts cover the machine, and the locality of
-its rows.
+the separation answers, that the parts cover the machine, the locality of its
+rows and the layers of the routes that keep frozen values for them.
 
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L4's relation, part L12's order and part L1's machine.
@@ -44,11 +44,12 @@ theorem Realized.orderStep (h : R.run.Arrival u) (past : CountSteps.EvidenceBefo
     (sound : SeparationSound J V den) (choice : PermittedChoice J V R.env) (values : StartArgsAreValues R.code)
     (covered : CoveredIn V den m) (positions : PositionReadsApart J V den)
     (sites : SitesFaithfulIn R.code J V den R.env m) (localRows : RowsStayLocalIn R.code R.env m)
+    (layered : RowsKeptBy (FrozenBorrow.Order.Supported R.code R.env V den m) R.code R.env m)
     (tails : FirstFrameTailsIn R.code V R.env m) (names : CopiesUnnamedIn R.code R.env m) :
     R.run.Arrival m ∧ ¬ Race m.trace ∧ HandlesInOrder m :=
   have next := h.step past arrived captures entries step
   ⟨next, PrefixInduction.orderStep (Realized.run_at.mp (OpenStates.reaches_of_agreed h.agreed)) step free order sound choice values covered
-    positions sites localRows tails names (R.before_of_run past.counts)
+    positions sites localRows layered tails names (R.before_of_run past.counts)
     next.counted⟩
 
 /-- The same step where launches run in order, from the counts of the readings
@@ -61,10 +62,11 @@ theorem SequentialArrivals.orderStep {D B : Type} [Code D B]
     (sound : SeparationSound J V den) (choice : PermittedChoice J V R.env) (values : StartArgsAreValues R.code)
     (covered : CoveredIn V den m) (positions : PositionReadsApart J V den)
     (sites : SitesFaithfulIn R.code J V den R.env m) (localRows : RowsStayLocalIn R.code R.env m)
+    (layered : RowsKeptBy (FrozenBorrow.Order.Supported R.code R.env V den m) R.code R.env m)
     (tails : FirstFrameTailsIn R.code V R.env m) (names : CopiesUnnamedIn R.code R.env m) :
     ¬ Race m.trace ∧ HandlesInOrder m :=
   have both := counts past here
-  PrefixInduction.orderStep reach step free order sound choice values covered positions sites localRows tails names
+  PrefixInduction.orderStep reach step free order sound choice values covered positions sites localRows layered tails names
     both.1 both.2
 
 end Kernel

@@ -328,17 +328,19 @@ private theorem noCallerCover (ne : z ≠ [])
 
 /-- One missing enclosing view suffices, even when all other layers
 are available. The immutable access is still covered. The holder is
-external and this comparison has no substituted caller bound. -/
+external, and the other member's view declares a write whose place it
+does not resolve, so that view does not leave the holder alone. -/
 theorem missingLayer (site : b.Occurs c env m) (earlier : Reaches c env b.start start)
     (left : b.Starts z k) (right : b.Starts w l) (different : k.index ≠ l.index)
     (hz : (z, k) ∈ start.members) (hw : (w, l) ∈ start.members) (above : z <+: y)
     (actual : (z, k) ∈ m.members)
     (members : ∀ s key, (s, key) ∈ m.members → s ≠ [])
-    (empty : ((V k.origin k.site).member k.index).accesses = []) :
+    (empty : ((V k.origin k.site).member k.index).accesses = [])
+    (anywhere : ∃ u ∈ ((V l.origin l.site).member l.index).accesses,
+      u.own = false ∧ u.use.writes = true ∧ u.place = none) :
     AccessCovered V den m z k value ∧
     ¬ Order.Listed V den m y (callerLink "k").place ∧
-    ¬ Ordinary.HolderLayers c env V den (fun _ _ _ => False)
-      start m n y st (callerLink "k").place := by
+    ¬ Ordinary.HolderLayers c env V den start m n y st (callerLink "k").place := by
   have ne := members z k actual
   refine ⟨.inr ⟨?_, ?_⟩, ?_, ?_⟩
   · intro s key mem _ _
@@ -350,11 +352,13 @@ theorem missingLayer (site : b.Occurs c env m) (earlier : Reaches c env b.start 
     exact noCallerCover ne empty cov over
   · intro layers
     rcases layers.layer b z w k l site earlier left right different hz hw above with
-      ⟨_, over, _, cov, _⟩ | own | caller
+      ⟨_, over, _, cov, _⟩ | own | alone
     · exact noCallerCover ne empty cov over
     · exact externalCaller ne own
-    · obtain ⟨_, _, _, impossible, _⟩ := caller.boundary
-      exact impossible
+    · obtain ⟨u, listed, foreign, writes, unresolved⟩ := anywhere
+      obtain ⟨q, resolved, _⟩ := alone.apart u listed foreign writes
+      rw [unresolved] at resolved
+      cases resolved
 
 end RowPlaces.Frozen
 

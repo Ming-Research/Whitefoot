@@ -1576,7 +1576,7 @@ theorem FrozenBorrow.Order.Keeps.stored {P : Type} {m : Machine P} {actor : Stra
     (h : FrozenBorrow.Order.Keeps m actor o) : ∃ q h, m.store.get? q = some h ∧ o ∈ h.handleList := by
   obtain ⟨ls, route⟩ := h
   obtain ⟨l, mem, rfl⟩ := route.path.chain.last
-  exact (route.path.links l mem).1.stored
+  exact FrozenBorrow.Link.stored (route.path.links l mem).1
 
 theorem FrozenBorrow.Order.Keeps.live {P : Type} {m : Machine P} {actor : StrandId} {o : ObjId}
     (h : FrozenBorrow.Order.Keeps m actor o) : m.liveAt o = true := by

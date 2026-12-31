@@ -448,12 +448,29 @@ theorem rowsStayLocal (hw : PremisesWalked c J S e₀ k₀ env) (m : Machine P) 
     · obtain ⟨hreach, m₁, hstep, _⟩ := ht
       have hm := hw.passes m₀ (hw.live hreach (ended_of_stepBy hstep))
       obtain ⟨_, _, _, _, hlocal, _⟩ := premisesAt_parts hm
-      exact (rowsStayLocalAt_test hlocal hst hmode hf hlen htest).1 (by simp [hw.stepBy_walked hm hstep])
+      exact (rowsStayLocalAt_test _ hlocal hst hmode hf hlen htest).1 (by simp [hw.stepBy_walked hm hstep])
     · obtain ⟨m₁, hm, es, est, _, _⟩ := hw.passed hpass.1
       rw [es] at hst
       rw [est] at htest ⊢
       obtain ⟨_, _, _, _, hlocal, _⟩ := premisesAt_parts hm
-      exact (rowsStayLocalAt_test hlocal hst hmode hf hlen htest).2
+      exact (rowsStayLocalAt_test (fun _ => False) hlocal hst hmode hf hlen htest).2
+
+/-- Each walked step reads the handle of every object it uses, so no route is
+needed for any. -/
+theorem rowsKeptBy (hw : PremisesWalked c J S e₀ k₀ env) (kept : Machine P → StrandId → ObjId → Prop)
+    (m : Machine P) : RowsKeptBy kept c env m := by
+  constructor
+  · intro m₀ st f callers s' evs ctl ht hst hmode hp hf hrow
+    obtain ⟨hreach, m₁, hstep, _⟩ := ht
+    have hm := hw.passes m₀ (hw.live hreach (ended_of_stepBy hstep))
+    obtain ⟨_, _, _, _, hlocal, _⟩ := premisesAt_parts hm
+    exact rowHandles_of_rowSourcesB _
+      (rowsStayLocalAt_row hlocal hst hmode hp hf hrow (by simp [hw.stepBy_walked hm hstep]))
+  · intro m₀ st f callers o hd seen next b reads ht hst hmode hf hlen htest
+    obtain ⟨hreach, m₁, hstep, _⟩ := ht
+    have hm := hw.passes m₀ (hw.live hreach (ended_of_stepBy hstep))
+    obtain ⟨_, _, _, _, hlocal, _⟩ := premisesAt_parts hm
+    exact (rowsStayLocalAt_test _ hlocal hst hmode hf hlen htest).1 (by simp [hw.stepBy_walked hm hstep])
 
 theorem names (hw : PremisesWalked c J S e₀ k₀ env) (m : Machine P) :
     CopiesUnnamedIn c env m := by
@@ -474,6 +491,7 @@ theorem stepsFaithful (hw : PremisesWalked c J S e₀ k₀ env) {m : Machine P}
   positions := S.positionsApart J
   sites := hw.sitesFaithful m
   stayLocal := hw.rowsStayLocal m
+  layered := hw.rowsKeptBy _ m
   counted := fun m₀ hp => by
     rcases hw.reached hp.1 with hm | ⟨x, _, hm, ht⟩
     · obtain ⟨_, _, _, _, _, hcount, _⟩ := premisesAt_parts hm
@@ -524,6 +542,20 @@ theorem soloRow {m : Machine P} (hm : premisesAt c J S e₀ k₀ m = true) {y : 
   rw [hid] at hrow'
   exact hrow' st f fs store evs ctl hst hmode hp hf hrow
 
+/-- `SoloLayers` of a strand that is not the root's, at a machine that passes
+`premisesAt`: its row reads the handles it uses. -/
+theorem soloLayers {n : Machine P} (hn : premisesAt c J S e₀ k₀ n = true) {y : StrandId} (hy : y ≠ [])
+    {Q' : Type} (env' : Env) (V : Views Q') (den : Denotes Q') (start m : Machine P) :
+    SoloLayers c env' V den start m n y := by
+  intro st f fs store evs ctl hst hmode hp hf hrow
+  obtain ⟨_, _, _, _, _, _, _, _, hnames, hsolo, _⟩ := premisesAt_parts hn
+  have hid := id_of_strand? hst
+  have h1 := List.all_eq_true.mp hsolo st (mem_of_strand? hst)
+  simp only [Bool.or_eq_true] at h1
+  have hsl := h1.resolve_left fun h => hy (hid.symm.trans (List.isEmpty_iff.mp h))
+  exact rowHandles_of_rowSourcesB _ (rowSourcesB_of_soloLocations hsl
+    (copyNamesApart_of_copyNamesAt hnames st.id) (by rw [hid]; exact hst) hmode hp hf hrow)
+
 theorem obligationsSound (hw : PremisesWalked c J S e₀ k₀ env) (m : Machine P) :
     ObligationsSound c J S.view S.denotes env m := by
   intro y k start hstart _ n hn
@@ -535,7 +567,8 @@ theorem obligationsSound (hw : PremisesWalked c J S e₀ k₀ env) (m : Machine 
   have hnode := hw.passes n hrn
   obtain ⟨hcheck, hroot, _, _, _, _, _, hcov, hnames, _⟩ := premisesAt_parts hnode
   obtain ⟨hin, hstuck, _⟩ := checkedAt_parts n hcheck
-  refine ⟨fun why => ?_, soloRow hnode hy env, copyNamesApart_of_copyNamesAt hnames y, ?_⟩
+  refine ⟨fun why => ?_, soloRow hnode hy env, copyNamesApart_of_copyNamesAt hnames y, ?_,
+    soloLayers hnode hy env S.view S.denotes start m⟩
   · have e : stepStrand c env.solo n y = stepStrand c e₀.unordered n y :=
       stepStrand_choice (env₁ := env.inOrder) (env₂ := e₀) (readsInputs_of_inputFree hin y)
         (fun st hst k' hk' => absurd ((id_of_strand? hst).symm.trans

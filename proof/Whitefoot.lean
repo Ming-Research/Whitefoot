@@ -1292,6 +1292,7 @@ public import Whitefoot.CallProof.Named
 public import Whitefoot.CallProof.Climb
 public import Whitefoot.CallProof.Touches
 public import Whitefoot.CallProof.Launches
+public import Whitefoot.CallProof.LaunchReadings
 public import Whitefoot.CallProof.Members
 public import Whitefoot.CallProof.ClosedStates
 public import Whitefoot.CallProof.RowWalks
@@ -1334,6 +1335,7 @@ public import Whitefoot.CallProof.MemberWrites
 public import Whitefoot.CallProof.MemberChildren
 public import Whitefoot.CallProof.MemberOperands
 public import Whitefoot.CallProof.MemberRoots
+public import Whitefoot.CallProof.MemberRoutes
 public import Whitefoot.CallProof.CopyOrigins
 public import Whitefoot.CallProof.MemberInherited
 public import Whitefoot.CallProof.MemberLayer
@@ -1937,6 +1939,7 @@ public import Whitefoot.SafetyProof
 public import Whitefoot.SafetyProof.Composition
 public import Whitefoot.SafetyProof.CallPrefix
 public import Whitefoot.SafetyProof.PrefixInduction
+public import Whitefoot.SafetyProof.FirstLayers
 public import Whitefoot.SafetyProof.RowDeliveries
 public import Whitefoot.SafetyProof.RaceInputs
 public import Whitefoot.SafetyProof.StatePath
