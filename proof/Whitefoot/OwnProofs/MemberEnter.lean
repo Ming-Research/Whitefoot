@@ -273,7 +273,7 @@ theorem begins_path {pieces : Machine (Point P) → StepSource → Machine (Poin
     have fresh : f.act ≠ (f.origin ++ [(B.counts f.origin).started], 0) := by
       have lt : (order last).rank f.act < (order last).rank (f.origin ++ [(B.counts f.origin).started], 0) :=
         above _ List.mem_cons_self _
-      exact fun eq => (ne_of_lt lt) (congrArg (order last).rank eq)
+      exact fun eq => (Nat.ne_of_lt lt) (congrArg (order last).rank eq)
     have rest := ih (inOrderNext m f.origin site i args) (beginNext t.id f.origin site B i args) (i + 1) (k + 1)
       after ((begin_ended B i args).trans alive) ((begin_objects B i args).trans objects)
       ((begin_started B i args).trans ((congrArg (· + 1) same).trans

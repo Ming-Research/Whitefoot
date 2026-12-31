@@ -289,8 +289,9 @@ theorem SiteTypes.throughBinding {d : SiteTypes} {prm : RowParams} {src : Source
     obtain ⟨_, _, hit⟩ := Option.bind_eq_some_iff.mp hit
     obtain ⟨_, _, hit⟩ := Option.bind_eq_some_iff.mp hit
     obtain ⟨⟨_, fieldTy⟩, _, hit⟩ := Option.bind_eq_some_iff.mp hit
+    have hit := (ite_eq_left through).symm.trans hit
     obtain ⟨mode, atMode, hit⟩ := Option.bind_eq_some_iff.mp hit
-    have atMode : firstCaseRefOf fieldTy = some mode := (ite_eq_left through).symm.trans atMode
+    have atMode : firstCaseRefOf fieldTy = some mode := atMode
     have last : mode = t := congrArg Prod.snd (Option.some.inj hit)
     cases fieldTy with
     | owned u => exact ⟨u, last.symm.trans (Option.some.inj atMode).symm⟩

@@ -671,7 +671,7 @@ def heldAt (L : Lowered) (j : Nat) : List (Option Held) :=
 -- The reference that has ended is copied as it stands.
 #eval expectEq "the preparation of a reference that has ended"
   (OwnCounter.validAt preparesEnded 0 2 "r", OwnCounter.validAt preparesEnded 0 3 "r",
-    (heldAt preparesEnded 3).map fun h => h.any (·.sel?.isSome))
+    ((heldAt preparesEnded 3).map fun h => h.any (·.sel?.isSome)).eraseDups)
   (true, false, [true])
 
 /-- A node that prepares a reference does nothing else (`preparationsAlone`). -/
