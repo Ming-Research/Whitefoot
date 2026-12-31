@@ -1022,16 +1022,15 @@ private def lengthForms (b : Term) : List (String × Stated) :=
   let len := Term.measure b "len"
   let n (k : Int) := Term.lit 64 false k
   let i := Term.name "i"
+  let over (hi : Term) (guards : List Rel) (r : Rel) : Stated := .range ⟨"", [⟨"i", n 0, hi⟩], guards, [r]⟩
   [("a domain atom", .rel (.defined "-defined" len (n 1))),
    ("a domain query", .rel (.bare (.row "cvt.defined" ["u64", "u8"] (.cons len .nil)))),
    ("a row", .rel (.cmp .lt (.row "imin" [] (.cons len (.cons (n 3) .nil))) (n 2))),
    ("a row of a row", .rel (.cmp .lt (.row "imax" [] (.cons (.row "imin" [] (.cons len (.cons (n 3) .nil)))
      (.cons len .nil))) (n 2))),
-   ("the end of a range", .range { name := "", binders := [⟨"i", n 0, len⟩], guards := [], concl := [.cmp .lt i (n 3)] }),
-   ("the elements of a range", .range { name := "", binders := [⟨"i", n 0, len⟩], guards := [],
-     concl := [.cmp .lt (.index b i) (n 5)] }),
-   ("a guard of a range", .range { name := "", binders := [⟨"i", n 0, n 4⟩], guards := [.cmp .lt i len],
-     concl := [.cmp .lt (.index b i) (n 5)] })]
+   ("the end of a range", over len [] (.cmp .lt i (n 3))),
+   ("the elements of a range", over len [] (.cmp .lt (.index b i) (n 5))),
+   ("a guard of a range", over (n 4) [.cmp .lt i len] (.cmp .lt (.index b i) (n 5)))]
 
 /-- What is not as it should be of the forwarded and of the direct reads. -/
 private def formProblems (p : SuppliedCallStates.Prog) : Option (List String) := do
