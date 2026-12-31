@@ -192,7 +192,7 @@ theorem target_misses (I : Inside d pre post (.update p f args ws)) (take : targ
     have goes := I.S.goes _ he
     simp [Ev.endsStep] at goes
   have inKeys : z ∈ (old.capture ks).selectors := by cases old <;> exact key
-  rcases RowKeySets.boundaries_keyed I.S.row shared quiet pre I.s₁ I.acc₁ I.S.row.finalBoundary g mem' valid
+  rcases RowKeySets.boundaries_keyed I.S.row.toInput shared quiet pre I.s₁ I.acc₁ I.S.row.finalBoundary g mem' valid
       (old.capture ks) kept z inKeys with entry | ⟨k, hk, _, v, vals, sel⟩
   · refine entry_missed I same memp (by simp) rfl (fun m hm => I.good.resolve_root (fun n eq => ?_) hm) matched entry
     rcases namedp.root with ⟨x, hx⟩ | ⟨x, hx⟩ <;> rw [hx] at eq <;> cases eq

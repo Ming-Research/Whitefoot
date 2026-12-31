@@ -78,9 +78,13 @@ def checked_batch():
     manifest = manifest_with_digest(envelope["manifest"], envelope["sha256"])
     if manifest["tail"] != git("rev-parse", "HEAD"):
         raise ValueError("the batch tail differs from the checkout")
-    for previous, work in boundaries(manifest):
+    # Every work lands as a merge. mq folds all repairs into one final
+    # commit whose recorded head and sole parent are the last landing.
+    for index, (previous, work) in enumerate(boundaries(manifest)):
         parents = git("show", "-s", "--format=%P", work["commit"]).split()
-        if parents != [previous, work["head"]]:
+        mend = index > 0 and work["commit"] == manifest["tail"] and work["head"] == previous
+        expected = [previous] if mend else [previous, work["head"]]
+        if parents != expected:
             raise ValueError(f"work {work['work']} has incorrect landing parents")
     return manifest, envelope["sha256"]
 
