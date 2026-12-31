@@ -40,43 +40,6 @@ def departing (a : ActId) (v : Held) : Bool :=
     | .binding b _ => b == a
     | _ => false
 
-/-- Expose the two actual accesses at the current hand-back position.
-The skip case emits just the read and cannot refresh the outer record. -/
-theorem handBackHead {x : String} {xs : List String}
-    (plain : r.redirect = [])
-    (ran : execRow r (w.handBackEach own (x :: xs)) t acc = .ok u evs ctl) :
-    let src := Place.binding own x
-    let dst := Place.binding (w.owner own x) x
-    let read : Access := {kind := .read, place := src}
-    let write : Access := {kind := .write, place := dst}
-    ∃ v, t.get? src = some v ∧
-      if departing own v then
-        execRow r (w.handBackEach own xs) t (acc ++ [.access read none]) = .ok u evs ctl
-      else
-        execRow r (w.handBackEach own xs) (t.setRoot dst.root (some v))
-          ((acc ++ [.access read none]) ++ RowEvent.ofWrite write dst v) = .ok u evs ctl := by
-  rw [MemberAt.handBackEach] at ran
-  simp only [execRow, plain] at ran
-  split at ran
-  · rename_i v _ get
-    refine ⟨v, get, ?_⟩
-    split at ran
-    · rename_i skip
-      rw [ite_eq_left (show departing own v = true from skip)]
-      exact ran
-    · rename_i put
-      rw [ite_eq_right (show ¬ departing own v = true from put)]
-      simp only [execRow, plain] at ran
-      split at ran
-      · rename_i next _ stored
-        change some (t.setRoot (.binding (w.owner own x) x) (some v)) = some next at stored
-        cases stored
-        exact ran
-      · cases ran
-  · cases ran
-
-#print axioms handBackHead
-
 /-- In order, read each private binding and either leave its owner alone or
 replace the owner's binding. Later reads see the preceding writes. -/
 inductive Handed (w : MemberAt) (own : ActId) : List String → Store → Store → Prop

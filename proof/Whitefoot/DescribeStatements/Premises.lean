@@ -1,6 +1,5 @@
 module
 
-public import Whitefoot.StopStatements
 public import Whitefoot.PlaceTypes
 public import Whitefoot.TableOperands
 public import Whitefoot.SuppliedSites

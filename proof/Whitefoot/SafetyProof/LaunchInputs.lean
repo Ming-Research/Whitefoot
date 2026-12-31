@@ -308,6 +308,56 @@ theorem Copies.useAtCut {n bound i : Nat} {root physical : Root} {x : String}
     | copy _ _ _ _ _ _ _ _ current => exact ⟨_, current⟩
     | ordered _ _ _ _ _ _ _ _ _ _ _ _ _ current => exact ⟨_, current⟩
 
+/-- At the access cut, after a write in the same row has bound the holder again.
+The evidence is taken anew: the record is the one that write emitted, it is the
+one the node's capture describes, and no earlier record passes. What is left to
+ask of a use is that nothing since has ended that selection. Only the prefix of
+the row counts, so the row need not complete, nor this read succeed. -/
+theorem reboundAtCut {Ty : Type} [DecidableEq Ty] {c : Ctx Ty} {prog : OwnProgram Ty} {nodeOf : NodeMap SourcePt Ty}
+    {frames : List (Frame SourcePt)} {val : Valuation} {act : ActId} {stores : Nat → Option Store}
+    {a : AState Ty} {node : Node Ty} {n : Nat} {v : Held} {ts : List Place} {b : RefCapture Ty}
+    {strand : StrandId} {frame : Frame SourcePt} {row : Row SourcePt} {write : Access}
+    {store : Store} {before after : List RowEvent}
+    (running : RunningFrame code env (ms n) strand st frame)
+    (tried : (Code.rowAt code frame.point frame.act).attemptsAll st.reach
+      (attemptRealizes c prog nodeOf st.reach frames val (ms n).store act stores a node) (ms n).store [] = true)
+    (cut : RowPrefix st.reach (Code.rowAt code frame.point frame.act) (ms n).store row store
+      (before ++ (RowEvent.ofWrite write ⟨.binding act b.name, []⟩ v ++ after)))
+    (targets : v.targets = some ts)
+    (quiet : NoRebind (.binding act b.name) (after.map RowEvent.toEvKind))
+    (capture : let bs := nodeCaptures c val act stores a node.evs
+      bs[captureSlot act bs (before ++ (RowEvent.ofWrite write ⟨.binding act b.name, []⟩ v ++ after))
+        (before.length + 1)]? = some b) :
+    let trace := ((ms n).emit strand
+      ((before ++ (RowEvent.ofWrite write ⟨.binding act b.name, []⟩ v ++ after)).map RowEvent.toEvKind)).trace
+    let new := (ms n).trace.size + before.length + 1
+    lastBind trace (.binding act b.name) = some (new, ts, v.support) ∧
+    b.matchesRecord c.tc val (ms n).store act ts v.support = true ∧
+    ∀ i candidate index, useAt trace (.binding act b.name) i v candidate index = true ↔
+      candidate = .binding act b.name ∧ index = i ∧ i = new ∧ refValid trace (.binding act b.name) = true := by
+  intro trace new
+  have on_ := (FrameReach.struct_reaches running.1).inv.record
+  have last : lastBind trace (.binding act b.name) = some (new, ts, v.support) := by
+    have grown : trace = Creation.appendEvents (ms n).trace strand ((ms n).originOf strand)
+        ((before ++ (RowEvent.ofWrite write ⟨.binding act b.name, []⟩ v ++ after)).map RowEvent.toEvKind) := by
+      change ((ms n).emit strand _).trace = _
+      rw [Machine.emit, ite_eq_left on_]
+      rfl
+    rw [grown, List.map_append, Creation.append_more, writeRecord _ _ _ _ _ _ _ targets _ quiet]
+    simp [Creation.appendEvents, new]
+  refine ⟨last, ?_, fun i candidate index => ?_⟩
+  · refine attemptedCapture (Row.attempts_here (cut.attemptsAll tried)) ?_ capture
+    rw [List.getElem?_append_right (Nat.le_add_right _ _), Nat.add_sub_cancel_left]
+    simp [RowEvent.ofWrite, targets]
+  · rw [useAt_iff targets]
+    constructor
+    · rintro ⟨same, at_, sel⟩
+      have eq := Option.some.inj (last.symm.trans sel.recorded)
+      exact ⟨same, at_, (Prod.mk.inj eq).1.symm, sel.valid⟩
+    · rintro ⟨same, at_, rfl, valid⟩
+      exact ⟨same, at_, last, valid⟩
+
+#print axioms reboundAtCut
 #print axioms Copies.useAtCut
 #print axioms ReadAt.lookup
 #print axioms Preparation.lookup

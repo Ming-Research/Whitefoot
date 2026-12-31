@@ -49,33 +49,6 @@ theorem values_of_run (straight : r.redirect = []) {k : List (String × Held) �
       · exact ih ran x later
     · exact (fine _ ran.symm (by decide +kernel)).elim
 
-/-- The row at a point that prepares names reads each at its home and saves them
-for the launch. -/
-theorem preparation_row {c : SiteCode} {pt : SourcePt} {act : ActId} {names : List String}
-    (prepares : c.preparationNames pt = some names) :
-    ∃ site f, c.siteAt pt = some site ∧ c.base.source.fn? site.fn = some f ∧
-      names = usedRefs f site.positions ∧
-      c.rowAt pt act = readRefs (homeIn pt.inside act) names [] fun refs =>
-        .finish (.goto { pt with caller := some (.launch none refs pt.inside) }) := by
-  cases at_ : c.siteAt pt with
-  | none => simp [SiteCode.preparationNames, at_] at prepares
-  | some site =>
-    cases fn_ : c.base.source.fn? site.fn with
-    | none => simp [SiteCode.preparationNames, at_, fn_] at prepares
-    | some f =>
-      cases form : site.form with
-      | run =>
-        cases reads : site.ready f pt with
-        | true => simp [SiteCode.preparationNames, at_, fn_, form, reads] at prepares
-        | false =>
-          have eq : usedRefs f site.positions = names := by
-            simpa [SiteCode.preparationNames, at_, fn_, form, reads] using prepares
-          subst eq
-          refine ⟨site, f, rfl, fn_, rfl, ?_⟩
-          simp only [SiteCode.rowAt, at_, siteRow, fn_, form, reads, Bool.false_eq_true, ↓reduceIte]
-      | loop => simp [SiteCode.preparationNames, at_, fn_, form] at prepares
-      | certified => simp [SiteCode.preparationNames, at_, fn_, form] at prepares
-
 /-- At every preparation an ordered prefix reaches, nothing is redirected, and
 each name has a standing home and a value there, whether or not what it refers to
 still stands. `room` says that the strand may take its step. -/
@@ -107,7 +80,7 @@ theorem orderedValues {b : Started SiteCode} {env : Env} {ty : SourceTyping}
     exact found
   refine ⟨straight, fun x => (inputs.alignedAt run (Nat.le_refl n)).homeLive reach x st f callers
     look going frames, ?_⟩
-  obtain ⟨_, _, _, _, _, row⟩ := preparation_row (act := f.act) prepares
+  have row := DescribeProof.preparation_row prepares f.act
   refine values_of_run (seen := []) (acc := []) (k := fun refs =>
     .finish (.goto { f.point with caller := some (.launch none refs f.point.inside) })) straight rfl
     fun why stuck => owned (ms n) id why reach none_ ?_
@@ -140,7 +113,7 @@ theorem SavedReads.preparation {b : Started SiteCode} {env : Env}
         caller := some (.launch none (names.map fun x => (x, value x)) f.point.inside) } ∧
       Preparation b env ms j st g := by
   obtain ⟨reach, live, found, pending, mode, callers, frames⟩ := frame
-  obtain ⟨_, _, _, _, _, row⟩ := preparation_row (act := f.act) prepares
+  have row := DescribeProof.preparation_row prepares f.act
   let next : List (String × Held) → SourcePt := fun refs =>
     { f.point with caller := some (.launch none refs f.point.inside) }
   have ran := reads.run next [] []
@@ -328,7 +301,7 @@ theorem PreparedReads.ofPrefix {R : Realized (Started SiteCode) SourcePt Ty} {ty
     ∃ value, PreparedReads st.reach (ms n).store (homeIn f.point.inside f.act) names value := by
   obtain ⟨straight, live, bound⟩ := orderedValues inputs owned run frame room prepares
   obtain ⟨value, reads⟩ := SavedReads.ofPrefix inputs owned run frame room prepares
-  obtain ⟨_, _, _, _, _, row⟩ := preparation_row (act := f.act) prepares
+  have row := DescribeProof.preparation_row prepares f.act
   have tried := (attempts (ms n) id st f fn j c a node frame point found).1
   change (R.code.code.rowAt f.point f.act).attemptsAll _ _ _ _ = true at tried
   rw [row] at tried
