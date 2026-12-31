@@ -1,4 +1,6 @@
-import Whitefoot.OpProof.Common
+module
+
+public import Whitefoot.OpProof.Common
 
 /-!
 # The proofs of part L5: windows and pages
@@ -11,6 +13,9 @@ other piece's statement as a premise
 (`research/investigations/spec-redesign/LEAN-L5.md`, "The pieces of the
 proofs").
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

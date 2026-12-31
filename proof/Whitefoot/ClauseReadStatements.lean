@@ -1,5 +1,7 @@
-import Whitefoot.CallReadStatements
-import Whitefoot.DescribeStatements
+module
+
+public import Whitefoot.CallReadStatements
+public import Whitefoot.DescribeStatements
 
 /-!
 # The parts of `ClauseReadsAvailable` (part L8)
@@ -26,6 +28,9 @@ proved and at which machines it may use the answers of chapter 7's derivation.
 
 None of them takes `ClauseReadsAvailable`, or a statement that takes it.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

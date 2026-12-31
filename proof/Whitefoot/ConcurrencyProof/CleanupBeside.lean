@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.Guards
-import Whitefoot.ConcurrencyProof.MemberHandles
-import Whitefoot.ConcurrencyProof.MoreHandles
+module
+
+public import Whitefoot.ConcurrencyProof.Guards
+public import Whitefoot.ConcurrencyProof.MemberHandles
+public import Whitefoot.ConcurrencyProof.MoreHandles
 
 /-!
 # A step beside the cleanups done before it
@@ -13,6 +15,9 @@ is not cleaned up. A handle the step ends is one `n` still counts: those `n`
 lacks are held under the gone roots, which are as they were at the machine
 after the step, and there too every stored handle is counted.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace CleanupBeside

@@ -1,5 +1,7 @@
-import Whitefoot.ObligationProblem.ModelProof
-import Whitefoot.TypeProof.Values
+module
+
+public import Whitefoot.ObligationProblem.ModelProof
+public import Whitefoot.TypeProof.Values
 
 /-!
 # What holds where a relation is true
@@ -9,6 +11,9 @@ equalities of their fields, payload fields and tags (`trueTr_hold`): two
 values that compare equal are one tree but for the widths of their integers,
 and none of these reads a width.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ObligationProblem
 

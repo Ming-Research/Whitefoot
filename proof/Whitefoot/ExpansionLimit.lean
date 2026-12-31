@@ -1,5 +1,7 @@
-import Whitefoot.ModuleInputs
-import Whitefoot.TypeLayers
+module
+
+public import Whitefoot.ModuleInputs
+public import Whitefoot.TypeLayers
 
 /-! # The limit on generic expansion
 
@@ -15,6 +17,9 @@ declaration writes no application, so it is no node. An application is open
 when a parameter of its writer occurs in it. A closed application starts at
 its target's own row and is no edge. The limit neither reads nor assumes
 FN-6. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ExpansionLimit
 

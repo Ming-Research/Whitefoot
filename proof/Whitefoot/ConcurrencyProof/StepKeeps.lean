@@ -1,8 +1,10 @@
-import Whitefoot.ConcurrencyProof.HeldLive
-import Whitefoot.ConcurrencyProof.ObjectRoots
-import Whitefoot.ConcurrencyProof.StepOrders
-import Whitefoot.ConcurrencyProof.StrandOrigins
-import Whitefoot.SafetyMachine
+module
+
+public import Whitefoot.ConcurrencyProof.HeldLive
+public import Whitefoot.ConcurrencyProof.ObjectRoots
+public import Whitefoot.ConcurrencyProof.StepOrders
+public import Whitefoot.ConcurrencyProof.StrandOrigins
+public import Whitefoot.SafetyMachine
 
 /-! # What a step keeps of the strands' records
 
@@ -28,6 +30,9 @@ it (`endingEvent`); and a join's step makes the event of each strand it joins
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.StepKeeps
 

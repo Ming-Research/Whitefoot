@@ -1,9 +1,11 @@
-import Whitefoot.Forms
-import Whitefoot.OpJudgments
-import Whitefoot.Realizes
-import Whitefoot.Sharing
-import Whitefoot.Typing
-import Whitefoot.ViewsAgree
+module
+
+public import Whitefoot.Forms
+public import Whitefoot.OpJudgments
+public import Whitefoot.Realizes
+public import Whitefoot.Sharing
+public import Whitefoot.Typing
+public import Whitefoot.ViewsAgree
 
 /-!
 # What the earlier chapters' judgments read of a call
@@ -20,6 +22,9 @@ selection through one, which [TYPE-8] and [OWN-13] type. The reading of a
 program (#762) proves both. What is left of the premise, `otherEventsTyped`,
 speaks of no call's signature and no reference variable's type.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.MemberLineage
-import Whitefoot.ConcurrencyProof.FrameStep
-import Whitefoot.ConcurrencyProof.OwnStep
+module
+
+public import Whitefoot.ConcurrencyProof.MemberLineage
+public import Whitefoot.ConcurrencyProof.FrameStep
+public import Whitefoot.ConcurrencyProof.OwnStep
 
 /-! # Steps other than a taken member's own keep its comparison
 
@@ -20,6 +22,9 @@ of life left, or one its own writes admit while it runs. Such a root can
 become cleanup only at an end of life of an object with no handle, while an
 atomic holder up the member's starters still counts one.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace OtherStep
@@ -44,10 +49,10 @@ theorem Progress.refl (x : Option Obj) : Progress x x := by
   exact Or.inl
 
 /-- No object's life ends. -/
-private def NoEnd (x y : Option Obj) : Prop :=
+def NoEnd (x y : Option Obj) : Prop :=
   ∀ b, y = some b → b.live = false → ∃ a, x = some a ∧ a.live = false
 
-private theorem Progress.trans {x y z : Option Obj} (h : Progress x y) (g : Progress y z)
+theorem Progress.trans {x y z : Option Obj} (h : Progress x y) (g : Progress y z)
     (live : NoEnd y z) :
     Progress x z := by
   cases x <;> cases y <;> cases z <;> simp [Progress, NoEnd] at * <;> try contradiction
@@ -159,7 +164,7 @@ theorem Owed.life {t : Strand P} {q : Pending} (h : Owed m t q) (l : Life m n) :
   | endOfLife i r => exact l.zero h
   | drop act => trivial
 
-private theorem Owed.to {t t' : Strand P} {q : Pending} (h : Owed m t q)
+theorem Owed.to {t t' : Strand P} {q : Pending} (h : Owed m t q)
     (hc : t.completed = false → t'.completed = false) (hw : t'.writes = t.writes) : Owed m t' q := by
   cases q with
   | release p w =>
@@ -171,32 +176,32 @@ private theorem Owed.to {t t' : Strand P} {q : Pending} (h : Owed m t q)
 
 /-- Owed steps a step adds for any strand: ends of life of objects with no
 handle, and releases of the roots ends of life left. -/
-private def Ends (m : Machine P) (ps : List Pending) : Prop :=
+def Ends (m : Machine P) (ps : List Pending) : Prop :=
   ∀ (t : Strand P), ∀ q ∈ ps, Owed m t q
 
-private theorem Ends.nil (m : Machine P) : Ends m [] := by intro _ _ h; contradiction
+theorem Ends.nil (m : Machine P) : Ends m [] := by intro _ _ h; contradiction
 
 /-! ## Operations that end no object's life -/
 
 /-- An operation that changes no strand and ends no object's life. -/
-private structure Calm (m n : Machine P) : Prop where
+structure Calm (m n : Machine P) : Prop where
   strands : n.strands = m.strands
   life : Life m n
   live : ∀ i, NoEnd (m.obj? i) (n.obj? i)
 
-private theorem Calm.same (hs : n.strands = m.strands) (hb : n.objects = m.objects) : Calm m n := by
+theorem Calm.same (hs : n.strands = m.strands) (hb : n.objects = m.objects) : Calm m n := by
   have e : ∀ i, n.obj? i = m.obj? i := by intro i; simp only [Machine.obj?, hb]
   exact ⟨hs, fun i => by rw [e]; exact .refl _, fun i b h d => ⟨b, (e i).symm.trans h, d⟩⟩
 
-private theorem Calm.refl (m : Machine P) : Calm m m := .same rfl rfl
+theorem Calm.refl (m : Machine P) : Calm m m := .same rfl rfl
 
-private theorem Calm.trans (f : Calm m n) (g : Calm n u) : Calm m u := by
+theorem Calm.trans (f : Calm m n) (g : Calm n u) : Calm m u := by
   refine ⟨g.strands.trans f.strands, fun i => (f.life i).trans (g.life i) (g.live i), ?_⟩
   intro i b h d
   obtain ⟨a, ha, da⟩ := g.live i b h d
   exact f.live i a ha da
 
-private theorem Ends.append {ps qs : List Pending} (old : Ends m ps) (h : Calm m n)
+theorem Ends.append {ps qs : List Pending} (old : Ends m ps) (h : Calm m n)
     (new : Ends n qs) : Ends n (ps ++ qs) := by
   intro t q hq
   exact (List.mem_append.mp hq).elim (fun hp => (old t q hp).life h.life) (new t q)
@@ -466,7 +471,7 @@ structure Rel (a m : Machine P) : Prop where
   life : Life a m
   owes : ∀ t ∈ m.strands, Owes m t
 
-private theorem Rel.calm (h : Rel a m) (q : Calm m n) : Rel a n where
+theorem Rel.calm (h : Rel a m) (q : Calm m n) : Rel a n where
   dead := h.dead
   life := fun i => (h.life i).trans (q.life i) (q.live i)
   owes := by
@@ -474,26 +479,26 @@ private theorem Rel.calm (h : Rel a m) (q : Calm m n) : Rel a n where
     rw [q.strands] at ht
     exact (h.owes t ht x hx).life q.life
 
-private theorem Rel.same (h : Rel a m) (hs : n.strands = m.strands) (hb : n.objects = m.objects) :
+theorem Rel.same (h : Rel a m) (hs : n.strands = m.strands) (hb : n.objects = m.objects) :
     Rel a n :=
   h.calm (.same hs hb)
 
-private theorem Rel.store (h : Rel a m) (t : Store) : Rel a { m with store := t } :=
+theorem Rel.store (h : Rel a m) (t : Store) : Rel a { m with store := t } :=
   h.same rfl rfl
 
-private theorem Rel.counts (h : Rel a m) (y : StrandId) (k : Counts) : Rel a (m.setCounts y k) :=
+theorem Rel.counts (h : Rel a m) (y : StrandId) (k : Counts) : Rel a (m.setCounts y k) :=
   h.same rfl rfl
 
-private theorem Rel.member (h : Rel a m) (pair : StrandId × MemberKey) :
+theorem Rel.member (h : Rel a m) (pair : StrandId × MemberKey) :
     Rel a { m with members := m.members ++ [pair] } :=
   h.same rfl rfl
 
-private theorem Rel.emit (h : Rel a m) (y : StrandId) (ks : List EvKind) : Rel a (m.emit y ks) :=
+theorem Rel.emit (h : Rel a m) (y : StrandId) (ks : List EvKind) : Rel a (m.emit y ks) :=
   h.calm (calm_emit _ _ _)
 
 /-- A change of strands that keeps every object record, where each strand
 owes what `Owed` admits. -/
-private theorem Rel.objects (h : Rel a m) (hb : n.objects = m.objects)
+theorem Rel.objects (h : Rel a m) (hb : n.objects = m.objects)
     (owes : ∀ t ∈ n.strands, Owes m t) : Rel a n := by
   have e : ∀ i, n.obj? i = m.obj? i := by intro i; simp only [Machine.obj?, hb]
   have l : Life m n := fun i => by rw [e]; exact .refl _
@@ -501,7 +506,7 @@ private theorem Rel.objects (h : Rel a m) (hb : n.objects = m.objects)
   intro t ht q hq
   exact (owes t ht q hq).life l
 
-private theorem Rel.more (h : Rel a m) {z : Strand P} (hp : z.pending = []) :
+theorem Rel.more (h : Rel a m) {z : Strand P} (hp : z.pending = []) :
     Rel a { m with strands := m.strands ++ [z] } := by
   refine h.objects rfl ?_
   intro t ht
@@ -511,7 +516,7 @@ private theorem Rel.more (h : Rel a m) {z : Strand P} (hp : z.pending = []) :
     intro q hq
     simp [hp] at hq
 
-private theorem Rel.install (h : Rel a m) {st : Strand P} (owes : Owes m st) :
+theorem Rel.install (h : Rel a m) {st : Strand P} (owes : Owes m st) :
     Rel a (m.setStrand st) := by
   refine h.objects rfl ?_
   intro t ht
@@ -520,7 +525,7 @@ private theorem Rel.install (h : Rel a m) {st : Strand P} (owes : Owes m st) :
   · exact owes
   · exact h.owes y hy
 
-private theorem Rel.launch (h : Rel a m) (s y : StrandId) (site : Nat)
+theorem Rel.launch (h : Rel a m) (s y : StrandId) (site : Nat)
     (cells : List Cell) (reach : StrandReach) (i : Nat) (entries : List (P × List (String × Held))) :
     Rel a (startMembers m s y site cells reach i entries).1 := by
   induction entries generalizing m i with
@@ -534,7 +539,7 @@ private theorem Rel.launch (h : Rel a m) (s y : StrandId) (site : Nat)
     refine ((h.store _).more ?_).member _
     rfl
 
-private theorem Rel.inOrder (h : Rel a m) (y : StrandId) (site i : Nat)
+theorem Rel.inOrder (h : Rel a m) (y : StrandId) (site i : Nat)
     (entries : List (P × List (String × Held))) :
     Rel a (inOrderMembers m y site i entries).1 := by
   induction entries generalizing m i with
@@ -548,7 +553,7 @@ private theorem Rel.inOrder (h : Rel a m) (y : StrandId) (site i : Nat)
 
 /-- A strand's owed tail, given to a record of the same writes that has
 not completed. -/
-private theorem Owes.tail {a k : Machine P} {x t : Strand P} {p : Pending} {rest : List Pending}
+theorem Owes.tail {a k : Machine P} {x t : Strand P} {p : Pending} {rest : List Pending}
     (owed : Owes a x) (hp : x.pending = p :: rest) (l : Life a k) (hc : t.completed = false)
     (hw : t.writes = x.writes) : ∀ q ∈ rest, Owed k t q := by
   intro q hq
@@ -692,12 +697,12 @@ structure Traced (a m : Machine P) : Prop where
   rel : Rel a m
   queued : ∀ t ∈ m.strands, Queued a t
 
-private theorem Traced.of (h : Traced a m) (g : Rel a n) (hs : n.strands = m.strands) : Traced a n :=
+theorem Traced.of (h : Traced a m) (g : Rel a n) (hs : n.strands = m.strands) : Traced a n :=
   ⟨g, by rw [hs]; exact h.queued⟩
 
-private theorem Traced.calm (h : Traced a m) (q : Calm m n) : Traced a n := h.of (h.rel.calm q) q.strands
+theorem Traced.calm (h : Traced a m) (q : Calm m n) : Traced a n := h.of (h.rel.calm q) q.strands
 
-private theorem Traced.install (h : Traced a m) {st : Strand P} (g : Rel a (m.setStrand st))
+theorem Traced.install (h : Traced a m) {st : Strand P} (g : Rel a (m.setStrand st))
     (own : Queued a st) : Traced a (m.setStrand st) := by
   refine ⟨g, fun t ht => ?_⟩
   obtain ⟨y, hy, rfl⟩ := List.mem_map.mp ht
@@ -705,7 +710,7 @@ private theorem Traced.install (h : Traced a m) {st : Strand P} (g : Rel a (m.se
   · exact own
   · exact h.queued y hy
 
-private theorem Traced.more (h : Traced a m) (g : Rel a n) {z : Strand P}
+theorem Traced.more (h : Traced a m) (g : Rel a n) {z : Strand P}
     (hs : n.strands = m.strands ++ [z]) (none_ : z.pending = []) : Traced a n := by
   refine ⟨g, fun t ht => ?_⟩
   rw [hs] at ht
@@ -716,7 +721,7 @@ private theorem Traced.more (h : Traced a m) (g : Rel a n) {z : Strand P}
     rw [none_] at hq
     cases hq
 
-private theorem Traced.launch (h : Traced a m) (s y : StrandId) (site : Nat)
+theorem Traced.launch (h : Traced a m) (s y : StrandId) (site : Nat)
     (cells : List Cell) (reach : StrandReach) (i : Nat) (entries : List (P × List (String × Held))) :
     Traced a (startMembers m s y site cells reach i entries).1 := by
   induction entries generalizing m i with
@@ -739,20 +744,20 @@ private theorem Traced.launch (h : Traced a m) (s y : StrandId) (site : Nat)
     exact ih (h.more (h.rel.launch s y site cells reach i [(pt, args)]) strands none_) _
 
 /-- Ends of life of objects that had a handle. -/
-private def News (m : Machine P) (ps : List Pending) : Prop :=
+def News (m : Machine P) (ps : List Pending) : Prop :=
   ∀ q ∈ ps, ∃ o r, q = .endOfLife o r ∧ ¬ Zero m o
 
-private theorem News.nil (m : Machine P) : News m [] := by intro _ h; cases h
+theorem News.nil (m : Machine P) : News m [] := by intro _ h; cases h
 
-private theorem News.before {ps : List Pending} (h : News n ps) (l : Life m n) : News m ps := by
+theorem News.before {ps : List Pending} (h : News n ps) (l : Life m n) : News m ps := by
   intro q hq
   obtain ⟨o, r, e, some_⟩ := h q hq
   exact ⟨o, r, e, fun z => some_ (l.zero z)⟩
 
-private theorem News.append {ps qs : List Pending} (h : News m ps) (g : News m qs) : News m (ps ++ qs) :=
+theorem News.append {ps qs : List Pending} (h : News m ps) (g : News m qs) : News m (ps ++ qs) :=
   fun q hq => (List.mem_append.mp hq).elim (h q) (g q)
 
-private theorem News.queued {ps : List Pending} (h : News m ps) (l : Life a m) {t : Strand P}
+theorem News.queued {ps : List Pending} (h : News m ps) (l : Life a m) {t : Strand P}
     (hp : t.pending = ps) : Queued a t := by
   intro q hq
   rw [hp] at hq
@@ -1140,7 +1145,7 @@ theorem Life.deadStays (l : Life m n) : DeadStays m n := by
   | none => rw [hn] at g; exact False.elim g
   | some y => rw [hn] at g; exact ⟨y, rfl, g.2.2.1 d⟩
 
-private theorem Ends.ended {qs : List Pending} (h : Ends n qs) : ∀ q ∈ qs, EndedEntry n q := by
+theorem Ends.ended {qs : List Pending} (h : Ends n qs) : ∀ q ∈ qs, EndedEntry n q := by
   intro q hq
   have owed := h ({ id := [], frames := [], completed := true } : Strand P) q hq
   cases q with

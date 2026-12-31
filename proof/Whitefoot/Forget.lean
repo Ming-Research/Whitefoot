@@ -1,4 +1,6 @@
-import Whitefoot.Interpreter
+module
+
+public import Whitefoot.Interpreter
 
 /-!
 # Forgetting internal events and strand step counts
@@ -15,6 +17,9 @@ only finitely many distinct machines. A walk over them
 
 These definitions support proofs about part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

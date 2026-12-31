@@ -1,4 +1,6 @@
-import Whitefoot.Places
+module
+
+public import Whitefoot.Places
 
 /-!
 # A body's ownership events and the judgments of liveness (OWN-1, OWN-16, OWN-17, OWN-13, OWN-11, LIV-1, PROV-6, PROV-7, WIN-3, WIN-4)
@@ -13,6 +15,9 @@ This file holds the judgments one event asks of liveness and of the type
 property table; `References.lean` resolves places through reference
 variables, carries their validity, and runs the judgments over a body.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

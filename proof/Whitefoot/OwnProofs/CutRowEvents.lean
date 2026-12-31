@@ -1,4 +1,6 @@
-import Whitefoot.OwnProofs.CutRowChecks
+module
+
+public import Whitefoot.OwnProofs.CutRowChecks
 
 /-!
 # What each write of an event that goes on leaves (part L4)
@@ -9,6 +11,9 @@ binding the node forms. Which of these an access is, is read off its index among
 the accesses that found those operands found none (`Found`). `nodeBinds` lists
 for each access of a run of events the reference variable it binds, if any.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace CutRow

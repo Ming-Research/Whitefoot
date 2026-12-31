@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.CalleeEnds.Produced
-import Whitefoot.DescribeProof.Expressions.StageRows
-import Whitefoot.DescribeProof.RootTypes.Stmt
+module
+
+public import Whitefoot.DescribeProof.CalleeEnds.Produced
+public import Whitefoot.DescribeProof.Expressions.StageRows
+public import Whitefoot.DescribeProof.RootTypes.Stmt
 
 /-!
 # Typing the expression a function returns (part L8, #2189)
@@ -9,6 +11,9 @@ Use the equation for the original statement even when the row reads
 held parts. The equation identifies the type of a forwarded
 call or of the value allocated by a constructor.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CalleeEnds
 

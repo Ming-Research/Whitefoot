@@ -1,7 +1,9 @@
-import Whitefoot.TypingWalk
-import Whitefoot.RowPoints
-import Whitefoot.Front
-import Whitefoot.ContextParts
+module
+
+public import Whitefoot.TypingWalk
+public import Whitefoot.RowPoints
+public import Whitefoot.Front
+public import Whitefoot.ContextParts
 
 /-!
 # Why no row is stuck on a type or on its form (parts L2 and L3)
@@ -24,6 +26,9 @@ run.
 of the source and the views, and speak of no run. That a reached row's reads
 give what the walk takes is part L4's (`readsTyped_of`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

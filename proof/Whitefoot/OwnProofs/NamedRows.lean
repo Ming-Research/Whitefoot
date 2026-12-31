@@ -1,6 +1,11 @@
-import Whitefoot.OwnProofs.NamedAccess
+module
+
+public import Whitefoot.OwnProofs.NamedAccess
 
 /-! # Building the two access checks from individual member instructions -/
+
+@[expose] public section
+
 
 namespace Kernel.NamedRows
 

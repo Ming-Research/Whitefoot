@@ -1,4 +1,6 @@
-import Whitefoot.StateProof.Header.Stored
+module
+
+public import Whitefoot.StateProof.Header.Stored
 
 /-!
 # The version at a loop's back edge differs only at listed places (STATE-5)
@@ -7,6 +9,9 @@ The formation check follows the root's versions, independently of which
 places are observed in a function's effect row. The induction compares
 their contents under the valuation covering this input to the header.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

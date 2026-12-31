@@ -1,8 +1,10 @@
-import Whitefoot.ConcurrencyProof.FrameSample
-import Whitefoot.ConcurrencyProof.IndependentReads
-import Whitefoot.ConcurrencyProof.MemberBeside
-import Whitefoot.ConcurrencyProof.PlacesAbove
-import Whitefoot.ConcurrencyProof.Separation
+module
+
+public import Whitefoot.ConcurrencyProof.FrameSample
+public import Whitefoot.ConcurrencyProof.IndependentReads
+public import Whitefoot.ConcurrencyProof.MemberBeside
+public import Whitefoot.ConcurrencyProof.PlacesAbove
+public import Whitefoot.ConcurrencyProof.Separation
 
 /-!
 # A step names no binding of another strand that steps (#779)
@@ -26,6 +28,9 @@ of the other's activations (`Stepping.foreign`).
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ForeignNames
 

@@ -1,6 +1,11 @@
-import Whitefoot.Value
+module
+
+public import Whitefoot.Value
 
 /-! # Numeric descriptor words of a stored value [WIN-1] -/
+
+@[expose] public section
+
 
 namespace Kernel
 

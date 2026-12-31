@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.VersionsKept
-import Whitefoot.StateProof.Follows
-import Whitefoot.StateProof.CallWrites
-import Whitefoot.DescribeProof.MeasureCalls
-import Whitefoot.EntryReturnStatements
+module
+
+public import Whitefoot.DescribeProof.VersionsKept
+public import Whitefoot.StateProof.Follows
+public import Whitefoot.StateProof.CallWrites
+public import Whitefoot.DescribeProof.MeasureCalls
+public import Whitefoot.EntryReturnStatements
 
 /-!
 # The parts a version takes from a returning call (part L8, #2187)
@@ -16,6 +18,9 @@ A row of the operation table then gives each window it is passed again, from
 the operands the versions have (`callValued`). Where those are the store's
 before the call (`WindowsHeld`), it gives what the store holds after it.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.ReturnVersions
 

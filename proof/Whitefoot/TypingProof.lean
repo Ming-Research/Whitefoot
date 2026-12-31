@@ -1,7 +1,9 @@
-import Whitefoot.TypingStatements
-import Whitefoot.ConcurrencyProof.OperandRows
-import Whitefoot.StopStatements
-import Whitefoot.SourceRowsProof
+module
+
+public import Whitefoot.TypingStatements
+public import Whitefoot.ConcurrencyProof.OperandRows
+public import Whitefoot.StopStatements
+public import Whitefoot.SourceRowsProof
 
 /-!
 # No strand is stuck on a type or on its form (parts L2 and L3)
@@ -12,13 +14,16 @@ point the rows lead to, or at the guard of a header such a row begins, so
 they exclude those reasons from every execution.
 -/
 
+@[expose] public section
+
+
 namespace Kernel
 
 namespace KeyFormation
 
 /-- Returning from the operand fixes both the answer replayed by the site
 and the cut before the continuation's first read. -/
-private def ReplayCut {P : Type} (k : Held → Row P) (atom : Row Held) (whole : Row P) : Prop :=
+def ReplayCut {P : Type} (k : Held → Row P) (atom : Row Held) (whole : Row P) : Prop :=
   ∀ (r : StrandReach) (s t : Store) (acc mid : List RowEvent) (h : Held),
     execRow r atom s acc = .ok t mid (.goto h) →
     KeySite.replay atom ((Row.keyInputs r atom s).map Prod.snd) = some h ∧

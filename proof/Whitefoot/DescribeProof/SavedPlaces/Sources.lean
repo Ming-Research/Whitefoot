@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.SavedPlaces.Quiet
+module
+
+public import Whitefoot.DescribeProof.SavedPlaces.Quiet
 
 /-!
 # The run a part was taken of [REF-1, STATE-3]
@@ -12,6 +14,9 @@ its elements still.
 Here is what forms a target with its source. `SourceNames` has what a write
 keeps of them, and `Returns` what a call keeps.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.SavedPlaces
 

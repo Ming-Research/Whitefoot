@@ -1,7 +1,12 @@
-import Whitefoot.StatementCases
-import Whitefoot.CertProofs
+module
+
+public import Whitefoot.StatementCases
+public import Whitefoot.CertProofs
 
 /-! # Calls, launches and member rows -/
+
+@[expose] public section
+
 
 namespace Kernel.RowProgress
 variable {T : Type} [Journal T] {tc : TypeCells T} {x : SourceTypes T} {prm : RowParams} {src : Source}

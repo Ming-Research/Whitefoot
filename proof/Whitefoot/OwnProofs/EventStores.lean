@@ -1,7 +1,9 @@
-import Whitefoot.EventReads
-import Whitefoot.OwnProofs.CallReplay
-import Whitefoot.OwnProofs.EventPlaces
-import Whitefoot.OwnProofs.RowPrefixWindows
+module
+
+public import Whitefoot.EventReads
+public import Whitefoot.OwnProofs.CallReplay
+public import Whitefoot.OwnProofs.EventPlaces
+public import Whitefoot.OwnProofs.RowPrefixWindows
 
 /-!
 # What the store inside an event keeps of the store before it (part L4)
@@ -26,6 +28,9 @@ the event has there.
 Neither a row's code nor a run occurs here: the facts are those a
 `BoundaryFacts` states of a frame, and the moves an event makes from there.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace EventCut

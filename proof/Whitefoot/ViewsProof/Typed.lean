@@ -1,8 +1,10 @@
-import Whitefoot.TypeProof.Storage
-import Whitefoot.TypeProof.TypingState
-import Whitefoot.ViewsProof.Formed
-import Whitefoot.ViewsProof.Program
-import Whitefoot.ViewsTyped
+module
+
+public import Whitefoot.TypeProof.Storage
+public import Whitefoot.TypeProof.TypingState
+public import Whitefoot.ViewsProof.Formed
+public import Whitefoot.ViewsProof.Program
+public import Whitefoot.ViewsTyped
 
 /-!
 # A program's events typed, from the judgments of its calls
@@ -15,6 +17,9 @@ formation and each selection through a reference is a written one that
 [TYPE-8] and [OWN-13] type (`FormationsRead`), it holds as far as it speaks of
 the types of the references they bind.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ViewsProof

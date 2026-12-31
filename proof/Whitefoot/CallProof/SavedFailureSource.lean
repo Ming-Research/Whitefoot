@@ -1,9 +1,15 @@
-import Whitefoot.ConcurrencyProof.SourceJoins
-import Whitefoot.CallProof.SavedFailure
-import Whitefoot.ConcurrencyProof.SerialChildren
-import Whitefoot.OwnProofs.RowPart
-import Whitefoot.ReadBodies.Releases
-import Whitefoot.SourceCopies
+module
+
+import all Init.Data.Repr
+public import Whitefoot.ConcurrencyProof.SourceJoins
+public import Whitefoot.CallProof.SavedFailure
+public import Whitefoot.ConcurrencyProof.SerialChildren
+public import Whitefoot.OwnProofs.RowPart
+public import Whitefoot.ReadBodies.Releases
+public import Whitefoot.SourceCopies
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 
@@ -763,7 +769,7 @@ def FailureTake (c : Started SiteCode) (env : Env) (u w : Machine SourcePt)
     (∃ store evs, execRow y.reach (Code.rowAt c g.point g.act) u.store [] = .ok store evs (.ret [v])) ∧
     CallerReceives st f v w
 
-private theorem FailureTake.original {c : Started SiteCode} {env : Env} {u w : Machine SourcePt}
+theorem FailureTake.original {c : Started SiteCode} {env : Env} {u w : Machine SourcePt}
     {s : StrandId} {host st : Strand SourcePt} {g f : Frame SourcePt} {v : Owned}
     (take : FailureTake c env u w s host g v)
     (tail : host.frames.tail = st.frames.tail) (fromHost : host.redirect = []) (fromSave : st.redirect = [])

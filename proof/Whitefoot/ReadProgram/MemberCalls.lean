@@ -1,7 +1,12 @@
-import Whitefoot.ReadProgram.IndexNames
-import Whitefoot.ReadRecords.GraphsProof
+module
+
+public import Whitefoot.ReadProgram.IndexNames
+public import Whitefoot.ReadRecords.GraphsProof
 
 /-! Recover the accesses of a particular continuation from its incoming actions. -/
+
+@[expose] public section
+
 namespace Kernel.ReadProgram
 open CallPlaces
 
@@ -38,7 +43,7 @@ def Parallel.namesFor (r : Parallel) (body : FunctionReading) (j : Nat) (pt : So
   if xs.any (fun a => a.path.any fun s => s matches .index _) then r.indexNames body j pt acts info
   else some []
 
-private def dataOf (a : ValueAccess) := (a.argument, a.root, a.path, a.consumes)
+def dataOf (a : ValueAccess) := (a.argument, a.root, a.path, a.consumes)
 
 private theorem data_injective {xs ys : List ValueAccess} (h : xs.map dataOf = ys.map dataOf) : xs = ys := by
   induction xs generalizing ys with
@@ -53,7 +58,7 @@ private theorem data_injective {xs ys : List ValueAccess} (h : xs.map dataOf = y
       cases a
       rw [ih b]
 
-private def foundAt {α : Type} (o : Option α) : Option { x // o = some x } :=
+def foundAt {α : Type} (o : Option α) : Option { x // o = some x } :=
   match o with
   | some x => some ⟨x,rfl⟩
   | none => none
@@ -114,7 +119,7 @@ def Parallel.transferAt (r : Parallel) (fn : String) (j : Nat) (q : SPt) :
         xs.map dataOf = (observedCall b site.args info).valueAccesses.map dataOf then
       let ⟨hp,hc,hv,hr,hu,ha,eq⟩ := h
       return ⟨body,site,b,index,pt,acts,info,after,found,node,declared,numbered,point,
-        hp ▸ row,hc,hv,hr,hu,ha,raw,names,decoded,occurrences,got.trans (congrArg some (data_injective eq))⟩
+        hp ▸ row,hc,hv,hr,hu,ha,raw,names,decoded,occurrences,got.trans (congrArg some (by exact data_injective eq))⟩
     else none
   | _ => none
 

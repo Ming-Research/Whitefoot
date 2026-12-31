@@ -1,10 +1,15 @@
-import Whitefoot.TypeProof.Sources
+module
+
+public import Whitefoot.TypeProof.Sources
 
 /-! # The consumers of FN-6 and MOD-17
 
 Closure, nominal requests and owned parts have separate queues. The
 same fuel bounds each walk independently.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace L3

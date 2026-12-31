@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.EntryArguments
-import Whitefoot.DescribeProof.Expressions.LedPlaces
+module
+
+public import Whitefoot.DescribeProof.EntryArguments
+public import Whitefoot.DescribeProof.Expressions.LedPlaces
 
 /-!
 # What a read of a found place takes, at any cut (part L8, #2200)
@@ -17,6 +19,9 @@ them. What it takes besides is of three pieces, which the callers name:
 That the value has its path's type (`selected_value_typed`) and that the root's own binding holds
 no reference (`holder_of_below`) follow.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

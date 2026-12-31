@@ -1,9 +1,11 @@
-import Whitefoot.ReadBodies.Stmts
-import Whitefoot.ReadBodies.Life
-import Whitefoot.RelRead
-import Whitefoot.StateJoin
-import Whitefoot.StateSources
-import Whitefoot.InvariantReads
+module
+
+public import Whitefoot.ReadBodies.Stmts
+public import Whitefoot.ReadBodies.Life
+public import Whitefoot.RelRead
+public import Whitefoot.StateJoin
+public import Whitefoot.StateSources
+public import Whitefoot.InvariantReads
 
 /-!
 # The body of a function (GRAM-13, STOR-3, PRF-1)
@@ -19,6 +21,9 @@ invariants, its separation certificate and its endpoints at the node its header
 is, a local invariant and its certificate at the node after it, or, at the end
 of a block, at the node that leaves the block, after its events.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadBodies
 
