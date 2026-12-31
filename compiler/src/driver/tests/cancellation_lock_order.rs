@@ -142,7 +142,9 @@ fn several_cancellations_locked_before_an_object_are_held_at_one_point() {
         let text = compile_in_a_late_module(source, interface, overlap);
         let locks = locks(&text, "wait_direct");
         assert!(
-            locks.len() == 2 && locks[0].starts_with("first, second)") && locks[1].starts_with("t)"),
+            locks.len() == 2
+                && locks[0].starts_with("first, second)")
+                && locks[1].starts_with("t)"),
             "the cancellations' locks come first: {locks:?}"
         );
         let output = crate::backend::tests::compile_and_run_with(&text, &[]);
