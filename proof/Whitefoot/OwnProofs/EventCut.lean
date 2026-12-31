@@ -349,12 +349,12 @@ def Captured (c : Ctx Ty) (p : RPlace Ty) (x : String) : Prop :=
 omit [DecidableEq Ty] in
 /-- A read of a resolution is of a whole binding, or of a word of the storage
 the place before one of its slot steps is, or of a key's byte. -/
-theorem resolve_kinds (mem : sa ∈ resolveAccesses kw c st p) :
+theorem resolve_kinds (mem : sa ∈ resolveWithKeys (keyAccesses kw c.body st) c st p) :
     (∃ x, sa.locs = [bindingLoc x] ∧ sa.place = none ∧
         (holderOf c p = some x ∨ Captured c p x ∨ p.root = .state x)) ∨
       (∃ m w e, sa = wordRead (resolve st (p.take m)) (p.take m) w ∧ p.steps[m]? = some e ∧ e.isSlot = true ∧
         holderOf c ((p.take m).extend [.measure w]) = holderOf c p) ∨ KeyByte sa ∧ sa.place = none := by
-  unfold resolveAccesses resolveWithKeys at mem
+  unfold resolveWithKeys at mem
   rcases written : writtenSteps c p with ⟨d, below⟩
   have cut : d = (writtenSteps c p).1 := by rw [written]
   simp only [written] at mem
@@ -442,7 +442,7 @@ theorem resolve_kinds (mem : sa ∈ resolveAccesses kw c st p) :
 
 omit [DecidableEq Ty] in
 /-- A read but of a key's byte is one of the first two. -/
-theorem resolve_reads (mem : sa ∈ resolveAccesses kw c st p) (byte : ¬ KeyByte sa) :
+theorem resolve_reads (mem : sa ∈ resolveWithKeys (keyAccesses kw c.body st) c st p) (byte : ¬ KeyByte sa) :
     (∃ x, sa.locs = [bindingLoc x] ∧ sa.place = none ∧
         (holderOf c p = some x ∨ Captured c p x ∨ p.root = .state x)) ∨
       ∃ m w e, sa = wordRead (resolve st (p.take m)) (p.take m) w ∧ p.steps[m]? = some e ∧ e.isSlot = true ∧
@@ -452,7 +452,7 @@ theorem resolve_reads (mem : sa ∈ resolveAccesses kw c st p) (byte : ¬ KeyByt
 omit [DecidableEq Ty] in
 /-- Such a read is of a whole binding, or at the locations of a place with the
 root and the reference variable of the one resolved. -/
-theorem resolve_locs (mem : sa ∈ resolveAccesses kw c st p) (byte : ¬ KeyByte sa) :
+theorem resolve_locs (mem : sa ∈ resolveWithKeys (keyAccesses kw c.body st) c st p) (byte : ¬ KeyByte sa) :
     (∃ x, sa.locs = [bindingLoc x] ∧ (holderOf c p = some x ∨ Captured c p x ∨ p.root = .state x)) ∨
       (∃ e ∈ p.steps, e.isSlot = true) ∧
         ∃ q : RPlace Ty, q.root = p.root ∧ holderOf c q = holderOf c p ∧ sa.locs = resolve st q := by
@@ -502,7 +502,7 @@ theorem Operands.placed {a b : AState Ty} {gone left : List String} (O : Operand
 theorem Operands.reads_placed {a b : AState Ty} {gone left : List String} (O : Operands c a b gone)
     (good : Joins.Good (RowBinding.StateRoot c.body) a) (dead : ∀ y ∈ left, y ∉ b.live)
     (ready : FirstEvent.Ready c b p) (noState : ∀ z, p.root ≠ .state z) (direct : DirectSlots c p)
-    (captured : ∀ x, Captured c p x → x ∉ left) (mem : sa ∈ resolveAccesses kw c a p) (byte : ¬ KeyByte sa)
+    (captured : ∀ x, Captured c p x → x ∉ left) (mem : sa ∈ resolveWithKeys (keyAccesses kw c.body a) c a p) (byte : ¬ KeyByte sa)
     {l : Loc Ty} (hl : l ∈ sa.locs) : Placed c left l := by
   rcases resolve_locs mem byte with ⟨x, locs, why⟩ | ⟨slot, q, root, through, locs⟩
   · rw [locs] at hl

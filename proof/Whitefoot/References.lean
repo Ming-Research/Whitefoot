@@ -1805,13 +1805,14 @@ def resolveInputs (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) : RPlace Ty �
     expand prior p ++ valueRead kw c st p) c.body.inlineOffsets (symRead c.body)
   expand offsets
 
+def offsetSources (keys offsets : Sym → List (RPlace Ty)) (p : RPlace Ty) :=
+  p.steps.flatMap fun
+    | .key i => keys i
+    | e => e.syms.flatMap offsets
+
 def offsetInputs (b : Body Ty) (prior : Sym → List (RPlace Ty)) (p : RPlace Ty) :=
-  let inputs := fun (keys : Sym → List (RPlace Ty)) (q : RPlace Ty) =>
-    q.steps.flatMap fun
-      | .key i => keys i
-      | s => s.syms.flatMap prior
-  let keys := foldKeyOrigins (fun earlier _ q => inputs earlier q) b.directKeys (fun _ => [])
-  inputs keys p
+  let keys := foldKeyOrigins (fun earlier _ q => offsetSources earlier prior q) b.directKeys (fun _ => [])
+  offsetSources keys prior p
 
 def computedInputs (b : Body Ty) (defs : List (Sym × RPlace Ty)) (q : RPlace Ty) :=
   offsetInputs b (foldKeyOrigins (fun prior _ p => offsetInputs b prior p ++ [p]) defs (fun _ => [])) q

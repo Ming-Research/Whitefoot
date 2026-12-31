@@ -135,7 +135,7 @@ end
 
 theorem resolveAccesses_listed {kw : ReadWidths} (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) :
     Listed (resolveAccesses kw c st p) (resolveAccesses oneRead c st p) := by
-  exact resolveWithKeys_listed (keyAccesses_listed c.body st) c st p
+  exact resolveInputs_listed kw c st p
 
 theorem leafAccesses_listed {kw : ReadWidths} (c : Ctx Ty) (st : AState Ty) (l : Leaf Ty) :
     Listed (leafAccesses kw c st l) (leafAccesses oneRead c st l) := by

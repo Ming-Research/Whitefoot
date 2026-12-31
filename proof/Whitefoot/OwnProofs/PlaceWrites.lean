@@ -397,7 +397,7 @@ theorem assign_goes {p : RPlace Ty} {s : Src Ty} (I : Inside d pre post (.assign
       rfl
     have quiet : ∀ kw, resolveAccesses kw d.context (d.after pre) (wholeOf x) = [] := by
       intro kw
-      simp [resolveAccesses, resolveWithKeys, writtenSteps, holderOf, wholeOf]
+      simp [resolveAccesses, resolveInputs, resolveWithKeys, writtenSteps, holderOf, wholeOf]
     rcases leaves_split s.leaves (fun _ _ => [⟨.write, [bindingLoc x], false, some (wholeOf x), none⟩])
       (fun kw k => by
         simp only [evAccesses, judged, same, resolve_same same, quiet, List.append_assoc, List.nil_append]

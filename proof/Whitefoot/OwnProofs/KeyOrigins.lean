@@ -269,7 +269,7 @@ theorem resolveInputs_all {T : Type} {kw : ReadWidths} {c : Ctx T} {a : AState T
     · exact plain _ _ h
     · exact plain _ _ h
     · exact byte r i n
-  rcases resolveInputs_cases mem with h | ⟨_,r,_,h | h⟩
+  rcases resolveInputs_cases mem with h | ⟨r,_,h | h⟩
   · exact origin _ h
   · exact origin _ h
   · exact value _ _ h

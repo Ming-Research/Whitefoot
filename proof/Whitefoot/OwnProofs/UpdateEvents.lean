@@ -46,7 +46,7 @@ variable {Ty : Type} [DecidableEq Ty] {kw : ReadWidths} {c : Ctx Ty} {a : AState
 /-- The read of a byte of a key the place `p` names is at the locations of the
 reference that key is read through, and of an element it selects. What the
 element holds, if anything, is a byte. -/
-theorem byte_place (mem : sa ∈ resolveAccesses kw c a p) (byte : KeyByte sa) {val : Valuation} {entry s : Store}
+theorem byte_place (mem : sa ∈ resolveWithKeys (keyAccesses kw c.body a) c a p) (byte : KeyByte sa) {val : Valuation} {entry s : Store}
     {rt : Root → Option Ty} {act : ActId} {prior : List RowEvent} {acc : Access}
     (held : accessHeld c val entry s rt act prior acc sa = true) :
     ∃ k b es, KeyRef c p k ∧ sa.locs = resolve a (keyPlace k) ∧
@@ -71,7 +71,7 @@ theorem byte_place (mem : sa ∈ resolveAccesses kw c a p) (byte : KeyByte sa) {
     · simp only [List.mem_cons, List.not_mem_nil, or_false] at h
       rcases h with h | h <;> exact word _ _ _ h
     · cases h
-  unfold resolveAccesses resolveWithKeys at mem
+  unfold resolveWithKeys at mem
   rcases written : writtenSteps c p with ⟨m, below⟩
   simp only [written] at mem
   rcases List.mem_append.mp mem with head | later

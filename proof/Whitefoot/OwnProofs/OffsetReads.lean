@@ -44,16 +44,16 @@ theorem ViewsProof.inputs_position_at {T : Type} {kw : ReadWidths} {c : Ctx T}
     {st : AState T} {ps : List (RPlace T)} {a : SAccess T} {k w : Nat} {q : RPlace T}
     (atIndex : (ps.flatMap (resolveInputs kw c st))[k]? = some a)
     (word : a.place = some (q.extend [.measure w])) (other : w ≠ Layout.len) :
-    ∃ p ∈ ps, ∃ r, (r = p ∨ ∃ i, (i,r) ∈ c.body.inlineOffsets) ∧
+    ∃ p ∈ ps, ∃ r, (r = p ∨ r ∈ computedInputs c.body c.body.inlineOffsets p) ∧
       (a ∈ valueRead kw c st r ∨
         ∃ base, (base = r ∨ ∃ i, (i,base) ∈ c.body.directKeys) ∧
           ∀ l ∈ a.locs, ∃ parent ∈ resolve st base, l ∈ parent.positionReads c.tc) := by
   obtain ⟨p, hp, mem⟩ := List.mem_flatMap.mp (List.mem_of_getElem? atIndex)
   refine ⟨p,hp,?_⟩
-  rcases resolveInputs_cases mem with h | ⟨i,r,hr,h | h⟩
+  rcases resolveInputs_cases mem with h | ⟨r,hr,h | h⟩
   · exact ⟨p,.inl rfl,.inr (origin_position h word other)⟩
-  · exact ⟨r,.inr ⟨i,hr⟩,.inr (origin_position h word other)⟩
-  · exact ⟨r,.inr ⟨i,hr⟩,.inl h⟩
+  · exact ⟨r,.inr hr,.inr (origin_position h word other)⟩
+  · exact ⟨r,.inr hr,.inl h⟩
 
 end Kernel
 

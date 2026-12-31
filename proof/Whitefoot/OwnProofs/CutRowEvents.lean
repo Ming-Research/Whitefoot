@@ -67,10 +67,10 @@ attribute [local simp] unmarked_nil unmarked_cons unmarked_append unmarked_flatM
 variable [DecidableEq Ty]
 
 omit [DecidableEq Ty] in
-private theorem unmarked_resolve (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) :
-    Unmarked (resolveAccesses kw c st p) := by
+private theorem unmarked_basic (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) :
+    Unmarked (resolveWithKeys (keyAccesses kw c.body st) c st p) := by
   obtain ⟨d, ss, he⟩ : ∃ d ss, writtenSteps c p = (d, ss) := ⟨(writtenSteps c p).1, (writtenSteps c p).2, rfl⟩
-  simp only [resolveAccesses, resolveWithKeys, he, unmarked_append, unmarked_flatMap]
+  simp only [resolveWithKeys, he, unmarked_append, unmarked_flatMap]
   constructor
   · split <;> simp
   · intro n _
@@ -83,8 +83,12 @@ private theorem unmarked_valueRead (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty)
 omit [DecidableEq Ty] in
 theorem unmarked_inputs (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) :
     Unmarked (resolveInputs kw c st p) :=
-  resolveInputs_all (fun s => s.updateTarget = false) (unmarked_resolve c st)
+  resolveInputs_all (fun s => s.updateTarget = false) (unmarked_basic c st)
     (unmarked_valueRead c st) (fun _ _ _ => rfl)
+
+omit [DecidableEq Ty] in
+private theorem unmarked_resolve (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) :
+    Unmarked (resolveAccesses kw c st p) := unmarked_inputs c st p
 
 attribute [local simp] unmarked_resolve unmarked_valueRead
 

@@ -133,12 +133,12 @@ theorem leaf (c : Ctx T) (st : AState T) (l : Leaf T) :
   | lit => exact .nil
   | use p m =>
     cases m
-    · exact .append (resolveWith (saved c.body st) c st p) (value c st p)
-    · exact .append (resolveWith (saved c.body st) c st p) (.plain _ (fun _ => nofun))
+    · exact .append (inputs c st p) (value c st p)
+    · exact .append (inputs c st p) (.plain _ (fun _ => nofun))
 
 theorem resolution (c : Ctx T) (st : AState T) (p : RPlace T) :
     AccessBlocks kw (resolveAccesses ⟨sourceWidths, false⟩ c st p) (resolveAccesses ⟨kw, false⟩ c st p) :=
-  resolveWith (saved c.body st) c st p
+  inputs c st p
 
 variable [DecidableEq T]
 

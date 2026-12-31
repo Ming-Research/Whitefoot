@@ -59,7 +59,7 @@ theorem OffWord.map {α : Type} {f : α → SAccess Ty} {xs : List α} (h : ∀ 
   exact h x
 
 /-- Resolving a place accesses no cell's word. -/
-theorem OffWord.resolve {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty} : OffWord (resolveAccesses kw c st p) := by
+private theorem OffWord.basic {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty} : OffWord (resolveWithKeys (keyAccesses kw c.body st) c st p) := by
   have sym (i : Sym) : OffWord (symRead (Ty := Ty) c.body i) := by
     unfold symRead
     split
@@ -70,7 +70,7 @@ theorem OffWord.resolve {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty} : OffWord 
     split
     · exact .cons rfl (.map fun _ => rfl)
     · exact .nil
-  unfold resolveAccesses resolveWithKeys
+  unfold resolveWithKeys
   generalize writtenSteps c p = w
   obtain ⟨d, written⟩ := w
   dsimp only
@@ -95,8 +95,11 @@ theorem OffWord.value {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty} : OffWord (v
   rfl
 
 theorem OffWord.inputs {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty} : OffWord (resolveInputs kw c st p) :=
-  resolveInputs_all (fun s => s.isWord = false) (fun _ => OffWord.resolve)
+  resolveInputs_all (fun s => s.isWord = false) (fun _ => OffWord.basic)
     (fun _ => OffWord.value) (fun _ _ _ => rfl)
+
+theorem OffWord.resolve {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty} :
+    OffWord (resolveAccesses kw c st p) := OffWord.inputs
 
 theorem OffWord.leaf {c : Ctx Ty} {st : AState Ty} (l : Leaf Ty) : OffWord (leafAccesses kw c st l) := by
   cases l with
