@@ -1853,10 +1853,18 @@ fast_room() {
     if [ -n "$7" ]; then want="asked $7 30 12 6 3"; fi
     [ "$(grep '^asked ' "$runner/log" || true)" = "$want" ] || fail "$1: expected '$want': $(cat "$runner/log")"
 }
-fast_room 'a large build with room for twelve' 0 12 '' room=true '[0,1,2,3]' 96
+# More modules than twelve machines compile at once.
+for extra in {01..60}; do
+    echo 'def x := 1' > "proof/Extra$extra.lean"
+    echo "import Extra$extra" >> proof/Whitefoot.lean
+    echo "4000000 Extra$extra.lean" >> proof/whitefoot-times
+done
+fast_room 'a large build with room for twelve' 0 12 '' room=true '[0,1,2,3,4,5,6,7,8,9,10,11]' 96
 fast_room 'a large build with room for three' 0 3 '' room=true '[0,1,2]' 96
-fast_room 'a large build without room' 1 6 '' '' '[0,1,2,3]' 96
-fast_room 'nothing to divide' 0 6 "proof-lake-v2-Linux-cfg-$(git rev-parse HEAD:proof)" '' '[]' ''
+fast_room 'a large build without room' 1 12 '' '' '[0,1,2,3,4,5,6,7,8,9,10,11]' 96
+rm proof/Extra??.lean
+git checkout -q -- proof/Whitefoot.lean
+fast_room 'nothing to divide' 0 12 "proof-lake-v2-Linux-cfg-$(git rev-parse HEAD:proof)" '' '[]' ''
 git reset -q --hard "$before_kinds"
 rm -r .github proof/whitefoot-times
 }
