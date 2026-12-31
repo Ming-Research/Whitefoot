@@ -462,6 +462,7 @@ import Fixtures.TypeAgreementTesting
 import Fixtures.HeaderChanges
 import Fixtures.HeaderIdentities
 import Fixtures.ArrivalValues
+import Fixtures.CaptureJoins
 import Fixtures.QueryAnswers
 import Fixtures.QueryOrigins
 import Fixtures.ChangedParts
