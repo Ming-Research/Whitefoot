@@ -109,7 +109,7 @@ theorem holder_roots (S : CutRow.Standing d pre) {g : Holder Ty} (mem : g ∈ (d
     rintro e he n p guard rfl
     have goes := S.goes _ he
     simp [Ev.endsStep] at goes
-  rcases RowKeySets.boundaries_keyed S.row shared quiet pre d.store d.events S.row.finalBoundary g mem' valid w.held
+  rcases RowKeySets.boundaries_keyed S.row.toInput shared quiet pre d.store d.events S.row.finalBoundary g mem' valid w.held
       root₁ q hk with entry | ⟨k, hk, _, v, _, sel⟩
   · have out : outsideAct d.f.act q = true := (shared.2.2 q entry).1
     unfold outsideAct at out

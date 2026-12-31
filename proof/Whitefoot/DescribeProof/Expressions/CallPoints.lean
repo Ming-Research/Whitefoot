@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.EntryRows
+import Whitefoot.DescribeProof.Expressions.HeldOrigins
 import Whitefoot.DescribeProof.Expressions.OperandTrees
 import Whitefoot.DescribeProof.Expressions.CallShape
 import Whitefoot.DescribeProof.Expressions.CallCloses
@@ -248,6 +249,8 @@ structure At (R : Reader) (src : SourceProgram) (p : SourcePt) (fn : SourceFn) (
     statementRead (R.params src) (R.source src) fn p = some (s, rd.names, pi.fuel) ∧ ∀ act,
     sourceRowOf (R.params src) (R.source src) posInfo p act =
       stmtRow (fun q _ => q) (R.params src) (R.source src) posInfo ⟨fn.name, p.pos, 0, none⟩ act fn pi
+  origin : ∀ e ck, RowCall s e → e.kids = [.node "call" ck] →
+    HeldOrigin.FromRow (R.params src) (R.source src) fn p s written e
   inside : ∀ e ck, RowCall s e → e.kids = [.node "call" ck] → (p.pos, written e) ∈ typedExprs fn
   sourceKids : ∀ e, RowCall s e → ∃ m : PartMove, HeldAtoms m.held ∧ (∀ t, written t = m.written t) ∧
     ∀ k ∈ s.kids, Each RootTypes.Derived (m.written k)
@@ -287,7 +290,7 @@ theorem edge_at (reads : R.Reads src) {p : SourcePt} (caller : p.caller = none) 
       cases here
   rcases symEdges_sited stands here has with five | ⟨stage, s, rd, fuel, rowed, _, ⟨written, named, listed⟩, x, sited⟩ |
       ⟨es, i, second, stage⟩
-  · exact .inl ⟨.inl five.1, five.2⟩
+  · exact .inl ⟨.inl five.1, five.2.1⟩
   · have found : (R.source src).fn? p.fn = some f := by
       rw [edgeFn]
       exact found_fn reads hf
@@ -311,6 +314,7 @@ theorem edge_at (reads : R.Reads src) {p : SourcePt} (caller : p.caller = none) 
           exact ⟨_, rfl, rfl⟩
         exact ⟨pi, pos, by rw [edgeFn, st]; exact stage⟩), rowed_side (stmt_derived reads hf stands) rowed,
       row_at caller found edgeFn stands stage rowed named,
+      fun _ _ at_ call => HeldOrigin.call stands rowed named at_ call,
       fun e ck at_ call => call_inside reads hf stands stage rowed named at_ call,
       (fun _ at_ => by
         obtain ⟨m, atoms, back, _, kids⟩ := rowed_back reads hf stands stage rowed named at_
@@ -339,7 +343,7 @@ theorem call_at (reads : R.Reads src) {p : SourcePt} (caller : p.caller = none) 
     · exact .inr (.inl ⟨f, hf, e, stage, acts, c, called, given⟩)
   · rw [called] at callEq
     obtain ⟨c', called', infoEq⟩ := Option.map_eq_some_iff.1 callEq
-    rcases sited.1 c' called' with five | ⟨_, dc, ⟨y, aty, made⟩, read⟩
+    rcases sited.1 c' called' with ⟨five, _⟩ | ⟨_, dc, ⟨y, aty, made⟩, read⟩
     · cases five
     · have infoEq : c'.info = info := infoEq.trans given.symm
       rw [actsEq some_, infoEq, ← acts] at read

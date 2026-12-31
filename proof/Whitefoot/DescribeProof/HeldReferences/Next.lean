@@ -85,37 +85,48 @@ theorem cover_kept {S T : State σ} (wS : S.WellFormed = true) (wT : T.WellForme
 /-- What is held in the state `S` at the arrival `a` is so in the state `T`, grown from it,
 at the arrival `b`, for each reference that holds a value of which `P` says that it is
 spared. -/
-structure Carried (σ : StateSetting) (S : State σ) (u : SValuation) (a : ArrivalAt σ) (A : Place → σ.Ty → Prop)
-    (T : State σ) (w : SValuation) (b : ArrivalAt σ) (B : Place → σ.Ty → Prop) (P : Held → Prop) : Prop where
+structure CarriedWith (σ : StateSetting) (S : State σ) (u : SValuation) (a : ArrivalAt σ) (A : Place → σ.Ty → Prop)
+    (T : State σ) (w : SValuation) (b : ArrivalAt σ) (B : Place → σ.Ty → Prop) (P : Held → Prop)
+    (before after : String → Prop) : Prop where
   wf : T.WellFormed = true
   sub : ∀ n ∈ S.nodes, n ∈ T.nodes
   keeps : KeepsInputs S u w
   entry : b.entry = a.entry
   tracked : ∀ x, S.has x = true → (∀ h, contentIn (evalAll σ u S) x = some h → P h) →
-    Tracked σ S u a.store A x → Tracked σ T w b.store B x
+    before x → after x
   placed : ∀ h, P h → (∀ y ∈ heldPlaces h, y ∈ coverPlaces σ S u a) → ∀ (ty : σ.Ty), ∀ y ∈ h.typedPlaces ty,
     Placed σ a.store A y → Placed σ b.store B y ∧ (Wordlike σ b.store B y.1 → Wordlike σ a.store A y.1)
 
+abbrev Carried (σ : StateSetting) (S : State σ) (u : SValuation) (a : ArrivalAt σ) (A : Place → σ.Ty → Prop)
+    (T : State σ) (w : SValuation) (b : ArrivalAt σ) (B : Place → σ.Ty → Prop) (P : Held → Prop) :=
+  CarriedWith σ S u a A T w b B P (Tracked σ S u a.store A) (Tracked σ T w b.store B)
+
 /-- A root of the later state with a version of its own there: an older root, or one placed
-in a store root to itself. -/
-structure Renewed (σ : StateSetting) (S T : State σ) (w : SValuation) (a b : ArrivalAt σ) (B : Place → σ.Ty → Prop)
-    (r ver : String) : Prop where
+apart from all the old formal referents. -/
+structure RenewedWith (σ : StateSetting) (S T : State σ) (w : SValuation) (a b : ArrivalAt σ) (B : Place → σ.Ty → Prop)
+    (after : String → Prop) (r ver : String) : Prop where
   root : T.formal? r = none → ∀ p ty, b.place r = some p → T.tyOf ver = some ty → p.path = [] ∧ B p ty
   tracked : T.formal? r = none → ∀ p, b.place r = some p → σ.refValid b.history p.root = true →
-    Tracked σ T w b.store B ver
+    after ver
   refers : ∀ t, T.tyOf ver = some t → (σ.referent t).isSome = true → T.placesKnown ver = true →
     ∀ x, contentIn (evalAll σ w T) ver ≠ some (.owned x)
   clean : ∀ t, (T.formal? r).isSome = true ∨ (referentBinding r).isSome = true → T.tyOf ver = some t → (σ.referent t).isSome = true →
     T.placesKnown ver = false
   plain : ∀ n old y, T.node? ver = some n → n.kind ≠ .ver (.write old [] (.value y))
   older : (∃ old, (r, old) ∈ S.roots ∧ S.tyOf old = T.tyOf ver ∧ b.place r = a.place r ∧ T.formal? r = S.formal? r) ∨
-    (T.formal? r = none ∧ ∀ p, b.place r = some p → ∀ r' old p', (r', old) ∈ S.roots → a.place r' = some p' →
+    (T.formal? r = none ∧ ∀ p, b.place r = some p → ∀ r' old p', (r', old) ∈ S.roots → (S.formal? r').isSome = true → a.place r' = some p' →
       p.root ≠ p'.root)
   filled : Present σ T w ver
 
-theorem alive_next {S T : State σ} (wS : S.WellFormed = true) {u w : SValuation} {a b : ArrivalAt σ}
-    (cover : CoversUnder σ S a u) {A B : Place → σ.Ty → Prop} (al : Alive σ S u a A) {P : Held → Prop}
-    (c : Carried σ S u a A T w b B P) (aligned : Aligned σ b.store B)
+abbrev Renewed (σ : StateSetting) (S T : State σ) (w : SValuation) (a b : ArrivalAt σ) (B : Place → σ.Ty → Prop)
+    (r ver : String) :=
+  RenewedWith σ S T w a b B (Tracked σ T w b.store B) r ver
+
+theorem aliveWith_next {S T : State σ} (wS : S.WellFormed = true) {u w : SValuation} {a b : ArrivalAt σ}
+    (cover : CoversUnder σ S a u) {A B : Place → σ.Ty → Prop} {before after : String → Prop}
+    (empty : ∀ ver, Inactive T w ver → after ver)
+    (al : AliveWith σ S u a A before) {P : Held → Prop}
+    (c : CarriedWith σ S u a A T w b B P before after) (aligned : Aligned σ b.store B)
     (inside : ∀ x tx, B x tx → ∃ y ∈ coverPlaces σ T w b, y.covers x = true)
     (formals : ∀ r d, T.formal? r = some d → S.formal? r = some d)
     (param : ∀ r old d, (r, old) ∈ S.roots → T.formal? r = some d → T.rootVer d.parameter = some (entryVerName d.parameter) →
@@ -124,8 +135,8 @@ theorem alive_next {S T : State σ} (wS : S.WellFormed = true) {u w : SValuation
       a.store.get? p = some h → h.targets.isSome = true → σ.refValid b.history p.root = true →
       σ.refValid a.history p.root = true ∧ P h)
     (roots : ∀ r ver, (r, ver) ∈ T.roots → ((r, ver) ∈ S.roots ∧ b.place r = a.place r ∧ T.formal? r = S.formal? r ∧
-        ∀ p ty, S.formal? r = none → a.place r = some p → p.path = [] → A p ty → B p ty) ∨ Renewed σ S T w a b B r ver) :
-    Alive σ T w b B := by
+        ∀ p ty, S.formal? r = none → a.place r = some p → p.path = [] → A p ty → B p ty) ∨ RenewedWith σ S T w a b B after r ver) :
+    AliveWith σ T w b B after := by
   have hasS : ∀ {r ver}, (r, ver) ∈ S.roots → S.has ver = true := fun mem => has_of_isVer (wf_rootVer wS _ mem)
   have typeS : ∀ {r ver}, (r, ver) ∈ S.roots → T.tyOf ver = S.tyOf ver := fun mem =>
     tyOf_cases wS c.wf c.sub (.inl (hasS mem))
@@ -141,7 +152,7 @@ theorem alive_next {S T : State σ} (wS : S.WellFormed = true) {u w : SValuation
     · exact new.clean t formal typed ref
   have older : ∀ r ver, (r, ver) ∈ T.roots → (∃ old, (r, old) ∈ S.roots ∧ S.tyOf old = T.tyOf ver ∧
       b.place r = a.place r ∧ T.formal? r = S.formal? r) ∨ (T.formal? r = none ∧ ∀ p, b.place r = some p →
-        ∀ r' old p', (r', old) ∈ S.roots → a.place r' = some p' → p.root ≠ p'.root) := by
+        ∀ r' old p', (r', old) ∈ S.roots → (S.formal? r').isSome = true → a.place r' = some p' → p.root ≠ p'.root) := by
     intro r ver mem
     rcases roots r ver mem with ⟨old, place, same, _⟩ | new
     · exact .inl ⟨ver, old, (typeS old).symm, place, same⟩
@@ -192,6 +203,7 @@ theorem alive_next {S T : State σ} (wS : S.WellFormed = true) {u w : SValuation
   · intro r ver p mem at_ still
     cases formal : T.formal? r with
     | some d =>
+      apply empty
       intro h t ty _ typed ref known
       rw [clean r ver t mem (.inl (by rw [formal]; rfl)) typed (by rw [ref]; rfl)] at known
       cases known
@@ -199,7 +211,11 @@ theorem alive_next {S T : State σ} (wS : S.WellFormed = true) {u w : SValuation
       rcases roots r ver mem with ⟨old, place, same, _⟩ | new
       · have formalS := same.symm.trans formal
         rw [place] at at_
-        intro h t ty content typed ref known
+        by_cases exists_ : ∃ h t ty, contentIn (evalAll σ w T) ver = some h ∧ T.tyOf ver = some t ∧
+            σ.referent t = some ty ∧ T.placesKnown ver = true
+        case neg =>
+          exact empty ver fun h t ty hv ht hr hk => (exists_ ⟨h, t, ty, hv, ht, hr, hk⟩).elim
+        obtain ⟨h, t, ty, content, typed, ref, known⟩ := exists_
         have contentS := (content_kept wS c.wf c.sub c.keeps (hasS old)).symm.trans content
         have refers : h.targets.isSome = true := by
           cases h with
@@ -210,7 +226,7 @@ theorem alive_next {S T : State σ} (wS : S.WellFormed = true) {u w : SValuation
           | range _ _ _ => rfl
         obtain ⟨was, spared⟩ := valid r ver p h old mem formalS at_
           ((ordinary_held cover old formalS at_).1.trans contentS) refers still
-        refine c.tracked ver (hasS old) (fun h' eq => ?_) (al.held r ver p old at_ was) h t ty content typed ref known
+        refine c.tracked ver (hasS old) (fun h' eq => ?_) (al.held r ver p old at_ was)
         rw [← Option.some.inj (contentS.symm.trans eq)]
         exact spared
       · exact new.tracked formal p at_ still
@@ -245,11 +261,28 @@ theorem alive_next {S T : State σ} (wS : S.WellFormed = true) {u w : SValuation
     rcases older r ver mem with ⟨old, m, e, place, same⟩ | ⟨_, off⟩
     · exact al.apart r old t r' old' p p' m (same.symm.trans formal) (e.trans typed) ref m'
         (by rw [← same']; exact formal') (place.symm.trans at_) at'
-    · exact off p at_ r' old' p' m' at'
+    · exact off p at_ r' old' p' m' (by rw [← same']; exact formal') at'
   · intro r ver mem
     rcases roots r ver mem with ⟨old, _⟩ | new
     · exact present_move wS c.wf c.sub c.keeps (hasS old) (al.filled r ver old)
     · exact new.filled
+
+/-- What is alive carries over to the next arrival, where each root of the new state was
+carried or is renewed. -/
+theorem alive_next {S T : State σ} (wS : S.WellFormed = true) {u w : SValuation} {a b : ArrivalAt σ}
+    (cover : CoversUnder σ S a u) {A B : Place → σ.Ty → Prop} (al : Alive σ S u a A) {P : Held → Prop}
+    (c : Carried σ S u a A T w b B P) (aligned : Aligned σ b.store B)
+    (inside : ∀ x tx, B x tx → ∃ y ∈ coverPlaces σ T w b, y.covers x = true)
+    (formals : ∀ r d, T.formal? r = some d → S.formal? r = some d)
+    (param : ∀ r old d, (r, old) ∈ S.roots → T.formal? r = some d → T.rootVer d.parameter = some (entryVerName d.parameter) →
+      S.rootVer d.parameter = some (entryVerName d.parameter) ∧ b.place d.parameter = a.place d.parameter)
+    (valid : ∀ r ver p h, (r, ver) ∈ S.roots → (r, ver) ∈ T.roots → S.formal? r = none → a.place r = some p →
+      a.store.get? p = some h → h.targets.isSome = true → σ.refValid b.history p.root = true →
+      σ.refValid a.history p.root = true ∧ P h)
+    (roots : ∀ r ver, (r, ver) ∈ T.roots → ((r, ver) ∈ S.roots ∧ b.place r = a.place r ∧ T.formal? r = S.formal? r ∧
+        ∀ p ty, S.formal? r = none → a.place r = some p → p.path = [] → A p ty → B p ty) ∨ Renewed σ S T w a b B r ver) :
+    Alive σ T w b B := by
+  exact aliveWith_next wS cover (fun _ => Inactive.tracked) al c aligned inside formals param valid roots
 
 /-- A state with the same roots at the same arrival, under a valuation that keeps what the
 older one held. -/
@@ -266,12 +299,18 @@ theorem carried_same {S T : State σ} (wS : S.WellFormed = true) (wT : T.WellFor
   · rw [tyOf_cases wS wT sub (.inl (has_of_isVer (wf_rootVer wS _ (mem_of_lookup _ hk))))]
     exact hb
 
-theorem alive_same {S T : State σ} (wS : S.WellFormed = true) (wT : T.WellFormed = true)
+theorem aliveWith_same {S T : State σ} (wS : S.WellFormed = true) (wT : T.WellFormed = true)
     (sub : ∀ n ∈ S.nodes, n ∈ T.nodes) (roots : T.roots = S.roots) (formals : ∀ r, T.formal? r = S.formal? r)
     {u w : SValuation} (keeps : KeepsInputs S u w) (took : w.took = u.took) (place : w.place = u.place)
-    {a : ArrivalAt σ} (cover : CoversUnder σ S a u) {A : Place → σ.Ty → Prop} (al : Alive σ S u a A) :
-    Alive σ T w a A := by
-  refine alive_next wS cover al (carried_same wS wT sub roots formals keeps took place a A) al.aligned ?_ ?_ ?_ ?_ ?_
+    {a : ArrivalAt σ} (cover : CoversUnder σ S a u) {A : Place → σ.Ty → Prop} {before after : String → Prop}
+    (al : AliveWith σ S u a A before)
+    (empty : ∀ ver, Inactive T w ver → after ver)
+    (move : ∀ x, S.has x = true → before x → after x) :
+    AliveWith σ T w a A after := by
+  have old := carried_same wS wT sub roots formals keeps took place a A
+  have carried : CarriedWith σ S u a A T w a A (fun _ => True) before after :=
+    ⟨wT, sub, keeps, rfl, fun x has _ => move x has, old.placed⟩
+  refine aliveWith_next wS cover empty al carried al.aligned ?_ ?_ ?_ ?_ ?_
   · intro x tx one
     obtain ⟨y, mem, over⟩ := al.inside x tx one
     refine ⟨y, cover_kept wS wT sub keeps (fun r ver root => .inr ⟨⟨ver, ?_⟩, formals r, rfl⟩) mem, over⟩
@@ -289,6 +328,14 @@ theorem alive_same {S T : State σ} (wS : S.WellFormed = true) (wT : T.WellForme
   · intro r ver mem
     rw [roots] at mem
     exact .inl ⟨mem, rfl, formals r, fun _ _ _ _ _ one => one⟩
+
+theorem alive_same {S T : State σ} (wS : S.WellFormed = true) (wT : T.WellFormed = true)
+    (sub : ∀ n ∈ S.nodes, n ∈ T.nodes) (roots : T.roots = S.roots) (formals : ∀ r, T.formal? r = S.formal? r)
+    {u w : SValuation} (keeps : KeepsInputs S u w) (took : w.took = u.took) (place : w.place = u.place)
+    {a : ArrivalAt σ} (cover : CoversUnder σ S a u) {A : Place → σ.Ty → Prop} (al : Alive σ S u a A) :
+    Alive σ T w a A := by
+  exact aliveWith_same wS wT sub roots formals keeps took place cover al (fun _ => Inactive.tracked)
+    (fun x has => (carried_same wS wT sub roots formals keeps took place a A).tracked x has (fun _ _ => trivial))
 
 end HeldReferences
 end DescribeProof

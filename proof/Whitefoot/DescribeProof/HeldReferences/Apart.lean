@@ -89,7 +89,8 @@ theorem settled_off {r : Root} {s t : Store} (agree : AgreeOff r s t) {st : Stat
   have placed : ∀ x : Place × σ.Ty, x.1.root ≠ r → Placed σ s A x → Placed σ t B x := by
     rintro x ne (one | one)
     · exact .inl ((same _ _ ne).2 one)
-    · exact .inr (wordlike_off agree (fun y ty ne => (same y ty ne).1) ne one)
+    · exact .inr (one.map fun z over => wordlike_off agree (fun y ty ne => (same y ty ne).1)
+        fun e => ne ((covers_iff.1 over).1.trans e))
   have above : ∀ y : Place, (∃ x ∈ anchors h, y.covers x = true) → y.root ≠ r := by
     rintro y ⟨x, mem, over⟩ e
     exact off x (.inl mem) ((covers_iff.1 over).1.trans e)
@@ -159,6 +160,34 @@ theorem number_covers {s : Store} {projected empty : Bool} {parent h : Held} {ty
     (at_ : numberAt σ s projected empty parent ty h q m = true) : m.covers q = true :=
   (Bool.and_eq_true_iff.1 at_).1
 
+theorem parent_roots {st : State σ} {v : SValuation} {a : ArrivalAt σ} (cover : CoversUnder σ st a v)
+    {r ver : String} {p : Place} {parent : Held} (hr : st.rootVer r = some ver)
+    (placeEq : a.place r = some p) (hb : parentIn (evalAll σ v st) (st.projectionOf r) p = some parent) :
+    ∀ y ∈ heldPlaces parent, y.root = p.root := by
+  unfold parentIn at hb
+  cases proj : st.projectionOf r with
+  | none =>
+    rw [proj] at hb
+    obtain rfl := Option.some.inj hb
+    intro y mem
+    rw [List.mem_singleton.1 mem]
+  | some c =>
+    rw [proj] at hb
+    unfold State.projectionOf at proj
+    cases formal : st.formal? r with
+    | none => simp [formal] at proj
+    | some d =>
+      rw [formal] at proj
+      obtain ⟨_, same, eq⟩ := Option.bind_eq_some_iff.1 proj
+      obtain rfl := Option.some.inj same
+      obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.1 eq
+      obtain rfl := Option.some.inj eq
+      obtain ⟨p', h', ty, place, content, _, typed⟩ := formal_captured cover (mem_of_lookup _ hr) formal
+      obtain rfl := Option.some.inj (placeEq.symm.trans place)
+      dsimp only at hb
+      obtain rfl := Option.some.inj (content.symm.trans hb)
+      exact Others.captured_roots typed
+
 /-- Each place a reference refers to or is taken from lies in the store root its target's
 root is placed in. -/
 theorem target_root {st : State σ} {v : SValuation} {a : ArrivalAt σ} (cover : CoversUnder σ st a v) {s : Store}
@@ -183,30 +212,7 @@ theorem target_root {st : State σ} {v : SValuation} {a : ArrivalAt σ} (cover :
   | some parent =>
   have placeEq : a.place tg.root = some p := by rw [← cover.2.1]; exact hp
   refine ⟨p, ver, placeEq, rfl, ?_⟩
-  have parents : ∀ y ∈ heldPlaces parent, y.root = p.root := by
-    unfold parentIn at hb
-    cases proj : st.projectionOf tg.root with
-    | none =>
-      rw [proj] at hb
-      obtain rfl := Option.some.inj hb
-      intro y mem
-      rw [List.mem_singleton.1 mem]
-    | some c =>
-      rw [proj] at hb
-      unfold State.projectionOf at proj
-      cases formal : st.formal? tg.root with
-      | none => simp [formal] at proj
-      | some d =>
-        rw [formal] at proj
-        obtain ⟨_, same, eq⟩ := Option.bind_eq_some_iff.1 proj
-        obtain rfl := Option.some.inj same
-        obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.1 eq
-        obtain rfl := Option.some.inj eq
-        obtain ⟨p', h', ty, place, content, _, typed⟩ := formal_captured cover (mem_of_lookup _ hr) formal
-        obtain rfl := Option.some.inj (placeEq.symm.trans place)
-        dsimp only at hb
-        obtain rfl := Option.some.inj (content.symm.trans hb)
-        exact Others.captured_roots typed
+  have parents := parent_roots cover hr placeEq hb
   have known : ∀ (f : Place → Bool) (x : Place), (∀ q0, f q0 = true → q0.covers x = true) →
       (if tg.path.isEmpty then some p
         else selectedPlace σ s (contentIndex (evalAll σ v st)) baseTy parent tg.path).any f = true → x.root = p.root := by

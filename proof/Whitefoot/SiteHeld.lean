@@ -67,9 +67,12 @@ def atLaunch (src : Source) (f : SourceFn) (code : SrcCode (siteStateSetting src
 
 /-- Check the bindings in the consuming state too. A saved association
 alone cannot show that this state's frame has the values of a fact. -/
-def present {σ : StateSetting} (st : State σ) (h : LaunchRange) : Bool :=
-  h.fact.plain && st.facts.any (·.same h.fact) && h.fact.stated.names.all fun x =>
+def factPresent {σ : StateSetting} (st : State σ) (g : Fact) : Bool :=
+  g.plain && st.facts.any (·.same g) && g.stated.names.all fun x =>
     st.isVal x && (((st.names.lookup (heldName x)).bind st.rootVer).bind st.valueOf == some x)
+
+def present {σ : StateSetting} (st : State σ) (h : LaunchRange) : Bool :=
+  factPresent st h.fact
 
 /-- The path of a written selection, carrying its subscript terms in
 source order. One fresh index suffices since a type range already has
@@ -137,10 +140,13 @@ def indices {σ : StateSetting} (st : State σ) (h : LaunchRange) (v : Term) : O
 the entering state and the states for the pairs of accesses. -/
 def saved : ReadMap := { name := fun x => some (heldName x) }
 
-def savedRange (σ : StateSetting) (h : LaunchRange) : Option RangeClause :=
-  match h.fact.stated.checkedValues σ saved with
+def savedFact (σ : StateSetting) (g : Fact) : Option RangeClause :=
+  match g.stated.checkedValues σ saved with
   | some (.range actual) => some actual
   | _ => none
+
+def savedRange (σ : StateSetting) (h : LaunchRange) : Option RangeClause :=
+  savedFact σ h.fact
 
 /-- The guard is about the written declaration. Its rank in the
 unfiltered declaration was fixed when the candidate was captured. -/

@@ -41,7 +41,8 @@ theorem resolution_holder (d : RowPart C P Ty) (headers : d.R.HeadersMatchTheirS
   obtain ⟨I⟩ := inside_at d headers named states (partBoundariesHold C P Ty d named) split (by omega)
   have cases_ : Handles d.widths d.context (d.after []) (.atomicBegin n p guard) left sa
       (h.targets = none ∨ FirstEvent.Valid (d.after []).holders x) :=
-    { writes := by
+    { words := fun _ _ _ same => by cases same
+      writes := by
         rintro ⟨write, _⟩
         exact absurd ((matched_kind T.matched).1.trans write) read.kind
       operands := by
@@ -57,10 +58,7 @@ theorem resolution_holder (d : RowPart C P Ty) (headers : d.R.HeadersMatchTheirS
           (U.nested (bare_inner U.operands named))).imp_right And.left
       takes := by
         rintro q kind mark _ ready parts named reads rfl
-        exact .inl ((bare_usable I eq count reads ready parts named).reads_owned read (by rw [eq]; simp) T (by simp))
-      words := by
-        rintro _ _ _ made
-        cases made }
+        exact .inl ((bare_usable I eq count reads ready parts named).reads_owned read (by rw [eq]; simp) T (by simp)) }
   exact binding_event I.judged (fun _ _ h => by cases h) (fun _ _ _ _ h => by cases h) (fun _ _ h => by cases h)
     (fun _ _ h => by cases h) eq cases_
 

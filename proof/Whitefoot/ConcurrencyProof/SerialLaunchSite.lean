@@ -269,7 +269,7 @@ end
 
 section
 variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q}
-  {den : Denotes Q} {T : Place → Owned → Prop} {b : MemberSite P} {m : Machine P}
+  {den : Denotes Q} {T : CellDomain} {b : MemberSite P} {m : Machine P}
   {fs : List (Frame P)} {evs : List RowEvent} {parts : List CellPart} {s : Store}
 
 /-- The parts a site just launched is compared at, among those a join may
@@ -419,13 +419,13 @@ theorem Began.strandOf (w : Began c env b fs evs) {st : Strand P} (mem : st ∈ 
 
 /-- Each part a join may combine as the launch needs it: the starter may write
 it, and what it holds is what a member's copy may start from. -/
-private def CellHeld (T : Place → Owned → Prop) (b : MemberSite P) (cl : CellPart) : Prop :=
+private def CellHeld (T : CellDomain) (b : MemberSite P) (cl : CellPart) : Prop :=
   ({ kind := .write, place := b.starter.reached cl.cell } : Access).defined b.store
       b.starter.writes = true ∧
     (∀ e f, cl.family = .op e f → ∃ v, b.store.get? (b.starter.reached cl.cell) = some (.owned v)) ∧
-    cl.family.Starts (T cl.cell) (b.store.get? (b.starter.reached cl.cell)) ∧
+    cl.family.Starts (T cl) (b.store.get? (b.starter.reached cl.cell)) ∧
     (b.store.get? (b.starter.reached cl.cell) = none ∨
-      ∃ v, b.store.get? (b.starter.reached cl.cell) = some (.owned v) ∧ T cl.cell v)
+      ∃ v, b.store.get? (b.starter.reached cl.cell) = some (.owned v) ∧ T cl v)
 
 private theorem cellHeld (facts : MemberFacts c env J V den T b.start) (w : Began c env b fs evs)
     {cl : CellPart} (mem : b.Uses c env cl) : CellHeld T b cl := by
@@ -517,9 +517,9 @@ private theorem firstBorn {z : Strand P} {later : List (Strand P)} (h : strands 
 /-- What the parts hold after the launch is what a member may start from. -/
 private theorem startValues (facts : MemberFacts c env J V den T b.start) (w : Began c env b fs evs)
     {cl : CellPart} (mem : b.Uses c env cl) :
-    cl.family.Starts (T cl.cell) (b.start.store.get? (b.starter.reached cl.cell)) ∧
+    cl.family.Starts (T cl) (b.start.store.get? (b.starter.reached cl.cell)) ∧
       (b.start.store.get? (b.starter.reached cl.cell) = none ∨
-        ∃ v, b.start.store.get? (b.starter.reached cl.cell) = some (.owned v) ∧ T cl.cell v) := by
+        ∃ v, b.start.store.get? (b.starter.reached cl.cell) = some (.owned v) ∧ T cl v) := by
   obtain ⟨ok, _, legal⟩ := cellHeld facts w mem
   rw [keptGet w (FrameStep.defined_root ok)]
   exact legal

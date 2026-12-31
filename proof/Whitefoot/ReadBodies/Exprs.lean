@@ -312,6 +312,13 @@ def stepsOf (at_ : At Ty) : Nat → Tree → Nat → RPlace Ty → List Tree →
           let (k, _) ← need (at_.types.atom at_.pos (at_.source a)) (.untyped "a key")
           let q ← match ← atomOf at_ fuel a with
             | .ref q => pure q
+            -- OP-4 takes a KeySet place. For keys^ the atom reads a value,
+            -- but the selecting place is still named by the reference keys.
+            | .val (.use q .bare) =>
+              match q.root, q.steps with
+              | .binding _, [.deref] =>
+                if at_.inp.tc.keySet k then pure q else throw .key
+              | _, _ => throw .key
             | .val _ => throw .key
           if at_.inp.tc.keySet k then
             let i ← capture at_ a none

@@ -73,11 +73,9 @@ def graphFiles (src : SourceProgram) (u : Modules.BoundUnit) : List FileId :=
   let std := if (u.modules.any (·.pkg == src.stdRoot)) && !walked.contains src.stdRoot then [src.stdRoot] else []
   (walked ++ std).map (·, graphName)
 
-/-- Every form of the bound unit that `readProgram` does not hold. A program
-with one gets no verdict: the list must be empty for an acceptance, and an
-entry is no rejection. Where no unit forms there is nothing to accept. A
-record of no selected module, one of the standard library for example,
-contributes nothing. -/
+/-- Every form of the bound unit that `readProgram` does not hold. Acceptance
+requires a bound unit and an empty list. `rejectedProgram` selects the forms
+the specification rejects. Only records of selected modules contribute. -/
 def unreadProgram (src : SourceProgram) : List Unread :=
   let p := readProgram src
   match Modules.boundUnit p with
@@ -87,5 +85,11 @@ def unreadProgram (src : SourceProgram) : List Unread :=
       if belongs src (frameOf src) f then unreadFile src .source f fun t => t.kids.flatMap (unreadIn f)
       else [{ site := ⟨f, 0, 0⟩, form := .missingRecord }]
   | _ => []
+
+/-- The rejections among what the readers met, each with its rule. A verdict
+composed from the records rejects a program with one, whatever else is
+unread. -/
+def rejectedProgram (src : SourceProgram) : List (String × Modules.Site) :=
+  (unreadProgram src).filterMap fun u => u.form.rule?.map (·, u.site)
 
 end Kernel.ReadRecords

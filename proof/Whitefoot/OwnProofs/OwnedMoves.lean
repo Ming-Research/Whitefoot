@@ -124,7 +124,7 @@ theorem moved_own (d : RowDone C P Ty) {a : Access} (mem : a ∈ RowEvent.access
   rw [at_] at typed
   apply Classical.byContradiction
   intro none_
-  exact typed (RowEditAccess.rootTy_none d.toRowContext x.before fun t decl => none_ ⟨t, decl⟩)
+  exact typed (RowEditAccess.rootTy_none d.toRowContext.toInput x.before fun t decl => none_ ⟨t, decl⟩)
 
 end OwnedMoves
 end Kernel
