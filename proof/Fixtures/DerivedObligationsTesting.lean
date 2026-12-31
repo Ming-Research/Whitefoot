@@ -270,6 +270,20 @@ def over (z : Int) : Stated := .rel (.bare (.row "/defined" ["u64"] (.cons (lit 
 #guard derived (base []) (over 2)
 #guard !derived (base []) (over 0)
 
+/-- `x /defined y` in a requirement, `y` a value the state's facts fix: a
+disjunction with it is what is left of it there, and the query asked by itself
+is decided, whichever fact comes first. -/
+def query : Rel := .bare (.row "/defined" ["u64"] (.cons (n "x") (.cons (n "y") .nil)))
+def implied : Stated := .rel (.truth2 .bor (.truth1 .bnot query) (.cmp .le (n "x") (lit 4)))
+#guard derived (base [.rel (eq (n "y") (lit 2)), implied]) (.rel (le (n "x") (lit 4)))
+#guard derived (base [implied, .rel (eq (n "y") (lit 2))]) (.rel (le (n "x") (lit 4)))
+#guard !derived (base [.rel (eq (n "y") (lit 0)), implied]) (.rel (le (n "x") (lit 4)))
+#guard !derived (base [implied]) (.rel (le (n "x") (lit 4)))
+#guard derived (base [.rel (eq (n "y") (lit 2))]) (.rel query)
+#guard derived (base [.rel (eq (n "y") (lit 0))]) (.rel (.truth1 .bnot query))
+#guard !derived (base [.rel (eq (n "y") (lit 0))]) (.rel query)
+#guard !derived (base []) (.rel query)
+
 /-- `let b = if m < 10 { x < 5 } else { x < 9 };` with `x <= 3`. -/
 def joined : St := ite ((stateAtEntry stSetting (sig [("x", u64, false), ("m", u64, false)] [.rel (le (n "x") (lit 3))])).applyAll
     (small ++ [.read "vx" "x" [], .lit "five" (u 5) u64, .lit "nine" (u 9) u64]))

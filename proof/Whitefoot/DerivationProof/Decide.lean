@@ -1,7 +1,7 @@
 module
 
 public import Whitefoot.DerivationProof.Affine
-public import Whitefoot.DerivationProof.Names
+public import Whitefoot.DerivationProof.DomainValues
 public import Whitefoot.DerivationStatements
 
 /-!
@@ -1078,7 +1078,9 @@ theorem refuted_of_basis (hS : DerSolveExact) (hM : DerContradictionMonotone)
     (elaborate p .negated).refuted s = true := by
   obtain ⟨⟨rs, hrs⟩, hlits, hbounds⟩ := complete_grows p .negated
   obtain ⟨T, hTe⟩ : ∃ T, truthTags p.ranges = T := ⟨_, rfl⟩
-  have hst : (elaborate p .negated).st = (complete p .negated).1.name T := by
+  have hst : (elaborate p .negated).st = { (complete p .negated).1.name T with
+      bounds := (complete p .negated).1.bounds ++
+        p.domainValues (complete p .negated).1.reads (complete p .negated).1.allLits } := by
     rw [← hTe]
     rfl
   generalize hce : (elaborate p .negated).ctx s = c
@@ -1087,11 +1089,20 @@ theorem refuted_of_basis (hS : DerSolveExact) (hM : DerContradictionMonotone)
     show (elaborate p .negated).st.reads = _
     rw [hst]
     exact hrs
-  have hcb : c.bounds = (St.init p .negated).1.bounds := by
+  have hcb : ∀ l ∈ p.basisBounds, l ∈ c.bounds := by
+    intro l hl
     rw [← hce]
-    show (elaborate p .negated).st.bounds = _
-    rw [hst]
-    exact hbounds
+    show l ∈ (complete p .negated).1.bounds ++
+      p.domainValues (complete p .negated).1.reads (complete p .negated).1.allLits
+    rcases List.mem_append.1 hl with h1 | h1
+    · exact List.mem_append_left _ (by rw [hbounds]; exact h1)
+    · refine List.mem_append_right _ (domainValues_sub p _ ?_ l h1)
+      intro m hm
+      rw [← hlits] at hm
+      obtain ⟨x, hx, hm⟩ := List.mem_flatMap.1 hm
+      unfold St.allLits
+      refine List.mem_append_left _ (List.mem_append_left _ (List.mem_flatMap.2 ⟨x, ?_, hm⟩))
+      exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ hx))
   have hcs : c.strat = s := by
     rw [← hce]
     rfl
@@ -1143,17 +1154,17 @@ theorem refuted_of_basis (hS : DerSolveExact) (hM : DerContradictionMonotone)
     -- all settled literals with that way
     have hcon : ∀ ls w, (∀ l ∈ ls, l ∈ N) →
         theory s.theory (St.init p .negated).1.reads
-          ((St.init p .negated).1.bounds ++ (ls ++ w)) = true →
+          (p.basisBounds ++ (ls ++ w)) = true →
         c.clash (N ++ w) = true := by
       intro ls w hls hb'
       have h2 := hM s.theory _ rs _ [] hb'
       unfold Ctx.clash
-      rw [hcs, hcr, hcb]
+      rw [hcs, hcr]
       refine hSet _ _ _ _ _ ?_ h2
       intro l hl
       rw [List.append_nil] at hl
       rcases List.mem_append.1 hl with h3 | h3
-      · exact List.mem_append_left _ h3
+      · exact List.mem_append_left _ (hcb l h3)
       · refine List.mem_append_right _ ?_
         rcases List.mem_append.1 h3 with h4 | h4
         · exact List.mem_append_left _ (hls l h4)
@@ -1195,14 +1206,14 @@ theorem refuted_of_basis (hS : DerSolveExact) (hM : DerContradictionMonotone)
         fun m hm => hmem m (List.mem_append_right _ hm)
       have hd2 : AnyDef (Names.row T g.neg true a.2).2 := (row_keeps T g.neg true a.2).1 hd1
       have hask : ∀ w, theory s.theory (St.init p .negated).1.reads
-          ((St.init p .negated).1.bounds ++ (a.1 ++ w)) = true → c.clash (N ++ w) = true :=
+          (p.basisBounds ++ (a.1 ++ w)) = true → c.clash (N ++ w) = true :=
         fun w hw => hcon a.1 w hknown hw
       dsimp only at hdef hgain
       clear hmem
       generalize Names.row T g.neg true a.2 = r at hb hm1 hdef hgain hd2
       have hkeep := (absorb_keeps T false r).2
       have hdead : ∀ k m, dead (fun w => theory s.theory (St.init p .negated).1.reads
-          ((St.init p .negated).1.bounds ++ (a.1 ++ w))) r.2.defs k m = true →
+          (p.basisBounds ++ (a.1 ++ w))) r.2.defs k m = true →
           ∀ w ∈ sides m, c.clash (N ++ w) = true :=
         dead_sides hS hSet hN (fun d hd => hdef d (hkeep d hd)) (fun d hd => hgain d (hkeep d hd)) hask
       obtain ⟨⟨k, ms⟩, n2⟩ := r

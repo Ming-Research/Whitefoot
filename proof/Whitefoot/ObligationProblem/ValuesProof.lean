@@ -399,6 +399,14 @@ theorem Base.model (B : Base E v entry now hist) {J : Interp}
             held.filterMap fun s => (heldTr E s).toOption).map (originSchema E.defs)))
           (E.facts (E.ranges (E.typeLits facts asked more)) facts more) i k).toOption).join) from hj)
     exact B.join_holds hJ (B.problem_facts hJ hfacts hmore) (List.mk_mem_zipIdx_iff_getElem?.1 hm) (ok_of_join h1)
+  domains := by
+    intro k zs b h
+    obtain ⟨d, hd, rfl⟩ := Option.map_eq_some_iff.1
+      (show E.doms[k]?.map (fun d => d.holds zs) = some b from h)
+    rw [hJ.dom]
+    show E.domHolds k zs = d.holds zs
+    unfold Env.domHolds
+    rw [hd]
 
 /-! ## The goal -/
 

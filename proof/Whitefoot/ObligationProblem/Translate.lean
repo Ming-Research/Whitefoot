@@ -2493,7 +2493,8 @@ def Env.problem (E : Env σ) (facts : List Fact) (held : List Stated) (asked : S
     vers := ds,
     truths := ns.flatMap fun n => orNone (truthTr E n),
     joins := E.keys.zipIdx.filterMap fun (k, i) => ((joinTr E named fs i k).toOption).join,
-    goal := originGoal ds goal, next := localBase + 4096 }
+    goal := originGoal ds goal, next := localBase + 4096,
+    domains := fun k zs => E.doms[k]?.map (·.holds zs) }
 
 /-- A clause as a fact with no condition. -/
 def premise (s : Stated) : Fact := { id := "", cond := [], stated := s, source := .call }

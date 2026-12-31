@@ -1215,19 +1215,6 @@ theorem truthTags_tv {p : Problem} {I : Interp} (hM : Model p I) {a : Atom}
   show I.val a = 0 ∨ I.val a = 1
   omega
 
-/-- Steps 1 and 2 complete a problem made true, its combinations named, into
-one made true at an extended valuation. -/
-theorem elaborate_ext {p : Problem} {u : Use} {I : Interp} (hW : p.WellFormed) (hM : Model p I)
-    (hU : Use.Holds u p.goal I) : ∃ J, (elaborate p u).st.Holds J ∧ Agree p.next I J := by
-  obtain ⟨J, hG, hle, hA⟩ := complete_ext hW hM hU
-  obtain ⟨J', hA', hH⟩ := name_ext hG (T := truthTags p.ranges) (fun a ha => by
-    have h1 : a < p.next := ranges_lt hW (mem_truthTags ha)
-    refine ⟨Nat.lt_of_lt_of_le h1 hle, ?_⟩
-    show J.val a = 0 ∨ J.val a = 1
-    rw [hA.val a h1]
-    exact truthTags_tv hM ha)
-  exact ⟨J', hH, hA.trans (hA'.mono hle)⟩
-
 /-! ## Every disjunction named stays opened by its members -/
 
 /-- Every named disjunction has the definition that it holds `False` or one of
@@ -1408,17 +1395,3 @@ theorem conj_snoc (T : List Atom) (l : Lit) : ∀ (ls : List Lit) (n : Names),
   | x :: ls, n => by simp [Names.conj, conj_snoc T l ls]
 
 end Kernel.Der.NamesProof
-
-namespace Kernel
-
-open Der
-
-/-- DER-1 steps 1 and 2 lose no solution: a valuation that makes a
-well-formed problem and its obligation's use true extends, on the atoms the
-derivation introduces, to one that makes the completed problem true. -/
-theorem derElaborationSound : DerElaborationSound := by
-  intro p u I hW hM hU
-  obtain ⟨J, hH, hA⟩ := Der.NamesProof.elaborate_ext hW hM hU
-  exact ⟨J, hH, hA.val, hA.dom, hA.mem⟩
-
-end Kernel

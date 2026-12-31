@@ -468,6 +468,70 @@ def nested (bound : Affine) : Problem :=
 #guard outcome (nested 4) == some .proved
 #guard outcome (nested 5) == some (.undecided [])
 
+/-! ## A domain atom whose operands the state fixes [OP-17]
+
+The predicate 5 says that its one operand is not zero and the predicate 6 that
+the question has a truth value, which it has at every integer. Atoms: 0 the
+divisor `c`, 1 `x`, 2 the element read at 0; placeholders 10 `k` and 11 the
+element at `k`. -/
+
+def nonzero : Nat → List Int → Option Bool
+  | 5, [z] => some (z != 0)
+  | 6, [_] => some true
+  | _, _ => none
+
+/-- `c %defined` implies `x <= 4`. -/
+def implied : Lit := .bor (.dom 5 [v 0] false) (ofCmp .le (v 1) 4)
+
+def queried (facts : List Lit) (goal : Lit := ofCmp .le (v 1) 4) : Problem :=
+  { facts := facts.map ([], ·), ranges := [(0, 0, u64), (1, 0, u64)], goal := .rel goal, next := 3, domains := nonzero }
+
+-- The divisor is 2 by an equality, by two bounds, or by its type's range and
+-- an excluded end, and the order of the facts is no matter.
+#guard outcome (queried [.eq (v 0 - 2), implied]) == some .proved
+#guard outcome (queried [implied, .eq (v 0 - 2)]) == some .proved
+#guard outcome (queried [.band (.eq (v 0 - 2)) implied]) == some .proved
+#guard outcome (queried [implied, ofCmp .le (v 0) 2, ofCmp .ge (v 0) 2]) == some .proved
+#guard outcome (queried [implied, ofCmp .le (v 0) 1, .ne (v 0)]) == some .proved
+#guard outcome (queried [implied, ofCmp .le (v 0) 3, .excl (v 0) [0, 1, 3]]) == some .proved
+-- At 0 the query is false, and with nothing known of the divisor, or 0 among
+-- what is left, it is open.
+#guard outcome (queried [.eq (v 0), implied]) == some (.undecided [])
+#guard outcome (queried [implied]) == some (.undecided [])
+#guard outcome (queried [implied, ofCmp .le (v 0) 2]) == some (.undecided [])
+-- The query itself, in both polarities, which the basis decides too.
+#guard outcome (queried [.eq (v 0 - 2)] (.dom 5 [v 0] true)) == some .proved
+#guard redundant TheoryChoice.first (queried [.eq (v 0 - 2)] (.dom 5 [v 0] true))
+#guard outcome (queried [.eq (v 0)] (.dom 5 [v 0] true)) == some .refuted
+#guard outcome (queried [.eq (v 0)] (.dom 5 [v 0] false)) == some .proved
+#guard redundant TheoryChoice.first (queried [.eq (v 0)] (.dom 5 [v 0] false))
+#guard outcome (queried [] (.dom 5 [v 0] true)) == some (.undecided [])
+#guard !redundant TheoryChoice.first (queried [] (.dom 5 [v 0] true))
+-- That a query at 0 has a truth value is another atom, which holds there.
+#guard outcome (queried [.eq (v 0)] (.dom 6 [v 0] true)) == some .proved
+-- A divisor that only the obligation's negation, or only a case tried, gives a
+-- value is not fixed by the state.
+#guard outcome (queried [implied, ofCmp .ge (v 1) 5] (.ne (v 0 - 2))) == some (.undecided [])
+#guard outcome (queried [implied, .bor (.eq (v 0 - 2)) (.eq (v 0 - 3))]) == some (.undecided [])
+-- Nor is one a fact gives under a condition the state leaves open.
+#guard outcome { queried [implied] with
+  facts := [([], implied), ([.eq (v 2)], .eq (v 0 - 2))], ranges := [(2, 0, 1)] } == some (.undecided [])
+
+/-- `forall (k in 0..1): 5 %defined a[k]` implies `x <= 4`, the query among the
+fact's conclusions or its guards: its operand is the element at 0 only once the
+instance is formed. -/
+def queriedAt (guarded : Bool) (facts : List Lit) : Problem :=
+  { facts := facts.map ([], ·), ranges := [(1, 0, u64), (2, 0, u64)],
+    schemas := [{ vars := [⟨10, 0, some 1⟩], reads := [⟨11, 0, [.sub (v 10)]⟩],
+                  guards := if guarded then [.dom 5 [v 11] true] else [],
+                  concls := [(if guarded then ofCmp .le (v 1) 4
+                    else .bor (.dom 5 [v 11] false) (ofCmp .le (v 1) 4), [])] }],
+    reads := [⟨2, 0, [.sub 0]⟩], goal := .rel (ofCmp .le (v 1) 4), next := 12, domains := nonzero }
+
+#guard [true, false].all fun g => outcome (queriedAt g [.eq (v 2 - 2)]) == some .proved
+#guard [true, false].all fun g => outcome (queriedAt g [.eq (v 2)]) == some (.undecided [])
+#guard [true, false].all fun g => outcome (queriedAt g [ofCmp .le (v 2) 2]) == some (.undecided [])
+
 /-! ## Conformance cases decided by an obligation -/
 
 -- `op5-neg-redundant-literal` (reject OP-5): `if True()`. The

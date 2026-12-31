@@ -504,7 +504,8 @@ computed there over their forms alone, each a form `F <= c`, so a bound
 holds no combination, disequality or exclusion to split); the range of each
 value's type; its range facts; the reads it names; the definitions of the
 versions they are of; its computed truth values; its joins; the obligation;
-and the first atom it does not use. -/
+the first atom it does not use; and, for a domain predicate at integers, the
+truth value its row gives there [OP-17], where that is known. -/
 structure Problem where
   facts : List (List Lit × Lit)
   -- spec DER-2 930eac6552869c6c
@@ -517,6 +518,7 @@ structure Problem where
   joins : List Join := []
   goal : Goal
   next : Atom
+  domains : Nat → List Int → Option Bool := fun _ _ => none
 
 /-! ## What a problem means -/
 
@@ -670,7 +672,8 @@ def TruthDef.holds (I : Interp) (t : TruthDef) : Prop :=
 every join bound, every type range and every range fact whose condition
 holds; reads are the
 contents of their versions, versions and computed truth values are as their
-definitions say, and each join took one of its cases [STATE-1]. -/
+definitions say, each join took one of its cases [STATE-1], and a domain
+predicate has the truth values the problem knows of it. -/
 structure Model (p : Problem) (I : Interp) : Prop where
   facts : ∀ f ∈ p.facts, (∀ c ∈ f.1, Lit.holds I c) → Lit.holds I f.2
   bounds : ∀ l ∈ p.bounds, Lit.holds I l
@@ -680,6 +683,7 @@ structure Model (p : Problem) (I : Interp) : Prop where
   vers : ∀ d ∈ p.vers, VerDef.holds I d.1 p.joins d.2
   truths : ∀ t ∈ p.truths, t.holds I
   joins : ∀ j ∈ p.joins, j.holds I
+  domains : ∀ k zs b, p.domains k zs = some b → I.dom k zs = b
 
 def Read.atoms (r : Read) : List Atom := r.atom :: pathAtoms r.path
 
