@@ -47,6 +47,14 @@ local instance viaEq : DecidableEq Alias := inferInstanceAs (DecidableEq Nat)
 structure Custom (α : Type) where
   item : α
 instance custom {α : Type} : BEq (Custom α) := ⟨fun _ _ => true⟩
+local instance powForward : NatPow Int := inferInstanceAs (NatPow Int)
+local instance dvdForward : Dvd Alias := inferInstanceAs (Dvd Nat)
+local instance monadForward : Monad Option := inferInstanceAs (Monad Option)
+local instance setoidForward : Setoid (List Nat) := inferInstanceAs (Setoid (List Nat))
+instance : NatPow LastBinding := ⟨fun a _ => a⟩
+instance : Monad Custom where
+  pure a := ⟨a⟩
+  bind x f := f x.item
 class PointReading (α : Type) where
   point : α
 instance : PointReading Nat := ⟨0⟩
@@ -135,6 +143,36 @@ local instance : BEq (List String) := ⟨fun _ _ => true⟩
 local instance het : HAdd Box Nat Box := ⟨fun a _ => a⟩
 instance (priority := high) globalBad : BEq Bool := ⟨fun _ _ => false⟩
 instance (priority := low) alsoBad : BEq Bool := ⟨fun _ _ => false⟩
+-- A decision follows its relation, so the relation must be the one rejected.
+section
+local instance (priority := high) customLt : LT Nat := ⟨fun _ _ => True⟩
+def decideLt (a b : Nat) : Decidable (a < b) := .isTrue trivial
+end
+section
+local instance (priority := high) customLe : LE Nat := ⟨fun _ _ => True⟩
+def decideLe (a b : Nat) : Decidable (a ≤ b) := .isTrue trivial
+end
+section
+local instance (priority := high) customDvd : Dvd Nat := ⟨fun _ _ => True⟩
+def decideDvd (a b : Nat) : Decidable (a ∣ b) := .isTrue trivial
+end
+section
+local instance customUnit : Ord Unit := ⟨fun _ _ => .lt⟩
+local instance customPow : NatPow Int := ⟨fun _ _ => 0⟩
+local instance customSetoid : Setoid (List Nat) :=
+  ⟨fun _ _ => True, ⟨fun _ => trivial, fun _ => trivial, fun _ _ => trivial⟩⟩
+local instance customBind : Bind Option := ⟨fun _ _ => none⟩
+local instance customOrder : Std.PreorderPackage Bool where
+  le _ _ := True
+  lt _ _ := False
+  beq _ _ := true
+  lt_iff _ _ := ⟨False.elim, fun h => h.2 trivial⟩
+  beq_iff_le_and_ge _ _ := ⟨fun _ => ⟨trivial, trivial⟩, fun _ => rfl⟩
+  le_refl _ := trivial
+  le_trans _ _ _ _ _ := trivial
+  decidableLE _ _ := .isTrue trivial
+  decidableLT _ _ := .isFalse id
+end
 end Other
 EOF
 cat >> StandardAxioms.lean <<'EOF'
@@ -148,7 +186,10 @@ EOF
 reject 'Whitefoot Probe.unused' 'Whitefoot Probe.scopedInt' 'Whitefoot Probe.generic' \
     'Fixtures Other.indirect' 'Fixtures Other.Wrapped.op' 'Fixtures Other.projected' \
     'Fixtures Other.nested' 'Fixtures Other.instBEqListString_fixtures BEq on List String' \
-    'Fixtures Other.het HAdd on Nat' 'Fixtures Other.globalBad' 'Fixtures Other.alsoBad' || failed=1
+    'Fixtures Other.het HAdd on Nat' 'Fixtures Other.globalBad' 'Fixtures Other.alsoBad' \
+    'Fixtures Other.customLt LT on Nat' 'Fixtures Other.customLe LE on Nat' 'Fixtures Other.customDvd Dvd on Nat' \
+    'Fixtures Other.customUnit Ord on PUnit' 'Fixtures Other.customPow NatPow on Int' 'Fixtures Other.customSetoid Setoid on List Nat' \
+    'Fixtures Other.customBind Bind on Option' 'Fixtures Other.customOrder Std.PreorderPackage on Bool' || failed=1
 grep -F 'restored instance Other.globalBad' result || failed=1
 if grep -F 'registry not restored' result; then exit 1; fi
 echo 'axiom unsupported : False' > Whitefoot.lean

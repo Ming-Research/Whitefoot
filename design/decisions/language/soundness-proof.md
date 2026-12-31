@@ -1127,7 +1127,7 @@ The Lean chapter setting interprets each unknown element layout consistently acr
 - rejected: an agent proposed evaluating only concrete Paged values and judging generic page counts separately; the architect rejected it for the owner, because that would restrict generic construction and require a second proof of the bounds.
 
 ### decision built-in-instances-must-match-standard-implementations
-Model and fixture declarations supplying literal, operator, comparison or equality instances on built-ins must be definitionally equal to independently synthesized standard instances.
+Literal, operator, order and BEq instances on built-ins in the Lean model must unfold to independently synthesized standard ones; a Decidable value needs no check, as its type fixes it.
 - rejected: an agent proposed checking only registrations as they happen; the architect rejected it for the owner, because checking declarations covers local instances and structure projections without hooks in each module (data: `research/investigations/spec-proof/instance-types.md`).
 
 ### decision lean-key-reads-keep-source-boundaries

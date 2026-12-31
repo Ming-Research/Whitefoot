@@ -23,22 +23,32 @@ open Lean Meta Elab Command
 -- Only operand positions count. In particular, the index of OfNat and the
 -- output of HAdd do not make an operation on a project type a Nat operation.
 private def operands (cls : Name) : List Nat :=
-  if [`HAdd, `HSub, `HMul, `HDiv, `HMod, `HPow, `Pow, `SMul, `HSMul,
-      `HShiftLeft, `HShiftRight, `HAnd, `HOr, `HXor, `HAndThen, `HOrElse,
-      `HAppend, `Membership, `Insert, `Singleton, `GetElem, `GetElem?].contains cls then [0, 1]
-  else if [`OfNat, `OfScientific, `NatCast, `IntCast, `Zero, `One, `Neg, `Inv,
-      `Add, `Sub, `Mul, `Div, `Mod, `ShiftLeft, `ShiftRight, `AndOp, `OrOp,
-      `Xor, `XorOp, `Complement, `AndThen, `OrElse, `Append, `EmptyCollection,
-      `Union, `Inter, `SDiff, `HasSubset, `HasSSubset, `Min, `Max,
-      `LT, `LE, `Ord, `BEq].contains cls then [0]
+  if [``HAdd, ``HSub, ``HMul, ``HDiv, ``HMod, ``HPow, ``Pow, ``SMul, ``HSMul,
+      ``HShiftLeft, ``HShiftRight, ``HAnd, ``HOr, ``HXor, ``HAndThen, ``HOrElse,
+      ``HAppend, ``Membership, ``Insert, ``Singleton, ``GetElem, ``GetElem?].contains cls then [0, 1]
+  else if [``OfNat, ``OfScientific, ``NatCast, ``IntCast, ``Zero, ``One, ``Neg, ``Inv,
+      ``Add, ``Sub, ``Mul, ``Div, ``Mod, ``Dvd, ``NatPow, ``HomogeneousPow,
+      ``ShiftLeft, ``ShiftRight, ``AndOp, ``OrOp, ``XorOp, ``Complement,
+      ``AndThen, ``OrElse, ``Append, ``EmptyCollection, ``Union, ``Inter, ``SDiff,
+      ``HasSubset, ``HasSSubset, ``HasEquiv, ``Setoid, ``Min, ``Max,
+      ``LT, ``LE, ``Ord, ``BEq, ``Functor, ``Pure, ``Bind, ``Seq, ``SeqLeft, ``SeqRight].contains cls then [0]
   else []
 
+-- A class built from a protected one (Std.PreorderPackage, Monad) supplies it
+-- too, and the library's projection to that one is not scanned.
+private def positions (cls : Name) : MetaM (List Nat) := do
+  let own := operands cls
+  if own.isEmpty && isClass (← getEnv) cls && isStructure (← getEnv) cls then
+    if (← getAllParentStructures cls).any fun p => !(operands p).isEmpty then return [0]
+  return own
+
+-- Carriers arrive reduced, so Unit is PUnit here.
 private def builtIn (carrier : Expr) : Bool :=
   let head := carrier.getAppFn
-  head.isFVar || [`Nat, `Int, `Bool, `Char, `String, `String.Slice, `Substring,
-    `List, `Array, `ByteArray, `FloatArray, `Vector, `Option, `Prod, `Sum, `Unit,
-    `Ordering, `Fin, `BitVec, `Float, `Float32, `UInt8, `UInt16, `UInt32,
-    `UInt64, `USize, `Int8, `Int16, `Int32, `Int64, `ISize].contains
+  head.isFVar || [``Nat, ``Int, ``Bool, ``Char, ``String, ``String.Slice, ``Substring.Raw,
+    ``List, ``Array, ``ByteArray, ``FloatArray, ``Vector, ``Option, ``Prod, ``Sum, ``PUnit,
+    ``Ordering, ``Fin, ``BitVec, ``Float, ``Float32, ``UInt8, ``UInt16, ``UInt32,
+    ``UInt64, ``USize, ``Int8, ``Int16, ``Int32, ``Int64, ``ISize].contains
       (head.constName?.getD .anonymous)
 
 private structure Candidate where
@@ -48,12 +58,13 @@ private structure Candidate where
 
 -- A decision is no candidate. Any two values of Decidable p are equal by
 -- instSubsingletonDecidable, so its type leaves no room for another meaning.
+-- A replaced relation in p (LT, Dvd) is rejected where it is declared.
 private def candidate? (ty : Expr) : MetaM (Option Candidate) := do
   let t ← whnf ty
   let some cls := t.getAppFn.constName? | return none
   let mut args := t.getAppArgs
   let mut found := none
-  for i in operands cls do
+  for i in ← positions cls do
     let some operand := args[i]? | throwError "missing operand {i} of {t}"
     let carrier ← whnf operand
     args := args.set! i carrier
