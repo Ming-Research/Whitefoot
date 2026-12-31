@@ -30,15 +30,17 @@ class Run {
   constructor() { this.store = at(`run-${runs++}`); this.artifacts = []; this.tried = []; fs.mkdirSync(this.store); }
 
   // A machine's client. `upload` says what becomes of an upload: '' is stored,
-  // 'answer' is stored with no answer, and 'lost' is not stored. `download` may
-  // fail, or never end, for an artifact by its name.
-  client(upload, download) {
+  // 'answer' is stored with no answer, 'lost' is not stored, and 'stuck' never
+  // ends. `download` may fail, or never end, for an artifact by its name, and so
+  // may `list`.
+  client(upload, download, list) {
     return {
-      listArtifacts: async () => ({ artifacts: [...this.artifacts] }),
+      listArtifacts: async () => { await list(); return { artifacts: [...this.artifacts] }; },
       downloadArtifact: async (id, { path: into }) => { const { name, file, base } = this.artifacts[id]; await download(name); fs.copyFileSync(file, path.join(into, base)); return {}; },
       uploadArtifact: async (name, [file]) => {
         this.tried.push(name);
         const fate = upload(name);
+        if (fate === 'stuck') return new Promise(() => {});
         if (fate === 'lost') throw new Error('no answer');
         const kept = path.join(this.store, name);
         fs.copyFileSync(file, kept);
@@ -52,7 +54,7 @@ class Run {
   // One attempt on the machines of `speeds`, null for one that did not time the
   // sample. `starts` delays a machine, and `without` is one that never starts.
   // Gives what each machine that ran has to build by, '' for nothing.
-  async attempt(number, speeds, { upload = () => '', download = () => {}, starts = {}, without = -1, decideAfter = 20000, until = Infinity } = {}) {
+  async attempt(number, speeds, { upload = () => '', download = () => {}, list = () => {}, starts = {}, without = -1, decideAfter = 20000, until = Infinity } = {}) {
     process.env.GITHUB_RUN_ATTEMPT = String(number);
     const machines = [0, 1, 2].filter((one) => one !== without);
     const place = (one) => path.join(this.store, `${number}-${one}`);
@@ -64,7 +66,7 @@ class Run {
       fs.copyFileSync(sources, path.join(own, 'proof-sources.pl'));
       if (speeds[one] !== null) fs.writeFileSync(path.join(own, 'speed'), `${speeds[one]}\n`);
       await new Promise((done) => setTimeout(done, starts[one] ?? 0));
-      await exchange(own, this.client((name) => upload(one, name), download), { pieceEvery: 100, decideAfter, lookEvery: 50 });
+      await exchange(own, this.client((name) => upload(one, name), download, () => list(one)), { pieceEvery: 100, decideAfter, callLimit: 500, lookEvery: 50 });
     });
     const divided = () => machines.every((one) => fs.existsSync(path.join(place(one), 'plan')));
     const late = Date.now() + Math.min(until, 30000);
@@ -116,12 +118,32 @@ await Promise.all([
     const made = alike('a machine tells its speed late', await new Run().attempt(1, [2, 4, 2], { starts: { 2: 1500 }, decideAfter: 500 }));
     assert.ok(made[2] < made[0], `a speed told after the division changed it: ${made}`);
   })(),
-  ...['answer', 'lost'].map(async (fate) => {
+  ...['answer', 'lost', 'stuck'].map(async (fate) => {
     let failed = 0;
     alike(`the first upload of the division fails (${fate})`, await new Run().attempt(1, [2, 2, 4],
       { upload: (one, name) => (isPlan(name) && !failed++ ? fate : '') }));
     assert.ok(failed, 'no upload of the division failed');
   }),
+  (async () => {
+    const asked = new Set();
+    const once = (one) => (asked.has(one) ? undefined : (asked.add(one), new Promise(() => {})));
+    alike('the first listing of every machine never ends', await new Run().attempt(1, [2, 2, 4], { list: once }));
+    assert.equal(asked.size, 3);
+  })(),
+  (async () => {
+    let first = true;
+    const once = (name) => (isPlan(name) && first ? ((first = false), new Promise(() => {})) : undefined);
+    alike('a download of the division never ends', await new Run().attempt(1, [2, 2, 4], { download: once }));
+    assert.ok(!first);
+  })(),
+  (async () => {
+    // Another division than the one that is listed must not come.
+    const run = new Run();
+    await run.attempt(1, [2, 2, 4]);
+    const fails = (name) => { if (isPlan(name)) throw new Error('cannot be fetched'); };
+    assert.deepEqual(await run.attempt(2, [4, 2, 2], { download: fails, decideAfter: 200, until: 2000 }), ['', '', '']);
+    assert.equal(plans(run), 1, 'a second division was made beside one that cannot be fetched');
+  })(),
   (async () => {
     // Only machine 0 divides.
     const run = new Run();

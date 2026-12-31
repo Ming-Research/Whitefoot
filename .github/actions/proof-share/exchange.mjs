@@ -16,11 +16,11 @@
 // then see different contents. So machine 0 alone divides. It waits until every
 // machine has told its speed, or DECIDE after its start whatever it could not
 // fetch, runs `assign` once and uploads what that wrote; an upload that fails
-// goes out again with the same bytes. Where the run has a plan already, of an
-// attempt before, it takes that one, and where it cannot list the artifacts it
-// decides nothing. Every machine, machine 0 too, builds only by what it
-// downloaded, and builds nothing where no plan comes (`wait` of
-// .github/proof-share.pl).
+// goes out again with the same bytes, and any copy will do. Where the run has a
+// plan already, of an attempt before, it takes that one, and where it cannot list
+// the artifacts it decides nothing. A call with no answer in CALL counts as
+// failed. Every machine, machine 0 too, builds only by what it downloaded, and
+// builds nothing where no plan comes (`wait` of .github/proof-share.pl).
 //
 // **The products.** A product is known only by its line in the plan,
 // and a run started again may divide its build anew, so a machine takes only what
@@ -51,14 +51,25 @@ const LONGEST = 60000;
 const AFTER = 200000;
 const GIVE_UP = 300000;
 const DECIDE = 60000;
+const CALL = 30000;
 const PLAN_DAYS = 30;
 // What the package lists, what the other jobs of the run upload at most, and what
 // a machine keeps of its room for its end and for uploads that fail.
 const LISTED = 1000;
 const OTHERS = 50;
 const KEPT = 8;
+// The longest a part may take, 95 minutes.
+const END = 5700000;
 
 function sleep(milliseconds) { return new Promise((done) => setTimeout(done, milliseconds)); }
+
+// What `call` gives, or an error where it takes longer than `limit`. A call takes
+// about a second, but the package waits minutes for a service that is silent.
+function within(limit, call) {
+  let timer;
+  const late = new Promise((_, fail) => { timer = setTimeout(() => fail(new Error(`no answer in ${limit / 1000} s`)), limit); });
+  return Promise.race([call, late]).finally(() => clearTimeout(timer));
+}
 
 // The names of the artifacts of one plan, and what such a name says; a name of
 // another plan says nothing.
@@ -97,11 +108,14 @@ export function openings(base) {
 // own pace says when it will end, with a tenth of the estimate added to both sides
 // for the start, where little is done. What is left of the room is spread over a
 // quarter more than that. Where every module can have a piece of its own there is
-// nothing to save. Replays: research/investigations/test-economy/lean-machine-speeds.md.
+// nothing to save. A machine whose work is uneven can be far from its end when it
+// looks near, so the pause is the longest as soon as what is left, but for a few
+// uploads that fail, would only just last until END with such pauses. Replays: research/investigations/test-economy/lean-machine-speeds.md.
 export function pause({ elapsed, estimate, done, remaining, left }, least) {
   const free = left - KEPT;
   if (free <= 0) return Math.max(AFTER, least);
   if (remaining <= free) return least;
+  if (left - KEPT / 2 <= (END - elapsed) / AFTER) return Math.max(AFTER, least);
   const expected = (elapsed + estimate / 10) / (done + 0.1);
   // A machine is given up after 300 s with nothing from it.
   const most = free <= 4 ? AFTER : LONGEST;
@@ -111,58 +125,64 @@ export function pause({ elapsed, estimate, done, remaining, left }, least) {
 // Tells this machine's speed, and as machine 0 divides the build, until the plan
 // is here. Writes `targets` and `estimate`, and `plan` last, which the build waits
 // for. Returns whether the plan came before the job ended.
-async function divide({ at, say, client, machine, attempt, decideAfter, every }) {
+async function divide({ at, say, client, machine, attempt, decideAfter, callLimit, every }) {
   const base = fs.readFileSync(at('base'), 'utf8');
   const name = openings(base);
   const all = Number(/^machines (\d+)$/m.exec(base)[1]);
   const own = fs.existsSync(at('speed')) ? fs.readFileSync(at('speed'), 'utf8').trim() : 'none';
   const began = Date.now();
   let count = 0;
+  let tries = 0;
   let told = false;
   let decided = false;
   let given = false;
   const speeds = new Map([[machine, own]]);
   const coming = new Set();
   const fetch = async (one, file) => {
-    const into = at(`unpacked-${one.name}`);
-    fs.rmSync(into, { recursive: true, force: true });
+    // An earlier try may still be writing to its own directory.
+    const into = at(`unpacked-${one.name}-${++tries}`);
     fs.mkdirSync(into, { recursive: true });
-    const got = await client.downloadArtifact(one.id, { path: into, expectedHash: one.digest });
-    if (got.digestMismatch) throw new Error(`${one.name} is not what was uploaded`);
-    const text = fs.readFileSync(path.join(into, file), 'utf8');
-    fs.rmSync(into, { recursive: true });
-    return text;
+    try {
+      const got = await client.downloadArtifact(one.id, { path: into, expectedHash: one.digest });
+      if (got.digestMismatch) throw new Error(`${one.name} is not what was uploaded`);
+      return fs.readFileSync(path.join(into, file), 'utf8');
+    } finally { fs.rmSync(into, { recursive: true, force: true }); }
   };
   fs.writeFileSync(at('speed.txt'), `${own}\n`);
   while (!fs.existsSync(at('end'))) {
     if (!told) {
-      try {
-        await client.uploadArtifact(name.speed(attempt, machine, ++count), [at('speed.txt')], at('.'), { retentionDays: 1, compressionLevel: 0 });
-        told = true;
-        say(`told this machine's speed, ${own}`);
-      } catch (error) { say(`the speed was not uploaded, and the next turn tries again: ${error.message}`); }
+      // Not waited for, as only machine 0 has a use for it and can do without.
+      told = true;
+      within(callLimit, client.uploadArtifact(name.speed(attempt, machine, ++count), [at('speed.txt')], at('.'), { retentionDays: 1, compressionLevel: 0 }))
+        .then(() => say(`told this machine's speed, ${own}`))
+        .catch((error) => {
+          told = false;
+          say(`the speed was not uploaded, and the next turn tries again: ${error.message}`);
+        });
     }
     try {
-      const listed = (await client.listArtifacts()).artifacts;
+      const listed = (await within(callLimit, client.listArtifacts())).artifacts;
       const plans = listed.filter((one) => name.isPlan(one.name));
-      if (plans.length) {
-        // Every one of them has the same bytes.
-        const plan = JSON.parse(await fetch(plans[0], 'plan.json'));
+      // Every one of them has the same bytes, so the first that comes will do.
+      const read = await Promise.any(plans.map((one) => within(callLimit, fetch(one, 'plan.json')).then((text) => ({ one, text }))
+        .catch((error) => { say(`${one.name} is not here yet: ${error.message}`); throw error; }))).catch(() => null);
+      if (read) {
+        const plan = JSON.parse(read.text);
         fs.writeFileSync(at('targets'), plan.targets[Number(machine)]);
         fs.writeFileSync(at('estimate'), plan.estimates[Number(machine)]);
         fs.writeFileSync(at('plan.new'), plan.plan);
         fs.renameSync(at('plan.new'), at('plan'));
-        say(`took ${plans[0].name}, the division by the speeds ${plan.speeds.join(' ')}`);
+        say(`took ${read.one.name}, the division by the speeds ${plan.speeds.join(' ')}`);
         return true;
       }
-      if (machine === '0' && !decided) {
+      if (machine === '0' && !decided && !plans.length) {
         for (const one of listed) {
           const said = name.readSpeed(one.name);
           if (!said || said.attempt !== attempt || speeds.has(said.from) || coming.has(said.from)) continue;
           // Not waited for: a speed that cannot be fetched holds up neither the
           // others nor the decision, and a later turn tries it again.
           coming.add(said.from);
-          fetch(one, 'speed.txt').then((text) => {
+          within(callLimit, fetch(one, 'speed.txt')).then((text) => {
             speeds.set(said.from, text.trim());
             say(`machine ${said.from} told its speed, ${text.trim()}`);
           }).catch((error) => say(`the speed of machine ${said.from} is not here yet: ${error.message}`))
@@ -181,7 +201,7 @@ async function divide({ at, say, client, machine, attempt, decideAfter, every })
         }
       }
       if (decided && !given) {
-        await client.uploadArtifact(name.plan(attempt, ++count), [at('plan.json')], at('.'), { retentionDays: PLAN_DAYS, compressionLevel: 0 });
+        await within(callLimit, client.uploadArtifact(name.plan(attempt, ++count), [at('plan.json')], at('.'), { retentionDays: PLAN_DAYS, compressionLevel: 0 }));
         given = true;
         say('gave the division');
         continue;
@@ -193,7 +213,7 @@ async function divide({ at, say, client, machine, attempt, decideAfter, every })
   return false;
 }
 
-export async function exchange(directory, client, { pieceEvery = 5000, decideAfter = DECIDE, lookEvery = PAUSE } = {}) {
+export async function exchange(directory, client, { pieceEvery = 5000, decideAfter = DECIDE, callLimit = CALL, lookEvery = PAUSE } = {}) {
   const start = Date.now();
   const at = (name) => path.join(directory, name);
   const say = (text) => console.log(`${((Date.now() - start) / 1000).toFixed(1)} s: ${text}`);
@@ -206,7 +226,7 @@ export async function exchange(directory, client, { pieceEvery = 5000, decideAft
 
   // The build's step may not have made them yet.
   for (const one of ['in', 'out', 'gone']) fs.mkdirSync(at(one), { recursive: true });
-  if (!await divide({ at, say, client, machine, attempt, decideAfter, every: lookEvery })) {
+  if (!await divide({ at, say, client, machine, attempt, decideAfter, callLimit, every: lookEvery })) {
     fs.writeFileSync(at('ended'), '');
     return;
   }
@@ -228,7 +248,7 @@ export async function exchange(directory, client, { pieceEvery = 5000, decideAft
   let ready = 0;
 
   let before = attempt > 1 ? LISTED : 0;
-  try { before = (await client.listArtifacts()).artifacts.length; } catch (error) { say(`the artifacts of the run were not counted: ${error.message}`); }
+  try { before = (await within(callLimit, client.listArtifacts())).artifacts.length; } catch (error) { say(`the artifacts of the run were not counted: ${error.message}`); }
   const room = Math.floor((LISTED - OTHERS - before) / all);
   say(`the run has ${before} artifacts, which leaves this machine room for ${room}`);
 

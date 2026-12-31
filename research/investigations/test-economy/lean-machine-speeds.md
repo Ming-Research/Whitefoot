@@ -107,7 +107,9 @@ takes its own pace: with the part `d` of the seconds of its modules for others
 given away after `t` seconds, it expects to need `(t + 0.1 E) / (d + 0.1)` seconds,
 where `E` is the estimate. It spreads what is left of its pieces over 1.25 times
 that, with a pause of 5 to 60 s, and pauses 5 s where every module left can have
-a piece of its own.
+a piece of its own. It pauses 200 s as soon as what is left would only just last to
+minute 95 that way, for a machine that makes most of its modules early. No machine
+came to that in the replays below calibrated on two runs, four trials a mix.
 
 Pieces by progress alone, with the build still divided as for equal machines, were
 forecast by the same replay, median of eight trials:
