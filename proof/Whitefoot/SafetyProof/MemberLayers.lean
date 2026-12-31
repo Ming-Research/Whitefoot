@@ -1,5 +1,6 @@
 module
 
+import all Init.Data.String.Defs
 public import Whitefoot.ReadProgram.Parallel
 public import Whitefoot.SafetyProof.LaunchPositions
 public import Whitefoot.SafetyProof.SourceBirth

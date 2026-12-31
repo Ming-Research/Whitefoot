@@ -1893,6 +1893,9 @@ public import Whitefoot.SafetyProof.HostStorage
 public import Whitefoot.SafetyProof.HostSelection
 public import Whitefoot.SafetyProof.HostFinish
 public import Whitefoot.SafetyProof.HostEntry
+public import Whitefoot.SafetyProof.FirstJudgments
+public import Whitefoot.SafetyProof.FirstHistory
+public import Whitefoot.SafetyProof.FirstPhysical
 public import Whitefoot.SafetyProof.FirstReturn
 public import Whitefoot.SafetyProof.FirstScope
 public import Whitefoot.SafetyProof.FirstShare

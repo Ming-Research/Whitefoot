@@ -68,8 +68,8 @@ theorem Selected.read {t : History} {d : Nat} {y o : StrandId} {ev : RowEvent}
     · rw [Creation.last_push]
       exact initial.recorded
     · rw [DescribeProof.valid_after_quiet (e := ⟨y,(RowEvent.access acc value).toEvKind,o,false⟩)
-        (by simp [RowEvent.toEvKind, invEvOf, read])
-        (fun _ _ _ h => nomatch h) (fun _ h => nomatch h)]
+        (fun _ _ _ h => nomatch h) (by simp [RowEvent.toEvKind, invEvOf, read])
+        (fun _ h => nomatch h)]
       exact initial.valid
 
 /-- A read needs no edit correspondence but still counts toward the
