@@ -1,6 +1,8 @@
-import Whitefoot.OwnProofs.ExitPending
-import Whitefoot.OwnProofs.ExitScopeOwn
-import Whitefoot.ConcurrencyProof.MemberOtherSteps
+module
+
+public import Whitefoot.OwnProofs.ExitPending
+public import Whitefoot.OwnProofs.ExitScopeOwn
+public import Whitefoot.ConcurrencyProof.MemberOtherSteps
 
 /-!
 # Part L4, block E (#1605): a queued release of an object's root follows its end of life
@@ -13,6 +15,9 @@ ends of life (`OtherStep.release_ended`). So at every machine an execution
 reaches, each such release in any strand's queue names an object whose life
 has ended, and no step brings a dead object back (`OtherStep.DeadStays`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ExitHistory
 
@@ -130,7 +135,7 @@ variable {C P Ty : Type} {D : ObjId → Prop} {s : StrandId} {p : Pending}
   {m n : Machine P} {st : Strand P} {e : List Effect}
 
 /-- The strand's pending step keeps what is queued. -/
-private theorem Dead.pending (inv : OtherStep.Inv m) {x : Strand P} (hx : x ∈ m.strands)
+theorem Dead.pending (inv : OtherStep.Inv m) {x : Strand P} (hx : x ∈ m.strands)
     (hxp : x.pending = p :: st.pending)
     (hD : ∀ y : Machine P, y.objects = n.objects → ∀ o, EndedAt y o → D o)
     (h : Dead D m.strands) (rest : QueueEnded D st.pending)
@@ -165,7 +170,7 @@ private theorem Dead.pending (inv : OtherStep.Inv m) {x : Strand P} (hx : x ∈ 
       apply h.set
       exact rest
 
-private theorem Dead.returned (h : Dead D m.strands) {env : Env} {f : Frame P}
+theorem Dead.returned (h : Dead D m.strands) {env : Env} {f : Frame P}
     {callers : List (Frame P)} {r : List Owned} {accs : List Access} {eff : List Effect}
     (empty : st.pending = [])
     (hc : applyControl env m st f callers (.ret r) accs eff = .next n e) :
@@ -190,7 +195,7 @@ private theorem Dead.returned (h : Dead D m.strands) {env : Env} {f : Frame P}
          apply h.empty
          exact empty)
 
-private theorem Dead.control (hD : ∀ y : Machine P, y.objects = n.objects → ∀ o, EndedAt y o → D o)
+theorem Dead.control (hD : ∀ y : Machine P, y.objects = n.objects → ∀ o, EndedAt y o → D o)
     (h : Dead D m.strands) {env : Env} {f : Frame P}
     {callers : List (Frame P)} {ctl : Control P} {accs : List Access} {eff : List Effect}
     (empty : st.pending = []) (red : st.redirect = [])
@@ -279,7 +284,7 @@ variable [Code C P]
 
 /-- A step of one strand keeps what is queued: it queues the release of an
 object's root only at its end of life. -/
-private theorem Dead.strand [DecidableEq Ty] {R : SeqRun C P Ty} {K : Machine P → Prop} (h : Dead D m.strands)
+theorem Dead.strand [DecidableEq Ty] {R : SeqRun C P Ty} {K : Machine P → Prop} (h : Dead D m.strands)
     (reach : R.ReachedWith K m)
     (hD : ∀ y : Machine P, y.objects = n.objects → ∀ o, EndedAt y o → D o)
     (step : stepStrand R.code R.env m s = .next n e) : Dead D n.strands := by

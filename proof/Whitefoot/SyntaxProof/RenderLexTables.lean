@@ -1,4 +1,7 @@
-import Whitefoot.SyntaxProof.Embedded
+module
+
+public meta import Whitefoot.SyntaxProof.Embedded
+public import Whitefoot.SyntaxProof.Embedded
 
 /-!
 # Terminal pairs at a boundary in a rendering
@@ -13,6 +16,9 @@ second mask. Only nullability needs that table in the proof. Both masks
 are checked for closure directly on the rules, so nothing relies on the
 native computation of first terminals or the iteration bound for LAST.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.RenderLex
 
@@ -107,7 +113,7 @@ def pairsOK (eps : List Bool) (last bad before : List Nat) (rs : Rules) : Bool :
 /-! ## Literal inputs to the kernel checks -/
 
 /-- A tag distinguishes an external predicate from a fixed spelling. -/
-private def tag : Terminal → Nat
+def tag : Terminal → Nat
   | .fixed _ => 0
   | .digits => 1
   | .ident => 2
@@ -117,7 +123,7 @@ private def tag : Terminal → Nat
   | .literal => 6
   | .string => 7
 
-private def decode (s : String) : Nat → Terminal
+def decode (s : String) : Nat → Terminal
   | 0 => .fixed s
   | 1 => .digits
   | 2 => .ident

@@ -1,5 +1,7 @@
-import Whitefoot.CallProof.Walks
-import Whitefoot.ViewsProof.Overlap
+module
+
+public import Whitefoot.CallProof.Walks
+public import Whitefoot.ViewsProof.Overlap
 
 /-!
 # What a write of a window's last elements is judged apart from [WIN-2, EFF-5]
@@ -12,6 +14,9 @@ nowhere below the window and is no range of its elements, an empty range
 included (`removed_outside`). The judgment gives it, and not the places the
 part selects: an element past the last and an empty range share none of them.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace CallProof

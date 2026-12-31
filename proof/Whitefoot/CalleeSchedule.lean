@@ -1,6 +1,11 @@
-import Whitefoot.CalleeWork
+module
+
+public import Whitefoot.CalleeWork
 
 /-! # The control that installed an outstanding operation -/
+
+@[expose] public section
+
 
 namespace Kernel.CalleeRows
 

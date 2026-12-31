@@ -1,6 +1,11 @@
-import Whitefoot.Chapter6
+module
+
+public import Whitefoot.Chapter6
 
 /-! # Executable argument lists with a shared binding memo -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.Scope
 

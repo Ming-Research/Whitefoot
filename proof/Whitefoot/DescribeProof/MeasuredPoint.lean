@@ -1,12 +1,17 @@
-import Whitefoot.DescribeProof.MeasuredJoin
-import Whitefoot.DescribeProof.MeasurePrefixes
-import Whitefoot.StateProof.MeasuredHeader
+module
+
+public import Whitefoot.DescribeProof.MeasuredJoin
+public import Whitefoot.DescribeProof.MeasurePrefixes
+public import Whitefoot.StateProof.MeasuredHeader
 
 /-! # Measured symbolic points of a single activation
 
 A machine turn can visit several symbolic points. They share one history,
 including the last machine, even when that machine can launch the first
 overlapping iteration. -/
+
+@[expose] public section
+
 
 namespace Kernel.StateProof
 open Extend DescribeProof ReferentVersions

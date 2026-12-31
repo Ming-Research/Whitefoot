@@ -1,7 +1,10 @@
-import Whitefoot.TypeProof.Arguments
-import Whitefoot.TypeProof.Capabilities
-import Whitefoot.TypeProof.ScopeTypes
-import Whitefoot.TypeProof.Sources
+module
+
+import all Init.Data.Repr
+public import Whitefoot.TypeProof.Arguments
+public import Whitefoot.TypeProof.Capabilities
+public import Whitefoot.TypeProof.ScopeTypes
+public import Whitefoot.TypeProof.Sources
 
 /-!
 # The types PRE-1's signatures write
@@ -12,21 +15,24 @@ the domain of such a type without an inventory, and the kernel evaluates it
 on each type the function fence writes.
 -/
 
+@[expose] public section
+
+
 namespace Kernel.L3.PreludeSignature
 
-private def constFits (nc : Nat) : CArg → Bool
+def constFits (nc : Nat) : CArg → Bool
   | .param k => decide (k < nc)
   | .lit _ => true
   | _ => false
 
-private def arityFits (id : DeclId) (count : Nat) (cs : List CArg) : Bool :=
+def arityFits (id : DeclId) (count : Nat) (cs : List CArg) : Bool :=
   match Prelude.decls.find? (·.1 == id) with
   | some (_, d) => count == d.tparams.length && d.fparams == 0 &&
       (cs.length == d.cparams || (cs.isEmpty && hasRuntimeCapacity id))
   | none => false
 
 /-- A nominal the property table names, in a row with a placement. -/
-private def placedRow (id : DeclId) (cs : List CArg) : Bool :=
+def placedRow (id : DeclId) (cs : List CArg) : Bool :=
   match namedRow id cs with
   | some r => r.placement != .noPlace
   | none => false
@@ -34,7 +40,7 @@ private def placedRow (id : DeclId) (cs : List CArg) : Bool :=
 mutual
 /-- A type over the prelude's nominals, `nt` type parameters and `nc` const
 parameters; `placed` asks for a placement too. -/
-private def fits (nt nc : Nat) (placed : Bool) : Ty → Bool
+def fits (nt nc : Nat) (placed : Bool) : Ty → Bool
   | .unit => true
   | .int b s =>
     match primTy (Ty.int b s).text with
@@ -47,7 +53,7 @@ private def fits (nt nc : Nat) (placed : Bool) : Ty → Bool
   | _ => false
 termination_by structural t => t
 
-private def fitsAll (nt nc : Nat) : List Ty → Bool
+def fitsAll (nt nc : Nat) : List Ty → Bool
   | [] => true
   | t :: ts => fits nt nc true t && fitsAll nt nc ts
 termination_by structural ts => ts
@@ -129,7 +135,7 @@ end
 
 /-- A written type elaborates to a type that fits. A run is a reference's
 referent, and its element is the type written below the run. -/
-private def writtenFits (sc : NameScope) (ref : Bool) (w : Modules.TyW) : Bool :=
+def writtenFits (sc : NameScope) (ref : Bool) (w : Modules.TyW) : Bool :=
   let nt := (boundsOf sc sc.d).length
   let nc := (constBinders sc.d.header.generics).length
   match elabTy sc none default w with
@@ -162,7 +168,7 @@ private theorem written_of (program : ProgramInventory inv) {sc : NameScope} {re
     | _ => trivial
   · cases h
 
-private def signatureFits (n : String) (sig : Modules.Sig) : Bool :=
+def signatureFits (n : String) (sig : Modules.Sig) : Bool :=
   let sc := preludeScope n sig
   ((sig.params ++ sig.results).all fun x => writtenFits sc (x.kind == "&") x.ty) &&
     sig.generics.all fun g => g.kind != "const" || writtenFits sc false g.ty

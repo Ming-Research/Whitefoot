@@ -1,8 +1,10 @@
-import Whitefoot.ConcurrencyProof.FrameStep
-import Whitefoot.ConcurrencyProof.MemberPlaceFrame
-import Whitefoot.ConcurrencyProof.ObjectBirths
-import Whitefoot.ConcurrencyProof.StepActs
-import Whitefoot.ConcurrencyProof.StepCounts
+module
+
+public import Whitefoot.ConcurrencyProof.FrameStep
+public import Whitefoot.ConcurrencyProof.MemberPlaceFrame
+public import Whitefoot.ConcurrencyProof.ObjectBirths
+public import Whitefoot.ConcurrencyProof.StepActs
+public import Whitefoot.ConcurrencyProof.StepCounts
 
 /-!
 # Two independent steps in either order (#1873)
@@ -31,6 +33,9 @@ make of them, one after the other, and those of independent steps commute
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.StepSquare
 

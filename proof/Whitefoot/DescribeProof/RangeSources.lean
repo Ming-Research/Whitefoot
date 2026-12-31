@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Forms.Evaluating
+module
+
+public import Whitefoot.DescribeProof.Forms.Evaluating
 
 /-!
 # Where the reference a run is formed of comes from (part L8, #2162)
@@ -8,6 +10,9 @@ knows, names that reference as its parent. The walks that evaluate an argument
 take the parent from a binding the code knows the place of, read whole before, or
 from a run they formed before (`Sourced`, `call_sourced`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Formed
 
@@ -190,7 +195,13 @@ theorem walks_sourced (rd : ActReads σ) : ∀ fuel, WalksSourced rd fuel
             exact gives_bind (selecting_sourced _ _ _ _ _ _ _ h.1 h'.1) fun _ all => gives_some all
           · refine gives_bind (ih.place _ _) fun ⟨_, _⟩ h => ?_
             refine gives_bind (gives_any _) fun _ _ => ?_
-            exact gives_bind (forming_parentless _ _ _ _) fun _ h' => gives_some (sourced_append h.1 (sourced_one h'))
+            dsimp only
+            split
+            · rename_i d _
+              refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
+              refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
+              exact gives_some (sourced_append h.1 (sourced_cons rfl (sourced_one (by cases d.selector <;> rfl))))
+            · exact gives_bind (forming_parentless _ _ _ _) fun _ h' => gives_some (sourced_append h.1 (sourced_one h'))
       · exact gives_none
       · refine gives_bind (ih.place _ _) fun ⟨_, _⟩ h => ?_
         dsimp only

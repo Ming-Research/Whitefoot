@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Expressions.AtomForms
-import Whitefoot.DescribeProof.Expressions.RunNames
-import Whitefoot.DescribeProof.RootTypes.Referents
+module
+
+public import Whitefoot.DescribeProof.Expressions.AtomForms
+public import Whitefoot.DescribeProof.Expressions.RunNames
+public import Whitefoot.DescribeProof.RootTypes.Referents
 
 /-!
 # The offsets of the places a reading knows (part L8, #2200)
@@ -10,6 +12,9 @@ A reading gives the place a reference binding refers to by the borrows it was ma
 (`listed_wild`). A run is not formed below such a place, and the names of the paths that
 its acts use are those its own acts gave (`names_made`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof
@@ -123,8 +128,11 @@ refers to. -/
 theorem listed_wild {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {source : Source} {fn : SourceFn}
     {pt : SourcePt} {tree : Tree} {rd : ActReads σ} {fuel : Nat} {q : SPos} {written : Tree → Tree}
     (listed : (tree, rd, fuel, q, written) ∈ rowReads prm sp source fn pt) : WildPlaces rd := by
-  have own : ∀ r rp, referentPlaceAt fn pt.pos r = some rp → ∀ n ∈ SPath.subscripts rp.path, n = "*" :=
-    fun r rp h => (within_wild _ _ _ _ h).names
+  have own : ∀ r rp, selectedReferent (prm.storage source) fn pt.pos r = some rp → ∀ n ∈ SPath.subscripts rp.path, n = "*" :=
+    by
+      intro r rp h
+      obtain ⟨old, hit, _, sub⟩ := selectedReferent_source h
+      exact Wild.names (path := rp.path) (fun i mem => within_wild _ _ _ _ hit i (sub mem))
   unfold rowReads at listed
   split at listed
   · cases listed

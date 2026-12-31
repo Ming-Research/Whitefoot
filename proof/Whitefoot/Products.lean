@@ -1,4 +1,6 @@
-import Whitefoot.RelProofs
+module
+
+public import Whitefoot.RelProofs
 
 /-!
 # Products by a constant expression (REL-2)
@@ -11,6 +13,9 @@ term and one value of the two sums where neither is. `Term.products` is that
 sum, and `productsExact` that it has the value the term has, whatever integer
 each value is.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

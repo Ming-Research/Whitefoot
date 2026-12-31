@@ -1,5 +1,7 @@
-import Whitefoot.TypeProof.Arguments
-import Whitefoot.TypeProof.RootArguments
+module
+
+public import Whitefoot.TypeProof.Arguments
+public import Whitefoot.TypeProof.RootArguments
 
 /-! # From full applications to the types of values
 
@@ -7,6 +9,9 @@ Keep the request for a program nominal with its arguments in written order.
 Only the const positions have to be closed to read their
 literal values. A type parameter left by substitution would violate scope.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.RootValues
 

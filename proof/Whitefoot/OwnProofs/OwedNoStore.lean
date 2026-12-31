@@ -1,6 +1,8 @@
-import Whitefoot.OwnProofs.ConsumeKeeps
-import Whitefoot.OwnProofs.ExitFacts
-import Whitefoot.OwnProofs.RowNext
+module
+
+public import Whitefoot.OwnProofs.ConsumeKeeps
+public import Whitefoot.OwnProofs.ExitFacts
+public import Whitefoot.OwnProofs.RowNext
 
 /-!
 # Part L4, block E (#1632): the owed step that changes no store keeps the frame invariant
@@ -24,6 +26,9 @@ object's state (`OwedDelivery.lean`), and the release of a place, the
 discarded result and the retirement of an activation (`Pending.drop`) change
 the store too.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

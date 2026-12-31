@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Expressions.CallTaken
-import Whitefoot.DescribeProof.Expressions.TakenAsRead
-import Whitefoot.OwnProofs.CutRow
+module
+
+public import Whitefoot.DescribeProof.Expressions.CallTaken
+public import Whitefoot.DescribeProof.Expressions.TakenAsRead
+public import Whitefoot.OwnProofs.CutRow
 
 /-!
 # The first argument of an update (part L8, #2154)
@@ -10,6 +12,9 @@ takes it. Only the first parameter gets that read. Formation gives distinct
 parameter names and the edge gives distinct names to their values. The
 remaining arguments therefore have the ordinary acts of atoms.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CallTaken
 
@@ -68,7 +73,7 @@ theorem update_read (h : updateActs rd fuel dc param place nm result site ver = 
     refine ⟨as, q, _, hp, ?_, called⟩
     simp only [PlaceAt.reading, root, through, Option.map_some]
 
-private theorem old_atom {p : Tree} (is : p.prod = "place") (none_ : rd.measure p = none)
+theorem old_atom {p : Tree} (is : p.prod = "place") (none_ : rd.measure p = none)
     {old : String} {as : List (Act σ)} {q : PlaceAt} {take : Act σ}
     (placed : placeActs rd old fuel p = some (as, q)) (read : q.reading old = some take) :
     atomActs rd old (fuel + 1) (.node "atom" [p]) = some (as ++ [take], old) := by

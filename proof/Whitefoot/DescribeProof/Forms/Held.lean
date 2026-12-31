@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.Forms.Acts
-import Whitefoot.DescribeProof.Forms.Evaluating
-import Whitefoot.StateProof.Compose
-import Whitefoot.StateProof.Extend
-import Whitefoot.StateProof.Writes
+module
+
+public import Whitefoot.DescribeProof.Forms.Acts
+public import Whitefoot.DescribeProof.Forms.Evaluating
+public import Whitefoot.StateProof.Compose
+public import Whitefoot.StateProof.Extend
+public import Whitefoot.StateProof.Writes
 
 /-!
 # An arrival part of the way along an edge stays covered (part L8, #2000)
@@ -14,6 +16,9 @@ store, the joins and, but for the roots the acts place, the places it began
 with (`acts_keep`, and `acts_back` from an arrival a run admits a valuation
 at).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

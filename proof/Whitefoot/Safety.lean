@@ -1,22 +1,24 @@
-import Whitefoot.StateJudgments
-import Whitefoot.StateStatements
-import Whitefoot.StatementsL3
-import Whitefoot.SourceSites
-import Whitefoot.MemberView
-import Whitefoot.LaunchViews
-import Whitefoot.SourceViews
-import Whitefoot.Realize
-import Whitefoot.Modules.Composition
-import Whitefoot.Interface.Constructs
-import Whitefoot.Judge
-import Whitefoot.Host
-import Whitefoot.ReadyArrivals
-import Whitefoot.RelStatements
-import Whitefoot.Render
-import Whitefoot.Delivery
-import Whitefoot.Front
-import Whitefoot.StartTyped
-import Whitefoot.OwnTypes
+module
+
+public import Whitefoot.StateJudgments
+public import Whitefoot.StateStatements
+public import Whitefoot.StatementsL3
+public import Whitefoot.SourceSites
+public import Whitefoot.MemberView
+public import Whitefoot.LaunchViews
+public import Whitefoot.SourceViews
+public import Whitefoot.Realize
+public import Whitefoot.Modules.Composition
+public import Whitefoot.Interface.Constructs
+public import Whitefoot.Judge
+public import Whitefoot.Host
+public import Whitefoot.ReadyArrivals
+public import Whitefoot.RelStatements
+public import Whitefoot.Render
+public import Whitefoot.Delivery
+public import Whitefoot.Front
+public import Whitefoot.StartTyped
+public import Whitefoot.OwnTypes
 
 /-!
 # The safety statement (chapter 1, part L14)
@@ -44,6 +46,9 @@ statement is their instance at the reader that reads every view from the
 records as chapters 3 to 12 state it. A reader whose judgments accept
 everything makes them false, as `SafetyControls.lean` shows.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -469,14 +474,16 @@ structure HostMeets (permits : HostPermits) (σ : StateSetting) (hist : Array Ev
 every caller establishes it (`EntryStart.Formed`), each frozen object a
 reference argument reaches keeps a handle the entry does not end
 (`FrozenKept`), and all of it is of its types under one typing of the caller's
-bindings and of the objects (`StartTyped`), over the cells chapter 7 reads and
-the entry's body. `meets` is what that typing of the objects owes beside
+bindings and of the objects (`StartTyped`), over the cells chapter 7 reads,
+the entry's body and the program's named constants, of which there are none
+where none is given. `meets` is what that typing of the objects owes beside
 (`StatesMeet`). -/
 structure StartFormed {Ty : Type} [DecidableEq Ty] (tc : TypeCells Ty) (entry : Option (Body Ty))
-    (start : EntryStart) (meets : (Nat → Ty) → Prop := fun _ => True) : Prop where
+    (start : EntryStart) (meets : (Nat → Ty) → Prop := fun _ => True)
+    (constants : List (String × Ty × Owned) := []) : Prop where
   formed : start.Formed
   kept : ∀ b, entry = some b → FrozenKept b start
-  typed : ∃ callerTy objectTy, StartTyped tc entry start callerTy objectTy ∧ meets objectTy
+  typed : ∃ callerTy objectTy, StartTyped tc entry constants start callerTy objectTy ∧ meets objectTy
 
 /-- The state of each shared object of the start is a value of its type, as
 chapters 8, 10 and 11 read types, and meets every invariant the type carries
@@ -564,7 +571,7 @@ structure TrustedBase (permits : HostPermits) (src : SourceProgram) (env : Env) 
           (R.startOf src start))) ∧
     StartFormed (R.cells src) (R.bodies src)[0]? start
       (StatesMeet (σ := R.setting src) (R.ownType src) (R.history src (R.startOf src start).trace)
-        (R.startOf src start).store start)
+        (R.startOf src start).store start) ((R.bodies src).constants (Code.consts (R.code src)))
   host : HostMeets permits (R.setting src) (R.history src) (R.declaration src) (R.hostArguments src)
     (R.inputTy src) (R.code src) env (R.startOf src start)
   supplied : SuppliedConfined (R.code src) (R.functions src) (R.layout src)

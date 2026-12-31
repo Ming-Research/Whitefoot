@@ -1,4 +1,6 @@
-import Whitefoot.SyntaxProof.RenderInverseTree
+module
+
+public import Whitefoot.SyntaxProof.RenderInverseTree
 
 /-!
 # A rendering's items and lines
@@ -10,6 +12,9 @@ them and one LF at the end (`rendering_bytes`); and every line that begins
 inside an item begins with a space, `}` or `)`, never with a lower byte
 (`itemBytes_quiet`), so no segment start of GRAM-2 falls inside an item.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.HeldReferences.Typed
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.Typed
 
 /-!
 # What a write puts below a reference is of the type of its place
@@ -10,6 +12,9 @@ path has (`ActTaken`, `LeavesTyped`), so the value written is of the part's type
 reference no binding holds refers to a value of its type too: it resolves to an occupied
 part of a root, or of what a valid binding refers to (`temporary_there`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HeldReferences
 
@@ -30,6 +35,7 @@ theorem step_typed (laws : StateLaws σ) {a c : Owned} {ty el : σ.Ty} {t : Path
     refine laws.parts (fun _ => none) a ty [.payload vn f] [i] el c typed ?_ at_
     simp [walkPath, hv, hf, at_, c1, c2]
   | slot k _ he => exact laws.slots_typed ty el a c k typed he at_
+  | entry k _ he => exact laws.entries_typed ty el a c k typed he at_
 
 /-- What a value holds where steps of its type lead is of the type they lead to. -/
 theorem leads_typed (laws : StateLaws σ) {tags : Path → Option Nat} {ty el : σ.Ty} {q : Path}
@@ -49,19 +55,6 @@ theorem leads_typed (laws : StateLaws σ) {tags : Path → Option Nat} {ty el : 
     have tag : tagsIn a [] = a.tag? := by simp only [tagsIn, Writes.at_nil, Option.bind_some]
     rw [tag] at step
     exact ih (tagsIn_below hb) (step_typed laws typed step hb) hc
-
-/-- Steps of a type that is no reference's lead to no reference [REF-1]. -/
-theorem leads_plain (laws : StateLaws σ) {tags : Path → Option Nat} {ty el : σ.Ty} {q : Path}
-    (way : TypeLeads σ tags ty q el) : σ.referent ty = none → σ.referent el = none := by
-  induction way with
-  | nil _ _ => exact id
-  | cons t q mid el step _ ih =>
-    intro _
-    refine ih ?_
-    cases step with
-    | field f i _ hf => exact laws.part_plain _ _ (.inl ⟨f, i, hf⟩)
-    | payload vn f _ i _ _ hf _ _ => exact laws.part_plain _ _ (.inr (.inl ⟨vn, f, i, hf⟩))
-    | slot _ _ he => exact laws.part_plain _ _ (.inr (.inr he))
 
 /-- A place holds a value of a type. -/
 def ValueAt (σ : StateSetting) (s : Store) (x : Place × σ.Ty) : Prop :=
@@ -189,7 +182,7 @@ theorem temporary_there (laws : StateLaws σ) {S : State σ} {v : SValuation} {a
 
 /-- What a reference that a write goes through refers to holds a value of its type. -/
 theorem used_there (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = true) {v : SValuation} {a : ArrivalAt σ}
-    (cover : CoversUnder σ S a v) {A : Place → σ.Ty → Prop} (al : Alive σ S v a A) (was : TypedAt S v a) {ref : String}
+    (cover : CoversUnder σ S a v) {A : Place → σ.Ty → Prop} {track : String → Prop} (al : AliveWith σ S v a A track) (was : TypedAt S v a) {ref : String}
     (valid : referenceValid S a v ref = true) (resolves : TemporaryResolves σ S v a ref)
     (known : S.placesKnown ref = true) {h : Held} {tr ty : σ.Ty}
     (content : contentIn (evalAll σ v S) (S.canon ref) = some h) (typed : S.tyOf (S.canon ref) = some tr)
@@ -220,15 +213,16 @@ theorem replaces_of (laws : StateLaws σ) {s : Store} {A : Place → σ.Ty → P
     · exact some_
   refine ⟨occupied, ?_⟩
   rcases placed x mem with at_ | word
-  · obtain ⟨q, _, way⟩ := aligned_leads laws aligned at_ led over
-    have plainX : σ.referent x.2 = none := by
-      cases hr : σ.referent x.2 with
+  · -- The place holds a value of its type, so the type is no reference's [REF-1].
+    have plain : σ.referent tp = none := by
+      obtain ⟨u, _, okU⟩ := led_value (u := x) (x := (p, tp)) laws (aligned_leads laws aligned at_ led over)
+        (fun w' hw' => by rw [← Option.some.inj (hw.symm.trans hw')]; exact ok) occupied
+      cases hr : σ.referent tp with
       | none => rfl
-      | some u =>
-        have no := laws.referent_no_value x.2 u w hr
-        rw [typed_of_typedHeld ok] at no
+      | some r =>
+        have no := laws.referent_no_value tp r u hr
+        rw [typed_of_typedHeld okU] at no
         cases no
-    have plain := leads_plain laws way plainX
     cases y with
     | none =>
       have off := spared.out rfl h rfl x.1 (.inr (places_held mem))
@@ -242,14 +236,14 @@ theorem replaces_of (laws : StateLaws σ) {s : Store} {A : Place → σ.Ty → P
         have refers : (σ.referent tp).isSome = true := (Bool.and_eq_true_iff.1 typed).2
         rw [plain] at refers
         cases refers
-  · rw [word p tp led] at over
+  · rw [word.beside p tp led] at over
     cases over
 
 /-- The place of a write at a root has the type of the act's path, and holds a value where it
 is no whole root. -/
 theorem write_place (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = true) (params : FormalTypes S)
     {root ver : String} {path : SPath} {wk : WriteKind} (formed : (Act.write root path wk ver).formedIn S = true)
-    {v : SValuation} {a : ArrivalAt σ} (cover : CoversUnder σ S a v) {A : Place → σ.Ty → Prop} (al : Alive σ S v a A)
+    {v : SValuation} {a : ArrivalAt σ} (cover : CoversUnder σ S a v) {A : Place → σ.Ty → Prop} {track : String → Prop} (al : AliveWith σ S v a A track)
     (was : TypedAt S v a) (valid : formalValid S a root = true) {p : Place} (under : placeUnder σ S v root path = some p)
     (attributed : attributedWrite S a root p true = true) (alike : leadsAlike σ S v a root path = true) :
     ∃ tq, Reached σ a.store A p tq ∧ S.versionType root path = some tq ∧ (path = [] → S.formal? root = none → p.path = []) ∧
@@ -306,7 +300,7 @@ theorem write_place (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = tr
       .inr (by rw [hx]; rfl)⟩
     rcases spot with one | one
     · exact ⟨z.1, z.2, one, q, eqp, way⟩
-    · rw [readOnly_attributes ⟨d, formal, word one⟩] at attributed
+    · rw [readOnly_attributes ⟨d, formal, word one.beside⟩] at attributed
       cases attributed
 
 /-- The act that writes at a root leaves values where valid references refer. -/

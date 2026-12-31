@@ -1,11 +1,16 @@
-import Whitefoot.SyntaxProof.LiteralRecord
-import Whitefoot.Prelude.ReadData
+module
+
+public import Whitefoot.SyntaxProof.LiteralRecord
+public import Whitefoot.Prelude.ReadData
 
 /-!
 # The function fence's items derive `item`
 
 The kernel checks the literal items' trees in two halves.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.Prelude
 

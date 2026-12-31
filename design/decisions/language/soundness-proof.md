@@ -22,6 +22,10 @@ The specification's soundness is evidenced by Lean 4 proofs over an executable m
 The model and its fixtures share one precompiled Lean library, and each has a root that lists every module.
 - replaced: A separate Lake library for each model and for the fixtures was on main; the architect changed it for the owner, because even with direct imports, a draft definition edit rebuilt unrelated fixtures (data: `research/investigations/test-economy/lean-rebuilds.md`).
 
+### decision lean-model-files-are-lean-modules
+Every file of the Lean model is a Lean module with its definitions exposed, so what imports it does not depend on its proofs; the fixtures are ordinary files.
+- replaced: Model files outside Lean's module system were on main; the owner changed it, because a change inside one proof rebuilt every file that imports it, 748 s against 21 s (data: `research/investigations/test-economy/lean-rebuilds.md`).
+
 ### decision the-host-layer-is-modeled-once
 The model has one host call layer; appendix B's host functions and the outcomes and histories it permits are outside, a parameter of each theorem that depends on them.
 - rejected: an agent proposed each host function's permitted outcomes as Lean predicates over an abstract host world; the architect rejected it for the owner, because thousands of lines restating POSIX and Windows behaviour would aid no safety theorem and need edits for every host function change.
@@ -157,6 +161,10 @@ The Lean source format proof composes item readers' local obligations over deriv
 ### decision lean-instance-names-are-computed-from-the-instance
 In the Lean model an instance's name in the source the machine runs is computed from its function and actuals, and distinct instances are proved to have distinct names; the entry's instance is `main`.
 - rejected: an agent proposed numbering the instances by their place among those the program reaches; the architect rejected it for the owner, because parts that number them separately could disagree.
+
+### decision lean-generic-functions-are-judged-at-instances
+In the Lean model chapters 7, 9 and 11 judge a generic function at its concrete instances alone, and a program that has one not judged as written still gets a verdict.
+- rejected: an agent proposed giving no verdict to a program with a generic function that is not judged as written; the architect rejected it for the owner, because no program that uses a library module with a generic function would then get one.
 
 ### decision lean-group-arguments-beside-names-are-kept-apart
 The Lean record view keeps a group introduction's arguments that are not one name or literal apart from its binder names, each with its position, and FN-3's check refuses an introduction that has any.
@@ -1022,9 +1030,14 @@ The Lean model's acceptance refuses to bind a reference, or divide one no variab
 - rejected: an agent proposed that acceptance judge the write too; the architect rejected it for the owner, because the state has no judgment of computed places as apart, and exchanges the language accepts would get no verdict.
 
 ### decision lean-ways-to-references-are-kept-by-a-premise-on-the-machine
-The Lean proof that a live reference selects one target takes as a premise that an activation's entry and its calls keep the ways to such targets, which chapter 7's typing of the store is to give.
+The Lean proof of unique reference targets assumes path preservation for all programs, while Lean proves it only under NoLengthReferences and NoEntrySelections.
 - rejected: an agent proposed proving that fact in the same work; the architect rejected it for the owner, because the results on ownership would first have to be connected to the layouts, which makes the work much larger.
 - rejected: an agent proposed that each write a step takes assert that it keeps every such way; the architect rejected it for the owner, because two other proofs would owe it, and the assertion does not say which references are live.
+
+### decision lean-reference-paths-include-map-entries-and-readonly-words
+The Lean proof follows a reference from a root's type into a map entry by its key's slot and admits every readonly word a reference can name, including the count of selected entries.
+- rejected: an agent proposed excluding references into maps and to such words at program entry; the architect rejected it for the owner, because the safety proof would exclude calls the language admits.
+- rejected: an agent proposed giving no path guarantee for references inside maps; the architect rejected it for the owner, because the proof that live references select their targets needs that guarantee too.
 
 ### decision lean-a-replaced-part-keeps-the-type
 In Lean, replacing an occupied part reached through fields, variant payloads or physical slots by a value of its type preserves the enclosing type.
@@ -1112,3 +1125,7 @@ The heap case separates the window model, the statements, the acceptance and exe
 ### decision lean-page-counts-use-one-layout-per-element-type
 The Lean chapter setting interprets each unknown element layout consistently across page counts, proves the bounds for every interpretation and uses the actual layout when known.
 - rejected: an agent proposed evaluating only concrete Paged values and judging generic page counts separately; the architect rejected it for the owner, because that would restrict generic construction and require a second proof of the bounds.
+
+### decision lean-key-reads-keep-source-boundaries
+The Lean proof records each byte key in evaluation order with its source occurrence and ordered places, even for empty keys, and checks them against execution and ownership.
+- rejected: an agent proposed adding a key step to the execution model; the architect rejected it for the owner, because it would require adapting every proof that follows row and guard steps.

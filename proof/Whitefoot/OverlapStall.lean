@@ -1,7 +1,12 @@
-import Whitefoot.FirstCaseSchedules
-import Whitefoot.OverlapCase
-import Whitefoot.FirstCaseProof.Fixed
-import Whitefoot.WalkTests
+module
+
+import all Init.Data.Repr
+import all Init.Data.ToString.Extra
+import all Init.Data.String.Defs
+public import Whitefoot.FirstCaseSchedules
+public import Whitefoot.OverlapCase
+public import Whitefoot.FirstCaseProof.Fixed
+public import Whitefoot.WalkTests
 
 /-!
 # A member of the first overlap case never returns
@@ -25,6 +30,9 @@ compare machines but for the release walks in them and put the code's walk
 back (`MachineKey.lean`), since the loop's assignment owes the release of the
 value it displaced at some of them.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -155,7 +163,7 @@ private theorem starterHeld_of_forget {m : Machine SourcePt} (h : starterHeld m.
 
 /-- Check also the choice key and absence of input reads, so that the two
 closures suffice for all environments. -/
-private def stallNode (e : Env) (m : Machine SourcePt) : Bool :=
+def stallNode (e : Env) (m : Machine SourcePt) : Bool :=
   checkedAt overlapStallCode e ([], 0) m && (starterHeld m &&
     decide (m.ended = none ∧ history m.trace = [] ∧ m.hostDone = 0 ∧ m.record = true ∧
       (nextMachines overlapStallCode e.unordered m).isEmpty = false ∧
@@ -234,7 +242,7 @@ theorem overlapStallHostHistory : OverlapStallHostHistory := by
 member calls, enters the loop and writes once. The second calls, writes,
 releases the value it displaced, returns from the call and finishes its member
 frame. -/
-private def stallSchedule : List StrandId := [[], [], [], [0], [0], [0], [1], [1], [1], [1], [1]]
+def stallSchedule : List StrandId := [[], [], [], [0], [0], [0], [1], [1], [1], [1], [1]]
 
 private theorem stall_schedule_finishes_store :
     ((stepsAlong overlapStallCode overlapTaken.unordered stallSchedule (Machine.start overlapStallCode)).any

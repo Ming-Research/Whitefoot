@@ -1,5 +1,7 @@
-import Whitefoot.ArgumentPaths
-import Whitefoot.DescribeProof.CallPath
+module
+
+public import Whitefoot.ArgumentPaths
+public import Whitefoot.DescribeProof.CallPath
 
 /-!
 # The turns of the execution that returned
@@ -9,6 +11,9 @@ by the machines before it, newest first. Use its length as the turn,
 including for the step that enters the callee. This keeps the intervening
 steps of other strands and distinguishes repeated visits to a point.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

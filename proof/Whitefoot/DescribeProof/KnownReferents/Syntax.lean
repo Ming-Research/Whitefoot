@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.KnownReferents.Expressions
-import Whitefoot.DescribeProof.KnownReferents.Operands
+module
+
+public import Whitefoot.DescribeProof.KnownReferents.Expressions
+public import Whitefoot.DescribeProof.KnownReferents.Operands
 
 /-!
 # Where the source checks a row's arguments (part L8, #2193)
@@ -9,6 +11,9 @@ keeps the children of expressions and argument lists in order. Follow those
 children to the original atom, including a named argument's value and the
 operands of a call that stands alone as a statement.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.KnownReferents
 
@@ -124,13 +129,17 @@ theorem stmt_seen (hs : stmtAt f.body q = some s) (other : s.stmt.prod ∉ RootT
   exact he
 
 theorem scope_names (q : SPos) : RowNames sp f q noMove (scopeReads prm sp src f q) :=
-  ⟨fun _ => rfl, .nil, fun _ _ h => referent_clear reads hf h, fun _ _ h => place_clear reads hf h,
+  ⟨fun _ => rfl, .nil, fun _ _ h => referent_clear reads hf h, fun _ _ h => by
+    obtain ⟨_, hit, same, _⟩ := selectedReferent_source h
+    rw [← same]; exact place_clear reads hf hit,
    fun _ _ _ h => measure_base (prm := prm) (src := src) h,
    fun _ ⟨_, point⟩ => Points.known point⟩
 
 theorem held_names (q : SPos) (atoms : HeldAtoms m.held) :
     RowNames sp f q m (heldReads m q (scopeReads prm sp src f q)) :=
-  ⟨fun _ => rfl, atoms, fun _ _ h => referent_clear reads hf h, fun _ _ h => place_clear reads hf h,
+  ⟨fun _ => rfl, atoms, fun _ _ h => referent_clear reads hf h, fun _ _ h => by
+    obtain ⟨_, hit, same, _⟩ := selectedReferent_source h
+    rw [← same]; exact place_clear reads hf hit,
    fun _ _ _ h => measure_base (prm := prm) (src := src) h,
    fun _ ⟨_, point⟩ => Points.known point⟩
 

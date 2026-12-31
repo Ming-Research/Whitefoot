@@ -1,5 +1,8 @@
-import Whitefoot.SiblingStatements
-import Whitefoot.CallProof.Climb
+module
+
+public import Whitefoot.SiblingStatements
+public import Whitefoot.ViewsProof.Written
+public import Whitefoot.CallProof.Climb
 
 /-!
 # What a member's access touches of a storage [PAR-1, EFF-2, EFF-5]
@@ -16,6 +19,9 @@ its starter's (`touch_transfer`, `LocTouches.alike`). Two locations that OWN-7
 separates on true grounds are not one of each kind for one storage
 (`touches_apart`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace CallProof
@@ -354,24 +360,50 @@ theorem cover_of_touch {k : Bool} {prog : Prog T K} {b : BodyView T} {i : Nat} {
       ∃ l', o.resolve { a with steps := a.steps.take n } = some l' ∧ l'.CutOf l)
     (own : ∀ v c l, (v, c) ∈ comparedCovers self → c.root = .refParam y → o.resolve c = some l →
       ∃ ts, l = .path ⟨.refParam y, ts⟩)
+    (projection : ∀ n ≤ (anchorSteps x.path.steps).length,
+      ProjectedCut o val (x.path.upTo n) ((b.rowAccess i x).path.upTo n))
     (h : PathTouches k o val st act targets x.path w) : CoverTouches k self o val st act w := by
   cases k with
   | true =>
-    exact cover_of_write exact_ lt mem (write rfl) root cut (fun c l => own true c l) (reaches_touches.mpr h)
+    exact cover_of_write exact_ lt mem (write rfl) root cut (fun c l => own true c l) projection (reaches_touches.mpr h)
   | false =>
     obtain ⟨l, res, c, us, z, rfl, _, held, target, sel, plain, meets, side⟩ := h
     obtain ⟨e, he, name, steps, _⟩ := stated_by_row exact_ lt mem root
     subst name
-    have pre : e.steps <+: x.path.steps := steps.trans (ViewsProof.staticPrefix_prefix _ _)
+    have pre := steps.trans (ViewsProof.staticPrefix_prefix _ _)
+    have bound := ViewsProof.static_known self.valueParams (b.rowSteps i x)
+    rw [ViewsProof.row_anchor] at bound
+    have aligned := projection _ (Nat.le_trans steps.length_le bound)
+    have path : (b.rowAccess i x).path.upTo e.steps.length = ⟨.refParam e.root, e.steps⟩ := by
+      show (⟨x.path.root, (b.rowSteps i x).take e.steps.length⟩ : CodePath) = _
+      rw [root, ← List.prefix_iff_eq_take.mp pre]
+    rw [path] at aligned
     obtain ⟨l', hl', cutOf⟩ := cut x.path e.steps.length _ res
-    have path : ({ x.path with steps := x.path.steps.take e.steps.length } : CodePath) =
-        { root := .refParam e.root, steps := e.steps } := by
-      have beginning := List.prefix_iff_eq_take.mp pre
-      show (⟨x.path.root, x.path.steps.take e.steps.length⟩ : CodePath) = ⟨.refParam e.root, e.steps⟩
-      rw [root, ← beginning]
-    rw [path] at hl'
-    obtain ⟨ts, rfl⟩ := own _ _ _ (row_cover he) rfl hl'
-    refine ⟨e, he, ts, hl', ?_⟩
+    have raw : o.resolve (x.path.upTo e.steps.length) = some l' := hl'
+    obtain ⟨ts, turns, us₀, eq, shapes, vals⟩ : ∃ ts,
+        l' = .path ⟨.refParam e.root, ts⟩ ∧
+        ∃ us, o.resolve ⟨.refParam e.root, e.steps⟩ = some (.path ⟨.refParam e.root, us⟩) ∧
+          SameShapes ts us ∧ SamePositions val val ts us := by
+      rcases aligned with same | ⟨r, ts, us, before, after, sh, vs⟩
+      · have named := same.symm.trans raw
+        obtain ⟨ts, eq⟩ := own _ _ _ (row_cover he) rfl named
+        rw [eq] at named
+        exact ⟨ts, eq, ts, named, rfl, rfl⟩
+      · obtain ⟨_, eq⟩ := own _ _ _ (row_cover he) rfl after
+        have rootEq := congrArg Loc.root eq
+        change r = .refParam e.root at rootEq
+        subst r
+        exact ⟨ts, Option.some.inj (raw.symm.trans before), us, after, sh, vs⟩
+    rw [turns] at cutOf
+    refine ⟨e, he, us₀, eq, ?_⟩
+    suffices ∃ n x, PlainSteps (ts.take n) ∧ (⟨.refParam e.root, ts.take n⟩ : RPlace T).Stands o.tc val st act x ∧
+        Meets x w ∧ (ts.length ≤ n ∨ ¬ x.Outside w) by
+      obtain ⟨n, u, safe, stands, hit, side'⟩ := this
+      refine ⟨n, u, plain_shapes (shapes_take shapes n) safe,
+        stands_alike stands (shapes_take shapes n) (positions_take vals n) ?_, hit, ?_⟩
+      · exact fun _ h => ⟨h, fun _ _ => rfl, fun _ _ => rfl⟩
+      · rw [← from_length (from_shapes shapes false)]
+        exact side'
     -- The entry ends in what the plain part steps through.
     have whole : SRoot.refParam e.root = c.known.root → ts <+: c.known.steps →
         ∃ n x, PlainSteps (ts.take n) ∧ (⟨.refParam e.root, ts.take n⟩ : RPlace T).Stands o.tc val st act x ∧

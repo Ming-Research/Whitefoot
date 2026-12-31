@@ -1,6 +1,11 @@
-import Whitefoot.SafetyProof.LaunchRecord
-import Whitefoot.SafetyProof.LaunchSelection
-import Whitefoot.ConcurrencyProof.FrameStep
+module
+
+public import Whitefoot.SafetyProof.LaunchRecord
+public import Whitefoot.SafetyProof.LaunchSelection
+public import Whitefoot.ConcurrencyProof.FrameStep
+
+@[expose] public section
+
 
 namespace Kernel.MemberEntry
 open CallProof

@@ -1,6 +1,8 @@
-import Whitefoot.OwnProofs.ExitOthers
-import Whitefoot.OwnProofs.OpenStateShaped
-import Whitefoot.OwnProofs.StartStore
+module
+
+public import Whitefoot.OwnProofs.ExitOthers
+public import Whitefoot.OwnProofs.OpenStateShaped
+public import Whitefoot.OwnProofs.StartStore
 
 /-!
 # The storage of the entry's caller (PROG-3)
@@ -15,6 +17,9 @@ frames write on their return and the one the outcome of its host call goes to, a
 none (`callerFit`). `CallHistory.lean` reads from it that a slot of the
 caller's storage the entry may write is in its storage's window.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ReturnPlaces

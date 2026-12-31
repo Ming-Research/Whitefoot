@@ -1,8 +1,10 @@
-import Whitefoot.TypeProof.Finite
-import Whitefoot.TypeProof.FullTypes
-import Whitefoot.TypeProof.Subst
-import Whitefoot.Chapter6Statements
-import Whitefoot.Modules.Selection
+module
+
+public import Whitefoot.TypeProof.Finite
+public import Whitefoot.TypeProof.FullTypes
+public import Whitefoot.TypeProof.Subst
+public import Whitefoot.Chapter6Statements
+public import Whitefoot.Modules.Selection
 
 /-! # Finiteness of owned part types
 
@@ -10,13 +12,16 @@ A step from a nominal commutes with substitution. A path can also
 reach a type parameter and then continue inside its actual argument.
 -/
 
+@[expose] public section
+
+
 namespace Kernel.L3
 
 variable {inv : Inventory} {id : DeclId} {ts : List Ty} {cs : List CArg} {fs : List FnTy} {t u : Ty}
 
 namespace PartTypes
 
-private def Fields (p : PartsCell) : Prop := p = .fieldsOwned ∨ p = .payloadFieldsOwned
+def Fields (p : PartsCell) : Prop := p = .fieldsOwned ∨ p = .payloadFieldsOwned
 
 private theorem named_not_fields {r : TypeRow} (h : namedRow id [] = some r) :
     ¬ Fields r.parts := by
@@ -142,7 +147,7 @@ theorem option_step (program : ProgramInventory inv) (t : Ty) :
 
 /-- The fixed fields are parameters, integers, or nominal leaves.
 A shared handle does not own the state it reaches. -/
-private def fixedField : Ty → Bool
+def fixedField : Ty → Bool
   | .param _ | .int .. | .named (.prelude "Bool") .. |
     .named (.prelude "Shared") .. | .named (.prelude "SharedRead") .. => true
   | _ => false
@@ -297,7 +302,7 @@ open Modules (ModId FileId DeclView Program Params)
 
 variable {pr : Params} {l3 : L3Params} {p : Program} {m : ModId} {name : String}
 
-private def Nominal (d : DeclView) : Prop := d.kind = .struct ∨ d.kind = .enum
+def Nominal (d : DeclView) : Prop := d.kind = .struct ∨ d.kind = .enum
 
 private theorem nominal_iff (d : DeclView) :
     (d.kind == .struct || d.kind == .enum) = true ↔ Nominal d := by
@@ -384,7 +389,7 @@ theorem unique_decl {ds : List (DeclId × Decl)} {d e : Decl}
 
 /-- Every program application that can supply a field has the kinds of its
 declaration's full header, function positions included. -/
-private def Ready (pr : Params) (l3 : L3Params) (p : Program) (a : Argument) : Prop :=
+def Ready (pr : Params) (l3 : L3Params) (p : Program) (a : Argument) : Prop :=
   ∀ m name xs, Subterm a (.nominal (.program m name) xs) → ∀ d,
     (Inventory.ofProgram pr l3 p).find? (.program m name) = some d →
     ∃ sc, ScopeOf pr l3 p (.decl m name) sc ∧ d = elaborate sc sc.d ∧
@@ -490,7 +495,7 @@ private theorem instantiate (ea : ExpandedArguments) (decls : Declarations (Inve
       by simp only [List.map_cons, same, (ea.2.2.2.1 xs x b hb).1],
       List.forall_mem_cons.mpr ⟨rb, rz⟩⟩
 
-private def Projected (pr : Params) (l3 : L3Params) (p : Program) (t : Ty) : Prop :=
+def Projected (pr : Params) (l3 : L3Params) (p : Program) (t : Ty) : Prop :=
   ∃ a, FieldGenerated pr l3 p a ∧ Ready pr l3 p a ∧ typePart a = some t
 
 private theorem projected_finite (finite : FiniteSet (FieldGenerated pr l3 p)) :
@@ -606,7 +611,7 @@ private theorem projected_args (h : Projected pr l3 p (.named id ts cs fs)) (mem
 
 /-! ## Formal instances -/
 
-private def formals (ks : List Kind) : List Argument :=
+def formals (ks : List Kind) : List Argument :=
   (positions ks).map fun x => .formal x.kind x.index
 
 theorem fnParts_append (xs ys : List Argument) :

@@ -1,4 +1,6 @@
-import Whitefoot.OwnProofs.RowEditAccess
+module
+
+public import Whitefoot.OwnProofs.RowEditAccess
 
 /-!
 # Part L4, block D, part 5c4d. The descriptor words an access leaves
@@ -7,6 +9,9 @@ An access that passes the tests of a selected place writes no descriptor word
 of a storage a cover selects a slot of: a write at or above such a word is at
 or above the slot, and the word itself is no typed address.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.RowEditClass
 

@@ -1,11 +1,16 @@
-import Whitefoot.Modules.Selection
-import Whitefoot.TypeProof.EntryCongruence
+module
+
+public import Whitefoot.Modules.Selection
+public import Whitefoot.TypeProof.EntryCongruence
 
 /-! # Modules and names after erasing a program's typing results
 
 Erasure keeps the declarations and their order. In a bundle it can drop
 standard library paths that only a call record supplied. Every remaining
 path and its dependencies were selected before erasure. -/
+
+@[expose] public section
+
 
 namespace Kernel.ReportModules
 

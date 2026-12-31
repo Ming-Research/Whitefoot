@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.KnownReferents.Captures
-import Whitefoot.DescribeProof.KnownReferents.Evaluation
+module
+
+public import Whitefoot.DescribeProof.KnownReferents.Captures
+public import Whitefoot.DescribeProof.KnownReferents.Evaluation
 
 /-!
 # Declaring a fixed reference (part L8, #2193)
@@ -9,6 +11,9 @@ itself that the acts read. A borrow instead forms the reference to the root,
 possibly after reading the binding it goes through. In both cases the act
 immediately before the declaration produces the value the declaration binds.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.KnownReferents
 
@@ -47,6 +52,15 @@ theorem takes_no_entries (h : Takes f q p R) (key : Tree → Option KeyOffset) :
   · unfold isReferentStep at is
     split at is
     · next t one => exact RootTypes.no_entries (l := step) (by rw [hk]; rfl) one
+    · cases is
+
+theorem takes_no_descriptor (h : Takes f q p R) (cells : Tree → Option SelectorCells) :
+    descriptorBorrow? cells p = none := by
+  obtain ⟨y, _, _, ⟨hk, _⟩ | ⟨step, hk, is, _⟩⟩ := h
+  · rw [descriptorBorrow?, hk]; rfl
+  · unfold isReferentStep at is
+    split at is
+    · next t one => simp [descriptorBorrow?, hk, one]
     · cases is
 
 theorem takes_place (h : Takes f q p R) {at_ : PlaceAt}
@@ -111,7 +125,8 @@ theorem form_walks {amp : Tree} {x ver : String} (h : Takes f q p R)
   | zero => cases made
   | succ fuel =>
     rw [atomActs] at made
-    simp only [Tree.kids, takes_no_run h, takes_no_entries h] at made
+    simp only [Tree.kids, takes_no_run h, takes_no_entries h, show (scopeReads prm sp src f q).descriptorFor p = none by
+      unfold ActReads.descriptorFor; split <;> first | rfl | exact takes_no_descriptor h _] at made
     obtain ⟨⟨before, at_⟩, got, made⟩ := Option.bind_eq_some_iff.1 made
     obtain ⟨walk, root, path⟩ := takes_place h got
     obtain ⟨ty, _, made⟩ := Option.bind_eq_some_iff.1 made

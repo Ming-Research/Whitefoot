@@ -1,7 +1,9 @@
-import Whitefoot.CallProof.FrameMoves
-import Whitefoot.ConcurrencyProof.CleanupMachines
-import Whitefoot.ConcurrencyProof.StrandOrigins
-import Whitefoot.OwnProofs.MemberOrder
+module
+
+public import Whitefoot.CallProof.FrameMoves
+public import Whitefoot.ConcurrencyProof.CleanupMachines
+public import Whitefoot.ConcurrencyProof.StrandOrigins
+public import Whitefoot.OwnProofs.MemberOrder
 
 /-!
 # The activations of a strand's stack, from its top down
@@ -13,6 +15,9 @@ origin, the later above, or the lower one is the first of another: a member
 that waits for its turn. This orders the activations a member's return and a
 launch pass over, whatever the origins of the strand's other members.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.InOrder
 
@@ -86,7 +91,7 @@ private theorem moves {new : ActId → Prop} {fs gs : List (Frame P)} {md md' : 
     have shape : ∀ a ∈ gs.map Frame.act, ∃ j, a = (f.origin ++ [j], 0) := by
       intro a ha
       obtain ⟨g, hg, rfl⟩ := List.mem_map.mp ha
-      exact (all g hg).2.2.2
+      exact (all g hg).2.2.2.2
     rw [List.map_append] at apart ⊢
     refine List.pairwise_append.mpr ⟨?_, old, ?_⟩
     · refine List.Pairwise.imp_of_mem (fun {a b} ha hb ne => ?_) (List.nodup_append.mp apart).1

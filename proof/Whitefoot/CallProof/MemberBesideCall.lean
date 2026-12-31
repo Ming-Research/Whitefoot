@@ -1,6 +1,11 @@
-import Whitefoot.CallProof.MemberHandleJoins
+module
+
+public import Whitefoot.CallProof.MemberHandleJoins
 
 /-! # Comparing a step with a sibling that may have returned [WAIT-2] -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 

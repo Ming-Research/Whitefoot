@@ -1,7 +1,9 @@
-import Whitefoot.SyntaxProof.DeliveryBasics
-import Whitefoot.DescribeStatements
-import Whitefoot.KnownReferents
-import Whitefoot.PathStands
+module
+
+public import Whitefoot.SyntaxProof.DeliveryBasics
+public import Whitefoot.DescribeStatements
+public import Whitefoot.KnownReferents
+public import Whitefoot.PathStands
 
 /-!
 # The walks and writes of a row (part L8)
@@ -14,6 +16,9 @@ A walk reads the expressions and places at the positions where they are typed
 `DescribeProof/Rows.lean` uses the walk and write statements to prove
 `RowTakesActs` and combines the two form statements into `FormsTakeActs`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -179,8 +184,8 @@ def rowReads (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : S
     let s := s0.stmt
     let fuel := s.tokens.length * 4 + 8
     let rd : ActReads σ :=
-      { names := scopeAt f pt.pos, referent := referentAt f pt.pos, place := referentPlaceAt f pt.pos,
-        litTy := sp.litTy, exprTy := sp.exprTy f pt.pos, measure := measured? prm src, key := prm.key src,
+      { names := scopeAt f pt.pos, referent := referentAt f pt.pos, place := selectedReferent (prm.storage src) f pt.pos,
+        litTy := sp.litTy, exprTy := sp.exprTy f pt.pos, measure := measured? prm src, key := prm.key src, storage := prm.storage src,
         fixed := knownReference f }
     (s, rd, fuel, pt.pos, id) ::
       ((heldMoves prm src f pt.pos (SPt.of pt).phase).map fun m =>

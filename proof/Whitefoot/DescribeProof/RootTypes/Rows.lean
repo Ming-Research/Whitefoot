@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.DeclaredCalls
-import Whitefoot.DescribeProof.RootTypes.Shapes
-import Whitefoot.DescribeProof.RootTypes.Fuel
-import Whitefoot.DescribeProof.RootTypes.Calls
+module
+
+public import Whitefoot.DescribeProof.DeclaredCalls
+public import Whitefoot.DescribeProof.RootTypes.Shapes
+public import Whitefoot.DescribeProof.RootTypes.Fuel
+public import Whitefoot.DescribeProof.RootTypes.Calls
 
 /-!
 # What the source types in a row (#2031)
@@ -11,6 +13,9 @@ binding takes and that the source gives the binding that value's type. The
 tree is the source's, or, at the second row of a statement that moves a part,
 the one that reads the held values (`Back`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.RootTypes
 
@@ -103,17 +108,25 @@ theorem info_result {value : String → Tree → Option (List (Act σ) × String
   exact ⟨rfl, rfl⟩
 
 /-- A call's arguments' acts give the state no root. -/
+theorem info_each {P : Act σ → Prop} {value : String → Tree → Option (List (Act σ) × String)}
+    (each : ∀ name a, Formed.Gives (value name a) fun x => ∀ act ∈ x.1, P act) {dc : DeclaredCall σ}
+    {nm : String → String} {result site : String} {acts : List (Act σ)} {info : CallInfo σ}
+    (h : callInfoBy value dc nm result site = some (acts, info)) : ∀ act ∈ acts, P act := by
+  unfold callInfoBy at h
+  obtain ⟨parts, made, e⟩ := Option.map_eq_some_iff.1 h
+  cases e
+  have all := Formed.gives_mapM (P := fun y : String × List (Act σ) × String × Bool => ∀ act ∈ y.2.1, P act) dc.args
+    (fun x _ => Formed.gives_bind (Formed.gives_any _) fun _ _ =>
+      Formed.gives_bind (each _ _) fun _ h' => Formed.gives_some h') parts made
+  intro act mem
+  obtain ⟨y, hy, mem⟩ := List.mem_flatMap.mp mem
+  exact all y hy act mem
+
 theorem info_rootless {value : String → Tree → Option (List (Act σ) × String)}
     (each : ∀ name a, Formed.Gives (value name a) fun x => Formed.Rootless x.1) {dc : DeclaredCall σ}
     {nm : String → String} {result site : String} {acts : List (Act σ)} {info : CallInfo σ}
     (h : callInfoBy value dc nm result site = some (acts, info)) : Formed.Rootless acts := by
-  unfold callInfoBy at h
-  obtain ⟨parts, made, e⟩ := Option.map_eq_some_iff.1 h
-  cases e
-  have all := Formed.gives_mapM (P := fun y : String × List (Act σ) × String × Bool => Formed.Rootless y.2.1) dc.args
-    (fun x _ => Formed.gives_bind (Formed.gives_any _) fun _ _ =>
-      Formed.gives_bind (each _ _) fun _ h' => Formed.gives_some h') parts made
-  exact Formed.rootless_flat all
+  exact info_each (P := fun a => Formed.rooting a = false) each h
 
 /-- A starting call's acts, with the name and the declared type of its result. -/
 theorem start_decl {caller : String} {fuel : Nat} {e : Tree} {nm : String → String} {result site : String}
@@ -330,7 +343,7 @@ omit reads laws hf map here hs w in
 /-- Restoring held operands leaves the name of a single binding alone. -/
 theorem single_back (is : s.prod = "let_stmt") {k x o : Tok} {rhs : Tree}
     (shape : s0.stmt = .node "let_stmt" [.leaf k, .leaf x, .leaf o, m.written rhs])
-    (low : x.shape = .lower) (shaped : x.shaped = true) : bindsAfter s = [x.text] := by
+    (low : x.shape = .lower) (shaped : x.readable = true) : bindsAfter s = [x.text] := by
   obtain ⟨l, rfl⟩ := node_of is (by decide)
   have kids : [Tree.leaf k, .leaf x, .leaf o, m.written rhs] = l.map m.written := by
     rw [← show s0.stmt.kids = [Tree.leaf k, .leaf x, .leaf o, m.written rhs] by rw [shape]; rfl]

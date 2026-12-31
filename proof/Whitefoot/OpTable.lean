@@ -1,7 +1,9 @@
-import Whitefoot.OpRowsFloat
-import Whitefoot.OpWindows
-import Whitefoot.RelMeaning
-import Whitefoot.Step
+module
+
+public import Whitefoot.OpRowsFloat
+public import Whitefoot.OpWindows
+public import Whitefoot.RelMeaning
+public import Whitefoot.Step
 
 /-!
 # The operation table (OP-17)
@@ -13,6 +15,9 @@ operation rows of the relation language's interface (`RelSetting`'s
 applies a family for the construct table's rows (part L2), and the families
 an overlapped run reduces by (`Family`, part L1).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

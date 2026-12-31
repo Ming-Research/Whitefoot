@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.CellRows
-import Whitefoot.ConcurrencyProof.VariedStep
-import Whitefoot.OwnProofs.ExitOthers
+module
+
+public import Whitefoot.ConcurrencyProof.CellRows
+public import Whitefoot.ConcurrencyProof.VariedStep
+public import Whitefoot.OwnProofs.ExitOthers
 
 /-! # The steps of an accumulating row and of the release it owes
 
@@ -15,6 +17,9 @@ Nothing here formalizes a sentence of the specification: it is proof machinery
 over part L1's machine for #2186, which proves of a derived site what
 `CellsAccumulate` and `MemberSite.Contributions` ask.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace Varied

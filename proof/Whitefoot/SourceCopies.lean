@@ -1,8 +1,10 @@
-import Whitefoot.ContextParts
-import Whitefoot.SourceNames
-import Whitefoot.SourceRowsProof
-import Whitefoot.ConcurrencyProof.CopiesUnnamed
-import Whitefoot.MemberRowsProof
+module
+
+public import Whitefoot.ContextParts
+public import Whitefoot.SourceNames
+public import Whitefoot.SourceRowsProof
+public import Whitefoot.ConcurrencyProof.CopiesUnnamed
+public import Whitefoot.MemberRowsProof
 
 /-!
 # A source's rows name no member's copy, and refer to no temporary
@@ -17,6 +19,9 @@ written and taken whole, and no reference is formed of one. What the host
 supplies selects no place (`RowsNameTheirPlaces`), so no strand of an
 execution names a member's copy (`siteCode_copiesUnnamed`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -353,7 +358,20 @@ private theorem closed_operands (cl : WalkClosed G) (prm : RowParams) (src : Sou
               · exact place _ _ fun q hq => cl.read (ref_place hq) fun h hh =>
                   plain_entries cl (fun _ _ hm hks => hk _ (ref_plain_keys hm hks)) hh
               · exact cl.outside _
-            · exact place _ _ fun q hq => hk _ hq
+            · split
+              · rename_i d _
+                refine place _ _ fun q hq => ?_
+                have next (i : Held) : G (withDescriptor d q i k) := by
+                  unfold withDescriptor
+                  repeat' first
+                    | exact cl.outside _
+                    | exact plain_run cl hq hk
+                    | (refine cl.read (Place.open_of_root (p := q.place) rfl (ref_place hq)) ?_; intro _ _)
+                    | split
+                split
+                · exact atom _ _ fun i _ => next i
+                · exact next _
+              · exact place _ _ fun q hq => hk _ hq
         | some r => exact runOf _ _ hk
       · repeat' first
           | exact cl.outside _
@@ -637,7 +655,7 @@ private theorem written_plain {args : List (String × Held)} (h : ArgsPlain args
     exact (h a ha).2.outside p (List.mem_append_left _ hp)
 
 /-- The names of an instance's parameters are plain. -/
-private abbrev TargetPlain (t : CallTarget) : Prop := ∀ p ∈ t.params, PlainName p.1
+abbrev TargetPlain (t : CallTarget) : Prop := ∀ p ∈ t.params, PlainName p.1
 
 private theorem plain_enterTarget {t : CallTarget} (names : TargetPlain t) {hs : List Held}
     (values : ∀ v ∈ hs, v.Plain) {dest : Place} (hd : dest.outsideCopies = true) {resume : Option P} :

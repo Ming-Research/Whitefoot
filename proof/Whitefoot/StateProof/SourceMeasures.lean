@@ -1,7 +1,12 @@
-import Whitefoot.StateProof.ActMeasures
-import Whitefoot.DescribeProof.Forms.Evaluating
+module
+
+public import Whitefoot.StateProof.ActMeasures
+public import Whitefoot.DescribeProof.Forms.Evaluating
 
 /-! # Measure demands of source evaluations -/
+
+@[expose] public section
+
 
 namespace Kernel.StateProof
 open Extend Growing DescribeProof.Formed
@@ -110,6 +115,12 @@ theorem range (s : State σ) (x len root : String) (path : SPath) (ty : σ.Ty)
     (sel : Capture) {e : Term} (shape : sourceShape (Act.formRange (σ := σ) x len root path ty sel e) = true) :
     NoDemand s (s.perform (.formRange x len root path ty sel e)) := by
   cases e <;> try exact False.elim (Bool.false_ne_true shape)
+  case name =>
+    rw [State.perform]
+    unfold State.formRange
+    split
+    · exact refl _
+    · exact ((value s _ _ _).trans (value _ _ _ _)).trans (fact _ _ _ _ _ (number s _ _))
   rename_i a b
   cases a <;> try exact False.elim (Bool.false_ne_true shape)
   cases b <;> try exact False.elim (Bool.false_ne_true shape)

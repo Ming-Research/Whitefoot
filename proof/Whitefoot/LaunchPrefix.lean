@@ -1,14 +1,19 @@
-import Whitefoot.CallStatements
-import Whitefoot.CallProof.Beginnings
-import Whitefoot.LaunchRows
-import Whitefoot.LaunchAnswers
-import Whitefoot.ConcurrencyProof.MemberRestrict
+module
+
+public import Whitefoot.CallStatements
+public import Whitefoot.CallProof.Beginnings
+public import Whitefoot.LaunchRows
+public import Whitefoot.LaunchAnswers
+public import Whitefoot.ConcurrencyProof.MemberRestrict
 
 /-! # Launch judgments up to the first taken permission [SAFE-2, PAR-1]
 
 The frame that owns a parameter may be suspended while a member runs in
 order. Its field-only row paths select from the original entry bindings.
 The rest of each path is evaluated in the launch store. -/
+
+@[expose] public section
+
 
 namespace Kernel.LaunchFrame
 
@@ -47,7 +52,7 @@ theorem answers (launch : LaunchingAt c env (ms n) f)
   rintro p q ask l l' v w ⟨k, k', pair, first, second⟩
   obtain ⟨st, run⟩ := running launch first
   obtain ⟨nums, desc⟩ := read.members st run k k' p q ask l l' v w pair first second
-  exact ⟨answeredAt laws desc (launchStore (ms n) f) f.act, shared first second nums, made laws desc⟩
+  exact ⟨answeredAt laws desc (siteLaunchStore c env (ms n) f) f.act, shared first second nums, made laws desc⟩
 
 theorem parameters (launch : LaunchingAt c env (ms n) f)
     (read : Reading c env prog r ms n f)
@@ -67,10 +72,10 @@ theorem parameters (launch : LaunchingAt c env (ms n) f)
   obtain ⟨original, widened⟩ := Bool.and_eq_true_iff.mp says
   intro wide
   cases wide with
-  | false => exact joined row left right original (shared first second nums)
+  | false => exact joined (src₀ := c.code.base.source) (L := launchLedger c env (ms n) f) row left right original (shared first second nums)
   | true =>
     obtain ⟨hp, hq⟩ := rowCoversApart_paths original
-    have both := joined (v := v) (w := w) (p := p.widened) (q := q.widened) (same := c.code.same p q)
+    have both := joined (src₀ := c.code.base.source) (L := launchLedger c env (ms n) f) (v := v) (w := w) (p := p.widened) (q := q.widened) (same := c.code.same p q)
       row left right widened (shared first second nums)
     rw [SitePlace.widened_loc hp.1, SitePlace.widened_loc hq.1] at both
     exact both

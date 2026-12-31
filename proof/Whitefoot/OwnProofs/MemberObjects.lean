@@ -1,4 +1,6 @@
-import Whitefoot.OwnProofs.MemberCalls
+module
+
+public import Whitefoot.OwnProofs.MemberCalls
 
 /-!
 # Object operations during an in-order group
@@ -7,6 +9,9 @@ A callee can change handles, including those held until the end of an
 atomic statement. Projection keeps the object list and the order of the
 pending releases produced by these operations.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.InOrder
 

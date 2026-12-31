@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.ReferentVersions.Entry
-import Whitefoot.StateProof.CallWrites.Fold
-import Whitefoot.StateProof.Header.Places
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.Entry
+public import Whitefoot.StateProof.CallWrites.Fold
+public import Whitefoot.StateProof.Header.Places
 
 /-!
 # Walking through a projected slot (#2199)
@@ -10,6 +12,9 @@ value cannot create such a vacancy. At a header and after the writes of
 a call, either the old slot or the incoming one supplies its presence.
 No type judgment about an intermediate window is needed.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

@@ -1,9 +1,11 @@
-import Whitefoot.TypeProof.EntryConsts
-import Whitefoot.TypeProof.IntegerReceivers
-import Whitefoot.TypeProof.ScopeTypes
-import Whitefoot.TypeProof.ConstApplications
-import Whitefoot.TypeProof.ModuleInputCompose
-import Whitefoot.TypeProof.Constants
+module
+
+public import Whitefoot.TypeProof.EntryConsts
+public import Whitefoot.TypeProof.IntegerReceivers
+public import Whitefoot.TypeProof.ScopeTypes
+public import Whitefoot.TypeProof.ConstApplications
+public import Whitefoot.TypeProof.ModuleInputCompose
+public import Whitefoot.TypeProof.Constants
 
 /-! # Written const arguments at literal instances (L3, part 7, item 3)
 
@@ -20,6 +22,9 @@ Substitution folds an operation over two literals only where both operands
 and the value lie in `u64` (`CArg.foldOp`), as evaluation does, so a
 written operand of any size keeps the two in agreement (`foldOp_iff`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace L3
@@ -133,7 +138,7 @@ private theorem value_subst_closed (nm : String → Option Int) (σ : List CArg)
       simp [CArg.value, inU64_ok (foldOp_lt hf)]
 
 /-- A substituted argument: a literal that is its own value, or a fault. -/
-private def Shape (nm : String → Option Int) (b : CArg) : Prop :=
+def Shape (nm : String → Option Int) (b : CArg) : Prop :=
   (∃ v, b = .lit v ∧ CArg.value nm b = some (.ok v)) ∨ ∃ e, CArg.value nm b = some (.error e)
 
 private theorem single_shape {nm : String → Option Int} {σ : List CArg} {x : CArg}

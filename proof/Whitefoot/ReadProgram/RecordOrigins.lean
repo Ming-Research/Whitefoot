@@ -1,0 +1,235 @@
+module
+
+public import Whitefoot.ReadProgram.SourceProof
+public import Whitefoot.ReadRecords.ProgramProof
+
+@[expose] public section
+
+
+namespace Kernel.ReadProgram.Declarations
+
+open ReadRecords
+open Modules (FileId DeclView)
+open DeliveryProof
+
+def segment (kind : RecordKind) (bs : Bytes) (p : Nat × Nat) :=
+  judgeSegment kind p.1 ((bs.drop p.1).take (p.2 - p.1))
+
+/-- The tokens of a record's segments are each there once and have distinct starts. -/
+private theorem ordered (kind : RecordKind) (bs : Bytes) (ss : List (Nat × Nat))
+    (pass : ∀ r ∈ ss.map (segment kind bs), r.1 = [])
+    (link : ∀ i, i + 1 < ss.length → (ss.getD i (0, 0)).2 = (ss.getD (i + 1) (0, 0)).1)
+    (width : ∀ p ∈ ss, p.1 ≤ p.2) (lo : Nat) (first : ∀ p, ss.head? = some p → lo ≤ p.1) :
+    let ts := (ss.map (segment kind bs)).flatMap (·.2)
+    (∀ t ∈ ts, lo ≤ t.start ∧ t.start < t.stop) ∧ ts.Pairwise (fun t u => t.start < u.start) := by
+  induction ss generalizing lo with
+  | nil => simp
+  | cons p ps ih =>
+    have ok := pass _ (List.mem_map_of_mem List.mem_cons_self)
+    have formed := (RenderInv.judgeSegment_pass (kind := kind) (pos := p.1)
+      (bs := (bs.drop p.1).take (p.2 - p.1)) ok).1
+    obtain ⟨placed, sorted, _⟩ := lexLossless _ _ _ formed
+    have after : ∀ q, ps.head? = some q → p.2 ≤ q.1 := by
+      intro q eq
+      cases ps with
+      | nil => cases eq
+      | cons r rs =>
+        cases eq
+        exact Nat.le_of_eq (link 0 (by simp))
+    obtain ⟨later, distinct⟩ := ih (fun r hr => pass r (List.mem_cons_of_mem _ hr))
+      (fun i hi => link (i+1) (by simpa using hi)) (fun r hr => width r (List.mem_cons_of_mem _ hr)) p.2 after
+    have bounds : ∀ t ∈ (segment kind bs p).2, lo ≤ t.start ∧ t.start < t.stop ∧ t.stop ≤ p.2 := by
+      intro t ht
+      obtain ⟨start, pos, stop, _⟩ := placed t ht
+      have lower := first p rfl
+      have w := width p List.mem_cons_self
+      rw [List.length_take] at stop
+      omega
+    simp only [List.map_cons, List.flatMap_cons]
+    constructor
+    · intro t ht
+      rcases List.mem_append.mp ht with h | h
+      · exact ⟨(bounds t h).1, (bounds t h).2.1⟩
+      · exact ⟨Nat.le_trans (first p rfl) (Nat.le_trans (width p List.mem_cons_self) (later t h).1), (later t h).2⟩
+    · rw [List.pairwise_append]
+      refine ⟨?_, distinct, fun a ha b hb =>
+        Nat.lt_of_lt_of_le (bounds a ha).2.1 (Nat.le_trans (bounds a ha).2.2 (later b hb).1)⟩
+      exact sorted.imp_of_mem fun {a b} ha _ e => Nat.lt_of_lt_of_le (bounds a ha).2.1 e
+
+private theorem starts {kind : RecordKind} {bs : Bytes} {tree : Tree} {toks : List Tok}
+    (derived : judgeRecord kind bs = .derived tree toks) :
+    tree.tokens.Pairwise (fun t u => t.start < u.start) := by
+  obtain ⟨all, flat, der⟩ := RenderInv.judgeRecord_derived derived
+  have same := ((recognitionExact kind.start toks).1 (RenderInv.start_isSome kind) tree der).2
+  obtain ⟨_, _, _, link, strict⟩ := segmentsPartition kind bs
+  have width : ∀ p ∈ segments kind bs, p.1 ≤ p.2 := by
+    by_cases empty : bs = []
+    · subst bs
+      simp [segments]
+    · exact fun p hp => Nat.le_of_lt (strict empty p hp)
+  have ord := ordered kind bs (segments kind bs) all link width 0 (fun _ _ => Nat.zero_le _)
+  rw [same, ← flat]
+  exact ord.2
+
+private theorem flat (xs : List Tree) : Tree.tokensList xs = xs.flatMap Tree.tokens := by
+  induction xs <;> simp_all [Tree.tokensList]
+
+private theorem flatten (xs : List Tree) (items : ∀ i ∈ xs, i.prod = "item") :
+    (xs.flatMap Tree.kids).flatMap Tree.tokens = Tree.tokensList xs := by
+  induction xs with
+  | nil => rfl
+  | cons i xs ih =>
+    have h := items i List.mem_cons_self
+    have e : i.kids.flatMap Tree.tokens = i.tokens := by
+      cases i with
+      | leaf => exact absurd (show "" = "item" from h) (by decide)
+      | node => exact (flat _).symm
+    rw [List.flatMap_cons, List.flatMap_append, e, ih (fun j hj => items j (List.mem_cons_of_mem _ hj)), Tree.tokensList]
+
+private theorem distinct (f : FileId) (xs : List Tree)
+    (order : (xs.flatMap Tree.tokens).Pairwise (fun t u => t.start < u.start))
+    (n m : Tree) (hn : n ∈ xs) (hm : m ∈ xs) (a b : Tok)
+    (ha : n.tokens.head? = some a) (hb : m.tokens.head? = some b)
+    (eq : nodeSpan f n = nodeSpan f m) : n = m := by
+  have same := congrArg Modules.Site.start eq
+  simp only [nodeSpan, spanOf, ha, hb, Option.map_some, Option.getD_some] at same
+  have an := List.mem_of_mem_head? (show a ∈ n.tokens.head? from ha)
+  have bm := List.mem_of_mem_head? (show b ∈ m.tokens.head? from hb)
+  induction xs with
+  | nil => cases hn
+  | cons x xs ih =>
+    rw [List.flatMap_cons, List.pairwise_append] at order
+    rcases List.mem_cons.mp hn with rfl | hn' <;> rcases List.mem_cons.mp hm with eq | hm'
+    · exact eq.symm
+    · exact absurd same (Nat.ne_of_lt (order.2.2 a an b (List.mem_flatMap.mpr ⟨m, hm', bm⟩)))
+    · subst x
+      exact absurd same.symm (Nat.ne_of_lt (order.2.2 b bm a (List.mem_flatMap.mpr ⟨n, hn', an⟩)))
+    · exact ih order.2.1 hn' hm'
+
+private theorem itemData {f : FileId} {item : Tree} {d : DeclView} (syn : L3.SourceRecord.ItemSyntax item)
+    (hd : (readItem f item).1 = .decl d) :
+    ∃ n ∈ item.kids, ReadRecords.Good n ∧ n.prod ≠ "" ∧ d.site = nodeSpan f n ∧
+      (d.kind = .struct → n.prod = "struct_decl") ∧
+      (d.kind = .enum → n.prod = "enum_decl") ∧
+      (d.kind = .func → n.prod = "fn_decl" ∧
+        ∃ w outer, d.header.params = (readSignature .header w outer n).1.params ∧
+          d.header.results = (readSignature .header w outer n).1.results) := by
+  obtain ⟨good, prod⟩ := good_item syn
+  obtain ⟨n, one, gn, hq⟩ := item_node good prod
+  have inside := List.mem_filter.mp (show n ∈ item.kids.filter (·.prod != "") by rw [one]; exact List.mem_cons_self)
+  refine ⟨n, inside.1, gn, by simpa using inside.2, ?_⟩
+  change (itemOf f item).1 = _ at hd
+  unfold itemOf at hd
+  simp only [one] at hd
+  simp only [declProductions, List.mem_cons, List.not_mem_nil, or_false] at hq
+  rcases hq with q|q|q|q|q|q|q|q
+  all_goals
+    simp only [q, beq_self_eq_true, String.reduceBEq, Bool.false_eq_true, ↓reduceIte, readDecl] at hd
+  · generalize (readAlias {file := f, role := .signature} n).1 = a at hd
+    cases a <;> cases hd
+  · cases hd
+  all_goals
+    split at hd <;> try contradiction
+  all_goals
+    cases hd
+    refine ⟨rfl, ?_, ?_, ?_⟩
+    all_goals first | exact fun _ => q | exact fun _ => ⟨q, {file := f, role := .signature}, headerBinders (readGenerics {file := f, role := .signature} (child? n "generics")).1, rfl, rfl⟩ | intro h; cases h
+
+private theorem viewTree (p : SourceProgram) (file : FileId) :
+    (readProgram p).view file = {} ∨
+    ∃ t, (treesOf p .source).lookup file = some t ∧
+      (readProgram p).view file = L3.SourceRecord.assemble (t.kids.map (readItem file)) := by
+  change (((L3.SourceRecord.projectRecords readItem
+    ((treesOf p .source).filter fun a => belongs p (ReadRecords.frameOf p) a.1)).lookup file).getD {}) = _ ∨
+    ∃ t, _ ∧ (((L3.SourceRecord.projectRecords readItem
+      ((treesOf p .source).filter fun a => belongs p (ReadRecords.frameOf p) a.1)).lookup file).getD {}) = _
+  generalize treesOf p .source = xs
+  induction xs with
+  | nil => exact .inl rfl
+  | cons a xs ih =>
+    obtain ⟨f,t⟩ := a
+    by_cases eq : file = f
+    · subst f
+      by_cases inside : belongs p (ReadRecords.frameOf p) file = true
+      · exact Or.inr ⟨t, by simp, by simp [L3.SourceRecord.projectRecords, inside]⟩
+      · left
+        have no : ∀ l : List (FileId × Tree),
+            (L3.SourceRecord.projectRecords readItem (l.filter fun a => belongs p (ReadRecords.frameOf p) a.1)).lookup file = none := by
+          intro l
+          apply List.lookup_eq_none_iff.mpr
+          intro x hx
+          obtain ⟨⟨u, v⟩, h, rfl⟩ := List.mem_map.mp hx
+          have ne : u ≠ file := by rintro rfl; exact inside (List.mem_filter.mp h).2
+          simp [Ne.symm ne]
+        rw [no]; rfl
+    · have ne' : (file == f) = false := beq_eq_false_iff_ne.mpr eq
+      cases e : belongs p (ReadRecords.frameOf p) f <;>
+        simp only [L3.SourceRecord.projectRecords, List.filter_cons, e, Bool.false_eq_true,
+          ↓reduceIte, List.map_cons, List.lookup_cons, ne'] <;> exact ih
+
+private theorem firstToken {n : Tree} (h : ReadRecords.Good n)
+    (kind : n.prod ∈ "alias_decl" :: "heap_decl" :: declProductions) :
+    ∃ a, n.tokens.head? = some a := by
+  cases e : n.tokens with
+  | cons => exact ⟨_,rfl⟩
+  | nil =>
+    have k := null_of h.shapes (by simp [Tree.tokensList, e])
+    have no : ∀ s ∈ "alias_decl" :: "heap_decl" :: declProductions, nullT (.ref s) = false := by decide +kernel
+    exact absurd k (by rw [no _ kind]; decide)
+
+private theorem childInfo {item n : Tree} (syn : L3.SourceRecord.ItemSyntax item) (h : n ∈ item.kids)
+    (named : n.prod ≠ "") : ∃ a, n.tokens.head? = some a := by
+  obtain ⟨good, prod⟩ := good_item syn
+  obtain ⟨k, one, gn, hq⟩ := item_node good prod
+  have mem : n ∈ item.kids.filter (·.prod != "") := List.mem_filter.mpr ⟨h, show (n.prod != "") = true by simp [named]⟩
+  rw [one, List.mem_singleton] at mem
+  subst n
+  exact firstToken gn hq
+
+/-- The untyped record and the source rewriter select the same declaration by span. -/
+theorem recordOrigin {p : SourceProgram} {f : FileId} {d : DeclView}
+    (hd : d ∈ ((readProgram p).view f).decls) :
+    ∃ n, declarationNode (treesOf p .source) f d = some n ∧ ReadRecords.Good n ∧
+      (d.kind = .struct → n.prod = "struct_decl") ∧
+      (d.kind = .enum → n.prod = "enum_decl") ∧
+      (d.kind = .func → n.prod = "fn_decl" ∧
+        ∃ w outer, d.header.params = (readSignature .header w outer n).1.params ∧
+          d.header.results = (readSignature .header w outer n).1.results) := by
+  rcases viewTree p f with empty | ⟨t, ht, view⟩
+  · rw [empty] at hd; cases hd
+  rw [view] at hd
+  obtain ⟨bs, hb⟩ := mem_treesOf (ReadRecords.mem_of_lookup ht)
+  unfold treeOf at hb
+  split at hb
+  · rename_i _ toks run
+    cases hb
+    obtain ⟨items, rfl, every⟩ := L3.SourceRecord.derived_items run
+    obtain ⟨iv, hiv, ed⟩ := List.mem_filterMap.mp hd
+    obtain ⟨part, hp, rfl⟩ := List.mem_map.mp hiv
+    obtain ⟨i, hi, rfl⟩ := List.mem_map.mp hp
+    have eq : (readItem f i).1 = .decl d := by
+      cases e : (readItem f i).1 <;> rw [e] at ed <;> cases ed
+      rfl
+    obtain ⟨n, hn, gn, named, span, data⟩ := itemData (every i hi) eq
+    refine ⟨n, ?_, gn, data⟩
+    unfold declarationNode
+    rw [ht, Option.bind_some]
+    have mem : n ∈ items.flatMap Tree.kids := List.mem_flatMap.mpr ⟨i,hi,hn⟩
+    change (items.flatMap Tree.kids).find? _ = some n
+    cases h : (items.flatMap Tree.kids).find? (fun k => k.prod != "" && nodeSpan f k == d.site) with
+    | none =>
+      have no := List.find?_eq_none.mp h n mem
+      simp [named, span] at no
+    | some m =>
+      have sat := List.find?_some h
+      obtain ⟨hm, hs⟩ := Bool.and_eq_true_iff.mp sat
+      have found := List.mem_of_find?_eq_some h
+      obtain ⟨j, hj, hk⟩ := List.mem_flatMap.mp found
+      obtain ⟨a, ha⟩ := childInfo (every i hi) hn named
+      obtain ⟨b, hb⟩ := childInfo (every j hj) hk (by simpa using hm)
+      have order := starts run
+      rw [Tree.tokens, ← flatten items (fun l hl => (good_item (every l hl)).2)] at order
+      exact congrArg some (distinct f _ order m n found mem b a hb ha ((eq_of_beq hs).trans span))
+  · cases hb
+
+end Kernel.ReadProgram.Declarations

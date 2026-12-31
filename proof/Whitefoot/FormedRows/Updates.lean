@@ -1,14 +1,19 @@
-import Whitefoot.FormedRows.Statements
-import Whitefoot.DescribeProof.KnownReferents.SetTargets
-import Whitefoot.DescribeProof.KnownReferents.UpdateArgument
-import Whitefoot.DescribeProof.ObjectSites
-import Whitefoot.ReadRecords.ValuesProof
+module
+
+public import Whitefoot.FormedRows.Statements
+public import Whitefoot.DescribeProof.KnownReferents.SetTargets
+public import Whitefoot.DescribeProof.KnownReferents.UpdateArgument
+public import Whitefoot.DescribeProof.ObjectSites
+public import Whitefoot.ReadRecords.ValuesProof
 
 /-! # The place taken by an in-place update
 
 The update test compares spellings. A literal and a borrow are both
 single-child atoms, but neither starts with the target's identifier.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormedRows
 
@@ -34,7 +39,7 @@ private theorem literal_ne {x t : Tok} (lit : Word t .literal) (id : Word x .ide
     exact Bool.false_ne_true (no.symm.trans id.sat)
   · cases xs
 
-private def StartsIdent (target : Tree) : Prop :=
+def StartsIdent (target : Tree) : Prop :=
   ∃ x rest, Word x .ident ∧ target.tokens = x :: rest
 
 private theorem starts {ks : List Tree} (h : Checked (.node "place" ks)) :
@@ -82,7 +87,9 @@ open DescribeProof.RootTypes in
 private theorem set_back (h : Checked pi.stmt) (is : pi.stmt.prod = "set_stmt") :
     ∃ m, Back pi.stmt m (effective pi) ∧ SameTarget pi.stmt (effective pi) := by
   have d : Each DescribeProof.RootTypes.Derived pi.stmt := shapes_derived h.good.shapes
-    (fun t ht => h.good.tokens _ (by simpa [Tree.tokensList] using ht)) _ List.mem_cons_self
+    (fun t ht => by
+      have shaped := h.good.tokens t (by simpa [Tree.tokensList] using ht)
+      rw [Tok.readable, shaped, Bool.true_or]) _ List.mem_cons_self
   obtain ⟨ks, eq⟩ := node_of is (by decide)
   have plain : pi.stmt.stmt = pi.stmt := by rw [eq]; rfl
   have R := root_of d
@@ -132,7 +139,9 @@ theorem assignment_after (h : Within (pi.fuel / 2) pi.stmt) (is : pi.stmt.prod =
   refine ⟨all, ⟨_, hit, path.toChecked.place, by have := path.enough; omega⟩, selected, ?_⟩
   intro e a p moves right first update arg picked
   have d : Each DescribeProof.RootTypes.Derived pi.stmt := DescribeProof.RootTypes.shapes_derived h.good.shapes
-    (fun t ht => h.good.tokens _ (by simpa [Tree.tokensList] using ht)) _ List.mem_cons_self
+    (fun t ht => by
+      have shaped := h.good.tokens t (by simpa [Tree.tokensList] using ht)
+      rw [Tok.readable, shaped, Bool.true_or]) _ List.mem_cons_self
   have source := back.find right
   rw [plain] at source
   have written := d.kid (List.mem_of_find?_eq_some source)

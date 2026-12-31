@@ -1,5 +1,7 @@
-import Whitefoot.PointReading
-import Whitefoot.State
+module
+
+public import Whitefoot.PointReading
+public import Whitefoot.State
 
 /-!
 # The arrivals of an execution
@@ -23,6 +25,9 @@ its own records as it runs; the statement of the first concurrent case
 `ReadyArrivals.lean` states that they are the strands of each machine that
 execute a row next.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
