@@ -4,7 +4,7 @@ import Whitefoot.ReadProgram.Equations
 import Whitefoot.ReadProgram.BorrowProjection
 import Whitefoot.ReadProgram.RowFit
 import Whitefoot.ReadProgram.Aggregates
-import Fixtures.Review2427
+import Fixtures.Review2427Laws
 
 namespace Kernel.ReadProgram.Probes
 open Fixtures Review2427 Laws
