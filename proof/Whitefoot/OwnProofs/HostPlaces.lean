@@ -1,9 +1,12 @@
 module
 
-public import Whitefoot.OwnProofs.CallSteps
 public import Whitefoot.OwnProofs.ExitControlSame
 public import Whitefoot.OwnProofs.HostCalls
 public import Whitefoot.OwnProofs.OpenStateShaped
+public import Whitefoot.OwnProofs.RowDoneQualified
+public import Whitefoot.OwnProofs.StackWrites
+public import Whitefoot.OwnProofs.UpdateTarget
+public import Whitefoot.OwnProofs.CallWaits
 
 /-!
 # The places a host call writes (#1876)

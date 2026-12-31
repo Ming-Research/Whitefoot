@@ -1850,13 +1850,21 @@ fast_room() {
         bash -e "$work/fast-room.sh" > "$runner/log" 2>&1 || fail "$1: $(cat "$runner/log")"
     [ "$(cat "$runner/output")" = "$5" ] || fail "$1: said '$(cat "$runner/output")': $(cat "$runner/log")"
     [ "$(sed -n '/^parts<</{n;p;}' "$runner/split")" = "$6" ] || fail "$1: left the parts $(cat "$runner/split"): $(cat "$runner/log")"
-    if [ -n "$7" ]; then want="asked $7 30 6 3"; fi
+    if [ -n "$7" ]; then want="asked $7 30 8 6 3"; fi
     [ "$(grep '^asked ' "$runner/log" || true)" = "$want" ] || fail "$1: expected '$want': $(cat "$runner/log")"
 }
-fast_room 'a large build with room for six' 0 6 '' room=true '[0,1,2,3]' 96
+# More modules than eight machines compile at once.
+for extra in {10..50}; do
+    echo 'def x := 1' > "proof/Extra$extra.lean"
+    echo "import Extra$extra" >> proof/Whitefoot.lean
+    echo "4000000 Extra$extra.lean" >> proof/whitefoot-times
+done
+fast_room 'a large build with room for eight' 0 8 '' room=true '[0,1,2,3,4,5,6,7]' 96
 fast_room 'a large build with room for three' 0 3 '' room=true '[0,1,2]' 96
-fast_room 'a large build without room' 1 6 '' '' '[0,1,2,3]' 96
-fast_room 'nothing to divide' 0 6 "proof-lake-v2-Linux-cfg-$(git rev-parse HEAD:proof)" '' '[]' ''
+fast_room 'a large build without room' 1 8 '' '' '[0,1,2,3,4,5,6,7]' 96
+rm proof/Extra??.lean
+git checkout -q -- proof/Whitefoot.lean
+fast_room 'nothing to divide' 0 8 "proof-lake-v2-Linux-cfg-$(git rev-parse HEAD:proof)" '' '[]' ''
 git reset -q --hard "$before_kinds"
 rm -r .github proof/whitefoot-times
 }
@@ -2192,7 +2200,9 @@ STANDIN
     logged_part() {
         local number=$1 conclusion=$2 broken=$3 runner=$FAKE_JOIN/runner-$1
         shift 3
-        mkdir -p "$runner/proof" "$runner/temp/proof-logs"
+        mkdir -p "$runner/proof" "$runner/temp/proof-logs" "$runner/temp/share"
+        cp "$(dirname "$script")/proof-share.pl" "$runner/temp/"
+        : > "$runner/temp/share/plan"
         touch -d '@1800000000' "$runner/temp/mark"
         make_products "$runner" 1800000010.5 "$@"
         {

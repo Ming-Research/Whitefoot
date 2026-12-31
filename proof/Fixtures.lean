@@ -713,6 +713,7 @@ import Fixtures.Review2391SecondSource
 import Fixtures.Review2391SecondVariants
 import Fixtures.Review2358Again
 import Fixtures.Review2358Ordinary
+import Fixtures.CertificatePrograms
 import Fixtures.Review2400
 import Fixtures.Review2400Lookup
 import Fixtures.Review2400Trace

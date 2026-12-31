@@ -3,6 +3,7 @@ module
 public import Whitefoot.ConcurrencyProof.WaitCalls
 public import Whitefoot.SafetyPremises.Common
 public import Whitefoot.CallProof.MemberFrozen
+public import Whitefoot.SourceCopies
 
 @[expose] public section
 

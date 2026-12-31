@@ -1,7 +1,8 @@
 module
 
-public import Whitefoot.DescribeProof.HeldReferences.ProjectedNumbers
 public import Whitefoot.DescribeProof.WaysKept.HostEvents
+public import Whitefoot.DescribeProof.HeldReferences.Join
+public import Whitefoot.DescribeProof.HeldReferences.Numbers
 
 /-! # A selected number through binding changes and store changes -/
 
