@@ -496,6 +496,145 @@ theorem parameterClauses {b : Built} {o : Outer} {prm : RowParams} {J : ChapterI
   intro _ _ _ k _
   rw [ctx]
 
+/-! ## The steps of a declared row -/
+
+private theorem split_nonempty : ∀ cs : List Char, splitAtDots cs ≠ []
+  | [] => List.cons_ne_nil _ _
+  | c :: cs => by
+    unfold splitAtDots
+    split
+    · split <;> exact List.cons_ne_nil _ _
+    · exact List.cons_ne_nil _ _
+
+private theorem split_free : ∀ (cs : List Char), ∀ w ∈ splitAtDots cs, '.' ∉ w
+  | [], w, h => by
+    have eq : w = [] := List.mem_singleton.mp h
+    rw [eq]
+    exact List.not_mem_nil
+  | c :: cs, w, h => by
+    have ih := split_free cs
+    unfold splitAtDots at h
+    split at h
+    · rename_i v vs eq
+      rw [eq] at ih
+      split at h
+      · rcases List.mem_cons.mp h with rfl | h
+        · exact List.not_mem_nil
+        · exact ih w h
+      · rename_i dot
+        rcases List.mem_cons.mp h with rfl | h
+        · intro inside
+          rcases List.mem_cons.mp inside with e | e
+          · exact dot (beq_iff_eq.mpr e.symm)
+          · exact ih v List.mem_cons_self e
+        · exact ih w (List.mem_cons_of_mem _ h)
+    · rename_i nil
+      exact absurd nil (split_nonempty cs)
+
+private theorem name_free {s n : String} (h : n ∈ (suffixNames s).2) : '.' ∉ n.toList := by
+  unfold suffixNames at h
+  obtain ⟨w, hw, rfl⟩ := List.mem_map.mp h
+  rw [String.toList_ofList]
+  exact split_free _ w (List.mem_filter.mp hw).1
+
+/-- The steps hold no measure spelled as a page count, and an entry marked as
+one ends at the length. -/
+private def Ended (xs : List RStep) (count : Bool) : Prop :=
+  RStep.measure "pages.len" ∉ xs ∧ (count = true → xs.getLast? = some (.measure "len"))
+
+private theorem extended {inv : Inventory} {t : Ty} {x : RStep} {rest : List String} {xs : List RStep} {n : Bool}
+    (ih : ∀ u ys p, entrySteps inv u rest = some (ys, p) → Ended ys p) (ne : x ≠ .measure "pages.len")
+    (h : ((l3Step inv t x).bind fun u => (entrySteps inv u rest).map fun (ys, p) => (x :: ys, p)) = some (xs, n)) :
+    Ended xs n := by
+  obtain ⟨u, _, h⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨⟨ys, p⟩, got, eq⟩ := Option.map_eq_some_iff.mp h
+  cases eq
+  obtain ⟨ordinary, last⟩ := ih u ys p got
+  refine ⟨fun bad => ?_, fun flag => ?_⟩
+  · rcases List.mem_cons.mp bad with e | e
+    · exact ne e.symm
+    · exact ordinary e
+  · rw [List.getLast?_cons, last flag]
+    rfl
+
+private theorem step_names {inv : Inventory} : ∀ (ss : List String) (t : Ty) (xs : List RStep) (n : Bool),
+    entrySteps inv t ss = some (xs, n) → Ended xs n
+  | [], t, xs, n, h => by
+    simp only [entrySteps, Option.some.injEq, Prod.mk.injEq] at h
+    obtain ⟨rfl, rfl⟩ := h
+    exact ⟨List.not_mem_nil, fun no => by cases no⟩
+  | s :: rest, t, xs, n, h => by
+    simp only [entrySteps] at h
+    split at h
+    · exact extended (fun u ys p => step_names rest u ys p) (by simp) h
+    · exact extended (fun u ys p => step_names rest u ys p) (by simp) h
+    · exact extended (fun u ys p => step_names rest u ys p) (by simp) h
+    · rename_i m eq
+      have free : '.' ∉ m.toList := name_free (s := s) (by rw [eq]; exact List.mem_singleton_self m)
+      split at h
+      · refine extended (fun u ys p => step_names rest u ys p) (fun e => free ?_) h
+        rw [RStep.measure.inj e]
+        decide +kernel
+      split at h
+      · exact extended (fun u ys p => step_names rest u ys p) (by simp) h
+      split at h
+      · cases rest with
+        | nil => cases h
+        | cons s' rest' =>
+          dsimp only at h
+          split at h
+          · exact extended (fun u ys p => step_names rest' u ys p) (by simp) h
+          · split at h
+            · cases h
+              exact ⟨by simp, fun _ => rfl⟩
+            · cases h
+          · cases h
+      · obtain ⟨w, _, h⟩ := Option.bind_eq_some_iff.mp h
+        exact extended (fun u ys p => step_names rest u ys p) (by simp) h
+    · cases h
+termination_by ss => ss.length
+decreasing_by all_goals (simp only [List.length_cons]; omega)
+
+private theorem entry_names {inv : Inventory} {ps : List (String × MT)} {w : WrittenEntry} {e : RowEntry}
+    (read : readEntry inv ps w = some e) (counts : e.entry.pageCount = true → e.entry.cat = .reads) :
+    EntryNames e.entry := by
+  obtain ⟨cat, x, suffix⟩ := w
+  unfold readEntry at read
+  obtain ⟨t, _, read⟩ := Option.bind_eq_some_iff.mp read
+  obtain ⟨⟨steps, count⟩, got, read⟩ := Option.bind_eq_some_iff.mp read
+  obtain ⟨_, _, read⟩ := Option.bind_eq_some_iff.mp read
+  cases read
+  obtain ⟨ordinary, last⟩ := step_names suffix t steps count got
+  exact ⟨ordinary, fun flag => ⟨counts flag, last flag⟩⟩
+
+private theorem row_read {b : Parts} {i : Inst} {m : Modules.ModId} {f : Modules.FileId} {d : Modules.DeclView}
+    {bodied : Bool} {tree : Option Tree} {c : Callable} (made : callableAt b i m f d bodied tree = some c) :
+    ∀ e ∈ c.row, ∃ w ps, readEntry b.inv ps w = some e := by
+  unfold callableAt at made
+  split at made
+  · cases made
+    intro e he
+    obtain ⟨_, ho, eq⟩ := List.mem_filterMap.mp he
+    obtain ⟨w, _, rfl⟩ := List.mem_map.mp ho
+    exact ⟨w, _, eq⟩
+  · cases made
+
+/-- A row that read whole gives the caller's regions its own entries, in their
+order. No name of a written suffix holds a `.`, so a length and a page count
+stay apart. `counts` is EFF-1: the page count is read and never written. -/
+theorem rowRegionsRead {g : Given} {p : SourceProgram} (o : Outer) (prm : RowParams) {fn : String} {c : Callable}
+    {bd : Boundary Ty RelClause} (found : (builtOf g p).callable? fn = some c) (clean : c.unread = [])
+    (boundary : (builtOf g p).boundary? c = some bd) (counts : ∀ e ∈ bd.row, e.pageCount = true → e.cat = .reads) :
+    bd.regionsRead (chapterInput (builtOf g p) o prm).chapterSetting fn = true := by
+  obtain ⟨_, _, m, file, d, tree, _, made⟩ := callableOf (callable_mem found).1
+  refine callableAt_regionsRead (builtOf g p) o prm fn c bd found c.inst m file d c.bodied tree made clean boundary ?_
+  intro e he
+  have listed := he
+  rw [(boundaryParams boundary).1] at listed
+  obtain ⟨x, hx, rfl⟩ := List.mem_map.mp listed
+  obtain ⟨_, _, read⟩ := row_read made x hx
+  exact entry_names read (counts _ he)
+
 /-! ## The reading of a program -/
 
 section Program
@@ -560,6 +699,25 @@ theorem parallelParams (read : readParallel g p = .ok r) {t : Tree} (mem : t ∈
     rw [(signatureParams signed).2]
     exact List.mem_map.mpr ⟨_, List.mem_of_getElem? atC, rfl⟩
   exact ((types q hq _ there rfl).1).symm.trans (refs _ there)
+
+/-- `BoundaryRead.regions` of a function of the source. `counts` is EFF-1. -/
+theorem parallelRegions (read : readParallel g p = .ok r) (clear : r.unread = []) {f : SourceFn}
+    (hf : f ∈ r.built.source.fns) {bd : Boundary Ty RelClause}
+    (selected : boundaryOf r.calls.functions f.name = some bd)
+    (counts : ∀ e ∈ bd.row, e.pageCount = true → e.cat = .reads) :
+    bd.regionsRead r.input.chapterSetting f.name = true := by
+  obtain ⟨same, _, _, _, ok⟩ := parallelOrigin read
+  obtain ⟨c, bd', hc, hb, at_, _⟩ := parallelBoundary read hf
+  cases Option.some.inj (at_.symm.trans selected)
+  rw [same] at hc hb
+  have all : (builtOf g p).unreadCallables = [] := by
+    have none_ := ok clear
+    simp only [unreadData, Built.unread, List.append_eq_nil_iff] at none_
+    exact none_.2.1.1.1.1.1.1
+  have clean := (List.append_eq_nil_iff.mp (List.flatMap_eq_nil_iff.mp all c (callable_mem hc).1)).1
+  have regions := rowRegionsRead r.outer r.code.base.params hc clean hb counts
+  rw [← same] at regions
+  exact regions
 
 end Program
 

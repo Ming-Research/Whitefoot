@@ -14,7 +14,7 @@ Asking the two marks to be equal refuses that program's own reading.
 
 namespace Kernel.ReadProgram.Fixtures.CallBoundaries
 
-open Review2428 (testRead agrees)
+open Review2428 (testRead)
 
 /-- Each source function's boundary with its declaration. -/
 def boundaries (r : Parallel) : List (Tree × Boundary Ty RelClause) :=
@@ -34,7 +34,7 @@ def runsAgree (r : Parallel) : Bool :=
 #guard testRead incomingEntries fun r => (boundaries r).length == 2
 #guard testRead incomingEntries (!marksEqual ·)
 #guard testRead incomingEntries runsAgree
-#guard agrees incomingEntries
+#guard Review2428.agrees incomingEntries
 
 -- Of the three references of `walk` the last alone is over a run.
 #guard testRead incomingEntries fun r => (boundaries r).any fun (_, b) =>
@@ -44,5 +44,14 @@ def runsAgree (r : Parallel) : Bool :=
 -- An ordinary range has both marks, and a plain reference neither.
 #guard [Review2428.runTy, Review2428.rangeTy, Review2428.validIndex].all fun p =>
   testRead p fun r => marksEqual r && runsAgree r
+
+-- The regions are compared entry by entry: a row with its first entry removed
+-- is not the one the state holds.
+def rowsRead (change : List Entry → List Entry) (r : Parallel) : Bool :=
+  (boundaries r).all fun (d, b) =>
+    ({ b with row := change b.row } : Boundary Ty RelClause).regionsRead r.input.chapterSetting (readFn d).name
+
+#guard testRead incomingEntries (rowsRead id)
+#guard testRead incomingEntries (!rowsRead (·.drop 1) ·)
 
 end Kernel.ReadProgram.Fixtures.CallBoundaries

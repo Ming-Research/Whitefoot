@@ -39,12 +39,12 @@ private def check (limit : Nat) (call : Bool) (expected : List ChangedPlace) : I
 -- the enclosing record wholesale nor choosing just one of the two leaves.
 private def nested (statement : String) : Except String (List (List ChangedPlace)) := do
   let some tree := treeOf (program (pairDecl ++
-    "struct Box {\n  pair: Pair;\n  spare: u64;\n}\n\n" ++
+    "struct Crate {\n  pair: Pair;\n  spare: u64;\n}\n\n" ++
     "fn mark(slot: &u64) -> made: u64 writes(slot) {\n  set slot^ = 9_u64;\n  return 1_u64;\n}\n\n" ++
-    "fn work(p: &Box) -> made: u64 writes(p.pair) {\n  let x = &p^.pair.left;\n" ++
+    "fn work(p: &Crate) -> made: u64 writes(p.pair) {\n  let x = &p^.pair.left;\n" ++
     "  for (i in 0_u64..0_u64) {\n    " ++ statement ++
     "\n    set x = &p^.pair.right;\n  }\n  return 3_u64;\n}\n\n")
-    ["  let c = Box(pair: Pair(left: 1_u64, right: 2_u64), spare: 3_u64);", "  work(p: &c);"])
+    ["  let pair = Pair(left: 1_u64, right: 2_u64);", "  let c = Crate(pair: pair, spare: 3_u64);", "  work(p: &c);"])
     | .error "nested source did not parse"
   return (symOf tree).table.filterMap fun (p, into) =>
     match into with
