@@ -28,9 +28,9 @@ pub(super) struct Walked {
 /// derivation with the shortcut as `shortcuts` says; every local invariant
 /// is answered.
 pub(super) fn walk(kept: &KeptForm, state: &mut State<'_>, shortcuts: Shortcuts) -> Walked {
-    let (sources, work) = kept
-        .judged(state, shortcuts)
-        .unwrap_or_else(|failure| panic!("the sources of {} form: {failure:?}", kept.function.name));
+    let (sources, work) = kept.judged(state, shortcuts).unwrap_or_else(|failure| {
+        panic!("the sources of {} form: {failure:?}", kept.function.name)
+    });
     assert_eq!(
         sources.unanswered_own().count(),
         0,
@@ -68,7 +68,10 @@ pub(super) fn walk(kept: &KeptForm, state: &mut State<'_>, shortcuts: Shortcuts)
     }
     invariants.sort_by_key(|(order, _, _)| *order);
     Walked {
-        invariants: invariants.into_iter().map(|(_, name, outcome)| (name, outcome)).collect(),
+        invariants: invariants
+            .into_iter()
+            .map(|(_, name, outcome)| (name, outcome))
+            .collect(),
         work,
         joins: state.join_work(),
     }

@@ -287,7 +287,8 @@ theorem does_consumed (row : AtReads R src env entryStart m prior s f st0 strand
         have valid := left _ (Or.inl ⟨_, _, _, _, stood.path, move⟩) (keepsReferences_refl _ _ _)
         have rest := rest value b out (acc ++ [.access { kind := .consume, place := p } none]) hg (along.step taken fun _ => places)
           taken
-          ⟨by rw [eqs]; exact .step stood.path move, by rw [State.applyAll_append]; exact valid.2 stood.valid⟩ places
+          ⟨by rw [eqs]; exact .step stood.path move, by rw [State.applyAll_append]; exact valid.2.1 stood.valid,
+            by rw [State.applyAll_append]; exact valid.2.2 stood.entries⟩ places
         rw [eqs] at rest
         refine ⟨fun t' events c eq => ?_, fun why eq => ?_⟩ <;> simp only [execRow, same, hd, hg, hp] at eq
         · exact rest.1 t' events c eq

@@ -41,9 +41,20 @@ FLOOR  := $(ROOT)/compiler/src/backend/wf_floor.c
 SCHED  := $(ROOT)/compiler/src/backend/sched
 NATIVE := $(ROOT)/compiler/src/backend
 COMPLETION := $(NATIVE)/completion
+include $(ROOT)/compiler/runtime-units.mk
+COMPUTE_RUNTIME_UNITS := $(RUNTIME_UNITS)
+# Keep the experiment's object order. The runtime inventory supplies the
+# units, while the experiment places the library bodies after completion.
+compute_runtime_paths = $(foreach row,$(1),$(word 2,$(subst :, ,$(row))))
+compute_runtime_c = $(filter %.c,$(call compute_runtime_paths,$(filter %:all:compile %:posix:compile,$(1))))
+compute_runtime_objects = $(patsubst %.c,%.o,$(subst /,_,$(patsubst wf_floor.c,floor.c,$(1))))
+COMPUTE_RUNTIME_C := $(call compute_runtime_c,$(COMPUTE_RUNTIME_UNITS))
+COMPUTE_RUNTIME_TAIL := ordinary_values.c completion/stop_signals.c keyed_table.c
+COMPUTE_RUNTIME_BASE := $(call compute_runtime_objects,$(filter-out $(COMPUTE_RUNTIME_TAIL),$(COMPUTE_RUNTIME_C)))
+COMPUTE_RUNTIME_SUPPORT := $(call compute_runtime_paths,$(filter %:all:stage,$(COMPUTE_RUNTIME_UNITS)))
 SNAPSHOT_COMPLETION_UNITS := snapshot_export fork_capsule
 SNAPSHOT_CHILD_FLAGS := -fno-builtin -fno-stack-protector -fno-sanitize=all
-NATIVE_HEADERS := $(wildcard $(NATIVE)/*.h $(SCHED)/*.h $(COMPLETION)/*.h)
+NATIVE_HEADERS := $(addprefix $(NATIVE)/,$(filter %.h,$(COMPUTE_RUNTIME_SUPPORT)))
 CC     := /usr/bin/clang
 CXX    := /usr/bin/clang++
 ARCH   := $(shell uname -m)
@@ -107,8 +118,8 @@ RFLAGS := -C no-vectorize-loops -C no-vectorize-slp -C lto=off \
 WF_ALIGN := $(if $(filter x86_64,$(ARCH)),-falign-functions=64 -falign-loops=32,)
 
 # What whitefootc itself passes clang, plus $(WF_ALIGN). The first four are
-# VERIFIED in compiler/src/bin/whitefootc.rs and compiler/src/driver.rs:
-# -std=c11, TARGET_COMPILE_ARGUMENTS = -pthread, HOST_OPTIMIZATION_ARGUMENTS =
+# VERIFIED in compiler/src/backend/runtime.rs:
+# -std=c11, RUNTIME_COMPILE_ARGUMENTS = -pthread, HOST_OPTIMIZATION_ARGUMENTS =
 # -O2 -falign-functions=64, HOST_LINK_LIBRARIES = -lm, plus
 # -Wno-override-module on the IR input.
 # The Whitefoot runtime and the emitted module are otherwise built the way the
@@ -293,11 +304,10 @@ B_REQUIRED += $(addprefix $(WF_B_COMPLETION)/,runtime.c wait_host.c file_adapter
 # its actual source inventory, never this tree's definition for the twin.
 B_SNAPSHOT_UNITS := $(if $(wildcard $(WF_B_COMPLETION)/snapshot_export.c),$(SNAPSHOT_COMPLETION_UNITS),)
 B_STOP_UNIT := $(if $(wildcard $(WF_B_COMPLETION)/stop_signals.c),stop_signals,)
+B_KEYED_UNITS := $(if $(wildcard $(WF_B_NATIVE)/keyed_table.c),keyed_table.c concurrent_map.c heap.c,)
 B_REQUIRED += $(addprefix $(WF_B_COMPLETION)/,$(addsuffix .c,$(B_STOP_UNIT)))
-ifneq ($(B_SNAPSHOT_UNITS),)
 B_REQUIRED += $(addprefix $(WF_B_COMPLETION)/,$(addsuffix .c,$(B_SNAPSHOT_UNITS))) \
-              $(WF_B_NATIVE)/keyed_table.c $(WF_B_NATIVE)/concurrent_map.c $(WF_B_NATIVE)/heap.c
-endif
+              $(addprefix $(WF_B_NATIVE)/,$(B_KEYED_UNITS))
 B_HASH_INPUTS += $(filter-out $(B_HASH_INPUTS),$(B_REQUIRED)) $(wildcard $(WF_B_COMPLETION)/*.h)
 endif
 
@@ -433,18 +443,14 @@ PARLAY_OBJ := $(if $(wildcard $(DEPS)/parlay-unavailable.txt),,$(BUILD)/backend_
 # only those read WF_RUNTIME_CONTROL_FLAGS or WF_MODULE_CONTROL_FLAGS.
 SHARED_OBJS := $(BUILD)/harness.o $(BUILD)/backend_serial.o $(BUILD)/backend_static.o \
                $(BUILD)/backend_tbb.o $(PARLAY_OBJ) $(BUILD)/backend_rayon.o
-RUNTIME_BASE_OBJS := $(BUILD)/floor.o $(BUILD)/sched_core.o $(BUILD)/sched_prim_host.o \
-                  $(BUILD)/sched_entry.o $(BUILD)/completion_runtime.o \
-                  $(BUILD)/completion_wait_host.o $(BUILD)/completion_file_adapter.o \
-                  $(BUILD)/completion_file_posix.o $(BUILD)/completion_bridge.o \
-                  $(BUILD)/completion_linux_io_uring.o $(BUILD)/ordinary_values_c.o \
-                  $(BUILD)/ordinary_values_ll.o
+RUNTIME_BASE_OBJS := $(addprefix $(BUILD)/,$(COMPUTE_RUNTIME_BASE)) \
+                  $(BUILD)/ordinary_values_c.o $(BUILD)/ordinary_values_ll.o
 RUNTIME_OBJS := $(RUNTIME_BASE_OBJS) \
-                $(addprefix $(BUILD)/completion_,$(addsuffix .o,stop_signals $(SNAPSHOT_COMPLETION_UNITS))) \
-                $(BUILD)/keyed_table.o $(BUILD)/heap.a
+                $(addprefix $(BUILD)/,$(call compute_runtime_objects,$(filter-out ordinary_values.c,$(filter $(COMPUTE_RUNTIME_TAIL),$(COMPUTE_RUNTIME_C))))) \
+                $(BUILD)/heap.a
 RUNTIME_OBJS_B := $(if $(filter ordinary,$(WF_B_INTERFACE)),$(patsubst %.o,%-b.o,$(RUNTIME_BASE_OBJS)) \
                   $(addprefix $(BUILD)/completion_,$(addsuffix -b.o,$(B_STOP_UNIT) $(B_SNAPSHOT_UNITS))) \
-                  $(if $(B_SNAPSHOT_UNITS),$(BUILD)/keyed_table-b.o $(BUILD)/heap-b.a,),$(B_RUNTIME_BASE))
+                  $(if $(B_KEYED_UNITS),$(BUILD)/keyed_table-b.o $(BUILD)/heap-b.a,),$(B_RUNTIME_BASE))
 COMMON_OBJS := $(SHARED_OBJS) $(RUNTIME_OBJS)
 
 LINK_LIBS := -L$(DEPS)/lib -Wl,-rpath,$(DEPS)/lib -ltbb \
@@ -781,7 +787,7 @@ $(BUILD)/sched_entry.o: $(SCHED)/entry.c $(NATIVE_HEADERS) $(WF_FLAGS_STAMP)
 $(BUILD)/completion_%.o: $(COMPLETION)/%.c $(NATIVE_HEADERS) $(WF_FLAGS_STAMP)
 	@mkdir -p $(BUILD)
 	$(CC) $(WF_FLAGS) $(if $(filter %/snapshot_export.c %/fork_capsule.c,$<),$(SNAPSHOT_CHILD_FLAGS),) -c $< -o $@
-$(BUILD)/keyed_table.o: $(NATIVE)/keyed_table.c $(NATIVE)/concurrent_map.c $(NATIVE_HEADERS) $(WF_FLAGS_STAMP)
+$(BUILD)/keyed_table.o: $(NATIVE)/keyed_table.c $(addprefix $(NATIVE)/,$(filter %.c,$(COMPUTE_RUNTIME_SUPPORT))) $(NATIVE_HEADERS) $(WF_FLAGS_STAMP)
 	@mkdir -p $(BUILD)
 	$(CC) $(WF_FLAGS) -c $< -o $@
 $(BUILD)/heap.o: $(NATIVE)/heap.c $(NATIVE_HEADERS) $(WF_FLAGS_STAMP)

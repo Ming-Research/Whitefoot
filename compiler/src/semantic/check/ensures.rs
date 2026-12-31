@@ -536,7 +536,10 @@ impl DeclarationInventory<'_> {
     /// The written text of one `ensures_clause`, for the [CALL-6]
     /// diagnostic. The clause is quoted as the writer wrote it, because the
     /// judgment is over the written set and the fix is to rewrite it.
-    pub(super) fn postcondition_clause_text(&self, block: &crate::NodePath) -> Result<String, CheckStop> {
+    pub(super) fn postcondition_clause_text(
+        &self,
+        block: &crate::NodePath,
+    ) -> Result<String, CheckStop> {
         let clause = self
             .tree
             .node_with_path(block)
@@ -585,7 +588,8 @@ impl DeclarationInventory<'_> {
         required_fields: &[String],
     ) -> Result<(), CheckStop> {
         if !carried {
-            return self.issue_selector(record, SemanticIssueKind::invalid_postcondition_selector());
+            return self
+                .issue_selector(record, SemanticIssueKind::invalid_postcondition_selector());
         }
         let invalid = || SemanticIssueKind::InvalidPostconditionFields {
             required_fields: required_fields.to_vec(),
@@ -624,7 +628,10 @@ impl DeclarationInventory<'_> {
             }
         }
         record.fields.iter().try_for_each(|field| {
-            self.formed(Checker::check_postcondition_candidate(&field.candidate, SemanticRule::Rel5), 3)
+            self.formed(
+                Checker::check_postcondition_candidate(&field.candidate, SemanticRule::Rel5),
+                3,
+            )
         })
     }
 
@@ -1037,13 +1044,24 @@ impl TypeContext<'_> {
         let selected = self.postcondition_route_variant(declared, record.variant_target)?;
         let symbolic_enum = symbolic && matches!(declared, CheckedType::Generic(_));
         let required_fields: Vec<String> = match selected {
-            Some((_, variant)) => variant.fields.iter().map(|field| field.name.clone()).collect(),
+            Some((_, variant)) => variant
+                .fields
+                .iter()
+                .map(|field| field.name.clone())
+                .collect(),
             None if symbolic_enum => self.postcondition_variant_fields(record.variant_target)?,
             None => Vec::new(),
         };
-        self.declarations
-            .validate_route(record, selected.is_some() || symbolic_enum, ordinal, &required_fields)?;
-        let written = record.fields.first().ok_or(SemanticCompilerFailure::InvalidResolution)?;
+        self.declarations.validate_route(
+            record,
+            selected.is_some() || symbolic_enum,
+            ordinal,
+            &required_fields,
+        )?;
+        let written = record
+            .fields
+            .first()
+            .ok_or(SemanticCompilerFailure::InvalidResolution)?;
         let field = match selected {
             Some((index, variant)) => routed_field(index, variant, &written.spelling)?,
             None => None,

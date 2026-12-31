@@ -29,8 +29,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use whitefoot::{
     BuildCache, CheckOutcome, CompilerLimits, ModuleEntry, SourceInput,
-    check_module_program_with_cache, check_with_cache, discover_module_sources, entry_verdict,
-    form_module_program_graph,
+    check_module_program_with_cache, check_with_cache, entry_verdict, read_module_program,
 };
 
 use crate::conformance::corpus::{self, Case, Expectation};
@@ -86,16 +85,11 @@ fn check(case: &Case, cache: &BuildCache, spelling: Spelling) {
 /// panicking, with `id`, the entry's name and the rendered diagnostic, on a
 /// check that fails or on an entry that is rejected.
 fn check_module_case(id: &str, root: &Path, cache: &BuildCache, limits: CompilerLimits) {
-    let graph = form_module_program_graph(&root.join("modules.wfg"), limits)
+    let (graph, sources) = read_module_program(&root.join("modules.wfg"), limits)
         .unwrap_or_else(|failure| panic!("{id}: {failure:?}"));
-    let sources = discover_module_sources(root, &graph)
-        .unwrap_or_else(|failure| panic!("{id}: {failure}"));
     let inputs = sources
         .iter()
-        .map(|source| {
-            SourceInput::from_host_path(&source.logical_path, &source.display_path, &source.bytes)
-                .in_module(source.module, source.role)
-        })
+        .map(whitefoot::ModuleSourceFile::input)
         .collect::<Vec<_>>();
     if let Err(failure) = check_module_program_with_cache(&graph, &inputs, limits, cache) {
         panic!("{id}: {failure}");

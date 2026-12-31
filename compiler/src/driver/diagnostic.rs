@@ -36,14 +36,14 @@ use super::CompositionIssue;
 use crate::source::SourceBundle;
 use crate::syntax::terminal::TerminalPredicate;
 use crate::{
-    CanonicalIssue, ContractShapeIssue, DeclarationClass,
-    DeclarationConflict, DeclarationDomain, DeclarationOrigin, DerivedDisposition,
-    ExpansionApplication, ExpansionRoutes, ExpectedTerminals, GraphIssue, GraphIssueKind,
-    LexicalUseRole, LookaheadPredicate, NonExhaustiveMatchSite,
-    RelationPlace, RelationRefusal, ReservedDeclarationRole,
+    CanonicalIssue, ContractShapeIssue, DeclarationClass, DeclarationConflict, DeclarationDomain,
+    DeclarationOrigin, DerivedDisposition, ExpansionApplication, ExpansionRoutes,
+    ExpectedTerminals, GraphIssue, GraphIssueKind, LexicalUseRole, LookaheadPredicate,
+    NonExhaustiveMatchSite, RelationPlace, RelationRefusal, ReservedDeclarationRole,
     ReservedNameClass, ResolutionIssue, ResolutionIssueKind, SemanticIssue, SemanticIssueKind,
     SemanticLocation, SemanticUnsupported, SourceIssue, SourceIssueKind, SourceOrigin,
-    SyntaxCoordinate, SyntaxIssue, SyntaxRepair, TerminalIssue, Unformed, UnsupportedSemanticFeature,
+    SyntaxCoordinate, SyntaxIssue, SyntaxRepair, TerminalIssue, Unformed,
+    UnsupportedSemanticFeature,
 };
 
 /// How a caller asks for compiler stops to be printed.
@@ -356,7 +356,9 @@ fn value_defects(label: &str, value: &Value, written: &str, defects: &mut Vec<St
 
 fn text_defects(label: &str, text: &str, written: &str, defects: &mut Vec<String>) {
     if text.contains('?') {
-        defects.push(format!("{label}: `?` stands for a value the text does not write: {text}"));
+        defects.push(format!(
+            "{label}: `?` stands for a value the text does not write: {text}"
+        ));
     }
     // The odd-numbered pieces between backticks are the stretches the text
     // marks as source; a last piece with no closing backtick is not one.
@@ -398,7 +400,9 @@ const DESCRIBED_NAME: &str = " described ";
 /// a place written as a phrase in words is a defect.
 fn source_defects(label: &str, text: &str, defects: &mut Vec<String>) {
     if text.contains('?') {
-        defects.push(format!("{label}: `?` stands for a value the text does not write: {text}"));
+        defects.push(format!(
+            "{label}: `?` stands for a value the text does not write: {text}"
+        ));
         return;
     }
     let Some(plain) = crate::diagnostic_repairs::replace_described(text, DESCRIBED_NAME) else {
@@ -415,7 +419,9 @@ fn source_defects(label: &str, text: &str, defects: &mut Vec<String>) {
 /// written in source terms once each description is a name.
 fn separation_defects(label: &str, text: &str, defects: &mut Vec<String>) {
     if text.contains('?') {
-        defects.push(format!("{label}: `?` stands for a value the text does not write: {text}"));
+        defects.push(format!(
+            "{label}: `?` stands for a value the text does not write: {text}"
+        ));
         return;
     }
     let Some(plain) = crate::diagnostic_repairs::replace_described(text, DESCRIBED_NAME) else {
@@ -423,12 +429,16 @@ fn separation_defects(label: &str, text: &str, defects: &mut Vec<String>) {
         return;
     };
     let Some((left, right)) = crate::diagnostic_repairs::separation_paths(&plain) else {
-        defects.push(format!("{label}: is none of the forms of a call separation: {text}"));
+        defects.push(format!(
+            "{label}: is none of the forms of a call separation: {text}"
+        ));
         return;
     };
     for path in [left, right] {
         if !is_source_relation(path) {
-            defects.push(format!("{label}: the path `{path}` is not written in source terms: {text}"));
+            defects.push(format!(
+                "{label}: the path `{path}` is not written in source terms: {text}"
+            ));
         }
     }
 }
@@ -476,7 +486,15 @@ fn is_source_relation(text: &str) -> bool {
 /// `unchanged` after a relation's left side, and the range clause words.
 fn joins_words(first: &[u8], second: &[u8]) -> bool {
     const BEFORE: &[&[u8]] = &[
-        b"move", b"not", b"is", b"in", b"when", b"forall", b"spawn", b"musttail", b"fn",
+        b"move",
+        b"not",
+        b"is",
+        b"in",
+        b"when",
+        b"forall",
+        b"spawn",
+        b"musttail",
+        b"fn",
     ];
     BEFORE.contains(&first) || second == b"unchanged" || second == b"is" || second == b"in"
 }
@@ -1512,7 +1530,10 @@ impl Report for SemanticUnsupported {
     fn report(&self, fields: &mut Fields<'_>) -> &'static str {
         let Self { feature, node: _ } = self;
         if *feature == UnsupportedSemanticFeature::PageLengthPostcondition {
-            fields.field("reason", &"not yet supported: a page's length in a postcondition");
+            fields.field(
+                "reason",
+                &"not yet supported: a page's length in a postcondition",
+            );
         }
         if *feature == UnsupportedSemanticFeature::UnjudgedTypeInvariant {
             fields.field(
@@ -1777,7 +1798,10 @@ fn push_json_value(json: &mut String, value: &Value) {
     match value {
         Value::Text(value) | Value::Source(value) | Value::Separation(value) => {
             let mut printable = String::new();
-            push_printable(&mut printable, &crate::diagnostic_repairs::unmark_described(value));
+            push_printable(
+                &mut printable,
+                &crate::diagnostic_repairs::unmark_described(value),
+            );
             push_json_string(json, &printable);
         }
         Value::Exact(bytes) => {

@@ -211,8 +211,7 @@ fn work_does_not_grow_with_a_terms_written_size() {
         };
         let source = doubled(&parameter, &twice, [&wrap[0], &wrap[1]]);
         take_expansion_work();
-        let failure =
-            judge(&source).expect_err("the last nine levels pass the limit");
+        let failure = judge(&source).expect_err("the last nine levels pass the limit");
         assert_eq!(failure.rule_id(), Some("FN-12"), "{failure}");
         // The first 97 declarations each meet one list at each doubling
         // level and under 1,024 below them, over arguments of at most five
@@ -304,7 +303,13 @@ impl Modules {
     /// One module's own verdict, or its interface's.
     fn module(&self, module: &str, interface_only: bool) -> Result<(), CompilationFailure> {
         self.with(|graph, inputs| {
-            crate::check_module(graph, inputs, module, interface_only, CompilerLimits::default())
+            crate::check_module(
+                graph,
+                inputs,
+                module,
+                interface_only,
+                CompilerLimits::default(),
+            )
         })
     }
 }
@@ -544,8 +549,8 @@ fn the_limit_keeps_the_cycles_order_beside_a_delayed_name() {
         .to_owned();
     let nine = levels(9).join("\n");
     for (items, rule) in [(deepen, "FN-6"), (nine, "FN-12")] {
-        let failure = judge(&format!("{items}{delayed}{MAIN}"))
-            .expect_err("each program has two faults");
+        let failure =
+            judge(&format!("{items}{delayed}{MAIN}")).expect_err("each program has two faults");
         assert_eq!(failure.rule_id(), Some(rule), "{failure}");
     }
 }
@@ -604,4 +609,3 @@ fn every_foreign_declaration_a_judgment_reaches_is_read() {
         assert!(foreign.is_subset(&read), "{foreign:?} {read:?}");
     });
 }
-

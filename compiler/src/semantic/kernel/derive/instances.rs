@@ -27,8 +27,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use super::super::number::Num;
 use super::super::relation::{Relation, Shared};
-use super::super::state::{Evaluated, StateFailure};
 use super::super::state::values::{Step, ValueId};
+use super::super::state::{Evaluated, StateFailure};
 #[cfg(test)]
 use super::super::tallies::{self, Tally};
 use super::literal::{AtomId, Lin, Literal, Rel};
@@ -90,7 +90,11 @@ impl Template {
     /// The bound variable this expression is, bare.
     fn bare(&self) -> Option<u32> {
         match self.terms.as_slice() {
-            [(Key::Bound(bound), coefficient)] if *coefficient == Num::ONE && self.constant.is_zero() => Some(*bound),
+            [(Key::Bound(bound), coefficient)]
+                if *coefficient == Num::ONE && self.constant.is_zero() =>
+            {
+                Some(*bound)
+            }
             _ => None,
         }
     }
@@ -131,7 +135,12 @@ impl Template {
                     out.insert(*bound);
                     &[]
                 }
-                Key::Read { subscripts: below, .. } | Key::Apply { operands: below, .. } => below,
+                Key::Read {
+                    subscripts: below, ..
+                }
+                | Key::Apply {
+                    operands: below, ..
+                } => below,
             };
             for template in below {
                 if walked.insert(template.address()) {
@@ -163,7 +172,11 @@ pub(crate) struct Whole {
 
 impl TemplateLiteral {
     /// The reads of either side, as [`Template::reads`] gives them.
-    fn reads<'a>(&'a self, out: &mut Vec<(u32, &'a [Shared<Template>])>, walked: &mut HashSet<usize>) {
+    fn reads<'a>(
+        &'a self,
+        out: &mut Vec<(u32, &'a [Shared<Template>])>,
+        walked: &mut HashSet<usize>,
+    ) {
         self.lin.reads(out, walked);
         if let Some(whole) = &self.whole {
             whole.other.reads(out, walked);
@@ -194,7 +207,11 @@ impl From<TemplateLiteral> for Stated {
 
 impl Stated {
     /// The reads it is over, as [`Template::reads`] gives them.
-    fn reads<'a>(&'a self, out: &mut Vec<(u32, &'a [Shared<Template>])>, walked: &mut HashSet<usize>) {
+    fn reads<'a>(
+        &'a self,
+        out: &mut Vec<(u32, &'a [Shared<Template>])>,
+        walked: &mut HashSet<usize>,
+    ) {
         match self {
             Self::Literal(literal) => literal.reads(out, walked),
             Self::Relation(kept) => {
@@ -304,11 +321,20 @@ pub(crate) trait Reads {
 
     /// The clause's read `applied` of a row's result, at `values` of the
     /// bound variables.
-    fn applied(&mut self, applied: u32, values: &[Lin], formed: &mut AtInstance) -> Result<Lin, StateFailure>;
+    fn applied(
+        &mut self,
+        applied: u32,
+        values: &[Lin],
+        formed: &mut AtInstance,
+    ) -> Result<Lin, StateFailure>;
 
     /// The literals whose conjunction is `relation`, whose terms are the
     /// numbers of `reads`.
-    fn relation(&mut self, relation: &Relation<usize>, reads: &[Lin]) -> Result<Vec<Literal>, StateFailure>;
+    fn relation(
+        &mut self,
+        relation: &Relation<usize>,
+        reads: &[Lin],
+    ) -> Result<Vec<Literal>, StateFailure>;
 
     /// Each value the reads already in the problem select for the subscript
     /// at `position` of the clause's read `read` [DER-1].
@@ -331,8 +357,22 @@ pub(crate) trait Reads {
     /// fixed takes in either version and `formed` does not hold, the equality
     /// of the two versions' reads along it. Each path is added to `formed`,
     /// and the reads are the problem's from now on.
-    fn below(&mut self, _literal: &Literal, _formed: &mut HashSet<PathBelow>) -> Result<Vec<Literal>, StateFailure> {
+    fn below(
+        &mut self,
+        _literal: &Literal,
+        _formed: &mut HashSet<PathBelow>,
+    ) -> Result<Vec<Literal>, StateFailure> {
         Ok(Vec::new())
+    }
+
+    /// Select family instances after freezing the tuples and before
+    /// publishing any clause selected in this round.
+    fn families(
+        &mut self,
+        _rounds: &mut super::problem::FamilyRounds,
+        _goal: &[Vec<Literal>],
+    ) -> Result<(), StateFailure> {
+        Ok(())
     }
 
     /// Step 2 for the values the instances formed so far name.
@@ -407,7 +447,12 @@ pub(crate) trait Reads {
     }
 
     /// The literals whose conjunction is `stated` at `values`.
-    fn instance_stated(&mut self, stated: &Stated, values: &[Lin], formed: &mut AtInstance) -> Result<Vec<Literal>, StateFailure> {
+    fn instance_stated(
+        &mut self,
+        stated: &Stated,
+        values: &[Lin],
+        formed: &mut AtInstance,
+    ) -> Result<Vec<Literal>, StateFailure> {
         match stated {
             Stated::Literal(literal) => Ok(vec![self.instance_literal(literal, values, formed)?]),
             Stated::Relation(kept) => {
@@ -425,14 +470,20 @@ pub(crate) trait Reads {
     /// instances past it still add their reads, so that the atoms are
     /// counted over the whole problem [DER-2], until they pass their
     /// ceiling, and add no rule.
-    fn instantiate(&mut self, clauses: &[Clause], most_atoms: usize) -> Result<Result<usize, Ceiling>, StateFailure> {
+    fn instantiate(
+        &mut self,
+        clauses: &[Clause],
+        most_atoms: usize,
+        goal: &[Vec<Literal>],
+    ) -> Result<Result<usize, Ceiling>, StateFailure> {
         let mut formed: Vec<BTreeSet<Vec<Lin>>> = vec![BTreeSet::new(); clauses.len()];
         // Each instance formed that asserts an `unchanged` atom, by clause,
         // with the paths below its place it is formed at.
         let mut whole: Vec<Vec<Asserted>> = vec![Vec::new(); clauses.len()];
         let mut most = 0;
         let mut over = false;
-        for _round in 0..2 {
+        let mut rounds = super::problem::FamilyRounds::default();
+        for compared in [goal, &[][..]] {
             self.survey()?;
             let mut pending = Vec::new();
             for (index, clause) in clauses.iter().enumerate() {
@@ -444,8 +495,13 @@ pub(crate) trait Reads {
                     // A clause over an aggregate's parts reads each part at
                     // the bound variable, and all of them select alike.
                     let mut asked = BTreeSet::new();
-                    for (read, position) in selectors.get(&bound).map(Vec::as_slice).unwrap_or_default() {
-                        if self.selection(*read, *position).is_some_and(|key| !asked.insert(key)) {
+                    for (read, position) in
+                        selectors.get(&bound).map(Vec::as_slice).unwrap_or_default()
+                    {
+                        if self
+                            .selection(*read, *position)
+                            .is_some_and(|key| !asked.insert(key))
+                        {
                             continue;
                         }
                         values.extend(self.selected(*read, *position)?);
@@ -469,6 +525,7 @@ pub(crate) trait Reads {
                 most = most.max(formed[index].len());
                 over |= formed[index].len() > INSTANCES;
             }
+            self.families(&mut rounds, compared)?;
             for (index, tuple) in pending {
                 if over && self.problem().atoms.len() > most_atoms {
                     return Ok(Err(Ceiling::Instances));
@@ -480,7 +537,9 @@ pub(crate) trait Reads {
                     }
                 }
                 if !over {
-                    self.problem().rules.extend(rules.into_iter().map(|(_, rule)| rule));
+                    self.problem()
+                        .rules
+                        .extend(rules.into_iter().map(|(_, rule)| rule));
                 }
             }
             for (index, asserted) in whole.iter_mut().enumerate() {
@@ -496,19 +555,25 @@ pub(crate) trait Reads {
                     count += paths.len();
                     over |= count > INSTANCES;
                     if !over {
-                        self.problem().rules.extend(equalities.into_iter().map(|equality| Rule {
-                            condition: rule.condition.clone(),
-                            under: rule.under,
-                            guards: rule.guards.clone(),
-                            conclusions: vec![equality],
-                        }));
+                        self.problem()
+                            .rules
+                            .extend(equalities.into_iter().map(|equality| Rule {
+                                condition: rule.condition.clone(),
+                                under: rule.under,
+                                guards: rule.guards.clone(),
+                                conclusions: vec![equality],
+                            }));
                     }
                 }
                 most = most.max(count);
             }
             self.define()?;
         }
-        Ok(if over { Err(Ceiling::Instances) } else { Ok(most) })
+        Ok(if over {
+            Err(Ceiling::Instances)
+        } else {
+            Ok(most)
+        })
     }
 
     /// The instance of `clause` at `tuple`, one value for each bound
@@ -516,7 +581,11 @@ pub(crate) trait Reads {
     /// number, asserting it where the ranges and the guards hold at the tuple
     /// and the reads the conclusion depends on are defined. Its reads are the
     /// problem's from now on.
-    fn instance(&mut self, clause: &Clause, tuple: &[Lin]) -> Result<Vec<(usize, Rule)>, StateFailure> {
+    fn instance(
+        &mut self,
+        clause: &Clause,
+        tuple: &[Lin],
+    ) -> Result<Vec<(usize, Rule)>, StateFailure> {
         let formed = &mut AtInstance::default();
         for read in &clause.cancelled {
             self.instance_lin(read, tuple, formed)?;
@@ -553,7 +622,11 @@ pub(crate) trait Reads {
 
     /// The alternatives where the instance of `clause` at `tuple` fails: some
     /// conclusion's premises hold and the conclusion does not.
-    fn instance_fails(&mut self, clause: &Clause, tuple: &[Lin]) -> Result<Vec<Vec<Literal>>, StateFailure> {
+    fn instance_fails(
+        &mut self,
+        clause: &Clause,
+        tuple: &[Lin],
+    ) -> Result<Vec<Vec<Literal>>, StateFailure> {
         let mut alternatives = Vec::new();
         for (_, rule) in self.instance(clause, tuple)? {
             for conclusion in &rule.conclusions {
@@ -570,8 +643,13 @@ pub(crate) trait Reads {
     /// Step 1 over the clauses, then the ceiling the problem exceeds, if
     /// any: the atoms' where both are [DER-2]. `most_atoms` is the state's
     /// ceiling on the atoms, [`ATOMS`] but where a test lowers it.
-    fn ceiling(&mut self, clauses: &[Clause], most_atoms: usize) -> Result<Option<Ceiling>, StateFailure> {
-        let instances = self.instantiate(clauses, most_atoms)?;
+    fn ceiling(
+        &mut self,
+        clauses: &[Clause],
+        most_atoms: usize,
+        goal: &[Vec<Literal>],
+    ) -> Result<Option<Ceiling>, StateFailure> {
+        let instances = self.instantiate(clauses, most_atoms, goal)?;
         if self.problem().size() > most_atoms {
             return Ok(Some(Ceiling::Atoms));
         }
@@ -591,8 +669,16 @@ impl Problem {
             .given
             .iter()
             .map(|given| &given.literal)
-            .chain(self.choices.iter().flat_map(|choice| choice.alternatives.iter().flatten()))
-            .chain(self.rules.iter().flat_map(|rule| rule.guards.iter().chain(&rule.conclusions)))
+            .chain(
+                self.choices
+                    .iter()
+                    .flat_map(|choice| choice.alternatives.iter().flatten()),
+            )
+            .chain(
+                self.rules
+                    .iter()
+                    .flat_map(|rule| rule.guards.iter().chain(&rule.conclusions)),
+            )
             .filter_map(|literal| match &literal.rel {
                 Rel::Excluded(set) => Some((&literal.lin, &set[..])),
                 _ => None,
@@ -601,6 +687,10 @@ impl Problem {
         if self.unlisted {
             return usize::MAX;
         }
-        self.atoms.len() + exclusions.iter().map(|(_, set)| set.len() + 1).sum::<usize>()
+        self.atoms.len()
+            + exclusions
+                .iter()
+                .map(|(_, set)| set.len() + 1)
+                .sum::<usize>()
     }
 }

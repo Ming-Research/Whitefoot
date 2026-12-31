@@ -3,13 +3,15 @@ module
 public import Whitefoot.ChapterSettingProof.RangeWords
 public import Whitefoot.ChapterSettingProof.CountWords
 public import Whitefoot.ChapterSettingProof.Rows
+public import Whitefoot.ChapterSettingProof.Equality
+public import Whitefoot.ChapterSettingProof.Presence
 public import Whitefoot.CarriedNames
 
 /-! # The chapters' state laws
 
-The operation table laws are proved in `ChapterSettingProof/Rows.lean`.
-The remaining arguments of `ChapterInput.stateLaws` concern types, measures
-and parts.
+`ChapterInput.stateLaws` combines the proofs of the operation table laws
+in `ChapterSettingProof/Rows.lean`, the type and storage laws in
+`ChapterSettingProof` and the measure facts below.
 -/
 
 @[expose] public section
@@ -17,7 +19,7 @@ and parts.
 
 namespace Kernel
 
-/-! ## Types, measures and parts (#2084) -/
+/-! ## Types, measures and parts -/
 
 /-- A measure's facts name only the value and the measure. -/
 def ChapterMeasureFactsNames : Prop := ChapterLaw fun σ =>
@@ -34,7 +36,9 @@ private theorem literal_measure_fact (I : ChapterInput) (ty : MT) (m : String) (
     ∃ op n, r = .cmp op y (.lit 64 false n) := by
   cases ty with
   | owned t =>
-    unfold ChapterInput.measureFacts at hr
+    simp only [ChapterInput.measureFacts] at hr
+    split at hr
+    case isFalse => cases hr
     cases h : I.measureCell (.owned t) m with
     | none => simp [h] at hr
     | some cell =>
@@ -143,27 +147,55 @@ def ChapterMeasurePresent : Prop := ChapterLaw fun σ =>
   ∀ (ty : σ.Ty) (m : String) (a : Owned), σ.typed a ty = true → σ.hasMeasure ty m = true →
     ∃ z, σ.measure ty m a = some z ∧ inTypeRange σ (.owned (.int 64 false z)) (σ.int 64 false) = true
 
-/-- Two values of an equality type with the same variants and integers, and no
-part with elements, are equal [OP-16]. -/
-def ChapterEqualValues : Prop := ChapterLaw fun σ =>
-  ∀ (ty : σ.Ty) (a b : Owned), σ.isEquality ty = true → σ.typed a ty = true → σ.typed b ty = true →
-    (∀ (q : SPath) (u : σ.Ty), q.subscripts = [] → pathTy σ ty q = some u → σ.element u = none) →
-    (∀ (q : SPath) (p : Path) (u : σ.Ty) (x y : Owned), q.subscripts = [] →
-      walkPath σ (fun _ => none) a ty q = some (p, u) → a.at? p = some x → b.at? p = some y →
-      x.tag? = y.tag? ∧ (Val.ofOwned x).asInt = (Val.ofOwned y).asInt) →
-    eqValue a b = true
+/-- The converse of equality by parts on complete comparisons [OP-16]. -/
+def ChapterEqualValues : Prop := ChapterLaw EqualValues
+
+theorem chapterRanges : ChapterRanges := fun I _ => ChapterInput.ranges (I := I)
+
+theorem chapterMeasureInside : ChapterMeasureInside := fun I _ => ChapterInput.measure_inside (I := I)
+
+theorem chapterProjectionRowSlots : ChapterProjectionRowSlots := fun I _ => ChapterInput.projection_row_slots (I := I)
+
+theorem chapterMeasurePresent : ChapterMeasurePresent := fun I _ => ChapterInput.measure_present (I := I)
+
+theorem chapterParts : ChapterParts := by
+  intro I L idx w ty path q el c typed walk found
+  exact ChapterInput.occupied L.plain typed
+    (DescribeProof.ReferencesSelect.leads_of_walk path w ty el q walk) found
+
+theorem chapterPartReplaced : ChapterPartReplaced := fun _ L => ChapterInput.replaced L.plain
+
+theorem chapterSlotsTyped : ChapterSlotsTyped := by
+  intro I L ty el a c k typed elem found
+  exact ChapterInput.occupied L.plain typed
+    (.cons _ [] el el (.slot k el elem) (.nil _ _)) (by simpa only [List.append_nil] using found)
+
+theorem chapterEntriesTyped : ChapterEntriesTyped := by
+  intro I L ty el a c k typed elem found
+  exact ChapterInput.occupied L.plain typed
+    (.cons _ [] el el (.entry k el elem) (.nil _ _)) (by simpa only [List.append_nil] using found)
+
+theorem chapterSlotInside : ChapterSlotInside := fun I _ => ChapterInput.slot_inside (I := I)
+
+theorem chapterPartPresent : ChapterPartPresent := fun _ L => ChapterInput.part_present L.plain
+
+theorem chapterEqualValues : ChapterEqualValues := fun _ L => ChapterInput.equal_values L
+
+/-- The original, stronger observation agreement suffices on the structural domain. -/
+theorem ChapterInput.equal_of_observations {I : ChapterInput} (L : I.Lawful) (t : MT) (a b : Owned)
+    (ha : I.typed a t = true) (hb : I.typed b t = true) (domain : EqualityDomain I.chapterSetting t)
+    (same : ∀ q p u x y, SPath.subscripts q = [] →
+      walkPath I.chapterSetting (fun _ => none) a t q = some (p, u) → a.at? p = some x → b.at? p = some y →
+      x.tag? = y.tag? ∧ (Val.ofOwned x).asInt = (Val.ofOwned y).asInt) : eqValue a b = true := by
+  apply equal_values L t a b ha hb domain
+  intro q p u x y no walk left right
+  have h := same q p u x y no walk left right
+  exact ⟨fun _ => h.1, fun _ => h.2⟩
 
 /-! ## All of them -/
 
-/-- The chapters' setting meets every law of `StateLaws`, given those still
-open. -/
-theorem ChapterInput.stateLaws {I : ChapterInput} (L : I.Lawful)
-    (ranges : ChapterRanges) (parts : ChapterParts)
-    (partReplaced : ChapterPartReplaced)
-    (measureInside : ChapterMeasureInside) (projectionRowSlots : ChapterProjectionRowSlots)
-    (partPresent : ChapterPartPresent) (slotsTyped : ChapterSlotsTyped) (entriesTyped : ChapterEntriesTyped)
-    (slotInside : ChapterSlotInside)
-    (measurePresent : ChapterMeasurePresent) (equalValues : ChapterEqualValues) :
+/-- The chapters' setting meets every law of `StateLaws`, for a lawful input. -/
+theorem ChapterInput.stateLaws {I : ChapterInput} (L : I.Lawful) :
     StateLaws I.chapterSetting where
   theory_sound := (ChapterInput.theory_laws (I := I)).1
   theory_sup := (ChapterInput.theory_laws (I := I)).2.1
@@ -178,10 +210,10 @@ theorem ChapterInput.stateLaws {I : ChapterInput} (L : I.Lawful)
   measure_facts_names := chapterMeasureFactsNames I L
   row_facts_stable := ChapterInput.rowFactsStable I L
   measure_facts_stable := chapterMeasureFactsStable I L
-  ranges := ranges I L
+  ranges := chapterRanges I L
   variants := ChapterInput.variants_law
-  parts := parts I L
-  part_replaced := partReplaced I L
+  parts := chapterParts I L
+  part_replaced := chapterPartReplaced I L
   entry_alone := ChapterInput.entry_alone
   literal_measures := ChapterInput.measures_law
   measures ty m x y f w z hx read hy typed agree r hr :=
@@ -198,14 +230,14 @@ theorem ChapterInput.stateLaws {I : ChapterInput} (L : I.Lawful)
   slots_apart := ChapterInput.slots_apart
   steps_fields := ChapterInput.steps_fields
   steps_payloads := ChapterInput.steps_payloads
-  measure_inside := measureInside I L
+  measure_inside := chapterMeasureInside I L
   lookup_reads := ChapterInput.lookup_reads
   slots_beside := ChapterInput.slots_beside
   layout_flat := ChapterInput.layout_flat
   part_slots := ChapterInput.part_slots
   parts_unmapped := ChapterInput.parts_unmapped
   entries_no_field := ChapterInput.entries_no_field
-  projection_row_slots := projectionRowSlots I L
+  projection_row_slots := chapterProjectionRowSlots I L
   projection_slots := ChapterInput.projection_slots
   referent_no_value := ChapterInput.referent_no_value
   int_no_referent := ChapterInput.int_no_referent
@@ -218,11 +250,11 @@ theorem ChapterInput.stateLaws {I : ChapterInput} (L : I.Lawful)
   element_len := ChapterInput.element_len
   slot_outside := ChapterInput.slot_outside
   parts_distinct := ChapterInput.parts_distinct
-  part_present := partPresent I L
+  part_present := chapterPartPresent I L
   part_inside := ChapterInput.part_inside
-  slots_typed := slotsTyped I L
-  entries_typed := entriesTyped I L
-  slot_inside := slotInside I L
+  slots_typed := chapterSlotsTyped I L
+  entries_typed := chapterEntriesTyped I L
+  slot_inside := chapterSlotInside I L
   run_slots := ChapterInput.run_slots
   slots_aligned := ChapterInput.slots_aligned
   support_beside_len := ChapterInput.support_beside_len
@@ -238,8 +270,8 @@ theorem ChapterInput.stateLaws {I : ChapterInput} (L : I.Lawful)
     exact decide_eq_true (by omega)
   range_words := ChapterInput.range_words I
   count_words := ChapterInput.count_words I
-  measure_present := measurePresent I L
-  equal_values := equalValues I L
+  measure_present := chapterMeasurePresent I L
+  equal_values := chapterEqualValues I L
   same_ty := ChapterInput.same_ty
   same_ty_refl := ChapterInput.same_ty_refl
   const_names := L.constNames

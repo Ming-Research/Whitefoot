@@ -1,5 +1,5 @@
 //! Waiting functions [WAIT-1] lowered to resumable frames
-//! (design/compiler/waiting-contexts.md).
+//! (design/decisions/runtime/waiting-contexts.md).
 //!
 //! A waiting function is an LLVM switched-resume coroutine. Its definition is
 //! the ramp: `ptr @f(ptr %wf.result, ptr %wf.coro.parent, parameters...)`,

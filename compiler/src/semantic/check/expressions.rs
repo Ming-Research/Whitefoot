@@ -1609,7 +1609,9 @@ impl<'unit> Checker<'_, 'unit> {
         let mut fields = Vec::with_capacity(operands.len());
         for ((value, atom), declared) in operands.into_iter().zip(atoms).zip(&declared_fields) {
             if self.types.declarations.is_no_implicit_read(&value) {
-                let expected = self.types.checked_value_name(CheckedMode::Own, declared.ty)?;
+                let expected = self
+                    .types
+                    .checked_value_name(CheckedMode::Own, declared.ty)?;
                 return self.types.reject_reference(atom, &value, &expected);
             }
             if value.expression.ty() != declared.ty {
@@ -1671,11 +1673,7 @@ impl<'unit> Checker<'_, 'unit> {
             // `generic_substitution` reads a source generic's, so both
             // classes cite TYPE-5 at the complete `construct`.
             crate::BuiltinPreludeId::NONE | crate::BuiltinPreludeId::SOME => {
-                let value = self.option_type_argument_with(
-                    check_context,
-                    node,
-                    substitution,
-                )?;
+                let value = self.option_type_argument_with(check_context, node, substitution)?;
                 Constructor::Enum {
                     nominal: self
                         .types
@@ -1684,11 +1682,8 @@ impl<'unit> Checker<'_, 'unit> {
                 }
             }
             crate::BuiltinPreludeId::OK | crate::BuiltinPreludeId::ERR => {
-                let (ok, error) = self.result_type_arguments_with(
-                    check_context,
-                    node,
-                    substitution,
-                )?;
+                let (ok, error) =
+                    self.result_type_arguments_with(check_context, node, substitution)?;
                 Constructor::Enum {
                     nominal: self
                         .types
@@ -1718,12 +1713,10 @@ impl<'unit> Checker<'_, 'unit> {
                     _ => 2,
                 },
             },
-            crate::BuiltinPreludeId::NEXT | crate::BuiltinPreludeId::NEEDS => {
-                Constructor::Enum {
-                    nominal: self.types.prelude_nominal(super::PreludeType::ScanStep)?,
-                    variant: u32::from(id == crate::BuiltinPreludeId::NEEDS),
-                }
-            }
+            crate::BuiltinPreludeId::NEXT | crate::BuiltinPreludeId::NEEDS => Constructor::Enum {
+                nominal: self.types.prelude_nominal(super::PreludeType::ScanStep)?,
+                variant: u32::from(id == crate::BuiltinPreludeId::NEEDS),
+            },
             crate::BuiltinPreludeId::NARROW_ERROR => Constructor::Enum {
                 nominal: self
                     .types
@@ -1991,7 +1984,9 @@ impl<'unit> Checker<'_, 'unit> {
                 .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
             let value = self.check_atom(context, atom, bindings, loop_depth)?;
             if self.types.declarations.is_no_implicit_read(&value) {
-                let expected = self.types.checked_value_name(CheckedMode::Own, declared.ty)?;
+                let expected = self
+                    .types
+                    .checked_value_name(CheckedMode::Own, declared.ty)?;
                 return self.types.reject_reference(atom, &value, &expected);
             }
             if value.expression.ty() != declared.ty {
@@ -2419,7 +2414,9 @@ impl<'unit> TypeContext<'unit> {
             super::behavior::FunctionArgument::Source { reference, .. } => Some(reference),
             super::behavior::FunctionArgument::Parameter(_) => None,
         };
-        if let Some(known) = reference.and_then(|id| self.behavior.spellings.borrow().get(&id).cloned()) {
+        if let Some(known) =
+            reference.and_then(|id| self.behavior.spellings.borrow().get(&id).cloned())
+        {
             return Ok(known);
         }
         if let Some(signature) = self
@@ -2435,13 +2432,20 @@ impl<'unit> TypeContext<'unit> {
                 for byte in &digest[..8] {
                     let _ = write!(words, "{byte:02x}");
                 }
-                spelling = format!("{}::<{}>", signature.name, crate::diagnostic_repairs::described(&words));
+                spelling = format!(
+                    "{}::<{}>",
+                    signature.name,
+                    crate::diagnostic_repairs::described(&words)
+                );
             }
             // Below a function that has no instance yet the text may change.
             if let Some(id) = reference
                 && self.behavior.unnamed.get() == unnamed
             {
-                self.behavior.spellings.borrow_mut().insert(id, spelling.clone());
+                self.behavior
+                    .spellings
+                    .borrow_mut()
+                    .insert(id, spelling.clone());
             }
             return Ok(spelling);
         }

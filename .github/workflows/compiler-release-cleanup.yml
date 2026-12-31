@@ -3,8 +3,10 @@
 # recently published lightweight release of a main commit; experiment
 # releases, `wf-exp-*`, are never kept past 30 days, and a bundled release of
 # a main commit, `wf-<12 hex>-bundled`, is never removed by age and does not
-# take the newest release's place (.github/compiler-release-retention.sh
-# chooses, design/compiler/downstream-releases.md). Age is the release's
+# take the newest release's place. Releases named in
+# .github/compiler-release-keep.txt are also kept by
+# .github/compiler-release-retention.sh (design/decisions/development/releases.md).
+# Age is the release's
 # `published_at`: GitHub's `created_at` is the date of the commit it names,
 # so a release made again for an old commit would look old at once.
 # A downstream whose pinned release
