@@ -341,3 +341,9 @@ and even the 1000 that are listed. Planned for 155 minutes they stay below
 950. The price is a longer interval in the first 95 minutes, by 5 s at
 minute 15 and up to 25 s at minute 60. No interval passes 200 s, and a
 machine is given up after 300 s without a sign.
+
+[53003380379](https://github.com/Ming-Research/Whitefoot/actions/runs/53003380379)
+at `c8219f6352` put the old rules back one at a time. With the duration
+left at 95 minutes the exchange's test failed, as one of three machines
+gave 327 artifacts of its 316 in 155 minutes. With the old bundle it
+failed because that bundle took a start without a duration.

@@ -253,3 +253,10 @@ at `4b16750bb5`, a commit kept off the branch, ran the complete proof and
 static checks with this candidate. Both passed with no change to the model
 and no exemption. `StandardAxioms` took
 104 s on a Xeon 8573C, for which we have no earlier reading.
+
+[53003380379](https://github.com/Ming-Research/Whitefoot/actions/runs/53003380379)
+at `c8219f6352` ran the retained controls against a checker without `LT`,
+`LE`, the added classes and the parent rule. It missed the custom `LT Nat`,
+`LE Nat`, `Dvd Nat`, `NatPow Int`, `Setoid (List Nat)`, `Bind Option` and
+`Std.PreorderPackage Bool`, and still rejected the older cases. The full
+checker rejected all seven under their own names and the controls passed.
