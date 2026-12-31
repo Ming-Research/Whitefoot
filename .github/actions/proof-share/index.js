@@ -1,5 +1,5 @@
-// Exchanges the products of a divided Lean build between the machines of a run
-// (.github/proof-share.pl). A step of a workflow uploads only once it has
+// Divides a Lean build between the machines of a run and exchanges its products
+// between them (.github/proof-share.pl). A step of a workflow uploads only once it has
 // ended, and a machine's build is one step, so this action leaves a process
 // behind that uploads and downloads while the build goes on. It ends once
 // `end` is in the directory and the last products are uploaded, or with the job.
