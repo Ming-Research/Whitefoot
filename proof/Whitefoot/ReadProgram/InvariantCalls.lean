@@ -1,4 +1,9 @@
-import Whitefoot.ReadProgram.InvariantAtoms
+module
+
+public import Whitefoot.ReadProgram.InvariantAtoms
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram.Declarations.Transfer
 open RelRead

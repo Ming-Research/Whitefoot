@@ -1,5 +1,7 @@
-import Whitefoot.TypeProof.ApplicationItems
-import Whitefoot.TypeProof.Shapes
+module
+
+public import Whitefoot.TypeProof.ApplicationItems
+public import Whitefoot.TypeProof.Shapes
 
 /-! # The application projection of FN-3 expansion
 
@@ -7,6 +9,9 @@ The shape reader gives each type without its function arguments. A
 binding's application supplies type and const arguments. Its entries are
 functions, so they contribute nothing to this projection. The stable table lets us follow the derivation in the scope of each declaration.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.BindingProjection
 
@@ -78,7 +83,7 @@ theorem project_kinds (h : NoFunctions xs) : (project xs).map TArg.kind = xs.map
 
 /-! ## Entry lists and interface headers -/
 
-private def Functions (ws : List TyW) : Prop :=
+def Functions (ws : List TyW) : Prop :=
   ∀ w ∈ ws, ∃ q n a rest, w = .fnArg q n a :: rest
 
 private theorem functions (h : Expands sc pt s ws xs) (tokens : Functions ws) :

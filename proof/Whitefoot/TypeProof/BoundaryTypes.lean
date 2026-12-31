@@ -1,7 +1,9 @@
-import Whitefoot.TypeProof.BoundaryGroups
-import Whitefoot.TypeProof.BoundarySlots
-import Whitefoot.TypeProof.ElaboratedShapes
-import Whitefoot.TypeProof.RootValues
+module
+
+public import Whitefoot.TypeProof.BoundaryGroups
+public import Whitefoot.TypeProof.BoundarySlots
+public import Whitefoot.TypeProof.ElaboratedShapes
+public import Whitefoot.TypeProof.RootValues
 
 /-! # The const checks and types of an interface declaration (#1658)
 
@@ -12,6 +14,9 @@ const parameter of an integer type (`boundaryConstTypes`). An integer type is
 one primitive token, which reads alike in every scope. No other type is
 compared here, since a supplied argument admits only an integer type
 [CONST-1]. -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace L3
@@ -148,15 +153,15 @@ theorem receivers_same {ps qs : List XParam} (rel : Pointwise ParamRel ps qs) (j
     receiver_forward ((pointwise_flip rel).imp_mem fun _ _ _ _ r => r.symm) int⟩
 
 /-- One position of a generic list as `expandParams` reads it. -/
-private def readHead : ParamHead → XParam
+def readHead : ParamHead → XParam
   | .ty n b => .ty n b
   | .c n (some (src, w)) => .c n (elabTy! src none w)
   | .c n none => .c n Ty.u64
   | .fn n s => .fn n s
 
-private def HeadRel (x y : ParamHead) : Prop := ParamRel (readHead x) (readHead y)
+def HeadRel (x y : ParamHead) : Prop := ParamRel (readHead x) (readHead y)
 
-private theorem HeadRel.refl (x : ParamHead) : HeadRel x x := ParamRel.refl _
+theorem HeadRel.refl (x : ParamHead) : HeadRel x x := ParamRel.refl _
 
 private theorem binders_rel {f g : Nat × String → ParamHead} {bs cs : List String}
     (pattern : bs.map Modules.isTypeId = cs.map Modules.isTypeId)
@@ -261,7 +266,7 @@ theorem boundaryConstTypes : BoundaryConstTypes := by
     exact (L3.receivers_same both.params j int).symm
 
 /-- The kinds of related parameters agree position by position. -/
-private theorem L3.kinds_same {ps qs : List XParam} (rel : L3.Pointwise L3.ParamRel ps qs) :
+theorem L3.kinds_same {ps qs : List XParam} (rel : L3.Pointwise L3.ParamRel ps qs) :
     ps.map L3.kindOf = qs.map L3.kindOf := by
   induction rel with
   | nil => rfl

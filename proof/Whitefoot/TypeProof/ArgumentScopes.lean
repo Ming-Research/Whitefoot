@@ -1,6 +1,11 @@
-import Whitefoot.TypeProof.Expansion
+module
+
+public import Whitefoot.TypeProof.Expansion
 
 /-! # Source evidence for the arguments of a declaration -/
+
+@[expose] public section
+
 
 namespace Kernel.L3
 open Modules (Program DeclView DeclRef Site TyW)

@@ -1,6 +1,8 @@
-import Whitefoot.TypeProof.InputTables
-import Whitefoot.TypeProof.Interfaces
-import Whitefoot.TypeProof.RootRows
+module
+
+public import Whitefoot.TypeProof.InputTables
+public import Whitefoot.TypeProof.Interfaces
+public import Whitefoot.TypeProof.RootRows
 
 /-!
 # The operation results the typing rules read (#1559)
@@ -15,6 +17,9 @@ not name. The latter holds because each row's Result type is a type
 argument, an operand type or a fixed prelude template around one
 (`RootRows.rowType`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ModuleOperations
 

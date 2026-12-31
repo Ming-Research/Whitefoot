@@ -1,9 +1,11 @@
-import Whitefoot.DescribeProof.Expressions.WaitingLookup
-import Whitefoot.DescribeProof.Forms.Began
-import Whitefoot.DescribeProof.Forms.Waiting
-import Whitefoot.OwnProofs.ExitOthers
-import Whitefoot.OwnProofs.StepSharesWaits
-import Whitefoot.OwnProofs.WaitingAbove
+module
+
+public import Whitefoot.DescribeProof.Expressions.WaitingLookup
+public import Whitefoot.DescribeProof.Forms.Began
+public import Whitefoot.DescribeProof.Forms.Waiting
+public import Whitefoot.OwnProofs.ExitOthers
+public import Whitefoot.OwnProofs.StepSharesWaits
+public import Whitefoot.OwnProofs.WaitingAbove
 
 /-!
 # Repeating the source handle lookup at a live wait (#2225)
@@ -13,6 +15,9 @@ symbolic acts or availability of the guarded object is used here. The
 waiting machine has only landed (`LandsAt`): its own row, its answers and
 its guard are not read. The machine whose row began the statement ran it.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

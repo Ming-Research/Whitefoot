@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.SourceTails
-import Whitefoot.DescribeProof.Others.Open
+module
+
+public import Whitefoot.ConcurrencyProof.SourceTails
+public import Whitefoot.DescribeProof.Others.Open
 
 /-!
 # No atomic statement of an accepted source holds another
@@ -11,6 +13,9 @@ SHARE-2's judgment refuses an atomic statement whose block holds another
 Nothing here formalizes a sentence of the specification: it is proof machinery
 over the judgments of atomic statements.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.AtomicPoints
 

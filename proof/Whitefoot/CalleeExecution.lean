@@ -1,10 +1,15 @@
-import Whitefoot.CalleeSteps
+module
+
+public import Whitefoot.CalleeSteps
 
 /-! # A called body's current or saved row
 
 The member list used to classify earlier rows is that of the machine
 where the frame is selected. A later launch cannot reclassify an earlier
 activation. No access or race premise is needed. -/
+
+@[expose] public section
+
 
 namespace Kernel.CalleeRows
 

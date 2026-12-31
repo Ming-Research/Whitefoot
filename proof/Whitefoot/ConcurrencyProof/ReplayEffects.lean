@@ -1,8 +1,10 @@
-import Whitefoot.ConcurrencyProof.FrameStep
-import Whitefoot.ConcurrencyProof.OwnStep
-import Whitefoot.ConcurrencyProof.StepWalk
-import Whitefoot.OwnProofs.Strands
-import Whitefoot.ConcurrencyProof.ReplaySteps
+module
+
+public import Whitefoot.ConcurrencyProof.FrameStep
+public import Whitefoot.ConcurrencyProof.OwnStep
+public import Whitefoot.ConcurrencyProof.StepWalk
+public import Whitefoot.OwnProofs.Strands
+public import Whitefoot.ConcurrencyProof.ReplaySteps
 
 /-! # What a control that does not wait does beside the store (#1168)
 
@@ -16,6 +18,9 @@ their callers and redirects (`local_moves`).
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ReplayEffects

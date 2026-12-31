@@ -1,8 +1,13 @@
-import Whitefoot.DescribeProof.VersionsKept
-import Whitefoot.StateProof.MeasuredArrival
-import Whitefoot.DescribeProof.TransferShapes
+module
+
+public import Whitefoot.DescribeProof.VersionsKept
+public import Whitefoot.StateProof.MeasuredArrival
+public import Whitefoot.DescribeProof.TransferShapes
 
 /-! # A source join after the actual predecessor's acts -/
+
+@[expose] public section
+
 
 namespace Kernel.StateProof
 open Extend DescribeProof JoinStages

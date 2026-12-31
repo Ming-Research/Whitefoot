@@ -1,8 +1,13 @@
-import Whitefoot.OwnProofs.SlotOfFit
-import Whitefoot.OwnProofs.SourceHandles
-import Whitefoot.OwnProofs.ReleaseWalks
+module
+
+public import Whitefoot.OwnProofs.SlotOfFit
+public import Whitefoot.OwnProofs.SourceHandles
+public import Whitefoot.OwnProofs.ReleaseWalks
 
 /-! # Types at occupied paths of partially moved values -/
+
+@[expose] public section
+
 
 namespace Kernel.HandleOrigin
 

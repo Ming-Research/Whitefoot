@@ -1,9 +1,14 @@
-import Whitefoot.FormedRows.Atomic
-import Whitefoot.ConcurrencyProof.SourceWaits
-import Whitefoot.FormedRows
-import Whitefoot.SafetyProof.Ownership
-import Whitefoot.SafetyPremises.Launched
-import Whitefoot.ConcurrencyProof.PlainPoints
+module
+
+public import Whitefoot.FormedRows.Atomic
+public import Whitefoot.ConcurrencyProof.SourceWaits
+public import Whitefoot.FormedRows
+public import Whitefoot.SafetyProof.Ownership
+public import Whitefoot.SafetyPremises.Launched
+public import Whitefoot.ConcurrencyProof.PlainPoints
+
+@[expose] public section
+
 
 namespace Kernel
 

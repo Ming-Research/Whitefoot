@@ -1,7 +1,12 @@
-import Whitefoot.ReadProgram.StateInputs
-import Whitefoot.ReadRecords.GraphsProof
+module
+
+public import Whitefoot.ReadProgram.StateInputs
+public import Whitefoot.ReadRecords.GraphsProof
 
 /-! # Projections of the step and callee tables -/
+
+@[expose] public section
+
 namespace Kernel.ReadProgram.Laws
 
 open ReadBodies (BodyTypes)

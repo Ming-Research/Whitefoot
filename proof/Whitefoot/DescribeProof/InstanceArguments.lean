@@ -1,5 +1,7 @@
-import Whitefoot.StateReading
-import Whitefoot.DescribeProof.DeclaredCalls
+module
+
+public import Whitefoot.StateReading
+public import Whitefoot.DescribeProof.DeclaredCalls
 
 /-!
 # The full operand list of an instance (#2154)
@@ -7,6 +9,9 @@ import Whitefoot.DescribeProof.DeclaredCalls
 The reading compares the two lengths before evaluation, including when a
 later argument stops. A successful transfer of the values is not needed.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CallTaken
 

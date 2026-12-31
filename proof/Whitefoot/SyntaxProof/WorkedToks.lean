@@ -1,6 +1,8 @@
-import Whitefoot.SyntaxProof.Shared
-import Whitefoot.SyntaxProof.WorkedFacts
-import Whitefoot.SyntaxProof.WorkedTables
+module
+
+public import Whitefoot.SyntaxProof.Shared
+public import Whitefoot.SyntaxProof.WorkedFacts
+public import Whitefoot.SyntaxProof.WorkedTables
 
 /-!
 # A literal record's token checks read with the model's tables
@@ -9,6 +11,9 @@ The kernel checks a literal record's tokens with the literal tables
 (`WorkedTables.lean`) and `shapedC`; these lemmas read such a check with the
 model's tables and its `Tok.shaped` (`LiteralRecord.lean`, `good_tok`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,7 +1,9 @@
-import Whitefoot.OwnProofs.MemberTails
-import Whitefoot.OwnProofs.MemberOrder
-import Whitefoot.OwnProofs.MemberClock
-import Whitefoot.ConcurrencyProof.MemberRestrict
+module
+
+public import Whitefoot.OwnProofs.MemberTails
+public import Whitefoot.OwnProofs.MemberOrder
+public import Whitefoot.OwnProofs.MemberClock
+public import Whitefoot.ConcurrencyProof.MemberRestrict
 
 /-!
 # From individual simulations to a run
@@ -11,6 +13,9 @@ A split step remembers its starting boundary. This lets the proof recover
 the other strands there even when the advancing strand has already made
 several shifts.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.InOrder
 

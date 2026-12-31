@@ -1,6 +1,11 @@
-import Whitefoot.RowOperands
+module
+
+public import Whitefoot.RowOperands
 
 /-! # Expression results and the kinds passed to continuations -/
+
+@[expose] public section
+
 
 namespace Kernel.RowProgress
 variable {T P I : Type} [Journal T] {tc : TypeCells T} {R : WalkState T → (I → Row P) → Prop}

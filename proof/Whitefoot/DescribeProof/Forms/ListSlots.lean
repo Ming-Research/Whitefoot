@@ -1,10 +1,12 @@
-import Whitefoot.DescribeProof.Forms.Start
-import Whitefoot.DescribeProof.Forms.RootNames
-import Whitefoot.DescribeProof.Forms.Held
-import Whitefoot.DescribeProof.RootTypes.Proved
-import Whitefoot.StateProof.ExitView
-import Whitefoot.StateProof.Writes
-import Whitefoot.TypeProof.BoundaryDecode
+module
+
+public import Whitefoot.DescribeProof.Forms.Start
+public import Whitefoot.DescribeProof.Forms.RootNames
+public import Whitefoot.DescribeProof.Forms.Held
+public import Whitefoot.DescribeProof.RootTypes.Proved
+public import Whitefoot.StateProof.ExitView
+public import Whitefoot.StateProof.Writes
+public import Whitefoot.TypeProof.BoundaryDecode
 
 /-!
 # List slots during argument evaluation (#2122)
@@ -13,6 +15,9 @@ An argument may consume a value through a placed root. The reserved
 slots lie outside those roots, even for indirect writes through a
 captured range. This comparison needs no result from the callee.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof.ListStage
 

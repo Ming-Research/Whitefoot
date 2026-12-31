@@ -1,9 +1,11 @@
-import Whitefoot.Realize
-import Whitefoot.OpTable
-import Whitefoot.Rows
-import Whitefoot.Concurrency
-import Whitefoot.MemberRows
-import Whitefoot.ArrayRows
+module
+
+public import Whitefoot.Realize
+public import Whitefoot.OpTable
+public import Whitefoot.Rows
+public import Whitefoot.Concurrency
+public import Whitefoot.MemberRows
+public import Whitefoot.ArrayRows
 
 /-!
 # The part that excludes each stuck reason (part L14)
@@ -17,6 +19,9 @@ belongs to no part, so a proof of SAFE-1 has nothing to exclude it with. The
 texts are read out of those files and compared with the table by
 `Fixtures/StuckOwners.lean`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

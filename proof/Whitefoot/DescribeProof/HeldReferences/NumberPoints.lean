@@ -1,8 +1,13 @@
-import Whitefoot.DescribeProof.HeldReferences.NumberHeaders
-import Whitefoot.DescribeProof.HeldReferences.NumberTypedSteps
-import Whitefoot.DescribeProof.HeldReferences.NumberArguments
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.NumberHeaders
+public import Whitefoot.DescribeProof.HeldReferences.NumberTypedSteps
+public import Whitefoot.DescribeProof.HeldReferences.NumberArguments
 
 /-! # Selection and type at the end of an edge -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HeldReferences
 

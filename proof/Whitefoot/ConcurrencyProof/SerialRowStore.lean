@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.SerialMemberCalls
-import Whitefoot.ConcurrencyProof.SerialRowShared
+module
+
+public import Whitefoot.ConcurrencyProof.SerialMemberCalls
+public import Whitefoot.ConcurrencyProof.SerialRowShared
 
 /-!
 # What the control of a row writes
@@ -9,6 +11,9 @@ A control that goes on in the same activation writes a list of places
 (`control_wrote`). A control of the starter whose places are those the member's
 stand for writes the same values there (`writes_stack`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.SerialRowStore
 

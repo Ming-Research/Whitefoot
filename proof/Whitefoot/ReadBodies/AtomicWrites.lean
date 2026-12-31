@@ -1,5 +1,7 @@
-import Whitefoot.ReadBodies.Body
-import Whitefoot.Attempts
+module
+
+public import Whitefoot.ReadBodies.Body
+public import Whitefoot.Attempts
 
 /-!
 # Writes through an atomic binding
@@ -8,6 +10,9 @@ Read the same locations as `readOnlyStatesKept`, before applying any
 permission. The function and node numbers are those of the ownership
 program. The node and event index retain the operation for diagnostics.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadBodies
 
@@ -21,7 +26,7 @@ structure BindingWrite (Ty : Type) where
 
 /-- A missing holder leaves a dereference in the path returned by
 `resolve`. Neither that nor an empty target set establishes absence of writes. -/
-private def resolved (ls : List (Loc Ty)) : Bool :=
+def resolved (ls : List (Loc Ty)) : Bool :=
   !ls.isEmpty && ls.all fun l => !l.known.hasDeref && match l with
     | .path _ => true
     | .cover _ _ suffix _ => !suffix.contains .deref
@@ -128,7 +133,7 @@ def ReadBody.pointOf? (b : ReadBody Ty) (j : Nat) : Option BodyPt := do
   let (p, _) ← b.points.reverse.find? fun item => decide (item.2 ≤ j)
   return p
 
-private def locateWrites {α : Type} (whereAt : α → Option SourcePt) (ws : List α) :
+def locateWrites {α : Type} (whereAt : α → Option SourcePt) (ws : List α) :
     Option (List (SourcePt × α)) :=
   ws.mapM fun w => do
     let pt ← whereAt w

@@ -1,4 +1,6 @@
-import Whitefoot.ConcurrencyProof.MemberLineage.Frames
+module
+
+public import Whitefoot.ConcurrencyProof.MemberLineage.Frames
 
 /-! # Allocation across a whole overlap step
 
@@ -6,6 +8,9 @@ The row and the update of the site count precede the batch. Only the
 in-order choice emits the parameter binding events after the batch.
 Neither changes the starting child number.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.Lineage
 

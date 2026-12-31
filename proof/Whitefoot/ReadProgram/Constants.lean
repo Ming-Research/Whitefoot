@@ -1,6 +1,8 @@
-import Whitefoot.ReadProgram.NamesProof
-import Whitefoot.ReadProgram.Source
-import Whitefoot.Typing
+module
+
+public import Whitefoot.ReadProgram.NamesProof
+public import Whitefoot.ReadProgram.Source
+public import Whitefoot.Typing
 
 /-!
 # The program's constants (CONST-1, CONST-2, FN-2)
@@ -11,6 +13,9 @@ stands in it once, and each const parameter once for each instance of its
 function. The names are `constantName`'s, so no two constants share one and
 no binding has one.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram
 

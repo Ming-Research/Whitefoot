@@ -1,12 +1,17 @@
-import Whitefoot.ArgumentPaths
-import Whitefoot.ReadyArrivalsProof
-import Whitefoot.ConcurrencyProof.StrandSteps
-import Whitefoot.ConcurrencyProof.RaceFree
-import Whitefoot.ConcurrencyProof.HolderOrder
-import Whitefoot.ConcurrencyProof.StateAccesses
-import Whitefoot.ConcurrencyProof.StrandOrder
+module
+
+public import Whitefoot.ArgumentPaths
+public import Whitefoot.ReadyArrivalsProof
+public import Whitefoot.ConcurrencyProof.StrandSteps
+public import Whitefoot.ConcurrencyProof.RaceFree
+public import Whitefoot.ConcurrencyProof.HolderOrder
+public import Whitefoot.ConcurrencyProof.StateAccesses
+public import Whitefoot.ConcurrencyProof.StrandOrder
 
 /-! # A call history and the machines strictly before its end -/
+
+@[expose] public section
+
 
 namespace Kernel.PrefixInduction
 open ReadyArrivalsProof

@@ -1,5 +1,7 @@
-import Whitefoot.CallProof.RangeElements
-import Whitefoot.CallProof.RowApart
+module
+
+public import Whitefoot.CallProof.RangeElements
+public import Whitefoot.CallProof.RowApart
 
 /-!
 # The entries of one parameter are apart at each running frame [EFF-5]
@@ -13,6 +15,9 @@ induction is the same (`Setting.apart`), but that a call needs nothing of its
 caller's row: the two paths go on from one argument, so their roots are one
 and the caller's row separates neither from the other (`separated_alone`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 attribute [local instance] PointReading.own

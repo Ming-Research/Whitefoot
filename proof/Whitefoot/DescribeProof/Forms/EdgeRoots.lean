@@ -1,9 +1,11 @@
-import Whitefoot.DescribeProof.ClauseReads.Invariants
-import Whitefoot.DescribeProof.Forms.Carrying
-import Whitefoot.DescribeProof.Forms.EdgeEnd
-import Whitefoot.DescribeProof.Forms.Opening
-import Whitefoot.DescribeProof.Forms.RootNames
-import Whitefoot.DescribeProof.StartedCalls
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.Invariants
+public import Whitefoot.DescribeProof.Forms.Carrying
+public import Whitefoot.DescribeProof.Forms.EdgeEnd
+public import Whitefoot.DescribeProof.Forms.Opening
+public import Whitefoot.DescribeProof.Forms.RootNames
+public import Whitefoot.DescribeProof.StartedCalls
 
 /-!
 # The roots at the end of an edge (part L8, #2025)
@@ -17,6 +19,9 @@ state at the point the edge goes to has none but those the edge leaves
 before the roots leave begin a transfer of the code (`edge_on`), and after them
 each root the edge leaves is there (`edge_present`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
