@@ -96,6 +96,21 @@ def Formation {R : Reader} (w : Witness R) (src : SourceProgram) (code : Started
       bs[slot]? = some b ∧ b.name = h.name ∧ b.targets = h.targets ∧
       root = .binding fr.act h.name
 
+/-- A binding the begin of an atomic statement made [SHARE-2]: the row's record
+names a binding of the statement and selects an object's whole state. The source
+writes no formation for it. -/
+def Opening {R : Reader} (w : Witness R) (src : SourceProgram) (code : Started SiteCode)
+    (env : Env) (ms : Nat → Machine SourcePt) (j : Nat) (root : Root) (v : Held)
+    (ts : List Place) (i : Nat) (h : Holder R.BodyTy) (a : AState R.BodyTy) : Prop :=
+  ∃ n st fr c input evs, n < j ∧ CheckedRow w src code env ms n st fr c input evs ∧
+    ∃ store rows ctl, execRow st.reach (Code.rowAt code fr.point fr.act) (ms n).store [] =
+      .ok store rows ctl ∧
+    (ms n).trace.size ≤ i ∧ i < (ms (n+1)).trace.size ∧
+    rows[i - (ms n).trace.size]? = some (.refBind root ts v.support) ∧
+    (∃ e, (ms (n+1)).trace[i]? = some e ∧ e.strand = st.id ∧ e.kind = .refBind root ts v.support) ∧
+    atomicBindMatches fr.act evs root ts v.support = true ∧ root = .binding fr.act h.name ∧
+    a = evs.foldl (fun s e => (evStep c s e).1) input ∧ a.holders.find? (·.name == h.name) = some h
+
 /-- The exact tests performed by the window fold must occur in this
 transfer, including when the selected range has no elements. -/
 def WindowTransfer (c : Ctx Ty) (a b : AState Ty) (tests : List (InvEv (Loc Ty) String))

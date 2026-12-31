@@ -1,6 +1,8 @@
 module
 
+public import Whitefoot.OwnProofs.Resolution
 public import Whitefoot.OwnProofs.StateHeld
+public import Whitefoot.SafetyProof.BindingRecords
 public import Whitefoot.SafetyProof.LaunchTurn
 public import Whitefoot.SafetyProof.StarterLanded
 
@@ -186,9 +188,64 @@ theorem heldOfLanded (landed : LandsAt w permits src env start received (ms j))
   rw [same]
   exact mem
 
+/-- The name of a valid reference of the source is none the machine makes. -/
+theorem validPlain (landed : LandsAt w permits src env start received (ms j)) {pt : SourcePt} {x : String}
+    (valid : ValidAt w src pt x) : machineName x = false := by
+  obtain ⟨fn, i, cx, input, node, h, point, found, find, _⟩ := valid
+  obtain ⟨b, body, ins, atNode, _⟩ := nodeAt?_some found
+  obtain ⟨_, _, _, typed, _, _, _, _, names, _⟩ := landed.landed.arrived.1
+  have declared := FirstEvent.declared_at names typed body (List.getElem?_eq_some_iff.mp atNode).1 ins
+  have name : h.name = x := by simpa using List.find?_some find
+  have ref := declared h (List.mem_of_find?_eq_some find)
+  rw [name] at ref
+  unfold Body.isRef Body.decl? at ref
+  have all := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp names b (List.mem_of_getElem? body))).2
+  cases at_ : (b.params ++ b.locals).find? (·.1 == x) with
+  | none => simp [at_] at ref
+  | some d =>
+    have same : d.1 = x := by simpa using List.find?_some at_
+    have mem : x ∈ (b.params ++ b.locals).map (·.1) := List.mem_map.mpr ⟨d, List.mem_of_find?_eq_some at_, same⟩
+    have no := List.all_eq_true.mp all x (List.mem_append_left _ (List.mem_append_left _ mem))
+    simpa using no
+
+/-- Of a launch with none before it, what the launch takes of its starter
+holds: the premise asks for nothing that a correct program cannot give. The
+rows' attempts, the values' keys and the evidence and handle types of the
+earlier rows are chapter 7's, for the same machines. -/
+theorem firstStarterFacts (landed : LandsAt w permits src env start received (ms j))
+    (run : RunTo (R.started src start received) env ms p) (inputs : CalleeRows.Inputs (R.started src start received) ty)
+    (L : MemberLaunch (R.started src start received) env ms p j st g es cs q y k)
+    (tables : SourceTyped w.types (R.code src) (R.cells src) (R.answers src) (R.bodies src) w.nodeOf
+      (R.functions src) (R.layout src).site)
+    (attempts : AttemptsMatch w src env start received)
+    (keys : KeysFollowTheirNode (R.started src start received) env (R.cells src) (R.answers src) (R.bodies src)
+      w.nodeOf w.types w.ownVal w.keyOrigins)
+    (literals : literalsWithoutHandles (R.bodies src) = true)
+    (past : CountSteps.EvidenceBefore (w.realized src env start received).run (ms j))
+    (types : (w.realized src env start received).run.Before
+      (w.realized src env start received).run.RowsKeepHandleTypesAt (ms j)) :
+    StarterFacts w src start received env ms j st g := by
+  obtain ⟨_, _, _, ready⟩ := L.running
+  have live := running_of_stepAt (run.2 j L.begins.lt).choose_spec
+  have here := run.before (Nat.le_of_lt L.begins.lt)
+  have rows := rowsOfLanded landed here attempts keys st
+  have prep := starterPreparation w inputs run L tables rows
+  refine ⟨rows, fun x v ts mem valid targets => ?_, fun x v ts o mem valid targets uses => ?_,
+    writableOfLanded landed attempts live ready.lookup, wordsOfLanded landed literals past types live ready.lookup⟩
+  · obtain ⟨n, r, read⟩ := prep x v mem
+    obtain ⟨i, exist, selected, copies⟩ := selectedOfLanded landed run inputs L read targets valid
+    refine ⟨_, i, exist, selected, fun n r read => ?_⟩
+    obtain ⟨last, _, i', before, atLaunch⟩ := savedAt landed run inputs L read targets
+    obtain rfl : i' = i := congrArg Prod.fst (Option.some.inj (atLaunch.symm.trans selected.recorded))
+    exact ⟨n, copies n r read, recordSource landed here (validPlain landed valid) targets n
+      (Nat.le_of_lt (Nat.lt_of_succ_le (Nat.le_of_eq last))) before⟩
+  · obtain ⟨n, r, read⟩ := prep x v mem
+    exact heldOfLanded landed run inputs L read targets valid uses
+
 #print axioms neverBefore
 #print axioms savedAt
 #print axioms selectedOfLanded
 #print axioms heldOfLanded
+#print axioms firstStarterFacts
 
 end Kernel.MemberEntry

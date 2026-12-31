@@ -12,9 +12,9 @@ the member's copies (`missAuthority`), and the word of each handle it claims
 (`claimHandles`). Each also takes what the program's reading gives of the
 member's own entry or row, and says nothing of a run, a value or a judgment.
 
-A launch with none before it meets the facts by chapter 7
-(`StarterLanded.lean`). After an earlier launch they are owed by the induction
-over the run (#2118). -/
+A launch with none before it, taken right after the row that saves its
+references, meets the facts by chapter 7 (`firstStarterFacts`). After an
+earlier launch they are owed by the induction over the run (#2118). -/
 
 @[expose] public section
 

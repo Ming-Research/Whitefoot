@@ -195,10 +195,13 @@ theorem Parameter.received {R : Reader} {w : Witness R} {src : SourceProgram}
   have actual := site.argument atName targets last
   exact ⟨j,entry,act,args,t,s,o,prior,rest,le,site,atName,rfl,actual.1,actual.2.1,actual⟩
 
+/-- What made a binding: a source event of a row, the begin of an atomic
+statement, or the passing of an argument. -/
 def BindingSource {R : Reader} (w : Witness R) (src : SourceProgram) (code : Started SiteCode)
     (env : Env) (ms : Nat → Machine SourcePt) (bound : Nat) (root : Root) (v : Held)
     (ts : List Place) (i : Nat) (h : Holder R.BodyTy) (a : AState R.BodyTy) : Prop :=
   Formation w src code env ms bound root v ts i h a ∨
+  Opening w src code env ms bound root v ts i h a ∨
   Parameter w src code env ms bound root v ts i h a
 
 #print axioms ParameterSite.argument

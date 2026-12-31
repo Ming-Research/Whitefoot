@@ -106,7 +106,8 @@ def Provenance (w : Witness R) (src : SourceProgram) (code : Started SiteCode)
     BindingSource w src code env ms bound root v ts i first state
 
 /-- The binding `r` read at machine `n` goes back, launch by launch, to the
-binding `root`, which a source event or a parameter made at index `i`. -/
+binding `root`, which a source event, the begin of an atomic statement or a
+parameter made at index `i`. -/
 def Sourced (w : Witness R) (src : SourceProgram) (code : Started SiteCode)
     (env : Env) (ms : Nat → Machine SourcePt) (root : Root) (x : String) (v : Held)
     (ts : List Place) (i n : Nat) (r : Root) : Prop :=

@@ -211,8 +211,8 @@ does, are not in it.
 
 - `rows`: the rows the frame ran are typed.
 - `saved`: a reference it saved for its members, valid at the launch, still
-  selects the places it was read with, by a binding a source event or a
-  parameter made.
+  selects the places it was read with, by a binding a source event, the begin
+  of an atomic statement or a parameter made.
 - `held`: the strand holds the object of a state such a reference uses.
 - `writable`: where a frame has a statement open that may write its target, the
   target is the first object the strand holds, and the strand is not read-only.
