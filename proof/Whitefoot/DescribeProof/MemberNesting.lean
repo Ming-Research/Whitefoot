@@ -260,7 +260,8 @@ private theorem loop_under (formed : SitesFormed c) (stay : Stay c.sites c.base.
     exact bound_reference hm
 
 private theorem nested_on {callers : List (Frame SourcePt)} (h : Nested c f callers)
-    (same : q.memberOf = f.point.memberOf) (inside : q.inside = f.point.inside) : ResumesOn (Nested c) (f :: callers) q := by
+    (same : q.memberOf = f.point.memberOf)
+    (inside : q.inside = f.point.inside) : ResumesOn (Nested c) (f :: callers) q := by
   intro f' callers' eq g act point some_
   obtain ⟨rfl, rfl⟩ := List.cons.inj eq
   rw [point, same] at some_
