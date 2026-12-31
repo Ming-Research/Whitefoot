@@ -1,0 +1,68 @@
+fn differs(got: u64, want: u64) -> result: u8 pure {
+  if got != want {
+    return 1_u8;
+  }
+  return 0_u8;
+}
+
+fn differs8(got: u8, want: u8) -> result: u8 pure {
+  if got != want {
+    return 1_u8;
+  }
+  return 0_u8;
+}
+
+fn second(p: &Run<u64>) -> result: u64 reads(p) {
+  if 1_u64 < p^.len {
+    return p^[1_u64];
+  }
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let cell = box_paged_new::<u64>(capacity: 1027_u64);
+  for (
+    i in 0_u64..1027_u64,
+    invariant length: cell.inner.len == i
+  ) {
+    place_back(window: &cell.inner, value: i);
+  }
+  invariant length: cell.inner.len == 1027_u64;
+  set cell.inner[510_u64..515_u64][2_u64] = 9000_u64;
+  set cell.inner[500_u64..600_u64][10_u64..20_u64][3_u64] = 9001_u64;
+  let part = &cell.inner[500_u64..600_u64][10_u64..20_u64];
+  let holder = &cell.inner[500_u64..600_u64];
+  set holder^[10_u64..20_u64][4_u64] = 9002_u64;
+  let a = second(p: part);
+  let b = second(p: &cell.inner[500_u64..600_u64][11_u64..20_u64]);
+  let n = part^.len;
+  let code0 = differs(got: cell.inner[512_u64], want: 9000_u64);
+  if code0 != 0_u8 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let code1 = differs(got: cell.inner[513_u64], want: 9001_u64);
+  if code1 != 0_u8 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  let code2 = differs(got: cell.inner[514_u64], want: 9002_u64);
+  if code2 != 0_u8 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  let code3 = differs(got: cell.inner[511_u64], want: 511_u64);
+  if code3 != 0_u8 {
+    return std::process::exit_status(code: 4_u8);
+  }
+  let code4 = differs(got: a, want: 511_u64);
+  if code4 != 0_u8 {
+    return std::process::exit_status(code: 5_u8);
+  }
+  let code5 = differs(got: b, want: 9000_u64);
+  if code5 != 0_u8 {
+    return std::process::exit_status(code: 6_u8);
+  }
+  let code6 = differs(got: n, want: 10_u64);
+  if code6 != 0_u8 {
+    return std::process::exit_status(code: 7_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}

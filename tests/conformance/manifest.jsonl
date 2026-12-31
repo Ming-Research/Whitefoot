@@ -5505,29 +5505,16 @@
 {"id":"eff2-pos-measure-argument-through-formal","rules":["EFF-2","OP-15","FN-5"],"expect":{"kind":"accept"},"status":"runnable","doc":"A measure passed to a function-kind formal contributes the precise head read even though the formal itself is pure."}
 {"id":"der1-pos-second-quotient-bound","rules":["DER-1","OP-17","OP-4"],"expect":{"kind":"accept"},"status":"runnable","doc":"The first guard selects q <= 3 in round two, proved by n < 4*d."}
 {"id":"der1-neg-third-quotient-bound","rules":["DER-1","OP-17","OP-4"],"expect":{"kind":"reject","rule":"OP-4"},"status":"runnable","doc":"The second guard needs q <= 7. It cannot select an instance in a third round."}
-{"id":"probe-affine-read-direct","rules":["OP-4"],"expect":{"kind":"reject","rule":"TYPE-6"},"status":"runnable","doc":"Temporary adversarial probe for #2114."}
-{"id":"probe-affine-read-named","rules":["OP-4"],"expect":{"kind":"reject","rule":"TYPE-6"},"status":"runnable","doc":"Temporary adversarial probe for #2114."}
-{"id":"probe-affine-move-direct","rules":["OP-4"],"expect":{"kind":"reject","rule":"WIN-3"},"status":"runnable","doc":"Temporary adversarial probe for #2114."}
-{"id":"probe-affine-move-named","rules":["OP-4"],"expect":{"kind":"reject","rule":"WIN-3"},"status":"runnable","doc":"Temporary adversarial probe for #2114."}
-{"id":"probe-affine-move-reslice","rules":["OP-4"],"expect":{"kind":"reject","rule":"WIN-3"},"status":"runnable","doc":"Temporary adversarial probe for #2114."}
-{"id":"probe-affine-set-direct","rules":["OP-4"],"expect":{"kind":"accept"},"status":"runnable","doc":"Temporary adversarial probe for #2114."}
-{"id":"probe-affine-set-named","rules":["OP-4"],"expect":{"kind":"accept"},"status":"runnable","doc":"Temporary adversarial probe for #2114."}
-{"id":"probe-affine-swap-direct","rules":["OP-4"],"expect":{"kind":"run","exit":0},"status":"runnable","doc":"Temporary adversarial probe for #2114."}
-{"id":"probe-affine-swap-overlap","rules":["OP-4"],"expect":{"kind":"reject","rule":"EFF-5"},"status":"runnable","doc":"Temporary adversarial probe for #2114."}
-{"id":"probe-affine-swap-overlap-named","rules":["OP-4"],"expect":{"kind":"reject","rule":"EFF-5"},"status":"runnable","doc":"Temporary adversarial probe for #2114."}
-{"id":"probe-two-ranges-apart","rules":["OP-4"],"expect":{"kind":"accept"},"status":"runnable","doc":"Temporary adversarial probe for #2114."}
-{"id":"probe-two-ranges-same-offsets-apart","rules":["OP-4"],"expect":{"kind":"accept"},"status":"runnable","doc":"Temporary adversarial probe for #2114."}
-{"id":"probe-two-ranges-partial","rules":["OP-4"],"expect":{"kind":"reject","rule":"EFF-5"},"status":"runnable","doc":"Temporary adversarial probe for #2114."}
-{"id":"probe-two-ranges-same-elem","rules":["OP-4"],"expect":{"kind":"reject","rule":"EFF-5"},"status":"runnable","doc":"Temporary adversarial probe for #2114."}
-{"id":"probe-two-reslice-apart","rules":["OP-4"],"expect":{"kind":"accept"},"status":"runnable","doc":"Temporary adversarial probe for #2114."}
-{"id":"probe-two-ranges-var-same-bounds","rules":["OP-4"],"expect":{"kind":"accept"},"status":"runnable","doc":"Temporary adversarial probe for #2114."}
-{"id":"probe-run-struct-chain","rules":["OP-4"],"expect":{"kind":"run","exit":0},"status":"runnable","doc":"Temporary adversarial probe for #2114."}
-{"id":"probe-contract-elem","rules":["OP-4"],"expect":{"kind":"reject","rule":"OP-4"},"status":"runnable","doc":"Temporary adversarial probe for #2114."}
-{"id":"probe-contract-len","rules":["OP-4"],"expect":{"kind":"reject","rule":"OP-4"},"status":"runnable","doc":"Temporary adversarial probe for #2114."}
-{"id":"probe-contract-reslice","rules":["OP-4"],"expect":{"kind":"reject","rule":"OP-4"},"status":"runnable","doc":"Temporary adversarial probe for #2114."}
-{"id":"probe-par-write-direct","rules":["OP-4"],"expect":{"kind":"accept"},"status":"runnable","doc":"Temporary adversarial probe for #2114."}
-{"id":"probe-par-write-named","rules":["OP-4"],"expect":{"kind":"accept"},"status":"runnable","doc":"Temporary adversarial probe for #2114."}
-{"id":"probe-par-shift-direct","rules":["OP-4"],"expect":{"kind":"reject","rule":"PAR-2"},"status":"runnable","doc":"Temporary adversarial probe for #2114."}
-{"id":"probe-par-shift-named","rules":["OP-4"],"expect":{"kind":"reject","rule":"PAR-2"},"status":"runnable","doc":"Temporary adversarial probe for #2114."}
-{"id":"probe-par-shift-reslice","rules":["OP-4"],"expect":{"kind":"reject","rule":"PAR-2"},"status":"runnable","doc":"Temporary adversarial probe for #2114."}
-{"id":"probe-par-apart-ranges","rules":["OP-4"],"expect":{"kind":"accept"},"status":"runnable","doc":"Temporary adversarial probe for #2114."}
+{"id":"ref4-run-direct-range-writes","rules":["REF-4","OP-4","SET-1"],"expect":{"kind":"run","exit":0},"status":"runnable","doc":"Assignments through a range written in place, through a range of it, through a range of a named range and through fields of an element reach the element the run's starts add up to, and a borrow keeps the endpoints it captured."}
+{"id":"ref4-run-direct-paged-writes","rules":["REF-4","OP-4","SET-1"],"expect":{"kind":"run","exit":0},"status":"runnable","doc":"Assignments and borrows of a range written in place over paged storage, and of a range of it, reach the elements past a page boundary."}
+{"id":"const2-run-direct-range-of-a-constant","rules":["CONST-2","REF-4","OP-4"],"expect":{"kind":"run","exit":0},"status":"runnable","doc":"A constant array is the base of a range written in place, read by value, measured, borrowed and resliced."}
+{"id":"const2-neg-direct-range-element-written-argument","rules":["CONST-2","REF-4"],"expect":{"kind":"reject","rule":"CONST-2","span":{"start":214,"end":237}},"status":"runnable","doc":"An element selected from a range of a constant is constant storage and is not a written argument."}
+{"id":"op4-neg-a-direct-range-write-renews-the-element","rules":["OP-4","REF-4","OWN-7"],"expect":{"kind":"reject","rule":"OP-4","span":{"start":196,"end":199}},"status":"runnable","doc":"The write through the range starting at two writes index three, so the one that index held before no longer bounds the subscript."}
+{"id":"ref2-neg-direct-range-element-after-take-back","rules":["REF-2","OP-10","REF-4"],"expect":{"kind":"reject","rule":"REF-2"},"status":"runnable","doc":"A reference formed through a range written in place ends when the window's element is taken back."}
+{"id":"op4-neg-segment-range-element-borrow","rules":["OP-4","REF-4"],"expect":{"kind":"reject","rule":"OP-4"},"status":"runnable","doc":"A range step over a segment selector is not the run of a range step, so no element is borrowed through it."}
+{"id":"par3-neg-shifted-direct-reslices","rules":["PAR-3","REF-4","OWN-7"],"expect":{"kind":"reject","rule":"PAR-3"},"status":"runnable","doc":"One iteration writes the element the next one reads through a range of a range shifted by one."}
+{"id":"par3-pos-separate-direct-ranges","rules":["PAR-3","REF-4","OWN-7"],"expect":{"kind":"accept"},"status":"runnable","doc":"Iterations read one half through a range written in place and write the other, so they are apart."}
+{"id":"eff5-neg-partly-overlapping-direct-ranges","rules":["EFF-5","OWN-7","REF-4"],"expect":{"kind":"reject","rule":"EFF-5"},"status":"runnable","doc":"Both arguments are absolute index one, selected through two ranges with different starts."}
+{"id":"eff5-pos-separate-direct-reslices","rules":["EFF-5","OWN-7","REF-4"],"expect":{"kind":"accept"},"status":"runnable","doc":"Two disjoint ranges of one range written in place separate their elements."}
+{"id":"eff5-neg-element-len-beside-append","rules":["EFF-5","OP-15","OP-4"],"expect":{"kind":"reject","rule":"EFF-5"},"status":"runnable","doc":"The length read below a range written in place is the length the callee appends to."}
+{"id":"eff5-pos-element-len-beside-another-append","rules":["EFF-5","OP-15","OP-4"],"expect":{"kind":"accept"},"status":"runnable","doc":"The length read below a range written in place is of an element the callee does not reach."}
