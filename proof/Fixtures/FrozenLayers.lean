@@ -126,13 +126,7 @@ theorem no_layers_a {p : Place} (root : p.root = A.root) :
 /-- Every way the first member keeps the object starts at `A`. -/
 theorem only_a {ls : List Link} (held : Retaining launched X ls obj) :
     ∃ l ∈ ls, l.place.root = A.root ∧ ∃ act x, l.place.root = .binding act x := by
-  have base : ∀ {ls : List Link} {o : ObjId}, Chain ls o →
-      ∃ l ∈ ls, (∃ act x, l.place.root = .binding act x) ∨ ∃ u, l.place.root = .state u := by
-    intro ls o chain
-    induction chain with
-    | first l root => exact ⟨l, List.mem_cons_self, root⟩
-    | inner _ _ _ ih => exact ih.imp fun _ h => ⟨List.mem_cons_of_mem _ h.1, h.2⟩
-  obtain ⟨l, mem, root⟩ := base held.path.chain
+  obtain ⟨l, mem, root⟩ := held.path.chain.outer
   obtain ⟨w, stored, has⟩ := Store.handleAtRoot (held.path.links l mem).1
     (show l.obj ∈ (Held.owned (.handle l.obj)).handleList from List.mem_cons_self)
   have stored : (l.place.root, w) ∈ (H.root, handle) :: refs ++ [(A.root, handle), payload] := stored

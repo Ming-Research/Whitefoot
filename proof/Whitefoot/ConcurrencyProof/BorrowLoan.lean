@@ -25,6 +25,13 @@ theorem Source.anchored {ctx : Context P} {es store p route}
   ⟨source.chain.1, fun l hl =>
     ⟨(source.chain.2 l hl).1, live_of_root (source.allLive res l hl)⟩⟩
 
+/-- A route starts at a handle in a binding or a state. -/
+theorem Chain.outer {ls : List Link} {o : ObjId} (chain : Chain ls o) :
+    ∃ l ∈ ls, (∃ act x, l.place.root = .binding act x) ∨ ∃ u, l.place.root = .state u := by
+  induction chain with
+  | first l root => exact ⟨l, List.mem_cons_self, root⟩
+  | inner _ _ _ ih => exact ih.imp fun _ h => ⟨List.mem_cons_of_mem _ h.1, h.2⟩
+
 theorem Protected.anchored {m : Machine P} {store h loan}
     (safe : Protected m store h loan) (res : Resources m) {idx : Nat} {dep : Dependency}
     (occ : loan.others[idx]? = some dep) :

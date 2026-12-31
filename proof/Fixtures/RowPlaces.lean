@@ -121,20 +121,20 @@ def strand : Strand SourcePt := { id := [], frames := [frame] }
 def param : Access := { kind := .read, place := Place.binding loan.act "r" }
 def value : Access := { kind := .read, place := frozenValue }
 
-private theorem missing {o : ObjId} (sel : SelectsHandle (fun _ => False) initial.store strand frame (ReadIn [param]) o) : False := by
-  have no : ∀ p h, ReadIn [param] p → initial.store.get? p = some h → o ∉ h.handleList := by
-    intro p h read get
-    have eq := congrArg Access.place (List.mem_singleton.mp read)
-    change p = param.place at eq
-    subst p
-    have atParam : initial.store.get? param.place = some (.ref frozenValue) := by decide +kernel
-    rw [atParam] at get
-    cases get
-    exact List.not_mem_nil
-  cases sel with
-  | selected read _ get has _ => exact no _ _ read get has
-  | frozen _ read _ get has => exact no _ _ read get has
-  | field none_ => exact none_
+/-- In a store whose parameter holds the reference, the read of the parameter
+alone selects no handle, whatever the frame keeps by a borrow. -/
+private theorem unread {kept : ObjId → Prop} {store : Store} {o : ObjId}
+    (atParam : store.get? param.place = some (.ref frozenValue))
+    (sel : SelectsHandle kept store strand frame (ReadIn [param]) o) : False := by
+  obtain ⟨p, v, read, get, has⟩ := sel.read
+  have eq : p = param.place := congrArg Access.place (List.mem_singleton.mp read)
+  subst eq
+  rw [atParam] at get
+  cases get
+  exact List.not_mem_nil has
+
+private theorem missing {o : ObjId} (sel : SelectsHandle (fun _ => False) initial.store strand frame (ReadIn [param]) o) : False :=
+  unread (by decide +kernel) sel
 
 private def startsWithReads : RowResult SourcePt → Bool
   | .ok _ es _ => (RowEvent.accesses es).take 2 == [param, value]
@@ -305,5 +305,98 @@ theorem loan_row :
     have source := reads.1 [param] value [resultWrite] rfl
     exact ((show (SelectsHandle (fun _ => False) initial.store strand frame (ReadIn [param]) ([], 0) ∨
       False) ∧ initial.liveRoot ([], 0) frozenValue.root = true from source).1.elim missing id)
+
+/-! ### No route, and a word behind a frozen value -/
+
+private def strayedRoots : List (Root × Held) :=
+  [(param.place.root, .ref frozenValue), (.binding ([1], 0) "h", .owned (.handle ([], 0))),
+    (frozenValue.root, .owned (u 5))]
+
+/-- The entry's machine, except that the one handle of the lent object is in a
+binding of another context and none is in the caller's. -/
+def strayed : Machine SourcePt := { initial with store := { initial.store with roots := strayedRoots } }
+
+/-- No handle there keeps the object for the entry's strand, though the object
+is alive. -/
+theorem strayed_unkept : strayed.liveRoot ([], 0) frozenValue.root = true ∧
+    ¬ FrozenBorrow.Order.Keeps strayed [] ([], 0) := by
+  refine ⟨by decide +kernel, ?_⟩
+  rintro ⟨ls, held⟩
+  obtain ⟨l, mem, base⟩ := held.path.chain.outer
+  obtain ⟨w, stored, has⟩ := Store.handleAtRoot (held.path.links l mem).1
+    (show l.obj ∈ (Held.owned (.handle l.obj)).handleList from List.mem_cons_self)
+  have stored : (l.place.root, w) ∈ strayedRoots := stored
+  simp only [strayedRoots, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at stored
+  rcases stored with ⟨_, rfl⟩ | ⟨root, _⟩ | ⟨root, _⟩
+  · exact List.not_mem_nil has
+  · have near := (held.origin l mem).near ([1], 0) "h" root
+    exact absurd (List.isPrefixOf_iff_prefix.mpr near) (by decide +kernel)
+  · rw [root] at base
+    rcases base with ⟨act, name, at_⟩ | ⟨u, at_⟩
+    · have at_ : Root.frozen ([], 0) = .binding act name := at_
+      cases at_
+    · have at_ : Root.frozen ([], 0) = .state u := at_
+      cases at_
+
+/-- The row that `loan_row` accepts has no sources there. -/
+theorem strayed_refused : ∃ store es ctl, execRow strand.reach (Code.rowAt program frame.point frame.act)
+    strayed.store [] = .ok store es ctl ∧ ¬ RowSources {} strayed strand frame es ctl := by
+  have h : shape value (execRow strand.reach (Code.rowAt program frame.point frame.act)
+      strayed.store []) = true := by decide +kernel
+  obtain ⟨store, next, eq⟩ := complete h
+  refine ⟨store, events value, .goto next, eq, fun sources => ?_⟩
+  have source := sources.2.2.1.1 [param] value [resultWrite] rfl
+  exact ((show (SelectsHandle (FrozenBorrow.Order.Keeps strayed []) strayed.store strand frame (ReadIn [param])
+    ([], 0) ∨ FrozenBorrow.Order.Keeps strayed [] ([], 0)) ∧ strayed.liveRoot ([], 0) frozenValue.root = true
+    from source).1.elim (unread (by decide +kernel)) strayed_unkept.2)
+
+private def wordRoots : List (Root × Held) :=
+  [(param.place.root, .ref frozenValue), ((EntryArguments.lent "k").root, .owned (.handle ([], 0))),
+    (frozenValue.root, .owned (.handle ([], 1))), (.word ([], 1), .owned (u 5))]
+
+/-- The lent frozen value is itself a handle, of a one-word cell. -/
+def nestedWord : Machine SourcePt :=
+  { initial with
+    store := { initial.store with roots := wordRoots }
+    objects := [(([], 0), { kind := .frozen, handles := 1 }), (([], 1), { kind := .word, handles := 1 })] }
+
+def cell : Place := ⟨.word ([], 1), []⟩
+
+/-- The caller's handle keeps the frozen value. -/
+theorem nested_kept : FrozenBorrow.Order.Keeps nestedWord [] ([], 0) := by
+  refine ⟨[⟨EntryArguments.lent "k", ([], 0)⟩], ⟨.first _ (.inl ⟨_, _, rfl⟩), fun l mem => ?_⟩, fun l mem u root => ?_,
+    fun l mem => ?_⟩
+  all_goals obtain rfl := List.mem_singleton.mp mem
+  · exact ⟨show nestedWord.store.get? (EntryArguments.lent "k") = some (.owned (.handle ([], 0))) by decide +kernel,
+      by decide +kernel⟩
+  · have root : Root.binding ([], 0) "k" = .state u := root
+    cases root
+  · refine ⟨fun act name root => ?_, fun act name root => ?_⟩
+    all_goals
+      have root : Root.binding ([], 0) "k" = .binding act name := root
+      obtain ⟨rfl, _⟩ := Root.binding.inj root
+    · exact fun _ _ => Iff.rfl
+    · exact List.nil_prefix
+
+private theorem cell_live : nestedWord.liveRoot ([], 1) cell.root = true := by decide +kernel
+
+/-- The word is read after its handle, which lies in the lent value. -/
+theorem word_after_handle :
+    HandleSource (FrozenBorrow.Order.Keeps nestedWord []) nestedWord strand frame [param, value] cell :=
+  And.intro (SelectsHandle.field (t := ([], 0)) (p := frozenValue) (h := .owned (.handle ([], 1))) nested_kept
+    (show value ∈ [param, value] from List.mem_cons_of_mem _ List.mem_cons_self) rfl (by decide +kernel)
+    (show ([], 1) ∈ (Held.owned (.handle ([], 1))).handleList from List.mem_cons_self)) cell_live
+
+/-- The route of the lent value is no source for the word: the handle in the
+value has to be read. Nor can a row share that handle unread. -/
+theorem word_unread :
+    ¬ HandleSource (FrozenBorrow.Order.Keeps nestedWord []) nestedWord strand frame [param] cell ∧
+    ∀ dest next, ¬ Control.handleSelected nestedWord
+      (SelectsHandle (FrozenBorrow.Order.Keeps nestedWord []) nestedWord.store strand frame (ReadIn [param]))
+      (.share ([], 1) dest next) := by
+  have atParam : nestedWord.store.get? param.place = some (.ref frozenValue) := by decide +kernel
+  refine ⟨fun source => ?_, fun _ _ sel => unread atParam sel⟩
+  exact unread atParam (show SelectsHandle (FrozenBorrow.Order.Keeps nestedWord []) nestedWord.store strand frame
+    (ReadIn [param]) ([], 1) ∧ nestedWord.liveRoot ([], 1) cell.root = true from source).1
 
 end RowPlaces.Frozen

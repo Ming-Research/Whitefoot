@@ -1996,6 +1996,7 @@ public import Whitefoot.SafetyProof.CallPrefix
 public import Whitefoot.SafetyProof.PrefixInduction
 public import Whitefoot.SafetyProof.FirstLayers
 public import Whitefoot.SafetyProof.EntryRetained
+public import Whitefoot.SafetyProof.BodyLoans
 public import Whitefoot.SafetyProof.RowDeliveries
 public import Whitefoot.SafetyProof.RaceInputs
 public import Whitefoot.SafetyProof.StatePath
