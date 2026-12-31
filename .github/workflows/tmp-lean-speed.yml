@@ -68,7 +68,7 @@ jobs:
             for f in Whitefoot/ElementKeys Fixtures/SoloMembers Whitefoot/Value Whitefoot/Confluence; do four "$f" "$f.lean"; done
           done
           # Real modules in the way a machine of a divided build runs them.
-          timeout 900 lake build Whitefoot.Machine Whitefoot.Modules.View Whitefoot.Grammar Whitefoot.Problem 2>&1 | grep -E 'Built|✔|error' | cut -c1-160 | sed 's/^/REAL /' || true
+          timeout 480 lake build Whitefoot.WalkTests Whitefoot.BranchProgress Whitefoot.WaitingForm Whitefoot.Modules.View Whitefoot.Grammar Whitefoot.Problem 2>&1 | grep -E 'Built|✔|error' | cut -c1-160 | sed 's/^/REAL /' || true
 
   claim:
     runs-on: ubuntu-24.04
