@@ -178,11 +178,4 @@ def verdict (name : String) (src : SourceProgram) (refusedThere : Bool) : IO Uni
 #eval verdict "fn4-neg-an-actual-requiring-more-than-the-formal"
   (processBundle (include_str "../../tests/conformance/cases/fn4-neg-an-actual-requiring-more-than-the-formal.wf")) true
 
--- PROBE
-def probeOf (text : String) : IO Unit :=
-  demand [toString (refused (bundle (text ++ "\n\nfn main() -> result: unit pure {\n  return unit;\n}\n"))) ++ "\n"]
-#eval probeOf "struct Row {\n  left: Slots<u8, 2>;\n  right: u64;\n}\n\nfn touch(table: &Array<Row, 2>, i: u64, j: u64) -> result: unit writes(table) contract {\n  requires i < 2_u64;\n  requires j < 2_u64;\n  ensures table^[i].left.len == entry(table)^[i].left.len;\n} {\n  set table^[j].right = 1_u64;\n  return unit;\n}"
-#eval probeOf "struct Row {\n  left: Slots<u8, 2>;\n  right: u64;\n}\n\nfn update(t: &Array<Row, 2>, k: u64) -> result: unit writes(t[k].right) contract {\n  requires k < 2_u64;\n} {\n  set t^[k].right = 1_u64;\n  return unit;\n}\n\nfn touch(table: &Array<Row, 2>, i: u64, j: u64) -> result: unit writes(table) contract {\n  requires i < 2_u64;\n  requires j < 2_u64;\n  ensures table^[i].left.len == entry(table)^[i].left.len;\n} {\n  update(t: table, k: j);\n  return unit;\n}"
-#eval probeOf "struct Row {\n  left: u64;\n  right: u64;\n}\n\nfn update(t: &Array<Row, 2>, k: u64) -> result: unit writes(t[k].right) contract {\n  requires k < 2_u64;\n} {\n  set t^[k].right = 1_u64;\n  return unit;\n}\n\nfn touch(table: &Array<Row, 2>, i: u64, j: u64) -> result: unit writes(table) contract {\n  requires i < 2_u64;\n  requires j < 2_u64;\n  ensures table^[i].left == entry(table)^[i].left;\n} {\n  update(t: table, k: j);\n  return unit;\n}"
-
 end Kernel.ReadProgram.Fixtures
