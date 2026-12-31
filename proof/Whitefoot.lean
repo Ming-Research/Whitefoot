@@ -1979,6 +1979,7 @@ public import Whitefoot.SafetyProof.LaunchResources
 public import Whitefoot.SafetyProof.LaunchBatch
 public import Whitefoot.SafetyProof.SourceBirth
 public import Whitefoot.SafetyProof.LaunchHomes
+public import Whitefoot.SafetyProof.LaunchPrepared
 public import Whitefoot.SafetyProof.FirstHomes
 public import Whitefoot.SafetyProof.MemberFirstRow
 public import Whitefoot.SafetyProof.MemberOperands

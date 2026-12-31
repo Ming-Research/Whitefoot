@@ -355,120 +355,33 @@ theorem PreparedReads.ofBindings (straight : r.redirect = [])
   rw [Access.defined, exists_, Store.holds, get x hx, allowed]
   simp
 
-/-- At any cut of the ordered prefix, including the first preparation,
-use the actual strand and the stack frame that holds each name. The
-home frame can differ from both the top and the referent's owner. -/
-theorem PreparedReads.atRun {b : Started SiteCode} {env : Env}
-    {ms : Nat → Machine SourcePt} {i last : Nat} {id : StrandId}
-    {st : Strand SourcePt} {f : Frame SourcePt} {fs : List (Frame SourcePt)}
-    (run : RunTo b env ms last) (cut : i ≤ last) (ordered : NoneTaken (ms last))
-    (get : (ms i).strand? id = some st) (top : st.frames = f :: fs)
-    (straight : Reaches b env (Machine.start b) (ms i) → NoneTaken (ms i) →
-      ∀ strand ∈ (ms i).strands, strand.reach.redirect = [])
-    (homes : ∀ x ∈ names, ∃ g ∈ f :: fs, g.act = homeIn f.point.inside f.act x)
-    (bound : ∀ x ∈ names,
-      (ms i).store.root? (.binding (homeIn f.point.inside f.act x) x) = some (value x))
-    (refs : ∀ x ∈ names, (value x).targets.isSome = true) :
-    st.reach.redirect = [] ∧
-      PreparedReads st.reach (ms i).store (homeIn f.point.inside f.act) names value := by
-  have reach := run.started cut
-  have here := ordered.before reach (run.reaches cut (Nat.le_refl last))
-  have mem : st ∈ (ms i).strands := List.mem_of_find?_eq_some get
-  have plain := straight reach here st mem
-  refine ⟨plain, PreparedReads.ofBindings plain ?_ bound refs⟩
-  intro x hx
-  obtain ⟨g, frame, eq⟩ := homes x hx
-  rw [← eq]
-  apply (FrameReach.struct_reaches reach).alive st mem
-  apply List.mem_append_left
-  exact List.mem_map.mpr ⟨FrameReach.key g,
-    List.mem_map.mpr ⟨g, by rw [top]; exact frame, rfl⟩, rfl⟩
-
-#print axioms PreparedReads.atRun
-
-/-- The source lookup must name this home's image. Recover the
-physical value, including range base and selectors, before the row runs. -/
-theorem PreparedReads.atSource {b : Started SiteCode} {env : Env}
-    {ms : Nat → Machine SourcePt} {n : Nat} {id : StrandId}
-    {st : Strand SourcePt} {f : Frame SourcePt}
-    (run : RunTo b env ms n) (frame : OrderedFrame b env (ms n) id st f)
-    (straight : Reaches b env (Machine.start b) (ms n) → NoneTaken (ms n) →
-      ∀ strand ∈ (ms n).strands, strand.reach.redirect = [])
-    (homes : ∀ x ∈ names, ∃ g ∈ st.frames, g.act = homeIn f.point.inside f.act x)
-    (mapped : ∀ x ∈ names, viewNames (ms n).running
-      (.binding (homeIn f.point.inside f.act x) x) = .binding f.readAct x)
-    (bound : ∀ x ∈ names, ∃ v, (ms n).asSource.store.root? (.binding f.readAct x) = some v ∧
-      v.targets.isSome = true) :
-    ∃ values, PreparedReads st.reach (ms n).store (homeIn f.point.inside f.act) names values ∧
-      ∀ x ∈ names, (ms n).asSource.store.root? (.binding f.readAct x) =
-        some ((values x).renamed (viewNames (ms n).running)) := by
-  let root := fun x => Root.binding (homeIn f.point.inside f.act x) x
-  let values := fun x => ((ms n).store.root? (root x)).getD (.ref (Place.binding f.act x))
-  have actual : ∀ x ∈ names, (ms n).store.root? (root x) = some (values x) ∧
-      (values x).targets.isSome = true ∧
-      (ms n).asSource.store.root? (.binding f.readAct x) =
-        some ((values x).renamed (viewNames (ms n).running)) := by
-    intro x hx
-    have eq : (ms n).asSource.store.root? (.binding f.readAct x) =
-        ((ms n).store.root? (root x)).map (Held.renamed (viewNames (ms n).running)) := by
-      rw [← mapped x hx]
-      exact Store.root?_renamed (viewNames_injective _) _ _
-    obtain ⟨v, hit, ref⟩ := bound x hx
-    rw [eq] at hit
-    obtain ⟨w, get, same⟩ := Option.map_eq_some_iff.mp hit
-    have val : values x = w := by simp [values, get]
-    rw [val, eq, get]
-    refine ⟨rfl, ?_, rfl⟩
-    rw [← same] at ref
-    cases w <;> exact ref
-  obtain ⟨fs, top⟩ := frame.1.2.2.2.2.2
-  have checked := PreparedReads.atRun (names := names) (value := values)
-    run (Nat.le_refl n) frame.2 frame.1.2.2.1 top straight
-    (by rw [← top]; exact homes) (fun x hx => (actual x hx).1)
-    (fun x hx => (actual x hx).2.1)
-  exact ⟨values, checked.2, fun x hx => (actual x hx).2.2⟩
-
-#print axioms PreparedReads.atSource
-
-/-- Recover the inputs of a later site after removing the member. A
-skipped name must already have an outer value. Names outside the
-hand-back list retain their old lookup. -/
-theorem PreparedReads.afterReturn {w : MemberAt} {own a : ActId}
-    {inside : Option MemberAt} {outerNames' : List String}
+/-- What a later preparation finds after a hand-back and the end of the
+member's activation: the member's value where the hand-back wrote it, and the
+value the outer variable had before, or none, everywhere else. -/
+theorem returnedLookup {w : MemberAt} {own a : ActId}
+    {inside : Option MemberAt} {names : List String} {x : String}
     {before written : Store} {reach : StrandReach} {events : List RowEvent}
     (plain : reach.redirect = [])
     (ran : execRow reach (w.handBack own) before [] = .ok written events (.ret []))
-    (outer : w.outer = outerNames inside a outerNames')
-    (scope : ∀ x ∈ names, x ∈ outerNames')
-    (straight : r.redirect = [])
-    (live : ∀ x ∈ names, homeIn inside a x ∈ s.acts)
-    (outside : ∀ x ∈ names, homeIn inside a x ≠ own)
-    (kept : ∀ x ∈ names, s.root? (.binding (homeIn inside a x) x) =
-      (written.dropActivation own).root? (.binding (homeIn inside a x) x))
-    (source : ∀ x ∈ names,
-      let old := before.root? (.binding (homeIn inside a x) x)
-      if x ∈ w.bound.filter (fun n => (Place.binding own n).outsideCopies) then
-        ∀ v, before.root? (.binding own x) = some v →
-          (if DescribeProof.Loop.departing own v then old else some v) = some (value x)
-      else old = some (value x))
-    (refs : ∀ x ∈ names, (value x).targets.isSome = true) :
-    PreparedReads r s (homeIn inside a) names value := by
-  apply PreparedReads.ofBindings straight live _ refs
-  intro x hx
-  rw [kept x hx, FrameStep.root?_drop_other _ _ (fun _ eq => outside x hx (Root.binding.inj eq).1)]
-  have input := source x hx
+    (outer : w.outer = outerNames inside a names) (mem : x ∈ names)
+    (outside : homeIn inside a x ≠ own) :
+    let old := before.root? (.binding (homeIn inside a x) x)
+    let new := (written.dropActivation own).root? (.binding (homeIn inside a x) x)
+    if x ∈ w.bound.filter (fun n => (Place.binding own n).outsideCopies) then
+      ∃ v, before.root? (.binding own x) = some v ∧
+        new = if DescribeProof.Loop.departing own v then old else some v
+    else new = old := by
+  dsimp only
+  rw [FrameStep.root?_drop_other _ _ (fun _ eq => outside (Root.binding.inj eq).1)]
   by_cases sent : x ∈ w.bound.filter (fun n => (Place.binding own n).outsideCopies)
-  · obtain ⟨v, get, result⟩ :=
-      DescribeProof.Loop.handBack_lookup plain ran outer (scope x hx) sent
-    rw [result]
-    simp only [ite_eq_left sent] at input
-    exact input v get
-  · rw [((DescribeProof.Loop.handBack plain ran).2.keeps _ (by
+  · rw [ite_eq_left sent]
+    exact DescribeProof.Loop.handBack_lookup plain ran outer mem sent
+  · rw [ite_eq_right sent]
+    exact (DescribeProof.Loop.handBack plain ran).2.keeps _ (by
       intro y hy eq
-      exact sent ((Root.binding.inj eq).2.symm ▸ hy)))]
-    simpa only [ite_eq_right sent] using input
+      exact sent ((Root.binding.inj eq).2.symm ▸ hy))
 
-#print axioms PreparedReads.afterReturn
+#print axioms returnedLookup
 
 /-- A missing binding cannot provide preparation evidence, even at a
 later index whose predecessors have already been read. -/
