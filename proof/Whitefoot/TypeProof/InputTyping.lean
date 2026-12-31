@@ -1364,7 +1364,10 @@ theorem atomicInputs (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.l
     atomicTy (lift a ia cx) i scope hs = atomicTy cx i scope hs ∧
       Returns (atomicTy cx i scope hs) (KnownLocals key) := by
   induction hs with
-  | nil => simp only [atomicTy]; exact ⟨rfl, returnsPure KnownLocals.nil⟩
+  | nil =>
+    refine ⟨by simp only [atomicTy], ?_⟩
+    rw [atomicTy]
+    exact returnsPure KnownLocals.nil
   | cons h hs ih =>
     have first := E h List.mem_cons_self
     obtain ⟨same, known⟩ := ih fun x hx => E x (List.mem_cons_of_mem _ hx)
@@ -1375,7 +1378,10 @@ theorem atomicInputs (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.l
     · rename_i t eq
       obtain ⟨n, rfl⟩ := atomicState_source eq
       have state : Known key t := (known_named.mp ok).2 _ List.mem_cons_self
-      exact returnsPure (KnownLocals.append (KnownLocals.one state) valid)
+      refine returnsPure fun x hx => ?_
+      rcases List.mem_cons.mp hx with rfl | hx
+      · exact state
+      · exact valid x hx
     · exact returnsPure valid
 
 set_option maxHeartbeats 2000000 in

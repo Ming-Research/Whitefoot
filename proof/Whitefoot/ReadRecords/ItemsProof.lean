@@ -19,14 +19,14 @@ namespace Kernel.ReadRecords
 
 open DeliveryProof Ebnf
 open Modules (FileId RecordView WTok TyW CVTok Param Generic FnSigW FieldView MemberView BindEntry DeclView AliasView
-  ItemView Use CallW)
+  ItemView CallW)
 open L3.SourceRecord (token covered roleCovered tokensCovered typePath pathShape truthRow callablePath typeTokens items
   signature signaturePaths effectRow genericParam genericHeader constName ItemSyntax ItemFormat)
 
 /-! ## The conditions of the source format, part by part -/
 
 /-- A name of `clientNames` is one word or a use. -/
-def ClientCovered (f : FileId) (r : RecordView) (x : Use × Option (Option String × String)) : Prop :=
+def ClientCovered (f : FileId) (r : RecordView) (x : Modules.Use × Option (Option String × String)) : Prop :=
   (match x.1.kind with
     | .path dom q => covered f r dom q
     | _ => true) = true
@@ -244,10 +244,10 @@ structure DeclOk (f : FileId) (res : Got DeclView) : Prop where
 
 /-! ## Fields -/
 
-def FieldOk (variant : Option String) (x : FieldView × List (Use × Option (Option String × String))) : Prop :=
+def FieldOk (variant : Option String) (x : FieldView × List (Modules.Use × Option (Option String × String))) : Prop :=
   typeTokens x.1.ty = true ∧ token [.ident] x.1.name = true ∧ x.1.variant = variant
 
-def FieldCovers (f : FileId) (r : RecordView) (x : FieldView × List (Use × Option (Option String × String))) : Prop :=
+def FieldCovers (f : FileId) (r : RecordView) (x : FieldView × List (Modules.Use × Option (Option String × String))) : Prop :=
   tokensCovered f r x.1.ty = true ∧ ∀ u ∈ x.2, ClientCovered f r u
 
 theorem readField_ok {w : Where} {own : Binders} {variant : Option String} {n : Tree} (h : Good n)
@@ -314,7 +314,7 @@ theorem readStruct_ok {w : Where} {n : Tree} {x : Tok} (h : Good n) (hx : Word x
     · obtain ⟨v, hv, hu⟩ := List.mem_flatMap.mp hu
       exact (fs.2.2 r hf v hv).2 u hu
 
-abbrev VariantRead := String × List (FieldView × List (Use × Option (Option String × String)))
+abbrev VariantRead := String × List (FieldView × List (Modules.Use × Option (Option String × String)))
 
 theorem readVariant_ok {w : Where} {own : Binders} {n : Tree} (h : Good n) (hq : n.prod = "variant") :
     ∃ v, (readVariant w own n).1 = some v ∧ Fine w.file (readVariant w own n).2 ∧
