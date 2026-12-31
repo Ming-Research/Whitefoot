@@ -512,6 +512,8 @@ import Fixtures.StartedCalls
 import Fixtures.StateJudgments
 import Fixtures.StateJudgmentsTesting
 import Fixtures.JoinPaths
+import Fixtures.JoinReadsTesting
+import Fixtures.PayloadWritesTesting
 import Fixtures.InvariantFormationTesting
 import Fixtures.StartedCallsTesting
 import Fixtures.CallForms
