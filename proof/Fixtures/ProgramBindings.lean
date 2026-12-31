@@ -168,4 +168,82 @@ def verdict (name : String) (src : SourceProgram) (refusedThere : Bool) : IO Uni
 #eval verdict "fn4-neg-an-actual-requiring-more-than-the-formal"
   (processBundle (include_str "../../tests/conformance/cases/fn4-neg-an-actual-requiring-more-than-the-formal.wf")) true
 
+/-- PROBE -/
+partial def showT : Term → String
+  | .lit _ _ z => toString z
+  | .name x => "‹" ++ x ++ "›"
+  | .entry t => "entry(" ++ showT t ++ ")"
+  | .field t f => showT t ++ "." ++ f
+  | .payload t v f => showT t ++ "." ++ v ++ "." ++ f
+  | .deref t => showT t ++ "^"
+  | .index t i => showT t ++ "[" ++ showT i ++ "]"
+  | .measure t m => showT t ++ "#" ++ m
+  | .add a b => "(" ++ showT a ++ " + " ++ showT b ++ ")"
+  | .sub a b => "(" ++ showT a ++ " - " ++ showT b ++ ")"
+  | _ => "?"
+def showR : Rel → String
+  | .cmp op a b => s!"{showT a} {reprStr op} {showT b}"
+  | .paired a b => s!"{showT a} paired {showT b}"
+  | .isV t _ v => s!"{showT t} is {v}"
+  | _ => "?"
+def showA (e : Affine) : String := s!"{e.const}+{e.coeffs}"
+partial def showL : Lit → String
+  | .le e => showA e ++ "<=0"
+  | .eq e => showA e ++ "=0"
+  | .ne e => showA e ++ "!=0"
+  | .band a b => "(" ++ showL a ++ " & " ++ showL b ++ ")"
+  | _ => "?"
+def showS : Stated → String
+  | .rel r => showR r
+  | .range _ => "range"
+
+def probeState {σ : StateSetting} (st : State σ) (o : Obligation) (more : List Rel) : List String :=
+  let clause := match o with
+    | .holds _ _ s _ | .routed _ _ s => s
+    | _ => .rel (.bare (.name "?"))
+  let us := clause.readUses
+  let (t, m) := st.valuesFor (us.map (·.root)) (ObligationProblem.entryVersion st) (some us)
+  [s!"goal {showS clause} formed {st.WellFormed}",
+   s!"names {st.names} roots {st.roots} formal {us.map fun u => (u.root, st.selectsFormal u.root)}",
+   s!"mapped {(clause.checkedValues σ m []).map showS}",
+   s!"nodes {t.nodes.map (·.name)}",
+   s!"facts {t.facts.map fun f => showS f.stated}",
+   s!"known {t.known.map fun k => (k.1, k.2.reads.length, k.2.writes.length, k.2.requirements.length, k.2.postconditions.length)}",
+   match (clause.checkedValues σ m []).bind fun g => ObligationProblem.problemOf t (ObligationProblem.mappedTyped st t m us) [] false g [] (ObligationProblem.mappedMade m us) with
+   | some p => s!"problem goal {match p.goal with | .rel l => showL l | _ => "clause"} facts {p.facts.map fun f => (f.1.map showL, showL f.2)} ranges {p.ranges} reads {p.reads.length} vers {p.vers.length} wf {decide p.WellFormed}"
+   | none => "no problem"] ++
+   more.map fun r => s!"derives {showR r}: {ObligationProblem.derives st (.holds .postcondition 0 (.rel r) none)}"
+
+def probe (src : SourceProgram) (more : List Rel := []) : List String :=
+  let r := boundIn src
+  r.bound.flatMap fun
+    | (_, none) => ["none"]
+    | (_, some b) =>
+      let st := stateAtEntry r.setting b.formal
+      let (view, args) := callArgView b.called b.call
+      (match (b.call.owed args).head? with
+        | some o => "ENTRY" :: probeState view o []
+        | none => ["no requirement"]) ++
+      (match (b.owedAfter.reverse.find? fun o => !r.derives (exitState b.formal b.left (b.left.canon b.call.result) o) o) with
+        | some o => "EXIT" :: probeState (exitState b.formal b.left (b.left.canon b.call.result) o) o more
+        | none => [s!"nothing at the exit {st.nodes.length}"])
+
+def say (name : String) (xs : List String) : IO Unit := demand [name ++ "\n" ++ "\n".intercalate xs ++ "\n"]
+
+def plain (text : String) : SourceProgram :=
+  bundle (small ++ text ++ "\n\nfn main() -> result: unit pure {\n  return unit;\n}\n")
+#eval say "P1" ((refused (plain "fn width(rows: &[Slots<u8, 8>], i: u64) -> result: u64 reads(rows) contract {\n  requires i < rows^.len;\n  ensures result <= rows^[i].len;\n} {\n  return 0_u64;\n}")).map toString)
+#eval say "P2" ((refused (plain "fn last(w: &Slots<Small, 4>) -> result: Small writes(w.last), writes(w.len) contract {\n  requires 1_u64 <= w^.len;\n} {\n  let x = take_back(window: w);\n  return x;\n}")).map toString)
+#eval say "P3" ((refused (plain "fn last(w: &Slots<Small, 4>) -> result: Small writes(w.last), writes(w.len) contract {\n  requires w^.len > 0_u64;\n} {\n  let x = take_back(window: w);\n  return x;\n}")).map toString)
+#eval say "P4" ((refused (plain "fn join(to: &Slots<u64, 8>, from: &Slots<u64, 8>) -> result: unit writes(to), writes(from) contract {\n  requires from^.len <= to^.cap - to^.len;\n  ensures to^.len == entry(to)^.len + entry(from)^.len;\n} {\n  append(source: from, destination: to);\n  return unit;\n}")).map toString)
+#eval say "P5" ((refused (plain "fn act(w: &Slots<u8, 4>) -> result: u64 reads(w) contract {\n  ensures result <= w^.len;\n} {\n  return 0_u64;\n}")).map toString)
+#eval say "P6" ((refused (plain "fn act(n: u64) -> result: unit pure contract {\n  requires 1_u64 <= n;\n  ensures n > 0_u64;\n} {\n  return unit;\n}")).map toString)
+
+#eval say "B-take_back" (probe (usesSmall lastOf "take_back::<Slots<Small, 4>, Small>" ""))
+#eval say "B-required" (probe (processBundle (include_str "../../tests/conformance/cases/fn4-pos-a-promise-reads-a-required-element.wf"))
+  [.cmp .ge (.measure (.index (.deref (.name "rows")) (.name "i")) "len") (.lit 64 false 0), .cmp .le (.name "result") (.lit 64 false 0),
+   .cmp .ge (.measure (.deref (.name "rows")) "len") (.lit 64 false 1), .paired (.measure (.index (.deref (.name "rows")) (.name "i")) "len") (.measure (.index (.deref (.name "rows")) (.name "i")) "len")])
+#eval say "B-field" (probe (processBundle (include_str "../../tests/conformance/cases/fn4-pos-indexed-field-frame-binding.wf")))
+#eval say "B-append" (probe (processBundle (include_str "../../tests/conformance/cases/fn4-pos-append-gives-the-sum-of-the-lengths.wf")))
+
 end Kernel.ReadProgram.Fixtures
