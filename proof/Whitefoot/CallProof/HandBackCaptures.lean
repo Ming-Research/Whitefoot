@@ -18,16 +18,20 @@ open DescribeProof.MemberStacks RowReasons SourceJoins EndOf ReadyArrivalsProof
 variable {c : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt} {p t j : Nat}
   {ty : SourceTyping} {f g : Frame SourcePt} {a act : ActId} {r : StrandReach}
   {s u before store : Store} {evs events : List RowEvent} {ctl : Control SourcePt}
-  {inside : Option MemberAt}
+  {inside : Option MemberAt} {src : Source}
 
 /-! ## The references a row saves -/
 
 def Unsaved (q : SourcePt) : Prop := q.refs = []
 
-/-- Every value a point saves was read through the home of its name in
-the store at the start of the row. -/
-def Kept (r : StrandReach) (s : Store) (inside : Option MemberAt) (act : ActId) (q : SourcePt) : Prop :=
-  q.refs = [] ∨ q.inside = inside ∧ ∀ x v, (x, v) ∈ q.refs →
+/-- A reference variable that statements of a function of the source use. -/
+def Used (src : Source) (x : String) : Prop := ∃ f ∈ src.fns, ∃ ps, x ∈ usedRefs f ps
+
+/-- Every value a point saves is of a reference variable of the source, and
+was read through the home of its name in the store at the start of the row. -/
+def Kept (src : Source) (r : StrandReach) (s : Store) (inside : Option MemberAt) (act : ActId)
+    (q : SourcePt) : Prop :=
+  q.refs = [] ∨ q.inside = inside ∧ ∀ x v, (x, v) ∈ q.refs → Used src x ∧
     s.get? ((Place.binding (homeIn inside act x) x).redirectBy r.redirect) = some v
 
 private theorem refs_plain {q : SourcePt} (plain : q.caller = none) : Unsaved q := by
@@ -64,9 +68,10 @@ private theorem readSaved {names : List String} {seen : List (String × Held)}
     (row : execRow r (readRefs (homeIn inside act) names seen fun refs => .finish (.goto (next refs))) s evs =
       .ok u events ctl)
     (keep : ∀ refs, ∀ x ∈ (next refs).refs, x ∈ refs) (within : ∀ refs, (next refs).inside = inside)
-    (prior : ∀ x v, (x, v) ∈ seen →
+    (listed : ∀ n ∈ names, Used src n)
+    (prior : ∀ x v, (x, v) ∈ seen → Used src x ∧
       s.get? ((Place.binding (homeIn inside act x) x).redirectBy r.redirect) = some v) :
-    ∃ q, ctl = .goto q ∧ Kept r s inside act q := by
+    ∃ q, ctl = .goto q ∧ Kept src r s inside act q := by
   induction names generalizing seen evs with
   | nil =>
     simp only [readRefs, execRow] at row
@@ -76,11 +81,11 @@ private theorem readSaved {names : List String} {seen : List (String × Held)}
     simp only [readRefs, execRow] at row
     split at row
     · rename_i h _ got
-      refine ih row fun x v mem => ?_
+      refine ih row (fun n mem => listed n (List.mem_cons_of_mem _ mem)) fun x v mem => ?_
       rcases List.mem_append.mp mem with old | new
       · exact prior x v old
       · cases List.mem_singleton.mp new
-        exact got
+        exact ⟨listed _ List.mem_cons_self, got⟩
     · cases row
 
 private theorem headerSaves {lower upper : Place} {home : String → ActId} {names : List String}
@@ -88,8 +93,9 @@ private theorem headerSaves {lower upper : Place} {home : String → ActId} {nam
     (row : execRow r (MemberEntry.headerReads lower upper home names next leave) s evs = .ok u events ctl)
     (same : home = homeIn inside act)
     (keep : ∀ lo hi refs, ∀ x ∈ (next lo hi refs).refs, x ∈ refs)
-    (within : ∀ lo hi refs, (next lo hi refs).inside = inside) (empty : leave.refs = []) :
-    ∃ q, ctl = .goto q ∧ Kept r s inside act q := by
+    (within : ∀ lo hi refs, (next lo hi refs).inside = inside) (empty : leave.refs = [])
+    (listed : ∀ n ∈ names, Used src n) :
+    ∃ q, ctl = .goto q ∧ Kept src r s inside act q := by
   subst home
   rw [MemberEntry.headerReads, execRow] at row
   split at row
@@ -97,7 +103,7 @@ private theorem headerSaves {lower upper : Place} {home : String → ActId} {nam
     split at row
     · split at row
       · split at row
-        · exact readSaved row (keep _ _) (within _ _) fun _ _ no => absurd no List.not_mem_nil
+        · exact readSaved row (keep _ _) (within _ _) listed fun _ _ no => absurd no List.not_mem_nil
         · simp only [execRow] at row
           cases row
           exact ⟨leave, rfl, .inl empty⟩
@@ -123,7 +129,7 @@ private theorem plainCases {c : SiteCode} (texts : ReaderTexts c.base.params c.b
     (stands : ∀ f pi s, c.base.source.fn? pt.fn = some f → posInfo f pt.pos = some pi →
       (s = pi.stmt ∨ ∃ m, partMove? pi.scope pi.stmt = some m ∧ s = m.stmt) →
         RowStands c.base.params c.base.source f pt s) (act : ActId) :
-    (∃ fn pi, posInfo fn pt.pos = some pi ∧ c.plainRow pt act = loopHeaderRow fn pt act) ∨
+    (∃ fn pi, fn ∈ c.base.source.fns ∧ posInfo fn pt.pos = some pi ∧ c.plainRow pt act = loopHeaderRow fn pt act) ∨
       RowEnds (Control.Settled Unsaved) RowFine (c.plainRow pt act) := by
   have source : RowEnds (Control.Settled Unsaved) RowFine
       (sourceRowOf c.base.params c.base.source posInfo pt act) :=
@@ -144,7 +150,7 @@ private theorem plainCases {c : SiteCode} (texts : ReaderTexts c.base.params c.b
         right
         rw [eq, loopHeaderRow, info]
         exact .outside _ (by decide +kernel)
-      | some pi => exact .inl ⟨fn, pi, info, eq⟩
+      | some pi => exact .inl ⟨fn, pi, List.mem_of_find?_eq_some found, info, eq⟩
   · right
     unfold SiteCode.plainRow
     split
@@ -186,15 +192,16 @@ private theorem memberLeads {w : MemberAt} {own : ActId} (h : ctl.Settled Unsave
     | exact h.elim
 
 private theorem weaken (h : ctl.LeadsTo Unsaved Unsaved Unsaved) :
-    ctl.LeadsTo (Kept r s inside act) Unsaved Unsaved :=
+    ctl.LeadsTo (Kept src r s inside act) Unsaved Unsaved :=
   Control.LeadsTo.mono (fun _ => .inl) (fun _ h => h) (fun _ h => h) h
 
 private theorem siteSaves {prm : RowParams} {src : Source} {site : SourceSite} {pt : SourcePt}
     (row : execRow r (siteRow prm src site pt act) s [] = .ok u events ctl) :
-    ctl.LeadsTo (Kept r s pt.inside act) Unsaved Unsaved := by
+    ctl.LeadsTo (Kept src r s pt.inside act) Unsaved Unsaved := by
   unfold siteRow at row
   split at row
   · simp [execRow] at row
+  rename_i body fn
   split at row
   · split at row
     · split at row
@@ -211,11 +218,12 @@ private theorem siteSaves {prm : RowParams} {src : Source} {site : SourceSite} {
           exact (rfl : (SourceSite.entry site _ _).refs = [])
         · rw [eq]
           exact next_refs (refs_plain rfl)
-    · obtain ⟨q, rfl, kept⟩ := readSaved row
+    · obtain ⟨q, rfl, kept⟩ := readSaved (src := src) row
         (fun refs x mem => by
           simp only [SourcePt.refs] at mem
           exact (List.mem_filter.mp mem).1)
-        (fun _ => rfl) (fun _ _ no => absurd no List.not_mem_nil)
+        (fun _ => rfl) (fun _ mem => ⟨body, List.mem_of_find?_eq_some fn, _, mem⟩)
+        (fun _ _ no => absurd no List.not_mem_nil)
       exact kept
   · split at row
     · simp only [execRow] at row
@@ -230,7 +238,7 @@ from the home that a launch at this point gives its name. The entries
 it begins save none. -/
 theorem rowSaves (inputs : CalleeRows.Inputs c ty) (good : c.code.Good f.point)
     (row : execRow r (Code.rowAt c f.point f.act) before [] = .ok store events ctl) :
-    ctl.LeadsTo (Kept r before f.point.inside f.act) Unsaved Unsaved := by
+    ctl.LeadsTo (Kept c.code.base.source r before f.point.inside f.act) Unsaved Unsaved := by
   cases site : c.code.siteAt f.point with
   | some z =>
     change execRow r (c.code.rowAt f.point f.act) before [] = _ at row
@@ -247,13 +255,13 @@ theorem rowSaves (inputs : CalleeRows.Inputs c ty) (good : c.code.Good f.point)
       rw [outside]
       rcases plainCases inputs.texts role (fun _ _ _ fn info rows =>
           rows_stand inputs.accepts inputs.texts inputs.once (good_steady good role) fn info rows) f.act with
-        ⟨fn, pi, info, eq⟩ | ends
+        ⟨fn, pi, own, info, eq⟩ | ends
       · rw [eq, MemberEntry.ordinaryHeader fn f.point f.act pi info] at row
-        obtain ⟨q, rfl, kept⟩ := headerSaves (inside := none) (act := f.act) row rfl
+        obtain ⟨q, rfl, kept⟩ := headerSaves (src := c.code.base.source) (inside := none) (act := f.act) row rfl
           (fun _ _ refs x mem => by
             simp only [SourcePt.refs] at mem
             exact (List.mem_filter.mp mem).1)
-          (fun _ _ _ => rfl) (refs_plain role)
+          (fun _ _ _ => rfl) (refs_plain role) (fun _ mem => ⟨fn, own, _, mem⟩)
         exact kept
       · exact weaken (unsavedLeads (ends.exec row))
     | some caller =>
@@ -287,14 +295,15 @@ theorem rowSaves (inputs : CalleeRows.Inputs c ty) (good : c.code.Good f.point)
           rcases plainCases (c := c.code.marking) (pt := { f.point with caller := none })
               (marking_texts inputs.texts) rfl (fun fn pi s found info rows => marking_stands
                 (good_stands (pt := f.point) inputs.accepts inputs.texts inputs.once good
-                  (.inr ⟨⟨w, role⟩, on⟩) fn pi s found info rows)) f.act with ⟨fn, pi, info, eq⟩ | ends
+                  (.inr ⟨⟨w, role⟩, on⟩) fn pi s found info rows)) f.act with ⟨fn, pi, own, info, eq⟩ | ends
           · rw [eq, MemberEntry.ordinaryHeader fn _ f.act pi info, MemberEntry.nestedHeader] at row
-            obtain ⟨q, rfl, kept⟩ := headerSaves (inside := some w) (act := f.act) row rfl
+            obtain ⟨q, rfl, kept⟩ := headerSaves (src := c.code.base.source) (inside := some w) (act := f.act) row rfl
               (fun _ _ refs x mem => by
                 have mem := next_sub mem
                 simp only [SourcePt.refs] at mem
                 exact (List.mem_filter.mp mem).1)
               (fun _ _ _ => next_inside w _) (next_refs (refs_plain rfl))
+              (fun _ mem => ⟨fn, own, _, mem⟩)
             exact kept
           · obtain ⟨src, eq, from_⟩ := (w.row_ends f.act (K := Control.Settled Unsaved) (out := RowFine)
               (K' := fun ctl => ∃ src, ctl = w.control f.act src ∧ src.Settled Unsaved)
@@ -311,11 +320,12 @@ theorem rowSaves (inputs : CalleeRows.Inputs c ty) (good : c.code.Good f.point)
 
 /-! ## The turn at which a saved value was read -/
 
-/-- Each value saved at a point was read at an earlier turn, while this
-activation ran, at the home its name still has. -/
+/-- Each value saved at a point is of a reference variable of the source. It
+was read at an earlier turn, while this activation ran, at the home its name
+still has. -/
 def Captured (c : Started SiteCode) (env : Env) (ms : Nat → Machine SourcePt) (t : Nat)
     (a : ActId) (q : SourcePt) : Prop :=
-  ∀ x v, (x, v) ∈ q.refs → ∃ n < t, ∃ s st g, RunningFrame c env (ms n) s st g ∧ g.act = a ∧
+  ∀ x v, (x, v) ∈ q.refs → Used c.code.base.source x ∧ ∃ n < t, ∃ s st g, RunningFrame c env (ms n) s st g ∧ g.act = a ∧
     (ms n).store.get? ((Place.binding (homeIn q.inside a x) x).redirectBy st.redirect) = some v
 
 private theorem noneCaptured {q : SourcePt} (empty : Unsaved q) : Captured c env ms t a q := by
@@ -368,15 +378,16 @@ theorem captured (inputs : CalleeRows.Inputs c ty) (run : RunTo c env ms t)
           exact ⟨fs, by rw [head]⟩
       have row := rowSaves inputs
         (HandBackHomes.running inputs (run.before (Nat.le_of_succ_le early)) running).1 exec
-      have carry : ∀ q, Kept y.reach (ms j).store f.point.inside f.act q →
+      have carry : ∀ q, Kept c.code.base.source y.reach (ms j).store f.point.inside f.act q →
           Captured c env ms t f.act q := by
         intro q kept
         rcases kept with empty | ⟨same, reads⟩
         · exact noneCaptured empty
         · intro x v mem
-          refine ⟨j, early, _, _, _, running, rfl, ?_⟩
+          obtain ⟨used, read⟩ := reads x v mem
+          refine ⟨used, j, early, _, _, _, running, rfl, ?_⟩
           rw [same, ← Lineage.reachRedirect y]
-          exact reads x v mem
+          exact read
       cases ctl <;> first
         | exact carry _ row
         | exact ⟨carry _ row.1, fun _ _ => noneCaptured row.2⟩
@@ -499,7 +510,7 @@ theorem receiverHeld (inputs : CalleeRows.Inputs c ty) (run : RunTo c env ms p) 
       Place.binding (homeIn g.point.inside g.act key) key) :
     ∃ n < j, (ms n).store.holdsReference (.binding (homeIn g.point.inside g.act key) key) = true := by
   have jp : j ≤ p := Nat.le_trans (Nat.le_of_lt early) tp
-  obtain ⟨n, nj, s₁, st₁, g₁, read, same, get⟩ := captured inputs (run.before jp) begins.running key v saved
+  obtain ⟨_, n, nj, s₁, st₁, g₁, read, same, get⟩ := captured inputs (run.before jp) begins.running key v saved
   have framedAt : ∀ {m : Machine SourcePt} {s st} {h : Frame SourcePt}, RunningFrame c env m s st h →
       st ∈ m.strands ∧ h.act ∈ framed st := by
     intro m s st h running

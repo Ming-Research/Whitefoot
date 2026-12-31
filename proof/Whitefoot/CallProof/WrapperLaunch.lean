@@ -361,3 +361,83 @@ end Layer
 #print axioms launchOfWrapper
 
 end Kernel.CallProof.WrapperInput
+
+namespace Kernel.CallProof
+
+variable {T K Q : Type} [DecidableEq T] {prog : Prog T K} {c : Started SiteCode} {env : Env}
+  {r : Realization T SourcePt} {ms : Nat → Machine SourcePt} {p : Nat}
+
+/-- The operand behind one access of an activation that a launch gave its
+inputs. The entry carries a named input at the home its role gives, and the
+launch store selects through that name a place covering the access. -/
+def InputOperand (r : Realization T SourcePt) (ms : Nat → Machine SourcePt) (j : Nat)
+    (g : Frame SourcePt) (child : ActId) (entry : SourcePt × Launch.Args) (a : Access) : Prop :=
+  ∃ name d names fn i raw, InputRole entry.1 g child d name names ∧
+    (bindArgs {} child entry.2).root? (.binding child ("%arg." ++ name)) = some (.ref (Place.binding d name)) ∧
+    r.site g.point = some (fn, i) ∧
+    ∃ steps : List (StepR T), ∃ l : Loc T, ∃ sel q,
+    let tc := (r.states fn i).tc
+    let whole : Loc T := .path ⟨.binding name, steps⟩
+    (r.states fn i).resolve ⟨.binding name, raw⟩ = some whole ∧
+    (l = whole ∨ a.writes = false ∧ l ∈ whole.positionReads tc) ∧
+    l.duringCall.select tc (r.val (ms j) g) ((ms j).store.renamed names) g.act (r.targets (ms j) g) = some sel ∧
+    q ∈ (MemberSelections.renamed names sel).accessed a.writes ∧ q.covers a.place = true
+
+/-- What a passed access of an activation that is not a function's still owes.
+The launch and its index are given. They come from the execution, as do the
+first turn and the absence of saved formals, for both schedules. -/
+def WrapperOperands (prog : Prog T K) (c : Started SiteCode) (env : Env)
+    (r : Realization T SourcePt) (ms : Nat → Machine SourcePt) (p : Nat) : Prop :=
+  ∀ t n s x a j z st g A, t < p → MadeAt ms t n s x a → ¬ OwnRelease (ms t) s a →
+    ¬ PassedHandBack c r env ms t n s x a →
+    BeginsAt c env (ms j) z st g (ms (j + 1)) A → j < p →
+    BegunFrom c env ms p A x → PassedTo c env r ms p A t a.place →
+    ¬ FunctionAt c env ms p A →
+    (∀ entries cells next y i entry, WrapperInput.InstalledAt c env ms p j st g entries cells next y i →
+      entries[i]? = some entry → A = (y, 0) → InputOperand r ms j g A entry a) ∧
+    ParentPath prog c r env ms p j t g a
+
+theorem WrapperOperands.inputs {ty : SourceTyping} (callee : CalleeRows.Inputs c ty)
+    (run : RunTo c env ms p) (refs : ReferencesKept c env prog r ms p)
+    (operands : WrapperOperands prog c env r ms p) : WrapperInputs prog c r env ms p := by
+  intro t n s x a j z st g A lt made named ordinary begins jp below passed wrapper
+  obtain ⟨owed, path⟩ := operands t n s x a j z st g A lt made named ordinary begins jp below passed wrapper
+  obtain ⟨entries, cells, next, y, i, entry, _, _, at_, index, rfl, empty, _, _⟩ :=
+    WrapperInput.launchOfWrapper run begins jp wrapper
+  obtain ⟨name, d, names, fn, k, raw, role, bound, site, steps, l, sel, q, resolved, hit, select, mem, covers⟩ :=
+    owed _ _ _ _ _ _ at_ index rfl
+  refine ⟨?_, path⟩
+  obtain ⟨_, _, _, batch⟩ := at_.batch
+  have plain := plainName_append (w := "%arg.") (by decide +kernel) (by decide +kernel) name
+  have installed : (ms (j+1)).store.root? (.binding (y, 0) ("%arg." ++ name)) =
+      some (.ref (Place.binding d name)) := by
+    have saved := (batch.entry i entry index).2.2.2 _ plain
+    have actor : y = g.origin ++ [((ms j).counts g.origin).started + i] := at_.2.1
+    rw [actor] at bound ⊢
+    exact saved.trans bound
+  have home : HandBackPath c env ms j d g.act ∧ names (.binding g.act name) = .binding d name := by
+    rcases role with ⟨_, rfl, rfl⟩ | ⟨_, _, _, home, _, rfl⟩
+    · exact ⟨.self, rfl⟩
+    have back := HandBackHomes.startHome callee (run.before (Nat.le_of_lt jp)) begins.running name
+    rw [home] at back
+    exact ⟨back, by simp [swapOwner, home]⟩
+  exact WrapperInput.layerAt at_ run refs begins jp lt made below ordinary empty index bound installed
+    home.1 home.2 site resolved hit select mem covers
+
+#print axioms WrapperOperands.inputs
+
+/-- The launch reading used for the listing gives the same operand. -/
+theorem MemberLaunch.operand {view : LaunchReading SourcePt Q T} {j : Nat} {st : Strand SourcePt}
+    {g : Frame SourcePt} {entries : Launch.Entries SourcePt} {cells : List Cell} {next : SourcePt}
+    {y : StrandId} {k : MemberKey} {a : Access}
+    (L : MemberLaunch c env ms p j st g entries cells next y k)
+    (route : InstalledRoute c env r view ms j g y k.index (entries[k.index]'L.index) cells a) :
+    InputOperand r ms j g (y, 0) (entries[k.index]'L.index) a := by
+  obtain ⟨_, _, name, d, names, fn, i, raw, role, _, site, steps, l, resolved, apart,
+    bound, _, path, operand⟩ := route
+  obtain ⟨sel, select, q, mem, covers⟩ := operand ((L.argument ("%arg." ++ name) apart).trans bound)
+  exact ⟨name, d, names, fn, i, raw, role, bound, site, steps, l, sel, q, resolved, path, select, mem, covers⟩
+
+#print axioms MemberLaunch.operand
+
+end Kernel.CallProof

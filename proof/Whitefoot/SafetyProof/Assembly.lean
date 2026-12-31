@@ -1,7 +1,7 @@
 module
 
 public import Whitefoot.ReadProgram.WindowProof
-public import Whitefoot.CallProof.WrapperInput
+public import Whitefoot.CallProof.WrapperLaunch
 public import Whitefoot.CallProof.ReturnBindings
 public import Whitefoot.CallProof.HandBackPrivate
 public import Whitefoot.CallProof.HandBackListing
@@ -182,7 +182,7 @@ structure Members : Prop where
   row : letI := R.bodyTypes i.src;
         i.AtCut d (CallProof.RowInputsAt (R.functions i.src) i.code (i.calls d) i.env)
   wrappers : letI := R.bodyTypes i.src;
-    i.AtCut d (CallProof.WrapperOperands (R.functions i.src) i.code i.env (i.calls d) (i.view d))
+    i.AtCut d (CallProof.WrapperOperands (R.functions i.src) i.code i.env (i.calls d))
   /-- A value handed back under a name the launch saved no reference for
   is a reference once the member has changed it. -/
   changed : i.AtCut d fun ms p => ∀ t, t < p → ∀ n s x a, MadeAt ms t n s x a →
@@ -402,7 +402,8 @@ theorem chapters (covered : StepStaysCovered) (s : i.Static d) (h : i.Local d i.
         have laid : CallProof.Laid (R.functions i.src) i.code (i.calls d) :=
           ⟨i.accepts.calls, s.nodes, s.structural, s.members, i.base.supplied⟩
         ⟨⟨inputs, run, laid,
-            s.paths, s.written, CallProof.WrapperOperands.inputs run (b.wrappers ms p run endpoint before last cut),
+            s.paths, s.written, CallProof.WrapperOperands.inputs callee run inputs.refs
+              (b.wrappers ms p run endpoint before last cut),
             fun t lt => CallProof.HandBackSource.of_separation
               (CallProof.HandBackSources.of_members (owners t lt)) inputs.refs lt (separate t lt)⟩,
           b.states ms p run endpoint before last cut,
