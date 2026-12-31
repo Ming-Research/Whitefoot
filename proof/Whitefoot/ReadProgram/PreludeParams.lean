@@ -1,6 +1,12 @@
 module
 
 public import Whitefoot.ReadProgram.Distinct
+import all Init.Data.String.Defs
+import all Init.Data.String.Pattern.Basic
+import all Init.Data.String.Pattern.String
+import all Init.Data.String.Slice
+import all Init.Data.String.Search
+import all Init.Data.String.TakeDrop
 
 @[expose] public section
 

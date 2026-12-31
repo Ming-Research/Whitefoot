@@ -1,14 +1,10 @@
-namespace Kernel.ReadProgram
+import Whitefoot.ReadProgram.StandardInterfaces
 
-/-- PRE-2 identifies the supplied modules by their path in the standard
-library. Its six interfaces are the records checked against appendix B. -/
-def hostInterface : List String → Option (String × List String)
-  | ["time"] => some (include_str "../../lib/std/time/module.wfm", [])
-  | ["io"] => some (include_str "../../lib/std/io/module.wfm", ["time"])
-  | ["text"] => some (include_str "../../lib/std/text/module.wfm", [])
-  | ["fs"] => some (include_str "../../lib/std/fs/module.wfm", ["io","text"])
-  | ["net"] => some (include_str "../../lib/std/net/module.wfm", ["io","time"])
-  | ["process"] => some (include_str "../../lib/std/process/module.wfm", ["io","text","fs","time"])
-  | _ => none
+open Kernel.ReadProgram
 
-end Kernel.ReadProgram
+#guard hostInterface ["time"] == some (include_str "../../lib/std/time/module.wfm", [])
+#guard hostInterface ["io"] == some (include_str "../../lib/std/io/module.wfm", ["time"])
+#guard hostInterface ["text"] == some (include_str "../../lib/std/text/module.wfm", [])
+#guard hostInterface ["fs"] == some (include_str "../../lib/std/fs/module.wfm", ["io","text"])
+#guard hostInterface ["net"] == some (include_str "../../lib/std/net/module.wfm", ["io","time"])
+#guard hostInterface ["process"] == some (include_str "../../lib/std/process/module.wfm", ["io","text","fs","time"])

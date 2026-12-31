@@ -1,6 +1,6 @@
 module
 
-public import Fixtures.StandardInterfaces
+public import Whitefoot.ReadProgram.StandardInterfaces
 public import Whitefoot.ReadRecords.Graphs
 public import Whitefoot.ReadRecords.Items
 public import Whitefoot.Safety

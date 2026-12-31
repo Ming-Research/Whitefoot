@@ -1,3 +1,4 @@
+import Fixtures.MemberContracts
 import Fixtures.ProgramEntryCall
 import Fixtures.Review2173Details
 import Fixtures.Review2173Mend

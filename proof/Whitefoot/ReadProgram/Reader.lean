@@ -4,7 +4,7 @@ public import Whitefoot.ReadProgram.Hosts
 public import Whitefoot.TypeProof.Expansion
 public import Whitefoot.TypeProof.Sources
 public import Whitefoot.TypeProof.Execution
-public import Whitefoot.ReadProgram.Parallel
+public import Whitefoot.ReadProgram.MemberContracts
 public import Whitefoot.TypeProof.EntryRequests
 public import Whitefoot.TypeProof.EntryRows
 public import Whitefoot.TypeProof.EntryVisits
@@ -59,7 +59,7 @@ def complete (g : Given) (p : SourceProgram) : Bool :=
   -- The instance walk does not check the written generic body under
   -- symbolic bounds, even when some concrete instance is reached.
   !(unitFunctions (typedProgram g p)).any (·.2.2.generic) &&
-    (readParallel g p).toOption.any fun r => r.unread.isEmpty && certificatesRead r.built r.outer r.code.base.params
+    (readParallel g p).toOption.any fun r => r.unread.isEmpty && r.memberFailures.isSome && certificatesRead r.built r.outer r.code.base.params
 
 /-- Total projections for the Reader interface. The domain check reads the
 original Except, so the error branch cannot supply an acceptance. -/
@@ -220,7 +220,9 @@ def selectedComposition (g : Given) (p : SourceProgram) : Bool :=
 
 def reader (g : Given) (std : Modules.DirId) : Reader where
   readable p := decide (p.stdRoot = std) && complete g p && hostRecords p && selectedComposition g p
-  invariantFailures p := (project g p).built.invariantFailures
+  invariantFailures p :=
+    let r := project g p
+    r.built.invariantFailures ++ (r.memberFailures.getD []) ++ r.contractFailures
   source p := (project g p).code.base.source
   params p := (project g p).code.base.params
   sites p := (project g p).code.sites

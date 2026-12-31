@@ -95,14 +95,14 @@ private theorem specialized {op : WinOp} {ts : List Ty} {cs : List CArg} {inv : 
       simp at off
   · contradiction
 
-def project (inv : Inventory) (ps : List (String × Ty)) (es : EffRow) :=
+def windowProjection (inv : Inventory) (ps : List (String × Ty)) (es : EffRow) :=
   (es.filter (·.cat == .writes)).filterMap fun e =>
     ((ps.lookup e.root).bind (regionOf inv · e.steps)).map (e.root, ·)
 
 /-- Unlike a general source row, these regions read back at any operand type. -/
 private theorem project_effects (inv : Inventory) (ps : List (String × Ty)) (op : WinOp)
     (roots : ∀ e ∈ effects op, ∃ t, ps.lookup e.root = some t) :
-    project inv ps (effects op) = windowWrites op := by
+    windowProjection inv ps (effects op) = windowWrites op := by
   have atRoot : ∀ x, (∃ e ∈ effects op, e.root = x) → ∃ t, ps.lookup x = some t := by
     rintro x ⟨e, he, rfl⟩
     exact roots e he
@@ -110,18 +110,18 @@ private theorem project_effects (inv : Inventory) (ps : List (String × Ty)) (op
   all_goals first
     | rfl
     | (obtain ⟨_, h⟩ := atRoot "window" ⟨_, List.mem_cons_self, rfl⟩
-       unfold project
+       unfold windowProjection
        simp only [effects, windowWrites, List.map_cons, List.map_nil, List.filter_cons,
          List.filter_nil, List.filterMap_cons, List.filterMap_nil, h, beq_self_eq_true, ↓reduceIte]
        rfl)
     | (obtain ⟨_, h⟩ := atRoot "cell" ⟨_, List.mem_cons_self, rfl⟩
-       unfold project
+       unfold windowProjection
        simp only [effects, windowWrites, List.map_cons, List.map_nil, List.filter_cons,
          List.filter_nil, List.filterMap_cons, List.filterMap_nil, h, beq_self_eq_true, ↓reduceIte]
        rfl)
     | (obtain ⟨_, h⟩ := atRoot "source" (by simp [effects, windowWrites])
        obtain ⟨_, k⟩ := atRoot "destination" (by simp [effects, windowWrites])
-       unfold project
+       unfold windowProjection
        simp only [effects, windowWrites, List.cons_append, List.nil_append, List.map_cons, List.map_nil,
          List.filter_cons, List.filter_nil, List.filterMap_cons, List.filterMap_nil, h, k, beq_self_eq_true, ↓reduceIte]
        rfl)

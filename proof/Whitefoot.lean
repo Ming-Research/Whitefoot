@@ -3029,6 +3029,7 @@ public import Whitefoot.ReadProgram.ParallelLaws
 public import Whitefoot.ReadProgram.ParallelTransfers
 public import Whitefoot.ReadProgram.Parallel
 public import Whitefoot.ReadProgram.Hosts
+public import Whitefoot.ReadProgram.StandardInterfaces
 public import Whitefoot.ReadProgram.Reader
 public import Whitefoot.ReadProgram.BoundaryProof
 public import Whitefoot.ReadProgram.ReaderProof
@@ -3060,6 +3061,7 @@ public import Whitefoot.ReadProgram.Signatures
 public import Whitefoot.ReadProgram.Targets
 public import Whitefoot.ReadProgram.IndexNames
 public import Whitefoot.ReadProgram.MemberCalls
+public import Whitefoot.ReadProgram.MemberContracts
 public import Whitefoot.SafetyProof.MemberTable
 public import Whitefoot.SafetyProof.MemberActions
 public import Whitefoot.SafetyProof.MemberIntervals
