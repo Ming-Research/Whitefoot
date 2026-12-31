@@ -731,6 +731,12 @@ impl FunctionEmitter<'_, '_> {
             writeln!(self.output, "  %{family}.right = load {ty}, ptr {from}")?;
             match spec.kind {
                 IrIndexedFamilyKind::Reduce { .. } => {
+                    let identity = constant_operand(spec.private_identity(), spec.private_type())?;
+                    writeln!(
+                        self.output,
+                        "  %{family}.untouched = icmp eq {ty} %{family}.right, {identity}\n  br i1 %{family}.untouched, label %{family}.advance, label %{family}.fold"
+                    )?;
+                    self.output.open_block(format!("{family}.fold"));
                     writeln!(
                         self.output,
                         "  %{family}.left = load {ty}, ptr {destination}"
