@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Forms.Params
+module
+
+public import Whitefoot.DescribeProof.Forms.Params
 
 /-!
 # The names in scope at a point (part L8, #2025)
@@ -8,6 +10,9 @@ position, so none stands for a reference's referent and none is the slot of a
 displaced value (`pointScope_own`). The bindings that leave scope on an edge
 are among them (`leaving_own`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

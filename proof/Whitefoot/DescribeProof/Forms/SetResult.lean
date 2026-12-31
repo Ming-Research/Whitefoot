@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Forms.ConditionOrigin
-import Whitefoot.DescribeProof.Forms.SecondStatement
+module
+
+public import Whitefoot.DescribeProof.Forms.ConditionOrigin
+public import Whitefoot.DescribeProof.Forms.SecondStatement
 
 /-!
 # The result an assignment writes at its phase 1 (part L8, #2122)
@@ -10,6 +12,9 @@ operands of the right side and leaves the target as the source writes it
 (`SetRead`). So the state there has the result, of the type the reading gives
 the source's right side (`Here.set_type`), which is the target's [TYPE-5].
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 
@@ -176,7 +181,7 @@ theorem FromAssigned.reads {s : Tree} {x : String} {e : SymEdge σ} (h : FromAss
   obtain rfl : read = read' := funext same
   exact h
 
-private def Assigns (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (fn : SourceFn)
+def Assigns (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (fn : SourceFn)
     (read : Tree → Option σ.Ty) (s : Tree) (pt : SourcePt) (edges : List (SymEdge σ)) : Prop :=
   ∀ e ∈ edges, e.exit = none → e.dst.pos = pt.pos → e.dst.phase = 1 →
     FromAssigned prm sp src fn read s (takenName pt.pos) e

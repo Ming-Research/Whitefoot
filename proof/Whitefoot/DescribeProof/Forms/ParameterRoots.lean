@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.RootTypes.Kept
-import Whitefoot.StateProof.Header.Iterations
+module
+
+public import Whitefoot.DescribeProof.RootTypes.Kept
+public import Whitefoot.StateProof.Header.Iterations
 
 /-!
 # The parameters of a formal observation (part L8, #2123)
@@ -8,6 +10,9 @@ The paths of a reference parameter can read other parameters, including
 ones passed by value. Their current versions can change, but the roots
 and entry nodes used to recover the original arguments must remain.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

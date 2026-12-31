@@ -1,6 +1,8 @@
-import Whitefoot.TypeProof.Names
-import Whitefoot.TypeProof.Sources
-import Whitefoot.TypeProof.PartTypes
+module
+
+public import Whitefoot.TypeProof.Names
+public import Whitefoot.TypeProof.Sources
+public import Whitefoot.TypeProof.PartTypes
 
 /-! # Sources and reports of CONST-1
 
@@ -8,6 +10,9 @@ Name resolution reads both operands of every const token. The semantic
 check reads a slot, which keeps the scope of the writer and the site of
 the application that receives the argument.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace L3
@@ -96,7 +101,7 @@ A signature type is already a root. An argument written separately
 from its head is part of the flattened list in the reconstructed root.
 -/
 
-private def Rooted (d : DeclView) (x : ConstRoot) : Prop :=
+def Rooted (d : DeclView) (x : ConstRoot) : Prop :=
   ∀ c, WTok.const c ∈ x.2.1 →
     ∃ w s, (x.1, w, s) ∈ d.constRoots ∧ WTok.const c ∈ w
 
@@ -110,7 +115,7 @@ def ItemSlice (d : DeclView) (x : ConstRoot) : Prop :=
     d.constRoots[root]? = some (x.1, pre ++ x.2.1 ++ tail, x.2.2) ∧
     (pre.length ≠ 0 ∨ (d.isTypeRoot root = true ∧ (root ≠ 0 ∨ d.bindsTo = none)))
 
-private theorem ItemSlice.const {d : DeclView} {x : ConstRoot} (h : ItemSlice d x) : Rooted d x := by
+theorem ItemSlice.const {d : DeclView} {x : ConstRoot} (h : ItemSlice d x) : Rooted d x := by
   obtain ⟨_, pre, tail, get, _⟩ := h
   intro c hc
   exact ⟨_, _, List.mem_of_getElem? get, List.mem_append_left _ (List.mem_append_right _ hc)⟩
@@ -465,7 +470,7 @@ private theorem typed_reports {a : ConstSlot} {ty : Ty} {errors : List Staged}
 
 /-! ## Slot keys and application boundaries -/
 
-private def key (a : ConstSlot) := (a.root, a.head, a.position)
+def slotKey (a : ConstSlot) := (a.root, a.head, a.position)
 
 theorem indices_unique {α : Type} (xs : List α) :
     ((indexed xs).map Prod.fst).Nodup := by
@@ -513,7 +518,7 @@ private theorem app_mem {sc : NameScope} {pt : Point} {s : Site} {root head : Na
 private theorem keys_filter {α : Type} (f : Nat × α → Option ConstSlot)
     (atIndex : ∀ i x a, f (i, x) = some a → a.position = i)
     (xs : List (Nat × α)) (nd : (xs.map Prod.fst).Nodup) :
-    ((xs.filterMap f).map key).Nodup := by
+    ((xs.filterMap f).map slotKey).Nodup := by
   induction xs with
   | nil => exact .nil
   | cons x xs ih =>
@@ -531,8 +536,8 @@ private theorem keys_filter {α : Type} (f : Nat × α → Option ConstSlot)
       rw [atIndex j y b got, atIndex i x a h] at same
       exact fresh (List.mem_map.mpr ⟨(j, y), mem, same⟩)
 
-private def Block (root head : Nat) (xs : List ConstSlot) : Prop :=
-  (xs.map key).Nodup ∧ ∀ a ∈ xs, a.root = root ∧ a.head = head
+def Block (root head : Nat) (xs : List ConstSlot) : Prop :=
+  (xs.map slotKey).Nodup ∧ ∀ a ∈ xs, a.root = root ∧ a.head = head
 
 private theorem app_block (sc : NameScope) (pt : Point) (s : Site) (root head : Nat)
     (ps : List XParam) (items : List TyW) :
@@ -553,7 +558,7 @@ private theorem head_block (sc : NameScope) (pt : Point) (s : Site) (root head :
 
 private theorem suffix_block (sc : NameScope) (pt : Point) (s : Site) (root head : Nat) (ts : TyW) :
     let xs := slotsIn sc pt s root head ts
-    (xs.map key).Nodup ∧ ∀ a ∈ xs, a.root = root ∧ head ≤ a.head := by
+    (xs.map slotKey).Nodup ∧ ∀ a ∈ xs, a.root = root ∧ head ≤ a.head := by
   induction ts generalizing head with
   | nil => exact ⟨.nil, by simp [slotsIn]⟩
   | cons t ts ih =>
@@ -574,7 +579,7 @@ private theorem suffix_block (sc : NameScope) (pt : Point) (s : Site) (root head
       · exact ⟨(here a h).1, by rw [(here a h).2]; exact Nat.le_refl _⟩
       · exact ⟨(later a h).1, Nat.le_trans (Nat.le_succ _) (later a h).2⟩
 
-private theorem keys_unique (sc : NameScope) : ((sc.d.constSlots sc).map key).Nodup := by
+private theorem keys_unique (sc : NameScope) : ((sc.d.constSlots sc).map slotKey).Nodup := by
   unfold Modules.DeclView.constSlots
   have nd := indices_unique sc.d.constRoots
   generalize indexed sc.d.constRoots = xs at nd ⊢
@@ -708,7 +713,7 @@ private theorem focus_head {a : ConstSlot} (hh : a.head = head)
     have := ((head_block sc pt s root start u (pre ++ t :: ts)).2 a bad).2
     omega
 
-private def paramsAt (sc : NameScope) (pt : Point) (s : Site) (dom : Modules.Domain)
+def paramsAt (sc : NameScope) (pt : Point) (s : Site) (dom : Modules.Domain)
     (q : Modules.Path) : List XParam :=
   if dom == .typeName then nominalParams sc q pt else functionParams sc (fnArgUse q pt s)
 
@@ -956,7 +961,7 @@ private theorem split_expansion (e : Expands sc pt s (it :: items) xs) :
       rename_i first more
       exact ⟨_, _, first, more, rfl⟩
 
-private def Ordinary (sc : NameScope) (pt : Point) (it : TyW) : Prop :=
+def Ordinary (sc : NameScope) (pt : Point) (it : TyW) : Prop :=
   ∀ q k ts, it = WTok.name q k :: ts → groupTarget sc pt default q = none
 
 -- The atom rule reads a type. Even a successful const elaboration
@@ -974,7 +979,7 @@ private theorem atom_not_const {ty : Ty} (read : shapeTy sc pt s it = .ok ty) :
 -- Strip any trailing uses of append with an empty list. Retain just
 -- the evidence needed to identify positions, including the binding's
 -- two sublists in their original scopes.
-private inductive Single (sc : NameScope) (pt : Point) (s : Site) : TyW → List Argument → Prop where
+inductive Single (sc : NameScope) (pt : Point) (s : Site) : TyW → List Argument → Prop where
   | direct {c a} : elabConst sc pt s c = .ok a → Single sc pt s [.const c] [.constant a]
   | other {w a} : Ordinary sc pt w → (∀ c, w ≠ [.const c]) →
       (∀ c, a ≠ .constant c) → Single sc pt s w [a]
@@ -1097,7 +1102,7 @@ private theorem interface_width (dst : NameScope) (d : DeclView)
     simp only [beq_iff_eq, ne, ↓reduceIte]
     split <;> (try split) <;> rfl
 
-private def InterfaceAgrees (src : NameScope) (target : Modules.Path) : Prop :=
+def InterfaceAgrees (src : NameScope) (target : Modules.Path) : Prop :=
   ∃ ir iface cls, groupTarget src none default target = some (.iface ir iface) ∧
     lookup src (constNominalUse target none) = .ok (.target (.decl ir iface) cls)
 
@@ -1155,7 +1160,7 @@ private theorem forwarded_width (sc : NameScope) (gi : Nat) (g : Modules.Generic
 
 -- Width is needed for *any* derivation used by SuppliesConst.later.
 -- Only a binding needs an additional hypothesis about its header.
-private def BindingHeaders (sc : NameScope) (pt : Point) (it : TyW) : Prop :=
+def BindingHeaders (sc : NameScope) (pt : Point) (it : TyW) : Prop :=
   ∀ q r b src target args, it = [WTok.name q 0] →
     groupTarget sc pt default q = some (.binding r b) →
     scopeOf sc r b = some src → b.bindsTo = some (target, args) → InterfaceAgrees src target
@@ -1230,19 +1235,19 @@ private theorem item_width (headers : BindingHeaders sc pt it)
 A trace only records what the step reads. The receiving header and
 the diagnostic sites enter later, at the application. -/
 
-private structure Writer where
+structure Writer where
   source : NameScope
   point : Point
   origin : Nat × Nat
   value : Modules.ConstW
 
-private def writer (a : ConstSlot) : Writer := ⟨a.source, a.point, a.origin, a.value⟩
+def writer (a : ConstSlot) : Writer := ⟨a.source, a.point, a.origin, a.value⟩
 
 /-- A reading state: the remaining fuel and the keys of the binding
 scopes the chain has already read. -/
-private abbrev Reading := Nat × List FullArguments.Key
+abbrev Reading := Nat × List FullArguments.Key
 
-private inductive Trace (sc : NameScope) (pt : Point) (root : Nat) (fuel : Reading) (w : Writer) :
+inductive Trace (sc : NameScope) (pt : Point) (root : Nat) (fuel : Reading) (w : Writer) :
     Option ConstStep → Nat → Prop where
   | direct {tok c} : w.source = sc → w.point = pt → w.origin = (root, tok) → w.value = c →
       Trace sc pt root fuel w (some (.direct tok c)) tok
@@ -1259,18 +1264,18 @@ private theorem trace_bound (h : Trace sc pt root fuel w steps[j]? useTok) : j <
   rw [List.getElem?_eq_none (Nat.le_of_not_lt bad)] at h
   cases h
 
-private def Covered (sc : NameScope) (pt : Point) (root : Nat) (fuel : Reading)
+def ConstCovered (sc : NameScope) (pt : Point) (root : Nat) (fuel : Reading)
     (xs : List Argument) (steps : List ConstStep) : Prop :=
   ∀ (j : Nat) (c : CArg), xs[j]? = some (.constant c) →
     ∃ w useTok, Trace sc pt root fuel w steps[j]? useTok ∧
       ∀ site, elabConst w.source w.point site w.value = .ok c
 
-private structure Positions (sc : NameScope) (pt : Point) (s : Site) (root tok : Nat) (fuel : Reading)
+structure Positions (sc : NameScope) (pt : Point) (s : Site) (root tok : Nat) (fuel : Reading)
     (items : List TyW) (xs : List Argument) (steps : List ConstStep) : Prop where
   width : steps.length = xs.length
   source : ∀ a j u, SuppliesConst a sc pt s root tok items j u ↔
     Trace sc pt root fuel (writer a) steps[j]? u
-  cover : Covered sc pt root fuel xs steps
+  cover : ConstCovered sc pt root fuel xs steps
   inverse : ∀ (w : Writer) (j u : Nat), Trace sc pt root fuel w steps[j]? u →
     ∃ c, xs[j]? = some (.constant c)
 
@@ -1385,7 +1390,7 @@ private theorem forward_at {q : Modules.Path} {r : Modules.DeclRef} {d : DeclVie
 -- Only the binding case of a singleton source can need a recursive
 -- hypothesis. A successful introduction suffices to reconstruct its
 -- argument boundaries, even before checking the kinds of the binders.
-private def FollowBinding (sc : NameScope) (pt : Point) (root tok : Nat) (fuel : Reading) (it : TyW) : Prop :=
+def FollowBinding (sc : NameScope) (pt : Point) (root tok : Nat) (fuel : Reading) (it : TyW) : Prop :=
   ∀ q r b src target args a j inner, it = [WTok.name q 0] →
     groupTarget sc pt default q = some (.binding r b) →
     scopeOf sc r b = some src → b.bindsTo = some (target, args) →

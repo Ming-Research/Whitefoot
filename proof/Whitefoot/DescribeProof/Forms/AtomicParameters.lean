@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.Forms.Formals
-import Whitefoot.DescribeProof.Forms.RootNames
-import Whitefoot.DescribeProof.RootTypes.Kept
-import Whitefoot.StateProof.Header.Iterations
+module
+
+public import Whitefoot.DescribeProof.Forms.Formals
+public import Whitefoot.DescribeProof.Forms.RootNames
+public import Whitefoot.DescribeProof.RootTypes.Kept
+public import Whitefoot.StateProof.Header.Iterations
 
 /-!
 # Parameters through a handle lookup (part L8, #2123)
@@ -10,6 +12,9 @@ An operand can consume a part and change the version of its root. The
 root still has a version, its formal status is unchanged, and the node
 that records its entry value is retained.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

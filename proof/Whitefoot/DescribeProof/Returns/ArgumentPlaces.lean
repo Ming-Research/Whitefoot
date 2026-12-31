@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.CallWriteApart
-import Whitefoot.DescribeProof.Returns.WindowSlots
+module
+
+public import Whitefoot.DescribeProof.CallWriteApart
+public import Whitefoot.DescribeProof.Returns.WindowSlots
 
 /-! # The written places belong to the same set as the entry paths
 
@@ -7,6 +9,9 @@ Attribution is available on the calling row, before any result of the
 call. It rules out a read-only descriptor even when the write names only
 a subpart of an argument.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

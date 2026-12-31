@@ -1,4 +1,6 @@
-import Whitefoot.StateProof.ReadMap.Steps
+module
+
+public import Whitefoot.StateProof.ReadMap.Steps
 
 /-!
 # The form of the clauses a read map rewrites
@@ -12,6 +14,9 @@ formed clause, a routed postcondition read through its result (`shaped_atResult`
 invariant with its binder replaced by a root or by a reference parameter's referent
 (`shaped_invariant`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ReadMapProof

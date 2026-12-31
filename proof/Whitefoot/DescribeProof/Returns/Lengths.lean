@@ -1,17 +1,22 @@
-import Whitefoot.OwnProofs.RowFormedStep
-import Whitefoot.DescribeProof.Returns.NumberTables
-import Whitefoot.DescribeProof.Returns.Ancestors
-import Whitefoot.DescribeProof.Returns.Reads
-import Whitefoot.DescribeProof.Returns.Selection
-import Whitefoot.DescribeProof.Returns.Written
-import Whitefoot.DescribeProof.Returns.WrittenArguments
-import Whitefoot.DescribeProof.WaysKept.SelectedLength
+module
+
+public import Whitefoot.OwnProofs.RowFormedStep
+public import Whitefoot.DescribeProof.Returns.NumberTables
+public import Whitefoot.DescribeProof.Returns.Ancestors
+public import Whitefoot.DescribeProof.Returns.Reads
+public import Whitefoot.DescribeProof.Returns.Selection
+public import Whitefoot.DescribeProof.Returns.Written
+public import Whitefoot.DescribeProof.Returns.WrittenArguments
+public import Whitefoot.DescribeProof.WaysKept.SelectedLength
 
 /-! # Paths read at the return of a body call
 
 A restoration can describe the edits by any set. Use the writes listed
 for this valuation to compare with the machine at a vacated destination.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

@@ -1,15 +1,21 @@
-import Lean
-import Whitefoot.Derive
+module
+
+public import Lean
+public meta import Lean
+public import Whitefoot.Derive
+
+@[expose] public section
+
 
 section
 open Lean Elab Term Meta
 
 /-- The value of a term of type `Expr`, evaluated as native code. -/
-unsafe def evalLitUnsafe (e : Expr) : MetaM Expr :=
+meta unsafe def evalLitUnsafe (e : Expr) : MetaM Expr :=
   evalExpr Expr (mkConst ``Expr) e
 
 @[implemented_by evalLitUnsafe]
-def evalLit (_e : Expr) : MetaM Expr := throwError "not evaluated"
+meta def evalLit (_e : Expr) : MetaM Expr := throwError "not evaluated"
 
 /-- The literal of the value of a term whose type has a `ToExpr` instance. -/
 elab "lit% " t:term : term => do

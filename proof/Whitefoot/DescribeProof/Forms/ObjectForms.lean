@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Forms.Coded
+module
+
+public import Whitefoot.DescribeProof.Forms.Coded
 
 /-!
 # The statements that make an object (part L8, #2123)
@@ -9,6 +11,9 @@ statement or a return has one, its row evaluates the one argument and ends with 
 object's event, and its edges are those of the argument's value (`Makes`): the
 handle goes to the binding, or to the statement's hidden slot.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

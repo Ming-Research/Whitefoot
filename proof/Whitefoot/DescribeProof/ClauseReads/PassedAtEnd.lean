@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.CalleeNames
-import Whitefoot.DescribeProof.ClauseReads.Declared
-import Whitefoot.DescribeProof.ClauseReads.PassedReferences
-import Whitefoot.DescribeProof.ClauseReads.Return
-import Whitefoot.ViewsProof.ReadApart
+module
+
+public import Whitefoot.DescribeProof.CalleeNames
+public import Whitefoot.DescribeProof.ClauseReads.Declared
+public import Whitefoot.DescribeProof.ClauseReads.PassedReferences
+public import Whitefoot.DescribeProof.ClauseReads.Return
+public import Whitefoot.ViewsProof.ReadApart
 
 /-!
 # A reference a return's clause reads through is valid (part L8)
@@ -22,6 +24,9 @@ That what the row's own call enters is a function of the source is a condition
 (`source`), which the callee having no supplied declaration gives
 (`CalleeNames.source_of_undeclared`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

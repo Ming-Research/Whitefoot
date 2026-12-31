@@ -1,8 +1,10 @@
-import Whitefoot.ConcurrencyProof.ChildEventsFine
-import Whitefoot.ConcurrencyProof.JoinWords
-import Whitefoot.ConcurrencyProof.StepKeeps
-import Whitefoot.ConcurrencyProof.StepSquare
-import Whitefoot.ConcurrencyProof.StorePut
+module
+
+public import Whitefoot.ConcurrencyProof.ChildEventsFine
+public import Whitefoot.ConcurrencyProof.JoinWords
+public import Whitefoot.ConcurrencyProof.StepKeeps
+public import Whitefoot.ConcurrencyProof.StepSquare
+public import Whitefoot.ConcurrencyProof.StorePut
 
 /-! # The accesses a step makes at a one-word cell that holds nothing (#832)
 
@@ -18,6 +20,9 @@ production.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.WordAccess
 

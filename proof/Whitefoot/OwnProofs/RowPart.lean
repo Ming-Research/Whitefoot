@@ -1,10 +1,12 @@
-import Whitefoot.OwnProofs.RunStops
-import Whitefoot.OwnProofs.AttemptsRealized
-import Whitefoot.OwnProofs.ReturnStep
-import Whitefoot.OwnProofs.RowFormedStep
-import Whitefoot.OwnProofs.RowOwners
-import Whitefoot.OwnProofs.SharesKept
-import Whitefoot.OwnProofs.SharesReached
+module
+
+public import Whitefoot.OwnProofs.RunStops
+public import Whitefoot.OwnProofs.AttemptsRealized
+public import Whitefoot.OwnProofs.ReturnStep
+public import Whitefoot.OwnProofs.RowFormedStep
+public import Whitefoot.OwnProofs.RowOwners
+public import Whitefoot.OwnProofs.SharesKept
+public import Whitefoot.OwnProofs.SharesReached
 
 /-!
 # A row executed partway (part L4)
@@ -29,6 +31,9 @@ event's accesses past its first (`LaterAccessesDefined`) and a guard's reads
 what the store holds, `OwnProofs/LaterAccesses.lean` an event's later accesses
 and `OwnProofs/GuardReads.lean` a guard's. None says that the row completes.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

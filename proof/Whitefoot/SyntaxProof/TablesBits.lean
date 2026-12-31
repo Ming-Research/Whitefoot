@@ -1,3 +1,5 @@
+module
+
 /-!
 # Bits, arrays and lists the proof of the grammar's tables reads
 
@@ -5,6 +7,9 @@ General lemmas `TablesModel.lean` and `TablesPacked.lean` share: the bits of
 a number below a power of two, of a fold of `|||`, and an array's `getD`
 after `ofFn`, `replicate`, `modify` and `set!`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.TablesProof
 

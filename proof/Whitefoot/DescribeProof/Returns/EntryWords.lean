@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Returns.WindowPaths
-import Whitefoot.DescribeProof.WaysKept.WindowStart
+module
+
+public import Whitefoot.DescribeProof.Returns.WindowPaths
+public import Whitefoot.DescribeProof.WaysKept.WindowStart
 
 /-! # Layout words protected by a callee's entry copy
 
@@ -7,6 +9,9 @@ The reference used in the return clause may have been formed during
 argument evaluation. Its entry copy is bound before the callee runs,
 so its validity rules out covering writes through the last row.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

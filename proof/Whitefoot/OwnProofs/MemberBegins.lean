@@ -1,7 +1,9 @@
-import Whitefoot.OwnProofs.MemberControls
-import Whitefoot.OwnProofs.MemberActions
-import Whitefoot.ConcurrencyProof.JoinLaunch
-import Whitefoot.ConcurrencyProof.CleanupMachines
+module
+
+public import Whitefoot.OwnProofs.MemberControls
+public import Whitefoot.OwnProofs.MemberActions
+public import Whitefoot.ConcurrencyProof.JoinLaunch
+public import Whitefoot.ConcurrencyProof.CleanupMachines
 
 /-!
 # Beginning the members of a group one at a time
@@ -11,6 +13,9 @@ their bindings afterwards. The induction begins one activation a step and
 records its bindings at once. Both give the same machine. The row of a
 launch does nothing else: its node has no events.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.InOrder
 

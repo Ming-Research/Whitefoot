@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Returns.ArgumentPlaces
+module
+
+public import Whitefoot.DescribeProof.Returns.ArgumentPlaces
 
 /-! # Layout and number comparisons from the argument paths
 
@@ -6,6 +8,9 @@ The places of the read and written references are taken from the same
 argument evaluation. The lookup at each offset gives both the path
 comparison for selected lengths and the bound for a shortened window.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

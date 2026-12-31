@@ -1,9 +1,11 @@
-import Whitefoot.OwnProofs.DirectRuns
-import Whitefoot.DescribeProof.WaysKept.Paths
-import Whitefoot.EntryReturnStatements
-import Whitefoot.OwnProofs.OtherSteps
-import Whitefoot.OwnProofs.PassedFits
-import Whitefoot.OwnProofs.RowFormedStep
+module
+
+public import Whitefoot.OwnProofs.DirectRuns
+public import Whitefoot.DescribeProof.WaysKept.Paths
+public import Whitefoot.EntryReturnStatements
+public import Whitefoot.OwnProofs.OtherSteps
+public import Whitefoot.OwnProofs.PassedFits
+public import Whitefoot.OwnProofs.RowFormedStep
 
 /-!
 # The paths of the callee's entry copies
@@ -12,6 +14,9 @@ The entry copy, including that of a temporary argument, is bound before
 the first row. Its last binding at return is still that one. Apply REF-2
 to the intervening events up to and including the returning row.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

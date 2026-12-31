@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.HeldReferences.ArgumentsHeld
-import Whitefoot.DescribeProof.Returns.EntryWords
-import Whitefoot.DescribeProof.WaysKept.BodyTarget
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.ArgumentsHeld
+public import Whitefoot.DescribeProof.Returns.EntryWords
+public import Whitefoot.DescribeProof.WaysKept.BodyTarget
 
 /-! # Slots above a selection made by an entry copy
 
@@ -9,6 +11,9 @@ argument it went through with the path that the clause reads gives
 the storage's type. Only strict ancestors and the held endpoint need
 to remain occupied.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

@@ -1,12 +1,14 @@
-import Whitefoot.DerivationProof.Solve
-import Whitefoot.DerivationProof.FM
-import Whitefoot.DerivationProof.Theory
-import Whitefoot.DerivationProof.Elaborate
-import Whitefoot.DerivationProof.Names
-import Whitefoot.DerivationProof.Decide
-import Whitefoot.DerivationProof.Choice
-import Whitefoot.DerivationProof.Setwise
-import Whitefoot.DerivationStatements
+module
+
+public import Whitefoot.DerivationProof.Solve
+public import Whitefoot.DerivationProof.FM
+public import Whitefoot.DerivationProof.Theory
+public import Whitefoot.DerivationProof.Elaborate
+public import Whitefoot.DerivationProof.Names
+public import Whitefoot.DerivationProof.Decide
+public import Whitefoot.DerivationProof.Choice
+public import Whitefoot.DerivationProof.Setwise
+public import Whitefoot.DerivationStatements
 
 /-!
 # The statements of part L9 composed
@@ -27,6 +29,9 @@ obligation is, `contradictoryState` is that of the problem with neither, and a
 problem the basis decides is refuted with the obligation's negation, whatever
 its size (`refuted_of_basis`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.Der.ComposeProof
 

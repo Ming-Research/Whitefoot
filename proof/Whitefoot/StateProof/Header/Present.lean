@@ -1,5 +1,7 @@
-import Whitefoot.StateProof.Header.Backedge
-import Whitefoot.StateProof.Writes.Contents
+module
+
+public import Whitefoot.StateProof.Header.Backedge
+public import Whitefoot.StateProof.Writes.Contents
 
 /-!
 # Presence before the writes of a loop [STATE-5]
@@ -9,6 +11,9 @@ Follow the same version graph as `backedge_differs`, including versions
 that still owe a table update. This gives its entering content without
 assuming coverage of the header.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.StateProof.HeaderPlaces
 

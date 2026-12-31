@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.OwnWriteTyped
-import Whitefoot.DescribeProof.RootTypes.Kept
-import Whitefoot.DescribeProof.VersionsKept
-import Whitefoot.DescribeProof.Forms.Acts
-import Whitefoot.StateProof.ExitView
+module
+
+public import Whitefoot.DescribeProof.OwnWriteTyped
+public import Whitefoot.DescribeProof.RootTypes.Kept
+public import Whitefoot.DescribeProof.VersionsKept
+public import Whitefoot.DescribeProof.Forms.Acts
+public import Whitefoot.StateProof.ExitView
 
 /-!
 # A binding that takes a call's result (part L8, #2187)
@@ -12,6 +14,9 @@ The result node has the type the call gave it, and the roots the
 caller already had keep their types. Thus the same declaration proof
 as for a row's own write applies once the write's history is known.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.ResultDeclaration
 

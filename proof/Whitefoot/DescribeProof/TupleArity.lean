@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.BodyEdges
-import Whitefoot.DescribeProof.KnownReferents.Row
-import Whitefoot.DescribeProof.RootTypes.Rowed
+module
+
+public import Whitefoot.DescribeProof.BodyEdges
+public import Whitefoot.DescribeProof.KnownReferents.Row
+public import Whitefoot.DescribeProof.RootTypes.Rowed
 
 /-!
 # The results a list of names takes (part L8, #2187)
@@ -9,6 +11,9 @@ A `let` with a list of names writes at least two (`tuple_names`), so the
 function its call resolves to returns more than one result, and the type of
 its packed results has each at the place of its own order (`tuple_call`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

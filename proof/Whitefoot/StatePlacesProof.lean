@@ -1,5 +1,11 @@
-import Whitefoot.StatePlaces
-import Whitefoot.StateTypesProof
+module
+
+import all Whitefoot.ArrayRows
+import all Init.Data.Repr
+import all Init.Data.ToString.Extra
+import all Init.Data.String.Defs
+public import Whitefoot.StatePlaces
+public import Whitefoot.StateTypesProof
 
 /-!
 # The rows and the settings of the two whole programs select the same places
@@ -9,6 +15,9 @@ reads no measure, forms no run, constructs, matches and destructures no value
 and propagates nothing, from what the kernel decides of its statements
 (`PlaceFacts`) and the slots of the types its subscripts are taken from.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

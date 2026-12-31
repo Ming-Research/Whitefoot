@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Expressions.RowReads
-import Whitefoot.DescribeProof.Forms.Taken
+module
+
+public import Whitefoot.DescribeProof.Expressions.RowReads
+public import Whitefoot.DescribeProof.Forms.Taken
 
 /-!
 # What walks an expression (part L8, #2153)
@@ -15,6 +17,9 @@ for a reason that is none of an operation's.
 
 `rowWalking` is a strand's row (`RowAt`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

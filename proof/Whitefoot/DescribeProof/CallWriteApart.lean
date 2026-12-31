@@ -1,11 +1,13 @@
-import Whitefoot.DescribeProof.ClauseReads.RootsCounter
-import Whitefoot.DescribeProof.Entries
-import Whitefoot.DescribeProof.EntryRows
-import Whitefoot.DescribeProof.HeaderCounters
-import Whitefoot.DescribeProof.OwnWriteApart
-import Whitefoot.StateProof.CallAttributed
-import Whitefoot.StateProof.CallSpared
-import Whitefoot.StateProof.CallWrites
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.RootsCounter
+public import Whitefoot.DescribeProof.Entries
+public import Whitefoot.DescribeProof.EntryRows
+public import Whitefoot.DescribeProof.HeaderCounters
+public import Whitefoot.DescribeProof.OwnWriteApart
+public import Whitefoot.StateProof.CallAttributed
+public import Whitefoot.StateProof.CallSpared
+public import Whitefoot.StateProof.CallWrites
 
 /-!
 # What a call writes is apart from what the other roots read (part L8, #2178)
@@ -22,6 +24,9 @@ None of it asks what kind of call the row makes: a call of a body, of a library 
 or of the host writes what its row says, and a started call, which is passed no
 reference, writes nothing.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof.CallWriteApart

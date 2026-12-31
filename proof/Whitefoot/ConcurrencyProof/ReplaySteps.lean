@@ -1,8 +1,10 @@
-import Whitefoot.ConcurrencyProof.FrameStep
-import Whitefoot.ConcurrencyProof.OwnStep
-import Whitefoot.ConcurrencyProof.StepWalk
-import Whitefoot.ConcurrencyProof.JoinWrites
-import Whitefoot.OwnProofs.Strands
+module
+
+public import Whitefoot.ConcurrencyProof.FrameStep
+public import Whitefoot.ConcurrencyProof.OwnStep
+public import Whitefoot.ConcurrencyProof.StepWalk
+public import Whitefoot.ConcurrencyProof.JoinWrites
+public import Whitefoot.OwnProofs.Strands
 
 /-! # The record a strand's step sets (#1168)
 
@@ -14,6 +16,9 @@ statement's resumption. The steps a strand owes queue no drop.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ReplaySteps

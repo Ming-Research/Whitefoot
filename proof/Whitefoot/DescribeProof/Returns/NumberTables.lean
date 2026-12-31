@@ -1,4 +1,6 @@
-import Whitefoot.OwnProofs.SlotOfFit
+module
+
+public import Whitefoot.OwnProofs.SlotOfFit
 
 /-! # Fixed number tables inside typed values
 
@@ -7,12 +9,15 @@ latter defaults to numbers. No other part of a fitted value can store
 a sparse value with that default, even below another map's payload.
 -/
 
+@[expose] public section
+
+
 namespace Kernel.DescribeProof.Returns.NumberTables
 
 def Fixed (a : Owned) : Prop :=
   ∀ r m, a.at? r = some (.keyed m) → m.numbers = .map true → m = .nil (.map true)
 
-private def Children (ps : Parts) : Prop :=
+def Children (ps : Parts) : Prop :=
   ∀ i a, ps.get? i = some (some a) → Fixed a
 
 private theorem empty : Children .nil := by

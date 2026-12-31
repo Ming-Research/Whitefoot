@@ -1,5 +1,7 @@
-import Whitefoot.StateProof.Header.LookupEntry
-import Whitefoot.DescribeProof.SavedPlaces.Further
+module
+
+public import Whitefoot.StateProof.Header.LookupEntry
+public import Whitefoot.DescribeProof.SavedPlaces.Further
 
 /-! # Replaying a plain path on a further iteration [STATE-5]
 
@@ -8,6 +10,9 @@ width uses its last slot as a lower bound. The mix supplies the
 upper bound. A word already listed by an ancestor comes from the
 store. An unlisted scalar still has its entering value.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.StateProof.HeaderLookup
 

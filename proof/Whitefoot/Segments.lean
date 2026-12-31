@@ -1,4 +1,6 @@
-import Whitefoot.Derive
+module
+
+public import Whitefoot.Derive
 
 /-!
 # Diagnostic segments (GRAM-2)
@@ -8,6 +10,9 @@ starts, or at a graph record's row starts, and each segment is judged on its
 own: its raw formation, its terminal membership and its derivation see only
 its own bytes [GRAM-2, FORM-3].
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

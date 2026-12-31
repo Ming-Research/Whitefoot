@@ -1,7 +1,9 @@
-import Whitefoot.CoverCheck
-import Whitefoot.StateProof.Entry
-import Whitefoot.StateProof.Header.Observed
-import Whitefoot.StateProof.Header.Summaries
+module
+
+public import Whitefoot.CoverCheck
+public import Whitefoot.StateProof.Entry
+public import Whitefoot.StateProof.Header.Observed
+public import Whitefoot.StateProof.Header.Summaries
 
 /-!
 # What a loop leaves in place (piece 8b, #1743)
@@ -24,6 +26,9 @@ from the arguments at entry. `frozenIndex_typed` shows that the entering
 state, the header's, the input's and the arrival's own arguments give the same
 positions.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

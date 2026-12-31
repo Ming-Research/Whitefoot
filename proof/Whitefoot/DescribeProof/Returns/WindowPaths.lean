@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Returns.Lengths
-import Whitefoot.ObligationProblem.WindowProof
+module
+
+public import Whitefoot.DescribeProof.Returns.Lengths
+public import Whitefoot.ObligationProblem.WindowProof
 
 /-! # Window positions on a return path
 
@@ -7,6 +9,9 @@ For a nonempty walk that forms a range, the endpoint covers the base,
 even when the range holds no elements. Once the slot still selects the
 same position, both lengths admit the offset.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 
