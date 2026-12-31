@@ -57,8 +57,9 @@ inductive Form where
   /-- A call through a function parameter or a bound member, whose contract and
   row are the formal's [FN-5]. -/
   | boundCall
-  /-- A field that a clause or an effect row selects, where the writing module
-  or a client cannot access it or its place has no type [MOD-5, MOD-14]. -/
+  /-- A field that a clause or an effect row selects from a place with no type
+  here, or a construction in a clause that names a field the writing module or
+  a client cannot access [MOD-5, MOD-14]. -/
   | fieldAccess
   /-- A function with a type over the limit on the invariants a type carries,
   which no judgment of the states refuses [INV-2]. -/

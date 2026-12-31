@@ -6,11 +6,13 @@ public import Whitefoot.ReadProgram.Callables
 /-!
 # The fields that clauses and rows select (MOD-5, MOD-14)
 
-Chapter 6 types no clause, so no judgment sees a field that a contract, an
-effect row, an invariant or a certificate step selects. `Built.clauseAccess`
-finds each such selection in every declaration of the bound unit and lists as
-unread one whose field is not accessible where it is written, and one whose
-base has no type here. A program with either has no verdict.
+Chapter 6 resolves the fields that contracts, effect rows, invariants and
+certificate steps select (`selectionUses`), and MOD-5 and MOD-14 judge those it
+resolves. `Built.clauseAccess` finds each selection again in the tree of every
+declaration of the bound unit and lists as unread one that chapter 6 has not
+resolved and whose base has no type here, or whose field is not accessible. It
+lists a construction in a clause whose fields are not all accessible too, since
+no judgment sees that one. A program with either has no verdict.
 
 Two tests apply. The module that writes a selection may access the field
 [MOD-5]. In the row, the contract and the function-kind formals of a public
@@ -25,7 +27,7 @@ themselves, so a generic function needs no instance here.
 namespace Kernel.ReadProgram
 
 open Modules (Site FileId ModId DeclView)
-open ReadRecords (Unread child? children leaf? writes nodeSpan)
+open ReadRecords (Unread child? children leaf? writes nodeSpan tokSpan)
 
 /-! ## A selection's type -/
 
@@ -204,12 +206,24 @@ def declarationFaults (b : Parts) (m : ModId) (f : FileId) (d : DeclView) (n : T
   signature ++ formals.flatMap (signatureFaults shown head) ++ (children n "fn_sig").flatMap (signatureFaults own head) ++
     types ++ inside
 
-/-- The selections of clauses and rows that no judgment refuses and [MOD-5] or
-[MOD-14] may, each at its step, over every declaration of the bound unit. -/
+/-- Whether the typing of a declaration holds the field that the step `n`
+names, at its own token. [MOD-5] and [MOD-14] then judge the selection. -/
+def resolvedField (b : Parts) (m : ModId) (f : FileId) (d : DeclView) (n : Tree) : Bool :=
+  match leaf? n .ident, (b.typed.view f).decls.find? (·.site == d.site) with
+  | some x, some e => (e.typingIn m).uses.any fun u =>
+      match u.kind with
+      | .field _ _ name => u.site == tokSpan f x && name == x.text
+      | _ => false
+  | _, _ => false
+
+/-- The selections of clauses and rows that no judgment sees and [MOD-5] or
+[MOD-14] may refuse, each at its step, over every declaration of the bound
+unit. -/
 def Built.clauseAccess (b : Built) : List Unread :=
   match Modules.boundUnit b.parts.raw with
   | .ok u => u.modules.flatMap fun m => (moduleDecls b.parts.raw m).flatMap fun (f, d) =>
-      ((declarationNode b.parts.trees f d).map (declarationFaults b.parts m f d)).getD [] |>.map fun n =>
+      let faults := ((declarationNode b.parts.trees f d).map (declarationFaults b.parts m f d)).getD []
+      (faults.filter fun n => !resolvedField b.parts m f d n).map fun n =>
         { site := nodeSpan f n, form := .fieldAccess }
   | _ => []
 

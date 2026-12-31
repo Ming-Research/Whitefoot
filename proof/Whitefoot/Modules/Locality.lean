@@ -490,8 +490,10 @@ theorem chapter5 (pr : Params) : ∀ j ∈ chapter5Judgments pr, j.judge q m = j
   · exact a.mod10Eq
   · exact erase (f := (mod13 false · m)) (Erased.mod13Eq · m false) (a.erased.mod13Eq false)
   · exact erase (f := (mod13 true · m)) (Erased.mod13Eq · m true) (a.erased.mod13Eq true)
-  · have hw := erase (f := (writtenMod14 pr · m)) (Erased.writtenMod14Eq · m pr) (a.erased.writtenMod14Eq pr)
-    exact congrArg₂ List.append hw (a.typedMod14Eq pr)
+  · have written : writtenMod14 pr q m = writtenMod14 pr p m :=
+      erase (f := (writtenMod14 pr · m)) (Erased.writtenMod14Eq · m pr) (a.erased.writtenMod14Eq pr)
+    show writtenMod14 pr q m ++ typedMod14 pr q m = writtenMod14 pr p m ++ typedMod14 pr p m
+    rw [written, a.typedMod14Eq pr]
   · exact erase (f := (mod15 pr · m)) (ReportModules.mod15 pr · m) (a.erased.mod15Eq pr)
   · exact a.prog5Eq pr
 

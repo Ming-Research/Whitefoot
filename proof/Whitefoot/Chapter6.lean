@@ -1,6 +1,5 @@
 module
 
-public import Whitefoot.Interfaces
 public import Whitefoot.WrittenGraph
 public import Whitefoot.LayoutReports
 
@@ -23,7 +22,7 @@ typing-given view fields this part fills (`Program.typed`).
 namespace Kernel
 
 open Modules (genericBinders Program ModId FileId DeclView Site Rejection StmtW StmtKind PlaceW PStep AtomW ExprW CallW TyW WTok
-  ConstW DeclRef TyRef TyTok CallView FnArg Inst OpKind indexed)
+  ConstW DeclRef TyRef TyTok Callee CallView FnArg Inst OpKind indexed)
 
 /-! ## Types as part L13 reads them -/
 
@@ -1184,7 +1183,7 @@ def calleeOf (sc : NameScope) (pt : Point) (c : CallW) : Option CalleeIs :=
   (Id.run ((resolveCallee { sc, inv := ⟨[]⟩, bounds := [] } pt c).run {})).1
 
 /-- A resolved source or prelude call with all the arguments it supplies. -/
-def functionView (sc : NameScope) (nt i : Nat) (c : CallW) : Option Modules.Callee := do
+def functionView (sc : NameScope) (nt i : Nat) (c : CallW) : Option Callee := do
   let xs ← (resolveFns sc (some i) c.site c.targs).run' []
   return .func c.callee (callRefs nt xs) ((fnArgsOf nt xs).run' [])
 
@@ -1194,13 +1193,13 @@ with its type arguments, type arguments then const arguments, and its
 function arguments, each resolved where the call writes it (`resolveFns`)
 with its own at every depth; a function parameter by position; or a
 construction record or other operation with its declared result type. -/
-def calleeView (sc : NameScope) (nt : Nat) (i : Nat) (c : CallW) : Option Modules.Callee :=
+def calleeView (sc : NameScope) (nt : Nat) (i : Nat) (c : CallW) : Option Callee :=
   match calleeOf sc (some i) c with
-  | some (.formal g) => ((fnBinders sc).findIdx? (· == g.name)).map Modules.Callee.formal
+  | some (.formal g) => ((fnBinders sc).findIdx? (· == g.name)).map Callee.formal
   | some (.member r iface name) =>
     match memberApp sc r c, (Modules.indexed iface.members).find? (·.2.name == name) with
     | .ok (gi, _), some (j, mem) =>
-      ((fnBinders sc).findIdx? (· == s!"#{gi}.{j} {mem.name}")).map Modules.Callee.formal
+      ((fnBinders sc).findIdx? (· == s!"#{gi}.{j} {mem.name}")).map Callee.formal
     | _, _ => none
   | some (.source ..) => functionView sc nt i c
   | some (.prelude n) =>
@@ -1208,7 +1207,7 @@ def calleeView (sc : NameScope) (nt : Nat) (i : Nat) (c : CallW) : Option Module
     else match sc.l3.opKind n with
       | none => functionView sc nt i c
       | some k =>
-        let declared : TyRef := match sc.l3.prelSig n with
+        let declared := match sc.l3.prelSig n with
           | some s => (s.results.head?.map fun x => declaredRef (genericBinders s.generics) x.ty).getD []
           | none => []
         some (.op k declared)
@@ -1259,13 +1258,16 @@ def selectionRoot (cx : TCtx) (a : Modules.SelectionW) : Option MT :=
     | .ok f => (foundTy cx f).map (·.mt)
     | .error _ => none
 
-/-- A non-field step can give the type of the next field. -/
+/-- What a name that is no field selects where a field can follow it: a part
+of a window [WIN-2], the pages of a run or every segment's elements [REF-4].
+A page is a run, so a subscript of the pages gives one. A measure has no
+fields. -/
 def selectionPart (inv : Inventory) (t : Ty) (x : String) : Option Ty :=
-  ((l3Step inv t (.measure x)).orElse fun _ =>
-    (windowPart? x).bind fun w => l3Step inv t (.part w)).orElse fun _ =>
-      if x == "pages" && hasPages inv t then (elementType inv t).map fun e => .run true (.run false e)
-      else if x == "all" && hasSegments inv t then (elementType inv t).map (.run false)
-      else none
+  if windowParts.contains x && isWindow inv t then
+    if x == "next" || x == "last" then elementType inv t else (elementType inv t).map (.run false)
+  else if x == "pages" && hasPages inv t then (elementType inv t).map fun e => .run true (.run false e)
+  else if x == "all" && hasSegments inv t then (elementType inv t).map (.run false)
+  else none
 
 /-- Preserve every resolved prefix. A failed lookup gives no evidence
 that a field is private. -/
@@ -1274,9 +1276,9 @@ def selectionFields (inv : Inventory) (std : Modules.DirId) (role : Modules.Role
   | some (.ref k), .deref :: rest =>
     selectionFields inv std role ((MT.ref k).referent?.map .owned) rest
   | some (.owned t), .index :: rest =>
-    selectionFields inv std role ((l3Step inv t (.index "")).map .owned) rest
+    selectionFields inv std role (some (.owned (subscriptType inv false false t))) rest
   | some (.owned t), .range :: rest =>
-    selectionFields inv std role ((l3Step inv t (.range "" "")).map .owned) rest
+    selectionFields inv std role ((rangeReference inv t).map .owned) rest
   | some (.owned t), .field v x site :: rest =>
     match fieldOf inv t x v with
     | some (ft, _, owner) =>

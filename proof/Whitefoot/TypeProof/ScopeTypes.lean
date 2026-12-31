@@ -1552,7 +1552,10 @@ private theorem atomicValid {i scope} {hs : List Modules.HandleW}
     · rename_i t eq
       obtain ⟨n, rfl⟩ := atomicState_source eq
       have state : P t := rules.first ok
-      exact returnsPure (Valid.append (Valid.one state) valid)
+      refine returnsPure fun x hx => ?_
+      rcases List.mem_cons.mp hx with rfl | hx
+      · exact state
+      · exact valid x hx
     · exact returnsPure valid
 
 set_option maxHeartbeats 1100000 in
