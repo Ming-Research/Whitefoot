@@ -103,7 +103,7 @@ theorem RowPremises.nested_entry (R : RowPremises prog c r env ms p)
       have current := R.recalled_entry (Nat.le_succ j) jp begins.running node he entry
       obtain ⟨z, hz, h, hh, begun⟩ := begins.begun
       exact ⟨j + 1, g.act, jt, before, up, function,
-        ⟨z, hz, h, hh, by rw [begun]; exact .step .self begins jp⟩, proper, current⟩
+        ⟨z, hz, h, hh, by rw [begun]; exact .step .self begins (Nat.lt_succ_self j)⟩, proper, current⟩
   exact climb x above .self other wrapper
 
 #print axioms RowPremises.nested_entry

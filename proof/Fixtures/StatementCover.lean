@@ -399,7 +399,7 @@ private def nestedWrites (c : Started SiteCode) : Nat → Machine SourcePt →
     let some (_, post) := (strandSteps c env.unordered m).head? | return []
     let words := [("x", 0), ("y", 1)].map fun (name, i) =>
       Place.binding ([], 0) (binderName name [i])
-    let writes := (CallProof.stepAccesses m post).filterMap fun (s, a) => do
+    let writes := (stepAccesses m post).filterMap fun (s, a) => do
       guard (a.kind == .write && words.contains a.place)
       let st ← m.strand? s
       let f ← st.frames.head?

@@ -2,6 +2,8 @@ module
 
 public import Whitefoot.CallProof.HandBackRetention
 public import Whitefoot.CallProof.HandBackHomes
+public import Whitefoot.CallProof.ReturnBindings
+public import Whitefoot.CallProof.RowClimb
 public import Whitefoot.CallProof.MemberRedirect
 public import Whitefoot.LaunchViewsProof
 public import Whitefoot.ConcurrencyProof.MemberBeside
@@ -238,6 +240,37 @@ theorem separate {Q T K : Type} [DecidableEq T] {J : Judges Q}
   rw [(ov_covers_iff.mp covers).1]
   exact handBack_separate refs tp first et held
 
+/-- Each name handed back at this turn comes from the member that returns.
+The one input is the source end of the marked points this turn runs. -/
+theorem owners {T : Type} {ty : SourceTyping} {r : Realization T SourcePt}
+    {ms : Nat → Machine SourcePt} {p t : Nat} (inputs : CalleeRows.Inputs c ty)
+    (run : RunTo c env ms p) (lt : t < p)
+    (ends : ∀ s st fr name, RunningFrame c env (ms t) s st fr →
+      r.memberEnd fr.point = some name → c.code.memberEnd fr.point = some name) :
+    ReturnOwners c r env ms t :=
+  HandBackHomes.members inputs (run.before (Nat.le_of_lt lt))
+    fun _ _ _ _ _ _ _ _ _ _ _ h => HandBackHomes.identifyEnd ends h
+
+/-- The receiving root is held after the step, so the case left to
+separate evidence does not arise. -/
+theorem separation {Q T : Type} [DecidableEq T] {J : Judges Q}
+    {view : LaunchReading SourcePt Q T} {ty : SourceTyping}
+    {r : Realization T SourcePt} {ms : Nat → Machine SourcePt} {p t : Nat}
+    (inputs : CalleeRows.Inputs c ty)
+    (places : RowsNameTheirPlaces (P := SourcePt) c env)
+    (redirects : RedirectInputs c env J view)
+    (run : RunTo c env ms p) (lt : t < p) (free : ∀ i, i < t → ¬ Race (ms i).trace)
+    (ends : ∀ s st fr name, RunningFrame c env (ms t) s st fr →
+      r.memberEnd fr.point = some name → c.code.memberEnd fr.point = some name)
+    (classify : ∀ n s x a, MadeAt ms t n s x a → PassedHandBack c r env ms t n s x a →
+      ChangedSelection c env ms t s x a) :
+    ReturnSeparation c r env ms p t := by
+  intro n s x a j z st g A e _ _ made layer below passed _ _ lost
+  exact absurd (retainedAt inputs places redirects run lt free made layer.1 below passed ends
+    (classify n s x a made layer.1)) lost
+
+#print axioms owners
+#print axioms separation
 #print axioms separate
 #print axioms retainedAt
 #print axioms direct
