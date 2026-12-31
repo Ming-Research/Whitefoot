@@ -85,7 +85,8 @@ private theorem issuedHead {E : Env → Prop} {y s : StrandId} {a : ActId} {v : 
     have set : ∀ {Y : Strand SourcePt}, n.strands = Strands.setL
         (ReplaySteps.rowMachine i.before i.st.id i.store i.events).strands Y → Y.id = s → X = Y :=
       fun sh h => Option.some.inj (out.symm.trans (ReplaySteps.found before h sh))
-    have eq := set (Strands.ctlAtomicBegin_strands ok).2 (found_id i.look)
+    have id : i.st.id = s := found_id i.look
+    have eq := set (Strands.ctlAtomicBegin_strands ok).2 id
     have top := congrArg (fun z : Strand SourcePt => z.frames) eq
     exact top.trans i.ran.frames
 
