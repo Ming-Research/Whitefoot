@@ -247,7 +247,7 @@ theorem unique_outer {b after d : Machine SourcePt} {st : Strand SourcePt}
   obtain ⟨actor, _, _, _, post, there, issued, _⟩ := launch.passed
   rcases lead.compare launch.reached issued with before | laterPath
   · have le := CallProof.sites_rise before k.origin
-    rw [(LaunchViews.launch_recorded there issued).sites, launch.origin, if_pos rfl,
+    rw [(LaunchViews.launch_recorded there issued).sites, launch.origin, ite_eq_left rfl,
       launch.count, count] at le
     omega
   · cases laterPath with
@@ -257,7 +257,7 @@ theorem unique_outer {b after d : Machine SourcePt} {st : Strand SourcePt}
     | step _ u _ src first tail =>
       have le := CallProof.sites_rise tail k.origin
       rw [only src u first, (LaunchViews.launch_recorded site edge).sites, origin,
-        if_pos rfl, count, launch.count] at le
+        ite_eq_left rfl, count, launch.count] at le
       omega
 
 /-- The projection check can now run at one actual birth. The
@@ -465,6 +465,16 @@ theorem ChildStart.isolated (b : ChildStart c env before birth g i y z k initial
 
 end Child
 
+/-- Permission by a reader's own views is permission by the views of its code. -/
+theorem permitted_of_agree {Q : Type} {code : SiteCode} {views : SourcePt → SiteView Q} {J : Judges Q}
+    (same : c.code = code)
+    (agree : ∀ pt, (views pt).permits J = (code.launchView pt).permits code.judges)
+    (choice : PermittedLaunches c env J views (Machine.start c)) :
+    PermittedLaunches c env c.code.judges c.code.launchView (Machine.start c) := by
+  subst same
+  exact fun u st f members cells next reach site taken =>
+    (agree f.point).symm.trans (choice u st f members cells next reach site taken)
+
 /-- The control uses the source record and the selected entry of one
 reader. Agreement of permissions is required at every reachable taken
 site, including those away from the schedule being replayed. -/
@@ -482,17 +492,14 @@ theorem readerPrefix {R : Reader} {src : SourceProgram} {start : EntryStart}
     PermittedLaunches actual env actual.code.judges actual.code.launchView (Machine.start actual) ∧
     Reaches actual env (Machine.start actual) m ∧
     ExecutingRuns actual env y (fun _ => True) (Machine.start actual) (fun _ => none) m tab := by
-  let actual := R.started src start base.entry.2.formed
-  have startEq : R.startOf src start = Machine.start actual :=
+  intro actual
+  have same : (R.started src start base.entry.2.formed).code = R.code src := rfl
+  have startEq : R.startOf src start = Machine.start (R.started src start base.entry.2.formed) :=
     startWith_started (R.code src) start base.entry.2.formed
-  rw [startEq] at ran
-  refine ⟨accepted.records _ record, ?_, replay_sound (c := actual) (schedule := schedule)
-    (fun _ _ => trivial) ran⟩
-  intro u st f members cells next reach site taken
-  change ((R.code src).launchView f.point).permits (R.code src).judges = true
-  rw [← agree f.point]
-  exact permittedLaunches_started (R := R) (src := src) (start := start)
-    (received := base.entry.2.formed) base.choice u st f members cells next reach site taken
+  rw [startEq, ← same] at ran
+  exact ⟨accepted.records _ record,
+    permitted_of_agree same agree (permittedLaunches_started base.choice),
+    replay_sound (c := R.started src start base.entry.2.formed) (schedule := schedule) (fun _ _ => trivial) ran⟩
 
 /-- Apply the shared birth construction to the reader's replay from
 the selected entry. Retain permission at all reachable taken sites. -/
