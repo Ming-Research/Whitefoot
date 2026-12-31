@@ -143,7 +143,7 @@ structure Resumed (R : Reader) (src : SourceProgram) (p : SourcePt) (f : Frame S
 
 /-- Away from a counted loop's header, from the point after its iterations and
 from the edge out of a run, the row outside any member is the source's. -/
-private theorem plainRow_source {c : SiteCode} {pt : SourcePt} {act : ActId} (header : (pt.phase == 2) = false)
+theorem plainRow_source {c : SiteCode} {pt : SourcePt} {act : ActId} (header : (pt.phase == 2) = false)
     (after : (pt.phase == loopLaunchPhase) = false) (leave : (pt.phase == runLeavePhase) = false) :
     c.plainRow pt act = sourceRowOf c.base.params c.base.source posInfo pt act := by
   unfold SiteCode.plainRow
