@@ -141,14 +141,16 @@ async function exchange(directory) {
           say(`took ${one.name} of machine ${from}: ${modules.length} modules, ${one.size} bytes, in ${((Date.now() - start) / 1000).toFixed(1)} s`);
         };
         // The list may name an artifact before it can be fetched. The next look
-        // tries it again, and until then its machine has not ended.
+        // tries it again. Until then its machine has not ended and is not heard
+        // of, so one that never can be fetched does not hold a build for ever.
         const missing = new Set();
         await Promise.all(fresh.filter(({ kind }) => kind === 'piece').map((piece) => take(piece).catch((error) => {
           missing.add(piece.from);
           say(`${piece.one.name} is not here yet: ${error.message}`);
         })));
         for (const { one, kind, from } of fresh) {
-          if (kind !== 'piece' && !missing.has(from)) taken.add(one.name);
+          if (missing.has(from)) continue;
+          taken.add(one.name);
           if (heard.has(from)) heard.set(from, Date.now());
           if (kind !== 'end') fs.rmSync(at(`gone/${from}`), { force: true });
         }
