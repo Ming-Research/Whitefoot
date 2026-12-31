@@ -4162,7 +4162,7 @@ theorem leafValue_found {kw : ReadWidths} {c : Ctx Ty} {st : AState Ty} {b₁ b�
         cases m with
         | bare pages => exact ⟨pages, rfl⟩
         | move => cases formed
-      refine congrArg (·.bind countHeld) ?_
+      refine congrArg (Option.bind · countHeld) ?_
       have selected : ∀ (k : Nat) (f : Held → Option Nat),
           (if k < (leafAccesses kw c st (.use p .bare)).length then (foundAt b₁ accs₁ (n + k)).bind f else none) =
             if k < (leafAccesses kw c st (.use p .bare)).length then (foundAt b₂ accs₂ (n + k)).bind f else none := by

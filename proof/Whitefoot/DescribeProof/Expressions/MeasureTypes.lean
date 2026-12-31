@@ -160,12 +160,12 @@ theorem base_selects (given : OperandPremises env start received m prior s f K f
     rcases selects.one with one | run
     · exact (one rty refers).ends some_ ends as_ leads
     · -- The measure of an element of a run: a run has no measure read by a path of its own.
-      obtain ⟨_, ts, ty', node, some_, each⟩ := run
+      obtain ⟨_, ts, ty', node, long, each⟩ := run
       simp only [PlaceAt.measuring, root, through, Option.map_some, Option.some.injEq] at measuring
       subst measuring
       simp only [Act.formedIn, Bool.and_eq_true] at formed
       obtain ⟨_, reads_⟩ := Option.isSome_iff_exists.1 formed.1.2
-      have starts := run_offset (wellFormed_iff.1 wf) node some_ each reads_
+      have starts := run_offset (wellFormed_iff.1 wf) node long each reads_
       cases path : at_.path with
       | nil =>
         rw [path] at starts
