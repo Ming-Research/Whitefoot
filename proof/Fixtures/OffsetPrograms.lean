@@ -189,6 +189,23 @@ row compares nothing. A place known to be the taken slot's is OWN-17's. -/
   ("the range itself, bound before", "let part = &v[0_u64..2_u64]; set v[0_u64] = over(old: move v[0_u64], seen: part);", [], []),
   ("the range itself, formed in the argument", "set v[0_u64] = over(old: move v[0_u64], seen: &v[0_u64..2_u64]);", [], [])])
 
+/- [EFF-5.2] A range that outlives the take still reaches the taken slot.
+Chapter 7 leaves an unproved slot of a value argument to the comparison of
+the arguments, which must then refuse it. After the update the slot holds a
+value again and the range was never ended [REF-2, OP-12]. -/
+private def valueThroughRange (text : String) : Option (List (List String × Bool)) := do
+  let inp ← inputsFrom (headText ++ decls ++ body ("let p = &v[0_u64..2_u64]; " ++ text) ++ mainText)
+  let r ← (readBodies inp).toOption
+  return [false, true].map fun distinct =>
+    let pr := fun k (_ : Nat) => answer ((((r.parts[k]?).bind (·.2)).map (·.captures)).getD []) distinct
+    (((checkOwnership inp.tc pr r.prog).map (·.rule)).eraseDups, programArgsApart inp.tc pr r.prog)
+
+#eval expectEq "a value read through a range that outlives the take"
+  (["set p^[i] = keep(old: move p^[i], seen: p^[j].pos);",
+    "set p^[i] = keep(old: move p^[i], seen: codes[p^[j].pos]);",
+    "set v[i] = keep(old: move v[i], seen: 0_u64); let n = p^[j].pos;"].map valueThroughRange)
+  [some [([], false), ([], true)], some [([], false), ([], true)], some [([], true), ([], true)]]
+
 /- [OWN-17] Two equal literals select one slot, so the value read is in the
 taken target whatever the argument's mode. The compiler agrees:
 `CapturedIndex::provably_same` in `compiler/src/semantic/places.rs` decides
