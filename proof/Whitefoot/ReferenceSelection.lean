@@ -48,13 +48,13 @@ theorem Hop.eval (h : Hop v x s y ds) (reads : Readable st ds) :
     selStep siteCells v st x s = some y := by
   cases h with
   | field | payload => rfl
-  | index p t i _ =>
+  | index p t i known =>
     obtain ⟨⟨n, head, cap⟩, d⟩ := reads p (by simp)
-    simp only [selStep, d, Option.bind_some]
+    simp only [selStep, d, Option.bind_some, direct_of_range known]
     rfl
-  | range p t l u _ =>
+  | range p t l u known =>
     obtain ⟨⟨n, head, cap⟩, d⟩ := reads p (by simp)
-    simp only [selStep, d, Option.map_some]
+    simp only [selStep, d, Option.map_some, direct_of_range known]
     rfl
   | element _ _ _ _ _ _ atIndex => simp [selStep, atIndex]
   | slice _ _ _ _ _ _ run => simp [selStep, run]
@@ -125,8 +125,10 @@ theorem coverTargets {L : Ledger} {q : ResolvedPlace} {t : CurrentTarget} (cover
     (saved : headerTarget L st act (targetName t.loop t.holder) = some x)
     (walk : Walk v x t.steps y ds) (reads : Readable st ds) :
     formedTargets L st act q = some y.places := by
-  simp only [formedTargets, numbers, Option.bind_some, SitePlace.loc, cover, Loc.select,
-    saved, walk.eval reads, Option.map_some]
+  have outside : ({ toTargetPlace := q.toTargetPlace } : SitePlace).localHeader t.loop = false := by
+    simp [SitePlace.localHeader]
+  simp only [formedTargets, numbers, Option.bind_some, SitePlace.loc, cover, outside, Bool.false_eq_true,
+    ↓reduceIte, Loc.select, saved, walk.eval reads, Option.map_some]
 
 
 /-! ## Changing the holder's names -/

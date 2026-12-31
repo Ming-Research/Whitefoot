@@ -165,7 +165,7 @@ theorem Change.backed {before : Request → Prop} {d : Request} (edge : Change s
   cases edge with
   | argument input => exact input.backed
   | opened holder home r o ks opening read =>
-    exact ⟨_, .one ⟨.state o, []⟩, _, read, rfl, .state r o opening, .nil _⟩
+    exact ⟨_, .one ⟨.state o, []⟩, .one ⟨.state o, []⟩, read, rfl, .state r o opening, .nil _⟩
   | transfer old holder home used read keep =>
     obtain ⟨h, x, y, binding, held, root, walk⟩ := prior old used
     exact ⟨h, x, y, read.trans binding, held, root.keep keep, walk⟩

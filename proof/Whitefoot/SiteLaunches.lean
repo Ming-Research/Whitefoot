@@ -391,7 +391,8 @@ theorem siteCells_lawful : LawfulCells siteCells := by
   · exact (slotOf_lt (some h) c i hi).2
   · exact hi
 
-private theorem direct_of_range {t : String} (h : (siteRangeKind t).isSome = true) :
+/-- A range is formed only over storage read at its logical offsets. -/
+theorem direct_of_range {t : String} (h : (siteRangeKind t).isSome = true) :
     siteCells.subscript t = directSubscript := by
   have ne : (t == "Ring") = false := by
     by_cases e : t = "Ring"

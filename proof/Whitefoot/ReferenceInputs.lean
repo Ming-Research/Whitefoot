@@ -227,7 +227,9 @@ theorem LocalInputs.ofListing (local_ : LocalInputs c env watch)
 /-- The listing that #2238 proves of a source its checks accept. -/
 theorem LocalInputs.ofListings (local_ : LocalInputs c env watch)
     (listed : ReferenceRoots.Listings c.code) : SiteReferencesFormed c env :=
-  local_.formed fun history _ launch _ site _ mem => listed.launch history launch site mem
+  local_.formed (by
+    intro m L history f launch s site x mem
+    exact listed.launch history launch site mem)
 
 #print axioms LocalInputs.ofListing
 #print axioms LocalInputs.ofListings
