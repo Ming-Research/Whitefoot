@@ -222,12 +222,12 @@ theorem interval (hr : "r" ∈ ns) (t : IntTy) (lo hi : Int) : Shaped (Plain ns)
 theorem hull (hr : "r" ∈ ns) (t : IntTy) (h : Option Itv) : Shaped (Plain ns) (hullFacts t h) := by
   cases h with
   | none => exact .nil
-  | some i => exact interval hr ..
+  | some i => exact interval hr _ _ _
 
 theorem clamped (hr : "r" ∈ ns) (t : IntTy) (h : Option Itv) : Shaped (Plain ns) (clampFacts t h) := by
   cases h with
   | none => exact .nil
-  | some i => exact interval hr ..
+  | some i => exact interval hr _ _ _
 
 theorem conditional (c : Bool) {fs : List ResultFact} (h : Shaped (Plain ns) fs) :
     Shaped (Plain ns) (fs.map (ResultFact.whenC c)) :=
@@ -242,7 +242,7 @@ theorem value (hr : "r" ∈ ns) (v : Owned) : Shaped (Plain ns) (valueFacts v) :
   split
   · split
     · split
-      · exact interval hr ..
+      · exact interval hr _ _ _
       · exact .nil
     · exact .nil
   · exact .nil
@@ -306,7 +306,7 @@ theorem div_cell (c : FactCtx) : Shaped (Body two) (divFacts c) := by
   have a : Operand two (tOpd 0) := first (List.mem_cons_of_mem _ List.mem_cons_self)
   have b : Operand two (tOpd 1) := second
   unfold divFacts
-  refine .cons (.simple ?_) (.at_int fun t => .append (plain (hull List.mem_cons_self ..)) ?_)
+  refine .cons (.simple ?_) (.at_int fun t => .append (plain (hull List.mem_cons_self _ _)) ?_)
   · table_cell
   · split
     · exact .nil
@@ -322,7 +322,7 @@ theorem rem_cell (c : FactCtx) : Shaped (Body two) (remFacts c) := by
   have b : Operand two (tOpd 1) := second
   have q : Operand two (.row "/" [] (.cons (tOpd 0) (.cons (tOpd 1) .nil))) := .row (.inr (.inl rfl)) a b
   unfold remFacts
-  refine .append (plain ?_) (.at_int fun t => .append (plain (interval List.mem_cons_self ..)) ?_)
+  refine .append (plain ?_) (.at_int fun t => .append (plain (interval List.mem_cons_self _ _ _)) ?_)
   · table_cell
   · split
     · refine .cons (.simple (.whenC _ (.plain (.compare _ r (.sub a (.mul (.literal ..) q)))))) ?_
@@ -353,7 +353,7 @@ theorem shr_cell (c : FactCtx) : Shaped (Body two) (shrFacts c) := by
       (.cons (.row "ishl" [] (.cons (tOne t) (.cons (tOpd 1) .nil))) .nil))) :=
     .row (.inr (.inl rfl)) a (p t)
   unfold shrFacts
-  refine .cons (.simple ?_) (.at_int fun t => .append (plain (hull List.mem_cons_self ..)) ?_)
+  refine .cons (.simple ?_) (.at_int fun t => .append (plain (hull List.mem_cons_self _ _)) ?_)
   · table_cell
   · split
     · exact .nil
@@ -383,49 +383,61 @@ its payload. Its site form names the type of the occurrence. -/
 def UnaryDomain (op : Op) (f : ResultFact) : Prop :=
   (op = .inegChecked ∨ op = .iabsChecked) ∧ f = .onOk (.plain (exactAtom op.exactOf))
 
-private theorem pair {res : Ty → Ty} {inv : Inventory} {ctx : List Bound} {op : Op}
-    {targs tys : List Ty} {rt : Ty} (h : admitsInt2 res inv ctx op targs tys = some rt) :
+private theorem pair {row : ScalarRow} {res : Ty → Ty} {inv : Inventory} {ctx : List Bound} {op : Op}
+    {targs tys : List Ty} {rt : Ty} (h : row.admits inv ctx op targs tys = some rt)
+    (eq : row.admits = admitsInt2 res) :
     names tys.length = two := by
+  rw [eq] at h
   unfold admitsInt2 at h
   split at h
   · rfl
   · cases h
 
-private theorem shifted {res : Ty → Ty} {inv : Inventory} {ctx : List Bound} {op : Op}
-    {targs tys : List Ty} {rt : Ty} (h : admitsShift res inv ctx op targs tys = some rt) :
+private theorem shifted {row : ScalarRow} {res : Ty → Ty} {inv : Inventory} {ctx : List Bound} {op : Op}
+    {targs tys : List Ty} {rt : Ty} (h : row.admits inv ctx op targs tys = some rt)
+    (eq : row.admits = admitsShift res) :
     names tys.length = two := by
+  rw [eq] at h
   unfold admitsShift at h
   split at h
   · rfl
   · cases h
 
-private theorem integer {res : Ty → Ty} {inv : Inventory} {ctx : List Bound} {op : Op}
-    {targs tys : List Ty} {rt : Ty} (h : admitsInt1 res inv ctx op targs tys = some rt) :
+private theorem integer {row : ScalarRow} {res : Ty → Ty} {inv : Inventory} {ctx : List Bound} {op : Op}
+    {targs tys : List Ty} {rt : Ty} (h : row.admits inv ctx op targs tys = some rt)
+    (eq : row.admits = admitsInt1 res) :
     names tys.length = one := by
+  rw [eq] at h
   unfold admitsInt1 at h
   split at h
   · rfl
   · cases h
 
-private theorem signed {res : Ty → Ty} {inv : Inventory} {ctx : List Bound} {op : Op}
-    {targs tys : List Ty} {rt : Ty} (h : admitsSigned1 res inv ctx op targs tys = some rt) :
+private theorem signed {row : ScalarRow} {res : Ty → Ty} {inv : Inventory} {ctx : List Bound} {op : Op}
+    {targs tys : List Ty} {rt : Ty} (h : row.admits inv ctx op targs tys = some rt)
+    (eq : row.admits = admitsSigned1 res) :
     names tys.length = one := by
+  rw [eq] at h
   unfold admitsSigned1 at h
   split at h
   · rfl
   · cases h
 
-private theorem converted {sel : List Bound → Op → List Ty → Bool} {inv : Inventory} {ctx : List Bound}
-    {op : Op} {targs tys : List Ty} {rt : Ty} (h : admitsConv sel inv ctx op targs tys = some rt) :
+private theorem converted {row : ScalarRow} {sel : List Bound → Op → List Ty → Bool}
+    {inv : Inventory} {ctx : List Bound} {op : Op} {targs tys : List Ty} {rt : Ty} (h : row.admits inv ctx op targs tys = some rt)
+    (eq : row.admits = admitsConv sel) :
     names tys.length = one := by
+  rw [eq] at h
   unfold admitsConv at h
   split at h
   · rfl
   · cases h
 
-private theorem any_converted {ok : NumTy → NumTy → Bool} {res : Ty → Ty} {inv : Inventory}
-    {ctx : List Bound} {op : Op} {targs tys : List Ty} {rt : Ty}
-    (h : admitsAnyConv ok res inv ctx op targs tys = some rt) : names tys.length = one := by
+private theorem any_converted {row : ScalarRow} {ok : NumTy → NumTy → Bool} {res : Ty → Ty}
+    {inv : Inventory} {ctx : List Bound} {op : Op} {targs tys : List Ty} {rt : Ty}
+    (h : row.admits inv ctx op targs tys = some rt)
+    (eq : row.admits = admitsAnyConv ok res) : names tys.length = one := by
+  rw [eq] at h
   unfold admitsAnyConv at h
   split at h
   · rfl
@@ -501,15 +513,15 @@ private theorem exact_cells : ∀ row ∈ exactRows, Cell row := by
   have body : ∀ {fs}, Shaped (Plain two) fs → Shaped (Body two) fs := fun h => h.mono fun _ => .simple
   simp only [exactRows, List.mem_cons, List.not_mem_nil, or_false] at mem
   rcases mem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact fun _ c _ _ h => of_plain (pair h) (add_cell c)
-  · exact fun _ c _ _ h => of_plain (pair h) (sub_cell c)
-  · exact fun _ c _ _ h => of_plain (pair h) (mul_cell c)
-  · exact fun _ c _ _ h => of_body (pair h) (div_cell c)
-  · exact fun _ c _ _ h => of_body (pair h) (rem_cell c)
-  · exact fun _ c _ _ h => of_plain (signed h) (ineg_cell c)
-  · exact fun _ c _ _ h => of_plain (signed h) (iabs_cell c)
-  · exact fun _ c _ _ h => of_plain (shifted h) (shl_cell c)
-  · exact fun _ c _ _ h => of_body (shifted h) (shr_cell c)
+  · exact fun _ c _ _ h => of_plain (pair h rfl) (add_cell c)
+  · exact fun _ c _ _ h => of_plain (pair h rfl) (sub_cell c)
+  · exact fun _ c _ _ h => of_plain (pair h rfl) (mul_cell c)
+  · exact fun _ c _ _ h => of_body (pair h rfl) (div_cell c)
+  · exact fun _ c _ _ h => of_body (pair h rfl) (rem_cell c)
+  · exact fun _ c _ _ h => of_plain (signed h rfl) (ineg_cell c)
+  · exact fun _ c _ _ h => of_plain (signed h rfl) (iabs_cell c)
+  · exact fun _ c _ _ h => of_plain (shifted h rfl) (shl_cell c)
+  · exact fun _ c _ _ h => of_body (shifted h rfl) (shr_cell c)
   · exact empty fun _ _ => rfl
   · exact empty fun _ _ => rfl
   · exact empty fun _ _ => rfl
@@ -517,17 +529,17 @@ private theorem exact_cells : ∀ row ∈ exactRows, Cell row := by
     have : op = .addChecked ∨ op = .subChecked ∨ op = .mulChecked := by
       simpa [rowChecked3] using known
     rcases this with rfl | rfl | rfl
-    · exact of_checked (pair h) (atom (.inl rfl)) (body (add_cell c))
-    · exact of_checked (pair h) (atom (.inr (.inl rfl))) (body (sub_cell c))
-    · exact of_checked (pair h) (atom (.inr (.inr (.inl rfl)))) (body (mul_cell c))
+    · exact of_checked (pair h rfl) (atom (.inl rfl)) (body (add_cell c))
+    · exact of_checked (pair h rfl) (atom (.inr (.inl rfl))) (body (sub_cell c))
+    · exact of_checked (pair h rfl) (atom (.inr (.inr (.inl rfl)))) (body (mul_cell c))
   · intro op c _ known h
     have : op = .divChecked ∨ op = .remChecked := by simpa [rowCheckedDiv] using known
     rcases this with rfl | rfl
-    · exact of_checked (pair h) (atom (.inr (.inr (.inr (.inl rfl))))) (div_cell c)
-    · exact of_checked (pair h) (atom (.inr (.inr (.inr (.inr rfl))))) (rem_cell c)
+    · exact of_checked (pair h rfl) (atom (.inr (.inr (.inr (.inl rfl))))) (div_cell c)
+    · exact of_checked (pair h rfl) (atom (.inr (.inr (.inr (.inr rfl))))) (rem_cell c)
   · intro op c _ known h
     have : op = .inegChecked ∨ op = .iabsChecked := by simpa [rowChecked1] using known
-    refine checked_unary (signed h) this ?_
+    refine checked_unary (signed h rfl) this ?_
     rcases this with rfl | rfl
     · exact ineg_cell c
     · exact iabs_cell c
@@ -537,65 +549,65 @@ private theorem other_cells : ∀ row ∈ intOtherRows, Cell row := by
   simp only [intOtherRows, List.mem_cons, List.not_mem_nil, or_false] at mem
   rcases mem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
     rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · refine fun _ c _ _ h => of_plain (pair h) ?_
+  · refine fun _ c _ _ h => of_plain (pair h rfl) ?_
     change Shaped _ (addWrapFacts c)
     unfold addWrapFacts
     table_cell
-  · refine fun _ c _ _ h => of_plain (pair h) ?_
+  · refine fun _ c _ _ h => of_plain (pair h rfl) ?_
     change Shaped _ (subWrapFacts c)
     unfold subWrapFacts
     table_cell
-  · refine fun _ c _ _ h => of_plain (pair h) ?_
+  · refine fun _ c _ _ h => of_plain (pair h rfl) ?_
     dsimp only [rowMulWrap, int2Total]
     table_cell
-  · refine fun _ c _ _ h => of_plain (signed h) ?_
+  · refine fun _ c _ _ h => of_plain (signed h rfl) ?_
     dsimp only [rowInegWrap, signed1Total]
     table_cell
-  · refine fun _ c _ _ h => of_plain (signed h) ?_
+  · refine fun _ c _ _ h => of_plain (signed h rfl) ?_
     dsimp only [rowIabsWrap, signed1Total]
     table_cell
-  · exact fun _ c _ _ h => of_plain (shifted h) (shl_cell c)
-  · refine fun _ c _ _ h => of_plain (shifted h) ?_
+  · exact fun _ c _ _ h => of_plain (shifted h rfl) (shl_cell c)
+  · refine fun _ c _ _ h => of_plain (shifted h rfl) ?_
     dsimp only [rowIshrWrap, shiftTotal]
     table_cell
-  · refine fun _ c _ _ h => of_plain (pair h) ?_
+  · refine fun _ c _ _ h => of_plain (pair h rfl) ?_
     dsimp only [rowAddSat, int2Total]
     table_cell
-  · refine fun _ c _ _ h => of_plain (pair h) ?_
+  · refine fun _ c _ _ h => of_plain (pair h rfl) ?_
     dsimp only [rowSubSat, int2Total]
     table_cell
-  · refine fun _ c _ _ h => of_plain (pair h) ?_
+  · refine fun _ c _ _ h => of_plain (pair h rfl) ?_
     dsimp only [rowMulSat, int2Total]
     table_cell
-  · refine fun _ c _ _ h => of_plain (pair h) ?_
+  · refine fun _ c _ _ h => of_plain (pair h rfl) ?_
     dsimp only [rowImin, int2Total]
     table_cell
-  · refine fun _ c _ _ h => of_plain (pair h) ?_
+  · refine fun _ c _ _ h => of_plain (pair h rfl) ?_
     dsimp only [rowImax, int2Total]
     table_cell
-  · refine fun _ c _ _ h => of_plain (pair h) ?_
+  · refine fun _ c _ _ h => of_plain (pair h rfl) ?_
     dsimp only [rowImulhi, int2Total]
     table_cell
-  · refine fun _ c _ _ h => of_plain (pair h) ?_
+  · refine fun _ c _ _ h => of_plain (pair h rfl) ?_
     dsimp only [rowIand, int2Total]
     table_cell
-  · refine fun _ c _ _ h => of_plain (pair h) ?_
+  · refine fun _ c _ _ h => of_plain (pair h rfl) ?_
     dsimp only [rowIor, int2Total]
     table_cell
-  · refine fun _ c _ _ h => of_plain (pair h) ?_
+  · refine fun _ c _ _ h => of_plain (pair h rfl) ?_
     dsimp only [rowIxor, int2Total]
     table_cell
-  · refine fun _ c _ _ h => of_plain (integer h) ?_
+  · refine fun _ c _ _ h => of_plain (integer h rfl) ?_
     dsimp only [rowInot, int1Total]
     table_cell
   · exact empty fun _ _ => rfl
-  · refine fun _ c _ _ h => of_plain (integer h) ?_
+  · refine fun _ c _ _ h => of_plain (integer h rfl) ?_
     dsimp only [rowIpopcount, int1Total]
     table_cell
-  · refine fun _ c _ _ h => of_plain (integer h) ?_
+  · refine fun _ c _ _ h => of_plain (integer h rfl) ?_
     dsimp only [rowIclz, int1Total]
     table_cell
-  · refine fun _ c _ _ h => of_plain (integer h) ?_
+  · refine fun _ c _ _ h => of_plain (integer h rfl) ?_
     dsimp only [rowIctz, int1Total]
     table_cell
   · exact empty fun _ _ => rfl
@@ -616,18 +628,18 @@ private theorem reinterpret_row : Cell rowReinterpretInt := by
 
 private theorem same_row : Cell rowCvtSame := by
   intro op c _ _ h
-  refine of_plain (converted h) ?_
+  refine of_plain (converted h rfl) ?_
   dsimp only [rowCvtSame, cvtRow]
   split
   · exact same_cell
   · exact .nil
 
 private theorem narrow_row : Cell rowCvtIntInt :=
-  fun _ _ _ _ h => of_plain (converted h) same_cell
+  fun _ _ _ _ h => of_plain (converted h rfl) same_cell
 
 private theorem checked_row : Cell rowCvtChecked := by
   intro op c _ _ h f mem
-  rw [any_converted h]
+  rw [any_converted h rfl]
   dsimp only [rowCvtChecked] at mem
   split at mem
   · obtain rfl := List.mem_singleton.mp mem
@@ -682,13 +694,13 @@ theorem Operand.reading {t : Term} (h : Operand ns t) (reads : Reads fr lay env 
   | named mem => exact reads _ mem
   | @add a b _ _ left right =>
     change OperandAt fr lay env (.add (a.substMany m) (b.substMany m)) (.add a b)
-    exact ⟨by simp only [typeOf, left.type], by simp only [evalVal, left.value, right.value]⟩
+    exact ⟨by simp only [typeOf, left.type]; rfl, by simp only [evalVal, left.value, right.value]⟩
   | @sub a b _ _ left right =>
     change OperandAt fr lay env (.sub (a.substMany m) (b.substMany m)) (.sub a b)
-    exact ⟨by simp only [typeOf, left.type], by simp only [evalVal, left.value, right.value]⟩
+    exact ⟨by simp only [typeOf, left.type]; rfl, by simp only [evalVal, left.value, right.value]⟩
   | @mul a b _ _ left right =>
     change OperandAt fr lay env (.mul (a.substMany m) (b.substMany m)) (.mul a b)
-    exact ⟨by simp only [typeOf, left.type], by simp only [evalVal, left.value, right.value]⟩
+    exact ⟨by simp only [typeOf, left.type]; rfl, by simp only [evalVal, left.value, right.value]⟩
   | row known _ _ left right => exact binary_operand known left right
 
 theorem Relation.same {r : Rel} (h : Relation ns r) (reads : Reads fr lay env ns m) :
@@ -761,8 +773,10 @@ private theorem plain_clauses {p : Rel} (h : Relation ns p) (guards : List Rel) 
     resultClauses occ v args guards ok (.plain p) =
       if (guards.map (·.substMany (binding v args ok))).isEmpty then
         (resultParts (p.substMany (binding v args ok))).map fun q => (Stated.rel q, routed v ok)
-      else [(.range { name := "", binders := [], guards := guards.map (·.substMany (binding v args ok)),
-        concl := resultParts (p.substMany (binding v args ok)) }, routed v ok)] := by
+      else
+        let gs := guards.map (·.substMany (binding v args ok))
+        let ps := resultParts (p.substMany (binding v args ok))
+        [(.range { name := "", binders := [], guards := gs, concl := ps }, routed v ok)] := by
   cases h <;> cases ok <;> rfl
 
 /-- The guards of the table become the guards of one clause. -/

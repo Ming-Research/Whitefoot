@@ -76,6 +76,18 @@ def instantiate (v : String) (args : List Term) (ok : Bool) (make : Nat → Resu
   let subst := ("r", r) :: args.zipIdx.map fun (t, i) => (opdName i, t)
   fun j => (make j).substMany subst
 
+/-- A clause made of one relation binds no name. -/
+private theorem unbound (gs ps : List Rel) (way : Option (String × String)) {c : RangeClause}
+    {route : Option (String × String)} (bound : c.binders ≠ [])
+    (hit : (Stated.range c, route) ∈
+      if gs.isEmpty then ps.map fun q => (Stated.rel q, way)
+      else [(.range { name := "", binders := [], guards := gs, concl := ps }, way)]) : False := by
+  split at hit
+  · obtain ⟨_, _, eq⟩ := List.mem_map.mp hit
+    cases eq
+  · cases List.mem_singleton.mp hit
+    exact bound rfl
+
 theorem result_origin (occ : Occurrence) (v : String) (args : List Term) (guards : List Rel)
     (ok : Bool) (fact : ResultFact) {c : RangeClause} {route : Option (String × String)}
     (hit : (Stated.range c, route) ∈ resultClauses occ v args guards ok fact)
@@ -104,12 +116,7 @@ theorem result_origin (occ : Occurrence) (v : String) (args : List Term) (guards
     cases eq
     exact ⟨make, ok, .leaf make ok, Option.mem_toList.mp mem, rfl⟩
   | plain r =>
-    simp only [resultClauses, ResultFact.substMany] at hit
-    split at hit
-    · obtain ⟨_, _, eq⟩ := List.mem_map.mp hit
-      cases eq
-    · cases List.mem_singleton.mp hit
-      exact False.elim (bound rfl)
+    exact (unbound _ _ _ bound hit).elim
 
 private theorem generated_bounds {make : Nat → ResultFact} {c : RangeClause}
     (picked : quotientClause make = some c) :
@@ -217,7 +224,7 @@ theorem row_origin {src : Source} (st : SiteState src) (name r : String) (args :
     let enriched := allIntervals st args occ
     let given := (row.stepFacts enriched.op enriched.ctx).flatMap
       (resultClauses enriched (next.canon name) (args.map st.termOf) [] false)
-    ∃ i, given[i]? = some (.range c, f.route) ∧ f.id = s!"{name}:result{i}" ∧
+    ∃ i, given[i]? = some (Stated.range c, f.route) ∧ f.id = s!"{name}:result{i}" ∧
       f.cond = [] ∧ f.source = .row := by
   intro next enriched given
   let v := next.canon name
@@ -289,6 +296,7 @@ theorem before_applyRow (st : State σ) (name r : String) (args : List String) (
     {c : RangeClause} (source : f.source = .row) (shape : f.stated = .range c)
     (hit : f ∈ (st.applyRow name r args ty).facts) : f ∈ st.facts := by
   unfold State.applyRow at hit
+  dsimp only at hit
   split at hit
   · rwa [StateProof.alias_facts] at hit
   · exact before_value st name (.row r (args.map st.canon)) ty source
@@ -561,8 +569,8 @@ private theorem selections (s : State σ) (m : ReadMap) (x ref : String) (t : Re
           obtain ⟨ev, en⟩ := pair
           exact leg _ _ _ _ _ _ true activation ev en
       generalize e2 : entryLeg r1.1 r1.2.1 x ref t target entry activation = r2 at initial
-      have len : RowsFrom r2.1 (capturedLength r2.1 ref t r1.2.2 r2.2.2).1 := by
-        unfold capturedLength
+      have len : RowsFrom r2.1 (StateProof.Extend.capturedLength r2.1 ref t r1.2.2 r2.2.2).1 := by
+        unfold StateProof.Extend.capturedLength
         split
         · exact refl _
         · intro g mem row
@@ -571,7 +579,7 @@ private theorem selections (s : State σ) (m : ReadMap) (x ref : String) (t : Re
           rcases Growing.addTypeFacts_mem _ _ _ _ mem with old | typed
           · rwa [lengthNode_facts] at old
           · cases row.symm.trans typed.2.1
-      generalize e3 : capturedLength r2.1 ref t r1.2.2 r2.2.2 = r3 at len
+      generalize e3 : StateProof.Extend.capturedLength r2.1 ref t r1.2.2 r2.2.2 = r3 at len
       rw [(StateProof.Extend.mapSelections_eq hv hr e1 e2 e3 rfl rfl rfl).1]
       refine ((now.trans initial).trans len).trans (same ?_)
       rw [guardRead_facts, guardRead_facts, guardRead_facts]
@@ -833,6 +841,17 @@ theorem published_entry {src : Source} (derive : SiteState src → Obligation �
 #print axioms RowsFrom.valuesFor
 #print axioms published_entry
 
+/-- The recognizer returns the clause's own bound name. -/
+private theorem family_name {c : RangeClause} {x : String} {q : Term} {b : Binder}
+    (selected : rowFamily f = some (c, x, q)) (bounds : c.binders = [b]) : x = b.var := by
+  obtain ⟨source, shape⟩ := recognized selected
+  unfold rowFamily at selected
+  rw [source, shape] at selected
+  dsimp only at selected
+  split at selected
+  · simp_all
+  · cases selected
+
 /-- A recognized family absent before this action comes from the selected
 row. Its route is structural and does not establish that the payload exists. -/
 theorem new_family {src : Source} (st : SiteState src) (name r : String) (args : List String)
@@ -850,11 +869,8 @@ theorem new_family {src : Source} (st : SiteState src) (name r : String) (args :
   obtain ⟨bounds, cond, _, route⟩ :=
     row_bounds st name r args ty occ row result read chosen f c shape bound hit ordinary own
   refine ⟨?_, cond, route⟩
-  simp only [rowFamily, source, shape, bounds] at selected
-  split at selected
-  · cases selected
-    exact bounds
-  · cases selected
+  rw [family_name selected bounds]
+  exact bounds
 
 #print axioms new_family
 
@@ -874,7 +890,7 @@ def EarlierRow (pre : List SPt) (point : SPt) (fact : Fact) : Prop :=
 The prefix is evaluated on this edge's input, including any earlier actions. -/
 private theorem action_origin (s : SiteState src) (acts : List (Act (siteStateSetting src)))
     (absent : f ∉ s.facts) (present : f ∈ (siteActs s acts).facts) :
-    ∃ (before : List (Act (siteStateSetting src))) act after, acts = before ++ act :: after ∧
+    ∃ before act after, acts = before ++ act :: after ∧
       f ∉ (siteActs s before).facts ∧ f ∈ (siteAct (siteActs s before) act).facts := by
   induction acts generalizing s with
   | nil => exact False.elim (absent present)
@@ -895,7 +911,7 @@ theorem edge_origin {pre : List SPt} {point pred : SPt} {acts : List (Act (siteS
       (SymCode.into code point) = some raw)
     (mem : f ∈ raw.facts) (row : f.source = .row) (fresh : ¬ EarlierRow code derive pre point f) :
     ∃ s, (SoloTable.prefixTable code derive pre).lookup pred = some s ∧
-      ∃ (before : List (Act (siteStateSetting src))) act after, acts = before ++ act :: after ∧
+      ∃ before act after, acts = before ++ act :: after ∧
         f ∉ (siteActs s before).facts ∧ f ∈ (siteAct (siteActs s before) act).facts := by
   have dep : pred ∈ (SymCode.into code point).deps := by
     rcases edge with eq | ⟨inv, site, eq⟩ <;> rw [eq] <;> exact List.mem_cons_self
@@ -934,7 +950,7 @@ theorem join_edge_origin {pre : List SPt} {point fork : SPt} {j : String}
       (SoloTable.prefixTable code derive pre).lookup p = some s ∧
       g ∈ (siteActs s acts).facts ∧
       (f = g ∨ f = { g with cond := { join := j, input := i } :: g.cond }) ∧
-      ∃ (before : List (Act (siteStateSetting src))) act after, acts = before ++ act :: after ∧
+      ∃ before act after, acts = before ++ act :: after ∧
         g ∉ (siteActs s before).facts ∧ g ∈ (siteAct (siteActs s before) act).facts := by
   let lookup := fun d => (SoloTable.prefixTable code derive pre).lookup d
   let run := fun (e : SPt × List (Act (siteStateSetting src))) =>
