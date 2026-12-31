@@ -62,17 +62,21 @@ theorem site_node (pt : SourcePt) : real.site pt = (nodeOf.node pt).map named :=
   rfl
 
 /-- Both views describe one execution of the case. -/
-theorem runsAgree : RunsAgree views nodeOf.node real fun _ _ => firstCaseValues := by
-  refine ⟨fun pt fn j at_ => ?_, fun pt name i at_ => ?_, fun _ _ => rfl⟩
+theorem runsAgree : RunsAgree views nodeOf real fun _ _ => firstCaseValues := by
+  refine ⟨fun pt fn j at_ => ?_, fun pt name i at_ => ?_, fun _ _ => rfl, ?_, ?_⟩
   · exact (site_node pt).trans (congrArg (Option.map named) at_)
   · obtain ⟨x, node, _⟩ := Option.map_eq_some_iff.mp ((site_node pt).symm.trans at_)
     exact ⟨x.1, x.2, node⟩
+  · intro _ _ h
+    cases h
+  · intro _ _ h
+    cases h
 
 /-- A layout that gives a member's call no node is not of the same execution. -/
-theorem unplaced : ¬ RunsAgree views nodeOf.node { real with site := fun pt => if isMember pt 0 then none else real.site pt }
+theorem unplaced : ¬ RunsAgree views nodeOf { real with site := fun pt => if isMember pt 0 then none else real.site pt }
     fun _ _ => firstCaseValues := by
   intro agree
-  have placed := agree.1 (member [2] 0) 0 3 (by decide +kernel)
+  have placed := agree.site (member [2] 0) 0 3 (by decide +kernel)
   revert placed
   decide +kernel
 

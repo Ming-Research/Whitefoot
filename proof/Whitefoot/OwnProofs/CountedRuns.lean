@@ -3,7 +3,8 @@ module
 public import Whitefoot.ConcurrencyProof.MemberRestrict
 public import Whitefoot.ConcurrencyProof.HeldLive
 public import Whitefoot.ConcurrencyProof.StrandSteps
-public import Whitefoot.OwnProofs.Arrivals
+public import Whitefoot.OwnProofs.OpenStateRow
+public import Whitefoot.OwnProofs.SharedStateTrail
 public import Whitefoot.OwnProofs.ReturnStep
 public import Whitefoot.OwnProofs.SharesReached
 public import Whitefoot.OwnProofs.WaitingAbove
@@ -23,7 +24,7 @@ bindings of one frame that name one object are declared alike
 (`HandleTypes.names_alike`),
 the word of each cell with a handle in the store is there
 (`HandleTypes.words_there`), and the states of the objects fit their types where
-a guard or a row reads them, which is a premise (`StateContentsFit`). The type of a begin's object at
+a guard or a row reads them or a close receives them. The type of a begin's object at
 a machine rests on the types of the handles the machine holds, which the count
 carries from the machines before it (`CountSteps.trailed`, `begins_typed`). The count and the life of the objects need one
 induction. Each of these two facts at a machine rests on the
@@ -78,15 +79,20 @@ private theorem agreed (keeps : R.RowsKeepHandles) (bare : R.HostValuesHoldNoHan
   have run := allAgree_of_agreeing returnAgrees R m reach
   exact ⟨run, (CountSteps.counted keeps bare exits starts reach run).elim StrandCount.Count.counted fun h => h.2.1⟩
 
+/-- A pending receiver supplies a positive node lookup on the projected
+stack, even when its original frame is at the end of a member. -/
+def ReceiversAt (R : SeqRun C P Ty) (m : Machine P) : Prop :=
+  m.ended = none → ∃ H, ∀ y ∈ m.strands, HandleTypes.Delivers R H y
+
 private theorem facts (real : R.realizes)
     (holds : R.provesHolds)
     (constants : constantsHeld R.tc R.prog (Machine.start R.code).store = true)
     (keeps : R.RowsKeepHandles) (quiet : R.HostValuesHoldNoHandle)
     (exits : R.ExitsWalkTheirType) (starts : R.StartsWalkTheirType)
-    (waiting : ∃ waits, WaitsFormed waits R.prog) (contents : R.StateContentsFit)
+    (waiting : ∃ waits, WaitsFormed waits R.prog)
     (rows : R.RowsKeepHandleTypes) (plain : literalsWithoutHandles R.prog = true) :
     ∀ (n : Nat) (m : Machine P), R.At m → m.taken < n →
-      R.facts m := by
+      R.Arrival m ∧ R.facts m ∧ ReceiversAt R m := by
   intro n
   induction n with
   | zero => exact fun _ _ below => absurd below (Nat.not_lt_zero _)
@@ -99,22 +105,41 @@ private theorem facts (real : R.realizes)
       have less : u.taken < n := Nat.lt_of_lt_of_le (before_taken ⟨start, v, src, step, rest⟩) (Nat.le_of_lt_succ below)
       ⟨less, SeqRun.ReachedWith.of_all
         (real.mono (fun _ _ => trivial) (fun _ _ _ _ => trivial)) start constants fun w first path =>
-        ⟨ih w first (Nat.lt_of_le_of_lt (grows path first) less), holds w⟩⟩
+        ⟨(ih w first (Nat.lt_of_le_of_lt (grows path first) less)).2.1, holds w⟩⟩
     have past : CountSteps.EvidenceBefore R m := fun u v src start step rest =>
       have here := (passed u v src start step rest).2
       ⟨here, allAgree_of_agreeing returnAgrees R u here, keeps u, exits u, quiet u, starts u⟩
     have types : R.Before R.RowsKeepHandleTypesAt m := fun u _ _ _ _ _ => rows u
-    refine ⟨?_, outsideState_of_unheld (beginsUnheld_of_waits waiting bare) bare,
-      ⟨contents m reach, begins_typed plain past types (rows m) bare⟩,
-      fun _ => words_on_arrival plain past types (SeqRun.ReachedOver.arrived bare),
-      bindings_alike plain past types (rows m) bare⟩
-    rcases reach.last with rfl | ⟨u, src, before, last⟩
-    · exact HeldLive.All.initial R.code
-    · obtain ⟨less, here⟩ := passed u m src before last (.refl _)
-      have old := (ih u before less).statementsLive
-      cases before.steps last with
-      | honest step => exact HeldLive.All.step old before.owes (agreed keeps quiet exits starts here).2 step
-      | shift sh => exact SeqRun.Arrival.unmoved old sh
+    have entry := SeqRun.EntryChecks.of_realizes real reach.start trivial
+    have arrival : R.Arrival m := by
+      rcases reach.last with rfl | ⟨u, src, before, last⟩
+      · exact .initial entry (CountRows.cells_lawful bare) reach
+      · have less := (passed u m src before last (.refl _)).1
+        exact (ih u before less).1.step past (SeqRun.ReachedOver.arrived bare)
+          (capturesKept_of_realizes real trivial) bare.entryNodes last
+    obtain ⟨H, trail⟩ := HandleTypes.Trail.of_reaches reach
+    have arrived := SeqRun.ReachedOver.arrived bare
+    have whole := WholeSharedStates.along entry plain trail arrived past types
+    have count := CountSteps.trailed plain trail arrived past types
+    have states : R.StatesFitAt m :=
+      ⟨fun live _ => whole.guardFit arrival arrived ((count live).typed H rfl),
+       OpenStateRow.openFit arrival plain past types (rows m) bare waiting (holds m),
+       fun live _ => whole.closeFit reach (count live)⟩
+    exact ⟨arrival, arrival.facts plain past types (rows m) bare waiting states,
+      fun live => ⟨H, ((count live).typed H rfl).delivers⟩⟩
+
+/-- State contents and receiver declarations before projection back to the
+original machine. Neither is required of the current machine. -/
+theorem states (real : R.realizes)
+    (holds : R.provesHolds)
+    (constants : constantsHeld R.tc R.prog (Machine.start R.code).store = true)
+    (keeps : R.RowsKeepHandles) (quiet : R.HostValuesHoldNoHandle)
+    (exits : R.ExitsWalkTheirType) (starts : R.StartsWalkTheirType)
+    (waiting : ∃ waits, WaitsFormed waits R.prog)
+    (rows : R.RowsKeepHandleTypes) (plain : literalsWithoutHandles R.prog = true)
+    (m : Machine P) (reach : R.At m) : R.StatesFitAt m ∧ ReceiversAt R m :=
+  have h := facts real holds constants keeps quiet exits starts waiting rows plain _ m reach (Nat.lt_succ_self _)
+  ⟨h.2.1.contents.toStatesFitAt, h.2.2⟩
 
 end CountedRuns
 
@@ -125,8 +150,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty}
 statements, holds both invariants, as each machine before it, and counts its
 handles, where the rows keep the handles, the host takes and gives none, the
 exits and starts carry their types' walks, the program says which functions
-wait, the states of the objects fit their types where a statement reads them,
-the rows keep the types of the handles and no literal of the program holds one.
+wait, the rows keep the types of the handles and no literal of the program holds one.
 Its other facts about the machines passed are proved, not assumed: that the
 objects atomic statements hold live, with the count, and that a statement
 begins where its strand holds nothing, on objects of its bindings' types. -/
@@ -135,14 +159,14 @@ theorem SeqRun.reached_of_realizes (real : R.realizes)
     (constants : constantsHeld R.tc R.prog (Machine.start R.code).store = true)
     (keeps : R.RowsKeepHandles) (bare : R.HostValuesHoldNoHandle)
     (exits : R.ExitsWalkTheirType) (starts : R.StartsWalkTheirType)
-    (waiting : ∃ waits, WaitsFormed waits R.prog) (contents : R.StateContentsFit)
+    (waiting : ∃ waits, WaitsFormed waits R.prog) (_contents : R.StateContentsFit)
     (rows : R.RowsKeepHandleTypes) (plain : literalsWithoutHandles R.prog = true)
     (m : Machine P) (reach : R.At m) :
     R.Reached m ∧ BeginsUnheld R m ∧ R.AgreedRun m ∧ HandlesCountedIn m := by
   have here : R.Reached m := SeqRun.ReachedWith.of_all
     (real.mono (fun _ _ => trivial) (fun _ _ _ _ => trivial)) reach constants fun w start _ =>
-    ⟨CountedRuns.facts real holds constants keeps bare exits starts waiting contents rows plain _ w start
-      (Nat.lt_succ_self _), holds w⟩
+    ⟨(CountedRuns.facts real holds constants keeps bare exits starts waiting rows plain _ w start
+      (Nat.lt_succ_self _)).2.1, holds w⟩
   exact ⟨here, beginsUnheld_of_waits waiting here, CountedRuns.agreed keeps bare exits starts here⟩
 
 /-- The objects atomic statements hold or have begun on live at every machine

@@ -5,10 +5,10 @@ public import Whitefoot.OwnProofs.Interface
 public import Whitefoot.OwnProofs.CallFill
 public import Whitefoot.OwnProofs.Overlap
 public import Whitefoot.OwnProofs.RowCreate
-public import Whitefoot.OwnProofs.Exits
 public import Whitefoot.OwnProofs.PendingObjectsEnded
 public import Whitefoot.OwnProofs.StackOrder
 public import Whitefoot.OwnProofs.StrandLocal
+public import Whitefoot.OwnProofs.ExitFrames
 
 /-!
 # Part L4: the frames still agree after a root is consumed (#1631)
@@ -1332,8 +1332,8 @@ theorem waitsHeldAt_release {R : SeqRun C P Ty} {m m' : Machine P} {d : Root}
     (h : Released d m.store m'.store) {g above : Frame P}
     (hg : ∀ y, Root.binding g.act (entryName y) ≠ d) (ha : ∀ y, Root.binding above.act (entryName y) ≠ d)
     (hw : R.WaitsHeldAt m g above) : R.WaitsHeldAt m' g above := by
-  obtain ⟨fn, r, fa, ja, h1, h2, h3⟩ := hw
-  exact ⟨fn, r, fa, ja, h1, h2, waitsHeld_release h hg ha h3⟩
+  obtain ⟨fn, r, fa, h1, h2, h3⟩ := hw
+  exact ⟨fn, r, fa, h1, h2, waitsHeld_release h hg ha h3⟩
 
 omit [Code C P] in
 /-- A waiting frame keeps its pending results' positions and its holders
@@ -1349,8 +1349,8 @@ theorem pendingHeld_release {R : SeqRun C P Ty} {m m' : Machine P} {d : Root}
   refine ⟨⟨fn, j, b, a, h1, h2, h3, fun z hz hv x hx => held z hz hv x ?_⟩, fun i q hq => ?_, distinct⟩
   · rw [← h.root _ (hg z.name)]
     exact hx
-  · obtain ⟨fa, ja, b', t, p1, p2, p3, pos⟩ := dests i q hq
-    refine ⟨fa, ja, b', t, p1, p2, p3, ?_⟩
+  · obtain ⟨fa, b', t, p1, p2, p3, pos⟩ := dests i q hq
+    refine ⟨fa, b', t, p1, p2, p3, ?_⟩
     have hrt : (R.valuedAt m).rootTy (g :: rest) m'.store = (R.valuedAt m).rootTy (g :: rest) m.store :=
       StrandLocal.stackRootTy_congr h.sameOn _ (fun g' _ => h.bindRead hnr g'.act)
     rw [hrt, (CallFill.position_root (h.root _ (hdest q (List.mem_of_getElem? hq)))).2]

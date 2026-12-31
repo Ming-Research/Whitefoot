@@ -9,6 +9,7 @@ public import Whitefoot.DescribeProof.Forms.WaitingRead
 public import Whitefoot.DescribeProof.GuardedStates
 public import Whitefoot.DescribeProof.WritesFollow
 public import Whitefoot.StateProof.Header.Iterations
+public import Whitefoot.DescribeProof.Forms.AtomicOpening
 
 /-!
 # The arrival before a waiting statement's guard (part L8, #2123)
