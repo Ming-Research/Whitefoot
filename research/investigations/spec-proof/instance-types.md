@@ -204,3 +204,52 @@ an EPYC 9V74 and 103 s with the definitional rule on an EPYC 7763. Without
 an instance check, on the older and smaller tree of `4dc31cfb43` with
 240635 and 48629 declarations, it took 74 s on a 9V74 and 101 s on a 7763.
 The trees differ, so these times only bound the added cost loosely.
+
+## Which classes can change a built-in operation
+
+A review found that the class list at `094ca5f0dc` left out `Dvd` and
+`NatPow`. On 2026-12-31 we compiled small files with the pinned Lean and
+compared the list with the instances of `Init` and `Std`. Each of these
+replacements compiled. Over one file holding all of them, `LT Nat` and
+`LE Nat`, the checker of `094ca5f0dc` reported only the last two.
+
+| Replacement | What it proves by `rfl` or `trivial` |
+| --- | --- |
+| `Dvd Nat` | `(2 : Nat) ∣ 3` |
+| `NatPow Int` | `(2 : Int) ^ 8 = 0` |
+| `Setoid (List Nat)` | `[1] ≈ [2]` |
+| `Bind Option` | `(some 1 >>= fun x => some x) = none` |
+| `Std.PreorderPackage Bool` | `(true == false) = true` |
+
+`^` on Nat and Int reaches `NatPow` through `instPowNat`, and
+`HomogeneousPow` supplies `Pow` in the same way. `Setoid` supplies `≈`.
+`Std.PreorderPackage` is a library class that extends `LE`, `LT` and `BEq`,
+so its instance supplies all three and no operator class appears in the
+type of the declaration. `Monad` stands in the same relation to `Bind`.
+The projections of a library class are not declarations of the model, so
+the scan does not meet them. The list also held `Xor`, which names no class.
+
+The candidate adds `Dvd`, `NatPow`, `HomogeneousPow`, `HasEquiv`, `Setoid`,
+`Functor`, `Pure`, `Bind`, `Seq`, `SeqLeft` and `SeqRight`, and treats a
+class as protected when one of its parent structures is. It names classes
+with double backquotes, so a name that Lean does not know is an error. In
+the small files it rejected every replacement above, `HomogeneousPow Float`,
+`Monad Option`, `LT Nat` and `LE Nat` under their own names. It passed
+standard forwarding of `NatPow Int`, `Dvd` on an alias of Nat, `Monad
+Option` and `Setoid (List Nat)`, and instances of a project type and of a
+project type constructor. A replaced `Coe Nat Int` was not chosen for
+`((n : Nat) : Int)`, while a replaced `NatCast Int` was, and that class was
+already in the list.
+
+We took the operator classes from the notations of `Init/Notation.lean` and
+`Init/Core.lean`. We then listed each class that is an instance argument of
+an `Init` or `Std` instance giving an operator class on a free carrier. Of
+these only `Decidable` stays out on purpose, for the reason above. The rest
+concern hash and tree containers, which are not among the protected
+carriers. Repeat this when the pinned Lean changes.
+
+[53001149417](https://github.com/Ming-Research/Whitefoot/actions/runs/53001149417)
+at `4b16750bb5`, a commit kept off the branch, ran the complete proof and
+static checks with this candidate. Both passed with no change to the model
+and no exemption. `StandardAxioms` took
+104 s on a Xeon 8573C, for which we have no earlier reading.

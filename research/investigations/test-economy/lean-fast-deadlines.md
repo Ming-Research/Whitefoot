@@ -307,3 +307,37 @@ times for this trial workflow. The parts' deadline steps all ran within
 two seconds of each other. This is one cold sample on mixed processors. It does
 not compare the widths, and it does not show how often a stopped build in
 the replay would have finished.
+
+## The exchange between machines
+
+Main at `fabcf47225` makes each module on one machine and hands it to the
+others through artifacts. `.github/actions/proof-share/exchange.mjs` spaces
+a machine's uploads so that its share of the 1000 artifacts the package
+lists lasts 95 minutes, the stage of a formal part. A fast part may now run
+to minute 155. In the replay sample 31 of the 40 stopped parts have an
+allowance above 95 minutes. Those come from the older division, in which
+machines repeated modules.
+
+We evaluated `pause` on 2026-12-31 for a machine that always has a product
+to give and whose uploads take no time. This is an upper bound on the
+artifacts, not a run. Each machine's room is its share of 950, and the
+other jobs keep 50. The last column gives the seconds between two uploads
+once 15, 30, 60 and 90 minutes have passed.
+
+| Machines | Planned for, min | Runs to, min | Artifacts of all machines | Upload interval, s |
+| ---: | ---: | ---: | ---: | --- |
+| 3 | 95 | 95 | 927 | 10, 15, 30, 46 |
+| 3 | 95 | 155 | 981 | 10, 15, 30, 46, then 200 |
+| 3 | 155 | 155 | 927 | 10, 19, 39, 59 |
+| 6 | 95 | 95 | 906 | 22, 44, 90, 138 |
+| 6 | 95 | 155 | 1014 | 22, 44, 90, 138, then 200 |
+| 6 | 155 | 155 | 912 | 26, 52, 107, 161 |
+| 8 | 95 | 95 | 888 | 34, 69, 137, 200 |
+| 8 | 95 | 155 | 1032 | 34, 69, 137, 200 |
+| 8 | 155 | 155 | 944 | 39, 81, 162, 200 |
+
+Left at 95 minutes, six and eight machines could pass the 950 they share,
+and even the 1000 that are listed. Planned for 155 minutes they stay below
+950. The price is a longer interval in the first 95 minutes, by 5 s at
+minute 15 and up to 25 s at minute 60. No interval passes 200 s, and a
+machine is given up after 300 s without a sign.
