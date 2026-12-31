@@ -30,51 +30,6 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m : Ma
 
 /-! ## The work the ends of handles queue -/
 
-theorem endHandle_pend {m m' : Machine P} {s : StrandId} {o : ObjId} {recv : Option Place}
-    {pend : List Pending} (h : endHandle m s o recv = .ok (m', pend)) :
-    ∀ it ∈ pend, ∃ o' r, it = Pending.endOfLife o' r := by
-  simp only [endHandle] at h
-  repeat' split at h
-  all_goals first
-    | (cases h; done)
-    | (cases h; intro it hit; simp at hit; done)
-    | (cases h; intro it hit; simp at hit; exact ⟨_, _, hit⟩)
-
-theorem endHandles_pend {s : StrandId} : ∀ (os : List ObjId) (m m' : Machine P) (pend : List Pending),
-    endHandles m s os = .ok (m', pend) → ∀ it ∈ pend, ∃ o' r, it = Pending.endOfLife o' r
-  | [], m, m', pend, h => by
-    simp only [endHandles] at h
-    cases h
-    intro it hit
-    simp at hit
-  | o :: os, m, m', pend, h => by
-    simp only [endHandles] at h
-    cases h1 : endHandle m s o none with
-    | error e => simp [h1] at h
-    | ok r1 =>
-      obtain ⟨m2, p⟩ := r1
-      cases h2 : endHandles m2 s os with
-      | error e => simp [h1, h2] at h
-      | ok r2 =>
-        obtain ⟨m3, q⟩ := r2
-        simp only [h1, h2] at h
-        cases h
-        intro it hit
-        rcases List.mem_append.mp hit with hp | hq
-        · exact endHandle_pend h1 it hp
-        · exact endHandles_pend os _ _ q h2 it hq
-
-/-- The ends of handles a release or a completed statement owes are ends of life. -/
-theorem release_pend {walk : Owned → List ObjId} {m m' : Machine P} {s : StrandId} {p : Place}
-    {pend : List Pending} (h : release walk m s p = .ok (m', pend)) :
-    ∀ it ∈ pend, ∃ o' r, it = Pending.endOfLife o' r := by
-  simp only [release] at h
-  repeat' split at h
-  all_goals first
-    | (cases h; done)
-    | (cases h; intro it hit; simp at hit; done)
-    | exact endHandles_pend _ _ _ _ h
-
 theorem completeStatement_pend {s : StrandId} : ∀ (os : List ObjId) (m m' : Machine P) (pend : List Pending),
     completeStatement m s os = .ok (m', pend) → ∀ it ∈ pend, ∃ o' r, it = Pending.endOfLife o' r
   | [], m, m', pend, h => by
@@ -98,18 +53,6 @@ theorem completeStatement_pend {s : StrandId} : ∀ (os : List ObjId) (m m' : Ma
         rcases List.mem_append.mp hit with hp | hq
         · exact endHandle_pend h1 it hp
         · exact completeStatement_pend os _ _ q h2 it hq
-
-/-- An end of life queues only the release of its object's root. -/
-theorem endOfLife_pend {m m' : Machine P} {s : StrandId} {o : ObjId} {recv : Option Place}
-    {pend : List Pending} (h : endOfLife m s o recv = .ok (m', pend)) :
-    ∀ it ∈ pend, ∃ (k : ObjKind) (o' : ObjId) (w : Owned → List ObjId),
-      it = Pending.release ⟨k.root o', []⟩ w := by
-  simp only [endOfLife] at h
-  repeat' split at h
-  all_goals first
-    | (cases h; done)
-    | (cases h; intro it hit; simp at hit; done)
-    | (cases h; intro it hit; simp at hit; exact ⟨_, _, _, hit⟩)
 
 /-! ## Pending items and the roots of statements -/
 

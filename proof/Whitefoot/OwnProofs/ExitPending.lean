@@ -1,9 +1,10 @@
 module
 
 public import Whitefoot.OwnProofs.ExitQueue
-public import Whitefoot.OwnProofs.ExitRoots
 public import Whitefoot.OwnProofs.RowNext
 public import Whitefoot.OwnProofs.HostCalls
+public import Whitefoot.OwnProofs.RootSelection
+public import Whitefoot.OwnProofs.StackOrder
 
 /-!
 # Sources of pending work throughout an execution

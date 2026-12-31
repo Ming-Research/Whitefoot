@@ -4,7 +4,7 @@ import assert from 'assert';
 import fs from 'fs';
 import path from 'path';
 import { spawnSync } from 'child_process';
-import { exchange, names } from './exchange.mjs';
+import { exchange, names, pause } from './exchange.mjs';
 
 const directory = process.argv[2];
 const at = (name) => path.join(directory, name);
@@ -63,3 +63,19 @@ assert.equal(new Set(tried).size, tried.length, 'an upload was tried again under
 assert.deepEqual(fs.readdirSync(at('out')), [], 'a product was not given');
 const gave = stored.slice(2).map(({ name, listed }) => `${names(plan).read(name)?.kind} ${listed?.split('/')[0] ?? ''}`.trim());
 assert.deepEqual(gave, ['piece 00000', 'end'], 'what was given after failed uploads');
+
+// The room of a machine lasts the 95 minutes a part may take, and no pause in
+// the first 30 minutes comes near to the 200 s that follow a spent room.
+for (const room of [79, 118, 158]) {
+  let time = 0;
+  let count = 0;
+  let longest = 0;
+  while (time < 95 * 60000) {
+    const wait = pause(time, room - count, 10000);
+    if (time < 30 * 60000) longest = Math.max(longest, wait);
+    time += wait;
+    count++;
+  }
+  assert.ok(count <= room, `a machine with room for ${room} gave ${count}`);
+  assert.ok(longest < 120000, `a machine with room for ${room} paused ${longest} ms`);
+}
