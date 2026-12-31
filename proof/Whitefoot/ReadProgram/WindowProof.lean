@@ -214,7 +214,6 @@ private theorem apart {g : Given} {src : SourceProgram} {i : Modules.Inst} {n : 
       contradiction
     · contradiction
 
-<<<<<<< e865b4f135910fde1b478a80b68b6b580ee09aef
 /-- Recover the original boundary and exclude source lookup at this application.
 The instance identifier can be the distinguished unit entry. -/
 theorem suppliedApplication {g : Given} {src : SourceProgram} {fn : String}
@@ -237,7 +236,7 @@ theorem suppliedApplication {g : Given} {src : SourceProgram} {fn : String}
       · exact .inl rfl
       · exact .inr rfl
     · exact .inr rfl
-=======
+
 /-- A supplied application has an instance name and cannot be a source callable. -/
 theorem applicationOrigin {g : Given} {p : SourceProgram} {fn : String}
     {a : Prelude.Application} {s : Prelude.Specialization}
@@ -247,7 +246,6 @@ theorem applicationOrigin {g : Given} {p : SourceProgram} {fn : String}
   have h : a.id = fn := by simpa using List.find?_some found
   rw [← h, eq]
   exact ⟨⟨i, rfl⟩, apart pre⟩
->>>>>>> de7dcff8b2
 
 private theorem distinct (b : Parts) (i : Modules.Inst) (op : WinOp) : b.name i ≠ op.spelling := by
   have other : ReadRecords.instanceName i ≠ op.spelling :=
