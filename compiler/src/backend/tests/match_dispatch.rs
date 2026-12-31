@@ -1578,7 +1578,9 @@ fn some_part_reloads_a_box(module: &str, base: &str, arms: usize) -> bool {
                 return false;
             };
             instruction.starts_with("load ptr, ptr ")
-                && instruction.split(", ").any(|operand| operand.strip_prefix("!tbaa ") == Some(tag))
+                && instruction
+                    .split(", ")
+                    .any(|operand| operand.strip_prefix("!tbaa ") == Some(tag))
         })
     })
 }

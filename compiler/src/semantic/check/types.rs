@@ -1575,7 +1575,9 @@ impl<'unit> DeclarationInventory<'unit> {
                 effect,
                 SemanticIssueKind::InvalidEffectRow {
                     reason: EFF1_NON_PARAMETER_ROOT,
-                    mechanical_fix: super::repairs::writer_references::by_value_effect_root(&parameter.name),
+                    mechanical_fix: super::repairs::writer_references::by_value_effect_root(
+                        &parameter.name,
+                    ),
                 },
             );
         };
