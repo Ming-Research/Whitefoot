@@ -267,7 +267,8 @@ theorem condition_back {e : SymEdge σ} (he : e ∈ symEdgesOf prm sp src fn pt)
     have before : e0.exit = none ∧ e0.dst.pos = pt.pos ∧ e0.dst.phase = 1 := by
       cases called : e0.call <;> rw [called] at live same one <;> exact ⟨live, same, one⟩
     exact condition_leaves (condition_sends (pt := { pt with phase := 0 }) _ _ hs rfl test still
-      e0 mem before.1 before.2.1 before.2.2) ((m.names pt.pos).map fun (_, r) => .leave r) pt
+      e0 mem before.1 before.2.1 before.2.2) ((m.names pt.pos).map fun (_, r) => .leave r)
+      ((if e0.dst.phase == 16 then [] else m.names pt.pos).map fun (_, r) => .leave r) pt
 
 end SlotOrigin
 

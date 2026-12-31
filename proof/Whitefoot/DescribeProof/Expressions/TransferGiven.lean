@@ -108,9 +108,9 @@ theorem transfer_present (H : Known w permits src env start received m prior) (r
   have eq := Option.some.inj (found'.symm.trans found)
   subst st'
   obtain ⟨reach, history⟩ := H.runs.owned
-  have run : RunningFrame (w.realized src env start received).code (w.realized src env start received).env m s strand f :=
-    ⟨H.reach, live, found, owes, mode, callers, frames⟩
-  have res : (w.realized src env start received).result m strand f =
+  have run : (w.realized src env start received).run.Running m s strand f :=
+    Realized.run_running.mpr ⟨H.reach, live, found, owes, mode, callers, frames⟩
+  have res : (w.realized src env start received).run.result m strand f =
       .ok store events (.tail (entryOf fn) (boundArgs (referencesOf fn.modes) args) rel) := ran
   obtain ⟨_, _, _, _, _, _, here⟩ := SharesKept.at_of reach run res
   let d := SharesKept.contextOf reach history run frames res here
@@ -164,6 +164,7 @@ theorem transfer_given (H : Known w permits src env start received m prior) (rea
     (declared : (R.stateParams src).declared dc.callee = some dc.decl) (callee : dc.callee = fn.name)
     (order : dc.args.map (·.1) = fn.modes.map (·.1))
     (typed : ∀ n ∈ dc.args.map (·.2), n.prod = "atom" ∧ (f.point.pos, written (atomExpr n)) ∈ typedExprs fn)
+    (origins : ∀ n ∈ dc.args.map (·.2), RowOrigin R src f fn rd f.point.pos written n)
     {nm : String → String} {result site : String} (read : callInfoOf rd fuel dc nm result site = some (before, info))
     {pt : SourcePt} {fuel' : Nat}
     (row : Code.rowAt (R.code src) f.point f.act =
@@ -172,7 +173,7 @@ theorem transfer_given (H : Known w permits src env start received m prior) (rea
     ArgumentsTaken R src m s f st before info (R.reading src m prior s f) inputs store events c := by
   rw [transfer_walk order] at row
   have present := transfer_present (rd := rd) (fn := fn) (as := dc.args) H ready found ran
-  have ends := (arguments_read H ready found fn_ reading state stands listed typed read row
+  have ends := (arguments_read H ready found fn_ reading state stands listed typed origins read row
     (finish_transfer fn _) (present _ _ row (finish_transfer fn _))).ok ran
   have made := given_of (rowReads_measure reading) declared read
   refine arguments_given H state listed hf ⟨_, _, _, _, dc, made⟩ (made.callee.trans callee) ends ?_
@@ -238,6 +239,8 @@ theorem transfer_taken (H : Known w permits src env start received m prior) (rea
     (listed : (SPt.of f.point, before, info) ∈ (R.symbolic src).continuations ++ (R.symbolic src).starts)
     (joinedRow : f.point.phase = 16 → ∃ s0, stmtAt fn.body f.point.pos = some s0 ∧
       NamedAt fn f.point s0 rd written)
+    (origin : ∀ ck, e.kids = [.node "call" ck] →
+      HeldOrigin.FromRow (R.params src) (R.source src) fn f.point tree written e)
     {nm : String → String} {result site : String} (read : callInfoOf rd fuel dc nm result site = some (before, info))
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events c)
     (evaluates : c.evaluatesArguments = true) :
@@ -246,9 +249,10 @@ theorem transfer_taken (H : Known w permits src env start received m prior) (rea
   obtain ⟨ck, kids, operands⟩ := transfer_operands actual
   have inside := transfer_inside H.base.reads fn_ phase kind sole hf joinedRow kids
   have typed := call_typed H.base.reads hf reading kids inside
-  rw [← operands] at typed
+  have origins := call_origins ((origin ck kids).origin reading) kids
+  rw [← operands] at typed origins
   obtain ⟨pt, fuel', _, row⟩ :=
     transfer_row H ready found fn_ phase kind sole actual outside (siteless ran evaluates)
-  exact transfer_given H ready found hf fn_ reading state stands listed decl callee order typed read row ran
+  exact transfer_given H ready found hf fn_ reading state stands listed decl callee order typed origins read row ran
 
 end Kernel.DescribeProof.CallTaken

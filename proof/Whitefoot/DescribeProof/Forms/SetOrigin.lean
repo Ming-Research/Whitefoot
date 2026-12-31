@@ -106,11 +106,11 @@ private theorem set_sends (rd : ActReads σ) (fuel : Nat) {s : Tree}
 
 /-- Appending a part move's leaves preserves the call's result name or
 the act that made the handle. -/
-private theorem with_leaves {e : SymEdge σ} {x : String} (h : Supplies x e) (leaves : List (Act σ))
+private theorem with_leaves {e : SymEdge σ} {x : String} (h : Supplies x e) (leaves alone : List (Act σ))
     (p : SourcePt) :
     Supplies x (match e.call with
       | some c => { e with src := p, call := some { c with after := c.after ++ leaves } }
-      | none => { e with src := p, acts := e.acts ++ leaves }) := by
+      | none => { e with src := p, acts := e.acts ++ alone }) := by
   rcases h with ⟨passed, ⟨c, called, name⟩ | ⟨all, none_, ty, mem⟩⟩
   · rw [called]
     exact ⟨passed, .inl ⟨_, rfl, name⟩⟩
@@ -150,7 +150,8 @@ theorem set_back {e : SymEdge σ} (he : e ∈ symEdgesOf prm sp src fn pt) (live
     have before : e0.exit = none ∧ e0.dst.pos = pt.pos ∧ e0.dst.phase = 1 := by
       cases called : e0.call <;> rw [called] at live same one <;> exact ⟨live, same, one⟩
     exact with_leaves (set_sends (pt := { pt with phase := 0 }) _ _ hs rfl stmt kind update
-      e0 mem before.1 before.2.1 before.2.2) ((m.names pt.pos).map fun (_, r) => .leave r) pt
+      e0 mem before.1 before.2.1 before.2.2) ((m.names pt.pos).map fun (_, r) => .leave r)
+      ((if e0.dst.phase == 16 then [] else m.names pt.pos).map fun (_, r) => .leave r) pt
 
 end SlotOrigin
 

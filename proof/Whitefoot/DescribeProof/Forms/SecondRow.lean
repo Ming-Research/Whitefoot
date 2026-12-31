@@ -52,7 +52,8 @@ structure OpenAt (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f
     (s0 : Tree) (pi : PosInfo) (rd : ActReads σ) (fuel : Nat) (written : Tree → Tree) (gone : List String) : Prop where
   row : ∀ act, sourceRowOf prm src posInfo pt act =
     stmtRow (fun q _ => q) prm src posInfo (opening pt) act fn pi
-  edges : ∀ es, stmtEdges prm sp src fn (opening pt) pi.stmt rd fuel = es → (∀ e ∈ es, e.src = opening pt) →
+  edges : ∀ es, stmtEdges prm sp src fn (opening pt) pi.stmt rd fuel = es →
+    (∀ e ∈ es, e.src = opening pt ∧ e.dst.phase ≠ 16) →
     symEdgesOf prm sp src fn pt = es.map (leaving pt gone)
   some_ : symEdgesOf prm sp src fn pt ≠ [] → stmtEdges prm sp src fn (opening pt) pi.stmt rd fuel ≠ []
   scope : pi.scope = rd.names
@@ -130,7 +131,7 @@ theorem open_first (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn)
   rw [read.edges, eq]
   have same : ∀ e ∈ es, leaving pt [] e = e := by
     intro e mem
-    have from_ := (own e mem).trans at_
+    have from_ := (own e mem).1.trans at_
     unfold leaving
     split
     · next c called =>
@@ -156,23 +157,37 @@ theorem open_second (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn)
     unfold PartMove.names
     rw [List.map_map, List.map_map]
     rfl
-  have edges : symEdgesOf prm sp src fn pt =
-      (stmtEdges prm sp src fn (opening pt) m.stmt
+  have edges : ∀ es, stmtEdges prm sp src fn (opening pt) m.stmt
         { actReads prm sp src fn pt with
           names := m.names pt.pos ++ scopeAt fn pt.pos
           exprTy := fun e => sp.exprTy fn pt.pos (m.written e) }
-        (s0.stmt.tokens.length * 4 + 8)).map (leaving pt (m.held.map fun x => binderName x.1 pt.pos)) := by
+        (s0.stmt.tokens.length * 4 + 8) = es → (∀ e ∈ es, e.dst.phase ≠ 16) →
+      symEdgesOf prm sp src fn pt = es.map (leaving pt (m.held.map fun x => binderName x.1 pt.pos)) := by
+    intro es eq off
     unfold symEdgesOf
-    simp only [stands, ← named, listed, moved, zero, after, leaves, Bool.false_eq_true, ↓reduceIte]
-    rfl
+    simp only [stands, ← named, listed, moved, zero, after, Bool.false_eq_true, ↓reduceIte]
+    refine (congrArg (List.map _) eq).trans (List.map_congr_left fun e mem => ?_)
+    obtain ⟨from_, k, dst, passed, acts, call, owns, start, object, exit⟩ := e
+    cases call with
+    | some c =>
+      have same := congrArg (fun l => (⟨pt, k, dst, passed, acts, some { c with after := c.after ++ l }, owns, start,
+        object, exit⟩ : SymEdge σ)) leaves
+      exact same
+    | none =>
+      have stays : (if dst.phase == 16 then [] else m.names pt.pos) = m.names pt.pos :=
+        ite_eq_right fun is => off _ mem (beq_iff_eq.1 is)
+      have same := congrArg (fun l => (⟨pt, k, dst, passed, acts ++ l, none, owns, start, object, exit⟩ : SymEdge σ))
+        leaves
+      rw [← stays] at same
+      exact same
   refine ⟨{ pi with stmt := m.stmt, scope := m.names pt.pos ++ pi.scope },
     { actReads prm sp src fn pt with
       names := m.names pt.pos ++ scopeAt fn pt.pos
       exprTy := fun e => sp.exprTy fn pt.pos (m.written e) },
     s0.stmt.tokens.length * 4 + 8, {
     row := fun act => ?_
-    edges := fun es eq _ => by rw [edges, eq]
-    some_ := fun some_ none_ => some_ (by rw [edges, none_]; rfl)
+    edges := fun es eq own => edges es eq fun e mem => (own e mem).2
+    some_ := fun some_ none_ => some_ (edges [] none_ fun _ mem => absurd mem List.not_mem_nil)
     scope := by rw [scope]
     fuels := fuels
     next := next

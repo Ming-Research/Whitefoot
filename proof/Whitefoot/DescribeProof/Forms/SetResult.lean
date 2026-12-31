@@ -268,10 +268,10 @@ private theorem assigned_sends (rd : ActReads σ) (fuel : Nat) {s : Tree}
   · exact none_assigns
 
 private theorem assigned_leaves {e : SymEdge σ} {s : Tree} {x : String} (h : FromAssigned prm sp src fn read s x e)
-    (leaves : List (Act σ)) (p : SourcePt) :
+    (leaves alone : List (Act σ)) (p : SourcePt) :
     FromAssigned prm sp src fn read s x (match e.call with
       | some c => { e with src := p, call := some { c with after := c.after ++ leaves } }
-      | none => { e with src := p, acts := e.acts ++ leaves }) := by
+      | none => { e with src := p, acts := e.acts ++ alone }) := by
   obtain ⟨passed, c, found, ⟨dc, k, declared, called, name, ty⟩ | ⟨declared, object, none_, ty, type, mem⟩⟩ := h
   · rw [called]
     exact ⟨passed, c, found, .inl ⟨dc, _, declared, rfl, name, ty⟩⟩
@@ -319,7 +319,8 @@ theorem assigned_back {e : SymEdge σ} (he : e ∈ symEdgesOf prm sp src fn pt) 
       cases called : e0.call <;> rw [called] at live same one <;> exact ⟨live, same, one⟩
     refine ⟨m, .inr rfl, ?_⟩
     exact assigned_leaves (assigned_sends (pt := { pt with phase := 0 }) _ _ hs rfl stmt kind update
-      e0 mem before.1 before.2.1 before.2.2) ((m.names pt.pos).map fun x => .leave x.2) pt
+      e0 mem before.1 before.2.1 before.2.2) ((m.names pt.pos).map fun x => .leave x.2)
+      ((if e0.dst.phase == 16 then [] else m.names pt.pos).map fun x => .leave x.2) pt
 
 end SlotOrigin
 

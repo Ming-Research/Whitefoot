@@ -383,7 +383,8 @@ theorem argued_second (caller : p.caller = none) (stage : listStage? prm src f.n
       stmtEdges_made (rd := heldReads m p.pos (scopeReads prm sp src f p.pos)) (pt := { p with phase := 0 }) rfl one at_
         object x hx
     simp only [called]
-    refine ⟨⟨acts, v, name, ty, rest ++ (m.names p.pos).map fun (_, r) => .leave r, nm, made, ?_, value⟩, rfl, exit⟩
+    refine ⟨⟨acts, v, name, ty, rest ++ ((if x.dst.phase == 16 then [] else m.names p.pos).map fun (_, r) => .leave r),
+      nm, made, ?_, value⟩, rfl, exit⟩
     rw [eq]
     exact List.append_assoc acts (Act.own name ty :: rest) _
 
