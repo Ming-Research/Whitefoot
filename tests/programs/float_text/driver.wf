@@ -298,7 +298,7 @@ fn handle_line(line: &[u8], length: u64, out: &[u8]) -> total: u64 reads(line), 
   requires 256_u64 <= out^.len;
   ensures total <= 201_u64;
 } {
-  doc "Answers one request line, whose first byte names the operation: R reads the rest of the line as decimal text and reports ok, syntax, overflow or underflow with the bits of the value; S writes the shortest digits of the binary64 value whose 16 hexadecimal digits follow and reports every FloatDigits field; G and a two-digit precision before the hexadecimal digits write and report that many significant digits; W and a two-digit window length write the shortest digits into a window of that length inside a guard. Returns the length of the reply with its final newline.";
+  doc "Answers one request line, whose first byte names the operation: R reads the rest of the line as decimal text and reports ok, syntax, overflow or underflow with the bits of the value; S writes the shortest digits of the binary64 value whose 16 hexadecimal digits follow and reports every FloatDigits field; G and a two-digit precision before the hexadecimal digits write and report that many significant digits; P and a two-digit precision write the shortest digits laid out at that precision; W and a two-digit window length write the shortest digits into a window of that length inside a guard. Returns the length of the reply with its final newline.";
   let opcode = line^[0_u64];
   let reply = 0_u64;
   if opcode == 82_u8 {
@@ -344,6 +344,15 @@ fn handle_line(line: &[u8], length: u64, out: &[u8]) -> total: u64 reads(line), 
     let bits = parse_hex(line: line, at: 3_u64);
     let number = reinterpret::<u64, f64>(bits);
     let outcome = f64_significant(value: number, count: precision);
+    let produced = digits_line(outcome: outcome, precision: precision, out: out);
+    set reply = produced;
+  } else if opcode == 80_u8 {
+    let raw = parse_two(line: line);
+    let at_least = imax(raw, 1_u64);
+    let precision = imin(at_least, 17_u64);
+    let bits = parse_hex(line: line, at: 3_u64);
+    let number = reinterpret::<u64, f64>(bits);
+    let outcome = f64_shortest(value: number);
     let produced = digits_line(outcome: outcome, precision: precision, out: out);
     set reply = produced;
   } else if opcode == 87_u8 {

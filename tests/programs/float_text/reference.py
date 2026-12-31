@@ -420,6 +420,27 @@ def significant_pair(pattern, precision):
             significant_reply(pattern, precision))
 
 
+def layout_pair(pattern, precision):
+    """Shortest digits laid out at a precision other than their own count.
+
+    C's conversions state the same text: %.Ne with the selected digits when the
+    form is exponential, and %.Ng with N past the decimal point when it is fixed.
+    """
+    value = double_of(pattern)
+    digits = (0, 1, 0) if value == 0 else shortest(value)
+    count = digits[1]
+    text = general(pattern >> 63, *digits, precision)
+    exponential = '%.*e' % (count - 1, value)
+    lead = int(exponential.partition('e')[2])
+    if -4 <= lead < precision:
+        expected = '%.*g' % (max(count, lead + 1), value)
+    else:
+        expected = exponential
+    if text != expected:
+        raise SystemExit(f'layout {pattern:016x} at {precision}: expected {expected}, got {text}')
+    return 'P%02d' % precision + hex16(pattern), text + tuple_suffix(pattern, digits)
+
+
 def window_pair(pattern, capacity):
     return ('W%02d' % capacity + hex16(pattern),
             window_reply(pattern, capacity))
@@ -436,6 +457,31 @@ def midpoint_text(pattern):
     places = -exponent
     digits = str(numerator * 5 ** places).rjust(places + 1, '0')
     return digits[:-places] + '.' + digits[-places:]
+
+
+def below_midpoint_text(text):
+    """The exact decimal midpoint_text minus one unit 1,000 places further on."""
+    if '.' in text:
+        return text[:-1] + str(int(text[-1]) - 1) + '9' * 1000
+    return str(int(text) - 1) + '.' + '9' * 1000
+
+
+def capacity_reads():
+    """A nonzero last digit on each side of the 800 digits the library holds.
+
+    Each text is an exact midpoint followed by zeros and a 1, so only that last
+    digit decides against the even neighbour. The first midpoint is short; the
+    others have over 760 digits, near the longest a binary64 midpoint has.
+    """
+    texts = []
+    for pattern in (0x4340000000000000, 0x000ffffffffffffe, 0x0010000000000000,
+                    0x001ffffffffffffe):
+        text = midpoint_text(pattern)
+        text += '' if '.' in text else '.'
+        held = len(text.replace('.', '').lstrip('0'))
+        for total in (799, 800, 801, 802, 819, 820):
+            texts.append(text + '0' * (total - held - 1) + '1')
+    return texts
 
 
 def named_reads():
@@ -470,6 +516,21 @@ def named_reads():
         for sign in ('', '-'):
             texts.extend((sign + '1e' + exponent, sign + '1e-' + exponent,
                           sign + '0e' + exponent, sign + '0e-' + exponent))
+    # The bytes beside the digits, repeated parts, and text after a full number.
+    texts += ['/', ':', '1/', '1:', '1e/', '1e:', '1,5', '1\t', '\t1', '1\x00',
+              '1..2', '.1.', '-.', '+.', '-e5', '-.e5', '1e5e5', '1e5-', '1e5+',
+              '1e5 ', '1e +5', '1e+-5', '1-', '1+1', 'E', '1_0', '1f', '0x1p3',
+              'infinity', '-inf', '-nan']
+    # Zeros that lead the exponent do not count towards its cap, and digit
+    # counts and exponents cancel exactly.
+    texts += ['1e' + '0' * 40 + '5', '1e-' + '0' * 40 + '5', '-1e+0', '00e00',
+              '0.1e10000000000', '10e-10000000000', '-.0e5', '0.' + '0' * 3000,
+              '0' * 3000 + '1', '0.' + '0' * 322 + '3', '0.' + '0' * 323 + '3',
+              '0.' + '0' * 3000 + '17976931348623157e3309',
+              '17976931348623157' + '0' * 3000 + 'e-2708',
+              '9' * 3000 + 'e-3000', '4.' + '9' * 3000 + 'e-324',
+              '2.' + '4' * 3000 + 'e-324']
+    texts += capacity_reads()
     # A 17-digit mantissa exceeds the fast path's limit. Exercise both
     # normalization directions at every selected depth and across the cap.
     for depth in range(1, 21):
@@ -507,6 +568,30 @@ def named_writes():
     for precision in range(1, 18):
         if precision not in (1, 6, 14, 17):
             pairs.append(significant_pair(bits(1 / 3), precision))
+    # An exact half after each number of digits: below an even and an odd last
+    # digit, and at the carry into another power of ten.
+    for precision in range(1, 16):
+        power = 10 ** precision
+        for kept in (power // 10 + 1, power // 5, power * 9 // 10 - 1, power - 1):
+            if 10 * kept + 5 < 2 ** 53:
+                pairs.append(significant_pair(bits(float(10 * kept + 5)), precision))
+    for value, precision in [
+            (100000000000000.25, 16), (100000000000000.75, 16),
+            (100000000000000.125, 17), (100000000000000.375, 17)]:
+        pairs.append(significant_pair(bits(value), precision))
+    # Two shortest texts at the same distance: only quarters just above 2^50.
+    for value in (2.0 ** 50 + 0.25, 2.0 ** 50 + 0.75, 2.0 ** 51 - 0.25, 2.0 ** 51 - 0.75):
+        pairs.append(shortest_pair(bits(value)))
+    for value in (100.0, 123456.0, 1234.5, -2.5, 1 / 3, 0.1, 1e-4, 1e-5,
+                  0.00012345, -0.000098765, 1e15, 1e16, 1e17, 9.5e22, 1e100,
+                  12345678901234567.0, 5e-324, -0.0):
+        for precision in range(1, 18):
+            pairs.append(layout_pair(bits(value), precision))
+    for value in (0.0001234, -0.00012345678901234567, 123456789.125, 1e16, 1e17,
+                  5e-324, -1.7976931348623157e308, 1e100, 0.5):
+        length = len(shortest_text(value))
+        for capacity in (length - 1, length):
+            pairs.append(window_pair(bits(value), capacity))
     for value, capacities in [
             (-2.2250738585072014e-308, (0, 1, 23, 24, 25, 60)),
             (1.0, (0, 1, 2, 3, 4)), (0.1, (2, 3, 4)), (-1e23, (4, 5, 6)),
@@ -580,6 +665,7 @@ def sweep_midpoints(random_count):
         pairs.append(read_pair(text + point + '0' * 1000))
         pairs.append(read_pair(text + point + '0' * 1000 + '1'))
         pairs.append(read_pair('-' + text))
+        pairs.append(read_pair(below_midpoint_text(text)))
     return pairs
 
 
@@ -602,7 +688,8 @@ def check_writers(families):
         actual = tuple(int(field, 16) for field in fields)
         if actual != expected:
             raise SystemExit(f'shortest {pattern:016x}: repr {value!r}, got {actual}')
-        for precision in (1, 6, 14, 17):
+        asked = {int(key[1:]) for key in replies if key[0] == 'G'}
+        for precision in sorted(asked | {1, 6, 14, 17}):
             expected = format(value, f'.{precision}g')
             key = f'G{precision:02d}'
             actual = (replies[key].partition('|')[0] if key in replies
@@ -630,7 +717,7 @@ def generate(directory, scale):
         'sweep_decimal_reads': grid,
         'sweep_decimal_writes': 2 * grid,
         'sweep_powers': 2 * 3 * (1024 + 1074),
-        'sweep_midpoints': 4 * (15 + 100 * scale),
+        'sweep_midpoints': 5 * (15 + 100 * scale),
     }
     if len(CASES) != 23:
         raise SystemExit('incomplete named float cases')
