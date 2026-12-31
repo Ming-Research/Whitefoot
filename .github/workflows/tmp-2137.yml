@@ -30,7 +30,7 @@ jobs:
         working-directory: proof
         run: |
           if test -d .lake/build; then perl ../.github/proof-cache.pl; fi
-          perl ../.github/run-check.pl proof-build-part lake build +Fixtures.Trial2137
+          perl ../.github/run-check.pl proof-build-part lake build +Fixtures.DerivationTesting +Fixtures.Trial2137
       - name: Evaluate on the same inputs
         working-directory: proof
         run: |

@@ -1333,6 +1333,7 @@ public import Whitefoot.DerivationProof.PartGains
 public import Whitefoot.DerivationProof.PartTrials
 public import Whitefoot.DerivationProof.PartSettle
 public import Whitefoot.DerivationProof.Parts
+public import Whitefoot.DerivationProof.Extend
 public import Whitefoot.DerivationProof.Evaluate
 public import Whitefoot.ObligationProblem.TheoryProof
 public import Whitefoot.ObligationProblem.LeafProof
