@@ -1164,7 +1164,8 @@ private def checkJoined : Bool := Id.run do
 #guard checkJoined
 
 /- A conditional record does not constrain a choice made outside its
-condition. Check the contract selection and the version selection together. -/
+condition. Check the contract selection and the version selection together,
+for that choice and for the input the record lists. -/
 #eval show IO Unit from do
   let base := joinedWindows true
   let entries : List (SNode ChapterSettingCases.σ) := ["a", "b"].flatMap fun x =>
@@ -1175,29 +1176,30 @@ condition. Check the contract selection and the version selection together. -/
                         joins := [([⟨"outer", 0⟩], "j", [0])] }
   let place := fun x => Place.binding ([], 0) x
   let store : Store := { acts := [([], 0)], roots := ["a", "b"].map fun x => ((place x).root, .owned window) }
-  let v : SValuation :=
-    { took := fun j => if j == "outer" || j == "j" then some 1 else none
-      place := fun x => some (place x)
-      base := fun _ => some window
-      own := fun x => if x == "observation" then some (.owned window) else none }
-  let a : ArrivalAt ChapterSettingCases.σ :=
-    ⟨store, store, ValidityDigest.ofTrace #[], v.place, v.took⟩
-  let issues := (checkCovers ChapterSettingCases.σ st a v (fun _ => "")).problems
-  unless st.WellFormed && issues.isEmpty do throw (IO.userError s!"join setup: {st.WellFormed}, {issues}")
-  let memo := evalAll ChapterSettingCases.σ v st
-  let [target] := (st.targetsOf st.nodes.length "arg").filter (RefTarget.selected v memo)
-    | throw (IO.userError "no unique contract target")
-  let some h := contentIn memo "arg" | throw (IO.userError "no argument")
-  unless target.root == "b" && targetAt ChapterSettingCases.σ st v store target h (.owned slotsT) do
-    throw (IO.userError "unexpected contract target")
-  let [selected] := st.selectedReadTargets "arg" v memo
-    | throw (IO.userError "inactive record removed the selected input")
-  unless selected.root == "b" && v.holds selected.cond && (st.refReads "arg" [] (some "len")).isSome do
-    throw (IO.userError "ordinary length lost its selected version")
-  let some (t, y) := st.checkedBase st.rootVer "arg" "observation" [] "len"
-    | throw (IO.userError "missing checked length")
-  unless decide (contentValue (evalAll ChapterSettingCases.σ v t) y = some window) do
-    throw (IO.userError "contract selects b but the checked length lost its selected version")
+  for (outer, input, root) in [(1, 1, "b"), (1, 0, "a"), (0, 0, "a")] do
+    let v : SValuation :=
+      { took := fun j => [("outer", outer), ("j", input)].lookup j
+        place := fun x => some (place x)
+        base := fun _ => some window
+        own := fun x => if x == "observation" then some (.owned window) else none }
+    let a : ArrivalAt ChapterSettingCases.σ :=
+      ⟨store, store, ValidityDigest.ofTrace #[], v.place, v.took⟩
+    let issues := (checkCovers ChapterSettingCases.σ st a v (fun _ => "")).problems
+    unless st.WellFormed && issues.isEmpty do throw (IO.userError s!"join setup: {st.WellFormed}, {issues}")
+    let memo := evalAll ChapterSettingCases.σ v st
+    let [target] := (st.targetsOf st.nodes.length "arg").filter (RefTarget.selected v memo)
+      | throw (IO.userError "no unique contract target")
+    let some h := contentIn memo "arg" | throw (IO.userError "no argument")
+    unless target.root == root && targetAt ChapterSettingCases.σ st v store target h (.owned slotsT) do
+      throw (IO.userError "unexpected contract target")
+    let [selected] := st.selectedReadTargets "arg" v memo
+      | throw (IO.userError "inactive record removed the selected input")
+    unless selected.root == root && v.holds selected.cond && (st.refReads "arg" [] (some "len")).isSome do
+      throw (IO.userError "ordinary length lost its selected version")
+    let some (t, y) := st.checkedBase st.rootVer "arg" "observation" [] "len"
+      | throw (IO.userError "missing checked length")
+    unless decide (contentValue (evalAll ChapterSettingCases.σ v t) y = some window) do
+      throw (IO.userError s!"contract selects {root} but the checked length lost its selected version")
 
 /- These are local selection witnesses. Only a protects its length.
 The same inner join is reached under distinct guards. -/
@@ -1261,6 +1263,16 @@ private def withoutRestriction (parents i : Nat) : Bool :=
 #guard (List.range 2).all (withoutRestriction 0)
 #guard (List.range 2).all (withoutRestriction 1)
 #guard (List.range 4).all (withoutRestriction 2)
+-- The same choice of right is excluded while its record is active.
+#guard !(sharedRead (sharedWindows 0 none) "outer" 0 0 1 "b")
+
+/-- A record without a condition leaves left as the only input. -/
+private def alwaysLeft : State ChapterSettingCases.σ :=
+  let st := sharedWindows 0 (some 0)
+  { st with joins := ([], "j", [0]) :: st.joins }
+
+#guard [0, 1, 2].all fun i => sharedRead alwaysLeft "outer" 0 i 0 "a"
+#guard !(sharedRead alwaysLeft "outer" 0 0 1 "b")
 #guard sharedRead (sharedWindows 1 none) "outer" 1 1 1 "b"
 #guard sharedRead (sharedWindows 2 none) "outer" 2 1 1 "b"
 
