@@ -8839,8 +8839,9 @@ def partRefTy : WinPart → T
   | .filled | .free => "Range<u64>"
   | _ => "u64"
 
-/-- A reference to a window's part `next` or `free`. Typing admits it with
-the type of `partRefTy` alone (`callsTyped`). The judgment refuses it: a place that
+/-- A reference to a window's part `next` or `free`. Typing admits `next` with
+the element's type alone, and `free`, as every range, with a type whose elements
+a range reaches (`tyAgrees`), so never with the window's own (`callsTyped`). The judgment refuses it: a place that
 names a window's part is no program's to reference [TYPE-10], which
 `formationRejection` raises through `accessRejection`. -/
 def partLocal (t : T) (part : WinPart) : Lowered :=
@@ -8854,7 +8855,8 @@ def partLocal (t : T) (part : WinPart) : Lowered :=
 
 #guard [WinPart.next, .free].all fun part =>
   ["u64", "Range<u64>", "bool", "Slots<u64>", "Ring<u64>", "Paged<u64>", "Array<u64>"].all fun t =>
-    callsTyped cells (partLocal t part).prog == (t == partRefTy part)
+    callsTyped cells (partLocal t part).prog ==
+      (if part == .free then cells.rangeElem? t == some "u64" else t == "u64")
 
 /-- A window of one filled slot and one spare slot, so that its part `next`
 and its part `free` each select a slot. -/
