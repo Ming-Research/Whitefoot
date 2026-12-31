@@ -64,8 +64,8 @@ theorem arm_fit (reads : StateReading src prm sp consts) (hf : f ∈ src.fns)
     (gives : ∀ c p, (matched s).kids.find? (·.prod == "expr") = some c → scrutineeThrough? c = some p →
       (∀ k t, N k t = s!"{q}.{0} {s!"arm {k} {t}"}") ∧
       Formed.Gives opt fun m => ∀ name variant field take, m.payload name variant field = some take →
-        MakesPart (sourceFixes (prm.storage src) sp f) take name) :
-    ArmFit (sourceFixes (prm.storage src) sp f) s q opt N := by
+        MakesPart (sourceFixes prm src sp f) take name) :
+    ArmFit (sourceFixes prm src sp f) s q opt N := by
   have kind := RootTypes.matched_kind kind
   have D := stmt_derived reads hf hs
   obtain ⟨plain, _, _, _, prod, kids, only⟩ := matched_back b (RootTypes.root_of D) kind
@@ -79,7 +79,12 @@ theorem arm_fit (reads : StateReading src prm sp consts) (hf : f ∈ src.fns)
   have root := fun R => arm_no_root reads hf hs orig (R := R) site
   by_cases part : PartOf (prm.storage src) f (binderName p.2 (q ++ [k]))
   rotate_left
-  · exact .inl fun whole => whole.elim (fun ⟨R, point⟩ => root R point) part
+  · refine .inl fun whole => ?_
+    rcases whole with ⟨R, point⟩ | is | run
+    · exact root R point
+    · exact part is
+    · obtain ⟨_, ⟨_, _, _, _, _, _, _, _, name, _⟩, _⟩ := run_site reads hf run site hs
+      exact absurd (RootTypes.binder_position name) (by simp)
   obtain ⟨p0, payload, _, _, _, from_, _⟩ := part_site reads hf part site hs
   have from_ : RootTypes.FromArm s0.stmt q (binderName p.2 (q ++ [k])) p0 payload := by
     rcases from_ with ⟨⟨_, _, _, _, _, _, _, _, name, _⟩, _⟩ | arm
@@ -103,7 +108,7 @@ theorem arm_fit (reads : StateReading src prm sp consts) (hf : f ∈ src.fns)
 
 theorem value_ok (reads : StateReading src prm sp consts) (hf : f ∈ src.fns) (formal : FormalRoots sp f)
     (q : SPos) (v : String) :
-    MatchOK (sourceFixes (prm.storage src) sp f) (Matched.value (σ := σ) (binderName "%scrutinee" q) v) :=
+    MatchOK (sourceFixes prm src sp f) (Matched.value (σ := σ) (binderName "%scrutinee" q) v) :=
   ⟨.calm (machine_clear reads hf (x := "%scrutinee") (by decide) q) .nil,
     walks_one (local_leave reads hf formal _ _), fun _ h => by cases h⟩
 

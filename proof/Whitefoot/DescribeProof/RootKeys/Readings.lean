@@ -72,9 +72,9 @@ variable {R : Reader} {src : SourceProgram}
 /-- Use the source fixing relation of the function at this program point.
 The code walks are supplied by the proof of known referents. -/
 theorem source_paths (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
-    (walks : ∀ f ∈ (R.source src).fns, FnWalks (sourceFixes ((R.params src).storage (R.source src)) (R.stateParams src) f)
+    (walks : ∀ f ∈ (R.source src).fns, FnWalks (sourceFixes (R.params src) (R.source src) (R.stateParams src) f)
       (R.params src) (R.stateParams src) (R.source src) f) :
-    Paths R src (sourceFixes ((R.params src).storage (R.source src)) (R.stateParams src)) :=
+    Paths R src (sourceFixes (R.params src) (R.source src) (R.stateParams src)) :=
   ⟨accepts, reads, laws, source_sound accepts reads laws, walks⟩
 
 end Kernel.DescribeProof.RootKeys

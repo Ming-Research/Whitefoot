@@ -36,7 +36,7 @@ theorem Paths.runKeeps (D : Paths R src G) (covered : StepStaysCovered)
 declaration of a fixed binding from any act that leaves its version alone. -/
 theorem rootKeysKept_of_walks
     (walks : ∀ (R : Reader) (src : SourceProgram), R.Accepts src → R.Reads src → StateLaws (R.setting src) →
-      ∀ f ∈ (R.source src).fns, FnWalks (sourceFixes ((R.params src).storage (R.source src)) (R.stateParams src) f)
+      ∀ f ∈ (R.source src).fns, FnWalks (sourceFixes (R.params src) (R.source src) (R.stateParams src) f)
         (R.params src) (R.stateParams src) (R.source src) f) : RootKeysKept := by
   intro covered _ _ _ _ _ R w permits src env start received h _ m prior _
   have D := source_paths h.accepts h.reads h.laws (walks R src h.accepts h.reads h.laws)

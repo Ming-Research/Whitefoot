@@ -2918,6 +2918,8 @@ public import Whitefoot.DescribeProof.KnownReferents.Targets
 public import Whitefoot.DescribeProof.KnownReferents.Holds
 public import Whitefoot.DescribeProof.KnownReferents.FixedSources
 public import Whitefoot.DescribeProof.KnownReferents.ExactRuns
+public import Whitefoot.DescribeProof.KnownReferents.ExactWalks
+public import Whitefoot.DescribeProof.KnownReferents.ExactCode
 public import Whitefoot.DescribeProof.KnownReferents.Transfers
 public import Whitefoot.DescribeProof.KnownReferents.Code
 public import Whitefoot.DescribeProof.KnownReferents.Source

@@ -148,7 +148,7 @@ theorem same_known (accepts : R.Accepts src) (reads : R.Reads src) (laws : State
     {f : SourceFn} (hf : f ∈ (R.source src).fns) {p q : SPt} (hp : p.fn = f.name) (hq : q.fn = f.name)
     {S T : State (R.setting src)} (stateP : R.stateAt src p = some S) (stateQ : R.stateAt src q = some T) :
     S.known = T.known := by
-  have good := KnownReferents.good_states (G := KnownReferents.sourceFixes ((R.params src).storage (R.source src)) (R.stateParams src)) accepts reads laws
+  have good := KnownReferents.good_states (G := KnownReferents.sourceFixes (R.params src) (R.source src) (R.stateParams src)) accepts reads laws
     (KnownReferents.source_sound accepts reads laws) (KnownReferents.source_walks R src accepts reads laws)
   exact (good p S stateP f hf hp).2.known.trans (good q T stateQ f hf hq).2.known.symm
 

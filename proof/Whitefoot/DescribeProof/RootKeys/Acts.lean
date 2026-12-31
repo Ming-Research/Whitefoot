@@ -319,6 +319,24 @@ theorem along_from (laws : StateLaws σ) (S : F.Sound) {ok : String → Prop} {a
         (fun y old => (given y old).act laws wf h1)
         (fun w admit => declare_keeps laws S wf g held h1 (fun _ _ R hr => absurd hr (apart R)) w (from_ w admit))
         h2 pre post rest tail
+  | @run ok x r name ver before acts first _ version apart off _ _ ih0 ih =>
+    intro st a b prior out wf g given held formed pre post eq taken
+    rw [FormsProof.actsFormed_append, Bool.and_eq_true] at formed
+    obtain ⟨h0, formed⟩ := formed
+    rcases cut_around eq with ⟨rest, eq⟩ | ⟨more, rfl, last⟩
+    · exact ih0 wf g given held h0 pre rest eq taken
+    obtain ⟨mid, inner, one, two⟩ := FormsProof.taken_split before taken
+    obtain ⟨wf1, g1⟩ := first.good laws S wf g given h0 before [] (List.append_nil _).symm
+    have held1 := ih0 wf g given held h0 before [] (List.append_nil _).symm one
+    obtain ⟨_, _, from_, tail⟩ := FormsProof.taken_cons two
+    obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.1
+      (show ((Act.declare x r name ver).formedIn (st.applyAll before) &&
+        ((st.applyAll before).perform (.declare x r name ver)).actsFormed acts) = true from formed)
+    rw [RootTypes.applyAll_append]
+    exact ih (RootTypes.perform_wf laws wf1 h1) (run_good laws wf1 g1 version apart off h1)
+      (fun y old => ((given y old).acts laws wf h0).act laws wf1 h1)
+      (fun w admit => declare_keeps laws S wf1 g1 held1 h1 (fun _ _ R hr => absurd hr (apart R)) w (from_ w admit))
+      h2 more post last tail
 
 /-- A prefix may stop between the borrow or copy and its declaration. -/
 theorem along (laws : StateLaws σ) (S : F.Sound) {acts : List (Act σ)} (walk : KnownReferents.Walks F acts)

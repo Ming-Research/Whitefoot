@@ -27,7 +27,7 @@ def ResultMatched (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (
 def StatementWalks (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) : Prop :=
   ∀ (pt : SourcePt) {s0 s m rd}, pt.fn = f.name → stmtAt f.body pt.pos = some s0 →
     RowSource prm sp src f pt.pos m rd s0 s → (pt.phase = 1 → ResultMatched prm sp src f s) → ∀ fuel,
-      EdgeList (sourceFixes (prm.storage src) sp f) (stmtEdges prm sp src f pt s rd fuel)
+      EdgeList (sourceFixes prm src sp f) (stmtEdges prm sp src f pt s rd fuel)
 
 open _root_.Kernel.DescribeProof.Formed in
 /-- A match that a function reaches at phase 1 is there from the call whose result it
@@ -57,7 +57,7 @@ variable (reads : StateReading src prm sp consts) (hf : f ∈ src.fns) (formal :
 include reads hf formal rows
 
 theorem sym_walks (fn : pt.fn = f.name) (live : pt ∈ reachable (entryOf f) (fnEdges prm sp src f).2) :
-    EdgeList (sourceFixes (prm.storage src) sp f) (symEdgesOf prm sp src f pt) := by
+    EdgeList (sourceFixes prm src sp f) (symEdgesOf prm sp src f pt) := by
   unfold symEdgesOf
   split
   · exact edges_nil
@@ -99,10 +99,10 @@ theorem sym_walks (fn : pt.fn = f.name) (live : pt ∈ reachable (entryOf f) (fn
               exact (w.after c called).append done
           · exact rows pt fn hs source result _
 
-theorem fn_walks : FnWalks (sourceFixes (prm.storage src) sp f) prm sp src f := by
+theorem fn_walks : FnWalks (sourceFixes prm src sp f) prm sp src f := by
   have all : ∀ e ∈ (Formed.fnPoints f).flatMap (symEdgesOf prm sp src f),
       e.src ∈ reachable (entryOf f) (fnEdges prm sp src f).2 →
-        EdgeWalks (sourceFixes (prm.storage src) sp f) e := by
+        EdgeWalks (sourceFixes prm src sp f) e := by
     intro e he live
     obtain ⟨member, fn, _⟩ := Formed.edge_at prm sp src f he
     exact sym_walks reads hf formal rows fn live e member

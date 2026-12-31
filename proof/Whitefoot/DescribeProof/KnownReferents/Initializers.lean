@@ -67,19 +67,19 @@ structure Initializer (prm : RowParams) (sp : SourceStateParams σ) (src : Sourc
     (q : SPos) (m : PartMove) (rd : ActReads σ) (s0 rhs e : Tree) (r : String) : Prop where
   args : Args (Operand f q m) e
   site : AtStmt f r q
-  fixed : (sourceFixes (prm.storage src) sp f).Whole r → rd = scopeReads prm sp src f q ∧
+  fixed : (sourceFixes prm src sp f).Whole r → rd = scopeReads prm sp src f q ∧
     s0.stmt.kids.find? (·.prod == "ordinary_let_rhs") = some rhs ∧ (∃ p, FromLet s0.stmt q r p) ∧
       ∃ ak, e.kids = [.node "atom" ak]
 
 theorem Initializer.call (h : Initializer prm sp src f q m rd s0 rhs e r)
-    {ck : List Tree} (eq : e.kids = [.node "call" ck]) : ¬ (sourceFixes (prm.storage src) sp f).Whole r := by
+    {ck : List Tree} (eq : e.kids = [.node "call" ck]) : ¬ (sourceFixes prm src sp f).Whole r := by
   intro whole
   obtain ⟨_, _, _, _, atom⟩ := h.fixed whole
   have bad : ("atom" : String) = "call" := congrArg Tree.prod (List.cons.inj (atom.symm.trans eq)).1
   exact absurd bad (by decide)
 
 theorem Initializer.declared (h : Initializer prm sp src f q m rd s0 rhs e r)
-    {dc : DeclaredCall σ} (eq : declaredCall? prm sp src f.name e = some dc) : ¬ (sourceFixes (prm.storage src) sp f).Whole r := by
+    {dc : DeclaredCall σ} (eq : declaredCall? prm sp src f.name e = some dc) : ¬ (sourceFixes prm src sp f).Whole r := by
   intro whole
   obtain ⟨_, _, _, _, atom⟩ := h.fixed whole
   unfold declaredCall? callOf instanceOf? at eq
@@ -87,7 +87,7 @@ theorem Initializer.declared (h : Initializer prm sp src f q m rd s0 rhs e r)
   cases eq
 
 theorem Initializer.object (h : Initializer prm sp src f q m rd s0 rhs e r)
-    {obj : ObjectOp × List Tree} (eq : objectOf prm src e = some obj) : ¬ (sourceFixes (prm.storage src) sp f).Whole r := by
+    {obj : ObjectOp × List Tree} (eq : objectOf prm src e = some obj) : ¬ (sourceFixes prm src sp f).Whole r := by
   intro whole
   obtain ⟨_, _, _, _, atom⟩ := h.fixed whole
   rw [objectOf, atom] at eq
@@ -142,7 +142,7 @@ theorem ordinary_init (direct : Direct prm sp src f q s0 s rd) (is : s.prod = "l
   exact ⟨scope, right, origin, ak, atom⟩
 
 theorem joined_clear (direct : Direct prm sp src f q s0 s rd) {y : String} {ck : List Tree}
-    (found : spawnBinding? s = some (y, ck)) : ¬ (sourceFixes (prm.storage src) sp f).Whole (binderName y q) := by
+    (found : spawnBinding? s = some (y, ck)) : ¬ (sourceFixes prm src sp f).Whole (binderName y q) := by
   have self := RootTypes.stmt_same (s := s) (by rw [b.prod]; exact RootTypes.stmt_bare_at reads hf hs)
   obtain ⟨is, _, _, _, _, _, kids, rfl, right, expr, call⟩ := RootTypes.spawn_let found self
   exact (ordinary_init reads hf hs b direct is kids right expr).call call
@@ -153,10 +153,10 @@ theorem initialized {sig : EntrySig σ} (entry : sp.entry f = some sig) (formed 
     (init : Initializer prm sp src f q m rd s0 rhs e r) (expr : rhs.kids.find? (·.prod == "expr") = some e)
     {fuel : Nat} {name v : String} {acts : List (Act σ)}
     (made : exprActs prm sp src rd σ.truth fuel name e = some (acts, v)) (y : String) :
-    Walks (sourceFixes (prm.storage src) sp f) (acts ++ [.declare y r v s!"{q}.{0} {"version"}"]) := by
-  by_cases fixed : (sourceFixes (prm.storage src) sp f).Whole r
+    Walks (sourceFixes prm src sp f) (acts ++ [.declare y r v s!"{q}.{0} {"version"}"]) := by
+  by_cases fixed : (sourceFixes prm src sp f).Whole r
   · obtain ⟨rfl, right, ⟨p0, origin⟩, _⟩ := init.fixed fixed
-    rcases fixed with ⟨_, point⟩ | part
+    rcases fixed with ⟨_, point⟩ | part | run
     · exact fixed_declaration reads hf entry formed hs is init.site right expr point made y
     · have part : PartOf (prm.storage src) f r := part
       obtain ⟨p, payload, z, b, steps, from_, kids, hb, plain, copied⟩ := part_site reads hf part init.site hs
@@ -173,9 +173,19 @@ theorem initialized {sig : EntrySig σ} (entry : sp.entry f = some sig) (formed 
       cases expr.symm.trans expr'
       rw [exprActs, atom] at made
       change atomActs (scopeReads prm sp src f q) name fuel (.node "atom" ak) = some (acts, v) at made
-      obtain ⟨as, a, rfl, makes⟩ := part_acts (F := sourceFixes (prm.storage src) sp f) refers kids hb plain
+      obtain ⟨as, a, rfl, makes⟩ := part_acts (F := sourceFixes prm src sp f) refers kids hb plain
         (copied rfl) made
       exact walks.bind_last makes part version fun R point => part_apart reads hf part R point
+    · have run : RunOf prm src sp f r := run
+      obtain ⟨p, let_, gives⟩ := run_site reads hf run init.site hs
+      have version : Version f r s!"{q}.{0} {"version"}" :=
+        .inr ⟨q, s0, init.site, hs, .inl ⟨.inr ⟨p, let_⟩, by rw [is]; rfl⟩⟩
+      have walks := expr_walks (source_inputs reads hf names) init.args made
+      obtain ⟨_, _, _, _, _, _, ak, _, _, right', expr', atom, _⟩ := let_
+      cases right.symm.trans right'
+      cases expr.symm.trans expr'
+      rw [exprActs, atom] at made
+      exact WalksFrom.run walks run version run.step.root run.step.part (gives _ _ _ right expr atom _ _ _ _ made) .nil
   · exact (expr_walks (source_inputs reads hf names) init.args made).append (walks_one fixed)
 
 end Kernel.DescribeProof.KnownReferents

@@ -59,10 +59,10 @@ structure RowNames (prm : RowParams) (src : Source) (sp : SourceStateParams σ) 
     (m : PartMove) (rd : ActReads σ) : Prop where
   names : ∀ x, rd.names.lookup x = (m.names q ++ scopeAt f q).lookup x
   atoms : HeldAtoms m.held
-  refers : ∀ r R, rd.referent r = some R → ¬(sourceFixes (prm.storage src) sp f).Whole R
-  place : ∀ r rp, rd.place r = some rp → ¬(sourceFixes (prm.storage src) sp f).Whole rp.root
+  refers : ∀ r R, rd.referent r = some R → ¬(sourceFixes prm src sp f).Whole R
+  place : ∀ r rp, rd.place r = some rp → ¬(sourceFixes prm src sp f).Whole rp.root
   measure : ∀ p b how, rd.measure p = some (b, how) → ∃ s, p.kids = b.kids ++ [s] ∧ isReferentStep s = false
-  fixed : ∀ r, (sourceFixes (prm.storage src) sp f).Whole r → rd.fixed r = true
+  fixed : ∀ r, (sourceFixes prm src sp f).Whole r → rd.fixed r = true
 
 theorem RowNames.scope (w : RowNames prm src sp f q m rd) {y : String} (source : y.toList.head? ≠ some '#') :
     rd.names.lookup y = (scopeAt f q).lookup y := by
@@ -110,7 +110,7 @@ theorem seen_offsets (atoms : HeldAtoms m.held) (seen : Seen f q (m.written p))
 
 theorem source_path (w : RowNames prm src sp f q m rd) (seen : Seen f q (m.written p))
     (use : throughReferent f q (m.written p) = true ∨ bare = true ∧ (m.written p).kids.length = 1) :
-    PathInput (sourceFixes (prm.storage src) sp f) rd (Operand f q m) bare p := by
+    PathInput (sourceFixes prm src sp f) rd (Operand f q m) bare p := by
   intro x steps hk
   obtain ⟨_, prods, shape, plain⟩ := place_shape w.atoms (seen.derived.imp fun _ h => h.fit) hk
   refine ⟨fun r hr known => ?_, seen_offsets w.atoms seen hk⟩
@@ -131,7 +131,7 @@ variable (reads : StateReading src prm sp consts) (hf : f ∈ src.fns)
 include reads hf
 
 theorem held_clear {y : String} (q : SPos) (word : y.toList.head? = some '#') :
-    ¬(sourceFixes (prm.storage src) sp f).Whole (binderName y q) := by
+    ¬(sourceFixes prm src sp f).Whole (binderName y q) := by
   intro whole
   obtain ⟨_, _, found⟩ := whole_place whole
   have head : (binderName y q).toList.head? = some '#' := by
@@ -148,7 +148,7 @@ theorem held_clear {y : String} (q : SPos) (word : y.toList.head? = some '#') :
 
 /-- A move of a generated holding variable cannot consume a source binding. -/
 theorem held_path (w : RowNames prm src sp f q m rd) {a : Tree} (held : m.held.lookup x.text = some a) :
-    PathInput (sourceFixes (prm.storage src) sp f) rd (Operand f q m) false (.node "place" [.node "pbase" [.leaf x]]) := by
+    PathInput (sourceFixes prm src sp f) rd (Operand f q m) false (.node "place" [.node "pbase" [.leaf x]]) := by
   intro y ss hk
   cases hk
   refine ⟨fun r hr known => ?_, fun s hs => by cases hs⟩
@@ -159,7 +159,7 @@ theorem held_path (w : RowNames prm src sp f q m rd) {a : Tree} (held : m.held.l
   exact absurd known (held_clear reads hf q (w.atoms _ (mem_of_lookup _ held)).1)
 
 theorem read_input (w : RowNames prm src sp f q m rd) (seen : Seen f q (m.written p)) (is : (m.written p).prod = "place") :
-    PathInput (sourceFixes (prm.storage src) sp f) rd (Operand f q m) true p := by
+    PathInput (sourceFixes prm src sp f) rd (Operand f q m) true p := by
   have use := copied reads hf (seen.place is)
   obtain ⟨ks, eq⟩ := node_of is (by decide)
   have checked : ((m.written p).kids.length == 1 || throughReferent f q (m.written p)) = true := by
@@ -172,7 +172,7 @@ theorem read_input (w : RowNames prm src sp f q m rd) (seen : Seen f q (m.writte
 
 /-- The name, shape and use conditions on a row give all five evaluations
 their input conditions. -/
-theorem source_inputs (w : RowNames prm src sp f q m rd) : Inputs (sourceFixes (prm.storage src) sp f) rd (Operand f q m) := by
+theorem source_inputs (w : RowNames prm src sp f q m rd) : Inputs (sourceFixes prm src sp f) rd (Operand f q m) := by
   refine ⟨w.refers, w.place, fun x r hr y => ?_, w.measure, w.fixed, ?_, ?_, ?_⟩
   · rw [w.names, RootTypes.lookup_append] at hr
     unfold PartMove.names at hr
@@ -209,7 +209,7 @@ theorem source_inputs (w : RowNames prm src sp f q m rd) : Inputs (sourceFixes (
       have hk : ks = [.leaf word, p] := hk
       subst ks
       have original : m.written (.node "atom" [.leaf word, p]) = .node "atom" [.leaf word, m.written p] →
-          PathInput (sourceFixes (prm.storage src) sp f) rd (Operand f q m) false p := by
+          PathInput (sourceFixes prm src sp f) rd (Operand f q m) false p := by
         intro eq
         rw [eq] at seen
         intro x steps kids

@@ -142,7 +142,7 @@ theorem known_run (given : OperandPremises env start received m prior s f K fn r
     have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some given.fn_
     have ident : (SPt.of f.point).fn = fn.name := (RootTypes.named_fn given.fn_).symm
     let remaining := ((Act.read y r [] :: rest) ++ (after ++ later)) ++ post
-    have atPrefix := good_along (G := sourceFixes ((R.params src).storage (R.source src)) (R.stateParams src)) H.accepts H.reads H.laws
+    have atPrefix := good_along (G := sourceFixes (R.params src) (R.source src) (R.stateParams src)) H.accepts H.reads H.laws
       (source_sound H.accepts H.reads H.laws) (source_walks R src H.accepts H.reads H.laws) hf
       (SPt.of f.point) initial (pre ++ remaining)
     obtain ⟨wf, good⟩ := atPrefix pre remaining transfer ident rfl
@@ -163,7 +163,7 @@ theorem known_run (given : OperandPremises env start received m prior s f K fn r
       obtain ⟨wt, gt⟩ := atPrefix xs ys transfer ident splitAt
       rw [formal_known wt, gt.known]
       obtain ⟨_, _, _, _, z, _, _, rfl⟩ := guard
-      cases lookup : (sourceFixes ((R.params src).storage (R.source src)) (R.stateParams src) fn).known.lookup
+      cases lookup : (sourceFixes (R.params src) (R.source src) (R.stateParams src) fn).known.lookup
           (referentName (binderName z (f.point.pos ++ [0]))) with
       | none => rfl
       | some d => exact absurd rfl (KnownReferents.state_apart H.reads hf formal z _ _ (mem_of_lookup _ lookup))
@@ -277,7 +277,7 @@ theorem known_place (given : OperandPremises env start received m prior s f K fn
       have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some given.fn_
       have ident : (SPt.of f.point).fn = fn.name := (RootTypes.named_fn given.fn_).symm
       obtain ⟨wf, good⟩ := good_along
-        (G := sourceFixes ((R.params src).storage (R.source src)) (R.stateParams src)) H.accepts H.reads H.laws
+        (G := sourceFixes (R.params src) (R.source src) (R.stateParams src)) H.accepts H.reads H.laws
         (source_sound H.accepts H.reads H.laws) (source_walks R src H.accepts H.reads H.laws) hf
         (SPt.of f.point) initial _ pre _ transfer ident rfl
       obtain ⟨selected, unknown⟩ := part_reading listed root place

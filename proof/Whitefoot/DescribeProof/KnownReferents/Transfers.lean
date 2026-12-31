@@ -78,15 +78,21 @@ theorem call_roots {st : State σ} (c : Clear (fun r => ¬ F.Whole r) st) (info 
     · exact hs r hr
   · exact written.2
 
-theorem good_call (hl : StateLaws σ) (S : F.Sound) {st : State σ} (w : WF st) (g : Good F st) {info : CallInfo σ}
+theorem call_same (hl : StateLaws σ) {st : State σ} (w : WF st) (g : Good F st) {info : CallInfo σ}
     (hf : info.formedIn st = true) :
-    WF (callContinuation σ st info) ∧ Good F (callContinuation σ st info) := by
+    WF (callContinuation σ st info) ∧ Same F st (callContinuation σ st info) := by
   have formed := callFormed_of hf
   have V := CallReads.callValued_versions w.wellFormed info formed.formed.nodes
   have valued : Same F st (callValued σ st info) :=
     ⟨(callValued_inv hl w formed).rooted.adds.kept, V.known, call_roots g.clear info⟩
   have q := callContinuation_quiet hl w hf
-  exact ⟨q.2, g.same S (valued.trans (same_quiet q.1)) ((stores_call st info).clear g.clear)⟩
+  exact ⟨q.2, valued.trans (same_quiet q.1)⟩
+
+theorem good_call (hl : StateLaws σ) (S : F.Sound) {st : State σ} (w : WF st) (g : Good F st) {info : CallInfo σ}
+    (hf : info.formedIn st = true) :
+    WF (callContinuation σ st info) ∧ Good F (callContinuation σ st info) :=
+  have same := call_same hl w g hf
+  ⟨same.1, g.same S same.2 ((stores_call st info).clear g.clear)⟩
 
 /-! ## A loop's header -/
 
@@ -98,9 +104,9 @@ structure Avoids (F : Fixes) (h : HeaderInfo) : Prop where
   targets : ∀ x ∈ h.summaries, ∀ l ∈ x.2, ¬ F.Whole l.root
   binder : ∀ b, h.counted = some b → ¬ F.Whole b.root
 
-theorem good_header (hl : StateLaws σ) (S : F.Sound) (derives : State σ → Obligation → Bool) {st : State σ}
-    (w : WF st) (g : Good F st) {h : HeaderInfo} (away : Avoids F h) {nexts : List (State σ)}
-    (hf : h.formedIn st nexts = true) : WF (header σ derives st h) ∧ Good F (header σ derives st h) := by
+theorem header_same (hl : StateLaws σ) (derives : State σ → Obligation → Bool) {st : State σ}
+    (w : WF st) {h : HeaderInfo} (away : Avoids F h) {nexts : List (State σ)}
+    (hf : h.formedIn st nexts = true) : WF (header σ derives st h) ∧ Same F st (header σ derives st h) := by
   have ok := headerOk_of hf
   have made := headerSummaries_made hl w ok
   obtain ⟨adds, wV⟩ := headerValues_wf hl derives w ok
@@ -113,7 +119,13 @@ theorem good_header (hl : StateLaws σ) (S : F.Sound) (derives : State σ → Ob
     refine Bool.eq_false_iff.2 fun any => ?_
     obtain ⟨x, hx, e⟩ := List.any_eq_true.1 any
     exact away.holders x hx (beq_iff_eq.1 e ▸ hr)
-  exact ⟨q.2, g.same S (valued.trans (same_quiet q.1)) ((stores_header derives st h away.targets).clear g.clear)⟩
+  exact ⟨q.2, valued.trans (same_quiet q.1)⟩
+
+theorem good_header (hl : StateLaws σ) (S : F.Sound) (derives : State σ → Obligation → Bool) {st : State σ}
+    (w : WF st) (g : Good F st) {h : HeaderInfo} (away : Avoids F h) {nexts : List (State σ)}
+    (hf : h.formedIn st nexts = true) : WF (header σ derives st h) ∧ Good F (header σ derives st h) :=
+  have same := header_same hl derives w away hf
+  ⟨same.1, g.same S same.2 ((stores_header derives st h away.targets).clear g.clear)⟩
 
 /-! ## A join -/
 
@@ -124,10 +136,12 @@ theorem kept_of_mem {st T : State σ} (w : WF T) (h : ∀ n ∈ st.nodes, n ∈ 
   rwa [name] at at_
 
 /-- A join has each binding whose referent the source fixes at the version its
-inputs have it at. -/
-theorem good_join (hl : StateLaws σ) (S : F.Sound) {j : String} {fork : State σ} {inputs : List (State σ)}
+inputs have it at, and the nodes of one of them. -/
+theorem join_good (hl : StateLaws σ) (S : F.Sound) {j : String} {fork : State σ} {inputs : List (State σ)}
     (hf : joinFormed j fork inputs = true) (each : ∀ s ∈ inputs, WF s ∧ Good F s) :
-    WF (join σ j fork inputs) ∧ Good F (join σ j fork inputs) := by
+    (WF (join σ j fork inputs) ∧ Good F (join σ j fork inputs)) ∧
+      ∃ first ∈ inputs, NodesKept first (join σ j fork inputs) ∧
+        ∀ r ver, F.Whole r → (join σ j fork inputs).rootVer r = some ver → first.rootVer r = some ver := by
   have hw := fun s hs => (each s hs).1
   have B := Bounds.formed_of hl hf
   have I := inputs_of hl hf hw
@@ -158,9 +172,10 @@ theorem good_join (hl : StateLaws σ) (S : F.Sound) {j : String} {fork : State �
     · have e1 : r = q.1 := congrArg Prod.fst e
       have bound : ∀ s ∈ inputs, ∀ v, s.rootVer q.1 = some v → F.version q.1 v := by
         intro s hs v hv'
-        rcases hr with ⟨R, hR⟩ | part
+        rcases hr with ⟨R, hR⟩ | part | run
         · exact ((each s hs).2.held q.1 R v (e1 ▸ hR) hv').1
         · exact ((each s hs).2.parts q.1 v (e1 ▸ part) hv').1
+        · exact (each s hs).2.runs q.1 v (e1 ▸ run) hv'
       obtain ⟨common, differ⟩ := List.mem_filter.1 hq
       obtain ⟨here, all⟩ := List.mem_filter.1 common
       have at_ := Bounds.lookup_mem_nodup first.roots (B.roots first hfi) (r := q.1) (ver := q.2) here
@@ -186,7 +201,8 @@ theorem good_join (hl : StateLaws σ) (S : F.Sound) {j : String} {fork : State �
     exact (each first hfi).2.clear n (List.mem_of_mem_drop hn)
   have forkKnown : fork.known = F.known := (I.known first hfi).symm.trans (each first hfi).2.known
   have clear := clear_join j forked fun s hs => (each s hs).2.clear
-  refine ⟨wJ, ?_, clear, fun r R ver hr hv => ?_, fun y hy => ?_, fun r ver hr hv => ?_⟩
+  refine ⟨⟨wJ, ?_, clear, fun r R ver hr hv => ?_, fun y hy => ?_, fun r ver hr hv => ?_,
+    fun r ver hr hv => (each first hfi).2.runs r ver hr (same r ver (.inr (.inr hr)) hv)⟩, first, hfi, kept, same⟩
   · exact G.known.trans (made.known.trans forkKnown)
   · obtain ⟨h1, h2⟩ := (each first hfi).2.held r R ver hr (same r ver (F.whole_of hr) hv)
     exact ⟨h1, h2.kept kept⟩
@@ -207,8 +223,12 @@ theorem good_join (hl : StateLaws σ) (S : F.Sound) {j : String} {fork : State �
     cases hv : (join σ j fork inputs).rootVer y with
     | none => exact absurd ((congrFun G' y).symm.trans hv) there
     | some ver => exact (same y ver (S.whole y hy) hv).symm.trans at_
-  · obtain ⟨h1, h2⟩ := (each first hfi).2.parts r ver hr (same r ver (.inr hr) hv)
+  · obtain ⟨h1, h2⟩ := (each first hfi).2.parts r ver hr (same r ver (.inr (.inl hr)) hv)
     exact ⟨h1, h2.kept kept⟩
+
+theorem good_join (hl : StateLaws σ) (S : F.Sound) {j : String} {fork : State σ} {inputs : List (State σ)}
+    (hf : joinFormed j fork inputs = true) (each : ∀ s ∈ inputs, WF s ∧ Good F s) :
+    WF (join σ j fork inputs) ∧ Good F (join σ j fork inputs) := (join_good hl S hf each).1
 
 /-! ## A function's entry -/
 
@@ -221,6 +241,7 @@ structure Enters (F : Fixes) (sig : EntrySig σ) : Prop where
   passed : ∀ y, F.passed y → ∃ ty, (y, ty, true) ∈ sig.params
   apart : ∀ p ∈ sig.params, p.2.2 = true → ¬ F.Whole (referentName p.1)
   part : ∀ p ∈ sig.params, ¬ F.part p.1
+  run : ∀ p ∈ sig.params, ¬ F.run p.1
 
 theorem good_entry (hl : StateLaws σ) {sig : EntrySig σ} (hf : sig.formed = true) (E : Enters F sig) :
     WF (stateAtEntry σ sig) ∧ Good F (stateAtEntry σ sig) := by
@@ -266,7 +287,8 @@ theorem good_entry (hl : StateLaws σ) {sig : EntrySig σ} (hf : sig.formed = tr
         · exact absurd (at_.1 ▸ hr) (E.apart _ hp rfl)
     subst same
     exact ⟨ty, isRef, hp⟩
-  refine ⟨q.2, q.1.known.trans E.known.symm, clear, fun r R ver hr hv => ?_, fun y hy => ?_, fun r ver hr hv => ?_⟩
+  refine ⟨q.2, q.1.known.trans E.known.symm, clear, fun r R ver hr hv => ?_, fun y hy => ?_, fun r ver hr hv => ?_,
+    fun r ver hr hv => ?_⟩
   · obtain ⟨ty, isRef, hp⟩ := param r ver (F.whole_of hr) hv
     rw [q.1.rootVer] at hv
     obtain ⟨isRef', whole, version⟩ := E.own _ hp R hr
@@ -302,7 +324,25 @@ theorem good_entry (hl : StateLaws σ) {sig : EntrySig σ} (hf : sig.formed = tr
   · obtain ⟨ty, hp⟩ := E.passed y hy
     rw [q.1.rootVer]
     exact entryRoots_rootVer_param hf hp
-  · obtain ⟨_, _, hp⟩ := param r ver (.inr hr) hv
+  · obtain ⟨_, _, hp⟩ := param r ver (.inr (.inl hr)) hv
     exact absurd hr (E.part _ hp)
+  · obtain ⟨_, _, hp⟩ := param r ver (.inr (.inr hr)) hv
+    exact absurd hr (E.run _ hp)
+
+/-- No binding of a run whose start the source fixes is bound at a function's entry. -/
+theorem entry_no_run (hl : StateLaws σ) {sig : EntrySig σ} (hf : sig.formed = true) (E : Enters F sig) {r ver : String}
+    (run : F.run r) : (stateAtEntry σ sig).rootVer r ≠ some ver := by
+  intro hv
+  -- The same walk with no version at all for such a binding.
+  let bare : Fixes :=
+    { refers := fun _ _ => False, part := fun _ => False, run := F.run, version := fun _ _ => False,
+      passed := fun _ => False, stays := F.stays, known := F.known }
+  have E' : Enters bare sig :=
+    ⟨E.known, fun _ _ _ h => h.elim, fun _ h => h.elim, fun p hp is whole => E.apart p hp is (by
+      rcases whole with ⟨_, h⟩ | h | h
+      · exact h.elim
+      · exact h.elim
+      · exact .inr (.inr h)), fun _ _ h => h, E.run⟩
+  exact (good_entry hl hf E').2.runs r ver run hv
 
 end Kernel.DescribeProof.KnownReferents

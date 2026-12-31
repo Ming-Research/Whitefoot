@@ -36,7 +36,7 @@ theorem dispatch (reads : StateReading src prm sp consts) (hf : f ∈ src.fns)
     (hs : stmtAt f.body q = some s0) (b : Back s0 m s) (names : RowNames prm src sp f q m rd)
     (kind : (testKind? s).getD s.prod = "match_stmt")
     (expr : (matched s).kids.find? (·.prod == "expr") = some e) :
-    Dispatch (sourceFixes (prm.storage src) sp f) rd (Operand f q m) e := by
+    Dispatch (sourceFixes prm src sp f) rd (Operand f q m) e := by
   have R := root_of (stmt_derived reads hf hs)
   obtain ⟨_, other, node, _, _, kids, only⟩ := matched_back b R (RootTypes.matched_kind kind)
   have found : (matched s0.stmt).kids.find? (·.prod == "expr") = some (m.written e) := by
