@@ -1,8 +1,8 @@
 module
 
 public import Whitefoot.Interface.Relations
-public import Whitefoot.Interface.Constructs
 public import Whitefoot.Concurrency
+public import Whitefoot.Realizes
 
 /-!
 # The statements of part L4

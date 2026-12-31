@@ -3,7 +3,6 @@ module
 public import Whitefoot.StateListed
 public import Whitefoot.TypeSteps
 public import Whitefoot.Interpreter
-public import Whitefoot.Realizes
 public import Whitefoot.Interface.Relations
 
 /-!
