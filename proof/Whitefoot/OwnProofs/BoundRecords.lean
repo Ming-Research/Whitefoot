@@ -262,10 +262,10 @@ private theorem start_own {entry n : P} {args : List (String × Held)} {dest : O
     have own : BindMode.ref = .own := beq_iff_eq.mp (List.all_eq_true.mp typed.1.2 _ par)
     cases own
 
-theorem start_records {now : Prop} {entry n : P} {args : List (String × Held)} {dest : Option Place}
+theorem start_records {entry n : P} {args : List (String × Held)} {dest : Option Place}
     {walk : Option (Owned → List ObjId)} {callers : List (Frame P)} {N : Machine P} {act : ActId}
     (reach : R.ReachedWith K m) (run : R.Running m s st f) (stack : st.frames = f :: callers)
-    (res : R.result m st f = .ok u es (.start entry args dest n walk)) (after : R.ReachedOver now K N)
+    (res : R.result m st f = .ok u es (.start entry args dest n walk))
     (passed : FrameSteps.Passed N.trace act args) {g : Frame P} (point : g.point = entry) (own : g.act = act) :
     RecordsAt R N.trace g := by
   subst point own
@@ -342,7 +342,7 @@ def tracking (R : SeqRun C P Ty) : FrameSteps.Tracking R K where
     case atomicEnd => exact to edge.1
     all_goals exact edge.elim
   call reach run _ res _ after store passed _ := call_records reach run res after store passed rfl rfl
-  start reach run stack res _ after _ passed := start_records reach run stack res after passed rfl rfl
+  start reach run stack res _ _ _ passed := start_records reach run stack res passed rfl rfl
   tail reach run _ res _ after store passed _ := tail_records reach run res after store passed rfl rfl
 
 /-- The running frame of a strand has it. -/

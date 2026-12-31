@@ -1743,60 +1743,68 @@ private def aliasDeclaration (mixed : Bool) : Option Bool := do
 
 /-- Two explicit sites on one ordered execution. The first member
 rebinds r. A later member reads through the value that left the first
-site. Revival restores the array contents but not the earlier selection. -/
-private def transferRun (skip moved : Bool) : Option Bool := do
+site. Revival restores the array contents but not the earlier selection. A
+failure names the first requirement the run misses. -/
+private def transferRun (skip moved : Bool) : Except String Unit := do
+  let need := fun (what : String) (held : Bool) => (if held then .ok () else .error what : Except String Unit)
   let body := if skip then [DerivedSites.array "localArray" 3, "    set r = &localArray;"]
     else ["    set r = &b;"] ++
       (if moved then ["    let old = move b;", "    set b = move old;"] else [])
   let src := text [] ([DerivedSites.array "a" 3, DerivedSites.array "b" 3,
     "  let r = &a;", "  if 0_u64 == 0_u64 {"] ++ body ++
     ["  }", "  let pad = 1_u64;", "  let z = r^[0_u64];", "  let last = 2_u64;"])
-  let tree ← DeclaredPlaces.treeOf src
+  let some tree := DeclaredPlaces.treeOf src | throw "the source has no tree"
   let c := (subject tree (some [{fn := "main", first := [3], count := 2},
     {fn := "main", first := [5], count := 2}])).code
   let ms := inOrder c
   let atFrame := fun (test : Frame SourcePt → Bool) => ms.find? fun m =>
     ((m.strand? []).bind (·.frames.head?)).any test
   let top := fun (m : Machine SourcePt) => (m.strand? []).bind (·.frames.head?)
-  let returning ← atFrame fun f => f.point.phase == memberReturnPhase &&
-    f.point.inside.any (fun w => w.region == [3])
-  let first ← top returning
+  let some returning := atFrame fun f => f.point.phase == memberReturnPhase &&
+    f.point.inside.any (fun w => w.region == [3]) | throw "the first member does not return"
+  let some first := top returning | throw "the first member has no frame"
   let name := binderName "r" [2]
   let inner := Root.binding first.act name
   let outer := Root.binding ([], 0) name
-  let v ← returning.store.root? inner
-  let old ← returning.store.root? outer
-  let (i, _, _) ← lastBind returning.trace inner
-  let oldRecord ← lastBind returning.trace outer
-  let resumed ← stepBy c {} returning []
-  guard ((resumed.store.root? inner).isNone && !refValid resumed.trace inner)
+  let some v := returning.store.root? inner | throw "the member's own name has no value"
+  let some old := returning.store.root? outer | throw "the declaring activation's name has no value"
+  let some (i, _, _) := lastBind returning.trace inner | throw "the member's own name has no record"
+  let some oldRecord := lastBind returning.trace outer | throw "the outer name has no record"
+  let some resumed := stepBy c {} returning [] | throw "the return does not step"
+  need "the member's name ends" ((resumed.store.root? inner).isNone && !refValid resumed.trace inner)
   let expected := if skip then old else v
-  guard (!v.sameRef old && resumed.store.root? outer == some expected)
-  let prepared ← atFrame fun f => f.point.pos == [5] && f.point.caller.isNone && f.point.phase == 0
-  let launch ← stepBy c {} prepared []
-  let saved ← top launch
-  guard (saved.point.refs == [(name, expected)] && prepared.store.root? outer == some expected)
-  let use ← stepBy c {} launch []
-  let child ← top use
-  guard (child.point.inside.any (fun w => w.region == [5]) &&
+  need "the member rebinds the name" (!v.sameRef old)
+  need "the outer name after the return" (resumed.store.root? outer == some expected)
+  let some prepared := atFrame fun f => f.point.pos == [5] && f.point.caller.isNone && f.point.phase == 0
+    | throw "the second site is not reached"
+  let some launch := stepBy c {} prepared [] | throw "the preparation does not step"
+  let some saved := top launch | throw "the launch has no frame"
+  need "the saved references" (saved.point.refs == [(name, expected)])
+  need "the outer name at the preparation" (prepared.store.root? outer == some expected)
+  let some use := stepBy c {} launch [] | throw "the launch does not step"
+  let some child := top use | throw "the member has no frame"
+  need "the second member begins with the reference" (child.point.inside.any (fun w => w.region == [5]) &&
     use.store.root? (.binding child.act name) == some expected)
-  let next ← stepBy c {} use []
+  let some next := stepBy c {} use [] | throw "the second member does not step"
   let target := if skip then binderName "a" [0] else binderName "b" [1]
-  guard ((next.trace.toList.drop use.trace.size).any fun e => match e.kind with
+  need "the read of the target" ((next.trace.toList.drop use.trace.size).any fun e => match e.kind with
     | .access a => a.kind == .read && a.place.root == .binding ([], 0) target
     | _ => false)
-  let (j, _, _) ← lastBind use.trace outer
-  guard (whole c && refValid use.trace outer)
+  let some (j, _, _) := lastBind use.trace outer | throw "the outer name has lost its record"
+  need "the run is whole" (whole c)
+  need "the outer reference stays valid" (refValid use.trace outer)
   if skip then
-    return lastBind use.trace outer == some oldRecord &&
-      MemberEntry.useAt use.trace outer oldRecord.1 old outer j
-  return j == returning.trace.size + 2 &&
-    (MemberEntry.handBackUse returning.trace use.trace [] first.origin inner outer i v outer j == !moved)
+    need "the outer record stays" (lastBind use.trace outer == some oldRecord)
+    need "the use is of the outer record" (MemberEntry.useAt use.trace outer oldRecord.1 old outer j)
+  else
+    need "the hand-back is the last record" (j == returning.trace.size + 2)
+    need "the use is of the hand-back" (MemberEntry.handBackUse returning.trace use.trace [] first.origin inner outer
+      i v outer j == !moved)
 
 #eval show IO Unit from do
   for (skip, moved) in [(false, false), (true, false), (false, true)] do
-    unless transferRun skip moved == some true do
-      throw (IO.userError s!"ordered transfer failed with skip={skip}, moved={moved}")
+    if let .error what := transferRun skip moved then
+      throw (IO.userError s!"ordered transfer failed with skip={skip}, moved={moved}: {what}")
 
 /-- Omitting a type can expose an older declaration of the same
 spelling. With the selected type present the alias reads the inner root. -/
@@ -1855,10 +1863,10 @@ private def payloadMode (through deliver : Bool) : Option Bool := do
     let before := fun (pos : SPos) =>
       ((bindingPositions f).takeWhile (· != pos)).foldl step (d.params src f.name)
     let prior := before [0, 0, 1]
-    let scoped := fun (pos : SPos) => (scopeAt f pos).filterMap fun (k, root) =>
+    let typesAt := fun (pos : SPos) => (scopeAt f pos).filterMap fun (k, root) =>
       ((before pos).lookup root).map (k, ·)
-    guard (((scoped [0, 0, 0]).lookup "payload").any (·.same (mode .u64)) &&
-      ((scoped [0, 0, 1]).lookup "q").any (·.same (mode .u64)) &&
+    guard (((typesAt [0, 0, 0]).lookup "payload").any (·.same (mode .u64)) &&
+      ((typesAt [0, 0, 1]).lookup "q").any (·.same (mode .u64)) &&
       (prior.lookup b.name).isNone && (prior.lookup other.name).isNone)
     -- Looking up the field before removing the explicit borrow loses the binder.
     -- formsAt alone cannot distinguish a missing type from a reference.
@@ -1874,11 +1882,11 @@ private def payloadMode (through deliver : Bool) : Option Bool := do
       field.same (.owned .u64))
     let inserted := step prior [0, 0, 1]
     let e ← first.stmt.kids.find? (·.prod == "expr")
-    let supplied ← d.expr DeclaredPlaces.params src f.name (scoped [0, 0, 1]) e
+    let supplied ← d.expr DeclaredPlaces.params src f.name (typesAt [0, 0, 1]) e
     guard (supplied.same (mode .u64) &&
       ((before [0, 1, 0]).lookup b.name).any (·.same supplied) &&
       ((before [1, 0, 0]).lookup other.name).isNone &&
-      ((scoped [1, 0, 0]).lookup "x").any (·.same supplied))
+      ((typesAt [1, 0, 0]).lookup "x").any (·.same supplied))
     guard ((inserted.lookup b.name).any (·.same (mode .u64)) &&
       (inserted.lookup other.name).isNone)
     let later ← stmtAt f.body [0, 1, 0]
