@@ -123,13 +123,19 @@ theorem containers {s : Store} {o : ObjId} {H : ObjId → Prop} (base : H o)
       simpa [unseen, object] using none
     | succ n ih =>
       intro seen few all
-      have more : ∀ u, u ∈ (s.roots.filterMap fun (r, h) =>
+      obtain ⟨next, listed⟩ : ∃ next : List ObjId, next = s.roots.filterMap fun (r, h) =>
           match r with
           | .state t | .frozen t | .word t =>
             if !seen.contains t && h.handleList.any seen.contains then some t else none
-          | _ => none) ↔ ∃ r h, (r, h) ∈ s.roots ∧ objectOf r = some u ∧ u ∉ seen ∧
+          | _ => none := ⟨_, rfl⟩
+      have round : Store.handleContainers.grow s seen (n + 1) =
+          if next.isEmpty then seen else Store.handleContainers.grow s (next ++ seen) n := by
+        rw [listed]
+        rfl
+      have more : ∀ u, u ∈ next ↔ ∃ r h, (r, h) ∈ s.roots ∧ objectOf r = some u ∧ u ∉ seen ∧
             ∃ t ∈ h.handleList, t ∈ seen := by
         intro u
+        rw [listed]
         constructor
         · intro mem
           obtain ⟨⟨r, h⟩, root, eq⟩ := List.mem_filterMap.mp mem
@@ -151,18 +157,18 @@ theorem containers {s : Store} {o : ObjId} {H : ObjId → Prop} (base : H o)
             simp only [Option.ite_none_right_eq_some, and_true, Bool.and_eq_true, Bool.not_eq_true',
               List.any_eq_true, List.contains_iff_mem]
             exact ⟨by simpa using new, t, has, old⟩
-      unfold Store.handleContainers.grow
-      dsimp only
+      rw [round]
       split
       · rename_i empty
         refine ⟨fun _ h => h, all, ?_⟩
         intro r h t u root object has old
         refine Classical.byContradiction fun new => ?_
         have mem := (more u).mpr ⟨r, h, root, object, new, t, has, old⟩
-        exact List.not_mem_nil ((congrArg (u ∈ ·) (List.isEmpty_iff.mp empty)).mp mem)
+        rw [List.isEmpty_iff.mp empty] at mem
+        cases mem
       · rename_i some_
-        obtain ⟨keep, hold, closed⟩ := ih _ (by
-          obtain ⟨u, mem⟩ := List.exists_mem_of_ne_nil _ fun nil => some_ (List.isEmpty_iff.mpr nil)
+        obtain ⟨keep, hold, closed⟩ := ih (next ++ seen) (by
+          obtain ⟨u, mem⟩ := List.exists_mem_of_ne_nil next fun nil => some_ (List.isEmpty_iff.mpr nil)
           obtain ⟨r, h, root, object, new, _⟩ := (more u).mp mem
           refine Nat.le_of_lt_succ (Nat.lt_of_lt_of_le ?_ few)
           refine countP_less (a := (r, h)) ?_ root ?_ ?_
