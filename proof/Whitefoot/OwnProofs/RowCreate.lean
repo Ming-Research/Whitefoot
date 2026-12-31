@@ -2,7 +2,6 @@ module
 
 public import Whitefoot.OwnProofs.ReleaseWork
 public import Whitefoot.OwnProofs.Joins
-public import Whitefoot.Interface.PushedEvents
 
 /-!
 # A creation keeps the frame invariant

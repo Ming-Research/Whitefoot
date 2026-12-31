@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.OwnProofs.Interface
+public import Whitefoot.Interface.PushedEvents
 public import Whitefoot.OwnProofs.NodeAcceptance
 public import Whitefoot.OwnProofs.Store
 public import Whitefoot.OwnProofs.Overlap
@@ -605,13 +606,6 @@ namespace Joins
 /-! ## Facts of the states built by the pass -/
 
 variable {Ty : Type}
-
-theorem fold_inv {α β : Type} {xs : List α} {f : β → α → β} (I : β → Prop) {init : β}
-    (hi : I init) (step : ∀ y, I y → ∀ x ∈ xs, I (f y x)) : I (xs.foldl f init) := by
-  induction xs generalizing init with
-  | nil => exact hi
-  | cons x xs ih =>
-    exact ih (step init hi x (by simp)) (fun y hy z hz => step y hy z (by simp [hz]))
 
 /-- Reference formation can introduce a local root only from a name written
 in the body. The pass preserves any restriction on these names, including

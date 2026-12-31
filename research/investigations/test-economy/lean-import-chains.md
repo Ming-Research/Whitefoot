@@ -141,7 +141,7 @@ The parts of a divided file, and the slow part's place in it:
 | Fixtures/DescriptorPrograms | `Programs`; the slow proof in the file itself |
 | Fixtures/MemberProbe | `Programs`; the two long runs in the file itself |
 | OwnProofs/Interface | the obligations for each kind of step in `OwnProofs/StepObligations` |
-| RowCreate, ConsumeKeeps, RowLastBinding, OtherSteps, DescribeProof/History | the lemmas on what one more event changes of a history, from all five, in `Interface/PushedEvents` |
+| Joins, RowCreate, ConsumeKeeps, RowLastBinding, OtherSteps, DescribeProof/History | the lemmas on what one more event changes of a history, from all six, in `Interface/PushedEvents` |
 
 Every importer names the part it uses. So do the importers of
 `DescribeStatements` and `RowActsStatements`; only the root still imports the two
@@ -160,7 +160,7 @@ twice, in one hosted job
 the shorter time counts. A part weighs the whole file's recorded seconds times
 its own time over the whole file's. `lean-import-times-divided.txt` holds the
 result, which takes the place of the first file's lines for the same modules.
-`PushedEvents`, 200 lines of quick lemmas, was not timed and weighs the least, 1 s.
+`PushedEvents`, 260 lines of quick lemmas, was not timed and weighs the least, 1 s.
 
 | File | Recorded (s) | Alone (s) | Parts alone (s) |
 | --- | ---: | ---: | --- |

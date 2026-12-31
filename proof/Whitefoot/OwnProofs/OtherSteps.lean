@@ -55,12 +55,6 @@ section Order
 
 variable {t : History} {r : Root} {i : Nat} {ts : List Place} {base : RefSupport} {e : Event}
 
-/-- The event does not end a reference of root `r` to the places `ts`. -/
-def Spares (r : Root) (ts : List Place) (base : RefSupport) (e : Event) : Prop :=
-  ∀ ev, invEvOf (fun _ => none) e = some ev →
-    ts.any (invalidates machineRel ev) = false ∧ base.endedBy ev = false ∧
-      (match ev with | .scopeEnd rs => rs.contains r | _ => false) = false
-
 theorem last_quiet : ∀ (new : List Event) (t : History), (∀ e ∈ new, Unbinding e) →
     lastBind (t ++ new.toArray) r = lastBind t r
   | [], t, _ => by simp
@@ -69,43 +63,6 @@ theorem last_quiet : ∀ (new : List Event) (t : History), (∀ e ∈ new, Unbin
       last_unbinding (quiet e List.mem_cons_self)]
 
 /-- The last binding of a root is an event of the trace. -/
-theorem last_below (last : lastBind t r = some (i, ts, base)) : i < t.size := by
-  have all : ∀ z, lastBind t r = some z → z.1 < t.size := by
-    unfold lastBind
-    refine Joins.fold_inv
-      (I := fun acc : Option (Nat × List Place × RefSupport) => ∀ z, acc = some z → z.1 < t.size)
-      (fun _ h => by cases h) ?_
-    intro acc old k hk z hz
-    have lt := List.mem_range.mp hk
-    try dsimp only at hz
-    split at hz
-    · split at hz
-      · split at hz
-        · cases hz
-          exact lt
-        · exact old z hz
-      · exact old z hz
-    · exact old z hz
-  exact all _ last
-
-theorem valid_of_push (last : lastBind t r = some (i, ts, base)) (quiet : Unbinding e)
-    (valid : refValid (t.push e) r = true) :
-    refValid t r = true ∧ Spares r ts base e ∧ completesState r ts base e = false := by
-  simp only [refValid, refValidWith, last_unbinding quiet, last, List.all_eq_true, List.mem_filter,
-    List.mem_range, Array.size_push] at valid ⊢
-  refine ⟨fun k hk => ?_, ?_⟩
-  · have old := valid k ⟨Nat.lt_succ_of_lt hk.1, hk.2⟩
-    rw [Creation.get_old t e hk.1] at old
-    exact old
-  · have new := valid t.size ⟨Nat.lt_succ_self _, decide_eq_true (last_below last)⟩
-    have there : (t.push e)[t.size]? = some e := by simp
-    rw [there] at new
-    simp only [Bool.and_eq_true, Bool.not_eq_true'] at new
-    obtain ⟨calm, new⟩ := new
-    refine ⟨fun ev hev => ?_, calm⟩
-    simp only [hev, Bool.and_eq_true, Bool.not_eq_true'] at new
-    refine ⟨new.1.1, new.1.2, ?_⟩
-    cases ev <;> exact new.2
 
 theorem valid_quiet : ∀ (new : List Event) (t : History), lastBind t r = some (i, ts, base) →
     (∀ e ∈ new, Unbinding e) →

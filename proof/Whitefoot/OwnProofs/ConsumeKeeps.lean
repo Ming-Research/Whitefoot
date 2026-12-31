@@ -740,11 +740,6 @@ theorem consume_step {d R : Root} {ts : List Place} {base : RefSupport} {t : His
       simp [rangePathEnds, invalidates, rangePathRel, this]
   | _ => exact absurd he (by simp [ConsumeKind])
 
-theorem append_cons_toArray (t : History) (e : Event) (es : List Event) :
-    t ++ (e :: es).toArray = (t.push e) ++ es.toArray := by
-  apply Array.ext'
-  simp
-
 theorem append_toArray_append (t : History) (xs ys : List Event) :
     (t ++ xs.toArray) ++ ys.toArray = t ++ (xs ++ ys).toArray := by
   apply Array.ext'

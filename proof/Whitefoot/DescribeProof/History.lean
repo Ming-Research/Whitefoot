@@ -76,24 +76,6 @@ theorem valid_after_quiet (quiet : Unbinding e) (none_ : invEvOf (fun _ => none)
     rw [none_] at h
     cases h
 
-/-- A reference put into one root leaves those of the others as they were. -/
-theorem valid_after_bind {q : Root} {ts : List Place} {b : RefSupport} (kind : e.kind = .refBind q ts b)
-    (other : q ≠ r) : refValid (t.push e) r = refValid t r := by
-  have same : lastBind (t.push e) r = lastBind t r := by
-    rw [Creation.last_push, kind]
-    simp [other]
-  have none_ : invEvOf (fun _ => none) e = none := by
-    simp [invEvOf, kind]
-  rw [Bool.eq_iff_iff]
-  constructor
-  · exact valid_before same
-  · intro valid
-    obtain ⟨i, ts, base, last⟩ := ConsumeKeeps.lastBind_of_valid valid
-    refine Creation.valid_push last valid e same (fun ev h => ?_)
-      (Creation.completes_none fun o ends => by simp [kind] at ends)
-    rw [none_] at h
-    cases h
-
 end Trace
 
 /-- A reference valid after events that put none into its root was valid before

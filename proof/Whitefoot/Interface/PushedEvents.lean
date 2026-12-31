@@ -120,7 +120,23 @@ theorem valid_push {t : History} {r : Root} {i : Nat} {ts : List Place} {base : 
 
 end Creation
 
+namespace Joins
+
+theorem fold_inv {α β : Type} {xs : List α} {f : β → α → β} (I : β → Prop) {init : β}
+    (hi : I init) (step : ∀ y, I y → ∀ x ∈ xs, I (f y x)) : I (xs.foldl f init) := by
+  induction xs generalizing init with
+  | nil => exact hi
+  | cons x xs ih =>
+    exact ih (step init hi x (by simp)) (fun y hy z hz => step y hy z (by simp [hz]))
+
+end Joins
+
 namespace ConsumeKeeps
+
+theorem append_cons_toArray (t : History) (e : Event) (es : List Event) :
+    t ++ (e :: es).toArray = (t.push e) ++ es.toArray := by
+  apply Array.ext'
+  simp
 
 theorem lastBind_of_valid {t : History} {R : Root} (hv : refValid t R = true) :
     ∃ i ts base, lastBind t R = some (i, ts, base) := by
@@ -149,10 +165,16 @@ theorem refValid_push_bind (t : History) (e : Event) {r : Root} {ts : List Place
 
 namespace OtherSteps
 
-variable {t : History} {r : Root} {e : Event}
+variable {t : History} {r : Root} {i : Nat} {ts : List Place} {base : RefSupport} {e : Event}
 
 /-- The event puts no reference into a root. -/
 def Unbinding (e : Event) : Prop := ∀ r ts b, e.kind ≠ .refBind r ts b
+
+/-- The event does not end a reference of root `r` to the places `ts`. -/
+def Spares (r : Root) (ts : List Place) (base : RefSupport) (e : Event) : Prop :=
+  ∀ ev, invEvOf (fun _ => none) e = some ev →
+    ts.any (invalidates machineRel ev) = false ∧ base.endedBy ev = false ∧
+      (match ev with | .scopeEnd rs => rs.contains r | _ => false) = false
 
 theorem last_unbinding (quiet : Unbinding e) : lastBind (t.push e) r = lastBind t r := by
   rw [Creation.last_push]
@@ -161,9 +183,49 @@ theorem last_unbinding (quiet : Unbinding e) : lastBind (t.push e) r = lastBind 
     exact (quiet q us b kind).elim
   · rfl
 
+theorem last_below (last : lastBind t r = some (i, ts, base)) : i < t.size := by
+  have all : ∀ z, lastBind t r = some z → z.1 < t.size := by
+    unfold lastBind
+    refine Joins.fold_inv
+      (I := fun acc : Option (Nat × List Place × RefSupport) => ∀ z, acc = some z → z.1 < t.size)
+      (fun _ h => by cases h) ?_
+    intro acc old k hk z hz
+    have lt := List.mem_range.mp hk
+    try dsimp only at hz
+    split at hz
+    · split at hz
+      · split at hz
+        · cases hz
+          exact lt
+        · exact old z hz
+      · exact old z hz
+    · exact old z hz
+  exact all _ last
+
+theorem valid_of_push (last : lastBind t r = some (i, ts, base)) (quiet : Unbinding e)
+    (valid : refValid (t.push e) r = true) :
+    refValid t r = true ∧ Spares r ts base e ∧ completesState r ts base e = false := by
+  simp only [refValid, refValidWith, last_unbinding quiet, last, List.all_eq_true, List.mem_filter,
+    List.mem_range, Array.size_push] at valid ⊢
+  refine ⟨fun k hk => ?_, ?_⟩
+  · have old := valid k ⟨Nat.lt_succ_of_lt hk.1, hk.2⟩
+    rw [Creation.get_old t e hk.1] at old
+    exact old
+  · have new := valid t.size ⟨Nat.lt_succ_self _, decide_eq_true (last_below last)⟩
+    have there : (t.push e)[t.size]? = some e := by simp
+    rw [there] at new
+    simp only [Bool.and_eq_true, Bool.not_eq_true'] at new
+    obtain ⟨calm, new⟩ := new
+    refine ⟨fun ev hev => ?_, calm⟩
+    simp only [hev, Bool.and_eq_true, Bool.not_eq_true'] at new
+    refine ⟨new.1.1, new.1.2, ?_⟩
+    cases ev <;> exact new.2
+
 end OtherSteps
 
 namespace DescribeProof
+
+open OtherSteps
 
 variable {t : History} {r : Root} {e : Event}
 
@@ -177,6 +239,24 @@ theorem valid_before (same : lastBind (t.push e) r = lastBind t r) (valid : refV
   have old := valid k ⟨Nat.lt_succ_of_lt hk.1, hk.2⟩
   rw [Creation.get_old t e hk.1] at old
   exact old
+
+/-- A reference put into one root leaves those of the others as they were. -/
+theorem valid_after_bind {q : Root} {ts : List Place} {b : RefSupport} (kind : e.kind = .refBind q ts b)
+    (other : q ≠ r) : refValid (t.push e) r = refValid t r := by
+  have same : lastBind (t.push e) r = lastBind t r := by
+    rw [Creation.last_push, kind]
+    simp [other]
+  have none_ : invEvOf (fun _ => none) e = none := by
+    simp [invEvOf, kind]
+  rw [Bool.eq_iff_iff]
+  constructor
+  · exact valid_before same
+  · intro valid
+    obtain ⟨i, ts, base, last⟩ := ConsumeKeeps.lastBind_of_valid valid
+    refine Creation.valid_push last valid e same (fun ev h => ?_)
+      (Creation.completes_none fun o ends => by simp [kind] at ends)
+    rw [none_] at h
+    cases h
 
 end DescribeProof
 end Kernel
