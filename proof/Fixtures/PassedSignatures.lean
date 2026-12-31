@@ -66,13 +66,20 @@ theorem phase_of {fn x : String} {g : SourceFn} {pt : SourcePt} {tree : Tree} {e
     rw [stage]
     exact rest
 
-theorem borrows_of {fn x : String} {D : Realized (Started SiteCode) SourcePt R.BodyTy}
-    (h : BorrowsFollowTheirNode (R := R) src D) : BorrowsFollowTheirNode (R := shadow R fn x) src D := by
-  intro m s st f i j c a node run own point body
-  obtain ⟨arguments, held⟩ := h m s st f i j c a node run own point body
+theorem borrows_at {fn x : String} {D : Realized (Started SiteCode) SourcePt R.BodyTy} {store : Store}
+    {frames : List (Frame SourcePt)} {st : Strand SourcePt} {val : Valuation} {f : Frame SourcePt} {act : ActId}
+    {c : Ctx R.BodyTy} {a : AState R.BodyTy} {node : Node R.BodyTy}
+    (h : BorrowsFollowAt (R := R) src D store frames st val f act c a node) :
+    BorrowsFollowAt (R := shadow R fn x) src D store frames st val f act c a node := by
+  obtain ⟨arguments, held⟩ := h
   refine ⟨fun names fuel args k u acc source => ?_, held⟩
   obtain ⟨g, tree, found, read, phase⟩ := source
   exact arguments names fuel args k u acc ⟨g, tree, found, read, phase_of phase⟩
+
+theorem borrows_of {fn x : String} {D : Realized (Started SiteCode) SourcePt R.BodyTy}
+    (h : BorrowsFollowTheirNode (R := R) src D) : BorrowsFollowTheirNode (R := shadow R fn x) src D where
+  own m s st f i j c a node run own point body := borrows_at (h.own m s st f i j c a node run own point body)
+  ordered m s st f i j c a node run point body := borrows_at (h.ordered m s st f i j c a node run point body)
 
 /-- The probe changes no field but those given here: `h` gives each of the
 others, whose statement reads nothing of the changed table. -/

@@ -623,7 +623,10 @@ Beside `RealizesProgram`, `RowsAttemptTheirNode` says that each access a row att
 - rejected: an agent proposed putting the comparison into the realization relation; the architect rejected it for the owner, because every theorem and instance using the relation would be rechecked and parallel proofs changed, most of which do not need it.
 
 ### decision l4-direct-borrows-are-compared-with-their-node
-Only in frames reading their own activation does `BorrowsFollowTheirNode` match each direct borrow of a call or update to its node by position, without requiring the place to exist.
+In frames reading their own activation and in members run in order, `BorrowsFollowTheirNode` matches each direct borrow of a call or update to its node by position, not requiring the place to exist.
+- replaced: matching only frames that read their own activation was on main; the architect changed it for the owner, because a borrow makes no access, so in a member too no comparison of accesses shows a wrong place.
+- rejected: an agent proposed a separate premise for members alone; the architect rejected it for the owner, because one fact would stand in two statements and a later change could reach only one.
+- rejected: an agent proposed no premise for members, leaving open that a borrow's place exists where a later argument stops the call; the architect rejected it for the owner, because the conclusion on runs in order could not be delivered.
 - rejected: an agent proposed a premise on the program text alone, matching the node's operands with the source's places; the architect rejected it for the owner, because the places' correspondence would have to be written and both sides' subscripts proved equal when run.
 - rejected: an agent proposed no premise, leaving the statement that a borrow's target exists open; the architect rejected it for the owner, because the statement could not be proved and the groups of statements that take it could not be finished.
 

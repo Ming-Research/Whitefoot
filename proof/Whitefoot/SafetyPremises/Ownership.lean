@@ -74,7 +74,8 @@ def CertifiedStepsWritten {Q : Type} {σ : StateSetting} (sp : SourceStateParams
 - `borrows`: each direct borrow a row has evaluated among a call's or an
   update's arguments, or holds in the first row of a part move, is the one its
   node has at that position, counted from the last argument
-  (`BorrowsFollowTheirNode`). A borrow may make no access, so neither
+  (`BorrowsFollowTheirNode`), a member's in an execution that has taken no
+  site included, as its statements read it. A borrow may make no access, so neither
   `realizes` nor `attempts` says which place it names. It does not say that the
   place exists. The construct table's rows owe it, and that a start and an
   operation carried out in the row have no such argument (part L2, #1225).
