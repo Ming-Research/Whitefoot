@@ -3,8 +3,8 @@ import Fixtures.ProgramStates
 /-!
 # Whole programs that forward a window under a partial row (#2292)
 
-The verdicts expected here are the compiler's on the same text (`--check`),
-recorded in `S5-PREMISES/2113.md`. Each program is read from its text alone.
+The verdicts expected here are the compiler's on the same text (`--check`).
+Each program is read from its text alone.
 Each control weakens one clause, and the refusal is to be at the call or the
 return that needs it.
 
@@ -18,11 +18,275 @@ namespace Kernel.ReadProgram.Fixtures
 open Kernel.Modules.Fixtures.Forms (demand)
 open Kernel.ObligationProblem (derivesHeld)
 
-private def domains := include_str "Forwarded/domains.wf"
-private def windows := include_str "Forwarded/windows.wf"
-private def references := include_str "Forwarded/references.wf"
-private def quotient := include_str "Forwarded/quotient.wf"
-private def step := include_str "Forwarded/step.wf"
+/-- Each form of a requirement over the length alone. -/
+private def domains := "fn gap(w: &Slots<u64, 4>) -> n: u64 reads(w.len) contract {
+  requires w^.len -defined 2_u64;
+} {
+  return w^.len;
+}
+
+fn least(w: &Slots<u64, 4>) -> n: u64 reads(w.len) contract {
+  requires imin(w^.len, 3_u64) < 2_u64;
+} {
+  return w^.len;
+}
+
+fn parity(w: &Slots<u64, 4>) -> n: u64 reads(w.len) contract {
+  requires iand(w^.len, 1_u64) == 0_u64;
+} {
+  return w^.len;
+}
+
+fn either(w: &Slots<u64, 4>) -> n: u64 reads(w.len) contract {
+  requires bor(w^.len == 0_u64, w^.len == 2_u64);
+} {
+  return w^.len;
+}
+
+fn scaled(w: &Slots<u64, 4>) -> n: u64 reads(w.len) contract {
+  requires 2_u64 * w^.len <= 5_u64;
+} {
+  return w^.len;
+}
+
+fn every(w: &Slots<u64, 4>, q: &Array<u64, 4>) -> n: u64 reads(w.len), reads(q) contract {
+  requires forall small(k in 0_u64..w^.len): q^[k] < 5_u64;
+} {
+  let a = q^[0_u64];
+  return w^.len;
+}
+
+fn below(w: &Slots<u64, 4>, q: &Array<u64, 4>) -> n: u64 reads(w.len), reads(q) contract {
+  requires forall small(k in 0_u64..4_u64) when k < w^.len: q^[k] < 5_u64;
+} {
+  let a = q^[0_u64];
+  return w^.len;
+}
+
+fn by_gap(p: &Slots<u64, 4>) -> n: u64 reads(p.len) contract {
+  requires p^.len -defined 2_u64;
+} {
+  let n = gap(w: p);
+  return n;
+}
+
+fn by_least(p: &Slots<u64, 4>) -> n: u64 reads(p.len) contract {
+  requires imin(p^.len, 3_u64) < 2_u64;
+} {
+  let n = least(w: p);
+  return n;
+}
+
+fn by_parity(p: &Slots<u64, 4>) -> n: u64 reads(p.len) contract {
+  requires iand(p^.len, 1_u64) == 0_u64;
+} {
+  let n = parity(w: p);
+  return n;
+}
+
+fn by_either(p: &Slots<u64, 4>) -> n: u64 reads(p.len) contract {
+  requires bor(p^.len == 0_u64, p^.len == 2_u64);
+} {
+  let n = either(w: p);
+  return n;
+}
+
+fn by_scaled(p: &Slots<u64, 4>) -> n: u64 reads(p.len) contract {
+  requires 2_u64 * p^.len <= 5_u64;
+} {
+  let n = scaled(w: p);
+  return n;
+}
+
+fn by_every(p: &Slots<u64, 4>, q: &Array<u64, 4>) -> n: u64 reads(p.len), reads(q) contract {
+  requires forall small(k in 0_u64..p^.len): q^[k] < 5_u64;
+} {
+  let n = every(w: p, q: q);
+  return n;
+}
+
+fn by_below(p: &Slots<u64, 4>, q: &Array<u64, 4>) -> n: u64 reads(p.len), reads(q) contract {
+  requires forall small(k in 0_u64..4_u64) when k < p^.len: q^[k] < 5_u64;
+} {
+  let n = below(w: p, q: q);
+  return n;
+}
+
+fn main() -> result: unit pure {
+  return unit;
+}
+"
+
+/-- Calls of the table's rows, with two windows and with two writes in turn. -/
+private def windows := "fn join(d: &Slots<u64, 4>, s: &Slots<u64, 4>) -> result: unit writes(d.free), writes(d.len), writes(s.filled), writes(s.len) contract {
+  requires s^.len <= d^.cap - d^.len;
+  ensures d^.len >= entry(s)^.len;
+  ensures s^.len == 0_u64;
+} {
+  append(destination: d, source: s);
+  return unit;
+}
+
+fn part(s: &Slots<u64, 4>, i: u64, d: &Slots<u64, 4>) -> result: unit writes(s.filled), writes(s.len), writes(d.free), writes(d.len) contract {
+  requires i <= s^.len;
+  requires s^.len - i <= d^.cap - d^.len;
+  ensures s^.len == i;
+  ensures d^.len >= entry(d)^.len;
+} {
+  split_off(source: s, index: i, destination: d);
+  return unit;
+}
+
+fn reset(p: &Slots<u64, 4>) -> result: unit writes(p.filled), writes(p.len) contract {
+  ensures p^.len == 0_u64;
+  ensures p^.cap == entry(p)^.cap;
+} {
+  clear(window: p);
+  return unit;
+}
+
+fn front(p: &Slots<u64, 4>) -> made: u64 writes(p.filled), writes(p.len), writes(p.next) contract {
+  requires p^.len > 0_u64;
+  ensures p^.len == entry(p)^.len;
+} {
+  let x = remove_at(window: p, index: 0_u64);
+  insert_at(window: p, index: 0_u64, value: 5_u64);
+  return x;
+}
+
+fn twice(p: &Slots<u64, 4>) -> made: u64 writes(p.last), writes(p.len) contract {
+  requires p^.len >= 2_u64;
+  ensures p^.len + 2_u64 == entry(p)^.len;
+} {
+  let x = take_back(window: p);
+  let y = take_back(window: p);
+  return y;
+}
+
+fn ring(p: &Ring<u64, 4>) -> made: u64 writes(p.last), writes(p.len) contract {
+  requires p^.len >= 1_u64;
+  ensures p^.len + 1_u64 == entry(p)^.len;
+  ensures p^.head == entry(p)^.head;
+} {
+  let x = take_back(window: p);
+  return x;
+}
+
+fn main() -> result: unit pure {
+  return unit;
+}
+"
+
+/-- Other ways to pass the window on. -/
+private def references := "struct Stack {
+  slots: Slots<u64, 4>;
+  count: u64;
+}
+
+fn copied(p: &Slots<u64, 4>) -> made: u64 writes(p.last), writes(p.len) contract {
+  requires p^.len > 0_u64;
+  ensures p^.len + 1_u64 == entry(p)^.len;
+} {
+  let r = &p^;
+  let x = take_back(window: r);
+  return x;
+}
+
+fn chosen(c: u64, p: &Slots<u64, 4>, q: &Slots<u64, 4>) -> made: u64 writes(p.last), writes(p.len), writes(q.last), writes(q.len) contract {
+  requires p^.len > 0_u64;
+  requires q^.len > 0_u64;
+} {
+  let r = &p^;
+  if c == 0_u64 {
+    set r = &q^;
+  }
+  let x = take_back(window: r);
+  return x;
+}
+
+fn branch(c: u64, p: &Slots<u64, 4>) -> made: u64 writes(p.last), writes(p.len) contract {
+  requires p^.len > 1_u64;
+} {
+  if c == 0_u64 {
+    let x = take_back(window: p);
+  }
+  let y = take_back(window: p);
+  return y;
+}
+
+fn field(s: &Stack) -> made: u64 writes(s.slots.last), writes(s.slots.len) contract {
+  requires s^.slots.len >= 1_u64;
+  ensures s^.slots.len + 1_u64 == entry(s)^.slots.len;
+} {
+  let x = take_back(window: &s^.slots);
+  return x;
+}
+
+fn holder(t: &Stack) -> made: u64 writes(t.slots.last), writes(t.slots.len) contract {
+  requires 1_u64 <= t^.slots.len;
+  ensures t^.slots.len + 1_u64 == entry(t)^.slots.len;
+} {
+  let x = field(s: t);
+  return x;
+}
+
+fn inner(w: &Slots<Slots<u64, 4>, 2>, j: u64) -> made: u64 reads(w.len), writes(w[j].last), writes(w[j].len) contract {
+  requires j < w^.len;
+  requires w^[j].len > 0_u64;
+} {
+  let x = take_back(window: &w^[j]);
+  return x;
+}
+
+fn outer(p: &Slots<Slots<u64, 4>, 2>, i: u64) -> made: u64 reads(p.len), writes(p[i].last), writes(p[i].len) contract {
+  requires i < p^.len;
+  requires p^[i].len >= 1_u64;
+} {
+  let x = inner(w: p, j: i);
+  return x;
+}
+
+fn main() -> result: unit pure {
+  return unit;
+}
+"
+
+/-- A quotient and a forwarded length in one requirement. -/
+private def quotient := "fn need(n: u64, w: &Slots<u64, 4>) -> r: u64 reads(w.len) contract {
+  requires bor(n <= 3_u64, w^.len == 0_u64);
+} {
+  return w^.len;
+}
+
+fn by(x: u64, p: &Slots<u64, 4>) -> r: u64 reads(p.len) contract {
+  requires bor(x <= 7_u64, p^.len == 0_u64);
+} {
+  let n = x / 2_u64;
+  let r = need(n: n, w: p);
+  return r;
+}
+
+fn main() -> result: unit pure {
+  return unit;
+}
+"
+
+/-- A certificate over a copy of the parameter. -/
+private def step := "fn f(p: &Slots<u64, 4>) -> n: u64 reads(p.len) contract {
+  requires p^.len > 1_u64;
+} {
+  let r = &p^;
+  invariant some: r^.len > 0_u64 {
+    use (r^.len > 1_u64);
+  }
+  return r^.len;
+}
+
+fn main() -> result: unit pure {
+  return unit;
+}
+"
+
 
 /-- What is not as expected of a text with one line changed. -/
 private def verdict (text old new : String) (expected : List (String × String)) : List String :=
