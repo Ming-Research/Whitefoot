@@ -22,7 +22,7 @@ private def ct (x : String) : Ty :=
   if x == "f" then .prelude "Frozen" [.u64] else if x == "d" then .prelude "DecisionCell" [] else shared
 private def ot (i : Nat) : Ty := if i == 1 then decision else .u64
 
-private theorem typed : StartTyped actual (some {}) mixed ct ot where
+private theorem typed : StartTyped actual (some {}) [] mixed ct ot where
   objects := by
     intro i x get
     match i with

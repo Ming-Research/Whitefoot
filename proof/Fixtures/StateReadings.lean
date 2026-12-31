@@ -179,6 +179,65 @@ theorem numbered_not_reading (bound : List (String × Owned)) :
   revert all
   decide +kernel
 
+/-! ## Arguments -/
+
+/-- The items of a program whose call passes one argument more than the function
+has parameters. -/
+def surplusItems : List CTree := lit% CTree.ofTreeList (judgedItems (linesBytes [
+  "fn first(a: u64) -> r: u64 pure {",
+  "  return a;",
+  "}",
+  "fn main() -> status: std::process::ExitStatus pure {",
+  "  let x = first(a: 1_u64, b: 2_u64);",
+  "  return std::process::exit_status(code: 0_u8);",
+  "}"]))
+
+/-- Its source. -/
+def surplus : Source := readSource (.node "program" (CTree.toTreeList surplusItems))
+
+/-- How many arguments an expression writes to a function of the source, and how
+many of them its row evaluates. -/
+def passedArguments (src : Source) (e : Tree) : Option (Nat × Nat) :=
+  match e.kids with
+  | [.node "call" ck] => (callOf firstCaseParams src e).map fun (_, as) => ((callArgs ck).length, as.length)
+  | _ => none
+
+/-- The row leaves the second argument out. An owned part moved into it would
+stay in the binding that holds it over the call, though the edge ends the
+binding. -/
+theorem surplus_dropped :
+    (surplus.fns.any fun f => (statementsOf f).any fun x =>
+      (rowExprs x.2.stmt).any fun e => passedArguments surplus e == some (2, 1)) = true := by
+  decide +kernel
+
+/-- No condition on what is passed on sees the argument. -/
+theorem surplus_passed : (surplus.fns.all fun f =>
+    fixesB (passedEquations firstCaseParams (stateParamsOf firstCaseParams surplus) surplus f)) = true := by
+  decide +kernel
+
+/-- Each call of a true reading writes one argument for each parameter. -/
+theorem arguments_of_reading {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
+    {bound : List (String × Owned)} (reading : StateReading src prm sp bound) :
+    (src.fns.all fun f => (statementsOf f).all fun x => (rowExprs x.2.stmt).all (argumentsRead prm src)) = true := by
+  refine List.all_eq_true.mpr fun f hf => List.all_eq_true.mpr fun x hx => List.all_eq_true.mpr fun e he => ?_
+  unfold argumentsRead
+  split
+  · rename_i ck kids
+    split
+    · rename_i name target
+      refine (Option.all_eq_true _ _).mpr fun g found => ?_
+      exact beq_iff_eq.mpr (reading.arguments f hf x hx e he ck kids name g target found)
+    · rfl
+  · rfl
+
+/-- A reading of the program with the argument left over is not true. -/
+theorem surplus_not_reading (bound : List (String × Owned)) :
+    ¬ StateReading surplus firstCaseParams (stateParamsOf firstCaseParams surplus) bound := by
+  intro reading
+  have all := arguments_of_reading reading
+  revert all
+  decide +kernel
+
 /-! ## Borrows and places -/
 
 /-- The lines of a program that borrows a binding and does not use the
@@ -208,20 +267,26 @@ def misborrowed : SourceStateParams firstCaseStateSetting :=
 /-- Each borrow of a true reading has the type of a reference to its place. -/
 theorem borrows_of_types {σ : StateSetting} [DecidableEq σ.Ty] {src : Source} {prm : RowParams}
     {sp : SourceStateParams σ} (types : TypesRead src prm sp) :
-    (src.fns.all fun f => (typedExprs f).all (borrowRead sp f)) = true := by
+    (src.fns.all fun f => (typedExprs f).all (borrowRead prm src sp f)) = true := by
   refine List.all_eq_true.mpr fun f hf => List.all_eq_true.mpr fun x hx => ?_
   unfold borrowRead
   split
   · rename_i p ty hp he
     obtain ⟨t, ht, h⟩ := types.borrows f hf x hx p ty hp he
-    simp [ht, h]
+    refine (Option.any_eq_true _ _).mpr ⟨t, ht, ?_⟩
+    unfold BorrowTarget at h
+    cases e : descriptorBorrow? (prm.storage src) p with
+    | none => simp only [e, decide_eq_true_eq] at h ⊢; exact h
+    | some d =>
+      cases sel : d.selector <;>
+        simp only [e, sel, Bool.and_eq_true, Option.any_eq_true, decide_eq_true_eq] at h ⊢ <;> exact h
   · rfl
 
 /-- The borrow program's own reading passes the check of its borrows, so what
 follows is of the changed type. -/
 theorem unusedBorrow_borrows : (unusedBorrow.fns.all fun f =>
     (typedExprs f).any (fun x => (borrowedOutright x.2).isSome) &&
-      (typedExprs f).all (borrowRead (stateParamsOf firstCaseParams unusedBorrow) f)) = true := by
+      (typedExprs f).all (borrowRead firstCaseParams unusedBorrow (stateParamsOf firstCaseParams unusedBorrow) f)) = true := by
   decide +kernel
 
 /-- A value of the misread type is passed on nowhere, so no other condition

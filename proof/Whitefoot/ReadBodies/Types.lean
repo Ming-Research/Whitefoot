@@ -148,6 +148,12 @@ def BodyTypes.through {Ty : Type} (bt : BodyTypes Ty) (f : FileId) (body : List 
   { bt with
     place := fun pos p n => (written p).bind fun p => bt.place pos p n
     atom := fun pos a => (written a).bind (bt.atom pos)
-    expr := fun pos e => (written e).bind (bt.expr pos) }
+    -- An expression statement contains a call directly. The body reader
+    -- wraps it in an expression for typing. Only the call has a source node.
+    expr := fun pos e => match e with
+      | .node "expr" [c] =>
+        if c.prod == "call" then (written c).bind fun call => bt.expr pos (.node "expr" [call])
+        else (written e).bind (bt.expr pos)
+      | _ => (written e).bind (bt.expr pos) }
 
 end Kernel.ReadBodies

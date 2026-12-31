@@ -3797,10 +3797,10 @@ proves that local obligation of `readItem`, and `readProgram_format`
 (`ReadRecords/ProgramProof.lean`) gives `SourceFormat` of `readProgram src` for
 every `src`, with no hypothesis.
 
-**Remaining work.** The bodies' ownership data is read at the rows' points
-([LEAN-L4.md](LEAN-L4.md#the-bodies-read-from-a-source-2174)). The data of
-calls, state and parallelism (#2175) are read from the same input, and #2173
-puts them together with `readProgram` as the model's `Reader`. The separate module
+**Remaining work.** The ownership bodies are read at the rows' points
+([LEAN-L4.md](LEAN-L4.md#the-bodies-read-from-a-source-2174)). Call and state
+data (#2175) and parallel sites and certificates (#2266) share that input.
+#2173 puts them together with `readProgram` as the model's `Reader`. The separate module
 proofs in the preceding section remain necessary.
 
 ### Value types in their declaration scopes (#1270)

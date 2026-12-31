@@ -27,6 +27,46 @@ inductive Form where
   | missingRecord
   /-- A record of the bound unit that the input gives more than once. -/
   | repeatedRecord
+  /-- A function of the bound unit whose calls the walk does not follow to
+  their end [FN-6]. -/
+  | unfinishedWalk
+  /-- An entry the build does not select, or that no module's body gives as an
+  ordinary function without generic parameters [PROG-3, MOD-9]. -/
+  | unselectedEntry
+  /-- A callee that names no function, operation or construction here. -/
+  | unresolvedCallee
+  /-- A constant that a body reads at a place, no whole read of an integer: the
+  rows start each place at a binding [CONST-2]. -/
+  | constantPlace
+  /-- An entry of an effect row whose steps select nothing of their type. -/
+  | unreadRow
+  /-- A contract block that gives no clauses [REL-1]. -/
+  | unreadContract
+  /-- A postcondition of one of several results at a route [REL-3]: a caller's
+  state holds the results as one value, and a route tells the variants of the
+  whole. -/
+  | routedResult
+  /-- A header or local invariant or a separation certificate that gives no
+  clause [REL-1, PAR-3]. -/
+  | unreadClause
+  /-- A call through a function parameter or a bound member, whose contract and
+  row are the formal's [FN-5]. -/
+  | boundCall
+  /-- A field that a clause or an effect row selects, where the writing module
+  or a client cannot access it or its place has no type [MOD-5, MOD-14]. -/
+  | fieldAccess
+  /-- A function with a type over the limit on the invariants a type carries,
+  which no judgment of the states refuses [INV-2]. -/
+  | carryLimit
+  /-- A call of a function of the prelude whose instance does not read. -/
+  | unreadApplication
+  /-- An expression that has no type here. -/
+  | untypedExpression
+  /-- A written type that gives no closed type at an instance. -/
+  | unreadType
+  /-- A declaration whose instance does not derive with the reader's names,
+  or whose record is not found. -/
+  | unbuiltDeclaration
   /-- A node with no arm in its reader, by its production. -/
   | node (production : String)
   deriving Repr, BEq, DecidableEq, Inhabited

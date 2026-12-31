@@ -90,7 +90,7 @@ theorem held_place_type {s : Store} {h : Held} {ty : σ.Ty} (there : ReferentThe
 A single-place parent may omit the selectors of the captured value. -/
 theorem capture_places {S : State σ} {v : SValuation} {a : ArrivalAt σ}
     (wf : S.WellFormed = true) (cover : CoversUnder σ S a v)
-    {A : Place → σ.Ty → Prop} (al : Alive σ S v a A)
+    {A : Place → σ.Ty → Prop} {track : String → Prop} (al : AliveWith σ S v a A track)
     {root ver : String} {p : Place} {parent cap : Held} {d : FormalReads}
     (hr : S.rootVer root = some ver) (formal : S.formal? root = some d)
     (hp : v.place root = some p) (hb : parentIn (evalAll σ v S) (S.projectionOf root) p = some parent)
@@ -174,7 +174,7 @@ theorem formal_write_paths {S : State σ} {v : SValuation} {a : ArrivalAt σ}
       · exact aligned_leads laws al.aligned spot reached above
       obtain rfl := Option.some.inj (formal.symm.trans other)
       exact False.elim (writes empty)
-    exact False.elim (writes (word off))
+    exact False.elim (writes (word off.beside))
   · intro g b hg hty
     obtain rfl := Option.some.inj (captured.symm.trans hg)
     obtain rfl := Option.some.inj (stand.typed.symm.trans hty)
@@ -196,7 +196,7 @@ theorem through_ordinary {S : State σ} {v : SValuation} {ref ver : String} {pat
 
 /-- The path clause of WritesLed for an ordinary target, from either
 edge origin. Only the prefix before the write has to have run. -/
-theorem ordinary_paths_on_edge {R : Reader} {src : SourceProgram} {m : Machine SourcePt}
+theorem Ordinary.ordinary_paths_on_edge {R : Reader} {src : SourceProgram} {m : Machine SourcePt}
     {prior : List (Machine SourcePt)} (env : Env) (start : EntryStart)
     (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
     (plain : R.NoLengthReferences src ∧ R.NoEntrySelections src)
@@ -217,13 +217,13 @@ theorem ordinary_paths_on_edge {R : Reader} {src : SourceProgram} {m : Machine S
     ∀ x ∈ h.typedPlaces ty, ∃ u ∈ rootPlaces S a t.root, LedFrom (R.setting src) a.store u.1 u.2 x.1 x.2 := by
   obtain ⟨T, b, pre, post, inputs, listed, rfl, origin, taken⟩ := edge
   rw [List.append_assoc] at listed
-  obtain ⟨wf, _, _, _, _, _, initial⟩ := edge_origin env start know accepts plain trace point listed origin
-  obtain ⟨made, kept, _⟩ := transfer_kept know accepts plain listed
+  obtain ⟨wf, _, _, _, _, _, initial⟩ := Ordinary.edge_origin env start know accepts plain trace point listed origin
+  obtain ⟨made, kept, _⟩ := Ordinary.transfer_kept know accepts plain listed
   obtain ⟨ok, tail⟩ := actsKept_append (xs := pre) kept
   have formed : (Act.through ref path what ver).formedIn (T.applyAll pre) = true := tail.1
   have noLength := through_ordinary formed one
   simp only [Act.formedIn, Bool.and_eq_true] at formed
-  obtain ⟨A, al⟩ := transfer_alive know accepts plain (pre := pre) (post := [.through ref path what ver] ++ post)
+  obtain ⟨A, al⟩ := Ordinary.transfer_alive know accepts plain (pre := pre) (post := [.through ref path what ver] ++ post)
     listed wf taken (fun u hu cv => (initial u hu cv).2.1) given cover
   exact ordinary_write_paths know.laws (kept_wf know.laws wf ok) cover al valid resolves formed.2 one
     content typed ordinary noLength
