@@ -58,27 +58,61 @@ private theorem place_prefix : ∀ (P T : SPath) (rest : ObservationPath), (∀ 
       ⟨same, place_prefix P T rest (fun x h => static x (List.mem_cons_of_mem _ h)) stop tail⟩
 
 private theorem grouped {sel : SRowSelection} {P path suffix : SPath} (static : ∀ x, SStep.index x ∉ P)
-    (pre : P.map placeStep <+: path.map emptyStep ++ [.group sel] ++ suffix.map emptyStep) :
-    P <+: path ++ (SStep.index "*" :: suffix) := by
+    (pre : P.map placeStep <+: path.map emptyStep ++ [.group sel] ++ suffix.map emptyStep) : P <+: path := by
   rw [List.append_assoc] at pre
-  refine (place_prefix P path _ static ?_ pre).trans (List.prefix_append _ _)
+  refine place_prefix P path _ static ?_ pre
   intro s o eq
   cases s <;> cases (List.cons.inj eq).1
 
+/-- A place declared for a selected run lies below the path the run is at. -/
+private theorem run_places {base suffix : SPath} {t : ChangedPlace}
+    (mem : t ∈ ({ path := base ++ (SStep.index "*" :: suffix) } : ChangedPlace) :: (match suffix with
+      | .index _ :: rest => [{ path := base ++ (SStep.index "*" :: rest) }]
+      | _ => [])) : base <+: t.path ∧ t.above = none := by
+  rcases List.mem_cons.mp mem with rfl | mem
+  · exact ⟨List.prefix_append _ _, rfl⟩
+  · split at mem
+    · cases List.mem_singleton.mp mem
+      exact ⟨List.prefix_append _ _, rfl⟩
+    · cases mem
+
+private theorem plain_place {r : RowRegion} {t : ChangedPlace}
+    (plain : (∃ m, r.selection = .measure m) ∨ r.selection = .whole)
+    (mem : t ∈ r.declaredPlaces) : r.changed [] = some t := by
+  obtain ⟨path, selection, suffix⟩ := r
+  rcases plain with ⟨m, eq⟩ | eq <;>
+  · dsimp only at eq
+    subst eq
+    exact Option.mem_toList.mp mem
+
+private theorem run_place {r : RowRegion} {t : ChangedPlace} (measure : ∀ m, r.selection ≠ .measure m)
+    (whole : r.selection ≠ .whole) (mem : t ∈ r.declaredPlaces) : r.path <+: t.path ∧ t.above = none := by
+  obtain ⟨path, selection, suffix⟩ := r
+  cases selection with
+  | whole => exact absurd rfl whole
+  | measure m => exact absurd rfl (measure m)
+  | page i =>
+    rcases List.mem_append.mp mem with mem | mem
+    · exact run_places mem
+    · have below := run_places mem
+      exact ⟨(List.prefix_append _ _).trans below.1, below.2⟩
+  | interval | segment | window | all => exact run_places mem
+
 /-- The fields and payloads a declared region starts with begin the path of
-the place it writes. -/
-theorem changed_prefix {r : RowRegion} {t : ChangedPlace} (to : r.changed [] = some t) {P : SPath}
+each place it declares. -/
+theorem declared_prefix {r : RowRegion} {t : ChangedPlace} (mem : t ∈ r.declaredPlaces) {P : SPath}
     (static : ∀ x, SStep.index x ∉ P) (pre : P.map placeStep <+: r.region fun _ => none) : P <+: t.path := by
   rw [region_emptyStep] at pre
   obtain ⟨path, selection, suffix⟩ := r
   cases selection with
   | whole =>
-    cases to
+    cases plain_place (.inr rfl) mem
     have whole : P.map placeStep <+: (path ++ suffix).map emptyStep ++ [] := by
       rw [List.append_nil, List.map_append]
       simpa only [List.append_nil] using pre
     exact place_prefix P (path ++ suffix) [] static (fun _ _ eq => by cases eq) whole
   | measure m =>
+    have to := plain_place (.inl ⟨m, rfl⟩) mem
     simp only [RowRegion.changed] at to
     split at to
     · cases to
@@ -88,15 +122,12 @@ theorem changed_prefix {r : RowRegion} {t : ChangedPlace} (to : r.changed [] = s
       intro s o eq
       cases s <;> cases (List.cons.inj eq).1
     · cases to
-  | interval lo hi => cases to; exact grouped static pre
-  | page i => cases to; exact grouped static pre
-  | segment i => cases to; exact grouped static pre
-  | window part => cases to; exact grouped static pre
-  | all => cases to; exact grouped static pre
+  | interval | page | segment | window | all =>
+    exact (grouped static pre).trans (run_place (by simp) (by simp) mem).1
 
 /-- Only a region that ends at a measure observes one, and the place it
-writes is that measure's word. -/
-theorem changed_measure {r : RowRegion} {t : ChangedPlace} (to : r.changed [] = some t) {m : String}
+declares is that measure's word. -/
+theorem declared_measure {r : RowRegion} {t : ChangedPlace} (declares : t ∈ r.declaredPlaces) {m : String}
     (mem : ObservationStep.measure m ∈ r.region fun _ => none) : t.word = some m := by
   rw [region_emptyStep] at mem
   have off : ∀ p : SPath, ObservationStep.measure m ∉ p.map emptyStep := by
@@ -111,6 +142,7 @@ theorem changed_measure {r : RowRegion} {t : ChangedPlace} (to : r.changed [] = 
     | whole => cases here
     | measure k =>
       cases List.mem_singleton.mp here
+      have to := plain_place (.inl ⟨m, rfl⟩) declares
       simp only [RowRegion.changed] at to
       split at to
       · cases to
@@ -182,67 +214,86 @@ theorem taken_path {t c : ChangedPlace} (plain : t.above = none) (took : t.takes
     | none => exact ⟨by simpa [ChangedPlace.takesIn, ChangedPlace.known] using took, .inl rfl⟩
     | some m => simp [ChangedPlace.takesIn] at took
 
-private theorem changed_plain {r : RowRegion} {t : ChangedPlace} (to : r.changed [] = some t) : t.above = none := by
+private theorem declared_plain {r : RowRegion} {t : ChangedPlace} (mem : t ∈ r.declaredPlaces) : t.above = none := by
   obtain ⟨path, selection, suffix⟩ := r
   cases selection with
+  | whole =>
+    cases plain_place (.inr rfl) mem
+    rfl
   | measure m =>
+    have to := plain_place (.inl ⟨m, rfl⟩) mem
     simp only [RowRegion.changed] at to
     split at to
     · cases to
       rfl
     · cases to
-  | whole | interval | page | segment | window | all =>
-    cases to
-    rfl
+  | interval | page | segment | window | all => exact (run_place (by simp) (by simp) mem).2
 
 /-- The row entry selected for a declared region that takes in the listed
 place. Either its path of fields and payloads is at or above the place, or
 the place is a measure's word and the entry ends at that measure. -/
 theorem listed_entry {σ : StateSetting} {ty : σ.Ty} {region : RowRegion} {entry : List RowStep}
     {t change : ChangedPlace} (cut : CutAt σ ty (region.region fun _ => none) entry)
-    (to : region.changed [] = some t) (took : t.takesIn change = true) :
+    (to : t ∈ region.declaredPlaces) (took : t.takesIn change = true) :
     (∃ P, PathAbove P change ∧ Lands σ ty P (entry.map RowStep.part)) ∨
       (change.above = none ∧ change.word.isSome = true ∧ ∃ i, RowStep.measure i ∈ entry) := by
-  obtain ⟨below, word⟩ := taken_path (changed_plain to) took
+  obtain ⟨below, word⟩ := taken_path (declared_plain to) took
   by_cases measured : ∃ i, RowStep.measure i ∈ entry
   · obtain ⟨i, mem⟩ := measured
     obtain ⟨m, seen⟩ := cut.measured mem
-    have named := changed_measure to seen
+    have named := declared_measure to seen
     rcases word with empty | ⟨root, same⟩
     · rw [named] at empty
       cases empty
     exact .inr ⟨root, by rw [← same, named]; rfl, i, mem⟩
   · obtain ⟨P, static, front, lands⟩ := cut.lands fun i mem => measured ⟨i, mem⟩
-    have first := (changed_prefix to static front).map fun
+    have first := (declared_prefix to static front).map fun
       | .index _ => SStep.index "*"
       | s => s
     change P.anyOffsets <+: t.path.anyOffsets at first
     rw [static_any P static] at first
     exact .inl ⟨P, ⟨static, any_prefix P change.known static (first.trans below)⟩, lands⟩
 
+/-- Formation compares each part a header lists of a parameter's referent with
+the declaration (`HeaderInfo.partsDeclared`). -/
+theorem kept_declared {σ : StateSetting} {h : HeaderInfo} {entering : State σ} {nexts : List (State σ)} {r : String}
+    {d : FormalReads} {change : ChangedPlace} (kept : h.keptByNexts entering nexts = true)
+    (formal : entering.formal? r = some d) (written : (r, change) ∈ h.writes)
+    (part : change.whole = false) :
+    placesListed (d.writes.flatMap (·.declaredPlaces)) [change] = true := by
+  have asked := (Bool.and_eq_true_iff.1
+    (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 kept).1).2).2).2
+  have one := List.all_eq_true.1 asked (r, change) written
+  dsimp only at one
+  rw [part, Bool.false_or, formal, Option.all_some] at one
+  exact one
+
 section Header
 
 variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
     {env : Env} {start : EntryStart} {received : start.Formed} {g : SourceFn}
     {body : Body R.BodyTy} {q e : SPt} {acts : List (Act (R.setting src))}
-    {h : HeaderInfo} {st : State (R.setting src)} {r ver : String} {d : FormalReads}
+    {h : HeaderInfo} {nexts : List (State (R.setting src))} {st : State (R.setting src)} {r ver : String}
+    {d : FormalReads}
     {change : ChangedPlace} {ty : (R.setting src).Ty} {store : Store} {p : Place}
     {base : Place} {keys : List Place}
 
-/-- From a listed place that the declaration takes in to the entry of the
-ownership row for it. No statement of the body is located. -/
+/-- From a listed part of a parameter's referent to the entry of the ownership
+row for it, by the comparison formation makes with the declaration. No statement of the body is located. -/
 theorem FnRow.listed_declared (row : FnRow R w src g body) (H : StaticPremises w permits src env start received)
     (hg : g ∈ (R.source src).fns) (name : e.fn = g.name)
     (into : SymCode.into (R.symbolic src) q = .header e acts h)
     (entry : R.stateAt src e = some st) (formal : (st.applyAll acts).formal? r = some d)
     (root : (st.applyAll acts).rootVer r = some ver) (type : (st.applyAll acts).tyOf ver = some ty)
     (held : captureTyped (R.setting src) ty d.mode store p (.ref base keys) = true)
-    (declared : placesListed (d.writes.filterMap (·.changed [])) [change] = true) :
+    (kept : h.keptByNexts (st.applyAll acts) nexts = true) (written : (r, change) ∈ h.writes)
+    (part : change.whole = false) :
     ∃ b ∈ body.row, b.cat = .writes ∧ b.path.param = d.parameter ∧
       ((∃ P, PathAbove P change ∧ Lands (R.setting src) ty P b.path.below) ∨
         (change.above = none ∧ change.word.isSome = true ∧ ∃ i, RowStep.measure i ∈ b.path.steps)) := by
+  have declared := kept_declared kept formal written part
   obtain ⟨t, member, took⟩ := List.any_eq_true.mp (List.all_eq_true.mp declared change List.mem_cons_self)
-  obtain ⟨region, mem, to⟩ := List.mem_filterMap.mp member
+  obtain ⟨region, mem, to⟩ := List.mem_flatMap.mp member
   have listed := (header_formal H hg name into entry formal).1
   obtain ⟨b, found, write, param, selected, _⟩ :=
     row.selected_static H hg listed name r d ver ty formal root type region mem store p _ held (fun _ => none)

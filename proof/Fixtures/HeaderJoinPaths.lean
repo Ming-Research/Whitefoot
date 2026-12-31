@@ -15,14 +15,6 @@ private def sourceText (limit : Nat) := ReferentVersions.calling pairDecl
    "  }", "  set r^ = i;", "  set k = 1_u64;", "}", "return p^.left;"]
   ReferentVersions.pair "p: &s, q: &t"
 
-/-- Whether every listed place of a parameter's referent is at or below a
-place the function declares to write. The widened offsets of STATE-5 are used
-on both sides. This is evaluated here only and is not part of acceptance. -/
-private def listedDeclared (formal? : String → Option FormalReads) (writes : List (String × ChangedPlace)) : Bool :=
-  writes.all fun w => match formal? w.1 with
-    | some d => placesListed (d.writes.filterMap (·.changed [])) [w.2]
-    | none => true
-
 /-- Compare the input after the same actions in the last summary
 round and at the program point with the invariant published. -/
 private def inspect (limit : Nat) : Except String Unit := do
@@ -71,11 +63,10 @@ private def inspect (limit : Nat) : Except String Unit := do
     unless h.placesOf root == [{ path }] do throw s!"wrong overlay for {root}"
   -- The declaration covers the discarded target too. Dropping either
   -- region leaves a listed place with no declaration.
-  let without := fun (path : SPath) root => (temp.formal? root).map fun d =>
-    { d with writes := d.writes.filter (·.path != path) }
+  let without := fun (path : SPath) => { temp with known := temp.known.map fun (x, d) =>
+    (x, { d with writes := d.writes.filter (·.path != path) }) }
   unless expected.all (fun p => (temp.formal? p.1).isSome) do throw "the roots must be parameters' referents"
-  unless listedDeclared temp.formal? h.writes &&
-      expected.all (fun p => !listedDeclared (without p.2) h.writes) do
+  unless h.partsDeclared temp && expected.all (fun p => !h.partsDeclared (without p.2)) do
     throw "unexpected comparison of the header writes with the declaration"
   -- The original implication failed with limit 1. Pin down both the
   -- missing location and the resulting difference in the listing check.

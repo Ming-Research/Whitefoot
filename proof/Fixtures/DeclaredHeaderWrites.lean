@@ -6,29 +6,27 @@ import Fixtures.ProgramCalls
 A loop's header lists the places the body may write [STATE-5], and every write
 of a body lies under an entry of the function's row [EFF-2]. The programs here
 keep their entries as written: an index, a window part with its length, a page,
-a segment, a range and a payload. In the control of each, the setting has
-another place of the same parameter for every entry that covers one listed
-place, so the header still lists that place and no entry covers it.
+a segment, a range, an element of a range and a payload. In the control of
+each, the setting has another place of the same parameter for every entry that
+covers one listed place, so the header still lists that place and no entry
+covers it: formation then refuses the loop by the comparison with the
+declaration alone (`HeaderInfo.partsDeclared`).
 -/
 
 namespace Kernel.ReadProgram.Fixtures.DeclaredHeaderWrites
 
 open Kernel.Modules.Fixtures.Forms (demand)
 
-/-- Whether each listed part of a parameter's referent, short of the whole, is
-at or below a place the function declares to write. -/
-private def partsDeclared {σ : StateSetting} (h : HeaderInfo) (entering : State σ) : Bool :=
-  h.writes.all fun (r, c) => c.whole ||
-    match entering.formal? r with
-    | some d => placesListed (d.writes.filterMap (·.changed [])) [c]
-    | none => true
-
 /-- What a loop's header lists of its function's parameters, short of a whole
-referent, whether the row declares it, and whether the step is formed. -/
+referent, whether the row declares it, whether every version of a next input is
+known to differ at listed places alone, what formation asks of the next inputs
+with both, and whether the step is formed. -/
 private structure Listed where
   pos : SPos
   parts : List (String × ChangedPlace)
   declared : Bool
+  listed : Bool
+  kept : Bool
   formed : Bool
   deriving Repr
 
@@ -52,10 +50,13 @@ private def headersOf (src : SourceProgram) (fn : String) (change : ChapterInput
   (c.table.filter (·.1.fn == name)).filterMapM fun (q, into) => do
     let .header e acts h := into | return none
     let entering := (← stateAt c derives e).applyAll acts
+    let nexts := (SymCode.nextInputs c q).filterMap fun (p, xs) => (stateAt c derives p).map (·.applyAll xs)
     return some {
       pos := q.pos
       parts := h.writes.filterMap fun (r, w) => if w.whole then none else (entering.formal? r).map fun d => (d.parameter, w)
-      declared := partsDeclared h entering
+      declared := h.partsDeclared entering
+      listed := nexts.all fun s => (h.unlisted entering s).isEmpty
+      kept := h.keptByNexts entering nexts
       formed := !unformed.contains q }
 
 /-- A listed place, and the entry of the same parameter that takes the place of
@@ -67,12 +68,12 @@ private structure Control where
 
 private def Control.change (k : Control) (name : String) (I : ChapterInput) : ChapterInput :=
   { I with rowWrites := fun f => (I.rowWrites f).map fun (x, r) =>
-      if f == name && x == k.parameter && (r.changed []).any (·.takesIn k.place) then (x, k.other) else (x, r) }
+      if f == name && x == k.parameter && r.declaredPlaces.any (·.takesIn k.place) then (x, k.other) else (x, r) }
 
 /-- The program is refused `refuses` alone, every header of `fn` lists exactly `parts` below
 the parameters and the row declares them. With the entry of a control replaced,
-each header still lists its place and the comparison fails there. The step is
-formed as before, since nothing in formation asks this yet. -/
+each header still lists its place, the versions still differ at listed places
+alone, and the comparison with the declaration refuses the step. -/
 private def check (label : String) (src : SourceProgram) (parts : List (String × ChangedPlace))
     (controls : List Control) (fn : String := "f") (loops : Nat := 1)
     (refuses : List (String × String) := []) : IO Unit := do
@@ -82,17 +83,19 @@ private def check (label : String) (src : SourceProgram) (parts : List (String �
   match headersOf src fn with
   | none => faults := faults ++ ["the program is not read"]
   | some hs =>
-    unless hs.length == loops && hs.all (fun h => h.declared && h.formed && h.parts.eraseDups.length == parts.length &&
+    unless hs.length == loops && hs.all (fun h => h.declared && h.listed && h.kept && h.formed &&
+        h.parts.eraseDups.length == parts.length &&
         parts.all h.parts.contains) do
       faults := faults ++ [s!"headers {repr hs}"]
   let name := (nameOf (builtOf given src) fn).getD fn
   for k in controls do
-    unless !(k.other.changed []).any (fun c => parts.any fun p => p.1 == k.parameter && c.takesIn p.2) do
+    unless !k.other.declaredPlaces.any (fun c => parts.any fun p => p.1 == k.parameter && c.takesIn p.2) do
       faults := faults ++ [s!"the replacement covers a listed place"]
     match headersOf src fn (k.change name) with
     | none => faults := faults ++ ["the control is not read"]
     | some hs =>
-      unless hs.length == loops && hs.all (fun h => h.parts.contains (k.parameter, k.place) && !h.declared && h.formed) do
+      unless hs.length == loops && hs.all (fun h => h.parts.contains (k.parameter, k.place) &&
+          !h.declared && h.listed && !h.kept && !h.formed) do
         faults := faults ++ [s!"control of {repr k.place}: {repr hs}"]
   demand (faults.map (s!"{label}: " ++ ·))
 
@@ -115,6 +118,10 @@ row and header are read. -/
 #eval check "page" (processBundle (include_str "DeclaredHeaderWrites/page.wf")) [("w", slot)] [⟨"w", slot, len⟩]
 #eval check "segment" (processBundle (include_str "DeclaredHeaderWrites/segment.wf")) [("w", slot)] [⟨"w", slot, len⟩]
 #eval check "range" (processBundle (include_str "DeclaredHeaderWrites/range.wf")) [("w", slot)] [⟨"w", slot, len⟩]
+/- The header lists the element by its own place, which has no step for the
+range. The entry selects the element in the range. -/
+#eval check "element of a range" (processBundle (include_str "DeclaredHeaderWrites/range-element.wf"))
+  [("w", slot)] [⟨"w", slot, len⟩]
 #eval check "range parameter" (processBundle (include_str "DeclaredHeaderWrites/range-parameter.wf"))
   [("w", slot)] [⟨"w", slot, len⟩]
 
@@ -133,7 +140,29 @@ private def right : ChangedPlace := { path := [.field "right"] }
 the write of each [EFF-2]. -/
 #eval check "joined" (processBundle (include_str "DeclaredHeaderWrites/joined.wf")) [("p", left), ("q", right)]
   [⟨"p", left, { path := [.field "right"] }⟩, ⟨"q", right, { path := [.field "left"] }⟩]
-#guard !(refused (processBundle (include_str "DeclaredHeaderWrites/joined-undeclared.wf"))).isEmpty
+#guard (refused (processBundle (include_str "DeclaredHeaderWrites/joined-undeclared.wf"))).contains
+  ("unformed step", "for (i in 0_u64..2_u64) {")
+
+/-! ## The places an entry declares
+
+An element of a run has a spelling with a step for the run and one without it.
+Both keep the fields below the element, and an entry of a whole run names no
+element. -/
+
+private def element (sel : SRowSelection) : RowRegion :=
+  { path := [], selection := sel, suffix := [.index "j", .field "left"] }
+
+#guard (element (.interval "lo" "hi")).declaredPlaces ==
+  [{ path := [.index "*", .index "j", .field "left"] }, { path := [.index "*", .field "left"] }]
+#guard placesListed (element (.interval "lo" "hi")).declaredPlaces [{ path := [.index "*", .field "left"] }]
+#guard !placesListed (element (.interval "lo" "hi")).declaredPlaces [{ path := [.index "*", .field "right"] }]
+#guard !placesListed (element (.interval "lo" "hi")).declaredPlaces [slot]
+#guard !placesListed (element (.interval "lo" "hi")).declaredPlaces [length]
+#guard placesListed (element (.page "k")).declaredPlaces
+  [{ path := [.field "pages", .index "*", .index "*", .field "left"] }]
+#guard ({ path := [.field "inner"], selection := .segment "k" } : RowRegion).declaredPlaces ==
+  [{ path := [.field "inner", .index "*"] }]
+#guard len.declaredPlaces == [length]
 
 /-! ## Programs of the conformance suite -/
 

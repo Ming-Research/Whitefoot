@@ -90,7 +90,8 @@ theorem entered_plain (stay : h.keptByNexts E nexts = true) :
     ∀ r ver n old y, (r, ver) ∈ E.roots → E.node? ver = some n → n.kind ≠ .ver (.write old [] (.value y)) := by
   intro r ver n old y mem found kind
   unfold HeaderInfo.keptByNexts at stay
-  have whole := (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 stay).1).2).2
+  have whole := (Bool.and_eq_true_iff.1
+    (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 stay).1).2).2).1
   have one := List.all_eq_true.1 whole (r, ver) mem
   dsimp only at one
   rw [found, Option.all_some, kind] at one
