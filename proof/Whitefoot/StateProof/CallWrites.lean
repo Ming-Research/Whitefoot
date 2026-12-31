@@ -632,8 +632,7 @@ private theorem append_path {ty : σ.Ty} (layout : WindowChanges.MachineWindow �
       rw [stored_whole idx _ _ _ _ _ _ he] at step
       rcases List.mem_cons.mp step with rfl | leaf
       · cases terminal
-      rw [observePath] at leaf
-      simp only [Bool.false_eq_true, ↓reduceIte, List.mem_singleton] at leaf
+      rw [observe_nil, List.mem_singleton] at leaf
       subst part
       exact .inr ⟨k, by simp [RelSetting.slotPath, layout.slots, Layout.slotPath]⟩
 

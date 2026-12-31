@@ -493,7 +493,7 @@ private theorem position_available (hw : st.WellFormed = true) (hm : ModelsUnder
   rw [positionSource, Bool.and_eq_true, Option.isNone_iff_eq_none, Bool.or_eq_true] at source
   obtain ⟨sel, original | added⟩ := source
   · obtain ⟨w, mem, h⟩ := List.any_eq_true.1 original
-    obtain ⟨same, plain⟩ := Bool.and_eq_true.1 h
+    obtain ⟨same, plain⟩ := Bool.and_eq_true_iff.1 h
     have available := (src.2 w mem).1
     unfold ReadUse.available at available ⊢
     rw [Option.isNone_iff_eq_none.1 plain, beq_iff_eq.1 same] at available
@@ -502,7 +502,7 @@ private theorem position_available (hw : st.WellFormed = true) (hm : ModelsUnder
     obtain ⟨ver, hv, found⟩ := (Option.any_eq_true _ _).1 added
     obtain ⟨root, name, version⟩ := Option.bind_eq_some_iff.1 hv
     obtain ⟨n, mem, prop⟩ := List.any_eq_true.1 found
-    obtain ⟨plain, kind⟩ := Bool.and_eq_true.1 prop
+    obtain ⟨plain, kind⟩ := Bool.and_eq_true_iff.1 prop
     have read : n.kind = .val (.read ver []) := by
       split at kind
       · rw [← beq_iff_eq.1 kind]
@@ -651,7 +651,7 @@ private theorem request_witness (laws : StateLaws σ) (hw : st.WellFormed = true
   · rename_i r made
     split
     · rename_i test
-      obtain ⟨ready, proved⟩ := Bool.and_eq_true.1 test
+      obtain ⟨ready, proved⟩ := Bool.and_eq_true_iff.1 test
       have yes : evalRel σ.toRelSetting f r = some true := by
         refine derivesStated_sound laws proved hm ⟨src.1, ?_⟩ fold (fun _ h => nomatch h) (fun _ h => nomatch h)
         intro a ha
@@ -708,9 +708,9 @@ private theorem derivesSelected_sound (laws : StateLaws σ) {st : State σ} {hs 
     (hps : ∀ p ∈ ps, Holds σ.toRelSetting f p) : StatedOwed σ.toRelSetting f g := by
   unfold derivesSelected at h
   dsimp only at h
-  obtain ⟨ready, checked⟩ := Bool.and_eq_true.1 h
-  have cover := selection_cover laws (Bool.and_eq_true.1 ready).1 hm hsrc hfold
-  exact derivesWith_sound laws (Bool.and_eq_true.1 checked).2 hm hsrc hfold cover hhs hps
+  obtain ⟨ready, checked⟩ := Bool.and_eq_true_iff.1 h
+  have cover := selection_cover laws (Bool.and_eq_true_iff.1 ready).1 hm hsrc hfold
+  exact derivesWith_sound laws (Bool.and_eq_true_iff.1 checked).2 hm hsrc hfold cover hhs hps
 
 /-- `derivesStated_sound` where each read of the clauses beside the premises is
 sourced. -/
@@ -722,7 +722,7 @@ theorem derivesFrom_sound (laws : StateLaws σ) {st : State σ} {us : List ReadU
   unfold derivesFrom at h
   rw [Bool.and_eq_true] at h
   suffices all : FrameSources σ st v f ((hs ++ ps ++ [g]).flatMap Stated.readUses) by
-    rcases Bool.or_eq_true.1 h.2 with direct | selected
+    rcases Bool.or_eq_true_iff.1 h.2 with direct | selected
     · exact derivesStated_sound laws direct hm all hfold hhs hps
     · exact derivesSelected_sound laws selected hm all hfold hhs hps
   refine ⟨hsrc.1, fun u hu => ?_⟩

@@ -88,7 +88,7 @@ theorem checked (laws : StateLaws σ) {derives : State σ → Obligation → Boo
     obtain ⟨z, off⟩ := indexed i (index_mem mem)
     refine ⟨by rw [off]; rfl, ?_⟩
     intro t h
-    have frozen := (beq_iff_eq.1 (Bool.and_eq_true.1 h).2).symm.trans off
+    have frozen := (beq_iff_eq.1 (Bool.and_eq_true_iff.1 h).2).symm.trans off
     unfold keptStep
     rw [frozen]
     exact off

@@ -457,7 +457,7 @@ theorem parent_live (laws : StateLaws σ) {st : State σ} (w : WF st) {a0 : Arri
     · -- a run of an own binding, with only other bindings moved since
       have evalsFirst : ArgumentActs first := fun x mem => evals x (List.mem_append_left _ mem)
       obtain ⟨_, own, q, at_, within⟩ :=
-        runs_within laws w formedFirst evalsFirst taken (fun _ _ _ _ h => nomatch h) u holds covers x listed
+        runs_within (runs := []) laws w formedFirst evalsFirst taken (fun _ _ _ _ h => nomatch h) u holds covers x listed
       rcases runs_split listed with ⟨none_, _⟩ | ⟨before, name, len, root, path, ty, sel, e, since, rfl, moves, is⟩
       · cases none_
       obtain ⟨b', mid, taken1, taken2⟩ := FormsProof.taken_split before taken

@@ -63,9 +63,9 @@ theorem stored_takeBack_of_nonempty {t : Ty} {w : Owned} {n : Nat}
 
 /-- Both calls must succeed at the same window type. The second call
 uses the first call's stored window, including its new logical length. -/
-theorem stored_takeBack_after_placeBack {t e : Ty} {before placed after unit result : Owned}
+theorem stored_takeBack_after_placeBack {t e : Ty} {before placed after none_ result : Owned}
     {windows : List Owned}
-    (put : I.rowStored WinOp.placeBack.spelling [(.owned t, before), (.owned e, placed)] = some ([after], unit))
+    (put : I.rowStored WinOp.placeBack.spelling [(.owned t, before), (.owned e, placed)] = some ([after], none_))
     (take : I.rowStored WinOp.takeBack.spelling [(.owned t, after)] = some (windows, result)) :
     result = placed := by
   obtain ⟨_, ts, putOut, types, _, _, write, stored, _⟩ := stored_some (row := winPlaceBack) rfl put

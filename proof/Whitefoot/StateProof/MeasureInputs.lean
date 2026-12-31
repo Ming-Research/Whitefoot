@@ -414,7 +414,7 @@ theorem back_arguments {st : State σ} {info : CallInfo σ} {d : BackExit}
         intro q hq
         obtain ⟨same, region⟩ := Bool.and_eq_true_iff.mp (List.all_eq_true.mp writes q hq)
         refine ⟨beq_iff_eq.mp same, ?_⟩
-        rcases Bool.or_eq_true.mp region with len | slot
+        rcases Bool.or_eq_true_iff.mp region with len | slot
         · exact .inl (beq_iff_eq.mp len)
         · exact .inr (beq_iff_eq.mp slot)
 
