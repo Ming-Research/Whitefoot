@@ -179,6 +179,7 @@ import Fixtures.SourceStates
 import Fixtures.ObligationProblems
 import Fixtures.DerivedObligations
 import Fixtures.DerivedObligationsTesting
+import Fixtures.Probe2093
 import Fixtures.KeptFactsTesting
 import Fixtures.KeptFactsCornersTesting
 import Fixtures.RangeFactsTesting

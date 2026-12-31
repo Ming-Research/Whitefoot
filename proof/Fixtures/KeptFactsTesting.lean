@@ -347,7 +347,7 @@ no instance of what is known of `v^[h]` under both variables is formed [DER-1]: 
 def below2 (z : Int) : Stated :=
   .range { name := "all", binders := [{ var := "k", lo := lit 0, hi := lit 4 }, { var := "h", lo := lit 0, hi := n "k" }],
            guards := [], concl := [le (.index (deref "v") (n "h")) (lit z)] }
-#guard derived (on (.arr u64) [four, upto 3]) (below2 3)
+#guard limit (on (.arr u64) [four, upto 3]) (below2 3)
 #guard !derived (on (.arr u64) [four, upto 3]) (below2 2)
 
 -- A binder with the reference's name takes it.
@@ -355,7 +355,7 @@ def below2 (z : Int) : Stated :=
 
 -- A read in a guard is defined by the binders alone.
 #guard derived (on (.arr u64) [four]) (nonneg (n "k") [le (.index (deref "v") (n "k")) (lit 9)])
-#guard derived (on (.arr u64) [four]) (nonneg (n "k") [le (.index (deref "v") (n "k")) (lit 9)] 5)
+#guard limit (on (.arr u64) [four]) (nonneg (n "k") [le (.index (deref "v") (n "k")) (lit 9)] 5)
 #guard !derived (on (.arr u64) [four]) (all "k" (lit 5) (le (.index (deref "v") (n "k")) (lit 8)) [le (.index (deref "v") (n "k")) (lit 9)])
 
 /-- `forall k in 0..4: p^[v^[k]] >= 0`, each `v^[k]` below 8 and `z` elements in `p^`. -/
@@ -363,7 +363,12 @@ def nested (z : Int) : St := stateAtEntry stSetting (sig [("v", .ref (.arr u64),
   [four, .rel (ge (len (deref "p")) (lit z)), all "k" (lit 4) (lt (.index (deref "v") (n "k")) (lit 8))])
 def through : Stated := all "k" (lit 4) (ge (.index (deref "p") (.index (deref "v") (n "k"))) (lit 0))
 #guard derived (nested 8) through
-#guard !derived (nested 7) through
+-- `p^[7]` may not be there, which the obligation that the read is defined refuses.
+#guard derived (nested 7) through
+#guard !derived (nested 7) (all "k" (lit 4) (ge (.index (deref "p") (.index (deref "v") (n "k"))) (lit 1)))
+def throughOwed (z : Int) : Bool := (nested z).WellFormed && ObligationProblem.derives (nested z)
+  (.scopedDefined .localInvariant 0 [{ var := "k", lo := lit 0, hi := lit 4 }] (.index (deref "p") (.index (deref "v") (n "k"))))
+#guard throughOwed 8 && !throughOwed 7
 
 /-- `entry(q^[k])` after `set q^[i] = 1;`. -/
 def entryUpto (z : Int) : Stated :=
@@ -659,7 +664,9 @@ def resized (ring : Bool) : State (windows ring) := step (before ring) "lengthen
 #guard onBoth lengthened (upTo (n "n"))
 #guard refused lengthened (upTo (.add (n "n") (lit 1)))
 #guard onBoth resized (upTo (n "n") admitted)
-#guard refused resized (upTo (n "n")) && refused resized other
+-- An element that is no longer there is one the clause says nothing of [REL-3].
+#guard onBoth resized (upTo (n "n")) && refused resized other
+#guard refused resized (all "a" (n "n") (eq (lo (at_ "v" "a")) (lit 5)))
 #guard refused resized (upTo (len (n "v")))
 
 -- `bump(p: r);` after either.
@@ -670,7 +677,7 @@ def resized (ring : Bool) : State (windows ring) := step (before ring) "lengthen
 /-- `take_back(w: &v);`, which leaves each element but the last. -/
 def taken (ring : Bool) : State (windows ring) := step (before ring) "take_back" shorter
 #guard onBoth taken (upTo (len (n "v")))
-#guard refused taken (upTo (n "n"))
+#guard onBoth taken (upTo (n "n")) && refused taken (all "a" (n "n") (eq (lo (at_ "v" "a")) (lit 5)))
 #guard onBoth (fun ring => step (before ring) "take_back") (upTo (.add (n "n") (lit (-1))) admitted)
 #guard refused (fun ring => step (before ring) "take_back") (upTo (n "n") admitted)
 

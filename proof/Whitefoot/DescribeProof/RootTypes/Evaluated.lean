@@ -614,7 +614,6 @@ theorem RunStart.index {pr : String} {x : Tok} {front mid tail : List Tree} {a s
   have le : pre.length ≤ front.length := by
     refine Nat.le_of_not_lt fun lt => ?_
     have atA := congrArg (fun xs : List Tree => xs[front.length]?) eq
-    dsimp only at atA
     rw [List.append_assoc, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self,
       List.getElem?_append_left lt] at atA
     have mem : a ∈ pre := List.mem_of_getElem? atA.symm
@@ -642,7 +641,6 @@ theorem RunStart.index {pr : String} {x : Tok} {front mid tail : List Tree} {a s
     · let j := front.length - (pre.length + 1)
       have pos : front.length = pre.length + (j + 1) := by unfold j; omega
       have atA := congrArg (fun xs : List Tree => xs[front.length]?) eq
-      dsimp only at atA
       rw [List.append_assoc, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self,
         List.getElem?_append_right le, show front.length - pre.length = j + 1 by omega,
         List.getElem?_cons_succ] at atA
@@ -651,7 +649,6 @@ theorem RunStart.index {pr : String} {x : Tok} {front mid tail : List Tree} {a s
       rw [show front.length - pre.length = j + 1 by omega]
       simpa only [atA, Option.any_some, earlier, Bool.not_true, Bool.false_or] using test
   have atNext := congrArg (fun xs : List Tree => xs[front.length + 1]?) eq
-  dsimp only at atNext
   rw [List.append_assoc, List.getElem?_append_right (by omega : front.length ≤ front.length + 1),
     Nat.add_sub_cancel_left, List.cons_append, List.getElem?_cons_succ,
     List.getElem?_append_right (by omega : pre.length ≤ front.length + 1),
@@ -709,12 +706,13 @@ theorem run_path {rd : ActReads σ} {name : String} {fuel : Nat} {run : RunBorro
   | succ fuel =>
   have placed := made
   unfold placeActs at made
-  simp only [Tree.kids] at made
+  have kids : (Tree.node pr (.node "pbase" [.leaf x] :: above)).kids = .node "pbase" [.leaf x] :: above := rfl
+  rw [kids] at made
   obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.1 made
+  dsimp only at made
   split at made
   · next first more hd =>
     obtain ⟨⟨last, tail⟩, selected, made⟩ := Option.bind_eq_some_iff.1 made
-    have kids : (Tree.node pr (.node "pbase" [.leaf x] :: above)).kids = .node "pbase" [.leaf x] :: above := rfl
     obtain ⟨front, step, whole, rfl, ranged⟩ := placeSuffix_parts kids hd selected
     obtain ⟨rb, borrow, made⟩ := Option.bind_eq_some_iff.1 made
     obtain ⟨⟨_, _⟩, prior, made⟩ := Option.bind_eq_some_iff.1 made
@@ -746,7 +744,7 @@ theorem run_path {rd : ActReads σ} {name : String} {fuel : Nat} {run : RunBorro
             have wild : wildStep k = some (.index "*") := by
               have atom := eq_of_beq pair.2
               cases a with
-              | leaf => cases atom
+              | leaf => simp [Tree.prod] at atom
               | node => simp [wildStep, hk, pair.1]
             cases st with
             | index i => exact ⟨i, rfl⟩

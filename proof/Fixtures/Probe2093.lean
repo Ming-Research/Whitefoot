@@ -1,5 +1,6 @@
 import Fixtures.HeaderFactsTesting
 import Fixtures.WindowLaws
+import Whitefoot.SecondCaseStatements
 
 /-! Prints the problems of the cases that are not yet derived. Removed before the change
 is handed in. The fixtures are copied without their checks, so that one that fails
@@ -370,7 +371,12 @@ def nested (z : Int) : St := stateAtEntry stSetting (sig [("v", .ref (.arr u64),
   [four, .rel (ge (len (deref "p")) (lit z)), all "k" (lit 4) (lt (.index (deref "v") (n "k")) (lit 8))])
 def through : Stated := all "k" (lit 4) (ge (.index (deref "p") (.index (deref "v") (n "k"))) (lit 0))
 #skip derived (nested 8) through
-#skip !derived (nested 7) through
+-- `p^[7]` may not be there, which the obligation that the read is defined refuses.
+#skip derived (nested 7) through
+#skip !derived (nested 7) (all "k" (lit 4) (ge (.index (deref "p") (.index (deref "v") (n "k"))) (lit 1)))
+def throughOwed (z : Int) : Bool := (nested z).WellFormed && ObligationProblem.derives (nested z)
+  (.scopedDefined .localInvariant 0 [{ var := "k", lo := lit 0, hi := lit 4 }] (.index (deref "p") (.index (deref "v") (n "k"))))
+#skip throughOwed 8 && !throughOwed 7
 
 /-- `entry(q^[k])` after `set q^[i] = 1;`. -/
 def entryUpto (z : Int) : Stated :=
@@ -666,7 +672,9 @@ def resized (ring : Bool) : State (windows ring) := step (before ring) "lengthen
 #skip onBoth lengthened (upTo (n "n"))
 #skip refused lengthened (upTo (.add (n "n") (lit 1)))
 #skip onBoth resized (upTo (n "n") admitted)
-#skip refused resized (upTo (n "n")) && refused resized other
+-- An element that is no longer there is one the clause says nothing of [REL-3].
+#skip onBoth resized (upTo (n "n")) && refused resized other
+#skip refused resized (all "a" (n "n") (eq (lo (at_ "v" "a")) (lit 5)))
 #skip refused resized (upTo (len (n "v")))
 
 -- `bump(p: r);` after either.
@@ -677,7 +685,7 @@ def resized (ring : Bool) : State (windows ring) := step (before ring) "lengthen
 /-- `take_back(w: &v);`, which leaves each element but the last. -/
 def taken (ring : Bool) : State (windows ring) := step (before ring) "take_back" shorter
 #skip onBoth taken (upTo (len (n "v")))
-#skip refused taken (upTo (n "n"))
+#skip onBoth taken (upTo (n "n")) && refused taken (all "a" (n "n") (eq (lo (at_ "v" "a")) (lit 5)))
 #skip onBoth (fun ring => step (before ring) "take_back") (upTo (.add (n "n") (lit (-1))) admitted)
 #skip refused (fun ring => step (before ring) "take_back") (upTo (n "n") admitted)
 
@@ -2172,5 +2180,31 @@ def answers : List (String × Bool) :=
    ("callsEvery5", d Chains.calls (Elements.every lo 5)),
    ("calls4", d Chains.calls (.rel (le (lo (at_ "ws" "i")) (lit 4))))]
 #eval IO.println (toString answers)
+
+/-- The clause `derivesWhereRead` asks of each conclusion, and what its parts answer. -/
+def whereShown (name : String) (st : St) (g : Stated) : IO Unit := do
+  match g with
+  | .rel _ => pure ()
+  | .range c =>
+    let us := ([Stated.range c]).flatMap Stated.readUses
+    for r in c.concl do
+      let ask := ObligationProblem.asks st us []
+      let w := ObligationProblem.whereRead st us ask c r
+      let ts := ObligationProblem.distinctTerms (c.guards.flatMap Rel.reads ++ r.reads)
+      let gs := c.guards ++ ts.flatMap ObligationProblem.definedGuards
+      IO.println s!"### {name}: guards {w.guards.length} of which {gs.length}, terms {ts.length}, sourced {(Stated.range w).readUses.all (ObligationProblem.sourced st us)}, held {ObligationProblem.derivesHeld st [] (.range w)}"
+      for t in ts do
+        match t with
+        | .index b i =>
+          IO.println s!"  index: base {(ObligationProblem.heldType st us ask c.binders gs b).isSome} low {ask [] (ObligationProblem.inScope c.binders gs (.cmp .le (.lit 64 false 0) i))} high {ask (ObligationProblem.knownAt c.binders gs [.paired (.measure b "len") (.measure b "len")]) (ObligationProblem.inScope c.binders gs (.cmp .lt i (.measure b "len")))} plain {ask [] (ObligationProblem.inScope c.binders gs (.cmp .lt i (.measure b "len")))}"
+          IO.println (show' s!"{name} high" st (ObligationProblem.inScope c.binders gs (.cmp .lt i (.measure b "len"))))
+        | _ => pure ()
+      IO.println (show' s!"{name} asked" st (.range w))
+open Parameter in
+#eval whereShown "below2" (on (.arr u64) [four, upto 3]) (below2 3)
+open Parameter in
+#eval whereShown "guardRead" (on (.arr u64) [four]) (nonneg (n "k") [le (.index (deref "v") (n "k")) (lit 9)] 5)
+
+#eval IO.println s!"second case: accepts {secondCaseDecision.accepts} unread {secondCaseDecision.unreadableContracts.length} without {secondCaseUnboundDecision.accepts}"
 
 end Probe2093
