@@ -11,6 +11,11 @@ forms a reference to a state for an atomic statement, and binds references to
 the payloads of a match through the place its scrutinee takes. The other values
 it writes or passes on are owned or were read from the store. So its form is
 that of `RowTargets.lean` under a condition on the statement's own atoms.
+
+What it writes is a binding keyed by a position, a slot of the construct table
+or the place a walk reaches, and a call of a source function names its
+arguments as the source does. None has an opened state's name. A definition
+the library supplies names its own (`Supplies`).
 -/
 
 @[expose] public section
@@ -20,7 +25,7 @@ namespace Kernel.DescribeProof.RowTargets
 
 open KnownReferents (Args Arguments)
 
-variable {P : Type} {act : ActId} {R : ActId → String → Prop} {prm : RowParams} {src : Source}
+variable {P : Type} {Y : P → Prop} {act : ActId} {R : ActId → String → Prop} {prm : RowParams} {src : Source}
   {scope : List (String × String)} {fuel : Nat}
 
 /-! ## The statement's expressions -/
@@ -169,6 +174,50 @@ theorem dispatched_ok {N : String → Prop} {p : Tree} (h : scrutineeThrough? e 
   rw [same] at kind
   exact absurd kind (by change "borrow_expr" ≠ "place"; decide)
 
+/-! ## Names no opened state has -/
+
+theorem hidden_unopened (x : String) (pos : SPos) : namesOpened (hiddenName x pos) = false :=
+  binder_unopened ("#" ++ x) pos
+
+private theorem slot_unopened (i : Nat) : (listSlot act i).Unopened := by
+  refine binding_unopened (unopened_plain ?_)
+  show '@' ∉ ("#list" ++ toString i).toList
+  rw [String.toList_append]
+  intro mem
+  rcases List.mem_append.mp mem with start | digit
+  · exact absurd start (by decide +kernel)
+  · have digit : '@' ∈ i.repr.toList := digit
+    rw [Nat.toList_repr] at digit
+    exact absurd (Nat.isDigit_of_mem_toDigits (by decide) (by decide) digit) (by decide)
+
+private theorem mapped {A : Type} {l : List A} {g : A → String} (h : ∀ x, namesOpened (g x) = false) :
+    ∀ p ∈ l.map fun x => Place.binding act (g x), p.Unopened := by
+  intro p hp
+  obtain ⟨x, _, rfl⟩ := List.mem_map.mp hp
+  exact binding_unopened (h x)
+
+private theorem no_dests : ∀ p ∈ ([] : List Place), p.Unopened := fun _ no => nomatch no
+
+private theorem one_dest {q : Place} (h : q.Unopened) : ∀ p ∈ [q], p.Unopened := by
+  intro p hp
+  obtain rfl := List.mem_singleton.mp hp
+  exact h
+
+private theorem no_dest : ∀ p, (none : Option Place) = some p → p.Unopened := fun _ no => nomatch no
+
+private theorem some_dest {q : Place} (h : q.Unopened) : ∀ p, some q = some p → p.Unopened := fun _ is => by
+  cases is
+  exact h
+
+/-- What the walk takes of the library's definitions: each is entered at a point
+of `Y`. -/
+def Supplies (mk : SourcePt → List Passed → P) (prm : RowParams) (Y : P → Prop) : Prop :=
+  ∀ caller at_ t entry, prm.target caller at_ = some t → t.kind = .supplied entry → Y (mk entry [])
+
+/-- The entry of an instance, if the library supplies one, is such a point. -/
+def Entered (mk : SourcePt → List Passed → P) (Y : P → Prop) (t : CallTarget) : Prop :=
+  ∀ entry, t.kind = .supplied entry → Y (mk entry [])
+
 /-! ## Controls and calls -/
 
 theorem args_values {args : List (String × Held)} (h : ArgsOnly R args) : ∀ v ∈ args.map (·.2), Only R v := by
@@ -176,20 +225,22 @@ theorem args_values {args : List (String × Held)} (h : ArgsOnly R args) : ∀ v
   obtain ⟨a, ha, rfl⟩ := List.mem_map.mp hv
   exact h a ha
 
-private theorem ret_forms {vs : List Owned} : Forms (P := P) R (.finish (.ret vs)) := by
-  refine .finish fun v hv => ?_
+private theorem ret_forms {vs : List Owned} : Forms Y R (.finish (.ret vs)) := by
+  refine .finish True.intro fun v hv => ?_
   obtain ⟨w, _, rfl⟩ := List.mem_map.mp hv
   exact owned_only w
 
-private theorem finishing {c : Control P} (h : Forms R (.finish c)) : Forms R (.finish c) := h
+private theorem finishing {c : Control P} (h : Forms Y R (.finish c)) : Forms Y R (.finish c) := h
 
-theorem writeAll_forms {writes : List (Place × Held)} {next : Row P} (hw : ∀ w ∈ writes, Only R w.2)
-    (h : Forms R next) : Forms R (writeAll writes next) := by
+theorem writeAll_forms {writes : List (Place × Held)} {next : Row P}
+    (hw : ∀ w ∈ writes, w.1.Unopened ∧ Only R w.2)
+    (h : Forms Y R next) : Forms Y R (writeAll writes next) := by
   induction writes with
   | nil => exact h
   | cons w ws ih =>
     obtain ⟨p, v⟩ := w
-    exact .write (hw (p, v) List.mem_cons_self) (ih fun x hx => hw x (List.mem_cons_of_mem _ hx))
+    have one := hw (p, v) List.mem_cons_self
+    exact .write one.1 one.2 (ih fun x hx => hw x (List.mem_cons_of_mem _ hx))
 
 private theorem bound_args {refs : List String} {args : List (String × Held)} (h : ArgsOnly R args) :
     ArgsOnly R (boundArgs refs args) := by
@@ -198,6 +249,38 @@ private theorem bound_args {refs : List String} {args : List (String × Held)} (
   · exact h a ha
   · obtain ⟨b, hb, rfl⟩ := List.mem_map.mp ha
     exact h b (List.mem_filter.mp hb).1
+
+private theorem bound_names {refs : List String} {args : List (String × Held)} (h : ArgsNamed args) :
+    ArgsNamed (boundArgs refs args) := by
+  intro a ha
+  rcases List.mem_append.mp ha with ha | ha
+  · exact h a ha
+  · obtain ⟨b, hb, rfl⟩ := List.mem_map.mp ha
+    exact entry_unopened (h b (List.mem_filter.mp hb).1)
+
+private theorem pass_names : ∀ {ps : List (String × PassMode)} {hs : List Held} {args : List (String × Held)},
+    passArgs ps hs = .ok args → (∀ p ∈ ps, namesOpened p.1 = false) → ArgsNamed args
+  | [], [], _, h, _ => by
+    cases h
+    intro a ha
+    cases ha
+  | [], _ :: _, _, h, _ => by cases h
+  | _ :: _, [], _, h, _ => by cases h
+  | (x, mode) :: ps, v :: hs, args, h, names => by
+    rw [passArgs] at h
+    split at h
+    · cases h
+    · rename_i rest found
+      have more := pass_names found fun p hp => names p (List.mem_cons_of_mem _ hp)
+      have first := names _ List.mem_cons_self
+      split at h
+      all_goals first
+        | (cases h; done)
+        | (cases h
+           intro a ha
+           rcases List.mem_cons.mp ha with rfl | ha
+           · exact first
+           · exact more a ha)
 
 private theorem pass_args : ∀ {ps : List (String × PassMode)} {hs : List Held} {args : List (String × Held)},
     passArgs ps hs = .ok args → (∀ v ∈ hs, Only R v) → ArgsOnly R args
@@ -224,36 +307,54 @@ private theorem pass_args : ∀ {ps : List (String × PassMode)} {hs : List Held
            · exact more a ha)
 
 theorem passed_forms {ps : List (String × PassMode)} {hs : List Held} {k : List (String × Held) → Row P}
-    (values : ∀ v ∈ hs, Only R v) (hk : ∀ args, ArgsOnly R args → Forms R (k args)) :
-    Forms R (withPassed ps hs k) := by
+    (values : ∀ v ∈ hs, Only R v)
+    (hk : ∀ args, ArgsOnly R args → ((∀ p ∈ ps, namesOpened p.1 = false) → ArgsNamed args) → Forms Y R (k args)) :
+    Forms Y R (withPassed ps hs k) := by
   unfold withPassed
   split
-  · exact hk _ (bound_args (pass_args (by assumption) values))
+  · rename_i passed
+    exact hk _ (bound_args (pass_args passed values)) fun names => bound_names (pass_names passed names)
   · exact .outside _
 
 variable {mk : SourcePt → List Passed → P}
 
-theorem enter_forms {t : CallTarget} {hs : List Held} (values : ∀ v ∈ hs, Only R v) {dest : Place}
-    {resume : Option P} : Forms R (enterTarget mk t hs dest resume) := by
+/-- The places a host writes are those the arguments of its parameters
+select. -/
+private theorem written_unopened {args : List (String × Held)} (h : ArgsOnly R args) {writes : List String} :
+    ∀ p ∈ writes.flatMap fun x => ((args.lookup x).bind (·.targets)).getD [], p.Unopened := by
+  intro p hp
+  obtain ⟨x, _, hp⟩ := List.mem_flatMap.mp hp
+  cases found : args.lookup x with
+  | none =>
+    rw [found] at hp
+    exact absurd hp (by simp)
+  | some v =>
+    rw [found] at hp
+    exact (h _ (StateProof.mem_of_lookup _ found) p (List.mem_append_left _ hp)).free.unopened
+
+theorem enter_forms {t : CallTarget} (lib : Entered mk Y t) {hs : List Held} (values : ∀ v ∈ hs, Only R v)
+    {dest : Place} (to : dest.Unopened) {resume : Option P} : Forms Y R (enterTarget mk t hs dest resume) := by
   unfold enterTarget
-  refine passed_forms values fun args ha => ?_
+  refine passed_forms values fun args ha _ => ?_
   cases resume with
   | none => exact .outside _
   | some r =>
     cases kind : t.kind with
-    | supplied entry => exact .finish (args_values ha)
+    | supplied entry => exact .finish ⟨.inr (lib entry kind), one_dest to⟩ (args_values ha)
     | host fn writes ends =>
       dsimp only
       repeat' first
         | exact .outside _
-        | exact .finish no_values
+        | exact .finish ⟨to, written_unopened ha⟩ no_values
+        | exact .finish True.intro no_values
         | split
 
-theorem apply_forms {op : ObjectOp} {h : Held} {dest : Place} {next : P} : Forms R (op.apply h dest next) := by
+theorem apply_forms {op : ObjectOp} {h : Held} {dest : Place} (to : dest.Unopened) {next : P} :
+    Forms Y R (op.apply h dest next) := by
   cases op with
   | create kind walk =>
     cases h with
-    | owned v => exact .finish no_values
+    | owned v => exact .finish to no_values
     | ref _ _ => exact .outside _
     | range _ _ _ => exact .outside _
   | share =>
@@ -264,21 +365,21 @@ theorem apply_forms {op : ObjectOp} {h : Held} {dest : Place} {next : P} : Forms
       simp only [ObjectOp.apply]
       refine .any fun x => ?_
       split
-      · exact .finish no_values
+      · exact .finish to no_values
       · exact .outside _
 
 theorem edge_forms {f : SourceFn} {fromPos : SPos} {ph : Nat} {established : List String} {target : Option Arrival}
     {first : List (Place × (Owned → List ObjId))} {own : List String} :
-    Forms R (edge mk prm posInfo f act fromPos ph established target first own) := by
+    Forms Y R (edge mk prm posInfo f act fromPos ph established target first own) := by
   unfold edge
   dsimp only
   repeat' first
     | exact .outside _
-    | exact .finish no_values
+    | exact .finish True.intro no_values
     | split
 
 private theorem takeOne_forms {p : Place} {copy : Option Bool} {k : Held → Row P} (hp : RootFree p)
-    (hk : ∀ h : Held, Only R h → Forms R (k h)) : Forms R (takeOne p copy k) := by
+    (hk : ∀ h : Held, Only R h → Forms Y R (k h)) : Forms Y R (takeOne p copy k) := by
   cases copy with
   | none => exact .outside _
   | some copy =>
@@ -287,8 +388,8 @@ private theorem takeOne_forms {p : Place} {copy : Option Bool} {k : Held → Row
     | true => exact .read hp hk
 
 private theorem takeHeld_forms {ps : List (Place × Option Bool)} {k : List Held → Row P}
-    (hp : ∀ e ∈ ps, RootFree e.1) (hk : ∀ hs : List Held, (∀ v ∈ hs, Only R v) → Forms R (k hs)) :
-    Forms R (takeHeld ps k) := by
+    (hp : ∀ e ∈ ps, RootFree e.1) (hk : ∀ hs : List Held, (∀ v ∈ hs, Only R v) → Forms Y R (k hs)) :
+    Forms Y R (takeHeld ps k) := by
   induction ps generalizing k with
   | nil => exact hk [] no_values
   | cons e ps ih =>
@@ -296,8 +397,8 @@ private theorem takeHeld_forms {ps : List (Place × Option Bool)} {k : List Held
       ih (fun x hx => hp x (List.mem_cons_of_mem _ hx)) fun hs hhs => hk (h :: hs) (cons_values hh hhs)
 
 private theorem propagate_forms {outcome : Owned → Except String (Bool × Owned)} {onOk : Owned → Row P}
-    {onErr : Held → Row P} (ok : ∀ x, Forms R (onOk x)) (err : ∀ h : Held, Only R h → Forms R (onErr h))
-    (h : Held) : Forms R (propagateCont outcome onOk onErr h) := by
+    {onErr : Held → Row P} (ok : ∀ x, Forms Y R (onOk x)) (err : ∀ h : Held, Only R h → Forms Y R (onErr h))
+    (h : Held) : Forms Y R (propagateCont outcome onOk onErr h) := by
   cases h with
   | owned v =>
     simp only [propagateCont]
@@ -310,8 +411,8 @@ private theorem propagate_forms {outcome : Owned → Except String (Bool × Owne
 
 /-! ## Names the machine reads -/
 
-theorem hash_free {x : String} (h : x.toList.head? = some '#') : ArgFree x := by
-  intro z eq
+theorem hash_free {x : String} (h : x.toList.head? = some '#') (opened : namesOpened x = false) : ArgFree x := by
+  refine ⟨fun z eq => ?_, opened⟩
   rw [← eq, String.toList_append] at h
   have first : some '%' = some '#' := h
   cases first
@@ -319,7 +420,7 @@ theorem hash_free {x : String} (h : x.toList.head? = some '#') : ArgFree x := by
 private theorem hidden_free (x : String) (pos : SPos) : RootFree (Place.binding act (hiddenName x pos)) := by
   intro a n is
   cases is
-  refine .inr (hash_free ?_)
+  refine (hash_free ?_ (hidden_unopened x pos)).readable
   obtain ⟨more, chars⟩ := binder_starts ("#" ++ x) pos
   show (binderName ("#" ++ x) pos).toList.head? = some '#'
   rw [← chars, String.toList_append] <;> rfl
@@ -327,12 +428,13 @@ private theorem hidden_free (x : String) (pos : SPos) : RootFree (Place.binding 
 private theorem named_free {n : String} (h : ArgFree n) : RootFree (Place.binding act n) := by
   intro a m is
   cases is
-  exact .inr h
+  exact h.readable
 
 private theorem list_free (i : Nat) : RootFree (listSlot act i) := by
   intro a n is
+  have opened := slot_unopened i a n is
   cases is
-  refine .inr (hash_free ?_)
+  refine (hash_free ?_ opened).readable
   show ("#list" ++ toString i).toList.head? = some '#'
   rw [String.toList_append, show "#list".toList = ['#', 'l', 'i', 's', 't'] by decide] <;> rfl
 
@@ -352,12 +454,14 @@ private theorem listed_free {n : Nat} {copies : Nat → Option Bool} :
 
 /-! ## The values a statement writes -/
 
-private theorem zipped {ps : List Place} {hs : List Held} (h : ∀ v ∈ hs, Only R v) :
-    ∀ w ∈ ps.zip hs, Only R w.2 := fun _ hw => h _ (List.of_mem_zip hw).2
+private theorem zipped {ps : List Place} {hs : List Held} (names : ∀ p ∈ ps, p.Unopened)
+    (h : ∀ v ∈ hs, Only R v) : ∀ w ∈ ps.zip hs, w.1.Unopened ∧ Only R w.2 :=
+  fun _ hw => ⟨names _ (List.of_mem_zip hw).1, h _ (List.of_mem_zip hw).2⟩
 
-private theorem packed {ps : List Place} {vs : List Owned} :
-    ∀ w ∈ ps.zip (vs.map Held.owned), Only R w.2 := by
+private theorem packed {ps : List Place} {vs : List Owned} (names : ∀ p ∈ ps, p.Unopened) :
+    ∀ w ∈ ps.zip (vs.map Held.owned), w.1.Unopened ∧ Only R w.2 := by
   intro w hw
+  refine ⟨names _ (List.of_mem_zip hw).1, ?_⟩
   obtain ⟨o, _, eq⟩ := List.mem_map.mp (List.of_mem_zip hw).2
   rw [← eq]
   exact owned_only o
@@ -367,21 +471,21 @@ private theorem state_only {o : ObjId} : Only R (.ref ⟨.state o, []⟩) :=
 
 private theorem stated {ts : List (String × Tree)} {os : List ObjId} {pos : SPos} :
     ∀ w ∈ (ts.zip os).map fun t => (Place.binding act (binderName t.1.1 pos), Held.ref ⟨.state t.2, []⟩),
-      Only R w.2 := by
+      w.1.Unopened ∧ Only R w.2 := by
   intro w hw
   obtain ⟨_, _, rfl⟩ := List.mem_map.mp hw
-  exact state_only
+  exact ⟨binding_unopened (binder_unopened _ _), state_only⟩
 
 private theorem parted {fbs : List (String × String)} {pos : SPos} {v : Owned} {fields : List String} :
     ∀ w ∈ fbs.filterMap fun (fld, b) =>
         (fields.findIdx? (· == fld)).bind fun i =>
           ((partsOf v)[i]?.bind id).map fun pv => (Place.binding act (binderName b pos), Held.owned pv),
-      Only R w.2 := by
+      w.1.Unopened ∧ Only R w.2 := by
   intro w hw
   obtain ⟨⟨fld, b⟩, _, e⟩ := List.mem_filterMap.mp hw
   obtain ⟨i, _, e⟩ := Option.bind_eq_some_iff.mp e
   obtain ⟨pv, _, rfl⟩ := Option.map_eq_some_iff.mp e
-  exact owned_only pv
+  exact ⟨binding_unopened (binder_unopened _ _), owned_only pv⟩
 
 private theorem nowhere : ∀ q, (none : Option KeyedPlace) = some q → Only R q.borrowed := fun _ e => by cases e
 
@@ -405,13 +509,14 @@ private theorem armed {arms : List Tree} {k : Nat} {v : Owned} {blk : SPos} {thr
                   | some q => (q.below [i]).borrowed
                   | none => Held.owned pv)
         | _ => []
-      | _, _ => [] : List (Place × Held)), Only R w.2 := by
+      | _, _ => [] : List (Place × Held)), w.1.Unopened ∧ Only R w.2 := by
   intro w hw
   split at hw
   · split at hw
     · obtain ⟨⟨fld, b⟩, _, e⟩ := List.mem_filterMap.mp hw
       obtain ⟨i, _, e⟩ := Option.bind_eq_some_iff.mp e
       obtain ⟨pv, _, rfl⟩ := Option.map_eq_some_iff.mp e
+      refine ⟨binding_unopened (binder_unopened _ _), ?_⟩
       cases through with
       | none => exact owned_only pv
       | some q => exact keyed (p := q) rfl (ht q rfl)
@@ -426,22 +531,22 @@ variable (free : ScopeFree scope)
 include free
 
 theorem call_forms {g : SourceFn} {as : List (String × Tree)} {dests : List Place} {resume : Option P}
-    (ok : Arguments (AtomOk prm src scope (R act)) as) :
-    Forms R (callRow mk prm src act scope fuel g as dests resume) := by
+    (ok : Arguments (AtomOk prm src scope (R act)) as) (names : ∀ a ∈ as, OpenName a.1)
+    (to : ∀ d ∈ dests, d.Unopened) : Forms Y R (callRow mk prm src act scope fuel g as dests resume) := by
   unfold callRow
-  refine args_forms free ok fun args ha => ?_
+  refine args_forms free ok (fun a ha => (names a ha).bound) fun args ha named => ?_
   cases resume with
   | none => exact .outside _
-  | some r => exact .finish (args_values (bound_args ha))
+  | some r => exact .finish ⟨.inl (bound_names named), to⟩ (args_values (bound_args ha))
 
-theorem target_forms {t : CallTarget} {as : List Tree} {dest : Place} {resume : Option P}
-    (ok : ∀ a ∈ as, AtomOk prm src scope (R act) a) :
-    Forms R (targetRow mk prm src act scope fuel t as dest resume) :=
-  atoms_forms free ok fun _ values => enter_forms values
+theorem target_forms {t : CallTarget} (lib : Entered mk Y t) {as : List Tree} {dest : Place} {resume : Option P}
+    (ok : ∀ a ∈ as, AtomOk prm src scope (R act) a) (to : dest.Unopened) :
+    Forms Y R (targetRow mk prm src act scope fuel t as dest resume) :=
+  atoms_forms free ok fun _ values => enter_forms lib values to
 
 private theorem taken_forms {place : Tree} {moves : Bool} {enter : Place → Held → Row P}
-    (hk : ∀ q, RootFree q → ∀ h : Held, Only R h → Forms R (enter q h)) :
-    Forms R (takeUpdated prm src act scope fuel place moves enter) := by
+    (hk : ∀ q, RootFree q → ∀ h : Held, Only R h → Forms Y R (enter q h)) :
+    Forms Y R (takeUpdated prm src act scope fuel place moves enter) := by
   unfold takeUpdated
   refine place_any free fun q hq => ?_
   split
@@ -449,39 +554,48 @@ private theorem taken_forms {place : Tree} {moves : Bool} {enter : Place → Hel
   · exact .read hq (hk q.place hq)
 
 private theorem update_forms {u : UpdateCall} {resume : Option P}
-    (ok : Arguments (AtomOk prm src scope (R act)) u.rest) :
-    Forms R (updateRow mk prm src act scope fuel u resume) := by
+    (ok : Arguments (AtomOk prm src scope (R act)) u.rest)
+    (names : OpenName u.param ∧ ∀ a ∈ u.rest, OpenName a.1) :
+    Forms Y R (updateRow mk prm src act scope fuel u resume) := by
   unfold updateRow
-  refine taken_forms free fun q _ v hv => args_forms free ok fun args ha => ?_
+  refine taken_forms free fun q hq v hv =>
+    args_forms free ok (fun a ha => (names.2 a ha).bound) fun args ha named => ?_
   cases resume with
   | none => exact .outside _
   | some r =>
-    refine .finish (args_values (bound_args fun a mem => ?_))
-    rcases List.mem_cons.mp mem with rfl | mem
-    · exact hv
-    · exact ha a mem
+    refine .finish ⟨.inl (bound_names fun a mem => ?_), one_dest hq.unopened⟩ (args_values (bound_args fun a mem => ?_))
+    · rcases List.mem_cons.mp mem with rfl | mem
+      · exact names.1.bound
+      · exact named a mem
+    · rcases List.mem_cons.mp mem with rfl | mem
+      · exact hv
+      · exact ha a mem
 
-private theorem targetUpdate_forms {u : TargetUpdate} {resume : Option P}
+private theorem targetUpdate_forms {u : TargetUpdate} (lib : Entered mk Y u.target) {resume : Option P}
     (ok : ∀ a ∈ u.rest, AtomOk prm src scope (R act) a) :
-    Forms R (targetUpdateRow mk prm src act scope fuel u resume) := by
+    Forms Y R (targetUpdateRow mk prm src act scope fuel u resume) := by
   unfold targetUpdateRow
-  exact taken_forms free fun _ _ _ hv => atoms_forms free ok fun _ values => enter_forms (cons_values hv values)
+  exact taken_forms free fun _ hq _ hv => atoms_forms free ok fun _ values =>
+    enter_forms lib (cons_values hv values) hq.unopened
 
-private theorem startTarget_forms {t : CallTarget} {as : List Tree} {dest : Option Place} {resume : Option P}
-    (ok : ∀ a ∈ as, AtomOk prm src scope (R act) a) :
-    Forms R (startTargetRow mk prm src act scope fuel t as dest resume) := by
+private theorem startTarget_forms {t : CallTarget} (lib : Entered mk Y t) {as : List Tree} {dest : Option Place}
+    {resume : Option P} (ok : ∀ a ∈ as, AtomOk prm src scope (R act) a) (to : ∀ d, dest = some d → d.Unopened) :
+    Forms Y R (startTargetRow mk prm src act scope fuel t as dest resume) := by
   unfold startTargetRow
-  refine atoms_forms free ok fun _ values => passed_forms values fun args ha => ?_
+  refine atoms_forms free ok fun _ values => passed_forms values fun args ha _ => ?_
   repeat' first
     | exact .outside _
-    | exact .finish (args_values ha)
+    | exact .finish ⟨.inr (lib _ (by assumption)), to⟩ (args_values ha)
     | split
 
-private theorem tail_forms {pt : SourcePt} {f : SourceFn} {as : List Tree}
+private theorem tail_forms {pt : SourcePt} {f : SourceFn} (own : FnNames f) {as : List Tree}
     (ok : ∀ a ∈ as, AtomOk prm src scope (R act) a) :
-    Forms R (tailRow mk prm src posInfo pt act scope fuel f as) := by
+    Forms Y R (tailRow mk prm src posInfo pt act scope fuel f as) := by
   unfold tailRow
-  exact atoms_forms free ok fun _ values => passed_forms values fun args ha => .finish (args_values ha)
+  refine atoms_forms free ok fun _ values => passed_forms values fun args ha named =>
+    .finish (named fun p hp => ?_) (args_values ha)
+  obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hp
+  exact (own.params x hx).bound
 
 end Statements
 
@@ -497,6 +611,70 @@ local macro "args_fit " fits:term : tactic => `(tactic|
     | exact Fits.alone $fits (by assumption) _ _ (by assumption)
     | exact Fits.exprs $fits (by assumption) _ (one_of (by assumption)))
 
+private theorem instance_entered (lib : Supplies mk prm Y) {caller : String} {marked : Option String} {e : Tree}
+    {t : CallTarget} {as : List Tree} (h : instanceOf? prm src caller marked e = some (t, as)) : Entered mk Y t := by
+  obtain ⟨at_, given⟩ := instanceOf?_target h
+  exact fun entry kind => lib _ _ _ entry given kind
+
+private theorem bound_entered (lib : Supplies mk prm Y) {caller : String} {marked : Option String} {o : Option Tree}
+    {t : CallTarget} {as : List Tree}
+    (h : (o.bind fun c => instanceOf? prm src caller marked (.node "expr" [c])) = some (t, as)) : Entered mk Y t := by
+  obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.mp h
+  exact instance_entered lib found
+
+private theorem update_entered (lib : Supplies mk prm Y) {caller : String} {u : TargetUpdate}
+    (h : targetUpdateOf? prm src caller s = some u) : Entered mk Y u.target := by
+  unfold targetUpdateOf? at h
+  split at h
+  · rename_i found
+    obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.mp found
+    split at h
+    · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact instance_entered lib found
+    · cases h
+  · cases h
+
+private theorem foundOf {n k : Tree} {q : Tree → Bool} (is : n.kids.find? q = some k) (h : n.Clean) : k.Clean :=
+  SourceNames.found h is
+
+private theorem firstOf {n k : Tree} {l : List Tree} (is : n.kids = k :: l) (h : n.Clean) : k.Clean :=
+  SourceNames.first h is
+
+private theorem filteredOf {n k : Tree} {q : Tree → Bool} {l : List Tree} (is : n.kids.filter q = k :: l)
+    (h : n.Clean) : k.Clean := SourceNames.filtered h is
+
+private theorem valueOf {v : Tree} (is : valueForm? s = some v) (h : s.Clean) : v.Clean := SourceNames.value h is
+
+/-- Close that a tree a statement's row reads has open names. -/
+local macro "tree_clean" : tactic => `(tactic|
+  first
+    | with_reducible assumption
+    | exact SourceNames.single (firstOf (by assumption) (by assumption))
+    | exact SourceNames.single (foundOf (by assumption) (by assumption))
+    | exact foundOf (by assumption) (by assumption)
+    | exact foundOf (by assumption) (foundOf (by assumption) (by assumption))
+    | exact foundOf (by assumption) (valueOf (by assumption) (by assumption))
+    | exact filteredOf (by assumption) (by assumption))
+
+/-- Close that a place a statement's row writes has no opened state's name. -/
+local macro "place_unopened" : tactic => `(tactic|
+  first
+    | with_reducible exact RootFree.unopened (by assumption)
+    | with_reducible exact binding_unopened (hidden_unopened _ _)
+    | with_reducible exact binding_unopened (binder_unopened _ _)
+    | with_reducible exact slot_unopened _
+    | exact binding_unopened (binder_unopened _ _)
+    | exact binding_unopened (hidden_unopened _ _)
+    | exact binding_unopened (x := displacedName) (by decide +kernel))
+
+/-- Close that places a statement's row writes in turn have none. -/
+local macro "places_unopened" : tactic => `(tactic|
+  first
+    | with_reducible exact no_dests
+    | exact mapped fun _ => hidden_unopened _ _
+    | exact mapped fun _ => binder_unopened _ _
+    | exact one_dest (by place_unopened))
+
 /-- Close that a value a statement's row writes is one the row may. -/
 local macro "value_only" : tactic => `(tactic|
   first
@@ -505,10 +683,11 @@ local macro "value_only" : tactic => `(tactic|
     | assumption)
 
 set_option maxHeartbeats 16000000 in
-theorem stmt_forms {f : SourceFn} {pt : SourcePt} {pi : PosInfo} (free : ScopeFree pi.scope)
+theorem stmt_forms {f : SourceFn} {pt : SourcePt} {pi : PosInfo} (lib : Supplies mk prm Y)
+    (fns : SourceNames.Fns src) (own : FnNames f) (clean : pi.stmt.Clean) (free : ScopeFree pi.scope)
     (fits : Fits (AtomOk prm src pi.scope (R act)) pi.stmt) :
-    Forms R (stmtRow mk prm src posInfo pt act f pi) := by
-  have pick : ∀ {c : Prop} [Decidable c] {a b : Row P}, Forms R a → Forms R b → Forms R (if c then a else b) := by
+    Forms Y R (stmtRow mk prm src posInfo pt act f pi) := by
+  have pick : ∀ {c : Prop} [Decidable c] {a b : Row P}, Forms Y R a → Forms Y R b → Forms Y R (if c then a else b) := by
     intro c _ a b ha hb
     split
     · exact ha
@@ -520,39 +699,54 @@ theorem stmt_forms {f : SourceFn} {pt : SourcePt} {pi : PosInfo} (free : ScopeFr
   repeat' first
     | with_reducible exact .outside _
     | with_reducible exact edge_forms
-    | with_reducible exact apply_forms
+    | (with_reducible refine apply_forms ?_
+       place_unopened)
     | (with_reducible refine finishing ?_
        first
          | with_reducible exact ret_forms
-         | exact .finish no_values
-         | exact .finish (args_values (by assumption))
+         | exact .finish True.intro no_values
+         | exact .finish ⟨.inl (by assumption), no_dest⟩ (args_values (by assumption))
+         | exact .finish ⟨.inl (by assumption), some_dest (by place_unopened)⟩ (args_values (by assumption))
          | dsimp only
          | split)
-    | (with_reducible refine call_forms free ?_
-       exact called (by assumption) (by args_fit fits))
-    | (with_reducible refine update_forms free ?_
-       exact updated (by assumption) fun _ is => Fits.expr fits _ is (tested (by assumption) (by decide)))
-    | (with_reducible refine targetUpdate_forms free ?_
-       exact updatedAt (by assumption) fun _ is => Fits.expr fits _ is (tested (by assumption) (by decide)))
-    | (with_reducible refine tail_forms free ?_
+    | (with_reducible refine call_forms free ?_ ?_ ?_
+       · exact called (by assumption) (by args_fit fits)
+       · exact SourceNames.call_open fns (by assumption) (by tree_clean)
+       · places_unopened)
+    | (with_reducible refine update_forms free ?_ ?_
+       · exact updated (by assumption) fun _ is => Fits.expr fits _ is (tested (by assumption) (by decide))
+       · exact SourceNames.update_open fns clean (by assumption))
+    | (with_reducible refine targetUpdate_forms free ?_ ?_
+       · exact update_entered lib (by assumption)
+       · exact updatedAt (by assumption) fun _ is => Fits.expr fits _ is (tested (by assumption) (by decide)))
+    | (with_reducible refine tail_forms free own ?_
        exact tailed (by assumption) (by args_fit fits))
-    | (with_reducible refine target_forms free ?_
-       first
-         | exact placed (by assumption) (by args_fit fits)
-         | exact placedIn (by assumption) (Fits.tuple fits (by assumption)))
-    | (with_reducible refine startTarget_forms free ?_
-       exact placed (by assumption) (by args_fit fits))
+    | (with_reducible refine target_forms free ?_ ?_ ?_
+       · first
+           | exact instance_entered lib (by assumption)
+           | exact bound_entered lib (by assumption)
+       · first
+           | exact placed (by assumption) (by args_fit fits)
+           | exact placedIn (by assumption) (Fits.tuple fits (by assumption))
+       · place_unopened)
+    | (with_reducible refine startTarget_forms free ?_ ?_ ?_
+       · exact instance_entered lib (by assumption)
+       · exact placed (by assumption) (by args_fit fits)
+       · first
+           | exact no_dest
+           | exact some_dest (by place_unopened))
     | (with_reducible refine propagate_forms ?_ ?_ _ <;> intros)
     | (with_reducible refine writeAll_forms ?_ ?_
        · first
-           | with_reducible exact zipped (by assumption)
-           | with_reducible exact zipped (cons_values (by value_only) no_values)
+           | with_reducible exact zipped (mapped fun _ => hidden_unopened _ _) (by assumption)
+           | with_reducible exact zipped (mapped fun _ => hidden_unopened _ _) (cons_values (by value_only) no_values)
            | exact armed (through := none) nowhere
            | exact armed (through := some _) (selected (by assumption))
            | exact stated
            | exact parted
-           | exact packed)
-    | (with_reducible refine .write ?_ ?_
+           | exact packed (mapped fun _ => binder_unopened _ _))
+    | (with_reducible refine .write ?_ ?_ ?_
+       · place_unopened
        · value_only)
     | (with_reducible refine takeHeld_forms ?_ ?_
        · first
@@ -572,9 +766,10 @@ theorem stmt_forms {f : SourceFn} {pt : SourcePt} {pi : PosInfo} (free : ScopeFr
            | exact named_free (fits.counted (by assumption) _)
        intro _ _)
     | (with_reducible refine .any ?_; intro _)
-    | (with_reducible refine args_forms free ?_ ?_
+    | (with_reducible refine args_forms free ?_ ?_ ?_
        · exact spawned (by assumption) (by args_fit fits)
-       intro _ _)
+       · exact fun a ha => (SourceNames.spawn_open fns (by assumption) (by tree_clean) a ha).bound
+       intro _ _ _)
     | (with_reducible refine handles_forms free ?_; intro _)
     | (with_reducible refine place_forms free ?_ ?_
        · exact through_ok (by assumption) (by args_fit fits)
@@ -594,7 +789,7 @@ theorem stmt_forms {f : SourceFn} {pt : SourcePt} {pi : PosInfo} (free : ScopeFr
 
 theorem hold_forms {pt : SourcePt} {pi : PosInfo} {m : PartMove} (free : ScopeFree pi.scope)
     (ok : ∀ a ∈ m.held, AtomOk prm src pi.scope (R act) a.2) (second : Nat) :
-    Forms R (holdRow mk prm src pt act pi m second) := by
+    Forms Y R (holdRow mk prm src pt act pi m second) := by
   unfold holdRow
   split
   · exact .outside _
@@ -602,16 +797,17 @@ theorem hold_forms {pt : SourcePt} {pi : PosInfo} {m : PartMove} (free : ScopeFr
     generalize m.held = held
     intro ok
     induction held with
-    | nil => exact .finish no_values
+    | nil => exact .finish True.intro no_values
     | cons entry _ ih =>
       obtain ⟨x, a⟩ := entry
       simp only [holdAll]
       exact atom_forms free (ok (x, a) List.mem_cons_self) fun v hv =>
-        .write hv (ih fun e he => ok e (List.mem_cons_of_mem _ he))
+        .write (binding_unopened (binder_unopened _ _)) hv (ih fun e he => ok e (List.mem_cons_of_mem _ he))
 
-private theorem value_forms {pt : SourcePt} {next : P} {e : Tree} {i : Nat} (free : ScopeFree scope)
+private theorem value_forms {pt : SourcePt} {next : P} {e : Tree} {i : Nat} (lib : Supplies mk prm Y)
+    (fns : SourceNames.Fns src) (clean : e.Clean) (free : ScopeFree scope)
     (ok : Args (AtomOk prm src scope (R act)) e) :
-    Forms R (match callOf prm src e with
+    Forms Y R (match callOf prm src e with
       | some (g, as) => callRow mk prm src act scope fuel g as [listSlot act i] (some next)
       | none =>
         match instanceOf? prm src pt.fn none e with
@@ -623,10 +819,11 @@ private theorem value_forms {pt : SourcePt} {next : P} {e : Tree} {i : Nat} (fre
           | none => withExpr prm src act scope fuel e fun h => .write (listSlot act i) h (.finish (.goto next))) := by
   repeat' first
     | exact .outside _
-    | exact call_forms free (called (by assumption) ok)
-    | exact target_forms free (placed (by assumption) ok)
-    | exact atom_any free fun _ => apply_forms
-    | exact expr_forms free ok fun _ hh => .write hh (.finish no_values)
+    | exact call_forms free (called (by assumption) ok) (SourceNames.call_open fns (by assumption) clean)
+        (one_dest (slot_unopened i))
+    | exact target_forms free (instance_entered lib (by assumption)) (placed (by assumption) ok) (slot_unopened i)
+    | exact atom_any free fun _ => apply_forms (slot_unopened i)
+    | exact expr_forms free ok fun _ hh => .write (slot_unopened i) hh (.finish True.intro no_values)
     | split
 
 /-- What the source owes of an expression of a result list that holds a call. -/
@@ -639,20 +836,29 @@ structure Listed (prm : RowParams) (src : Source) (N : String → Prop) (pt : So
     ScopeFree (m.names pt.pos ++ pi.scope) ∧
       Args (AtomOk prm src (m.names pt.pos ++ pi.scope) N) ((rowExprs m.stmt).headD e)
 
+/-- The expression a part move leaves of one of a result list. -/
+private theorem moved_clean (h : s.Clean) (he : e.Clean) : ((rowExprs s).headD e).Clean := by
+  cases eq : rowExprs s with
+  | nil => exact he
+  | cons x xs => exact SourceNames.rowExprs_clean h x (by rw [eq]; exact List.mem_cons_self)
+
 theorem list_forms {pt : SourcePt} {pi : PosInfo} {es : List Tree} {i : Nat} {second : Bool}
+    (lib : Supplies mk prm Y) (fns : SourceNames.Fns src) (clean : ∀ e ∈ es, e.Clean) (plain : ScopePlain pi.scope)
     (free : ScopeFree pi.scope) (ok : ∀ e ∈ es, Listed prm src (R act) pt pi e) :
-    Forms R (listRow mk prm src pt act pi es i second) := by
+    Forms Y R (listRow mk prm src pt act pi es i second) := by
   unfold listRow
   split
   · exact .outside _
   · rename_i e found
     have one := ok e (List.mem_of_getElem? found)
+    have tidy := clean e (List.mem_of_getElem? found)
     dsimp only
     split
-    · exact value_forms free one.whole
+    · exact value_forms lib fns tidy free one.whole
     · rename_i m moves
       split
-      · exact value_forms (one.second m moves).1 (one.second m moves).2
+      · have rest := (SourceNames.partMove_plain plain (SourceNames.single tidy) moves).1
+        exact value_forms lib fns (moved_clean rest tidy) (one.second m moves).1 (one.second m moves).2
       · exact hold_forms free (one.held m moves) _
 
 /-- What the source owes of the statement at a point: its atoms fit in the scope
@@ -668,10 +874,10 @@ structure PointFits (prm : RowParams) (src : Source) (N : String → Prop) (pt :
   listed : ∀ ph es i second, listStage? prm src pt.fn pi.stmt ph = some (es, i, second) →
     ∀ e ∈ es, Listed prm src N pt pi e
 
-theorem source_forms {pt : SourcePt} {f : SourceFn}
+theorem source_forms {pt : SourcePt} {f : SourceFn} (lib : Supplies mk prm Y) (fns : SourceNames.Fns src)
     (ok : pt.caller = none → src.fn? pt.fn = some f → ∀ pi, posInfo f pt.pos = some pi →
       PointFits prm src (R act) pt pi) (fn : src.fn? pt.fn = some f) :
-    Forms R (sourceRowWith mk prm src posInfo pt act) := by
+    Forms Y R (sourceRowWith mk prm src posInfo pt act) := by
   cases caller : pt.caller with
   | some a =>
     simp only [sourceRowWith, caller]
@@ -683,23 +889,27 @@ theorem source_forms {pt : SourcePt} {f : SourceFn}
       exact .outside _
     | some pi =>
       have fits := ok caller fn pi info
+      have own := SourceNames.fnOf fns fn
+      have tidy := SourceNames.posInfo_plain own info
       cases stage : listStage? prm src pt.fn pi.stmt pt.phase with
       | some listed =>
         obtain ⟨es, i, second⟩ := listed
         simp only [sourceRowWith, caller, fn, info, stage]
-        exact list_forms fits.free (fits.listed _ _ _ _ stage)
+        exact list_forms lib fns (SourceCopies.listStage_clean tidy.stmt stage) tidy.scope fits.free
+          (fits.listed _ _ _ _ stage)
       | none =>
         cases moves : partMove? pi.scope pi.stmt with
         | none =>
           simp only [sourceRowWith, caller, fn, info, stage, moves]
-          exact stmt_forms fits.free (fits.whole moves)
+          exact stmt_forms lib fns own tidy.stmt fits.free (fits.whole moves)
         | some m =>
           by_cases start : pt.phase = 0
           · simp only [sourceRowWith, caller, fn, info, stage, moves, ite_eq_left start]
             exact hold_forms fits.free (fits.held m moves) _
           · have row := stmt_forms (mk := mk) (act := act) (R := R) (f := f)
               (pt := { pt with phase := if pt.phase = afterPartMove then 0 else pt.phase })
-              (pi := { pi with stmt := m.stmt, scope := m.names pt.pos ++ pi.scope })
+              (pi := { pi with stmt := m.stmt, scope := m.names pt.pos ++ pi.scope }) lib fns own
+              (SourceNames.partMove_plain tidy.scope tidy.stmt moves).1
               (fits.second m moves).1 (fits.second m moves).2
             simp only [sourceRowWith, caller, fn, info, stage, moves, ite_eq_right start]
             simpa only [caller] using row

@@ -21,7 +21,7 @@ row, moved as the member moves them (`member_forms`, `plain_forms`,
 
 namespace Kernel.DescribeProof.RowTargets
 
-variable {w : MemberAt} {own : ActId} {S : ActId → String → Prop} {N : String → Prop}
+variable {w : MemberAt} {own : ActId} {S : ActId → String → Prop} {N : String → Prop} {Y : SourcePt → Prop}
 
 /-- The roots a source's row may name: those of the store, and the new
 references' own. -/
@@ -56,7 +56,8 @@ private theorem place_readable (member : own ≠ ([], 0)) {p : Place} (free : Ro
   obtain ⟨eq, _⟩ := Root.binding.inj is
   by_cases same : b = own
   · rw [ite_eq_left same] at eq
-    exact .inr ((free b n root).resolve_left fun e => member (same.symm.trans e))
+    have old := free b n root
+    exact ⟨.inr (old.input.resolve_left fun e => member (same.symm.trans e)), old.opened⟩
   · rw [ite_eq_right same] at eq
     rw [← eq]
     exact free b n root
@@ -81,19 +82,58 @@ private theorem moved_only (member : own ≠ ([], 0)) (up : ∀ n, S own n → S
     rw [← eq]
     exact (old b n root).2.resolve_right fun h => same h.1
 
+private theorem place_unopened {p : Place} (h : p.Unopened) : (w.place own p).Unopened := by
+  intro a n is
+  obtain ⟨b, root⟩ := place_from is
+  exact h b n root
+
+private theorem names_moved {as : List (String × Held)} (h : ∀ a ∈ as, namesOpened a.1 = false) :
+    ∀ a ∈ w.args own as, namesOpened a.1 = false := by
+  intro a ha
+  obtain ⟨b, hb, rfl⟩ := List.mem_map.mp ha
+  exact h b hb
+
+private theorem places_moved {ps : List Place} (h : ∀ p ∈ ps, p.Unopened) :
+    ∀ p ∈ ps.map (w.place own), p.Unopened := by
+  intro p hp
+  obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hp
+  exact place_unopened (h q hq)
+
+/-- A member moves the places a control writes and keeps the names it gives. -/
+private theorem control_unopened {c : Control SourcePt} (h : c.Unopened Y) : (w.control own c).Unopened Y := by
+  cases c with
+  | call e as dests q => exact ⟨h.1.imp names_moved id, places_moved h.2⟩
+  | tail e as rel => exact names_moved h
+  | start e as dest q walk =>
+    refine ⟨h.1.imp names_moved id, fun d is => ?_⟩
+    obtain ⟨b, was, rfl⟩ := Option.map_eq_some_iff.mp is
+    exact place_unopened (h.2 b was)
+  | overlap ms cells q =>
+    refine ⟨fun e he => ?_, fun x hx => ?_⟩
+    · obtain ⟨b, hb, rfl⟩ := List.mem_map.mp he
+      exact names_moved (h.1 b hb)
+    · obtain ⟨b, hb, rfl⟩ := List.mem_map.mp hx
+      exact place_unopened (h.2 b hb)
+  | create k walk v dest q => exact place_unopened h
+  | share o dest q => exact place_unopened h
+  | close k dest q => exact place_unopened h
+  | input dest q => exact place_unopened h
+  | host fn as waits dest writes q => exact ⟨place_unopened h.1, places_moved h.2⟩
+  | _ => exact True.intro
+
 /-- A member's row passes on and writes only moved values. -/
 theorem member_forms (member : own ≠ ([], 0)) (up : ∀ n, S own n → S (w.home own n) n)
-    (new : ∀ n, N n → S (w.home own n) n) {row : Row SourcePt} (forms : Forms (With S own N) row) :
-    Forms S (w.row own row) := by
+    (new : ∀ n, N n → S (w.home own n) n) {row : Row SourcePt} (forms : Forms Y (With S own N) row) :
+    Forms Y S (w.row own row) := by
   have wide : ∀ {h : Held}, Only S h → Only (With S own N) h := fun only => only.mono fun _ _ => .inl
   induction forms with
   | outside why => exact .outside why
   | read free _ ih => exact .read (place_readable member free) fun h only => ih h (wide only)
   | any _ ih => exact .any ih
   | consume free _ ih => exact .consume (place_readable member free) fun h only => ih h (wide only)
-  | write only _ ih => exact .write (moved_only member up new only) ih
-  | @finish c passes =>
-    have done : Forms S (.finish (w.control own c)) := .finish fun v hv => by
+  | write named only _ ih => exact .write (place_unopened named) (moved_only member up new only) ih
+  | @finish c good passes =>
+    have done : Forms Y S (.finish (w.control own c)) := .finish (control_unopened good) fun v hv => by
       obtain ⟨u, hu, rfl⟩ := w.passes_moved own c v hv
       exact moved_only member up new (passes u hu)
     cases c <;> first
@@ -103,38 +143,38 @@ theorem member_forms (member : own ≠ ([], 0)) (up : ∀ n, S own n → S (w.ho
 /-! ## The rows of a counted loop that is a site -/
 
 theorem reads_forms {R : ActId → String → Prop} {home : String → ActId} {names : List String}
-    {args : List (String × Held)} {k : List (String × Held) → Row SourcePt} (hk : ∀ xs, Forms R (k xs)) :
-    Forms R (readRefs home names args k) := by
+    {args : List (String × Held)} {k : List (String × Held) → Row SourcePt} (hk : ∀ xs, Forms Y R (k xs)) :
+    Forms Y R (readRefs home names args k) := by
   induction names generalizing args with
   | nil => exact hk args
   | cons n ns ih => exact .any fun _ => ih
 
 theorem header_forms {R : ActId → String → Prop} {f : SourceFn} {pt : SourcePt} {act : ActId} :
-    Forms R (loopHeaderRow f pt act) := by
+    Forms Y R (loopHeaderRow f pt act) := by
   unfold loopHeaderRow
   split
   · exact .outside _
   · refine .any fun _ => .any fun _ => ?_
     split
     · split
-      · exact reads_forms fun _ => .finish no_values
-      · exact .finish no_values
+      · exact reads_forms fun _ => .finish True.intro no_values
+      · exact .finish True.intro no_values
     · exact .outside _
 
 theorem update_forms {R : ActId → String → Prop} {f : SourceFn} {pt : SourcePt} {act : ActId} :
-    Forms R (loopEndRow f pt act) := by
+    Forms Y R (loopEndRow f pt act) := by
   unfold loopEndRow
   split
   · exact .outside _
   · refine .any fun _ => ?_
     split
-    · exact .write (owned_only _) (.finish no_values)
+    · exact .write (binding_unopened (binder_unopened _ _)) (owned_only _) (.finish True.intro no_values)
     · exact .outside _
 
 variable {R : ActId → String → Prop} {c : SiteCode} {pt : SourcePt} {act : ActId}
 
 theorem unknown_forms (none_ : c.base.source.fn? pt.fn = none) {prm : RowParams} :
-    Forms R (sourceRowOf prm c.base.source posInfo pt act) := by
+    Forms Y R (sourceRowOf prm c.base.source posInfo pt act) := by
   unfold sourceRowOf sourceRowWith
   split
   · exact .outside _
@@ -144,9 +184,10 @@ theorem unknown_forms (none_ : c.base.source.fn? pt.fn = none) {prm : RowParams}
     cases found
 
 /-- The row at a point outside any member. -/
-theorem plain_forms (fits : pt.caller = none → ∀ f, c.base.source.fn? pt.fn = some f →
-      ∀ pi, posInfo f pt.pos = some pi → PointFits c.base.params c.base.source (R act) pt pi) :
-    Forms R (c.plainRow pt act) := by
+theorem plain_forms (lib : Supplies (fun q _ => q) c.base.params Y) (fns : SourceNames.Fns c.base.source)
+    (fits : pt.caller = none → ∀ f, c.base.source.fn? pt.fn = some f → ∀ pi, posInfo f pt.pos = some pi →
+      PointFits c.base.params c.base.source (R act) pt pi) :
+    Forms Y R (c.plainRow pt act) := by
   unfold SiteCode.plainRow
   split
   · rename_i none_
@@ -156,7 +197,7 @@ theorem plain_forms (fits : pt.caller = none → ∀ f, c.base.source.fn? pt.fn 
       | exact header_forms
       | exact update_forms
       | exact edge_forms
-      | exact source_forms (fun plain _ pi info => fits plain f fn pi info) fn
+      | exact source_forms lib fns (fun plain _ pi info => fits plain f fn pi info) fn
       | split
 
 /-- The code a member runs differs in what an assignment displaces alone. -/
@@ -167,9 +208,10 @@ theorem marking_fits {pi : PosInfo} {q : SourcePt} (fits : PointFits c.base.para
       (fits.listed ph es i second stage e he).second⟩⟩
 
 /-- A call that is a member evaluates its arguments in the launcher. -/
-theorem callee_forms {caller : ActId} (fits : ∀ f, c.base.source.fn? pt.fn = some f → ∀ pi,
+theorem callee_forms {caller : ActId} (lib : Supplies (fun q _ => q) c.base.params Y)
+    (fns : SourceNames.Fns c.base.source) (fits : ∀ f, c.base.source.fn? pt.fn = some f → ∀ pi,
       posInfo f pt.pos = some pi → PointFits c.base.params c.base.source (R caller) pt pi) :
-    Forms R (memberCallRow c.base.params c.base.source pt caller) := by
+    Forms Y R (memberCallRow c.base.params c.base.source pt caller) := by
   unfold memberCallRow
   split
   · exact .outside _
@@ -189,8 +231,10 @@ theorem callee_forms {caller : ActId} (fits : ∀ f, c.base.source.fn? pt.fn = s
           | cons t' rest =>
             rw [kids] at head
             cases head
+            have tidy := (SourceNames.posInfo_plain (SourceNames.fnOf fns fn) info).stmt
             exact call_forms here.free
               (KnownReferents.call_args ((here.whole moves).alone (eq_of_beq kind) t rest kids) at_)
+              (SourceNames.call_open fns at_ (SourceNames.single (SourceNames.first tidy kids))) fun _ no => nomatch no
         · exact .outside _
     · exact .outside _
 
@@ -253,9 +297,20 @@ theorem handed_only {ns : List String} {s t : Store} (names : ∀ n ∈ ns, ArgF
       rw [Store.root?_setRoot_self] at found
       cases found
       exact only.get (p := Place.binding own n)
-        (fun a m is => by cases is; exact .inr (names n List.mem_cons_self)) got
+        (fun a m is => by cases is; exact (names n List.mem_cons_self).readable) got
     · rw [Store.root?_setRoot_other _ _ eq] at found
       exact only r x found free
+
+/-- So a hand-back makes no slot under an opened state's name. -/
+theorem handed_slots {ns : List String} {s t : Store} (names : ∀ n ∈ ns, ArgFree n)
+    (h : Loop.Handed w own ns s t) {X : ActId → Prop} (only : SlotsUnopened X s) : SlotsUnopened X t := by
+  induction h with
+  | done => exact only
+  | skip _ _ _ ih => exact ih (fun n mem => names n (List.mem_cons_of_mem _ mem)) only
+  | @put n ns s t v got _ _ ih =>
+    refine ih (fun n mem => names n (List.mem_cons_of_mem _ mem)) (only.setRoot _ _ fun _ a m is => ?_)
+    cases is
+    exact (names n List.mem_cons_self).opened
 
 #print axioms member_forms
 #print axioms plain_forms

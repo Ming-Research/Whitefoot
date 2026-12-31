@@ -246,8 +246,11 @@ theorem arm_tidy {m : Option (Matched σ)} {after steps : List (Act σ)} {v : St
       exact word_free (binders k a at_ b hb)
     have inner := hm m' rfl (takes.map (·.1) ++ after ++ takes.map (·.2))
       (Free.tidy (free_append (free_append first free) second))
-    refine tidy_append (xs := [Act.arm v pats k n]) (Free.tidy (free_cons (fun _ no => False.elim no) free_nil)) ?_
-    simpa only [List.append_assoc] using inner
+    have fact : Tidy pos [Act.arm v pats k n] := Free.tidy (free_cons (fun _ no => False.elim no) free_nil)
+    have whole := tidy_append fact inner
+    simp only [List.append_assoc] at whole
+    simp only [List.append_assoc]
+    exact whole
 
 /-! ## The edges of a statement's row -/
 
@@ -800,7 +803,9 @@ theorem none_after (laws : StateLaws σ) {st : State σ} {acts : List (Act σ)} 
   | none => rfl
   | some ty =>
     refine False.elim (Typed.applyAll laws (want := fun r' _ => r' ≠ r) w formed
-      (AtomicPoints.wanted_of (fun act mem _ r' _ g same => makes ⟨act, mem, same ▸ gives_roots g⟩) st)
+      (AtomicPoints.wanted_of (fun act mem _ r' _ g same => by
+        subst same
+        exact makes ⟨act, mem, gives_roots g⟩) st)
       (fun r' ty h same => ?_) r ty has rfl)
     rw [same, away] at h
     cases h
@@ -813,9 +818,9 @@ theorem gone_after (laws : StateLaws σ) {st : State σ} {acts : List (Act σ)} 
   by_cases made : Makes acts r
   · obtain ⟨xs, ys, rfl, last⟩ := left made
     obtain ⟨f1, f2⟩ := RootTypes.formed_append formed
-    have f2 : ((Act.leave r).formedIn (st.applyAll xs) && ((st.applyAll xs)Act.leave r).actsFormed ys) = true := f2
+    have f2 : ((Act.leave r).formedIn (st.applyAll xs) && ((st.applyAll xs).leave r).actsFormed ys) = true := f2
     rw [RootTypes.applyAll_append]
-    exact none_after laws (st := (st.applyAll xs)Act.leave r)
+    exact none_after laws (st := (st.applyAll xs).leave r)
       (StateProof.Extend.leave_wf (applyAll_wf laws w f1) r).2 (Bool.and_eq_true_iff.mp f2).2
       (by rw [RootTypes.rootTyOf_leave, ite_eq_left rfl]) last
   · exact none_after laws w formed away made

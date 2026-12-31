@@ -32,6 +32,15 @@ def Recorded (c : SiteCode) (q : SourcePt) : Prop :=
     ∀ site, c.siteAt q = some site → ∀ fn, c.base.source.fn? site.fn = some fn →
       refs.map Prod.fst = usedRefs fn site.positions
 
+/-- What a frame carries to a launch has names its site, or loop, read. -/
+def Listed (c : SiteCode) (q : SourcePt) : Prop :=
+  ∀ x ∈ (bundle q).getD [], ∃ f ∈ c.base.source.fns, ∃ ps, x.1 ∈ usedRefs f ps
+
+theorem EmptyRefs.listed {q : SourcePt} (h : EmptyRefs q) (c : SiteCode) : Listed c q := by
+  intro x hx
+  rw [show bundle q = none from h] at hx
+  cases hx
+
 theorem EmptyRefs.recorded {q : SourcePt} (h : EmptyRefs q) (c : SiteCode) : Recorded c q := by
   intro refs inside role
   simp [EmptyRefs, bundle, role] at h
@@ -53,7 +62,7 @@ theorem bundle_filtered (q : SourcePt) : q.refs ⊆ (bundle q).getD [] := by
         exact (List.mem_filter.mp hx).1
 
 def Saves (code : SiteCode) (s : Store) (a : ActId) (ctl : Control SourcePt) : Prop :=
-  ctl.Settled EmptyRefs ∨ ∃ q, ctl = .goto q ∧ Recorded code q ∧
+  ctl.Settled EmptyRefs ∨ ∃ q, ctl = .goto q ∧ (Recorded code q ∧ Listed code q) ∧
     SavedRefs s (homeIn q.inside a) ((bundle q).getD [])
 
 variable {pt : SourcePt} {c : SiteCode} {a : ActId} {r : StrandReach} {t u : Store}
@@ -99,7 +108,7 @@ private theorem movedEmpty (w : MemberAt) (a : ActId) (d : Control SourcePt)
     | exact ⟨h.1, emptyNext w h.2⟩
 
 private theorem headerSaves {code : SiteCode} {fn : SourceFn} {inside : Option MemberAt}
-    (plain : r.redirect = []) (bare : pt.caller = none)
+    (plain : r.redirect = []) (bare : pt.caller = none) (of : fn ∈ code.base.source.fns)
     (ran : execRow r (Loop.withinFrame inside a (loopHeaderRow fn pt a)) t [] = .ok u es ctl) :
     Saves code u a ctl := by
   unfold loopHeaderRow at ran
@@ -113,20 +122,33 @@ private theorem headerSaves {code : SiteCode} {fn : SourceFn} {inside : Option M
   · rename_i lo hi _ _
     split at last
     · rw [Loop.refsIn] at last
-      obtain ⟨rfl, refs, rfl, _, values⟩ := Loop.prepared (k := fun refs =>
+      obtain ⟨rfl, refs, rfl, names, values⟩ := Loop.prepared (k := fun refs =>
         backTo inside {pt with phase := loopLaunchPhase, caller := some (.launch (some (lo, hi)) refs none)}) last
       rw [plain] at values
       have saved : SavedRefs u (homeIn inside a) refs :=
         fun x hx => (values x hx).resolve_left List.not_mem_nil
       have filtered := backSaved (inside := inside) (a := a) (bounds := some (lo, hi))
         saved {pt with phase := loopLaunchPhase}
-      refine .inr ⟨_, rfl, ?_, ?_⟩
+      refine .inr ⟨_, rfl, ⟨?_, ?_⟩, ?_⟩
       · intro rs w role
         cases inside with
         | none => cases role
         | some w =>
           simp only [backTo, MemberAt.next] at role
           split at role <;> cases role
+      · intro x hx
+        refine ⟨fn, of, [pt.pos], ?_⟩
+        have given : x ∈ refs := by
+          cases inside with
+          | none => exact (List.mem_filter.mp hx).1
+          | some w =>
+            simp only [backTo, MemberAt.next] at hx
+            split at hx
+            · exact (List.mem_filter.mp hx).1
+            · cases hx
+        have mem := List.mem_map_of_mem (f := Prod.fst) given
+        rw [names] at mem
+        exact mem
       · let q := backTo inside {pt with phase := loopLaunchPhase, caller := some (.launch (some (lo, hi)) refs none)}
         have eq : (bundle q).getD [] = q.refs := by
           unfold q
@@ -143,7 +165,8 @@ private theorem headerSaves {code : SiteCode} {fn : SourceFn} {inside : Option M
       exact .inl (emptyBack inside (pt := {pt with phase := leavePhase 1}) bare)
   · cases inside <;> cases last
 
-private theorem plainSaves {code : SiteCode} {inside : Option MemberAt} (texts : ReaderTexts c.base.params c.base.source)
+private theorem plainSaves {code : SiteCode} {inside : Option MemberAt} (one : c.base.source = code.base.source)
+    (texts : ReaderTexts c.base.params c.base.source)
     (bare : pt.caller = none)
     (stands : ∀ f pi s, c.base.source.fn? pt.fn = some f → posInfo f pt.pos = some pi →
       (s = pi.stmt ∨ ∃ m, partMove? pi.scope pi.stmt = some m ∧ s = m.stmt) →
@@ -172,8 +195,9 @@ private theorem plainSaves {code : SiteCode} {inside : Option MemberAt} (texts :
   unfold SiteCode.plainRow at ran
   split at ran
   · exact ordinary _ source ran
+  rename_i found
   split at ran
-  · exact headerSaves plain bare ran
+  · exact headerSaves plain bare (one ▸ List.mem_of_find?_eq_some found) ran
   split at ran
   · refine ordinary _ ?_ ran
     unfold loopEndRow
@@ -237,7 +261,11 @@ private theorem siteSaves {site : SourceSite} (good : c.Good pt) (at_ : c.siteAt
       rw [plain] at values
       have saved : SavedRefs u (homeIn pt.inside a) refs :=
         fun x hx => (values x hx).resolve_left List.not_mem_nil
-      refine .inr ⟨_, rfl, ?_, saved⟩
+      refine .inr ⟨_, rfl, ⟨?_, fun x hx => ⟨fn, List.mem_of_find?_eq_some body, site.positions, ?_⟩⟩, saved⟩
+      rotate_left
+      · have mem := List.mem_map_of_mem (f := Prod.fst) (show x ∈ refs from hx)
+        rw [names] at mem
+        exact mem
       intro rs w role z hit f found
       rw [sameSite good at_ form refs] at hit
       cases hit
@@ -284,7 +312,7 @@ theorem saves {b : Started SiteCode} {ty : SourceTyping}
     cases role : pt.caller with
     | none =>
       simp only [SiteCode.rowAt, site, role] at ran
-      exact plainSaves (inside := none) texts role (fun _ _ _ fn info rows =>
+      exact plainSaves (inside := none) rfl texts role (fun _ _ _ fn info rows =>
         rows_stand accepts texts once (good_steady good role) fn info rows) plain ran
     | some who =>
       cases who with
@@ -301,7 +329,7 @@ theorem saves {b : Started SiteCode} {ty : SourceTyping}
         · obtain ⟨rfl, _⟩ := Loop.handBack plain ran
           exact .inl True.intro
         · rename_i phase
-          exact plainSaves (c := b.code.marking) (inside := some w) (marking_texts texts) rfl
+          exact plainSaves (c := b.code.marking) (inside := some w) rfl (marking_texts texts) rfl
             (fun fn pi s found info rows => marking_stands
               (good_stands (pt := pt) accepts texts once good
                 (.inr ⟨⟨w, role⟩, by simpa using phase⟩) fn pi s found info rows)) plain ran

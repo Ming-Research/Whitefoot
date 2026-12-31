@@ -150,6 +150,28 @@ theorem set_written (atoms : HeldAtoms m.held) (d : Each RootTypes.Derived (m.wr
       subst empty
       exact absurd key (of_decide_eq_true other)
 
+/-- No binding of a source function has the name of an opened state. -/
+theorem root_unopened (reads : StateReading src prm sp consts) (hf : f ∈ src.fns) (root : n ∈ bindingRoots f) :
+    namesOpened n = false := by
+  unfold bindingRoots at root
+  rcases List.mem_append.mp root with param | body
+  · exact unopened_plain (RootTypes.param_char reads hf param (by decide))
+  obtain ⟨q, _, mem⟩ := List.mem_flatMap.mp body
+  split at mem
+  · rcases List.mem_append.mp mem with declared | captures
+    · rcases List.mem_append.mp declared with after | block
+      · obtain ⟨x, _, rfl⟩ := List.mem_map.mp after
+        exact binder_unopened _ _
+      · obtain ⟨k, _, h⟩ := List.mem_flatMap.mp block
+        obtain ⟨x, _, rfl⟩ := List.mem_map.mp h
+        exact binder_unopened _ _
+    · split at captures
+      · simp only [countedCaptures, List.mem_cons, List.not_mem_nil, or_false] at captures
+        rcases captures with rfl | rfl
+        all_goals exact hidden_unopened _ _
+      · cases captures
+  · cases mem
+
 /-- Each operand a row reads borrows storage, if it borrows at all. -/
 theorem operand_ok (store : BorrowsStorage src prm) (hf : f ∈ src.fns) (atoms : HeldAtoms m.held)
     (h : KnownReferents.Operand f q m a) : AtomOk prm src (m.names q ++ scopeAt f q) (Owner f q) a := by
@@ -194,11 +216,12 @@ theorem scope_free (hs : stmtAt f.body q = some s0) (atoms : HeldAtoms m.held) :
   cases held : m.held.lookup x with
   | none =>
     rw [held] at look
-    exact MemberStacks.bindingNotInput reads hf (RootTypes.scope_root (mem_bodyPositions hs) look)
+    have root := RootTypes.scope_root (mem_bodyPositions hs) look
+    exact ⟨MemberStacks.bindingNotInput reads hf root, root_unopened reads hf root⟩
   | some b =>
     rw [held] at look
     cases look
-    refine hash_free ?_
+    refine hash_free ?_ (binder_unopened _ _)
     have hash := (atoms _ (mem_of_lookup _ held)).1
     unfold binderName
     rw [String.toList_append, String.toList_append]
@@ -209,6 +232,7 @@ theorem scope_free (hs : stmtAt f.body q = some s0) (atoms : HeldAtoms m.held) :
 omit store in
 private theorem counted_free (hs : stmtAt f.body q = some s0) (b : Back s0 m s) (is : s.prod = "for_stmt")
     (r : SPos) : ArgFree (binderName ((bindsIn s 0).headD "") r) := by
+  refine ⟨?_, binder_unopened _ _⟩
   have eq := (RootTypes.same_back b (.inl is)).2
   have self := RootTypes.stmt_same (s := s) (by rw [b.prod]; exact RootTypes.stmt_bare_at reads hf hs)
   cases binds : bindsIn s 0 with

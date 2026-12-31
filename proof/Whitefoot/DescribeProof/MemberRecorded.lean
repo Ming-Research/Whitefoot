@@ -17,30 +17,36 @@ namespace Kernel.DescribeProof.MemberStacks
 
 open MemberInputs SourceJoins RowReasons ReadyArrivalsProof
 
-theorem Saves.recorded {c : SiteCode} {t : Store} {a : ActId} {ctl : Control SourcePt}
-    (h : Saves c t a ctl) : ctl.Settled (Recorded c) := by
+private theorem Saves.settled {c : SiteCode} {t : Store} {a : ActId} {ctl : Control SourcePt}
+    (h : Saves c t a ctl) {G : SourcePt → Prop} (clean : ∀ q, EmptyRefs q → G q)
+    (full : ∀ q, Recorded c q ∧ Listed c q → G q) : ctl.Settled G := by
   rcases h with clear | ⟨q, rfl, record, _⟩
   · cases ctl <;> simp only [Control.Settled] at clear ⊢
     case overlap =>
-      exact ⟨fun e he => EmptyRefs.recorded (clear.1 e he) c, EmptyRefs.recorded clear.2 c⟩
+      exact ⟨fun e he => clean _ (clear.1 e he), clean _ clear.2⟩
     all_goals first
       | exact clear
-      | exact EmptyRefs.recorded clear c
-      | exact ⟨EmptyRefs.recorded clear.1 c, EmptyRefs.recorded clear.2 c⟩
-      | exact ⟨clear.1, EmptyRefs.recorded clear.2 c⟩
-  · exact record
+      | exact clean _ clear
+      | exact ⟨clean _ clear.1, clean _ clear.2⟩
+      | exact ⟨clear.1, clean _ clear.2⟩
+  · exact full q record
+
+theorem Saves.recorded {c : SiteCode} {t : Store} {a : ActId} {ctl : Control SourcePt}
+    (h : Saves c t a ctl) : ctl.Settled (Recorded c) := h.settled (fun _ no => no.recorded c) fun _ both => both.1
 
 variable {b : Started SiteCode} {ty : SourceTyping} {env : Env} {m : Machine SourcePt}
   {s : StrandId} {g : Frame SourcePt} {site : SourceSite} {fn : SourceFn} {n : String}
 
-theorem recorded (accepts : sourceRejections b.code.base.params b.code.base.source ty = [])
+private theorem kept {G : SourcePt → Prop} (clean : ∀ q, EmptyRefs q → G q)
+    (full : ∀ q, Recorded b.code q ∧ Listed b.code q → G q)
+    (accepts : sourceRejections b.code.base.params b.code.base.source ty = [])
     (formed : SitesFormed b.code) (texts : ReaderTexts b.code.base.params b.code.base.source)
     (once : ty.SettlesAsRows b.code.base.params b.code.base.source)
     (reach : Reaches b env (Machine.start b) m) (none_ : NoneTaken m) :
-    m.SettledIn (Recorded b.code) := by
+    m.SettledIn G := by
   have settle := siteCode_rowsSettle (c := b) accepts formed (sitesFollow_of_formed formed) texts once
   refine SourceStops.settled_of_past ?_ reach ?_
-  · apply EmptyRefs.recorded
+  · apply clean
     change EmptyRefs (Code.entry b.code)
     simp only [EmptyRefs, bundle, b.code.entry_caller]
   rintro u ⟨ra, v, src, step, rest⟩ s st f store events ctl running _ row
@@ -48,7 +54,21 @@ theorem recorded (accepts : sourceRejections b.code.base.params b.code.base.sour
   obtain ⟨_, _, look, _, _, fs, fr⟩ := running
   have mem := List.mem_of_find?_eq_some look
   have good := (SourceStops.settled settle ra st mem).1 f (by rw [fr]; exact List.mem_cons_self)
-  exact (saves (b := b) accepts texts once good (here.straight st mem) row).recorded
+  exact (saves (b := b) accepts texts once good (here.straight st mem) row).settled clean full
+
+theorem recorded (accepts : sourceRejections b.code.base.params b.code.base.source ty = [])
+    (formed : SitesFormed b.code) (texts : ReaderTexts b.code.base.params b.code.base.source)
+    (once : ty.SettlesAsRows b.code.base.params b.code.base.source)
+    (reach : Reaches b env (Machine.start b) m) (none_ : NoneTaken m) :
+    m.SettledIn (Recorded b.code) :=
+  kept (fun _ no => no.recorded b.code) (fun _ both => both.1) accepts formed texts once reach none_
+
+theorem listed (accepts : sourceRejections b.code.base.params b.code.base.source ty = [])
+    (formed : SitesFormed b.code) (texts : ReaderTexts b.code.base.params b.code.base.source)
+    (once : ty.SettlesAsRows b.code.base.params b.code.base.source)
+    (reach : Reaches b env (Machine.start b) m) (none_ : NoneTaken m) :
+    m.SettledIn (Listed b.code) :=
+  kept (fun _ no => no.listed b.code) (fun _ both => both.2) accepts formed texts once reach none_
 
 private theorem preparedNames {c : SiteCode} {q : SourcePt}
     (recorder : Recorded c q) (at_ : c.siteAt q = some site) (form : site.form = .run)

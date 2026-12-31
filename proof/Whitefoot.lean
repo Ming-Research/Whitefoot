@@ -782,6 +782,7 @@ public import Whitefoot.DescribeProof.MemberRunContext
 public import Whitefoot.DescribeProof.MemberRunWaiting
 public import Whitefoot.DescribeProof.MemberRunBetween
 public import Whitefoot.DescribeProof.MemberRunSelf
+public import Whitefoot.DescribeProof.SlotNames
 public import Whitefoot.DescribeProof.RowTargets
 public import Whitefoot.DescribeProof.RowStatements
 public import Whitefoot.DescribeProof.RowBorrows
@@ -789,6 +790,7 @@ public import Whitefoot.DescribeProof.MemberRowTargets
 public import Whitefoot.DescribeProof.ScopeOutside
 public import Whitefoot.DescribeProof.MemberNesting
 public import Whitefoot.DescribeProof.MemberDeclared
+public import Whitefoot.DescribeProof.SlotsEmpty
 public import Whitefoot.DescribeProof.ScopeRoots
 public import Whitefoot.DescribeProof.ScopeEdges
 public import Whitefoot.DescribeProof.ScopeRows

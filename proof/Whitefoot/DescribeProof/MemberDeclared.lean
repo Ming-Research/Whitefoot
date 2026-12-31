@@ -2,7 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.MemberNesting
 public import Whitefoot.DescribeProof.MemberRoles
-public import Whitefoot.DescribeProof.MemberSavedPrefix
+public import Whitefoot.DescribeProof.MemberRecorded
 public import Whitefoot.DescribeProof.RowBorrows
 public import Whitefoot.DescribeProof.MemberRowTargets
 
@@ -65,7 +65,7 @@ theorem reference_root (reads : StateReading src prm sp bound) (hf : fn ∈ src.
 
 theorem reference_free (reads : StateReading src prm sp bound) (hf : fn ∈ src.fns) {k : Nat}
     (is : isReference fn k n = true) : ArgFree n :=
-  bindingNotInput reads hf (reference_root reads hf is)
+  ⟨bindingNotInput reads hf (reference_root reads hf is), root_unopened reads hf (reference_root reads hf is)⟩
 
 end Names
 
@@ -268,6 +268,24 @@ theorem Declared.step {a : ActId} (settle : RowsSettle b b.code.Good)
 
 /-! ## One row -/
 
+/-- The entries of definitions the library supplies. -/
+def Foreign (c : SiteCode) (q : SourcePt) : Prop := q.caller = none ∧ c.base.source.fn? q.fn = none
+
+theorem supplies_foreign (texts : ReaderTexts c.base.params c.base.source) :
+    Supplies (fun q _ => q) c.base.params (Foreign c) := by
+  intro caller at_ t entry target kind
+  obtain ⟨plain, _, none_⟩ := texts.supplied caller at_ t entry target kind
+  exact ⟨plain, none_⟩
+
+private theorem refs_unopened (names : ReaderNames c.base.params c.base.source) (listed : Listed c pt) :
+    ∀ z ∈ pt.refs, namesOpened z.1 = false := by
+  intro z hz
+  obtain ⟨f, hf, ps, used⟩ := listed z (bundle_filtered pt hz)
+  exact (SourceCopies.usedRefs_open (names.source f hf) ps z.1 used).bound
+
+private theorem arg_unopened (h : namesOpened n = false) : namesOpened ("%arg." ++ n) = false :=
+  unopened_append (by decide +kernel) h
+
 private theorem site_args {prm : RowParams} {source : Source} {s : SourceSite} {inside : Option MemberAt} {act : ActId}
     {refs : List (String × Held)} {p : SPos} {e : SourcePt × List (String × Held)}
     (made : siteMember prm source s fn inside act refs p = .ok e) : ∀ z ∈ e.2, ArgFree z.1 → z ∈ refs := by
@@ -283,34 +301,82 @@ private theorem site_args {prm : RowParams} {source : Source} {s : SourceSite} {
     intro z hz free
     rcases List.mem_append.mp hz with hz | hz
     · obtain ⟨k, _, rfl⟩ := List.mem_map.mp hz
-      exact absurd rfl (free k)
+      exact absurd rfl (free.input k)
     · exact hz
   · cases made
     intro z hz free
     rcases List.mem_append.mp hz with hz | hz
     · obtain ⟨k, _, rfl⟩ := MemberInputs.input rfl hz
-      exact absurd rfl (free k)
+      exact absurd rfl (free.input k)
     · exact hz
+
+private theorem site_names {prm : RowParams} {source : Source} {s : SourceSite} {inside : Option MemberAt}
+    {act : ActId} {refs : List (String × Held)} {p : SPos} {e : SourcePt × List (String × Held)}
+    (hf : FnNames fn) (given : ∀ z ∈ refs, namesOpened z.1 = false)
+    (made : siteMember prm source s fn inside act refs p = .ok e) : ∀ z ∈ e.2, namesOpened z.1 = false := by
+  unfold siteMember at made
+  split at made
+  · cases made
+  rename_i info
+  have plain := SourceNames.posInfo_plain hf info
+  split at made
+  · cases made
+  split at made
+  · cases made
+  split at made
+  · cases made
+    intro z hz
+    rcases List.mem_append.mp hz with hz | hz
+    · obtain ⟨k, hk, rfl⟩ := List.mem_map.mp hz
+      obtain ⟨t, _, look⟩ := List.mem_filterMap.mp (List.mem_eraseDups.mp hk)
+      try dsimp only at look
+      split at look
+      · exact arg_unopened (plain.scope.lookup look).bound
+      · cases look
+    · exact given z hz
+  · cases made
+    intro z hz
+    rcases List.mem_append.mp hz with hz | hz
+    · obtain ⟨k, hk, rfl⟩ := MemberInputs.input rfl hz
+      exact arg_unopened (plain.here k hk).bound
+    · exact given z hz
+
+/-- What a row leaves in the store and passes on: values that name what `S`
+admits, and no binding under an opened state's name. -/
+structure RowKeeps (c : SiteCode) (S : ActId → String → Prop) (s t : Store) (ctl : Control SourcePt) : Prop where
+  store : StoreOnly S t
+  passes : ∀ n h, (n, h) ∈ FrameReach.binds ctl → ArgFree n → Only S h
+  names : ctl.Unopened (Foreign c)
+  slots : ∀ X, SlotsUnopened X s → SlotsUnopened X t
 
 /-- A launch stores nothing, and passes on what the launcher's variables hold. -/
 private theorem site_targets {S : ActId → String → Prop} {s : SourceSite} {r : StrandReach} {store t : Store}
     {evs : List RowEvent} {ctl : Control SourcePt} {act : ActId}
+    (rd : ReaderNames c.base.params c.base.source) (listed : Listed c pt)
     (saved : MemberInputs.SavedRefs store (homeIn pt.inside act) pt.refs) (old : StoreOnly S store)
     (ran : execRow r (siteRow c.base.params c.base.source s pt act) store [] = .ok t evs ctl) :
-    StoreOnly S t ∧ ∀ n h, (n, h) ∈ FrameReach.binds ctl → ArgFree n → Only S h := by
+    RowKeeps c S store t ctl := by
+  have given := refs_unopened rd listed
   have passed : ∀ z ∈ pt.refs, ArgFree z.1 → Only S z.2 := fun z hz free =>
     old _ _ (saved z hz) fun a n is => by
       cases is
-      exact .inr free
+      exact free.readable
+  have cells : ∀ x ∈ s.launchCells c.base.params c.base.source pt act, x.cell.Unopened := by
+    intro x hx
+    obtain ⟨_, _, eq, named⟩ := SourceCopies.launchCells_open rd s pt act x hx
+    rw [eq]
+    exact binding_unopened named.bound
   unfold siteRow at ran
   split at ran
   · cases ran
+  rename_i f body
+  have hf := SourceNames.fnOf rd.source body
   split at ran
   · split at ran
     rotate_left
     · obtain ⟨rfl, _, rfl, _⟩ := Loop.prepared
         (k := fun refs => {pt with caller := some (.launch none refs pt.inside)}) ran
-      exact ⟨old, fun _ _ mem => absurd mem List.not_mem_nil⟩
+      exact ⟨old, fun _ _ mem => absurd mem List.not_mem_nil, True.intro, fun _ h => h⟩
     split at ran
     · cases ran
     rename_i ms ok
@@ -318,60 +384,74 @@ private theorem site_targets {S : ActId → String → Prop} {s : SourceSite} {r
     · cases ran
     simp only [execRow] at ran
     cases ran
-    refine ⟨old, fun n h mem free => ?_⟩
-    obtain ⟨e, he, mem⟩ := List.mem_flatMap.mp mem
-    obtain ⟨p, _, made⟩ := SourceCopies.mapM_ok_mem ok e he
-    exact passed _ (site_args made _ mem free) free
+    refine ⟨old, fun n h mem free => ?_, ⟨fun e he => ?_, cells⟩, fun _ h => h⟩
+    · obtain ⟨e, he, mem⟩ := List.mem_flatMap.mp mem
+      obtain ⟨p, _, made⟩ := SourceCopies.mapM_ok_mem ok e he
+      exact passed _ (site_args made _ mem free) free
+    · obtain ⟨p, _, made⟩ := SourceCopies.mapM_ok_mem ok e he
+      exact site_names hf given made
   · split at ran
-    · simp only [execRow] at ran
+    · rename_i info _ _
+      have plain := SourceNames.posInfo_plain hf info
+      simp only [execRow] at ran
       cases ran
-      refine ⟨old, fun n h mem free => ?_⟩
-      obtain ⟨e, he, mem⟩ := List.mem_flatMap.mp mem
-      obtain ⟨k, _, rfl⟩ := List.mem_map.mp he
-      rcases List.mem_cons.mp mem with own | mem
-      · cases own
-        exact owned_only _
-      rcases List.mem_append.mp mem with mem | mem
-      · obtain ⟨j, _, eq⟩ := MemberInputs.input rfl mem
-        cases eq
-        exact absurd rfl (free j)
-      · exact passed _ mem free
+      refine ⟨old, fun n h mem free => ?_, ⟨fun e he => ?_, cells⟩, fun _ h => h⟩
+      · obtain ⟨e, he, mem⟩ := List.mem_flatMap.mp mem
+        obtain ⟨k, _, rfl⟩ := List.mem_map.mp he
+        rcases List.mem_cons.mp mem with own | mem
+        · cases own
+          exact owned_only _
+        rcases List.mem_append.mp mem with mem | mem
+        · obtain ⟨j, _, eq⟩ := MemberInputs.input rfl mem
+          cases eq
+          exact absurd rfl (free.input j)
+        · exact passed _ mem free
+      · obtain ⟨k, _, rfl⟩ := List.mem_map.mp he
+        intro z hz
+        rcases List.mem_cons.mp hz with rfl | hz
+        · exact binder_unopened _ _
+        rcases List.mem_append.mp hz with hz | hz
+        · obtain ⟨j, hj, rfl⟩ := MemberInputs.input rfl hz
+          exact arg_unopened (plain.header j (List.mem_filter.mp hj).1).bound
+        · exact given z hz
     · cases ran
 
 variable {σ : StateSetting} {sp : SourceStateParams σ} {consts : List (String × Owned)}
 
 /-- A row of the running frame keeps targets that members see, in the store and
-in the arguments of a new activation. -/
-theorem row_targets (formed : SitesFormed b.code)
+in the arguments of a new activation, and makes no binding under an opened
+state's name but the arguments of a definition the library supplies. -/
+theorem row_targets (formed : SitesFormed b.code) (texts : ReaderTexts b.code.base.params b.code.base.source)
+    (names : ReaderNames b.code.base.params b.code.base.source)
     (store : BorrowsStorage b.code.base.source b.code.base.params)
     (reads : StateReading b.code.base.source b.code.base.params sp consts)
     (here : Located b.code m) (nest : Stacked (Nested b.code) y.frames) (hy : y ∈ m.strands) (mode : y.mode = .run)
     (fr : y.frames = f :: fs) (good : b.code.Good f.point) (stay : Stay b.code.sites b.code.base.source f.point)
+    (listed : Listed b.code f.point)
     (saved : MemberInputs.SavedRefs m.store (homeIn f.point.inside f.act) f.point.refs)
     (old : StoreOnly (Declared b.code m) m.store) {t : Store} {evs : List RowEvent} {ctl : Control SourcePt}
     (ran : execRow y.reach (Code.rowAt b f.point f.act) m.store [] = .ok t evs ctl) :
-    StoreOnly (Declared b.code m) t ∧
-      ∀ n h, (n, h) ∈ FrameReach.binds ctl → ArgFree n → Only (Declared b.code m) h := by
+    RowKeeps b.code (Declared b.code m) m.store t ctl := by
+  have lib := supplies_foreign texts
   have straight := here.straight y hy
-  have plainly : ∀ {row : Row SourcePt}, Forms (Declared b.code m) row →
-      execRow y.reach row m.store [] = .ok t evs ctl → StoreOnly (Declared b.code m) t ∧
-        ∀ n h, (n, h) ∈ FrameReach.binds ctl → ArgFree n → Only (Declared b.code m) h := by
+  have plainly : ∀ {row : Row SourcePt}, Forms (Foreign b.code) (Declared b.code m) row →
+      execRow y.reach row m.store [] = .ok t evs ctl → RowKeeps b.code (Declared b.code m) m.store t ctl := by
     intro row forms run
-    obtain ⟨kept, values⟩ := forms.run straight _ _ _ _ _ old run
-    exact ⟨kept, fun _ h mem _ => values h (FrameReach.binds_passes mem)⟩
+    obtain ⟨kept, values, good, slots⟩ := forms.run straight _ _ _ _ _ old run
+    exact ⟨kept, fun _ h mem _ => values h (FrameReach.binds_passes mem), good, slots⟩
   have top : f ∈ y.frames := by rw [fr]; exact List.mem_cons_self
   change execRow y.reach (b.code.rowAt f.point f.act) m.store [] = _ at ran
   cases site : b.code.siteAt f.point with
   | some s =>
     simp only [SiteCode.rowAt, site] at ran
-    exact site_targets saved old ran
+    exact site_targets names listed saved old ran
   | none =>
     have whole := good
     unfold SiteCode.Good at good
     cases role : f.point.caller with
     | none =>
       simp only [SiteCode.rowAt, site, role] at ran
-      refine plainly (plain_forms fun _ fn found pi info => ?_) ran
+      refine plainly (plain_forms lib names.source fun _ fn found pi info => ?_) ran
       have steady := good_steady whole role
       have name : f.point.fn = fn.name := (by simpa using List.find?_some found : fn.name = f.point.fn).symm
       exact (point_fits store reads (List.mem_of_find?_eq_some found) name info).mono fun n owner =>
@@ -393,14 +473,14 @@ theorem row_targets (formed : SitesFormed b.code)
           rw [fr] at stack
           obtain ⟨_, x, hx, u⟩ := stack.1 (by simp [SourcePt.memberOf, called])
           have hx : x ∈ y.frames := by rw [fr]; exact List.mem_cons_of_mem _ hx
-          refine plainly (callee_forms fun fn found pi info => ?_) ran
+          refine plainly (callee_forms lib names.source fun fn found pi info => ?_) ran
           have name : f.point.fn = fn.name := (by simpa using List.find?_some found : fn.name = f.point.fn).symm
           refine (point_fits store reads (List.mem_of_find?_eq_some found) name info).mono fun n owner => ?_
           obtain ⟨act, fine⟩ := called_fine u called found info owner
           rw [← act]
           exact Declared.frame here.inv hy mode hx fine
         · simp only [returned, ↓reduceIte] at ran
-          exact plainly (row := .finish (.ret [])) (.finish no_values) ran
+          exact plainly (row := .finish (.ret [])) (.finish True.intro no_values) ran
       | member w =>
         have uncalled : f.point.callAct? = none := by simp only [SourcePt.callAct?, role]
         have inside : f.point.inside = some w := by simp only [SourcePt.inside, role]
@@ -414,7 +494,10 @@ theorem row_targets (formed : SitesFormed b.code)
         simp only [SiteCode.rowAt, site, role, good.1, ↓reduceIte] at ran
         split at ran
         · obtain ⟨rfl, handed⟩ := Loop.handBack straight ran
-          refine ⟨handed_only (fun n mem => ?_) handed old, fun _ _ mem => absurd mem List.not_mem_nil⟩
+          suffices free : ∀ n ∈ w.bound.filter fun n => (Place.binding f.act n).outsideCopies, ArgFree n from
+            ⟨handed_only free handed old, fun _ _ mem => absurd mem List.not_mem_nil, True.intro,
+              fun _ h => handed_slots free handed h⟩
+          intro n mem
           obtain ⟨fn, found⟩ : ∃ fn, b.code.base.source.fn? w.fn = some fn := by
             rcases Bool.or_eq_true_iff.mp good.1 with run | loop
             · obtain ⟨s, hs, at_⟩ := List.any_eq_true.mp run
@@ -437,7 +520,7 @@ theorem row_targets (formed : SitesFormed b.code)
             exact Declared.frame here.inv hy mode hh fine
           refine plainly (member_forms (N := fun n => Fine b.code (placeOf b.code f.point) n)
             (fun same => origin (by rw [same])) (fun n own => move n (own y hy _ (role_mem mode top))) move
-            (plain_forms fun _ fn found pi info => ?_)) ran
+            (plain_forms (c := b.code.marking) lib names.source fun _ fn found pi info => ?_)) ran
           have name : f.point.fn = fn.name := (by simpa using List.find?_some found : fn.name = f.point.fn).symm
           exact marking_fits ((point_fits (pt := { f.point with caller := none }) store reads
             (List.mem_of_find?_eq_some found) name info).mono fun n owner =>
@@ -475,7 +558,8 @@ private theorem first_allocated (reach : Reaches b env (Machine.start b) m) : Fr
   · intro a t src before had step
     exact FrameReach.allocated_grows (FrameReach.struct_reaches before).inv step had
 
-theorem targets_start (entry : (Code.entryStart (P := SourcePt) b).Formed) :
+theorem targets_start (entry : (Code.entryStart (P := SourcePt) b).Formed)
+    (caller : (Code.entryStart (P := SourcePt) b).CallerPlain) :
     StoreOnly (Declared b.code (Machine.start b)) (Machine.start b : Machine SourcePt).store := by
   intro r h read _ p hp a n root
   rcases Machine.start_root?_some read with held | ⟨_, _, _, _, rfl⟩
@@ -483,7 +567,7 @@ theorem targets_start (entry : (Code.entryStart (P := SourcePt) b).Formed) :
     | arg hx =>
       have allowed := entry.refs _ hx p (List.mem_append.mp hp)
       obtain ⟨rfl, mem⟩ := EntryStart.admits_binding allowed root
-      refine ⟨.inl rfl, fun y hy t ht => ?_⟩
+      refine ⟨⟨.inl rfl, (caller _ mem).bound⟩, fun y hy t ht => ?_⟩
       cases List.mem_singleton.mp hy
       have same := List.mem_singleton.mp ht
       have act : (([], 0) : ActId) = (Code.entryStart (P := SourcePt) b).act := congrArg Prod.fst same
@@ -493,9 +577,28 @@ theorem targets_start (entry : (Code.entryStart (P := SourcePt) b).Formed) :
     | caller | object => cases hp
   · cases hp
 
+/-- So does every row that runs at a machine of an execution. -/
+theorem machine_rows (accepts : sourceRejections b.code.base.params b.code.base.source ty = [])
+    (formed : SitesFormed b.code) (texts : ReaderTexts b.code.base.params b.code.base.source)
+    (once : ty.SettlesAsRows b.code.base.params b.code.base.source)
+    (names : ReaderNames b.code.base.params b.code.base.source)
+    (store : BorrowsStorage b.code.base.source b.code.base.params)
+    (reads : StateReading b.code.base.source b.code.base.params sp consts)
+    (reach : Reaches b env (Machine.start b) m) (none_ : NoneTaken m) (copies : Copies.All m)
+    (old : StoreOnly (Declared b.code m) m.store) (hy : y ∈ m.strands) (mode : y.mode = .run)
+    (fr : y.frames = f :: fs) {t : Store} {evs : List RowEvent} {ctl : Control SourcePt}
+    (ran : execRow y.reach (Code.rowAt b f.point f.act) m.store [] = .ok t evs ctl) :
+    RowKeeps b.code (Declared b.code m) m.store t ctl := by
+  have top : f ∈ y.frames := by rw [fr]; exact List.mem_cons_self
+  obtain ⟨good, stay⟩ := (SourceStops.settled (rowsStay accepts formed texts once) reach y hy).1 f top
+  exact row_targets formed texts names store reads (located accepts formed texts once reach none_)
+    (nested accepts formed texts once reach none_ hy) hy mode fr good stay
+    ((listed accepts formed texts once reach none_ y hy).1 f top) ((copies y hy).saved mode fr) old ran
+
 theorem targets_step (accepts : sourceRejections b.code.base.params b.code.base.source ty = [])
     (formed : SitesFormed b.code) (texts : ReaderTexts b.code.base.params b.code.base.source)
     (once : ty.SettlesAsRows b.code.base.params b.code.base.source)
+    (names : ReaderNames b.code.base.params b.code.base.source)
     (store : BorrowsStorage b.code.base.source b.code.base.params)
     (reads : StateReading b.code.base.source b.code.base.params sp consts)
     (rows : RowsStayLocalIn b env last) (reach : Reaches b env (Machine.start b) m)
@@ -520,13 +623,10 @@ theorem targets_step (accepts : sourceRejections b.code.base.params b.code.base.
   · exact old r h was free
   obtain ⟨f, fs, t, evs, ctl, frames, mode, ran, source⟩ := row
   have hx : x ∈ m.strands := List.mem_of_find?_eq_some look
-  obtain ⟨good, stay⟩ := (SourceStops.settled (rowsStay accepts formed texts once) reach x hx).1 f
-    (by rw [frames]; exact List.mem_cons_self)
-  obtain ⟨kept, passed⟩ := row_targets formed store reads here (nested accepts formed texts once reach none_ hx) hx mode
-    frames good stay ((copies x hx).saved mode frames) old ran
+  have kept := machine_rows accepts formed texts once names store reads reach none_ copies old hx mode frames ran
   rcases source with stored | ⟨fresh, bound⟩
-  · exact kept _ _ stored free
-  · refine passed k h bound ((free d k rfl).resolve_left fun first => fresh ?_)
+  · exact kept.store _ _ stored free
+  · refine kept.passes k h bound ((free d k rfl).free fun first => fresh ?_)
     rw [first]
     exact first_allocated reach
 
@@ -537,9 +637,11 @@ theorem declaredTargets {ms : Nat → Machine SourcePt} {j : Nat}
     (accepts : sourceRejections b.code.base.params b.code.base.source ty = [])
     (formed : SitesFormed b.code) (texts : ReaderTexts b.code.base.params b.code.base.source)
     (once : ty.SettlesAsRows b.code.base.params b.code.base.source)
+    (names : ReaderNames b.code.base.params b.code.base.source)
     (store : BorrowsStorage b.code.base.source b.code.base.params)
     (reads : StateReading b.code.base.source b.code.base.params sp consts)
     (entry : (Code.entryStart (P := SourcePt) b).Formed)
+    (caller : (Code.entryStart (P := SourcePt) b).CallerPlain)
     (rows : RowsStayLocalIn b env (ms j)) (run : RunTo b env ms j)
     (none_ : NoneTaken (ms j)) (live : (ms j).ended = none) :
     StoreOnly (Declared b.code (ms j)) (ms j).store := by
@@ -549,7 +651,7 @@ theorem declaredTargets {ms : Nat → Machine SourcePt} {j : Nat}
   | zero =>
     intro _
     rw [run.1]
-    exact targets_start entry
+    exact targets_start entry caller
   | succ i ih =>
     intro le
     have prior := Nat.le_of_lt (show i < j from le)
@@ -566,7 +668,8 @@ theorem declaredTargets {ms : Nat → Machine SourcePt} {j : Nat}
     obtain ⟨copies, targets⟩ := copiesAndTargets accepts formed texts once entry
       (MemberRestriction.localRows (run.reaches prior (Nat.le_refl j)) rows) (run.before prior) early
       (running_of_stepAt step)
-    exact targets_step accepts formed texts once store reads rows ra step rest early running copies targets (ih prior)
+    exact targets_step accepts formed texts once names store reads rows ra step rest early running copies targets
+      (ih prior)
 
 #print axioms home_fine
 #print axioms places_keep

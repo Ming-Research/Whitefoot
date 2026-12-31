@@ -1507,7 +1507,8 @@ private theorem refs_plain (pt : SourcePt) : ArgsPlain pt.refs := by
 private theorem args_append {as bs : List (String × Held)} (h : ArgsPlain as) (h' : ArgsPlain bs) :
     ArgsPlain (as ++ bs) := fun a ha => (List.mem_append.mp ha).elim (h a) (h' a)
 
-private theorem usedRefs_plain {f : SourceFn} (hf : FnNames f) (ps : List SPos) : NamesPlain (usedRefs f ps) := by
+/-- The reference variables a site reads before it launches have open names. -/
+theorem usedRefs_open {f : SourceFn} (hf : FnNames f) (ps : List SPos) : NamesOf OpenName (usedRefs f ps) := by
   unfold usedRefs
   split
   · exact fun _ no => nomatch no
@@ -1515,8 +1516,11 @@ private theorem usedRefs_plain {f : SourceFn} (hf : FnNames f) (ps : List SPos) 
     obtain ⟨t, _, e⟩ := List.mem_filterMap.mp (List.mem_eraseDups.mp (List.mem_filter.mp hn).1)
     try dsimp only at e
     split at e
-    · exact ((SourceNames.scopeAt hf _).lookup e).plain
+    · exact (SourceNames.scopeAt hf _).lookup e
     · cases e
+
+private theorem usedRefs_plain {f : SourceFn} (hf : FnNames f) (ps : List SPos) : NamesPlain (usedRefs f ps) :=
+  (usedRefs_open hf ps).plain
 
 private theorem readRefs_plain (home : String → ActId) {k : List (String × Held) → Row SourcePt}
     (rest : ∀ refs, RowPlain (k refs)) :
@@ -1526,8 +1530,8 @@ private theorem readRefs_plain (home : String → ActId) {k : List (String × He
       readRefs_plain home rest names _ fun x hx => plain x (List.mem_cons_of_mem _ hx)
 
 /-- A binding a member may accumulate is one of its scope. -/
-private theorem candidates_plain {c : MemberCtx} (hf : FnNames c.f) {r : String} (h : r ∈ c.candidates) :
-    PlainName r := by
+private theorem candidates_open {c : MemberCtx} (hf : FnNames c.f) {r : String} (h : r ∈ c.candidates) :
+    OpenName r := by
   unfold MemberCtx.candidates at h
   obtain ⟨⟨p, n⟩, _, h⟩ := List.mem_flatMap.mp h
   obtain ⟨x, _, h⟩ := List.mem_filterMap.mp h
@@ -1535,14 +1539,14 @@ private theorem candidates_plain {c : MemberCtx} (hf : FnNames c.f) {r : String}
   split at h
   · cases h
   · cases h
-    exact ((SourceNames.scopeAt hf _).lookup named).plain
+    exact (SourceNames.scopeAt hf _).lookup named
 
-/-- The cells a site's launch lists are bindings of the source. -/
-private theorem launchCells_plain (rd : ReaderNames prm src) (s : SourceSite) (pt : SourcePt) (act : ActId) :
-    ∀ x ∈ s.launchCells prm src pt act, x.cell.outsideCopies = true := by
+/-- The cells a site's launch lists are bindings of the source, whose names are open. -/
+theorem launchCells_open (rd : ReaderNames prm src) (s : SourceSite) (pt : SourcePt) (act : ActId) :
+    ∀ x ∈ s.launchCells prm src pt act, ∃ a n, x.cell = Place.binding a n ∧ OpenName n := by
   intro x hx
   obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hx
-  refine binding_plain ?_
+  refine ⟨_, _, rfl, ?_⟩
   unfold SourceSite.cells at hy
   split at hy
   rotate_left
@@ -1554,10 +1558,17 @@ private theorem launchCells_plain (rd : ReaderNames prm src) (s : SourceSite) (p
   obtain ⟨r, mem, hy⟩ := List.mem_filterMap.mp hy
   obtain ⟨c, member, named⟩ := List.mem_flatMap.mp (List.mem_eraseDups.mp mem)
   obtain ⟨m, _, rfl⟩ := List.mem_map.mp member
-  have plain : PlainName r := candidates_plain (c := MemberCtx.of prm src f s.outer m) hf named
+  have open_ : OpenName r := candidates_open (c := MemberCtx.of prm src f s.outer m) hf named
   obtain ⟨how, _, hy⟩ := Option.bind_eq_some_iff.mp hy
   obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp hy
-  exact plain
+  exact open_
+
+private theorem launchCells_plain (rd : ReaderNames prm src) (s : SourceSite) (pt : SourcePt) (act : ActId) :
+    ∀ x ∈ s.launchCells prm src pt act, x.cell.outsideCopies = true := by
+  intro x hx
+  obtain ⟨_, _, eq, named⟩ := launchCells_open rd s pt act x hx
+  rw [eq]
+  exact binding_plain named.plain
 
 private theorem siteRow_plain (rd : ReaderNames prm src) (s : SourceSite) (pt : SourcePt) (act : ActId) :
     RowPlain (siteRow prm src s pt act) := by
