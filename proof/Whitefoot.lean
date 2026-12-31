@@ -3356,6 +3356,8 @@ public import Whitefoot.ReadRecords.ItemsProof
 public import Whitefoot.ReadRecords.GraphsProof
 public import Whitefoot.ReadRecords.ProgramProof
 public import Whitefoot.ReadRecords.InstanceNamesProof
+public import Whitefoot.ReadBodies.AtomicAuthority
+public import Whitefoot.ReadBodies.AtomicWrites
 public import Whitefoot.ReadBodies.Body
 public import Whitefoot.ReadBodies.Exprs
 public import Whitefoot.ReadBodies.Launches
