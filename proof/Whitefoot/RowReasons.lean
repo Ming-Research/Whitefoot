@@ -358,7 +358,23 @@ private theorem ends_operands (prm : RowParams) (src : Source) (act : ActId) (sc
             · split
               · exact place _ _ fun _ => .read _ _ (ends_entries fun q ks => hk (.ref q ks))
               · exact .outside _ (by decide +kernel)
-            · exact place _ _ fun q => hk q.borrowed
+            · split
+              · refine place _ _ fun q => ?_
+                split
+                · refine atom _ _ fun _ => ?_
+                  unfold withDescriptor
+                  repeat' first
+                    | exact .outside _ (by decide +kernel)
+                    | exact ends_run hk
+                    | refine RowEnds.read _ _ fun _ => ?_
+                    | split
+                · unfold withDescriptor
+                  repeat' first
+                    | exact .outside _ (by decide +kernel)
+                    | exact ends_run hk
+                    | refine RowEnds.read _ _ fun _ => ?_
+                    | split
+              · exact place _ _ fun q => hk q.borrowed
         | some r => exact runOf _ _ hk
       · repeat' first
           | exact .outside _ (by decide +kernel)

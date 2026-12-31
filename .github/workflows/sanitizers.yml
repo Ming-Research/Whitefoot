@@ -139,6 +139,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           WHITEFOOT_AGENTS_APP_ID: ${{ vars.WF_AGENTS_APP_ID }}
+          WHITEFOOT_PROOF_MACHINE: ${{ vars.WF_AGENTS_PROOF_MACHINE }}
         run: |
           if [ -n "$WHITEFOOT_LOT_MANIFEST" ]; then
             lot=$(cd checked && python3 -B ../.github/lot_manifest.py receipt sanitizers.yml)

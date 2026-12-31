@@ -762,11 +762,11 @@ theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : List (Frame
     · cases ok
     · cases ok
       have new : (f.origin, (m.counts f.origin).hostCalls) ∉ C := fun mem => Nat.lt_irrefl _ (h.used _ _ mem)
-      have called : ({ m with ended := some status } : Machine P).originOf st.id = f.origin := origin
+      have called : ({ m with ended := some [status] } : Machine P).originOf st.id = f.origin := origin
       refine h.over (l := [
           { strand := st.id, kind := .hostCall fn args (m.counts f.origin).hostCalls, origin := f.origin },
           { strand := st.id, kind := .ended, origin := f.origin }]) ?_ ?_ ?_
-      · refine (history_emit (m := { m with ended := some status }) record _ _).trans ?_
+      · refine (history_emit (m := { m with ended := some [status] }) record _ _).trans ?_
         rw [FrameStep.emitted, called]
         rfl
       · simp [wellFormedFrom, new]

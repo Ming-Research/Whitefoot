@@ -35,6 +35,7 @@ theorem updated_given (H : Known w permits src env start received m prior) (read
   obtain ⟨e', a, expr, is, updated⟩ := updateOf_call update
   obtain rfl := EntryCalls.rowCall_same at_.one call (.assigned kind expr)
   obtain ⟨hg, ck, kids, sub⟩ := callOf_args is
+  have origins := Arguments.call_origins ((at_.origin _ ck call kids).origin (f := f) at_.listed) kids
   have typed := Arguments.call_typed H.base.reads at_.mem at_.listed kids (at_.inside _ ck call kids)
   obtain ⟨_, _, _, placed, _⟩ := update_read read
   obtain ⟨place, source⟩ := target_typed H.base.reads at_ kind update expr kids is updated
@@ -52,7 +53,9 @@ theorem updated_given (H : Known w permits src env start received m prior) (read
     (name := fn.name) (pos := f.point.pos) (caller := none) (act := f.readAct) (f := fn) kind update
   rw [eq, sc] at row
   have ends := update_evaluated (Q := Entered u.fn) H ready found at_ state stands listed same.2 read names place source
-    (fun n hn => typed n (sub n (List.mem_cons_of_mem _ hn))) (row.trans updateRow_enters) ran
+    ((origins a (sub a List.mem_cons_self)).kid (updated_kid updated))
+    (fun n hn => typed n (sub n (List.mem_cons_of_mem _ hn)))
+    (fun n hn => origins n (sub n (List.mem_cons_of_mem _ hn))) (row.trans updateRow_enters) ran
     (fun q y args t acc v ended => by
       obtain ⟨eq, next, is⟩ := entered_update ended
       exact ⟨eq, _, _, _, is⟩)

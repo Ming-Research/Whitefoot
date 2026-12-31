@@ -41,7 +41,7 @@ each object's end of life comes after the ends of its handles and before the
 end, the trace has no race, its events of `firstCaseOrder` come in order, and
 the shared state held 1 and later 2. -/
 def firstCaseEndsWell (p : Nat) (m : Machine SourcePt) : Bool :=
-  decide (m.ended = some (.owned (exitStatusValue 0))) && lifeEndsBeforeEnd m.trace.toList &&
+  decide (m.ended = some [(.owned (exitStatusValue 0))]) && lifeEndsBeforeEnd m.trace.toList &&
     !racesE m.trace.toList && eventsInOrder m.trace.toList firstCaseOrder && decide (p = 2)
 
 /-- Whether a machine records its trace, the step of every running frame
@@ -121,7 +121,7 @@ def firstCaseEndsTyped (a : Created String) (m : Machine SourcePt) : Bool :=
 /-- What the test where no source has a step gives the safety. -/
 theorem firstCaseEndsWell_safety {p : Nat} {m : Machine SourcePt}
     (h : firstCaseEndsWell p m = true) :
-    m.ended = some (.owned (exitStatusValue 0)) ∧ lifeEndsBeforeEnd m.trace.toList = true ∧
+    m.ended = some [(.owned (exitStatusValue 0))] ∧ lifeEndsBeforeEnd m.trace.toList = true ∧
       racesE m.trace.toList = false := by
   simp only [firstCaseEndsWell, Bool.and_eq_true, decide_eq_true_eq] at h
   refine ⟨h.1.1.1.1, h.1.1.1.2, ?_⟩
@@ -144,7 +144,7 @@ theorem firstCaseEndTest_typed {a : Nat × Created String} {m : Machine SourcePt
 /-- What the test where no source has a step gives the progress. -/
 theorem firstCaseEndsWell_progress {p : Nat} {m : Machine SourcePt}
     (h : firstCaseEndsWell p m = true) :
-    m.ended = some (.owned (exitStatusValue 0)) ∧
+    m.ended = some [(.owned (exitStatusValue 0))] ∧
       eventsInOrder m.trace.toList firstCaseOrder = true ∧ p = 2 := by
   simp only [firstCaseEndsWell, Bool.and_eq_true, decide_eq_true_eq] at h
   exact ⟨h.1.1.1.1, h.1.2, h.2⟩

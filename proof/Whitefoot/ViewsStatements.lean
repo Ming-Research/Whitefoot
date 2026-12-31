@@ -1,4 +1,5 @@
 import Whitefoot.ExchangeOf
+import Whitefoot.ArgumentPaths
 import Whitefoot.Judgments
 import Whitefoot.MemberKinds
 import Whitefoot.ViewsTyped
@@ -68,7 +69,7 @@ def RealizesRest {C P T : Type} [Code C P] [PointReading P] [DecidableEq T] (c :
     (val : Machine P → Frame P → Valuation) : Prop :=
   programFormed tc pr bodies = true ∧ namesFormed bodies = true ∧
   (nodeOf (Code.entry c) = some (0, 0) ∧ ∀ a, PointReading.act (Code.entry (P := P) c) a = a) ∧
-  (EntryRealized c tc bodies nodeOf ∧ entryReturnsOne bodies = true) ∧
+  EntryRealized c tc bodies nodeOf ∧
   (∀ m, NoneTaken m → RowsRealize c env tc pr bodies nodeOf val m) ∧
   CutEntriesApart c env tc pr bodies nodeOf val ∧
   (CreationsWalkTheirType c env tc bodies nodeOf ∧ HostValuesFit c env tc pr bodies nodeOf val) ∧
@@ -95,7 +96,7 @@ chapter 9's body. -/
 def ViewsCoverWrites : Prop :=
   ∀ (C P T K : Type) [Code C P] [PointReading P] [DecidableEq T] [TypeSys T] [ContractReads K] (R : Realized C P T) (prog : Prog T K)
     (r : Realization T P) (vm : ViewMap),
-    ViewsAgree R.tc R.pr R.prog prog r.states vm → RunsAgree vm R.nodeOf r R.val →
+    ViewsAgree R.tc R.pr R.prog prog r.states vm → RunsAgree vm R.nodeOf r R.val → ProjectionAgrees prog r →
     RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val →
     ∀ m, NoneTaken m → RowKindCoveredAt true R.code R.env prog r m
 
@@ -105,7 +106,7 @@ that says which place a position of such a cut selects. -/
 def ViewsCoverReads : Prop :=
   ∀ (C P T K : Type) [Code C P] [PointReading P] [DecidableEq T] [TypeSys T] [ContractReads K] (R : Realized C P T) (prog : Prog T K)
     (r : Realization T P) (vm : ViewMap),
-    ViewsAgree R.tc R.pr R.prog prog r.states vm → RunsAgree vm R.nodeOf r R.val →
+    ViewsAgree R.tc R.pr R.prog prog r.states vm → RunsAgree vm R.nodeOf r R.val → ProjectionAgrees prog r →
     RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val →
     ∀ m, NoneTaken m → RowKindCoveredAt false R.code R.env prog r m
 

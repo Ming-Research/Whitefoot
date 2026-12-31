@@ -135,6 +135,28 @@ theorem closed_row {w : Witness R} {permits : HostPermits} (h : StaticPremises w
 
 /-! ## The way of an edge to the next arrival -/
 
+/-- The entry, opened states and join input recorded on arriving from a
+statement, whether its row called a function or went on directly. -/
+theorem record_step {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    (ex : Execution (R.started src start received) env (m :: prior)) {f : Frame SourcePt}
+    (arrives : Reader.Arrives (m :: prior) s f) {r : ArrivalRecord SourcePt}
+    (record : recordOf R src prior s f.readAct = some r) {p : SourcePt} (last : r.last = p)
+    (statementG : PointReading.statement p = p) (statementF : PointReading.statement f.point = f.point) :
+    ∃ r', recordOf R src (m :: prior) s f.readAct = some r' ∧ r'.entry = r.entry ∧
+      r'.opened = openedAfter m.store f.readAct ((R.symbolic src).opens p) r.opened ∧
+      r'.took = match (R.symbolic src).joinOf f.point with
+        | some j => setTook r.took j (((R.symbolic src).preds f.point).findIdx? (· == p))
+        | none => r.took := by
+  obtain ⟨r', record', entry', opened'⟩ := record_after ex (arrives_any arrives) record
+  obtain ⟨r'', record'', took'⟩ := SiteSteps.member_record ex arrives record (by
+    unfold joinPoint
+    rw [statementF]
+    split <;> rfl)
+  obtain rfl := Option.some.inj (record''.symm.trans record')
+  rw [statementF, last, statementG] at took'
+  rw [last, statementG] at opened'
+  exact ⟨_, record', entry', opened', took'⟩
+
 /-- The arrival after the step that took an edge is reached by the way of that
 edge. `n` is the machine whose reading the edge was taken from: the one that ran
 the row of the frame `g`, or the one that tested the guard at which the strand
@@ -232,14 +254,7 @@ theorem reached_of_edge {w : Witness R} {permits : HostPermits} {m : Machine Sou
   obtain ⟨r, record, last, recordMade⟩ := record_left exPrior left
   obtain ⟨r2, recordN, _, recordMade'⟩ := record_left exn (left_within left sub since)
   obtain rfl := Option.some.inj (recordMade.symm.trans recordMade')
-  obtain ⟨r', record', entry', opened'⟩ := record_after ex (arrives_any arrives) record
-  obtain ⟨r'', record'', took'⟩ := SiteSteps.member_record ex arrives record (by
-    unfold joinPoint
-    rw [statementF]
-    split <;> rfl)
-  obtain rfl := Option.some.inj (record''.symm.trans record')
-  rw [statementF, last, statementG] at took'
-  rw [last, statementG] at opened'
+  obtain ⟨r', record', entry', opened', took'⟩ := record_step ex arrives record last statementG statementF
   have recordN' : recordOf R src (n :: later) s g.readAct = some r := by
     rw [own]
     exact recordN
@@ -429,7 +444,7 @@ theorem arrivals_reached (covered : StepStaysCovered) (known : CodeKnown R src)
       unfold Strand.goesOn
       rw [mode1, frames1]
       rfl
-    have edge := stepsMade.goes describedMade s g left.2.1 sourceG nocall n1 st1 f stepC none1 found1 goesOn act1 strand store
+    have edge := stepsMade.goes describedMade s g left.2.1 sourceG nocall n1 st1 f stepC live1 none1 found1 goesOn act1 strand store
       events ctl running row
     have shut := closed (by
       rintro o hd next rfl
@@ -500,7 +515,7 @@ theorem arrivals_reached (covered : StepStaysCovered) (known : CodeKnown R src)
         rw [mode1, frames1, frame]
         rfl
       obtain ⟨inputs, edge⟩ : R.EdgeTaken src made earlier s g f n1 st1 n1.view [] :=
-        stepsMade.goes describedMade s g left.2.1 sourceG nocall n1 st1 f stepC none1 found1 goesOn (by rw [frame]) strand store
+        stepsMade.goes describedMade s g left.2.1 sourceG nocall n1 st1 f stepC live1 none1 found1 goesOn (by rw [frame]) strand store
           events _ running row
       refine reached_of_edge h covered known parts' ex ready plain arrives left left.1 (List.suffix_refl _)
         (.inl left.2.1) rfl rfl rfl edge

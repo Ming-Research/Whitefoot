@@ -177,7 +177,16 @@ private def failures (ks ls : Prelude.KeySet) : List String := Id.run do
       { store := { store with roots := ((local_ "r").root, r) :: ((local_ "chosen").root, chosen) :: store.roots }
         entry := store, history := [binding "r" r, binding "chosen" chosen], place := v.place, took := v.took }
     v := h.atArrival enter input a v (h.indexValues input v)
-    bad := bad ++ savedAs enter h v "r" r ++ savedAs enter h v "chosen" chosen ++
+    let read := st.perform (.read "held" "r" [])
+    let [key] := r.selectors | return ["selector"]
+    let afterWrite := fun p =>
+      { a with history := a.history.filterMap (ValidityDigest.leave (ValidityDigest.ends (.write p))) }
+    let word : EntriesWord := ⟨m, n.keys.length, [key]⟩
+    bad := bad ++
+      check (NumberChecks.found read (afterWrite (local_ "unrelated")) v "held" [] word) "unrelated write" ++
+      check (!NumberChecks.found read (afterWrite key) v "held" [] word) "ended selector" ++
+      check (!NumberChecks.found read (afterWrite m) v "held" [] word) "ended map" ++
+      savedAs enter h v "r" r ++ savedAs enter h v "chosen" chosen ++
       readAs st v a.store (.owned Ty.u64) "r" r n.keys.length true ++ selectionAt st a v chosen
   return bad
 

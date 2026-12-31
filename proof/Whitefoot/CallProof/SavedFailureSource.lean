@@ -409,7 +409,7 @@ determines the interval through waiting and completion, up to the next
 ordinary row. References at join entry miss the reached binding. -/
 theorem startedSavedFailureWait {Q : Type}
     {c : Started SiteCode} {env : Env} {m n last : Machine SourcePt}
-    {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : Place → Owned → Prop}
+    {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : CellDomain}
     {s : StrandId} {st : Strand SourcePt} {f : Frame SourcePt} {fn : SourceFn} {pi : PosInfo}
     {v : Owned} {sources : List StepSource}
     (facts : MemberFacts c env J V den T m)
@@ -886,7 +886,7 @@ theorem startedSavedFailureExecution {Ty Q : Type} [DecidableEq Ty]
     {env : Env} {m saved last : Machine SourcePt} {s : StrandId} {st : Strand SourcePt} {f : Frame SourcePt}
     {fn : SourceFn} {pi : PosInfo} {v : Owned} {mid out : Store} {events added : List RowEvent}
     {a : Access} {sources : List StepSource}
-    {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : Place → Owned → Prop}
+    {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : CellDomain}
     (facts : ∀ u, Reaches c env (Machine.start c) u → MemberFacts c env J V den T u)
     (keptRows : (siteOwing c.code.base.source).Kept c c.code.Good) (settle : RowsSettle c c.code.Good)
     (rows : ∀ u, Reaches c env (Machine.start c) u → RowsStayLocalIn c env u)

@@ -22,7 +22,7 @@ def ValuesTake (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
     ∀ fn, (R.source src).fn? f.point.fn = some fn →
     ∀ tree rd fuel q w,
       (tree, rd, fuel, q, w) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point →
-    ∀ e, (q, w e) ∈ typedExprs fn → ∀ name acts x,
+    ∀ e, (q, w e) ∈ typedExprs fn → RowOrigin R src f fn rd q w e → ∀ name acts x,
       exprActs (R.params src) (R.stateParams src) (R.source src) rd (R.setting src).truth fuel name e = some (acts, x) →
     ∀ st a held acc, InRow R src m prior s f acc acts st a held →
     TypedAfter rd st acts e x ∧
@@ -73,6 +73,31 @@ def HandlesTake (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
         (fun a1 v place => a1.store.placeExists place.place = true → at_.InUse (st.applyAll acts) later →
           at_.Reads (st.applyAll acts) a1 v place) at_.paths fin
 
+/-- A successful handle lookup includes the read at the end of the place
+walk. The original row stands at that walk, or the waiting frame repeats
+it with no preceding events. Both use the typed place at the outer scope. -/
+def HandleValueTake (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
+    (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
+  ∀ s f strand, m.strand? s = some strand →
+    ∀ fn, (R.source src).fn? f.point.fn = some fn →
+    ∀ tree rd fuel, (tree, rd, fuel, f.point.pos, id) ∈
+      rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point →
+    rd.measure = measured? (R.params src) (R.source src) →
+    ∀ p, p.prod = "place" → (f.point.pos, placeExpr p) ∈ typedExprs fn →
+    ∀ name acts q, placeActs rd name fuel p = some (acts, q) →
+    ∀ act : Act (R.setting src), q.reading name = some act →
+    ∀ st a held acc, InRow R src m prior s f acc (acts ++ [act]) st a held →
+    (Ready m s f ∧ ∃ k : Held → Row SourcePt, RowPrefix strand.reach
+      (Code.rowAt (R.code src) f.point f.act) m.store
+      (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p fun z => .read z.place k) a.store acc) ∨
+    (acc = [] ∧ m.ended = none ∧ strand.pending = [] ∧ ∃ callers o header seen next x,
+      strand.mode = .atomic o header seen next ∧ strand.frames = f :: callers ∧ (x, p) ∈ atomicTargets tree) →
+    ∀ t events i, Walks (α := Held) (Q := SourcePt) strand.reach a.store
+      (fun k => withPlace (R.params src) (R.source src) f.readAct rd.names fuel p fun z => .read z.place k)
+      (.gives t events (.owned (.handle i))) →
+    ∃ b out, ActsTaken (R.setting src) st (acts ++ [act]) a b held out ∧ b.store = t ∧
+      ValidOn m s f.readAct acc events st a (st.applyAll (acts ++ [act])) b
+
 /-- Each walk takes its acts. A walk of a strand's row is one the row came to
 stand before, with the records `acc` (`RowPrefix`), and the complete values the
 row can read there are in the arrival's store (`KeepsComplete`). Otherwise the
@@ -104,6 +129,7 @@ site.
   (`Fixtures/RowActsInstances.lean`). This lets the walk use chapter 7's
   facts about guard reads in the live machine (`HeadersMatchTheirStatements`).
   The test takes place outside the row and has no row records.
+- `handleValue` includes the final handle read at the original row and on replay.
 - `handles`: the place of an atomic statement's handle, found again for a
   strand that waits at the statement, from an arrival with no record of a row
   (`InRow`). The edge into the block finds it before it binds the statement's
@@ -117,7 +143,7 @@ structure ExpressionsTake (R : Reader) (src : SourceProgram) (env : Env) (start 
     ∀ fn, (R.source src).fn? f.point.fn = some fn →
     ∀ tree rd fuel q w,
       (tree, rd, fuel, q, w) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point →
-    ∀ n ≤ fuel, ∀ p, p.prod = "place" → Walked fn q w p →
+    ∀ n ≤ fuel, ∀ p, p.prod = "place" → Walked fn q w p → RowOrigin R src f fn rd q w p →
     ∀ name acts at_, placeActs rd name n p = some (acts, at_) →
     ∀ later st a held acc, InRow R src m prior s f acc (acts ++ later) st a held →
     (∃ k s0, RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
@@ -129,6 +155,7 @@ structure ExpressionsTake (R : Reader) (src : SourceProgram) (env : Env) (start 
           at_.Reads (st.applyAll acts) a1 v place) at_.paths fin
   guards : GuardsTake R src env start m prior
   handles : HandlesTake R src env start m prior
+  handleValue : HandleValueTake R src env start m prior
   calls : CallsTake R src env start m prior
 
 /-! ## Where a parameter's referent is led to -/

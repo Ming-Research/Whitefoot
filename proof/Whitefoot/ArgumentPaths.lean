@@ -1,5 +1,6 @@
 import Whitefoot.ReadyArrivals
 import Whitefoot.Realize
+import Whitefoot.ViewsAgree
 
 /-!
 # What an activation keeps of the paths it was passed [EFF-5, REF-1]
@@ -397,6 +398,23 @@ def startFrame [Code C P] (c : C) : Frame P :=
   (((Machine.start c : Machine P).strands.head?).bind (·.frames.head?)).getD
     { point := Code.entry c, act := ([], 0), origin := [] }
 
+/-- The two resolutions of a cut before and after replacing occurrence
+names by entry names. Distinct capture symbols may denote the same value. -/
+def ProjectedCut (o : OverlapAt T) (v : Valuation) (p q : CodePath) : Prop :=
+  o.resolve p = o.resolve q ∨
+    ∃ root ts us, o.resolve p = some (.path ⟨root, ts⟩) ∧ o.resolve q = some (.path ⟨root, us⟩) ∧
+      SameShapes ts us ∧ SamePositions v v ts us
+
+/-- The reader owes the shape and position values of every renamed prefix,
+including those formed by substitution. No relation on symbols is inferred
+from the spelling of an entry. -/
+def ProjectionAgrees (prog : Prog T K) (r : Realization T P) : Prop :=
+  ∀ fn f b i, prog.fn? fn = some f → f.body = some b →
+    ∀ (m : Machine P) (fr : Frame P), r.site fr.point = some (fn, i) →
+    ∀ a ∈ nodeContributes prog b i, ∀ x, a.path.root = .refParam x →
+    ∀ n ≤ (anchorSteps a.path.steps).length,
+      ProjectedCut (r.states fn i) (r.val m fr) (a.path.upTo n) ((b.rowAccess i a).path.upTo n)
+
 /-- Owed by the reading of a program (#2170): what place resolution [REF-1] and
 the reading's names give of the paths chapter 9 compares, at the points of a
 function's body its entry reaches.
@@ -458,6 +476,7 @@ structure PathsResolveByStep [DecidableEq T] [TypeSys T] [ContractReads K] (prog
     (r.states gn k).openedNames.contains s = true
   selfTail : ∀ gn g gb k site facts, prog.fn? gn = some g → g.body = some gb → gb.node k = .tail site facts →
     facts.directSelf = true → site.callee = gn
+  projection : ProjectionAgrees prog r
 
 /-- `ch` names, for each reference argument of a call, the path of its set that
 the reference passed was formed from: what the parameter's referent is in the
