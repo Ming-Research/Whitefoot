@@ -1,4 +1,6 @@
-import Whitefoot.Value
+module
+
+public import Whitefoot.Value
 
 /-!
 # The scalars of a type (TYPE-1)
@@ -7,6 +9,9 @@ Which integers a width and a signedness hold. Value typing (`HasType`), the
 cells chapter 7 reads (`TypeCells.scalar`) and the laws of those cells read
 these definitions, so the three ask the same of a scalar.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

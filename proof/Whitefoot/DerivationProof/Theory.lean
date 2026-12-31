@@ -1,6 +1,8 @@
-import Whitefoot.DerivationProof.Affine
-import Whitefoot.DerivationProof.Solve
-import Whitefoot.DerivationStatements
+module
+
+public import Whitefoot.DerivationProof.Affine
+public import Whitefoot.DerivationProof.Solve
+public import Whitefoot.DerivationStatements
 
 /-!
 # The proofs of DER-1's theory step
@@ -39,6 +41,9 @@ excluded value it meets. `V` is a value of that kind, and where the two agree
 an excluded value of the smaller list is one of the larger, so each step keeps
 the smaller's bound at least `V` (`strict_transfer`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.Der.TheoryProof
 

@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.Forms.Taken
-import Whitefoot.DescribeProof.LedEntries
-import Whitefoot.DescribeProof.EntryWay
-import Whitefoot.DescribeProof.VersionsKept
-import Whitefoot.DescribeProof.FormalsApart
+module
+
+public import Whitefoot.DescribeProof.Forms.Taken
+public import Whitefoot.DescribeProof.LedEntries
+public import Whitefoot.DescribeProof.EntryWay
+public import Whitefoot.DescribeProof.VersionsKept
+public import Whitefoot.DescribeProof.FormalsApart
 
 /-!
 # Keeping entry operands between points (#2191)
@@ -12,6 +14,9 @@ Use the entry store and coverage there. Allow a different current store
 with the same placement and entry store, so that waiting and empty steps
 need no assumption about coverage of an earlier machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.LedAlike
 

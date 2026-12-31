@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.SerialLike
-import Whitefoot.ConcurrencyProof.HeldLive
-import Whitefoot.ConcurrencyProof.ReplayKeep
+module
+
+public import Whitefoot.ConcurrencyProof.SerialLike
+public import Whitefoot.ConcurrencyProof.HeldLive
+public import Whitefoot.ConcurrencyProof.ReplayKeep
 
 /-!
 # What the control of a row does to what two levels share
@@ -14,6 +16,9 @@ did the same deed (`deed_same`), whatever values the two controls carry. So the
 running member's control and its starter's do the same deed, since the two runs
 alone of the member agree after each step.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.SerialRowShared
 

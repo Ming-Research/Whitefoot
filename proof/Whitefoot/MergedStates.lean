@@ -1,4 +1,6 @@
-import Whitefoot.StateReading
+module
+
+public import Whitefoot.StateReading
 
 /-!
 # Two states of two members in one (PAR-1)
@@ -21,6 +23,9 @@ have given it two. So it keeps the launch's roots, names, formal observations
 and carried forms, and a member's own of those are left out. What reads the
 state names the values it asks about.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

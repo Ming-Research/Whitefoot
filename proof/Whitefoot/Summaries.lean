@@ -1,4 +1,6 @@
-import Whitefoot.PropertyTable
+module
+
+public import Whitefoot.PropertyTable
 
 /-!
 # Deciding the properties that follow owned parts
@@ -26,6 +28,9 @@ result decides the property.
 zero flags of its declaration's arguments cannot determine. Its decision
 visits the actual types under the finiteness condition of FN-6.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

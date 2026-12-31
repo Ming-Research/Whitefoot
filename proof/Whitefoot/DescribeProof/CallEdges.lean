@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.MovedRows
-import Whitefoot.DescribeProof.Forms.Evaluating
-import Whitefoot.DescribeProof.RangeSources
-import Whitefoot.DescribeProof.Forms.Points
-import Whitefoot.RowActsStatements.Common
+module
+
+public import Whitefoot.DescribeProof.MovedRows
+public import Whitefoot.DescribeProof.Forms.Evaluating
+public import Whitefoot.DescribeProof.RangeSources
+public import Whitefoot.DescribeProof.Forms.Points
+public import Whitefoot.RowActsStatements.Common
 
 /-!
 # The edges that carry a call (part L8, #1992)
@@ -14,6 +16,9 @@ only on the edges of the row that evaluates its arguments, a stage of a result
 list among them, or of the join of a start (`symEdges_sited`). What the call is
 given is the declaration's of the function or the instance it names (`Given`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CallEdges
 

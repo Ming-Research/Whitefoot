@@ -1,4 +1,6 @@
-import Whitefoot.RelReads
+module
+
+public import Whitefoot.RelReads
 
 /-!
 # Frames that agree on the names a term holds (part L7)
@@ -13,6 +15,9 @@ as it was (`readAt_bind`).
 Part L11's proofs read a carried invariant's part this way; the helpers are
 in namespace `Kernel.Frames`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace Frames

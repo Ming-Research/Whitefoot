@@ -1,11 +1,13 @@
-import Whitefoot.DescribeProof.EntryRows
-import Whitefoot.DescribeProof.EntryWay
-import Whitefoot.DescribeProof.OwnWriteTaken
-import Whitefoot.DescribeProof.ReferencesSelect.WalksKept
-import Whitefoot.DescribeProof.WritesFollow
-import Whitefoot.StateProof.PlacesSeen
-import Whitefoot.StateProof.WholeTyped
-import Whitefoot.WriteBackStatements
+module
+
+public import Whitefoot.DescribeProof.EntryRows
+public import Whitefoot.DescribeProof.EntryWay
+public import Whitefoot.DescribeProof.OwnWriteTaken
+public import Whitefoot.DescribeProof.ReferencesSelect.WalksKept
+public import Whitefoot.DescribeProof.WritesFollow
+public import Whitefoot.StateProof.PlacesSeen
+public import Whitefoot.StateProof.WholeTyped
+public import Whitefoot.WriteBackStatements
 
 /-!
 # What a state observes after a row's own write is typed (part L8, #2010)
@@ -19,6 +21,9 @@ what they did, since the write is apart from what they read (`write_apart`).
 
 `writesTakeActs` puts the parts of #2010 together.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof.OwnWriteTyped

@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.MemberLineage.Advance
-import Whitefoot.ConcurrencyProof.MemberLineage.Launch
-import Whitefoot.ConcurrencyProof.MemberLineage.Access
+module
+
+public import Whitefoot.ConcurrencyProof.MemberLineage.Advance
+public import Whitefoot.ConcurrencyProof.MemberLineage.Launch
+public import Whitefoot.ConcurrencyProof.MemberLineage.Access
 
 /-! # Ordinary steps and pending work
 
@@ -8,6 +10,9 @@ Object, host and input counters do not affect activation numbers or
 strand allocation. An ordinary step can therefore prove its new strand
 sound in the old machine, then transport it across the update.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.Lineage
 

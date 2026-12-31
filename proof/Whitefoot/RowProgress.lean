@@ -1,9 +1,14 @@
-import Whitefoot.RowTypeTables
-import Whitefoot.TypingProof
-import Whitefoot.WalkPrefix
-import Whitefoot.ConcurrencyProof.OperandRows
+module
+
+public import Whitefoot.RowTypeTables
+public import Whitefoot.TypingProof
+public import Whitefoot.WalkPrefix
+public import Whitefoot.ConcurrencyProof.OperandRows
 
 /-! # Following a walk through the operands of a row -/
+
+@[expose] public section
+
 
 namespace Kernel.RowProgress
 

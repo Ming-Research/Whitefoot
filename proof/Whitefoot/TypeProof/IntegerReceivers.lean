@@ -1,8 +1,10 @@
-import Whitefoot.TypeProof.FullTypes
-import Whitefoot.TypeProof.InputDeclReports
-import Whitefoot.TypeProof.ModuleInputCompose
-import Whitefoot.TypeProof.SelectedItems
-import Whitefoot.TypeProof.SelectedNames
+module
+
+public import Whitefoot.TypeProof.FullTypes
+public import Whitefoot.TypeProof.InputDeclReports
+public import Whitefoot.TypeProof.ModuleInputCompose
+public import Whitefoot.TypeProof.SelectedItems
+public import Whitefoot.TypeProof.SelectedNames
 
 /-! # The type of a const parameter
 
@@ -10,6 +12,9 @@ CONST-1 rejects a const parameter declared with a type other than an integer
 type. A const argument is written for a const parameter of a declaration of
 the unit, for a capacity or for a const parameter of a prelude function, so
 in an accepted program each is read at an integer type. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.IntegerReceivers
 
@@ -146,7 +151,7 @@ theorem param (passed : ModulesPass pr l3 sel p u) (h : Listed pr l3 p sc)
       exact written passed h hg kind
     · split at h' <;> (obtain rfl := List.mem_singleton.mp h'; cases e)
 
-private def preludeIntegers (n : String) (sig : Modules.Sig) : Bool :=
+def preludeIntegers (n : String) (sig : Modules.Sig) : Bool :=
   (expandParams (preludeScope n sig) sig.generics).all fun
     | .c _ ty => ty.intRange?.isSome
     | _ => true

@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.Forms.MatchRows
-import Whitefoot.DescribeProof.Forms.RowRead
-import Whitefoot.DescribeProof.Forms.Formals
-import Whitefoot.DescribeProof.Forms.Params
-import Whitefoot.DescribeProof.Forms.Scopes
+module
+
+public import Whitefoot.DescribeProof.Forms.MatchRows
+public import Whitefoot.DescribeProof.Forms.RowRead
+public import Whitefoot.DescribeProof.Forms.Formals
+public import Whitefoot.DescribeProof.Forms.Params
+public import Whitefoot.DescribeProof.Forms.Scopes
 
 /-!
 # The scrutinee of a match at either of its rows (part L8, #2122)
@@ -11,6 +13,9 @@ A match evaluates its scrutinee by its own row, or by the second row over a valu
 the first one held. `RowRead.scrutinee` gives the scrutinee at such a row, with the
 one the source wrote for it, and `reads_own` what a row's names are.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

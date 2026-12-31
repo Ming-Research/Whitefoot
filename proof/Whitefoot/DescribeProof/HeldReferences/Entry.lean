@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.HeldReferences.Edges
-import Whitefoot.DescribeProof.EntryArrivals
-import Whitefoot.StateProof.Entry
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.Edges
+public import Whitefoot.DescribeProof.EntryArrivals
+public import Whitefoot.StateProof.Entry
 
 /-!
 # The places an activation begins with
@@ -10,6 +12,9 @@ lead to by keeping only the ones the entry reads. On those places the steps betw
 places use only tags that the activation can see. A parameter may also point
 at a measure, which lies above no place the steps lead to.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

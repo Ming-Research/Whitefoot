@@ -1,5 +1,7 @@
-import Whitefoot.CallProof.RowCovered
-import Whitefoot.OwnProofs.CallMoves
+module
+
+public import Whitefoot.CallProof.RowCovered
+public import Whitefoot.OwnProofs.CallMoves
 
 /-!
 # What no write of a call has covered is as it was when the callee began [EFF-2]
@@ -9,6 +11,9 @@ the entire content at a disjoint place, including references, and the head of
 an aggregate even when its parts change. The last row is separate because the
 control that follows it writes the destinations of the results.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace CallProof

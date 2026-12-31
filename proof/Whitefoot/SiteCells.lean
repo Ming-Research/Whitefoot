@@ -1,6 +1,8 @@
-import Whitefoot.OpTable
-import Whitefoot.Permission
-import Whitefoot.SiteStates
+module
+
+public import Whitefoot.OpTable
+public import Whitefoot.Permission
+public import Whitefoot.SiteStates
 
 /-!
 # The writes that accumulate a binding (PAR-4)
@@ -20,6 +22,9 @@ An accumulation of a part of a binding, and one through a reference variable, ar
 not read, so members that make them are refused (#2150,
 `research/investigations/spec-redesign/LEAN-L12/2115.md`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

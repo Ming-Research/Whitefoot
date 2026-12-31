@@ -1,5 +1,7 @@
-import Whitefoot.TypeProof.InputGroups
-import Whitefoot.TypeProof.ArgumentResolution
+module
+
+public import Whitefoot.TypeProof.InputGroups
+public import Whitefoot.TypeProof.ArgumentResolution
 
 /-! # What an argument expansion's elements satisfy (#1560, #1660)
 
@@ -16,6 +18,9 @@ The induction over the expansion functions is stated once, for a predicate
 of the elements an expansion makes (`Carried`). Known types are one instance
 (`known_carried`), and references to functions of retained records another
 (`fns_carried` in `InputArgumentRefine`). -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ModuleInput
 

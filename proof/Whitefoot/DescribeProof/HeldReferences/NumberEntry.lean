@@ -1,7 +1,12 @@
-import Whitefoot.DescribeProof.HeldReferences.NumberWrites
-import Whitefoot.DescribeProof.WaysKept.Enters
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.NumberWrites
+public import Whitefoot.DescribeProof.WaysKept.Enters
 
 /-! # The table of an incoming selection is outside the writable places -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HeldReferences
 

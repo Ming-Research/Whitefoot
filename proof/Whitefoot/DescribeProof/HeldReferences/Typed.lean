@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.HeldReferences.Continuation
-import Whitefoot.DescribeProof.OwnWriteTyped
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.Continuation
+public import Whitefoot.DescribeProof.OwnWriteTyped
 
 /-!
 # Values reached by a held reference
@@ -8,6 +10,9 @@ A write below a live reference changes the enclosing value. Alignment
 identifies the type of the replaced part even when the write and the
 reference use different parameters.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HeldReferences
 

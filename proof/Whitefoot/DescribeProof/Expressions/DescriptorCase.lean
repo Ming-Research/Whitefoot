@@ -1,7 +1,12 @@
-import Whitefoot.DescribeProof.Expressions.DescriptorReplay
-import Whitefoot.DescribeProof.Expressions.ActsRead
+module
+
+public import Whitefoot.DescribeProof.Expressions.DescriptorReplay
+public import Whitefoot.DescribeProof.Expressions.ActsRead
 
 /-! # A descriptor cut at a field with a literal index or no index -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

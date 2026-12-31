@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Expressions.RunParts
+module
+
+public import Whitefoot.DescribeProof.Expressions.RunParts
 
 /-!
 # The walks of places and of runs, joined (part L8, #2200)
@@ -10,6 +12,9 @@ range step forms (`place_taken`); a run is taken of a place or of a reference
 elements or at a run's endpoints, and that the acts name the run the row makes, are the
 parameters `PlaceNeeds` and `RunNeeds`, each asked at the cut the walk comes to.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

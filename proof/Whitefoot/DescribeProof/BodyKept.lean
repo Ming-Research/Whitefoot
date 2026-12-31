@@ -1,5 +1,7 @@
-import Whitefoot.EntryReturnStatements
-import Whitefoot.DescribeProof.VersionsKept
+module
+
+public import Whitefoot.EntryReturnStatements
+public import Whitefoot.DescribeProof.VersionsKept
 
 /-!
 # What `BodyKept.kept` gives of the caller's store
@@ -11,6 +13,9 @@ where a clause of the return reads through a reference whose places are apart
 from those destinations (`kept_reads`), and the caller's arrival holds what the
 machine's store does at every root of its state (`kept_holds`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

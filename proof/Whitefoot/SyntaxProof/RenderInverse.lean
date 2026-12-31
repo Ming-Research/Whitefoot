@@ -1,6 +1,8 @@
-import Whitefoot.SyntaxProof.RenderInverseLex
-import Whitefoot.SyntaxProof.RenderInverseLayout
-import Whitefoot.SyntaxProof.RenderInverseChunks
+module
+
+public import Whitefoot.SyntaxProof.RenderInverseLex
+public import Whitefoot.SyntaxProof.RenderInverseLayout
+public import Whitefoot.SyntaxProof.RenderInverseChunks
 
 /-!
 # The proof that rendering and judgment are inverse
@@ -22,6 +24,9 @@ byte sequence (`RenderInverseTree.lean`).
 `research/investigations/spec-redesign/LEAN-L2.md`, "The pieces of the
 proofs", names every piece's statements and premises.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

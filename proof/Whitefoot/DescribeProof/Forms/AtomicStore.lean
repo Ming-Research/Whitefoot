@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Forms.AtomicNodes
-import Whitefoot.DescribeProof.OwnWriteTyped
+module
+
+public import Whitefoot.DescribeProof.Forms.AtomicNodes
+public import Whitefoot.DescribeProof.OwnWriteTyped
 
 /-!
 # The store observed at atomic entry (part L8, #2123)
@@ -8,6 +10,9 @@ The state root gets a place. Every older root keeps its place and type.
 In particular the parameters used to select the observed parts of a
 referent keep their entry values.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

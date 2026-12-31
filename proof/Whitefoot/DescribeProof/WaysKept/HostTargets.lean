@@ -1,10 +1,12 @@
-import Whitefoot.DescribeProof.EntryRows
-import Whitefoot.ConcurrencyProof.SerialApart
-import Whitefoot.DescribeProof.WaysKept.HostPresence
-import Whitefoot.DescribeProof.WaysKept.Occupancy
-import Whitefoot.OwnProofs.HostSites
-import Whitefoot.SourceSitesFormed
-import Whitefoot.StateProof.Entry
+module
+
+public import Whitefoot.DescribeProof.EntryRows
+public import Whitefoot.ConcurrencyProof.SerialApart
+public import Whitefoot.DescribeProof.WaysKept.HostPresence
+public import Whitefoot.DescribeProof.WaysKept.Occupancy
+public import Whitefoot.OwnProofs.HostSites
+public import Whitefoot.SourceSitesFormed
+public import Whitefoot.StateProof.Entry
 
 /-!
 # Host write targets and the caller's store [HOST-2, OP-12]
@@ -13,6 +15,9 @@ The host lists every place of each written parameter, including all
 the elements of a range. Only the places listed need to be compared
 with the machine, even when the result destination is empty.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.WaysKept
 

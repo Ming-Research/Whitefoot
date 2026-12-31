@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.SiteLaunch
-import Whitefoot.DescribeProof.StartedCalls
-import Whitefoot.ContextParts
+module
+
+public import Whitefoot.DescribeProof.SiteLaunch
+public import Whitefoot.DescribeProof.StartedCalls
+public import Whitefoot.ContextParts
 
 /-!
 # The step that begins a site's members keeps its activation's arrival (part L8, #2024)
@@ -11,6 +13,9 @@ record keeps the entry store, the edges the joins took and the states it
 opened (`arrival_record`), and the store is as it was at every root the state
 is placed at. A member's row takes no hidden slot, and the step starts no call.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof
