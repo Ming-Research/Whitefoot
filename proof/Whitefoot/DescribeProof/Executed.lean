@@ -2,7 +2,7 @@ module
 
 public import Whitefoot.ConcurrencyProof.PlainPoints
 public import Whitefoot.DescribeProof.CallerRecords
-public import Whitefoot.DescribeStatements
+public import Whitefoot.DescribeStatements.Premises
 public import Whitefoot.OwnProofs.CountedRuns
 public import Whitefoot.SafetyProof.Contexts
 

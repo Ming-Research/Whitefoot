@@ -305,6 +305,15 @@ if [ -n "$part_targets" ]; then
 elif [ "${WHITEFOOT_PROOF_BUILD_ONLY:-}" = true ]; then
     stages=("$build_label lake build --wfail")
 fi
+# What the build prints, less what Lake says again of modules it did not build:
+# `ℹ [n/m] Replayed M` and the `info:` messages after it, with their indented
+# lines, such as what each `#print axioms` says. They were a sixth of what agents
+# were sent of test results. Any other line is printed, and the log keeps all.
+without_replayed() {
+    awk '/^ℹ \[[0-9]+\/[0-9]+\] Replayed / { again = 1; next }
+        again && /^(info: |[ \t])/ { next }
+        { again = 0; print; fflush() }'
+}
 failed=0
 # The stages the kernel stopped a process of for memory, and those run with
 # `--no-build`.
@@ -371,7 +380,9 @@ for stage in "${stages[@]}"; do
         fi
     fi
     if [ "$status" -eq 0 ]; then
-        (cd proof && ${enter[@]+"${enter[@]}"} ${limit_option[@]+"${limit_option[@]}"} ${cap_option[@]+"${cap_option[@]}"} ${estimate_option[@]+"${estimate_option[@]}"} perl ../.github/run-check.pl "$label" "${words[1]}" ${no_build:+"$no_build"} "${words[@]:2}") 2>&1 | tee "$logs/$label.log" || status=$?
+        shown=cat
+        [ "$label" != "$build_label" ] || shown=without_replayed
+        (cd proof && ${enter[@]+"${enter[@]}"} ${limit_option[@]+"${limit_option[@]}"} ${cap_option[@]+"${cap_option[@]}"} ${estimate_option[@]+"${estimate_option[@]}"} perl ../.github/run-check.pl "$label" "${words[1]}" ${no_build:+"$no_build"} "${words[@]:2}") 2>&1 | tee "$logs/$label.log" | "$shown" || status=$?
         # Lake exits 1 when it has tried every target and some failed. The status
         # run-check.pl prints for it says Lake ran: a stage that could not enter
         # its memory limit also ends with 1.

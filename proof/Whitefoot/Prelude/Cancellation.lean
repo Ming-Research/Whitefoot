@@ -60,10 +60,11 @@ def cancellationTypeLines : List String := [
 -- spec PRE-2 32284f4b9f5a312c
 -- spec PRE-2 cb8edeaa93705012
 -- spec PRE-2 aae08cd32212bb40
--- spec PRE-2 5398e02c5c8325e3
+-- spec PRE-2 99681beef65378e7
 /-- The eight functions with their bodies. They hold what the appendix says
-of a cancellation state beside them: `cancel_fire` alone writes `fired`, no
-function returns a `CancelState`, and none calls a host function. -/
+of a live object: only `cancel_fire` writes its flag. A last close can
+transfer the state for reuse. Observing true implies an earlier firing
+only when the object started false, as `cancel_source` initializes it. -/
 def cancellationLines : List String := [
   "fn cancel_state(watch: &CancelWatch) -> result: SharedRead<CancelState> reads(watch) {",
   "  return shared_read_share::<CancelState>(shared: &watch^.state);",

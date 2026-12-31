@@ -1241,6 +1241,67 @@ def writtenParts (sc : NameScope) (nt root : Nat) (typed : Bool) (item : ConstRo
       let inner := (List.range (t.length - 1)).flatMap fun k => (((typeAt t (k + 1)).map fun x => refs x.1).getD [])
       ((refs ty).filter fun x => x == ty.toTyRef nt || !inner.contains x).map (·, (sc.d.sitesAt root j site).argument)
 
+/-- The result that a route without a binder names: the one whose type has the
+variant. There is none where no type or more than one has it, which [REL-5]
+refuses. -/
+def routedResult (inv : Inventory) (variant : String) (results : List MT) : Option MT :=
+  let has : MT → Bool
+    | .owned t => (enumOf inv t).any fun e => e.2.variants.any fun (x : Variant) => x.name == variant
+    | _ => false
+  match results.filter has with
+  | [t] => some t
+  | _ => none
+
+/-- The binding is the one at the clause, including at a block's end.
+Only constants still need a lookup outside the captured scope. -/
+def selectionRoot (cx : TCtx) (a : Modules.SelectionW) : Option MT :=
+  let sc := cx.sc
+  match a.base with
+  | .parameter p => some (paramMT sc p)
+  | .routed results v => routedResult cx.inv v (results.map (paramMT sc))
+  | .localAt i scope => (cx.locals.lookup (a.name, some i, .block scope)).map (·.mt)
+  | .invariantSelf =>
+    some (.owned (.named (.ofRef sc.p.stdRoot (.decl sc.m sc.d.name))
+      ((List.range (typeBinders sc.d.header.generics).length).map .param)
+      ((List.range (constBinders sc.d.header.generics).length).map .param)
+      ((List.range (fnBinders sc).length).map .param)))
+  | .constant =>
+    match lookup sc (placeBaseUse { base := a.name, site := a.site } none) with
+    | .ok f => (foundTy cx f).map (·.mt)
+    | .error _ => none
+
+/-- What a name that is no field selects where a field can follow it: a part
+of a window [WIN-2], the pages of a run or every segment's elements [REF-4].
+A page is a run, so a subscript of the pages gives one. A measure has no
+fields. -/
+def selectionPart (inv : Inventory) (t : Ty) (x : String) : Option Ty :=
+  if windowParts.contains x && isWindow inv t then
+    if x == "next" || x == "last" then elementType inv t else (elementType inv t).map (.run false)
+  else if x == "pages" && hasPages inv t then (elementType inv t).map fun e => .run true (.run false e)
+  else if x == "all" && hasSegments inv t then (elementType inv t).map (.run false)
+  else none
+
+/-- Preserve every resolved prefix. A failed lookup gives no evidence
+that a field is private. -/
+def selectionFields (inv : Inventory) (std : Modules.DirId) (role : Modules.Role) :
+    Option MT → List Modules.SelectionStep → List Modules.Use
+  | some (.ref k), .deref :: rest =>
+    selectionFields inv std role ((MT.ref k).referent?.map .owned) rest
+  | some (.owned t), .index :: rest =>
+    selectionFields inv std role (some (.owned (subscriptType inv false false t))) rest
+  | some (.owned t), .range :: rest =>
+    selectionFields inv std role ((rangeReference inv t).map .owned) rest
+  | some (.owned t), .field v x site :: rest =>
+    match fieldOf inv t x v with
+    | some (ft, _, owner) =>
+      { kind := .field (owner.toRef std) v x, role, site } ::
+        selectionFields inv std role (some (fieldMode inv t x v ft)) rest
+    | none => if v.isSome then [] else selectionFields inv std role ((selectionPart inv t x).map .owned) rest
+  | _, _ => []
+
+def selectionUses (cx : TCtx) (paths : List Modules.SelectionW) : List Modules.Use :=
+  Modules.dedup (paths.flatMap fun a => selectionFields cx.inv cx.sc.p.stdRoot a.role (selectionRoot cx a) a.steps)
+
 -- spec TYPE-5 60482e857a13aa07
 /-- The view fields typing gives a declaration in this module, and the uses
 whose owner typing gives: every type it writes, each type argument
@@ -1261,8 +1322,9 @@ def typedDecl (pr : Modules.Params) (l3 : L3Params) (inv : Inventory) (p : Progr
     let typing := typeDeclState sc inv
     let calls := d.writtenCalls.filterMap fun (i, c) =>
       (calleeView sc nt i c).map fun ce => ({ callee := ce, site := c.site } : CallView)
-    { calls, types := Modules.dedup ((valueTypes typing.2).map (·.toTyRef nt)), written, uses := typing.1.uses }
-  else { written }
+    { calls, types := Modules.dedup ((valueTypes typing.2).map (·.toTyRef nt)), written,
+      uses := typing.1.uses ++ selectionUses typing.2 d.selections }
+  else { written, uses := selectionUses (TCtx.of sc inv) d.selections }
 
 def Modules.Program.readers (p : Program) (f : FileId) : List ModId :=
   p.unitModules.filter fun m => (p.recordsOf m).contains f

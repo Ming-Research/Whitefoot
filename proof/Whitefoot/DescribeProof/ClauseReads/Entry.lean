@@ -6,7 +6,7 @@ public import Whitefoot.DescribeProof.ClauseReads.Uses
 public import Whitefoot.StateProof.Entry
 public import Whitefoot.OwnProofs.ConstantsKept
 public import Whitefoot.ReadyArrivalsProof
-public import Whitefoot.DescribeStatements
+public import Whitefoot.DescribeStatements.Common
 
 /-!
 # What an entry's clauses read is there (part L8)

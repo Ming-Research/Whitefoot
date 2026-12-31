@@ -151,7 +151,7 @@ def readGenerics (w : Where) (list : Option Tree) : Got (List Generic) :=
 /-- The names a declaration's header writes that are not its own generic
 parameters, each with the field whose type it is in. A bound is no name of a
 declaration [FN-3] and stands in none. -/
-def clientNames (own : Binders) (field : Option String) (names : List Use) : List (Use × Option String) :=
+def clientNames (own : Binders) (field : Option (Option String × String)) (names : List Use) : List (Use × Option (Option String × String)) :=
   names.filterMap fun u =>
     match u.kind with
     | .path dom q =>

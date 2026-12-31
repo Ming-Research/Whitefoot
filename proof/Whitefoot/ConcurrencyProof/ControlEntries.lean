@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.SourceRowsProof
+public import Whitefoot.SourceRowsProof.Operands
 
 /-!
 # The entries and the join site of a row

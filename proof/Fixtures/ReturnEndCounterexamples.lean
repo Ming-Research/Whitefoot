@@ -1,4 +1,4 @@
-import Whitefoot.DescribeStatements
+import Whitefoot.DescribeStatements.Common
 
 /-!
 # What the slots of a frame do not say of a started call

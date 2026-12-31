@@ -3727,8 +3727,10 @@ place of its own (#1918). Each literal in an offset is one of the
 declaration's written types (`StmtW.literalAtoms`), judged as a literal
 anywhere else. Typing does not refuse a `move` of a copied value in an offset:
 [OWN-16] is judged on the ownership view, so the reader of bodies
-(`ReadBodies/Exprs.lean`) makes that `move` an event there. `CallW` has no spawn marker and `StmtKind`
-has no atomic statement; #2172 adds both.
+(`ReadBodies/Exprs.lean`) makes that `move` an event there. `CallW.spawnSite` records a start. `StmtKind.atomicS` introduces
+the state references in the inner scope, including its optional guard
+[SHARE-2]. #2172 also records field selections in clauses and effect rows
+for the reading module's MOD-5 and MOD-14 checks.
 
 Three checks compare the readers with something written apart from them.
 `proof/Fixtures/ReadForms.lean` gives each grammar form with the view expected
@@ -8505,9 +8507,10 @@ at each correction of the table and pass at each agreement.
 `r + 1_u8` and an integer match on `r` or `&a`, and reported `a = &a` at the
 target. `referenceFault` now judges every such position: a reference binding
 whose referent the position admits is TYPE-7's condition 1, and a borrow or
-another referent is TYPE-5's condition 4, at the expression. A branch's
-condition, a forwarded operand and a returned expression leave the second
-case to OP-5, ERR-3 and FN-1.
+another referent is TYPE-5's condition 4, at the expression. A forwarded
+operand and a returned expression leave the second case to ERR-3 and FN-1.
+At a branch's condition and an `atomic` statement's guard [SHARE-2],
+`conditionFault` gives every mismatch but TYPE-7's to OP-5.
 
 **Matching through a reference** (found in P3). For `let r = &e;` the model
 bound a payload as a value under `match r^`, gave it no type under `match &e`
