@@ -61,13 +61,20 @@ theorem all_map {α : Type} {f : α → SAccess Ty} {l : List α} (each : ∀ x,
     obtain ⟨x, _, is⟩ := List.mem_map.1 mem
     exact is ▸ each x
 
+/-- Whichever place supplies a read of a resolution, the read is one of these. -/
 theorem all_resolve {p : RPlace Ty} : AllKnown (resolveAccesses kw c st p) := by
   intro sa mem
-  rcases EventCut.resolve_kinds mem with ⟨x, locs, _⟩ | ⟨_, _, _, is, _⟩ | ⟨byte, _⟩
-  · exact .inr (.inr (.inl ⟨x, locs⟩))
-  · rw [is]
+  obtain ⟨r, _, at_ | ⟨_, value⟩⟩ := supplied mem
+  · cases at_ with
+    | step basic =>
+      rcases EventCut.resolve_kinds basic with ⟨x, locs, _⟩ | ⟨_, _, _, is, _⟩ | ⟨byte, _⟩
+      · exact .inr (.inr (.inl ⟨x, locs⟩))
+      · rw [is]
+        exact known_placed
+      · exact .inr (.inr (.inr (.inl byte)))
+    | byte i n _ is => exact .inr (.inr (.inr (.inl ⟨none, i, n, by rw [is]⟩)))
+  · rw [valueRead_mem value]
     exact known_placed
-  · exact .inr (.inr (.inr (.inl byte)))
 
 theorem all_value {p : RPlace Ty} : AllKnown (valueRead kw c st p) := by
   intro sa mem
