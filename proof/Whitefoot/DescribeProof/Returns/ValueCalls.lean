@@ -47,7 +47,7 @@ theorem value_call_refs (h : DescribePremises w permits src env start received)
     covered so ready arrival row noJoin ⟨q, before, info, after, at_.into⟩
   have atRow := rows covered formed typed others R w permits src env start received h free made earlier past
   obtain ⟨_, _, _, given⟩ := atRow.calls.calls (so.before _ row.before) s g strand row.ready
-    row.running q before info after st inputs at_.into at_.state at_.traced store events c row.row evaluates
+    row.running q before info after st inputs at_.into at_.state at_.walked store events c row.row evaluates
   obtain ⟨_, _, _, _, _, _, _, each⟩ :=
     InPlaceCalls.given_in_place noCall noStart noHost noEnd given
   obtain ⟨formedIn, transfer⟩ := CallWriteApart.call_formed h.accepts h.reads at_.into at_.state
