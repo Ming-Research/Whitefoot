@@ -246,9 +246,12 @@ theorem taken_left (I : Inside d pre post (.update p f args ws)) (take : targetC
         intro y hy
         obtain rfl := Option.some.inj (ref.holder.symm.trans hy)
         exact U.valid k (.inr ref)
+      have typed : KeyTyped d.context k := by
+        obtain ⟨i, step, var, _⟩ := ref
+        exact U.named.keyed i (written_sub step) k var
       have off := E.off (U.key_placed ref (locs ▸ hm)) (I.under mem m hm) conc
       exact E.byte_beside holds off (E.prefix_beside reach hT validp (.inl ⟨k, rfl⟩) validk
-        (key_outlives I.judged take (by rw [hx]; simp) hq hu ref) fresh within fun cover => off (ov_covers_iff.mp cover).1)
+        (key_outlives I.judged take (by rw [hx]; simp) hq hu ref typed) fresh within fun cover => off (ov_covers_iff.mp cover).1)
     have off := E.off (U.operands.reads_placed I.good U.dead U.ready U.no_state U.named.direct
       (fun z hz => (U.captured z hz).2.1) res byte hm) (I.under mem m hm) conc
     rcases resolve_reads res byte with ⟨z, locs, _, why⟩ | ⟨n, w, s, rfl, index, slot, through⟩

@@ -55,11 +55,14 @@ theorem valid_map (f : Holder Ty → Holder Ty) (hn : ∀ h, (f h).name = h.name
 
 variable [DecidableEq Ty] {c : Ctx Ty} {p : RPlace Ty}
 
-theorem Restricts.invalidate (h : Restricts a s) (c : Ctx Ty) (e : InvEv (Loc Ty) String) (why : String) :
-    Restricts a (s.invalidate c e why) := by
+omit [DecidableEq Ty] in
+/-- Ending some of the references keeps their names and makes none valid. -/
+theorem Restricts.ended (h : Restricts a s) (hit : Holder Ty → Bool) (why : String) :
+    Restricts a { s with holders := s.holders.map fun g =>
+      if g.invalid.isNone && hit g then { g with invalid := some why } else g } := by
   apply h.trans
   let f := fun g : Holder Ty =>
-    if g.invalid.isNone && g.endedBy c e then { g with invalid := some why }
+    if g.invalid.isNone && hit g then { g with invalid := some why }
     else g
   have hn : ∀ g, (f g).name = g.name := by intro g; unfold f; split <;> rfl
   refine ⟨?_, valid_map f hn ?_ s.holders, fun _ h => h⟩
@@ -68,6 +71,12 @@ theorem Restricts.invalidate (h : Restricts a s) (c : Ctx Ty) (e : InvEv (Loc Ty
   · intro g
     unfold f
     split <;> simp
+
+theorem Restricts.invalidate (h : Restricts a s) (c : Ctx Ty) (e : InvEv (Loc Ty) String) (why : String) :
+    Restricts a (s.invalidate c e why) := h.ended (·.endedBy c e) why
+
+theorem Restricts.takeTarget (h : Restricts a s) (c : Ctx Ty) (l : Loc Ty) (why : String) :
+    Restricts a (s.takeTarget c l why) := h.ended (·.endedByTake c l) why
 
 theorem consumes (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) :
     Restricts a (consumeEffect c a p) := by

@@ -1055,11 +1055,22 @@ theorem target_apart (J : EventJudged c a (.update p f args ws)) (take : targetC
   refine Bool.eq_false_iff.mpr fun yes => ?_
   simp [yes] at here
 
+/-- The bytes a key is read from are no run of elements an update consumes. -/
+theorem key_no_run {k : String} (typed : KeyTyped c k) : namesRun c k = false := by
+  obtain ⟨t, decl, elem⟩ := typed
+  simp only [namesRun, decl]
+  cases e : c.tc.rangeElem? t with
+  | none => simp
+  | some u =>
+    rw [e] at elem
+    have primitive : c.tc.primitive u = true := elem
+    simp [primitive]
+
 /-- A reference a key of an argument is read through is valid before the update,
 and a consumed target is not at or above one of its locations. -/
 theorem key_outlives (J : EventJudged c a (.update p f args ws)) (take : targetConsumed c p = true)
     {x : Arg Ty} (hx : x ∈ args) {q : RPlace Ty} (hq : FirstEvent.argPlace x = some q) {k : String}
-    {u : RPlace Ty} (hu : u ∈ q :: q.innerPlaces c.body) (ref : KeyRef c u k) : ∀ l ∈ resolve a p, ∀ r ∈ resolve a (keyPlace k),
+    {u : RPlace Ty} (hu : u ∈ q :: q.innerPlaces c.body) (ref : KeyRef c u k) (typed : KeyTyped c k) : ∀ l ∈ resolve a p, ∀ r ∈ resolve a (keyPlace k),
       mayPrefixOrSelf c.tc c.proves l r = false := by
   have later := (later_clean take J.later).1
   obtain ⟨g, found, valid⟩ := args_keys later x hx q hq u hu k ref
@@ -1067,7 +1078,11 @@ theorem key_outlives (J : EventJudged c a (.update p f args ws)) (take : targetC
   intro l hl r hr
   simp only [keyPlace, resolve, before] at hr
   obtain ⟨t, ht, rfl⟩ := List.mem_map.mp hr
-  have kept := apart l hl t ht
+  have name : g.name = k := by simpa using List.find?_some before
+  have kept := ((RowEditAccess.outlives_take (apart l hl)).1 t ht).resolve_right fun run => by
+    have no := run.1
+    rw [name, key_no_run typed] at no
+    cases no
   have same : t.extend [] = t := by cases t <;> simp [Loc.extend, RPlace.extend]
   rw [← same] at kept
   exact kept

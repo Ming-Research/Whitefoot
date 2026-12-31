@@ -1028,13 +1028,6 @@ def RPlace.formsRange (p : RPlace Ty) : Bool :=
   | some (.range ..) | some (.page ..) | some (.segment ..) | some (.segAll _) => true
   | _ => false
 
-/-- The element type for a reference holding selected elements [TYPE-7,
-TYPE-12]. Entries admits offsets within the captured selection. A map
-reference names the entire map, even when it has no present keys. -/
-def TypeCells.rangeElem? (tc : TypeCells Ty) (t : Ty) : Option Ty :=
-  if (tc.window t = true ∨ 0 < tc.pageSize t ∨ tc.segmented t = true) ∨ tc.keyed t = true
-  then none else tc.elem t
-
 /-- A reference formation or argument agrees with its declaration [TYPE-8].
 A page, segment or slice retains the base type in `stepTy`, so even equal
 types must pass the range check when the place forms a range [REF-4]. -/

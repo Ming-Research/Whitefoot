@@ -1606,6 +1606,40 @@ OWN-16]. -/
 def targetConsumed (c : Ctx Ty) (p : RPlace Ty) : Bool :=
   !((c.body.placeTy c.tc p).map c.tc.copy).getD false
 
+/-- The element type for a reference holding selected elements [TYPE-7,
+TYPE-12]. Entries admits offsets within the captured selection. A map
+reference names the entire map, even when it has no present keys. -/
+def TypeCells.rangeElem? (tc : TypeCells Ty) (t : Ty) : Option Ty :=
+  if (tc.window t = true ∨ 0 < tc.pageSize t ∨ tc.segmented t = true) ∨ tc.keyed t = true
+  then none else tc.elem t
+
+/-- Whether a reference variable names a run of elements that an update can
+consume. A primitive element has copy, so no update consumes one, and the
+bytes of a map's key [OP-4] are never such a run. -/
+def namesRun (c : Ctx Ty) (x : String) : Bool :=
+  match c.body.decl? x with
+  | some (t, .ref) => c.tc.run t && (c.tc.rangeElem? t).any fun u => !c.tc.primitive u
+  | _ => false
+
+/-- Whether the take of an update's target at `l` ends the reference `h` for
+the later arguments: `l` may be its path or a prefix of it, or select its key
+set [REF-2, OP-12]. One element is neither the run a reference names nor a
+prefix of it, though it lies at the run's own level (`levelsOf`), so a run is
+ended by a possible proper prefix alone. What an argument reads through the
+run is then compared with the target itself (`updateSourcesLive`,
+`argumentsApart`). -/
+def Holder.endedByTake (h : Holder Ty) (c : Ctx Ty) (l : Loc Ty) : Bool :=
+  (h.targets.any fun t => mayPrefixOrSelf c.tc c.proves l t &&
+    (!namesRun c h.name || mayProperPrefix c.tc c.proves l t)) ||
+  h.dependencies.any fun d => mayPrefixOrSelf c.tc c.proves l d.selector
+
+/-- The state in which an update's later arguments are evaluated, for one
+location its target may be. -/
+def AState.takeTarget (c : Ctx Ty) (st : AState Ty) (l : Loc Ty) (why : String) : AState Ty :=
+  { st with holders := st.holders.map fun h =>
+      if h.invalid.isNone && h.endedByTake c l then { h with invalid := some why }
+      else h }
+
 /-- The captured values a step takes as offsets or endpoints: all but the
 map key and key-set selectors [OP-4]. -/
 def StepR.offsets : StepR Ty → List Sym
@@ -1638,7 +1672,30 @@ the reference itself. The ordinary operand check still judges its holder. -/
 def updateSources (c : Ctx Ty) (q : RPlace Ty) : List (RPlace Ty) :=
   (q.innerPlaces c.body).filter fun u => !isCapturedLength c.tc c.body u
 
-/-- A definite prefix leaves no value at the source [OWN-17]. For
+/-- Whether two captures hold one value in every run: they are one capture, or
+each is proved at most the other, as for two occurrences of one literal. -/
+def sameCapture (c : Ctx Ty) (i j : Sym) : Bool :=
+  i == j || (c.proves (.le i j) && c.proves (.le j i))
+
+/-- Whether two steps from one place select the same places in every run. -/
+def sameSelection (c : Ctx Ty) : StepR Ty → StepR Ty → Bool
+  | .index t i, .index u j | .segment t i, .segment u j | .page t i, .page u j => t == u && sameCapture c i j
+  | .range t lo hi, .range u lo' hi' => t == u && sameCapture c lo lo' && sameCapture c hi hi'
+  | a, b => a == b
+
+def startsWith (c : Ctx Ty) : List (StepR Ty) → List (StepR Ty) → Bool
+  | [], _ => true
+  | _ :: _, [] => false
+  | a :: as, b :: bs => sameSelection c a b && startsWith c as bs
+
+/-- Whether a source is certainly at or below a target: they have one root,
+or one captured target, and the target's steps start the source's. -/
+def definitelyWithin (c : Ctx Ty) : Loc Ty → Loc Ty → Bool
+  | .path a, .path b => a.root == b.root && startsWith c a.steps b.steps
+  | .cover a i s _, .cover b j t _ => a == b && i == j && startsWith c s t
+  | _, _ => false
+
+/-- A source certainly in the target has no value left [OWN-17]. For
 a direct borrow the ownership judgment must also establish separation.
 By-value arguments have the additional comparison in EFF-5.2. -/
 def updateSourcesLive (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) (args : List (Arg Ty)) : Bool :=
@@ -1646,7 +1703,7 @@ def updateSourcesLive (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) (args : List
     let check := fun (q : RPlace Ty) (borrow : Bool) =>
       (updateSources c q).all fun u =>
         (resolve st p).all fun l => (resolve st u).all fun m =>
-          (boundSuffix l m).isNone && (!borrow || !overlapsLoc c.tc c.proves l m)
+          !definitelyWithin c l m && (!borrow || !overlapsLoc c.tc c.proves l m)
     match arg with
     | .ref q => check q true
     | .own (.use q _) => check q false
@@ -1655,8 +1712,8 @@ def updateSourcesLive (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) (args : List
 /-- What an in-place update's later arguments are judged by, in the state
 before the update. Its first argument takes the target before they are
 evaluated [OP-12], so a reference whose path or a prefix of it was taken is
-invalid there [REF-2]: they are judged as a call's arguments after a
-consumption of the target. The callee's result then goes to the target, so no
+invalid there [REF-2]: they are judged as a call's arguments after that take
+(`AState.takeTarget`). The callee's result then goes to the target, so no
 place holds no value after the update, and its effect on the state after it is
 a write (`evStep`). A target whose type has copy is only read. The later selectors also check
 for a read of the absent value. A by-value argument still contributes its
@@ -1665,7 +1722,7 @@ def laterArgumentRejections (c : Ctx Ty) (st : AState Ty) : Ev Ty → List OwnRe
   | .update p _ args _ =>
     if targetConsumed c p then
       let taken := (resolve st p).foldl (fun s l =>
-        s.invalidate c (.consume l) "the update took its path or a prefix of it before this argument") st
+        s.takeTarget c l "the update took its path or a prefix of it before this argument") st
       let errors := (callStep c taken args [] []).2
       if errors.isEmpty && !updateSourcesLive c st p args then
         [c.reject "OWN-17" "a later argument reads an offset from the taken update target"]
@@ -1677,7 +1734,7 @@ theorem later_clean {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty} {f : Nat}
     {args : List (Arg Ty)} {ws : List (RPlace Ty)} (take : targetConsumed c p = true)
     (h : laterArgumentRejections c st (.update p f args ws) = []) :
     (callStep c ((resolve st p).foldl (fun s l =>
-      s.invalidate c (.consume l) "the update took its path or a prefix of it before this argument") st)
+      s.takeTarget c l "the update took its path or a prefix of it before this argument") st)
       args [] []).2 = [] ∧ updateSourcesLive c st p args = true := by
   simp only [laterArgumentRejections, take, ↓reduceIte] at h
   split at h
