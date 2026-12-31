@@ -15,6 +15,7 @@ alias extended_multiply = std::extended::extended_multiply;
 alias extended_nan = std::extended::extended_nan;
 alias extended_read = std::float_text::extended_read;
 alias extended_subtract = std::extended::extended_subtract;
+alias extended_text_max = std::float_text::extended_text_max;
 alias extended_to_i64 = std::extended::extended_to_i64;
 alias extended_write_fixed = std::float_text::extended_write_fixed;
 alias read_next = std::io::read_next;
@@ -119,7 +120,8 @@ fn put_value(out: &[u8], at: u64, value: Extended) -> next: u64 writes(out) cont
   ensures next <= 37_u64;
 } {
   doc "Writes the word nan for the library's one NaN, and otherwise the sign and exponent field as four hexadecimal digits, a space and the significand as sixteen.";
-  if value == extended_nan() {
+  let undefined = extended_nan();
+  if value == undefined {
     return put_word(out: out, at: at, word: &word_nan[0_u64..3_u64]);
   }
   let word = if value.negative {
@@ -225,7 +227,8 @@ fn accepted(line: &[u8], start: u64, end: u64) -> value: Option<Extended> reads(
   doc "A number under the conditions of Redis's string2ld: the whole window, in range and no NaN.";
   match extended_read(input: line, start: start, end: end) {
     Ok(value: number) => {
-      if number == extended_nan() {
+      let undefined = extended_nan();
+      if number == undefined {
         return None<Extended>();
       }
       return Some<Extended>(value: number);
@@ -314,7 +317,7 @@ fn fixed_line(value: Extended, places: u64, out: &[u8]) -> length: u64 writes(ou
   ensures length <= 21380_u64;
 } {
   doc "Writes a number's text into a window of extended_text_max bytes, which every text fits.";
-  match extended_write_fixed(value: value, places: places, destination: out, start: 0_u64, end: std::float_text::extended_text_max) {
+  match extended_write_fixed(value: value, places: places, destination: out, start: 0_u64, end: extended_text_max) {
     Ok(value: next) => {
       return next;
     }
