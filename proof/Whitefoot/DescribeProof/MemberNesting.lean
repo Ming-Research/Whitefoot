@@ -92,10 +92,10 @@ private theorem ordered {K : Standing} {callers : List (Frame SourcePt)} (base :
       (∀ e ∈ es, ∀ (g : Frame SourcePt) below, g.point = e.1 → g.act.1 ≠ [] → x ∈ below → K g below) →
         Stacked K (ReplayEffects.orderedFrames o d es ++ x :: callers)
   | [], _, _ => base
-  | (e, args) :: es, d, all =>
+  | _ :: es, d, all =>
     ⟨all _ List.mem_cons_self _ _ rfl (List.append_ne_nil_of_right_ne_nil _ (List.cons_ne_nil _ _))
         (List.mem_append_right _ List.mem_cons_self),
-      ordered base o es (d + 1) fun e he => all e (List.mem_cons_of_mem _ he)⟩
+      ordered base o es (d + 1) fun z hz => all z (List.mem_cons_of_mem _ hz)⟩
 
 private theorem outside_run {fn : SourceFn} {inside : Option MemberAt} {act : ActId} {refs : List (String × Held)}
     {p : SPos} {prm : RowParams} {src : Source} {e : SourcePt × List (String × Held)}

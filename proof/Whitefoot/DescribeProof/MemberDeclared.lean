@@ -400,7 +400,7 @@ theorem row_targets (formed : SitesFormed b.code)
           rw [← act]
           exact Declared.frame here.inv hy mode hx fine
         · simp only [returned, ↓reduceIte] at ran
-          exact plainly (.finish no_values) ran
+          exact plainly (row := .finish (.ret [])) (.finish no_values) ran
       | member w =>
         have uncalled : f.point.callAct? = none := by simp only [SourcePt.callAct?, role]
         have inside : f.point.inside = some w := by simp only [SourcePt.inside, role]
