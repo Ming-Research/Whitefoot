@@ -77,7 +77,7 @@ def interfaceFormals (sc : NameScope) (r : DeclRef) (a : ClosedArgs) : Option (L
 /-- The formals of a declaration at its arguments, in the order in which the
 function arguments stand for them [FN-3]. -/
 def formalsOf (sc : NameScope) (r : DeclRef) (a : ClosedArgs) : Option (List FormalAt) :=
-  ((Modules.indexed sc.d.header.generics).mapM fun (k, g) =>
+  let own (k : Nat) (g : Modules.Generic) : Option (List FormalAt) :=
     if g.kind == "fn" then do
       let owner ← a.instAt r
       let sig ← g.fnSig
@@ -89,7 +89,8 @@ def formalsOf (sc : NameScope) (r : DeclRef) (a : ClosedArgs) : Option (List For
             (Ty.param (typeParamIndex sc.d x)).subst a.types a.consts a.fns
           consts := (g.binders.filter (!Modules.isTypeId ·)).map fun x =>
             (CArg.param (constParamIndex sc.d x)).subst a.consts }
-    else some []).map List.flatten
+    else some []
+  ((Modules.indexed sc.d.header.generics).mapM fun (k, g) => own k g).map List.flatten
 
 /-- The signature's node in its declaration. -/
 def FormalAt.node (b : Parts) (x : FormalAt) : Option Tree := do
