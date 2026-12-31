@@ -167,20 +167,8 @@ theorem partsDirect_iff {src : Source} : PartsMovedDirectly src ↔ partsDirect 
     rw [stands] at at_
     exact List.all_eq_true.mp (List.all_eq_true.mp at_ e he) a ha
 
-omit [DecidableEq σ.Ty] in
-/-- A signature without range parameters owes no projected slot equations. -/
-theorem listsRuns_of_empty {src : Source} {sp : SourceStateParams σ}
-    (empty : (src.fns.all fun f => (sp.entry f).all fun sig => sig.ranges.isEmpty) = true)
-    {f : SourceFn} (hf : f ∈ src.fns) {sig : EntrySig σ} (entered : sp.entry f = some sig) :
-    sig.ListsRuns := by
-  intro x t ty _ ranged
-  have none := List.all_eq_true.mp empty f hf
-  rw [entered, Option.all_some, List.isEmpty_iff] at none
-  rw [none] at ranged
-  cases ranged
-
-/-- Facts of a source without invariants or separation certificates and its
-reading, including the slot equations for its range parameters. -/
+/-- What a reading must establish for a source without invariants or
+separation certificates, including the layout of its range parameters. -/
 structure ReadingFacts (src : Source) (prm : RowParams) (sp : SourceStateParams σ) : Prop where
   names : (src.fns.map (·.name)).Nodup
   roots : ∀ f ∈ src.fns, (bindingRoots f).Nodup
@@ -205,7 +193,7 @@ structure ReadingFacts (src : Source) (prm : RowParams) (sp : SourceStateParams 
 
 /-- The two whole programs resolve calls in the source or the operation
 table. Neither maps a call position to a supplied instance. -/
-private theorem noInstances {src : Source} {prm : RowParams}
+theorem noInstances {src : Source} {prm : RowParams}
     (empty : ∀ caller offset, prm.target caller offset = none) : InstanceArgumentsWritten src prm := by
   intro pt f pi marked e t as _ _ _ inst
   obtain ⟨offset, found⟩ := instanceOf?_target inst
@@ -213,12 +201,24 @@ private theorem noInstances {src : Source} {prm : RowParams}
   cases found
 
 omit [DecidableEq σ.Ty] in
-private theorem noInstanceResults {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
+theorem noInstanceResults {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
     (empty : ∀ caller offset, prm.target caller offset = none) : InstanceResultsRead src prm sp := by
   intro f _ x _ t as d inst
   obtain ⟨offset, found⟩ := instanceOf?_target inst
   rw [empty] at found
   cases found
+
+omit [DecidableEq σ.Ty] in
+/-- A signature without range parameters owes no projected slot equations. -/
+theorem listsRuns_of_empty {src : Source} {sp : SourceStateParams σ}
+    (empty : (src.fns.all fun f => (sp.entry f).all fun sig => sig.ranges.isEmpty) = true)
+    {f : SourceFn} (hf : f ∈ src.fns) {sig : EntrySig σ} (entered : sp.entry f = some sig) :
+    sig.ListsRuns := by
+  intro x t ty _ ranged
+  have none := List.all_eq_true.mp empty f hf
+  rw [entered, Option.all_some, List.isEmpty_iff] at none
+  rw [none] at ranged
+  cases ranged
 
 /-- What the kernel decides, and what holds of a reading at every state,
 value and type, make a reading that is true of a source without invariants

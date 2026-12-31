@@ -102,7 +102,7 @@ theorem call_sides (h : StaticPremises w permits src env start received) {made :
               (callOffset e) i := by
   letI := R.bodyTypes src
   have running := (Realized.run_running (R := w.realized src env start received)).mpr running
-  obtain ⟨fn, j, b, node, a, out, at'⟩ := SharesKept.at_of owned running row
+  obtain ⟨fn, j, b, node, a, out, at'⟩ := SharesKept.at_of_outside owned running row
   obtain ⟨_, fa, e, ws, _, _, enter, last, called, _⟩ := callEdge at'.atNode at'.control
   let d : RowDone (Started SiteCode) SourcePt R.BodyTy :=
     SharesKept.contextOf owned agreed running stack row at'

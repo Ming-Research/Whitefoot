@@ -337,7 +337,7 @@ theorem actuals_eq (a : ArgumentsRead info canon b args name paths)
       unfold expanded at eq
       simp only [List.filterMap_cons, actual, List.length_cons, len, expanded, List.zip_cons_cons,
         List.flatMap_cons, hi, Option.getD_some, code, fromEntry, arg]
-      exact ⟨trivial, congrArg (_ ++ ·) eq⟩
+      exact ⟨trivial, congrArg (HAppend.hAppend _) eq⟩
 
 private theorem at_subst (b : Boundary T K) (args : List CallArg)
     (name : String → String) (s : RStep) :

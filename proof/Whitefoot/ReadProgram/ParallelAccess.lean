@@ -190,7 +190,7 @@ theorem nodeCall {σ : StateSetting} {body : BodyView Ty} {site : CallSite} {r :
         (observedCall b site.args info).valueAccesses.map (emit ∘ valueEffect b operandPath) ++
         site.selectors.map fun (i, p) => ⟨j, some i, ordinary (locate i) ⟨false, p⟩⟩) := by
   simp only [atNode, node, boundary]
-  exact congrArg (_ ++ ·) (callPart_eq info callee read _ _)
+  exact congrArg (HAppend.hAppend _) (callPart_eq info callee read _ _)
 
 /-- Compare the parts common to the numbered accesses and the site
 view. Keep both detailed paths. A cover also names the loop which made

@@ -183,7 +183,11 @@ theorem closed_stack {store : Store} :
   | nil => intro _ _ hg; cases hg
   | cons f rest ih =>
     intro hold g hg
-    obtain ⟨fn, j, b, hn, hb, c⟩ := HoldingChanges.stackHolding_cons hold
+    rcases HoldingChanges.stackHolding_cons hold with ⟨absent, tail⟩ | ⟨fn, j, b, hn, hb, c⟩
+    · rcases List.mem_cons.mp hg with rfl | hg
+      · intro _ _ _ _ hn
+        exact nomatch absent.symm.trans hn
+      · exact ih tail g hg
     rcases c with ⟨nat, tail⟩ | ⟨_, lab, tail⟩ | ⟨x, _, _, names, _⟩
     · rcases List.mem_cons.mp hg with rfl | hg
       · intro fn' j' b' x' hn' hb'
@@ -218,18 +222,19 @@ theorem _root_.Kernel.OpenStates.holding_split {store : Store} :
         ∀ k ∈ younger, ∀ fn' j' (b' : Body Ty) y, R.nodeOf k.point = some (fn', j') → R.prog[fn']? = some b' →
           labelAt b' j' ≠ some (some y)
   | [], g, older, objects, h, fn, j, b, x, point, body, label => by
-    obtain ⟨fn', j', b', hn, hb, c⟩ := HoldingChanges.stackHolding_cons h
-    rw [point] at hn
-    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj hn)
-    rw [body] at hb
-    cases hb
-    rcases c with ⟨no, _⟩ | ⟨_, closed, _⟩ | ⟨y, _, opened, names, rest⟩
+    rcases HoldingChanges.stackHolding_node h point body with ⟨no, _⟩ | ⟨_, closed, _⟩ | ⟨y, _, opened, names, rest⟩
     · exact (label_closed no j x label).elim
     · cases closed.symm.trans label
     · cases opened.symm.trans label
       exact ⟨names, rest, fun _ hk => absurd hk List.not_mem_nil⟩
   | k :: younger, g, older, objects, h, fn, j, b, x, point, body, label => by
-    obtain ⟨fk, jk, bk, hn, hb, c⟩ := HoldingChanges.stackHolding_cons h
+    rcases HoldingChanges.stackHolding_cons h with ⟨absent, rest⟩ | ⟨fk, jk, bk, hn, hb, c⟩
+    · obtain ⟨names, below, above⟩ := OpenStates.holding_split younger rest point body label
+      refine ⟨names, below, fun k' hk' => ?_⟩
+      rcases List.mem_cons.mp hk' with rfl | hk'
+      · intro _ _ _ _ hn
+        exact nomatch absent.symm.trans hn
+      · exact above k' hk'
     have rest : stackHolding R store (younger ++ g :: older) objects ∧ ∀ y, labelAt bk jk ≠ some (some y) := by
       rcases c with ⟨no, rest⟩ | ⟨_, shut, rest⟩ | ⟨y, _, _, _, rest⟩
       · exact ⟨rest, label_closed no jk⟩
@@ -270,13 +275,16 @@ variable {m N : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} {u : Sto
 
 private theorem frame_at {ctl : Control P} {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : R.Running m s st f)
     (res : R.result m st f = .ok u es ctl) :
-    ∃ fn j b a, R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ R.stateAt fn j = some a := by
-  obtain ⟨fn, j, point, hz⟩ := realizes_at reach.1 run
+    (∃ fn j b a, R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ R.stateAt fn j = some a) ∨
+      R.SuppliedRow m st f := by
+  rcases running_cases reach.1 run with ⟨fn, j, point, hz⟩ | library
+  rotate_left
+  · exact .inr library
   unfold Realized.result at res
   rw [res] at hz
   obtain ⟨_, a, _, hat, _, _⟩ := stepRealizes_ok hz
   obtain ⟨b, body, hi, _, rfl⟩ := nodeAt?_some hat
-  exact ⟨fn, j, b, a, point, body, Realized.stateAt_of body hi⟩
+  exact .inl ⟨fn, j, b, a, point, body, Realized.stateAt_of body hi⟩
 
 theorem top_frame {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : R.Running m s st f) :
     RootAligned R m.store f ∧ FrameStep.Allocated m f.act := by
@@ -538,7 +546,11 @@ def stateTracking {K : Machine P → Prop} (H : AtomicStackHolds) (L : StateOrig
     · obtain ⟨held, ts, get, ht, uses⟩ := sel
       exact absurd uses (start_uses_none get ht o)
   landing reach run stack res _ input := by
-    obtain ⟨fn, j, b, a, pt, hb, ha⟩ := frame_at reach run res
+    rcases frame_at reach run res with ⟨fn, j, b, a, pt, hb, ha⟩ | library
+    rotate_left
+    · refine Lands.library (library.control res) fun n mem => ?_
+      intro fn j b a pt _ _
+      exact nomatch (library.stays _ _ _ res n mem).1.symm.trans pt
     exact lands_of pt hb ha (L H _ _ _ R _ _ _ _ _ fn j b a _ _ _ reach run stack pt hb ha
       (input fn j b a pt hb ha) res)
   call reach run _ res _ reachN hN _ _ := call_entry reach run res reachN hN _

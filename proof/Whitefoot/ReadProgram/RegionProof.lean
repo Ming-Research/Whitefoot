@@ -368,7 +368,7 @@ theorem after_select (h : SRowSelection → SRowSelection) (r : RowRegion) :
     rfl
   unfold RowRegion.after RowRegion.select
   rw [List.map_cons, List.map_append, path]
-  refine congrArg (List.cons _) (congrArg (_ ++ ·) ?_)
+  refine congrArg (List.cons _) (congrArg (HAppend.hAppend _) ?_)
   dsimp only
   induction r.rest with
   | nil => rfl

@@ -288,6 +288,15 @@ def stepsTypedAt (σ : StateSetting) : σ.Ty → List RegionStep → Bool
 def RowRegion.typedAt (σ : StateSetting) (row : RowRegion) (ty : σ.Ty) : Bool :=
   (pathTy σ ty row.path).any fun base => stepsTypedAt σ base row.tail
 
+/-- A slice keeps its root path for version lookup. Its canonical parent
+names the place or run checked by `State.sliceFormed`, which can be a row
+inside that root. A run with no parent starts at the path itself [REF-4]. -/
+def State.runBackingElement {σ : StateSetting} (st : State σ) (t : RefTarget)
+    (backing : σ.Ty) : Option σ.Ty :=
+  match t.capture with
+  | .interval _ _ _ (some parent) => ((st.tyOf parent).bind σ.referent).bind σ.element
+  | _ => σ.element backing
+
 /-- The arguments and generated names of a call: each value and
 reference it passes stands for a value of the state, its result is new to
 the state, and no node of it has a name the continuation gives what it makes,
@@ -317,7 +326,7 @@ def CallInfo.argumentsFormed {σ : StateSetting} (info : CallInfo σ) (st : Stat
             t.writable && (st.versionType t.root t.path).any fun backing =>
               if t.capture.isSaved then !st.fromMap t
               else if !t.capture.isRun then (st.placeTy (st.rootVer t.root |>.getD t.ver) t).any (σ.sameTy · ty)
-              else (σ.element ty).any fun el => (σ.element backing).any (σ.sameTy el)) &&
+              else (σ.element ty).any fun el => (st.runBackingElement t backing).any (σ.sameTy el)) &&
     (info.ctx.results.lookup info.contract.result).all (σ.sameTy info.resultTy) &&
     !State.madeByTransfer (info.site ++ " ") &&
     st.fresh info.result && !info.result.startsWith (info.site ++ " ") &&
