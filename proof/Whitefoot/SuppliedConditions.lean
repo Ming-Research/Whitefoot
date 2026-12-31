@@ -112,6 +112,15 @@ structure DeclarationAgrees (t : CallTarget) (sig : EntrySig (R.setting src)) (t
     fn = t.name ∧ t.closes = false ∧ writes = ((R.setting src).rowWrites t.name).map (·.1) ∧
       (∀ w ∈ (R.setting src).rowWrites t.name, w.2 = { path := [] }) ∧
       ∀ e ∈ sig.contract.ensures, ∀ u ∈ (e.atResult sig.contract.result).1.readUses, u.selection = none
+  /-- Appendix B postconditions compare values, including payloads of the
+  result. Their truth survives a change of store that preserves constants.
+  The absence of selected names alone does not exclude every dereference. -/
+  hostStable : ∀ fn writes ends, t.kind = .host fn writes ends →
+    ∀ e ∈ sig.contract.ensures, (e.atResult sig.contract.result).1.stable = true
+  /-- The target of a host call has no operation-table entry. Its effect
+  row can still select destinations, including whole ranges. -/
+  hostNoRow : ∀ fn writes ends, t.kind = .host fn writes ends →
+    (R.setting src).rowOp t.name = none
 
 /-- Each instance that a call of the source names has both declarations, and
 they agree (`DeclarationAgrees`). #2169 proves it. -/
