@@ -199,8 +199,8 @@ private theorem stepHeader {L : Ledger} {m next : Machine SourcePt} {s : StepSou
       w.arrives (w.nodeAt f.point) (L.now w.reads f.act) key = some e := by
   unfold stepIn at saved
   by_cases live : next.ended = none
-  case neg => rw [if_neg live] at saved; exact .inl ⟨a, saved⟩
-  rw [if_pos live] at saved
+  case neg => rw [ite_eq_right live] at saved; exact .inl ⟨a, saved⟩
+  rw [ite_eq_left live] at saved
   cases row : rowFrame? m s with
   | none => rw [row] at saved; exact .inl ⟨a, saved⟩
   | some f =>
@@ -359,9 +359,9 @@ private theorem stepWhole (dflt : FnReads) {L : Ledger} {m next : Machine Source
   unfold stepIn at ref
   by_cases live : next.ended = none
   case neg =>
-    rw [if_neg live] at ref
+    rw [ite_eq_right live] at ref
     exact .inl ⟨dflt, a, by rw [now, ref]; exact path⟩
-  rw [if_pos live] at ref
+  rw [ite_eq_left live] at ref
   cases row : rowFrame? m s with
   | none =>
     rw [row] at ref
