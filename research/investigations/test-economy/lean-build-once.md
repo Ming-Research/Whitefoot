@@ -34,18 +34,31 @@ nothing over eight, and six lose about a minute.
 
 ## What was tried on GitHub
 
-Two small changes on December 31, 2026, with the modules dealt out in turn
-over three machines, so that nearly every import comes from another machine:
+Small changes on December 31, 2026, with 16 modules dealt out in turn over
+three machines, so that nearly every import comes from another machine:
 
-- [A change that passes](https://github.com/Ming-Research/Whitefoot/actions/runs/52914202853),
-  of 16 modules for the parts. Each was compiled on one machine and no module
-  was compiled for another machine. An upload took 0.6 to 1.2 s, and finding
-  and unpacking one 0.1 to 0.8 s after a look every 2 s. A machine uploads at
-  most every 10 s, which is most of the wait. Lake ran with 2,116
-  threads and the stage used at most 534 MiB.
+- [A change that passes](https://github.com/Ming-Research/Whitefoot/actions/runs/52914202853).
+  Each module was compiled on one machine, and the last job made none of the
+  16 again. Lake ran with 2,116 threads, as a build of 2,000 modules does, and
+  a part used at most 534 MiB. This run exchanged through the artifact service
+  directly.
+- [The same with GitHub's package](https://github.com/Ming-Research/Whitefoot/actions/runs/52915966824),
+  as it is now. A machine uploads at most every 10 s and looks every 2 s.
 - [A proof that fails on one machine](https://github.com/Ming-Research/Whitefoot/actions/runs/52914211180).
   The other two reported the same error at the same place, left out what
   imports the module, and built the rest.
+- [A machine switched off 20 s into its build](https://github.com/Ming-Research/Whitefoot/actions/runs/52915435889).
+  The other two waited until 300 s had passed with no sign of it, compiled its
+  four missing modules themselves, and passed after 308 and 317 s. Each warned
+  `This machine compiled 4 modules of machine 1 itself: machine 1 was not heard
+  of for 300 s.`
+  GitHub still listed the lost job as running 18 minutes after it was switched
+  off. The last job waits for every part to end, so the check ends only once
+  GitHub gives the lost job up, or at that job's limit of 100 minutes. It was so
+  before this change too.
+
+The package lists at most 1,000 artifacts of a run, which bounds how often a
+machine may upload (`.github/actions/proof-share/index.js`).
 
 A complete large rebuild was not run for this. The first check that needs one
 gives the measured time:
