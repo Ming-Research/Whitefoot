@@ -389,7 +389,10 @@ the library that has no list of its own the check asks what the library supplies
 `proof/test-standard-instances.sh` holds 34 replaced instances, those of the table
 and the conversions among them, and 27 that must pass.
 `.github/test-proof-cache.sh` holds 9 more, each with a false statement that then
-holds by `rfl`, and 3 that must pass. The check of main refuses none of these 43.
+holds by `rfl`, and 3 that must pass. The check of main refuses none of these 43
+([53056638719](https://github.com/Ming-Research/Whitefoot/actions/runs/53056638719)).
+The whole model passes with no exemption
+([53056637912](https://github.com/Ming-Research/Whitefoot/actions/runs/53056637912)).
 
 The rule can refuse more than a replacement in two ways:
 
