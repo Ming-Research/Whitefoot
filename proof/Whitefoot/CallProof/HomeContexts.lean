@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.CallProof.Climb
 public import Whitefoot.CallProof.Launches
+public import Whitefoot.CallProof.TouchNames
 public import Whitefoot.ConcurrencyProof.Invariants
 public import Whitefoot.ConcurrencyProof.StateAccesses
 
