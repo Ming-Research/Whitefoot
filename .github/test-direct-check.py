@@ -6,7 +6,6 @@ import os
 from pathlib import Path
 import re
 import runpy
-import shlex
 import subprocess
 import sys
 import tempfile
@@ -41,27 +40,6 @@ class Direct(unittest.TestCase):
                                   ("wf.commit", request["commit"])])
                 self.assertFalse(list(Path(root).iterdir()))
 
-    def test_reach_uses_the_gate_and_proof_scopes_at_the_requested_base(self):
-        checks = direct["reach_checks"]
-        workflow = (SCRIPT.parent / "workflows/proof.yml").read_text().replace("\\\n", " ")
-        scope = re.search(r'git diff-tree -r --quiet "\$base" HEAD -- (.*?); then', workflow)
-        paths = shlex.split(scope[1])
-        for path, expected in (("proof/Whitefoot.lean", ["static", "proof"]),
-                               ("tests/conformance/manifest.jsonl", ["corpus", "runtime", "static", "unit", "proof"]),
-                               ("compiler/src/lib.rs", ["corpus", "runtime", "static", "unit"]),
-                               ("docs/guide/README.md", ["corpus", "static"])):
-            def matrix(args):
-                self.assertEqual(args[-2:], ["--changed", REQUEST["base"]])
-                return subprocess.check_output(args[:-1], input=path + "\n", text=True, cwd=SCRIPT.resolve().parents[1])
-
-            def diff(*args):
-                self.assertEqual(args[4:7], (REQUEST["base"], "HEAD", "--"))
-                self.assertEqual(list(args[7:]), paths)
-                return path if any(path == p or path.startswith(p + "/") for p in paths) else ""
-
-            with self.subTest(path=path), patch.dict(checks.__globals__, {"command": matrix, "git": diff}):
-                self.assertEqual(checks(REQUEST["base"]), expected)
-
     def test_lean_peak_identifies_the_module(self):
         with tempfile.TemporaryDirectory() as tmp:
             proc = Path(tmp)
@@ -89,7 +67,7 @@ class Direct(unittest.TestCase):
         tree = SCRIPT.resolve().parents[1]
         with patch.dict(sandbox.__globals__, {"MAIN": tree}):
             # A whole check lands everyone's work: at a tenth of a direct check's weight one got a single core.
-            for kind, weight, memory in (({}, 100, 10), (dict(reach=True), 20, 28), (dict(whole=True), 100, 64),
+            for kind, weight, memory in (({}, 100, 10), (dict(whole=True), 100, 64),
                                          (dict(warm=True), 2, 28)):
                 args = sandbox(tree, tree, 3, **kind)
                 self.assertIn(f"CPUWeight={weight}", args)
@@ -108,38 +86,6 @@ class Direct(unittest.TestCase):
         self.assertEqual(read.find(".//property").attrib, {"name": "wf.deferred", "value": "3"})
         self.assertEqual(read.findtext(".//error"), "<file>:1:2\n�A & B")
         self.assertIsNone(read.find(".//testcase"))
-
-    def test_reach_replays_a_failed_call_and_uses_base_even_after_a_proof_pass(self):
-        run = direct["run"]
-        build = Mock(side_effect=RuntimeError("setup"))
-        with tempfile.TemporaryDirectory() as tmp:
-            work = Path(tmp)
-            (work / "proof").write_text("f" * 40)
-            request = dict(REQUEST, checks=[])
-            with patch.dict(run.__globals__, {"build": build}):
-                first = run(request, None, work, reach=True)
-                self.assertEqual(first[0], 124)
-                self.assertEqual(first, run(request, None, work, reach=True))
-                build.assert_called_once()
-                asked = build.call_args.args[0]
-                self.assertEqual(asked["since"], request["base"])
-                self.assertTrue(asked["reach"])
-                self.assertEqual((work / "proof").read_text(), "f" * 40)
-                self.assertEqual(ET.fromstring(first[1]).findtext(".//error"), "setup")
-
-    def test_reach_preserves_binary_and_test_names(self):
-        read = direct["compiler_results"]
-        with patch.dict(read.__globals__, {"HELPERS": SCRIPT.resolve().parent}):
-            log = ("     Running unittests src/lib.rs (target/gate/deps/whitefoot-0a1b)\n"
-                   "test graph::tests::read ... ok <0.012s>\n"
-                   "test result: ok. 1 passed\n")
-            unit, = read("unit", log, "success")
-            self.assertEqual(unit.get("name"), "unittests src/lib.rs")
-            self.assertEqual(unit.find("testcase").get("name"), "graph::tests::read")
-            self.assertEqual(unit.find("testcase").get("time"), "0.012")
-            failed, = read("unit", "error: cannot build\n", "failure")
-            self.assertIsNotNone(failed.find("error"))
-            self.assertIsNone(failed.find("testcase"))
 
     def test_whole_walk_is_skipped_and_shell_text_is_data(self):
         tests = direct["tests"]
@@ -302,7 +248,7 @@ print('b'*50000)"""
             git = Mock(side_effect=["proof/" + config, "proof/A.lean"] * 2)
             state = dict(pending=["A"])
             with patch.dict(proof.__globals__, git=git, full_proof=full):
-                q = dict(since=REQUEST["base"], reach=False)
+                q = dict(since=REQUEST["base"])
                 with self.assertRaisesRegex(RuntimeError, "broken"):
                     proof(q, state)
                 self.assertEqual(state["pending"], ["A"])
@@ -314,7 +260,7 @@ print('b'*50000)"""
         prune = Mock()
         state = dict(pending=["A"])
         with patch.dict(proof.__globals__, git=Mock(return_value=""), command=prune):
-            proof(dict(since=REQUEST["base"], reach=False), state)
+            proof(dict(since=REQUEST["base"]), state)
         prune.assert_called_once_with(["perl", direct["HELPERS"] / "proof-cache.pl"], cwd="proof")
         self.assertEqual(state["pending"], ["A"])
 
@@ -398,7 +344,7 @@ print('b'*50000)"""
                 return real(args, **kwargs)
 
             real = subprocess.run
-            q = lambda commit, **kw: dict(REQUEST, commit=commit, base=old, since=old, pending=["A"], reach=False,
+            q = lambda commit, **kw: dict(REQUEST, commit=commit, base=old, since=old, pending=["A"],
                                           whole=False, deadline=time.monotonic() + 9, **kw)
             stop = Mock(side_effect=RuntimeError("stop"))
             with patch.dict(build.__globals__, ROOT=root, MAIN=self.main_build(root / "main", old), sandbox=stop), \
@@ -468,7 +414,7 @@ print('b'*50000)"""
                 try:
                     with patch.dict(proof.__globals__, git=Mock(side_effect=[changed, every]), command=Mock(),
                                     axioms=Mock(), imports=Mock(return_value=graph), **replace):
-                        proof(dict(since=REQUEST["base"], reach=False, pending=[]), state)
+                        proof(dict(since=REQUEST["base"], pending=[]), state)
                 finally:
                     built = {line.split(" ")[1]: line.split(" ")[0] for line in record.read_text().splitlines()}
                     self.left = {name for name in graph
@@ -561,26 +507,6 @@ print('b'*50000)"""
             # The next request builds what changed from here on, and still owes what this one did not build.
             self.assertEqual(json.loads((Path(tmp) / "proof").read_text()),
                              {"since": REQUEST["commit"], "pending": ["Whitefoot.A"]})
-
-    def test_a_machine_kept_for_batches_hands_every_other_work_over(self):
-        main = direct["main"]
-        with tempfile.TemporaryDirectory() as tmp:
-            root, ran = Path(tmp), Mock(return_value=(0, "ran"))
-            def ask(kind, **changed):
-                line = json.dumps(dict(REQUEST, **changed)).encode() + b"\n"
-                with patch.dict(main.__globals__, ROOT=root, run=ran), patch("builtins.print"), \
-                        patch.object(sys, "argv", ["direct-check", kind]), \
-                        patch.object(sys, "stdin", Mock(buffer=Mock(readline=Mock(return_value=line)))):
-                    return main({})
-            self.assertEqual(ask("run"), 0)
-            (root / "batches-only").touch()
-            self.assertEqual([ask("run"), ask("reach")], [75, 75])
-            self.assertEqual(ran.call_count, 1)
-            self.assertEqual(ask("whole", checks=["proof.yml"]), 0)
-            with patch.dict(main.__globals__, ROOT=root):
-                direct["batch_dir"](REQUEST).mkdir(parents=True)
-            self.assertEqual(ask("run"), 0)
-            self.assertEqual(ask("run", work=2), 75)
 
     def test_space_check_refuses_a_new_tree(self):
         run = direct["run"]
