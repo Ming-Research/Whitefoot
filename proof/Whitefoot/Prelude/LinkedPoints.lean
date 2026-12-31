@@ -1,7 +1,12 @@
-import Whitefoot.Prelude.LinkedSource
+module
+
+public import Whitefoot.Prelude.LinkedSource
 
 /-! Read linked machines at the construct table's points for symbolic
 arrivals. The machine still has every frame, including a supplied callee. -/
+
+@[expose] public section
+
 
 namespace Kernel.Prelude.LinkedPoints
 

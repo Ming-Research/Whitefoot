@@ -1,5 +1,7 @@
-import Whitefoot.Start
-import Whitefoot.WindowEvents
+module
+
+public import Whitefoot.Start
+public import Whitefoot.WindowEvents
 
 /-!
 # Rows and what one step of a row does (EXEC-5)
@@ -17,6 +19,9 @@ and 8). A program's code gives the row at each of its points (`Code`), so
 the machine runs a program over its own points and translates it into no
 other form: a point of a run is a point of the program.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.Forms.Held
-import Whitefoot.DescribeProof.Forms.Holes
-import Whitefoot.DescribeProof.Forms.RootNames
-import Whitefoot.StateProof.Extend.Acts
+module
+
+public import Whitefoot.DescribeProof.Forms.Held
+public import Whitefoot.DescribeProof.Forms.Holes
+public import Whitefoot.DescribeProof.Forms.RootNames
+public import Whitefoot.StateProof.Extend.Acts
 
 /-!
 # What an operand's acts leave of the references an arrival holds (part L8, #2122)
@@ -12,6 +14,9 @@ was there and valid before them, and no place they emptied is at or above what
 it selects (`acts_comes`). The row's side is `valid_over`: such a reference is
 valid in the trace after the operand's records where it was before them.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

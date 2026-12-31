@@ -1,4 +1,6 @@
-import Whitefoot.ConcurrencyLemmas
+module
+
+public import Whitefoot.ConcurrencyLemmas
 
 /-! # Origins of bindings reached by a step
 
@@ -7,6 +9,9 @@ the reference. This is a property of the pre-row store. In particular a
 new reference cannot justify its own selection. At a join we also account
 for the children's copies and the destinations of context results.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.Lineage
 

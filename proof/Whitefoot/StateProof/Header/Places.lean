@@ -1,6 +1,8 @@
-import Whitefoot.StateProof.CallWrites.Mixed
-import Whitefoot.StateProof.Header.Iterations
-import Whitefoot.OwnProofs.RowHeldFit
+module
+
+public import Whitefoot.StateProof.CallWrites.Mixed
+public import Whitefoot.StateProof.Header.Iterations
+public import Whitefoot.OwnProofs.RowHeldFit
 
 /-!
 # What a header version keeps of the entering content (STATE-5, #1903)
@@ -18,6 +20,9 @@ names, whichever positions the call evaluates. `changedPlaceCoversTail` does
 so below an unknown tail: whatever path the tail stands for, the value it
 leads to is one that `valuesBelow` lists.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

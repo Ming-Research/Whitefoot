@@ -1,7 +1,9 @@
-import Whitefoot.ConcurrencyProof.EndingSteps
-import Whitefoot.ConcurrencyProof.HandleHolders
-import Whitefoot.ConcurrencyProof.HandleLeaves
-import Whitefoot.ConcurrencyProof.HandleMoves
+module
+
+public import Whitefoot.ConcurrencyProof.EndingSteps
+public import Whitefoot.ConcurrencyProof.HandleHolders
+public import Whitefoot.ConcurrencyProof.HandleLeaves
+public import Whitefoot.ConcurrencyProof.HandleMoves
 
 /-! # What one step does around a creation and the ends of handles (#1950)
 
@@ -20,6 +22,9 @@ holds the facts of the step it uses:
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace HolderOrder

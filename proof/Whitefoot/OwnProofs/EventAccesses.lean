@@ -1,6 +1,8 @@
-import Whitefoot.OwnProofs.EntryWrites
-import Whitefoot.OwnProofs.RunStops
-import Whitefoot.OwnProofs.EventPlaces
+module
+
+public import Whitefoot.OwnProofs.EntryWrites
+public import Whitefoot.OwnProofs.RunStops
+public import Whitefoot.OwnProofs.EventPlaces
 
 /-!
 # An access inside an event goes on (part L4)
@@ -17,6 +19,9 @@ Two cases give that: a place judged where every access made is a read
 place does not use (`operand_usable`). So every access of an event's operands
 goes on (`operands_go`), and so does a write of a whole binding (`bound_goes`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace EventCut

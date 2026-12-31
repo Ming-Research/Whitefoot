@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.ShiftWalk
-import Whitefoot.ConcurrencyProof.MemberLineage.Origins
-import Whitefoot.PartUpdates
+module
+
+public import Whitefoot.ConcurrencyProof.ShiftWalk
+public import Whitefoot.ConcurrencyProof.MemberLineage.Origins
+public import Whitefoot.PartUpdates
 
 /-! # A step changes only what it owns (#1197)
 
@@ -28,6 +30,9 @@ Each operation's lemma takes `Rel s a m` to the machine after it; the
 operations a step composes keep the relation only whole, since an object step
 changes an object before it appends the event that names it.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace FrameStep

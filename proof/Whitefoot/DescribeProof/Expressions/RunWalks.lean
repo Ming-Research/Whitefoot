@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Expressions.StepWalks
+module
+
+public import Whitefoot.DescribeProof.Expressions.StepWalks
 
 /-!
 # The walk of a run's endpoints and of its elements (part L8, #2200)
@@ -11,6 +13,9 @@ elements. Whoever uses these lemmas shows what the acts say there. The last is
 said of the whole walk, whose offset's acts come before the stop
 (`Evaluated.bind_either`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

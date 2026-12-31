@@ -1,7 +1,12 @@
-import Whitefoot.Ops
-import Whitefoot.Store
+module
+
+public import Whitefoot.Ops
+public import Whitefoot.Store
 
 /-! # The window information a call passes back to its caller [OP-10] -/
+
+@[expose] public section
+
 
 namespace Kernel
 

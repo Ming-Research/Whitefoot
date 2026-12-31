@@ -1,9 +1,11 @@
-import Whitefoot.ConcurrencyProof.DeterminismSteps
-import Whitefoot.ConcurrencyProof.DrainedSquare
-import Whitefoot.ConcurrencyProof.FrameRepeated
-import Whitefoot.ConcurrencyProof.ObjectBirths
-import Whitefoot.ConcurrencyProof.StepsPass
-import Whitefoot.ConcurrencyProof.TakenTurns
+module
+
+public import Whitefoot.ConcurrencyProof.DeterminismSteps
+public import Whitefoot.ConcurrencyProof.DrainedSquare
+public import Whitefoot.ConcurrencyProof.FrameRepeated
+public import Whitefoot.ConcurrencyProof.ObjectBirths
+public import Whitefoot.ConcurrencyProof.StepsPass
+public import Whitefoot.ConcurrencyProof.TakenTurns
 
 /-!
 # Two steps the inputs allow can be taken in either order (#779)
@@ -27,6 +29,9 @@ every order open, where `Good` says that no strand is stuck and nothing races.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.CommutingSteps
 

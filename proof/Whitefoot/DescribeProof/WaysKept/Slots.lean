@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.WaysKept.Paths
+module
+
+public import Whitefoot.DescribeProof.WaysKept.Paths
 
 /-!
 # A surviving selection keeps the same physical slot [REF-2, WIN-1]
@@ -8,6 +10,9 @@ entry copy. A shorter length can exclude an old offset only if the
 corresponding slot was consumed. A write to a ring's length cannot
 change the other words on which the slot calculation depends.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.WaysKept
 

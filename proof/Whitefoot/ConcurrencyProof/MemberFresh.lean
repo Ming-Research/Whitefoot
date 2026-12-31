@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.JoinAvailable
-import Whitefoot.ConcurrencyProof.MemberWords
+module
+
+public import Whitefoot.ConcurrencyProof.JoinAvailable
+public import Whitefoot.ConcurrencyProof.MemberWords
 
 /-!
 # A step uses no object that the step before it created (#1958)
@@ -14,6 +16,9 @@ such place (`InTurn.noNew`), so it selects no handle of the object
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine for part L12's simulation.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

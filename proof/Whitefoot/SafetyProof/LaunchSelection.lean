@@ -1,8 +1,13 @@
-import Whitefoot.SafetyProof.LaunchParameters
-import Whitefoot.SafetyProof.LaunchActions
-import Whitefoot.OwnProofs.Joins
+module
+
+public import Whitefoot.SafetyProof.LaunchParameters
+public import Whitefoot.SafetyProof.LaunchActions
+public import Whitefoot.OwnProofs.Joins
 
 /-! # The selection behind a saved launch argument [REF-2, OP-10] -/
+
+@[expose] public section
+
 
 namespace Kernel.MemberEntry
 

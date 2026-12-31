@@ -1,11 +1,13 @@
-import Whitefoot.OwnProofs.ExitHoldHead
-import Whitefoot.OwnProofs.ExitStoreSame
-import Whitefoot.OwnProofs.ExitControlSame
-import Whitefoot.OwnProofs.ExitBinderSet
-import Whitefoot.OwnProofs.ExitDests
-import Whitefoot.OwnProofs.ExitScopeOwn
-import Whitefoot.OwnProofs.ExitControls
-import Whitefoot.OwnProofs.HostCalls
+module
+
+public import Whitefoot.OwnProofs.ExitHoldHead
+public import Whitefoot.OwnProofs.ExitStoreSame
+public import Whitefoot.OwnProofs.ExitControlSame
+public import Whitefoot.OwnProofs.ExitBinderSet
+public import Whitefoot.OwnProofs.ExitDests
+public import Whitefoot.OwnProofs.ExitScopeOwn
+public import Whitefoot.OwnProofs.ExitControls
+public import Whitefoot.OwnProofs.HostCalls
 
 /-!
 # The row of a running frame keeps the invariant of holding (#1584)
@@ -17,6 +19,9 @@ awaited statements' bindings (`RowStep`), and proves the step for each control t
 moves the head frame within its function: a goto, a scope exit, a creation of an
 object, a share, a close, an input, a host call, a join and the begin of a statement.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace Hold

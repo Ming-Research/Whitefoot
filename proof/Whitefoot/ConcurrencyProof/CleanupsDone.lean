@@ -1,4 +1,6 @@
-import Whitefoot.ConcurrencyProof.CleanedMachines
+module
+
+public import Whitefoot.ConcurrencyProof.CleanedMachines
 
 /-!
 # A machine some of whose cleanups are done
@@ -14,6 +16,9 @@ What stands behind the drop of an activation in a queue is no cleanup
 (`Tidy`): a drop that empties the queue completes a strand with no frame, so a
 cleanup behind it would decide when the strand completes.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace CleanupsDone

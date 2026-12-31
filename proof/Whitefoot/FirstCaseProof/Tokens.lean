@@ -1,5 +1,7 @@
-import Whitefoot.FirstCase
-import Whitefoot.SyntaxProof.WorkedChars
+module
+
+public import Whitefoot.FirstCase
+public import Whitefoot.SyntaxProof.WorkedChars
 
 /-!
 # The first case's tokens pass terminal membership
@@ -9,6 +11,9 @@ shaped, satisfies a terminal predicate and is legal in value, with the
 literal tables (`SyntaxProof/WorkedTables.lean`); `SyntaxProof/LiteralRecord.lean`
 reads the check with the model's tables.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

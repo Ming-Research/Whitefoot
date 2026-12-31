@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.SerialRowStore
-import Whitefoot.DescribeProof.WaysKept.Returns
-import Whitefoot.OwnProofs.HostCalls
+module
+
+public import Whitefoot.ConcurrencyProof.SerialRowStore
+public import Whitefoot.DescribeProof.WaysKept.Returns
+public import Whitefoot.OwnProofs.HostCalls
 
 /-!
 # The writes of a host outcome [HOST-2, HOST-3]
@@ -10,6 +12,9 @@ before the host writes. For delayed production the starting store is
 the one at the end of the wait. Marking these events as the host's
 changes no access. Neither list includes the later destination write.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.WaysKept
 

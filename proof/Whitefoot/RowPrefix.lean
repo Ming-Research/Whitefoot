@@ -1,4 +1,6 @@
-import Whitefoot.Objects
+module
+
+public import Whitefoot.Objects
 
 /-!
 # How far execution of a row has come (parts L4 and L8)
@@ -11,6 +13,9 @@ chapter 7 says of a row's accesses (`OwnProofs/`) and what the symbolic acts
 are said of (`RowActsStatements.lean`) read it. `Machine.afterRow` is the
 machine with a whole row's events made.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

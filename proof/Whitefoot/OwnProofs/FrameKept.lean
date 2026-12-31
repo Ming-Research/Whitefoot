@@ -1,8 +1,10 @@
-import Whitefoot.OwnProofs.ConsumeKeeps
-import Whitefoot.OwnProofs.ReferenceNames
-import Whitefoot.OwnProofs.RowEditClass
-import Whitefoot.OwnProofs.RowOwners
-import Whitefoot.OwnProofs.StoreEdits
+module
+
+public import Whitefoot.OwnProofs.ConsumeKeeps
+public import Whitefoot.OwnProofs.ReferenceNames
+public import Whitefoot.OwnProofs.RowEditClass
+public import Whitefoot.OwnProofs.RowOwners
+public import Whitefoot.OwnProofs.StoreEdits
 
 /-!
 # What a chain of edits keeps of a waiting frame
@@ -16,6 +18,9 @@ not live. `Carries.agrees` is the
 agreement in the second store. The row of an ordinary node and the write a
 return makes to an update's target both go through it.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace WaitingKept
@@ -31,7 +36,7 @@ variable {Ty : Type} [DecidableEq Ty] {s t : Store} {b : Body Ty} {act : ActId}
 def SameMachine (s t : Store) (act : ActId) : Prop :=
   ∀ n, machineName n = true → t.root? (.binding act n) = s.root? (.binding act n)
 
-private theorem SameMachine.at (h : SameMachine s t act) (y : String) :
+theorem SameMachine.at (h : SameMachine s t act) (y : String) :
     t.root? (.binding act (entryName y)) = s.root? (.binding act (entryName y)) := h _ (Creation.entry_machine y)
 
 omit [DecidableEq Ty] in

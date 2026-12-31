@@ -1,9 +1,11 @@
-import Whitefoot.OwnProofs.ConsumeKeeps
-import Whitefoot.OwnProofs.HostCalls
-import Whitefoot.OwnProofs.OtherSteps
-import Whitefoot.OwnProofs.ShareStep
-import Whitefoot.OwnProofs.StackWrites
-import Whitefoot.OwnProofs.StepSharesReturns
+module
+
+public import Whitefoot.OwnProofs.ConsumeKeeps
+public import Whitefoot.OwnProofs.HostCalls
+public import Whitefoot.OwnProofs.OtherSteps
+public import Whitefoot.OwnProofs.ShareStep
+public import Whitefoot.OwnProofs.StackWrites
+public import Whitefoot.OwnProofs.StepSharesReturns
 
 /-!
 # Several values written into the frames of one stack (#1876)
@@ -23,6 +25,9 @@ One write keeps `Level` and `Lands` of each place it lies beside
 Every host event is inert, and the mark on the host's own events changes no
 kind, so neither changes what a frame agrees with (`Level.still`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace HostWrites

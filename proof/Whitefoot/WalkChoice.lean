@@ -1,4 +1,6 @@
-import Whitefoot.WalkSafe
+module
+
+public import Whitefoot.WalkSafe
 
 /-!
 # Walks of a code whose rows read the overlap choice
@@ -20,6 +22,9 @@ Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine, for part L14's first case of automatic
 overlap and for part L12.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

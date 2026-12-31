@@ -1,4 +1,6 @@
-import Whitefoot.OwnProofs.MemberSchedule
+module
+
+public import Whitefoot.OwnProofs.MemberSchedule
 
 /-!
 # Resuming a waiting statement
@@ -7,6 +9,9 @@ Only ordinary frames can be waiting on a host call or evaluating an
 atomic guard. Their continuation still belongs to the same activation.
 A member can have such a frame above it in a function it calls.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.InOrder
 

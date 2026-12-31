@@ -1,7 +1,12 @@
-import Whitefoot.Prelude.Supplied
-import Whitefoot.PartUpdates
+module
+
+public import Whitefoot.Prelude.Supplied
+public import Whitefoot.PartUpdates
 
 /-! # PRE-1 statements at the interfaces with L2, L4, L5 and L6 -/
+
+@[expose] public section
+
 
 namespace Kernel.Prelude
 

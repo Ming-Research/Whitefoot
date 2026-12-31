@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.SerialApart
-import Whitefoot.ConcurrencyProof.MemberOtherSteps
-import Whitefoot.ConcurrencyProof.JoinFrozen
+module
+
+public import Whitefoot.ConcurrencyProof.SerialApart
+public import Whitefoot.ConcurrencyProof.MemberOtherSteps
+public import Whitefoot.ConcurrencyProof.JoinFrozen
 
 /-!
 # A step outside an open site
@@ -15,6 +17,9 @@ site stays open (`outsideKeepsOpen`).
 The step may be the one that ends the execution. What it changes is then what
 the last row of its strand changes (`Invariants.endKeeps`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.SerialSites
 

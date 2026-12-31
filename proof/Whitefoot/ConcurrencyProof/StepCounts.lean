@@ -1,7 +1,9 @@
-import Whitefoot.ConcurrencyProof.FrameReads
-import Whitefoot.ConcurrencyProof.FrameStep
-import Whitefoot.ConcurrencyProof.OwnStep
-import Whitefoot.ConcurrencyProof.ReplaySides
+module
+
+public import Whitefoot.ConcurrencyProof.FrameReads
+public import Whitefoot.ConcurrencyProof.FrameStep
+public import Whitefoot.ConcurrencyProof.OwnStep
+public import Whitefoot.ConcurrencyProof.ReplaySides
 
 /-! # The ordered effects a step takes and the events it makes
 
@@ -17,6 +19,9 @@ composes; `strandTally` proves it by cases on the step function, and
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StepCounts

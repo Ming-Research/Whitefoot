@@ -1,6 +1,8 @@
-import Whitefoot.DescribeStatements
-import Whitefoot.OwnProofs.OtherSteps
-import Whitefoot.OwnProofs.RowLastBinding
+module
+
+public import Whitefoot.DescribeStatements
+public import Whitefoot.OwnProofs.OtherSteps
+public import Whitefoot.OwnProofs.RowLastBinding
 
 /-!
 # The trace after a write is the history an act asks (part L8)
@@ -12,6 +14,9 @@ leaves scope, which references it counts as valid (`historyAfter`,
 such a history, where the setting reads the trace (`ReadsTrace`) and the references
 the state's roots hold are the last the trace bound there (`BoundLast`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

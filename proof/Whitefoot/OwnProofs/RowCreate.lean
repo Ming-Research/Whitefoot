@@ -1,7 +1,9 @@
-import Whitefoot.OwnProofs.ReleaseWork
-import Whitefoot.OwnProofs.RowNext
-import Whitefoot.OwnProofs.RowSteps
-import Whitefoot.OwnProofs.Joins
+module
+
+public import Whitefoot.OwnProofs.ReleaseWork
+public import Whitefoot.OwnProofs.RowNext
+public import Whitefoot.OwnProofs.RowSteps
+public import Whitefoot.OwnProofs.Joins
 
 /-!
 # A creation keeps the frame invariant
@@ -12,6 +14,9 @@ these writes against the last recorded binding, including the base of a
 range with no elements. We relate that record to the reference in the store
 and keep both away from an object that has not yet been created.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace Creation
@@ -153,7 +158,7 @@ structure Tracked (o : ObjId) (u : Store) (t : History) : Prop where
   refs : ∀ r x ts, u.root? r = some x → x.targets = some ts →
     Away o ts x.base ∧ ∃ i, lastBind t r = some (i, ts, x.support)
 
-private def rootObjects : Root → List ObjId
+def rootObjects : Root → List ObjId
   | .state o => [o]
   | _ => []
 

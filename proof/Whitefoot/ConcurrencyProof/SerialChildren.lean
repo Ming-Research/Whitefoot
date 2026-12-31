@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.SerialJoins
-import Whitefoot.ConcurrencyProof.FrameSample
+module
+
+public import Whitefoot.ConcurrencyProof.SerialJoins
+public import Whitefoot.ConcurrencyProof.FrameSample
 
 /-!
 # The strands a frame started
@@ -8,6 +10,9 @@ A frame's children are contexts it started and has not joined, never members of
 a site (`contexts`), and a strand that waits at a join which reduces cells
 waits for members of a site (`members`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.SerialChildren
 

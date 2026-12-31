@@ -1,13 +1,18 @@
-import Whitefoot.DescribeProof.EntrySteps
-import Whitefoot.ConcurrencyProof.StrandOrigins
-import Whitefoot.OwnProofs.ConsumeKeeps
-import Whitefoot.OwnProofs.RowEditEvents
+module
+
+public import Whitefoot.DescribeProof.EntrySteps
+public import Whitefoot.ConcurrencyProof.StrandOrigins
+public import Whitefoot.OwnProofs.ConsumeKeeps
+public import Whitefoot.OwnProofs.RowEditEvents
 
 /-! # What a member receives at launch [PAR-1, PAR-2, REF-2]
 
 A binding event in the new activation and the continuing validity of
 the source selection are two different facts. In particular, copying a
 range with no elements emits a binding even if the source was invalid. -/
+
+@[expose] public section
+
 
 namespace Kernel.MemberEntry
 

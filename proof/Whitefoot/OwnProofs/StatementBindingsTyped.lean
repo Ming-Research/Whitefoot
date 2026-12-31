@@ -1,7 +1,9 @@
-import Whitefoot.OwnProofs.ExitHolding
-import Whitefoot.OwnProofs.WalkOrder
-import Whitefoot.OwnProofs.RowPrefixBindings
-import Whitefoot.ConcurrencyProof.MemberPlaceFrame
+module
+
+public import Whitefoot.OwnProofs.ExitHolding
+public import Whitefoot.OwnProofs.WalkOrder
+public import Whitefoot.OwnProofs.RowPrefixBindings
+public import Whitefoot.ConcurrencyProof.MemberPlaceFrame
 
 /-!
 # The statement bindings that name an object's state (#1620)
@@ -24,6 +26,9 @@ strand that names the object against a type the object was created at
 (`beginAtType`): a type of a binding that already named the object, or of the
 object's creation.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StatementBindings

@@ -1,5 +1,7 @@
-import Whitefoot.DescriptorShape
-import Whitefoot.DescribeProof.Forms.HeldSlots
+module
+
+public import Whitefoot.DescriptorShape
+public import Whitefoot.DescribeProof.Forms.HeldSlots
 
 /-!
 # Where a borrow uses a held operand (part L8, #2122)
@@ -8,6 +10,9 @@ A second row that accepts a reference can finish after a borrow. In that
 case a held operand can occur inside the borrowed place. The second row
 moves it as an index, or as either endpoint of a range [REF-4].
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 
@@ -39,10 +44,10 @@ private theorem held_atom (a : Tree) :
     · rw [List.mem_singleton.1 new]
       exact .inr rfl
 
-private def Accounted (initial : List (String × Tree)) (st : List Tree × List (String × Tree)) : Prop :=
+def Accounted (initial : List (String × Tree)) (st : List Tree × List (String × Tree)) : Prop :=
   ∀ z ∈ st.2, z ∈ initial ∨ ∃ step ∈ st.1, HeldOffset z.1 step
 
-private theorem Accounted.snoc {done : List Tree} {before after : List (String × Tree)}
+theorem Accounted.snoc {done : List Tree} {before after : List (String × Tree)}
     (h : Accounted held (done, before)) {s : Tree} (step : ∀ z ∈ after, z ∈ before ∨ HeldOffset z.1 s) :
     Accounted held (done ++ [s], after) := by
   intro z mem

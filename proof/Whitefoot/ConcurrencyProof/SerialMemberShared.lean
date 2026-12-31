@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.SerialMemberOwed
-import Whitefoot.ConcurrencyProof.SerialLike
-import Whitefoot.ConcurrencyProof.ReplayMatch
+module
+
+public import Whitefoot.ConcurrencyProof.SerialMemberOwed
+public import Whitefoot.ConcurrencyProof.SerialLike
+public import Whitefoot.ConcurrencyProof.ReplayMatch
 
 /-!
 # What the running member's step leaves shared
@@ -14,6 +16,9 @@ The member's saved destinations name no copy, and its bottom frame has none, at
 every machine of its run (`dests`): so the starter reaches the place the
 member's stands for.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.SerialMemberShared
 

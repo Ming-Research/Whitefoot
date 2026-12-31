@@ -1,4 +1,6 @@
-import Whitefoot.ConcurrencyProof.MemberObjects
+module
+
+public import Whitefoot.ConcurrencyProof.MemberObjects
 
 /-!
 # Where an owed end of life puts an object's state (#1958)
@@ -12,6 +14,9 @@ place lies in (`receives_reached`).
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine for part L12's simulation.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace OwedReceivers

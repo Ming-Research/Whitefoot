@@ -1,10 +1,12 @@
-import Whitefoot.StampedRow
-import Whitefoot.ConcurrencyProof.MemberHandles
-import Whitefoot.OwnProofs.Store
-import Whitefoot.OwnProofs.Handles
-import Whitefoot.RelProofs
-import Whitefoot.OwnProofs.Overlap
-import Whitefoot.ConcurrencyProof.MemberPlaceFrame
+module
+
+public import Whitefoot.StampedRow
+public import Whitefoot.ConcurrencyProof.MemberHandles
+public import Whitefoot.OwnProofs.Store
+public import Whitefoot.OwnProofs.Handles
+public import Whitefoot.RelProofs
+public import Whitefoot.OwnProofs.Overlap
+public import Whitefoot.ConcurrencyProof.MemberPlaceFrame
 
 /-! # Protection of frozen values and private words through their lifetimes (#1122)
 
@@ -12,6 +14,9 @@ The object record distinguishes an absent object from a dead object
 whose value may still await release. The handle count can differ between
 two executions, even when both still have a handle.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ObjectPlaces
@@ -191,7 +196,7 @@ theorem Target.identity {k : ObjKind} {x : ObjId} (h : Target o r)
   subst r
   cases k <;> simp [Target, ObjKind.root] at h <;> exact h.symm
 
-private theorem Target.ofObject {i : ObjId} (h : Target o r)
+theorem Target.ofObject {i : ObjId} (h : Target o r)
     (eq : r = .frozen i ∨ r = .word i) : o = i := by
   rcases eq with eq | eq
   · exact h.identity (k := .frozen) eq
@@ -205,17 +210,17 @@ theorem Target.other {a : Access} {hs : List ObjId} (h : Target o r)
 
 /-- A frozen root or a word is no state: nothing is admitted at it by an
 object held. -/
-private theorem Target.away {hs : List ObjId} (h : Target o r) : Away r hs := by
+theorem Target.away {hs : List ObjId} (h : Target o r) : Away r hs := by
   rintro x rfl
   rcases h with h | h <;> cases h
 
-private theorem RootTarget.binding (h : RootTarget o r) (act : ActId) (name : String) :
+theorem RootTarget.binding (h : RootTarget o r) (act : ActId) (name : String) :
     r ≠ .binding act name := by
   rcases h with h | rfl
   · exact Target.binding h act name
   · simp
 
-private theorem RootTarget.identity {k : ObjKind} {x : ObjId} (h : RootTarget o r)
+theorem RootTarget.identity {k : ObjKind} {x : ObjId} (h : RootTarget o r)
     (eq : r = k.root x) : o = x := by
   subst r
   cases k <;> simp [RootTarget, Target, ObjKind.root] at h <;> exact h.symm
@@ -226,7 +231,7 @@ private theorem admittedState {a : Access} {hs : List ObjId} {x : ObjId}
   simp [Access.admitted, root] at ok
   simpa using ok
 
-private theorem RootTarget.other {a : Access} {hs : List ObjId} (h : RootTarget o r)
+theorem RootTarget.other {a : Access} {hs : List ObjId} (h : RootTarget o r)
     (away : Away r hs) (ok : a.admitted hs = true) (write : a.kind ≠ .read)
     (plain : a.claim = false) : r ≠ a.place.root := by
   rcases h with h | root
@@ -235,7 +240,7 @@ private theorem RootTarget.other {a : Access} {hs : List ObjId} (h : RootTarget 
     exact away o root (admittedState root ok)
 
 /-- The strands' writes are admitted only under objects they hold. -/
-private theorem Away.write {reach : StrandReach} (h : Away r reach.holding) :
+theorem Away.write {reach : StrandReach} (h : Away r reach.holding) :
     Away r reach.writeHolding := by
   intro x hx mem
   unfold StrandReach.writeHolding at mem
@@ -325,10 +330,10 @@ def Creates (L : Prop) (r : Root) (k : EvKind) : Prop :=
   ∀ a : Access, k = .access a → a.place.root = r →
     a.kind = .read ∨ (a.kind = .write ∧ a.place.path = []) ∨ (a.kind = .consume ∧ L)
 
-private theorem NoWrite.mono {L' : Prop} {k : EvKind} (h : L → L') (n : NoWrite L r k) :
+theorem NoWrite.mono {L' : Prop} {k : EvKind} (h : L → L') (n : NoWrite L r k) :
     NoWrite L' r k := fun a ha hr => ⟨(n a ha hr).1, fun c => h ((n a ha hr).2 c)⟩
 
-private theorem Creates.mono {L' : Prop} {k : EvKind} (h : L → L') (n : Creates L r k) :
+theorem Creates.mono {L' : Prop} {k : EvKind} (h : L → L') (n : Creates L r k) :
     Creates L' r k := by
   intro a ha hr
   rcases n a ha hr with c | c | ⟨c, l⟩
@@ -336,7 +341,7 @@ private theorem Creates.mono {L' : Prop} {k : EvKind} (h : L → L') (n : Create
   · exact .inr (.inl c)
   · exact .inr (.inr ⟨c, h l⟩)
 
-private theorem Creates.of {k : EvKind} (n : NoWrite L r k) : Creates L r k := by
+theorem Creates.of {k : EvKind} (n : NoWrite L r k) : Creates L r k := by
   intro a ha hr
   obtain ⟨no, cons⟩ := n a ha hr
   cases hk : a.kind with
@@ -355,27 +360,27 @@ write to this root; a consumption of it only where `L`. -/
 def Log (L : Prop) (r : Root) (m n : Machine P) : Prop :=
   ∃ es, n.trace.toList = m.trace.toList ++ es ∧ ∀ e ∈ es, NoWrite L r e.kind
 
-private theorem Log.refl (m : Machine P) : Log L r m m :=
+theorem Log.refl (m : Machine P) : Log L r m m :=
   ⟨[], by simp, by simp⟩
 
-private theorem Log.mono {L' : Prop} (h : L → L') (a : Log L r m n) : Log L' r m n := by
+theorem Log.mono {L' : Prop} (h : L → L') (a : Log L r m n) : Log L' r m n := by
   obtain ⟨es, eq, safe⟩ := a
   exact ⟨es, eq, fun e he => (safe e he).mono h⟩
 
-private theorem Log.trans (a : Log L r m n) (b : Log L r n v) : Log L r m v := by
+theorem Log.trans (a : Log L r m n) (b : Log L r n v) : Log L r m v := by
   obtain ⟨xs, ex, hx⟩ := a
   obtain ⟨ys, ey, hy⟩ := b
   refine ⟨xs ++ ys, by rw [ey, ex, List.append_assoc], ?_⟩
   intro e he
   exact (List.mem_append.mp he).elim (hx e) (hy e)
 
-private theorem Log.keeps (a : Log L r m n) {e : Event} (h : e ∈ m.trace.toList) :
+theorem Log.keeps (a : Log L r m n) {e : Event} (h : e ∈ m.trace.toList) :
     e ∈ n.trace.toList := by
   obtain ⟨es, eq, _⟩ := a
   rw [eq]
   exact List.mem_append_left _ h
 
-private theorem Log.emit (s : StrandId) {ks : List EvKind} (safe : ∀ k ∈ ks, NoWrite L r k) :
+theorem Log.emit (s : StrandId) {ks : List EvKind} (safe : ∀ k ∈ ks, NoWrite L r k) :
     Log L r m (m.emit s ks) := by
   unfold Machine.emit
   split
@@ -416,14 +421,14 @@ structure Quiet (o : ObjId) (r : Root) (m n : Machine P) : Prop where
   members : ∀ z ∈ m.members, z ∈ n.members
   threads : ∀ t ∈ n.strands, t ∈ m.strands ∨ Thread r (life n o) t
 
-private theorem Quiet.refl (m : Machine P) : Quiet o r m m :=
+theorem Quiet.refl (m : Machine P) : Quiet o r m m :=
   ⟨rfl, rfl, rfl, rfl, .refl _, fun _ h => h, fun _ h => .inl h⟩
 
-private theorem Quiet.noteLaunch (x : StrandId) (site : Nat) (pt : P) :
+theorem Quiet.noteLaunch (x : StrandId) (site : Nat) (pt : P) :
     Quiet o r m (m.noteLaunch x site pt) :=
   ⟨rfl, rfl, rfl, rfl, .refl _, fun _ h => h, fun _ h => .inl h⟩
 
-private theorem Quiet.trans (a : Quiet o r m n) (b : Quiet o r n v) : Quiet o r m v := by
+theorem Quiet.trans (a : Quiet o r m n) (b : Quiet o r n v) : Quiet o r m v := by
   refine ⟨b.root.trans a.root, b.live.trans a.live, b.count.trans a.count,
     b.record.trans a.record, a.log.trans (b.log.mono (lifeBack a.live)),
     fun z hz => b.members z (a.members z hz), ?_⟩
@@ -453,7 +458,7 @@ theorem Quiet.validAny (h : Quiet o r m n) (good : ValidAny o r m) : ValidAny o 
 theorem Quiet.valid (h : Quiet o r m n) (good : Valid o r m) : Valid o r n :=
   ⟨h.validAny good.toValidAny, good.target⟩
 
-private theorem Quiet.emit (s : StrandId) {ks : List EvKind}
+theorem Quiet.emit (s : StrandId) {ks : List EvKind}
     (safe : ∀ k ∈ ks, NoWrite (life m o = some false) r k) :
     Quiet o r m (m.emit s ks) := by
   have log := Log.emit (m := m) s safe
@@ -464,23 +469,23 @@ private theorem Quiet.emit (s : StrandId) {ks : List EvKind}
   · rw [ite_eq_right test] at log
     exact ⟨rfl, rfl, rfl, rfl, log, fun _ h => h, fun _ h => .inl h⟩
 
-private theorem Quiet.store (b : Store) (eq : b.root? r = m.store.root? r) :
+theorem Quiet.store (b : Store) (eq : b.root? r = m.store.root? r) :
     Quiet o r m {m with store := b} :=
   ⟨eq, rfl, rfl, rfl, ⟨[], by simp, by simp⟩, fun _ h => h, fun _ h => .inl h⟩
 
-private theorem Quiet.dropActivations (target : RootTarget o r) (acts : List ActId) :
+theorem Quiet.dropActivations (target : RootTarget o r) (acts : List ActId) :
     Quiet o r m (m.dropActivations acts) :=
   ⟨dropRoots target m.store acts, rfl, rfl, rfl, ⟨[], by simp [Machine.dropActivations], by simp⟩,
     fun _ h => h, fun _ h => .inl h⟩
 
-private theorem Quiet.update {x : ObjId} {ob : Obj} (lookup : m.obj? x = some ob)
+theorem Quiet.update {x : ObjId} {ob : Obj} (lookup : m.obj? x = some ob)
     (v : Obj) (same : v.live = ob.live) : Quiet o r m (m.setObj x v) :=
   ⟨rfl, sameLife lookup v same o, rfl, rfl, ⟨[], by simp [Machine.setObj], by simp⟩,
     fun _ h => h, fun _ h => .inl h⟩
 
 /-- A control takes its new counters from the state before it writes
 its result or emits events. Only creation advances the object index. -/
-private theorem Quiet.counts (q : Quiet o r m n) (x : StrandId) (c : Counts)
+theorem Quiet.counts (q : Quiet o r m n) (x : StrandId) (c : Counts)
     (same : c.creations = (m.counts x).creations) : Quiet o r m (n.setCounts x c) := by
   refine ⟨q.root, q.live, ?_, q.record, q.log, q.members, q.threads⟩
   rw [countsSet]
@@ -490,7 +495,7 @@ private theorem Quiet.counts (q : Quiet o r m n) (x : StrandId) (c : Counts)
     exact same
   · exact q.count
 
-private theorem Quiet.strand (t : Strand P) (good : Thread r (life m o) t) :
+theorem Quiet.strand (t : Strand P) (good : Thread r (life m o) t) :
     Quiet o r m (m.setStrand t) := by
   refine ⟨rfl, rfl, rfl, rfl, ⟨[], by simp [Machine.setStrand], by simp⟩,
     fun _ h => h, ?_⟩
@@ -500,7 +505,7 @@ private theorem Quiet.strand (t : Strand P) (good : Thread r (life m o) t) :
   · exact .inr good
   · exact .inl hu
 
-private theorem Quiet.write {hs : List ObjId} {p : Place} {w : Held}
+theorem Quiet.write {hs : List ObjId} {p : Place} {w : Held}
     (target : RootTarget o r) (away : Away r hs) (h : lifecycleWrite m s hs p w = .ok n) :
     Quiet o r m n := by
   simp only [lifecycleWrite] at h
@@ -514,7 +519,7 @@ private theorem Quiet.write {hs : List ObjId} {p : Place} {w : Held}
   unfold EvKind.ofWrite RowEvent.ofWrite
   split <;> simp [NoWrite, RowEvent.toEvKind, Ne.symm ne]
 
-private theorem Quiet.writes {hs : List ObjId} {ps : List (Place × Held)}
+theorem Quiet.writes {hs : List ObjId} {ps : List (Place × Held)}
     (target : RootTarget o r) (away : Away r hs) (h : writePairs m s hs ps = .ok n) :
     Quiet o r m n := by
   induction ps generalizing m with
@@ -526,7 +531,7 @@ private theorem Quiet.writes {hs : List ObjId} {ps : List (Place × Held)}
     rename_i u write
     exact (Quiet.write target away write).trans (ih h)
 
-private theorem Quiet.share {hs : List ObjId} {x : ObjId} {dest : Place}
+theorem Quiet.share {hs : List ObjId} {x : ObjId} {dest : Place}
     (target : RootTarget o r) (away : Away r hs) (h : Kernel.share m s hs x dest = .ok n) :
     Quiet o r m n := by
   unfold Kernel.share at h
@@ -536,7 +541,7 @@ private theorem Quiet.share {hs : List ObjId} {x : ObjId} {dest : Place}
   exact (Quiet.update ho {ob with handles := ob.handles + 1} rfl).trans
     ((Quiet.emit s (ks := [.share x]) (by simp [NoWrite])).trans (Quiet.write target away h))
 
-private theorem Quiet.beginAtomic {x : ObjId} (h : beginStatement m s x = .ok n) :
+theorem Quiet.beginAtomic {x : ObjId} (h : beginStatement m s x = .ok n) :
     Quiet o r m n := by
   unfold beginStatement at h
   split at h <;> try contradiction
@@ -546,14 +551,14 @@ private theorem Quiet.beginAtomic {x : ObjId} (h : beginStatement m s x = .ok n)
   exact (Quiet.update ho {ob with handles := ob.handles + 1} rfl).trans
     (Quiet.emit s (by simp [NoWrite]))
 
-private theorem Quiet.beginAll {xs : List ObjId} (h : beginStatements m s xs = .ok n) : Quiet o r m n :=
+theorem Quiet.beginAll {xs : List ObjId} (h : beginStatements m s xs = .ok n) : Quiet o r m n :=
   beginStatements_keeps (R := fun u => Quiet o r m u) (fun _ kept one => kept.trans (Quiet.beginAtomic one))
     (.refl m) h
 
-private def Queue (r : Root) (l : Option Bool) (ps : List Pending) :=
+def Queue (r : Root) (l : Option Bool) (ps : List Pending) :=
   ∀ p ∈ ps, Owed r l p
 
-private theorem Queue.append {l : Option Bool} {as bs : List Pending}
+theorem Queue.append {l : Option Bool} {as bs : List Pending}
     (a : Queue r l as) (b : Queue r l bs) : Queue r l (as ++ bs) := by
   intro p hp
   exact (List.mem_append.mp hp).elim (a p) (b p)
@@ -632,7 +637,7 @@ private theorem closed {handle dest : Place} {hs : List ObjId} {ps : List Pendin
   exact ⟨(Quiet.store store (putOther put handleNe)).trans
     ((Quiet.emit s (by simp [NoWrite, Ne.symm handleNe])).trans keep), owed⟩
 
-private theorem Quiet.reduce {reach : StrandReach} {acts : List ActId} {i : Nat}
+theorem Quiet.reduce {reach : StrandReach} {acts : List ActId} {i : Nat}
     {cells : List Cell} (target : RootTarget o r) (away : Away r reach.writeHolding)
     (h : reduceCells m s reach acts i cells = .ok n) : Quiet o r m n := by
   refine reduceCells_keeps (R := Quiet o r m) h (fun ks reads => Quiet.emit s ?_) (fun a b x _ before hu => ?_)
@@ -659,7 +664,7 @@ private theorem Quiet.reduce {reach : StrandReach} {acts : List ActId} {i : Nat}
       · cases hu
         exact Quiet.emit s (copies _)
 
-private theorem Quiet.results {reach : StrandReach} {ids : List StrandId}
+theorem Quiet.results {reach : StrandReach} {ids : List StrandId}
     (target : RootTarget o r) (away : Away r reach.writeHolding)
     (h : joinResults m s reach ids = .ok n) : Quiet o r m n := by
   induction ids generalizing m with
@@ -673,7 +678,7 @@ private theorem Quiet.results {reach : StrandReach} {ids : List StrandId}
       exact (Quiet.write target away hu).trans (ih h)
     · exact ih h
 
-private theorem Quiet.member (target : RootTarget o r) (id : StrandId) (key : MemberKey)
+theorem Quiet.member (target : RootTarget o r) (id : StrandId) (key : MemberKey)
     (act : ActId) (args : List (String × Held)) (added : List (Strand P))
     (good : ∀ t ∈ added, Thread r (life m o) t) :
     Quiet o r m {m with
@@ -734,7 +739,7 @@ private theorem inOrder (target : RootTarget o r) (x : StrandId) (site i : Nat)
       exact ⟨suffix ++ [(m.counts x).started], by rw [← List.append_assoc, he]⟩
     · exact frames f prev
 
-private theorem Quiet.child (target : RootTarget o r) (act : ActId)
+theorem Quiet.child (target : RootTarget o r) (act : ActId)
     (args : List (String × Held)) (t : Strand P) (good : Thread r (life m o) t) :
     Quiet o r m {m with store := bindArgs m.store act args, strands := m.strands ++ [t]} := by
   refine ⟨bindRoot target _ _ _, rfl, rfl, rfl, ⟨[], by simp, by simp⟩,
@@ -1083,9 +1088,9 @@ A control or a pending step can change the protected root only at
 creation or when it is dead. Record the trace extension so a row's
 earlier reads remain available after its control executes. -/
 
-private def nextId (m : Machine P) (x : StrandId) : ObjId := (x, (m.counts x).creations)
+def nextId (m : Machine P) (x : StrandId) : ObjId := (x, (m.counts x).creations)
 
-private structure Action (o : ObjId) (r : Root) (x : StrandId) (m n : Machine P) : Prop where
+structure Action (o : ObjId) (r : Root) (x : StrandId) (m n : Machine P) : Prop where
   valid : ValidAny o r n
   members : ∀ z ∈ m.members, z ∈ n.members
   stays : life m o ≠ none → life n o ≠ none
@@ -1102,7 +1107,7 @@ private structure Action (o : ObjId) (r : Root) (x : StrandId) (m n : Machine P)
 
 variable {x : StrandId}
 
-private theorem Quiet.action (q : Quiet o r m n) (ok : ValidAny o r m) : Action o r x m n := by
+theorem Quiet.action (q : Quiet o r m n) (ok : ValidAny o r m) : Action o r x m n := by
   refine ⟨q.validAny ok, q.members, by rw [q.live]; exact id, by rw [q.live]; exact id,
     fun absent present => (present (q.live.trans absent)).elim,
     fun diff => (diff q.root.symm).elim, ?_, fun _ h2 _ => q.root.trans h2,
@@ -1110,7 +1115,7 @@ private theorem Quiet.action (q : Quiet o r m n) (ok : ValidAny o r m) : Action 
   obtain ⟨es, eq, safe⟩ := q.log
   exact ⟨es, eq, .inr fun e he => (safe e he).mono (lifeDead q.live)⟩
 
-private theorem Action.post (a : Action o r x m n) (q : Quiet o r n v) : Action o r x m v := by
+theorem Action.post (a : Action o r x m n) (q : Quiet o r n v) : Action o r x m v := by
   refine ⟨q.validAny a.valid, fun z hz => q.members z (a.members z hz), ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · rw [q.live]; exact a.stays
   · rw [q.live]; exact a.dead
@@ -1139,7 +1144,7 @@ private theorem Action.post (a : Action o r x m n) (q : Quiet o r n v) : Action 
     obtain ⟨more, hm, _⟩ := q.log
     exact ⟨es ++ more, by rw [hm, he, List.append_assoc], e, List.mem_append_left _ mem, kind⟩
 
-private theorem Action.store (a : Action o r x m n) (store : Store)
+theorem Action.store (a : Action o r x m n) (store : Store)
     (allowed : store.root? r = n.store.root? r ∨ life n o = some false) :
     Action o r x m {n with store} := by
   refine ⟨⟨a.valid.root, a.valid.records, a.valid.bound, a.valid.creation, a.valid.threads,
@@ -1156,7 +1161,7 @@ private theorem Action.store (a : Action o r x m n) (store : Store)
     · rw [eq]; exact a.empty h1 h2 h3
     · rw [h3] at dead; cases dead
 
-private theorem Queue.later {l l' : Option Bool} {ps : List Pending} (q : Queue r l ps)
+theorem Queue.later {l l' : Option Bool} {ps : List Pending} (q : Queue r l ps)
     (dead : l = some false → l' = some false) : Queue r l' ps := by
   intro p hp
   cases p with
@@ -1164,13 +1169,13 @@ private theorem Queue.later {l l' : Option Bool} {ps : List Pending} (q : Queue 
   | endOfLife => exact q _ hp
   | drop => trivial
 
-private theorem HeldAway.later {l l' : Option Bool} {t : Strand P} (h : HeldAway r l t)
+theorem HeldAway.later {l l' : Option Bool} {t : Strand P} (h : HeldAway r l t)
     (back : l' = none → l = none) : HeldAway r l' t :=
   fun x hx hl => h x hx (back hl)
 
 /-- A strand that keeps what it holds and reaches, and whose mode begins no
 statement, is away from the state as the strand was. -/
-private theorem HeldAway.mode {l : Option Bool} {t t' : Strand P} (h : HeldAway r l t)
+theorem HeldAway.mode {l : Option Bool} {t t' : Strand P} (h : HeldAway r l t)
     (hold : t'.holding = t.holding) (inside : t'.within = t.within)
     (nb : ∀ x, Mode.begun x t'.mode = false) : HeldAway r l t' := by
   intro x hx hl
@@ -1179,7 +1184,7 @@ private theorem HeldAway.mode {l : Option Bool} {t t' : Strand P} (h : HeldAway 
 
 /-- A strand whose mode is an atomic statement keeps its relation to the state
 as the statement goes on. -/
-private theorem HeldAway.atomic {l : Option Bool} {t t' : Strand P} {i : ObjId} {hd : Atomic}
+theorem HeldAway.atomic {l : Option Bool} {t t' : Strand P} {i : ObjId} {hd : Atomic}
     {seen seen' : List (Held × Nat)} {next next' : P} (h : HeldAway r l t)
     (mode : t.mode = .atomic i hd seen next) (hold : t'.holding = t.holding)
     (inside : t'.within = t.within) (mode' : t'.mode = .atomic i hd seen' next') :
@@ -1191,22 +1196,22 @@ private theorem HeldAway.atomic {l : Option Bool} {t t' : Strand P} {i : ObjId} 
   rw [mode']
   exact c
 
-private theorem Action.back (a : Action o r x m n) : life n o = none → life m o = none :=
+theorem Action.back (a : Action o r x m n) : life n o = none → life m o = none :=
   fun h => Classical.byContradiction fun ne => a.stays ne h
 
-private theorem RootTarget.stateEq {x : ObjId} (h : RootTarget o r) (hx : r = .state x) : x = o := by
+theorem RootTarget.stateEq {x : ObjId} (h : RootTarget o r) (hx : r = .state x) : x = o := by
   rcases h with h | h
   · rcases h with h | h <;> rw [h] at hx <;> cases hx
   · rw [h] at hx
     cases hx
     rfl
 
-private theorem Target.abs {l : Option Bool} (h : Target o r) : Abs r l := by
+theorem Target.abs {l : Option Bool} (h : Target o r) : Abs r l := by
   rintro x rfl
   rcases h with h | h <;> cases h
 
 /-- No strand holds or reaches the state of an object that has no record. -/
-private theorem Thread.reachAway {l : Option Bool} {t : Strand P} (good : Thread r l t)
+theorem Thread.reachAway {l : Option Bool} {t : Strand P} (good : Thread r l t)
     (abs : Abs r l) : Away r t.reach.holding := by
   intro x hx mem
   have h := good.2.2 x hx (abs x hx)
@@ -1327,7 +1332,7 @@ private theorem released (ok : ValidAny o r m) {p : Place} {walk : Owned → Lis
     · exact .refl _
     · exact Quiet.emit s (by simp [NoWrite])
 
-private theorem Quiet.set (q : Quiet o r m n) (t : Strand P) (good : Thread r (life m o) t) :
+theorem Quiet.set (q : Quiet o r m n) (t : Strand P) (good : Thread r (life m o) t) :
     Quiet o r m (n.setStrand t) :=
   q.trans (.strand t (by rw [q.live]; exact good))
 
@@ -1358,7 +1363,7 @@ private theorem pending (ok : ValidAny o r m) {t : Strand P} {p : Pending} {eff 
     refine Quiet.action (Quiet.set ?_ _ good) ok
     exact (Quiet.emit t.id (noEnds m act)).trans (Quiet.dropActivations ok.root [act])
 
-private theorem Quiet.setBoth (q : Quiet o r m n) (x : StrandId) (c : Counts) :
+theorem Quiet.setBoth (q : Quiet o r m n) (x : StrandId) (c : Counts) :
     Quiet o r (m.setCounts x c) (n.setCounts x c) := by
   refine ⟨q.root, q.live, ?_, q.record, q.log, q.members, q.threads⟩
   rw [countsSet, countsSet]
@@ -1366,7 +1371,7 @@ private theorem Quiet.setBoth (q : Quiet o r m n) (x : StrandId) (c : Counts) :
   · rfl
   · exact q.count
 
-private def addObject (m : Machine P) (i : ObjId) (kind : ObjKind)
+def addObject (m : Machine P) (i : ObjId) (kind : ObjKind)
     (walk : Owned → List ObjId) (value : Owned) : Machine P :=
   {m with
     store := m.store.setRoot (kind.root i) (some (.owned value))
@@ -1512,14 +1517,14 @@ private theorem created (ok : ValidAny o r m) (origin : m.originOf s = x)
 
 /-! ## Row controls -/
 
-private theorem Frames.cons {f : Frame P} {fs : List (Frame P)}
+theorem Frames.cons {f : Frame P} {fs : List (Frame P)}
     (first : s <+: f.origin) (rest : Frames s fs) : Frames s (f :: fs) := by
   intro g hg
   rcases List.mem_cons.mp hg with rfl | prev
   · exact first
   · exact rest g prev
 
-private theorem Thread.goto {t : Strand P} {l : Option Bool} (good : Thread r l t) (next : P) :
+theorem Thread.goto {t : Strand P} {l : Option Bool} (good : Thread r l t) (next : P) :
     Thread r l (t.goto next) := by
   cases eq : t.frames with
   | cons f fs =>
@@ -1529,7 +1534,7 @@ private theorem Thread.goto {t : Strand P} {l : Option Bool} (good : Thread r l 
     · exact fun g hg => good.1 g (by rw [eq]; exact List.mem_cons_of_mem _ hg)
   | nil => simpa only [Strand.goto, eq] using good
 
-private theorem Quiet.endRun (status : List Held) (s : StrandId) :
+theorem Quiet.endRun (status : List Held) (s : StrandId) :
     Quiet o r m (({m with ended := some status} : Machine P).emit s [.ended]) := by
   refine Quiet.trans ?_ (Quiet.emit s (by simp [NoWrite]))
   exact ⟨rfl, rfl, rfl, rfl, ⟨[], by simp, by simp⟩, fun _ h => h, fun _ h => .inl h⟩
@@ -1825,7 +1830,7 @@ theorem newEvents {es : List Event} (trace : n.trace.toList = m.trace.toList ++ 
   unfold stepEvents
   rw [trace, show m.trace.size = m.trace.toList.length by simp, List.drop_left]
 
-private theorem Action.change [Code C P] {c : C} (a : Action o r (m.originOf s) m n) :
+theorem Action.change [Code C P] {c : C} (a : Action o r (m.originOf s) m n) :
     ChangeAny c o r m n s := by
   refine ⟨⟨a.members, a.stays, a.dead, a.born, fun diff => ?_, ?_, a.empty, ?_, ?_, ?_, ?_, ?_⟩,
     a.valid⟩
@@ -1873,13 +1878,13 @@ private theorem Action.change [Code C P] {c : C} (a : Action o r (m.originOf s) 
 
 /-- A step that is quiet for the tracked root changes an object's record and
 frozen root or word as the one-step law says. -/
-private theorem Quiet.change [Code C P] (c : C) (q : Quiet o r m n) (ok : Valid o r m)
+theorem Quiet.change [Code C P] (c : C) (q : Quiet o r m n) (ok : Valid o r m)
     (s : StrandId) : Change c o r m n s :=
   (Action.change (c := c) (s := s) (q.action ok.toValidAny)).narrow ok.target
 
 /-! ## The row's trace and the single-step law -/
 
-private def events (s x : StrandId) (w : WindowStamp) (evs : List RowEvent) : List Event :=
+def events (s x : StrandId) (w : WindowStamp) (evs : List RowEvent) : List Event :=
   (w.kinds evs).map fun k => ⟨s, k, x, false⟩
 
 private theorem accessEvent (w : WindowStamp) {a : Access} {evs : List RowEvent}
@@ -2195,7 +2200,7 @@ private theorem strandStep [Code C P] {c : C} {env : Env} {e : List Effect}
 
 /-- The machine a step leaves counts the effects the step took (`commit`),
 which changes no record, root or strand. -/
-private theorem ChangeAny.committed [Code C P] {c : C} {v : Machine P} (e : List Effect)
+theorem ChangeAny.committed [Code C P] {c : C} {v : Machine P} (e : List Effect)
     (h : ChangeAny c o r m v s) : ChangeAny c o r m (commit v e) s :=
   ⟨⟨h.members, h.stays, h.dead, h.born, h.changed, h.write, h.empty, h.made, h.wrote,
     h.extension, h.frozen, h.word⟩,
@@ -2340,7 +2345,7 @@ private theorem noClaim (facts : MemberFacts c env J V den T m)
 
 /-- Production marks just the new events. Their access kinds and the
 creation event in the earlier trace are unchanged. -/
-private theorem Quiet.mark (q : Quiet o r m n) :
+theorem Quiet.mark (q : Quiet o r m n) :
     Quiet o r m (n.markHost m.trace.size) := by
   obtain ⟨es, tr, safe⟩ := q.log
   refine ⟨q.root, q.live, q.count, q.record,
@@ -2350,7 +2355,7 @@ private theorem Quiet.mark (q : Quiet o r m n) :
     obtain ⟨a, ha, rfl⟩ := List.mem_map.mp he
     exact safe a ha
 
-private theorem Quiet.committed (q : Quiet o r m n) (eff : List Effect) :
+theorem Quiet.committed (q : Quiet o r m n) (eff : List Effect) :
     Quiet o r m (commit n eff) :=
   ⟨q.root, q.live, q.count, q.record, q.log, q.members, q.threads⟩
 
@@ -2534,7 +2539,7 @@ private theorem protect (law : StepLaw c) (facts : MemberFacts c env J V den T m
     have good : Valid o (.word o) u := root ▸ ok
     exact noClaim facts hist good path strand rest outside (members _ member) (word root) (root ▸ row)
 
-private theorem Valid.absent (ok : Valid o r m) (index : o.2 = (m.counts o.1).creations) :
+theorem Valid.absent (ok : Valid o r m) (index : o.2 = (m.counts o.1).creations) :
     m.obj? o = none := by
   cases h : m.obj? o with
   | none => rfl

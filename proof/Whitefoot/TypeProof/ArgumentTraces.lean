@@ -1,11 +1,16 @@
-import Whitefoot.TypeProof.ArgumentOccurrences
-import Whitefoot.TypeProof.ArgumentCallables
+module
+
+public import Whitefoot.TypeProof.ArgumentOccurrences
+public import Whitefoot.TypeProof.ArgumentCallables
 
 /-! # Tracing raw function arguments through expansion
 
 A raw function token comes with the entire suffix of its source row.
 The suffix after the current item is arbitrary here, so descending into
 a nested item does not change the list selected at the original token. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ArgumentExpansion
 

@@ -1,11 +1,16 @@
-import Whitefoot.DescribeProof.ReferentVersions.ArgumentFields
-import Whitefoot.StateProof.Fits
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.ArgumentFields
+public import Whitefoot.StateProof.Fits
 
 /-! # Field offsets recovered from a reference value (#2263)
 
 A saved target records only the path before its unknown suffix. A
 direct walk records the entire path. Both supply the same initial offsets,
 also for places reached later through an element of a slice. -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

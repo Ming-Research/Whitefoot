@@ -1,8 +1,10 @@
-import Whitefoot.OwnProofs.OpenStateShaped
-import Whitefoot.OwnProofs.OtherStrands
-import Whitefoot.OwnProofs.PendingObjectsEnded
-import Whitefoot.OwnProofs.RowControl
-import Whitefoot.OwnProofs.SharesKept
+module
+
+public import Whitefoot.OwnProofs.OpenStateShaped
+public import Whitefoot.OwnProofs.OtherStrands
+public import Whitefoot.OwnProofs.PendingObjectsEnded
+public import Whitefoot.OwnProofs.RowControl
+public import Whitefoot.OwnProofs.SharesKept
 
 /-!
 # Part L4: a waiting atomic statement's binding stays valid (#1811)
@@ -23,6 +25,9 @@ yet. So it is proved here of every machine an agreed run reaches
   (`OtherStrands.SparesStates`). A release a strand owes consumes no state of a
   live object, and each object a statement waits for is live.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace WaitingValid

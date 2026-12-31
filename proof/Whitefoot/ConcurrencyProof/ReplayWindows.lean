@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.MemberBirths
-import Whitefoot.ConcurrencyProof.ReplayControl
-import Whitefoot.ConcurrencyProof.ReplayPlaces
+module
+
+public import Whitefoot.ConcurrencyProof.MemberBirths
+public import Whitefoot.ConcurrencyProof.ReplayControl
+public import Whitefoot.ConcurrencyProof.ReplayPlaces
 
 /-! # Pending changes on the starter's way to a replay cut
 
@@ -9,13 +11,16 @@ entry names a frame waiting for a call in its own origin. This also applies
 to the starter while it runs earlier siblings in order.
 -/
 
+@[expose] public section
+
+
 namespace Kernel.ReplayWindows
 
 open ReplayPlaces
 
 variable {C P : Type} [Code C P] {c : C} {env : Env} {y : StrandId}
 
-private def At (m : Machine P) (id : StrandId) : Prop :=
+def At (m : Machine P) (id : StrandId) : Prop :=
   ∃ s, m.strand? id = some s ∧ s.mode = .run ∧ s.member = true ∧
     ∀ x ∈ s.windows, WaitingWindow x.1 s.frames
 

@@ -1,4 +1,6 @@
-import Whitefoot.ConcurrencyProof.MemberLineage.Ordinary
+module
+
+public import Whitefoot.ConcurrencyProof.MemberLineage.Ordinary
 
 /-! # The row of a running strand
 
@@ -7,6 +9,9 @@ source premises and launch records refer to the strand before that
 increment. A waiting control would contradict the view that permitted
 this strand's own launch.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.Lineage
 

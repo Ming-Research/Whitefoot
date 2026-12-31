@@ -1,5 +1,7 @@
-import Whitefoot.ReadBodies.Body
-import Whitefoot.ReadRecords.Core
+module
+
+public import Whitefoot.ReadBodies.Body
+public import Whitefoot.ReadRecords.Core
 
 /-!
 # What the bodies of a program leave unread
@@ -10,6 +12,9 @@ is passed over without an entry. A program with an entry gets no verdict of
 chapter 7. An entry is no rejection, and it covers what the entry of a function
 reaches: a statement that nothing reaches is refused by [FN-11].
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadBodies
 

@@ -1,4 +1,6 @@
-import Whitefoot.TypeProof.Sources
+module
+
+public import Whitefoot.TypeProof.Sources
 
 /-! # Types of values at a successful entry
 
@@ -6,6 +8,9 @@ The entry supplies success of the executable checks. Recovering their
 questions, following the arguments, and relating fields to written uses
 are separate obligations. Only the last theorem combines their answers.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace L3

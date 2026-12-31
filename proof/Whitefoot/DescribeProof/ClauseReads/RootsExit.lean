@@ -1,9 +1,11 @@
-import Whitefoot.DescribeProof.ClauseReads.RootsJudged
-import Whitefoot.DescribeProof.Since
-import Whitefoot.OwnProofs.ExitHistory
-import Whitefoot.OwnProofs.ExitHoldBase
-import Whitefoot.OwnProofs.ExitQueue
-import Whitefoot.OwnProofs.RowKeySets
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.RootsJudged
+public import Whitefoot.DescribeProof.Since
+public import Whitefoot.OwnProofs.ExitHistory
+public import Whitefoot.OwnProofs.ExitHoldBase
+public import Whitefoot.OwnProofs.ExitQueue
+public import Whitefoot.OwnProofs.RowKeySets
 
 /-!
 # A read judged where a row ends scopes (part L8, #2028)
@@ -27,6 +29,9 @@ None of them touches what the relation reads (`stands_left`).
   (`boundary_tracks`), and the roots of those are live
   (`LiveTargets.TargetsLive`, `LiveSelectors.SelectorsLive`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof.RootsLive

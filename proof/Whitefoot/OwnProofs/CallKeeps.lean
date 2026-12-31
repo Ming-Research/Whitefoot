@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.StrandOrigins
-import Whitefoot.OwnProofs.CallMoves
-import Whitefoot.OwnProofs.CallSpares
+module
+
+public import Whitefoot.ConcurrencyProof.StrandOrigins
+public import Whitefoot.OwnProofs.CallMoves
+public import Whitefoot.OwnProofs.CallSpares
 
 /-!
 # A call keeps the references of its caller (#2135)
@@ -19,6 +21,9 @@ there, or `z` has a position in the declared types of the frames that wait
 other writes lie under the structural entries of the callee's row, which the
 waiting condition keeps off `z`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace CallKeeps
@@ -325,12 +330,12 @@ theorem Tracked.row_host (d : RowDone C P Ty) {w : Ongoing d.R} (fixed : Fixed w
 /-- What an access of an event may do to the places the reference names: it is
 not in the binding, it replaces no proper ancestor of one of them, and it covers
 none whose value it takes away. -/
-private def Leaves (r₀ : Root) (v : Held) (a : Access) : Prop :=
+def Leaves (r₀ : Root) (v : Held) (a : Access) : Prop :=
   a.place.root ≠ r₀ ∧ ∀ z, Names v z → Protected a.place z ∧
     (a.kind = .consume → a.updateTarget = false → a.place.covers z = false)
 
 omit [Code C P] [DecidableEq Ty] in
-private theorem Fixed.support (fixed : Fixed w r₀ v ts) {q : Place} (hq : q ∈ ts ++ v.support.places) :
+theorem Fixed.support (fixed : Fixed w r₀ v ts) {q : Place} (hq : q ∈ ts ++ v.support.places) :
     w.Old q.root := by
   rcases List.mem_append.mp hq with hq | hq
   · exact (fixed.roots q (.inl (by rw [fixed.targets]; exact hq))).1
@@ -360,7 +365,7 @@ private theorem passes_of (fixed : Fixed w r₀ v ts) {e : Event} (spares : w.Sp
     exact ((leaves a kind (by rw [take]; decide)).2 q (target hq)).2 take mark
 
 /-- The places a host call names stay off the reference at the row that makes it. -/
-private theorem Tracked.made_host (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m) (reach : R.Reached m)
+theorem Tracked.made_host (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m) (reach : R.Reached m)
     (live : m.ended = none) (history : R.AgreedRun m) (calm : R.Calm m) (found : m.strand? w.call.strand = some st)
     (pending : st.pending = []) (mode : st.mode = .run) (stack : st.frames = f :: callers) {name : String}
     {args : List Owned} {waits : Bool} {dest : Place} {writes : List Place} {next : P}
@@ -374,7 +379,7 @@ private theorem Tracked.made_host (fixed : Fixed w r₀ v ts) (t : Tracked w S r
 /-- An event of a step of the call leaves the places the reference names: it
 touches no old root, or a frame of the call made it by its row or its return, or
 it writes a place a host call of the call names. -/
-private theorem Tracked.event_leaves (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m) (reach : R.Reached m)
+theorem Tracked.event_leaves (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m) (reach : R.Reached m)
     (live : m.ended = none) (history : R.AgreedRun m) {e : Event} (leaves : w.Leaves m m' e) {a : Access}
     (kind : e.kind = .access a) (ne : a.kind ≠ .read) : Leaves r₀ v a := by
   have elsewhere : ¬ w.Old a.place.root → Leaves r₀ v a := by
@@ -423,7 +428,7 @@ private theorem Tracked.event_leaves (fixed : Fixed w r₀ v ts) (t : Tracked w 
 
 /-- The places frames of the call save stay off the reference: a step saves a new
 one only where the running row makes a call. -/
-private theorem Tracked.saved_step (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m) (h : R.StepFrom m s st m')
+theorem Tracked.saved_step (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m) (h : R.StepFrom m s st m')
     (direct : RunDirect R m) :
     ∀ y, m'.strand? w.call.strand = some y → ∀ up, y.frames = up ++ w.below → ∀ k ∈ up, ∀ d ∈ k.dests,
       d.root ≠ r₀ ∧ ∀ z, Names v z → Protected d z := by
@@ -476,7 +481,7 @@ private theorem Tracked.saved_step (fixed : Fixed w r₀ v ts) (t : Tracked w S 
 
 /-- The places of a host call the call's strand waits on after its own step stay
 off the reference: it made the call in that step. -/
-private theorem Tracked.hosts_step (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m) (h : R.StepFrom m s st m') :
+theorem Tracked.hosts_step (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m) (h : R.StepFrom m s st m') :
     ∀ y, m'.strand? w.call.strand = some y → ∀ k d ws p u, y.mode = .host k d ws p u → ∀ q ∈ d :: ws,
       q.root ≠ r₀ ∧ ∀ z, Names v z → Protected q z := by
   intro y there k d ws p u mode
@@ -500,7 +505,7 @@ private theorem Tracked.hosts_step (fixed : Fixed w r₀ v ts) (t : Tracked w S 
 
 /-- A step that keeps the call under way, and whose events leave the places the
 reference names, leaves the reference as it was. -/
-private theorem Tracked.after (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m) (reach : R.Reached m)
+theorem Tracked.after (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m) (reach : R.Reached m)
     (live : m.ended = none) (history : R.AgreedRun m) (next : w.At m') {new : List Event}
     (grows : m'.trace = m.trace ++ new.toArray) (all : ∀ e ∈ new, w.Leaves m m' e) (rel : FrameStep.Rel s m m')
     (moves : ∀ r, w.Old r → Standing r m.store →

@@ -1,5 +1,7 @@
-import Whitefoot.ViewsProof.Overlap
-import Whitefoot.ViewsProof.Positions
+module
+
+public import Whitefoot.ViewsProof.Overlap
+public import Whitefoot.ViewsProof.Positions
 
 /-!
 # Where the words a location's positions read lie
@@ -12,6 +14,9 @@ stands beside the slots (`wordOf`). So a place apart from everything the
 location selects, and at or under none of its words, overlaps none of its
 words (`word_apart`): a place over a word covers the word's whole storage.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ViewsProof

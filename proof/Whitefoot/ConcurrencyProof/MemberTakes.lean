@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.JoinWrites
-import Whitefoot.ConcurrencyProof.MemberRowControl
-import Whitefoot.ConcurrencyProof.ReplayControl
+module
+
+public import Whitefoot.ConcurrencyProof.JoinWrites
+public import Whitefoot.ConcurrencyProof.MemberRowControl
+public import Whitefoot.ConcurrencyProof.ReplayControl
 
 /-!
 # What a member's step accesses in the two runs
@@ -17,6 +19,9 @@ A row has the same events in both runs, so only its control is compared here.
 A creation writes the new object's root with no agreement before it, so the
 agreement after it is shown apart (`created_same`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.MemberTakes
 

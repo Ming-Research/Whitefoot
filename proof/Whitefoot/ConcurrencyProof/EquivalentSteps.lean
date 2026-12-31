@@ -1,7 +1,9 @@
-import Whitefoot.ConcurrencyProof.AlikeProof
-import Whitefoot.ConcurrencyProof.DeterminismSteps
-import Whitefoot.ConcurrencyProof.DrainedExchange
-import Whitefoot.ConcurrencyProof.FrameRepeated
+module
+
+public import Whitefoot.ConcurrencyProof.AlikeProof
+public import Whitefoot.ConcurrencyProof.DeterminismSteps
+public import Whitefoot.ConcurrencyProof.DrainedExchange
+public import Whitefoot.ConcurrencyProof.FrameRepeated
 
 /-!
 # Equivalent drained machines take the same steps
@@ -22,6 +24,9 @@ compared with one `x`.
 With this statement every part of `CleanupTransfers` is proved:
 `drainedStepsExchange`, `drainedStepsPass` and `cleanupTransfers`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace EquivalentSteps

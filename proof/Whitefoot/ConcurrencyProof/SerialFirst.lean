@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.SerialChildren
-import Whitefoot.ConcurrencyProof.SerialApart
+module
+
+public import Whitefoot.ConcurrencyProof.SerialChildren
+public import Whitefoot.ConcurrencyProof.SerialApart
 
 /-!
 # A member's first activation
@@ -10,6 +12,9 @@ the member has not completed, that activation is its bottom frame's
 (`own`), except a self-tail transfer from it, which a member's view excludes
 (`StepsFaithful.firstFrame`), and the last return, which completes the member.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.SerialFirst
 

@@ -1,7 +1,9 @@
-import Whitefoot.OwnProofs.RowEntries
-import Whitefoot.OwnProofs.RowPrefixReferences
-import Whitefoot.OwnProofs.RowEditFacts
-import Whitefoot.OwnProofs.HandleCount
+module
+
+public import Whitefoot.OwnProofs.RowEntries
+public import Whitefoot.OwnProofs.RowPrefixReferences
+public import Whitefoot.OwnProofs.RowEditFacts
+public import Whitefoot.OwnProofs.HandleCount
 
 /-!
 # Part L4, block D: a self-call's operands
@@ -14,6 +16,9 @@ The resolution of an argument starts at a reference variable or a root that no
 such write reaches, and every step after its start keeps the start's root, so
 it selects the same in each of those stores.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

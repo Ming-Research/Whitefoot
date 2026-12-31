@@ -1,13 +1,15 @@
-import Whitefoot.ConcurrencyLemmas
-import Whitefoot.ConcurrencyProof.ChildQueue
-import Whitefoot.ConcurrencyProof.HeldApart
-import Whitefoot.ConcurrencyProof.HeldLive
-import Whitefoot.ConcurrencyProof.Invariants
-import Whitefoot.ConcurrencyProof.JoinWrites
-import Whitefoot.ConcurrencyProof.MemberOtherSteps
-import Whitefoot.ConcurrencyProof.ObjectRoots
-import Whitefoot.ConcurrencyProof.ReplaySteps
-import Whitefoot.OwnProofs.RowSteps
+module
+
+public import Whitefoot.ConcurrencyLemmas
+public import Whitefoot.ConcurrencyProof.ChildQueue
+public import Whitefoot.ConcurrencyProof.HeldApart
+public import Whitefoot.ConcurrencyProof.HeldLive
+public import Whitefoot.ConcurrencyProof.Invariants
+public import Whitefoot.ConcurrencyProof.JoinWrites
+public import Whitefoot.ConcurrencyProof.MemberOtherSteps
+public import Whitefoot.ConcurrencyProof.ObjectRoots
+public import Whitefoot.ConcurrencyProof.ReplaySteps
+public import Whitefoot.OwnProofs.RowSteps
 
 /-!
 # What a strand's holding admits and excludes (block G2 of part L12, #829)
@@ -31,6 +33,9 @@ two holders one strand.
 `FrozenNeverChanges` is proved in `MemberObjectPlaces.lean` (#1130), as an
 instance of `FrozenRootKept`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace Holding

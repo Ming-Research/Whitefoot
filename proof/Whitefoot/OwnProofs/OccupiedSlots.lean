@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.Consequences
-import Whitefoot.OwnProofs.ConstantsKept
+module
+
+public import Whitefoot.OwnProofs.Consequences
+public import Whitefoot.OwnProofs.ConstantsKept
 
 /-!
 # Part L4, block G, part 3. Occupied slots [WIN-1]
@@ -10,25 +12,28 @@ each prefix. Only an index into storage applies the storage's slot map.
 An index into elements already selected uses their order.
 -/
 
+@[expose] public section
+
+
 namespace Kernel
 namespace OccupiedSlots
 
 variable {Ty : Type} {tc : TypeCells Ty} {st : Store} {t e : Ty} {q : Place}
 
 /-- Descending through a value retains the remaining fuel of its fit. -/
-private def Fits (tc : TypeCells Ty) (st : Store) (t : Ty) (q : Place) : Prop :=
+def Fits (tc : TypeCells Ty) (st : Store) (t : Ty) (q : Place) : Prop :=
   ∃ v n, st.get? q = some (.owned v) ∧ fitsF tc n t v [] = true
 
 /-- A field step appends a path without reading it. Its fit is needed
 when a subsequent step actually finds a value there. -/
-private def FitsIfPresent (tc : TypeCells Ty) (st : Store) (t : Ty) (q : Place) : Prop :=
+def FitsIfPresent (tc : TypeCells Ty) (st : Store) (t : Ty) (q : Place) : Prop :=
   ∀ v, st.get? q = some (.owned v) → ∃ n, fitsF tc n t v [] = true
 
-private theorem Fits.present (h : Fits tc st t q) : st.holds q = true := by
+theorem Fits.present (h : Fits tc st t q) : st.holds q = true := by
   obtain ⟨v, _, hg, _⟩ := h
   simp [Store.holds, hg]
 
-private theorem Fits.ifPresent (h : Fits tc st t q) : FitsIfPresent tc st t q := by
+theorem Fits.ifPresent (h : Fits tc st t q) : FitsIfPresent tc st t q := by
   obtain ⟨v, n, hg, hf⟩ := h
   intro w hw
   rw [hg] at hw
@@ -222,7 +227,7 @@ private theorem key_fit {heap : Bool} {tag : Nat} {ps : Parts}
 /-- Indexing gives a present value. A range-forming step cannot give
 a single place, even when its type still names the underlying storage.
 A held range or a freshly selected range fits element by element. -/
-private def Selected (tc : TypeCells Ty) (st : Store) (t : Ty)
+def Selected (tc : TypeCells Ty) (st : Store) (t : Ty)
     (last : Option (StepR Ty)) : Sel → Prop
   | .one q => FitsIfPresent tc st t q ∧
     match last with
@@ -596,7 +601,7 @@ private theorem advance {s : StepR Ty} {u : Ty} {i : Sym}
     rw [eq, last_step] at last
     cases last
 
-private def PrefixFits (tc : TypeCells Ty) (b : Body Ty) (val : Valuation)
+def PrefixFits (tc : TypeCells Ty) (b : Body Ty) (val : Valuation)
     (st : Store) (act : ActId) (p : RPlace Ty) : Prop :=
   ∀ sel, concretize tc val st act p = some sel →
     ∃ t, b.placeTy tc p = some t ∧ Selected tc st t p.steps.getLast? sel

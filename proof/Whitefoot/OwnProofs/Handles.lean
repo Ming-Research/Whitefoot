@@ -1,6 +1,8 @@
-import Whitefoot.OwnProofs.Interface
-import Whitefoot.OwnProofs.StartStore
-import Whitefoot.Concurrency
+module
+
+public import Whitefoot.OwnProofs.Interface
+public import Whitefoot.OwnProofs.StartStore
+public import Whitefoot.Concurrency
 
 /-!
 # Release and handle counts (part L4, block H)
@@ -9,6 +11,9 @@ A creation, a handle end and a free have separate effects on the trace.
 The balance below counts what the object table says is outstanding. Relating
 that number to values in the store is a separate obligation.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -94,10 +99,10 @@ section
 variable {P : Type}
 
 /-- The events that give an object of the start its handles. -/
-private def giving (x : StartObject × Nat) : List EvKind :=
+def giving (x : StartObject × Nat) : List EvKind :=
   .create ([], x.2) :: List.replicate (x.1.handles - 1) (.share ([], x.2))
 
-private def gives (o : ObjId) : EvKind → Bool
+def gives (o : ObjId) : EvKind → Bool
   | .create p | .share p | .atomicBegin p => p == o
   | _ => false
 
@@ -217,7 +222,7 @@ private theorem no_free {xs : List Event} (h : ∀ e ∈ xs, ∀ n, e.kind ≠ .
   exact (h e (List.mem_of_getElem? he) n hf).elim
 
 /-- Events other than issuance, handle ends and frees. -/
-private def quiet : EvKind → Prop
+def quiet : EvKind → Prop
   | .access _ | .window _ | .refBind .. | .scopeEnd _ | .ended | .endOfLife .. | .close _ => True
   | .start _ | .join _ | .atomicEffect _ _ | .atomicEnd _ => True
   | .hostCall .. | .hostProduce .. | .hostResume _ | .hostNow .. => True

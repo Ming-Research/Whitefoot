@@ -1,5 +1,7 @@
-import Whitefoot.Strand
-import Whitefoot.Prelude.Maps
+module
+
+public import Whitefoot.Strand
+public import Whitefoot.Prelude.Maps
 
 /-!
 # Events, inputs, races and stops (EXEC-4, EXEC-7, EXEC-8)
@@ -9,6 +11,9 @@ executed. Happens-before and races are read from the trace; the inputs are
 what the machine is given; a strand that takes no further step is in one of
 four stops.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

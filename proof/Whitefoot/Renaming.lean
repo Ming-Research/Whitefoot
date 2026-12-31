@@ -1,4 +1,6 @@
-import Whitefoot.Execution
+module
+
+public import Whitefoot.Execution
 
 /-!
 # Renaming strands and activations
@@ -10,6 +12,9 @@ identities and one of the activations'; it acts on everything that holds an
 identity: values, places, rows, inputs and events. `PureLicenceSound`
 compares the executions of two codes up to a renaming.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

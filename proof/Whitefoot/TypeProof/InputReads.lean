@@ -1,11 +1,16 @@
-import Whitefoot.TypeProof.InputTyping
-import Whitefoot.TypeProof.InputRecords
+module
+
+public import Whitefoot.TypeProof.InputTyping
+public import Whitefoot.TypeProof.InputRecords
 
 /-! # What typing reads of a retained declaration's two scopes (#1560)
 
 The fields of `InputTyping.Reads` that follow from the premises one by
 one: signatures from the written types of `Expansions`, operation results
 from `Operations`, and the identities in `key` from TYPE-6. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ModuleInput
 

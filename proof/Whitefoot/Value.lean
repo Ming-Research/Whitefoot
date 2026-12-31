@@ -1,3 +1,5 @@
+module
+
 /-!
 # Values (EXEC-1)
 
@@ -11,6 +13,9 @@ stored.
 The library's declarations live in the namespace `Kernel`, apart from the
 fragment reader's `Whitefoot`, so that one module may import both.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

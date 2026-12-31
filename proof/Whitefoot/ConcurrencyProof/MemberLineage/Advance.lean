@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.MemberLineage.Invariant
-import Whitefoot.ConcurrencyProof.MemberLineage.Lookup
-import Whitefoot.ConcurrencyProof.MemberLineage.Access
+module
+
+public import Whitefoot.ConcurrencyProof.MemberLineage.Invariant
+public import Whitefoot.ConcurrencyProof.MemberLineage.Lookup
+public import Whitefoot.ConcurrencyProof.MemberLineage.Access
 
 /-! # Preserving the state when one strand steps
 
@@ -8,6 +10,9 @@ Old strands keep their identity. For an unfinished member the parent
 cannot take the step, so the same launch still explains its suspension.
 A new taken record must come with the entire launch.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.Lineage
 

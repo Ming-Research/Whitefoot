@@ -1,7 +1,9 @@
-import Whitefoot.ConcurrencyProof.CleanupMachines
-import Whitefoot.ConcurrencyProof.FrameReads
-import Whitefoot.Reachability
-import Whitefoot.StepCongr
+module
+
+public import Whitefoot.ConcurrencyProof.CleanupMachines
+public import Whitefoot.ConcurrencyProof.FrameReads
+public import Whitefoot.Reachability
+public import Whitefoot.StepCongr
 
 /-!
 # A step from two alike machines
@@ -27,6 +29,9 @@ counts in the test of exhaustion alone.
 
 `sameRespectsSteps` of part L1 and `alikeRespectsSteps` of part L12 follow.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace AlikeProof

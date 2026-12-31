@@ -1,5 +1,7 @@
-import Whitefoot.Delivery
-import Whitefoot.Store
+module
+
+public import Whitefoot.Delivery
+public import Whitefoot.Store
 
 /-!
 # The construct table (GRAM-13)
@@ -12,6 +14,9 @@ access table gives what each access contributes. `rowsOf` selects the rows of
 a node of a derivation tree; `Rows.lean` executes them on the machine of
 part L1.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

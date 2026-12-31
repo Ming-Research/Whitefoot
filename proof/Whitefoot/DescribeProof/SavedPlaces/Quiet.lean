@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.SavedPlaces.Entering
-import Whitefoot.DescribeProof.HeldReferences.Known
-import Whitefoot.DescribeProof.HeldReferences.Next
-import Whitefoot.StateProof.Header.Locations
+module
+
+public import Whitefoot.DescribeProof.SavedPlaces.Entering
+public import Whitefoot.DescribeProof.HeldReferences.Known
+public import Whitefoot.DescribeProof.HeldReferences.Next
+public import Whitefoot.StateProof.Header.Locations
 
 /-!
 # Keeping the names of places when only reads and facts are added
@@ -9,6 +11,9 @@ import Whitefoot.StateProof.Header.Locations
 The choices of targets and the contents used by each location read
 only the older nodes. The capture of a formal root is one such node.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.SavedPlaces
 

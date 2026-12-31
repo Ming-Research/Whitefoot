@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.FrameReads
-import Whitefoot.ConcurrencyProof.StrandOrigins
+module
+
+public import Whitefoot.ConcurrencyProof.FrameReads
+public import Whitefoot.ConcurrencyProof.StrandOrigins
 
 /-! # The activations a step begins, ends and leaves
 
@@ -19,6 +21,9 @@ over it (`stepActs_same`), given that the step is taken alike
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

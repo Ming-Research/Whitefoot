@@ -1,9 +1,11 @@
-import Whitefoot.ConcurrencyLemmas
-import Whitefoot.ConcurrencyProof.StepWalk
-import Whitefoot.OwnProofs.RowNext
-import Whitefoot.OwnProofs.Overlap
-import Whitefoot.OpProof.WindowFacts
-import Whitefoot.Sparse
+module
+
+public import Whitefoot.ConcurrencyLemmas
+public import Whitefoot.ConcurrencyProof.StepWalk
+public import Whitefoot.OwnProofs.RowNext
+public import Whitefoot.OwnProofs.Overlap
+public import Whitefoot.OpProof.WindowFacts
+public import Whitefoot.Sparse
 
 /-! # Existence and subtree lookup outside a step's footprint (#1118, #1160)
 
@@ -17,6 +19,9 @@ included (`Progress.observes`); equal observations under a place give
 agreement there (`observe_agrees`), so a place outside the footprint agrees
 (`Progress.finish`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace PlaceFrame

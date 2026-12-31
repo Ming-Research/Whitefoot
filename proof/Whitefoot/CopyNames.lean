@@ -1,6 +1,9 @@
-import Whitefoot.Rows
-import Whitefoot.WalkChoice
-import Whitefoot.ConcurrencyProof.FrameReach
+module
+
+import all Init.Data.ToString.Extra
+public import Whitefoot.Rows
+public import Whitefoot.WalkChoice
+public import Whitefoot.ConcurrencyProof.FrameReach
 
 /-!
 # Names that are no copy of the machine's, and no temporary
@@ -19,6 +22,9 @@ is, leaves such a store, and records and passes on no such reference
 `ConcurrencyProof/CopiesUnnamed.lean` carries that along an execution and
 `SourceCopies.lean` proves it of a source's rows.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

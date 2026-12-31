@@ -1,4 +1,6 @@
-import Whitefoot.OwnProofs.Store
+module
+
+public import Whitefoot.OwnProofs.Store
 
 /-!
 # Roots under other names
@@ -9,6 +11,9 @@ one binding of the source under two names. This file changes the names of
 bindings in places, values, stores and a row's records, and shows that a row
 runs the same way from a store under other names (`RowAlong.run`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,8 +1,13 @@
-import Whitefoot.ReadRecords.LiteralsProof
+module
+
+public import Whitefoot.ReadRecords.LiteralsProof
 
 /-!
 # Atoms, places, calls and expressions meet the source format (GRAM-5)
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadRecords
 

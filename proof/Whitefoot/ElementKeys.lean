@@ -1,3 +1,5 @@
+module
+
 /-!
 # The elements a cell stands for, and their keys
 
@@ -8,6 +10,9 @@ component with an entry for each element (`Whitefoot/Value.lean`,
 `EntryDefault.filled`). This file gives a family's elements, the path to each,
 and the number that keys its entry.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

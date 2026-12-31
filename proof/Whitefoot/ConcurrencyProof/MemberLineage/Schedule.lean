@@ -1,4 +1,6 @@
-import Whitefoot.ConcurrencyProof.MemberLineage.Ordinary
+module
+
+public import Whitefoot.ConcurrencyProof.MemberLineage.Ordinary
 
 /-! # Dispatch of a scheduled step
 
@@ -6,6 +8,9 @@ An unfinished child in the waiting list rules out a step by a
 suspended parent. A completed join drops only the first activations of
 the listed children. Pending work takes precedence over the mode.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.Lineage
 

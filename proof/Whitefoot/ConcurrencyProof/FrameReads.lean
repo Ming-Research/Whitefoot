@@ -1,7 +1,9 @@
-import Whitefoot.ConcurrencyProof.StorePut
-import Whitefoot.ConcurrencyProof.JoinReduce
-import Whitefoot.Reachability
-import Whitefoot.OwnProofs.StrandLocal
+module
+
+public import Whitefoot.ConcurrencyProof.StorePut
+public import Whitefoot.ConcurrencyProof.JoinReduce
+public import Whitefoot.Reachability
+public import Whitefoot.OwnProofs.StrandLocal
 
 /-! # What a step reads, shared by the three classes of step (#825)
 
@@ -30,6 +32,9 @@ neither. The last bounds what a write may put there: an entry holds only an
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine, for part L12.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace FrameReads
@@ -366,7 +371,7 @@ theorem stepEvents_alike {s t : Machine P} {y : StrandId} {ks ks' : List EvKind}
 
 /-! ## The bindings out of scope -/
 
-private def noteScope (ended : List Root) (r : Root) : List Root :=
+def noteScope (ended : List Root) (r : Root) : List Root :=
   match r with
   | .binding .. => if ended.contains r then ended else r :: ended
   | _ => ended

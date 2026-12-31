@@ -1,4 +1,6 @@
-import Whitefoot.Interpreter
+module
+
+public import Whitefoot.Interpreter
 
 /-!
 # When two machines hold the same state
@@ -14,6 +16,9 @@ order (`EventsAlike`, and `Event.shape` for one event).
 Part L1's determinism argument (`Machine.Same`, in `Determinism.lean`) and
 part L12's exchange of steps both compare machines by this one relation.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

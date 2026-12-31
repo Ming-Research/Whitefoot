@@ -1,4 +1,6 @@
-import Whitefoot.StepCongr
+module
+
+public import Whitefoot.StepCongr
 
 /-!
 # A step respects forgetting
@@ -14,6 +16,9 @@ a step from a projected machine records the events of the step itself
 (`stepBy_forget_events`).
 -/
 
+@[expose] public section
+
+
 namespace Kernel
 namespace ForgetProof
 
@@ -23,13 +28,13 @@ variable {C P : Type} {a b : Machine P} {T U : Array Event}
 
 /-- The machines agree up to forgetting, and each trace is its base trace,
 `T` or `U`, with the same events after it. -/
-private def Agree (T U : Array Event) (a b : Machine P) : Prop :=
+def Agree (T U : Array Event) (a b : Machine P) : Prop :=
   a.forget = b.forget ∧ ∃ es : Array Event, a.trace = T ++ es ∧ b.trace = U ++ es
 
-private theorem Agree.view {α : Type} (h : Agree T U a b) (f : Machine P → α) :
+theorem Agree.view {α : Type} (h : Agree T U a b) (f : Machine P → α) :
     f a.forget = f b.forget := congrArg f h.1
 
-private theorem Agree.lookup (h : Agree T U a b) (s : StrandId) :
+theorem Agree.lookup (h : Agree T U a b) (s : StrandId) :
     Lookup (fun _ _ => True) (a.strand? s) (b.strand? s) := by
   have he := h.view (fun m : Machine P => m.strand? s)
   rw [Machine.forget_strand?, Machine.forget_strand?] at he
@@ -48,15 +53,15 @@ private theorem Agree.lookup (h : Agree T U a b) (s : StrandId) :
       rw [hx]
       exact .found y x.steps trivial
 
-private theorem Agree.origin (h : Agree T U a b) (s : StrandId) : a.originOf s = b.originOf s := by
+theorem Agree.origin (h : Agree T U a b) (s : StrandId) : a.originOf s = b.originOf s := by
   unfold Machine.originOf
   rcases (h.lookup s).out with ⟨ha, hb⟩ | ⟨_, _, _, ha, hb⟩ <;> rw [ha, hb] <;> rfl
 
-private theorem Agree.noteLaunch (h : Agree T U a b) (o : StrandId) (site : Nat) (pt : P) :
+theorem Agree.noteLaunch (h : Agree T U a b) (o : StrandId) (site : Nat) (pt : P) :
     Agree T U (a.noteLaunch o site pt) (b.noteLaunch o site pt) :=
   ⟨h.view (fun m : Machine P => m.noteLaunch o site pt), h.2⟩
 
-private theorem Agree.push (h : Agree T U a b) (st : Strand P) :
+theorem Agree.push (h : Agree T U a b) (st : Strand P) :
     Agree T U { a with strands := a.strands ++ [st] } { b with strands := b.strands ++ [st] } := by
   have he := h.view (fun m => ({ m with strands := m.strands ++ [st.unstep] } : Machine P))
   exact ⟨by simpa only [Machine.forget, List.map_append, List.map_cons, List.map_nil] using he, h.2⟩
@@ -70,12 +75,12 @@ private theorem forget_set (m : Machine P) (st : Strand P) :
     by_cases h : (x.id == st.id) = true <;> simp [h]
   simp only [Machine.setStrand, Machine.forget, List.map_map, he]
 
-private theorem Agree.set (h : Agree T U a b) {x y : Strand P} (hs : x.unstep = y.unstep) :
+theorem Agree.set (h : Agree T U a b) {x y : Strand P} (hs : x.unstep = y.unstep) :
     Agree T U (a.setStrand x) (b.setStrand y) := by
   refine ⟨?_, h.2⟩
   rw [forget_set, forget_set, h.1, hs]
 
-private theorem Agree.append (h : Agree T U a b) (es : Array Event) :
+theorem Agree.append (h : Agree T U a b) (es : Array Event) :
     Agree T U { a with trace := a.trace ++ es } { b with trace := b.trace ++ es } := by
   have ht := h.view (fun m : Machine P => m.trace.toList)
   simp only [Machine.forget, history, List.toList_toArray] at ht
@@ -86,7 +91,7 @@ private theorem Agree.append (h : Agree T U a b) (es : Array Event) :
   · simp only [hx, Array.append_assoc]
   · simp only [hy, Array.append_assoc]
 
-private theorem Agree.emit (h : Agree T U a b) (s : StrandId) (ks : List EvKind) :
+theorem Agree.emit (h : Agree T U a b) (s : StrandId) (ks : List EvKind) :
     Agree T U (a.emit s ks) (b.emit s ks) := by
   have hn : Agree T U (a.noteBindings ks) (b.noteBindings ks) :=
     ⟨h.view (·.noteBindings ks), h.2⟩
@@ -98,7 +103,7 @@ private theorem Agree.emit (h : Agree T U a b) (s : StrandId) (ks : List EvKind)
   · rw [ite_eq_right ha, ite_eq_right (fun hb : b.record = true => ha (hr.trans hb))]
     exact hn
 
-private theorem Agree.emitEnds (h : Agree T U a b) (s : StrandId) (acts : List ActId) :
+theorem Agree.emitEnds (h : Agree T U a b) (s : StrandId) (acts : List ActId) :
     Agree T U (a.emit s (acts.flatMap (activationEnd a))) (b.emit s (acts.flatMap (activationEnd b))) := by
   have ht : a.store = b.store := h.view Machine.store
   have hs : a.endedBindings = b.endedBindings := h.view Machine.endedBindings
@@ -108,7 +113,7 @@ private theorem Agree.emitEnds (h : Agree T U a b) (s : StrandId) (acts : List A
   rw [same]
   exact h.emit s _
 
-private theorem Agree.busy (h : Agree T U a b) (s : StrandId) (o : ObjId) :
+theorem Agree.busy (h : Agree T U a b) (s : StrandId) (o : ObjId) :
     (a.strands.any fun x => x.id != s && x.holding.contains o) =
       (b.strands.any fun x => x.id != s && x.holding.contains o) := by
   have he := h.view (fun m : Machine P => m.strands.any fun x => x.id != s && x.holding.contains o)
@@ -153,7 +158,7 @@ private theorem noExhaustion {env : Env} (hx : ∀ s n, env.exhaust s n = false)
     m.exhausted env = false := by
   simp [Machine.exhausted, hx]
 
-private theorem Agree.step [Code C P] (h : Agree T U a b) (c : C) (env : Env) (s : StrandId)
+theorem Agree.step [Code C P] (h : Agree T U a b) (c : C) (env : Env) (s : StrandId)
     (hx : ∀ s n, env.exhaust s n = false) :
     (stepStrand c env a s).map Machine.forget = (stepStrand c env b s).map Machine.forget := by
   have step := (forgetCongr T U s).step h c env ((noExhaustion hx a).trans (noExhaustion hx b).symm)
@@ -163,7 +168,7 @@ private theorem Agree.step [Code C P] (h : Agree T U a b) (c : C) (env : Env) (s
   | next hm es => exact congrArg (StrandStep.next · es) hm.1
   | stop | completed | absent => rfl
 
-private theorem Agree.by [Code C P] (h : Agree T U a b) (c : C) (env : Env) (s : StrandId)
+theorem Agree.by [Code C P] (h : Agree T U a b) (c : C) (env : Env) (s : StrandId)
     (hx : ∀ s n, env.exhaust s n = false) :
     (stepBy c env a s = none ∧ stepBy c env b s = none) ∨
       ∃ m n, Agree T U m n ∧ stepBy c env a s = some m ∧ stepBy c env b s = some n :=

@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.AlikeProof
-import Whitefoot.ConcurrencyProof.StrandOrigins
-import Whitefoot.SafetyMachine
+module
+
+public import Whitefoot.ConcurrencyProof.AlikeProof
+public import Whitefoot.ConcurrencyProof.StrandOrigins
+public import Whitefoot.SafetyMachine
 
 /-!
 # What a step keeps of one machine, for part L1's determinism
@@ -16,6 +18,9 @@ The walk is the one of `StepCongr.lean`, with a machine compared to itself
 (`selfCongr`). The last also reads that no two strands run in one origin
 (`StrandOrigins.lean`), since the order of host effects names origins.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DeterminismSteps

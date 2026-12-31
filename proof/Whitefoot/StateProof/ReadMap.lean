@@ -1,4 +1,6 @@
-import Whitefoot.StateProof.ReadMap.Clause
+module
+
+public import Whitefoot.StateProof.ReadMap.Clause
 
 /-!
 # A rewrite over values keeps a clause's meaning (`ReadMapMeans`)
@@ -8,6 +10,9 @@ mean what their normal forms mean (`ReadMap/Norm.lean`). A read in this form is 
 step beside its rewrite (`ReadMap/Steps.lean`, `ReadMap/Read.lean`), and the relations and the
 range clauses follow (`ReadMap/Clause.lean`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ReadMapProof

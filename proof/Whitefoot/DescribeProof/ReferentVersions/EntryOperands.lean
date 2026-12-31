@@ -1,10 +1,15 @@
-import Whitefoot.DescribeProof.ReferentVersions.CreatedOperands
-import Whitefoot.DescribeProof.HeldReferences.Entry
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.CreatedOperands
+public import Whitefoot.DescribeProof.HeldReferences.Entry
 
 /-! # A reference operand at entry and across state extensions (#2263)
 
 Entry admits every valuation. Read the parameter node itself, so a
 successful selection needs no assumption about the store at entry. -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

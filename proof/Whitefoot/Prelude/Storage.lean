@@ -1,6 +1,8 @@
-import Whitefoot.TypeProof.Segments
-import Whitefoot.OpTable
-import Whitefoot.Release
+module
+
+public import Whitefoot.TypeProof.Segments
+public import Whitefoot.OpTable
+public import Whitefoot.Release
 
 /-! # PRE-1 storage operations
 
@@ -8,6 +10,9 @@ The operation table computes contents in logical order. A supplied
 entry also has to read its arguments, install the changed contents at
 the selected places and transfer released elements to the machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.Prelude
 

@@ -1,12 +1,14 @@
-import Whitefoot.ConcurrencyProof.FrameReach
-import Whitefoot.ConcurrencyProof.JoinAvailable
-import Whitefoot.ConcurrencyProof.JoinLaunch
-import Whitefoot.ConcurrencyProof.MemberBirths
-import Whitefoot.ConcurrencyProof.MemberLineage
-import Whitefoot.ConcurrencyProof.BesideObjects
-import Whitefoot.ConcurrencyProof.MemberPlaceSources
-import Whitefoot.ConcurrencyProof.MemberRestrict
-import Whitefoot.ConcurrencyProof.ReplayAccess
+module
+
+public import Whitefoot.ConcurrencyProof.FrameReach
+public import Whitefoot.ConcurrencyProof.JoinAvailable
+public import Whitefoot.ConcurrencyProof.JoinLaunch
+public import Whitefoot.ConcurrencyProof.MemberBirths
+public import Whitefoot.ConcurrencyProof.MemberLineage
+public import Whitefoot.ConcurrencyProof.BesideObjects
+public import Whitefoot.ConcurrencyProof.MemberPlaceSources
+public import Whitefoot.ConcurrencyProof.MemberRestrict
+public import Whitefoot.ConcurrencyProof.ReplayAccess
 
 /-! # What a member has from its starter
 
@@ -21,6 +23,9 @@ each place it reaches is one the member reaches or a copy below the member
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine for `OutsideHandles.lean`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StarterPlaces

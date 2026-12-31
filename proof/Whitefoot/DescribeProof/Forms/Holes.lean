@@ -1,12 +1,14 @@
-import Whitefoot.DescribeProof.Expressions.BorrowStores
-import Whitefoot.DescribeProof.Forms.Edges
-import Whitefoot.DescribeProof.Complete
-import Whitefoot.DescribeProof.History
-import Whitefoot.OwnProofs.ExitTrace
-import Whitefoot.OwnProofs.FirstAccess
-import Whitefoot.StateProof.Beside
-import Whitefoot.ConcurrencyProof.ReplayEdits
-import Whitefoot.ConcurrencyProof.FrameStep
+module
+
+public import Whitefoot.DescribeProof.Expressions.BorrowStores
+public import Whitefoot.DescribeProof.Forms.Edges
+public import Whitefoot.DescribeProof.Complete
+public import Whitefoot.DescribeProof.History
+public import Whitefoot.OwnProofs.ExitTrace
+public import Whitefoot.OwnProofs.FirstAccess
+public import Whitefoot.StateProof.Beside
+public import Whitefoot.ConcurrencyProof.ReplayEdits
+public import Whitefoot.ConcurrencyProof.FrameStep
 
 /-!
 # A row that has taken places its acts still have (part L8, #2122)
@@ -27,6 +29,9 @@ access that overlaps a place taken. That no later operand of an accepted program
 does is `OperandsApart`, a premise here: #2033 proves it of the operands of one
 event, and #2122 of those of different events of a row.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

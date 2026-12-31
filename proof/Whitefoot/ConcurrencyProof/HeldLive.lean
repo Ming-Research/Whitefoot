@@ -1,8 +1,10 @@
-import Whitefoot.ConcurrencyProof.ReplaySteps
-import Whitefoot.ConcurrencyProof.MemberOtherSteps
-import Whitefoot.ConcurrencyProof.FrameStep
-import Whitefoot.ConcurrencyProof.OwnStep
-import Whitefoot.OwnProofs.Strands
+module
+
+public import Whitefoot.ConcurrencyProof.ReplaySteps
+public import Whitefoot.ConcurrencyProof.MemberOtherSteps
+public import Whitefoot.ConcurrencyProof.FrameStep
+public import Whitefoot.ConcurrencyProof.OwnStep
+public import Whitefoot.OwnProofs.Strands
 
 /-! # What a step does to strand records, and objects that statements hold
 
@@ -22,6 +24,9 @@ does not end its life in one step (`OtherStep.Life`). The step is over any
 environment, so the fact holds along an execution (`All.along`) and along a
 strand's run alone (`All.alone`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace HeldLive

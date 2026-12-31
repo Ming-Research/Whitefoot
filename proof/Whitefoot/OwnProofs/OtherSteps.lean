@@ -1,16 +1,18 @@
-import Whitefoot.OwnProofs.CallReturn
-import Whitefoot.OwnProofs.CloseStep
-import Whitefoot.OwnProofs.OpenStateShaped
-import Whitefoot.OwnProofs.OpenedBinding
-import Whitefoot.OwnProofs.OtherStrandsAgree
-import Whitefoot.OwnProofs.RowFormedStep
-import Whitefoot.OwnProofs.RowStatements
-import Whitefoot.OwnProofs.RowStepsAgree
-import Whitefoot.OwnProofs.ShareStep
-import Whitefoot.OwnProofs.StackNext
-import Whitefoot.OwnProofs.StartStep
-import Whitefoot.OwnProofs.StepSharesWaits
-import Whitefoot.OwnProofs.WaitingValid
+module
+
+public import Whitefoot.OwnProofs.CallReturn
+public import Whitefoot.OwnProofs.CloseStep
+public import Whitefoot.OwnProofs.OpenStateShaped
+public import Whitefoot.OwnProofs.OpenedBinding
+public import Whitefoot.OwnProofs.OtherStrandsAgree
+public import Whitefoot.OwnProofs.RowFormedStep
+public import Whitefoot.OwnProofs.RowStatements
+public import Whitefoot.OwnProofs.RowStepsAgree
+public import Whitefoot.OwnProofs.ShareStep
+public import Whitefoot.OwnProofs.StackNext
+public import Whitefoot.OwnProofs.StartStep
+public import Whitefoot.OwnProofs.StepSharesWaits
+public import Whitefoot.OwnProofs.WaitingValid
 
 /-!
 # Part L4: the steps of a strand that waits (#1811)
@@ -38,6 +40,9 @@ agrees with the state its node leaves in the store and the trace of the step.
 With it the statements about the steps of a program that starts strands follow
 from the ones proved of every program.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace OtherSteps

@@ -434,3 +434,35 @@ example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
     exact formed _ _ rfl
 
 end Probe.LaunchValues
+
+namespace Probe.LaunchValues
+open Kernel Kernel.MemberEntry Kernel.CallProof
+
+/-- The lower bound of this child's counter and the upper bound of its
+range come from the same earlier step as the saved references. -/
+example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
+    {env : Env} {ms : Nat → Machine SourcePt} {p j : Nat} {st : Strand SourcePt}
+    {g : Frame SourcePt} {es : Entries} {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey}
+    {w : Witness R} {run : RunTo (R.started src start received) env ms p}
+    {L : MemberLaunch (R.started src start received) env ms p j st g es cs q y k}
+    (inputs : LaunchInputs w src start received run L)
+    {s : SourceSite} (site : (R.code src).siteAt g.point = some s) (loop : s.form ≠ .run) :
+    ∃ i parent lower upper, ∃ home : String → ActId, ∃ lo hi refs inside fn pi,
+      i < j ∧ (ms i).strand? st.id = some parent ∧
+      stepBy (R.started src start received) env (ms i) st.id = some (ms (i+1)) ∧
+      (ms i).store.get? (parent.reached lower) = some (.owned (.int 64 false lo)) ∧
+      (ms i).store.get? (parent.reached upper) = some (.owned (.int 64 false hi)) ∧
+      g.point.caller = some (.launch (some (lo,hi)) refs inside) ∧
+      (∀ x v, (x,v) ∈ refs → (ms i).store.get? (parent.reached (Place.binding (home x) x)) = some v) ∧
+      (R.code src).base.source.fn? s.fn = some fn ∧ posInfo fn s.first = some pi ∧
+      (ms (j+1)).store.root? (.binding (y,0) (loopBinder pi.stmt s.first)) =
+        some (.owned (.int 64 false (lo + k.index))) ∧
+      lo ≤ lo + k.index ∧ lo + k.index < hi ∧ 0 ≤ lo + k.index ∧ lo + k.index < 2^64 := by
+  obtain ⟨header, fn, pi, found, info, plain, separate⟩ := inputs.loop s site loop
+  obtain ⟨i, parent, lower, upper, home, lo, hi, refs, inside, lt, strand, step,
+    low, high, caller, saved, bounds⟩ := header.reads
+  exact ⟨i, parent, lower, upper, home, lo, hi, refs, inside, fn, pi, lt, strand, step,
+    low, high, caller, saved, found, info,
+    installedIteration L site found info loop caller bounds.1 bounds.2 plain separate⟩
+
+end Probe.LaunchValues

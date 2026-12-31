@@ -1,4 +1,6 @@
-import Whitefoot.TypeProof.InputGroups
+module
+
+public import Whitefoot.TypeProof.InputGroups
 
 /-! # Inventory reads in the restricted input (#1560)
 
@@ -9,6 +11,9 @@ a function are original declarations. When the searched declaration is
 visible in the retained interface, or the module is the target, TYPE-6's
 uniqueness in the original inventory makes the two searches find the same
 retained declaration. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ModuleInput
 

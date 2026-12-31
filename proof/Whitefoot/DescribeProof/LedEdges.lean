@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.LedCalls
-import Whitefoot.DescribeProof.KnownReferents.Functions
+module
+
+public import Whitefoot.DescribeProof.LedCalls
+public import Whitefoot.DescribeProof.KnownReferents.Functions
 
 /-!
 # The sources of offsets on symbolic edges (#2191)
@@ -8,6 +10,9 @@ A call has two transfers. A start has its own argument evaluation.
 Keep their sources separate, including when temporary names leave at
 the end of a return-list member.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.LedAlike
 

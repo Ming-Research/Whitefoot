@@ -1,15 +1,20 @@
-import Whitefoot.RowCover
-import Whitefoot.StampedRow
-import Whitefoot.ViewsAgree
+module
+
+public import Whitefoot.RowCover
+public import Whitefoot.StampedRow
+public import Whitefoot.ViewsAgree
 
 /-! Projections of an identified row batch and of a substituted declaration. -/
 
+@[expose] public section
+
+
 namespace Kernel.CallProof
 
-private def rowEventAt (s origin : StrandId) (k : EvKind) : Event :=
+def rowEventAt (s origin : StrandId) (k : EvKind) : Event :=
   { strand := s, origin, kind := k }
 
-private def accessOfEvent (e : Event) : Option (StrandId × Access) :=
+def accessOfEvent (e : Event) : Option (StrandId × Access) :=
   match e.kind with
   | .access a => some (e.strand, a)
   | _ => none

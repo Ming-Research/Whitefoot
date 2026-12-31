@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.Interface
-import Whitefoot.OwnProofs.Store
+module
+
+public import Whitefoot.OwnProofs.Interface
+public import Whitefoot.OwnProofs.Store
 
 /-!
 # Part L4, block B (#815): the overlap judgment is sound
@@ -21,6 +23,9 @@ overlap either.
 `research/investigations/spec-redesign/LEAN-L4.md` gives the blocks and what
 each may take as a premise.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

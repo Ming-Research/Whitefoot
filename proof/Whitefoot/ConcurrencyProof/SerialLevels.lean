@@ -1,4 +1,6 @@
-import Whitefoot.ConcurrencyLemmas
+module
+
+public import Whitefoot.ConcurrencyLemmas
 
 /-!
 # Two choices one level of nesting apart
@@ -20,6 +22,9 @@ one in each of the files `SerialRows`, `SerialCalls`, `SerialPending`,
 `SerialLaunch`, `SerialJoin`, `SerialOthers` and `SerialBack`, say that the
 steps of either side match the other's.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.OwnStep
-import Whitefoot.OwnProofs.HandleCount
+module
+
+public import Whitefoot.ConcurrencyProof.OwnStep
+public import Whitefoot.OwnProofs.HandleCount
 
 /-! # Identities and object lifetimes along a run
 
@@ -8,6 +10,9 @@ order. Here we use those reservations at each insertion into the store.
 For each object we bound ends already recorded and ends still owed separately.
 The latter count includes the ends a release has built but has yet to install.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace Reachability

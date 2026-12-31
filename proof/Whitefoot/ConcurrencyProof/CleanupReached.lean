@@ -1,7 +1,9 @@
-import Whitefoot.ConcurrencyProof.CleanupMachines
-import Whitefoot.ConcurrencyProof.MemberOtherSteps
-import Whitefoot.ConcurrencyProof.StepEvents
-import Whitefoot.ConcurrencyProof.FrameReach
+module
+
+public import Whitefoot.ConcurrencyProof.CleanupMachines
+public import Whitefoot.ConcurrencyProof.MemberOtherSteps
+public import Whitefoot.ConcurrencyProof.StepEvents
+public import Whitefoot.ConcurrencyProof.FrameReach
 
 /-!
 # The machines an execution reaches are ones the cleanups can be done of
@@ -13,6 +15,9 @@ object's root is only ever the first step of a queue, right behind the end of
 life that brought it, which is its strand's last event; and a strand that has
 completed owes nothing.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace CleanupReached

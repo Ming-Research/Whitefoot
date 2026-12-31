@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.StorePut
-import Whitefoot.ConcurrencyProof.ReplayEdits
+module
+
+public import Whitefoot.ConcurrencyProof.StorePut
+public import Whitefoot.ConcurrencyProof.ReplayEdits
 
 /-! # The same edit in the actual and the isolated run (#1124)
 
@@ -22,6 +24,9 @@ queue, so that they serve both.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's store and machine for part L12's comparison.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace MemberEdits

@@ -1,9 +1,14 @@
-import Whitefoot.OwnProofs.RowBinding
-import Whitefoot.OwnProofs.RowEditShares
-import Whitefoot.OwnProofs.RowPopComparison
-import Whitefoot.OwnProofs.RowPrefixes
+module
+
+public import Whitefoot.OwnProofs.RowBinding
+public import Whitefoot.OwnProofs.RowEditShares
+public import Whitefoot.OwnProofs.RowPopComparison
+public import Whitefoot.OwnProofs.RowPrefixes
 
 /-! # Preserving reference selections during an end take [OP-10, REF-2] -/
+
+@[expose] public section
+
 
 namespace Kernel.RowPop
 open Joins RowComparison

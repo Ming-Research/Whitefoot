@@ -1,7 +1,12 @@
-import Whitefoot.Interpreter
-import Whitefoot.RowPrefix
+module
+
+public import Whitefoot.Interpreter
+public import Whitefoot.RowPrefix
 
 /-! # Events passed from a completed row to its control -/
+
+@[expose] public section
+
 
 namespace Kernel
 

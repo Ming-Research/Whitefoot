@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.OtherRoots
-import Whitefoot.OwnProofs.WholeRuns
+module
+
+public import Whitefoot.OwnProofs.OtherRoots
+public import Whitefoot.OwnProofs.WholeRuns
 
 /-!
 # What a step leaves of the state of an object no strand holds (#2011)
@@ -10,6 +12,9 @@ leaves its state as it was, except when released or delivered to a close, after 
 only what the strand that waits for it names, which is no such state
 (`production_state`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace UnheldStates

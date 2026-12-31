@@ -1,6 +1,11 @@
-import Whitefoot.Objects
+module
+
+public import Whitefoot.Objects
 
 /-! Canonical member notifications and disjoint delivery. -/
+
+@[expose] public section
+
 namespace Kernel.Machine.Notices
 
 private theorem unpack {xs ys a b : List Nat} (h : pack xs a = pack ys b) :

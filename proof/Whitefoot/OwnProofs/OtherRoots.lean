@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.ConstantsKept
-import Whitefoot.OwnProofs.OpenStateShaped
+module
+
+public import Whitefoot.OwnProofs.ConstantsKept
+public import Whitefoot.OwnProofs.OpenStateShaped
 
 /-!
 # What the steps of the other strands leave of a strand's roots (#1876)
@@ -16,6 +18,9 @@ when the strand resumes, the store at its own roots as its call left it.
 `waiting` is the induction that carries a fact of those roots from the call to
 either machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace OtherRoots

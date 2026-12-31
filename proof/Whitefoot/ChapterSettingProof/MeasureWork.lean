@@ -1,7 +1,9 @@
-import Whitefoot.ChapterSetting
-import Whitefoot.ObligationProblem.FactProof
-import Whitefoot.ObligationProblem.Derives
-import Whitefoot.StateProof.ReadMap.Norm
+module
+
+public import Whitefoot.ChapterSetting
+public import Whitefoot.ObligationProblem.FactProof
+public import Whitefoot.ObligationProblem.Derives
+public import Whitefoot.StateProof.ReadMap.Norm
 
 /-!
 # Completeness of the two measure walks
@@ -11,6 +13,9 @@ one queue step, charged where that occurrence was enqueued. A selection
 in a subscript can itself have links, so the initial allowance covers its
 base as well as the base of the enclosing selection.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ObligationProblem
 

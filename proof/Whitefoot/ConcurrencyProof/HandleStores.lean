@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.FrameReach
-import Whitefoot.ConcurrencyProof.HandleOrder
-import Whitefoot.OwnProofs.HandleCount
+module
+
+public import Whitefoot.ConcurrencyProof.FrameReach
+public import Whitefoot.ConcurrencyProof.HandleOrder
+public import Whitefoot.OwnProofs.HandleCount
 
 /-! # The places a step puts a handle in and takes it from (#1949)
 
@@ -14,6 +16,9 @@ by the walk over the step function (`StepWalk`).
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace HandleSteps

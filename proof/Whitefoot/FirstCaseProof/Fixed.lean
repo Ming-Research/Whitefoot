@@ -1,7 +1,12 @@
-import Whitefoot.MachineKeyProof
-import Whitefoot.FirstCaseDivision
+module
+
+public import Whitefoot.MachineKeyProof
+public import Whitefoot.FirstCaseDivision
 
 /-! # The functions of the first case and its guarded division variant -/
+
+@[expose] public section
+
 
 namespace Kernel
 

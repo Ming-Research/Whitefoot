@@ -1,4 +1,6 @@
-import Whitefoot.ConcurrencyProof.SerialMemberRuns
+module
+
+public import Whitefoot.ConcurrencyProof.SerialMemberRuns
 
 /-!
 # The sites after a step of the running member
@@ -18,6 +20,9 @@ step leaves them as they were (`Stepped.other`).
 The run may do the cleanup of an object after its step, which empties no
 binding (`kept_bindings`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.SerialMemberRebuilt
 

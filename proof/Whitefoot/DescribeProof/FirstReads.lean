@@ -1,8 +1,10 @@
-import Whitefoot.SourceNames
-import Whitefoot.SourceArguments
-import Whitefoot.SourceStarts
-import Whitefoot.ReadTreesProof
-import Whitefoot.DescribeProof.Others
+module
+
+public import Whitefoot.SourceNames
+public import Whitefoot.SourceArguments
+public import Whitefoot.SourceStarts
+public import Whitefoot.ReadTreesProof
+public import Whitefoot.DescribeProof.Others
 
 /-!
 # The first access of a call's row (part L8)
@@ -24,6 +26,9 @@ a row lists no slot, as a site's own row does (`member_begins`).
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over the source's rows.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof
@@ -119,7 +124,7 @@ def Begins (N : Root → Prop) : Row P → Prop
   | _ => True
 
 /-- Each place a held value names is at a root of `N`. -/
-private def At (N : Root → Prop) (h : Held) : Prop := ∀ p ∈ h.places, N p.root
+def At (N : Root → Prop) (h : Held) : Prop := ∀ p ∈ h.places, N p.root
 
 private theorem owned_at (v : Owned) : At N (.owned v) := by
   intro p hp
@@ -696,7 +701,7 @@ def Fresh (phase : Nat) (pi : PosInfo) : Prop :=
       ((phase = 2 ∨ phase = 3) ∧ pi.stmt.prod = "for_stmt")
 
 /-- The phases `Fresh` admits whose row evaluates in the statement's scope. -/
-private def Evaluates (phase : Nat) (pi : PosInfo) : Prop :=
+def Evaluates (phase : Nat) (pi : PosInfo) : Prop :=
   phase = 0 ∨ (phase = 1 ∧ (pi.stmt.prod = "loop_stmt" ∨ pi.stmt.prod = "expr_stmt")) ∨
     ((phase = 2 ∨ phase = 3) ∧ pi.stmt.prod = "for_stmt")
 

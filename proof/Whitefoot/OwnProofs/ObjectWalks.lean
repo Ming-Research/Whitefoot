@@ -1,4 +1,6 @@
-import Whitefoot.Reachability
+module
+
+public import Whitefoot.Reachability
 
 /-!
 # Every object has the walk its creation gave (part L4)
@@ -9,6 +11,9 @@ order. The end of life of an object reads its walk, so it always finds one
 (`OwnProofs/Stops.lean`). It holds of any code, by the walk over the
 operations a step composes (`StepWalk`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ObjectWalks

@@ -1,10 +1,12 @@
-import Whitefoot.ConcurrencyProof.HandleLeaves
-import Whitefoot.ConcurrencyProof.HandleSources
-import Whitefoot.ConcurrencyProof.MemberLineage.Invariant
-import Whitefoot.ConcurrencyProof.OwnStep
-import Whitefoot.ConcurrencyProof.RootChanges
-import Whitefoot.ConcurrencyProof.StepKeeps
-import Whitefoot.OwnProofs.StrandCount
+module
+
+public import Whitefoot.ConcurrencyProof.HandleLeaves
+public import Whitefoot.ConcurrencyProof.HandleSources
+public import Whitefoot.ConcurrencyProof.MemberLineage.Invariant
+public import Whitefoot.ConcurrencyProof.OwnStep
+public import Whitefoot.ConcurrencyProof.RootChanges
+public import Whitefoot.ConcurrencyProof.StepKeeps
+public import Whitefoot.OwnProofs.StrandCount
 
 /-! # What one step does to the handles of one object
 
@@ -17,6 +19,9 @@ object, returns no value and starts no context.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine for `OutsideHandles.lean`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StepHandles

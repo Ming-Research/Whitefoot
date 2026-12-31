@@ -1,7 +1,9 @@
-import Whitefoot.OwnProofs.RowInput
-import Whitefoot.OwnProofs.Store
-import Whitefoot.OwnProofs.Joins
-import Whitefoot.OwnProofs.Consequences
+module
+
+public import Whitefoot.OwnProofs.RowInput
+public import Whitefoot.OwnProofs.Store
+public import Whitefoot.OwnProofs.Joins
+public import Whitefoot.OwnProofs.Consequences
 
 /-!
 # Part L4, block D, part 2 (#1010): a row's events keep the frame invariant
@@ -13,6 +15,9 @@ the last binding, or on entry when there is no binding. The other clauses
 of the invariant, the shape of what a holder selects among them
 (`RowHeldFit`), are needed only at the finish.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -1004,11 +1009,11 @@ theorem RowInput.entry_state (d : RowInput C P Ty) {q : Place} {o : ObjId}
 section
 variable (s : StepRow C P Ty)
 
-private theorem StepRow.nodeAtRow :
+theorem StepRow.nodeAtRow :
     nodeAt? s.R.tc s.R.prog s.R.pr s.fn s.j = some (ctxAt s.R.tc (s.R.pr s.fn) s.b s.j, s.input, s.node) := by
   simp [nodeAt?, s.body, Realized.ins_of_stateAt s.body s.state, s.atNode, ctxAt]
 
-private theorem StepRow.realized :
+theorem StepRow.realized :
     stepRealizes s.R.tc (s.R.val s.m s.f) s.R.prog s.R.nodeOf s.R.pr s.fn s.j s.m.store s.f.act
       (rowStoreBefore s.R.code s.m s.st s.f) s.st.frames (.ok s.store s.events s.ctl) = true := by
   obtain ⟨fn, j, point, real⟩ := realizes_at s.reached.1 s.running
@@ -1019,7 +1024,7 @@ private theorem StepRow.realized :
   rw [ok] at real
   exact real
 
-private theorem StepRow.checks :
+theorem StepRow.checks :
     stepActs (ctxAt s.R.tc (s.R.pr s.fn) s.b s.j) s.fn s.R.prog s.R.nodeOf s.st.frames (s.R.val s.m s.f) s.m.store
       s.f.act (rowStoreBefore s.R.code s.m s.st s.f) s.input s.node s.store s.events s.ctl = true ∧
     stepLeaves (ctxAt s.R.tc (s.R.pr s.fn) s.b s.j) s.R.prog (s.R.val s.m s.f) s.m.store s.f.act
@@ -1032,7 +1037,7 @@ private theorem StepRow.checks :
 
 /-- The analysis's state after the row's node is what the node's events
 leave of the state on entry to it. -/
-private theorem StepRow.output_after :
+theorem StepRow.output_after :
     s.output = s.node.evs.foldl (fun a e => (evStep (ctxAt s.R.tc (s.R.pr s.fn) s.b s.j) a e).1) s.input := by
   obtain ⟨_, pass⟩ := Joins.final_pass s.reached.1.1 s.reached.1.2.1 s.body
   have hj := (List.getElem?_eq_some_iff.mp s.atNode).1
@@ -1043,7 +1048,7 @@ private theorem StepRow.output_after :
     simpa only [Joins.output, eqi, s.atNode, Option.getD_some] using eqo
   exact eq.trans (Joins.passEvents_fst _ _ _)
 
-private theorem StepRow.compared :
+theorem StepRow.compared :
     rowCompared (ctxAt s.R.tc (s.R.pr s.fn) s.b s.j) s.R.prog s.R.nodeOf s.st.frames (s.R.val s.m s.f) s.m.store
       s.f.act (rowStoreBefore s.R.code s.m s.st s.f) s.input s.node.evs s.events s.ctl = true := by
   have acts := s.checks.1
@@ -1052,7 +1057,7 @@ private theorem StepRow.compared :
   exact ⟨⟨⟨acts.1.1.2, acts.1.2⟩, stepRealizes_sources s.realized s.nodeAtRow⟩,
     (stepLeaves_parts s.checks.2).writesMatchSources⟩
 
-private theorem StepRow.records :
+theorem StepRow.records :
     atomicBindingRecorded s.f.act s.node.evs s.store s.events = true ∧
     matchRefRecords s.R.tc (s.R.val s.m s.f) s.m.store s.f.act
       (atomicBindMatches s.f.act s.node.evs)
@@ -1062,7 +1067,7 @@ private theorem StepRow.records :
   simp only [refBindsMatch, Bool.and_eq_true] at h
   exact ⟨h.1.1.1, h.2⟩
 
-private theorem StepRow.claims (a : Access) (value : Option Held) (mem : RowEvent.access a value ∈ s.events)
+theorem StepRow.claims (a : Access) (value : Option Held) (mem : RowEvent.access a value ∈ s.events)
     (claim : a.claim = true) : (value.bind Held.targets).isNone = true := by
   have acts := s.checks.1
   simp only [stepActs, Bool.and_eq_true] at acts

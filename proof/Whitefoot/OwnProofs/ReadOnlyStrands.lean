@@ -1,9 +1,11 @@
-import Whitefoot.OwnProofs.RunStops
-import Whitefoot.OwnProofs.HostCalls
-import Whitefoot.OwnProofs.OpenStateShaped
-import Whitefoot.OwnProofs.ReturnStep
-import Whitefoot.OwnProofs.SharesReached
-import Whitefoot.OwnProofs.WritableStates
+module
+
+public import Whitefoot.OwnProofs.RunStops
+public import Whitefoot.OwnProofs.HostCalls
+public import Whitefoot.OwnProofs.OpenStateShaped
+public import Whitefoot.OwnProofs.ReturnStep
+public import Whitefoot.OwnProofs.SharesReached
+public import Whitefoot.OwnProofs.WritableStates
 
 /-!
 # A strand is read-only only inside statements on read-only handles (#1876)
@@ -15,6 +17,9 @@ none opens a statement. So a frame of a read-only strand is inside no
 statement on a writable handle, at every machine of a realized run
 (`readOnly_closed`) [SHARE-2].
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace WritableStates

@@ -1,4 +1,6 @@
-import Whitefoot.ConcurrencyProof.SerialLevels
+module
+
+public import Whitefoot.ConcurrencyProof.SerialLevels
 
 /-!
 # What the seven parts between two adjacent levels share
@@ -28,6 +30,9 @@ stores are not yet those of a site put back: `MemberSite.Beside` relates them,
 and holds from the start of a step to its end. Machines are compared at a root,
 an activation, a strand or a count, never by the order of a list.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.SerialLower
-import Whitefoot.OwnProofs.ExitExclusive
+module
+
+public import Whitefoot.ConcurrencyProof.SerialLower
+public import Whitefoot.OwnProofs.ExitExclusive
 
 /-!
 # Joins between two adjacent levels
@@ -17,6 +19,9 @@ its members completed, is the site put back (`join_closes`): it leaves the list
 of open sites, and `outsideKeepsOpen` keeps the others. A join outside every
 open site is a step below too (`outsideStepLowers`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

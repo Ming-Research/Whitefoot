@@ -1,8 +1,10 @@
-import Whitefoot.ConcurrencyProof.ReplayKeep
-import Whitefoot.ConcurrencyProof.ReplayEntry
-import Whitefoot.ConcurrencyProof.ObjectBirths
-import Whitefoot.ConcurrencyProof.SoloHeld
-import Whitefoot.ConcurrencyProof.ChildObjectEvents
+module
+
+public import Whitefoot.ConcurrencyProof.ReplayKeep
+public import Whitefoot.ConcurrencyProof.ReplayEntry
+public import Whitefoot.ConcurrencyProof.ObjectBirths
+public import Whitefoot.ConcurrencyProof.SoloHeld
+public import Whitefoot.ConcurrencyProof.ChildObjectEvents
 
 /-! # The paired release of the child and the starter (#1679)
 
@@ -29,6 +31,9 @@ the two stores (`ReplayKeep.Paired.put`).
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine for part L12's replay proofs.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ReplayRelease

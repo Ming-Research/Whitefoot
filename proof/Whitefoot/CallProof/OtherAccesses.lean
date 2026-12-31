@@ -1,6 +1,8 @@
-import Whitefoot.CallProof.RowSources
-import Whitefoot.ConcurrencyProof.ReplayMatch
-import Whitefoot.ConcurrencyProof.StepWalk
+module
+
+public import Whitefoot.CallProof.RowSources
+public import Whitefoot.ConcurrencyProof.ReplayMatch
+public import Whitefoot.ConcurrencyProof.StepWalk
 
 /-!
 # Where the accesses at no passed place are [EXEC-2, CONST-2, SHARE-1]
@@ -17,6 +19,9 @@ is a binding's or a state's (`ControlsNameOwnAt`).
 Nothing here formalizes a sentence of the specification: it is proof machinery
 for the statements of `RowCover.lean`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace CallProof

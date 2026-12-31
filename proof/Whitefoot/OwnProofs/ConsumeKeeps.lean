@@ -1,12 +1,14 @@
-import Whitefoot.ConcurrencyProof.HeldLive
-import Whitefoot.OwnProofs.Interface
-import Whitefoot.OwnProofs.CallFill
-import Whitefoot.OwnProofs.Overlap
-import Whitefoot.OwnProofs.RowCreate
-import Whitefoot.OwnProofs.Exits
-import Whitefoot.OwnProofs.PendingObjectsEnded
-import Whitefoot.OwnProofs.StackOrder
-import Whitefoot.OwnProofs.StrandLocal
+module
+
+public import Whitefoot.ConcurrencyProof.HeldLive
+public import Whitefoot.OwnProofs.Interface
+public import Whitefoot.OwnProofs.CallFill
+public import Whitefoot.OwnProofs.Overlap
+public import Whitefoot.OwnProofs.RowCreate
+public import Whitefoot.OwnProofs.Exits
+public import Whitefoot.OwnProofs.PendingObjectsEnded
+public import Whitefoot.OwnProofs.StackOrder
+public import Whitefoot.OwnProofs.StrandLocal
 
 /-!
 # Part L4: the frames still agree after a root is consumed (#1631)
@@ -33,6 +35,9 @@ root is consumed (`frameAgrees_release`):
 
 The machine-level statements follow in the sections below.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ConsumeKeeps

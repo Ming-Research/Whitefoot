@@ -1,8 +1,10 @@
-import Whitefoot.ConcurrencyProof.JoinLaunch
-import Whitefoot.ConcurrencyProof.MemberOtherSteps
-import Whitefoot.ConcurrencyProof.JoinAvailable
-import Whitefoot.ConcurrencyProof.MemberPlaceSources
-import Whitefoot.ConcurrencyProof.MemberLineage
+module
+
+public import Whitefoot.ConcurrencyProof.JoinLaunch
+public import Whitefoot.ConcurrencyProof.MemberOtherSteps
+public import Whitefoot.ConcurrencyProof.JoinAvailable
+public import Whitefoot.ConcurrencyProof.MemberPlaceSources
+public import Whitefoot.ConcurrencyProof.MemberLineage
 
 /-! # The two runs a replay of one child pairs (#1167)
 
@@ -32,6 +34,9 @@ file gives once.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine for part L12's replay proofs.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ReplaySides

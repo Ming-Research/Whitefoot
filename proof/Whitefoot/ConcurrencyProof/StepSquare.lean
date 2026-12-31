@@ -1,9 +1,11 @@
-import Whitefoot.ConcurrencyProof.NoticeOrder
-import Whitefoot.ConcurrencyProof.FrameStep
-import Whitefoot.ConcurrencyProof.MemberPlaceFrame
-import Whitefoot.ConcurrencyProof.ObjectBirths
-import Whitefoot.ConcurrencyProof.StepActs
-import Whitefoot.ConcurrencyProof.StepCounts
+module
+
+public import Whitefoot.ConcurrencyProof.NoticeOrder
+public import Whitefoot.ConcurrencyProof.FrameStep
+public import Whitefoot.ConcurrencyProof.MemberPlaceFrame
+public import Whitefoot.ConcurrencyProof.ObjectBirths
+public import Whitefoot.ConcurrencyProof.StepActs
+public import Whitefoot.ConcurrencyProof.StepCounts
 
 /-!
 # Two independent steps in either order (#1873)
@@ -32,6 +34,9 @@ make of them, one after the other, and those of independent steps commute
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.StepSquare
 
@@ -860,7 +865,7 @@ theorem bindingEnds (A : Side E c env a m ma mb mba) (B : Side E c env b m mb ma
   · rintro ⟨⟨rs, k, mem, _⟩, n⟩
     exact (spA.2 e he).2.2.2.2.2 e' he' rs k r mem n
 
-private def windowAfter (keys : List (ActId × Place)) (e : Event) :=
+def windowAfter (keys : List (ActId × Place)) (e : Event) :=
   Machine.noteMemberWindow keys e.kind
 
 private theorem windowAfter_alike (keys : List (ActId × Place)) (e e' : Event)

@@ -1,7 +1,9 @@
-import Whitefoot.TypeProof.Domains
-import Whitefoot.Realizes
-import Whitefoot.OpJudgments
-import Whitefoot.OpLayout
+module
+
+public import Whitefoot.TypeProof.Domains
+public import Whitefoot.Realizes
+public import Whitefoot.OpJudgments
+public import Whitefoot.OpLayout
 
 /-! # The chapter 7 cells and segmented construction
 
@@ -11,6 +13,9 @@ to be injective.
 The reader of the lengths is independent of the proof of bounds. The
 construction obligation also requires successful selection in the store.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

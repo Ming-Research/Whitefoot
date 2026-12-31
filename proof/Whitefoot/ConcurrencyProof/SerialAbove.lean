@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.SerialLower
-import Whitefoot.ConcurrencyProof.SerialMember
-import Whitefoot.ConcurrencyProof.LaunchAccesses
+module
+
+public import Whitefoot.ConcurrencyProof.SerialLower
+public import Whitefoot.ConcurrencyProof.SerialMember
+public import Whitefoot.ConcurrencyProof.LaunchAccesses
 
 /-!
 # A step below, from the level above
@@ -16,6 +18,9 @@ No strand is stuck where the choice is faithful (`ChoiceFaithful`), so what is
 left to exclude is a strand that waits, is exhausted or has not its turn
 (`goes`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.SerialAbove
 

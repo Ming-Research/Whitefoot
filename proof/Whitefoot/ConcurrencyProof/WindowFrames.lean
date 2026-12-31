@@ -1,6 +1,11 @@
-import Whitefoot.Interpreter
+module
+
+public import Whitefoot.Interpreter
 
 /-! Window notifications refer to frames present before the step. -/
+
+@[expose] public section
+
 namespace Kernel
 
 variable {C P : Type} {m : Machine P} {s : StrandId}

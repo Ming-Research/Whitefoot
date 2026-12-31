@@ -1,4 +1,6 @@
-import Whitefoot.ConcurrencyProof.MemberLineage.Allocation
+module
+
+public import Whitefoot.ConcurrencyProof.MemberLineage.Allocation
 
 /-! # Explicit context starts and joins
 
@@ -6,6 +8,9 @@ A context start uses the child counter of the executing frame, even
 when this frame is itself an in-order member. The child has no taken
 record. Its result destination was selected in the starter.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.Lineage
 

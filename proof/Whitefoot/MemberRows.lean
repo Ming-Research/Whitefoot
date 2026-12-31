@@ -1,5 +1,7 @@
-import Whitefoot.Rows
-import Whitefoot.Concurrency
+module
+
+public import Whitefoot.Rows
+public import Whitefoot.Concurrency
 
 /-!
 # The rows of an overlap site's member (PAR-1, PAR-2)
@@ -22,6 +24,9 @@ to (`MemberAt.next`); where control goes after the site is the launching
 strand's to say. For the same reason a scope exit ends only the member's own
 bindings: those declared outside end in the strand that launched it.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

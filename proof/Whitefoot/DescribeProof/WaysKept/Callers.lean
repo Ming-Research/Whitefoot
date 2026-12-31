@@ -1,7 +1,9 @@
-import Whitefoot.OwnProofs.RowFormedStep
-import Whitefoot.DescribeProof.WaysKept.Heads
-import Whitefoot.DescribeProof.WaysKept.Stack
-import Whitefoot.DescribeProof.WaysKept.Waiting
+module
+
+public import Whitefoot.OwnProofs.RowFormedStep
+public import Whitefoot.DescribeProof.WaysKept.Heads
+public import Whitefoot.DescribeProof.WaysKept.Stack
+public import Whitefoot.DescribeProof.WaysKept.Waiting
 
 /-! # What a call keeps for its caller's references
 
@@ -12,6 +14,9 @@ caller's and those below it, which are in the store still (`called_live`). So ea
 value above a place it refers to has the head it had: the variant and the number
 of parts (`called_heads`), whichever places the callee wrote [REF-2]. The
 same holds at and above each range base and selecting set. -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace WaysKept

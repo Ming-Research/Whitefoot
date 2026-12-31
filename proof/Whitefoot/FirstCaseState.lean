@@ -1,7 +1,9 @@
-import Whitefoot.FirstCase
-import Whitefoot.StateSourceCode
-import Whitefoot.Typing
-import Whitefoot.ChapterSetting
+module
+
+public import Whitefoot.FirstCase
+public import Whitefoot.StateSourceCode
+public import Whitefoot.Typing
+public import Whitefoot.ChapterSetting
 
 /-!
 # The first concurrent case's symbolic code
@@ -31,6 +33,9 @@ symbolic code by the same rules:
   least bound the setting takes, and which a counted loop's header asks to
   compare its endpoints [STATE-5].
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

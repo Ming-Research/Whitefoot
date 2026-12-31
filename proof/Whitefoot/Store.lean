@@ -1,5 +1,7 @@
-import Whitefoot.Value
-import Whitefoot.ElementKeys
+module
+
+public import Whitefoot.Value
+public import Whitefoot.ElementKeys
 
 /-!
 # Roots, places, the store and accesses (EXEC-2, EXEC-3)
@@ -8,6 +10,9 @@ A place is a root and a path. The store maps each root to what it holds, and
 a place under a root to the part of that value its path selects. An access is
 a read, a write or a consumption of one place.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

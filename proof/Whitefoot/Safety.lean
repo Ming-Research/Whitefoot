@@ -1,22 +1,24 @@
-import Whitefoot.StateJudgments
-import Whitefoot.StateStatements
-import Whitefoot.StatementsL3
-import Whitefoot.SourceSites
-import Whitefoot.MemberView
-import Whitefoot.LaunchViews
-import Whitefoot.SourceViews
-import Whitefoot.Realize
-import Whitefoot.Modules.Composition
-import Whitefoot.Interface.Constructs
-import Whitefoot.Judge
-import Whitefoot.Host
-import Whitefoot.ReadyArrivals
-import Whitefoot.RelStatements
-import Whitefoot.Render
-import Whitefoot.Delivery
-import Whitefoot.Front
-import Whitefoot.StartTyped
-import Whitefoot.OwnTypes
+module
+
+public import Whitefoot.StateJudgments
+public import Whitefoot.StateStatements
+public import Whitefoot.StatementsL3
+public import Whitefoot.SourceSites
+public import Whitefoot.MemberView
+public import Whitefoot.LaunchViews
+public import Whitefoot.SourceViews
+public import Whitefoot.Realize
+public import Whitefoot.Modules.Composition
+public import Whitefoot.Interface.Constructs
+public import Whitefoot.Judge
+public import Whitefoot.Host
+public import Whitefoot.ReadyArrivals
+public import Whitefoot.RelStatements
+public import Whitefoot.Render
+public import Whitefoot.Delivery
+public import Whitefoot.Front
+public import Whitefoot.StartTyped
+public import Whitefoot.OwnTypes
 
 /-!
 # The safety statement (chapter 1, part L14)
@@ -44,6 +46,9 @@ statement is their instance at the reader that reads every view from the
 records as chapters 3 to 12 state it. A reader whose judgments accept
 everything makes them false, as `SafetyControls.lean` shows.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.StepCounts
-import Whitefoot.ConcurrencyProof.ReplaySteps
-import Whitefoot.ConcurrencyProof.FrameSample
+module
+
+public import Whitefoot.ConcurrencyProof.StepCounts
+public import Whitefoot.ConcurrencyProof.ReplaySteps
+public import Whitefoot.ConcurrencyProof.FrameSample
 
 /-!
 # The ordered effects of a strand's step, read from its control or what it owes
@@ -11,6 +13,9 @@ the ends of the handles the released value holds (`effects_owed`). Two steps
 that make the same events take the same effects (`same_effects`), so two runs of
 a member that leave the same trace do (`same_rows`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.SerialEffects
 

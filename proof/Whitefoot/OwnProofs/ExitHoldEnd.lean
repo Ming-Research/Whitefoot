@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.ExitHoldPend
-import Whitefoot.OwnProofs.ExitHoldRow
+module
+
+public import Whitefoot.OwnProofs.ExitHoldPend
+public import Whitefoot.OwnProofs.ExitHoldRow
 
 /-!
 # The end of an atomic statement keeps the invariant of holding (#1584)
@@ -8,6 +10,9 @@ The end of a statement leaves the strand holding nothing and its frame at a node
 open at no statement, so the object the strand held is no longer named by the stack. The
 releases the end owes are the end of life of the objects the statement held.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace Hold

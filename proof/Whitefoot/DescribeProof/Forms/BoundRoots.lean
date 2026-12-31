@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.ClauseReads.RootsExit
-import Whitefoot.DescribeProof.Forms.Binding
-import Whitefoot.DescribeProof.Forms.HeldSlots
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.RootsExit
+public import Whitefoot.DescribeProof.Forms.Binding
+public import Whitefoot.DescribeProof.Forms.HeldSlots
 
 /-!
 # Where a reference that a row binds last points (part L8, #2122)
@@ -14,6 +16,9 @@ bindings, and those hold values at the event's boundary
 (`RootsLive.boundary_live`). So an emptied binding is none of them
 (`spent_by_write`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

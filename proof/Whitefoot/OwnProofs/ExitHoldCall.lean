@@ -1,4 +1,6 @@
-import Whitefoot.OwnProofs.ExitHoldRow
+module
+
+public import Whitefoot.OwnProofs.ExitHoldRow
 
 /-!
 # Calls, returns and starts keep the invariant of holding (#1584)
@@ -8,6 +10,9 @@ caller's frame is moved to its resume point with the label it had. A return pops
 frame, which is open at no statement because a return is no quiet event, a self-tail
 transfer does both, and a start makes a strand whose one frame is at the first node of its function.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace Hold

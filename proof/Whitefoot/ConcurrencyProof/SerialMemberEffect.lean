@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.SerialMemberOwed
-import Whitefoot.ConcurrencyProof.SerialBelow
+module
+
+public import Whitefoot.ConcurrencyProof.SerialMemberOwed
+public import Whitefoot.ConcurrencyProof.SerialBelow
 
 /-!
 # The ordered effects of the running member and of its starter below
@@ -11,6 +13,9 @@ the two runs make the same events (`SerialEffects.same_effects`), and the
 starter runs the row of `varied`, with no word where the member has a copy
 (`ofRow_below`), or releases what `varied` releases.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.SerialMemberEffect
 

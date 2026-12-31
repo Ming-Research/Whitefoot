@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Forms.Edges
+module
+
+public import Whitefoot.DescribeProof.Forms.Edges
 
 /-!
 # Roots leave scope in any order (part L8, #2025)
@@ -11,6 +13,9 @@ The first arrival, which has the history the acts before gave it, counts the
 same as that trace where nothing refers into the bindings that are ended there
 already (`leaves_first`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

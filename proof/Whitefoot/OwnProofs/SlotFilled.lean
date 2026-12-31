@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.RowEdit
-import Whitefoot.OwnProofs.RowBinding
+module
+
+public import Whitefoot.OwnProofs.RowEdit
+public import Whitefoot.OwnProofs.RowBinding
 
 /-!
 # Where a formed selection finds its filled slots (L4, block D, part 4c)
@@ -11,6 +13,9 @@ no step selected was supplied by a reference parameter's entry target or by a
 reference variable valid at the event's start, whose occupancy the caller
 supplies. `fresh` states exactly that split.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.SlotFilled
 

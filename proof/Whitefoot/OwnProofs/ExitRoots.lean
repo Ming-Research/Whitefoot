@@ -1,13 +1,15 @@
-import Whitefoot.OwnProofs.ExitFacts
-import Whitefoot.OwnProofs.Joins
-import Whitefoot.OwnProofs.LiveSelectors
-import Whitefoot.OwnProofs.LiveTargets
-import Whitefoot.OwnProofs.ReleaseOwners
-import Whitefoot.OwnProofs.RowEstablished
-import Whitefoot.OwnProofs.RowEntryHolder
-import Whitefoot.OwnProofs.RowLastBinding
-import Whitefoot.OwnProofs.RowOwners
-import Whitefoot.OwnProofs.StackOrder
+module
+
+public import Whitefoot.OwnProofs.ExitFacts
+public import Whitefoot.OwnProofs.Joins
+public import Whitefoot.OwnProofs.LiveSelectors
+public import Whitefoot.OwnProofs.LiveTargets
+public import Whitefoot.OwnProofs.ReleaseOwners
+public import Whitefoot.OwnProofs.RowEstablished
+public import Whitefoot.OwnProofs.RowEntryHolder
+public import Whitefoot.OwnProofs.RowLastBinding
+public import Whitefoot.OwnProofs.RowOwners
+public import Whitefoot.OwnProofs.StackOrder
 
 /-!
 # The roots of references
@@ -23,6 +25,9 @@ depends on, whatever its kind. `Tracks` says it of the local roots and follows f
 (`RootTracks.tracks`), so the induction over rows, joins, backedges, calls
 and returns is written once, in `ExitLanding.lean` and `ExitFrames.lean`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ExitHistory
 
@@ -288,12 +293,12 @@ variable {ts : List Place} {base : Option RunBase}
 
 /-! ## The last capture of a valid holder -/
 
-private def Accurate (s : CaptureState Ty) : Prop :=
+def Accurate (s : CaptureState Ty) : Prop :=
   Joins.Good (fun _ => True) s.input ∧
     ∀ g ∈ s.input.holders, g.invalid = none → ∀ b,
       s.rev.find? (·.name == g.name) = some b → b.targets = g.targets
 
-private theorem Accurate.event {s : CaptureState Ty} (h : Accurate s) (c : Ctx Ty)
+theorem Accurate.event {s : CaptureState Ty} (h : Accurate s) (c : Ctx Ty)
     (val : Valuation) (act : ActId) (before : Nat → Option Store) (e : Ev Ty)
     (formed : e.referentFormed c = true ∧ Joins.FormationRoot (fun _ => True) e)
     (ordinary : refWrites e = e.boundRefs) :

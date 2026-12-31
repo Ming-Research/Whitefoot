@@ -1,4 +1,6 @@
-import Whitefoot.Step
+module
+
+public import Whitefoot.Step
 
 /-!
 # Strands (WAIT-2)
@@ -14,6 +16,9 @@ not its site's permission is taken. Activation and object identities, the
 counts of inputs and the turns the inputs' orders give are the origin's
 (`Counts`), so one execution's inputs drive both choices alike.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.FrameReach
-import Whitefoot.ConcurrencyProof.MoreHandles
-import Whitefoot.ConcurrencyProof.ReplayTurn
+module
+
+public import Whitefoot.ConcurrencyProof.FrameReach
+public import Whitefoot.ConcurrencyProof.MoreHandles
+public import Whitefoot.ConcurrencyProof.ReplayTurn
 
 /-!
 # Every end of life that is due is owed
@@ -13,6 +15,9 @@ below. So the objects' records say which ends of life are owed, and two
 machines whose objects agree owe the same ones (`Sound.owed` in
 `CleanedMachines.lean`, `due_owed` in `CleanupThenStep.lean`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace OwedEnds

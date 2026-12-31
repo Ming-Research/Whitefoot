@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.Cover
-import Whitefoot.StampedRow
+module
+
+public import Whitefoot.OwnProofs.Cover
+public import Whitefoot.StampedRow
 
 /-!
 # Part L4, block F, part 4 (#1148): what a call selects for its callee
@@ -20,6 +22,9 @@ step writes to a binding of another activation only under such a place
 these (`OutsideActivation`). `Aliasing.lean` follows these selections through
 the call's duration, self transfers included.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

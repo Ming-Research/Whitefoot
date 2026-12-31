@@ -1,4 +1,6 @@
-import Whitefoot.ConcurrencyProof.SerialMemberClose
+module
+
+public import Whitefoot.ConcurrencyProof.SerialMemberClose
 
 /-!
 # Owed steps between two adjacent levels
@@ -15,6 +17,9 @@ both machines (`owed_freed`). None completes a member: a member that has not
 completed has a frame, and its first activation is under its bottom frame,
 never among those it owes to drop (`not_first`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

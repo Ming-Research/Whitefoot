@@ -1,6 +1,8 @@
-import Whitefoot.OwnProofs.CallReturn
-import Whitefoot.OwnProofs.ExitHolding
-import Whitefoot.OwnStatements
+module
+
+public import Whitefoot.OwnProofs.CallReturn
+public import Whitefoot.OwnProofs.ExitHolding
+public import Whitefoot.OwnStatements
 
 /-!
 # Which strands a machine has still to join
@@ -18,6 +20,9 @@ carried, which is the walk of the result type of the function it began with
 (`StartsWalkTheirType`). A started strand whose result no binding receives has
 one until it returns, if that function declares a result (`Joins.walked`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StrandJoins

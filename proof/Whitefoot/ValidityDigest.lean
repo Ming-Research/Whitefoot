@@ -1,4 +1,6 @@
-import Whitefoot.Interface.Relations
+module
+
+public import Whitefoot.Interface.Relations
 
 /-!
 # What a history keeps for the validity of references (REF-2)
@@ -14,6 +16,9 @@ executions that bind the same references in different orders keep one digest.
 
 `ValidityDigestProof.lean` proves that a digest answers as its trace does.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

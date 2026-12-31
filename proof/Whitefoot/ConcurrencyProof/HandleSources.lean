@@ -1,10 +1,12 @@
-import Whitefoot.HandlePremises
-import Whitefoot.ConcurrencyProof.HeldLive
-import Whitefoot.ConcurrencyProof.MemberHandles
-import Whitefoot.ConcurrencyProof.ObjectRoots
-import Whitefoot.OwnProofs.ExitStoreSame
-import Whitefoot.OwnProofs.StackOrder
-import Whitefoot.Reachability
+module
+
+public import Whitefoot.HandlePremises
+public import Whitefoot.ConcurrencyProof.HeldLive
+public import Whitefoot.ConcurrencyProof.MemberHandles
+public import Whitefoot.ConcurrencyProof.ObjectRoots
+public import Whitefoot.OwnProofs.ExitStoreSame
+public import Whitefoot.OwnProofs.StackOrder
+public import Whitefoot.Reachability
 
 /-! # Where a held handle comes from
 
@@ -21,6 +23,9 @@ it.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine for part L12's premises on handles.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace HandleSources
