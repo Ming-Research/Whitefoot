@@ -400,11 +400,12 @@ private def partsRead (steps : List (StepR T)) : Option (List Nat) := do
     | some (.measure w) => some w
     | _ => none
 
--- Selecting a segment as the base of an element, a range or a measure forms
--- no reference to it and reads no length [OP-4].
+-- Selecting a segment as the base of an element or a range forms no reference to
+-- it and reads no length [OP-4]. A segment's length is the distance between its
+-- boundaries, so it reads them [OP-15].
 #eval expectEq "the lengths read by a segment, `all`, an element, a range and a segment's length"
   ([[.segment "Segments<u64>" 5], [.segAll "Segments<u64>"], [.segment "Segments<u64>" 5, .index "Range<u64>" 0],
     [.segment "Segments<u64>" 5, .range "Range<u64>" 0 1], [.segment "Segments<u64>" 5, .measure Layout.len]].map partsRead)
-  [some [Layout.bounds], some [Layout.cap], some [], some [], some []]
+  [some [Layout.bounds], some [Layout.cap], some [], some [], some [Layout.bounds]]
 
 end KeyReads

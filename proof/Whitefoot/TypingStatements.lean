@@ -537,7 +537,7 @@ def KeysFollowTheirNode {T : Type} [DecidableEq T] (b : Started SiteCode) (env :
     let widths := keyWidths (val m f)
     let runs := types.runs fn
     (x.mode = .run →
-      let source := nodeAccesses ⟨sourceWidths, false⟩ c a node.evs
+      let source := nodeAccesses (KeyWidths.reads sourceWidths) c a node.evs
       let actual := nodeAccesses widths c a node.evs
       let tape := tapeOf c runs source
       let row := b.code.rowAt f.point f.act
@@ -547,7 +547,7 @@ def KeysFollowTheirNode {T : Type} [DecidableEq T] (b : Started SiteCode) (env :
         check (Walk.sites (operandWalk types tc b.code f.point) tape) (Row.keyInputs x.reach row m.store)) ∧
     ∀ o h seen next, x.mode = .atomic o h seen next → h.words.length ≤ seen.length →
       (h.held o).any (fun i => m.strands.any fun y => y.id != x.id && y.holding.contains i) = false →
-      let source := guardReads ⟨sourceWidths, false⟩ c a node
+      let source := guardReads (KeyWidths.reads sourceWidths) c a node
       KeysAligned origins m f fn true { holding := h.held o } c runs widths.key source
         (guardReads widths c a node) (Walk.sites (headerWalk types tc b.code f.point) (tapeOf c runs source))
         (Test.keyInputs (h.held o) (h.test (seen.map (·.1))) m.store)
