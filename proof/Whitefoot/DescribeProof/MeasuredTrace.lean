@@ -39,18 +39,8 @@ private theorem header_class {σ : StateSetting} {prm : RowParams} {sp : SourceS
     {y e : SPt} {acts : List (Act σ)} {info : HeaderInfo}
     (mem : (y, .header e acts info) ∈ (buildFn prm sp code f settled).table) :
     tagClass y.tag = 1 ∨ tagClass y.tag = 4 := by
-  rcases table_cases entry mem with ⟨_, eq⟩ | mem | ⟨_, _, _, eq⟩ | ⟨e, _, mem⟩ | ⟨q, part, _, found, mem⟩ |
-    ⟨t, r, found, eq⟩ | ⟨e, _, ⟨_, _, _, _, eq⟩ | ⟨_, _, _, eq⟩⟩
-  · cases eq
-  · exact .inl (entryChain_class mem)
-  · cases eq
-  · rcases chainOf_kinds f (sp.localInvariant f) e _ mem with ⟨_, _, _, _, eq⟩ | ⟨_, _, _, _, eq⟩ <;> cases eq
-  · rcases headerPart_point found mem with ⟨_, four, _⟩ | ⟨_, _, _, eq⟩
-    · exact .inr four
-    · cases eq
-  · rcases joined_form found with ⟨_, _, is⟩ | ⟨_, _, _, is⟩ <;> rw [eq] at is <;> cases is
-  · cases eq
-  · cases eq
+  obtain ⟨_, _, _, _, rfl, _⟩ := header_part entry mem
+  exact .inr tagClass_header
 
 /-- No machine stands at a loop's header, so other sources never change an
 arrival there. -/

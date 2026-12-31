@@ -27,21 +27,21 @@ this stretch, with P at the most recent one. -/
 def Nested (R : Reader) (src : SourceProgram) (s : StrandId) (act : ActId) (q : SPt)
     (P : SPt → ArrivalAt (R.setting src) → (SValuation → Prop) → Prop)
     (ms : List (Machine SourcePt)) (p : SPt) (a : ArrivalAt (R.setting src)) (inputs : SValuation → Prop) : Prop :=
-  ∀ {r e acts h}, SymCode.into (R.symbolic src) r = .header e acts h → InLoop q r → InLoop r p →
+  ∀ {r e acts h}, SymCode.into (R.symbolic src) r = .header e acts h → InBody R src q r → InBody R src r p →
     ∃ seen b before, R.Since src s act (· ≠ r) r seen b before ms p a inputs ∧ P r b before
 
 theorem nested_induction (reads : R.Reads src) (into : SymCode.into (R.symbolic src) q = .header e eacts i)
     (P : SPt → ArrivalAt (R.setting src) → (SValuation → Prop) → Prop)
     (start : P q previous earlier)
-    (step : ∀ {ms p r a b before after}, p = q ∨ InLoop q p → InLoop q r →
+    (step : ∀ {ms p r a b before after}, p = q ∨ InBody R src q p → InBody R src q r →
       SymStep (R.symbolic src) (R.derives src) p a before r b after → R.Run src r b after →
       P p a before → Nested R src s act q P ms p a before → P r b after)
-    (returned : ∀ {p r a a1 a2 b before args after}, p = q ∨ InLoop q p → InLoop q r →
+    (returned : ∀ {p r a a1 a2 b before args after}, p = q ∨ InBody R src q p → InBody R src q r →
       SymReturn (R.symbolic src) (R.derives src) p a before a1 args a2 r b after → R.Run src r b after →
       P p a before → P r b after)
     (settles : ∀ {p} {a b : ArrivalAt (R.setting src)} {inputs}, b.entry = a.entry → b.place = a.place → b.took = a.took →
       P p a inputs → P p b inputs)
-    (since : R.Since src s act (InLoop q) q visited previous earlier ms p a inputs) :
+    (since : R.Since src s act (InBody R src q) q visited previous earlier ms p a inputs) :
     P p a inputs ∧ Nested R src s act q P ms p a inputs := by
   induction since with
   | visit traced =>
@@ -49,8 +49,8 @@ theorem nested_induction (reads : R.Reads src) (into : SymCode.into (R.symbolic 
     intro r e' acts h inner within back
     obtain ⟨f, _, pos, rfl, _⟩ := loop_header reads into
     obtain ⟨g, _, pos', rfl, _⟩ := loop_header reads inner
-    have eq : pos = pos' := within.2.1.eq_of_length (Nat.le_antisymm within.2.1.length_le back.2.1.length_le)
-    have name : g.name = f.name := within.1
+    have eq : pos = pos' := within.1.2.1.eq_of_length (Nat.le_antisymm within.1.2.1.length_le back.1.2.1.length_le)
+    have name : g.name = f.name := within.1.1
     exfalso
     apply within.ne
     simp [headerPt, name, eq]
