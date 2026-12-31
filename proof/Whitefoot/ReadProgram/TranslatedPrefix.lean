@@ -22,6 +22,9 @@ structure TranslatedSites (R : Reader) (src : SourceProgram) (node : SourcePt �
   capture : Nat → Nat → State (R.setting src) → Query R.BodyTy → Option Obligation
   origin : AnswerOrigin (R.bodies src) (R.answers src) (R.derives src) heads atNode capture
 
+section
+attribute [local irreducible] ReadProgram.project
+
 /-- The sites of an accepted program, whose own capture function comes at each
 node from the function, body part, boundary and operand table of that node. -/
 theorem captured_sites {g : ReadProgram.Given} {std : Modules.DirId}
@@ -29,8 +32,11 @@ theorem captured_sites {g : ReadProgram.Given} {std : Modules.DirId}
     let r := ReadProgram.project g src
     ∃ sites : TranslatedSites (ReadProgram.reader g std) src (r.code.nodeOf r.calls.points.bodies) r.atNode r.heads,
       ∀ i j, ReadProgram.CaptureAt r i j (sites.capture i j) := by
+  intro r
   obtain ⟨capture,origin,captured⟩ := ReadProgram.captured_origin accepted
-  exact ⟨⟨ReadProgram.same g std src,capture,origin⟩,captured⟩
+  let sites : TranslatedSites (ReadProgram.reader g std) src
+      (r.code.nodeOf r.calls.points.bodies) r.atNode r.heads := ⟨ReadProgram.same g std src,capture,origin⟩
+  exact ⟨sites,captured⟩
 
 open ReadProgram in
 theorem translated_sites {g : ReadProgram.Given} {std : Modules.DirId} (accepted : (reader g std).Accepts src) :
@@ -38,6 +44,8 @@ theorem translated_sites {g : ReadProgram.Given} {std : Modules.DirId} (accepted
     Nonempty (TranslatedSites (reader g std) src (r.code.nodeOf r.calls.points.bodies) r.atNode r.heads) := by
   obtain ⟨sites,_⟩ := captured_sites accepted
   exact ⟨sites⟩
+
+end
 
 /-- The inputs and physical observations of one running frame. In particular
 the valuation for the header is chosen before the question or key extension. -/

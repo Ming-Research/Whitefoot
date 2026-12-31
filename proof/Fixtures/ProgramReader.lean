@@ -240,22 +240,25 @@ end ProgramReader
 namespace ProgramReader
 open Kernel Kernel.ReadProgram Kernel.ReadProgram.Fixtures ParallelLaws
 
-def graphProgram := Modules.Fixtures.Forms.inputOf (.graph []) [[]]
+/-- Two named entries, and what the package holds beside its functions. -/
+def graphWith (beside : String) := Modules.Fixtures.Forms.inputOf (.graph []) [[]]
     [(([], "modules.wfg"), "pkg: [];\n\nentry one = pkg::first;\n\nentry two = pkg::second;\n"),
      (([], "module.wfm"), "public fn first() -> result: unit pure doc \"One.\";\n\npublic fn second() -> result: unit pure doc \"Two.\";\n"),
      (([], "main.wf"),
-      "fn first() -> result: unit pure {\n  return unit;\n}\n\nfn second() -> result: unit pure {\n  let x = 2_u8;\n  return unit;\n}\n\nfn third() -> result: unit pure {\n  return unit;\n}\n")]
+      "fn first() -> result: unit pure {\n  return unit;\n}\n\nfn second() -> result: unit pure {\n  let x = 2_u8;\n  return unit;\n}\n\nfn third() -> result: unit pure {\n  return unit;\n}\n" ++ beside)]
+
+def graphProgram := graphWith ""
+-- No entry reaches an instance of this function.
+def graphKeep := graphWith "\nfn keep<T: copy>(x: T) -> result: T pure {\n  return x;\n}\n"
 
 def byName (p : SourceProgram) (fn : String) :=
   let r := programReader p (some (.decl ⟨[], []⟩ fn)) 64
   (r.readable p, checksPass r p, ((r.source p).fn? "main").map (·.body.length))
 
 #guard ([bad,invalid,loneReturn].map (fun p => (domain p,(R p).readable p, checksPass (R p) p)),
-  ["first","second","third"].map (byName entries),
-  ["first","second","third"].map (byName graphProgram)) ==
+  [graphProgram,graphKeep].map fun p => ["first","second","third"].map (byName p)) ==
     ([("[]", true, false), ("[]", true, false), ("[]", true, true)],
-     [(false, false, some 1), (false, false, some 2), (false, false, some 2)],
-     [(true, true, some 1), (true, true, some 2), (true, true, some 1)])
+     List.replicate 2 [(true, true, some 1), (true, true, some 2), (true, true, some 1)])
 end ProgramReader
 
 namespace ProgramReader

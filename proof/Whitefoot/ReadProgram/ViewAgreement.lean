@@ -48,7 +48,7 @@ theorem node_row_refs (ok : (reader g std).Accepts p)
   have check := List.all_eq_true.mp same i (List.mem_range.mpr lt)
   change r.calls.functions.fn? (r.mapping.name i) = some f at hit
   rw [get,hit] at check
-  have row := List.all_eq_true.mp check 0 (List.mem_range.mpr nonempty)
+  have row := List.all_eq_true.mp (Bool.and_eq_true_iff.mp check).1 0 (List.mem_range.mpr nonempty)
   intro e he
   obtain ⟨x,hx,rel⟩ := List.any_eq_true.mp (List.all_eq_true.mp (Bool.and_eq_true_iff.mp row).2 e he)
   exact ⟨x,hx,(eq_of_beq (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp rel).1).2).symm⟩
