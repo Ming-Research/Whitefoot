@@ -2335,9 +2335,25 @@ fn aliases_keep_the_first_match_for_each_release_policy() {
                 );
                 add(cell(CellContent::owned(nominal(root))), None);
             }
+            // Three members that differ from each other only in releases:
+            // the last has two physical matches and none that shares both.
+            for (left, right) in [(0, 0), (1, 0), (1, 1)] {
+                add(
+                    CheckedNominalKind::Struct {
+                        fields: vec![field("left", nominal(left)), field("right", nominal(right))],
+                    },
+                    Some((1, GenericSubstitution::default())),
+                );
+            }
             let (lowering, physical) = types.nominal_aliases().ok().expect("complete graphs");
-            assert_eq!(lowering, [0, 1, 1, 3, 4, 5, 6, 7, 8, 5, 6].map(NominalId));
-            assert_eq!(physical, [0, 0, 0, 3, 4, 3, 4, 7, 8, 3, 4].map(NominalId));
+            assert_eq!(
+                lowering,
+                [0, 1, 1, 3, 4, 5, 6, 7, 8, 5, 6, 11, 12, 13].map(NominalId)
+            );
+            assert_eq!(
+                physical,
+                [0, 0, 0, 3, 4, 3, 4, 7, 8, 3, 4, 11, 11, 11].map(NominalId)
+            );
             for (index, current) in types.nominals.iter().enumerate() {
                 let mut first = current.id;
                 let mut exact = current.id;
