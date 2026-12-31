@@ -404,13 +404,13 @@ theorem Cut.delivered (h : Cut Q ms ss b reads n tracks vs) (a : ActId) :
       cases source with
       | kept =>
         obtain ⟨j, hj, same, delivered⟩ := ih (Nat.le_of_succ_le le)
-        exact ⟨j, Nat.le_succ_of_le hj, now.trans same, delivered⟩
+        exact ⟨j, Nat.le_succ_of_le hj, same, delivered⟩
       | entry fresh found top same point decl =>
-        exact ⟨i+1, Nat.le_refl _, rfl, .entry found top same point decl now⟩
+        exact ⟨i+1, Nat.le_refl _, now.symm, .entry found top same point decl now⟩
       | edge d l G program source turn step same read goes =>
-        exact ⟨i+1, Nat.le_refl _, rfl, .row program source turn same read goes now⟩
+        exact ⟨i+1, Nat.le_refl _, now.symm, .row program source turn same read goes now⟩
     | delayed program same value wait turn found run saved point =>
-      exact ⟨i+1, Nat.le_refl _, rfl, .waited program wait turn same value point now⟩
+      exact ⟨i+1, Nat.le_refl _, now.symm, .waited program wait turn same value point now⟩
 
 /-- A holder in use at a live machine has one path. Where it has that path from
 a row, the row's own path and the header's equation come with it. -/
