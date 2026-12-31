@@ -16,9 +16,10 @@ variable {src : Source} {states : List (SPt × SiteState src)}
   {available : List (SPt × HeldProducts)} {x y v : String}
 
 private theorem all_paths {paths : List HeldProducts} {path : HeldProducts}
-    (product : (x, y, v) ∈ (match paths with
+    (product : (x, y, v) ∈ ((match paths with
       | [] => []
-      | first :: rest => first.filter fun (a, b, _) => rest.all fun arm => HeldProducts.hasPair arm a b))
+      | first :: rest => first.filter fun (a, b, _) => rest.all fun arm => HeldProducts.hasPair arm a b) :
+        HeldProducts))
     (chosen : path ∈ paths) :
     ∃ w, (x, y, w) ∈ path ∨ (y, x, w) ∈ path := by
   cases paths with
@@ -105,7 +106,7 @@ variable {src : Source} {st : SiteState src} {made : HeldProducts}
 private theorem matched_node {x : String} {t : Term}
     (canonical : valueNamed st (.name x) = some x)
     (same : sameValue st (.name x) t = true) : valueNamed st t = some x := by
-  rcases Bool.or_eq_true.mp same with literal | named
+  rcases Bool.or_eq_true_iff.mp same with literal | named
   · have eq : t = .name x := by
       cases t <;> simp [Term.beq] at literal
       exact congrArg Term.name literal.symm
@@ -136,19 +137,17 @@ theorem fold_inputs (products : ValidProducts values made)
   change entry ∈ made.map (fun (x, y, r) => (Term.name x, Term.name y, Term.name (heldName r))) at member
   obtain ⟨⟨x, y, r⟩, mem, rfl⟩ := List.mem_map.mp member
   dsimp only [stepSetting] at hit
-  split at hit
-  · rename_i matched
-    cases hit
-    rw [result t leaf r found]
-    obtain ⟨cx, cy⟩ := canonical x y r mem
-    simp only [Bool.or_eq_true, Bool.and_eq_true] at matched
-    rcases matched with ⟨mx, my⟩ | ⟨mx, my⟩
-    · exact products x y r mem a b (scale x (matched_node cx mx) a left)
-        (leaves t leaf y (matched_node cy my) b right)
-    · rw [Int.mul_comm a b]
-      exact products x y r mem b a (leaves t leaf x (matched_node cx mx) b right)
-        (scale y (matched_node cy my) a left)
-  · cases hit
+  obtain ⟨matched, eq⟩ := Option.ite_none_right_eq_some.mp hit
+  cases eq
+  rw [result t leaf r found]
+  obtain ⟨cx, cy⟩ := canonical x y r mem
+  simp only [Bool.or_eq_true, Bool.and_eq_true] at matched
+  rcases matched with ⟨mx, my⟩ | ⟨mx, my⟩
+  · exact products x y r mem a b (scale x (matched_node cx mx) a left)
+      (leaves t leaf y (matched_node cy my) b right)
+  · rw [Int.mul_comm a b]
+    exact products x y r mem b a (leaves t leaf x (matched_node cx mx) b right)
+      (scale y (matched_node cy my) a left)
 
 #print axioms fold_inputs
 
@@ -179,10 +178,9 @@ private theorem multiplication {t : IntTy} {ts : List Ty} {a b z : Int}
   unfold ScalarRow.eval at eval
   have decoded : rowMul.decode .mul ts [t.val a, t.val b] = some (t, a, b) := int2?_val ha hb
   rw [decoded] at eval
-  split at eval
-  · change some (t.val (a * b)) = some (t.val z) at eval
-    simpa [IntTy.val] using eval.symm
-  · cases eval
+  change (if rowMul.domain .mul (t, a, b) then some (t.val (a * b)) else none) = some (t.val z) at eval
+  have eq := (Option.ite_none_right_eq_some.mp eval).2
+  simpa [IntTy.val] using eq.symm
 
 theorem after_valid {acts : List (Act (siteStateSetting src))} {made : HeldProducts}
     (old : ValidProducts values made) (checked : CheckedRows values st acts) :
@@ -267,6 +265,7 @@ private theorem evaluated_mul {args : List String} {a b w : Owned}
   | none => rw [types] at run; cases run
   | some ts =>
     rw [types] at run
+    dsimp only at run
     cases applied : Op.apply .mul ts [a,b] with
     | none =>
       rw [applied] at run
@@ -275,8 +274,8 @@ private theorem evaluated_mul {args : List String} {a b w : Owned}
       | some ok => rw [domain] at run; cases ok <;> cases run
     | some value =>
       rw [applied] at run
-      change some value = some w at run
-      cases run
+      have same : some value = some w := run
+      cases same
       rw [Op.apply_single rows_mul] at applied
       unfold ScalarRow.eval at applied
       have decode : rowMul.decode .mul ts [a,b] = int2? [a,b] := rfl
@@ -288,11 +287,10 @@ private theorem evaluated_mul {args : List String} {a b w : Owned}
         rw [got] at applied
         change (if rowMul.domain .mul (t,i,j) then some (t.val (i*j)) else none) =
           some value at applied
-        split at applied
-        · obtain ⟨inputs, _, _⟩ := int2?_some got
-          obtain ⟨ha, hb⟩ : a = t.val i ∧ b = t.val j := by simpa using inputs
-          exact ⟨t, i, j, ha, hb, (Option.some.inj applied).symm⟩
-        · cases applied
+        have result := (Option.ite_none_right_eq_some.mp applied).2
+        obtain ⟨inputs, _, _⟩ := int2?_some got
+        obtain ⟨ha, hb⟩ : a = t.val i ∧ b = t.val j := by simpa using inputs
+        exact ⟨t, i, j, ha, hb, (Option.some.inj result).symm⟩
 
 /-- The node may be the result of a prior application reached by
 aliasing. Recover its typed operands from the node's own evaluation. -/

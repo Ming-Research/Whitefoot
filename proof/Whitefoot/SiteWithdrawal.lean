@@ -36,7 +36,7 @@ private theorem act_mem {st here : SiteState src} {a : Act (siteStateSetting src
       cases List.mem_singleton.mp mem
       exact List.mem_cons_self
     | cons d ds =>
-      rw [siteActInputs] at mem
+      change (here, a) ∈ (st, b) :: siteActInputs (siteAct st b) (d :: ds) at mem
       rcases List.mem_cons.mp mem with eq | tail
       · cases eq; exact List.mem_cons_self
       · exact List.mem_cons_of_mem _ (ih tail)
@@ -95,10 +95,7 @@ private theorem body_map (c : SrcCode σ) (w : Withheld) :
   congr 2
   · funext x
     rcases x with ⟨p, i⟩
-    cases i <;> simp [actions, List.flatMap_map, List.map_flatMap, Function.comp_def]
-  · funext x
-    rcases x with ⟨p, inputs⟩
-    simp [List.flatMap_map, List.map_flatMap, Function.comp_def]
+    cases i <;> simp [actions, List.flatMap_map, List.map_flatMap]
 
 theorem starts_eq (c : SrcCode σ) (w : Withheld) :
     (c.withholding w).starts = c.starts := by
@@ -119,6 +116,9 @@ private theorem refused_row {m : SoloMember} {fn : String} {c : SrcCode (siteSta
     (mem : n ∈ (m.refuses src fn c w).rows) : n ∈ names c ∧ n ∉ w.rows := by
   unfold SoloMember.refuses at mem
   dsimp only at mem
+  -- The inversion does not depend on how the site derives an obligation.
+  generalize siteDerivationFor src (c.withholding w) = derives at mem
+  generalize siteStatesOf (c.withholding w) derives = states at mem
   obtain ⟨⟨name, unread⟩, item, rfl⟩ := List.mem_map.mp (List.mem_eraseDups.mp mem)
   obtain ⟨⟨p, st, acts⟩, edge, item⟩ := List.mem_flatMap.mp item
   obtain ⟨⟨here, a⟩, input, got⟩ := List.mem_filterMap.mp item
@@ -128,9 +128,8 @@ private theorem refused_row {m : SoloMember} {fn : String} {c : SrcCode (siteSta
   rw [List.mem_reverse] at member
   have atEdge := List.mem_reverse.mp ((List.dropWhile_sublist _).subset member)
   cases a <;> simp only at got <;> try contradiction
-  split at got
-  · cases got
-  cases got
+  have eq := (Prod.mk.inj (Option.some.inj (Option.ite_none_left_eq_some.mp got).2)).1
+  subst eq
   rcases edge_mem (List.mem_filter.mp edge).1 atEdge with old | ⟨q, bs, info, start, inArgs⟩
   · rw [body_map] at old
     obtain ⟨act, h, eq⟩ := List.mem_map.mp old
@@ -152,26 +151,33 @@ private theorem same_pred (c : SrcCode σ) (w : Withheld) (q : SPt) :
     pred (SymCode.into (c.withholding w) q) = pred (SymCode.into c q) := by
   let lookup := fun (t : List (SPt × Into σ SPt)) =>
     pred (((t.find? (·.1 == q)).map (·.2)).getD (.step q []))
-  have map (t : List (SPt × Into σ SPt)) (g : SPt → Into σ SPt → Into σ SPt)
-      (ok : ∀ p i, pred (g p i) = pred i) :
-      lookup (t.map fun (p,i) => (p, g p i)) = lookup t := by
-    simp only [lookup, List.find?_map, Function.comp_def]
-    cases t.find? (·.1 == q) with
+  have map (t : List (SPt × Into σ SPt)) (F : SPt × Into σ SPt → SPt × Into σ SPt)
+      (key : ∀ x, (F x).1 = x.1) (ok : ∀ x, pred (F x).2 = pred x.2) :
+      lookup (t.map F) = lookup t := by
+    have same : ((fun x : SPt × Into σ SPt => x.1 == q) ∘ F) = fun x => x.1 == q := by
+      funext x
+      simp only [Function.comp_apply, key]
+    simp only [lookup]
+    rw [List.find?_map, same]
+    cases t.find? (fun x => x.1 == q) with
     | none => rfl
-    | some x => exact ok _ _
+    | some x => exact ok x
   change lookup (c.withholding w).table = lookup c.table
   unfold SrcCode.withholding
   split
   · rfl
-  trans lookup (c.without w.headers).table
-  · apply map
-    intro p i
+  change lookup ((c.without w.headers).table.map _) = _
+  refine (map _ _ ?_ ?_).trans ?_
+  · intro ⟨_, _⟩; rfl
+  · intro ⟨p, i⟩
     cases i <;> rfl
   · unfold SrcCode.without
     split
     · rfl
-    apply map
-    intro p i
+    change lookup (c.table.map _) = _
+    refine map _ _ ?_ ?_
+    · intro ⟨_, _⟩; rfl
+    intro ⟨p, i⟩
     cases i <;> rfl
 
 private theorem call_mem (c : SrcCode σ) (p : SPt) :
@@ -192,7 +198,7 @@ private theorem call_mem (c : SrcCode σ) (p : SPt) :
   · rintro ⟨⟨q, hq, hit⟩, ne⟩
     cases e : SymCode.into c q <;> rw [e] at hit <;> simp only [pred] at hit <;> cases hit
     exact List.mem_map.mpr ⟨_, List.mem_filter.mpr
-      ⟨List.mem_filterMap.mpr ⟨q, hq, by rw [e]; rfl⟩, by simpa using ne⟩, rfl⟩
+      ⟨List.mem_filterMap.mpr ⟨q, hq, by rw [e]⟩, by simpa using ne⟩, rfl⟩
 
 private theorem refused_call {m : SoloMember} {fn : String} {c : SrcCode (siteStateSetting src)}
     {w : Withheld} {p : SPt} (mem : p ∈ (m.refuses src fn c w).calls) :
@@ -204,7 +210,7 @@ private theorem refused_call {m : SoloMember} {fn : String} {c : SrcCode (siteSt
     unfold SrcCode.withholding SrcCode.without
     split <;> first | rfl | split <;> rfl
   simp only [same_pred, starts_eq, order] at prev
-  exact ⟨(call_mem c x.1).mpr prev, by simpa using (Bool.and_eq_true.mp fresh).2⟩
+  exact ⟨(call_mem c x.1).mpr prev, by simpa using (Bool.and_eq_true_iff.mp fresh).2⟩
 
 def left {α : Type} [DecidableEq α] (xs gone : List α) :=
   (xs.filter fun x => decide (x ∉ gone)).length
@@ -261,7 +267,7 @@ private theorem settles (m : SoloMember) (fn : String) (c : SrcCode (siteStateSe
       by_cases empty : more.rows = []
       · have ne : more.calls ≠ [] := by
           intro h
-          exact progress (Bool.and_eq_true.mpr ⟨List.isEmpty_iff.mpr empty, List.isEmpty_iff.mpr h⟩)
+          exact progress (Bool.and_eq_true_iff.mpr ⟨List.isEmpty_iff.mpr empty, List.isEmpty_iff.mpr h⟩)
         have := calls.2 ne
         omega
       · have := rows.2 empty
@@ -273,11 +279,24 @@ theorem stable_of_atoms (m : SoloMember) (fn : String) (c : SrcCode (siteStateSe
     more.rows = [] ∧ more.calls = [] := by
   unfold SoloMember.withheld
   apply settles m fn c atom
-  change left (names c) [] + left (c.owedCalls.map Prod.fst) [] <
-    (body c ++ c.starts.flatMap (·.2.1)).length + c.owedCalls.length + 1
+  have table : c.table.flatMap (fun x => actions x.2) = c.table.flatMap fun (_, i) =>
+      match i with
+      | .entry _ => []
+      | .step _ as | .header _ as _ | .invariant _ as _ _ => as
+      | .join _ _ inputs => inputs.flatMap (·.2)
+      | .continuation _ before _ after => before ++ after := by
+    congr 1
+    funext x
+    obtain ⟨p, i⟩ := x
+    cases i <;> rfl
   have bound : (names c).length ≤ (body c).length := List.length_filterMap_le _ _
-  simp [left]
-  omega
+  have room : left (names c) [] + left (c.owedCalls.map Prod.fst) [] <
+      (body c ++ c.starts.flatMap (·.2.1)).length + c.owedCalls.length + 1 := by
+    simp [left]
+    omega
+  unfold body at room
+  rw [table] at room
+  exact room
 
 theorem stable (m : SoloMember) (fn : String) (c : SrcCode (siteStateSetting src))
     (noStarts : c.starts = []) :
@@ -404,8 +423,7 @@ private theorem listed_header {p e : SPt} {acts : List (Act (siteStateSetting sr
   | none => simp [found] at edge
   | some pair =>
     obtain ⟨q, i⟩ := pair
-    have same : (q == p) = true := List.find?_some found
-    have key := eq_of_beq same
+    have key : q = p := by simpa using List.find?_some found
     subst q
     rw [found] at edge
     change i = .header e acts h at edge
@@ -457,7 +475,7 @@ private theorem walk_adds (xs : List SPt) (s : HeaderWalkState src) :
 
 private theorem round_adds (dropped : List (SPt × Nat)) :
     Adds (candidates fn m c) dropped (underived src fn m c dropped) := by
-  have base : Adds (candidates fn m c) dropped (headerWalk src fn m c dropped c.order).2.2 :=
+  have base : Adds (candidates fn m c) dropped (siteHeaderWalk src fn m c dropped c.order).2.2 :=
     walk_adds (fn := fn) (m := m) (c := c) c.order ([], [], dropped)
   apply Adds.trans base
   simp only [underived]
@@ -496,7 +514,7 @@ private theorem nonempty (candidate : (inv, k) ∈ h.invariants.zipIdx) :
   | cons => rfl
 
 private theorem survived (kept : (p, k) ∉ underived src fn m c dropped) :
-    (p, k) ∉ (headerWalk src fn m c dropped c.order).2.2 :=
+    (p, k) ∉ (siteHeaderWalk src fn m c dropped c.order).2.2 :=
   fun mem => kept (List.mem_append_left _ mem)
 
 /-- Only the prefix before this occurrence is available at the base.
@@ -505,14 +523,14 @@ theorem base_checked (order : c.order = before ++ p :: after)
     (edge : SymCode.into c p = .header e acts h)
     (mine : m.holds fn p = true) (candidate : (inv, k) ∈ h.invariants.zipIdx)
     (kept : (p, k) ∉ underived src fn m c dropped) :
-    ∃ st, (headerWalk src fn m c dropped before).1.lookup e = some st ∧
+    ∃ st, (siteHeaderWalk src fn m c dropped before).1.lookup e = some st ∧
       ({ h with invariants := [inv] } : HeaderInfo).batch.all
         (siteDerivationFor src c (baseBatchState (siteActs st acts) h)) = true := by
-  let s := headerWalk src fn m c dropped before
+  let s := siteHeaderWalk src fn m c dropped before
   have afterBase : (p, k) ∉ (headerWalker src fn m c s p).2.2 := by
     intro lost
     apply survived kept
-    rw [order, headerWalk, List.foldl_append, List.foldl_cons]
+    rw [order, siteHeaderWalk, List.foldl_append, List.foldl_cons]
     exact persist (fn := fn) (m := m) (c := c) after (headerWalker src fn m c s p) lost
   have fresh : (p, k) ∉ s.2.2 := fun mem =>
     afterBase (persist (fn := fn) (m := m) (c := c) [p] s mem)
@@ -525,12 +543,12 @@ theorem base_checked (order : c.order = before ++ p :: after)
   refine List.mem_filter.mpr ⟨List.mem_map.mpr ⟨(inv, k), List.mem_filter.mpr
     ⟨candidate, ?_⟩, rfl⟩, by simp [fresh]⟩
   cases found : s.1.lookup e with
-  | none => simp [found]
+  | none => simp
   | some st =>
     have rejected : ({ h with invariants := [inv] } : HeaderInfo).batch.all
         (siteDerivationFor src c (baseBatchState (siteActs st acts) h)) ≠ true :=
       fun ok => bad ⟨st, found, ok⟩
-    simp [found, rejected]
+    simp [rejected]
 
 /-- Each listed back edge must supply its own input. The next check
 sees the completed walk, including all failures at earlier bases. -/
@@ -538,7 +556,7 @@ theorem next_checked (listed : (p, Into.header e acts h) ∈ c.table)
     (mine : m.holds fn p = true) (candidate : (inv, k) ∈ h.invariants.zipIdx)
     (kept : (p, k) ∉ underived src fn m c dropped)
     (next : (q, back) ∈ (c.nexts.lookup p).getD []) :
-    ∃ st, (headerWalk src fn m c dropped c.order).1.lookup q = some st ∧
+    ∃ st, (siteHeaderWalk src fn m c dropped c.order).1.lookup q = some st ∧
       ({ h with invariants := [inv] } : HeaderInfo).batch.all
         (siteDerivationFor src c (nextBatchState (siteActs st back) h)) = true := by
   have fresh := survived kept
@@ -555,7 +573,7 @@ theorem next_checked (listed : (p, Into.header e acts h) ∈ c.table)
     rcases Bool.or_eq_true_iff.mp rejected with lost | checked
     · exact False.elim (fresh (by simpa using lost))
     have ok := List.all_eq_true.mp checked _ (List.mem_map.mpr ⟨(q, back), next, rfl⟩)
-    cases found : (headerWalk src fn m c dropped c.order).1.lookup q with
+    cases found : (siteHeaderWalk src fn m c dropped c.order).1.lookup q with
     | none => simp [found] at ok
     | some st => exact False.elim (bad ⟨st, found, by simpa [found] using ok⟩)
   · rfl
@@ -579,10 +597,10 @@ theorem last_round (src : Source) (fn : String) (m : SoloMember)
   induction fuel using Nat.strongRecOn generalizing dropped with
   | _ fuel ih =>
     rw [undrawn]
-    dsimp only
     obtain ⟨extra, eq, _⟩ := round_adds (fn := fn) (m := m) (c := c) dropped
     split
     · rename_i same
+      have same := beq_iff_eq.mp same
       rw [eq, List.length_append] at same
       have empty : extra = [] := List.length_eq_zero_iff.mp (by omega)
       exact ⟨dropped, List.Subset.refl _, by simp [eq, empty]⟩
@@ -605,11 +623,11 @@ theorem last_batches {before after : List SPt} {p e : SPt} {fuel k : Nat}
     (kept : (p, k) ∉ undrawn src fn m c (fuel + 1) dropped) :
     ∃ prior, dropped ⊆ prior ∧
       underived src fn m c prior = undrawn src fn m c (fuel + 1) dropped ∧
-      (∃ st, (headerWalk src fn m c prior before).1.lookup e = some st ∧
+      (∃ st, (siteHeaderWalk src fn m c prior before).1.lookup e = some st ∧
         ({ h with invariants := [inv] } : HeaderInfo).batch.all
           (siteDerivationFor src c (baseBatchState (siteActs st acts) h)) = true) ∧
       ∀ q back, (q, back) ∈ (c.nexts.lookup p).getD [] →
-        ∃ st, (headerWalk src fn m c prior c.order).1.lookup q = some st ∧
+        ∃ st, (siteHeaderWalk src fn m c prior c.order).1.lookup q = some st ∧
           ({ h with invariants := [inv] } : HeaderInfo).batch.all
             (siteDerivationFor src c (nextBatchState (siteActs st back) h)) = true := by
   obtain ⟨prior, sub, eq⟩ := last_round src fn m c fuel dropped
@@ -635,22 +653,23 @@ private theorem headers_settle (fuel : Nat) (dropped : List (SPt × Nat))
     change underived src fn m c (undrawn src fn m c (n + 1) dropped) =
       undrawn src fn m c (n + 1) dropped
     rw [undrawn]
-    dsimp only
     obtain ⟨more, eq, valid⟩ := round_adds (fn := fn) (m := m) (c := c) dropped
     split
     · rename_i same
+      have same := beq_iff_eq.mp same
       rw [eq, List.length_append] at same
       have empty : more = [] := List.length_eq_zero_iff.mp (by omega)
       simp [eq, empty]
     · rename_i progress
-      apply ih
       have nonempty : more ≠ [] := by
         intro empty
         apply progress
         simp [eq, empty]
       have less := (decreases _ _ _ valid).2 nonempty
-      rw [eq]
-      omega
+      have fits : left (candidates fn m c) (underived src fn m c dropped) < n := by
+        rw [eq]
+        omega
+      exact ih _ fits
 
 /-- The budget used by enterAlone and withheldFrom suffices even with
 prior withdrawals, repeated table keys and repeated back-edge failures. -/
@@ -672,11 +691,11 @@ theorem stable_batches {before after : List SPt} {p e : SPt} {k : Nat}
     (mine : m.holds fn p = true) (candidate : (inv, k) ∈ h.invariants.zipIdx)
     (kept : (p, k) ∉ undrawn src fn m c (innerInvariants fn m c + 1) old) :
     let final := undrawn src fn m c (innerInvariants fn m c + 1) old
-    (∃ st, (headerWalk src fn m c final before).1.lookup e = some st ∧
+    (∃ st, (siteHeaderWalk src fn m c final before).1.lookup e = some st ∧
       ({ h with invariants := [inv] } : HeaderInfo).batch.all
         (siteDerivationFor src c (baseBatchState (siteActs st acts) h)) = true) ∧
     ∀ q back, (q, back) ∈ (c.nexts.lookup p).getD [] →
-      ∃ st, (headerWalk src fn m c final c.order).1.lookup q = some st ∧
+      ∃ st, (siteHeaderWalk src fn m c final c.order).1.lookup q = some st ∧
         ({ h with invariants := [inv] } : HeaderInfo).batch.all
           (siteDerivationFor src c (nextBatchState (siteActs st back) h)) = true := by
   let final := undrawn src fn m c (innerInvariants fn m c + 1) old

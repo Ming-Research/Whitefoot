@@ -70,12 +70,11 @@ private theorem enter_starts {src : Source} (fn : String) (c : SrcCode (siteStat
   have original : (m.code fn c).starts = c.starts := by
     cases m with
     | iteration => rfl
-    | statement => unfold SoloMember.code; split <;> rfl
-  unfold enterAlone
-  split
-  · exact original
-  · unfold SrcCode.without
-    split <;> exact original
+    | statement => simp only [SoloMember.code]; split <;> rfl
+  refine SoloTable.enterAlone_cases (fun k => k.starts = c.starts) original fun d => ?_
+  dsimp only
+  unfold SrcCode.without
+  split <;> exact original
 
 private theorem solo_starts (prm : RowParams) (src : Source) (f : SourceFn) (path : List SoloMember) :
     (soloCode prm src f path).starts = (siteSym prm src f).starts := by

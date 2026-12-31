@@ -1216,8 +1216,8 @@ example {src : Source} {fn : String} {m : SoloMember} {c : SrcCode (siteStateSet
     (mine : m.holds fn p = true) (candidate : (inv, k) ∈ h.invariants.zipIdx)
     (kept : (p, k) ∉ underived src fn m c dropped)
     (next : (q, back) ∈ (c.nexts.lookup p).getD []) :
-    ((headerWalk src fn m c dropped before).1.lookup e).isSome = true ∧
-    ((headerWalk src fn m c dropped c.order).1.lookup q).isSome = true := by
+    ((siteHeaderWalk src fn m c dropped before).1.lookup e).isSome = true ∧
+    ((siteHeaderWalk src fn m c dropped c.order).1.lookup q).isSome = true := by
   obtain ⟨_, base, _⟩ := SiteWithdrawal.base_checked order edge mine candidate kept
   obtain ⟨_, step, _⟩ := SiteWithdrawal.next_checked listed mine candidate kept next
   simp [base, step]
@@ -1239,9 +1239,9 @@ example {src : Source} {fn : String} {m : SoloMember} {c : SrcCode (siteStateSet
     (kept : (p, k) ∉ undrawn src fn m c (innerInvariants fn m c + 1) dropped) :
     ∃ prior, dropped ⊆ prior ∧
       underived src fn m c prior = undrawn src fn m c (innerInvariants fn m c + 1) dropped ∧
-      ((headerWalk src fn m c prior before).1.lookup e).isSome = true ∧
+      ((siteHeaderWalk src fn m c prior before).1.lookup e).isSome = true ∧
       ∀ pair ∈ (c.nexts.lookup p).getD [],
-        ((headerWalk src fn m c prior c.order).1.lookup pair.1).isSome = true := by
+        ((siteHeaderWalk src fn m c prior c.order).1.lookup pair.1).isSome = true := by
   obtain ⟨prior, subset, last, ⟨_, base, _⟩, backs⟩ :=
     SiteWithdrawal.last_batches order edge listed mine candidate kept
   refine ⟨prior, subset, last, by simp [base], ?_⟩
@@ -1272,9 +1272,9 @@ example {src : Source} {fn : String} {m : SoloMember} {c : SrcCode (siteStateSet
     (mine : m.holds fn p = true) (candidate : (inv, k) ∈ h.invariants.zipIdx)
     (kept : (p, k) ∉ undrawn src fn m c (innerInvariants fn m c + 1) old) :
     let final := undrawn src fn m c (innerInvariants fn m c + 1) old
-    ((headerWalk src fn m c final before).1.lookup e).isSome = true ∧
+    ((siteHeaderWalk src fn m c final before).1.lookup e).isSome = true ∧
       ∀ pair ∈ (c.nexts.lookup p).getD [],
-        ((headerWalk src fn m c final c.order).1.lookup pair.1).isSome = true := by
+        ((siteHeaderWalk src fn m c final c.order).1.lookup pair.1).isSome = true := by
   obtain ⟨⟨_, base, _⟩, backs⟩ :=
     SiteWithdrawal.stable_batches order edge mine candidate kept
   refine ⟨by simp [base], ?_⟩

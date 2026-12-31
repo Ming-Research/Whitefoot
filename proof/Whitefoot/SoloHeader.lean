@@ -21,8 +21,8 @@ theorem not_reinstalled (valid : Launch.Valid m)
     firstAmong (n.members.drop m.members.length) (y, 0) = false := by
   obtain ⟨_, _, raw⟩ := stepBy_next step
   obtain ⟨live, ⟨st, lookup, active⟩, room⟩ := stepStrand_next_shape raw
-  have id : st.id = y := eq_of_beq (List.find?_some
-    (show m.strands.find? (·.id == y) = some st from lookup))
+  have id : st.id = y := by
+    simpa using List.find?_some (show m.strands.find? (·.id == y) = some st from lookup)
   subst y
   cases empty : st.pending with
   | cons => simp [rowFrame?, lookup, empty] at frame
@@ -46,7 +46,7 @@ theorem not_reinstalled (valid : Launch.Valid m)
       rw [members, batch.members, base, List.drop_left]
       apply Bool.eq_false_iff.mpr
       intro added
-      obtain ⟨pair, mem, matchesId⟩ := List.any_eq_true.mp (Bool.and_eq_true.mp added).2
+      obtain ⟨pair, mem, matchesId⟩ := List.any_eq_true.mp (Bool.and_eq_true_iff.mp added).2
       obtain ⟨i, pos⟩ := List.mem_iff_getElem?.mp mem
       have bound := (List.getElem?_eq_some_iff.mp pos).1
       rw [Launch.recordSize] at bound

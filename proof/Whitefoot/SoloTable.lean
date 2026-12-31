@@ -220,6 +220,21 @@ theorem lookup_induction (P : SPt → SiteState src → Prop)
 #print axioms at_point
 #print axioms lookup_induction
 
+/-- A property kept by leaving out header candidates holds on entry. -/
+theorem enterAlone_cases {src : Source} {fn : String} {c : SrcCode (siteStateSetting src)} {m : SoloMember}
+    (P : SrcCode (siteStateSetting src) → Prop) (base : P (m.code fn c))
+    (drop : ∀ d, P ((m.code fn c).without d)) : P (enterAlone src fn c m) := by
+  unfold enterAlone
+  dsimp only
+  split
+  · exact base
+  · exact drop _
+
+theorem without_points {σ : StateSetting} (c : SrcCode σ) (d : List (SPt × Nat)) :
+    (c.without d).order = c.order := by
+  unfold SrcCode.without
+  split <;> rfl
+
 def Redirect (p first : SPt) (code : SrcCode (siteStateSetting src)) : Prop :=
   p ∈ code.order ∧ code.table.find? (·.1 == p) = some (p, .step first [])
 
@@ -256,10 +271,8 @@ private theorem redirect_entry (fn : String) (first here : SPos) (different : fi
     refine ⟨present, ?_⟩
     simp only [List.find?_map, Function.comp_def, found, Option.map_some, beq_self_eq_true,
       ↓reduceIte]
-  unfold enterAlone
-  split
-  · exact base
-  · exact Redirect.without _ base _
+  exact enterAlone_cases (fun k => Redirect { fn, pos := here } { fn, pos := first } k) base
+    fun d => Redirect.without _ base d
 
 /-- On a later sibling's empty edge the only remaining operation is
 reading measures. Both lookups use the final member's own derivation. -/
@@ -331,22 +344,22 @@ private theorem inOrder_iff (c : SrcCode σ) : SymCode.Ordered c ↔ InOrder c.o
     exact ⟨h.1, fun pre p post => (h.2 p).1 pre post, fun p => (h.2 p).2⟩
 
 private theorem remap {order : List SPt} {t : List (SPt × Into σ SPt)}
-    (g : SPt → Into σ SPt → Into σ SPt) (old : InOrder order t)
-    (keep : ∀ p i, Fits order p i → Fits order p (g p i)) :
-    InOrder order (t.map fun (p, i) => (p, g p i)) := by
-  refine ⟨old.1, ?_⟩
-  intro p
+    (F : SPt × Into σ SPt → SPt × Into σ SPt) (old : InOrder order t) (key : ∀ x, (F x).1 = x.1)
+    (keep : ∀ x, Fits order x.1 x.2 → Fits order x.1 (F x).2) :
+    InOrder order (t.map F) := by
+  refine ⟨old.1, fun p => ?_⟩
   have h := old.2 p
-  simp only [List.find?_map, Function.comp_def]
-  cases found : t.find? (·.1 == p) with
+  have same : ((fun x : SPt × Into σ SPt => x.1 == p) ∘ F) = fun x => x.1 == p := by
+    funext x
+    simp only [Function.comp_apply, key]
+  rw [List.find?_map, same]
+  cases found : t.find? (fun x => x.1 == p) with
   | none => rw [found] at h; exact h
   | some x =>
-    obtain ⟨q, i⟩ := x
-    have eq : (q == p) = true := List.find?_some found
-    have key := eq_of_beq eq
-    subst p
+    have at_ : x.1 = p := by simpa using List.find?_some found
     rw [found] at h
-    exact keep q i h
+    subst at_
+    exact keep x h
 
 private theorem without_order {c : SrcCode σ} (old : SymCode.Ordered c)
     (dropped : List (SPt × Nat)) : SymCode.Ordered (c.without dropped) := by
@@ -354,9 +367,11 @@ private theorem without_order {c : SrcCode σ} (old : SymCode.Ordered c)
   split
   · exact old
   rw [inOrder_iff]
-  apply remap _ ((inOrder_iff c).mp old)
-  intro p i h
-  cases i <;> exact same_inputs rfl rfl h
+  change InOrder c.order (c.table.map _)
+  refine remap _ ((inOrder_iff c).mp old) ?_ ?_
+  · intro ⟨_, _⟩; rfl
+  intro ⟨p, i⟩ h
+  cases i <;> refine same_inputs ?_ ?_ h <;> rfl
 
 theorem withholding_order {c : SrcCode σ} (old : SymCode.Ordered c) (w : Withheld) :
     SymCode.Ordered (c.withholding w) := by
@@ -364,9 +379,12 @@ theorem withholding_order {c : SrcCode σ} (old : SymCode.Ordered c) (w : Withhe
   split
   · exact old
   rw [inOrder_iff]
-  apply remap _ ((inOrder_iff _).mp (without_order old w.headers))
-  intro p i h
-  cases i <;> refine same_inputs ?_ ?_ h <;> first | rfl | simp [Into.incoming, Into.deps, Function.comp_def]
+  change InOrder (c.without w.headers).order ((c.without w.headers).table.map _)
+  refine remap _ ((inOrder_iff _).mp (without_order old w.headers)) ?_ ?_
+  · intro ⟨_, _⟩; rfl
+  intro ⟨p, i⟩ h
+  cases i <;> refine same_inputs ?_ ?_ h <;>
+    first | rfl | simp [Into.incoming, Into.deps, Function.comp_def]
 
 private theorem member_order {c : SrcCode σ} (fn : String) (m : SoloMember)
     (old : SymCode.Ordered c) (start : Entrance fn c.order m) :
@@ -374,20 +392,34 @@ private theorem member_order {c : SrcCode σ} (fn : String) (m : SoloMember)
   cases m with
   | iteration q =>
     refine ⟨rfl, (inOrder_iff _).mpr ?_⟩
-    unfold SoloMember.code
-    apply remap _ ((inOrder_iff c).mp old)
-    intro p i h
-    cases i <;> try exact h
-    split <;> exact same_inputs rfl rfl h
+    change InOrder c.order (c.table.map _)
+    refine remap _ ((inOrder_iff c).mp old) ?_ ?_
+    · intro ⟨_, _⟩; rfl
+    intro ⟨p, i⟩ h
+    cases i with
+    | header e acts info =>
+      dsimp only
+      split <;> refine same_inputs ?_ ?_ h <;> rfl
+    | _ => exact h
   | statement first here =>
-    unfold SoloMember.code
-    split
-    · exact ⟨rfl, old⟩
-    rename_i different
-    have early := start (fun e => different (beq_iff_eq.mpr e))
+    by_cases same : first = here
+    · have eq : (SoloMember.statement first here).code fn c = c := by
+        simp [SoloMember.code, same]
+      rw [eq]
+      exact ⟨rfl, old⟩
+    have early := start same
+    have ne : (first == here) = false := by simpa using same
+    have eq : (SoloMember.statement first here).code fn c =
+        { c with table := c.table.map fun (p, i) =>
+            (p, if p == ({ fn, pos := here } : SPt) then .step { fn, pos := first } [] else i) } := by
+      simp only [SoloMember.code, ne, Bool.false_eq_true, ↓reduceIte] <;> rfl
+    rw [eq]
     refine ⟨rfl, (inOrder_iff _).mpr ?_⟩
-    apply remap _ ((inOrder_iff c).mp old)
-    intro p i h
+    change InOrder c.order (c.table.map _)
+    refine remap _ ((inOrder_iff c).mp old) ?_ ?_
+    · intro ⟨_, _⟩; rfl
+    intro ⟨p, i⟩ h
+    dsimp only
     split
     · rename_i hit
       have eq := eq_of_beq hit
@@ -414,15 +446,11 @@ theorem ordered_path (prm : RowParams) (src : Source) (f : SourceFn) (path : Lis
         exact fun n mem => each n (List.mem_cons_of_mem _ mem)
       rw [List.foldl_cons]
       apply ih
-      · unfold enterAlone
-        split
-        · exact ordered
-        · exact without_order ordered _
-      · unfold enterAlone
-        split
-        · exact tail
-        · unfold SrcCode.without
-          split <;> exact tail
+      · exact enterAlone_cases SymCode.Ordered ordered fun d => without_order ordered d
+      · refine enterAlone_cases (fun k => ∀ n ∈ rest, Entrance f.name k.order n) tail fun d => ?_
+        dsimp only
+        rw [without_points]
+        exact tail
   exact withholding_order (walkOrder path _ old start) w
 
 #print axioms ordered_path
@@ -467,7 +495,7 @@ theorem PrivateHeader.withholding {c : SrcCode σ} {p e : SPt} {acts : List (Act
     <;> rfl
   · intro x hx
     obtain ⟨⟨q, ins⟩, mem, rfl⟩ := List.mem_map.mp hx
-    exact prev.2 _ mem
+    exact prev.2 (q, ins) mem
 
 private theorem no_next {α : Type} (xs : List (SPt × α)) (p : SPt)
     (away : ∀ x ∈ xs, x.1 ≠ p) : xs.lookup p = none := by
@@ -497,11 +525,8 @@ theorem iteration_entry {src : Source} (c : SrcCode (siteStateSetting src)) (fn 
         Option.map_some, beq_self_eq_true, ↓reduceIte]
     · intro x hx
       exact bne_iff_ne.mp (List.mem_filter.mp hx).2
-  have entered : PrivateHeader (enterAlone src fn c (.iteration q)) p e acts h := by
-    unfold enterAlone
-    split
-    · exact base
-    · exact base.without _
+  have entered : PrivateHeader (enterAlone src fn c (.iteration q)) p e acts h :=
+    enterAlone_cases (fun k => PrivateHeader k p e acts h) base fun d => base.without d
   have final := entered.withholding w
   constructor
   · change ((code.table.find? (·.1 == p)).map (·.2)).getD (.step p []) = _

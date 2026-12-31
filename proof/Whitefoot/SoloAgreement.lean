@@ -56,7 +56,7 @@ private theorem earlier {b : Counted} {ty : σ.Ty} {terms : String → Term} {P 
     (z : Int) {x : String} (common : SitePair.shares (t, some (b.value, b.ver)) x = true) :
     contentIn (evalAll σ (({v with place := g} : SValuation).supply
       [(b.value, some (.owned (.int 64 false z)))]) t) x = contentIn (evalAll σ v s) x := by
-  have has : t.has x = true := (Bool.and_eq_true.mp common).1
+  have has : t.has x = true := (Bool.and_eq_true_iff.mp common).1
   obtain ⟨n, mem, rfl⟩ := node_of_has has
   have old : n ∈ s.nodes := by
     rw [added.nodes] at mem

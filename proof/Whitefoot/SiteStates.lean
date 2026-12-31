@@ -821,7 +821,7 @@ def headerWalker (src : Source) (fn : String) (m : SoloMember) (c : SrcCode (sit
     | none => (states, available, failed)
 
 /-- The same walk on a prefix gives the inputs just before a header. -/
-def headerWalk (src : Source) (fn : String) (m : SoloMember) (c : SrcCode (siteStateSetting src))
+def siteHeaderWalk (src : Source) (fn : String) (m : SoloMember) (c : SrcCode (siteStateSetting src))
     (dropped : List (SPt × Nat)) (order : List SPt) : HeaderWalkState src :=
   order.foldl (headerWalker src fn m c) ([], [], dropped)
 
@@ -832,7 +832,7 @@ one. Only after this walk can the next-header inputs be judged [PAR-1]. -/
 def underived (src : Source) (fn : String) (m : SoloMember) (c : SrcCode (siteStateSetting src))
     (dropped : List (SPt × Nat)) : List (SPt × Nat) :=
   let derives := siteDerivationFor src c
-  let walk := headerWalk src fn m c dropped c.order
+  let walk := siteHeaderWalk src fn m c dropped c.order
   let states := walk.1
   let failed := walk.2.2
   failed ++ c.table.flatMap fun (p, i) =>

@@ -144,7 +144,7 @@ theorem instance_holds {ρ : RelSetting} {fr : RelFrame ρ} {f : Fact} {c : Rang
   cases hlo
   cases hhi
   have upper : (j : Int) < 2 ^ 64 := by omega
-  have atIndex := body j (Int.ofNat_nonneg _) upper
+  have atIndex := body j (Int.natCast_nonneg _) upper
   have agree : CertAgree ρ fr [x] [(x, (j : Int))] [(x, tK j)] :=
     cert_agree_cons (x := x) (v := tK j) (z := j) cert_agree_nil (by simp) rfl
   intro r' hr' defined guards
