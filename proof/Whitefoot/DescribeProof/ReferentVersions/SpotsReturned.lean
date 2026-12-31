@@ -1,7 +1,9 @@
 module
 
+public import Whitefoot.DescribeProof.HeldReferences.Returns
 public import Whitefoot.DescribeProof.ReferentVersions.ArgumentSpots
 public import Whitefoot.DescribeProof.ReferentVersions.OrdinaryReturns
+public import Whitefoot.DescribeProof.WaysKept.BodyTarget
 public import Whitefoot.DescribeProof.WaysKept.ReturnedParts
 
 /-!
