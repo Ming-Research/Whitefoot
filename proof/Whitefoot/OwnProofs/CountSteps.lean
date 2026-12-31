@@ -1044,7 +1044,11 @@ theorem typed_start (checks : R.EntryChecks) :
       obtain ⟨j, _, eq', _, _, type⟩ := mem_startCreations.mp (show (o, .shared, t) ∈ startCreations R from root)
       obtain rfl := (Prod.mk.inj (eq.symm.trans eq')).2
       exact fun o u here => mem_startCreations.mpr (entry.heldByObjects i t x type get o u here)
-    | frozen o => exact False.elim (by cases (mem_startCreations.mp (show (o, .frozen, t) ∈ startCreations R from root)).1)
+    | frozen o =>
+      obtain ⟨i, x, eq, get, _, rfl⟩ := held.objectRoot (k := .frozen) rfl
+      obtain ⟨j, _, eq', _, _, type⟩ := mem_startCreations.mp (show (o, .frozen, t) ∈ startCreations R from root)
+      obtain rfl := (Prod.mk.inj (eq.symm.trans eq')).2
+      exact fun o u here => mem_startCreations.mpr (entry.heldByObjects i t x type get o u here)
     | _ => exact root.elim
   · obtain ⟨g, b, x, _, ⟨_, root⟩, _⟩ := h
     exact (StartState.no_state root rfl (.inl (List.mem_singleton_self _)) o rfl).elim

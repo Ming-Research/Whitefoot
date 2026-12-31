@@ -421,7 +421,7 @@ theorem CallsAt.replaceValues (h : CallsAt prog c r J R env e tc pr nodeOf val m
     exact old
   have arrival := SelectedCallArrival.replaceValues (selectArrival sources h.arrival) path same now
   refine ⟨arrivalOfSelected path arrival,
-    ⟨?_, entry⟩, ⟨?_, entry⟩, ⟨?_, ?_, ?_⟩, answers, ?_, callsJudgedTruly answers,
+    ⟨?_, entry⟩, ?_, ⟨?_, entry⟩, ⟨?_, ?_, ?_⟩, answers, ?_, callsJudgedTruly answers,
     launchesJudgedTruly answers (fun _ _ _ _ _ _ _ _ => rfl)⟩
   · intro act used j s st g gn k gf gb site f b begins lt at_ call fn body
     have old := h.paths.called act used j s st g gn k gf gb site f b begins lt
@@ -429,6 +429,12 @@ theorem CallsAt.replaceValues (h : CallsAt prog c r J R env e tc pr nodeOf val m
     unfold PassedPaths Realization.selectedAt Realization.StillSelects at old
     rw [← same j (Nat.le_of_lt lt)] at old
     exact old
+  · intro checked s st fr fn i f b site callee run at_ call boundary x mem write l resolved
+    have routes : CheckedRoutes prog c r env e ms n :=
+      ⟨fun fn f b node => checked.entry fn f b ⟨node.site, node.fn, node.body⟩,
+        fun j le s st g gn k gf gb site callee run node =>
+          checked.call j le s st g gn k gf gb site callee run ⟨node.site, node.fn, node.body⟩⟩
+    exact h.writes routes run ⟨at_.site, at_.fn, at_.body⟩ call boundary x mem write l resolved
   · intro act used q s st fr fn i f b le run id at_
     obtain ⟨calls, members, first⟩ := h.selected.called act used q s st fr fn i f b le run id
       ⟨at_.site, at_.fn, at_.body⟩

@@ -535,7 +535,9 @@ theorem RowDone.tailFormed (d : RowDone C P Ty) {entry : P} {bindings : List (St
       RowEdit.fresh d.context (d.R.val d.m d.f) s s rt d.f.act [] p = some z ∧
       ∀ q ∈ v.selectors, q ∈ formedSelectors d.R.tc d.b (d.R.val d.m d.f) s d.f.act p := by
   have early := d.tailAgree events exits cut
-  have total := RowOperands.tail_total d.toRowContext.toInput events exits
+  have total : (RowEvent.accesses d.events).length = (d.captures pre).accesses +
+      (evAccesses d.widths d.context (d.captures pre).input pre.length (.call d.fn eargs ws dest true)).length :=
+    RowOperands.tail_total d.toRowContext.toInput events exits
   have start := (d.toRowRun.position_of_boundary _ _ _ cut).2.2.2.1
   have final := RowPrefixReferencesProof.final_snapshot d.toRowContext.toInput
   have sources : argumentSources d.context (d.R.val d.m d.f) d.m.store (d.R.rootTy d.st.frames) d.f.act
@@ -585,7 +587,9 @@ theorem RowDone.tailValues (d : RowDone C P Ty) (selected : RowBoundarySelected)
   obtain ⟨s, prior, cut⟩ := d.toRowRun.boundary_exists pre ⟨_, events.symm⟩
   have early := d.tailAgree events exits cut
   have mem : Ev.call d.fn eargs ws dest true ∈ d.node.evs := by rw [events]; simp
-  have total := RowOperands.tail_total d.toRowContext.toInput events exits
+  have total : (RowEvent.accesses d.events).length = (d.captures pre).accesses +
+      (evAccesses d.widths d.context (d.captures pre).input pre.length (.call d.fn eargs ws dest true)).length :=
+    RowOperands.tail_total d.toRowContext.toInput events exits
   have start := (d.toRowRun.position_of_boundary _ _ _ cut).2.2.2.1
   have final := RowPrefixReferencesProof.final_snapshot d.toRowContext.toInput
   have sources : argumentSources d.context (d.R.val d.m d.f) d.m.store (d.R.rootTy d.st.frames) d.f.act

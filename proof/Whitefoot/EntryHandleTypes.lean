@@ -300,7 +300,8 @@ theorem frozen_position {b : Body T} {s : Store} {rt : Root → Option T}
   let initial := startStore constants start
   have placed : RowEdit.selectionPlaced tc initial (startRootTy constants callerTy objectTy) t z = true := by
     rcases Bool.or_eq_true_iff.mp (typed.selection rfl param arg selected) with direct | word
-    · simp only [RowEdit.selectionPlaced, direct, Bool.true_or]
+    · unfold RowEdit.selectionPlaced
+      exact Bool.or_eq_true_iff.mpr (.inl direct)
     · exact (Bool.and_eq_true_iff.mp word).2
   have held := roots _ _ (.object get)
   have old : initial.root? (obj.kind.root ([], i)) = some (.owned obj.value) := by
@@ -399,7 +400,8 @@ theorem external_entry [Code C P] {c : C} {b : Body T} {rt : Root → Option T}
           (startRootTy constants callerTy objectTy) b x t z = true ∧
         EntryAnchors.Supports b (Code.entryStart c) (Machine.start c : Machine P).store x h ∧
         EntryAnchors.TypedSelection tc b (Code.entryStart c) x (Machine.start c : Machine P).store rt t z := by
-  have roots := fun r h (held : (Code.entryStart c).Holds r h) => Machine.start_root?_of_holds (c := c) held
+  have roots := fun r h (held : (Code.entryStart c).Holds r h) =>
+    Machine.start_root?_of_holds (c := c) (record := true) held
   have supported := (EntryInputs.external (c := c) args kept).1
   refine ⟨StartState.external_frame c args kept val,
     frozen_frame (Code.entryStart_formed c) typed kept roots decl supported, ?_⟩

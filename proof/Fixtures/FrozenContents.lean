@@ -453,7 +453,7 @@ private theorem capturedBinding (es : List Place)
     (rt := rt) (rt' := rt) (q := Place.binding act "f") rfl rfl
   have prior : EntriesTyped.PositionAt twoArrays sharedChild rt (Place.binding act "f") k t
       "Bytes" (childRange es) := ⟨head, replay⟩
-  have recorded := prior.moved (.of_roots rfl) rfl (current.trans head)
+  have recorded := prior.moved (u := capturedRange es) (.of_roots rfl) rfl (current.trans head)
   exact recorded.current
 
 example : EntriesTyped.FrozenBinding twoArrays (capturedRange []) rt act "r" "Bytes" :=
@@ -985,6 +985,7 @@ example (x : Owned) (b : Bool) :
     execRow (current x b).reach (Code.rowAt (script x) frame.point frame.act) (called x b).store [] =
       .ok (called x b).store [] (make x creator) := by rfl
 
+set_option maxHeartbeats 1000000 in
 example (x : Owned) (b : Bool) :
     ∃ m, applyControl (env b) (called x b) (current x b) frame (current x b).frames.tail
       (make x creator) [] [] = .next m [] ∧ commit m [] = installed x b := by
