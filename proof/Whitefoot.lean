@@ -1931,6 +1931,7 @@ public import Whitefoot.CalleeControl
 public import Whitefoot.CalleeSteps
 public import Whitefoot.CalleeExecution
 public import Whitefoot.CalleeTrail
+public import Whitefoot.JoinAlone
 public import Whitefoot.CalleeWork
 public import Whitefoot.CalleeSchedule
 public import Whitefoot.CalleeSuspension
