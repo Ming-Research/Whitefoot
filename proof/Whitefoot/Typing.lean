@@ -826,6 +826,12 @@ def typeCallee (sc : NameScope) (pt : Point) (q : Modules.Path) (member : Option
     | none, .target (.prelude n _) _ => some (.construct (.prelude n) none)
     | _, _ => none)
 
+/-- A call or function argument can write an OPNAME as well as an IDENT.
+Only the dotless identifiers are reserved names [TYPE-6]. Resolve a dotted
+spelling against the operation table itself [OP-7]. -/
+def L3Params.namesOperation (l3 : L3Params) (name : String) : Bool :=
+  l3.opNames.contains name || (name.contains '.' && (OpFamily.ofSpelling? name).isSome)
+
 -- spec TYPE-5 051cdbd47013c85e
 -- spec FN-5 3f4f3fbd4e578e43
 /-- What a call's callee names: a callee whose name is a type's resolves in
@@ -860,7 +866,7 @@ def resolveCallee (cx : TCtx) (pt : Point) (c : CallW) : TM (Option CalleeIs) :=
     | .ok (.target (.prelude n _) _) => pure (some (.prelude n))
     | .ok _ => pure none
     | .error miss =>
-      if c.callee.single?.isSome && cx.sc.l3.opNames.contains name then pure (some (.op name))
+      if c.callee.single?.isSome && cx.sc.l3.namesOperation name then pure (some (.op name))
       else
         match missRejection use miss with
         | some r => emit .resolution { r with payload := ["no family"] ++ r.payload }
