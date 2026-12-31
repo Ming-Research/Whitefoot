@@ -369,9 +369,11 @@ theorem BirthJudgment.rangeInput {given : ReadProgram.Given} {src : SourceProgra
     exact eq_of_beq hit
   rw [← name] at inside
   rw [lookup] at mem
-  exact ⟨{ point := p, mine := inside, start := st, before := pre, act := x, after := post, edge := mem,
-      root, path, selector, asks := same, node, listed, suffix, ws, len },
-    rfl, rfl, size, all, rfl, rfl, rfl, rfl, rfl⟩
+  let d : RangeInput (context r.code s f m) :=
+    { point := p, mine := inside, start := st, before := pre, act := x, after := post, edge := mem
+      root := root, path := path, selector := selector, asks := same
+      node := node, listed := listed, suffix := suffix, ws := ws, len := len }
+  exact ⟨d, rfl, rfl, size, all, rfl, rfl, rfl, rfl, rfl⟩
 
 end Kernel.MemberEntry
 
