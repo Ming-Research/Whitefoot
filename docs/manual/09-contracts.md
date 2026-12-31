@@ -108,14 +108,14 @@ const it: Below<u8> = Below<u8>(value: 1_u8, v: 99_u64);
 
 ## 类型携带的不变式路径有上限
 
-字段分叉会让同一条不变式沿多条路径传递。
+不变式的路径数最多是通向它的不同步骤数的 16 倍。步骤指字段、载荷或下标，按类型实例分别计。
 
 能过：
 
 ```whitefoot
 struct Leaf {
   value: u64;
-  invariant small(leaf): leaf.value <= 9_u64;
+  invariant small(x): x.value <= 9_u64;
 }
 
 struct Triple<T> {
@@ -124,17 +124,17 @@ struct Triple<T> {
   c: T;
 }
 
-fn keep(tree: &Triple<Triple<Triple<Triple<Leaf>>>>) -> result: unit pure {
+fn keep(t: &Triple<Triple<Triple<Triple<Leaf>>>>) -> result: unit pure {
   return unit;
 }
 ```
 
-被拒：多嵌一层，路径数超过上限。
+被拒：5 层有 243 条路径，超过 16×15=240（4 层 81 条，上限 192）。
 
 ```whitefoot reject INV-2
 struct Leaf {
   value: u64;
-  invariant small(leaf): leaf.value <= 9_u64;
+  invariant small(x): x.value <= 9_u64;
 }
 
 struct Triple<T> {
@@ -143,14 +143,14 @@ struct Triple<T> {
   c: T;
 }
 
-fn keep(tree: &Triple<Triple<Triple<Triple<Triple<Leaf>>>>>) -> result: unit pure {
+fn keep(t: &Triple<Triple<Triple<Triple<Triple<Leaf>>>>>) -> result: unit pure {
   return unit;
 }
 ```
 
 ## 发布给调用者的后置条件要能同时成立
 
-调用者会在同一次调用后取得这些保证。互相矛盾的保证不能发布。
+调用者同时取得这些保证，所以它们不能矛盾。
 
 能过：
 
@@ -209,4 +209,4 @@ fn mutable_clause(x: i32) -> result: i32 pure contract {
 
 ## 怎样选
 
-只约束一个结构体的字段关系时写类型不变式。条件牵涉调用者另外提供的值时，写在该函数的契约里。
+只约束一个结构体的字段关系时写类型不变式。牵涉调用者另给的值时，写进函数契约。
