@@ -25,8 +25,9 @@ def held (c : SiteCode) (L : Ledger) (m : Machine SourcePt) : List (String × Bo
     | some f =>
       match execRow st.reach (Code.rowAt c f.point f.act) m.store [], c.siteAt f.point with
       | .ok _ _ (.overlap ..), some s =>
+        let ledger := L.atLaunch c.base.params c.base.source f
         (c.outerReferences s).map fun (r, q) =>
-          (r, holdsFormed (L.atLaunch c.base.params c.base.source f) (launchStore m f) f.act r q)
+          (r, holdsFormed ledger (siteStore c.base.source ledger m f) f.act r q)
       | _, _ => []
 
 /-- What the launches of an execution with every site taken say of the outer
