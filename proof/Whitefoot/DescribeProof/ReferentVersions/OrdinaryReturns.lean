@@ -164,12 +164,12 @@ theorem RowStart.unchanged_unselected {σ : StateSetting} {st : State σ} {a b :
     | ref z keys =>
       have returned := returned_of (u := v) rfl rfl rfl ret
       have apart : ∀ q, StateProof.CallWrites.WrittenAt st info v a.store q →
-          ∃ other, other ≠ r ∧ PlaceApart st b other q true := by
+          ∃ other, other ≠ r ∧ StateProof.CallWrites.PhysicalApart st b other q := by
         intro q written
         rcases written_split r written with ⟨e, mem, x, path, _⟩ | other
         · exact (noPath x ⟨e, mem, path⟩).elim
         obtain ⟨name, ne, _, after⟩ := returned.others r q other
-        exact ⟨name, ne, after⟩
+        exact ⟨name, ne, .of_place after⟩
       have kept := reads_kept laws cover (call_rooted formed) returned.changed returned.same
         returned.kept untouched member apart placed
       rw [formal] at kept
