@@ -131,8 +131,9 @@ private theorem original_lookup {name : String} {h : Held} :
     have ne : name ≠ y := by
       intro eq
       subst y
-      exact names.1 (List.mem_map_of_mem tail)
-    simp [List.lookup, ne, original_lookup names.2 tail]
+      exact names.1 (List.mem_map.mpr ⟨_, tail, rfl⟩)
+    simp only [List.lookup, beq_eq_false_iff_ne.mpr ne]
+    exact original_lookup names.2 tail
 
 omit [Code C P] [DecidableEq Ty] in
 /-- A physical member of the original argument's write is listed even
@@ -195,6 +196,7 @@ theorem startWrite_source {prog : OwnProgram Ty} {start : EntryStart} {b : Body 
     exact ⟨e, he, hw, t, v, param, arg, copy, hm⟩
   · simp [hw] at hm
 
+omit [DecidableEq Ty] in
 /-- The machine starts with each such place among those the entry's row writes. -/
 theorem startWrite_held {prog : OwnProgram Ty} {c : C} {b : Body Ty} {w : Place}
     (names : (Code.entryStart (P := P) c).args.map Prod.fst = b.boundNames)

@@ -195,6 +195,7 @@ theorem CallWrites.at_selection (h : CallWrites r m fr fn i site callee)
   obtain ⟨l, res, sel⟩ := Option.bind_eq_some_iff.mp sel
   exact (h.of_mem mem w res).selected sel
 
+omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 /-- Where a call's statement belongs to its frame's own activation, what is
 written in the reading of that activation is written in any other. -/
 theorem CallWrites.read (own : fr.readAct = fr.act)

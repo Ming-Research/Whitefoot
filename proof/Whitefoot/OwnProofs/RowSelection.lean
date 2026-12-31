@@ -471,6 +471,6 @@ theorem frozen_step {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowInput C 
     exact RowLastBinding.holderTyped_frozen (fun _ => rfl) root' frozen fits'
 
 theorem rowFrozenKept : RowFrozenKept := fun _ _ _ _ _ d x h held _ survives free before safe =>
-  (frozen_step d x h held survives free before safe).1
+  (frozen_step d.toInput x h held survives free before safe).1
 
 end Kernel
