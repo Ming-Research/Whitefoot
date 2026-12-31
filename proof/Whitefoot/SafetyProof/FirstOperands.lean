@@ -280,7 +280,7 @@ theorem expressionReading {val : CutValuation w src start received env m b y k}
   rw [key, values]
   exact failed
 
-private theorem outsidePrefix {r : StrandReach} {s t : Store} {events : List RowEvent}
+theorem outsidePrefix {r : StrandReach} {s t : Store} {events : List RowEvent}
     {row : Row SourcePt} {why : String} (path : RowPrefix r (.outside why) s row t events) :
     row = .outside why ∧ t = s ∧ events = [] := by
   induction path with
@@ -303,7 +303,7 @@ theorem FirstCut.outsideAt {why : String} (c : FirstCut w src start received env
     RowPrefix c.child.reach marked b.store (.outside why) c.t c.events ∨
     ∃ hs u pre rest, c.events = pre ++ rest ∧
       RowPrefix c.child.reach marked b.store (.finish (.goto hs)) u pre ∧
-      (ownedAll hs = none ∨ ∃ ws, ownedAll hs = some ws ∧
+      (ownedAll hs = none ∧ why = "an operation on a reference" ∨ ∃ ws, ownedAll hs = some ws ∧
         ((ctx.prm.operation name targs ws = .error why ∧ c.operationAt ctx name targs ws) ∨
          ∃ v, ctx.prm.operation name targs ws = .ok v ∧
           RowPrefix c.child.reach (member.row c.f.act (cont (.owned v))) u (.outside why) c.t rest)) := by
@@ -315,7 +315,11 @@ theorem FirstCut.outsideAt {why : String} (c : FirstCut w src start received env
   · exact .inl stopped
   refine .inr ⟨hs, u, pre, rest, parts, cut, ?_⟩
   cases owned : ownedAll hs with
-  | none => exact .inl rfl
+  | none =>
+    have result : operated ctx.prm name targs hs cont = .outside "an operation on a reference" := by
+      simp only [operated, owned]
+    rw [result] at after
+    exact .inl ⟨rfl, Row.outside.inj (outsidePrefix after).1⟩
   | some ws =>
     refine .inr ⟨ws, rfl, ?_⟩
     cases computed : ctx.prm.operation name targs ws with
