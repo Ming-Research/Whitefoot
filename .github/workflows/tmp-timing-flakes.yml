@@ -23,4 +23,4 @@ jobs:
       - name: Probe
         env:
           WHITEFOOT_CHECK_TIMEOUT: 4800
-        run: perl .github/run-check.pl tmp-probe python3 -u research/investigations/timing-test-flakes/probe.py "$CARGO_TARGET_DIR/gate/whitefootc" "$RUNNER_TEMP/probe" 500
+        run: perl .github/run-check.pl tmp-probe python3 -u research/investigations/timing-test-flakes/probe.py "$CARGO_TARGET_DIR/gate/whitefootc" "$RUNNER_TEMP/probe" 200
