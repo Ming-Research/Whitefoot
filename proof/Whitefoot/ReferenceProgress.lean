@@ -410,8 +410,8 @@ end Kernel
 namespace Kernel.RefersAsListed
 
 /-- At a member return, the launch data account for the destination and
-the names. The remaining obligations concern the stored value and the
-target at each actual continuation of the recipient. -/
+the names. The remaining obligations concern the recorded target, which
+must outlive the member, and each actual continuation of the recipient. -/
 theorem memberReturn {c : Started SiteCode} {env : Env} {m n : Machine SourcePt}
     {L : Ledger} {t : Strand SourcePt} {f : Frame SourcePt} {fs : List (Frame SourcePt)}
     {store : Store} {evs : List RowEvent} {ctl : Control SourcePt} {v : MemberAt}
@@ -420,11 +420,9 @@ theorem memberReturn {c : Started SiteCode} {env : Env} {m n : Machine SourcePt}
     (step : stepBy c env m t.id = some n) (live : n.ended = none)
     (away : c.code.siteAt f.point = none) (role : f.point.caller = some (.member v))
     (member : c.code.hasMember v = true) (last : f.point.phase = memberReturnPhase)
-    (clean : c.code.noAccumulations = true) (origin : v.RunOrigin c.code)
+    (origin : v.RunOrigin c.code)
     (delivery : ∀ d, L.owed f.act = some d → v.DueTo f.act d d.recipient ∧
-      ∀ name ∈ d.names,
-        (∀ value, m.store.root? (.binding f.act name) = some value →
-          ∀ p ∈ value.places, ∀ x, p.root ≠ .binding f.act x) ∧
+      ∀ name ∈ d.names, L.sends v f.act name = true ∧
         ∀ y ∈ m.strands, ∀ g ∈ y.facing, g.act = d.recipient → Fits L f.act c.code g.point name) :
     RefersAsListed c env n (L.step c.code m (.strand t.id) n) := by
   have facing : f ∈ t.facing := by
@@ -440,12 +438,11 @@ theorem memberReturn {c : Started SiteCode} {env : Env} {m n : Machine SourcePt}
     rw [← same, found]
     rfl
   apply listed.returnStep past run step live away role member last flow
-    (SiteCode.noAccumulations.direct clean past run.lookup v f.act _)
   intro d due
   obtain ⟨⟨_, names, direct⟩, facts⟩ := delivery d due
   refine ⟨names, ?_⟩
   intro name mem
-  exact ⟨(direct name mem).1, (direct name mem).2, facts name mem⟩
+  exact ⟨(direct name mem).1, facts name mem⟩
 
 #print axioms memberReturn
 

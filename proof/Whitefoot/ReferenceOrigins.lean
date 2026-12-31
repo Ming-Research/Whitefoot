@@ -403,7 +403,6 @@ structure ReferenceRun (code : SiteCode) : Prop where
   rows : code.hasRunRows = true
   nested : code.nestedOutputs = true
   localEntries : code.localEntries = true
-  direct : code.noAccumulations = true
   texts : OwedRows.TargetEntries code.base.params code.base.source
 
 namespace ReferenceRun
@@ -421,22 +420,27 @@ theorem running (ok : ReferenceRun c.code) (past : Followed c env m L)
   rw [run.mode, run.frames]
   exact List.mem_cons_self
 
-/-- The actual hand-back and ledger step make the same choice at
-each binding. Only the immediate receiver can get a header or a value.
-The lifetime filter is still observable in this statement. -/
-structure Returned (m : Machine SourcePt) (store : Store) (L after : Ledger)
+/-- What the ledger step of a hand-back leaves. Only the immediate receiver
+can get a header or a record. The lifetime filter is still observable in
+this statement. -/
+structure Returned (m : Machine SourcePt) (L after : Ledger)
     (v : MemberAt) (own : ActId) (d : ReferenceDelivery) : Prop where
   owner : v.DueTo own d d.recipient
   cleared : after.owed own = none
-  read : ∀ r ∈ d.names, (m.store.root? (.binding own r)).isSome = true
   kept : ∀ a ∈ m.store.acts, after.owed a = if a = own then none else L.owed a
-  binding : ∀ a ∈ m.store.acts, ∀ r,
-    let sends := a = d.recipient ∧ v.delivers own m.store r = true
-    (store.root? (.binding a r) = if sends then m.store.root? (.binding own r)
-      else m.store.root? (.binding a r)) ∧
-    after.refs a r = if sends then L.refs own r else L.refs a r
+  record : ∀ a ∈ m.store.acts, ∀ r,
+    after.refs a r = if a = d.recipient ∧ L.sends v own r = true then L.refs own r else L.refs a r
   headers : ∀ a ∈ m.store.acts, ∀ k, after.headers a k =
-    if a = d.recipient ∧ L.sendsHeader v own m.store a k = true then L.headers own k else L.headers a k
+    if a = d.recipient ∧ L.sendsHeader v own a k = true then L.headers own k else L.headers a k
+
+/-- What its row leaves in the store, without an accumulation that would
+redirect the bindings. -/
+structure Stored (m : Machine SourcePt) (store : Store) (v : MemberAt) (own : ActId)
+    (d : ReferenceDelivery) : Prop where
+  read : ∀ r ∈ d.names, (m.store.root? (.binding own r)).isSome = true
+  binding : ∀ a r, store.root? (.binding a r) =
+    if a = d.recipient ∧ v.delivers own m.store r = true then m.store.root? (.binding own r)
+    else m.store.root? (.binding a r)
 
 theorem returned {d : ReferenceDelivery} (ok : ReferenceRun c.code) (past : Followed c env m L)
     (run : Launch.Running c env m t f fs store evs ctl)
@@ -444,7 +448,8 @@ theorem returned {d : ReferenceDelivery} (ok : ReferenceRun c.code) (past : Foll
     (away : c.code.siteAt f.point = none) (role : f.point.caller = some (.member v))
     (last : f.point.phase = memberReturnPhase) (due : L.owed f.act = some d) :
     Followed c env n (L.step c.code m (.strand t.id) n) ∧
-      Returned m store L (L.step c.code m (.strand t.id) n) v f.act d := by
+      Returned m L (L.step c.code m (.strand t.id) n) v f.act d ∧
+      (c.code.noAccumulations = true → Stored m store v f.act d) := by
   have before := ok.running past run
   have inside : f.point.inside = some v := by simp [SourcePt.inside, role]
   obtain ⟨origin, same, _⟩ := before.1 v inside
@@ -467,34 +472,40 @@ theorem returned {d : ReferenceDelivery} (ok : ReferenceRun c.code) (past : Foll
   have row := run.row
   change execRow t.reach (c.code.rowAt f.point f.act) m.store [] = .ok store evs ctl at row
   simp only [SiteCode.rowAt, away, role, member, last, beq_self_eq_true, ↓reduceIte] at row
-  have direct := SiteCode.noAccumulations.direct ok.direct past run.lookup v f.act
-    (v.bound.filter fun r => (Place.binding f.act r).outsideCopies)
-  have lookup := MemberAt.handBack_lookup direct row
   have record := fun a (ha : a ∈ m.store.acts) =>
     Ledger.atReturn live frame flow away role member last due ha
-  refine ⟨.step (s := .strand t.id) past step, owner, ?_, ?_, fun a ha => (record a ha).1, ?_, ?_⟩
+  refine ⟨.step (s := .strand t.id) past step,
+    ⟨owner, ?_, fun a ha => (record a ha).1, ?_, ?_⟩, fun clean => ?_⟩
   · simpa using (record f.act alive).1
-  · intro r mem
-    exact (lookup d.recipient r).1 (owner.2.1.symm ▸ mem) (owner.2.2 r mem).2
   · intro a ha r
-    have test : (a = v.owner f.act r ∧ v.delivers f.act m.store r = true) ↔
-        (a = d.recipient ∧ v.delivers f.act m.store r = true) := by
+    have test : (a = v.owner f.act r ∧ L.sends v f.act r = true) ↔
+        (a = d.recipient ∧ L.sends v f.act r = true) := by
       by_cases mem : r ∈ d.names
       · rw [(owner.2.2 r mem).1]
-      · simp [MemberAt.delivers, owner.2.1, mem]
-    dsimp only
-    rw [(lookup a r).2, (record a ha).2.1 r]
+      · simp [Ledger.sends, owner.2.1, mem]
+    rw [(record a ha).2.1 r]
     simp [test]
   · intro a ha k
     rw [(record a ha).2.2 k]
     by_cases sameAct : a = d.recipient
     · simp [sameAct]
-    · have no : L.sendsHeader v f.act m.store a k ≠ true := by
+    · have no : L.sendsHeader v f.act a k ≠ true := by
         intro sent
         obtain ⟨r, mem, test⟩ := List.any_eq_true.mp (Bool.and_eq_true_iff.mp sent).2
         have eq := eq_of_beq (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp test).1).1
         exact sameAct (eq.trans (owner.2.2 r (owner.2.1 ▸ mem)).1)
       simp [sameAct, no]
+  · have direct := SiteCode.noAccumulations.direct clean past run.lookup v f.act
+      (v.bound.filter fun r => (Place.binding f.act r).outsideCopies)
+    have lookup := MemberAt.handBack_lookup direct row
+    refine ⟨fun r mem => (lookup d.recipient r).1 (owner.2.1.symm ▸ mem) (owner.2.2 r mem).2, fun a r => ?_⟩
+    have test : (a = v.owner f.act r ∧ v.delivers f.act m.store r = true) ↔
+        (a = d.recipient ∧ v.delivers f.act m.store r = true) := by
+      by_cases mem : r ∈ d.names
+      · rw [(owner.2.2 r mem).1]
+      · simp [MemberAt.delivers, owner.2.1, mem]
+    rw [(lookup a r).2]
+    simp [test]
 
 /-- Both facts quantify over arbitrary histories of the given code,
 including any interleaving of its nested members. -/
@@ -508,7 +519,8 @@ def Histories (code : SiteCode) : Prop :=
         Launch.Running c env m t f fs store evs ctl → stepBy c env m t.id = some n → n.ended = none →
         code.siteAt f.point = none → f.point.caller = some (.member v) →
         f.point.phase = memberReturnPhase → L.owed f.act = some d →
-        Returned m store L (L.step code m (.strand t.id) n) v f.act d
+        Returned m L (L.step code m (.strand t.id) n) v f.act d ∧
+          (code.noAccumulations = true → Stored m store v f.act d)
 
 theorem histories {code : SiteCode} (ok : ReferenceRun code) : Histories code := by
   intro start formed env m L c past live

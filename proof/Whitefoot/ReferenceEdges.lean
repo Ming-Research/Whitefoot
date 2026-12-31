@@ -87,7 +87,7 @@ inductive RowChange (c : SiteCode) (m n : M) (s : StepSource) (L : Ledger)
       (p : RPlace String) (ds : List Place)
       (row : rowFrame? m s = some f) (role : f.point.caller = some (.member v))
       (phase : f.point.phase = memberReturnPhase) (due : (L.owed f.act).isSome = true)
-      (writes : v.delivers f.act m.store r = true)
+      (writes : v.delivers f.act m.store r = true) (sent : L.sends v f.act r = true)
       (prior : before ⟨.binding f.act r, home, p, ds⟩)
       (back : ReturnRow c f.point v f.act m.store n.store r L p)
       (root : KeepsRoot m.store n.store home dest p.root) :
@@ -118,7 +118,7 @@ theorem RowChange.change {c : SiteCode} {m n : M} {s : StepSource} {L : Ledger}
   | argument _ _ _ _ _ _ arg => exact .argument arg
   | entered _ _ _ _ _ _ opening read => exact .opened _ _ _ _ _ opening read
   | copied old _ _ home prior _ _ _ read root => exact .transfer old _ home prior read root
-  | returned _ _ _ _ _ _ _ _ _ _ _ writes prior back root => exact back.change writes prior root
+  | returned _ _ _ _ _ _ _ _ _ _ _ writes sent prior back root => exact back.change writes sent prior root
   | form _ _ _ _ _ _ _ _ _ _ ops written => exact .form _ _ _ _ _ _ ops written
   | project old _ _ _ _ _ _ _ _ prior read _ ops written root =>
     exact .project old _ _ _ _ _ _ prior read ops written root

@@ -307,20 +307,16 @@ def Fits (L : Ledger) (writer : ActId) (code : SiteCode) (p : SourcePt) (name : 
     (L.now flow.reads writer name).target ∈ flow.at_ (flow.nodeAt p) name
 
 /-- At the return row, consume precisely the writer's pending names.
-The source exit supplies the input at the recipient, and the lifetime
-check is on the actual binding, including all of its support places. -/
+The source exit supplies the input at the recipient and shows that the
+recorded target outlives the member. -/
 theorem returnStep {v : MemberAt} (listed : RefersAsListed c env m L)
     (past : Followed c env m L) (run : Launch.Running c env m t f fs store evs ctl)
     (step : stepBy c env m t.id = some n) (live : n.ended = none)
     (away : c.code.siteAt f.point = none) (role : f.point.caller = some (.member v))
     (member : c.code.hasMember v = true) (last : f.point.phase = memberReturnPhase)
     (flow : flowOf c.code.base.params c.code.base.source f.point = some w)
-    (direct : v.Direct f.act t.reach (v.bound.filter fun x => (Place.binding f.act x).outsideCopies))
     (outputs : ∀ d, L.owed f.act = some d → v.bound = d.names ∧
-      ∀ name ∈ d.names, v.owner f.act name = d.recipient ∧
-        (Place.binding f.act name).outsideCopies = true ∧
-        (∀ value, m.store.root? (.binding f.act name) = some value →
-          ∀ p ∈ value.places, ∀ x, p.root ≠ .binding f.act x) ∧
+      ∀ name ∈ d.names, v.owner f.act name = d.recipient ∧ L.sends v f.act name = true ∧
         ∀ y ∈ m.strands, ∀ g ∈ y.facing, g.act = d.recipient → Fits L f.act c.code g.point name) :
     RefersAsListed c env n (L.step c.code m (.strand t.id) n) := by
   have frame : rowFrame? m (.strand t.id) = some f := by
@@ -347,7 +343,7 @@ theorem returnStep {v : MemberAt} (listed : RefersAsListed c env m L)
         (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp sends).1).1
       obtain ⟨names, facts⟩ := outputs d due
       rw [names] at bound
-      obtain ⟨toParent, _, _, fits⟩ := facts name bound
+      obtain ⟨toParent, _, fits⟩ := facts name bound
       have same := (Ledger.atReturn live frame flow away role member last due alive).2.1 name
       rw [ite_eq_left ⟨owner, sends⟩] at same
       unfold Ledger.now
@@ -358,11 +354,9 @@ theorem returnStep {v : MemberAt} (listed : RefersAsListed c env m L)
       subst writer
       obtain ⟨_, _, due, mem, _⟩ := pending.facts
       obtain ⟨names, facts⟩ := outputs d due
-      obtain ⟨owner, plain, safe, _⟩ := facts name mem
-      have bound : name ∈ v.bound := by rw [names]; exact mem
-      have present := (MemberAt.handBack_lookup direct row d.recipient name).1 bound plain
+      obtain ⟨owner, sent, _⟩ := facts name mem
       exact (apart ⟨f, v, d, frame, away, role, member, last, due, recipient.symm.trans owner.symm,
-        delivers_of_safe (f := f) (m := m) bound plain present safe⟩).elim
+        sent⟩).elim
   · intro st g rest out events control which actual _
     have id : t.id = st.id := by injection which
     have lookup := actual.lookup

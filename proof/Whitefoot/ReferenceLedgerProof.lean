@@ -398,33 +398,33 @@ variable {L : Ledger} {v : MemberAt} {own a : ActId} {st : Store} {r key : Strin
 
 /-- Delivery preserves the entire record, including an absent record for
 a parameter whose binding is still its entry binding. -/
-theorem delivered (writes : v.delivers own st r = true) (c : FnReads) :
-    (L.deliver v own st).now c (v.owner own r) r = L.now c own r := by
+theorem delivered (writes : L.sends v own r = true) (c : FnReads) :
+    (L.deliver v own).now c (v.owner own r) r = L.now c own r := by
   simp [now, deliver, writes]
 
-theorem not_delivered (h : a ≠ v.owner own r ∨ v.delivers own st r = false) :
-    (L.deliver v own st).refs a r = L.refs a r := by
+theorem not_delivered (h : a ≠ v.owner own r ∨ L.sends v own r = false) :
+    (L.deliver v own).refs a r = L.refs a r := by
   rcases h with other | omitted
   · simp [deliver, other]
   · simp [deliver, omitted]
 
-theorem sent_header {e : LastBound} (writes : v.delivers own st r = true)
+theorem sent_header {e : LastBound} (writes : L.sends v own r = true)
     (record : L.refs own r = some e) (uses : e.usesHeader key = true) (savedHere : L.saved own key = true) :
-    (L.deliver v own st).headers (v.owner own r) key = L.headers own key ∧
-    (L.deliver v own st).saved (v.owner own r) key = true := by
+    (L.deliver v own).headers (v.owner own r) key = L.headers own key ∧
+    (L.deliver v own).saved (v.owner own r) key = true := by
   have bound := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp writes).1).1
-  have sends : L.sendsHeader v own st (v.owner own r) key = true := by
+  have sends : L.sendsHeader v own (v.owner own r) key = true := by
     refine Bool.and_eq_true_iff.mpr ⟨savedHere, List.any_eq_true.mpr ⟨r, List.mem_of_elem_eq_true bound, ?_⟩⟩
     simp [writes, record, uses]
   simp [deliver, sends]
 
-theorem other_header (h : L.sendsHeader v own st a key = false) :
-    (L.deliver v own st).headers a key = L.headers a key ∧
-    (L.deliver v own st).saved a key = L.saved a key := by
+theorem other_header (h : L.sendsHeader v own a key = false) :
+    (L.deliver v own).headers a key = L.headers a key ∧
+    (L.deliver v own).saved a key = L.saved a key := by
   simp [deliver, h]
 
 theorem inherited_header (h : L.saved own key = false) :
-    (L.deliver v own st).headers a key = L.headers a key :=
+    (L.deliver v own).headers a key = L.headers a key :=
   (other_header (by simp [sendsHeader, h])).1
 
 theorem prepared {c : SiteCode} {w : RefFlow} {f : Frame SourcePt} {site : SourceSite}
@@ -443,7 +443,7 @@ theorem returning {c : SiteCode} {w : RefFlow} {f : Frame SourcePt}
     (outside : c.siteAt f.point = none) (role : f.point.caller = some (.member v))
     (member : c.hasMember v = true) (last : f.point.phase = memberReturnPhase)
     {d : ReferenceDelivery} (due : L.owed f.act = some d) :
-    L.row c w f st = L.deliver v f.act st := by
+    L.row c w f st = L.deliver v f.act := by
   simp [row, outside, role, member, last, due]
 
 end Ledger

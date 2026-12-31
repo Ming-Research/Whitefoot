@@ -1,7 +1,7 @@
 module
 
 public import Whitefoot.ReferenceEdges
-public import Whitefoot.ReferenceOuter
+public import Whitefoot.ReferenceExits
 
 /-! # From the ledger's actual names to the requests for storage
 
@@ -226,7 +226,7 @@ theorem LocalInputs.ofListing (local_ : LocalInputs c env watch)
 
 /-- The listing that #2238 proves of a source its checks accept. -/
 theorem LocalInputs.ofListings (local_ : LocalInputs c env watch)
-    (listed : ReferenceRoots.Listings c.code) : SiteReferencesFormed c env :=
+    (listed : ReferenceRun.Listings c.code) : SiteReferencesFormed c env :=
   local_.formed (by
     intro m L history f launch s site x mem
     exact listed.launch history launch site mem)

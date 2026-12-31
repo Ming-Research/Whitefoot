@@ -1911,12 +1911,6 @@ public import Whitefoot.ReferenceOrigins
 public import Whitefoot.ReferenceControls
 public import Whitefoot.ReferenceReceiver
 public import Whitefoot.ReferenceExits
-public import Whitefoot.ReferenceRoots
-public import Whitefoot.ReferenceCleanup
-public import Whitefoot.ReferenceHomes
-public import Whitefoot.ReferenceWrites
-public import Whitefoot.ReferenceOuter
-public import Whitefoot.ReferenceHeaderHistory
 public import Whitefoot.StatementCover
 public import Whitefoot.CalleeCover
 public import Whitefoot.CalleeRows

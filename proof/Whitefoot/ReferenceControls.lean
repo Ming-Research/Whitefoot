@@ -526,9 +526,7 @@ theorem listedAway {c : Started SiteCode} {env : Env} {m n : Machine SourcePt} {
     (active : n.ended = none) (away : c.code.siteAt f.point = none)
     (returns : ∀ {v : MemberAt} {d : ReferenceDelivery}, f.point.caller = some (.member v) →
       f.point.phase = memberReturnPhase → L.owed f.act = some d →
-      ∀ name ∈ d.names,
-        (∀ value, m.store.root? (.binding f.act name) = some value →
-          ∀ p ∈ value.places, ∀ x, p.root ≠ .binding f.act x) ∧
+      ∀ name ∈ d.names, L.sends v f.act name = true ∧
         ∀ y ∈ m.strands, ∀ g ∈ y.facing, g.act = d.recipient →
           RefersAsListed.Fits L f.act c.code g.point name) :
     RefersAsListed c env n (L.step c.code m (.strand t.id) n) := by
@@ -540,7 +538,7 @@ theorem listedAway {c : Started SiteCode} {env : Env} {m n : Machine SourcePt} {
     obtain ⟨origin, same, _⟩ := actual.1 v inside
     have member := origin.hasMember ok.rows
     by_cases last : f.point.phase = memberReturnPhase
-    · apply listed.memberReturn before run step active away role member last ok.direct origin
+    · apply listed.memberReturn before run step active away role member last origin
       intro d due
       obtain ⟨w, atPoint, owner⟩ := actual.2.2 d due
       cases Option.some.inj (inside.symm.trans atPoint)
@@ -551,7 +549,7 @@ theorem listedAway {c : Started SiteCode} {env : Env} {m n : Machine SourcePt} {
         (ReferenceControls.goes ok tested before run away role last)
 
 /-- Isolate the two obligations at a successful writer return. Ordinary
-rows, launch, and returns without a debt need no store hypothesis. -/
+rows, launch, and returns without a debt need neither. -/
 theorem listedOfReturns {c : Started SiteCode} {env : Env} {m : Machine SourcePt} {L : Ledger}
     (ok : ReferenceRun c.code) (tested : ReferenceControls.checked c.code = true)
     (past : Followed c env m L) (live : m.ended = none)
@@ -563,9 +561,7 @@ theorem listedOfReturns {c : Started SiteCode} {env : Env} {m : Machine SourcePt
       Launch.Running c env u t f fs store evs ctl → stepBy c env u t.id = some n →
       n.ended = none → c.code.siteAt f.point = none → f.point.caller = some (.member v) →
       f.point.phase = memberReturnPhase → R.owed f.act = some d →
-      ∀ name ∈ d.names,
-        (∀ value, u.store.root? (.binding f.act name) = some value →
-          ∀ p ∈ value.places, ∀ x, p.root ≠ .binding f.act x) ∧
+      ∀ name ∈ d.names, R.sends v f.act name = true ∧
         ∀ y ∈ u.strands, ∀ g ∈ y.facing, g.act = d.recipient →
           RefersAsListed.Fits R f.act c.code g.point name) : RefersAsListed c env m L := by
   have sites : ReferenceChecks.RunSteps c.code := ok.checks.runSteps (List.all_eq_true.mpr fun s mem =>

@@ -237,26 +237,11 @@ namespace Kernel.ReferenceRun
 
 open ReferenceDelivery
 
-/-- The remaining store obligation concerns only the roots in actual
-returned values. It says nothing about equality of selected slots. -/
-def SafeReturns (c : Started SiteCode) (env : Env) : Prop :=
-  ∀ {m n : Machine SourcePt} {L : Ledger}
-    {t : Strand SourcePt} {f : Frame SourcePt} {fs : List (Frame SourcePt)}
-    {store : Store} {evs : List RowEvent} {ctl : Control SourcePt} {v : MemberAt}
-    {d : ReferenceDelivery},
-    Followed c env m L → Launch.Running c env m t f fs store evs ctl →
-    stepBy c env m t.id = some n → n.ended = none → c.code.siteAt f.point = none →
-    f.point.caller = some (.member v) → f.point.phase = memberReturnPhase →
-    L.owed f.act = some d → ∀ r ∈ d.names,
-    ∀ value, m.store.root? (.binding f.act r) = some value →
-      ∀ p ∈ value.places, ∀ x, p.root ≠ .binding f.act x
-
 /-- Prove both properties together. The exit reads the listed inputs of
 the preceding row. A later return reads the saved result of that exit. -/
 theorem listedAndExits {c : Started SiteCode} {env : Env} {m : Machine SourcePt} {L : Ledger}
     (ok : ReferenceRun c.code) (tested : ReferenceControls.checked c.code = true)
-    (visible : c.code.visibleResume = true) (safe : SafeReturns c env)
-    (past : Followed c env m L) (live : m.ended = none) :
+    (visible : c.code.visibleResume = true) (past : Followed c env m L) (live : m.ended = none) :
     RefersAsListed c env m L ∧ StandingFrames.On (AtExit c.code m L) m := by
   induction past with
   | start =>
@@ -288,13 +273,55 @@ theorem listedAndExits {c : Started SiteCode} {env : Env} {m : Machine SourcePt}
           unfold Strand.facing
           rw [run.mode, run.frames]
           exact List.mem_cons_self
-        obtain ⟨q, wait, fits⟩ :=
+        obtain ⟨q, wait, facts⟩ :=
           exits t (List.mem_of_find?_eq_some run.lookup) f facing v role last d due
-        refine ⟨safe before run step live here role last due r mem, ?_⟩
+        refine ⟨(facts r mem).1, ?_⟩
         intro y hy g hg same
         rw [wait.2 y hy g hg same]
-        exact fits r mem
+        exact (facts r mem).2
 
 #print axioms listedAndExits
 
+/-- The code supplies all checks. The history supplies the actual
+initial activation, execution environment and ledger. -/
+def Listings (code : SiteCode) : Prop :=
+  ∀ {start : EntryStart} {formed : start.Formed} {env : Env} {m : Machine SourcePt} {L : Ledger},
+    let c : Started SiteCode := ⟨code, start, formed⟩
+    Followed c env m L → m.ended = none → RefersAsListed c env m L
+
+theorem listings {code : SiteCode} (ok : ReferenceRun code)
+    (tested : ReferenceControls.checked code = true) (visible : code.visibleResume = true) :
+    Listings code := by
+  intro start formed env m L c past live
+  exact (listedAndExits (c := c) ok tested visible past live).1
+
+namespace Listings
+
+variable {c : Started SiteCode} {env : Env} {m : Machine SourcePt} {L : Ledger}
+  {g : Frame SourcePt} {s : SourceSite} {x : String × List (Option ResolvedPlace)}
+
+theorem launch (checked : Listings c.code) (past : Followed c env m L)
+    (actual : LaunchingAt c env m g) (site : c.code.siteAt g.point = some s)
+    (mem : x ∈ c.code.outerReferences s) :
+    ∃ w, flowOf c.code.base.params c.code.base.source g.point = some w ∧
+      (none ∈ x.2 ∨ ∃ q : ResolvedPlace, some q ∈ x.2 ∧ some q.toTargetPlace =
+        ((L.atLaunch c.code.base.params c.code.base.source g).now w.reads g.act x.1).target.place) := by
+  obtain ⟨u, prefixHistory, live, atSite⟩ := past.launchPrefix actual
+  have listed := checked (start := c.start) (formed := c.formed) prefixHistory live
+  obtain ⟨rooted, input⟩ := listed.launchInput atSite site mem
+  exact Ledger.outerListed site rooted mem input
+
+theorem atLedger (checked : Listings c.code)
+    (actual : LaunchingAt c env m g) (site : c.code.siteAt g.point = some s)
+    (mem : x ∈ c.code.outerReferences s) :
+    ∃ w, flowOf c.code.base.params c.code.base.source g.point = some w ∧
+      (none ∈ x.2 ∨ ∃ q : ResolvedPlace, some q ∈ x.2 ∧ some q.toTargetPlace =
+        (((ledgerAt c env m).atLaunch c.code.base.params c.code.base.source g).now
+          w.reads g.act x.1).target.place) :=
+  launch checked (ledgerAt_followed actual.reached) actual site mem
+
+#print axioms launch
+#print axioms atLedger
+
+end Listings
 end Kernel.ReferenceRun

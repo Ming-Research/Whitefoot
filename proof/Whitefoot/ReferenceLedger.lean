@@ -219,18 +219,33 @@ def MemberAt.delivers (v : MemberAt) (own : ActId) (st : Store) (r : String) : B
         | .binding a _ => a == own
         | _ => false
 
+/-- Whether a recorded target lies outside the member. `seen` lists the
+names declared outside it. A reference that the member keeps, and a binding
+that it declares, belong to its own activation. -/
+def MemberAt.targetsOutside (v : MemberAt) (x : BoundTarget) : Bool :=
+  x.place.any fun q => match q.place.root with
+    | .binding name => !v.keeps name && (v.seen.lookup name).isSome
+    | .refParam _ | .constant _ | .state _ => true
+
+/-- The names for which the return copies the record. The record of the
+target decides this, as the stored places decide it for the binding
+(`MemberAt.delivers`). -/
+def Ledger.sends (L : Ledger) (v : MemberAt) (own : ActId) (r : String) : Bool :=
+  v.bound.contains r && (Place.binding own r).outsideCopies &&
+    (L.refs own r).any fun e => v.targetsOutside e.target
+
 /-- Only a key saved by this member and needed by a delivered binding
 travels with it. An inherited snapshot cannot undo a sibling's update. -/
-def Ledger.sendsHeader (L : Ledger) (v : MemberAt) (own : ActId) (st : Store) (a : ActId) (key : String) : Bool :=
+def Ledger.sendsHeader (L : Ledger) (v : MemberAt) (own : ActId) (a : ActId) (key : String) : Bool :=
   L.saved own key && v.bound.any fun r =>
-    a == v.owner own r && v.delivers own st r && (L.refs own r).any (·.usesHeader key)
+    a == v.owner own r && L.sends v own r && (L.refs own r).any (·.usesHeader key)
 
-def Ledger.deliver (L : Ledger) (v : MemberAt) (own : ActId) (st : Store) : Ledger :=
+def Ledger.deliver (L : Ledger) (v : MemberAt) (own : ActId) : Ledger :=
   { opened := L.opened
     refs := fun a r =>
-      if a = v.owner own r ∧ v.delivers own st r = true then L.refs own r else L.refs a r
-    headers := fun a key => if L.sendsHeader v own st a key then L.headers own key else L.headers a key
-    saved := fun a key => L.sendsHeader v own st a key || L.saved a key
+      if a = v.owner own r ∧ L.sends v own r = true then L.refs own r else L.refs a r
+    headers := fun a key => if L.sendsHeader v own a key then L.headers own key else L.headers a key
+    saved := fun a key => L.sendsHeader v own a key || L.saved a key
     owed := fun a => if a = own then none else L.owed a }
 
 def Ledger.ordinary (L : Ledger) (w : RefFlow) (f : Frame SourcePt) (st : Store) : Ledger :=
@@ -249,7 +264,7 @@ def Ledger.row (L : Ledger) (c : SiteCode) (w : RefFlow) (f : Frame SourcePt) (s
     | some (.member v) =>
       if c.hasMember v && f.point.phase == memberReturnPhase then
         match L.owed f.act with
-        | some _ => L.deliver v f.act st
+        | some _ => L.deliver v f.act
         | none => L
       else L.ordinary w f st
     | _ => L.ordinary w f st

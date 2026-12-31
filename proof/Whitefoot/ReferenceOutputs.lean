@@ -422,7 +422,40 @@ theorem RefFlow.outsideRoot.home {w : RefFlow} {first p : SPos} {pi : PosInfo}
   rw [seen]
   rfl
 
+/-- A target that the exit check allows is one that the ledger hands back. -/
+theorem RefFlow.outsideRoot.targets {w : RefFlow} {first p : SPos} {pi : PosInfo} {x : BoundTarget}
+    (allowed : w.outsideRoot (.statement first p) x = true)
+    (ok : w.reads.agreesOnOutputs (.statement first p) = true)
+    (info : posInfo w.reads.f p = some pi)
+    (fn : String) (inside : Option MemberAt) (starter : ActId) (given : List String) :
+    (runMember fn w.reads.f inside starter p pi given).targetsOutside x = true := by
+  unfold MemberAt.targetsOutside
+  cases target : x.place with
+  | none => simp [outsideRoot, target] at allowed
+  | some q =>
+    rw [Option.any_some]
+    cases root : q.place.root with
+    | refParam | constant | state => rfl
+    | binding name =>
+      simp only [outsideRoot, target, Option.any_some, root, Bool.and_eq_true, Bool.not_eq_true'] at allowed
+      obtain ⟨⟨⟨_, unused⟩, unbound⟩, outside⟩ := allowed
+      change (posInfo w.reads.f p).any _ = true at outside
+      rw [info, Option.any_some] at outside
+      change (namesOutside w.reads.f p pi.here).contains name = true at outside
+      have seen := outerNames.lookup_of_mem (List.mem_of_elem_eq_true outside) inside starter
+      have bound := (FnReads.agreesOnOutputs.run ok info fn inside starter given).1
+      have kept : (runMember fn w.reads.f inside starter p pi given).keeps name = false := by
+        unfold MemberAt.keeps
+        rw [bound, unbound]
+        have notUsed : name ∉ usedRefs w.reads.f [p] := by simpa [FnReads.memberUses] using unused
+        simp [runMember, notUsed]
+      change (!(runMember fn w.reads.f inside starter p pi given).keeps name &&
+        ((outerNames inside starter (namesOutside w.reads.f p pi.here)).lookup name).isSome) = true
+      rw [kept, seen]
+      rfl
+
 #print axioms RefFlow.outsideRoot.home
+#print axioms RefFlow.outsideRoot.targets
 
 end Kernel
 

@@ -261,6 +261,8 @@ def Routed (code : SiteCode) (m : Machine SourcePt) (L : Ledger) (a : ActId) (pt
       ∃ member, s.solo[d.member.index]? = some member ∧ member.region = v.region ∧
       ∃ fn, code.base.source.fn? s.fn = some fn ∧
         d.names = (FnReads.of code.base.params code.base.source fn).outputs member ∧
+        (∀ x, (RefFlow.of (.of code.base.params code.base.source fn)).outsideRoot member x = true →
+          v.targetsOutside x = true) ∧
         ∃ q, Receiver m a d q ∧ Destination code s fn q
 
 theorem Routed.move {pt : SourcePt} (prior : Routed c.code m L a pt)
@@ -268,9 +270,9 @@ theorem Routed.move {pt : SourcePt} (prior : Routed c.code m L a pt)
     (keep : ∀ d p, Receiver m a d p → Receiver n a d p) :
     Routed c.code n (L.step c.code m src n) a q := by
   intro d due
-  obtain ⟨v, inside, site, mem, name, member, index, region, fn, found, outputs, p, wait, dest⟩ :=
+  obtain ⟨v, inside, site, mem, name, member, index, region, fn, found, outputs, away, p, wait, dest⟩ :=
     prior d (Ledger.owedBefore old due)
-  exact ⟨v, same.trans inside, site, mem, name, member, index, region, fn, found, outputs,
+  exact ⟨v, same.trans inside, site, mem, name, member, index, region, fn, found, outputs, away,
     p, keep d p wait, dest⟩
 
 theorem Routed.own (prior : Routed c.code m L f.act f.point)
@@ -310,9 +312,21 @@ theorem Routed.entry {es : Launch.Entries SourcePt} {cells : List Cell}
     have indexed : s.solo[if s.form == .run then j else 0]? = some (.statement s.first p) := by
       simpa only [form, beq_self_eq_true, ↓reduceIte] using source
     obtain ⟨wait, names⟩ := Receiver.birth past run step live entry here found indexed due
+    have mem := List.mem_of_find?_eq_some here
+    have sep := (ok.checks.atSite mem found).1
+    have agrees := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp sep
+      (SoloMember.statement s.first p, j) (List.mk_mem_zipIdx_iff_getElem?.mpr source))).1
+    have away : ∀ x, (RefFlow.of (.of c.code.base.params c.code.base.source fn)).outsideRoot
+        (.statement s.first p) x = true →
+        (runMember s.fn fn f.point.inside f.act p pi (f.point.refs.map (·.1))).targetsOutside x = true := by
+      intro x allowed
+      have result := RefFlow.outsideRoot.targets allowed (by rw [RefFlow.of_reads]; exact agrees)
+        (by rw [RefFlow.of_reads]; exact info) s.fn f.point.inside f.act (f.point.refs.map (·.1))
+      rw [RefFlow.of_reads] at result
+      exact result
     refine ⟨runMember s.fn fn f.point.inside f.act p pi (f.point.refs.map (·.1)), ?_,
-      s, List.mem_of_find?_eq_some here, rfl, .statement s.first p, by rw [index]; exact source,
-      rfl, fn, found, names, q, wait, destination point run here found form ready⟩
+      s, mem, rfl, .statement s.first p, by rw [index]; exact source,
+      rfl, fn, found, names, away, q, wait, destination point run here found form ready⟩
     rw [own]
     unfold MemberAt.next
     split <;> rfl
@@ -443,9 +457,10 @@ theorem Routed.reached (ok : ReferenceRun c.code) (tested : ReferenceControls.ch
         rw [ite_eq_left live, empty]
       rw [same]
       intro debt due
-      obtain ⟨v, inside, site, mem, name, member, index, region, fn, found, outputs, pos, wait, dest⟩ :=
+      obtain ⟨v, inside, site, mem, name, member, index, region, fn, found, outputs, away, pos,
+        wait, dest⟩ :=
         prior debt due
-      exact ⟨v, inside, site, mem, name, member, index, region, fn, found, outputs, pos,
+      exact ⟨v, inside, site, mem, name, member, index, region, fn, found, outputs, away, pos,
         wait.beside before step live (by simp [empty]), dest⟩
     · intro g frame b p old other prior
       apply prior.move (c := c) old rfl
@@ -479,10 +494,11 @@ variable {c : Started SiteCode} {env : Env} {m n : Machine SourcePt} {L : Ledger
   {ctl : Control SourcePt}
 
 /-- Once the original edge has been hidden, keep its result at the
-point of the actual recipient until the hand-back row executes. -/
-def Finished (code : SiteCode) (m : Machine SourcePt) (L : Ledger) (a : ActId) : Prop :=
+point of the actual recipient until the hand-back row executes. That row
+hands the record back, since its target lies outside the member. -/
+def Finished (code : SiteCode) (m : Machine SourcePt) (L : Ledger) (v : MemberAt) (a : ActId) : Prop :=
   ∀ d, L.owed a = some d → ∃ p, Receiver m a d p ∧
-    ∀ r ∈ d.names, RefersAsListed.Fits L a code p r
+    ∀ r ∈ d.names, L.sends v a r = true ∧ RefersAsListed.Fits L a code p r
 
 theorem Routed.exit (ok : ReferenceRun c.code) (tested : ReferenceControls.checked c.code = true)
     (listed : RefersAsListed c env m L) (past : Followed c env m L)
@@ -494,7 +510,7 @@ theorem Routed.exit (ok : ReferenceRun c.code) (tested : ReferenceControls.check
     (edge : ∀ w, flowOf c.code.base.params c.code.base.source f.point = some w →
       w.nodeAt q ∈ w.reads.flowEdges (w.nodeAt f.point))
     (leaves : v.region.isPrefixOf q.pos = false) :
-    Finished c.code n (L.step c.code m (.strand t.id) n) f.act := by
+    Finished c.code n (L.step c.code m (.strand t.id) n) v f.act := by
   intro d due
   have facing : f ∈ t.facing := by
     unfold Strand.facing
@@ -508,7 +524,7 @@ theorem Routed.exit (ok : ReferenceRun c.code) (tested : ReferenceControls.check
     exact List.mem_cons_self
   have prior := Ledger.owedBefore alive due
   have inside : f.point.inside = some v := by simp [SourcePt.inside, role]
-  obtain ⟨x, actual, s, mem, same, member, index, region, fn, found, names, p, wait, dest⟩ :=
+  obtain ⟨x, actual, s, mem, same, member, index, region, fn, found, names, outside, p, wait, dest⟩ :=
     route d prior
   cases Option.some.inj (inside.symm.trans actual)
   have before := ok.running past run
@@ -536,9 +552,15 @@ theorem Routed.exit (ok : ReferenceRun c.code) (tested : ReferenceControls.check
     unfold w
     rw [RefFlow.of_reads, ← names]
     exact out
-  obtain ⟨_, node, resume, record, target, _⟩ := listed.exitRecord past run step live away role
+  obtain ⟨_, node, resume, record, target, allowed⟩ := listed.exitRecord past run step live away role
     ordinary flow closed trans (List.mem_of_getElem? index) writes (owner.2.1.symm ▸ out)
     start (edge w flow) stop
+  refine ⟨?_, ?_⟩
+  · unfold Ledger.sends
+    refine Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr
+      ⟨List.contains_iff_mem.mpr (owner.2.1.symm ▸ out), (owner.2.2 r out).2⟩, ?_⟩
+    rw [record, Option.any_some]
+    exact outside _ allowed
   intro _ stays table lookup _
   cases Option.some.inj (lookup.symm.trans dest.1)
   have eq : node = w.nodeAt p := Option.some.inj (resume.symm.trans (dest.2.1 stays))
@@ -576,13 +598,13 @@ theorem noWriteAtExit (ok : ReferenceRun c.code) (tested : ReferenceControls.che
     (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp sends).1).1
   rw [direct.2.1] at bound
   have same := owner.trans (direct.2.2 r bound).1
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, q, wait, dest⟩ :=
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, q, wait, dest⟩ :=
     Routed.reached ok tested past run.live t (List.mem_of_find?_eq_some run.lookup) f facing d due
   have eq := wait.2 y hy g hg same
   exact dest.2.2 tested visible v (eq ▸ role) (eq ▸ last)
 
 def AtExit (code : SiteCode) (m : Machine SourcePt) (L : Ledger) (a : ActId) (p : SourcePt) : Prop :=
-  ∀ v, p.caller = some (.member v) → p.phase = memberReturnPhase → Finished code m L a
+  ∀ v, p.caller = some (.member v) → p.phase = memberReturnPhase → Finished code m L v a
 
 theorem AtExit.beside (ok : ReferenceRun c.code) (tested : ReferenceControls.checked c.code = true)
     (visible : c.code.visibleResume = true) (past : Followed c env m L)
@@ -594,12 +616,17 @@ theorem AtExit.beside (ok : ReferenceRun c.code) (tested : ReferenceControls.che
   intro w tag last d due
   obtain ⟨p, wait, fits⟩ := prior w tag last d (Ledger.owedBefore old due)
   refine ⟨p, wait.beside past step live (fun f frame => (other f frame).symm), ?_⟩
-  intro r mem calls ends table found closed
+  intro r mem
   have eq := keepsBeside (c := c) (n := n) old other
     (noWriteAtExit ok tested visible past step hy hg tag last r)
+  refine ⟨?_, ?_⟩
+  · unfold Ledger.sends
+    rw [eq]
+    exact (fits r mem).1
+  intro calls ends table found closed
   unfold Ledger.now
   rw [eq]
-  exact fits r mem calls ends table found closed
+  exact (fits r mem).2 calls ends table found closed
 
 #print axioms AtExit.beside
 

@@ -4,7 +4,7 @@ import Whitefoot.SiteLaunches
 import Whitefoot.ReferenceListing
 import Whitefoot.ReferenceProgress
 import Whitefoot.ReferenceOrigins
-import Whitefoot.ReferenceHeaderHistory
+import Whitefoot.ReferenceExits
 import Whitefoot.ConcurrencyProof.JoinsOwed
 
 /-! # Accesses through outer references, on the machine
@@ -317,21 +317,6 @@ theorem indexedNested : indexed.code.nestedOutputs = true := by decide +kernel
 #print axioms indexedNested
 
 set_option maxRecDepth 16384 in
-theorem reboundFourDirect : (rebound 4).code.noAccumulations = true := by decide +kernel
-
-#print axioms reboundFourDirect
-
-set_option maxRecDepth 16384 in
-theorem reboundFiveDirect : (rebound 5).code.noAccumulations = true := by decide +kernel
-
-#print axioms reboundFiveDirect
-
-set_option maxRecDepth 16384 in
-theorem indexedDirect : indexed.code.noAccumulations = true := by decide +kernel
-
-#print axioms indexedDirect
-
-set_option maxRecDepth 16384 in
 theorem reboundFourRows : (rebound 4).code.hasRunRows = true := by decide +kernel
 
 #print axioms reboundFourRows
@@ -376,161 +361,47 @@ theorem indexedResume : indexed.code.visibleResume = true := by decide +kernel
 
 #print axioms indexedResume
 
-set_option maxRecDepth 16384 in
-theorem reboundFourSourceNames : ReferenceRoots.sourceNames (rebound 4).code = true := by decide +kernel
-
-#print axioms reboundFourSourceNames
-
-set_option maxRecDepth 16384 in
-theorem reboundFiveSourceNames : ReferenceRoots.sourceNames (rebound 5).code = true := by decide +kernel
-
-#print axioms reboundFiveSourceNames
-
-set_option maxRecDepth 16384 in
-theorem indexedSourceNames : ReferenceRoots.sourceNames indexed.code = true := by decide +kernel
-
-#print axioms indexedSourceNames
-
-def reboundRoots := [binderName "x" [0], binderName "y" [1]]
-def indexedRoots := [binderName "a" [0], binderName "i" [1]]
-
-set_option maxRecDepth 16384 in
-theorem reboundFourHomes : ReferenceRoots.sharedNames (rebound 4).code reboundRoots = true :=
-  by decide +kernel
-
-set_option maxRecDepth 16384 in
-theorem reboundFiveHomes : ReferenceRoots.sharedNames (rebound 5).code reboundRoots = true :=
-  by decide +kernel
-
-set_option maxRecDepth 16384 in
-theorem indexedHomes : ReferenceRoots.sharedNames indexed.code indexedRoots = true :=
-  by decide +kernel
-
-#guard !(ReferenceRoots.sharedNames indexed.code [binderName "r" [2]])
--- The declaration inside the branch is outside the scope of its enclosing launch.
-#guard !(ReferenceRoots.sharedNames indexed.code [binderName "k" [3, 0, 1]])
-
-/-- Resolve the same borrow operands the source rows evaluate. Use the
-member parameters only for the assignments inside the groups. -/
-def borrowAt (code : SiteCode) (pos : SPos) (prm : RowParams := code.base.params) : Option String := do
-  let fn ← code.base.source.fn? "main"
-  let binding ← sourceBindingAt fn pos
-  let e ← binding.value
-  ReferenceRoots.borrowedRoot prm code.base.source (scopeAt fn pos) e
-
-#guard borrowAt (rebound 4).code [2] == some (binderName "x" [0])
-#guard borrowAt (rebound 4).code.marking [5] == some (binderName "y" [1])
-#guard borrowAt (rebound 5).code.marking [5] == some (binderName "y" [1])
-#guard borrowAt indexed.code [2] == some (binderName "a" [0])
-#guard borrowAt indexed.code.marking [3, 0, 0] == some (binderName "a" [0])
-#guard (borrowAt indexed.code.marking [6]).isNone
-
--- The same subscript by a map's key, or one that names a segment, takes
--- other steps than the slot the proof follows.
-#guard (borrowAt indexed.code [2]
-  { indexed.code.base.params with key := fun _ _ => some .bytes }).isNone
-#guard (borrowAt indexed.code [2]
-  { indexed.code.base.params with storage := fun _ _ => some ⟨true, 0, ⟨true, false, fun _ _ i => i⟩⟩ }).isNone
-
-#print axioms reboundFourHomes
-#print axioms reboundFiveHomes
-#print axioms indexedHomes
-
-set_option maxRecDepth 16384 in
-theorem reboundFourWrites : ReferenceRoots.memberWrites (rebound 4).code reboundRoots = true :=
-  by decide +kernel
-
-set_option maxRecDepth 16384 in
-theorem reboundFiveWrites : ReferenceRoots.memberWrites (rebound 5).code reboundRoots = true :=
-  by decide +kernel
-
-set_option maxRecDepth 16384 in
-theorem indexedWrites : ReferenceRoots.memberWrites indexed.code indexedRoots = true :=
-  by decide +kernel
-
--- Omitting the root of the new binding must reject the assignment,
--- including when the write is nested under a conditional.
-#guard !(ReferenceRoots.memberWrites (rebound 5).code [binderName "x" [0]])
-#guard !(ReferenceRoots.memberWrites indexed.code [binderName "i" [1]])
-
-#print axioms reboundFourWrites
-#print axioms reboundFiveWrites
-#print axioms indexedWrites
-
 theorem reboundFourRun : ReferenceRun (rebound 4).code :=
-  ⟨reboundFourChecks, reboundFourRows, reboundFourNested, reboundFourLocal, reboundFourDirect, entries (rebound 4)⟩
+  ⟨reboundFourChecks, reboundFourRows, reboundFourNested, reboundFourLocal, entries (rebound 4)⟩
 
 theorem reboundFourHistories : ReferenceRun.Histories (rebound 4).code :=
   reboundFourRun.histories
 
 #print axioms reboundFourHistories
+#guard (rebound 4).code.noAccumulations
 
 theorem reboundFiveRun : ReferenceRun (rebound 5).code :=
-  ⟨reboundFiveChecks, reboundFiveRows, reboundFiveNested, reboundFiveLocal, reboundFiveDirect, entries (rebound 5)⟩
+  ⟨reboundFiveChecks, reboundFiveRows, reboundFiveNested, reboundFiveLocal, entries (rebound 5)⟩
 
 theorem reboundFiveHistories : ReferenceRun.Histories (rebound 5).code :=
   reboundFiveRun.histories
 
 #print axioms reboundFiveHistories
+#guard (rebound 5).code.noAccumulations
 
 theorem indexedRun : ReferenceRun indexed.code :=
-  ⟨indexedChecks, indexedRows, indexedNested, indexedLocal, indexedDirect, entries indexed⟩
+  ⟨indexedChecks, indexedRows, indexedNested, indexedLocal, entries indexed⟩
 
 theorem indexedHistories : ReferenceRun.Histories indexed.code :=
   indexedRun.histories
 
 #print axioms indexedHistories
+#guard indexed.code.noAccumulations
 
-set_option maxRecDepth 16384 in
-theorem reboundFourOuter : ReferenceRoots.outerChecked (rebound 4).code reboundRoots = true :=
-  by decide +kernel
-
-theorem reboundFourCheckedRoots : ReferenceRoots.CheckedRoots (rebound 4).code reboundRoots :=
-  ⟨reboundFourRun, reboundFourControls, reboundFourResume, reboundFourSourceNames,
-    reboundFourHomes, reboundFourWrites, reboundFourOuter⟩
-
-theorem reboundFourListings : ReferenceRoots.Listings (rebound 4).code :=
-  reboundFourCheckedRoots.listings
-
-theorem reboundFourHeaders : ReferenceRoots.HeaderHistories (rebound 4).code :=
-  reboundFourCheckedRoots.headerHistories
+theorem reboundFourListings : ReferenceRun.Listings (rebound 4).code :=
+  ReferenceRun.listings reboundFourRun reboundFourControls reboundFourResume
 
 #print axioms reboundFourListings
-#print axioms reboundFourHeaders
 
-set_option maxRecDepth 16384 in
-theorem reboundFiveOuter : ReferenceRoots.outerChecked (rebound 5).code reboundRoots = true :=
-  by decide +kernel
-
-theorem reboundFiveCheckedRoots : ReferenceRoots.CheckedRoots (rebound 5).code reboundRoots :=
-  ⟨reboundFiveRun, reboundFiveControls, reboundFiveResume, reboundFiveSourceNames,
-    reboundFiveHomes, reboundFiveWrites, reboundFiveOuter⟩
-
-theorem reboundFiveListings : ReferenceRoots.Listings (rebound 5).code :=
-  reboundFiveCheckedRoots.listings
-
-theorem reboundFiveHeaders : ReferenceRoots.HeaderHistories (rebound 5).code :=
-  reboundFiveCheckedRoots.headerHistories
+theorem reboundFiveListings : ReferenceRun.Listings (rebound 5).code :=
+  ReferenceRun.listings reboundFiveRun reboundFiveControls reboundFiveResume
 
 #print axioms reboundFiveListings
-#print axioms reboundFiveHeaders
 
-set_option maxRecDepth 16384 in
-theorem indexedOuter : ReferenceRoots.outerChecked indexed.code indexedRoots = true :=
-  by decide +kernel
-
-theorem indexedCheckedRoots : ReferenceRoots.CheckedRoots indexed.code indexedRoots :=
-  ⟨indexedRun, indexedControls, indexedResume, indexedSourceNames,
-    indexedHomes, indexedWrites, indexedOuter⟩
-
-theorem indexedListings : ReferenceRoots.Listings indexed.code :=
-  indexedCheckedRoots.listings
-
-theorem indexedHeaders : ReferenceRoots.HeaderHistories indexed.code :=
-  indexedCheckedRoots.headerHistories
+theorem indexedListings : ReferenceRun.Listings indexed.code :=
+  ReferenceRun.listings indexedRun indexedControls indexedResume
 
 #print axioms indexedListings
-#print axioms indexedHeaders
 
 theorem reboundFourSteps : ReferenceChecks.RunSteps (rebound 4).code :=
   reboundFourChecks.runSteps (by decide +kernel)

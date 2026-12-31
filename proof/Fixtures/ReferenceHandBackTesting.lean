@@ -10,7 +10,7 @@ end: that of the source run in order (`MemberProbe.wrongWithSkipped`), with the
 slots written here.
 
 No rule of the source checks is taken for granted. The programs with loops
-and calls lie outside what `CheckedRoots` accepts, and the ledger must follow
+and calls lie outside what `ReferenceRun.listings` accepts, and the ledger must follow
 them all the same. -/
 
 namespace ReferenceHandBackTesting
@@ -321,40 +321,30 @@ def needsHeader (p : Program) (holder : String) : Bool :=
 #guard needsHeader privateHolder "p"
 #guard !needsHeader threeLayers "r"
 
-/-- Every source condition of `CheckedRoots` that is computed. -/
-def accepted (c : SiteCode) (roots : List String) : Bool :=
+/-- Every source condition of `ReferenceRun.listings` that is computed. -/
+def accepted (c : SiteCode) : Bool :=
   c.separateOutputs && (c.siblingCopies && (c.transfers && (c.entryCopies && (c.hasRunRows &&
-    (c.nestedOutputs && (c.localEntries && (c.noAccumulations && (ReferenceControls.checked c &&
-      (c.visibleResume && (ReferenceRoots.sourceNames c && (ReferenceRoots.sharedNames c roots &&
-        (ReferenceRoots.memberWrites c roots && ReferenceRoots.outerChecked c roots))))))))))))
+    (c.nestedOutputs && (c.localEntries && (ReferenceControls.checked c && c.visibleResume)))))))
 
 /-- What `accepted` admits is what the listing theorem takes, with nothing
 left for the caller to supply. -/
-theorem listings {p : Program} {roots : List String} (ok : accepted p.code roots = true) :
-    ReferenceRoots.Listings p.code := by
+theorem listings {p : Program} (ok : accepted p.code = true) : ReferenceRun.Listings p.code := by
   simp only [accepted, Bool.and_eq_true] at ok
-  obtain ⟨sep, copies, pass, entry, rows, nested, near, direct, ctl, vis, names, shared, writes, outer⟩ := ok
-  exact ReferenceRoots.CheckedRoots.listings
-    ⟨⟨⟨sep, copies, pass, entry⟩, rows, nested, near, direct, OuterReferencesRunTesting.entries p⟩,
-      ctl, vis, names, shared, writes, outer⟩
+  obtain ⟨sep, copies, pass, entry, rows, nested, near, ctl, vis⟩ := ok
+  exact ReferenceRun.listings
+    ⟨⟨sep, copies, pass, entry⟩, rows, nested, near, OuterReferencesRunTesting.entries p⟩ ctl vis
 
 #print axioms listings
 
-def roots : List String := [binderName "a" [0], binderName "i" [1]]
-
 /-- The conditions that fail, by name. -/
-def refusals (c : SiteCode) (roots : List String) : List String :=
+def refusals (c : SiteCode) : List String :=
   [("separateOutputs", c.separateOutputs), ("siblingCopies", c.siblingCopies), ("transfers", c.transfers),
     ("entryCopies", c.entryCopies), ("hasRunRows", c.hasRunRows), ("nestedOutputs", c.nestedOutputs),
-    ("localEntries", c.localEntries), ("noAccumulations", c.noAccumulations),
-    ("controls", ReferenceControls.checked c), ("visibleResume", c.visibleResume),
-    ("sourceNames", ReferenceRoots.sourceNames c), ("sharedNames", ReferenceRoots.sharedNames c roots),
-    ("memberWrites", ReferenceRoots.memberWrites c roots),
-    ("outerChecked", ReferenceRoots.outerChecked c roots)].filterMap fun (name, ok) =>
-      if ok then none else some name
+    ("localEntries", c.localEntries), ("controls", ReferenceControls.checked c),
+    ("visibleResume", c.visibleResume)].filterMap fun (name, ok) => if ok then none else some name
 
-#guard within.all fun x => accepted x.program.code roots
-#guard ending.all fun x => !accepted x.program.code roots
+#guard within.all fun x => accepted x.program.code
+#guard ending.all fun x => !accepted x.program.code
 
 -- Each group of `ending` fails one condition and meets all the others.
 #eval show IO Unit from do
@@ -362,14 +352,13 @@ def refusals (c : SiteCode) (roots : List String) : List String :=
   let one : List (Program × List String) :=
     [(endingWriter, ["transfers"]), (endingWriterAlone, ["transfers"]), (endingBare, ["visibleResume"])]
   let problems := (whole ++ one).filterMap fun (p, expected) =>
-    let got := refusals p.code roots
+    let got := refusals p.code
     if got == expected then none else some s!"{p.name}: refused by {got}, expected {expected}"
   unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
 
 -- The proof does not follow loops or calls, so the source checks must refuse
 -- the programs above that have them.
-#guard outside.all fun x => !accepted x.program.code roots &&
-  !accepted x.program.code [binderName "a" [0]] && !accepted x.program.code []
+#guard outside.all fun x => !accepted x.program.code
 
 /-- One line of a group changed at a time. Each breaks a condition that
 [REF-1] or [PAR-2] gives the group, so the checks must refuse it. -/
@@ -378,17 +367,17 @@ def changed (writer sibling : String) : SiteCode :=
       source := mainOf [array "a" 4, "  let i = 1_u64;", "  let r = &a[0_u64];", "  let q = &a[0_u64];",
         writer, sibling, "  let z = 3_u64;", "  set i = 3_u64;", "  let v = r^;", "  let w = q^;"] } : Program).code
 
-#guard accepted (changed "  set r = &a[i];" "  set q = &a[2_u64];") roots
+#guard accepted (changed "  set r = &a[i];" "  set q = &a[2_u64];")
 -- Two writers of one name, in either order.
-#guard !accepted (changed "  set r = &a[i];" "  set r = &a[2_u64];") roots
+#guard !accepted (changed "  set r = &a[i];" "  set r = &a[2_u64];")
 -- The second member reads, or forms from, what the first hands back.
-#guard !accepted (changed "  set r = &a[i];" "  set q = r;") roots
-#guard !accepted (changed "  set r = &a[i];" "  set q = &r^;") roots
-#guard !accepted (changed "  set r = &a[i];" "  let u = r^;") roots
+#guard !accepted (changed "  set r = &a[i];" "  set q = r;")
+#guard !accepted (changed "  set r = &a[i];" "  set q = &r^;")
+#guard !accepted (changed "  set r = &a[i];" "  let u = r^;")
 -- The first reads what the second hands back.
-#guard !accepted (changed "  let u = q^;" "  set q = &a[2_u64];") roots
+#guard !accepted (changed "  let u = q^;" "  set q = &a[2_u64];")
 -- The new binding names what the sibling declares.
-#guard !accepted (changed "  let u = 7_u64;" "  set q = &u;") roots
+#guard !accepted (changed "  let u = 7_u64;" "  set q = &u;")
 
 /-- Both arms of a conditional deliver a reference, one through a local copy,
 and a later group rebinds it. -/
@@ -399,9 +388,6 @@ def delivering : SiteCode :=
         "  let j = 2_u64;", "  let w = r^;"]
       sites := some [run [2] 2, run [5] 2] } : Program).code
 
-#guard accepted delivering [binderName "x" [0], binderName "y" [1]]
--- The copy's own source and the direct delivery are both followed.
-#guard !accepted delivering [binderName "x" [0]]
-#guard !accepted delivering [binderName "y" [1]]
+#guard accepted delivering
 
 end ReferenceHandBackTesting
