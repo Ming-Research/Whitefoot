@@ -7,7 +7,8 @@
 # .github/merge-base.sh chose, the merge base of origin/main and HEAD, so the
 # merge base taken here is that commit itself; a ref that is not an ancestor of
 # HEAD is reduced to the one that is. An engine batch is checked at each
-# landing against the previous landing, starting at the manifest's base.
+# landing against the previous landing, starting at the manifest's base. A
+# merge of a main that moved must only join the two logs.
 # The specification carries no version,
 # so two branches that amend it write no line in common to claim one; the
 # version of an entry is derived from spec/log.md (spec-version.sh). The
@@ -195,6 +196,26 @@ $added"
             fail "the new spec/log.md entry names $named; an entry names a version only to start the next major version ($allowed after $previous), and every other version is derived from the log"
     fi
     echo "spec archives: the active specification changed since $short with no version in its title, no archive and one new log entry; no released archive changed"
+}
+
+# A merge of a main that moved adds nothing of its own to the log: main's
+# entries, checked when they landed there, come below those the batch added.
+joined() { # joined BEFORE LANDING MAIN
+    base=$(git merge-base "$1" "$3") || fail "no merge base of $1 and $3"
+    tmp=$(mktemp -d "${TMPDIR:-/tmp}/spec-joined.XXXXXX")
+    trap 'rm -rf "$tmp"' EXIT
+    for commit in "$base" "$1" "$2" "$3"; do
+        spec_file spec/log.md "$commit" | canonical_entries > "$tmp/$commit"
+    done
+    own=$(($(wc -l < "$tmp/$1") - $(wc -l < "$tmp/$base")))
+    { head -n "$own" "$tmp/$1"; cat "$tmp/$3"; } | cmp -s - "$tmp/$2" ||
+        fail "the merge of main at $3 must keep the batch's new spec/log.md entries first and then main's log"
+    changed=$(git diff --name-only "$3" "$2" -- 'spec/kernel-spec-v*.md' | while read -r file; do
+        ! git cat-file -e "$3:$file" 2>/dev/null || printf '%s\n' "$file"
+    done)
+    test -z "$changed" || fail "the merge of main at $3 changes released specifications:
+$changed"
+    echo "spec archives: the merge of main keeps every log entry and released specification"
 }
 
 readiness() {
@@ -508,7 +529,7 @@ self_test() {
     WHITEFOOT_LOT_MANIFEST=$batch \
         expect reject 'tail differs from the checkout' 'the full batch supplied for a prefix checkout' '' "$base"
 
-    # mq folds all mends into one final entry after the work landings.
+    # The repairs follow the merges of the works.
     mend=$(git commit-tree "$tail^{tree}" -p "$tail" -m mend)
     git checkout -q --detach "$mend"
     batch=$(batch_input "$first" "$tail" "$mend")
@@ -524,7 +545,7 @@ self_test() {
     tip=$(git commit-tree "$tail^{tree}" -p "$mend" -m 'mend again')
     git checkout -q --detach "$tip"
     WHITEFOOT_LOT_MANIFEST=$(batch_input "$first" "$tail" "$mend" "$tip") \
-        expect reject 'incorrect landing parents' 'a mend before the tail' '' "$base"
+        expect pass 'is unchanged' 'a batch with two mends' --require-approval "$base"
     WHITEFOOT_LOT_MANIFEST=$(batch_input "$first" "$tail" "$tip") \
         expect reject 'incorrect landing parents' 'a mend off the last landing' '' "$base"
     git checkout -q --detach "$tail"
@@ -532,6 +553,34 @@ self_test() {
     git add -A && git commit -qm 'mend without a log entry'
     WHITEFOOT_LOT_MANIFEST=$(batch_input "$first" "$tail" "$(git rev-parse HEAD)") \
         expect reject 'must gain exactly one entry; it gained 0' 'an unlogged mend' '' "$base"
+
+    # Main moves on by an amendment of its own, and the batch takes it in.
+    git checkout -q --detach main
+    amend 4
+    entry '2026-01-04 Third' 'Rules: X-4' 'Summary: Amended by main.'
+    git add -A && git commit -qm third
+    moved=$(git rev-parse HEAD)
+    join() { # join TREE [SUBJECT]: the batch, a mend and the merge of main
+        joining=$(git commit-tree "$1" -p "$mend" -p "$moved" -m "${2:-Merge main at $moved}")
+        git checkout -q --detach "$joining"
+        batch=$(batch_input "$first" "$tail" "$mend" "$joining")
+        batch=$(envelope "$(printf '%s' "$batch" | jq -c --arg head "$moved" '.manifest | .works[-1].head = $head')")
+    }
+    git checkout -q --detach "$mend"
+    git merge -q --no-commit "$moved" > "$work/merge" 2>&1 || fail "the merge of main conflicted: $(cat "$work/merge")"
+    whole=$(git write-tree)
+    git reset -q --hard
+    join "$whole"
+    WHITEFOOT_LOT_MANIFEST=$batch expect pass 'keeps every log entry' 'a merge of main that moved' '' "$base"
+    WHITEFOOT_LOT_MANIFEST=$batch expect pass 'keeps every log entry' 'readiness of a merge of main' --require-approval "$base"
+    join "$whole" 'Merge W3 (Item: 13): Another'
+    WHITEFOOT_LOT_MANIFEST=$batch expect reject 'is merged after a repair' 'a work after a repair' '' "$base"
+    join "$mend^{tree}"
+    WHITEFOOT_LOT_MANIFEST=$batch \
+        expect reject 'entries first and then main' "a merge of main that drops main's entry" '' "$base"
+    join "$moved^{tree}"
+    WHITEFOOT_LOT_MANIFEST=$batch \
+        expect reject 'entries first and then main' "a merge of main that drops the batch's entries" '' "$base"
 
     for field in Rules Summary; do
         git checkout -q --detach "$first"
@@ -606,9 +655,13 @@ check_change() { # check_change MODE BASE
         return
     fi
     boundaries=$(python3 -B "$HERE/lot_manifest.py" boundaries)
-    while read -r before landing; do
+    while read -r before landing main; do
         # Each check owns and removes a scratch directory.
-        ("$1" "$before" "$landing")
+        if test -n "$main"; then
+            (joined "$before" "$landing" "$main")
+        else
+            ("$1" "$before" "$landing")
+        fi
     done <<EOF
 $boundaries
 EOF
