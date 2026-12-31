@@ -4,6 +4,7 @@ public import Whitefoot.ConcurrencyProof.OwedReceivers
 public import Whitefoot.DescribeProof.ClauseReads.RootsLeft
 public import Whitefoot.DescribeProof.Forms.RowEnd
 public import Whitefoot.OwnProofs.OtherSteps
+public import Whitefoot.DescribeProof.GoesAtOnce
 
 /-!
 # From the machine after a row to the strand's next arrival (part L8, #2026)
@@ -456,12 +457,6 @@ theorem join_since {x : Machine P} {later : List (Machine P)} (found0 : x.strand
   · exact (List.mem_append.mp he).elim (apart e) (apart2 e)
 
 /-! ## How a row leaves its strand -/
-
-/-- A row whose strand goes on in the activation with only cleanup left. -/
-def GoesAtOnce : Control P → Prop
-  | .goto _ | .scopeExit .. | .start .. | .create .. | .share .. | .input .. | .atomicEnd _ => True
-  | .host _ _ waits _ _ _ => waits = false
-  | _ => False
 
 /-- After a row that goes on at once the strand runs in the activation. -/
 theorem runs_after {c : C} {env : Env} {n n1 : Machine P} {g : Frame P} {store : Store} {events : List RowEvent}

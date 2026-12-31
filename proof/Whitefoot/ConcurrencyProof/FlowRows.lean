@@ -1,8 +1,9 @@
 module
 
 public import Whitefoot.ReferenceFlow
-public import Whitefoot.ConcurrencyProof.OwedRows
-public import Whitefoot.ConcurrencyProof.StandingFrames
+public import Whitefoot.ConcurrencyProof.CalleeEntries
+public import Whitefoot.SourceStarts
+public import Whitefoot.ConcurrencyProof.StepConditions
 
 /-!
 # A source's rows go on along the edges of its references' ways
