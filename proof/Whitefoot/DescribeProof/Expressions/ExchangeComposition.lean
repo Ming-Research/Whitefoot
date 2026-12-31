@@ -19,7 +19,7 @@ def ReadPoints (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
   ∀ s f, Ready m s f → ∀ (q : PlaceAt) name act, q.reading name = some act →
     ∀ acc rest st a held, InRow R src m prior s f acc (act :: rest) st a held →
     ∀ v, held v → CoversUnder (R.setting src) st a v →
-      (∃ A, Alive (R.setting src) st v a A) ∧ HeldReferences.TypedAt st v a
+      (∃ A, AliveNumbers st v a A) ∧ HeldReferences.TypedAt st v a
 
 theorem exchange_reads_of_points (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
     (typed : SourceRootsTyped) (ways : EveryDescribed KeepsWays) (selects : ReferencesSelect)

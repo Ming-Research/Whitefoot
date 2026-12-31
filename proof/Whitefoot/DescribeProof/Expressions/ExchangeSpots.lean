@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.Expressions.ExchangeBinding
 public import Whitefoot.DescribeProof.HeldReferences.Apart
+public import Whitefoot.DescribeProof.HeldReferences.NumberTracking
 public import Whitefoot.DescribeProof.Expressions.ReadsFound
 public import Whitefoot.DescribeProof.HeldReferences.Resolved
 public import Whitefoot.StateProof.Header.SummaryInputs
@@ -28,7 +29,7 @@ theorem exchange_retain_spot (laws : StateLaws σ) (wf : S.WellFormed = true)
     (once : RootsMade.OneEach S) {bs : List (Act σ)} (formed : S.actsFormed bs = true)
     (args : Formed.ArgumentActs bs) {prior out : SValuation → Prop}
     (taken : ActsTaken σ S bs a b prior out) (given : out w)
-    (cv : CoversUnder σ S a v) {A : Place → σ.Ty → Prop} (al : Alive σ S v a A)
+    (cv : CoversUnder σ S a v) {A : Place → σ.Ty → Prop} (al : AliveNumbers S v a A)
     {q : Place} (r ver : String) (p : Place) (mem : (r, ver) ∈ S.roots)
     (hp : a.place r = some p) (live : σ.refValid a.history p.root = true)
     (h : Held) (el : σ.Ty) (val : contentIn (evalAll σ v S) ver = some h)
@@ -50,7 +51,7 @@ theorem exchange_retain_spot (laws : StateLaws σ) (wf : S.WellFormed = true)
     cases h with
     | owned _ => cases hu
     | ref | range => rfl
-  obtain ⟨_, _, settled⟩ := al.held r ver p mem hp live h tr el val typed refers known
+  obtain ⟨_, _, target⟩ := ((al.held r ver p mem hp live).selected laws val typed refers known).1
   have spare : PassedLive.Spared h a bs := by
     intro x k y used pos
     obtain ⟨away, _, keys⟩ := moves x k y used pos
@@ -58,7 +59,7 @@ theorem exchange_retain_spot (laws : StateLaws σ) (wf : S.WellFormed = true)
       keys
     intro base es ks eq z hz
     subst h
-    obtain ⟨_, _, _, _, run⟩ := targetAt_run settled.at_
+    obtain ⟨_, _, _, _, run⟩ := targetAt_run target
     exact (covers_iff.1 (run.each z hz).1).1
   have version := once.listed_ver mem
   obtain ⟨_, _, valid, kept⟩ := PassedLive.holder_kept laws (r := r) (wellFormed_iff.1 wf)

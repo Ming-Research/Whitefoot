@@ -21,7 +21,7 @@ theorem ExchangePrefix.ordinary (c : ExchangePrefix u)
     (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
-    (alive : Alive (R.setting src) c.T c.v u.endWalk A)
+    (alive : AliveNumbers c.T c.v u.endWalk A)
     {t : RefTarget} (one : (c.T.targetsOf c.T.nodes.length c.ref).filter
       (RefTarget.selected c.v (evalAll (R.setting src) c.v c.T)) = [t])
     (own : c.T.formal? t.root = none) (plain : t.capture = .plain)
@@ -31,7 +31,7 @@ theorem ExchangePrefix.ordinary (c : ExchangePrefix u)
       ∀ loc, u.endWalk.place a.1 = some loc → (R.setting src).refValid u.endWalk.history loc.root = true)
     (temporary : c.T.holdersOf c.ref = [] →
       ((u.endWalk.place c.ref).bind u.endWalk.store.get?).isNone = true ∧
-      Tracked (R.setting src) c.T c.v u.endWalk.store A (c.T.canon c.ref) ∧
+      TracksEither c.T c.v u.endWalk.store A (c.T.canon c.ref) ∧
       ∀ run es ks, contentIn (evalAll (R.setting src) c.v c.T) (c.T.canon c.ref) = some (.range run es ks) →
         ExchangeSlots run.toPlace es) :
     ({u.r with root := none} : PlaceAt).Is (c.T.perform u.c) c.b c.z u.q := by

@@ -3,6 +3,7 @@ module
 public import Whitefoot.DescribeProof.Expressions.EdgeTypes
 public import Whitefoot.DescribeProof.Expressions.FoundBefore
 public import Whitefoot.DescribeProof.HeldReferences.Continuation
+public import Whitefoot.DescribeProof.HeldReferences.NumberPaths
 public import Whitefoot.DescribeProof.RootsOnce
 
 /-!
@@ -79,17 +80,16 @@ theorem exchange_held_selection (know : FormalsApart.RunsKnown R src) (accepts :
     (ex : Execution (R.started src start received) env (m :: prior))
     (edge : OnEdge R src m prior s f acts st a held)
     (given : held v) (cv : CoversUnder (R.setting src) st a v)
-    {A : Place → (R.setting src).Ty → Prop} (al : Alive (R.setting src) st v a A)
+    {A : Place → (R.setting src).Ty → Prop} (al : AliveNumbers st v a A)
     {ref : String} (places : st.placesKnown ref = true)
     (holders : st.holdersOf ref ≠ []) (live : heldReferenceValid st a v ref = true)
     {h : Held} {tr ty : (R.setting src).Ty} (content : contentIn (evalAll (R.setting src) v st) (st.canon ref) = some h)
     (typed : st.tyOf (st.canon ref) = some tr) (refers : (R.setting src).referent tr = some ty) :
     SelectedSource (R.setting src) st v a.store ref h ty ∧ TargetKept (R.setting src) st v ref := by
   have wf := (edge.formed accepts know.reads know.laws).1
-  have tracked := tracked_ref know.laws wf cv al live holders
-  obtain ⟨target, only, settled⟩ := tracked_name
-    (Growing.canon_of_has wf (has_of_tyOf typed)) tracked content typed refers places
-  exact ⟨⟨target, only, settled.at_⟩, exchange_target_kept know accepts ex edge given cv ref⟩
+  have tracked := numbers_ref know.laws wf cv al live holders
+  exact ⟨selected_name know.laws (Growing.canon_of_has wf (has_of_tyOf typed)) tracked content typed refers places,
+    exchange_target_kept know accepts ex edge given cv ref⟩
 
 /-- The first write gives placesKnown even if the corresponding
 read uses a known root. Recover it before walking the second operand. -/
@@ -99,7 +99,7 @@ theorem exchange_first_source (know : FormalsApart.RunsKnown R src) (accepts : R
     (edge : OnEdge R src m prior s f (bs ++ i :: j :: c :: rest) st a held)
     {l : PlaceAt} {name ver : String} (write : l.writing name ver = some c)
     (given : held v) (cv : CoversUnder (R.setting src) st a v)
-    {A : Place → (R.setting src).Ty → Prop} (al : Alive (R.setting src) st v a A)
+    {A : Place → (R.setting src).Ty → Prop} (al : AliveNumbers st v a A)
     {ref : String} (through : l.through = some ref)
     (holders : st.holdersOf ref ≠ []) (live : heldReferenceValid st a v ref = true)
     {g : Held} {tr ty : (R.setting src).Ty} (content : contentIn (evalAll (R.setting src) v st) (st.canon ref) = some g)

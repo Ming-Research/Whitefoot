@@ -94,7 +94,7 @@ theorem ExchangePrefix.alias_value {w : Witness R} {env : Env} {start : EntrySta
     {received : start.Formed} {permits : HostPermits} {A : Place → (R.setting src).Ty → Prop}
     (c : ExchangePrefix u)
     (h : DescribePremises w permits src env start received)
-    (alive : Alive (R.setting src) c.T c.v u.endWalk A)
+    (alive : AliveNumbers c.T c.v u.endWalk A)
     {r ver : String} {loc : Place} (mem : (r,ver) ∈ c.T.holdersOf c.ref)
     (placed : u.endWalk.place r = some loc) :
     u.endWalk.store.get? loc = contentIn (evalAll (R.setting src) c.v c.T) (c.T.canon c.ref) := by
@@ -107,7 +107,7 @@ theorem ExchangePrefix.alias_value {w : Witness R} {env : Env} {start : EntrySta
   rw [← wd] at tail
   have known := placesKnown_before h.laws wf (acts := [u.c]) (by simp [State.actsFormed,form]) typed
     (placesKnown_act (path := u.r.path) (ref := c.ref) rfl (RootTypes.formed_cons tail).1)
-  obtain ⟨root,_,link,types⟩ := holder_link h.laws wf alive mem
+  obtain ⟨root,_,link,types⟩ := holder_link_of_plain h.laws wf alive.plain mem
   have own : c.T.formal? r = none := by
     cases eq : c.T.formal? r with
     | none => rfl
@@ -136,7 +136,7 @@ theorem ExchangePrefix.alias_value {w : Witness R} {env : Env} {start : EntrySta
 /-- Facts needed only about the prefix at hand. No clause mentions
 the execution of the remaining write. -/
 structure ExchangeSources (w : Witness R) (c : ExchangePrefix u) (A : Place → (R.setting src).Ty → Prop) : Prop where
-  live : Alive (R.setting src) c.T c.v u.endWalk A
+  live : AliveNumbers c.T c.v u.endWalk A
   selectors : c.T.holdersOf c.ref ≠ [] → ∀ g key, contentIn (evalAll (R.setting src) c.v c.T) (c.T.canon c.ref) = some g →
     key ∈ g.selectors → u.p.covers key = true →
     ∀ fn j body, w.nodeOf u.f.point = some (fn,j) → (R.bodies src)[fn]? = some body → EntryKey m.store body u.f.act key
@@ -146,7 +146,7 @@ structure ExchangeSources (w : Witness R) (c : ExchangePrefix u) (A : Place → 
     ∃ a ∈ c.T.holdersOf c.ref, (∀ j ∈ c.T.targetsOf c.T.nodes.length name, a.1 ≠ j.root) ∧
       ∃ loc, u.endWalk.place a.1 = some loc ∧ (R.setting src).refValid u.endWalk.history loc.root = true
   unbound : c.T.holdersOf c.ref = [] → ((u.endWalk.place c.ref).bind u.endWalk.store.get?).isNone = true
-  tracked : c.T.holdersOf c.ref = [] → Tracked (R.setting src) c.T c.v u.endWalk.store A (c.T.canon c.ref)
+  tracked : c.T.holdersOf c.ref = [] → TracksEither c.T c.v u.endWalk.store A (c.T.canon c.ref)
   slots : c.T.holdersOf c.ref = [] → ∀ run es ks,
     contentIn (evalAll (R.setting src) c.v c.T) (c.T.canon c.ref) = some (.range run es ks) →
     ExchangeSlots run.toPlace es
@@ -286,8 +286,12 @@ theorem ExchangePrefix.temporary (c : ExchangePrefix u)
   rw [← wd] at tail
   have known := placesKnown_before h.laws wf (acts := [u.c]) (by simp [State.actsFormed,form]) typed
     (placesKnown_act (path := u.r.path) (ref := c.ref) rfl (RootTypes.formed_cons tail).1)
-  obtain ⟨tg,only,settled⟩ := tracked_name (canon_of_has wf (has_of_tyOf typed))
-    (srcs.tracked empty) content typed refer known
+  have canon := canon_of_has wf (has_of_tyOf typed)
+  have unmarked := exchange_unmarked h.laws wf form c.via (RootTypes.formed_cons tail).1 typed one
+  obtain ⟨tg,only,settled⟩ := tracked_name canon ((srcs.tracked empty).ordinary (fun t' eq => by
+    rw [targetsOf_canon _ canon,one] at eq
+    cases eq
+    exact unmarked)) content typed refer known
   cases (List.cons.inj (one.symm.trans only)).1
   have none_ := srcs.unbound empty
   have temp : c.T.temporaryReference (c.T.canon c.ref) = true := by
@@ -330,7 +334,7 @@ theorem ExchangePrefix.temporary (c : ExchangePrefix u)
     exact kept
   by_cases own : c.T.formal? t.root = none
   · exact exchange_temporary_root h.laws wf c.write c.cv srcs.live c.put c.same u.safe empty resolves
-      valid known content typed refer one sel own slots
+      valid known content typed refer one sel own unmarked slots
   intro x mem
   obtain ⟨here,start',atStart,way,eq,leads⟩ := paths x mem
   have off : u.p.covers x.1 = true → u.p = x.1 := by

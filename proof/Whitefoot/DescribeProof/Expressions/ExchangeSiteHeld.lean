@@ -38,7 +38,7 @@ theorem exchange_site_held (covered : StepStaysCovered) (formed : AcceptedCodeFo
     {root old : String} {ty : (R.setting src).Ty} {base : Place} {path : Path}
     (write : Writes.Wrote T (T.perform u.c) u.endWalk z root old ty base u.p path (some (.owned u.y)))
     {ref : String} (via : u.r.through = some ref) (held : T.holdersOf ref ≠ [])
-    {A : Place → (R.setting src).Ty → Prop} (alive : Alive (R.setting src) T v u.endWalk A) :
+    {A : Place → (R.setting src).Ty → Prop} (alive : AliveNumbers T v u.endWalk A) :
     ({u.r with root := none} : PlaceAt).Is (T.perform u.c) b z u.q ∨
     (∃ g key, contentIn (evalAll (R.setting src) v T) (T.canon ref) = some g ∧
       key ∈ g.selectors ∧ u.p.covers key = true ∧

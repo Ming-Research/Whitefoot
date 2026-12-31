@@ -91,7 +91,7 @@ theorem exchange_read_at (covered : StepStaysCovered) (formed : AcceptedCodeForm
     (reading : q.reading name = some act)
     (row : InRow R src m prior s f acc (act :: rest) st a held)
     (given : held v) (cv : CoversUnder (R.setting src) st a v)
-    {A : Place → (R.setting src).Ty → Prop} (al : Alive (R.setting src) st v a A)
+    {A : Place → (R.setting src).Ty → Prop} (al : AliveNumbers st v a A)
     (types : HeldReferences.TypedAt st v a) {u : Owned} (atPlace : q.Is st a v p)
     (got : a.store.get? p = some (.owned u)) : FormsProof.ReadsAt st a v q p u := by
   refine FormsProof.reads_at pr.laws cv atPlace got ?_ ?_

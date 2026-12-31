@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.Expressions.ExchangeDestination
 public import Whitefoot.DescribeProof.Expressions.ExchangeSpots
+public import Whitefoot.DescribeProof.HeldReferences.NumberThrough
 
 /-! # Rebuild an unbound reference's paths from its ordinary root [OP-11] -/
 
@@ -21,7 +22,7 @@ at the common root gives each slot a path even if an intervening
 write replaced the version of a binding. -/
 theorem exchange_temporary_root (laws : StateLaws σ) (wf : S.WellFormed = true)
     (write : Writes.Wrote S T a w root old bt base p steps (some (.owned y)))
-    (cv : CoversUnder σ S a v) (alive : Alive σ S v a A)
+    (cv : CoversUnder σ S a v) (alive : AliveNumbers S v a A)
     (put : a.store.put p (some (.owned y)) = some b.store) (places : b.place = a.place)
     (safe : p.covers q = true → p = q)
     (empty : S.holdersOf ref = []) (resolves : TemporaryResolves σ S v a ref)
@@ -30,7 +31,7 @@ theorem exchange_temporary_root (laws : StateLaws σ) (wf : S.WellFormed = true)
     (typed : S.tyOf (S.canon ref) = some tr) (refer : σ.referent tr = some ty)
     (one : (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll σ v S)) = [tg])
     (sel : selectedPlace σ a.store (contentIndex (evalAll σ v S)) ty g (path.canonical S.canon) = some q)
-    (ordinary : S.formal? tg.root = none)
+    (ordinary : S.formal? tg.root = none) (length_ : tg.entriesLength = false)
     (slots : ∀ run es ks, g = .range run es ks → ExchangeSlots run.toPlace es) :
     ∀ x ∈ g.typedPlaces ty, (ownedAt b.store x.1).isSome = true ∧
       ∃ u ∈ rootSpots σ T w b tg.root, LedFrom σ b.store u.1 u.2 x.1 x.2 := by
@@ -57,7 +58,7 @@ theorem exchange_temporary_root (laws : StateLaws σ) (wf : S.WellFormed = true)
   obtain ⟨u,value⟩ := Option.isSome_iff_exists.1 (paths x mem).1
   obtain ⟨value',there⟩ := exchange_occupied (a := a) (b := b) put (ownedAt_get value) off
   refine ⟨by rw [there]; rfl,(start,rt),spot,?_⟩
-  rcases reference_spots laws wf cv alive (has_of_tyOf typed) valid resolves known one content typed refer x mem with
+  rcases number_reference_spots laws wf cv alive (has_of_tyOf typed) valid resolves known one content typed refer length_ x mem with
     way | ⟨_,d,formal,_⟩
   · have above : start.covers x.1 = true := covers_iff.2 ⟨roots _ (.inr inRun),by rw [whole]; simp⟩
     obtain ⟨suffix,eq,steps'⟩ := aligned_leads laws alive.aligned atRoot way above
@@ -71,7 +72,7 @@ theorem exchange_temporary_root (laws : StateLaws σ) (wf : S.WellFormed = true)
 run target and every path in the new store from the original interval. -/
 theorem exchange_temporary_run (laws : StateLaws σ) (wf : S.WellFormed = true)
     (write : Writes.Wrote S T a w root old bt base p steps (some (.owned y)))
-    (cv : CoversUnder σ S a v) (alive : Alive σ S v a A)
+    (cv : CoversUnder σ S a v) (alive : AliveNumbers S v a A)
     (put : a.store.put p (some (.owned y)) = some b.store) (places : b.place = a.place)
     (safe : p.covers q = true → p = q)
     (empty : S.holdersOf ref = []) (resolves : TemporaryResolves σ S v a ref)
@@ -88,7 +89,7 @@ theorem exchange_temporary_run (laws : StateLaws σ) (wf : S.WellFormed = true)
     {tp : σ.Ty} (led : HeldReferences.Reached σ a.store A p tp) :
     TemporaryResolves σ T w b ref := by
   have paths := exchange_temporary_root laws wf write cv alive put places safe empty resolves valid
-    known content typed refer one sel ordinary (by rintro _ _ _ eq; cases eq; exact slots)
+    known content typed refer one sel ordinary length_ (by rintro _ _ _ eq; cases eq; exact slots)
   obtain ⟨t,only,target,kept,_⟩ := resolves empty _ tr ty content typed refer
   cases (List.cons.inj (one.symm.trans only)).1
   have carry : Carried S T v w :=

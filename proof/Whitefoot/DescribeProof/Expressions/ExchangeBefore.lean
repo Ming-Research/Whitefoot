@@ -22,7 +22,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
 inside this activation must be backed by a key set before consumption. -/
 structure BeforeExchange (u : ExchangeSite R src m prior) (v : SValuation)
     (A : Place → (R.setting src).Ty → Prop) : Prop where
-  alive : Alive (R.setting src) (u.st.applyAll u.as) v u.b A
+  alive : AliveNumbers (u.st.applyAll u.as) v u.b A
   unbound : ∀ ref, u.l.through = some ref → (u.st.applyAll u.as).holdersOf ref = [] →
     ((u.b.place ref).bind u.b.store.get?).isNone = true
   selectors : ∀ r k pos g, (r,k) ∈ (u.st.applyAll u.as).roots → u.b.place r = some pos →

@@ -2,9 +2,11 @@ module
 
 public import Whitefoot.DescribeProof.Expressions.ExchangeDestination
 public import Whitefoot.DescribeProof.Expressions.ExchangeOther
+public import Whitefoot.DescribeProof.Expressions.ExchangeKept
 public import Whitefoot.DescribeProof.Expressions.ExchangeListing
 public import Whitefoot.DescribeProof.Expressions.LaterUses
 public import Whitefoot.DescribeProof.HeldReferences.Apart
+public import Whitefoot.DescribeProof.HeldReferences.NumberThrough
 
 /-! # A held second operand at the cut after the first write [OP-11] -/
 
@@ -19,10 +21,24 @@ variable {σ : StateSetting} {S : State σ} {v w : SValuation} {a b : ArrivalAt 
   {bt : σ.Ty} {steps : Path} {l r : PlaceAt} {right ver : String} {op : Act σ}
   {prior out : SValuation → Prop} {A : Place → σ.Ty → Prop}
 
+/-- The second act is formed only where the reference cannot be to
+the number of selected entries. Its targets are those before the
+first write. -/
+theorem exchange_unmarked (laws : StateLaws σ) (wf : S.WellFormed = true)
+    (form : op.formedIn S = true) (via : r.through = some ref) {last leftName : String}
+    (formed : (Act.through ref r.path (.value leftName) last : Act σ).formedIn (S.perform op) = true)
+    {tr : σ.Ty} (typed : S.tyOf (S.canon ref) = some tr) {t : RefTarget}
+    (one : (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll σ v S)) = [t]) :
+    t.entriesLength = false := by
+  have made : r.writing leftName last = some (.through ref r.path (.value leftName) last : Act σ) := by
+    simp only [PlaceAt.writing,via]
+  exact writable_ordinary (exchange_writable laws wf made (before := [op]) (by simp [State.actsFormed,form])
+    formed via typed one)
+
 /-- The write path follows from the first act alone. Neither case uses
 the second act's execution. -/
 theorem exchange_first_reached (laws : StateLaws σ) (wf : S.WellFormed = true)
-    (alive : Alive σ S v a A) (made : l.writing right ver = some op)
+    (alive : AliveNumbers S v a A) (made : l.writing right ver = some op)
     (formed : op.formedIn S = true) (taken : ActsTaken σ S [op] a b prior out)
     (given : prior v) (cv : CoversUnder σ S a v) (dest : l.Is S a v p) :
     ∃ tp, HeldReferences.Reached σ a.store A p tp := by
@@ -39,8 +55,8 @@ theorem exchange_first_reached (laws : StateLaws σ) (wf : S.WellFormed = true)
     rw [throughPlace_supply fresh,place] at found
     cases found
     obtain ⟨_,_,_,_,typed,_⟩ := HeldReferences.through_parts place
-    exact HeldReferences.through_led laws wf cv alive (has_of_tyOf typed) valid resolves
-      (placesKnown_act (path := l.path) rfl formed) only place attr
+    exact number_through_led laws wf cv alive (has_of_tyOf typed) valid resolves
+      (placesKnown_act (path := l.path) rfl formed) only place (through_ordinary formed only) attr
   · obtain ⟨name,at_,rfl⟩ := Option.map_eq_some_iff.1 made
     obtain ⟨z,_,valid,found,_,_,_,attr,_,_,_,alike,_⟩ := step
     rw [placeUnder_supply fresh,(dest.1 name at_).1] at found
@@ -51,7 +67,7 @@ theorem exchange_first_reached (laws : StateLaws σ) (wf : S.WellFormed = true)
 /-- The candidate selected for the first write cannot be the binding
 of the second reference. This also covers a temporary first operand. -/
 theorem exchange_chosen_misses (laws : StateLaws σ) (wf : S.WellFormed = true)
-    (alive : Alive σ S v a A) (cv : CoversUnder σ S a v)
+    (alive : AliveNumbers S v a A) (cv : CoversUnder σ S a v)
     (dest : l.Is S a v p) (first : a.store.get? p = some (.owned x))
     (via : l.through = some ref) (known : S.placesKnown ref = true)
     {tg : RefTarget} (mem : tg ∈ S.targetsOf S.nodes.length ref)
@@ -67,10 +83,10 @@ theorem exchange_chosen_misses (laws : StateLaws σ) (wf : S.WellFormed = true)
     · obtain ⟨_,one,at_,_⟩ := resolves empty val tr ty content typed refer
       cases (List.cons.inj (only.symm.trans one)).1
       exact at_
-    · have tracked := tracked_ref laws wf cv alive (referenceValid_held valid empty) empty
-      obtain ⟨_,one,settled⟩ := tracked_name (canon_of_has wf (has_of_tyOf typed)) tracked content typed refer known
+    · have tracked := numbers_ref laws wf cv alive (referenceValid_held valid empty) empty
+      obtain ⟨_,one,at_⟩ := selected_name laws (canon_of_has wf (has_of_tyOf typed)) tracked content typed refer known
       cases (List.cons.inj (only.symm.trans one)).1
-      exact settled.at_
+      exact at_
   obtain ⟨_,_,there,_,roots⟩ := HeldReferences.target_root cv hit
   cases Option.some.inj (loc.symm.trans there)
   obtain ⟨e,shape,above⟩ := selected_below sel
@@ -97,7 +113,7 @@ theorem exchange_held_at {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowPar
     {u z : Held} (readP : d.store.get? p = some u) (readQ : d.store.get? q = some z)
     (kept : KeepsComplete d.store a.store)
     (laws : StateLaws σ) (wf : S.WellFormed = true) (once : RootsMade.OneEach S)
-    (alive : Alive σ S v a A) (made : l.writing right ver = some op)
+    (alive : AliveNumbers S v a A) (made : l.writing right ver = some op)
     {last leftName : String}
     (formed : S.actsFormed [op,.through ref r.path (.value leftName) last] = true)
     (taken : ActsTaken σ S [op] a b prior out) (given : prior v) (cv : CoversUnder σ S a v)
@@ -139,7 +155,7 @@ theorem exchange_held_at {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowPar
     have known := placesKnown_before laws wf (acts := [op]) (by simp [State.actsFormed,form]) typed
       (placesKnown_act (path := r.path) (ref := ref) rfl (RootTypes.formed_cons tail).1)
     have canon := canon_of_has wf (has_of_tyOf typed)
-    obtain ⟨listed,_,link,types⟩ := holder_link laws wf alive mem
+    obtain ⟨listed,_,link,types⟩ := holder_link_of_plain laws wf alive.plain mem
     have own : S.formal? holder = none := by
       cases eq : S.formal? holder with
       | none => rfl
@@ -161,8 +177,12 @@ theorem exchange_held_at {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowPar
       obtain ⟨pos,got,test⟩ := exchange_history_at made taken given cv dest saved first
         (holder_kind oldMem).1 placed still found sel slots safe
       have held := PassedLive.holder_valid later pos (test.2 keys) got value
-      obtain ⟨_,only,settled⟩ := tracked_name canon (tracked_ref laws wf cv alive live holders)
-        content typed refer known
+      have unmarked := exchange_unmarked laws wf form via (RootTypes.formed_cons tail).1 typed one
+      have tracked := (numbers_ref laws wf cv alive live holders).ordinary (fun t eq => by
+        rw [targetsOf_canon _ canon,one] at eq
+        cases eq
+        exact unmarked)
+      obtain ⟨_,only,settled⟩ := tracked_name canon tracked content typed refer known
       cases (List.cons.inj (one.symm.trans only)).1
       obtain ⟨tp,led⟩ := exchange_first_reached laws wf alive made form taken given cv dest
       have put := (exchange_first_history made taken given cv dest saved).1
