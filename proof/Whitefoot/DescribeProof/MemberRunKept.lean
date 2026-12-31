@@ -31,7 +31,9 @@ that installs the members, the roots read hold what they held, and their
 activations are there as they were (`launchReading`). These are the first two
 fields of `Reader.NamesKept`. The premises speak of the source, of the actual
 execution before the step, and of the description of the machine the step
-leaves.
+leaves. One more, `StepStaysCovered`, is what says that the state covers the
+store: both results are conditional on it. `holds_reference` uses of it only
+that a binding's value has the type of its version in the state.
 -/
 
 @[expose] public section
