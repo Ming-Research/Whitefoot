@@ -1197,6 +1197,99 @@ private def check (q : Place) (hi : Nat) : Option (Bool × List Place) := do
 
 end IntervalWrite
 
+namespace FilledInterval
+
+-- fill and write_interval of range2-pos-call-interval-keeps-outside-element.wf,
+-- both bodies unchanged. The second is named main, where a run starts.
+private def ty := sized "Slots" 4
+private def window (n : Nat) : Owned :=
+  OwnFixture.storage 1 4 0 [some (OwnFixture.u n), none, none, none]
+
+private def program : SuppliedCallStates.Prog :=
+  { what := "fill the interval a caller chooses"
+    text := FirstCaseCorners.textOf [
+      "fn fill(part: &[u64]) -> result: unit writes(part) {",
+      "  for (k in 0_u64..part^.len) {",
+      "    set part^[k] = 9_u64;",
+      "  }",
+      "  return unit;", "}", "",
+      "fn main(rows: &Slots<u64, 4>, lo: u64, hi: u64) -> result: unit writes(rows[lo..hi]) contract {",
+      "  requires lo <= hi;",
+      "  requires hi <= rows^.len;",
+      "} {",
+      "  doc \"EFF-5 substitutes both by-value endpoints into the effect-row interval.\";",
+      "  fill(part: &rows^[lo..hi]);",
+      "  return unit;", "}"]
+    tys := [("rows", .ref (.one ty)), ("lo", .owned .u64), ("hi", .owned .u64)]
+    through := [("fill", ["part"])]
+    parts := [("main", [("rows", { path := [], selection := .interval "lo" "hi" })])]
+    -- The rows read one length, that of the run part names.
+    typed := fun prm => { prm with
+      measure := fun _ s => if s.tokens.any (·.text == "len") then some .elements else none } }
+
+private def body : Body Ty :=
+  { params := [("rows", ty, .ref), ("lo", .u64, .own), ("hi", .u64, .own)]
+    results := [.unit], row := [⟨.writes, ⟨"rows", []⟩⟩] }
+
+private def target (frozen : Bool) : Place := if frozen then frozenValue else lent "x"
+
+/-- One element, behind a frozen handle the caller keeps or in a binding of
+the caller. The interval is 0..1 where `selects`, and 0..0 otherwise. -/
+private def input (frozen selects : Bool) : EntryStart :=
+  { args := [("rows", .ref (target frozen)), ("lo", .owned (OwnFixture.u 0)),
+      ("hi", .owned (OwnFixture.u (if selects then 1 else 0))), (entryName "rows", .ref (target frozen))]
+    caller := if frozen then [("k", .handle ([], 0))] else [("x", window 7)]
+    objects := if frozen then [⟨.frozen, 1, window 7, releaseWalk actual ty⟩] else [] }
+
+-- Both intervals have the same static cover, so the unfrozen field refuses
+-- the frozen window even where the interval is empty.
+example (selects : Bool) (rt : Root → Option Ty) :
+    ¬ EntryArguments actual { roots := (input true selects).roots } rt body (input true selects).act
+      (input true selects).args := by
+  intro args
+  exact args.unfrozen frozenValue (by cases selects <;> decide +kernel) ([], 0) rfl
+
+/-- What the entry allows and the places its row writes. An allowed entry
+runs to its end, where only a selected element has changed. -/
+private def check (frozen selects : Bool) : Except String (Bool × List Place) := do
+  let need : Bool → String → Except String Unit := fun ok what => unless ok do throw what
+  let q := target frozen
+  let start := input frozen selects
+  let ct := fun _ : String => if frozen then Ty.prelude "Frozen" [ty] else ty
+  need (startCheck actual body start ct (fun _ => ty)) "the start is not typed"
+  let some l := program.linked | throw "the program does not link"
+  let ms := traceFrom l.code program.env start
+  let some m := ms.head?.map machineOf | throw "no first machine"
+  let some f := (m.strand? []).bind (·.frames.head?) | throw "no entry frame"
+  let a := arrivalRead program.setting ValidityDigest.ofTrace referentBinding none [] f m
+  let some (params, contract, _) := program.written l.src "main" | throw "no declaration"
+  let sig : EntrySig program.setting := { fn := "main", params, contract, ctx := {} }
+  let frame := entryFrame program.setting sig a
+  need sig.formed "the signature is not formed"
+  need (SafetyControls.meetsChecked { sig with contract := { contract with requires := [] } } start.args a)
+    "the arguments do not meet the parameters"
+  need (contract.requires.map (decideStated program.setting.toRelSetting frame) == [true, true])
+    "a requirement does not hold"
+  need (writeEntryPlaces m.store body f.act == [q]) "another static cover"
+  let some ps := comparisonParts program.setting sig a.entry frame.roots | throw "no compared parts"
+  need (ps.any fun p => p.support && !p.writes && p.place == q) "the window is no support"
+  let allowed := SafetyControls.writesChecked sig a
+  if allowed then
+    let some last := ms.getLast? | throw "no last machine"
+    need (last.ended == some [.owned .unit]) s!"no end after {ms.length} machines"
+    need (last.store.get? q == some (.owned (window (if selects then 9 else 7)))) "another window at the end"
+  return (allowed, (ps.filter (·.writes)).map (·.place))
+
+#eval show IO Unit from do
+  for (frozen, selects) in [(true, false), (true, true), (false, false), (false, true)] do
+    let want := (!(frozen && selects), if selects then [(target frozen).below [Layout.slots, 0]] else [])
+    match check frozen selects with
+    | .error why => throw (IO.userError s!"frozen {frozen}, selects {selects}: {why}")
+    | .ok got => unless got == want do
+        throw (IO.userError s!"frozen {frozen}, selects {selects}: allowed {got.1}, {got.2.length} places written")
+
+end FilledInterval
+
 namespace PayloadWrite
 
 -- The access projection of change_content in
