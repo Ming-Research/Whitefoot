@@ -28,11 +28,11 @@ inductive OperandCheck where
 element goes on as the reference to its place. -/
 def OperandCheck.row {Q : Type} : OperandCheck → List Held → (Held → Row Q) → Row Q
   | .run form, hs, k => form.row hs k
-  | .element run, [i], k =>
+  | .element held, [i], k =>
     match i with
     | .owned (.int 64 false n) =>
-      match derefStep run (.index n.toNat) with
-      | some (.inl q) => k (.ref q run.selectors)
+      match derefStep held (.index n.toNat) with
+      | some (.inl q) => k (.ref q held.selectors)
       | _ => .outside "a subscript past the elements of a range reference"
     | _ => .outside "a subscript offset that is no u64"
   | .element _, _, _ => .outside "a subscript offset that is no u64"
@@ -172,8 +172,9 @@ theorem descriptor {fuel : Nat} (atom : AtomAt prm src act scope fuel) {p : Tree
     | none =>
       simp [descriptorBorrow?, h] at found
   obtain ⟨node, last⟩ := last
-  rw [RangeForm.descriptor_row, RangeForm.descriptor_row]
-  exact checked atom (.run (.descriptor d q)) (node := node) (k := k) (l := l) ⟨p, found, last, rfl⟩ hk
+  have whole := checked atom (.run (.descriptor d q)) (node := node) (k := k) (l := l) ⟨p, found, last, rfl⟩ hk
+  revert whole
+  cases d.index <;> exact id
 
 /-- What follows an element, given the reference to its place. -/
 private def fromElement {Q : Type} (k : KeyedPlace → Row Q) : Held → Row Q
@@ -301,7 +302,7 @@ theorem operands (prm : RowParams) (src : Source) (act : ActId) (scope : List (S
         (withElement prm src act scope fuel h ss l)) := by
   induction fuel with
   | zero =>
-    refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩ <;> intros <;>
+    refine ⟨fun D n k l _ => ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> intros <;>
       simp only [withAtom, withPlace, withSteps, withRunOf, withRangeStep, withElement] <;>
       exact .outside (by decide +kernel)
   | succ fuel ih =>
