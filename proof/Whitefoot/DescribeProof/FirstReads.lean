@@ -180,6 +180,13 @@ private theorem deref_at {h : Held} {sel : DerefSel} {q : Place} (e : derefStep 
 
 private theorem begins_outside (why : String) : Begins (P := P) N (.outside why) := True.intro
 
+private theorem begins_descriptor {d : DescriptorBorrow} {q : KeyedPlace} {i : Held} {k : Held → Row P}
+    (hp : At N q.borrowed) : Begins N (withDescriptor d q i k) := by
+  unfold withDescriptor
+  split
+  · exact begins_outside _
+  · exact show N q.place.root from at_ref hp
+
 private theorem begins_base {held : Bool} {p : KeyedPlace} {k : Held → Row P} (hp : At N p.borrowed)
     (hk : ∀ h : Held, At N h → Begins N (k h)) : Begins N (withRunBase held p k) := by
   cases held with
@@ -263,11 +270,16 @@ private theorem begins_operands (prm : RowParams) (src : Source) (act : ActId) {
           | some ends => exact place _ _ fun q _ => place _ _ fun s hs => show N s.place.root from at_ref hs
           | none =>
             dsimp only
-            repeat' first
-              | exact begins_outside _
-              | exact place _ _ fun q hq => hk _ hq
-              | exact place _ _ fun q hq => at_ref hq
-              | split
+            split
+            · split
+              · exact place _ _ fun q hq => at_ref hq
+              · exact begins_outside _
+            · split
+              · refine place _ _ fun q hq => ?_
+                split
+                · exact atom _ _ fun _ _ => begins_descriptor hq
+                · exact begins_descriptor hq
+              · exact place _ _ fun q hq => hk _ hq
         | some r => exact runOf _ _ hk
       · repeat' first
           | exact begins_outside _
