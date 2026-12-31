@@ -202,7 +202,7 @@ theorem target_misses (I : Inside d pre post (.update p f args ws)) (take : targ
     apply outside
     rcases part with member | ⟨base, eq, rfl⟩
     · obtain ⟨sel, eq, frozen⟩ := RowBinding.frozen_start inside
-      have sibs := RowBinding.stored_sibs (ks := held.selectors) (RowBinding.boundary_ranges I.S.row.finalBoundary)
+      have sibs := RowBinding.stored_sibs (ks := held.selectors) (RowBinding.boundary_ranges (d := I.S.row.toInput) I.S.row.finalBoundary)
         (by rw [← eq]; exact here)
       rw [eq] at targets
       refine (ov_place_frozen sibs ?_).trans frozen

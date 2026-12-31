@@ -293,7 +293,7 @@ theorem keys_apart (ctl : d.ctl = .tail entry bindings rel) (bind : EntryBinding
     exact d.toRowContext.entry_unfrozen he cat hw
   rw [copy] at hp
   obtain ⟨l, hl, y, hy, left⟩ := row.operand call good (d.sharedAt shared.1 cut)
-    (RowBinding.boundary_ranges cut) (formed_before ctl events exits bind call cut r i a v row) hp nf
+    (RowBinding.boundary_ranges (d := d.toRowContext.toInput) cut) (formed_before ctl events exits bind call cut r i a v row) hp nf
   have written := row.substituted hr
   rw [writes] at written
   have within : l.extend (r.path.steps.map RowStep.toStepR) ∈ resolve (d.captures pre).input (r.path.subst a) := by

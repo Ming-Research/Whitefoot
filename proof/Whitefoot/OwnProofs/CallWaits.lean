@@ -1102,7 +1102,7 @@ theorem RowDone.copyType {p : RPlace Ty} {actuals : List (Arg Ty)}
     (split_last last) cut pending selected matched
   have nf := d.pendingUnfrozen (by rw [pending]; exact List.mem_singleton_self dest)
   obtain ⟨zout, formed⟩ := RowBinding.boundary_fresh (d := d.toRowContext.toInput) cut
-    (fun _ => d.typesAfter_of) (RowBinding.held_sel shared (RowBinding.boundary_ranges cut) (FirstEvent.access access).1)
+    (fun _ => d.typesAfter_of) (RowBinding.held_sel shared (RowBinding.boundary_ranges (d := d.toRowContext.toInput) cut) (FirstEvent.access access).1)
     (fun n _ => ((d.comparisonAt cut).2 n).symm) formed inside nf
   have noParts : ∀ t w, StepR.part t w ∉ p.steps := by
     intro t w mem
@@ -1195,7 +1195,7 @@ theorem RowDone.copyType {p : RPlace Ty} {actuals : List (Arg Ty)}
       · simpa [RowEdit.fresh, resolvePlaceWith, formationStore, isRef, captured] using formed
     -- the target is of no frozen value, so its holder is at none
     have start := (RowEdit.freshFold_closed (rt := d.R.rootTy d.st.frames before) (fun _ _ => rfl) xs
-      (RowComparison.stored_sibs (RowBinding.boundary_ranges cut) beforeHeld) zout walk).1
+      (RowComparison.stored_sibs (RowBinding.boundary_ranges (d := d.toRowContext.toInput) cut) beforeHeld) zout walk).1
     -- the row covers the target for a write, so its holder is at no descriptor word
     have plainRef : g.targets.any (Loc.mayWord d.b) = false := by
       obtain ⟨_, _, _, _, _, cover, _⟩ := d.reached.1
@@ -2483,7 +2483,7 @@ theorem CheckedCall.argumentPlaced {G : TargetMap}
   obtain ⟨sel, formed, _⟩ := origin.replay (d := d) cut eval law source arg
   obtain ⟨nd, valid⟩ := origin.ready good
   have edits := h.argumentEdits (d := d) last callee cut good shared facts (List.mem_of_getElem? actual)
-    (RowComparison.operand (c := d.context) good shared (RowBinding.boundary_ranges cut) nd valid (formed.trans sel))
+    (RowComparison.operand (c := d.context) good shared (RowBinding.boundary_ranges (d := d.toRowContext.toInput) cut) nd valid (formed.trans sel))
   obtain ⟨start, _⟩ := CallAccess.bounds (r := d.toRowRun) (split_last last) callee i
   have noBegin := callBeginsNothing (d := d) last callee
   have types := spanTypes (d := d) noBegin eval.last
@@ -2643,7 +2643,7 @@ theorem frozen_reference {pre : List (Ev Ty)} {st : AState Ty} {p : RPlace Ty} {
       have hx : w.held.sel? = some x := by simpa [chosen.root] using stored
       have targets : w.targets = x.places :=
         Option.some.inj (chosen.places.symm.trans (RowFormedStep.held_parts hx).1)
-      have sibs := RowComparison.stored_sibs (RowBinding.boundary_ranges cut) stored
+      have sibs := RowComparison.stored_sibs (RowBinding.boundary_ranges (d := d.toRowContext.toInput) cut) stored
       have into : w.held.intoFrozen = true := by
         have side : w.held.intoFrozen = x.inFrozen := by
           generalize w.held = saved at hx
@@ -2736,7 +2736,7 @@ theorem CheckedCall.valuesAtCall {G : TargetMap} {fresh : ActId}
       have bound := path.boundAt (d.running.1.1.inv).bound
       exact h.reference facts.cells roots
         (RowDone.constantsBefore (d := d) cut (List.mem_of_getElem? d.body)) actual actual typed arg found.walk
-        (LengthsPlaced.of_held (d := d) bound found.agree found.lengths) (RowBinding.boundary_ranges cut)
+        (LengthsPlaced.of_held (d := d) bound found.agree found.lengths) (RowBinding.boundary_ranges (d := d.toRowContext.toInput) cut)
         fun y hy => by
           rw [← Option.some.inj (hx.symm.trans hy)]
           exact side
@@ -2748,7 +2748,7 @@ theorem CheckedCall.valuesAtCall {G : TargetMap} {fresh : ActId}
     (j := (RowEvent.accesses d.events).length) hx
     ⟨first, finish.storeBefore, Nat.le_trans start (Nat.le_trans (Nat.le_add_right _ _) limit), Nat.le_refl _⟩
     (h.argumentEdits (d := d) last callee cut good shared facts (List.mem_of_getElem? actual)
-      (RowComparison.operand (c := d.context) good shared (RowBinding.boundary_ranges cut) nd valid (found.formed.trans hx)))
+      (RowComparison.operand (c := d.context) good shared (RowBinding.boundary_ranges (d := d.toRowContext.toInput) cut) nd valid (found.formed.trans hx)))
 
 theorem CheckedCall.rowBefore
     (h : CheckedCall d.context (d.R.val d.m d.f) d.m.store d.store d.f.act
@@ -3061,7 +3061,7 @@ theorem RowDone.calledApart (d : RowDone C P Ty) {e : Ev Ty} {fa i : Nat} {cb : 
   obtain ⟨G, u, prior, _, cut, good, shared, facts, roots⟩ :=
     d.sharedBeforeLast last
   have atBoundary := call.rowBefore (d := d) last callee body cut r i p v row
-  obtain ⟨l, hl, y, hy, left⟩ := row.operand call good shared (RowBinding.boundary_ranges cut) atBoundary hq nf
+  obtain ⟨l, hl, y, hy, left⟩ := row.operand call good shared (RowBinding.boundary_ranges (d := d.toRowContext.toInput) cut) atBoundary hq nf
   obtain ⟨z, now, located⟩ := RowComparison.holder good shared before valid
   cases sel : held.sel? with
   | none =>
@@ -3086,7 +3086,7 @@ theorem RowDone.calledApart (d : RowDone C P Ty) {e : Ev Ty} {fa i : Nat} {cb : 
       have apart := RowComparison.noProper_at facts (d.grounded · ·) roots left right (tests l hl t ht)
       exact ⟨fun z hz => ov_unfrozen nf (apart.1 q hy z hz), fun z hz => ov_unfrozen nf (apart.2 q hy z hz)⟩
     | true =>
-      have sibs := RowComparison.stored_sibs (RowBinding.boundary_ranges cut) now
+      have sibs := RowComparison.stored_sibs (RowBinding.boundary_ranges (d := d.toRowContext.toInput) cut) now
       have miss : ∀ y : Place, y.root.isFrozen = true → q.covers y = false := fun y frozen =>
         Bool.eq_false_iff.mpr fun cover => by
           rw [(ov_covers_iff.mp cover).1, nf] at frozen
@@ -3345,7 +3345,7 @@ theorem RowDone.calleeKeysApart (d : RowDone C P Ty) {entry resume : P} {binding
   intro r hr writes p hp
   obtain ⟨i, a, v, row, copy, _⟩ := call.rowActual (e := r) bind (rowParameter rows (List.mem_of_getElem? body) hr)
   rw [copy] at hp
-  obtain ⟨l, hl, y, hy, left⟩ := row.operand call good targets (RowBinding.boundary_ranges cut)
+  obtain ⟨l, hl, y, hy, left⟩ := row.operand call good targets (RowBinding.boundary_ranges (d := d.toRowContext.toInput) cut)
     (call.rowBefore (d := d) last callee body cut r i a v row) hp
     (RowDone.calleeWriteUnfrozen (d := d) last callee body hr writes row hp)
   have written := row.substituted hr

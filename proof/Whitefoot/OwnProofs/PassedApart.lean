@@ -172,7 +172,7 @@ theorem passed_apart (d : RowDone C P Ty) {entry resume : P} {bindings : List (S
   obtain ⟨_, _, ⟨_, _, formed, _⟩⟩ := call.argumentBefore (d := d) last callee body cut actual param typed arg
   obtain ⟨nd, valid⟩ := (call.origin actual typed arg).ready good
   obtain ⟨z, hz, _⟩ := arg.walk.concrete
-  have wf := RowBinding.boundary_ranges cut
+  have wf := RowBinding.boundary_ranges (d := d.toRowContext.toInput) cut
   obtain ⟨sibs, located⟩ := RowComparison.operand (c := d.context) good shared wf nd valid (formed.trans hz)
   have sel : ts = z.places ∧ v.base = z.base? := by
     have parts := RowFormedStep.held_parts hz
@@ -249,7 +249,7 @@ theorem argument_target_apart (d : RowDone C P Ty) {p : RPlace Ty} {g : Nat} {ac
   obtain ⟨nd, valid⟩ := (call.origin actual typed arg).ready good
   obtain ⟨z, hz, _⟩ := arg.walk.concrete
   have plain : dest.root.isFrozen = false := d.pendingUnfrozen (by rw [alone]; simp)
-  obtain ⟨sibs, located⟩ := RowComparison.operand (c := d.context) good shared (RowBinding.boundary_ranges cut)
+  obtain ⟨sibs, located⟩ := RowComparison.operand (c := d.context) good shared (RowBinding.boundary_ranges (d := d.toRowContext.toInput) cut)
     nd valid (formed.trans hz)
   have sel : ts = z.places ∧ v.base = z.base? := by
     have parts := RowFormedStep.held_parts hz

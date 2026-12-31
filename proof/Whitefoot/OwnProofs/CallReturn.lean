@@ -316,7 +316,7 @@ theorem RowDone.updateApart (d : RowDone C P Ty) {p : RPlace Ty} {fa : Nat}
   obtain ⟨l, hl, target, includes, left⟩ := CallAccess.selectedTarget (d := d.toRowContext) (old := old)
     (split_last last) cut good shared ready pending
     (d.pendingUnfrozen (by rw [pending]; exact List.mem_singleton_self _)) selected matched
-  have wf := RowBinding.boundary_ranges cut
+  have wf := RowBinding.boundary_ranges (d := d.toRowContext.toInput) cut
   have plain := d.pendingUnfrozen (by rw [pending]; exact List.mem_singleton_self dest)
   cases side : w.root.isFrozen with
   | true =>

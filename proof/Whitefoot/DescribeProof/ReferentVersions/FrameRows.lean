@@ -3,6 +3,7 @@ module
 public import Whitefoot.DescribeProof.Others
 public import Whitefoot.DescribeProof.OwnWriteApart
 public import Whitefoot.DescribeProof.ReferentVersions.SourceRows
+public import Whitefoot.OwnProofs.StackCalls
 
 /-!
 # The ownership row of a running frame (#2199)
@@ -43,7 +44,14 @@ theorem frame_rows (h : DescribePremises w permits src env start received)
   have atBody : (R.bodies src)[i]? = some body' := code
   obtain rfl := Option.some.inj (node.code.symm.trans atBody)
   refine ⟨⟨_, inBody⟩, ?_, ?_⟩
-  · exact .of_frame (SharesKept.agrees_top (h.runsAt free reach).owned.2.agree running frames point code state).1
+  · have reached := (h.runsAt free reach).owned.1
+    have agree := (h.runsAt free reach).owned.2.agree
+    have below := reached.stack running.2.1 running.2.2.1
+    rw [frames] at below
+    have all := agree.2 running.2.1 s st running.2.2.1
+    rw [running.2.2.2.1, frames] at all
+    exact .of_frame (SharesKept.agrees_top agree running frames point code state).1
+      (writesNotFrozen rest st.awaited f _ all.2 below _ _ _ point code)
   · obtain ⟨atFn, _, rfl, rfl⟩ := ViewsProof.viewAt_some node.view
     have here := ViewsProof.functionsAll_at (ViewsProof.clauses h.ownership.views.agree.program).rows node.code atFn
     exact List.all_eq_true.mp here j (List.mem_range.mpr (List.getElem?_eq_some_iff.mp inBody).1)

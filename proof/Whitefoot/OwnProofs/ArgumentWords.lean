@@ -175,7 +175,7 @@ theorem RowDone.argument_strict (d : RowDone C P Ty) {pre post : List (Ev Ty)} {
   have plain := d.argument_plain split passes actual param written
   have nd := RowOperands.fresh_noDeref fresh
   have marked := RowBinding.source_marked (c := d.context) (val := d.R.val d.m d.f) (act := d.f.act)
-    shared (RowBinding.boundary_ranges cut) ?_ valid nd root ?_ ?_ fresh
+    shared (RowBinding.boundary_ranges (d := d.toRowContext.toInput) cut) ?_ valid nd root ?_ ?_ fresh
     ((RowEdit.wordPos_root (d.typesIn_of nf)).trans word) ?_ here
   · have marked : (resolve (d.captures pre).input p).any (Loc.mayWord d.b) = true := marked
     rw [plain] at marked
@@ -190,8 +190,8 @@ theorem RowDone.argument_strict (d : RowDone C P Ty) {pre post : List (Ev Ty)} {
       unfold resolveFormation at formed
       rw [RowOperands.resolve_split] at formed
       simp only [RowOperands.startSel, hh, List.lookup, start] at formed
-      have there := RowComparison.formation_frozen (RowBinding.boundary_ranges cut) nd
-        (RowComparison.stored_sibs (RowBinding.boundary_ranges cut) start) inside formed
+      have there := RowComparison.formation_frozen (RowBinding.boundary_ranges (d := d.toRowContext.toInput) cut) nd
+        (RowComparison.stored_sibs (RowBinding.boundary_ranges (d := d.toRowContext.toInput) cut) start) inside formed
       rw [show (Sel.one q).inFrozen = false from nf] at there
       cases there
   · intro name _

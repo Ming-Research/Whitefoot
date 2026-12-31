@@ -141,7 +141,7 @@ theorem argument_keyed
       (SelectorIdentities.headName_place (RowKeyEdits.node_named d.toRowRun e mem) place)
     obtain ⟨l, hl, k, hk, reads, _⟩ := FrozenBindings.crossed_location (c := d.context) (entry := s) (refs := [])
       (rt := d.R.rootTy d.st.frames s) good (d.sharedAtBoundary RowShares.rowBoundaryWitnesses shared.1 cut)
-      (RowBinding.boundary_ranges cut) agree ready nd (fun _ _ => rfl) (fun _ _ _ _ _ => .inl rfl) fresh
+      (RowBinding.boundary_ranges (d := d.toRowContext.toInput) cut) agree ready nd (fun _ _ => rfl) (fun _ _ _ _ _ => .inl rfl) fresh
       (good.resolve_placed (c := d.context) (by simpa using nd) trivial (ready.placed parts))
       (fun l hl b id ss cr eq => by
         have at' := plain l hl
