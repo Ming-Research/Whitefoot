@@ -136,7 +136,7 @@ private def extraAt (L : Lowered) (m : Machine Pt) : Bool :=
     | (_, .range _ es _) => decide (es.length < 2 ^ 64)
     | _ => true
   counted && (m.ended.isSome || m.strands.all fun st =>
-    guardStateFit cells L.prog { node := some } m st && deliveredStateFit cells L.prog some m st &&
+    guardStateFit cells L.prog { node := some } m st && deliveredStateFit cells L.prog { node := some } m st &&
     match st.pending, st.mode, st.frames with
     | [], .run, f :: _ =>
       let row := Code.rowAt L f.point f.act
@@ -201,7 +201,7 @@ theorem Walked.premises {L : Lowered} (h : Walked L) (plain : L.patch = [])
     (reach : Reaches L env (Machine.start L) m) :
     RunPremises L env cells L.pr L.prog { node := fun p => some p } (fun _ _ => Sym.own) m :=
   runPremises_of_walk (h.realizes plain quiet) (insOf_eq L h.agree) h.walked (realizedTest_parts L)
-    (realizedTest_live L) typedEnd_ok typedEnd_raceFree quiet h.consts (realizedTest_words L) env m reach
+    (realizedTest_live L) typedEnd_ok typedEnd_raceFree quiet h.consts (realizedTest_frozen L) (realizedTest_words L) env m reach
 
 theorem claimsTwice_walked : Walked claimsTwice where
   params := by decide +kernel

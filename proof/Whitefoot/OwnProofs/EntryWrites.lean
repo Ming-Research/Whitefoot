@@ -158,7 +158,7 @@ theorem target_entry (S : CutRow.Standing d pre) {l z : Place} (hole : l ∈ row
   obtain ⟨typed, rfl⟩ := typed
   -- the value of a caller it is a part of
   obtain ⟨m0, keyed, num⟩ := back ⟨m, parent, rfl⟩
-  have some_ : (RowKept.startTy S.row (⟨r, q ++ [i]⟩ : Place).root).isSome = true := by
+  have some_ : (RowKept.startTy S.row.toInput (⟨r, q ++ [i]⟩ : Place).root).isSome = true := by
     rw [← rooted]
     exact RowEdit.address_some rfl address
   obtain ⟨T, top, walk⟩ := RowKept.typed_walk typed fixed some_

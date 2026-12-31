@@ -1224,7 +1224,7 @@ private def memberPage : Option (List (Bool × Bool)) := do
   let x := w.below [Layout.slots, 4]
   let y := w.below [Layout.slots, 5]
   let p := via "s" [.index "Range<u64>" 0]
-  let sa : SAccess T := ⟨.read, [.cover (B "w") (2, "cur") [] false], false, some p, none⟩
+  let sa : SAccess T := ⟨.read, [.cover (B "w") (2, "cur") [] {}], false, some p, none⟩
   let check := fun (q : Place) (prior : List RowEvent) =>
     let a : Access := { kind := .read, place := q.renamed g }
     (accessMatches cells Sym.own t t base [] a sa,

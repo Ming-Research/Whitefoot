@@ -27,7 +27,7 @@ def Checks.input (d : Checks T) (g : Root → Root) (ok : Held → Prop) (locate
     (a.updateTarget = true → dests = [a.place]) ∧
     LocatedAt d.c.tc d.v entry now locate d.act a sa ∧
     ∀ viewed, NamedAs g ok now viewed → d.before (RowEvent.accesses prior).length = some viewed →
-      Checks.Operand d.c d.v entry now (d.types viewed) g locate d.act prior a sa
+      Checks.Operand d.c d.v entry now (d.types viewed) (d.judged g prior viewed) g locate d.act prior a sa
 
 theorem Checks.checked (d : Checks T) (pair : NamedRows g ok D C R entry d.entry r u)
     (eq : ∀ n, g (.binding (locate n) n) = .binding d.act n)

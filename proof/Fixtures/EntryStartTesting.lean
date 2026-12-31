@@ -5,6 +5,7 @@ import Whitefoot.OwnProofs.StackOrder
 import Whitefoot.OwnProofs.EntryAnchors
 import Fixtures.EntryArguments
 import Whitefoot.Equality
+import Whitefoot.ViewsAgree
 import Whitefoot.TypeProof.Segments
 
 /-!
@@ -867,9 +868,9 @@ private abbrev loanRT := stackRootTy [loanBody] loanTypes [] loanStore
 #guard argPlaced frozenCells loanStore loanRT loanBody "r" "u64" (.one frozenValue)
 #guard (loanRT frozenValue.root).isNone
 #guard !argSelection frozenCells loanStore loanRT loanBody "r" "u64" (.one frozenValue)
-#guard argSelection frozenCells (startStore [] lentFrozen)
+#guard argSelection frozenCells (startStore (Ty := T) [] lentFrozen)
   (startRootTy [] (fun _ => "Shared") (fun _ => "u64")) loanBody "r" "u64" (.one frozenValue)
-#guard !argSelection frozenCells (startStore [] lentFrozen)
+#guard !argSelection frozenCells (startStore (Ty := T) [] lentFrozen)
   (startRootTy [] (fun _ => "Shared") (fun _ => "Shared")) loanBody "r" "u64" (.one frozenValue)
 
 private theorem loanArguments :

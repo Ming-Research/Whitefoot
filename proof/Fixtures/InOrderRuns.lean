@@ -2,6 +2,8 @@ import Whitefoot.ConcurrencyProof.HandleLeaves
 import Whitefoot.OwnProofs.RowPart
 import Whitefoot.WalkRealizes
 import Whitefoot.OwnProofs.Store
+import Whitefoot.OwnProofs.StrandLocal
+import Whitefoot.OwnProofs.TypedHandles
 import Whitefoot.OwnProofs.MemberConclusions
 
 /-!
@@ -99,11 +101,12 @@ def noStoredHandles (c : C) (m : Machine P) : Bool :=
     (Code.rowAt c f.point f.act).attemptsAll st.reach (fun _ u _ => (storeHandles u).isEmpty) m.store []
 
 omit [PointReading P] in
-private theorem emptyCut {r : StrandReach} {pt : P} {u : Store} {evs : List RowEvent} {ctl : Control P}
+/-- A test of every store a row reaches holds of its store before access `n`. -/
+private theorem testedCut {test : Store → Bool} {r : StrandReach} {pt : P} {u : Store} {evs : List RowEvent} {ctl : Control P}
     (n : Nat) (row : Row P) (s : Store) (acc : List RowEvent)
-    (checked : row.attemptsAll r (fun _ w _ => (storeHandles w).isEmpty) s acc = true)
+    (checked : row.attemptsAll r (fun _ w _ => test w) s acc = true)
     (ok : execRow r (Row.beforeAccess pt n row) s acc = .ok u evs ctl) :
-    (storeHandles u).isEmpty = true := by
+    test u = true := by
   induction n generalizing row s acc with
   | zero =>
     simp only [Row.beforeAccess, execRow, RowResult.ok.injEq] at ok
@@ -148,7 +151,7 @@ theorem FrozenEvidence.of_walk {R : Realized C P Ty} {steps : Nat}
     split at cut
     · rename_i ok
       cases cut
-      exact emptyCut n _ _ _ (running_at both.2 run) ok
+      exact testedCut (test := fun w => (storeHandles w).isEmpty) n _ _ _ (running_at both.2 run) ok
     · cases cut
   have fit : ∀ u rt, (storeHandles u).isEmpty = true → FrozenFits R.tc rt u := by
     intro u rt empty o t found
@@ -159,6 +162,64 @@ theorem FrozenEvidence.of_walk {R : Realized C P Ty} {steps : Nat}
   exact ⟨fun m ordered => ⟨fun _ _ _ => fit _ _ (Bool.and_eq_true_iff.mp (walk_reaches test ordered.1)).1,
     fun s st f run n u cut => fit _ _ (cuts m s st f run n u cut)⟩,
     fun m s st f run n u cut _ _ _ head => (noHead (cuts m s st f run n u cut) head).elim⟩
+
+/-- Whether no handle stored in `u` stands at a type of a handle of a frozen
+object. -/
+def noFrozenHandle (tc : TypeCells Ty) (rt : Root → Option Ty) (u : Store) : Bool :=
+  u.roots.all fun
+    | (r, .owned v) => v.handlePaths.all fun l => ((RowEdit.addressTy tc u rt ⟨r, l⟩).bind tc.frozenType).isNone
+    | _ => true
+
+omit [PointReading P] [DecidableEq Ty] in
+theorem noFrozenHandle_head {tc : TypeCells Ty} {u : Store} {rt : Root → Option Ty} {q : Place} {o : ObjId} {t : Ty}
+    (none_ : noFrozenHandle tc rt u = true) (head : RowEdit.handleHead tc u rt q = some (o, t)) : False := by
+  unfold RowEdit.handleHead at head
+  split at head
+  · rename_i x w get typed
+    obtain ⟨v, root, at_⟩ : ∃ v, u.root? q.root = some (.owned v) ∧ v.at? q.path = some (.handle x) :=
+      rel_get?_owned (r := q.root) (path := q.path) get
+    have all := List.all_eq_true.mp none_ _ (StrandLocal.mem_of_root? root)
+    have absent := List.all_eq_true.mp all _ (HandleTypes.mem_paths _ _ at_)
+    change ((RowEdit.addressTy tc u rt q).bind tc.frozenType).isNone = true at absent
+    rw [typed] at absent
+    cases absent
+  · cases head
+
+/-- `noFrozenHandle` at the store of a machine for each strand's stack, and at
+each store the row of a running frame reaches. -/
+def handlesOrdinary (c : C) (tc : TypeCells Ty) (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty) (m : Machine P) :
+    Bool :=
+  (m.strands.all fun st =>
+    noFrozenHandle tc (stackRootTy prog nodeOf (readFrames nodeOf st.frames) m.store) m.store) &&
+  running m fun st f => (Code.rowAt c f.point f.act).attemptsAll st.reach
+    (fun _ u _ => noFrozenHandle tc (stackRootTy prog nodeOf (readFrames nodeOf st.frames) u) u) m.store []
+
+omit [DecidableEq Ty] in
+/-- A machine with no such handle owes no content fit. -/
+theorem fit_of_ordinary {c : C} {env : Env} {tc : TypeCells Ty} {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
+    {m : Machine P} (test : handlesOrdinary c tc prog nodeOf m = true) : FrozenContentsFit c env tc prog nodeOf m := by
+  have fit : ∀ u rt, noFrozenHandle tc rt u = true → FrozenFits tc rt u := by
+    intro u rt none_ o t found
+    exfalso
+    induction found with
+    | head h => exact noFrozenHandle_head none_ h
+    | nested _ _ _ _ _ ih => exact ih
+  obtain ⟨stores, rows⟩ := Bool.and_eq_true_iff.mp test
+  have here : ∀ s st, m.strand? s = some st →
+      noFrozenHandle tc (stackRootTy prog nodeOf (readFrames nodeOf st.frames) m.store) m.store = true :=
+    fun _ st found => List.all_eq_true.mp stores st (List.mem_of_find?_eq_some found)
+  refine ⟨fun s st found => fit _ _ (here s st found), fun s st f run n u cut => fit _ _ ?_⟩
+  unfold rowStoreBefore at cut
+  split at cut
+  · cases cut
+    exact here s st run.2.2.1
+  dsimp only at cut
+  split at cut
+  · rename_i ok
+    cases cut
+    exact testedCut (test := fun w => noFrozenHandle tc (stackRootTy prog nodeOf (readFrames nodeOf st.frames) w) w)
+      n _ _ _ (running_at rows run) ok
+  · cases cut
 
 /-- A control that makes no object and starts no context. -/
 def quiet : Control P → Bool

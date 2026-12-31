@@ -1353,8 +1353,9 @@ theorem read_kind (En : d.Entered) (H : Holds d a s prior) (U : Judges d.context
           rw [place, key]
           have held := makes.2.2
           simp only [accessHeld, place, key, Option.all_some, keyHeld] at held
-          cases fresh : RowEdit.fresh d.context d.val d.entry u (d.types u) d.f.act
-              (boundSoFar d.f.act acc) (keyPlace x) with
+          cases fresh : RowEdit.fresh d.context d.val d.entry u
+              (RowEdit.writtenTy d.context d.val d.entry u (d.types u) d.f.act (boundSoFar d.f.act acc)
+                (boundSelectors d.f.act acc) (keyPlace x)) d.f.act (boundSoFar d.f.act acc) (keyPlace x) with
           | none => simp [fresh] at held
           | some sel =>
             cases sel with

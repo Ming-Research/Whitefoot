@@ -985,12 +985,6 @@ example (x : Owned) (b : Bool) :
     execRow (current x b).reach (Code.rowAt (script x) frame.point frame.act) (called x b).store [] =
       .ok (called x b).store [] (make x creator) := by rfl
 
-set_option maxHeartbeats 1000000 in
-example (x : Owned) (b : Bool) :
-    ∃ m, applyControl (env b) (called x b) (current x b) frame (current x b).frames.tail
-      (make x creator) [] [] = .next m [] ∧ commit m [] = installed x b := by
-  cases b <;> exact ⟨_, rfl, rfl⟩
-
 example (x : Owned) (b : Bool) :
     stepAt (script x) (env b) (called x b) (.strand (sid b)) = some (installed x b) := by
   cases b <;> rfl

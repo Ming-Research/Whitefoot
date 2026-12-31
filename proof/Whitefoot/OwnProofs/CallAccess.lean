@@ -162,7 +162,8 @@ structure Taken (x : RowAccess r) (p : RPlace Ty) : Prop where
     RowEdit.fresh r.context (r.R.val r.m r.f) r.m.store x.before (r.typesAfter x.before x.prior p)
       r.f.act (boundSoFar r.f.act x.prior) p = some sel ∧ x.access.place ∈ sel.places
 
-private theorem taken {x : RowAccess r} {sa : SAccess Ty} {p : RPlace Ty}
+/-- The operand of a consumption gives what the consumption took. -/
+theorem taken {x : RowAccess r} {sa : SAccess Ty} {p : RPlace Ty}
     (operand : x.operandAt sa) (hp : sa.place = some p) (kind : x.access.kind = .consume) :
     Taken x p := by
   obtain ⟨sel, _, mem, fresh, typed⟩ := operand p hp

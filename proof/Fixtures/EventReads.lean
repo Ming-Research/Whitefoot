@@ -120,7 +120,7 @@ theorem taken_reached {m : Machine Pt} (reach : Reaches taken ({} : Env).unorder
       fun _ _ _ _ _ _ => rfl) <|
     (runPremises_of_walk taken_realizes (insOf_eq taken taken_agree) taken_walk (realizedTest_parts taken)
       (realizedTest_live taken) typedEnd_ok typedEnd_raceFree (fun _ _ _ => rfl) (by decide +kernel)
-      (realizedTest_words taken) _ m reach))
+      (realizedTest_frozen taken) (realizedTest_words taken) _ m reach))
 
 /-- The event has consumed `a` when it reads the subscript. -/
 theorem subscript_after_consumption :

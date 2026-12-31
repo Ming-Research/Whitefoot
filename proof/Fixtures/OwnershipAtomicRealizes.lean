@@ -1,5 +1,6 @@
 import Fixtures.OwnershipAtomic
 import Fixtures.LoweringWalks
+import Fixtures.InOrderRuns
 import Whitefoot.WalkRealizes
 import Whitefoot.OwnProofs.ExitFacts
 import Whitefoot.OwnProofs.WordsThere
@@ -150,12 +151,14 @@ theorem insOf_eq (L : Lowered) (h : L.insAgree = true) :
 step reads the environment, the machine records its trace, every running
 frame's step realizes its node (`realizedAt`) under the valuation that gives a
 symbol its own number, every object a strand's atomic statement holds or
-has begun on lives (`statementObjectsLiveB`), and the word of each cell a
-stored handle names is there (`wordsThereB`). Begins are checked against the
+has begun on lives (`statementObjectsLiveB`), the word of each cell a stored
+handle names is there (`wordsThereB`), and no stored handle is of a frozen
+object (`handlesOrdinary`). Begins are checked against the
 creations on the walked path, which the walk carries (`createdAlong`). -/
 def realizedTest (L : Lowered) (m : Machine Pt) : Bool :=
   envFree L m && m.record && realizedAt L cells L.prog L.pr { node := fun p => some p } Sym.own L.insOf m &&
-    statementObjectsLiveB m && HandleTypes.wordsThereB cells L.prog { node := fun p => some p } m
+    statementObjectsLiveB m && HandleTypes.wordsThereB cells L.prog { node := fun p => some p } m &&
+    Probe.InOrderRuns.handlesOrdinary L cells L.prog { node := fun p => some p } m
 
 /-- The test at each machine where no strand has a step: the trace has no
 race by events. -/
@@ -179,19 +182,26 @@ theorem realizedTest_parts (L : Lowered) (m : Machine Pt) (h : realizedTest L m 
     envFree L m = true ∧ m.record = true ∧
       realizedAt L cells L.prog L.pr { node := fun p => some p } Sym.own L.insOf m = true := by
   simp only [realizedTest, Bool.and_eq_true] at h
-  exact ⟨h.1.1.1.1, h.1.1.1.2, h.1.1.2⟩
+  exact ⟨h.1.1.1.1.1, h.1.1.1.1.2, h.1.1.1.2⟩
 
 /-- The test at each machine of the walk gives `statementObjectsLiveB`. -/
 theorem realizedTest_live (L : Lowered) (m : Machine Pt) (h : realizedTest L m = true) :
     statementObjectsLiveB m = true := by
   simp only [realizedTest, Bool.and_eq_true] at h
-  exact h.1.2
+  exact h.1.1.2
 
 /-- The test at each machine of the walk gives that the words are there. -/
 theorem realizedTest_words (L : Lowered) (env : Env) (m : Machine Pt) (h : realizedTest L m = true)
     (reach : Reaches L env (Machine.start L) m) : WordsThere cells L.prog { node := fun p => some p } m := by
   simp only [realizedTest, Bool.and_eq_true] at h
-  exact HandleTypes.words_tested reach h.2
+  exact HandleTypes.words_tested reach h.1.2
+
+/-- The test at each machine of the walk gives the fit of frozen values: no
+stored handle is of one. -/
+theorem realizedTest_frozen (L : Lowered) (env : Env) (m : Machine Pt) (h : realizedTest L m = true) :
+    FrozenContentsFit L env cells L.prog { node := fun p => some p } m := by
+  simp only [realizedTest, Bool.and_eq_true] at h
+  exact Probe.InOrderRuns.fit_of_ordinary h.2
 
 /-- The test at each end gives that the begins were typed. -/
 theorem typedEnd_ok (a : Created T) (m : Machine Pt) (h : typedEnd a m = true) : a.ok = true :=

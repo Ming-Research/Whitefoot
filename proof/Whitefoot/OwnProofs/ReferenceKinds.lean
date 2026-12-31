@@ -474,7 +474,7 @@ private theorem based_words {d : RowContext C P Ty} {pre : List (Ev Ty)} {s : St
     exact grounded_words d (start.resolve_left (by rw [nf]; exact Bool.false_ne_true))
       ((RowEdit.storage_root (d.typesIn_of nf)).symm.trans base) desc
   | true =>
-    have law := RowEditAccess.lawful d
+    have law := RowEditAccess.lawful d.toInput
     obtain ⟨o, root⟩ : ∃ o, q.root = .frozen o := by
       cases hr : q.root <;> simp [hr, Root.isFrozen] at nf
       exact ⟨_, rfl⟩
