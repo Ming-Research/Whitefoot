@@ -290,6 +290,7 @@ theorem iteration_input (w : MemberAt) (fn : String) (pos : SPos) (phase : Nat)
 
 #print axioms iteration_input
 
+omit [TypeSys String] in
 /-- Construct the row evidence directly from the launch and operand,
 without a Reading or a function row for the wrapper. -/
 theorem wrapper_without_entries {Q : Type} {view : LaunchReading SourcePt Q String}
