@@ -303,29 +303,29 @@ theorem paramKids {ks : List Tree} (sh : Shapes (.ref "param") [.node "param" ks
     ∃ x T f, ParamKids x T ks f ∧ satisfies x .ident = true ∧ Shapes (.ref "type") [.node "type" T] := by
   have h := rhs sh (e := .seq [.term .ident, k ":",
     .alt [r "type", .seq [k "&", .alt [r "type", .seq [k "[", r "type", k "]"]]]]]) (by decide +kernel)
-  obtain ⟨x, _, rfl, hx, h⟩ := seq_term h
-  obtain ⟨c, _, rfl, hc, h⟩ := seq_term h
-  obtain ⟨n, _, rfl, h, last⟩ := inv_seqCons h
+  obtain ⟨x, _, rfl, hx, h₁⟩ := seq_term h
+  obtain ⟨c, _, rfl, hc, h₂⟩ := seq_term h₁
+  obtain ⟨n, _, rfl, h₃, last⟩ := inv_seqCons h₂
   obtain rfl := inv_seqNil last
-  obtain ⟨e, he, h⟩ := inv_alt h
+  obtain ⟨e, he, h₄⟩ := inv_alt h₃
   simp only [List.mem_cons, List.not_mem_nil, or_false] at he
   rcases he with rfl | rfl
-  · obtain ⟨_, T, rfl, _, _⟩ := inv_ref h
-    exact ⟨x, T, _, .value c hc, hx, h⟩
-  obtain ⟨a, _, rfl, ha, h⟩ := seq_term h
-  obtain ⟨n, _, rfl, h, last⟩ := inv_seqCons h
+  · obtain ⟨_, T, rfl, _, _⟩ := inv_ref h₄
+    exact ⟨x, T, _, .value c hc, hx, h₄⟩
+  obtain ⟨a, _, rfl, ha, h₅⟩ := seq_term h₄
+  obtain ⟨n, _, rfl, h₆, last⟩ := inv_seqCons h₅
   obtain rfl := inv_seqNil last
-  obtain ⟨e, he, h⟩ := inv_alt h
+  obtain ⟨e, he, h₇⟩ := inv_alt h₆
   simp only [List.mem_cons, List.not_mem_nil, or_false] at he
   rcases he with rfl | rfl
-  · obtain ⟨_, T, rfl, _, _⟩ := inv_ref h
-    exact ⟨x, T, _, .one c a hc ha, hx, h⟩
-  obtain ⟨l, _, rfl, hl, h⟩ := seq_term h
-  obtain ⟨n, _, rfl, h, more⟩ := inv_seqCons h
-  obtain ⟨_, T, rfl, _, _⟩ := inv_ref h
+  · obtain ⟨_, T, rfl, _, _⟩ := inv_ref h₇
+    exact ⟨x, T, _, .one c a hc ha, hx, h₇⟩
+  obtain ⟨l, _, rfl, hl, h₈⟩ := seq_term h₇
+  obtain ⟨n, _, rfl, h₉, more⟩ := inv_seqCons h₈
+  obtain ⟨_, T, rfl, _, _⟩ := inv_ref h₉
   obtain ⟨z, _, rfl, hz, last⟩ := seq_term more
   obtain rfl := inv_seqNil last
-  exact ⟨x, T, _, .run c a l z hc ha hl hz, hx, h⟩
+  exact ⟨x, T, _, .run c a l z hc ha hl hz, hx, h₉⟩
 
 variable {x : Tok} {T ks : List Tree} {f : Mark}
 
@@ -469,7 +469,7 @@ theorem ParamKids.record (h : ParamKids x T ks f) (v : Valid (.node "param" ks))
   have type : child? (.node "param" ks) "type" = some (.node "type" T) := by
     cases h <;> simp [child?, Tree.kids, Tree.prod]
   unfold readParam
-  simp only [name, noR, typeOf, type, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
+  simp only [name, noR, ReadRecords.typeOf, type, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
   cases h with
   | value c hc =>
     have hc := kind hc
@@ -494,12 +494,11 @@ theorem closedWords (m : Header.Mode) {i : Modules.Inst} {σ : List Ty} {ρ : Li
     (clean : (rewrite m.setting (fuel + 1) {} (.node "type" T)).unread = []) (w : Where) :
     ∃ t ws, elabTy m.setting.scope none default (spelledToks (readType w (.node "type" T)).1) = .ok t ∧
       typeWords m.setting.name (t.subst σ ρ φ) = some ws ∧ Header.emit (some m) (fuel + 1) (.node "type" T) = ws := by
-  unfold Header.emit
-  rw [rewrite] at clean ⊢
-  simp only [beq_self_eq_true, ↓reduceIte, m.inst] at clean ⊢
-  split at clean
-  · rename_i ws got
-    rw [got]
+  cases got : closedType m.setting (.node "type" T) with
+  | none => exact absurd clean (by simp [rewrite, m.inst, got, Setting.report])
+  | some ws =>
+    have out : rewrite m.setting (fuel + 1) {} (.node "type" T) = inPlace (Tree.node "type" T).tokens ws := by
+      simp [rewrite, m.inst, got]
     unfold closedType at got
     rw [inst, Option.bind_some] at got
     dsimp only at got
@@ -508,9 +507,10 @@ theorem closedWords (m : Header.Mode) {i : Modules.Inst} {σ : List Ty} {ρ : Li
       refine ⟨t, ws, ?_, got, ?_⟩
       · rw [written_where w m.setting.at]
         exact L3.elabTy_at_site read default
-      · simp [inPlace, token, Function.comp_def]
+      · change (rewrite m.setting (fuel + 1) {} (.node "type" T)).toks.map token = ws
+        rw [out]
+        simp [inPlace, token, Function.comp_def]
     · cases got
-  · exact absurd clean (by simp [Setting.report])
 
 theorem rewrite_inner (e : Setting) (fuel : Nat) {q : String} (hq : q = "param_list" ∨ q = "param") (ks : List Tree) :
     rewrite e (fuel + 1) {} (.node q ks) = Out.join (ks.map (rewrite e fuel {})) := by
