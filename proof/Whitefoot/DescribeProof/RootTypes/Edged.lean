@@ -278,7 +278,6 @@ theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws
       | (refine good_both ?_ ?_)
       | exact rootless_nil
       | exact expr_rootless (by assumption)
-      | (unfold heldAtTransfer; exact list_rootless fun _ => rfl)
       | exact target_rootless (by assumption)
       | exact parts_rootless (by assumption)
       | exact toList_rootless fun _ => by with_unfolding_all rfl
@@ -405,6 +404,15 @@ theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws
         exact hReturningQuiet _ _ (rootless_append
           (parts_rootless (N := fun i => nm s!"value {i}") made) (toList_rootless fun _ => rfl))
       · exact good_nil
+  -- A transfer that waited for a join.
+  · split
+    · split
+      · split
+        · exact hReturningCall _ _ _ fun _ => silent_wanted
+            (rootless_silent (by unfold heldAtTransfer; exact list_rootless fun _ => rfl))
+        · exact good_nil
+      · exact good_nil
+    · exact good_nil
   -- A match, on what it evaluates and on the result of its call.
   · have now := X.now at_
     split

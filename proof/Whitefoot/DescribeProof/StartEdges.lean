@@ -386,10 +386,11 @@ theorem start_edge {prm : RowParams} {sp : SourceStateParams σ} {src : Source} 
             split <;> rfl
           obtain ⟨alone, row⟩ := stmtEdges_starts prm sp src m.stmt _ _ e0 mem before info start0
           obtain ⟨leaves, acts⟩ := row.acts
-          have shape : e = { e0 with src := pt, acts := e0.acts ++ (m.names pt.pos).map fun (_, r) => .leave r } := by
+          have shape : e = { e0 with src := pt, acts := e0.acts ++
+              ((if e0.dst.phase == 16 then [] else m.names pt.pos).map fun (_, r) => .leave r) } := by
             rw [← eq]
             simp only [row.call]
-          refine ⟨?_, ⟨leaves ++ (m.names pt.pos).map (·.2), ?_⟩, ?_, row.read, ?_, cut, .inr ⟨second, ?_⟩⟩
+          refine ⟨?_, ⟨leaves ++ (if e0.dst.phase == 16 then [] else m.names pt.pos).map (·.2), ?_⟩, ?_, row.read, ?_, cut, .inr ⟨second, ?_⟩⟩
           · unfold symEdgesOf
             simp only [at', stage, moves, zero', Bool.false_eq_true, second', ↓reduceIte]
             rw [alone]

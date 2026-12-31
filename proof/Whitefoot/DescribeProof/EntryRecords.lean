@@ -195,9 +195,9 @@ theorem initial_cleanup {w : Witness R} {permits : HostPermits} {m n : Machine S
     have mem : t ∈ m.strands := List.mem_of_find?_eq_some found
     have run : RunningFrame (R.started src start received) env m s t f :=
       ⟨runs.reaches, live, found, empty, mode, callers, row.frames⟩
-    have red := ((reached_strands runs.source.1 runs.reaches).2.2 t mem).redirect
+    have red := ((reached_strands runs.source.1 (Realized.run_at.mpr runs.reaches)).2.2 t mem).redirect
     obtain ⟨_, _, _, _, _, _, _, _, _, _, _, each, _⟩ :=
-      ExitHistory.exit_names runs.source.bare run
+      ExitHistory.exit_names runs.source.bare (Realized.run_running.mpr run)
         (show (w.realized src env start received).result m t f = .ok store events (.tail entry args rel) from row.ran)
         (rs := rel) rfl
     let next : Frame SourcePt :=
@@ -277,7 +277,7 @@ open StrandLocal
 /-- The outgoing frame is the only activation whose bindings cleanup
 can remove. A held object's state cannot be queued for release. -/
 def Survives (s : StrandId) (held : List ObjId) (old : ActId) (r : Root) : Prop :=
-  Readable s held r ∧ ∀ x, r ≠ .binding old x
+  Readable id s held r ∧ ∀ x, r ≠ .binding old x
 
 structure Preserved {P : Type} (Z : Root → Prop) (m n : Machine P) : Prop where
   roots : ∀ r, Z r → n.store.root? r = m.store.root? r
@@ -303,7 +303,7 @@ theorem Preserved.valid {P : Type} {Z : Root → Prop} {m n : Machine P}
   rw [trace]
   exact (valid_extend targets support holder es binding valid apart).2
 
-theorem pending_preserved {C P Ty : Type} [Code C P] [DecidableEq Ty] {A : Realized C P Ty}
+theorem pending_preserved {C P Ty : Type} [Code C P] [DecidableEq Ty] {A : SeqRun C P Ty}
     {m n : Machine P} {st y : Strand P} {old : ActId} (reach : A.Reached m) (live : m.ended = none)
     (found : m.strand? st.id = some st) (after : n.strand? st.id = some y) (due : st.pending ≠ [])
     (jobs : ∀ j ∈ st.pending, Cleanup old j) (step : stepBy A.code A.env m st.id = some n) :

@@ -695,6 +695,7 @@ theorem Tracked.steps (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m)
       · exact (t.during.moves start (.step _ _ _ _ goesStep deep (.refl _)) next lives old there).imp_right And.left
       · exact (CallScope.shiftFixed start ⟨t.within, t.during.live.2⟩ sh (fun y hy => .inl (deep y hy))).1
       · intro y hy up shape k hk d hd
+        replace hy : m'.strand? w.call.strand = some y := hy
         by_cases same : w.call.strand = sid
         · rw [same] at hy
           obtain rfl := Option.some.inj (hy.symm.trans sh.now)
@@ -708,6 +709,7 @@ theorem Tracked.steps (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m)
             · exact prev k (List.mem_cons_of_mem _ hk) d hd
         · exact t.saved y ((sh.others same).symm.trans hy) up shape k hk d hd
       · intro y hy k d ws p u mode
+        replace hy : m'.strand? w.call.strand = some y := hy
         by_cases same : w.call.strand = sid
         · rw [same] at hy
           obtain rfl := Option.some.inj (hy.symm.trans sh.now)

@@ -219,7 +219,9 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
       ∀ op, (R.setting src).rowOp info.callee = some op →
         rowExecuted (R.setting src) info.callee (parameters (g.origin, (made.counts g.origin).acts) info passed)
           (bodyResult info k.act rs) a1.store a2.store = true ∧
-        rowAgrees (R.setting src) (st.applyAll before) info v a1 a2 (parameters (g.origin, (made.counts g.origin).acts) info passed) = true := by
+        rowAgrees (R.setting src) (st.applyAll before) info v a1
+          { a2 with history := ClauseReads.bodyHistory R src (m :: prior) made earlier g k atEnd }
+          (parameters (g.origin, (made.counts g.origin).acts) info passed) = true := by
     intro v hv cov op hop
     obtain ⟨last, n, later, next, y, first, ret, firstAct, actual⟩ := interval
     have firstSo := soFar_before so (actual.prefixOfReturn.trans ret.before)
@@ -233,6 +235,12 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
         parameters (g.origin, (made.counts g.origin).acts) info passed :=
       congrArg (fun id => parameters id info passed) (inst.act.trans firstAct)
     rw [rootsEq] at move
+    -- A table row's operation runs no body that could transfer, so it reads the history it ends with.
+    have viewed : ClauseReads.bodyHistory R src (m :: prior) made earlier g k atEnd = a2.history := by
+      show R.history src (ClauseReads.contractHistory _ k.act _ atEnd.trace) = _
+      rw [ClauseReads.contractHistory, ite_eq_left (inst.act.trans firstAct)]
+      exact restored.history.symm
+    rw [viewed]
     exact move actualSig executed v hv cov (values v hv cov) a2 (restored.taken v hv cov) restored.kept
   have taken := restored.taken
   have kept := restored.kept
@@ -272,9 +280,9 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
     unfold callCompared
     rw [accesses]
     exact (sameComparison _).trans compared
-  refine returned apart ready arrived row at_ hv cov (table v hv cov) (taken v hv cov)
+  refine returned apart ready arrived row at_ hv cov view (table v hv cov) (taken v hv cov)
     checked (one v hv cov) (shown_alike h.laws cov (CallWriteApart.formed_roots formed) (shown a2 restored v hv cov)) typed
-    (fun x ty z hz => (folds x ty z hz).1) view ?_ available
+    (fun x ty z hz => (folds x ty z hz).1) ?_ available
   intro cl tag hc use mem
   refine selection (a := a1) (b := { a2 with history := view }) (result := bodyResult info k.act rs) (value := packResults rs) rfl (initial v hv cov) ?_ hc mem (available cl tag hc use mem)
   intro e he read valid ty referent present r refs used t only target

@@ -239,7 +239,7 @@ private theorem last_fits {fn : Nat} {store : Store} {evs : List RowEvent} {ctl 
     exact rowEntryTargetsFit C P Ty d
   have one := List.all_eq_true.mp fits _ param
   obtain ⟨k, atIndex⟩ := List.mem_iff_getElem?.mp param
-  exact ⟨by simpa [inRow] using one, EntriesTyped.entry_after d.toRowContext atIndex inRow⟩
+  exact ⟨by simpa [inRow] using one, EntriesTyped.entry_after d.toRowContext.toInput atIndex inRow⟩
 
 /-- What a call passed for a reference parameter of type `t`, a reference to
 the places `ts`, selects values of the type in the store `before` its row left
