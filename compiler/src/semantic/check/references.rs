@@ -33,7 +33,6 @@ use crate::{
     SemanticCompilerFailure, SemanticIssueKind, SemanticRule, UnsupportedSemanticFeature,
 };
 
-use super::expressions::flat_storage::RUN_SELECTOR_USES;
 use super::super::model::{
     BindingId, CheckedContainerRoot, CheckedEffectStep, CheckedExpression, CheckedLoopId,
     CheckedMeasure, CheckedMode, CheckedNominalKind, CheckedPlaceStep, CheckedRangeRoot,
@@ -51,6 +50,7 @@ use super::super::places::{
 use super::effect_set::{
     EffectPaths, EffectRow, EffectSet, EffectStep, GrowingPaths, effect_path_covers,
 };
+use super::expressions::flat_storage::RUN_SELECTOR_USES;
 use super::separations::{EventSite, OpenPairs, OpenRule, Preservation, PreservationRule};
 use super::{AccessRole, CheckStop, Checker, LocalBinding, PlaceAccess, TypedExpression};
 
@@ -1564,7 +1564,10 @@ impl<'unit> Checker<'_, 'unit> {
             return self.types.declarations.issue_node(
                 SemanticRule::Op4,
                 suffixes[position],
-                SemanticIssueKind::type_mismatch(RUN_SELECTOR_USES, "another use of the run selector"),
+                SemanticIssueKind::type_mismatch(
+                    RUN_SELECTOR_USES,
+                    "another use of the run selector",
+                ),
             );
         }
         // [STATE-1] retain the exact reference root for proof identity.

@@ -2107,7 +2107,10 @@ impl<'unit> Checker<'_, 'unit> {
             return self.types.declarations.issue_node(
                 SemanticRule::Op4,
                 suffix,
-                SemanticIssueKind::type_mismatch(RUN_SELECTOR_USES, "another use of the run selector"),
+                SemanticIssueKind::type_mismatch(
+                    RUN_SELECTOR_USES,
+                    "another use of the run selector",
+                ),
             );
         }
         Ok(())
