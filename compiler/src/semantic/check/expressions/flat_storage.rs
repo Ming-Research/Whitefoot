@@ -27,8 +27,7 @@ use super::super::references::RequiredReferent;
 const WIN3_NO_SLOT_MOVE: &str = "use take_back, remove_at, or swap [OP-10, OP-11]";
 /// [OP-4] what may follow or use a selected run, named where another use is
 /// refused.
-pub(in crate::semantic::check) const RUN_SELECTOR_USES: &str =
-    "an element subscript `[i]` (a field may follow it), `len`, another range `[lo..hi]` after a range, or a borrow of the whole run, which is never assigned or read by value";
+pub(in crate::semantic::check) const RUN_SELECTOR_USES: &str = "an element subscript `[i]` (a field may follow it), `len`, another range `[lo..hi]` after a range, or a borrow of the whole run, which is never assigned or read by value";
 use super::super::write_admission::WriteAdmission;
 use super::super::{
     AccessRole, CheckStop, Checker, EffectSet, LocalBinding, PlaceAccess, TypedExpression,
