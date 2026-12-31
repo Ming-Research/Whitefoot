@@ -373,6 +373,17 @@ def Term.directLength? : Term → Option (String × Bool)
   | .measure t "len" => t.throughParameter?
   | _ => none
 
+theorem Term.measure_of_directLength {t : Term} {x : String} {early : Bool} (h : t.directLength? = some (x, early)) :
+    ∃ b, t = .measure (.deref b) "len" := by
+  unfold Term.directLength? at h
+  split at h
+  · unfold Term.throughParameter? at h
+    split at h
+    · exact ⟨_, rfl⟩
+    · exact ⟨_, rfl⟩
+    · cases h
+  · cases h
+
 /-- The reads a term forms [REL-4], each in the form formation gives it, so
 that a read under the entry former and its prefixes are all at the entry
 version [MSR-3]. -/

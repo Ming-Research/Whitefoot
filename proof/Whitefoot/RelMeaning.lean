@@ -72,7 +72,7 @@ theorem retainedLength_of_range {f : RelFrame σ} {x : String} {e : RootEntry σ
     f.retainedLength x = some (Int.ofNat es.length) := by
   unfold retainedLength
   rw [free, found]
-  simp [ref, held, ordinary]
+  simp [guard, ref, held, ordinary]
 
 theorem retainedLength_stores (f : RelFrame σ) (x : String) (before after : Store) (trace : σ.History) :
     ({ f with entry := before, now := after, history := trace } : RelFrame σ).retainedLength x =

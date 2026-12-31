@@ -24,6 +24,12 @@ def ChapterMeasureFactsNames : Prop := ChapterLaw fun σ =>
   ∀ (ty : σ.Ty) (m : String) (x y : Term), ∀ rel ∈ σ.fullMeasureFacts ty m x y,
     ∀ z ∈ rel.names, z ∈ x.names ∨ z ∈ y.names
 
+/-- A measure's facts read the measure and other measures of the same value, and
+no part of the value beside them. -/
+def ChapterMeasureFactsUses : Prop := ChapterLaw fun σ =>
+  ∀ (ty : σ.Ty) (m : String) (x y : Term), ∀ rel ∈ σ.fullMeasureFacts ty m x y,
+    ∀ bs, ∀ u ∈ rel.readUses bs, u ∈ y.readUses bs ∨ ∃ k, u ∈ (Term.measure x k).readUses bs
+
 /-- A measure's facts are stable where the value and the measure are. -/
 def ChapterMeasureFactsStable : Prop := ChapterLaw fun σ =>
   ∀ (ty : σ.Ty) (m : String) (x y : Term),
@@ -74,6 +80,25 @@ theorem chapterMeasureFactsNames : ChapterMeasureFactsNames := by
     have empty : (Term.lit 64 false n).reads = [] := rfl
     simpa only [Rel.names, Rel.reads, empty, List.append_nil, Term.names] using hz
   · exact link_names _ _ _ _ hr _ hz
+
+private theorem lit_uses (bs : List Binder) (b : Nat) (s : Bool) (z : Int) : (Term.lit b s z).readUses bs = [] := by
+  simp [Term.readUses, Term.norm, Term.normAt, Term.usesIn]
+
+theorem chapterMeasureFactsUses : ChapterMeasureFactsUses := by
+  intro I _ ty m x y r hr bs u hu
+  rcases List.mem_append.mp hr with hr | hr
+  · obtain ⟨op, n, rfl⟩ := literal_measure_fact I ty m y r hr
+    left
+    simpa only [Rel.readUses, lit_uses, List.append_nil] using hu
+  · generalize I.chapterSetting.measureLink ty m = link at hr
+    cases link <;> simp only [MeasureLink.relations, List.mem_cons, List.not_mem_nil, or_false] at hr
+    · subst r
+      exact (List.mem_append.1 hu).imp_right fun h => ⟨"cap", h⟩
+    · rcases hr with rfl | rfl | rfl <;>
+        simp only [Rel.readUses, lit_uses, List.append_nil, List.nil_append, List.mem_append] at hu
+      · exact hu.imp_right fun h => ⟨"len", h⟩
+      · exact hu.symm.imp_right fun h => ⟨"len", h⟩
+      · exact hu.symm.imp_right fun h => ⟨"len", h⟩
 
 theorem chapterMeasureFactsStable : ChapterMeasureFactsStable := by
   intro I _ ty m x y hx hy r hr
@@ -176,6 +201,7 @@ theorem ChapterInput.stateLaws {I : ChapterInput} (L : I.Lawful)
   truth_variants := ChapterInput.truth_variants L
   row_facts_names := ChapterInput.rowFactsNames I L
   measure_facts_names := chapterMeasureFactsNames I L
+  measure_facts_uses := chapterMeasureFactsUses I L
   row_facts_stable := ChapterInput.rowFactsStable I L
   measure_facts_stable := chapterMeasureFactsStable I L
   ranges := ranges I L

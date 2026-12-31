@@ -1358,6 +1358,7 @@ public import Whitefoot.ObligationProblem.LeftProof
 public import Whitefoot.ObligationProblem.ClauseProof
 public import Whitefoot.ObligationProblem.ValuesProof
 public import Whitefoot.ObligationProblem.Derives
+public import Whitefoot.ObligationProblem.CountReads
 public import Whitefoot.ObligationProblem.HeldProof
 public import Whitefoot.ObligationProblem.DerivesProof
 public import Whitefoot.HeaderIdentities

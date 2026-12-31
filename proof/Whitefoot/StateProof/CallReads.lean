@@ -1065,14 +1065,7 @@ theorem refFacts_of {st : State σ} {info : CallInfo σ} {v : SValuation}
         refine ⟨⟨b, es, ks, held⟩, ?_⟩
         intro z hz
         obtain ⟨_, _, _, _, _, _, _, direct, _⟩ := counts z hz
-        unfold Term.directLength? at direct
-        split at direct
-        · unfold Term.throughParameter? at direct
-          split at direct
-          · exact ⟨_, rfl⟩
-          · exact ⟨_, rfl⟩
-          · cases direct
-        · cases direct
+        exact Term.measure_of_directLength direct
   · refine Or.inl fun a => ?_
     cases hq : reqs (info.returnClauses.flatMap fun p => p.1.readUses) p a with
     | nil => rfl
@@ -1753,37 +1746,21 @@ direct count its mapped name must be the length node, independently
 of the contents of either projection. The history only has to have the
 argument's binding valid: the count is asked of no store. -/
 theorem count_agrees {s : State σ} {w : SValuation} {m : ReadMap} {u : ReadUse}
-    {f : RelFrame σ.toRelSetting} {contract : Contract} {S : Bool → Store} {y : String}
-    (wf : s.WellFormed = true) (param : u.root ∈ contract.params) (free : f.bound.lookup u.root = none)
-    (count : u.CountAvailable σ f) (mapped : u.mapped m = some y)
+    {f : RelFrame σ.toRelSetting} {S : Bool → Store} {y : String}
+    {P : RootEntry σ.toRelSetting → σ.Ty → Bool → Owned → Prop}
+    (wf : s.WellFormed = true) (count : u.CountAvailable σ f) (mapped : u.mapped m = some y)
     (selected : ∀ a, u.selection = some a → ∀ e ty, f.lookup u.root = some e → σ.referent e.ty = some ty →
-      (∀ x, e.held ≠ .owned x) → Mapped s w S m u.root e.held ty (fun _ _ => False))
-    {h : σ.History} (revalidated : CountHistory σ contract f h) (entry now : Store) (history : σ.History) :
+      (∀ x, e.held ≠ .owned x) → Mapped s w S m u.root e.held ty (P e ty))
+    {h : σ.History} (valid : ∀ e, f.lookup u.root = some e → σ.refValid h e.root = true)
+    (entry now : Store) (history : σ.History) :
     u.Agrees σ m { f with history := h } (frameOf σ s (evalAll σ w s) entry now history) := by
-  obtain ⟨n, value, _⟩ := count.value free
-  obtain ⟨a, e, ty, b, es, ks, sel, direct, he, ref, ordinary, element, held, key, _⟩ := count
-  have read : contractCount σ contract f u.root = some n := by
-    unfold contractCount
-    rw [he]
-    simp [param, ref, ordinary, value]
+  obtain ⟨a, e, ty, b, es, ks, sel, direct, he, ref, _, element, held, _⟩ := count
   obtain ⟨_, _, _, _, len⟩ := selected a sel e ty he ref (by simp [held])
   rw [held] at len
   obtain ⟨leg, resolved, name⟩ := mapped_selection sel mapped
   have used := leg_used sel mapped
   obtain ⟨z, hz, node⟩ := len used
-  have shape : ∃ t, u.term = .measure (.deref t) "len" := by
-    revert direct
-    generalize u.term = t
-    intro direct
-    unfold Term.directLength? at direct
-    split at direct
-    · unfold Term.throughParameter? at direct
-      split at direct
-      · exact ⟨_, rfl⟩
-      · exact ⟨_, rfl⟩
-      · cases direct
-    · cases direct
-  obtain ⟨t, shape⟩ := shape
+  obtain ⟨t, shape⟩ := Term.measure_of_directLength direct
   have same : y = z := by
     rcases name with ⟨none_, _⟩ | ⟨z', found, h⟩
     · rw [hz] at none_
@@ -1795,7 +1772,7 @@ theorem count_agrees {s : State σ} {w : SValuation} {m : ReadMap} {u : ReadUse}
   obtain ⟨out, found, val, tp⟩ := holds1_lookup wf node entry now history
   unfold ReadUse.Agrees
   rw [sel, mapped]
-  refine ⟨e, ty, out, he, revalidated.2 _ e n he read, ref, same ▸ found, ?_⟩
+  refine ⟨e, ty, out, he, valid e he, ref, same ▸ found, ?_⟩
   unfold ReadUse.selectionAgrees
   rw [held]
   refine ⟨element, by rw [hz]; rfl, ?_⟩
@@ -2069,7 +2046,9 @@ theorem returned_reads (htr : TransfersExtend) (hrow : TableReads) :
       obtain ⟨s0, tag⟩ := c
       rcases hsrc s0 tag hcm u hu with ⟨hav, _⟩ | ⟨param, free, _, count, _⟩
       case inr =>
-        exact count_agrees hs param free count hy (selected u huR) revalidated a'.entry a'.store a'.history
+        refine count_agrees hs count hy (selected u huR) (fun e found => ?_) a'.entry a'.store a'.history
+        obtain ⟨n, value⟩ := count.contract param free
+        exact revalidated.2 _ _ n found value
       have av := available_revalidated hl hav (h := h) fun e _ live => revalidated.1 _ live
       obtain ⟨e, ty, W0, he, hvalid, hty, hW0, hmatch, hbind⟩ := available_selection hsel av
       have M := selected u huR at0 hsel e ty he hty (by

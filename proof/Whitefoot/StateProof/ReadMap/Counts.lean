@@ -907,17 +907,14 @@ theorem countedUse_of_source {c : Contract} {f : RelFrame σ.toRelSetting} {h : 
       obtain ⟨e', _, _, he', live, _⟩ := available
       cases Option.some.inj (he'.symm.trans he)
       rw [live, revalidated.1 _ live]
-  · obtain ⟨n, value, _⟩ := count.value free
-    obtain ⟨early, e, ty, _, _, _, _, direct, found, ref, captured, _⟩ := count
+  · obtain ⟨n, value⟩ := count.contract param free
+    obtain ⟨early, _, _, _, _, _, _, direct, _⟩ := count
     refine Or.inr (Or.inl ⟨early, n, direct, ?_⟩)
     have outside : u.scope.any (·.var == u.root) = false := by
       simp [List.any_eq_false, fresh]
     unfold ArgumentCounts.under
     rw [outside]
-    show contractCount σ c f u.root = some n
-    unfold contractCount
-    rw [found]
-    simp [param, ref, captured, value]
+    exact value
 
 /-- **A contract's clause at the return**: with its counts in place in the
 frame of the return, and as written under a history that has the counted

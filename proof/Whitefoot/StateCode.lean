@@ -1569,6 +1569,16 @@ theorem ReadUse.CountAvailable.value {σ : StateSetting} {f : RelFrame σ.toRelS
   obtain ⟨_, _, _, _, es, _, _, _, found, ref, _, _, held, ordinary, bound⟩ := h
   exact ⟨Int.ofNat es.length, RelFrame.retainedLength_of_range free found ref held ordinary, bound⟩
 
+theorem ReadUse.CountAvailable.contract {σ : StateSetting} {f : RelFrame σ.toRelSetting} {u : ReadUse}
+    (h : u.CountAvailable σ f) {c : Contract} (param : u.root ∈ c.params) (free : List.lookup u.root f.bound = none) :
+    ∃ n, contractCount σ c f u.root = some n := by
+  obtain ⟨n, value, _⟩ := h.value free
+  obtain ⟨_, _, _, _, _, _, _, _, found, ref, captured, _⟩ := h
+  refine ⟨n, ?_⟩
+  unfold contractCount
+  rw [found]
+  simp [param, ref, captured, value]
+
 theorem ReadUse.CountAvailable.stores {σ : StateSetting} {f : RelFrame σ.toRelSetting} {u : ReadUse}
     (h : u.CountAvailable σ f) (before after : Store) (trace : σ.History) :
     u.CountAvailable σ { f with entry := before, now := after, history := trace } := h
@@ -1780,6 +1790,31 @@ def ExitFrameSources (σ : StateSetting) (c : Contract) (st : State σ) (v : SVa
       ∃ e ty, f.lookup u.root = some e ∧ σ.referent e.ty = some ty ∧
         ∀ store, SelectedSource σ st v store ver e.held ty
 
+/-- A direct count through a valid reference to an ordinary range. Nothing is
+said of what the range's elements hold in either store. -/
+def ReadUse.Counted (σ : StateSetting) (f : RelFrame σ.toRelSetting) (u : ReadUse) : Prop :=
+  u.CountAvailable σ f ∧ ∀ e, f.lookup u.root = some e → σ.refValid f.history e.root = true
+
+/-- `FrameSources` where a use may also be a count that no store supplies. A
+contract's clause has these sources in the frame of the return under a history
+that has the counted arguments valid (`CountHistory`). -/
+def CountedSources (σ : StateSetting) (st : State σ) (v : SValuation) (f : RelFrame σ.toRelSetting)
+    (us : List ReadUse) : Prop :=
+  (∀ r ∈ st.roots, (st.formal? r.1).isSome = true → (v.place r.1).isSome = true) ∧
+  ∀ u ∈ us, (u.available σ f ∨ u.Counted σ f) ∧
+    ∀ atEntry, u.selection = some atEntry → ∀ r ver,
+      st.names.lookup u.root = some r → st.rootVer r = some ver → st.readsTarget ver = true →
+      ∃ e ty, f.lookup u.root = some e ∧ σ.referent e.ty = some ty ∧
+        SelectedSource σ st v (if atEntry then f.entry else f.now) ver e.held ty
+
+theorem FrameSources.counted {σ : StateSetting} {st : State σ} {v : SValuation} {f : RelFrame σ.toRelSetting}
+    {us : List ReadUse} (h : FrameSources σ st v f us) : CountedSources σ st v f us :=
+  ⟨h.1, fun u hu => ⟨.inl (h.2 u hu).1, (h.2 u hu).2⟩⟩
+
+theorem CountedSources.sub {σ : StateSetting} {st : State σ} {v : SValuation} {f : RelFrame σ.toRelSetting}
+    {us vs : List ReadUse} (h : CountedSources σ st v f us) (sub : ∀ u ∈ vs, u ∈ us) : CountedSources σ st v f vs :=
+  ⟨h.1, fun u hu => h.2 u (sub u hu)⟩
+
 -- spec STATE-1 59f4085a10290ab4
 /-- What part L8 asks of the one derivation (part L9): what it derives in a
 state holds in each frame the state describes in which the obligation's
@@ -1797,6 +1832,18 @@ def DerivesSound (σ : StateSetting) (derives : State σ → Obligation → Bool
     derives st o = true → ModelsUnder σ st f v → frameReads σ f o.rootReads = true →
       FrameSources σ st v f o.readUses → ConstantsInStore σ.toRelSetting f →
       ObligationHolds σ.toRelSetting f o
+
+/-- What an exit asks of the one derivation beside `DerivesSound`: a count in
+the obligation, or in a question the derivation makes of its reads, needs the
+reference and not the elements (`CountedSources`). -/
+def DerivesCountedSound (σ : StateSetting) (derives : State σ → Obligation → Bool) : Prop :=
+  ∀ (st : State σ) (o : Obligation) (f : RelFrame σ.toRelSetting) (v : SValuation),
+    derives st o = true → ModelsUnder σ st f v → CountedSources σ st v f o.readUses →
+      ConstantsInStore σ.toRelSetting f → ObligationHolds σ.toRelSetting f o
+
+theorem DerivesCountedSound.sound {σ : StateSetting} {derives : State σ → Obligation → Bool}
+    (h : DerivesCountedSound σ derives) : DerivesSound σ derives :=
+  fun st o f v derived models _ sources folds => h st o f v derived models sources.counted folds
 
 /-- An arrival's two stores hold each named constant as the setting folds it. -/
 def StoresFold {σ : StateSetting} (a : ArrivalAt σ) : Prop :=
@@ -2575,6 +2622,10 @@ structure StateLaws (σ : StateSetting) : Prop where
     ∀ x ∈ rel.names, x ∈ args.flatMap Term.names ∨ x ∈ res.names
   measure_facts_names : ∀ (ty : σ.Ty) (m : String) (x y : Term), ∀ rel ∈ σ.fullMeasureFacts ty m x y,
     ∀ z ∈ rel.names, z ∈ x.names ∨ z ∈ y.names
+  /-- A measure's facts read the measure and other measures of the same value, and
+  no part of the value beside them. -/
+  measure_facts_uses : ∀ (ty : σ.Ty) (m : String) (x y : Term), ∀ rel ∈ σ.fullMeasureFacts ty m x y,
+    ∀ bs, ∀ u ∈ rel.readUses bs, u ∈ y.readUses bs ∨ ∃ k, u ∈ (Term.measure x k).readUses bs
   row_facts_stable : ∀ (r : String) (args : List Term) (res : Term),
     args.all Term.stable = true → res.stable = true → ∀ rel ∈ σ.rowFacts r args res, rel.stable = true
   measure_facts_stable : ∀ (ty : σ.Ty) (m : String) (x y : Term),
