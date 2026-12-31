@@ -2,6 +2,7 @@ import Fixtures.CalleeNames
 import Fixtures.SafetyControls
 import Fixtures.SuppliedCallConditions
 import Whitefoot.DescribeProof.Returns.ProgramWindows
+import Whitefoot.DescribeProof.Returns.WindowOutputs
 import Whitefoot.DescribeStatements.SuppliedTables
 import Whitefoot.Prelude.Linked
 
@@ -266,6 +267,93 @@ private def appended : Option (List Bool) := do
     check p.setting.rowStored first.store]
 
 #guard appended == some [true, false, false, false]
+
+/-! ## A growth and a taken element on the linked machine -/
+
+private def u64 : Ty := .int 64 false
+private def boxedSlots : Ty := Ty.prelude "Slots" [u64]
+
+/-- The growth of `tests/programs/memory_statistics.wf`: one element, 73, in a
+window whose capacity goes from 3 to 9. -/
+private def growing : SuppliedCallStates.Prog :=
+  { what := "a grown window"
+    text := FirstCaseCorners.textOf (mainOf ["  let cell = box_slots_new::<u64>(capacity: 3_u64);",
+      "  place_back(window: &cell.inner, value: 73_u64);", "  grow(cell: &cell, capacity: 9_u64);", exits "0_u8"])
+    picks := [("box_slots_new", [u64], []), ("place_back", [boxedSlots, u64], []), ("grow", [u64], [])]
+    env := ends 0 0 }
+
+/-- The boxed window with the element 73 and this capacity. -/
+private def holding (capacity : Nat) : Owned :=
+  rebox (Kernel.DescribeProof.Returns.windowNode 1 capacity 0
+    (Parts.ofList ((List.range capacity).map fun i => if i == 0 then some (u64V 73) else none)))
+
+/-- The window before and after the growth, whether the row was followed and
+evaluated, and the same two where the store keeps the old window and where the
+evaluator gives nothing. -/
+private def grown : Option (Bool × List (Bool × Bool)) := do
+  let p := growing
+  let l ← p.linked
+  let name := "grow#2"
+  let (sig, ty, _) ← declaration p name
+  let [((m, s, f), (_, store, rs))] := definitionRuns l (p.run l) 2 | none
+  let params := operands p l sig m s f
+  let [place] := windowPlaces params | none
+  guard (p.setting.rowOp name == some "grow")
+  let check := fun (eval : String → List (p.setting.Ty × Owned) → Option (List Owned × Owned)) (after : Store) =>
+    let σ := { p.setting with rowStored := eval }
+    (rowExecuted σ name params
+      { name := sig.contract.result, root := .binding f.act sig.contract.result,
+        held := .owned (packResults rs), ty } m.store after, completeWindows σ "grow" m.store params)
+  return (ownedAt m.store place == some (holding 3) && ownedAt store place == some (holding 9),
+    [check p.setting.rowStored store, check p.setting.rowStored m.store, check (fun _ _ => none) store])
+
+#guard grown == some (true, [(true, true), (false, true), (true, false)])
+
+/-- A call with a result destination, beside a binding it does not name. -/
+private def taking : SuppliedCallStates.Prog :=
+  { what := "an element taken out of a window"
+    text := FirstCaseCorners.textOf (mainOf ["  let w = slots_new::<u8, 1>();", "  place_back(window: &w, value: 7_u8);",
+      "  let y = 5_u8;", "  let z = take_back(window: &w);", exits "z"])
+    picks := [("slots_new", [.int 8 false], [.lit 1]), ("place_back", [slots1, .int 8 false], []),
+      ("take_back", [slots1, .int 8 false], [])]
+    env := ends 0 7 }
+
+/-- What the caller's store is after a call, compared at the last row of the
+definition and before the result is delivered. Outside the window the store is
+the one the call was made from, with its empty destination emptied, and the
+window is that one with the two declared parts written. Neither holds when a
+written part is left out or is written elsewhere, nor when the destination
+already has the result. -/
+private def restored : Option (List Bool) := do
+  let p := taking
+  let l ← p.linked
+  let ms := p.run l
+  let (before, dests) ← ms.findSome? fun m => (readyOf m).findSome? fun (s, f) =>
+    match rowOf l m s f with
+    | some (.ok store _ (.call entry _ dests _)) => if pointOf entry == suppliedPt 2 then some (store, dests) else none
+    | _ => none
+  let [((m, s, f), (_, after, rs))] := definitionRuns l ms 2 | none
+  let (sig, _, _) ← declaration p "take_back#2"
+  let [window] := windowPlaces (operands p l sig m s f) | none
+  let vacated := dests.filter fun d => (before.get? d).isNone
+  let [dest] := vacated | none
+  let other ← before.roots.findSome? fun (r, _) =>
+    if before.get? ⟨r, []⟩ == some (.owned (codeV 5)) then some (Place.mk r []) else none
+  let length := window.below [Layout.len]
+  let slot := window.below (Layout.slotPath 0)
+  let start := before.emptied vacated
+  let same := fun (expected found : Store) =>
+    (dest :: before.roots.map fun (r, _) => Place.mk r []).all fun q => expected.get? q == found.get? q
+  let write := fun (q : Place) (v : Option Held) (t : Store) => t.put q v
+  let none_ : Option Held := none
+  let zero : Option Held := some (.owned (u64V 0))
+  let edited ← (write length zero start).bind (write slot none_)
+  let omitted ← write slot none_ start
+  let misdirected ← (write length zero start).bind (write other none_)
+  let delivered ← after.put dest (rs.head?.map .owned)
+  return [same edited after, same omitted after, same misdirected after, same edited delivered]
+
+#guard restored == some [true, false, false, false]
 
 /-! ## The two statements of the reader, of whole programs -/
 
