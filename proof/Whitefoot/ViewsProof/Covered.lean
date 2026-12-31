@@ -1,6 +1,8 @@
-import Whitefoot.OwnProofs.Cover
-import Whitefoot.ViewsProof.Arguments
-import Whitefoot.ViewsProof.Positions
+module
+
+public import Whitefoot.OwnProofs.Cover
+public import Whitefoot.ViewsProof.Arguments
+public import Whitefoot.ViewsProof.Positions
 
 /-!
 # A body stays within its row, from chapter 9's judgment
@@ -10,6 +12,9 @@ function's row. Where the two views agree, chapter 7's row has that entry cut
 to what it states, and each location chapter 7 reads an access at has the
 entry's place as a prefix. This gives `rowsCover`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ViewsProof

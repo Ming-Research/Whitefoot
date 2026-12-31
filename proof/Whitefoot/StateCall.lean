@@ -1,5 +1,7 @@
-import Whitefoot.StateJoin
-import Whitefoot.RelStatements
+module
+
+public import Whitefoot.StateJoin
+public import Whitefoot.RelStatements
 
 /-!
 # The facts a call gives (CALL-6)
@@ -12,6 +14,9 @@ before the call, the results, and each written referent's new version. A
 contract whose postconditions of one route contradict its requirements while
 its requirements alone do not rejects at its function's declaration.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

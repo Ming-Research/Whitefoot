@@ -1,7 +1,9 @@
-import Whitefoot.OwnProofs.ExitPr
-import Whitefoot.OwnProofs.ExitActs
-import Whitefoot.OwnProofs.ExitExclusive
-import Whitefoot.OwnProofs.ExitControls
+module
+
+public import Whitefoot.OwnProofs.ExitPr
+public import Whitefoot.OwnProofs.ExitActs
+public import Whitefoot.OwnProofs.ExitExclusive
+public import Whitefoot.OwnProofs.ExitControls
 
 /-!
 # The invariant of atomic statements' holding (#1584)
@@ -20,6 +22,9 @@ awaited statements hold references (`Pr.ref`), a replaced strand leaves the
 others' facts (`inv_set`), and an edge out of a node that begins and ends no
 statement keeps the label (`label_edge`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace Hold

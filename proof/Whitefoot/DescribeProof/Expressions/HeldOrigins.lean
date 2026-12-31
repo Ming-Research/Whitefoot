@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.EntryCalls
-import Whitefoot.DescribeProof.RootTypes.Restored
-import Whitefoot.SyntaxProof.DeliveryWalk
+module
+
+public import Whitefoot.DescribeProof.EntryCalls
+public import Whitefoot.DescribeProof.RootTypes.Restored
+public import Whitefoot.SyntaxProof.DeliveryWalk
 
 /-!
 # Which second row evaluates a subscript (#2200)
@@ -9,6 +11,9 @@ The statement and its restoration travel together. A result list at phase
 zero has no whole-statement rewrite for evaluation, even if the names of
 such a rewrite are listed for bookkeeping at another phase.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

@@ -1,5 +1,7 @@
-import Whitefoot.Attempts
-import Whitefoot.OwnProofs.PlaceReads
+module
+
+public import Whitefoot.Attempts
+public import Whitefoot.OwnProofs.PlaceReads
 
 /-!
 # Where a read of a selector comes from
@@ -8,6 +10,9 @@ Deleting the nested operands keeps the direct walk in order. If the first
 access disappears, it was the first access of an operand. The same split
 applies to membership anywhere in a completed or stopped row.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace OffsetReads

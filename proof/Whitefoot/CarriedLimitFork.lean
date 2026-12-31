@@ -1,5 +1,7 @@
-import Whitefoot.CarriedLimit
-import Whitefoot.CarriedProofs
+module
+
+public import Whitefoot.CarriedLimit
+public import Whitefoot.CarriedProofs
 
 /-!
 # Repeated parts and the boxed fork
@@ -10,6 +12,9 @@ A type on a path with a type after it leads to a type on the path
 two boxed fields each doubles the paths of an invariant with each struct and
 adds three ways (`fork_paths`, `fork_ways`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

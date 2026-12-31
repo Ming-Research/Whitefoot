@@ -1,4 +1,6 @@
-import Whitefoot.Objects
+module
+
+public import Whitefoot.Objects
 
 /-!
 # One step of a strand, executions and the interpreter (EXEC-5, EXEC-8, WAIT-2)
@@ -9,6 +11,9 @@ of strands that the inputs allow (`Reaches`), and the interpreter `run` takes
 one of them, choosing among the strands that can step by the inputs' orders
 and otherwise by strand order.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

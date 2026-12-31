@@ -1,11 +1,16 @@
-import Whitefoot.ConcurrencyProof.WaitRows
-import Whitefoot.ConcurrencyProof.SourceJoins
+module
+
+public import Whitefoot.ConcurrencyProof.WaitRows
+public import Whitefoot.ConcurrencyProof.SourceJoins
 
 /-! # Rows at points with no waiting reason
 
 In an ordinary function the declaration rules out whole-function starts.
 In a member's own activation there may be starts before the site, but no
 return from the enclosing function. Either fact excludes a whole join. -/
+
+@[expose] public section
+
 
 namespace Kernel.WaitCalls
 

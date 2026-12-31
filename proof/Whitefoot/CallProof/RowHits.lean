@@ -1,6 +1,8 @@
-import Whitefoot.CallProof.RowWalks
-import Whitefoot.CallProof.Covers
-import Whitefoot.WrittenPaths
+module
+
+public import Whitefoot.CallProof.RowWalks
+public import Whitefoot.CallProof.Covers
+public import Whitefoot.WrittenPaths
 
 /-!
 # A callee's row carried to the path its caller's call names [EFF-2, EFF-5]
@@ -15,6 +17,9 @@ caller gave. `covers_back` reads a cover of a store in an earlier one, and
 Nothing here formalizes a sentence of the specification: it is proof machinery
 for the statements of `RowCover.lean`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace CallProof

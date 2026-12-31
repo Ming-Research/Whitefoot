@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.ClauseReads.RootsToward
-import Whitefoot.InvariantReads
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.RootsToward
+public import Whitefoot.InvariantReads
 
 /-!
 # Where the reads of an invariant are listed (part L8, #2028)
@@ -15,6 +17,9 @@ certificate's steps. A relation listed after the events of the node an edge come
 is on that edge's walk, and a way comes to a walk from its edge's source alone
 (`way_back`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Formed
 

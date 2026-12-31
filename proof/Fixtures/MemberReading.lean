@@ -1,0 +1,487 @@
+import Whitefoot.SiteLaunches
+import Fixtures.SafetyControls
+import Fixtures.Review2358Evaluation
+
+namespace Probe.MemberReading
+open Kernel Kernel.SafetyControls
+
+/-- The reader reports disjoint empty footprints even though the second
+statement reads the binding the first statement initializes. -/
+def wrong : Reader := { misreader with
+  sites := fun _ => [{fn := "main", first := [0], count := 2}]
+  views := fun _ _ => .run [{accesses := []}, {accesses := []}] }
+
+theorem accepted : wrong.Accepts program := by
+  have a := zeroDivision_accepted
+  exact ⟨a.binds, a.records, a.modules, a.ownership, a.calls, a.complete, a.headers,
+    a.requirements, a.states, a.contexts, a.certificates⟩
+
+def env : Env := {overlap := fun _ _ => true}
+
+def fails : Bool :=
+  let c := wrong.code program
+  let m := Machine.start c
+  match stepBy c env m [] with
+  | none => false
+  | some b =>
+    match b.strand? [1] with
+    | none => false
+    | some child =>
+      match child.frames with
+      | [f] =>
+        let view := wrong.views program (Code.entry c)
+        (match Code.rowAt c f.point f.act with
+         | .read p _ =>
+           (b.store.get? (child.reached p)).isNone &&
+             ({kind := .read, place := child.reached p} : Access).admitted child.reach.holding
+         | _ => false) &&
+          view.permits (wrong.judges program) &&
+          (match (wrong.judges program).obligations (view.member 1) with
+           | .proved => true | _ => false) &&
+          (match execRow child.reach (Code.rowAt c f.point f.act) b.store [] with
+           | .stuck why => why == "a read of a place that does not exist, holds no value or does not admit it" | _ => false)
+      | _ => false
+
+theorem failsAtBirth : fails = true := by decide +kernel
+
+
+/-- Running the writer first supplies the missing operand. It still
+does not justify division by that operand. -/
+def afterWriter : Bool :=
+  let c := wrong.code program
+  match stepBy c env (Machine.start c) [] with
+  | none => false
+  | some b =>
+    match stepBy c env.solo b [0], b.strand? [1] with
+    | some n, some child =>
+      match child.frames with
+      | [f] =>
+        match Code.rowAt c f.point f.act with
+        | .read p next =>
+          match n.store.get? (child.reached p) with
+          | some h =>
+            match next h with
+            | .outside why =>
+              match execRow child.reach (Code.rowAt c f.point f.act) n.store [] with
+              | .stuck cause => cause == why
+              | _ => false
+            | _ => false
+          | _ => false
+        | _ => false
+      | _ => false
+    | _, _ => false
+
+theorem domainAfterWriter : afterWriter = true := by decide +kernel
+
+theorem base : wrong.TrustedBase (fun _ => True) program env {} where
+  entry := (trusted zeroDivision_checked empty_startFormed).entry
+  host := {
+    histories := fun _ _ => True.intro
+    outcomes := by
+      intro m s st f store evs fn args waits dest writes next sig ty written _ _ declared
+      cases declared
+    inputs := by
+      intro m s st f store evs dest next ty _ _ typed
+      cases typed
+    status := by
+      intro n h ends
+      cases ends }
+  supplied := by
+    refine ⟨fun pt given => absurd rfl given, fun fn f found => ?_⟩
+    have none_ : (none : Option (Fn String Unit)) = some f := found
+    cases none_
+  definitions := by
+    intro m₀ m s₀ s st₀ st f₀ f fn sig ty written _ entry
+    cases entry
+  choice := by
+    intro _ _ _ _ _ _ _ _ _
+    exact (by decide +kernel : ((wrong.views program default).permits (wrong.judges program)) = true)
+
+open Kernel.MemberEntry
+
+theorem wrongSites :
+    (wrong.code program).sites ≠ (siteCodeOf (wrong.code program).base).sites := by
+  decide +kernel
+
+theorem noReading {given : ReadProgram.Given} {r : ReadProgram.Parallel}
+    (read : ReadProgram.readParallel given program = .ok r) (complete : r.unread = []) :
+    wrong.code program ≠ r.code := by
+  intro same
+  apply wrongSites
+  rw [same, ← ReadProgram.derivedCode read complete]
+
+/-- An initial instruction without a successful advance admits
+only the empty prefix. -/
+theorem onlyEntry {r : StrandReach} {initial row : Row SourcePt} {s t : Store} {events}
+    (stopped : ∀ a added next u, ¬ RowAdvance r initial s a added next u)
+    (path : RowPrefix r initial s row t events) : row = initial ∧ t = s := by
+  induction path with
+  | entry => exact ⟨rfl,rfl⟩
+  | step _ move ih => rw [ih.1,ih.2] at move; exact (stopped _ _ _ _ move).elim
+
+variable {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
+    {env : Env} {m b : Machine SourcePt} {y : StrandId} {k : MemberKey}
+    {w : Witness R} {row : Row SourcePt}
+
+theorem sameEntry (c : FirstCut w src start received env m b y k row)
+    (stopped : ∀ a added next u, ¬ RowAdvance c.child.reach c.initial b.store a added next u)
+    {other} (d : FirstCut w src start received env m b y k other) : other = c.initial := by
+  have eq := Option.some.inj (d.lookup.symm.trans c.lookup)
+  have frames := d.frames
+  rw [eq, c.frames] at frames
+  have path := d.path
+  rw [eq, (List.cons.inj frames).1.symm] at path
+  exact (onlyEntry stopped path).1
+
+theorem missing (val : CutValuation w src start received env m b y k) (c : FirstCut w src start received env m b y k row)
+    {p next} (initial : c.initial = .read p next) (empty : b.store.get? (c.child.reached p) = none)
+    (allowed : ({kind := .read, place := c.child.reached p} : Access).admitted c.child.reach.holding = true) :
+    ExpressionReading w src start received env m b y k val ∧
+    MissAuthority w src start received env m b y k ∧
+    WriteShapes w src start received env m b y k ∧
+    ClaimHandles w src start received env m b y k ∧
+    ¬ PrefixEvaluation w src start received env m b y k := by
+  have stopped : ∀ a added next u, ¬ RowAdvance c.child.reach c.initial b.store a added next u := by
+    rw [initial]
+    intro a added next u move
+    cases move with
+    | read ha _ hg =>
+      subst a
+      cases empty.symm.trans hg
+  have only : ∀ {r}, FirstCut w src start received env m b y k r → r = .read p next :=
+    fun d => (sameEntry c stopped d).trans initial
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  · intro why d
+    cases only d
+  · intro r d a value attempt _ miss
+    rw [only d] at attempt
+    cases attempt
+    obtain ⟨child,found,_,holding,_,_,route⟩ := childAccess d.launch
+    rw [d.post, c.lookup] at found
+    cases Option.some.inj found
+    have addr := route p
+    change (newCopies d.cs (y,0)).find? (fun (cell, _) => cell.covers p) = none at miss
+    rw [miss] at addr
+    rw [addr, holding] at allowed
+    change ({kind := .read, place := d.st.reached p} : Access).admitted d.st.reach.holding = true at allowed
+    change StarterRight d.st {kind := .read, place := p}
+    unfold StarterRight
+    cases eq : (d.st.reached p).root <;>
+      simp_all only [Access.admitted, List.contains_iff_mem, beq_self_eq_true, ↓reduceIte]
+  · intro _ _ _ d
+    cases only d
+  · intro _ _ _ d
+    cases only d
+  · intro ok
+    obtain ⟨t,evs,ctl,run⟩ := (Review2358.atCutIff c).mp ok
+    change execRow _ c.initial _ _ = _ at run
+    rw [initial, execRow] at run
+    split at run <;> try contradiction
+    all_goals simp_all [Strand.reached]
+
+/-- All the physical obligations hold even at a literal domain
+failure. The independent judgment must exclude it separately. -/
+theorem outside (c : FirstCut w src start received env m b y k row)
+    {why} (initial : c.initial = .outside why) :
+    ReadOrigins w src start received env m b y k ∧
+    MissAuthority w src start received env m b y k ∧
+    WriteShapes w src start received env m b y k ∧
+    ClaimHandles w src start received env m b y k ∧
+    ¬ PrefixEvaluation w src start received env m b y k := by
+  have stopped : ∀ a added next u, ¬ RowAdvance c.child.reach c.initial b.store a added next u := by
+    rw [initial]
+    intro _ _ _ _ move
+    cases move
+  have only : ∀ {r}, FirstCut w src start received env m b y k r → r = .outside why :=
+    fun d => (sameEntry c stopped d).trans initial
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  · intro r d p act
+    rw [only d] at act
+    rcases act with ⟨_,eq⟩ | ⟨_,_,eq⟩ <;> cases eq
+  · intro r d a value attempt
+    rw [only d] at attempt
+    cases attempt
+  · intro _ _ _ d
+    cases only d
+  · intro _ _ _ d
+    cases only d
+  · intro ok
+    obtain ⟨t,evs,ctl,run⟩ := (Review2358.atCutIff c).mp ok
+    change execRow _ c.initial _ _ = _ at run
+    rw [initial, execRow] at run
+    cases run
+
+/-- The model obligation for a syntactically total member is empty,
+including when the machine would be stuck at a missing read. -/
+theorem totalModels (val : CutValuation w src start received env m b y k)
+    (total : ∀ r, ∀ d : FirstCut w src start received env m b y k r,
+      ∀ s fn member, Indexed (R.code src) d.g.point s k.index fn member →
+        (context (R.code src) s fn member).owesNothing = true) :
+    OperandModels w src start received env m b y k val := by
+  intro r d s fn member idx _ _ owed
+  cases owed.symm.trans (total r d s fn member idx.index)
+
+end Probe.MemberReading
+
+namespace Probe.MemberReading
+open Kernel Kernel.SafetyControls Kernel.MemberEntry
+
+abbrev started := wrong.started program {} EntryStart.formed_empty
+abbrev key : MemberKey := ⟨[],0,1,true⟩
+def post := (stepBy started env (Machine.start started) []).getD (Machine.start started)
+
+theorem took : stepBy started env (Machine.start started) [] = some post := by
+  have h : (stepBy started env (Machine.start started) []).isSome = true := by decide +kernel
+  unfold post
+  cases e : stepBy started env (Machine.start started) [] with
+  | none => rw [e] at h; cases h
+  | some => rfl
+
+theorem birth : MemberStart started env post [1] key post := by
+  refine ⟨Machine.start started, [], .refl _, took, .refl _, ?_, ?_, rfl⟩
+  · exact List.not_mem_nil
+  · decide +kernel
+
+theorem answer : (wrong.judges program).obligations
+    ((viewsAt started (wrong.views program) post key.origin key.site).member key.index) = .proved := by
+  rfl
+
+/-- Every possible history ending at the tested birth needs no
+pre-read, loop header, or ownership trail. -/
+theorem prepared (w : Witness wrong) {y k} :
+    LaunchPreparation w program {} EntryStart.formed_empty env post post y k := by
+  apply prepareLaunch
+  intro ms p j run last same st g es cs q L batch layers need
+  obtain ⟨_,_,_,ready⟩ := L.running
+  have all : post.strands.all (fun t => t.frames.all fun f => f.point.refs.isEmpty) = true := by
+    decide +kernel
+  have parent := List.all_eq_true.mp all _ (List.mem_of_find?_eq_some batch.batch.parent)
+  have frames : st.frames.all (fun f => f.point.refs.isEmpty) = true := parent
+  have refs := List.isEmpty_iff.mp (List.all_eq_true.mp frames g
+    (by rw [ready.frames]; exact List.mem_cons_self))
+  rcases need with ne | ⟨site, found, loop⟩
+  · exact (ne refs).elim
+  have mem := List.mem_of_find?_eq_some found
+  have eq : site = ({fn := "main",first := [0],count := 2} : SourceSite) :=
+    List.mem_singleton.mp mem
+  subst site
+  exact (loop rfl).elim
+
+end Probe.MemberReading
+
+namespace Probe.MemberReading
+open Kernel Kernel.SafetyControls Kernel.MemberEntry
+
+def clean (x : String) : Bool :=
+  (copyPrefix :: temporaryStarts).all (fun w => !(x.startsWith w)) && !(namesOpened x)
+
+theorem openToken {x : String} (h : clean x = true) : OpenName x := by
+  obtain ⟨apart, bound⟩ := Bool.and_eq_true_iff.mp h
+  refine ⟨fun w mem pref => ?_, by simpa using bound⟩
+  have off := List.all_eq_true.mp apart w mem
+  simp [String.startsWith_string_iff.mpr pref] at off
+
+theorem readerNames : ReaderNames (wrong.code program).base.params (wrong.code program).base.source where
+  source := by
+    have ok : (wrong.source program).fns.all (fun f => f.params.all clean &&
+        f.body.all (fun s => s.tokens.all (fun t => clean t.text))) = true := by decide +kernel
+    intro f mem
+    obtain ⟨ps,stmts⟩ := Bool.and_eq_true_iff.mp (List.all_eq_true.mp ok f mem)
+    exact ⟨fun x hx => openToken (List.all_eq_true.mp ps x hx),
+      fun s hs t ht => openToken (List.all_eq_true.mp (List.all_eq_true.mp stmts s hs) t ht)⟩
+  target := by intro _ _ _ h; cases h
+  remaining := by intro _ _ _ _ _ h; cases h
+  release := by
+    intro pt act gone names e mem
+    change e ∈ releasesOf firstCaseLive pt act gone at mem
+    obtain ⟨x,hx,eq⟩ := List.mem_filterMap.mp mem
+    obtain ⟨_,_,rfl⟩ := Option.map_eq_some_iff.mp eq
+    change (!x.startsWith copyPrefix) = true
+    rw [names x hx]; rfl
+
+theorem past : PrefixInduction.Before started env (fun v => ¬ Race v.trace ∧ Prior v) post := by
+  intro u v src reach step rest
+  have lt := Nat.lt_of_lt_of_le (StrandSteps.taken_lt reach step)
+    (StrandSteps.taken_le (reach.tail step) rest)
+  cases reach with
+  | step _ n _ who first path =>
+    have eq : n = post := by
+      cases who with
+      | terminate => cases first
+      | host id => cases id <;> cases first
+      | strand id =>
+        cases id with
+        | cons => cases first
+        | nil =>
+          change stepBy started env (Machine.start started) [] = some n at first
+          unfold post
+          rw [first]
+          rfl
+    subst n
+    exact (Nat.not_le_of_lt lt (StrandSteps.taken_le ((Reaches.refl _).tail first) path)).elim
+  | refl =>
+    refine ⟨?_, ?_, ?_, ?_⟩
+    · intro h; cases h
+    · intro r h got; cases got
+    · intro h mem; cases mem
+    · intro o ob found; cases found
+
+theorem installed (w : Witness wrong) :
+    ∃ row, Nonempty (FirstCut w program {} EntryStart.formed_empty env post post [1] key row) :=
+  Review2358.installed (prepared w) accepted base readerNames past birth answer
+
+def absent (st : Strand SourcePt) (f : Frame SourcePt) : Bool :=
+  match Code.rowAt started f.point f.act with
+  | .read p _ =>
+    (post.store.get? (st.reached p)).isNone &&
+      ({kind := .read, place := st.reached p} : Access).admitted st.reach.holding
+  | _ => false
+
+theorem separated (w : Witness wrong)
+    (val : CutValuation w program {} EntryStart.formed_empty env post post [1] key) :
+    ExpressionReading w program {} EntryStart.formed_empty env post post [1] key val ∧
+    MissAuthority w program {} EntryStart.formed_empty env post post [1] key ∧
+    WriteShapes w program {} EntryStart.formed_empty env post post [1] key ∧
+    ClaimHandles w program {} EntryStart.formed_empty env post post [1] key ∧
+    ¬ PrefixEvaluation w program {} EntryStart.formed_empty env post post [1] key := by
+  obtain ⟨r,⟨c⟩⟩ := installed w
+  have check : (post.strand? [1]).any (fun t => t.frames.head?.any (absent t)) = true := by
+    decide +kernel
+  rw [c.lookup, Option.any_some, c.frames] at check
+  change absent c.child c.f = true at check
+  unfold absent at check
+  change (match c.initial with
+    | .read p _ => (post.store.get? (c.child.reached p)).isNone &&
+        ({kind := .read, place := c.child.reached p} : Access).admitted c.child.reach.holding
+    | _ => false) = true at check
+  cases e : c.initial <;> rw [e] at check <;> try cases check
+  case read =>
+    obtain ⟨empty,allowed⟩ := Bool.and_eq_true_iff.mp check
+    exact missing val c e (Option.isNone_iff_eq_none.mp empty) allowed
+
+#print axioms separated
+end Probe.MemberReading
+
+namespace Probe.MemberReading
+open Kernel Kernel.SafetyControls Kernel.MemberEntry
+
+/-- This witness is data only. Its presence does not assert that
+the supplied tables describe the records. -/
+noncomputable def witness : Witness wrong where
+  nodeOf := {node := fun _ => none}
+  views := ⟨fun _ => "", fun _ n => n⟩
+  inMember _ := none
+  memberEnd _ := none
+  keyOrigins := ⟨fun _ => [], fun _ _ _ _ _ => none⟩
+  ownVal _ _ _ := 0
+  callVal _ _ _ := 0
+  targets _ _ _ := none
+  variantOf _ _ := none
+  okTag := 0
+  errTag := 1
+  types := ⟨fun _ => none, "Bool", fun _ _ _ => none, fun _ => none, fun _ _ => none⟩
+  atLaunch := siteReading started env
+
+theorem noEvaluation :
+    ¬ PrefixEvaluation witness program {} EntryStart.formed_empty env post post [1] key :=
+  (separated witness (fun _ _ _ => ⟨fun _ => none, fun _ => none, fun _ => none, fun _ => none⟩)).2.2.2.2
+
+abbrev fabricated : SourceSite := {fn := "main", first := [0], count := 2}
+
+theorem rejected :
+    ((wrong.source program).fn? "main").any (fun fn =>
+      (context (wrong.code program) fabricated fn (.statement [0] [1])).proved) = false := by
+  decide +kernel
+
+#print axioms noEvaluation
+end Probe.MemberReading
+
+namespace Probe.MemberReading
+open Kernel Kernel.SafetyControls Kernel.MemberEntry
+
+theorem noJudgment {w : Witness wrong} {row}
+    (c : FirstCut w program {} EntryStart.formed_empty env post post [1] key row)
+    {s fn member} (h : c.Judged s fn member) : False := by
+  have site : s = fabricated := List.mem_singleton.mp (List.mem_of_find?_eq_some h.index.here)
+  subst s
+  have atMember : some (SoloMember.statement [0] [1]) = some member := h.index.path
+  cases Option.some.inj atMember
+  have found : (wrong.source program).fn? "main" = some fn := h.index.fn
+  have no := rejected
+  rw [found, Option.any_some, h.proved] at no
+  cases no
+
+theorem modelsWithoutSuccess (val : CutValuation witness program {} EntryStart.formed_empty env post post [1] key) :
+    OperandModels witness program {} EntryStart.formed_empty env post post [1] key val ∧
+    ¬ PrefixEvaluation witness program {} EntryStart.formed_empty env post post [1] key := by
+  refine ⟨?_,noEvaluation⟩
+  intro _ c _ _ _ judged
+  exact (noJudgment c judged).elim
+
+end Probe.MemberReading
+
+namespace Probe.MemberReading
+open Kernel Kernel.SafetyControls Kernel.MemberEntry
+
+/-- For the other statement the syntax reduces to one whole write.
+Only the root and authority matter, even when the binding is vacant. -/
+def singleWrite (t : Strand SourcePt) (f : Frame SourcePt) : Bool :=
+  match Code.rowAt started f.point f.act with
+  | .write p _ (.finish _) =>
+    let q := t.reached p
+    q.path.isEmpty && post.store.rootExists q.root &&
+      ({kind := .write, place := q} : Access).admitted t.writes
+  | _ => false
+
+theorem oneCut {reach : StrandReach} {s t : Store} {events} {p v ctl} {row : Row SourcePt}
+    (path : RowPrefix reach (.write p v (.finish ctl)) s row t events) :
+    (row = .write p v (.finish ctl) ∧ t = s) ∨ row = .finish ctl := by
+  induction path with
+  | entry => exact .inl ⟨rfl,rfl⟩
+  | step _ move ih =>
+    rcases ih with ⟨eq,rfl⟩ | eq <;> rw [eq] at move <;> cases move
+    exact .inr rfl
+
+theorem writer (w : Witness wrong) :
+    PrefixEvaluation w program {} EntryStart.formed_empty env post post [0] ⟨[],0,0,true⟩ := by
+  intro row c more
+  have check : (post.strand? [0]).any (fun t => t.frames.head?.any (singleWrite t)) = true := by
+    decide +kernel
+  rw [c.lookup, Option.any_some, c.frames] at check
+  change singleWrite c.child c.f = true at check
+  unfold singleWrite at check
+  have path := c.path
+  cases eq : Code.rowAt started c.f.point c.f.act <;> rw [eq] at check <;> try cases check
+  case write p v next =>
+    cases next <;> try cases check
+    case finish ctl =>
+      change RowPrefix c.child.reach (Code.rowAt started c.f.point c.f.act) _ _ _ _ at path
+      rw [eq] at path
+      obtain ⟨atWrite,store⟩ := (oneCut path).resolve_right (more ctl)
+      change CutOperands _ _ _ _ _ row
+      generalize c.t = t at store ⊢
+      rw [store]
+      obtain ⟨bounds,allowed⟩ := Bool.and_eq_true_iff.mp check
+      obtain ⟨whole,live⟩ := Bool.and_eq_true_iff.mp bounds
+      have empty := List.isEmpty_iff.mp whole
+      suffices ∀ r, r = .write p v (.finish ctl) →
+          CutOperands wrong program c.child c.f post.store r from this row atWrite
+      rintro _ rfl
+      refine ⟨Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr ⟨?_,rfl⟩,allowed⟩,?_⟩
+      · simp [Store.placeExists, empty, live]
+      · cases v <;> simp [FitsWrite, Store.takesAt, Store.selectsEntry, empty]
+
+theorem writerInstalled :
+    ∃ row, Nonempty (FirstCut witness program {} EntryStart.formed_empty env post post [0] ⟨[],0,0,true⟩ row) := by
+  have member : MemberStart started env post [0] ⟨[],0,0,true⟩ post :=
+    ⟨Machine.start started, [], .refl _, took, .refl _, List.not_mem_nil, by decide +kernel, rfl⟩
+  exact Review2358.installed (prepared witness) accepted base readerNames past member rfl
+
+theorem writerSucceeds :
+    ∃ row, ∃ c : FirstCut witness program {} EntryStart.formed_empty env post post [0] ⟨[],0,0,true⟩ row,
+      ∃ t evs ctl, execRow c.child.reach c.initial post.store [] = .ok t evs ctl := by
+  obtain ⟨row,⟨c⟩⟩ := writerInstalled
+  exact ⟨row,c,(Review2358.atCutIff c).mp (writer witness)⟩
+
+#print axioms writerSucceeds
+end Probe.MemberReading

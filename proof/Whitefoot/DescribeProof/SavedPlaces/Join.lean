@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.HeldReferences.Join
-import Whitefoot.DescribeProof.SavedPlaces.Sources
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.Join
+public import Whitefoot.DescribeProof.SavedPlaces.Sources
 
 /-!
 # Locations on the input a join took [REF-1, STATE-3]
@@ -8,6 +10,9 @@ The root that holds the reference and the root it selects can each
 get a joined version. The former inherits the input's locations, the
 latter its content. Both use the same input number.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.SavedPlaces
 

@@ -1,9 +1,14 @@
-import Whitefoot.DescribeProof.Expressions.DescriptorActs
-import Whitefoot.DescribeProof.Expressions.Borrows
-import Whitefoot.DescribeProof.Expressions.RunParts
-import Whitefoot.DescribeProof.Expressions.RunWalks
+module
+
+public import Whitefoot.DescribeProof.Expressions.DescriptorActs
+public import Whitefoot.DescribeProof.Expressions.Borrows
+public import Whitefoot.DescribeProof.Expressions.RunParts
+public import Whitefoot.DescribeProof.Expressions.RunWalks
 
 /-! # The cut between reading a descriptor and forming its range -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

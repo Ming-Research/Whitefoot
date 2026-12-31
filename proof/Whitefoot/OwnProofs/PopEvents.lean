@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.TakenPlaces
-import Whitefoot.OwnProofs.ExchangeEvents
+module
+
+public import Whitefoot.OwnProofs.TakenPlaces
+public import Whitefoot.OwnProofs.ExchangeEvents
 
 /-!
 # The accesses of an end take go on (part L4)
@@ -13,6 +15,9 @@ The length word lies beside the slots, so the element taken is not above it,
 and a place that has an element is no map (`keyed_empty`): the write of the
 length goes on (`length_goes`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace EventCut

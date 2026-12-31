@@ -1,10 +1,12 @@
-import Whitefoot.OwnProofs.OtherSteps
-import Whitefoot.OwnProofs.OffsetReads
-import Whitefoot.OwnProofs.PlaceReads
-import Whitefoot.OwnProofs.ReferenceReads
-import Whitefoot.OwnProofs.RowPart
-import Whitefoot.OwnProofs.StateHeld
-import Whitefoot.OwnProofs.StepSharesWaits
+module
+
+public import Whitefoot.OwnProofs.OtherSteps
+public import Whitefoot.OwnProofs.OffsetReads
+public import Whitefoot.OwnProofs.PlaceReads
+public import Whitefoot.OwnProofs.ReferenceReads
+public import Whitefoot.OwnProofs.RowPart
+public import Whitefoot.OwnProofs.StateHeld
+public import Whitefoot.OwnProofs.StepSharesWaits
 
 /-!
 # Each read of a waiting guard is defined (part L4)
@@ -26,6 +28,9 @@ other reference of the frame selects a place of a state (`stateRootsHeld`), and
 each binding of the statement names one of the objects the evaluation is made
 for.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace GuardReads

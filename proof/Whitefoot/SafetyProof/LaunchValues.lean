@@ -1,7 +1,12 @@
-import Whitefoot.SafetyProof.LaunchInputs
-import Whitefoot.SafetyProof.LaunchHeader
-import Whitefoot.CallProof.MemberInherited
-import Whitefoot.SourceSiblings
+module
+
+public import Whitefoot.SafetyProof.LaunchInputs
+public import Whitefoot.SafetyProof.LaunchHeader
+public import Whitefoot.CallProof.MemberInherited
+public import Whitefoot.SourceSiblings
+
+@[expose] public section
+
 
 namespace Kernel.MemberEntry
 open CallProof

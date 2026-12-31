@@ -1,4 +1,6 @@
-import Whitefoot.SyntaxProof.DeliveryLeaves
+module
+
+public import Whitefoot.SyntaxProof.DeliveryLeaves
 
 /-!
 # The two judgments agree on every statement, value form and arm
@@ -11,6 +13,9 @@ deliveries and a delivering path of each nested value form (`w_mot`), and
 `judge_iff` reads `judgeInitializer` and `pathsDeliver` of a value form from
 its branches.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

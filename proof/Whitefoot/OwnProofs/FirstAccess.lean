@@ -1,11 +1,13 @@
-import Whitefoot.OwnProofs.RunStops
-import Whitefoot.OwnProofs.DistinctReleases
-import Whitefoot.OwnProofs.ExitHistory
-import Whitefoot.OwnProofs.OccupiedReleases
-import Whitefoot.OwnProofs.OffsetReads
-import Whitefoot.OwnProofs.PlaceReads
-import Whitefoot.OwnProofs.RowPart
-import Whitefoot.OwnProofs.HostLands
+module
+
+public import Whitefoot.OwnProofs.RunStops
+public import Whitefoot.OwnProofs.DistinctReleases
+public import Whitefoot.OwnProofs.ExitHistory
+public import Whitefoot.OwnProofs.OccupiedReleases
+public import Whitefoot.OwnProofs.OffsetReads
+public import Whitefoot.OwnProofs.PlaceReads
+public import Whitefoot.OwnProofs.RowPart
+public import Whitefoot.OwnProofs.HostLands
 
 /-!
 # The first access of an event is defined (part L4)
@@ -24,6 +26,9 @@ The frame invariant says what the store holds at the start of a row, so it
 decides the first access of any row, completed or not
 (`firstAccessesDefined`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace FirstAccess

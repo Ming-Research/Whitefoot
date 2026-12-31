@@ -1,4 +1,6 @@
-import Whitefoot.Ownership
+module
+
+public import Whitefoot.Ownership
 
 /-!
 # References and the ownership analysis of a body (REF-1, REF-2, REF-3, REF-4, OWN-8)
@@ -11,6 +13,9 @@ predicate. `analyzeBody` runs the judgments of chapter 7 over a body in one
 forward pass in source order, repeated until each loop header's summary of
 its reference variables settles.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -331,15 +336,15 @@ def lengthSubjects (st : AState Ty) (p : RPlace Ty) : List (Loc Ty × RPlace Ty)
         (target, subject)
   | _, _ => [(.path p, p)]
 
-private def captureOf (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option (BoundCapture Ty) :=
+def captureOf (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option (BoundCapture Ty) :=
   (holderOf c p).map fun r => ⟨r, st.refSubjects.countP (·.1 == r), p.steps.drop 1⟩
 
-private def boundOperand (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : BoundOperand Ty :=
+def boundOperand (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : BoundOperand Ty :=
   ⟨lengthSubjects st p, captureOf c st p⟩
 
 /-- The suffix below a definite target, through a path or one captured
 target. A cover alone does not identify the target. -/
-private def boundSuffix (target place : Loc Ty) : Option (List (StepR Ty)) :=
+def boundSuffix (target place : Loc Ty) : Option (List (StepR Ty)) :=
   match target, place with
   | .path a, .path b =>
     if a.root == b.root && a.steps.isPrefixOf b.steps then some (b.steps.drop a.steps.length) else none
@@ -350,7 +355,7 @@ private def boundSuffix (target place : Loc Ty) : Option (List (StepR Ty)) :=
 /-- A storage length depends on its length word and on the selections
 leading to it. An index uses its base's descriptor, and a segment can
 depend on the shape of its entire base. -/
-private def boundSupport (place : Loc Ty) : List (Loc Ty) :=
+def boundSupport (place : Loc Ty) : List (Loc Ty) :=
   let (root, steps) := match place with
     | .path p => (Loc.path { p with steps := [] }, p.steps)
     | .cover a i s measured => (Loc.cover a i [] measured, s)
@@ -364,14 +369,14 @@ private def boundSupport (place : Loc Ty) : List (Loc Ty) :=
     (base.extend [step], acc)) (root, [])
   (if steps.getLast?.any StepR.selectsElems then place else place.extend [.measure Layout.len]) :: supports
 
-private def fixedPrefix (p : RPlace Ty) : RPlace Ty :=
+def fixedPrefix (p : RPlace Ty) : RPlace Ty :=
   { p with steps := p.steps.takeWhile fun
       | .field .. | .payload .. | .measure .. => true
       | _ => false }
 
 /-- Captured offsets and fixed projections of entry targets keep their
 identities during the row. A separation there also separates descendants. -/
-private def boundSeparation (c : Ctx Ty) : Query Ty → Bool
+def boundSeparation (c : Ctx Ty) : Query Ty → Bool
   | .apart a b =>
     match a.root, b.root with
     | .refParam _, .refParam _ | .refParam _, .constant _ | .constant _, .refParam _ =>
@@ -383,10 +388,10 @@ private def boundSeparation (c : Ctx Ty) : Query Ty → Bool
   | .le a b => c.proves (.le a b)
   | _ => false
 
-private def boundApart (c : Ctx Ty) (place write : Loc Ty) : Bool :=
+def boundApart (c : Ctx Ty) (place write : Loc Ty) : Bool :=
   (boundSupport place).all fun q => !overlapsLoc c.tc (boundSeparation c) q write
 
-private def exchangeSubject (c : Ctx Ty) (place : Loc Ty) (capture : Option (BoundCapture Ty))
+def exchangeSubject (c : Ctx Ty) (place : Loc Ty) (capture : Option (BoundCapture Ty))
     (target donor : BoundOperand Ty) : Option ((Loc Ty × RPlace Ty) × Option (BoundCapture Ty)) := do
   let [source] := donor.subjects | none
   let separate := fun dest => judgeLoc c.tc (boundSeparation c) dest source.1 != .overlap
@@ -404,7 +409,7 @@ private def exchangeSubject (c : Ctx Ty) (place : Loc Ty) (capture : Option (Bou
 
 /-- Follow a length to its predecessor, recording whether the exchange
 changed its source. Each bound follows at most one predecessor per write. -/
-private def boundBefore (c : Ctx Ty) (subject : Loc Ty × RPlace Ty)
+def boundBefore (c : Ctx Ty) (subject : Loc Ty × RPlace Ty)
     (capture : Option (BoundCapture Ty)) (exchanged : Bool) :
     BoundWrite Ty → Option ((Loc Ty × RPlace Ty) × Option (BoundCapture Ty) × Bool)
   | .write ws => if ws.all (boundApart c subject.1) then some (subject, capture, exchanged) else none
@@ -426,9 +431,9 @@ private def boundBefore (c : Ctx Ty) (subject : Loc Ty × RPlace Ty)
 about a length speaks of the row's entry, so a row with an earlier write, an
 exchange or an overwrite or a call that writes the length included, reads it
 only through the history. -/
-private def AState.hasWrites (st : AState Ty) : Bool := !st.boundWrites.isEmpty
+def AState.hasWrites (st : AState Ty) : Bool := !st.boundWrites.isEmpty
 
-private def capturedLength (st : AState Ty) (capture : BoundCapture Ty) : Option (CapturedLength Ty) := do
+def capturedLength (st : AState Ty) (capture : BoundCapture Ty) : Option (CapturedLength Ty) := do
   guard capture.suffix.isEmpty
   let holder ← st.holders.find? (·.name == capture.holder)
   guard (holder.invalid.isNone && holder.capturedRange)
@@ -437,14 +442,14 @@ private def capturedLength (st : AState Ty) (capture : BoundCapture Ty) : Option
     some ⟨⟨holder.targets.map (fun l => (l, base)), some capture⟩, 0⟩
   else (st.refSubjects.lookup capture.holder).bind (·.lengthOrigin)
 
-private def provesBoundBefore (c : Ctx Ty) (writes : List (BoundWrite Ty))
+def provesBoundBefore (c : Ctx Ty) (writes : List (BoundWrite Ty))
     (subject : Loc Ty × RPlace Ty) (capture : Option (BoundCapture Ty))
     (query : RPlace Ty → Query Ty) (needsBound : Bool) : Bool :=
   let source : Option ((Loc Ty × RPlace Ty) × Option (BoundCapture Ty) × Bool) :=
     writes.foldlM (fun (s, origin, changed) w => boundBefore c s origin changed w) (subject, capture, false)
   source.any fun (entry, _, changed) => !(needsBound || changed) || c.proves (query entry.2)
 
-private def boundAtFormation (c : Ctx Ty) (st : AState Ty) (base : RPlace Ty)
+def boundAtFormation (c : Ctx Ty) (st : AState Ty) (base : RPlace Ty)
     (query : RPlace Ty → Query Ty) (onlyExchanged : Bool := false) : Bool :=
   let capture := captureOf c st base
   let needsBound := !onlyExchanged || capture.any (·.generation != 0)
@@ -554,12 +559,12 @@ def AState.bindRef (st : AState Ty) (r : String) (ls : List (Loc Ty))
               [{ name := r, targets := ls, capturedRange, dependencies }],
             refSubjects := (r, subjects) :: st.refSubjects }
 
-private def formationCapturesRange (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Bool :=
+def formationCapturesRange (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Bool :=
   match (writtenSteps c p).2.getLast? with
   | some step => step.selectsElems
   | none => (holderOf c p).any fun r => (st.holders.find? (·.name == r)).any (·.capturedRange)
 
-private def formationSubjects (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : RefSubjects Ty :=
+def formationSubjects (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : RefSubjects Ty :=
   let operand := boundOperand c st p
   let lengthOrigin := match (writtenSteps c p).2.getLast? with
     | some step =>

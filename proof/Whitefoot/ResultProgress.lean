@@ -1,6 +1,11 @@
-import Whitefoot.StatementProgress
+module
+
+public import Whitefoot.StatementProgress
 
 /-! # Result lists, tuple binding and returned values -/
+
+@[expose] public section
+
 
 namespace Kernel.RowProgress
 variable {T : Type} [Journal T] {tc : TypeCells T} {x : SourceTypes T} {prm : RowParams} {src : Source}

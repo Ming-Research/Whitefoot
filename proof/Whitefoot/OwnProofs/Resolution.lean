@@ -1,6 +1,8 @@
-import Whitefoot.OwnProofs.Consequences
-import Whitefoot.OwnProofs.Joins
-import Whitefoot.OwnProofs.SuffixOverlap
+module
+
+public import Whitefoot.OwnProofs.Consequences
+public import Whitefoot.OwnProofs.Joins
+public import Whitefoot.OwnProofs.SuffixOverlap
 
 /-!
 # Part L4, block G, part 2. First-event places [REF-1, REF-2, OWN-17]
@@ -9,6 +11,9 @@ The first event starts in the recorded state even if the machine cannot
 finish the row. Operand evaluation can end validity and liveness. The
 checks at each operand therefore give the required facts on entry too.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace FirstEvent

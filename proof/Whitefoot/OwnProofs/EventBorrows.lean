@@ -1,5 +1,7 @@
-import Whitefoot.OperandsFollow
-import Whitefoot.OwnProofs.LaterAccesses
+module
+
+public import Whitefoot.OperandsFollow
+public import Whitefoot.OwnProofs.LaterAccesses
 
 /-!
 # What a direct borrow in an event's arguments is resolved from (part L4)
@@ -30,6 +32,9 @@ target of the row, whose other contents the row does not say. Then the entry
 target itself is on the way, or none of the entry targets is
 (`Begins.on_way`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace EventCut

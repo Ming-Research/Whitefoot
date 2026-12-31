@@ -1,4 +1,6 @@
-import Whitefoot.OwnProofs.Interface
+module
+
+public import Whitefoot.OwnProofs.Interface
 
 /-!
 # Part L4, block E: the origins of references and pending work
@@ -7,6 +9,9 @@ The two step proofs use these statements about a realized execution. At a
 step they have agreement at its source (`StepFrom`). The intermediate store
 and trace after a row belong to `afterRow`, before the control takes effect.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ExitFacts

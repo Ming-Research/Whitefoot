@@ -1,7 +1,12 @@
-import Whitefoot.Modules.Selection
-import Whitefoot.Modules.Statements
+module
+
+public import Whitefoot.Modules.Selection
+public import Whitefoot.Modules.Statements
 
 /-! # Resolved declarations belong to the bound unit (PROG-1) -/
+
+@[expose] public section
+
 
 namespace Kernel.Modules
 

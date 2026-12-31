@@ -1,6 +1,11 @@
-import Whitefoot.StateProof.HeaderMeasures
+module
+
+public import Whitefoot.StateProof.HeaderMeasures
 
 /-! # Plain measures along the actual list of acts, before a join or closure -/
+
+@[expose] public section
+
 
 namespace Kernel.StateProof
 open Extend Growing

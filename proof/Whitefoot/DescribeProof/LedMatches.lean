@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.LedObservations
+module
+
+public import Whitefoot.DescribeProof.LedObservations
 
 /-!
 # Matching a named part to an observation (part L8, #2191)
@@ -8,6 +10,9 @@ For a quantified position, specialize the contract's observation to the
 offsets of the walk. The suffix below the last relevant step can then
 be left unread.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.LedAlike
 

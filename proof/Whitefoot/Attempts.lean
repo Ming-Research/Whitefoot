@@ -1,5 +1,7 @@
-import Whitefoot.StatementHeaders
-import Whitefoot.StuckOwners
+module
+
+public import Whitefoot.StatementHeaders
+public import Whitefoot.StuckOwners
 
 /-!
 # What a row attempts, whether or not it completes
@@ -20,6 +22,9 @@ read-only handle writes nothing of its state (`readOnlyStatesKept`); that the ro
 bindings the state holds (`programPlacesNamed`); and that a result no binding
 receives owns nothing (`resultsReceived`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.Forms.BeginBinding
-import Whitefoot.OwnProofs.ExitGuards
-import Whitefoot.OwnProofs.GuardReads
-import Whitefoot.OwnProofs.StateRuns
-import Whitefoot.OwnProofs.UpdateEvents
+module
+
+public import Whitefoot.DescribeProof.Forms.BeginBinding
+public import Whitefoot.OwnProofs.ExitGuards
+public import Whitefoot.OwnProofs.GuardReads
+public import Whitefoot.OwnProofs.StateRuns
+public import Whitefoot.OwnProofs.UpdateEvents
 
 /-!
 # An atomic binding is not read before it is written (part L8, #2123)
@@ -11,6 +13,9 @@ A binding of an atomic statement can have a valid holder only where
 the statement is open. A captured index or a key cannot read that
 binding either. A key's bytes lie in the storage its holder selects.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

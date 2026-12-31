@@ -1,4 +1,6 @@
-import Whitefoot.OwnProofs.PlaceReads
+module
+
+public import Whitefoot.OwnProofs.PlaceReads
 
 /-!
 # A row's read of a reference variable names it (part L4)
@@ -12,6 +14,9 @@ a map's key goes through, or of the binding a captured subscript is of
 each of these [REF-2], so a reference that a row reads is one it held valid.
 A row that reads no reference shows nothing of it (#1998).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace PlaceReads

@@ -1,8 +1,13 @@
-import Whitefoot.StateProof.SourceMeasures
-import Whitefoot.StateProof.ReturnMeasures
-import Whitefoot.StateProof.AtomicMeasures
+module
+
+public import Whitefoot.StateProof.SourceMeasures
+public import Whitefoot.StateProof.ReturnMeasures
+public import Whitefoot.StateProof.AtomicMeasures
 
 /-! # Measures in the facts of source edges -/
+
+@[expose] public section
+
 
 namespace Kernel.StateProof
 open Extend DescribeProof.Formed

@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Expressions.GuardSite
-import Whitefoot.DescribeProof.Expressions.Taken
+module
+
+public import Whitefoot.DescribeProof.Expressions.GuardSite
+public import Whitefoot.DescribeProof.Expressions.Taken
 
 /-!
 # Finding a handle again while waiting (#2182)
@@ -8,6 +10,9 @@ The strand no longer executes the row which began the statement. The
 reads of a handle are still ordinary row reads, with their events, but
 the validity of each reference must come from the waiting frame.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

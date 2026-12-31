@@ -1,7 +1,9 @@
-import Whitefoot.OwnProofs.Consequences
-import Whitefoot.OwnProofs.Joins
-import Whitefoot.OwnProofs.Resolution
-import Std.Data.String.ToNat
+module
+
+public import Whitefoot.OwnProofs.Consequences
+public import Whitefoot.OwnProofs.Joins
+public import Whitefoot.OwnProofs.Resolution
+public import Std.Data.String.ToNat
 
 /-!
 # Part L4, block G, part 5. Distinct places on an edge [STOR-3]
@@ -14,6 +16,9 @@ pending release. Selection here needs no assumption of occupancy. No
 place in the list is the place of an earlier release or lies under it
 (`releasesOrdered`), so no release takes the value of a later one.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ExitPlaces

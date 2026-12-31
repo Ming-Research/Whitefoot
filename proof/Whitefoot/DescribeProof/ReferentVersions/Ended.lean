@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.ReferentVersions.OwnWrites
-import Whitefoot.DescribeProof.ReferentVersions.EntryKept
-import Whitefoot.DescribeProof.ReferentVersions.Uses
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.OwnWrites
+public import Whitefoot.DescribeProof.ReferentVersions.EntryKept
+public import Whitefoot.DescribeProof.ReferentVersions.Uses
 
 /-!
 # A parameter valid after acts was valid before them (#2199)
@@ -13,6 +15,9 @@ reference is valid after acts only where it was before them. A write through
 another reference does not reach the binding either, since it puts a value where
 one is and the binding holds a reference.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

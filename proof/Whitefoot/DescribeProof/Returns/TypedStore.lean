@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Returns.PartsReplaced
-import Whitefoot.DescribeProof.RootsOnce
+module
+
+public import Whitefoot.DescribeProof.Returns.PartsReplaced
+public import Whitefoot.DescribeProof.RootsOnce
 
 /-!
 # Each root holds values of its type after a call [TYPE-2]
@@ -9,6 +11,9 @@ Every other root observes what it did, since the written places lie apart from i
 A state lists a root once (`OneEach`), so its version there is the one it is looked
 up by, and the root has one type.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

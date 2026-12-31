@@ -1,4 +1,6 @@
-import Whitefoot.FirstCaseProof.Segments
+module
+
+public import Whitefoot.FirstCaseProof.Segments
 
 /-!
 # The refused case as a literal record
@@ -10,6 +12,9 @@ record (`SyntaxProof/LiteralRecord.lean`, `LitFacts`), so that its refusal
 derive: its tokens, its items, and its segments, whose words, ranges and
 cuts are the first case's (`Segments.lean`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

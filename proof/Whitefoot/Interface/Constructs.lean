@@ -1,5 +1,7 @@
-import Whitefoot.Realizes
-import Whitefoot.Rows
+module
+
+public import Whitefoot.Realizes
+public import Whitefoot.Rows
 
 /-!
 # What this part gives the construct table (part L2)
@@ -25,6 +27,9 @@ source at the points of its rows (`readBodies`, `ReadBodies/Body.lean`), each
 binding named as the rows name its root, and `ReadBodies.params`
 (`ReadBodies/Releases.lean`) gives the rows these parameters from them.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

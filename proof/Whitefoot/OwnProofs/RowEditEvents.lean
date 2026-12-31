@@ -1,4 +1,6 @@
-import Whitefoot.OwnProofs.RowEditFacts
+module
+
+public import Whitefoot.OwnProofs.RowEditFacts
 
 /-!
 # Part L4, block D, part 5c4d. The tests an event's effects pass
@@ -8,6 +10,9 @@ event's judgment makes: an invalidation, a binding or a death. This file
 records the invalidating events of those operations (`Steps`), so that the
 tests the surviving reference passed are read from the final state.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.RowEditEvents
 

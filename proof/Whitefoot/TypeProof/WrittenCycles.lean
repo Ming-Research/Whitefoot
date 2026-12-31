@@ -1,6 +1,8 @@
-import Whitefoot.TypeProof.Instances
-import Whitefoot.Modules.Acyclic
-import Whitefoot.TypeProof.Names
+module
+
+public import Whitefoot.TypeProof.Instances
+public import Whitefoot.Modules.Acyclic
+public import Whitefoot.TypeProof.Names
 
 /-! # Written cycles in one module (L3, part 13a)
 
@@ -8,6 +10,9 @@ A use can read arguments in a binding's record or a member in its
 interface. Each change of scope follows a module dependency. Only the
 two ends of a written arc need to belong to the bound unit.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace L3.WrittenCycles
@@ -91,11 +96,11 @@ private theorem along_row (h : p.mayName m n = true) : Along p m n := by
   simp only [Modules.Program.mayName, Bool.or_eq_true, beq_iff_eq, List.contains_iff_mem] at h
   exact h.elim (fun e => .inl e.symm) (fun e => .inr (.step e))
 
-private def RefFrom (p : Modules.Program) (m : ModId) : DeclRef → Prop
+def RefFrom (p : Modules.Program) (m : ModId) : DeclRef → Prop
   | .decl n _ => Along p m n
   | .prel _ => True
 
-private def TypeFrom (p : Modules.Program) (m : ModId) : DeclId → Prop
+def TypeFrom (p : Modules.Program) (m : ModId) : DeclId → Prop
   | .program n _ => Along p m n
   | _ => True
 
@@ -238,7 +243,7 @@ private theorem nominal_from (res : LookupExtendsResolve) {k : Nat} {rest : Modu
   all_goals cases he
   all_goals first | exact True.intro | exact type_of_ref (lookup_ref res hl)
 
-private def CalleeFrom (sc : NameScope) : Option CalleeIs → Prop
+def CalleeFrom (sc : NameScope) : Option CalleeIs → Prop
   | some (.source n _ _) => Along sc.p sc.m n
   | some (.construct i _) => TypeFrom sc.p sc.m i
   | _ => True
@@ -285,7 +290,7 @@ private theorem callee_from (res : LookupExtendsResolve) (cx : TCtx) (pt : Point
 The recursive premises keep the property for each immediate argument.
 In particular they also cover function arguments inside a nominal. -/
 
-private inductive Named (p : Modules.Program) (m : ModId) : Argument → Prop where
+inductive Named (p : Modules.Program) (m : ModId) : Argument → Prop where
   | typeParam (j) : Named p m (.typeParam j)
   | fnParam (j) : Named p m (.fnParam j)
   | constant (c) : Named p m (.constant c)
@@ -295,12 +300,12 @@ private inductive Named (p : Modules.Program) (m : ModId) : Argument → Prop wh
   | nominal {i xs} : TypeFrom p m i → (∀ a ∈ xs, Named p m a) → Named p m (.nominal i xs)
   | function {r xs} : RefFrom p m r → (∀ a ∈ xs, Named p m a) → Named p m (.function r xs)
 
-private def ArgsFrom (p : Modules.Program) (m : ModId) (xs : List Argument) : Prop :=
+def ArgsFrom (p : Modules.Program) (m : ModId) (xs : List Argument) : Prop :=
   ∀ a ∈ xs, Named p m a
 
 variable {a b : Argument} {xs ys : List Argument}
 
-private theorem Named.subterm (ha : Named p m a) (h : Subterm a b) : Named p m b := by
+theorem Named.subterm (ha : Named p m a) (h : Subterm a b) : Named p m b := by
   induction h with
   | self => exact ha
   | nominal _ _ x _ hx _ ih =>
@@ -311,7 +316,7 @@ private theorem Named.subterm (ha : Named p m a) (h : Subterm a b) : Named p m b
     | function _ args => exact ih (args x hx)
   | left _ _ _ _ _ ih | right _ _ _ _ _ ih => exact ih (.constant _)
 
-private theorem Named.lift (ha : Named p n a) (h : Along p m n) : Named p m a := by
+theorem Named.lift (ha : Named p n a) (h : Along p m n) : Named p m a := by
   induction ha with
   | @nominal i _ hi _ ih =>
     refine .nominal ?_ ih
@@ -321,12 +326,12 @@ private theorem Named.lift (ha : Named p n a) (h : Along p m n) : Named p m a :=
     cases r <;> first | exact True.intro | exact h.trans hr
   | _ => constructor
 
-private theorem ArgsFrom.append (hx : ArgsFrom p m xs) (hy : ArgsFrom p m ys) :
+theorem ArgsFrom.append (hx : ArgsFrom p m xs) (hy : ArgsFrom p m ys) :
     ArgsFrom p m (xs ++ ys) := by
   intro a ha
   exact (List.mem_append.mp ha).elim (hx a) (hy a)
 
-private theorem ArgsFrom.singleton (h : Named p m a) : ArgsFrom p m [a] := by
+theorem ArgsFrom.singleton (h : Named p m a) : ArgsFrom p m [a] := by
   intro b hb
   rwa [List.mem_singleton.mp hb]
 

@@ -1,4 +1,6 @@
-import Whitefoot.ReadBodies.Exprs
+module
+
+public import Whitefoot.ReadBodies.Exprs
 
 /-!
 # The ownership nodes of a statement's points (GRAM-13, STOR-3, OWN-13, SET-1)
@@ -12,6 +14,9 @@ A match that consumes its scrutinee or binds a payload, and a propagation,
 test the value in the point's node and take or bind it in a node for each arm
 or outcome [OWN-13, ERR-3]. The point stands at the first of these nodes.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadBodies
 

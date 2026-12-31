@@ -1,6 +1,8 @@
-import Whitefoot.OwnProofs.MemberPaths
-import Whitefoot.OwnProofs.MemberPending
-import Whitefoot.OwnProofs.Common
+module
+
+public import Whitefoot.OwnProofs.MemberPaths
+public import Whitefoot.OwnProofs.MemberPending
+public import Whitefoot.OwnProofs.Common
 
 /-!
 # Scheduling projected steps
@@ -10,6 +12,9 @@ In particular, pending work advances the strand by exactly one count
 even if the row waiting behind it is a launch. Host production and
 termination do not advance any strand.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.InOrder
 

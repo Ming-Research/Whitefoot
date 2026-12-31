@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.FrameSample
-import Whitefoot.ConcurrencyProof.ReplayEffects
-import Whitefoot.ConcurrencyProof.StepCounts
+module
+
+public import Whitefoot.ConcurrencyProof.FrameSample
+public import Whitefoot.ConcurrencyProof.ReplayEffects
+public import Whitefoot.ConcurrencyProof.StepCounts
 
 /-!
 # The frame of reads at the class of rows: block F1 of part L12's proofs (#824)
@@ -24,6 +26,9 @@ places its host effects take (`turnAlike`), as many as its host events
 It takes no premise. The plan of part L12's proofs is
 `research/investigations/spec-redesign/LEAN-L12-PROOF.md`, section 7.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace FrameSample.Pair

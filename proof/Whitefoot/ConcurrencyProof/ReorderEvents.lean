@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.LateSteps
-import Whitefoot.ConcurrencyProof.StepOrders
+module
+
+public import Whitefoot.ConcurrencyProof.LateSteps
+public import Whitefoot.ConcurrencyProof.StepOrders
 
 /-!
 # The ordered events of a rearranged step (#1870)
@@ -13,6 +15,9 @@ apart make no two host events that conflict.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ReorderEvents

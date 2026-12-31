@@ -1,5 +1,7 @@
-import Whitefoot.SyntaxProof.Compose
-import Whitefoot.TypeProof.Domains
+module
+
+public import Whitefoot.SyntaxProof.Compose
+public import Whitefoot.TypeProof.Domains
 
 /-! # From source items to the input of the module verdict
 
@@ -7,6 +9,9 @@ The item reader sees the whole GRAM-2 item, including its publication
 marker. Its obligation concerns just that item and the uses it emits.
 Assembly preserves their order and introduces no further checks.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.SourceRecord
 

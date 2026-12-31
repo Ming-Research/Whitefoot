@@ -1,5 +1,7 @@
-import Whitefoot.ExchangeOf
-import Whitefoot.ViewsProof.Arguments
+module
+
+public import Whitefoot.ExchangeOf
+public import Whitefoot.ViewsProof.Arguments
 
 /-!
 # A call's consumed arguments, from chapter 9's judgments
@@ -8,6 +10,9 @@ EFF-5's judgment of a call with a row that reads each reference parameter
 whole (`wholeCallOk`) gives `programArgsApart`'s part on arguments; OP-11's
 judgment of each exchange gives its part on exchanges (`programOp11`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ViewsProof

@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyLemmas
-import Whitefoot.ConcurrencyProof.MemberLineage.Origins
+module
+
+public import Whitefoot.ConcurrencyLemmas
+public import Whitefoot.ConcurrencyProof.MemberLineage.Origins
 
 /-!
 # The serial order of a path's steps, apart from the machine (#1870)
@@ -19,6 +21,9 @@ the two (`hop`).
 Nothing here formalizes a sentence of the specification: it knows nothing of
 the machine but its strands' names.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

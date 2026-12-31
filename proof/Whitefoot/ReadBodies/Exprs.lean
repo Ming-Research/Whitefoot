@@ -1,6 +1,8 @@
-import Whitefoot.Realizes
-import Whitefoot.Rows
-import Whitefoot.ReadBodies.Types
+module
+
+public import Whitefoot.Realizes
+public import Whitefoot.Rows
+public import Whitefoot.ReadBodies.Types
 
 /-!
 # The ownership events of atoms, places and expressions (GRAM-13, OWN-16, OP-4)
@@ -13,6 +15,9 @@ Each offset has its own capture. An operand with steps is recorded after
 its children, so the selector can evaluate it between the base and the
 selected element, even inside an argument.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadBodies
 
