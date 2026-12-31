@@ -378,15 +378,14 @@ theorem exprActs_construction {σ : StateSetting} {prm : RowParams} {sp : Source
     cases Option.some.inj gives
     exact ⟨rfl, ty, given, .inr ⟨ps, values, parts_of _ 0 _ parts, chosen, rfl⟩⟩
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
-  {received : start.Formed} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-  {s : StrandId} {f : Frame SourcePt} {Q : Type} {E : Prop} {K : Walking (R.setting src) Q f.readAct E} {fn : SourceFn}
+variable {R : Reader} {src : SourceProgram} {W : EdgeSource (R.setting src)}
+  {f : Frame SourcePt} {Q : Type} {E : Prop} {K : Walking (R.setting src) Q f.readAct E} {fn : SourceFn}
   {rd : ActReads (R.setting src)} {q : SPos} {written : Tree → Tree}
 
 /-- **A construction.** An expression that constructs a struct or a variant is
 evaluated as its acts are taken, whatever walks it: its name stands for the value that
 holds each field's. -/
-theorem construction_taken (given : OperandPremises env start received m prior s f K fn rd q written)
+theorem construction_taken (given : EdgePremises W K fn rd q written)
     (atoms : ∀ n, AtomsTo K fn rd q written n) {e : Tree} {ck : List Tree} {tag : Nat} {fields : List String}
     (kids : e.kids = [.node "call" ck])
     (target : resolveCall (R.params src) (R.source src) (.node "call" ck) = .construction tag fields)
@@ -400,9 +399,9 @@ theorem construction_taken (given : OperandPremises env start received m prior s
     (row : K.Stands (withExpr (R.params src) (R.source src) f.readAct rd.names fuel e k) acc st b) :
     EndsTaken K (withExpr (R.params src) (R.source src) f.readAct rd.names fuel e) acts
       (fun st _ v h => StandsFor rd st e x v h) acc st b held := by
-  obtain ⟨w, permits, h⟩ := given.premises
+  have h := given.facts.toEdgeTyping
   obtain ⟨tree, top, listed⟩ := given.reads
-  have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some given.fn_
+  have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some given.facts.fn_
   obtain ⟨operands, result, nullary⟩ := constructed_typed h.reads hf listed typed kids target
   have walk := fun k => withExpr_construction (Q := Q) (act := f.readAct) (names := rd.names) (fuel := fuel) kids
     target k
@@ -416,7 +415,7 @@ theorem construction_taken (given : OperandPremises env start received m prior s
     fun content typed => ⟨content, fun t given => by cases is.symm.trans given; exact typed⟩
   rcases shape with ⟨rfl, rfl⟩ | ⟨ps, values, made, chosen, rfl⟩
   · rw [nullary rfl] at row ⊢
-    obtain ⟨wf, formed⟩ := (given.edge edge).next.formed h.accepts h.reads h.laws
+    obtain ⟨wf, formed⟩ := (given.edge edge).next.formed h
     have formed : (Act.lit x (Owned.agg false tag (Parts.ofList [])) ty).formedIn st = true := by
       simp only [State.actsFormed, Bool.and_eq_true] at formed
       exact formed.1
@@ -444,7 +443,7 @@ theorem construction_taken (given : OperandPremises env start received m prior s
     refine first.then_ends (V := fun hs => constructed ((callArgs ck).map (·.1)) tag fields hs)
       fun events hs _ c out taken _ value _ stand => ?_
     have rootless : Rootless (ps.flatMap (·.1)) := fun act mem => rootless act (List.mem_append_left _ mem)
-    obtain ⟨wf, formed⟩ := (given.edge (K.edge_after rootless edge taken)).next.formed h.accepts h.reads h.laws
+    obtain ⟨wf, formed⟩ := (given.edge (K.edge_after rootless edge taken)).next.formed h
     have formed : (Act.construct x tag values ty).formedIn (st.applyAll (ps.flatMap (·.1))) = true := by
       simp only [State.actsFormed, Bool.and_eq_true] at formed
       exact formed.1

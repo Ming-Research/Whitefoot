@@ -215,23 +215,29 @@ structure FormationFacts {σ : StateSetting} (start : State σ) (b : ArrivalAt �
 
 /-- What remains to be supplied for formation after the acts that find a
 place. At each cut the standing row and edge give an `InRow` by
-`OperandPremises.inRow` for #2199. The equality between the root's keys and the keys of the binding
+`EdgePremises.inRow` for #2199. The equality between the root's keys and the keys of the binding
 read on the way is proved separately by `BindingKeys.at_formation`. -/
+def ReferencesFormAt {R : Reader} {src : SourceProgram} {f : Frame SourcePt} {Q : Type} {E : Prop}
+    (K : Walking (R.setting src) Q f.readAct E) (fn : SourceFn) (rd : ActReads (R.setting src)) (q : SPos)
+    (written : Tree → Tree) : Prop :=
+  ∀ p, p.prod = "place" → Walked fn q written p →
+  ∀ fuel name acts at_, placeActs rd name fuel p = some (acts, at_) →
+  ∀ ty act later, at_.forming name ty = some act →
+  ∀ st b held, K.Edge (acts ++ act :: later) st b held → NamesPlaced rd.names f.readAct st b held →
+  ∀ c out, ActsTaken (R.setting src) st acts b c held out →
+  ∀ acc events first next, K.Stands first acc st b → K.Stands next (acc ++ events) (st.applyAll acts) c →
+  ∀ v, out v → CoversUnder (R.setting src) (st.applyAll acts) c v →
+  ∀ place keys, c.store.borrowedThere place = true → at_.Is (st.applyAll acts) c v place →
+    at_.Keys (st.applyAll acts) v keys → FormationFacts st b (st.applyAll acts) c v at_ keys
+
+/-- `ReferencesFormAt` of every walk of a described execution. -/
 def ReferencesForm : Prop :=
   ∀ (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart) (received : start.Formed)
     (m : Machine SourcePt) (prior : List (Machine SourcePt)) (s : StrandId) (f : Frame SourcePt)
     (Q : Type) (E : Prop) (K : Walking (R.setting src) Q f.readAct E)
     (fn : SourceFn) (rd : ActReads (R.setting src)) (q : SPos) (written : Tree → Tree),
     OperandPremises env start received m prior s f K fn rd q written →
-    ∀ p, p.prod = "place" → Walked fn q written p →
-    ∀ fuel name acts at_, placeActs rd name fuel p = some (acts, at_) →
-    ∀ ty act later, at_.forming name ty = some act →
-    ∀ st b held, K.Edge (acts ++ act :: later) st b held → NamesPlaced rd.names f.readAct st b held →
-    ∀ c out, ActsTaken (R.setting src) st acts b c held out →
-    ∀ acc events first next, K.Stands first acc st b → K.Stands next (acc ++ events) (st.applyAll acts) c →
-    ∀ v, out v → CoversUnder (R.setting src) (st.applyAll acts) c v →
-    ∀ place keys, c.store.borrowedThere place = true → at_.Is (st.applyAll acts) c v place →
-      at_.Keys (st.applyAll acts) v keys → FormationFacts st b (st.applyAll acts) c v at_ keys
+    ReferencesFormAt K fn rd q written
 
 /-- What remains to be supplied for a reference to the length of selected entries:
 of the state after the read of the selection's holder, whose value the walk and the
@@ -239,25 +245,31 @@ state agree on, that the reference is valid and resolves, that the map has its t
 and that the one target the reference selects is a run whose number its root's
 version gives (`EntriesFacts`). The word is there, as for `ReferencesForm`. Nothing
 is said of the act that forms the reference, or of what it makes. #2259 proves it. -/
+def EntriesFormAt {R : Reader} {src : SourceProgram} {f : Frame SourcePt} {Q : Type} {E : Prop}
+    (K : Walking (R.setting src) Q f.readAct E) (fn : SourceFn) (rd : ActReads (R.setting src)) (q : SPos)
+    (written : Tree → Tree) : Prop :=
+  ∀ x r, List.lookup x rd.names = some r →
+  ∀ name ref step ty later st b held,
+    K.Edge (.read ref r [] :: .refPart name ref [step] ty :: later) st b held →
+    NamesPlaced rd.names f.readAct st b held →
+  ∀ out, ActsTaken (R.setting src) st [.read ref r []] b b held out →
+  ∀ acc events first next, K.Stands first acc st b →
+    K.Stands next (acc ++ events) (st.perform (.read ref r [])) b →
+  ∀ v, out v → CoversUnder (R.setting src) (st.perform (.read ref r [])) b v →
+  ∀ map es ks,
+    contentIn (evalAll (R.setting src) v (st.perform (.read ref r [])))
+      ((st.perform (.read ref r [])).canon ref) = some (.range ⟨map, true⟩ es ks) →
+    b.store.placeExists (map.below [Layout.lengths, es.length]) = true →
+    EntriesFacts (st.perform (.read ref r [])) b v ref map es ks
+
+/-- `EntriesFormAt` of every walk of a described execution. -/
 def EntriesForm : Prop :=
   ∀ (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart) (received : start.Formed)
     (m : Machine SourcePt) (prior : List (Machine SourcePt)) (s : StrandId) (f : Frame SourcePt)
     (Q : Type) (E : Prop) (K : Walking (R.setting src) Q f.readAct E)
     (fn : SourceFn) (rd : ActReads (R.setting src)) (q : SPos) (written : Tree → Tree),
     OperandPremises env start received m prior s f K fn rd q written →
-    ∀ x r, List.lookup x rd.names = some r →
-    ∀ name ref step ty later st b held,
-      K.Edge (.read ref r [] :: .refPart name ref [step] ty :: later) st b held →
-      NamesPlaced rd.names f.readAct st b held →
-    ∀ out, ActsTaken (R.setting src) st [.read ref r []] b b held out →
-    ∀ acc events first next, K.Stands first acc st b →
-      K.Stands next (acc ++ events) (st.perform (.read ref r [])) b →
-    ∀ v, out v → CoversUnder (R.setting src) (st.perform (.read ref r [])) b v →
-    ∀ map es ks,
-      contentIn (evalAll (R.setting src) v (st.perform (.read ref r [])))
-        ((st.perform (.read ref r [])).canon ref) = some (.range ⟨map, true⟩ es ks) →
-      b.store.placeExists (map.below [Layout.lengths, es.length]) = true →
-      EntriesFacts (st.perform (.read ref r [])) b v ref map es ks
+    EntriesFormAt K fn rd q written
 
 /-- What remains to be supplied for a borrow of the entries that a key set selects,
 beside `ReferencesForm`, which gives the two references.
@@ -270,32 +282,38 @@ beside `ReferencesForm`, which gives the two references.
   `SelectionFacts`, where the store holds a key set at the set's place.
 
 Nothing is said of the acts that select, or of what they make. -/
+def SelectionFormAt {R : Reader} {src : SourceProgram} {f : Frame SourcePt} {Q : Type} {E : Prop}
+    (K : Walking (R.setting src) Q f.readAct E) (fn : SourceFn) (rd : ActReads (R.setting src)) (q : SPos)
+    (written : Tree → Tree) : Prop :=
+  ∀ o p map set, runBorrow? p = none → entriesBorrow? rd.key p = some (map, set) →
+    (q, written (placeExpr p)) ∈ typedExprs fn →
+  ∀ fuel name acts x, atomActs rd name fuel (.node "atom" [.node "borrow_expr" [o, p]]) = some (acts, x) →
+  ∀ later st b held, K.Edge (acts ++ later) st b held → NamesPlaced rd.names f.readAct st b held →
+  ∀ steps acc k, K.Stands (withAtom (R.params src) (R.source src) f.readAct rd.names (steps + 1)
+      (.node "atom" [.node "borrow_expr" [o, p]]) k) acc st b →
+    (∀ t evs y, K.Ends b.store (withPlace (R.params src) (R.source src) f.readAct rd.names steps map)
+      (.gives t evs y) →
+      t.borrowedThere y.place = true) ∧
+    ∀ ty pre, acts = pre ++ selectionActs name (name ++ " map") (name ++ " set") ty →
+      ∀ c out, ActsTaken (R.setting src) st pre b c held out →
+      ∀ events next, K.Stands next (acc ++ events) (st.applyAll pre) c →
+      ∀ v, out v → CoversUnder (R.setting src) (st.applyAll pre) c v →
+      ∀ place ms selecting ss u keys,
+        contentIn (evalAll (R.setting src) v (st.applyAll pre)) ((st.applyAll pre).canon (name ++ " map")) =
+          some (.ref place ms) →
+        contentIn (evalAll (R.setting src) v (st.applyAll pre)) ((st.applyAll pre).canon (name ++ " set")) =
+          some (.ref selecting ss) →
+        c.store.get? selecting = some (.owned u) → Prelude.KeySet.ofOwned u = some keys →
+        SelectionFacts (st.applyAll pre) c v (name ++ " map") (name ++ " set") ty place selecting u keys
+
+/-- `SelectionFormAt` of every walk of a described execution. -/
 def SelectionForm : Prop :=
   ∀ (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart) (received : start.Formed)
     (m : Machine SourcePt) (prior : List (Machine SourcePt)) (s : StrandId) (f : Frame SourcePt)
     (Q : Type) (E : Prop) (K : Walking (R.setting src) Q f.readAct E)
     (fn : SourceFn) (rd : ActReads (R.setting src)) (q : SPos) (written : Tree → Tree),
     OperandPremises env start received m prior s f K fn rd q written →
-    ∀ o p map set, runBorrow? p = none → entriesBorrow? rd.key p = some (map, set) →
-      (q, written (placeExpr p)) ∈ typedExprs fn →
-    ∀ fuel name acts x, atomActs rd name fuel (.node "atom" [.node "borrow_expr" [o, p]]) = some (acts, x) →
-    ∀ later st b held, K.Edge (acts ++ later) st b held → NamesPlaced rd.names f.readAct st b held →
-    ∀ steps acc k, K.Stands (withAtom (R.params src) (R.source src) f.readAct rd.names (steps + 1)
-        (.node "atom" [.node "borrow_expr" [o, p]]) k) acc st b →
-      (∀ t evs y, K.Ends b.store (withPlace (R.params src) (R.source src) f.readAct rd.names steps map)
-        (.gives t evs y) →
-        t.borrowedThere y.place = true) ∧
-      ∀ ty pre, acts = pre ++ selectionActs name (name ++ " map") (name ++ " set") ty →
-        ∀ c out, ActsTaken (R.setting src) st pre b c held out →
-        ∀ events next, K.Stands next (acc ++ events) (st.applyAll pre) c →
-        ∀ v, out v → CoversUnder (R.setting src) (st.applyAll pre) c v →
-        ∀ place ms selecting ss u keys,
-          contentIn (evalAll (R.setting src) v (st.applyAll pre)) ((st.applyAll pre).canon (name ++ " map")) =
-            some (.ref place ms) →
-          contentIn (evalAll (R.setting src) v (st.applyAll pre)) ((st.applyAll pre).canon (name ++ " set")) =
-            some (.ref selecting ss) →
-          c.store.get? selecting = some (.owned u) → Prelude.KeySet.ofOwned u = some keys →
-          SelectionFacts (st.applyAll pre) c v (name ++ " map") (name ++ " set") ty place selecting u keys
+    SelectionFormAt K fn rd q written
 
 /-! ## The walks and the acts of a borrow -/
 
@@ -892,7 +910,8 @@ end Shapes
 section TheAtoms
 
 variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
-  {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt} {Q : Type} {E : Prop}
+  {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId} {W : EdgeSource (R.setting src)}
+  {f : Frame SourcePt} {Q : Type} {E : Prop}
   {K : Walking (R.setting src) Q f.readAct E} {fn : SourceFn} {rd : ActReads (R.setting src)} {q : SPos}
   {written : Tree → Tree}
 
@@ -916,7 +935,7 @@ theorem OperandPremises.formationCuts
 it too; what it holds is the selection, and the act forms the reference to its length
 through that, which names the same word with the same key sets. The word has no
 ordinary place in the state (`PlaceAt.Is`), so the proof is not that of a place. -/
-theorem length_taken (entries : EntriesForm) (given : OperandPremises env start received m prior s f K fn rd q written)
+theorem length_taken (entries : EntriesFormAt K fn rd q written) (given : EdgePremises W K fn rd q written)
     {fuel fuel' : Nat} {p base holder e : Tree} {name : String} {as : List (Act (R.setting src))} {at_ : PlaceAt}
     {ty : (R.setting src).Ty} {form : Act (R.setting src)}
     (measure : measured? (R.params src) (R.source src) p = some (base, .entries))
@@ -929,7 +948,7 @@ theorem length_taken (entries : EntriesForm) (given : OperandPremises env start 
         (.gives t evs (.ref word ks)) ∧ t.placeExists word = false) ∨
       Evaluated K (entriesRow (R.params src) (R.source src) f.readAct rd.names fuel holder) k (as ++ [form])
         (fun st _ v h => StandsFor rd st e name v h) (Alike E) [] acc st b held := by
-  obtain ⟨w, permits, h⟩ := given.premises
+  have h := given.facts.toEdgeTyping
   obtain ⟨tree, top, listed⟩ := given.reads
   obtain ⟨x, r, step, scope, rfl, rfl, rfl, plain⟩ := entries_shape found measure selected
   have same : some (Act.refPart name (name ++ " reference") [step] ty) = some form := forming
@@ -948,11 +967,11 @@ theorem length_taken (entries : EntriesForm) (given : OperandPremises env start 
   have edge_ : K.Edge ([.read (name ++ " reference") r []] ++
     .refPart name (name ++ " reference") [step] ty :: later) st b held := edge
   have along := (given.edge edge_).next
-  obtain ⟨wf, formed⟩ := along.formed h.accepts h.reads h.laws
+  obtain ⟨wf, formed⟩ := along.formed h
   have formed : (Act.read (σ := R.setting src) (name ++ " reference") r []).formedIn st = true := by
     simp only [State.actsFormed, Bool.and_eq_true] at formed
     exact formed.1
-  obtain ⟨own, _⟩ := along.named h.accepts h.reads h.laws given.fn_ listed scope
+  obtain ⟨own, _⟩ := along.named h listed scope
   have captured : st.capturePath r [] = true := by
     have formed := formed
     simp only [Act.formedIn, Bool.and_eq_true] at formed
@@ -1006,14 +1025,14 @@ theorem length_taken (entries : EntriesForm) (given : OperandPremises env start 
   | false => exact .inl ⟨b.store, evs, _, _, ends, present⟩
   | true =>
     obtain ⟨wf', formed'⟩ := (given.edge (K.edge_after (DescribeProof.Formed.rootless_one rfl) edge_ taken)).formed
-      h.accepts h.reads h.laws
+      h
     have formed' : (Act.refPart name (name ++ " reference") [step] ty : Act (R.setting src)).formedIn
         (st.perform (.read (name ++ " reference") r [])) = true := by
       simp only [State.actsFormed, Bool.and_eq_true] at formed'
       exact formed'.1
     obtain ⟨last, made, names⟩ := entries_formed h.laws wf' formed' fun v out covers =>
       have content := (holds v out).1
-      have facts := entries _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ given x.text r scope name (name ++ " reference") step ty
+      have facts := entries x.text r scope name (name ++ " reference") step ty
         later st b held edge_ placed _ taken acc evs _ _ stands after v out covers map es ks content present
       ⟨facts.step formed' plain, content, facts⟩
     obtain ⟨rty, refers⟩ := forming_refers (name := name) (ty := ty)
@@ -1028,17 +1047,17 @@ theorem length_taken (entries : EntriesForm) (given : OperandPremises env start 
 
 /-- Where the code knows the root of the selection, the key sets it has there are those
 of the holder's selection, which the new reference has. -/
-theorem length_keys (given : OperandPremises env start received m prior s f K fn rd q written)
+theorem length_keys (given : EdgePremises W K fn rd q written)
     {p : Tree} {fuel : Nat} {name ref : String} {as : List (Act (R.setting src))} {at_ : PlaceAt}
     (found : placeActs rd name fuel p = some (as, at_)) (through : at_.through = some ref) {st b c held out}
-    (edge : OnEdge R src m prior s f as st b held) (placed : NamesPlaced rd.names f.readAct st b held)
+    (edge : W.At as st b held) (placed : NamesPlaced rd.names f.readAct st b held)
     (taken : ActsTaken (R.setting src) st as b c held out) {v : SValuation} (holds : out v)
     (covers : CoversUnder (R.setting src) (st.applyAll as) c v) {map : RunBase} {es ks : List Place}
     (content : contentIn (evalAll (R.setting src) v (st.applyAll as)) ((st.applyAll as).canon ref) =
       some (.range map es ks)) {root : String} (known : at_.root = some root)
     (before : formalValid st b root = true) (after : formalValid (st.applyAll as) c root = true) :
     rootKeys (st.applyAll as) c root = ks := by
-  refine BindingKeys.of_binding given.cut found edge.whole placed taken holds covers (fun ref' through' value read => ?_) ?_
+  refine BindingKeys.of_binding given found edge placed taken holds covers (fun ref' through' value read => ?_) ?_
     known before after
   · cases through.symm.trans through'
     cases content.symm.trans read
@@ -1052,7 +1071,7 @@ theorem length_keys (given : OperandPremises env start received m prior s f K fn
 /-- The read of a selecting key set stops for a fault that is no operation's, or gives
 the keys the arrival's store has there. The row reads the same ones: a value read as a
 key set has every part (`keys_whole`). -/
-theorem set_read (given : OperandPremises env start received m prior s f K fn rd q written) {at_ : Place}
+theorem set_read (given : EdgePremises W K fn rd q written) {at_ : Place}
     {k : Prelude.KeySet → Row Q} {acc : List RowEvent} {st : State (R.setting src)} {a : ArrivalAt (R.setting src)}
     (stands : K.Stands (Row.readKeySet at_ k) acc st a) :
     (∃ why, stuckOwner why ≠ some .operations ∧
@@ -1122,8 +1141,8 @@ theorem set_read (given : OperandPremises env start received m prior s f K fn rd
 /-- A place whose steps the reading speaks of is walked and a reference to it formed.
 Where no reference can be formed of what the walk finds (`Store.borrowedThere`), no
 more is said than that the walker stands beside the arrival after the place's acts. -/
-theorem formation_taken (forms : ReferencesForm)
-    (given : OperandPremises env start received m prior s f K fn rd q written)
+theorem formation_taken (forms : ReferencesFormAt K fn rd q written)
+    (given : EdgePremises W K fn rd q written)
     {n fuel : Nat} (le : fuel ≤ n) (places : PlacesTo K fn rd q written n) {p : Tree} (isPlace : p.prod = "place")
     (walked : Walked fn q written p) (origin : RowOrigin R src f fn rd q written p) {fuel' : Nat} {name : String} {as : List (Act (R.setting src))} {at_ : PlaceAt}
     {ty : (R.setting src).Ty} {form : Act (R.setting src)} (found : placeActs rd name fuel' p = some (as, at_))
@@ -1136,7 +1155,7 @@ theorem formation_taken (forms : ReferencesForm)
       Evaluated K (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p) k (as ++ [form])
         (fun st _ v y => contentIn (evalAll (R.setting src) v st) (st.canon name) = some y.borrowed ∧
           typedHeld (R.setting src) y.borrowed ty = true) Eq [] acc st b held := by
-  obtain ⟨w, permits, h⟩ := given.premises
+  have h := given.facts.toEdgeTyping
   have first := places.places fuel le p isPlace walked origin fuel' name as at_ found (form :: later) st b held acc k edge
     placed stands
   have rootless : Formed.Rootless as := Formed.place_rootless found
@@ -1149,7 +1168,7 @@ theorem formation_taken (forms : ReferencesForm)
     cases there : c.store.borrowedThere y.place with
     | false => exact .inl ⟨c, events, y, ends, there, row⟩
     | true =>
-      obtain ⟨wf, formed⟩ := (given.edge (K.edge_after rootless edge taken)).formed h.accepts h.reads h.laws
+      obtain ⟨wf, formed⟩ := (given.edge (K.edge_after rootless edge taken)).formed h
       have formed : form.formedIn (st.applyAll as) = true := by
         simp only [State.actsFormed, Bool.and_eq_true] at formed
         exact formed.1
@@ -1160,14 +1179,14 @@ theorem formation_taken (forms : ReferencesForm)
           rcases says.1 (Bool.and_eq_true_iff.mp there).1 (forming_inUse forming formed) with is | number
           rotate_left
           · exact .inr number
-          have facts := forms _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ given p isPlace walked fuel' name as at_
+          have facts := forms p isPlace walked fuel' name as at_
             found ty form later forming st b held edge placed c out taken acc events _ _ stands row
             v holds covers y.place y.keys there is says.2
           exact .inl ⟨is, {
             counted := facts.counted
             root := fun r known => by
               obtain ⟨before, valid, leads, whole, capture, tags⟩ := facts.root r known
-              have keys := BindingKeys.at_formation given.cut found (given.edge edge).next.whole placed taken holds covers
+              have keys := BindingKeys.at_formation given found (given.edge edge).next placed taken holds covers
                 is says.2 known before valid
               exact ⟨valid, leads, whole, keys, fun ref proj => (capture ref proj).trans keys, tags⟩
             through := fun unknown ref through => by
@@ -1191,8 +1210,8 @@ theorem formation_taken (forms : ReferencesForm)
 place and the set's and reads the set; the acts form a reference to each place, read the
 set's length and select. Both have the entries at the same keys, in the same order, with
 the key sets of both places and the set's own. -/
-theorem selection_taken (forms : ReferencesForm) (selections : SelectionForm)
-    (given : OperandPremises env start received m prior s f K fn rd q written)
+theorem selection_taken (forms : ReferencesFormAt K fn rd q written) (selections : SelectionFormAt K fn rd q written)
+    (given : EdgePremises W K fn rd q written)
     {n fuel : Nat} (le : fuel ≤ n) (places : PlacesTo K fn rd q written n) {o p map set : Tree}
     (plain : runBorrow? p = none) (chosen : entriesBorrow? rd.key p = some (map, set)) (isPlace : p.prod = "place")
     (typed : (q, written (placeExpr p)) ∈ typedExprs fn) (origin : RowOrigin R src f fn rd q written p) {fuel' : Nat} {name x : String}
@@ -1206,7 +1225,7 @@ theorem selection_taken (forms : ReferencesForm) (selections : SelectionForm)
         (.node "atom" [.node "borrow_expr" [o, p]])) k acts
       (fun st _ v h => StandsFor rd st (atomExpr (.node "atom" [.node "borrow_expr" [o, p]])) x v h)
       (Alike E) [] acc st b held := by
-  obtain ⟨w, permits, h⟩ := given.premises
+  have h := given.facts.toEdgeTyping
   obtain ⟨tree, top, listed⟩ := given.reads
   obtain ⟨⟨step, last⟩, mapPlace, setPlace⟩ := entries_parts chosen
   have parts : RowOrigin R src f fn rd q written map ∧ RowOrigin R src f fn rd q written set := by
@@ -1227,7 +1246,7 @@ theorem selection_taken (forms : ReferencesForm) (selections : SelectionForm)
   have chosen' : entriesBorrow? ((R.params src).key (R.source src)) p = some (map, set) := by
     rw [← reading_key listed]
     exact chosen
-  obtain ⟨present, facts⟩ := selections _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ given o p map set plain chosen typed
+  obtain ⟨present, facts⟩ := selections o p map set plain chosen typed
     (fuel' + 1) name acts x gives later st b held edge placed fuel acc k stands
   have whole := Formed.atom_rootless gives
   obtain ⟨named, as, at_, bs, at', firstAt, secondAt, rty, sty, ty, toMap, toSet, _, _, typedE, forMap, forSet, is⟩ :=
@@ -1291,7 +1310,7 @@ theorem selection_taken (forms : ReferencesForm) (selections : SelectionForm)
   subst same
   have edge₂ := K.edge_after rootless₁ edge₁ taken
   have placed₂ := placed.after taken rootless₁
-  obtain ⟨wf₁, formed₁⟩ := (given.edge edge₂).formed h.accepts h.reads h.laws
+  obtain ⟨wf₁, formed₁⟩ := (given.edge edge₂).formed h
   rw [actsFormed_append, Bool.and_eq_true] at formed₁
   -- What the read of the set goes on with.
   let sel : KeyedPlace → Prelude.KeySet → Held := fun z keys =>
@@ -1317,7 +1336,7 @@ theorem selection_taken (forms : ReferencesForm) (selections : SelectionForm)
   · exact .stops why (K.bind_stops (V := fun keys (k : Held → Row Q) => k (sel z keys)) stop)
       fun operation => absurd operation owner
   have edge₃ := K.edge_after rootless₂ edge₂ taken'
-  obtain ⟨wf₂, formed₂⟩ := (given.edge edge₃).formed h.accepts h.reads h.laws
+  obtain ⟨wf₂, formed₂⟩ := (given.edge edge₃).formed h
   rw [actsFormed_append, Bool.and_eq_true] at formed₂
   have kept := rootless_kept h.laws taken' wf₁ formed₁.1 rootless₂ (x := name ++ " map") (h := y.borrowed)
     fun v holds covers => (says v holds covers).1
@@ -1351,16 +1370,17 @@ theorem selection_taken (forms : ReferencesForm) (selections : SelectionForm)
   exact range_refers h.laws refers _ _ _
 
 /-- A borrow, of a run or of a place. -/
-theorem borrow_taken (forms : ReferencesForm) (entries : EntriesForm) (selections : SelectionForm)
-    (given : OperandPremises env start received m prior s f K fn rd q written)
+theorem borrow_taken (forms : ReferencesFormAt K fn rd q written) (entries : EntriesFormAt K fn rd q written)
+    (selections : SelectionFormAt K fn rd q written)
+    (given : EdgePremises W K fn rd q written)
     {n fuel : Nat} (le : fuel ≤ n) (places : PlacesTo K fn rd q written n) {o p : Tree}
     (typed : (q, written (atomExpr (.node "atom" [.node "borrow_expr" [o, p]]))) ∈ typedExprs fn)
     (origin : RowOrigin R src f fn rd q written (.node "atom" [.node "borrow_expr" [o, p]])) :
     AtomTaken K rd fuel (.node "atom" [.node "borrow_expr" [o, p]]) := by
   intro fuel' name acts x gives later st b held acc k edge placed stands
-  obtain ⟨w, permits, h⟩ := given.premises
+  have h := given.facts.toEdgeTyping
   obtain ⟨tree, top, listed⟩ := given.reads
-  have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some given.fn_
+  have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some given.facts.fn_
   obtain ⟨mv, held_, back, _, _⟩ := reading_written h.reads hf listed
   have kids : (Tree.node "atom" [.node "borrow_expr" [o, p]]).kids = [.node "borrow_expr" [o, p]] := rfl
   cases fuel with
@@ -1503,19 +1523,20 @@ theorem borrow_taken (forms : ReferencesForm) (entries : EntriesForm) (selection
       exact says.2
 
 /-- Every atom is taken, walked with a fuel that gives the places. -/
-theorem atoms_taken (forms : ReferencesForm) (entries : EntriesForm) (selections : SelectionForm)
-    (given : OperandPremises env start received m prior s f K fn rd q written) {n : Nat}
+theorem atoms_taken (forms : ReferencesFormAt K fn rd q written) (entries : EntriesFormAt K fn rd q written)
+    (selections : SelectionFormAt K fn rd q written)
+    (given : EdgePremises W K fn rd q written) {n : Nat}
     (places : PlacesTo K fn rd q written n) : AtomsTo K fn rd q written n := by
   rintro fuel le a is ⟨typed, origin⟩ fuel' name acts x gives
-  obtain ⟨w, permits, h⟩ := given.premises
+  have h := given.facts.toEdgeTyping
   obtain ⟨tree, top, listed⟩ := given.reads
-  have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some given.fn_
+  have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some given.facts.fn_
   obtain ⟨mv, held_, back, _, _⟩ := reading_written h.reads hf listed
   obtain ⟨ak, rfl⟩ := node_of is (by decide)
   rcases acts_kids gives with ⟨t, rfl⟩ | ⟨o, p, rfl⟩ | ⟨o, p, rfl⟩ | ⟨p, rfl, leaf, borrow⟩
-  · exact literal_taken given.cut typed fuel' name acts x gives
+  · exact literal_taken given typed fuel' name acts x gives
   · exact borrow_taken forms entries selections given le places typed origin fuel' name acts x gives
-  · exact move_taken given.cut typed fuel' name acts x gives
+  · exact move_taken given typed fuel' name acts x gives
   · have isPlace : p.prod = "place" := by
       rw [back, written_expr, written_single] at typed
       rcases atom_shape h.reads hf typed with ⟨t, e⟩ | ⟨_, _, e⟩ | ⟨_, e, is⟩ | ⟨o, p', e, _⟩
@@ -1529,16 +1550,24 @@ theorem atoms_taken (forms : ReferencesForm) (entries : EntriesForm) (selections
         exact absurd rfl (borrow l)
     exact places.reads fuel le p isPlace typed (origin.kid List.mem_cons_self) fuel' name acts x gives
 
-/-- Atoms and places are taken, whatever fuel they are walked with. -/
-theorem operands_taken (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm)
-    (selections : SelectionForm)
-    (given : OperandPremises env start received m prior s f K fn rd q written) :
+/-- Atoms and places are taken, whatever fuel they are walked with, along whatever edge the
+walker goes. -/
+theorem operands_taken_of (places : ∀ n, AtomsTo K fn rd q written n → PlacesTo K fn rd q written (n + 1))
+    (forms : ReferencesFormAt K fn rd q written) (entries : EntriesFormAt K fn rd q written)
+    (selections : SelectionFormAt K fn rd q written) (given : EdgePremises W K fn rd q written) :
     ∀ n, PlacesTo K fn rd q written n ∧ AtomsTo K fn rd q written n
   | 0 => ⟨placesTo_zero, atoms_taken forms entries selections given placesTo_zero⟩
   | n + 1 =>
-    have here := places _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ given n
-      (operands_taken places forms entries selections given n).2
+    have here := places n (operands_taken_of places forms entries selections given n).2
     ⟨here, atoms_taken forms entries selections given here⟩
+
+/-- So they are in every walk of a described execution. -/
+theorem operands_taken (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm)
+    (selections : SelectionForm)
+    (given : OperandPremises env start received m prior s f K fn rd q written) :
+    ∀ n, PlacesTo K fn rd q written n ∧ AtomsTo K fn rd q written n :=
+  operands_taken_of (places _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ given) (forms _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ given)
+    (entries _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ given) (selections _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ given) given.cut
 
 end TheAtoms
 

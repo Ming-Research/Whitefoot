@@ -15,7 +15,7 @@ gives what the store has there. A number of selected entries is read by its own 
 A place that holds a value of its own is read as `ReadsAt` says, of the type its path leads
 to (`read_fits`). One that holds a reference is a binding as a whole (`StepsSay.whole`), and
 its read gives the reference (`whole_named`). What the read takes besides, the cut where the
-place is found has (`CutFacts`).
+place is found has (`EdgeCuts`).
 -/
 
 @[expose] public section
@@ -208,13 +208,13 @@ theorem reading_measure {σ : StateSetting} {prm : RowParams} {sp : SourceStateP
 
 section Cut
 
-variable {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId}
+variable {R : Reader} {src : SourceProgram} {W : EdgeSource (R.setting src)}
   {f : Frame SourcePt} {fn : SourceFn} {rd : ActReads (R.setting src)} {q : SPos} {written : Tree → Tree}
 
 /-- What a read or a measure of a place found takes, where the store has a value there. -/
-theorem CutFacts.reads (facts : CutFacts R src m prior s f fn rd q written) (laws : StateLaws (R.setting src)) {p : Tree}
+theorem EdgeCuts.reads (facts : EdgeCuts W f fn rd q written) (laws : StateLaws (R.setting src)) {p : Tree}
     {at_ : PlaceAt} {later : List (Act (R.setting src))} {st : State (R.setting src)} {c : ArrivalAt (R.setting src)}
-    {out : SValuation → Prop} (cut : FoundCut R src m prior s f fn rd q written p at_ later st c out)
+    {out : SValuation → Prop} (cut : EdgeFound W f fn rd q written p at_ later st c out)
     (use : at_.InUse st later) (goes : ∀ r, at_.root = some r → ∃ act ∈ later, act.place? = some ⟨.root r, at_.path⟩)
     (ordinary : at_.through = none → ∀ r, at_.root = some r → st.formal? r = none)
     {v : SValuation} (holds : out v) (covers : CoversUnder (R.setting src) st c v) {kp : KeyedPlace}
@@ -239,9 +239,9 @@ theorem CutFacts.reads (facts : CutFacts R src m prior s f fn rd q written) (law
 
 /-- Where the store has at the place found no value of its own, that is a binding of the
 activation as a whole. -/
-theorem CutFacts.whole (facts : CutFacts R src m prior s f fn rd q written) (laws : StateLaws (R.setting src)) {p : Tree}
+theorem EdgeCuts.whole (facts : EdgeCuts W f fn rd q written) (laws : StateLaws (R.setting src)) {p : Tree}
     {at_ : PlaceAt} {later : List (Act (R.setting src))} {st : State (R.setting src)} {c : ArrivalAt (R.setting src)}
-    {out : SValuation → Prop} (cut : FoundCut R src m prior s f fn rd q written p at_ later st c out)
+    {out : SValuation → Prop} (cut : EdgeFound W f fn rd q written p at_ later st c out)
     (use : at_.InUse st later) {v : SValuation} (holds : out v) (covers : CoversUnder (R.setting src) st c v)
     {kp : KeyedPlace}
     (says : Reached (R.params src) (R.source src) f.readAct at_ (reachedSteps (p.kids.drop 1)) st c v kp)
@@ -277,14 +277,14 @@ end Cut
 
 section Reads
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
-  {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt} {Q : Type} {E : Prop}
+variable {R : Reader} {src : SourceProgram} {W : EdgeSource (R.setting src)}
+  {f : Frame SourcePt} {Q : Type} {E : Prop}
   {K : Walking (R.setting src) Q f.readAct E} {fn : SourceFn} {rd : ActReads (R.setting src)} {q : SPos}
   {written : Tree → Tree}
 
 /-- An atom that is a place, and no measure of one, is what the store has there. -/
-theorem place_read_evaluated (given : OperandPremises env start received m prior s f K fn rd q written)
-    (facts : CutFacts R src m prior s f fn rd q written)
+theorem place_read_evaluated (given : EdgePremises W K fn rd q written)
+    (facts : EdgeCuts W f fn rd q written)
     {n : Nat} (atoms : AtomsTo K fn rd q written n) {fuel : Nat} (le : fuel ≤ n + 1) {ps : List Tree}
     (mem : (q, written (placeExpr (.node "place" ps))) ∈ typedExprs fn)
     (origin : RowOrigin R src f fn rd q written (.node "place" ps))
@@ -297,10 +297,10 @@ theorem place_read_evaluated (given : OperandPremises env start received m prior
     Evaluated K (withAtom (R.params src) (R.source src) f.readAct rd.names (fuel + 1) (.node "atom" [.node "place" ps])) k
       acts (fun st _ v h => StandsFor rd st (atomExpr (.node "atom" [.node "place" ps])) x v h) (Alike E) [] acc st b
       held := by
-  obtain ⟨w, permits, prem⟩ := given.premises
+  have prem := given.facts.toEdgeTyping
   obtain ⟨tree, top, listed⟩ := given.reads
   have kids : (Tree.node "atom" [.node "place" ps]).kids = [.node "place" ps] := rfl
-  have typedAfter := (given.edge edge).next.typed prem.accepts prem.reads prem.laws given.fn_ listed (e := atomExpr
+  have typedAfter := (given.edge edge).next.typed prem listed (e := atomExpr
     (.node "atom" [.node "place" ps])) mem (exprActs_atom.trans gives)
   obtain ⟨as, at_, act, found, reading, rfl, rfl⟩ := atomActs_place kids (by rw [reading_measure listed]; exact plain) gives
   have walk : (withAtom (R.params src) (R.source src) f.readAct rd.names (fuel + 1) (.node "atom" [.node "place" ps]) :
@@ -319,7 +319,7 @@ theorem place_read_evaluated (given : OperandPremises env start received m prior
   intro events y z c out taken left value alike beside
   cases alike
   have edge1 := K.edge_after rootless edge_ taken
-  obtain ⟨well, formed⟩ := (given.edge edge1).formed prem.accepts prem.reads prem.laws
+  obtain ⟨well, formed⟩ := (given.edge edge1).formed prem
   have formed : act.formedIn (st.applyAll as) = true := by
     simp only [State.actsFormed, Bool.and_eq_true] at formed
     exact formed.1
@@ -364,7 +364,7 @@ theorem place_read_evaluated (given : OperandPremises env start received m prior
       (P := fun w => contentIn (evalAll (R.setting src) w ((st.applyAll as).perform act))
         (((st.applyAll as).perform act).canon x) = some (.owned u)) fun v holds covers => by
         rcases ways v holds covers with named | number
-        · exact place_read_from prem.laws well ((given.edge edge1).runs_listed prem.accepts prem.reads prem.laws given.fn_)
+        · exact place_read_from prem.laws well ((given.edge edge1).runs_listed prem)
             reading formed got fun v' is _ => by
               cases is
               exact named

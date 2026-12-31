@@ -59,13 +59,16 @@ def StoreCounts (s : Store) : Prop :=
 source and its judgments give of the edges (`EdgeFacts`); that `rd`, with the position `q`
 its types are read at and the tree `written` the source has for one of its trees, is a
 reading of the statement at the point of the frame `f`; that the walker's edge is one of
-them; and the key sets a parameter's referent has, all along it. -/
+them, where the walker stands beside the row; and the key sets a parameter's referent has,
+all along it. -/
 structure EdgePremises (W : EdgeSource (R.setting src)) (K : Walking (R.setting src) Q f.readAct E) (fn : SourceFn)
     (rd : ActReads (R.setting src)) (q : SPos) (written : Tree → Tree) : Prop where
   facts : EdgeFacts R src f fn W
   reads : ∃ tree fuel, (tree, rd, fuel, q, written) ∈
     rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point
   edge : ∀ {acts st a held}, K.Edge acts st a held → W.At acts st a held
+  inRow : ∀ {acts st a held row acc}, K.Edge acts st a held → K.Stands row acc st a →
+    ∃ recorded, W.row recorded acts st a held
   keys : ∀ {st0 a0 inputs pre post a1 out v}, W.begins st0 a0 inputs → W.edge st0 (pre ++ post) →
     ActsTaken (R.setting src) st0 pre a0 a1 inputs out → out v →
     CoversUnder (R.setting src) (st0.applyAll pre) a1 v →

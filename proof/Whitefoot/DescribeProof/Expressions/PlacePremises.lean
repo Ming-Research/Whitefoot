@@ -586,11 +586,12 @@ theorem GivenCut.producer (given : OperandPremises env start received m prior s 
     wf, formed.1, last, from_one last w holds, same⟩
 
 /-- A cut where a place was found is one where the reference it goes through has been given. -/
-theorem FoundCut.through (cut : FoundCut R src m prior s f fn rd q written p at_ later st c out)
+theorem EdgeFound.through (cut : EdgeFound (wholeEdge R src m prior s f) f fn rd q written p at_ later st c out)
     (goes : at_.through = some ref) (use : at_.InUse st later) :
     ThroughCut R src m prior s f fn rd q written p at_ ref [] later st c out := by
-  obtain ⟨name, fuel, acts, st0, b, held, found, edge, placed, taken, rfl⟩ := cut.acts
+  obtain ⟨name, fuel, acts, st0, b, held, found, on, placed, taken, rfl⟩ := cut.acts
   obtain ⟨recorded, row⟩ := cut.row
+  have edge := on.onEdge
   exact ⟨cut.is, cut.walked, goes, ⟨name, fuel, acts, st0, b, held, by rw [List.append_nil]; exact found,
     (place_made found).2 _ goes, edge, placed, taken, rfl⟩, use,
     ⟨onEdge_after edge taken, fun _ mem => (by cases mem), c, out, recorded, .nil _ _ _, row⟩⟩

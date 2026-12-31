@@ -53,32 +53,32 @@ end Edge
 
 section Walk
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
-  {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt} {Q : Type} {E : Prop}
+variable {R : Reader} {src : SourceProgram} {W : EdgeSource (R.setting src)}
+  {f : Frame SourcePt} {Q : Type} {E : Prop}
   {K : Walking (R.setting src) Q f.readAct E} {fn : SourceFn} {rd : ActReads (R.setting src)} {q : SPos}
   {written : Tree → Tree}
 
 /-- The endpoints' names have the types the reading gives the endpoints, after the acts of
 both. -/
-theorem ends_types (given : OperandPremises env start received m prior s f K fn rd q written) {e : Tree}
+theorem ends_types (given : EdgePremises W K fn rd q written) {e : Tree}
     {run : RunBorrow} (is : e.prod = "expr") (borrowed : borrowedRun e = some run) (mem : (q, written e) ∈ typedExprs fn)
     {nlo nhi lo hi : String} {fl fu : Nat} {bs ls us more : List (Act (R.setting src))}
     (one : atomActs rd nlo fl run.lo = some (ls, lo)) (two : atomActs rd nhi fu run.hi = some (us, hi))
     {st : State (R.setting src)} {b : ArrivalAt (R.setting src)} {held : SValuation → Prop}
-    (edge : Kernel.OnEdge R src m prior s f (bs ++ ((ls ++ us) ++ more)) st b held) :
+    (edge : W.At (bs ++ ((ls ++ us) ++ more)) st b held) :
     ∃ tl tu, rd.exprTy (atomExpr run.lo) = some tl ∧ rd.exprTy (atomExpr run.hi) = some tu ∧
       ((st.applyAll bs).applyAll (ls ++ us)).tyOf (((st.applyAll bs).applyAll (ls ++ us)).canon lo) = some tl ∧
       ((st.applyAll bs).applyAll (ls ++ us)).tyOf (((st.applyAll bs).applyAll (ls ++ us)).canon hi) = some tu := by
-  obtain ⟨w, permits, h⟩ := given.premises
+  have h := given.facts.toEdgeTyping
   obtain ⟨tree, top, listed⟩ := given.reads
-  have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some given.fn_
+  have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some given.facts.fn_
   obtain ⟨mv, held_, back, _, _⟩ := reading_written h.reads hf listed
   rw [back] at mem
   obtain ⟨⟨loAtom, loTyped, _⟩, hiAtom, hiTyped, _⟩ := run_ends h.reads hf held_ is borrowed mem
   rw [← back] at loTyped hiTyped
   obtain ⟨lk, isLo⟩ := node_of loAtom (by decide)
   obtain ⟨uk, isHi⟩ := node_of hiAtom (by decide)
-  obtain ⟨wf, formed⟩ := edge.formed h.accepts h.reads h.laws
+  obtain ⟨wf, formed⟩ := edge.formed h
   rw [FormsProof.actsFormed_append, FormsProof.actsFormed_append, FormsProof.actsFormed_append] at formed
   simp only [Bool.and_eq_true] at formed
   obtain ⟨formedBs, ⟨formedLs, formedUs⟩, _⟩ := formed
@@ -92,10 +92,10 @@ theorem ends_types (given : OperandPremises env start received m prior s f K fn 
       (atomExpr run.hi) = some (us, hi) := by
     rw [isHi] at two ⊢
     exact exprActs_atom.trans two
-  obtain ⟨tl, exprLo, typeLo⟩ := OnEdge.given_after (pre := bs) (acts := ls) (later := us ++ more) h.accepts h.reads h.laws
-    given.fn_ (by simpa only [List.append_assoc] using edge) listed loTyped givesLo
-  obtain ⟨tu, exprHi, typeHi⟩ := OnEdge.given_after (pre := bs ++ ls) (acts := us) (later := more) h.accepts h.reads h.laws
-    given.fn_ (by simpa only [List.append_assoc] using edge) listed hiTyped givesHi
+  obtain ⟨tl, exprLo, typeLo⟩ := EdgeSource.At.given_after (pre := bs) (acts := ls) (later := us ++ more)
+    (by simpa only [List.append_assoc] using edge) h listed loTyped givesLo
+  obtain ⟨tu, exprHi, typeHi⟩ := EdgeSource.At.given_after (pre := bs ++ ls) (acts := us) (later := more)
+    (by simpa only [List.append_assoc] using edge) h listed hiTyped givesHi
   refine ⟨tl, tu, exprLo, exprHi, ?_, ?_⟩
   · rw [State.applyAll_append]
     exact type_kept h.laws wf2 formedUs ((Formed.walks_rootless rd fu).atom _ _ _ two) typeLo
@@ -115,13 +115,13 @@ structure RunEnds {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (out : 
     contentIn (evalAll σ v st) (st.canon hi) = some (.owned (.int 64 false u)) ∧
       typedHeld σ (.owned (.int 64 false u)) tu = true
 
-theorem ends_at_cut (given : OperandPremises env start received m prior s f K fn rd q written)
+theorem ends_at_cut (given : EdgePremises W K fn rd q written)
     {e : Tree} {run : RunBorrow} (is : e.prod = "expr") (borrowed : borrowedRun e = some run)
     (mem : (q, written e) ∈ typedExprs fn) {nlo nhi lo hi : String} {fl fu : Nat}
     {bs ls us more : List (Act (R.setting src))}
     (one : atomActs rd nlo fl run.lo = some (ls, lo)) (two : atomActs rd nhi fu run.hi = some (us, hi))
     {st : State (R.setting src)} {b c : ArrivalAt (R.setting src)} {held out : SValuation → Prop}
-    (edge : Kernel.OnEdge R src m prior s f (bs ++ ((ls ++ us) ++ more)) st b held) {z u : Int}
+    (edge : W.At (bs ++ ((ls ++ us) ++ more)) st b held) {z u : Int}
     (stand : EndsStand rd run lo hi z u ((st.applyAll bs).applyAll (ls ++ us)) c out) :
     ∃ tl tu, RunEnds ((st.applyAll bs).applyAll (ls ++ us)) c out lo hi z u tl tu := by
   obtain ⟨tl, tu, exprLo, exprHi, typeLo, typeHi⟩ := ends_types given is borrowed mem one two edge
@@ -215,7 +215,7 @@ theorem asks_stop {σ : StateSetting} (laws : StateLaws σ) {st : State σ} {for
 
 /-- So the row's stops at a run's endpoints are the acts' (`RunAsks`), and what is left to
 show of the forming acts is what they name. -/
-theorem asks_of_named (given : OperandPremises env start received m prior s f K fn rd q written) {e : Tree}
+theorem asks_of_named (given : EdgePremises W K fn rd q written) {e : Tree}
     {run : RunBorrow} (is : e.prod = "expr") (borrowed : borrowedRun e = some run) (mem : (q, written e) ∈ typedExprs fn)
     {nlo nhi lo hi name : String} {fl fu : Nat} {bs ls us form later : List (Act (R.setting src))}
     (one : atomActs rd nlo fl run.lo = some (ls, lo)) (two : atomActs rd nhi fu run.hi = some (us, hi))
@@ -226,9 +226,9 @@ theorem asks_of_named (given : OperandPremises env start received m prior s f K 
     (formed : ∀ r, z.toNat ≤ u.toNat → RunMade sub? c.store z u base r →
       RunFormed ((st.applyAll bs).applyAll (ls ++ us)) form name r c out) :
     RunAsks sub? ((st.applyAll bs).applyAll (ls ++ us)) form name c out base z u := by
-  obtain ⟨w, permits, h⟩ := given.premises
+  have h := given.facts.toEdgeTyping
   obtain ⟨_, _, ends⟩ := ends_at_cut given is borrowed mem one two (given.edge edge) stand
-  obtain ⟨wf, all⟩ := (given.edge edge).formed h.accepts h.reads h.laws
+  obtain ⟨wf, all⟩ := (given.edge edge).formed h
   rw [FormsProof.actsFormed_append, FormsProof.actsFormed_append, FormsProof.actsFormed_append _ form] at all
   simp only [Bool.and_eq_true] at all
   obtain ⟨formedBs, formedEnds, formedForm, _⟩ := all

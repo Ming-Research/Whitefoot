@@ -28,10 +28,12 @@ open RootTypes StateProof StateProof.Extend
 
 - `edge`: that the acts are those of an edge whose first act is taken in the state.
 - `begins`: the state, the arrival and the valuations an edge is taken from.
+- `row`: that the row stands at the arrival too, with the records it has made, where the acts are next.
 - `derives`: the derivation that judges the acts. -/
 structure EdgeSource (σ : StateSetting) where
   edge : State σ → List (Act σ) → Prop
   begins : State σ → ArrivalAt σ → (SValuation → Prop) → Prop
+  row : List RowEvent → List (Act σ) → State σ → ArrivalAt σ → (SValuation → Prop) → Prop
   derives : State σ → Obligation → Bool
 
 /-- The arrival is part of the way along an edge of the source, `acts` being what
@@ -112,6 +114,7 @@ def wholeEdge (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior :
     (s : StrandId) (f : Frame SourcePt) : EdgeSource (R.setting src) where
   edge st acts := (SPt.of f.point, some st, acts) ∈ (R.symbolic src).transfers (R.derives src)
   begins := EdgeFrom R src m prior s f
+  row := InRow R src m prior s f
   derives := R.derives src
 
 variable {acts : List (Act (R.setting src))} {st : State (R.setting src)} {a : ArrivalAt (R.setting src)}

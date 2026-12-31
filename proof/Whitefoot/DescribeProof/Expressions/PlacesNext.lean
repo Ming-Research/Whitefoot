@@ -62,13 +62,13 @@ theorem cut_facts (given : OperandPremises env start received m prior s f K fn r
     elements_known given P.held is walked found goes makes edge placed taken content
 
 /-- A cut where a place was found is the row's own. -/
-theorem FoundCut.stand {p : Tree} {at_ : PlaceAt} {later : List (Act (R.setting src))} {st : State (R.setting src)}
+theorem EdgeFound.stand {p : Tree} {at_ : PlaceAt} {later : List (Act (R.setting src))} {st : State (R.setting src)}
     {c : ArrivalAt (R.setting src)} {out : SValuation → Prop}
-    (cut : FoundCut R src m prior s f fn rd q written p at_ later st c out) :
+    (cut : EdgeFound (wholeEdge R src m prior s f) f fn rd q written p at_ later st c out) :
     StandCut R src m prior s f rd [] later st c out := by
   obtain ⟨name, fuel, acts, st0, b, held, _, edge, _, taken, rfl⟩ := cut.acts
   obtain ⟨recorded, row⟩ := cut.row
-  exact ⟨onEdge_after edge taken, fun _ mem => (by cases mem), c, out, recorded, .nil _ _ _, row⟩
+  exact ⟨onEdge_after edge.onEdge taken, fun _ mem => (by cases mem), c, out, recorded, .nil _ _ _, row⟩
 
 /-- The version a measure is read of holds a value of its type. -/
 theorem measure_based (parameters : ParametersHeld R src m prior s f rd)
@@ -152,7 +152,7 @@ theorem measure_facts (given : OperandPremises env start received m prior s f K 
 theorem places_next (given : OperandPremises env start received m prior s f K fn rd q written)
     (P : PlacesPremises R src m prior s f fn rd q written) {n : Nat} (atoms : AtomsTo K fn rd q written n) :
     PlacesTo K fn rd q written (n + 1) :=
-  places_of_facts given (cut_facts given P) (measure_facts given P) (P.descriptors given atoms) atoms
+  places_of_facts given.cut (cut_facts given P) (measure_facts given P) (P.descriptors given atoms) atoms
 
 /-- The step holds wherever its premises do. -/
 theorem placesStep_of

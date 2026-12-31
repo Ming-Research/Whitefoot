@@ -104,7 +104,7 @@ theorem RunActsOf.parent_cut (given : OperandPremises env start received m prior
     {x : String} (through : at1.through = some x) :
     MadeCut R src m prior s f fn rd q written run.base at1 x [] ((ls ++ us) ++ (form ++ later))
       (st.applyAll bs) c0 out0 ∧ EmptiesAll rd.names (ls ++ us) := by
-  obtain ⟨place, walked⟩ := base_walked given is borrowed mem origin
+  obtain ⟨place, walked⟩ := base_walked given.cut is borrowed mem origin
   have cut : MadeCut R src m prior s f fn rd q written run.base at1 x [] ((ls ++ us) ++ (form ++ later))
       (st.applyAll bs) c0 out0 :=
     ⟨place, walked, through, name, fuel, bs, st, b, held, by simpa using parts.base,
@@ -299,7 +299,7 @@ theorem GivenCut.slice_operands (given : OperandPremises env start received m pr
       cases bad
     have named : name ++ " run" = ref := Option.some.inj (goes.symm.trans through)
     rw [named] at ran
-    have mem := (walkedOn_steps given cut.cut.is cut.cut.walked kids).2 above step rest split_ plain range
+    have mem := (walkedOn_steps given.cut cut.cut.is cut.cut.walked kids).2 above step rest split_ plain range
     have origin := origin_range cut.cut.walked.2 cut.cut.is (by rw [kids, split_])
       (x := x) (above := above) (step := step) (rest := rest)
     cases fuel with

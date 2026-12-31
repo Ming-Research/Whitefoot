@@ -166,8 +166,8 @@ def belowSteps : List Tree → List Tree
 
 section Walk
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
-  {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt} {Q : Type} {E : Prop}
+variable {R : Reader} {src : SourceProgram} {W : EdgeSource (R.setting src)}
+  {f : Frame SourcePt} {Q : Type} {E : Prop}
   {K : Walking (R.setting src) Q f.readAct E} {fn : SourceFn} {rd : ActReads (R.setting src)} {q : SPos}
   {written : Tree → Tree}
 
@@ -216,7 +216,7 @@ theorem BaseSays.later {prm : RowParams} {source : Source} {act : ActId} {st st'
   · exact .inr ⟨kp, is, Reached.later on says⟩
 
 /-- After the acts of an operand on an edge. -/
-theorem OperandPremises.read_on (given : OperandPremises env start received m prior s f K fn rd q written)
+theorem EdgePremises.read_on (given : EdgePremises W K fn rd q written)
     {acts later : List (Act (R.setting src))} {st : State (R.setting src)} {b c : ArrivalAt (R.setting src)}
     {held out : SValuation → Prop} (edge : K.Edge (acts ++ later) st b held)
     (placed : NamesPlaced rd.names f.readAct st b held) (taken : ActsTaken (R.setting src) st acts b c held out)
@@ -224,8 +224,8 @@ theorem OperandPremises.read_on (given : OperandPremises env start received m pr
     ∀ v, out v → CoversUnder (R.setting src) (st.applyAll acts) c v → ∃ u, held u ∧ CoversUnder (R.setting src) st b u ∧
       ReadOn st b.store u (st.applyAll acts) c.store v := by
   intro v holds covers
-  obtain ⟨w, permits, h⟩ := given.premises
-  obtain ⟨wf, formed⟩ := (given.edge edge).next.formed h.accepts h.reads h.laws
+  have h := given.facts.toEdgeTyping
+  obtain ⟨wf, formed⟩ := (given.edge edge).next.formed h
   obtain ⟨u, before, first, contents⟩ := contents_back h.laws taken wf formed (fun act mem => by
     have rootless := rootless act mem
     revert rootless
@@ -238,16 +238,16 @@ def WalkSource (fn : SourceFn) (q : SPos) (written : Tree → Tree) (p : Tree) :
   (q, written (placeExpr p)) ∈ typedExprs fn ∨ barePlace p = true
 
 /-- The offsets of a walked place are typed, and so is the run it goes on from. -/
-theorem walked_steps (given : OperandPremises env start received m prior s f K fn rd q written) {p : Tree} {x : Tok}
+theorem walked_steps (given : EdgePremises W K fn rd q written) {p : Tree} {x : Tok}
     {steps : List Tree} (is : p.prod = "place") (walked : WalkSource fn q written p)
     (kids : p.kids = .node "pbase" [.leaf x] :: steps) :
     (∀ k ∈ steps, ∀ a ∈ k.kids, a.prod = "atom" → (q, written (atomExpr a)) ∈ typedExprs fn) ∧
       ∀ above k rest, steps = above ++ k :: rest → (∀ a ∈ above, hasNode a.kids "range_tail" = false) →
         hasNode k.kids "range_tail" = true →
         (q, written (borrowOf (.node p.prod ((.node "pbase" [.leaf x] :: above) ++ [k])))) ∈ typedExprs fn := by
-  obtain ⟨w, permits, h⟩ := given.premises
+  have h := given.facts.toEdgeTyping
   obtain ⟨tree, top, listed⟩ := given.reads
-  have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some given.fn_
+  have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some given.facts.fn_
   obtain ⟨mv, held_, back, _, _⟩ := reading_written h.reads hf listed
   rcases walked with mem | bare
   · rw [back] at mem
@@ -369,7 +369,7 @@ theorem WalkedOn.of_selection {p : Tree} (is : p.prod = "place")
 
 /-- What `walked_steps` gives of a walked place, it gives of the places that one goes on
 from. -/
-theorem walkedOn_steps (given : OperandPremises env start received m prior s f K fn rd q written) {p : Tree} {x : Tok}
+theorem walkedOn_steps (given : EdgePremises W K fn rd q written) {p : Tree} {x : Tok}
     {steps : List Tree} (is : p.prod = "place") (on : WalkedOn R src f fn rd q written p)
     (kids : p.kids = .node "pbase" [.leaf x] :: steps) :
     (∀ k ∈ steps, ∀ a ∈ k.kids, a.prod = "atom" → ((q, written (atomExpr a)) ∈ typedExprs fn ∧ RowOrigin R src f fn rd q written a)) ∧
@@ -386,7 +386,7 @@ theorem walkedOn_steps (given : OperandPremises env start received m prior s f K
   exact ranged above k (rest ++ more) (by rw [split, List.append_assoc, List.cons_append])
 
 /-- The walk reads the whole of a binding, which its act names. -/
-theorem binding_read (given : OperandPremises env start received m prior s f K fn rd q written) {x r name : String}
+theorem binding_read (given : EdgePremises W K fn rd q written) {x r name : String}
     (scope : List.lookup x rd.names = some r) {later : List (Act (R.setting src))} {st : State (R.setting src)}
     {b : ArrivalAt (R.setting src)} {held : SValuation → Prop} {acc : List RowEvent} {k : Held → Row Q}
     {target : List ActPath} (edge : K.Edge ([.read name r []] ++ later) st b held)
@@ -395,11 +395,11 @@ theorem binding_read (given : OperandPremises env start received m prior s f K f
     Evaluated K (fun k => .read (Place.binding f.readAct r) k) k [.read name r []]
       (fun st _ v h => contentIn (evalAll (R.setting src) v st) (st.canon name) = some h) (Alike E) target acc st b
       held := by
-  obtain ⟨w, permits, prem⟩ := given.premises
+  have prem := given.facts.toEdgeTyping
   obtain ⟨tree, top, listed⟩ := given.reads
   have next := (given.edge edge).next
-  obtain ⟨wf, formed⟩ := next.formed prem.accepts prem.reads prem.laws
-  have own := (next.named prem.accepts prem.reads prem.laws given.fn_ listed scope).1
+  obtain ⟨wf, formed⟩ := next.formed prem
+  have own := (next.named prem listed scope).1
   have formed : (Act.read (σ := R.setting src) name r []).formedIn st = true := by
     simp only [State.actsFormed, Bool.and_eq_true] at formed
     exact formed.1
@@ -463,7 +463,7 @@ theorem left_below (fuel : Nat) (h : Held) : leftBelow fuel h ≤ fuel := by
 
 /-- The walk of what a run is taken of. Where a step takes an element past the run the
 binding refers to, `past` says of the acts what the stop asks. -/
-theorem base_taken (given : OperandPremises env start received m prior s f K fn rd q written) {n : Nat}
+theorem base_taken (given : EdgePremises W K fn rd q written) {n : Nat}
     (atoms : AtomsTo K fn rd q written n) {fuel : Nat} (le : fuel ≤ n) {x r name : String}
     (scope : List.lookup x rd.names = some r) {above : List Tree} {acts : List (Act (R.setting src))} {at_ : PlaceAt}
     (parts : BaseActs rd name r above acts at_)
@@ -484,7 +484,7 @@ theorem base_taken (given : OperandPremises env start received m prior s f K fn 
     Evaluated K (withBase (R.params src) (R.source src) f.readAct rd.names (Place.binding f.readAct r) fuel above) J acts
       (fun st b v h => BaseSays (R.params src) (R.source src) f.readAct at_ above st b v h.1)
       (fun x y => Alike E x.1 y.1 ∧ x.2 = y.2 ∧ x.2 ≤ fuel) target acc st b held := by
-  obtain ⟨w, permits, prem⟩ := given.premises
+  have prem := given.facts.toEdgeTyping
   cases fuel with
   | zero =>
     have walk : (withBase (R.params src) (R.source src) f.readAct rd.names (Place.binding f.readAct r) 0 above :
@@ -578,7 +578,7 @@ theorem base_taken (given : OperandPremises env start received m prior s f K fn 
       intro evs y y' c out taken left value alike stands1
       have edge1 := K.edge_after rootless edge_ taken
       have placed1 := placed.after taken rootless
-      obtain ⟨wf, formed⟩ := (given.edge edge1).next.formed prem.accepts prem.reads prem.laws
+      obtain ⟨wf, formed⟩ := (given.edge edge1).next.formed prem
       cases y with
       | owned o =>
         have walk : (more (.owned o)) = fun _ => .outside "a referent step of a value that is no reference" := rfl

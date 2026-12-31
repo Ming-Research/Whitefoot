@@ -366,9 +366,8 @@ end TheRow
 
 section TheExpression
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
-  {received : start.Formed} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-  {s : StrandId} {f : Frame SourcePt} {Q : Type} {E : Prop} {K : Walking (R.setting src) Q f.readAct E} {fn : SourceFn}
+variable {R : Reader} {src : SourceProgram} {W : EdgeSource (R.setting src)}
+  {f : Frame SourcePt} {Q : Type} {E : Prop} {K : Walking (R.setting src) Q f.readAct E} {fn : SourceFn}
   {rd : ActReads (R.setting src)} {q : SPos} {written : Tree → Tree}
 
 theorem origin_operands {e : Tree} (origin : RowOrigin R src f fn rd q written e) :
@@ -397,8 +396,7 @@ theorem OperandsPresent.of_values {σ : StateSetting} {act : ActId} {K : Walking
 
 /-- The same walk evaluates operands of an operation and arguments of a call.
 A call may also supply references. -/
-theorem operands_with_borrows (given : OperandPremises env start received m prior s f K fn rd q
-    written)
+theorem operands_with_borrows (given : EdgePremises W K fn rd q written)
     (atoms : ∀ n, AtomsTo K fn rd q written n) {fuel fuel' : Nat} {ns : List Tree}
     {ps : List (List (Act (R.setting src)) × String)} (made : PartsOf rd fuel' ns ps)
     (typed : ∀ n ∈ ns, n.prod = "atom" ∧ (q, written (atomExpr n)) ∈ typedExprs fn)
@@ -409,7 +407,7 @@ theorem operands_with_borrows (given : OperandPremises env start received m prio
       OperandsPresent K (R.params src) (R.source src) rd.names fuel ns b.store →
       Evaluated K (withAtoms (R.params src) (R.source src) f.readAct rd.names fuel ns) k (ps.flatMap (·.1))
         (fun st _ v hs => OperandsStand rd st v ns (ps.map (·.2)) hs) (fun _ _ => True) [] acc st b held := by
-  obtain ⟨w, permits, h⟩ := given.premises
+  have h := given.facts.toEdgeTyping
   obtain ⟨tree, top, listed⟩ := given.reads
   induction made with
   | nil =>
@@ -436,10 +434,10 @@ theorem operands_with_borrows (given : OperandPremises env start received m prio
     refine first.bind_walk (V := fun x k => withAtoms (R.params src) (R.source src) f.readAct rd.names fuel ns fun xs =>
       k (x :: xs)) (.inl rfl) fun events x y c out walkOne taken _ value _ row' => ?_
     obtain ⟨ak, rfl⟩ := node_of atom (by decide)
-    obtain ⟨t, is, node⟩ := (given.edge edge).next.given h.accepts h.reads h.laws given.fn_ listed reads
+    obtain ⟨t, is, node⟩ := (given.edge edge).next.given h listed reads
       (exprActs_atom.trans one)
     have edge' := K.edge_after rootless edge taken
-    obtain ⟨wf, formed⟩ := (given.edge edge').next.formed h.accepts h.reads h.laws
+    obtain ⟨wf, formed⟩ := (given.edge edge').next.formed h
     have here : ∀ v, out v → CoversUnder (R.setting src) (st.applyAll p.1) c v →
         OperandStands rd (st.applyAll p.1) v (.node "atom" ak) p.2 x := fun v holds covers =>
       ⟨t, is, node, (value v holds covers).1, (value v holds covers).2 t is⟩
@@ -453,8 +451,7 @@ theorem operands_with_borrows (given : OperandPremises env start received m prio
 /-- The operands of an expression, in order, none of which borrows a place: from an
 arrival the walker stands beside, their acts, the next of the edge, are taken, and after them each name
 stands for its operand's value. -/
-theorem operands_evaluated (given : OperandPremises env start received m prior s f K fn rd q
-    written)
+theorem operands_evaluated (given : EdgePremises W K fn rd q written)
     (atoms : ∀ n, AtomsTo K fn rd q written n) {fuel fuel' : Nat} {ns : List Tree}
     {ps : List (List (Act (R.setting src)) × String)} (made : PartsOf rd fuel' ns ps)
     (typed : ∀ n ∈ ns, n.prod = "atom" ∧ (q, written (atomExpr n)) ∈ typedExprs fn)
@@ -561,8 +558,7 @@ theorem operation_shape {σ : StateSetting} {prm : RowParams} {sp : SourceStateP
 /-- **An operation.** An expression that applies a row of the operation table is
 evaluated as its acts are taken, whatever walks it: its name stands for the
 row's value at its operands' values, or it stops where an act is undefined. -/
-theorem operation_taken (given : OperandPremises env start received m prior s f K fn rd q
-    written)
+theorem operation_taken (given : EdgePremises W K fn rd q written)
     (atoms : ∀ n, AtomsTo K fn rd q written n) {e : Tree} {r : String} {args : List Tree}
     (applied : rowApplied (R.params src) (R.source src) e = some (r, args)) (typed : (q, written e) ∈ typedExprs fn)
     (origin : RowOrigin R src f fn rd q written e)
@@ -574,10 +570,10 @@ theorem operation_taken (given : OperandPremises env start received m prior s f 
     (row : K.Stands (withExpr (R.params src) (R.source src) f.readAct rd.names fuel e k) acc st b) :
     EndsTaken K (withExpr (R.params src) (R.source src) f.readAct rd.names fuel e) acts
       (fun st _ v h => StandsFor rd st e x v h) acc st b held := by
-  obtain ⟨w, permits, h⟩ := given.premises
+  have h := given.facts.toEdgeTyping
   obtain ⟨tree, top, listed⟩ := given.reads
-  have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some given.fn_
-  obtain ⟨t, is, node⟩ := (given.edge edge).next.given h.accepts h.reads h.laws given.fn_ listed typed gives
+  have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some given.facts.fn_
+  obtain ⟨t, is, node⟩ := (given.edge edge).next.given h listed typed gives
   have reading := reading_written h.reads hf listed
   obtain ⟨operands, result, spelled, key, plain⟩ := applied_typed h.reads hf reading typed applied
   obtain ⟨mv, held_, back, _, _⟩ := reading
@@ -612,7 +608,7 @@ theorem operation_taken (given : OperandPremises env start received m prior s f 
     fun events hs _ c out taken _ value _ stand => ?_
   have rootless : Rootless (ps.flatMap (·.1)) := fun act mem =>
     expr_rootless gives act (List.mem_append_left _ mem)
-  obtain ⟨wf, formed⟩ := (given.edge (K.edge_after rootless edge taken)).next.formed h.accepts h.reads h.laws
+  obtain ⟨wf, formed⟩ := (given.edge (K.edge_after rootless edge taken)).next.formed h
   have formed : (Act.row x (rowKeyOf spelling targs) (ps.map (·.2)) ty).formedIn
       (st.applyAll (ps.flatMap (·.1))) = true := by
     simp only [State.actsFormed, Bool.and_eq_true] at formed

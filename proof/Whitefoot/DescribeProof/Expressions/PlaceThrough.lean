@@ -6,7 +6,7 @@ public import Whitefoot.DescribeProof.Expressions.PlaceReferences
 # What a place through a reference has where it is used (part L8, #2200)
 
 `ref_base` puts together `RefBase` for the cut where a place was found: the source and the
-acts type the reference and the steps after it (`OnEdge.ref_selects`), the premises about
+acts type the reference and the steps after it (`EdgeSource.At.ref_selects`), the premises about
 references say what it refers to (`through_known`), and acceptance settled each step
 (`ref_step`). `formal_base` gives what a later act that goes to a parameter's referent asks.
 -/
@@ -102,7 +102,7 @@ theorem ref_base (given : OperandPremises env start received m prior s f K fn rd
   obtain ⟨refTy, selects⟩ : ∃ refTy, RefSelects (R.params src) (R.source src) (R.setting src) T ref
       (reachedSteps (p.kids.drop 1)) (next.map written) at_.path refTy := by
     rw [is]
-    exact edge.ref_selects prem.accepts prem.reads prem.laws given.fn_ listed onward cut.walked.2 found goes
+    exact edge.ref_selects given.cut.facts.toEdgeTyping listed onward cut.walked.2 found goes
   have type := selects.type
   obtain ⟨ty, refers⟩ : ∃ ty, (R.setting src).referent refTy = some ty := by
     rcases selects.refers with empty | some_

@@ -85,6 +85,7 @@ theorem OperandPremises.cut (given : OperandPremises env start received m prior 
     facts := wholeFacts given.covered h.accepts h.reads h.laws h.sound given.fn_
     reads := ⟨tree, n, listed⟩
     edge := fun edge => (given.edge edge).whole
+    inRow := fun edge stands => given.inRow edge stands
     keys := fun {st0 a0 inputs pre post a1 out v} origin transfer ran holds covers r root p value refers here live
         stored version valid =>
       given.keys s f st0 a0 inputs origin _ pre post transfer rfl a1 out ran v holds covers fn given.fn_ tree rd n q
