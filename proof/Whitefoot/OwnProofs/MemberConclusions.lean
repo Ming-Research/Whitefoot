@@ -5,6 +5,7 @@ public import Whitefoot.OwnProofs.MemberFacts
 public import Whitefoot.OwnProofs.MemberRelation
 public import Whitefoot.OwnProofs.MemberStops
 public import Whitefoot.OwnProofs.WholeRuns
+public import Whitefoot.OwnProofs.RowStops
 
 /-!
 # Chapter 7's conclusions of an execution read in order
@@ -39,6 +40,45 @@ theorem relation_parts {on : Machine P → Prop} {over : Machine P → StepSourc
       ∀ u w src, over u src w → CapturesKeptOn R.code R.env R.tc R.pr R.prog R.nodeOf R.val u w src := by
   obtain ⟨_, _, _, _, _, _, _, _, _, ⟨_, entry⟩, _, rows, _, kept, _⟩ := real
   exact ⟨entry, rows, kept⟩
+
+/-- In the reverse direction a receiver needs its actual projected node.
+The projected fit alone would also accept an absent node. -/
+theorem Ordered.original_states (h : Ordered R sizes last)
+    (fit : (S).StatesFitAt (view last)) (receivers : CountedRuns.ReceiversAt (S) (view last)) :
+    StatesFit R.code R.env R.tc R.pr R.prog R.nodeOf last where
+  guardFit live y mem := by
+    have there : mapped y ∈ (view last).strands := List.mem_map.mpr ⟨y, mem, rfl⟩
+    exact (guard_view (R := R) (sizes := sizes) (h.stood h.passed_last) mem).symm.trans
+      (fit.guardFit live (Ordered.calm_view last) _ there)
+  openFit s y f fn j running at_ := by
+    obtain ⟨rest, frames⟩ := running.2.2.2.2.2
+    obtain ⟨g, gs, runs, k⟩ := h.view_faces h.passed_last running frames
+      (h.speaks_at h.passed_last running frames (by rw [at_]; simp))
+    exact (k.stateFit (last := last) _).symm.trans (fit.openFit s _ g fn j runs (k.node.trans at_))
+  closeFit live y mem := by
+    have there : mapped y ∈ (view last).strands := List.mem_map.mpr ⟨y, mem, rfl⟩
+    have given := fit.closeFit live (Ordered.calm_view last) _ there
+    obtain ⟨H, typed⟩ := receivers live
+    change deliveredStateFit R.tc R.prog (nodes R.nodeOf) (view last) (mapped y) = true at given
+    unfold deliveredStateFit at given ⊢
+    rw [show (mapped y).pending = y.pending from rfl, show (mapped y).frames = stack R.nodeOf y.frames from rfl] at given
+    split
+    · rename_i o a x more f rest due frames
+      have first : Pending.endOfLife o (some ⟨.binding a x, []⟩) ∈ (mapped y).pending := by
+        change _ ∈ y.pending
+        rw [due]
+        exact List.mem_cons_self
+      obtain ⟨g, gs, _, fn, j, _, _, _, shape, _, point, _⟩ := typed _ there _ _ first
+      change stack R.nodeOf y.frames = g :: gs at shape
+      change nodes R.nodeOf g.point = some (fn, j) at point
+      rw [frames] at shape
+      have real := receiver_node (R := R) (h.stood h.passed_last) mem frames shape point
+      rw [due, frames, shape] at given
+      dsimp only at given ⊢
+      rw [real]
+      rw [point] at given
+      exact given
+    · rfl
 
 /-- The premises of chapter 7 at the last machine of the run. -/
 theorem Ordered.premises (h : Ordered R sizes last)
@@ -288,6 +328,31 @@ theorem releaseWalkOrder (given : RunPremises R.code R.env R.tc R.pr R.prog R.no
     exact exits
 
 /-! ## The machines such an execution reaches -/
+
+/-- The shared states fit on every ordered execution, including executions
+that enter and finish members in order. -/
+theorem stateContentsFit_of_realizes
+    (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
+    (holds : ProvesHolds R.code R.env R.tc R.pr R.nodeOf R.val)
+    (constants : constantsHeld R.tc R.prog (Machine.start R.code : Machine P).store = true)
+    (keeps : RowsKeepHandles R) (bare : HostValuesHoldNoHandle R)
+    (exits : ExitsWalkTheirType R) (starts : StartsWalkTheirType R)
+    (waiting : ∃ waits, WaitsFormed waits R.prog)
+    (rows : RowsKeepHandleTypes R) (plain : literalsWithoutHandles R.prog = true) :
+    StateContentsFit R := by
+  rintro m ⟨reach, limit⟩
+  obtain ⟨sizes, path⟩ := timedPath (.refl _) reach
+  have h : Ordered R sizes m :=
+    ordered_of_read path limit (relation_parts real).1 fun u _ => (relation_parts real).2.1 u trivial
+  have localReal := real.mono (on' := UpTo R.code R.env m) (over' := Crossed R.code R.env m)
+    (fun _ _ => trivial) (fun _ _ _ _ => trivial)
+  have states := CountedRuns.states (R := inOrder R sizes m)
+    (h.realizes localReal (h.captures (relation_parts localReal).2.2))
+    (h.answers fun u _ => holds u) constants (h.keepsHandles keeps) (h.quietHosts bare)
+    (h.exits exits) (h.starts starts) waiting (h.keepsHandleTypes rows) plain _ h.here
+  exact h.original_states states.1 states.2
+
+#print axioms stateContentsFit_of_realizes
 
 /-- What the premises about whole runs give of the machine a run ends at. -/
 private theorem reached_view {sizes : Extra} (h : Ordered R sizes m)

@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.OwnProofs.MemberFrames
+public import Whitefoot.OwnProofs.Runs
 
 /-!
 # Reading a member as a row of the activation that launched it

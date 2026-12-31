@@ -8,6 +8,11 @@ public import Whitefoot.StateProof.SuppliedComparison
 public import Whitefoot.CallRuns
 public import Whitefoot.DescribeStatements.SuppliedOperands
 public import Whitefoot.Unlaunched
+public import Whitefoot.PartReadsListed
+public import Whitefoot.SafetyPremises.Calls
+public import Whitefoot.SafetyPremises.Contexts
+public import Whitefoot.SafetyPremises.Ownership
+public import Whitefoot.SafetyPremises.Rows
 
 /-!
 `DescribePremises.ownership` supplies the chapter 7 answers.
@@ -38,6 +43,24 @@ structure OneType (w : Witness R) (src : SourceProgram) (env : Env) (start : Ent
   one : ∀ t, Typed w src env start received n o t → t = own
 
 end DescribeProof.GuardedStates
+
+/-- Reading a creation from the linked program (#2301). A symbolic
+creation belongs to a source node. For a private shared creation the
+declaration and operand correspond to the same row and ownership type.
+No judgment about the new state's invariants is assumed here. -/
+structure CreationSitesRead (w : Witness R) (src : SourceProgram) (env : Env)
+    (start : EntryStart) (received : start.Formed) : Prop where
+  source : ∀ m s st f store es k walk v d next,
+    RunningFrame (R.started src start received) env m s st f →
+    execRow st.reach (Code.rowAt (R.code src) f.point f.act) m.store [] =
+      .ok store es (.create k walk v d next) →
+    ∀ acts x, (SPt.of f.point, acts, x) ∈ (R.symbolic src).objects → w.nodeOf.node f.point ≠ none
+  supplied : ∀ m s st f store es walk v d next,
+    RunningFrame (R.started src start received) env m s st f → w.nodeOf.node f.point = none →
+    execRow st.reach (Code.rowAt (R.code src) f.point f.act) m.store [] =
+      .ok store es (.create .shared walk v d next) →
+    ∀ own, w.nodeOf.creationType (R.bodies src) f.point .shared = some own →
+      ∃ ty, R.SuppliedShare src m s f (f.origin, (m.counts f.origin).creations) ty own
 
 /-- At the handback, the type carried by Some.value is the object's one
 recorded state type. #2303 owes this correspondence for the actual close. -/
@@ -280,6 +303,7 @@ structure SitePremises (w : Witness R) (permits : HostPermits) (src : SourceProg
       BindingsMatch (R.params src) (R.stateParams src) (R.source src) (R.ownType src) f b
   started : StartedStatesMeet (σ := R.setting src) (R.ownType src) (R.history src (R.startOf src start).trace)
     (R.startOf src start).store start w.nodeOf.object
+  creationSites : CreationSitesRead w src env start received
   created : ∀ (p : SourcePt) (acts : List (Act (R.setting src))) (x : String) (st : State (R.setting src))
     (k n : Nat) (b : Body R.BodyTy) (node : Node R.BodyTy),
     (SPt.of p, acts, x) ∈ (R.symbolic src).objects → R.stateAt src (SPt.of p) = some st →
@@ -337,7 +361,7 @@ structure SitePremises (w : Witness R) (permits : HostPermits) (src : SourceProg
     RunTo (R.started src start received) env ms p → NoneTaken (ms p) →
       letI := R.bodyTypes src
       CallsRunCovered (R.started src start received) env (R.functions src) (w.realization src) ms p
-  runs : RunsAgree w.views w.nodeOf.node (w.realization src) w.ownVal
+  runs : RunsAgree w.views w.nodeOf (w.realization src) w.ownVal
   placed : PointsPlaced w src
   declarations : DeclarationsAgree R src
   hostArguments : HostArgumentsAgree R src env start

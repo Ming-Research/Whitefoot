@@ -3,7 +3,6 @@ module
 public import Whitefoot.OwnProofs.Cover
 public import Whitefoot.OwnProofs.ExitGuards
 public import Whitefoot.OwnProofs.ExitWholeNames
-public import Whitefoot.OwnProofs.RowHeldFit
 public import Whitefoot.OwnProofs.RowPrefixReferences
 public import Whitefoot.OwnProofs.RowShares
 public import Whitefoot.OwnProofs.RowOperands

@@ -2,9 +2,11 @@ module
 
 public import Whitefoot.DescribeProof.Expressions.HeldOrigins
 public import Whitefoot.DescribeProof.InstanceArguments
-public import Whitefoot.DescribeProof.Forms.ObjectEdge
 public import Whitefoot.DescribeProof.Forms.ReferencesHome
 public import Whitefoot.DescribeProof.Forms.SecondStatement
+public import Whitefoot.DescribeProof.Forms.Formals
+public import Whitefoot.DescribeProof.Forms.ObjectEnd
+public import Whitefoot.DescribeProof.Forms.Plain
 
 /-!
 # The row that opens a statement (part L8, #2123)

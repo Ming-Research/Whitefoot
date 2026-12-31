@@ -39,7 +39,7 @@ def ChaptersGiveSafety : Prop :=
 variable {R : Reader} {w : Witness R} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
 
 /-- No strand is stuck: each reason's part excludes it. -/
-theorem stuckExcluded (inOrder : OwnershipStopsIn (R.started src start received) env NoneTaken) (progress : CallStepsProgress)
+theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProgress)
     (covered : StepStaysCovered) (typedRows : TypedRowsEnd)
     (accepts : R.Accepts src)
     (choice : PermittedLaunches (R.started src start received) env (R.judges src) (R.views src)
@@ -52,6 +52,14 @@ theorem stuckExcluded (inOrder : OwnershipStopsIn (R.started src start received)
     (launched : ¬ LaunchesNone (R.started src start received) env → LaunchedRunFacts w src env start received) :
     ∀ m : Machine SourcePt, Reaches (R.started src start received) env (Machine.start (R.started src start received)) m →
       ∀ s why, stepStrand (R.started src start received) env m s ≠ .stop (.stuck why) := by
+  have inOrder : OwnershipStopsIn (R.started src start received) env NoneTaken :=
+    owned (Started SiteCode) SourcePt R.BodyTy (w.realized src env start received) (codeRealizes accepts h.ownership free)
+      (h.ownership.holds free) h.ownership.constants (fun m at_ => free m at_.1) (h.ownership.attempts free) (h.ownership.headers free)
+      h.ownership.named h.ownership.states h.ownership.results
+      (h.ownership.handles free) (h.ownership.quiet free)
+      (h.ownership.walks free) (h.ownership.starts free) (h.ownership.edges free)
+      h.ownership.owners (h.ownership.copies free) h.ownership.waits (h.ownership.contents accepts free)
+      (h.ownership.types free) h.ownership.literals
   have own : StopsExcluded (R.started src start received) env .ownership := by
     intro m s why reach
     rcases memberKinds m with none_ | taken
@@ -140,14 +148,6 @@ theorem chaptersGiveSafety : ChaptersGiveSafety := by
   have choice : PermittedLaunches (R.started src start base.entry.2.formed) env (R.judges src) (R.views src)
       (Machine.start (R.started src start base.entry.2.formed)) := permittedLaunches_started base.choice
   have free := racesExcluded races accepts h.rows.texts choice h.contexts plain
-  have inOrder : OwnershipStopsIn (R.started src start base.entry.2.formed) env NoneTaken :=
-    owned (Started SiteCode) SourcePt R.BodyTy (w.realized src env start base.entry.2.formed) (codeRealizes accepts h.ownership free)
-      (h.ownership.holds free) h.ownership.constants (fun m at_ => free m at_.1) (h.ownership.attempts free) (h.ownership.headers free)
-      h.ownership.named h.ownership.states h.ownership.results
-      (h.ownership.handles free) (h.ownership.quiet free)
-      (h.ownership.walks free) (h.ownership.starts free) (h.ownership.edges free)
-      h.ownership.owners (h.ownership.copies free) h.ownership.waits (h.ownership.contents free)
-      (h.ownership.types free) h.ownership.literals
   have launched : ¬ LaunchesNone (R.started src start base.entry.2.formed) env →
       LaunchedRunFacts w src env start base.entry.2.formed := fun some_ => by
     by_cases taken : ∃ m : Machine SourcePt, Reaches (R.started src start base.entry.2.formed) env
@@ -156,7 +156,7 @@ theorem chaptersGiveSafety : ChaptersGiveSafety := by
     · exact ordered R src permits env start base w accepts h free some_ fun m reach =>
         (memberKinds m).resolve_right fun over => taken ⟨m, reach, over⟩
   refine ⟨fun m reach s why => ?_, ?_, fun m reach => free m (reaches_started.mpr reach)⟩
-  · have moves := stuckExcluded inOrder progress covered typedRows accepts choice base.supplied base.definitions h plain free launched m
+  · have moves := stuckExcluded owned progress covered typedRows accepts choice base.supplied base.definitions h plain free launched m
       (reaches_started.mpr reach) s why
     rwa [stepStrand_started] at moves
   intro ms ex none_ x hx source

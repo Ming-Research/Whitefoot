@@ -3,7 +3,6 @@ module
 public import Whitefoot.DescribeProof.Forms.Start
 public import Whitefoot.DescribeProof.Forms.Grown
 public import Whitefoot.DescribeProof.Forms.Scopes
-public import Whitefoot.DescribeProof.Forms.Writing
 
 /-!
 # The rows of the plain group (part L8, #2025)
@@ -48,22 +47,6 @@ def actReads (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (fn : 
   { names := scopeAt fn pt.pos, referent := referentAt fn pt.pos, place := selectedReferent (prm.storage src) fn pt.pos,
     litTy := sp.litTy, exprTy := sp.exprTy fn pt.pos, measure := measured? prm src, key := prm.key src, storage := prm.storage src,
     fixed := knownReference fn }
-
-/-- What a position's data are of the statement there. -/
-theorem position_info (stands : stmtAt fn.body pt.pos = some s0) :
-    ∃ pi, posInfo fn pt.pos = some pi ∧ pi.stmt = s0.stmt ∧ pi.scope = scopeAt fn pt.pos ∧
-      pi.fuel = s0.stmt.tokens.length * 4 + 8 ∧ pi.next = followingWith fn.body pt.pos := by
-  cases known : posInfo fn pt.pos with
-  | none =>
-    unfold posInfo at known
-    rw [stands] at known
-    cases known
-  | some pi =>
-    unfold posInfo at known
-    rw [stands] at known
-    have known := Option.some.inj known
-    subst known
-    exact ⟨_, rfl, rfl, rfl, rfl, rfl⟩
 
 /-- A point whose row is its own statement's: no stage of a returned list, and
 no part moved. -/

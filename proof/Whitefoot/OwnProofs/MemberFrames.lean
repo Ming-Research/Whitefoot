@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.OwnProofs.Runs
 public import Whitefoot.ConcurrencyProof.StepWalk
+public import Whitefoot.Realizes
 
 /-!
 # The frames of a group executed in source order

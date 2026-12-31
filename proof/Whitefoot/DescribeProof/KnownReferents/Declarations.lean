@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.KnownReferents.Captures
 public import Whitefoot.DescribeProof.KnownReferents.Evaluation
+public import Whitefoot.DescribeProof.RootTypes.Slots
 
 /-!
 # Declaring a fixed reference (part L8, #2193)

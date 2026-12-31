@@ -1,6 +1,8 @@
 module
 
 public import Whitefoot.RowActsStatements.Writes
+public import Whitefoot.DescribeStatements.References
+public import Whitefoot.DescribeStatements.Rows
 
 /-!
 See `research/investigations/spec-redesign/LEAN-L8/RowEvaluation.md` for evaluation assignments.

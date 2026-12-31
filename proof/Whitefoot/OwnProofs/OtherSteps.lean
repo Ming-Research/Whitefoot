@@ -159,17 +159,6 @@ theorem apart_of_inert {Z : Root → Prop} (h : ConsumeKeeps.InertKind e.kind) :
     rw [kind] at h
     exact False.elim h
 
-/-- An emission appends events of its kinds, or nothing where the machine
-keeps no trace. -/
-theorem emit_appends {P : Type} (m : Machine P) (s : StrandId) (ks : List EvKind) :
-    ∃ new : List Event, (m.emit s ks).trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, e.kind ∈ ks := by
-  cases record : m.record with
-  | true => exact ExitSeparate.emit_new m s ks record
-  | false =>
-    refine ⟨[], ?_, fun _ h => by cases h⟩
-    unfold Machine.emit
-    simp [record]
-
 end Order
 
 /-! ## The state a waiting node leaves -/

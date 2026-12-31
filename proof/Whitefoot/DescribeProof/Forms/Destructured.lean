@@ -1,7 +1,6 @@
 module
 
 public import Whitefoot.DescribeProof.Forms.PlaceTaken
-public import Whitefoot.DescribeProof.Forms.PlainRows
 public import Whitefoot.StatePlaces
 
 /-!

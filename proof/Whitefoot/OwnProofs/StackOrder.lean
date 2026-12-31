@@ -5,9 +5,10 @@ public import Whitefoot.OwnProofs.ExitFacts
 public import Whitefoot.OwnProofs.HostCalls
 public import Whitefoot.OwnProofs.RowNext
 public import Whitefoot.OwnProofs.RowPrefixBindings
-public import Whitefoot.OwnProofs.RowPrefixReferences
 public import Whitefoot.OwnProofs.Strands
 public import Whitefoot.Reachability
+public import Whitefoot.OwnProofs.ExitExclusive
+public import Whitefoot.OwnProofs.RowSnapshots
 
 /-!
 # Stack order for the waiting frames of block F
@@ -3411,5 +3412,58 @@ end StackOrder
 theorem waitingStackOrder : WaitingStackOrder := by
   intro C P Ty _ _ R _ m h
   exact ⟨fun _ mem => StackOrder.atStrand h mem, fun _ _ _ _ _ _ => StackOrder.afterRow h⟩
+
+end Kernel
+
+namespace Kernel
+
+namespace ReturnPlaces
+
+open SeqRun (CallerFit)
+
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m : Machine P}
+
+/-- No frame of a strand runs the caller's activation, so a stack gives a
+binding of it the type the caller gave. -/
+theorem caller_type (reach : R.Reached m) {st : Strand P} (mem : st ∈ m.strands) {gs : List (Frame P)}
+    (sub : ∀ k ∈ gs, k ∈ st.frames) (lent : CallerAct R ([], 0)) (s : Store) (x : String) :
+    R.rootTy gs s (callerRoot x) = R.nodeOf.callerTy (callerRoot x) := by
+  have none_ : gs.find? (·.act == ([], 0)) = none := by
+    rw [List.find?_eq_none]
+    intro k hk same
+    exact StackOrder.callerAct_apart reach mem (sub k hk) (by rw [beq_iff_eq.mp same]; exact lent)
+  simp only [SeqRun.rootTy, stackRootTy, none_]
+
+/-- The caller's storage at the start holds the values the caller gave it,
+each of its type. -/
+theorem start_kept (reach : R.Reached m) : CallerFit R (Machine.start R.code) := by
+  intro y hy
+  rw [List.mem_singleton.mp (show y ∈ [_] from hy)]
+  refine ⟨fun k last => ?_, fun _ _ x t typed => ?_, fun _ => List.cons_ne_nil _ _⟩
+  · obtain rfl := Option.some.inj last
+    rfl
+  · have real := StartState.realized reach.1
+    have given : R.nodeOf.caller x = some t := by simpa [NodeMap.callerTy, callerRoot] using typed
+    obtain ⟨v, held⟩ := real.typed x t given
+    obtain ⟨t', given', fits⟩ := real.caller x v held
+    obtain rfl := Option.some.inj (given.symm.trans given')
+    have get : (Machine.start R.code : Machine P).store.get? ⟨callerRoot x, []⟩ = some (.owned v) :=
+      Machine.start_root?_of_holds (.caller held)
+    have none_ : exemptUnder ⟨callerRoot x, []⟩ [] = [] := rfl
+    show holdsFitExcept R.tc _ t ⟨callerRoot x, []⟩ [] = true
+    unfold holdsFitExcept
+    simp only [none_, get, show ([] : List Path).contains [] = false from rfl, Bool.false_or]
+    exact fits
+
+/-- At every machine of an agreed run each binding of the entry's caller
+holds a value of its type, every part filled but the places the root
+context's frames write on their return and the one the outcome of its host
+call goes to. -/
+theorem callerFit (reach : R.Reached m) (run : R.AgreedRun m) : CallerFit R m := by
+  cases run with
+  | start _ _ => exact start_kept reach
+  | step _ _ _ _ _ fits => exact fits.2
+
+end ReturnPlaces
 
 end Kernel
