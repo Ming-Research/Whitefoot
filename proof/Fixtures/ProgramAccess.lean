@@ -111,14 +111,15 @@ def passing (params results block value : String) : SourceProgram := accessing "
   (passing "p: P" "result: unit" "  define q = (p);\n  requires q.secret <= 9_u64;\n" "unit") [("MOD-5", "secret")]
 #eval selects "a definition that is no place"
   (passing "p: P" "result: unit" "  define q = p.secret + 1_u64;\n  requires q <= 9_u64;\n" "unit") [("MOD-5", "secret")]
--- a measure is no field, so only its base's type shows that it is read
-#eval selects "a measure below a definition"
-  (passing "s: &Slots<u8, 4>" "result: unit" "  define q = s^;\n  requires q.len <= 4_u64;\n" "unit") []
-#eval selects "a measure of a payload, with the enum first"
-  (passing "e: Option<Slots<u8, 4>>" "(out: Option<Slots<u8, 4>>, n: u64)" "  ensures when Some(value: s): s.len <= 4_u64;\n"
+-- a window's `last` is no declared field [WIN-2], so chapter 6 keeps no use of it, and only the type of its base here
+-- shows that it is read
+#eval selects "a window part below a definition"
+  (passing "s: &Slots<u8, 4>" "result: unit" "  define q = s^;\n  requires q.last == 0_u8;\n" "unit") []
+#eval selects "a window part of a payload, with the enum first"
+  (passing "e: Option<Slots<u8, 4>>" "(out: Option<Slots<u8, 4>>, n: u64)" "  ensures when Some(value: s): s.last == 0_u8;\n"
     "move e, 0_u64") []
-#eval selects "a measure of a payload, with the enum last"
-  (passing "e: Option<Slots<u8, 4>>" "(n: u64, out: Option<Slots<u8, 4>>)" "  ensures when Some(value: s): s.len <= 4_u64;\n"
+#eval selects "a window part of a payload, with the enum last"
+  (passing "e: Option<Slots<u8, 4>>" "(n: u64, out: Option<Slots<u8, 4>>)" "  ensures when Some(value: s): s.last == 0_u8;\n"
     "0_u64, move e") []
 -- [REL-5] admits no route without a binder here, so it selects no result
 #eval selects "two results of the route's type"
