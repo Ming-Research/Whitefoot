@@ -61,8 +61,8 @@ Where fewer were built than counted:
   missing that do not depend on a failed one. The logs do not tell whether their
   imports came out the same or Lake had not reached them.
 
-So `modules.rebuild` with `uncounted` is an upper bound, and the code
-`importers_may_stay` says so. A key of a failed build without roots can hide
+So `modules.rebuild` with `uncounted` was an upper bound in these runs, and the
+code `importers_may_stay` says so. A key of a failed build without roots can hide
 more. 3 of the runs had one, and none built more than was counted.
 
 ## What CI's choice does not count
@@ -76,7 +76,10 @@ first version of the estimate missed them as well. `uncounted` now holds them,
 with the code `shared_library`. The choice itself is unchanged.
 
 Readers of the files in `proof/fixture-inputs` are the other modules it does not
-count (`fixture_inputs`).
+count (`fixture_inputs`). A line added to that list or taken from it makes the
+module it names again too, with every file and source as it was. No compared run
+showed this. Commit `9b727a8dcc` adds only the line of `JoinMeasures`: from its
+parent's build, `rebuild` is 0 and `uncounted` 8.
 
 ## Two small checks sent for this
 

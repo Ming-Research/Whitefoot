@@ -210,13 +210,13 @@
 #               with `uncounted` as the most there is to make. The seconds are
 #               those of `rebuild` alone.
 #   uncounted   how many more may be made at most, which CI's choice does not
-#               know, for two reasons. A file that proof/fixture-inputs lists
-#               differs from that of a commit in the searched history with the
-#               start's tree, so its readers and what imports them are made; a
-#               build of the same tree from a commit outside that history cannot
-#               be excluded. And where a module of the shared library is made, so
-#               is every module outside it that imports any of the library, as it
-#               loads the library's compiled code.
+#               know, for two reasons. The files that proof/fixture-inputs lists
+#               for a module, or their contents, differ from those of a commit in
+#               the searched history with the start's tree, so the module and what
+#               imports it are made; a build of the same tree from a commit
+#               outside that history cannot be excluded. And where a module of the
+#               shared library is made, so is every module outside it that imports
+#               any of the library, as it loads the library's compiled code.
 #   work_seconds         the last times of the modules to make, added up. This is
 #                        work of a processor and not how long the check takes.
 #   chain_seconds        the longest chain of imports among them
@@ -231,7 +231,8 @@
 #                                      said at `modules`
 #               `failed_build_without_roots`  the key does not name what the build
 #                                      left, so more may be made than `rebuild`
-#               `fixture_inputs`       `uncounted` holds readers of changed files
+#               `fixture_inputs`       `uncounted` holds readers whose listed files
+#                                      or their contents changed
 #               `shared_library`       `uncounted` holds modules that load the library
 #               `order_by_module_count`  no times, so the candidates' order may
 #                                      differ from CI's
@@ -1436,17 +1437,23 @@ sub supersede {
     }
 }
 
-# The output of `git cat-file` with @options, asked for each of $names. The names
-# go through a file, as a pipe to and from one program can block.
+# The output of `git cat-file` with @options, asked for each of $names.
 sub git_objects {
     my ($names, @options) = @_;
+    return git_given($names, 'cat-file', @options);
+}
+
+# The output of the Git command given $lines. They go through a file, as a pipe to
+# and from one program can block.
+sub git_given {
+    my ($lines, @command) = @_;
     open my $in, '+>', undef or die "make a temporary file: $!\n";
-    print {$in} "$_\n" for @$names;
+    print {$in} "$_\n" for @$lines;
     seek $in, 0, 0 or die "rewind a temporary file: $!\n";
     my $pid = open(my $out, '-|') // die "start git: $!\n";
     if (!$pid) {
         open STDIN, '<&', $in or die "read a temporary file: $!\n";
-        exec 'git', 'cat-file', @options or die "start git: $!\n";
+        exec 'git', @command or die "start git: $!\n";
     }
     binmode $out;
     return $out;
@@ -1485,36 +1492,80 @@ sub read_commit {
     return \%text;
 }
 
-# The modules that read a listed file which differs, in some commit of the
-# history of $searched whose `proof/` is $tree, from that of $commit, and all that
-# import one.
-sub input_readers {
-    my ($inputs, $commit, $searched, $tree) = @_;
-    my %readers;
-    for my $line (split /\n/, $inputs) {
+# The files that each module named in the text of a proof/fixture-inputs reads.
+sub inputs_of {
+    my ($text) = @_;
+    my %inputs;
+    for my $line (split /\n/, $text) {
         my ($path, @names) = split ' ', $line;
-        next unless defined $path;
-        $path =~ s/^\?//;
-        push @{ $readers{$path} }, @names;
+        push @{ $inputs{$_} }, $path =~ s/^\?//r for @names;
     }
-    my @paths = sort keys %readers or return;
+    return \%inputs;
+}
+
+# The object of each of @paths that is a file in $tree. It asks for no file's
+# contents, which a repository may lack.
+sub objects_in {
+    my ($tree, @paths) = @_;
+    local $/ = "\0";
+    return map { /\A1[0-7]+ blob ([0-9a-f]+)\t(.+)\z/s ? ($2 => $1) : () }
+        git_lines('ls-tree', '-z', '--full-tree', $tree, '--', @paths);
+}
+
+# The modules whose listed inputs differ, as paths or in contents, between $commit
+# and some commit of the history of $searched whose `proof/` is $tree, and all
+# that import one. $text is the list of $commit.
+sub input_readers {
+    my ($text, $commit, $searched, $tree) = @_;
+    my $inputs = inputs_of($text);
+    my $listed = 'fixture-inputs';
+    my %list = objects_in($tree, $listed);
+    my $kept = '';
+    if (defined $list{$listed}) {
+        my $object = git_objects([$list{$listed}], '--batch');
+        my $head = <$object> // '';
+        $head =~ / blob [0-9]+\n\z/ or die "the repository lacks proof/fixture-inputs of the kept build\n";
+        $kept = do { local $/; <$object> } // '';
+        close $object or die "git cat-file failed\n";
+    }
+    $kept = inputs_of($kept);
+    my %paths = map { $_ => 1 } map { @$_ } values %$inputs, values %$kept;
+    my @paths = sort keys %paths or return;
+
     my @commits = git_lines('rev-list', $searched, '--');
-    my $trees = git_objects([map { "$_:proof" } @commits], '--batch-check=%(objectname)');
-    chomp(my @trees = <$trees>);
+    my $trees = git_objects(["$commit^{tree}", map { ("$_:proof", "$_^{tree}") } @commits], '--batch-check=%(objectname)');
+    chomp(my ($own, @trees) = <$trees>);
     close $trees or die "git cat-file failed\n";
-    my @asked = ($commit, map { $commits[$_] } grep { $trees[$_] eq $tree } 0 .. $#commits);
-    my $files = git_objects([map { my $one = $_; map { "$one:$_" } @paths } @asked], '--batch-check=%(objecttype) %(objectname)');
-    my (%now, %differs);
-    for my $number (0 .. $#asked) {
-        for my $path (@paths) {
-            my $line = <$files> // die "git cat-file ended early\n";
-            my $object = $line =~ /\Ablob ([0-9a-f]+)\n\z/ ? $1 : '';
-            $now{$path} = $object if !$number;
-            $differs{$path} = 1 if $object ne $now{$path};
+    my %whole = map { $trees[2 * $_] eq $tree ? ($trees[2 * $_ + 1] => 1) : () } 0 .. $#commits;
+
+    # Each such commit's files are those of $commit but for what differs.
+    my %now = objects_in($commit, @paths);
+    my @then;
+    my $changes = git_given([map { "$_ $own" } sort keys %whole],
+        qw(--literal-pathspecs -c core.quotePath=false diff-tree --stdin -r --raw --no-abbrev --no-renames --), @paths);
+    while (my $line = <$changes>) {
+        if ($line =~ /\A[0-9a-f]+ [0-9a-f]+\n\z/) {
+            push @then, {%now};
+        } elsif (@then && $line =~ /\A:([0-7]+) [0-7]+ ([0-9a-f]+) [0-9a-f]+ [A-Z]\t(.+)\n\z/) {
+            my ($mode, $object, $path) = ($1, $2, $3);
+            if ($mode =~ /\A1[02]/) { $then[-1]{$path} = $object } else { delete $then[-1]{$path} }
+        } else {
+            die "git diff-tree said: $line";
         }
     }
-    close $files or die "git cat-file failed\n";
-    return with_importers(grep { exists $sha{$_} } map { "Fixtures/$_.lean" } map { @{ $readers{$_} } } keys %differs);
+    close $changes && @then == keys %whole or die "git diff-tree failed\n";
+
+    my $read = sub {
+        my ($paths, $objects) = @_;
+        return join "\n", map { exists $objects->{$_} ? "$_ $objects->{$_}" : () } @{ $paths // [] };
+    };
+    my %differs;
+    for my $name (keys %{ { %$inputs, %$kept } }) {
+        my $is = $read->($inputs->{$name}, \%now);
+        $differs{$name} = 1 if grep { $read->($kept->{$name}, $_) ne $is } @then;
+    }
+    # The lakefile goes by the last part of a module's name.
+    return with_importers(grep { m{\AFixtures/(?:.*/)?([^/]+)\.lean\z} && $differs{$1} } keys %sha);
 }
 
 # Whether change-scope.sh, as the job `scope` of proof.yml asks it, has the change
@@ -1754,7 +1805,9 @@ sub estimate_check {
     );
     if (!eval { answer($request, \%answer); 1 }) {
         chomp(my $why = $@);
-        # What was worked out before the fault is no estimate.
+        # What was worked out before the fault is no estimate. A fault that names
+        # nothing else is of reading the repository.
+        push @{ $answer{missing} }, 'history' if !grep { $_ ne 'timings' } @{ $answer{missing} };
         @answer{qw(state reason)} = ('unknown', $why);
         @answer{qw(start modules uncounted work_seconds chain_seconds one_machine_seconds division timings)} = ();
         @answer{qw(candidates uncertain)} = ([], []);

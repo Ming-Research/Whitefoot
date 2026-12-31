@@ -1676,7 +1676,7 @@ print(hashlib.sha256(b"".join(hashlib.sha256(open(p, "rb").read()).digest() for 
     expect_answer 'inputs as they were' '.state == "complete" and .uncounted == 0 and .modules.total == 9'
     # The same proof/ with another input: CI calls it the same sources, and the
     # newest commit with that tree is the checked one.
-    echo two > lib/input.wfm
+    echo 'another two' > lib/input.wfm
     commit outside
     inputs_request "$built"
     expect_answer 'an input changed outside proof/' '.state == "complete" and .modules.rebuild == 0 and .uncounted == 2 and (.uncertain | index("fixture_inputs")) != null'
@@ -1695,6 +1695,35 @@ print(hashlib.sha256(b"".join(hashlib.sha256(open(p, "rb").read()).digest() for 
     commit module
     inputs_request "$built"
     expect_answer 'a module that another reads and does not import' '.modules.rebuild == 1 and .uncounted == 1'
+    # A line of proof/fixture-inputs more or less, with every listed file as it was.
+    built=$(git rev-parse HEAD:proof)
+    echo 'other Reader' >> proof/fixture-inputs
+    commit added
+    inputs_request "$built"
+    expect_answer 'an input that the list gained' '.state == "rebuild" and .modules.rebuild == 0 and .uncounted == 2 and (.uncertain | index("fixture_inputs")) != null'
+    built=$(git rev-parse HEAD:proof)
+    git show HEAD~1:proof/fixture-inputs > proof/fixture-inputs
+    commit removed
+    inputs_request "$built"
+    expect_answer 'an input that the list lost' '.state == "rebuild" and .modules.rebuild == 0 and .uncounted == 2 and (.uncertain | index("fixture_inputs")) != null'
+    # A clone that has the contents of no commit's input, nor of an older list.
+    for made in three four; do
+        echo "$made" > lib/input.wfm
+        commit "$made"
+    done
+    git config uploadpack.allowFilter true
+    git clone -q --no-checkout --filter=blob:none "file://$PWD" "$work/partial"
+    cd "$work/partial"
+    git checkout -q HEAD -- proof .github
+    for made in HEAD:lib/input.wfm HEAD~1:lib/input.wfm HEAD~2:lib/input.wfm HEAD~3:proof/fixture-inputs; do
+        ! GIT_NO_LAZY_FETCH=1 git cat-file -e "$made" 2> /dev/null || fail "the partial clone has $made"
+    done
+    inputs_request "$(git rev-parse HEAD:proof)"
+    expect_answer 'a changed input whose contents are not here' '.state == "complete" and .uncounted == 2 and (.uncertain | index("fixture_inputs")) != null'
+    inputs_request "$built"
+    expect_answer 'a kept build whose list is not here' '.state == "unknown" and .missing == ["history"]'
+    cd "$work/inputs"
+    git reset -q --hard HEAD~4
     # A program that imports one module of the library is made again with any other.
     printf 'import Far\nimport Solo\n' > proof/Whitefoot.lean
     echo 'import Far' > proof/Program.lean
