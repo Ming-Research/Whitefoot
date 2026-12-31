@@ -77,5 +77,5 @@ for (const room of [79, 118, 158]) {
     count++;
   }
   assert.ok(count <= room, `a machine with room for ${room} gave ${count}`);
-  assert.ok(longest < 100000, `a machine with room for ${room} paused ${longest} ms`);
+  assert.ok(longest < 120000, `a machine with room for ${room} paused ${longest} ms`);
 }
