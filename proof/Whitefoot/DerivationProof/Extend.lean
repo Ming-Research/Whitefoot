@@ -208,10 +208,10 @@ theorem holding_spec {base : Atom} {lk : List Link} {o : Option Sol}
       rw [← hv]
       rfl
     by_cases hc : c.clash ls = true
-    · rw [if_pos hc] at e
+    · rw [ite_eq_left hc] at e
       rw [e]
       exact ⟨fun _ => hc, fun _ h => by cases h⟩
-    · rw [if_neg hc] at e
+    · rw [ite_eq_right hc] at e
       rw [e]
       refine ⟨fun h => (by cases h), fun q h => ?_⟩
       cases h
@@ -300,7 +300,7 @@ theorem add_run (hp : Good c p)
     (fun e he => (split he).elim (fun h => Or.inr (hp.solved.zero e h)) (fun h => Or.inl (mem_eqsOf.2 h)))
     (fun e he => new _ (mem_eqsOf.1 he)) hlk
   have e : c.add p w = c.holding p.base (p.ls ++ p.lacks w) (p.links ++ sameLinks (p.lacks w) c.reads)
-      (solveWork c.strat.theory p.sol (eqsOf (p.lacks w)) (p.links ++ sameLinks (p.lacks w) c.reads)) := if_pos hb
+      (solveWork c.strat.theory p.sol (eqsOf (p.lacks w)) (p.links ++ sameLinks (p.lacks w) c.reads)) := ite_eq_left hb
   rw [e]
   exact holding_spec hlk h.1 h.2
 
@@ -319,7 +319,7 @@ theorem add_spec (hp : Good c p) (w : List Lit) :
       ∀ q, c.add p w = some q → Good c q ∧ q.ls = p.ls ++ p.lacks w := by
     by_cases hb : (p.lacks w).all (fun l => l.atoms.all (fun a => decide (a < p.base))) = true
     · exact add_run hp hb
-    · have e : c.add p w = c.start (p.ls ++ p.lacks w) := if_neg hb
+    · have e : c.add p w = c.start (p.ls ++ p.lacks w) := ite_eq_right hb
       rw [e]
       exact start_spec c _
   have hsub : ∀ l ∈ p.ls ++ p.lacks w, l ∈ p.ls ++ w := by

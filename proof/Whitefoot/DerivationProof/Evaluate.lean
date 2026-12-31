@@ -608,7 +608,7 @@ theorem probe_spec {lower : List Lit → Bool}
         w :: (ws.filter (fun w => !lower (p.ls ++ w))).take n := fun h =>
       filter_take_pos (f := fun w => !lower (p.ls ++ w)) (not_of_false h)
     by_cases hany : known.any (fun S => w.all fun l => S.contains l) = true
-    · rw [if_pos hany] at e
+    · rw [ite_eq_left hany] at e
       rw [e]
       obtain ⟨S, hS, hw⟩ := List.any_eq_true.1 hany
       have hlow : lower (p.ls ++ w) = false := by
@@ -626,7 +626,7 @@ theorem probe_spec {lower : List Lit → Bool}
       · rw [h] at hq
         cases (show (none : Option Held) = some q from hq)
       · exact ih.gives x h q hq
-    · rw [if_neg hany] at e
+    · rw [ite_eq_right hany] at e
       cases hq : (c.add p w).bind run with
       | none =>
         rw [hq] at e
@@ -700,7 +700,7 @@ theorem probe_cases (hp : Good c p) (cs : List (List Lit)) :
       rw [h1] at h
       have hx : x = q := Option.some.inj h
       subst hx
-      have hq := (add_spec hp w).2 q h1
+      have hq := (add_spec hp w).2 x h1
       exact ⟨hq.old, hq.good.clash⟩
 
 /-- What a trial's case gives, asked at the level below. -/
@@ -873,7 +873,7 @@ theorem step_spec {s : Held × List (List Lit)} (hrun : Runs c n run) (hs : Fine
       ∀ t, c.step run s src = some t → Fine c n ls t ∧ (∀ l ∈ s.1.ls, l ∈ t.1.ls) ∧
         ((t.1 = s.1 ∧ Still c n s.1.ls src) ∨ c.room t.1.ls < c.room s.1.ls) := by
   by_cases hh : src.heldIn s.1.ls = true
-  · have e : c.step run s src = some s := if_pos hh
+  · have e : c.step run s src = some s := ite_eq_left hh
     rw [e]
     refine ⟨fun h => (by cases h), fun t ht => ?_⟩
     cases ht
@@ -888,11 +888,11 @@ theorem step_spec {s : Held × List (List Lit)} (hrun : Runs c n run) (hs : Fine
             match c.into (src.after run) s.1 x with
             | none => none
             | some q => some (q, (c.leave run s.1 s.2 src).2.filter fun S => q.ls.all fun l => S.contains l)
-        else some (s.1, (c.leave run s.1 s.2 src).2) := if_neg hh
+        else some (s.1, (c.leave run s.1 s.2 src).2) := ite_eq_right hh
     generalize c.leave run s.1 s.2 src = r at h1 h2 h3 e
     rw [h1, h4] at e
     by_cases hch : c.changes s.1.ls (c.left (below c n) s.1.ls src) = true
-    · rw [if_pos hch] at e
+    · rw [ite_eq_left hch] at e
       rw [h5 hch] at h1
       rcases changes_true hch with hl | ⟨w, hl, hu, hn⟩
       · rw [hl] at h1
@@ -937,7 +937,7 @@ theorem step_spec {s : Held × List (List Lit)} (hrun : Runs c n run) (hs : Fine
               Or.inr (Nat.lt_of_le_of_lt (room_le g2) (Decide.room_lt hu hn))⟩
             obtain ⟨h8, h9⟩ := List.mem_filter.1 hS
             exact ⟨fun l hl' => List.contains_iff_mem.1 (List.all_eq_true.1 h9 l hl'), (h3 S h8).2⟩
-    · rw [if_neg hch] at e
+    · rw [ite_eq_right hch] at e
       rw [e]
       refine ⟨fun h => (by cases h), fun t ht => ?_⟩
       cases ht
@@ -1053,10 +1053,10 @@ theorem settle_says (hrun : Runs c n run) : ∀ (k : Nat) (s : Held × List (Lis
       have e' : c.settle run n s = if _h : c.room t.1.ls < c.room s.1.ls then c.settle run n t else some t.1 := e
       obtain ⟨h3, _, h4⟩ := h2 t ho
       by_cases hr : c.room t.1.ls < c.room s.1.ls
-      · rw [dif_pos hr] at e'
+      · rw [dite_eq_left hr] at e'
         rw [e']
         exact settle_says hrun k t (Nat.lt_of_lt_of_le hr (Nat.le_of_lt_succ hk)) h3
-      · rw [dif_neg hr] at e'
+      · rw [dite_eq_right hr] at e'
         rw [e']
         rcases h4 with ⟨h4, h5⟩ | h4
         · rw [← h4] at h5
@@ -1131,9 +1131,9 @@ theorem answer_eq (c : Ctx) (n : Nat) (ls : List Lit) : c.answer n ls = c.refute
       have h3 : c.refutes n q.ls = c.refutes n ls :=
         Order.bool_eq (h0.back q hq n (Nat.zero_le _)) (more (h0.sub q hq))
       by_cases hc : c.completes q = true
-      · rw [if_pos hc] at e2
+      · rw [ite_eq_left hc] at e2
         rw [e2, ← h3, completes_open hc n]
-      · rw [if_neg hc] at e2
+      · rw [ite_eq_right hc] at e2
         rw [e2, ← h3]
         exact (tries_says c n q (h0.good q hq)).isNone
 

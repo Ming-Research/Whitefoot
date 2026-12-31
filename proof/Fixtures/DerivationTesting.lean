@@ -1,4 +1,5 @@
 import Whitefoot.Derivation
+import Whitefoot.DerivationProof.Evaluate
 
 /-!
 # The one derivation checked against what its problems mean
