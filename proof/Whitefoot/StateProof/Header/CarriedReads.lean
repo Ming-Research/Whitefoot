@@ -145,19 +145,33 @@ and the integers of its known steps. -/
 def Aligned (S : State σ) (u : SValuation) (val : Valuation) (name : String) (L : Loc T) : Prop :=
   ∃ t, Picks S u name t ∧ L.known.root.isRootOf S t.root = true ∧ Positions S u t L.known.steps val
 
-theorem Aligned.moved (B : Between E I S v u) {ver : String} (atE : E.rootVer name = some ver)
+/-- The one target a reference has in `I` is the one it has in `S`, with the
+same path and the same integers. The version may have a new name, as after a
+join. -/
+def Follows (I S : State σ) (v u : SValuation) (name : String) : Prop :=
+  ∀ t, Picks I v name t → ∃ t', Picks S u name t' ∧ t'.root = t.root ∧ t'.path = t.path ∧
+    ∀ y ∈ t.path.subscripts, contentIndex (evalAll σ u S) y = contentIndex (evalAll σ v I) y
+
+/-- A reference that keeps its version keeps its target. -/
+theorem Between.follows (B : Between E I S v u) {ver : String} (atE : E.rootVer name = some ver)
     (atI : I.rootVer name = some ver) (atS : S.rootVer name = some ver)
-    (holds : ∀ t ∈ E.targetsOf E.nodes.length ver, u.holds t.cond = v.holds t.cond) {L L' : Loc T}
-    (root : L'.known.root = L.known.root) (steps : L'.known.steps <+: L.known.steps)
-    (values : ∀ i ∈ L'.known.steps.flatMap StepR.syms, next i = val i)
-    (here : Aligned I v val name L) : Aligned S u next name L' := by
-  obtain ⟨t, picked, rooted, reads⟩ := here
+    (holds : ∀ t ∈ E.targetsOf E.nodes.length ver, u.holds t.cond = v.holds t.cond) : Follows I S v u name := by
+  intro t picked
   obtain ⟨now, ok⟩ := B.picks atE atI atS holds picked
-  refine ⟨t, now, ?_, ?_⟩
-  · rw [root, isRootOf_same ((B.formalAfter _).trans (B.formalBefore _).symm)]
+  exact ⟨t, now, rfl, rfl, fun y hy => B.index (ok.path y hy)⟩
+
+theorem Aligned.moved {L L' : Loc T} (here : Aligned I v val name L) (follows : Follows I S v u name)
+    (formal : ∀ x, S.formal? x = I.formal? x) (root : L'.known.root = L.known.root)
+    (steps : L'.known.steps <+: L.known.steps) (values : ∀ i ∈ L'.known.steps.flatMap StepR.syms, next i = val i) :
+    Aligned S u next name L' := by
+  obtain ⟨t, picked, rooted, reads⟩ := here
+  obtain ⟨t', now, sameRoot, samePath, same⟩ := follows t picked
+  refine ⟨t', now, ?_, ?_⟩
+  · rw [root, sameRoot, isRootOf_same (formal _)]
     exact rooted
   · intro k y i atY atI
-    rw [B.index (ok.path y (List.mem_of_getElem? atY)), values i (List.mem_of_getElem? atI)]
+    rw [samePath] at atY
+    rw [same y (List.mem_of_getElem? atY), values i (List.mem_of_getElem? atI)]
     exact reads.shorter steps k y i atY atI
 
 /-- What the state's valuation and the ownership side's have in common at one
@@ -190,24 +204,29 @@ theorem Carried.kept_reads {hs : List (Holder T)} {tracks : Holder T → Loc T �
   exact key
 
 /-- A step inside the activation that adds nodes keeps every visit in force. -/
-theorem Carried.grown {hs hs' : List (Holder T)} {tracks tracks' : Holder T → Loc T → Prop} {Known : Sym → Prop}
-    {saved : Nat → String → Option Held} (c : Carried heads I v val hs tracks Known saved)
-    (B : Between I I S v u) (same : ∀ i, Known i → next i = val i)
+theorem Carried.grown {hs hs' : List (Holder T)} {tracks tracks' : Holder T → Loc T → Prop}
+    {Known Known' : Sym → Prop} {saved saved' : Nat → String → Option Held}
+    (c : Carried heads I v val hs tracks Known saved) (B : Between I I S v u)
+    (fewer : ∀ i, Known' i → Known i) (less : ∀ l g y, saved' l g = some y → saved l g = some y)
+    (same : ∀ i, Known' i → next i = val i)
     (paths : ∀ g ∈ hs', g.invalid = none → ∀ L, tracks' g L → Aligned S u next g.name L) :
-    Carried heads S u next hs' tracks' Known saved := by
+    Carried heads S u next hs' tracks' Known' saved' := by
   refine ⟨paths, ?_, ?_, ?_⟩
   · intro i known
+    have known := fewer i known
     obtain ⟨l, g, root, tags, e, head, eq, loop, has⟩ := c.named i known
     exact ⟨l, g, root, tags, e, head, eq, loop, has_of_sub B.nodesAfter has⟩
   · intro i known x key
-    refine c.kept_reads B known ?_ (same i known) key
+    have same := same i known
+    have known := fewer i known
+    refine c.kept_reads B known ?_ same key
     intro l g root tags e head eq loop
     obtain ⟨l', g', root', tags', e', head', eq', loop', has⟩ := c.named i known
     cases eq.symm.trans eq'
     cases Option.some.inj (loop.symm.trans loop')
     exact has
   · intro l g head y loop stored
-    obtain ⟨has, content⟩ := c.ranges l g head y loop stored
+    obtain ⟨has, content⟩ := c.ranges l g head y loop (less l g y stored)
     exact ⟨has_of_sub B.nodesAfter has, (B.content has).trans content⟩
 
 section Visit
@@ -315,14 +334,6 @@ theorem Carried.visited {act : ActId} {hs : List (Holder T)} {before tracks : Ho
         obtain ⟨_, content⟩ := c.ranges l g head y loop stored
         exact ⟨has_of_sub A.sub has, (B.content has).trans content⟩
       · cases stored
-
-/-- A reference the loop does not bind again keeps its target at the header. -/
-theorem Aligned.around {ver : String} (inputs : HeaderInputs σ E h a v u) (B : Between E I (headerSummaries E h) v u)
-    (atE : E.rootVer name = some ver) (atI : I.rootVer name = some ver)
-    (atS : (headerSummaries E h).rootVer name = some ver) {L L' : Loc T} (root : L'.known.root = L.known.root)
-    (steps : L'.known.steps <+: L.known.steps) (values : ∀ i ∈ L'.known.steps.flatMap StepR.syms, next i = val i)
-    (here : Aligned I v val name L) : Aligned (headerSummaries E h) u next name L' :=
-  here.moved B atE atI atS (fun t _ => holds_of_took t.cond fun c _ => by rw [inputs.2.1]) root steps values
 
 end Visit
 

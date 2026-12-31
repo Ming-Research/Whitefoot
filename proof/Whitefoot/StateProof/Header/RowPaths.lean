@@ -141,7 +141,9 @@ theorem RowStates.follows {d : RowDone C P T} {at_ : Nat → State σ} {reads : 
       have lt : rev.length < d.node.evs.length := by
         rw [split', List.length_append, List.length_reverse, List.length_cons]
         omega
-      exact here.moved (row.grows _ lt) root root facts.1 facts.2 rfl (List.prefix_refl _) fun _ _ => rfl
+      have grows := row.grows _ lt
+      exact here.moved (grows.follows root root facts.1 facts.2) grows.formalAfter rfl (List.prefix_refl _)
+        fun _ _ => rfl
     | atomic opens =>
       obtain ⟨t, picked, rooted⟩ := row.begun _ e post split' g.name opens
       rw [len] at picked rooted
@@ -175,19 +177,17 @@ theorem RowStates.finished {d : RowDone C P T} {at_ : Nat → State σ} {reads :
 
 /-- An edge keeps the paths of the references its destination does not rename. -/
 theorem carried_over {d : RowDone C P T} {j : Nat} {G : TargetMap} {tracks : Holder T → Loc T → Prop}
-    {next : Valuation} {E I S : State σ} {v u : SValuation} (B : Between E I S v u)
+    {next : Valuation} {I S : State σ} {v u : SValuation} (formal : ∀ x, S.formal? x = I.formal? x)
     (done : ∀ g ∈ d.output.holders, g.invalid = none → ∀ L,
       CaptureArrival.history d tracks d.node.evs.reverse g L → Aligned I v (d.R.val d.m d.f) g.name L)
     {x : Holder T} {L : Loc T} (track : Arrived d j G tracks next x L) (off : x.name ∉ reboundAt d.b j)
-    (usable : ∀ g ∈ d.output.holders, g.name = x.name → g.invalid = none)
-    {ver : String} (atE : E.rootVer x.name = some ver) (atI : I.rootVer x.name = some ver)
-    (atS : S.rootVer x.name = some ver)
-    (holds : ∀ t ∈ E.targetsOf E.nodes.length ver, u.holds t.cond = v.holds t.cond) : Aligned S u next x.name L := by
+    (usable : ∀ g ∈ d.output.holders, g.name = x.name → g.invalid = none) (follows : Follows I S v u x.name) :
+    Aligned S u next x.name L := by
   obtain ⟨g, mem, same, w, tr, root, _, keep⟩ := track
   obtain ⟨steps, values⟩ := keep off
   have here := done g mem (usable g mem same) w.loc tr.2.1
   rw [same] at here
-  exact here.moved B atE atI atS holds root steps fun i hi => values i (Loc.mem_syms_of_known hi)
+  exact here.moved follows formal root steps fun i hi => values i (Loc.mem_syms_of_known hi)
 
 /-- The edge into a header gives each reference it renames the target the state
 selects, with the integers of the path before the renaming. -/
