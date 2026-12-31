@@ -6,32 +6,6 @@ permissions:
   contents: read
   actions: read
 jobs:
-  fetch:
-    name: fetch ${{ matrix.filter }}
-    strategy:
-      fail-fast: false
-      matrix:
-        filter: ['--no-filter', '--filter=blob:none']
-        again: [1, 2]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 8
-    steps:
-      # A checked commit other than this workflow's, whose scripts differ.
-      - uses: actions/checkout@v7
-        with:
-          ref: 1d5547cd89c7c89b0161dbfe9c02ca80eda50829
-          persist-credentials: false
-      - name: Fetch and read the scripts
-        env:
-          FILTER: ${{ matrix.filter }}
-        run: |
-          files='.github/proof-share.pl .github/proof-sources.pl .github/junit.py .github/proof-join.sh .github/actions/proof-share/exchange.mjs'
-          git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null && { echo "the commit is here already"; exit 1; }
-          at() { date +%s.%N; }
-          a=$(at); git fetch --quiet --no-tags --depth=1 $FILTER origin "$GITHUB_SHA"; b=$(at)
-          for f in $files; do GIT_NO_LAZY_FETCH=1 git cat-file -e "$GITHUB_SHA:$f" 2>/dev/null && echo "$f is here before the read" || echo "$f is missing before the read"; done
-          c=$(at); for f in $files; do git show "$GITHUB_SHA:$f" | wc -c; done; d=$(at)
-          echo "FILTER $FILTER fetch $(echo "$b - $a" | bc) s, read $(echo "$d - $c" | bc) s"
   commits:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -52,27 +26,26 @@ jobs:
           gh api --paginate "$api/caches?key=fast-proof-v3-&per_page=100" -q '.actions_caches[]|[.key,.ref,.size_in_bytes,.created_at,.last_accessed_at]|@tsv' > "$T/entries"
           awk -F'\t' '{n++; s+=$3} END {printf "%d fast entries, %.1f GB\n", n, s/1e9}' "$T/entries"
           gh api "$api/cache/usage"; echo
-          # Trees of proof/ of every commit that a remote branch holds off main, and of main's.
-          trees() { git rev-list "$@" | sed 's/$/:proof/' | git cat-file --batch-check='%(objectname)' | sort -u; }
+          # The newest commit off main that a remote branch holds, and main's, for each tree of proof/.
+          trees() { git rev-list --date-order "$@" > "$T/list"; sed 's/$/:proof/' "$T/list" | git cat-file --batch-check='%(objectname)' | paste -d' ' - "$T/list" | awk '!seen[$1]++'; }
           trees --remotes --not refs/remotes/origin/main > "$T/off"
           trees refs/remotes/origin/main > "$T/main"
-          while IFS=$'\t' read -r key ref size made used; do
-            tree=$(grep -oE '[0-9a-f]{40}' <<< "$key" | head -1)
-            where=none; grep -q "$tree" "$T/off" && where=branch; grep -q "$tree" "$T/main" && where=main
-            echo "$where $made $used $(cut -c1-90 <<< "$key")"
-          done < "$T/entries" > "$T/where"
-          cut -d' ' -f1 "$T/where" | sort | uniq -c; cat "$T/where"
-          # Commits that finished runs checked: do branches hold them, and does GitHub give them by id?
-          for page in 1 3 6 9 12; do gh api "$api/workflows/fast.yml/runs?status=completed&per_page=100&page=$page" -q '.workflow_runs[]|[.id,.created_at]|@tsv' | awk 'NR%8==1'; done > "$T/runs"
+          wc -l "$T/off" "$T/main"
+          mkdir "$T/bin"; real=$(command -v gh); export real
+          # Deletes nothing: a DELETE is only written down.
+          printf '#!/bin/bash\nif [[ " $* " == *" DELETE "* ]]; then echo "${@: -1}" >> "$DELETED"; else exec "$real" "$@"; fi\n' > "$T/bin/gh"; chmod +x "$T/bin/gh"
+          export PATH=$T/bin:$PATH GITHUB_REF=refs/heads/main
           one() {
-            r=$1; gh api "$api/runs/$r/logs" > "$T/$r.zip" 2>/dev/null && mkdir -p "$T/l-$r" && unzip -q -o "$T/$r.zip" -d "$T/l-$r" 2>/dev/null
-            c=$(grep -rhoE 'ref: [0-9a-f]{40}' "$T/l-$r" 2>/dev/null | head -1 | cut -c6-); echo "$r $2 ${c:-unknown}"
+            key=$1; rest=${key#fast-proof-v3-Linux-}; rest=${rest#*-}; tree=${rest%%-*}
+            commit=$(awk -v t="$tree" '$1 == t {print $2; exit}' "$T/off")
+            where=branch; [ -n "$commit" ] || where=none; grep -q "^$tree " "$T/main" && where=main
+            export DELETED=$T/d-$tree-$RANDOM; : > "$DELETED"
+            if [ "$where" = branch ]; then perl .github/proof-sources.pl supersede "$key" "$commit" > "$DELETED.out" 2>&1; fi
+            work=; [ -z "$commit" ] || work=$(git log -1 --format='%(trailers:key=Work,valueonly,separator=%x2C)' "$commit")
+            echo "$where ${work:--} ${commit:--} would delete $(wc -l < "$DELETED") $2 $3 ${rest:0:60} $(grep -v '^Deleted' "$DELETED.out" 2>/dev/null | head -c 200)"
           }
-          export -f one; xargs -P 10 -L1 bash -c 'one $0 $1' < "$T/runs" > "$T/commits"
-          while read -r r made c; do
-            [ "$c" = unknown ] && { echo "unknown $made $r"; continue; }
-            if git cat-file -e "$c^{commit}" 2>/dev/null; then echo "branch $made $r $c"
-            elif git fetch -q --no-tags --filter=blob:none origin "$c" 2>/dev/null; then echo "by-id $made $r $c"
-            else echo "lost $made $r $c"; fi
-          done < <(sort -k2 -r "$T/commits") > "$T/found"
-          cut -d' ' -f1 "$T/found" | sort | uniq -c; cat "$T/found"
+          export -f one
+          awk -F'\t' '{print $1, $3, $4}' "$T/entries" | xargs -P 4 -L1 bash -c 'one $0 $1 $2' > "$T/where"
+          cut -d' ' -f1 "$T/where" | sort | uniq -c
+          echo "entries that some kept entry supersedes: $(cat "$T"/d-*[0-9] | sort -u | wc -l)"
+          sort -k2 "$T/where"
