@@ -227,7 +227,7 @@ theorem MemberInputs.cover_writers (I : MemberInputs c env r J view ms p)
         have empty : y = [] := List.prefix_nil.mp ys
         rw [L.id] at empty
         simp at empty
-      have going := still_going turn liveT (by rw [sameT]; exact actorLook)
+      have going := still_going (actor := actor) turn liveT (by rw [sameT]; exact actorLook)
         (kept.records s actor actorLook ys).good.member (by rw [sameT]; exact ne)
       have rows := MemberRestriction.localRows (run.reaches lt (Nat.le_refl _)) I.rows
       have here := context_on run (Nat.le_succ_of_le ut) lt ctx

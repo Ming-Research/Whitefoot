@@ -163,10 +163,17 @@ theorem containers {s : Store} {o : ObjId} {H : ObjId → Prop} (base : H o)
         constructor
         · intro mem
           obtain ⟨⟨r, h⟩, root, eq⟩ := List.mem_filterMap.mp mem
-          cases r <;> simp at eq
-          all_goals
-            obtain ⟨⟨new, t, has, old⟩, rfl⟩ := eq
-            exact ⟨_, h, root, rfl, new, t, has, old⟩
+          cases r with
+          | binding | constant => simp at eq
+          | state v | frozen v | word v =>
+            dsimp only at eq
+            split at eq
+            · rename_i ok
+              cases eq
+              obtain ⟨new, some_⟩ := Bool.and_eq_true_iff.mp ok
+              obtain ⟨t, has, old⟩ := List.any_eq_true.mp some_
+              exact ⟨_, h, root, rfl, by simpa using new, t, has, List.contains_iff_mem.mp old⟩
+            · cases eq
         · rintro ⟨r, h, root, object, new, t, has, old⟩
           refine List.mem_filterMap.mpr ⟨(r, h), root, ?_⟩
           cases r <;> cases object
@@ -182,8 +189,7 @@ theorem containers {s : Store} {o : ObjId} {H : ObjId → Prop} (base : H o)
         intro r h t u root object has old
         refine Classical.byContradiction fun new => ?_
         have mem := (more u).mpr ⟨r, h, root, object, new, t, has, old⟩
-        rw [List.isEmpty_iff.mp empty] at mem
-        cases mem
+        exact List.not_mem_nil ((congrArg (u ∈ ·) (List.isEmpty_iff.mp empty)).mp mem)
       · rename_i some_
         obtain ⟨keep, hold, closed⟩ := ih _ (by
           obtain ⟨u, mem⟩ := List.exists_mem_of_ne_nil _ fun nil => some_ (List.isEmpty_iff.mpr nil)
@@ -320,7 +326,8 @@ theorem marked_before {G : CreationList T} (types : CreationTypesAt m H) (after 
       · exact ⟨k, s, old, ne, carries⟩
     · exact absurd gone (OwnedCleanup.kept_some path step (by rw [found]; simp))
 
-theorem Exports.held (X : Exports c env last y k tc track J calls node) (nodes : TypeNodes tc J node)
+theorem Exports.held {track : Machine P → CreationList T → Prop}
+    (X : Exports c env last y k tc track J calls node) (nodes : TypeNodes tc J node)
     (silent : J.reachesWord calls = false) (rows : WaitingRowsIn c V env last)
     (still : ((V k.origin k.site).member k.index).mayWait = false)
     (on : StepOn c env last m n src) {G : CreationList T} (tracked : track n G)
@@ -480,7 +487,7 @@ theorem Confined.private (conf : Confined tc m y H) (reach : Reaches c env (Mach
     intro r h t root has below mark
     have get : m.store.get? ⟨r, []⟩ = some h := Store.root?_of_mem nodup root
     obtain ⟨q, cover, held⟩ := HandlePlaces.handle_place get has
-    have same : r = q.root := (ov_covers_iff.mp cover).1
+    have same : r = q.root := (ov_covers_iff.mp cover).1.symm
     refine Classical.byContradiction fun out => ?_
     exact conf.held t below (.inl mark) (.inl (.inl ⟨q, held, same ▸ out⟩))
   obtain ⟨own, all, closed⟩ := containers (s := m.store) (o := o)
@@ -497,7 +504,7 @@ theorem Confined.private (conf : Confined tc m y H) (reach : Reaches c env (Mach
       obtain ⟨same, _⟩ := ov_covers_iff.mp cover
       have leaf : m.store.get? q = some (.owned (.handle t)) := of_decide_eq_true held
       obtain ⟨w', stored, atLeaf⟩ := rel_get?_owned (s := m.store) (r := q.root) (path := q.path) leaf
-      have eq : r = q.root := same
+      have eq : r = q.root := same.symm
       rw [← eq] at stored
       cases Option.some.inj (stored.symm.trans get)
       rcases roots r s w decl get with empty | ⟨objects, good, holes, shape⟩
@@ -534,6 +541,8 @@ theorem Confined.private (conf : Confined tc m y H) (reach : Reaches c env (Mach
       | constant => cases owned
       | state u | frozen u | word u => exact List.contains_iff_mem.mpr (closed _ h t u root rfl has mem)
   · intro st hst
+    change (y.isPrefixOf st.id || !(st.reach.holding.contains t || st.mode.begun t ||
+      st.result.any fun h => h.handleList.contains t)) = true
     cases pre : y.isPrefixOf st.id with
     | true => rfl
     | false =>
@@ -553,7 +562,8 @@ theorem Confined.private (conf : Confined tc m y H) (reach : Reaches c env (Mach
         refine Bool.eq_false_iff.mpr fun h => ?_
         obtain ⟨v, result, has⟩ := (Option.any_eq_true _ _).mp h
         exact free (.inl (.inr (.inl ⟨st, hst, out, v, result, List.contains_iff_mem.mp has⟩)))
-      simp [a, b, d]
+      rw [a, b, d]
+      rfl
   · cases host : m.endedByHost with
     | true => rfl
     | false =>
@@ -561,7 +571,8 @@ theorem Confined.private (conf : Confined tc m y H) (reach : Reaches c env (Mach
         refine Bool.eq_false_iff.mpr fun h => ?_
         obtain ⟨hs, ended, has⟩ := (Option.any_eq_true _ _).mp h
         exact free (.inl (.inr (.inr ⟨host, hs, ended, List.contains_iff_mem.mp has⟩)))
-      simp [a]
+      rw [a]
+      rfl
 
 /-- What the calls of each recorded member that reaches no one-word cell let
 out, and that a site of the reader has no waiting member. -/
