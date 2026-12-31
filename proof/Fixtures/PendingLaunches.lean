@@ -101,7 +101,10 @@ theorem all_quiet {j k k' : Nat} (mem : j ∈ launches) (lt : k < 2) (lt' : k' <
       rcases this with rfl | rfl
       · exact quiet_11_0
       · exact quiet_11_1
-  have one := List.all_eq_true.mp ok (k, k') ((show ∀ k < 2, ∀ k' < 2, k ≠ k' → (k, k') ∈ [(0, 1), (1, 0)] by decide) k lt k' lt' ne)
+  have pair : (k, k') ∈ [(0, 1), (1, 0)] := by
+    have : (k = 0 ∧ k' = 1) ∨ (k = 1 ∧ k' = 0) := by omega
+    rcases this with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> decide
+  have one := List.all_eq_true.mp ok (k, k') pair
   dsimp only at one
   rw [get] at one
   exact List.all_eq_true.mp one t ht
