@@ -179,14 +179,14 @@ def MemberCalls (read : Event → Store) (ms : Nat → Event) (n : Nat) : Prop :
         let o := R.nodeStates i.src gn k
         let val := d.callVal (ms j) g
         let targets := d.targets (ms j) g
-        ∃ a ∈ paths, ∃ (u : Sel) keys (viewed : Sel) initial,
+        ∃ a ∈ paths, ∃ (u : Sel) (keys : List Place) (viewed initial : Sel),
           args.lookup x = some (u.capture keys) ∧
           rootSel (ms (j + 1)).store child.act (.refParam x) = some u ∧
           viewed.capture [] = (u.capture []).renamed names ∧
           o.selected val (read (ms j)) g.readAct targets a = some initial ∧
           viewed.IsPrefix initial ∧
           ∀ t, j < t → t ≤ n → InUse i.code i.env ms t act → ParamKept (ms t) callee.boundary x →
-            let recalled := (read (ms j)).recall ((ms t).store.renamed names) g.readAct
+            let recalled := Store.recall (read (ms j)) ((ms t).store.renamed names) g.readAct
             ∃ l later, o.resolve a = some l ∧
               l.heldAt o.tc val recalled g.readAct targets = true ∧
               l.targetHeld o.tc val recalled g.readAct targets = true ∧

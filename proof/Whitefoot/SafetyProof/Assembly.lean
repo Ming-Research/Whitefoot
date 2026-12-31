@@ -110,7 +110,6 @@ variable (i d)
 /-- The rest of realization. The running rows come from the history. -/
 structure Formation : Prop where
   activation : ∀ a, PointReading.act (Code.entry (P := SourcePt) i.code) a = a
-  returns : entryReturnsOne (R.bodies i.src) = true
   cuts : RaceFreeRuns i.code i.env →
     CutEntriesApart i.code i.env (R.cells i.src) (R.answers i.src) (R.bodies i.src) d.nodes d.ownVal
   creations : RaceFreeRuns i.code i.env →
@@ -318,7 +317,7 @@ theorem chapters (covered : StepStaysCovered) (s : i.Static d) (h : i.Local d i.
         subst m
         have now := ordered _ xs ex limit
         exact t.ordered.origins run limit (by rw [hist]; exact now)
-      realizes := fun free never => ⟨h.initial.program, h.initial.names, ⟨h.initial.entry, f.activation⟩, ⟨h.initial.received.realized h.initial.program h.initial.stack, f.returns⟩,
+      realizes := fun free never => ⟨h.initial.program, h.initial.names, ⟨h.initial.entry, f.activation⟩, h.initial.received.realized h.initial.program h.initial.stack,
         rows never, f.cuts free, ⟨f.creations free, f.host free⟩, f.captures free, h.initial.cells⟩
       holds := fun _ => answers
       afterOverlap := a.afterOverlap

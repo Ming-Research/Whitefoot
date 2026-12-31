@@ -302,7 +302,7 @@ theorem direct {T Q : Type} [DecidableEq T] {view : LaunchReading SourcePt Q T}
     (resolve : (r.states fn i).resolve ⟨.binding key, []⟩ = some (.path ⟨.binding key, []⟩))
     (listed : ContributionReading view (ms j) g k.index (r.states fn i).tc (r.val (ms j) g) (r.targets (ms j) g)
       (.path ⟨.binding key, []⟩) false) :
-    InstalledRoute r view ms j g y k.index (entries[k.index]'L.index) cells a := by
+    InstalledRoute c env r view ms j g y k.index (entries[k.index]'L.index) cells a := by
   obtain ⟨_, _, role, _, read, place, _, bound, _⟩ := checked ok
   have saved : (entries[k.index]'L.index).1.caller = some (.call g.act) := by
     unfold SourcePt.callAct? at role
@@ -318,22 +318,21 @@ theorem direct {T Q : Type} [DecidableEq T] {view : LaunchReading SourcePt Q T}
     contradiction
   rw [place] at bound
   have mode : a.writes = false := by simp [Access.writes, read]
-  refine ⟨?_, ?_, key, fn, i, [], .inl saved, point, [], .path ⟨.binding key, []⟩, resolve, apart,
-    (L.argument _ apart).symm.trans bound, mode.symm ▸ listed, .inl rfl, ?_⟩
+  refine ⟨?_, ?_, key, g.act, id, fn, i, [], .inl ⟨saved, rfl, rfl⟩, .self, point, [], .path ⟨.binding key, []⟩, resolve, apart,
+    (L.argument _ apart).symm.trans bound, ?_, .inl rfl, ?_⟩
   · intro d name root
     rw [place] at root
     exact (Root.binding.inj root).1 ▸ running_allocated L.begins.begins.running
   · intro o root
     rw [place] at root
     cases root
-  · intro d installedAt
-    have same : g.act = d := by
-      have eq := bound.symm.trans installedAt
-      simp only [Option.some.injEq, Held.ref.injEq, Place.binding, Place.mk.injEq,
-        Root.binding.injEq] at eq
-      exact eq.1.1.1
-    subst d
-    rw [mode, place]
+  · have identity : MemberSelections.renamed id = id := by
+      funext sel
+      cases sel <;> simp [MemberSelections.renamed, Place.renamed_id, List.map_id']
+    rw [Store.renamed_id, identity, mode]
+    exact listed
+  · intro _
+    rw [mode, place, Store.renamed_id]
     exact ⟨.one (Place.binding g.act key), rfl, _, List.mem_singleton.mpr rfl, ov_covers_refl _⟩
 
 /-- An indexed row occurrence supplies both the physical access and
@@ -414,9 +413,10 @@ def WrapperOperands (prog : Prog T K) (c : Started SiteCode) (env : Env)
         ∀ arg ∈ g.point.refs, ∀ key, arg.1 ≠ entryName key) ∧
       ((members[k.index]'L.index).1.callAct? = none →
         ∀ arg ∈ (members[k.index]'L.index).2, ∀ key, arg.1 ≠ entryName key) ∧
-      InstalledRoute r view ms j g y k.index (members[k.index]'L.index) cells a) ∧
+      InstalledRoute c env r view ms j g y k.index (members[k.index]'L.index) cells a) ∧
     ParentPath prog c r env ms p j t g a
 
+omit [TypeSys T] [ContractReads K] in
 theorem WrapperOperands.inputs (run : RunTo c env ms p)
     (operands : WrapperOperands prog c env r view ms p) : WrapperInputs prog c r env ms p := by
   intro t n s x a j z st g A lt made named ordinary begins jp below passed wrapper
@@ -426,8 +426,8 @@ theorem WrapperOperands.inputs (run : RunTo c env ms p)
   have jt := begun_later run begins jp below (Nat.le_of_lt lt)
     (actor_allocated (run.started (Nat.le_of_lt lt)) (List.mem_of_find?_eq_some look) act)
   refine ⟨L.wrapper_layer run jt lt ordinary ?_ route, path⟩
-  obtain ⟨_, _, _, _, _, _, role, _⟩ := route
-  rcases role with call | ⟨w, own, _⟩
+  obtain ⟨_, _, _, _, _, _, _, _, role, _⟩ := route
+  rcases role with ⟨call, _, _⟩ | ⟨w, own, _⟩
   · have atCall : (members[k.index]'L.index).1.callAct? = some g.act := by
       simp only [SourcePt.callAct?, call]
     obtain ⟨⟨site, found, form⟩, fresh⟩ := called atCall

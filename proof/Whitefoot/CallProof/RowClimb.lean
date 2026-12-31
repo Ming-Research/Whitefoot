@@ -304,9 +304,9 @@ theorem InstalledLayer.not_function {j t n : Nat} {st : Strand P} {g : Frame P}
     (h : InstalledLayer c r env ms j st g A t n s x a)
     (begins : BeginsAt c env (ms j) z st g (ms (j + 1)) A) (lt : j < p) :
     ¬ FunctionAt c env ms p A := by
-  obtain ⟨_, _, empty, members, cells, next, site, choice, i, entry, name, at_, act, bound, installed, _⟩ := h
+  obtain ⟨_, _, empty, members, cells, next, site, choice, i, entry, name, d, at_, act, bound, installed, _⟩ := h
   exact fun uses => uses ⟨j, z, st, g, members, cells, next, lt, begins, site, choice,
-    i, entry, name, at_, act, bound, installed, empty⟩
+    i, entry, name, d, at_, act, bound, installed, empty⟩
 
 omit [TypeSys T] [ContractReads K] in
 /-- An earlier wrapper write cannot serve as a write through a saved

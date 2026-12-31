@@ -236,6 +236,7 @@ def noEntries (store : Store) (act : ActId) : Bool :=
     | .binding owner name => owner != act || !name.startsWith "$in"
     | _ => true
 
+omit [TypeSys String] in
 private theorem no_saved {store : Store} {act : ActId}
     (empty : noEntries store act = true) (key : String) :
     store.root? (.binding act (entryName key)) = none := by
@@ -249,15 +250,41 @@ private theorem no_saved {store : Store} {act : ActId}
       exact ⟨_, rfl⟩
     simp [saved] at missing
 
+omit [TypeSys String] in
+/-- A binding in an older activation also excludes the function branch.
+No equality between its owner and the launching frame is available. -/
+theorem installed_not_function (L : MemberLaunch c env ms p j st g xs cs next y k)
+    (name : String) (d : ActId)
+    (bound : (bindArgs {} (y, 0) (xs[k.index]'L.index).2).root? (.binding (y, 0) ("%arg." ++ name)) =
+      some (.ref (Place.binding d name)))
+    (installed : (ms (j + 1)).store.root? (.binding (y, 0) ("%arg." ++ name)) =
+      some (.ref (Place.binding d name)))
+    (empty : noEntries (ms (j + 1)).store (y, 0) = true) :
+    ¬ FunctionAt c env ms p (y, 0) :=
+  fun h => h ⟨j, st.id, st, g, xs, cs, next, L.begins.lt, L.begins.begins, L.site, L.choice,
+    k.index, _, name, d, List.getElem?_eq_getElem L.index, congrArg (fun v => (v, 0)) L.id,
+    bound, installed, no_saved empty⟩
+
+#print axioms installed_not_function
+
+omit [TypeSys String] in
+theorem outer_input (w : MemberAt) (fn : String) (pos : SPos) (phase : Nat)
+    (name : String) (owner : ActId) (outer : (name, owner) ∈ w.outer) :
+    let pt := w.next { fn := fn, pos := pos, phase := phase }
+    pt.callAct? = none ∧ ("%arg." ++ name, Held.ref (Place.binding owner name)) ∈ w.inputs :=
+  ⟨w.next_called _, List.mem_map.mpr ⟨(name, owner), outer, rfl⟩⟩
+
+omit [TypeSys String] in
 /-- The loop step in SourceSites uses next with a plain point.
 An outer input has the ordinary role even when its name also appears
 in the argument list of a sibling call. -/
 theorem iteration_input (w : MemberAt) (fn : String) (pos : SPos) (phase : Nat)
-    (name : String) (owner : ActId) (outer : (name, owner) ∈ w.outer) :
+    (name : String) (owner : ActId) (outer : (name, owner) ∈ w.outer)
+    (home : homeIn g.point.inside g.act name = owner) (bound : w.owner (y, 0) name = owner) :
     let pt := w.next { fn := fn, pos := pos, phase := phase }
-    InputRole pt owner name ∧ pt.callAct? = none ∧
+    InputRole pt g (y, 0) owner name (swapOwner g.act (homeIn g.point.inside g.act)) ∧ pt.callAct? = none ∧
       ("%arg." ++ name, Held.ref (Place.binding owner name)) ∈ w.inputs := by
-  refine ⟨.inr ⟨w, ?_, outer⟩, w.next_called _, List.mem_map.mpr ⟨(name, owner), outer, rfl⟩⟩
+  refine ⟨.inr ⟨w, ?_, outer, home, bound, rfl⟩, outer_input w fn pos phase name owner outer⟩
   unfold MemberAt.next
   split <;> rfl
 
@@ -270,7 +297,7 @@ theorem wrapper_without_entries {Q : Type} {view : LaunchReading SourcePt Q Stri
     (ordinary : ¬ PassedHandBack c r env ms t n s x a)
     (L : MemberLaunch c env ms p j st g xs cs next y k)
     (empty : noEntries (ms (j + 1)).store (y, 0) = true)
-    (route : InstalledRoute r view ms j g y k.index (xs[k.index]'L.index) cs a) :
+    (route : InstalledRoute c env r view ms j g y k.index (xs[k.index]'L.index) cs a) :
     InstalledLayer c r env ms j st g (y, 0) t n s x a :=
   L.wrapper_layer run jt lt ordinary (no_saved empty) route
 

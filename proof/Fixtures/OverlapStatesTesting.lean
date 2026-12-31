@@ -649,9 +649,9 @@ private theorem checked (tc : TypeCells Unit) (act : ActId) (after : Store) (es 
     obtain rfl := Option.some.inj eq
     refine ⟨True.intro, ?_⟩
     by_cases leaves : HandBack.departing child (target act) = true
-    · rw [if_pos leaves]
+    · simp only [ite_eq_left leaves]
       exact True.intro
-    · rw [if_neg leaves]
+    · simp only [ite_eq_right leaves]
       exact fun _ _ _ => True.intro
 
 example (tc : TypeCells Unit) :

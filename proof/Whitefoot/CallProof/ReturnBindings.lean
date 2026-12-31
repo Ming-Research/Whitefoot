@@ -44,7 +44,7 @@ theorem Handed.result (steps : Handed w own ns t u) (x : String) (mem : x ∈ ns
     · exact ih later
     obtain rfl := (List.mem_cons.mp mem).resolve_right later
     refine ⟨v, get, ?_⟩
-    rw [if_pos leaves]
+    rw [ite_eq_left leaves]
     exact tail.keeps _ fun y hy eq => later ((Root.binding.inj eq).2.symm ▸ hy)
   | @put n names s last v get stays tail ih =>
     by_cases later : x ∈ names
@@ -60,17 +60,19 @@ theorem Handed.result (steps : Handed w own ns t u) (x : String) (mem : x ∈ ns
       · rw [Store.root?_setRoot_other _ _ (fun eq => same (Root.binding.inj eq).2)]
     obtain rfl := (List.mem_cons.mp mem).resolve_right later
     refine ⟨v, get, ?_⟩
-    rw [if_neg (Bool.eq_false_iff.mp stays), tail.keeps _ (fun y hy eq => later ((Root.binding.inj eq).2.symm ▸ hy))]
+    rw [ite_eq_right (Bool.eq_false_iff.mp stays), tail.keeps (.binding (w.owner own x) x) (fun y hy eq => later ((Root.binding.inj eq).2.symm ▸ hy))]
     exact Store.root?_setRoot_self _ _ _
 
 variable {T : Type} [DecidableEq T] {tc : TypeCells T} {b : Body T} {runs : String → Option Bool}
 
+omit [DecidableEq T] in
 private theorem kindNamed (g : Root → Root) (k : Option (Kind T)) (v : Held) :
     Kind.admitsAt tc k (v.renamed g) ↔ Kind.admitsAt tc k v := by
   cases k with
   | none => exact Iff.rfl
   | some k => cases k <;> cases v <;> simp [Kind.admitsAt, Kind.admits, Held.renamed]
 
+omit [DecidableEq T] in
 /-- The body's tape applies to every actual read, including a read that
 skips the write. No successful execution of the row is needed. -/
 theorem handBackAnswers {r : StrandReach} (plain : r.redirect = [])
@@ -112,6 +114,7 @@ activation. A copy keeps it, a new binding needs its own selection. -/
 def ReturnValue (b : Body T) (runs : String → Option Bool) (x : String) (v : Held) : Prop :=
   (∃ ty, b.decl? x = some (ty, .ref)) ∧ ∃ z, v.sel? = some z ∧ z.run? = runs x
 
+omit [DecidableEq T] in
 theorem lengthWord (word : ∀ v, fitsTy tc tc.word v = true ↔ v.isInt 64 false = true) (n : Nat) :
     fitsTy tc tc.word (.int 64 false n) = true ↔ n < 2 ^ 64 := by
   rw [word]

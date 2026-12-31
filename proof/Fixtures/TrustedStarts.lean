@@ -455,7 +455,7 @@ private def scalarBalance : Bool := Id.run do
   let some last := ms.getLast? | return false
   let o : ObjId := ([], 0)
   return handlesGiven first.trace o == 1 && handlesEnded first.trace o == 0 &&
-    storeHandles first.store == [o] && last.ended == some (.owned (OwnFixture.u 0)) &&
+    storeHandles first.store == [o] && last.ended == some [.owned (OwnFixture.u 0)] &&
     handlesGiven last.trace o == 1 && handlesEnded last.trace o == 0 &&
     (stateHandles last.store).isEmpty && input.callerHandles last.store == [o] &&
     OwnFixture.endedOrKept last.trace last.store (last.objects.map Prod.fst) input

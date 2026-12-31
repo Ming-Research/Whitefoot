@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.ArgumentStatements
 public import Whitefoot.WrittenPaths
+public import Whitefoot.MemberSelections
 
 /-!
 # What an activation reaches of the storage it was passed [EFF-2, EFF-5, PAR-1]
@@ -209,10 +210,10 @@ are distinguished at the indexed entry in InstalledRoute. -/
 def FunctionAt [Code C P] (c : C) (env : Env) (ms : Nat → Machine P) (p : Nat) (A : ActId) : Prop :=
   ¬ ∃ j s st g members cells next, j < p ∧ BeginsAt c env (ms j) s st g (ms (j + 1)) A ∧
     AtSite c (ms j) st g members cells next ∧ env.overlap g.origin ((ms j).counts g.origin).sites = true ∧
-    ∃ i : Nat, ∃ entry name, members[i]? = some entry ∧
+    ∃ i : Nat, ∃ entry name d, members[i]? = some entry ∧
       A = (g.origin ++ [((ms j).counts g.origin).started + i], 0) ∧
-      (bindArgs {} A entry.2).root? (.binding A ("%arg." ++ name)) = some (.ref (Place.binding g.act name)) ∧
-      (ms (j + 1)).store.root? (.binding A ("%arg." ++ name)) = some (.ref (Place.binding g.act name)) ∧
+      (bindArgs {} A entry.2).root? (.binding A ("%arg." ++ name)) = some (.ref (Place.binding d name)) ∧
+      (ms (j + 1)).store.root? (.binding A ("%arg." ++ name)) = some (.ref (Place.binding d name)) ∧
       ∀ key, (ms (j + 1)).store.root? (.binding A (entryName key)) = none
 
 /-- Each access that the row of a running function frame at a node makes at a place its
@@ -482,10 +483,12 @@ def InstalledLayer [DecidableEq T] (c : C) (r : Realization T P) (env : Env)
   (∀ key, (ms (j + 1)).store.root? (.binding A (entryName key)) = none) ∧
   ∃ members cells next, AtSite c (ms j) st g members cells next ∧
     env.overlap g.origin ((ms j).counts g.origin).sites = true ∧
-    ∃ i : Nat, ∃ entry name, members[i]? = some entry ∧
+    ∃ i : Nat, ∃ entry name d, members[i]? = some entry ∧
       A = (g.origin ++ [((ms j).counts g.origin).started + i], 0) ∧
-      (bindArgs {} A entry.2).root? (.binding A ("%arg." ++ name)) = some (.ref (Place.binding g.act name)) ∧
-      (ms (j + 1)).store.root? (.binding A ("%arg." ++ name)) = some (.ref (Place.binding g.act name)) ∧
+      (bindArgs {} A entry.2).root? (.binding A ("%arg." ++ name)) = some (.ref (Place.binding d name)) ∧
+      (ms (j + 1)).store.root? (.binding A ("%arg." ++ name)) = some (.ref (Place.binding d name)) ∧
+      HandBackPath c env ms j d g.act ∧
+      ∃ names : Root → Root, names (.binding g.act name) = .binding d name ∧
       ∃ fn k raw, r.site g.point = some (fn, k) ∧
         ∃ steps : List (StepR T), ∃ l : Loc T,
         let tc := (r.states fn k).tc
@@ -494,8 +497,8 @@ def InstalledLayer [DecidableEq T] (c : C) (r : Realization T P) (env : Env)
         let whole : Loc T := .path ⟨.binding name, steps⟩
         (r.states fn k).resolve ⟨.binding name, raw⟩ = some whole ∧
         (l = whole ∨ a.writes = false ∧ l ∈ whole.positionReads tc) ∧
-        ∃ sel, l.duringCall.select tc val (ms j).store g.act targets = some sel ∧
-          ∃ z ∈ sel.accessed a.writes, z.covers a.place = true
+        ∃ sel, l.duringCall.select tc val ((ms j).store.renamed names) g.act targets = some sel ∧
+          ∃ z ∈ (MemberSelections.renamed names sel).accessed a.writes, z.covers a.place = true
 
 end
 end CallProof
