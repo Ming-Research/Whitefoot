@@ -24,7 +24,7 @@ launch-free prefix the source reading uses that same activation.
 
 namespace Kernel.DescribeProof.HostCalls
 
-open CallProof PrefixInduction EntryArguments StateProof ReadyArrivalsProof
+open CallProof PrefixInduction _root_.Kernel.DescribeProof.EntryArguments StateProof ReadyArrivalsProof
 
 /-- The executed control fixes both the declaration name and its waiting
 mode. A tail site can carry the same call metadata but cannot run a host. -/
@@ -43,7 +43,7 @@ theorem host_boundary {C T K : Type} [Code C SourcePt] {c : C} {prog : Prog T K}
     intro exit
     unfold NodeRealized at realized
     dsimp only at realized
-    rw [if_pos exit] at realized
+    rw [ite_eq_left exit] at realized
     rw [realized] at ran
     cases ran
   have ends := node_ends realized ne (by
@@ -65,51 +65,6 @@ theorem host_boundary {C T K : Type} [Code C SourcePt] {c : C} {prog : Prog T K}
   · cases eq
   · cases eq
   · exact False.elim bad
-
-theorem paths_at_host {R : Reader} {w : Witness R} {permits : HostPermits}
-    {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
-    {ms : Nat → Machine SourcePt} {ss : Nat → StepSource} {n : Nat}
-    (land : LandsOn w permits src env start received ms ss n)
-    {s : StrandId} {act : ActId} {made : Machine SourcePt} {earlier : List (Machine SourcePt)}
-    {g : Frame SourcePt} {strand : Strand SourcePt} {store : Store} {events : List RowEvent}
-    {host : HostFn} {args : List Owned} {waits : Bool} {dest : Place} {writes : List Place} {next : SourcePt}
-    (row : CallRow R src (prior ms n) s act made earlier g strand store events
-      (.host host args waits dest writes next))
-    (e : EntryCall R.BodyTy) (reading : RunReading SourcePt R.OverlapPlace R.BodyTy) :
-    letI := R.bodyTypes src
-    let c := R.started src start received
-    let r := w.realization src
-    CallBasis (R.functions src) c r e (R.cells src) (R.answers src) w.views w.nodeOf.node w.callVal →
-    (∀ j < n, CallsAt (R.functions src) c r (R.judges src) reading env e (R.cells src)
-      (R.answers src) w.nodeOf.node w.callVal ms j) →
-    (letI : PointReading SourcePt := PointReading.own SourcePt
-     CoverTargetsHeldAt c env (R.functions src) r made) →
-    ∀ fn i f b site actual, AtNode (R.functions src) r g.point fn i f b →
-      (b.node i).callSite? = some site → boundaryOf (R.functions src) host = some actual →
-      site.callee = host ∧ actual.waits = waits ∧ ComparedPathsApart r made g fn i site actual := by
-  letI := R.bodyTypes src
-  intro c r basis turns targets fn i f b site actual node call resolved
-  obtain ⟨name, boundary, foundBoundary, modeEq⟩ :=
-    host_boundary basis.laid.nodes node call (act := g.act) row.row
-  obtain rfl := Option.some.inj (foundBoundary.symm.trans resolved)
-  refine ⟨name, modeEq, ?_⟩
-  rw [← name] at resolved
-  obtain ⟨j, lt, eq, _, cut, _, _⟩ := land.earlier row.before
-  subst made
-  obtain ⟨live, st, found, _, pending, mode, rest⟩ := row.ready
-  obtain rfl := Option.some.inj (row.running.symm.trans found)
-  have run : RunningFrame c env (ms j) s strand g :=
-    ⟨cut.inputs.path.reaches, live, row.running, pending, mode, rest⟩
-  have plain := plainPoints_running (c := R.started src start received) (sourceJudged land.accepts)
-    land.contexts.sites (sitesFollow_of_formed land.contexts.sites) land.rows.texts land.rows.once
-    cut.launchFree (cut.launchAt _) run
-  have own : g.readAct = @Frame.readAct SourcePt (PointReading.own SourcePt) g :=
-    (SourcePt.reading_plain plain).1 g.act
-  have judged := (turns j lt).comparedPathsApart basis targets run node call resolved
-  constructor
-  · simpa only [Realization.standsAt, Realization.placesAt, own] using judged.apart
-  · simpa only [Realization.standsAt, Realization.selectedAt, Realization.placesAt, own] using judged.around
-  · simpa only [Realization.standsAt, Realization.selectedAt, Realization.belowAt, own] using judged.below
 
 /-- Specialize the judgment carried by the execution to the earlier
 machine of this very row. The symbolic target must name the executed host. -/
@@ -163,8 +118,9 @@ theorem captures_before {σ : StateSetting} {sig : EntrySig σ} {info : CallInfo
       simp only [CallInfo.sig, ← ret.1, List.map_map, Function.comp_def]
       exact List.mem_map.mpr ⟨e, he, by simp [ref]⟩
     obtain ⟨other, _, _, found, _, cap, _⟩ := captured e.name e.ty mem ty ref
+    have hit := List.find?_some found
     have eq : other = e := eq_of_name (·.name) (List.nodup_cons.mp ret.2.1).2
-      (List.mem_of_find?_eq_some found) he (eq_of_beq (List.find?_some found))
+      (List.mem_of_find?_eq_some found) he (eq_of_beq hit)
     subst other
     obtain ⟨_, now⟩ := EntryFrame.captured_present cap p hp
     exact (PassedLive.operands_back acts formed taken ⟨v, hv⟩ whole now).trans now.symm
@@ -330,7 +286,7 @@ def HostWrittenArgument {R : Reader} (w : Witness R) (src : SourceProgram)
     (m : Machine SourcePt) (g : Frame SourcePt) (store : Store) (fn : String)
     (i : Nat) (site : CallSite) (params : List (RootEntry (R.setting src).toRelSetting))
     (e : RootEntry (R.setting src).toRelSetting) : Prop :=
-  ∃ (k : Nat) paths path l ts, params[k]? = some e ∧ site.args[k]? = some (.ref paths) ∧ path ∈ paths ∧
+  ∃ k : Nat, ∃ paths path l ts, params[k]? = some e ∧ site.args[k]? = some (.ref paths) ∧ path ∈ paths ∧
     (R.nodeStates src fn i).resolve path = some l ∧ e.held.targets = some ts ∧
     argLocHolds (R.cells src) (w.callVal m g) store g.act l ts e.held.base = true ∧
     ∀ d : FormalReads, l.root = .refParam d.parameter → HostCallerCoverage w src m g d e.held
@@ -365,10 +321,10 @@ private theorem first_named {α β : Type} (left : α → String) (right : β �
       obtain ⟨same, tail⟩ := names
       cases hit : left a == x with
       | true =>
-        simp only [List.find?_cons, hit, ↓reduceIte, Option.some.injEq] at found
+        simp only [List.find?_cons, hit, Option.some.injEq] at found
         exact ⟨0, by simp [List.findIdx?_cons, ← same, hit], by simp [found]⟩
       | false =>
-        simp only [List.find?_cons, hit, Bool.false_eq_true, ↓reduceIte] at found
+        simp only [List.find?_cons, hit] at found
         obtain ⟨k, index, value⟩ := ih tail found
         exact ⟨k + 1, by simp [List.findIdx?_cons, ← same, hit, index], value⟩
 
@@ -431,7 +387,8 @@ theorem HostSelections.named {R : Reader} {w : Witness R} {src : SourceProgram}
       argLocHolds (R.cells src) (w.callVal m g) store g.act l cap.places cap.base? = true := by
   unfold targetOf at lookup
   obtain ⟨e, found, sel⟩ := Option.bind_eq_some_iff.mp lookup
-  have name : e.name = x := eq_of_beq (List.find?_some found)
+  have hit := List.find?_some found
+  have name : e.name = x := eq_of_beq hit
   have order : params.map (·.name) = actual.params.map (·.name) := by
     simp only [← names, ← passed.1, List.map_map, Function.comp_def]
   obtain ⟨k, index, entry⟩ := first_named (xs := params) (ys := actual.params) (x := x)
@@ -588,7 +545,8 @@ theorem host_node {R : Reader} {w : Witness R} {permits : HostPermits}
     rw [show w.callVal r.m r.f = w.ownVal r.m r.f from h.runs.2.2 _ _]
     exact holds
   · apply selected_write r hc slot used typed selected loc
-    simpa only [targets, Option.getD_some] using holds
+    rw [show u.targets.getD [] = ts by rw [targets]; rfl]
+    exact holds
   · intro boundary lookup position written
     have eq := Option.some.inj (lookup.symm.trans view.calls)
     subst boundary

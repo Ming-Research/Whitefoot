@@ -441,7 +441,7 @@ theorem host_receives {R : Reader} {src : SourceProgram} {env : Env} {start : En
     formed writesBack apart reads ready arrives row at_ given kept post lands.arguments host production replay
     delivery first puts last write writable resumption shape (by rw [whole]; exact each) slots acted.1 named follow
 
-open CallProof PrefixInduction EntryArguments ReadyArrivalsProof
+open CallProof PrefixInduction _root_.Kernel.DescribeProof.EntryArguments ReadyArrivalsProof
 
 open ReferentVersions
 

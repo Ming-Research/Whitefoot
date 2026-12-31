@@ -354,7 +354,8 @@ theorem written_kept (h : DescribePremises w permits src env start received)
       obtain ⟨d, hd, sameRoot, _⟩ := (locations (List.ne_nil_of_mem mem)).1 q mem
       have canonX := Growing.canon_of_has well (has_of_tyOf typed)
       have member : d ∈ (state.writeSource (state.locationsOf target) target.root x.1).locs := by
-        simp only [State.writeSource, canonX, List.mem_filter]
+        simp only [State.writeSource, List.mem_filter]
+        rw [show state.canon x.1 = x.1 from canonX]
         exact ⟨hd, beq_iff_eq.mpr sameRoot⟩
       rw [empty] at member
       cases member

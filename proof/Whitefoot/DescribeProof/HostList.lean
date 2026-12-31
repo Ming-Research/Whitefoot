@@ -14,6 +14,7 @@ public import Whitefoot.DescribeProof.ReturnSlots
 namespace Kernel.DescribeProof.HostCalls
 
 open FormsProof StrandLocal StateProof
+open _root_.Kernel.DescribeProof.Formed (liveEdges walkLeaves)
 
 private theorem production_log {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
     {env : Env} {start : EntryStart} {received : start.Formed}
