@@ -22,8 +22,8 @@ open FormsProof PassedLive
 variable {σ : StateSetting} {act : ActId} {bs : List (Act σ)}
   {S : State σ} {a b : ArrivalAt σ} {prior out : SValuation → Prop}
 
-/-- Each consumption is witnessed in the store at its own subwalk.
-The next subwalk starts in the store left by the preceding one. -/
+/-- Each consumed name holds a word in some store obtained by emptying
+places in the initial store. The walk supplies the order of the moves. -/
 structure ExchangeWords (act : ActId) (s t : Store) (acts : List (Act σ)) : Prop where
   emptied : Emptied s t
   word : ∀ x k, Act.write x [] .consumed k ∈ acts → ∃ u z, Emptied s u ∧

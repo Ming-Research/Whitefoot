@@ -9,7 +9,7 @@ public import Whitefoot.DescribeProof.HeldReferences.Known
 /-!
 # The exchange of a row, from its two located operands [OP-11]
 
-`exchanges_of_found` proves `RowExchanges` from the statements about places
+`exchanges_of_found` proves `RowExchangesAtOrigin` from the statements about places
 and references, and `values_of_found` supplies it to `values_of_exchange`.
 The two operand cuts supply local reference facts. Only the indirect
 second write uses the open statement `ExchangeSecondTarget`.
@@ -41,17 +41,32 @@ def ExchangeInputs (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
     (∃ root ver, Act.write root [] .consumed ver ∈ u.bs) →
     ExchangeCuts u.l (u.st.applyAll u.as) u.b u.mid ((u.st.applyAll u.as).applyAll u.bs) u.endWalk u.out
 
+/-- Exchange typing is separate from the equations for ordinary calls. -/
+def ExchangeTypesAt (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
+    (_ : Machine SourcePt) (_ : List (Machine SourcePt)) : Prop :=
+  ExchangeTyping (R.source src) (R.params src) (R.stateParams src)
+
+/-- Event alignment for the realization that supplies this row. -/
+def ExchangeEventsFor (R : Reader) : Prop :=
+  ∀ (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env)
+    (start : EntryStart) (received : start.Formed),
+    DescribePremises w permits src env start received → RaceFreeRuns (R.started src start received) env →
+    ∀ m prior, DescribedSoFar (R := R) src env start received m prior →
+      ExchangesAtTheirEvents (w.realized src env start received)
+
 /-- A row that exchanges two places and its acts take the exchange together. -/
-theorem exchanges_of_found (descriptors : ExchangeDescriptorWalk) (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm)
+theorem exchanges_of_found (types : EveryDescribed ExchangeTypesAt) (events : ∀ R, ExchangeEventsFor R)
+    (descriptors : ExchangeDescriptorWalk) (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm)
     (selections : SelectionForm) (whole : SelectingSetsWhole)
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
     (ways : EveryDescribed KeepsWays) (selects : ReferencesSelect) (refs : ReferentsTyped)
     (known : ReferentsKnown) (led : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys) (others : OthersAndAtomic)
     (written_ : WrittenPlacesLed)
     (read : EveryDescribed PlacesRead) (inputs : EveryDescribed ExchangeInputs)
-    (target : ExchangeSecondTarget) : EveryDescribed RowExchanges := by
+    (target : ExchangeSecondTarget) : EveryDescribed RowExchangesAtOrigin := by
   intro R w permits src env start received h free m prior so s f strand ready found plain fn fn_ tree rd fuel q written
     listed e inside origin ck kids swap name acts result gives st a held acc row k stands takes
+  have typing := types R w permits src env start received h free m prior so
   have reach := newest_reached so.execution
   have given := at_reading (s := s) (f := f) covered formed typed ways selects refs known led keys others h free so
     (cutting (rowWalking (h.runsAt free reach) (h.tries free) ready found plain takes False)) fn_ listed (.inl ready) (fun edge => edge)
@@ -67,17 +82,17 @@ theorem exchanges_of_found (descriptors : ExchangeDescriptorWalk) (places : Plac
   subst acts result
   have four : OnEdge R src m prior s f (as ++ bs ++ [i, j, c, d]) st a held :=
     OnEdge.next (later := [.lit name .unit ty]) (by simpa using row.1)
-  obtain ⟨_, _, tc, td⟩ := exchange_writes_on_edge h.accepts h.reads h.laws fn_ four listed inside kids swap args left
+  obtain ⟨_, _, tc, td⟩ := exchange_writes_on_edge h.accepts h.reads h.laws typing fn_ four listed inside kids swap args left
     right firstActs secondActs ri rj wc wd
   simp only [State.applyAll_append] at tc td
-  have typedUnit := exchange_result_type h.accepts h.reads h.laws fn_ row.1 listed inside kids swap args unit
+  have typedUnit := exchange_result_type h.accepts h.reads h.laws typing fn_ row.1 listed inside kids swap args unit
   have ordinary : OrdinaryExchangePaths R src m prior s f :=
     fun ref steps right ver st a held edge v hv cover valid resolves t only c ty hc hty _ =>
       (written_ covered formed ways selects R w permits src env start received h free m prior so s f ready ref steps (.value right) ver st a held edge
         v hv cover valid resolves t only c ty hc hty).2.1
-  refine exchange_of_located (h := h) (reach := reach) (free := free) descriptors places forms entries selections given listed inside origin kids swap args left right firstActs secondActs ri rj wc wd
+  refine exchange_of_located (h := h) (reach := reach) (free := free) typing descriptors places forms entries selections given listed inside origin kids swap args left right firstActs secondActs ri rj wc wd
     row stands fun b mid c' out es es' p p' ks ks' _ _ _ _ at_ secondWalk po qo existsP there one two => ?_
-  obtain ⟨x, y, rfl, rfl, safe⟩ := exchange_places_apart h free reach ready found plain at_.stands po qo
+  obtain ⟨x, y, rfl, rfl, safe⟩ := exchange_places_apart h (events R w permits src env start received h free m prior so) free reach ready found plain at_.stands po qo
   let site : ExchangeSite R src m prior :=
     ⟨s, f, strand, ready, found, plain, fn, fn_, tree, rd, fuel, q, written, listed, e, inside, origin, ck, kids,
       swap, _, _, _, _, args, _, _, left, right, name, ty, unit, as, bs, l, r, i, j, c, d, firstActs, secondActs,
@@ -124,7 +139,8 @@ theorem exchanges_of_found (descriptors : ExchangeDescriptorWalk) (places : Plac
 
 /-- The value of each expression of a row and what its acts name are the same, with
 the exchange supplied by the theorem above. -/
-theorem values_of_found (descriptors : ExchangeDescriptorWalk) (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm)
+theorem values_of_found (types : EveryDescribed ExchangeTypesAt) (events : ∀ R, ExchangeEventsFor R)
+    (descriptors : ExchangeDescriptorWalk) (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm)
     (selections : SelectionForm) (whole : SelectingSetsWhole)
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
     (ways : EveryDescribed KeepsWays) (selects : ReferencesSelect) (refs : ReferentsTyped)
@@ -134,6 +150,6 @@ theorem values_of_found (descriptors : ExchangeDescriptorWalk) (places : PlacesS
     (target : ExchangeSecondTarget) :
     EveryDescribed ValuesTake :=
   values_of_exchange places forms entries selections whole covered formed typed ways selects refs known led keys writes others
-    (exchanges_of_found descriptors places forms entries selections whole covered formed typed ways selects refs known led keys others written_ read inputs target)
+    (exchanges_of_found types events descriptors places forms entries selections whole covered formed typed ways selects refs known led keys others written_ read inputs target)
 
 end Kernel.DescribeProof

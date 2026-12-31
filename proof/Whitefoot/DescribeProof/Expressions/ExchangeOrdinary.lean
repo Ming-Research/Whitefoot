@@ -19,6 +19,7 @@ may be nonempty and both destinations may share a root. -/
 theorem ExchangePrefix.ordinary (c : ExchangePrefix u)
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
     (h : DescribePremises w permits src env start received)
+    (events : ExchangesAtTheirEvents (w.realized src env start received))
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (alive : Alive (R.setting src) c.T c.v u.endWalk A)
@@ -41,7 +42,7 @@ theorem ExchangePrefix.ordinary (c : ExchangePrefix u)
     ⟨(c.edge.formed h.accepts h.reads h.laws).1,c.write.wf.wellFormed,c.write.rooted.adds,
       c.write.rooted.known,fun _ _ => by rw [c.write.rooted.canon],fun _ _ => by rw [c.memo],c.took,c.places⟩
   have same := (filter_carried carry (known_of_content content) (has_of_tyOf typed)).trans one
-  apply c.target covered formed h free so (A := A)
+  apply c.target covered formed h events free so (A := A)
   refine ⟨alive,?_,?_,fun e => (temporary e).1,fun e => (temporary e).2.1,fun e => (temporary e).2.2,?_,?_,?_⟩
   · intro _ g key got mem
     rw [keys g got] at mem

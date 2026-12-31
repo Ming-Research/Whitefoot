@@ -161,6 +161,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
 
 /-- What an arrival finds at the two places of an exchange the row stands at. -/
 theorem exchange_places_apart (h : DescribePremises w permits src env start received)
+    (events : ExchangesAtTheirEvents (w.realized src env start received))
     (free : RaceFreeRuns (R.started src start received) env)
     (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
     (ready : Ready m s f) (found : m.strand? s = some strand) (plain : strand.reach.redirect = [])
@@ -173,7 +174,7 @@ theorem exchange_places_apart (h : DescribePremises w permits src env start rece
   let part := RowPart.ofPrefix good (h.tries free).attempts run point body atNode state path
   obtain ⟨x, y, gx, gy, safe⟩ := EventCut.exchange_apart part (h.tries free).headers
     h.ownership.named h.ownership.states
-    (fun l r more prefix_ => h.ownership.exchanges free _ _ _ _ _ _ _ _ _
+    (fun l r more prefix_ => events _ _ _ _ _ _ _ _ _
       (Realized.run_running.mp run) point part.nodeAtRow l r more _ _ prefix_) plain rfl
   have owned : ∀ {o : Held} {v : Owned} {z : Place}, a.store.get? z = some o → u.get? z = some (.owned v) →
       ∃ v, o = .owned v := by

@@ -28,7 +28,8 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
 
 /-- The exchange is taken where its reads and writes are once both operands
 are located (`finish`). -/
-theorem exchange_of_located (descriptors : ExchangeDescriptorWalk) (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm)
+theorem exchange_of_located (typing : ExchangeTyping (R.source src) (R.params src) (R.stateParams src))
+    (descriptors : ExchangeDescriptorWalk) (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm)
     (selections : SelectionForm)
     {h : DescribePremises w permits src env start received} {free : RaceFreeRuns (R.started src start received) env}
     {reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m}
@@ -77,7 +78,7 @@ theorem exchange_of_located (descriptors : ExchangeDescriptorWalk) (places : Pla
   let K := cutting (rowWalking (h.runsAt free reach) (h.tries free) ready found plain writes False)
   let five := [i, j, c, d, Act.lit (σ := R.setting src) result .unit ty]
   obtain ⟨_, _, mv, _, _, _, _, back, typed, _⟩ :=
-    exchange_source h.accepts h.reads h.laws given.fn_ row.1 listed mem kids swap args
+    exchange_source h.accepts h.reads h.laws typing given.fn_ row.1 listed mem kids swap args
   have origins := Arguments.call_origins origin kids
   rw [args] at typed origins
   have typedL := typed l List.mem_cons_self
@@ -85,7 +86,7 @@ theorem exchange_of_located (descriptors : ExchangeDescriptorWalk) (places : Pla
   rw [← back] at typedL typedR
   have four : OnEdge R src m prior s f (as ++ bs ++ [i, j, c, d]) st a held :=
     OnEdge.next (later := [.lit result .unit ty]) (by simpa using row.1)
-  obtain ⟨singleL, singleR, _, _⟩ := exchange_writes_on_edge h.accepts h.reads h.laws given.fn_ four listed mem kids swap
+  obtain ⟨singleL, singleR, _, _⟩ := exchange_writes_on_edge h.accepts h.reads h.laws typing given.fn_ four listed mem kids swap
     args left right firstActs secondActs ri rj wc wd
   obtain ⟨wf, formed⟩ := row.1.formed h.accepts h.reads h.laws
   have wf' := wellFormed_iff.1 wf

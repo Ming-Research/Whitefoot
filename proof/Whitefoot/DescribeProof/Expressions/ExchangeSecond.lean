@@ -351,12 +351,13 @@ theorem ExchangePrefix.temporary (c : ExchangePrefix u)
 theorem ExchangePrefix.target (c : ExchangePrefix u)
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
     (h : DescribePremises w permits src env start received)
+    (events : ExchangesAtTheirEvents (w.realized src env start received))
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior) (srcs : ExchangeSources w c A) :
     ({u.r with root := none} : PlaceAt).Is (c.T.perform u.c) c.b c.z u.q := by
   by_cases empty : c.T.holdersOf c.ref = []
   · exact c.temporary h srcs empty
-  rcases exchange_site_held covered formed h free so u c.S c.state c.T c.read c.reads c.sy c.named c.taken
+  rcases exchange_site_held covered formed h events free so u c.S c.state c.T c.read c.reads c.sy c.named c.taken
       c.before c.cv c.memo c.places c.took c.cz c.write c.via empty srcs.live with
     done_ | ⟨g,key,value,mem,hit,fn,j,body,node,lookup,local_⟩ |
     ⟨name,t,k,rv,via,among,skip,holder,was,_,ne,noLive⟩ |
@@ -387,6 +388,7 @@ def ExchangeSourceFacts : Prop :=
       (start : EntryStart) (received : start.Formed),
       DescribePremises w permits src env start received → RaceFreeRuns (R.started src start received) env →
       ∀ m prior, DescribedSoFar (R := R) src env start received m prior →
+      ExchangesAtTheirEvents (w.realized src env start received) ∧
       ∀ {u : ExchangeSite R src m prior} (c : ExchangePrefix u), ∃ A, ExchangeSources w c A
 
 theorem exchange_second_of_sources (sources : ExchangeSourceFacts) : ExchangeSecondTarget := by
@@ -397,8 +399,9 @@ theorem exchange_second_of_sources (sources : ExchangeSourceFacts) : ExchangeSec
   let c : ExchangePrefix u :=
     ⟨S,rfl,T,rfl,out,reads,sx,sy,named,b,after,taken,by rw [store]; exact put,same,next,z,hz,cz,v,hv,cv,
       memo,places,took,root,old,ty,base,path,write,ref,via⟩
-  obtain ⟨A,srcs⟩ := sources covered formed typed ways select refs known led keys written
-    R w permits src env start received h free m prior so c
-  exact c.target covered formed h free so srcs
+  obtain ⟨events,atSite⟩ := sources covered formed typed ways select refs known led keys written
+    R w permits src env start received h free m prior so
+  obtain ⟨A,srcs⟩ := atSite c
+  exact c.target covered formed h events free so srcs
 
 end Kernel.DescribeProof

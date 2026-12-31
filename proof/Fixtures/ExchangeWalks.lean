@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Expressions.ExchangeEquations
 import Fixtures.CallPremises
 import Fixtures.FragmentRelations
 import Fixtures.OwnWrites
@@ -169,7 +170,7 @@ def passes (c : Tree) (left right : Option T) : Bool :=
     refOf := fun t => some (T.ref t), stateOf := fun _ => none
     headerInvariants := fun _ _ => [], localInvariant := fun _ _ => none
     separation := fun _ _ => none, rowReading := fun _ _ _ => none }
-  fixesB (σ := OwnWrites.rows [] writes) (passedEquations Fixture.params sp src f)
+  fixesB (σ := OwnWrites.rows [] writes) (passedEquations Fixture.params sp src f ++ exchangeEquations Fixture.params sp src f)
 
 def examples : List Tree := [call true, call false] ++ expr.kids
 

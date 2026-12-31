@@ -129,9 +129,9 @@ and of selections and their lengths (#2259), whole selecting sets (#2169), excha
 (#2224), the targets of direct host borrows (#2231) and correspondence with
 the final host event (#2136). #2259
 starts from #2200's conditional place step and from `references_form_of`. -/
-theorem expressions_of_walks (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm)
+theorem expressions_of_origin_walks (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm)
     (selections : SelectionForm) (whole : SelectingSetsWhole)
-    (borrows : HostArgumentBorrowsPresent) (matchHost : HostReferencesMatch) (exchange : EveryDescribed RowExchanges) : ExpressionsTakeActs := by
+    (borrows : HostArgumentBorrowsPresent) (matchHost : HostReferencesMatch) (exchange : EveryDescribed RowExchangesAtOrigin) : ExpressionsTakeActs := by
   intro covered formed typed ways selects refs known led keys writes others R w permits src env start received h free m prior so
   refine ⟨values_of_exchange places forms entries selections whole covered formed typed ways selects refs known led keys writes others exchange
       R w permits src env start received h free m prior so, ?_,
@@ -164,6 +164,11 @@ theorem expressions_of_walks (places : PlacesStep) (forms : ReferencesForm) (ent
   | gives t es place =>
     obtain ⟨b, out, steps, same, left, says⟩ := taken
     exact ⟨b, out, steps, same, left, fun v hv cover => (says v hv cover).1⟩
+
+theorem expressions_of_walks (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm)
+    (selections : SelectionForm) (whole : SelectingSetsWhole)
+    (borrows : HostArgumentBorrowsPresent) (matchHost : HostReferencesMatch) (exchange : EveryDescribed RowExchanges) : ExpressionsTakeActs :=
+  expressions_of_origin_walks places forms entries selections whole borrows matchHost (rowExchanges_at_origin exchange)
 
 #print axioms expressions_of_walks
 

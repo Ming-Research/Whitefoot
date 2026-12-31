@@ -2186,7 +2186,6 @@ public import Whitefoot.DescribeProof.Headers.Stretch
 public import Whitefoot.DescribeProof.Headers.Stays
 public import Whitefoot.DescribeProof.Headers.Took
 public import Whitefoot.DescribeProof.Headers.Whole
-public import Whitefoot.DescribeProof.HeldReferences.Known
 public import Whitefoot.DescribeProof.Prefix
 public import Whitefoot.DescribeProof.ClauseReads.CallsKeep
 public import Whitefoot.DescribeProof.ReferencesSelect.Halves
@@ -2769,6 +2768,7 @@ public import Whitefoot.DescribeProof.Expressions.ExchangeStore
 public import Whitefoot.DescribeProof.Expressions.ExchangeStops
 public import Whitefoot.DescribeProof.Expressions.ExchangeTaken
 public import Whitefoot.DescribeProof.Expressions.ExchangeThrough
+public import Whitefoot.DescribeProof.Expressions.ExchangeEquations
 public import Whitefoot.DescribeProof.Expressions.ExchangeTypes
 public import Whitefoot.DescribeProof.Expressions.GuardSite
 public import Whitefoot.DescribeProof.Expressions.Guards

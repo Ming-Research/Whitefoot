@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.Expressions.Exchange
+public import Whitefoot.DescribeProof.Expressions.ExchangeEquations
 
 /-!
 # The type of a saved operand at the opposite write [OP-11]
@@ -242,6 +243,7 @@ theorem exchange_source {R : Reader} {src : SourceProgram} {m : Machine SourcePt
     {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt} {fn : SourceFn}
     {acts : List (Act (R.setting src))} {st : State (R.setting src)} {a : ArrivalAt (R.setting src)}
     {held : SValuation → Prop} (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
+    (typing : ExchangeTyping (R.source src) (R.params src) (R.stateParams src))
     (found : (R.source src).fn? f.point.fn = some fn) (edge : OnEdge R src m prior s f acts st a held)
     {tree : Tree} {rd : ActReads (R.setting src)} {fuel : Nat} {q : SPos} {written : Tree → Tree}
     (listed : (tree, rd, fuel, q, written) ∈
@@ -277,7 +279,7 @@ theorem exchange_source {R : Reader} {src : SourceProgram} {m : Machine SourcePt
   have writtenArgs : callArgs (ck.map mv.written) = [(n, mv.written l), (k, mv.written r)] := by
     rw [args_back walk.atoms, args]
     rfl
-  refine ⟨?_, reads.types.exchange hf mem rfl ((resolve_written walk.atoms ck).trans swap) writtenArgs⟩
+  refine ⟨?_, typing.exchange hf mem rfl ((resolve_written walk.atoms ck).trans swap) writtenArgs⟩
   intro a ha
   have there : mv.written a ∈ (callArgs (ck.map mv.written)).map Prod.snd := by
     obtain ⟨⟨label, arg⟩, present, rfl⟩ := List.mem_map.mp ha
@@ -467,6 +469,7 @@ theorem exchange_writes_on_edge {R : Reader} {src : SourceProgram} {m : Machine 
     {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt} {fn : SourceFn}
     {as bs : List (Act (R.setting src))} {i j c d : Act (R.setting src)} {st : State (R.setting src)} {a : ArrivalAt (R.setting src)}
     {held : SValuation → Prop} (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
+    (typing : ExchangeTyping (R.source src) (R.params src) (R.stateParams src))
     (found : (R.source src).fn? f.point.fn = some fn) (edge : OnEdge R src m prior s f (as ++ bs ++ [i, j, c, d]) st a held)
     {tree : Tree} {rd : ActReads (R.setting src)} {fuel : Nat} {q : SPos} {written : Tree → Tree}
     (listed : (tree, rd, fuel, q, written) ∈
@@ -485,7 +488,7 @@ theorem exchange_writes_on_edge {R : Reader} {src : SourceProgram} {m : Machine 
     (runBorrow? t = none ∧ ∀ o, r = .node "atom" [.node "borrow_expr" [o, t]] →
       measured? (R.params src) (R.source src) t = none) ∧ c.WritesTyped before ∧ d.WritesTyped (before.perform c) := by
   obtain ⟨_, _, _, _, map, walk, rooted, _, typed, same⟩ :=
-    exchange_source accepts reads laws found edge listed mem kids swap args
+    exchange_source accepts reads laws typing found edge listed mem kids swap args
   have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some found
   rw [args] at typed
   have lt := fun lp => exchange_place_type reads laws hf map walk (typed l List.mem_cons_self) left lp first
@@ -513,6 +516,7 @@ theorem exchange_result_type {R : Reader} {src : SourceProgram} {m : Machine Sou
     {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt} {fn : SourceFn}
     {acts : List (Act (R.setting src))} {st : State (R.setting src)} {a : ArrivalAt (R.setting src)}
     {held : SValuation → Prop} (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
+    (typing : ExchangeTyping (R.source src) (R.params src) (R.stateParams src))
     (found : (R.source src).fn? f.point.fn = some fn) (edge : OnEdge R src m prior s f acts st a held)
     {tree : Tree} {rd : ActReads (R.setting src)} {fuel : Nat} {q : SPos} {written : Tree → Tree}
     (listed : (tree, rd, fuel, q, written) ∈
@@ -523,7 +527,7 @@ theorem exchange_result_type {R : Reader} {src : SourceProgram} {m : Machine Sou
     {ty : (R.setting src).Ty} (lit : rd.litTy .unit = some ty) :
     rd.exprTy e = some ty ∧ (R.setting src).typed .unit ty = true := by
   obtain ⟨_, _, _, _, map, walk, _, back, _⟩ :=
-    exchange_source accepts reads laws found edge listed mem kids swap args
+    exchange_source accepts reads laws typing found edge listed mem kids swap args
   have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some found
   rw [back] at mem
   have typed := expr_typed reads laws hf map walk mem

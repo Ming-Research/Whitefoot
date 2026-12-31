@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Expressions.ExchangeEquations
 import Fixtures.ExchangeDescriptor
 
 namespace Kernel.Review2416Descriptors
@@ -44,7 +45,7 @@ private def passed (a b : String) : Option (List String × Bool × Bool × Bool)
   let sp := stateParams ctx o prm I
   let _ : DecidableEq I.chapterSetting.Ty := inferInstanceAs (DecidableEq MT)
   return (typingRefusals p, (exchangedTy sp f pos l).isSome, (exchangedTy sp f pos r).isSome,
-    fixesB (passedEquations prm sp ctx.source f))
+    fixesB (passedEquations prm sp ctx.source f ++ exchangeEquations prm sp ctx.source f))
 
 #guard ["x","&x^"].all fun x => ["y","&y^"].all fun y => passed x y == some ([],true,true,true)
 end Kernel.Review2416Descriptors
