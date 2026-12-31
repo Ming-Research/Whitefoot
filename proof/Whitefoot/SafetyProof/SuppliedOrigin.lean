@@ -111,7 +111,7 @@ theorem first (run : RunTo c env ms p) (laid : Laid prog c r) (paths : PathsReso
   obtain ⟨_, _, look, owes, mode, _, frames⟩ := edge.running
   obtain ⟨store, evs, ctl, _, _, ran, _⟩ := ReplaySteps.rowNext edge.step look owes mode frames
   have row : RowAt c env (ms j) s st g ctl := ⟨edge.running, store, evs, ran⟩
-  obtain ⟨noTail, noSite⟩ := call_control laid row node reach call stays
+  obtain ⟨noTail, noSite⟩ := CallProof.call_control laid row node reach call stays
   refine ⟨j, s, st, g, ctl, lt, edge, row, noTail, noSite, ?_⟩
   rcases Nat.lt_or_eq_of_le (show j + 1 ≤ p from lt) with later | last
   · exact first_run run later edge row noTail noSite
