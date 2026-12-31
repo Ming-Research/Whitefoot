@@ -19,9 +19,7 @@ fn main() -> status: std::process::ExitStatus pure {
   }
   for (
     i in 0_u64..16_u64,
-    invariant low: 16_u64 <= w.len,
-    invariant high: w.len <= 16_u64 + i,
-    invariant cap: w.cap == 1024_u64
+    invariant low: 16_u64 <= w.len
   ) {
     if i == 0_u64 {
       if w.len < w.cap {
