@@ -1240,6 +1240,9 @@ public import Whitefoot.CallProof.Positions
 public import Whitefoot.CallProof.Observations
 public import Whitefoot.CallProof.KeyAnswers
 public import Whitefoot.CallProof.Beginnings
+public import Whitefoot.CallProof.Incoming
+public import Whitefoot.CallProof.IncomingPaths
+public import Whitefoot.CallProof.LinkedEntry
 public import Whitefoot.CallProof.RowApart
 public import Whitefoot.CallProof.Named
 public import Whitefoot.CallProof.Climb
