@@ -584,10 +584,22 @@ theorem ownReads_ok {tr : List Der.Read → Tr σ Schema} {k : Nat} {s : Schema}
         omega
     · exact ⟨locals, hb, h⟩
 
+/-- What `partConcls` states of the parts it reads holds. -/
+theorem partConcls_hold (laws : StateLaws σ) {C : Ctx} {g : RelFrame σ.toRelSetting} {J : Interp}
+    (R : Reading E { C with needs := true } g J) {parts : List Term} {more : List (Lit × List Lit)}
+    (h : partConcls E C false parts = .ok more) : ∀ cl ∈ more, cl.1.holds J := by
+  obtain ⟨rs, hrs, rfl⟩ := map_ok (show (skipAll (termTr E { C with needs := true }) parts).map (fun rs =>
+    ((rs.flatMap (·.facts)).filter saysPresent).map (·, [])) = .ok more from h)
+  intro cl hcl
+  obtain ⟨l, hl, rfl⟩ := List.mem_map.1 hcl
+  obtain ⟨r, hr, hl⟩ := List.mem_flatMap.1 (List.mem_filter.1 hl).1
+  obtain ⟨t, _, ht⟩ := skipAll_mem hrs r hr
+  exact (termTr_den laws R t r ht).2 l hl
+
 /-- A range fact's schema holds where the fact does. -/
 theorem Base.schema_holds (B : Base E v entry now hist) {I : Interp} (hI : Below E (frameOf σ E.st (evalAll σ v E.st) entry now hist) v (evalAll σ v E.st) I) {fact : Fact}
     (hf : v.holds fact.cond = true → fact.Selected (frameOf σ E.st (evalAll σ v E.st) entry now hist) → Holds σ.toRelSetting (frameOf σ E.st (evalAll σ v E.st) entry now hist) fact.stated) {s : Schema}
-    (h : schemaTr E fact = .ok s) (hnd : (s.vars.map (·.atom) ++ s.reads.map (·.atom)).Nodup) : s.holds I := by
+    {defs : List (Nat × Der.VerDef)} (h : schemaTr E fact defs = .ok s) (hnd : (s.vars.map (·.atom) ++ s.reads.map (·.atom)).Nodup) : s.holds I := by
   unfold schemaTr at h
   split at h
   · next c hs =>
@@ -606,10 +618,11 @@ theorem Base.schema_holds (B : Base E v entry now hist) {I : Interp} (hI : Below
         obtain ⟨made, hmade, hcl⟩ := bind_ok hcl
         cases (show (Except.ok [] : Tr σ (List (List Lit))) = .ok made from hmade)
         obtain ⟨concls, hconcl, hcl⟩ := bind_ok hcl
+        obtain ⟨more, hmore, hcl⟩ := bind_ok hcl
         cases pure_ok hcl
         have hvars := binders_atoms hb
         intro hgiven xs _ hrange hguards cl hcl hcs
-        have hJ := below_tuple (s := { vars, guards := route.toList ++ (gs.map (·.lit) ++ []), concls, reads := ls, cond })
+        have hJ := below_tuple (s := { vars, guards := route.toList ++ (gs.map (·.lit) ++ []), concls := concls ++ more, reads := ls, cond })
           (xs := xs) hI hvars hbase
         have hv : v.holds fact.cond = true := (B.cond_iff hI hcond).1 hgiven
         have ht := hf hv (B.selected hJ hv hroute fun p hp =>
@@ -638,6 +651,9 @@ theorem Base.schema_holds (B : Base E v entry now hist) {I : Interp} (hI : Below
         have R := reading_of B (U'.asks true)
         have hgs' : c.guards.mapM (relTr E { C' with needs := true }) = .ok gs := hgs
         have hds' : gs.mapM needOf = .ok ds := hds
+        rcases List.mem_append.1 (show cl ∈ concls ++ more from hcl) with hcl | hcl
+        case inr =>
+          exact partConcls_hold B.laws R.toReading hmore cl hcl
         obtain ⟨r, hr, hc1⟩ := skipAll_mem (show skipAll (conclTr E C' false ds.flatten) c.concl = .ok concls
           from hconcl) cl hcl
         unfold conclTr at hc1
@@ -802,7 +818,10 @@ theorem heldLits_hold (laws : StateLaws σ) {C : Ctx} {g : RelFrame σ.toRelSett
     (hr : evalRel σ.toRelSetting g r = some true) : ∀ l ∈ ls, l.holds J := by
   unfold heldLits at h
   split at h
-  · next a b =>
+  · next op a b =>
+    split at h
+    case isFalse => cases h
+    rename_i hop
     obtain ⟨x, hx, h⟩ := bind_ok h
     obtain ⟨la, hla, h⟩ := bind_ok h
     obtain ⟨lb, hlb, h⟩ := bind_ok h
@@ -813,7 +832,7 @@ theorem heldLits_hold (laws : StateLaws σ) {C : Ctx} {g : RelFrame σ.toRelSett
       | some u =>
         cases hb : evalVal σ.toRelSetting g b with
         | none => simp [evalRel, ha, hb] at hr
-        | some w => cases u <;> cases w <;> simp_all [evalRel]
+        | some w => cases op <;> cases u <;> cases w <;> simp_all [evalRel, ordered]
     obtain ⟨⟨m, hm⟩, n, hn⟩ := ints
     intro l hl
     rcases List.mem_cons.1 hl with rfl | hl
@@ -1054,7 +1073,14 @@ theorem Base.clause_holds (B : Base E v entry now hist) {I : Interp} (hI : Below
   obtain ⟨gs, hgs, hcl⟩ := bind_ok hcl
   obtain ⟨ds, _, hcl⟩ := bind_ok hcl
   obtain ⟨made, hmade, hcl⟩ := bind_ok hcl
+  obtain ⟨hs0, hhs, hmade⟩ := bind_ok (show (skipAll (heldLits E { C' with needs := false }) c.guards >>= fun hs =>
+    skipAll (fun g => (relTr E { C' with needs := true } g).map (·.facts)) c.guards >>= fun ps =>
+      pure (hs ++ ps)) = .ok made from hmade)
+  obtain ⟨ps0, hps, hmade⟩ := bind_ok hmade
+  cases pure_ok hmade
   obtain ⟨concls, hconcl, hcl⟩ := bind_ok hcl
+  obtain ⟨more, hmore, hcl⟩ := bind_ok hcl
+  cases (show (Except.ok [] : Tr σ (List (Lit × List Lit))) = .ok more from hmore)
   cases pure_ok hcl
   have hvars := binders_atoms hb
   refine B.goal_binders (I := I) hnd c.binders 0 _ C' vars [] [] (frameOf σ E.st (evalAll σ v E.st) entry now hist) hb rfl rfl rfl rfl
@@ -1085,9 +1111,12 @@ theorem Base.clause_holds (B : Base E v entry now hist) {I : Interp} (hI : Below
           obtain ⟨g0, hg0, hy'⟩ := tr_mapM_mem hgs' hy
           exact ((relTr_den B.laws R0 g0 y hy').truth (.inl rfl) true (hg g0 hg0)).1.2 rfl
         · obtain ⟨k, hk, hl'⟩ := List.mem_flatten.1 hl'
-          obtain ⟨g0, hg0, hk'⟩ := skipAll_mem (show skipAll (heldLits E { C' with needs := false }) c.guards = .ok made
-            from hmade) k hk
-          exact heldLits_hold B.laws R0 rfl hk' (hg g0 hg0) l hl') _ hcl D.facts
+          rcases List.mem_append.1 hk with hk | hk
+          · obtain ⟨g0, hg0, hk'⟩ := skipAll_mem hhs k hk
+            exact heldLits_hold B.laws R0 rfl hk' (hg g0 hg0) l hl'
+          · obtain ⟨g0, _, hk'⟩ := skipAll_mem hps k hk
+            obtain ⟨y, hy, rfl⟩ := map_ok hk'
+            exact (relTr_den B.laws R g0 y hy).facts l hl') _ (List.mem_append_left _ hcl) D.facts
       have h2 := holds_and.1 h1
       have hmet : ∀ l ∈ ds1, l.holds _ := fun l hl => h2 l (List.mem_append_left _ hl)
       obtain ⟨b, hb⟩ := D.need rfl ds1 hn hmet

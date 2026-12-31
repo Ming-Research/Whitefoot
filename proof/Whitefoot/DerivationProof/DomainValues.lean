@@ -114,6 +114,8 @@ theorem domainValues_hold {p : Problem} {I J : Interp} (hW : p.WellFormed) (hM :
     ∀ l ∈ p.domainValues reads ls, l.holds J := by
   intro l hl
   unfold Problem.domainValues at hl
+  split at hl
+  · cases hl
   obtain ⟨d, _, hd⟩ := List.mem_filterMap.1 hl
   obtain ⟨f, hf, hd⟩ := Option.bind_eq_some_iff.1 hd
   obtain ⟨zs, hz, hb⟩ := Option.bind_eq_some_iff.1 hd
@@ -127,6 +129,10 @@ theorem domainValues_sub (p : Problem) (reads : List Read) {ls ls' : List Lit} (
     ∀ l ∈ p.domainValues reads ls, l ∈ p.domainValues reads ls' := by
   intro l hl
   unfold Problem.domainValues at hl ⊢
+  split at hl
+  · cases hl
+  rename_i hne
+  rw [ite_eq_right hne]
   obtain ⟨d, hd, hv⟩ := List.mem_filterMap.1 hl
   refine List.mem_filterMap.2 ⟨d, ?_, hv⟩
   obtain ⟨m, hm, hmd⟩ := List.mem_filterMap.1 ((FM.mem_dedup _ _).1 hd)

@@ -968,13 +968,47 @@ theorem Base.copied_holds (B : Base E v entry now hist) {J : Interp} (hJ : Below
 
 /-! ## Types and measures -/
 
+/-- The part a name known to hold a value of its type is a copy of is
+present. -/
+theorem Base.typed_copies (B : Base E v entry now hist) {J : Interp}
+    (hJ : Below E (frameOf σ E.st (evalAll σ v E.st) entry now hist) v (evalAll σ v E.st) J) {ls : List Lit}
+    (h : typedCopies E = .ok ls) : ∀ l ∈ ls, l.holds J := by
+  unfold typedCopies at h
+  split at h
+  · obtain ⟨lss, hlss, h⟩ := bind_ok h
+    cases pure_ok h
+    intro l hl
+    obtain ⟨l1, hl1, hl⟩ := List.mem_flatten.1 hl
+    obtain ⟨x, hx, h1⟩ := tr_mapM_mem hlss hl1
+    obtain ⟨hx, hval⟩ := List.mem_filter.1 hx
+    split at h1
+    · next o ho =>
+      split at h1
+      · cases h1
+        cases hl
+      · obtain ⟨a, ha, rfl⟩ := map_ok h1
+        obtain ⟨n, hn, rfl, hk⟩ := isVal_mem hval
+        obtain ⟨w, hw, ht⟩ := B.typed n.name hx n (node?_of_mem B.names hn) hk
+        have R := (B.reading hJ (c := []) rfl false).toReading
+        rw [List.mem_singleton.1 hl, holds_isOne,
+          R.present ha (B.named_sub hJ hn (Growing.contentValue_some hw) ho), inTypeRange_of_typed B.laws ht]
+        rfl
+    · cases h1
+      cases hl
+  · cases pure_ok h
+    intro l hl
+    cases hl
+
 theorem Base.typed_facts (B : Base E v entry now hist) {J : Interp} (hJ : Below E (frameOf σ E.st (evalAll σ v E.st) entry now hist) v (evalAll σ v E.st) J) {ls : List Lit}
     (h : typedFacts E = .ok ls) : ∀ l ∈ ls, l.holds J := by
   unfold typedFacts at h
   obtain ⟨rs, hrs, h⟩ := bind_ok h
   obtain ⟨es, hes, h⟩ := bind_ok h
+  obtain ⟨cs, hcs, h⟩ := bind_ok h
   cases pure_ok h
   intro l hl
+  rcases List.mem_append.1 hl with hl | hl
+  case inr => exact B.typed_copies hJ hcs l hl
   rcases List.mem_append.1 hl with hl | hl
   rcases List.mem_append.1 hl with hl | hl
   · obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hl

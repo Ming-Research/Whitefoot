@@ -346,8 +346,12 @@ theorem Base.model (B : Base E v entry now hist) {J : Interp}
   schemas := by
     intro s hs
     have hnd := hw.2.1 s (List.mem_append_left _ hs)
+    rcases List.mem_append.1 (show s ∈ (((facts.filterMap fun f => (schemaTr E f E.defs).toOption) ++
+        held.filterMap fun s => (heldTr E s).toOption).map (originSchema E.defs)) ++ leftSchemas E.defs _ from hs)
+      with hs | hs
+    case inr => exact leftSchemas_hold hJ (fun _ hJ => B.defs_pass hJ) hs hnd
     obtain ⟨s, hm, rfl⟩ := List.mem_map.1
-      (show s ∈ ((facts.filterMap fun f => (schemaTr E f).toOption) ++
+      (show s ∈ ((facts.filterMap fun f => (schemaTr E f E.defs).toOption) ++
         held.filterMap fun s => (heldTr E s).toOption).map (originSchema E.defs) from hs)
     rw [originSchema_atoms] at hnd
     refine (originSchema_holds hJ (fun _ hJ => B.defs_pass hJ) s).2 ?_
@@ -380,7 +384,7 @@ theorem Base.model (B : Base E v entry now hist) {J : Interp}
     obtain ⟨⟨k, i⟩, _, h1⟩ := List.mem_filterMap.1
       (show jn ∈ E.keys.zipIdx.filterMap (fun (k, i) =>
         ((joinTr E (namedUnder (E.facts (E.ranges (E.typeLits facts asked more)) facts more)
-          (((facts.filterMap fun f => (schemaTr E f).toOption) ++
+          (((facts.filterMap fun f => (schemaTr E f E.defs).toOption) ++
             held.filterMap fun s => (heldTr E s).toOption).map (originSchema E.defs)))
           (E.facts (E.ranges (E.typeLits facts asked more)) facts more) i k).toOption).join) from hj)
     exact joinTr_id (ok_of_join h1)
@@ -395,7 +399,7 @@ theorem Base.model (B : Base E v entry now hist) {J : Interp}
     obtain ⟨⟨k, i⟩, hm, h1⟩ := List.mem_filterMap.1
       (show jn ∈ E.keys.zipIdx.filterMap (fun (k, i) =>
         ((joinTr E (namedUnder (E.facts (E.ranges (E.typeLits facts asked more)) facts more)
-          (((facts.filterMap fun f => (schemaTr E f).toOption) ++
+          (((facts.filterMap fun f => (schemaTr E f E.defs).toOption) ++
             held.filterMap fun s => (heldTr E s).toOption).map (originSchema E.defs)))
           (E.facts (E.ranges (E.typeLits facts asked more)) facts more) i k).toOption).join) from hj)
     exact B.join_holds hJ (B.problem_facts hJ hfacts hmore) (List.mk_mem_zipIdx_iff_getElem?.1 hm) (ok_of_join h1)

@@ -666,8 +666,10 @@ theorem RunStart.index {pr : String} {x : Tok} {front mid tail : List Tree} {a s
       have atom := eq_of_beq (Bool.and_eq_true_iff.1 ok.1).2
       have none_ : hasNode rest "range_tail" = false := by simpa using ok.2
       rw [kids] at final
-      unfold hasNode at none_ final
-      simp [Tree.prod, atom, none_] at final
+      have parts : ((Tree.leaf o).prod == "range_tail" || (a.prod == "range_tail" ||
+          hasNode rest "range_tail")) = true := final
+      rw [atom, none_] at parts
+      simp [Tree.prod] at parts
     · cases wrong
 
 theorem RunStart.of_place {rd : ActReads σ} {name : String} {fuel : Nat} {p : Tree}

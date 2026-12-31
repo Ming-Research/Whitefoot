@@ -104,6 +104,7 @@ def domainAtoms (ls : List Lit) : List (Nat × List Affine) :=
 state's facts fix its operands. `reads` are those that make two of them one
 value where their subscripts agree. -/
 def Problem.domainValues (p : Problem) (reads : List Read) (ls : List Lit) : List Lit :=
+  if p.domains.isEmpty then [] else
   let state := p.stateLits
   (domainAtoms ls).filterMap fun d =>
     p.domains[d.1]?.bind fun f =>

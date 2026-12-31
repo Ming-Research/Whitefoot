@@ -180,6 +180,7 @@ import Fixtures.ObligationProblems
 import Fixtures.DerivedObligations
 import Fixtures.DerivedObligationsTesting
 import Fixtures.Probe2093
+import Fixtures.Probe2093Kernel
 import Fixtures.KeptFactsTesting
 import Fixtures.KeptFactsCornersTesting
 import Fixtures.RangeFactsTesting
