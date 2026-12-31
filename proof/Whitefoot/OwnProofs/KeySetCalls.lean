@@ -110,10 +110,10 @@ theorem argument_keyed
     (fresh : RowEdit.fresh d.context (d.R.val d.m d.f) s s rt d.f.act [] a = some x)
     {z : Place} (key : z ∈ formedSelectors d.R.tc d.b (d.R.val d.m d.f) s d.f.act a) :
     z.root.isFrozen = true ∨ EntryKey d.m.store d.b d.f.act z ∨
-      ∃ k ∈ supportsOf (d.captures pre).input a, RowKeySets.Selects d.toRowContext G s z k := by
+      ∃ k ∈ supportsOf (d.captures pre).input a, RowKeySets.Selects d.toRowContext.toInput G s z k := by
   have mem : e ∈ d.node.evs := by rw [events]; simp
   have hp : pre <+: d.node.evs := ⟨_, events.symm⟩
-  obtain ⟨ready, parts⟩ := FirstEvent.ref_ready (RowBinding.event_clean (d := d.toRowContext) events) passed
+  obtain ⟨ready, parts⟩ := FirstEvent.ref_ready (RowBinding.event_clean (d := d.toRowContext.toInput) events) passed
   have place : a ∈ e.places := by
     cases e with
     | call | update =>
@@ -129,7 +129,7 @@ theorem argument_keyed
     · cases look
     · obtain ⟨g, found, valid⟩ := ready.1 r hh
       have name : g.name = r := by simpa using List.find?_some found
-      rcases (boundaries_keyed d.toRowContext shared noBegin pre s prior cut g (List.mem_of_find?_eq_some found) valid
+      rcases (boundaries_keyed d.toRowContext.toInput shared noBegin pre s prior cut g (List.mem_of_find?_eq_some found) valid
         held (by rw [name]; exact stored)).cases hk with frozen | entry | ⟨k, hk, selects⟩
       · exact Or.inl frozen
       · exact Or.inr (Or.inl entry)
@@ -150,7 +150,7 @@ theorem argument_keyed
     refine Or.inr (Or.inr ⟨k, List.mem_append_right _
       (List.mem_filterMap.mpr ⟨l, List.mem_append_left _ hl, hk⟩), fun n root => ?_,
       d.R.val d.m d.f, KeyVals.refl _, KeySets.reads_iff.mpr reads⟩)
-    exact resolved_state (d := d.toRowContext) hp (RowOperands.place_not_state d.toRowRun mem place) hl n
+    exact resolved_state (d := d.toRowContext.toInput) hp (RowOperands.place_not_state d.toRowRun mem place) hl n
       ((Loc.handle_root hk).symm.trans root)
 
 /-- A place a `writes` entry of the callee's row selects at a call covers no
