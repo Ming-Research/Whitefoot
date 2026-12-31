@@ -39,7 +39,7 @@ theorem argument_act_cases {act : Act σ} (h : argumentAct act = true) :
       | consumed => exact .inl ⟨root, ver, rfl⟩
       | value x => simp [argumentAct] at h
       | effect => simp [argumentAct] at h
-  | lit | read | readThrough | measureAt | measureThrough | lengthOf | form | formRange | refPart | slice | entries =>
+  | own | lit | read | readThrough | measureAt | measureThrough | lengthOf | form | formRange | refPart | slice | entries =>
     exact .inr ⟨rfl, fun st v a b => ⟨rfl, fun t => And.left t⟩⟩
   | _ => simp [argumentAct] at h
 
