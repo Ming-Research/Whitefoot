@@ -75,16 +75,18 @@ def LoopEntryPassed (R : Reader) (src : SourceProgram) (s : StrandId) (id : ActI
 
 /-- At each edge into a loop header, the places the header lists of a parameter's
 referent are under typed cuts of the row, for the parameters that last until
-there. Nothing is asked of any other. -/
+there. Nothing is asked of any other. A back edge has the arrival that entered
+the loop, among those the run passed. -/
 def HeadersUnderCuts (R : Reader) (src : SourceProgram) (s : StrandId) (id : ActId) (fn : String)
     (row : List RowEntry) (known : List (String × FormalReads)) (used : String → Prop)
     (history : List (Machine SourcePt)) : Prop :=
-  ∀ ms p a prior, ms <:+ history → R.Traced src s id ms p a prior → p.fn = fn →
+  ∀ L ms p a prior, ms <:+ history → TracedOver R src s id L ms p a prior → p.fn = fn →
     ∀ st, R.stateAt src p = some st → ∀ acts mid out, ActsTaken (R.setting src) st acts a mid prior out →
     ∀ q e eacts h est, SymCode.into (R.symbolic src) q = .header e eacts h →
     R.stateAt src e = some est → ((e, eacts) = (p, acts) ∨ (p, acts) ∈ SymCode.nextInputs (R.symbolic src) q) →
     ∀ alive, Lasting known used alive mid → ValuesUnder row alive (st.applyAll acts) mid out →
     ∀ u, out u → CoversUnder (R.setting src) (st.applyAll acts) mid u →
+      ((p, acts) ∈ SymCode.nextInputs (R.symbolic src) q → EnteredWith row alive known used L e est eacts mid u) →
       HeaderCuts row alive (est.applyAll eacts) (st.applyAll acts) h
         (nextStates (R.symbolic src) (R.derives src) q) mid u
 
@@ -152,7 +154,7 @@ theorem trace_cases (h : DescribePremises w permits src env start received) (cov
   header := by
     intro L ms p a inputs within over name st state acts mid out taken q e eacts hd est into enter edge
     exact ⟨cuts.entered L ms p a inputs within over name st state acts mid out taken q e eacts hd est into enter,
-      cuts.header ms p a inputs within over.traced name st state acts mid out taken q e eacts hd est into enter edge⟩
+      cuts.header L ms p a inputs within over name st state acts mid out taken q e eacts hd est into enter edge⟩
   returned := by
     intro ms p a inputs within trace name q a1 args a2 ended pre post info st into state taken params result ret
       entry posts invs b after rest some_

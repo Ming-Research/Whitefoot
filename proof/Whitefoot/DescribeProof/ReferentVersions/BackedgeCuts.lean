@@ -13,14 +13,15 @@ open StateProof StateProof.Growing StateProof.Iterations StateProof.HeaderPlaces
 
 variable {N R : PlaceSet} {o y m x : Owned} {cut : Path}
 
-/-- At an unlisted path even a change in capacity preserves presence.
+/-- At an unlisted path both versions are absent or both are present, also
+where a capacity changed.
 The physical input only has to agree with the incoming version at the
 cut itself. No test for a map step is needed for an absent payload. -/
 theorem unlisted_cut (closed : ∀ r s, N r → N (r ++ s))
     (incoming : DiffersAt N R o y) (overlay : DiffersAt N R o m)
     (off : ¬ N (tagsTo (some o) cut)) (agree : y.at? cut = x.at? cut)
     (plain : ∀ b a, o.at? cut = some b → x.at? cut = some a → o.unmapped cut = true ∧ x.unmapped cut = true) :
-    (m.at? cut = none ∧ x.at? cut = none) ∨ (StateProof.Reaches m cut ∧ StateProof.Reaches x cut) := by
+    m.at? cut = x.at? cut ∨ (StateProof.Reaches m cut ∧ StateProof.Reaches x cut) := by
   have away : ¬ placesBelow N (tagsTo (some o) cut) [] := by simpa [placesBelow] using off
   have left := overlay.at_ closed cut
   have right := incoming.at_ closed cut
@@ -28,7 +29,7 @@ theorem unlisted_cut (closed : ∀ r s, N r → N (r ++ s))
   rw [agree] at right
   rcases right.resolve_left away with ⟨old, absent⟩ | ⟨_, a, old, found, _⟩
   · rcases left.resolve_left away with ⟨_, missing⟩ | ⟨_, _, full, _⟩
-    · exact .inl ⟨missing, absent⟩
+    · exact .inl (missing.trans absent.symm)
     rw [old] at full
     cases full
   rcases left.resolve_left away with ⟨missing, _⟩ | ⟨_, b, _, present, _⟩
@@ -61,7 +62,7 @@ theorem AtFormals.unlisted_backedge (incoming : AtFormals input v (ValueAt σ ro
     (off : ¬ namedAt σ (h.placesOf r) d.mode.isSome ty (tagsTo (some o) cut))
     (plain : ∀ b u, o.at? cut = some b → x.at? cut = some u → o.unmapped cut = true ∧ x.unmapped cut = true) :
     let m := headerOverlay σ d.mode.isSome o x ty (h.placesOf r)
-    (m.at? cut = none ∧ x.at? cut = none) ∨ (StateProof.Reaches m cut ∧ StateProof.Reaches x cut) := by
+    m.at? cut = x.at? cut ∨ (StateProof.Reaches m cut ∧ StateProof.Reaches x cut) := by
   have known := (headerParts_of laws formed).known input next
   have formal' := (JoinCovered.formal_same wf wi known r).trans formal
   obtain ⟨last, t, saved, root, _, captured, value⟩ := incoming r d formal'

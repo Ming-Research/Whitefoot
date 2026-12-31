@@ -132,6 +132,7 @@ structure MeasureSteps (x : MeasureHistory R src) (row : List RowEntry) (alive :
       (p, acts) ∈ SymCode.nextInputs (R.symbolic src) q → R.stateAt src e = some est →
       R.OnTheWay src m prior x.strand f p a before q mid (FromHeader (est.applyAll eacts) (s.applyAll acts) h mid out) →
       ∀ u, out u → CoversUnder (R.setting src) (s.applyAll acts) mid u →
+        (∃ first initial, HeaderStart row alive (est.applyAll eacts) u first initial) →
         HeaderCuts row alive (est.applyAll eacts) (s.applyAll acts) h (MeasuredPoint.loopStates R src q) mid u ∧
         let t := headerValues (R.setting src) (R.derives src) (est.applyAll eacts) h
         ClauseSelections t (HeaderInvariants.clauseNames h) (h.stated.flatMap Stated.readUses)
@@ -271,7 +272,7 @@ theorem MeasureSteps.at_turn (steps : MeasureSteps x row alive) (rules : Measure
             entering found taken way prev last (traced_run (since_visit since)) unchanged y admitted covers
             (keeps y admitted covers)) keep batch sources
         obtain ⟨cuts, tracked⟩ := steps.nextCuts k le f ready arrives same _ _ _ _ found _ _ _ taken _ _ _ info _ into next entering way w
-            acted.input acted.covered
+            acted.input acted.covered ⟨_, _, start⟩
         obtain ⟨z, raw, saved, point, kept, after⟩ := MeasuredPoint.headerEdge (x := x.cut k le) rules sound
           rules.accepts.headers into entering here acted hist available start values cuts tracked
         refine ⟨_, z, point, after, fun e' acts' h' est' into' enter => ?_,

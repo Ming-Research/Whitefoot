@@ -37,12 +37,12 @@ private def checked (m x : Owned) (cut : Path) : Bool :=
     (m.unmapped cut && (m.at? cut).isSome && x.unmapped cut && (x.at? cut).isSome)
 
 theorem checked_sound {m x : Owned} {cut : Path} (ok : checked m x cut = true) :
-    (m.at? cut = none ∧ x.at? cut = none) ∨
+    m.at? cut = x.at? cut ∨
     (StateProof.Reaches m cut ∧ StateProof.Reaches x cut) := by
   simp only [checked, Bool.or_eq_true, Bool.and_eq_true, Option.isNone_iff_eq_none,
     Option.isSome_iff_exists] at ok
-  rcases ok with empty | ⟨⟨⟨left, y, hy⟩, right⟩, z, hz⟩
-  · exact .inl empty
+  rcases ok with ⟨left, right⟩ | ⟨⟨⟨left, y, hy⟩, right⟩, z, hz⟩
+  · exact .inl (left.trans right.symm)
   exact .inr ⟨Kernel.ReferentVersions.reaches_cut left hy, Kernel.ReferentVersions.reaches_cut right hz⟩
 
 private def inspectLoop (n : Nat) : Except String Owned := do
@@ -115,8 +115,9 @@ private def inspectLoop (n : Nat) : Except String Owned := do
 private def compareLoops : Except String Unit := do
   let inactive ← inspectLoop 0
   let active ← inspectLoop 6
-  if checked active inactive [0, 1] || checked inactive active [0, 1] then
-    throw "one-sided absence admitted"
+  if checked active inactive [0, 1] || checked inactive active [0, 1] ||
+      active.at? [0, 1] == inactive.at? [0, 1] then
+    throw "a part in one version alone admitted"
 
 #eval show IO Unit from do
   if let .error why := compareLoops then throw (IO.userError why)

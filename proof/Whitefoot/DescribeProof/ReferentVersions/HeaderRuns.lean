@@ -29,8 +29,8 @@ theorem headers_of_bare :
     EveryRun fun R src s id fn row known used history =>
       BareHeaders R src fn row → HeadersUnderCuts R src s id fn row known used history := by
   intro _ formed _ _ _ _ R w permits src env start received H _ m prior _ s id g _ body _ rows
-    ms p a inputs _ _ name st state acts mid out _ q e eacts h est into enter edge
-    alive _ values v given cover
+    _ ms p a inputs _ _ name st state acts mid out _ q e eacts h est into enter edge
+    alive _ values v given cover _
   have listed := RootsLive.into_listed H.reads into (by intro eq; cases eq)
   have here := (formed R src H.accepts H.reads).2 q (RootsLive.listed_order H.accepts H.reads listed)
   simp only [SymCode.formedAt, Bool.and_eq_true] at here

@@ -47,7 +47,7 @@ structure OverlayParts (row : List RowEntry) (d : FormalReads) (ty : σ.Ty)
     ∀ cut z, CutPath e c cut z → cut ≠ [] →
       let m := headerOverlay σ d.mode.isSome o x ty cs
       let named := namedAt σ cs d.mode.isSome ty (tagsTo (some o) cut)
-      (named → (m.at? cut = none ∧ x.at? cut = none) ∨ (StateProof.Reaches m cut ∧ StateProof.Reaches x cut)) ∧
+      (named → m.at? cut = x.at? cut ∨ (StateProof.Reaches m cut ∧ StateProof.Reaches x cut)) ∧
       (¬ named → ∀ b u, o.at? cut = some b → x.at? cut = some u →
         o.unmapped cut = true ∧ x.unmapped cut = true)
 

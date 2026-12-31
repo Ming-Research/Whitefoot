@@ -27,7 +27,10 @@ variable {σ : StateSetting} {row : List RowEntry} {alive : String → Prop} {a 
 /-- The physical facts still needed for one selected input. What the store
 holds at a place a header lists is asked only of the parameters followed: where
 one ended there can be nothing, or a value of another type. A list of parts of a
-referent comes of the parameter's own writes, which its row names. -/
+referent comes of the parameter's own writes, which its row names. On a back
+edge the rebuilt version and the store agree at each declared cut, or the cut
+is reached in both. A cut may have no part, or lead by another variant's
+positions, so nothing is asked of its presence. -/
 structure HeaderCuts (row : List RowEntry) (alive : String → Prop) (entering input : State σ) (h : HeaderInfo)
     (nexts : List (State σ)) (a : ArrivalAt σ) (v : SValuation) : Prop where
   stored : ∀ r d, entering.formal? r = some d → r ∈ h.overlayRoots → ∀ ty c,
@@ -47,7 +50,7 @@ structure HeaderCuts (row : List RowEntry) (alive : String → Prop) (entering i
         ∃ q, TypedCut σ row d ty c o a.store q ∧ q <+: p) ∧
       (input ∈ nexts → ∀ e ∈ row, e.cat = .writes → e.path.param = d.parameter →
         ∀ cut z, CutPath e c cut z →
-          (m.at? cut = none ∧ x.at? cut = none) ∨ (StateProof.Reaches m cut ∧ StateProof.Reaches x cut))
+          m.at? cut = x.at? cut ∨ (StateProof.Reaches m cut ∧ StateProof.Reaches x cut))
 
 theorem AtFormals.headerEdges (derives : State σ → Obligation → Bool)
     (laws : StateLaws σ) (wf : entering.WellFormed = true)
@@ -125,13 +128,13 @@ theorem AtFormals.headerEdges (derives : State σ → Obligation → Bool)
   have right := agrees_entry a.store e c cut z path
   rw [actual] at right
   change x.at? cut = ownedAt a.store z at right
-  have reach : (m.at? cut = none ∧ x.at? cut = none) ∨
+  have reach : m.at? cut = x.at? cut ∨
       (StateProof.Reaches m cut ∧ StateProof.Reaches x cut) := by
     rcases evidence with run | ⟨_, reach⟩
     · exact .inr ((entry.projected laws wf formal first oldCap oldVal run.1 run.2).reaches actual mix path)
     exact reach next e mem cat param cut z path
-  rcases reach with ⟨absent, empty⟩ | reach
-  · exact absent.trans (empty.symm.trans right)
+  rcases reach with same | reach
+  · exact same.trans right
   exact (now.agrees e mem cat param).header_cut path right (named_closed _ _ _) change laid takes room mix
     reach.1 reach.2
 
