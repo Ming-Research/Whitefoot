@@ -567,7 +567,7 @@ example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : star
     (same : R.code src = r.code)
     (permission : (R.views src c.g.point).permits (R.judges src) = true →
       (r.views c.g.point).permits r.judges = true) :
-    ∃ s fn member, ReadProgram.Indexed r.code c.g.point s k.index fn member ∧
+    ∃ s fn member, MemberEntry.Indexed r.code c.g.point s k.index fn member ∧
       (context r.code s fn member).proved = true := by
   obtain ⟨s,fn,member,idx,ok⟩ := c.birthContext read complete same permission
   exact ⟨s,fn,member,idx,ok⟩
