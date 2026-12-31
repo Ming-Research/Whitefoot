@@ -161,7 +161,8 @@ variable {src : Source} {prm : RowParams} {f : SourceFn} {m : SoloMember}
 
 /-- No act of a member that owes nothing is undefined at a cut of its own
 transfer. The state is the member's after the acts before the cut. The
-original program's recorded facts and the success of the row are not inputs. -/
+original program's recorded facts and the success of the row are not inputs.A row
+at the cut must be one of the operation table, whose failure is of a domain. -/
 theorem cutDefined (laws : StateLaws (siteStateSetting src))
     (table : ∀ name r args ty, act = .row name r args ty →
       ∃ o, OpFamily.ofSpelling? (rowKeyParts r).1 = some (.op o))
