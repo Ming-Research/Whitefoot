@@ -681,12 +681,19 @@ fn an_unlabeled_break_requires_an_enclosing_loop() {
 
 #[test]
 fn continue_cleanup_retains_target_and_reverse_scope_release_order() {
-    let source = include_bytes!("../../../../tests/conformance/cases/continue-pos-cleanup-test-undecided.wf");
+    let source = include_bytes!(
+        "../../../../tests/conformance/cases/continue-pos-cleanup-test-undecided.wf"
+    );
     with_semantics(source, |outcome| {
         let SemanticOutcome::Complete(checked) = outcome else {
             panic!("continue cleanup source must check: {outcome:?}");
         };
-        let main = checked.data.functions.iter().find(|function| function.name == "main").expect("the case's entry");
+        let main = checked
+            .data
+            .functions
+            .iter()
+            .find(|function| function.name == "main")
+            .expect("the case's entry");
         let body = main.body.as_deref().expect("WF body");
         let CheckedStatement::Let {
             binding: retained, ..

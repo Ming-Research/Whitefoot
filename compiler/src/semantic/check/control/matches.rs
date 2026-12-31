@@ -722,7 +722,10 @@ impl<'unit> Checker<'_, 'unit> {
             })
             && local.mode == CheckedMode::Own
             && matches!(self.types.is_copy_type(context, local.ty), Ok(false))
-            && matches!(self.types.linear_release_obligation(context, local.ty), Ok(None))
+            && matches!(
+                self.types.linear_release_obligation(context, local.ty),
+                Ok(None)
+            )
             && let Ok(ty) = self.types.checked_type_name(local.ty)
             // [DIAG-5] Only a writable type may enter the literal release edit.
             && !ty.contains(crate::diagnostic_repairs::DESCRIBED_OPEN)

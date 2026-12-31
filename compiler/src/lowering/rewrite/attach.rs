@@ -35,7 +35,10 @@ pub(crate) fn attach(function: &mut IrFunction) -> Result<(), RewriteFailure> {
             if matches!(&instruction, IrInstruction::Analysis(analysis) if analysis.is_proof()) {
                 continue;
             }
-            if let IrInstruction::Analysis(IrAnalysisInstruction::Hold { root, new_content, .. }) = &mut instruction {
+            if let IrInstruction::Analysis(IrAnalysisInstruction::Hold {
+                root, new_content, ..
+            }) = &mut instruction
+            {
                 held.insert(*root);
                 (*root, *new_content) = bound(instructions.next(), instructions.next())?;
                 origins.nth(1);
@@ -82,14 +85,18 @@ fn remove_contents(function: &mut IrFunction, held: &HashSet<IrRootId>) {
             block
                 .parameter_roles
                 .iter()
-                .map(|role| !matches!(role.of, IrParameterOf::Content(root) if held.contains(&root)))
+                .map(
+                    |role| !matches!(role.of, IrParameterOf::Content(root) if held.contains(&root)),
+                )
                 .collect::<Vec<_>>()
         })
         .collect::<Vec<_>>();
     for (block, own) in function.blocks.iter_mut().zip(&kept) {
         retain(&mut block.parameters, own);
         retain(&mut block.parameter_roles, own);
-        if let IrTerminator::Jump { target, arguments, .. } = &mut block.terminator
+        if let IrTerminator::Jump {
+            target, arguments, ..
+        } = &mut block.terminator
             && let Some(kept) = kept.get(target.index())
         {
             retain(arguments, kept);

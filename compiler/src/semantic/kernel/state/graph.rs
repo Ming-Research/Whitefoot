@@ -5,9 +5,12 @@
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use super::{Point, StateFailure};
 use super::facts::Selected;
-use crate::ir::{IrAnalysisInstruction, IrEnumType, IrFunction, IrInstruction, IrParameterOf, IrRootId, IrTerminator, IrValueId};
+use super::{Point, StateFailure};
+use crate::ir::{
+    IrAnalysisInstruction, IrEnumType, IrFunction, IrInstruction, IrParameterOf, IrRootId,
+    IrTerminator, IrValueId,
+};
 
 /// Where one value is defined, by block and position.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -71,7 +74,9 @@ pub(super) fn successors(terminator: &IrTerminator) -> Vec<usize> {
     match terminator {
         IrTerminator::Unreachable | IrTerminator::Return { .. } => Vec::new(),
         IrTerminator::Jump { target, .. } => vec![target.index()],
-        IrTerminator::Match { targets, .. } => targets.iter().map(|target| target.block.index()).collect(),
+        IrTerminator::Match { targets, .. } => {
+            targets.iter().map(|target| target.block.index()).collect()
+        }
         IrTerminator::IntegerMatch {
             targets, default, ..
         } => targets
@@ -87,9 +92,9 @@ impl Graph {
         let count = form.blocks.len();
         let mut defs = vec![None; form.values.len()];
         let mut define = |value: IrValueId, def: Def| -> Result<(), StateFailure> {
-            let slot = defs
-                .get_mut(value.index())
-                .ok_or_else(|| StateFailure(format!("value {} is outside the value table", value.0)))?;
+            let slot = defs.get_mut(value.index()).ok_or_else(|| {
+                StateFailure(format!("value {} is outside the value table", value.0))
+            })?;
             if slot.is_some() {
                 return Err(StateFailure(format!("value {} is defined twice", value.0)));
             }
@@ -117,7 +122,9 @@ impl Graph {
             let mut add = |target: usize, edge: Edge| -> Result<(), StateFailure> {
                 incoming
                     .get_mut(target)
-                    .ok_or_else(|| StateFailure(format!("block {block} jumps outside the function")))?
+                    .ok_or_else(|| {
+                        StateFailure(format!("block {block} jumps outside the function"))
+                    })?
                     .push(edge);
                 Ok(())
             };
@@ -252,12 +259,17 @@ impl Graph {
 
     /// A reachable block's position in the reverse postorder.
     pub(super) fn rank(&self, block: usize) -> Option<usize> {
-        self.rank.get(block).copied().filter(|rank| *rank != usize::MAX)
+        self.rank
+            .get(block)
+            .copied()
+            .filter(|rank| *rank != usize::MAX)
     }
 
     /// The block the edge at `slot` of `from`'s terminator enters.
     pub(super) fn edge_target(form: &IrFunction, from: usize, slot: usize) -> Option<usize> {
-        successors(&form.blocks.get(from)?.terminator).get(slot).copied()
+        successors(&form.blocks.get(from)?.terminator)
+            .get(slot)
+            .copied()
     }
 
     /// Whether `block` lies in the natural loop of some header.
@@ -269,7 +281,9 @@ impl Graph {
     /// no loop.
     pub(super) fn innermost_loop(&self, block: usize) -> &[usize] {
         let around = self.bodies.iter().filter(|body| body.contains(&block));
-        around.min_by_key(|body| body.len()).map_or(&[], Vec::as_slice)
+        around
+            .min_by_key(|body| body.len())
+            .map_or(&[], Vec::as_slice)
     }
 
     /// The edges into `block` that are not backedges, from reachable blocks,
@@ -337,9 +351,9 @@ impl Graph {
                     StateFailure(format!("block {block} has a parameter with no role"))
                 })?;
                 if let IrParameterOf::Content(root) = role.of {
-                    let entry = running
-                        .get_mut(root.index())
-                        .ok_or_else(|| StateFailure(format!("root {} is outside the table", root.0)))?;
+                    let entry = running.get_mut(root.index()).ok_or_else(|| {
+                        StateFailure(format!("root {} is outside the table", root.0))
+                    })?;
                     *entry = Some(*value);
                     self.content_roots.insert(*value, root);
                     if form.analysis.counted_binder(block, role) {
@@ -398,7 +412,8 @@ impl Graph {
             if before.is_none() && anew(root) {
                 *before = IrValueId::from_index(self.defs.len());
                 self.defs.push(None);
-                self.content_roots.extend(before.map(|content| (content, root)));
+                self.content_roots
+                    .extend(before.map(|content| (content, root)));
             }
             let before = *before.get_or_insert(after);
             if before != after {
@@ -409,12 +424,18 @@ impl Graph {
             return;
         }
         for block in blocks.iter().copied().filter(|block| *block != own) {
-            let entry = self.resumed_entry.entry(block).or_insert_with(|| self.entry[block].clone());
+            let entry = self
+                .resumed_entry
+                .entry(block)
+                .or_insert_with(|| self.entry[block].clone());
             for content in entry.iter_mut().flatten() {
                 *content = instead.get(content).copied().unwrap_or(*content);
             }
             // An edge into the block the member begins in is not its own.
-            for edge in self.incoming[block].iter_mut().filter(|edge| blocks.contains(&edge.from)) {
+            for edge in self.incoming[block]
+                .iter_mut()
+                .filter(|edge| blocks.contains(&edge.from))
+            {
                 for argument in &mut edge.arguments {
                     *argument = instead.get(argument).copied().unwrap_or(*argument);
                 }
@@ -434,7 +455,10 @@ impl Graph {
             }
         }
         let resumed = self.resumed.entry(own).or_default();
-        let place = resumed.iter().take_while(|(index, _)| *index <= begins.index).count();
+        let place = resumed
+            .iter()
+            .take_while(|(index, _)| *index <= begins.index)
+            .count();
         resumed.insert(place, (begins.index, contents));
     }
 
@@ -449,7 +473,12 @@ impl Graph {
         } else {
             (0, self.entry[block].clone())
         };
-        for instruction in form.blocks[block].instructions.iter().take(point.index).skip(from) {
+        for instruction in form.blocks[block]
+            .instructions
+            .iter()
+            .take(point.index)
+            .skip(from)
+        {
             if let IrInstruction::Analysis(analysis) = instruction {
                 for write in analysis.new_contents() {
                     if let Some(content) = contents.get_mut(write.root.index()) {
@@ -464,11 +493,20 @@ impl Graph {
     /// The last place at or before `index` of `block` where contents are
     /// given, and those.
     fn begun(&self, block: usize, index: usize) -> (usize, &[Option<IrValueId>]) {
-        let resumed = self.resumed.get(&block).into_iter().flatten().rev().find(|(from, _)| *from <= index);
+        let resumed = self
+            .resumed
+            .get(&block)
+            .into_iter()
+            .flatten()
+            .rev()
+            .find(|(from, _)| *from <= index);
         match resumed {
             Some((from, contents)) => (*from, contents.as_slice()),
             None => {
-                let entry = self.resumed_entry.get(&block).or_else(|| self.entry.get(block));
+                let entry = self
+                    .resumed_entry
+                    .get(&block)
+                    .or_else(|| self.entry.get(block));
                 (0, entry.map_or(&[], Vec::as_slice))
             }
         }
@@ -484,7 +522,14 @@ impl Graph {
     ) -> Option<IrValueId> {
         let (from, contents) = self.begun(block, index);
         let mut content = contents.get(root.index()).copied().flatten();
-        for instruction in form.blocks.get(block)?.instructions.iter().take(index).skip(from) {
+        for instruction in form
+            .blocks
+            .get(block)?
+            .instructions
+            .iter()
+            .take(index)
+            .skip(from)
+        {
             if let IrInstruction::Analysis(analysis) = instruction {
                 for write in analysis.new_contents() {
                     if write.root == root {
@@ -526,7 +571,11 @@ fn reverse_postorder(form: &IrFunction) -> Vec<usize> {
 /// Immediate dominators by the iterative algorithm over reverse postorder
 /// (Cooper, Harvey and Kennedy, "A Simple, Fast Dominance Algorithm", 2001);
 /// `None` for an unreachable block, and the entry its own.
-fn immediate_dominators(order: &[usize], rank: &[usize], incoming: &[Vec<Edge>]) -> Vec<Option<usize>> {
+fn immediate_dominators(
+    order: &[usize],
+    rank: &[usize],
+    incoming: &[Vec<Edge>],
+) -> Vec<Option<usize>> {
     let count = rank.len();
     let mut idom: Vec<Option<usize>> = vec![None; count];
     let Some(entry) = order.first().copied() else {

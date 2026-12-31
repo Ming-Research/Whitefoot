@@ -99,8 +99,14 @@ fn locks(statement: &Statement<'_>) -> Vec<String> {
         .filter_map(|line| line.strip_prefix(crate::LOCK_LEDGER_PREFIX))
         .filter(|line| line.starts_with("LOCK lock_run  "))
         .map(|line| {
-            let (_, lock) = line.split_once("targets(").expect("a ledger line names its target");
-            let taken = if lock.contains("; taken with ") { ", early" } else { "" };
+            let (_, lock) = line
+                .split_once("targets(")
+                .expect("a ledger line names its target");
+            let taken = if lock.contains("; taken with ") {
+                ", early"
+            } else {
+                ""
+            };
             format!("{}{taken}", lock.split("; ").next().unwrap_or(lock))
         })
         .collect()
@@ -128,7 +134,12 @@ fn object_lock_calls(text: &str) -> Vec<&str> {
     let mut calls = text
         .lines()
         .filter(|line| line.contains("call "))
-        .filter_map(|line| line.split_once("@wf__shared_")?.1.split_once('(').map(|(name, _)| name))
+        .filter_map(|line| {
+            line.split_once("@wf__shared_")?
+                .1
+                .split_once('(')
+                .map(|(name, _)| name)
+        })
         .filter(|name| ["take", "acquire", "unlock", "unlock_unwritten"].contains(name))
         .collect::<Vec<_>>();
     calls.dedup();
@@ -168,19 +179,22 @@ fn a_map_reached_by_two_keys_is_held_whole() {
         body("    set s^.left[a] = None<u64>();\n    set s^.left[b] = None<u64>();\n"),
         [WHOLE_LEFT]
     );
-    assert_eq!(body("    set seen = map_count::<u64>(map: &s^.left);\n"), [
-        "s^.left): whole map, read  on every path"
-    ]);
+    assert_eq!(
+        body("    set seen = map_count::<u64>(map: &s^.left);\n"),
+        ["s^.left): whole map, read  on every path"]
+    );
 }
 
 /// Whether `text` locks one entry of a map by its key. Only `lock_run` of the
 /// module has a statement.
 fn locks_by_key(text: &str) -> bool {
-    text.lines().any(|line| line.contains("call ptr @wf__table_lock_entry("))
+    text.lines()
+        .any(|line| line.contains("call ptr @wf__table_lock_entry("))
 }
 
 const REFERENCE: &str = "  let key = &names[0_u64..1_u64];\n";
-const BYTES: &str = "  let bytes = array_filled::<u8, 1>(value: 97_u8);\n  let key = &bytes[0_u64..1_u64];\n";
+const BYTES: &str =
+    "  let bytes = array_filled::<u8, 1>(value: 97_u8);\n  let key = &bytes[0_u64..1_u64];\n";
 const OWNER: &str = "  let bytes = array_filled::<u8, 1>(value: 97_u8);
   let owner = box_new::<Array<u8, 1>>(value: bytes);
   let key = &owner.inner[0_u64..1_u64];
@@ -199,8 +213,14 @@ fn a_key_the_statement_changes_does_not_select_an_entry_alone() {
     let mut cases = Vec::new();
     for (before, change) in [(REFERENCE, rebind), (BYTES, write)] {
         cases.push((before, format!("{USE}    {change}\n")));
-        cases.push((before, format!("{USE}    if flag {{\n      {change}\n    }}\n")));
-        cases.push((before, format!("    if flag {{\n      {change}\n    }}\n{USE}")));
+        cases.push((
+            before,
+            format!("{USE}    if flag {{\n      {change}\n    }}\n"),
+        ));
+        cases.push((
+            before,
+            format!("    if flag {{\n      {change}\n    }}\n{USE}"),
+        ));
     }
     for change in [release, hand_over] {
         cases.push((OWNER, format!("{USE}    {change}\n")));
@@ -210,7 +230,11 @@ fn a_key_the_statement_changes_does_not_select_an_entry_alone() {
         ));
     }
     for (before, body) in &cases {
-        let statement = Statement { before, body, ..PLAIN };
+        let statement = Statement {
+            before,
+            body,
+            ..PLAIN
+        };
         assert_eq!(locks(&statement), [WHOLE_LEFT], "{body}");
         assert!(!locks_by_key(&module(&statement)), "{body}");
     }
@@ -240,7 +264,9 @@ fn a_key_the_statement_changes_does_not_select_an_entry_alone() {
 /// A body one path of which does `change`, writes the state apart from its
 /// maps and leaves, and the other writes the entry of `key`.
 fn leaving(change: &str) -> String {
-    format!("    if flag {{\n      {change}\n      set s^.count = 1_u64;\n      return seen;\n    }}\n{USE}")
+    format!(
+        "    if flag {{\n      {change}\n      set s^.count = 1_u64;\n      return seen;\n    }}\n{USE}"
+    )
 }
 
 /// The keys of the test above, which these statements leave as they are.
@@ -274,7 +300,9 @@ fn a_key_the_statement_leaves_unchanged_selects_its_entry_alone() {
 #[test]
 fn locks_are_taken_in_field_order() {
     assert_eq!(
-        body("    set s^.right[b] = None<u64>();\n    set s^.count = 1_u64;\n    set s^.left[a] = None<u64>();\n"),
+        body(
+            "    set s^.right[b] = None<u64>();\n    set s^.count = 1_u64;\n    set s^.left[a] = None<u64>();\n"
+        ),
         [
             "s^.left): one entry, written  on every path, early",
             "s^): State but its maps, written  on every path, early",
@@ -285,9 +313,10 @@ fn locks_are_taken_in_field_order() {
 
 #[test]
 fn a_map_in_an_array_is_under_the_objects_lock() {
-    assert_eq!(body("    set s^.shelf[0_u64][a] = None<u64>();\n"), [
-        "s^): State but its maps, written  on every path"
-    ]);
+    assert_eq!(
+        body("    set s^.shelf[0_u64][a] = None<u64>();\n"),
+        ["s^): State but its maps, written  on every path"]
+    );
 }
 
 #[test]
@@ -359,7 +388,8 @@ fn a_guard_takes_what_it_reads_first() {
 /// function that takes the map is any use of it.
 #[test]
 fn releasing_the_reserve_of_a_map_takes_no_lock_of_it() {
-    let direct = "    let freed = std::process::release_map_reserve::<u64>(map: &s^.left, meter: meter);\n";
+    let direct =
+        "    let freed = std::process::release_map_reserve::<u64>(map: &s^.left, meter: meter);\n";
     assert_eq!(body(direct), [""; 0]);
     assert_eq!(
         body(&format!("{direct}    set s^.right[b] = None<u64>();\n")),
@@ -369,9 +399,10 @@ fn releasing_the_reserve_of_a_map_takes_no_lock_of_it() {
         body(&format!("{direct}    set s^.left[a] = None<u64>();\n")),
         [LEFT_ENTRY]
     );
-    assert_eq!(body("    let freed = released(map: &s^.left, meter: meter);\n"), [
-        "s^.left): whole map, read  on every path"
-    ]);
+    assert_eq!(
+        body("    let freed = released(map: &s^.left, meter: meter);\n"),
+        ["s^.left): whole map, read  on every path"]
+    );
 }
 
 /// The checking of each statement uses a fact about the state that names no
@@ -396,7 +427,10 @@ fn a_statement_that_uses_an_invariant_holds_every_part_whole() {
     );
     let write = "    set s^.left[a] = None<u64>();\n";
     for (kind, stated) in [
-        ("a local invariant", "    invariant bounded: 0_u64 <= s^.count;\n"),
+        (
+            "a local invariant",
+            "    invariant bounded: 0_u64 <= s^.count;\n",
+        ),
         (
             "a local invariant in an arm",
             "    if flag {\n      invariant bounded: 0_u64 <= s^.count;\n    }\n",
@@ -427,7 +461,11 @@ fn a_statement_that_uses_an_invariant_holds_every_part_whole() {
 ",
         ),
     ] {
-        assert_eq!(body(&format!("{stated}{write}")), every("before the guard"), "{kind}");
+        assert_eq!(
+            body(&format!("{stated}{write}")),
+            every("before the guard"),
+            "{kind}"
+        );
     }
 }
 
@@ -468,7 +506,11 @@ fn the_objects_lock_is_taken_and_released_by_its_place_and_its_writes() {
 #[test]
 fn a_map_that_may_have_been_written_is_released_as_written() {
     let calls = |guard, body, names: [&str; 2]| {
-        let text = module(&Statement { guard, body, ..PLAIN });
+        let text = module(&Statement {
+            guard,
+            body,
+            ..PLAIN
+        });
         let (_, function) = text
             .split_once("@wf_lock_run(")
             .expect("the module defines the function");
@@ -503,7 +545,10 @@ fn a_map_that_may_have_been_written_is_released_as_written() {
         [true, true]
     );
     assert_eq!(
-        releases("", "    let counted = map_count::<u64>(map: &s^.left);\n    set seen = counted;\n"),
+        releases(
+            "",
+            "    let counted = map_count::<u64>(map: &s^.left);\n    set seen = counted;\n"
+        ),
         [false, true]
     );
     let unlocks = |body| {
@@ -531,9 +576,19 @@ fn the_values_a_clear_took_out_are_released_after_every_lock() {
     let releases = body
         .lines()
         .take_while(|line| *line != "}")
-        .filter_map(|line| line.split_once("call ")?.1.split_once("@wf__")?.1.split_once('('))
+        .filter_map(|line| {
+            line.split_once("call ")?
+                .1
+                .split_once("@wf__")?
+                .1
+                .split_once('(')
+        })
         .map(|(name, _)| name)
-        .filter(|name| name.contains("unlock") || name.contains("hold_release") || name.starts_with("statement_end"))
+        .filter(|name| {
+            name.contains("unlock")
+                || name.contains("hold_release")
+                || name.starts_with("statement_end")
+        })
         .collect::<Vec<_>>();
     let ended = releases.iter().position(|name| *name == "statement_end");
     assert_eq!(ended, releases.len().checked_sub(1), "{releases:?}");

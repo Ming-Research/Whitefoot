@@ -1071,9 +1071,17 @@ fn main() -> status: std::process::ExitStatus pure {
             panic!("Small is nominal");
         };
         let target = crate::target::TargetLayout::host().expect("the native host is supported");
-        let payload = crate::target::representation_variant(target, program, id, 1).expect("the payload's place");
-        assert_eq!(payload.iter().map(|(_, offset)| *offset).collect::<Vec<_>>(), [1]);
-        let whole = crate::target::representation_layout(target, program, ty).expect("the value's extent");
+        let payload = crate::target::representation_variant(target, program, id, 1)
+            .expect("the payload's place");
+        assert_eq!(
+            payload
+                .iter()
+                .map(|(_, offset)| *offset)
+                .collect::<Vec<_>>(),
+            [1]
+        );
+        let whole =
+            crate::target::representation_layout(target, program, ty).expect("the value's extent");
         assert_eq!(whole.size(), 2);
     });
 }

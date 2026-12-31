@@ -4,8 +4,8 @@
 //! formation records are proved, and an entries view's is its key set's; a
 //! read of a named constant has the bounds its declaration gives.
 
-use super::Walk;
 use super::super::derive::Outcome;
+use super::Walk;
 use super::obligations::RecordKind;
 use super::operations::{relation, sum};
 use crate::ir::{IrAnalysisCall, IrPlaceId, IrStep, IrValueId};
@@ -15,7 +15,12 @@ use crate::semantic::kernel::state::values::ValueId;
 use crate::semantic::kernel::state::{Point, State, StateFailure, fixed_measure_const};
 use crate::semantic::model::{CheckedConst, CheckedMeasure, CheckedType, IntegerType};
 
-fn holds(left: &[(ValueId, i128)], written: Written, right: &[(ValueId, i128)], constant: i128) -> Fact {
+fn holds(
+    left: &[(ValueId, i128)],
+    written: Written,
+    right: &[(ValueId, i128)],
+    constant: i128,
+) -> Fact {
     Fact::Relation(relation(&sum(left, 0), written, &sum(right, constant)))
 }
 
@@ -24,7 +29,11 @@ fn holds(left: &[(ValueId, i128)], written: Written, right: &[(ValueId, i128)], 
 /// so a chain of reads and joins carries nothing for each earlier read.
 fn at_most(measure: ValueId, bound: ValueId) -> Fact {
     Fact::Measured {
-        relation: relation(&sum(&[(measure, 1)], 0), Written::LessEqual, &sum(&[(bound, 1)], 0)),
+        relation: relation(
+            &sum(&[(measure, 1)], 0),
+            Written::LessEqual,
+            &sum(&[(bound, 1)], 0),
+        ),
     }
 }
 
@@ -42,10 +51,19 @@ pub(crate) fn read(
     let value = state.class(result)?;
     let mut facts = constant_facts(state, value);
     if let Some((IrStep::Measure(measure), prefix)) = ir_place.steps.split_last() {
-        facts.extend(measure_facts(state, point, place, prefix.len(), *measure, value)?);
+        facts.extend(measure_facts(
+            state,
+            point,
+            place,
+            prefix.len(),
+            *measure,
+            value,
+        )?);
         // [STATE-2] the measure's cell states its bound where it is read; a
         // relation's reads take it by [`relation_reads`].
-        if let Some(measured) = state.place_type(point, place, prefix.len())?.and_then(CheckedType::measured)
+        if let Some(measured) = state
+            .place_type(point, place, prefix.len())?
+            .and_then(CheckedType::measured)
             && let Some(greater) = measure.bounded_by(measured)
             && let Some(bound) = state.place_measure(point, place, prefix.len(), greater)?
         {
@@ -158,9 +176,15 @@ fn entered(read: &Read) -> Option<(Read, u32)> {
 fn constant_facts(state: &mut State<'_>, value: ValueId) -> Vec<Fact> {
     match state.declared_bounds(value) {
         None => Vec::new(),
-        Some((least, greatest)) if least == greatest => vec![holds(&[(value, 1)], Written::Equal, &[], least)],
+        Some((least, greatest)) if least == greatest => {
+            vec![holds(&[(value, 1)], Written::Equal, &[], least)]
+        }
         Some((least, greatest)) => vec![
-            Fact::Relation(relation(&sum(&[], least), Written::LessEqual, &sum(&[(value, 1)], 0))),
+            Fact::Relation(relation(
+                &sum(&[], least),
+                Written::LessEqual,
+                &sum(&[(value, 1)], 0),
+            )),
             holds(&[(value, 1)], Written::LessEqual, &[], greatest),
         ],
     }
@@ -252,10 +276,20 @@ pub(crate) fn borrow(
                 return Ok(());
             };
             let (start, end) = (state.class(*start)?, state.class(*end)?);
-            vec![holds(&[(length, 1)], Written::Equal, &[(end, 1), (start, -1)], 0)]
+            vec![holds(
+                &[(length, 1)],
+                Written::Equal,
+                &[(end, 1), (start, -1)],
+                0,
+            )]
         }
         Some(IrStep::Index { offset, .. })
-            if form.values.get(offset.index()).cloned().and_then(|ty| state.checked(ty)) == Some(CheckedType::KeySet) =>
+            if form
+                .values
+                .get(offset.index())
+                .cloned()
+                .and_then(|ty| state.checked(ty))
+                == Some(CheckedType::KeySet) =>
         {
             let Some(length) = state.reference_measure(result, CheckedMeasure::Length)? else {
                 return Ok(());

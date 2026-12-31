@@ -1,10 +1,10 @@
 module
 
 public import Whitefoot.DescribeProof.EntryRecords
-public import Whitefoot.DescribeProof.Forms.AtomicOpening
 public import Whitefoot.DescribeProof.Forms.Following
 public import Whitefoot.DescribeProof.Forms.Made
 public import Whitefoot.StateProof.Identities
+public import Whitefoot.DescribeProof.Forms.WaitingEdge
 
 /-!
 # The versions follow the store through the acts that open an atomic block (part L8, #2123)

@@ -1,6 +1,8 @@
 import Fixtures.ArgumentRuns
 import Fixtures.States
+import Whitefoot.DescribeProof.Returns.AfterReads
 import Whitefoot.EntryReturnStatements
+import Whitefoot.DescribeProof.WindowComparisons
 import Whitefoot.PathStands
 import Whitefoot.RegionReads
 import Whitefoot.StateProof.Edges
@@ -266,4 +268,180 @@ example {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {m :
   · exact (h s f ready arrived made earlier g strand store events c row q before info after st inputs a1 args
       atArgs v hv cover).2
 
+/-! ## An append beside a position supplied by another parameter [WIN-2] -/
+
+namespace Growth
+
+open ViewsFixture (bnd refP valP par)
+open Probe.Calls (ent)
+
+def act : ActId := ([], 0)
+
+def shared : Store := { roots := [(.binding act (entryName "x"), .ref w []),
+  (.binding act (entryName "y"), .ref w []), (w.root, .owned (window 2 4))] }
+
+def boundary (part : WinPart) :=
+  bnd [refP "x" "Slots<u64>", refP "y" "Slots<u64>", valP "i" "u64"]
+    [ent .reads "x" [.index "i"], ent .writes "y" [.measure "len"], ent .writes "y" [.part part]]
+
+def point : OverlapAt T where
+  tc := cells
+  pr := fun _ => false
+  opened := []
+  resolve := fun p => (ArgumentRuns.readSteps "Slots<u64>" p.steps).map fun ss => .path ⟨p.root, ss⟩
+
+def atIndex (i : Nat) : Valuation := fun _ => i
+
+def index : StepR T := .index "Slots<u64>" (.at 100)
+
+example : index.beforeGrowth (atIndex 1) 2 = true := by decide +kernel
+example : index.beforeGrowth (atIndex 2) 2 = false := by decide +kernel
+example : (.range "Slots<u64>" 0 1 : StepR T).beforeGrowth bounds 2 = false := by decide +kernel
+example : (.range "Slots<u64>" 1 1 : StepR T).beforeGrowth bounds 2 = true := by decide +kernel
+example : (.range "Slots<u64>" 0 1 : StepR T).beforeGrowth bounds 3 = true := by decide +kernel
+
+/-- Both prefixes stand. Requiring the full index to stand would miss this pair. -/
+theorem at_length (part : WinPart) (growth : part = .next ∨ part = .free) :
+    ¬ RowWindowsApartOn (boundary part) point (atIndex 2) shared act := by
+  intro h
+  have bad := h false "x" "y" [] [] index [] "Slots<u64>" part w 2 0 4
+    ⟨par "x" [.index "i"], List.mem_append_left _ (List.Mem.head _), rfl, rfl⟩
+    ⟨par "y" [.part part], List.mem_append_left _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))), rfl, rfl⟩
+    (by decide) growth ⟨rfl, rfl⟩ ⟨rfl, rfl⟩ rfl
+  cases bad
+
+open DescribeProof.Returns
+
+def grown : Store := { roots := [(w.root, .owned (window 3 4))] }
+
+example : lengthAdmits (ownedAt shared (w.below [Layout.len])) 1 =
+    lengthAdmits (ownedAt grown (w.below [Layout.len])) 1 :=
+  growth_keeps (step := index) (val := atIndex 1) (n := 2) (m := 3) rfl rfl
+    (by decide) (by decide +kernel) rfl
+
+example : lengthAdmits (ownedAt shared (w.below [Layout.len])) 2 ≠
+    lengthAdmits (ownedAt grown (w.below [Layout.len])) 2 := by decide +kernel
+
+/-- A read continuing below a scalar length still has no value.
+The changed integer at the prefix has the same shape. -/
+example : LookupAgreement shared grown (w.below [Layout.len]) 1 :=
+  length_agreement (n := 2) (m := 3) (w := w) rfl rfl (by decide +kernel)
+
+example : ¬ LookupAgreement shared grown (w.below [Layout.len]) 2 := by
+  intro same
+  have admits := (same _ (ov_covers_refl _)).2
+  exact (by decide +kernel : lengthAdmits (ownedAt shared (w.below [Layout.len])) 2 ≠
+    lengthAdmits (ownedAt grown (w.below [Layout.len])) 2) admits
+
+/-- The first filled slot already stands. A removal under another
+parameter would have to leave that prefix outside the window. -/
+example : ¬ CoversApart (fun _ => True) (boundary .last) point (atIndex 0) shared act := by
+  intro h
+  exact removed_prefix (xs := [index]) (ys := []) (x := "x") (y := "y")
+    (v := false) (t := "Slots<u64>") (part := .last) (w := w) (k := 1) (p := slot 0) h
+    ⟨par "x" [.index "i"], List.mem_append_left _ (List.Mem.head _), rfl, rfl⟩
+    ⟨par "y" [.part .last], List.mem_append_left _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))), rfl, rfl⟩
+    (by decide) trivial trivial rfl ⟨rfl, rfl⟩
+    (by intro a ha; obtain rfl := List.mem_singleton.mp ha; rfl)
+    ⟨rfl, rfl⟩ rfl (by decide +kernel)
+
+/-- No standing slot is assumed here. Derive it from the captured
+position, the descriptor and the two standing window prefixes. -/
+example (apart : CoversApart (fun _ => True) (boundary .filled) point (atIndex 0) shared act) :
+    2 ≤ atIndex 0 (.at 100) := by
+  exact removal_excludes_index (xs := []) (ys := []) (rest := []) (x := "x") (y := "y")
+    (v := false) (t := "Slots<u64>") (baseTy := "Slots<u64>") (part := .filled) (w := w)
+    (head := 0) (cap := 4) apart
+    ⟨par "x" [.index "i"], List.mem_append_left _ (List.Mem.head _), rfl, rfl⟩
+    ⟨par "y" [.part .filled], List.mem_append_left _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))), rfl, rfl⟩
+    (by decide) trivial trivial rfl ⟨rfl, rfl⟩ ⟨rfl, rfl⟩
+    (by simp [PlainSteps]) rfl rfl rfl (by decide)
+
+/-- A change of length from two to three at the disputed index
+contradicts the boundary comparison, without a bound on that index. -/
+example (part : WinPart) (growth : part = .next ∨ part = .free)
+    (windows : RowWindowsApartOn (boundary part) point (atIndex 2) shared act) : False := by
+  have kept := index_kept (xs := []) (ys := []) (rest := []) (x := "x") (y := "y")
+    (v := false) (t := "Slots<u64>") (baseTy := "Slots<u64>") (part := part) (w := w)
+    (n := 2) (m := 3) (head := 0) (cap := 4) (i := .at 100) (a := shared) (b := grown)
+    (self := boundary part) (o := point) (val := atIndex 2) (s := shared) (act := act)
+    ⟨par "x" [.index "i"], List.mem_append_left _ (List.Mem.head _), rfl, rfl⟩
+    ⟨par "y" [.part part], List.mem_append_left _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))), rfl, rfl⟩
+    (by decide) ⟨rfl, rfl⟩ ⟨rfl, rfl⟩ (by simp [PlainSteps]) rfl rfl rfl (by decide)
+    rfl rfl (fun _ => ⟨windows, growth⟩) (by omega)
+  cases kept
+
+/-- A range may finish an observation through a captured run. No
+further field can be part of the same typed path after that range. -/
+example (x : Sel) (u : T) (front : List (StepR T))
+    (path : FromTyped cells u x (front ++ [.range "Slots<u64>" (.at 103) (.at 100), .field 0])) :
+    False := by
+  have last := (lookup_path (xs := front) (rest := [.field 0])
+    (r := .range "Slots<u64>" (.at 103) (.at 100)) path).2 _ _ _ rfl
+  cases last
+
+example (x : Sel) (u : T) (tail : List (StepR T))
+    (path : FromTyped cells u x (.measure Layout.len :: .index "Slots<u64>" (.at 100) :: tail)) :
+    False := by
+  have plain := (lookup_path (xs := [.measure Layout.len]) (rest := tail)
+    (r := .index "Slots<u64>" (.at 100)) path).1
+  have impossible : true = false := plain _ (List.Mem.head _)
+  cases impossible
+
+/-- The same comparison applies to the offset stored in a lookup,
+including a negative offset that selects no element in either store. -/
+example (part : WinPart) (growth : part = .next ∨ part = .free)
+    (windows : RowWindowsApartOn (boundary part) point (atIndex 1) shared act)
+    (i : Int) (offset : i = -1 ∨ i = 1) :
+    lengthAdmits (ownedAt shared (w.below [Layout.len])) i =
+      lengthAdmits (ownedAt grown (w.below [Layout.len])) i := by
+  have path : FromTyped cells "Slots<u64>" (.one w) [index] :=
+    PathTyped.index (tc := cells) (b := "Slots<u64>") (u := "u64") (k := .at 100)
+      (by decide +kernel) (by decide +kernel) (by decide +kernel) (.nil _)
+  have pos : StateProof.PlacesSeen.LookupPosition cells (atIndex 1) index i := by
+    change ∀ j : Nat, i = j → 1 = j
+    intro j hj
+    omega
+  exact lookup_kept (xs := []) (ys := []) (rest := []) (x := "x") (y := "y")
+    (v := false) (t := "Slots<u64>") (part := part) (w := w) (r := index)
+    (n := 2) (m := 3) (head := 0) (cap := 4) (a := shared) (b := grown)
+    (self := boundary part) (o := point) (val := atIndex 1) (s := shared) (act := act)
+    ⟨par "x" [.index "i"], List.mem_append_left _ (List.Mem.head _), rfl, rfl⟩
+    ⟨par "y" [.part part], List.mem_append_left _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))), rfl, rfl⟩
+    (by decide) ⟨rfl, rfl⟩ ⟨rfl, rfl⟩ path pos rfl rfl rfl rfl (by decide)
+    rfl rfl (fun _ => ⟨windows, growth⟩) (by omega)
+
+def rangeBoundary (part : WinPart) :=
+  bnd [refP "x" "Slots<u64>", refP "y" "Slots<u64>", valP "zero" "u64", valP "i" "u64"]
+    [ent .reads "x" [.range "zero" "i"], ent .writes "y" [.measure "len"], ent .writes "y" [.part part]]
+
+/-- The upper end is three, past the length two. The visible first
+element still conflicts with a last or filled write. -/
+example (part : WinPart) (last : part.holdsLast = true) :
+    ¬ CoversApart (fun _ => True) (rangeBoundary part) point ArgumentRuns.values shared act := by
+  intro apart
+  have out := removal_excludes_range (xs := []) (ys := []) (x := "x") (y := "y")
+    (lo := .at 103) (hi := .at 100) (i := 0) (v := false) (t := "Slots<u64>")
+    (part := part) (w := w) (n := 2) (head := 0) (cap := 4) apart
+    ⟨par "x" [.range "zero" "i"], List.mem_append_left _ (List.Mem.head _), rfl, rfl⟩
+    ⟨par "y" [.part part], List.mem_append_left _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))), rfl, rfl⟩
+    (by decide) trivial trivial last ⟨rfl, rfl⟩ ⟨rfl, rfl⟩ rfl rfl (by decide)
+    (by decide +kernel) (by decide +kernel)
+  exact Nat.not_succ_le_zero 1 out
+
+example (after : CallWritesApartAfter) (frames : FramesAgree) (reach : ParametersReachStorage)
+    (windows : WindowComparisonsAtCalls) : OfEntries CallWriteApartAfter :=
+  after frames reach windows
+
+/-- Even the live index passes the row comparison but cannot satisfy the
+ownership comparison of the two prefixes before the slots. -/
+example (b : Body T) (pr : Query T → Bool) :
+    rowApart (boundary .next) point ⟨.refParam "x", [index]⟩
+      ⟨.refParam "y", [.part "Slots<u64>" .next]⟩ = true ∧
+    apartGround cells pr b (atIndex 1) shared act ⟨.refParam "x", [index]⟩
+      ⟨.refParam "y", [.part "Slots<u64>" .next]⟩ ≠ true := by
+  exact ⟨by decide +kernel, windowSlotsNotGrounded (xs := []) (ys := []) (rest := [])
+    (w := w) (a := index) (by rfl) ⟨rfl, rfl⟩ ⟨rfl, rfl⟩⟩
+
+end Growth
 end CallReach

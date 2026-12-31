@@ -784,7 +784,7 @@ pub enum SemanticIssueKind {
     LinearValueNotConsumed {
         /// The binding whose value is linear here.
         binding: String,
-        /// The nominal whose `linear` declaration created the obligation.
+        /// The nominal whose `nodrop` declaration created the obligation.
         obligation: String,
         /// Exact restructuring required by PROV-6.
         mechanical_fix: String,
@@ -1762,7 +1762,7 @@ pub enum SemanticCompilerFailure {
     /// A function's obligation records and the entailment engine's judgments
     /// disagreed: a record no judgment answered, with no answered record
     /// undischarged, or a judgment that answered no record. The function is
-    /// not accepted (`design/compiler/acceptance-records.md`).
+    /// not accepted (`design/decisions/compiler/checker/acceptance-records.md`).
     ObligationContract,
     /// The analysis-phase IR built from a checked function broke an invariant
     /// of its phase: a builder defect, never a source verdict.

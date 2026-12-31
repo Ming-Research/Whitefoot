@@ -116,4 +116,3 @@ fn main() -> status: std::process::ExitStatus pure waits {
         assert_eq!(released, [(acquired[0], false)]);
     });
 }
-

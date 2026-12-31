@@ -80,34 +80,64 @@ recording and unrelated compiler setup. Check the visible fields, ordering
 and receipt reuse independently. If a required payload cannot satisfy the
 bound, isolate the exact source and rule before changing its presentation.
 
-## Verification pending after the CI pause
+## Results
 
-The only executed comparison here is the red baseline above. The following
-revisions identify the experiments to run after notification that CI can
-resume. No timings, allocation reductions, successful builds or new verdicts
-are inferred from the edits.
+[Run 53031385609](https://github.com/Ming-Research/Whitefoot/actions/runs/53031385609)
+ran the same tests at each revision. Its baseline is 138cddfe61 with the
+later tests and test-only counters added, and "after" is b63e8e2505, the last
+revision with every counter. The final code without the investigation-only
+counters (9fe5826a66) passed all 36 selected tests. On the baseline 9 of the
+31 that compile there failed.
 
-* Use 138cddfe61 for the baseline layout counters and compare the same
-  reader at 4ec8d37c0c (lookup), 7ae1ce842a (alias buckets and traversal)
-  and 73cb09ef00 (object candidates). Inspect layout setup, nodes, edges and
-  completed revisits before deciding whether to retain any layout facts.
-  The current change instruments layout checks and leaves the algorithm
-  intact. Confirm completion and view changes independently.
-* Compare the repeated-type generator before and after f04b57b12f. Apply the
-  same consumer probes to both sides, including the later separate recorder
-  counts. The added atomic and frozen fixtures first appear in a1f1d14c3f.
-  Verify the concrete judgments, not just a symbolic body. Check allocation
-  requests, emitted symbols, changed discovery order and exit status on the
-  same inputs as described above.
-* The applied repair and byte boundary cases are in e49d539265, the target
-  allocation case in 0aa52e2445 and the display change in dcc694a684.
-  Compare with and without the literal-edit guard. The mixed ledger case
-  in c046a23e3a measures an existing bounded function spelling and fills the
-  remaining bytes with a type. Check both the old binding chains and this
-  combined boundary. Compare the independent-prefix test in debf68ffd7
-  against a2c72552fa. The consumer counts and changed-state receipt check
-  in 213ce5f5ab also await their first run.
-* Retain deterministic regression assertions, remove investigation-only
-  counters after attribution and run the affected compiler and static checks
-  on the final revision. The selected type display convention is recorded in
-  decision `long-type-arguments-keep-the-outer-name`.
+### Reader of the interface
+
+The steps are cumulative. Each names the revision that changed the count; the
+last was counted at b63e8e2505.
+
+| Step | Count | 64 lists | 128 lists | 256 lists |
+| --- | --- | --- | --- | --- |
+| Baseline | Lookup probes | 43652 | 173447 | 695178 |
+| Lookup by substitution (4ec8d37c0c) | Lookup probes | 2072 | 3089 | 5130 |
+| Baseline | Type pairs | 1734846 | 6795075 | 27016974 |
+| Alias buckets (7ae1ce842a) | Type pairs | 22 | 22 | 22 |
+| Alias buckets (7ae1ce842a) | Nominals bucketed | 1079 | 2096 | 4137 |
+| Baseline | Object scan entries | 237508 | 770512 | 2889180 |
+| Object candidates (73cb09ef00) | Object scan entries | 11402 | 21649 | 45208 |
+| Baseline | Layout nodes walked | 73750 | 274191 | 1069320 |
+| Baseline | Of them already complete | 71105 | 268222 | 1055931 |
+| Baseline | Layout edges | 26821 | 99973 | 393733 |
+| Baseline | Color slots initialized | 292653 | 973118 | 3511261 |
+| Closed layouts kept (31267b3334) | Layout nodes walked | 2645 | 5969 | 13389 |
+| Closed layouts kept (31267b3334) | Layout edges | 411 | 792 | 1557 |
+| Closed layouts kept (31267b3334) | Color slots initialized | 2645 | 5969 | 13389 |
+| Closed layouts kept (31267b3334) | Root visits, with cleanup | 7586 | 16278 | 35210 |
+
+Between 96% and 99% of the layout nodes walked on the baseline had already
+been found complete and free of cycles, so that repetition was avoidable. The
+number of passes did not change (473, 855, 1621): a completion or a changed
+view still starts one. No elapsed time was measured, so the counts do not say
+how many of the seconds first reported came from each step.
+
+### Repeated type arguments
+
+| Work | Before, depth 5 | Before, depth 10 | After, depth 5 | After, depth 10 |
+| --- | --- | --- | --- | --- |
+| Bytes requested for identities | 57647 | 1534510 | 28885 | 38253 |
+| Accepted frozen content, path bytes | 46272 | 2914123 | 0 | 0 |
+
+The first row comes from
+[run 52726730973](https://github.com/Ming-Research/Whitefoot/actions/runs/52726730973),
+which compared 138cddfe61 with b63e8e2505. It adds every allocation made
+inside the suffix, order key, stable spelling and concreteness functions,
+temporaries and kept tables included, with the crate `allocation-counter`. It
+leaves out allocations of the rest of the check. In that run the chain had one
+`level` function per level on both sides, two builds gave the same symbols and
+the program returned 7. The names of `level0` to `level2` stayed. From
+`level3` on, where a type argument is longer than 64 bytes, the digest in
+the name differs from the baseline's.
+
+On the baseline the remaining consumers grew with the expanded type between
+depths 5 and 10: atomic order components from 508 to 16380, the ledger name
+from 1199 to 38890 bytes, the receipt rendering of the atomic body from 3817
+to 39543 bytes, and the printed rejection from 1483 to 37246 bytes. The
+regression tests now allow each at most three times its count at depth 5.

@@ -10,12 +10,15 @@
 #
 # Each check is run again against a copy of the script with the condition it
 # protects broken (the key without the overlay, the entry usable before its build
-# ends, the key without the pinned LLVM major, the key without the host's
-# clang, the key without the Rust toolchain, no trim), and the run must fail: a check that stopped detecting its
-# condition is seen at the end of this file.
+# ends, the key without the host's clang, the Rust toolchain or the root's
+# declaration of it, no trim), and the run must fail at that check: a check that
+# stopped detecting its condition is seen at the end of this file.
 set -eu
 LC_ALL=C
 export LC_ALL
+# A mutant run starts this file again: it must not take the trim a check below
+# sets, or it fails at an earlier check whatever its mutation is.
+unset MEASURE_CACHE_KEEP
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 work=$(mktemp -d "${TMPDIR:-/tmp}/test-measure-build-cache.XXXXXX")
 trap 'rm -rf "$work"' EXIT
@@ -65,13 +68,27 @@ stand_in_clang() {
     echo "stand-in clang version ${STAND_IN_CLANG_VERSION:-1}"
 }
 rustc() {
-    echo "stand-in rustc ${STAND_IN_RUSTC_VERSION:-1}"
+    local dir=$PWD
+    while [ "$dir" != / ]; do
+        if [ -f "$dir/rust-toolchain.toml" ]; then
+            printf 'stand-in rustc %s\n' "$(cat "$dir/rust-toolchain.toml")"
+            break
+        fi
+        dir=$(dirname "$dir")
+    done
+    # A declaration of `root-pin` selects a toolchain with a version of its own.
+    if grep -qs root-pin "$dir/rust-toolchain.toml"; then
+        echo "stand-in rustc revision ${STAND_IN_PINNED_VERSION:-1}"
+    else
+        echo "stand-in rustc revision ${STAND_IN_RUSTC_VERSION:-1}"
+    fi
 }
 export -f stand_in_clang rustc
 export MEASURE_CLANG=stand_in_clang
 # The stand-in build: counts itself, and writes the compiler where the real one
 # is, holding the library it was built beside.
-export MEASURE_BUILD_COMMAND="echo built >> '$counter'; mkdir -p compiler/target/gate; cp lib/std/collections/hash_map/map.wf compiler/target/gate/whitefootc; chmod +x compiler/target/gate/whitefootc"
+recording_build="set -e; echo built >> '$counter'; mkdir -p compiler/target/gate; cp lib/std/collections/hash_map/map.wf compiler/target/gate/whitefootc; chmod +x compiler/target/gate/whitefootc; (cd compiler && rustc -vV) > compiler/target/gate/rust-version"
+export MEASURE_BUILD_COMMAND="$recording_build"
 
 # shellcheck disable=SC1091
 . "${TEST_HELPER:-$here/measure-build-cache.sh}"
@@ -131,6 +148,16 @@ ok
 [ "$(measure_tree_key "$one")" = "$key_one" ] || die "the same toolchain gave two keys"
 ok
 
+# The caller can be another measurement side with its own Rust pin.
+for side in base candidate; do
+    mkdir -p "$work/$side"
+    printf '[toolchain]\nchannel = "%s"\n' "$side" > "$work/$side/rust-toolchain.toml"
+done
+base_key=$(cd "$work/base" && measure_tree_key "$one" "$three" lib/std/collections/hash_map)
+candidate_key=$(cd "$work/candidate" && measure_tree_key "$one" "$three" lib/std/collections/hash_map)
+[ "$base_key" = "$candidate_key" ] || die "the cache key selects Rust from the caller's tree"
+ok
+
 # 5. A build that did not end is no entry: its call fails and prints no tree, the
 # entry has no `done`, and the next call builds again and succeeds.
 broken=$(git -C "$repo" commit-tree -m broken -p "$two" "$(git -C "$repo" rev-parse "$two^{tree}")")
@@ -187,13 +214,47 @@ measure_tree "$fourth" > /dev/null 2> "$timed"
 grep -q '^measure-build-cache: built ' "$timed" && die "a call that found the entry printed a built line"
 ok
 
+# Both callers reuse the existing build, and a changed compiler version
+# makes a new build even for the same commit and overlay.
+(
+    export MEASURE_CACHE_ROOT=$work/cross-toolchain-cache
+    export MEASURE_BUILD_COMMAND="$recording_build"
+    before=$(builds)
+    from_base=$(cd "$work/base" && measure_tree "$one" "$three" lib/std/collections/hash_map)
+    from_candidate=$(cd "$work/candidate" && measure_tree "$one" "$three" lib/std/collections/hash_map)
+    [ "$from_base" = "$from_candidate" ] && [ "$(builds)" = $((before + 1)) ] || die "two callers did not reuse the build"
+    grep -Fxq 'channel = "stable"' "$from_base/compiler/target/gate/rust-version" || die "the build did not use the compiler-local pin"
+    export STAND_IN_RUSTC_VERSION=2
+    updated=$(cd "$work/base" && measure_tree "$one" "$three" lib/std/collections/hash_map)
+    [ "$updated" != "$from_base" ] && [ "$(builds)" = $((before + 2)) ] || die "a changed Rust version did not rebuild"
+    grep -Fxq 'stand-in rustc revision 2' "$updated/compiler/target/gate/rust-version" || die "the rebuild did not use the changed version"
+)
+ok
+
+# A commit that declares Rust only at its root: the key moves with the version
+# that declaration selects, and the build uses it.
+git -C "$repo" rm -q compiler/rust-toolchain.toml
+printf '[toolchain]\nchannel = "root-pin"\n' > "$repo/rust-toolchain.toml"
+git -C "$repo" add rust-toolchain.toml
+git -C "$repo" commit -q -m root-pin
+rooted=$(git -C "$repo" rev-parse HEAD)
+rooted_key=$(measure_tree_key "$rooted")
+[ "$(export STAND_IN_PINNED_VERSION=2; measure_tree_key "$rooted")" != "$rooted_key" ] || die "the key ignores the root declaration"
+(
+    export MEASURE_CACHE_ROOT=$work/root-pin-cache
+    export MEASURE_BUILD_COMMAND="$recording_build"
+    tree=$(measure_tree "$rooted" 2> /dev/null)
+    grep -Fxq 'channel = "root-pin"' "$tree/compiler/target/gate/rust-version" || die "the build did not use the root declaration"
+)
+ok
+
 echo "measure build cache: $passed checks passed"
 
 # Each mutant must fail this file's checks. A named diagnostic pins the failure
 # to the assertion the mutant exercises.
 if [ -z "${TEST_HELPER:-}" ]; then
     mutant() {
-        local name=$1 expression=$2 diagnostic=${3:-}
+        local name=$1 expression=$2 diagnostic=$3
         local copy=$work/mutant-$name.sh output=$work/mutant-$name.txt
         sed -e "$expression" "$here/measure-build-cache.sh" > "$copy"
         if cmp -s "$copy" "$here/measure-build-cache.sh"; then
@@ -202,27 +263,28 @@ if [ -z "${TEST_HELPER:-}" ]; then
         if TEST_HELPER=$copy bash "$0" > "$output" 2>&1; then
             die "mutant $name: its checks passed, so they do not detect $name"
         fi
-        if [ -n "$diagnostic" ] && ! grep -Fxq "test-measure-build-cache: $diagnostic" "$output"; then
+        if ! grep -Fq "test-measure-build-cache: $diagnostic" "$output"; then
             die "mutant $name: expected '$diagnostic', got: $(cat "$output")"
         fi
     }
     # The key without the overlay.
-    mutant overlay-out-of-key 's|"\$full" "\$overlay_path" "\$overlay"|"$full" "" ""|'
+    mutant overlay-out-of-key 's|"\$full" "\$overlay_path" "\$overlay"|"$full" "" ""|' "an overlay shares the entry of the tree without it"
     # The entry usable before its build ends.
-    mutant done-before-build 's|^    rm -rf "\$entry"$|    rm -rf "$entry"; mkdir -p "$entry"; : > "$entry/done"|'
-    # The key without the pinned LLVM major.
-    mutant llvm-out-of-key 's|^    llvm=.*$|    llvm=none|'
+    mutant done-before-build 's|^    rm -rf "\$entry"$|    rm -rf "$entry"; mkdir -p "$entry"; : > "$entry/done"|' "a failed build left a usable entry"
     # The key without the host's clang.
     mutant clang-out-of-key 's|^    clang=.*$|    clang=none|' "the key ignores the host's clang"
     # The key without the Rust toolchain.
-    mutant rustc-out-of-key 's|^        rustc -vV 2>/dev/null$|        true|' "the key ignores the Rust toolchain"
+    mutant rustc-out-of-key 's|^    rustc -vV$|    true|' "the key ignores the Rust toolchain"
+    mutant caller-rust 's|^    cd "\$probe/compiler" .*|    :|' "the cache key selects Rust from the caller's tree"
+    # The key without the root's Rust declaration.
+    mutant root-pin-out-of-key 's|^    for path in rust-toolchain rust-toolchain.toml |    for path in |' "the key ignores the root declaration"
     # No trim.
-    mutant no-trim 's|^    measure_cache_trim "\$root".*$|    true|'
+    mutant no-trim 's|^    measure_cache_trim "\$root".*$|    true|' "the cache holds 5 entries after a trim to 2"
     # An entry found is not refreshed.
-    mutant no-refresh 's|^        touch "\$entry/done"$|        true|'
+    mutant no-refresh 's|^        touch "\$entry/done"$|        true|' "an entry a call had just found was taken away by the next build's trim"
     # The build's length is not reported on the log.
-    mutant no-built-line 's|^    echo "measure-build-cache: built .*$|    true|'
-    echo "measure build cache: 8 mutants were detected"
+    mutant no-built-line 's|^    echo "measure-build-cache: built .*$|    true|' "a first build printed no built line with whole seconds"
+    echo "measure build cache: 9 mutants were detected"
 fi
 
 # Run the workflow's prepare step with an incomplete entry and a real check
@@ -254,8 +316,7 @@ MEASUREMENT
         body && /^          / { print substr($0, 11) }
     ' "$here/workflows/measure.yml" > "$workflow/prepare"
     [ -s "$workflow/prepare" ] || die "could not read the workflow prepare step"
-    # The key includes the active Rust toolchain, so compute it where the
-    # workflow runs its first side.
+    # Set up the entry the first side will request.
     entry=$MEASURE_CACHE_ROOT/$(cd "$RUNNER_TEMP/base" && measure_tree_key "$one")
     mkdir -p "$entry/tree"
     printf 'work in progress\n' > "$entry/tree/in-progress"

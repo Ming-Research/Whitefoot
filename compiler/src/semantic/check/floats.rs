@@ -275,7 +275,9 @@ mod tests {
         ] {
             assert!(parse_float_literal(first.as_bytes()).is_ok(), "{first}");
             assert_eq!(
-                parse_float_literal(later.as_bytes()).unwrap_err().as_deref(),
+                parse_float_literal(later.as_bytes())
+                    .unwrap_err()
+                    .as_deref(),
                 Some(first),
                 "{later}"
             );
