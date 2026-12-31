@@ -49,6 +49,14 @@ theorem atPoint_name (pos : SPos) (phase : Nat) (tag : String) : PointName s!"{p
     exact List.mem_append_right _ (by decide)
   exact ((Marked.more dot (toString phase)).more " ").more tag
 
+/-- A name made at a statement's first point, whose phase the source writes out. -/
+theorem atStart_name (pos : SPos) (tag : String) : PointName s!"{pos}.0 {tag}" := by
+  refine ⟨((pointed_position pos).append ".0 ").append tag, ?_⟩
+  have dot : '.' ∈ (toString pos ++ ".0 ").toList := by
+    rw [String.toList_append]
+    exact List.mem_append_right _ (by decide)
+  exact Marked.more dot tag
+
 theorem _root_.Kernel.SoloArgumentNames.Marked.unlike {name : String} (h : Marked name) : Unlike name :=
   ⟨'.', h, by decide⟩
 
@@ -507,12 +515,16 @@ theorem put_result {rd : ActReads σ} {fuel : Nat} {dc : DeclaredCall σ} {param
   unfold updateActs at h
   obtain ⟨⟨_,_⟩,_,h⟩ := Option.bind_eq_some_iff.mp h
   dsimp only at h
-  obtain ⟨⟨_,_⟩,_,h⟩ := Option.bind_eq_some_iff.mp h
-  obtain ⟨⟨as,made⟩,found,h⟩ := Option.bind_eq_some_iff.mp h
-  cases h
-  have eq : info.result = result := info_result (as, info) found
-  rw [eq]
-  exact named
+  split at h
+  all_goals
+    obtain ⟨⟨_,_⟩,take,h⟩ := Option.bind_eq_some_iff.mp h
+    cases take
+  all_goals
+    obtain ⟨⟨as,made⟩,found,h⟩ := Option.bind_eq_some_iff.mp h
+    have eq : made.result = result := info_result (as, made) found
+    cases h
+    rw [eq]
+    exact named
 
 theorem afterPut {info : CallInfo σ} {put : Act σ} (h : Shaped put) (named : Unlike info.result) :
     After (some { info, after := [put] }) := ⟨batch_cons h batch_nil, named⟩
@@ -526,7 +538,7 @@ theorem stmtEdges_edges (prm : RowParams) (sp : SourceStateParams σ) (src : Sou
     exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding alone
     form i moved fields apart values tag targets binders guard
   have hnm : ∀ tag, PointName (nm tag) := fun tag => atPoint_name pt.pos pt.phase tag
-  have hnm0 : ∀ tag, PointName (nm0 tag) := fun tag => atPoint_name pt.pos 0 tag
+  have hnm0 : ∀ tag, PointName (nm0 tag) := fun tag => atStart_name pt.pos tag
   have hM : ∀ tag, Marked (nm tag) := fun tag => (hnm tag).marked
   have hU : ∀ tag, Unlike (nm tag) := fun tag => (hnm tag).unlike
   have hU0 : ∀ tag, Unlike (nm0 tag) := fun tag => (hnm0 tag).unlike
@@ -800,7 +812,7 @@ theorem symEdges_shaped (prm : RowParams) (sp : SourceStateParams σ) (src : Sou
         · split
           · intro e he
             obtain rfl := List.mem_singleton.1 he
-            exact ⟨partMove_batch (fun tag => (atPoint_name pt.pos pt.phase tag).marked) (by assumption),trivial⟩
+            exact ⟨partMove_batch (fun tag => (atStart_name pt.pos tag).marked) (by assumption),trivial⟩
           · exact edges_nil
         · split
           · intro e he

@@ -282,9 +282,10 @@ private theorem alternative (s : State σ) (ts : List RefTarget) (x ref : String
   obtain ⟨a, m⟩ := acc
   unfold alternativeStep
   dsimp only
-  split
-  · exact refl _
-  · exact node _ (unused _ (Unlike.append (x := "observation ") ⟨'v', by decide, by decide⟩ _) _) _ _
+  split <;> split
+  all_goals first
+    | exact refl _
+    | exact node _ (unused _ (Unlike.append (x := "observation ") ⟨'v', by decide, by decide⟩ _) _) _ _
 
 theorem alternatives (s : State σ) (m : ReadMap) (x ref : String) (ev : String → Option String) :
     NamesFrom s (s.mapAlternatives m x ref ev).1 := by
