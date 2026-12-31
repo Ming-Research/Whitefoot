@@ -137,7 +137,8 @@ use Time::HiRes ();
 my $record = 'proof/.lake/whitefoot-sources';
 my $times = 'proof/whitefoot-times';
 my %arguments = (record => 0, classify => 1, cold => 1, partial => 4, joined => 1, failed => 4, select => 2, split => 3, 'formal-split' => 3,
-    keep => 5, supersede => 2);
+    keep => 5, supersede => 2,
+    share => 4);
 my $mode = shift @ARGV // '';
 defined $arguments{$mode} && @ARGV == $arguments{$mode}
     or die "usage: proof-sources.pl record | classify PLAN | cold PLAN | partial CHECK BUILD PLAN LOG | joined PLAN"
@@ -869,7 +870,9 @@ sub joined {
     printf "%d %.0f %d\n", scalar @left, sum0(@planned{@left}) / 1000, keys(%planned) - @left;
 }
 
-sub split_build {
+# The modules to rebuild from the entry KEY, the known times, and why one machine
+# builds them all, where one does.
+sub to_divide {
     my ($key, $machines, $seconds) = @_;
     $machines =~ /\A[1-9][0-9]*\z/ && $seconds =~ /\A[0-9]+\z/
         or die "split takes whole numbers, not '$machines' and '$seconds'\n";
@@ -889,13 +892,20 @@ sub split_build {
     }
     my %rebuilt = with_importers(@changed);
     my %interval = kept_intervals();
-    my ($unavailable, $score) = estimate(\%rebuilt, $processors, %interval);
-    my (@machines, $why);
-    if (defined $unavailable) {
-        $why = $unavailable;
-    } elsif ($score < 1000 * $processors * $seconds) {
-        $why = sprintf 'the build is estimated at %.0f s, under %d s', $score / (1000 * $processors), $seconds;
-    } else {
+    my ($why, $score) = estimate(\%rebuilt, $processors, %interval);
+    $why //= sprintf 'the build is estimated at %.0f s, under %d s', $score / (1000 * $processors), $seconds
+        if ($score // 0) < 1000 * $processors * $seconds;
+    return (\%rebuilt, \%interval, $why);
+}
+
+sub split_build {
+    my ($key, $machines, $seconds) = @_;
+    my $processors = 4;
+    my ($rebuilt, $interval, $why) = to_divide($key, $machines, $seconds);
+    my %rebuilt = %$rebuilt;
+    my %interval = %$interval;
+    my @machines;
+    if (!defined $why) {
         my %weight = weights(%interval);
         @machines = divide(\%rebuilt, $machines, \%weight, \%interval);
         $why = 'only files that the last machine builds changed';
@@ -914,6 +924,92 @@ sub split_build {
     my $json = JSON::PP->new;
     write_outputs(
         parts => $json->encode([0 .. $#machines]),
+        targets => $json->encode(\@targets),
+        estimates => $json->encode(\@estimates),
+    );
+}
+
+# The seconds from the end of a module on one machine to its use on another
+# (proof-share.pl and the action proof-share).
+use constant EXCHANGE => 15;
+
+# Gives each module of $needs, which maps it to the modules to rebuild that it
+# imports, to the machine where it ends first when what another machine makes
+# comes EXCHANGE seconds later. The longest remaining chain goes first, so what a
+# module imports is placed before it. Returns the machine and the end of each.
+sub place {
+    my ($machines, $weight, $order, $needs) = @_;
+    my @processors = map { [(0) x 4] } 1 .. $machines;
+    my (%machine, %end);
+    for my $name (@$order) {
+        my @best;
+        for my $number (0 .. $machines - 1) {
+            my $ready = max(0, map { $end{$_} + ($machine{$_} == $number ? 0 : 1000 * EXCHANGE) } @{ $needs->{$name} });
+            # The processor that is free last by then, or else first.
+            my $free = $processors[$number];
+            my @idle = grep { $free->[$_] <= $ready } 0 .. $#$free;
+            my ($one) = @idle ? sort { $free->[$b] <=> $free->[$a] || $a <=> $b } @idle
+                : sort { $free->[$a] <=> $free->[$b] || $a <=> $b } 0 .. $#$free;
+            my $end = max($ready, $free->[$one]) + $weight->{$name};
+            @best = ($end, $number, $one) if !@best || $end < $best[0];
+        }
+        ($end{$name}, $machine{$name}, my $one) = @best;
+        $processors[ $machine{$name} ][$one] = $end{$name};
+    }
+    return (\%machine, \%end);
+}
+
+# Divides a build over machines that each make their own modules and take the
+# others' while the build goes on, so that each module is made once.
+sub share {
+    my ($key, $machines, $seconds, $plan) = @_;
+    my ($rebuilt, $interval, $why) = to_divide($key, $machines, $seconds);
+    my (%needs, %needed, %tail, @order, $machine, $end);
+    if (!defined $why) {
+        my %last = left_to_last();
+        my %weight = weights(%$interval);
+        %needs = map { my $name = $_; $name => [grep { $rebuilt->{$_} } sort keys %{ $imports{$name} // {} }] }
+            grep { !$last{$_} } keys %$rebuilt;
+        for my $name (sort keys %needs) { push @{ $needed{$_} }, $name for @{ $needs{$name} } }
+        my $tail;
+        $tail = sub {
+            no warnings 'recursion';
+            my ($name) = @_;
+            return $tail{$name} //= $weight{$name} + max(0, map { $tail->($_) } @{ $needed{$name} // [] });
+        };
+        @order = sort { $tail->($b) <=> $tail->($a) || $a cmp $b } sort keys %needs;
+        ($machine, $end) = place($machines, \%weight, \@order, \%needs);
+        $why = 'only files that the last machine builds changed';
+    }
+    # Lean reads what a module imports through others too, so a machine takes
+    # every module that its own import, directly or not.
+    my %taken;
+    for my $number (0 .. $machines - 1) {
+        my @queue = grep { $machine->{$_} == $number } @order;
+        my %seen = map { $_ => 1 } @queue;
+        while (defined(my $name = shift @queue)) {
+            push @queue, grep { !$seen{$_}++ } @{ $needs{$name} };
+        }
+        $taken{$_} = 1 for grep { $machine->{$_} != $number } keys %seen;
+    }
+    open my $out, '>', $plan or die "write $plan: $!\n";
+    printf {$out} "%05d %d %s %s\n", $_, $machine->{ $order[$_] }, $taken{ $order[$_] } ? 'shared' : 'own', $order[$_] for 0 .. $#order;
+    close $out or die "write $plan: $!\n";
+    my (@parts, @targets, @estimates);
+    for my $number (0 .. $machines - 1) {
+        my @own = grep { $machine->{$_} == $number } @order or next;
+        push @parts, $number;
+        push @estimates, sprintf '%.3f', max(@$end{@own}) / 1000;
+        push @targets, join ' ', map { s/\.lean\z//r =~ tr{/}{.}r =~ s/\A/+/r }
+            sort grep { !grep { $machine->{$_} == $number } @{ $needed{$_} // [] } } @own;
+        printf "Machine %d makes %d of %d modules, the last after an estimated %.0f s.\n",
+            $number, scalar @own, scalar keys %$rebuilt, $estimates[-1];
+    }
+    print "One machine builds it all: $why.\n" unless @parts;
+    require JSON::PP;
+    my $json = JSON::PP->new;
+    write_outputs(
+        parts => $json->encode(\@parts),
         targets => $json->encode(\@targets),
         estimates => $json->encode(\@estimates),
     );
@@ -1059,6 +1155,8 @@ if ($mode eq 'record') {
     choose(@ARGV);
 } elsif ($mode eq 'split' || $mode eq 'formal-split') {
     split_build(@ARGV);
+} elsif ($mode eq 'share') {
+    share(@ARGV);
 } elsif ($mode eq 'supersede') {
     # Nothing here is a failure of the check whose build was kept.
     eval { supersede(@ARGV); 1 } or print "No more kept builds are deleted: $@";

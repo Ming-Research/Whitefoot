@@ -287,11 +287,20 @@ jobs:
           if [[ $KIND == precheck ]]; then
             echo "One machine builds it all: a waiting work's check before its turn."
           elif grep -q WHITEFOOT_PROOF_TARGETS .github/proof-check.sh; then
-            GITHUB_OUTPUT="$RUNNER_TEMP/split" perl "$RUNNER_TEMP/proof-start.pl" formal-split "$KEY" 8 300
+            GITHUB_OUTPUT="$RUNNER_TEMP/split" perl "$RUNNER_TEMP/proof-start.pl" share "$KEY" 8 300 "$RUNNER_TEMP/plan"
             cat "$RUNNER_TEMP/split" >> "$GITHUB_OUTPUT"
             sed -n '/^parts<</{n;p;}' "$RUNNER_TEMP/split" |
               jq -r '"part_jobs=" + (map("\"Lean part (\(.))\": \"success\"") | join(", "))' >> "$GITHUB_OUTPUT"
           fi
+
+      # Which machine makes each module, for the parts.
+      - uses: actions/upload-artifact@v7
+        if: ${{ steps.split.outputs.parts && steps.split.outputs.parts != '[]' }}
+        with:
+          name: proof-plan
+          path: ${{ runner.temp }}/plan
+          retention-days: 1
+          if-no-files-found: error
 
   part:
     name: Lean part (${{ matrix.part }})
@@ -346,7 +355,34 @@ jobs:
           key: ${{ needs.scope.outputs.key }}
           restore-keys: ${{ needs.scope.outputs.restore_keys }}
 
-      # The files made since the mark are this part's products.
+      # The scripts of the exchange are this workflow's, as those that divide.
+      - name: Take the scripts of the exchange
+        run: |
+          git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth=1 origin "$GITHUB_SHA"
+          git show "$GITHUB_SHA:.github/proof-share.pl" > "$RUNNER_TEMP/proof-share.pl"
+          mkdir -p .github/actions/proof-share
+          for file in action.yml index.js; do
+            git show "$GITHUB_SHA:.github/actions/proof-share/$file" > ".github/actions/proof-share/$file"
+          done
+      - uses: actions/download-artifact@v8
+        with:
+          name: proof-plan
+          path: ${{ runner.temp }}/share
+      - name: Put the exchange in Lean's place
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          printf '%s' "$PART" > "$RUNNER_TEMP/share/machine"
+          perl "$RUNNER_TEMP/proof-share.pl" install "$RUNNER_TEMP/share" "$(cd proof && elan which lean)"
+      - name: Exchange products with the other machines
+        uses: ./.github/actions/proof-share
+        with:
+          directory: ${{ runner.temp }}/share
+
+      # The files made since the mark are this part's products. Lake runs one
+      # build of this machine's modules. Its `lean` waits for a module that
+      # another machine makes, so Lake has a thread for each module that may wait,
+      # and proof-share.pl lets four of them compile at once.
       - name: Build this machine's modules
         id: build
         env:
@@ -355,6 +391,7 @@ jobs:
           WHITEFOOT_PROOF_ESTIMATE: ${{ fromJSON(needs.scope.outputs.estimates)[matrix.part] }}
         run: |
           touch "$RUNNER_TEMP/mark"
+          export LEAN_NUM_THREADS=$(( $(wc -l < "$RUNNER_TEMP/share/plan") + 4 ))
           bash .github/proof-check.sh "$RUNNER_TEMP/proof-logs"
 
       # The posix format keeps the fractions of a file's time, which the module
@@ -363,9 +400,11 @@ jobs:
         id: pack
         if: ${{ !cancelled() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure') }}
         run: |
+          touch "$RUNNER_TEMP/share/end"
           mkdir -p "$RUNNER_TEMP/products" proof/.lake/build
           cd proof
           find .lake/build -type f -newer "$RUNNER_TEMP/mark" -print0 |
+            perl "$RUNNER_TEMP/proof-share.pl" made "$RUNNER_TEMP/share" |
             tar --format=posix -I 'zstd -T0 -3' --null -T - -cf "$RUNNER_TEMP/products/part.tar.zst"
           ls -l "$RUNNER_TEMP/products"
       - uses: actions/upload-artifact@v7
@@ -376,6 +415,20 @@ jobs:
           compression-level: 0
           retention-days: 1
           if-no-files-found: error
+
+      # The last products of this machine may still be on their way to the others.
+      - name: Say what was exchanged
+        if: always()
+        run: |
+          touch "$RUNNER_TEMP/share/end"
+          for _ in $(seq 60); do
+            [ ! -e "$RUNNER_TEMP/share/ended" ] || break
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/share/exchange.log" || true
+          if [ -s "$RUNNER_TEMP/share/compiled-here" ]; then
+            echo "::warning::This machine compiled $(wc -l < "$RUNNER_TEMP/share/compiled-here") modules that another was to give."
+          fi
 
       - name: Hold the stage to its time budget
         if: always()

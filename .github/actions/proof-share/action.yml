@@ -1,0 +1,9 @@
+name: Exchange the products of a divided Lean build
+description: Starts a process that gives the other machines of this run what this one makes, and takes what they make, until the job ends.
+inputs:
+  directory:
+    description: The directory that .github/proof-share.pl was installed with.
+    required: true
+runs:
+  using: node24
+  main: index.js
