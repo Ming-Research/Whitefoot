@@ -161,7 +161,132 @@ theorem perform (s : State σ) (a : Act σ) (other : ∀ name r args ty, a ≠ .
   | binder => exact binder _ _ _ _ _
   | leave => exact same rfl
 
+/-! ## Loop headers -/
+
+private theorem overlaid (s : State σ) (h : HeaderInfo) : RowsFrom s (headerBases s h) := by
+  unfold headerBases
+  dsimp only
+  refine RowsFrom.trans ?_ (fold ?_ _ _)
+  · refine fold ?_ _ _
+    intro s r
+    dsimp only
+    split
+    · split
+      · exact same (addNode_facts _ _ _ _)
+      · exact refl _
+    · exact refl _
+  · intro s key
+    exact same (addNode_facts _ _ _ _)
+
+private theorem summarized (s : State σ) (h : HeaderInfo) : RowsFrom s (headerSummaries s h) := by
+  unfold headerSummaries
+  dsimp only
+  refine (overlaid s h).trans (fold ?_ _ _)
+  rintro s ⟨r, ts⟩
+  dsimp only
+  split
+  · intro g mem row
+    dsimp only [State.setRoot] at mem
+    rw [addNode_facts] at mem
+    exact fold (fun s key => same (addNode_facts _ _ _ _)) _ _ g (before_value _ _ _ _ row mem) row
+  · exact refl _
+
+private theorem counted (s : State σ) (derive : State σ → Obligation → Bool) (h : HeaderInfo) :
+    RowsFrom (headerSummaries s h) (headerValues σ derive s h) := by
+  unfold headerValues
+  dsimp only
+  cases h.counted with
+  | none => exact refl _
+  | some b =>
+    dsimp only
+    have old := valuesFor (headerSummaries s h) [b.lower, b.upper] (fun _ => none) (some [])
+    generalize (headerSummaries s h).valuesFor [b.lower, b.upper] (fun _ => none) (some []) = pair at old ⊢
+    obtain ⟨u, m⟩ := pair
+    dsimp only at old ⊢
+    split
+    · split
+      · next ty _ =>
+        have step := old.trans (value u b.value .own ty)
+        let z := ((u.addValue b.value .own ty).addNode b.ver (.ver (.value b.value)) ty).setRoot b.root b.ver
+        have node : RowsFrom (headerSummaries s h)
+            { z with names := (b.name, b.root) :: z.names.filter (·.1 != b.name) } :=
+          step.trans (same (addNode_facts _ b.ver (.ver (.value b.value)) ty))
+        split
+        · exact (node.trans (fact _ _ _ _ _ (by decide))).trans (fact _ _ _ _ _ (by decide))
+        · exact node.trans (fact _ _ _ _ _ (by decide))
+      · exact old
+    · exact old
+
+/-- A loop's header has the row facts of the state on entering the loop. -/
+theorem header (derive : State σ → Obligation → Bool) (s : State σ) (h : HeaderInfo) :
+    RowsFrom s (header σ derive s h) := by
+  have before := (summarized s h).trans (counted s derive h)
+  unfold Kernel.header
+  dsimp only
+  split
+  · have read := valuesFor (headerValues σ derive s h)
+      ((h.invariants.map HeaderInvariant.stated).flatMap Stated.names).eraseDups (fun _ => none)
+      (some ((h.invariants.map HeaderInvariant.stated).flatMap Stated.readUses))
+    generalize (headerValues σ derive s h).valuesFor
+      ((h.invariants.map HeaderInvariant.stated).flatMap Stated.names).eraseDups (fun _ => none)
+      (some ((h.invariants.map HeaderInvariant.stated).flatMap Stated.readUses)) = pair at read ⊢
+    obtain ⟨u, m⟩ := pair
+    dsimp only at read ⊢
+    refine (before.trans read).trans (fold ?_ _ _)
+    rintro s ⟨body, i⟩
+    exact mapped _ _ _ _ _ (by decide) _
+  · exact before
+
+/-! ## Calls -/
+
+private theorem written (s : State σ) (info : CallInfo σ) : RowsFrom s (callWritten σ s info) := by
+  unfold callWritten
+  dsimp only
+  refine fold ?_ _ _
+  rintro s ⟨⟨r, row⟩, i⟩
+  exact through _ _ _ _ _ _ _
+
+private theorem valued (s : State σ) (info : CallInfo σ) : RowsFrom s (callValued σ s info) := by
+  unfold callValued
+  split
+  · refine (written s info).trans (fold ?_ _ _)
+    intro s x
+    unfold storedStep
+    split
+    · split
+      · exact same (addNode_facts _ _ _ _)
+      · exact refl _
+    · exact refl _
+  · exact written s info
+
+private theorem readBack (s : State σ) (info : CallInfo σ) : RowsFrom s (callReadMap σ s info).1 := by
+  unfold callReadMap
+  dsimp only
+  refine ((valued s info).trans (value _ _ _ _)).trans (folded Prod.fst _ ?_ _ (_, _))
+  rintro ⟨u, m⟩ ⟨p, r⟩
+  dsimp only
+  split
+  · exact refl _
+  · split
+    · exact selections _ _ _ _ _ _ _ _
+    · exact alternatives _ _ _ _ _
+
+/-- A call's continuation has the row facts of the state before the call. -/
+theorem callContinuation (s : State σ) (info : CallInfo σ) : RowsFrom s (callContinuation σ s info) := by
+  have read := readBack s info
+  unfold Kernel.callContinuation
+  generalize callReadMap σ s info = pair at read ⊢
+  obtain ⟨u, m⟩ := pair
+  dsimp only at read ⊢
+  refine (read.trans (fold ?_ _ _)).trans (fold ?_ _ _)
+  · rintro s ⟨e, k⟩
+    exact mapped _ _ _ _ _ (by decide) _
+  · rintro s ⟨body, k⟩
+    exact mapped _ _ _ _ _ (by decide) _
+
 #print axioms perform
+#print axioms header
+#print axioms callContinuation
 
 end RowsFrom
 

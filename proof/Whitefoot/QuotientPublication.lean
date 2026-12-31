@@ -570,7 +570,7 @@ private theorem leg (s : State σ) (m : ReadMap) (x ref : String) (t : RefTarget
   · exact same (addNode_facts _ _ _ _)
   · exact readVer _ _ _ _
 
-private theorem selections (s : State σ) (m : ReadMap) (x ref : String) (t : RefTarget)
+theorem selections (s : State σ) (m : ReadMap) (x ref : String) (t : RefTarget)
     (entry : Option (String × String)) (name : String) (activation : Bool) :
     RowsFrom s (s.mapSelections m x ref t entry name activation).1 := by
   cases hv : s.rootVer t.root with
@@ -609,7 +609,7 @@ private theorem selections (s : State σ) (m : ReadMap) (x ref : String) (t : Re
       refine ((now.trans initial).trans len).trans (same ?_)
       rw [guardRead_facts, guardRead_facts, guardRead_facts]
 
-private theorem alternatives (s : State σ) (m : ReadMap) (x ref : String)
+theorem alternatives (s : State σ) (m : ReadMap) (x ref : String)
     (ev : String → Option String) : RowsFrom s (s.mapAlternatives m x ref ev).1 := by
   have len (ts : List RefTarget) (isRange : Bool) (r : State σ × ReadMap) :
       (alternativeLength x ref ts isRange r).1.facts = r.1.facts := by
@@ -726,7 +726,7 @@ namespace RowsFrom
 
 open StateProof
 
-private theorem folded {α β : Type} (state : α → State σ) (step : α → β → α)
+theorem folded {α β : Type} (state : α → State σ) (step : α → β → α)
     (keep : ∀ a b, RowsFrom (state a) (state (step a b))) (xs : List β) (a : α) :
     RowsFrom (state a) (state (xs.foldl step a)) := by
   induction xs generalizing a with

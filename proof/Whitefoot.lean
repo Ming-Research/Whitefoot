@@ -793,6 +793,9 @@ public import Whitefoot.RowTransfers
 public import Whitefoot.TableEquations
 public import Whitefoot.SiteRowTypes
 public import Whitefoot.SiteMeasures
+public import Whitefoot.SitePoints
+public import Whitefoot.SiteRuns
+public import Whitefoot.SiteLaunch
 public import Whitefoot.QuotientRows
 public import Whitefoot.QuotientValues
 public import Whitefoot.SiteTypes

@@ -290,6 +290,20 @@ theorem performs_covered (laws : StateLaws (siteStateSetting src)) {st : SiteSta
       exact sub
     exact fun n hn => (keeps n hn).trans (Identities.keeps_down wf next inside kept n hn)
 
+/-- A run of steps keeps the nodes of its first state. -/
+theorem performs_nodes (laws : StateLaws (siteStateSetting src)) {st : SiteState src}
+    {acts : List (Act (siteStateSetting src))} {a b : ArrivalAt (siteStateSetting src)}
+    {prior out : SValuation → Prop} (run : Performs st acts a b prior out) (wf : st.WellFormed = true) :
+    ∀ n ∈ st.nodes, n ∈ (siteActs st acts).nodes := by
+  induction run with
+  | nil => exact fun _ hn => hn
+  | cons s act acts a b c prior out formed _ _ _ _ ih =>
+    obtain ⟨sub, ordinary⟩ := Identities.perform_ok laws wf formed
+    intro n hn
+    refine ih (siteAct_wf ordinary (records_formed laws wf formed)) n ?_
+    rw [siteAct_nodes]
+    exact sub n hn
+
 #print axioms siteAct_typed
 #print axioms performs_covered
 
