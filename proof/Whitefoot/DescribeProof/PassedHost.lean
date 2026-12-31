@@ -36,29 +36,6 @@ theorem HostReferencesAt.mem {σ : RelSetting} {params : List (RootEntry σ)} {h
   obtain ⟨i, at_⟩ := List.getElem?_of_mem he
   exact List.mem_of_getElem? (order i e.held (by rw [List.getElem?_map, at_, Option.map_some]) ref)
 
-/-- Membership fixes the value of a reference slot unless the final
-event supplies two different references. Compare full captures here,
-including the bases and key sets of empty ranges. -/
-def DifferentHostReferences (hs : List Held) : Prop :=
-  ∃ u ∈ hs, u.targets.isSome = true ∧ ∃ v ∈ hs, v.targets.isSome = true ∧ u ≠ v
-
-theorem host_reference_order {σ : RelSetting} {params : List (RootEntry σ)}
-    {physical checked : List Held}
-    (modes : (params.map (·.held)).map (·.targets.isSome) = physical.map (·.targets.isSome))
-    (slots : ∀ (i : Nat) u, physical[i]? = some u → u.targets.isSome = true → checked[i]? = some u)
-    (members : HostReferencesIn params checked)
-    (distinct : DifferentHostReferences checked → HostReferencesAt params checked) :
-    HostReferencesAt params checked := by
-  intro i u found ref
-  have flag := congrArg (fun xs : List Bool => xs[i]?) modes.symm
-  rw [List.getElem?_map, List.getElem?_map, found, Option.map_some, ref] at flag
-  obtain ⟨v, pos, kind⟩ := Option.map_eq_some_iff.mp flag
-  have slot := slots i v pos kind
-  by_cases eq : u = v
-  · exact eq.symm ▸ slot
-  obtain ⟨e, he, rfl⟩ := List.mem_map.mp (List.mem_of_getElem? found)
-  exact distinct ⟨_, members e he ref, ref, v, List.mem_of_getElem? slot, kind, eq⟩ i _ found ref
-
 /-- Resolve the operand at the same index as its checked parameter.
 Only the event's explicit actuals omit an update's leading value. -/
 theorem host_reference_at {σ : RelSetting} {params : List (RootEntry σ)}

@@ -73,13 +73,92 @@ theorem host_captures {R : Reader} {w : Witness R} {permits : HostPermits} {src 
   exact ⟨e, y, q, FormsProof.lookup_named (List.nodup_cons.mp ret.2.1).2 he, rfl, cap, sel⟩
 
 /-- Static correspondence for the body and signature selected by one
-host lookup. The update operand counts towards the parameter index. -/
+host lookup. The update operand counts towards the parameter index. The kind
+recorded for a parameter says whether it takes a range, and of what. -/
 def HostReferenceParameters {R : Reader} (w : Witness R) (src : SourceProgram)
     (index : Nat) (cb : Body R.BodyTy) (sig : EntrySig (R.setting src)) : Prop :=
   ∀ (k : Nat) x ty rty, sig.params[k]? = some (x, ty, true) →
     (R.setting src).referent ty = some rty → ∃ t, cb.params[k]? = some (x, t, BindMode.ref) ∧
-      R.ownType src rty = some t ∧ ((sig.ranges.lookup x).isSome = true →
-        w.types.runs index x = some ((R.setting src).entryElement rty).isSome)
+      R.ownType src rty = some t ∧
+        w.types.runs index x = (sig.ranges.lookup x).map fun _ => ((R.setting src).entryElement rty).isSome
+
+/-- The kind recorded for a reference parameter is that of the operand the
+last event resolves at its index, an empty range's included. -/
+theorem host_kind_at_row {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
+    {env : Env} {start : EntryStart} {received : start.Formed}
+    (d : RowDone (Started SiteCode) SourcePt R.BodyTy)
+    (h : LandsAt w permits src env start received d.m)
+    (run : d.R = (w.realized src env start received).run)
+    {dest : Place} {writes : List Place} (call : HostPlaces.HostCall d dest writes)
+    {fn : HostFn} {args : List Owned} {waits : Bool} {next : SourcePt}
+    (ctl : d.ctl = .host fn args waits dest writes next)
+    {params : List (RootEntry (R.setting src).toRelSetting)}
+    (order : ∀ last hs, d.node.evs.getLast? = some last →
+      hostPassed d.context (d.R.val d.m d.f) d.store d.f.act last args = some hs → HostReferencesAt params hs)
+    {k : Nat} {x : String} {t : R.BodyTy} {u : Held} (slot : call.cb.params[k]? = some (x, t, .ref))
+    (at_ : (params.map (·.held))[k]? = some u) (ref : u.targets.isSome = true) :
+    u.base.map RunBase.keyed = w.types.runs call.f x := by
+  obtain ⟨i, p, pos, actual, typed, selected, _⟩ := host_reference_at d call ctl order slot at_ ref
+  subst k
+  have named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true := by rw [run]; exact h.ownership.named
+  have refs : referencesFormed d.R.prog w.types.runs (Code.entryStart (P := SourcePt) d.R.code).args = true := by
+    rw [run]; exact h.rows.references
+  obtain ⟨rest, stack⟩ := d.running.2.2.2.2.2
+  have counted : ∀ m, d.R.UpTo d.m m → ∀ p v, m.store.get? p = some v → v.counted := by
+    rw [run]
+    exact fun m before => h.counted m (Realized.run_passedBy.mp before)
+  have initial := ReferenceKinds.held_before (R := d.R) named refs counted
+    d.reached d.running.2.1 d.running.2.2.1 stack
+  have after := ReferenceKinds.row_held (R := d.R) named refs h.countedAt d.reached d.running stack
+    d.toRowWhole.ran initial d.point d.body
+  exact EntryRows.selected_kind d named refs after call.last call.callee call.body actual slot selected ref
+
+/-- An operand is a range exactly where the declaration says so. The control's
+list of writes shows it neither for a read-only operand nor for an empty range. -/
+theorem host_ranges_at_row {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
+    {env : Env} {start : EntryStart} {received : start.Formed}
+    (d : RowDone (Started SiteCode) SourcePt R.BodyTy)
+    (h : LandsAt w permits src env start received d.m)
+    (run : d.R = (w.realized src env start received).run)
+    {dest : Place} {writes : List Place} (call : HostPlaces.HostCall d dest writes)
+    {fn : HostFn} {args : List Owned} {waits : Bool} {next : SourcePt}
+    (ctl : d.ctl = .host fn args waits dest writes next)
+    {params : List (RootEntry (R.setting src).toRelSetting)}
+    (order : ∀ last hs, d.node.evs.getLast? = some last →
+      hostPassed d.context (d.R.val d.m d.f) d.store d.f.act last args = some hs → HostReferencesAt params hs)
+    {t : CallTarget} {sig : EntrySig (R.setting src)} {ty : (R.setting src).Ty}
+    {written : List (R.setting src).Ty} {decl : DeclaredFn (R.setting src)}
+    (declared : HostReferenceParameters w src call.f call.cb sig)
+    (agree : DeclarationAgrees R src t sig ty written decl)
+    (listed : params.map (fun e => (e.name, e.ty, e.held.targets.isSome)) = sig.params) :
+    ∀ e ∈ params, e.held.base.isSome = (sig.ranges.lookup e.name).isSome := by
+  intro e he
+  obtain ⟨k, at_⟩ := List.getElem?_of_mem he
+  have param : sig.params[k]? = some (e.name, e.ty, e.held.targets.isSome) := by
+    rw [← listed, List.getElem?_map, at_, Option.map_some]
+  by_cases ref : e.held.targets.isSome = true
+  · rw [ref] at param
+    obtain ⟨rty, refers⟩ := Option.isSome_iff_exists.mp
+      (EntrySig.formed_refs agree.formed _ (List.mem_of_getElem? param))
+    obtain ⟨_, slot, _, table⟩ := declared k e.name e.ty rty param refers
+    have kind := host_kind_at_row d h run call ctl order slot
+      (by rw [List.getElem?_map, at_, Option.map_some]) ref
+    have ranges := congrArg Option.isSome (kind.trans table)
+    rw [Option.isSome_map, Option.isSome_map] at ranges
+    exact ranges
+  · have owned : e.held.targets.isSome = false := Bool.eq_false_iff.mpr ref
+    rw [owned] at param
+    have names := congrArg (fun l : List String => l[k]?) agree.params.1
+    have flags := congrArg (fun l : List Bool => l[k]?) agree.modes
+    simp only [List.getElem?_map, param, Option.map_some] at names flags
+    obtain ⟨p, there, name⟩ := Option.map_eq_some_iff.mp names.symm
+    rw [there, Option.map_some] at flags
+    have flag : (p.2 != .owned) = false := (Option.some.inj flags).symm
+    have mode : p.2 = .owned := by simpa using flag
+    rw [← name, agree.ranges p (List.mem_of_getElem? there), mode]
+    cases held : e.held with
+    | owned => rfl
+    | ref | range => rw [held] at owned; cases owned
 
 /-- Use the same last event for the operand's type, selection and range
 kind. The static correspondence is indexed by the complete parameter list. -/
@@ -103,31 +182,21 @@ theorem host_captures_at_row {R : Reader} {w : Witness R} {permits : HostPermits
     EntryArguments.Captures sig s params := by
   apply captures_at_host d call same (order call.e call.hs call.last (call.passed fn args waits next ctl)).mem
   refine host_captures h.static passed ret ?_
-  intro k x ty u rty param at_ ref mode refers
+  intro k x ty u rty param at_ ref _ refers
   obtain ⟨t, slot, own, table⟩ := declared k x ty rty param refers
+  have keyed := host_kind_at_row d h run call ctl order slot at_ ref
   obtain ⟨i, p, pos, actual, typed, selected, kind⟩ := host_reference_at d call ctl order slot at_ ref
   subst k
   have fit := (HostSites.host_operands call).1 i x p t u actual slot typed selected
-  have named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true := by rw [run]; exact h.ownership.named
-  have refs : referencesFormed d.R.prog w.types.runs (Code.entryStart (P := SourcePt) d.R.code).args = true := by
-    rw [run]; exact h.rows.references
-  obtain ⟨rest, stack⟩ := d.running.2.2.2.2.2
-  have counted : ∀ m, d.R.UpTo d.m m → ∀ p v, m.store.get? p = some v → v.counted := by
-    rw [run]
-    exact fun m before => h.counted m (Realized.run_passedBy.mp before)
-  have initial := ReferenceKinds.held_before (R := d.R) named refs counted
-    d.reached d.running.2.1 d.running.2.2.1 stack
-  have after := ReferenceKinds.row_held (R := d.R) named refs h.countedAt d.reached d.running stack
-    d.toRowWhole.ran initial d.point d.body
-  have keyed := EntryRows.selected_kind d named refs after call.last call.callee call.body actual slot selected ref
   have cells : d.R.tc = R.cells src := by rw [run]; rfl
   change (u.base.isNone || (d.R.tc.rangeElem? t).isSome) = true at kind
   rw [cells] at kind fit
   refine ⟨_, t, own, fit, kind, ?_⟩
   intro b base
-  have range : (sig.ranges.lookup x).isSome = true := by rw [← mode, base]; rfl
-  rw [base, Option.map_some, table range] at keyed
-  exact (Option.some.inj keyed).symm
+  rw [base, Option.map_some, table] at keyed
+  cases look : sig.ranges.lookup x with
+  | none => rw [look] at keyed; cases keyed
+  | some _ => rw [look] at keyed; exact (Option.some.inj keyed).symm
 
 /-- Even when moving an argument empties a binding, the host row
 leaves every reference argument live at the argument arrival. -/

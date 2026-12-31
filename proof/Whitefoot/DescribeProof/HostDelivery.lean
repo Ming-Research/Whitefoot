@@ -3,7 +3,7 @@ module
 public import Whitefoot.DescribeProof.Returns.Restore
 public import Whitefoot.DescribeProof.WaysKept.HostTargets
 public import Whitefoot.OwnProofs.OtherRoots
-public import Whitefoot.DescribeProof.HostInputs
+public import Whitefoot.DescribeProof.InPlaceCalls
 public import Whitefoot.DescribeProof.HostOutcome
 public import Whitefoot.DescribeProof.BodyDelivery
 public import Whitefoot.DescribeProof.HostResult
@@ -81,7 +81,7 @@ theorem read_only_kept {ms earlier : List (Machine SourcePt)} {s : StrandId}
     (kind : t.kind = .host host names false) (agree : DeclarationAgrees R src t sig ty written d)
     (callee : info.callee = t.name)
     (noneWritten : (R.setting src).rowWrites info.callee = [])
-    (plain : (∀ x, ¬ info.readsThrough x) ∨ (info.refs = [] ∧ ∀ e ∈ params, ∃ w, e.held = .owned w))
+    (noReads : ∀ x, ¬ info.readsThrough x)
     (folds : StoresFold a) (typed : StoreTyped (R.setting src) st a)
     (given : ∀ v, args v → CoversUnder (R.setting src) st a v → ReturnArgs (R.setting src) st info v params)
     (checked : ∀ v, args v → CoversUnder (R.setting src) st a v →
@@ -98,19 +98,8 @@ theorem read_only_kept {ms earlier : List (Machine SourcePt)} {s : StrandId}
     refine InPlaceCalls.returned_unchanged typed folds empty compared
       (by simp only [rowExecuted, noRow, Option.all_none])
       (by simp only [rowAgrees, noRow, Option.all_none])
-      ?_
-    rcases plain with noReads | ⟨refs, _⟩
-    · exact host_read_sources noReads available st v
-    · intro cl tag mem u hu
-      refine ⟨available cl tag mem u hu, fun _ _ r passed => ?_⟩
-      rw [refs] at passed
-      cases passed
-  · intro e he reads p hp
-    rcases plain with noReads | ⟨_, owned_⟩
-    · exact (noReads e.name reads).elim
-    · obtain ⟨w, held⟩ := owned_ e he
-      rw [held] at hp
-      cases hp
+      (host_read_sources noReads available st v)
+  · exact fun e _ reads => (noReads e.name reads).elim
   · intro v _ _ q mem
     simp [callPlaces, empty] at mem
 
@@ -283,104 +272,5 @@ theorem host_goes_on (h : DescribePremises w permits src env start received)
   intro v _ _ op rowOp
   rw [callee, agree.hostNoRow host names false kind] at rowOp
   cases rowOp
-
-/-- For a target taking values only, the row and the checked declaration
-suffice to recover the caller's store and result. The concrete delivery
-supplies the store at the destination write, including any waiting steps.
-The statement need only take the result. The shared edge proof then
-carries the caller's versions through the continuation. -/
-theorem owned_delivery (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
-    (accepted : AcceptedCodeFormed) (known : CodeKnown R src)
-    (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
-    (so : DescribedSoFar (R := R) src env start received m prior)
-    (reads : ReadsThere R src m prior)
-    {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
-    {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt} {strand : Strand SourcePt}
-    {store : Store} {events : List RowEvent} {fn : HostFn} {args : List Owned} {waits : Bool} {dest : Place}
-    {writes : List Place} {next : SourcePt}
-    (row : CallRow R src prior s f.readAct made earlier g strand store events
-      (.host fn args waits dest writes next))
-    (same : next.caller = g.point.caller)
-    {t : CallTarget} {sig : EntrySig (R.setting src)} {ty : (R.setting src).Ty}
-    {written : List (R.setting src).Ty} {d : DeclaredFn (R.setting src)}
-    (declared : R.declaration src t.name = some (sig, ty, written))
-    (ordinary : t.closes = false) (supplied : d.ctx.supplied = true)
-    (owned : ¬ ∃ p ∈ t.params, p.2 ≠ .owned)
-    (closed : (R.symbolic src).opens (PointReading.statement g.point) = [])
-    {caller : SourceFn} (hf : caller ∈ (R.source src).fns) {e : SymEdge (R.setting src)}
-    (live : e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) caller)
-    (source : e.src = g.point) (dst : e.dst = next)
-    {c : SymCall (R.setting src)} (called : e.call = some c)
-    (acts : ArgumentActs e.acts)
-    {st : State (R.setting src)} {inputs values : SValuation → Prop} {a1 : ArrivalAt (R.setting src)}
-    (initialVersions : VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of g.point)
-      (R.reading src made earlier s g) inputs)
-    (at_ : ArgumentsAt R src made earlier s g e.callPoint e.acts c.info (walkLeaves e c.after).2 st inputs a1 values)
-    (given : ArgumentsGiven R src made s g st e.acts c.info (R.reading src made earlier s g) inputs store events
-      (.host fn args waits dest writes next) a1 values)
-    (five : (SPt.of g.point).phase ≠ 5)
-    (agree : DeclarationAgrees R src t sig ty written d) (formed : sig.formed = true)
-    {r : StrandReach} {act : ActId} {scope : List (String × String)} {fuel : Nat}
-    {trees : List Tree} {mk : SourcePt → List Passed → SourcePt} {u : Store} {acc : List RowEvent}
-    {saved : Place} {resume : Option SourcePt} {nm : String → String} {result site : String}
-    {value : String → Tree → Option (List (Act (R.setting src)) × String)}
-    (ran : execRow r (targetRow mk (R.params src) (R.source src) act scope fuel t trees saved resume) u acc =
-      .ok store events (.host fn args waits dest writes next))
-    (built : callInfoBy value
-      { callee := t.name, decl := d, args := (t.params.map (·.1)).zip trees, way := .target t }
-      nm result site = some (e.acts, c.info)) :
-    let answer := env.inputs.hostOutcome g.origin (made.counts g.origin).hostCalls
-    let entry : RootEntry (R.setting src).toRelSetting :=
-      { name := sig.contract.result, root := .binding g.act sig.contract.result, held := answer, ty }
-    (∀ a2 params atEnd last,
-      f = { g with point := next } → dest = saved →
-      StoreKept R src (m :: prior) s made earlier g store events (.host fn args waits dest writes next)
-        (st.applyAll e.acts) c.info a1 values a2 params entry atEnd →
-      ResultGiven R src c.info a1 a2 params entry →
-      HostGives R src made g strand store fn args writes params answer
-        (env.inputs.hostWrites g.origin (made.counts g.origin).hostCalls) →
-      HostWrote (m :: prior) s made earlier g strand store events fn args waits dest writes next answer
-        (env.inputs.hostWrites g.origin (made.counts g.origin).hostCalls) atEnd →
-      Arrivals.JoinWrite (Readable id s strand.holding) atEnd.trace m.trace dest →
-      SameOn (Readable id s strand.holding) store last → last.put dest (some answer) = some m.store →
-      ReceivesDelivery R src m prior s f e c st a1 values a2 entry) →
-    ∃ a2 params atEnd,
-      StoreKept R src (m :: prior) s made earlier g store events (.host fn args waits dest writes next)
-        (st.applyAll e.acts) c.info a1 values a2 params entry atEnd ∧
-      GoesOn R src m prior s f e.callPoint (st.applyAll e.acts) c.info (walkLeaves e c.after).2 a1 values a2 params entry := by
-  intro answer entry takes
-  obtain ⟨saved_, _, _, name, ⟨names, kind⟩, callee, contract, ctx, type, folds, typed,
-      params, targets, passed, _, _, plain, compare, returned⟩ :=
-    host_inputs h covered at_ given five agree formed ran built (fun refs => (owned refs).elim)
-  have noWrites : (R.setting src).rowWrites t.name = [] := by
-    apply List.eq_nil_iff_forall_not_mem.mpr
-    intro w mem
-    have listed := agree.rows w mem
-    unfold CallTarget.referenceParams referencesOf at listed
-    obtain ⟨p, hp, _⟩ := List.mem_map.mp listed
-    obtain ⟨there, mode⟩ := List.mem_filter.mp hp
-    exact owned ⟨p, there, by simpa using mode⟩
-  obtain ⟨frame, moment, fit, meets, fixed, atEnd, first, last, wrote, ended, initial, puts, _, _, final, delivery, put⟩ :=
-    host_ended (ty := ty) (written := written) h free so.execution ready arrives row same (by rw [name]; exact declared) passed
-  have kept := read_only_kept ended kind agree callee (by rw [callee, noWrites]) (.inr (plain owned))
-    folds typed returned (fun v _ _ => compare (fun refs => (owned refs).elim) v) entry
-  have empty : writes = [] := by
-    rw [passed.2.2.2.2.symm]
-    have found := passed.2.2.2.1
-    rw [agree.name, noWrites] at found
-    change some [] = some targets at found
-    rw [← Option.some.inj found, List.map_nil]
-  rw [empty, List.zip_nil_left] at puts
-  have unchanged : first = atEnd.store := Eq.symm puts
-  rw [unchanged] at initial
-  have point : e.dst = f.point := by rw [frame]; exact dst
-  refine ⟨_, params, atEnd, kept, ?_⟩
-  exact host_goes_on h covered accepted free known parts so reads ready arrives row closed moment
-    hf live source point called at_ acts initialVersions given kind agree ordinary supplied contract ctx type
-    callee fixed wrote meets kept fun post =>
-      takes _ params atEnd last frame saved_ kept post
-        ⟨sig, ty, written, targets, by rw [name]; exact declared, passed, fit, meets⟩
-        wrote delivery (initial.trans final) put
 
 end Kernel.DescribeProof.HostCalls

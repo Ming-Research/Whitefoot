@@ -175,28 +175,6 @@ example {σ : RelSetting} (ty : σ.Ty) (table entry a b : Place) (different : a 
   have mem := h _ List.mem_cons_self rfl
   simp [different] at mem
 
--- The update value occupies slot zero. Repeating a single reference
--- does not require a choice between different captures.
-open Kernel.DescribeProof in
-example {σ : RelSetting} (ty : σ.Ty) (p : Place) (old : Owned) :
-    let ps : List (RootEntry σ) :=
-      [⟨"old", p.root, .owned old, ty⟩, ⟨"a", p.root, .ref p [], ty⟩, ⟨"b", p.root, .ref p [], ty⟩]
-    let hs := [Held.owned old, .ref p [], .ref p []]
-    HostReferencesAt ps hs := by
-  intro ps hs
-  apply host_reference_order (params := ps) (physical := hs) (checked := hs) rfl (fun _ _ found _ => found)
-  · intro e he _
-    exact List.mem_map_of_mem (f := fun x : RootEntry σ => x.held) he
-  · rintro ⟨u, hu, ru, v, hv, rv, different⟩
-    simp only [hs, List.mem_cons, List.not_mem_nil, or_false] at hu hv
-    have one : ∀ x : Held, x = .owned old ∨ x = .ref p [] ∨ x = .ref p [] →
-        x.targets.isSome = true → x = .ref p [] := by
-      rintro x (rfl | rfl | rfl) ref
-      · cases ref
-      · rfl
-      · rfl
-    exact (different ((one u hu ru).trans (one v hv rv).symm)).elim
-
 -- The two read-only parameters have the same type. Swapping them
 -- preserves membership even with the owned update operand in front.
 open Kernel.DescribeProof in

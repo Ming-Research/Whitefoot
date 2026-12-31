@@ -311,7 +311,7 @@ theorem written_kept (h : DescribePremises w permits src env start received)
     have unchanged : a2 = { a1 with history := R.history src atEnd.trace } := by
       simp [a2, noneWritten, hostWritten]
     rw [unchanged]
-    exact read_only_kept ended kind agree callee empty (.inl noReads) folds
+    exact read_only_kept ended kind agree callee empty noReads folds
       (InPlaceCalls.covered_typed h.laws well (CallWriteApart.formed_roots formed) cu)
       given (fun v _ _ => checked v) result
   have resolve := resolve empty
