@@ -2814,6 +2814,7 @@ public import Whitefoot.DescribeProof.Expressions.RunParent
 public import Whitefoot.DescribeProof.Expressions.RunVersions
 public import Whitefoot.DescribeProof.Expressions.RunSnapshots
 public import Whitefoot.DescribeProof.Expressions.RunKnown
+public import Whitefoot.DescribeProof.Expressions.RunBases
 public import Whitefoot.DescribeProof.Expressions.RunParts
 public import Whitefoot.DescribeProof.Expressions.RunNames
 public import Whitefoot.DescribeProof.Expressions.RunsFormed
@@ -2916,6 +2917,7 @@ public import Whitefoot.DescribeProof.RootTypes.Proved
 public import Whitefoot.DescribeProof.KnownReferents.Targets
 public import Whitefoot.DescribeProof.KnownReferents.Holds
 public import Whitefoot.DescribeProof.KnownReferents.FixedSources
+public import Whitefoot.DescribeProof.KnownReferents.ExactRuns
 public import Whitefoot.DescribeProof.KnownReferents.Transfers
 public import Whitefoot.DescribeProof.KnownReferents.Code
 public import Whitefoot.DescribeProof.KnownReferents.Source
