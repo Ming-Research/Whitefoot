@@ -4,6 +4,7 @@ public import Whitefoot.DescribeProof.HeldCalls
 public import Whitefoot.DescribeProof.HeldReferences.ReturnedValid
 public import Whitefoot.DescribeProof.HostParts
 public import Whitefoot.DescribeProof.ListCallsFill
+public import Whitefoot.DescribeProof.Others.Proved
 public import Whitefoot.DescribeProof.ReturnSlots
 
 /-! # Tracking references through a host answer and its result write -/

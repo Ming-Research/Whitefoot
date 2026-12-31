@@ -250,13 +250,13 @@ theorem separate_targets {ws : List (String × Place)}
   | cons x xs ih =>
     rw [List.map_cons, List.pairwise_cons] at apart
     intro w hw v hv cover
-    rcases List.mem_cons.mp hw with rfl | hw <;> rcases List.mem_cons.mp hv with rfl | hv
+    rcases List.mem_cons.mp hw with rfl | tail <;> rcases List.mem_cons.mp hv with rfl | rest
     · rfl
-    · have away := apart.1 v.2 (List.mem_map_of_mem hv)
+    · have away := apart.1 v.2 (List.mem_map_of_mem rest)
       simp [Place.overlaps, cover] at away
-    · have away := apart.1 w.2 (List.mem_map_of_mem hw)
+    · have away := apart.1 w.2 (List.mem_map_of_mem tail)
       simp [Place.overlaps, cover] at away
-    · exact ih apart.2 w hw v hv cover
+    · exact ih apart.2 w tail v rest cover
 
 /-- The replay supplies the changed values and the shapes outside
 the writes. Identify each part with its original parameter, so the
