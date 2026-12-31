@@ -141,3 +141,15 @@ depths 5 and 10: atomic order components from 508 to 16380, the ledger name
 from 1199 to 38890 bytes, the receipt rendering of the atomic body from 3817
 to 39543 bytes, and the printed rejection from 1483 to 37246 bytes. The
 regression tests now allow each at most three times its count at depth 5.
+
+### Faults put in on purpose
+
+[Run 53032504640](https://github.com/Ming-Research/Whitefoot/actions/runs/53032504640)
+broke seven guards of 1bf468e7a7 at once. Six tests failed, each on the
+assertion for its own fault: the unqualified target display, the `Entries`
+identity taken from the display, ordered leaves put into the digest sorted, a
+cycle hidden by an incomplete layout, equal shared keys compared again, and a
+description put into a `release` edit. The seventh fault kept the latest
+physical alias instead of the earliest, and the alias test passed. The test
+now has three members that differ only in releases, so the last has two
+physical matches to choose from.
