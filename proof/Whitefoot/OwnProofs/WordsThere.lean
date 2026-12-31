@@ -2,7 +2,7 @@ module
 
 public import Whitefoot.ConcurrencyProof.BesideObjects
 public import Whitefoot.ConcurrencyProof.MemberPlaceFrame
-public import Whitefoot.OwnProofs.CountSteps
+public import Whitefoot.OwnProofs.RowFound
 
 /-!
 # The word of a cell whose handle the machine holds is there

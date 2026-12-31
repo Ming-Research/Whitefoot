@@ -560,19 +560,6 @@ private theorem localWrites (u : Store) (act : ActId) (name : String) (v : Owned
   funext e
   simp only [entry]
 
-/-- A return writes an owned value. Even for a nested target, the
-binding that changes therefore holds an owned value afterwards. -/
-theorem resultRoot {u v : Store} {d : Place} {w : Owned}
-    (put : u.put d (some (.owned w)) = some v) :
-    ∃ z, v = u.setRoot d.root (some (.owned z)) := by
-  simp only [Store.put] at put
-  split at put
-  · exact ⟨w, (Option.some.inj put).symm⟩
-  · split at put
-    all_goals first
-      | (cases put; done)
-      | (obtain ⟨z, _, eq⟩ := Option.map_eq_some_iff.mp put; exact ⟨z, eq.symm⟩)
-
 omit [Code C P] [DecidableEq Ty] in
 theorem EarlierRefs.writeValid {rank : ActId → Nat} {n : Nat} {u : Store} {tr : History} {d : Place}
     (hr : EarlierRefs rank n u) (hk : KeysBelow rank n u) (hd : ¬RootBelow rank n d.root)

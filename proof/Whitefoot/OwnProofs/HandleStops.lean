@@ -1,6 +1,5 @@
 module
 
-public import Whitefoot.OwnProofs.HostStops
 public import Whitefoot.OwnProofs.Stops
 public import Whitefoot.OwnProofs.CountSteps
 public import Whitefoot.OwnProofs.ReturnStep

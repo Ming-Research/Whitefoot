@@ -7,6 +7,11 @@ public import Whitefoot.StateProof.SuppliedComparison
 public import Whitefoot.CallRuns
 public import Whitefoot.DescribeStatements.SuppliedOperands
 public import Whitefoot.Unlaunched
+public import Whitefoot.PartReadsListed
+public import Whitefoot.SafetyPremises.Calls
+public import Whitefoot.SafetyPremises.Contexts
+public import Whitefoot.SafetyPremises.Ownership
+public import Whitefoot.SafetyPremises.Rows
 
 /-!
 `DescribePremises.ownership` supplies the chapter 7 answers.

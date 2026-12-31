@@ -10,7 +10,6 @@ public import Whitefoot.OwnProofs.OccupiedSlots
 public import Whitefoot.OwnProofs.Overlap
 public import Whitefoot.OwnProofs.RangeLength
 public import Whitefoot.OwnProofs.Resolution
-public import Whitefoot.OwnProofs.RowStops
 public import Whitefoot.LaunchViewsProof
 public import Whitefoot.Unlaunched
 public import Whitefoot.WalkRealizes

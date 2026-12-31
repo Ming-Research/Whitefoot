@@ -11,6 +11,7 @@ public import Whitefoot.OwnProofs.RowFits
 public import Whitefoot.OwnProofs.StatementBindingsTyped
 public import Whitefoot.OwnProofs.TargetIdentities
 public import Whitefoot.OwnProofs.WaitingWrites
+public import Whitefoot.OwnProofs.RowKeyEdits
 
 /-!
 # A frame that waits, after a row of the frame running above it
@@ -233,32 +234,6 @@ theorem waitsAt_kept {edge : Option WaitEdge} {u : Store} {es : List RowEvent} {
     have whole := row_narrow (R := R) ba above.act reach run res
     have parts := row_narrow (R := R) (ba.structuralRow R.tc) above.act reach run res
     exact waits_same w.body body (Realized.ins_of_stateAt w.body w.state) same (holders fn r b a w) whole parts held
-
-omit [Code C P] [DecidableEq Ty] in
-/-- The type a stack gives an object's state is the declared type of a
-statement binding that names the object. -/
-theorem named_binder (mem : st ∈ m.strands) (sub : ∀ k ∈ gs, k ∈ st.frames) {o : ObjId} {u : Ty}
-    (h : R.rootTy gs m.store (.state o) = some u) :
-    StatementBindings.BinderNames R m o (some (u, .ref)) := by
-  simp only [SeqRun.rootTy, stackRootTy] at h
-  obtain ⟨k, hk, named⟩ := List.exists_of_findSome?_eq_some h
-  cases hp : R.nodeOf k.point with
-  | none => simp [hp] at named
-  | some idx =>
-    obtain ⟨fn, j⟩ := idx
-    cases hb : R.prog[fn]? with
-    | none => simp [hp, hb] at named
-    | some b =>
-      simp only [hp, hb, Option.bind_some] at named
-      obtain ⟨x, found, decl⟩ := Option.bind_eq_some_iff.mp named
-      have held := List.find?_some found
-      refine ⟨k, b, x, ⟨st, mem, sub k hk, fn, j, hp, hb, List.mem_of_find?_eq_some found⟩,
-        ⟨[], beq_iff_eq.mp held⟩, ?_⟩
-      split at decl
-      · rename_i eq
-        cases decl
-        exact eq
-      · cases decl
 
 /-- A declared type the lower frames of a stack give a root is the one the
 whole stack gives it. -/

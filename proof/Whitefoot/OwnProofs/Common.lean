@@ -1001,18 +1001,6 @@ def RunShape {P Ty : Type} (nodeOf : NodeMap P Ty) (m : Machine P) : Prop :=
 section
 variable {P : Type}
 
-/-- Appending events to the trace changes no strand. -/
-theorem Machine.emit_strands (m : Machine P) (s : StrandId) (ks : List EvKind) :
-    (m.emit s ks).strands = m.strands := by
-  unfold Machine.emit
-  split <;> rfl
-
-/-- Appending events to the trace changes no store. -/
-theorem Machine.emit_store (m : Machine P) (s : StrandId) (ks : List EvKind) :
-    (m.emit s ks).store = m.store := by
-  unfold Machine.emit
-  split <;> rfl
-
 /-- Counting the claims of one-word cells changes no store. -/
 theorem Machine.noteClaims_store : ∀ (accs : List Access) (m : Machine P),
     (m.noteClaims accs).store = m.store
@@ -1033,15 +1021,6 @@ theorem Machine.noteClaims_strands : ∀ (accs : List Access) (m : Machine P),
     rw [List.foldl_cons, ih]
     split <;> (try split) <;> rfl
 
-/-- A lifecycle step's write changes no strand. -/
-theorem lifecycleWrite_strands {m m' : Machine P} {s : StrandId} {holding : List ObjId} {dest : Place}
-    {v : Held} (h : lifecycleWrite m s holding dest v = .ok m') : m'.strands = m.strands := by
-  simp only [lifecycleWrite] at h
-  split at h
-  · cases h
-    exact Machine.emit_strands _ _ _
-  · cases h
-
 /-- What holds of any two of the places holds of any two of the writes there. -/
 theorem pairwise_zip {α β : Type} {rel : α → α → Prop} : ∀ (xs : List α) (ys : List β), xs.Pairwise rel →
     (xs.zip ys).Pairwise fun w z => rel w.1 z.1
@@ -1050,23 +1029,6 @@ theorem pairwise_zip {α β : Type} {rel : α → α → Prop} : ∀ (xs : List 
   | x :: xs, y :: ys, h => by
     obtain ⟨first, later⟩ := List.pairwise_cons.mp h
     exact List.pairwise_cons.mpr ⟨fun z hz => first z.1 (List.of_mem_zip hz).1, pairwise_zip xs ys later⟩
-
-/-- Writing a return's results to their destinations changes no strand. -/
-theorem writePairs_strands {s : StrandId} {holding : List ObjId} {pairs : List (Place × Held)} :
-    ∀ {m m' : Machine P}, writePairs m s holding pairs = .ok m' → m'.strands = m.strands := by
-  induction pairs with
-  | nil =>
-    intro m m' h
-    simp only [writePairs, Except.ok.injEq] at h
-    rw [← h]
-  | cons pv rest ih =>
-    intro m m' h
-    obtain ⟨p, v⟩ := pv
-    cases h1 : lifecycleWrite m s holding p v with
-    | error err => simp [writePairs, h1] at h
-    | ok m1 =>
-      simp only [writePairs, h1] at h
-      rw [ih h, lifecycleWrite_strands h1]
 
 /-- A return to an older frame that steps drops the returning activation,
 writes its results to the frame's destinations, as many as it has if it has
@@ -1704,3 +1666,56 @@ theorem evTyped_dest_at {tc : TypeCells Ty} {prog : OwnProgram Ty} {fn f : Nat} 
 end Results
 
 end Kernel
+
+namespace Kernel.ReleaseOwners
+
+variable {Ty : Type}
+
+variable {ok : String → Prop}
+
+variable [DecidableEq Ty]
+
+variable {tc : TypeCells Ty}
+
+def afterEvents (c : Ctx Ty) (a : AState Ty) (es : List (Ev Ty)) :=
+  es.foldl (fun s e => (evStep c s e).1) a
+
+variable {C P : Type} [Code C P] {R : SeqRun C P Ty} {s : StrandId} {fn j : Nat} {b : Body Ty}
+  {node : Node Ty} {a : AState Ty} {evs : List RowEvent}
+
+/-- A successful program-wide event check holds at each event in the state left by its prefix. -/
+theorem check_at (ok : Nat → Body Ty → Ctx Ty → AState Ty → Ev Ty → Bool)
+    (hg : programEvsAll R.tc R.pr R.prog ok = true)
+    (hb : R.prog[fn]? = some b) (hj : b.nodes[j]? = some node) (ha : R.stateAt fn j = some a)
+    {pre post : List (Ev Ty)} {e : Ev Ty} (h : node.evs = pre ++ e :: post) :
+    let c := ctxAt R.tc (R.pr fn) b j
+    ok fn b c (afterEvents c a pre) e = true := by
+  have hi := Realized.ins_of_stateAt hb ha
+  obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp hb
+  obtain ⟨lj, _⟩ := List.getElem?_eq_some_iff.mp hj
+  unfold programEvsAll at hg
+  have hf := List.all_eq_true.mp hg fn (List.mem_range.mpr lt)
+  simp only [hb] at hf
+  have hn := List.all_eq_true.mp hf j (List.mem_range.mpr lj)
+  simp only [hi, hj, Option.bind_some, id, h] at hn
+  let c := ctxAt R.tc (R.pr fn) b j
+  let step := fun (acc : Bool × AState Ty) (d : Ev Ty) =>
+    (acc.1 && ok fn b c acc.2 d, (evStep c acc.2 d).1)
+  have state (es : List (Ev Ty)) (z : Bool × AState Ty) :
+      (es.foldl step z).2 = afterEvents c z.2 es := by
+    induction es generalizing z with
+    | nil => rfl
+    | cons d ds ih => exact ih (step z d)
+  have kept (es : List (Ev Ty)) (z : Bool × AState Ty) :
+      (es.foldl step z).1 = true → z.1 = true := by
+    induction es generalizing z with
+    | nil => exact id
+    | cons d ds ih => exact fun ht => (Bool.and_eq_true_iff.mp (ih (step z d) ht)).1
+  change ((pre ++ e :: post).foldl step (true, a)).1 = true at hn
+  rw [List.foldl_append, List.foldl_cons] at hn
+  have ht := (Bool.and_eq_true_iff.mp (kept post _ hn)).2
+  change ok fn b c (pre.foldl step (true, a)).2 e = true at ht
+  rw [state] at ht
+  exact ht
+
+end Kernel.ReleaseOwners

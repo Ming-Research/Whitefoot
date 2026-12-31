@@ -3,6 +3,7 @@ module
 public import Whitefoot.ArgumentCuts
 public import Whitefoot.DescribeProof.Forms.ArgumentPrefix
 public import Whitefoot.DescribeProof.RowCalls
+public import Whitefoot.DescribeStatements.Premises
 
 /-!
 # Direct borrows on a row reaching the host (#2154, #2231)

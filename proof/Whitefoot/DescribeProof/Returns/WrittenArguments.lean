@@ -132,13 +132,9 @@ theorem written_passed (h : DescribePremises w permits src env start received)
   have cat : (e₉.cat == .writes) = true := cat
   obtain ⟨rfl, _⟩ := Prod.mk.inj eq
   obtain ⟨g₉, hg, rfl⟩ := Option.map_eq_some_iff.mp of_name
-<<<<<<< a9a8c59757720a1553332c30292c5864d7a6ce57
   have here := (Bool.and_eq_true_iff.mp (ViewsProof.functionsAll_at (ViewsProof.clauses h.ownership.views.agree.program).rows callee hg)).1
-=======
-  have here := ViewsProof.functionsAll_at (ViewsProof.clauses h.ownership.views.agree.program).rows callee hg
   obtain ⟨_, begun, checked, _⟩ := CallWrites.call_checked_with_destinations from_ owned₁ pending mode stack row.row at_ caller atNode
     last called callee
->>>>>>> de7dcff8b2
   have written : cb.writesParam e₉.root = true := by
     obtain ⟨i, inside⟩ := begun.point path ownedₙ runₙ resₙ began
     obtain ⟨_, _, _, _, _, _, place⟩ := SharesKept.at_of ownedₙ runₙ resₙ

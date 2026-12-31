@@ -5,7 +5,6 @@ public import Whitefoot.SuppliedConditions
 public import Whitefoot.StateCallsAgree
 public import Whitefoot.ComparedCalls
 public import Whitefoot.RowWalks
-public import Whitefoot.SourceRootTypes
 public import Whitefoot.ViewsProof.Targets
 public import Whitefoot.LedPlaces
 public import Whitefoot.PlaceTypes
@@ -13,7 +12,6 @@ public import Whitefoot.MemberView
 public import Whitefoot.EntryRegions
 public import Whitefoot.WriteActs
 public import Whitefoot.OwnProofs.StrandLocal
-public import Whitefoot.PartReadsListed
 
 /-!
 # The shared readings of symbolic execution (part L8)
@@ -1376,5 +1374,28 @@ def EntriesRead (w : Witness R) (src : SourceProgram) (env : Env) (start : Entry
           RegionReads.EntryPositionsRead (R.setting src) fn.boundary o (w.callVal m f) sig
               (entryFrame (R.setting src) sig (R.reading src m prior s f)).roots m.store ∧
             ∃ rt, RegionReads.ParametersTyped (R.cells src) rt m.store f.act body.params
+
+end Kernel
+
+namespace Kernel
+
+namespace FormsProof
+
+section Simple
+
+variable {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+  {s : StrandId} {f : Frame SourcePt}
+
+/-- A root that stands for no referent is the activation's binding of its
+name. -/
+theorem reading_place {root : String} (own : referentBinding root = none) :
+    (R.reading src m prior s f).place root = some (Place.binding f.readAct root) := by
+  show placesAt _ _ _ _ root = _
+  unfold placesAt
+  rw [own]
+
+end Simple
+
+end FormsProof
 
 end Kernel

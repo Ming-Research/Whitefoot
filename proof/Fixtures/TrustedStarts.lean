@@ -457,19 +457,25 @@ private def frameChecks (l : Linked) (env : Env) (input : EntryStart) (formed : 
 
 /-- Witness the successful private creation before checking the ownership
 reading. The creator is not the source frame that invoked shared_new. -/
-private def sharedBirthAt (candidate : LP) : Option Bool := do
+private def sharedBirthAt (candidate : LP) (instanceName := "shared_new#0") (expected := byte) (argument := codeV 5)
+    (missing := false) (op := "shared_new") : Option Bool := do
   let p := test false
   let l ← p.linked
   let c : LC := ⟨l.code, {}, formed_of_check (by decide +kernel)⟩
   let r := l.code.realization (sourceSites l.src) fun _ _ _ => 0
   let start : Machine LP := Machine.start c
+  -- The linked marks, with the constructor under test in place of its name.
   let points := turnMap l
+  let points := { points with supplied := fun pt => (points.supplied pt).map fun a =>
+    { a with creation := a.creation.map fun x => (op, x.2) } }
   (walk c p.env start 64 ⟨start, .refl _⟩).findSome? fun u => do
     let m := u.val
     let st ← m.strand? []
     let f ← st.frames.head?
     guard (f.point == .enter 0 && r.site f.point == none &&
-      r.supplied f.point == some "shared_new#0")
+      r.supplied f.point == some instanceName)
+    let arg := (Place.binding f.act "value").redirectBy st.reach.redirect
+    guard (m.store.get? arg == some (.owned argument))
     let .ok _ _ (.create .shared release v dest resume) :=
       execRow st.reach (Code.rowAt c f.point f.act) m.store [] | none
     guard (v == codeV 5 && (release v).isEmpty && dest == resultPlace f.act)
@@ -477,10 +483,10 @@ private def sharedBirthAt (candidate : LP) : Option Bool := do
     let sel ← defn.selected
     let [param] := sel.fn.boundary.params | none
     let arg := (Place.binding f.act param.name).redirectBy st.reach.redirect
-    let missing := m.store.setRoot arg.root none
+    let emptied := m.store.setRoot arg.root none
     guard (param.type == byte && m.store.get? arg == some (.owned v) &&
       holdsFitExcept actual m.store param.type arg [] && fitsTy actual param.type v &&
-      !holdsFitExcept actual missing param.type arg [] &&
+      !holdsFitExcept actual emptied param.type arg [] &&
       !holdsFitExcept actual m.store (shared byte) arg [])
     let next ← stepBy c p.env m []
     let o := (f.origin, (m.counts f.origin).creations)
@@ -494,17 +500,65 @@ private def sharedBirthAt (candidate : LP) : Option Bool := do
     let .ok _ _ (.ret [.handle returned]) :=
       execRow resumed.reach (Code.rowAt c top.point top.act) next.store [] | none
     guard (returned == o)
-    return strandCreation c [] points m st == some (o, byte) &&
+    -- Replay the same creation without its argument. Any successor fails
+    -- this control, even if it contains the wrong object or handle.
+    if missing then
+      let input := { m with store := m.store.setRoot arg.root none }
+      return (stepBy c p.env input []).isNone
+    return strandCreation c [] points m st == some (o, expected) &&
       r.supplied candidate == some "shared_new#0" && candidate == resume && candidate != f.point &&
       points.creationResume 0 f.point candidate &&
       (InOrder.nodes points).creationResume 0 (.own f.point) (.own candidate)
 
-private def sharedBirth := sharedBirthAt (.resume 0)
+private def sharedBirth := sharedBirthAt (.resume 0) (missing := false)
 
 #guard sharedBirth.isSome
 #guard sharedBirth == some true
 #guard sharedBirthAt (.resume 1) == some false
 #guard sharedBirthAt (.enter 0) == some false
+#guard (sharedBirthAt (.resume 0) (instanceName := "shared_new#1")).isNone
+#guard sharedBirthAt (.resume 0) (expected := Ty.u64) == some false
+#guard (sharedBirthAt (.resume 0) (argument := codeV 6)).isNone
+#guard sharedBirthAt (.resume 0) (missing := true) == some true
+#guard sharedBirthAt (.resume 0) (op := "frozen_new") == some false
+#guard sharedBirthAt (.resume 0) (op := "decision_cell_new") == some false
+
+/-- Stop both children at the same linked constructor before either creates.
+Appendix B gives each object its own argument in either order [EXEC-2]. -/
+private def concurrentBirths : Option Bool := do
+  let text := FirstCaseCorners.textOf ([
+    "fn make(n: u8) -> r: unit pure waits {",
+    "  let h = shared_new::<u8>(value: n);", "  return unit;", "}", ""] ++
+    mainOf ["  spawn make(n: 5_u8);", "  spawn make(n: 6_u8);", exits "0_u8"] " waits")
+  let env := ends 0 0
+  let l ← link text [("shared_new", [byte], [])] [] env
+  let c : LC := ⟨l.code, {}, formed_of_check (by decide +kernel)⟩
+  let points : NodeMap LP Ty :=
+    { node := fun _ => none
+      supplied := fun | .enter 0 => some ⟨1, 0, true, some ("shared_new", byte)⟩ | _ => none }
+  let advance := fun (m : Machine LP) (s : StrandId) (ready : Machine LP → Bool) =>
+    (List.range 16).foldlM (fun u _ => if ready u then some u else stepBy c env u s) m
+  let waiting := fun (s : StrandId) (m : Machine LP) =>
+    (m.strand? s).any fun st => (st.frames.head?).any fun f => f.point == .enter 0
+  let launched ← advance (Machine.start c) [] fun m => (m.strand? [1]).isSome
+  let first ← advance launched [0] (waiting [0])
+  let both ← advance first [1] (waiting [1])
+  let create := fun (m : Machine LP) (s : StrandId) (v : Owned) => do
+    let st ← m.strand? s
+    let f ← st.frames.head?
+    guard (waiting s m && strandCreation c [] points m st == some ((s, 0), byte))
+    let arg := (Place.binding f.act "value").redirectBy st.reach.redirect
+    guard (m.store.get? arg == some (.owned v) && (m.obj? (s, 0)).isNone)
+    let after ← stepBy c env m s
+    guard (after.store.get? (resultPlace f.act) == some (.owned (.handle (s, 0))))
+    return after
+  let forward ← create both [0] (codeV 5) >>= fun m => create m [1] (codeV 6)
+  let backward ← create both [1] (codeV 6) >>= fun m => create m [0] (codeV 5)
+  return [forward, backward].all fun m =>
+    m.store.root? (.state ([0], 0)) == some (.owned (codeV 5)) &&
+    m.store.root? (.state ([1], 0)) == some (.owned (codeV 6))
+
+#guard concurrentBirths == some true
 
 /-- Inspect each ready row of the definition on the linked code. Local
 bindings cannot be PassedIn, and a close continues in the same instance. -/

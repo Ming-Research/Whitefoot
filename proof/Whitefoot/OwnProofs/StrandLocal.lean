@@ -3,6 +3,7 @@ module
 public import Whitefoot.OwnProofs.Interface
 public import Whitefoot.OwnProofs.RowCreate
 public import Whitefoot.OwnProofs.Overlap
+public import Whitefoot.OwnProofs.RowSteps
 
 /-!
 # What a strand's frames read of the store (#1586)
