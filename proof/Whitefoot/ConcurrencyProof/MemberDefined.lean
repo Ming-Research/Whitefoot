@@ -1,4 +1,6 @@
-import Whitefoot.ConcurrencyLemmas
+module
+
+public import Whitefoot.ConcurrencyLemmas
 
 /-! # Defined steps of taken members (#917)
 
@@ -6,6 +8,9 @@ The prefix comparison accounts for steps already taken. The final step
 need not have an event or be in turn. A starter with unfinished children
 has a defined wait, independently of whether they ever finish.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

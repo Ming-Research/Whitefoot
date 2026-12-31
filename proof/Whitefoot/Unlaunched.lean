@@ -1,4 +1,6 @@
-import Whitefoot.Realizes
+module
+
+public import Whitefoot.Realizes
 
 /-!
 # An execution that launches no parallel group (#1890)
@@ -7,6 +9,9 @@ Nothing here formalizes a sentence of the specification: it is a condition on
 part L1's machine that part L8's pieces take (`DescribePremises.unlaunched`),
 and that part L14 divides executions by (`InOrderGroupsGiveFacts`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

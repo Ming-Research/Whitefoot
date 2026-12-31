@@ -1,10 +1,15 @@
-import Whitefoot.Modules.Selection
-import Whitefoot.TypeShapes
+module
+
+public import Whitefoot.Modules.Selection
+public import Whitefoot.TypeShapes
 
 /-! # Binding identities shared by argument expansion and const tracing
 
 A file can belong to several modules. Each module gives the declaration
 its own lookup scope, even when the file and declaration are identical. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.FullArguments
 
@@ -25,7 +30,7 @@ def Key.scope (k : Key) (sc : NameScope) : NameScope :=
 
 /-! ## A finite cover independent of graph validity -/
 
-private def homes (p : Modules.Program) (f : FileId) : List ModId :=
+def homes (p : Modules.Program) (f : FileId) : List ModId :=
   ⟨p.ownRoot, []⟩ :: (List.range (f.1.length + 1)).map fun i => ⟨f.1.take i, f.1.drop i⟩
 
 def keys (p : Modules.Program) : List Key :=

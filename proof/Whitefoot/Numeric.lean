@@ -1,5 +1,7 @@
-import Whitefoot.Value
-import Whitefoot.Types
+module
+
+public import Whitefoot.Value
+public import Whitefoot.Types
 
 /-!
 # Numeric types and integer arithmetic (OP-17)
@@ -11,6 +13,9 @@ floor division, and the bit operations on K-bit two's complements written out
 here. Which types exist and their properties are chapter 6's (part L3, `Ty`);
 this file names only what the rows read of them.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

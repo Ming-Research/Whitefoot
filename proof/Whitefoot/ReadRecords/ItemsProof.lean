@@ -1,5 +1,7 @@
-import Whitefoot.ReadRecords.BodiesProof
-import Whitefoot.ReadRecords.Items
+module
+
+public import Whitefoot.ReadRecords.BodiesProof
+public import Whitefoot.ReadRecords.Items
 
 /-!
 # Every item a derivation gives meets the source format (GRAM-2)
@@ -10,6 +12,9 @@ reader leaves no form out in silence: what it reports is an `atomic`
 statement, a `spawn` call or the entry former, and every other form has its
 arm.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadRecords
 

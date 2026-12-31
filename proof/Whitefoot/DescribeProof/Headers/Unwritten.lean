@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Headers.Stretch
-import Whitefoot.DescribeProof.Headers.Further
+module
+
+public import Whitefoot.DescribeProof.Headers.Stretch
+public import Whitefoot.DescribeProof.Headers.Further
 
 /-!
 # What a further iteration leaves in the store (part L8, #2265)
@@ -8,6 +10,9 @@ Compare both visits with the first entry. The earlier visits already have
 `FromFirst`. For the new one, the stretch gives presence at the versions,
 and coverage gives it at the corresponding places in the store.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Headers
 

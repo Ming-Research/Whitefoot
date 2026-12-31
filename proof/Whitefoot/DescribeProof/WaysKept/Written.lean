@@ -1,5 +1,7 @@
-import Whitefoot.StateProof.CallWrites
-import Whitefoot.StateProof.Follows
+module
+
+public import Whitefoot.StateProof.CallWrites
+public import Whitefoot.StateProof.Follows
 
 /-!
 # Where the places of a substituted row lie (#2136)
@@ -9,6 +11,9 @@ The return frame uses the parameter name. Both have the same capture,
 so each place the caller takes from the callee's store is at or below a
 target of a reference argument, including a single element of a range.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.WaysKept
 

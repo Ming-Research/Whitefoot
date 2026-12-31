@@ -1,10 +1,12 @@
-import Whitefoot.OwnProofs.MemberMachines
-import Whitefoot.OwnProofs.Strands
-import Whitefoot.StopStatements
-import Whitefoot.ConcurrencyProof.FrameSample
-import Whitefoot.ConcurrencyProof.JoinLaunch
-import Whitefoot.ConcurrencyProof.StrandOrigins
-import Whitefoot.MemberKinds
+module
+
+public import Whitefoot.OwnProofs.MemberMachines
+public import Whitefoot.OwnProofs.Strands
+public import Whitefoot.StopStatements
+public import Whitefoot.ConcurrencyProof.FrameSample
+public import Whitefoot.ConcurrencyProof.JoinLaunch
+public import Whitefoot.ConcurrencyProof.StrandOrigins
+public import Whitefoot.MemberKinds
 
 /-!
 # A checked launch in an execution
@@ -14,6 +16,9 @@ successor is on. In order, the machine installs exactly the frames of
 the checked chain. The projection retains the first call and the
 starter's destinations, with the rest of the chain behind the call.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.InOrder
 

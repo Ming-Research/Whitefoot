@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.MemberMachines
-import Whitefoot.ConcurrencyProof.StrandSteps
+module
+
+public import Whitefoot.OwnProofs.MemberMachines
+public import Whitefoot.ConcurrencyProof.StrandSteps
 
 /-!
 # Numbering the steps of an in-order execution
@@ -11,6 +13,9 @@ origin. Intermediate steps have no corresponding scheduling decision.
 Each finite execution path has one numbering for all its strands. Another
 path reaching the same machine need not have used the same numbering.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.InOrder
 

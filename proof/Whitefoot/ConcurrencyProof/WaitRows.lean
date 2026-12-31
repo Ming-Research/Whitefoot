@@ -1,10 +1,15 @@
-import Whitefoot.ConcurrencyProof.WaitEntries
+module
+
+public import Whitefoot.ConcurrencyProof.WaitEntries
 
 /-! # Waiting controls of the source's own rows
 
 A waiting call or an atomic entry has a reason in the current statement.
 A whole-function join or a tail transfer needs a returning statement.
 Binding joins are identified separately by the phase invariant. -/
+
+@[expose] public section
+
 
 namespace Kernel.WaitCalls
 

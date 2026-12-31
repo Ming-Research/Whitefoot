@@ -1,4 +1,6 @@
-import Whitefoot.OwnProofs.ExitStacks
+module
+
+public import Whitefoot.OwnProofs.ExitStacks
 
 /-!
 # Part L4: where a strand's holding changes (#1626)
@@ -23,6 +25,9 @@ statement is stated with `AtomicStackHolds` as a premise, which
 point leaves and reaches, never from a binding the store still keeps after a
 statement has ended.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace HoldingChanges

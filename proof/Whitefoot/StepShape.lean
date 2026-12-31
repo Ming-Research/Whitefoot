@@ -1,4 +1,6 @@
-import Whitefoot.Statements
+module
+
+public import Whitefoot.Statements
 
 /-!
 # The shape of one step: `StopsPartition` and `AllocationTotal`
@@ -8,6 +10,9 @@ and the trusted base reports no exhaustion, the strand's step gives a next
 machine, a legal wait or a stuck stop (`stepStrand_open`). Both statements
 follow from that lemma by a case split over the step function.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

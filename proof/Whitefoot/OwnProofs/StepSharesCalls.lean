@@ -1,4 +1,6 @@
-import Whitefoot.OwnProofs.StepSharesBinds
+module
+
+public import Whitefoot.OwnProofs.StepSharesBinds
 
 /-!
 # The shared targets across a call
@@ -12,6 +14,9 @@ the frames below it wait as before: no reference of theirs names a root of the
 new activation, so each root they name keeps its content and its type in the
 taller stack (`taller_types`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StepShares

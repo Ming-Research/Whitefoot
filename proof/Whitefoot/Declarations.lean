@@ -1,4 +1,6 @@
-import Whitefoot.ArgumentReader
+module
+
+public import Whitefoot.ArgumentReader
 
 /-!
 # Declarations and written types (part L3)
@@ -13,6 +15,9 @@ fixed data and the elaboration of every struct and enum its modules write,
 each by its module and its name, so two modules' declarations of one
 spelling are two types.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,6 +1,8 @@
-import Whitefoot.StateProof.Header.JoinedLocations
-import Whitefoot.StateProof.Header.NamedPlaces
-import Whitefoot.StateProof.Header.SummaryInputs
+module
+
+public import Whitefoot.StateProof.Header.JoinedLocations
+public import Whitefoot.StateProof.Header.NamedPlaces
+public import Whitefoot.StateProof.Header.SummaryInputs
 
 /-!
 # Following a loop header's choice back to its input [REF-1, STATE-5]
@@ -11,6 +13,9 @@ known to cover the arrival, even on a back edge. The location test then
 applies to every path of that root, including a path through a run whose
 original binding has since ended.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.StateProof.SavedInput
 

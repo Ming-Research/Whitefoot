@@ -1,7 +1,10 @@
-import Whitefoot.DescribeProof.RootTypes.Restored
-import Whitefoot.DescribeProof.Forms.Simple
-import Whitefoot.SyntaxProof.ReferentOperand
-import Whitefoot.TypeProof.BoundaryDecode
+module
+
+import all Init.Data.ToString.Extra
+public import Whitefoot.DescribeProof.RootTypes.Restored
+public import Whitefoot.DescribeProof.Forms.Simple
+public import Whitefoot.SyntaxProof.ReferentOperand
+public import Whitefoot.TypeProof.BoundaryDecode
 
 /-!
 # The kinds of roots a function's states have (#2031)
@@ -12,6 +15,9 @@ a value a part move holds, or a root the acts of one edge make for themselves
 machine's (`Wrote.free`), a parameter's word is letters, digits and
 underscores (`param_word`), and a referent's root ends as no binding's does.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.RootTypes
 

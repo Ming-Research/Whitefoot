@@ -1,5 +1,7 @@
-import Whitefoot.CarriedLimit
-import Whitefoot.CarriedProofs
+module
+
+public import Whitefoot.CarriedLimit
+public import Whitefoot.CarriedProofs
 
 /-!
 # The search behind the limit on carried invariants
@@ -14,6 +16,9 @@ the first node on, whatever a shortest walk visits is nearer than that node
 (`Walk.mono_cap`). So the steps `followC` takes on the one table of a prefix
 are those the table of each longer prefix would give (`follow_eq`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

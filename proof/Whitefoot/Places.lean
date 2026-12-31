@@ -1,6 +1,8 @@
-import Whitefoot.TypeCells
-import Whitefoot.Prelude.Maps
-import Whitefoot.PropertyTable
+module
+
+public import Whitefoot.TypeCells
+public import Whitefoot.Prelude.Maps
+public import Whitefoot.PropertyTable
 
 /-!
 # Resolved places and the one overlap relation (OWN-7, WIN-1, WIN-2)
@@ -12,6 +14,9 @@ selects in a store, under the values its captured offsets were fixed to.
 `OverlapSound` in `OwnStatements.lean` states that the judgment covers the
 machine's overlap (`Place.overlaps`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

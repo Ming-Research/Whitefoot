@@ -1,9 +1,11 @@
-import Whitefoot.DescribeProof.SavedPlaces.Sources
-import Whitefoot.DescribeProof.SavedPlaces.Slots
-import Whitefoot.DescribeProof.HeldReferences.Typed
-import Whitefoot.StateProof.Header.WrittenPlaces
-import Whitefoot.StateProof.Header.HeadsAbove
-import Whitefoot.StateProof.Follows
+module
+
+public import Whitefoot.DescribeProof.SavedPlaces.Sources
+public import Whitefoot.DescribeProof.SavedPlaces.Slots
+public import Whitefoot.DescribeProof.HeldReferences.Typed
+public import Whitefoot.StateProof.Header.WrittenPlaces
+public import Whitefoot.StateProof.Header.HeadsAbove
+public import Whitefoot.StateProof.Follows
 
 /-!
 # The run a part was taken of, across a write [REF-1, STATE-3]
@@ -12,6 +14,9 @@ A write that ends no reference to a part of a run may be at another element of
 the run, and take its value away. The values above the part keep their tags and
 their numbers of parts, so the run's locations name its elements still.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.SavedPlaces
 

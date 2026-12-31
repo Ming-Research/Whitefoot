@@ -1,6 +1,8 @@
-import Whitefoot.RowCover
-import Whitefoot.OwnProofs.RowComparison
-import Whitefoot.ViewsProof.Positions
+module
+
+public import Whitefoot.RowCover
+public import Whitefoot.OwnProofs.RowComparison
+public import Whitefoot.ViewsProof.Positions
 
 /-!
 # What a path selects in a later store it reaches in an earlier one [WIN-2, EFF-5]
@@ -12,6 +14,9 @@ two (`StorageAlike`) and no place touched in between covers `d`. The walk from
 the root keeps the elements over `d` at their positions (`Sees`): a slot that
 the length has passed over in between was touched, so it is none of them.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace CallProof
@@ -389,6 +394,11 @@ theorem Sees.one {x y : Sel} (h : Sees d x y) (w : Place) (eq : x = .one w) : y 
   | one q => exact congrArg Sel.one (show w = q from h).symm
   | elems => exact h.elim
 
+omit [DecidableEq T] in
+theorem walk_sees.foldl_none {st : Store} : ∀ ss : List (StepR T), ss.foldl (ovStep tc val st) none = none
+  | [] => rfl
+  | _ :: ss => walk_sees.foldl_none ss
+
 /-- The walk of a path's steps in the two stores, from selections that hold the
 same over `d`. A single place keeps its identity, including at a cut. -/
 theorem walk_sees (nt : ∀ z, Tch z → z.covers d = false) {write : Bool} : ∀ (ss : List (StepR T)) (x x' y : Sel),
@@ -444,7 +454,7 @@ theorem walk_sees (nt : ∀ z, Tch z → z.covers d = false) {write : Bool} : �
     have h : (b :: rest).foldl (ovStep tc val S) (selStep tc val S x a) = some y := h
     cases first : selStep tc val S x a with
     | none =>
-      rw [first, foldl_none] at h
+      rw [first, walk_sees.foldl_none] at h
       cases h
     | some z =>
       rw [first] at h
@@ -464,10 +474,6 @@ theorem walk_sees (nt : ∀ z, Tch z → z.covers d = false) {write : Bool} : �
       show (stepsDuringCall (b :: rest)).foldl (ovStep tc val E) (selStep tc val E x' a) = some y'
       rw [hz']
       exact hy'
-where
-  foldl_none {st : Store} : ∀ ss : List (StepR T), ss.foldl (ovStep tc val st) none = none
-    | [] => rfl
-    | _ :: ss => foldl_none ss
 
 /-! ## A location and the words its positions read -/
 

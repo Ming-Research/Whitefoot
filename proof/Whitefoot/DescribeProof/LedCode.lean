@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.LedRows
+module
+
+public import Whitefoot.DescribeProof.LedRows
 
 /-!
 # From source statements to offset producers on transfers (#2191)
@@ -7,6 +9,9 @@ Follow the code construction as in KnownReferents.Code. Splitting a
 chain at an invariant moves only leaves. A call separates its argument
 evaluation from its continuation, each with its own offset producers.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.LedAlike
 

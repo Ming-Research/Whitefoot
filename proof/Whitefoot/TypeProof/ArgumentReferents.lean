@@ -1,11 +1,16 @@
-import Whitefoot.TypeProof.ArgumentReaders
-import Whitefoot.TypeProof.ArgumentSignatureForms
+module
+
+public import Whitefoot.TypeProof.ArgumentReaders
+public import Whitefoot.TypeProof.ArgumentSignatureForms
 
 /-! # The elements of reference parameters
 
 A contiguous wrapper has one written element. For the prelude Run the
 number of written items is immaterial. FN-2 determines the expanded
 width and TYPE-8 applies to the element at its own written position. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ArgumentExpansion
 
@@ -82,7 +87,7 @@ private theorem run_position {ks : List Kind}
     exact eq_of_beq eq
   · contradiction
 
-private theorem TypeInputs.paged {ts : List Ty} (inputs : TypeInputs sc pt s ws ts)
+theorem TypeInputs.paged {ts : List Ty} (inputs : TypeInputs sc pt s ws ts)
     (hit : lookup sc (typeNameUse q pt s) = .ok (.target (.prelude "Run" dom) cls)) :
     shapeTy sc pt s (.name q ws.length :: ws.flatten) = .ok (.run true (ts.headD .unit)) := by
   obtain ⟨args, read, eq⟩ := inputs.named hit
@@ -104,7 +109,7 @@ private theorem sole_type {ts : List Ty} {t : Ty} (le : ts.length ≤ 1) (mem : 
     rw [List.length_eq_zero_iff.mp empty] at mem ⊢
     rw [List.mem_singleton.mp mem]
 
-private theorem Readers.paged (r : Readers sc)
+theorem Readers.paged (r : Readers sc)
     (src : Slice sc.d none s (.name q ws.length :: ws.flatten))
     (each : ∀ v ∈ ws, arguments 1 v = true)
     (hit : lookup sc (typeNameUse q none s) = .ok (.target (.prelude "Run" dom) cls))

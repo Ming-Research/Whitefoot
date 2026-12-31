@@ -1,16 +1,21 @@
-import Whitefoot.Chapter6
-import Whitefoot.ReadRecords.Items
-import Whitefoot.ReadRecords.InstanceNames
-import Whitefoot.Typing
-import Whitefoot.RelRead
-import Whitefoot.RelLink
-import Whitefoot.StateSource
+module
+
+public import Whitefoot.Chapter6
+public import Whitefoot.ReadRecords.Items
+public import Whitefoot.ReadRecords.InstanceNames
+public import Whitefoot.Typing
+public import Whitefoot.RelRead
+public import Whitefoot.RelLink
+public import Whitefoot.StateSource
 
 /-! # PRE-1 at the ordinary callable boundary
 
 Read every parameter in the declaration's own generic scope. The caller
 supplies actual types and constants, never names to resolve inside PRE-1.
 The relations and their footprints are L7's, including range clauses. -/
+
+@[expose] public section
+
 
 namespace Kernel.Prelude
 
@@ -25,7 +30,7 @@ def Function.block (f : Function) : Option ContractBlock := do
   guard (b.defines.length + b.requires.length + b.ensures.length == f.header.clauses.length)
   return b
 
-private def step : String → Option RStep
+def step : String → Option RStep
   | ".len" => some (.measure "len")
   | ".next" => some (.part .next)
   | ".last" => some (.part .last)
@@ -33,7 +38,7 @@ private def step : String → Option RStep
   | ".filled" => some (.part .filled)
   | _ => none
 
-private def entries : Nat → List Modules.STok → Option EffRow
+def entries : Nat → List Modules.STok → Option EffRow
   | _, [] => some []
   | fuel + 1, .lit mode :: .binder root :: rest => do
     let cat ← match mode with
@@ -58,7 +63,7 @@ structure Specialization where
 /-- Resolve the last step of each read after substituting the types.
 L6 records reference mode separately, so the type at a parameter is
 already the referent. A segment subscript selects a run [OP-4]. -/
-private def readMeasures (inv : Inventory) (ctx : List Bound) (roots : List (String × Ty))
+def readMeasures (inv : Inventory) (ctx : List Bound) (roots : List (String × Ty))
     (s : Stated) : Stated :=
   let σ : RelSetting :=
     { factSetting inv ctx Layouts.machine with
@@ -80,7 +85,7 @@ def constTerm (a : CArg) : Term :=
 
 /-- OP-14 makes the length in the record a read of the box content
 when the window is boxed. The argument itself still passes by value. -/
-private def contractAt (f : Function) (inv : Inventory) (ctx : List Bound)
+def contractAt (f : Function) (inv : Inventory) (ctx : List Bound)
     (params : List (BoundaryParam Ty)) (result : String × Ty) (consts : List CArg) :
     Option ContractBlock := do
   let b ← f.block
@@ -218,7 +223,7 @@ def Specialization.declared (app : Specialization) (σ : StateSetting)
   let consts := app.consts.flatMap fun a => (constTerm a).names
   return declaredAt σ app.contract app.fn.name b.supplied params resultTy written consts
 
-private def projectedEntry (e : Entry) : Option (Bool × String × RowRegion) := do
+def projectedEntry (e : Entry) : Option (Bool × String × RowRegion) := do
     let selection ← match e.steps with
       | [] => some SRowSelection.whole
       | [.measure x] => some (.measure x)

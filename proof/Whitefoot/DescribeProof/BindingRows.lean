@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.BindingSteps
-import Whitefoot.OwnProofs.RowStatements
-import Whitefoot.OwnProofs.RowLastBinding
-import Whitefoot.ConcurrencyProof.StateAccesses
+module
+
+public import Whitefoot.DescribeProof.BindingSteps
+public import Whitefoot.OwnProofs.RowStatements
+public import Whitefoot.OwnProofs.RowLastBinding
+public import Whitefoot.ConcurrencyProof.StateAccesses
 
 /-!
 # The states a running frame can still name (part L8, #2187)
@@ -11,6 +13,9 @@ row holds its object through the waiting guard. A completion has no
 binding event. Together with the origins of ordinary captures these
 account for every new record used by a valid reference.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.BoundStates
 

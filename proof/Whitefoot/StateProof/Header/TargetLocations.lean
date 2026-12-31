@@ -1,4 +1,6 @@
-import Whitefoot.StateProof.Header.Locations
+module
+
+public import Whitefoot.StateProof.Header.Locations
 
 /-!
 # Locations on the selected path [REF-1, STATE-3]
@@ -7,6 +9,9 @@ A join adds a literal to the target, so it admits every parent the
 incoming target admitted. Forgetting the filter altogether gives the
 locations used for loop summaries.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.StateProof.Locations
 

@@ -1,11 +1,14 @@
-import Whitefoot.SyntaxProof.WorkedData
-import Whitefoot.OpTable
-import Whitefoot.Prelude.Boundary
-import Whitefoot.SourceViews
-import Whitefoot.Arrivals
-import Whitefoot.Concurrency
-import Whitefoot.StateCode
-import Whitefoot.Release
+module
+
+public meta import Whitefoot.SyntaxProof.WorkedData
+public import Whitefoot.SyntaxProof.WorkedData
+public import Whitefoot.OpTable
+public import Whitefoot.Prelude.Boundary
+public import Whitefoot.SourceViews
+public import Whitefoot.Arrivals
+public import Whitefoot.Concurrency
+public import Whitefoot.StateCode
+public import Whitefoot.Release
 
 /-!
 # The first concurrent case: its statement
@@ -42,6 +45,9 @@ literal and cannot run the judgment itself (`SyntaxProof/WorkedData.lean`).
 `lake exe runs` compares the literal bytes with the file and the literal tree
 with the judgment's tree.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

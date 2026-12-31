@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.ShiftWalk
-import Whitefoot.ConcurrencyProof.TraceKinds
-import Whitefoot.OwnProofs.Common
+module
+
+public import Whitefoot.ConcurrencyProof.ShiftWalk
+public import Whitefoot.ConcurrencyProof.TraceKinds
+public import Whitefoot.OwnProofs.Common
 
 /-!
 # No step changes a named constant
@@ -25,6 +27,9 @@ So the store the execution starts with holding the program's named constants
 (`constantsHeld`) holds of every store the execution reaches
 (`constantsHeld_reached`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
