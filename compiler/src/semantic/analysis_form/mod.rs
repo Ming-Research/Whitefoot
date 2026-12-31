@@ -630,7 +630,6 @@ impl<'a> Builder<'a> {
             overlaps: Vec::new(),
             synthesis: None,
             waits: false,
-            repeatable: false,
         };
         joins::remove_parameters_of_one_definition(&mut function);
         Ok(function)

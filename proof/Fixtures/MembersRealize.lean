@@ -592,7 +592,7 @@ theorem covered_of_own {m : Machine GPt} (own : running m (writesOwn m) = true) 
 path. -/
 def bare : Fn T Unit where
   name := "main"
-  boundary := ⟨[], [], [], false, [], [], false⟩
+  boundary := ⟨[], [], [], false, [], [], false, false⟩
   body := some { nodes := [.other], statements := [0], entry := 0, normalExit := 1, returnSink := 1, vertices := 2
                  succ := fun _ => [1], contributes := fun _ => [] }
 
