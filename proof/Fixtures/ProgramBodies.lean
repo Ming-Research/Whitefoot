@@ -132,7 +132,7 @@ def libraryOnly := bundle "fn main() -> result: unit pure {
 "
 
 def probes := [hostWrite "",hostWrite " contract {\n  ensures p^ < 9_u64;\n}",libraryOnly]
-/-- The second interface's postcondition reads through a reference that the
+/- The second interface's postcondition reads through a reference that the
 function writes, so its declaration withholds the program's verdict. -/
 #guard probes.map (fun p => (R p).readable p) == [true,false,true]
 #guard probes.all fun p =>

@@ -48,13 +48,13 @@ def callMembers (r : Parallel) :=
 
 def readingOf (p : SourceProgram) := readParallel (inputs p none 64) p
 
-/-- Readings of two clocks may overlap; two of one clock may not. In both,
+/- Readings of two clocks may overlap; two of one clock may not. In both,
 each call's accesses are those of the interface's row. -/
 #guard ["other","clock"].map (fun s => (readingOf (twoReadings s)).toOption.map callMembers) ==
   [some (1,[],[([0],2)],[(false,0),(false,0)]), some (1,[],[],[(false,0),(false,0)])]
 #guard ["other","clock"].all fun s => checksPass (R (twoReadings s)) (twoReadings s)
 
-/-- A source that loses the declaration has an unread call, no call without
+/- A source that loses the declaration has an unread call, no call without
 accesses. -/
 #guard
   let p := twoReadings "other"
@@ -62,7 +62,7 @@ accesses. -/
   let bare : Built := { b with source := { b.source with linked := [] } }
   (b.unlinked (outerOf b)).isEmpty && (bare.unlinked (outerOf b)).length == 2
 
-/-- Both identities of the clock's type: the interface's, and the one the
+/- Both identities of the clock's type: the interface's, and the one the
 source declares it under. -/
 #guard
   let p := twoReadings "other"

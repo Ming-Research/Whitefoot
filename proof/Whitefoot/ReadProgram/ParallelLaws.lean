@@ -313,12 +313,14 @@ theorem suppliedLink_record {b : Built} {app : Prelude.Application × Prelude.Sp
   unfold Prelude.linkedDecl at linked
   obtain ⟨es, row, linked⟩ := Option.bind_eq_some_iff.mp linked
   obtain ⟨_, _, linked⟩ := Option.bind_eq_some_iff.mp linked
+  change Prelude.projectedRow s.fn.boundary.row = some es at row
   cases linked
   simp only [windowRecord, encodedDecl, Option.all_some]
   cases found : windowRows.find? (·.op.spelling == a.name) with
   | none => rfl
   | some w =>
-    have spelling : a.name = w.op.spelling := (beq_iff_eq.mp (List.find?_some found)).symm
+    have test := List.find?_some found
+    have spelling : a.name = w.op.spelling := (beq_iff_eq.mp test).symm
     rw [spelling] at made
     obtain ⟨refs, effect, _⟩ := specialized made
     rw [boundary, effect, projected_effects] at row
