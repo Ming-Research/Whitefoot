@@ -412,11 +412,11 @@ theorem indexedHomes : ReferenceRoots.sharedNames indexed.code indexedRoots = tr
 
 /-- Resolve the same borrow operands the source rows evaluate. Use the
 member parameters only for the assignments inside the groups. -/
-def borrowAt (code : SiteCode) (pos : SPos) : Option String := do
+def borrowAt (code : SiteCode) (pos : SPos) (prm : RowParams := code.base.params) : Option String := do
   let fn ← code.base.source.fn? "main"
   let binding ← sourceBindingAt fn pos
   let e ← binding.value
-  ReferenceRoots.borrowedRoot code.base.params code.base.source (scopeAt fn pos) e
+  ReferenceRoots.borrowedRoot prm code.base.source (scopeAt fn pos) e
 
 #guard borrowAt (rebound 4).code [2] == some (binderName "x" [0])
 #guard borrowAt (rebound 4).code.marking [5] == some (binderName "y" [1])
@@ -424,6 +424,13 @@ def borrowAt (code : SiteCode) (pos : SPos) : Option String := do
 #guard borrowAt indexed.code [2] == some (binderName "a" [0])
 #guard borrowAt indexed.code.marking [3, 0, 0] == some (binderName "a" [0])
 #guard (borrowAt indexed.code.marking [6]).isNone
+
+-- The same subscript by a map's key, or one that names a segment, takes
+-- other steps than the slot the proof follows.
+#guard (borrowAt indexed.code [2]
+  { indexed.code.base.params with key := fun _ _ => some .bytes }).isNone
+#guard (borrowAt indexed.code [2]
+  { indexed.code.base.params with storage := fun _ _ => some ⟨true, 0, ⟨true, false, fun _ _ i => i⟩⟩ }).isNone
 
 #print axioms reboundFourHomes
 #print axioms reboundFiveHomes

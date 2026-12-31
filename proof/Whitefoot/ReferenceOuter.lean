@@ -79,7 +79,7 @@ theorem result (kind : pi.stmt.prod = "return_stmt") (start : pt.phase = 0)
     OuterRow code a (stmtRow (fun q _ => q) prm src posInfo pt a fn pi) := by
   simp only [ReferenceControls.expression, Bool.and_eq_true, Option.isNone_iff_eq_none] at plain
   obtain ⟨⟨⟨⟨call, object⟩, instance_⟩, _⟩, _⟩ := plain
-  simp only [stmtRow, start, kind, show ¬ leavePhase 0 ≤ 0 from by decide, ↓reduceIte,
+  simp only [stmtRow, routeReturn, start, kind, show ¬ leavePhase 0 ≤ 0 from by decide, ↓reduceIte,
     single, beq_self_eq_true, Bool.true_or, tail, call, object, instance_, atomic,
     Option.isSome_none, whole, Bool.false_eq_true, one, show List.range 1 = [0] from rfl,
     List.map_cons, List.map_nil, List.zip_cons_cons, List.zip_nil_left, writeAll]

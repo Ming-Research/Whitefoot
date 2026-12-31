@@ -107,20 +107,29 @@ end Kernel.ReferenceRoots
 
 namespace Kernel.ReferenceRoots
 
-/-- Resolve a direct borrow at its formation point. A single subscript
-changes the path. It cannot change the root. -/
-def directRoot (scope : List (String × String)) (p : Tree) : Option String :=
+/-- Resolve a direct borrow at its formation point. A single offset
+subscript changes the path. It cannot change the root. A subscript by a key
+is left out. -/
+def directRoot (prm : RowParams) (src : Source) (scope : List (String × String)) (p : Tree) :
+    Option String :=
   match p.kids with
   | [.node "pbase" [.leaf x]] => scope.lookup x.text
-  | [.node "pbase" [.leaf x], .node "psuffix" [.leaf _, .node "atom" _, .leaf _]] =>
-    scope.lookup x.text
+  | [.node "pbase" [.leaf x], .node "psuffix" [.leaf l, .node "atom" ak, .leaf u]] =>
+    if (prm.key src (.node "psuffix" [.leaf l, .node "atom" ak, .leaf u])).isNone then
+      scope.lookup x.text
+    else none
   | _ => none
 
+/-- The direct borrows of one place. A borrow of a run, of selected entries,
+of a segment or page, or of a measure takes other steps and is left out. -/
 def borrowedRoot (prm : RowParams) (src : Source) (scope : List (String × String))
     (e : Tree) : Option String :=
   match e.kids with
   | [.node "atom" [.node "borrow_expr" [_, p]]] =>
-    if (runBorrow? p).isNone && (measured? prm src p).isNone then directRoot scope p else none
+    if (runBorrow? p).isNone && (entriesBorrow? (prm.key src) p).isNone &&
+        (measured? prm src p).isNone && (descriptorBorrow? (prm.storage src) p).isNone then
+      directRoot prm src scope p
+    else none
   | _ => none
 
 namespace Keeps
@@ -139,7 +148,7 @@ private theorem slot {sub : Subscript} {i : Nat} {k : Place → Row SourcePt}
     | split
 
 theorem direct {p : Tree} {k : KeyedPlace → Row SourcePt}
-    (resolved : directRoot scope p = some r)
+    (resolved : directRoot prm src scope p = some r)
     (rest : ∀ path, Keeps code inside a (k ⟨⟨.binding a r, path⟩, []⟩)) :
     Keeps code inside a (withPlace prm src a scope fuel p k) := by
   cases fuel with
@@ -154,23 +163,29 @@ theorem direct {p : Tree} {k : KeyedPlace → Row SourcePt}
       | zero => exact outside _
       | succ => exact rest []
     · rename_i x l ak u shape
-      rw [withPlace, shape]
-      simp only [resolved]
-      cases fuel with
-      | zero => exact outside _
-      | succ fuel =>
-        rw [withSteps]
-        apply atom
-        intro h
-        split
-        · split
-          · apply slot
-            intro path
-            cases fuel with
-            | zero => exact outside _
-            | succ => exact rest path
+      split at resolved
+      · rename_i plain
+        have key := Option.isNone_iff_eq_none.mp plain
+        have bare : hasNode [Tree.leaf u] "range_tail" = false := by simp [hasNode, Tree.prod]
+        rw [withPlace, shape]
+        simp only [resolved]
+        cases fuel with
+        | zero => exact outside _
+        | succ fuel =>
+          rw [withSteps]
+          simp only [Tree.kids, bare, Bool.false_eq_true, ↓reduceIte, key]
+          apply atom
+          intro h
+          split
+          · split
+            · apply slot
+              intro path
+              cases fuel with
+              | zero => exact outside _
+              | succ => exact rest path
+            · exact outside _
           · exact outside _
-        · exact outside _
+      · cases resolved
     · cases resolved
 
 theorem borrow {e : Tree} {k : Held → Row SourcePt}
@@ -187,7 +202,7 @@ theorem borrow {e : Tree} {k : Held → Row SourcePt}
       | zero => simp only [withExpr, shape, withAtom]; exact outside _
       | succ fuel =>
         simp only [withExpr, shape]
-        simp only [withAtom, Tree.kids, plain.1, plain.2]
+        simp only [withAtom, Tree.kids, plain.1.1.1, plain.1.1.2, plain.1.2, plain.2]
         apply direct resolved
         exact rest
     · cases resolved
