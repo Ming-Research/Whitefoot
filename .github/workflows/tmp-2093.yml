@@ -1,0 +1,49 @@
+name: tmp-2093
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  lean:
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [kernel, past]
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install the pinned Lean toolchain
+        working-directory: proof
+        run: |
+          curl -sSfL --retry 5 https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lake" --version
+      - name: Restore a kept build
+        uses: actions/cache/restore@v6
+        with:
+          path: proof/.lake
+          key: none-2093
+          restore-keys: |
+            fast-proof-v3-Linux-555511418b966b3755e69f78cc155626e59e3bec7f83316f8ee1b0ee7809a1c4-4ad97fc8e718a5ca57797879028d0da67e673b72
+            proof-lake-v2-Linux-555511418b966b3755e69f78cc155626e59e3bec7f83316f8ee1b0ee7809a1c4-
+      - name: Evaluate with the kernel
+        if: matrix.what == 'kernel'
+        working-directory: proof
+        run: |
+          lake build +Whitefoot.SecondCaseStatements > "$RUNNER_TEMP/build.log" 2>&1 || { tail -50 "$RUNNER_TEMP/build.log"; exit 1; }
+          for stack in 8192 65536; do
+            echo "== stack $stack"
+            timeout 5400 lake env lean -s "$stack" Probe2093.lean || true
+          done
+      - name: Compile past every failed module
+        if: matrix.what == 'past'
+        env:
+          WHITEFOOT_PROOF_PAST_SECONDS: 18000
+        run: |
+          mkdir -p "$RUNNER_TEMP/logs"
+          echo "proof-build 1" > "$RUNNER_TEMP/logs/stages"
+          : > "$RUNNER_TEMP/logs/proof-build.log"
+          bash .github/proof-past.sh "$RUNNER_TEMP/logs"
