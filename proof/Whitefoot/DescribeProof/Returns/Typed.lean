@@ -244,6 +244,7 @@ theorem passed_part (h : DescribePremises w permits src env start received) (cov
     (roots : ∀ p ∈ heldPlaces v, KeptRoot s under.holding k.act p.root ∧
       ∀ d ∈ dests, store.get? d = none → d.overlaps p = false) :
     ReferentThere (R.setting src) a1.store rty v ∧ ∀ y ∈ v.typedPlaces rty, Part a1.store a2.store y := by
+<<<<<<< c4db7158200fd03e77ec813a350f0d7917c48979
   refine part_of_agreement (atEnd := atEnd) (a1 := a1) (a2 := a2) h.static stores ?_
     (written_passed h (acceptedCodeFormed R src h.accepts h.reads) free so.execution
       (ClauseReads.direct_before (h.lands free so.execution) covered so) row into state ends writes param referent given)
@@ -253,6 +254,13 @@ theorem passed_part (h : DescribePremises w permits src env start received) (cov
   change d ∈ dests.filter (fun x => (store.get? x).isNone) at hd
   obtain ⟨dest, empty⟩ := List.mem_filter.mp hd
   exact (roots p hp).2 d dest (Option.isNone_iff_eq_none.mp empty)
+=======
+  obtain ⟨counted, t, ts, own, targets, fits, _, shapes⟩ :=
+    written_passed h (acceptedCodeFormed R src h.accepts h.reads) free so.execution
+      (ClauseReads.direct_before (h.lands free so.execution) covered so) row into state ends writes param referent given
+  exact part_of_fit (under := under) (k := k) (s := s) (a1 := a1) (a2 := a2) h.static stores kept
+    ⟨counted, t, ts, own, targets, fits, shapes⟩ roots
+>>>>>>> de7dcff8b2
 
 /-- The acts that evaluate a call's arguments are formed in the state they start from. -/
 theorem arguments_formed (h : DescribePremises w permits src env start received)

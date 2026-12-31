@@ -28,7 +28,7 @@ def ActsKeep (R : Reader) (src : SourceProgram) (ms : List (Machine SourcePt)) :
     ActsTaken (R.setting src) st acts a b inputs out →
     HoldsInState R src PlacesNamed p a inputs →
     ∀ v, out v → CoversUnder (R.setting src) (st.applyAll acts) b v →
-      (∃ A, Alive (R.setting src) (st.applyAll acts) v b A) ∧ PlacesNamed (st.applyAll acts) v b
+      (∃ A, AliveNumbers (st.applyAll acts) v b A) ∧ PlacesNamed (st.applyAll acts) v b
 
 theorem namedInputs_of {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (actsKeep : ActsKeep R src (m :: prior))
