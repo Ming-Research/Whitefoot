@@ -1112,6 +1112,7 @@ public import Whitefoot.OwnProofs.ReleaseWalks
 public import Whitefoot.OwnProofs.HandleCount
 public import Whitefoot.OwnProofs.StrandJoins
 public import Whitefoot.OwnProofs.CallerShaped
+public import Whitefoot.OwnProofs.CallerWrites
 public import Whitefoot.OwnProofs.ReturnPlaces
 public import Whitefoot.OwnProofs.HandleMoves
 public import Whitefoot.OwnProofs.StrandCount
