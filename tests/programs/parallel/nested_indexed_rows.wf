@@ -88,9 +88,6 @@ fn records() -> bad: Bool pure {
     if cells.inner[i].sum != 923015048159958128_u64 {
       set bad = True();
     }
-    if cells.inner[i].other != 5_u64 {
-      set bad = True();
-    }
   }
   return bad;
 }

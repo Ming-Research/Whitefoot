@@ -572,3 +572,57 @@ with the complete 1,122-loop permission ledger byte-identical to the earlier
 one (report run 37919747342, check run 37918100371, Snowghost-wf branch
 `research/par-count-exp0f`). The count measures permission only, not
 runtime overlap or speed.
+
+## The join of a nested split
+
+### Fault
+
+The join of a split read every element of the array, combined the leaf's
+private cell with it and wrote it back, also where the leaf had accumulated
+nothing there. That is right only while nothing else accesses the array. An
+enclosing split whose iterations each write elements of their own keeps no
+private cells for them, since no two iterations share one, so its leaves write
+the original storage. The join of an inner split in one iteration then
+overwrote the elements other iterations were writing. Two adjacent calls that
+each split a loop over one array met in the same way.
+
+The indexed reductions themselves brought the fault: the merge 8feeba07a2
+(PR 274) gave a wrong result in 19 of 50 runs, its first parent 453f68b110 in
+none (run 53033405282). Every release that has them is affected, wrong in this
+many of 50 runs of the same program:
+
+| Release | Wrong |
+|---|---|
+| wf-d837678c6905 | 25 |
+| wf-af7665be672d | 21 |
+| wf-63b7cbb03820 | 33 |
+| wf-fdb30312b4ce | 27 |
+| wf-127a075cb4cc | 29 |
+| wf-c012c30e51f1 | 24 |
+
+### Repair
+
+The join loads the private cell first and passes the element by where the cell
+still holds the operation's identity. The identity is two-sided for every
+admitted operation, so the value is the same; a cell that holds anything else
+was accumulated by an iteration of that leaf, whose own accesses the
+permission of the enclosing layer has judged. The join of marks already wrote
+only marked elements.
+
+Each shape ran 30 times on four workers, on hosted runners of four cores, and
+once under ThreadSanitizer. One worker was right throughout.
+
+| Shape | Wrong before | Races before | Wrong after | Races after | Run |
+|---|---|---|---|---|---|
+| Rows of one array | 14 | 110 | 0 | 0 | 53034382155 |
+| Inner update under a condition on the outer binder | 1 | 3 | 0 | 0 | 53034382155 |
+| Array in a struct field | 15 | 102 | 0 | 0 | 53034382155 |
+| Record elements | 20 | 66 | 0 | 0 | 53034382155 |
+| Inline `Slots` | 13 | 49 | 0 | 0 | 53034382155 |
+| Inner loop that calls an accumulating helper | 16 | 44 | 0 | 0 | 53034382155 |
+| Inner loop in a callee | 18 | 79 | 0 | 0 | 53035014653 |
+| Three nested loops | 0 | 205 | 0 | 0 | 53035014653 |
+| Adjacent calls | 26 | 2 | 0 | 0 | 53039312628 |
+
+Marks, paged storage and an outer loop that runs in order were right before.
+What the extra branch costs a dense join was not measured.
