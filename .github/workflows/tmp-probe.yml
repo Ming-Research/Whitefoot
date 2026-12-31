@@ -1,0 +1,44 @@
+# Temporary (#2114): adversarial probes on main's and this branch's compiler.
+name: tmp-probe
+on:
+  push:
+    branches: ['wf-try/**']
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Build both compilers
+        run: |
+          sudo sysctl -w kernel.core_pattern=core
+          git worktree add --detach "$RUNNER_TEMP/base" cc0b04ed13
+          for tree in "$PWD" "$RUNNER_TEMP/base"; do
+            (cd "$tree" && perl .github/run-check.pl probe/build cargo build --manifest-path compiler/Cargo.toml --profile gate --locked)
+          done
+      - name: Probe
+        run: |
+          cat > "$RUNNER_TEMP/probe.sh" <<'SCRIPT'
+          set -u
+          fixed=$PWD/compiler/target/gate/whitefootc
+          base=$RUNNER_TEMP/base/compiler/target/gate/whitefootc
+          one() { # compiler file
+            out=$(timeout 300 "$1" -o "$RUNNER_TEMP/bin" "$2" 2>&1); s=$?
+            if [ $s = 0 ]; then
+              timeout 30 "$RUNNER_TEMP/bin" >/dev/null 2>&1; echo "OK run=$?"
+            else
+              echo "FAIL($s) $(printf %s "$out" | tr '\n' ' ' | head -c 500)"
+            fi
+            rm -f "$RUNNER_TEMP/bin"
+          }
+          for f in .github/tmp-probes/*.wf; do
+            n=$(basename "$f" .wf)
+            echo "== $n"
+            echo "  fixed: $(one "$fixed" "$f")"
+            echo "  base:  $(one "$base" "$f" | head -c 200)"
+          done
+          SCRIPT
+          perl .github/run-check.pl probe/run bash "$RUNNER_TEMP/probe.sh"

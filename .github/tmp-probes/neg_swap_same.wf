@@ -1,0 +1,9 @@
+fn main() -> status: std::process::ExitStatus pure {
+  let v = array_filled::<u8, 8>(value: 0_u8);
+  for (i in 0_u64..8_u64) {
+    let value = cvt::<u64, u8>(i);
+    set v[i] = value;
+  }
+  swap(first: &v[0_u64..2_u64][1_u64], second: &v[1_u64..8_u64][0_u64]);
+  return std::process::exit_status(code: 0_u8);
+}

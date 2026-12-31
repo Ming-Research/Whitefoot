@@ -1,0 +1,12 @@
+fn same(x: u64) -> result: u64 pure {
+  return x;
+}
+
+fn f(r: &Slots<u8, 4>) -> result: u64 reads(r.len) {
+  let n = cvt::<u64, u64>(r^.len);
+  return same(x: n);
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

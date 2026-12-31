@@ -1,0 +1,13 @@
+fn same(x: u64) -> result: u64 pure {
+  return x;
+}
+
+fn f(r: &Array<Slots<u8, 4>, 4>, i: u64) -> result: u64 reads(r[i].len) contract {
+  requires i < 4_u64;
+} {
+  return same(x: r^[i].len);
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
