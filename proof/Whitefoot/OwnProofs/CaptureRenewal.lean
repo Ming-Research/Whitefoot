@@ -144,19 +144,9 @@ theorem renew_draws (k : Nat) (picked : String → Option (Loc Ty)) (reads : Lis
     refine .inl ?_
     have source : ∀ x, combine k picked old (.header j g r p e) = x → ∃ i, x = old i := by
       intro x eq
-      simp only [combine] at eq
-      split at eq
-      · split at eq
-        · split at eq
-          · unfold Joins.headerVal at eq
-            split at eq
-            · split at eq
-              · exact ⟨_, eq.symm⟩
-              · exact ⟨_, eq.symm⟩
-            · exact ⟨_, eq.symm⟩
-          · exact ⟨_, eq.symm⟩
-        · exact ⟨_, eq.symm⟩
-      · exact ⟨_, eq.symm⟩
+      simp only [combine, Joins.headerVal] at eq
+      repeat' split at eq
+      all_goals exact ⟨_, eq.symm⟩
     exact source _ rfl
 
 /-- The values of a node come from the positions of one incoming path for each
