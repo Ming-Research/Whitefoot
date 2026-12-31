@@ -149,7 +149,7 @@ theorem selected_facts {σ : StateSetting} {s t : State σ} {o : Obligation}
   dsimp only [P, State.addFact]
   split <;> exact ⟨_, rfl⟩
 
-private theorem sources_facts {σ : StateSetting} {s : State σ} {v : SValuation}
+theorem sources_facts {σ : StateSetting} {s : State σ} {v : SValuation}
     {f : RelFrame σ.toRelSetting} {us : List ReadUse} (fs : List Fact)
     (sources : FrameSources σ s v f us) : FrameSources σ { s with facts := fs } v f us := by
   have targets : ∀ n x, ({ s with facts := fs } : State σ).targetsOf n x = s.targetsOf n x := by

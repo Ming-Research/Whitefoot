@@ -1,7 +1,6 @@
 module
 
 public import Whitefoot.DescribeProof.Forms.AtomicPhases
-public import Whitefoot.DescribeProof.Forms.Simple
 public import Whitefoot.DescribeProof.Forms.Start
 public import Whitefoot.DescribeProof.RootTypes.Edges
 public import Whitefoot.SyntaxProof.ReferentOperand

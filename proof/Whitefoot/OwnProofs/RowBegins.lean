@@ -1,7 +1,7 @@
 module
 
 public import Whitefoot.OwnProofs.RowBinding
-public import Whitefoot.OwnProofs.RowPrefixReferences
+public import Whitefoot.OwnProofs.RowSnapshots
 
 /-!
 # Part L4, block D. The row that begins an atomic statement

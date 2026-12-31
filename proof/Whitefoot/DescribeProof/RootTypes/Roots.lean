@@ -2,9 +2,9 @@ module
 
 import all Init.Data.ToString.Extra
 public import Whitefoot.DescribeProof.RootTypes.Restored
-public import Whitefoot.DescribeProof.Forms.Simple
 public import Whitefoot.SyntaxProof.ReferentOperand
 public import Whitefoot.TypeProof.BoundaryDecode
+public import Whitefoot.DescribeProof.Forms.Edges
 
 /-!
 # The kinds of roots a function's states have (#2031)

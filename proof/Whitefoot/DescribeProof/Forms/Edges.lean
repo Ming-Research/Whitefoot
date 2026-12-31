@@ -5,6 +5,7 @@ public import Whitefoot.DescribeProof.Forms.Held
 public import Whitefoot.DescribeProof.Forms.Points
 public import Whitefoot.DescribeProof.Forms.Stores
 public import Whitefoot.DescribeProof.Forms.Unreferred
+public import Whitefoot.DescribeProof.Forms.Acts
 
 /-!
 # A row that goes on by an edge (part L8, #2000)

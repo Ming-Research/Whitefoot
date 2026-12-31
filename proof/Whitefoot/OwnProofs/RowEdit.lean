@@ -4,7 +4,6 @@ public import Whitefoot.OwnProofs.Joins
 public import Whitefoot.OpProof.WindowFacts
 public import Whitefoot.Sparse
 public import Whitefoot.OwnProofs.RowComparison
-public import Whitefoot.OwnProofs.RowSteps
 public import Whitefoot.ConcurrencyProof.FrameStep
 
 /-!

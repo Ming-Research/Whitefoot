@@ -104,11 +104,7 @@ abbrev SelectedCallArrival (prog : Prog T K) (c : C) (r : Realization T P) (J : 
     (val : Machine P → Frame P → Valuation) (ms : Nat → Machine P) (n : Nat)
     (sources : Nat → StepSource) (runs : Bool := true) : Prop :=
   CallInputs prog c r J R env e tc pr nodeOf val ms n
-    (fun j => ∀ s st g act gn k gf gb site callee, BeginsAt c env (ms j) s st g (ms (j + 1)) act →
-      sources j = .strand s →
-      AtNode prog r g.point gn k gf gb → (gb.node k).callSite? = some site →
-      boundaryOf prog site.callee = some callee →
-      PassedPathsStand r (ms j) g gn k callee site.args (ms (j + 1)) act)
+    (PassedOnSelected c env prog r ms sources)
     (CoverPositionsBy c env prog r (ms n) fun u s v =>
       ∃ j < n, u = ms j ∧ v = ms (j + 1) ∧ sources j = .strand s) runs
 

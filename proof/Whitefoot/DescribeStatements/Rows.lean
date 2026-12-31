@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeStatements.Others
+public import Whitefoot.SourceRootTypes
 
 /-!
 An executed row is a symbolic run over its edge's acts, possibly
