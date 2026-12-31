@@ -386,7 +386,7 @@ all 30. A first form of the rule let 6 of them pass, which have a type parameter
 inside a library type, a weaker premise, or a parameter that hides the library's
 instance, and it stopped with an internal error on a seventh, a `ForIn'`.
 
-The whole model passes with no exemption, and so do the controls (run
+The whole model passes with no exemption (run
 [53053199933](https://github.com/Ming-Research/Whitefoot/actions/runs/53053199933)
 at `d63d1a6584`).
 
