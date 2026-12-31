@@ -2780,6 +2780,7 @@ public import Whitefoot.DescribeProof.ReferentVersions.WrittenSpots
 public import Whitefoot.DescribeProof.ReferentVersions.ParameterRoots
 public import Whitefoot.DescribeProof.ReferentVersions.RunSupport
 public import Whitefoot.DescribeProof.ReferentVersions.ArgumentCuts
+public import Whitefoot.DescribeProof.ReferentVersions.SpotsKept
 public import Whitefoot.DescribeProof.ReferentVersions.ArgumentFields
 public import Whitefoot.DescribeProof.ReferentVersions.RunCases
 public import Whitefoot.DescribeProof.ReferentVersions.Validity
