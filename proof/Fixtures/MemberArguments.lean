@@ -454,3 +454,35 @@ example {prm : RowParams} {src : Source} {site : SourceSite}
   exact use
 
 end Probe.MemberArguments
+
+namespace Probe.MemberArguments
+open Kernel Kernel.MemberEntry
+
+/-- Both endpoint locations and the executable header come from the
+same earlier frame, even under a member's relocation. -/
+example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {j : Nat} {st parent : Strand SourcePt} {g frame : Frame SourcePt} {fs : List (Frame SourcePt)}
+    {site : SourceSite} (atSite : code.code.siteAt g.point = some site)
+    (loop : site.form ≠ .run) {fn : SourceFn} (found : code.code.base.source.fn? site.fn = some fn)
+    {pi : PosInfo} (info : posInfo fn site.first = some pi)
+    {n : Fin j} (starter : (ms n.val).strand? st.id = some parent)
+    (frames : parent.frames = frame :: fs)
+    (step : stepBy code env (ms n.val) st.id = some (ms (n.val+1)))
+    (name : frame.point.fn = site.fn) (pos : frame.point.pos = site.first)
+    (phase : frame.point.phase = 2)
+    (role : frame.point.caller = none ∨ ∃ w, frame.point.caller = some (.member w) ∧
+      code.code.hasMember w = true ∧ w.region.isPrefixOf frame.point.pos = true)
+    {events : List RowEvent}
+    (ran : execRow parent.reach (Code.rowAt code frame.point frame.act) (ms n.val).store [] =
+      .ok (ms n.val).store events (.goto g.point))
+    (low : UnsignedAt (ms n.val).store (parent.reached (Place.binding
+      (homeIn frame.point.inside frame.act (loopBinder pi.stmt site.first)) (loopBinder pi.stmt site.first))))
+    (high : UnsignedAt (ms n.val).store (parent.reached (Place.binding
+      (homeIn frame.point.inside frame.act (hiddenName "upper" site.first)) (hiddenName "upper" site.first)))) :
+    HeaderInput code env ms j st g ∧
+      g.point.refs.map Prod.fst ⊆ usedRefs fn [site.first] := by
+  obtain ⟨input, _, names⟩ :=
+    guardInput atSite loop found info (n := n) starter frames step name pos phase role ran low high
+  exact ⟨input, names⟩
+
+end Probe.MemberArguments
