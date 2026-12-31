@@ -76,14 +76,15 @@ theorem run_typed {base : RunBase} {es : List Place}
   · rw [← selectionPlaced_elems]
     exact (Bool.and_eq_true_iff.1 word).2
 
-/-- The places of a reference to a run of elements that a call may pass. -/
-theorem arguments_led (cover : StepsCover σ tc placeTy)
+/-- Steps lead to each element of a run chapter 7 types, and the element's type is one
+of a value in a place. -/
+theorem elements_led (cover : StepsCover σ tc placeTy)
     (one : ∀ t u s, ownType t = some s → placeTy u = some s → t = u) (roots : RootsMatch placeTy rt T) {base : RunBase}
-    {es : List Place} {el : σ.Ty} (known : ∃ v, ownType el = some v ∧ tc.elem t = some v)
-    (placed : argPlaced tc st rt b x t (.elems base es) = true) : ∀ p ∈ es, PlaceLed σ T st p el := by
+    {es : List Place} {el : σ.Ty} {v : Ty} (is : ownType el = some v) (names : tc.elem t = some v)
+    (typed : RowEdit.selectionTyped tc st rt t (.elems base es) = true) :
+    ∀ p ∈ es, PlaceLed σ T st p el ∧ placeTy el = some v := by
   intro p mem
-  obtain ⟨v, is, names⟩ := known
-  obtain ⟨storage, slots⟩ := Bool.and_eq_true_iff.1 (run_typed placed)
+  obtain ⟨storage, slots⟩ := Bool.and_eq_true_iff.1 typed
   obtain ⟨k, rfl⟩ := (ov_range_ok slots).1 p mem
   obtain ⟨s, at_, same⟩ := (Option.any_eq_true _ _).1 storage
   obtain ⟨s', address, open_⟩ := Option.bind_eq_some_iff.1 at_
@@ -103,7 +104,15 @@ theorem arguments_led (cover : StepsCover σ tc placeTy)
   obtain ⟨u, isBase, root, typedRoot, leads⟩ := addressTy_led cover roots address
   obtain ⟨el', is', step⟩ := cover.slots u s' v' (tagsAt st ⟨base.toPlace.root, []⟩ (base.toPlace.path ++ [])) k isBase leaf elem
   obtain rfl := one el el' v' is is'
-  exact ⟨root, typedRoot, ReferencesSelect.leads_append leads (.cons [Layout.slots, k] [] _ _ step (.nil _ _))⟩
+  exact ⟨⟨root, typedRoot, ReferencesSelect.leads_append leads (.cons [Layout.slots, k] [] _ _ step (.nil _ _))⟩, is'⟩
+
+/-- The places of a reference to a run of elements that a call may pass. -/
+theorem arguments_led (cover : StepsCover σ tc placeTy)
+    (one : ∀ t u s, ownType t = some s → placeTy u = some s → t = u) (roots : RootsMatch placeTy rt T) {base : RunBase}
+    {es : List Place} {el : σ.Ty} (known : ∃ v, ownType el = some v ∧ tc.elem t = some v)
+    (placed : argPlaced tc st rt b x t (.elems base es) = true) : ∀ p ∈ es, PlaceLed σ T st p el := by
+  obtain ⟨v, is, names⟩ := known
+  exact fun p mem => (elements_led cover one roots is names (run_typed placed) p mem).1
 
 omit [DecidableEq Ty] in
 /-- The elements of a run a call may pass lie in slots below the run's base, where the

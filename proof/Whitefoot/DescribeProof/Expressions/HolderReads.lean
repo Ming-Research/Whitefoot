@@ -107,7 +107,31 @@ theorem row_reads_valid (h : RunsAt w permits src env start received m) (tries :
     rw [ite_eq_left record]
     rfl
   rw [trace]
-  exact now
+  exact now.1
+
+/-- Such a reference also selects, in the row's store, what the binding is declared to
+refer to. -/
+theorem row_reads_typed (h : RunsAt w permits src env start received m) (tries : AttemptsMatch w src env start received) (ready : Ready m s f)
+    (found : m.strand? s = some strand)
+    (path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store row u acc) {x : String}
+    {kind : AccessKind} (unwritten : kind ≠ .write)
+    (starts : row.attempt strand.reach = .access { kind, place := Place.binding f.readAct x } value)
+    {held : Held} (holds : u.get? (Place.binding f.readAct x) = some held) :
+    held.targets = none ∨ ∃ fn j b t z, w.nodeOf f.point = some (fn, j) ∧ (R.bodies src)[fn]? = some b ∧
+      b.decl? x = some (t, .ref) ∧ held.sel? = some z ∧
+        RowEdit.selectionPlaced (R.cells src) u
+          ((w.realized src env start received).run.rootTy strand.frames u) t z = true := by
+  rw [read_ready h.toLandsAt ready] at starts holds
+  obtain ⟨good, run⟩ := row_runs h ready found
+  obtain ⟨fn, j, b, node, input, point, body, atNode, state⟩ := RowPart.node_of good run
+  have valid := EventCut.read_valid
+    (RowPart.ofPrefix good tries.attempts run point body atNode state path)
+    tries.headers h.ownership.named h.ownership.states starts ⟨unwritten, rfl, holds⟩
+  refine valid.imp_right fun now => ?_
+  obtain ⟨_, held', t, z, root, decl, sel, placed⟩ := now
+  have here : u.get? (Place.binding f.act x) = some held' := root
+  obtain rfl := Option.some.inj (holds.symm.trans here)
+  exact ⟨fn, j, b, t, z, point, body, decl, sel, placed⟩
 
 /-- A read of an act at a root that is a binding of the activation finds no
 reference the arrival counts as ended, where the row reads or takes the binding,

@@ -313,6 +313,15 @@ theorem index_refused : ¬ KeepsComplete
   have same := keeps.leaves (place "x") _ _ (Store.root?_setRoot_self _ _ _) (Store.root?_setRoot_self _ _ _) rfl
   simp [u64V] at same
 
+/-- So is an arrival with another variant where the row has a value whose part
+was consumed: a payload's place would have two types. -/
+theorem other_variant_refused : ¬ KeepsComplete
+    ((holding 5).setRoot (place "x").root (some (.owned (.agg false 0 (.vacant .nil)))))
+    ((holding 5).setRoot (place "x").root (some (.owned (.agg false 1 (.vacant .nil))))) := by
+  intro keeps
+  have same := keeps.tags (place "x") _ _ (Store.root?_setRoot_self _ _ _) (Store.root?_setRoot_self _ _ _)
+  exact absurd same (by decide)
+
 /-! ## A release the row leaves to its strand -/
 
 /-- A row that writes `ret`, leaves the releases of `b` and `c` and ends the

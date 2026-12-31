@@ -75,6 +75,9 @@ theorem keeps (h : Emptied x t s) : KeepsComplete s t where
   references _ _ there is := h.held there is
   leaves p _ _ got there _ :=
     Option.some.inj ((got.symm.trans ((h.on (root_some got)).get? p.path rfl)).trans there)
+  tags p _ _ got there := by
+    cases (got.symm.trans ((h.on (root_some got)).get? p.path rfl)).trans there
+    rfl
 
 theorem setRoot (h : Emptied x t s) (r : Root) (w : Option Held) : Emptied x (t.setRoot r w) (s.setRoot r w) where
   same := by

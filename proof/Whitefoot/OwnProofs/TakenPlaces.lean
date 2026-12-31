@@ -435,7 +435,9 @@ theorem emptied_at (I : Inside d pre post e) {A B : List (SAccess Ty)} {locs : L
       (∀ R, s.root? R = I.s₁.root? R) ∧
       accessMatches d.R.tc (d.R.val d.m d.f) d.m.store s d.f.act [a.place] a ⟨.consume, locs, mark, some p, key⟩ = true ∧
       accessHeld d.context (d.R.val d.m d.f) d.m.store s (d.R.rootTy d.st.frames s) d.f.act acc a
-        ⟨.consume, locs, mark, some p, key⟩ = true ∧ Nonempty (Emptied I gone a.place) := by
+        ⟨.consume, locs, mark, some p, key⟩ = true ∧
+      (RowEvent.accesses acc).length = (nodeAccesses d.widths d.context d.input pre).length + A.length ∧
+      Nonempty (Emptied I gone a.place) := by
   obtain ⟨row₂, s₂, acc₂, a, added, next, t, _, path₂, move, size, made⟩ := CutRow.cut_at d.path lt
   have made := (CutRow.access_made move made).1
   obtain ⟨sb, _, index, matched, held, kind, _⟩ := CutRow.access_at d path₂ move
@@ -450,7 +452,7 @@ theorem emptied_at (I : Inside d pre post e) {A B : List (SAccess Ty)} {locs : L
   obtain ⟨_, U, _, _, _, _, typed⟩ := consumed_address kind held
   have after := AttemptsRealized.count_step acc₂ move
   rw [size] at after
-  refine ⟨_, s₂, acc₂, path₂, a, made, same, matched, held, ⟨{
+  refine ⟨_, s₂, acc₂, path₂, a, made, same, matched, held, size, ⟨{
     before := s₂
     after := t
     type := U

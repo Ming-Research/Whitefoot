@@ -143,6 +143,64 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 variable {d : RowPart C P Ty} {pre post : List (Ev Ty)} {left right : List (SAccess Ty)} {sa : SAccess Ty}
   {acc : Access} {value : Option Held} {p : RPlace Ty} {f : Nat} {args : List (Arg Ty)} {ws : List (RPlace Ty)}
 
+/-- After a consumed target, the access that consumed it is the first after its
+resolution. The store is as the boundary had it but for the target's place and
+the bindings the arguments since took. -/
+theorem target_emptied (I : Inside d pre post (.update p f args ws)) (take : targetConsumed d.context p = true)
+    (eq : accs d pre (.update p f args ws) = left ++ sa :: right)
+    (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length) {l r : List (Arg Ty)}
+    {x : Arg Ty} (hx : args = l ++ x :: r) {left' : List (SAccess Ty)}
+    (before : left = (resolveAccesses d.widths d.context (d.after pre) p ++ [targetAccess d.context (d.after pre) p]) ++
+      (l.flatMap (RowOperands.argAccesses d.widths d.context (d.after pre)) ++ left'))
+    (reads : ∀ s ∈ left', s.kind = .read) {q : RPlace Ty} (hq : FirstEvent.argPlace x = some q) :
+    ∃ (row : Row P) (s : Store) (acc : List RowEvent)
+      (_ : RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row s acc) (a : Access),
+      (RowEvent.accesses d.events)[(nodeAccesses d.widths d.context d.input pre).length +
+        (resolveAccesses d.widths d.context (d.after pre) p).length]? = some a ∧
+      (∀ R, s.root? R = I.s₁.root? R) ∧
+      accessMatches d.R.tc (d.R.val d.m d.f) d.m.store s d.f.act [a.place] a
+        ⟨.consume, resolve (d.after pre) p, true, some p, none⟩ = true ∧
+      accessHeld d.context (d.R.val d.m d.f) d.m.store s (d.R.rootTy d.st.frames s) d.f.act acc a
+        ⟨.consume, resolve (d.after pre) p, true, some p, none⟩ = true ∧
+      (RowEvent.accesses acc).length = (nodeAccesses d.widths d.context d.input pre).length +
+        (resolveAccesses d.widths d.context (d.after pre) p).length ∧
+      Nonempty (Emptied I (l.flatMap (takes d.context)) a.place) := by
+  obtain ⟨⟨_, J⟩, _, struck, _⟩ := argument_state I.judged hx hq d.widths
+  have plain : ∀ y ∈ l.flatMap (takes d.context), d.b.isRef y = false := fun y hy => J.operands.plain hy
+  have ok := RowShares.update_checked (d.clean I.split)
+  have readyp := FirstEvent.access ok
+  have namedp := I.typed.2 p List.mem_cons_self
+  have target : targetAccess d.context (d.after pre) p = ⟨.consume, resolve (d.after pre) p, true, some p, none⟩ := by
+    simp only [targetAccess, take, ↓reduceIte]
+  have shape : accs d pre (.update p f args ws) = resolveAccesses d.widths d.context (d.after pre) p ++
+      ⟨.consume, resolve (d.after pre) p, true, some p, none⟩ ::
+        args.flatMap (RowOperands.argAccesses d.widths d.context (d.after pre)) := by
+    rw [← target]
+    exact List.append_assoc _ [targetAccess d.context (d.after pre) p] _
+  have memp : (⟨.consume, resolve (d.after pre) p, true, some p, none⟩ : SAccess Ty) ∈
+      accs d pre (.update p f args ws) := by rw [shape]; simp
+  have quiet : ∀ s ∈ resolveAccesses d.widths d.context (d.after pre) p, s.kind = .read :=
+    fun s hs => resolveAccesses_read hs
+  have size : left.length = (resolveAccesses d.widths d.context (d.after pre) p).length + 1 +
+      (l.flatMap (RowOperands.argAccesses d.widths d.context (d.after pre)) ++ left').length := by
+    rw [before, List.length_append (as := _ ++ [_]), List.length_append (bs := [_])]
+    rfl
+  exact emptied_at I (gone := l.flatMap (takes d.context))
+    shape quiet (by omega) plain (fun i s low high index nonread => by
+      obtain ⟨n, rfl⟩ : ∃ n, i = (nodeAccesses d.widths d.context d.input pre).length + n :=
+        ⟨i - (nodeAccesses d.widths d.context d.input pre).length, by omega⟩
+      have small : n < (accs d pre (.update p f args ws)).length := by
+        rw [eq, List.length_append]
+        omega
+      rw [node_at I.split small, eq, List.getElem?_append_left (by omega), before, List.getElem?_append_right (by
+        rw [List.length_append, List.length_singleton]
+        omega)] at index
+      rcases List.mem_append.mp (List.mem_of_getElem? index) with hs | hs
+      · exact (struck s hs nonread).2
+      · exact absurd (reads s hs) nonread) (fun path a size _ matched held =>
+      ((bare_usable (I.recut path) shape size quiet readyp (no_part ok) namedp).itself ((I.recut path).under memp)
+        matched held (by simp)).2.1)
+
 /-- After a consumed target, the boundary's store is as it was but for the
 target's place and the bindings the arguments since took. The access that
 consumed the target is the first after its resolution, and its place does not
@@ -160,9 +218,8 @@ theorem taken_left (I : Inside d pre post (.update p f args ws)) (take : targetC
     ∃ b a, Usable I b (l.flatMap (takes d.context)) (l.flatMap (takes d.context)) [a.place] q ∧
       (RowEvent.accesses d.events)[(nodeAccesses d.widths d.context d.input pre).length +
         (resolveAccesses d.widths d.context (d.after pre) p).length]? = some a ∧ a.place.overlaps acc.place = false := by
-  obtain ⟨⟨b, J⟩, parts, struck, free⟩ := argument_state I.judged hx hq d.widths
+  obtain ⟨⟨b, J⟩, parts, _, free⟩ := argument_state I.judged hx hq d.widths
   have O := J.operands
-  have plain : ∀ y ∈ l.flatMap (takes d.context), d.b.isRef y = false := fun y hy => O.plain hy
   have ok := RowShares.update_checked (d.clean I.split)
   have readyp := FirstEvent.access ok
   have namedp := I.typed.2 p List.mem_cons_self
@@ -177,28 +234,8 @@ theorem taken_left (I : Inside d pre post (.update p f args ws)) (take : targetC
     exact List.append_assoc _ [targetAccess d.context (d.after pre) p] _
   have memp : (⟨.consume, resolve (d.after pre) p, true, some p, none⟩ : SAccess Ty) ∈
       accs d pre (.update p f args ws) := by rw [shape]; simp
-  have quiet : ∀ s ∈ resolveAccesses d.widths d.context (d.after pre) p, s.kind = .read :=
-    fun s hs => resolveAccesses_read hs
-  have size : left.length = (resolveAccesses d.widths d.context (d.after pre) p).length + 1 +
-      (l.flatMap (RowOperands.argAccesses d.widths d.context (d.after pre)) ++ left').length := by
-    rw [before, List.length_append (as := _ ++ [_]), List.length_append (bs := [_])]
-    rfl
-  -- the store the target was taken from
-  obtain ⟨row₂, s₂, acc₂, path₂, a, made, same, matched₂, held₂, ⟨E⟩⟩ := emptied_at I (gone := l.flatMap (takes d.context))
-    shape quiet (by omega) plain (fun i s low high index nonread => by
-      obtain ⟨n, rfl⟩ : ∃ n, i = (nodeAccesses d.widths d.context d.input pre).length + n :=
-        ⟨i - (nodeAccesses d.widths d.context d.input pre).length, by omega⟩
-      have small : n < (accs d pre (.update p f args ws)).length := by
-        rw [eq, List.length_append]
-        omega
-      rw [node_at I.split small, eq, List.getElem?_append_left (by omega), before, List.getElem?_append_right (by
-        rw [List.length_append, List.length_singleton]
-        omega)] at index
-      rcases List.mem_append.mp (List.mem_of_getElem? index) with hs | hs
-      · exact (struck s hs nonread).2
-      · exact absurd (reads s hs) nonread) (fun path a size _ matched held =>
-      ((bare_usable (I.recut path) shape size quiet readyp (no_part ok) namedp).itself ((I.recut path).under memp)
-        matched held (by simp)).2.1)
+  obtain ⟨row₂, s₂, acc₂, path₂, a, made, same, matched₂, held₂, _, ⟨E⟩⟩ :=
+    target_emptied I take eq count hx before reads hq
   obtain ⟨_, l₂, hl₂, conc₂⟩ := RowOwners.match_loc matched₂ rfl
   simp only [accessHeld] at held₂
   split at held₂

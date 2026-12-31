@@ -437,10 +437,14 @@ has not (`DescribeProof/Complete.lean`).
   parts or a reference, they hold the same. A walk from the arrival goes on by
   the index or the reference it finds in `t`, and the row by what it finds in
   `s`: without this, `s` could hold a value with a part missing where `t` holds
-  an index, and the two would go on to different places. -/
+  an index, and the two would go on to different places.
+- `tags`: where both hold an owned value at a place, the two have one tag. A row
+  takes parts of a value and leaves its tag, so a payload's place has one type in
+  both stores, even below a value with a part missing. -/
 structure KeepsComplete (s t : Store) : Prop where
   kept : ∀ p h, s.get? p = some h → h.complete = true → t.get? p = some h
   references : ∀ r h, t.root? r = some h → h.targets.isNone = false → s.root? r = some h
   leaves : ∀ p h h', s.get? p = some h → t.get? p = some h' → h'.isLeaf = true → h = h'
+  tags : ∀ p x y, s.get? p = some (.owned x) → t.get? p = some (.owned y) → x.tag? = y.tag?
 
 end Kernel

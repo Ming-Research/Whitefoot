@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.RowActsStatements
+public import Whitefoot.StateProof.TypedPath
 public import Whitefoot.StateProof.Writes.Observations
 
 /-!
@@ -308,12 +309,39 @@ theorem reference_before {s t : Store} {p : Place} {w : Option Held} (h : s.put 
       obtain ⟨_, _, _, _, _, _, rfl⟩ := StateProof.put_part h
       rwa [Store.root?_setRoot_other _ _ same] at there
 
+/-- A place that holds something after a consumption is not under the one
+consumed. -/
+theorem consumed_off {s t : Store} {p q : Place} {x : Held} (h : s.put p none = some t) (got : t.get? q = some x) :
+    p.covers q = false := by
+  refine Bool.eq_false_iff.2 fun over => ?_
+  obtain ⟨r, path⟩ := p
+  obtain ⟨r', tail⟩ := q
+  simp only [Place.covers, Bool.and_eq_true, beq_iff_eq, List.isPrefixOf_iff_prefix] at over
+  obtain ⟨rfl, rest, rfl⟩ := over
+  rw [get?_below (StateProof.get?_put_self h) rest] at got
+  cases got
+
+/-- An owned value that is at a place after a consumption had its tag there
+before. -/
+theorem consumed_tag {s t : Store} {p q : Place} {y : Owned} (h : s.put p none = some t)
+    (got : t.get? q = some (.owned y)) : ∃ x, s.get? q = some (.owned x) ∧ x.tag? = y.tag? := by
+  have same := StateProof.TypedPath.tag_put h (consumed_off h got)
+  have now : ownedAt t q = some y := by
+    unfold ownedAt
+    rw [got]
+  rw [now, Option.map_some] at same
+  obtain ⟨x, there, tag⟩ := Option.map_eq_some_iff.1 same
+  exact ⟨x, StateProof.ownedAt_get there, tag⟩
+
 /-- Every complete value that is there after a consumption was there before
 it, and every reference before it is there after, the consumption being of an
 owned value. -/
 theorem _root_.Kernel.KeepsComplete.of_consume {s t : Store} {p : Place} (h : s.put p none = some t)
     (owned : ∀ x, s.get? p = some x → x.targets = none) : KeepsComplete t s := by
-  refine ⟨?_, fun r x there is => (reference_apart h there is).elim id fun same => ?_, ?_⟩
+  refine ⟨?_, fun r x there is => (reference_apart h there is).elim id fun same => ?_, ?_, fun q x y got before => by
+    obtain ⟨z, there, tag⟩ := consumed_tag h got
+    cases there.symm.trans before
+    exact tag.symm⟩
   rotate_left
   · rw [owned x (by rw [same, Store.get?_root]; exact there)] at is
     cases is
@@ -336,7 +364,10 @@ theorem _root_.Kernel.KeepsComplete.of_consume {s t : Store} {p : Place} (h : s.
 the row's store. -/
 theorem _root_.Kernel.KeepsComplete.consume {s t s' t' : Store} {p : Place} (keeps : KeepsComplete s t)
     (one : s.put p none = some s') (two : t.put p none = some t') : KeepsComplete s' t' := by
-  refine ⟨?_, fun r x there is => ?_, ?_⟩
+  refine ⟨?_, fun r x there is => ?_, ?_, fun q x y got there => by
+    obtain ⟨x', gotOld, tag⟩ := consumed_tag one got
+    obtain ⟨y', thereOld, tag'⟩ := consumed_tag two there
+    exact tag.symm.trans ((keeps.tags q x' y' gotOld thereOld).trans tag')⟩
   rotate_left
   · rcases reference_before two there is with before | ⟨_, none_⟩
     · rcases reference_apart one (keeps.references r x before is) is with after | same

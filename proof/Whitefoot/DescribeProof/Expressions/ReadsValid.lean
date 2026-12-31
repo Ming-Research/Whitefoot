@@ -46,9 +46,10 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowPart C P Ty} {pre p
   {left right : List (SAccess Ty)} {sa : SAccess Ty} {acc : Access} {value : Option Held} {x : String} {h : Held}
 
 /-- What is shown of a read of the binding `x`, which holds `h`: `h` is no
-reference, or the binding is valid in the trace. -/
+reference, or the binding is valid in the trace and what it holds is typed as
+declared. -/
 abbrev HoldsValid (d : RowPart C P Ty) (x : String) (h : Held) : Prop :=
-  h.targets = none ∨ refValid (logged d d.events) (.binding d.f.act x) = true
+  h.targets = none ∨ KeptRef d x
 
 /-- The row attempts to read or to take the binding `x`, which holds `h`. -/
 structure ReadsBinding (d : RowPart C P Ty) (acc : Access) (x : String) (h : Held) : Prop where
@@ -187,13 +188,13 @@ theorem ReadsBinding.handles (R : ReadsBinding d acc x h) (I : Inside d pre post
     cases word
 
 /-- Each reference that the target of an assignment goes through is valid in the
-trace after the operands. -/
+trace, and typed as declared, after the operands. -/
 theorem assign_valid {p : RPlace Ty} {s : Src Ty} (I : Inside d pre post (.assign p s))
     (eq : accs d pre (.assign p s) = left ++ sa :: right)
     (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length) {left' : List (SAccess Ty)}
     (before : left = (s.leaves.map Arg.own).flatMap (RowOperands.argAccesses d.widths d.context (d.after pre)) ++ left')
     (reads : ∀ s ∈ left', s.kind = .read) (through : Through d.context p x) :
-    refValid (logged d d.events) (.binding d.f.act x) = true := by
+    KeptRef d x := by
   obtain ⟨clean, places, after, _⟩ := assign_operands I.judged
   have accepted := d.clean I.split
   have rooted : ∀ y ∈ s.leaves.map Arg.own, Rooted y := by
@@ -212,7 +213,7 @@ theorem assign_valid {p : RPlace Ty} {s : Src Ty} (I : Inside d pre post (.assig
   obtain ⟨g, found, ok⟩ := valid
   have mem := List.mem_of_find?_eq_some found
   obtain rfl : g.name = x := by simpa using List.find?_some found
-  refine valid_since I (same g mem ok) ok (apart_from O keys mem ok) (fun i t low high at_ nonread => ?_) ?_
+  refine valid_since I (same g mem ok) ok (fun _ hy => O.plain hy) (apart_from O keys mem ok) (fun i t low high at_ nonread => ?_) ?_
   · have ht := I.since eq count low high at_
     rw [before] at ht
     rcases List.mem_append.mp ht with ht | ht
@@ -439,7 +440,8 @@ theorem event_reads (I : Inside d pre post e) (owned : ∀ p ∈ e.places, Subsc
 /-! ## A cut of a row -/
 
 /-- Where a row attempts to read or to take a binding that holds a reference, the
-binding is valid in the trace of the records it made so far. -/
+binding is valid in the trace of the records it made so far, and the reference is
+typed as the binding declares. -/
 theorem read_valid (d : RowPart C P Ty) (headers : d.R.HeadersMatchTheirStatements)
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
     (states : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true)

@@ -125,7 +125,10 @@ theorem take (h : Holed taken s t) {q : Place} (put : s.put q none = some s')
   complete := by
     have was := KeepsComplete.of_consume put owned
     refine ⟨fun p x got whole => h.complete.kept p x (was.kept p x got whole) whole,
-      fun r x there is => was.references r x (h.complete.references r x there is) is, fun p x y got there leaf => ?_⟩
+      fun r x there is => was.references r x (h.complete.references r x there is) is, fun p x y got there leaf => ?_,
+      fun p x y got there => by
+        obtain ⟨z, before, tag⟩ := consumed_tag put got
+        exact tag.symm.trans (h.complete.tags p z y before there)⟩
     cases before : s.get? p with
     | none =>
       rw [put_shrinks put before] at got
@@ -189,6 +192,13 @@ theorem close (h : Holed taken s t) (r : Root) (x : Option Held) :
         exact (Option.some.inj got).symm
       · rw [Store.get?_setRoot_other _ _ at_] at got there
         exact h.complete.leaves p y z got there leaf
+    · intro p y z got there
+      by_cases at_ : p.root = r
+      · rw [same p at_, there] at got
+        cases got
+        rfl
+      · rw [Store.get?_setRoot_other _ _ at_] at got there
+        exact h.complete.tags p y z got there
   acts := by rw [FrameStep.setRoot_acts, FrameStep.setRoot_acts]; exact h.acts
   remain := h.remain.close h.acts r x
 

@@ -9,8 +9,8 @@ An in-place update takes the old value out of its target before it evaluates
 its other arguments. The trace reads that take as a write of the target, which
 ends a reference to a part of it. The judgment refuses an argument that goes
 through a reference the take ends (`laterArgumentRejections`), so each reference
-an argument does go through is valid in the trace while the argument's accesses
-are made (`update_valid`).
+an argument does go through is valid in the trace, and typed as its binding
+declares, while the argument's accesses are made (`update_valid`).
 
 The judgment compares locations. What it says of two locations holds of what
 they select (`compared_under`), so the place taken is at or above no place the
@@ -221,8 +221,27 @@ theorem marked_kept {a : Access} {w : RowSelection Ty} {strand origin : StrandId
     refine List.any_eq_false.mpr fun q hq => ?_
     simp [rangePathEnds, invalidates, rangePathRel, miss q (.inr hq)]
 
+/-- What a selection is placed at is the same after a take that is at or above
+nothing it starts from. -/
+theorem placed_put {T : Place} {s u : Store} {rt : Root → Option Ty} {tc : TypeCells Ty} (put : s.put T none = some u)
+    {z : Sel} (miss : T.covers (RowOperands.anchor z) = false) (t : Ty) :
+    RowEdit.selectionPlaced tc u rt t z = RowEdit.selectionPlaced tc s rt t z := by
+  have safe : T.covers (RowOperands.anchor z) = true → (RowOperands.anchor z).path.length ≤ T.path.length := by
+    intro cover
+    rw [miss] at cover
+    cases cover
+  cases z with
+  | one q =>
+    unfold RowEdit.selectionPlaced RowEdit.selectionTyped
+    dsimp only
+    rw [RowEdit.addressTy_put (q := q) put safe, RowEdit.wordPos_put (q := q) put safe]
+  | elems b es =>
+    unfold RowEdit.selectionPlaced RowEdit.selectionTyped
+    dsimp only
+    rw [RowEdit.storageAt_put (q := b.toPlace) put safe]
+
 /-- Each reference that an argument of an in-place update goes through is valid
-in the trace while the argument's accesses are made. -/
+in the trace, and typed as declared, while the argument's accesses are made. -/
 theorem update_valid (I : Inside d pre post (.update p f args ws)) {left right : List (SAccess Ty)} {sa : SAccess Ty}
     (eq : accs d pre (.update p f args ws) = left ++ sa :: right)
     (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length) {l r : List (Arg Ty)}
@@ -230,7 +249,7 @@ theorem update_valid (I : Inside d pre post (.update p f args ws)) {left right :
     (before : left = (resolveAccesses d.widths d.context (d.after pre) p ++ [targetAccess d.context (d.after pre) p]) ++
       (l.flatMap (RowOperands.argAccesses d.widths d.context (d.after pre)) ++ left'))
     (reads : ∀ s ∈ left', s.kind = .read) {q : RPlace Ty} (hq : FirstEvent.argPlace x = some q) {y : String}
-    (through : Through d.context q y) : refValid (logged d d.events) (.binding d.f.act y) = true := by
+    (through : Through d.context q y) : KeptRef d y := by
   obtain ⟨_, clean, rooted⟩ := update_judged I.judged
   obtain ⟨_, _, struck, _⟩ := argument_state I.judged hx hq d.widths
   have rooted : ∀ y ∈ l, Rooted y := fun y hy => rooted y (by rw [hx]; exact List.mem_append_left _ hy)
@@ -259,24 +278,39 @@ theorem update_valid (I : Inside d pre post (.update p f args ws)) {left right :
     obtain ⟨inv, nodup, keys, kept⟩ := taken_state (c := d.context)
       "the update took its path or a prefix of it before this argument" (resolve (d.after pre) p) (d.after pre) I.inv
       I.good.liveNodup live
-    obtain ⟨g, mem, rfl, ok, apart⟩ := later_valid inv nodup keys rooted clean hq through
+    obtain ⟨g, mem, rfl, ok, apart, plain⟩ := later_valid inv nodup keys rooted clean hq through
     obtain ⟨mem, missed⟩ := kept g mem ok
-    obtain ⟨w, i, root, places, last, old⟩ := held_at I mem ok
-    refine (valid_between I.path₁ last old (N := d.made)
-      (fun path a s low high index matched held kind mark nonread => ?_) d.path le (Nat.le_refl _)).2
-    rcases since _ s low high index (kind ▸ nonread) with ⟨size, rfl⟩ | ⟨takes_, plain, y, hy, q, locs, rooted, direct⟩
-    · have consumes : a.kind = .consume := kind.trans (by simp [take])
-      exact ⟨by rw [consumes]; simp, marked_kept consumes (mark.trans take) fun z hz =>
-        target_misses I take path size matched held mem ok missed root places hz⟩
-    · have kind := kind.trans takes_
-      refine ⟨by rw [kind]; simp, consume_kept kind (mark.trans plain) (RowShape.path_root matched locs rooted direct)
-        fun z hz at_ => ?_⟩
+    have target : targetAccess d.context (d.after pre) p = ⟨.consume, resolve (d.after pre) p, true, some p, none⟩ := by
+      simp only [targetAccess, take, ↓reduceIte]
+    have away : ∀ {h : Held} {ts : List Place}, I.s₁.root? (.binding d.f.act g.name) = some h →
+        h.targets = some ts → ∀ z, (z ∈ ts ∨ z ∈ h.support.places) →
+          Off d (l.flatMap (takes d.context)) z.root := by
+      intro h ts root places z hz y hy at_
       rcases holder_roots (d := d.cut I.path₁) I.S mem ok root places hz at_ with ⟨m, hm, there⟩ | ⟨k, hk, there⟩
       · exact (apart y hy).1 m hm there
       · exact (apart y hy).2 k hk there
+    refine ⟨?_, ?_⟩
+    rotate_left
+    · -- the take is at or above nothing the reference selects, and the rest is of other bindings
+      obtain ⟨_, _, _, path, a, _, _, matched, held, size, ⟨E⟩⟩ := target_emptied I take eq count hx before reads hq
+      refine typed_since I mem ok (E.refs g.name) fun h ts root places t z hz => ?_
+      have miss := target_misses I take path size (by rw [target]; exact matched) (by rw [target]; exact held) mem ok
+        missed root places hz
+      rw [RowOperands.placed_congr (E.rest _ (away root places _ hz)), E.types, placed_put E.put miss,
+        RowOperands.placed_congr (E.same _)]
+    · obtain ⟨w, i, root, places, last, old⟩ := held_at I mem ok
+      refine (valid_between I.path₁ last old (N := d.made)
+        (fun path a s low high index matched held kind mark nonread => ?_) d.path le (Nat.le_refl _)).2
+      rcases since _ s low high index (kind ▸ nonread) with ⟨size, rfl⟩ | ⟨takes_, unmarked, y, hy, q, locs, rooted, direct⟩
+      · have consumes : a.kind = .consume := kind.trans (by simp [take])
+        exact ⟨by rw [consumes]; simp, marked_kept consumes (mark.trans take) fun z hz =>
+          target_misses I take path size matched held mem ok missed root places hz⟩
+      · have kind := kind.trans takes_
+        exact ⟨by rw [kind]; simp, consume_kept kind (mark.trans unmarked) (RowShape.path_root matched locs rooted direct)
+          fun z hz at_ => away root places z hz y hy at_⟩
   · rw [hx] at clean
-    obtain ⟨g, mem, rfl, ok, apart⟩ := later_valid I.inv I.good.liveNodup live rooted clean hq through
-    refine valid_since I mem ok apart (fun i s low high at_ nonread => ?_) le
+    obtain ⟨g, mem, rfl, ok, apart, plain⟩ := later_valid I.inv I.good.liveNodup live rooted clean hq through
+    refine valid_since I mem ok plain apart (fun i s low high at_ nonread => ?_) le
     refine (since i s low high at_ nonread).resolve_left fun h => nonread ?_
     rw [h.2]
     simp [take]

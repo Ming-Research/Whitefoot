@@ -299,7 +299,8 @@ theorem Stood.start {strand : Strand SourcePt} (reads : ReadsTrace (R.setting sr
   exact (reads m.trace (.binding f.readAct r.1)).1
 
 theorem keepsComplete_refl (t : Store) : KeepsComplete t t :=
-  ⟨fun _ _ h _ => h, fun _ _ h _ => h, fun _ _ _ h h' _ => Option.some.inj (h.symm.trans h')⟩
+  ⟨fun _ _ h _ => h, fun _ _ h _ => h, fun _ _ _ h h' _ => Option.some.inj (h.symm.trans h'),
+    fun _ _ _ h h' => by cases h.symm.trans h'; rfl⟩
 
 theorem keepsReferences_refl {σ : StateSetting} (st : State σ) (act : ActId) (t : Store) :
     KeepsReferences st act t t := fun _ _ _ h _ => h

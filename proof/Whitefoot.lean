@@ -2779,6 +2779,7 @@ public import Whitefoot.DescribeProof.Expressions.Composition
 public import Whitefoot.DescribeProof.Expressions.AtomShapes
 public import Whitefoot.DescribeProof.Expressions.BindingKeys
 public import Whitefoot.DescribeProof.Expressions.SelectedEntries
+public import Whitefoot.DescribeProof.Expressions.SelectedTypes
 public import Whitefoot.DescribeProof.Expressions.Borrows
 public import Whitefoot.DescribeProof.Expressions.Formation
 public import Whitefoot.DescribeProof.Expressions.Constructions

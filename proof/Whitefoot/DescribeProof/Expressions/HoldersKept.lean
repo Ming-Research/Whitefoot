@@ -12,7 +12,8 @@ A row that evaluates the operands of an event has consumed the bindings that
 the earlier ones took. The judgment leaves each reference variable a later
 operand goes through valid in the state after those (`Operands`). This file
 proves that the trace does too, at each cut of the row before the operand is
-used up (`operand_valid`, `bare_valid`).
+used up, and that the reference still selects what its binding is declared to
+refer to (`KeptRef`, `operand_valid`, `bare_valid`).
 `UpdateKept.lean` proves it of the arguments of an in-place update.
 
 The boundary before the event has the reference valid in the trace
@@ -219,12 +220,14 @@ theorem apart_from {c : Ctx Ty} {a b : AState Ty} {gone : List String} (O : Oper
     fun k hk root => (O.dead y hy).2 (live g mem valid k hk y root)⟩
 
 /-- Each reference that an operand after others goes through is one the state
-before them holds valid, and nothing of it lies in the bindings they take. -/
+before them holds valid, and nothing of it lies in the bindings they take, none
+of which is a reference variable. -/
 theorem later_valid {c : Ctx Ty} {a : AState Ty} (inv : RowOwners.RInv c a) (nodup : a.live.Nodup)
     (live : LiveSelectors.SelectorsLive a) {l r : List (Arg Ty)} {x : Arg Ty} (rooted : ∀ y ∈ l, Rooted y)
     (clean : (RowEditEvents.argsFrom c (l ++ x :: r) a []).2 = []) {p : RPlace Ty}
     (hp : FirstEvent.argPlace x = some p) {y : String} (through : Through c p y) :
-    ∃ g ∈ a.holders, g.name = y ∧ g.invalid = none ∧ ApartFrom g (l.flatMap (takes c)) := by
+    ∃ g ∈ a.holders, g.name = y ∧ g.invalid = none ∧ ApartFrom g (l.flatMap (takes c)) ∧
+      ∀ z ∈ l.flatMap (takes c), c.body.isRef z = false := by
   rw [argsFrom_append] at clean
   have accepted := first_accepted clean
   obtain ⟨O, _⟩ := operands_all l (.start inv nodup) rooted (rs := []) (RowEditEvents.argsFrom_rs c _ _ _ clean)
@@ -237,7 +240,8 @@ theorem later_valid {c : Ctx Ty} {a : AState Ty} (inv : RowOwners.RInv c a) (nod
     · exact operand_keys accepted hp y key
   obtain ⟨g, found, ok⟩ := valid
   have mem := List.mem_of_find?_eq_some found
-  exact ⟨g, same g mem ok, by simpa using List.find?_some found, ok, apart_from O keys mem ok⟩
+  exact ⟨g, same g mem ok, by simpa using List.find?_some found, ok, apart_from O keys mem ok,
+    fun _ hz => O.plain hz⟩
 
 /-! ## The trace since a boundary -/
 
@@ -338,39 +342,91 @@ theorem held_at (I : Inside d pre post e) {g : Holder Ty} (mem : g ∈ (d.after 
   rw [trace] at ok last
   exact ⟨w, i, root, places, last, ok⟩
 
-/-- A reference valid before an event is valid in the trace while the accesses
-since only took values from bindings that nothing of it lies in. -/
+/-- The binding `x` holds a reference that is valid in the trace, and that
+selects a place of the type the binding is declared to refer to. -/
+def KeptRef (d : RowPart C P Ty) (x : String) : Prop :=
+  refValid (logged d d.events) (.binding d.f.act x) = true ∧
+    ∃ h t z, d.store.root? (.binding d.f.act x) = some h ∧ d.b.decl? x = some (t, .ref) ∧ h.sel? = some z ∧
+      RowEdit.selectionPlaced d.R.tc d.store (d.R.rootTy d.st.frames d.store) t z = true
+
+/-- A reference valid before an event is still typed as its binding declares
+where the binding and the type of what it selects are as the boundary left
+them. -/
+theorem typed_since (I : Inside d pre post e) {g : Holder Ty} (mem : g ∈ (d.after pre).holders)
+    (valid : g.invalid = none)
+    (holds : d.b.isRef g.name = true →
+      d.store.root? (.binding d.f.act g.name) = I.s₁.root? (.binding d.f.act g.name))
+    (same : ∀ h ts, I.s₁.root? (.binding d.f.act g.name) = some h → h.targets = some ts → ∀ t z,
+      (RowOperands.anchor z ∈ ts ∨ RowOperands.anchor z ∈ h.support.places) →
+        RowEdit.selectionPlaced d.R.tc d.store (d.R.rootTy d.st.frames d.store) t z =
+          RowEdit.selectionPlaced d.R.tc I.s₁ (d.R.rootTy d.st.frames I.s₁) t z) :
+    ∃ h t z, d.store.root? (.binding d.f.act g.name) = some h ∧ d.b.decl? g.name = some (t, .ref) ∧
+      h.sel? = some z ∧ RowEdit.selectionPlaced d.R.tc d.store (d.R.rootTy d.st.frames d.store) t z = true := by
+  obtain ⟨w, selected, qualified, _⟩ := I.B.held g mem valid
+  obtain ⟨root, places, _⟩ := selectedIn_iff.mp selected
+  have root : I.s₁.root? (.binding d.f.act g.name) = some w.held := root
+  obtain ⟨t, z, decl, sel, placed⟩ := qualified_placed qualified
+  have decl : d.b.decl? g.name = some (t, .ref) := decl
+  have ref : d.b.isRef g.name = true := by simp [Body.isRef, decl]
+  refine ⟨w.held, t, z, (holds ref).trans root, decl, sel, (same w.held w.targets root places t z ?_).trans placed⟩
+  cases eq : w.held with
+  | owned v => simp [eq, Held.targets] at places
+  | ref q ks =>
+    rw [eq] at sel places
+    obtain rfl : Sel.one q = z := Option.some.inj sel
+    have one : [q] = w.targets := Option.some.inj places
+    rw [← one]
+    exact .inl (List.mem_singleton_self q)
+  | range b es ks =>
+    rw [eq] at sel
+    obtain rfl : Sel.elems b es = z := Option.some.inj sel
+    exact .inr (by simp [RowOperands.anchor, Held.support, RefSupport.places, Held.base])
+
+/-- A reference valid before an event is valid in the trace, and typed as its
+binding declares, while the accesses since only took values from bindings that
+nothing of it lies in. -/
 theorem valid_since (I : Inside d pre post e) {g : Holder Ty} (mem : g ∈ (d.after pre).holders)
-    (valid : g.invalid = none) {gone : List String} (apart : ApartFrom g gone)
+    (valid : g.invalid = none) {gone : List String} (plain : ∀ y ∈ gone, d.b.isRef y = false)
+    (apart : ApartFrom g gone)
     (strikes : ∀ i sa, (RowEvent.accesses I.acc₁).length ≤ i → i < d.made →
       (nodeAccesses d.widths d.context d.input d.node.evs)[i]? = some sa → sa.kind ≠ .read →
       sa.kind = .consume ∧ sa.updateTarget = false ∧ ∃ y ∈ gone, Strikes sa y)
-    (le : (RowEvent.accesses I.acc₁).length ≤ d.made) :
-    refValid (logged d d.events) (.binding d.f.act g.name) = true := by
-  obtain ⟨w, i, root, places, last, ok⟩ := held_at I mem valid
-  refine (valid_between I.path₁ last ok (N := d.made) (fun _ a sa low high index matched _ kind mark nonread => ?_)
-    d.path le (Nat.le_refl _)).2
-  obtain ⟨takes_, plain, y, hy, q, locs, rooted, direct⟩ := strikes _ sa low high index (kind ▸ nonread)
-  have kind := kind.trans takes_
-  refine ⟨by rw [kind]; simp, consume_kept kind (mark.trans plain) (RowShape.path_root matched locs rooted direct)
-    fun z hz at_ => ?_⟩
-  rcases holder_roots (d := d.cut I.path₁) I.S mem valid root places hz at_ with ⟨l, hl, there⟩ | ⟨k, hk, there⟩
-  · exact (apart y hy).1 l hl there
-  · exact (apart y hy).2 k hk there
+    (le : (RowEvent.accesses I.acc₁).length ≤ d.made) : KeptRef d g.name := by
+  have away : ∀ {h : Held} {ts : List Place}, I.s₁.root? (.binding d.f.act g.name) = some h →
+      h.targets = some ts → ∀ z, (z ∈ ts ∨ z ∈ h.support.places) → Off d gone z.root := by
+    intro h ts root places z hz y hy at_
+    rcases holder_roots (d := d.cut I.path₁) I.S mem valid root places hz at_ with ⟨l, hl, there⟩ | ⟨k, hk, there⟩
+    · exact (apart y hy).1 l hl there
+    · exact (apart y hy).2 k hk there
+  have roots : ∀ R, Off d gone R → d.store.root? R = I.s₁.root? R :=
+    roots_since (N := d.made) I.path₁ (fun i s low high at_ nonread => (strikes i s low high at_ nonread).2.2)
+      d.path le (Nat.le_refl _)
+  refine ⟨?_, typed_since I mem valid (fun ref => roots _ fun y hy eq => ?_) fun h ts root places t z hz => ?_⟩
+  · obtain ⟨w, i, root, places, last, ok⟩ := held_at I mem valid
+    refine (valid_between I.path₁ last ok (N := d.made) (fun _ a sa low high index matched _ kind mark nonread => ?_)
+      d.path le (Nat.le_refl _)).2
+    obtain ⟨takes_, unmarked, y, hy, q, locs, rooted, direct⟩ := strikes _ sa low high index (kind ▸ nonread)
+    have kind := kind.trans takes_
+    exact ⟨by rw [kind]; simp, consume_kept kind (mark.trans unmarked)
+      (RowShape.path_root matched locs rooted direct) fun z hz at_ => away root places z hz y hy at_⟩
+  · rw [(Root.binding.inj eq).2, plain y hy] at ref
+    cases ref
+  · rw [types_since plain roots]
+    exact RowOperands.placed_congr (roots _ (away root places _ hz))
 
 /-! ## The references an operand goes through -/
 
 /-- Before any access of an event that is no read, each reference the analysis
-holds valid is valid in the trace. -/
+holds valid is valid in the trace, and typed as declared. -/
 theorem bare_valid (I : Inside d pre post e) {left right : List (SAccess Ty)} {sa : SAccess Ty}
     (eq : accs d pre e = left ++ sa :: right)
     (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length)
     (reads : ∀ s ∈ left, s.kind = .read) {x : String} (valid : FirstEvent.Valid (d.after pre).holders x) :
-    refValid (logged d d.events) (.binding d.f.act x) = true := by
+    KeptRef d x := by
   obtain ⟨g, found, valid⟩ := valid
   obtain rfl : g.name = x := by simpa using List.find?_some found
   refine valid_since I (List.mem_of_find?_eq_some found) valid (gone := []) (fun y hy => by cases hy)
-    (fun i s low high at_ nonread => absurd (reads s (I.since eq count low high at_)) nonread) ?_
+    (fun y hy => by cases hy) (fun i s low high at_ nonread => absurd (reads s (I.since eq count low high at_)) nonread) ?_
   rw [I.count₁, count]
   exact Nat.le_add_right _ _
 
@@ -403,7 +459,7 @@ theorem operands_strike (I : Inside d pre post e) {xs : List (Arg Ty)}
   · exact absurd (reads s hs) nonread
 
 /-- Each reference that an operand after others goes through is valid in the
-trace while its accesses are made. -/
+trace, and typed as declared, while its accesses are made. -/
 theorem operand_valid (I : Inside d pre post e) {xs : List (Arg Ty)}
     (clean : (RowEditEvents.argsFrom d.context xs (d.after pre) []).2 = [])
     (places : ∀ x ∈ xs, ∀ p, FirstEvent.argPlace x = some p → p ∈ e.places) {left right : List (SAccess Ty)}
@@ -412,16 +468,15 @@ theorem operand_valid (I : Inside d pre post e) {xs : List (Arg Ty)}
     {x : Arg Ty} (hx : xs = l ++ x :: r) {left' : List (SAccess Ty)}
     (before : left = l.flatMap (RowOperands.argAccesses d.widths d.context (d.after pre)) ++ left')
     (reads : ∀ s ∈ left', s.kind = .read) {p : RPlace Ty} (hp : FirstEvent.argPlace x = some p) {y : String}
-    (through : Through d.context p y) :
-    refValid (logged d d.events) (.binding d.f.act y) = true := by
+    (through : Through d.context p y) : KeptRef d y := by
   have strikes := operands_strike I clean places eq count hx before reads
   have rooted : ∀ y ∈ xs, Rooted y := by
     rintro y hy q m rfl z hz
     rcases (I.typed.2 q (places _ hy q rfl)).root with ⟨w, hw⟩ | ⟨w, hw⟩ <;> rw [hw] at hz <;> cases hz
   rw [hx] at clean
-  obtain ⟨g, mem, rfl, ok, apart⟩ := later_valid I.inv I.good.liveNodup (selectors_live d I.inside)
+  obtain ⟨g, mem, rfl, ok, apart, plain⟩ := later_valid I.inv I.good.liveNodup (selectors_live d I.inside)
     (fun y hy => rooted y (by rw [hx]; exact List.mem_append_left _ hy)) clean hp through
-  refine valid_since I mem ok apart strikes ?_
+  refine valid_since I mem ok plain apart strikes ?_
   rw [I.count₁, count]
   exact Nat.le_add_right _ _
 
