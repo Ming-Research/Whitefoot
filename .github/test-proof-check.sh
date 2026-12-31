@@ -1526,6 +1526,7 @@ estimate_cases() {
     estimated
     expect_answer 'a passed build of the same sources' '.state == "complete" and .modules == {rebuild: 0, total: 5} and .work_seconds == 0
         and .start.build == "passed" and .uncounted == 0 and .timings.known == 0 and .missing == []
+        and (.uncertain | index("importers_may_stay")) == null
         and .division.one_machine == "the commit\u0027s check cannot build a part"'
     [ "$(jq -r .rules "$work/answer.json")" = "$(git hash-object "$sources")" ] || fail 'the answer does not name its script'
     entries fast:head:9 formal:main1
@@ -1538,6 +1539,7 @@ estimate_cases() {
     request fast "$work/request.json"
     estimated
     expect_answer 'a passed build of other sources' '.state == "rebuild" and .modules.rebuild == 2 and .work_seconds == 25
+        and (.uncertain | index("importers_may_stay")) != null
         and .chain_seconds == 20 and .one_machine_seconds == 20 and .timings == {key: "proof-times-Linux-1", ci_key: "proof-times-Linux-1", known: 2}'
     [ "$(jq -r .start.commit "$work/answer.json")" = "$(git rev-parse tree/main1)" ] || fail 'the start names another commit'
     # The first choice is evicted: the second one with the cost it had.

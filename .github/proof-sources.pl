@@ -203,7 +203,11 @@
 #               same tree.
 #   candidates  at most ten in CI's order, the start first, each with `modules` and
 #               `work_seconds`. Where the first is gone, CI restores the next.
-#   modules     `rebuild`, the modules to make by CI's choice, of `total`
+#   modules     `rebuild`, the modules to make by CI's choice, of `total`. It counts
+#               all that import a changed or unfinished module. Lake makes fewer
+#               where a module it makes again comes out as it was or does not
+#               compile, so read it, and every number of seconds, as the most
+#               this choice can take. The real build may be far smaller.
 #   uncounted   how many more may be made at most, because a file that
 #               proof/fixture-inputs lists differs from that of a commit in the
 #               searched history with the start's tree. CI's choice compares only
@@ -219,8 +223,10 @@
 #   timings     `key` as given, `ci_key`, the entry CI would restore, and how many
 #               (`known`) of the modules to make have a time
 #   missing     `cache_list`, `history`, `base` or `timings`
-#   uncertain   `failed_build_without_roots`  the key does not name what the build
-#                                      left, so `rebuild` is the least it can be
+#   uncertain   `importers_may_stay`   `rebuild` is not 0 and is an upper bound, as
+#                                      said at `modules`
+#               `failed_build_without_roots`  the key does not name what the build
+#                                      left, so more may be made than `rebuild`
 #               `fixture_inputs`       see `uncounted`
 #               `order_by_module_count`  no times, so the candidates' order may
 #                                      differ from CI's
@@ -1668,6 +1674,7 @@ sub answer {
     $answer->{modules} = { rebuild => scalar(keys %$rebuilt), total => scalar(keys %sha) };
     my %readers = $start ? input_readers($text->{'proof/fixture-inputs'} // '', $commit, $searched, $start->{tree}) : ();
     $answer->{uncounted} = grep { !$rebuilt->{$_} } keys %readers;
+    push @$uncertain, 'importers_may_stay' if %$rebuilt;
     push @$uncertain, 'fixture_inputs' if $answer->{uncounted};
     my $known = grep { exists $interval{$_} } keys %$rebuilt;
     push @$uncertain, 'median_times' if %interval && $known < keys %$rebuilt;
