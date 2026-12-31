@@ -385,6 +385,8 @@ and the conversions among them, and 23 that must pass. The check of main passed
 all 30. A first form of the rule let 6 of them pass, which have a type parameter
 inside a library type, a weaker premise, or a parameter that hides the library's
 instance, and it stopped with an internal error on a seventh, a `ForIn'`.
+Run [53053821283](https://github.com/Ming-Research/Whitefoot/actions/runs/53053821283)
+has the controls with each of the three checkers.
 
 The whole model passes with no exemption (run
 [53053199933](https://github.com/Ming-Research/Whitefoot/actions/runs/53053199933)
