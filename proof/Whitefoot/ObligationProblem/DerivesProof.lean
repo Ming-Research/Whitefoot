@@ -658,7 +658,7 @@ private theorem request_witness (laws : StateLaws σ) (hw : st.WellFormed = true
         have mem : a ∈ r.readUses [] := by simpa [Stated.readUses] using ha
         obtain ⟨sel, avail⟩ := position_available hw hm src (List.all_eq_true.1 ready a mem)
         exact ⟨avail, fun _ h => by rw [sel] at h; cases h⟩
-      obtain ⟨w, q, mem, holds⟩ := one_witness made yes
+      obtain ⟨w, q, mem, holds⟩ := one_witness _ made yes
       obtain ⟨scope, _, _, _, other, _, condition⟩ := choice_info mem
       exact ⟨w, List.mem_map.2 ⟨(w, q), mem, rfl⟩, .inr ⟨scope, other, same_path _ _ condition holds⟩⟩
     · exact ⟨u, List.mem_cons_self, .inl rfl⟩

@@ -198,7 +198,7 @@ theorem listed_next {S : State σ} {act : Act σ} {made all : List String} {runs
   cases is : act.consumes? with
   | some root =>
     obtain ⟨ver, rfl⟩ := Act.consumes_write is
-    refine ⟨fun _ mem => nomatch mem, fun x mem => ?_⟩
+    refine ⟨fun x mem => (List.not_mem_nil (show x ∈ ([] : List String) from mem)).elim, fun x mem => ?_⟩
     have mem : x ∈ runs.filter fun x => x.2 != root && S.beside root x.1 := mem
     obtain ⟨old, keep⟩ := List.mem_filter.1 mem
     exact List.mem_filter.2 ⟨formed x old, (Bool.and_eq_true_iff.1 keep).2⟩
@@ -207,7 +207,7 @@ theorem listed_next {S : State σ} {act : Act σ} {made all : List String} {runs
     rw [is]
     dsimp only
     split
-    · exact ⟨fun _ mem => nomatch mem, fun _ mem => nomatch mem⟩
+    · exact ⟨fun _ mem => (List.not_mem_nil mem).elim, fun _ mem => (List.not_mem_nil mem).elim⟩
     · refine ⟨fun x mem => List.mem_append.2 ((List.mem_append.1 mem).imp_right (bound x)), fun x mem => ?_⟩
       rcases List.mem_append.1 mem with new | old
       · obtain ⟨y, own, rfl⟩ := Option.map_eq_some_iff.1 (Option.mem_toList.1 new)

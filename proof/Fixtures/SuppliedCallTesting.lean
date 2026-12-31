@@ -233,7 +233,7 @@ private def handedPayload : String × SPath :=
 
 -- The same window version, with offsets equated by a fact only.
 -- DER-1 can use that fact, but STATE-3 must not assume it.
-private def offsetEquality (given : Bool) : Option (Bool × Bool × Bool) := do
+private def offsetEquality (stated : Bool) : Option (Bool × Bool × Bool) := do
   let eq := fun i j => Stated.rel (.cmp .eq (.name i) (.name j))
   let st : Kernel.State cycle.setting :=
     { nodes := [⟨"left", .val (.read "w" [.index "i"]), .owned u8⟩,
@@ -241,7 +241,7 @@ private def offsetEquality (given : Bool) : Option (Bool × Bool × Bool) := do
                 ⟨"w", .ver .base, .owned (Ty.prelude "Slots" [u8] [.lit 2])⟩,
                 ⟨"i", .val .own, .owned (.int 64 false)⟩,
                 ⟨"j", .val .own, .owned (.int 64 false)⟩]
-      facts := if given then [ObligationProblem.premise (eq "i" "j")] else [] }
+      facts := if stated then [ObligationProblem.premise (eq "i" "j")] else [] }
   let problem ← ObligationProblem.problemOf st ["i", "j"] [] false (eq "j" "i")
   return (ObligationProblem.proves problem, st.oneValue st.nodes.length "left" "right",
     st.oneValue st.nodes.length "right" "left")
@@ -316,7 +316,6 @@ private theorem uncaptured (σ : StateSetting) (target : TableTarget) (ty : σ.T
   have operand : target.operand σ v memo types = none := by
     unfold TableTarget.operand
     rw [absent]
-    rfl
   have noRow : call.gives σ v memo types = none := by
     have noRef : TableOperand.operand σ v memo types (.ref [target]) = none := by
       simp [TableOperand.operand, List.findSome?, operand]

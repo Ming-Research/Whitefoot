@@ -43,10 +43,10 @@ def literalAtom (a : Tree) : Bool :=
     | .leaf _ => true
     | .node .. => false
 
-/-- `ReadIn a t`: evaluating the offset `a` reads what the atom `t` names. -/
-inductive ReadIn : Tree → Tree → Prop where
-  | self {a : Tree} (named : literalAtom a = false) : ReadIn a a
-  | inner {a u t : Tree} (mem : u ∈ nestedAtoms a) (read : ReadIn u t) : ReadIn a t
+/-- `OffsetRead a t`: evaluating the offset `a` reads what the atom `t` names. -/
+inductive OffsetRead : Tree → Tree → Prop where
+  | self {a : Tree} (named : literalAtom a = false) : OffsetRead a a
+  | inner {a u t : Tree} (mem : u ∈ nestedAtoms a) (read : OffsetRead u t) : OffsetRead a t
 
 /-- The atoms an offset reads, the ones that choose its place first. -/
 def atomReads : Nat → Tree → List Tree
@@ -92,7 +92,7 @@ private theorem nestedAtoms_lt {a u : Tree} (h : u ∈ nestedAtoms a) : u.size <
     exact Nat.lt_trans (stepAtoms_lt inside) (Nat.lt_trans (kid_lt mem) (kid_lt (List.mem_of_find?_eq_some found)))
   · cases h
 
-theorem mem_atomReads : ∀ (n : Nat) (a t : Tree), a.size ≤ n → (t ∈ atomReads n a ↔ ReadIn a t)
+theorem mem_atomReads : ∀ (n : Nat) (a t : Tree), a.size ≤ n → (t ∈ atomReads n a ↔ OffsetRead a t)
   | 0, a, _, small => absurd (size_pos a) (Nat.not_lt.mpr small)
   | n + 1, a, t, small => by
     unfold atomReads
@@ -121,7 +121,7 @@ def borrowReads (args : List Tree) : List (Nat × Tree) :=
   (borrowOccurrences args).flatMap fun (i, o) => (atomReads o.size o).map (i, ·)
 
 theorem mem_borrowReads {args : List Tree} {i : Nat} {t : Tree} :
-    (i, t) ∈ borrowReads args ↔ ∃ a o, args[i]? = some a ∧ o ∈ offsetsOf a ∧ ReadIn o t := by
+    (i, t) ∈ borrowReads args ↔ ∃ a o, args[i]? = some a ∧ o ∈ offsetsOf a ∧ OffsetRead o t := by
   unfold borrowReads
   constructor
   · intro h
@@ -166,7 +166,7 @@ private theorem mapM_both {α β : Type} {f : α → Option β} : ∀ {xs : List
 /-- The list has the read of every offset, under its own argument. -/
 theorem resolvedReads_complete {path : Nat → Tree → Option CodePath} {args : List Tree} {reads : List (Nat × CodePath)}
     (found : resolvedReads path args = some reads) {i : Nat} {a o t : Tree} (arg : args[i]? = some a)
-    (offset : o ∈ offsetsOf a) (read : ReadIn o t) : ∃ p, path i t = some p ∧ (i, p) ∈ reads := by
+    (offset : o ∈ offsetsOf a) (read : OffsetRead o t) : ∃ p, path i t = some p ∧ (i, p) ∈ reads := by
   obtain ⟨y, mem, eq⟩ := (mapM_both found).1 (i, t) (mem_borrowReads.mpr ⟨a, o, arg, offset, read⟩)
   obtain ⟨p, named, same⟩ := Option.map_eq_some_iff.mp eq
   subst same
@@ -175,7 +175,7 @@ theorem resolvedReads_complete {path : Nat → Tree → Option CodePath} {args :
 /-- Each entry of the list is a read of an offset of the argument it names. -/
 theorem resolvedReads_attributed {path : Nat → Tree → Option CodePath} {args : List Tree} {reads : List (Nat × CodePath)}
     (found : resolvedReads path args = some reads) {i : Nat} {p : CodePath} (mem : (i, p) ∈ reads) :
-    ∃ a o t, args[i]? = some a ∧ o ∈ offsetsOf a ∧ ReadIn o t ∧ path i t = some p := by
+    ∃ a o t, args[i]? = some a ∧ o ∈ offsetsOf a ∧ OffsetRead o t ∧ path i t = some p := by
   obtain ⟨⟨j, t⟩, inside, eq⟩ := (mapM_both found).2 (i, p) mem
   obtain ⟨q, named, same⟩ := Option.map_eq_some_iff.mp eq
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj same
@@ -199,12 +199,17 @@ theorem writtenCallAt_source {prm : RowParams} {src : Source} {fn : SourceFn} {p
     split at found
     · next w one =>
       have same : w = written := by
-        repeat' first
-          | (obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.mp found)
-          | split at found
-        all_goals first
-          | exact Option.some.inj found
-          | cases found
+        split at found
+        · obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.mp found
+          obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.mp found
+          exact Option.some.inj found
+        · obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.mp found
+          obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.mp found
+          try dsimp only at found
+          split at found
+          · obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.mp found
+            exact Option.some.inj found
+          · cases found
       rw [one, same]
     · cases found
   · split at form
@@ -238,11 +243,11 @@ theorem source_offsets_apart {T K : Type} [DecidableEq T] [TypeSys T] [ContractR
     {fn : SourceFn} {pos : SPos} {phase : Nat} {expr : Tree}
     (reads : site.readsSource path prm src fn pos phase expr = true) (ok : (eff5Check o callee site).isNone = true) :
     ∃ written, writtenCallAt prm src fn pos phase expr = some written ∧
-      (∀ i a off t, (operandsOf written)[i]? = some a → off ∈ offsetsOf a → ReadIn off t →
+      (∀ i a off t, (operandsOf written)[i]? = some a → off ∈ offsetsOf a → OffsetRead off t →
         ∃ p, path i t = some p ∧ (i, p) ∈ site.borrowOffsets ∧
           ∀ e ∈ callAccesses callee site.args, e.arg ≠ i → e.access.write = true → o.disjoint p e.access.path = true) ∧
       ∀ i p, (i, p) ∈ site.borrowOffsets →
-        ∃ a off t, (operandsOf written)[i]? = some a ∧ off ∈ offsetsOf a ∧ ReadIn off t ∧ path i t = some p := by
+        ∃ a off t, (operandsOf written)[i]? = some a ∧ off ∈ offsetsOf a ∧ OffsetRead off t ∧ path i t = some p := by
   have found := beq_iff_eq.mp reads
   unfold sourceReads at found
   obtain ⟨written, recovered, found⟩ := Option.bind_eq_some_iff.mp found

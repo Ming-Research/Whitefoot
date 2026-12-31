@@ -21,13 +21,13 @@ private theorem written_measures {t st batch : State σ} {info : CallInfo σ} {w
   unfold State.addWritten
   split
   · next d found =>
-    obtain ⟨rfl, ⟨mapped, checked, link⟩, reads, scoped, stable, _⟩ := checkedExit_some found
+    obtain ⟨rfl, ⟨mapped, checked, link⟩, reads, bound, stable, _⟩ := checkedExit_some found
     obtain ⟨_, _, _, _, _, _, _, _, image, _⟩ := back_occurrence laws link
     rw [image] at checked
     change MeasuresTyped σ (t.addMapped id body m .call none) w at old
     have plainEq : t.addMapped id body m .call none =
         t.addFact id [] d.lengthClause .call none := by
-      simp [State.addMapped, checked, State.addRead, reads, scoped, stable]
+      simp [State.addMapped, checked, State.addRead, reads, bound, stable]
     rw [plainEq] at old
     unfold State.publishFact State.addFact
     unfold State.addFact at old
