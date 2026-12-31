@@ -267,10 +267,10 @@ theorem began : ∀ (before : List (Machine P)) (n : Machine P), Execution R.cod
         obtain rfl := Option.some.inj (found.symm.trans found')
         rw [shape, List.length_append, List.length_cons]
         omega
-      have old : FrameStep.Allocated m k.act := CallProof.frame_allocated reach.2.2.1
+      have old : FrameStep.Allocated m k.act := CallProof.frame_allocated (Realized.run_at.mp reach.2.2.1)
         (List.mem_of_find?_eq_some there) (CallProof.mem_framed.mpr ⟨k', by rw [shape']; simp, same⟩)
       rcases change with ⟨z, hz, ⟨id_, _⟩, frozen⟩ | ⟨g, rest, top, _, _, installed, lower⟩
-      · have atZ := strand?_of_nodup (strandIds_nodup reach.2.2.1) hz
+      · have atZ := strand?_of_nodup (strandIds_nodup (Realized.run_at.mp reach.2.2.1)) hz
         rw [← id_, ExitOthers.strand_id found] at atZ
         obtain rfl : y = z := Option.some.inj (there.symm.trans atZ)
         obtain ⟨frames, running, done⟩ := frozen due mode
@@ -284,7 +284,7 @@ theorem began : ∀ (before : List (Machine P)) (n : Machine P), Execution R.cod
         have path : Clearing R.code R.env k n (m :: before) x := .more clearing due step mem id_ frames
         by_cases empty : x.pending = []
         · exact .inl (.replaced (List.suffix_refl _) path
-            (ready_of_mem (strandIds_nodup next.2.2.1) mem live active' empty running top)
+            (ready_of_mem (strandIds_nodup (Realized.run_at.mp next.2.2.1)) mem live active' empty running top)
             top (ExitOthers.strand_id found).symm rfl rfl (.refl _))
         exact .inr ⟨rfl, empty, running, active', path⟩
       · cases pre with
@@ -298,7 +298,7 @@ theorem began : ∀ (before : List (Machine P)) (n : Machine P), Execution R.cod
         | cons h ps =>
           have tail := (List.cons.inj (show g :: rest = h :: (ps ++ k :: below) from top.symm.trans shape)).2
           obtain ⟨z, hz, id_, empty, _⟩ := lower k (by rw [tail]; simp)
-          have atZ := strand?_of_nodup (strandIds_nodup reach.2.2.1) hz
+          have atZ := strand?_of_nodup (strandIds_nodup (Realized.run_at.mp reach.2.2.1)) hz
           rw [id_, ExitOthers.strand_id found] at atZ
           obtain rfl : y = z := Option.some.inj (there.symm.trans atZ)
           exact (due empty).elim
@@ -348,7 +348,7 @@ theorem began : ∀ (before : List (Machine P)) (n : Machine P), Execution R.cod
               rw [fresh]
               exact BegunFrames.call_unnumbered _
             rcases change with ⟨z, hz, ⟨_, kept⟩, _⟩ | ⟨h, rest, frames, done, mode, installed, _⟩
-            · exact (unallocated (CallProof.frame_allocated reach.2.2.1 hz
+            · exact (unallocated (CallProof.frame_allocated (Realized.run_at.mp reach.2.2.1) hz
                 (CallProof.mem_framed.mpr (kept g (by rw [top]; simp))))).elim
             have eh : h = g := (List.cons.inj (frames.symm.trans top)).1
             subst h
@@ -374,7 +374,7 @@ theorem began : ∀ (before : List (Machine P)) (n : Machine P), Execution R.cod
           | nil =>
             obtain ⟨rfl, rfl⟩ := List.cons.inj shape
             obtain ⟨_, y, g₁, running, began⟩ := CallWrites.call_entered from_ pending mode was res
-            have actual : RunningFrame R.code R.env n s y g₁ := ⟨Realized.run_at.mp running.1, running.2⟩
+            have actual : RunningFrame R.code R.env n t y g₁ := ⟨Realized.run_at.mp running.1, running.2⟩
             obtain rfl : X = y := Option.some.inj (found.symm.trans running.2.2.1)
             obtain ⟨rest, frames⟩ := running.2.2.2.2.2
             obtain ⟨rfl, _⟩ := List.cons.inj (pushed.symm.trans frames)

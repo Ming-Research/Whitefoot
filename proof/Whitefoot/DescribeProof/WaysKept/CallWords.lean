@@ -398,7 +398,7 @@ theorem begun_binders {before : Store} {args : List (String × Held)} {rt : Root
   refine ⟨?_, fun c hc => ?_⟩
   · have later := (List.pairwise_cons.mp order.acts).1 k hk
     rw [act] at later
-    exact later
+    exact ⟨later.1, by rw [h.first]; exact later.2⟩
   · exact CallKeeps.writes_dead reach _ _ _ waiting order.tail (.inl ⟨c, writes c hc, ov_covers_refl c⟩) k hk x
       (CallKeeps.ref_dead reach at' body (.inl (Guards.binder_ref reach.1.2.2.2.1 body hx)))
 
