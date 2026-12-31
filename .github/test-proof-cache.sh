@@ -44,7 +44,7 @@ def pick : Bool → Type
   | false => String
 class HasValue where
   Value : Type
-def here : HasValue := ⟨Nat⟩
+@[instance_reducible] def here : HasValue := ⟨Nat⟩
 structure Box (α : Type) where
   item : α'
 # Standard forwarding and project types pass under the same rules.
