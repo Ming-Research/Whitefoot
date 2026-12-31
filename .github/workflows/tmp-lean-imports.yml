@@ -29,80 +29,16 @@ jobs:
         run: |
           curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
-      - name: Print the declarations that use each hub
-        run: |
-          cat > uses.lean <<'L'
-          import Lean
-          import Whitefoot
-          import Fixtures
-          open Lean
-          def hubs : List Name := [`Whitefoot.StateCode, `Whitefoot.Realizes, `Whitefoot.Rows, `Whitefoot.State,
-            `Whitefoot.OwnProofs.StackOrder, `Whitefoot.OwnProofs.Interface, `Whitefoot.RowReasons, `Whitefoot.SourceRowsProof,
-            `Whitefoot.ReadProgram.Parallel, `Whitefoot.ConcurrencyProof.OwedRows, `Whitefoot.ConcurrencyProof.FlowRows,
-            `Whitefoot.ConcurrencyProof.SourceStops, `Whitefoot.ConcurrencyProof.JoinsOwed,
-            `Whitefoot.FormedRows.Branches, `Whitefoot.FormedRows.Let, `Whitefoot.DescribeProof.RowCalls,
-            `Whitefoot.DescribeProof.CallEdges, `Whitefoot.DescribeProof.MovedRows, `Whitefoot.RowsAlong,
-            `Whitefoot.DescribeProof.Forms.SetTargets, `Fixtures.SiteCertificates, `Fixtures.MemberProbe,
-            `Fixtures.NestedSites, `Fixtures.DescriptorPrograms, `Fixtures.Review2427Fourth, `Fixtures.ReadingAdmission,
-            `Fixtures.ReadingProbe, `Fixtures.Review2427]
-          run_cmd do
-            let env ← getEnv
-            let names := env.header.moduleNames
-            let ours := fun (n : Name) => (`Whitefoot).isPrefixOf n || (`Fixtures).isPrefixOf n
-            let line (n : Name) : Elab.Command.CommandElabM (Option Nat) := do
-              return (← Elab.Command.liftCoreM (findDeclarationRanges? n)).map (fun r => r.range.pos.line)
-            let out ← IO.FS.Handle.mk "../decls.txt" .write
-            for i in [0:names.size] do
-              unless ours names[i]! do continue
-              let hub := hubs.contains names[i]!
-              let mut seen : Std.HashMap Nat (Std.HashSet Name) := {}
-              for c in env.header.moduleData[i]!.constants do
-                let mut near : Array String := #[]
-                for d in c.getUsedConstantsAsSet do
-                  if let some j := env.getModuleIdxFor? d then
-                    let m := names[j.toNat]!
-                    if ours m then
-                      if hub then near := near.push s!"{m}:{d}"
-                      if j.toNat != i && hubs.contains m then
-                        seen := seen.insert j.toNat ((seen.getD j.toNat {}).insert d)
-                if hub then
-                  out.putStrLn s!"D|{names[i]!}|{c.name}|{(← line c.name).getD 0}|{" ".intercalate near.toList}"
-              for (j, ds) in seen.toList do
-                out.putStrLn s!"U|{names[i]!}|{names[j]!}|{" ".intercalate (ds.toList.map toString)}"
-          L
-          (cd proof && perl ../.github/run-check.pl uses lake env lean ../uses.lean) || true
-          wc decls.txt
-          echo "BEGIN decls"; xz -9ec decls.txt | base64 -w 3000; echo "END decls"
-      - name: Time the slow modules by declaration
-        if: ${{ !cancelled() }}
-        run: |
-          cd proof
-          for m in Whitefoot/ConcurrencyProof/FlowRows Whitefoot/RowsAlong Whitefoot/DescribeProof/Forms/SetTargets Whitefoot/DescribeProof/RowCalls Whitefoot/DescribeProof/MovedRows Whitefoot/DescribeProof/CallEdges Whitefoot/FormedRows/Let Whitefoot/OwnProofs/CutRow Fixtures/NestedSites Fixtures/MemberProbe Fixtures/Review2427 Fixtures/ReadingAdmission; do
-            echo "MODULE $m"
-            /usr/bin/time -f "MODULE $m %e s %M KB" lake env lean --setup=.lake/build/ir/$m.setup.json -j1 -Dprofiler=true -Dprofiler.threshold=700 $m.lean 2>&1 | grep -E "took|MODULE|^\s+[a-z ]+ [0-9.]+m?s|cumulative|error" | cut -c1-240 || true
-          done
       - name: Time what each compiled module computes as it loads
         if: ${{ !cancelled() }}
         run: |
           cd proof
-          cat > ../load.lean <<'L'
-          import Lean
-          open Lean
-          def main : IO Unit := do
-            let j ← IO.ofExcept (Json.parse (← IO.FS.readFile ".lake/build/ir/Fixtures.setup.json"))
-            let ps ← IO.ofExcept (j.getObjVal? "plugins" >>= Json.getArr?)
-            let mut all := 0
-            for p in ps do
-              let path := match p with | .str s => s | o => ((o.getObjVal? "path").toOption.bind (·.getStr?.toOption)).getD o.compress
-              let a ← IO.monoMsNow
-              loadPlugin path
-              let b ← IO.monoMsNow
-              all := all + (b - a)
-              if b - a > 60 then IO.println s!"LOAD {b - a} ms {path}"
-            IO.println s!"LOAD {all} ms in all, {ps.size} plugins"
-          L
-          lake env lean --run ../load.lean
           sudo apt-get update -qq; sudo apt-get install -qq -y linux-tools-$(uname -r) > /dev/null 2>&1 || true
           sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
           perf record -F 25 --call-graph dwarf,24000 -o /tmp/perf.data lake env lean --setup=.lake/build/ir/Fixtures.setup.json -j1 Fixtures.lean 2>&1 | tail -2 || true
-          perf script -i /tmp/perf.data --no-inline -F ip,sym 2>/dev/null | awk 'NF==0 { if (hit != "") n[hit]++; else other++; hit=""; next } $2 ~ /^_?init(ialize)?_/ && hit == "" { hit=$2 } END { for (k in n) print n[k], k; print other, "none" }' | sort -rn | head -80
+          perf script -i /tmp/perf.data --no-inline -F ip,sym > /tmp/stacks.txt 2>/dev/null || true
+          wc /tmp/stacks.txt
+          echo "INNERMOST"
+          awk 'NF==0 { n[hit == "" ? "none" : hit]++; hit=""; next } $2 ~ /init/ && $2 ~ /whitefoot|_init_/ && hit == "" { hit=$2 } END { for (k in n) print n[k], k }' /tmp/stacks.txt | sort -rn | head -60
+          echo "CONSTANTS"
+          awk 'NF==0 { n[last]++; last=""; seen=0; next } !seen && $2 ~ /initialize_/ { seen=1; hit=prev } { prev=$2 } seen==1 { last=hit "  in  " $2; seen=2 } END { for (k in n) print n[k], k }' /tmp/stacks.txt | sort -rn | head -80
