@@ -97,11 +97,11 @@ theorem steps_projected (laws : StateLaws σ) {o : Option Owned} {ty t : σ.Ty} 
     | nil => exact .inl ⟨rfl, rfl⟩
     | cons => cases eq
   | @field _ _ el _ f g i _ _ hf _ =>
-    obtain ⟨_, no⟩ := (StateProof.step_apart laws (a := .int 0 false 0) (s := .field f) (t := [i]) (el := el)
+    obtain ⟨_, no⟩ := (StateProof.Writes.step_apart laws (a := .int 0 false 0) (s := .field f) (t := [i]) (el := el)
       (by simp [ObservationStep.part, hf])).2.2 run
     cases no
   | @payload _ _ el _ vn f vs n i _ _ hv hf hn _ =>
-    obtain ⟨_, no⟩ := (StateProof.step_apart laws (a := .agg false n .nil) (s := .payload vn f) (t := [i]) (el := el)
+    obtain ⟨_, no⟩ := (StateProof.Writes.step_apart laws (a := .agg false n .nil) (s := .payload vn f) (t := [i]) (el := el)
       (by simp [ObservationStep.part, hv, hf, Owned.tag?, hn])).2.2 run
     cases no
   | @index _ _ el _ x b e _ s he hb rest =>
