@@ -515,7 +515,7 @@ theorem actionAt (h : BirthJudgment r pt k s f m)
     (List.mem_flatMap.mpr ⟨(q,j),mem,List.mem_append_left _ ?_⟩))⟩
   exact List.mem_map.mpr ⟨(p,xs),got,rfl⟩
 
-private theorem splitAtIndex {α : Type} {xs : List α} {n : Nat} {x : α} (pos : xs[n]? = some x) :
+theorem splitAtIndex {α : Type} {xs : List α} {n : Nat} {x : α} (pos : xs[n]? = some x) :
     ∃ pre post, xs = pre ++ x :: post ∧ pre.length = n := by
   induction xs generalizing n with
   | nil => simp at pos
