@@ -26,6 +26,7 @@ open Kernel Kernel.Prelude Fixture CallForms CallFormsTesting SuppliedCallStates
 open Kernel.DescribeProof.EntryArguments
 
 local instance : DecidableEq Ty := Ty.decEq
+local instance (p : Prog) : DecidableEq p.setting.Ty := inferInstanceAs (DecidableEq MT)
 local instance : TypeSys Ty := L3.typeSys (Inventory.of []) (fun _ _ _ => [])
 
 /-! ## Whole places -/
@@ -75,9 +76,9 @@ theorem whole_listed (I : ChapterInput) {b : Boundary Ty RelClause} {d : FormalR
     rcases List.mem_append.mp mem with mem | mem
     · exact (reads r mem).1
     · exact (writes r mem).1
-  have goes : ∀ idx val, Goes I.chapterSetting I.cells d idx val ty t [] [] := by
+  have goes : ∀ idx val, RegionReads.Goes I.chapterSetting I.cells d idx val ty t [] [] := by
     intro idx val
-    unfold Goes
+    unfold RegionReads.Goes
     rw [mode]
     exact ⟨.cut _ _, .nil _⟩
   have ends : ∀ val, Whole val ([] : ObservationPath) ([] : List (StepR Ty)) := fun val =>
@@ -312,7 +313,7 @@ def capturesHeld (p : Prog) (sig : EntrySig p.setting) (s : Store) (params : Lis
     Bool :=
   sig.params.all fun (x, ty, ref) => !ref ||
     match params.find? (fun a => a.name == x) with
-    | some e => decide ((e.ty : MT) = ty) &&
+    | some e => decide (@Eq p.setting.Ty e.ty ty) &&
         (match e.held with
         | .ref q ks => (p.setting.referent ty).all fun t =>
             captureTyped p.setting t (sig.ranges.lookup x) s q (.ref q ks)
@@ -327,10 +328,11 @@ theorem captures_of {s : Store} {params : List (RootEntry p.setting.toRelSetting
   split at ok
   · rename_i e found
     obtain ⟨same, held⟩ := Bool.and_eq_true_iff.mp ok
+    have same : @Eq p.setting.Ty e.ty ty := of_decide_eq_true same
     split at held
     · rename_i q ks eq
       rw [refers] at held
-      exact ⟨e, .one q, q, found, of_decide_eq_true same, by rw [eq]; exact held, by rw [eq]; rfl⟩
+      exact ⟨e, .one q, q, found, same, by rw [eq]; exact held, by rw [eq]; rfl⟩
     · cases held
   · cases ok
 
