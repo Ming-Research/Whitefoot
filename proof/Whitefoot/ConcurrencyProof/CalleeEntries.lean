@@ -93,18 +93,26 @@ function that is none of the source's. -/
 abbrev Supplies (src : Source) (t : CallTarget) : Prop :=
   ∀ entry, t.kind = .supplied entry → entry.caller = none ∧ entry.phase = 0 ∧ src.fn? entry.fn = none
 
-theorem instance_supplies (texts : ReaderTexts prm src) {caller : String} {marked : Option String} {e : Tree}
+/-- The only reader property needed to follow control through supplied
+definitions. The remaining reader conditions concern diagnostics and hosts. -/
+structure TargetEntries (prm : RowParams) (src : Source) : Prop where
+  supplied : ∀ caller at_ t entry, prm.target caller at_ = some t → t.kind = .supplied entry →
+    entry.caller = none ∧ entry.phase = 0 ∧ src.fn? entry.fn = none
+
+namespace TargetEntries
+
+theorem instance_supplies (texts : TargetEntries prm src) {caller : String} {marked : Option String} {e : Tree}
     {t : CallTarget} {as : List Tree} (h : instanceOf? prm src caller marked e = some (t, as)) : Supplies src t := by
   obtain ⟨at_, given⟩ := instanceOf?_target h
   exact fun entry kind => texts.supplied _ _ _ _ given kind
 
-theorem bound_supplies (texts : ReaderTexts prm src) {caller : String} {marked : Option String} {o : Option Tree}
+theorem bound_supplies (texts : TargetEntries prm src) {caller : String} {marked : Option String} {o : Option Tree}
     {t : CallTarget} {as : List Tree}
     (h : (o.bind fun c => instanceOf? prm src caller marked (.node "expr" [c])) = some (t, as)) : Supplies src t := by
   obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 h
   exact instance_supplies texts found
 
-theorem update_supplies (texts : ReaderTexts prm src) {caller : String} {u : TargetUpdate}
+theorem update_supplies (texts : TargetEntries prm src) {caller : String} {u : TargetUpdate}
     (h : targetUpdateOf? prm src caller s = some u) : Supplies src u.target := by
   unfold targetUpdateOf? at h
   split at h
@@ -116,6 +124,21 @@ theorem update_supplies (texts : ReaderTexts prm src) {caller : String} {u : Tar
       exact instance_supplies texts found
     · cases h
   · cases h
+
+end TargetEntries
+
+theorem instance_supplies (texts : ReaderTexts prm src) {caller : String} {marked : Option String} {e : Tree}
+    {t : CallTarget} {as : List Tree} (h : instanceOf? prm src caller marked e = some (t, as)) : Supplies src t :=
+  TargetEntries.instance_supplies ⟨texts.supplied⟩ h
+
+theorem bound_supplies (texts : ReaderTexts prm src) {caller : String} {marked : Option String} {o : Option Tree}
+    {t : CallTarget} {as : List Tree}
+    (h : (o.bind fun c => instanceOf? prm src caller marked (.node "expr" [c])) = some (t, as)) : Supplies src t :=
+  TargetEntries.bound_supplies ⟨texts.supplied⟩ h
+
+theorem update_supplies (texts : ReaderTexts prm src) {caller : String} {u : TargetUpdate}
+    (h : targetUpdateOf? prm src caller s = some u) : Supplies src u.target :=
+  TargetEntries.update_supplies ⟨texts.supplied⟩ h
 
 /-- A call's row enters the callee at its first point and resumes as given. -/
 theorem callRow_ends_at {Q : Control SourcePt → Prop} {as : List (String × Tree)} {dests : List Place}

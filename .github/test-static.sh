@@ -9,7 +9,7 @@ trap 'rm -rf "$work"' EXIT
 export work
 mkdir "$work/compiler" "$work/.github"
 cp Makefile "$work/"
-cp compiler/Makefile "$work/compiler/"
+cp compiler/Makefile compiler/runtime-units.mk "$work/compiler/"
 cd "$work"
 cat > runner <<'RUNNER'
 #!/bin/sh

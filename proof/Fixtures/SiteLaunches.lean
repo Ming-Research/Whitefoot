@@ -176,8 +176,8 @@ example : ¬ NoneTaken started := by
   exact taken
 
 private theorem second_value : SiteValue code env atLaunch (frameOf atLaunch) 1 element two := by
-  obtain ⟨L, trace⟩ := alone_seen (initial := (ledgerAt code env atLaunch).step code.code.base.params
-    code.code.base.source atLaunch (.strand (frameOf atLaunch).act.1) started) toWrite _ _ _ .start
+  obtain ⟨L, trace⟩ := alone_seen (initial := (ledgerAt code env atLaunch).step code.code
+    atLaunch (.strand (frameOf atLaunch).act.1) started) toWrite _ _ _ .start
   refine ⟨?_, second, started, writing.1, writing.2, starts, L, trace, ?_, ?_⟩
   · intro i o at_ given
     have read : element.offsets.all element.localOffset = true := by decide +kernel
@@ -221,8 +221,8 @@ theorem second_element : launchDenotes reading atLaunch (frameOf atLaunch) 1 ele
 /-- The value 2 comes from a read along the second member's own trace.
 No launch input or sibling can supply it. -/
 example : ∃ u, offsetAt second element.fn u (.value (binderName "k" [1, 0, 0]) [1, 0, 1]) = some 2 := by
-  obtain ⟨L, trace⟩ := alone_seen (initial := (ledgerAt code env atLaunch).step code.code.base.params
-    code.code.base.source atLaunch (.strand (frameOf atLaunch).act.1) started) toWrite _ _ _ .start
+  obtain ⟨L, trace⟩ := alone_seen (initial := (ledgerAt code env atLaunch).step code.code
+    atLaunch (.strand (frameOf atLaunch).act.1) started) toWrite _ _ _ .start
   obtain ⟨u, _, _, _, read, _⟩ := trace.lastRead
     (i := 0) (o := .value (binderName "k" [1, 0, 0]) [1, 0, 1]) (v := 2) rfl (by decide +kernel)
   exact ⟨u, read⟩
