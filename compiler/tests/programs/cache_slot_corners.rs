@@ -409,6 +409,37 @@ fn a_cached_build_accepts_a_relative_temporary_directory() {
     build_under_temporary_directories("relative-tmpdir-cached", &["--cache", "cache"]);
 }
 
+/// LLVM, and so clang, takes its temporary directory from the first set of
+/// `TMPDIR`, `TMP`, `TEMP` and `TEMPDIR`
+/// (`llvm/lib/Support/Unix/Path.inc`, `getEnvTempDir`); a relative name in the
+/// last of them resolves from the caller's working directory like the others.
+#[cfg(unix)]
+#[test]
+fn a_build_accepts_a_relative_tempdir_variable() {
+    for relative in [false, true] {
+        let root = scratch(&format!("relative-tempdir-variable-{relative}"));
+        write_program(&root, 7);
+        std::fs::create_dir_all(root.join("tmp")).expect("create the temporary directory");
+        let temporary = if relative {
+            PathBuf::from("tmp")
+        } else {
+            root.join("tmp")
+        };
+        let mut command = Command::new(crate::compiler_under_test());
+        command
+            .current_dir(&root)
+            .env_remove("TMPDIR")
+            .env_remove("TMP")
+            .env_remove("TEMP")
+            .env("TEMPDIR", &temporary)
+            .args(["--graph", "modules.wfg", "--entry", "first", "-o", "out"]);
+        let built = output_within(&mut command, Duration::from_secs(600)).expect("run the build");
+        assert!(built.status.success(), "TEMPDIR {temporary:?}: {built:?}");
+        assert_eq!(exit_code(&root.join("out")), Some(7));
+        std::fs::remove_dir_all(root).expect("remove the temporary directory check");
+    }
+}
+
 /// The `"fragments":N` of a build report.
 fn fragment_count(report: &str) -> usize {
     let tail = report
