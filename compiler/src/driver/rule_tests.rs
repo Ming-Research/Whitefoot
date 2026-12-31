@@ -65,7 +65,6 @@ mod row_lengths;
 mod self_containment;
 mod sources;
 mod supplied_function_corners;
-mod trial_2137;
 mod truth_values;
 mod type_invariants;
 mod value_equality;

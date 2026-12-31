@@ -125,6 +125,201 @@ def count (label : String) (c : Ctx) (ls : List Lit) (way : Way) (seconds : Nat)
   say s!"{label}: {(u - t) / 1000000} ms result={x} {repr (← r.seen.get)}"
   return x
 
+/-! ## A prototype: sets extended with their solution, and sets known open reused -/
+
+structure Cost where
+  asked : Nat := 0
+  solveNs : Nat := 0
+  testNs : Nat := 0
+  fmNs : Nat := 0
+  startNs : Nat := 0
+  tried : Nat := 0
+  known : Nat := 0
+  passes : Nat := 0
+  deriving Repr
+
+/-- A set of literals with the solution of its equalities, the links not ready, and `bounds` in front. -/
+structure Prep where
+  ls : List Lit
+  sol : Sol
+  links : List Link
+
+structure Fast where
+  c : Ctx
+  fresh : Atom
+  pool : Bool
+  cost : IO.Ref Cost
+  deadline : Nat
+
+def eqsOf (ls : List Lit) : List Affine := ls.filterMap fun | .eq e => some e | _ => none
+
+def solveSeq (ch : TheoryChoice) : Sol → List Affine → Option Sol
+  | sol, [] => some sol
+  | sol, e :: es => match reduceEq ch sol (sol.apply e) with
+    | none => none
+    | some sol => solveSeq ch sol es
+
+partial def closeLinks (ch : TheoryChoice) (sol : Sol) (ls : List Link) : Option (Sol × List Link) :=
+  match takeNthWhere (Link.ready sol) 0 ls with
+  | none => some (sol, ls)
+  | some (l, ⟨rest, _⟩) => match reduceEq ch sol (sol.apply l.eq) with
+    | none => none
+    | some sol => closeLinks ch sol rest
+
+def tests (sol : Sol) (ls : List Lit) : Bool :=
+  exclClash sol ls || domClash sol ls || sameClash sol ls || ls.any fun
+    | .ne e => sol.apply e == 0
+    | .excl e s => (sol.apply e).isConst && s.contains (sol.apply e).const
+    | .inSet e s => (sol.apply e).isConst && !s.contains (sol.apply e).const
+    | _ => false
+
+def Fast.time {α : Type} (r : Fast) (note : Cost → Nat → Cost) (f : Unit → α) : IO α := do
+  let t ← IO.monoNanosNow
+  let x ← IO.lazyPure f
+  let u ← IO.monoNanosNow
+  r.cost.modify fun s => note s (u - t)
+  if u > r.deadline then throw (IO.userError "stopped at the deadline")
+  return x
+
+/-- The set with a case's literals, or none where the theory step finds it contradictory. -/
+def Fast.ext (r : Fast) (p : Prep) (w : List Lit) : IO (Option Prep) := do
+  r.cost.modify fun s => { s with asked := s.asked + 1 }
+  let ch := r.c.strat.theory
+  let new := w.filter fun l => !p.ls.contains l
+  let some (sol, links) ← r.time (fun s ns => { s with solveNs := s.solveNs + ns }) fun _ =>
+      (solveSeq ch p.sol (eqsOf new)).bind fun sol => closeLinks ch sol (p.links ++ sameLinks new r.c.reads)
+    | return none
+  let ls := p.ls ++ new
+  let all := r.c.bounds ++ ls
+  if ← r.time (fun s ns => { s with testNs := s.testNs + ns }) fun _ => tests sol all then return none
+  let rows ← r.time (fun s ns => { s with testNs := s.testNs + ns }) fun _ =>
+    let apart := apartFrom sol all
+    all.filterMap fun | .le e => some (strictEnd apart (tighten (sol.apply e))) | _ => none
+  if ← r.time (fun s ns => { s with fmNs := s.fmNs + ns }) fun _ => fm ch rows then return none
+  return some { ls, sol, links }
+
+def Fast.start (r : Fast) (ls : List Lit) : IO (Option Prep) := do
+  let ch := r.c.strat.theory
+  let some (sol, links) ← r.time (fun s ns => { s with startNs := s.startNs + ns }) fun _ =>
+      (solveSeq ch ⟨[], r.fresh⟩ (eqsOf (r.c.bounds ++ ls))).bind fun sol => closeLinks ch sol (links (r.c.bounds ++ ls) r.c.reads)
+    | return none
+  r.ext { ls, sol, links } []
+
+def Fast.entails (r : Fast) (p : Prep) (l : Lit) : IO Bool :=
+  allOf (fun w => return (← r.ext p w).isNone) (failing l)
+
+partial def Fast.settle (r : Fast) (p : Prep) : IO (Option Prep) := do
+  r.cost.modify fun s => { s with passes := s.passes + 1 }
+  let mut cur := p
+  let mut changed := false
+  for src in r.c.sources false p.ls do
+    if src.heldIn cur.ls then continue
+    let mut left : List (List Lit × Option Prep) := []
+    match src with
+    | .prem q =>
+      if let some x ← r.ext cur [q] then left := [([q], some x)]
+      if !(← r.entails cur q) then left := left ++ [([q.neg], none)]
+    | .fact i =>
+      left := [([i.concl], none)]
+      if !(← allOf (r.entails cur) (i.cond ++ i.prem)) then left := left ++ [([], none)]
+    | .concl l => left := [([l], none)]
+    | .cases cs | .trial cs =>
+      for w in cs do
+        if left.length < 2 then
+          if let some x ← r.ext cur w then left := left ++ [(w, some x)]
+    if r.c.changes cur.ls (left.map (·.1)) then
+      match left with
+      | [] => return none
+      | (w, x) :: _ =>
+        let x ← match x with
+          | some x => pure (some x)
+          | none => r.ext cur w
+        let some x := x | return none
+        cur := x
+        changed := true
+  if changed then r.settle cur else return some cur
+
+partial def Fast.level (r : Fast) : Nat → Prep → IO (Option Prep)
+  | 0, p => r.settle p
+  | n + 1, p => do
+    let some q ← r.level n p | return none
+    let mut cur := q
+    let mut pool : List (List Lit) := []
+    let mut again := true
+    while again do
+      again := false
+      for cs in r.c.items cur.ls do
+        if cs.any (holdsCase cur.ls) then continue
+        let mut left : List (List Lit × Option Prep) := []
+        for w in cs do
+          if left.length < 2 then
+            if r.pool && pool.any (fun S => w.all S.contains) then
+              r.cost.modify fun s => { s with known := s.known + 1 }
+              left := left ++ [(w, none)]
+            else
+              r.cost.modify fun s => { s with tried := s.tried + 1 }
+              let x ← match ← r.ext cur w with
+                | some x => r.level n x
+                | none => pure none
+              if let some x := x then
+                left := left ++ [(w, some x)]
+                pool := x.ls :: pool
+        if r.c.changes cur.ls (left.map (·.1)) then
+          match left with
+          | [] => return none
+          | (w, x) :: _ =>
+            let x ← match x with
+              | some x => pure (some x)
+              | none => match ← r.ext cur w with
+                | some x => r.level n x
+                | none => pure none
+            let some x := x | return none
+            cur := x
+            pool := pool.filter fun S => x.ls.all S.contains
+            again := true
+    return some cur
+
+/-- `Ctx.fill` over sets with their solutions; the steps left of `n` where one is found. -/
+partial def Fast.fill (r : Fast) : Nat → List Prep → IO (Option (Nat × Prep))
+  | 0, _ => return none
+  | _, [] => return none
+  | n + 1, p :: todo => do
+    let mut open? : Option Source := none
+    for src in r.c.sources true p.ls do
+      if src.heldIn p.ls then continue
+      if let .fact i := src then
+        if !(← allOf (r.entails p) (i.cond ++ i.prem)) then continue
+      open? := some src
+      break
+    match open? with
+    | none => return some (n, p)
+    | some src =>
+      let next ← (Ctx.offers p.ls src).filterMapM (r.ext p)
+      r.fill n (next ++ todo)
+
+def prototype (label : String) (c : Ctx) (ls : List Lit) (seconds : Nat) : IO Unit := do
+  for pool in [true, false] do
+    let t ← IO.monoNanosNow
+    let fresh := freshAbove (litAtoms (c.bounds ++ ls ++ c.gains) ++ readAtoms c.reads)
+    let r : Fast := { c, fresh, pool, cost := ← IO.mkRef {}, deadline := t + seconds * 1000000000 }
+    let run : IO String := do
+      let some p ← r.start ls | return "true"
+      let some p ← r.level 0 p | return "true"
+      say s!"{label}, prototype at level 0: {((← IO.monoNanosNow) - t) / 1000000} ms"
+      if pool then
+        let f ← IO.monoNanosNow
+        let x ← r.fill 200 [p]
+        say s!"{label}, prototype fill: {((← IO.monoNanosNow) - f) / 1000000} ms steps={x.map fun x => 200 - x.1} asked={(← r.cost.get).asked} complete={x.map fun x => c.complete x.2.ls}"
+      r.cost.set {}
+      let f ← IO.monoNanosNow
+      for n in [1, 2] do
+        let x ← r.level n p
+        say s!"{label}, prototype pool={pool} up to level {n}: {((← IO.monoNanosNow) - f) / 1000000} ms refuted={x.isNone} {repr (← r.cost.get)}"
+        if x.isNone then return "true"
+      return "false"
+    let x ← try run catch _ => pure "stopped"
+    say s!"{label}, prototype pool={pool}: {((← IO.monoNanosNow) - t) / 1000000} ms result={x}"
+
 /-! ## Whole questions -/
 
 open Kernel.ObligationProblem in
@@ -154,6 +349,7 @@ def measureGoal {σ : StateSetting} (label : String) (st : Kernel.State σ) (g :
   unless e.ceiling.isNone do throw (IO.userError s!"ceiling {label}")
   say s!"{label} atoms={e.atomCount} lits={e.st.lits.length} insts={c.insts.length} facts={c.facts.length} defs={c.defs.length} choices={c.choices.length} pairs={c.pairs.length} gains={c.gains.length}"
   for (name, way) in ws do let _ ← count s!"{label}, {name}" c e.st.lits way seconds
+  prototype label c e.st.lits seconds
   if whole then
     let x ← timed s!"{label} whole" (fun _ => derived st g)
     say s!"{label} result={x}"
@@ -214,7 +410,7 @@ def remainder (divisor : String) : IO Unit := do
     for o in info.owed args do
       let some s ← timed s!"{label} row instances" fun _ => rowProblem view o | throw (IO.userError "row")
       match o with
-      | .holds _ _ g _ => measureGoal label s g [("both, on from below", { two := true, held := true, on := true })] 100
+      | .holds _ _ g _ => measureGoal label s g
       | _ => say "another obligation"
 
 end Trial2137
@@ -236,33 +432,20 @@ open DerivedObligations (le at_)
 open RelProbe (lit)
 
 def run : IO Unit := do
-  let once := bumped RangeFactsTesting.Rebound.element "vr" "one"
   let one := (eitherI 5).applyAll [.through "vr" [.index "vi", .field "lo"] (.value "one") "g0"]
   let two := one.applyAll [.through "vr" [.index "vi", .field "lo"] (.value "one") "g1"]
-  ablate "two calls" twice RangeFactsTesting.Rebound.every
-  for (label, st) in [("one", once), ("two", twice), ("again", RangeFactsTesting.Rebound.again), ("joined", RangeFactsTesting.joined 2)] do
-    measureGoal (label ++ " length") st length
-    measureGoal (label ++ " hi i") st (.rel (le (hi (at_ "ws" "i")) (lit 5)))
-    measureGoal (label ++ " every") st RangeFactsTesting.Rebound.every
-  measureGoal "two hi i 4" twice (.rel (le (hi (at_ "ws" "i")) (lit 4)))
+  measureGoal "again hi i" RangeFactsTesting.Rebound.again (.rel (le (hi (at_ "ws" "i")) (lit 5)))
   measureGoal "206" one (viaR 5)
   measureGoal "207" two (viaR 5)
   measureGoal "204" (thru 2 (eitherI 5)) (viaR 4)
-  measureGoal "calls hi i" Chains.calls (.rel (le (hi (at_ "ws" "i")) (lit 5)))
-  measureGoal "calls lo i" Chains.calls (.rel (le (lo (at_ "ws" "i")) (lit 5)))
-  measureGoal "calls hi 5" Chains.calls (Elements.every hi 5)
   measureGoal "calls hi 4" Chains.calls (Elements.every hi 4)
+  measureGoal "calls lo i" Chains.calls (.rel (le (lo (at_ "ws" "i")) (lit 5)))
   measureGoal "calls lo 4" Chains.calls (Elements.every lo 4)
-  measureGoal "143" (beside 2 (either [bound, hU "us" 5])) (viaR 5) ways 60
-  measureGoal "200" (thru 1 (eitherI 5)) (viaR 5) ways 60
-  measureGoal "145" (beside 2 (either [bound, hU "us" 6])) (viaR 6)
-  measureGoal "198" (secret 2 (either [bound, hU "us" 5])) (viaR 5)
+  measureGoal "143" (beside 2 (either [bound, hU "us" 5])) (viaR 5)
+  measureGoal "200" (thru 1 (eitherI 5)) (viaR 5)
+  measureGoal "201" (thru 2 (eitherI 5)) (viaR 5) (whole := false)
+  measureGoal "calls lo 5" Chains.calls (Elements.every lo 5) (whole := false)
   remainder "3"
-  let last := ways.drop 1
-  measureGoal "201" (thru 2 (eitherI 5)) (viaR 5) last 60 (whole := false)
-  measureGoal "calls lo 5" Chains.calls (Elements.every lo 5) last 60 (whole := false)
-  measureGoal "201" (thru 2 (eitherI 5)) (viaR 5)
-  measureGoal "calls lo 5" Chains.calls (Elements.every lo 5)
   remainder "2"
   say "END"
 end Trial2137
