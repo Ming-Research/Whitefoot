@@ -177,7 +177,7 @@ theorem ranged_words {R : Reader} {program : SourceProgram} {rd : ActReads (R.se
     (after : stepsActs rd name fs j rest = some (as, path)) {base : Held} {m : Nat} {s t : Store} {es : List RowEvent}
     {q : KeyedPlace}
     (walk : Walks (Q := Q) r s (fun k => withRanged prm src act rd.names run.step rest k (base, m)) (.gives t es q)) :
-    Emptied s t := by
+    RootTypes.Emptied s t := by
   have ok : execRow r (withRanged prm src act rd.names run.step rest (fun _ => .finish (.ret [])) (base, m)) s [] =
       .ok t ([] ++ es) (Control.ret (P := Q) []) := walk (fun _ => .finish (.ret [])) []
   have atoms := fun n => ExchangeWords.atoms (Q := Q) (r := r) (act := act) keys measures plain n

@@ -8,7 +8,7 @@ public import Whitefoot.DescribeProof.HeldReferences.TypedRuns
 # The elements of the run an operand goes on from
 
 The acts of a place below a range step name a run and go on from it. The run that name
-holds at the end is the one its forming act captured (`run_given`), and each element
+holds at the end is the one its forming act captured (`run_captured`), and each element
 is a slot of the place the run was formed of (`formRange_elements`). Where that place has its
 type, so has each element (`slots_typed`), and then so does what a path selects from the
 run (`run_same`).
@@ -49,7 +49,7 @@ theorem Reached.canonical {h : Held} {path : SPath} {a : Place} (f : String → 
       | field _ => cases eq
       | payload _ _ => cases eq
   · subst split
-    exact .inr ⟨b, es, ks, f i, tail.canonical f, e, rel, same, rfl, mem, at_, long.trans (size_canonical f tail).symm⟩
+    exact .inr ⟨b, es, ks, f i, SPath.canonical tail f, e, rel, same, rfl, mem, at_, long.trans (size_canonical f tail).symm⟩
 
 end RowReach
 
@@ -90,7 +90,7 @@ theorem known_base (types : TypesMatch sp tc ownType) (within : StepsWithin σ t
     {idx' : String → Option Int} {w w' e : Store} {top t u el : σ.Ty} {h source : Held} {front path tail : SPath}
     {i : String} {b x pl : Place} {k : Nat} {js : List Place}
     (here : ∀ x ∈ h.typedPlaces t, x.1.covers pl = true → TypedHere σ tc ownType placeTy T e x.1 x.2)
-    (row : Reached h (path ++ .index i :: tail) pl) (some_ : path ≠ [])
+    (row : RowReach.Reached h (path ++ .index i :: tail) pl) (some_ : path ≠ [])
     (sel : selectedPlace σ w idx top source (front ++ path) = some b) (fields : KnownReferents.Unindexed front)
     (type : pathTy σ top front = some t) (last : pathTy σ t path = some u) (elem : σ.element u = some el)
     (slot : x = b.below (σ.toRelSetting.slotPath u k))
@@ -142,7 +142,7 @@ section Formed
 variable {σ : StateSetting} {S : State σ} {v w : SValuation} {a c : ArrivalAt σ}
 
 /-- The name an act gives a run holds the run of the act's valuation. -/
-theorem run_given (laws : StateLaws σ) (wf : S.WellFormed = true) {act : Act σ} (formed : act.formedIn S = true)
+theorem run_captured (laws : StateLaws σ) (wf : S.WellFormed = true) {act : Act σ} (formed : act.formedIn S = true)
     (quiet : act.quiet = true) (output : ActOutput S act v w) {name : String} {ts : List RefTarget} {t : σ.Ty}
     (node : (S.perform act).node? name = some ⟨name, .val (.ref ts), t⟩) (runs : ∀ tg ∈ ts, tg.capture.isRun = true)
     {g : Held} (own : v.own name = some g) :
@@ -180,7 +180,7 @@ theorem formRange_given (laws : StateLaws σ) (wf : S.WellFormed = true) {name l
     unfold State.formRange
     rw [hr]
     exact RootTypes.node_formed (fresh_name fresh) (bne_iff_ne.1 ne) _ _ _ _ _ _ _ _
-  refine run_given laws wf formed rfl output node (fun tg mem => ?_) own
+  refine run_captured laws wf formed rfl output node (fun tg mem => ?_) own
   rw [List.mem_singleton.1 mem]
   rfl
 
@@ -234,7 +234,7 @@ theorem formRange_elements {name len root lo hi : String} {path : SPath} {mode :
     rw [ite_eq_left (show (SPath.canonical ([] : SPath) S.canon).isEmpty = true from rfl)] at hb
     exact .inl ⟨rfl, at_.trans hb⟩
   · rw [ite_eq_right (show ¬ (path.canonical S.canon).isEmpty = true from
-      fun e => empty (canonical_nil (List.isEmpty_iff.1 e))), hty, Option.bind_some] at hb
+      fun e => empty (StateProof.canonical_nil (List.isEmpty_iff.1 e))), hty, Option.bind_some] at hb
     exact .inr ⟨empty, hb⟩
 
 end Formed

@@ -292,7 +292,7 @@ theorem stored_typed (h : DescribePremises w permits src env start received)
   have known : ((R.setting src).referent t).bind (R.ownType src) = some declared :=
     declared_type h fn_ edge bound point body decl base
   rw [refers, Option.bind_some] at known
-  exact reference_typed h.types places.steps places.apart places.word places.one (roots u keeps) holds known read mem
+  exact SelectedTypes.reference_typed h.types places.steps places.apart places.word places.one (roots u keeps) holds known read mem
     ((tags u keeps).above over)
 
 /-- What the first act of an operand reads is what the store held there, and the name it

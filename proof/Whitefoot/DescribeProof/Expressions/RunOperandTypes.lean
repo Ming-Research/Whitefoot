@@ -96,7 +96,7 @@ theorem reached_renamed {h : Held} {front back : SPath} {a : Place} (f g : Strin
       | field _ => cases eq
       | payload _ _ => cases eq
   · obtain ⟨rfl, rfl⟩ := List.cons.inj split
-    refine .inr ⟨b, es, ks, f i, front.canonical f ++ back.canonical g, e, rel, same, rfl, mem, at_, ?_⟩
+    refine .inr ⟨b, es, ks, f i, SPath.canonical front f ++ SPath.canonical back g, e, rel, same, rfl, mem, at_, ?_⟩
     rw [long, size_append, size_append, size_canonical, size_canonical]
 
 end RowReach
@@ -281,7 +281,7 @@ theorem ranged_same (places : PlacesStep) (forms : ReferencesForm) (entries : En
     (roots : ∀ u, KeepsComplete u b.store →
       WaysKept.RootsMatch placeTy ((w.realized src env start received).run.rootTy strand.frames u) T)
     (rootsLast : WaysKept.RootsMatch placeTy ((w.realized src env start received).run.rootTy strand.frames last) T)
-    (tags : ∀ u, KeepsComplete u b.store → TagsAbove u last pl) (left : ∀ u, Emptied u c.store → TagsAbove u last pl)
+    (tags : ∀ u, KeepsComplete u b.store → TagsAbove u last pl) (left : ∀ u, RootTypes.Emptied u c.store → TagsAbove u last pl)
     (at_ : RowEdit.selectionPlaced (R.cells src) last
       ((w.realized src env start received).run.rootTy strand.frames last) want (.one pl) = true) :
     Same (R.ownType src) placeTy ty want := by
@@ -352,12 +352,12 @@ theorem ranged_same (places : PlacesStep) (forms : ReferencesForm) (entries : En
           TypedHere (R.setting src) (R.cells src) (R.ownType src) placeTy T last y el by
     obtain ⟨el, elem, each⟩ := each
     exact run_same h.laws h.types tables.within law tables.steps tables.apart rootsLast sel elem reached each
-      (left _ (Emptied.refl _)) at_
+      (left _ (RootTypes.Emptied.refl _)) at_
   -- from what the row reaches the operand from, at the type of the base
   have finish : ∀ {way_ : Bool} {t0 ub : (R.setting src).Ty}, Below above way_ at1.path →
       startTy (B x.text) way_ = some t0 → pathTy (R.setting src) t0 at1.path = some ub → ∀ {g : Held},
         (∀ y ∈ g.typedPlaces ub, y.1.covers pl = true →
-          TypedHere (R.setting src) (R.cells src) (R.ownType src) placeTy T last y.1 y.2) → Reached g z.path pl →
+          TypedHere (R.setting src) (R.cells src) (R.ownType src) placeTy T last y.1 y.2) → RowReach.Reached g z.path pl →
           ∃ el, (R.setting src).element target = some el ∧ ∀ i more y,
             z.path.canonical (st.applyAll ((bs ++ ls ++ us ++ form) ++ tail)).canon = .index i :: more → y ∈ elems →
               selectedPlace (R.setting src) c.store idx el (.ref y []) more = some pl →
@@ -382,8 +382,8 @@ theorem ranged_same (places : PlacesStep) (forms : ReferencesForm) (entries : En
       (∀ a t, above = [a] → a.kids ≠ [.leaf t]) →
       ∃ b2 out2 v2 kp, ActsTaken (R.setting src) st bs b b2 held out2 ∧ out2 v2 ∧
         CoversUnder (R.setting src) (st.applyAll bs) b2 v2 ∧ at1.Reads (st.applyAll bs) b2 v2 kp ∧
-          Emptied b2.store c.store ∧ at1.InUse (st.applyAll bs) (((ls ++ us) ++ form) ++ (tail ++ later)) ∧
-            Reached (.ref kp.place kp.keys) z.path pl := by
+          RootTypes.Emptied b2.store c.store ∧ at1.InUse (st.applyAll bs) (((ls ++ us) ++ form) ++ (tail ++ later)) ∧
+            RowReach.Reached (.ref kp.place kp.keys) z.path pl := by
     intro how more
     obtain ⟨F, J, u, es₁, kp, n, es₂, q', walkO, one, two, same⟩ :=
       operand_base atom refers single key ordinary kids baseKids steps more ends scope begins.walk
@@ -394,7 +394,7 @@ theorem ranged_same (places : PlacesStep) (forms : ReferencesForm) (entries : En
       exact good) (Formed.rootless_append ((Formed.walks_rootless rd depth).atom _ _ _ parts.lower)
         ((Formed.walks_rootless rd depth).atom _ _ _ parts.upper)) how (tail ++ later)
     have emptied := ranged_words (reading_key listed) (reading_measure listed) plain ends parts.lower parts.upper gives two
-    have reachK : Reached (.ref kp.place kp.keys) z.path pl := by
+    have reachK : RowReach.Reached (.ref kp.place kp.keys) z.path pl := by
       rw [same]
       exact range_reach (base := .ref kp.place kp.keys) (fuel := n) keys ends gives two
     obtain ⟨b2, out2, v2, taken2, store, holds2, covers2, reads2⟩ := base_found places forms entries selections given
