@@ -2843,4 +2843,119 @@ for job in $pending; do
     wait "${job%%:*}" || failed="$failed ${job#*:}"
 done
 [ -z "$failed" ] || fail "failed groups:$failed"
+# The exchange between the machines of a divided build where the artifact service
+# holds up a call or keeps what cannot be read, and where the build's work is
+# uneven. "A fault of the exchange costs time and no result" (exchange.mjs), so
+# every machine still gets the one division, and no machine gives more artifacts
+# than its room. The other cases are in actions/proof-share/test.mjs.
+if command -v node > /dev/null; then
+    mkdir -p "$work/faults/tree/proof"
+    cat > "$work/faults/faults.mjs" <<'JS'
+import assert from 'assert';
+import fs from 'fs';
+import path from 'path';
+import { pathToFileURL } from 'url';
+
+const [github, work] = process.argv.slice(2);
+const { exchange, openings, pause } = await import(pathToFileURL(path.join(github, 'actions/proof-share/exchange.mjs')).href);
+// What the cases find is told together, so that one does not hide another.
+const wrong = [];
+const noting = (check) => { try { check(); } catch (error) { wrong.push(error.message); } };
+
+const leaves = [...'ABCDEFGHIJKLMNOP'];
+fs.writeFileSync(path.join(work, 'tree/proof/Base.lean'), 'def x := 1\n');
+for (const leaf of leaves) fs.writeFileSync(path.join(work, `tree/proof/${leaf}.lean`), 'import Base\n');
+fs.writeFileSync(path.join(work, 'tree/proof/Whitefoot.lean'), leaves.map((leaf) => `import ${leaf}\n`).join(''));
+const base = ['machines 3', '10000 Base.lean', ...leaves.map((leaf) => `100000 ${leaf}.lean`), ''].join('\n');
+const isPlan = openings(base).isPlan;
+process.env.GITHUB_WORKSPACE = path.join(work, 'tree');
+process.env.GITHUB_RUN_ATTEMPT = '1';
+
+// Three machines over one store. `upload` says of machine and name whether an
+// upload is `stuck`, never to end, or `unread`: it fails, and leaves an artifact
+// that is listed and cannot be fetched.
+async function divided(what, upload) {
+  const root = path.join(work, what.replaceAll(' ', '-'));
+  const artifacts = [];
+  const place = (one) => path.join(root, String(one));
+  const plan = (one) => (fs.existsSync(path.join(place(one), 'plan')) ? fs.readFileSync(path.join(place(one), 'plan'), 'utf8') : '');
+  const running = [0, 1, 2].map((one) => {
+    fs.mkdirSync(place(one), { recursive: true });
+    fs.writeFileSync(path.join(place(one), 'base'), base);
+    fs.writeFileSync(path.join(place(one), 'machine'), String(one));
+    fs.writeFileSync(path.join(place(one), 'speed'), `${one + 2}\n`);
+    fs.copyFileSync(path.join(github, 'proof-sources.pl'), path.join(place(one), 'proof-sources.pl'));
+    return exchange(place(one), {
+      listArtifacts: async () => ({ artifacts: [...artifacts] }),
+      downloadArtifact: async (id, { path: into }) => {
+        const { file, unread } = artifacts[id];
+        if (unread) throw new Error('cannot be fetched');
+        fs.copyFileSync(file, path.join(into, path.basename(file).replace(/^\d+-/, '')));
+        return {};
+      },
+      uploadArtifact: async (name, [from]) => {
+        const fate = upload(one, name);
+        if (fate === 'stuck') return new Promise(() => {});
+        const file = path.join(root, `${artifacts.length}-${path.basename(from)}`);
+        fs.copyFileSync(from, file);
+        artifacts.push({ name, file, id: artifacts.length, size: 1, unread: fate === 'unread' });
+        if (fate === 'unread') throw new Error('no answer');
+        return { size: 1 };
+      },
+    }, { pieceEvery: 100, decideAfter: 500, lookEvery: 50 });
+  });
+  const late = Date.now() + 6000;
+  while (![0, 1, 2].every(plan) && Date.now() < late) await new Promise((done) => setTimeout(done, 50));
+  for (const one of [0, 1, 2]) fs.writeFileSync(path.join(place(one), 'end'), '');
+  // An exchange that a call holds up does not end.
+  let timer;
+  await Promise.race([Promise.all(running), new Promise((done) => { timer = setTimeout(done, 3000); })]);
+  clearTimeout(timer);
+  const without = [0, 1, 2].filter((one) => !plan(one));
+  noting(() => assert.ok(!without.length, `${what}: no division came to machines ${without}`));
+  noting(() => assert.ok(new Set([0, 1, 2].map(plan).filter(Boolean)).size <= 1, `${what}: the machines have different divisions`));
+}
+let failed = 0;
+await Promise.all([
+  divided('nothing fails', () => ''),
+  // A speed is of use to machine 0 alone, and none has to come.
+  ...[0, 2].map((stuck) => divided(`the upload of the speed of machine ${stuck} never ends`,
+    (one, name) => (one === stuck && openings(base).readSpeed(name) ? 'stuck' : ''))),
+  // An upload of the division that failed goes out again under a new name.
+  divided('the first upload of the division fails and leaves what cannot be fetched',
+    (one, name) => (isPlan(name) && !failed++ ? 'unread' : '')),
+]);
+
+// A machine that makes three fifths of its 470 modules for others in the first
+// tenth of the build and the rest at even steps, as where a long chain comes last.
+for (const room of [79, 118, 158]) {
+  for (const estimate of [300, 1000, 3000]) {
+    for (const slowness of [1, 2, 3]) {
+      const build = estimate * slowness;
+      let count = 0;
+      let last = 0;
+      let given = 0;
+      for (let time = 0; time <= Math.min(build, 5700); time += 0.5) {
+        const gone = time / build;
+        const made = Math.floor(470 * (gone < 0.1 ? 6 * gone : 0.6 + (0.4 * (gone - 0.1)) / 0.9));
+        const wait = pause({ elapsed: 1000 * time, estimate: 1000 * estimate, done: made / 470, remaining: 470 - made, left: room - count }, 5000);
+        if (made === given || 1000 * (time - last) < wait) continue;
+        given = made;
+        last = time;
+        count++;
+      }
+      noting(() => assert.ok(count < room, `a machine with room for ${room} and an estimate of ${estimate} s that makes most modules early in ${build} s gave ${count} pieces`));
+    }
+  }
+}
+for (const one of wrong) console.log(`wrong: ${one}`);
+process.exit(wrong.length ? 1 : 0);
+JS
+    node "$work/faults/faults.mjs" "$(dirname "$script")" "$work/faults" > "$work/faults/log" 2>&1 \
+        || fail "the exchange under faults: $(grep '^wrong: ' "$work/faults/log" || cat "$work/faults/log")"
+else
+    [ "${RUNNER_ENVIRONMENT:-}" != github-hosted ] || fail 'a hosted runner has no Node'
+    echo 'test-proof-check: the exchange under faults is skipped: the host has no Node'
+fi
+
 echo "test-proof-check: ok"
