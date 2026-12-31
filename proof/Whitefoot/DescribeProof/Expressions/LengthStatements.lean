@@ -179,6 +179,12 @@ theorem put_shape {rd : ActReads σ} {fuel : Nat} {dc : DeclaredCall σ} {param 
 theorem afterPut {info : CallInfo σ} {put : Act σ} (h : readsLength put = false) :
     After (some { info, after := [put] }) := Free.located (batch_cons h batch_nil)
 
+/-- The two endpoints a counted loop evaluates, one after the other. -/
+theorem atoms {rd : ActReads σ} {fuel : Nat} {n k x y : String} {a b : Tree} {xs ys : List (Act σ)}
+    (first : atomActs rd n fuel a = some (xs, x)) (second : atomActs rd k fuel b = some (ys, y)) :
+    Located (xs ++ ys) :=
+  (Sequence.append (LengthEdges.atom first) (LengthEdges.atom second)).1
+
 set_option maxHeartbeats 4000000 in
 theorem stmtEdges_edges (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (s : Tree) (rd : ActReads σ)
     (fuel : Nat) : Edges (stmtEdges prm sp src f pt s rd fuel) := by
@@ -376,7 +382,7 @@ theorem stmtEdges_edges (prm : RowParams) (sp : SourceStateParams σ) (src : Sou
       | with_reducible refine Sequence.append ?_ ?_
       | with_reducible refine Sequence.thenLocated ?_ (target (by assumption))
       | with_reducible refine Sequence.thenLocated ?_ (guardFree _ rfl)
-      | with_reducible exact (Sequence.append (LengthEdges.atom (by assumption)) (LengthEdges.atom (by assumption))).1
+      | with_reducible exact atoms (by assumption) (by assumption)
       | with_reducible refine Located.ending ?_ ?_
       | with_reducible refine Free.located ?_
       | (intro a ha
