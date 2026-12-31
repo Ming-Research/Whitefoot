@@ -59,7 +59,9 @@ pub(super) fn lost(
 ) -> Result<Option<Lost>, StateFailure> {
     // A header's batch is judged at its own inputs, whose failure is the
     // failure of the path itself.
-    if !matches!(formed.goal.claim, Claim::Relation(_)) || formed.kind == RecordKind::HeaderInvariant {
+    if !matches!(formed.goal.claim, Claim::Relation(_))
+        || formed.kind == RecordKind::HeaderInvariant
+    {
         return Ok(None);
     }
     let mut derivation = One::new(Shortcuts::On);
@@ -85,8 +87,13 @@ fn restores(
     let mut assuming = goal.assuming.clone();
     assuming.extend(supposed);
     let mut proves = |claim: Claim| -> Result<bool, StateFailure> {
-        let goal = Goal { claim, assuming: assuming.clone() };
-        Ok(derivation.judge(state, point, &goal)?.is_some_and(|judged| judged.outcome == Outcome::Proved))
+        let goal = Goal {
+            claim,
+            assuming: assuming.clone(),
+        };
+        Ok(derivation
+            .judge(state, point, &goal)?
+            .is_some_and(|judged| judged.outcome == Outcome::Proved))
     };
     Ok(proves(goal.claim.clone())? && !proves(Claim::Relation(Relation::False))?)
 }
@@ -107,7 +114,9 @@ fn is_measure(state: &State<'_>, value: ValueId) -> bool {
                 }
             }
             Node::Select { arms, .. } => pending.extend(arms),
-            Node::Cond { then, otherwise, .. } => pending.extend([then, otherwise]),
+            Node::Cond {
+                then, otherwise, ..
+            } => pending.extend([then, otherwise]),
             _ => {}
         }
     }
@@ -130,7 +139,13 @@ fn killed(
         .iter()
         .map(|value| (*value, before.base(*value)))
         .filter(|(value, base)| value != base)
-        .map(|(value, base)| Fact::Relation(relation(&sum(&[(value, 1)], 0), Written::Equal, &sum(&[(base, 1)], 0))))
+        .map(|(value, base)| {
+            Fact::Relation(relation(
+                &sum(&[(value, 1)], 0),
+                Written::Equal,
+                &sum(&[(base, 1)], 0),
+            ))
+        })
         .collect::<Vec<_>>();
     if supposed.is_empty() || !restores(state, derivation, point, goal, supposed)? {
         return Ok(Vec::new());
@@ -163,17 +178,23 @@ fn notes(
             return Ok(Vec::new());
         }
         for overwritten in calls {
-            let source = state.form().analysis.nodes.get(overwritten.call.site.index());
-            let written = source.and_then(|source| node_text(walk, state, source)).and_then(|text| {
-                let arguments = range_text::arguments(&text)?;
-                let (_, argument) = arguments.get(overwritten.position)?;
-                // A place borrowed in the call is written in it; any other
-                // argument is a reference, whose referent is.
-                Some(match argument.strip_prefix('&') {
-                    Some(place) => format!("{place}{}", overwritten.written),
-                    None => format!("{argument}^{}", overwritten.written),
-                })
-            });
+            let source = state
+                .form()
+                .analysis
+                .nodes
+                .get(overwritten.call.site.index());
+            let written = source
+                .and_then(|source| node_text(walk, state, source))
+                .and_then(|text| {
+                    let arguments = range_text::arguments(&text)?;
+                    let (_, argument) = arguments.get(overwritten.position)?;
+                    // A place borrowed in the call is written in it; any other
+                    // argument is a reference, whose referent is.
+                    Some(match argument.strip_prefix('&') {
+                        Some(place) => format!("{place}{}", overwritten.written),
+                        None => format!("{argument}^{}", overwritten.written),
+                    })
+                });
             let (Some(source), Some(written)) = (source, written) else {
                 return Ok(Vec::new());
             };
@@ -214,8 +235,12 @@ fn lost_header(
                 let Ok(FormedRelation::Plain(relation)) = &contract.formed else {
                     continue;
                 };
-                let at = Point { block: join, index: 0 };
-                let Ok(kept) = (Binder::Body { at, results: None }).instance(state, relation)? else {
+                let at = Point {
+                    block: join,
+                    index: 0,
+                };
+                let Ok(kept) = (Binder::Body { at, results: None }).instance(state, relation)?
+                else {
                     continue;
                 };
                 if !restores(state, derivation, point, goal, vec![Fact::Relation(kept)])? {
@@ -231,7 +256,11 @@ fn lost_header(
 }
 
 /// The loops whose bodies, or whose exits, meet at `join`, innermost first.
-fn loops_around(state: &State<'_>, join: IrBlockId, arms: &[EdgeId]) -> Vec<(IrBlockId, CheckedLoopId)> {
+fn loops_around(
+    state: &State<'_>,
+    join: IrBlockId,
+    arms: &[EdgeId],
+) -> Vec<(IrBlockId, CheckedLoopId)> {
     let analysis = &state.form().analysis;
     let mut around = Vec::new();
     for (header, inputs) in &analysis.loops {
@@ -243,9 +272,17 @@ fn loops_around(state: &State<'_>, join: IrBlockId, arms: &[EdgeId]) -> Vec<(IrB
         // loop only by where it was built: what it evaluates last tells.
         let inside = |arm: &EdgeId| {
             let last = state.end(arm.from).index.saturating_sub(1);
-            region.and_then(IrRegionId::from_index).is_some_and(|region| {
-                state.in_region(region, Point { block: arm.from, index: last })
-            })
+            region
+                .and_then(IrRegionId::from_index)
+                .is_some_and(|region| {
+                    state.in_region(
+                        region,
+                        Point {
+                            block: arm.from,
+                            index: last,
+                        },
+                    )
+                })
         };
         if header != join && state.dominates(header, join) && arms.iter().any(inside) {
             around.push((header, inputs.id));
@@ -256,7 +293,12 @@ fn loops_around(state: &State<'_>, join: IrBlockId, arms: &[EdgeId]) -> Vec<(IrB
 }
 
 /// The header invariants the loop `id` writes at `header`, in written order.
-fn written<'c>(walk: &Walk<'c>, state: &State<'_>, header: IrBlockId, id: CheckedLoopId) -> Vec<&'c Contract> {
+fn written<'c>(
+    walk: &Walk<'c>,
+    state: &State<'_>,
+    header: IrBlockId,
+    id: CheckedLoopId,
+) -> Vec<&'c Contract> {
     let (function, contracts) = (walk.context.function, walk.context.contracts);
     let recorded = state
         .form()
@@ -265,7 +307,12 @@ fn written<'c>(walk: &Walk<'c>, state: &State<'_>, header: IrBlockId, id: Checke
         .into_iter()
         .flat_map(|header| obligations::header_records(function, header))
         .map(|(_, site)| site);
-    let unrecorded = function.range_facts.loops.get(&id).into_iter().flat_map(|stated| &stated.invariants);
+    let unrecorded = function
+        .range_facts
+        .loops
+        .get(&id)
+        .into_iter()
+        .flat_map(|stated| &stated.invariants);
     let mut written = recorded
         .chain(unrecorded)
         .filter_map(|node| contracts.header_invariant(function.id, node))
@@ -291,7 +338,12 @@ fn losing_arm(
     let (mut kept, mut losing) = (false, None);
     for arm in arms {
         let point = state.end(arm.from);
-        let Ok(instance) = (Binder::Body { at: point, results: None }).instance(state, relation)? else {
+        let Ok(instance) = (Binder::Body {
+            at: point,
+            results: None,
+        })
+        .instance(state, relation)?
+        else {
             return Ok(None);
         };
         let goal = Goal {
@@ -325,7 +377,11 @@ fn losing_arm(
     };
     Ok(Some(LostHeader {
         invariant: contract.node.clone(),
-        conjunct: if conjunct.contains(DESCRIBED_OPEN) { contract.spelling.clone() } else { conjunct },
+        conjunct: if conjunct.contains(DESCRIBED_OPEN) {
+            contract.spelling.clone()
+        } else {
+            conjunct
+        },
         incoming,
         calls,
     }))
@@ -337,7 +393,11 @@ fn last_evaluated(state: &State<'_>, block: IrBlockId) -> Option<NodePath> {
     let mut at = Some(block);
     while let Some(block) = at {
         let form = state.form();
-        if let Some(origin) = form.blocks.get(block.index()).and_then(|block| block.origins.last()) {
+        if let Some(origin) = form
+            .blocks
+            .get(block.index())
+            .and_then(|block| block.origins.last())
+        {
             return form.analysis.nodes.get(origin.node.index()).cloned();
         }
         at = state.immediate_dominator(block);

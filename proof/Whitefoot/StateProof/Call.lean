@@ -6,7 +6,7 @@ public import Whitefoot.StateProof.Basics
 # Piece 9 of part L8's proofs: a call's return (#902)
 
 The folds here transport the return clauses under the valuation of
-the mapped reads. MeasureInputs assembles `callContinuationCovered`
+the mapped reads. MeasureInputs assembles `provedCallContinuationCovered`
 from the stronger return batch, including the selected contents.
 
 ## The facts a continuation adds

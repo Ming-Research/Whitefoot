@@ -122,7 +122,14 @@ fn execute_container_program(
     ];
 
     for (mode, llvm) in modes {
-        execute_container_mode(name, mode, &llvm, expected_allocations, expected_status, check_observer_controls);
+        execute_container_mode(
+            name,
+            mode,
+            &llvm,
+            expected_allocations,
+            expected_status,
+            check_observer_controls,
+        );
     }
 }
 
@@ -138,7 +145,11 @@ fn execute_container_mode(
     // Exercise ordinary deallocation as well as the observed image below:
     // the ledger quarantines released allocations to distinguish identities.
     let output = build_program(llvm).run_with_workers(None);
-    assert_eq!(output.status.code(), Some(expected_status), "{context}: {output:?}");
+    assert_eq!(
+        output.status.code(),
+        Some(expected_status),
+        "{context}: {output:?}"
+    );
     assert!(output.stdout.is_empty(), "{context}: {output:?}");
     assert!(output.stderr.is_empty(), "{context}: {output:?}");
 
@@ -171,7 +182,11 @@ fn execute_container_mode(
         ],
     );
     let output = observed_program.run_with_workers(None);
-    assert_eq!(output.status.code(), Some(expected_status), "{context}: {output:?}");
+    assert_eq!(
+        output.status.code(),
+        Some(expected_status),
+        "{context}: {output:?}"
+    );
     assert!(output.stderr.is_empty(), "{context}: {output:?}");
     assert_eq!(
         output.stdout,
@@ -186,8 +201,7 @@ fn execute_container_mode(
         // Reuse this native image for observer controls: simultaneous
         // registration and cross-worker release, then three independent
         // wrong ledgers. No extra WF compilation or C build is needed.
-        let concurrent =
-            observed_program.run_with_workers_and_arguments(None, &[b"concurrent"]);
+        let concurrent = observed_program.run_with_workers_and_arguments(None, &[b"concurrent"]);
         assert_eq!(concurrent.status.code(), Some(0), "{concurrent:?}");
         assert!(concurrent.stderr.is_empty(), "{concurrent:?}");
         assert_eq!(
@@ -302,7 +316,10 @@ fn hash_map_operations_preserve_owned_pairs(parallel: bool) {
     // shrink 11 (16 -> 1024 under 400 insertions, 1024 -> 64 by removals):
     // 154.
     let (mode, llvm) = if parallel {
-        ("parallel", compile_sources_with_cli_parallel_defaults(&sources))
+        (
+            "parallel",
+            compile_sources_with_cli_parallel_defaults(&sources),
+        )
     } else {
         ("sequential", compile_sources(&sources))
     };
@@ -383,7 +400,10 @@ fn indexed_memberships_match_the_model_and_release_every_owner(parallel: bool) {
     // shrink it to eight buckets at one ID and release it at none, and the
     // last attachment grows it again from none to two: 129 + 4 * 3 = 141.
     let (mode, llvm) = if parallel {
-        ("parallel", compile_sources_with_cli_parallel_defaults(&sources))
+        (
+            "parallel",
+            compile_sources_with_cli_parallel_defaults(&sources),
+        )
     } else {
         ("sequential", compile_sources(&sources))
     };
@@ -467,13 +487,19 @@ fn a_client_cannot_read_the_ordered_maps_tree() {
     };
     let public = program("map.length");
     whitefoot::check(
-        &[whitefoot::SourceInput::new("ordered-length.wf", public.as_bytes())],
+        &[whitefoot::SourceInput::new(
+            "ordered-length.wf",
+            public.as_bytes(),
+        )],
         whitefoot::CompilerLimits::default(),
     )
     .expect("the public length is readable");
     let private = program("map.root.len");
     let failure = whitefoot::check(
-        &[whitefoot::SourceInput::new("ordered-root.wf", private.as_bytes())],
+        &[whitefoot::SourceInput::new(
+            "ordered-root.wf",
+            private.as_bytes(),
+        )],
         whitefoot::CompilerLimits::default(),
     )
     .expect_err("the root link is private to the library");

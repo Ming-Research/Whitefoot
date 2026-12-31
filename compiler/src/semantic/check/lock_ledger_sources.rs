@@ -3,7 +3,9 @@
 use std::cell::{OnceCell, RefCell};
 use std::collections::{HashMap, HashSet};
 
-use crate::semantic::model::{CheckedBodyDisposition, CheckedFunction, CheckedStatement, FunctionId};
+use crate::semantic::model::{
+    CheckedBodyDisposition, CheckedFunction, CheckedStatement, FunctionId,
+};
 use crate::source::{DescriptionPosition, source_basename};
 use crate::{NodePath, SourceDescription, SourceId, SyntaxCoordinate};
 
@@ -17,13 +19,12 @@ pub(super) struct SourceLines {
 }
 
 impl DeclarationInventory<'_> {
-    pub(super) fn lock_ledger_site(&self, coordinate: SyntaxCoordinate) -> Option<SourceDescription> {
+    pub(super) fn lock_ledger_site(
+        &self,
+        coordinate: SyntaxCoordinate,
+    ) -> Option<SourceDescription> {
         let site = || {
-            let bundle = self
-                .resolved
-                .syntax()
-                .classified_bundle()
-                .source_bundle();
+            let bundle = self.resolved.syntax().classified_bundle().source_bundle();
             let file = bundle.file(coordinate.source())?;
             let start = usize::try_from(coordinate.start().value()).ok()?;
             if start > file.bytes().len() {
@@ -53,7 +54,11 @@ impl DeclarationInventory<'_> {
                     .get_or_init(|| {
                         let mut seen = HashSet::new();
                         let mut duplicates = HashSet::new();
-                        for name in bundle.files().iter().filter_map(|file| source_basename(file.display_path())) {
+                        for name in bundle
+                            .files()
+                            .iter()
+                            .filter_map(|file| source_basename(file.display_path()))
+                        {
                             if !seen.insert(name) {
                                 duplicates.insert(name.to_owned());
                             }

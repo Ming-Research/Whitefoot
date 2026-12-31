@@ -17,6 +17,7 @@ proof/Whitefoot/Prelude/MapRows.lean StuckOwners
 proof/Whitefoot/Rows.lean StuckOwners
 proof/Whitefoot/SourceSites.lean StuckOwners
 proof/Whitefoot/Step.lean StuckOwners
+tests/conformance/JoinMeasures.txt JoinMeasures
 tests/conformance/cases/call4-pos-indexed-writable-set-result.wf ProgramCalls
 tests/conformance/cases/eff1-pos-index-parameter-written-after-last-access.wf ProgramCalls
 tests/conformance/cases/eff5-neg-a-rebound-parameter-names-the-other-argument.wf ProgramCalls

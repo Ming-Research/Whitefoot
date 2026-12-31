@@ -88,17 +88,23 @@ fn write_runtime_units() {
     const MANIFEST: &str = "runtime-units.mk";
     println!("cargo::rerun-if-changed={MANIFEST}");
     let manifest = fs::read_to_string(MANIFEST).expect("read native runtime inventory");
-    let mut generated = String::from("const RUNTIME_FILES: &[(RuntimeUnit, bool, bool, RuntimeRole)] = &[\n");
+    let mut generated =
+        String::from("const RUNTIME_FILES: &[(RuntimeUnit, bool, bool, RuntimeRole)] = &[\n");
     let mut paths = std::collections::BTreeSet::new();
     for line in manifest.lines().map(str::trim) {
         if line.is_empty() || line.starts_with('#') || line == "RUNTIME_UNITS :=" {
             continue;
         }
-        let row = line.strip_prefix("RUNTIME_UNITS += ").expect("runtime inventory assignment");
+        let row = line
+            .strip_prefix("RUNTIME_UNITS += ")
+            .expect("runtime inventory assignment");
         let [order, path, platform, role] = row.split(':').collect::<Vec<_>>()[..] else {
             panic!("invalid runtime inventory row: {row}");
         };
-        assert!(order.len() == 2 && order.bytes().all(|byte| byte.is_ascii_digit()), "invalid archive order: {order}");
+        assert!(
+            order.len() == 2 && order.bytes().all(|byte| byte.is_ascii_digit()),
+            "invalid archive order: {order}"
+        );
         assert!(paths.insert(path), "duplicate runtime file: {path}");
         let (posix, windows) = match platform {
             "all" => (true, true),

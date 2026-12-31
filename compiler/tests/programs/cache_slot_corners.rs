@@ -52,12 +52,7 @@ fn write_locking_program(root: &Path, code: u8) {
 
 /// Runs a build of the program's first entry; the result is the process
 /// output so a caller may expect a failure.
-fn run_build(
-    root: &Path,
-    cache: &Path,
-    executable: &Path,
-    extra: &[&str],
-) -> std::process::Output {
+fn run_build(root: &Path, cache: &Path, executable: &Path, extra: &[&str]) -> std::process::Output {
     let _ = std::fs::remove_file(executable);
     output_within(
         Command::new(crate::compiler_under_test())
@@ -167,7 +162,10 @@ fn graph_check_without_entry_retains_module_verdicts() {
     write_program(&root, 3);
     let check = |cache: Option<&Path>| {
         let mut command = Command::new(crate::compiler_under_test());
-        command.arg("--check").arg("--graph").arg(root.join("modules.wfg"));
+        command
+            .arg("--check")
+            .arg("--graph")
+            .arg(root.join("modules.wfg"));
         if let Some(cache) = cache {
             command.arg("--cache").arg(cache);
         }
@@ -178,7 +176,10 @@ fn graph_check_without_entry_retains_module_verdicts() {
     let uncached = check(None);
     assert_eq!(check(Some(&cache)), uncached);
     let verdicts = records(&cache, "module-verdicts");
-    assert!(!verdicts.is_empty(), "cold check did not retain module verdicts");
+    assert!(
+        !verdicts.is_empty(),
+        "cold check did not retain module verdicts"
+    );
     let marker = std::time::UNIX_EPOCH + Duration::from_secs(86_400);
     for path in &verdicts {
         std::fs::OpenOptions::new()
@@ -201,8 +202,11 @@ fn graph_check_without_entry_only_checks_registered_modules() {
     let root = scratch("module-only-invalid-entry");
     write_program(&root, 3);
     let graph = root.join("modules.wfg");
-    std::fs::write(&graph, "pkg: [std::process];\n\nentry first = pkg::missing;\n")
-        .expect("write a graph with an invalid entry selection");
+    std::fs::write(
+        &graph,
+        "pkg: [std::process];\n\nentry first = pkg::missing;\n",
+    )
+    .expect("write a graph with an invalid entry selection");
     let check = |arguments: &[&str]| {
         output_within(
             Command::new(crate::compiler_under_test())
@@ -221,7 +225,10 @@ fn graph_check_without_entry_only_checks_registered_modules() {
     let entry = check(&["--entry", "first"]);
     assert!(!entry.status.success(), "{entry:?}");
     let verdict = String::from_utf8_lossy(&entry.stdout);
-    assert!(verdict.contains("first: rejected:") && verdict.contains("missing"), "{entry:?}");
+    assert!(
+        verdict.contains("first: rejected:") && verdict.contains("missing"),
+        "{entry:?}"
+    );
     std::fs::remove_dir_all(root).expect("remove entry check directory");
 }
 
@@ -267,18 +274,35 @@ fn same_named_bundles_in_one_cache_validate_the_object_contents() {
 
 #[cfg(target_os = "linux")]
 fn relocated_cold_builds_match(options: &[&str]) {
-    let root = scratch(options.last().copied().unwrap_or("plain").trim_start_matches('-'));
+    let root = scratch(
+        options
+            .last()
+            .copied()
+            .unwrap_or("plain")
+            .trim_start_matches('-'),
+    );
     let build = |checkout: &str, relative_output: bool| {
         let source_root = root.join(checkout);
         std::fs::create_dir(&source_root).expect("create source root");
         let source = source_root.join("deadlock_loop_join.wf");
-        std::fs::write(&source, include_bytes!("../../../tests/programs/deadlock_loop_join.wf"))
-            .expect("write waiting program");
+        std::fs::write(
+            &source,
+            include_bytes!("../../../tests/programs/deadlock_loop_join.wf"),
+        )
+        .expect("write waiting program");
         let output_name = Path::new("waiting program");
         let output = source_root.join(output_name);
         let mut command = Command::new(crate::compiler_under_test());
-        command.current_dir(&source_root).args(options).arg(&source).arg("-o");
-        command.arg(if relative_output { output_name } else { &output });
+        command
+            .current_dir(&source_root)
+            .args(options)
+            .arg(&source)
+            .arg("-o");
+        command.arg(if relative_output {
+            output_name
+        } else {
+            &output
+        });
         let built = output_within(&mut command, Duration::from_secs(60)).expect("build program");
         assert!(built.status.success(), "{built:?}");
         std::fs::read(output).expect("read built program")
@@ -326,7 +350,9 @@ fn moved_deadlock_reports_keep_distinct_same_named_inputs_and_reuse_objects() {
     let cache = root.join("cache");
     let program = include_str!("../../../tests/programs/deadlock_loop_join.wf");
     let (producer, driver) = program.split_at(program.find("fn main()").unwrap());
-    let producer = producer.strip_suffix('\n').expect("blank line between functions");
+    let producer = producer
+        .strip_suffix('\n')
+        .expect("blank line between functions");
     let mut first = None;
     for checkout in ["one", "another checkout"] {
         let checkout = root.join(checkout);
@@ -348,7 +374,11 @@ fn moved_deadlock_reports_keep_distinct_same_named_inputs_and_reuse_objects() {
         .expect("build the deadlocking program");
         assert!(built.status.success(), "{built:?}");
         let report = String::from_utf8(built.stdout).expect("build report and lock ledger");
-        assert!(lock_lines(&report).iter().any(|line| line.contains(source_paths[0].to_str().unwrap())));
+        assert!(
+            lock_lines(&report)
+                .iter()
+                .any(|line| line.contains(source_paths[0].to_str().unwrap()))
+        );
         let image = std::fs::read(&executable).expect("read linked image");
         if let Some(previous) = &first {
             assert!(report.contains("\"objects_compiled\":0,"), "{report}");
@@ -362,8 +392,14 @@ fn moved_deadlock_reports_keep_distinct_same_named_inputs_and_reuse_objects() {
         super::contexts::assert_report_waits(
             &String::from_utf8(output.stderr).expect("deadlock report"),
             &[
-                (None, "waits for the guard of the atomic statement at entry.wf [input 1]:3:5"),
-                (Some(0), "waits at entry.wf [input 2]:7:3 to join the context spawned at entry.wf [input 2]:6:5 (implicit join at the end of this loop iteration)"),
+                (
+                    None,
+                    "waits for the guard of the atomic statement at entry.wf [input 1]:3:5",
+                ),
+                (
+                    Some(0),
+                    "waits at entry.wf [input 2]:7:3 to join the context spawned at entry.wf [input 2]:6:5 (implicit join at the end of this loop iteration)",
+                ),
             ],
         );
     }
@@ -513,7 +549,10 @@ fn a_slot_survives_a_failed_build_a_damaged_record_and_a_moved_program() {
     let (cold, _, cold_stdout) =
         build_with_stdout(&program, &cache, &executable, &["--lock-ledger"]);
     let cold_lock = lock_lines(&cold_stdout);
-    assert!(!cold_lock.is_empty(), "the program has a lock ledger: {cold_stdout}");
+    assert!(
+        !cold_lock.is_empty(),
+        "the program has a lock ledger: {cold_stdout}"
+    );
     assert_eq!(exit_code(&executable), Some(3));
 
     // A source the compiler rejects publishes nothing and replaces nothing.

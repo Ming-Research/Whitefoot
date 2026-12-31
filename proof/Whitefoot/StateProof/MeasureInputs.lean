@@ -643,7 +643,7 @@ end Kernel.StateProof
 
 /-- Assemble coverage with the same valuation that supplies the actual
 return selections and the caller's preserved inputs. -/
-theorem Kernel.callContinuationCovered : Kernel.CallContinuationCovered := by
+theorem Kernel.provedCallContinuationCovered : Kernel.CallContinuationCovered := by
   intro σ st info a a' v params result laws wf formed covered returned args res posts invs
   obtain ⟨w, batch, fromCall, after, _⟩ :=
     Kernel.StateProof.call_batches (prior := fun _ => True) laws wf formed trivial

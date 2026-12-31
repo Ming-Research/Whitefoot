@@ -23,7 +23,9 @@ fn reasons(sources: &Sources) -> Vec<Unsupported> {
 
 /// The range requirements judged, in the order of the calls that owe them.
 fn required(sources: &Sources) -> Vec<&OwnGoal> {
-    let found = sources.own_goals().filter(|goal| goal.kind == OwnKind::RangeRequirement);
+    let found = sources
+        .own_goals()
+        .filter(|goal| goal.kind == OwnKind::RangeRequirement);
     found.collect()
 }
 
@@ -54,7 +56,10 @@ fn a_read_through_a_slice_is_the_value_of_its_base_s_element() {
         let mut lines = String::new();
         for (needed, line) in [
             (named("whole"), "let whole = &v^[0_u64..4_u64];"),
-            (named("part") || named("inner"), "let part = &v^[1_u64..4_u64];"),
+            (
+                named("part") || named("inner"),
+                "let part = &v^[1_u64..4_u64];",
+            ),
             (named("inner"), "let inner = &part^[1_u64..3_u64];"),
             (named("[at]"), "let at = 1_u64 + i;"),
         ] {
@@ -76,8 +81,18 @@ fn looked(v: &Array<u64, 4>, i: u64) -> r: unit reads(v) contract {{
         );
         with_sources_of(&items, "looked", &mut one(), |kept, _, sources| {
             let answer = answer_of(kept, sources, RecordKind::CallRequirement);
-            assert_eq!(answer.goal.claim == Claim::Relation(Relation::True), single, "{read} and {base}: {:?}", answer.goal);
-            assert_eq!(answer.outcome == Outcome::Proved, proved, "{read} and {base}: {:?}", answer.goal);
+            assert_eq!(
+                answer.goal.claim == Claim::Relation(Relation::True),
+                single,
+                "{read} and {base}: {:?}",
+                answer.goal
+            );
+            assert_eq!(
+                answer.outcome == Outcome::Proved,
+                proved,
+                "{read} and {base}: {:?}",
+                answer.goal
+            );
         });
     }
 }
@@ -97,7 +112,9 @@ fn loose(v: &Array<u64, 64>) -> r: unit pure contract {
 
 /// `written` after `writes` element writes of 1 and `calls`.
 fn after_writes(writes: usize, calls: &str) -> String {
-    let writes = (0..writes).map(|index| format!("  set a^[{index}_u64] = 1_u64;\n")).collect::<String>();
+    let writes = (0..writes)
+        .map(|index| format!("  set a^[{index}_u64] = 1_u64;\n"))
+        .collect::<String>();
     format!(
         "{NEED}
 fn written(a: &Array<u64, 64>) -> r: unit writes(a) contract {{
@@ -113,11 +130,21 @@ fn written(a: &Array<u64, 64>) -> r: unit writes(a) contract {{
 /// of its range requirements proved.
 fn work(writes: usize) -> usize {
     let mut derivation: One = one();
-    with_sources_of(&after_writes(writes, "  need(v: a);\n"), "written", &mut derivation, |_, _, sources| {
-        let goals = required(sources);
-        assert_eq!(goals.len(), 1);
-        assert_eq!(goals[0].answer.outcome, Outcome::Proved, "{writes} writes: {:?}", goals[0]);
-    });
+    with_sources_of(
+        &after_writes(writes, "  need(v: a);\n"),
+        "written",
+        &mut derivation,
+        |_, _, sources| {
+            let goals = required(sources);
+            assert_eq!(goals.len(), 1);
+            assert_eq!(
+                goals[0].answer.outcome,
+                Outcome::Proved,
+                "{writes} writes: {:?}",
+                goals[0]
+            );
+        },
+    );
     derivation.work.theory.literals
 }
 
@@ -155,7 +182,12 @@ fn forward(value: Array<u8, {length}>) -> r: unit pure {{
     with_sources_of(&items, "forward", &mut derivation, |_, _, sources| {
         let goals = required(sources);
         assert_eq!(goals.len(), 1);
-        assert_eq!(goals[0].answer.outcome, Outcome::Proved, "{length} elements: {:?}", goals[0]);
+        assert_eq!(
+            goals[0].answer.outcome,
+            Outcome::Proved,
+            "{length} elements: {:?}",
+            goals[0]
+        );
     });
     derivation.work.theory.calls
 }
@@ -177,10 +209,19 @@ fn the_conclusions_of_one_instance_judge_their_guards_once() {
 fn a_range_goal_s_outcome_rests_on_no_earlier_goal() {
     let last = |calls: &str| {
         let mut kept = None;
-        with_sources_of(&after_writes(4, calls), "written", &mut one(), |_, _, sources| {
-            let goal = required(sources).pop().expect("a range requirement").answer.clone();
-            kept = Some((goal.outcome, goal.payload));
-        });
+        with_sources_of(
+            &after_writes(4, calls),
+            "written",
+            &mut one(),
+            |_, _, sources| {
+                let goal = required(sources)
+                    .pop()
+                    .expect("a range requirement")
+                    .answer
+                    .clone();
+                kept = Some((goal.outcome, goal.payload));
+            },
+        );
         kept.expect("judged")
     };
     let alone = last("  need(v: a);\n");
@@ -189,7 +230,10 @@ fn a_range_goal_s_outcome_rests_on_no_earlier_goal() {
     assert_eq!(last("  set a^[9_u64] = 3_u64;\n  need(v: a);\n"), alone);
     let refused = last("  set a^[9_u64] = 4_u64;\n  need(v: a);\n");
     assert_ne!(refused.0, Outcome::Proved);
-    assert_eq!(last("  set a^[9_u64] = 4_u64;\n  loose(v: a);\n  need(v: a);\n"), refused);
+    assert_eq!(
+        last("  set a^[9_u64] = 4_u64;\n  loose(v: a);\n  need(v: a);\n"),
+        refused
+    );
 }
 
 /// [REL-3, REL-6] A callee's range requirement whose relation is not formed
@@ -200,10 +244,14 @@ fn a_range_requirement_that_is_not_formed_is_reported() {
     let forms = forms_of(&after_writes(1, "  need(v: a);\n"), &["written"]);
     let mut form = kept(&forms, "written").clone();
     let called = |form: &super::KeptForm| {
-        let calls = instructions(&form.form).into_iter().find_map(|(_, instruction)| match instruction {
-            IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. }) => Some(call.callee),
-            _ => None,
-        });
+        let calls = instructions(&form.form)
+            .into_iter()
+            .find_map(|(_, instruction)| match instruction {
+                IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. }) => {
+                    Some(call.callee)
+                }
+                _ => None,
+            });
         calls.expect("the call of `need`")
     };
     let callee = called(&form);
@@ -211,13 +259,25 @@ fn a_range_requirement_that_is_not_formed_is_reported() {
     for (function, clause) in [(form.function.id, None), (callee, Some("over a limit"))] {
         for contract in form.contracts.requirements(function) {
             let formed = clause.map_or_else(|| contract.formed.clone(), |why| Err(why.to_owned()));
-            contracts.add(function, ClauseKind::Requires, Contract { formed, ..contract.clone() });
+            contracts.add(
+                function,
+                ClauseKind::Requires,
+                Contract {
+                    formed,
+                    ..contract.clone()
+                },
+            );
         }
     }
     form.contracts = contracts;
     let mut state = form.state().expect("the state forms");
-    let sources = form.sources(&mut state, &mut one()).expect("the sources form");
-    assert_eq!(reasons(&sources), [Unsupported::Unformed("over a limit".to_owned())]);
+    let sources = form
+        .sources(&mut state, &mut one())
+        .expect("the sources form");
+    assert_eq!(
+        reasons(&sources),
+        [Unsupported::Unformed("over a limit".to_owned())]
+    );
     assert!(required(&sources).is_empty(), "{:?}", sources.own_answers);
 }
 
@@ -242,14 +302,37 @@ fn an_own_range_clause_that_is_not_formed_is_reported() {
             (ClauseKind::Requires, form.contracts.requirements(id)),
             (ClauseKind::Ensures, form.contracts.postconditions(id)),
         ] {
-            let [contract] = written else { panic!("one clause: {written:?}") };
-            let formed = if kind == unformed { Err("over a limit".to_owned()) } else { contract.formed.clone() };
-            contracts.add(id, kind, Contract { formed, ..contract.clone() });
+            let [contract] = written else {
+                panic!("one clause: {written:?}")
+            };
+            let formed = if kind == unformed {
+                Err("over a limit".to_owned())
+            } else {
+                contract.formed.clone()
+            };
+            contracts.add(
+                id,
+                kind,
+                Contract {
+                    formed,
+                    ..contract.clone()
+                },
+            );
         }
         form.contracts = contracts;
         let mut state = form.state().expect("the state forms");
-        let sources = form.sources(&mut state, &mut one()).expect("the sources form");
-        assert_eq!(reasons(&sources), [Unsupported::Unformed("over a limit".to_owned())], "{unformed:?}");
-        assert!(sources.unselected_clauses.is_empty(), "{unformed:?}: {:?}", sources.unselected_clauses);
+        let sources = form
+            .sources(&mut state, &mut one())
+            .expect("the sources form");
+        assert_eq!(
+            reasons(&sources),
+            [Unsupported::Unformed("over a limit".to_owned())],
+            "{unformed:?}"
+        );
+        assert!(
+            sources.unselected_clauses.is_empty(),
+            "{unformed:?}: {:?}",
+            sources.unselected_clauses
+        );
     }
 }

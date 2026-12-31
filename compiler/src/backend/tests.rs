@@ -113,15 +113,13 @@ use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 
 use crate::lexer::{LexLimits, LexOutcome, lex};
 use crate::{
-    CanonicalLimits, CanonicalOutcome,
-    FinalizeLimits, FinalizeOutcome, HOST_LINK_LIBRARIES,
+    CanonicalLimits, CanonicalOutcome, FinalizeLimits, FinalizeOutcome, HOST_LINK_LIBRARIES,
     HOST_OPTIMIZATION_ARGUMENTS, OverlapLowering, ParseLimits, ParseOutcome, ResolutionOutcome,
-    SemanticOutcome, SourceBundle, SourceInput,
-    SourceLimits, TerminalLimits, TerminalOutcome, audit_canonical,
-    check_semantics_arithmetic_obligations, check_semantics_division_obligations,
+    SemanticOutcome, SourceBundle, SourceInput, SourceLimits, TerminalLimits, TerminalOutcome,
+    audit_canonical, check_semantics_arithmetic_obligations, check_semantics_division_obligations,
     classify_terminals, compile as compile_program, emit_llvm, finalize, lower_checked,
-    module_requires_parallel_runtime, parse, resolve,
-    runtime_include_arguments, runtime_unit_language,
+    module_requires_parallel_runtime, parse, resolve, runtime_include_arguments,
+    runtime_unit_language,
 };
 
 /// Runs a program these tests compiled as `Command::output` does, but as an
@@ -583,8 +581,9 @@ fn append_runtime_units_with_library_defines(
         let path = directory.join(unit.relative_path);
         std::fs::create_dir_all(path.parent().expect("runtime source directory"))
             .expect("stage native source directory");
-        let fixture_source = (unit.relative_path == "ordinary_values.c" && !library_fixture.is_empty())
-            .then(|| format!("{}\n{library_fixture}\n", unit.source));
+        let fixture_source = (unit.relative_path == "ordinary_values.c"
+            && !library_fixture.is_empty())
+        .then(|| format!("{}\n{library_fixture}\n", unit.source));
         std::fs::write(&path, fixture_source.as_deref().unwrap_or(unit.source))
             .expect("write ordinary library unit");
         artifacts.push(path);
@@ -614,7 +613,10 @@ fn append_runtime_units_with_library_defines(
             library.arg(format!("-D{define}"));
         }
         let object = directory.join("ordinary_values.o");
-        #[allow(clippy::disallowed_methods, reason = "host toolchain, not a test program")]
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "host toolchain, not a test program"
+        )]
         let reached = library
             .arg(directory.join("ordinary_values.c"))
             .arg("-o")
@@ -660,7 +662,14 @@ pub(super) fn build_linked_executable_with_library_defines(
     library_defines: &[String],
     directory: &Path,
 ) -> PathBuf {
-    build_linked_executable_with_library_fixture(llvm, host, defines, library_defines, "", directory)
+    build_linked_executable_with_library_fixture(
+        llvm,
+        host,
+        defines,
+        library_defines,
+        "",
+        directory,
+    )
 }
 
 /// Appends a test-only fixture to the staged ordinary library translation unit,
@@ -763,7 +772,10 @@ fn build_linked_executable_inner(
             needs_heap,
         ));
     }
-    #[allow(clippy::disallowed_methods, reason = "host toolchain, not a test program")]
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "host toolchain, not a test program"
+    )]
     let compile = command
         .args(HOST_OPTIMIZATION_ARGUMENTS)
         .args(HOST_LINK_LIBRARIES)
@@ -838,7 +850,10 @@ fn backend_link_reports_unresolved_host_symbol() {
     assert!(error.contains("clang link failed"), "{error}");
     assert!(error.contains("wf_missing_backend_test_symbol"), "{error}");
     let lower = error.to_ascii_lowercase();
-    assert!(lower.contains("undefined") || lower.contains("unresolved"), "{error}");
+    assert!(
+        lower.contains("undefined") || lower.contains("unresolved"),
+        "{error}"
+    );
     assert!(
         !error.contains(TRAILER.trim()),
         "link failure dumped the LLVM module"
@@ -926,7 +941,10 @@ fn clang_link() -> Command {
 
 /// Returns the module as the host optimizer leaves it at the shipped level.
 fn host_optimized_module(llvm: &str) -> String {
-    #[allow(clippy::disallowed_methods, reason = "host toolchain, not a test program")]
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "host toolchain, not a test program"
+    )]
     let mut child = clang()
         .arg("-x")
         .arg("ir")
@@ -1288,29 +1306,32 @@ fn main() -> status: std::process::ExitStatus pure {
     // tag at field 0 and each selected payload field with its own type.
     // Payload's union has three common padding bytes after its byte tag;
     // Compact's register-returned product keeps its byte tag store.
-    let initialized = |body: &str, ty: &str, tag: u32, prefix_width: u8, fields: &[(String, &str)]| {
-        assert!(
-            body.contains(&format!("store {ty} zeroinitializer, ptr %wf.result")),
-            "the baseline constructor initializes the complete result: {body}"
-        );
-        assert!(!body.contains("poison"), "{body}");
-        assert!(!body.contains("undef"), "{body}");
-        let tag_address = field_address(body, ty, 0).expect("the tag has a destination at field 0");
-        assert!(
-            body.lines()
-                .any(|line| line.trim() == format!("store i{prefix_width} {tag}, ptr {tag_address}")),
-            "the tag uses the expected union prefix or product leaf width: {body}"
-        );
-        for (address, field_type) in fields {
+    let initialized =
+        |body: &str, ty: &str, tag: u32, prefix_width: u8, fields: &[(String, &str)]| {
             assert!(
-                body.lines().any(|line| {
-                    line.trim().starts_with(&format!("store {field_type} "))
-                        && line.ends_with(&format!(", ptr {address}"))
-                }),
-                "each selected payload field is initialized: {body}"
+                body.contains(&format!("store {ty} zeroinitializer, ptr %wf.result")),
+                "the baseline constructor initializes the complete result: {body}"
             );
-        }
-    };
+            assert!(!body.contains("poison"), "{body}");
+            assert!(!body.contains("undef"), "{body}");
+            let tag_address =
+                field_address(body, ty, 0).expect("the tag has a destination at field 0");
+            assert!(
+                body.lines()
+                    .any(|line| line.trim()
+                        == format!("store i{prefix_width} {tag}, ptr {tag_address}")),
+                "the tag uses the expected union prefix or product leaf width: {body}"
+            );
+            for (address, field_type) in fields {
+                assert!(
+                    body.lines().any(|line| {
+                        line.trim().starts_with(&format!("store {field_type} "))
+                            && line.ends_with(&format!(", ptr {address}"))
+                    }),
+                    "each selected payload field is initialized: {body}"
+                );
+            }
+        };
     let union_constructors: [(&str, u32, &[&str]); 3] = [
         ("empty_payload", 0, &[]),
         ("number_payload", 1, &["i32"]),
