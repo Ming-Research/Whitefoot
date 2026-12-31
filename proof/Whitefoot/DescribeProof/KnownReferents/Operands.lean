@@ -55,7 +55,8 @@ inductive Operand (f : SourceFn) (q : SPos) (m : PartMove) : Tree → Prop
 
 /-- The names of a row include its temporary bindings. Both ways of looking
 up a referent avoid fixed bindings, also inside an atomic guard. -/
-structure RowNames (sp : SourceStateParams σ) (f : SourceFn) (q : SPos) (m : PartMove) (rd : ActReads σ) : Prop where
+structure RowNames (prm : RowParams) (src : Source) (sp : SourceStateParams σ) (f : SourceFn) (q : SPos)
+    (m : PartMove) (rd : ActReads σ) : Prop where
   names : ∀ x, rd.names.lookup x = (m.names q ++ scopeAt f q).lookup x
   atoms : HeldAtoms m.held
   refers : ∀ r R, rd.referent r = some R → ¬(sourceFixes (prm.storage src) sp f).Whole R
@@ -63,7 +64,7 @@ structure RowNames (sp : SourceStateParams σ) (f : SourceFn) (q : SPos) (m : Pa
   measure : ∀ p b how, rd.measure p = some (b, how) → ∃ s, p.kids = b.kids ++ [s] ∧ isReferentStep s = false
   fixed : ∀ r, (sourceFixes (prm.storage src) sp f).Whole r → rd.fixed r = true
 
-theorem RowNames.scope (w : RowNames sp f q m rd) {y : String} (source : y.toList.head? ≠ some '#') :
+theorem RowNames.scope (w : RowNames prm src sp f q m rd) {y : String} (source : y.toList.head? ≠ some '#') :
     rd.names.lookup y = (scopeAt f q).lookup y := by
   rw [w.names, RootTypes.lookup_append]
   unfold PartMove.names
@@ -107,7 +108,7 @@ theorem seen_offsets (atoms : HeldAtoms m.held) (seen : Seen f q (m.written p))
   refine ⟨atom ((written_prod atoms a).symm.trans lo), .atom ((written_prod atoms hi).symm.trans upper) ?_⟩
   exact tail.kid (List.mem_cons_of_mem _ List.mem_cons_self) (by rw [upper]; decide)
 
-theorem source_path (w : RowNames sp f q m rd) (seen : Seen f q (m.written p))
+theorem source_path (w : RowNames prm src sp f q m rd) (seen : Seen f q (m.written p))
     (use : throughReferent f q (m.written p) = true ∨ bare = true ∧ (m.written p).kids.length = 1) :
     PathInput (sourceFixes (prm.storage src) sp f) rd (Operand f q m) bare p := by
   intro x steps hk
@@ -146,7 +147,7 @@ theorem held_clear {y : String} (q : SPos) (word : y.toList.head? = some '#') :
   cases found
 
 /-- A move of a generated holding variable cannot consume a source binding. -/
-theorem held_path (w : RowNames sp f q m rd) {a : Tree} (held : m.held.lookup x.text = some a) :
+theorem held_path (w : RowNames prm src sp f q m rd) {a : Tree} (held : m.held.lookup x.text = some a) :
     PathInput (sourceFixes (prm.storage src) sp f) rd (Operand f q m) false (.node "place" [.node "pbase" [.leaf x]]) := by
   intro y ss hk
   cases hk
@@ -157,7 +158,7 @@ theorem held_path (w : RowNames sp f q m rd) {a : Tree} (held : m.held.lookup x.
   cases hr
   exact absurd known (held_clear reads hf q (w.atoms _ (mem_of_lookup _ held)).1)
 
-theorem read_input (w : RowNames sp f q m rd) (seen : Seen f q (m.written p)) (is : (m.written p).prod = "place") :
+theorem read_input (w : RowNames prm src sp f q m rd) (seen : Seen f q (m.written p)) (is : (m.written p).prod = "place") :
     PathInput (sourceFixes (prm.storage src) sp f) rd (Operand f q m) true p := by
   have use := copied reads hf (seen.place is)
   obtain ⟨ks, eq⟩ := node_of is (by decide)
@@ -171,7 +172,7 @@ theorem read_input (w : RowNames sp f q m rd) (seen : Seen f q (m.written p)) (i
 
 /-- The name, shape and use conditions on a row give all five evaluations
 their input conditions. -/
-theorem source_inputs (w : RowNames sp f q m rd) : Inputs (sourceFixes (prm.storage src) sp f) rd (Operand f q m) := by
+theorem source_inputs (w : RowNames prm src sp f q m rd) : Inputs (sourceFixes (prm.storage src) sp f) rd (Operand f q m) := by
   refine ⟨w.refers, w.place, fun x r hr y => ?_, w.measure, w.fixed, ?_, ?_, ?_⟩
   · rw [w.names, RootTypes.lookup_append] at hr
     unfold PartMove.names at hr

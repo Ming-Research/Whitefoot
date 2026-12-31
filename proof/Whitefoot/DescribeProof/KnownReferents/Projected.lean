@@ -143,6 +143,11 @@ theorem take_empty (l : SPath) : (l ++ ([] : SPath) ++ ([] : SPath)).take
   rw [e]
   simp
 
+theorem owner_same {n : Nat} {b : String} {x y : SPath} (e : x = y) (h : bindingOwner cells f n b x = none) :
+    bindingOwner cells f n b y = none := by
+  subst e
+  exact h
+
 theorem guard_off {b : Bool} {α : Type} {v : α}
     (h : ((guard (b = true) : Option Unit) >>= fun _ => some v) = none) : b = false := by
   cases b with
@@ -247,7 +252,7 @@ theorem part_source (h : PartOf cells f r) : ∃ q s p payload y b steps, stmtAt
           have empty : path = [] := by simpa [wildPath] using sel.symm
           subst empty
           have before : bindingOwner cells f n b above.path = none :=
-            (congrArg (bindingOwner cells f n b) (take_empty above.path)).symm.trans (prior head b hb)
+            owner_same (take_empty above.path) (prior head b hb)
           simp only [List.append_nil] at below known
           exact ⟨n, q, above, Nat.le_trans (Nat.le_succ n) le, earlier, below, known, aboveOff, before⟩
         · next no =>

@@ -149,7 +149,7 @@ theorem joined_clear (direct : Direct prm sp src f q s0 s rd) {y : String} {ck :
 
 omit b in
 theorem initialized {sig : EntrySig σ} (entry : sp.entry f = some sig) (formed : sig.formed = true)
-    (names : RowNames sp f q m rd) (is : s0.stmt.prod = "let_stmt")
+    (names : RowNames prm src sp f q m rd) (is : s0.stmt.prod = "let_stmt")
     (init : Initializer prm sp src f q m rd s0 rhs e r) (expr : rhs.kids.find? (·.prod == "expr") = some e)
     {fuel : Nat} {name v : String} {acts : List (Act σ)}
     (made : exprActs prm sp src rd σ.truth fuel name e = some (acts, v)) (y : String) :

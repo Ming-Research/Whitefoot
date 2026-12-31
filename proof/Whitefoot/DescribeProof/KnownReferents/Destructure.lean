@@ -62,7 +62,7 @@ structure TakenApart (F : Fixes) (rd : ActReads σ) (A : Tree → Prop) (s : Tre
     ∀ fld k x, fb.kids = [.leaf fld, k, .leaf x] → ¬F.Whole (binderName x.text q)
 
 theorem taken_apart (reads : StateReading src prm sp consts) (hf : f ∈ src.fns)
-    (hs : stmtAt f.body q = some s0) (names : RowNames sp f q m rd)
+    (hs : stmtAt f.body q = some s0) (names : RowNames prm src sp f q m rd)
     (is : s0.stmt.prod = "let_stmt") (mem : p ∈ s0.stmt.kids) (place : p.prod = "place")
     (kids : s.kids = s0.stmt.kids.map fun k => if k.prod == "place" then v else k)
     (kind : v.prod = "place")

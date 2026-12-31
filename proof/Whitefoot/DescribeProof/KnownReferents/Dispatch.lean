@@ -33,7 +33,7 @@ structure Dispatch (F : Fixes) (rd : ActReads σ) (A : Tree → Prop) (e : Tree)
   through : ∀ p, scrutineeThrough? e = some p → PathInput F rd A false p
 
 theorem dispatch (reads : StateReading src prm sp consts) (hf : f ∈ src.fns)
-    (hs : stmtAt f.body q = some s0) (b : Back s0 m s) (names : RowNames sp f q m rd)
+    (hs : stmtAt f.body q = some s0) (b : Back s0 m s) (names : RowNames prm src sp f q m rd)
     (kind : (testKind? s).getD s.prod = "match_stmt")
     (expr : (matched s).kids.find? (·.prod == "expr") = some e) :
     Dispatch (sourceFixes (prm.storage src) sp f) rd (Operand f q m) e := by

@@ -133,7 +133,7 @@ theorem elements_known (given : OperandPremises env start received m prior s f K
       cases goes
       first
         | (show ((st.applyAll before).targetsOf (st.applyAll before).nodes.length ref).any (·.capture.isRun) = true
-           exact List.any_eq_true.2 (H.run cut v1 holds1 covers1 rb es ks content1))
+           exact List.any_eq_true.2 (H cut v1 holds1 covers1 rb es ks content1))
         | (unfold runElements
            dsimp only
            rw [content1])

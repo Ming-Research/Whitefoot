@@ -26,7 +26,7 @@ variable {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateP
 
 structure RowSource (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
     (q : SPos) (m : PartMove) (rd : ActReads σ) (s0 s : Tree) : Prop where
-  names : RowNames sp f q m rd
+  names : RowNames prm src sp f q m rd
   direct : Direct prm sp src f q s0 s rd
   target : SameTarget s0 s
   prod : s.prod = s0.stmt.prod
@@ -35,7 +35,7 @@ structure RowSource (prm : RowParams) (sp : SourceStateParams σ) (src : Source)
   parts : s.prod = "let_stmt" → ∀ p, s.kids.find? (·.prod == "place") = some p →
     TakenApart (sourceFixes (prm.storage src) sp f) rd (Operand f q m) s q p
 
-theorem RowSource.regular (names : RowNames sp f q m rd) (direct : Direct prm sp src f q s0 s rd)
+theorem RowSource.regular (names : RowNames prm src sp f q m rd) (direct : Direct prm sp src f q s0 s rd)
     (same : SameTarget s0 s) (b : Back s0 m s)
     (away : s0.stmt.prod = "let_stmt" → ∀ k ∈ s0.stmt.kids, k.prod ≠ "place") :
     RowSource prm sp src f q m rd s0 s := by
@@ -46,7 +46,7 @@ theorem RowSource.regular (names : RowNames sp f q m rd) (direct : Direct prm sp
 variable (reads : StateReading src prm sp consts) (hf : f ∈ src.fns) (hs : stmtAt f.body q = some s0)
 include reads hf hs
 
-theorem row_parts (names : RowNames sp f q m rd) (direct : Direct prm sp src f q s0 s rd)
+theorem row_parts (names : RowNames prm src sp f q m rd) (direct : Direct prm sp src f q s0 s rd)
     (is : s0.stmt.prod = "let_stmt") (mem : p ∈ s0.stmt.kids) (place : p.prod = "place")
     (kind : s.prod = "let_stmt") (kids : s.kids = s0.stmt.kids.map fun k => if k.prod == "place" then v else k)
     (target : v.prod = "place")

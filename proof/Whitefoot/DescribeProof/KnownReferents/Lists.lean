@@ -63,7 +63,7 @@ theorem list_walks (hs : stmtAt f.body pt.pos = some s)
   have R := root_of (stmt_derived reads hf hs)
   unfold listEdges
   extract_lets nm value
-  have hValue : ∀ {m : PartMove} {rd e leaves}, RowNames sp f pt.pos m rd →
+  have hValue : ∀ {m : PartMove} {rd e leaves}, RowNames prm src sp f pt.pos m rd →
       Args (Operand f pt.pos m) e → Walks (sourceFixes (prm.storage src) sp f) leaves →
       EdgeList (sourceFixes (prm.storage src) sp f) (value rd e leaves) := by
     intro m rd e leaves names args done
