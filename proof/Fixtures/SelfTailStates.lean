@@ -31,11 +31,10 @@ structure Found where
   others : Nat := 0
   deriving DecidableEq, Repr
 
-def found (text : String) : Option Found := do
+def found (text : String) (prm : RowParams := paramsFor []) : Option Found := do
   let tree ← DeclaredPlaces.treeOf text
   let src := readSource tree
   let d := typeDeclsOf tree
-  let prm := paramsFor []
   let sp := sourceParams src (fnInfos tree src d) d
   let c := Kernel.srcCode prm sp src
   let states := statesOf c srcDerives
@@ -54,8 +53,8 @@ def walk (marked : Bool) (clause next : String) : String :=
     ["if n == 0_u64 {", "  return 0_u64;", "}", "let next = n - 1_u64;",
      s!"return {if marked then "musttail " else ""}walk(n: {next});"]
 
-def differs (what text : String) (expected : Found) : List String :=
-  let got := found text
+def differs (what text : String) (expected : Found) (prm : RowParams := paramsFor []) : List String :=
+  let got := found text prm
   problem (got == some expected) s!"{what}: {reprStr got}"
 
 /-- The clause, the argument passed and what the ordinary call is found to be. -/
@@ -130,7 +129,8 @@ private def terminalWrite : Bool := Id.run do
 
 /-- A whole-statement start delays the argument walk. The join has
 no call, and the terminal edge evaluates the arguments once, including
-any part held across the join [FN-10, WAIT-3, STOR-3]. -/
+any part held across the join [FN-10, WAIT-3, STOR-3]. A row that moves a
+part releases what remains of the root it moves from. -/
 private def joinedTransfer (part : Bool) : List String := Id.run do
   let text := CallForms.afterStart part
   let some tree := DeclaredPlaces.treeOf text | return ["joined transfer did not parse"]
@@ -138,7 +138,7 @@ private def joinedTransfer (part : Bool) : List String := Id.run do
   let some f := src.fn? "go" | return ["missing go"]
   let d := typeDeclsOf tree
   let sp := sourceParams src (fnInfos tree src d) d
-  let prm := paramsFor []
+  let prm := { paramsFor [] with remaining := fun _ act ended => some (ended.map fun r => (Place.binding act r, fun _ => [])) }
   let pos := [if part then 4 else 3]
   let atPhase := fun phase => symEdgesOf prm sp src f { fn := "go", pos, phase }
   let [join] := atPhase (if part then afterPartMove else 0) | return ["missing join"]
@@ -150,7 +150,7 @@ private def joinedTransfer (part : Bool) : List String := Id.run do
   return problem (join.call.isNone && join.exit.isNone && join.acts.isEmpty && join.dst.phase == 16 &&
       last.exit.isSome && !last.acts.isEmpty && call.after.length == (if part then 1 else 0) &&
       p.pos == pos && p.phase == 16) "incorrect join, call, or release of a held argument" ++
-    differs "joined transfer" text {}
+    differs "joined transfer" text {} prm
 
 #eval expectNone "the transfer after a whole-statement start" (joinedTransfer false ++ joinedTransfer true)
 

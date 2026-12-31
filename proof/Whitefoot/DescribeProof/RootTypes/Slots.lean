@@ -196,13 +196,13 @@ where a transfer waits for a join. -/
 theorem EdgeGood.second {e : SymEdge σ} (h : EdgeGood C st e) (sub : ∀ r ty, C r ty → W r ty)
     (names : List (String × String)) (from_ : SourcePt) :
     RowGood W (if (match e.call with
-      | some c => { e with src := from_, call := some { c with after := c.after ++ names.map fun (_, r) => .leave r } }
+      | some c => { e with src := from_, call := some { c with after := c.after ++ names.map fun (_, r) => (Act.leave r : Act σ) } }
       | none => { e with src := from_, acts := e.acts ++
-          ((if e.dst.phase == 16 then [] else names).map fun (_, r) => .leave r) }).dst.phase == 16 then []
+          ((if e.dst.phase == 16 then [] else names).map fun (_, r) => (Act.leave r : Act σ)) }).dst.phase == 16 then []
         else names.map (·.2)) st (match e.call with
-      | some c => { e with src := from_, call := some { c with after := c.after ++ names.map fun (_, r) => .leave r } }
+      | some c => { e with src := from_, call := some { c with after := c.after ++ names.map fun (_, r) => (Act.leave r : Act σ) } }
       | none => { e with src := from_, acts := e.acts ++
-          ((if e.dst.phase == 16 then [] else names).map fun (_, r) => .leave r) }) := by
+          ((if e.dst.phase == 16 then [] else names).map fun (_, r) => (Act.leave r : Act σ)) }) := by
   cases called : e.call with
   | none =>
     have acts := (h.acts called).leaving sub (names.map (·.2))

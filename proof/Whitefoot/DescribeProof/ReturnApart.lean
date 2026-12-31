@@ -34,7 +34,7 @@ theorem taken_after {view : (R.setting src).History} (kept : StoreKept R src pri
     TakenAfter R src prior s made earlier g store events c (callPlaces (R.setting src) st info v a1.store)
       a1 a2 params atEnd := by
   obtain ⟨_, _, outside, writes, _⟩ := returned
-  refine ⟨kept.same, kept.ended, ?_, ?_, kept.written v hv cover⟩
+  refine ⟨⟨kept.same, ?_, ?_, kept.written v hv cover⟩, kept.ended⟩
   · intro p off
     apply outside
     intro e he t ht selected qs found q hq
