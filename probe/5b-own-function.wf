@@ -1,0 +1,31 @@
+struct Span {
+  start: u64;
+  end: u64;
+  invariant ordered(s): s.start <= s.end;
+}
+
+fn pop(window: &Slots<Span, 4>) -> r: Span writes(window) contract {
+  requires window^.len > 0_u64;
+} {
+  return take_back(window: window);
+}
+
+fn drain<fn take(window: &Slots<Span, 4>) -> r: Span writes(window) contract {
+  requires window^.len > 0_u64;
+}>(w: &Slots<Span, 4>) -> r: unit writes(w) contract {
+  requires window^.len > 0_u64;
+} {
+  let got = take(window: w);
+  return unit;
+}
+
+fn use_it(w: &Slots<Span, 4>) -> r: unit writes(w) contract {
+  requires window^.len > 0_u64;
+} {
+  drain::<fn pop>(w: w);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

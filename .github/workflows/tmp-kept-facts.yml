@@ -1,0 +1,22 @@
+name: tmp-kept-facts
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build the compiler
+        run: perl .github/run-check.pl probe-build cargo build --manifest-path compiler/Cargo.toml --profile gate --locked
+      - name: Judge the probe programs
+        run: |
+          for f in probe/*.wf; do
+            status=0
+            compiler/target/gate/whitefootc --check "$f" > out 2>&1 || status=$?
+            echo "@@ $f exit $status"
+            head -c 1500 out
+          done
