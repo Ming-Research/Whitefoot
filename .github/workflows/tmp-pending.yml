@@ -39,12 +39,12 @@ jobs:
           restore-keys: ${{ steps.start.outputs.restore_keys }}
       - name: Build the library
         working-directory: proof
-        run: time lake build --wfail Whitefoot.CallProof.MemberFrozen Fixtures.StepwisePaths Fixtures.PendingTerm
+        run: time lake build --wfail Whitefoot.CallProof.MemberFrozen Fixtures.StepwisePaths Fixtures.PendingTerm Fixtures.FiniteRun
       - name: Time each new module
         if: always()
         working-directory: proof
         run: |
-          for n in PendingProbe1 PendingRealizes; do
+          for n in PendingProbe1 PendingRealizes PendingRun; do
             echo "== $n"
             ( ulimit -v 14000000; /usr/bin/time -f "%e s, %M kB" timeout 900 lake build "Fixtures.$n" ) 2>&1 || echo "$n failed with $?"
           done

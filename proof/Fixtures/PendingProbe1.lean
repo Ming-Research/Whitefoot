@@ -1,4 +1,5 @@
 import Fixtures.PendingTerm
+import Fixtures.FiniteRun
 
 namespace MemberProbe.CopyCases.Pending
 open Kernel DerivedSites
@@ -22,22 +23,39 @@ partial def showRow (n : Nat) : Row SourcePt → String
       ("work", [0], 19), ("work", [0], 21), ("work", [1], 0), ("work", [1], 4), ("main", [0], 0), ("main", [2], 0), ("main", [3], 0), ("main", [3], 4)] do
     IO.println s!"{fn} {pos} {ph}: {showRow 0 (Code.rowAt termCode (⟨fn, pos, ph, none⟩ : SourcePt) ([], 0))}"
 
-/-- The machines of the executions that lead to `last`. -/
-partial def leading (last m : Machine SourcePt) (path : List StrandId) : List (List StrandId × Nat) :=
-  let here := (m.trace.toList == (last.trace.toList.take m.trace.size))
-  if !here then [] else
-  (path.reverse, m.trace.size) :: (strandSteps termCode taking.unordered m).flatMap fun (s, u) => leading last u (s :: path)
+def whoP (k : Nat) : StrandId :=
+  ([[], [0], [0], [1], [1], [], [], [], [], [], [2], [2], [2, 0], [2, 1], [2, 1], [2, 1]] : List StrandId).getD k []
 
-def ms : Nat → Machine SourcePt
-  | 0 => Machine.start termCode
-  | n + 1 =>
-    let m := ms n
-    (stepBy termCode taking.unordered m (pick m)).getD m
+/-- The machines of the executions that lead to `last`. -/
+partial def leading (last : List Event) (m : Machine SourcePt) (path : List StepSource) : List (List StepSource × Nat) :=
+  if !m.trace.toList.isPrefixOf last then [] else
+  (path.reverse, m.trace.size) :: (stepSources m).flatMap fun s =>
+    match stepAt termCode taking.unordered m s with
+    | some u => leading last u (s :: path)
+    | none => []
+
+def machines : Nat → Machine SourcePt → List (Machine SourcePt)
+  | 0, m => [m]
+  | n + 1, m => m :: machines n ((stepBy termCode taking.unordered m (whoP (16 - (n + 1)))).getD m)
 
 #eval show IO Unit from do
-  for p in [14, 15] do
-    let l := leading (ms p) (ms 0) []
-    IO.println s!"{p}: {l.length}"
-    for x in l do IO.println s!"  {x}"
+  let all := machines 16 (Machine.start termCode)
+  let mut k := 0
+  for m in all do
+    IO.println s!"== {k} trace {m.trace.size} ended {m.ended.isSome}"
+    for y in m.strands do
+      IO.println s!"  strand {y.id} origin {y.origin} pending {y.pending.length} redirect {y.redirect.length} frames"
+      for f in y.frames do IO.println s!"    {reprStr f.act} {reprStr f.point}"
+    IO.println s!"  members {reprStr m.members}"
+    for (r, h) in m.store.roots do IO.println s!"  {reprStr r} = {reprStr h}"
+    IO.println s!"  holds a {m.store.holdsReference (.binding ([], 0) "a@[0]")} b {m.store.holdsReference (.binding ([], 0) "b@[1]")}"
+    k := k + 1
+  for p in [14, 16] do
+    match all[p]? with
+    | some last =>
+      let l := leading last.trace.toList (Machine.start termCode) []
+      IO.println s!"{p}: {l.length}"
+      for x in l do IO.println s!"  {x.1.length} {x.2}"
+    | none => pure ()
 
 end MemberProbe.CopyCases.Pending

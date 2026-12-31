@@ -121,6 +121,7 @@ import Fixtures.AccumulatedForms
 import Fixtures.CalleeCover
 import Fixtures.PendingProgram
 import Fixtures.PendingRealizes
+import Fixtures.PendingRun
 import Fixtures.PendingTerm
 import Fixtures.StepwisePaths
 import Fixtures.MemberCopies
@@ -140,6 +141,7 @@ import Fixtures.CellSiblings
 import Fixtures.CellSelection
 import Fixtures.VacantCell
 import Fixtures.FieldRows
+import Fixtures.FiniteRun
 import Fixtures.CopyChanges
 import Fixtures.SavedParts
 import Fixtures.SiteStates
