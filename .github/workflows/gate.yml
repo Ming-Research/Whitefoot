@@ -295,13 +295,7 @@ jobs:
           ref: ${{ inputs.commit || github.event.pull_request.head.sha || github.sha }}
           sparse-checkout: .github/workflows
       - name: Fail while a temporary workflow exists
-        run: |
-          leftover=$(find .github/workflows -maxdepth 1 -name 'tmp-*' | sort)
-          if [ -n "$leftover" ]; then
-            echo "::error::A temporary workflow is still in the head; delete it before the full check: $leftover"
-            exit 1
-          fi
-          echo "No tmp- workflow in .github/workflows"
+        run: make no-temporary-workflow
 
   gate:
     needs: [groups, no-tmp-workflow]

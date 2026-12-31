@@ -220,18 +220,10 @@ jobs:
           else
             base=$(sh .github/merge-base.sh)
           fi
-          if git diff-tree -r --quiet "$base" HEAD -- spec/kernel-spec.md spec/kernel-appendix.md proof tests/conformance lib/std/process/module.wfm \
-              tests/programs/bound_context_block_end.wf \
-              tests/programs/heap_run.wf \
-              .github/workflows/proof.yml .github/proof-check.sh \
-              .github/proof-sources.pl .github/proof-join.sh .github/proof-cache.pl .github/proof-cache-modules.lean \
-              .github/test-proof-cache.sh; then
-            echo "The change from $base touches none of the model's paths."
-            echo "run=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "The change from $base touches the model's paths."
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          fi
+          changes=$(git -c core.quotePath=false diff --name-only --no-renames "$base" HEAD)
+          scope=$(printf '%s\n' "$changes" | sh .github/change-scope.sh --decide proof "$base")
+          echo "$scope"
+          echo "$scope" | sed -n 's/^needed=/run=/p' >> "$GITHUB_OUTPUT"
 
       # The script that chooses the kept build is this workflow's, so that an
       # older commit's check starts by the same rule.

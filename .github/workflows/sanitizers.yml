@@ -117,6 +117,7 @@ jobs:
       lot: ${{ steps.scope.outputs.lot }}
       needed: ${{ steps.scope.outputs.needed }}
       why: ${{ steps.scope.outputs.why }}
+      parts: ${{ steps.scope.outputs.parts }}
     steps:
       # The deciding scripts, from this workflow's own revision.
       - uses: actions/checkout@v7
@@ -130,7 +131,9 @@ jobs:
           ref: ${{ inputs.commit || github.event.pull_request.head.sha || github.sha }}
           path: checked
           fetch-depth: 0
-          sparse-checkout: .github
+          sparse-checkout: |
+            .github
+            compiler
           persist-credentials: false
       # .github/gate-scope.sh defines when to check and how to handle GitHub
       # query results.
@@ -154,6 +157,8 @@ jobs:
             echo "$needed"
             echo "$needed" >> "$GITHUB_OUTPUT"
             echo "$needed" | sed -n 's/^why=/sanitizers: /p' >> "$GITHUB_STEP_SUMMARY"
+            parts=$(make -s -C checked/compiler sanitized-parts)
+            echo "parts=$parts" >> "$GITHUB_OUTPUT"
           fi
 
   # The decision of .github/change-scope.sh as this job's name, which the
@@ -171,7 +176,7 @@ jobs:
         run: echo "$WHY"
 
   sanitized:
-    name: ${{ matrix.sanitizer }} ${{ matrix.part == 'programs' && matrix.part || format('conformance {0} of 3', matrix.part) }}
+    name: ${{ matrix.name }}
     needs: scope
     if: needs.scope.outputs.run == 'true' && needs.scope.outputs.needed == 'true'
     runs-on: ubuntu-24.04
@@ -181,8 +186,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        sanitizer: [asan, tsan]
-        part: [1, 2, 3, programs]
+        # The parts compiler/Makefile lists (`sanitized-parts`).
+        include: ${{ fromJSON(needs.scope.outputs.parts) }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -230,30 +235,7 @@ jobs:
           cat /proc/sys/kernel/core_pattern
 
       - name: Sanitized corpus
-        env:
-          PART: ${{ matrix.part == 'programs' && matrix.part || format('conformance {0}/3', matrix.part) }}
-        run: |
-          case "$PART" in
-            conformance\ *)
-              export WHITEFOOT_CONFORMANCE_SHARD="${PART#conformance }"
-              filter=the_corpus_reaches_its_declared_verdict
-              stage=conformance
-              ;;
-            programs)
-              # Every test of the target but the conformance walk, which the
-              # shards above run, and the tests that only check source and
-              # build no program, which the gate's corpus parts run and a
-              # sanitizer has nothing to report on.
-              filter="--skip the_corpus_reaches_its_declared_verdict"
-              for source_only in a_shared_proof_receipt_cache_reaches \
-                  canonical_corpus:: receipt_coverage::; do
-                filter="$filter --skip $source_only"
-              done
-              stage=programs
-              ;;
-          esac
-          make -C compiler test-corpus-${{ matrix.sanitizer }} \
-            SANITIZER_FILTER="$filter" SANITIZER_STAGE="$stage"
+        run: make -C compiler test-sanitized-part PART="${{ matrix.part }}"
 
       # run-check.pl appended every stage over its budget in
       # .github/time-budgets.txt, or without one, to this record; the stages
@@ -273,8 +255,8 @@ jobs:
         env:
           # A job run-check.pl stopped a stage of says so in the results.
           WHITEFOOT_STAGES_STOPS: ${{ job.status != 'success' && '1' || '' }}
-          JOB: ${{ matrix.sanitizer }} ${{ matrix.part == 'programs' && matrix.part || format('conformance {0} of 3', matrix.part) }}
-          UNIT: ${{ matrix.sanitizer }} ${{ matrix.part == 'programs' && matrix.part || format('conformance {0}/3', matrix.part) }}
+          JOB: ${{ matrix.name }}
+          UNIT: ${{ matrix.unit }}
         run: |
           python3 -B .github/junit.py stages --command sanitizers --job "$JOB" --unit="$UNIT" \
             --out-dir "$RUNNER_TEMP/stages" ${{ job.status == 'success' && '--require-records' || '' }} \

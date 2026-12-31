@@ -195,7 +195,7 @@ for fixture in lib/std/process/module.wfm tests/programs/bound_context_block_end
         git add -- "$fixture"
         git_as_test commit -q -m "change $fixture"
         mkdir .github
-        cp "$(dirname "$script")/merge-base.sh" .github/
+        cp "$(dirname "$script")/merge-base.sh" "$(dirname "$script")/change-scope.sh" .github/
         WHITEFOOT_LOT_MANIFEST= GITHUB_OUTPUT="$scope.out" bash -e "$work/proof-scope.sh"
 
         base=$(git rev-parse refs/remotes/origin/main)
@@ -2575,7 +2575,6 @@ run_cases() {
 pending=
 for cases in join_cases timing_cases stage_cases history_cases restored_cases unfinished_cases \
              split_cases room_cases cold_cases failure_cases part_cases memory_cases; do
-    if [ "$cases" = memory_cases ] && [ "${WHITEFOOT_DIRECT:-}" = 1 ]; then continue; fi
     run_cases "$cases" &
     pending="$pending $!:$cases"
 done

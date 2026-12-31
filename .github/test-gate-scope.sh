@@ -761,6 +761,15 @@ for mutation in '.version = 1' '.version = 3' '.version = true' '.sha256 = "bad"
     decides "$mutation" push refs/heads/main "$main_push" '[]'
     expect "$mutation" true 'without a verified batch check record'
 done
+# The machine may judge every workflow the declaration gives it.
+sed 's/^workflows = \["proof.yml"\]$/workflows = ["gate.yml", "proof.yml"]/' "$work/project/wf-agents.toml" > "$work/two-whole"
+cp "$work/project/wf-agents.toml" "$work/one-whole"
+cp "$work/two-whole" "$work/project/wf-agents.toml"
+jq '.[0].check_runs[0].output.text |= (fromjson | .runs[0] = (.runs[1] | .workflow = "gate.yml") | tojson)' \
+    "$work/mixed" > "$FAKE_LOT/check-runs"
+decides 'the gate on the machine' push refs/heads/main "$main_push" '[]'
+expect 'the gate on the machine' false 'verified batch check'
+cp "$work/one-whole" "$work/project/wf-agents.toml"
 cp "$work/mixed" "$FAKE_LOT/check-runs"
 decides 'wrong push base' push refs/heads/main "$(echo "$main_push" | jq --arg sha "$head_b" '.before = $sha')" '[]'
 expect 'wrong push base' true 'without a verified batch check record'
@@ -783,7 +792,7 @@ with (root / "wf-agents.toml").open("rb") as declaration:
 if workflow != "weekly.yml":
     raise SystemExit(f"expected the periodic workflow to be weekly.yml, found {workflow}")
 text = (root / ".github" / "workflows" / workflow).read_text()
-calls = ["gate.yml", "io-hosts.yml", "sanitizers.yml", "runtime-model.yml"]
+calls = ["gate.yml", "io-hosts.yml", "io-hosts-windows.yml", "sanitizers.yml", "runtime-model.yml"]
 
 def check(text):
     found = re.findall(r"^    uses: \./\.github/workflows/(\S+)$", text, re.M)

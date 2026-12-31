@@ -3,8 +3,8 @@
 
 Run from the ssh login directory. WF_DIRECT_ROOT defaults to ~/wf-direct.
 The engine locks the work and sends one line to run, whole, main or remove. It asks for
-the project's batch item alone.
-A proof handed over is built afterwards by `warm`, which this file starts itself.
+the project's batch item alone, one request at a time, and `run` and `whole` keep one tree
+and one build for it: what one leaves, the other goes on from.
 An operator can also call main REVISION DIRECTORY, with a complete, stopped build
 on the same filesystem, including design/skill and the offline caches.
 """
@@ -12,7 +12,6 @@ on the same filesystem, including design/skill and the offline caches.
 import codecs
 import ctypes
 import fcntl
-import graphlib
 import hashlib
 import json
 import os
@@ -35,19 +34,11 @@ MAIN = ROOT / "main"
 HELPERS = Path("/main/.github")
 RUN = ["perl", "/w/.github/run-check.pl"]
 START = time.monotonic()
-LIMIT = 300
-# Exit status that hands a request over to the hosted workflow. EX_TEMPFAIL of sysexits.h.
-HAND_OVER = 75
-# Module seconds, as whitefoot-times gives them, that one run may take: in all, and one after another.
-WORK_LIMIT = 1200
-CHAIN_LIMIT = 200
-UNTIMED = 10
-WHOLE_LIMIT = 2400
-WARM_LIMIT = 1800
-RUN_MEMORY = 10
-WARM_MEMORY = 28
-WHOLE_MEMORY = 64
+# One request runs at a time, so it has nearly all of the machine's memory.
+MEMORY = 80
 LEAN_MEMORY = 12
+# A test part runs on as many processors as a hosted runner has.
+SLOT = 4
 OUTPUT_LIMIT = 8 * 1024**2
 # These two only list every module, so building one builds all of them. Their lists are read instead.
 LISTS = {"Whitefoot", "Fixtures"}
@@ -210,8 +201,7 @@ def remove(repo, work, prefix):
 def promote(commit, directory):
     require(commit, REV, "commit")
     source = Path(directory).resolve(strict=True)
-    if (not source.is_dir() or source == MAIN or source in MAIN.parents
-            or MAIN in source.parents or source.is_relative_to(ROOT / "works")):
+    if not source.is_dir() or source == MAIN or source in MAIN.parents or MAIN in source.parents:
         raise ValueError("main needs a separate finished build")
     ROOT.mkdir(parents=True, exist_ok=True)
     atomic(source / ".wf-revision", commit)
@@ -247,14 +237,10 @@ def reap():
             pass
 
 
-def batch_dir(q):
-    return ROOT / "whole" / q["repository"] / q["installation"] / str(q["work"])
-
-
 def landed(q):
     commit = require(q["commit"], REV, "commit")
     call = require(q["call"], r"[0-9a-f]{32}", "call")
-    work = batch_dir(q)
+    _, work, _ = location(q)
     receipt = work / ("landed-" + call)
     if receipt.exists() and receipt.read_text() == commit:
         return
@@ -287,18 +273,18 @@ def enter_scope(fd, args):
     os.execvp(args[0], args)
 
 
-def sandbox(repo, tree, main_fd, whole=False, warm=False):
+def sandbox(repo, tree, main_fd):
     home = Path.home()
     rust = (MAIN / "rust-toolchain.toml").read_text()
     channel = re.search(r'^channel\s*=\s*"([\w.-]+)"', rust, re.M)[1]
+    llvm = (MAIN / ".github/llvm-major").read_text().strip()
     lean = (MAIN / "proof/lean-toolchain").read_text().strip().replace("/", "--").replace(":", "---")
     threads = str(len(os.sched_getaffinity(0)))
     scope = [
-        "systemd-run", "--user", "--scope", "--quiet", "-p", f"CPUWeight={2 if warm else 100}",
-        "-p", f"MemoryMax={WHOLE_MEMORY if whole else WARM_MEMORY if warm else RUN_MEMORY}G", "-p", "MemorySwapMax=0",
+        "systemd-run", "--user", "--scope", "--quiet", "-p", f"MemoryMax={MEMORY}G", "-p", "MemorySwapMax=0",
         # Keep the reporter alive after the kernel kills a compiler process.
         "-p", "OOMPolicy=continue",
-        "-p", "TasksMax=" + os.environ.get("WF_DIRECT_TASKS", "1024"),
+        "-p", "TasksMax=" + os.environ.get("WF_DIRECT_TASKS", "8192"),
     ]
     scope += [sys.executable, "-I", Path(__file__).resolve(), "_scope", str(main_fd)]
     return scope + [
@@ -317,9 +303,11 @@ def sandbox(repo, tree, main_fd, whole=False, warm=False):
         "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp",
         "--bind", tree, "/w", "--bind", tree.parent / "git", "/w/.git",
         "--chdir", "/w", "--remount-ro", "/",
-        "--setenv", "PATH", "/rust/bin:/usr/bin:/lean/bin",
+        "--setenv", "PATH", f"/rust/bin:/usr/bin:/lean/bin:/usr/lib/llvm-{llvm}/bin",
         "--setenv", "HOME", "/tmp/user", "--setenv", "LANG", "C.UTF-8",
         "--setenv", "CARGO_HOME", "/tmp/cargo", "--setenv", "CARGO_INCREMENTAL", "1",
+        # As in the hosted parts of the gate, and in every build here, so that all share one.
+        "--setenv", "CARGO_PROFILE_GATE_LTO", "off",
         "--setenv", "CARGO_BUILD_JOBS", threads, "--setenv", "LEAN_NUM_THREADS", threads,
         "--setenv", "RUST_TEST_THREADS", threads,
         "--", "python3", "-I", "/direct", "_inside",
@@ -355,19 +343,15 @@ def run(q, repo, work, whole=False):
     saved = work / q["call"]
     if saved.exists():
         return tuple(json.loads(saved.read_text()))
+    # From here the tree may differ from the one that passed.
+    ready = work / "ready-v2"
+    ready.unlink(missing_ok=True)
     passed = work / "proof"
     q = dict(q, whole=whole, since=q["base"], pending=[])
     try:
-        if whole:
-            if q["checks"] != ["proof.yml"] or q["tests"]:
-                raise ValueError("whole expects proof.yml only")
-            (work / "ready-v2").unlink(missing_ok=True)
         if passed.exists() and (record := passed.read_text()).startswith("{"):
             q.update(json.loads(record))
-        limit = WHOLE_LIMIT if whole else LIMIT
-        if whole:
-            limit = min(limit, q["seconds"])
-        limit = min(limit, int(os.environ.get("WF_DIRECT_LIMIT", limit)))
+        limit = q["seconds"]
         # Stopping many compilers on a busy machine takes seconds, and the reply must still arrive in time.
         q["deadline"] = START + limit - max(5 + min(1.5, limit / 100), min(15, limit / 20))
         root = build(q, repo, work)
@@ -376,121 +360,43 @@ def run(q, repo, work, whole=False):
             raise ValueError("invalid sandbox result")
         reply = document(len(pending), q)
         reply.extend(root.findall("testsuite"))
-        if root.get("hand-over"):
-            print("handed over: " + root.get("hand-over"), file=sys.stderr)
-            if root.get("advance"):
-                atomic(passed, json.dumps(dict(since=q["commit"], pending=pending)))
-            atomic(saved, json.dumps((HAND_OVER, bounded(reply))))
-            if "proof" in q["checks"]:
-                ask_warm(q, work)
-            return HAND_OVER, bounded(reply)
     except Exception as exc:
-        reply = document(len(q["pending"]), q)
+        pending = q["pending"]
+        reply = document(len(pending), q)
         error(reply, "direct", str(exc))
-    fault = reply.find("./testsuite[@name='direct']/error") is not None
-    if whole and fault:
-        # The batch reader treats every suite error as an unbuilt unit,
+    fault = reply.find("./testsuite[@name='direct']")
+    if whole and fault is not None:
+        # The batch reader takes every suite error for a unit that did not build,
         # even on exit 124. A skipped workflow leaves the verdict open.
-        problem = reply.find("./testsuite[@name='direct']")
-        reason = problem.findtext("error")
-        reply.remove(problem)
-        case = reply.find("./testsuite[@name='checks']/testcase[@name='proof.yml']")
-        if case is None:
-            suite = ET.SubElement(reply, "testsuite", name="checks")
-            case = ET.SubElement(suite, "testcase", name="proof.yml")
-        if (failure := case.find("failure")) is not None:
-            failure.text = (failure.text or "") + "\n" + reason
-        elif case.find("skipped") is None:
-            ET.SubElement(case, "skipped", message=reason)
-    result = 124 if fault else int(failed(reply)), bounded(reply)
-    if whole and not result[0]:
-        case = reply.find("./testsuite[@name='checks']/testcase[@name='proof.yml']")
-        if pending or case is None or case.find("skipped") is not None:
+        reply.remove(fault)
+        reason = fault.findtext("error")
+        cases = {case.get("name"): case for case in reply.findall("./testsuite[@name='checks']/testcase")}
+        suite = ET.SubElement(reply, "testsuite", name="checks")
+        for name in q["checks"]:
+            case = cases[name] if name in cases else ET.SubElement(suite, "testcase", name=name)
+            if (failure := case.find("failure")) is not None:
+                failure.text = (failure.text or "") + "\n" + reason
+            elif case.find("skipped") is None:
+                ET.SubElement(case, "skipped", message=reason)
+    result = 124 if fault is not None else int(failed(reply)), bounded(reply)
+    proof_passed = False
+    for case in reply.findall("./testsuite[@name='checks']/testcase"):
+        decided = not failed(case) and case.find("skipped") is None
+        proof_passed |= decided and case.get("name") in ("proof", "proof.yml")
+        if whole and not result[0] and not decided:
             raise ValueError("incomplete whole result")
-        atomic(work / "ready-v2", json.dumps([q["commit"], q["call"], (work / "tree").stat().st_ino]))
+    if whole and not result[0]:
+        if pending or not q["checks"]:
+            raise ValueError("incomplete whole result")
+        atomic(ready, json.dumps([q["commit"], q["call"], (work / "tree").stat().st_ino]))
     atomic(saved, json.dumps(result))
-    case = reply.find("./testsuite[@name='checks']/testcase[@name='proof']")
-    if case is not None and not failed(case) and case.find("skipped") is None:
+    if proof_passed:
         try:
             atomic(passed, json.dumps(dict(since=q["commit"], pending=pending)))
         except OSError as exc:
             # The call is durable. Rechecking from an older pass is safe.
             print(exc, file=sys.stderr)
     return result
-
-
-def ask_warm(q, work):
-    # Without this, a work handed over once would be too wide for ever: only a build here brings its own
-    # modules up to date. One service builds for one work at a time, the latest commit asked for.
-    try:
-        wanted = ROOT / "warm"
-        wanted.mkdir(exist_ok=True)
-        atomic(wanted / f"{work.parent.name}.{work.name}", json.dumps(dict(q, checks=["proof"], tests=[], warm=True)))
-        unit = "wf-direct-warm-" + hashlib.sha1(str(ROOT).encode()).hexdigest()[:8]
-        # While the service runs its name is taken, and it finds the new file by itself.
-        subprocess.run(["systemd-run", "--user", "--quiet", "--collect", "--unit", unit, "--working-directory", Path.cwd(),
-                        "--setenv", f"WF_DIRECT_ROOT={ROOT}", sys.executable, "-I", Path(__file__).resolve(), "warm"],
-                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
-    except (OSError, subprocess.SubprocessError) as exc:
-        print(f"no build prepared: {exc}", file=sys.stderr)
-
-
-def warm():
-    while wanted := sorted((path for path in (ROOT / "warm").glob("*") if path.suffix != ".tmp"),
-                           key=lambda path: path.stat().st_mtime):
-        # A build cut off with the service leaves its file, and the next service begins it again.
-        asked = wanted[0].read_text()
-        try:
-            q = json.loads(asked)
-            print(f"work {q['work']} at {q['commit'][:10]}: {warm_one(q)}", flush=True)
-        except Exception as exc:
-            print(f"{wanted[0].name}: {exc}", flush=True)
-        if wanted[0].read_text() == asked:
-            wanted[0].unlink()
-
-
-def warm_one(q):
-    """Builds a work's proof in a copy of its tree, then puts the copy in the tree's place."""
-    repo, work, _ = location(q)
-    copy = ROOT / "warming"
-    if copy.exists():
-        shutil.rmtree(copy)
-    copy.mkdir()
-    with (repo / "wf-lock").open("a") as lock:
-        # The lock the engine's supervisor holds while a request of this work runs.
-        fcntl.lockf(lock, fcntl.LOCK_EX, 1, q["work"])
-        if not (work / "tree").exists():
-            return "the work is gone"
-        seed = (work / "seed").read_text()
-        for name in ("tree", "git"):
-            subprocess.run(["cp", "-a", "--reflink=always", work / name, copy / name], check=True)
-        with (ROOT / "main.lock").open("a") as main_lock:
-            fcntl.flock(main_lock, fcntl.LOCK_SH)
-            # As in a run: a branch that has not taken in the newest main keeps its own older tree beside it.
-            q["seed"] = (MAIN / ".wf-revision").read_text().strip()
-            q["behind"] = contains(repo, q["seed"], q["commit"]) is False
-            fd = os.open(MAIN, os.O_DIRECTORY)
-            fcntl.flock(fd, fcntl.LOCK_SH)
-    q["deadline"] = time.monotonic() + WARM_LIMIT
-    try:
-        root = sandboxed(q, sandbox(repo, copy / "tree", fd, warm=True), fd)
-    finally:
-        os.close(fd)
-        reap()
-    if problem := root.findtext("./testsuite[@name='direct']/error"):
-        said = shorten(problem, 300)
-    else:
-        said = "built, with errors" if failed(root) else "built"
-    # What was finished is kept even where the build failed or ran out of time: the record says which.
-    with (repo / "wf-lock").open("a") as lock:
-        fcntl.lockf(lock, fcntl.LOCK_EX, 1, q["work"])
-        if not (work / "tree").exists() or (work / "seed").read_text() != seed:
-            return said + "; the work has begun anew, not used"
-        for name in ("tree", "git"):
-            (work / name).rename(copy / ("old-" + name))
-            (copy / name).rename(work / name)
-    shutil.rmtree(copy)
-    return said
 
 
 def capture(proc, deadline):
@@ -544,14 +450,11 @@ def build(q, repo, work):
         fcntl.flock(lock, fcntl.LOCK_SH)
         pins = json.dumps([(MAIN / path).read_text() for path in PINS])
         q["seed"] = (MAIN / ".wf-revision").read_text().strip()
-        has_main = contains(repo, q["seed"], q["commit"])
-        q["behind"] = has_main is False
-        stamp, seed = work / "pins", work / "seed"
+        stamp = work / "pins"
         if new.exists():
             shutil.rmtree(new)
-        # Once a work has taken in the main built here, that build is nearer to it than its own older one.
-        if (not tree.exists() or not stamp.exists() or stamp.read_text() != pins
-                or has_main and (not seed.exists() or seed.read_text() != q["seed"])):
+        # A batch that landed gave its tree to main, so the next one begins from it here.
+        if not tree.exists() or not stamp.exists() or stamp.read_text() != pins:
             if shutil.disk_usage(work).free < 50 * 10**9:
                 raise RuntimeError("builder has less than 50 GB free")
             for old in (tree, work / "git"):
@@ -561,14 +464,13 @@ def build(q, repo, work):
                            timeout=max(.01, q["deadline"] - time.monotonic()))
             (work / "git").mkdir()
             atomic(stamp, pins)
-            atomic(seed, q["seed"])
             new.rename(tree)
         # What main changed since the last pass is main's, not this work's.
         if not contains(repo, q["base"], q["since"]):
             q.update(since=q["base"], pending=[])
         fd = os.open(MAIN, os.O_DIRECTORY)
         fcntl.flock(fd, fcntl.LOCK_SH)
-        args = sandbox(repo, tree, fd, q["whole"])
+        args = sandbox(repo, tree, fd)
     try:
         return sandboxed(q, args, fd)
     finally:
@@ -621,6 +523,39 @@ def checkout(q):
         git("reset", "--hard", q["commit"])
     if git("rev-parse", "HEAD") != q["commit"] or git(*status):
         raise ValueError("tracked files differ from the requested commit")
+    chain = first_parents(q["base"])
+    mends = [parents for _, *parents in chain[::-1]]
+    count = next((n for n, parents in enumerate(mends) if len(parents) > 1), 0)
+    if count > 1 and not q["whole"]:
+        # The commits of a mend land as one, and the checks read the landings.
+        who = ("-c", "user.name=direct-check", "-c", "user.email=direct-check@localhost")
+        git("checkout", "-q", "--detach",
+            git(*who, "commit-tree", "HEAD^{tree}", "-p", mends[count - 1][0], "-m", "Mend the batch"))
+
+
+def first_parents(base):
+    """Each commit from `base` to HEAD along the first parents, oldest first, with its parents."""
+    return [line.split() for line in
+            git("rev-list", "--first-parent", "--reverse", "--parents", base + "..HEAD").splitlines()]
+
+
+def landings(base):
+    """The batch in the form lot_manifest.py reads, taken from its history: every work lands as a merge and
+    one commit may mend them. The checks read only where each landing begins, so the numbers count them.
+    Nothing where the history is not a batch's."""
+    works, previous = [], base
+    for number, (commit, *parents) in enumerate(first_parents(base), 1):
+        head = parents[1] if len(parents) == 2 else previous if works and len(parents) == 1 else None
+        if head is None or parents[0] != previous or (works and works[-1]["head"] == works[-1]["parent"]):
+            return ""
+        works.append({"work": number, "item": number, "head": head, "commit": commit, "parent": previous})
+        previous = commit
+    if not works:
+        return ""
+    works = [{key: value for key, value in work.items() if key != "parent"} for work in works]
+    compact = lambda value: json.dumps(value, separators=(",", ":"))
+    manifest = {"version": 1, "base": base, "works": works, "tail": previous}
+    return compact({"manifest": manifest, "sha256": hashlib.sha256(compact(manifest).encode()).hexdigest()})
 
 
 def closure(graph, start):
@@ -706,10 +641,6 @@ run_cmd do
     command(["lake", "env", "lean", "--stdin"], cwd="proof", input=source)
 
 
-class TooWide(Exception):
-    pass
-
-
 def outdated_modules(graph, record):
     # The record gives the source each kept module was built from. A module is
     # out of date when that differs, or when one it imports is out of date.
@@ -724,17 +655,6 @@ def outdated_modules(graph, record):
             users.setdefault(dep, set()).add(name)
     changed = {name for name in graph if kept.get(name.replace(".", "/") + ".lean") != now[name]}
     return closure(users, changed), now
-
-
-def cost(graph, needed, times):
-    known = {}
-    if times.exists():
-        known = {path: int(ms) / 1000 for ms, path in (line.split(" ", 1) for line in times.read_text().splitlines())}
-    seconds = {name: known.get(name.replace(".", "/") + ".lean", UNTIMED) for name in needed}
-    chain = {}
-    for name in graphlib.TopologicalSorter({name: graph[name] & needed for name in needed}).static_order():
-        chain[name] = seconds[name] + max((chain[dep] for dep in graph[name] & needed), default=0)
-    return sum(seconds.values()), max(chain.values(), default=0)
 
 
 def record_built(state, log):
@@ -768,13 +688,12 @@ def proof(q, state):
     paths = [p[6:] for p in git("ls-files", "-z", "proof").split("\0")
              if p.endswith(".lean") and p != "proof/lakefile.lean"]
     config = {"fixture-inputs", "lean-toolchain", "lakefile.lean", "lakefile.toml", "lake-manifest.json"}
-    if q.get("whole") or files & config:
+    if files & config:
         for path in paths:
             module(path)
-        log = full_proof()
+        log = full_proof(q)
         state["pending"] = []
-        limit = WHOLE_MEMORY if q.get("whole") else WARM_MEMORY if q.get("warm") else RUN_MEMORY
-        return f"Scope memory limit {limit} GiB for all stages together.\n" + log
+        return log
     # A stopped checkout can leave products for modules absent on both sides.
     command(["perl", HELPERS / "proof-cache.pl"], cwd="proof")
     if not diff:
@@ -792,17 +711,7 @@ def proof(q, state):
         return "No changed Lean module to build."
     record = Path("proof/.lake/whitefoot-sources")
     outdated, now = outdated_modules(graph, record)
-    needed = outdated & closure(graph, changed)
-    work, chain = cost(graph, needed, Path("/main/proof/whitefoot-times"))
-    # An idle machine may take more. What it builds before its time is up is kept for the work's next request.
-    idle = os.getloadavg()[0] < (os.cpu_count() or 1) / 4
-    wide = work > WORK_LIMIT * (4 if idle else 1) or chain > CHAIN_LIMIT * (1.4 if idle else 1)
-    if wide and not q.get("warm"):
-        state["unbuilt"] = changed
-        raise TooWide(f"{len(needed)} modules would be built, some {work:.0f} module seconds, "
-                      f"{chain:.0f} of them one after another")
     state["outdated"] = outdated, now, record
-    state["unbuilt"] = changed
     output = ""
     try:
         output = stage([*RUN, "proof-build-unestimated", "lake", "build", "--wfail", *targets],
@@ -814,57 +723,189 @@ def proof(q, state):
         record_built(state, output)
     axioms(changed)
     state["pending"] = remaining
-    del state["unbuilt"]
     return output
 
 
-def outdated(q, checks, main=Path("/main")):
-    # A branch from before such a change would compile every proof again, or lacks the script.
-    if not q["behind"]:
-        return None
-    built = ("proof/lakefile.lean", "proof/lake-manifest.json")
-    changed = lambda since: set(git("diff", "--no-renames", "--name-only", "-z", since, "HEAD", "--", *built).split("\0"))
-    old = sorted(changed(q["seed"]) - changed(q["base"])) if "proof" in checks else []
-    script = ".github/direct-static.sh"
-    if "static" in checks and (main / script).exists() and not Path(script).exists():
-        old.append(script)
-    if old:
-        return ("Nothing was checked: main changed " + ", ".join(old) + " after this branch left it. "
-                "Merge origin/main, commit, and ask again.")
-
-
-def full_proof():
+def full_proof(q):
     print("proof/.lake full build", file=sys.stderr, flush=True)
     record = "/tmp/proof.budget"
     env = dict(os.environ, WHITEFOOT_CHECK_LOCK_DIR="/tmp/proof.lock",
                WHITEFOOT_TIME_BUDGET_RECORD=record, WHITEFOOT_PROOF_CACHE="restored")
     log = stage(["bash", ".github/proof-check.sh", "/tmp/proof-logs"], env=env)
     command([*RUN, "--budget-verdict", record])
+    if q["whole"] and git("status", "--porcelain", "-uno", "--ignore-submodules=all"):
+        raise RuntimeError("proof changed tracked files")
     return "\n".join(line for line in log.splitlines() if line.startswith(("== END ", "proof-check:"))
                      and not line.startswith("proof-check: no memory limit:"))
 
 
-def group(name, q):
-    print("make check-group GROUP=" + name, file=sys.stderr, flush=True)
-    record = f"/tmp/{name}.budget"
-    env = dict(os.environ, WHITEFOOT_CHECK_LOCK_DIR=f"/tmp/{name}.lock",
-               WHITEFOOT_TIME_BUDGET_RECORD=record, REVIEW_BASE=q["base"],
-               DESIGN_REVIEW_BASE=q["base"], WHITEFOOT_PARALLEL_STATIC="1", WHITEFOOT_PARALLEL_INVARIANTS="1",
-               GITHUB_ACTIONS="true")
-    note = ""
-    args = ["make", "check-group", "GROUP=" + name]
-    if name == "static":
-        omit = ["test-measure-lock.py", *command(["sh", ".github/direct-static.sh", q["base"]]).split()]
-        env.update(WHITEFOOT_DIRECT="1", DIRECT_OMIT=" ".join(omit))
-        note = "Left for the full check: test-proof-check.sh memory groups, " + ", ".join(omit) + "\n"
+def needed(column, q):
+    """Whether the change needs a check, by the table the hosted workflows read, and why."""
+    changes = git("-c", "core.quotePath=false", "diff", "--name-only", "--no-renames", q["base"], "HEAD")
+    said = subprocess.run(["sh", ".github/change-scope.sh", "--decide", column, q["base"]], input=changes + "\n",
+                          check=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True).stdout
+    fields = dict(line.split("=", 1) for line in said.splitlines())
+    return {"true": True, "false": False}[fields["needed"]], fields["why"]
+
+
+class Job:
+    """One hosted job of a check: a command, the test program it needs and whether it reports tests."""
+
+    def __init__(self, check, name, args, build=None, tests=False, wide=False, **env):
+        self.check, self.name, self.args, self.build, self.tests = check, name, args, build, tests
+        self.wide, self.env = wide, env
+        # The directories of one job, so that jobs side by side share nothing they write.
+        self.key = re.sub(r"[^A-Za-z0-9]+", "-", f"{check} {name}")
+        self.seconds = self.problem = None
+        self.log, self.suites = "", []
+
+
+def group_job(check, group, shard, name, q):
+    env = {}
+    if group == "static":
+        env = dict(REVIEW_BASE=q["base"], DESIGN_REVIEW_BASE=q["base"], WHITEFOOT_PARALLEL_STATIC="1",
+                   WHITEFOOT_PARALLEL_INVARIANTS="1")
+    tests = group in ("unit", "corpus")
+    return Job(check, name, ["make", "check-group", "GROUP=" + group, "SHARD=" + shard],
+               build=group if tests else None, tests=tests, wide=group == "static", **env)
+
+
+def jobs_of(check, q):
+    """What a check runs and why, chosen by the scripts its hosted workflow chooses by. The proofs are apart."""
+    if check in ("static", "runtime"):
+        return [group_job(check, check, "all", check, q)], ""
+    if check == "gate.yml":
+        said = command(["sh", ".github/gate-matrix.sh", '["ubuntu-24.04"]', "--run", git("rev-parse", "HEAD"), q["base"]],
+                       env=dict(os.environ, GATE_CALL=q["call"]))
+        fields = dict(line.split("=", 1) for line in said.splitlines() if re.match(r"[a-z]+=", line))
+        return [Job(check, "no temporary workflow", ["make", "no-temporary-workflow"]),
+                *(group_job(check, part["group"], part["shard"], part["name"], q)
+                  for part in json.loads(fields["matrix"]))], fields["reason"]
+    if check == "design-readiness.yml":
+        return [Job(check, "design readiness", ["make", "design-ready"], DESIGN_REVIEW_BASE=q["base"])], ""
+    make = ["make", "-C", "compiler"]
+    column = {"sanitizers.yml": "sanitizers", "io-hosts.yml": "io-hosts", "map-sanitizers.yml": "map-sanitizers"}
+    if check not in column:
+        raise BuilderFault(f"this command has no check {check}")
+    run_it, why = needed(column[check], q)
+    if not run_it:
+        return [], why
+    if check == "sanitizers.yml":
+        return [Job(check, part["name"], [*make, "test-sanitized-part", "PART=" + part["part"]], build="corpus")
+                for part in json.loads(command([*make, "-s", "--no-print-directory", "sanitized-parts"]))], why
+    if check == "io-hosts.yml":
+        return [Job(check, "native stages", [*make, "linux-io-native", "CC=/usr/bin/clang"]),
+                Job(check, "witnesses", [*make, "linux-io-witnesses"], build="corpus")], why
+    return [Job(check, "map sanitizers", [*make, "map-sanitizers", "CC=clang"])], why
+
+
+def quiet(log):
+    """A log without the lines of tests that passed and of stages still running."""
+    return re.sub(r"(?m)^(?:test .* \.\.\. (?:ok|ignored)\b.*|== RUNNING .*|== BUDGET .*)\n", "", log)
+
+
+def do_job(job, cpus, reader):
+    began = time.monotonic()
+    LIVE.name = f"{job.check}: {job.name}"
+    scratch = Path("/tmp", job.key)
+    scratch.mkdir()
+    record = str(scratch / "budget")
+    env = dict(os.environ, GITHUB_ACTIONS="true", RUST_TEST_THREADS=str(len(cpus)),
+               WHITEFOOT_SCRATCH_ROOT=str(scratch / "whitefoot"), WHITEFOOT_CHECK_LOCK_DIR=str(scratch / "lock"),
+               WHITEFOOT_TIME_BUDGET_RECORD=record, COMPLETION_TMP=f"/w/compiler/.scratch/{job.key}", **job.env)
     try:
-        log = stage(args, env=env)
+        job.log = stage(job.args, env=env)
+        if Path(record).exists() or Path(record + ".stages").exists():
+            command([*RUN, "--budget-verdict", record])
     except BuilderFault:
         raise
     except RuntimeError as exc:
-        raise RuntimeError(note + str(exc)) from None
-    command([*RUN, "--budget-verdict", record])
-    return note + "\n".join(line for line in log.splitlines() if line.startswith("== END "))
+        job.log = job.problem = str(exc)
+    if job.tests:
+        log = scratch / "log"
+        log.write_text(job.log)
+        outcome = "failure" if job.problem else "success"
+        job.suites = [ET.fromstring(suite) for suite in
+                      reader["job_results"](job.name, [log], False, [(outcome, "run")], "run")]
+    job.seconds = time.monotonic() - began
+
+
+def test_programs(jobs):
+    """Builds each test program the jobs run, once and with every processor. Returns what did not build."""
+    problems = {}
+    for program in ("corpus", "unit"):
+        if any(job.build == program for job in jobs):
+            LIVE.name = f"build of the {program} tests"
+            try:
+                stage(["make", "-C", "compiler", "test-build-" + program],
+                      env=dict(os.environ, WHITEFOOT_CHECK_LOCK_DIR="/tmp/build.lock"))
+            except BuilderFault:
+                raise
+            except RuntimeError as exc:
+                problems[program] = str(exc)
+    return problems
+
+
+def run_jobs(jobs, faults, reader):
+    """Runs the jobs, each on the processors of one hosted runner, so that a test meets here the load it meets
+    there. The jobs that need no test program begin while the programs build."""
+    every = sorted(os.sched_getaffinity(0))
+    slots = [every[at:at + SLOT] for at in range(0, len(every), SLOT)]
+    waiting = [job for job in jobs if not job.build and not job.wide]
+    held = [job for job in jobs if job.build]
+    ready = threading.Condition()
+    building = bool(held)
+    logs = LIVE.logs
+
+    def guarded(name, act):
+        LIVE.logs = logs
+        try:
+            act()
+        except Exception as exc:
+            faults.append(f"Builder failed during {name}: {shorten(str(exc), 1024)}")
+
+    def worker(cpus):
+        # The processors are the thread's, and the commands it starts inherit them.
+        os.sched_setaffinity(0, cpus)
+        while True:
+            with ready:
+                while not waiting and building:
+                    ready.wait()
+                if not waiting:
+                    return
+                job = waiting.pop(0)
+            guarded(job.name, lambda: do_job(job, cpus, reader))
+
+    def builder():
+        nonlocal building
+        problems = {}
+
+        def make_them():
+            problems.update(test_programs(held))
+        guarded("a build", make_them)
+        told = set()
+        with ready:
+            for job in held:
+                if job.build in problems:
+                    # The first says why. Nothing that runs the program can be judged without it.
+                    job.problem = job.log = (problems[job.build] if job.build not in told
+                                             else f"the {job.build} test program did not build")
+                    job.seconds = 0
+                    told.add(job.build)
+                elif not faults:
+                    waiting.append(job)
+            building = False
+            ready.notify_all()
+
+    threads = [threading.Thread(target=worker, args=(cpus,)) for cpus in slots]
+    threads += [threading.Thread(target=guarded, args=(job.name, lambda job=job: do_job(job, every, reader)))
+                for job in jobs if job.wide]
+    if held:
+        threads.append(threading.Thread(target=builder))
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
 
 
 def test_sources(selection):
@@ -1032,43 +1073,54 @@ def inside(q):
     results = {}
     logs = {}
     faults = []
-    proof_name = "proof.yml" if q["whole"] else "proof"
+    jobs = []
     requested = list(dict.fromkeys(q["checks"]))
+    proofs = [name for name in requested if name in ("proof", "proof.yml")]
 
-    def finish(timeout=None, timed_out=False):
+    def verdict(name):
+        """Whether a check passed, None while that is open, and what is said of it."""
+        mine = [job for job in jobs if job.check == name]
+        if name in results or not mine:
+            return results.get(name, (0, None, ""))
+        done = [job for job in mine if job.seconds is not None]
+        lines = [f"{job.name}: {'failed' if job.problem else 'passed'}, {job.seconds:.0f} s" for job in done]
+        lines += [f"{job.name}: not finished" for job in mine if job.seconds is None]
+        said = "\n".join([state.get(name, ""), *lines]).strip()
+        for job in done:
+            if job.problem:
+                said += f"\n\n== {job.name} ==\n{quiet(job.problem)}"
+            else:
+                # What a passing job could not check here is said, not passed over.
+                said += "".join("\n" + line for line in re.findall(r"(?m)^.* is skipped: .*$", job.log))
+        ok = False if any(job.problem for job in done) else True if len(done) == len(mine) else None
+        return sum(job.seconds for job in done), ok, said
+
+    def finish(reason=None):
         signal.setitimer(signal.ITIMER_REAL, 0)
         root = document(len(state["pending"]), q)
         ET.SubElement(root, "pending").text = json.dumps(state["pending"])
+        proof_log = "".join(logs.get(name, "") for name in proofs)
         try:
-            record_built(state, logs.get(proof_name, ""))
+            record_built(state, proof_log)
         except (OSError, ValueError) as exc:
             print(exc, file=sys.stderr)
-        # Hosted machines finish what this one cannot. A fault already found is the better answer.
-        broken = any(not ok for _, ok, _ in results.values()) or re.search(
-            r"(?m)^error: .*?\.lean:\d+:\d+:", logs.get(proof_name, ""))
-        if timed_out and not q["whole"] and not broken:
-            root.set("hand-over", timeout)
-            if "unbuilt" in state:
-                # The hosted run judges these. The work's next request begins from this commit, and still counts
-                # them as not built here.
-                root.set("advance", "1")
-                root.find("pending").text = json.dumps(sorted({*state["pending"], *state["unbuilt"]}))
-        if timeout:
-            error(root, "direct", timeout)
-            log = logs.get(proof_name, "")
-            if proof_name not in results and re.search(r"(?m)^error: .*?\.lean:\d+:\d+:", log):
-                results[proof_name] = time.monotonic() - START, False, log
+        if reason:
+            error(root, "direct", reason)
+            for name in proofs:
+                if name not in results and re.search(r"(?m)^error: .*?\.lean:\d+:\d+:", proof_log):
+                    results[name] = time.monotonic() - START, False, proof_log
         if requested:
             suite = ET.SubElement(root, "testsuite", name="checks")
             for name in requested:
-                duration, ok, log = results.get(name, (time.monotonic() - START, False, timeout))
-                case = ET.SubElement(suite, "testcase", name=name, time=f"{duration:.3f}")
-                if name not in results:
-                    ET.SubElement(case, "skipped", message=timeout)
-                    if name in logs:
-                        ET.SubElement(case, "system-out").text = logs[name]
-                else:
-                    ET.SubElement(case, "system-out" if ok else "failure").text = log
+                seconds, ok, said = verdict(name)
+                case = ET.SubElement(suite, "testcase", name=name, time=f"{seconds:.3f}")
+                if ok is None:
+                    ET.SubElement(case, "skipped", message=reason or "no verdict")
+                    said = said or logs.get(name)
+                if said or ok is not None:
+                    ET.SubElement(case, "failure" if ok is False else "system-out").text = said
+        for job in list(jobs):
+            root.extend(job.suites)
         if q["tests"]:
             completed = results.get(None, state.get("completed", []))
             root.extend(completed)
@@ -1078,14 +1130,14 @@ def inside(q):
                 for test in dict.fromkeys(q["tests"]):
                     if test in done:
                         continue
-                    ET.SubElement(ET.SubElement(suite, "testcase", name=test), "skipped", message=timeout)
+                    ET.SubElement(ET.SubElement(suite, "testcase", name=test), "skipped", message=reason)
         print(bounded(root), flush=True)
         # Exiting tears down the PID namespace, including any process that
         # started a new session. Never wait for an overdue worker at shutdown.
         os._exit(int(failed(root)))
 
     def alarm(*_):
-        finish("Direct check timed out while building " + compiling(state), True)
+        finish("Direct check timed out while building " + compiling(state))
 
     signal.signal(signal.SIGALRM, alarm)
     signal.setitimer(signal.ITIMER_REAL, max(.01, q["deadline"] - time.monotonic() - 1))
@@ -1093,6 +1145,8 @@ def inside(q):
     Path("/tmp/cargo").mkdir()
     Path("/tmp/cargo/registry").symlink_to("/registry")
     os.environ["GIT_OPTIONAL_LOCKS"] = "0"
+    if manifest := landings(q["base"]):
+        os.environ["WHITEFOOT_LOT_MANIFEST"] = manifest
     if path := changed_submodule(q["seed"]):
         finish("No verdict: submodule differs from main: " + path)
     # This work may have been copied before main changed its pin.
@@ -1101,69 +1155,82 @@ def inside(q):
     if not Path("design/skill/test_lint.py").is_file():
         finish("main was built without design/skill")
 
-    needed = (q["tests"] or set(requested) - {"proof"}, proof_name in requested)
-    for pin, used in zip(PINS, needed):
+    for pin, used in zip(PINS, (q["tests"] or set(requested) - set(proofs), proofs)):
         if used and Path(pin).read_bytes() != (Path("/main") / pin).read_bytes():
             finish(f"{pin} differs from the installed toolchain")
 
-    if problem := outdated(q, requested):
-        finish(problem)
-
-    def check(name):
+    def check_proof(name):
         began = time.monotonic()
-        LIVE.logs, LIVE.name = logs, name
         try:
-            if name == proof_name:
+            run_it, log = (True, "") if name == "proof" else needed("proof", q)
+            if not run_it:
+                state["pending"] = []
+            elif name == "proof":
                 log = proof(q, state)
-                if q["whole"]:
-                    stage(["bash", ".github/test-proof-cache.sh"])
-                    log += "\nCache cleanup self-test passed."
-                if q["whole"] and git("status", "--porcelain", "-uno", "--ignore-submodules=all"):
-                    raise RuntimeError("proof changed tracked files")
-            elif name in ("static", "runtime"):
-                log = group(name, q)
-            elif name is None:
-                suites = tests(q, state=state)
-                if not resource_fault():
-                    results[None] = suites
-                return
             else:
-                raise ValueError(f"unknown check {name}")
+                # The proofs wait for the processors that a test's program asks for.
+                os.setpriority(os.PRIO_PROCESS, threading.get_native_id(), 10)
+                log += "\n" + full_proof(q)
+                state["pending"] = []
+                stage(["bash", ".github/test-proof-cache.sh"])
+                log += "\nCache cleanup self-test passed."
             results[name] = time.monotonic() - began, True, log
-        except TooWide as exc:
-            state["wide"] = str(exc)
+        except (BuilderFault, OSError, subprocess.SubprocessError):
+            raise
         except Exception as exc:
-            if resource_fault():
-                return
-            if isinstance(exc, (BuilderFault, OSError, subprocess.SubprocessError)):
-                faults.append(f"Builder failed during {name or 'tests'}: {shorten(str(exc), 1024)}")
-                return
-            if name is None:
-                root = document()
-                error(root, "tests", str(exc))
-                results[None] = root.findall("testsuite")
-            else:
+            if not resource_fault():
                 results[name] = time.monotonic() - began, False, str(exc)
 
-    jobs = [threading.Thread(target=check, args=(n,)) for n in requested + ([None] if q["tests"] else [])]
-    for job in jobs:
+    def check_rest(names):
+        for name in names:
+            chosen, state[name] = jobs_of(name, q)
+            jobs.extend(chosen)
+            if not chosen:
+                results[name] = 0, True, state[name]
+        run_jobs(jobs, faults, runpy.run_path(str(HELPERS / "junit.py")))
+
+    def check_tests():
         try:
-            job.start()
+            suites = tests(q, state=state)
+        except (BuilderFault, OSError, subprocess.SubprocessError):
+            raise
+        except Exception as exc:
+            root = document()
+            error(root, "tests", str(exc))
+            suites = root.findall("testsuite")
+        if not resource_fault():
+            results[None] = suites
+
+    def start(name, act, *args):
+        def body():
+            LIVE.logs, LIVE.name = logs, name
+            try:
+                act(*args)
+            except Exception as exc:
+                faults.append(f"Builder failed during {name}: {shorten(str(exc), 1024)}")
+        thread = threading.Thread(target=body)
+        try:
+            thread.start()
         except RuntimeError as exc:
             finish(f"Builder could not start a check: {exc}")
-    limit = WHOLE_MEMORY if q["whole"] else WARM_MEMORY if q.get("warm") else RUN_MEMORY
-    for job in jobs:
-        while job.is_alive() and not resource_fault() and "wide" not in state:
-            problem = lean_over_limit(min(LEAN_MEMORY, limit), state)
+        return thread
+
+    threads = [start(name, check_proof, name) for name in proofs]
+    if rest := [name for name in requested if name not in proofs]:
+        threads.append(start(", ".join(rest), check_rest, rest))
+    if q["tests"]:
+        threads.append(start("tests", check_tests))
+    for thread in threads:
+        while thread.is_alive() and not resource_fault():
+            problem = lean_over_limit(LEAN_MEMORY, state)
             if problem:
-                results[proof_name] = time.monotonic() - START, False, problem
-                finish(problem if len(jobs) > 1 else None)
-            job.join(.1)
-    if "wide" in state:
-        finish("Too much for a direct check: " + state["wide"], True)
+                for name in proofs:
+                    results[name] = time.monotonic() - START, False, problem
+                finish(problem if len(threads) > 1 else None)
+            thread.join(.1)
     if fault := resource_fault():
         where = state.get("last_lean") or compiling(state)
-        finish(f"{fault} in the {limit} GiB build. Last seen building {where}")
+        finish(f"{fault} in the {MEMORY} GiB build. Last seen building {where}")
     finish("\n".join(faults) or None)
 
 
@@ -1172,9 +1239,6 @@ def main(request):
         return enter_scope(sys.argv[2], sys.argv[3:])
     if sys.argv[1:2] == ["main"] and len(sys.argv) > 2:
         promote(*sys.argv[2:])
-        return 0
-    if sys.argv[1:] == ["warm"]:
-        warm()
         return 0
     q = json.loads(sys.stdin.buffer.readline())
     if not isinstance(q, dict):
@@ -1188,8 +1252,6 @@ def main(request):
     repo, work, prefix = location(q)
     if sys.argv[1:] == ["remove"]:
         remove(repo, work, prefix)
-        if batch_dir(q).exists():
-            shutil.rmtree(batch_dir(q))
         return 0
     if sys.argv[1:] == ["main"]:
         landed(q)
@@ -1197,8 +1259,7 @@ def main(request):
     if sys.argv[1:] not in (["run"], ["whole"]):
         raise ValueError("expected run, whole, remove or main")
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-    whole = sys.argv[1] == "whole"
-    status, result = run(q, repo, batch_dir(q) if whole else work, whole)
+    status, result = run(q, repo, work, sys.argv[1] == "whole")
     print(result)
     return status
 

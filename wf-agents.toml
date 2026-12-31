@@ -82,8 +82,8 @@ lot_input = "batch_manifest"
 # test, and of every job that runs no test, as JUnit XML in the artifact
 # `test-results`.
 [ci.fast]
-# The installed command on the builder answers direct requests over ssh.
-# The engine uses the workflow below for hosted requests and before a merge.
+# The installed command on the builder answers the batch item's requests over
+# ssh. The engine uses the workflow below for every other work's requests.
 direct = "wf-direct/direct-check"
 # Builds the compiler's test binaries and runs only the tests it is given by
 # name; runs the gate's groups `static` and `runtime` and the Lean model's
@@ -109,12 +109,11 @@ budget_input = "budget_seconds"
 # and the results. `proof-room.sh` counts the jobs of runs over the same time.
 too_long = "170m"
 
-# Before review the builder checks what the change reaches. On GitHub
-# the engine asks fast.yml for all three checks, with no named tests.
+# Before review the engine asks fast.yml for all three checks, with no named
+# tests.
 [ci.fast.reach]
 checks = ["static", "runtime", "proof"]
-# Two wide changes took more than 30 minutes there on 2026-12-30 and were cut
-# off. On the builder `.github/direct-check` stops at 30 and hands over.
+# Two wide changes took more than 30 minutes on 2026-12-30 and were cut off.
 too_long = "90m"
 
 [ci.full]
@@ -130,9 +129,11 @@ too_long = "90m"
 workflows = [
   "gate.yml",
   "io-hosts.yml",
+  "io-hosts-windows.yml",
   "sanitizers.yml",
   "proof.yml",
   "map-sanitizers.yml",
+  "map-sanitizers-macos.yml",
   "design-readiness.yml",
 ]
 ahead = ["proof.yml"]
@@ -161,14 +162,9 @@ kind_input = "kind"
 # request, so for a while more than this many may run. A check before its turn
 # keeps no Lean build or module timings (proof.yml).
 precheck_most = 8
-# The fast workflow runs this check beside the workflows above, on the same
-# commit; where it fails, the engine cancels those still running and runs it
-# again on the commit and on main's head to judge the work by it. Only
-# `static` is listed: it reports long before the workflows end.
-first_checks = ["static"]
 # On GitHub's machines, as Whitefoot's checks run: `ubuntu-24.04`, and
-# `windows-latest` in io-hosts.yml and `macos-15` in map-sanitizers.yml beside
-# it.
+# `windows-latest` in io-hosts-windows.yml and `macos-15` in
+# map-sanitizers-macos.yml beside it.
 runners = ["github"]
 # As for the fast workflow: libtest cannot stop one test, and the results carry
 # each test's seconds.
@@ -185,11 +181,19 @@ too_long = "215m"
 # filter. Set this to false to recognize engine merges by shape (see `lot_most`).
 publish_runs = true
 
-# For a batch the builder runs the whole proof check, going on from the build
-# it kept; the other workflows run hosted beside it. Hosted proof runs take its
-# place where the builder gives no verdict.
+# For a batch the builder runs these workflows' jobs, all of them on Linux, in
+# one request that goes on from the build the batch kept. The others need
+# Windows or macOS and run hosted beside it. Hosted runs of these take the
+# builder's place where it gives no verdict.
 [ci.full.whole]
-workflows = ["proof.yml"]
+workflows = [
+  "gate.yml",
+  "io-hosts.yml",
+  "sanitizers.yml",
+  "proof.yml",
+  "map-sanitizers.yml",
+  "design-readiness.yml",
+]
 too_long = "40m"
 
 # The workflow the engine starts once a week: the gate, the I/O hosts, the

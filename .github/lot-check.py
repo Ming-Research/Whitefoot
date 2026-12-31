@@ -91,12 +91,12 @@ def checked_machine(entry, full):
     workflow, machine, call = fields(entry, "workflow", "machine", "call").values()
     trusted = os.environ.get("WHITEFOOT_PROOF_MACHINE", "")
     whole = full.get("whole", {}).get("workflows")
-    if workflow != "proof.yml" or not isinstance(whole, list) or workflow not in whole:
-        raise ValueError(f"{workflow} cannot be checked on the machine")
+    if not isinstance(whole, list) or workflow not in whole:
+        raise ValueError(f"{workflow} is not declared as checked on the machine")
     if not trusted.strip() or machine != trusted:
-        raise ValueError("the proof machine is missing or untrusted")
+        raise ValueError("the build machine is missing or untrusted")
     if not isinstance(call, str) or not re.fullmatch(r"[0-9a-f]{32}", call):
-        raise ValueError("invalid proof machine call")
+        raise ValueError("invalid build machine call")
 
 
 def adopted_check(full):
