@@ -82,6 +82,56 @@ example (s : Store) (q : Place) (ty : String) : ¬ PositionTyped cells s q (some
   rintro ⟨_, _, _, _, eq, _⟩
   cases eq
 
+-- A declared length has the type of a word only. The path alone gives
+-- it no part type.
+example : ConcretePath cells "Ring<Slots<u64>>" (full [empty 1]) [Layout.len] (some cells.word) :=
+  ⟨_, rfl, .inr ⟨rfl, [], Layout.len, _, rfl, by decide, rfl, rfl, rfl⟩⟩
+
+example : ¬ ConcretePath cells "Ring<Slots<u64>>" (full [empty 1]) [Layout.len] (some "bool") := by
+  rintro ⟨_, rfl, part | ⟨word, _⟩⟩
+  · exact absurd part (by decide)
+  · exact absurd word (by decide)
+
+-- The held variant decides the type of the payload. The same position
+-- of the other variant is a different part.
+private def chosen (tag : Nat) : Owned := .agg false tag (.full (OwnFixture.u 1) .nil)
+
+example : ConcretePath cells "TokenOrCell" (chosen 1) [0] (some "Cell") := ⟨_, rfl, .inl rfl⟩
+
+example : ¬ ConcretePath cells "TokenOrCell" (chosen 0) [0] (some "Cell") := by
+  rintro ⟨_, rfl, part | ⟨word, _⟩⟩
+  · exact absurd part (by decide)
+  · exact absurd word (by decide)
+
+/-- A listing that only defines the root covers no write to a held one. -/
+example {P Q T : Type} {views : P → SiteView Q} {den : Machine P → Frame P → PlaceReading Q}
+    {tc : TypeCells T} {typeOf : Q → Option T} {start now : Machine P} {g : Frame P}
+    {k : MemberKey} {a : Access} {ty : T} {held : Held}
+    (only : ∀ u ∈ ((views g.point).member k.index).accesses, u.own = false → u.use.writes = true →
+      u.defines = true)
+    (occupied : now.store.root? a.place.root = some held) :
+    ¬ WriteAtLaunch views den tc typeOf start now g k a ty := by
+  rintro ⟨u, mem, own, write, vacant, _⟩
+  have none_ := vacant (only u mem own write)
+  rw [occupied] at none_
+  cases none_
+
+-- An earlier edit of a sibling or a descendant is no covering write of
+-- slot 0, while one of any strict ancestor is.
+example : (slot 1).covers (slot 0) = false := by decide
+example : ((slot 0).below [0]).covers (slot 0) = false := by decide
+example : root.covers (slot 0) = true := by decide
+
+-- An earlier strict ancestor is therefore selected before the slot.
+example {ms : Nat → Machine SourcePt} {j t n u h v i : Nat} {y z s : StrandId}
+    {x e : ActId} {a b d : Access}
+    (shortest : ∀ i h z x e, CoveringWrite ms j t n y a i h z x e →
+      b.place.path.length ≤ e.place.path.length)
+    (above : CoveringWrite ms j t n y a u h z x d) (less : d.place.path.length < v)
+    (selected : b.place.path.length = v) : False := by
+  have := shortest u h z x d above
+  omega
+
 -- The prefix for an earlier covering occurrence includes earlier
 -- accesses in its own turn, even when the disputed turn is the same.
 example {ms : Nat → Machine SourcePt} {j t h n : Nat} {y z : StrandId}

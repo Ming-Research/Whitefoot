@@ -7,6 +7,7 @@ public import Whitefoot.ConcurrencyProof.ReplaySteps
 public import Whitefoot.ConcurrencyProof.StepUses
 public import Whitefoot.ConcurrencyProof.StrandTrace
 public import Whitefoot.MemberRowsProof
+public import Whitefoot.OwnProofs.Common
 public import Whitefoot.OwnProofs.Store
 public import Whitefoot.SourceSites
 
@@ -193,7 +194,41 @@ theorem goto_completes {ms : Nat → Machine SourcePt} {i : Nat} {x : Strand Sou
   exact FrameStep.strand?_setStrand_self _ (y := x) id
     ((StrandOrigins.strand?_same (ReplaySteps.rowMachine_strands _ _ _ _) y).trans look)
 
+/-- The return of a callee whose caller resumes at the member's end
+completes it. The caller's point is the one its call saved, so a `let`
+whose value a function returns is completed by that return. -/
+theorem return_completes {ms : Nat → Machine SourcePt} {i : Nat} {x : Strand SourcePt}
+    {h f : Frame SourcePt} {store : Store} {evs : List RowEvent} {vs : List Owned}
+    (step : stepBy c env (ms i) y = some (ms (i + 1))) (look : (ms i).strand? y = some x)
+    (ran : StepUses.Ran c (ms i) x h [f] store evs (.ret vs)) (resumes : f.point = memberEndPoint w) :
+    Completes ms w y i := by
+  refine ⟨⟨x, look, ?_⟩, ?_⟩
+  · rintro ⟨_, none_ | ⟨g, one, _⟩⟩
+    · rw [ran.frames] at none_
+      cases none_
+    · rw [ran.frames] at one
+      cases one
+  obtain ⟨u, es, control, done⟩ :=
+    ReplaySteps.rowNextOf step look ran.owes ran.mode ran.frames ran.row
+  have kept : (ms (i + 1)).strand? y = u.strand? y := by
+    rw [done]
+    rfl
+  suffices now : u.strand? y = some { x with steps := x.steps + 1, frames := [f] } from
+    ⟨_, kept.trans now, ran.mode, .inr ⟨f, rfl, resumes⟩⟩
+  have id : x.id = y := ReplaySteps.foundId look
+  simp only [applyControl, List.isEmpty_cons, Bool.and_false, Bool.false_eq_true, ↓reduceIte] at control
+  repeat' split at control
+  all_goals first
+    | (cases control; done)
+    | (rename_i written
+       cases control
+       refine FrameStep.strand?_setStrand_self _ (y := x) id
+         ((StrandOrigins.strand?_same ?_ y).trans look)
+       rw [writePairs_strands written, Machine.dropActivation_strands, Machine.emit_strands,
+         ReplaySteps.rowMachine_strands])
+
 #print axioms Completes.once
 #print axioms goto_completes
+#print axioms return_completes
 
 end Kernel.CallProof

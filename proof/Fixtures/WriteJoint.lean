@@ -231,6 +231,7 @@ theorem applies_sound {rootTy : Machine SourcePt → Root → Option String}
   have active : ∀ i, j ≤ i → i ≤ t → a.place.root.inLifetime (ms i) := by
     intro i _ hi
     rw [place]
+    change owner ∈ (ms i).store.acts
     exact of_decide_eq_true (List.all_eq_true.mp stays i (List.mem_range.mpr (by omega)))
   have ordinary : ¬ OwnRelease (ms t) y a := by
     intro release
@@ -263,7 +264,7 @@ theorem applies_sound {rootTy : Machine SourcePt → Root → Option String}
       simpa [regionAccess, MemberCtx.access, cell] using at_.symm
     subst keyEq
     have original : (siteReading c env).place g.point g.act base = a.place := chosen
-    refine ⟨_, _, sel, base, [], rfl, value, stands, selected, reached, ?_⟩
+    refine ⟨_, fun _ => 0, sel, base, [], rfl, value, stands, selected, reached, ?_⟩
     simp only [original]
     refine ⟨.inl ⟨?_, by rw [eq]; exact plain⟩, ?_⟩
     · rw [eq, place]

@@ -125,10 +125,10 @@ theorem MemberLaunch.write_at_launch [DecidableEq T]
       exact alive i (Nat.le_trans last.start (Nat.le_of_lt lo)) hi
     · split at basis
       · rename_i eq
-        rw [if_pos eq]
+        rw [ite_eq_left eq]
         exact ⟨alive j (Nat.le_refl _) (Nat.le_of_lt after), basis⟩
       · rename_i ne
-        rw [if_neg ne]
+        rw [ite_eq_right ne]
         exact basis
 
 #print axioms MemberLaunch.write_at_launch
