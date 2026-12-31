@@ -83,7 +83,7 @@ fact does, that values whose compared integers agree are equal: the law
 `equal_values` of `StateLaws`, which the derivation does not use yet (#2305). -/
 def copied : St := (stateAtEntry stSetting (sig [("p", .pair, false), ("r", .pair, false)])).applyAll
   [.read "v" "p" [], .declare "q" "q" "v" "q0"]
-#guard limit copied (.rel (eq (n "q") (n "p")))
+#guard derived copied (.rel (eq (n "q") (n "p")))
 #guard !derived copied (.rel (eq (n "q") (n "r")))
 
 end ValueEquality
