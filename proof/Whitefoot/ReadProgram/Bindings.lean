@@ -184,7 +184,7 @@ def BindingWriter.bound (w : BindingWriter) (b : Built) (src : SourceProgram) (s
     (pt : Point) (written : List (TyW × Site)) : List BoundAt :=
   let raw := written.filter fun x => x.1.head? matches some (.fnArg ..)
   if raw.isEmpty then [] else
-    let read := do
+    let read : Option (List BoundAt) := do
       let xs ← written.mapM fun (t, site) =>
         ((resolveFns w.scope pt site [t]).run' []).map (·.map fun (x : XArg) => (x, t, site))
       let formals ← formalsOf sc r (w.args.reading (xs.flatten.map (·.1)))
@@ -239,7 +239,7 @@ def BindingWriter.all (w : BindingWriter) (b : Built) (src : SourceProgram) : Li
 
 /-- The entries of a binding declaration, each beside its member's formal. -/
 def entriesBound (b : Built) (src : SourceProgram) (sc : NameScope) : List BoundAt :=
-  let read := do
+  let read : Option (List FormalAt) := do
     let (q, args) ← sc.d.bindsTo
     let .ok (.target (.decl r i) _) := lookup sc (bindUse q sc.d.site) | none
     let isc ← scopeOf sc r i
