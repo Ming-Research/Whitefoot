@@ -121,6 +121,8 @@ import Fixtures.AccumulatedForms
 import Fixtures.CalleeCover
 import Fixtures.PendingProgram
 import Fixtures.PendingApplied
+import Fixtures.PendingContributions
+import Fixtures.PendingLaunches
 import Fixtures.PendingNames
 import Fixtures.PendingPaths
 import Fixtures.PendingRealizes

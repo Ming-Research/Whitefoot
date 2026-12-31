@@ -8,7 +8,11 @@ permissions:
 jobs:
   probe:
     runs-on: ubuntu-24.04
-    timeout-minutes: 80
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        piece: [Evals, Launch0, Launch9, Launch11, Parts9, Declared0, Declared9, Declared11, Negatives]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -39,12 +43,80 @@ jobs:
           restore-keys: ${{ steps.start.outputs.restore_keys }}
       - name: Build the library
         working-directory: proof
-        run: time lake build --wfail Fixtures.StepwisePaths Fixtures.PendingTerm Fixtures.FiniteRun
-      - name: Time each new module
+        run: |
+          sudo sysctl -w kernel.core_pattern=core
+          time lake build Fixtures.PendingViews Whitefoot.CallProof.MixedArguments 2>&1 | grep -v "Replayed\|depends on axioms" | tail -40
+      - name: Time the piece
         if: always()
         working-directory: proof
+        env:
+          PIECE: ${{ matrix.piece }}
         run: |
-          for n in PendingNames PendingPaths PendingViews PendingApplied; do
-            echo "== $n"
-            sudo systemd-run --quiet --scope --uid="$(id -u)" -p MemoryMax=14G -p MemorySwapMax=0 env PATH="$PATH" HOME="$HOME" timeout 900 lake build "Fixtures.$n" 2>&1 | grep -v "Replayed\|depends on axioms" | cut -c1-600 | head -400 ; echo "$n ended with ${PIPESTATUS[0]}"
-          done
+          python3 - <<'EOF'
+          import os
+          piece = os.environ['PIECE']
+          contributions = open('Fixtures/PendingContributions.lean').read()
+          defs, rest = contributions.split('set_option maxHeartbeats 0 in\ntheorem contributes', 1)
+          launches = open('Fixtures/PendingLaunches.lean').read().split('set_option maxHeartbeats 0 in\ntheorem launches_ok', 1)[0]
+          opts = 'set_option maxHeartbeats 0\nset_option profiler true\nset_option profiler.threshold 500\n'
+          tail = '\nend MemberProbe.CopyCases.Pending\n'
+          def thm(n, p): return f'#eval IO.println "start {n}"\ntheorem {n} : ({p}) = true := by decide +kernel\n#eval IO.println "done {n}"\n'
+          if piece.startswith('Launch'):
+              text = launches + opts + thm('whole', f'launchOk {piece[6:]}')
+          elif piece.startswith('Declared'):
+              text = defs + opts + thm('whole', f'contributesWith declared {piece[8:]}')
+          elif piece == 'Negatives':
+              text = defs + opts + 'theorem undeclared_fails' + rest.split('theorem undeclared_fails', 1)[1]
+          elif piece == 'Parts9':
+              def each(body): return f'match head (ms 9) (who 9) with | none => false | some g => (placesOf g 0).all fun p => (placesOf g 1).all fun q => {body}'
+              text = launches + opts
+              text += thm('lists', each('p.here.length + q.here.length < 1000'))
+              text += thm('separate', each('judgesOfCase.separate p q == .proved || true'))
+              text += thm('separateForced', each('decide ((if judgesOfCase.separate p q == .proved then 1 else 2) < 5)'))
+              text += thm('rowed', each('judgesOfCase.separate p q != .proved || (!rowSeparates termCode.code.base.source p q || startApart (launchStore (ms 9) g) g.act (comparedPaths (p.loc.mapSyms (siteSide [] false)) (q.loc.mapSyms (siteSide [] true))))'))
+              text += thm('judged', each('judgesOfCase.separate p q != .proved || judgeLoc cellsOf (siteAnswers reader none p q) (p.loc.mapSyms (siteSide [] false)) (q.loc.mapSyms (siteSide [] true)) == .disjoint'))
+              text += thm('never', each('judgesOfCase.separate p q != .proved || !siteNever reader none p q'))
+              text += thm('asked', each('judgesOfCase.separate p q != .proved || (queries.all fun x => told 0 1 p q x || !siteAnswers reader none p q x)'))
+              text += thm('offsets', 'match head (ms 9) (who 9) with | none => false | some g => [0, 1].all fun k => (placesOf g k).all (offsetsOk 9 k)')
+          else:
+              text = defs + r"""
+          def timed (what : String) (f : Unit → Bool) : IO Unit := do
+            let a ← IO.monoMsNow
+            let r := f ()
+            IO.println s!"{what}: {r}"
+            let b ← IO.monoMsNow
+            IO.println s!"  took {b - a} ms"
+          #eval show IO Unit from do
+            for j in launches do
+              let some g := head (ms j) (who j) | IO.println s!"no head {j}"
+              IO.println s!"{j}: atomic {inAtomicBody termCode.code.base.source g.point} formed {heldWellFormed (launchStore (ms j) g) g.act}"
+              for k in [0, 1] do
+                for p in placesOf g k do
+                  IO.println s!"  place {j} {k} {repr p.place} current {p.current.isSome} offsets {repr p.offsets} here {p.here} ok {offsetsOk j k p}"
+                  for k' in [0, 1] do
+                    if k == k' then continue
+                    for q in placesOf g k' do
+                      unless pairOk j k k' g p q do
+                        IO.println s!"  PAIR {j} {k} {repr p.place} {k'} {repr q.place} never {siteNever reader none p q} row {rowSeparates termCode.code.base.source p q} told {(queries.filter fun x => siteAnswers reader none p q x && !told (numbers j k) (numbers j k') p q x).map repr}"
+          #eval show IO Unit from do
+            for j in launches do
+              timed s!"launch {j}" fun _ => launchOk j
+              timed s!"declared {j}" fun _ => contributesWith declared j
+              let some g := head (ms j) (who j) | IO.println s!"no head {j}"
+              for k in [0, 1] do
+                for a in declared g.point k do
+                  IO.println s!"   declared {j} {k} {repr (a.place.map (·.place))} own {a.own} cell {a.use.cell?.isSome} w {a.use.writes}"
+                for t in List.range 17 do
+                  if t ≤ j then continue
+                  for st in (ms t).strands do
+                    let some fr := st.frames.head? | continue
+                    if belowMember j k fr then
+                      let some (fn, i) := real.site fr.point | continue
+                      for x in nodeContributes prog (bodyOf fn) i do
+                        unless contributionOk j k t (declared g.point k) fr x do
+                          IO.println s!"UNDECLARED {j} {k} {t} {fn} {i} {repr x.path} {x.write} index {indexAt (ms t) fr}"
+          """
+          open('probe.lean', 'w').write(text if text.rstrip().endswith('end MemberProbe.CopyCases.Pending') else text + tail)
+          EOF
+          ulimit -c 0
+          sudo systemd-run --quiet --scope --uid="$(id -u)" -p MemoryMax=14G -p MemorySwapMax=0 env PATH="$PATH" HOME="$HOME" timeout 1500 /usr/bin/time -v lake env lean probe.lean 2>&1 | grep -v "Page size\|Average\|Swaps\|Socket\|Signals\|faults\|context\|File system" | cut -c1-900 | head -500 ; echo "$PIECE ended with ${PIPESTATUS[0]}"

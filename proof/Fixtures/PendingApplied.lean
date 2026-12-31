@@ -1,6 +1,7 @@
+import Fixtures.PendingContributions
+import Fixtures.PendingLaunches
 import Fixtures.PendingNames
 import Fixtures.PendingPaths
-import Fixtures.PendingViews
 
 /-! # A call keeps its argument beside an assignment that ran first [PAR-1, PAR-4]
 
@@ -20,59 +21,6 @@ attribute [local instance] PointReading.own
 attribute [-instance] instPointReadingSourcePt
 
 /-! ## What the members contribute -/
-
-/-- Whether access `a` declares, for member `k` of the site turn `j` launches,
-the contribution `x` that frame `fr` makes at turn `t`. -/
-def declaresAt (j k t : Nat) (fr : Frame SourcePt) (x : PathAccess) (a : FootAccess SitePlace) : Bool :=
-  !a.own && a.use.cell?.isNone && (!x.write || a.use.writes) && a.place.any fun q =>
-    q.current.isNone && q.place == ⟨x.path.root, x.path.steps.map placed⟩ &&
-      offsetOK termCode env (ms (j + 1)) (strandOf j k) q (indexAt (ms t) fr)
-
-/-- A name of the member's own is private to it. Any other contribution is one
-the member's view declares. -/
-def contributionOk (j k t : Nat) (accesses : List (FootAccess SitePlace)) (fr : Frame SourcePt) (x : PathAccess) : Bool :=
-  (match x.path.root with
-    | .binding name => fr.home name == (strandOf j k, 0)
-    | _ => false) || accesses.any (declaresAt j k t fr x)
-
-/-- Whether a frame may be below a member through launches alone. -/
-def belowMember (j k : Nat) (fr : Frame SourcePt) : Bool := (strandOf j k).isPrefixOf fr.act.1 && fr.act.2 == 0
-
-def frameContributes (accesses : List (FootAccess SitePlace)) (j k t : Nat) (fr : Frame SourcePt) : Bool :=
-  match real.site fr.point with
-  | none => true
-  | some (fn, i) => (nodeContributes prog (bodyOf fn) i).all (contributionOk j k t accesses fr)
-
-/-- The check with the accesses of each member's view given. -/
-def contributesWith (view : SourcePt → Nat → List (FootAccess SitePlace)) (j : Nat) : Bool :=
-  match head (ms j) (who j) with
-  | none => false
-  | some g => [0, 1].all fun k => (List.range 17).all fun t => decide (t ≤ j) || (ms t).strands.all fun st =>
-      match st.frames.head? with
-      | none => true
-      | some fr => !belowMember j k fr || frameContributes (view g.point k) j k t fr
-
-def declared (pt : SourcePt) (k : Nat) : List (FootAccess SitePlace) := ((shown pt).member k).accesses
-
--- TEMPORARY
-#eval show IO Unit from do
-  for j in launches do
-    let some g := head (ms j) (who j) | IO.println s!"no head {j}"
-    for k in [0, 1] do
-      for t in List.range 17 do
-        if t ≤ j then continue
-        for st in (ms t).strands do
-          let some fr := st.frames.head? | continue
-          if belowMember j k fr then
-            let some (fn, i) := real.site fr.point | continue
-            for x in nodeContributes prog (bodyOf fn) i do
-              unless contributionOk j k t (declared g.point k) fr x do
-                IO.println s!"undeclared {j} {k} {t} {fn} {i} {repr x.path} {x.write} index {indexAt (ms t) fr}"
-                for a in declared g.point k do
-                  IO.println s!"   {repr (a.place.map (·.place))} own {a.own} w {a.use.writes} offset {a.place.map fun q => offsetOK termCode env (ms (j + 1)) (strandOf j k) q (indexAt (ms t) fr)}"
-
-set_option maxHeartbeats 0 in
-theorem contributes : ∀ j ∈ launches, contributesWith declared j = true := by decide +kernel
 
 theorem launches_below : ∀ e ∈ news, (e.1 = 0 ∨ e.1 = 9 ∨ e.1 = 11) →
     e.2.2.2 = 0 ∧ e.2.1.1.isPrefixOf e.2.2.1 = true := by decide +kernel
@@ -252,17 +200,6 @@ theorem argument_kept : ∃ st g, BeginsAt termCode env (ms 12) [2, 0] st g (ms 
   have only := (passed "s" [Pending.at_ "a"] rfl).1
   rw [List.mem_singleton.mp only] at still
   exact still
-
-/-! ## What the declaration is for
-
-The same check of the same execution fails where the call's member declares
-nothing, and where it declares the assignment's accesses instead of its own. -/
-
-theorem undeclared_fails : contributesWith (fun pt k => if pt.pos == [0, 0, 0] && k == 0 then [] else declared pt k) 11 = false := by
-  decide +kernel
-
-theorem misattributed_fails : contributesWith (fun pt k => if pt.pos == [0, 0, 0] then declared pt 1 else declared pt k) 11 = false := by
-  decide +kernel
 
 #print axioms argument_kept
 #print axioms inputs
