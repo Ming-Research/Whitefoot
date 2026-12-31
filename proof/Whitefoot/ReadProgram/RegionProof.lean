@@ -373,8 +373,11 @@ theorem after_select (h : SRowSelection → SRowSelection) (r : RowRegion) :
   induction r.rest with
   | nil => rfl
   | cons x l ih =>
-    rw [List.map_cons, List.flatMap_cons, List.flatMap_cons, ih, List.map_append, List.map_cons, path]
-    rfl
+    show (Sum.inr (h x.1) :: (x.2.map Sum.inl ++
+        (l.map fun x => (h x.1, x.2)).flatMap fun x => Sum.inr x.1 :: x.2.map Sum.inl) : List DeclaredStep) =
+      (Sum.inr x.1 :: (x.2.map Sum.inl ++ l.flatMap fun x => Sum.inr x.1 :: x.2.map Sum.inl) :
+        List DeclaredStep).map (Sum.map id h)
+    rw [ih, List.map_cons, List.map_append, path] <;> rfl
 
 /-- Reading a source path gives no part as a body reaches it. -/
 theorem regionOf_parts {inv : Inventory} {t : Ty} {xs : List RStep} {r : RowRegion}
