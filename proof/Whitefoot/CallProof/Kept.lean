@@ -859,8 +859,9 @@ theorem ArgumentPrefix.step_entry {n : Nat} (G : ArgumentPrefix prog c r env e m
       heldWellFormed ((Machine.start c : Machine P).store.recall (ms q).store e.act) e.act = true := by
     intro q le here
     obtain ⟨y, hy, h, hh, _⟩ := here
-    exact recall_formed (FrameReads.roots_nodup (G.run.started le)) (recalled_formed M.selects.1)
-      (Bool.and_eq_true_iff.mp (G.formed q le y hy h hh)).2
+    have ranges := (Bool.and_eq_true_iff.mp (G.formed q le y hy h hh)).2
+    rw [h.view_eq, ranges_renamed h.naming] at ranges
+    exact recall_formed (FrameReads.roots_nodup (G.run.started le)) (recalled_formed M.selects.1) ranges
   have refers : ∀ x u, rootSel (Machine.start c : Machine P).store (startFrame (P := P) c).act (.refParam x) = some u →
       rootSel (ms 0).store (startFrame (P := P) c).act (.refParam x) = some u := by
     intro x u hu

@@ -85,7 +85,7 @@ section
 variable [FrameNaming P] (g : Frame P)
 
 /-- A root that holds a reference in neither store is not recalled. -/
-theorem Frame.recalls_none {before now : Store} {R : Root} (h : before.holdsReference R = false)
+theorem _root_.Kernel.Frame.recalls_none {before now : Store} {R : Root} (h : before.holdsReference R = false)
     (k : now.holdsReference R = false) : g.recalls before now R = false := by
   have h' := (g.view_holds before R).trans h
   have k' := (g.view_holds now R).trans k
@@ -96,7 +96,7 @@ theorem Frame.recalls_none {before now : Store} {R : Root} (h : before.holdsRefe
     simp [Store.recalls, h', k']
   | _ => rfl
 
-theorem Frame.inside {u : Sel} {w : Place} (h : Inside (g.seen u) (w.renamed g.rooted)) : Inside u w := by
+theorem _root_.Kernel.Frame.inside {u : Sel} {w : Place} (h : Inside (g.seen u) (w.renamed g.rooted)) : Inside u w := by
   have back := g.naming.inside h
   rwa [g.seen_eq, g.naming.sel, g.naming.place] at back
 
