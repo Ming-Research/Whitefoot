@@ -502,7 +502,13 @@ set_option maxHeartbeats 16000000 in
 theorem stmt_forms {f : SourceFn} {pt : SourcePt} {pi : PosInfo} (free : ScopeFree pi.scope)
     (fits : Fits (AtomOk prm src pi.scope (R act)) pi.stmt) :
     Forms R (stmtRow mk prm src posInfo pt act f pi) := by
+  have pick : ∀ {c : Prop} [Decidable c] {a b : Row P}, Forms R a → Forms R b → Forms R (if c then a else b) := by
+    intro c _ a b ha hb
+    split
+    · exact ha
+    · exact hb
   simp only [stmtRow, routeReturn]
+  refine pick edge_forms ?_
   -- As in `SourceCopies.lean`, each alternative first matches the row's head
   -- without unfolding, so that one that does not apply fails at once.
   repeat' first

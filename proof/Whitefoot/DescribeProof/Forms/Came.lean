@@ -288,7 +288,7 @@ theorem ready_leads {w : Witness R} {permits : HostPermits} {m : Machine SourceP
     · obtain ⟨refs, rfl⟩ := (prep _ _).1 _ _ _ ran
       refine ⟨fun n mem => ?_, fun _ mem => nomatch mem⟩
       obtain rfl := List.mem_singleton.mp mem
-      exact ⟨rfl, ⟨fun _ _ inside => .inl inside, fit fn H.fn_, RunChains.near_same⟩⟩
+      exact ⟨rfl, ⟨fun _ _ inside => .inl inside, fit fn H.fn_, RunChains.near_same, RunChains.around_same⟩⟩
     · rw [row] at ran
       exact own_execRow_finishes reach (header_continues (R := R) (src := src) phase (fit fn H.fn_) _) ran
   refine ⟨fun ctl ends => ⟨fun n mem f found => ?_, (follows ctl ends).2⟩, fn, H.fn_, H.caller, follows⟩

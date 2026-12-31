@@ -240,8 +240,9 @@ theorem walk_enters (C : Chain body b n count) (lt : k < count) : ∀ {fuel : Na
                 exact List.dropLast_prefix c
             · exact .inr (.inr ⟨j, eq, before.trans up⟩)
 
-/-- A phase of a statement's own at which its row neither begins nor begins again. -/
-abbrev Later (ph : Nat) : Prop := ph ≠ 0 ∧ ph ≠ afterPartMove
+/-- A phase of a statement's own at which its row neither begins, nor begins again,
+nor enters a block it tested for. -/
+abbrev Later (ph : Nat) : Prop := ph ≠ 0 ∧ ph ≠ afterPartMove ∧ ph ≠ leavePhase 0
 
 /-- Control goes from `p` into a statement of a run only at its first point, and
 that of a later one only from the one before. At a later phase of a call
@@ -353,7 +354,7 @@ theorem entry_enters {a : Arrival} (h : resumeAtWith body 8 [] 0 = some a) (C : 
       simp at this
 
 /-- The join point of a starting call stands at no statement of a run. -/
-theorem near_join {j ph ph' : Nat} {t : Tree} {x : String × List Tree} (even : pos.dropLast.length % 2 = 0)
+theorem near_join {j ph ph' : Nat} {t : Tree} {x : String × List Tree}
     (ne : pos ≠ []) (at_ : stmtAt body (pos.dropLast ++ [j]) = some t) (start : spawnBinding? t = some x) :
     Near body (pos, ph) (pos.dropLast ++ [j], ph') := by
   intro _ b n count C k lt inner
@@ -457,5 +458,115 @@ theorem near_joined {key : Option Nat} {s ph : Nat} {a : Arrival} {t : Tree} (at
           cases at_
           exact run proof
     · exact .inr ⟨j, eq, before.trans (List.dropLast_prefix pos)⟩
+
+/-! ## The body of a counted loop -/
+
+/-- Control at `q` stands in the body of a counted loop only from inside it, or
+by the test of the loop's header, whose edge into the body may have a phase of
+its own (`leavePhase`). -/
+def Around (body : List Tree) (p q : SPos × Nat) : Prop :=
+  ∀ l, prodAt body l = some "for_stmt" →
+    (l ++ [0] <+: q.1 → l ++ [0] <+: p.1 ∨ (p.1 = l ∧ (p.2 = 2 ∨ p.2 = leavePhase 0))) ∧
+      (q.1 = l → q.2 = leavePhase 0 → p.1 = l ∧ (p.2 = 2 ∨ p.2 = leavePhase 0))
+
+theorem loop_odd {l : SPos} (loop : prodAt body l = some "for_stmt") : l.length % 2 = 1 := by
+  unfold prodAt at loop
+  cases eq : stmtAt body l with
+  | none => simp [eq] at loop
+  | some s => exact stmtAt_length l body s eq
+
+theorem under_snoc {l c : SPos} {j : Nat} (loop : prodAt body l = some "for_stmt") (even : c.length % 2 = 0)
+    (under : l ++ [0] <+: c ++ [j]) : l ++ [0] <+: c := by
+  have odd := loop_odd loop
+  rcases List.prefix_concat_iff.mp under with same | low
+  · have eq := congrArg List.length same
+    simp only [List.length_append, List.length_singleton] at eq
+    omega
+  · exact low
+
+/-- A walk arrives in the body of a counted loop only from inside it, and at no
+phase that takes an edge of a test. -/
+theorem walk_around {l : SPos} (loop : prodAt body l = some "for_stmt") :
+    ∀ {fuel : Nat} {here : Bool} {c : SPos} {i : Nat} {a : Arrival}, c.length % 2 = 0 →
+      resumeCore body fuel here c i = some a → (l ++ [0] <+: a.1.1 → l ++ [0] <+: c) ∧ a.1.2 ≠ leavePhase 0
+  | 0, _, _, _, _, _, h => by cases h
+  | fuel + 1, here, c, i, a, even, h => by
+    cases block : blockAt body c with
+    | none =>
+      rw [resumeCore] at h
+      simp [block] at h
+    | some ss =>
+      have own : ∀ {ph : Nat}, a.1 = (c.dropLast, ph) → ph ≠ leavePhase 0 →
+          (l ++ [0] <+: a.1.1 → l ++ [0] <+: c) ∧ a.1.2 ≠ leavePhase 0 := by
+        intro ph eq ne
+        rw [eq]
+        exact ⟨fun under => List.IsPrefix.trans under (List.dropLast_prefix c), ne⟩
+      rcases resume_cases block h with ⟨s, _, eq⟩ | ⟨j, _, eq, _⟩ | ⟨_, m, split, climb⟩
+      · rw [eq]
+        exact ⟨under_snoc loop even, show (5 : Nat) ≠ leavePhase 0 by decide⟩
+      · rw [eq]
+        exact ⟨under_snoc loop even, show (0 : Nat) ≠ leavePhase 0 by decide⟩
+      · rcases climb with ⟨_, eq⟩ | ⟨_, _, r, inner, eq⟩ | ⟨_, eq⟩ | ⟨_, eq⟩ | ⟨_, r, inner, eq⟩
+        · exact own eq (by decide)
+        · rw [← eq]
+          exact walk_around loop even inner
+        · exact own eq (by decide)
+        · exact own eq (by decide)
+        · have len := congrArg List.length split
+          simp only [List.length_append, List.length_singleton] at len
+          have up := walk_around loop (by simp only [List.length_dropLast]; omega) inner
+          rw [← eq]
+          exact ⟨fun under => (up.1 under).trans ((List.dropLast_prefix _).trans (List.dropLast_prefix c)), up.2⟩
+
+theorem around_walk {c : SPos} {fuel i ph : Nat} {here : Bool} {a : Arrival} (even : c.length % 2 = 0)
+    (h : resumeCore body fuel here c i = some a) (under : c <+: pos) : Around body (pos, ph) a.1 := by
+  intro l loop
+  obtain ⟨inner, phase⟩ := walk_around loop even h
+  exact ⟨fun low => .inl ((inner low).trans under), fun _ eq => absurd eq phase⟩
+
+theorem around_following {q : SPos} {ph : Nat} {a : Arrival} {s : Tree} (at' : stmtAt body q = some s)
+    (under : q <+: pos) (h : followingWith body q = some a) : Around body (pos, ph) a.1 :=
+  around_walk (snoc_of_statement at').2 h ((List.dropLast_prefix q).trans under)
+
+theorem around_entering {q : SPos} {k ph : Nat} {a : Arrival} {s : Tree} (at' : stmtAt body q = some s)
+    (under : q <+: pos)
+    (test : prodAt body q = some "for_stmt" → pos = q ∧ (ph = 2 ∨ ph = leavePhase 0))
+    (h : enterWith body q k = some a) : Around body (pos, ph) a.1 := by
+  intro l loop
+  have odd := stmtAt_length _ _ _ at'
+  obtain ⟨inner, phase⟩ := walk_around loop (c := q ++ [k])
+    (by simp only [List.length_append, List.length_singleton]; omega) h
+  refine ⟨fun low => ?_, fun _ eq => absurd eq phase⟩
+  rcases List.prefix_concat_iff.mp (inner low) with same | low
+  · obtain ⟨rfl, _⟩ := List.append_inj' same rfl
+    obtain ⟨here, phases⟩ := test loop
+    exact .inr ⟨here, phases⟩
+  · exact .inl (low.trans under)
+
+theorem around_loop {q : SPos} {ph ph' : Nat} (under : q <+: pos)
+    (h : prodAt body q = some "for_stmt" → ph' = leavePhase 0 → pos = q ∧ (ph = 2 ∨ ph = leavePhase 0)) :
+    Around body (pos, ph) (q, ph') := by
+  intro l loop
+  refine ⟨fun low => .inl (List.IsPrefix.trans low under), fun same phase => ?_⟩
+  have same : q = l := same
+  subst same
+  exact h loop phase
+
+theorem around_same {p : SPos × Nat} : Around body p p := by
+  intro l _
+  exact ⟨.inl, fun same phase => ⟨same, .inr phase⟩⟩
+
+theorem around_join {j ph ph' : Nat} (even : pos.dropLast.length % 2 = 0) (ne : ph' ≠ leavePhase 0) :
+    Around body (pos, ph) (pos.dropLast ++ [j], ph') := by
+  intro l loop
+  exact ⟨fun low => .inl ((under_snoc loop even low).trans (List.dropLast_prefix pos)), fun _ eq => absurd eq ne⟩
+
+theorem for_blocks {s : Tree} (is : s.prod = "for_stmt") : (blocksOf s).length = 1 := by
+  have same : s.stmt = s := by
+    unfold Tree.stmt
+    split
+    · exact absurd is (show ("stmt" : String) ≠ "for_stmt" by decide)
+    · rfl
+  simp [blocksOf, valueForm?, formBlocks, same, is]
 
 end Kernel.RunChains
