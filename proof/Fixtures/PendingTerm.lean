@@ -33,7 +33,13 @@ elab "pending_sites%" : term => return listExpr (Lean.mkConst ``SourceSite) (pro
 
 def src : Source := pending_source%
 def sites : List SourceSite := pending_sites%
-def base : SourceCodeK := codeOf src
+
+/-- The rows of the program, with the walks that release a call statement's
+result. `codeOf` gives none, so there a call of a `unit` function has no
+destination, while chapter 9 has one for each declared result. -/
+def base : SourceCodeK :=
+  let c := codeOf src
+  { c with params := { c.params with discarded := fun _ g => some (g.resultTypes.map fun _ => secondCaseWalk) } }
 def termCode : Started SiteCode := ⟨⟨base, sites⟩, {}, EntryStart.formed_empty⟩
 
 /-- The view of a site, without the point it is launched from. -/

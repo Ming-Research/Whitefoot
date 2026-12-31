@@ -470,7 +470,8 @@ structure RunLaunchFacts (c : Started SiteCode) (env : Env) (J : Judges Q)
   cells : ∀ j, j < p → ¬ Race (ms j).trace → CellsNamedAt c env view (ms j)
   facts : ∀ j g, j < p → LaunchingAt c env (ms j) g → LaunchFactsHoldAt J view (ms j) g
 
-theorem RunTo.launchFacts (run : RunTo c env ms p) (cells : CellsAtLaunch c env view)
+omit [TypeSys T] [FrameNaming SourcePt] in
+theorem _root_.Kernel.RunTo.launchFacts (run : RunTo c env ms p) (cells : CellsAtLaunch c env view)
     (facts : LaunchFactsHold c env J view) : RunLaunchFacts c env J view ms p :=
   ⟨fun _ lt free => cells _ (run.started (Nat.le_of_lt lt)) free, fun _ _ _ launch => facts _ _ launch⟩
 

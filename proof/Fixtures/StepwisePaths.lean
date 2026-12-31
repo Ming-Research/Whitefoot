@@ -73,6 +73,7 @@ theorem kept_shapes (S : Steps placed) (σ τ : Term → Term) (ss : List FootSt
 
 variable [DecidableEq T]
 
+omit [DecidableEq T] in
 theorem joined {a : CodePath} {ss : List RStep} {l : Loc T} {ts : List (StepR T)}
     (h : exactly placed { a with steps := a.steps ++ ss } = some l) (same : SameShapes ts (ss.map placed)) :
     ∃ l' us, exactly placed a = some l' ∧ l = l'.extend us ∧ SameFrom l'.endsMany ts us := by
@@ -86,6 +87,7 @@ theorem joined {a : CodePath} {ss : List RStep} {l : Loc T} {ts : List (StepR T)
 def noAliases (prog : Prog T K) : Bool :=
   prog.all fun f => f.body.all fun b => b.aliases.isEmpty
 
+omit [DecidableEq T] in
 theorem trivialProjection [TypeSys T] [ContractReads K] {prog : Prog T K} (h : noAliases prog = true)
     (r : Realization T P) : ProjectionAgrees prog r := by
   intro fn f b i hf hb m fr site a ha x root n hn
@@ -139,6 +141,7 @@ def plainArgs (placed : RStep → StepR T) (prog : Prog T K) : Bool :=
           | _ => true
     | _ => true
 
+omit [DecidableEq T] in
 theorem plain_arg {prog : Prog T K} (h : plainArgs placed prog = true) {gn : String} {g : Fn T K}
     {b : BodyView T} {k : Nat} {site : CallSite} {paths : List CodePath} {a : CodePath}
     (hg : prog.fn? gn = some g) (hb : g.body = some b) (hk : (b.node k).callSite? = some site)
