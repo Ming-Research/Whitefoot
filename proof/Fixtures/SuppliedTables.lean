@@ -152,7 +152,9 @@ theorem modes {p : SuppliedCallStates.Prog} {l : Linked} (linked : p.linked = so
       rw [picked] at owned
       have owned := of_decide_eq_true owned ((specialization_name chose).trans name)
       obtain ⟨r, hr, rfl⟩ := List.mem_map.mp hq
-      exact owned r hr
+      have same : (passedAs r != .owned) = false := (passedAs_owned r).trans (by simp [owned r hr])
+      show passedAs r = .owned
+      simpa using same
     · cases target
   · cases Option.some.inj target
     simp [hostTarget, boundaryTarget] at close

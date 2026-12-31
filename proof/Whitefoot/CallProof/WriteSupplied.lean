@@ -152,7 +152,7 @@ theorem supplied_syntax
         exact result.symm
   have effect := linkedWrite_at link part
   obtain ⟨parameter, atParam, paramName⟩ := Option.map_eq_some_iff.mp formal
-  have arg : decl.params[j]? = some (name, parameter.mode, parameter.type) := by
+  have arg : decl.params[j]? = some (name, Prelude.passedAs parameter, parameter.type) := by
     rw [(linked_fields link).2, List.getElem?_map, atParam, ← paramName]
     rfl
   exact .linked resolve inst effect names arg actual operand

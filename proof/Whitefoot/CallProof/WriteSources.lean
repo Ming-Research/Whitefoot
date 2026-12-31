@@ -44,7 +44,7 @@ theorem linked_fields {fn : Fn Ty RelClause} {contract : Contract} {op : Option 
     {consts : List String} {d : LinkedDecl}
     (link : linkedDecl fn contract op consts = some d) :
     projectedRow fn.boundary.row = some d.effects ∧
-    d.params = fn.boundary.params.map fun p => (p.name, p.mode, p.type) := by
+    d.params = fn.boundary.params.map fun p => (p.name, passedAs p, p.type) := by
   unfold linkedDecl at link
   obtain ⟨effects, row, checked⟩ := Option.bind_eq_some_iff.mp link
   obtain ⟨_, _, result⟩ := Option.bind_eq_some_iff.mp checked

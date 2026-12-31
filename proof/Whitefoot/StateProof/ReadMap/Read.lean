@@ -471,7 +471,12 @@ theorem alike_tag {u f : String} {rest : ObservationPath} {o1 o2 : Option (ReadS
         rw [hw1, hw2] at at_
         exact at_
       show isVOf σ.toRelSetting neg v (c1, t1, e1) = isVOf σ.toRelSetting neg v (c2, t2, e2)
-      simp only [isVOf, hw1, hw2, ht1, ht2, tag]
+      simp only [isVOf, hw1, hw2, ht1, ht2]
+      cases σ.variants ty with
+      | none => rfl
+      | some vs =>
+        dsimp only
+        rw [tag]
 
 theorem alike_measure {k : String} {rest : ObservationPath} {o1 o2 : Option (ReadSoFar σ.toRelSetting)}
     (h : ReadAlike (.measure k :: rest) o1 o2) :
@@ -1444,10 +1449,12 @@ theorem tag_means (hL : StateLaws σ) (hφ : Rename V φ) (hB : Bnd bs fb gb φ 
     rcases (core hL hφ hB t hg).1 false (.payload (.measure t k) v "") _ hu ho
       (steps_cons rfl (steps_cons rfl nil_)) (fun _ h => by cases h) (Or.inr rfl) with h | ⟨h, -⟩
     · have htv := tv_measure_plain (m := m) (bd := bd) (t := t) hφ hg h.len k
-      refine (means_measure hφ hg ?_ ?_ (Or.inl htv)).tag
-      · rw [htv, rel_evalVal_measure, rel_evalVal_measure]
-        exact alike_measure h.read
-      · rw [htv, typeOf_measure, typeOf_measure, h.type]
+      have means : Means (fr F fb) (fr G gb) (.measure t k) (tv m bd φ (.measure t k)) := by
+        refine means_measure (t := t) hφ hg ?_ ?_ (Or.inl htv)
+        · rw [htv, rel_evalVal_measure, rel_evalVal_measure]
+          exact alike_measure h.read
+        · rw [htv, typeOf_measure, typeOf_measure, h.type]
+      exact means.tag
     · cases h
   | deref t =>
     refine ⟨hA.type, hT.2, fun h => absurd h Bool.false_ne_true, reads (Or.inr rfl) ?_⟩

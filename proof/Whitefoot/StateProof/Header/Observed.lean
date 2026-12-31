@@ -958,11 +958,8 @@ theorem observe_absent (laws : StateLaws σ) {a c : Owned} (hh : SameHeader a c)
         rw [(List.cons.inj h).1] at hp
         exact (not_below base k [] hp).elim
     | payload u f =>
-      rw [step_payload, step_payload] at h ⊢
-      have ht : a.tag? = none := map_ofNat_inj (congrArg ObservedPart.number (List.cons.inj h).1)
-      have hc : (some c).bind Owned.tag? = none := hh.1.symm.trans ht
-      rw [hc]
-      rfl
+      rw [step_payload, step_payload] at h
+      exact Bool.noConfusion (show true = false from congrArg ObservedPart.present (List.cons.inj h).1)
     | index z =>
       cases he : σ.element ty with
       | none => rw [step_index_none idx z o base ty _ false he, step_index_none idx z o base ty _ false he]
