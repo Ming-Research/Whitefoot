@@ -599,17 +599,19 @@ reads each variable's own binding. The copy asks nothing of the reference
 [REF-2], but a variable some way to the node does not bind may hold no value
 to copy, so the analysis refuses it there (`preparationRejection`). -/
 
-/-- A body with an owned `x` and `more` and a reference variable `r`. -/
-def withReference (nodes : List (Node T)) : Lowered :=
+/-- A body with an owned `x` and `more` and a reference variable `r`. The
+points `saving` hold `r` saved, as a reference to `x`. -/
+def withReference (nodes : List (Node T)) (saving : List Nat := []) : Lowered :=
   { prog := [{ results := ["Status"],
-               locals := [("x", "u64", .own), ("more", "bool", .own), ("r", "u64", .ref)], nodes }] }
+               locals := [("x", "u64", .own), ("more", "bool", .own), ("r", "u64", .ref)], nodes }],
+    saved := saving.map fun j => ((0, j), [("r", .ref (Place.binding ([], 0) "x"))]) }
 
 /-- A body whose nodes prepare `r` after the nodes `before`, each of which
 goes to the next. -/
 def prepares (before : List (List (Ev T))) (owned : List String) : Lowered :=
   withReference ((before.zipIdx.map fun (evs, i) => nd evs [i + 1]) ++
     [nd [.prepareRef "r"] [before.length + 1], nd [.scopeExit [["r"] ++ owned]] [before.length + 2],
-     nd [retStatus 0] []])
+     nd [retStatus 0] []]) [before.length + 1]
 
 /-- `r` is declared and nothing binds it before its preparation. -/
 def preparesUnbound : Lowered := prepares [] []
@@ -636,19 +638,38 @@ def preparesJoined (both : Bool) : Lowered :=
     nd [.scopeExit [["r", "more", "x"]]] [7],
     nd [retStatus 0] []]
 
-/-- `r` is prepared at a loop's head. The loop's body binds it, or, where
-`entering`, the way into the loop does and the body ends its scope. -/
-def preparesAtHead (entering : Bool) : Lowered :=
+/-- `r` is prepared at a loop's head, node 3, which the run reaches twice.
+Where `entering`, the way into the loop binds it. The loop's body does `back`
+on the way to the head. -/
+def preparesAtHead (entering : Bool) (back : List (Ev T)) : Lowered :=
   withReference [
     nd [.init "x" (.leaf (lit (u 1)))] [1],
     nd [.init "more" (.leaf (lit (bool true)))] [2],
     nd (if entering then [.formRef "r" (B "x")] else [.read (B "x")]) [3],
     nd [.prepareRef "r"] [4],
     nd [.branch (B "more")] [5, 6],
-    nd [.assign (B "more") (.leaf (lit (bool false))),
-      if entering then .scopeExit [["r"]] else .formRef "r" (B "x")] [] (some 3),
+    nd (.assign (B "more") (.leaf (lit (bool false))) :: back) [] (some 3),
     nd [.scopeExit [["r", "more", "x"]]] [7],
-    nd [retStatus 0] []]
+    nd [retStatus 0] []] [4]
+
+/-- `r` leaves scope on the way back. -/
+def endsBack : List (Ev T) := [.scopeExit [["r"]]]
+
+/-- `r` is bound again on the way back. -/
+def bindsBack : List (Ev T) := [.formRef "r" (B "x"), .scopeExit []]
+
+/-- What `r` holds each time the run is to take the row of its preparation,
+node `j`, with nothing of an earlier row left to do. -/
+def heldAt (L : Lowered) (j : Nat) : List (Option Held) :=
+  (machines L 60 (Machine.start L)).filterMap fun m =>
+    (m.strand? []).bind fun st => st.frames.head?.bind fun f =>
+      if st.pending.isEmpty && f.point == (0, j) then some (m.store.root? (.binding f.act "r")) else none
+
+/-- `preparesBound` with the references its preparation is said to save, each
+by its name and the binding it refers to. -/
+def savesInstead (refs : List (String × String)) : Lowered :=
+  { preparesBound with
+    saved := [((0, 3), refs.map fun (x, target) => (x, Held.ref (Place.binding ([], 0) target)))] }
 
 -- The unbound one is stuck at the copy and meets every premise but the
 -- acceptance, which refuses it. A reference that has ended is still copied.
@@ -658,15 +679,29 @@ def preparesAtHead (entering : Bool) : Lowered :=
   [(some noRead, ["REF-1 at node 0"], []), (none, [], []), (none, [], [])]
 
 #eval expectEq "a reference one edge of a join does not bind, and one a loop's backedge does or does not deliver"
-  ([preparesJoined false, preparesJoined true, preparesAtHead false, preparesAtHead true].map fun L =>
+  ([preparesJoined false, preparesJoined true, preparesAtHead false bindsBack,
+      preparesAtHead true endsBack].map fun L =>
     (OwnCounter.rejectionsOf L).filter (·.startsWith "REF-1"))
   [["REF-1 at node 5"], [], ["REF-1 at node 3"], ["REF-1 at node 3"]]
 
-/-- What `r` holds each time the run stands at its preparation, node `j`. -/
-def heldAt (L : Lowered) (j : Nat) : List (Option Held) :=
-  (machines L 60 (Machine.start L)).filterMap fun m =>
-    ((m.strand? []).bind (·.frames.head?)).bind fun f =>
-      if f.point == (0, j) then some (m.store.root? (.binding f.act "r")) else none
+-- A reference bound before the loop, kept or bound again by the backedge, is
+-- bound at the head: the analysis accepts both, and their runs prepare it
+-- twice and meet every premise.
+#eval expectEq "a reference bound before a loop and prepared at its head"
+  (([[.scopeExit []], bindsBack] : List (List (Ev T))).map fun back =>
+    let L := preparesAtHead true back
+    ((OwnStops.stop L).map (·.1), OwnCounter.rejectionsOf L, missed L, (heldAt L 3).map (·.isSome)))
+  (List.replicate 2 (none, [], [], [true, true]))
+
+-- A preparing node whose row goes to a point that is no launch, or saves
+-- no reference, another one, another name or more than its node prepares, misses
+-- the premise on attempts and no other.
+#eval expectEq "a preparation whose row does not save what its node prepares"
+  (({ preparesBound with saved := [] } ::
+      [[], [("r", "more")], [("more", "x")], [("r", "x"), ("r", "x")]].map savesInstead).map missed)
+  (List.replicate 5 ["RowsAttemptTheirNode"])
+
+#guard missed (savesInstead [("r", "x")]) == []
 
 -- The reference that has ended is copied as it stands.
 #eval expectEq "the preparation of a reference that has ended"

@@ -310,7 +310,11 @@ def launched : List (String × String × List (String × DerivedSites.Listed)) :
     [("main", [0], 2, .run), ("main", [4], 2, .run)]),
   ("a loop that uses an outer reference", withMain "" ("let a = array_filled::<u64, 4>(value: 0_u64); let r = &a; " ++
       "for (i in 0_u64 .. 4_u64) { set r^[i] = 1_u64; }"),
-    [("main", [2], 1, .loop)])]
+    [("main", [2], 1, .loop)]),
+  ("a run in a loop that uses a reference bound outside it", withMain store ("let left = 0_u64; let right = 0_u64; " ++
+      "let r = &left; loop { store(slot: r, value: 3_u64); store(slot: &right, value: 5_u64); " ++
+      "if left == 3_u64 { break; } }"),
+    [("main", [0], 2, .run), ("main", [3, 0, 0], 2, .run)])]
 
 #eval expectNone "launches that differ from the bodies read with them" <| launched.flatMap fun (what, text, sites) =>
   (launchDifferences text sites).map fun d => s!"{what}: {d}\n"

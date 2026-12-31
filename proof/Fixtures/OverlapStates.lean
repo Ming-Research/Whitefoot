@@ -1808,18 +1808,34 @@ private def transferRun (skip moved : Bool) : Except String Unit := do
     if let .error what := transferRun skip moved then
       throw (IO.userError s!"ordered transfer failed with skip={skip}, moved={moved}: {what}")
 
-/-- Omitting a type can expose an older declaration of the same
-spelling. With the selected type present the alias reads the inner root. -/
-private def filteredAlias (present : Bool) : Bool :=
-  let scope := [("r", "inner"), ("r", "outer")]
-  let prior := [("outer", MT.owned Ty.u64)]
-  let acc := if present then ("inner", MT.ref (.one .u64)) :: prior else prior
-  let env := scope.filterMap fun (k, b) => (acc.lookup b).map (k, ·)
-  scope.lookup "r" == some "inner" &&
-    (env.lookup "r").any (·.same (if present then .ref (.one .u64) else .owned .u64))
+/-- The table's own step at `let q = r;`, where an inner reference `r` hides
+an owned one. With the inner root's type in the table `q` is a reference.
+Without it the step reads the owned type of the outer root, the mistake a
+table that lacks a type would make. Only the reading is run, with no claim
+that the source is accepted. -/
+private def filteredAlias (present : Bool) : Option Bool := do
+  let tree ← DeclaredPlaces.treeOf (text [] ["  let a = 7_u64;", "  let r = a;", "  if 0_u64 == 0_u64 {",
+    "    let r = &a;", "    let q = r;", "  }"])
+  let src := readSource tree
+  let f ← src.fn? "main"
+  let d := SiteTypes.read src
+  let step := bindingStep f d.base.field (d.expr DeclaredPlaces.params src f.name)
+    (d.inside DeclaredPlaces.params src f.name)
+  let pos : SPos := [2, 0, 1]
+  let before := ((bindingPositions f).takeWhile (· != pos)).foldl step (d.params src f.name)
+  let inner := binderName "r" [2, 0, 0]
+  let outer := binderName "r" [1]
+  let q := binderName "q" pos
+  guard (((scopeAt f pos).filter (·.1 == "r")).map (·.2) == [inner, outer] &&
+    (before.lookup inner).any (·.same (.ref (.one .u64))) &&
+    (before.lookup outer).any (·.same (.owned .u64)) && (before.lookup q).isNone)
+  let prior := if present then before else before.filter (·.1 != inner)
+  return ((step prior pos).lookup q).any (·.same (if present then .ref (.one .u64) else .owned .u64))
 
-#guard filteredAlias false
-#guard filteredAlias true
+#eval show IO Unit from do
+  for present in [false, true] do
+    unless filteredAlias present == some true do
+      throw (IO.userError s!"wrong type of an alias with present={present}")
 
 /-- The struct makes the site reader resolve signatures. The small
 parameter reader alone does not resolve this two-argument Result. -/
