@@ -381,7 +381,7 @@ theorem ofResults {r : StrandReach} (straight : r.redirect = []) : ∀ {ids : Li
           refine ofResults straight (h.ofWrite hw ?_) ?_ ok
           · rw [straight]
             exact to x (List.mem_of_find?_eq_some look) d is_
-          · rw [FrameStep.lifecycleWrite_strands hw]
+          · rw [lifecycleWrite_strands hw]
             exact to
         · cases ok
       · cases ok
@@ -581,7 +581,8 @@ private theorem released {ok : Place → Prop} {rel : List (Place × (Owned → 
 private theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : List (Frame P)} {ctl : Control P}
     {accs : List Access} {eff e : List Effect} (h : applyControl env m st f callers ctl accs eff = .next n e)
     (hm : m.Unopened X) (hst : st.Unopened) (eq : st.frames = f :: callers) (straight : st.reach.redirect = [])
-    (good : ctl.Unopened Y) (mem : st ∈ m.strands) (runs : st.mode = .run) (ids : (n.strands.map (·.id)).Nodup)
+    (good : ctl.Unopened Y) (mem : ∃ z ∈ m.strands, z.id = st.id) (runs : st.mode = .run)
+    (ids : (n.strands.map (·.id)).Nodup)
     (births : ∀ x ∈ n.strands, x.mode = .run → ∀ g ∈ x.frames, Y g.point → X g.act) : n.Unopened X := by
   obtain ⟨frames, result, owes, mode⟩ := hst
   have own : ∀ d ∈ f.dests, d.Unopened := frames f (by rw [eq]; exact List.mem_cons_self)
@@ -596,6 +597,10 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : Lis
   have to : ∀ {p : Place}, p.Unopened → (st.reached p).Unopened := fun {p} ok => by
     rw [moved straight]
     exact ok
+  have bound : ∀ (act : ActId) (as : List (String × Held)), (∀ a ∈ as, namesOpened a.1 = false) ∨ X act →
+      Machine.Unopened X { m with store := bindArgs m.store act as } :=
+    fun _ _ ok => ⟨hm.store.bind ok, hm.strands⟩
+  obtain ⟨z, hz, sameId⟩ := mem
   cases ctl with
   | goto next =>
     simp only [applyControl] at h
@@ -604,47 +609,58 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : Lis
   | call entry args dests resume =>
     simp only [applyControl] at h
     cases h
-    have fresh := births _ (set_mem (z := st) (by
-      show st ∈ (Machine.emit _ _ _).strands
+    have fresh := births _ (set_mem (z := z) (by
+      show z ∈ (Machine.emit _ _ _).strands
       rw [Machine.emit_strands]
-      exact mem) rfl) runs _ List.mem_cons_self
-    refine set (counted (emit (remade hm rfl (hm.store.bind (good.1.imp id fresh))) _ _) _ _)
+      exact hz) sameId) runs _ List.mem_cons_self
+    refine set (counted (emit (bound _ _ (good.1.imp id fresh)) _ _) _ _)
       ⟨fun g hg => ?_, result, owes, mode⟩
     rcases List.mem_cons.mp hg with rfl | hg
     · exact good.2
     · exact here _ rfl g hg
   | ret results =>
-    cases callers <;> simp only [applyControl] at h
-    all_goals repeat' split at h
-    all_goals first
-      | (cases h; done)
-      | (cases h
-         exact emit (keep hm rfl rfl) _ _)
-      | (cases h
-         refine set (remade hm (lifecycleWrite_strands (by assumption)) (hm.store.ofWrite (by assumption)
-           (binding_unopened (by decide +kernel)))) ⟨fun _ no => absurd no List.not_mem_nil, result, ?_, mode⟩
-         intro o d mem
-         rcases List.mem_cons.mp mem with no | mem
-         · cases no
-         · cases List.mem_singleton.mp mem)
-      | (cases h
-         refine set (remade (m := Machine.dropActivation (m.emit st.id (activationEnd m f.act)) f.act) ?_
-           (writePairs_strands (by assumption)) (SlotsUnopened.ofPairs ?_ (by assumption) (by
-             first
-               | exact returned straight own
-               | exact zipped straight own
-               | exact fun _ no => absurd no List.not_mem_nil))) ⟨rest_, result, owes, mode⟩
-         · exact remade (emit hm _ _) rfl ((emit hm _ _).store.drops [f.act])
-         · exact (emit hm _ _).store.drops [f.act])
-      | (cases h
-         exact set (ended hm _ _) ⟨fun _ no => absurd no List.not_mem_nil, result, owes, mode⟩)
+    have sent := emit hm st.id (activationEnd m f.act)
+    have gone : (Machine.dropActivation (m.emit st.id (activationEnd m f.act)) f.act).Unopened X :=
+      ⟨sent.store.drops [f.act], sent.strands⟩
+    cases callers with
+    | cons g rest =>
+      simp only [applyControl, List.isEmpty_cons, Bool.and_false, Bool.false_eq_true, ↓reduceIte] at h
+      repeat' split at h
+      all_goals first
+        | (cases h; done)
+        | (cases h
+           have written := ‹writePairs _ _ _ _ = _›
+           refine set (remade gone (writePairs_strands written) (SlotsUnopened.ofPairs gone.store written ?_))
+             ⟨rest_, result, owes, mode⟩
+           first
+             | exact returned straight own
+             | exact zipped straight own
+             | exact fun _ no => absurd no List.not_mem_nil)
+    | nil =>
+      simp only [applyControl, List.isEmpty_nil, Bool.and_true, ↓reduceIte] at h
+      repeat' split at h
+      all_goals first
+        | (cases h; done)
+        | (cases h
+           refine emit ?_ _ _
+           exact ⟨hm.store, hm.strands⟩)
+        | (cases h
+           have stored := ‹lifecycleWrite _ _ _ _ _ = _›
+           refine set (remade hm (lifecycleWrite_strands stored) (hm.store.ofWrite stored
+             (binding_unopened (by decide +kernel)))) ⟨fun _ no => absurd no List.not_mem_nil, result, ?_, mode⟩
+           intro o d mem
+           rcases List.mem_cons.mp mem with no | mem
+           · cases no
+           · cases List.mem_singleton.mp mem)
+        | (cases h
+           exact set (ended hm _ _) ⟨fun _ no => absurd no List.not_mem_nil, result, owes, mode⟩)
   | tail entry args rel =>
     simp only [applyControl] at h
     repeat' split at h
     all_goals first
       | (cases h; done)
       | (cases h
-         refine set (counted (emit (remade hm rfl (hm.store.bind (.inl good))) _ _) _ _)
+         refine set (counted (emit (bound _ _ (.inl good)) _ _) _ _)
            ⟨fun g hg => ?_, result, ?_, mode⟩
          · rcases List.mem_cons.mp hg with rfl | hg
            · exact own
@@ -657,8 +673,9 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : Lis
     cases h
     let started : Strand P :=
       { id := f.origin ++ [(m.counts f.origin).started],
-        frames := [{ point := entry, act := (f.origin ++ [(m.counts f.origin).started], 0),
-          origin := f.origin ++ [(m.counts f.origin).started] }],
+        frames := [
+          { point := entry, act := (f.origin ++ [(m.counts f.origin).started], 0),
+            origin := f.origin ++ [(m.counts f.origin).started] }],
         resultTo := dest, resultRelease := walk }
     rw [set_ids, Machine.emit_strands] at ids
     have fresh : Y entry → X (f.origin ++ [(m.counts f.origin).started], 0) := by
@@ -667,7 +684,7 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : Lis
         exact List.mem_append_right _ List.mem_cons_self
       · have ids : ((m.strands ++ [started]).map (·.id)).Nodup := ids
         rw [List.map_append] at ids
-        exact (List.nodup_append.mp ids).2.2 _ (List.mem_map_of_mem (f := (·.id)) mem) _ List.mem_cons_self same.symm
+        exact (List.nodup_append.mp ids).2.2 _ (List.mem_map.mpr ⟨z, hz, sameId⟩) _ List.mem_cons_self same.symm
     refine set (emit (counted ?_ _ _) _ _) ⟨here _ rfl, result, owes, mode⟩
     refine append hm rfl (hm.store.bind (good.1.imp id fresh))
       ⟨fun g hg d hd => ?_, good.2, fun _ _ mem => ?_, True.intro⟩
@@ -844,7 +861,7 @@ private theorem own {s : StrandId} {e : List Effect} (straight : ∀ st ∈ m.st
           · rw [Machine.noteClaims_store, Machine.emit_store]
             exact clean
           · rw [Machine.noteClaims_strands, Machine.emit_strands]
-            exact mem
+            exact ⟨st, mem, rfl⟩
     · rename_i kids cells next joins
       have joins : st.mode = .joining kids cells next := joins
       rw [joins] at mode
@@ -875,7 +892,7 @@ private theorem own {s : StrandId} {e : List Effect} (straight : ∀ st ∈ m.st
           cases h
           refine set (remade (emit hm _ _) (lifecycleWrite_strands stored) ((emit hm _ _).store.ofWrite stored ?_))
             (goto ⟨frames, result, owes, True.intro⟩)
-          exact Place.unopened_of (by rw [moved plain]) mode.1
+          exact Place.unopened_of (p := dest) (congrArg Place.root (moved plain dest)) mode.1
         · cases h
     · simp only [atomicStep] at h
       repeat' split at h
@@ -948,8 +965,11 @@ theorem Machine.Unopened.step [Code C P] {c : C} {env : Env} {m n : Machine P} {
     simp only [stepBy, next] at step
     split at step
     · cases step
-      exact keep (own straight rows ids births next hm) rfl rfl
+      exact keep (own (n := n') straight rows ids births next hm) rfl rfl
     · cases step
+
+private theorem kind_root (k : ObjKind) {o : ObjId} {a : ActId} {n : String} : k.root o ≠ .binding a n := by
+  cases k <;> exact fun no => nomatch no
 
 /-- An execution starts from such a machine. -/
 theorem Machine.Unopened.start [Code C P] {c : C} (caller : (Code.entryStart (P := P) c).CallerPlain)
@@ -961,9 +981,11 @@ theorem Machine.Unopened.start [Code C P] {c : C} (caller : (Code.entryStart (P 
     | some h =>
       refine absurd opened ?_
       rcases Machine.start_root?_some found with held | ⟨_, _, _, is, _⟩
-      · cases held with
-        | arg mem => rw [args _ mem]; exact Bool.false_ne_true
-        | caller mem => rw [(caller _ (List.mem_map_of_mem mem)).bound]; exact Bool.false_ne_true
+      · generalize root : Root.binding a n = r at held
+        cases held with
+        | arg mem => cases root; rw [args _ mem]; exact Bool.false_ne_true
+        | caller mem => cases root; rw [(caller _ (List.mem_map_of_mem mem)).bound]; exact Bool.false_ne_true
+        | object => exact absurd root.symm (kind_root _)
       · cases is
   · obtain rfl := List.mem_singleton.mp hst
     refine ⟨fun f hf d hd => ?_, fun _ is => ?_, fun _ _ mem => ?_, True.intro⟩

@@ -246,7 +246,7 @@ theorem arm_tidy {m : Option (Matched σ)} {after steps : List (Act σ)} {v : St
       exact word_free (binders k a at_ b hb)
     have inner := hm m' rfl (takes.map (·.1) ++ after ++ takes.map (·.2))
       (Free.tidy (free_append (free_append first free) second))
-    have fact : Tidy pos [Act.arm v pats k n] := Free.tidy (free_cons (fun _ no => False.elim no) free_nil)
+    have fact : Tidy pos [Act.arm (σ := σ) v pats k n] := Free.tidy (free_cons (fun _ no => False.elim no) free_nil)
     have whole := tidy_append fact inner
     simp only [List.append_assoc] at whole
     simp only [List.append_assoc]
