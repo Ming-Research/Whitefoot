@@ -322,6 +322,31 @@ def startApart (st : Store) (act : ActId) (ps : RPlace String × RPlace String) 
     | some (.one P), some (.one Q) => P.root != Q.root
     | _, _ => false
 
+/-- Selections of one place each, or of none, whose places have different roots. -/
+theorem roots_apart {R S : Root} (ne : R ≠ S) (a b : Option Sel) (left : ∀ x, a = some x → ∃ q : Place, x = .one q ∧ q.root = R)
+    (right : ∀ y, b = some y → ∃ q : Place, y = .one q ∧ q.root = S) :
+    ((((a.map Sel.reach).getD []).all fun x => ((b.map Sel.reach).getD []).all fun y => !x.overlaps y) &&
+      (((a.map Sel.reach).getD []).all fun x => !((b.bind Sel.base?).any x.covers)) &&
+      (((b.map Sel.reach).getD []).all fun y => !((a.bind Sel.base?).any y.covers))) = true := by
+  cases a with
+  | none =>
+    cases b with
+    | none => rfl
+    | some y =>
+      obtain ⟨q, rfl, _⟩ := right y rfl
+      rfl
+  | some x =>
+    obtain ⟨p, rfl, hp⟩ := left x rfl
+    cases b with
+    | none => rfl
+    | some y =>
+      obtain ⟨q, rfl, hq⟩ := right y rfl
+      have off : p.overlaps q = false := Bool.eq_false_iff.mpr fun ov =>
+        ne (hp.symm.trans ((StepsPass.overlap_root ov).trans hq))
+      show ((((!p.overlaps q && true) && true) && true) && true) = true
+      rw [off]
+      rfl
+
 theorem start_apart {st : Store} {act : ActId} {ps : RPlace String × RPlace String} (h : startApart st act ps = true)
     (v : Valuation) : (Query.apart ps.1 ps.2).holds siteCells v st act = true := by
   unfold startApart at h
@@ -329,28 +354,9 @@ theorem start_apart {st : Store} {act : ActId} {ps : RPlace String × RPlace Str
   obtain ⟨⟨one, two⟩, roots⟩ := h
   split at roots
   · rename_i P Q hP hQ
-    have ne : P.root ≠ Q.root := bne_iff_ne.mp roots
-    have left : ∀ x, concretize siteCells v st act ps.1 = some x → ∃ q : Place, x = .one q ∧ q.root = P.root :=
-      fun x h => ⟨_, concretize_plain one hP h, rfl⟩
-    have right : ∀ x, concretize siteCells v st act ps.2 = some x → ∃ q : Place, x = .one q ∧ q.root = Q.root :=
-      fun x h => ⟨_, concretize_plain two hQ h, rfl⟩
-    unfold Query.holds
-    cases hx : concretize siteCells v st act ps.1 with
-    | none =>
-      cases hy : concretize siteCells v st act ps.2 with
-      | none => rfl
-      | some y =>
-        obtain ⟨q, rfl, _⟩ := right y hy
-        simp
-    | some x =>
-      obtain ⟨p, rfl, hp⟩ := left x hx
-      cases hy : concretize siteCells v st act ps.2 with
-      | none => simp [Sel.base?]
-      | some y =>
-        obtain ⟨q, rfl, hq⟩ := right y hy
-        have off : p.overlaps q = false := Bool.eq_false_iff.mpr fun ov =>
-          ne (hp.symm.trans ((StepsPass.overlap_root ov).trans hq))
-        simp [Sel.base?, Sel.reach, off]
+    exact roots_apart (bne_iff_ne.mp roots) (concretize siteCells v st act ps.1) (concretize siteCells v st act ps.2)
+      (fun x h => ⟨_, concretize_plain one hP h, rfl⟩)
+      (fun x h => ⟨_, concretize_plain two hQ h, rfl⟩)
   · cases roots
 
 /-- What is asked of two places of different members, where the judgment

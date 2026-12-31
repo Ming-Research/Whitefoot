@@ -67,9 +67,11 @@ theorem external_apart {i j : Nat} {ans : Query String → Bool} (A : Answers i 
     (use_ : LocTouches false siteCells (fun _ => j) (fr'.recalled later' now) fr'.act (fr'.seenTargets tg)
       (.path arrayPath) (w.renamed fr'.rooted)) : False := by
   have one := external_touch (u := joinSides (fun _ => i) (fun _ => j)) (tg' := tg) (loc' := side 0) (before := before)
-    home (fun s hs => array s (by rcases hs with h | h | h <;> simp [h])) rfl ⟨rfl, rfl, rfl⟩ write
+    home (fun s hs => array s (by rcases hs with h | h | h <;> simp [h])) rfl
+    (show (Loc.path arrayPath).ReadsAs (fun _ => i) (joinSides (fun _ => i) (fun _ => j)) tg tg (side 0) from ⟨rfl, rfl, rfl⟩) write
   have two := external_touch (u := joinSides (fun _ => i) (fun _ => j)) (tg' := tg) (loc' := side 1) (before := before)
-    home' (fun s hs => array s (by rcases hs with h | h | h <;> simp [h])) rfl ⟨rfl, rfl, rfl⟩ use_
+    home' (fun s hs => array s (by rcases hs with h | h | h <;> simp [h])) rfl
+    (show (Loc.path arrayPath).ReadsAs (fun _ => j) (joinSides (fun _ => i) (fun _ => j)) tg tg (side 1) from ⟨rfl, rfl, rfl⟩) use_
   exact touches_apart (o := rowless) (entry := before) one two (grounded A held)
 
 /-- At the loop's launch of an execution of `mixed`: the array was there before
