@@ -47,9 +47,17 @@ would save about 1% in daily use, so this is not done.
 `lean-replay.pl` takes the seconds of each module from the products of twelve
 passed runs, divided by the speed of its machine, and ends them on 3, 4, 6 and 8
 equal machines with the workflow's own division. A part spends about 105 s
-outside the build. Together the twelve end after 6,747 s on eight machines and
-7,977 s on six: six take about 13% less machine time and 18% longer to build.
-The decision for eight was taken on such numbers, and these do not change it.
+outside the build. The twelve together:
+
+| machines | ends after, s | against eight | machine time against eight |
+| ---: | ---: | ---: | ---: |
+| 3 | 13,594 | +101% | -30% |
+| 4 | 10,798 | +60% | -25% |
+| 6 | 7,977 | +18% | -13% |
+| 8 | 6,747 | | |
+
+The machine time counts the 105 s of each part. The decision for eight was taken
+on such numbers, and these do not change it. (Run 53039428391.)
 
 ## Steadier times to divide by
 
@@ -57,6 +65,20 @@ The kept times of one module differ between builds. With the times of the run
 itself, which no record can know, the twelve builds would end after 6,050 s
 instead of 6,747 s, 10% sooner. The shortest of the last five records gives
 6,613 s (2%), their median 6,691 s (1%). That is not worth keeping several records.
+
+## Machines that take over modules while they build
+
+A machine that has nothing to do could take a module that a slower one has not
+begun. That corrects a division made from wrong times or speeds. Speeds are
+measured in the run itself since #2436. For wrong times the replay gives an
+estimate of the gain: the division that knows the run's own times ends 10% sooner on
+equal machines. It is not a strict bound, as the division is not the best one
+possible, and it says nothing of a machine whose speed changes during a build. The
+build steps of the eight machines took 8,977 s for the longest and 8,444 s on the
+mean, summed over the twelve runs, and in nine runs the longest was within 10% of
+the mean. Those times include waiting for another machine's modules. Taking over needs a
+place where all machines agree, module by module, who builds what, while the
+machines share only the run's artifacts. This is not done.
 
 ## Compiling the edited modules first
 
