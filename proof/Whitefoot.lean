@@ -1917,6 +1917,9 @@ public import Whitefoot.SafetyProof.LaunchBatch
 public import Whitefoot.SafetyProof.SourceBirth
 public import Whitefoot.SafetyProof.LaunchHomes
 public import Whitefoot.SafetyProof.FirstHomes
+public import Whitefoot.SafetyProof.FirstOperands
+public import Whitefoot.SafetyProof.LaunchBinder
+public import Whitefoot.SafetyProof.LaunchTurn
 public import Whitefoot.SafetyProof.MemberFirstRow
 public import Whitefoot.SafetyProof.MemberOperands
 public import Whitefoot.SafetyProof.MemberArguments

@@ -1,5 +1,7 @@
 import Whitefoot.DescribeProof.Expressions.OperationShape
 import Whitefoot.SafetyProof.FirstHomes
+import Whitefoot.SafetyProof.FirstOperands
+import Whitefoot.SafetyProof.LaunchTurn
 import Whitefoot.SiteLaunches
 import Fixtures.SafetyControls
 import Fixtures.Review2358Evaluation
@@ -726,4 +728,106 @@ theorem selectedAtCut (c : FirstCut w src start received env m b y k row)
   d.localDomain (v := val _ c d.point)
     (fun _ => ⟨laws, selected, wf, a, cover, fold⟩) args.1 ok
 
+end Probe.MemberReading
+
+namespace Probe.MemberReading
+open Kernel Kernel.MemberEntry Kernel.CallProof
+
+/-- A counted launch follows its own guard and a run its own reference
+reads. The client gives no earlier turn, frame, phase or transfer. -/
+example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {p j : Nat} {st : Strand SourcePt} {g : Frame SourcePt} {es : Entries}
+    {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey} {ty : SourceTyping}
+    (inputs : CalleeRows.Inputs code ty) (run : RunTo code env ms p)
+    (L : MemberLaunch code env ms p j st g es cs q y k) {site : SourceSite}
+    (atSite : code.code.siteAt g.point = some site) :
+    (site.form = .run → Preparation code env ms j st g) ∧
+    (site.form ≠ .run → ∃ n : Fin j, ∃ parent frame fs events,
+      (ms n.val).strand? st.id = some parent ∧ parent.frames = frame :: fs ∧
+      frame.point.fn = site.fn ∧ frame.point.pos = site.first ∧ frame.point.phase = 2 ∧
+      execRow parent.reach (Code.rowAt code frame.point frame.act) (ms n.val).store [] =
+        .ok (ms n.val).store events (.goto g.point)) := by
+  refine ⟨SavedTurn.runPreparation inputs run L atSite, fun loop => ?_⟩
+  obtain ⟨n, parent, frame, fs, events, look, stack, _, _, name, pos, phase, _, ran⟩ :=
+    SavedTurn.guardBefore inputs run L atSite loop
+  exact ⟨n, parent, frame, fs, events, look, stack, name, pos, phase, ran⟩
+
+/-- `BeforeLaunch` for every launch at this edge, with no recorded read,
+header or separation of the loop's binder among the inputs. -/
+theorem historyFromRun {R : Reader} {src : SourceProgram} {start : EntryStart}
+    {received : start.Formed} {env : Env} (w : Witness R)
+    {m b : Machine SourcePt} {y : StrandId} {k : MemberKey}
+    (accepted : R.Accepts src) (rows : RowPremises w src env start received)
+    (formed : SitesFormed (R.code src)) (reads : R.Reads src)
+    (names : ReaderNames (R.code src).base.params (R.code src).base.source)
+    (rest : ∀ ms p j st g es cs q, ms p = m → ms (j+1) = b →
+      ∀ L : MemberLaunch (R.started src start received) env ms p j st g es cs q y k,
+      EndpointsTyped (R.started src start received) ms j st g ∧
+      (∀ x v prior rest, g.point.refs = prior ++ (x,v)::rest → x ∉ rest.map Prod.fst →
+        ∀ c a place, Uses w src (es[k.index]'L.index).1 c a place x → ∀ ts, v.targets = some ts →
+        ∃ root i, (ms j).store.rootExists root = true ∧
+          ∀ h, a.holders.find? (·.name == x) = some h →
+          ∀ n r, ReadAt (R.started src start received) env ms j st g x v n r → ∃ bound,
+            Copies (R.started src start received) env ms root x v ts i bound n r ∧
+            Trail w src (R.started src start received) env ms j root ts v i bound h (ms j).trace a)) :
+    BeforeLaunch w src start received env m b y k := by
+  intro ms p j run last post st g es cs q L _ _ _
+  obtain ⟨typed, trail⟩ := rest ms p j st g es cs q last post L
+  exact starterHistory w (CalleeRows.inputs rows accepted.contexts formed) run L reads names typed trail
+
+#print axioms historyFromRun
+end Probe.MemberReading
+
+namespace Probe.MemberReading
+open Kernel Kernel.MemberEntry Kernel.StateProof
+
+variable {R : Reader} {w : Witness R} {src : SourceProgram} {start : EntryStart}
+  {received : start.Formed} {env : Env} {m b : Machine SourcePt} {y : StrandId} {k : MemberKey}
+  {row : Row SourcePt}
+
+/-- The bounds of a page at any cut whose operand has a value. The row after
+the cut is arbitrary, so the page may still fail to form in the machine. -/
+theorem pageAtCut (c : FirstCut w src start received env m b y k row)
+    {val : CutValuation w src start received env m b y k}
+    (reading : RangeReading w src start received env m b y k val)
+    {s : SourceSite} {fn : SourceFn} {member : SoloMember} (judged : c.Judged s fn member)
+    {form : RangeForm} {node : Tree} {x : Owned}
+    (listed : (c.f.point.pos, node) ∈ (context (R.code src) s fn member).nodes)
+    (forms : c.formsRange (context (R.code src) s fn member) form node [x]) :
+    ∃ d : RangeInput (context (R.code src) s fn member), ∃ i,
+      (d.selector = .page i ∨ d.selector = .segment i) ∧ judgeRange rowDerives d.here d.root d.path d.selector = [] ∧
+      OperandHolds (siteStateSetting (context (R.code src) s fn member).src) d.here (val _ c d.point) i (.owned x) := by
+  obtain ⟨d, at_, _, values⟩ := reading _ c s fn member judged form node [x] listed forms
+  have size := d.len
+  have clean := d.judged judged.proved
+  obtain ⟨held, _, _, selects, _⟩ := at_
+  rw [values] at size held
+  cases form with
+  | descriptor dsc q =>
+    obtain ⟨i, eq⟩ := selects
+    have sel : d.selector = .page i ∨ d.selector = .segment i := by
+      rw [eq] at size ⊢
+      generalize dsc.selector = chosen at size ⊢
+      cases chosen with
+      | segment => exact .inr rfl
+      | all => cases size
+      | page => exact .inl rfl
+    refine ⟨d, i, sel, clean, held i x ?_⟩
+    rcases sel with sel | sel <;> rw [sel] <;> exact List.mem_cons_self
+  | run sub base =>
+    obtain ⟨_, _, _, _, eq⟩ := selects
+    rw [eq] at size
+    cases size
+
+/-- A run whose endpoints are in the wrong order stops in the machine, with
+both its operands evaluated, and has no clean judgment without a length. -/
+example : RangeForm.row (Q := SourcePt) (.run none (.owned .unit))
+    [.owned (.int 64 false 2), .owned (.int 64 false 1)] (fun _ => .finish (.ret [])) =
+      .outside "a run whose lower endpoint is past its upper one" := rfl
+
+/-- The whole of a segmented storage reads its descriptor with no operand. -/
+example (d : DescriptorBorrow) (q : KeyedPlace) (k : Held → Row SourcePt) :
+    RangeForm.row (.descriptor d q) [] k = withDescriptor d q (.owned (.int 64 false 0)) k := rfl
+
+#print axioms pageAtCut
 end Probe.MemberReading
