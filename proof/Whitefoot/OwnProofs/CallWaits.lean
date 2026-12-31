@@ -2443,22 +2443,6 @@ theorem CheckedCall.operandsAtCall {G : TargetMap}
     ⟨first, finish.storeBefore, Nat.le_trans start (Nat.le_trans (Nat.le_add_right _ _) limit), Nat.le_refl _⟩
     (h.argumentEdits (d := d) last callee cut good shared facts (List.mem_of_getElem? actual) hl right)
 
-theorem CheckedCall.valuesAtCall {G : TargetMap} {fresh : ActId}
-    (h : CheckedCall d.context (d.R.val d.m d.f) d.m.store d.store d.f.act
-      (stateBeforeLast d.context d.input d.node.evs) cb args (callActuals e) (callOffset e))
-    (selectedAt : RowBoundarySelected)
-    (last : d.node.evs.getLast? = some e) (callee : e.callee = some (fa, ws))
-    (body : d.R.prog[fa]? = some cb) (cut : d.boundary d.node.evs.dropLast before prior)
-    (good : Joins.Good (fun _ => True) (stateBeforeLast d.context d.input d.node.evs))
-    (shared : targetsShared d.R.tc (d.R.val d.m d.f) before (d.R.rootTy d.st.frames before)
-      d.b d.f.act G (stateBeforeLast d.context d.input d.node.evs) = true)
-    (facts : RowComparison.Facts d.R.tc d.context.proves (d.R.val d.m d.f) d.m.store before d.f.act)
-    (bind : EntryBindings cb d.store fresh args)
-    (roots : ArgumentRoots d.context before (d.R.rootTy d.st.frames before) d.f.act
-      (stateBeforeLast d.context d.input d.node.evs) (callActuals e)) :
-    ArgumentValues d.R.tc d.store (d.R.rootTy d.st.frames d.store) cb args :=
-  (h.operandsAtCall (d := d) selectedAt last callee body cut good shared facts roots).2 fresh bind
-
 theorem CheckedCall.rowBefore
     (h : CheckedCall d.context (d.R.val d.m d.f) d.m.store d.store d.f.act
       (stateBeforeLast d.context d.input d.node.evs) cb args (callActuals e) (callOffset e))
@@ -3455,22 +3439,6 @@ theorem RowDone.passedReadyOfIdle (d : RowDone C P Ty)
   intro g _ _ mem valid _ _ _ x lookup _
   exact d.holderReady selected cut facts.cells facts.ranges idle entries dests
     (by rw [(d.toRowRun.capturePositions _).2.2.1]; exact mem) valid lookup
-
-theorem RowDone.passedReady (d : RowDone C P Ty)
-    (selected : RowBoundarySelected) {e : Ev Ty} {G : TargetMap}
-    {before : Store} {prior : List RowEvent} (cut : d.boundary d.node.evs.dropLast before prior)
-    (facts : RowComparison.Facts d.R.tc d.context.proves (d.R.val d.m d.f) d.m.store before d.f.act)
-    {entry resume : P} {args : List (String × Held)} {saved : List Place}
-    (ctl : d.ctl = .call entry args saved resume)
-    (entries : ∀ E ∈ rowEntryTargets d.m.store d.b d.f.act d.j, outsideAct d.f.act E = true →
-      ∃ t, placeTyped d.R.tc before (d.R.rootTy d.st.frames before) t E = true ∧
-        holdsFitExcept d.R.tc before t E [] = true)
-    (dests : ∀ H ∈ d.ctl.pendingDest, outsideAct d.f.act H = true →
-      (∃ E ∈ rowEntryTargets d.m.store d.b d.f.act d.j, E.covers H = true) ∧
-      ∃ t w, pendingPosition d.R.tc before (d.R.rootTy d.st.frames before) t H = true ∧
-        before.get? H = some (.owned w) ∧ fitsTy d.R.tc t w = true) :
-    PassedReady d.toRowContext e before G :=
-  d.passedReadyOfIdle selected cut facts (by simp [ctl, Control.waitingBinder]) entries dests
 
 /-- A place a `writes` entry selects below its parameter's entry target
 covers a reached entry target only where the target also covers it: two

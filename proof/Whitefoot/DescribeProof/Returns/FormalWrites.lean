@@ -119,16 +119,6 @@ theorem CutAt.places (laws : StateLaws σ) {ty : σ.Ty} {row : RowRegion}
 
 end StaticPath
 
-/-- Recover the cut in version coordinates from physical containment.
-For a range, separation identifies the ordinal in the original capture. -/
-theorem BelowCut.of_under_entry {row : List RowEntry} {e : RowEntry} {d : FormalReads}
-    {saved : Store} {act : ActId} {h : Held} {q : Path} {p : Place}
-    (mem : e ∈ row) (write : e.cat = .writes) (param : e.path.param = d.parameter)
-    (entry : saved.root? (.binding act (entryName d.parameter)) = some h)
-    (apart : Kernel.StateProof.CallWrites.Apart h) (placed : placeOf h q = some p) (under : UnderEntry saved act e p) :
-    BelowCut row d h p q := by
-  exact BelowCut.of_under mem write param entry under apart placed
-
 /-- Use the enclosing write entry at its original capture. The store is
 the caller's at the argument valuation, before the call takes effect. -/
 theorem ValueAt.before_call {σ : StateSetting} {row : List RowEntry} {alive : String → Prop}

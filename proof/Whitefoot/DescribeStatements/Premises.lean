@@ -306,7 +306,9 @@ symbolic code compares. `suppliedRead` extends the reading to the actual
 supplied declarations at their callers, including reads and clauses. `hostRead`
 says the same of the host functions, whose calls enter no body. `compared` is EFF-5's judgment in the store of each
 call (`ComparedCallsApart`) of an execution that took no parallel group's
-permission. `apart` says that the function's row and contract hold two places
+permission. `hostPaths` is the path part of that judgment at a call of the host,
+which passes nothing to an activation (`ComparedHostPaths`); `comparedHostPaths`
+proves it at one machine. `apart` says that the function's row and contract hold two places
 apart in the store of each such machine (`RowApartHoldsAt`), and `ranges` that
 they do for the elements a range still has where its window lost others
 (`RowRangesApartHoldsAt`). `own` says it of the entries of one parameter that EFF-5

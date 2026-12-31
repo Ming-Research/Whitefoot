@@ -50,17 +50,6 @@ def RootWrite {σ : StateSetting} (st : State σ) (t : RefTarget) (row : RowRegi
       | [] => whole = true
       | s :: _ => s.isStatic = false
 
-theorem RootWrite.of_index {σ : StateSetting} {st : State σ} {t : RefTarget} {row : RowRegion}
-    {i : String} {tail : SPath} (path : t.path = .index i :: tail) : RootWrite st t row := by
-  obtain ⟨part, member⟩ := capture_step st (st.nodes.length + 1) t
-  have someSteps : ∃ z, z ∈ st.targetSteps t [] := ⟨_, List.mem_map_of_mem member⟩
-  obtain ⟨⟨known, whole⟩, here⟩ := someSteps
-  refine ⟨known, whole, here, ?_⟩
-  intro steps _
-  unfold State.targetSteps at here
-  obtain ⟨way, _, eq⟩ := List.mem_map.mp here
-  cases way <;> cases eq <;> rw [path] <;> rfl
-
 private theorem root_anchor {root : SRoot} {steps known : List RStep} {whole : Bool}
     (force : match known with | [] => whole = true | s :: _ => s.isStatic = false)
     (aligned : CodePath.isAt ⟨root, steps.map RStep.duringCall⟩ (known.map RStep.duringCall) whole = true) :

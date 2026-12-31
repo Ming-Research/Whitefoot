@@ -462,22 +462,6 @@ theorem WriteParts.range_guarded {a : ArrivalAt σ} {t : RefTarget} {ty : σ.Ty}
   change pathOf st v t.root x.1 ⟨p.root, (p.path ++ r) ++ tail⟩ = some (r ++ tail)
   rw [List.append_assoc, pathOf, hp, versionPath_plain projection]
 
-theorem WriteParts.range_ordinary {a : ArrivalAt σ} {t : RefTarget} {ty : σ.Ty}
-    {b : RunBase} {es ks ps : List Place} {mode : Option RangeMode} {base : Place}
-    (cover : CoversUnder σ st a v) (ordinary : st.formal? t.root = none)
-    (held : contentIn (evalAll σ v st) (st.rangeSource t.root x.1).ref = some (.range b es ks))
-    (target : targetAt σ st v a.store t (.range b es ks) ty = true)
-    (typed : captureTyped σ ty mode a.store base (.range b es ks) = true)
-    (physical :
-      let idx := fun y => ((x.2.positions.map fun z => (z, contentIndex (evalAll σ v st) z)).lookup y).join
-      x.2.places σ idx ty (.range b es ks) (some (projectRange a.store es)) = some ps)
-    (locs : ∀ q ∈ es, (st.writeSource (st.locationsOf t) t.root x.1).locs ≠ [])
-    (within : heldWithin σ st v t x.1 = true)
-    (below : ∀ z ∈ ps, ∃ (i : Nat) (p : Place) (tail : Path), es[i]? = some p ∧ z = p.below tail ∧
-      StateProof.CallWrites.Takes (projectRange a.store es) (projectRange a.store es) (i :: tail)) :
-    WriteParts st v a.store x t (.range b es ks) ty (projectRange a.store es) :=
-  WriteParts.range_guarded cover ordinary held target typed physical locs (fun _ => within) below
-
 /-- Writing the entire referent needs no layout or index evidence.
 The capture check already types the only terminal observation. -/
 theorem whole_places {q p : Place} {ks : List Place} {ty : σ.Ty} {mode : Option RangeMode}
