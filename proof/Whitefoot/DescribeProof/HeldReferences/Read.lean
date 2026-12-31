@@ -391,21 +391,8 @@ theorem extent_unheld {S : State σ} {u : SValuation} {a : ArrivalAt σ} {A : Pl
   obtain rfl := Option.some.inj (held.symm.trans owned)
   cases refers
 
-def NewReference (S : State σ) (act : Act σ) (w : SValuation) (x : String) : Prop :=
-  (∃ name, act.makesReference? = some name ∧ x = (S.perform act).canon name) ∨
-  ∀ h t ty, contentIn (evalAll σ w (S.perform act)) x = some h → (S.perform act).tyOf x = some t →
-    σ.referent t = some ty → (S.perform act).placesKnown x = true → False
-
 /-- Beside the name an act gives a reference, no name that it adds is of a reference whose
 places the state knows. -/
-<<<<<<< c4db7158200fd03e77ec813a350f0d7917c48979
-theorem new_reference (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = true) {act : Act σ}
-    (formed : act.formedIn S = true) (gives : act.givesReference = true) {u w : SValuation} {a b : ArrivalAt σ}
-    (cover : CoversUnder σ S a u) {A : Place → σ.Ty → Prop} (al : Alive σ S u a A) (taken : ActTaken σ S u a b act)
-    (output : ActOutput S act u w)
-    {x : String} (old : S.has x = false) (new : (S.perform act).has x = true) :
-    NewReference S act w x := by
-=======
 theorem new_trackedWith (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = true) {act : Act σ}
     (formed : act.formedIn S = true) (gives : act.givesReference = true) {u w : SValuation} {a b : ArrivalAt σ}
     (cover : CoversUnder σ S a u) {A : Place → σ.Ty → Prop} {tr : String → Prop} (al : AliveWith σ S u a A tr) (taken : ActTaken σ S u a b act)
@@ -413,7 +400,6 @@ theorem new_trackedWith (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed 
     {out : String → Prop} (ordinary : ∀ x, Inactive (S.perform act) w x → out x)
     (made : ∀ name, act.makesReference? = some name → out ((S.perform act).canon name))
     {x : String} (old : S.has x = false) (new : (S.perform act).has x = true) : out x := by
->>>>>>> de7dcff8b2
   have wf := wellFormed_iff.1 wS
   obtain ⟨adds, wT'⟩ := perform_addsWF laws wf _ formed
   have wT := wT'.wellFormed
@@ -421,18 +407,6 @@ theorem new_trackedWith (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed 
   have notOld : n ∉ S.nodes := fun mem => by
     rw [has_of_mem mem] at old
     cases old
-<<<<<<< c4db7158200fd03e77ec813a350f0d7917c48979
-  have own : ∀ name, act.makesReference? = some name → n.name = name → NewReference S act w n.name := by
-    intro name makes eq
-    exact .inl ⟨name, makes, by rw [← eq, canon_of_has wT new]⟩
-  have unknownName : (S.perform act).placesKnown n.name = false → NewReference S act w n.name :=
-    fun no => .inr fun _ _ _ _ _ _ known => Bool.noConfusion (no.symm.trans known)
-  have silent : Silent n.kind → NewReference S act w n.name := fun k =>
-    unknownName (unknown_of_silent wT mem k)
-  have run : ∀ {name len : String} {ts : List RefTarget} {t : σ.Ty}, act.makesReference? = some name →
-      n ∈ ((S.addValue name (.ref ts) t).addValue len (.extent name) (σ.int 64 false)).nodes →
-      NewReference S act w n.name := by
-=======
   have own : ∀ name, act.makesReference? = some name → n.name = name → out n.name := by
     intro name makes eq
     have t := made name makes
@@ -443,7 +417,6 @@ theorem new_trackedWith (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed 
   have run : ∀ {name len : String} {ts : List RefTarget} {t : σ.Ty}, act.makesReference? = some name →
       n ∈ ((S.addValue name (.ref ts) t).addValue len (.extent name) (σ.int 64 false)).nodes →
       out n.name := by
->>>>>>> de7dcff8b2
     intro name len ts t makes mem
     rcases addValue_mem mem with mem | eq
     · rcases addValue_mem mem with mem | eq
@@ -502,17 +475,10 @@ theorem new_trackedWith (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed 
     rcases atomicEntry_mem fresh mem with mem | eq | k | ⟨x, ty', eq⟩
     · exact absurd mem notOld
     · subst eq
-<<<<<<< c4db7158200fd03e77ec813a350f0d7917c48979
-      exact unknownName unknown
-    · exact silent k
-    · subst eq
-      exact unknownName ((passes_on wT mem (.inl rfl)).2.trans unknown)
-=======
       exact ordinary _ (inactive_unknown unknown)
     · exact silent k
     · subst eq
       exact ordinary _ (inactive_unknown ((passes_on wT mem (.inl rfl)).2.trans unknown))
->>>>>>> de7dcff8b2
   | form name root path t extent =>
     rcases formRef_mem mem with mem | eq | k | ⟨ver, ts, e, x, ty, some_, hr, typed, eq⟩
     · exact absurd mem notOld
@@ -536,11 +502,7 @@ theorem new_trackedWith (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed 
         rw [same, ht, Option.bind_some, pathTy_canonical] at typed
         exact typed
       subst eq
-<<<<<<< c4db7158200fd03e77ec813a350f0d7917c48979
-      right
-=======
       apply ordinary
->>>>>>> de7dcff8b2
       intro h t' rty content typeN ref known
       obtain rfl : t' = ty := (Option.some.inj ((tyOf_of_mem (wf_parts wT).1 mem).symm.trans typeN)).symm
       have whole : path = [] := by
@@ -564,15 +526,8 @@ theorem new_tracked (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = tr
     (output : ActOutput S act u w) {s : Store} {B : Place → σ.Ty → Prop}
     (made : ∀ name, act.makesReference? = some name → Tracked σ (S.perform act) w s B ((S.perform act).canon name))
     {x : String} (old : S.has x = false) (new : (S.perform act).has x = true) : Tracked σ (S.perform act) w s B x := by
-<<<<<<< c4db7158200fd03e77ec813a350f0d7917c48979
-  rcases new_reference laws wS formed gives cover al taken output old new with ⟨name, makes, rfl⟩ | impossible
-  · exact made name makes
-  · intro h t ty content type ref known
-    exact (impossible h t ty content type ref known).elim
-=======
   exact new_trackedWith laws wS formed gives cover al taken output
     (out := Tracked σ (S.perform act) w s B) (fun _ => Inactive.tracked) made old new
->>>>>>> de7dcff8b2
 
 end HeldReferences
 end DescribeProof

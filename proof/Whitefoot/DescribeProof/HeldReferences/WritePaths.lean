@@ -44,7 +44,7 @@ theorem write_target {S : State σ} {v : SValuation} {a : ArrivalAt σ}
 
 theorem ordinary_from_target {S : State σ} {v : SValuation} {a : ArrivalAt σ}
     (laws : StateLaws σ) (cover : CoversUnder σ S a v)
-    {A : Place → σ.Ty → Prop} (al : Alive σ S v a A)
+    {A : Place → σ.Ty → Prop} {track : String → Prop} (al : AliveWith σ S v a A track)
     {t : RefTarget} {h : Held} {ty : σ.Ty} (target : targetAt σ S v a.store t h ty = true)
     (spots : ∀ x ∈ h.typedPlaces ty, Reached σ a.store A x.1 x.2 ∨
       (Wordlike σ a.store A x.1 ∧ ReadOnly S t.root))
@@ -320,7 +320,7 @@ cannot cover a reached slot. For a range use its anchor to recover the
 base, and each element separately to derive the type paths. -/
 theorem projected_copy_paths {S : State σ} {v : SValuation} {a : ArrivalAt σ}
     (laws : StateLaws σ) (cover : CoversUnder σ S a v)
-    {A : Place → σ.Ty → Prop} (al : Alive σ S v a A)
+    {A : Place → σ.Ty → Prop} {track : String → Prop} (al : AliveWith σ S v a A track)
     {t : RefTarget} {h : Held} {ty : σ.Ty} (settled : Settled σ S v a.store A t h ty)
     {d : FormalReads} (formal : S.formal? t.root = some d)
     (rooted : S.formalsRooted = true)
@@ -356,7 +356,7 @@ theorem projected_copy_paths {S : State σ} {v : SValuation} {a : ArrivalAt σ}
   refine ⟨y, by rw [roots]; exact mem, ?_⟩
   rcases settled.base ne p ver base parent hp hr ht hb y mem anchor with place | word
   · exact aligned_leads laws al.aligned place reached above
-  exact False.elim (Bool.eq_false_iff.1 (word _ _ reached) above)
+  exact False.elim (Bool.eq_false_iff.1 (word.beside _ _ reached) above)
 
 /-- Recover the actual capture behind the parent used by targetAt.
 A single-place parent may omit the selectors of the captured value. -/
@@ -402,7 +402,7 @@ theorem capture_places {S : State σ} {v : SValuation} {a : ArrivalAt σ}
 when its parameter still holds its valid entry reference. -/
 theorem formal_from_target {S : State σ} {v : SValuation} {a : ArrivalAt σ}
     (laws : StateLaws σ) (wf : S.WellFormed = true) (cover : CoversUnder σ S a v)
-    {A : Place → σ.Ty → Prop} (al : Alive σ S v a A) (params : FormalTypes S) (was : TypedAt S v a)
+    {A : Place → σ.Ty → Prop} {track : String → Prop} (al : AliveWith σ S v a A track) (params : FormalTypes S) (was : TypedAt S v a)
     {t : RefTarget} {h : Held} {ty : σ.Ty} (target : targetAt σ S v a.store t h ty = true)
     (spots : ∀ x ∈ h.typedPlaces ty, Reached σ a.store A x.1 x.2 ∨
       (Wordlike σ a.store A x.1 ∧ ReadOnly S t.root))

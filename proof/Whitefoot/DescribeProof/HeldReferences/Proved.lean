@@ -26,11 +26,7 @@ variable {R : Reader} {src : SourceProgram} {P : Prop}
 
 /-- What holds at the start of a transfer holds after some of its acts. The references
 made since are those of a list the code of the transfer gives. -/
-<<<<<<< c4db7158200fd03e77ec813a350f0d7917c48979
-theorem prefix_with_names (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
-=======
 theorem Ordinary.prefix_points (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
->>>>>>> de7dcff8b2
     (plain : R.NoLengthReferences src ∧ R.NoEntrySelections src)
     (step : P → TypesStep R src) {p : SPt} {S : State (R.setting src)} {pre post : List (Act (R.setting src))}
     (mem : (p, some S, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src))
@@ -39,15 +35,8 @@ theorem Ordinary.prefix_points (know : FormalsApart.RunsKnown R src) (accepts : 
     (start : ∀ v, prior v → CoversUnder (R.setting src) S a v → AtPoint P S v a) :
     ∃ made, ActsKept S made pre ∧
       (∀ v, prior v → CoversUnder (R.setting src) S a v → Lasts (R.setting src) S v a made) ∧
-<<<<<<< c4db7158200fd03e77ec813a350f0d7917c48979
-      ∀ w, out w → CoversUnder (R.setting src) (S.applyAll pre) b w →
-        Lasts (R.setting src) (S.applyAll pre) w b (madeAfter S made pre) ∧
-        (P → TypedWith (S.applyAll pre) w b (madeAfter S made pre)) := by
-  obtain ⟨made, kept, unknown, init⟩ := transfer_kept know accepts plain mem
-=======
       ∀ w, out w → CoversUnder (R.setting src) (S.applyAll pre) b w → AtPoint P (S.applyAll pre) w b := by
   obtain ⟨made, kept, unknown, init⟩ := Ordinary.transfer_kept know accepts plain mem
->>>>>>> de7dcff8b2
   have kept := (actsKept_append kept).1
   have begin_ : ∀ v, prior v → CoversUnder (R.setting src) S a v →
       Lasts (R.setting src) S v a made ∧ (P → TypedWith S v a made) := by
@@ -65,24 +54,8 @@ theorem Ordinary.prefix_points (know : FormalsApart.RunsKnown R src) (accepts : 
     rw [split] at mem
     exact step hp p S before act (after ++ post) mem xs well formed coded ok c d v w cover lasts (was hp) from_ cw
   refine ⟨made, kept, fun v hv cv => (begin_ v hv cv).1, fun w hw cw => ?_⟩
-  exact acts_with know.laws (fun T u c xs => P → TypedWith T u c xs)
+  obtain ⟨⟨A, al, _⟩, typed⟩ := acts_with know.laws (fun T u c xs => P → TypedWith T u c xs)
     taken wf kept each begin_ w hw cw
-
-/-- Project the facts about bindings when the remaining names are unused. -/
-theorem prefix_points (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
-    (plain : R.NoLengthReferences src ∧ R.NoEntrySelections src)
-    (step : P → TypesStep R src) {p : SPt} {S : State (R.setting src)} {pre post : List (Act (R.setting src))}
-    (mem : (p, some S, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src))
-    (wf : S.WellFormed = true) {a b : ArrivalAt (R.setting src)} {prior out : SValuation → Prop}
-    (taken : ActsTaken (R.setting src) S pre a b prior out)
-    (start : ∀ v, prior v → CoversUnder (R.setting src) S a v → AtPoint P S v a) :
-    ∃ made, ActsKept S made pre ∧
-      (∀ v, prior v → CoversUnder (R.setting src) S a v → Lasts (R.setting src) S v a made) ∧
-      ∀ w, out w → CoversUnder (R.setting src) (S.applyAll pre) b w → AtPoint P (S.applyAll pre) w b := by
-  obtain ⟨made, kept, init, here⟩ := prefix_with_names know accepts plain step
-    (pre := pre) (post := post) mem wf taken start
-  refine ⟨made, kept, init, fun w hw cw => ?_⟩
-  obtain ⟨⟨A, al, _⟩, typed⟩ := here w hw cw
   exact ⟨⟨A, al⟩, fun hp => (typed hp).1⟩
 
 end DescribeProof.HeldReferences

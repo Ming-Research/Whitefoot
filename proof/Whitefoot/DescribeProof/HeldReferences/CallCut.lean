@@ -44,7 +44,7 @@ open StateProof.Extend ReferencesSelect
 reference has no selected place in that root, even for a captured run. -/
 private theorem consumed_typed {σ : StateSetting} {S : State σ} {v : SValuation}
     {a b : ArrivalAt σ} {A : Place → σ.Ty → Prop} {r ver : String} {g : Held} {ty : σ.Ty}
-    (wf : S.WellFormed = true) (al : Alive σ S v a A)
+    (wf : S.WellFormed = true) {track : String → Prop} (al : AliveWith σ S v a A track)
     (formed : (Act.write r [] .consumed ver).formedIn S = true) (plain : S.formal? r = none)
     {u : SValuation} (same : u.place = a.place)
     (taken : ActTaken σ S u a b (.write r [] .consumed ver))
@@ -78,14 +78,27 @@ private theorem consumed_typed {σ : StateSetting} {S : State σ} {v : SValuatio
     exact ⟨z, (ownedAt_put put apart).trans read, typed⟩
   · cases under
 
+/-- A name that a forming act adds is the one it gives the reference, or holds no
+reference whose places the state knows. -/
+private theorem new_reference {σ : StateSetting} (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = true)
+    {act : Act σ} (formed : act.formedIn S = true) (gives : act.givesReference = true) {u w : SValuation}
+    {a b : ArrivalAt σ} (cover : CoversUnder σ S a u) {A : Place → σ.Ty → Prop} {track : String → Prop}
+    (al : AliveWith σ S u a A track) (taken : ActTaken σ S u a b act) (output : ActOutput S act u w) {x : String}
+    (old : S.has x = false) (new : (S.perform act).has x = true) :
+    (∃ name, act.makesReference? = some name ∧ x = (S.perform act).canon name) ∨ Inactive (S.perform act) w x :=
+  new_trackedWith laws wS formed gives cover al taken output
+    (out := fun x => (∃ name, act.makesReference? = some name ∧ x = (S.perform act).canon name) ∨
+      Inactive (S.perform act) w x)
+    (fun _ => .inr) (fun name makes => .inl ⟨name, makes, rfl⟩) old new
+
 /-- Follow a named operand past the point where madeNext may forget it.
 Only the value used at the call needs to survive the intervening events. -/
 theorem typed_operands {σ : StateSetting} (laws : StateLaws σ) {S : State σ}
     {acts : List (Act σ)} {a b : ArrivalAt σ} {prior out : SValuation → Prop}
     {made : List String} {x : String} {g : Held}
     (taken : ActsTaken σ S acts a b prior out) (wf : S.WellFormed = true)
-    (ok : ActsKept S made acts)
-    (start : ∀ v, prior v → CoversUnder σ S a v → Lasts σ S v a made)
+    (ok : NumberList S made acts)
+    (start : ∀ v, prior v → CoversUnder σ S a v → NumberLasts S v a made)
     (here : ∀ v, prior v → CoversUnder σ S a v → S.has x = true ∧
       (v.place = b.place → contentIn (evalAll σ v S) x = some g → TypedName S v a.store x))
     (operands : ∀ z ∈ acts, z.quiet = true ∨ ∃ r ver, z = .write r [] .consumed ver)
@@ -106,10 +119,10 @@ theorem typed_operands {σ : StateSetting} (laws : StateLaws σ) {S : State σ}
       (fun z hz => operands z (List.mem_cons_of_mem _ hz))
       (fun r ver p mem => spare r ver p (List.mem_cons_of_mem _ mem))
     · intro w hw cw
-      obtain ⟨u, hu, cu, _, step⟩ := act_follows laws wf formed coded kept (origin w hw) cw
+      obtain ⟨u, hu, cu, _, step⟩ := number_follows laws (number_act laws _) wf formed coded kept (origin w hw) cw
       obtain ⟨A, al, follows⟩ := start u hu cu
       obtain ⟨B, after, stay, makes, _⟩ := step A al follows
-      exact ⟨B, after, next_follows follows stay makes⟩
+      exact ⟨B, after, number_next follows stay makes⟩
     intro w hw cw
     obtain ⟨v, batch, hv, cv, fresh, step, output⟩ := origin w hw
     obtain ⟨has, before⟩ := here v hv cv
@@ -137,7 +150,7 @@ theorem typed_operands {σ : StateSetting} (laws : StateLaws σ) {S : State σ}
 inhabited output selects a covered predecessor at each earlier act. -/
 private theorem spared_at_cut {σ : StateSetting} {S : State σ} {acts : List (Act σ)}
     {a b : ArrivalAt σ} {prior out : SValuation → Prop} {g : Held} {made : List String}
-    (taken : TakenSparing g S acts a b prior out) (ok : ActsKept S made acts)
+    (taken : TakenSparing g S acts a b prior out) (ok : NumberList S made acts)
     (evals : Formed.ArgumentActs acts) (some_ : ∃ v, out v) :
     (∃ v, prior v) ∧ b.place = a.place ∧ PassedLive.Spared g b acts := by
   induction taken generalizing made with
@@ -165,7 +178,7 @@ private theorem spared_at_cut {σ : StateSetting} {S : State σ} {acts : List (A
 
 theorem live_argument_source {σ : StateSetting} {S : State σ} {pre : List (Act σ)}
     {a b : ArrivalAt σ} {prior out : SValuation → Prop} {v : SValuation} {ref : String}
-    {g : Held} {made : List String} (evals : Formed.ArgumentActs pre) (ok : ActsKept S made pre)
+    {g : Held} {made : List String} (evals : Formed.ArgumentActs pre) (ok : NumberList S made pre)
     (live : LiveReference S a prior pre b out v ref) (given : out v)
     (content : contentIn (evalAll σ v (S.applyAll pre)) ((S.applyAll pre).canon ref) = some g) :
     ArgumentSource S pre b v ref g := by
@@ -194,7 +207,7 @@ theorem call_write_cut {R : Reader} {src : SourceProgram} {env : Env} {start : E
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (ready : Ready m s f)
-    (plain : R.NoLengthReferences src ∧ R.NoEntrySelections src)
+    (waits : ActiveCallTables R src (m :: prior)) (plain : R.NoEntrySelections src)
     {q : SPt} {pre post : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
     {S : State (R.setting src)} {a : ArrivalAt (R.setting src)} {inputs args : SValuation → Prop}
     (at_ : ArgumentsAt R src m prior s f q pre info post S inputs a args)
@@ -219,28 +232,32 @@ theorem call_write_cut {R : Reader} {src : SourceProgram} {env : Env} {start : E
         (T.rootVer t.root).bind T.tyOf = some base → ReferentThere (R.setting src) a.store base c) := by
   have know := FormalsApart.runsKnown covered formed h.static
   have keeps := ways R w permits src env start received h free m prior so
-  have types : True → TypesStep R src := fun _ => typed_steps know h.accepts
-  have returns := return_points h covered formed free so keeps plain types
+  have types : True → WithNumbers.TypesStep R src := fun _ => WithNumbers.typed_steps know h.accepts
+  have returns := WithNumbers.return_points h covered formed free so.execution (.of_ways keeps)
+    (arguments_held h covered formed free so.execution) plain types
     (returning_validity h covered formed free so.execution)
   have stands : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs :=
     ⟨_, at_.traced, .inl rfl⟩
-  have points := standing_points h covered free so know keeps plain types returns stands
+  have points := WithNumbers.standing_points h covered free so know waits plain types returns stands
   obtain ⟨called, transfer⟩ := CallWriteApart.call_formed h.accepts h.reads at_.into at_.state
   have wf := know.states _ _ at_.state
   have listed : (SPt.of f.point, some S, pre ++ []) ∈ (R.symbolic src).transfers (R.derives src) := by
     rw [List.append_nil]
     exact transfer
-  obtain ⟨made, ok, init, here⟩ := prefix_with_names know h.accepts plain types (pre := pre) (post := [])
+  obtain ⟨made, ok, init, here⟩ := WithNumbers.prefix_with_names know h.accepts plain types (pre := pre) (post := [])
     listed wf at_.taken (points S at_.state)
-  obtain ⟨A, al, tracked⟩ := live_tracked h.laws wf ok init at_.taken given cover live
+  obtain ⟨A, al, tracked⟩ := WithNumbers.live_tracked h.laws wf ok init at_.taken given cover live
   have entry := transfer_entry know h.accepts (pre := pre) (post := []) listed
   have known := EntryRows.references_known (Bool.and_eq_true_iff.mp called).1 passed
   obtain ⟨tr, type, refers⟩ := Option.bind_eq_some_iff.mp typed
   have canon := canon_of_has entry.1 (has_of_tyOf type)
-  obtain ⟨tg, only, settled⟩ := tracked_name canon tracked content type refers known
+  obtain ⟨ordinary, row, actual⟩ := call_target_row called mem passed canon one
+  obtain ⟨tg, only, settled⟩ := tracked_name canon (tracked.ordinary fun tg eq => by
+    rw [targetsOf_canon _ canon, one] at eq
+    cases eq
+    exact ordinary) content type refers known
   have targetEq := (List.cons.inj (only.symm.trans one)).1
   subst tg
-  obtain ⟨ordinary, row, actual⟩ := call_target_row called mem passed canon one
   have canonical : ((S.applyAll pre).targetsOf (S.applyAll pre).nodes.length ((S.applyAll pre).canon ref)).filter
       (RefTarget.selected v (evalAll (R.setting src) v (S.applyAll pre))) = [t] := by
     rw [targetsOf_canon _ canon]
@@ -282,11 +299,11 @@ theorem call_write_cut {R : Reader} {src : SourceProgram} {env : Env} {start : E
           rw [split] at cut value ⊢
           obtain ⟨mid, _, first, rest⟩ := FormsProof.taken_split before taken
           obtain ⟨nextArrival, _, origin, tail⟩ := FormsProof.taken_cons rest
-          obtain ⟨initial, allKept, unknown, begin_⟩ := transfer_kept know h.accepts plain listedEarly
+          obtain ⟨initial, allKept, unknown, begin_⟩ := number_transfer know h.accepts plain listedEarly
           obtain ⟨left, formedAct, coded, kept, right⟩ := actsKept_append (xs := before) allKept
           have well := kept_wf h.laws wf left
           have after := (perform_addsWF h.laws (wellFormed_iff.1 well) act formedAct).2.wellFormed
-          have typedEarly := acts_with h.laws TypedWith first wf left (by
+          have typedEarly := number_acts h.laws TypedWith first wf left (by
             intro xs action ys splitAt
             apply types trivial (SPt.of f.point) S xs action (ys ++ act :: since)
             rw [splitAt, List.append_assoc, List.cons_append] at listedEarly
@@ -299,10 +316,10 @@ theorem call_write_cut {R : Reader} {src : SourceProgram} {env : Env} {start : E
               cases known)
           refine typed_operands h.laws tail after right ?_ ?_ operands spare v given cut value
           · intro u hu cu
-            obtain ⟨z, hz, cz, _, step⟩ := act_follows h.laws well formedAct coded kept (origin u hu) cu
+            obtain ⟨z, hz, cz, _, step⟩ := number_follows h.laws (number_act h.laws _) well formedAct coded kept (origin u hu) cu
             obtain ⟨B, alive, follows⟩ := (typedEarly z hz cz).1
             obtain ⟨C, next, stay, makes, _⟩ := step B alive follows
-            exact ⟨C, next, next_follows follows stay makes⟩
+            exact ⟨C, next, number_next follows stay makes⟩
           intro u hu cu
           refine ⟨fresh, fun _ _ => ?_⟩
           obtain ⟨z, batch, hz, cz, unused, step, output⟩ := origin u hu
@@ -313,7 +330,9 @@ theorem call_write_cut {R : Reader} {src : SourceProgram} {env : Env} {start : E
           obtain ⟨B, alive, _⟩ := lasts
           have supply : KeepsInputs (S.applyAll before) z (z.supply batch) :=
             fun _ _ => by rw [evalAll_supply z _ batch unused]
-          have alive' := alive_same well well (fun _ h => h) rfl (fun _ => rfl) supply rfl rfl cz alive
+          have alive' := aliveWith_same well well (fun _ h => h) rfl (fun _ => rfl) supply rfl rfl cz alive
+            (fun _ => Inactive.either) (fun _ has was => was.same (a := mid) well well (fun _ h => h) rfl
+              (fun _ => rfl) supply rfl rfl has)
           rcases new_reference h.laws well formedAct gives (coversUnder_supply batch unused cz)
               alive' step output old fresh with ⟨name, makes, rfl⟩ | impossible
           · apply typedNext.2
