@@ -161,3 +161,28 @@ opened parameters by Lean definitional equality.
 These experiments tested equality on small imported modules. The other
 operator families and the cost on the complete model still need the
 production check. A missing reference cannot establish standard reuse.
+
+## The complete model and written-out decisions
+
+[52979275789](https://github.com/Ming-Research/Whitefoot/actions/runs/52979275789)
+at `816ad4c04f` ran the check with definitional comparison over all
+268463 declarations of the model and 52586 of the fixtures. It rejected 14
+declarations and no others. All belong to four functions,
+`FnArg.decEqList` and `PStep.decEqList` in `proof/Whitefoot/Modules/View.lean`,
+`Inst.decEqList` in `proof/Whitefoot/Modules/Composition.lean` and
+`Argument.equalList` in `proof/Whitefoot/ArgumentTable.lean`, with the helpers
+Lean generates for them. The other operator families gave no false positive.
+
+Each function has type `(a b : List T) → Decidable (a = b)`, where the
+project type T is nested in a list of itself. It is written out because the
+decision for T needs it by mutual recursion. None is registered as an
+instance. It recurses differently from Lean's list decision and does not
+unfold to it, so definitional equality cannot accept it.
+
+A decision differs from the other classes checked here. `Decidable p`
+holds a proof of p or of its negation, and `instSubsingletonDecidable`
+proves any two values of it equal. A `BEq Nat` can return any Boolean. A
+`DecidableEq Nat` cannot, so replacing one leaves the meaning of every
+statement unchanged. The reversed Nat decision rejected in the table above
+was therefore harmless. Its rejection only showed that definitional
+equality is narrower than equality.

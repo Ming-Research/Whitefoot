@@ -53,6 +53,38 @@ instance : PointReading Nat := ⟨0⟩
 inductive Ready : Prop where
   | ready
 instance : Decidable Ready := .isTrue .ready
+-- A type nested in a list needs its decision written out. Lean equates it
+-- with the standard decision by a theorem, not by unfolding.
+inductive Tree where
+  | node : List Tree → Tree
+mutual
+def Tree.decEq : (a b : Tree) → Decidable (a = b)
+  | .node xs, .node ys =>
+    match Tree.decEqList xs ys with
+    | isTrue h => isTrue (by rw [h])
+    | isFalse h => isFalse (fun e => h (Tree.node.inj e))
+def Tree.decEqList : (a b : List Tree) → Decidable (a = b)
+  | [], [] => isTrue rfl
+  | [], _ :: _ => isFalse (fun e => nomatch e)
+  | _ :: _, [] => isFalse (fun e => nomatch e)
+  | a :: as, b :: bs =>
+    match Tree.decEq a b with
+    | isFalse h => isFalse (fun e => h (List.cons.inj e).1)
+    | isTrue h =>
+      match Tree.decEqList as bs with
+      | isTrue k => isTrue (by rw [h, k])
+      | isFalse k => isFalse (fun e => k (List.cons.inj e).2)
+end
+instance : DecidableEq Tree := Tree.decEq
+abbrev Equality := DecidableEq Alias
+local instance (priority := high) customEq : Equality := fun a b =>
+  match Nat.decEq b a with
+  | .isTrue h => .isTrue h.symm
+  | .isFalse h => .isFalse (fun k => h k.symm)
+theorem sameList : Tree.decEqList = (inferInstance : DecidableEq (List Tree)) :=
+  funext fun _ => funext fun _ => Subsingleton.elim _ _
+theorem sameNat : customEq = instDecidableEqNat :=
+  funext fun _ => funext fun _ => Subsingleton.elim _ _
 theorem normal : 0 + 1 = (1 : Nat) := rfl
 end Probe
 EOF
@@ -100,12 +132,6 @@ def wrapped : Wrapped := ⟨⟨fun _ _ => true⟩⟩
 local instance (priority := high) projected : BEq Nat := wrapped.op
 local instance nested : BEq (List Nat) := inferInstanceAs (BEq (List Nat))
 local instance : BEq (List String) := ⟨fun _ _ => true⟩
-abbrev Equality := DecidableEq Alias
-local instance customEq : Equality := fun a b =>
-  match Nat.decEq b a with
-  | .isTrue h => .isTrue h.symm
-  | .isFalse h => .isFalse (fun k => h k.symm)
-noncomputable def customLt : Decidable ((1 : Nat) < 2) := Classical.propDecidable _
 local instance het : HAdd Box Nat Box := ⟨fun a _ => a⟩
 instance (priority := high) globalBad : BEq Bool := ⟨fun _ _ => false⟩
 instance (priority := low) alsoBad : BEq Bool := ⟨fun _ _ => false⟩
@@ -121,8 +147,8 @@ run_cmd do
 EOF
 reject 'Whitefoot Probe.unused' 'Whitefoot Probe.scopedInt' 'Whitefoot Probe.generic' \
     'Fixtures Other.indirect' 'Fixtures Other.Wrapped.op' 'Fixtures Other.projected' \
-    'Fixtures Other.nested' 'Fixtures Other.instBEqListString_fixtures BEq on List String' 'Fixtures Other.customEq' \
-    'Fixtures Other.customLt LT.lt on Nat' 'Fixtures Other.het HAdd on Nat' 'Fixtures Other.globalBad' 'Fixtures Other.alsoBad' || failed=1
+    'Fixtures Other.nested' 'Fixtures Other.instBEqListString_fixtures BEq on List String' \
+    'Fixtures Other.het HAdd on Nat' 'Fixtures Other.globalBad' 'Fixtures Other.alsoBad' || failed=1
 grep -F 'restored instance Other.globalBad' result || failed=1
 if grep -F 'registry not restored' result; then exit 1; fi
 echo 'axiom unsupported : False' > Whitefoot.lean

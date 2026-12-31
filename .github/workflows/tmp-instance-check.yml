@@ -21,20 +21,15 @@ jobs:
           curl -sSfL --retry 5 https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
           sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
           export PATH="$HOME/.elan/bin:$PATH"
-          git show f0a86d1d33:proof/StandardAxioms.lean > proof/StandardAxioms.lean
-          if bash .github/test-standard-instances.sh >old 2>&1; then exit 1; fi
+          git show 816ad4c04f:proof/StandardAxioms.lean > proof/StandardAxioms.lean
+          status=0
+          bash .github/test-standard-instances.sh >old 2>&1 || status=$?
           cat old
-          grep 'Unexpected success for Whitefoot crookedOne' old
-          grep 'Unexpected success for Whitefoot Probe.unused' old
+          echo "strict rule exit $status"
+          test "$status" != 0
+          grep 'prohibited Whitefoot Probe.Tree.decEqList DecidableEq on List' old
+          grep 'prohibited Whitefoot Probe.customEq DecidableEq on Nat' old
+          if grep 'Whitefoot.lean:.*error' old; then exit 1; fi
           git show HEAD:proof/StandardAxioms.lean > proof/StandardAxioms.lean
           bash .github/test-standard-instances.sh
-          grep -hE '^(protected )?(class|abbrev) ' "$(cd proof && lean --print-prefix)"/src/lean/Init/{Prelude,Core,Data/OfScientific}.lean | head -250 || true
-      - name: Omit main history after the selected build disappears
-        run: |
-          set -eu
-          sed -i '/^sub main_keys {/,/^}/s/^        @keys = @available.*/        @keys = ();/' .github/proof-sources.pl
-          status=0
-          perl .github/run-check.pl repository-invariants bash .github/test-proof-check.sh >out 2>&1 || status=$?
-          echo "old no fallback exit $status"
-          test "$status" = 1
-          grep "main fallback gave '', expected 'formal:main2 formal:main1'" out
+          echo "candidate rule passed"

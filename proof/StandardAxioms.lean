@@ -30,7 +30,7 @@ private def operands (cls : Name) : List Nat :=
       `Add, `Sub, `Mul, `Div, `Mod, `ShiftLeft, `ShiftRight, `AndOp, `OrOp,
       `Xor, `XorOp, `Complement, `AndThen, `OrElse, `Append, `EmptyCollection,
       `Union, `Inter, `SDiff, `HasSubset, `HasSSubset, `Min, `Max,
-      `LT, `LE, `Ord, `BEq, `DecidableEq].contains cls then [0]
+      `LT, `LE, `Ord, `BEq].contains cls then [0]
   else []
 
 private def builtIn (carrier : Expr) : Bool :=
@@ -45,23 +45,11 @@ private structure Candidate where
   cls : Name
   carrier : Expr
   target : Expr
-  args : Array Expr := #[]
 
+-- A decision is no candidate. Any two values of Decidable p are equal by
+-- instSubsingletonDecidable, so its type leaves no room for another meaning.
 private def candidate? (ty : Expr) : MetaM (Option Candidate) := do
   let t ← whnf ty
-  if t.isAppOf ``Decidable then
-    let p := t.getAppArgs[0]!
-    let a := p.getAppArgs
-    if p.isAppOf ``Eq then
-      let carrier ← whnf a[0]!
-      if builtIn carrier then
-        let target ← mkAppM ``DecidableEq #[carrier]
-        return some { cls := `DecidableEq, carrier, target, args := #[a[1]!, a[2]!] }
-    if p.isAppOf ``LT.lt || p.isAppOf ``LE.le then
-      let carrier ← whnf a[0]!
-      if builtIn carrier then
-        return some { cls := p.getAppFn.constName?.getD .anonymous, carrier, target := t }
-    return none
   let some cls := t.getAppFn.constName? | return none
   let mut args := t.getAppArgs
   let mut found := none
@@ -79,7 +67,7 @@ private def forwards (ci : ConstantInfo) (xs : Array Expr) (c : Candidate) : Met
   let some val := ci.value? | return false
   withLCtx (← getLCtx) #[] do
     let some ref ← synthInstance? c.target | return false
-    isDefEq (mkAppN val xs).headBeta (mkAppN ref c.args)
+    isDefEq (mkAppN val xs).headBeta ref
 
 -- Even unused local instances survive in module data after registration
 -- expires. Inline dictionary expressions (for example letI) need definition
