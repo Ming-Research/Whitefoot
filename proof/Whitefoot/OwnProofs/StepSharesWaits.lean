@@ -3,6 +3,7 @@ module
 public import Whitefoot.OwnProofs.ExitHoldWait
 public import Whitefoot.OwnProofs.SharesBound
 public import Whitefoot.OwnProofs.StatementBindingsTyped
+public import Whitefoot.OwnProofs.StepObligations
 
 /-!
 # The shared targets of a strand that waits

@@ -899,6 +899,7 @@ public import Whitefoot.OwnProofs.Strands
 public import Whitefoot.OwnProofs.ConstantsKept
 public import Whitefoot.OwnProofs.NodeAcceptance
 public import Whitefoot.OwnProofs.Interface
+public import Whitefoot.OwnProofs.StepObligations
 public import Whitefoot.OwnProofs.RowEdit
 public import Whitefoot.OwnProofs.RowEditAccess
 public import Whitefoot.OwnProofs.RowEditFacts
