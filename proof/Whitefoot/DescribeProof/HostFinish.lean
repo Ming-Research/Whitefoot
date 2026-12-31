@@ -405,7 +405,7 @@ theorem host_receives {R : Reader} {src : SourceProgram} {env : Env} {start : En
           exact return_slots (pt := pointOf caller.name ((g.point.pos, 1), [])) (act := g.act)
             (a := R.reading src m prior s f) (rs := [value]) (store := after)
             h.laws wf.wellFormed formed rfl lands.result post.typed held rfl
-            ⟨m.store, fun _ eq => nomatch eq, write, rfl⟩ acted
+            ⟨m.store, (fun _ eq => nomatch eq), write, rfl⟩ acted
             (fun x mem => all x (by rw [← whole]; exact List.mem_append_left _ mem)) took hv
         · rw [none_]
           rfl)
