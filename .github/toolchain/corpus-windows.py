@@ -12,7 +12,7 @@ STAGE_CALL = re.compile(
 )
 RUN_HEADER = re.compile(r"( *)run:[ \t]+\|[ \t]*")
 FILTER = re.compile(r"(?:[a-zA-Z_][a-zA-Z_0-9]*::)+")
-IO_WORKFLOW = Path(__file__).resolve().parents[1] / "workflows" / "io-hosts.yml"
+IO_WORKFLOW = Path(__file__).resolve().parents[1] / "workflows" / "io-hosts-windows.yml"
 
 
 def run_lines_after(lines, index):
