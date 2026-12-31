@@ -15,8 +15,8 @@ public import Whitefoot.StateTypesProof
 # The rows the readings of the two whole programs give are their sources'
 
 `RowsRead.of_facts` proves the condition of a program without recursion whose
-types carry no invariant and whose rows name whole places, from what the kernel decides of its declarations and
-statements (`RowReadFacts`).
+types carry no invariant, from facts of its declarations and statements
+(`RowReadFacts`). `placed_of_plain` gives the regions of rows that name whole places.
 -/
 
 @[expose] public section
