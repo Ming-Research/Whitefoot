@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.Expressions.RunBaseWalk
+public import Whitefoot.DescribeProof.LedEvaluation
 
 /-!
 # The type of an operand below a run [OP-11]
@@ -97,7 +98,8 @@ theorem reached_renamed {h : Held} {front back : SPath} {a : Place} (f g : Strin
       | payload _ _ => cases eq
   · obtain ⟨rfl, rfl⟩ := List.cons.inj split
     refine .inr ⟨b, es, ks, f i, SPath.canonical front f ++ SPath.canonical back g, e, rel, same, rfl, mem, at_, ?_⟩
-    rw [long, size_append, size_append, size_canonical, size_canonical]
+    refine long.trans ((size_append front back).trans ?_)
+    rw [size_append, size_canonical, size_canonical]
 
 end RowReach
 
@@ -231,8 +233,13 @@ theorem base_found (places : PlacesStep) (forms : ReferencesForm) (entries : Ent
     (.inl typed) origin depth name bs at_ made later st b held acc k edge placed ⟨row, stands, cut⟩
   obtain ⟨wf, formed⟩ := edge.on.formed h.accepts h.reads h.laws
   cases walked with
-  | stops why other _ => cases Walks.unique walk other
+  | stops why other _ =>
+    have other : Walks (Q := SourcePt) strand.reach b.store
+      (withPlace (R.params src) (R.source src) f.readAct rd.names F base) (.stops why) := other
+    cases Walks.unique walk other
   | gives _ x _ b2 out2 other taken _ value _ _ =>
+    have other : Walks (Q := SourcePt) strand.reach b.store
+      (withPlace (R.params src) (R.source src) f.readAct rd.names F base) (.gives _ _ x) := other
     obtain ⟨store, _, same⟩ := WalkEnd.gives.inj (Walks.unique walk other)
     subst same
     obtain ⟨_, v2, holds, covers⟩ := acts_covered h.laws taken wf (RootTypes.formed_append formed).1 some_
@@ -366,7 +373,7 @@ theorem ranged_same (places : PlacesStep) (forms : ReferencesForm) (entries : En
     obtain ⟨target', el, refers', elem, elemU⟩ := run_base_element h.reads h.laws hf map types typedRun borrows expr
       below begin_ ends_
     obtain rfl : target = target' := Option.some.inj (refersT.symm.trans refers')
-    refine ⟨el, elem, fun i more y split _ goes => element_same h.types tables.within law here ?_ elemU goes⟩
+    refine ⟨el, elem, fun i more y split _ goes => element_same (i := i) h.types tables.within law here ?_ elemU goes⟩
     rw [← split]
     exact row.canonical _
   -- the base as the place its acts name
@@ -442,7 +449,7 @@ theorem ranged_same (places : PlacesStep) (forms : ReferencesForm) (entries : En
       (h := .ref (Place.binding f.readAct r) []) (fun y mem _ => by
         obtain rfl := List.mem_singleton.1 mem
         exact binding_here h free reach ready found fn_ edge2 bound typed2 tables rootsLast
-          (StateProof.covers_trans (selected_over sel2) over) at_) sel2 reached2 ((left _ emptied).above over)
+          (ov_covers_trans (selected_over sel2) over) at_) sel2 reached2 ((left _ emptied).above over)
     refine finish (way_ := false) ⟨?_, ?_⟩ ((rooted x.text r scope).1 t0
       (rootTyOf_back h.laws (wellFormed_iff.1 wf) goodB rootlessB typed2))
       ((pathTy_canonical _ _ _).symm.trans reached2) (fun y mem _ => ?_) row
@@ -470,7 +477,7 @@ theorem ranged_same (places : PlacesStep) (forms : ReferencesForm) (entries : En
   obtain ⟨target0, refers0⟩ := referent_some h free reach ready found plain fn_ stands cut bound edge.on stored isRef base
   have here : ∀ y ∈ g.typedPlaces target0, y.1.covers pl = true →
       TypedHere (R.setting src) (R.cells src) (R.ownType src) placeTy T last y.1 y.2 := fun _ mem over =>
-    referent_here h free reach ready found plain fn_ stands cut bound edge.on stored base refers0 tables roots tags mem over
+    stored_typed h free reach ready found plain fn_ stands cut bound edge.on stored base refers0 tables roots tags mem over
   have refStep : isReferentStep s0 = true := by
     unfold isReferentStep
     rw [word]
@@ -531,7 +538,7 @@ theorem ranged_same (places : PlacesStep) (forms : ReferencesForm) (entries : En
     obtain ⟨ub, reached2⟩ := selected_path_type sel2
     have over := reached_over row
     have typedBase := TypedHere.selected (T := T) (e := last) h.types tables.within law
-      (fun y mem above_ => here y mem (StateProof.covers_trans above_ over)) sel2 reached2 ((left _ emptied).above over)
+      (fun y mem above_ => here y mem (ov_covers_trans above_ over)) sel2 reached2 ((left _ emptied).above over)
     refine finish below begin_ ((pathTy_canonical _ _ _).symm.trans reached2) (fun y mem _ => ?_) row
     obtain rfl := List.mem_singleton.1 mem
     exact typedBase
@@ -553,7 +560,7 @@ theorem ranged_same (places : PlacesStep) (forms : ReferencesForm) (entries : En
   have knownP : rd.place r = some rp := ref1.symm.trans refersP
   have fields : Unindexed rp.path := by
     intro i mem
-    obtain rfl := ((evaluation_row h.reads hf listed).parent r rp knownP).1 i mem
+    obtain rfl := ((LedAlike.evaluation_row h.reads hf listed).parent r rp knownP).1 i mem
     have has_ : rp.path.contains (.index "*") = true := List.contains_iff_mem.2 mem
     rw [noWild] at has_
     cases has_
@@ -630,7 +637,7 @@ theorem ranged_same (places : PlacesStep) (forms : ReferencesForm) (entries : En
   have overB : rb.toPlace.covers pl = true := by
     have over := selected_over goes
     rw [slotEq] at over
-    exact StateProof.covers_trans (below_covers _ _) over
+    exact ov_covers_trans (below_covers _ _) over
   have typedBase := known_base (T := T) (e := last) h.types tables.within law here (i := i) (tail := more) (by
       rw [← split]
       exact reached_renamed _ _ pathNe reachG) (fun e => pathNe (StateProof.canonical_nil e)) sel3
