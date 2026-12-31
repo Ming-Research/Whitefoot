@@ -492,9 +492,6 @@ end Kernel.SuppliedCreation
 
 namespace Kernel.InOrder
 
-theorem creation_resume {P T : Type} (points : NodeMap P T) (i : Nat) (entry next : P) :
-    (nodes points).creationResume i (.own entry) (.own next) = points.creationResume i entry next := rfl
-
 variable {C P : Type} [Code C P] {code : C}
 
 /-- The row of an ordinary activation in the member projection has the

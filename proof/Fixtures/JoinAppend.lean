@@ -23,21 +23,6 @@ local instance : DecidableEq Ty := Ty.decEq
 
 private abbrev Pt := CallPoint SourcePt
 
-/-- Isolate the event lookup from the binding check. An update pushes
-a frame. A tail transfer does not leave a waiting caller. -/
-private def readsUpdate : Bool := Id.run do
-  let points : NodeMap Nat Ty := {
-    node := fun p => if p == 0 then some (0, 0) else none
-    supplied := fun p => if p == 1 then some ⟨2, 4, true, none⟩ else none }
-  let read := fun (ev : Ev Ty) =>
-    let caller : Body Ty := { nodes := [{ evs := [ev] }] }
-    WaitEdge.incoming [caller, {}, {}] points 0 (.call 1 [] [] 2)
-  let some edge := read (.update (wholeOf "a") 1 [] []) | return false
-  return edge.node == 0 && edge.formal == 1 && edge.actual == 2 &&
-    (read (.call 1 [] [] [] true)).isNone
-
-#guard readsUpdate
-
 private def checkedWait (R : SeqRun (LinkedCode SourcePt) Pt Ty)
     (m : Machine Pt) (g f : Frame Pt) (edge : WaitEdge) : Option (PLift (R.WaitsHeldAt m g f (some edge))) :=
   match caller : R.nodeOf g.point, upper : R.nodeOf.functionAt f.point with
@@ -88,12 +73,16 @@ private def waitingChecks (p : Prog) (direct : Bool) (name : String)
     let reading : Realized (LinkedCode SourcePt) Pt Ty :=
       ⟨l.code, p.env, p.input.cells, fun _ _ _ => false, prog, points, fun _ _ _ => 0⟩
     reading.run
-  let incoming := WaitEdge.incoming prog (run 2).nodeOf
-  let some edge := incoming calling.point push | return false
-  let .call _ args dests resume := push | return false
-  if edge.node != 1 || edge.formal != callee || edge.actual != 2 ||
-      (incoming calling.point (.call (.resume 4) args dests resume)).isSome ||
-      (incoming g.point push).isSome || (incoming calling.point (.ret [])).isSome then
+  -- The edge of `CallProof.Incoming.Reading.Waiting`: the caller's node before
+  -- the step, the function its last event names, and the declaration entered.
+  let edge : WaitEdge := ⟨1, callee, 2⟩
+  let points := (run 2).nodeOf
+  let .call entry _ dests _ := push | return false
+  let named := ((prog[0]?).bind (·.nodes[edge.node]?)).bind (·.evs.getLast?)
+  let .some (.call formalIndex _ _ _ false) := named | return false
+  if points.node calling.point != some (0, edge.node) || formalIndex != edge.formal ||
+      points.entryFunction entry != some edge.actual || dests != f.dests ||
+      points.node g.point == some (0, edge.node) || (points.entryFunction (.resume 4)).isSome then
     return false
   let held := fun store upper (origin : Option WaitEdge) =>
     waitsHeld p.input.cells prog (fun _ _ _ => false) store 0 2 g.act upper f.act f.dests origin
@@ -173,7 +162,6 @@ private def inspect (direct : Bool) : Option Bool := do
 #guard (inspect false).isSome
 #guard inspect false == some true
 
-#print axioms Kernel.InOrder.incoming_push
 #print axioms Kernel.SuppliedWaiting.waitsAt
 #print axioms Kernel.SuppliedWaiting.callerAt
 #print axioms Kernel.DescribeProof.Returns.Supplied.Run.references

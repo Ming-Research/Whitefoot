@@ -341,7 +341,6 @@ example {H : List (ObjId × ObjKind × Ty)} {o : ObjId} {u : ObjKind × Ty}
 #print axioms Kernel.SuppliedCreation.ObjectEntry.flow
 #print axioms Kernel.CreationFlow.at_source
 #print axioms Kernel.creationResume_waiting
-#print axioms Kernel.InOrder.creation_resume
 #print axioms Kernel.InOrder.creation_flow
 #print axioms Kernel.InOrder.Faces.function_at
 #print axioms Kernel.InOrder.Ordered.supplied_step

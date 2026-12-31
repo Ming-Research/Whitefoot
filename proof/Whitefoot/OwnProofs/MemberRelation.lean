@@ -110,11 +110,6 @@ theorem turns_of_read {u : Machine P}
   · exact .inl ⟨fn, j, at_, ok⟩
   · exact .inr (.inl ends)
 
-/-- A machine's rows as the relation reads them are as the simulation asks. -/
-theorem rows_of_read {u : Machine P} (stood : Stood R.nodeOf R.prog u)
-    (rows : RowsRealize R.code R.env R.tc R.pr R.prog R.nodeOf R.val u) : RowsAt R u :=
-  rows_of_turns stood (turns_of_read rows)
-
 theorem points_of_read {u : Machine P}
     (rows : RowsRealize R.code R.env R.tc R.pr R.prog R.nodeOf R.val u) : PointsRead R u := by
   intro s st f rest running frames store events ctl ran
