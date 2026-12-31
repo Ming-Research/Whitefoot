@@ -194,21 +194,23 @@ private theorem flattenedAt {α β : Type} {f : α → Option (List β)}
 /-- Recover the occurrence of a write, its parameter, and the position
 within that parameter's captured selection. The offset counts all earlier
 groups, including empty groups and repeated names. -/
-theorem hostTargetAt {params : List (RootEntry σ.toRelSetting)} {names : List String}
+theorem hostTargetTypedAt {params : List (RootEntry σ.toRelSetting)} {names : List String}
     {targets : List (Place × σ.Ty)} {i : Nat} {p : Place} {ty : σ.Ty}
     (made : hostTargets? σ params names = some targets) (atIndex : targets[i]? = some (p, ty)) :
     ∃ (row : Nat) (x : String) (arg : Nat) (e : RootEntry σ.toRelSetting)
       (selected : List Place) (j : Nat) (prior : List (Place × σ.Ty)),
       names[row]? = some x ∧ params[arg]? = some e ∧ params.find? (·.name == x) = some e ∧
       e.held.targets = some selected ∧ selected[j]? = some p ∧
-      hostTargets? σ params (names.take row) = some prior ∧ i = prior.length + j := by
+      hostTargets? σ params (names.take row) = some prior ∧ i = prior.length + j ∧
+      ∃ rt, σ.referent e.ty = some rt ∧
+        (if e.held.base.isSome then σ.element rt else some rt) = some ty := by
   unfold hostTargets? at made
   obtain ⟨groups, built, eq⟩ := Option.bind_eq_some_iff.mp made
   cases eq
   obtain ⟨row, x, group, j, prior, hx, hg, hj, earlier, offset⟩ := flattenedAt built atIndex
   obtain ⟨e, found, rest⟩ := Option.bind_eq_some_iff.mp hg
   obtain ⟨arg, argAt⟩ := List.mem_iff_getElem?.mp (List.mem_of_find?_eq_some found)
-  obtain ⟨rt, _, shape⟩ := Option.bind_eq_some_iff.mp rest
+  obtain ⟨rt, refer, shape⟩ := Option.bind_eq_some_iff.mp rest
   have places : e.held.targets = some (group.map Prod.fst) := by
     cases h : e.held with
     | owned => rw [h] at shape; cases shape
@@ -221,13 +223,41 @@ theorem hostTargetAt {params : List (RootEntry σ.toRelSetting)} {names : List S
       obtain ⟨el, _, eq⟩ := Option.bind_eq_some_iff.mp shape
       cases eq
       simp [Held.targets, List.map_map, Function.comp_def]
-  refine ⟨row, x, arg, e, _, j, prior.flatten, hx, argAt, found, places, ?_, ?_, offset⟩
+  refine ⟨row, x, arg, e, _, j, prior.flatten, hx, argAt, found, places, ?_, ?_, offset, rt, refer, ?_⟩
   · rw [List.getElem?_map, hj]
     rfl
   · unfold hostTargets?
     rw [earlier]
     rfl
+  · have item := List.mem_iff_getElem?.mpr ⟨j, hj⟩
+    cases h : e.held with
+    | owned => rw [h] at shape; cases shape
+    | ref =>
+      rw [h] at shape
+      cases shape
+      cases List.mem_singleton.mp item
+      rfl
+    | range =>
+      rw [h] at shape
+      obtain ⟨el, element, eq⟩ := Option.bind_eq_some_iff.mp shape
+      cases eq
+      obtain ⟨_, _, eq⟩ := List.mem_map.mp item
+      cases eq
+      exact element
 
+theorem hostTargetAt {params : List (RootEntry σ.toRelSetting)} {names : List String}
+    {targets : List (Place × σ.Ty)} {i : Nat} {p : Place} {ty : σ.Ty}
+    (made : hostTargets? σ params names = some targets) (atIndex : targets[i]? = some (p, ty)) :
+    ∃ (row : Nat) (x : String) (arg : Nat) (e : RootEntry σ.toRelSetting)
+      (selected : List Place) (j : Nat) (prior : List (Place × σ.Ty)),
+      names[row]? = some x ∧ params[arg]? = some e ∧ params.find? (·.name == x) = some e ∧
+      e.held.targets = some selected ∧ selected[j]? = some p ∧
+      hostTargets? σ params (names.take row) = some prior ∧ i = prior.length + j := by
+  obtain ⟨row, x, arg, e, selected, j, prior, hx, he, found, held, elem, before, offset, _⟩ :=
+    hostTargetTypedAt made atIndex
+  exact ⟨row, x, arg, e, selected, j, prior, hx, he, found, held, elem, before, offset⟩
+
+#print axioms hostTargetTypedAt
 #print axioms hostTargetAt
 
 #print axioms hostPassedOfBindings

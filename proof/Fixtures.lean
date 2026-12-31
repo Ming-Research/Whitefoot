@@ -389,6 +389,8 @@ import Fixtures.HostDestinations
 import Fixtures.HostArray
 import Fixtures.HostEntry
 import Fixtures.HostCallViews
+import Fixtures.HostComparison
+import Fixtures.HostReading
 import Fixtures.LaunchValues
 import Fixtures.LaunchRows
 import Fixtures.MemberLaunch

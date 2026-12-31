@@ -92,6 +92,12 @@ private def checkHostSites (member : Bool) : IO Unit := do
   let direct := lineAt src c.site
   let gaps := o.unread.map fun u => (u.form, lineAt src u.site)
   let call := if member then "Stage::op" else "op"
+  let [gap] := o.unread | throw (IO.userError s!"unexpected gaps {repr gaps}")
+  let entry : Modules.Inst := ⟨.decl ⟨[], []⟩ "run", [], []⟩
+  let selected := ReadRecords.calledInstance given.modules b.parts.typed
+  unless selected entry c.site == some key && selected applied gap.site == some key &&
+      selected entry gap.site == none && selected applied c.site == none do
+    throw (IO.userError s!"direct {repr (selected entry c.site)}, bound {repr (selected applied gap.site)}")
   unless b.parts.instances.contains applied && direct == "pkg::a::probe(p: &x);" &&
       c.caller == "main" && t.name == b.parts.name key && !t.waits &&
       (t.kind matches .host _ ["p"] false) &&
