@@ -1,0 +1,122 @@
+name: tmp-lean-speed
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  logs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Print the machines' logs of the measured run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          R: Ming-Research/Whitefoot
+        run: |
+          mkdir l; cd l
+          gh api "repos/$R/actions/runs/52986134722/jobs?per_page=50" -q '.jobs[]|[.id,.name]|@tsv' > jobs
+          grep 'Lean part' jobs | while IFS=$'\t' read -r id name; do
+            n=$(echo "$name" | tr -dc 0-9)
+            gh api "repos/$R/actions/jobs/$id/logs" > raw
+            grep -E 'model name|Built |✔|⚠|took proof|gave proof|look at|not here yet|room for|Machine [0-9]' raw | cut -c1-260 > "part-$n"
+          done
+          gh cache list -R "$R" --key proof-times- --limit 10 || true
+          wc -l part-*
+          head -5 part-0
+          tar -cf - part-* | xz -9 | base64 -w 180 > b
+          wc -c b
+          echo BEGIN-LOGS; cat b; echo END-LOGS
+      - name: Take the kept module timings
+        uses: actions/cache/restore@v6
+        with:
+          path: proof/whitefoot-times
+          key: proof-times-Linux-none
+          restore-keys: proof-times-Linux-
+      - name: Print the timings
+        run: |
+          echo BEGIN-TIMES; xz -9c proof/whitefoot-times | base64 -w 180; echo END-TIMES
+
+  speed:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Lean
+        run: |
+          curl -sSfL --retry 5 https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/e.sh"
+          sh "$RUNNER_TEMP/e.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          cd proof; "$HOME/.elan/bin/lake" --version
+      - name: Time the samples and real modules
+        run: |
+          cd proof
+          echo "CPU $(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2)"
+          lean=$(elan which lean)
+          four() { # LABEL FILE: four at once, the wall seconds of all
+            s=$(date +%s.%N)
+            for i in 1 2 3 4; do "$lean" -j1 "$2" > /dev/null 2>&1 & done; wait
+            e=$(date +%s.%N); echo "SAMPLE $1 $(echo "$e - $s" | bc)"
+          }
+          # Candidates that import only Lean's library.
+          for round in 1 2 3; do
+            for f in Whitefoot/ElementKeys Fixtures/SoloMembers Whitefoot/Value Whitefoot/Confluence; do four "$f" "$f.lean"; done
+          done
+          # Real modules in the way a machine of a divided build runs them.
+          timeout 900 lake build Whitefoot.Machine Whitefoot.Modules.View Whitefoot.Grammar Whitefoot.Problem 2>&1 | grep -E 'Built|✔|error' | cut -c1-160 | sed 's/^/REAL /' || true
+
+  claim:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [0, 1, 2, 3, 4, 5, 6, 7]
+    steps:
+      - run: |
+          mkdir "$RUNNER_TEMP/a"; cd "$RUNNER_TEMP/a"; npm init -y > /dev/null; npm install --ignore-scripts @actions/artifact@6.3.1 2>&1 | tail -1
+      - uses: actions/github-script@v8
+        env:
+          ME: ${{ matrix.machine }}
+        with:
+          script: |
+            const fs = require('fs');
+            const dir = process.env.RUNNER_TEMP + '/a';
+            const main = JSON.parse(fs.readFileSync(dir + '/node_modules/@actions/artifact/package.json')).exports?.['.'];
+            console.log(JSON.stringify(main));
+            const { DefaultArtifactClient } = await import(dir + '/node_modules/@actions/artifact/lib/artifact.js');
+            const client = new DefaultArtifactClient();
+            const me = process.env.ME;
+            const write = process.stdout.write.bind(process.stdout);
+            process.stdout.write = (t, ...r) => (/^CLAIM|rror/.test(t) ? write(t, ...r) : true);
+            const sleep = (m) => new Promise((d) => setTimeout(d, m));
+            const run = process.env.GITHUB_RUN_ID;
+            // All start each round on the same second.
+            const start = Math.ceil(Date.now() / 60000) * 60000 + 60000;
+            for (let round = 0; round < 12; round++) {
+              await sleep(Math.max(0, start + round * 20000 - Date.now()));
+              const file = `${dir}/said.txt`;
+              fs.writeFileSync(file, `machine ${me} round ${round}`);
+              const began = Date.now();
+              let said;
+              try { const { id } = await client.uploadArtifact(`claim-${round}`, [file], dir, { retentionDays: 1, compressionLevel: 0 }); said = `won id ${id}`; }
+              catch (e) { said = `lost ${e.name}: ${e.message}`; }
+              const up = Date.now() - began;
+              let read = 'nothing', tries = 0;
+              while (Date.now() - began < 18000) {
+                tries++;
+                try {
+                  const { artifact } = await client.getArtifact(`claim-${round}`);
+                  const into = `${dir}/got-${round}`;
+                  await client.downloadArtifact(artifact.id, { path: into, expectedHash: artifact.digest });
+                  read = fs.readFileSync(`${into}/said.txt`, 'utf8'); break;
+                } catch (e) { await sleep(500); }
+              }
+              console.log(`CLAIM round ${round} machine ${me} ${said}; upload ${up} ms; read "${read}" after ${Date.now() - began} ms, ${tries} tries`);
+            }
+            for (let i = 0; i < 5; i++) { const t = Date.now(); const n = (await client.listArtifacts()).artifacts.length; console.log(`CLAIM list ${n} in ${Date.now() - t} ms`); }
