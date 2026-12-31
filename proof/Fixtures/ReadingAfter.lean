@@ -1,3 +1,4 @@
+import Fixtures.ReadingProbe
 import Fixtures.ProgramSource
 import Whitefoot.ReadProgram.Parallel
 import Whitefoot.StateReadingProof

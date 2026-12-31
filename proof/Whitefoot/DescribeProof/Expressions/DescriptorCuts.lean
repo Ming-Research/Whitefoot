@@ -15,39 +15,7 @@ namespace Kernel.DescribeProof
 
 variable {σ : StateSetting} {Q : Type} {E : Prop} {act : ActId}
 
-/-- At this cut the content of the captured value is needed
-only for an actual slot walk. An invalid selector has no such walk. -/
-def DescriptorNamed (d : DescriptorBorrow) (input : DescriptorInput) (form : List (Act σ))
-    (name : String) (st : State σ) (a : ArrivalAt σ) (out : SValuation → Prop) : Prop :=
-  match input.2 with
-  | none => FormStops st form a out
-  | some (lo,hi) => lo ≤ hi ∧ ∀ r, RunMade (some d.sub) a.store lo hi input.1.borrowed r →
-      RunFormed st form name r a out
-
 open FormsProof StateProof
-
-/-- The data needed at the cut, before taking either act. At a bad
-offset the count is available in the version. Otherwise check the state
-selector against the independently computed list of logical slots. -/
-def DescriptorChecks (d : DescriptorBorrow) (input : DescriptorInput) (name root : String)
-    (path : SPath) (ty : σ.Ty) (i : String) (st : State σ) (a : ArrivalAt σ) (prior : SValuation → Prop) : Prop :=
-  let own := extentAct σ name
-  let cut := st.perform own
-  let next := fun n : Nat => FromKnown st own a a prior (name ++ " extent") (.owned (.int 64 false n))
-  match input.2 with
-  | none =>
-    typedHeld σ (.owned (.int 64 false 0)) (σ.int 64 false) = true ∧
-    ∀ v, next 0 v → CoversUnder σ cut a v →
-      PastDescriptor σ cut v (captureAct name root path ty d.selector i)
-  | some (lo,hi) =>
-    lo ≤ hi ∧ typedHeld σ (.owned (.int 64 false (hi-lo : Nat))) (σ.int 64 false) = true ∧
-    ∀ h c : Int,
-      (d.sub.reads = true → a.store.get? (input.1.place.below [Layout.head]) = some (.owned (.int 64 false h)) ∧
-        a.store.get? (input.1.place.below [Layout.cap]) = some (.owned (.int 64 false c))) →
-      (d.sub.reads = false → h = 0 ∧ c = 0) →
-      ∀ v, next (hi-lo) v → CoversUnder σ cut a v →
-        CaptureChecks cut a name root path ty d.selector i input.1.place.run
-          (slotPlaces d.sub input.1.place h.toNat c.toNat (offsets lo hi)) input.1.keys v
 
 theorem descriptor_named {st : State σ} {a : ArrivalAt σ} {prior : SValuation → Prop}
     {d : DescriptorBorrow} {input : DescriptorInput} {name root i : String} {path : SPath} {ty : σ.Ty}

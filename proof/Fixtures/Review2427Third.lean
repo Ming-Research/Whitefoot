@@ -1,5 +1,4 @@
-import Fixtures.ReadingProbe
-import Whitefoot.ReadProgram.PrefixReading
+import Fixtures.Review2427Again
 
 namespace Kernel.Review2427Third
 open ReadProgram ReadProgram.Fixtures ReadProgram.Probes Review2427 Review2427Again ReadProgram.Laws

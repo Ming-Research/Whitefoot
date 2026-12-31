@@ -1,3 +1,4 @@
+import Whitefoot.CodeProgress
 import Whitefoot.ConstructionReading
 import Fixtures.RowPrograms
 import Fixtures.TypeStops
