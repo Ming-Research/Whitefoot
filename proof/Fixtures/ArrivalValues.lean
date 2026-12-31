@@ -2,7 +2,6 @@ import Whitefoot.ConcurrencyProof.PlainPoints
 import Fixtures.Examples
 import Fixtures.HeaderIdentities
 import Whitefoot.ArrivalValues
-import Whitefoot.LaunchHistory
 import Fixtures.LaunchedRuns
 import Whitefoot.SafetyProof.SelectedLanding
 import Whitefoot.QueryReads
