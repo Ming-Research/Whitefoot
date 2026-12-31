@@ -1,3 +1,4 @@
+import Whitefoot.SafetyProof.FirstHomes
 import Whitefoot.SiteLaunches
 import Fixtures.SafetyControls
 import Fixtures.Review2358Evaluation
@@ -484,4 +485,30 @@ theorem writerSucceeds :
   exact ⟨row,c,(Review2358.atCutIff c).mp (writer witness)⟩
 
 #print axioms writerSucceeds
+end Probe.MemberReading
+
+namespace Probe.MemberReading
+open Kernel Kernel.MemberEntry
+
+variable {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
+  {env : Env} {m b : Machine SourcePt} {y : StrandId} {k : MemberKey} {w : Witness R}
+
+/-- A local whole write needs no displaced value or history of reads. -/
+example (accepted : R.Accepts src) (rows : RowPremises w src env start received)
+    (formed : SitesFormed (R.code src)) {a : ActId} {x : String} {v next}
+    (c : FirstCut w src start received env m b y k (.write (Place.binding a x) v next))
+    (localAct : a = c.f.act) :
+    CutOperands R src c.child c.f c.t (.write (Place.binding a x) v next) :=
+  c.bindingWrite accepted rows formed ⟨x, .inl (by rw [localAct])⟩
+
+/-- A relocated binding uses the same member table as the selected frame.
+The prefix may include earlier writes. -/
+example (accepted : R.Accepts src) (rows : RowPremises w src env start received)
+    (formed : SitesFormed (R.code src)) {a : ActId} {x : String} {v next}
+    (c : FirstCut w src start received env m b y k (.write (Place.binding a x) v next))
+    {member : MemberAt} (caller : c.f.point.caller = some (.member member))
+    (home : a = member.home c.f.act x) :
+    CutOperands R src c.child c.f c.t (.write (Place.binding a x) v next) :=
+  c.bindingWrite accepted rows formed ⟨x, .inr ⟨member, caller, by rw [home]⟩⟩
+
 end Probe.MemberReading
