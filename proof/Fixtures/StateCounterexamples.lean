@@ -8681,10 +8681,12 @@ private def windowCall : CallInfo cx :=
     contract := { params := ["w", "k"], result := "done", requires := [], ensures := [] },
     result := "out", resultTy := u64, site := "call edit" }
 
-#guard ["last", "filled", "next", "free"].all fun part =>
+-- `edit` is no operation table row, so its call runs a body: a write to the last slot or to the
+-- next one may move among the slots the body reaches [EFF-5, WIN-2].
+#guard [("last", "filled"), ("filled", "filled"), ("next", "free"), ("free", "free")].all fun (part, slots) =>
   let entry : RowRegion := { path := [], selection := .window part, suffix := [.index "k"] }
   windowCall.actualWrite id ("w", entry) ==
-    some ("actual", { entry with suffix := [.index "zero"] })
+    some ("actual", { path := [], selection := .window slots, suffix := [.index "zero"] })
 
 private def firstBelow (part : WinPart) : Option (List Place) := do
   let cells := { arrayCells with window := fun t => t == gridTy }
