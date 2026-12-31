@@ -43,24 +43,27 @@ def ay : Affine := v 1
 
 def az : Affine := v 2
 
-/- A definition is probed directly and, when trying, also as a trial.
-Start with the trial in the second check. Only the lower level rules out
-the case y ≤ 0 there, so a direct probe cannot supply its result. -/
-private def checkSurvivors (trying : Bool) : Bool :=
-  let a := [Lit.le ax]
-  let b := [Lit.le ay]
-  let drop := if trying then b else [Lit.le (k 1)]
-  let ask := fun cs =>
-    let c : Ctx := { strat := { Strategy.canon with pick := fun _ => if trying then 1 else 0 },
-      reads := [], bounds := [], facts := [], insts := [], defs := [cs], choices := [],
-      pairs := [], gains := a ++ b }
-    c.next trying (fun ls => ls == b) []
-  ask [drop, drop] == some [] &&
-    ask [drop, drop, a] == some [a] &&
-    ask [a, a] == none &&
-    ask [a, a, drop, a] == none
+/- What settling asks of a definition of the cases `cs`, held by the literals
+`ls` or not. Probing drops the case `1 ≤ 0`. With `trying` the cases are
+probed and then tried, and only the trial drops `y ≤ 0`. -/
+private def asked (trying : Bool) (ls : List Lit) (cs : List (List Lit)) : Option (List (List Lit)) :=
+  let c : Ctx := {
+    strat := Strategy.canon, reads := [], bounds := [], facts := [], insts := []
+    defs := [cs], choices := [], pairs := [], gains := [.le ax, .le ay] }
+  c.pending trying (fun m => m.contains (.le ay)) ls
 
-#guard checkSurvivors false && checkSurvivors true
+private def survivors (trying : Bool) : Bool :=
+  let a := [Lit.le ax]
+  let drop := if trying then [Lit.le ay] else [Lit.le (k 1)]
+  asked trying [] [drop, drop] == some [] &&
+    asked trying [] [drop, drop, a] == some [a] &&
+    asked trying [] [a, a] == none &&
+    asked trying [] [a, drop, a, drop] == none
+
+#guard survivors false && survivors true
+-- A held case leaves nothing to add, although a trial would drop them all.
+#guard asked true [.le ax] [[.le ax], [.le (k 1)]] == none
+#guard asked true [.le ax] [[.le ay], [.le (k 1)]] == some [[.le ay]]
 
 /-! ## The reference -/
 

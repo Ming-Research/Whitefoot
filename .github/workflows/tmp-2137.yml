@@ -34,5 +34,24 @@ jobs:
       - name: Evaluate on the same inputs
         working-directory: proof
         run: |
+          export TRIAL_LOG="$RUNNER_TEMP/trial.log"
           printf '%s\n' 'import Fixtures.Trial2137' '#eval Trial2137.run' > Fixtures/Trial2137Run.lean
           perl ../.github/run-check.pl proof-build-part lake build +Fixtures.Trial2137Run
+      - name: Print the readings
+        if: ${{ !cancelled() }}
+        run: cat "$RUNNER_TEMP/trial.log"
+  compiler:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo sysctl -w kernel.core_pattern=core
+      - name: Build the compiler's test program
+        run: |
+          rustup show active-toolchain
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+          perl .github/run-check.pl trial-2137-build cargo test --manifest-path compiler/Cargo.toml --profile gate --config .github/fast-cargo.toml --lib --no-run --locked --offline
+      - name: Time the same questions in the new checker
+        run: |
+          grep -m 1 'model name' /proc/cpuinfo
+          perl .github/run-check.pl trial-2137 cargo test --manifest-path compiler/Cargo.toml --profile gate --config .github/fast-cargo.toml --lib --locked --offline driver::rule_tests::trial_2137 -- --nocapture --test-threads=1
