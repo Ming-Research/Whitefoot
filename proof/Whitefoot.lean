@@ -2204,6 +2204,8 @@ public import Whitefoot.DescribeProof.HeldReferences.Consumed
 public import Whitefoot.DescribeProof.HeldReferences.ConsumedRows
 public import Whitefoot.DescribeProof.HeldReferences.WritePaths
 public import Whitefoot.DescribeProof.HeldReferences.Proved
+public import Whitefoot.DescribeProof.HeldReferences.WriteCut
+public import Whitefoot.DescribeProof.HeldReferences.CallCut
 public import Whitefoot.DescribeProof.HeldReferences.Numbers
 public import Whitefoot.DescribeProof.HeldReferences.ProjectedNumbers
 public import Whitefoot.DescribeProof.HeldReferences.NumberFlow
@@ -2621,6 +2623,17 @@ public import Whitefoot.DescribeProof.WaysKept.Paths
 public import Whitefoot.DescribeProof.WaysKept.SelectedLength
 public import Whitefoot.DescribeProof.WaysKept.Slots
 public import Whitefoot.DescribeProof.WaysKept.Walks
+public import Whitefoot.DescribeProof.Returns.AfterReads
+public import Whitefoot.DescribeProof.Returns.Lookup
+public import Whitefoot.DescribeProof.Returns.ValueCalls
+public import Whitefoot.DescribeProof.Returns.Binding
+public import Whitefoot.DescribeProof.Returns.BindingCuts
+public import Whitefoot.DescribeProof.Returns.Contribution
+public import Whitefoot.DescribeProof.Returns.ResultPath
+public import Whitefoot.DescribeProof.Returns.UpdateDestination
+public import Whitefoot.DescribeProof.Returns.SavedSelection
+public import Whitefoot.DescribeProof.Returns.FirstTarget
+public import Whitefoot.DescribeProof.Returns.SavedWalk
 public import Whitefoot.DescribeProof.Returns.Ancestors
 public import Whitefoot.DescribeProof.Returns.Arrival
 public import Whitefoot.DescribeProof.Returns.BeforeCall
