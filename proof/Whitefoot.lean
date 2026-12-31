@@ -1251,6 +1251,12 @@ public import Whitefoot.CallProof.RowPaths
 public import Whitefoot.CallProof.RowSources
 public import Whitefoot.CallProof.HandBackAccess
 public import Whitefoot.CallProof.HandBackVisit
+public import Whitefoot.CallProof.HandBackRetention
+public import Whitefoot.CallProof.HandBackPrivate
+public import Whitefoot.CallProof.WrapperLaunch
+public import Whitefoot.CallProof.HandBackHomes
+public import Whitefoot.CallProof.HandBackListing
+public import Whitefoot.CallProof.HandBackStarter
 public import Whitefoot.CallProof.RowClimb
 public import Whitefoot.CallProof.RowCovered
 public import Whitefoot.CallProof.MemberTrace
@@ -1839,6 +1845,7 @@ public import Whitefoot.CalleeExecution
 public import Whitefoot.CalleeTrail
 public import Whitefoot.CalleeWork
 public import Whitefoot.CalleeSchedule
+public import Whitefoot.CalleeReady
 public import Whitefoot.CalleeSuspension
 public import Whitefoot.CalleeWaiting
 public import Whitefoot.CalleeReading

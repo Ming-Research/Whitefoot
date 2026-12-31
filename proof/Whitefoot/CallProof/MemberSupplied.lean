@@ -122,7 +122,6 @@ theorem MemberInputs.passed_step (I : MemberInputs c env r J view ms p)
       fr.act = (y, 0) → AtNode prog r fr.point fn i f b →
       NodeReadings prog r view ms j q u g fr k.index fn i b (if q = u then a.writes else false) a.place)
     (functionRow : ¬ InstalledLayer c r env ms j st g (y, 0) t n s x a)
-    (nested : NestedEntry prog c env r ms p t n y s x a)
     (returns : ReceiverListing c env r view ms p j t n g y k.index s x a)
     (join : JoinReduces (ms t) s a.place → x ≠ (y, 0))
     (guarded : ∀ z o h seen next, (ms t).strand? s = some z → z.mode = .atomic o h seen next → x ≠ (y, 0))
@@ -162,7 +161,8 @@ theorem MemberInputs.passed_step (I : MemberInputs c env r J view ms p)
     subst x
     exact functionRow (R.wrappers t n s (y, 0) a j st.id st g (y, 0) lt made named transfer
       L.begins.begins L.begins.lt above passed function).1
-  obtain ⟨u, B, ut, below, _, _, used, proper, entry⟩ := nested passed transfer supplied other function
+  obtain ⟨u, B, ut, below, _, _, used, proper, entry⟩ :=
+    R.nested_entry lt made named above calls passed transfer supplied other function
   exact .inr ⟨other, u, B, ut, below, used, proper, entry⟩
 
 #print axioms RowPremises.supplied_source

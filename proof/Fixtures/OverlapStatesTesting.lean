@@ -2,6 +2,7 @@ import Whitefoot.CallProof.Reasons
 import Whitefoot.CallProof.HandBackAccess
 import Whitefoot.TypingProof
 import Fixtures.OverlapStates
+import Whitefoot.ArgumentPaths
 import Fixtures.ReadBodyRows
 import Whitefoot.ReadBodies.Launches
 import Whitefoot.OwnProofs.NamedAnswers
@@ -480,11 +481,38 @@ def handBackTargets : Bool := Id.run do
   let t := bindArgs (bindArgs (bindArgs {} base [("a", .owned (.int 64 false 1))]) parent
     [("r", old), ("q", old), ("b", .owned (.int 64 false 2))]) own
     [("r", kept), ("q", localRef), ("c", .owned (.int 64 false 3))]
-  let .ok u es (.ret []) := execRow {} (w.handBack own) t [] | return false
-  let [.access a none, .access b none, .refBind root ts support, .access c none] := es | return false
-  unless a == HandBack.read own "r" && b == HandBack.write parent "r" &&
-      root == .binding parent "r" && ts == [Place.binding parent "b"] &&
-      support.places.isEmpty && c == HandBack.read own "q" do return false
+  let row := w.handBack own
+  let .ok u es (.ret []) := execRow {} row t [] | return false
+  let [.access rd none, .access wr none, .refBind dest [target] _, .access skip none] := es
+    | return false
+  unless rd == HandBack.read own "r" && wr == HandBack.write parent "r" &&
+    dest == .binding parent "r" && target == Place.binding parent "b" &&
+    skip == HandBack.read own "q" do return false
+  let some before := row.storeBefore {} (default : SourcePt) t 1 | return false
+  let some later := row.storeBefore {} (default : SourcePt) t 2 | return false
+  unless sameHeld (before.root? dest) (some old) && sameHeld (later.root? dest) (some kept) do
+    return false
+  let copy := copyPlace own 0
+  let reach : StrandReach := { redirect := [({ toPlace := Place.binding parent "r" }, copy)] }
+  let .ok moved events (.ret []) := execRow reach row (t.setRoot copy.root (some old)) []
+    | return false
+  let [.access _ none, .access redirected none, .refBind physical _ _, .access _ none] := events
+    | return false
+  unless redirected.place == copy && physical == copy.root &&
+    sameHeld (moved.root? dest) (some old) && sameHeld (moved.root? physical) (some kept) do
+    return false
+  -- Both values survive the departure test. Only the empty range
+  -- supplies a reference, even though it records no selected elements.
+  let source := Root.binding own "r"
+  let empty := Held.range (Place.binding parent "b").run []
+  let .ok ranged [.access _ none, .access _ none, .refBind root [] _, .access _ none] (.ret []) :=
+    execRow {} row (t.setRoot source (some empty)) [] | return false
+  unless root == dest && (ranged.dropActivation own).holdsReference dest do return false
+  let scalar := Held.owned (.int 64 false 7)
+  let .ok raw [.access _ none, .access _ none, .access _ none] (.ret []) :=
+    execRow {} row (t.setRoot source (some scalar)) [] | return false
+  unless sameHeld (raw.root? dest) (some scalar) && !(raw.dropActivation own).holdsReference dest do
+    return false
   return sameHeld (u.root? (.binding parent "r")) (some kept) &&
     sameHeld (u.root? (.binding parent "q")) (some old) && (u.root? (.binding base "r")).isNone
 

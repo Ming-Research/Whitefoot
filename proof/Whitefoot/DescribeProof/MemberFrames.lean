@@ -390,16 +390,18 @@ private theorem member_leads {w : MemberAt} {own : ActId} {src : Control SourceP
 variable {ty : SourceTyping} {env : Env}
 
 /-- Away from a site a fresh function starts outside any member, and
-each continuation retains its frame's member identity. -/
-theorem nonSiteRoles {b : Started SiteCode} {f : Frame SourcePt} {r : StrandReach}
+each continuation retains its frame's member identity and its full binding map. -/
+theorem nonSiteContinues {b : Started SiteCode} {f : Frame SourcePt} {r : StrandReach}
     {before store : Store} {events : List RowEvent} {ctl : Control SourcePt}
     (accepts : sourceRejections b.code.base.params b.code.base.source ty = [])
     (texts : ReaderTexts b.code.base.params b.code.base.source)
     (once : ty.SettlesAsRows b.code.base.params b.code.base.source)
     (good : b.code.Good f.point) (site : b.code.siteAt f.point = none)
     (row : execRow r (Code.rowAt b f.point f.act) before [] = .ok store events ctl)
-    (settled : ctl.Settled b.code.Good) :
-    ctl.Leads (fun p => p.memberOf = none) (fun p => p.memberOf = f.point.memberOf) := by
+    (settled : ctl.Settled b.code.Good)
+    {F : SourcePt → Prop} (same : ∀ q : SourcePt, q.memberOf = f.point.memberOf →
+      q.inside = f.point.inside → F q) :
+    ctl.Leads (fun p => p.memberOf = none) F := by
   have straight : ctl.Straight := by
     rcases b.code.rowAt_straight f.point f.act with straight | ⟨_, launched, _⟩
     · exact own_execRow_finishes r straight row
@@ -414,7 +416,8 @@ theorem nonSiteRoles {b : Started SiteCode} {f : Frame SourcePt} {r : StrandReac
     have ends := (plainRow_ends texts role (fun _ _ _ fn info rows =>
       rows_stand accepts texts once (good_steady good role) fn info rows) f.act).exec row
     exact leads_of_settled ends straight (fun _ h => memberOf_bare h)
-      fun _ h => (memberOf_bare h).trans (memberOf_plain role).symm
+      fun q h => same q ((memberOf_bare h).trans (memberOf_plain role).symm) (by
+        rcases h with bare | ⟨_, _, bare, _⟩ <;> simp [SourcePt.inside, bare, role])
   | some caller =>
     cases caller with
     | call a =>
@@ -424,8 +427,10 @@ theorem nonSiteRoles {b : Started SiteCode} {f : Frame SourcePt} {r : StrandReac
       · refine ⟨memberOf_plain plain, ?_⟩
         have here : f.point.memberOf = some (f.point.fn, f.point.pos, a) := by
           simp only [SourcePt.memberOf, called]
-        rw [here]
-        rfl
+        apply same
+        · rw [here]
+          rfl
+        · simp [SourcePt.inside, role, memberReturn]
     | member w =>
       have placed := good.placed
       unfold SiteCode.Placed at placed
@@ -454,12 +459,27 @@ theorem nonSiteRoles {b : Started SiteCode} {f : Frame SourcePt} {r : StrandReac
             (marking_texts texts) rfl (fun fn pi s found info rows => marking_stands
               (good_stands (pt := f.point) accepts texts once good (.inr ⟨⟨w, role⟩, on⟩) fn pi s found info rows)) f.act)).exec row
         subst eq
-        exact member_leads from_ settled straight fun q => (memberOf_next w q).trans here.symm
+        exact member_leads from_ settled straight fun q =>
+          same _ ((memberOf_next w q).trans here.symm)
+            ((next_inside w q).trans (by simp [SourcePt.inside, role]))
     | launch _ _ _ =>
       unfold SiteCode.Good at good
       simp only [role] at good
       rw [site] at good
       exact absurd good.1 (by simp)
+
+/-- Away from a site a fresh function starts outside any member, and
+each continuation retains its frame's member identity. -/
+theorem nonSiteRoles {b : Started SiteCode} {f : Frame SourcePt} {r : StrandReach}
+    {before store : Store} {events : List RowEvent} {ctl : Control SourcePt}
+    (accepts : sourceRejections b.code.base.params b.code.base.source ty = [])
+    (texts : ReaderTexts b.code.base.params b.code.base.source)
+    (once : ty.SettlesAsRows b.code.base.params b.code.base.source)
+    (good : b.code.Good f.point) (site : b.code.siteAt f.point = none)
+    (row : execRow r (Code.rowAt b f.point f.act) before [] = .ok store events ctl)
+    (settled : ctl.Settled b.code.Good) :
+    ctl.Leads (fun p => p.memberOf = none) (fun p => p.memberOf = f.point.memberOf) := by
+  exact nonSiteContinues (b := b) (f := f) accepts texts once good site row settled (fun _ h _ => h)
 
 /-- The rows an execution of an accepted source's code runs keep `Linked`. -/
 theorem linked_keeps {b : Started SiteCode} {last : Machine SourcePt}

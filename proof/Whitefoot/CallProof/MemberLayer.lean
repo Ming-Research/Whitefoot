@@ -336,7 +336,6 @@ structure CallFrameFacts (prog : Prog T K) (c : Started SiteCode) (env : Env)
   readings : ∀ q u s' z fr fn i f b, j < q → q ≤ u → u ≤ t → RunningFrame c env (ms q) s' z fr →
     fr.act = (y, 0) → AtNode prog r fr.point fn i f b →
     NodeReadings prog r view ms j q u g fr index fn i b (if q = u then a.writes else false) a.place
-  nested : NestedEntry prog c env r ms p t n y s x a
   returns : ReceiverListing c env r view ms p j t n g y index s x a
   join : JoinReduces (ms t) s a.place → x ≠ (y, 0)
   operands : ∀ z fr fn i f b, RunningFrame c env (ms t) s z fr → fr.act = (y, 0) →
@@ -465,7 +464,7 @@ theorem MemberInputs.mutable_step (I : MemberInputs c env r J view ms p)
       ⟨o, root, _⟩
   · exact ⟨⟨a, ov_covers_refl _, listed⟩, fun _ => listed⟩
   · exact I.passed_step R cut end_ tails lt made named history L jt ys fresh outer passed free
-      frame.calls frame.frames frame.keeps frame.readings functionRow frame.nested frame.returns frame.join
+      frame.calls frame.frames frame.keeps frame.readings functionRow frame.returns frame.join
       (fun z o h seen pc look mode => (end_.no_guard R.run L jt (Nat.le_of_lt lt) ys
         z o h seen pc look mode).elim) (fun z fr fn i f b run own at_ => (frame.operands z fr fn i f b run own at_).summary)
   · exact (plain copy).elim
