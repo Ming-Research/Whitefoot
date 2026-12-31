@@ -23,16 +23,6 @@ variable {R : Reader} {src : SourceProgram} {env : Env}
     {start : EntryStart} {received : start.Formed} {ms : Nat → Machine SourcePt}
     {ss : Nat → StepSource} {n : Nat}
 
-theorem Witness.launchValues (w : Witness R)
-    (path : SelectedPrefix (R.started src start received) env ms ss n)
-    (values : Nat → Frame SourcePt → Valuation) :
-    ∃ history v, Ledger.OnPrefix (R.started src start received) env ms ss n history ∧
-      ∀ i ≤ n, Followed (R.started src start received) env (ms i) (history (ms i)) ∧
-        ((w.withValues v).realized src env start received).val (ms i) = values i ∧
-        ((w.withValues v).realization src).val (ms i) = values i := by
-  obtain ⟨history, v, saved, eq⟩ := Ledger.onPrefixWithValues path.start path.taken values
-  exact ⟨history, v, saved, fun i le => ⟨(saved.cut le).followed, eq i le, eq i le⟩⟩
-
 theorem Witness.callsAtLaunch (w : Witness R)
     {atNode : Nat → Nat → Option (State (R.setting src))} {heads : Nat → Nat → Option String}
     {sites : ReaderSites R src w.nodeOf.node atNode heads}
@@ -144,7 +134,6 @@ theorem Witness.pendingAnswers (w : Witness R)
 
 #print axioms Witness.pendingAnswers
 
-#print axioms Witness.launchValues
 #print axioms Witness.callsAtLaunch
 
 end Kernel

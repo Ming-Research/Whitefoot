@@ -75,15 +75,6 @@ theorem sharedBinder (native site : TargetMap) (k : Nat) (x : String) (p : SPos)
     shared native site (k, binderName x p) = native (k, binderName x p) :=
   sharedNative native site _ fun q y eq => binderDistinct x y p q (congrArg Prod.snd eq)
 
-theorem sharedParameter (native site : TargetMap) (k : Nat) (x : String) (plain : ' ' ∉ x.toList) :
-    shared native site (k, x) = native (k, x) := by
-  apply sharedNative
-  intro p y eq
-  have name : x = targetName p y := congrArg Prod.snd eq
-  apply plain
-  rw [name, chars]
-  simp
-
 /-- The only target lookup performed by a location. -/
 def Agrees (a b : TargetMap) : Loc String → Prop
   | .path _ => True

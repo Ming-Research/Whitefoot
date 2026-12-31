@@ -26,16 +26,6 @@ theorem targetAt (path : Ledger.OnPrefix c env ms src n history)
   rw [← path.recorded n (Nat.le_refl _)]
   rfl
 
-/-- Executable selection uses the same opened objects and recorded
-targets as the launch judgment, including after a handle rebind. -/
-theorem selectionAt (path : Ledger.OnPrefix c env ms src n history)
-    (f : Frame SourcePt) (v : Valuation) (q : SitePlace) (x : Place) :
-    let L := (Ledger.along c ms src n).atLaunch c.code.base.params c.code.base.source f
-    x ∈ (memberSelection c.code.base.source L (ms n) f v q).getD [] ↔
-      (siteReading c env history).Selects (ms n) f v q.loc x := by
-  rw [← path.recorded n (Nat.le_refl _)]
-  exact memberSelection_iff c env (ms n) f v q x history
-
 /-- Relate the new records to the original assignment, even when the
 extension chooses a different ledger at unvisited machines. -/
 theorem childRecords (path : Ledger.OnPrefix c env ms src n history)
@@ -216,14 +206,6 @@ theorem arrival (m : Machine SourcePt) (f : Frame SourcePt) (r : String) (k : Na
   cases m.store.root? (.binding (homeIn f.point.inside f.act r) r) with
   | none => rfl
   | some x => cases x <;> rfl
-
-theorem back (f : Frame SourcePt) (x : Sel) :
-    named (LaunchFrame.rename f) (named (LaunchFrame.rename f) x) = x := by
-  cases x with
-  | one p => exact congrArg Sel.one (LaunchFrame.twice f p)
-  | elems b es =>
-    cases b
-    simp only [named, LaunchFrame.twice, List.map_map, Function.comp_def, List.map_id']
 
 /-- A range has a storage ancestor even when no element witnesses it. -/
 theorem storageAncestor {v : Valuation} {s : Store} {act : ActId} {p : RPlace String}
@@ -491,23 +473,6 @@ theorem liveShape {T : Type} {tc : TypeCells T} {rt : Root → Option T} {holes 
   | some z =>
     simp only [walk i (Nat.le_of_lt lt) z prev, Option.all_some]
     exact ok i lt _ at_ z prev
-
-theorem reread {L : Ledger} {act : ActId} {loop : SPos} {r : String} {e : LastBound}
-    {q : TargetPlace} {v : Valuation} {before after : Store} {base x : Sel}
-    (entry : L.headers act (targetName loop r) = some e) (path : e.whole = some q)
-    (numbers : offsetValues (q.offsets.map (launchOffset L act)) = some v)
-    (kept : q.place.steps.all isKept = true)
-    (root : rootSel before act q.place.root = some base)
-    (root' : rootSel after act q.place.root = some base)
-    (held : (before.root? (.binding act r)).bind Held.sel? = some x)
-    (first : concretize siteCells v before act q.place = some x)
-    (shape : shapedAlong siteCells v after act q.place = true)
-    (k : Nat) (G : TargetMap) :
-    headerTarget L after act (targetName loop r) =
-      TargetIdentities.renew k before act G (k, r) := by
-  have last := replay kept (root.trans root'.symm) shape first
-  simp only [headerTarget, entry, Option.bind_some, path, numbers, last,
-    TargetIdentities.renew, ite_true, held]
 
 def Complete (q : TargetPlace) : Prop :=
   q.current = none ∧ q.place.steps.all isKept = true

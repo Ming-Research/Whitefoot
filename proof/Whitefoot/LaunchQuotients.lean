@@ -142,27 +142,6 @@ def FromRows (old : List Fact) (fact : Fact) : Prop :=
     (∀ g ∈ c.guards, Comparison name g) ∧ (∀ r ∈ c.concl, Comparison name r) ∧
     InRange j ∧ fact = quotientInstance f c name j
 
-/-- The constructor used by the operation table has one guard and
-one conclusion. Both use the very same coefficient. -/
-theorem fromClause {old : List Fact} {f : Fact} {c : RangeClause}
-    {make : Nat → ResultFact} {a b q factor rhs upper : Term} {j : Nat}
-    (mem : f ∈ old) (row : f.source = .row) (stated : f.stated = .range c)
-    (shape : make 0 = .whenG (.cmp .le (.sub a (.mul factor b)) rhs) (.plain (.cmp .le q upper)))
-    (made : quotientClause make = some c)
-    (ha : Arithmetic "%quotient bound" a) (hb : Arithmetic "%quotient bound" b)
-    (hq : Arithmetic "%quotient bound" q) (valid : InRange j) :
-    FromRows old (quotientInstance f c "%quotient bound" j) := by
-  unfold quotientClause at made
-  rw [shape] at made
-  cases made
-  refine .inr ⟨f, mem, _, "%quotient bound", j, row, stated, rfl, ?_, ?_, valid, rfl⟩
-  · intro g hg
-    cases List.mem_singleton.mp hg
-    exact ⟨_, _, rfl, .sub ha (.mul (.add .bound (.literal 1)) hb), .literal (-1)⟩
-  · intro r hr
-    cases List.mem_singleton.mp hr
-    exact ⟨_, _, rfl, hq, .bound⟩
-
 /-- A property of the original state alone. It needs neither the
 question nor the bounds which either round will discover. -/
 def Families (old : List Fact) : Prop :=
@@ -200,9 +179,9 @@ theorem provenance {τ : StateSetting} {s u : State τ} {o : Obligation}
   have source : f ∈ s.facts ∧ ∃ q, rowFamily f = some (c, name, q) := by
     have listed := List.mem_reverse.mp member
     first
-    | refine (CertifiedAt.loop_keeps (fun t : List Pending × List Der.Impl => Queued s.facts t.1) collect
+    | refine (CertifiedAt.loop_keeps (fun t : List Pending × Der.St => Queued s.facts t.1) collect
         (by intro r h; cases h) ?_) _ listed
-    | refine (CertifiedAt.loop_keeps (fun t : List Der.Impl × List Pending => Queued s.facts t.2) collect
+    | refine (CertifiedAt.loop_keeps (fun t : Der.St × List Pending => Queued s.facts t.2) collect
         (by intro r h; cases h) ?_) _ listed
     rintro ⟨g, clause, x, term⟩ input ⟨left, right⟩ out prior added
     obtain ⟨original, mem, mapped⟩ := List.mem_filterMap.mp input
@@ -261,7 +240,6 @@ theorem problemModel {τ : StateSetting} {s u : State τ} {o : Obligation}
 
 #print axioms provenance
 #print axioms problemModel
-#print axioms fromClause
 #print axioms selectedTruth
 #print axioms instanceHolds
 #print axioms unchanged
