@@ -122,6 +122,28 @@ structure Idles (R : SeqRun C P Ty) : Prop where
   entry : R.idle (Code.entry R.code) = false
   moves : ∀ pt : P, R.moving pt = true → R.idle pt = true
 
+/-- An internal name refers directly to a binding. A named copy instead
+holds the reference read from the starter, including its full selection.
+Copying it does not by itself license a read through it. -/
+def MemberInput (store : Store) (a : ActId) (z : String × Held) : Prop :=
+  (∃ y, z.2 = .ref (Place.binding a y)) ∨
+  (store.root? (.binding a z.1) = some z.2 ∧ z.2.targets.isSome = true ∧
+    ∀ r, rangeHeldOk (r, z.2) = true)
+
+theorem MemberInput.reference {store : Store} {a : ActId} {z : String × Held}
+    (h : MemberInput store a z) : z.2.targets.isSome = true := by
+  rcases h with ⟨y, eq⟩ | copied
+  · rw [eq]
+    rfl
+  · exact copied.2.1
+
+theorem MemberInput.ranged {store : Store} {a : ActId} {z : String × Held}
+    (h : MemberInput store a z) (r : Root) : rangeHeldOk (r, z.2) = true := by
+  rcases h with ⟨y, eq⟩ | copied
+  · rw [eq]
+    rfl
+  · exact copied.2.2 r
+
 /-- What a step of the run that is no step of the machine does, for the
 running frame `f` of strand `s`, above the frames `rest`: the frame goes on in
 `origin`, and `base` is the machine but for the strand's record. -/
@@ -139,10 +161,9 @@ inductive Shifts (R : SeqRun C P Ty) (m : Machine P) (s : StrandId) (f : Frame P
       Shifts R m s f rest f.origin
         ((m.setCounts f.origin { m.counts f.origin with sites := (m.counts f.origin).sites + 1 }).noteLaunch
           f.origin (m.counts f.origin).sites pt)
-  /-- The activation of a member is begun, whose bindings refer to those of the
-  frame's. -/
+  /-- The new member receives direct bindings and copies of outer references. -/
   | begins (entry : P) (site i : Nat) (args : List (String × Held)) (names : (args.map (·.1)).Nodup)
-      (refs : ∀ z ∈ args, ∃ y, z.2 = .ref (Place.binding f.act y))
+      (refs : ∀ z ∈ args, MemberInput m.store f.act z)
       (home : R.order.home (f.origin ++ [(m.counts f.origin).started]) = s)
       (above : ∀ g ∈ f :: rest,
         R.order.rank g.act < R.order.rank (f.origin ++ [(m.counts f.origin).started], 0)) :

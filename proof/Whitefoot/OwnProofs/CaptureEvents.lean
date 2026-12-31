@@ -208,7 +208,7 @@ theorem All.event (ha : All i Q a.holders) (c : Ctx Ty) {e : Ev Ty}
     · exact ha
     · split <;> first | exact h | exact h.write _ _
   | swap => simp only [evStep]; split <;> first | exact ha | exact (ha.write _ _).write _ _
-  | read | decide | test | storeRef | branch | join => exact ha
+  | read | prepareRef | decide | test | storeRef | branch | join => exact ha
   | start _ args _ => exact ha.leaves c args
   | formRef x p => exact ha.form c (fun q => by simpa [operands, Ev.places] using src x List.mem_cons_self q)
   | formEntries x p keys k =>

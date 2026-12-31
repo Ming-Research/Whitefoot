@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.OwnProofs.Runs
 public import Whitefoot.ConcurrencyProof.StepWalk
 public import Whitefoot.Realizes
 
@@ -20,21 +21,28 @@ namespace Kernel.MemberControl
 variable {P Ty : Type} [PointReading P] {b : Body Ty} {fn : Nat}
   {nodes : NodeMap P Ty} {starter : Frame P} {next : P}
 
-/-- The private bindings the launch adds have distinct names and all
-their references go to the starter's bindings. -/
-theorem bindings {a : ActId} {args : List (String × Held)} (ok : arguments b a args = true) :
-    (args.map Prod.fst).Nodup ∧ ∀ z ∈ args, ∃ y, z.2 = .ref (Place.binding a y) := by
+/-- A declared copy preserves the entire reference, including empty
+range bases, and must be present at the named source binding. -/
+theorem bindings {store : Store} {a : ActId} {args : List (String × Held)}
+    (ok : arguments store b a args = true) :
+    (args.map Prod.fst).Nodup ∧ ∀ z ∈ args, SeqRun.MemberInput store a z := by
   obtain ⟨names, refs⟩ := Bool.and_eq_true_iff.mp ok
   refine ⟨of_decide_eq_true names, ?_⟩
   rintro ⟨x, h⟩ mem
   have ref := List.all_eq_true.mp refs (x, h) mem
-  simp only [Bool.and_eq_true] at ref
-  obtain ⟨_, ref⟩ := ref
+  dsimp only at ref
   split at ref
-  · rename_i act y
-    obtain rfl := beq_iff_eq.mp (Bool.and_eq_true_iff.mp ref).1
-    exact ⟨y, rfl⟩
-  · cases ref
+  · obtain ⟨shape, present⟩ := Bool.and_eq_true_iff.mp ref
+    obtain ⟨v, lookup, same⟩ := (Option.any_eq_true _ _).mp present
+    obtain ⟨rfl, typed⟩ := Held.sameRef_eq same
+    refine .inr ⟨lookup, typed, fun r => ?_⟩
+    cases h <;> exact shape
+  · obtain ⟨_, direct⟩ := Bool.and_eq_true_iff.mp ref
+    split at direct
+    · rename_i act y
+      obtain rfl := beq_iff_eq.mp (Bool.and_eq_true_iff.mp direct).1
+      exact .inl ⟨y, rfl⟩
+    · cases direct
 
 /-- The part of a strand's stack installed by a launch, including the
 starter at the continuation. No state of a later member is required to hold
@@ -53,8 +61,8 @@ inductive Queued (b : Body Ty) (fn : Nat) (nodes : NodeMap P Ty) (starter : Fram
 
 /-- In-order execution builds the checked stack, with the first member on
 top. The machine increments the count after each entry. -/
-theorem queued {site : Nat} (ms : List (P × List (String × Held))) (m : Machine P) (i : Nat) (prev : Node Ty)
-    (check : chain b fn nodes starter next prev (m.counts starter.origin).started ms = true) :
+theorem queued {store : Store} {site : Nat} (ms : List (P × List (String × Held))) (m : Machine P) (i : Nat) (prev : Node Ty)
+    (check : chain store b fn nodes starter next prev (m.counts starter.origin).started ms = true) :
     Queued b fn nodes starter next prev
       ((inOrderMembers m starter.origin site i ms).2 ++ [{ starter with point := next }]) := by
   induction ms generalizing m i prev with

@@ -131,9 +131,9 @@ theorem Here.spent_outcome (h : Here R src m prior s f strand fn s0 st0 inputs)
   have ordinary : f.point.phase ≠ 2 ∧ f.point.phase ≠ runLeavePhase := by
     rw [second]
     decide
-  have source := (h.source_or_blocked ordinary jumps).resolve_right fun blocked =>
+  obtain ⟨role, source⟩ := (h.source_or_blocked ordinary jumps).resolve_right fun blocked =>
     ((blocked (fun _ _ _ => False) False).1 _ _ _ ran).elim
-  obtain ⟨pi, fuel, stmt, _, rowEq, row, _⟩ := h.second_row premises expressions writes none_ moves second
+  obtain ⟨pi, fuel, stmt, _, rowEq, row, _⟩ := h.second_row role premises expressions writes none_ moves second
   obtain ⟨_, _, _, kids0⟩ := h.second_passed premises.reads none_ moves passed
   have passed' : propagated? pi.stmt = some e := by rw [stmt, passed]
   obtain ⟨k, x, o, rhs, shape, right, expr, form, noValue, _, exprs, _⟩ :=

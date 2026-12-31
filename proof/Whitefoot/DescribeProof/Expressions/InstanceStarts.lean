@@ -168,7 +168,7 @@ theorem started_given (H : Known w permits src env start received m prior) (read
     intro args started x p keys mem
     have no := ownedAll_plain started.1 (.ref p keys) (List.mem_map.2 ⟨_, mem, rfl⟩)
     cases no
-  have ends := (arguments_row H ready found at_ state stands listed call.call kids sub read leads present).ok ran
+  have ends := (arguments_row H ready (by simp [SiteCode.preparationNames, siteless ran evaluates]) found at_ state stands listed call.call kids sub read leads present).ok ran
   obtain ⟨value, nm, ps, b, out, args, made, rfl, values, refs, done, agrees, owned, entry, dest, next, walk,
     extra, rfl⟩ := ends
   refine ⟨b, out, done.along.taken, done.entry, done.place, done.took, agrees, ?_⟩

@@ -72,7 +72,7 @@ theorem does_atom {Post : Store → List RowEvent → Control SourcePt → Prop}
     exact gives
   rw [← same] at stood ⊢
   refine does_borrow (rd := rd) stood.path finish fun present => ?_
-  refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside origin gives' along edge stood present ?_
+  refine does_expr row.expressions row.ordinary row.ready row.at_ row.fn_ row.reads inside origin gives' along edge stood present ?_
   intro h b out acc next taken atEnd says
   exact rest h b out acc next taken atEnd fun v holds covers => (says v holds covers).1
 

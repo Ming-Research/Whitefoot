@@ -340,7 +340,7 @@ theorem several_takes (h : Returns R src m prior s f st0 inputs strand fn pi rd 
     have stood := begun.stood
     rw [several_row kind listed several, row.scope, row.fuels, ← firsts] at stood
     rw [several_row kind listed several, row.scope, row.fuels, ← firsts]
-    refine does_exprs row.expressions row.laws row.wellFormed row.formed row.ready row.at_ row.fn_ row.reads
+    refine does_exprs row.expressions row.laws row.wellFormed row.formed row.ordinary row.ready row.at_ row.fn_ row.reads
       (fun i => s!"{pos}.{0} {s!"value {i}"}") es.zipIdx (fun x mem => inside x.1 (among x mem))
       (fun x mem => origins x.1 (among x mem)) (fun x mem => values x.1 (among x mem)) gives begun.along edge.before stood ?_
     intro hs b out acc len along _ stood fits says
