@@ -58,7 +58,10 @@ impl State<'_> {
             Some((reference, sets)) => {
                 for node in sets.nodes {
                     let roots = self.places.roots(node);
-                    accesses.push(read(Accessed::Places { node, roots }, Through::KeySets(reference)));
+                    accesses.push(read(
+                        Accessed::Places { node, roots },
+                        Through::KeySets(reference),
+                    ));
                 }
             }
             None => accesses.push(read(Accessed::Unresolved { within: None }, Through::Itself)),

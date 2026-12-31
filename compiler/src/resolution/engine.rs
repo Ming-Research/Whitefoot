@@ -911,7 +911,11 @@ fn bare_set_target_roles(
 
 /// Gives a bare `set` target whose name resolves to nothing its own repair: an
 /// assignment declares nothing [TYPE-5], so the writer declares the binding.
-fn set_target_repair(roles: &[ClassifiedRole], bare_set_targets: &HashSet<usize>, mut issue: ResolutionIssue) -> ResolutionIssue {
+fn set_target_repair(
+    roles: &[ClassifiedRole],
+    bare_set_targets: &HashSet<usize>,
+    mut issue: ResolutionIssue,
+) -> ResolutionIssue {
     if let ResolutionIssueKind::UnresolvedUse { spelling, .. } = &issue.kind
         && roles
             .iter()
@@ -1003,7 +1007,10 @@ fn invariant_read_attribution(
     while let Some(record) = at.and_then(|node| topology.node(node)) {
         match record.production {
             Production::ProofUse => {
-                return ResolutionIssue { rule: super::ResolutionRule::Prf1, ..issue };
+                return ResolutionIssue {
+                    rule: super::ResolutionRule::Prf1,
+                    ..issue
+                };
             }
             Production::HeaderInvariant | Production::InvariantStmt | Production::TypeInvariant => {
                 return ResolutionIssue {
@@ -1291,7 +1298,10 @@ fn build_result_names(
 ) -> Result<Vec<(NodeId, PostconditionCandidateRecord)>, BuildStop> {
     let mut names = Vec::new();
     for role in roles {
-        if !matches!(role.kind, RawRoleKind::Selector(SelectorRole::PlainCandidate)) {
+        if !matches!(
+            role.kind,
+            RawRoleKind::Selector(SelectorRole::PlainCandidate)
+        ) {
             continue;
         }
         let function = function_owner(topology, role.owner)
@@ -1336,7 +1346,10 @@ fn build_result_names(
         );
         name.live_conflicts.sort_by_key(EventKey::from_origin);
     }
-    Ok(names.into_iter().map(|(_, binding, name)| (binding, name)).collect())
+    Ok(names
+        .into_iter()
+        .map(|(_, binding, name)| (binding, name))
+        .collect())
 }
 
 /// A result's or a route's candidate name with the declarations it meets;
@@ -1391,14 +1404,19 @@ fn build_postcondition_candidate(
             .iter()
             .filter_map(|candidate| {
                 let meta = metas.get(*candidate)?;
-                Some((declarations.get(meta.record_index)?, roles.get(meta.role_index)?.owner))
+                Some((
+                    declarations.get(meta.record_index)?,
+                    roles.get(meta.role_index)?.owner,
+                ))
             })
             .filter(|(declaration, _)| {
                 declaration.role == DeclarationRole::Let
-                    && EventKey::from_origin(&declaration.origin) > EventKey::from_origin(&role.origin)
+                    && EventKey::from_origin(&declaration.origin)
+                        > EventKey::from_origin(&role.origin)
             })
             .find(|(_, owner)| {
-                ancestor_with_production(topology, *owner, Production::ContractBlock) == Some(contract)
+                ancestor_with_production(topology, *owner, Production::ContractBlock)
+                    == Some(contract)
             })
             .map(|(declaration, _)| declaration.origin.clone())
     });

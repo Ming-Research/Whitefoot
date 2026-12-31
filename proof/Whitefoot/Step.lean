@@ -413,3 +413,15 @@ def evalTest (holding : List ObjId) : Test → Store → List Access → Except 
   | .outside why, _, _ => .error why
 
 end Kernel
+
+namespace Kernel
+
+namespace ReplayRows
+
+theorem defined_exists {x : Access} {s : Store} {hs : List ObjId} (h : x.defined s hs = true) :
+    s.placeExists x.place = true :=
+  (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1).1
+
+end ReplayRows
+
+end Kernel

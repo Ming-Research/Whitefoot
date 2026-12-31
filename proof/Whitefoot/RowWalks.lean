@@ -1,6 +1,5 @@
 module
 
-public import Whitefoot.SafetyPremises
 public import Whitefoot.ArgumentCuts
 public import Whitefoot.OwnProofs.Store
 

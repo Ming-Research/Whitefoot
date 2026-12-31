@@ -9,6 +9,7 @@ public import Whitefoot.DescribeProof.Forms.WaitingRead
 public import Whitefoot.DescribeProof.GuardedStates
 public import Whitefoot.DescribeProof.WritesFollow
 public import Whitefoot.StateProof.Header.Iterations
+public import Whitefoot.DescribeProof.Forms.AtomicOpening
 
 /-!
 # The arrival before a waiting statement's guard (part L8, #2123)
@@ -287,7 +288,7 @@ theorem waiting_opened (h : DescribePremises w permits src env start received)
     started, edge, only := ⟨_, only⟩, guard_ := ⟨name, site, guard_⟩
     quiet := gsRootless, starts
     stays := fun root mem => ?_
-    along := ⟨alongA.state, alongA.stands, alongA.taken.append taken, alongA.admits, fun _ _ _ r => ?_⟩
+    along := ⟨alongA.state, alongA.walk, alongA.taken.append taken, alongA.admits, fun _ _ _ r => ?_⟩
     same
     valid := by rw [State.applyAll_append]; exact validB
     places := fun r away => ?_

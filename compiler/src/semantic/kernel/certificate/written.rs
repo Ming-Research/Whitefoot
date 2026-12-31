@@ -6,7 +6,9 @@
 //! declares it, for a named step's type lookup [PRF-2]. The unit's contract
 //! table keeps them for the walk (`sources::contracts`).
 
-use super::super::relation::{Arguments, FormationFailure, Formed, PayloadRead, Read, Subscript, WrittenComparison};
+use super::super::relation::{
+    Arguments, FormationFailure, Formed, PayloadRead, Read, Subscript, WrittenComparison,
+};
 use super::{Multiplicity, Named, Premise, Step, TypeInvariant};
 use crate::semantic::model::NominalId;
 use crate::{DeclarationId, NodePath};
@@ -107,7 +109,12 @@ pub(crate) trait Lookups {
     ) -> Option<Result<TypeInvariant, String>>;
 
     /// Whether that invariant is inactive at the instance `nominal` [REL-3].
-    fn inactive_invariant(&self, name: &str, declaration: DeclarationId, nominal: NominalId) -> bool;
+    fn inactive_invariant(
+        &self,
+        name: &str,
+        declaration: DeclarationId,
+        nominal: NominalId,
+    ) -> bool;
 }
 
 impl WrittenCertificate {
@@ -120,10 +127,18 @@ impl WrittenCertificate {
             .map(|step| {
                 let premise = match &step.premise {
                     WrittenPremise::Unread(why) => Premise::Unread(why.clone()),
-                    premise if (self.concrete && inactive(premise, lookups)) || names_inactive(premise, lookups) => {
+                    premise
+                        if (self.concrete && inactive(premise, lookups))
+                            || names_inactive(premise, lookups) =>
+                    {
                         Premise::Inactive
                     }
-                    WrittenPremise::Comparison { formed, shape, subscripts, payloads } => Premise::Comparison {
+                    WrittenPremise::Comparison {
+                        formed,
+                        shape,
+                        subscripts,
+                        payloads,
+                    } => Premise::Comparison {
                         relation: match formed {
                             Ok(Formed::Plain(relation)) => Ok(relation.clone()),
                             Ok(Formed::Forall(_)) => Err(FormationFailure::Malformed {
@@ -150,7 +165,9 @@ impl WrittenCertificate {
                                 .ok()
                                 .filter(|formed| matches!(formed, Formed::Forall(_)))
                                 .map(|formed| (node.clone(), formed))
-                                .ok_or_else(|| "the formation formed no range fact for the name".to_owned())
+                                .ok_or_else(|| {
+                                    "the formation formed no range fact for the name".to_owned()
+                                })
                         }),
                         by_type: first_type.and_then(|(declaration, nominal)| {
                             lookups.type_invariant(name, declaration, nominal)
@@ -175,10 +192,16 @@ impl WrittenCertificate {
 /// or a read a spawn has not delivered is no inactivity.
 fn inactive(premise: &WrittenPremise, lookups: &dyn Lookups) -> bool {
     match premise {
-        WrittenPremise::Comparison { formed, .. } => matches!(formed, Err(FormationFailure::Refused { .. })),
-        WrittenPremise::Named { arguments, lexical, .. } => {
+        WrittenPremise::Comparison { formed, .. } => {
+            matches!(formed, Err(FormationFailure::Refused { .. }))
+        }
+        WrittenPremise::Named {
+            arguments, lexical, ..
+        } => {
             let unfit = match arguments {
-                Ok(arguments) => arguments.non_integer(usize::from(lexical.is_none())).is_some(),
+                Ok(arguments) => arguments
+                    .non_integer(usize::from(lexical.is_none()))
+                    .is_some(),
                 Err(failure) => matches!(failure, FormationFailure::Refused { .. }),
             };
             unfit
@@ -194,7 +217,13 @@ fn inactive(premise: &WrittenPremise, lookups: &dyn Lookups) -> bool {
 /// value has [REL-3], whatever function writes the step. A name the lexical
 /// lookup finds is no type's.
 fn names_inactive(premise: &WrittenPremise, lookups: &dyn Lookups) -> bool {
-    let WrittenPremise::Named { name, lexical: None, first_type: Some((declaration, nominal)), .. } = premise else {
+    let WrittenPremise::Named {
+        name,
+        lexical: None,
+        first_type: Some((declaration, nominal)),
+        ..
+    } = premise
+    else {
         return false;
     };
     lookups.inactive_invariant(name, *declaration, *nominal)

@@ -52,19 +52,24 @@ fn permission_of(source: &[u8]) -> PermissionTable {
     })
 }
 
-
 /// The only counted loop of one function. Every fixture below keeps its
 /// interesting function to a single loop so the assertion cannot drift onto a
 /// neighbour; the nesting fixtures name their loops by ordinal instead.
 fn only_loop<'table>(table: &'table PermissionTable, name: &str) -> &'table JudgedLoop {
     let [judged] = loops(table, name) else {
-        panic!("{name} must have exactly one counted loop: {:?}", loops(table, name));
+        panic!(
+            "{name} must have exactly one counted loop: {:?}",
+            loops(table, name)
+        );
     };
     judged
 }
 
 fn loops<'table>(table: &'table PermissionTable, name: &str) -> &'table [JudgedLoop] {
-    &table.named(name).unwrap_or_else(|| panic!("no permissions for {name}")).loops
+    &table
+        .named(name)
+        .unwrap_or_else(|| panic!("no permissions for {name}"))
+        .loops
 }
 
 /// Whether two iterations are left with accesses that are not disjoint
@@ -106,10 +111,7 @@ fn permitted(source: &[u8], function: &str) -> JudgedLoop {
 fn bfs_pull_is_permitted_while_sparse_discovery_remains_source_ordered() {
     let source = include_bytes!("../../../../tests/programs/compute/bfs.wf");
     let table = permission_of(source);
-    assert_eq!(
-        only_loop(&table, "pull_level").verdict,
-        Verdict::Granted
-    );
+    assert_eq!(only_loop(&table, "pull_level").verdict, Verdict::Granted);
     assert!(
         loops(&table, "bfs_sparse")
             .iter()
@@ -304,9 +306,14 @@ fn a_reference_parameter_element_write_is_an_admitted_element_map() {
 
 #[test]
 fn runtime_width_rows_can_run_as_an_independent_map() {
-    let source = include_bytes!("../../../../tests/conformance/cases/par2-pos-runtime-stride-range-helper.wf");
+    let source = include_bytes!(
+        "../../../../tests/conformance/cases/par2-pos-runtime-stride-range-helper.wf"
+    );
     let judged = permitted(source, "rows");
-    assert_eq!(judged.actualization, Some(LoopActualization::IndependentMap));
+    assert_eq!(
+        judged.actualization,
+        Some(LoopActualization::IndependentMap)
+    );
 }
 
 #[test]
@@ -451,10 +458,7 @@ fn forming_an_unused_shifted_reference_reads_no_written_elements() {
 fn read_only_range_work_does_not_fabricate_an_independent_write_map() {
     let source = uncertified_partition()
         .replace("writes(output)", "reads(output)")
-        .replace(
-            "    set output^[x] = x;",
-            "    let observed = output^[x];",
-        );
+        .replace("    set output^[x] = x;", "    let observed = output^[x];");
     assert_eq!(
         permitted(source.as_bytes(), "partition").actualization,
         None
@@ -505,7 +509,11 @@ fn inline_partition(source: &str) -> String {
 #[test]
 fn a_range_formed_at_the_call_argument_is_a_proved_range_reference() {
     assert_eq!(
-        permitted(inline_partition(RUNTIME_PARTITION_SOURCE).as_bytes(), "partition").actualization,
+        permitted(
+            inline_partition(RUNTIME_PARTITION_SOURCE).as_bytes(),
+            "partition"
+        )
+        .actualization,
         Some(LoopActualization::IndependentMap)
     );
 }
@@ -660,7 +668,10 @@ fn blocked_compute_helpers_retain_partition_permission_around_local_recurrences(
         assert_eq!(stage.actualization, Some(LoopActualization::IndependentMap));
     }
     // Each iteration adds to one counter, which one operation accumulates.
-    assert_eq!(loops(&histogram, "count_block")[0].verdict, Verdict::Granted);
+    assert_eq!(
+        loops(&histogram, "count_block")[0].verdict,
+        Verdict::Granted
+    );
 }
 
 /// The reduction: a counted loop over a pure callee, folding one accumulator
@@ -1173,14 +1184,15 @@ fn two_cells_accumulated_by_different_rows_are_permitted() {
     assert_eq!(judged.combines, vec!["+wrap", "ior"]);
 }
 
-/// The inner loop's endpoint reads the outer accumulator, so the outer loop
-/// reads it twice and is refused while the inner one is not.
+/// The inner loop's endpoint reads the outer accumulator. When the inner
+/// range is nonempty, this read conflicts with another outer iteration's
+/// write [PAR-1, PAR-2].
 ///
 /// The inner range's endpoints are captured once before its body runs
 /// [FN-1], so splitting the inner loop is sound whatever the outer one does.
 #[test]
 fn a_nested_endpoint_reading_the_accumulator_denies_only_the_outer_loop() {
-    let source = b"fn main() -> status: std::process::ExitStatus pure {
+    let source = "fn main() -> status: std::process::ExitStatus pure {
   let total = 0_u64;
   for @rows (r in 0_u64..8_u64) {
     for @cols (c in 0_u64..total) {
@@ -1190,7 +1202,19 @@ fn a_nested_endpoint_reading_the_accumulator_denies_only_the_outer_loop() {
   return std::process::exit_status(code: 0_u8);
 }
 ";
-    let table = permission_of(source);
+    // With an empty inner range the write cannot meet the endpoint
+    // read [PAR-1]. The outer loop then also has permission.
+    let empty = permission_of(source.as_bytes());
+    let empty_loops = loops(&empty, "main");
+    assert_eq!(empty_loops.len(), 2);
+    assert!(
+        empty_loops
+            .iter()
+            .all(|item| item.verdict == Verdict::Granted)
+    );
+
+    let nonempty = source.replace("total = 0_u64", "total = 2_u64");
+    let table = permission_of(nonempty.as_bytes());
     let judged = loops(&table, "main");
     assert_eq!(judged.len(), 2);
     assert!(left_overlapping(&judged[0]));
@@ -1250,10 +1274,7 @@ fn ring_map() -> result: u64 pure {
 }
 ";
     let table = permission_of(source);
-    assert_eq!(
-        only_loop(&table, "slots_map").verdict,
-        Verdict::Granted
-    );
+    assert_eq!(only_loop(&table, "slots_map").verdict, Verdict::Granted);
     assert_eq!(only_loop(&table, "ring_map").verdict, Verdict::Granted);
 }
 
@@ -1279,7 +1300,6 @@ fn a_copied_affine_binder_element_map_is_permitted() {
         Some(LoopActualization::IndependentMap)
     );
 }
-
 
 /// A constant image has coefficient zero and is not injective. OP-4 proves
 /// the element access itself; the indexed family still denies a plain store.
@@ -1738,7 +1758,6 @@ fn main() -> status: std::process::ExitStatus pure {
     overlapping(source, "main");
 }
 
-
 /// An unavailable affine map now consults the indexed family. A plain store
 /// still denies, under its update-only condition rather than the old
 /// shared-write classification; no source acceptance or permission widens.
@@ -1824,7 +1843,11 @@ fn call_statement_forms(template: &str) -> [String; 2] {
 type VerdictShape = (bool, Option<LoopActualization>, Vec<&'static str>);
 
 fn verdict_shape(judged: &JudgedLoop) -> VerdictShape {
-    (judged.verdict.is_granted(), judged.actualization, judged.combines.clone())
+    (
+        judged.verdict.is_granted(),
+        judged.actualization,
+        judged.combines.clone(),
+    )
 }
 
 /// Judges both spellings of one call statement and returns the one shape
@@ -1871,8 +1894,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 ";
-    let (granted, actualization, combines) =
-        same_verdict_for_both_call_forms(template, "main");
+    let (granted, actualization, combines) = same_verdict_for_both_call_forms(template, "main");
     assert!(granted, "both spellings must be permitted");
     assert_eq!(combines, vec!["+wrap"]);
     assert!(matches!(
@@ -2786,7 +2808,10 @@ fn an_element_subtree_access_still_denies_what_reaches_another_element() {
         ("other_argument_unmapped", false),
         ("whole_beside", false),
     ];
-    assert_eq!(expected.map(|(name, _)| (name, only_loop(&table, name).verdict.is_granted())), expected);
+    assert_eq!(
+        expected.map(|(name, _)| (name, only_loop(&table, name).verdict.is_granted())),
+        expected
+    );
 }
 
 /// [PAR-2, TYPE-9] a segment subscript is an element of the `Segments` place
@@ -2937,7 +2962,10 @@ fn indexed_operations_and_scalar_composition_are_permitted() {
     ] {
         let judged = permitted(source, "reduce");
         // The scalar case accumulates an array's cells and a scalar.
-        assert!(matches!(judged.combines.as_slice(), [one] | [one, _] if *one == combine), "{judged:?}");
+        assert!(
+            matches!(judged.combines.as_slice(), [one] | [one, _] if *one == combine),
+            "{judged:?}"
+        );
         assert!(judged.actualization.is_some());
         assert_eq!(judged.indexed.len(), 1);
         let super::super::IndexedFamilyKind::Reduce { op } = judged.indexed[0].kind else {
@@ -2962,11 +2990,7 @@ fn indexed_storage_shapes_and_repeated_updates_share_the_rule() {
         "borrowed_index",
     ] {
         let judged = only_loop(&table, name);
-        assert_eq!(
-            judged.verdict,
-            Verdict::Granted,
-            "{name}: {judged:?}"
-        );
+        assert_eq!(judged.verdict, Verdict::Granted, "{name}: {judged:?}");
         assert!(judged.actualization.is_some());
         assert!(!judged.indexed.is_empty());
     }
@@ -2978,10 +3002,20 @@ fn indexed_storage_shapes_and_repeated_updates_share_the_rule() {
 
 /// Whether the loop of each `(case, program, granted)` is granted, all at once.
 fn judged_as(cases: &[(&str, &[u8], bool)]) {
-    let expected = cases.iter().map(|(case, _, granted)| (*case, *granted)).collect::<Vec<_>>();
+    let expected = cases
+        .iter()
+        .map(|(case, _, granted)| (*case, *granted))
+        .collect::<Vec<_>>();
     let judged = cases
         .iter()
-        .map(|(case, source, _)| (*case, only_loop(&permission_of(source), "reduce").verdict.is_granted()))
+        .map(|(case, source, _)| {
+            (
+                *case,
+                only_loop(&permission_of(source), "reduce")
+                    .verdict
+                    .is_granted(),
+            )
+        })
         .collect::<Vec<_>>();
     assert_eq!(judged, expected);
 }
@@ -2993,16 +3027,78 @@ fn judged_as(cases: &[(&str, &[u8], bool)]) {
 #[test]
 fn an_indexed_accumulator_is_read_only_for_its_own_next_value() {
     judged_as(&[
-        ("prefix-read", include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-prefix-read.wf").as_slice(), true),
-        ("check-before-update", include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-check-before-update.wf").as_slice(), false),
-        ("subscript-read", include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-subscript-read.wf").as_slice(), false),
-        ("contribution-read", include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-contribution-read.wf").as_slice(), true),
-        ("mixed-operations", include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-mixed-operations.wf").as_slice(), false),
-        ("mixed-write", include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-mixed-write.wf").as_slice(), false),
-        ("length-change", include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-length-change.wf").as_slice(), false),
-        ("wrong-cell", include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-wrong-cell.wf").as_slice(), false),
-        ("wrong-operation", include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-wrong-operation.wf").as_slice(), false),
-        ("range-formation", include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-range-formation.wf").as_slice(), true),
+        (
+            "prefix-read",
+            include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-prefix-read.wf")
+                .as_slice(),
+            true,
+        ),
+        (
+            "check-before-update",
+            include_bytes!(
+                "../../../../tests/conformance/cases/par2-neg-indexed-check-before-update.wf"
+            )
+            .as_slice(),
+            false,
+        ),
+        (
+            "subscript-read",
+            include_bytes!(
+                "../../../../tests/conformance/cases/par2-neg-indexed-subscript-read.wf"
+            )
+            .as_slice(),
+            false,
+        ),
+        (
+            "contribution-read",
+            include_bytes!(
+                "../../../../tests/conformance/cases/par2-neg-indexed-contribution-read.wf"
+            )
+            .as_slice(),
+            true,
+        ),
+        (
+            "mixed-operations",
+            include_bytes!(
+                "../../../../tests/conformance/cases/par2-neg-indexed-mixed-operations.wf"
+            )
+            .as_slice(),
+            false,
+        ),
+        (
+            "mixed-write",
+            include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-mixed-write.wf")
+                .as_slice(),
+            false,
+        ),
+        (
+            "length-change",
+            include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-length-change.wf")
+                .as_slice(),
+            false,
+        ),
+        (
+            "wrong-cell",
+            include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-wrong-cell.wf")
+                .as_slice(),
+            false,
+        ),
+        (
+            "wrong-operation",
+            include_bytes!(
+                "../../../../tests/conformance/cases/par2-neg-indexed-wrong-operation.wf"
+            )
+            .as_slice(),
+            false,
+        ),
+        (
+            "range-formation",
+            include_bytes!(
+                "../../../../tests/conformance/cases/par2-neg-indexed-range-formation.wf"
+            )
+            .as_slice(),
+            true,
+        ),
     ]);
 }
 
@@ -3017,11 +3113,7 @@ fn indexed_histogram_and_extrema_carry_private_root_contracts() {
     });
     for name in ["histogram", "extrema"] {
         let judged = only_loop(&table, name);
-        assert_eq!(
-            judged.verdict,
-            Verdict::Granted,
-            "{name}: {judged:?}"
-        );
+        assert_eq!(judged.verdict, Verdict::Granted, "{name}: {judged:?}");
         assert!(judged.actualization.is_some());
         assert_eq!(
             judged.indexed.len(),
@@ -3172,11 +3264,7 @@ fn indexed_measures_temporaries_and_unsigned_saturation_are_permitted() {
         let table = permission_of(source);
         for name in names {
             let judged = only_loop(&table, name);
-            assert_eq!(
-                judged.verdict,
-                Verdict::Granted,
-                "{name}: {judged:?}"
-            );
+            assert_eq!(judged.verdict, Verdict::Granted, "{name}: {judged:?}");
             assert_eq!(judged.combines, vec![combine], "{name}");
             assert!(judged.actualization.is_some(), "{name}");
             assert_eq!(
@@ -3280,11 +3368,46 @@ fn indexed_marks_and_record_fields_retain_their_family_contracts() {
 #[test]
 fn indexed_marks_and_fields_are_judged_by_the_values_written() {
     judged_as(&[
-        ("mark-constants", include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-mark-constants.wf").as_slice(), true),
-        ("mark-operation", include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-mark-operation.wf").as_slice(), true),
-        ("mark-subscript-read", include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-mark-subscript-read.wf").as_slice(), false),
-        ("field-whole-write", include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-field-whole-write.wf").as_slice(), true),
-        ("field-sibling-read", include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-field-sibling-read.wf").as_slice(), true),
+        (
+            "mark-constants",
+            include_bytes!(
+                "../../../../tests/conformance/cases/par2-neg-indexed-mark-constants.wf"
+            )
+            .as_slice(),
+            true,
+        ),
+        (
+            "mark-operation",
+            include_bytes!(
+                "../../../../tests/conformance/cases/par2-neg-indexed-mark-operation.wf"
+            )
+            .as_slice(),
+            true,
+        ),
+        (
+            "mark-subscript-read",
+            include_bytes!(
+                "../../../../tests/conformance/cases/par2-neg-indexed-mark-subscript-read.wf"
+            )
+            .as_slice(),
+            false,
+        ),
+        (
+            "field-whole-write",
+            include_bytes!(
+                "../../../../tests/conformance/cases/par2-neg-indexed-field-whole-write.wf"
+            )
+            .as_slice(),
+            true,
+        ),
+        (
+            "field-sibling-read",
+            include_bytes!(
+                "../../../../tests/conformance/cases/par2-neg-indexed-field-sibling-read.wf"
+            )
+            .as_slice(),
+            true,
+        ),
     ]);
 }
 
@@ -3367,17 +3490,72 @@ fn indexed_calls_retain_family_substitutions_and_ledger_wording() {
 #[test]
 fn copied_cells_and_helper_calls_accumulate_by_what_the_values_reach() {
     judged_as(&[
-        ("copied-cell-twice", include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-copied-cell-twice.wf").as_slice(), true),
-        ("copied-cell-root-read", include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-copied-cell-root-read.wf").as_slice(), true),
-        ("copied-cell-wrong-cell", include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-copied-cell-wrong-cell.wf").as_slice(), false),
-        ("helper-check-before-update", include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-helper-check-before-update.wf").as_slice(), false),
-        ("helper-unsummarized", include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-helper-unsummarized.wf").as_slice(), false),
-        ("helper-argument-read", include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-helper-argument-read.wf").as_slice(), true),
-        ("helper-mixed-operations", include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-helper-mixed-operations.wf").as_slice(), false),
-        ("helper-recursive", include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-helper-recursive.wf").as_slice(), false),
+        (
+            "copied-cell-twice",
+            include_bytes!(
+                "../../../../tests/conformance/cases/par2-neg-indexed-copied-cell-twice.wf"
+            )
+            .as_slice(),
+            true,
+        ),
+        (
+            "copied-cell-root-read",
+            include_bytes!(
+                "../../../../tests/conformance/cases/par2-neg-indexed-copied-cell-root-read.wf"
+            )
+            .as_slice(),
+            true,
+        ),
+        (
+            "copied-cell-wrong-cell",
+            include_bytes!(
+                "../../../../tests/conformance/cases/par2-neg-indexed-copied-cell-wrong-cell.wf"
+            )
+            .as_slice(),
+            false,
+        ),
+        (
+            "helper-check-before-update",
+            include_bytes!(
+                "../../../../tests/conformance/cases/par2-neg-indexed-helper-check-before-update.wf"
+            )
+            .as_slice(),
+            false,
+        ),
+        (
+            "helper-unsummarized",
+            include_bytes!(
+                "../../../../tests/conformance/cases/par2-neg-indexed-helper-unsummarized.wf"
+            )
+            .as_slice(),
+            false,
+        ),
+        (
+            "helper-argument-read",
+            include_bytes!(
+                "../../../../tests/conformance/cases/par2-neg-indexed-helper-argument-read.wf"
+            )
+            .as_slice(),
+            true,
+        ),
+        (
+            "helper-mixed-operations",
+            include_bytes!(
+                "../../../../tests/conformance/cases/par2-neg-indexed-helper-mixed-operations.wf"
+            )
+            .as_slice(),
+            false,
+        ),
+        (
+            "helper-recursive",
+            include_bytes!(
+                "../../../../tests/conformance/cases/par2-neg-indexed-helper-recursive.wf"
+            )
+            .as_slice(),
+            false,
+        ),
     ]);
 }
-
 
 #[test]
 fn indexed_helper_aliases_require_one_operation_per_resolved_family() {
@@ -3423,17 +3601,9 @@ fn indexed_compatible_aliases_share_families() {
     for name in ["fields", "fields_reversed"] {
         assert!(left_overlapping(only_loop(&table, name)), "{name}");
     }
-    for (name, families, calls) in [
-        ("calls", 1, 2),
-        ("direct", 1, 0),
-        ("mixed", 1, 1),
-    ] {
+    for (name, families, calls) in [("calls", 1, 2), ("direct", 1, 0), ("mixed", 1, 1)] {
         let judged = only_loop(&table, name);
-        assert_eq!(
-            judged.verdict,
-            Verdict::Granted,
-            "{name}: {judged:?}"
-        );
+        assert_eq!(judged.verdict, Verdict::Granted, "{name}: {judged:?}");
         assert_eq!(judged.indexed.len(), families, "{name}");
         assert_eq!(
             judged

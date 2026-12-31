@@ -18,7 +18,10 @@ fn judged(items: &str, name: &str) -> FunctionRecord {
 
 /// Semantic failure can precede permission checking. Keep both observations
 /// from the same run when the checker reaches the function.
-fn check_record(items: &str, name: &str) -> (Option<FunctionRecord>, Result<(), CompilationFailure>) {
+fn check_record(
+    items: &str,
+    name: &str,
+) -> (Option<FunctionRecord>, Result<(), CompilationFailure>) {
     let source = format!("{items}{MAIN}");
     let recording = Recording::start();
     let checked = with_checked_program_using(
@@ -48,11 +51,16 @@ fn report(record: &FunctionRecord) -> String {
 /// other, may overlap.
 fn overlaps(record: &FunctionRecord, first: &str, second: &str) -> bool {
     let shown = report(record);
-    let permissions = record.permissions.as_ref().unwrap_or_else(|_| panic!("{shown}"));
+    let permissions = record
+        .permissions
+        .as_ref()
+        .unwrap_or_else(|_| panic!("{shown}"));
     let pair = permissions
         .pairs
         .iter()
-        .find(|pair| record.spell(&pair.first).contains(first) && record.spell(&pair.second).contains(second))
+        .find(|pair| {
+            record.spell(&pair.first).contains(first) && record.spell(&pair.second).contains(second)
+        })
         .unwrap_or_else(|| panic!("{first} and {second} are a pair: {shown}"));
     matches!(pair.verdict, Verdict::Granted)
 }
@@ -81,12 +89,22 @@ fn fill(keys: &KeySet) -> result: unit writes(keys) {
 /// use of them, and a write of another set does not.
 #[test]
 fn entries_a_loop_selects_below_a_cursor_depend_on_their_own_key_set() {
-    for (row, written, overlap) in [("reads(keys), writes(other)", "other", true), ("reads(other), writes(keys)", "keys", false)] {
+    for (row, written, overlap) in [
+        ("reads(keys), writes(other)", "other", true),
+        ("reads(other), writes(keys)", "keys", false),
+    ] {
         let record = judged(
-            &format!("{NODES}fn probe(root: &Node, keys: &KeySet, other: &KeySet) -> result: u64 reads(root), {row} {{\n  let size = other^.len;\n  let cursor = root;\n  let entries = &cursor^.users[keys^];\n  for (i in 0_u64..2_u64) {{\n    match cursor^.next {{\n      Some(value: child) => {{\n        set cursor = &child^.inner;\n      }}\n      None() => {{\n        break;\n      }}\n    }}\n    set entries = &cursor^.users[keys^];\n  }}\n  let count = total(entries: entries);\n  fill(keys: {written});\n  return count;\n}}\n"),
+            &format!(
+                "{NODES}fn probe(root: &Node, keys: &KeySet, other: &KeySet) -> result: u64 reads(root), {row} {{\n  let size = other^.len;\n  let cursor = root;\n  let entries = &cursor^.users[keys^];\n  for (i in 0_u64..2_u64) {{\n    match cursor^.next {{\n      Some(value: child) => {{\n        set cursor = &child^.inner;\n      }}\n      None() => {{\n        break;\n      }}\n    }}\n    set entries = &cursor^.users[keys^];\n  }}\n  let count = total(entries: entries);\n  fill(keys: {written});\n  return count;\n}}\n"
+            ),
             "probe",
         );
-        assert_eq!(overlaps(&record, "let count = total", "fill(keys:"), overlap, "{written}: {}", report(&record));
+        assert_eq!(
+            overlaps(&record, "let count = total", "fill(keys:"),
+            overlap,
+            "{written}: {}",
+            report(&record)
+        );
     }
 }
 
@@ -97,15 +115,26 @@ fn entries_a_loop_selects_below_a_cursor_depend_on_their_own_key_set() {
 /// place of the write in the body.
 #[test]
 fn a_certificate_judges_each_pair_with_either_access_in_the_lower_iteration() {
-    let (write, read) = ("    set v^[i] = i;\n", "    let next = i + 1_u64;\n    let seen = v^[next];\n");
+    let (write, read) = (
+        "    set v^[i] = i;\n",
+        "    let next = i + 1_u64;\n    let seen = v^[next];\n",
+    );
     for body in [[write, read].concat(), [read, write].concat()] {
         let source = format!(
             "fn probe(v: &[u64], count: u64) -> r: unit writes(v) contract {{\n  requires count < v^.len;\n}} {{\n  for (\n    i in 0_u64..count,\n    apart(a, b) {{\n    }}\n  ) {{\n{body}  }}\n  return unit;\n}}\n"
         );
         let record = judged(&source, "probe");
         let counted = certified(&record);
-        assert!(matches!(counted.apart, Some(Apart::Rejects { .. })), "{source}\n{}", report(&record));
-        assert!(!matches!(counted.verdict, Verdict::Granted), "{source}\n{}", report(&record));
+        assert!(
+            matches!(counted.apart, Some(Apart::Rejects { .. })),
+            "{source}\n{}",
+            report(&record)
+        );
+        assert!(
+            !matches!(counted.verdict, Verdict::Granted),
+            "{source}\n{}",
+            report(&record)
+        );
     }
 }
 
@@ -156,7 +185,12 @@ fn certified(record: &FunctionRecord) -> &LoopPermission {
         .permissions
         .as_ref()
         .ok()
-        .and_then(|permissions| permissions.loops.iter().find(|counted| counted.apart.is_some()))
+        .and_then(|permissions| {
+            permissions
+                .loops
+                .iter()
+                .find(|counted| counted.apart.is_some())
+        })
         .unwrap_or_else(|| panic!("a loop carries a certificate: {}", report(record)))
 }
 
@@ -167,21 +201,42 @@ fn certified(record: &FunctionRecord) -> &LoopPermission {
 /// operands may stand in either order, and in both [STATE-3].
 #[test]
 fn a_multiplied_step_over_two_iterations_keeps_their_rows_apart() {
-    let leaving = with(ROWS, "    let start = words * i;\n", "    if i == stop {\n      break;\n    }\n    let start = words * i;\n");
+    let leaving = with(
+        ROWS,
+        "    let start = words * i;\n",
+        "    if i == stop {\n      break;\n    }\n    let start = words * i;\n",
+    );
     let swapped = with(ROWS, "let start = words * i", "let start = i * words");
-    let both = with(ROWS, "    let start = words * i;\n", "    let again = i * words;\n    let start = words * i;\n");
+    let both = with(
+        ROWS,
+        "    let start = words * i;\n",
+        "    let again = i * words;\n    let start = words * i;\n",
+    );
     for source in [ROWS, &leaving, &swapped, &both] {
         let record = judged(source, "probe");
-        assert_eq!(certified(&record).apart, Some(Apart::Holds), "{}", report(&record));
+        assert_eq!(
+            certified(&record).apart,
+            Some(Apart::Holds),
+            "{}",
+            report(&record)
+        );
     }
     let record = judged(ROWS, "probe");
-    assert!(matches!(certified(&record).verdict, Verdict::Granted), "{}", report(&record));
+    assert!(
+        matches!(certified(&record).verdict, Verdict::Granted),
+        "{}",
+        report(&record)
+    );
 }
 
 /// The rows where only tests in the body bound the product.
 fn guarded_rows() -> String {
     let guarded = with(
-        &with(ROWS, "  requires words <= 65536_u64;\n  requires count <= 4294967296_u64;\n", "  requires count <= bits^.len;\n"),
+        &with(
+            ROWS,
+            "  requires words <= 65536_u64;\n  requires count <= 4294967296_u64;\n",
+            "  requires count <= bits^.len;\n",
+        ),
         "  let total = words * count;\n  if bits^.len == total {\n  } else {\n    return unit;\n  }\n",
         "",
     );
@@ -211,8 +266,19 @@ fn a_multiplied_step_that_does_not_give_the_rows_leaves_the_certificate_rejected
     ] {
         let record = judged(&source, "probe");
         let counted = certified(&record);
-        assert!(matches!(counted.apart, Some(Apart::Rejects { .. } | Apart::Rejected(_))), "{source}\n{}", report(&record));
-        assert!(!matches!(counted.verdict, Verdict::Granted), "{source}\n{}", report(&record));
+        assert!(
+            matches!(
+                counted.apart,
+                Some(Apart::Rejects { .. } | Apart::Rejected(_))
+            ),
+            "{source}\n{}",
+            report(&record)
+        );
+        assert!(
+            !matches!(counted.verdict, Verdict::Granted),
+            "{source}\n{}",
+            report(&record)
+        );
     }
 }
 
@@ -223,23 +289,42 @@ fn a_multiplied_step_that_does_not_give_the_rows_leaves_the_certificate_rejected
 /// required of the caller in place of the tests.
 #[test]
 fn a_product_of_an_iteration_that_folds_to_nothing_is_repaired_in_the_body() {
-    let unformed = with(ROWS, "use words times (a + 1_u64 <= b);", "use count times (a + 1_u64 <= b);");
+    let unformed = with(
+        ROWS,
+        "use words times (a + 1_u64 <= b);",
+        "use count times (a + 1_u64 <= b);",
+    );
     for (source, multiplicity) in [(unformed, "count"), (guarded_rows(), "words")] {
         let record = judged(&source, "probe");
         let Some(Apart::Rejected(rejection)) = &certified(&record).apart else {
             panic!("the step's product folds to nothing: {}", report(&record));
         };
-        let words = rejection.repair().iter().map(|alternative| alternative.words()).collect::<Vec<_>>();
+        let words = rejection
+            .repair()
+            .iter()
+            .map(|alternative| alternative.words())
+            .collect::<Vec<_>>();
         assert_eq!(
             words,
             [format!(
                 "compute the product of `{multiplicity}` with the loop's binder in a `let` of the loop's body, with both bounded before the loop or in its header so that the product is proved within its type where the body begins"
             )]
         );
-        assert!(rejection.payload().contains("in the loop's body with its domain derived where the body begins"), "{}", rejection.payload());
+        assert!(
+            rejection
+                .payload()
+                .contains("in the loop's body with its domain derived where the body begins"),
+            "{}",
+            rejection.payload()
+        );
     }
     let record = judged(&many_products(1), "probe");
-    assert_eq!(certified(&record).apart, Some(Apart::Holds), "{}", report(&record));
+    assert_eq!(
+        certified(&record).apart,
+        Some(Apart::Holds),
+        "{}",
+        report(&record)
+    );
 }
 
 /// A loop that fills its row of `bits` beside `steps` multiplications by
@@ -249,7 +334,9 @@ fn many_products(steps: usize) -> String {
     let each = |text: &dyn Fn(usize) -> String| (0..steps).map(text).collect::<String>();
     format!(
         "{}fn probe(bits: &[u64], {}count: u64) -> r: unit writes(bits) contract {{\n  requires count <= 1000_u64;\n{}}} {{\n  for (\n    i in 0_u64..count,\n    apart(a, b) {{\n{}    }}\n  ) {{\n{}    let end = start0 + words0;\n    if end <= bits^.len {{\n      fill(out: &bits^[start0..end], value: i);\n    }}\n  }}\n  return unit;\n}}\n",
-        ROWS.split_once("fn probe").expect("the helper comes first").0,
+        ROWS.split_once("fn probe")
+            .expect("the helper comes first")
+            .0,
         each(&|step| format!("words{step}: u64, ")),
         each(&|step| format!("  requires words{step} <= 1000_u64;\n")),
         each(&|step| match step {
@@ -270,10 +357,18 @@ fn the_products_of_a_certificate_grow_at_most_five_fold_when_its_steps_double() 
         let record = judged(&many_products(steps), "probe");
         let products = counting.of(Tally::Product);
         drop(counting);
-        assert_eq!(certified(&record).apart, Some(Apart::Holds), "{steps} steps: {}", report(&record));
+        assert_eq!(
+            certified(&record).apart,
+            Some(Apart::Holds),
+            "{steps} steps: {}",
+            report(&record)
+        );
         assert!(products > 0, "the products are counted");
         if let Some(before) = before {
-            assert!(products <= 5 * before, "{products} at {steps} steps, {before} at half as many");
+            assert!(
+                products <= 5 * before,
+                "{products} at {steps} steps, {before} at half as many"
+            );
         }
         before = Some(products);
     }
@@ -284,12 +379,22 @@ fn the_products_of_a_certificate_grow_at_most_five_fold_when_its_steps_double() 
 /// of it keeps its order with a write of the set, and not with one of another.
 #[test]
 fn the_length_of_selected_entries_depends_on_their_key_set() {
-    for (row, written, overlap) in [("reads(keys), writes(other)", "other", true), ("reads(other), writes(keys)", "keys", false)] {
+    for (row, written, overlap) in [
+        ("reads(keys), writes(other)", "other", true),
+        ("reads(other), writes(keys)", "keys", false),
+    ] {
         let record = judged(
-            &format!("{NODES}fn probe(root: &Node, keys: &KeySet, other: &KeySet) -> result: u64 reads(root), {row} {{\n  let size = other^.len;\n  let entries = &root^.users[keys^];\n  let count = entries^.len;\n  fill(keys: {written});\n  return count;\n}}\n"),
+            &format!(
+                "{NODES}fn probe(root: &Node, keys: &KeySet, other: &KeySet) -> result: u64 reads(root), {row} {{\n  let size = other^.len;\n  let entries = &root^.users[keys^];\n  let count = entries^.len;\n  fill(keys: {written});\n  return count;\n}}\n"
+            ),
             "probe",
         );
-        assert_eq!(overlaps(&record, "let count = entries", "fill(keys:"), overlap, "{written}: {}", report(&record));
+        assert_eq!(
+            overlaps(&record, "let count = entries", "fill(keys:"),
+            overlap,
+            "{written}: {}",
+            report(&record)
+        );
     }
 }
 
@@ -300,13 +405,31 @@ fn the_length_of_selected_entries_depends_on_their_key_set() {
 #[test]
 fn a_multiplied_step_leaves_a_read_of_a_neighbouring_row_overlapping() {
     let fill = "    fill(out: &bits^[start..end], value: i);\n";
-    let after = with(ROWS, fill, &format!("    if end < total {{\n      let seen = bits^[end];\n    }}\n{fill}"));
-    let before = with(ROWS, fill, &format!("{fill}    if 1_u64 <= start {{\n      let last = start - 1_u64;\n      let seen = bits^[last];\n    }}\n"));
+    let after = with(
+        ROWS,
+        fill,
+        &format!("    if end < total {{\n      let seen = bits^[end];\n    }}\n{fill}"),
+    );
+    let before = with(
+        ROWS,
+        fill,
+        &format!(
+            "{fill}    if 1_u64 <= start {{\n      let last = start - 1_u64;\n      let seen = bits^[last];\n    }}\n"
+        ),
+    );
     for source in [after, before] {
         let record = judged(&source, "probe");
         let counted = certified(&record);
-        assert!(matches!(counted.apart, Some(Apart::Rejects { .. })), "{source}\n{}", report(&record));
-        assert!(!matches!(counted.verdict, Verdict::Granted), "{source}\n{}", report(&record));
+        assert!(
+            matches!(counted.apart, Some(Apart::Rejects { .. })),
+            "{source}\n{}",
+            report(&record)
+        );
+        assert!(
+            !matches!(counted.verdict, Verdict::Granted),
+            "{source}\n{}",
+            report(&record)
+        );
     }
 }
 
@@ -319,12 +442,24 @@ fn a_width_the_loop_changes_gives_no_product_for_a_multiplied_step() {
     for (change, holds) in [("", true), ("    set width = 1_u64;\n", false)] {
         let source = format!(
             "{}fn probe(bits: &[u64], words: u64, count: u64) -> r: unit writes(bits) contract {{\n  requires words <= 1000_u64;\n  requires count <= 1000_u64;\n}} {{\n  let width = words;\n  for (\n    i in 0_u64..count,\n    invariant narrow: width <= 1000_u64,\n    apart(a, b) {{\n      use width times (a + 1_u64 <= b);\n    }}\n  ) {{\n    let start = width * i;\n    let end = start + width;\n    if end <= bits^.len {{\n      fill(out: &bits^[start..end], value: i);\n    }}\n{change}  }}\n  return unit;\n}}\n",
-            ROWS.split_once("fn probe").expect("the helper comes first").0,
+            ROWS.split_once("fn probe")
+                .expect("the helper comes first")
+                .0,
         );
         let record = judged(&source, "probe");
         let counted = certified(&record);
-        assert_eq!(counted.apart == Some(Apart::Holds), holds, "{source}\n{}", report(&record));
-        assert_eq!(matches!(counted.verdict, Verdict::Granted), holds, "{source}\n{}", report(&record));
+        assert_eq!(
+            counted.apart == Some(Apart::Holds),
+            holds,
+            "{source}\n{}",
+            report(&record)
+        );
+        assert_eq!(
+            matches!(counted.verdict, Verdict::Granted),
+            holds,
+            "{source}\n{}",
+            report(&record)
+        );
     }
 }
 
@@ -344,13 +479,26 @@ fn an_iteration_does_not_rest_on_its_loops_invariant_of_a_new_form() {
         let source = format!(
             "{NONE}fn probe(count: u64, out: &[u64]) -> r: u64 writes(out) contract {{\n  requires count <= out^.len;\n}} {{\n  let done = 0_u64;\n  for (\n    k in 0_u64..count,\n    invariant counted: {counted}\n  ) {{\n    let y = 0_u64;\n    for (\n      r in 0_u64..2_u64,\n      invariant behind: {behind}\n    ) {{\n      let gap = k - y;\n      set out^[k] = gap;\n      set y = k;\n    }}\n    set done = done +wrap 1_u64;\n  }}\n  return done;\n}}\n"
         );
-        assert!(judge(&format!("{source}{MAIN}")).is_ok(), "accepted in order: {source}");
+        assert!(
+            judge(&format!("{source}{MAIN}")).is_ok(),
+            "accepted in order: {source}"
+        );
         let record = judged(&source, "probe");
         let shown = report(&record);
-        let permissions = record.permissions.as_ref().unwrap_or_else(|_| panic!("{shown}"));
-        let outer = permissions.loops.iter().find(|counted| record.spell(&counted.node).contains("counted:"));
+        let permissions = record
+            .permissions
+            .as_ref()
+            .unwrap_or_else(|_| panic!("{shown}"));
+        let outer = permissions
+            .loops
+            .iter()
+            .find(|counted| record.spell(&counted.node).contains("counted:"));
         let outer = outer.unwrap_or_else(|| panic!("the outer loop is judged: {shown}"));
-        assert_eq!(matches!(outer.verdict, Verdict::Granted), granted, "{counted}, {behind}: {shown}");
+        assert_eq!(
+            matches!(outer.verdict, Verdict::Granted),
+            granted,
+            "{counted}, {behind}: {shown}"
+        );
     }
 }
 
@@ -360,16 +508,30 @@ fn an_iteration_does_not_rest_on_its_loops_invariant_of_a_new_form() {
 #[test]
 fn a_call_does_not_rest_on_the_call_before_for_a_requirement_with_no_shared_record() {
     let table = "const table: Array<u64, 4> =[9_u64, 5_u64, 2_u64, 7_u64];\n\n";
-    for clause in ["forall low(j in 0_u64..1_u64): rows^[j] <= 7_u64", "rows^[0_u64] <= table[3_u64]"] {
-        for (given, granted) in [(String::new(), false), (format!(" contract {{\n  requires {clause};\n}}"), true)] {
+    for clause in [
+        "forall low(j in 0_u64..1_u64): rows^[j] <= 7_u64",
+        "rows^[0_u64] <= table[3_u64]",
+    ] {
+        for (given, granted) in [
+            (String::new(), false),
+            (format!(" contract {{\n  requires {clause};\n}}"), true),
+        ] {
             let source = format!(
                 "{table}fn seen(rows: &Array<u64, 1>) -> r: u64 reads(rows) contract {{\n  ensures {clause};\n}} {{\n  loop @spin {{\n    if rows^[0_u64] <= 7_u64 {{\n      return rows^[0_u64];\n    }}\n  }}\n}}\n\nfn need(rows: &Array<u64, 1>) -> r: u64 reads(rows) contract {{\n  requires {clause};\n}} {{\n  return rows^[0_u64];\n}}\n\nfn probe(rows: &Array<u64, 1>) -> r: u64 reads(rows){given} {{\n  let one = seen(rows: rows);\n  let two = need(rows: rows);\n  return two;\n}}\n"
             );
             if granted {
-                assert!(judge(&format!("{source}{MAIN}")).is_ok(), "accepted: {source}");
+                assert!(
+                    judge(&format!("{source}{MAIN}")).is_ok(),
+                    "accepted: {source}"
+                );
             }
             let record = judged(&source, "probe");
-            assert_eq!(overlaps(&record, "let one", "let two"), granted, "{clause}: {}", report(&record));
+            assert_eq!(
+                overlaps(&record, "let one", "let two"),
+                granted,
+                "{clause}: {}",
+                report(&record)
+            );
         }
     }
 }
@@ -380,7 +542,8 @@ fn a_call_does_not_rest_on_the_call_before_for_a_requirement_with_no_shared_reco
 /// own on as the first of `both`. The loops and the two functions stand in
 /// either order.
 pub(super) fn mutual_callees(both_loop_first: bool, both_first: bool) -> String {
-    let both = "fn both(one: &u64, other: &u64, by: u64) -> result: unit writes(one), writes(other) {
+    let both =
+        "fn both(one: &u64, other: &u64, by: u64) -> result: unit writes(one), writes(other) {
   set one^ = one^ +wrap by;
   if 1_u64 < by {
     let less = by / 2_u64;
@@ -398,11 +561,23 @@ pub(super) fn mutual_callees(both_loop_first: bool, both_first: bool) -> String 
 
 ";
     let through = |binder: &str, read: &str, call: &str| {
-        format!("  for ({binder} in 0_u64..8_u64) {{\n    let {read} = a^[{binder}];\n    if {read} < 8_u64 {{\n{call}    }}\n  }}\n")
+        format!(
+            "  for ({binder} in 0_u64..8_u64) {{\n    let {read} = a^[{binder}];\n    if {read} < 8_u64 {{\n{call}    }}\n  }}\n"
+        )
     };
-    let by_both = through("k", "x", "      let spare = 0_u64;\n      both(one: &hist[x], other: &spare, by: k);\n");
+    let by_both = through(
+        "k",
+        "x",
+        "      let spare = 0_u64;\n      both(one: &hist[x], other: &spare, by: k);\n",
+    );
     let by_pass = through("m", "y", "      pass(cell: &hist[y], by: m);\n");
-    let ordered = |first: bool, one: &str, other: &str| if first { format!("{one}{other}") } else { format!("{other}{one}") };
+    let ordered = |first: bool, one: &str, other: &str| {
+        if first {
+            format!("{one}{other}")
+        } else {
+            format!("{other}{one}")
+        }
+    };
     format!(
         "{}fn count(a: &Array<u64, 8>) -> result: u64 reads(a) {{\n  let hist = array_filled::<u64, 8>(value: 0_u64);\n{}  return hist[0_u64];\n}}\n",
         ordered(both_first, both, pass),
@@ -417,12 +592,21 @@ pub(super) fn mutual_callees(both_loop_first: bool, both_first: bool) -> String 
 #[test]
 fn a_cycle_that_carries_another_cell_leaves_an_accumulation_in_either_order() {
     let mut wrong = Vec::new();
-    for (both_loop_first, both_first) in [(true, true), (true, false), (false, true), (false, false)] {
+    for (both_loop_first, both_first) in
+        [(true, true), (true, false), (false, true), (false, false)]
+    {
         let record = judged(&mutual_callees(both_loop_first, both_first), "count");
         let shown = report(&record);
-        let permissions = record.permissions.as_ref().unwrap_or_else(|_| panic!("{shown}"));
+        let permissions = record
+            .permissions
+            .as_ref()
+            .unwrap_or_else(|_| panic!("{shown}"));
         assert_eq!(permissions.loops.len(), 2, "{shown}");
-        if !permissions.loops.iter().all(|counted| matches!(counted.verdict, Verdict::Granted)) {
+        if !permissions
+            .loops
+            .iter()
+            .all(|counted| matches!(counted.verdict, Verdict::Granted))
+        {
             wrong.push(format!("== the loop of `both` first: {both_loop_first}, `both` declared first: {both_first}\n{shown}"));
         }
     }
@@ -434,14 +618,27 @@ fn a_cycle_that_carries_another_cell_leaves_an_accumulation_in_either_order() {
 /// `both` hands the cell it adds to on to `pass`, which hands it to `both`.
 #[test]
 fn a_cycle_that_carries_the_cell_leaves_no_accumulation_in_either_order() {
-    for (both_loop_first, both_first) in [(true, true), (true, false), (false, true), (false, false)] {
-        let source = mutual_callees(both_loop_first, both_first)
-            .replace("pass(cell: other, by: less);", "pass(cell: one, by: less);\n    set other^ = less;");
+    for (both_loop_first, both_first) in
+        [(true, true), (true, false), (false, true), (false, false)]
+    {
+        let source = mutual_callees(both_loop_first, both_first).replace(
+            "pass(cell: other, by: less);",
+            "pass(cell: one, by: less);\n    set other^ = less;",
+        );
         let record = judged(&source, "count");
         let shown = report(&record);
-        let permissions = record.permissions.as_ref().unwrap_or_else(|_| panic!("{shown}"));
+        let permissions = record
+            .permissions
+            .as_ref()
+            .unwrap_or_else(|_| panic!("{shown}"));
         assert_eq!(permissions.loops.len(), 2, "{shown}");
-        assert!(!permissions.loops.iter().any(|counted| matches!(counted.verdict, Verdict::Granted)), "{shown}");
+        assert!(
+            !permissions
+                .loops
+                .iter()
+                .any(|counted| matches!(counted.verdict, Verdict::Granted)),
+            "{shown}"
+        );
     }
 }
 
@@ -451,34 +648,73 @@ fn a_cycle_that_carries_the_cell_leaves_no_accumulation_in_either_order() {
 #[test]
 fn member_results_bound_reads_and_separate_them_from_writes() {
     for expr in [
-        "i / 2_u64", "n / d", "i % 2_u64", "ishr(i, 1_u32)", "i +wrap 1_u64",
-        "i *wrap 2_u64", "i -sat 2_u64", "imin(i, 3_u64)", "iand(i, 3_u64)", "i +checked 1_u64",
-        "imulhi(i, 2_u64)", "reinterpret::<i64, u64>(3_i64)", "cvt::<u32, u64>(3_u32)", "cvt.checked::<i64, u64>(3_i64)",
+        "i / 2_u64",
+        "n / d",
+        "i % 2_u64",
+        "ishr(i, 1_u32)",
+        "i +wrap 1_u64",
+        "i *wrap 2_u64",
+        "i -sat 2_u64",
+        "imin(i, 3_u64)",
+        "iand(i, 3_u64)",
+        "i +checked 1_u64",
+        "imulhi(i, 2_u64)",
+        "reinterpret::<i64, u64>(3_i64)",
+        "cvt::<u32, u64>(3_u32)",
+        "cvt.checked::<i64, u64>(3_i64)",
     ] {
         for high in [false, true] {
             let w = if high { "i + 16_u64" } else { "i" };
             let accesses = format!("let seen = a^[k];\nlet w = {w};\nset a^[w] = i;");
             let body = if expr == "n / d" {
                 let idx = if high { "i" } else { "0_u64" };
-                format!("    let k = n / d;\n    let small = array_filled::<u64, 4>(value: 0_u64);\n    let seen = small[k];\n    set a^[{idx}] = i;")
+                format!(
+                    "    let k = n / d;\n    let small = array_filled::<u64, 4>(value: 0_u64);\n    let seen = small[k];\n    set a^[{idx}] = i;"
+                )
             } else if expr.contains("checked") {
                 let inside = accesses.replace('\n', "\n        ");
-                format!("    let z = {expr};\n    match z {{\n      Ok(value: k) => {{\n        {inside}\n      }}\n      Err(error: err) => {{\n      }}\n    }}")
+                format!(
+                    "    let z = {expr};\n    match z {{\n      Ok(value: k) => {{\n        {inside}\n      }}\n      Err(error: err) => {{\n      }}\n    }}"
+                )
             } else {
-                format!("    let k = {expr};\n    {}", accesses.replace('\n', "\n    "))
+                format!(
+                    "    let k = {expr};\n    {}",
+                    accesses.replace('\n', "\n    ")
+                )
             };
             for apart in [false, true] {
-                let head = if apart { "\n    i in 0_u64..8_u64,\n    apart(p, q) {\n    }\n  " } else { "i in 0_u64..8_u64" };
-                let source = format!("fn probe(a: &Array<u64, 24>, n: u64, d: u64) -> result: unit writes(a) contract {{\n  requires 1_u64 <= d;\n  requires d <= 16_u64;\n  requires n < 4_u64 * d;\n}} {{\n  for ({head}) {{\n{body}\n  }}\n  return unit;\n}}\n");
+                let head = if apart {
+                    "\n    i in 0_u64..8_u64,\n    apart(p, q) {\n    }\n  "
+                } else {
+                    "i in 0_u64..8_u64"
+                };
+                let source = format!(
+                    "fn probe(a: &Array<u64, 24>, n: u64, d: u64) -> result: unit writes(a) contract {{\n  requires 1_u64 <= d;\n  requires d <= 16_u64;\n  requires n < 4_u64 * d;\n}} {{\n  for ({head}) {{\n{body}\n  }}\n  return unit;\n}}\n"
+                );
                 let (record, result) = check_record(&source, "probe");
                 let record = record.unwrap_or_else(|| panic!("{source}{result:?}"));
                 let shown = report(&record);
-                let loops = &record.permissions.as_ref().unwrap_or_else(|_| panic!("{source}{shown}")).loops;
+                let loops = &record
+                    .permissions
+                    .as_ref()
+                    .unwrap_or_else(|_| panic!("{source}{shown}"))
+                    .loops;
                 assert_eq!(loops.len(), 1, "{source}{shown}");
                 let counted = &loops[0];
-                assert_eq!(matches!(counted.verdict, Verdict::Granted), high, "{source}{shown}");
-                assert!(matches!((apart, high, &counted.apart),
-                    (false, _, None) | (true, true, Some(Apart::Holds)) | (true, false, Some(Apart::Rejects { .. }))), "{source}{shown}");
+                assert_eq!(
+                    matches!(counted.verdict, Verdict::Granted),
+                    high,
+                    "{source}{shown}"
+                );
+                assert!(
+                    matches!(
+                        (apart, high, &counted.apart),
+                        (false, _, None)
+                            | (true, true, Some(Apart::Holds))
+                            | (true, false, Some(Apart::Rejects { .. }))
+                    ),
+                    "{source}{shown}"
+                );
                 if apart && !high {
                     let failure = result.expect_err("the certificate must reject");
                     assert_eq!(failure.rule_id(), Some("PAR-3"), "{source}{failure}");
@@ -513,27 +749,75 @@ fn member_result_guards_and_row_operands() {
             let record = record.expect("an accepted probe has a permission record");
             let loops = &record.permissions.as_ref().unwrap().loops;
             assert_eq!(loops.len(), 1);
-            assert!(matches!(loops[0].verdict, Verdict::Granted), "{source}{}", report(&record));
+            assert!(
+                matches!(loops[0].verdict, Verdict::Granted),
+                "{source}{}",
+                report(&record)
+            );
         }
     };
     for same in [true, false] {
         let low = if same { "0_i64" } else { "-1_i64" };
-        check("a: i64, d: i64", "1_i64 <= d", &format!("let q = a / d; if a >= {low} {{\n      limit(x: q, y: a);\n    }}"), (!same).then_some(("REL-6", "limit(x: q, y: a)")));
+        check(
+            "a: i64, d: i64",
+            "1_i64 <= d",
+            &format!("let q = a / d; if a >= {low} {{\n      limit(x: q, y: a);\n    }}"),
+            (!same).then_some(("REL-6", "limit(x: q, y: a)")),
+        );
         let d = if same { 3 } else { 2 };
-        check("a: u64", "a < 1000_u64",
-            &format!("let r = a % 3_u64; let q = a / {d}_u64; let v = q * 3_u64; let sum = v + r; bounded(x: sum, y: a);"), (!same).then_some(("REL-6", "bounded(x: sum, y: a)")));
+        check(
+            "a: u64",
+            "a < 1000_u64",
+            &format!(
+                "let r = a % 3_u64; let q = a / {d}_u64; let v = q * 3_u64; let sum = v + r; bounded(x: sum, y: a);"
+            ),
+            (!same).then_some(("REL-6", "bounded(x: sum, y: a)")),
+        );
         let shift = if same { "s" } else { "t" };
-        check("a: u64, s: u32, t: u32", "a <= 1000_u64; requires s <= 20_u32; requires t <= 20_u32",
-            &format!("let m = ishl(1_u64, s); let q = ishr(a, {shift}); let d = a / m; let p1 = q * m; let p2 = d * m; equal(x: p1, y: p2);"), (!same).then_some(("REL-6", "equal(x: p1, y: p2)")));
+        check(
+            "a: u64, s: u32, t: u32",
+            "a <= 1000_u64; requires s <= 20_u32; requires t <= 20_u32",
+            &format!(
+                "let m = ishl(1_u64, s); let q = ishr(a, {shift}); let d = a / m; let p1 = q * m; let p2 = d * m; equal(x: p1, y: p2);"
+            ),
+            (!same).then_some(("REL-6", "equal(x: p1, y: p2)")),
+        );
+        // The divisor may be zero. Only Ok supplies the exact row's domain.
+        let step = "\n        let q = n / d;";
+        let (ok, err) = if same { (step, "") } else { ("", step) };
+        check(
+            "n: u64, d: u64",
+            "d <= 16_u64",
+            &format!(
+                "let z = n /checked d; match z {{\n      Ok(value: k) => {{{ok}\n      }}\n      Err(error: err) => {{{err}\n      }}\n    }}"
+            ),
+            (!same).then_some(("OP-17", "n / d")),
+        );
         for (op, exact) in [("iabs", "iabs(x)"), ("ineg", "ineg(x)")] {
             let step = format!("\n        let y = {op}(x);");
-            let (ok, err) = if same { (step.as_str(), "") } else { ("", step.as_str()) };
-            check("x: i32", "x == x",
-                &format!("let z = {op}.checked(x); match z {{\n      Ok(value: k) => {{{ok}\n      }}\n      Err(error: err) => {{{err}\n      }}\n    }}"), (!same).then_some(("OP-17", exact)));
+            let (ok, err) = if same {
+                (step.as_str(), "")
+            } else {
+                ("", step.as_str())
+            };
+            check(
+                "x: i32",
+                "x == x",
+                &format!(
+                    "let z = {op}.checked(x); match z {{\n      Ok(value: k) => {{{ok}\n      }}\n      Err(error: err) => {{{err}\n      }}\n    }}"
+                ),
+                (!same).then_some(("OP-17", exact)),
+            );
         }
         for product in ["q * p", "p * q"] {
-            check("a: u64, s: u32, t: u32", "a <= 1000_u64; requires s <= 20_u32; requires t <= 20_u32",
-                &format!("let p = ishl(1_u64, {shift}); let q = ishr(a, s); let product = {product}; bounded(x: product, y: a);"), (!same).then_some(("REL-6", "bounded(x: product, y: a)")));
+            check(
+                "a: u64, s: u32, t: u32",
+                "a <= 1000_u64; requires s <= 20_u32; requires t <= 20_u32",
+                &format!(
+                    "let p = ishl(1_u64, {shift}); let q = ishr(a, s); let product = {product}; bounded(x: product, y: a);"
+                ),
+                (!same).then_some(("REL-6", "bounded(x: product, y: a)")),
+            );
         }
     }
     for arm in 0..3 {
@@ -542,16 +826,191 @@ fn member_result_guards_and_row_operands() {
             _ if arm == k => "\n        let y = x + 1_u64;",
             _ => "",
         };
-        check("x: u64", "1_u64 <= x",
-            &format!("let z = x +checked 1_u64; match z {{\n      Ok(value: k) => {{{}\n      }}\n      Err(error: err) => {{{}\n      }}\n    }}{}", at(0), at(1), at(2)), (arm != 0).then_some(("OP-17", "x + 1_u64")));
+        check(
+            "x: u64",
+            "1_u64 <= x",
+            &format!(
+                "let z = x +checked 1_u64; match z {{\n      Ok(value: k) => {{{}\n      }}\n      Err(error: err) => {{{}\n      }}\n    }}{}",
+                at(0),
+                at(1),
+                at(2)
+            ),
+            (arm != 0).then_some(("OP-17", "x + 1_u64")),
+        );
     }
-    // The valid factor-four case is a known checker gap, recorded in
-    // S5-PREMISES/2190.md. MemberClauses requires its two-round proof.
-    check("n: u64, d: u64", "1_u64 <= d; requires d <= 16_u64; requires n < 5_u64 * d",
-        "let q = n / d; let k = q / 2_u64; let a = array_filled::<u64, 2>(value: 0_u64); let v = a[k];", Some(("OP-4", "[k]")));
-    check("n: u64, d: u64", "1_u64 <= d; requires d <= 16_u64; requires n < 8_u64 * d",
-        "let q = n / d; let k = q / 2_u64; let h = k / 2_u64; let a = array_filled::<u64, 2>(value: 0_u64); let v = a[h];", Some(("OP-4", "[h]")));
-    check("d: u64", "d <= 1_u64", "let q = i / d;", Some(("OP-17", "i / d")));
-    check("n: u64, d: u64", "1_u64 <= d; requires d <= 16_u64; requires n < 5_u64 * d",
-        "let q = n / d; let a = array_filled::<u64, 4>(value: 0_u64); let x = a[q];", Some(("OP-4", "[q]")));
+    check(
+        "n: u64, d: u64",
+        "1_u64 <= d; requires d <= 16_u64; requires n < 4_u64 * d",
+        "let q = n / d; let k = q / 2_u64; let a = array_filled::<u64, 2>(value: 0_u64); let v = a[k];",
+        None,
+    );
+    check(
+        "n: u64, d: u64",
+        "1_u64 <= d; requires d <= 16_u64; requires n < 5_u64 * d",
+        "let q = n / d; let k = q / 2_u64; let a = array_filled::<u64, 2>(value: 0_u64); let v = a[k];",
+        Some(("OP-4", "[k]")),
+    );
+    check(
+        "n: u64, d: u64",
+        "1_u64 <= d; requires d <= 16_u64; requires n < 8_u64 * d",
+        "let q = n / d; let k = q / 2_u64; let h = k / 2_u64; let a = array_filled::<u64, 2>(value: 0_u64); let v = a[h];",
+        Some(("OP-4", "[h]")),
+    );
+    check(
+        "d: u64",
+        "d <= 1_u64",
+        "let q = i / d;",
+        Some(("OP-17", "i / d")),
+    );
+    check(
+        "n: u64, d: u64",
+        "1_u64 <= d; requires d <= 16_u64; requires n < 5_u64 * d",
+        "let q = n / d; let a = array_filled::<u64, 4>(value: 0_u64); let x = a[q];",
+        Some(("OP-4", "[q]")),
+    );
+}
+
+/// [PAR-1..3] Compare the same pair with and without an empty certificate.
+/// The ledger and the source verdict come from one check per program.
+fn quotient_writes(factor: u64, body: &str, apart: bool, granted: bool) {
+    let head = if apart {
+        "\n    i in 0_u64..8_u64,\n    apart(p, q) {\n    }\n  "
+    } else {
+        "i in 0_u64..8_u64"
+    };
+    let source = format!(
+        "fn probe(a: &Array<u64, 24>, n: u64, d: u64) -> result: unit writes(a) contract {{
+  requires 1_u64 <= d;
+  requires d <= 16_u64;
+  requires n < {factor}_u64 * d;
+}} {{
+  for ({head}) {{
+    let k = n / d;
+    {body}
+  }}
+  return unit;
+}}
+"
+    );
+    let (record, result) = check_record(&source, "probe");
+    let record = record.unwrap_or_else(|| panic!("{source}{result:?}"));
+    let shown = report(&record);
+    let loops = &record
+        .permissions
+        .as_ref()
+        .unwrap_or_else(|_| panic!("{source}{shown}"))
+        .loops;
+    assert_eq!(loops.len(), 1);
+    assert!(
+        matches!(
+            (granted, &loops[0].verdict),
+            (true, Verdict::Granted) | (false, Verdict::NotGranted(_))
+        ),
+        "{source}{shown}"
+    );
+    if apart && !granted {
+        assert_eq!(
+            result.expect_err("failed separation").rule_id(),
+            Some("PAR-3")
+        );
+    } else {
+        assert!(result.is_ok(), "{source}{result:?}");
+    }
+}
+
+#[test]
+fn quotient_branch_controls_identical_writes() {
+    for limit in [2, 3] {
+        for apart in [true, false] {
+            quotient_writes(
+                4,
+                &format!("if k > {limit}_u64 {{\n      set a^[0_u64] = i;\n    }}"),
+                apart,
+                limit == 3,
+            );
+        }
+    }
+}
+
+#[test]
+fn a_varying_offset_selects_no_constant_quotient_bound() {
+    quotient_writes(
+        4,
+        "let seen = a^[k];\n    let w = i + 16_u64;\n    set a^[w] = i;",
+        false,
+        false,
+    );
+}
+
+/// [PAR-1, PAR-2] Either access is possible alone in all four programs.
+/// Only the conditions together can separate these identical places.
+#[test]
+fn both_access_conditions_decide_ordinary_overlap() {
+    for (comparison, granted) in [("<=", false), ("==", true)] {
+        let source = format!(
+            "fn probe(out: &Array<u64, 4>) -> result: unit writes(out) {{
+  for (k in 0_u64..4_u64) {{
+    if k {comparison} 1_u64 {{
+      set out^[0_u64] = k;
+    }}
+  }}
+  return unit;
+}}
+"
+        );
+        let (record, result) = check_record(&source, "probe");
+        result.expect("a sequential loop");
+        let record = record.unwrap();
+        let loops = &record.permissions.as_ref().unwrap().loops;
+        assert_eq!(loops.len(), 1);
+        assert_eq!(
+            matches!(loops[0].verdict, Verdict::Granted),
+            granted,
+            "{}",
+            report(&record)
+        );
+    }
+    for (limit, granted) in [(1, false), (2, true)] {
+        let source = format!(
+            "fn probe(out: &Array<u64, 4>, k: u64) -> result: unit writes(out) {{
+  if k < 2_u64 {{
+    set out^[0_u64] = 1_u64;
+  }}
+  if k >= {limit}_u64 {{
+    set out^[0_u64] = 2_u64;
+  }}
+  return unit;
+}}
+"
+        );
+        let (record, result) = check_record(&source, "probe");
+        result.expect("sequential statements");
+        let record = record.unwrap();
+        assert_eq!(
+            overlaps(&record, "if k <", "if k >="),
+            granted,
+            "{}",
+            report(&record)
+        );
+    }
+}
+
+/// [PAR-2, DER-1, OP-17] Only the else edge excludes both 0 and 1.
+/// With the weaker bound, n = 4 and d = 1 take it in every iteration.
+#[test]
+fn excluded_match_labels_select_nested_quotient_bounds() {
+    let body = "let h = k / 2_u64;
+    match h {
+      0_u64 => {
+        let x = 0_u64;
+      }
+      1_u64 => {
+        let y = 1_u64;
+      }
+      else => {
+        set a^[0_u64] = i;
+      }
+    }";
+    quotient_writes(5, body, false, false);
+    quotient_writes(4, body, false, true);
 }

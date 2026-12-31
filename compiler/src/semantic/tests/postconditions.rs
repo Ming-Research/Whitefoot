@@ -3,10 +3,11 @@ use crate::{
     SemanticOutcome, SemanticRule,
 };
 
-use super::{
-    assert_accepts, assert_rule, assert_rule_at, assert_rule_kind, undischarged, with_resolution, with_semantics,
-};
 use super::judged::{Goal, accepted_judgment, judgment};
+use super::{
+    assert_accepts, assert_rule, assert_rule_at, assert_rule_kind, undischarged, with_resolution,
+    with_semantics,
+};
 
 pub(super) fn assert_complete(source: &[u8]) {
     with_semantics(source, |outcome| {
@@ -328,10 +329,10 @@ fn main() -> status: std::process::ExitStatus pure {{
     assert_postcondition_refuted(source("1_u64").as_bytes());
 }
 
-
 /// The one postcondition of `function`: an answer for each exit.
 fn postcondition(source: &[u8], function: &str) -> Goal {
-    let [goal] = <[Goal; 1]>::try_from(judgment(source, function).postconditions).expect("one postcondition");
+    let [goal] = <[Goal; 1]>::try_from(judgment(source, function).postconditions)
+        .expect("one postcondition");
     goal
 }
 
@@ -493,11 +494,9 @@ fn a_non_bool_ensures_predicate_is_no_relation() {
     let source = format!(
         "fn invalid(value: i32) -> out: i32 pure contract {{\n  ensures value;\n}} {{\n  return value;\n}}\n\n{ORDINARY_MAIN}"
     );
-    super::assert_rule_kind(
-        source.as_bytes(),
-        SemanticRule::Rel5,
-        |kind| matches!(kind, SemanticIssueKind::RelationNotFormed { .. }),
-    );
+    super::assert_rule_kind(source.as_bytes(), SemanticRule::Rel5, |kind| {
+        matches!(kind, SemanticIssueKind::RelationNotFormed { .. })
+    });
 }
 
 #[test]
@@ -506,7 +505,14 @@ fn plural_ensures_are_proved_and_published_as_independent_relations() {
         "fn identity(value: i32) -> out: i32 pure contract {{\n  ensures out == value;\n  ensures out >= value;\n}} {{\n  return value;\n}}\n\n{ORDINARY_MAIN}"
     );
     let judged = accepted_judgment(source.as_bytes(), "identity");
-    assert_eq!(judged.postconditions.iter().map(|goal| goal.discharged).collect::<Vec<_>>(), [true, true]);
+    assert_eq!(
+        judged
+            .postconditions
+            .iter()
+            .map(|goal| goal.discharged)
+            .collect::<Vec<_>>(),
+        [true, true]
+    );
 }
 
 #[test]
@@ -601,7 +607,10 @@ fn main() -> status: std::process::ExitStatus pure {
 "#;
     let found = undischarged(source);
     assert_eq!(found.place, crate::RelationPlace::Postcondition);
-    assert_eq!((found.site.as_str(), found.atom.as_str()), ("return value;", "value == ‹what value held at entry›"));
+    assert_eq!(
+        (found.site.as_str(), found.atom.as_str()),
+        ("return value;", "value == ‹what value held at entry›")
+    );
 }
 
 #[test]
@@ -1163,7 +1172,6 @@ fn main() -> status: std::process::ExitStatus pure {
     assert_complete(source);
 }
 
-
 #[test]
 fn a_selected_payload_assignment_proves_the_downstream_requirement() {
     let source = br#"fn selected(value: i32) -> result: Result<i32, Overflow> pure contract {
@@ -1196,7 +1204,6 @@ fn main() -> status: std::process::ExitStatus pure {
 "#;
     assert_complete(source);
 }
-
 
 #[test]
 fn a_checked_ok_postcondition_selects_its_direct_payload() {
@@ -1699,7 +1706,12 @@ fn a_measured_postcondition_cannot_omit_a_direct_call_return() {
         let found = undischarged(source.as_bytes());
         assert_eq!(found.place, crate::RelationPlace::Postcondition);
         assert_eq!(found.site, format!("return {returned};"));
-        assert!(found.mechanical_fix.contains(&format!("return {returned};")), "{found:?}");
+        assert!(
+            found
+                .mechanical_fix
+                .contains(&format!("return {returned};")),
+            "{found:?}"
+        );
     }
 }
 
@@ -2038,7 +2050,10 @@ fn main() -> status: std::process::ExitStatus pure {
     assert_rule_kind(source, SemanticRule::Rel5, |kind| {
         matches!(
             kind,
-            SemanticIssueKind::RelationNotFormed { reason: crate::RelationRefusal::BareTruth, .. }
+            SemanticIssueKind::RelationNotFormed {
+                reason: crate::RelationRefusal::BareTruth,
+                ..
+            }
         )
     });
 }
@@ -2405,7 +2420,13 @@ fn append_does_not_invent_a_positive_destination_length() {
 }
 "#;
     assert_rule_kind(empty, SemanticRule::Rel6, |kind| {
-        matches!(kind, SemanticIssueKind::UndischargedRelation { place: crate::RelationPlace::Requirement, .. })
+        matches!(
+            kind,
+            SemanticIssueKind::UndischargedRelation {
+                place: crate::RelationPlace::Requirement,
+                ..
+            }
+        )
     });
 
     let unknown = br#"fn take_after_unknown_append(fill: Bool) -> result: u8 pure {
@@ -2419,7 +2440,13 @@ fn append_does_not_invent_a_positive_destination_length() {
 }
 "#;
     assert_rule_kind(unknown, SemanticRule::Rel6, |kind| {
-        matches!(kind, SemanticIssueKind::UndischargedRelation { place: crate::RelationPlace::Requirement, .. })
+        matches!(
+            kind,
+            SemanticIssueKind::UndischargedRelation {
+                place: crate::RelationPlace::Requirement,
+                ..
+            }
+        )
     });
 }
 
@@ -2509,7 +2536,10 @@ fn assert_postcondition_rejects(source: &[u8]) {
         assert!(
             matches!(
                 issue.kind(),
-                SemanticIssueKind::UndischargedRelation { place: crate::RelationPlace::Postcondition, .. }
+                SemanticIssueKind::UndischargedRelation {
+                    place: crate::RelationPlace::Postcondition,
+                    ..
+                }
             ),
             "REL-6 must reject at the relation: {issue:?}"
         );

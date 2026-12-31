@@ -1,12 +1,9 @@
 //! Atomic targets and their ordinary reference, effect and scope judgments [SHARE-2].
 use super::super::super::model::{
-    BindingId, CheckedExpression, CheckedMode, CheckedNominalKind,
-    CheckedShared, CheckedStatePath, CheckedStatement,
-    CheckedTarget, CheckedType, expression_children,
+    BindingId, CheckedExpression, CheckedMode, CheckedNominalKind, CheckedShared, CheckedStatePath,
+    CheckedStatement, CheckedTarget, CheckedType, expression_children,
 };
-use super::super::super::places::{
-    PlaceRoot, Places, ResolvedPlace,
-};
+use super::super::super::places::{PlaceRoot, Places, ResolvedPlace};
 use super::super::expressions::calls::user::WAIT1_DECLARE_THE_CALLER_WAITING;
 use super::super::references::{HandleWatch, ReferenceInfo, ReferenceKind};
 use super::super::types::SelectedPlaceType;
@@ -175,7 +172,8 @@ impl Checker<'_, '_> {
                         SemanticRule::Share2,
                         *place,
                         SemanticIssueKind::AtomicTargetNotShared {
-                            found: "a second target whose state may change more than once".to_owned(),
+                            found: "a second target whose state may change more than once"
+                                .to_owned(),
                             mechanical_fix: SHARE2_ONE_TARGET,
                         },
                     );
@@ -240,11 +238,13 @@ impl Checker<'_, '_> {
                 .types
                 .declarations
                 .lock_ledger_site(declaration.origin().coordinate());
-            self.types
-                .declarations
-                .target_ledger_sources
-                .borrow_mut()
-                .insert(node_path.clone(), ledger_site);
+            if let Some(ledger_site) = ledger_site {
+                self.types
+                    .declarations
+                    .target_ledger_sources
+                    .borrow_mut()
+                    .insert(node_path.clone(), ledger_site);
+            }
             targets.push(CheckedTarget {
                 lock_order: self.types.atomic_type_order(state)?,
                 node_path,
@@ -347,8 +347,10 @@ impl Checker<'_, '_> {
             )?));
         }
         for set in std::iter::once(&mut checked.effects).chain(guard.iter_mut().map(|g| &mut g.1)) {
-            set.reads.retain(|(root, _)| !statement_roots.contains(root));
-            set.writes.retain(|(root, _)| !statement_roots.contains(root));
+            set.reads
+                .retain(|(root, _)| !statement_roots.contains(root));
+            set.writes
+                .retain(|(root, _)| !statement_roots.contains(root));
         }
         if let Some(g) = &guard {
             effects = effects.union(g.1.clone());
@@ -509,7 +511,8 @@ impl Checker<'_, '_> {
             .first_child_with(node, Production::Expr)?
         {
             Some(expression_node) => {
-                let condition = self.check_condition(context, expression_node, bindings, scope.loops.len())?;
+                let condition =
+                    self.check_condition(context, expression_node, bindings, scope.loops.len())?;
                 if self.guard_has_decision_cell(&condition.expression)? {
                     return self.types.declarations.issue_node(
                         SemanticRule::Share2,

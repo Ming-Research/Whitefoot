@@ -67,14 +67,29 @@
 #                       only, of which the most complete left S seconds
 #                       unfinished) or none. `cost` is the seconds of work left
 #                       after the first entry, empty where that is not known.
-#   share KEY MACHINES SECONDS PLAN
-#                       Divides the build as `split` does, but gives each module to
-#                       one machine, which takes what it imports from the others
-#                       while they build (.github/proof-share.pl). Writes a line
-#                       `ID MACHINE KIND PATH` for each module to PLAN, the most
-#                       urgent first; KIND is `shared` where another machine needs
-#                       it, or `own`. The outputs are those of `split`, and an
-#                       estimate is when the machine's last module ends.
+#   share KEY MACHINES SECONDS BASE
+#                       Decides whether several machines build, as `split` does,
+#                       where each module is given to one machine, which takes what
+#                       it imports from the others while they build
+#                       (.github/proof-share.pl). Writes `parts`, the machines'
+#                       numbers from 0, to $GITHUB_OUTPUT, and to BASE what they
+#                       divide by: `machines N`, `sample PATH` for each small module
+#                       that every machine compiles to tell its speed, and
+#                       `MILLISECONDS PATH` for each module to make. BASE and `parts`
+#                       are empty where one machine builds all.
+#   assign BASE SPEEDS OUT
+#                       The division itself. One machine makes it for all
+#                       (.github/actions/proof-share). SPEEDS has a line `MACHINE
+#                       SECONDS` for each machine that timed the sample. A machine
+#                       with none is taken to be as slow as the slowest that has
+#                       one, and with none at all the machines are equal. Writes to
+#                       OUT, as JSON, `speeds`, `targets` and `estimates` by
+#                       machine, an estimate being when its last module ends, and
+#                       `plan`: a line `ID MACHINE KIND PATH` for each module, the
+#                       most urgent first; KIND is `shared` where another machine
+#                       needs it, or `own`. The imports are the checkout's and the
+#                       times are BASE's: a restored directory may differ between
+#                       machines.
 #   split KEY MACHINES SECONDS
 #                       Divides the build that starts from the entry KEY, or from
 #                       nothing where KEY is empty, over at most MACHINES machines
@@ -144,12 +159,12 @@ use Time::HiRes ();
 my $record = 'proof/.lake/whitefoot-sources';
 my $times = 'proof/whitefoot-times';
 my %arguments = (record => 0, classify => 1, cold => 1, partial => 4, joined => 1, failed => 4, select => 2, split => 3,
-    keep => 5, supersede => 2, share => 4);
+    keep => 5, supersede => 2, share => 4, assign => 3);
 my $mode = shift @ARGV // '';
 defined $arguments{$mode} && @ARGV == $arguments{$mode}
     or die "usage: proof-sources.pl record | classify PLAN | cold PLAN | partial CHECK BUILD PLAN LOG | joined PLAN"
         . " | failed BEGAN PLAN LAKE PARTS"
-        . " | select CONFIG USE | split KEY MACHINES SECONDS | share KEY MACHINES SECONDS PLAN | keep LOGS CONFIG USE KEPT MATCHED | supersede KEY COMMIT\n";
+        . " | select CONFIG USE | split KEY MACHINES SECONDS | share KEY MACHINES SECONDS BASE | assign BASE SPEEDS OUT | keep LOGS CONFIG USE KEPT MATCHED | supersede KEY COMMIT\n";
 
 my %sha;
 sub read_sources {
@@ -901,22 +916,24 @@ use constant EXCHANGE => 15;
 
 # Gives each module of $needs, which maps it to the modules to rebuild that it
 # imports, to the machine where it ends first when what another machine makes
-# comes EXCHANGE seconds later. The longest remaining chain goes first, so what a
-# module imports is placed before it. Returns the machine and the end of each.
+# comes EXCHANGE seconds later. A module takes its weight times the number of
+# its machine in $speeds. The longest remaining chain goes first, so what a
+# module imports is placed before it. Where $fixed names the machine of each
+# module, only the ends are worked out. Returns the machine and the end of each.
 sub place {
-    my ($machines, $weight, $order, $needs) = @_;
-    my @processors = map { [(0) x 4] } 1 .. $machines;
+    my ($speeds, $weight, $order, $needs, $fixed) = @_;
+    my @processors = map { [(0) x 4] } @$speeds;
     my (%machine, %end);
     for my $name (@$order) {
         my @best;
-        for my $number (0 .. $machines - 1) {
+        for my $number ($fixed ? $fixed->{$name} : 0 .. $#$speeds) {
             my $ready = max(0, map { $end{$_} + ($machine{$_} == $number ? 0 : 1000 * EXCHANGE) } @{ $needs->{$name} });
             # The processor that is free last by then, or else first.
             my $free = $processors[$number];
             my @idle = grep { $free->[$_] <= $ready } 0 .. $#$free;
             my ($one) = @idle ? sort { $free->[$b] <=> $free->[$a] || $a <=> $b } @idle
                 : sort { $free->[$a] <=> $free->[$b] || $a <=> $b } 0 .. $#$free;
-            my $end = max($ready, $free->[$one]) + $weight->{$name};
+            my $end = max($ready, $free->[$one]) + $weight->{$name} * $speeds->[$number];
             @best = ($end, $number, $one) if !@best || $end < $best[0];
         }
         ($end{$name}, $machine{$name}, my $one) = @best;
@@ -925,36 +942,41 @@ sub place {
     return (\%machine, \%end);
 }
 
-# Divides a build over machines that each make their own modules and take the
-# others' while the build goes on, so that each module is made once.
-sub share {
-    my ($key, $machines, $seconds, $plan) = @_;
-    my ($rebuilt, $interval, $why) = to_divide($key, $machines, $seconds);
-    my (%needs, %needed, %tail, @order, $machine, $end);
-    if (!defined $why) {
-        my %last = left_to_last();
-        my %weight = weights(%$interval);
-        %needs = map { my $name = $_; $name => [grep { $rebuilt->{$_} } sort keys %{ $imports{$name} // {} }] }
-            grep { !$last{$_} } keys %$rebuilt;
-        for my $name (sort keys %needs) { push @{ $needed{$_} }, $name for @{ $needs{$name} } }
-        my $tail;
-        $tail = sub {
-            no warnings 'recursion';
-            my ($name) = @_;
-            return $tail{$name} //= $weight{$name} + max(0, map { $tail->($_) } @{ $needed{$name} // [] });
-        };
-        @order = sort { $tail->($b) <=> $tail->($a) || $a cmp $b } sort keys %needs;
-        ($machine, $end) = place($machines, \%weight, \@order, \%needs);
-        # One machine would only be a stop before the last one, which builds all.
-        if (keys %{ { reverse %$machine } } < 2) {
-            $why = @order ? 'a second machine would not end it sooner' : 'only files that the last machine builds changed';
-            @order = ();
-        }
+# The division of the modules of $weight over one machine for each number of
+# $speeds, so that each module is made once: the lines of the plan, and the
+# targets and the estimate of each machine. With $leave, a machine that gets no
+# module is left out.
+sub division {
+    my ($weight, $speeds, $leave) = @_;
+    my (%needed, %tail);
+    my %needs = map { my $name = $_; $name => [grep { exists $weight->{$_} } sort keys %{ $imports{$name} // {} }] } keys %$weight;
+    for my $name (sort keys %needs) { push @{ $needed{$_} }, $name for @{ $needs{$name} } }
+    my $tail;
+    $tail = sub {
+        no warnings 'recursion';
+        my ($name) = @_;
+        return $tail{$name} //= $weight->{$name} + max(0, map { $tail->($_) } @{ $needed{$name} // [] });
+    };
+    my @order = sort { $tail->($b) <=> $tail->($a) || $a cmp $b } sort keys %needs;
+    my ($machine, $end) = place($speeds, $weight, \@order, \%needs);
+    # A build that names no target builds everything, so a machine with no module
+    # takes the least urgent one of the machine that has the most.
+    my $moved;
+    for my $number ($leave ? () : 0 .. $#$speeds) {
+        my %count;
+        ++$count{$_} for values %$machine;
+        next if $count{$number};
+        my ($full) = sort { $count{$b} <=> $count{$a} || $a <=> $b } keys %count;
+        last if !defined $full || $count{$full} < 2;
+        my ($least) = grep { $machine->{$_} == $full } reverse @order;
+        $machine->{$least} = $number;
+        $moved = 1;
     }
+    ($machine, $end) = place($speeds, $weight, \@order, \%needs, $machine) if $moved;
     # Lean reads what a module imports through others too, so a machine takes
     # every module that its own import, directly or not.
     my %taken;
-    for my $number (0 .. $machines - 1) {
+    for my $number (0 .. $#$speeds) {
         my @queue = grep { $machine->{$_} == $number } @order;
         my %seen = map { $_ => 1 } @queue;
         while (defined(my $name = shift @queue)) {
@@ -962,27 +984,116 @@ sub share {
         }
         $taken{$_} = 1 for grep { $machine->{$_} != $number } keys %seen;
     }
-    open my $out, '>', $plan or die "write $plan: $!\n";
-    printf {$out} "%05d %d %s %s\n", $_, $machine->{ $order[$_] }, $taken{ $order[$_] } ? 'shared' : 'own', $order[$_] for 0 .. $#order;
-    close $out or die "write $plan: $!\n";
-    my (@parts, @targets, @estimates);
-    for my $number (0 .. $machines - 1) {
+    my @plan = map { sprintf "%05d %d %s %s\n", $_, $machine->{ $order[$_] }, $taken{ $order[$_] } ? 'shared' : 'own', $order[$_] } 0 .. $#order;
+    my @machines;
+    for my $number (0 .. $#$speeds) {
         my @own = grep { $machine->{$_} == $number } @order or next;
-        push @parts, $number;
-        push @estimates, sprintf '%.3f', max(@$end{@own}) / 1000;
-        push @targets, join ' ', map { s/\.lean\z//r =~ tr{/}{.}r =~ s/\A/+/r }
-            sort grep { !grep { $machine->{$_} == $number } @{ $needed{$_} // [] } } @own;
-        printf "Machine %d makes %d of %d modules, the last after an estimated %.0f s.\n",
-            $number, scalar @own, scalar keys %$rebuilt, $estimates[-1];
+        push @machines, {
+            number => $number,
+            modules => scalar @own,
+            estimate => sprintf('%.3f', max(@$end{@own}) / 1000),
+            targets => join(' ', map { s/\.lean\z//r =~ tr{/}{.}r =~ s/\A/+/r }
+                sort grep { !grep { $machine->{$_} == $number } @{ $needed{$_} // [] } } @own),
+        };
     }
-    print "One machine builds it all: $why.\n" unless @parts;
+    return (\@plan, \@machines);
+}
+
+# Small modules that every machine compiles before the division to tell its
+# speed. They import only Lean's library, so they need nothing built. The bounds
+# are those of the sample that was measured
+# (research/investigations/test-economy/lean-machine-speeds.md).
+sub sample {
+    my ($interval) = @_;
+    my %library = library();
+    my ($total, @sample) = (0);
+    for my $name (sort { $interval->{$b} <=> $interval->{$a} || $a cmp $b }
+        grep { $library{$_} && !%{ $imports{$_} // {} } && $interval->{$_} <= 1500 } keys %$interval) {
+        next if $total + $interval->{$name} > 4500;
+        $total += $interval->{$name};
+        push @sample, $name;
+        last if @sample == 4;
+    }
+    return @sample;
+}
+
+# Decides whether several machines build, and gives them what they divide by.
+sub share {
+    my ($key, $machines, $seconds, $base) = @_;
+    my ($rebuilt, $interval, $why) = to_divide($key, $machines, $seconds);
+    my (%weight, @equal);
+    if (!defined $why) {
+        my %last = left_to_last();
+        my %all = weights(%$interval);
+        %weight = map { $_ => $all{$_} } grep { !$last{$_} } keys %$rebuilt;
+        $why = 'only files that the last machine builds changed' unless %weight;
+    }
+    if (!defined $why) {
+        # A machine that would end nothing sooner is left out.
+        @equal = @{ (division(\%weight, [(1) x $machines], 1))[1] };
+        my $used = @equal;
+        @equal = $used < 2 ? () : @{ (division(\%weight, [(1) x $used]))[1] };
+        # One machine would only be a stop before the last one, which builds all.
+        $why = 'a second machine would not end it sooner' unless @equal;
+    }
+    my @sample = @equal ? sample($interval) : ();
+    open my $out, '>', $base or die "write $base: $!\n";
+    if (@equal) {
+        printf {$out} "machines %d\n", scalar @equal;
+        print {$out} "sample $_\n" for @sample;
+        print {$out} "$weight{$_} $_\n" for sort keys %weight;
+    }
+    close $out or die "write $base: $!\n";
+    if (@equal) {
+        printf "Machine %d would make %d of %d modules, the last after an estimated %.0f s, if all were as fast.\n",
+            $_->{number}, $_->{modules}, scalar keys %$rebuilt, $_->{estimate} for @equal;
+        print @sample ? "Each machine tells its speed by @sample.\n"
+            : "::warning::No small module of the model imports only Lean's library, so the machines are taken as equally fast.\n";
+    } else {
+        print "One machine builds it all: $why.\n";
+    }
     require JSON::PP;
-    my $json = JSON::PP->new;
-    write_outputs(
-        parts => $json->encode(\@parts),
-        targets => $json->encode(\@targets),
-        estimates => $json->encode(\@estimates),
-    );
+    write_outputs(parts => JSON::PP->new->encode([map { $_->{number} } @equal]));
+}
+
+# The division by the speeds that the machines measured.
+sub assign {
+    my ($base, $speeds, $file) = @_;
+    my ($machines, %weight, %seconds);
+    open my $in, '<', $base or die "read $base: $!\n";
+    while (my $line = <$in>) {
+        if ($line =~ /\Amachines ([1-9][0-9]*)\n\z/) { $machines = $1 }
+        elsif ($line =~ /\A([1-9][0-9]*) (.+)\n\z/) { $weight{$2} = $1 }
+        elsif ($line !~ /\Asample .+\n\z/) { die "$base has the line $line" }
+    }
+    defined $machines && %weight or die "$base divides nothing\n";
+    open $in, '<', $speeds or die "read $speeds: $!\n";
+    while (my $line = <$in>) {
+        $line =~ /\A([0-9]+) ([0-9]+(?:\.[0-9]+)?)\n\z/ && $1 < $machines && $2 > 0 or die "$speeds has the line $line";
+        $seconds{$1} = $2;
+    }
+    # A machine's speed is its seconds over the geometric mean of those known.
+    # One that said nothing is taken to be as slow as the slowest that did.
+    my $mean = %seconds ? exp(sum0(map { log $seconds{$_} } sort { $a <=> $b } keys %seconds) / keys %seconds) : 1;
+    my $slowest = %seconds ? max(values %seconds) : 1;
+    my @speeds = map { ($seconds{$_} // $slowest) / $mean } 0 .. $machines - 1;
+    @speeds = (1) x $machines if !grep { $_ != $speeds[0] } @speeds;
+    read_sources();
+    read_imports();
+    my ($plan, $division) = division(\%weight, \@speeds);
+    @$division == $machines or die "the plan has no module for a machine\n";
+    require JSON::PP;
+    open my $out, '>', $file or die "write $file: $!\n";
+    print {$out} JSON::PP->new->canonical->encode({
+        speeds => [map { sprintf '%.3f', $_ } @speeds],
+        plan => join('', @$plan),
+        targets => [map { $_->{targets} } @$division],
+        estimates => [map { $_->{estimate} } @$division],
+    });
+    close $out or die "write $file: $!\n";
+    printf "Machine %d takes %.2f times the mean and makes %d of %d modules, the last after an estimated %.0f s%s.\n",
+        $_->{number}, $speeds[ $_->{number} ], $_->{modules}, scalar keys %weight, $_->{estimate},
+        exists $seconds{ $_->{number} } ? '' : '; it told no speed' for @$division;
 }
 
 sub keep {
@@ -1127,6 +1238,8 @@ if ($mode eq 'record') {
     split_build(@ARGV);
 } elsif ($mode eq 'share') {
     share(@ARGV);
+} elsif ($mode eq 'assign') {
+    assign(@ARGV);
 } elsif ($mode eq 'supersede') {
     # Nothing here is a failure of the check whose build was kept.
     eval { supersede(@ARGV); 1 } or print "No more kept builds are deleted: $@";
