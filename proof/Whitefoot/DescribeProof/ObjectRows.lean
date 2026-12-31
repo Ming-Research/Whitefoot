@@ -144,20 +144,32 @@ theorem atom_typed (laws : StateLaws σ) {rd : ActReads σ} {fuel : Nat} {name x
       · obtain ⟨⟨as, q⟩, _, h⟩ := Option.bind_eq_some_iff.1 h
         obtain ⟨ty, _, h⟩ := Option.bind_eq_some_iff.1 h
         refine ⟨ty, ?_⟩
-        unfold PlaceAt.forming at h
+        dsimp only at h
         split at h
-        · obtain ⟨form, made, h⟩ := Option.bind_eq_some_iff.1 h
-          cases made
+        · obtain ⟨⟨_,_⟩,_,h⟩ := Option.bind_eq_some_iff.1 h
+          obtain ⟨⟨_,_⟩,_,h⟩ := Option.bind_eq_some_iff.1 h
           cases h
-          obtain ⟨_, last, eq⟩ := last_formed laws w formed
+          have pair (a b : Act σ) : as ++ [a,b] = as ++ [a] ++ [b] := by simp
+          unfold descriptorActs at formed ⊢
+          rw [pair] at formed ⊢
+          obtain ⟨_,last,eq⟩ := last_formed laws w formed
           rw [eq]
-          exact value_form last
-        · obtain ⟨form, made, h⟩ := Option.bind_eq_some_iff.1 h
-          obtain ⟨ref, _, rfl⟩ := Option.map_eq_some_iff.1 made
-          cases h
-          obtain ⟨_, last, eq⟩ := last_formed laws w formed
-          rw [eq]
-          exact value_refPart last
+          exact value_formRange last
+        ·
+          unfold PlaceAt.forming at h
+          split at h
+          · obtain ⟨form, made, h⟩ := Option.bind_eq_some_iff.1 h
+            cases made
+            cases h
+            obtain ⟨_, last, eq⟩ := last_formed laws w formed
+            rw [eq]
+            exact value_form last
+          · obtain ⟨form, made, h⟩ := Option.bind_eq_some_iff.1 h
+            obtain ⟨ref, _, rfl⟩ := Option.map_eq_some_iff.1 made
+            cases h
+            obtain ⟨_, last, eq⟩ := last_formed laws w formed
+            rw [eq]
+            exact value_refPart last
     · cases h
     · obtain ⟨⟨as, q⟩, _, h⟩ := Option.bind_eq_some_iff.1 h
       dsimp only at h

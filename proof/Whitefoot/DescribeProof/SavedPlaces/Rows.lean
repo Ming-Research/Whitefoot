@@ -24,7 +24,7 @@ theorem reached_row (laws : StateLaws σ) (wf : S.WellFormed = true) (formed : i
     (cover : CoversUnder σ S a v) (back : CallReturned σ S info v a b params result)
     (after : CoversUnder σ (callContinuation σ S info) b w) (keeps : KeepsInputs S v w)
     (inputs : CallInputs S info b w) :
-    Reached S w (rootContent S b) (PathAt S info w a.store) (PathAt S info w a.store)
+    StateProof.CallWrites.Reached S w (rootContent S b) (PathAt S info w a.store) (PathAt S info w a.store)
       (callWritten σ S info) := by
   have ok := wellFormed_iff.1 wf
   have memo := FollowsProof.evalAll_kept ok keeps
@@ -101,7 +101,7 @@ theorem PlacesNamed.call {A : Place → σ.Ty → Prop} {P : Prop}
     (cover : CoversUnder σ S a v) (back : CallReturned σ S info v a b params result)
     (after : CoversUnder σ (callContinuation σ S info) b w) (keeps : KeepsInputs S v w)
     (inputs : CallInputs S info b w)
-    (al : Alive σ S v a A) (valid : ValidBefore S a b) (kept : Survives P S v a b A) (hp : P)
+    (al : AliveNumbers S v a A) (valid : ValidBefore S a b) (kept : NumberSurvives P S v a b) (hp : P)
     (above : ReturnedHeads S v a b)
     (n : PlacesNamed S v a) : PlacesNamed (callContinuation σ S info) w b := by
   let V := callValued σ S info
