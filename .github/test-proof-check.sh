@@ -2200,7 +2200,9 @@ STANDIN
     logged_part() {
         local number=$1 conclusion=$2 broken=$3 runner=$FAKE_JOIN/runner-$1
         shift 3
-        mkdir -p "$runner/proof" "$runner/temp/proof-logs"
+        mkdir -p "$runner/proof" "$runner/temp/proof-logs" "$runner/temp/share"
+        cp "$(dirname "$script")/proof-share.pl" "$runner/temp/"
+        : > "$runner/temp/share/plan"
         touch -d '@1800000000' "$runner/temp/mark"
         make_products "$runner" 1800000010.5 "$@"
         {
