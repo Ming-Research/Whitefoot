@@ -10,7 +10,7 @@ import Whitefoot.StateAnswers
 import Whitefoot.DescribeStatements
 import Whitefoot.MemberView
 import Fixtures.DerivedSites
-import Fixtures.MemberProbe
+import Fixtures.MemberProbe.Programs
 
 /-!
 # The states of a program with an overlap site, executed in order

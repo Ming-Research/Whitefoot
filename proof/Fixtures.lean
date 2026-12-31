@@ -116,6 +116,7 @@ import Fixtures.WaitRestoration
 import Fixtures.FirstCaseDivision
 import Fixtures.OverlapCase
 import Fixtures.OverlapArguments
+import Fixtures.MemberProbe.Programs
 import Fixtures.MemberProbe
 import Fixtures.CellDomains
 import Fixtures.RowPlaces
