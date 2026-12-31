@@ -167,7 +167,8 @@ theorem application_reads {σ : StateSetting} {st : State σ} {r : String} {xs :
     ∃ x ∈ xs, ReadsFrom st c x s := by
   unfold resultApplications at mem
   split at mem
-  · cases List.mem_singleton.1 mem
+  · rename_i xs _
+    cases List.mem_singleton.1 mem
     obtain ⟨x, hx, here⟩ := operand_reads xs read
     exact ⟨x, hx, .inl here⟩
   · rename_i x y _
@@ -382,11 +383,13 @@ theorem performs_measured (laws : StateLaws (siteStateSetting src)) (cells : Sou
     obtain ⟨u, m, types, keeps, values⟩ := site_step laws cells h typed (shape act List.mem_cons_self) formed free
       one runs
     obtain ⟨w, done, last, kept, more⟩ := ih (fun x mem => shape x (List.mem_cons_of_mem _ mem)) m types
-    refine ⟨w, done, last, ?_, fun start support => more (values start ?_) ?_⟩
+    refine ⟨w, done, last, ?_, ?_⟩
     · have inside : ∀ n ∈ s.nodes, n ∈ (siteAct s act).nodes := by
         rw [siteAct_nodes]
         exact (Identities.perform_ok laws h.wf.wellFormed formed).1
       exact fun n hn => (keeps n hn).trans (Identities.keeps_down h.wf.wellFormed m.wf.wellFormed inside kept n hn)
+    intro row alive id start support
+    refine more (id := id) (values (id := id) start ?_) ?_
     · exact support [] act acts rfl a prior (.nil s a prior)
     · intro pre next post eq d mid earlier
       exact support (act :: pre) next post (congrArg (List.cons act) eq) d mid
