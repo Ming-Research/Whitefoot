@@ -275,8 +275,9 @@ program execution.
   successful `wf-agents check` the App identified by `WF_AGENTS_APP_ID`
   completed in the same second as the push or earlier. Lots publish it with
   `ci.full.publish_runs` enabled and batches always publish it. Each landing has the preceding
-  commit and the recorded work head as its parents. A batch can end with
-  one mend whose head and sole parent are the last landing. Reuse requires the push base
+  commit and the recorded work head as its parents. After the last work a batch
+  can have repairs, one commit for each cause, and merges of a `main` that
+  moved. Reuse requires the push base
   and tip, manifest digest, ordered full workflow list and every hosted
   attempt's receipt to agree. A lot's record is version 1, all hosted. In a
   batch's, version 2, every workflow declared in `ci.full.whole.workflows` ran
@@ -375,9 +376,9 @@ program execution.
   `proof/fixture-inputs`, one repository path followed by its readers under
   `Fixtures`. Lake traces their bytes. A change to one counts as a change
   to its readers. Direct proof reports how many importers it deferred.
-  Before review the engine asks `fast.yml` for `static`, `runtime` and
-  `proof`. Every other request of a work, its measurements and requests for
-  job logs included, stays hosted.
+  Before review the engine runs the workflows of `[ci.full]` that the work's
+  changed paths select, hosted, on the work's own commit. Every other request
+  of a work, its measurements and requests for job logs included, stays hosted.
 - For hosted requests the wf-agents engine (`wf-agents.toml`) starts `fast.yml` by hand to run
   the Rust tests and conformance cases an agent names, and the `static` and
   `runtime` groups and the Lean check `proof` (the stages of `proof.yml`, run
