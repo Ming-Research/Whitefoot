@@ -398,6 +398,7 @@ import Fixtures.MemberSteps
 import Fixtures.ReplayQueues
 import Fixtures.MemberOrigins
 import Fixtures.WordCalls
+import Fixtures.WordPrivacy
 import Fixtures.AccessComparison
 import Fixtures.RaceParts
 import Fixtures.OverlapCounts
