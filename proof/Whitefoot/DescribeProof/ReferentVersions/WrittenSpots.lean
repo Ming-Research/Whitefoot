@@ -162,10 +162,10 @@ theorem typed_held {c : Held} {ty tx : σ.Ty} {x : Place} (mem : (x, tx) ∈ c.t
     cases List.mem_singleton.1 mem
     exact List.mem_cons_self
   | range b es ks =>
-    obtain ⟨_, _, mem⟩ := List.mem_flatMap.1 mem
-    obtain ⟨_, mem, eq⟩ := List.mem_map.1 mem
+    obtain ⟨_, _, inside⟩ := List.mem_flatMap.1 mem
+    obtain ⟨_, at_, eq⟩ := List.mem_map.1 inside
     cases eq
-    exact mem
+    exact at_
 
 theorem range_spot {b : RunBase} {es ks : List Place} {ty el : σ.Ty} {x : Place} (elem : σ.element ty = some el)
     (mem : x ∈ es) : (x, el) ∈ (Held.range b es ks).typedPlaces ty :=
@@ -355,7 +355,7 @@ theorem Edit.spots (edit : Edit st U a b u wk root p c) (laws : StateLaws σ) (S
         exact typed
       · intro x tx hx below
         cases List.mem_singleton.1 (only x tx hx below)
-        exact Kernel.covers_antisymm (covers_append x r) below
+        exact Kernel.covers_antisymm (covers_append z0 r) below
     | range z0 es ks =>
       have distinct : placesApart es = true := by
         have held := F.held

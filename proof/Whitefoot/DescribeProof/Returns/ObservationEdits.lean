@@ -81,7 +81,7 @@ theorem standard_step {σ : StateSetting} {α : Type} {body : Body α} {act : Ac
 
 /-- Keep agreement on read entries too, for the parameters tracked
 by a write. Store the shapes above ordinary cuts separately. -/
-def CutsAgree (cuts : CutFamily) (row : List RowEntry) (s : Store) (r : String) (d : FormalReads)
+def CutsAgree (cuts : CutFamily) (row : List RowEntry) (s : Store) (_ : String) (d : FormalReads)
     (h : Held) (x : Option Owned) : Prop :=
   WrittenByRow row d → ∀ e, cuts h e → e.path.param = d.parameter →
     AgreesAt s e h x ∧ ∀ base ks, h = .ref base ks →

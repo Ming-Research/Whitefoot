@@ -21,6 +21,7 @@ example : EveryRun fun R src s id fn row known used history =>
   headers_of_stored
 
 #print axioms headers_of_stored
+#print axioms Edit.spots
 #print axioms TypedWord.idle
 #print axioms windows_after
 #print axioms over_passed
@@ -30,8 +31,6 @@ example : EveryRun fun R src s id fn row known used history =>
 #print axioms LoopBack.passed
 #print axioms loopsPassTheirEntry_of
 
-#print axioms ValueAt.stored_whole
-#print axioms AtFormals.stored_whole
 #print axioms CutAt.lands
 #print axioms overlay_changes
 #print axioms overlay_at
