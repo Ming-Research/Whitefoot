@@ -150,7 +150,7 @@ theorem newTarget (h : Located b.code m) (rows : RowsStayLocalIn b env last)
       | nil => simp [FrameReach.keys, fr] at top
       | cons f fs =>
         simp only [FrameReach.keys, fr, List.map_cons, List.cons.injEq] at top
-        exact ⟨x, f, fs, look, clear, fr, (congrArg Prod.fst top.1).trans same.symm, v, row, p, hp, root⟩
+        exact ⟨x, f, fs, look, clear, fr, (congrArg Prod.fst top.1).trans same.symm, v, row.fromRow, p, hp, root⟩
     · rw [straight] at mem
       cases mem
     · cases List.mem_singleton.mp ht

@@ -46,7 +46,7 @@ theorem suppliedBy (reach : Reaches c env (Machine.start c) m)
     simp only [FrameReach.keys, fr, List.map_cons, List.cons.injEq] at top
     have eq : f.act = d := congrArg Prod.fst top.1
     subst d
-    exact .inr ⟨x, f, fs, look, clear, fr, dest, named, row⟩
+    exact .inr ⟨x, f, fs, look, clear, fr, dest, named, row.fromRow⟩
 
 theorem lastBinding (has : v.places ≠ []) :
     ∀ {prior : ReadOrigins.History} {t : Machine SourcePt},
