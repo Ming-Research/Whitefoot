@@ -260,6 +260,30 @@ def within : List Case := [
   let problems := (outside ++ within).flatMap Case.wrong
   unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
 
+/-- Whether a launch notices that the starter lacks the header records named
+after `holder`. The binding that needs them has another name. -/
+def needsHeader (p : Program) (holder : String) : Bool :=
+  let c := p.code
+  match flowOf c.base.params p.source p.source.entryPt with
+  | none => false
+  | some w =>
+    let without := fun (L : Ledger) => { L with headers := fun act key =>
+      if act == ([], 0) && key.startsWith (holder ++ "@") then none else L.headers act key }
+    let rec go : Nat → Ledger → Machine SourcePt → Bool
+      | 0, _, _ => false
+      | n + 1, L, m =>
+        match (stepSources m).findSome? fun s => (stepAt c taking.unordered m s).map (s, ·) with
+        | none => false
+        | some (s, after) =>
+          let next := L.stepIn c (fun _ => some w) m s after
+          let seen := judge c (fun _ => some w) (without L) next m s after {}
+          seen.problems.any (·.startsWith "launch") || go n next after
+    go fuel {} (Machine.start c)
+
+#guard needsHeader aliased "r"
+#guard needsHeader privateHolder "p"
+#guard !needsHeader threeLayers "r"
+
 /-- Every source condition of `CheckedRoots` that is computed. -/
 def accepted (c : SiteCode) (roots : List String) : Bool :=
   c.separateOutputs && (c.siblingCopies && (c.transfers && (c.entryCopies && (c.hasRunRows &&
