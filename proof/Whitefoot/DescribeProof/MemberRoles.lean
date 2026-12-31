@@ -161,7 +161,7 @@ private theorem orderedPoint (o : StrandId) : ∀ (es : List (SourcePt × List (
 
 private theorem rowMove {accs : List Access} {eff : List Effect}
     (mode : x.mode = .run) (frames : x.frames = f :: fs) (keep : followsBy tag B (tag f.point) ctl)
-    (alloc : FrameStep.Allocated m f.act) (h : applyControl env m x f fs ctl accs eff = .next n e) :
+    (alloc : f.act.2 < (m.counts f.act.1).acts) (h : applyControl env m x f fs ctl accs eff = .next n e) :
     Changes tag B (roleBy tag f :: fs.map (roleBy tag)) x.id n := by
   cases ctl
   case tail =>
@@ -173,7 +173,7 @@ private theorem rowMove {accs : List Access} {eff : List Effect}
          refine .inr ⟨_, _, rfl, rfl, ?_⟩
          simp only [mode, rolesBy, List.map_cons]
          refine .tail _ _ _ fun eq => ?_
-         have less := alloc.1
+         have less := alloc
          rw [← show (f.origin, (m.counts f.origin).acts) = f.act from eq] at less
          exact absurd less (Nat.lt_irrefl _))
   case overlap ms cells q =>
@@ -251,7 +251,9 @@ private theorem strandMove (settle : RowsSettle b b.code.Good) (keeps : RowsKeep
           dsimp only at h
           rw [fr]
           exact rowMove (x := { Launch.tick x' with mode := .run, completed := false, pending := [] }) rfl fr
-            (keeps g x'.reach _ _ _ _ good row) alloc h
+            (keeps g x'.reach _ _ _ _ good row) (by
+              rw [Strands.noteClaims_counts, StepWalk.counts_emit]
+              exact alloc.1) h
     | joining ids cells next =>
       simp only [hm] at h
       repeat' split at h
@@ -425,6 +427,7 @@ theorem waitingMember {a : ActId × Option (String × SPos × ActId)} (settle : 
       rw [stackActs, fresh.keys] at shape
       have one := congrArg List.length shape
       simp only [List.length_map, List.length_cons, List.length_nil] at one
+      change (roles y.mode y.frames).length = 0 + 1 at one
       cases rs : roles y.mode y.frames with
       | nil => rw [rs] at ha; cases ha
       | cons r rest =>
@@ -434,7 +437,8 @@ theorem waitingMember {a : ActId × Option (String × SPos × ActId)} (settle : 
         | cons => simp at one
   | some x =>
     have old := known x (List.mem_of_find?_eq_some look)
-    have move := stepMove settle (rowFollows settle ok) reach step live look (follow reach step hy)
+    have move : Move (· ≠ none) (roles x.mode x.frames) (roles y.mode y.frames) :=
+      stepMove settle (rowFollows settle ok) reach step live look (follow reach step hy)
     revert ha old move
     generalize roles x.mode x.frames = xs
     generalize roles y.mode y.frames = ys

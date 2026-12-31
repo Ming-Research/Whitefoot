@@ -37,6 +37,7 @@ structure Fits (A : Tree → Prop) (s : Tree) : Prop where
   value : ∀ v e, valueForm? s = some v → v.kids.find? (·.prod == "expr") = some e → Args A e
   right : s.prod = "let_stmt" → ∀ r e, s.kids.find? (·.prod == "ordinary_let_rhs") = some r ∨
     s.kids.find? (·.prod == "propagate_let_rhs") = some r → r.kids.find? (·.prod == "expr") = some e → Args A e
+  counted : s.prod = "for_stmt" → ∀ q, ArgFree (binderName ((bindsIn s 0).headD "") q)
 
 variable {A : Tree → Prop} {s e : Tree}
 
@@ -323,6 +324,11 @@ private theorem hidden_free (x : String) (pos : SPos) : RootFree (Place.binding 
   show (binderName ("#" ++ x) pos).toList.head? = some '#'
   rw [← chars, String.toList_append] <;> rfl
 
+private theorem named_free {n : String} (h : ArgFree n) : RootFree (Place.binding act n) := by
+  intro a m is
+  cases is
+  exact h
+
 private theorem list_free (i : Nat) : RootFree (listSlot act i) := by
   intro a n is
   cases is
@@ -560,7 +566,10 @@ theorem stmt_forms {f : SourceFn} {pt : SourcePt} {pi : PosInfo} (free : ScopeFr
        · assumption
        intro _ _)
     | (with_reducible refine .read ?_ ?_
-       · assumption
+       · first
+           | assumption
+           | with_reducible exact hidden_free _ _
+           | exact named_free (fits.counted (by assumption) _)
        intro _ _)
     | (with_reducible refine .any ?_; intro _)
     | (with_reducible refine args_forms free ?_ ?_

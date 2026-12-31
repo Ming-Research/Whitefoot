@@ -506,7 +506,10 @@ theorem plain_sends (accepts : sourceRejections c.base.params c.base.source ty =
     · refine .read _ _ fun _ => .read _ _ fun _ => ?_
       split
       · split
-        · exact readRefs_finishes _ (fun _ => .finish _ (one rfl (.inr ⟨_, _, rfl, rfl⟩) fun _ => at_ _)) _ _
+        · refine readRefs_finishes _ (fun _ => .finish _ ?_) _ _
+          refine one ?_ ?_ fun _ => at_ _
+          · rfl
+          · exact .inr ⟨_, _, rfl, rfl⟩
         · exact .finish _ (one rfl (.inl plain) fun _ => at_ _)
       · exact .outside _
   · split
@@ -544,7 +547,7 @@ theorem plain_sends (accepts : sourceRejections c.base.params c.base.source ty =
             exact good
       · rename_i header after leave
         have row : RowFinishes (fun ctl => AtomicInside.Follows c.base.source f pt ctl ∧
-            OwedRows.Onward c.base.source pt act ctl) (sourceRowOf c.base.params c.base.source posInfo pt act) :=
+            Kernel.Onward c.base.source pt act ctl) (sourceRowOf c.base.params c.base.source posInfo pt act) :=
           finishes_and (AtomicInside.sourceRow_follows texts found plain H.fit)
             (OwedRows.sourceRow_onward accepts texts steady)
         refine row.mono fun ctl h => ⟨fun n mem => ?_, fun e mem => ?_⟩
@@ -786,7 +789,7 @@ theorem memberCall_stays (formed : SitesFormed c) {caller : ActId} :
           refine OwedRows.callRow_ends_at fun e ps args r entry resumed => ?_
           obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp resumed
           exact ⟨entry_stays formed (OwedRows.entry_steady (src := c.base.source) entry).1
-            (AtomicInside.entry_aside (callOf_fn callee) entry), call_stays rfl⟩
+            (AtomicInside.entry_aside (OwedRows.callOf_fn callee) entry), call_stays rfl⟩
         · exact .outside _
     · exact .outside _
 
@@ -884,8 +887,8 @@ theorem rowAt_stays (accepts : sourceRejections c.base.params c.base.source ty =
             obtain ⟨goes, begins⟩ := control_lists (act := act) (w := w) h.2
             refine onto_of (fun n mem => ?_) (by rw [begins]; exact h.1.2)
             rw [goes] at mem
-            obtain ⟨n', mem, rfl⟩ := List.mem_map.mp mem
-            obtain ⟨name, bare, out⟩ := h.1.1 n' mem
+            obtain ⟨n', under, rfl⟩ := List.mem_map.mp mem
+            obtain ⟨name, bare, out⟩ := h.1.1 n' under
             refine next_stays (near.symm.trans found) (by rw [name]; exact found) bare fun within => ?_
             rw [name]
             exact out fun g eq => by
