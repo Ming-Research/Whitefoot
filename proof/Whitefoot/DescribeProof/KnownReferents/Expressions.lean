@@ -68,6 +68,7 @@ theorem exchange_walks (I : Inputs F rd A) (args : ∀ a ∈ (callArgs ck).map (
   have right : WrittenStem s!"{name} second written" :=
     ⟨name ++ " second ", by rw [String.append_assoc]; rfl⟩
   unfold exchangeActs
+  refine gives_bind (gives_any _) fun _ _ => ?_
   refine gives_bind (ev.place _ _ both.1) fun ⟨_, _⟩ ha => ?_
   refine gives_bind (ev.place _ _ both.2) fun ⟨_, _⟩ hb => ?_
   refine gives_bind (gives_any _) fun _ _ => ?_

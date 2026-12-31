@@ -31,7 +31,7 @@ run_cmd do
 open Lean Elab Command in
 run_cmd do
   let env ← getEnv
-  for n in [``ExchangeDescriptorWalk, ``ExchangeSourceFacts, ``ExchangeSecondTarget] do
+  for n in [``ExchangeSourceFacts, ``ExchangeSecondTarget] do
     let some (.defnInfo d) := env.find? n | continue
     if !d.type.isProp || n.isInternal then continue
     let short := (n.replacePrefix `Kernel .anonymous).toString

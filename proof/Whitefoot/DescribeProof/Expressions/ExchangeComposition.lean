@@ -53,7 +53,7 @@ theorem exchange_inputs_of_points (types : EveryDescribed ExchangeTypesAt)
   exact u.cuts (types R w permits src env start received h free m prior so) covered formed h so (points R w permits src env start received h free m prior so u indirect consumed)
 
 theorem exchanges_of_prefixes (types : EveryDescribed ExchangeTypesAt)
-    (descriptors : ExchangeDescriptorWalk) (places : PlacesStep)
+    (places : PlacesStep)
     (forms : ReferencesForm) (entries : EntriesForm) (selections : SelectionForm) (whole : SelectingSetsWhole)
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
     (ways : EveryDescribed KeepsWays) (selects : ReferencesSelect) (refs : ReferentsTyped)
@@ -66,12 +66,12 @@ theorem exchanges_of_prefixes (types : EveryDescribed ExchangeTypesAt)
   exchanges_of_found types (fun R w permits src env start received h free m prior so =>
     (sources covered formed typed ways selects refs known led keys written
       R w permits src env start received h free m prior so).1)
-    descriptors places forms entries selections whole covered formed typed ways selects refs known led
+    places forms entries selections whole covered formed typed ways selects refs known led
     keys others written (exchange_reads_of_points covered formed typed ways selects refs known loops headers calls ended
       there uses points) (exchange_inputs_of_points types covered formed before) (exchange_second_of_sources sources)
 
 theorem values_of_prefixes (types : EveryDescribed ExchangeTypesAt)
-    (descriptors : ExchangeDescriptorWalk) (places : PlacesStep)
+    (places : PlacesStep)
     (forms : ReferencesForm) (entries : EntriesForm) (selections : SelectionForm) (whole : SelectingSetsWhole)
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
     (ways : EveryDescribed KeepsWays) (selects : ReferencesSelect) (refs : ReferentsTyped)
@@ -82,13 +82,13 @@ theorem values_of_prefixes (types : EveryDescribed ExchangeTypesAt)
     (points : EveryDescribed ReadPoints) (before : EveryDescribed ExchangeBeforePoints)
     (sources : ExchangeSourceFacts) : EveryDescribed ValuesTake :=
   values_of_exchange places forms entries selections whole covered formed typed ways selects refs known led keys writes others
-    (exchanges_of_prefixes types descriptors places forms entries selections whole covered formed typed ways selects refs known led
+    (exchanges_of_prefixes types places forms entries selections whole covered formed typed ways selects refs known led
       keys others written loops headers calls ended there uses points before sources)
 
 /-- Discharge the exchange argument of the common expression walk
 inside the scope of its ordinary read and write premises. -/
 theorem expressions_of_prefixes (types : EveryDescribed ExchangeTypesAt)
-    (descriptors : ExchangeDescriptorWalk) (places : PlacesStep)
+    (places : PlacesStep)
     (forms : ReferencesForm) (entries : EntriesForm) (selections : SelectionForm) (whole : SelectingSetsWhole)
     (borrows : HostArgumentBorrowsPresent) (matchHost : HostReferencesMatch)
     (written : WrittenPlacesLed)
@@ -97,7 +97,7 @@ theorem expressions_of_prefixes (types : EveryDescribed ExchangeTypesAt)
     (points : EveryDescribed ReadPoints) (before : EveryDescribed ExchangeBeforePoints)
     (sources : ExchangeSourceFacts) : ExpressionsTakeActs := by
   intro covered formed typed ways selects refs known led keys writes others
-  have exchange := exchanges_of_prefixes types descriptors places forms entries selections whole covered formed typed ways
+  have exchange := exchanges_of_prefixes types places forms entries selections whole covered formed typed ways
     selects refs known led keys others written loops headers calls ended there uses points before sources
   exact expressions_of_origin_walks places forms entries selections whole borrows matchHost exchange
     covered formed typed ways selects refs known led keys writes others

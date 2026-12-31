@@ -550,6 +550,7 @@ theorem expr_ends {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {
         exact ⟨_, _, rfl, rfl⟩
     · obtain ⟨⟨one, two⟩, _, h⟩ := Option.bind_eq_some_iff.1 h
       unfold exchangeActs at h
+      obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
       obtain ⟨⟨as, _⟩, _, h⟩ := Option.bind_eq_some_iff.1 h
       obtain ⟨⟨bs, _⟩, _, h⟩ := Option.bind_eq_some_iff.1 h
       obtain ⟨ty, _, h⟩ := Option.bind_eq_some_iff.1 h

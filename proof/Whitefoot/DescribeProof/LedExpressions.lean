@@ -63,6 +63,7 @@ theorem target_sources (s : EvaluationSources f rd) (h : targetActs rd fuel name
 theorem exchange_sources (s : EvaluationSources f rd) {other : Tree}
     (h : exchangeActs rd fuel name p other = some (as, v)) : PathSources f as := by
   unfold exchangeActs at h
+  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨⟨left, _⟩, one, h⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨⟨right, _⟩, two, h⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨ty, _, h⟩ := Option.bind_eq_some_iff.1 h

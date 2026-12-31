@@ -103,6 +103,71 @@ private def consumingWalk (want : Place) : Bool := Id.run do
 #guard !consumingWalk (slot 2)
 #guard !consumingWalk (pl "j")
 
+/-- Local translation only. The same syntax is an ordinary place
+when the base has no descriptor. Compare both operand positions
+with a plain binding on the other side. -/
+private def descriptorOperand (sel : RunSelector) (enabled : Bool) : Bool × Bool × Bool :=
+  let base := [Tree.node "pbase" [wordLeaf "p"], .node "psuffix" [wordLeaf "^"]]
+  let field := fun x => Tree.node "psuffix" [wordLeaf ".", wordLeaf x]
+  let index := Tree.node "psuffix" [wordLeaf "[", .node "atom" [.node "place" [.node "pbase" [wordLeaf "i"]]],
+    wordLeaf "]"]
+  let candidate := Tree.node "place" (base ++ match sel with
+    | .all => [field "all"]
+    | .segment => [index]
+    | .page _ => [field "pages", index])
+  let plain := Tree.node "place" [.node "pbase" [wordLeaf "j"]]
+  let cells : SelectorCells := match sel with
+    | .page n => ⟨false, n, ⟨true, false, fun _ _ i => i⟩⟩
+    | _ => ⟨true, 0, ⟨true, false, fun _ _ i => i⟩⟩
+  let rd : ActReads (elements true) :=
+    { names := [("p", "p"), ("i", "i"), ("j", "j")], referent := fun r => if r == "p" then some "p^" else none,
+      litTy := fun _ => some unitTy, exprTy := fun _ => none,
+      storage := fun t => if enabled && t.kids.length == base.length then some cells else none }
+  let translates := fun a b => (exchangeActs rd 20 "value" a b).isSome
+  ((rd.descriptorFor candidate).any (fun d => d.selector == sel),
+    translates candidate plain, translates plain candidate)
+
+#guard [RunSelector.segment, .all, .page 4].all fun sel =>
+  descriptorOperand sel false == (false, true, true)
+
+#guard descriptorOperand .segment true == (true, false, false)
+#guard descriptorOperand .all true == (true, false, false)
+#guard descriptorOperand (.page 4) true == (true, false, false)
+
+/-- The range can be held by p or selected by p^.all. In both cases
+the final subscript selects one element. Check the actual read and
+write paths, including the name of the offset evaluated once.
+`second` puts the element on the other side of the same exchange. -/
+private def rangeElement (allElements second : Bool) : Bool := Id.run do
+  let base := (element "i").kids.dropLast
+  let field := Tree.node "psuffix" [wordLeaf ".", wordLeaf "all"]
+  let run := Tree.node "place" (base ++ if allElements then [field] else [])
+  let some index := (element "i").kids.getLast? | return false
+  let target := Tree.node "place" (run.kids ++ [index])
+  let rd : ActReads (elements true) :=
+    { names := [("p", "p"), ("i", "i"), ("j", "j")],
+      place := fun _ => some { root := "xs", run := !allElements, elements := !allElements },
+      litTy := fun _ => some unitTy, exprTy := fun _ => none,
+      storage := fun t => if allElements && t.kids.length == base.length then
+        some ⟨true, 0, ⟨true, false, fun _ _ i => i⟩⟩ else none }
+  let plain := Tree.node "place" [.node "pbase" [wordLeaf "j"]]
+  let expected := fun (offset : String) =>
+    (if allElements then [SStep.field "all"] else []) ++ [.index offset]
+  let ranged := (rd.descriptorFor run).isSome == allElements
+  if second then
+    let some ([.read ref "p" [], .read offset "i" [], .read x "j" [], .readThrough y r path,
+        .write "j" [] (.value right) _, .through w dest (.value left) _, .lit "value" .unit _], "value") :=
+      exchangeActs rd 20 "value" plain target | return false
+    return ranged && ref == r && ref == w && path == expected offset && dest == expected offset &&
+      x == "value operand 0" && y == "value operand 1" && right == y && left == x
+  let some ([.read ref "p" [], .read offset "i" [], .readThrough x r path, .read y "j" [],
+      .through w dest (.value right) _, .write "j" [] (.value left) _, .lit "value" .unit _], "value") :=
+    exchangeActs rd 20 "value" target plain | return false
+  return ranged && ref == r && ref == w && path == expected offset && dest == expected offset &&
+    x == "value operand 0" && y == "value operand 1" && right == y && left == x
+
+#guard [false, true].all fun second => rangeElement false second && rangeElement true second
+
 /-! ## Formation and write typing
 
 This tests the local implication from formation to write typing, without

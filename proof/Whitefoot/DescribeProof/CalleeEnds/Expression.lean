@@ -34,6 +34,7 @@ theorem returned_exchange (laws : StateLaws σ) (wf : WF st) {ck : List Tree}
   simp only [exprActs, call, resolved] at eval
   obtain ⟨⟨one, two⟩, _, eval⟩ := Option.bind_eq_some_iff.1 eval
   unfold exchangeActs at eval
+  obtain ⟨_, _, eval⟩ := Option.bind_eq_some_iff.1 eval
   obtain ⟨⟨_, _⟩, _, eval⟩ := Option.bind_eq_some_iff.1 eval
   obtain ⟨⟨_, _⟩, _, eval⟩ := Option.bind_eq_some_iff.1 eval
   obtain ⟨t, type, eval⟩ := Option.bind_eq_some_iff.1 eval

@@ -29,7 +29,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
 /-- The exchange is taken where its reads and writes are once both operands
 are located (`finish`). -/
 theorem exchange_of_located (typing : ExchangeTyping (R.source src) (R.params src) (R.stateParams src))
-    (descriptors : ExchangeDescriptorWalk) (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm)
+    (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm)
     (selections : SelectionForm)
     {h : DescribePremises w permits src env start received} {free : RaceFreeRuns (R.started src start received) env}
     {reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m}
@@ -44,6 +44,7 @@ theorem exchange_of_located (typing : ExchangeTyping (R.source src) (R.params sr
     (swap : resolveCall (R.params src) (R.source src) (.node "call" ck) = .exchange)
     {n n' : Option String} {l r : Tree} (args : callArgs ck = [(n, l), (n', r)]) {tl tr : Tree}
     (left : referredPlace? l = some tl) (right : referredPlace? r = some tr)
+    (firstSingle : rd.descriptorFor tl = none) (secondSingle : rd.descriptorFor tr = none)
     {x y fst snd result : String} {as bs : List (Act (R.setting src))} {lz rz : PlaceAt}
     {i j c d : Act (R.setting src)} {ty : (R.setting src).Ty}
     (firstActs : placeActs rd x depth tl = some (as, lz)) (secondActs : placeActs rd y depth tr = some (bs, rz))
@@ -115,16 +116,16 @@ theorem exchange_of_located (typing : ExchangeTyping (R.source src) (R.params sr
       (held := held) (l := lz) (why := why) h.laws secondActs ri rj wf' formed stop
       (fun events a1 => ValidOn m s f.readAct acc events st a (st.applyAll (as ++ bs ++ five)) a1)
       (fun _ v value => StandsFor rd (st.applyAll (as ++ bs ++ five)) e result v value)
-  have first := referred_evaluated (h := h) (reach := reach) (free := free) descriptors places forms entries selections given typedL.1 typedL.2 (origins l List.mem_cons_self)
-    ⟨e,ck,n,n',l,r,mem,origin,kids,swap,args,.inl rfl⟩ left singleL firstActs
+  have first := referred_evaluated (h := h) (reach := reach) (free := free) places forms entries selections given typedL.1 typedL.2 (origins l List.mem_cons_self)
+    left firstSingle singleL firstActs
     (later := bs ++ five) (k := fun u => V u k) edge placed start_
   cases first with
   | stops why walk undefined =>
     exact ⟨.stops why, K.bind_stops (V := V) walk, stopped why (.inl undefined)⟩
   | gives es u u' b mid walk taken left_ value alike next =>
   have edge' : EdgeOf R src m prior s f (bs ++ five) (st.applyAll as) b mid := edge.after rootlessL taken
-  have next' := referred_evaluated (h := h) (reach := reach) (free := free) descriptors places forms entries selections given typedR.1 typedR.2 (origins r (List.mem_cons_of_mem _ List.mem_cons_self))
-    ⟨e,ck,n,n',l,r,mem,origin,kids,swap,args,.inr rfl⟩ right singleR secondActs
+  have next' := referred_evaluated (h := h) (reach := reach) (free := free) places forms entries selections given typedR.1 typedR.2 (origins r (List.mem_cons_of_mem _ List.mem_cons_self))
+    right secondSingle singleR secondActs
     (later := five) (k := fun v => after k u' v) edge' (placed.after taken rootlessL) next
   cases next' with
   | stops why walk' undefined =>

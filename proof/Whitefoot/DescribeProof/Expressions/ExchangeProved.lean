@@ -56,7 +56,7 @@ def ExchangeEventsFor (R : Reader) : Prop :=
 
 /-- A row that exchanges two places and its acts take the exchange together. -/
 theorem exchanges_of_found (types : EveryDescribed ExchangeTypesAt) (events : ∀ R, ExchangeEventsFor R)
-    (descriptors : ExchangeDescriptorWalk) (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm)
+    (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm)
     (selections : SelectionForm) (whole : SelectingSetsWhole)
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
     (ways : EveryDescribed KeepsWays) (selects : ReferencesSelect) (refs : ReferentsTyped)
@@ -78,7 +78,7 @@ theorem exchanges_of_found (types : EveryDescribed ExchangeTypesAt) (events : �
         obtain ⟨u, path, _⟩ := RowAt.stands stands
         exact whole R w permits src env start received h free m prior so s f strand ready found u _ path)
   obtain ⟨_, _, _, _, _, _, args, left, right, made⟩ := exchange_arguments kids swap gives
-  obtain ⟨as, bs, l, r, i, j, c, d, ty, firstActs, secondActs, unit, ri, rj, wc, wd, actEq, resultEq⟩ := exchange_acts made
+  obtain ⟨firstSingle, secondSingle, as, bs, l, r, i, j, c, d, ty, firstActs, secondActs, unit, ri, rj, wc, wd, actEq, resultEq⟩ := exchange_acts made
   subst acts result
   have four : OnEdge R src m prior s f (as ++ bs ++ [i, j, c, d]) st a held :=
     OnEdge.next (later := [.lit name .unit ty]) (by simpa using row.1)
@@ -90,7 +90,8 @@ theorem exchanges_of_found (types : EveryDescribed ExchangeTypesAt) (events : �
     fun ref steps right ver st a held edge v hv cover valid resolves t only c ty hc hty _ =>
       (written_ covered formed ways selects R w permits src env start received h free m prior so s f ready ref steps (.value right) ver st a held edge
         v hv cover valid resolves t only c ty hc hty).2.1
-  refine exchange_of_located (h := h) (reach := reach) (free := free) typing descriptors places forms entries selections given listed inside origin kids swap args left right firstActs secondActs ri rj wc wd
+  refine exchange_of_located (h := h) (reach := reach) (free := free) typing places forms entries selections given listed inside origin kids swap args left right
+    firstSingle secondSingle firstActs secondActs ri rj wc wd
     row stands fun b mid c' out es es' p p' ks ks' _ _ _ _ at_ secondWalk po qo existsP there one two => ?_
   obtain ⟨x, y, rfl, rfl, safe⟩ := exchange_places_apart h (events R w permits src env start received h free m prior so) free reach ready found plain at_.stands po qo
   let site : ExchangeSite R src m prior :=
@@ -140,7 +141,7 @@ theorem exchanges_of_found (types : EveryDescribed ExchangeTypesAt) (events : �
 /-- The value of each expression of a row and what its acts name are the same, with
 the exchange supplied by the theorem above. -/
 theorem values_of_found (types : EveryDescribed ExchangeTypesAt) (events : ∀ R, ExchangeEventsFor R)
-    (descriptors : ExchangeDescriptorWalk) (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm)
+    (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm)
     (selections : SelectionForm) (whole : SelectingSetsWhole)
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
     (ways : EveryDescribed KeepsWays) (selects : ReferencesSelect) (refs : ReferentsTyped)
@@ -150,6 +151,6 @@ theorem values_of_found (types : EveryDescribed ExchangeTypesAt) (events : ∀ R
     (target : ExchangeSecondTarget) :
     EveryDescribed ValuesTake :=
   values_of_exchange places forms entries selections whole covered formed typed ways selects refs known led keys writes others
-    (exchanges_of_found types events descriptors places forms entries selections whole covered formed typed ways selects refs known led keys others written_ read inputs target)
+    (exchanges_of_found types events places forms entries selections whole covered formed typed ways selects refs known led keys others written_ read inputs target)
 
 end Kernel.DescribeProof

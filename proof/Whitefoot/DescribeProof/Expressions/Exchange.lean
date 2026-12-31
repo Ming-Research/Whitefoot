@@ -70,6 +70,7 @@ theorem withExpr_exchange {prm : RowParams} {src : Source} {act : ActId} {names 
 /-- The names of the values read are used in reverse order by the writes. -/
 theorem exchange_acts {rd : ActReads σ} {fuel : Nat} {name x : String} {first second : Tree}
     {acts : List (Act σ)} (made : exchangeActs rd fuel name first second = some (acts, x)) :
+    rd.descriptorFor first = none ∧ rd.descriptorFor second = none ∧
     ∃ as bs p q r₁ r₂ w₁ w₂ ty,
       placeActs rd (name ++ " operand 0") fuel first = some (as, p) ∧
       placeActs rd (name ++ " operand 1") fuel second = some (bs, q) ∧
@@ -80,6 +81,9 @@ theorem exchange_acts {rd : ActReads σ} {fuel : Nat} {name x : String} {first s
       q.writing (σ := σ) (name ++ " operand 0") (name ++ " second written") = some w₂ ∧
       acts = as ++ bs ++ [r₁, r₂, w₁, w₂, .lit name .unit ty] ∧ x = name := by
   unfold exchangeActs at made
+  obtain ⟨_, check, made⟩ := Option.bind_eq_some_iff.1 made
+  obtain ⟨left, right⟩ := Bool.and_eq_true_iff.mp (StateProof.of_guard_some check)
+  refine ⟨Option.isNone_iff_eq_none.mp left, Option.isNone_iff_eq_none.mp right, ?_⟩
   obtain ⟨⟨as, p⟩, ha, h⟩ := Option.bind_eq_some_iff.1 made
   obtain ⟨⟨bs, q⟩, hb, h⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨ty, unit, h⟩ := Option.bind_eq_some_iff.1 h

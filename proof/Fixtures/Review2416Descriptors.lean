@@ -5,7 +5,8 @@ namespace Kernel.Review2416Descriptors
 open ReadProgram ReadProgram.Fixtures DescriptorTests
 
 -- Test one descriptor beside an ordinary element in both positions.
--- A bad segment index should stop before any crossed store.
+-- The whole segment has no exchange acts. Its machine walk still
+-- distinguishes a present segment from a stop at the index.
 private def mixed (first : Bool) (ix : Nat) : Option (List String × Bool × String) := do
   let lhs := if first then "&s^[i]" else "&other"
   let rhs := if first then "&other" else "&s^[i]"
@@ -27,8 +28,8 @@ private def mixed (first : Bool) (ix : Nat) : Option (List String × Bool × Str
     | .stuck why => why)
 
 #guard [true,false].all fun first =>
-  mixed first 0 == some (["TYPE-5"],true,"the exchange takes two references") &&
-  mixed first 3 == some (["TYPE-5"],true,"a run past the elements of the run it is taken of")
+  mixed first 0 == some (["TYPE-5"],false,"the exchange takes two references") &&
+  mixed first 3 == some (["TYPE-5"],false,"a run past the elements of the run it is taken of")
 
 private def passed (a b : String) : Option (List String × Bool × Bool × Bool) := do
   let p := bundle ("fn inspect(x: &KeySet, y: &KeySet) -> result: unit writes(x), writes(y) {\n" ++

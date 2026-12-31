@@ -908,6 +908,7 @@ theorem expr_value (hl : StateLaws σ) {prm : RowParams} {sp : SourceStateParams
       obtain ⟨⟨p, q⟩, _, h⟩ := Option.bind_eq_some_iff.1 h
       dsimp only at h
       unfold exchangeActs at h
+      obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
       obtain ⟨⟨as, _⟩, _, h⟩ := Option.bind_eq_some_iff.1 h
       obtain ⟨⟨bs, _⟩, _, h⟩ := Option.bind_eq_some_iff.1 h
       obtain ⟨ty, hty, h⟩ := Option.bind_eq_some_iff.1 h

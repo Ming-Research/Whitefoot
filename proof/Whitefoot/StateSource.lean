@@ -550,9 +550,11 @@ def exchangedPlaces (ck : List Tree) : Option (Tree × Tree) :=
 /-- The acts of the exchange of two places, with the name of its result, unit:
 both places' subscript offsets, the read of each place's value, and the write
 of each value to the other place [OP-11]. Both values are read before either
-place changes. -/
+place changes. A final descriptor borrows a range [REF-4], while
+an element below it is an individual place. -/
 def exchangeActs {σ : StateSetting} (rd : ActReads σ) (fuel : Nat) (name : String) (first second : Tree) :
     Option (List (Act σ) × String) := do
+  guard ((rd.descriptorFor first).isNone && (rd.descriptorFor second).isNone)
   let x := s!"{name} operand 0"
   let y := s!"{name} operand 1"
   let (as, p) ← placeActs rd x fuel first

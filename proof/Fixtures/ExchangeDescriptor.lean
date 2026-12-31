@@ -37,7 +37,7 @@ private def compare (kind : String) (i : Nat) : Option (List Bool) := do
 
 -- The call uses the same owner twice. The bounds stop precedes
 -- the check that both exchange arguments are single references.
-private def swapProbe (kind : String) (i : Nat) : Option (Bool × Bool × String) := do
+private def swapProbe (kind : String) (i : Nat) : Option (Bool × Bool × Bool × String) := do
   let program := bundle ("fn inspect(s: &" ++ kind ++ "<u64>, i: u64) -> result: unit writes(s) {\n" ++
     "  swap(first: &s^[i], second: &s^[i]);\n  return unit;\n}\n\n" ++
     "fn main() -> result: unit pure {\n  return unit;\n}\n")
@@ -50,17 +50,18 @@ private def swapProbe (kind : String) (i : Nat) : Option (Bool × Bool × String
   let sp := stateParams b o prm I
   let rd := DescribeProof.RootTypes.scopeReads prm sp b.source f pos
   let s := store (if kind == "Segments" then segs else DescriptorTests.paged) i
-  let (acts,_) ← exprActs prm sp b.source rd I.chapterSetting.truth 32 "swap" e
-  let formsRange := acts.any fun a => match a with | .formRange .. => true | _ => false
+  let acts := exprActs prm sp b.source rd I.chapterSetting.truth 32 "swap" e
+  let formsRange := acts.any fun x => x.1.any fun a => match a with | .formRange .. => true | _ => false
   let row : Row Unit := withExpr prm b.source ([],0) rd.names 32 e fun _ => .finish (.goto ())
-  return (formsRange, (typingRefusals program).isEmpty, match execRow {} row s [] with
+  return (acts.isSome, formsRange, (typingRefusals program).isEmpty, match execRow {} row s [] with
     | .ok .. => "finished"
     | .stuck why => why)
 
--- The two booleans record a range act and the chapter six verdict.
+-- The booleans record whether the exchange has acts, whether one of
+-- them forms a range, and the chapter six verdict.
 -- These segment calls are rejected before any run of accepted code.
-#guard swapProbe "Segments" 0 == some (false, false, "the exchange takes two references")
-#guard swapProbe "Segments" 3 == some (false, false, "a run past the elements of the run it is taken of")
-#guard swapProbe "Paged" 0 == some (false, true, "finished")
+#guard swapProbe "Segments" 0 == some (false, false, false, "the exchange takes two references")
+#guard swapProbe "Segments" 3 == some (false, false, false, "a run past the elements of the run it is taken of")
+#guard swapProbe "Paged" 0 == some (true, false, true, "finished")
 
 end Kernel.ExchangeDescriptor

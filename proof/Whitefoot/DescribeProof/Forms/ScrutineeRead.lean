@@ -182,6 +182,7 @@ theorem expr_eats (h : exprActs prm sp src rd truth fuel name e = some (acts, x)
     · refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
       dsimp only
       unfold exchangeActs
+      refine gives_bind (gives_any _) fun _ _ => ?_
       refine gives_bind (gives_any _) fun ⟨as, _⟩ _ => ?_
       refine gives_bind (gives_any _) fun ⟨bs, _⟩ _ => ?_
       refine gives_bind (gives_any _) fun ty _ => ?_
