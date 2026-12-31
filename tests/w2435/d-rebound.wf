@@ -1,0 +1,20 @@
+fn drain(a: &Slots<u64, 2>, b: &Slots<u64, 2>, flag: Bool) -> result: unit writes(a.last), writes(a.len), writes(b.last), writes(b.len) contract {
+  requires a^.len == 2_u64;
+  requires b^.len == 2_u64;
+} {
+  let p = a;
+  if flag {
+    set p = b;
+  }
+  for (
+    i in 0_u64..2_u64,
+    invariant left: p^.len + i == 2_u64
+  ) {
+    let x = take_back(window: p);
+  }
+  return unit;
+}
+
+fn main() -> result: unit pure {
+  return unit;
+}
