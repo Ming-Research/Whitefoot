@@ -490,19 +490,22 @@ theorem later {b : ActId} (below : BegunFrom c env ms p A b) (upto : t ≤ p) (a
 
 /-- Every place that a step under `A` names is reached. -/
 theorem names : Names c env ms p A (Reached c env ms j p A) where
-  mine below root := fun d i eq => by
+  mine := fun below root d i eq => by
     cases root.symm.trans eq
     exact .inl below
-  named lt mine row below mem over := by
+  named := by
+    intro i lt s st fr ctl mine row below z q mem over
     obtain ⟨running, store, evs, ran⟩ := row
     have after := S.later below (Nat.le_of_lt lt) (running_allocated running)
     exact (S.held after (Nat.le_of_lt lt)).strand running.1 below (running_mem running).1
       ((row_local S.run S.stay lt running mine ran _ (List.mem_append_right _ mem)).less over)
-  used lt mine running ran below a mem := by
+  used := by
+    intro i lt s st fr store evs ctl mine running ran below a mem
     have after := S.later below (Nat.le_of_lt lt) (running_allocated running)
     exact (S.held after (Nat.le_of_lt lt)).near below (redirects_members running.1 _ (running_mem running).1)
       (row_local S.run S.stay lt running mine ran a.place (List.mem_append_left _ (accesses_places mem)))
-  tested lt mine hy owes mode frames len ran below a mem := by
+  tested := by
+    intro i lt y f rest o h seen next reads mine hy owes mode frames len ran below a mem
     have le := Nat.le_of_lt lt
     have reach := S.run.started le
     have after := S.later below le (frame_allocated reach hy (head_framed frames))
@@ -515,6 +518,7 @@ section
 variable {Q : Place → Prop} (N : Names c env ms p A Q)
 include N
 
+omit S in
 theorem named_at {names : Control P → List Place} (sub : ∀ ctl : Control P, ∀ q ∈ names ctl, q ∈ ctl.places)
     (upto : t ≤ p) {a : ActId} (below : BegunFrom c env ms p A a) {d : Place} (h : NamedAt names c env ms t a d) :
     Q d := by
@@ -567,12 +571,12 @@ theorem accessAt (lt : t < p) {n : Nat} {s : StrandId} {x : ActId} {a : Access} 
       Q d := by
     intro b d is h
     have under : BegunFrom c env ms p A b := Option.some.inj (act.symm.trans is) ▸ below
-    exact S.named_at N (fun _ _ => ownPlaces_places) le under h
+    exact named_at N (fun _ _ => ownPlaces_places) le under h
   have waited : ∀ {f : Frame P} {rest : List (Frame P)} {d : Place}, y.pending = [] → y.frames = f :: rest →
       NamedAt Control.callWrites c env ms t f.act d → Q d := by
     intro f rest d owes frames h
     have under : BegunFrom c env ms p A f.act := Option.some.inj (act.symm.trans (actor_head owes frames)) ▸ below
-    exact S.named_at N (fun _ _ => callWrites_places) le under h
+    exact named_at N (fun _ _ => callWrites_places) le under h
   cases why with
   | @row f fs store evs ctl ran here =>
     have same := Option.some.inj (act.symm.trans (actor_head ran.owes ran.frames))
