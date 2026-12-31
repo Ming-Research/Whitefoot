@@ -44,7 +44,7 @@ jobs:
           items = re.split(r'(?m)^(?=(?:fn|struct|const) )', text)
           fns = {re.match(r'fn (\w+)', i).group(1): i for i in items if i.startswith('fn ')}
           rest = ''.join(i for i in items if not i.startswith('fn '))
-          types = re.split(r'(?m)^(?=public fn )', (lib / 'module.wfm').read_text())[0]
+          types = re.split(r'(?m)^(?=public fn )', (lib / 'module.wfm').read_text())[0].rstrip() + '\n'
           calls = {n: {m for m in fns if m != n and re.search(r'\b%s\(' % m, b)} for n, b in fns.items()}
           root = pathlib.Path(os.environ['RUNNER_TEMP']) / 'each'
           def closure(n, seen):
@@ -59,7 +59,7 @@ jobs:
               (d / 'modules.wfg').write_text('pkg::m: [];\n')
               (d / 'm' / 'module.wfm').write_text(types)
               keep = closure(n, set())
-              (d / 'm' / 'a.wf').write_text(rest + ''.join(b for m, b in fns.items() if m in keep))
+              (d / 'm' / 'a.wf').write_text((rest + ''.join(b for m, b in fns.items() if m in keep)).rstrip() + '\n')
               start = time.time()
               r = subprocess.run(['compiler/target/gate/whitefootc', '--graph', str(d / 'modules.wfg'), '--check-module', 'pkg::m'], capture_output=True, text=True, timeout=300)
               print('%7.2f s  exit %d  %s  (with %s)' % (time.time() - start, r.returncode, n, ' '.join(sorted(keep - {n}))), flush=True)
