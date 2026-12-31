@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.CallProof.GivenNames
 public import Whitefoot.CallProof.CopyValues
+public import Whitefoot.CallProof.StateReach
 
 /-! # The operands of installed members, from the names their launch gave
 
@@ -29,18 +30,15 @@ installed members make outside themselves.
 
 - `copies`: no row stores a reference at a member's copy of a cell. The machine
   stores none there either, so no copy ever holds one (`InputReach.holdNone`).
-- `states`: an access in the state of an object that the member was passed lies
-  under a place the member borrowed as it began. `RowsStayLocalIn` says this of
-  one step only for places at bindings, so the execution gives nothing here.
+- `states`: a row uses the state of an object only where its own frame opened
+  it or a binding of its frame holds a reference over the place. So a member
+  borrowed each state it was passed (`InputReach.borrowed`).
 - `parents`: the launch's node, or a node that a member ran for the access,
   contributes it to the row of the function that launched the member. -/
 structure WrapperReads (prog : Prog T K) (c : Started SiteCode) (env : Env)
     (r : Realization T SourcePt) (ms : Nat → Machine SourcePt) (p : Nat) : Prop where
   copies : InputReach.RowsSpareCopies c env (ms p)
-  states : ∀ t n s x a j z st g y o, t < p → MadeAt ms t n s x a → ¬ OwnRelease (ms t) s a →
-    BeginsAt c env (ms j) z st g (ms (j + 1)) (y, 0) → j < p → BegunFrom c env ms p (y, 0) x →
-    PassedTo c env r ms p (y, 0) t a.place → ¬ FunctionAt c env ms p (y, 0) → a.place.root = .state o →
-    ∃ key, LentBy ms j (t + 1) (y, 0) key a.place
+  states : InputReach.RowsTakeStates c env r (ms p)
   parents : ∀ t n s x a j z st g A, t < p → MadeAt ms t n s x a → ¬ OwnRelease (ms t) s a →
     ¬ PassedHandBack c r env ms t n s x a →
     BeginsAt c env (ms j) z st g (ms (j + 1)) A → j < p →
@@ -77,9 +75,6 @@ theorem WrapperReads.operands {ty : SourceTyping} (reads : WrapperReads prog c e
     obtain ⟨fn, k, site, resolved⟩ := whole _ _ (GivenNames.supplied_given at_ index given fresh)
     exact .inl (ofBinding at_ index given fresh site resolved root)
   refine .inr ?_
-  rcases passed.kind with ⟨d, name, root⟩ | ⟨o, root⟩
-  case inr =>
-    exact reads.states t n s x a j z st g y o lt made named begins jp below passed wrapper root
   have after : j < t + 1 := by
     obtain ⟨e, le, first⟩ := WrapperInput.readyAt run begins jp lt made below
     exact Nat.lt_of_lt_of_le first.after (Nat.le_succ_of_le le)
@@ -94,6 +89,14 @@ theorem WrapperReads.operands {ty : SourceTyping} (reads : WrapperReads prog c e
     refine begun_at run upto below ?_
     exact allocated_along (run.started (Nat.le_of_lt lt)) (run.reaches (Nat.le_succ t) upto)
       (actor_allocated (run.started (Nat.le_of_lt lt)) (List.mem_of_find?_eq_some look) act)
+  rcases passed.2 with ⟨d, name, root, _⟩ | ⟨o, root, opened, created⟩
+  case inr =>
+    refine InputReach.borrowed S (InputReach.takes_before reads.states (run.reaches upto (Nat.le_refl p))) made named
+      under root ?_ ?_ (launched_noResult run jp begins at_.1)
+    · rintro ⟨u, w, f, fn, k, s', le, hw, hf, from_, site, store, opens⟩
+      exact opened ⟨u, w, f, fn, k, s', le, hw, hf, from_.mono upto, site, store, opens⟩
+    · rintro ⟨u, s', w, v, le, step, event, look, act, from_⟩
+      exact created ⟨u, s', w, v, le, step, event, look, act, from_.mono upto⟩
   rcases S.access (Nat.lt_succ_self t) made under with reached | copy | result
   · rcases reached d name root with own | copy | lent
     · exact (passed.not_own root (own.mono upto)).elim

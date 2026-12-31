@@ -122,6 +122,7 @@ import Fixtures.RowPlaces
 import Fixtures.FrozenBorrow
 import Fixtures.AccumulatedForms
 import Fixtures.CopyValues
+import Fixtures.StateReach
 import Fixtures.CalleeCover
 import Fixtures.MemberCopies
 import Fixtures.InheritedCopies

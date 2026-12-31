@@ -1258,7 +1258,9 @@ public import Whitefoot.CallProof.HandBackHomes
 public import Whitefoot.CallProof.HandBackCaptures
 public import Whitefoot.CallProof.InputOperands
 public import Whitefoot.CallProof.InputReach
+public import Whitefoot.CallProof.StepValues
 public import Whitefoot.CallProof.CopyValues
+public import Whitefoot.CallProof.StateReach
 public import Whitefoot.CallProof.WrapperReads
 public import Whitefoot.CallProof.HandBackNone
 public import Whitefoot.CallProof.PermittedHandBack

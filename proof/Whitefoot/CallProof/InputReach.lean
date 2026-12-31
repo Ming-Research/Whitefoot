@@ -210,18 +210,26 @@ theorem Holds.strand (H : Holds c env ms j p A t) (reach : Reaches c env (Machin
     exact H.near below (redirects_members reach st mem) near
   · exact fun _ _ _ => .inr (.inl copy)
 
-theorem holds_first (run : RunTo c env ms p) {z : StrandId} {st : Strand P} {g : Frame P}
-    (begins : BeginsAt c env (ms j) z st g (ms (j + 1)) A) (jp : j < p) : Holds c env ms j p A (j + 1) := by
-  intro b i h below found q hq
+/-- Right after the step that begins `A`, no activation begun from it holds
+anything. -/
+theorem first_holder (run : RunTo c env ms p) {z : StrandId} {st : Strand P} {g : Frame P}
+    (begins : BeginsAt c env (ms j) z st g (ms (j + 1)) A) (jp : j < p) {b : ActId} {i : String} {h : Held}
+    (below : BegunFrom c env ms p A b) (found : (ms (j + 1)).store.root? (.binding b i) = some h) : b = A := by
   have w := FrameReach.struct_reaches (run.started jp)
   have al : FrameStep.Allocated (ms (j + 1)) b := w.inv.acts b (w.inv.bound b i (by rw [found]; rfl))
   have early := begun_at run jp below al
   cases early with
-  | self => exact fun _ _ _ => .inr (.inr ⟨i, .given found hq (ov_covers_refl q)⟩)
+  | self => rfl
   | step before begins' lt' =>
     have old := running_allocated begins'.running
     exact absurd (allocated_along begins'.running.1 (run.reaches (Nat.le_of_lt_succ lt') (Nat.le_of_lt jp)) old)
       (begun_after run begins jp (before.mono jp))
+
+theorem holds_first (run : RunTo c env ms p) {z : StrandId} {st : Strand P} {g : Frame P}
+    (begins : BeginsAt c env (ms j) z st g (ms (j + 1)) A) (jp : j < p) : Holds c env ms j p A (j + 1) := by
+  intro b i h below found q hq
+  obtain rfl := first_holder run begins jp below found
+  exact fun _ _ _ => .inr (.inr ⟨i, .given found hq (ov_covers_refl q)⟩)
 
 /-- The frame that puts a reference in an activation its step begins under `A`
 is itself under `A`. -/
@@ -430,6 +438,34 @@ private theorem object_root {k : ObjKind} {o : ObjId} {d : ActId} {i : String} (
     False := by
   cases k <;> cases root
 
+/-- A property that the bindings of the activations under `A` have, and each
+place that a step of one of them names. -/
+structure Names (c : C) (env : Env) (ms : Nat → Machine P) (p : Nat) (A : ActId) (Q : Place → Prop) : Prop where
+  mine : ∀ {d i} {q : Place}, BegunFrom c env ms p A d → q.root = .binding d i → Q q
+  /-- A place of a control, whatever turn ran it. -/
+  named : ∀ {i : Nat}, i < p → ∀ {s : StrandId} {st : Strand P} {fr : Frame P} {ctl : Control P},
+    stepBy c env (ms i) s = some (ms (i + 1)) → RowAt c env (ms i) s st fr ctl → BegunFrom c env ms p A fr.act →
+    ∀ {z q : Place}, z ∈ ctl.places → z.covers q = true → Q (st.reached q)
+  /-- A place that a row accesses. -/
+  used : ∀ {i : Nat}, i < p → ∀ {s : StrandId} {st : Strand P} {fr : Frame P} {store : Store} {evs : List RowEvent}
+    {ctl : Control P}, stepBy c env (ms i) s = some (ms (i + 1)) → RunningFrame c env (ms i) s st fr →
+    execRow st.reach (Code.rowAt c fr.point fr.act) (ms i).store [] = .ok store evs ctl → BegunFrom c env ms p A fr.act →
+    ∀ a ∈ RowEvent.accesses evs, Q a.place
+  /-- A place that the test of a guard reads. -/
+  tested : ∀ {i : Nat}, i < p → ∀ {y : Strand P} {f : Frame P} {rest : List (Frame P)} {o : ObjId} {h : Atomic}
+    {seen : List (Held × Nat)} {next : P} {reads : List Access}, stepBy c env (ms i) y.id = some (ms (i + 1)) →
+    y ∈ (ms i).strands → y.pending = [] → y.mode = .atomic o h seen next → y.frames = f :: rest →
+    seen.length = h.words.length →
+    evalTest (h.held o) (h.test (seen.map (·.1))) (ms i).store [] = .ok (true, reads) → BegunFrom c env ms p A f.act →
+    ∀ a ∈ reads, Q a.place
+
+/-- An access that the machine makes for an object itself: a guard's read of a
+word, the release of an object with no handle left, or the first write of an
+object that an activation under `A` creates. -/
+abbrev ForObject (c : C) (env : Env) (ms : Nat → Machine P) (p t : Nat) (s : StrandId) (A : ActId) (a : Access) : Prop :=
+  (∃ o, a.place.root = .word o) ∨ OwnRelease (ms t) s a ∨
+    ∃ (k : ObjKind) (o : ObjId), a.place.root = k.root o ∧ CreatedUnder c env ms p A t o
+
 /-- What the activations of a run may still do outside themselves at a turn. -/
 structure Setting (c : C) (env : Env) (ms : Nat → Machine P) (j p : Nat) (A : ActId) : Prop where
   run : RunTo c env ms p
@@ -452,28 +488,45 @@ theorem later {b : ActId} (below : BegunFrom c env ms p A b) (upto : t ≤ p) (a
   obtain ⟨_, _, _, begins⟩ := S.begun
   exact begun_later S.run begins S.before below upto al
 
-/-- A place that a control under `A` names is reached, whatever turn ran it. -/
-theorem named {i : Nat} (lt : i < p) {s : StrandId} {st : Strand P} {fr : Frame P} {ctl : Control P}
-    (mine : stepBy c env (ms i) s = some (ms (i + 1))) (row : RowAt c env (ms i) s st fr ctl)
-    (below : BegunFrom c env ms p A fr.act) {z q : Place} (mem : z ∈ ctl.places) (over : z.covers q = true) :
-    Reached c env ms j p A (st.reached q) := by
-  obtain ⟨running, store, evs, ran⟩ := row
-  have after := S.later below (Nat.le_of_lt lt) (running_allocated running)
-  exact (S.held after (Nat.le_of_lt lt)).strand running.1 below (running_mem running).1
-    ((row_local S.run S.stay lt running mine ran z (List.mem_append_right _ mem)).less over)
+/-- Every place that a step under `A` names is reached. -/
+theorem names : Names c env ms p A (Reached c env ms j p A) where
+  mine below root := fun d i eq => by
+    cases root.symm.trans eq
+    exact .inl below
+  named lt mine row below mem over := by
+    obtain ⟨running, store, evs, ran⟩ := row
+    have after := S.later below (Nat.le_of_lt lt) (running_allocated running)
+    exact (S.held after (Nat.le_of_lt lt)).strand running.1 below (running_mem running).1
+      ((row_local S.run S.stay lt running mine ran _ (List.mem_append_right _ mem)).less over)
+  used lt mine running ran below a mem := by
+    have after := S.later below (Nat.le_of_lt lt) (running_allocated running)
+    exact (S.held after (Nat.le_of_lt lt)).near below (redirects_members running.1 _ (running_mem running).1)
+      (row_local S.run S.stay lt running mine ran a.place (List.mem_append_left _ (accesses_places mem)))
+  tested lt mine hy owes mode frames len ran below a mem := by
+    have le := Nat.le_of_lt lt
+    have reach := S.run.started le
+    have after := S.later below le (frame_allocated reach hy (head_framed frames))
+    have before := stay_before S.stay (S.run.reaches le (Nat.le_refl p))
+    have near := (before.2.2.2 _ _ _ _ _ _ _ _ true _ ⟨reach, .refl _⟩ hy mode frames len ran).2 a mem
+    rw [Lineage.reachRedirect] at near
+    exact (S.held after le).near below (redirects_members reach _ hy) near
+
+section
+variable {Q : Place → Prop} (N : Names c env ms p A Q)
+include N
 
 theorem named_at {names : Control P → List Place} (sub : ∀ ctl : Control P, ∀ q ∈ names ctl, q ∈ ctl.places)
     (upto : t ≤ p) {a : ActId} (below : BegunFrom c env ms p A a) {d : Place} (h : NamedAt names c env ms t a d) :
-    Reached c env ms j p A d := by
+    Q d := by
   obtain ⟨i, s, st, fr, ctl, lt, mine, row, act, q, mem, eq⟩ := h
   rw [eq]
-  exact S.named (Nat.lt_of_lt_of_le lt upto) mine row (act ▸ below) (sub ctl q mem) (ov_covers_refl q)
+  exact N.named (Nat.lt_of_lt_of_le lt upto) mine row (act ▸ below) (sub ctl q mem) (ov_covers_refl q)
 
-/-- A destination of the results of an activation under `A` is reached, or is
-one of `A`'s own. -/
+/-- A destination of the results of an activation under `A` has the property,
+or is one of `A`'s own. -/
 theorem destination {b : ActId} (below : BegunFrom c env ms p A b) :
     ∀ {i : Nat} {s : StrandId} {st : Strand P} {g : Frame P}, BeginsAt c env (ms i) s st g (ms (i + 1)) b → i < p →
-      ∀ {d : Place}, ResultOf (ms (i + 1)) b d → Reached c env ms j p A d ∨ ResultOf (ms (j + 1)) A d := by
+      ∀ {d : Place}, ResultOf (ms (i + 1)) b d → Q d ∨ ResultOf (ms (j + 1)) A d := by
   induction below with
   | self =>
     intro i s st g begins ip d res
@@ -487,7 +540,7 @@ theorem destination {b : ActId} (below : BegunFrom c env ms p A b) :
     have up : BegunFrom c env ms p A g.act := by rw [← same]; exact before
     rcases result_named S.run ip begins res with ⟨ctl, row, q, mem, eq⟩ | ⟨_, q, mem, eq⟩
     · rw [eq]
-      exact .inl (S.named ip begins.step row up (callWrites_places mem) (ov_covers_refl q))
+      exact .inl (N.named ip begins.step row up (callWrites_places mem) (ov_covers_refl q))
     · obtain ⟨_, _, _, first⟩ := S.begun
       obtain ⟨k, s₁, st₁, g₁, kp, begins₁⟩ := origin first S.before up
       obtain ⟨hst, hg⟩ := running_mem begins.running
@@ -497,11 +550,11 @@ theorem destination {b : ActId} (below : BegunFrom c env ms p A b) :
       rw [← same] at begins₁ mine
       exact ih begins₁ kp mine
 
-/-- **An access made under `A` is at a reached place, at a copy of a cell, or
-at a destination of `A`'s own results.** -/
-theorem access (lt : t < p) {n : Nat} {s : StrandId} {x : ActId} {a : Access} (made : MadeAt ms t n s x a)
-    (below : BegunFrom c env ms p A x) : Reached c env ms j p A a.place ∨
-      CopyRoot a.place.root ∨ InResult (ms (j + 1)) A a.place := by
+/-- **An access made under `A` is at a place with the property, at a copy of a
+cell, at a destination of `A`'s own results, or one for an object.** -/
+theorem accessAt (lt : t < p) {n : Nat} {s : StrandId} {x : ActId} {a : Access} (made : MadeAt ms t n s x a)
+    (below : BegunFrom c env ms p A x) : Q a.place ∨
+      CopyRoot a.place.root ∨ InResult (ms (j + 1)) A a.place ∨ ForObject c env ms p t s A a := by
   have le := Nat.le_of_lt lt
   have reach := S.run.started le
   obtain ⟨src, step⟩ := S.run.2 t lt
@@ -509,19 +562,17 @@ theorem access (lt : t < p) {n : Nat} {s : StrandId} {x : ActId} {a : Access} (m
   obtain ⟨y', look', act⟩ := made.actor
   obtain rfl : y = y' := Option.some.inj (look.symm.trans look')
   have hy : y ∈ (ms t).strands := List.mem_of_find?_eq_some look
-  have after := S.later below le (actor_allocated reach hy act)
-  have H := S.held after le
   have K := kept S.run t le y hy
   have owned : ∀ {b : ActId} {d : Place}, y.actor = some b → NamedAt Control.ownPlaces c env ms t b d →
-      Reached c env ms j p A d := by
+      Q d := by
     intro b d is h
     have under : BegunFrom c env ms p A b := Option.some.inj (act.symm.trans is) ▸ below
-    exact S.named_at (fun _ _ => ownPlaces_places) le under h
+    exact S.named_at N (fun _ _ => ownPlaces_places) le under h
   have waited : ∀ {f : Frame P} {rest : List (Frame P)} {d : Place}, y.pending = [] → y.frames = f :: rest →
-      NamedAt Control.callWrites c env ms t f.act d → Reached c env ms j p A d := by
+      NamedAt Control.callWrites c env ms t f.act d → Q d := by
     intro f rest d owes frames h
     have under : BegunFrom c env ms p A f.act := Option.some.inj (act.symm.trans (actor_head owes frames)) ▸ below
-    exact S.named_at (fun _ _ => callWrites_places) le under h
+    exact S.named_at N (fun _ _ => callWrites_places) le under h
   cases why with
   | @row f fs store evs ctl ran here =>
     have same := Option.some.inj (act.symm.trans (actor_head ran.owes ran.frames))
@@ -529,8 +580,7 @@ theorem access (lt : t < p) {n : Nat} {s : StrandId} {x : ActId} {a : Access} (m
     have running : RunningFrame c env (ms t) s y f :=
       ⟨reach, LateSteps.goingBefore step, look, ran.owes, ran.mode, fs, ran.frames⟩
     have under : BegunFrom c env ms p A f.act := same ▸ below
-    exact .inl (H.near under (redirects_members reach y hy) (row_local S.run S.stay lt running mine ran.row a.place
-      (List.mem_append_left _ (accesses_places (List.mem_of_getElem? here)))))
+    exact .inl (N.used lt mine running ran.row under a (List.mem_of_getElem? here))
   | @control f fs store evs ctl ran by_ _ =>
     have same := Option.some.inj (act.symm.trans (actor_head ran.owes ran.frames))
     have mine := by_strand step con live look (by rw [ran.mode]; exact fun h => h)
@@ -540,35 +590,31 @@ theorem access (lt : t < p) {n : Nat} {s : StrandId} {x : ActId} {a : Access} (m
     have under : BegunFrom c env ms p A f.act := same ▸ below
     cases by_ with
     | named q mem adm =>
-      exact .inl (S.named lt mine row under (mem.elim callWrites_places ownPlaces_places) (ov_covers_refl q))
-    | closed q mem adm => exact .inl (S.named lt mine row under (ownPlaces_places mem) (ov_covers_refl q))
+      exact .inl (N.named lt mine row under (mem.elim callWrites_places ownPlaces_places) (ov_covers_refl q))
+    | closed q mem adm => exact .inl (N.named lt mine row under (ownPlaces_places mem) (ov_covers_refl q))
     | returned q mem vs ret adm =>
       obtain ⟨_, _, _, first⟩ := S.begun
       obtain ⟨k, s₁, st₁, g₁, kp, begins₁⟩ := origin first S.before under
       have kt := begun_before S.run le (running_allocated running) begins₁ kp
       have res := K.dests f (running_mem running).2 q mem k s₁ st₁ g₁ kt begins₁
-      exact (S.destination under begins₁ kp res).imp id fun own => .inr ⟨_, own, ov_covers_refl _⟩
+      exact (S.destination N under begins₁ kp res).imp id fun own => .inr (.inl ⟨_, own, ov_covers_refl _⟩)
     | discarded vs ret =>
-      refine .inl fun d i root => .inl ?_
-      have eq : Root.binding f.act "%spawn-result" = .binding d i := root
-      injection eq with e _
-      exact e ▸ under
-    | created kind walk v dest next is => exact .inl fun d i root => (object_root root).elim
+      exact .inl (N.mine under rfl)
+    | created kind walk v dest next is =>
+      subst is
+      exact .inr (.inr (.inr (.inr (.inr ⟨kind, _, rfl, t, s, y, x, Nat.le_refl t, mine,
+        create_event reach mine look ran, look, act, below⟩))))
   | late by_ =>
     cases by_ with
     | release owes =>
-      rcases K.owed _ (by rw [owes]; exact List.mem_cons_self) with ⟨k, o, eq, _⟩ | ⟨b, is, h | eq⟩
-      · refine .inl fun d i root => ?_
-        rw [eq] at root
-        exact (object_root root).elim
+      rcases K.owed _ (by rw [owes]; exact List.mem_cons_self) with whole | ⟨b, is, h | eq⟩
+      · exact .inr (.inr (.inr (.inr (.inl ⟨rfl, whole, y, look, by rw [owes]; exact List.cons_ne_nil _ _⟩))))
       · exact .inl (owned is h)
-      · refine .inl fun d i root => .inl ?_
-        rw [eq] at root
-        have eq' : Root.binding b "%spawn-result" = .binding d i := root
-        injection eq' with e _
-        rw [← e, ← Option.some.inj (act.symm.trans is)]
-        exact below
-    | emptied owes found => exact .inl fun d i root => (object_root root).elim
+      · have under : BegunFrom c env ms p A b := Option.some.inj (act.symm.trans is) ▸ below
+        exact .inl (N.mine under (congrArg Place.root eq))
+    | emptied owes found =>
+      exact .inr (.inr (.inr (.inr (.inl ⟨rfl, ⟨_, _, rfl, ended_soon reach hy owes⟩, y, look,
+        by rw [owes]; exact List.cons_ne_nil _ _⟩))))
     | given owes =>
       obtain ⟨b, is, h⟩ := K.owed _ (by rw [owes]; exact List.mem_cons_self)
       exact .inl (owned is h)
@@ -580,24 +626,23 @@ theorem access (lt : t < p) {n : Nat} {s : StrandId} {x : ActId} {a : Access} (m
       have under : BegunFrom c env ms p A fr.act := by
         rw [same, ← Option.some.inj (act.symm.trans (actor_head owes frames))]
         exact below
-      have got := S.named (Nat.lt_trans it lt) mine row under named over
+      have got := N.named (Nat.lt_trans it lt) mine row under named over
       rw [here, reached_same red]
       exact .inl got
     | @joined ids cells next i z d owes mode mem there to allowed =>
       obtain ⟨f, rest, frames, each⟩ := K.joins ids cells next mode
       exact .inl (waited owes frames (each i mem z (List.mem_of_find?_eq_some there) (Lineage.foundId there) d to))
-    | word owes mode root => exact .inl fun _ _ eq => by cases root.symm.trans eq
+    | word owes mode root => exact .inr (.inr (.inr (.inl ⟨_, root⟩)))
     | @test o h seen next reads _ owes mode all tested mem =>
       obtain ⟨f, rest, frames, same⟩ := actor_frame owes act
-      have before := stay_before S.stay (S.run.reaches le (Nat.le_refl p))
-      have fits := ((PlacesAbove.along before reach (.refl _)).1.1.strands s y look).mode
+      have fits := ((PlacesAbove.along (stay_before S.stay (S.run.reaches le (Nat.le_refl p))) reach
+        (.refl _)).1.1.strands s y look).mode
       rw [mode] at fits
       have len : seen.length = h.words.length := Nat.le_antisymm fits.2 (List.getElem?_eq_none_iff.mp all)
-      have near := (before.2.2.2 (ms t) y f rest o h seen next true reads ⟨reach, .refl _⟩ hy mode frames len tested).2
-        a mem
-      rw [Lineage.reachRedirect] at near
       have under : BegunFrom c env ms p A f.act := same.symm ▸ below
-      exact .inl (H.near under (redirects_members reach y hy) near)
+      have mine := by_strand step con live look (by rw [mode]; exact fun h => h)
+      have id : y.id = s := Lineage.foundId look
+      exact .inl (N.tested lt (id.symm ▸ mine) hy owes mode frames len tested under a mem)
     | @resumed k dest targets next v owes mode allowed =>
       obtain ⟨f, rest, frames, each⟩ := K.hosts k dest targets next (some v) mode
       exact .inl (waited owes frames (each dest List.mem_cons_self))
@@ -605,6 +650,21 @@ theorem access (lt : t < p) {n : Nat} {s : StrandId} {x : ActId} {a : Access} (m
       obtain ⟨f, rest, frames, each⟩ := K.hosts k dest targets next none mode
       have owes : y.pending = [] := HostWaits.waits_reaches reach y hy (by rw [mode]; trivial)
       exact .inl (waited owes frames (each q (List.mem_cons_of_mem _ mem)))
+
+end
+
+/-- **An access made under `A` is at a reached place, at a copy of a cell, or
+at a destination of `A`'s own results.** -/
+theorem access (lt : t < p) {n : Nat} {s : StrandId} {x : ActId} {a : Access} (made : MadeAt ms t n s x a)
+    (below : BegunFrom c env ms p A x) : Reached c env ms j p A a.place ∨
+      CopyRoot a.place.root ∨ InResult (ms (j + 1)) A a.place := by
+  rcases S.accessAt S.names lt made below with reached | copy | result | ⟨o, root⟩ | ⟨_, ⟨k, o, eq, _⟩, _⟩ | ⟨k, o, root, _⟩
+  · exact .inl reached
+  · exact .inr (.inl copy)
+  · exact .inr (.inr result)
+  · exact .inl fun _ _ eq => by cases root.symm.trans eq
+  · exact .inl fun _ _ root => (object_root ((congrArg Place.root eq).symm.trans root)).elim
+  · exact .inl fun _ _ eq => (object_root (root.symm.trans eq)).elim
 
 end Setting
 
