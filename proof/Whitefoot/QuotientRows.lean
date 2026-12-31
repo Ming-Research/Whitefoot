@@ -273,7 +273,7 @@ private theorem one_row {op : Op} {row expected : ScalarRow} {result : Ty} {ts t
   obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.mp picked
   exact (Prod.mk.inj eq).1.symm
 
-private theorem term_argument {σ : StateSetting} (st : State σ) (x : String)
+theorem term_argument {σ : StateSetting} (st : State σ) (x : String)
     (fresh : st.canon x ≠ "%quotient bound") : Argument (st.termOf x) := by
   unfold State.termOf
   split
@@ -360,7 +360,7 @@ theorem published_new_binary {src : Source} (st : SiteState src) (name r a b : S
 #print axioms published_new_binary
 
 open StateProof StateProof.Growing StateProof.ValueActs in
-private theorem result_name {σ : StateSetting} (st : State σ)
+theorem result_name {σ : StateSetting} (st : State σ)
     (name r : String) (args : List String) (ty : σ.Ty)
     (wf : st.WellFormed = true) (free : st.has "%quotient bound" = false)
     (named : name ≠ "%quotient bound") (fresh : st.fresh name = true) :
