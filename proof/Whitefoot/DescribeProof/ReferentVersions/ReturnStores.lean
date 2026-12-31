@@ -79,7 +79,7 @@ theorem RowStart.return_writes (S : RowStart known body act st a) (laws : StateL
     rw [ver] at value
     rcases S.field_or_measure laws selected formed cover ret formal cap root type
         (by rw [mode]; rfl) ver value ⟨y, actual, ok⟩ actual written first diff with
-      typed | ⟨e, he, write, param, pre, measured, selected, isolated⟩
+      typed | ⟨e, he, write, param, pre, measured, goes, isolated⟩
     · exact typed
     obtain ⟨p, listed, physical, below⟩ := S.written_path laws selected formed cover ret formal cap root type written
     have over : (z.below e.path.below).covers p = true := by
@@ -93,7 +93,7 @@ theorem RowStart.return_writes (S : RowStart known body act st a) (laws : StateL
     have stored := content_placeOf b.store physical
     rw [actual, Option.bind_some] at stored
     exact (show w.at? x = ownedAt a.store p from below.window value.agrees).trans
-      ((kept r d z keys formal cap e he write param measured selected isolated p listed over).trans (by
+      ((kept r d z keys formal cap e he write param measured goes isolated p listed over).trans (by
         rw [stored, ownedAt_eq, ownedAt_eq]
         exact congrArg ownedOf (endStore (r, p) listed).symm))
 
