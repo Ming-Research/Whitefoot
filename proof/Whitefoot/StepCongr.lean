@@ -81,9 +81,12 @@ private theorem top_le (origin : StrandId) (as : List ActId) (k : Nat) :
   induction as with
   | nil => simp
   | cons a as ih =>
+    rw [List.forall_mem_cons, ← ih, List.foldr_cons]
     by_cases same : a.1 = origin
-    · simp [same, Nat.max_le, ih]
-    · simp [same, ih]
+    · rw [ite_eq_left (beq_iff_eq.mpr same), Nat.max_le]
+      exact ⟨fun h => ⟨fun _ => h.1, h.2⟩, fun h => ⟨h.1 same, h.2⟩⟩
+    · rw [ite_eq_right (fun h => same (beq_iff_eq.mp h))]
+      exact ⟨fun h => ⟨fun e => (same e).elim, h⟩, fun h => h.2⟩
 
 theorem StoreLike.windowStarter (h : StoreLike s t) (id : StrandId) (member : Bool) (o : StrandId) :
     s.windowStarter id member o = t.windowStarter id member o := by

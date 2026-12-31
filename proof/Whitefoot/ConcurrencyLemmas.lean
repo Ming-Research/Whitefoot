@@ -2348,7 +2348,7 @@ origin. Adjacent in-order members do not form such a pair. -/
 inductive WaitingWindow (a : ActId) : List (Frame P) → Prop
   | here {f g : Frame P} {gs : List (Frame P)} (same : f.origin = g.origin)
       (receiver : a = g.act) : WaitingWindow a (f :: g :: gs)
-  | below {f : Frame P} {fs : List (Frame P)} (waiting : WaitingWindow a fs) :
+  | under {f : Frame P} {fs : List (Frame P)} (waiting : WaitingWindow a fs) :
       WaitingWindow a (f :: fs)
 
 /-- The starter keeps its entries in order, and every local entry is

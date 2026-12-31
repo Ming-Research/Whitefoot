@@ -526,7 +526,7 @@ theorem member_launch (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Ru
       have resumed : ReplayPlaces.WaitingWindow entry.1 ({ f with point := next } :: fs) := by
         cases wait with
         | here same key => exact .here same key
-        | below tail => exact .below tail
+        | under tail => exact .under tail
       exact resumed.prepend (Launch.column (Launch.childFrame f.origin)
         ((rowMachine n x.id above evs).counts f.origin).started es)⟩
     fun s ne => (launched_other (by rw [← idY] at ne; exact ne)).trans

@@ -85,7 +85,7 @@ theorem receiver {a : ActId} {fs : List (Frame P)} (key : WaitingWindow a fs) :
     ∃ g ∈ fs.tail, a = g.act := by
   induction key with
   | here _ eq => exact ⟨_, List.mem_cons_self, eq⟩
-  | below _ ih =>
+  | under _ ih =>
     obtain ⟨g, mem, eq⟩ := ih
     exact ⟨g, List.mem_of_mem_tail mem, eq⟩
 

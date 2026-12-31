@@ -148,9 +148,9 @@ theorem exchange_of_waiting (u v : WindowBoundary)
     have shape : ∀ c : Bool, (if c = true then some (r, w.base) else none) = some k → r = k.1 := by
       intro c h
       cases c
-      · rw [if_neg Bool.false_ne_true] at h
+      · rw [ite_eq_right Bool.false_ne_true] at h
         cases h
-      · rw [if_pos rfl] at h
+      · rw [ite_eq_left rfl] at h
         exact congrArg Prod.fst (Option.some.inj h)
     have first : r = k.1 := shape _ eq
     by_cases d : b.delivered = true

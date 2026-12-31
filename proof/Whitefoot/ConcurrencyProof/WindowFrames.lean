@@ -85,23 +85,26 @@ private theorem published_located {x : Strand P} (look : m.strand? s = some x)
       dsimp only at hb
       split at hb
       · cases hb
-      · split at hb
-        · cases hb
-        · generalize launch : launchCallers m.windowMember (m.liveWindows s) f.origin.length f.origin =
-            result at hb
-          obtain ⟨now, later, receivers⟩ := result
-          cases hb
-          constructor
-          · intro _
-            exact ⟨x, look, mode, by rw [frames]; exact List.mem_cons_of_mem _ List.mem_cons_self⟩
-          · intro r hr
-            apply launch_waiter f.origin.length f.origin
-            rw [launch]
-            change r ∈ (if (rest.takeWhile fun h => g.origin == h.origin).isEmpty then
-              receivers else []) at hr
-            split at hr
-            · exact hr
-            · cases hr
+      · -- First the pending list, then whether the step publishes anything.
+        split at hb
+        all_goals
+          split at hb
+          · cases hb
+          · generalize launch : launchCallers m.windowMember (m.liveWindows s) f.origin.length f.origin =
+              result at hb
+            obtain ⟨now, later, receivers⟩ := result
+            cases hb
+            constructor
+            · intro _
+              exact ⟨x, look, mode, by rw [frames]; exact List.mem_cons_of_mem _ List.mem_cons_self⟩
+            · intro r hr
+              apply launch_waiter f.origin.length f.origin
+              rw [launch]
+              change r ∈ (if (rest.takeWhile fun h => g.origin == h.origin).isEmpty then
+                receivers else []) at hr
+              split at hr
+              · exact hr
+              · cases hr
 
 theorem rowStamp_located [Code C P] (c : C) (st : Strand P) (t : Store)
     {x : Strand P} (look : m.strand? s = some x) (mode : x.mode = .run)

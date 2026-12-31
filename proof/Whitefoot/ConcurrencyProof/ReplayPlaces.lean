@@ -375,19 +375,19 @@ theorem WaitingWindow.pop {a : ActId} {f g : Frame P} {gs : List (Frame P)}
     WaitingWindow a (g :: gs) := by
   cases waiting with
   | here same receiver => exact (gone same receiver).elim
-  | below tail => exact tail
+  | under tail => exact tail
 
 theorem WaitingWindow.single {a : ActId} {f : Frame P}
     (waiting : WaitingWindow a [f]) : False := by
   cases waiting with
-  | below tail => cases tail
+  | under tail => cases tail
 
 theorem WaitingWindow.prepend {a : ActId} {fs : List (Frame P)}
     (waiting : WaitingWindow a fs) (more : List (Frame P)) :
     WaitingWindow a (more ++ fs) := by
   induction more with
   | nil => exact waiting
-  | cons _ _ ih => exact .below ih
+  | cons _ _ ih => exact .under ih
 
 /-- A tail replacement changes the top activation but keeps its origin.
 Calls and in-order launches push frames above the resumed frame. -/
@@ -399,11 +399,11 @@ theorem WaitingWindow.advance {a : ActId} {f : Frame P} {fs : List (Frame P)}
   have resume (h : Frame P) (eq : h.origin = f.origin) : WaitingWindow a (h :: fs) := by
     cases waiting with
     | here same key => exact .here (eq.trans same) key
-    | below tail => exact .below tail
+    | under tail => exact .under tail
   cases ctl
   case call =>
     obtain rfl := Option.some.inj shape
-    exact .below (resume _ rfl)
+    exact .under (resume _ rfl)
   case overlap members cells next =>
     obtain rfl := Option.some.inj shape
     change WaitingWindow a ((ReplayEffects.orderedFrames f.origin counts.started members ++
@@ -486,7 +486,7 @@ theorem waitingWindowEffect {C : Type} [Code C P] {z : StrandId} (c : C)
       | cons q qs =>
         have eq : q = p := (List.cons.inj tail).1
         subst p
-        exact .below (.here joined key)
+        exact .under (.here joined key)
 
 /-- A return within one origin removes all entries owed to the receiver.
 The only possible insertion is for its own caller. This also covers a
