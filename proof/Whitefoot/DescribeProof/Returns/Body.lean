@@ -96,7 +96,7 @@ theorem listed_edits {R : Reader} {w : Witness R} {permits : HostPermits} {src :
     (declared : CallEdges.Given (R.stateParams src) before info)
     (gives : ArgumentsPassed R src st before info (R.reading src made earlier s g) inputs store entry passed a1 args)
     (origin : (∃ fn ∈ (R.source src).fns, entry = entryOf fn ∧ info.callee = fn.name) ∨
-      SuppliedAt R src g.point entry)
+      SuppliedAt R src g.point entry passed)
     (site : ∃ name i, (w.realization src).site k.point = some (name, i))
     (interval : ∃ y n later next z f, FrameReturns R src prior s y n later k rs atEnd ∧
       CallInterval R src env start received s made earlier strand store entry passed n later k next z f)
@@ -120,7 +120,7 @@ theorem listed_edits {R : Reader} {w : Witness R} {permits : HostPermits} {src :
             ParentsThere (ms (earlier.length + 1)).store d) ∧
             KeptRoot s under.holding k.act d.root ∧ ∀ x, d.root ≠ .constant x)
           (a1.store.emptied ((Control.call entry passed dests resume).vacated store)) atEnd.store)
-    (suppliedEdits : SuppliedAt R src g.point entry →
+    (suppliedEdits : SuppliedAt R src g.point entry passed →
       ∃ D : Place → Prop, (∀ d, D d → KeptRoot s under.holding k.act d.root) ∧
         (∀ d, D d → ∀ x, d.root ≠ .constant x) ∧
         CallProof.KeptOutside (KeptRoot s under.holding k.act) D

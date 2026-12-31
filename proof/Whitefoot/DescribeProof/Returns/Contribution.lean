@@ -248,7 +248,7 @@ theorem node_declarations (h : DescribePremises w permits src env start received
   obtain ⟨b, _, hb, atNode, _⟩ := h.writes _ _ _ transfer f.point rfl i j node.node
   obtain ⟨found, _, rfl, rfl⟩ := ViewsProof.viewAt_some node.view
   have rows := (ViewsProof.clauses h.ownership.views.agree.program).rows
-  have all := ViewsProof.functionsAll_at rows hb found
+  have all := (Bool.and_eq_true_iff.mp (ViewsProof.functionsAll_at rows hb found)).1
   have same := List.all_eq_true.mp all j (List.mem_range.mpr (List.getElem?_eq_some_iff.mp atNode).1)
   unfold OverlapAt.sameRow at same
   intro e mem
