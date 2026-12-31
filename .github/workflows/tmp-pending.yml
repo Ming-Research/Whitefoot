@@ -1,0 +1,53 @@
+name: tmp-pending
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/cache/restore@v6
+        with:
+          path: proof/whitefoot-times
+          key: proof-times-${{ runner.os }}-none
+          restore-keys: |
+            proof-times-${{ runner.os }}-
+      - id: start
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CONFIG: ${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}
+        run: |
+          perl .github/proof-sources.pl select "$CONFIG" fast
+          cat "$GITHUB_OUTPUT"
+      - working-directory: proof
+        run: |
+          curl -sSfL --retry 5 https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - uses: actions/cache/restore@v6
+        with:
+          path: proof/.lake
+          key: ${{ steps.start.outputs.key }}
+          restore-keys: ${{ steps.start.outputs.restore_keys }}
+      - name: Build what the probes import
+        working-directory: proof
+        run: time lake build Fixtures.PendingTerm
+      - name: Time each probe
+        working-directory: proof
+        run: |
+          for n in 1 3 7 4 5 6 2; do
+            echo "== probe $n"
+            ( ulimit -v 14000000; /usr/bin/time -f "%e s, %M kB" timeout 480 lake build "Fixtures.PendingProbe$n" ) 2>&1 || echo "probe $n failed with $?"
+          done
+      - name: Check the modules not yet checked
+        if: always()
+        working-directory: proof
+        run: time timeout 1500 lake build --wfail Fixtures.MemberCopies Fixtures.InheritedCopies Fixtures.SiblingsApplied
