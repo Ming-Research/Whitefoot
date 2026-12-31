@@ -75,7 +75,7 @@ theorem result (kind : pi.stmt.prod = "return_stmt") (start : pt.phase = 0)
     (plain : ReferenceControls.expression prm src pt.fn e = true)
     (checked : noExchange prm src e = true)
     (atomic : atomicAround fn.body pt.pos = none) (whole : startsWhole fn.body = false)
-    (temp : outsideOutputs code (hiddenName "ret0" pt.pos) = true) :
+    (temp : outsideOutputs code (hiddenName s!"ret{(0 : Nat)}" pt.pos) = true) :
     OuterRow code a (stmtRow (fun q _ => q) prm src posInfo pt a fn pi) := by
   simp only [ReferenceControls.expression, Bool.and_eq_true, Option.isNone_iff_eq_none] at plain
   obtain ⟨⟨⟨⟨call, object⟩, instance_⟩, _⟩, _⟩ := plain
@@ -109,7 +109,7 @@ def returnChecked (code : SiteCode) (fn : SourceFn) (p : SPos) (pi : PosInfo) : 
     (partMove? pi.scope pi.stmt).isNone && fn.results.length == 1 &&
     (tailArgs prm src fn e).isNone && expression prm src fn.name e &&
     noExchange prm src e && (atomicAround fn.body p).isNone && !startsWhole fn.body &&
-    outsideOutputs code (hiddenName "ret0" p) &&
+    outsideOutputs code (hiddenName s!"ret{(0 : Nat)}" p) &&
     afterEdge fn p 0 (followingWith fn.body p) &&
     afterEdge fn p (leavePhase 0) (testEdge fn.body p pi.stmt pi.next 0) &&
     afterEdge fn p (leavePhase 1) (testEdge fn.body p pi.stmt pi.next 1)
