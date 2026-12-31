@@ -131,7 +131,7 @@ theorem endpoint_facts (endpt : Machine SourcePt) (h : RowsStayLocalIn c env end
   · intro u s g callers o hd seen next b reads path mem mode frames len eq
     have test := h.2.2.2 u s g callers o hd seen next b reads path mem mode frames len eq
     refine ⟨fun t => ?_, test.2⟩
-    have parts := (uses_iff ..).mp (test.1 t)
+    have parts := (uses_iff u { s with holding := hd.held o } g reads []).mp (test.1 t)
     exact ⟨parts.1, parts.2.1⟩
 
 theorem endpoint_iff (endpt : Machine SourcePt) (parts : AtEndpoint c env endpt) :
@@ -143,7 +143,7 @@ theorem endpoint_iff (endpt : Machine SourcePt) (parts : AtEndpoint c env endpt)
       exact ((row_iff ..).mp (h.1 u s g callers store es ctl t mem run pending frames eq)).2
     · intro u s g callers o hd seen next b reads path mem mode frames len eq t
       have test := h.2.2.2 u s g callers o hd seen next b reads path mem mode frames len eq
-      exact ((uses_iff ..).mp (test.1 t)).2.2
+      exact ((uses_iff u { s with holding := hd.held o } g reads []).mp (test.1 t)).2.2
   · intro rest
     refine ⟨?_, parts.production, ?_, ?_⟩
     · intro u s g callers store es ctl t mem run pending frames eq
@@ -155,7 +155,7 @@ theorem endpoint_iff (endpt : Machine SourcePt) (parts : AtEndpoint c env endpt)
       simp [empty] at word
     · intro u s g callers o hd seen next b reads path mem mode frames len eq
       have test := parts.tests u s g callers o hd seen next b reads path mem mode frames len eq
-      exact ⟨fun t => (uses_iff ..).mpr ⟨(test.1 t).1, (test.1 t).2,
+      exact ⟨fun t => (uses_iff u { s with holding := hd.held o } g reads []).mpr ⟨(test.1 t).1, (test.1 t).2,
         rest.tests u s g callers o hd seen next b reads path mem mode frames len eq t⟩, test.2⟩
 
 theorem places_facts (h : RowsNameTheirPlaces (P := SourcePt) c env) :

@@ -31,7 +31,7 @@ def ActsAt (ms : Nat → Machine P) (t : Nat) (s : StrandId) : Prop :=
   ∃ i e, AtTurn ms t i e ∧ e.strand = s ∧ e.kind.isUse = true
 
 omit [Code C P] in
-theorem MadeAt.acts (made : MadeAt ms t n s x a) : ActsAt ms t s := by
+theorem acts_of_made (made : MadeAt ms t n s x a) : ActsAt ms t s := by
   obtain ⟨i, e, turn, kind, strand⟩ := turn_of_made made
   exact ⟨i, e, turn, strand, HandleOrder.use_of_access kind⟩
 
@@ -219,8 +219,8 @@ theorem MemberInputs.common_write (I : MemberInputs c env r J view ms p)
     rw [same] at vz
     have len : v.length = y.length := by rw [L.id, R.id]; simp
     exact diff (Lineage.equal (Lineage.shorter vz ys (Nat.le_of_eq len)) (Nat.le_of_eq len.symm))
-  have beforeWrite := cut.before_other run lt less made.acts prior distinct (Nat.le_refl u)
-  have free := cut.before_other run lt less made.acts prior distinct (Nat.le_of_lt L.begins.lt)
+  have beforeWrite := cut.before_other run lt less (acts_of_made made) prior distinct (Nat.le_refl u)
+  have free := cut.before_other run lt less (acts_of_made made) prior distinct (Nat.le_of_lt L.begins.lt)
   have early := Nat.lt_trans L.begins.lt less
   have left := L.within (Nat.lt_trans early lt)
   have right := R.within (Nat.lt_trans early lt)

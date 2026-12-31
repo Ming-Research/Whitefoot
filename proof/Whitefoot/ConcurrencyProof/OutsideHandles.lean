@@ -559,7 +559,7 @@ theorem source (pre : y <+: x.id) (kind : KindIs u o .shared) {b b' : Obj} (look
           rw [← (turn.inner onSide).2]
           exact reach
     | ref | range => simp [Held.handleList] at has
-  | @frozen t p held _ _ _ root get has =>
+  | @frozen t p held _ _ _ root get has | @field t p held _ _ root get has =>
     cases held with
     | owned value =>
       obtain ⟨q, cover, leaf⟩ := below get has

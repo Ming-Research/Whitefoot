@@ -155,10 +155,10 @@ theorem MemberInputs.frozen_listed (I : MemberInputs c env r J view ms p)
       List.prefix_refl _, ys⟩
   have away : ∀ i, FrozenBorrow.Order.Supported c env (viewsAt c view.views (ms p)) D (ms p) (ms t) s i →
       ¬ v <+: i.1 := fun i route =>
-    I.route_apart R.run cut end_ jt lt made.acts history L V free busy holders look out separate reading route
+    I.route_apart R.run cut end_ jt lt (acts_of_made made) history L V free busy holders look out separate reading route
   rcases sel with sel | route
   case inr => exact away o route (List.isPrefixOf_iff_prefix.mp own)
-  refine I.selection_apart R.run cut lt made.acts history L V ne ys free
+  refine I.selection_apart R.run cut lt (acts_of_made made) history L V ne ys free
     (fun i under alive q held => holders i under alive (.place q) held) sel away ?_ links live
     (List.isPrefixOf_iff_prefix.mp own)
   intro q from_ mutable

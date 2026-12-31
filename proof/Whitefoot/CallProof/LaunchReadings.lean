@@ -77,7 +77,7 @@ theorem RoutesOnPath.of_layered
   · intro j st g members cells next y k L free
     have h : ∃ z, OnPath c env ms p k.origin k.site z :=
       ⟨(ms j, g), j, st, members, cells, next, y, k, L, free, rfl, rfl, rfl⟩
-    have read : D k.origin k.site = den h.choose.1 h.choose.2 := dif_pos h
+    have read : D k.origin k.site = den h.choose.1 h.choose.2 := dite_eq_left h
     rw [read]
     obtain ⟨j', st', members', cells', next', y', k', L', _, eq, origin, site⟩ := h.choose_spec
     obtain ⟨time, _, frame⟩ := launched_together run L L' origin.symm site.symm
@@ -85,10 +85,10 @@ theorem RoutesOnPath.of_layered
   · intro o n launched
     by_cases h : ∃ z, OnPath c env ms p o n z
     · obtain ⟨j', st', members', cells', next', y', k', L', free, eq, origin, site⟩ := h.choose_spec
-      refine ⟨h.choose, ?_, dif_pos h⟩
+      refine ⟨h.choose, ?_, dite_eq_left h⟩
       have here := L'.launched run free
       rw [origin, site, ← eq] at here
       exact here
-    · exact ⟨launched.choose, launched.choose_spec, (dif_neg h).trans (denotesAt_launched launched)⟩
+    · exact ⟨launched.choose, launched.choose_spec, (dite_eq_right h).trans (denotesAt_launched launched)⟩
 
 end Kernel.CallProof

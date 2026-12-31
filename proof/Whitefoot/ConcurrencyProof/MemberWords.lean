@@ -133,7 +133,8 @@ theorem valueUse (reach : Reaches c env (Machine.start c) u) (step : stepAt c en
       StepHistory.beganAt reach s x _ _ _ _ look mode
     have size : seen'.length = h.words.length := Nat.le_antisymm le (List.getElem?_eq_none_iff.mp all)
     have sources := rows.2 u x f callers o' h seen' next true reads' taken mem mode frames size tested
-    rw [id] at sources
+    have side : kept u x.id = kept u (StepSource.strand s).concerns := congrArg (kept u) id
+    rw [side] at sources
     have both := sources.1 _ _ _ split
     have links := HandleOrder.links_of sources
     have k := HandleOrder.test_kind _ tested (fun _ h => absurd h List.not_mem_nil) a
