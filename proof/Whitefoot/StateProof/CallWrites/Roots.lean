@@ -526,11 +526,11 @@ theorem typed_after {st : State σ} {a a' : ArrivalAt σ} {memo : List (String �
   exact List.all_eq_true.1 h1.2 part (mem_observed hidx hreg hp)
 
 /-- An entry that names the whole referent names no window part. -/
-theorem reached_whole {r : RowRegion} {ev : Term → Option Int} (h : r.reached.region ev = []) : r.reached = r := by
-  unfold RowRegion.reached at h ⊢
-  split at h
-  · simp [RowRegion.region] at h
-  · rfl
+theorem reached_whole {r : RowRegion} {ev : Term → Option Int} (h : r.reached.region ev = []) :
+    r.reached.region ev = r.region ev := by
+  rw [RowRegion.region_reached] at h ⊢
+  rw [List.map_eq_nil_iff.1 h]
+  rfl
 
 /-- A referent the row writes whole holds a value of its type's range after
 the call: the declared write above it is of contents, since no measure is a

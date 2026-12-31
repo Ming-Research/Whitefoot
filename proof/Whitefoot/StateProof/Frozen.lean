@@ -272,7 +272,7 @@ theorem nil_form (i j : String → Option Int) (base : Path) (ty : σ.Ty) (w : O
 
 /-- A step a contract's read takes: any but a group of positions. -/
 def Plain : ObservationStep → Bool
-  | .group _ => false
+  | .group .. => false
   | _ => true
 
 theorem slotPath_length (ty : σ.Ty) (projected : Bool) (k : Nat) :
@@ -411,7 +411,7 @@ theorem observe_shape (i : String → Option Int) :
         · exact Nat.le_refl _
         · obtain ⟨k, _, hp⟩ := List.mem_flatMap.1 hp
           exact blockLen _ p hp
-    | group g => cases hs
+    | group => cases hs
 
 /-- One offset's list is a block. -/
 theorem index_block (i : String → Option Int) {o : ObservationPath} (hP : ∀ s ∈ o, Plain s = true)

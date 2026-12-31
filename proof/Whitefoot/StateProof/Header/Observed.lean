@@ -21,9 +21,8 @@ of which relations of three contents this holds (`Blend`, `observe_blend`).
 
 An observation of several elements is one list, so equal lists have to be
 divided into the elements' own. `observe_divides` does it from the front, with
-any rest behind the list. The list of a group does not give its number of
-elements, so a group is divided only where nothing follows it, which is where
-the regions have one (`regions_divide`).
+any rest behind the list. The mark of a group gives the number of its elements, so
+two groups with equal lists have equally many.
 -/
 
 @[expose] public section
@@ -569,57 +568,15 @@ theorem observe_first : ∀ (o : ObservationPath) (base : Path) (ty : σ.Ty) (w 
     | every =>
       rw [step_every]
       exact words base _ _ _ (layoutWords_below false base ty w _) (List.prefix_refl _)
-    | group sel =>
+    | group sel picks =>
       rw [step_group]
-      cases positionsOf σ idx false ty w sel with
+      cases (positionsOf σ idx false ty w sel).bind (pickRun picks) with
       | none => exact words base _ _ _ (positionWords_below idx false base ty w sel) (List.prefix_refl _)
       | some ks => exact words base _ _ _ (positionWords_below idx false base ty w sel) (List.prefix_refl _)
     | measure m =>
       rw [step_measure]
       exact words base _ _ _ (layoutWords_below false base ty w _) (List.prefix_append _ _)
     | missing => exact ⟨_, _, observe_missing idx o base ty w false, List.prefix_refl _⟩
-
-/-- A path with no group. -/
-def NoGroup (o : ObservationPath) : Prop :=
-  ∀ sel, ObservationStep.group sel ∉ o
-
-/-- A path whose observation has no group below several elements, so that
-the lists of its elements can be divided. -/
-def Divides : ObservationPath → Prop
-  | [] => True
-  | .every :: o => NoGroup o
-  | .group _ :: o => NoGroup o
-  | _ :: o => Divides o
-
-theorem NoGroup.tail {s : ObservationStep} {o : ObservationPath} (h : NoGroup (s :: o)) : NoGroup o :=
-  fun sel hs => h sel (List.mem_cons_of_mem _ hs)
-
-theorem noGroup_divides : ∀ {o : ObservationPath}, NoGroup o → Divides o
-  | [], _ => True.intro
-  | s :: o, h => by
-    have ih := noGroup_divides h.tail
-    cases s with
-    | every => exact h.tail
-    | group sel => exact h.tail
-    | _ => exact ih
-
-theorem index_nonempty (z : Int) (o : ObservationPath) (base : Path) (ty : σ.Ty) (w : Option Owned)
-    (projected : Bool) : observePath σ idx (.index z :: o) base ty w projected ≠ [] := by
-  cases he : σ.element ty with
-  | none =>
-    rw [step_index_none idx z o base ty w projected he]
-    exact fun h => nomatch h
-  | some el =>
-    rw [step_index idx z o base ty el w projected he]
-    intro h
-    have h := (List.append_eq_nil_iff.1 h).2
-    cases hs : slotOf σ projected ty w z with
-    | none =>
-      rw [hs] at h
-      exact nomatch h
-    | some k =>
-      rw [hs] at h
-      exact nomatch h
 
 /-- Two elements' observations, each with a rest behind it, are equal only
 where the elements' own are, whatever position each is taken at. -/
@@ -693,22 +650,6 @@ theorem selected_divides {o : ObservationPath}
   | interval => exact index_divides idx ih projected base ty a b _ _ R R' h
   | _ => exact stored_divides idx ih projected base ty a b i j R R' h
 
-theorem selected_nonempty (sel : SRowSelection) (k : Nat) (o : ObservationPath) (base : Path) (ty : σ.Ty)
-    (w : Option Owned) (projected : Bool) : selectedParts σ idx o base ty w projected sel k ≠ [] := by
-  have stored : storedParts σ idx o base ty w projected k ≠ [] := by
-    cases he : σ.element ty with
-    | none =>
-      rw [stored_none idx o base ty w projected k he]
-      exact fun h => nomatch h
-    | some el =>
-      rw [stored_some idx o base ty el w projected k he]
-      cases storedOf projected w k with
-      | none => exact fun h => nomatch h
-      | some k => exact fun h => nomatch h
-  cases sel with
-  | interval => exact index_nonempty idx _ o base ty w projected
-  | _ => exact stored
-
 theorem flatMap_eq {f g : Nat → List ObservedPart} : ∀ {l : List Nat}, (∀ k ∈ l, f k = g k) →
     l.flatMap f = l.flatMap g
   | [], _ => rfl
@@ -728,37 +669,54 @@ theorem range_divides {f g : Nat → List ObservedPart} (hd : ∀ k R R', f k ++
     · rw [hn] at h
       exact range_divides hd l R R' (List.append_cancel_left h) k hk
 
-/-- Two selections with nothing behind them agree only where each element of
-the first is some element of the second. -/
-theorem group_divides {f g : Nat → List ObservedPart} (hd : ∀ i j R R', f i ++ R = g j ++ R' → f i = g j)
-    (hn : ∀ i, f i ≠ []) : ∀ l l' : List Nat, l.flatMap f = l'.flatMap g → ∀ i ∈ l, ∃ j, f i = g j
-  | [], _, _, _, hi => nomatch hi
-  | n :: l, [], h, _, _ => by
-    rw [List.flatMap_cons, List.flatMap_nil] at h
-    exact absurd (List.append_eq_nil_iff.1 h).1 (hn n)
-  | n :: l, m :: l', h, i, hi => by
-    rw [List.flatMap_cons, List.flatMap_cons] at h
+/-- Two selections of equally many elements are divided element by element. -/
+theorem group_divides {f g : Nat → List ObservedPart} (hd : ∀ i j R R', f i ++ R = g j ++ R' → f i = g j) :
+    ∀ (l l' : List Nat) (R R' : List ObservedPart), l.length = l'.length → l.flatMap f ++ R = l'.flatMap g ++ R' →
+      l.flatMap f = l'.flatMap g ∧ ∀ i ∈ l, ∃ j, f i = g j
+  | [], [], _, _, _, _ => ⟨rfl, fun _ hi => nomatch hi⟩
+  | [], _ :: _, _, _, long, _ => nomatch long
+  | _ :: _, [], _, _, long, _ => nomatch long
+  | n :: l, m :: l', R, R', long, h => by
+    rw [List.flatMap_cons, List.flatMap_cons, List.append_assoc, List.append_assoc] at h
     have he := hd n m _ _ h
+    rw [he] at h
+    obtain ⟨rest, each⟩ := group_divides hd l l' R R' (Nat.succ.inj long) (List.append_cancel_left h)
+    refine ⟨by rw [List.flatMap_cons, List.flatMap_cons, he, rest], fun i hi => ?_⟩
     rcases List.mem_cons.1 hi with rfl | hi
     · exact ⟨m, he⟩
-    · rw [he] at h
-      exact group_divides hd hn l l' (List.append_cancel_left h) i hi
+    · exact each i hi
 
-/-- An observation with no group is known from any list it begins: where two
-of them are followed by anything and the lists are equal, so are they. -/
-theorem observe_divides : ∀ o : ObservationPath, NoGroup o →
-    ∀ (base : Path) (ty : σ.Ty) (a b : Option Owned) (R R' : List ObservedPart),
+/-- Selections of one path with equal marks have equally many elements. -/
+theorem mark_length {picks : List (RunPick (Option Int))} {base : Path} {k k' : Option (List Nat)}
+    {l l' : List Nat × Option Nat} (h : k.bind (pickRun picks) = some l) (h' : k'.bind (pickRun picks) = some l')
+    (same : markPart base l = markPart base l') : l.1.length = l'.1.length := by
+  obtain ⟨ks, _, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨ks', _, h'⟩ := Option.bind_eq_some_iff.1 h'
+  obtain ⟨out, n⟩ := l
+  obtain ⟨out', n'⟩ := l'
+  cases n with
+  | none =>
+    cases n' with
+    | none => exact Int.ofNat.inj (Option.some.inj (congrArg ObservedPart.number same))
+    | some n' => exact nomatch congrArg ObservedPart.backed same
+  | some n =>
+    cases n' with
+    | none => exact nomatch congrArg ObservedPart.backed same
+    | some n' => rw [pickRun_count h, pickRun_count h']
+
+/-- An observation is known from any list it begins: where two of them are
+followed by anything and the lists are equal, so are they. -/
+theorem observe_divides : ∀ (o : ObservationPath) (base : Path) (ty : σ.Ty) (a b : Option Owned) (R R' : List ObservedPart),
       observePath σ idx o base ty a false ++ R = observePath σ idx o base ty b false ++ R' →
         observePath σ idx o base ty a false = observePath σ idx o base ty b false := by
   intro o
   induction o with
   | nil =>
-    intro _ base ty a b R R' h
+    intro base ty a b R R' h
     rw [observe_nil, observe_nil] at h ⊢
     rw [(List.cons.inj h).1]
   | cons s o ih =>
-    intro hg base ty a b R R' h
-    have ih := ih hg.tail
+    intro base ty a b R R' h
     cases s with
     | field f =>
       cases hf : σ.field ty f with
@@ -815,7 +773,38 @@ theorem observe_divides : ∀ o : ObservationPath, NoGroup o →
       have he := range_divides (fun k => index_divides idx ih false base ty a b (Int.ofNat k) (Int.ofNat k))
         _ R R' h3
       rw [flatMap_eq he]
-    | group sel => exact absurd List.mem_cons_self (hg sel)
+    | group sel picks =>
+      rw [step_group, step_group] at h ⊢
+      rw [List.append_assoc, List.append_assoc] at h
+      have ha := positionWords_descriptor (σ := σ) idx false base ty a sel
+      have hb := positionWords_descriptor (σ := σ) idx false base ty b sel
+      cases hka : (positionsOf σ idx false ty a sel).bind (pickRun picks) with
+      | none =>
+        rw [hka] at h
+        cases hkb : (positionsOf σ idx false ty b sel).bind (pickRun picks) with
+        | none =>
+          rw [hkb] at h
+          obtain ⟨h1, h2, _⟩ := words_divide ha hb rfl rfl h
+          rw [h1]
+          exact congrArg (fun p => _ ++ [p]) h2
+        | some l' =>
+          rw [hkb] at h
+          obtain ⟨_, h2, _⟩ := words_divide ha hb rfl rfl h
+          exact nomatch congrArg ObservedPart.number h2
+      | some l =>
+        rw [hka] at h
+        cases hkb : (positionsOf σ idx false ty b sel).bind (pickRun picks) with
+        | none =>
+          rw [hkb] at h
+          obtain ⟨_, h2, _⟩ := words_divide ha hb rfl rfl h
+          exact nomatch congrArg ObservedPart.number h2
+        | some l' =>
+          rw [hkb] at h
+          obtain ⟨h1, h2, h3⟩ := words_divide ha hb rfl rfl h
+          obtain ⟨h3, _⟩ := group_divides (fun i j => selected_divides idx ih false base ty a b sel i j) l.1 l'.1 R R'
+            (mark_length hka hkb h2) h3
+          dsimp only
+          rw [h1, h2, h3]
     | measure m =>
       rw [step_measure, step_measure] at h ⊢
       rw [List.append_assoc, List.append_assoc] at h
@@ -986,28 +975,19 @@ theorem observe_absent (laws : StateLaws σ) {a c : Owned} (hh : SameHeader a c)
       have hk : countOf σ false ty (some c) = none := (show σ.measure ty "len" c = _ from same.2.2.symm).trans hn
       rw [words, hk]
       rfl
-    | group sel =>
+    | group sel picks =>
       have empty : positionWords σ idx false base ty none sel = [] := by cases sel <;> rfl
       rw [step_group, step_group, empty] at h ⊢
-      have hs : positionsOf σ idx false ty (some a) sel = none ∧
-          positionWords σ idx false base ty (some a) sel = [] := by
-        cases hk : positionsOf σ idx false ty (some a) sel with
-        | none =>
-          rw [hk] at h
-          exact ⟨rfl, (front (positionWords_descriptor idx false base ty _ sel) rfl rfl h).1⟩
-        | some ks =>
-          rw [hk] at h
-          exact nomatch congrArg ObservedPart.typed
-            (front (positionWords_descriptor idx false base ty _ sel) rfl rfl h).2.1
-      have hc : positionsOf σ idx false ty (some c) sel = none ∧
-          positionWords σ idx false base ty (some c) sel = [] := by
-        cases sel with
-        | interval => exact hs
-        | _ =>
-          obtain ⟨same, words⟩ := layout _ hs.2
-          exact ⟨(group_slots same).symm.trans hs.1, words⟩
-      rw [hc.1, hc.2]
-      rfl
+      have gone : (positionsOf σ idx false ty none sel).bind (pickRun picks) = none := rfl
+      rw [gone] at h ⊢
+      -- a value there shows a group it selects no slots of as untyped, and no value shows it typed
+      cases hk : (positionsOf σ idx false ty (some a) sel).bind (pickRun picks) with
+      | none =>
+        rw [hk] at h
+        exact nomatch congrArg ObservedPart.typed (front (positionWords_descriptor idx false base ty _ sel) rfl rfl h).2.1
+      | some ks =>
+        rw [hk] at h
+        exact nomatch congrArg ObservedPart.number (front (positionWords_descriptor idx false base ty _ sel) rfl rfl h).2.1
     | measure m =>
       rw [step_measure, step_measure] at h ⊢
       obtain ⟨h1, h2, _⟩ := front (layoutWords_descriptor false base ty _ _) rfl rfl h
@@ -1092,15 +1072,14 @@ theorem selected_blend (laws : StateLaws σ) (B : Blend σ M) {o : ObservationPa
   | _ => exact stored_blend idx B ih projected base ty hm i j h
 
 /-- Where the first two contents are observed alike, so is the third. -/
-theorem observe_blend (laws : StateLaws σ) (B : Blend σ M) : ∀ o : ObservationPath, Divides o →
-    ∀ (projected : Bool) (base : Path) (ty : σ.Ty) (a b c : Owned),
+theorem observe_blend (laws : StateLaws σ) (B : Blend σ M) : ∀ (o : ObservationPath) (projected : Bool) (base : Path) (ty : σ.Ty) (a b c : Owned),
       (projected = true → (σ.element ty).isSome = true ∧ a.partCount = b.partCount) → M projected ty a b c →
       observePath σ idx o base ty (some a) projected = observePath σ idx o base ty (some b) projected →
         observePath σ idx o base ty (some c) projected = observePath σ idx o base ty (some a) projected := by
   intro o
   induction o with
   | nil =>
-    intro _ projected base ty a b c hp hm h
+    intro projected base ty a b c hp hm h
     cases projected with
     | false =>
       rw [observe_nil, observe_nil] at h
@@ -1117,16 +1096,16 @@ theorem observe_blend (laws : StateLaws σ) (B : Blend σ M) : ∀ o : Observati
       have hv : a.at? [k] = b.at? [k] := congrArg ObservedPart.value (List.map_inj_left.1 h k hk)
       rw [B.elements hm some_ hv]
   | cons s o ih =>
-    intro hd projected base ty a b c hp hm h
+    intro projected base ty a b c hp hm h
     have hh := B.head hm
-    have below : Divides o → Keeps M idx o := by
-      intro hd base ty a b c near h
+    have below : Keeps M idx o := by
+      intro base ty a b c near h
       rcases near with rfl | rfl | ⟨u, w, rfl, rfl, rfl, same⟩ | ⟨u, v, w, rfl, rfl, rfl, hm | hm⟩
       · rfl
       · exact h.symm
       · exact (observe_absent idx laws same o base ty h).trans h.symm
-      · exact ih hd false base ty u v w (fun h => nomatch h) hm h
-      · exact (ih hd false base ty v u w (fun h => nomatch h) hm h.symm).trans h.symm
+      · exact ih false base ty u v w (fun h => nomatch h) hm h
+      · exact (ih false base ty v u w (fun h => nomatch h) hm h.symm).trans h.symm
     cases s with
     | field f =>
       cases hf : σ.field ty f with
@@ -1134,7 +1113,7 @@ theorem observe_blend (laws : StateLaws σ) (B : Blend σ M) : ∀ o : Observati
       | some r =>
         obtain ⟨k, el⟩ := r
         rw [step_field idx f o base ty el k _ projected hf, step_field idx f o base ty el k _ projected hf] at h ⊢
-        exact below hd _ _ _ _ _ (B.field hm hf) h
+        exact below _ _ _ _ _ (B.field hm hf) h
     | payload u f =>
       rw [step_payload, step_payload] at h ⊢
       have h := List.cons.inj h
@@ -1160,12 +1139,11 @@ theorem observe_blend (laws : StateLaws σ) (B : Blend σ M) : ∀ o : Observati
             rw [ite_eq_left hc', ite_eq_left hc'] at h2
             rw [show observePath σ idx o (base ++ [k]) el ((some c).bind fun a => a.at? [k]) false =
               observePath σ idx o (base ++ [k]) el ((some a).bind fun a => a.at? [k]) false from
-                below hd _ _ _ _ _ (B.payload hm hv hf ((beq_iff_eq.1 is).trans hn) (hc.trans hn)) h2]
+                below _ _ _ _ _ (B.payload hm hv hf ((beq_iff_eq.1 is).trans hn) (hc.trans hn)) h2]
           · rfl
-    | index z => exact index_blend idx laws B (below hd) projected base ty hm z z h
+    | index z => exact index_blend idx laws B below projected base ty hm z z h
     | every =>
-      have hdiv := observe_divides (σ := σ) idx o hd
-      have hk := below (noGroup_divides hd)
+      have hdiv := observe_divides (σ := σ) idx o
       rw [step_every, step_every] at h ⊢
       obtain ⟨h1, h2, h3⟩ := words_divide (layoutWords_descriptor projected base ty _ _)
         (layoutWords_descriptor projected base ty _ _) rfl rfl h
@@ -1186,10 +1164,9 @@ theorem observe_blend (laws : StateLaws σ) (B : Blend σ M) : ∀ o : Observati
       have he := range_divides
         (fun k => index_divides idx hdiv projected base ty (some a) (some b) (Int.ofNat k) (Int.ofNat k))
         _ [] [] (by rw [h3])
-      rw [flatMap_eq fun k hr => index_blend idx laws B hk projected base ty hm _ _ (he k hr)]
-    | group sel =>
-      have hdiv := observe_divides (σ := σ) idx o hd
-      have hk := below (noGroup_divides hd)
+      rw [flatMap_eq fun k hr => index_blend idx laws B below projected base ty hm _ _ (he k hr)]
+    | group sel picks =>
+      have hdiv := observe_divides (σ := σ) idx o
       rw [step_group, step_group] at h ⊢
       have hw : positionWords σ idx projected base ty (some a) sel = positionWords σ idx projected base ty (some b) sel →
           positionWords σ idx projected base ty (some c) sel = positionWords σ idx projected base ty (some a) sel ∧
@@ -1210,36 +1187,36 @@ theorem observe_blend (laws : StateLaws σ) (B : Blend σ M) : ∀ o : Observati
             exact ⟨hw, (group_slots hs).symm⟩
       have ha := positionWords_descriptor (σ := σ) idx projected base ty (some a) sel
       have hb := positionWords_descriptor (σ := σ) idx projected base ty (some b) sel
-      cases hka : positionsOf σ idx projected ty (some a) sel with
+      cases hka : (positionsOf σ idx projected ty (some a) sel).bind (pickRun picks) with
       | none =>
-        rw [hka] at h hw
-        cases hkb : positionsOf σ idx projected ty (some b) sel with
+        rw [hka] at h
+        cases hkb : (positionsOf σ idx projected ty (some b) sel).bind (pickRun picks) with
         | none =>
           rw [hkb] at h
           obtain ⟨h1, _, _⟩ := words_divide ha hb rfl rfl h
-          rw [(hw h1).1, (hw h1).2]
+          rw [(hw h1).1, (hw h1).2, hka] <;> rfl
         | some l' =>
           rw [hkb] at h
           obtain ⟨_, h2, _⟩ := words_divide ha hb rfl rfl h
-          exact nomatch congrArg ObservedPart.typed h2
+          exact nomatch congrArg ObservedPart.number h2
       | some l =>
-        rw [hka] at h hw
-        cases hkb : positionsOf σ idx projected ty (some b) sel with
+        rw [hka] at h
+        cases hkb : (positionsOf σ idx projected ty (some b) sel).bind (pickRun picks) with
         | none =>
           rw [hkb] at h
           obtain ⟨_, h2, _⟩ := words_divide ha hb rfl rfl h
-          exact nomatch congrArg ObservedPart.typed h2
+          exact nomatch congrArg ObservedPart.number h2
         | some l' =>
           rw [hkb] at h
-          obtain ⟨h1, _, h3⟩ := words_divide ha hb rfl rfl h
-          rw [(hw h1).1, (hw h1).2]
+          obtain ⟨h1, h2, h3⟩ := words_divide ha hb rfl rfl h
+          rw [(hw h1).1, (hw h1).2, hka]
           dsimp only
-          have he := group_divides
-            (fun i j => selected_divides idx hdiv projected base ty (some a) (some b) sel i j)
-            (fun i => selected_nonempty idx sel i o base ty (some a) projected) l l' h3
+          have he := (group_divides
+            (fun i j => selected_divides idx hdiv projected base ty (some a) (some b) sel i j) l.1 l'.1 [] []
+            (mark_length hka hkb h2) (by rw [h3])).2
           rw [flatMap_eq fun i hi => by
             obtain ⟨j, hj⟩ := he i hi
-            exact selected_blend idx laws B hk projected base ty hm sel _ _ hj]
+            exact selected_blend idx laws B below projected base ty hm sel _ _ hj]
     | measure m =>
       cases projected with
       | true =>
@@ -1280,107 +1257,15 @@ theorem mix_blend : Blend σ fun _ _ a b c => Mix a b c ∧ SameHeader a c := by
     slot := fun h _ => near (h.1.at _) }
 
 /-- Where two contents are observed alike, so is every mix of them. -/
-theorem observe_mix (laws : StateLaws σ) (o : ObservationPath) (hd : Divides o) (projected : Bool) (base : Path)
+theorem observe_mix (laws : StateLaws σ) (o : ObservationPath) (projected : Bool) (base : Path)
     (ty : σ.Ty) (a b c : Owned) (hp : projected = true → (σ.element ty).isSome = true ∧ a.partCount = b.partCount)
     (hm : Mix a b c)
     (h : observePath σ idx o base ty (some a) projected = observePath σ idx o base ty (some b) projected) :
     observePath σ idx o base ty (some c) projected = observePath σ idx o base ty (some a) projected := by
   rcases hm.header with hh | hh
-  · exact observe_blend idx laws mix_blend o hd projected base ty a b c hp ⟨hm, hh⟩ h
-  · exact (observe_blend idx laws mix_blend o hd projected base ty b a c (fun he => ⟨(hp he).1, (hp he).2.symm⟩)
+  · exact observe_blend idx laws mix_blend o projected base ty a b c hp ⟨hm, hh⟩ h
+  · exact (observe_blend idx laws mix_blend o projected base ty b a c (fun he => ⟨(hp he).1, (hp he).2.symm⟩)
       ⟨hm.symm, hh⟩ h.symm).trans h.symm
-
-/-! ## The regions of a formal -/
-
-theorem divides_append : ∀ (o o' : ObservationPath), (∀ s ∈ o, s ≠ .every ∧ ∀ sel, s ≠ .group sel) →
-    Divides o' → Divides (o ++ o')
-  | [], _, _, h => h
-  | s :: o, o', hs, h => by
-    have ih := divides_append o o' (fun s hm => hs s (List.mem_cons_of_mem _ hm)) h
-    have h0 := hs s List.mem_cons_self
-    cases s with
-    | every => exact absurd rfl h0.1
-    | group sel => exact absurd rfl (h0.2 sel)
-    | _ => exact ih
-
-/-- The steps a term's observation takes are no group, where its positions
-are none. -/
-theorem term_noGroup (pos : Term → ObservationStep) (hpos : ∀ t sel, pos t ≠ .group sel) :
-    ∀ t : Term, NoGroup (t.observation pos)
-  | .deref _, sel, hs => by simp [Term.observation] at hs
-  | .field t _, sel, hs => by
-    simp [Term.observation] at hs
-    exact term_noGroup pos hpos t sel hs
-  | .payload t _ _, sel, hs => by
-    simp [Term.observation] at hs
-    exact term_noGroup pos hpos t sel hs
-  | .index t i, sel, hs => by
-    simp only [Term.observation, List.mem_append, List.mem_singleton] at hs
-    rcases hs with hs | hs
-    · exact term_noGroup pos hpos t sel hs
-    · exact hpos i sel hs.symm
-  | .measure t _, sel, hs => by
-    simp [Term.observation] at hs
-    exact term_noGroup pos hpos t sel hs
-  | .lit .., sel, hs => by simp [Term.observation] at hs
-  | .flt .., sel, hs => by simp [Term.observation] at hs
-  | .name _, sel, hs => by simp [Term.observation] at hs
-  | .entry _, sel, hs => by simp [Term.observation] at hs
-  | .row .., sel, hs => by simp [Term.observation] at hs
-  | .add .., sel, hs => by simp [Term.observation] at hs
-  | .sub .., sel, hs => by simp [Term.observation] at hs
-  | .mul .., sel, hs => by simp [Term.observation] at hs
-
-/-- Each region of a formal can be divided: a row's has one selection between
-two paths of single places, and a clause's has no group. -/
-theorem regions_divide (d : FormalReads) (eval : Term → Option Int) (includeEntry : Bool) :
-    ∀ o ∈ d.regions σ eval includeEntry, Divides o := by
-  have steps : ∀ (path : SPath), ∀ s ∈ (path.map fun s => match s with
-      | .field f => ObservationStep.field f
-      | .payload v f => .payload v f
-      | .index x => ((eval (.name x)).map ObservationStep.index).getD .missing),
-      s ≠ .every ∧ ∀ sel, s ≠ .group sel := by
-    intro path s hs
-    obtain ⟨t, _, rfl⟩ := List.mem_map.1 hs
-    cases t with
-    | field f => exact ⟨nofun, nofun⟩
-    | payload v f => exact ⟨nofun, nofun⟩
-    | index x =>
-      dsimp only
-      cases eval (.name x) with
-      | none => exact ⟨nofun, nofun⟩
-      | some z => exact ⟨nofun, nofun⟩
-  have clause : ∀ (req : Bool) (uses : List ReadUse),
-      ∀ o ∈ ((uses.filter fun u => includeEntry || u.selection == some false).map (ReadUse.region σ d req eval)),
-        Divides o := by
-    intro req uses o ho
-    obtain ⟨u, _, rfl⟩ := List.mem_map.1 ho
-    apply noGroup_divides
-    apply term_noGroup
-    intro t sel
-    split
-    · unfold keptStep
-      split
-      · exact fun h => nomatch h
-      · split <;> exact fun h => nomatch h
-    · exact fun h => nomatch h
-  intro o ho
-  rcases List.mem_append.1 ho with ho | ho
-  · rcases List.mem_append.1 ho with ho | ho
-    · obtain ⟨r, _, rfl⟩ := List.mem_map.1 ho
-      have plain := divides_append _ [] (steps r.suffix) True.intro
-      rw [List.append_nil] at plain
-      have single := fun sel hs => (steps r.suffix (.group sel) hs).2 sel rfl
-      unfold RowRegion.region
-      dsimp only
-      rw [List.append_assoc]
-      refine divides_append _ _ (steps r.path) ?_
-      cases r.selection with
-      | whole => exact plain
-      | measure m => exact plain
-      | _ => exact single
-    · exact clause true _ o ho
-  · exact clause false _ o ho
 
 end StateProof
 
@@ -1404,7 +1289,7 @@ theorem headerOverlayObserved : HeaderOverlayObserved := by
       unfold observedEach at h ⊢
       dsimp only at h ⊢
       refine List.map_congr_left fun path hpath => ?_
-      exact observe_mix _ laws path (regions_divide d _ _ path hpath) _ [] ty o x _ hp hm
+      exact observe_mix _ laws path _ [] ty o x _ hp hm
         (List.map_inj_left.1 h path hpath)
 
 end Kernel

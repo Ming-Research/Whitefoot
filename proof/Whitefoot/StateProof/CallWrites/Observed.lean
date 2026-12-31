@@ -182,7 +182,7 @@ theorem flat_congr {α β : Type} {f g : α → List β} : ∀ (l : List α), (�
   | [], _ => rfl
   | a :: l, h => by
     rw [List.flatMap_cons, List.flatMap_cons, h a List.mem_cons_self,
-      flat_congr l fun x hx => h x (List.mem_cons_of_mem _ hx)]
+      flat_congr l.1 fun x hx => h x (List.mem_cons_of_mem _ hx)]
 
 /-- **Contents alike at each part one observes** are observed alike. -/
 theorem observe_alike (laws : StateLaws σ) (i : String → Option Int) : ∀ (o : ObservationPath) (base : Path)
@@ -238,7 +238,7 @@ theorem observe_alike (laws : StateLaws σ) (i : String → Option Int) : ∀ (o
             observePath σ i o (base ++ q) el (b.at? q) false = observePath σ i o (base ++ q) el (a.at? q) false := under
         have hindex := fun z => index_alike laws i (o := o) (ty := ty) hA hB hs under' z
         have hwords := words_alike laws hA hB hs (ty := ty)
-        have hoffsets : ∀ l : Option (List Nat), (∀ part ∈ offsetsPart σ i o base ty a false l, Alike A B part) →
+        have hoffsets : ∀ l : Option (List Nat × Option Nat), (∀ part ∈ offsetsPart σ i o base ty a false l, Alike A B part) →
             offsetsPart σ i o base ty b false l = offsetsPart σ i o base ty a false l := by
           intro l hl
           cases l with
@@ -246,7 +246,7 @@ theorem observe_alike (laws : StateLaws σ) (i : String → Option Int) : ∀ (o
           | some l =>
             unfold offsetsPart at hl ⊢
             dsimp only at hl ⊢
-            rw [flat_congr l fun j hj => hindex (Int.ofNat j) fun part hp =>
+            rw [flat_congr l.1 fun j hj => hindex (Int.ofNat j) fun part hp =>
               hl part (List.mem_cons_of_mem _ (List.mem_flatMap.2 ⟨j, hj, hp⟩))]
         have hstored : ∀ k, (∀ part ∈ storedParts σ i o base ty (some a) false k, Alike A B part) →
             storedParts σ i o base ty (some b) false k = storedParts σ i o base ty (some a) false k := by
@@ -257,13 +257,13 @@ theorem observe_alike (laws : StateLaws σ) (i : String → Option Int) : ∀ (o
             rw [stored_whole i o base ty el a k he] at hk
             rw [stored_whole i o base ty el b k he, stored_whole i o base ty el a k he]
             exact congrArg (List.cons _) (under' _ el fun part hp => hk part (List.mem_cons_of_mem _ hp))
-        have hslots : ∀ l : Option (List Nat), (∀ part ∈ slotsPart σ i o base ty a l, Alike A B part) →
+        have hslots : ∀ l : Option (List Nat × Option Nat), (∀ part ∈ slotsPart σ i o base ty a l, Alike A B part) →
             slotsPart σ i o base ty b l = slotsPart σ i o base ty a l := by
           intro l hl
           cases l with
           | none => rfl
           | some l =>
-            exact congrArg (List.cons _) (flat_congr l fun k hk => hstored k fun part hp =>
+            exact congrArg (List.cons _) (flat_congr l.1 fun k hk => hstored k fun part hp =>
               hl part (List.mem_cons_of_mem _ (List.mem_flatMap.2 ⟨k, hk, hp⟩)))
         cases s with
         | missing => rw [observe_missing, observe_missing]
@@ -312,15 +312,15 @@ theorem observe_alike (laws : StateLaws σ) (i : String → Option Int) : ∀ (o
             hl.2
           rw [hw, ← hl'.2, flat_congr _ fun j hj => hindex (Int.ofNat j) fun part hp =>
             H part (List.mem_append_right _ (List.mem_cons_of_mem _ (List.mem_flatMap.2 ⟨j, hj, hp⟩)))]
-        | group sel =>
+        | group sel picks =>
           by_cases hi : ∃ lo hi, sel = .interval lo hi
           · obtain ⟨lo, hi, rfl⟩ := hi
             rw [observe_interval] at H
             rw [observe_interval, observe_interval]
             exact hoffsets _ H
           · have hi' : ∀ lo hi, sel ≠ .interval lo hi := fun lo hi' h => hi ⟨lo, hi', h⟩
-            rw [observe_group i sel o base ty _ hi'] at H
-            rw [observe_group i sel o base ty _ hi', observe_group i sel o base ty _ hi']
+            rw [observe_group i sel picks o base ty _ hi'] at H
+            rw [observe_group i sel picks o base ty _ hi', observe_group i sel picks o base ty _ hi']
             obtain ⟨hl, hw⟩ := hwords (.group i sel) fun x hx => H x (List.mem_append_left _ hx)
             have hl' : σ.rowSlots ty a sel i = σ.rowSlots ty b sel i := group_slots hl
             rw [hw, ← hl', hslots _ fun x hx => H x (List.mem_append_right _ hx)]
@@ -370,7 +370,7 @@ theorem observe_alike_range (laws : StateLaws σ) (i : String → Option Int) (o
         dsimp only at h ⊢
         exact congrArg (List.cons _) (under o z.toNat el fun part hp => h part (List.mem_cons_of_mem _ hp))
       · rw [ite_eq_right hc]
-    have hoffsets : ∀ l : Option (List Nat), (∀ part ∈ offsetsPart σ i o [] ty a true l, part.path ≠ [] →
+    have hoffsets : ∀ l : Option (List Nat × Option Nat), (∀ part ∈ offsetsPart σ i o [] ty a true l, part.path ≠ [] →
         Alike (some a) (some b) part) → offsetsPart σ i o [] ty b true l = offsetsPart σ i o [] ty a true l := by
       intro l hl
       cases l with
@@ -378,7 +378,7 @@ theorem observe_alike_range (laws : StateLaws σ) (i : String → Option Int) (o
       | some l =>
         unfold offsetsPart at hl ⊢
         dsimp only at hl ⊢
-        rw [flat_congr l fun j hj => hindex (Int.ofNat j) fun part hp =>
+        rw [flat_congr l.1 fun j hj => hindex (Int.ofNat j) fun part hp =>
           hl part (List.mem_cons_of_mem _ (List.mem_flatMap.2 ⟨j, hj, hp⟩))]
     obtain ⟨hfield, hpay⟩ := range_steps laws he
     cases s with
@@ -407,15 +407,15 @@ theorem observe_alike_range (laws : StateLaws σ) (i : String → Option Int) (o
       rw [observe_every_range] at H
       rw [observe_every_range, observe_every_range, ← hcount, flat_congr _ fun j hj => hindex (Int.ofNat j) fun part hp =>
         H part (List.mem_cons_of_mem _ (List.mem_flatMap.2 ⟨j, hj, hp⟩))]
-    | group sel =>
+    | group sel picks =>
       by_cases hi : ∃ lo hi, sel = .interval lo hi
       · obtain ⟨lo, hi, rfl⟩ := hi
         rw [observe_interval] at H
         rw [observe_interval, observe_interval]
         exact hoffsets _ H
       · have hi' : ∀ lo hi, sel ≠ .interval lo hi := fun lo hi' h => hi ⟨lo, hi', h⟩
-        rw [observe_group_range i sel o [] ty _ hi'] at H
-        rw [observe_group_range i sel o [] ty _ hi', observe_group_range i sel o [] ty _ hi',
+        rw [observe_group_range i sel picks o [] ty _ hi'] at H
+        rw [observe_group_range i sel picks o [] ty _ hi', observe_group_range i sel picks o [] ty _ hi',
           ← laws.projection_row_slots ty el a b sel i he hcount]
         exact hoffsets _ H
 
@@ -562,7 +562,7 @@ theorem terminal_whole (laws : StateLaws σ) (i : String → Option Int) : ∀ (
           · exact hno _ rfl h
           · obtain ⟨j, _, hj⟩ := List.mem_flatMap.1 h
             exact hindex _ a hj
-    | group sel =>
+    | group sel picks =>
       cases w with
       | none =>
         rw [observe_group_none, List.mem_singleton] at hx
@@ -572,7 +572,7 @@ theorem terminal_whole (laws : StateLaws σ) (i : String → Option Int) : ∀ (
         · obtain ⟨lo, hi, rfl⟩ := hs
           rw [observe_interval] at hx
           exact hoff a _ hx
-        · rw [observe_group i sel o base ty a fun lo hi h => hs ⟨lo, hi, h⟩] at hx
+        · rw [observe_group i sel picks o base ty a fun lo hi h => hs ⟨lo, hi, h⟩] at hx
           rcases List.mem_append.1 hx with h | h
           · exact hno x (layoutWords_marks base ty a _ x h).2 rfl
           · exact hslots a _ h

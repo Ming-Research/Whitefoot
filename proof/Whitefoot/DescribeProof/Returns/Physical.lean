@@ -25,7 +25,7 @@ terminal parts. The mark of a failed group is support and must still be checked.
 def DirectObservation (support : Bool) : ObservationPath → Prop
   | [] => True
   | .field _ :: rest | .payload _ _ :: rest | .index _ :: rest => DirectObservation support rest
-  | .group sel :: rest => support = false ∧ (∀ lo hi, sel ≠ .interval lo hi) ∧ DirectObservation support rest
+  | .group sel _ :: rest => support = false ∧ (∀ lo hi, sel ≠ .interval lo hi) ∧ DirectObservation support rest
   | _ => False
 
 private theorem slot_typed (laws : StateLaws σ) {b : Owned} {el : σ.Ty}
@@ -139,7 +139,7 @@ private theorem direct_typed (laws : StateLaws σ) (idx : String → Option Int)
             (b.at? (σ.toRelSetting.slotPath ty k)) x direct (slot_typed laws (typed b rfl) element k) child
   | .missing :: _, _, _, _, _, direct, _, _ => False.elim direct
   | .measure _ :: _, _, _, _, _, direct, _, _ => False.elim direct
-  | .group sel :: rest, base, ty, w, x, direct, typed, mem => by
+  | .group sel picks :: rest, base, ty, w, x, direct, typed, mem => by
     obtain ⟨terminal, plain, tail⟩ := direct
     cases w with
     | none =>
@@ -147,10 +147,10 @@ private theorem direct_typed (laws : StateLaws σ) (idx : String → Option Int)
       subst x
       cases terminal
     | some b =>
-      rw [Writes.observe_group idx sel rest base ty b plain] at mem
+      rw [Writes.observe_group idx sel picks rest base ty b plain] at mem
       rcases List.mem_append.mp mem with word | slots
       · exact (PlacesAgree.supports_words base ty b (.group idx sel) x word).2
-      cases found : σ.rowSlots ty b sel idx with
+      cases found : (σ.rowSlots ty b sel idx).bind (pickRun picks) with
       | none =>
         rw [found, Writes.slotsPart, List.mem_singleton] at slots
         subst x

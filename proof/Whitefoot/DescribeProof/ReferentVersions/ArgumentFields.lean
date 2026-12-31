@@ -40,23 +40,38 @@ private theorem declared_initial (steps : List RStep) :
     cases s <;> simp only [List.map_cons, declaredStep, declaredStatic, initialSteps,
       List.takeWhile_cons, RStep.isStatic, Bool.false_eq_true, ↓reduceIte, ih]
 
+private theorem read_initial : ∀ t : List DeclaredStep,
+    initialSteps (((readRowSteps t).1.map (RegionStep.observed fun _ => none)).map observedStep) =
+      initialSteps (((t.flatMap DeclaredStep.declared).map some).map declaredStatic)
+  | [] => rfl
+  | .inl s :: t => by
+    have ih := read_initial t
+    cases s with
+    | field f => exact congrArg (List.cons (RStep.field f)) ih
+    | payload v f => exact congrArg (List.cons (RStep.payload v f)) ih
+    | index i => rfl
+  | .inr sel :: t => by
+    have ih := read_initial t
+    cases sel with
+    | whole => exact ih
+    | measure m => exact congrArg (List.cons (RStep.measure m)) ih
+    | interval lo hi => rfl
+    | _ =>
+      rw [readRowSteps_starts rfl]
+      dsimp only
+      first | rfl | (split <;> rfl)
+
 private theorem observed_initial (r : RowRegion) :
-    (r.region (fun _ => none)).map observedStep = (r.declared.map some).map declaredStatic := by
-  have path : ∀ p : SPath, (p.map fun s => match s with
-        | .field f => ObservationStep.field f
-        | .payload v f => .payload v f
-        | .index _ => .missing).map observedStep =
-      (((p.map Sum.inl : List DeclaredStep).map some).map declaredStatic) := by
-    intro p
-    induction p with
-    | nil => rfl
-    | cons s rest ih =>
-      rw [List.map_cons, List.map_cons, List.map_cons, List.map_cons, List.map_cons, ih]
-      cases s <;> rfl
-  unfold RowRegion.region RowRegion.declared
-  simp only [List.map_append]
-  rw [← path r.path, ← path r.suffix]
-  cases r.selection <;> rfl
+    initialSteps ((r.region (fun _ => none)).map observedStep) =
+      initialSteps ((r.declared.map some).map declaredStatic) := by
+  unfold RowRegion.region RowRegion.declared RowRegion.tail
+  induction r.path with
+  | nil => exact read_initial r.after
+  | cons s rest ih =>
+    cases s with
+    | field f => exact congrArg (List.cons (RStep.field f)) ih
+    | payload v f => exact congrArg (List.cons (RStep.payload v f)) ih
+    | index i => rfl
 
 private theorem declared_prefix {r : RowRegion} {steps : List RStep} {target : SPath}
     (written : writtenAs r steps = true) (pre : staticSteps steps <+: target.map SStep.code) :

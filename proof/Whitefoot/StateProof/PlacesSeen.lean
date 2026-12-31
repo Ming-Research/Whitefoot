@@ -227,23 +227,24 @@ theorem index_parts {t u : σ.Ty} (he : σ.element t = some u) {a : Owned} {z : 
 
 /-- What a selector of slots observes, in the same way. -/
 theorem group_parts {t u : σ.Ty} (he : σ.element t = some u) {a : Owned} {sel : SRowSelection}
-    (hs : ∀ lo hi, sel ≠ .interval lo hi) {o : ObservationPath} {base : Path} {x : ObservedPart}
-    (hx : x ∈ observePath σ idx (.group sel :: o) base t (some a) false) (ht : x.typed = true) :
+    (hs : ∀ lo hi, sel ≠ .interval lo hi) {picks : List (RunPick (Option Int))} {o : ObservationPath} {base : Path}
+    {x : ObservedPart} (hx : x ∈ observePath σ idx (.group sel picks :: o) base t (some a) false) (ht : x.typed = true) :
     (x.descriptor = true ∧ ∃ wd, wd ∈ layoutPaths σ t a (.group idx sel) ∧
         x.lookup = lookupOf σ t a (.group idx sel) wd ∧ x.path = base ++ wd) ∨
       (x.prefixOnly = true ∧ x.path = base) ∨ ∃ ks, σ.rowSlots t a sel idx = some ks ∧
       ∃ k ∈ ks, (base ++ σ.toRelSetting.slotPath t k) <+: x.path := by
-  rw [observe_group idx sel o base t a hs] at hx
+  rw [observe_group idx sel picks o base t a hs] at hx
   rcases List.mem_append.1 hx with hx | hx
   · rw [layoutWords_list] at hx
     obtain ⟨p, hp, rfl⟩ := List.mem_map.1 hx
     exact Or.inl ⟨rfl, p, hp, rfl, rfl⟩
   · refine Or.inr ?_
-    cases hk : σ.rowSlots t a sel idx with
+    cases hk : (σ.rowSlots t a sel idx).bind (pickRun picks) with
     | none =>
       rw [hk] at hx
       exact absurd ht (untyped (List.mem_singleton.1 hx) rfl)
-    | some ks =>
+    | some out =>
+      obtain ⟨ks, hks, among⟩ := picked_from hk
       rw [hk] at hx
       rcases List.mem_cons.1 hx with hx | hx
       · rw [hx]
@@ -253,7 +254,7 @@ theorem group_parts {t u : σ.Ty} (he : σ.element t = some u) {a : Owned} {sel 
         rcases List.mem_cons.1 hx with hx | hx
         · rw [hx]
           exact Or.inl ⟨rfl, rfl⟩
-        · exact Or.inr ⟨ks, rfl, k, hk', observe_prefix idx o _ _ _ x hx⟩
+        · exact Or.inr ⟨ks, hks, k, among k hk', observe_prefix idx o _ _ _ x hx⟩
 
 /-- A part at or below the slot `j` of a selection of slots. -/
 theorem slot_covers {sub : Subscript} {p : Place} {h c j : Nat} {offs : List Nat} (hj : j ∈ offs) (r : Path) :
@@ -388,26 +389,28 @@ theorem seen_found {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alik
         exact ⟨[k], congrArg ObservedPart.path e,
           Or.inl (Lies.last (y := .one (p.below [k])) rfl rfl trivial rfl (List.mem_singleton.2 rfl)
             (ov_covers_refl _))⟩
-  | @interval t u lo hi b l h o plain hl hh he =>
+  | @interval t u lo hi b l h picks o plain hl hh he =>
     intro p base fits x hx ht
     cases ha : ownedAt st p with
     | none =>
       rw [ha, observe_group_none, List.mem_singleton] at hx
-      exact absurd ht (untyped hx rfl)
+      exact mark _ hx rfl rfl
     | some a =>
       have fit := fits.1 p b a rfl rfl ha
       obtain ⟨n, d, c, wn, wh, wc, le⟩ := he.words a fit
       have hdesc := described ha wn wh wc
       rw [ha, observe_interval] at hx
-      cases hoff : intervalOffsets idx lo hi with
+      cases hpick : (intervalOffsets idx lo hi).bind (pickRun picks) with
       | none =>
-        rw [hoff] at hx
+        rw [hpick] at hx
         exact absurd ht (untyped (List.mem_singleton.1 hx) rfl)
-      | some offs =>
-        rw [hoff] at hx
+      | some out =>
+        obtain ⟨offs, hoff, among⟩ := picked_from hpick
+        rw [hpick] at hx
         rcases List.mem_cons.1 hx with hx | hx
         · exact mark _ hx rfl rfl
         · obtain ⟨j, hj, hx⟩ := List.mem_flatMap.1 hx
+          have hj := among j hj
           have inside : val l ≤ j ∧ j < val h := by
             have e := interval_offsets (idx := idx) (val := val)
               (pos := fun x s => idx x = some ((val s : Nat) : Int)) (fun _ _ e => e) hl hh
@@ -434,12 +437,12 @@ theorem seen_found {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alik
             exact ⟨_ ++ r, by rw [← hr, List.append_assoc],
               Or.inl (Or.inr ⟨_, Or.inr ⟨[], b, l, h, .one p, rfl, ⟨rfl, rfl⟩, cut⟩, ⟨trivial, fun _ _ => trivial⟩, e,
                 mem, cov⟩)⟩
-  | @page t u y b s o plain hy he =>
+  | @page t u y b s picks o plain hy he =>
     intro p base fits x hx ht
     cases ha : ownedAt st p with
     | none =>
       rw [ha, observe_group_none, List.mem_singleton] at hx
-      exact absurd ht (untyped hx rfl)
+      exact mark _ hx rfl rfl
     | some a =>
       have fit := fits.1 p b a rfl rfl ha
       obtain ⟨n, d, c, wn, wh, wc, le⟩ := he.words a fit
@@ -467,12 +470,12 @@ theorem seen_found {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alik
         rw [slot_at he.toWindowAlike] at hr
         obtain ⟨e, mem, cov⟩ := slot_covers (sub := tc.subscript b) (p := p) (h := d) (c := c) hj r
         exact ⟨_ ++ r, by rw [← hr, List.append_assoc], Or.inl (Lies.last bound shaped trivial sel mem cov)⟩
-  | @segment t u y b s o runs hy he =>
+  | @segment t u y b s picks o runs hy he =>
     intro p base fits x hx ht
     cases ha : ownedAt st p with
     | none =>
       rw [ha, observe_group_none, List.mem_singleton] at hx
-      exact absurd ht (untyped hx rfl)
+      exact mark _ hx rfl rfl
     | some a =>
       have fit := fits.1 p b a rfl rfl ha
       obtain ⟨n, d, c, wn, wh, wc, _⟩ := he.words a fit
@@ -505,12 +508,12 @@ theorem seen_found {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alik
           rw [slot_at he.toWindowAlike] at hr
           obtain ⟨e, mem, cov⟩ := slot_covers (sub := tc.subscript b) (p := p) (h := d) (c := c) hj r
           exact ⟨_ ++ r, by rw [← hr, List.append_assoc], Or.inl (Lies.last bound shaped trivial sel mem cov)⟩
-  | @window t u b w o plain he =>
+  | @window t u b w picks o plain he =>
     intro p base fits x hx ht
     cases ha : ownedAt st p with
     | none =>
       rw [ha, observe_group_none, List.mem_singleton] at hx
-      exact absurd ht (untyped hx rfl)
+      exact mark _ hx rfl rfl
     | some a =>
       have fit := fits.1 p b a rfl rfl ha
       obtain ⟨n, d, c, wn, wh, wc, le⟩ := he.words a fit
@@ -607,18 +610,20 @@ theorem run_found {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alike
       obtain ⟨r, hr, held⟩ := seen_found rest (fits.2 trivial _ sel) x hx ht
       rw [placed hr hej hz]
       exact held.cons bound rfl trivial sel
-  | @interval u lo hi c l h o he hl hh =>
+  | @interval u lo hi c l h picks o he hl hh =>
     rw [observe_interval] at hx
-    cases hoff : intervalOffsets idx lo hi with
+    cases hpick : (intervalOffsets idx lo hi).bind (pickRun picks) with
     | none =>
-      rw [hoff] at hx
+      rw [hpick] at hx
       exact absurd ht (untyped (List.mem_singleton.1 hx) rfl)
-    | some offs =>
-      rw [hoff] at hx
+    | some out =>
+      obtain ⟨offs, hoff, among⟩ := picked_from hpick
+      rw [hpick] at hx
       rcases List.mem_cons.1 hx with hx | hx
       · rw [hx] at hz
         exact absurd hz (at_none rfl)
       · obtain ⟨i, hi', hx⟩ := List.mem_flatMap.1 hx
+        have hi' := among i hi'
         rcases run_index he hx with hp | ⟨j, e, hj, hej, hx⟩
         · exact absurd hz (at_none hp)
         · have e : i = j := by

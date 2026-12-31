@@ -61,7 +61,7 @@ structure EntryListed [TypeSys T] [ContractReads K] (σ : StateSetting) (tc : Ty
   selects : ∀ row ∈ d.rows, row.Selects σ ty
   ranges : d.mode.isSome = true → ∀ eval, ∀ r ∈ entryRegions σ d eval,
     (∀ m rest, r = .measure m :: rest → (m == "len") = true) ∧
-      ∀ g rest, r = .group g :: rest → ∃ lo hi, g = .interval lo hi
+      ∀ g picks rest, r = .group g picks :: rest → ∃ lo hi, g = .interval lo hi
 
 /-- `EntryListed` of each reference parameter of each function that has a body, at the
 node the function begins in: `entries` gives the point and the signature of each. The

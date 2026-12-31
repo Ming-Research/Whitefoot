@@ -462,9 +462,9 @@ theorem observe_head (idx : String → Option Int) : ∀ (obs : ObservationPath)
     | every =>
       rw [step_every]
       exact here (List.mem_append_right _ List.mem_cons_self) ⟨rfl, rfl⟩
-    | group sel =>
+    | group sel picks =>
       rw [step_group]
-      cases positionsOf σ idx false ty (some a) sel with
+      cases (positionsOf σ idx false ty (some a) sel).bind (pickRun picks) with
       | none => exact here (List.mem_append_right _ List.mem_cons_self) ⟨rfl, rfl⟩
       | some offs => exact here (List.mem_append_right _ List.mem_cons_self) ⟨rfl, rfl⟩
 
@@ -619,7 +619,7 @@ theorem observe_put (laws : StateLaws σ) {s t : Store} {p : Place} {h : Option 
         intro sel k hk
         cases sel with
         | interval lo hi => exact index _ hk
-        | whole | measure _ | page _ | segment _ | window _ | all => exact stored k hk
+        | whole | measure _ | page _ | segment _ | window _ | all | reached _ => exact stored k hk
       cases step with
       | missing => simp only [observePath]
       | field f =>
@@ -670,23 +670,23 @@ theorem observe_put (laws : StateLaws σ) {s t : Store} {p : Place} {h : Option 
         congr 2
         exact flatMap_same _ fun i hi => index _ (partsApart_mono H fun _ hx =>
           List.mem_append_right _ (List.mem_cons_of_mem _ (List.mem_flatMap.2 ⟨i, hi, hx⟩)))
-      | group sel =>
+      | group sel picks =>
         rw [step_group] at H
         have hg : positionsOf σ idx false ty (some b) sel = positionsOf σ idx false ty (some a) sel ∧
             positionWords σ idx false vp ty (some b) sel = positionWords σ idx false vp ty (some a) sel := by
           have hdeps := partsApart_mono H fun _ hx => List.mem_append_left _ hx
           cases sel with
           | interval lo hi => exact ⟨rfl, rfl⟩
-          | whole | measure _ | page _ | segment _ | window _ | all =>
+          | whole | measure _ | page _ | segment _ | window _ | all | reached _ =>
             obtain ⟨hl, hd⟩ := deps_put laws hw hs ht tag size (.group idx _) hdeps
             exact ⟨Eq.symm (group_slots hl), hd⟩
         rw [step_group, step_group, hg.1, hg.2]
         congr 1
-        cases ho : positionsOf σ idx false ty (some a) sel with
+        cases ho : (positionsOf σ idx false ty (some a) sel).bind (pickRun picks) with
         | none => rfl
         | some offs =>
           rw [ho] at H
-          show absentPart vp :: offs.flatMap _ = absentPart vp :: offs.flatMap _
+          show markPart vp offs :: offs.1.flatMap _ = markPart vp offs :: offs.1.flatMap _
           congr 1
           exact flatMap_same _ fun i hi => selected sel i (partsApart_mono H fun _ hx =>
             List.mem_append_right _ (List.mem_cons_of_mem _ (List.mem_flatMap.2 ⟨i, hi, hx⟩)))
@@ -785,7 +785,7 @@ theorem observe_put_range (laws : StateLaws σ) {s t : Store} {p : Place} {h : O
       intro sel k hk
       cases sel with
       | interval lo hi => exact index _ hk
-      | whole | measure _ | page _ | segment _ | window _ | all => exact stored k hk
+      | whole | measure _ | page _ | segment _ | window _ | all | reached _ => exact stored k hk
     cases step with
     | missing => simp only [observePath]
     | field f =>
@@ -830,7 +830,7 @@ theorem observe_put_range (laws : StateLaws σ) {s t : Store} {p : Place} {h : O
       congr 1
       exact flatMap_same _ fun i hi => index _ fun part hm =>
         H part (List.mem_cons_of_mem _ (List.mem_flatMap.2 ⟨i, hi, hm⟩))
-    | group sel =>
+    | group sel picks =>
       have noWords : ∀ w, positionWords σ idx true [] ty w sel = [] := by
         intro w
         cases sel <;> first | rfl | exact bare w _
@@ -839,14 +839,14 @@ theorem observe_put_range (laws : StateLaws σ) {s t : Store} {p : Place} {h : O
           positionsOf σ idx true ty (some (projectRange s es)) sel := by
         cases sel with
         | interval lo hi => rfl
-        | whole | measure _ | page _ | segment _ | window _ | all =>
+        | whole | measure _ | page _ | segment _ | window _ | all | reached _ =>
           exact laws.projection_row_slots ty el _ _ _ idx he hcount
       rw [step_group, step_group, noWords, noWords, List.nil_append, List.nil_append, hg]
-      cases ho : positionsOf σ idx true ty (some (projectRange s es)) sel with
+      cases ho : (positionsOf σ idx true ty (some (projectRange s es)) sel).bind (pickRun picks) with
       | none => rfl
       | some offs =>
         rw [ho] at H
-        show absentPart [] :: offs.flatMap _ = absentPart [] :: offs.flatMap _
+        show markPart [] offs :: offs.1.flatMap _ = markPart [] offs :: offs.1.flatMap _
         congr 1
         exact flatMap_same _ fun i hi => selected sel i fun part hm =>
           H part (List.mem_cons_of_mem _ (List.mem_flatMap.2 ⟨i, hi, hm⟩))

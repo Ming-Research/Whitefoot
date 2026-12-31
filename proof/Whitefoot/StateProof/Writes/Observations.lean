@@ -247,14 +247,14 @@ names that. -/
 def offsetsPart (σ : StateSetting) (i : String → Option Int) (o : ObservationPath) (base : Path) (ty : σ.Ty)
     (a : Owned) (projected : Bool) : Option (List Nat × Option Nat) → List ObservedPart
   | none => [{ absentPart base with typed := false }]
-  | some offsets => markPart base offsets.2 :: offsets.1.flatMap fun j =>
+  | some offsets => markPart base offsets :: offsets.1.flatMap fun j =>
       observePath σ i (.index (Int.ofNat j) :: o) base ty (some a) projected
 
 /-- What a selection of slots observes. -/
 def slotsPart (σ : StateSetting) (i : String → Option Int) (o : ObservationPath) (base : Path) (ty : σ.Ty)
     (a : Owned) : Option (List Nat × Option Nat) → List ObservedPart
   | none => [{ absentPart base with typed := false }]
-  | some ks => markPart base ks.2 :: ks.1.flatMap (storedParts σ i o base ty (some a) false)
+  | some ks => markPart base ks :: ks.1.flatMap (storedParts σ i o base ty (some a) false)
 
 theorem positionsOf_slots {sel : SRowSelection} (hs : ∀ lo hi, sel ≠ .interval lo hi) (i : String → Option Int)
     (projected : Bool) (ty : σ.Ty) (a : Owned) :
@@ -311,7 +311,7 @@ theorem observe_group (i : String → Option Int) (sel : SRowSelection) (picks :
   cases (σ.rowSlots ty a sel i).bind (pickRun picks) with
   | none => rfl
   | some ks =>
-    exact congrArg (fun F => markPart base ks.2 :: List.flatMap F ks.1)
+    exact congrArg (fun F => markPart base ks :: List.flatMap F ks.1)
       (funext fun k => selectedParts_slots hs i o base ty (some a) false k)
 
 theorem observe_group_range (i : String → Option Int) (sel : SRowSelection) (picks : List (RunPick (Option Int)))
@@ -325,12 +325,12 @@ theorem observe_group_range (i : String → Option Int) (sel : SRowSelection) (p
   cases (σ.rowSlots (σ.projectionTy ty) a sel i).bind (pickRun picks) with
   | none => rfl
   | some ks =>
-    exact congrArg (fun F => markPart base ks.2 :: List.flatMap F ks.1) (funext fun k =>
+    exact congrArg (fun F => markPart base ks :: List.flatMap F ks.1) (funext fun k =>
       (selectedParts_slots hs i o base ty (some a) true k).trans (stored_projected i o base ty a k))
 
 theorem observe_group_none (i : String → Option Int) (sel : SRowSelection) (picks : List (RunPick (Option Int)))
     (o : ObservationPath) (base : Path) (ty : σ.Ty) :
-    observePath σ i (.group sel picks :: o) base ty none false = [{ absentPart base with typed := false }] := by
+    observePath σ i (.group sel picks :: o) base ty none false = [absentPart base] := by
   rw [step_group]
   cases sel <;> rfl
 
@@ -851,8 +851,8 @@ theorem Both.offsets (laws : StateLaws σ) (B : Both σ ty t el a b a' b') (i : 
     cases l' with
     | none => exact nomatch congrArg ObservedPart.typed (List.cons.inj h).1
     | some l' =>
-      show markPart base l.2 :: _ = markPart base l'.2 :: _
-      rw [show markPart base l.2 = markPart base l'.2 from (List.cons.inj h).1]
+      show markPart base l :: _ = markPart base l' :: _
+      rw [show markPart base l = markPart base l' from (List.cons.inj h).1]
       exact congrArg (List.cons _) (B.flat laws i o base l.1 l'.1 (List.cons.inj h).2)
 
 theorem Both.stored (laws : StateLaws σ) (B : Both σ ty t el a b a' b') (i : String → Option Int)
@@ -883,8 +883,8 @@ theorem Both.slots (laws : StateLaws σ) (B : Both σ ty t el a b a' b') (i : St
     | some l' =>
       have h1 : l.1.flatMap (storedParts σ i o base ty (some a) false) =
           l'.1.flatMap (storedParts σ i o base ty (some b) false) := (List.cons.inj h).2
-      show markPart base l.2 :: _ = markPart base l'.2 :: _
-      rw [show markPart base l.2 = markPart base l'.2 from (List.cons.inj h).1]
+      show markPart base l :: _ = markPart base l' :: _
+      rw [show markPart base l = markPart base l' from (List.cons.inj h).1]
       refine congrArg (List.cons _) (?_ : l.1.flatMap (storedParts σ i o base ty (some a') false) =
         l'.1.flatMap (storedParts σ i o base ty (some b') false))
       cases he : σ.element ty with

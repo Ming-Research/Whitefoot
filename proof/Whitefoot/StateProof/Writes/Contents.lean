@@ -490,29 +490,102 @@ theorem version_written {st S : State σ} {v u : SValuation} (hw : st.WellFormed
 
 theorem region_unmeasured {r : RowRegion} (h : r.measured = false) (eval : Term → Option Int) :
     ∀ m, ObservationStep.measure m ∉ r.region eval := by
-  have hsteps : ∀ (path : SPath) m, ObservationStep.measure m ∉ path.map (fun s => match s with
-      | .field f => ObservationStep.field f
-      | .payload v f => .payload v f
-      | .index x => ((eval (.name x)).map ObservationStep.index).getD .missing) := by
-    intro path m hm
-    obtain ⟨s, _, hs⟩ := List.mem_map.1 hm
+  have one : ∀ (s : SStep) m, s.observed eval ≠ .measure m := by
+    intro s m hs
     cases s with
-    | field _ => simp at hs
-    | payload _ _ => simp at hs
-    | index x => cases he : eval (.name x) <;> simp [he] at hs
+    | field _ => cases hs
+    | payload _ _ => cases hs
+    | index x =>
+      have hs : ((eval (.name x)).map ObservationStep.index).getD .missing = .measure m := hs
+      cases he : eval (.name x) <;> simp [he] at hs
+  have read : ∀ (t : List DeclaredStep) (m : String),
+      (.measure m ∈ (readRowSteps t).1 ∨ .measure m ∈ (readRowSteps t).2.2) → .inr (.measure m) ∈ t := by
+    intro t m
+    induction t with
+    | nil =>
+      intro h
+      rcases h with h | h <;> cases h
+    | cons d t ih =>
+      intro h
+      cases d with
+      | inl s =>
+        have skip : RegionStep.measure m ∈ RegionStep.step s :: (readRowSteps t).1 →
+            RegionStep.measure m ∈ (readRowSteps t).1 := fun h => (List.mem_cons.1 h).elim (fun e => nomatch e) id
+        refine List.mem_cons_of_mem _ (ih (.inl ?_))
+        cases s with
+        | index i => exact h.elim skip id
+        | field f => exact h.elim skip skip
+        | payload v f => exact h.elim skip skip
+      | inr sel =>
+        have skip : ∀ (picks : List (RunPick String)) (l : List RegionStep),
+            RegionStep.measure m ∈ RegionStep.select sel picks :: l → RegionStep.measure m ∈ l :=
+          fun _ _ h => (List.mem_cons.1 h).elim (fun e => nomatch e) id
+        cases hs : sel.starts with
+        | true =>
+          rw [readRowSteps_starts hs] at h
+          have h : RegionStep.measure m ∈ (if sel.ordered then
+              RegionStep.select sel (readRowSteps t).2.1 :: (readRowSteps t).2.2
+            else .select sel [] :: (readRowSteps t).1) := h.elim id id
+          refine List.mem_cons_of_mem _ (ih ?_)
+          cases ho : sel.ordered with
+          | true =>
+            rw [ho] at h
+            exact .inr (skip _ _ h)
+          | false =>
+            rw [ho] at h
+            exact .inl (skip _ _ h)
+        | false =>
+          cases sel with
+          | whole => exact List.mem_cons_of_mem _ (ih h)
+          | measure n =>
+            by_cases e : m = n
+            · rw [e]
+              exact List.mem_cons_self
+            have other : RegionStep.measure m ∈ RegionStep.measure n :: (readRowSteps t).1 →
+                RegionStep.measure m ∈ (readRowSteps t).1 := fun h => (List.mem_cons.1 h).elim
+              (fun eq => absurd (RegionStep.measure.inj eq) e) id
+            refine List.mem_cons_of_mem _ (ih (.inl (h.elim other fun h => ?_)))
+            by_cases l : n = "len"
+            · subst l
+              exact h
+            · have shape : (readRowSteps (.inr (.measure n) :: t)).2 = ([], .measure n :: (readRowSteps t).1) := by
+                simp [readRowSteps, l]
+              rw [shape] at h
+              exact other h
+          | interval lo hi => exact List.mem_cons_of_mem _ (ih (.inr (h.elim (skip _ _) id)))
+          | _ => cases hs
   intro m hm
   unfold RowRegion.region at hm
-  dsimp only at hm
   rcases List.mem_append.1 hm with h1 | h1
-  · rcases List.mem_append.1 h1 with h2 | h2
-    · exact hsteps _ m h2
-    · unfold RowRegion.measured at h
-      revert h h2
-      cases r.selection <;> intro h h2 <;> first
-        | exact absurd h2 List.not_mem_nil
-        | (simp at h; done)
-        | (simp at h2; done)
-  · exact hsteps _ m h1
+  · obtain ⟨s, _, hs⟩ := List.mem_map.1 h1
+    exact one s m hs
+  obtain ⟨s, hs, e⟩ := List.mem_map.1 h1
+  cases s with
+  | step s => exact one s m e
+  | select sel picks => cases e
+  | measure n =>
+    cases e
+    have rest : ∀ path : SPath, (.inr (.measure m) : DeclaredStep) ∉ path.map Sum.inl := by
+      intro path h
+      obtain ⟨_, _, e⟩ := List.mem_map.1 h
+      cases e
+    obtain ⟨path, selection, suffix, more⟩ := r
+    have any : (more.any fun x => match x.1 with
+        | .measure _ => true
+        | _ => false) = false := by
+      cases selection <;> first | exact h | cases h
+    rcases List.mem_cons.1 (read _ m (.inl hs)) with e | mem
+    · have e : selection = .measure m := (Sum.inr.inj e).symm
+      subst e
+      cases h
+    rcases List.mem_append.1 mem with mem | mem
+    · exact rest _ mem
+    obtain ⟨x, hx, mem⟩ := List.mem_flatMap.1 mem
+    rcases List.mem_cons.1 mem with e | mem
+    · have clear := List.any_eq_false.1 any x hx
+      rw [← Sum.inr.inj e] at clear
+      exact clear rfl
+    · exact rest _ mem
 
 /-- Whether a captured reference's value is a range. -/
 def isRange : Held → Bool

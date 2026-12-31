@@ -175,8 +175,8 @@ theorem callWritten_inv (hl : StateLaws σ) {st : State σ} (w : WF st) {info : 
     refine hposh p ?_
     unfold RowRegion.positions
     rcases List.mem_append.1 hp with hp | hp
-    · exact List.mem_append_left _ (List.mem_append_left _ hp)
-    · exact List.mem_append_right _ hp
+    · exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ hp))
+    · exact List.mem_append_left _ (List.mem_append_right _ hp)
   · rw [← Option.some.inj he]
     exact ⟨hposh, fun rv hrv => has_of_isVer (w.rootsVer rv hrv)⟩
 

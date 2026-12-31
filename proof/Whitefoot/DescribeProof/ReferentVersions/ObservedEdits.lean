@@ -216,7 +216,7 @@ theorem terminal_shown (laws : StateLaws σ) (i : String → Option Int) : ∀ (
             have same := both.2
             rw [observe_every, ← same]
             exact List.mem_append_right _ (List.mem_cons_of_mem _ (List.mem_flatMap.2 ⟨j, hjl, hx'⟩))
-    | group sel =>
+    | group sel picks =>
       cases w with
       | none =>
         rw [observe_group_none, List.mem_singleton] at hx
@@ -225,7 +225,7 @@ theorem terminal_shown (laws : StateLaws σ) (i : String → Option Int) : ∀ (
         by_cases hs : ∃ lo hi, sel = .interval lo hi
         · obtain ⟨lo, hi, rfl⟩ := hs
           rw [observe_interval] at hx
-          cases hoff : intervalOffsets i lo hi with
+          cases hoff : (intervalOffsets i lo hi).bind (pickRun picks) with
           | none =>
             rw [hoff] at hx
             exact (hno _ rfl (List.mem_singleton.1 hx)).elim
@@ -238,10 +238,10 @@ theorem terminal_shown (laws : StateLaws σ) (i : String → Option Int) : ∀ (
               rw [observe_interval, hoff]
               exact List.mem_cons_of_mem _ (List.mem_flatMap.2 ⟨j, hjl, hx'⟩)
         · have hs' : ∀ lo hi, sel ≠ .interval lo hi := fun lo hi h => hs ⟨lo, hi, h⟩
-          rw [observe_group i sel o base ty a hs'] at hx
+          rw [observe_group i sel picks o base ty a hs'] at hx
           rcases List.mem_append.1 hx with h | h
           · exact (hno x (layoutWords_marks base ty a _ x h).2 rfl).elim
-          · cases hks : σ.rowSlots ty a sel i with
+          · cases hks : (σ.rowSlots ty a sel i).bind (pickRun picks) with
             | none =>
               rw [hks] at h
               exact (hno _ rfl (List.mem_singleton.1 h)).elim
@@ -258,11 +258,12 @@ theorem terminal_shown (laws : StateLaws σ) (i : String → Option Int) : ∀ (
                   rw [stored_whole i o base ty el a k he] at hk
                   rcases List.mem_cons.1 hk with h | h
                   · exact (hno _ rfl h).elim
-                  · have hp : PartAt σ a ty (σ.toRelSetting.slotPath ty k) el := .slot he hks hkl
+                  · obtain ⟨ks, slots, among⟩ := picked_from hks
+                    have hp : PartAt σ a ty (σ.toRelSetting.slotPath ty k) el := .slot he slots (among k hkl)
                     refine closed a (hbelow a _ _ el hp h fun a' K x' hx' => ?_)
                     have same : σ.rowSlots ty a sel i = σ.rowSlots ty a' sel i :=
                       group_slots (partAt_layout laws hp K (.group i sel))
-                    rw [observe_group i sel o base ty a' hs', ← same, hks]
+                    rw [observe_group i sel picks o base ty a' hs', ← same, hks]
                     refine List.mem_append_right _ (List.mem_cons_of_mem _ (List.mem_flatMap.2 ⟨k, hkl, ?_⟩))
                     rw [stored_whole i o base ty el a' k he]
                     exact List.mem_cons_of_mem _ hx'
@@ -314,7 +315,7 @@ theorem range_shown (laws : StateLaws σ) (i : String → Option Int) {ty e : σ
     exact all _ (List.mem_map_of_mem hnl)
   | cons s' o =>
     have ho : ∀ m, ObservationStep.measure m ∉ o := fun m h => hm m (List.mem_cons_of_mem _ h)
-    have hoff : ∀ (off : Option (List Nat)) (whole : Owned → List ObservedPart), x ∈ offsetsPart σ i o [] ty a true off →
+    have hoff : ∀ (off : Option (List Nat × Option Nat)) (whole : Owned → List ObservedPart), x ∈ offsetsPart σ i o [] ty a true off →
         (∀ n a', Slots n a a' → ∀ x' ∈ offsetsPart σ i o [] ty a' true off, x' ∈ whole a') →
         ∃ n r t, x.path = n :: r ∧ TypeLeads σ (tagsOf (a.at? [n])) e r t ∧
           ∀ s y a', a.setAt (n :: (r ++ s)) y = some a' →
@@ -365,7 +366,7 @@ theorem range_shown (laws : StateLaws σ) (i : String → Option Int) {ty e : σ
         refine hindex o _ _ ho hj fun _ _ S x' hx' => ?_
         rw [observe_every_range, S.count]
         exact List.mem_cons_of_mem _ (List.mem_flatMap.2 ⟨j, hjl, hx'⟩)
-    | group sel =>
+    | group sel picks =>
       by_cases hs : ∃ lo hi, sel = .interval lo hi
       · obtain ⟨lo, hi, rfl⟩ := hs
         rw [observe_interval] at hx
@@ -373,9 +374,9 @@ theorem range_shown (laws : StateLaws σ) (i : String → Option Int) {ty e : σ
         rw [observe_interval]
         exact hx'
       · have hs' : ∀ lo hi, sel ≠ .interval lo hi := fun lo hi h => hs ⟨lo, hi, h⟩
-        rw [observe_group_range i sel o [] ty a hs'] at hx
+        rw [observe_group_range i sel picks o [] ty a hs'] at hx
         refine hoff _ _ hx fun _ a' S x' hx' => ?_
-        rw [observe_group_range i sel o [] ty a' hs', laws.projection_row_slots ty e a' a sel i he S.count]
+        rw [observe_group_range i sel picks o [] ty a' hs', laws.projection_row_slots ty e a' a sel i he S.count]
         exact hx'
 
 /-! ## Putting the shown part back -/

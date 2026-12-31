@@ -192,14 +192,15 @@ theorem listed {b : Boundary Ty RelClause} {d : FormalReads} {o : OverlapAt Ty}
     · obtain ⟨w, _, check⟩ := List.any_eq_true.mp part
       obtain ⟨rfl, entry, _⟩ := of_decide_eq_true check
       have goes : RegionReads.Goes I.chapterSetting I.cells d (fun x => eval (.name x)) v (.owned (window capacity)) (window capacity)
-          [.group (.window (partWord w))] [.part (window capacity) w] := by
+          ((partRow w).region eval) [.part (window capacity) w] := by
+        rw [show (partRow w).region eval = [.group (.window (partWord w)) []] from RowRegion.region_window eval _]
         unfold RegionReads.Goes
         rw [mode]
         exact ⟨.window (w := w) rfl (alike I capacity), .many (u := .int 8 false) rfl rfl rfl rfl⟩
       refine ⟨_, entry, rfl, fun _ => rfl, by cases w <;> rfl, [.part (window capacity) w], res.part w, goes,
         fun _ => ⟨goes, fun _ => ?_, (fun h => nomatch h)⟩⟩
-      change Whole v [.group (.window (partWord w))] [.part (window capacity) w]
-      refine ⟨rfl, by simp, by simp, ?_⟩
+      rw [show (partRow w).region eval = [.group (.window (partWord w)) []] from RowRegion.region_window eval _]
+      refine ⟨rfl, by simp, by simp, ?_, by simp⟩
       intro i z a s h
       cases i <;> simp at h
   · intro eval v _ r mem
@@ -219,6 +220,7 @@ theorem listed {b : Boundary Ty RelClause} {d : FormalReads} {o : OverlapAt Ty}
       obtain ⟨rfl, _, field⟩ := of_decide_eq_true check
       refine ⟨trivial, fun base eq => ?_⟩
       cases eq
+      rw [show (partRow w).tail = [.select (.window (partWord w)) []] from RowRegion.tail_window [] _]
       exact ⟨⟨I.cells.overModes, w, rfl, rfl, field, by cases w <;> rfl,
         by cases w <;> rfl, slots I capacity w⟩, fun _ _ => trivial⟩
 

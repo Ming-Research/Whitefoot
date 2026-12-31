@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.RegionReads
+public import Whitefoot.RegionSteps
 public import Whitefoot.StateProof.Frozen
 public import Whitefoot.StateProof.RowPlaces
 public import Whitefoot.ViewsProof.DuringCall
@@ -132,7 +133,7 @@ theorem descriptor_support (i : String → Option Int) : ∀ (o : ObservationPat
         · exact hno _ rfl h
         · obtain ⟨j, _, hin⟩ := List.mem_flatMap.1 h
           exact hindex _ hin
-    | group sel =>
+    | group sel picks =>
       rw [step_group] at hx
       rcases List.mem_append.1 hx with h | h
       · by_cases hs : ∃ lo hi, sel = .interval lo hi
@@ -153,33 +154,10 @@ theorem descriptor_support (i : String → Option Int) : ∀ (o : ObservationPat
 
 /-! ## The region of an entry read as a call reaches it -/
 
-/-- `RowRegion.reached` of one step of a region. -/
-def reachedStep : ObservationStep → ObservationStep
-  | .group (.window p) => .group (.window (reachedPart p))
-  | s => s
-
 theorem reached_word (w : WinPart) : reachedPart (partWord w) = partWord w.duringCall := by
   cases w <;> first
     | rfl
     | decide
-
-private theorem append_map {f : ObservationStep → ObservationStep} {A m m' C : ObservationPath} (ha : A.map f = A)
-    (hm : m.map f = m') (hc : C.map f = C) : A ++ m' ++ C = (A ++ m ++ C).map f := by
-  rw [List.map_append, List.map_append, ha, hm, hc]
-
-theorem region_reached (eval : Term → Option Int) (r : RowRegion) :
-    r.reached.region eval = (r.region eval).map reachedStep := by
-  obtain ⟨path, selection, suffix⟩ := r
-  have plain : ∀ (g : SStep → ObservationStep), (∀ s, reachedStep (g s) = g s) → ∀ p : SPath,
-      (p.map g).map reachedStep = p.map g := by
-    intro g hg p
-    rw [List.map_map]
-    exact List.map_congr_left fun s _ => hg s
-  cases selection <;>
-    (refine append_map (plain _ (fun s => ?_) path) rfl (plain _ (fun s => ?_) suffix) <;> cases s <;>
-      first
-        | rfl
-        | (rename_i x; dsimp only; cases eval (.name x) <;> rfl))
 
 /-! ## The way it goes -/
 
@@ -207,8 +185,8 @@ theorem seen_during {Fit : T → Owned → Prop} {idx : String → Option Int} {
   | interval plain hl hh alike => exact .interval plain hl hh alike
   | page plain hi alike => exact .page plain hi alike
   | segment plain hi alike => exact .segment plain hi alike
-  | @window t u b w o plain alike =>
-    show Seen σ tc Fit idx val t (.group (.window (reachedPart (partWord w))) :: o.map reachedStep)
+  | @window t u b w picks o plain alike =>
+    show Seen σ tc Fit idx val t (.group (.window (reachedPart (partWord w))) picks :: o.map reachedStep)
       [.part b w.duringCall]
     rw [reached_word]
     exact .window plain alike

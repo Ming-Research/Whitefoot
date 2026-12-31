@@ -116,8 +116,9 @@ theorem region_placed (lawful : LawfulCells tc) (E : ArgumentAt σ tc rt val own
 theorem region_typed (laws : StateLaws σ) (there : ReferentThere σ s ty h) {r : ObservationPath}
     (sel : Selecting σ (fun n => eval (.name n)) r ty)
     (length : heldRange h = true → ∀ m rest, r = .measure m :: rest → (m == "len") = true)
-    (given : heldRange h = true → ∀ g rest, r = .group g :: rest →
-      ∃ lo hi, g = .interval lo hi ∧ (intervalOffsets (fun n => eval (.name n)) lo hi).isSome = true) :
+    (given : heldRange h = true → ∀ g picks rest, r = .group g picks :: rest →
+      ∃ lo hi, g = .interval lo hi ∧
+        ((intervalOffsets (fun n => eval (.name n)) lo hi).bind (pickRun picks)).isSome = true) :
     ∀ y ∈ shown σ eval s ty h r, y.typed = true := by
   intro y hy
   unfold shown at hy
@@ -127,15 +128,15 @@ theorem region_typed (laws : StateLaws σ) (there : ReferentThere σ s ty h) {r 
   | ref b ks =>
     rw [content] at hy
     exact whole_typed laws _ r [] ty (some w) sel (fun _ e => by cases e; exact (Bool.and_eq_true_iff.1 there).2)
-      (fun e => nomatch e) y hy
+      y hy
   | range b es ks =>
     obtain ⟨_, _, el, he, each⟩ := there
-    refine range_typed laws _ he (b := projectRange s es) (fun i hi => ?_) sel (length rfl) (fun g rest e => ?_) y hy
+    refine range_typed laws _ he (b := projectRange s es) (fun i hi => ?_) sel (length rfl) (fun g picks rest e => ?_) y hy
     · rw [projectRange_count] at hi
       rw [projectRange_get, List.getElem?_eq_getElem hi, Option.bind_some]
       obtain ⟨c, at_, typed⟩ := each es[i] (List.getElem_mem hi)
       exact ⟨c, at_, (Bool.and_eq_true_iff.1 typed).2⟩
-    · obtain ⟨lo, hi, rfl, some_⟩ := given rfl g rest e
+    · obtain ⟨lo, hi, rfl, some_⟩ := given rfl g picks rest e
       exact some_
 
 /-- A clause's region selects no group. -/
@@ -147,8 +148,8 @@ theorem clause_plain {includeEntry : Bool} :
         Plain r := by
     intro req l mem
     obtain ⟨u, _, rfl⟩ := List.mem_map.1 mem
-    refine observation_plain _ (fun t g => ?_) u.term
-    show (if u.keepPosition σ (clausesOf d) req t then keptStep eval t else .every) ≠ .group g
+    refine observation_plain _ (fun t g p => ?_) u.term
+    show (if u.keepPosition σ (clausesOf d) req t then keptStep eval t else .every) ≠ .group g p
     split
     · unfold keptStep
       split
@@ -161,73 +162,26 @@ theorem clause_plain {includeEntry : Bool} :
     · exact clause true _ mem
   · exact clause false _ mem
 
-/-- The ends of the elements an entry selects first are positions of the entry. -/
-theorem row_ends {row : RowRegion} {lo hi : String} {rest : ObservationPath}
-    (e : row.region eval = .group (.interval lo hi) :: rest) : lo ∈ row.positions ∧ hi ∈ row.positions := by
-  have no : ∀ (p : SPath) (tail : ObservationPath), p ≠ [] →
-      p.map (stepOf eval) ++ tail ≠ .group (.interval lo hi) :: rest := by
-    intro p tail ne e
-    cases p with
-    | nil => exact ne rfl
-    | cons st p =>
-      have head : stepOf eval st = .group (.interval lo hi) := (List.cons.inj e).1
-      cases st with
-      | field f => exact nomatch (show ObservationStep.field f = _ from head)
-      | payload v f => exact nomatch (show ObservationStep.payload v f = _ from head)
-      | index n =>
-        unfold stepOf at head
-        cases hn : eval (.name n) with
-        | none => simp [hn] at head
-        | some z => simp [hn] at head
-  obtain ⟨path, selection, suffix⟩ := row
-  cases path with
-  | cons st p =>
-    have whole : ∃ tail, (st :: p).map (stepOf eval) ++ tail = RowRegion.region eval ⟨st :: p, selection, suffix⟩ := by
-      cases selection <;> exact ⟨_, (List.append_assoc _ _ _).symm⟩
-    obtain ⟨tail, eq⟩ := whole
-    exact absurd (eq.trans e) (no _ tail (List.cons_ne_nil _ _))
-  | nil =>
-    cases selection with
-    | interval l r =>
-      have head : ObservationStep.group (.interval l r) = .group (.interval lo hi) := (List.cons.inj e).1
-      cases head
-      exact ⟨by simp [RowRegion.positions], by simp [RowRegion.positions]⟩
-    | whole =>
-      cases suffix with
-      | nil => exact nomatch (show ([] : ObservationPath) = _ :: _ from e)
-      | cons st p =>
-        refine absurd ?_ (no (st :: p) [] (List.cons_ne_nil _ _))
-        rw [List.append_nil]
-        exact e
-    | _ => exact nomatch (List.cons.inj e).1
-
 omit [DecidableEq T] in
 /-- An entry's region shows typed parts. -/
 theorem row_shown (laws : StateLaws σ) (E : ArgumentAt σ tc rt val own o s targets eval d ty t u h x) {row : RowRegion}
     (mem : row ∈ d.rows) : ∀ y ∈ shown σ eval s ty h (row.region eval), y.typed = true := by
   have among : row.region eval ∈ entryRegions σ d eval := List.mem_append_left _ (List.mem_map.2 ⟨row, mem, rfl⟩)
   refine region_typed laws E.there (row_selecting row (E.listed.selects row mem) (E.counted row mem)) (fun hr => ?_)
-    fun hr g rest e => ?_
+    fun hr g picks rest e => ?_
   · exact (E.listed.ranges (E.mode.symm.trans hr) eval _ among).1
-  · obtain ⟨lo, hi, rfl⟩ := (E.listed.ranges (E.mode.symm.trans hr) eval _ among).2 g rest e
-    obtain ⟨ml, mh⟩ := row_ends e
-    obtain ⟨l, hl⟩ := E.counted row mem lo ml
-    obtain ⟨k, hk⟩ := E.counted row mem hi mh
-    refine ⟨lo, hi, rfl, ?_⟩
-    show ((eval (.name lo)).bind fun l => (eval (.name hi)).bind fun h =>
-      if 0 ≤ l ∧ 0 ≤ h then some (List.range' l.toNat (h - l).toNat) else none).isSome = true
-    rw [hl, hk]
-    exact (congrArg Option.isSome (ite_eq_left (e := none) (And.intro (Int.natCast_nonneg l) (Int.natCast_nonneg k)))).trans rfl
+  · obtain ⟨lo, hi, rfl⟩ := (E.listed.ranges (E.mode.symm.trans hr) eval _ among).2 g picks rest e
+    exact ⟨lo, hi, rfl, row_interval_given row (E.counted row mem) (e ▸ List.mem_cons_self)⟩
 
 omit [DecidableEq T] in
 /-- A clause's region shows typed parts. -/
 theorem clause_shown (laws : StateLaws σ) (E : ArgumentAt σ tc rt val own o s targets eval d ty t u h x) {r : ObservationPath}
     (mem : r ∈ (clausesOf d).regions σ eval true) : ∀ y ∈ shown σ eval s ty h r, y.typed = true := by
   have plain := clause_plain r mem
-  refine region_typed laws E.there (plain_selecting r ty plain (E.known r mem)) (fun hr => ?_) fun _ g rest e => ?_
+  refine region_typed laws E.there (plain_selecting r ty plain (E.known r mem)) (fun hr => ?_) fun _ g picks rest e => ?_
   · exact (E.listed.ranges (E.mode.symm.trans hr) eval r (List.mem_append_right _ mem)).1
   · rw [e] at plain
-    exact absurd List.mem_cons_self (plain g)
+    exact absurd List.mem_cons_self (plain g picks)
 
 /-! ## A part the states compare -/
 

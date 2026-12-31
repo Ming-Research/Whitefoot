@@ -126,10 +126,10 @@ def storedParts (σ : StateSetting) (i : String → Option Int) (o : Observation
           (w.bind fun a => a.at? (if projected then [k] else σ.toRelSetting.slotPath ty k)) false
     | none => [absentPart base]
 
-/-- The mark of a selection that succeeded, with the number of its elements where
-that is what the path names. The number is no word of the store. -/
-def markPart (base : Path) (count : Option Nat) : ObservedPart :=
-  { absentPart base with number := count.map Int.ofNat, backed := count.isNone }
+/-- The mark of a selection that succeeded, with the number of its elements. Where
+the path names that number, it is no word of the store. -/
+def markPart (base : Path) (picked : List Nat × Option Nat) : ObservedPart :=
+  { absentPart base with number := some (Int.ofNat (picked.2.getD picked.1.length)), backed := picked.2.isNone }
 
 /-- What a group lists of the element at one of its positions: an interval's
 is a subscript, any other selector's a slot. -/
@@ -519,8 +519,8 @@ theorem step_group (sel : SRowSelection) (picks : List (RunPick (Option Int))) (
     observePath σ idx (.group sel picks :: o) base ty w projected =
       positionWords σ idx projected base ty w sel ++
         (match (positionsOf σ idx projected ty w sel).bind (pickRun picks) with
-          | none => [{ absentPart base with typed := false }]
-          | some ks => markPart base ks.2 :: ks.1.flatMap fun k => selectedParts σ idx o base ty w projected sel k) := by
+          | none => [{ absentPart base with typed := w.isNone }]
+          | some ks => markPart base ks :: ks.1.flatMap fun k => selectedParts σ idx o base ty w projected sel k) := by
   first
     | rfl
     | (cases sel <;> first

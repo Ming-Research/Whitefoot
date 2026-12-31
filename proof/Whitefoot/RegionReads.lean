@@ -76,7 +76,7 @@ structure SlotsAlike (σ : StateSetting) (tc : TypeCells T) (Fit : T → Owned �
 /-- An observation of a value of the state's type and a path of chapter 9's
 from the same value go the same way: step by step, to where chapter 9's path
 ends. Where it ends in the elements of a group, each is observed whole or in
-part. A position has the value both read, or the state reads it below zero, where
+part, or only those the region goes on to pick of them. A position has the value both read, or the state reads it below zero, where
 neither selects an element. -/
 inductive Seen (σ : StateSetting) (tc : TypeCells T) (Fit : T → Owned → Prop) (idx : String → Option Int)
     (val : Valuation) : σ.Ty → ObservationPath → List (StepR T) → Prop
@@ -94,17 +94,21 @@ inductive Seen (σ : StateSetting) (tc : TypeCells T) (Fit : T → Owned → Pro
   | measure {t : σ.Ty} {m : String} {k : Nat} {o : ObservationPath} :
       (∀ a p, σ.measurePath t a m = some p → p = [k]) → WordsBesideSlots σ t →
       Seen σ tc Fit idx val t (.measure m :: o) [.measure k]
-  | interval {t u : σ.Ty} {lo hi : String} {b : T} {l h : Sym} {o : ObservationPath} : tc.segmented b = false →
+  | interval {t u : σ.Ty} {lo hi : String} {b : T} {l h : Sym} {picks : List (RunPick (Option Int))}
+      {o : ObservationPath} : tc.segmented b = false →
       idx lo = some ((val l : Nat) : Int) → idx hi = some ((val h : Nat) : Int) → SlotsAlike σ tc Fit b t u →
-      Seen σ tc Fit idx val t (.group (.interval lo hi) :: o) [.range b l h]
-  | page {t u : σ.Ty} {x : String} {b : T} {s : Sym} {o : ObservationPath} : tc.segmented b = false →
+      Seen σ tc Fit idx val t (.group (.interval lo hi) picks :: o) [.range b l h]
+  | page {t u : σ.Ty} {x : String} {b : T} {s : Sym} {picks : List (RunPick (Option Int))}
+      {o : ObservationPath} : tc.segmented b = false →
       idx x = some ((val s : Nat) : Int) → SlotsAlike σ tc Fit b t u →
-      Seen σ tc Fit idx val t (.group (.page x) :: o) [.page b s]
-  | segment {t u : σ.Ty} {x : String} {b : T} {s : Sym} {o : ObservationPath} : tc.segmented b = true →
+      Seen σ tc Fit idx val t (.group (.page x) picks :: o) [.page b s]
+  | segment {t u : σ.Ty} {x : String} {b : T} {s : Sym} {picks : List (RunPick (Option Int))}
+      {o : ObservationPath} : tc.segmented b = true →
       idx x = some ((val s : Nat) : Int) → SlotsAlike σ tc Fit b t u →
-      Seen σ tc Fit idx val t (.group (.segment x) :: o) [.segment b s]
-  | window {t u : σ.Ty} {b : T} {w : WinPart} {o : ObservationPath} : tc.segmented b = false →
-      WindowAlike σ tc Fit b t u → Seen σ tc Fit idx val t (.group (.window (partWord w)) :: o) [.part b w]
+      Seen σ tc Fit idx val t (.group (.segment x) picks :: o) [.segment b s]
+  | window {t u : σ.Ty} {b : T} {w : WinPart} {picks : List (RunPick (Option Int))} {o : ObservationPath} :
+      tc.segmented b = false → WindowAlike σ tc Fit b t u →
+      Seen σ tc Fit idx val t (.group (.window (partWord w)) picks :: o) [.part b w]
 
 /-- The same through a reference to a range of values of the type `t`: a
 subscript and a part by its ends count the range's own elements. The length of
@@ -116,9 +120,10 @@ inductive RunSeen (σ : StateSetting) (tc : TypeCells T) (Fit : T → Owned → 
   | index {u : σ.Ty} {b : T} {s : Sym} {z : Int} {o : ObservationPath} {ts : List (StepR T)} : σ.element t = some u →
       (∀ k : Nat, z = k → val s = k) → Seen σ tc Fit idx val u o ts →
       RunSeen σ tc Fit idx val t (.index z :: o) (.index b s :: ts)
-  | interval {u : σ.Ty} {lo hi : String} {b : T} {l h : Sym} {o : ObservationPath} : σ.element t = some u →
+  | interval {u : σ.Ty} {lo hi : String} {b : T} {l h : Sym} {picks : List (RunPick (Option Int))}
+      {o : ObservationPath} : σ.element t = some u →
       idx lo = some ((val l : Nat) : Int) → idx hi = some ((val h : Nat) : Int) →
-      RunSeen σ tc Fit idx val t (.group (.interval lo hi) :: o) [.range b l h]
+      RunSeen σ tc Fit idx val t (.group (.interval lo hi) picks :: o) [.range b l h]
 
 /-! ## Steps of the types they are taken from -/
 
@@ -262,7 +267,7 @@ def positionTerms (σ : StateSetting) (d : FormalReads) : List Term :=
 /-- No entry of a parameter's row goes on after a selection of many elements. Where
 one does, chapter 9's path selects nothing after the selection (`selStep`). -/
 def SelectionsEnd (d : FormalReads) : Bool :=
-  d.rows.all fun r => r.suffix.isEmpty || r.selection == .whole || r.measured
+  d.rows.all fun r => r.rest.isEmpty && (r.suffix.isEmpty || r.selection == .whole || r.measured)
 
 /-- An observation of what the parameter `d` refers to goes the way of the steps `ts`,
 which are of the types they are taken from, `t` being the parameter's type. A range is
@@ -275,11 +280,13 @@ def Goes (σ : StateSetting) (tc : TypeCells T) (d : FormalReads) (idx : String 
       ∀ b lo hi, ts = [.range b lo hi] → tc.entryView t = none
 
 /-- An observation and the steps it goes the way of end together, at a place and at no
-measure, and each subscript has the value its symbol has. -/
+measure, each selection with all it selects, and each subscript has the value its symbol
+has. -/
 def Whole (val : Valuation) (o : ObservationPath) (ts : List (StepR T)) : Prop :=
   o.length = ts.length ∧ (∀ m, StepR.measure m ∉ ts) ∧ (∀ m, ObservationStep.measure m ∉ o) ∧
-    ∀ (i : Nat) (z : Int) (b : T) (s : Sym), o[i]? = some (.index z) → ts[i]? = some (.index b s) →
-      z = ((val s : Nat) : Int)
+    (∀ (i : Nat) (z : Int) (b : T) (s : Sym), o[i]? = some (.index z) → ts[i]? = some (.index b s) →
+      z = ((val s : Nat) : Int)) ∧
+    ∀ sel picks, ObservationStep.group sel picks ∈ o → picks = []
 
 /-- A written region and the path counted for it end together at a place
 or name a measure. -/

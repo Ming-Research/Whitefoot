@@ -185,7 +185,7 @@ theorem placed_of_attributed (lawful : LawfulCells tc) (cells : o.tc = tc) {D : 
     | false =>
       refine ⟨_, Or.inr rfl, ?_⟩
       show Goes σ o.tc d _ val ty t (row.reached.region _) _
-      rw [region_reached]
+      rw [RowRegion.region_reached]
       exact goes_during goes
   obtain ⟨ts, reached, goes⟩ := way
   generalize (if step then row else row.reached) = row' at places goes

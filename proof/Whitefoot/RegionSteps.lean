@@ -314,8 +314,9 @@ private theorem pick_rename {f : String → String} {eval read : Term → Option
   cases p with
   | «at» x => exact congrArg RunPick.at (same x List.mem_cons_self)
   | within lo hi =>
-    exact congr (congrArg RunPick.within (same lo List.mem_cons_self))
-      (same hi (List.mem_cons_of_mem _ List.mem_cons_self))
+    show RunPick.within (read (.name (f lo))) (read (.name (f hi))) =
+      RunPick.within (eval (.name lo)) (eval (.name hi))
+    rw [same lo List.mem_cons_self, same hi (List.mem_cons_of_mem _ List.mem_cons_self)]
   | count => rfl
 
 theorem SStep.observed_rename {f : String → String} {eval read : Term → Option Int} {s : SStep}
@@ -418,6 +419,19 @@ theorem RowRegion.region_reached (eval : Term → Option Int) (r : RowRegion) :
         rfl
       | _ => rfl
 
+/-- With no step after it, a part of a window is all a region selects. -/
+theorem RowRegion.tail_window (path : SPath) (p : String) :
+    ({ path, selection := .window p } : RowRegion).tail = [.select (.window p) []] := by
+  show (if SRowSelection.ordered (.window p) then [RegionStep.select (.window p) []]
+    else [.select (.window p) []]) = _
+  cases SRowSelection.ordered (.window p) <;> rfl
+
+theorem RowRegion.region_window (eval : Term → Option Int) (p : String) :
+    ({ path := [], selection := .window p } : RowRegion).region eval = [.group (.window p) []] := by
+  unfold RowRegion.region
+  rw [RowRegion.tail_window]
+  rfl
+
 /-- With no step after them, `last` and `next` select at a call that runs a body
 what `filled` and `free` do. -/
 theorem reached_end (eval : Term → Option Int) (path : SPath) (p : String) :
@@ -435,11 +449,7 @@ theorem reached_end (eval : Term → Option Int) (path : SPath) (p : String) :
       show reachedStep (((eval (.name n)).map ObservationStep.index).getD .missing) =
         ((eval (.name n)).map ObservationStep.index).getD .missing
       cases eval (.name n) <;> rfl
-  · have one : ∀ q : String, ({ path, selection := .window q } : RowRegion).tail = [.select (.window q) []] := by
-      intro q
-      show (if SRowSelection.ordered (.window q) then _ else _) = _
-      cases SRowSelection.ordered (.window q) <;> rfl
-    rw [one, one]
+  · rw [RowRegion.tail_window, RowRegion.tail_window]
     rfl
 
 theorem RowRegion.positions_rename (f : String → String) (r : RowRegion) :
@@ -496,10 +506,10 @@ theorem RowRegion.measured_reached (r : RowRegion) : r.reached.measured = r.meas
     obtain ⟨s, _⟩ := x
     cases s with
     | window p =>
-      show (match (if _ then SRowSelection.reached p else .window p) with
+      show (match (if (p == "last" || p == "next") = true then SRowSelection.reached p else .window p) with
         | .measure _ => true
         | _ => false) = false
-      split <;> rfl
+      cases (p == "last" || p == "next") <;> rfl
     | _ => rfl
   cases sel with
   | window p =>

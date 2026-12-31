@@ -666,7 +666,7 @@ theorem overlayParts_named {h : Owned} {projected : Bool} {ty : σ.Ty} : ∀ (pa
 
 /-- An observation's step that selects slots, or none. -/
 def SelectsSlots : ObservationStep → Prop
-  | .index _ | .missing | .group _ => True
+  | .index _ | .missing | .group .. => True
   | _ => False
 
 /-- A step of an entry's observation is one of the changed place's path. -/
@@ -776,13 +776,13 @@ theorem slot_step {idx : String → Option Int} {s : ObservationStep} (hs : Sele
     rw [observe_missing, List.mem_singleton] at h
     rw [h] at hn
     cases hn
-  | group sel =>
+  | group sel picks =>
     rw [step_group] at h
     rcases List.mem_append.1 h with h | h
     · cases sel with
       | interval => cases h
       | _ => exact words_support h hn
-    · cases hp : positionsOf σ idx projected ty w sel with
+    · cases hp : (positionsOf σ idx projected ty w sel).bind (pickRun picks) with
       | none =>
         rw [hp] at h
         rw [List.mem_singleton.1 h] at hn
@@ -840,7 +840,7 @@ theorem none_part {idx : String → Option Int} (s : ObservationStep) (o : Obser
       · cases hn
       · obtain ⟨k, _, h⟩ := List.mem_flatMap.1 h
         exact index _ h
-  | group sel =>
+  | group sel picks =>
     rw [step_group] at h
     rcases List.mem_append.1 h with h | h
     · cases sel <;> cases h
@@ -907,7 +907,7 @@ theorem strict_below (laws : StateLaws σ) {idx : String → Option Int} (s : Ob
           · exact below k [] (observe_prefix idx o _ el _ part h)
           · cases h
   | index z => exact slots trivial
-  | group sel => exact slots trivial
+  | group sel picks => exact slots trivial
   | missing => exact slots trivial
   | every => exact absurd rfl he
   | measure m =>
@@ -1156,58 +1156,79 @@ theorem contents_covered (laws : StateLaws σ) {idx : String → Option Int} {S 
 /-! ## The observation of an entry -/
 
 /-- The steps a storage path is observed by. -/
-def pathSteps (ev : Term → Option Int) (P : SPath) : ObservationPath := ({ path := P } : RowRegion).region ev
+def pathSteps (ev : Term → Option Int) (P : SPath) : ObservationPath := P.map (SStep.observed ev)
 
-/-- The step an entry's selection is observed by. -/
-def selSteps : SRowSelection → ObservationPath
-  | .whole => []
-  | .measure m => [.measure m]
-  | sel => [.group sel]
+theorem observed_step (ev : Term → Option Int) (s : SStep) : StepOf (s.observed ev) s := by
+  cases s with
+  | field f => exact rfl
+  | payload v f => exact ⟨rfl, rfl⟩
+  | index x =>
+    show StepOf (((ev (.name x)).map ObservationStep.index).getD .missing) (.index x)
+    cases ev (.name x) <;> trivial
 
 theorem steps_path (ev : Term → Option Int) : ∀ P : SPath, StepsOf (pathSteps ev P) P
   | [] => trivial
-  | s :: P => by
-    refine ⟨?_, steps_path ev P⟩
-    cases s with
-    | field f => exact rfl
-    | payload v f => exact ⟨rfl, rfl⟩
-    | index x =>
-      show StepOf (((ev (.name x)).map ObservationStep.index).getD .missing) (.index x)
-      cases ev (.name x) <;> trivial
+  | s :: P => ⟨observed_step ev s, steps_path ev P⟩
 
-theorem region_split (ev : Term → Option Int) (r : RowRegion) :
-    r.region ev = pathSteps ev r.path ++ selSteps r.selection ++ pathSteps ev r.suffix := by
-  obtain ⟨path, sel, suffix⟩ := r
-  cases sel <;> simp [RowRegion.region, pathSteps, selSteps]
-
-theorem pathSteps_append (ev : Term → Option Int) (a b : SPath) :
-    pathSteps ev (a ++ b) = pathSteps ev a ++ pathSteps ev b := by
-  simp [RowRegion.region, pathSteps]
+/-- The steps after an entry's first path are observed by those of the place it
+names, but for a measure at their end. -/
+theorem tail_steps (ev : Term → Option Int) : ∀ {t : List RegionStep} {P : SPath} {word : Option String},
+    changedBelow t = some (P, word) → match word with
+      | none => StepsOf (t.map (RegionStep.observed ev)) P
+      | some m => ∃ S, t.map (RegionStep.observed ev) = S ++ [.measure m] ∧ StepsOf S P
+  | [], _, _, h => by
+    have h : some (([] : SPath), (none : Option String)) = some _ := h
+    cases h
+    trivial
+  | .step s :: t, _, _, h => by
+    have h : ((changedBelow t).map fun c => (s :: c.1, c.2)) = some _ := h
+    obtain ⟨⟨Q, u⟩, hq, e⟩ := Option.map_eq_some_iff.1 h
+    cases e
+    have ih := tail_steps ev hq
+    cases u with
+    | none => exact ⟨observed_step ev s, ih⟩
+    | some m =>
+      obtain ⟨S, e, hS⟩ := ih
+      exact ⟨s.observed ev :: S, congrArg (List.cons _) e, observed_step ev s, hS⟩
+  | .measure m :: t, _, _, h => by
+    have h : (if t.isEmpty then some (([] : SPath), some m) else none) = some _ := h
+    split at h
+    · next done =>
+      cases h
+      cases List.isEmpty_iff.1 done
+      exact ⟨[], rfl, trivial⟩
+    · cases h
+  | .select sel picks :: t, _, _, h => by
+    have h : (if RunPick.counts picks then none
+      else (changedBelow t).map fun c => (SStep.index "*" :: c.1, c.2)) = some _ := h
+    split at h
+    · cases h
+    obtain ⟨⟨Q, u⟩, hq, e⟩ := Option.map_eq_some_iff.1 h
+    cases e
+    have ih := tail_steps ev hq
+    cases u with
+    | none => exact ⟨trivial, ih⟩
+    | some m =>
+      obtain ⟨S, e, hS⟩ := ih
+      exact ⟨(RegionStep.select sel picks).observed ev :: S, congrArg (List.cons _) e, trivial, hS⟩
 
 theorem path_no_every (ev : Term → Option Int) (P : SPath) : ObservationStep.every ∉ pathSteps ev P :=
   walk_part.stepsOf_every _ P (steps_path ev P)
 
 theorem region_no_every (ev : Term → Option Int) (r : RowRegion) : ObservationStep.every ∉ r.region ev := by
   intro h
-  rw [region_split] at h
   rcases List.mem_append.1 h with h | h
-  · rcases List.mem_append.1 h with h | h
-    · exact path_no_every ev _ h
-    · revert h
-      cases r.selection <;> simp [selSteps]
   · exact path_no_every ev _ h
+  · obtain ⟨s, _, e⟩ := List.mem_map.1 h
+    cases s with
+    | step s => exact path_no_every ev [s] (List.mem_singleton.2 e.symm)
+    | select | measure => cases e
 
 /-- An entry's place is known from where it starts. -/
 theorem changed_above {base : SPath} {r : RowRegion} {c : ChangedPlace} (hc : r.changed base = some c) :
     c.above = none := by
-  obtain ⟨path, sel, suffix⟩ := r
-  cases sel with
-  | measure m =>
-    simp only [RowRegion.changed] at hc
-    split at hc
-    · rw [← Option.some.inj hc]
-    · cases hc
-  | _ => rw [← Option.some.inj hc]
+  obtain ⟨_, _, e⟩ := Option.map_eq_some_iff.1 hc
+  rw [← e]
 
 /-- Below a value at any path, the changed place of an entry covers what the
 entry selects there. -/
@@ -1218,71 +1239,46 @@ theorem row_covered (laws : StateLaws σ) {idx : String → Option Int} {ev : Te
     (h : part ∈ observePath σ idx (({ r with path := base ++ r.path } : RowRegion).region ev) start ty (some w)
       projected) :
     ∃ p ∈ c.partsFrom σ projected w ty, start ++ p <+: part.path := by
-  obtain ⟨path, sel, suffix⟩ := r
-  rw [region_split] at h
-  have h : part ∈ observePath σ idx (pathSteps ev (base ++ path) ++ selSteps sel ++ pathSteps ev suffix) start ty
+  obtain ⟨⟨P, word⟩, hp, e⟩ := Option.map_eq_some_iff.1 hc
+  subst e
+  have steps := tail_steps ev hp
+  have hpath := steps_path ev (base ++ r.path)
+  have h : part ∈ observePath σ idx (pathSteps ev (base ++ r.path) ++ r.tail.map (RegionStep.observed ev)) start ty
     (some w) projected := h
-  have hpath := steps_path ev (base ++ path)
-  have hsuffix := steps_path ev suffix
-  have noTail : ObservationStep.every ∉ ([] : ObservationPath) := fun he => nomatch he
-  have slots : ∀ s : ObservationStep, SelectsSlots s →
-      StepsOf (pathSteps ev (base ++ path) ++ [s] ++ pathSteps ev suffix)
-        (base ++ path ++ (SStep.index "*" :: suffix)) := by
-    intro s hs
-    rw [List.append_assoc]
-    refine stepsOf_append hpath (stepsOf_append (p := [SStep.index "*"]) ⟨?_, trivial⟩ hsuffix)
-    cases s <;> exact hs
-  cases sel with
-  | whole =>
-    have hc := Option.some.inj hc
-    subst hc
-    have h : part ∈ observePath σ idx (pathSteps ev (base ++ path) ++ [] ++ pathSteps ev suffix) start ty (some w)
-      projected := h
-    rw [List.append_nil, ← List.append_nil (pathSteps ev (base ++ path) ++ pathSteps ev suffix)] at h
-    exact contents_covered laws (stepsOf_append hpath hsuffix) noTail hn hk hb h
-  | measure m =>
-    simp only [RowRegion.changed] at hc
-    split at hc
-    · next hs =>
-      have hc := Option.some.inj hc
-      subst hc
-      rw [List.isEmpty_iff.1 hs] at h
-      have h : part ∈ observePath σ idx (pathSteps ev (base ++ path) ++ [ObservationStep.measure m] ++ []) start ty
-        (some w) projected := h
-      rw [List.append_nil] at h
-      obtain ⟨x, hx, hp⟩ := walk_part laws (tail := [.measure m])
-        (fun he => by cases List.mem_singleton.1 he) hn _ _ hpath (fun h0 => nomatch h0) start ty (some w) projected
-        hk h
-      cases hf : (projected && (base ++ path).isEmpty) with
-      | true =>
-        rw [hf, step_length, List.mem_singleton] at hp
-        rw [hp] at hn
-        cases hn
-      | false =>
-        rw [hf, step_measure] at hp
-        rcases List.mem_append.1 hp with hp | hp
-        · exact words_support hp hn
-        · have hp := List.mem_singleton.1 hp
-          cases hm : ((some w).bind fun a => a.at? x.1).bind fun a => σ.measurePath x.2 a m with
-          | none =>
-            rw [hp, hm] at hn
-            cases hn
-          | some q =>
-            rw [hm] at hp
-            refine ⟨x.1 ++ q, ?_, ?_⟩
-            · rw [partsFrom_word (c := { path := base ++ path, word := some m }) rfl hf]
-              refine List.mem_flatMap.2 ⟨x, hx, ?_⟩
-              have hm : (w.at? x.1).bind (fun a => σ.measurePath x.2 a m) = some q := hm
-              rw [hm]
-              exact List.mem_cons_self
-            · rw [hp, ← List.append_assoc]
-              exact List.prefix_refl _
-    · cases hc
-  | _ =>
-    have hc := Option.some.inj hc
-    subst hc
-    rw [← List.append_nil (_ ++ pathSteps ev suffix)] at h
-    exact contents_covered laws (slots (.group _) trivial) noTail hn hk hb h
+  cases word with
+  | none =>
+    rw [← List.append_nil (pathSteps ev (base ++ r.path) ++ r.tail.map (RegionStep.observed ev))] at h
+    exact contents_covered laws (stepsOf_append hpath steps) (fun he => nomatch he) hn hk hb h
+  | some m =>
+    obtain ⟨S, eq, hS⟩ := steps
+    rw [eq, ← List.append_assoc] at h
+    obtain ⟨x, hx, hp⟩ := walk_part laws (tail := [.measure m])
+      (fun he => by cases List.mem_singleton.1 he) hn _ _ (stepsOf_append hpath hS) (fun h0 => nomatch h0) start ty
+      (some w) projected hk h
+    cases hf : (projected && (base ++ r.path ++ P).isEmpty) with
+    | true =>
+      rw [hf, step_length, List.mem_singleton] at hp
+      rw [hp] at hn
+      cases hn
+    | false =>
+      rw [hf, step_measure] at hp
+      rcases List.mem_append.1 hp with hp | hp
+      · exact words_support hp hn
+      · have hp := List.mem_singleton.1 hp
+        cases hm : ((some w).bind fun a => a.at? x.1).bind fun a => σ.measurePath x.2 a m with
+        | none =>
+          rw [hp, hm] at hn
+          cases hn
+        | some q =>
+          rw [hm] at hp
+          refine ⟨x.1 ++ q, ?_, ?_⟩
+          · rw [partsFrom_word (c := { path := base ++ r.path ++ P, word := some m }) rfl hf]
+            refine List.mem_flatMap.2 ⟨x, hx, ?_⟩
+            have hm : (w.at? x.1).bind (fun a => σ.measurePath x.2 a m) = some q := hm
+            rw [hm]
+            exact List.mem_cons_self
+          · rw [hp, ← List.append_assoc]
+            exact List.prefix_refl _
 
 /-! ## The values an unknown tail leads to are listed -/
 

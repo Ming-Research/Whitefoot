@@ -24,7 +24,7 @@ variable {σ : StateSetting}
 
 /-- The steps a clause's read makes: no step of an effect row's region. -/
 def readStep : ObservationStep → Bool
-  | .every | .group _ => false
+  | .every | .group .. => false
   | _ => true
 
 /-- The path of a term has only the steps of a read. -/
@@ -123,7 +123,7 @@ theorem observe_typed (laws : StateLaws σ) (idx : String → Option Int) :
     obtain ⟨here, steps⟩ := Bool.and_eq_true_iff.mp (show (readStep step && rest.all readStep) = true from steps)
     cases step with
     | every => cases here
-    | group _ => cases here
+    | group => cases here
     | missing => simp [observePath]
     | field f =>
       simp only [observePath]

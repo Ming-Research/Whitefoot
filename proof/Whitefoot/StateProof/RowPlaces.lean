@@ -45,9 +45,10 @@ theorem elements_untyped (i : String → Option Int) (base : Path) (ty : σ.Ty) 
 
 theorem whole_tail {s : ObservationStep} {o : ObservationPath} {r : StepR T} {ts : List (StepR T)}
     (h : Whole val (s :: o) (r :: ts)) : Whole val o ts := by
-  obtain ⟨len, none_, clear, reads⟩ := h
+  obtain ⟨len, none_, clear, reads, all⟩ := h
   refine ⟨Nat.succ.inj len, fun m hm => none_ m (List.mem_cons_of_mem _ hm),
-    fun m hm => clear m (List.mem_cons_of_mem _ hm), fun i z b s hz hs => ?_⟩
+    fun m hm => clear m (List.mem_cons_of_mem _ hm), fun i z b s hz hs => ?_,
+    fun sel picks hm => all sel picks (List.mem_cons_of_mem _ hm)⟩
   refine reads (i + 1) z b s ?_ ?_
   · rw [List.getElem?_cons_succ]
     exact hz
@@ -132,22 +133,26 @@ theorem index_found {b : T} {t u : σ.Ty} (alike : SlotsAlike σ tc Fit b t u) (
   rw [observe_index idx _ o base t u a alike.element, hk]
   simp only [slot_at alike.toWindowAlike, value]
 
+/-- A selection with no step after it picks all it selects. -/
+theorem picked_all (ks : List Nat) : (some ks).bind (pickRun []) = some (ks, none) := rfl
+
 /-- What a selector of slots observes, where each part is typed: each slot it
 names, whole. -/
 theorem group_whole {t u : σ.Ty} (he : σ.element t = some u) {a : Owned} {sel : SRowSelection}
     (hs : ∀ lo hi, sel ≠ .interval lo hi) (base : Path)
-    (typed : ∀ x ∈ observePath σ idx [.group sel] base t (some a) false, x.typed = true) :
+    (typed : ∀ x ∈ observePath σ idx [.group sel []] base t (some a) false, x.typed = true) :
     ∃ ks, σ.rowSlots t a sel idx = some ks ∧
-      (∀ x ∈ observePath σ idx [.group sel] base t (some a) false, x.backed = true) ∧
-      ∀ k ∈ ks, ∃ x ∈ observePath σ idx [.group sel] base t (some a) false,
+      (∀ x ∈ observePath σ idx [.group sel []] base t (some a) false, x.backed = true) ∧
+      ∀ k ∈ ks, ∃ x ∈ observePath σ idx [.group sel []] base t (some a) false,
         x.support = false ∧ x.path = base ++ σ.toRelSetting.slotPath t k := by
-  rw [observe_group idx sel [] base t a hs] at typed ⊢
+  rw [observe_group idx sel [] [] base t a hs] at typed ⊢
   cases hk : σ.rowSlots t a sel idx with
   | none =>
     rw [hk] at typed
     exact absurd (typed { absentPart base with typed := false } (List.mem_append_right _ (List.mem_singleton.2 rfl)))
       Bool.false_ne_true
   | some ks =>
+    rw [picked_all]
     refine ⟨ks, rfl, fun x hx => ?_, fun k hk' => ?_⟩
     · rcases List.mem_append.1 hx with hx | hx
       · exact (supports_words base t a _ x hx).2.2
@@ -266,10 +271,10 @@ theorem seen_covers {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (ali
   -- the end at a group of slots, `ks` those the state's selector names
   have ends : ∀ {t u : σ.Ty} {b : T} {p : Place} {a : Owned} {sel : SRowSelection} {base : Path} {d c j : Nat},
       WindowAlike σ tc Fit b t u → ownedAt st p = some a → (∀ lo hi, sel ≠ .interval lo hi) →
-      (∀ x ∈ observePath σ idx [.group sel] base t (some a) false, x.typed = true) →
+      (∀ x ∈ observePath σ idx [.group sel []] base t (some a) false, x.typed = true) →
       (∀ ks, σ.rowSlots t a sel idx = some ks → (tc.subscript b).slot d c j ∈ ks) →
-      (∀ x ∈ observePath σ idx [.group sel] base t (some a) false, x.backed = true) ∧
-        ∃ x ∈ observePath σ idx [.group sel] base t (some a) false, x.support = false ∧
+      (∀ x ∈ observePath σ idx [.group sel []] base t (some a) false, x.backed = true) ∧
+        ∃ x ∈ observePath σ idx [.group sel []] base t (some a) false, x.support = false ∧
           ∃ r, x.path = base ++ r ∧ p.below r = p.below (Layout.slotPath ((tc.subscript b).slot d c j)) := by
     intro t u b p a sel base d c j he _ hs typed mem
     obtain ⟨ks, hks, backed, each⟩ := group_whole (idx := idx) he.element hs base typed
@@ -327,7 +332,7 @@ theorem seen_covers {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (ali
   | @index t u b s z' o ts plain _ he rest ih =>
     intro whole p base X e z fits stands vs hm hc above typed
     have at_ : z' = ((val s : Nat) : Int) :=
-      whole.2.2.2 0 z' b s (by rw [List.getElem?_cons_zero]) (by rw [List.getElem?_cons_zero])
+      whole.2.2.2.1 0 z' b s (by rw [List.getElem?_cons_zero]) (by rw [List.getElem?_cons_zero])
     subst at_
     obtain ⟨⟨bound, shaped⟩, y, hy, next⟩ := selects_step stands (fun _ _ _ eq => by cases eq)
     obtain ⟨n, d, c, hd⟩ := shaped_words (show (Sel.one p).lenShaped tc st b = true from shaped)
@@ -364,10 +369,11 @@ theorem seen_covers {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (ali
   | @measure t m k o _ _ =>
     intro whole
     exact absurd (List.mem_singleton.2 rfl) (whole.2.1 k)
-  | @interval t u lo hi b l h o plain hl hh he =>
+  | @interval t u lo hi b l h picks o plain hl hh he =>
     intro whole p base X e z fits stands _ hm hc above _
     have none_ := whole_one whole
     subst none_
+    cases whole.2.2.2.2 _ _ List.mem_cons_self
     obtain ⟨⟨n, d, c⟩, hd, cut⟩ := Option.bind_eq_some_iff.1 (selects_range stands)
     have cut : (if !tc.segmented b && decide (n ≤ c) then
         some (Sel.elems p.run (slotPlaces (tc.subscript b) p d c (offsets (val l) (min (val h) n))))
@@ -379,7 +385,7 @@ theorem seen_covers {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (ali
     obtain ⟨wn, wh, wc⟩ := words_of ha hd
     have offs := interval_offsets (idx := idx) (val := val) (pos := fun x s => idx x = some ((val s : Nat) : Int))
       (fun _ _ e => e) hl hh
-    rw [ha, observe_interval, offs]
+    rw [ha, observe_interval, offs, picked_all]
     refine ⟨fun x hx => ?_, ?_⟩
     · rcases List.mem_cons.1 hx with hx | hx
       · rw [hx]
@@ -394,10 +400,11 @@ theorem seen_covers {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (ali
       show x ∈ observePath σ idx [.index ((j : Nat) : Int)] base t (some a) false
       rw [index_found (idx := idx) he plain ha (fits.1 p b a rfl rfl ha) wn wh wc (by omega) [] base]
       exact List.mem_append_right _ (List.mem_cons_of_mem _ hx)
-  | @page t u y b s o plain hs he =>
+  | @page t u y b s picks o plain hs he =>
     intro whole p base X e z fits stands _ hm hc above typed
     have none_ := whole_one whole
     subst none_
+    cases whole.2.2.2.2 _ _ List.mem_cons_self
     obtain ⟨⟨_, shaped⟩, y', hy, next⟩ := selects_step stands (fun _ _ _ eq => by cases eq)
     have shaped' : ((Sel.one p).lenShaped tc st b && decide (0 < tc.pageSize b)) = true := shaped
     obtain ⟨n, d, c, hd⟩ := shaped_words (Bool.and_eq_true_iff.1 shaped').1
@@ -414,10 +421,11 @@ theorem seen_covers {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (ali
     refine ends he.toWindowAlike ha (fun _ _ e => by cases e) typed fun ks hks => ?_
     obtain ⟨_, rfl⟩ := he.page plain a n d c (fits.1 p b a rfl rfl ha) wn wh wc y idx (val s) ks hs hks
     exact List.mem_map.2 ⟨j, hj, rfl⟩
-  | @segment t u y b s o runs hs he =>
+  | @segment t u y b s picks o runs hs he =>
     intro whole p base X e z fits stands _ hm hc above typed
     have none_ := whole_one whole
     subst none_
+    cases whole.2.2.2.2 _ _ List.mem_cons_self
     obtain ⟨⟨bound, shaped⟩, y', hy, next⟩ := selects_step stands (fun _ _ _ eq => by cases eq)
     cases ha : ownedAt st p with
     | none =>
@@ -471,10 +479,11 @@ theorem seen_covers {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (ali
           · rw [extent] at ext
             cases ext
             exact List.mem_map.2 ⟨j, hj, rfl⟩
-  | @window t u b w o plain he =>
+  | @window t u b w picks o plain he =>
     intro whole p base X e z fits stands _ hm hc above typed
     have none_ := whole_one whole
     subst none_
+    cases whole.2.2.2.2 _ _ List.mem_cons_self
     obtain ⟨⟨_, shaped⟩, y', hy, next⟩ := selects_step stands (fun _ _ _ eq => by cases eq)
     obtain ⟨n, d, c, hd⟩ := shaped_words (show (Sel.one p).lenShaped tc st b = true from shaped)
     have sel : selStep tc val st (.one p) (.part b w) =
@@ -545,7 +554,7 @@ theorem run_covers {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alik
   | measure m o => exact absurd List.mem_cons_self (whole.2.2.1 m)
   | @index u c s z' o ts hu _ rest =>
     have at_ : z' = ((val s : Nat) : Int) :=
-      whole.2.2.2 0 z' c s (by rw [List.getElem?_cons_zero]) (by rw [List.getElem?_cons_zero])
+      whole.2.2.2.1 0 z' c s (by rw [List.getElem?_cons_zero]) (by rw [List.getElem?_cons_zero])
     subst at_
     obtain ⟨⟨bound, _⟩, y, hy, next⟩ := selects_step stands (fun _ _ _ eq => by cases eq)
     have inside : val s < es.length := of_decide_eq_true (show decide (val s < es.length) = true from bound)
@@ -574,9 +583,10 @@ theorem run_covers {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alik
         rw [placed hr.symm hes]
         rfl
     · rw [placed (r := r) hr hes, eq]
-  | @interval u lo hi c l h o hu hl hh =>
+  | @interval u lo hi c l h picks o hu hl hh =>
     have none_ := whole_one whole
     subst none_
+    cases whole.2.2.2.2 _ _ List.mem_cons_self
     have hy : (if b.keyed then none else some (Sel.elems b ((es.drop (val l)).take (val h - val l)))) =
         some X := selects_range stands
     cases keyed : b.keyed with
@@ -588,7 +598,7 @@ theorem run_covers {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alik
       cases hy
       have offs := interval_offsets (idx := idx) (val := val) (pos := fun x s => idx x = some ((val s : Nat) : Int))
         (fun _ _ e => e) hl hh
-      rw [observe_interval, offs]
+      rw [observe_interval, offs, picked_all]
       have each : ∀ i, i < es.length → observePath σ idx [.index (Int.ofNat i)] [] t (some (projectRange st es)) true =
           { absentPart [] with number := some (Int.ofNat i) } ::
             observePath σ idx [] [i] u ((projectRange st es).at? [i]) false := fun i inside =>

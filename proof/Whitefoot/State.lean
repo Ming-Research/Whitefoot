@@ -1323,11 +1323,28 @@ def observePath (σ : StateSetting) (idx : String → Option Int) :
         | .interval .. => []
         | _ => dependencies (.group idx sel)
       deps ++ (match positions with
-      | none => [{ absent with typed := false }]
+      | none => [{ absent with typed := w.isNone }]
       | some picked =>
-        { absent with number := picked.2.map Int.ofNat, backed := picked.2.isNone } :: picked.1.flatMap fun i => match sel with
+        { absent with number := some (Int.ofNat (picked.2.getD picked.1.length)), backed := picked.2.isNone } :: picked.1.flatMap fun i => match sel with
         | .interval .. => atIndex (Int.ofNat i)
         | _ => atStored i)
+
+/-- Picks that end at the number of the elements select none. -/
+theorem pickRun_count : ∀ {picks : List (RunPick (Option Int))} {ks out : List Nat} {n : Nat},
+    pickRun picks ks = some (out, some n) → out = []
+  | [], _, _, _, h => by cases h
+  | .at none :: _, _, _, _, h => nomatch h
+  | .at (some _) :: rest, _, _, _, h => pickRun_count (picks := rest) h
+  | .within none _ :: _, _, _, _, h => nomatch h
+  | .within (some _) none :: _, _, _, _, h => nomatch h
+  | .within (some _) (some _) :: rest, _, _, _, h => by
+    unfold pickRun at h
+    split at h
+    · exact pickRun_count (picks := rest) h
+    · cases h
+  | .count :: _, _, _, _, h => by
+    cases h
+    rfl
 
 /-- What a path picks of a selection, it picks among its elements. -/
 theorem picked_from {picks : List (RunPick (Option Int))} {l : Option (List Nat)} {out : List Nat × Option Nat}

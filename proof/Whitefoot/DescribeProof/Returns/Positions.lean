@@ -65,18 +65,18 @@ theorem goes {d : FormalReads} {t : T} (h : RegionReads.Goes σ tc d i val ty t 
 
 private theorem measure {s : ObservationStep} {m : String} (eq : ObservationStep.rename f s = .measure m) : s = .measure m := by
   cases s with
-  | group sel => cases eq
+  | group sel picks => cases eq
   | _ => exact eq
 
 private theorem index {s : ObservationStep} {z : Int} (eq : ObservationStep.rename f s = .index z) : s = .index z := by
   cases s with
-  | group sel => cases eq
+  | group sel picks => cases eq
   | _ => exact eq
 
 theorem whole (f : String → String) (h : RegionReads.Whole val o ts) :
     RegionReads.Whole val (o.map (ObservationStep.rename f)) ts := by
-  obtain ⟨len, none_, clear, reads⟩ := h
-  refine ⟨by rw [List.length_map, len], none_, fun m hm => ?_, fun k z b s hz hs => ?_⟩
+  obtain ⟨len, none_, clear, reads, runs⟩ := h
+  refine ⟨by rw [List.length_map, len], none_, fun m hm => ?_, fun k z b s hz hs => ?_, fun sel picks hg => ?_⟩
   · obtain ⟨r, hr, eq⟩ := List.mem_map.mp hm
     rw [measure eq] at hr
     exact clear m hr
@@ -84,6 +84,12 @@ theorem whole (f : String → String) (h : RegionReads.Whole val o ts) :
     obtain ⟨r, hr, eq⟩ := Option.map_eq_some_iff.mp hz
     rw [index eq] at hr
     exact reads k z b s hr hs
+  · obtain ⟨r, hr, eq⟩ := List.mem_map.mp hg
+    cases r with
+    | group sel' picks' =>
+      cases eq
+      exact runs sel' picks hr
+    | _ => cases eq
 
 /-- The same concrete steps count the substituted region. -/
 theorem counted {d : FormalReads} {t : T} {row actual : RowRegion} {eval read : Term → Option Int}

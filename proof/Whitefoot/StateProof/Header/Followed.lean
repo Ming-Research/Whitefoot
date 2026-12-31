@@ -339,14 +339,14 @@ observed as `x`, so is the overlay of `o` that takes those places from `x`. -/
 theorem overlay_observed (laws : StateLaws σ) {cs : List ChangedPlace} (ok : cs.any ChangedPlace.everyValue = false)
     {pj : Bool} {ty : σ.Ty} {o y : Owned} (x : Owned)
     (ends : DiffersAt (namedAt σ cs pj ty) (roomsAt σ cs pj ty) o y) (idx : String → Option Int)
-    {region : ObservationPath} (divides : Divides region) (base : Path)
+    {region : ObservationPath} (base : Path)
     (count : pj = true → (σ.element ty).isSome = true ∧ y.partCount = x.partCount)
     (same : observePath σ idx region base ty (some y) pj = observePath σ idx region base ty (some x) pj) :
     observePath σ idx region base ty (some (headerOverlay σ pj o x ty cs)) pj =
       observePath σ idx region base ty (some x) pj := by
   rcases overlay_of_differs laws ok x ends with whole | parts
   · rw [whole]
-  · exact (observe_blend idx laws (overlays_blend laws ok) region divides pj base ty y x _ count
+  · exact (observe_blend idx laws (overlays_blend laws ok) region pj base ty y x _ count
       ⟨_, _, o, .root cs pj ty, parts⟩ same).trans same
 
 /-- A content that differs from `o` only at the listed places is the overlay of `o`

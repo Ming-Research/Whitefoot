@@ -84,46 +84,97 @@ theorem cut_of_prefix {d : FormalReads} {t : T} {ts : List (StepR T)} {store : S
       rw [stepsEq]
       exact TypedPath.run_take goes.1 _
 
-private theorem group_cut (pre post : ObservationPath) (x y : SRowSelection)
-    (cut : CutAt σ ty (pre ++ .group x :: post) steps) :
-    CutAt σ ty (pre ++ .group y :: post) steps := by
-  induction pre generalizing ty steps with
-  | nil =>
-    rw [List.nil_append] at cut
-    cases cut
-    exact .stop
-  | cons s pre ih =>
-    rw [List.cons_append] at cut ⊢
-    cases cut with
-    | stop => exact .stop
-    | field part rest => exact .field part (ih rest)
-    | payload part rest => exact .payload part (ih rest)
-    | measure word words => exact .measure word words
+/-! ## The offsets do not matter
 
-private theorem group_measure (pre post : ObservationPath) (x y : SRowSelection)
-    (head : ∃ m rest, pre ++ .group x :: post = .measure m :: rest) :
-    ∃ m rest, pre ++ .group y :: post = .measure m :: rest := by
-  obtain ⟨m, rest, eq⟩ := head
-  cases pre with
-  | nil => cases eq
-  | cons s ss =>
-    have first := (List.cons.inj eq).1
-    subst s
-    exact ⟨m, _, rfl⟩
+A cut entry ends before every subscript, so the same entry covers the region
+whatever values its offsets have. It ends before every selection too, whatever part
+is selected and whatever is picked of it. -/
+
+def offset : ObservationStep → Bool
+  | .index _ | .missing => true
+  | _ => false
+
+inductive AlikeRegions : ObservationPath → ObservationPath → Prop
+  | nil : AlikeRegions [] []
+  | same (s) {o o'} : AlikeRegions o o' → AlikeRegions (s :: o) (s :: o')
+  | groups {g g' p p' o o'} : AlikeRegions o o' → AlikeRegions (.group g p :: o) (.group g' p' :: o')
+  | offsets {x y o o'} : offset x = true → offset y = true → AlikeRegions o o' → AlikeRegions (x :: o) (y :: o')
+
+theorem AlikeRegions.refl : ∀ o, AlikeRegions o o
+  | [] => .nil
+  | s :: o => .same s (.refl o)
+
+theorem AlikeRegions.append {o o' p p' : ObservationPath} (first : AlikeRegions o o')
+    (last : AlikeRegions p p') : AlikeRegions (o ++ p) (o' ++ p') := by
+  induction first with
+  | nil => exact last
+  | same s _ ih => exact .same s ih
+  | groups _ ih => exact .groups ih
+  | offsets hx hy _ ih => exact .offsets hx hy ih
+
+private theorem region_alike (row : RowRegion) (e e' : Term → Option Int) :
+    AlikeRegions (row.region e) (row.region e') := by
+  have key : ∀ x : Option Int, offset ((x.map ObservationStep.index).getD .missing) = true := by
+    intro x
+    cases x <;> rfl
+  have one : ∀ (s : SStep) {o o'}, AlikeRegions o o' → AlikeRegions (s.observed e :: o) (s.observed e' :: o') := by
+    intro s o o' ih
+    cases s with
+    | field => exact .same _ ih
+    | payload => exact .same _ ih
+    | index => exact .offsets (key _) (key _) ih
+  unfold RowRegion.region
+  refine AlikeRegions.append ?_ ?_
+  · induction row.path with
+    | nil => exact .nil
+    | cons s _ ih => exact one s ih
+  · induction row.tail with
+    | nil => exact .nil
+    | cons s _ ih =>
+      cases s with
+      | step s => exact one s ih
+      | measure => exact .same _ ih
+      | select => exact .groups ih
+
+private theorem cut_alike {o o' : ObservationPath} (cut : CutAt σ ty o steps) (alike : AlikeRegions o o') :
+    CutAt σ ty o' steps := by
+  induction cut generalizing o' with
+  | stop => exact .stop
+  | field part _ ih =>
+    cases alike with
+    | same _ rest => exact .field part (ih rest)
+    | offsets bad => exact absurd bad Bool.false_ne_true
+  | payload part _ ih =>
+    cases alike with
+    | same _ rest => exact .payload part (ih rest)
+    | offsets bad => exact absurd bad Bool.false_ne_true
+  | measure word words =>
+    cases alike with
+    | same => exact .measure word words
+    | offsets bad => exact absurd bad Bool.false_ne_true
+
+private theorem reached_alike : ∀ o : ObservationPath, AlikeRegions o (o.map reachedStep)
+  | [] => .nil
+  | .group g picks :: o => by
+    have ih := reached_alike o
+    cases g with
+    | window p => exact .groups ih
+    | _ => exact .same _ ih
+  | .field _ :: o | .payload _ _ :: o | .index _ :: o | .every :: o | .measure _ :: o | .missing :: o =>
+    .same _ (reached_alike o)
 
 theorem CutSelects.reached {row : RowRegion} {eval : Term → Option Int}
     (cut : CutSelects σ ty h (row.region eval) path) :
     CutSelects σ ty h (row.reached.region eval) path := by
-  unfold RowRegion.reached
-  cases sel : row.selection <;> try exact cut
-  case window p =>
-    simp only [RowRegion.region, sel, List.append_assoc, List.singleton_append] at cut ⊢
-    cases h with
-    | owned => exact False.elim cut
-    | ref => exact group_cut _ _ _ _ cut
-    | range =>
-      refine Or.imp_right ?_ cut
-      exact group_measure _ _ _ _
+  rw [RowRegion.region_reached]
+  have alike := reached_alike (row.region eval)
+  cases h with
+  | owned => exact False.elim cut
+  | ref => exact cut_alike cut alike
+  | range =>
+    refine Or.imp_right ?_ cut
+    rintro ⟨m, rest, eq⟩
+    exact ⟨m, rest.map reachedStep, by rw [eq]; rfl⟩
 
 variable [DecidableEq T] [TypeSys T] [ContractReads K] {own : Boundary T K}
   {o : OverlapAt T} {d : FormalReads} {t : T} {body : Body T}
@@ -164,72 +215,6 @@ theorem row_cut {eval : Term → Option Int} {row : RowRegion} {store : Store} {
     exact List.take_prefix _ _
   have selected := cut_of_prefix goes held pre
   exact ⟨x, hx, eq_of_beq (cats.trans write), param.trans rootEq.symm, pre, selected, selected.reached⟩
-
-/-! ## The offsets do not matter
-
-A cut entry ends before every subscript, so the same entry covers the region
-whatever values its offsets have. -/
-
-def offset : ObservationStep → Bool
-  | .index _ | .missing => true
-  | _ => false
-
-inductive AlikeRegions : ObservationPath → ObservationPath → Prop
-  | nil : AlikeRegions [] []
-  | same (s) {o o'} : AlikeRegions o o' → AlikeRegions (s :: o) (s :: o')
-  | offsets {x y o o'} : offset x = true → offset y = true → AlikeRegions o o' → AlikeRegions (x :: o) (y :: o')
-
-theorem AlikeRegions.refl : ∀ o, AlikeRegions o o
-  | [] => .nil
-  | s :: o => .same s (.refl o)
-
-theorem AlikeRegions.append {o o' p p' : ObservationPath} (first : AlikeRegions o o')
-    (last : AlikeRegions p p') : AlikeRegions (o ++ p) (o' ++ p') := by
-  induction first with
-  | nil => exact last
-  | same s _ ih => exact .same s ih
-  | offsets hx hy _ ih => exact .offsets hx hy ih
-
-private theorem region_alike (row : RowRegion) (e e' : Term → Option Int) :
-    AlikeRegions (row.region e) (row.region e') := by
-  have key : ∀ x : Option Int, offset ((x.map ObservationStep.index).getD .missing) = true := by
-    intro x
-    cases x <;> rfl
-  unfold RowRegion.region
-  dsimp only
-  refine (AlikeRegions.append ?_ (.refl _)).append ?_
-  · induction row.path with
-    | nil => exact .nil
-    | cons s _ ih =>
-      cases s with
-      | field => exact .same _ ih
-      | payload => exact .same _ ih
-      | index => exact .offsets (key _) (key _) ih
-  · induction row.suffix with
-    | nil => exact .nil
-    | cons s _ ih =>
-      cases s with
-      | field => exact .same _ ih
-      | payload => exact .same _ ih
-      | index => exact .offsets (key _) (key _) ih
-
-omit [DecidableEq T] [TypeSys T] [ContractReads K] in
-private theorem cut_alike {o o' : ObservationPath} (cut : CutAt σ ty o steps) (alike : AlikeRegions o o') :
-    CutAt σ ty o' steps := by
-  induction cut generalizing o' with
-  | stop => exact .stop
-  | field part _ ih =>
-    cases alike with
-    | same _ rest => exact .field part (ih rest)
-    | offsets bad => exact absurd bad Bool.false_ne_true
-  | payload part _ ih =>
-    cases alike with
-    | same _ rest => exact .payload part (ih rest)
-    | offsets bad => exact absurd bad Bool.false_ne_true
-  | measure word words =>
-    cases alike with
-    | same => exact .measure word words
-    | offsets bad => exact absurd bad Bool.false_ne_true
 
 omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 theorem CutSelects.offsets {row : RowRegion} {e : Term → Option Int} (cut : CutSelects σ ty h (row.region e) path)

@@ -202,7 +202,7 @@ theorem observed_settled (laws : StateLaws σ) (wf : entering.WellFormed = true)
     unfold seen observedEach at alike ⊢
     dsimp only at alike ⊢
     refine List.map_congr_left fun path mem => ?_
-    exact overlay_observed laws (backedge_listed kept next takes first last).1 x ends _ (regions_divide d _ _ path mem)
+    exact overlay_observed laws (backedge_listed kept next takes first last).1 x ends _
       [] count (List.map_inj_left.1 alike.symm path mem)
 
 end Iterations

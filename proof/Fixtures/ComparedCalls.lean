@@ -663,12 +663,13 @@ theorem writesListed :
       { path := [], selection := .measure "len" }] at mem
     rcases List.mem_cons.mp mem with rfl | mem
     · have goes : Goes (setting reads) atCall.tc bReads (fun x => eval (.name x)) val window FTy.record
-          [.group (.window "next")] [.part FTy.record .next] :=
-        ⟨.window (w := .next) rfl (alike reads).toWindowAlike, .many (u := .u64) rfl rfl rfl rfl⟩
+          (({ path := [], selection := .window "next" } : RowRegion).region eval) [.part FTy.record .next] := by
+        rw [RowRegion.region_window]
+        exact ⟨.window (w := .next) rfl (alike reads).toWindowAlike, .many (u := .u64) rfl rfl rfl rfl⟩
       refine ⟨ent .writes "b" [.part .next], by decide +kernel, rfl, fun _ => rfl, rfl,
         [.part FTy.record .next], rfl, goes, fun _ => ⟨goes, fun _ => ?_, fun h => nomatch h⟩⟩
-      change Whole val [.group (.window "next")] [.part FTy.record .next]
-      refine ⟨rfl, by simp, by simp, ?_⟩
+      rw [RowRegion.region_window]
+      refine ⟨rfl, by simp, by simp, ?_, by simp⟩
       intro i z b s h
       cases i <;> simp at h
     · cases List.mem_singleton.mp mem
@@ -685,6 +686,7 @@ theorem writesListed :
     rcases List.mem_cons.mp mem with rfl | mem
     · refine ⟨trivial, fun b h => ?_⟩
       cases h
+      rw [RowRegion.tail_window]
       exact ⟨selects reads, fun _ _ => trivial⟩
     · cases List.mem_singleton.mp mem
       refine ⟨trivial, fun b h => ?_⟩

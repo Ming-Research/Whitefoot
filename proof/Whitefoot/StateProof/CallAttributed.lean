@@ -169,11 +169,20 @@ theorem reachedStep_measure {s : ObservationStep} {m : String} (h : reachedStep 
   · exact h
 
 omit [DecidableEq T] in
+theorem reachedStep_group {s : ObservationStep} {sel : SRowSelection} {picks : List (RunPick (Option Int))}
+    (h : reachedStep s = .group sel picks) : ∃ sel', s = .group sel' picks := by
+  unfold reachedStep at h
+  split at h
+  · cases h
+    exact ⟨_, rfl⟩
+  · exact ⟨_, h⟩
+
+omit [DecidableEq T] in
 theorem whole_reached {o : ObservationPath} {ts : List (StepR T)} (h : Whole val o ts) :
     Whole val (o.map reachedStep) (stepsDuringCall ts) := by
-  obtain ⟨len, none_, clear, reads⟩ := h
+  obtain ⟨len, none_, clear, reads, runs⟩ := h
   refine ⟨by rw [List.length_map, duringCall_length, len], fun m hm => none_ m (duringCall_measure hm), fun m hm => ?_,
-    fun i z b s hz hs => ?_⟩
+    fun i z b s hz hs => ?_, fun sel picks hg => ?_⟩
   · obtain ⟨r, hr, eq⟩ := List.mem_map.1 hm
     rw [reachedStep_measure eq] at hr
     exact clear m hr
@@ -188,6 +197,9 @@ theorem whole_reached {o : ObservationPath} {ts : List (StepR T)} (h : Whole val
     · cases r' <;> first
         | (rw [same]; rfl)
         | cases same
+  · obtain ⟨r, hr, eq⟩ := List.mem_map.1 hg
+    obtain ⟨sel', rfl⟩ := reachedStep_group eq
+    exact runs sel' picks hr
 
 /-! ## An entry that ends at a measure -/
 
@@ -401,19 +413,15 @@ omit [DecidableEq T] in
 /-- An offset a row's region has is the value of a position of the row. -/
 theorem region_index {row : RowRegion} {eval : Term → Option Int} {z : Int}
     (h : ObservationStep.index z ∈ row.region eval) : ∃ x ∈ row.positions, eval (.name x) = some z := by
-  have path : ∀ p : SPath, ObservationStep.index z ∈ (p.map fun s => match s with
-      | .field f => ObservationStep.field f
-      | .payload v f => .payload v f
-      | .index x => ((eval (.name x)).map ObservationStep.index).getD .missing) →
-      ∃ x ∈ p.subscripts, eval (.name x) = some z := by
-    intro p hp
-    obtain ⟨s, hs, eq⟩ := List.mem_map.1 hp
+  have one : ∀ s : SStep, ObservationStep.index z = s.observed eval →
+      ∃ x ∈ SPath.subscripts [s], eval (.name x) = some z := by
+    intro s eq
     cases s with
     | field => cases eq
     | payload => cases eq
     | index x =>
-      refine ⟨x, List.mem_filterMap.2 ⟨_, hs, rfl⟩, ?_⟩
-      dsimp only at eq
+      refine ⟨x, List.mem_cons_self, ?_⟩
+      have eq : ObservationStep.index z = ((eval (.name x)).map ObservationStep.index).getD .missing := eq
       cases hx : eval (.name x) with
       | none =>
         rw [hx] at eq
@@ -423,18 +431,19 @@ theorem region_index {row : RowRegion} {eval : Term → Option Int} {z : Int}
         cases eq
         rfl
   unfold RowRegion.region at h
-  dsimp only at h
-  unfold RowRegion.positions
   rcases List.mem_append.1 h with h | h
-  · rcases List.mem_append.1 h with h | h
-    · obtain ⟨x, hx, at_⟩ := path _ h
-      exact ⟨x, List.mem_append_left _ (List.mem_append_left _ hx), at_⟩
-    · exfalso
-      cases hs : row.selection <;> rw [hs] at h <;> first
-        | (cases List.mem_singleton.1 h; done)
-        | (cases h; done)
-  · obtain ⟨x, hx, at_⟩ := path _ h
-    exact ⟨x, List.mem_append_right _ hx, at_⟩
+  · obtain ⟨s, hs, eq⟩ := List.mem_map.1 h
+    obtain ⟨x, hx, at_⟩ := one s eq.symm
+    obtain ⟨y, hy, e⟩ := List.mem_filterMap.1 hx
+    rw [List.mem_singleton.1 hy] at e
+    exact ⟨x, RowRegion.positions_path (List.mem_filterMap.2 ⟨s, hs, e⟩), at_⟩
+  · obtain ⟨s, hs, eq⟩ := List.mem_map.1 h
+    cases s with
+    | step s =>
+      obtain ⟨x, hx, at_⟩ := one s eq.symm
+      exact ⟨x, RowRegion.positions_tail hs hx, at_⟩
+    | measure m => cases eq
+    | select sel picks => cases eq
 
 /-! ## What lies under a beginning of the path -/
 
@@ -560,14 +569,14 @@ theorem counted_places {row : RowRegion} {d : FormalReads} {eval : Term → Opti
   obtain ⟨goes, whole, measured⟩ := counted
   have goes' : Goes σ tc d (fun x => eval (.name x)) val ty t
       (row.reached.region eval) (stepsDuringCall ts) := by
-    rw [region_reached]
+    rw [RowRegion.region_reached]
     exact goes_during goes
   obtain ⟨good, each⟩ := places_parts places
   cases hm : row.measured with
   | false =>
     have whole' : Whole val (row.reached.region eval)
         (stepsDuringCall ts) := by
-      rw [region_reached]
+      rw [RowRegion.region_reached]
       exact whole_reached (whole hm)
     obtain ⟨ps', places', under⟩ := row_covers goes' whole' hmode sel fits' stands' vs' hc' hc
       above fun y hy => (good y hy).1
@@ -581,7 +590,7 @@ theorem counted_places {row : RowRegion} {d : FormalReads} {eval : Term → Opti
     have nat' : ∀ z, ObservationStep.index z ∈ row.reached.region eval →
         ∃ k : Nat, z = (k : Int) := by
       intro z hz
-      rw [region_reached] at hz
+      rw [RowRegion.region_reached] at hz
       obtain ⟨s, hs, eq⟩ := List.mem_map.1 hz
       rw [reachedStep_index eq] at hs
       obtain ⟨x, hx, at_⟩ := region_index hs

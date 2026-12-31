@@ -300,8 +300,8 @@ theorem place_reads {st : State σ} {e : String × RowRegion} (h : ∀ p ∈ e.2
   rw [Extend.subscripts_append] at hp
   unfold RowRegion.positions
   rcases List.mem_append.1 hp with hp | hp
-  · exact List.mem_append_left _ (List.mem_append_left _ hp)
-  · exact List.mem_append_right _ hp
+  · exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ hp))
+  · exact List.mem_append_left _ (List.mem_append_right _ hp)
 
 theorem step_inv (laws : StateLaws σ) {st S : State σ} (w : WF st) {info : CallInfo σ} (hf : CallFormed info st)
     (I : ThroughInv st S) {e : String × RowRegion} (he : e ∈ callWrites σ info st.canon) (k : Nat) :
