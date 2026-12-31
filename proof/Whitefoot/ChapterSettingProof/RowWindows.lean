@@ -61,21 +61,24 @@ theorem stored_takeBack_of_nonempty {t : Ty} {w : Owned} {n : Nat}
   rw [stored_eval (row := winTakeBack) (ts := [t]) rfl (by simp [typed]) rfl adm select]
   simp [winTakeBack, viewOf, Layouts.machine, shape, read, List.getLast?_eq_some_getLast ne, store]
 
-/-- Both calls must succeed at the same window type. The second call
-uses the first call's stored window, including its new logical length. -/
-theorem stored_takeBack_after_placeBack {t e : Ty} {before placed after none_ result : Owned}
-    {windows : List Owned}
-    (put : I.rowStored WinOp.placeBack.spelling [(.owned t, before), (.owned e, placed)] = some ([after], none_))
-    (take : I.rowStored WinOp.takeBack.spelling [(.owned t, after)] = some (windows, result)) :
-    result = placed := by
-  obtain ⟨_, ts, putOut, types, _, _, write, stored, _⟩ := stored_some (row := winPlaceBack) rfl put
-  obtain ⟨_, us, takeOut, more, _, _, read, _, returned⟩ := stored_some (row := winTakeBack) rfl take
+/-- The elements a stored placement leaves are the window's and then the placed one. -/
+theorem stored_placeBack_elems {t e : Ty} {before placed after none_ : Owned}
+    (put : I.rowStored WinOp.placeBack.spelling [(.owned t, before), (.owned e, placed)] = some ([after], none_)) :
+    viewElems Layouts.machine t after = viewElems Layouts.machine t before ++ [placed] := by
+  obtain ⟨_, ts, out, types, _, _, write, stored, _⟩ := stored_some (row := winPlaceBack) rfl put
   have pair : [t, e] = ts := Option.some.inj types
-  have single : [t] = us := Option.some.inj more
   subst ts
-  subst us
-  exact returned.symm.trans (takeBack_after_placeBack machine_headsFollowShapes machine_readsBack
-    (t := t) (e := e) (before := before) (placed := placed) write stored read)
+  exact placeBack_elems machine_headsFollowShapes machine_readsBack write stored
+
+/-- A stored take hands over the window's last element and leaves the ones before it. -/
+theorem stored_takeBack_elems {t : Ty} {before after result : Owned}
+    (take : I.rowStored WinOp.takeBack.spelling [(.owned t, before)] = some ([after], result)) :
+    viewElems Layouts.machine t before = viewElems Layouts.machine t after ++ [result] := by
+  obtain ⟨_, ts, out, types, _, _, read, stored, returned⟩ := stored_some (row := winTakeBack) rfl take
+  have single : [t] = ts := Option.some.inj types
+  subst ts
+  rw [← returned]
+  exact takeBack_elems machine_headsFollowShapes machine_readsBack read stored
 
 /-- Discharge the state's back-row laws from the chapter layouts and
 the operation table, including existence of the result at a true domain. -/
@@ -131,16 +134,25 @@ theorem back_rows (I : ChapterInput) : BackRows I.chapterSetting where
         obtain ⟨w, answer⟩ := stored_placeBack_of_room adm el typed value len cap
           (domain n m before after c (by rw [equal]; exact bound))
         exact ⟨_, w, after, answer⟩
-  pair := by
-    intro ty e a x b u r ws put take
-    change I.rowStored "place_back" [(ty, a), (e, x)] = some ([b], u) at put
-    have typed := (stored_some (row := winPlaceBack) rfl put).1
-    cases ty with
-    | ref _ | unread _ => cases typed
-    | owned t =>
-      cases e with
-      | ref _ | unread _ => simp [ChapterInput.typed] at typed
-      | owned elem => exact stored_takeBack_after_placeBack (I := I) (t := t) (e := elem) put take
+  elements := by
+    refine ⟨fun ty w => match ty with
+      | .owned t => viewElems Layouts.machine t w
+      | _ => [], ?_, ?_⟩
+    · intro ty e a x b u put
+      change I.rowStored "place_back" [(ty, a), (e, x)] = some ([b], u) at put
+      have typed := (stored_some (row := winPlaceBack) rfl put).1
+      cases ty with
+      | ref _ | unread _ => cases typed
+      | owned t =>
+        cases e with
+        | ref _ | unread _ => simp [ChapterInput.typed] at typed
+        | owned elem => exact stored_placeBack_elems (I := I) (t := t) (e := elem) put
+    · intro ty a b r take
+      change I.rowStored "take_back" [(ty, a)] = some ([b], r) at take
+      have typed := (stored_some (row := winTakeBack) rfl take).1
+      cases ty with
+      | ref _ | unread _ => cases typed
+      | owned t => exact stored_takeBack_elems (I := I) (t := t) take
 
 /-- Fix the operation before reading the record's operands. -/
 def Leaves (I : ChapterInput) (op : WinOp) : Prop :=

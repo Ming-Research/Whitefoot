@@ -2612,16 +2612,26 @@ def apartFromRow (st : State σ) : SPath → SPath → Option (String × String)
   | s :: p, t :: q, run => s.apart st.litIndex t || (s.passes st.litIndex t && st.apartFromRow p q run)
   | _, _, _ => false
 
-/-- For adjacent back rows the last logical offset of the take is
-exactly the offset of the append. Require the same intermediate window
-read and version. Guarded alternatives need a derivation. -/
+/-- The operand a placement put `depth` places before the last element of the window that a
+checked back row left as `w`, the version `ver` of its root. Its own placement appended the
+last element, and below that, or before a take, the row's input window is asked. Each row
+starts from the window name and version the row before it left. A row under a condition gives
+none, and the comparison is then left to a derivation. -/
+def backElement (st : State σ) : Nat → String → String → Nat → Option String
+  | 0, _, _, _ => none
+  | n + 1, w, ver, depth =>
+    (st.facts.findSome? fun f => f.backExit.filter fun d =>
+      f.cond.isEmpty && d.exitName == w && d.postVersion == ver).bind fun d =>
+    match d.placed, depth with
+    | some x, 0 => some x
+    | some _, k + 1 => st.backElement n d.entryName d.target.before k
+    | none, k => st.backElement n d.entryName d.target.before (k + 1)
+
+/-- The placed operand that a checked take under no condition hands back. -/
 def backSource (st : State σ) (result : String) : Option String :=
   (st.facts.findSome? fun g => g.backExit.filter fun take =>
     g.cond.isEmpty && take.result == result && take.placed.isNone).bind fun take =>
-  st.facts.findSome? fun f =>
-    (f.backExit.filter fun put =>
-      f.cond.isEmpty && put.exitName == take.entryName &&
-        put.postVersion == take.target.before).bind (·.placed)
+  st.backElement st.facts.length take.entryName take.target.before 0
 
 /-- Both the state and the obligation use the source at the result type. -/
 def backSourceAt (st : State σ) (result : String) (ty : σ.Ty) : Option String :=
@@ -2670,8 +2680,8 @@ transfer finds the older one by its name (`readVer`), so a transfer that
 makes a value one with an older one then gives it the older one's name. A
 value of its own is one with another only through such a join. The comparison
 compares only literals: an offset that a rule forms as a sum of them settles
-nothing here. A handed result follows the placed operand through an
-unconditional pair of checked back rows (`backSource`). It does not follow a write through a
+nothing here. A handed result follows the placed operand through checked back rows
+under no condition (`backSource`). It does not follow a write through a
 reference to an element of a run or through a projected formal, whose places
 the state knows only at an arrival. -/
 def oneValue (st : State σ) : Nat → String → String → Bool

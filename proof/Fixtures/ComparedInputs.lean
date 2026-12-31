@@ -16,7 +16,9 @@ def comparedInputs : List (String × String) :=
    ("sum-reads", source.replace "pure contract" "reads(v) contract"),
    ("chosen", chosen), ("chosen-no-k", noK chosen), ("chosen-no-i", noI chosen),
    ("later", later), ("later-no-k", noK later), ("later-no-i", noI later)] ++
-  [SuppliedCallTesting.cycle, SuppliedCallTesting.byVariable, SuppliedCallTesting.twoSlots].map (fun p => (p.what, p.text)) ++
+  ([SuppliedCallTesting.cycle, SuppliedCallTesting.byVariable, SuppliedCallTesting.twoSlots,
+    SuppliedCallTesting.allTaken false, SuppliedCallTesting.allTaken true] ++ SuppliedCallTesting.outOfRoom).map
+      (fun p => (p.what, p.text)) ++
   SuppliedCallTesting.claims.map (fun (p, claim, _) =>
     ((SuppliedCallTesting.claiming p claim).what, (SuppliedCallTesting.claiming p claim).text)) ++
   HeldSubscriptsTesting.cases.map (fun (call, _) => (call, HeldSubscriptsTesting.text call)) ++

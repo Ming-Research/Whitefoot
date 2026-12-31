@@ -2388,7 +2388,7 @@ end StateProof.WindowChanges
 
 /-- The domain for each back row follows from the two measured lengths
 at a return. For placement the capacity word must also be preserved.
-The element equation requires the very window the placement produced. -/
+A placement appends one element and a take removes the last. -/
 structure BackRows (σ : StateSetting) : Prop where
   layout : ∀ (ty e : σ.Ty), σ.backAdmits ty (some e) = true →
     StateProof.WindowChanges.MachineWindow σ ty
@@ -2405,9 +2405,11 @@ structure BackRows (σ : StateSetting) : Prop where
       σ.measure ty "len" b = some (m : Int) → ∀ c : Nat, m ≤ c → n < c) →
     ∃ m after, σ.measure ty "len" b = some m ∧
       σ.rowStored "place_back" [(ty, a), (e, x)] = some ([after], .unit)
-  pair : ∀ (ty e : σ.Ty) (a x b u r : Owned) (ws : List Owned),
-    σ.rowStored "place_back" [(ty, a), (e, x)] = some ([b], u) →
-    σ.rowStored "take_back" [(ty, b)] = some (ws, r) → r = x
+  elements : ∃ elems : σ.Ty → Owned → List Owned,
+    (∀ (ty e : σ.Ty) (a x b u : Owned), σ.rowStored "place_back" [(ty, a), (e, x)] = some ([b], u) →
+      elems ty b = elems ty a ++ [x]) ∧
+    ∀ (ty : σ.Ty) (a b r : Owned), σ.rowStored "take_back" [(ty, a)] = some ([b], r) →
+      elems ty a = elems ty b ++ [r]
 
 /-- What part L8 takes from the parts that define its setting, each owed by
 the part named: the theory step is sound, `theorySup` its least bound, and a
@@ -2729,29 +2731,48 @@ structure StateLaws (σ : StateSetting) : Prop where
   same_ty_refl : ∀ a : σ.Ty, σ.sameTy a a = true
   const_names : ∀ x, (σ.constant x).isSome = true → ∀ c ∈ x.toList, c ∉ [' ', '#', '?', '^', '&']
 
-/-- A checked placement followed by a checked take of the same intermediate
-window hands back the placed operand. Both facts must be active at this
-valuation. The intermediate content and type come from one frozen name. -/
-theorem FactsHold.back_pair {σ : StateSetting} {st : State σ} {v : SValuation}
+/-- What `State.backElement` finds is the element that many places before the last of the
+window it starts from. Each fact it follows holds at the valuation, and one step joins the
+next at one frozen name, so both speak of the same content and type. -/
+theorem FactsHold.back_element {σ : StateSetting} {st : State σ} {v : SValuation}
     {entry now : Store} {history : σ.History} (facts : FactsHold σ st v entry now history)
-    (laws : StateLaws σ) {f g : Fact} {put take : BackExit} {x : String}
-    (first : f ∈ st.facts) (active : v.holds f.cond = true) (placed : f.backExit = some put)
-    (second : g ∈ st.facts) (selected : v.holds g.cond = true) (taken : g.backExit = some take)
-    (arg : put.placed = some x) (last : take.placed = none) (middle : put.exitName = take.entryName) :
-    ∃ w, contentIn (evalAll σ v st) x = some (.owned w) ∧
-      contentIn (evalAll σ v st) take.result = some (.owned w) := by
-  obtain ⟨ty, a, b, u, _, _, stored, storedTy, _, write⟩ :=
-    BackExit.operands laws.same_ty (facts.back_agrees first active placed)
-  obtain ⟨ty', c, d, r, input, inputTy, _, _, result, read⟩ :=
-    BackExit.operands laws.same_ty (facts.back_agrees second selected taken)
-  rw [arg] at write
-  rw [last] at read
-  rw [middle, input] at stored
-  rw [middle, inputTy] at storedTy
-  cases stored
-  cases storedTy
-  obtain ⟨e, w, value, _, answer⟩ := write
-  exact ⟨w, value, by rw [result, laws.back_rows.pair _ _ _ _ _ _ _ _ answer read]⟩
+    (laws : StateLaws σ) {elems : σ.Ty → Owned → List Owned}
+    (appends : ∀ (ty e : σ.Ty) (a x b u : Owned), σ.rowStored "place_back" [(ty, a), (e, x)] = some ([b], u) →
+      elems ty b = elems ty a ++ [x])
+    (removes : ∀ (ty : σ.Ty) (a b r : Owned), σ.rowStored "take_back" [(ty, a)] = some ([b], r) →
+      elems ty a = elems ty b ++ [r]) :
+    ∀ {n : Nat} {w ver : String} {depth : Nat} {x : String} {ty : σ.Ty} {a : Owned},
+      st.backElement n w ver depth = some x → contentIn (evalAll σ v st) w = some (.owned a) →
+      st.tyOf w = some ty →
+      ∃ z, contentIn (evalAll σ v st) x = some (.owned z) ∧ (elems ty a).reverse[depth]? = some z
+  | 0, _, _, _, _, _, _, link, _, _ => nomatch link
+  | n + 1, w, ver, depth, x, ty, a, link, held, type => by
+    unfold State.backElement at link
+    obtain ⟨d, found, next⟩ := Option.bind_eq_some_iff.mp link
+    obtain ⟨f, hf, hf'⟩ := List.exists_of_findSome?_eq_some found
+    obtain ⟨exit, active⟩ := Option.filter_eq_some_iff.mp hf'
+    simp only [Bool.and_eq_true, List.isEmpty_iff, beq_iff_eq] at active
+    obtain ⟨ty', a0, b, r, before, beforeTy, after, afterTy, _, row⟩ :=
+      BackExit.operands laws.same_ty (facts.back_agrees hf (by rw [active.1.1]; rfl) exit)
+    rw [active.1.2, held] at after
+    rw [active.1.2, type] at afterTy
+    cases after
+    cases afterTy
+    cases put : d.placed with
+    | some y =>
+      rw [put] at next row
+      obtain ⟨e, z, value, _, row⟩ := row
+      rw [appends _ _ _ _ _ _ row, List.reverse_append]
+      cases depth with
+      | zero =>
+        cases next
+        exact ⟨z, value, rfl⟩
+      | succ k => exact FactsHold.back_element facts laws appends removes next before beforeTy
+    | none =>
+      rw [put] at next row
+      have rest := FactsHold.back_element facts laws appends removes next before beforeTy
+      rw [removes _ _ _ _ row, List.reverse_append] at rest
+      exact rest
 
 /-- Every unguarded back-row source gives an actual owned value at
 both names. No default from the relation frame is used. -/
@@ -2765,13 +2786,15 @@ theorem FactsHold.back_source {σ : StateSetting} {st : State σ} {v : SValuatio
   obtain ⟨g, hg, hg'⟩ := List.exists_of_findSome?_eq_some found
   obtain ⟨taken, selected⟩ := Option.filter_eq_some_iff.mp hg'
   simp only [Bool.and_eq_true, List.isEmpty_iff, beq_iff_eq, Option.isNone_iff_eq_none] at selected
-  obtain ⟨f, hf, hf'⟩ := List.exists_of_findSome?_eq_some next
-  obtain ⟨put, found, arg⟩ := Option.bind_eq_some_iff.mp hf'
-  obtain ⟨placed, active⟩ := Option.filter_eq_some_iff.mp found
-  simp only [Bool.and_eq_true, List.isEmpty_iff, beq_iff_eq] at active
-  rw [← selected.1.2]
-  exact facts.back_pair laws hf (by rw [active.1.1]; rfl) placed hg
-    (by rw [selected.1.1]; rfl) taken arg selected.2 active.1.2
+  obtain ⟨ty, a, b, r, input, inputTy, _, _, result, row⟩ :=
+    BackExit.operands laws.same_ty (facts.back_agrees hg (by rw [selected.1.1]; rfl) taken)
+  rw [selected.2] at row
+  rw [selected.1.2] at result
+  obtain ⟨elems, appends, removes⟩ := laws.back_rows.elements
+  obtain ⟨w, value, last⟩ := facts.back_element laws appends removes next input inputTy
+  rw [removes _ _ _ _ row, List.reverse_append] at last
+  have same : r = w := Option.some.inj last
+  exact ⟨r, by rw [same]; exact value, result⟩
 
 /-- A symbolic code's order lists no point twice, lists each point after the
 points its state is computed from, includes the entries and is closed

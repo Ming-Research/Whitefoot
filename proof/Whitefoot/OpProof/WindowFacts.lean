@@ -930,34 +930,60 @@ theorem takeBack_eval {lay : Layouts} {t : Ty} {vs : List Owned} {res : WinResul
   obtain ⟨w, L, v, x, w', inputs, view, last, store, windows, _⟩ := takeBack_result h
   exact ⟨w, L, v, x, w', inputs, view, last, store, windows⟩
 
-/-- The next take reads the element at the old logical length. No
+/-- The logical elements of a window, none where the content is no window of the type. -/
+def viewElems (lay : Layouts) (t : Ty) (w : Owned) : List Owned :=
+  ((viewOf lay t w).map (·.2.elems)).getD []
+
+/-- A placement leaves the window's elements and then the placed one [OP-17]. No
 assumption on the earlier elements or on the physical head is needed. -/
-theorem takeBack_after_placeBack {lay : Layouts} (hh : Layouts.HeadsFollowShapes lay)
-    (hrb : Layouts.ReadsBack lay) {t e : Ty} {before placed after : Owned} {put take : WinResult}
-    (write : winPlaceBack.eval lay [t, e] [before, placed] = some put)
-    (window : put.windows = [after])
-    (read : winTakeBack.eval lay [t] [after] = some take) : take.result = placed := by
+theorem placeBack_elems {lay : Layouts} (hh : Layouts.HeadsFollowShapes lay) (hrb : Layouts.ReadsBack lay)
+    {t e : Ty} {before placed after : Owned} {put : WinResult}
+    (write : winPlaceBack.eval lay [t, e] [before, placed] = some put) (window : put.windows = [after]) :
+    viewElems lay t after = viewElems lay t before ++ [placed] := by
   obtain ⟨w, x, L, v, w', args, view, room, store, windows⟩ := placeBack_eval write
+  have input : before = w := (List.cons.inj args).1
   have equal : placed = x := (List.cons.inj (List.cons.inj args).2).1
-  subst x
   have same : after = w' := (List.cons.inj (window.symm.trans windows)).1
-  subst after
+  subst w
+  subst x
+  subst w'
   obtain ⟨layout, old⟩ := viewOf_some view
   obtain ⟨_, cap, _⟩ := view_wf old
   have lt : v.elems.length < v.cap := room
-  have hz := head_zero hh layout old
-  have next : L.view w' = some { v with elems := v.elems ++ [placed] } :=
+  have next : L.view after = some { v with elems := v.elems ++ [placed] } :=
     stored_view hh hrb layout old (by
       show (v.elems ++ [placed]).length ≤ v.cap
       rw [List.length_append]
-      exact lt) cap hz store
-  obtain ⟨_, _, _, _, _, inputs, got, last, _, _, result⟩ := takeBack_result read
-  rw [← (List.cons.inj inputs).1] at got
-  simp only [viewOf, layout, next, Option.map_some, Option.some.injEq, Prod.mk.injEq] at got
-  rw [← got.2] at last
-  change (v.elems ++ [placed]).getLast? = _ at last
-  rw [List.getLast?_concat] at last
-  exact result.trans (Option.some.inj last).symm
+      exact lt) cap (head_zero hh layout old) store
+  have now : viewOf lay t after = some (L, { v with elems := v.elems ++ [placed] }) := by
+    simp only [viewOf, layout, next, Option.map_some]
+  rw [viewElems, viewElems, view, now]
+  rfl
+
+/-- A take hands over the last element and leaves those before it [OP-17]. -/
+theorem takeBack_elems {lay : Layouts} (hh : Layouts.HeadsFollowShapes lay) (hrb : Layouts.ReadsBack lay)
+    {t : Ty} {before after : Owned} {take : WinResult}
+    (read : winTakeBack.eval lay [t] [before] = some take) (window : take.windows = [after]) :
+    viewElems lay t before = viewElems lay t after ++ [take.result] := by
+  obtain ⟨w, L, v, x, w', args, view, last, store, windows, result⟩ := takeBack_result read
+  have input : before = w := (List.cons.inj args).1
+  have same : after = w' := (List.cons.inj (window.symm.trans windows)).1
+  subst w
+  subst w'
+  obtain ⟨layout, old⟩ := viewOf_some view
+  obtain ⟨fits, cap, _⟩ := view_wf old
+  have le : v.elems.length ≤ v.cap := fits
+  have next : L.view after = some { v with elems := v.elems.dropLast } :=
+    stored_view hh hrb layout old (by
+      show v.elems.dropLast.length ≤ v.cap
+      rw [List.length_dropLast]
+      omega) cap (head_zero hh layout old) store
+  have now : viewOf lay t after = some (L, { v with elems := v.elems.dropLast }) := by
+    simp only [viewOf, layout, next, Option.map_some]
+  rw [viewElems, viewElems, view, now, result]
+  obtain ⟨ys, eq⟩ := List.getLast?_eq_some_iff.mp last
+  show v.elems = v.elems.dropLast ++ [x]
+  rw [eq, List.dropLast_concat]
 
 theorem insertAt_admits {tys : List Ty} (h : (winInsertAt.admits tys).isSome = true) :
     ∃ t u e s, tys = [t, u, e] ∧ shapeOf t = some s := by

@@ -116,10 +116,10 @@ theorem covers_back {st T : State σ} {a : ArrivalAt σ} {v : SValuation} (hw : 
         (contentValue_cases v hw hw' hsub (Or.inl entryHas))
         (contentValue_cases v hw hw' hsub (Or.inl verHas))
         (tyOf_cases hw hw' hsub (Or.inl entryHas)) type entryIs verIs agrees
-  · obtain ⟨holds, typed⟩ := hold fact (facts fact mem) on
+  · obtain ⟨holds, typed, exitOk⟩ := hold fact (facts fact mem) on
     have formed := (wf_parts hw).2.2.2 fact mem
     refine ⟨fun selected => (holds_sub v hw hw' hsub a.entry a.store a.history fact.stated formed.1 formed.2).2
-      (holds ?_), fun isType x named value => ?_⟩
+      (holds ?_), fun isType x named value => ?_, ?_⟩
     · have reads : st.routeReads fact.route = true := by
         have hw := hw
         simp only [State.WellFormed, Bool.and_eq_true, List.all_eq_true] at hw
@@ -135,6 +135,7 @@ theorem covers_back {st T : State σ} {a : ArrivalAt σ} {v : SValuation} (hw : 
     · have has := has_of_isVal value
       rw [← content_cases v hw hw' hsub (Or.inl has)]
       exact typed isType x named (by rw [isVal_cases hw hw' hsub (Or.inl has)]; exact value)
+    · exact (exitDefined_of_agreement hw (wf_parts hw').1 hsub (content_sub v hw hw' hsub) mem).symm.trans exitOk
 
 theorem measured_covers (hl : StateLaws σ) {st : State σ} (hw : st.WellFormed = true) {a : ArrivalAt σ}
     {v : SValuation} (hc : CoversUnder σ st.readMeasures a v) : CoversUnder σ st a v :=

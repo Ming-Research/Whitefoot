@@ -210,10 +210,9 @@ theorem writtenCallAt_source {prm : RowParams} {src : Source} {fn : SourceFn} {p
     · obtain ⟨⟨es, i, second⟩, stage_, form⟩ := Option.bind_eq_some_iff.mp form
       obtain ⟨e, item, form⟩ := Option.bind_eq_some_iff.mp form
       try dsimp only at form
-      split at form
-      · cases form
-        exact .inr ⟨es, i, second, e, stage_, item, rfl⟩
-      · cases form
+      obtain ⟨_, form⟩ := Option.ite_none_right_eq_some.mp form
+      cases form
+      exact .inr ⟨es, i, second, e, stage_, item, rfl⟩
 
 /-- The borrow reads of the call of `callee` that the source writes at a point, from the
 expression `expr` its row at `phase` evaluates. -/

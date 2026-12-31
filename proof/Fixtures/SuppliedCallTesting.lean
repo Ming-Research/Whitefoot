@@ -114,7 +114,21 @@ def twoSlots : Prog :=
       "  let x = take_back(window: &w);", exits "x"]
     tys := owned ["w"] slot ++ owned ["x"] u8 }
 
-#eval report "last filled slot" [twoSlots]
+/-- A window's elements come back in the reverse of the order they went in [OP-17]. With
+`again`, a placement in the slot the first take left comes between, and is taken first. -/
+def allTaken (again : Bool) : Prog :=
+  let slot := Ty.prelude "Slots" [u8] [.lit 2]
+  let put : Pick := ("place_back", [slot, u8], [])
+  let take : Pick := ("take_back", [slot, u8], [])
+  { what := if again then "a slot filled again above another" else "both of two filled slots", env := ends 0 7
+    picks := [("slots_new", [u8], [.lit 2]), put, put, take] ++ (if again then [put, take] else []) ++ [take]
+    text := text [] (["  let w = slots_new::<u8, 2>();", placeOf "&w" "7_u8", placeOf "&w" "9_u8",
+      "  let x = take_back(window: &w);"] ++
+      (if again then [placeOf "&w" "3_u8", "  let z = take_back(window: &w);"] else []) ++
+      ["  let y = take_back(window: &w);", exits "y"])
+    tys := owned ["w"] slot ++ owned ["x", "y", "z"] u8 }
+
+#eval report "filled slots" [twoSlots, allTaken false, allTaken true]
 
 /-- The program with a claim about its last result written before its return. -/
 def claiming (p : Prog) (claim : String) : Prog :=
@@ -130,7 +144,11 @@ def claims : List (Prog × String × Option String) := [
   (takenOnce, "x == 7_u8", none), (takenOnce, "x == 9_u8", some "main at [2], phase 0, edge 0 invariant 0: refused"),
   (byVariable, "x == 7_u8", none), (byVariable, "x == 9_u8", some "main at [3], phase 0, edge 0 invariant 0: refused"),
   (cycle, "y == 9_u8", none), (cycle, "y == 7_u8", some "main at [4], phase 0, edge 0 invariant 0: refused"),
-  (twoSlots, "x == 9_u8", none), (twoSlots, "x == 7_u8", some "main at [3], phase 0, edge 0 invariant 0: refused")]
+  (twoSlots, "x == 9_u8", none), (twoSlots, "x == 7_u8", some "main at [3], phase 0, edge 0 invariant 0: refused"),
+  (allTaken false, "y == 7_u8", none),
+  (allTaken false, "y == 9_u8", some "main at [4], phase 0, edge 0 invariant 0: refused"),
+  (allTaken true, "z == 3_u8", none), (allTaken true, "y == 7_u8", none),
+  (allTaken true, "y == 3_u8", some "main at [6], phase 0, edge 0 invariant 0: refused")]
 
 #eval report "claims of a taken value" (claims.filterMap fun (p, claim, wrong) =>
   if wrong.isNone then some (claiming p claim) else none)
@@ -438,6 +456,11 @@ private def samePlaced (p : Prog) (pos : SPos) (result : String) (z : Int) : Opt
 #guard samePlaced cycle [5] "y" 7 == some (false, false)
 #guard samePlaced twoSlots [4] "x" 9 == some (true, true)
 #guard samePlaced twoSlots [4] "x" 7 == some (false, false)
+#guard samePlaced (allTaken false) [5] "y" 7 == some (true, true)
+#guard samePlaced (allTaken false) [5] "y" 9 == some (false, false)
+#guard samePlaced (allTaken true) [7] "z" 3 == some (true, true)
+#guard samePlaced (allTaken true) [7] "y" 7 == some (true, true)
+#guard samePlaced (allTaken true) [7] "y" 3 == some (false, false)
 #guard derivesAt cycle [3] "x" 7
 #guard derivesAt cycle [5] "x" 7
 #guard !derivesAt cycle [5] "x" 9
@@ -447,13 +470,16 @@ private def samePlaced (p : Prog) (pos : SPos) (result : String) (z : Int) : Opt
 #guard derivesAt twoSlots [4] "x" 9
 #guard !derivesAt twoSlots [4] "x" 7
 
+def outOfRoom : List Prog := [
+  windowed "an empty window" [slotsNew, take] ["  let x = take_back(window: &w);"],
+  windowed "a second take" [slotsNew, place, take, take]
+    [placeOf "&w" "7_u8", "  let x = take_back(window: &w);", "  let y = take_back(window: &w);"],
+  windowed "a full window by a variable" [slotsNew, place, place]
+    ["  let r = &w;", placeOf "r" "7_u8", placeOf "&w" "8_u8"]]
+
 #eval FirstCaseCorners.expectNone "windows without room or elements" <|
   refusedFor (byParameter []) "a requirement at" ++
-    refusedFor (windowed "an empty window" [slotsNew, take] ["  let x = take_back(window: &w);"]) "a requirement at" ++
-    refusedFor (windowed "a second take" [slotsNew, place, take, take]
-      [placeOf "&w" "7_u8", "  let x = take_back(window: &w);", "  let y = take_back(window: &w);"]) "a requirement at" ++
-    refusedFor (windowed "a full window by a variable" [slotsNew, place, place]
-      ["  let r = &w;", placeOf "r" "7_u8", placeOf "&w" "8_u8"]) "a requirement at" ++
+    outOfRoom.flatMap (refusedFor · "a requirement at") ++
     -- STATE-5: the header forgets the length the body's call writes.
     refusedFor (windowed "a place in a loop" [slotsNew, place]
       ["  for (i in 0_u64..2_u64) {", "  " ++ placeOf "&w" "7_u8", "  }"]) "a requirement at"
