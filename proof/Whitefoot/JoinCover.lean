@@ -75,7 +75,7 @@ theorem site_read {code : SiteCode} {f : Frame SourcePt} {σ : SourceSite} (site
     | none => rfl
     | some a =>
       obtain ⟨⟨fn, pos, phase, role⟩, act, dests, origin⟩ := f
-      have eq : role = some (.call a) := RowReasons.called_role called
+      have eq : role = some (.call a) := DescribeProof.MemberStacks.called_role called
       subst eq
       rw [SiteCode.no_launch] at site
       cases site

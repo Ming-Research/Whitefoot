@@ -39,7 +39,7 @@ theorem readFn_refParams {d : Tree} {x : String} (h : x ∈ (readFn d).refParams
 
 /-- The functions a checked source has are so. -/
 theorem unkeyed_of_reads {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
-    {bound : List (String × Owned)} (reads : DescribeProof.StateReading src prm sp bound) :
+    {bound : List (String × Owned)} (reads : StateReading src prm sp bound) :
     ∀ f ∈ src.fns, Unkeyed f := by
   intro f hf p given
   refine DescribeProof.RootTypes.param_char reads hf ?_ (by decide)
