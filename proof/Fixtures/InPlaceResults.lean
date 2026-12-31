@@ -99,6 +99,11 @@ def scrutinee (n : Nat) : String :=
   program sumDecl [s!"  let k = {n}_u64;", "  match added(a: k, b: 2_u64) {", "    Ok(value: v) => {",
     "      let y = v;", "    }", "    Err(..) => {", "      let z = k;", "    }", "  }"]
 
+/-- The first row moves the field into a binding of its own, and the second
+takes it as an operand of the call. -/
+def movedPart : String :=
+  program pairDecl ["  let p = make_pair(first: 1_u64);", "  let x = wrapped(a: move p.left, b: 2_u64);", "  let y = x;"]
+
 def programs : List (String × String) :=
   let taken := ["let v = propagate added(a: n, b: 1_u64);", "let w = v;", "return Ok(value: w);"]
   [("success", attempt 6 taken), ("failure", attempt most taken),
@@ -111,6 +116,7 @@ def programs : List (String × String) :=
    ("dropped", program "" ["  wrapped(a: 1_u64, b: 2_u64);", "  let y = 1_u64;"]),
    ("below a root", program pairDecl ["  let p = make_pair(first: 1_u64);",
      "  set p.left = wrapped(a: 1_u64, b: 2_u64);", "  let y = p.left;"]),
+   ("a moved part", movedPart),
    ("a root", program "" ["  let k = 1_u64;", "  set k = wrapped(a: 1_u64, b: 2_u64);", "  let y = k;"]),
    ("a root the call reads", program "" ["  let k = 1_u64;", "  set k = wrapped(a: k, b: 2_u64);", "  let y = k;"]),
    ("a written type", program "" ["  let x = narrowed::<u64, u32>(a: 4294967301_u64);", "  let y = x;"]),

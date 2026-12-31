@@ -398,6 +398,45 @@ private def chainedChecks : Option (Bool × Bool × Bool × Bool) := do
 #eval expect "chained operation condition, opposite arm and wrong give result"
   chainedChecks (some (true, false, true, false))
 
+/-- The second row of a statement that moved a field. Its call takes the held
+field, which is gone at the next arrival. Without the held value the row
+stops, and there the binding of the result alone is changed. -/
+private def movedChecks : Option (Bool × Bool × Bool × Bool × Bool) := do
+  let tree ← treeOf InPlaceResults.movedPart
+  let σ := sourceStateSettingOf (typeDeclsOf tree)
+  let src := readSource tree
+  let prm := InPlaceResults.params
+  let sp := InPlaceResults.reading tree
+  let code : SourceCode := { source := src, params := prm }
+  let facts : FactsSpec σ :=
+    { src, sym := Kernel.srcCode prm sp src, derives := srcDerives, hist := fun _ => ()
+      referent := referentBinding }
+  let [(k, later)] := successors code facts "main" [1] afterPartMove | none
+  let f ← atPoint k.prev
+  let g ← atPoint later.prev
+  guard (g.act == f.act && g.point.pos == [2] && g.point.phase == 0)
+  let strand ← k.prev.strand? []
+  let before ← stateAt facts.sym facts.derives (SPt.of f.point)
+  let st ← stateAt facts.sym facts.derives (SPt.of g.point)
+  let [held] := (before.roots.map (·.1)).filter (fun x => (st.roots.lookup x).isNone) | none
+  let operand := Place.binding f.act held
+  let run := fun (s : Store) => execRow strand.reach (Code.rowAt code f.point f.act) s []
+  let .ok _ _ (.goto dst) := run k.prev.store | none
+  guard (g.point == dst)
+  let stops := match run (k.prev.store.setRoot operand.root none) with
+    | .stuck _ => true
+    | .ok .. => false
+  let a := arrivalRead σ facts.hist facts.referent (some later.records) [] g later.prev
+  let v := witnessValuation src a g.act g.point ((later.wits.lookup g.act).getD { last := g.point })
+  let x := Place.binding g.act (binderName "x" [1])
+  guard (sameHeld (a.store.get? x) (some (.owned (.int 64 false 3))))
+  let changed := { a with store := a.store.setRoot x.root (some (.owned (.int 64 false 4))) }
+  return (sameHeld (k.prev.store.get? operand) (some (.owned (.int 64 false 1))), (a.store.get? operand).isSome, stops,
+    coversB st a v, coversB st changed v)
+
+#eval expect "a moved field taken by the call, without it and with another result"
+  movedChecks (some (true, false, true, true, false))
+
 /-- The last statement updates n twice. At each backedge compare the
 same valuation with the actual store and with the previous n restored. -/
 private def loopChecks : Option (List (Bool × Bool)) := do
