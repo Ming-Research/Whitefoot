@@ -26,6 +26,32 @@ variable {b : Started SiteCode} {env : Env}
   {m u : Machine SourcePt} {s : StrandId} {x : Strand SourcePt} {g : Frame SourcePt}
   {refs : List (String × Held)} {src : StepSource} {fs : Frames}
 
+theorem otherBinding {f : Frame SourcePt} (reach : Reaches b env (Machine.start b) m)
+    (rows : RowsStayLocalIn b env u) (step : stepAt b env m src = some u)
+    (live : u.ended = none) (found : m.strand? s = some x) (ne : src.concerns ≠ s)
+    (hf : f ∈ x.frames)
+    (joins : ∀ i w, m.strand? i = some w → w.member = true → x.mode.joins i = false)
+    (n : String) : u.store.root? (.binding f.act n) = m.store.root? (.binding f.act n) := by
+  have active : src ≠ .terminate := by
+    intro eq
+    subst src
+    have ended := terminate_ended step
+    rw [live] at ended
+    cases ended
+  have before := MemberRestriction.localRows (.step _ _ _ src step (.refl _)) rows
+  have apart := CallProof.otherAccessesApart (q := Place.binding f.act n) (name := n)
+    rfl reach step active ne found hf joins
+    (siteCode_startArgsAreValues b.code) before rows
+  change u.store.get? (Place.binding f.act n) = m.store.get? (Place.binding f.act n)
+  apply Classical.byContradiction
+  intro diff
+  rcases frameWrites _ _ b env m u src _ reach step diff with
+    ⟨e, he, a, kind, _, overlap⟩ | ⟨a, name, root, changed⟩
+  · have missed := List.all_eq_true.mp apart.1 e he
+    simp only [kind, overlap, Bool.not_true, Bool.false_eq_true] at missed
+  · obtain ⟨rfl, rfl⟩ := Root.binding.inj root
+    exact changed apart.2
+
 theorem savedStep (h : Located b.code m)
     (reach : Reaches b env (Machine.start b) m) (rows : RowsStayLocalIn b env u)
     (step : stepAt b env m src = some u) (live : u.ended = none)
@@ -46,24 +72,12 @@ theorem savedStep (h : Located b.code m)
     | strand i => exact other.1 (congrArg StepSource.strand eq)
     | host i => exact other.2 (congrArg StepSource.host eq)
     | terminate => exact active rfl
-  have before := MemberRestriction.localRows (.step _ _ _ src step (.refl _)) rows
   apply saved.kept
   intro n _
   obtain ⟨f, hf, act, _⟩ := (locations (h.stack x hx)
     (f := g) (by rw [head]; exact List.mem_cons_self)).2 n
   rw [← act]
-  have apart := CallProof.otherAccessesApart (q := Place.binding f.act n) (name := n)
-    rfl reach step active ne found hf (by intro i w _ _; rw [mode]; rfl)
-    (siteCode_startArgsAreValues b.code) before rows
-  change u.store.get? (Place.binding f.act n) = m.store.get? (Place.binding f.act n)
-  apply Classical.byContradiction
-  intro diff
-  rcases frameWrites _ _ b env m u src _ reach step diff with
-    ⟨e, he, a, kind, _, overlap⟩ | ⟨a, name, root, changed⟩
-  · have missed := List.all_eq_true.mp apart.1 e he
-    simp only [kind, overlap, Bool.not_true, Bool.false_eq_true] at missed
-  · obtain ⟨rfl, rfl⟩ := Root.binding.inj root
-    exact changed apart.2
+  exact otherBinding reach rows step live found ne hf (by intro i w _ _; rw [mode]; rfl) n
 
 variable {ms : Nat → Machine SourcePt} {i j : Nat}
 

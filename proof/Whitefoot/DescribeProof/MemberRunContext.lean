@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.MemberRunOrder
+public import Whitefoot.DescribeProof.JoinStarts
 public import Whitefoot.ConcurrencyProof.MemberLineage.Controls
 public import Whitefoot.ConcurrencyProof.MemberLineage.Paths
 public import Whitefoot.ConcurrencyProof.MemberLineage.Schedule
@@ -50,7 +51,7 @@ theorem sameStrand (reach : Reaches b env (Machine.start b) m)
     (get : m.store.root? (.binding f.act name) = some v)
     (mem : q ∈ v.places) (root : q.root = .binding g.act n) : x = y := by
   have state := Ordinary.stateAlong
-    (Ordinary.advancesLocal (siteCode_startArgsAreValues b.code) rows live) ⟨reach, .refl _⟩
+    (Ordinary.advancesLocal (c := b) (siteCode_startArgsAreValues b.code) rows live) ⟨reach, .refl _⟩
   have fx := (state.strands x hx).frames f hf
   have gy := (state.strands y hy).frames g hg
   obtain ⟨_, _, eq, loc⟩ := state.refs.get get q mem
@@ -144,6 +145,132 @@ theorem InScope.freshEntry {src : StepSource} {q : Place} {name : String}
   · exact InScope.settled here (entry.trans path) rows (settledLater entry path gone) g fn p pi n
   exact InScope.fromEntry here entry path rows ready atEntry same ordinary caller ne fn p pi n
 
+open ReadyArrivalsProof
+
+/-- A self-reference at a delayed first arrival requires an earlier row
+on this same strand with the activation already on its stack. Pending
+releases after a tail transfer cannot supply it. -/
+theorem selfRow {prior : ReadOrigins.History} {q : Place} {name : String}
+    (ex : Execution b env (z :: prior)) (rows : RowsStayLocalIn b env z)
+    (ordered : NoneTaken z) (ready : Ready z s f)
+    (points : Parameters.PointsTo z.store f.act name q) (root : q.root = .binding f.act n) :
+    ∃ t rest y k, t :: rest <:+ prior ∧ Ready t s k ∧ t.strand? s = some y ∧
+      f.act ∈ y.frames.map Frame.act := by
+  obtain ⟨v, ts, get, ref, selected⟩ := points
+  have mem : q ∈ v.places := by
+    rw [Held.places, ref, Option.getD_some]
+    exact List.mem_append.mpr (Parameters.points_place selected)
+  rcases lastBinding (fun e => by rw [e] at mem; cases mem) ex rows get with initial |
+      ⟨u, t, rest, src, sub, step, diff, now, supply⟩
+  · obtain ⟨act, _, admits⟩ := StartState.reference initial ref
+    obtain ⟨eq, lent⟩ := EntryStart.admits_binding (admits q (Parameters.points_place selected)) root
+    have caller : FrameReach.Lends b f.act := ⟨eq, fun empty => by rw [empty] at lent; cases lent⟩
+    exact (caller.act_ne act.symm).elim
+  have path := JoinStarts.suffix_reaches _ _ _ _ ex sub
+  have toEnd := Reaches.step _ _ _ src step path
+  have before : t :: rest <:+ prior := by
+    rcases List.suffix_cons_iff.mp sub with eq | shorter
+    · rw [(List.cons.inj eq).2]
+      exact List.suffix_refl _
+    exact (List.suffix_cons _ _).trans shorter
+  have reach := newest_reached (execution_suffix _ _ _ ex (before.trans (List.suffix_cons _ _)))
+  have earlier := MemberRestriction.localRows toEnd rows
+  have refs := FrameReach.refs_reaches earlier reach
+  have old := allocatedTargets (Code.entryStart_formed (P := SourcePt) b) earlier reach
+  have named := placeNamed mem
+  rw [root] at named
+  have bound := old.before refs reach step (supplied rows refs reach step path) now f.act n named
+  obtain ⟨live, st, lookup, _, _, _, tail, head⟩ := ready
+  have suffix : f.act :: tail.map Frame.act <:+ stackActs st := by
+    rw [stackActs, FrameReach.keys, List.map_map]
+    change _ <:+ st.frames.map Frame.act
+    rw [head, List.map_cons]
+    exact List.suffix_refl _
+  obtain ⟨y, hy, id, stack⟩ := stackEarlier reach toEnd bound (List.mem_of_find?_eq_some lookup) suffix
+  have found := strand?_of_nodup (FrameReach.struct_reaches reach).nd hy
+  rw [id, Lineage.foundId lookup] at found
+  have keeps : f.act ∈ y.frames.map Frame.act := by
+    rw [stackActs, FrameReach.keys, List.map_map] at stack
+    exact stack.subset List.mem_cons_self
+  have own : src.concerns = s := by
+    apply Classical.byContradiction
+    intro ne
+    obtain ⟨h, hh, act⟩ := List.mem_map.mp keeps
+    have running : u.ended = none := by
+      cases path with
+      | refl => exact live
+      | step _ _ _ _ next => exact running_of_stepAt next
+    have same := otherBinding reach (MemberRestriction.localRows path rows) step running found ne hh
+      (by
+        intro i w look member
+        obtain ⟨v, atId, free⟩ := allContexts reach earlier (running_of_stepAt step)
+          (ordered.before reach toEnd) w (List.mem_of_find?_eq_some look)
+        rw [Lineage.foundId look] at atId
+        cases look.symm.trans atId
+        cases free.symm.trans member) name
+    rw [act] at same
+    exact diff (same.symm.trans now)
+  obtain ⟨x, k, fs, look, clear, frames, _, _, _, _, _, _, _, _, mode, _⟩ := supply
+  rw [own, found] at look
+  have xy : y = x := Option.some.inj look
+  subst x
+  have active : y.completed = false := by
+    apply Bool.eq_false_iff.mpr
+    intro done
+    have held := owned_frame (st := y) (f := k) (by rw [frames]; exact List.mem_cons_self)
+    rw [(FrameReach.struct_reaches reach).done y hy done] at held
+    cases held
+  exact ⟨t, rest, y, k, before, ⟨running_of_stepAt step, y, found, active, clear, mode, fs, frames⟩,
+    found, keeps⟩
+
+/-- The first ready step need not be the frame installation. Resolve
+an ordinary entry without equating these steps, retaining a prior row
+as a witness only if the parameter selects the frame itself. -/
+theorem ordinaryEntry {prior : ReadOrigins.History} {q : Place} {name : String}
+    (ex : Execution b env (z :: prior)) (path : Reaches b env z m)
+    (here : Located b.code m) (there : Located b.code z)
+    (rows : RowsStayLocalIn b env m) (ordered : NoneTaken m)
+    (ready : Ready m s g) (atEntry : Ready z s f)
+    (same : f.act = g.readAct) (ordinary : g.point.callAct? = none)
+    (plain : f.point.inside = none)
+    (selected : PhysicalSelection z f.act name q) (root : q.root = .binding a n)
+    (fn : SourceFn) (p : SPos) (pi : PosInfo) :
+    InScope m g fn p pi a n ∨
+      ∃ t rest y k, t :: rest <:+ prior ∧ Ready t s k ∧ t.strand? s = some y ∧
+        g.readAct ∈ y.frames.map Frame.act := by
+  have reach := newest_reached ex
+  have before := MemberRestriction.localRows path rows
+  have order := ordered.before reach path
+  have fixed : ∀ key, viewNames z.running (.binding f.act key) = .binding f.act key := by
+    intro key
+    obtain ⟨_, st, lookup, _, _, _, fs, head⟩ := atEntry
+    exact there.fixed (List.mem_of_find?_eq_some lookup) head plain key
+  obtain ⟨holder, r, slot, points, rfl⟩ := selected
+  have id := (Root.binding.inj (viewNames_injective z.running _ _
+    (slot.trans (fixed name).symm))).1
+  subst holder
+  change viewNames z.running r.root = .binding a n at root
+  obtain ⟨d, target⟩ := preimageBinding _ root
+  rw [target] at root
+  by_cases eq : d = f.act
+  · subst d
+    rw [← same]
+    exact .inr (selfRow ex before order atEntry points target)
+  left
+  have ne : a ≠ f.act := by
+    intro e
+    rw [e] at root
+    exact eq (Root.binding.inj (viewNames_injective z.running _ _ (root.trans (fixed n).symm))).1
+  obtain ⟨v, ts, get, ref, hit⟩ := points
+  have mem : r ∈ v.places := by
+    rw [Held.places, ref, Option.getD_some]
+    exact List.mem_append.mpr (Parameters.points_place hit)
+  rcases entryPlace reach before order there atEntry get mem target eq root with gone | caller
+  · exact InScope.settled here (reach.trans path) rows (settledLater reach path gone) g fn p pi n
+  exact InScope.fromEntry here reach path rows ready atEntry same ordinary caller ne fn p pi n
+
+#print axioms ordinaryEntry
+#print axioms selfRow
 #print axioms InScope.freshEntry
 #print axioms allContexts
 #print axioms entryPlace
