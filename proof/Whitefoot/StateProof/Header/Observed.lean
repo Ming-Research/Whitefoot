@@ -787,8 +787,10 @@ theorem observe_divides : ∀ o : ObservationPath, NoGroup o →
       have h := List.cons.inj h
       have ht : a.bind Owned.tag? = b.bind Owned.tag? :=
         map_ofNat_inj (congrArg ObservedPart.number h.1)
+      have there : a.isSome = b.isSome := congrArg ObservedPart.present h.1
       have h2 := h.2
       rw [ht] at h2 ⊢
+      rw [there]
       cases hv : σ.variants ty with
       | none => rfl
       | some vs =>
@@ -1144,6 +1146,7 @@ theorem observe_blend (laws : StateLaws σ) (B : Blend σ M) : ∀ o : Observati
       have h2 := h.2
       rw [← ht] at h2
       rw [hc]
+      simp only [Option.isSome_some]
       cases hv : σ.variants ty with
       | none => rfl
       | some vs =>

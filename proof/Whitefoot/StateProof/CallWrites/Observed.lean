@@ -281,17 +281,16 @@ theorem observe_alike (laws : StateLaws σ) (i : String → Option Int) : ∀ (o
           cases hv : σ.variants ty with
           | none =>
             rw [observePath, observePath]
-            simp only [hv]
-            rw [ht]
+            simp only [hv, ht, Option.isSome_some]
           | some vs =>
             cases hf : σ.payloadField ty u f with
             | none =>
               rw [observePath, observePath]
-              simp only [hv, hf]
-              rw [ht]
+              simp only [hv, hf, ht, Option.isSome_some]
             | some e =>
               rw [observe_payload i u f o base ty e.2 e.1 vs _ hv hf] at H
               rw [observe_payload i u f o base ty e.2 e.1 vs _ hv hf, observe_payload i u f o base ty e.2 e.1 vs _ hv hf, ht]
+              simp only [Option.isSome_some]
               by_cases hc : (((some a).bind Owned.tag?).isSome && indexIn u vs == (some a).bind Owned.tag?) = true
               · rw [ite_eq_left hc] at H
                 rw [ite_eq_left hc, ite_eq_left hc]
@@ -399,7 +398,7 @@ theorem observe_alike_range (laws : StateLaws σ) (i : String → Option Int) (o
         | some e =>
           have hn : (((some a).bind Owned.tag?).isSome && indexIn u vs == (some a).bind Owned.tag?) = false :=
             hpay a u f vs e.1 e.2 hv hf
-          simp only [hn, Bool.false_eq_true, ↓reduceIte]
+          simp only [hn, Bool.false_eq_true, ↓reduceIte, Option.isSome_some]
     | measure m =>
       rw [observe_measure_range, observe_measure_range, hcount]
     | index z => exact hindex z H

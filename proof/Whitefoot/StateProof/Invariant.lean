@@ -287,7 +287,7 @@ private theorem rel_readUses_root : ∀ (r : Rel) (u : ReadUse),
   | .cmp _ a b, _, h => terms2_readUses_root a b h
   | .defined _ a b, _, h => terms2_readUses_root a b h
   | .paired a b, _, h => terms2_readUses_root a b h
-  | .isV t _ _, _, h => term_readUses_root t h
+  | .isV t _ v, _, h => usesIn_normAt_root false t (.payload (Term.normAt false t) v "") _ h
   | .unchanged t, _, h => terms2_readUses_root t (Term.entry t) h
   | .bare t, _, h => term_readUses_root t h
 

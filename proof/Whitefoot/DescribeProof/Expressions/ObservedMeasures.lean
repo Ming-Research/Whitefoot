@@ -56,14 +56,14 @@ theorem along_head {idx i : String → Option Int} {o t : ObservationPath} {path
     · next u f _ _ =>
       cases variants : σ.variants ty with
       | none =>
-        refine ⟨{ absentPart base with number := (w.bind Owned.tag?).map Int.ofNat }, [], ?_, List.prefix_refl base⟩
+        refine ⟨{ absentPart base with number := (w.bind Owned.tag?).map Int.ofNat, present := w.isSome }, [], ?_, List.prefix_refl base⟩
         rw [observePath]
         simp only [variants]
         rfl
       | some vs =>
         cases field : σ.payloadField ty u f with
         | none =>
-          refine ⟨{ absentPart base with number := (w.bind Owned.tag?).map Int.ofNat }, [], ?_, List.prefix_refl base⟩
+          refine ⟨{ absentPart base with number := (w.bind Owned.tag?).map Int.ofNat, present := w.isSome }, [], ?_, List.prefix_refl base⟩
           rw [observePath]
           simp only [variants, field]
           rfl

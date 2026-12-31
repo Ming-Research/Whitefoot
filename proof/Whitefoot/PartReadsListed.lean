@@ -116,10 +116,23 @@ def NamedStep.meets (same : String → Term → Bool) : NamedStep → SStep → 
   | .at none, .index _ => true
   | _, _ => false
 
+/-- Whether a step reads the tag that the step `s` of a place selects by. A test of a
+variant names the tag alone (`Rel.readUses`), and the tag chooses the payload whatever
+the field. -/
+def NamedStep.readsTag : NamedStep → SStep → Bool
+  | .payload _ f, .payload .. => f == ""
+  | _, _ => false
+
+/-- Whether a step of a part names what chooses the step `s` of a place. -/
+def NamedStep.selects (same : String → Term → Bool) (m : NamedStep) (s : SStep) : Bool :=
+  m.meets same s || m.readsTag s
+
 /-- Whether a part names what the step `s` below `front` selects: the way to it goes
-through that step, or it is the whole of a value the step is in. -/
+through that step or ends in the tag the step selects by, or it is the whole of a value
+the step is in. -/
 def NamedPart.names (same : String → Term → Bool) (n : NamedPart) (front : SPath) (s : SStep) : Bool :=
-  if front.length < n.steps.length then (n.steps.zip (front ++ [s])).all fun (m, s) => m.meets same s
+  if front.length < n.steps.length then
+    ((n.steps.zip front).all fun (m, s) => m.meets same s) && (n.steps[front.length]?).any (·.selects same s)
   else n.whole && (n.steps.zip front).all fun (m, s) => m.meets same s
 
 /-! ## The premise -/

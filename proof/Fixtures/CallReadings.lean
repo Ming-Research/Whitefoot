@@ -85,7 +85,7 @@ def unmet {σ : StateSetting} {T K : Type} [TypeSys T] [ContractReads K] [Decida
   (if b.rowEntries .writes = writtenEffects d "writes" then [] else ["writes"]) ++
   (if b.regionsRead σ (readFn d).name then [] else ["regions"]) ++
   (if ((readFn d).refParams.all fun x =>
-      samePaths ((writtenSig d sig).contractPaths x) (b.contractPaths x)) = true then [] else ["contract"])
+      contractsAgree ((writtenSig d sig).contractPaths x) (b.contractPaths x)) = true then [] else ["contract"])
 
 /-- The regions a function's row reads and writes, each with its parameter. -/
 structure Rows where

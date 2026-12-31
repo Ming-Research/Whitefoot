@@ -449,7 +449,7 @@ theorem argument_parts {sig : EntrySig σ} {params : List (RootEntry σ.toRelSet
     · exact clauses region hr y (turn hy)
     · have hy := turn hy
       obtain ⟨z, hz, rfl⟩ := Option.map_eq_some_iff.1 hc
-      rcases E.listed.contracts _ _ E.read region hr with ⟨ranged, m, rest, rfl⟩ | ⟨v, c, ts, mem', res, goes⟩
+      rcases E.listed.contracts _ _ E.read region hr with ⟨ranged, m, rest, rfl⟩ | ⟨v, c, ts, mem', res, r', along, goes⟩
       · exfalso
         have held := E.mode.trans ranged
         revert held
@@ -468,7 +468,7 @@ theorem argument_parts {sig : EntrySig σ} {params : List (RootEntry σ.toRelSet
       · obtain ⟨nd, placed⟩ := region_placed lawful E goes
         refine ⟨x, ts, v, c, E.root, nd, mem', res, fun hw => ?_, ?_, fun hc => ?_⟩
         · exact absurd (show (false && !y.support) = true from hw) Bool.false_ne_true
-        · exact placed y hy (clauses region hr y hy) z hz
+        · exact placed y (observed_along _ along _ _ _ _ hy) (clauses region hr y hy) z hz
         · exact absurd (show true = false from hc) (Bool.false_ne_true ∘ Eq.symm)
 
 /-- The states' comparison at a function's entry accepts, where chapter 9 holds the entries

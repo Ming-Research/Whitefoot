@@ -243,6 +243,12 @@ def asks (st : State σ) (us : List ReadUse) (ps hs : List Stated) (s : Stated) 
 def distinctTerms (ts : List Term) : List Term :=
   ts.foldl (fun ts t => if ts.any (·.beq t) then ts else ts ++ [t]) []
 
+/-- The value whose tag a read observes, or what it reads. What is known of a value with
+a tag is stated of the value. -/
+def readValue : Term → Term
+  | .payload t v f => if f == "" then t else .payload t v f
+  | t => t
+
 /-- The values a term reads a variant's field of. -/
 def variantValues : Term → List Term
   | .payload t _ _ => variantValues t ++ [t]
@@ -271,7 +277,7 @@ value holding it is present, which the bounds of that value's tag say
 (`partMade`), so what is known of that value is stated with it. -/
 def heldOf (st : State σ) (us : List ReadUse) (ask : List Stated → Stated → Bool) (bs : List Binder)
     (gs : List Rel) (reads : List ReadUse) : List Stated :=
-  let ts := distinctTerms (reads.map (·.term))
+  let ts := distinctTerms (reads.map (readValue ·.term))
   let vs := (ts.filter fun t => !(variantValues t).isEmpty && heldValue st us ask bs gs t).flatMap variantValues
   knownAt bs gs ((distinctTerms (ts ++ vs)).flatMap (heldFacts st us ask bs gs) ++
     heldMeasures σ (heldType st us ask bs gs) ts)

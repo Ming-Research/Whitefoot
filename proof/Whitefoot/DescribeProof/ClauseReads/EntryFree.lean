@@ -198,7 +198,11 @@ private theorem rel_now {bs : List Binder} : ∀ r : Rel, RelNoEntry r → NowUs
   | .truth1 _ a, no => rel_now a no
   | .truth2 _ a b, no => now_append (rel_now a no.1) (rel_now b no.2)
   | .cmp _ _ _, no | .defined _ _ _, no | .paired _ _, no => now_append (readUses_now no.1) (readUses_now no.2)
-  | .isV _ _ _, no | .bare _, no => readUses_now no
+  | .isV t _ v, no => by
+    show NowUses (Term.usesIn bs (.payload (t.normAt false) v "") (t.normAt false))
+    rw [normAt_noEntry t no]
+    exact term_now t _ no
+  | .bare _, no => readUses_now no
   | .unchanged _, no => False.elim no
 
 private theorem binders_now {Ok : String → Prop} : ∀ (bs : List Binder) (V : List String) (pre : List Binder),

@@ -634,7 +634,7 @@ theorem observe_put (laws : StateLaws σ) {s t : Store} {p : Place} {h : Option 
       | payload vn f =>
         rw [step_payload] at H
         rw [step_payload, step_payload]
-        simp only [Option.bind_some] at H ⊢
+        simp only [Option.bind_some, Option.isSome_some] at H ⊢
         rw [← tag]
         congr 1
         have H' := partsApart_mono H fun _ hx => List.mem_cons_of_mem _ hx
@@ -800,7 +800,7 @@ theorem observe_put_range (laws : StateLaws σ) {s t : Store} {p : Place} {h : O
     | payload vn f =>
       rw [step_payload] at H
       rw [step_payload, step_payload]
-      simp only [Option.bind_some] at H ⊢
+      simp only [Option.bind_some, Option.isSome_some] at H ⊢
       have htag : (projectRange t es).tag? = (projectRange s es).tag? := rfl
       rw [htag]
       congr 1

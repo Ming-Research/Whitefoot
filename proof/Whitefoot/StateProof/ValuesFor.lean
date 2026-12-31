@@ -609,7 +609,7 @@ theorem contents_self {src : RangeSource} {c : String} (hs : src.projection = so
 theorem payload_head (i : String → Option Int) (u f : String) (o : ObservationPath) (base : Path)
     (ty : σ.Ty) (w : Option Owned) (projected : Bool) :
     ∃ rest, observePath σ i (.payload u f :: o) base ty w projected =
-      { absentPart base with number := (w.bind Owned.tag?).map Int.ofNat } :: rest := by
+      { absentPart base with number := (w.bind Owned.tag?).map Int.ofNat, present := w.isSome } :: rest := by
   by_cases hn : ∀ vs k el, σ.variants ty = some vs → σ.payloadField ty u f = some (k, el) → False
   · exact ⟨[], payload_none i u f o base ty w projected hn⟩
   · cases hv : σ.variants ty with
@@ -646,8 +646,8 @@ theorem shell_obs (i : String → Option Int) {e : ObservationPath} (hT : ∀ s 
     | payload u f =>
       have htag := ht u f r rfl
       by_cases hno : ∀ vs k el, σ.variants ty = some vs → σ.payloadField ty u f = some (k, el) → False
-      · rw [payload_none i u f r [] ty _ true hno, payload_none i u f r [] ty _ true hno, Option.bind_some,
-          Option.bind_some, htag]
+      · rw [payload_none i u f r [] ty _ true hno, payload_none i u f r [] ty _ true hno]
+        simp only [Option.bind_some, Option.isSome_some, htag]
       · cases hv : σ.variants ty with
         | none => exact (hno fun _ _ _ h => by rw [hv] at h; cases h).elim
         | some vs =>
@@ -656,7 +656,7 @@ theorem shell_obs (i : String → Option Int) {e : ObservationPath} (hT : ∀ s 
           | some q =>
             obtain ⟨k, el⟩ := q
             rw [payload_form i u f r [] ty el k vs _ true hv hp, payload_form i u f r [] ty el k vs _ true hv hp]
-            simp only [Option.bind_some, htag, ha]
+            simp only [Option.bind_some, Option.isSome_some, htag, ha]
     | index z =>
       have hw : ∀ w : Option Owned, wordsAt σ [] ty w z true = [] := by
         intro w

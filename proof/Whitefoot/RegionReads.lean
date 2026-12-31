@@ -274,6 +274,26 @@ def Goes (σ : StateSetting) (tc : TypeCells T) (d : FormalReads) (idx : String 
   | some _ => RunSeen σ tc (Shaped tc) idx val ty o ts ∧ (∃ u, tc.elem t = some u ∧ RunTyped tc u ts) ∧
       ∀ b lo hi, ts = [.range b lo hi] → tc.entryView t = none
 
+/-- What a state observes along `o` it observes along `o'` too. A test of a variant reads
+the tag alone, where chapter 9 names a field of the variant's payload. The step to that
+field reads the same tag. -/
+inductive ObservedAlong (σ : StateSetting) : ObservationPath → ObservationPath → Prop
+  | same (o : ObservationPath) : ObservedAlong σ o o
+  | tag (vn f : String) (rest : ObservationPath) : (∀ ty, σ.payloadField ty vn "" = none) →
+      ObservedAlong σ [.payload vn ""] (.payload vn f :: rest)
+  | step (s : ObservationStep) {o o' : ObservationPath} : ObservedAlong σ o o' → ObservedAlong σ (s :: o) (s :: o')
+
+/-- `Goes` of a region that is only read: the way of an observation that shows all the
+region does. -/
+def ReadGoes (σ : StateSetting) (tc : TypeCells T) (d : FormalReads) (idx : String → Option Int) (val : Valuation)
+    (ty : σ.Ty) (t : T) (o : ObservationPath) (ts : List (StepR T)) : Prop :=
+  ∃ o', ObservedAlong σ o o' ∧ Goes σ tc d idx val ty t o' ts
+
+theorem Goes.read {d : FormalReads} {idx : String → Option Int} {val : Valuation} {ty : σ.Ty} {t : T}
+    {o : ObservationPath} {ts : List (StepR T)} (goes : Goes σ tc d idx val ty t o ts) :
+    ReadGoes σ tc d idx val ty t o ts :=
+  ⟨o, .same o, goes⟩
+
 /-- An observation and the steps it goes the way of end together, at a place and at no
 measure, and each subscript has the value its symbol has. -/
 def Whole (val : Valuation) (o : ObservationPath) (ts : List (StepR T)) : Prop :=
@@ -308,7 +328,7 @@ def LengthsListed [TypeSys T] [ContractReads K] (own : Boundary T K) (o : Overla
 /-- The regions of the parameter `d` are the compared paths of `own` at it, where `ty`
 is the state's type for what it refers to and `t` chapter 7's type of the parameter.
 
-- `read`: each region goes the way of a compared path. The length of a range is in no
+- `read`: each region goes the way of a compared path (`ReadGoes`). The length of a range is in no
   place, and a contract's read of it is not compared [REF-4].
 - `written`: each region counted as written goes the way of a written path.
 - `counted`: each written path is the way of a region counted as written, the whole of
@@ -324,7 +344,7 @@ structure ParameterListed [TypeSys T] [ContractReads K] (σ : StateSetting) (tc 
   read : ∀ eval val, CoversRead own o (positionTerms σ d) eval val → ∀ r ∈ d.regions σ eval false,
     (d.mode.isSome = true ∧ ∃ m rest, r = .measure m :: rest) ∨
       ∃ w c ts, (w, c) ∈ comparedCovers own ∧ o.resolve c = some (.path ⟨.refParam d.parameter, ts⟩) ∧
-        Goes σ tc d (fun x => eval (.name x)) val ty t r ts
+        ReadGoes σ tc d (fun x => eval (.name x)) val ty t r ts
   written : ∀ eval val, CoversRead own o (positionTerms σ d) eval val → ∀ row ∈ d.writes,
     ∃ c ts, (true, c) ∈ comparedCovers own ∧ o.resolve c = some (.path ⟨.refParam d.parameter, ts⟩) ∧
       Goes σ tc d (fun x => eval (.name x)) val ty t (row.region eval) ts

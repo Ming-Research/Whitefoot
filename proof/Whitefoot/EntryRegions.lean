@@ -40,7 +40,7 @@ parameter.
 - `rows`: each entry of the state's row is one of chapter 9's by the same declared path, a
   write where it is one, and its region goes the way of that path. A write's is the
   whole of it, or a measure's (`CountedRow`), as `ParameterListed.counted` says.
-- `contracts`: each region of a clause goes the way of a compared path. The length of a
+- `contracts`: each region of a clause goes the way of a compared path (`ReadGoes`). The length of a
   range is in no place, and a contract's read of it is not compared [REF-4].
 - `selects`: each entry selects by what its tokens write at the types it is taken from.
 - `ranges`: of a range itself a region reads the length, and selects elements by their
@@ -57,7 +57,7 @@ structure EntryListed [TypeSys T] [ContractReads K] (σ : StateSetting) (tc : Ty
     ∀ r ∈ (clausesOf d).regions σ eval true,
       (d.mode.isSome = true ∧ ∃ m rest, r = .measure m :: rest) ∨
         ∃ w c ts, (w, c) ∈ comparedCovers own ∧ o.resolve c = some (.path ⟨.refParam d.parameter, ts⟩) ∧
-          Goes σ tc d (fun x => eval (.name x)) val ty t r ts
+          ReadGoes σ tc d (fun x => eval (.name x)) val ty t r ts
   selects : ∀ row ∈ d.rows, row.Selects σ ty
   ranges : d.mode.isSome = true → ∀ eval, ∀ r ∈ entryRegions σ d eval,
     (∀ m rest, r = .measure m :: rest → (m == "len") = true) ∧

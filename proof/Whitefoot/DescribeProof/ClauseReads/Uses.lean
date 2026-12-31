@@ -623,7 +623,8 @@ private theorem rel_uses {V : List String} {bs : List Binder} (scope : ∀ x, x 
     (List.mem_append.mp hu).elim (rel_uses scope a h.1 u) (rel_uses scope b h.2 u)
   | .cmp _ a b, h, u, hu | .defined _ a b, h, u, hu | .paired a b, h, u, hu =>
     (List.mem_append.mp hu).elim (term_uses scope false a _ h.1 u) (term_uses scope false b _ h.2 u)
-  | .isV t _ _, h, u, hu | .bare t, h, u, hu => term_uses scope false t _ h u hu
+  | .isV t _ v, h, u, hu => term_uses scope false t (.payload (t.normAt false) v "") h u hu
+  | .bare t, h, u, hu => term_uses scope false t _ h u hu
   | .unchanged t, h, u, hu =>
     (List.mem_append.mp hu).elim (term_uses scope false t _ h u) (term_uses scope true t _ h u)
 

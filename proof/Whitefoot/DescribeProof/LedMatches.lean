@@ -71,6 +71,25 @@ theorem match_step {idx : String → Option Int} {eval : Term → Option Int} {s
           exact .index z rest
         · exact .lost
 
+/-- The same at the step the walk ends in, which a test of a variant names by the tag. -/
+theorem match_last {idx : String → Option Int} {eval : Term → Option Int} {same : String → Term → Bool}
+    {step : SStep} {m : NamedStep} (wide : Bool) (fixed : wide = false → m ≠ .at none)
+    (positions : Positions idx eval same step) (matches_ : m.selects same step = true) :
+    ∃ r, (SameStep idx r step ∨ TagStep r step) ∧
+      (wide = false → observedStep eval m = r) ∧
+      (wide = true → r ≠ .missing ∧ ∀ a b, StepsLe a b → StepsLe (observedStep eval m :: a) (r :: b)) := by
+  rcases Bool.or_eq_true_iff.1 matches_ with meets | tag
+  · obtain ⟨r, good, rest⟩ := match_step wide fixed positions meets
+    exact ⟨r, .inl good, rest⟩
+  · cases m with
+    | field _ | «at» _ => cases tag
+    | payload v f =>
+      cases step with
+      | field _ | index _ => cases tag
+      | payload w g =>
+        exact ⟨.payload v f, .inr (beq_iff_eq.1 tag), fun _ => rfl,
+          fun _ => ⟨nofun, fun _ _ h => .payload v f h⟩⟩
+
 /-- The exact observation or a specialization without missing steps up
 to and including the part being compared. -/
 def Matched (wide : Bool) (region o t : ObservationPath) : Prop :=
@@ -90,8 +109,8 @@ theorem match_steps {idx : String → Option Int} {eval : Term → Option Int} {
     subst tail
     exact ⟨[], [], .whole front rfl, True.intro, fun _ => rfl, fun _ => ⟨.nil, by simp, nofun⟩⟩
   | [], ⟨m :: ms, whole⟩, tail, fixed, _, _, names => by
-    have meets : m.meets same s = true := by simpa [NamedPart.names] using names
-    obtain ⟨r, good, eq, le⟩ := match_step (m := m) wide (fun no h => fixed no (List.mem_cons.2 (.inl h.symm))) last meets
+    have selects : m.selects same s = true := by simpa [NamedPart.names] using names
+    obtain ⟨r, good, eq, le⟩ := match_last (m := m) wide (fun no h => fixed no (List.mem_cons.2 (.inl h.symm))) last selects
     cases wide with
     | false =>
       refine ⟨[], r :: (ms.map (observedStep eval) ++ tail), .nil, good, ?_, nofun⟩
@@ -105,7 +124,7 @@ theorem match_steps {idx : String → Option Int} {eval : Term → Option Int} {
   | u :: front, ⟨m :: ms, whole⟩, tail, fixed, ends, positions, names => by
     have pair : m.meets same u = true ∧ (NamedPart.mk ms whole).names same front s = true := by
       by_cases lt : front.length < ms.length
-      · simpa [NamedPart.names, lt] using names
+      · simpa [NamedPart.names, lt, and_assoc] using names
       · simpa [NamedPart.names, lt, and_assoc, and_left_comm, and_comm] using names
     obtain ⟨r, good, eq, le⟩ := match_step (m := m) wide (fun no h => fixed no (List.mem_cons.2 (.inl h.symm)))
       (positions _ List.mem_cons_self) pair.1

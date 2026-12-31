@@ -449,8 +449,32 @@ theorem alike_end {o1 o2 : Option (ReadSoFar σ.toRelSetting)} (h : ReadAlike []
       show isVOf σ.toRelSetting neg v (c1, t1, e1) = isVOf σ.toRelSetting neg v (c2, t2, e2)
       simp only [isVOf, hc, ht1, ht2]
 
-theorem alike_measure {k : String} {o1 o2 : Option (ReadSoFar σ.toRelSetting)}
-    (h : ReadAlike [.measure k] o1 o2) :
+/-- Two reads so far alike along a step to a payload answer each variant atom alike: the
+tag alone decides one. -/
+theorem alike_tag {u f : String} {rest : ObservationPath} {o1 o2 : Option (ReadSoFar σ.toRelSetting)}
+    (h : ReadAlike (.payload u f :: rest) o1 o2) :
+    o1.isSome = o2.isSome ∧
+      ∀ neg v, o1.bind (isVOf σ.toRelSetting neg v) = o2.bind (isVOf σ.toRelSetting neg v) := by
+  rcases h with h | ⟨path, ty, h1, h2, h3⟩
+  · exact (alike_end (Or.inl h)).2
+  · obtain ⟨tag, some_⟩ := op_tag h3
+    have hs : o1.isSome = o2.isSome := by rw [vl_isSome h1, vl_isSome h2, some_]
+    refine ⟨hs, fun neg v => ?_⟩
+    rcases o1 with _ | ⟨c1, t1, e1⟩ <;> rcases o2 with _ | ⟨c2, t2, e2⟩
+    · rfl
+    · cases hs
+    · cases hs
+    · obtain ⟨ht1, w1, hw1⟩ := h1 c1 t1 e1 rfl
+      obtain ⟨ht2, w2, hw2⟩ := h2 c2 t2 e2 rfl
+      have tag : w1.tag? = w2.tag? := by
+        have at_ : c1.value?.bind Owned.tag? = c2.value?.bind Owned.tag? := tag
+        rw [hw1, hw2] at at_
+        exact at_
+      show isVOf σ.toRelSetting neg v (c1, t1, e1) = isVOf σ.toRelSetting neg v (c2, t2, e2)
+      simp only [isVOf, hw1, hw2, ht1, ht2, tag]
+
+theorem alike_measure {k : String} {rest : ObservationPath} {o1 o2 : Option (ReadSoFar σ.toRelSetting)}
+    (h : ReadAlike (.measure k :: rest) o1 o2) :
     relMeasureOf σ.toRelSetting k o1 = relMeasureOf σ.toRelSetting k o2 := by
   rcases h with h | ⟨path, ty, h⟩
   · exact vRel_measure k h
@@ -1358,6 +1382,95 @@ theorem cores (hL : StateLaws σ) (hφ : Rename V φ) (hB : Bnd bs fb gb φ bd) 
     refine ⟨by simp only [evalVals, ht.value, h1], by simp only [typesOf, ht.type, h2], ?_⟩
     exact forall_append.trans ((and_congr ht.reads h3).trans forall_append.symm)
 end
+
+/-- What a variant atom takes of a term: its type, whether it is the variant, and a row's
+value, with the reads it forms all defined in both frames or in neither. -/
+structure TagMeans (f g : RelFrame σ.toRelSetting) (n n' : Term) : Prop where
+  type : typeOf σ.toRelSetting f.tyOf n = typeOf σ.toRelSetting g.tyOf n'
+  variant : ∀ neg v, (readAt σ.toRelSetting f false n).bind (isVOf σ.toRelSetting neg v) =
+    (readAt σ.toRelSetting g false n').bind (isVOf σ.toRelSetting neg v)
+  row : n.isRow = true → evalVal σ.toRelSetting f n = evalVal σ.toRelSetting g n'
+  reads : (∀ r ∈ n.formedReads, r.definedIn σ.toRelSetting f = true) ↔
+    ∀ r ∈ n'.formedReads, r.definedIn σ.toRelSetting g = true
+
+theorem Means.tag {f g : RelFrame σ.toRelSetting} {n n' : Term} (h : Means f g n n') : TagMeans f g n n' :=
+  ⟨h.type, h.variant, fun _ => h.value, h.reads⟩
+
+/-- The tag alone decides a variant atom: where the two frames agree on the uses of the
+read of the tag, the atom's term is alike in the two, whatever else its value holds. -/
+theorem tag_means (hL : StateLaws σ) (hφ : Rename V φ) (hB : Bnd bs fb gb φ bd) (v : String) (n : Term)
+    (hg : Good V n) (hu : ∀ u ∈ Term.usesIn bs (.payload n v "") n, UseOk m F G fb gb φ bd u) :
+    TagMeans (fr F fb) (fr G gb) n (tv m bd φ n) := by
+  have nil_ : ∀ s ∈ ([] : ObservationPath), TermStep s = true := fun _ h => by simp at h
+  have hA : Alike m (fr F fb) (fr G gb) [.payload v ""] n (tv m bd φ n) := by
+    rcases (core hL hφ hB n hg).1 false (.payload n v "") [.payload v ""] hu rfl (steps_cons rfl nil_)
+      (fun _ h => by cases h) (Or.inr rfl) with h | ⟨h, -⟩
+    · exact h
+    · cases h
+  have hT := alike_tag hA.read
+  have reads : ∀ hr : Stepped n, (n.definedIn σ.toRelSetting (fr F fb) =
+      (tv m bd φ n).definedIn σ.toRelSetting (fr G gb)) →
+      ((∀ r ∈ n.formedReads, r.definedIn σ.toRelSetting (fr F fb) = true) ↔
+        ∀ r ∈ (tv m bd φ n).formedReads, r.definedIn σ.toRelSetting (fr G gb) = true) := by
+    intro hr same
+    rw [defined_read _ (good_normal n hg) hr, defined_read _ (tv_normal hφ n hg) (tv_stepped hφ n hg hr), same]
+  have step : n.hasStep = true → n.endsInMeasure = false → (tv m bd φ n).hasStep = true →
+      (tv m bd φ n).endsInMeasure = false → n.definedIn σ.toRelSetting (fr F fb) =
+        (tv m bd φ n).definedIn σ.toRelSetting (fr G gb) := by
+    intro h1 h2 h3 h4
+    rw [definedIn_step _ _ h1 h2, definedIn_step _ _ h3 h4, hT.1]
+  cases n with
+  | lit | flt | row | add | sub | mul => exact ((core hL hφ hB _ hg).2 hu).tag
+  | name x =>
+    refine ⟨hA.type, hT.2, fun h => absurd h Bool.false_ne_true, reads (Or.inl rfl) ?_⟩
+    obtain ⟨y, hy⟩ := tv_name (m := m) (bd := bd) hφ x
+    rw [hy, definedIn_noStep _ _ rfl, definedIn_noStep _ _ rfl]
+  | entry t =>
+    obtain ⟨x, rfl⟩ := hg
+    refine ⟨hA.type, hT.2, fun h => absurd h Bool.false_ne_true, reads (Or.inl rfl) ?_⟩
+    obtain ⟨y, hy⟩ := tv_name (m := m) (bd := bd) hφ x
+    rw [show tv m bd φ (.entry (.name x)) = .entry (tv m bd φ (.name x)) from rfl, hy,
+      definedIn_noStep _ _ rfl, definedIn_noStep _ _ rfl]
+  | field t f =>
+    exact ⟨hA.type, hT.2, fun h => absurd h Bool.false_ne_true, reads (Or.inr rfl) (step rfl rfl rfl rfl)⟩
+  | payload t u f =>
+    exact ⟨hA.type, hT.2, fun h => absurd h Bool.false_ne_true, reads (Or.inr rfl) (step rfl rfl rfl rfl)⟩
+  | index t i =>
+    exact ⟨hA.type, hT.2, fun h => absurd h Bool.false_ne_true, reads (Or.inr rfl) (step rfl rfl rfl rfl)⟩
+  | measure t k =>
+    have ho : (Term.payload (.measure t k) v "").observation (posOf (fr F fb)) =
+        t.observation (posOf (fr F fb)) ++ [.measure k, .payload v ""] := by
+      simp only [Term.observation, List.append_assoc, List.singleton_append]
+    rcases (core hL hφ hB t hg).1 false (.payload (.measure t k) v "") _ hu ho
+      (steps_cons rfl (steps_cons rfl nil_)) (fun _ h => by cases h) (Or.inr rfl) with h | ⟨h, -⟩
+    · have htv := tv_measure_plain (m := m) (bd := bd) (t := t) hφ hg h.len k
+      refine (means_measure hφ hg ?_ ?_ (Or.inl htv)).tag
+      · rw [htv, rel_evalVal_measure, rel_evalVal_measure]
+        exact alike_measure h.read
+      · rw [htv, typeOf_measure, typeOf_measure, h.type]
+    · cases h
+  | deref t =>
+    refine ⟨hA.type, hT.2, fun h => absurd h Bool.false_ne_true, reads (Or.inr rfl) ?_⟩
+    clear reads step hT hA
+    obtain ⟨x, a, hx, he⟩ := sel_cases hg
+    rw [he] at hu ⊢
+    have ho : (Term.payload (selTerm x a) v "").observation (posOf (fr F fb)) = [.payload v ""] := by
+      show (selTerm x a).observation _ ++ [ObservationStep.payload v ""] = _
+      rw [sel_obs]
+      rfl
+    have hbs : (Term.payload (selTerm x a) v "").belowSlot = false := by cases a <;> rfl
+    have hdf : (selTerm x a).definedIn σ.toRelSetting (fr F fb) =
+        (readAt σ.toRelSetting (fr F fb) false (selTerm x a)).isSome := by
+      cases a <;> exact definedIn_step _ _ rfl rfl
+    rcases sel_root hL (hu _ sel_uses) ho with
+      ⟨y, ty, hlen, hsel, hrel, hsome, -⟩ | ⟨y, ty, hbelow, -⟩ | ⟨t, z, ty, s, b, es, ks, hw, -⟩
+    · have hy : tv m bd φ (selTerm x a) = .name y := by
+        rw [tv_sel (hφ.keep x hx), hsel]
+        rfl
+      rw [hy, hdf, hsome, definedIn_noStep _ _ rfl]
+    · rw [hbelow] at hbs
+      cases hbs
+    · cases hw
 
 end Core
 

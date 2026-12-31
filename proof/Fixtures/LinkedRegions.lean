@@ -207,8 +207,10 @@ theorem listed {b : Boundary Ty RelClause} {d : FormalReads} {o : OverlapAt Ty}
     simp only [FormalReads.regions, clausesOf, FormalReads.rows, List.append_nil, List.map_nil,
       List.nil_append, List.mem_append, List.mem_map, List.mem_filter] at mem
     rcases mem with ⟨u, ⟨hu, _⟩, rfl⟩ | ⟨u, ⟨hu, _⟩, rfl⟩
-    · exact clause_path I capacity res mode eval v true u (clauses u (List.mem_append_left _ hu))
-    · exact clause_path I capacity res mode eval v false u (clauses u (List.mem_append_right _ hu))
+    · obtain ⟨w, c, ts, mem, at_, goes⟩ := clause_path I capacity res mode eval v true u (clauses u (List.mem_append_left _ hu))
+      exact ⟨w, c, ts, mem, at_, goes.read⟩
+    · obtain ⟨w, c, ts, mem, at_, goes⟩ := clause_path I capacity res mode eval v false u (clauses u (List.mem_append_right _ hu))
+      exact ⟨w, c, ts, mem, at_, goes.read⟩
   · intro r mem
     rcases Bool.or_eq_true_iff.mp (rows r mem) with len | part
     · obtain ⟨rfl, _, field⟩ := of_decide_eq_true len

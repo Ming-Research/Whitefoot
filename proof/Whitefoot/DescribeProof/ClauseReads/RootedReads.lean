@@ -146,7 +146,8 @@ private theorem rel_uses_through {bs : List Binder} {u : ReadUse} (selects : u.s
   | .truth2 _ a b, hu => (List.mem_append.mp hu).imp (rel_uses_through selects a) (rel_uses_through selects b)
   | .cmp _ a b, hu | .defined _ a b, hu | .paired a b, hu =>
     (List.mem_append.mp hu).imp (term_uses_through selects false a _) (term_uses_through selects false b _)
-  | .isV t _ _, hu | .bare t, hu => term_uses_through selects false t _ hu
+  | .isV t _ v, hu => term_uses_through selects false t (.payload (t.normAt false) v "") hu
+  | .bare t, hu => term_uses_through selects false t _ hu
   | .unchanged t, hu =>
     (List.mem_append.mp hu).elim (term_uses_through selects false t _) (term_uses_through selects true t _)
 

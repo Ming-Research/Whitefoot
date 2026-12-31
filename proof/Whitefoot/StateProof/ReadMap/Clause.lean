@@ -231,9 +231,9 @@ theorem good_term (hW : Walk av U F pre V V' ren used fb gb) {t : Term} (a : Boo
   exact ⟨good_of hW.rename _ (normal_normAt a t) (shaped_norm t a hs) hst, rfl⟩
 
 theorem use_term (hW : Walk av U F pre V V' ren used fb gb) (hbd : ∀ v, bd.contains v = true ↔ v ∈ V')
-    {t : Term} (a : Bool) (hg : Good V (t.normAt a)) (hocc : ∀ y ∈ Frames.occ t, y ∈ U)
-    (hu : ∀ u ∈ Term.usesIn pre (t.normAt a) (t.normAt a), UseIn av m F G u) :
-    ∀ u ∈ Term.usesIn pre (t.normAt a) (t.normAt a), UseOk m F G fb gb (img ren) bd u := by
+    {t whole : Term} (a : Bool) (hg : Good V (t.normAt a)) (hocc : ∀ y ∈ Frames.occ t, y ∈ U)
+    (hu : ∀ u ∈ Term.usesIn pre whole (t.normAt a), UseIn av m F G u) :
+    ∀ u ∈ Term.usesIn pre whole (t.normAt a), UseOk m F G fb gb (img ren) bd u := by
   intro u h
   have hV : ∀ x, pre.any (·.var == x) = false → x ∉ V := by
     intro x hx hxV
@@ -404,16 +404,26 @@ theorem means_rel (hL : StateLaws σ) (hW : Walk av U F pre V V' ren used fb gb)
     rw [evalRel_paired, evalRel_paired, ha.means.value, hb.means.value]
     try rfl
   | .isV t neg v, hs, hst, hocc, hu => by
-    have ht := means_term hL hW hbd false hs hst hocc hu
     obtain ⟨hg, he⟩ := good_term hW false hs hst
-    have hk : (t.normAt false).isRow =
-        (Term.toValues m bd ((mapT (img ren) t).normAt false)).isRow := by
+    have hu' : ∀ u ∈ Term.usesIn pre (.payload (t.normAt false) v "") (t.normAt false), UseIn av m F G u := hu
+    have ht := tag_means hL hW.rename (hW.bnd hbd) v _ hg (use_term hW hbd false hg hocc hu')
+    have hk := tv_isRow (m := m) (bd := bd) hW.rename hg
+    have hn : (tv m bd (img ren) (t.normAt false)).reads = (tv m bd (img ren) (t.normAt false)).formedReads :=
+      congrArg Term.formedReads (norm_of_normal _ (tv_normal hW.rename _ hg))
+    refine ⟨?_, ?_⟩
+    · rw [← evalRel_nf (fr F fb) (.isV t neg v) hs]
+      show evalRel _ _ (.isV (t.normAt false) neg v) =
+        evalRel _ _ (.isV (Term.toValues m bd ((mapT (img ren) t).normAt false)) neg v)
       rw [he]
-      exact tv_isRow hW.rename hg
-    refine ⟨?_, ht.defined⟩
-    rw [← evalRel_nf (fr F fb) (.isV t neg v) hs]
-    show evalRel _ _ (.isV (t.normAt false) neg v) = evalRel _ _ (.isV _ neg v)
-    exact evalRel_isV_sim neg v hk ht.means.type ht.means.value (ht.means.variant neg v)
+      cases hr : (t.normAt false).isRow with
+      | true => exact evalRel_isV_sim neg v hk ht.type (ht.row hr) (ht.variant neg v)
+      | false =>
+        rw [RelSubst.evalRel_isV _ _ neg v hr, RelSubst.evalRel_isV _ _ neg v (hk.symm.trans hr)]
+        exact ht.variant neg v
+    · show (∀ r ∈ (t.normAt false).formedReads, r.definedIn σ.toRelSetting (fr F fb) = true) ↔
+        ∀ r ∈ (Term.toValues m bd ((mapT (img ren) t).normAt false)).reads, r.definedIn σ.toRelSetting (fr G gb) = true
+      rw [he, hn]
+      exact ht.reads
   | .unchanged t, hs, hst, hocc, hu => by
     have hst' : ((Term.toValues m bd ((mapT (img ren) t).normAt false)).stable &&
         (Term.toValues m bd ((mapT (img ren) t).normAt true)).stable) = true := hst

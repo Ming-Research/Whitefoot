@@ -228,7 +228,7 @@ theorem payload_form (i : String → Option Int) (u f : String) (o : Observation
     (ty el : σ.Ty) (k : Nat) (vs : List String) (w : Option Owned) (projected : Bool)
     (hv : σ.variants ty = some vs) (h : σ.payloadField ty u f = some (k, el)) :
     observePath σ i (.payload u f :: o) base ty w projected =
-      { absentPart base with number := (w.bind Owned.tag?).map Int.ofNat } ::
+      { absentPart base with number := (w.bind Owned.tag?).map Int.ofNat, present := w.isSome } ::
         (if ((w.bind Owned.tag?).isSome && indexIn u vs == w.bind Owned.tag?) = true
           then observePath σ i o (base ++ [k]) el (w.bind fun x => x.at? [k]) false else []) := by
   rw [step_payload]
@@ -239,7 +239,7 @@ theorem payload_none (i : String → Option Int) (u f : String) (o : Observation
     (ty : σ.Ty) (w : Option Owned) (projected : Bool)
     (h : ∀ vs k el, σ.variants ty = some vs → σ.payloadField ty u f = some (k, el) → False) :
     observePath σ i (.payload u f :: o) base ty w projected =
-      [{ absentPart base with number := (w.bind Owned.tag?).map Int.ofNat }] := by
+      [{ absentPart base with number := (w.bind Owned.tag?).map Int.ofNat, present := w.isSome }] := by
   rw [step_payload]
   cases hv : σ.variants ty with
   | none => rfl
@@ -674,10 +674,11 @@ theorem refine (laws : StateLaws σ) (i : String → Option Int) {r e : Observat
           obtain ⟨h1, h2⟩ := List.cons.inj heq
           have htag : w.bind Owned.tag? = w'.bind Owned.tag? :=
             map_ofNat_inj (congrArg ObservedPart.number h1)
+          have there : w.isSome = w'.isSome := congrArg ObservedPart.present h1
           have ht' := fun p hp => ht p (List.mem_cons_of_mem _ hp)
           unfold Same
           rw [payload_form _ u f e base ty el k vs w projected hv hp,
-            payload_form _ u f e base ty el k vs w' projected hv hp, ← htag]
+            payload_form _ u f e base ty el k vs w' projected hv hp, ← htag, ← there]
           rw [← htag] at h2
           cases hc : ((w.bind Owned.tag?).isSome && indexIn u vs == w.bind Owned.tag?) with
           | false =>

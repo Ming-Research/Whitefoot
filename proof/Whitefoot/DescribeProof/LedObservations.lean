@@ -19,11 +19,16 @@ open StateProof StateProof.Writes
 
 variable {σ : StateSetting}
 
+/-- An observation of a tag, by which a payload step of a path selects. -/
+def TagStep : ObservationStep → SStep → Prop
+  | .payload _ f, .payload .. => f = ""
+  | _, _ => False
+
 /-- The observation after the enclosing path names the whole value or
-starts with the step that selects the part. -/
+starts with the step that selects the part, or with the tag it selects by. -/
 def NamesNext (idx : String → Option Int) (s : SStep) : ObservationPath → Prop
   | [] => True
-  | r :: _ => SameStep idx r s
+  | r :: _ => SameStep idx r s ∨ TagStep r s
 
 theorem part_at_head {idx i : String → Option Int} {s : SStep} {t : ObservationPath}
     {base : Path} {ty : σ.Ty} {x y : Owned} (next_ : NamesNext idx s t) (ready : t.head? ≠ some .missing)
@@ -34,19 +39,14 @@ theorem part_at_head {idx i : String → Option Int} {s : SStep} {t : Observatio
     rw [within_named same]
     exact PartAlike.refl _ _
   | cons r tail =>
-    cases r <;> cases s <;> simp only [NamesNext, SameStep] at next_
+    rcases next_ with next_ | tag
+    case inr =>
+      cases r <;> cases s <;> first
+        | exact False.elim tag
+        | exact PartAlike.payload (payload_named same) _ _
+    cases r <;> cases s <;> simp only [SameStep] at next_
     · exact PartAlike.field _ _ _
-    · next vn f _ _ =>
-      obtain ⟨rfl, rfl⟩ := next_
-      show ObservationStep.part σ x ty (.payload vn f) = ObservationStep.part σ y ty (.payload vn f)
-      cases variants : σ.variants ty with
-      | none => simp only [ObservationStep.part, variants]
-      | some vs =>
-        cases field : σ.payloadField ty vn f with
-        | none => simp only [ObservationStep.part, variants, field]
-        | some pair =>
-          obtain ⟨k, el⟩ := pair
-          exact PartAlike.payload (idx := idx) (payload_named variants field same) vn f
+    · exact PartAlike.payload (payload_named same) _ _
     · next z name =>
       cases element : σ.element ty with
       | none =>

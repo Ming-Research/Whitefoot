@@ -8,8 +8,9 @@ import Whitefoot.EntryRegions
 An invariant that a parameter's type carries to a part is read by a state as a
 clause of its own (`Lifted.clause`). Its bound variable for a subscript ranges
 below the length of what is selected, and a payload selection is guarded by the
-variant. EFF-5's footprint has the reads of the declared invariant alone
-(`Lifted.reads`).
+variant, of which a state reads the tag alone (`Rel.readUses`). EFF-5's footprint
+has the reads of the declared invariant alone (`Lifted.reads`), and a write that
+spares them spares the length and the tag too (`contractsAgree`).
 -/
 
 namespace Kernel.ReadProgram.Fixtures.CarriedReads
@@ -75,13 +76,33 @@ def read (p : SourceProgram) : Bool :=
 #guard paths (over "Holder") == some ([[".", "part", ".", "value"]], [[".", "part", ".", "value"]])
 #guard ["Index", "Holder"].all fun p => read (over p)
 
--- Below a subscript a state reads the length as well, and below a payload what
--- holds the variant. So `BoundaryRead.contract` is false of these boundaries.
+-- Below a subscript a state reads the length as well, and below a payload the tag.
 #guard ["Array<Index, 3>", "[Index]", "Run<Index>", "Slots<Index, 3>"].all fun p =>
-  paths (over p) == some ([[".", "len"], []], [[]]) && !read (over p)
-#guard paths (over "Option<Index>") ==
-  some ([[], [".", "Some", ".", "value", ".", "value"]], [[".", "Some", ".", "value", ".", "value"]])
-#guard !read (over "Option<Index>")
+  paths (over p) == some ([[".", "len"], []], [[]])
+#guard paths (over "Option<Index>") == some
+  ([[".", "Some", ".", ""], [".", "Some", ".", "value", ".", "value"]], [[".", "Some", ".", "value", ".", "value"]])
+
+-- So the boundary of each declaration is what its source writes.
+#guard parameters.all fun p => read (over p)
+
+-- A test of a variant alone. EFF-5 compares the whole value, and the state its tag.
+def tested : SourceProgram :=
+  Declarations.extra (types ++ "fn f(a: &Option<Index>) -> r: unit pure contract {\n  requires a^ is Some;\n} {\n  return unit;\n}")
+#guard Review2428.faults tested == []
+#guard (paths tested).any fun (state, chapter9) => state.contains [".", "Some", ".", ""] && !state.contains [] &&
+  chapter9.contains []
+#guard read tested
+
+-- What the comparison of the two chapters refuses: a read of a whole value where
+-- chapter 9 compares one field of its payload, a tag it compares nothing under, and a
+-- path of chapter 9 that no read of the state's takes.
+def field : List String := [".", "Some", ".", "value"]
+#guard contractsAgree [[".", "Some", ".", ""], field] [field]
+#guard !contractsAgree [[], field] [field]
+#guard !contractsAgree [[".", "None", ".", ""], field] [field]
+#guard !contractsAgree [[".", "Some", ".", ""]] [field]
+#guard !contractsAgree [field] [field, []]
+#guard contractsAgree [[".", "len"], []] [[]] && !contractsAgree [[".", "len"], field] [field]
 
 -- EFF-5 admits a write beside the field that the invariant reads.
 #guard callVerdicts (beside "spare") == some []
@@ -114,7 +135,43 @@ def regions (p : SourceProgram) : Option (List ObservationPath) :=
 #guard ["Array<Index, 3>", "[Index]", "Run<Index>", "Slots<Index, 3>"].all fun p =>
   regions (over p) == some [[.measure "len"], [.every, .field "value"]]
 
--- The guard's read is of the whole value, whose parts the caller may write.
-#guard regions (over "Option<Index>") == some [[], [.payload "Some" "value", .field "value"]]
+-- The guard reads the tag, which no write of a payload changes.
+#guard regions (over "Option<Index>") == some [[.payload "Some" ""], [.payload "Some" "value", .field "value"]]
+
+/-! ## What a test of a variant observes
+
+The parts observed of a value along the region of the guard, for each of three
+writes: of the payload, of another variant, and of the whole value. -/
+
+/-- Whether two values are observed alike along the regions `os` of `a`'s referent. -/
+def alike (p : SourceProgram) (os : List ObservationPath) (x y : Option Owned) : Option Bool :=
+  (readParallel (Review2428.choose p) p).toOption.bind fun r =>
+    let σ := r.input.chapterSetting
+    (boundaries r).findSome? fun (d, _) => if (readFn d).params.head? == some "a" then
+      (r.params.entry (readFn d)).bind fun sig => (sig.params.lookup "a").bind fun (ty, _) =>
+        (σ.referent ty).map fun ty => os.all fun o =>
+          observePath σ (fun _ => none) o [] ty x false == observePath σ (fun _ => none) o [] ty y false
+    else none
+
+/-- `Some` of an index with these two fields, by the variants' order in PRE-1. -/
+def some_ (value spare : Int) : Owned :=
+  .agg false 1 (.full (.agg false 0 (.full (.int 64 false value) (.full (.int 64 false spare) .nil))) .nil)
+def none_ : Owned := .agg false 0 .nil
+
+def guard_ : List ObservationPath := [[.payload "Some" ""]]
+
+#guard alike (over "Option<Index>") guard_ (some (some_ 1 2)) (some (some_ 3 4)) == some true
+#guard alike (over "Option<Index>") [[]] (some (some_ 1 2)) (some (some_ 3 4)) == some false
+#guard alike (over "Option<Index>") guard_ (some (some_ 1 2)) (some none_) == some false
+#guard alike (over "Option<Index>") guard_ (some (some_ 1 2)) none == some false
+
+-- The tag's part lies at the value itself, and a write at or above it ends it, whatever
+-- it writes. A write below the value is under no such part.
+#guard (readParallel (Review2428.choose (over "Option<Index>")) (over "Option<Index>")).toOption.any fun (r : Parallel) =>
+  let σ := r.input.chapterSetting
+  (boundaries r).any fun (d, _) => (readFn d).params.head? == some "a" &&
+    ((r.params.entry (readFn d)).bind fun sig => (sig.params.lookup "a").bind fun (ty, _) => σ.referent ty).any fun ty =>
+      (observePath σ (fun _ => none) [.payload "Some" ""] [] ty (some (some_ 1 2)) false).all fun part =>
+        part.path == [] && part.prefixOnly
 
 end Kernel.ReadProgram.Fixtures.CarriedReads

@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.StateProof.ObservedAlong
 public import Whitefoot.StateProof.TypedPath
 public import Whitefoot.StateProof.UnderRow
 
@@ -92,8 +93,8 @@ theorem observed_found (lawful : LawfulCells tc) {rt : Root → Option T} {s : S
     (fit : ∀ q ∈ x.places, ∀ c b v, q.covers c = true → RowEdit.addressTy tc s rt c = some b →
       ownedAt s c = some v → ∃ m, fitsF tc m b v [] = true)
     (comes : ∀ q ∈ x.places, Comes tc rt s a.store q u) {P : List (StepR T) → Prop}
-    (paths : ∀ o ∈ d.regions σ (frozenIndex st a.entry (a.inputs d) d) false, ∃ ts,
-      SeenFrom σ tc (Shaped tc) (fun n => frozenIndex st a.entry (a.inputs d) d (.name n)) val ty o ts h ∧
+    (paths : ∀ o ∈ d.regions σ (frozenIndex st a.entry (a.inputs d) d) false, ∃ o' ts, ObservedAlong σ o o' ∧
+      SeenFrom σ tc (Shaped tc) (fun n => frozenIndex st a.entry (a.inputs d) d (.name n)) val ty o' ts h ∧
         FromTyped tc u x ts ∧ P ts) :
     ∀ y ∈ observed st d (a.inputs d) a.entry ty (captureContents a.store h), y.typed = true →
       ∀ z, physicalObservation h y = some z →
@@ -102,7 +103,8 @@ theorem observed_found (lawful : LawfulCells tc) {rt : Root → Option T} {s : S
   obtain ⟨L, hL, hy⟩ := List.mem_flatten.1 (show y ∈ (observedEach st d (a.inputs d) a.entry ty
     (captureContents a.store h)).flatten from hy)
   obtain ⟨o, ho, rfl⟩ := List.mem_map.1 hL
-  obtain ⟨ts, seen, path, says⟩ := paths o ho
+  obtain ⟨o', ts, along, seen, path, says⟩ := paths o ho
+  have hy := observed_along _ along _ _ _ _ hy
   refine ⟨ts, path, says, ?_⟩
   cases h with
   | owned => cases sel
@@ -129,8 +131,8 @@ theorem observed_away (lawful : LawfulCells tc) {rt : Root → Option T} {s : St
     (fit : ∀ q ∈ x.places, ∀ c b v, q.covers c = true → RowEdit.addressTy tc s rt c = some b →
       ownedAt s c = some v → ∃ m, fitsF tc m b v [] = true)
     (comes : ∀ q ∈ x.places, Comes tc rt s a.store q u)
-    (paths : ∀ o ∈ d.regions σ (frozenIndex st a.entry (a.inputs d) d) false, ∃ ts,
-      SeenFrom σ tc (Shaped tc) (fun n => frozenIndex st a.entry (a.inputs d) d (.name n)) val ty o ts h ∧
+    (paths : ∀ o ∈ d.regions σ (frozenIndex st a.entry (a.inputs d) d) false, ∃ o' ts, ObservedAlong σ o o' ∧
+      SeenFrom σ tc (Shaped tc) (fun n => frozenIndex st a.entry (a.inputs d) d (.name n)) val ty o' ts h ∧
         FromTyped tc u x ts ∧ Away tc val s q x ts ∧
         ∀ e ∈ D, (∀ k w, StandsFrom tc val s x (ts.take k) (.one w) → e.covers w = false) ∨
           ∀ z, e.covers z = true → q.overlaps z = false)

@@ -394,27 +394,11 @@ theorem same_down {idx i : String → Option Int} {o t : ObservationPath} {path 
         exact nomatch clean _ List.mem_cons_self
 
 /-- Two values whose observations of a payload step are one hold one variant. -/
-theorem payload_named {i : String → Option Int} {vn f : String} {t : ObservationPath} {base : Path} {ty el : σ.Ty}
-    {k : Nat} {vs : List String} {x y : Owned} (variants : σ.variants ty = some vs)
-    (field : σ.payloadField ty vn f = some (k, el))
-    (same : observePath σ i (.payload vn f :: t) base ty (some x) false =
+theorem payload_named {i : String → Option Int} {vn f : String} {t : ObservationPath} {base : Path} {ty : σ.Ty}
+    {x y : Owned} (same : observePath σ i (.payload vn f :: t) base ty (some x) false =
       observePath σ i (.payload vn f :: t) base ty (some y) false) : x.tag? = y.tag? := by
-  rw [observe_payload i vn f _ base ty el k vs _ variants field,
-    observe_payload i vn f _ base ty el k vs _ variants field] at same
-  have number := congrArg ObservedPart.number (List.cons.inj same).1
-  simp only [Option.bind_some] at number
-  cases tagX : x.tag? with
-  | none =>
-    cases tagY : y.tag? with
-    | none => rfl
-    | some _ => rw [tagX, tagY] at number; cases number
-  | some n =>
-    cases tagY : y.tag? with
-    | none => rw [tagX, tagY] at number; cases number
-    | some n' =>
-      rw [tagX, tagY] at number
-      simp only [Option.map_some, Option.some.injEq] at number
-      rw [Int.ofNat.inj number]
+  rw [step_payload, step_payload] at same
+  exact map_ofNat_inj (congrArg ObservedPart.number (List.cons.inj same).1)
 
 /-- Two values whose observations of an offset are one have one slot there. -/
 theorem subscript_named {i : String → Option Int} {z : Int} {t : ObservationPath} {base : Path} {ty el : σ.Ty}

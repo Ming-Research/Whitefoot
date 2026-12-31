@@ -68,7 +68,7 @@ def selectionCore [TypeSys T] [ContractReads K] {σ : StateSetting}
     actual.params.all (fun p => p.mode != .rangeRef || (sig.ranges.lookup p.name).isSome) &&
     sig.params.map (fun p => (p.1, p.2.2)) == actual.params.map (fun p => (p.name, p.mode != .owned)) &&
     actual.regionsRead σ t.name &&
-    (actual.refParams.all fun x => (sig.contractPaths x).all fun q => (actual.contractPaths x).contains q) &&
+    (actual.refParams.all fun x => (sig.contractPaths x).all fun q => (actual.contractPaths x).any (comparedAlong · q)) &&
     (site.callee == t.name || (site.callee == String.intercalate "::" path &&
       StateProof.SuppliedComparison.agrees actual formal site.args))
 

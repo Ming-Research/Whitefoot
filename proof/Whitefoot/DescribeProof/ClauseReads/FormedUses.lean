@@ -199,7 +199,10 @@ private theorem paired_rel {V : List String} {bs : List Binder}
   | .cmp _ _ _, ne, h => (paired_read scope ne.1 h.1).append (paired_read scope ne.2 h.2)
   | .defined _ _ _, ne, h => (paired_read scope ne.1 h.1).append (paired_read scope ne.2 h.2)
   | .paired _ _, ne, h => (paired_read scope ne.1 h.1).append (paired_read scope ne.2 h.2)
-  | .isV _ _ _, ne, h => paired_read scope ne h
+  | .isV t _ v, ne, h => by
+    show Paired V (Term.usesIn bs (.payload (t.normAt false) v "") (t.normAt false)) (t.normAt false).formedReads
+    rw [normAt_noEntry t ne]
+    exact paired_term scope t _ ne h
   | .unchanged _, ne, _ => (show False from ne).elim
   | .bare _, ne, h => paired_read scope ne h
 

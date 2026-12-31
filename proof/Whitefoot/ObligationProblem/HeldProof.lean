@@ -1065,7 +1065,7 @@ theorem heldOf_owed (laws : StateLaws σ) (hm : ModelsUnder σ st f v) (hsrc : F
       refine ((heldFacts_true laws hm hsrc hask hbs t).and ih).mono fun g hg r hr => ?_
       rw [List.flatMap_cons] at hr
       exact (List.mem_append.1 hr).elim (hg.1 r) (hg.2 r)
-  let ts := distinctTerms (reads.map (·.term))
+  let ts := distinctTerms (reads.map (readValue ·.term))
   let vs := (ts.filter fun t => !(variantValues t).isEmpty && heldValue st us ask bs gs t).flatMap variantValues
   apply knownAt_owed
   refine ((each (distinctTerms (ts ++ vs))).and

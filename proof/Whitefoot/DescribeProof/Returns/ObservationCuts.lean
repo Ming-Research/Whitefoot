@@ -126,8 +126,9 @@ theorem ordinary_entry_cut (rows : rowsAgree bodies prog states vm = true) (alon
     (held : captureTyped σ ty d.mode store p (.ref base ks) = true)
     (read : obs ∈ d.regions σ eval false) :
     ∃ e ∈ b.row, e.path.param = d.parameter ∧
-      RegionReads.Seen σ tc (RegionReads.Shaped tc) (fun _ => some 0) (fun _ => 0) ty obs
-        (e.path.place (Ty := T)).steps ∧
+      (∃ obs', RegionReads.ObservedAlong σ obs obs' ∧
+        RegionReads.Seen σ tc (RegionReads.Shaped tc) (fun _ => some 0) (fun _ => 0) ty obs'
+          (e.path.place (Ty := T)).steps) ∧
       ∃ ts, RegionReads.PathTyped tc t ts ∧ (e.path.place (Ty := T)).steps <+: ts := by
   have plain : d.mode = none := by
     cases mode : d.mode with
@@ -136,18 +137,18 @@ theorem ordinary_entry_cut (rows : rowsAgree bodies prog states vm = true) (alon
   obtain ⟨o, mem, back⟩ := entry_cut_for_region (ty := ty) (tc := tc) (idx := fun _ => some 0) (val := fun _ => 0) read (fun _ => some 0)
   have path : ∃ flag path ts, (flag, path) ∈ comparedCovers f.boundary ∧
       (states (vm.name fn) (vm.node fn j)).resolve path = some (.path ⟨.refParam d.parameter, ts⟩) ∧
-      RegionReads.Goes σ tc d (fun _ => some 0) (fun _ => 0) ty t o ts := by
+      RegionReads.ReadGoes σ tc d (fun _ => some 0) (fun _ => 0) ty t o ts := by
     rcases List.mem_append.mp mem with row | clause
     · obtain ⟨r, member, rfl⟩ := List.mem_map.mp row
       obtain ⟨e, he, name, _, _, ts, res, goes, _⟩ := listed.rows _ _ constant_read r member
       refine ⟨e.cat == .writes, ⟨.refParam e.root, e.steps⟩, ts,
-        List.mem_append_left _ (List.mem_map.mpr ⟨e, he, rfl⟩), ?_, goes⟩
+        List.mem_append_left _ (List.mem_map.mpr ⟨e, he, rfl⟩), ?_, goes.read⟩
       rw [name]
       exact res
     · rcases listed.contracts _ _ constant_read o clause with length | found
       · simp [plain] at length
       exact found
-  obtain ⟨flag, path, ts, member, res, goes⟩ := path
+  obtain ⟨flag, path, ts, member, res, o', along, goes⟩ := path
   have noDeref : .deref ∉ ts := by
     unfold RegionReads.Goes at goes
     rw [plain] at goes
@@ -155,7 +156,7 @@ theorem ordinary_entry_cut (rows : rowsAgree bodies prog states vm = true) (alon
   obtain ⟨e, he, param, cut⟩ := compared_cut (d := d) rows alone hb hn hf ne hc member hr res nd noDeref
   unfold RegionReads.Goes at goes
   rw [plain] at goes
-  refine ⟨e, he, param, back e.path.steps ?_, ts, goes.2, cut⟩
+  refine ⟨e, he, param, back e.path.steps ⟨o', along, ?_⟩, ts, goes.2, cut⟩
   change RegionReads.Seen _ _ _ _ _ _ _ (e.path.place (Ty := T)).steps
   rw [List.prefix_iff_eq_take.mp cut]
   exact StateProof.TypedPath.seen_take goes.1 _
@@ -174,13 +175,14 @@ theorem observation_cut (rows : rowsAgree bodies prog states vm = true) (alone :
     (read : obs ∈ d.regions σ (frozenIndex S a.entry (a.inputs d) d) false)
     (held : captureTyped σ ty d.mode a.entry p h = true) :
     (d.mode.isSome = true ∧ ∃ m rest, obs = .measure m :: rest) ∨
-      ∃ e ∈ b.row, e.path.param = d.parameter ∧ CutSelects σ ty h obs e.path := by
-  rcases F.listed.read _ val F.read obs read with length | ⟨w, c, ts, hc, res, goes⟩
+      ∃ e ∈ b.row, e.path.param = d.parameter ∧
+        ∃ obs', RegionReads.ObservedAlong σ obs obs' ∧ CutSelects σ ty h obs' e.path := by
+  rcases F.listed.read _ val F.read obs read with length | ⟨w, c, ts, hc, res, obs', along, goes⟩
   · exact .inl length
   obtain ⟨c', ps, hc', res', goes'⟩ := G.listed.written _ val G.read row write
   have nd : .deref ∉ ps := fun hm => Bool.false_ne_true ((goes_from goes' G.sel G.mode G.elem G.keyed).2.plain _ hm)
   have nd' : .deref ∉ ts := fun hm => Bool.false_ne_true ((goes_from goes F.sel F.mode F.elem F.keyed).2.plain _ hm)
   obtain ⟨e, he, param, pre⟩ := compared_cut (d := d) rows alone hb hn hf ne hc' hc res' res nd nd'
-  exact .inr ⟨e, he, param, cut_of_prefix goes held pre⟩
+  exact .inr ⟨e, he, param, obs', along, cut_of_prefix goes held pre⟩
 
 end Kernel.DescribeProof.Returns

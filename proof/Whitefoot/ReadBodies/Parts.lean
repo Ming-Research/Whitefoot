@@ -20,7 +20,7 @@ theorem NamedPart.names_at {n : NamedPart} {same : String → Term → Bool}
     (matchesAt : ∀ i ≤ k, ∀ a b, n.steps[i]? = some a → path[i]? = some b → a.meets same b = true) :
     n.names same (path.take k) s = true := by
   have lt := (List.getElem?_eq_some_iff.mp step).1
-  have compared : ∀ m ≤ k + 1,
+  have compared : ∀ m ≤ k,
       (n.steps.zip (path.take m)).all (fun (a, b) => a.meets same b) = true := by
     intro m bound
     apply List.all_eq_true.mpr
@@ -34,11 +34,14 @@ theorem NamedPart.names_at {n : NamedPart} {same : String → Term → Bool}
   unfold NamedPart.names
   rw [List.length_take, Nat.min_eq_left (Nat.le_of_lt lt)]
   split
-  · have next := compared (k + 1) (Nat.le_refl _)
-    rw [List.take_add_one, step] at next
-    exact next
   · rename_i short
-    exact Bool.and_eq_true_iff.mpr ⟨covers.resolve_left short, compared k (by omega)⟩
+    have at_ : n.steps[k]? = some n.steps[k] := List.getElem?_eq_getElem short
+    refine Bool.and_eq_true_iff.mpr ⟨compared k (Nat.le_refl _), ?_⟩
+    rw [at_]
+    show (n.steps[k].meets same s || n.steps[k].readsTag s) = true
+    rw [matchesAt k (Nat.le_refl _) _ _ at_ step, Bool.true_or]
+  · rename_i short
+    exact Bool.and_eq_true_iff.mpr ⟨covers.resolve_left short, compared k (Nat.le_refl _)⟩
 
 variable {σ : StateSetting}
 

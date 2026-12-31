@@ -333,7 +333,7 @@ theorem return_read_named (laws : StateLaws σ)
   have path : (ReadUse.tokens σ (formalReads σ sig u.root) false u) ∈ sig.contractPaths u.root := by
     unfold EntrySig.contractPaths
     exact List.mem_append_right _ (List.mem_map.2 ⟨u, read, rfl⟩)
-  have path := agree.contract p hp mode _ (by rw [named]; exact path)
+  obtain ⟨_, path, _⟩ := agree.contract p hp mode _ (by rw [named]; exact path)
   rw [named] at path
   exact contract_named path
 

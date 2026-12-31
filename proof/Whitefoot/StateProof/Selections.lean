@@ -78,7 +78,7 @@ theorem observe_payload (i : String → Option Int) (u f : String) (o : Observat
     (ty el : σ.Ty) (k : Nat) (vs : List String) (w : Option Owned) (hv : σ.variants ty = some vs)
     (h : σ.payloadField ty u f = some (k, el)) :
     observePath σ i (.payload u f :: o) base ty w false =
-      { absentPart base with number := (w.bind Owned.tag?).map Int.ofNat } ::
+      { absentPart base with number := (w.bind Owned.tag?).map Int.ofNat, present := w.isSome } ::
         (if ((w.bind Owned.tag?).isSome && indexIn u vs == w.bind Owned.tag?) = true
           then observePath σ i o (base ++ [k]) el (w.bind fun x => x.at? [k]) false else []) := by
   rw [observePath]
@@ -467,7 +467,7 @@ theorem step_field_none (f : String) (o : ObservationPath) (base : Path) (ty : �
 theorem step_payload (u f : String) (o : ObservationPath) (base : Path) (ty : σ.Ty) (w : Option Owned)
     (projected : Bool) :
     observePath σ idx (.payload u f :: o) base ty w projected =
-      { absentPart base with number := (w.bind Owned.tag?).map Int.ofNat } ::
+      { absentPart base with number := (w.bind Owned.tag?).map Int.ofNat, present := w.isSome } ::
         (match σ.variants ty, σ.payloadField ty u f with
           | some vs, some (k, el) =>
             if ((w.bind Owned.tag?).isSome && indexIn u vs == w.bind Owned.tag?) = true
@@ -554,14 +554,14 @@ theorem follows_head {idx i : String → Option Int} {o : ObservationPath} {path
     intro base ty w
     cases hv : σ.variants ty with
     | none =>
-      refine ⟨{ absentPart base with number := (w.bind Owned.tag?).map Int.ofNat }, [], ?_, List.prefix_refl base⟩
+      refine ⟨{ absentPart base with number := (w.bind Owned.tag?).map Int.ofNat, present := w.isSome }, [], ?_, List.prefix_refl base⟩
       rw [observePath]
       simp only [hv]
       rfl
     | some vs =>
       cases hf : σ.payloadField ty u f with
       | none =>
-        refine ⟨{ absentPart base with number := (w.bind Owned.tag?).map Int.ofNat }, [], ?_,
+        refine ⟨{ absentPart base with number := (w.bind Owned.tag?).map Int.ofNat, present := w.isSome }, [], ?_,
           List.prefix_refl base⟩
         rw [observePath]
         simp only [hv, hf]

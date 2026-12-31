@@ -354,7 +354,8 @@ def windowDeclaration (p : Prog) (sig : EntrySig p.setting) (b : Boundary Ty Rel
     decide ((p.setting.rowWrites sig.fn).map (fun w => (w.1, w.2.rowTokens)) =
       (b.rowEntries .writes).map fun e => (e.1, some e.2)) &&
     b.regionsRead p.setting sig.fn &&
-    decide (∀ a ∈ b.params, a.mode ≠ .owned → ∀ path ∈ sig.contractPaths a.name, path ∈ b.contractPaths a.name)
+    decide (∀ a ∈ b.params, a.mode ≠ .owned → ∀ path ∈ sig.contractPaths a.name,
+      ∃ compared ∈ b.contractPaths a.name, comparedAlong compared path = true)
 
 theorem windowDeclaration_sound {p : Prog} {sig : EntrySig p.setting} {b : Boundary Ty RelClause}
     (h : windowDeclaration p sig b = true) :

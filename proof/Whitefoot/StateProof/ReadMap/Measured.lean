@@ -187,15 +187,15 @@ theorem terms : ∀ ts : Terms, GoodTs [] ts → (∀ u ∈ Terms.usesIn [] ts, 
 end
 
 theorem normalized (t : Term) (a : Bool) (g : Shaped [] t)
-    (stable : (Term.toValues m [] (t.normAt a)).stable = true)
-    (uses : ∀ u ∈ Term.usesIn [] (t.normAt a) (t.normAt a), Use m P u) :
+    (stable : (Term.toValues m [] (t.normAt a)).stable = true) (whole : Term) (pre : PrefixOf whole (t.normAt a))
+    (uses : ∀ u ∈ Term.usesIn [] whole (t.normAt a), Use m P u) :
     Safe P (Term.toValues m [] (t.normAt a)).reads := by
   have good := good_of (m := m) (bd := []) identityRename _ (normal_normAt a t) (shaped_norm t a g)
     (by simpa only [tv, mapT_name] using stable)
   have norm := norm_of_normal _ (tv_normal (m := m) (bd := []) identityRename _ good)
   simp only [tv, mapT_name] at norm
   rw [Term.reads, Term.norm, norm]
-  exact term _ _ good (self _) uses
+  exact term _ _ good pre uses
 
 theorem relation (r : Rel) (g : RelShaped [] r) (stable : (r.toValues m []).stable = true)
     (uses : ∀ u ∈ r.readUses [], Use m P u) : Safe P (r.toValues m []).reads := by
@@ -208,20 +208,23 @@ theorem relation (r : Rel) (g : RelShaped [] r) (stable : (r.toValues m []).stab
   | cmp _ a b =>
     simp only [Rel.toValues, Rel.stable, Bool.and_eq_true, Rel.readUses, forall_append, Rel.reads,
       Safe] at stable uses ⊢
-    exact ⟨normalized a false g.1 stable.1 uses.1, normalized b false g.2 stable.2 uses.2⟩
+    exact ⟨normalized a false g.1 stable.1 _ (self _) uses.1, normalized b false g.2 stable.2 _ (self _) uses.2⟩
   | defined _ a b =>
     simp only [Rel.toValues, Rel.stable, Bool.and_eq_true, Rel.readUses, forall_append, Rel.reads,
       Safe] at stable uses ⊢
-    exact ⟨normalized a false g.1 stable.1 uses.1, normalized b false g.2 stable.2 uses.2⟩
+    exact ⟨normalized a false g.1 stable.1 _ (self _) uses.1, normalized b false g.2 stable.2 _ (self _) uses.2⟩
   | paired a b =>
     simp only [Rel.toValues, Rel.stable, Bool.and_eq_true, Rel.readUses, forall_append, Rel.reads,
       Safe] at stable uses ⊢
-    exact ⟨normalized a false g.1 stable.1 uses.1, normalized b false g.2 stable.2 uses.2⟩
+    exact ⟨normalized a false g.1 stable.1 _ (self _) uses.1, normalized b false g.2 stable.2 _ (self _) uses.2⟩
   | unchanged t =>
     simp only [Rel.toValues, Rel.stable, Bool.and_eq_true, Rel.readUses, forall_append, Rel.reads,
       Safe] at stable uses ⊢
-    exact ⟨normalized t false g.2.2 stable.1 uses.1, normalized t true g.2.2 stable.2 uses.2⟩
-  | bare t | isV t _ _ => exact normalized t false g stable uses
+    exact ⟨normalized t false g.2.2 stable.1 _ (self _) uses.1, normalized t true g.2.2 stable.2 _ (self _) uses.2⟩
+  | bare t => exact normalized t false g stable _ (self _) uses
+  | isV t _ v =>
+    exact normalized t false g stable (.payload (t.normAt false) v "")
+      ⟨fun h _ => h, fun _ h => by cases h⟩ uses
 
 end Measured
 

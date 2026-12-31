@@ -1097,7 +1097,9 @@ def RowRegion.region (eval : Term → Option Int) (r : RowRegion) : ObservationP
 Support records success and the layout or tag used at that step.
 Only a whole-value observation compares the whole subtree. `lookup` marks the
 word of the length by which an element or a segment is looked up: the position
-looked up, and whether the length admits it (`lookupOf`). -/
+looked up, and whether the length admits it (`lookupOf`). `present` marks whether
+the place whose tag a payload step reads holds a value: one without a tag is not
+the same as none. -/
 structure ObservedPart where
   path : Path
   value : Option Owned := none
@@ -1107,6 +1109,7 @@ structure ObservedPart where
   lookup : Option (Int × Bool) := none
   backed : Bool := true
   typed : Bool := true
+  present : Bool := true
   deriving DecidableEq
 
 /-- Replacing a prefix can invalidate the rest of the path. A
@@ -1254,7 +1257,7 @@ def observePath (σ : StateSetting) (idx : String → Option Int) :
       | none => [absent]
     | .payload v f =>
       let tag := w.bind Owned.tag?
-      let mark := { absent with number := tag.map Int.ofNat }
+      let mark := { absent with number := tag.map Int.ofNat, present := w.isSome }
       match σ.variants ty, σ.payloadField ty v f with
       | some vs, some (i, el) =>
         if tag.isSome && indexIn v vs == tag then mark :: under [i] el else [mark]

@@ -142,7 +142,7 @@ theorem listed : Listed "hi" := by
     obtain rfl : region = [.field "hi"] := by
       simpa [FormalReads.regions, FormalReads.rows, reads, writes, requirements, postconditions, RowRegion.region, hi]
         using mem
-    exact .inr ⟨true, path "hi", _, compared, way, goes mode _ _⟩
+    exact .inr ⟨true, path "hi", _, compared, way, (goes mode _ _).read⟩
   · intro eval val _ row mem
     rw [writes] at mem
     obtain rfl := List.mem_singleton.mp mem

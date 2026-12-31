@@ -258,6 +258,36 @@ theorem op_payload {v f : String} {rest : ObservationPath} {path : Path} {ty el 
   simp only [hc, ↓reduceIte, List.cons.injEq] at h
   exact h.2
 
+/-- A payload step observes whether there is a value and the value's tag, whatever the
+field and the steps after it. -/
+theorem op_tag {v f : String} {rest : ObservationPath} {path : Path} {ty : σ.Ty} {w w' : Option Owned}
+    (h : OP σ (.payload v f :: rest) path ty w = OP σ (.payload v f :: rest) path ty w') :
+    w.bind Owned.tag? = w'.bind Owned.tag? ∧ w.isSome = w'.isSome := by
+  have shape : ∀ x : Option Owned, ∃ us, OP σ (.payload v f :: rest) path ty x =
+      ({ path := path, support := true, number := (x.bind Owned.tag?).map Int.ofNat, present := x.isSome } :
+        ObservedPart) :: us := by
+    intro x
+    cases hv : σ.variants ty with
+    | none =>
+      refine ⟨[], ?_⟩
+      simp only [OP, observePath, hv]
+    | some vs =>
+      cases hp : σ.payloadField ty v f with
+      | none =>
+        refine ⟨[], ?_⟩
+        simp only [OP, observePath, hv, hp]
+      | some r =>
+        obtain ⟨i, el⟩ := r
+        simp only [OP, observePath, hv, hp]
+        split
+        · exact ⟨_, rfl⟩
+        · exact ⟨[], rfl⟩
+  obtain ⟨us, e⟩ := shape w
+  obtain ⟨us', e'⟩ := shape w'
+  rw [e, e'] at h
+  have mark := (List.cons.inj h).1
+  exact ⟨StateProof.map_ofNat_inj (congrArg ObservedPart.number mark), congrArg ObservedPart.present mark⟩
+
 theorem op_index {z : Int} {rest : ObservationPath} {path : Path} {ty el : σ.Ty}
     {w w' : Option Owned} (he : σ.element ty = some el)
     (h : OP σ (.index z :: rest) path ty w = OP σ (.index z :: rest) path ty w') :

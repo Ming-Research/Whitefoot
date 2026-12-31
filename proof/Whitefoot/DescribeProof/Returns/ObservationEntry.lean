@@ -30,8 +30,9 @@ def DeclaredObservation (R : Reader) (src : SourceProgram) (body : Body R.BodyTy
     (d : FormalReads) (ty : (R.setting src).Ty) (obs : ObservationPath) (e : RowEntry) : Prop :=
   e ∈ body.row ∧ e.path.param = d.parameter ∧
     ∃ t, (d.parameter, t, BindMode.ref) ∈ body.params ∧
-      RegionReads.Seen (R.setting src) (R.cells src) (RegionReads.Shaped (R.cells src))
-        (fun _ => some 0) (fun _ => 0) ty obs (e.path.place (Ty := R.BodyTy)).steps ∧
+      (∃ obs', RegionReads.ObservedAlong (R.setting src) obs obs' ∧
+        RegionReads.Seen (R.setting src) (R.cells src) (RegionReads.Shaped (R.cells src))
+          (fun _ => some 0) (fun _ => 0) ty obs' (e.path.place (Ty := R.BodyTy)).steps) ∧
       ∃ ts, RegionReads.PathTyped (R.cells src) t ts ∧ (e.path.place (Ty := R.BodyTy)).steps <+: ts
 
 include h covered free so in
@@ -98,9 +99,9 @@ theorem ordinary_observation {g : SourceFn} {body : Body R.BodyTy}
     | none => rfl
     | some => simp [captureTyped, mode] at held
   rw [plain] at found
-  have ⟨he, param, _, _, cut, _⟩ := decl
+  have ⟨he, param, _, _, ⟨_, along, cut⟩, _⟩ := decl
   by_cases extra : MeasureSupportAt (R.setting src) part [] w' e.path.steps
   · exact .inr ⟨o, e, decl, extra⟩
-  exact .inl (agree.at_cut tracked he param cut found (fun dep => (extra dep).elim))
+  exact .inl (agree.at_cut tracked he param cut (observed_along _ along _ _ _ _ found) (fun dep => (extra dep).elim))
 
 end Kernel.DescribeProof.Returns.BodyReturn

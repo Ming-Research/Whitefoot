@@ -58,7 +58,7 @@ theorem owed_read_named (h : StaticPremises w permits src env start received)
         sig.contractPaths x := by
       unfold EntrySig.contractPaths
       exact List.mem_append_right _ (List.mem_map.2 ⟨u, read, rfl⟩)
-    have path := agree.contract p hp mode _ (by rw [named]; exact path)
+    obtain ⟨_, path, _⟩ := agree.contract p hp mode _ (by rw [named]; exact path)
     rw [named] at path
     exact contract_named path
   · obtain ⟨c, hs, u, hu, root, selects⟩ := ClauseRoots.owed_invariant_used owed ht through

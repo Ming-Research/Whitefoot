@@ -484,11 +484,15 @@ end
 def Term.readUses (bs : List Binder) (t : Term) : List ReadUse :=
   Term.usesIn bs t.norm t.norm
 
+/-- The reads a relation makes. Whether a value is one of a variant's reads its tag
+alone, so that read is named by a payload step to no field: a write of a payload leaves
+what it observes, and one that replaces the value or changes its variant does not. -/
 def Rel.readUses (bs : List Binder) : Rel → List ReadUse
   | .truth1 _ a => a.readUses bs
   | .truth2 _ a b => a.readUses bs ++ b.readUses bs
   | .cmp _ a b | .defined _ a b | .paired a b => a.readUses bs ++ b.readUses bs
-  | .isV t _ _ | .bare t => t.readUses bs
+  | .isV t _ v => (Term.payload t v "").readUses bs
+  | .bare t => t.readUses bs
   | .unchanged t => t.readUses bs ++ (Term.entry t).readUses bs
 
 def binderUses (bs : List Binder) : List Binder → List ReadUse

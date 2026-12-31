@@ -312,14 +312,42 @@ private theorem seen_alike {o o' : ObservationPath}
           | same => exact .measure word words
           | offsets bad => exact absurd bad Bool.false_ne_true
 
+/-- A path that shows all of one region gives one that shows all of the other. -/
+private theorem along_of_alike {o o' p : ObservationPath} (along : ObservedAlong σ o o') (alike : AlikeRegions o p) :
+    ∃ p', ObservedAlong σ p p' ∧ AlikeRegions o' p' := by
+  induction along generalizing p with
+  | same => exact ⟨p, .same p, alike⟩
+  | tag vn f rest none_ =>
+    cases alike with
+    | same _ tail =>
+      cases tail
+      exact ⟨_, .tag vn f rest none_, .refl _⟩
+    | offsets bad => exact absurd bad Bool.false_ne_true
+  | step s _ ih =>
+    cases alike with
+    | same _ tail =>
+      obtain ⟨p', along, alike⟩ := ih tail
+      exact ⟨_, .step s along, .same s alike⟩
+    | offsets hx hy tail =>
+      obtain ⟨p', along, alike⟩ := ih tail
+      exact ⟨_, .step _ along, .offsets hx hy alike⟩
+
+omit [DecidableEq T] [TypeSys T] [ContractReads K] in
+private theorem along_alike {o o' p : ObservationPath}
+    (seen : Seen σ tc (Shaped tc) idx val ty o' (steps.map (RowStep.toStepR (Ty := T))))
+    (along : ObservedAlong σ o o') (alike : AlikeRegions o p) :
+    ∃ p', ObservedAlong σ p p' ∧ Seen σ tc (Shaped tc) idx val ty p' (steps.map (RowStep.toStepR (Ty := T))) := by
+  obtain ⟨p', along, alike⟩ := along_of_alike along alike
+  exact ⟨p', along, seen_alike seen alike⟩
+
 omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 /-- Recover a declaration region for a current observation at any frozen
 valuation. Transport the static observation, including payload tags, to the call. -/
 theorem entry_cut_for_region {eval : Term → Option Int} (mem : obs ∈ d.regions σ eval false)
     (atEntry : Term → Option Int) :
     ∃ o ∈ entryRegions σ d atEntry, ∀ steps : List RowStep,
-      Seen σ tc (Shaped tc) idx val ty o (steps.map RowStep.toStepR) →
-      Seen σ tc (Shaped tc) idx val ty obs (steps.map RowStep.toStepR) := by
+      (∃ o', ObservedAlong σ o o' ∧ Seen σ tc (Shaped tc) idx val ty o' (steps.map RowStep.toStepR)) →
+      ∃ obs', ObservedAlong σ obs obs' ∧ Seen σ tc (Shaped tc) idx val ty obs' (steps.map RowStep.toStepR) := by
   have clause : ∀ req u, u ∈ (if req = true then d.requirements else d.postconditions) →
       ReadUse.region σ d req atEntry u ∈ (clausesOf d).regions σ atEntry true := by
     intro req u hu
@@ -331,11 +359,11 @@ theorem entry_cut_for_region {eval : Term → Option Int} (mem : obs ∈ d.regio
   simp only [List.mem_append, List.mem_map, List.mem_filter] at mem
   rcases mem with ((⟨row, hr, rfl⟩ | ⟨u, ⟨hu, _⟩, rfl⟩) | ⟨u, ⟨hu, _⟩, rfl⟩)
   · exact ⟨_, List.mem_append_left _ (List.mem_map.mpr ⟨row, hr, rfl⟩),
-      fun _ cut => seen_alike cut (region_alike row atEntry eval)⟩
+      fun _ ⟨_, along, cut⟩ => along_alike cut along (region_alike row atEntry eval)⟩
   · exact ⟨_, List.mem_append_right _ (clause true u hu),
-      fun _ cut => seen_alike cut (use_alike σ d true atEntry eval u)⟩
+      fun _ ⟨_, along, cut⟩ => along_alike cut along (use_alike σ d true atEntry eval u)⟩
   · exact ⟨_, List.mem_append_right _ (clause false u hu),
-      fun _ cut => seen_alike cut (use_alike σ d false atEntry eval u)⟩
+      fun _ ⟨_, along, cut⟩ => along_alike cut along (use_alike σ d false atEntry eval u)⟩
 
 omit [DecidableEq T] in
 theorem constant_read : CoversRead own o (positionTerms σ d) (fun _ => some 0) (fun _ => 0) := by

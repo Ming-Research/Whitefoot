@@ -77,13 +77,13 @@ theorem contract_access (agree : CallViewsAgree name sig tyOf b)
     (located : ∀ y ps, b.argument args y = some (.ref ps) → ∃ a, a ∈ ps)
     {tokens : List String} (observation : tokens ∈ sig.contractPaths p.name) :
     ∃ rd ∈ b.contractReads, rd.read.param = p.name ∧
-      stepTokens (keepOrWiden rd.read.steps) = tokens ∧
+      comparedAlong (stepTokens (keepOrWiden rd.read.steps)) tokens = true ∧
       (rd.read.isCapturedLength b.params = true ∨
         ∃ rename : Term → Term,
           ({ arg := i, declared := none, access := { write := false, path := { q with
             steps := q.steps ++ keepOrWiden (rd.read.steps.map (FootStep.rename rename)) } } } :
             CallEffect) ∈ footprint b args) := by
-  have mem := agree.contract p param ref tokens observation
+  obtain ⟨_, mem, along⟩ := agree.contract p param ref tokens observation
   unfold Boundary.contractPaths Boundary.contractSteps at mem
   obtain ⟨steps, kept, spell⟩ := List.mem_map.mp mem
   obtain ⟨rd, hrd, chosen⟩ := List.mem_filterMap.mp kept
@@ -91,8 +91,8 @@ theorem contract_access (agree : CallViewsAgree name sig tyOf b)
   · rename_i same
     have root : rd.read.param = p.name := eq_of_beq same
     refine ⟨rd, hrd, root, ?_, ?_⟩
-    · rw [Option.some.inj chosen]
-      exact spell
+    · rw [Option.some.inj chosen, spell]
+      exact along
     · cases free : rd.read.isCapturedLength b.params with
       | true => exact .inl rfl
       | false =>

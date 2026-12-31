@@ -940,6 +940,7 @@ theorem Both.observe (laws : StateLaws σ) (B : Both σ ty t el a b a' b')
           rw [observe_payload i u f o base ty e.2 e.1 vs _ hv hf, observe_payload i u f o base ty e.2 e.1 vs _ hv hf] at h
           rw [observe_payload i u f o base ty e.2 e.1 vs _ hv hf, observe_payload i u f o base ty e.2 e.1 vs _ hv hf,
             ht, ht']
+          simp only [Option.isSome_some] at h ⊢
           obtain ⟨h1, h2⟩ := List.cons.inj h
           rw [h1]
           congr 1

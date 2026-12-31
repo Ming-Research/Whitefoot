@@ -258,7 +258,8 @@ private theorem rel_used {bs : List Binder} : ∀ r : Rel, RelThrough x r → Us
   | .truth2 _ a b, h => h.elim (fun h => (rel_used a h).left) fun h => (rel_used b h).right
   | .cmp _ _ _, h | .defined _ _ _, h | .paired _ _, h =>
     h.elim (fun h => (read_used h).left) fun h => (read_used h).right
-  | .isV _ _ _, h | .bare _, h => read_used h
+  | .isV t _ v, h => term_used false t (.payload (t.normAt false) v "") h
+  | .bare _, h => read_used h
   | .unchanged _, h => (read_used h).left
 
 private theorem binders_used {leaf : Prop} : ∀ (bs scope : List Binder), BindersThrough x leaf bs →
