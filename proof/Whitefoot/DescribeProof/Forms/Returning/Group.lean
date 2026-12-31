@@ -96,7 +96,7 @@ theorem Here.first_stops (h : Here R src m prior s f strand fn s0 st0 inputs)
     (why : String) (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .stuck why)
     (owner : stuckOwner why = some .operations) : R.SiteReached src := by
   refine CallTaken.call_stops_with argumentBorrowsPresent H now h.ready h.at_ passes (by omega)
-    h.state ⟨_, h.traced, .inl rfl⟩ ?_ ran owner
+    h.state h.walked.stands ?_ ran owner
   intro g tree rd fuel written before info e dc ck nm result site at_
   exfalso
   obtain rfl := Option.some.inj (h.fn_.symm.trans at_.found)

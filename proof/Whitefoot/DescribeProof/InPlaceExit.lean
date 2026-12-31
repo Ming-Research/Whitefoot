@@ -125,9 +125,9 @@ theorem direct_arguments {w : Witness R} {permits : HostPermits} {env : Env}
     simp only [List.length_cons] at le
     omega
   obtain ⟨_, a1, args, given⟩ := walks.calls.calls described s f strand h.ready h.at_ q before info after
-    st inputs into h.state h.traced store events (.ret rs) row rfl
+    st inputs into h.state h.walked store events (.ret rs) row rfl
   have at_ : ArgumentsAt R src m prior s f q before info after st inputs a1 args :=
-    ⟨into, h.state, h.traced, given.1, given.2.1, given.2.2.1, given.2.2.2.1, h.started⟩
+    ⟨into, h.state, h.walked, given.1, given.2.1, given.2.2.1, given.2.2.2.1, h.started⟩
   obtain ⟨own, r, targs, ws, op, valid, ran, each⟩ := given.2.2.2.2.2
   obtain ⟨listed, owed⟩ := continuation_given pr.accepts pr.reads into five
   obtain ⟨refs, params, result, kept, held, post⟩ :=
@@ -136,7 +136,7 @@ theorem direct_arguments {w : Witness R} {permits : HostPermits} {env : Env}
       at_ listed owed op ran each
   refine ⟨a1, args, own, r, targs, params, result, at_, op,
     .called q before after info st inputs args a1 targs own r into h.state
-      ⟨_, h.traced, .inl rfl⟩ at_.taken op valid refs, post, held, ?_, ?_⟩
+      ⟨_, h.walked.traced, .inl rfl⟩ at_.taken op valid refs, post, held, ?_, ?_⟩
   · obtain ⟨d, decl, _, _, ty⟩ := listed.contract
     obtain ⟨value, isValue, typed⟩ := post.typed.2.2
     cases held.symm.trans isValue
@@ -361,7 +361,7 @@ theorem direct_ends (h : Here R src m prior s f strand fn s0 st inputs)
   obtain ⟨into, y, there, point, same, step⟩ := operation_exit h accepts reads mem leaves called
   refine ⟨y, there, point, last, out, .inr ?_, kept, ?_⟩
   · refine ⟨strand, store, events, h.ready, h.at_, row, rfl, inputs, e.callPoint, e.acts, c.info,
-      st, a1, args, targs, own, r, h.traced, into, h.state, taken, op, op.first h.at_ row, ?_,
+      st, a1, args, targs, own, r, h.walked.traced, into, h.state, taken, op, op.first h.at_ row, ?_,
       c.after, state, step, atCall, suffix⟩
     refine .mk _ _ _ [] _ _ _ _ _ _ _ _ _ params result into h.state taken returned
       given.typed given.posts given.invariants ?_

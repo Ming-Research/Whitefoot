@@ -139,7 +139,7 @@ theorem body_goes_on (h : DescribePremises w permits src env start received)
   have eqCovered := Option.some.inj (found.symm.trans at_.state)
   subst state
   have actual : Here R src made earlier s g strand fn t st inputs :=
-    { here with admits := ⟨v, holds, cov⟩, traced := at_.traced, follows := initial, slots, started := at_.started }
+    { here with admits := ⟨v, holds, cov⟩, walked := at_.walked, follows := initial, slots, started := at_.started }
   have point : e.dst = f.point := dst.trans (congrArg Frame.point frame).symm
   exact delivered_way h covered formed free known parts so reads ready arrives row closed moment here.mem
     live source point called at_ landed.properties.1 initial argued kept.toStoreKept post

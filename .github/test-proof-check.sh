@@ -165,6 +165,36 @@ for job, name, script in (('proof-start', 'Tell a small build', 'fast-size.sh'),
     if not junit['step_run'](step):
         raise SystemExit(f"fast: '{name}' has no script to run")
     (Path(sys.argv[1]) / script).write_text(junit['step_run'](step))
+# A machine of a divided build does the same in both workflows before its build:
+# only the job that chose the start, and the fast build's own answers, differ.
+def part_steps(text, job, start):
+    [steps] = junit['results_job_steps'](text, job)
+    return {step[0].strip().removeprefix('- name: '): (number, [line.replace(f'needs.{start}.', 'needs.START.') for line in step], step)
+            for number, step in enumerate(steps)}
+proof_part = part_steps(Path('.github/workflows/proof.yml').read_text(), 'part', 'scope')
+fast_part = part_steps(fast, 'proof-part', 'proof-start')
+before = ['Take the scripts of the exchange', "Measure this machine's speed",
+          'Divide the build and exchange products with the other machines', 'Restore the kept Lake build directory',
+          'Wait for the division', "Put the exchange in Lean's place", "Build this machine's modules"]
+def told(step):
+    lines = [line for line in step if line.strip() and not line.strip().startswith('#')]
+    return [line for line in lines if not re.match(r' +(if: .*hashFiles|WHITEFOOT_PROOF_BUILD_TIMEOUT:|id: division)', line)]
+for name, steps in (('proof', proof_part), ('fast', fast_part)):
+    if [step for step in sorted(steps, key=lambda one: steps[one][0]) if step in before] != before:
+        raise SystemExit(f'{name}: a machine of a divided build does not run {before} in this order')
+    # A step without a condition does not run after one that failed.
+    for late in before[-2:]:
+        if any(re.match(r' +if:', line) for line in steps[late][2]):
+            raise SystemExit(f"{name}: '{late}' has a condition, so it could run without a division")
+for step in before:
+    if step != 'Wait for the division' and told(proof_part[step][1]) != told(fast_part[step][1]):
+        raise SystemExit(f"the step '{step}' of a divided build differs between proof.yml and fast.yml")
+for name, steps in (('proof', proof_part), ('fast', fast_part)):
+    for step, script in (('Wait for the division', 'wait'), ("Build this machine's modules", 'build')):
+        (Path(sys.argv[1]) / f'{name}-{script}.sh').write_text(junit['step_run'](steps[step][2]))
+[steps] = junit['results_job_steps'](fast, 'proof')
+[step] = [step for step in steps if step[0].strip() == '- name: Require every part']
+(Path(sys.argv[1]) / 'fast-require.sh').write_text(junit['step_run'](step))
 # .github/proof-room.sh reads that a run was given its parts by this step's name.
 [steps] = junit['results_job_steps'](fast, 'proof-start')
 if not any(step[0].strip() == '- name: Give the parts' for step in steps):
@@ -1636,13 +1666,16 @@ expect_split 'a failed build that was not restored' "fast-proof-v3-Linux-cfg-$fa
 rm proof/whitefoot-times
 expect_split 'no module timings' '' 2 5 '[]' '[]' '[]'
 
-# How the formal check divides it (`share`): each module on one machine. The
-# checker reads the imports itself. A module needs a machine that makes it or
-# takes it, and `shared` says exactly what another machine takes.
+# How the workflows divide it (`share` and `assign`): each module on one machine.
+# The checker reads the imports itself. A module needs a machine that makes it or
+# takes it, and `shared` says exactly what another machine takes. With SPEEDS, how
+# many times its last seconds a module takes on each machine, it also replays the
+# plan: four processors a machine, and 15 s from one machine to another.
 cat > "$work/check-plan.py" <<'PY'
 import json, pathlib, re, sys
-proof, plan, output, wanted = pathlib.Path(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[4].split()
-rows = [line.split() for line in open(plan)]
+proof, output, wanted, speeds = pathlib.Path(sys.argv[1]), sys.argv[2], sys.argv[3].split(), [float(one) for one in sys.argv[4:]]
+division = json.load(open(output))
+rows = [line.split() for line in division['plan'].splitlines()]
 place = {row[3]: (int(row[1]), number) for number, row in enumerate(rows)}
 if len(place) != len(rows) or [int(row[0]) for row in rows] != list(range(len(rows))):
     sys.exit(f'a module is given to two machines: {rows}')
@@ -1654,12 +1687,13 @@ for name, needed in imports.items():
     for path in needed:
         if place[path][1] >= place[name][1]:
             sys.exit(f'{name} is before {path}, which it imports')
-lists = [json.loads(line) for line in open(output) if line.startswith('[')]
-parts, targets, _ = lists
-if parts != sorted({machine for machine, _ in place.values()}):
-    sys.exit(f'the parts are {parts}')
+targets = division['targets']
+if not len(targets) == len(division['estimates']) == len(division['speeds']) or not all(targets):
+    sys.exit(f'a machine has nothing to build: {division}')
+if sorted({machine for machine, _ in place.values()}) != list(range(len(targets))):
+    sys.exit(f'the plan has the machines {place}, not {len(targets)}')
 taken = set()
-for part, names in zip(parts, targets):
+for part, names in enumerate(targets):
     queue = [name[1:].replace('.', '/') + '.lean' for name in names.split()]
     reached = set()
     while queue:
@@ -1672,26 +1706,58 @@ for part, names in zip(parts, targets):
     taken |= {name for name in reached if place[name][0] != part}
 if taken != {row[3] for row in rows if row[2] == 'shared'}:
     sys.exit(f'machines take {taken}, which is not what is marked shared')
-print(len(parts), len(taken))
+if not speeds:
+    print(len(targets), len(taken))
+    sys.exit()
+seconds = {name: int(took) / 1000 for took, name in (line.split() for line in open(proof / 'whitefoot-times'))}
+free = [[0.0] * 4 for _ in speeds]
+end = {}
+work = [0.0] * len(speeds)
+for name in sorted(place, key=lambda name: place[name][1]):
+    machine = place[name][0]
+    ready = max([end[path] + (15 if place[path][0] != machine else 0) for path in imports[name]], default=0)
+    free[machine].sort()
+    begin = max(ready, free[machine][0])
+    free[machine][0] = end[name] = begin + max(1, seconds[name]) * speeds[machine]
+    work[machine] += seconds[name]
+print('%.0f' % max(end.values()), *('%.0f' % one for one in work))
 PY
-# expect_share CASE KEY MACHINES SECONDS ANSWER MODULE...
+# assigned BASE SPEEDS OUT, whatever the order of a hash.
+assigned() {
+    local seed
+    for seed in 1 2; do
+        PERL_HASH_SEED=$seed perl "$sources" assign "$1" "$2" "$3-$seed" > "$work/assign.txt" 2>&1 \
+            || fail "the assignment failed: $(cat "$work/assign.txt")"
+    done
+    cmp "$3-1" "$3-2" || fail 'the plan depends on the order of a hash'
+    mv "$3-1" "$3"
+}
+# expect_share CASE KEY MACHINES SECONDS ANSWER MODULE...: ANSWER is how many
+# machines there are and how many modules one takes from another, or 0 where one
+# machine builds all.
 expect_share() {
     local case=$1 key=$2 machines=$3 seconds=$4 want=$5 got seed
     shift 5
     for seed in 1 2; do
-        rm -f "$work/share-output" "$work/share-plan-$seed"
-        PERL_HASH_SEED=$seed GITHUB_OUTPUT=$work/share-output perl "$sources" share "$key" "$machines" "$seconds" "$work/share-plan-$seed" \
+        rm -f "$work/share-output" "$work/share-base-$seed"
+        PERL_HASH_SEED=$seed GITHUB_OUTPUT=$work/share-output perl "$sources" share "$key" "$machines" "$seconds" "$work/share-base-$seed" \
             > "$work/share.txt" 2>&1 || fail "$case: the division failed: $(cat "$work/share.txt")"
-        got=$(python3 -B "$work/check-plan.py" proof "$work/share-plan-$seed" "$work/share-output" "$*") \
-            || fail "$case: $(cat "$work/share-plan-$seed")"
-        [ "$got" = "$want" ] || fail "$case: machines and modules taken are $got, not $want: $(cat "$work/share-plan-$seed")"
     done
-    cmp "$work/share-plan-1" "$work/share-plan-2" || fail "$case: the plan depends on the order of a hash"
+    cmp "$work/share-base-1" "$work/share-base-2" || fail "$case: what is divided depends on the order of a hash"
+    got=$(sed -n '/^parts<</{n;p;}' "$work/share-output")
+    if [ "$want" = 0 ]; then
+        [ "$got" = '[]' ] && [ ! -s "$work/share-base-1" ] || fail "$case: divided over $got: $(cat "$work/share.txt")"
+        return
+    fi
+    [ "$got" = "[$(seq -s, 0 $((${want% *} - 1)) | sed 's/,$//')]" ] || fail "$case: the parts are $got"
+    assigned "$work/share-base-1" /dev/null "$work/share-plan"
+    got=$(python3 -B "$work/check-plan.py" proof "$work/share-plan" "$*") || fail "$case: $(cat "$work/share-plan")"
+    [ "$got" = "$want" ] || fail "$case: machines and modules taken are $got, not $want: $(cat "$work/share-plan")"
 }
 divided_times
 # Four processors build what is ready beside the longest chain, so nothing gains
 # from a second machine.
-expect_share 'a build that one machine ends as soon' '' 2 5 '0 0'
+expect_share 'a build that one machine ends as soon' '' 2 5 0
 # Sixteen modules of 100 s that import one of 10 s: more than one
 # machine has processors for, so the second takes Base from the first.
 (
@@ -1712,7 +1778,138 @@ expect_share 'a build that one machine ends as soon' '' 2 5 '0 0'
     for leaf in A B C D E F; do echo '-- changed' >> "proof/$leaf.lean"; done
     git -c user.name=test -c user.email=test@example.invalid -c commit.gpgsign=false commit -q -a -m leaves
     expect_share 'a rebuild whose import is kept' "proof-lake-v2-Linux-cfg-$kept" 2 5 '2 0' {A..F}.lean
-    expect_share 'a rebuild under the limit' "proof-lake-v2-Linux-cfg-$kept" 2 201 '0 0'
+    expect_share 'a rebuild under the limit' "proof-lake-v2-Linux-cfg-$kept" 2 201 0
+)
+
+# By the machines' speeds: forty modules that import one, on four machines.
+(
+    mkdir -p "$work/speeds/proof"
+    cd "$work/speeds"
+    echo 'def x := 1' > proof/Base.lean
+    echo '10000 Base.lean' > proof/whitefoot-times
+    names='Base.lean'
+    for leaf in {10..49}; do
+        echo 'import Base' > "proof/M$leaf.lean"
+        echo "import M$leaf" >> proof/Whitefoot.lean
+        echo "$((leaf * 1000)) M$leaf.lean" >> proof/whitefoot-times
+        names="$names M$leaf.lean"
+    done
+    GITHUB_OUTPUT=$work/speeds/output perl "$sources" share '' 4 5 "$PWD/base" > "$PWD/log" 2>&1 || fail "the speeds' build was not divided: $(cat log)"
+    # replayed NAME SPEEDS_FILE SPEED...: the seconds to the last module's end and
+    # the seconds of work of each machine, at these speeds.
+    replayed() {
+        assigned "$PWD/base" "$2" "$PWD/$1"
+        python3 -B "$work/check-plan.py" proof "$PWD/$1" "$names" "${@:3}" || fail "$1: $(cat "$1")"
+    }
+    : > none
+    printf '%s\n' '0 2.5' '1 2.5' '2 2.5' '3 2.5' > same
+    printf '%s\n' '0 2' '1 2' '2 4' '3 2' > slow
+    printf '%s\n' '3 2' '2 4' '1 2' '0 2' > turned
+    printf '%s\n' '0 2' '1 2' '3 4' > silent
+    printf '%s\n' '0 2' '1 2' '2 4' '3 4' > slowest
+    printf '%s\n' '0 1' '1 1' '2 1' '3 900' > hopeless
+    read -r equal _ <<< "$(replayed no-speeds none 1 1 2 1)"
+    replayed equal-speeds same 1 1 1 1 > /dev/null
+    cmp no-speeds equal-speeds || fail 'equal speeds give another plan than none'
+    read -r last first second third _ <<< "$(replayed slow-machine slow 1 1 2 1)"
+    # Work of 7/2 instead of 5/2 of the slow machine's own: at least a quarter less.
+    [ $((last * 4)) -lt $((equal * 3)) ] || fail "with one machine twice as slow the build ends after $last s, and $equal s by the equal plan"
+    [ $((third * 10)) -lt $((first * 7)) ] && [ $((third * 10)) -lt $((second * 7)) ] \
+        || fail "a machine twice as slow makes $third s of work, and the others $first and $second"
+    replayed turned-lines turned 1 1 2 1 > /dev/null
+    cmp slow-machine turned-lines || fail 'the plan depends on the order of the speeds'
+    # A machine that told no speed counts as the slowest that did.
+    replayed one-silent silent 1 1 2 2 > /dev/null
+    replayed two-slow slowest 1 1 2 2 > /dev/null
+    [ "$(jq -r .plan one-silent)" = "$(jq -r .plan two-slow)" ] || fail 'a machine that told no speed is not taken as the slowest'
+    # The checker requires a target for every machine.
+    replayed hopeless-machine hopeless 1 1 1 900 > /dev/null
+)
+# The sample by which a machine tells its speed: the heaviest modules of the
+# library that import nothing of the model, each under 1.5 s and together under
+# 4.5 s, four at most, whether or not the build makes them.
+(
+    mkdir -p "$work/sample/proof"
+    cd "$work/sample"
+    for small in 1600:Heavy 1500:Large 1400:Middle 1300:Third 1200:Fourth 300:Light 100:Least; do
+        echo 'def x := 1' > "proof/${small#*:}.lean"
+        echo "import ${small#*:}" >> proof/Whitefoot.lean
+        echo "${small%:*} ${small#*:}.lean" >> proof/whitefoot-times
+    done
+    # A module that no root imports is not of the library.
+    echo 'def x := 1' > proof/Apart.lean
+    echo '1450 Apart.lean' >> proof/whitefoot-times
+    for leaf in {10..29}; do
+        echo 'import Heavy' > "proof/M$leaf.lean"
+        echo "import M$leaf" >> proof/Whitefoot.lean
+        echo "100000 M$leaf.lean" >> proof/whitefoot-times
+    done
+    git -c init.defaultBranch=main init -q
+    git add proof/*.lean
+    git -c user.name=test -c user.email=test@example.invalid -c commit.gpgsign=false commit -q -m base
+    kept=$(git rev-parse HEAD:proof)
+    for leaf in {10..29}; do echo '-- changed' >> "proof/M$leaf.lean"; done
+    git -c user.name=test -c user.email=test@example.invalid -c commit.gpgsign=false commit -q -a -m leaves
+    for key in '' "proof-lake-v2-Linux-cfg-$kept"; do
+        GITHUB_OUTPUT=$PWD/output perl "$sources" share "$key" 2 5 "$PWD/base" > log 2>&1 || fail "the build of the sample failed: $(cat log)"
+        got=$(sed -n 's/^sample //p' base | tr '\n' ' ')
+        [ "$got" = 'Large.lean Middle.lean Third.lean Light.lean ' ] || fail "the sample from '$key' is $got: $(cat log)"
+    done
+    # A model without such a module still divides, and says that it takes the
+    # machines as equal.
+    rm proof/{Large,Middle,Third,Fourth,Light,Least}.lean
+    GITHUB_OUTPUT=$PWD/output perl "$sources" share '' 2 5 "$PWD/base" > log 2>&1 || fail "the build without a sample failed: $(cat log)"
+    grep -q '^machines 2$' base && ! grep -q '^sample' base && grep -q '^::warning::No small module' log || fail "a model without small modules: $(cat log)"
+)
+# A machine times the sample, and waits for the division.
+(
+    mkdir -p "$work/machine/share"
+    cd "$work/machine"
+    share=$(dirname "$script")/proof-share.pl
+    printf 'machines 2\nsample A.lean\nsample B.lean\n1000 A.lean\n' > share/base
+    printf '#!/bin/sh\necho "$*" >> "$ASKED"\nsleep 0.1\nexit 1\n' > lean
+    chmod +x lean
+    ASKED=$PWD/asked perl "$share" sample share "$PWD/lean" > log || fail "the sample failed: $(cat log)"
+    [ "$(sort asked | uniq -c | tr -s ' ' | tr '\n' ',')" = ' 4 -j1 A.lean, 4 -j1 B.lean,' ] || fail "the sample ran $(cat asked)"
+    awk '$1 >= 0.2 && $1 < 20 { found = 1 } END { exit !found }' share/speed || fail "an error of Lean left the speed $(cat share/speed)"
+    rm share/speed
+    printf '#!/bin/sh\nexec sleep 600\n' > lean
+    WHITEFOOT_SAMPLE_LIMIT=1 perl "$share" sample share "$PWD/lean" > log || fail "a sample that does not end failed: $(cat log)"
+    [ ! -e share/speed ] && grep -q '^::warning::The sample was stopped' log || fail "a sample that does not end: $(cat log)"
+    perl "$share" sample share "$PWD/no-lean" > log 2>&1 || fail "a sample without Lean failed: $(cat log)"
+    [ ! -e share/speed ] && grep -q '^::warning::' log || fail "a sample without Lean: $(cat log)"
+
+    # The workflows' own steps. The step after a wait that fails does not run, as
+    # the reading of the workflows above requires.
+    cp "$share" .
+    printf 0 > share/machine
+    echo '1.0 s: what the exchange said' > share/exchange.log
+    mkdir -p .github
+    printf 'echo "$WHITEFOOT_PROOF_TARGETS|$WHITEFOOT_PROOF_ESTIMATE|$LEAN_NUM_THREADS"\n' > .github/proof-check.sh
+    export RUNNER_TEMP=$PWD GITHUB_OUTPUT=$PWD/output
+    for workflow in proof fast; do
+        rm -f share/plan; : > output
+        touch -d '1 minute ago' share/machine 2>/dev/null || touch -t 200001010000 share/machine
+        ! WHITEFOOT_PLAN_LIMIT=5 bash -e "$work/$workflow-wait.sh" > log 2>&1 || fail "$workflow: no division came, and the step passed: $(cat log)"
+        grep -q '^::error::No division of the build came' log && grep -q 'what the exchange said' log || fail "$workflow: no division came: $(cat log)"
+        [ "$workflow" = proof ] || grep -qx 'undivided=true' output || fail 'the fast check is not told that no division came'
+        printf '%s\n' '00000 0 own A.lean' '00001 1 own B.lean' > share/plan
+        echo '+A' > share/targets
+        echo 12.5 > share/estimate
+        : > output
+        bash -e "$work/$workflow-wait.sh" > log 2>&1 && [ ! -s output ] || fail "$workflow: the division was there: $(cat log)"
+        [ "$(bash -e "$work/$workflow-build.sh")" = '+A|12.5|6' ] || fail "$workflow: the build does not make what the division gives"
+    done
+    # The fast check says why it failed.
+    for undivided in true ''; do
+        printf '0 failure - no\n1 success 7 yes\n' > parts.txt
+        : > output
+        ! RESULT=failure UNDIVIDED=$undivided bash -e "$work/fast-require.sh" > log 2>&1 || fail 'a part that failed was not required'
+        grep -q '^said=not every Lean part passed: 0 ended in failure' output || fail "a failed part is not named: $(cat output)"
+        want=0
+        [ -z "$undivided" ] || want=1
+        [ "$(grep -c 'the division of the build' output)" = "$want" ] || fail "with the division missing '$undivided': $(cat output)"
+    done
 )
 
 # The program that stands in for Lean on a machine of a divided build
@@ -1852,7 +2049,7 @@ fast_room() {
         bash -e "$work/fast-room.sh" > "$runner/log" 2>&1 || fail "$1: $(cat "$runner/log")"
     [ "$(cat "$runner/output")" = "$5" ] || fail "$1: said '$(cat "$runner/output")': $(cat "$runner/log")"
     [ "$(sed -n '/^parts<</{n;p;}' "$runner/split")" = "$6" ] || fail "$1: left the parts $(cat "$runner/split"): $(cat "$runner/log")"
-    if [ -n "$7" ]; then want="asked $7 30 8 6 3"; fi
+    if [ -n "$7" ]; then want="asked $7 300 8 6 3"; fi
     [ "$(grep '^asked ' "$runner/log" || true)" = "$want" ] || fail "$1: expected '$want': $(cat "$runner/log")"
 }
 # More modules than eight machines compile at once.
@@ -2171,6 +2368,17 @@ STANDIN
     part_made 1 success Mid Sub/Left
     listed 1
     expect_join 'a part that was stopped' classify 'Checks.lean Sub/Right.lean Whitefoot.lean ' 0 2
+    # No division came to a part, which then failed with nothing to upload, or to
+    # any part: what the others made is put together, and the rest is left.
+    rm -rf proof/.lake
+    restored_far
+    sed 's/ cancelled$/ failure/' "$FAKE_JOIN/parts" > "$FAKE_JOIN/failed" && mv "$FAKE_JOIN/failed" "$FAKE_JOIN/parts"
+    expect_join 'a part to which no division came' classify 'Checks.lean Sub/Right.lean Whitefoot.lean ' 0 2
+    new_join undivided
+    restored_far
+    printf 'Lean part (%s) failure\n' 0 1 >> "$FAKE_JOIN/parts"
+    listed
+    expect_join 'no division came to any part' classify 'Checks.lean Mid.lean Sub/Left.lean Sub/Right.lean Whitefoot.lean ' 0 0
     # A part whose build failed leaves what it finished.
     new_join failed
     restored_far
@@ -2635,4 +2843,120 @@ for job in $pending; do
     wait "${job%%:*}" || failed="$failed ${job#*:}"
 done
 [ -z "$failed" ] || fail "failed groups:$failed"
+# The exchange between the machines of a divided build where the artifact service
+# holds up a call or keeps what cannot be read, and where the build's work is
+# uneven. "A fault of the exchange costs time and no result" (exchange.mjs), so
+# every machine still gets the one division, and no machine gives more artifacts
+# than its room. The other cases are in actions/proof-share/test.mjs.
+if command -v node > /dev/null; then
+    mkdir -p "$work/faults/tree/proof"
+    cat > "$work/faults/faults.mjs" <<'JS'
+import assert from 'assert';
+import fs from 'fs';
+import path from 'path';
+import { pathToFileURL } from 'url';
+
+const [github, work] = process.argv.slice(2);
+const { exchange, openings, pause } = await import(pathToFileURL(path.join(github, 'actions/proof-share/exchange.mjs')).href);
+// What the cases find is told together, so that one does not hide another.
+const wrong = [];
+const noting = (check) => { try { check(); } catch (error) { wrong.push(error.message); } };
+
+const leaves = [...'ABCDEFGHIJKLMNOP'];
+fs.writeFileSync(path.join(work, 'tree/proof/Base.lean'), 'def x := 1\n');
+for (const leaf of leaves) fs.writeFileSync(path.join(work, `tree/proof/${leaf}.lean`), 'import Base\n');
+fs.writeFileSync(path.join(work, 'tree/proof/Whitefoot.lean'), leaves.map((leaf) => `import ${leaf}\n`).join(''));
+const base = ['machines 3', '10000 Base.lean', ...leaves.map((leaf) => `100000 ${leaf}.lean`), ''].join('\n');
+const isPlan = openings(base).isPlan;
+process.env.GITHUB_WORKSPACE = path.join(work, 'tree');
+process.env.GITHUB_RUN_ATTEMPT = '1';
+
+// Three machines over one store. `upload` says of machine and name whether an
+// upload is `stuck`, never to end, or `unread`: it fails, and leaves an artifact
+// that is listed and cannot be fetched.
+async function divided(what, upload) {
+  const root = path.join(work, what.replaceAll(' ', '-'));
+  const artifacts = [];
+  const place = (one) => path.join(root, String(one));
+  const plan = (one) => (fs.existsSync(path.join(place(one), 'plan')) ? fs.readFileSync(path.join(place(one), 'plan'), 'utf8') : '');
+  const running = [0, 1, 2].map((one) => {
+    fs.mkdirSync(place(one), { recursive: true });
+    fs.writeFileSync(path.join(place(one), 'base'), base);
+    fs.writeFileSync(path.join(place(one), 'machine'), String(one));
+    fs.writeFileSync(path.join(place(one), 'speed'), `${one + 2}\n`);
+    fs.copyFileSync(path.join(github, 'proof-sources.pl'), path.join(place(one), 'proof-sources.pl'));
+    return exchange(place(one), {
+      listArtifacts: async () => ({ artifacts: [...artifacts] }),
+      downloadArtifact: async (id, { path: into }) => {
+        const { file, unread } = artifacts[id];
+        if (unread) throw new Error('cannot be fetched');
+        fs.copyFileSync(file, path.join(into, path.basename(file).replace(/^\d+-/, '')));
+        return {};
+      },
+      uploadArtifact: async (name, [from]) => {
+        const fate = upload(one, name);
+        if (fate === 'stuck') return new Promise(() => {});
+        const file = path.join(root, `${artifacts.length}-${path.basename(from)}`);
+        fs.copyFileSync(from, file);
+        artifacts.push({ name, file, id: artifacts.length, size: 1, unread: fate === 'unread' });
+        if (fate === 'unread') throw new Error('no answer');
+        return { size: 1 };
+      },
+    }, { pieceEvery: 100, decideAfter: 500, lookEvery: 50 });
+  });
+  const late = Date.now() + 6000;
+  while (![0, 1, 2].every(plan) && Date.now() < late) await new Promise((done) => setTimeout(done, 50));
+  for (const one of [0, 1, 2]) fs.writeFileSync(path.join(place(one), 'end'), '');
+  // An exchange that a call holds up does not end.
+  let timer;
+  await Promise.race([Promise.all(running), new Promise((done) => { timer = setTimeout(done, 3000); })]);
+  clearTimeout(timer);
+  const without = [0, 1, 2].filter((one) => !plan(one));
+  noting(() => assert.ok(!without.length, `${what}: no division came to machines ${without}`));
+  noting(() => assert.ok(new Set([0, 1, 2].map(plan).filter(Boolean)).size <= 1, `${what}: the machines have different divisions`));
+}
+let failed = 0;
+await Promise.all([
+  divided('nothing fails', () => ''),
+  // A speed is of use to machine 0 alone, and none has to come.
+  ...[0, 2].map((stuck) => divided(`the upload of the speed of machine ${stuck} never ends`,
+    (one, name) => (one === stuck && openings(base).readSpeed(name) ? 'stuck' : ''))),
+  // An upload of the division that failed goes out again under a new name.
+  divided('the first upload of the division fails and leaves what cannot be fetched',
+    (one, name) => (isPlan(name) && !failed++ ? 'unread' : '')),
+]);
+
+// A machine that makes three fifths of its 470 modules for others in the first
+// tenth of the build and the rest at even steps, as where a long chain comes last.
+for (const room of [79, 118, 158]) {
+  for (const estimate of [300, 1000, 3000]) {
+    for (const slowness of [1, 2, 3]) {
+      const build = estimate * slowness;
+      let count = 0;
+      let last = 0;
+      let given = 0;
+      for (let time = 0; time <= Math.min(build, 5700); time += 0.5) {
+        const gone = time / build;
+        const made = Math.floor(470 * (gone < 0.1 ? 6 * gone : 0.6 + (0.4 * (gone - 0.1)) / 0.9));
+        const wait = pause({ elapsed: 1000 * time, estimate: 1000 * estimate, done: made / 470, remaining: 470 - made, left: room - count }, 5000);
+        if (made === given || 1000 * (time - last) < wait) continue;
+        given = made;
+        last = time;
+        count++;
+      }
+      noting(() => assert.ok(count < room, `a machine with room for ${room} and an estimate of ${estimate} s that makes most modules early in ${build} s gave ${count} pieces`));
+    }
+  }
+}
+// The exchange keeps most lines from the standard output.
+for (const one of wrong) console.error(`wrong: ${one}`);
+process.exit(wrong.length ? 1 : 0);
+JS
+    node "$work/faults/faults.mjs" "$(dirname "$script")" "$work/faults" > "$work/faults/log" 2>&1 \
+        || fail "the exchange under faults: $(grep '^wrong: ' "$work/faults/log" || cat "$work/faults/log")"
+else
+    [ "${RUNNER_ENVIRONMENT:-}" != github-hosted ] || fail 'a hosted runner has no Node'
+    echo 'test-proof-check: the exchange under faults is skipped: the host has no Node'
+fi
+
 echo "test-proof-check: ok"

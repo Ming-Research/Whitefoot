@@ -8,6 +8,7 @@ mod accumulators;
 mod call_result_repairs;
 mod call_spellings;
 mod cancellation_lock_order;
+mod checked_payloads;
 mod conformance_walk;
 mod decided_conditions;
 mod doc_edit_differential;
@@ -1240,10 +1241,11 @@ fn an_entry_build_is_reused_for_an_unchanged_composition() {
     ));
 }
 
-/// Moving host files reuses emitted code and rebinds its source descriptions
-/// without any frontend or proof work, matching a fresh build at the new path.
+/// Moving host files reuses emitted code without any frontend or proof work,
+/// matching a fresh build at the new path: the lock ledger takes the new host
+/// path, and wait reports keep the module's logical name.
 #[test]
-fn moving_a_source_rebinds_wait_descriptions_without_rechecking_its_proof() {
+fn moving_a_source_keeps_wait_names_and_rebinds_its_ledger_without_rechecking_its_proof() {
     let directory = CacheDirectory::new("wait-site-relocation");
     let cache = directory.open();
     let graph = crate::form_module_graph(
@@ -1307,11 +1309,12 @@ fn moving_a_source_rebinds_wait_descriptions_without_rechecking_its_proof() {
     };
     assert!(
         text.contains(&literal(
-            "waits for the guard of the atomic statement at new/main.wf:3:3\0"
+            "waits for the guard of the atomic statement at pkg/main.wf:3:3\0"
         )),
         "{text}"
     );
     assert!(!text.contains(&literal("old/main.wf")), "{text}");
+    assert!(!text.contains(&literal("new/main.wf")), "{text}");
     assert!(
         text.contains("; lock: "),
         "the fixture retains its lock ledger: {text}"
@@ -3311,14 +3314,23 @@ fn the_carried_library_table_is_the_library_graph() {
 /// writing a `std` path that names no library module.
 #[test]
 fn the_library_graph_writes_pkg_and_a_program_names_only_library_modules() {
-    let refused = super::form_graph_record(
-        SourceInput::new("std/modules.wfg", b"pkg::io: [];\npkg::fs: [std::io];\n"),
-        crate::CompilerLimits::default(),
-        crate::Package::Standard,
-        None,
-    )
-    .expect_err("a library graph writing std is refused");
-    assert_eq!(refused.rule_id(), Some("MOD-10"));
+    for (source, line) in [
+        (&b"std::io: [];\n"[..], 1),
+        (&b"pkg::io: [];\npkg::fs: [std::io];\n"[..], 2),
+    ] {
+        let refused = super::form_graph_record(
+            SourceInput::new("std/modules.wfg", source),
+            crate::CompilerLimits::default(),
+            crate::Package::Standard,
+            None,
+        )
+        .expect_err("a library graph writing std is refused");
+        assert_eq!(refused.rule_id(), Some("MOD-10"));
+        assert_eq!(refused.kind_name(), Some("StandardPrefixInLibrary"));
+        let location = refused.location().expect("the rejected library path");
+        assert_eq!(location.path(), "std/modules.wfg");
+        assert_eq!(location.line(), line);
+    }
     let unknown = crate::form_module_graph(
         SourceInput::new("modules.wfg", b"pkg: [std::nothing];\n"),
         crate::CompilerLimits::default(),
@@ -3466,16 +3478,11 @@ fn package_module_verdict(
     module: &str,
     cache: Option<&super::BuildCache>,
 ) -> super::CheckVerdict {
-    let graph = crate::form_module_program_graph(graph_path, CompilerLimits::default())
-        .unwrap_or_else(|failure| panic!("the graph forms: {failure:?}"));
-    let root = graph_path.parent().expect("the graph has a directory");
-    let sources = crate::discover_module_sources(root, &graph).expect("the records read");
+    let (graph, sources) = crate::read_module_program(graph_path, CompilerLimits::default())
+        .unwrap_or_else(|failure| panic!("the program could not be read: {failure:?}"));
     let inputs = sources
         .iter()
-        .map(|source| {
-            SourceInput::new(&source.logical_path, &source.bytes)
-                .in_module(source.module, source.role)
-        })
+        .map(crate::ModuleSourceFile::input_with_logical_display)
         .collect::<Vec<_>>();
     super::module_verdict(
         &graph,
@@ -3648,11 +3655,10 @@ fn main() -> status: std::process::ExitStatus pure {
   return unit;
 }}
 ");
-        // The runtime family on Ok is exercised in Lean. The compiler already
-        // refuses that positive on the base (#2190), so isolate its interval
-        // proof here and keep the out-of-range runtime divisor control.
-        let bound = if valid { "4_u64" } else { "5_u64 * d" };
-        let checked = format!("fn probe(n: u64, d: u64) -> result: unit pure contract {{
+        let bounds: &[&str] = if valid { &["4_u64", "4_u64 * d"] } else { &["5_u64 * d"] };
+        let mut probes = vec![(joined, "fill", "PAR-3")];
+        for bound in bounds {
+            let checked = format!("fn probe(n: u64, d: u64) -> result: unit pure contract {{
   requires 1_u64 <= d;
   requires d <= 16_u64;
   requires n < {bound};
@@ -3671,7 +3677,20 @@ fn main() -> status: std::process::ExitStatus pure {
   return unit;
 }}
 ");
-        for (source, name, rule) in [(joined, "fill", "PAR-3"), (checked, "probe", "OP-4")] {
+            if *bound == "4_u64 * d" {
+                probes.push((checked.replace("match z {", "let saved = z;\n    match saved {"), "probe", "OP-4"));
+            } else if !valid {
+                // With n = 0 and d = 1 the second iteration reads 4.
+                // The first input's Ok facts cannot bound the second.
+                let routed = checked.replace("5_u64 * d", "4_u64 * d").replace(
+                    "match z {",
+                    "if i == 1_u64 {\n      set z = 4_u64 /checked d;\n    }\n    match z {",
+                );
+                probes.push((routed, "probe", "OP-4"));
+            }
+            probes.push((checked, "probe", "OP-4"));
+        }
+        for (source, name, rule) in probes {
             let program = format!("{source}{MAIN}");
             let recording = Recording::start();
             let result = super::with_checked_program_using(

@@ -49,16 +49,16 @@ theorem call_inputs {R : Reader} {src : SourceProgram} {env : Env} {start : Entr
   have prefixSo := soFar_before so row.before
   have described := so.before _ row.before
   have plain := Others.ready_plain (h.runsAt free (newest_reached prefixSo.execution)) row.ready
-  obtain ⟨inputs, traced, follow, slots, started⟩ :=
+  obtain ⟨inputs, walked, follow, slots, started⟩ :=
     described.1 s g row.ready (SiteCode.has_of_ran h.contexts.sites plain row.row)
   obtain ⟨st, _, state, _⟩ := covered (R.setting src) (R.symbolic src) (R.derives src) _ _ _ h.laws h.sound
-    h.accepts.headers (formed R src h.accepts h.reads) (traced_run traced)
+    h.accepts.headers (formed R src h.accepts h.reads) (traced_run walked.traced)
   refine ⟨st, inputs, state, follow, slots, ?_⟩
   intro q before info after into evaluates
   have walks := expressions R w permits src env start received h free made earlier prefixSo
   obtain ⟨_, a1, args, given⟩ := walks.calls.calls described s g strand row.ready row.running q before info after
-    st inputs into state traced store events c row.row evaluates
-  exact ⟨a1, args, ⟨into, state, traced, given.1, given.2.1, given.2.2.1, given.2.2.2.1, started⟩, given⟩
+    st inputs into state walked store events c row.row evaluates
+  exact ⟨a1, args, ⟨into, state, walked, given.1, given.2.1, given.2.2.1, given.2.2.2.1, started⟩, given⟩
 
 /-- A declared operation is carried by the list edge even when no body
 is entered. In the second row the expression reads the held arguments. -/
