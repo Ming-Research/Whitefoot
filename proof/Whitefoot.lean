@@ -779,6 +779,7 @@ public import Whitefoot.ReferenceLedger
 public import Whitefoot.SiteReading
 public import Whitefoot.OperandIntervals
 public import Whitefoot.SiteStates
+public import Whitefoot.SiteSeparation
 public import Whitefoot.SiteTypes
 public import Whitefoot.SiteTypesProof
 public import Whitefoot.SiteHeld
@@ -1928,6 +1929,7 @@ public import Whitefoot.SafetyProof.LaunchTurn
 public import Whitefoot.SafetyProof.StarterFacts
 public import Whitefoot.SafetyProof.StarterLanded
 public import Whitefoot.SafetyProof.StarterPremise
+public import Whitefoot.SafetyProof.EntryPaths
 public import Whitefoot.SafetyProof.StarterReferences
 public import Whitefoot.SafetyProof.MemberFirstRow
 public import Whitefoot.SafetyProof.MemberOperands

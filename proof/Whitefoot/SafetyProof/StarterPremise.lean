@@ -34,8 +34,8 @@ def StarterPremise (w : Witness R) (src : SourceProgram) (start : EntryStart) (r
     StarterFacts w src start received env ms j st g
 
 /-- A reference the member's node may go through on entry is valid at the
-launch too: the edge into a member ends no reference. It is a fact of the
-program's analysis, of no run. -/
+launch too: the edge into a member ends no reference. The program's code alone
+gives it (`entryCarries` in `EntryPaths.lean`). -/
 def EntryCarries (w : Witness R) (src : SourceProgram) (start : EntryStart) (received : start.Formed)
     (env : Env) (m b : Machine SourcePt) (y : StrandId) (k : MemberKey) : Prop :=
   ∀ (ms : Nat → Machine SourcePt) p j, ms p = m → ms (j+1) = b → ∀ st g es cs q,

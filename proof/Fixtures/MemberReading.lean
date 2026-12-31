@@ -2,7 +2,7 @@ import Whitefoot.DescribeProof.Expressions.OperationShape
 import Whitefoot.SafetyProof.FirstHomes
 import Whitefoot.SafetyProof.FirstOperands
 import Whitefoot.SafetyProof.LaunchTurn
-import Whitefoot.SafetyProof.StarterPremise
+import Whitefoot.SafetyProof.EntryPaths
 import Whitefoot.SiteLaunches
 import Fixtures.SafetyControls
 import Fixtures.Review2358Evaluation
@@ -755,8 +755,8 @@ example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
 
 /-- `BeforeLaunch` for every launch at this edge, with no recorded read,
 header, separation of the loop's binder or endpoint type among the inputs. The
-starter's facts and the validity on the edge into the member are all it takes
-of the launch, and the same facts give the right to a missed read. -/
+starter's facts, and the code's own fact that a reference valid on entry to a
+member was valid at the launch, are all it takes of the launch, and the same facts give the right to a missed read. -/
 theorem historyFromRun {R : Reader} {src : SourceProgram} {start : EntryStart}
     {received : start.Formed} {env : Env} {w : Witness R}
     {m b : Machine SourcePt} {y : StrandId} {k : MemberKey}
@@ -764,13 +764,13 @@ theorem historyFromRun {R : Reader} {src : SourceProgram} {start : EntryStart}
     (formed : SitesFormed (R.code src)) (reads : R.Reads src)
     (names : ReaderNames (R.code src).base.params (R.code src).base.source)
     (starter : StarterPremise w src start received env m b y k)
-    (carries : EntryCarries w src start received env m b y k)
+    (kept : EntryKept w src)
     (sources : MissSources w src start received env m b y k)
     {p : Place} {next : Held → Row SourcePt} (c : FirstCut w src start received env m b y k (.read p next))
     (miss : (newCopies c.cs (y,0)).find? (fun (cell, _) => cell.covers p) = none) :
     BeforeLaunch w src start received env m b y k ∧
       ({kind := .read, place := c.st.reached p} : Access).admitted c.st.reach.holding = true :=
-  ⟨beforeLaunch accepted rows formed reads names starter carries,
+  ⟨beforeLaunch accepted rows formed reads names starter (entryCarries kept),
     (missAuthority starter sources _ c {kind := .read, place := p} none rfl rfl miss).admits⟩
 
 #print axioms historyFromRun
