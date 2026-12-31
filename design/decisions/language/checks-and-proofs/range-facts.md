@@ -126,7 +126,7 @@ The variant an enum value holds is an integer, numbered in declaration order, an
 
 ### decision two-instantiation-rounds
 Instantiation runs twice, the second round using first-round instances' reads for tuples and their comparisons and those of their opened definitions for families.
-- rejected: an agent proposed limiting the second round to reads selecting tuples; the overseer rejected it for the owner, because a nested quotient would need an explicit intermediate bound.
+- replaced: limiting the second round to reads selecting tuples was on main; the overseer changed it for the owner, because a nested quotient would need an explicit intermediate bound.
 - rejected: an agent proposed one round with a diagnostic pointing at the other spelling; the owner rejected it, because a writer's verdict would then depend on which of two equal spellings it chose.
 - rejected: an agent proposed rounds until no new read appears; the owner rejected it, because that bounds work only by the ceilings, while a second round stays a fixed step that ends.
 
