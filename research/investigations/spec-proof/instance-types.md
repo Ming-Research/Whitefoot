@@ -284,3 +284,13 @@ This leaves two limits. A constructor that rearranges its parameter, such as
 `fun α => List (α × Nat)`, is not taken for `List`, and neither function
 types nor `Prop` are carriers. The class list stays one of operators:
 `ForIn`, `MonadStateOf` or `MonadExceptOf` on a library type is not checked.
+
+[53009784225](https://github.com/Ming-Research/Whitefoot/actions/runs/53009784225)
+at `51db760c43` passed the complete proof and static checks with this rule,
+with no change to the model and no exemption.
+[53009786218](https://github.com/Ming-Research/Whitefoot/actions/runs/53009786218)
+at `796de3a0f3`, a commit kept off the branch, ran the extended controls
+against both checkers. That of `1d0f2bb22f` missed the alias, the lambda, the
+aliased argument and the replaced `Except`, `StateM`, `StateT`, `ExceptT` and
+`Thunk` instances. It caught the one on `Id Nat`, which it reduced to Nat.
+The new checker rejected all of them and passed the standard forwarding.
