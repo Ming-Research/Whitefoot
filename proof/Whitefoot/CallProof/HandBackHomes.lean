@@ -451,34 +451,6 @@ theorem startHome (inputs : CalleeRows.Inputs c ty) (run : RunTo c env ms t)
 
 #print axioms startHome
 
-/-- An input can belong to an ancestor of the starter. The same
-prefix that gives the home also fixes the activation stored in both
-lookups. Substituting the starter succeeds exactly at its own homes. -/
-theorem installedHome {st : Strand SourcePt} {y : StrandId} {k : MemberKey}
-    {entries : Launch.Entries SourcePt} {cells : List Cell} {next : SourcePt}
-    {w : MemberAt} {name : String} {d : ActId}
-    (inputs : CalleeRows.Inputs c ty) (run : RunTo c env ms t)
-    (L : MemberLaunch c env ms t j st g entries cells next y k)
-    (inside : (entries[k.index]'L.index).1.inside = some w)
-    (outer : (name, d) ∈ w.outer)
-    (fresh : ∀ arg ∈ g.point.refs, arg.1 ≠ "%arg." ++ name) :
-    let slot := Root.binding (y, 0) ("%arg." ++ name)
-    HandBackPath c env ms j d g.act ∧ w.owner (y, 0) name = d ∧
-    (bindArgs {} (y, 0) (entries[k.index]'L.index).2).root? slot = some (.ref (Place.binding d name)) ∧
-    (ms (j+1)).store.root? slot = some (.ref (Place.binding d name)) ∧
-    ((ms (j+1)).store.root? slot = some (.ref (Place.binding g.act name)) ↔ d = g.act) := by
-  intro slot
-  have saved := ordinaryInput L.site L.installed (List.getElem?_eq_getElem L.index) inside outer fresh
-  rw [← L.id] at saved
-  obtain ⟨home, owner, bound, get⟩ := saved
-  have h := running inputs (run.before (Nat.le_of_lt L.begins.lt)) L.begins.begins.running
-  refine ⟨home.symm ▸ inherited h name, owner, bound, get, ?_⟩
-  change (ms (j+1)).store.root? slot = some (.ref (Place.binding d name)) at get
-  rw [get]
-  simp [Place.binding]
-
-#print axioms installedHome
-
 /-- Supply the placement and receiver fields of the call proof's
 member producer from the actual frame. Only the role and phase of a
 nonempty return need to be identified by the source reading. -/

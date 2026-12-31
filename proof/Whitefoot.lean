@@ -1267,7 +1267,6 @@ public import Whitefoot.CallProof.HandBackNone
 public import Whitefoot.CallProof.PermittedHandBack
 public import Whitefoot.CallProof.GivenNames
 public import Whitefoot.CallProof.HandBackListing
-public import Whitefoot.CallProof.HandBackStarter
 public import Whitefoot.CallProof.RowClimb
 public import Whitefoot.CallProof.RowCovered
 public import Whitefoot.CallProof.MemberTrace
