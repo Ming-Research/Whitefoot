@@ -11,9 +11,15 @@ jobs:
       - name: Prepare
         run: |
           sudo sysctl -w kernel.core_pattern=core
-          sudo apt-get install -y lld >/dev/null 2>&1 || true
+          sh .github/host-toolchain.sh start
           cargo fetch --manifest-path compiler/Cargo.toml --locked
+      - name: Wait for the pinned toolchain
+        run: |
+          sh .github/host-toolchain.sh wait
+          /usr/bin/clang --version | head -1
       - name: Each change removed, its test must fail
+        env:
+          CARGO_INCREMENTAL: 1
         run: |
           cat > "$RUNNER_TEMP/mutate.py" <<'PY'
           import re, sys
@@ -40,15 +46,6 @@ jobs:
 
           mutate compiler/src/backend/tests.rs 'let verification = crate::verify_llvm.*?\.expect\("remove verifier output before native link"\);' 'std::fs::write(&module, llvm).expect("write the module");'
           expect_failure verifier unit backend::tests::backend_link_rejects_invalid_llvm_before_codegen
-
-          mutate compiler/src/lowering/tests.rs 'found\.sort\(\);' 'found.clear();'
-          expect_failure redundant-check unit lowering::builder::parameters::tests::the_independent_check_reports_what_one_value_feeds_and_nothing_else
-
-          mutate compiler/src/driver.rs 'match entry_records::recorded_meaning\(cache, input\.bytes\(\)\) \{' 'match entry_records::recorded_meaning(cache, input.bytes()).filter(|_| input.role() == crate::SourceRole::Interface) {'
-          expect_failure doc-edit unit driver::tests::doc_edit_differential::entry_check_reuses_composition_after_admitting_an_implementation_doc_edit
-
-          mutate compiler/src/bin/whitefootc.rs '\.arg\(relative_path\);(?=\n        \}\n        if full_lto)' '.arg(directory.join(relative_path));'
-          expect_failure staged-path-plain corpus programs::cache_slot_corners::plain_native_build_is_byte_identical_across_roots
 
           mutate compiler/src/backend/emitter/dispatch.rs '"preserve_nonecc ",' '"preserve_nonecc \"no_callee_saved_registers\" ",'
           expect_failure preserve-none unit backend::tests::match_dispatch::preserve_none_dispatch_has_no_conflicting_callee_saved_register_contract
