@@ -224,7 +224,7 @@ theorem row_origin {src : Source} (st : SiteState src) (name r : String) (args :
     let enriched := allIntervals st args occ
     let given := (row.stepFacts enriched.op enriched.ctx).flatMap
       (resultClauses enriched (next.canon name) (args.map st.termOf) [] false)
-    ∃ i, given[i]? = some (Stated.range c, f.route) ∧ f.id = s!"{name}:result{i}" ∧
+    ∃ i : Nat, given[i]? = some (Stated.range c, f.route) ∧ f.id = s!"{name}:result{i}" ∧
       f.cond = [] ∧ f.source = .row := by
   intro next enriched given
   let v := next.canon name

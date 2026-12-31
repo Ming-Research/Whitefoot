@@ -544,72 +544,129 @@ private theorem exact_cells : ∀ row ∈ exactRows, Cell row := by
     · exact ineg_cell c
     · exact iabs_cell c
 
+private theorem addWrap_row : Cell rowAddWrap := by
+  refine fun _ c _ _ h => of_plain (pair h rfl) ?_
+  change Shaped _ (addWrapFacts c)
+  unfold addWrapFacts
+  table_cell
+
+private theorem subWrap_row : Cell rowSubWrap := by
+  refine fun _ c _ _ h => of_plain (pair h rfl) ?_
+  change Shaped _ (subWrapFacts c)
+  unfold subWrapFacts
+  table_cell
+
+private theorem mulWrap_row : Cell rowMulWrap := by
+  refine fun _ c _ _ h => of_plain (pair h rfl) ?_
+  dsimp only [rowMulWrap, int2Total]
+  table_cell
+
+private theorem inegWrap_row : Cell rowInegWrap := by
+  refine fun _ c _ _ h => of_plain (signed h rfl) ?_
+  dsimp only [rowInegWrap, signed1Total]
+  table_cell
+
+private theorem iabsWrap_row : Cell rowIabsWrap := by
+  refine fun _ c _ _ h => of_plain (signed h rfl) ?_
+  dsimp only [rowIabsWrap, signed1Total]
+  table_cell
+
+private theorem ishrWrap_row : Cell rowIshrWrap := by
+  refine fun _ c _ _ h => of_plain (shifted h rfl) ?_
+  dsimp only [rowIshrWrap, shiftTotal]
+  table_cell
+
+private theorem addSat_row : Cell rowAddSat := by
+  refine fun _ c _ _ h => of_plain (pair h rfl) ?_
+  dsimp only [rowAddSat, int2Total]
+  table_cell
+
+private theorem subSat_row : Cell rowSubSat := by
+  refine fun _ c _ _ h => of_plain (pair h rfl) ?_
+  dsimp only [rowSubSat, int2Total]
+  table_cell
+
+private theorem mulSat_row : Cell rowMulSat := by
+  refine fun _ c _ _ h => of_plain (pair h rfl) ?_
+  dsimp only [rowMulSat, int2Total]
+  table_cell
+
+private theorem imin_row : Cell rowImin := by
+  refine fun _ c _ _ h => of_plain (pair h rfl) ?_
+  dsimp only [rowImin, int2Total]
+  table_cell
+
+private theorem imax_row : Cell rowImax := by
+  refine fun _ c _ _ h => of_plain (pair h rfl) ?_
+  dsimp only [rowImax, int2Total]
+  table_cell
+
+private theorem imulhi_row : Cell rowImulhi := by
+  refine fun _ c _ _ h => of_plain (pair h rfl) ?_
+  dsimp only [rowImulhi, int2Total]
+  table_cell
+
+private theorem iand_row : Cell rowIand := by
+  refine fun _ c _ _ h => of_plain (pair h rfl) ?_
+  dsimp only [rowIand, int2Total]
+  table_cell
+
+private theorem ior_row : Cell rowIor := by
+  refine fun _ c _ _ h => of_plain (pair h rfl) ?_
+  dsimp only [rowIor, int2Total]
+  table_cell
+
+private theorem ixor_row : Cell rowIxor := by
+  refine fun _ c _ _ h => of_plain (pair h rfl) ?_
+  dsimp only [rowIxor, int2Total]
+  table_cell
+
+private theorem inot_row : Cell rowInot := by
+  refine fun _ c _ _ h => of_plain (integer h rfl) ?_
+  dsimp only [rowInot, int1Total]
+  table_cell
+
+private theorem ipopcount_row : Cell rowIpopcount := by
+  refine fun _ c _ _ h => of_plain (integer h rfl) ?_
+  dsimp only [rowIpopcount, int1Total]
+  table_cell
+
+private theorem iclz_row : Cell rowIclz := by
+  refine fun _ c _ _ h => of_plain (integer h rfl) ?_
+  dsimp only [rowIclz, int1Total]
+  table_cell
+
+private theorem ictz_row : Cell rowIctz := by
+  refine fun _ c _ _ h => of_plain (integer h rfl) ?_
+  dsimp only [rowIctz, int1Total]
+  table_cell
+
 private theorem other_cells : ∀ row ∈ intOtherRows, Cell row := by
   intro row mem
   simp only [intOtherRows, List.mem_cons, List.not_mem_nil, or_false] at mem
   rcases mem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
     rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · refine fun _ c _ _ h => of_plain (pair h rfl) ?_
-    change Shaped _ (addWrapFacts c)
-    unfold addWrapFacts
-    table_cell
-  · refine fun _ c _ _ h => of_plain (pair h rfl) ?_
-    change Shaped _ (subWrapFacts c)
-    unfold subWrapFacts
-    table_cell
-  · refine fun _ c _ _ h => of_plain (pair h rfl) ?_
-    dsimp only [rowMulWrap, int2Total]
-    table_cell
-  · refine fun _ c _ _ h => of_plain (signed h rfl) ?_
-    dsimp only [rowInegWrap, signed1Total]
-    table_cell
-  · refine fun _ c _ _ h => of_plain (signed h rfl) ?_
-    dsimp only [rowIabsWrap, signed1Total]
-    table_cell
+  · exact addWrap_row
+  · exact subWrap_row
+  · exact mulWrap_row
+  · exact inegWrap_row
+  · exact iabsWrap_row
   · exact fun _ c _ _ h => of_plain (shifted h rfl) (shl_cell c)
-  · refine fun _ c _ _ h => of_plain (shifted h rfl) ?_
-    dsimp only [rowIshrWrap, shiftTotal]
-    table_cell
-  · refine fun _ c _ _ h => of_plain (pair h rfl) ?_
-    dsimp only [rowAddSat, int2Total]
-    table_cell
-  · refine fun _ c _ _ h => of_plain (pair h rfl) ?_
-    dsimp only [rowSubSat, int2Total]
-    table_cell
-  · refine fun _ c _ _ h => of_plain (pair h rfl) ?_
-    dsimp only [rowMulSat, int2Total]
-    table_cell
-  · refine fun _ c _ _ h => of_plain (pair h rfl) ?_
-    dsimp only [rowImin, int2Total]
-    table_cell
-  · refine fun _ c _ _ h => of_plain (pair h rfl) ?_
-    dsimp only [rowImax, int2Total]
-    table_cell
-  · refine fun _ c _ _ h => of_plain (pair h rfl) ?_
-    dsimp only [rowImulhi, int2Total]
-    table_cell
-  · refine fun _ c _ _ h => of_plain (pair h rfl) ?_
-    dsimp only [rowIand, int2Total]
-    table_cell
-  · refine fun _ c _ _ h => of_plain (pair h rfl) ?_
-    dsimp only [rowIor, int2Total]
-    table_cell
-  · refine fun _ c _ _ h => of_plain (pair h rfl) ?_
-    dsimp only [rowIxor, int2Total]
-    table_cell
-  · refine fun _ c _ _ h => of_plain (integer h rfl) ?_
-    dsimp only [rowInot, int1Total]
-    table_cell
+  · exact ishrWrap_row
+  · exact addSat_row
+  · exact subSat_row
+  · exact mulSat_row
+  · exact imin_row
+  · exact imax_row
+  · exact imulhi_row
+  · exact iand_row
+  · exact ior_row
+  · exact ixor_row
+  · exact inot_row
   · exact empty fun _ _ => rfl
-  · refine fun _ c _ _ h => of_plain (integer h rfl) ?_
-    dsimp only [rowIpopcount, int1Total]
-    table_cell
-  · refine fun _ c _ _ h => of_plain (integer h rfl) ?_
-    dsimp only [rowIclz, int1Total]
-    table_cell
-  · refine fun _ c _ _ h => of_plain (integer h rfl) ?_
-    dsimp only [rowIctz, int1Total]
-    table_cell
+  · exact ipopcount_row
+  · exact iclz_row
+  · exact ictz_row
   · exact empty fun _ _ => rfl
   · exact empty fun _ _ => rfl
 
@@ -639,7 +696,7 @@ private theorem narrow_row : Cell rowCvtIntInt :=
 
 private theorem checked_row : Cell rowCvtChecked := by
   intro op c _ _ h f mem
-  rw [any_converted h rfl]
+  rw [any_converted (ok := fun _ _ => true) (res := fun d => Ty.result d Ty.narrowError) h rfl]
   dsimp only [rowCvtChecked] at mem
   split at mem
   · obtain rfl := List.mem_singleton.mp mem

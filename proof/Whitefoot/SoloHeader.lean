@@ -471,7 +471,7 @@ theorem header_number {c : Started SiteCode} {env : Env} {ms : Nat → Machine S
       have refs := (L.inheritsLedger h flow).1
       rw [refs] at old
       have eq : w.leaves (w.nodeAt f.point) (h.now w.reads f.act) x = saved := by
-        simpa only [Ledger.leave, if_true, Option.some.injEq] using old
+        simpa only [Ledger.leave, ite_true, Option.some.injEq] using old
       rw [← eq] at hit
       exact ⟨x, w.leaves_source hit⟩
   · exact .inr made

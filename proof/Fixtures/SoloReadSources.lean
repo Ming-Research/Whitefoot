@@ -13,7 +13,7 @@ variable {c : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt} {n j
 example (run : RunTo c env ms n) (lt : j < n)
     (a : SoloOffset.Visit c env (ms j) f k p h) (b : SoloOffset.Visit c env (ms j) f l q h)
     (first : a.first = ms (j+1)) (second : b.first = ms (j+1)) :
-    ∃ (ka kb : MemberKey) sa sb es cs next es' cs' next', ka.index = k ∧ kb.index = l ∧
+    ∃ (ka : MemberKey) (kb : MemberKey), ∃ sa sb es cs next es' cs' next', ka.index = k ∧ kb.index = l ∧
       MemberLaunch c env ms n j sa f es cs next a.strand ka ∧
       MemberLaunch c env ms n j sb f es' cs' next' b.strand kb := by
   obtain ⟨ka, sa, es, cs, next, i, _, left⟩ := a.indexed run lt first
