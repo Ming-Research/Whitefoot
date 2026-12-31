@@ -928,7 +928,7 @@ theorem resolved_there (law : LawfulCells c.tc) {kw : ReadWidths} {val : Valuati
     (root : (∃ x, p.root = .binding x) ∨ ∃ x, p.root = .constant x)
     (beside : ∀ ls m w, sa = wordRead ls (p.take m) w → (∃ e, p.steps[m]? = some e ∧ e.isSlot = true) →
       ∀ g ∈ gone, g.covers acc.place = false)
-    (mem : sa ∈ resolveAccesses kw c a p) (matched : accessMatches c.tc val entry s act dests acc sa = true)
+    (mem : sa ∈ directAccesses kw c a p) (matched : accessMatches c.tc val entry s act dests acc sa = true)
     (held : accessHeld c val entry s rt act prior acc sa = true) :
     There c s act (boundSoFar act prior) p acc.place := by
   have bound : ∀ {x : String}, sa.locs = [bindingLoc x] →
@@ -941,7 +941,7 @@ theorem resolved_there (law : LawfulCells c.tc) {kw : ReadWidths} {val : Valuati
     rintro none_ ⟨_, _, _, eq⟩
     rw [none_] at eq
     cases eq
-  unfold resolveAccesses at mem
+  unfold directAccesses resolveWith at mem
   rcases written : writtenSteps c p with ⟨d, below⟩
   have cut : d = (writtenSteps c p).1 := by rw [written]
   simp only [written] at mem

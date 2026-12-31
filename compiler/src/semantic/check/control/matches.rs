@@ -727,6 +727,8 @@ impl<'unit> Checker<'_, 'unit> {
                 Ok(None)
             )
             && let Ok(ty) = self.types.checked_type_name(local.ty)
+            // [DIAG-5] Only a writable type may enter the literal release edit.
+            && !ty.contains(crate::diagnostic_repairs::DESCRIBED_OPEN)
         {
             *mechanical_fix = super::super::repairs::writer_ownership::join(Some((binding, &ty)));
         }

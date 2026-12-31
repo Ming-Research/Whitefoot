@@ -19,7 +19,6 @@ local instance unreadTyDecEq : DecidableEq Ty := Ty.decEq
 /-- The name of a form without what it holds. -/
 def kindOf : Unread → String
   | .untyped _ => "untyped"
-  | .order => "order"
   | .guardCall => "guardCall"
   | .arrayLength => "arrayLength"
   | .runLength => "runLength"
@@ -37,7 +36,7 @@ def listed {T : Type} [DecidableEq T] (whole : String) (inp : Inputs T) : List (
 /-- Programs with the forms left unread. -/
 def leaving : List (String × List (String × String)) := [
   ("fn f(p: &Array<u64, 3>, xs: Array<u8, 2>) -> result: u64 reads(p) { return p^[xs.len]; }",
-    [("order", "return p^[xs.len];")]),
+    []),
   ("fn f(xs: Array<u8, 2>) -> result: u64 pure { let r = &xs.len; return r^; }",
     [("arrayLength", "let r = &xs.len;")]),
   ("fn f(xs: Array<Array<u8, 2>, 1>) -> result: u64 pure { return xs[0_u64].len; }",
@@ -46,7 +45,7 @@ def leaving : List (String × List (String × String)) := [
   ("fn f(c: Shared<u64>) -> result: unit pure waits { atomic v = &c { set v^ = 1_u64; } return unit; }",
     [("untyped", "atomic v = &c { set v^ = 1_u64; }")]),
   ("fn f(p: &Array<u64, 4>, b: &Array<u64, 4>, k: u64) -> result: u64 reads(p), reads(b) { let a = 1_u64; return p^[b^[k]]; }",
-    [("order", "return p^[b^[k]];")]),
+    []),
   ("fn f(p: &Array<u64, 4>) -> result: u64 reads(p) { let n = p^.len; return n; }",
     [("arrayLength", "let n = p^.len;")]),
   ("fn f(p: &Slots<u64, 4>) -> result: u64 reads(p) { return p^[0_u64..2_u64].len; }",

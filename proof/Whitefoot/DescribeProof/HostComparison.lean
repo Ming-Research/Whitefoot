@@ -440,7 +440,7 @@ theorem host_node {R : Reader} {w : Witness R} {permits : HostPermits}
   unfold argumentsAgree at all
   have last := atLastEvent (R := r.R) all r.body r.atNode r.state hc.last
   obtain ⟨xs, made, index⟩ := event_arguments hc
-  obtain ⟨f, b, i, o, site, actual, view⟩ := ViewsProof.call_at last made
+  obtain ⟨f, b, i, o, site, actual, view, _⟩ := ViewsProof.call_at last made
   obtain ⟨lookup, body, num, state⟩ := ViewsProof.viewAt_some view.view
   have point := r.point
   rw [run] at point
