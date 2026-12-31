@@ -1818,7 +1818,6 @@ fn indexed_histogram_and_extrema_preserve_sequential_results() {
         "parallel/indexed_reductions.wf",
         "parallel/indexed_marks_fields.wf",
         "parallel/indexed_calls.wf",
-        "parallel/nested_indexed_rows.wf",
     ] {
         let plain = build_program(&compile_program(path));
         let reference = plain.run_with_workers(Some("1"));
@@ -1835,15 +1834,17 @@ fn indexed_histogram_and_extrema_preserve_sequential_results() {
 }
 
 /// [PAR-1, WAIT-2] an outer loop whose iterations own their elements overlaps
-/// together with its inner accumulations, under every admitted operation, with
-/// dense private cells and with private copies of the owner. The program
-/// compares with values from arithmetic and its exit code names the first wrong
-/// shape. A join that writes an element its leaf left alone gives a wrong value only
-/// in some runs; the ThreadSanitizer run of the corpus is to report the race.
+/// together with its inner accumulations, under each of the eleven admitted
+/// operations, in the storage and call shapes the program names, with dense
+/// private cells and with private copies of the owner. The program compares
+/// with values from arithmetic, so no sequential build is needed beside it, and
+/// its exit code names the first wrong shape. A join that writes an element its
+/// leaf left alone gives a wrong value only in some runs; the ThreadSanitizer
+/// run of the corpus is to report the race.
 #[test]
 fn nested_accumulations_of_every_operation_keep_their_values() {
     let program = build_program(&compile_program_with_overlap(
-        "parallel/nested_indexed_operations.wf",
+        "parallel/nested_indexed_rows.wf",
     ));
     for workers in ["1", "4"] {
         let output = program.run_with_workers(Some(workers));
