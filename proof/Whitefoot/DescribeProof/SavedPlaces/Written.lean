@@ -1,6 +1,5 @@
 import Whitefoot.DescribeProof.SavedPlaces.Read
-import Whitefoot.DescribeProof.SavedPlaces.Slots
-import Whitefoot.DescribeProof.HeldReferences.Typed
+import Whitefoot.DescribeProof.SavedPlaces.SourceNames
 import Whitefoot.StateProof.Header.WrittenPlaces
 import Whitefoot.StateProof.Follows
 
@@ -94,15 +93,24 @@ theorem NamedReference.wrote {t : RefTarget} {x r root old : String} {ty : σ.Ty
   · rw [List.mem_singleton.1 mem]
     exact List.mem_cons_of_mem _ List.mem_cons_self
 
+/-- The name and its source, where the write ends no reference to what the name holds. -/
+theorem NamedTarget.wrote {t : RefTarget} {x root old : String} {ty : σ.Ty} {tr : σ.Ty} {p0 p : Place}
+    {q : Path} {y : Option Held} {g : Held} (wf : S.WellFormed = true)
+    (W : Writes.Wrote S T a w root old ty p0 p q y) (cover : CoversUnder σ S a w) (after : CoversUnder σ T b w)
+    (caps : Captured S w a) (capsT : Captured T w b) (put : a.store.put p y = some b.store) (hx : S.has x = true)
+    (spared : Spares p y (some g)) (there : ReferentThere σ b.store tr g)
+    (n : NamedTarget S w a x t g) : NamedTarget T w b x t g := by
+  have own := n.1.wrote wf W cover after caps capsT put hx spared there
+  exact ⟨own, n.2.wrote wf W cover after caps capsT put spared own⟩
+
 /-- One name across a transfer that keeps the places it holds. `Q` is what
 the history says of them, and the target is the one the store resolves. -/
 theorem NamedValue.carry {A : Place → σ.Ty → Prop} (Q : Held → Prop) (wf : S.WellFormed = true)
     (wt : T.WellFormed = true) (sub : ∀ n ∈ S.nodes, n ∈ T.nodes) (keeps : KeepsInputs S v w)
     (took : w.took = v.took)
     (step : ∀ x t g el, S.has x = true → Q g → targetAt σ S v a.store t g el = true →
-      ReferentThere σ b.store el g → NamedReference S v a x t.root g (S.locationsOf t x) →
-      NamedReference T w b x t.root g (T.locationsOf t x))
-    {x : String} (hx : S.has x = true) (tracked : Tracked σ S v a.store A x) (typed : TypedName T w b.store x)
+      ReferentThere σ b.store el g → NamedTarget S v a x t g → NamedTarget T w b x t g)
+    {x : String} (hx : S.has x = true) (tracked : TracksEither S v a.store A x) (typed : TypedName T w b.store x)
     (stays : ∀ g, contentIn (evalAll σ v S) x = some g → S.placesKnown x = true →
       ((S.tyOf x).bind σ.referent).isSome = true → Q g)
     (was : NamedValue S v a x) : NamedValue T w b x := by
@@ -117,10 +125,9 @@ theorem NamedValue.carry {A : Place → σ.Ty → Prop} (Q : Held → Prop) (wf 
   have typeS := (tyOf_cases wf wt sub (.inl hx)).symm.trans typeT
   have contentS := (content_kept wf wt sub keeps hx).symm.trans content
   rw [selected_shared wf wt sub keeps took hx] at one
-  obtain ⟨tg, one', settled⟩ := tracked g u el contentS typeS refer knownS
+  obtain ⟨tg, one', settled⟩ := tracked.atTarget contentS typeS refer knownS
   obtain rfl : tg = t := (List.cons.inj (one'.symm.trans one)).1
-  exact step x tg g el hx (stays g contentS knownS refS) settled.at_ (there u el content typeT refer known)
-    (was knownS refS tg one g contentS)
+  refine (was knownS refS tg one g contentS).map (step x tg g el hx (stays g contentS knownS refS) settled.hit (there u el content typeT refer known))
 
 /-- A version that is a value put in whole has the value's names. -/
 theorem NamedValue.bound (wt : T.WellFormed = true) {ver y : String} {ty : σ.Ty}
@@ -134,7 +141,7 @@ theorem NamedValue.bound (wt : T.WellFormed = true) {ver y : String} {ty : σ.Ty
   rw [typeV] at ref
   rw [copy] at one
   rw [Writes.content_node well w (node?_of_mem well.nodup node) rfl] at content
-  exact (was known (by rw [type]; exact ref) t one g content).copied wt has (has_of_mem node)
+  exact (was known (by rw [type]; exact ref) t one g content).map fun n => n.copied wt has (has_of_mem node)
     (typeV.trans type.symm) copy
 
 /-- The bindings across a transfer. Each is one the state had, with what
@@ -142,10 +149,9 @@ the history says of it, or is given on its own. -/
 theorem PlacesNamed.moved {A : Place → σ.Ty → Prop} (Q : Held → Prop) (wf : S.WellFormed = true)
     (wt : T.WellFormed = true) (sub : ∀ n ∈ S.nodes, n ∈ T.nodes) (keeps : KeepsInputs S v w)
     (cover : CoversUnder σ S a v) (after : CoversUnder σ T b w) (took : w.took = v.took)
-    (al : Alive σ S v a A) (typed : TypedAt T w b)
+    (al : AliveNumbers S v a A) (typed : HeldReferences.TypedAt T w b)
     (step : ∀ x t g el, S.has x = true → Q g → targetAt σ S v a.store t g el = true →
-      ReferentThere σ b.store el g → NamedReference S v a x t.root g (S.locationsOf t x) →
-      NamedReference T w b x t.root g (T.locationsOf t x))
+      ReferentThere σ b.store el g → NamedTarget S v a x t g → NamedTarget T w b x t g)
     (roots : ∀ r x, (r, x) ∈ T.roots →
       ((r, x) ∈ S.roots ∧ T.formal? r = S.formal? r ∧ b.place r = a.place r ∧
         ∀ p g, S.formal? r = none → a.place r = some p → a.store.get? p = some g → g.targets.isSome = true →
@@ -205,9 +211,8 @@ theorem write_names (laws : StateLaws σ) (root : String) (path : SPath) (wk : W
     Writes.write_wrote laws wf coverW formed he place under gives (fun e => absurd e coded.1) put
   have formals := formal?_of_eq W.rooted.known W.rooted.names
   have step : ∀ x t g el, S.has x = true → Spares p y (some g) → targetAt σ S v a.store t g el = true →
-      ReferentThere σ b.store el g → NamedReference S v a x t.root g (S.locationsOf t x) →
-      NamedReference (S.perform (.write root path wk ver)) w b x t.root g
-        ((S.perform (.write root path wk ver)).locationsOf t x) := fun _ _ _ _ hx spared _ there n =>
+      ReferentThere σ b.store el g → NamedTarget S v a x t g →
+      NamedTarget (S.perform (.write root path wk ver)) w b x t g := fun _ _ _ _ hx spared _ there n =>
     (n.quiet wf wf (.refl S) output.1 place hx).wrote wf W coverW after
       (was.captured.quiet wf wf (.refl S) output.1) capsT put hx spared there
   refine ⟨PlacesNamed.moved (fun g => Spares p y (some g)) wf wt adds.nodes output.1 cover after took al typed.1
@@ -244,13 +249,13 @@ theorem write_names (laws : StateLaws σ) (root : String) (path : SPath) (wk : W
           rw [Extend.tyOf_of_node? node] at ref
           exact ref
         have refX : ((S.tyOf (S.canon x)).bind σ.referent).isSome = true := by rw [typeX]; exact refers
-        have asks := kept.puts (fun y h => (follows y h).2) typeX refers
+        have asks := kept.putsWith (fun y h => (follows y h).2) typeX refers
         have before := kept.binds x rfl refX
         have outside : ∀ g el, contentIn (evalAll σ v S) (S.canon x) = some g → σ.referent ty = some el →
             S.placesKnown (S.canon x) = true → ∀ z, z ∈ anchors g ∨ z ∈ heldPlaces g → z.root ≠ p.root := by
           intro g el content refer known
-          obtain ⟨tg, one, settled⟩ := asks.tracked g ty el content typeX refer known
-          exact asks.outside wf cover al hr ht refers under apart has one settled
+          obtain ⟨tg, one, settled⟩ := asks.tracked.atTarget content typeX refer known
+          exact asks.outside wf cover al hr ht refers under apart has one settled.hit
         refine ⟨by rw [eqr, formals]; exact asks.binding, ?_⟩
         refine NamedValue.bound wt (node?_mem node).1 (has_of_sub adds.nodes has)
           ((tyOf_cases wf wt adds.nodes (.inl has)).trans typeX) ?_

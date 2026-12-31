@@ -80,7 +80,7 @@ def offsetOK (c : Started SiteCode) (env : Env) (start : Machine SourcePt)
 def reachesWrite (c : Started SiteCode) (env : Env) (pre start : Machine SourcePt)
     (g : Frame SourcePt) (y : StrandId) (q : SitePlace) (i : Nat) (a : Access) : Bool :=
   let path := q.place.duringCall
-  q.current.isNone && offsetOK c env start y q i &&
+  !inAtomicBody c.code.base.source g.point && q.current.isNone && offsetOK c env start y q i &&
     path.heldAt siteCells (fun _ => i) (launchStore pre g) g.act &&
     (concretize siteCells (fun _ => i) (launchStore pre g) g.act path).any fun sel =>
       sel.reach.any fun d =>
@@ -162,8 +162,11 @@ theorem write_of_check (run : RunTo c env ms p)
     rw [eq] at placed
     obtain ⟨i, _, hit⟩ := List.any_eq_true.mp (show [0, 1].any
       (fun i => reachesWrite c env (ms j) (ms (j + 1)) g y q i a) = true from placed)
-    simp only [reachesWrite, Bool.and_eq_true, Option.isNone_iff_eq_none] at hit
-    obtain ⟨⟨⟨plain, value⟩, held⟩, selected⟩ := hit
+    simp only [reachesWrite, Bool.and_eq_true, Bool.not_eq_true', Option.isNone_iff_eq_none] at hit
+    obtain ⟨⟨⟨⟨outsideBody, plain⟩, value⟩, held⟩, selected⟩ := hit
+    have store : (siteReading c env).store (ms j) g = launchStore (ms j) g := by
+      change siteStore c.code.base.source _ (ms j) g = _
+      simp [siteStore, outsideBody]
     cases h : concretize siteCells (fun _ => i) (launchStore (ms j) g) g.act q.place.duringCall with
     | none => simp [h] at selected
     | some sel =>
@@ -173,7 +176,9 @@ theorem write_of_check (run : RunTo c env ms p)
       refine ⟨q, d.renamed (swapOwner g.act (homeIn g.point.inside g.act)), rfl,
         ⟨⟨u, mem, eq⟩, q.loc, (fun _ => i), rfl, value_of_check run L value, ?_⟩, covers⟩
       rw [show q.loc = .path q.place by simp [SitePlace.loc, plain]]
-      exact ⟨⟨held, rfl⟩, sel, h, d, reach, rfl⟩
+      refine ⟨⟨?_, rfl⟩, sel, ?_, d, reach, rfl⟩
+      · rw [store]; exact held
+      · rw [store]; exact h
 
 /-- Inspect every enclosing layer, including the iteration above a
 call. In these programs the callee runs on the call member itself. -/
