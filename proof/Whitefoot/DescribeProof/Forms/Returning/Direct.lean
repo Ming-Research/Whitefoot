@@ -94,6 +94,7 @@ theorem expr_named {prm : RowParams} {sp : SourceStateParams σ} {src : Source} 
     · refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
       dsimp only
       unfold exchangeActs
+      refine gives_bind (gives_any _) fun _ _ => ?_
       refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
       refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
       refine gives_bind (gives_any _) fun _ _ => ?_

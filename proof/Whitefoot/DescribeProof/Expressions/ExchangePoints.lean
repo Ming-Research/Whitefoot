@@ -164,7 +164,7 @@ theorem ExchangePrefix.tracked_points {u : ExchangeSite R src m prior} (c : Exch
         · exact shape _ _ (u.ri.trans (congrArg some eq.symm))
         · exact shape _ _ (u.rj.trans (congrArg some (List.mem_singleton.1 hx).symm))
       exact (reads _ mem root ver rfl).elim
-  have result := made_tracked covered formed ways h free so waits plain edge makes rest taken c.before
+  have result := edge_tracked covered formed ways h free so waits plain edge makes rest taken c.before
     (by rw [← state]; exact c.cv) (g := g) (by rw [← state]; exact content) moves
   rw [← state] at result
   exact result

@@ -88,7 +88,7 @@ theorem exchange_held_selection (know : FormalsApart.RunsKnown R src) (accepts :
     SelectedSource (R.setting src) st v a.store ref h ty ∧ TargetKept (R.setting src) st v ref := by
   have wf := (edge.formed accepts know.reads know.laws).1
   have tracked := numbers_ref know.laws wf cv al live holders
-  exact ⟨selected_name know.laws (Growing.canon_of_has wf (has_of_tyOf typed)) tracked content typed refers places,
+  exact ⟨WithNumbers.selected_name know.laws (Growing.canon_of_has wf (has_of_tyOf typed)) tracked content typed refers places,
     exchange_target_kept know accepts ex edge given cv ref⟩
 
 /-- The first write gives placesKnown even if the corresponding

@@ -57,6 +57,7 @@ private theorem evaluation_or_unit {prm : RowParams} {sp : SourceStateParams σ}
     · obtain ⟨⟨_, _⟩, _, h⟩ := Option.bind_eq_some_iff.1 h
       dsimp only at h
       unfold exchangeActs at h
+      obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
       obtain ⟨⟨as, _⟩, _, h⟩ := Option.bind_eq_some_iff.1 h
       obtain ⟨⟨bs, _⟩, _, h⟩ := Option.bind_eq_some_iff.1 h
       obtain ⟨ty, _, h⟩ := Option.bind_eq_some_iff.1 h

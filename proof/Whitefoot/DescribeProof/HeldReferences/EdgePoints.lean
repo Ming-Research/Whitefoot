@@ -91,7 +91,7 @@ theorem act_tracked {σ : StateSetting} (laws : StateLaws σ) {S : State σ} (wS
     cases alias_ : ((S.applyAll before).perform act).aliases.lookup name with
     | some _ => exact .inr (by rw [alias_]; rfl)
     | none =>
-      rw [canon_unaliased alias_] at has
+      rw [ValueActs.canon_unaliased alias_] at has
       exact .inl has
   have same := (PassedLive.operands_keep laws wU formedSince evals).2.2.2 name known
   have places := PassedLive.operands_place evals formedSince later ⟨v, given⟩
@@ -103,7 +103,7 @@ theorem act_tracked {σ : StateSetting} (laws : StateLaws σ) {S : State σ} (wS
     exact ⟨A, al, follows, one.2⟩) v given cover content
 
 /-- The same of an act of an edge, whatever acts follow the evaluation. -/
-theorem made_tracked (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+theorem edge_tracked (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
     (ways : EveryDescribed KeepsWays) (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)

@@ -46,7 +46,8 @@ theorem walk_without {P α : Type} {hist : Array Event → σ.History} (validity
       (fun es b => ValidOn m s name acc es st a (st.applyAll (act :: acts)) b) says target (.gives store events x) := by
   let t := (m.emit s ((acc ++ events).map RowEvent.toEvKind)).trace
   obtain ⟨out, taken, none_⟩ := taken_anywhere (st := st) act acts { a with store := store, history := hist t } no
-  refine ⟨_, out, taken, rfl, ⟨?_, fun _ r _ => (validity t (.binding name r.1)).1⟩, fun v holds => (none_ v holds).elim⟩
+  refine ⟨_, out, taken, rfl, ⟨?_, fun _ r _ => (validity t (.binding name r.1)).1,
+    fun _ r _ => (validity t (.binding name (entryName r.1))).1⟩, fun v holds => (none_ v holds).elim⟩
   refine List.all_eq_true.2 fun r _ => ?_
   show (!Kernel.refValid t (.binding name r.1) || σ.refValid (hist t) (.binding name r.1)) = true
   rw [(validity t (.binding name r.1)).1]
