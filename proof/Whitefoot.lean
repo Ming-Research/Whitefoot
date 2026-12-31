@@ -1922,6 +1922,7 @@ public import Whitefoot.SafetyProof.MemberBinder
 public import Whitefoot.SafetyProof.MemberLayers
 public import Whitefoot.SafetyProof.Start
 public import Whitefoot.SafetyProof.Contexts
+public import Whitefoot.SafetyProof.CopyStops
 public import Whitefoot.SafetyProof.LaunchOrder
 public import Whitefoot.SafetyProof.States
 public import Whitefoot.SafetyProof.Calls
