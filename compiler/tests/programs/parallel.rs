@@ -565,9 +565,10 @@ const ONE_WRITER_LOOPS: [(&str, u64, &str); 21] = [
 /// owns: by an exchange, in the body, through a reference variable or in a
 /// function it calls, and by a growth that may move the storage. The owner
 /// may lie in a struct or another `Box`, stand beside a sum, or be read or
-/// counted through by inner loops after the change. `box_placed` changes only
-/// what the owner points to.
-const OWNER_LOOPS: [(&str, u64, &str); 17] = [
+/// counted through by inner loops after the change, or change in an inner loop
+/// that also sums or counts. `box_placed` changes only what the owner points
+/// to, and `counted_in_a_branch` counts into an array one iteration owns.
+const OWNER_LOOPS: [(&str, u64, &str); 21] = [
     ("box_swapped", 9, r#"fn box_swapped(n: u64, at: u64) -> result: u64 pure {
   let one = box_new::<u64>(value: 5_u64);
   let two = box_new::<u64>(value: 9_u64);
@@ -820,6 +821,69 @@ fn swapped_in_a_struct(n: u64, at: u64) -> result: u64 pure {
     }
   }
   return small.inner.len;
+}
+"#),
+    ("swapped_then_summed", 36873, r#"fn swapped_then_summed(n: u64, at: u64) -> result: u64 pure {
+  let one = box_new::<u64>(value: 5_u64);
+  let two = box_new::<u64>(value: 9_u64);
+  let total = 0_u64;
+  for (r in 0_u64..8_u64) {
+    if r == 2_u64 {
+      swap(first: &one, second: &two);
+      for (i in 0_u64..n) {
+        set total = total +wrap one.inner;
+      }
+    }
+  }
+  return total +wrap one.inner;
+}
+"#),
+    ("counted_in_a_branch", 512, r#"fn counted_in_a_branch(n: u64, at: u64) -> result: u64 pure {
+  let hist = array_filled::<u64, 8>(value: 0_u64);
+  for (r in 0_u64..8_u64) {
+    if r == 2_u64 {
+      for (i in 0_u64..n) {
+        let bucket = i % 8_u64;
+        set hist[bucket] = hist[bucket] +wrap 1_u64;
+      }
+    }
+  }
+  return hist[3_u64];
+}
+"#),
+    ("counted_and_swapped", 4105, r#"fn counted_and_swapped(n: u64, at: u64) -> result: u64 pure {
+  let one = box_new::<u64>(value: 5_u64);
+  let two = box_new::<u64>(value: 9_u64);
+  let hist = array_filled::<u64, 8>(value: 0_u64);
+  for (r in 0_u64..8_u64) {
+    for (i in 0_u64..n) {
+      let bucket = i % 8_u64;
+      set hist[bucket] = hist[bucket] +wrap 1_u64;
+      if i == at {
+        if r == 2_u64 {
+          swap(first: &one, second: &two);
+        }
+      }
+    }
+  }
+  return hist[3_u64] +wrap one.inner;
+}
+"#),
+    ("summed_and_swapped", 32777, r#"fn summed_and_swapped(n: u64, at: u64) -> result: u64 pure {
+  let one = box_new::<u64>(value: 5_u64);
+  let two = box_new::<u64>(value: 9_u64);
+  let total = 0_u64;
+  for (r in 0_u64..8_u64) {
+    for (i in 0_u64..n) {
+      set total = total +wrap 1_u64;
+      if i == at {
+        if r == 2_u64 {
+          swap(first: &one, second: &two);
+        }
+      }
+    }
+  }
+  return total +wrap one.inner;
 }
 "#),
 ];
