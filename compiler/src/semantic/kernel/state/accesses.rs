@@ -17,8 +17,10 @@ use super::targets::{Offset, Placed, Raw, RawPath, Target};
 use super::types::Named;
 use super::values::{Path, Step};
 use super::{Point, State, StateFailure};
+use crate::ir::{
+    IrAnalysisCall, IrAnalysisInstruction, IrInstruction, IrPlaceId, IrRootId, IrStep, IrValueId,
+};
 use crate::semantic::calls::Entries;
-use crate::ir::{IrAnalysisCall, IrAnalysisInstruction, IrInstruction, IrPlaceId, IrRootId, IrStep, IrValueId};
 use crate::semantic::model::{CheckedEffectStep, CheckedMeasure, CheckedType, IntegerType};
 use crate::semantic::place_graph::PlaceId;
 
@@ -54,7 +56,9 @@ impl Accessed {
     pub(crate) fn may_reach(&self, root: IrRootId) -> bool {
         match self {
             Self::Places { roots, .. } => roots.contains(&root),
-            Self::Unresolved { within } => within.as_ref().is_none_or(|roots| roots.contains(&root)),
+            Self::Unresolved { within } => {
+                within.as_ref().is_none_or(|roots| roots.contains(&root))
+            }
         }
     }
 }
@@ -97,7 +101,11 @@ impl State<'_> {
 
     /// The accesses of the instruction at `point`, its subscripts as
     /// `subscripts` gives them.
-    pub(super) fn accesses_with(&mut self, point: Point, subscripts: Subscripts) -> Result<Vec<Access>, StateFailure> {
+    pub(super) fn accesses_with(
+        &mut self,
+        point: Point,
+        subscripts: Subscripts,
+    ) -> Result<Vec<Access>, StateFailure> {
         let form = self.form;
         let instruction = form
             .blocks
@@ -110,18 +118,45 @@ impl State<'_> {
         let mut accesses = Vec::new();
         match instruction {
             IrAnalysisInstruction::Read { place, .. } => {
-                self.place_accesses(AccessKind::Read, *place, point, subscripts, &[], &mut accesses)?;
+                self.place_accesses(
+                    AccessKind::Read,
+                    *place,
+                    point,
+                    subscripts,
+                    &[],
+                    &mut accesses,
+                )?;
             }
             IrAnalysisInstruction::Take { place, .. } => {
-                self.place_accesses(AccessKind::Consume, *place, point, subscripts, &[], &mut accesses)?;
+                self.place_accesses(
+                    AccessKind::Consume,
+                    *place,
+                    point,
+                    subscripts,
+                    &[],
+                    &mut accesses,
+                )?;
             }
             IrAnalysisInstruction::Write {
-                place, new_contents, ..
+                place,
+                new_contents,
+                ..
             } => {
-                let written = new_contents.iter().map(|write| write.root).collect::<Vec<_>>();
-                self.place_accesses(AccessKind::Write, *place, point, subscripts, &written, &mut accesses)?;
+                let written = new_contents
+                    .iter()
+                    .map(|write| write.root)
+                    .collect::<Vec<_>>();
+                self.place_accesses(
+                    AccessKind::Write,
+                    *place,
+                    point,
+                    subscripts,
+                    &written,
+                    &mut accesses,
+                )?;
             }
-            IrAnalysisInstruction::Rebind { root, .. } | IrAnalysisInstruction::Hold { root, .. } => {
+            IrAnalysisInstruction::Rebind { root, .. }
+            | IrAnalysisInstruction::Hold { root, .. } => {
                 accesses.push(Access {
                     kind: AccessKind::Write,
                     place: self.accessed(*root, &[]),
@@ -129,13 +164,25 @@ impl State<'_> {
                     through: Through::Itself,
                 });
             }
-            IrAnalysisInstruction::Call { call, .. } | IrAnalysisInstruction::ContextStart { call, .. } => self.call_accesses(call, subscripts, &mut accesses)?,
+            IrAnalysisInstruction::Call { call, .. }
+            | IrAnalysisInstruction::ContextStart { call, .. } => {
+                self.call_accesses(call, subscripts, &mut accesses)?
+            }
             // Forming a reference reads what selects its referent and the
             // length a segment reference captures [REF-4], and the referent
             // where a ring's `head` decides its slot [REF-1].
-            IrAnalysisInstruction::Borrow { place, reads_place, .. } => {
+            IrAnalysisInstruction::Borrow {
+                place, reads_place, ..
+            } => {
                 if *reads_place {
-                    self.place_accesses(AccessKind::Read, *place, point, subscripts, &[], &mut accesses)?;
+                    self.place_accesses(
+                        AccessKind::Read,
+                        *place,
+                        point,
+                        subscripts,
+                        &[],
+                        &mut accesses,
+                    )?;
                 } else {
                     self.selecting_accesses(*place, point, subscripts, &mut accesses)?;
                 }
@@ -183,11 +230,9 @@ impl State<'_> {
         accesses: &mut Vec<Access>,
     ) -> Result<(), StateFailure> {
         let form = self.form;
-        let ir_place = form
-            .analysis
-            .places
-            .get(place.index())
-            .ok_or_else(|| StateFailure(format!("place {} is not in the function", place.index())))?;
+        let ir_place = form.analysis.places.get(place.index()).ok_or_else(|| {
+            StateFailure(format!("place {} is not in the function", place.index()))
+        })?;
         self.dependency_accesses(place, point, subscripts, accesses)?;
         for (position, step) in ir_place.steps.iter().enumerate() {
             match *step {
@@ -197,7 +242,9 @@ impl State<'_> {
                     argument: None,
                     through: Through::Itself,
                 }),
-                IrStep::Page(_) => self.length_read(place, point, position, subscripts, accesses)?,
+                IrStep::Page(_) => {
+                    self.length_read(place, point, position, subscripts, accesses)?
+                }
                 IrStep::Index { offset, .. } if self.is_key(offset) => {
                     self.key_accesses(offset, subscripts, accesses)?;
                 }
@@ -232,7 +279,9 @@ impl State<'_> {
             Some(IrStep::All) => steps.len() - 1,
             Some(IrStep::Index { .. }) => {
                 let base = match self.place_naming(place, point, steps.len() - 1)? {
-                    Some(naming) => self.named_node(&naming, Subscripts::Unspecified)?.and_then(|base| base.node),
+                    Some(naming) => self
+                        .named_node(&naming, Subscripts::Unspecified)?
+                        .and_then(|base| base.node),
                     None => None,
                 };
                 match base {
@@ -266,8 +315,17 @@ impl State<'_> {
             accesses.push(self.unresolved_read(place));
             return Ok(());
         };
-        let length = self.below_node(measured, &[Raw::Measure(CheckedMeasure::Length)], subscripts)?;
-        self.placed_accesses(AccessKind::Read, &length, (None, Through::Place(place, point)), accesses);
+        let length = self.below_node(
+            measured,
+            &[Raw::Measure(CheckedMeasure::Length)],
+            subscripts,
+        )?;
+        self.placed_accesses(
+            AccessKind::Read,
+            &length,
+            (None, Through::Place(place, point)),
+            accesses,
+        );
         Ok(())
     }
 
@@ -303,7 +361,12 @@ impl State<'_> {
         };
         match named {
             Some(named) => {
-                self.placed_accesses(AccessKind::Read, &named, (None, Through::Value(key)), accesses);
+                self.placed_accesses(
+                    AccessKind::Read,
+                    &named,
+                    (None, Through::Value(key)),
+                    accesses,
+                );
             }
             None => accesses.push(Access {
                 kind: AccessKind::Read,
@@ -357,18 +420,27 @@ impl State<'_> {
             within.dedup();
             accesses.push(Access {
                 kind,
-                place: Accessed::Unresolved { within: Some(within) },
+                place: Accessed::Unresolved {
+                    within: Some(within),
+                },
                 argument: None,
                 through: Through::Itself,
             });
             return Ok(());
         };
-        let named = self.placed_accesses(kind, &placed, (None, Through::Place(place, point)), accesses);
+        let named = self.placed_accesses(
+            kind,
+            &placed,
+            (None, Through::Place(place, point)),
+            accesses,
+        );
         let unnamed = self.unnamed_roots(&named, reached);
         if !unnamed.is_empty() {
             accesses.push(Access {
                 kind,
-                place: Accessed::Unresolved { within: Some(unnamed) },
+                place: Accessed::Unresolved {
+                    within: Some(unnamed),
+                },
                 argument: None,
                 through: Through::Itself,
             });
@@ -451,7 +523,14 @@ impl State<'_> {
             match call.row(callee, position, Entries::Reads) {
                 Some(entries) => {
                     if !entries.is_empty() {
-                        self.row_accesses(AccessKind::Read, call, position, &entries, subscripts, accesses)?;
+                        self.row_accesses(
+                            AccessKind::Read,
+                            call,
+                            position,
+                            &entries,
+                            subscripts,
+                            accesses,
+                        )?;
                     }
                 }
                 None => accesses.push(unknown(AccessKind::Read)),
@@ -459,12 +538,23 @@ impl State<'_> {
             if !reference.written {
                 continue;
             }
-            let entries = call.row(callee, position, Entries::Writes).unwrap_or_default();
-            let reached = self.row_accesses(AccessKind::Write, call, position, &entries, subscripts, accesses)?;
+            let entries = call
+                .row(callee, position, Entries::Writes)
+                .unwrap_or_default();
+            let reached = self.row_accesses(
+                AccessKind::Write,
+                call,
+                position,
+                &entries,
+                subscripts,
+                accesses,
+            )?;
             let unnamed = self.unnamed_roots(&reached, &reference.roots);
             if !unnamed.is_empty() {
                 accesses.push(Access {
-                    place: Accessed::Unresolved { within: Some(unnamed) },
+                    place: Accessed::Unresolved {
+                        within: Some(unnamed),
+                    },
                     ..unknown(AccessKind::Write)
                 });
             }
@@ -538,7 +628,9 @@ impl State<'_> {
             .collect::<Option<Vec<_>>>();
         let Some(substituted) = substituted else {
             // An entry that is not known may be any place the argument names.
-            let mut roots = placed.node.map_or_else(Vec::new, |(node, _)| self.places.roots(node));
+            let mut roots = placed
+                .node
+                .map_or_else(Vec::new, |(node, _)| self.places.roots(node));
             roots.extend(placed.unresolved);
             let unknown = Placed {
                 node: None,
@@ -547,9 +639,9 @@ impl State<'_> {
             return Ok(self.placed_accesses(kind, &unknown, reached, accesses));
         };
         let captured = match call.arguments.get(position) {
-            Some(argument) if captures(kind, subscripts) => {
-                self.reference_measure(argument.value, CheckedMeasure::Length)?.is_some()
-            }
+            Some(argument) if captures(kind, subscripts) => self
+                .reference_measure(argument.value, CheckedMeasure::Length)?
+                .is_some(),
             _ => false,
         };
         let mut named = Vec::new();
@@ -557,11 +649,12 @@ impl State<'_> {
             let entry = self.below_node(placed.clone(), below, subscripts)?;
             // A run parameter's `len` is its argument's own [EFF-1, REF-4].
             let mut none = Vec::new();
-            let accesses = if captured && matches!(below.as_slice(), [Raw::Measure(CheckedMeasure::Length)]) {
-                &mut none
-            } else {
-                &mut *accesses
-            };
+            let accesses =
+                if captured && matches!(below.as_slice(), [Raw::Measure(CheckedMeasure::Length)]) {
+                    &mut none
+                } else {
+                    &mut *accesses
+                };
             named = self.placed_accesses(kind, &entry, reached, accesses);
         }
         Ok(named)
@@ -604,7 +697,11 @@ impl State<'_> {
     /// The entries of a call's written row for the argument at `position`, the
     /// actual values substituted; `None` where one is not known, and none
     /// where the row names the whole argument.
-    pub(super) fn row_entries(&self, call: &IrAnalysisCall, position: usize) -> Result<Option<Vec<RawPath>>, StateFailure> {
+    pub(super) fn row_entries(
+        &self,
+        call: &IrAnalysisCall,
+        position: usize,
+    ) -> Result<Option<Vec<RawPath>>, StateFailure> {
         let callee = self
             .callees
             .get(call.callee.0 as usize)

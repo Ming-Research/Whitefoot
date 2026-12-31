@@ -414,13 +414,13 @@ pub(crate) mod tests;
 pub(crate) use builder::layout_ceiling;
 #[cfg(test)]
 pub(crate) use builder::lower_checked;
-pub(crate) use builder::lower_source_argument;
 pub(crate) use builder::lower_checked_from;
-pub(crate) use rewrite::RewriteStop;
+#[cfg(test)]
+pub(crate) use builder::lower_checked_with_layout;
+pub(crate) use builder::lower_source_argument;
 #[cfg(test)]
 pub(crate) use rewrite::RewriteFailure;
+pub(crate) use rewrite::RewriteStop;
 #[cfg(test)]
 pub(crate) use rewrite::WaitSite;
 pub(crate) use rewrite::{WaitSiteKind, wait_sites};
-#[cfg(test)]
-pub(crate) use builder::lower_checked_with_layout;

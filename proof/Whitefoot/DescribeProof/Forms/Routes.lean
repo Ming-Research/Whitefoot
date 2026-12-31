@@ -137,13 +137,15 @@ section Source
 
 variable {R : Reader} {src : SourceProgram}
 
-/-- An edge that goes on from a point with a state is one its function
-reaches. -/
-theorem edge_live (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt} (caller : p.caller = none)
+/-- All edges at a point with a state have a reachable source,
+including those which return directly from the activation. -/
+theorem edge_reached (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt} (caller : p.caller = none)
     {st : State (R.setting src)} (state : R.stateAt src (SPt.of p) = some st) {f : SourceFn}
     (found : (R.source src).fn? p.fn = some f) {e : SymEdge (R.setting src)}
-    (edge : e ∈ symEdgesOf (R.params src) (R.stateParams src) (R.source src) f p) (goes : e.exit = none) :
-    f ∈ (R.source src).fns ∧ e.src = p ∧ e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) f := by
+    (edge : e ∈ symEdgesOf (R.params src) (R.stateParams src) (R.source src) f p) :
+    f ∈ (R.source src).fns ∧ e.src = p ∧
+    e ∈ (fnPoints f).flatMap (symEdgesOf (R.params src) (R.stateParams src) (R.source src) f) ∧
+    (reachable (entryOf f) (fnEdges (R.params src) (R.stateParams src) (R.source src) f).2).contains e.src = true := by
   have hf : f ∈ (R.source src).fns := List.mem_of_find?_eq_some found
   have own : f.name = p.fn := by simpa using List.find?_some found
   have source : e.src = p := ((symEdges_fine _ _ _).2.1 e edge).1
@@ -158,9 +160,19 @@ theorem edge_live (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt}
   subst same
   obtain ⟨pt, hpt, he0⟩ := List.mem_flatMap.1 mem
   have at' : p = pt := at0.symm.trans ((symEdges_fine _ _ _).2.1 e0 he0).1
-  refine ⟨hf, source, List.mem_filter.2 ⟨?_, by rw [source, ← at0]; exact live⟩⟩
+  exact ⟨hf, source, List.mem_flatMap.2 ⟨pt, hpt, at' ▸ edge⟩, by rw [source, ← at0]; exact live⟩
+
+/-- An edge that goes on from a point with a state is one its function
+reaches. -/
+theorem edge_live (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt} (caller : p.caller = none)
+    {st : State (R.setting src)} (state : R.stateAt src (SPt.of p) = some st) {f : SourceFn}
+    (found : (R.source src).fn? p.fn = some f) {e : SymEdge (R.setting src)}
+    (edge : e ∈ symEdgesOf (R.params src) (R.stateParams src) (R.source src) f p) (goes : e.exit = none) :
+    f ∈ (R.source src).fns ∧ e.src = p ∧ e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) f := by
+  obtain ⟨hf, source, mem, live⟩ := edge_reached accepts reads caller state found edge
+  refine ⟨hf, source, List.mem_filter.2 ⟨?_, live⟩⟩
   rw [fnEdges_eq]
-  exact List.mem_filter.2 ⟨List.mem_flatMap.2 ⟨pt, hpt, at' ▸ edge⟩, by rw [goes]; rfl⟩
+  exact List.mem_filter.2 ⟨mem, by rw [goes]; rfl⟩
 
 /-! ## The way along an edge -/
 

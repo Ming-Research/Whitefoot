@@ -123,6 +123,13 @@ theorem machine_plain (h : StaticPremises w permits src env entryStart received)
   · exact CopiesUnnamed.plain (c := R.started src entryStart received) caller (SiteCode.rowAt_plain h.contexts.names)
       (names u source before step) ⟨reach, .refl _⟩
 
+/-- Along a race-free execution the context gives locality at the last step. -/
+theorem reached_plain (h : DescribePremises w permits src env entryStart received)
+    (free : RaceFreeRuns (R.started src entryStart received) env)
+    (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m) :
+    m.Plain :=
+  machine_plain h.static (fun u source before step => h.contexts.places u m source before (free u before) step) reach
+
 /-- Neither the trace before a row nor the row's own records refer into a
 reserved name's binding. -/
 theorem row_unreferred (h : StaticPremises w permits src env entryStart received) (plain : m.Plain)

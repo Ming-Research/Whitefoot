@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Put the files the parts of a divided Lean build made over the build directory
-# that every part started from. The job that judges the check runs it, in
+# chosen for the join. The job that judges the check runs it, in
 # proof.yml and in fast.yml, from the root of the checked commit:
 #
 #   PARTS     the parts' numbers, a JSON list; part N is the job `Lean part (N)`
@@ -9,9 +9,10 @@
 #   PLANNED   `classify` over a restored directory, `cold` over none
 #   START     `chosen` where the restored build, or none, is the one the parts
 #             were divided for, otherwise `other`
+#   FAST_FALLBACK  1 for a fast join over a replacement main directory
 #   GH_TOKEN  reads the run's jobs and artifacts
-#   FAILED    `true` where a part did not pass and the job builds nothing more
-#             (fast.yml); empty where it builds what is left
+#   FAILED    fast matrix failure (true/false), unset for formal checks.
+#             Fast jobs report the combined verdict in the failed output.
 #
 # It reads $RUNNER_TEMP/proof-start.pl, the workflow's own proof-sources.pl.
 #
@@ -94,14 +95,30 @@ jq -nr --argjson parts "$PARTS" '$parts[]' | while read -r part; do
 done > "$RUNNER_TEMP/parts-unlisted"
 cat "$RUNNER_TEMP/parts-unlisted" >> "$RUNNER_TEMP/parts.txt"
 printf '%s\n' $waited | sed '/^$/d' > "$RUNNER_TEMP/parts-missing"
+# Fast checks require every job and its products even if the matrix passed.
+# Decide before invoking Lake so the report and build use the same verdict.
+if [ -n "${FAILED:-}" ]; then
+  if [ -n "$waited" ] || grep -qv ' success ' "$RUNNER_TEMP/parts.txt"; then
+    FAILED=true
+  fi
+  echo "failed=$FAILED" >> "$GITHUB_OUTPUT"
+fi
 without='built here'
 [ "${FAILED:-}" != true ] || without='not checked'
 [ -z "$waited" ] || echo "::warning::The products of these parts were not found, so their modules are $without: $waited"
 echo "The products were fetched after $SECONDS s."
 perl "$RUNNER_TEMP/proof-start.pl" "$PLANNED" "$RUNNER_TEMP/parts.plan"
+# On a fast fallback, retain the paths tar actually writes. An empty
+# overlay is different from a join that can use the original timestamps.
+if [ "${FAST_FALLBACK:-}" = 1 ]; then export WHITEFOOT_JOIN_LISTS=0; fi
 for part in "$RUNNER_TEMP"/parts/*/; do
   [ -d "$part" ] || continue
-  tar -xf "$part/part.tar.zst" -I zstd -C proof
+  if [ "${FAST_FALLBACK:-}" = 1 ]; then
+    WHITEFOOT_JOIN_LISTS=$((WHITEFOOT_JOIN_LISTS + 1))
+    LC_ALL=C tar --quoting-style=escape -xvf "$part/part.tar.zst" -I zstd -C proof > "$RUNNER_TEMP/extracted-$WHITEFOOT_JOIN_LISTS"
+  else
+    tar -xf "$part/part.tar.zst" -I zstd -C proof
+  fi
 done
 if [ "${FAILED:-}" = true ]; then
   # Without --wfail, so that a warning Lake kept does not hide its answer: it

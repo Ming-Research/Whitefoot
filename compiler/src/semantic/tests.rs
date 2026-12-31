@@ -45,8 +45,8 @@ mod counted_ranges;
 mod derivation;
 mod descriptor_invalidation;
 mod division_obligations;
-mod enum_routed_ensures;
 mod entry_form;
+mod enum_routed_ensures;
 mod exclusive_contracts;
 mod first_iteration_corners;
 mod first_iteration_only;
@@ -106,11 +106,11 @@ mod written_subscripts;
 
 use crate::lexer::{LexLimits, LexOutcome, lex};
 use crate::{
-    ACTIVE_KERNEL_SPEC_TEXT, CanonicalLimits, CanonicalOutcome,
-    FinalizeLimits, FinalizeOutcome, ParseLimits, ParseOutcome, ResolutionOutcome,
-    SemanticIssueKind, SemanticLocation, SemanticOutcome, SemanticRule, SourceBundle, SourceInput,
-    SourceLimits, TerminalLimits, TerminalOutcome, UnsupportedSemanticFeature, audit_canonical,
-    check_semantics, classify_terminals, finalize, parse, resolve,
+    ACTIVE_KERNEL_SPEC_TEXT, CanonicalLimits, CanonicalOutcome, FinalizeLimits, FinalizeOutcome,
+    ParseLimits, ParseOutcome, ResolutionOutcome, SemanticIssueKind, SemanticLocation,
+    SemanticOutcome, SemanticRule, SourceBundle, SourceInput, SourceLimits, TerminalLimits,
+    TerminalOutcome, UnsupportedSemanticFeature, audit_canonical, check_semantics,
+    classify_terminals, finalize, parse, resolve,
 };
 
 use super::model::{CheckedExpression, CheckedStatement};
@@ -464,21 +464,17 @@ fn check_case_directory(case: &str) -> Result<(), crate::CompilationFailure> {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../tests/conformance/cases")
         .join(case);
-    let graph = match crate::form_module_program_graph(
+    let (graph, sources) = match crate::read_module_program(
         &root.join("modules.wfg"),
         crate::CompilerLimits::default(),
     ) {
-        Ok(graph) => graph,
+        Ok(program) => program,
         Err(crate::ModuleProgramFailure::Compilation(failure)) => return Err(failure),
         Err(crate::ModuleProgramFailure::Discovery(failure)) => panic!("{case}: {failure}"),
     };
-    let sources = crate::discover_module_sources(&root, &graph).expect("read the case's records");
     let inputs = sources
         .iter()
-        .map(|source| {
-            SourceInput::new(&source.logical_path, &source.bytes)
-                .in_module(source.module, source.role)
-        })
+        .map(crate::ModuleSourceFile::input_with_logical_display)
         .collect::<Vec<_>>();
     crate::check_module_program(&graph, &inputs, crate::CompilerLimits::default())
 }
@@ -956,11 +952,27 @@ fn the_cited_rule_follows_the_callee_class_and_not_the_argument_problem() {
 #[test]
 fn failed_names_and_operand_types_are_located_at_their_rules_sites() {
     for (statement, rule, site) in [
-        ("let v = take(other: 1_i32);", SemanticRule::Gram8, "take(other: 1_i32)"),
-        ("let v = Pair(b: 1_i32, a: 2_i32);", SemanticRule::Gram8, "Pair(b: 1_i32, a: 2_i32)"),
-        ("let Pair(a: one, c: two) = pair;", SemanticRule::Gram8, "a: one, c: two"),
+        (
+            "let v = take(other: 1_i32);",
+            SemanticRule::Gram8,
+            "take(other: 1_i32)",
+        ),
+        (
+            "let v = Pair(b: 1_i32, a: 2_i32);",
+            SemanticRule::Gram8,
+            "Pair(b: 1_i32, a: 2_i32)",
+        ),
+        (
+            "let Pair(a: one, c: two) = pair;",
+            SemanticRule::Gram8,
+            "a: one, c: two",
+        ),
         ("let Pair(a: one) = pair;", SemanticRule::Gram8, "a: one"),
-        ("match pick {\n    Both(b: one, a: two) => {\n    }\n  }", SemanticRule::Gram8, "b: one, a: two"),
+        (
+            "match pick {\n    Both(b: one, a: two) => {\n    }\n  }",
+            SemanticRule::Gram8,
+            "b: one, a: two",
+        ),
         ("let v = 1.0_f64 < 2.0_f64;", SemanticRule::Op7, "1.0_f64"),
         ("let v = 1.0_f64 == 2.0_f64;", SemanticRule::Op7, "1.0_f64"),
         ("let v = fabs(1_i32);", SemanticRule::Op7, "1_i32"),
@@ -975,7 +987,11 @@ fn failed_names_and_operand_types_are_located_at_their_rules_sites() {
             let SemanticLocation::SourceNode(_, coordinate) = issue.location();
             let [start, end] = [coordinate.start(), coordinate.end()]
                 .map(|offset| usize::try_from(offset.value()).expect("test offset fits usize"));
-            assert_eq!((issue.rule(), &source[start..end]), (rule, site), "{statement}");
+            assert_eq!(
+                (issue.rule(), &source[start..end]),
+                (rule, site),
+                "{statement}"
+            );
         });
     }
 }

@@ -8,14 +8,18 @@
 //! operands, the one value the program's own application gives.
 
 use super::super::number::Num;
-use super::super::relation::{Atom, DomainAtom, Linear, Relation, SelectedRow, Sum, Written, compare};
+use super::super::relation::{
+    Atom, DomainAtom, Linear, Relation, SelectedRow, Sum, Written, compare,
+};
 use super::super::state::facts::{Fact, FamilySum};
 use super::super::state::values::ValueId;
 use super::super::state::{State, StateFailure, SumOf, integer_range};
 use crate::ir::{IrConversionMode, IrIntegerOperation, IrOperation, IrType, IrValueId};
 use crate::semantic::check::named_float_operation;
 use crate::semantic::constant_conversion::constant_domain;
-use crate::semantic::model::{CheckedNumericType, CheckedType, CheckedValue, FloatType, IntegerType};
+use crate::semantic::model::{
+    CheckedNumericType, CheckedType, CheckedValue, FloatType, IntegerType,
+};
 
 /// What an integer row computes.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -258,7 +262,10 @@ pub(crate) fn domain_atom(
 ) -> Relation<ValueId> {
     Relation::Atom(Atom::Domain(DomainAtom {
         row: SelectedRow { family, types },
-        operands: operands.iter().map(|operand| Linear::term(*operand)).collect(),
+        operands: operands
+            .iter()
+            .map(|operand| Linear::term(*operand))
+            .collect(),
         positive,
     }))
 }
@@ -274,11 +281,7 @@ pub(crate) enum DomainCell<K> {
     /// products of the endpoints of their intervals [OP-18] lie in the
     /// range, or, where one is a constant expression over const generics,
     /// where the relation over their product is.
-    Products {
-        a: K,
-        b: K,
-        range: (i128, i128),
-    },
+    Products { a: K, b: K, range: (i128, i128) },
     /// A cell this table states no relation for, such as a float operand's.
     None,
 }
@@ -292,8 +295,12 @@ pub(crate) fn domain_cell<K: Ord + Clone>(atom: &DomainAtom<K>) -> DomainCell<K>
         (family, [CheckedType::Integer(ty)]) => INTEGER_OPERATIONS
             .iter()
             .copied()
-            .find(|operation| spelling(*operation) == family && integer_row(*operation).1 == Mode::Defined)
-            .map_or(DomainCell::None, |operation| integer_cell(integer_row(operation).0, *ty, atom, &operands)),
+            .find(|operation| {
+                spelling(*operation) == family && integer_row(*operation).1 == Mode::Defined
+            })
+            .map_or(DomainCell::None, |operation| {
+                integer_cell(integer_row(operation).0, *ty, atom, &operands)
+            }),
         _ => DomainCell::None,
     }
 }
@@ -302,7 +309,11 @@ pub(crate) fn domain_cell<K: Ord + Clone>(atom: &DomainAtom<K>) -> DomainCell<K>
 /// constant operands, so that it may stand in the atom's place: a conversion
 /// to a float, or one of a type parameter's, has a cell that only suffices.
 pub(crate) fn cell_decides<K>(atom: &DomainAtom<K>) -> bool {
-    atom.row.family != "cvt.defined" || matches!(atom.row.types.as_slice(), [CheckedType::Integer(_), CheckedType::Integer(_)])
+    atom.row.family != "cvt.defined"
+        || matches!(
+            atom.row.types.as_slice(),
+            [CheckedType::Integer(_), CheckedType::Integer(_)]
+        )
 }
 
 /// `low <= sum <= high`.
@@ -313,9 +324,15 @@ pub(crate) fn within_range<K: Ord + Clone>(sum: &Sum<K>, (low, high): (i128, i12
     ])
 }
 
-fn integer_cell<K: Ord + Clone>(family: Family, ty: IntegerType, atom: &DomainAtom<K>, operands: &[Sum<K>]) -> DomainCell<K> {
+fn integer_cell<K: Ord + Clone>(
+    family: Family,
+    ty: IntegerType,
+    atom: &DomainAtom<K>,
+    operands: &[Sum<K>],
+) -> DomainCell<K> {
     let range = integer_range(ty);
-    let compared = |left: &Sum<K>, written: Written, right: i128| relation(left, written, &number(right));
+    let compared =
+        |left: &Sum<K>, written: Written, right: i128| relation(left, written, &number(right));
     match (family, operands) {
         (Family::Add, [a, b]) => {
             let mut total = a.clone();
@@ -330,9 +347,21 @@ fn integer_cell<K: Ord + Clone>(family: Family, ty: IntegerType, atom: &DomainAt
         (Family::Multiply, [a, b]) => match (a.as_constant(), b.as_constant()) {
             (Some(c), _) => DomainCell::Relation(within_range(&b.scaled(c), range)),
             (_, Some(c)) => DomainCell::Relation(within_range(&a.scaled(c), range)),
-            _ => match (atom.operands[0].terms.as_slice(), atom.operands[1].terms.as_slice()) {
-                ([(a, Num::Small(1))], [(b, Num::Small(1))]) if atom.operands.iter().all(|operand| operand.constant.is_zero()) => {
-                    DomainCell::Products { a: a.clone(), b: b.clone(), range }
+            _ => match (
+                atom.operands[0].terms.as_slice(),
+                atom.operands[1].terms.as_slice(),
+            ) {
+                ([(a, Num::Small(1))], [(b, Num::Small(1))])
+                    if atom
+                        .operands
+                        .iter()
+                        .all(|operand| operand.constant.is_zero()) =>
+                {
+                    DomainCell::Products {
+                        a: a.clone(),
+                        b: b.clone(),
+                        range,
+                    }
                 }
                 _ => DomainCell::None,
             },
@@ -351,7 +380,9 @@ fn integer_cell<K: Ord + Clone>(family: Family, ty: IntegerType, atom: &DomainAt
                 DomainCell::Relation(nonzero)
             }
         }
-        (Family::Negate | Family::Absolute, [a]) => DomainCell::Relation(compared(a, Written::NotEqual, range.0)),
+        (Family::Negate | Family::Absolute, [a]) => {
+            DomainCell::Relation(compared(a, Written::NotEqual, range.0))
+        }
         (Family::ShiftLeft | Family::ShiftRight, [_, b]) => {
             DomainCell::Relation(compared(b, Written::LessEqual, i128::from(ty.width()) - 1))
         }
@@ -359,10 +390,16 @@ fn integer_cell<K: Ord + Clone>(family: Family, ty: IntegerType, atom: &DomainAt
     }
 }
 
-fn conversion_cell<K: Ord + Clone>(source: CheckedType, destination: CheckedType, operands: &[Sum<K>]) -> DomainCell<K> {
-    let ([a], Some(source), Some(destination)) =
-        (operands, CheckedNumericType::from_type(source), CheckedNumericType::from_type(destination))
-    else {
+fn conversion_cell<K: Ord + Clone>(
+    source: CheckedType,
+    destination: CheckedType,
+    operands: &[Sum<K>],
+) -> DomainCell<K> {
+    let ([a], Some(source), Some(destination)) = (
+        operands,
+        CheckedNumericType::from_type(source),
+        CheckedNumericType::from_type(destination),
+    ) else {
         return DomainCell::None;
     };
     if source.converts_totally_to(destination) {
@@ -377,9 +414,15 @@ fn conversion_cell<K: Ord + Clone>(source: CheckedType, destination: CheckedType
                 continue;
             }
             let range = match (from, to) {
-                (CheckedNumericType::Integer(_), CheckedNumericType::Integer(to)) => integer_range(*to),
-                (CheckedNumericType::Integer(_), CheckedNumericType::Float(FloatType::F32)) => (-(1 << 24), 1 << 24),
-                (CheckedNumericType::Integer(_), CheckedNumericType::Float(FloatType::F64)) => (-(1 << 53), 1 << 53),
+                (CheckedNumericType::Integer(_), CheckedNumericType::Integer(to)) => {
+                    integer_range(*to)
+                }
+                (CheckedNumericType::Integer(_), CheckedNumericType::Float(FloatType::F32)) => {
+                    (-(1 << 24), 1 << 24)
+                }
+                (CheckedNumericType::Integer(_), CheckedNumericType::Float(FloatType::F64)) => {
+                    (-(1 << 53), 1 << 53)
+                }
                 _ => return DomainCell::None,
             };
             let cell = within_range(a, range);
@@ -408,7 +451,11 @@ pub(crate) fn integer_domain(
 
 /// The positive domain atom of `cvt` from `source` to `destination` at
 /// `operand` [OP-17].
-pub(crate) fn conversion_domain(source: CheckedType, destination: CheckedType, operand: ValueId) -> Relation<ValueId> {
+pub(crate) fn conversion_domain(
+    source: CheckedType,
+    destination: CheckedType,
+    operand: ValueId,
+) -> Relation<ValueId> {
     domain_atom("cvt.defined", vec![source, destination], &[operand], true)
 }
 
@@ -417,11 +464,19 @@ pub(crate) fn conversion_domain(source: CheckedType, destination: CheckedType, o
 /// its integer type, where it has one: a shift's and a rotation's amount is a
 /// `u32`, and every other operand is of the first type the row names [OP-7].
 pub(crate) fn operand_of(row: &SelectedRow, position: usize) -> SumOf {
-    if row.is_product() { SumOf::Subscript } else { SumOf::Operand(operand_type(row, position)) }
+    if row.is_product() {
+        SumOf::Subscript
+    } else {
+        SumOf::Operand(operand_type(row, position))
+    }
 }
 
 fn operand_type(row: &SelectedRow, position: usize) -> Option<IntegerType> {
-    if position == 1 && ["ishl", "ishr", "irotl", "irotr"].iter().any(|amount| row.family.starts_with(amount)) {
+    if position == 1
+        && ["ishl", "ishr", "irotl", "irotr"]
+            .iter()
+            .any(|amount| row.family.starts_with(amount))
+    {
         return Some(IntegerType::U32);
     }
     match row.types.first() {
@@ -508,7 +563,9 @@ pub(crate) fn application(
     let ([source, destination], [operand]) = (row.types.as_slice(), operands.as_slice()) else {
         return Ok(None);
     };
-    let (Some(source_type), Some(destination_type)) = (state.ir_type(*source), state.ir_type(*destination)) else {
+    let (Some(source_type), Some(destination_type)) =
+        (state.ir_type(*source), state.ir_type(*destination))
+    else {
         return Ok(None);
     };
     let applied = match mode {
@@ -590,7 +647,11 @@ pub(crate) fn sum(terms: &[(ValueId, i128)], constant: i128) -> Sum<ValueId> {
 }
 
 /// `left written right`.
-pub(crate) fn relation<K: Ord + Clone>(left: &Sum<K>, written: Written, right: &Sum<K>) -> Relation<K> {
+pub(crate) fn relation<K: Ord + Clone>(
+    left: &Sum<K>,
+    written: Written,
+    right: &Sum<K>,
+) -> Relation<K> {
     compare(left, written, right)
 }
 
@@ -675,7 +736,12 @@ fn hull_of(values: impl IntoIterator<Item = Option<i128>>) -> Option<(i128, i128
 }
 
 fn product_hull((a0, a1): (i128, i128), (b0, b1): (i128, i128)) -> Option<(i128, i128)> {
-    hull_of([a0.checked_mul(b0), a0.checked_mul(b1), a1.checked_mul(b0), a1.checked_mul(b1)])
+    hull_of([
+        a0.checked_mul(b0),
+        a0.checked_mul(b1),
+        a1.checked_mul(b0),
+        a1.checked_mul(b1),
+    ])
 }
 
 /// The corner hull of the truncating quotient, the divisor split into its
@@ -691,11 +757,14 @@ fn quotient_hull((a0, a1): (i128, i128), (b0, b1): (i128, i128)) -> Option<(i128
     if parts.is_empty() {
         return None;
     }
-    hull_of(
-        parts
-            .into_iter()
-            .flat_map(|(lo, hi)| [a0.checked_div(lo), a0.checked_div(hi), a1.checked_div(lo), a1.checked_div(hi)]),
-    )
+    hull_of(parts.into_iter().flat_map(|(lo, hi)| {
+        [
+            a0.checked_div(lo),
+            a0.checked_div(hi),
+            a1.checked_div(lo),
+            a1.checked_div(hi),
+        ]
+    }))
 }
 
 /// The corner hull of `abs(a)`, `a` split into its negative and its
@@ -716,8 +785,15 @@ fn absolute_hull((a0, a1): (i128, i128)) -> Option<(i128, i128)> {
 /// A shift's amounts `s`: `[b0, b1]` when `b1 <= K - 1`, and `[0, K - 1]`
 /// otherwise.
 fn shift((b0, b1): (i128, i128), width: i128) -> (u32, u32) {
-    let (s0, s1) = if b1 < width { (b0.max(0), b1) } else { (0, width - 1) };
-    (u32::try_from(s0).unwrap_or(0), u32::try_from(s1).unwrap_or(0))
+    let (s0, s1) = if b1 < width {
+        (b0.max(0), b1)
+    } else {
+        (0, width - 1)
+    };
+    (
+        u32::try_from(s0).unwrap_or(0),
+        u32::try_from(s1).unwrap_or(0),
+    )
 }
 
 /// `a * 2^s`.
@@ -737,12 +813,21 @@ fn left_shift_hull(
         return None;
     }
     let (s0, s1) = shift(b, width);
-    let hull = hull_of([scaled(a0, s0), scaled(a0, s1), scaled(a1, s0), scaled(a1, s1)])?;
+    let hull = hull_of([
+        scaled(a0, s0),
+        scaled(a0, s1),
+        scaled(a1, s0),
+        scaled(a1, s1),
+    ])?;
     (hull.0 >= range.0 && hull.1 <= range.1).then_some(hull)
 }
 
 /// The corner hull of `floor(a / 2^s)`.
-fn right_shift_hull(interval: Option<(i128, i128)>, amounts: Option<(i128, i128)>, width: i128) -> Option<(i128, i128)> {
+fn right_shift_hull(
+    interval: Option<(i128, i128)>,
+    amounts: Option<(i128, i128)>,
+    width: i128,
+) -> Option<(i128, i128)> {
     let ((a0, a1), b) = interval.zip(amounts)?;
     let (s0, s1) = shift(b, width);
     hull_of([a0 >> s0, a0 >> s1, a1 >> s0, a1 >> s1].map(Some))
@@ -750,7 +835,11 @@ fn right_shift_hull(interval: Option<(i128, i128)>, amounts: Option<(i128, i128)
 
 /// The number of binary digits of `x >= 0`.
 fn bitlen(x: i128) -> i128 {
-    if x <= 0 { 0 } else { 128 - i128::from(x.leading_zeros()) }
+    if x <= 0 {
+        0
+    } else {
+        128 - i128::from(x.leading_zeros())
+    }
 }
 
 /// `min(a1 + b1, 2^bitlen(max(a1, b1)) - 1)`.
@@ -767,7 +856,10 @@ fn within(hull: Option<(i128, i128)>, range: (i128, i128)) -> Option<(i128, i128
 
 /// The result facts one application of an integer row publishes [OP-17],
 /// its domain, if any, being proved.
-pub(crate) fn integer_facts(state: &mut State<'_>, step: &IntegerStep<'_>) -> Result<Vec<Fact>, StateFailure> {
+pub(crate) fn integer_facts(
+    state: &mut State<'_>,
+    step: &IntegerStep<'_>,
+) -> Result<Vec<Fact>, StateFailure> {
     let mut out = Out::default();
     let (family, mode) = integer_row(step.operation);
     let (Some(&a), b) = (step.operands.first(), step.operands.get(1).copied()) else {
@@ -778,12 +870,18 @@ pub(crate) fn integer_facts(state: &mut State<'_>, step: &IntegerStep<'_>) -> Re
     let range = integer_range(step.ty);
     let width = i128::from(step.ty.width());
     match (family, mode, b) {
-        (Family::Add, Mode::Exact, Some(b)) => out.holds(&term(r), Written::Equal, &sum(&[(a, 1), (b, 1)], 0)),
+        (Family::Add, Mode::Exact, Some(b)) => {
+            out.holds(&term(r), Written::Equal, &sum(&[(a, 1), (b, 1)], 0))
+        }
         (Family::Subtract, Mode::Exact, Some(b)) => {
             out.holds(&term(r), Written::Equal, &sum(&[(a, 1), (b, -1)], 0));
         }
         (Family::Multiply, Mode::Exact, Some(b)) => {
-            out.hull(r, ia.zip(ib).and_then(|(ia, ib)| product_hull(ia, ib)), range);
+            out.hull(
+                r,
+                ia.zip(ib).and_then(|(ia, ib)| product_hull(ia, ib)),
+                range,
+            );
             if let Some(c) = one(ia) {
                 out.holds(&term(r), Written::Equal, &sum(&[(b, c)], 0));
             } else if let Some(c) = one(ib) {
@@ -796,7 +894,9 @@ pub(crate) fn integer_facts(state: &mut State<'_>, step: &IntegerStep<'_>) -> Re
         }
         (Family::Divide, Mode::Exact, Some(b)) => quotient_facts(state, step, &mut out, a, b)?,
         (Family::Remainder, Mode::Exact, Some(b)) => remainder_facts(state, step, &mut out, a, b)?,
-        (Family::Negate, Mode::Exact, _) => out.holds(&term(r), Written::Equal, &sum(&[(a, -1)], 0)),
+        (Family::Negate, Mode::Exact, _) => {
+            out.holds(&term(r), Written::Equal, &sum(&[(a, -1)], 0))
+        }
         (Family::Absolute, Mode::Exact, _) => {
             out.hull(r, ia.and_then(absolute_hull), range);
             out.push(ordered(a, r));
@@ -804,13 +904,17 @@ pub(crate) fn integer_facts(state: &mut State<'_>, step: &IntegerStep<'_>) -> Re
         (Family::ShiftLeft, Mode::Exact | Mode::Wrap, Some(_)) => {
             out.hull(r, left_shift_hull(ia, ib, width, range), range);
         }
-        (Family::ShiftRight, Mode::Exact, Some(b)) => right_shift_facts(state, step, &mut out, a, b)?,
+        (Family::ShiftRight, Mode::Exact, Some(b)) => {
+            right_shift_facts(state, step, &mut out, a, b)?
+        }
         (Family::ShiftRight, Mode::Wrap, Some(_)) => {
             out.hull(r, right_shift_hull(ia, ib, width), range);
             out.when(vec![nonnegative(a)], vec![ordered(r, a)]);
         }
         (Family::Add, Mode::Wrap, Some(b)) => {
-            let hull = ia.zip(ib).and_then(|((a0, a1), (b0, b1))| Some((a0.checked_add(b0)?, a1.checked_add(b1)?)));
+            let hull = ia
+                .zip(ib)
+                .and_then(|((a0, a1), (b0, b1))| Some((a0.checked_add(b0)?, a1.checked_add(b1)?)));
             if let (Some(hull), Some(((a0, a1), (b0, b1)))) = (within(hull, range), ia.zip(ib)) {
                 out.hull(r, Some(hull), range);
                 out.holds(&number(b0), Written::LessEqual, &sum(&[(r, 1), (a, -1)], 0));
@@ -820,17 +924,31 @@ pub(crate) fn integer_facts(state: &mut State<'_>, step: &IntegerStep<'_>) -> Re
             }
         }
         (Family::Subtract, Mode::Wrap, Some(_)) => {
-            let hull = ia.zip(ib).and_then(|((a0, a1), (b0, b1))| Some((a0.checked_sub(b1)?, a1.checked_sub(b0)?)));
+            let hull = ia
+                .zip(ib)
+                .and_then(|((a0, a1), (b0, b1))| Some((a0.checked_sub(b1)?, a1.checked_sub(b0)?)));
             if let (Some(hull), Some((_, (b0, b1)))) = (within(hull, range), ia.zip(ib))
                 && let (Some(low), Some(high)) = (b1.checked_neg(), b0.checked_neg())
             {
                 out.hull(r, Some(hull), range);
-                out.holds(&number(low), Written::LessEqual, &sum(&[(r, 1), (a, -1)], 0));
-                out.holds(&sum(&[(r, 1), (a, -1)], 0), Written::LessEqual, &number(high));
+                out.holds(
+                    &number(low),
+                    Written::LessEqual,
+                    &sum(&[(r, 1), (a, -1)], 0),
+                );
+                out.holds(
+                    &sum(&[(r, 1), (a, -1)], 0),
+                    Written::LessEqual,
+                    &number(high),
+                );
             }
         }
         (Family::Multiply, Mode::Wrap, Some(_)) => {
-            out.hull(r, within(ia.zip(ib).and_then(|(ia, ib)| product_hull(ia, ib)), range), range);
+            out.hull(
+                r,
+                within(ia.zip(ib).and_then(|(ia, ib)| product_hull(ia, ib)), range),
+                range,
+            );
         }
         (Family::Negate, Mode::Wrap, _) => {
             if let Some((a0, a1)) = ia.filter(|(a0, _)| *a0 > range.0) {
@@ -844,27 +962,48 @@ pub(crate) fn integer_facts(state: &mut State<'_>, step: &IntegerStep<'_>) -> Re
             }
         }
         (Family::Add, Mode::Saturating, Some(b)) => {
-            let hull = ia.zip(ib).and_then(|((a0, a1), (b0, b1))| Some((a0.checked_add(b0)?, a1.checked_add(b1)?)));
+            let hull = ia
+                .zip(ib)
+                .and_then(|((a0, a1), (b0, b1))| Some((a0.checked_add(b0)?, a1.checked_add(b1)?)));
             out.hull(r, hull, range);
-            out.when(vec![nonnegative(a), nonnegative(b)], vec![ordered(a, r), ordered(b, r)]);
+            out.when(
+                vec![nonnegative(a), nonnegative(b)],
+                vec![ordered(a, r), ordered(b, r)],
+            );
         }
         (Family::Subtract, Mode::Saturating, Some(b)) => {
-            let hull = ia.zip(ib).and_then(|((a0, a1), (b0, b1))| Some((a0.checked_sub(b1)?, a1.checked_sub(b0)?)));
+            let hull = ia
+                .zip(ib)
+                .and_then(|((a0, a1), (b0, b1))| Some((a0.checked_sub(b1)?, a1.checked_sub(b0)?)));
             out.hull(r, hull, range);
             out.when(vec![nonnegative(a), nonnegative(b)], vec![ordered(r, a)]);
         }
         (Family::Multiply, Mode::Saturating, Some(b)) => {
-            out.hull(r, ia.zip(ib).and_then(|(ia, ib)| product_hull(ia, ib)), range);
+            out.hull(
+                r,
+                ia.zip(ib).and_then(|(ia, ib)| product_hull(ia, ib)),
+                range,
+            );
             out.when(vec![nonnegative(a), at_least(b, 1)], vec![ordered(a, r)]);
             out.when(vec![nonnegative(b), at_least(a, 1)], vec![ordered(b, r)]);
         }
         (Family::Minimum, _, Some(b)) => {
-            out.hull(r, ia.zip(ib).map(|((a0, a1), (b0, b1))| (a0.min(b0), a1.min(b1))), range);
+            out.hull(
+                r,
+                ia.zip(ib)
+                    .map(|((a0, a1), (b0, b1))| (a0.min(b0), a1.min(b1))),
+                range,
+            );
             out.push(ordered(r, a));
             out.push(ordered(r, b));
         }
         (Family::Maximum, _, Some(b)) => {
-            out.hull(r, ia.zip(ib).map(|((a0, a1), (b0, b1))| (a0.max(b0), a1.max(b1))), range);
+            out.hull(
+                r,
+                ia.zip(ib)
+                    .map(|((a0, a1), (b0, b1))| (a0.max(b0), a1.max(b1))),
+                range,
+            );
             out.push(ordered(a, r));
             out.push(ordered(b, r));
         }
@@ -872,41 +1011,74 @@ pub(crate) fn integer_facts(state: &mut State<'_>, step: &IntegerStep<'_>) -> Re
             let shift = u32::try_from(width).unwrap_or(64);
             let hull = ia.zip(ib).and_then(|((a0, a1), (b0, b1))| {
                 hull_of(
-                    [a0.checked_mul(b0), a0.checked_mul(b1), a1.checked_mul(b0), a1.checked_mul(b1)]
-                        .map(|product| product.map(|product| product >> shift)),
+                    [
+                        a0.checked_mul(b0),
+                        a0.checked_mul(b1),
+                        a1.checked_mul(b0),
+                        a1.checked_mul(b1),
+                    ]
+                    .map(|product| product.map(|product| product >> shift)),
                 )
             });
             out.hull(r, hull, range);
-            out.when(vec![nonnegative(a), nonnegative(b)], vec![ordered(r, a), ordered(r, b)]);
+            out.when(
+                vec![nonnegative(a), nonnegative(b)],
+                vec![ordered(r, a), ordered(r, b)],
+            );
         }
         (Family::BitAnd, _, Some(b)) => {
-            let nonnegative_intervals = [ia, ib].into_iter().flatten().filter(|(x0, _)| *x0 >= 0).collect::<Vec<_>>();
+            let nonnegative_intervals = [ia, ib]
+                .into_iter()
+                .flatten()
+                .filter(|(x0, _)| *x0 >= 0)
+                .collect::<Vec<_>>();
             if !nonnegative_intervals.is_empty() {
                 out.holds(&number(0), Written::LessEqual, &term(r));
                 for (_, x1) in nonnegative_intervals {
                     out.holds(&term(r), Written::LessEqual, &number(x1));
                 }
             }
-            out.when(vec![nonnegative(a)], vec![relation(&number(0), Written::LessEqual, &term(r)), ordered(r, a)]);
-            out.when(vec![nonnegative(b)], vec![relation(&number(0), Written::LessEqual, &term(r)), ordered(r, b)]);
+            out.when(
+                vec![nonnegative(a)],
+                vec![
+                    relation(&number(0), Written::LessEqual, &term(r)),
+                    ordered(r, a),
+                ],
+            );
+            out.when(
+                vec![nonnegative(b)],
+                vec![
+                    relation(&number(0), Written::LessEqual, &term(r)),
+                    ordered(r, b),
+                ],
+            );
         }
         (Family::BitOr, _, Some(b)) => {
-            if let Some(((a0, a1), (b0, b1))) = ia.zip(ib).filter(|((a0, _), (b0, _))| *a0 >= 0 && *b0 >= 0)
+            if let Some(((a0, a1), (b0, b1))) =
+                ia.zip(ib).filter(|((a0, _), (b0, _))| *a0 >= 0 && *b0 >= 0)
                 && let Some(ceiling) = bit_ceiling(a1, b1)
             {
                 out.hull(r, Some((a0.max(b0), ceiling)), range);
             }
-            out.when(vec![nonnegative(a), nonnegative(b)], vec![ordered(a, r), ordered(b, r)]);
+            out.when(
+                vec![nonnegative(a), nonnegative(b)],
+                vec![ordered(a, r), ordered(b, r)],
+            );
         }
         (Family::BitXor, _, Some(_)) => {
-            if let Some(((_, a1), (_, b1))) = ia.zip(ib).filter(|((a0, _), (b0, _))| *a0 >= 0 && *b0 >= 0)
+            if let Some(((_, a1), (_, b1))) =
+                ia.zip(ib).filter(|((a0, _), (b0, _))| *a0 >= 0 && *b0 >= 0)
                 && let Some(ceiling) = bit_ceiling(a1, b1)
             {
                 out.hull(r, Some((0, ceiling)), range);
             }
         }
         (Family::BitNot, _, _) => {
-            out.holds(&term(r), Written::Equal, &sum(&[(a, -1)], range.0 + range.1));
+            out.holds(
+                &term(r),
+                Written::Equal,
+                &sum(&[(a, -1)], range.0 + range.1),
+            );
         }
         (Family::PopulationCount | Family::LeadingZeros | Family::TrailingZeros, _, _) => {
             let counts = integer_range(IntegerType::U32);
@@ -926,7 +1098,11 @@ pub(crate) fn integer_facts(state: &mut State<'_>, step: &IntegerStep<'_>) -> Re
     );
     if !linear
         && !matches!(mode, Mode::Defined | Mode::Checked)
-        && let Some(values) = step.intervals.iter().map(|interval| one(*interval)).collect::<Option<Vec<_>>>()
+        && let Some(values) = step
+            .intervals
+            .iter()
+            .map(|interval| one(*interval))
+            .collect::<Option<Vec<_>>>()
         && let Some(value) = row_value(step.operation, step.ty, &values)
         && out.hulled != Some((value, value))
     {
@@ -992,12 +1168,15 @@ fn row_value(operation: IrIntegerOperation, ty: IntegerType, values: &[i128]) ->
 /// Whether the exact row of `family` is defined at constant operands.
 fn defined_at(family: Family, ty: IntegerType, values: &[i128]) -> Option<bool> {
     let (least, greatest) = integer_range(ty);
-    let inside = |value: Option<i128>| value.is_some_and(|value| (least..=greatest).contains(&value));
+    let inside =
+        |value: Option<i128>| value.is_some_and(|value| (least..=greatest).contains(&value));
     Some(match (family, values) {
         (Family::Add, [a, b]) => inside(a.checked_add(*b)),
         (Family::Subtract, [a, b]) => inside(a.checked_sub(*b)),
         (Family::Multiply, [a, b]) => inside(a.checked_mul(*b)),
-        (Family::Divide | Family::Remainder, [a, b]) => *b != 0 && !(ty.signed() && *a == least && *b == -1),
+        (Family::Divide | Family::Remainder, [a, b]) => {
+            *b != 0 && !(ty.signed() && *a == least && *b == -1)
+        }
         (Family::Negate | Family::Absolute, [a]) => *a != least,
         (Family::ShiftLeft | Family::ShiftRight, [_, b]) => *b < i128::from(ty.width()),
         _ => return None,
@@ -1009,21 +1188,25 @@ fn defined_at(family: Family, ty: IntegerType, values: &[i128]) -> Option<bool> 
 pub(crate) fn constant_domain_value(row: &SelectedRow, values: &[CheckedValue]) -> Option<bool> {
     match (row.family, row.types.as_slice(), values) {
         ("cvt.defined", [source, destination], [value]) => {
-            let (source, destination) = (CheckedNumericType::from_type(*source)?, CheckedNumericType::from_type(*destination)?);
+            let (source, destination) = (
+                CheckedNumericType::from_type(*source)?,
+                CheckedNumericType::from_type(*destination)?,
+            );
             if source.converts_totally_to(destination) {
                 return Some(true);
             }
             constant_domain(source, destination, value)
         }
         (family, [CheckedType::Integer(ty)], values) => {
-            let operation = INTEGER_OPERATIONS
-                .iter()
-                .copied()
-                .find(|operation| spelling(*operation) == family && integer_row(*operation).1 == Mode::Defined)?;
+            let operation = INTEGER_OPERATIONS.iter().copied().find(|operation| {
+                spelling(*operation) == family && integer_row(*operation).1 == Mode::Defined
+            })?;
             let values = values
                 .iter()
                 .map(|value| match value {
-                    CheckedValue::Integer { ty, bits } => Some(crate::semantic::constant_conversion::integer_value(*ty, *bits)),
+                    CheckedValue::Integer { ty, bits } => Some(
+                        crate::semantic::constant_conversion::integer_value(*ty, *bits),
+                    ),
                     _ => None,
                 })
                 .collect::<Option<Vec<_>>>()?;
@@ -1035,16 +1218,25 @@ pub(crate) fn constant_domain_value(row: &SelectedRow, values: &[CheckedValue]) 
 
 /// The operand at `position` of `row` that is the integer `total`; `None`
 /// where that operand is of no integer type or `total` is no value of it.
-pub(crate) fn constant_operand(row: &SelectedRow, position: usize, total: &Num) -> Option<CheckedValue> {
+pub(crate) fn constant_operand(
+    row: &SelectedRow,
+    position: usize,
+    total: &Num,
+) -> Option<CheckedValue> {
     let ty = operand_type(row, position)?;
     let (least, greatest) = integer_range(ty);
-    let total = total.small().filter(|total| (least..=greatest).contains(total))?;
+    let total = total
+        .small()
+        .filter(|total| (least..=greatest).contains(total))?;
     Some(integer_checked(ty, total))
 }
 
 /// `value` as a constant of `ty`.
 fn integer_checked(ty: IntegerType, value: i128) -> CheckedValue {
-    CheckedValue::Integer { ty, bits: bits_of(ty, value) }
+    CheckedValue::Integer {
+        ty,
+        bits: bits_of(ty, value),
+    }
 }
 
 /// `/`'s result facts at `(a, b)` [OP-17].
@@ -1057,7 +1249,11 @@ fn quotient_facts(
 ) -> Result<(), StateFailure> {
     let r = step.result;
     let (ia, ib) = (step.interval(0), step.interval(1));
-    out.hull(r, ia.zip(ib).and_then(|(ia, ib)| quotient_hull(ia, ib)), integer_range(step.ty));
+    out.hull(
+        r,
+        ia.zip(ib).and_then(|(ia, ib)| quotient_hull(ia, ib)),
+        integer_range(step.ty),
+    );
     out.when(vec![nonnegative(a), nonnegative(b)], vec![ordered(r, a)]);
     if step.ty.signed() {
         return Ok(());
@@ -1098,7 +1294,11 @@ fn remainder_facts(
         && let (Some(abs0), Some(abs1)) = (b0.checked_abs(), b1.checked_abs())
     {
         let d = abs0.max(abs1);
-        out.hull(r, Some((0.min(a0.max(1 - d)), 0.max(a1.min(d - 1)))), integer_range(step.ty));
+        out.hull(
+            r,
+            Some((0.min(a0.max(1 - d)), 0.max(a1.min(d - 1)))),
+            integer_range(step.ty),
+        );
     }
     out.when(
         vec![nonnegative(a), nonnegative(b)],
@@ -1157,7 +1357,10 @@ fn right_shift_facts(
             ..*step
         },
     )?);
-    let divided_intervals = [ia, left_shift_hull(Some((1, 1)), ib, width, integer_range(step.ty))];
+    let divided_intervals = [
+        ia,
+        left_shift_hull(Some((1, 1)), ib, width, integer_range(step.ty)),
+    ];
     let divided = IntegerStep {
         operation: IrIntegerOperation::DivideExact,
         intervals: &divided_intervals,
@@ -1202,13 +1405,20 @@ pub(crate) fn reinterpret_facts(
         }
     }
     out.when(
-        vec![at_least(a, range.0), relation(&term(a), Written::LessEqual, &number(range.1))],
+        vec![
+            at_least(a, range.0),
+            relation(&term(a), Written::LessEqual, &number(range.1)),
+        ],
         vec![relation(&term(r), Written::Equal, &term(a))],
     );
     if destination.signed() {
         out.when(
             vec![at_least(a, half)],
-            vec![relation(&term(r), Written::Equal, &sum(&[(a, 1)], -modulus))],
+            vec![relation(
+                &term(r),
+                Written::Equal,
+                &sum(&[(a, 1)], -modulus),
+            )],
         );
     } else {
         out.when(

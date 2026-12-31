@@ -434,7 +434,15 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#,
         SemanticRule::Rel6,
-        |kind| matches!(kind, SemanticIssueKind::UndischargedRelation { place: crate::RelationPlace::Requirement, .. }),
+        |kind| {
+            matches!(
+                kind,
+                SemanticIssueKind::UndischargedRelation {
+                    place: crate::RelationPlace::Requirement,
+                    ..
+                }
+            )
+        },
     );
     assert_complete(
         br#"fn convert(values: Slots<u64, 1>) -> result: Array<u64, 1> pure contract {

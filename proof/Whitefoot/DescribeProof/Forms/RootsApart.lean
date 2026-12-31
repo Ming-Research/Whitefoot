@@ -32,7 +32,7 @@ theorem root_apart {σ : StateSetting} {src : Source} {prm : RowParams} {sp : So
     exact absurd mem (by decide +kernel)
   have word : ∀ {x : String} {q pos : SPos}, x ≠ "#" ++ "result" → binderName x q ≠ hiddenName "result" pos :=
     fun ne e => ne (binder_name e)
-  rcases known with ⟨n, q, rfl⟩ | bind | ⟨y, rfl⟩ | ⟨w, hw, q, rfl⟩
+  rcases known with ⟨n, q, rfl⟩ | bind | ⟨y, _, rfl⟩ | ⟨w, hw, q, rfl⟩
   · refine ⟨keyed _ _, fun pos => word fun e => ?_⟩
     have e := congrArg String.toList e
     rw [held_chars, show ("#" ++ "result").toList = '#' :: 'r' :: ['e', 's', 'u', 'l', 't'] by decide +kernel] at e
@@ -56,19 +56,27 @@ theorem root_apart {σ : StateSetting} {src : Source} {prm : RowParams} {sp : So
     subst e
     exact absurd hw (by decide +kernel)
 
+/-- Root typing excludes the reserved slots also in the middle of a
+statement, in particular at a call's continuation. -/
+theorem typed_slots_apart {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
+    {bound : List (String × Owned)} {fn : SourceFn} {pos : SPos} {phase : Nat} {st : State σ}
+    (reads : StateReading src prm sp bound) (hf : fn ∈ src.fns)
+    (wf : StateProof.Extend.WF st) (typed : Typed (Want prm sp src fn pos phase) st) : SlotsApart st := by
+  intro r mem
+  obtain ⟨ver, found⟩ := Option.isSome_iff_exists.1 (ExitProof.lookup_isSome_of_mem (b := r.2) mem)
+  obtain ⟨ty, there⟩ := StateProof.Writes.version_typed wf found
+  have want := typed r.1 ty (rootTyOf_some found there)
+  refine root_apart reads hf ?_
+  by_cases slot : Slot r.1
+  · exact .inl slot
+  · exact .inr (want.kind slot)
+
 theorem slots_apart {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt} {fn : SourceFn} {s0 : Tree}
     {st0 : State (R.setting src)} {inputs : SValuation → Prop} (h : Here R src m prior s f strand fn s0 st0 inputs)
     (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src)) : SlotsApart st0 := by
-  intro r mem
   obtain ⟨wf, typed⟩ := (coded R src accepts reads laws h.mem).rows f.point h.named st0 h.state h.caller
-  obtain ⟨ver, found⟩ := Option.isSome_iff_exists.1 (ExitProof.lookup_isSome_of_mem (b := r.2) mem)
-  obtain ⟨ty, there⟩ := StateProof.Writes.version_typed wf found
-  have want := typed r.1 ty (rootTyOf_some found there)
-  refine root_apart reads h.mem ?_
-  by_cases slot : Slot r.1
-  · exact .inl slot
-  · exact .inr (want.kind slot)
+  exact typed_slots_apart reads h.mem wf typed
 
 end FormsProof
 

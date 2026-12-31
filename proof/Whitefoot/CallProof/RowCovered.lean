@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.CallProof.RowNodes
 public import Whitefoot.ConcurrencyProof.StepWalk
+public import Whitefoot.StepCongr
 
 /-!
 # Each access at a place passed lies under a node and a row [EFF-2, EFF-5]

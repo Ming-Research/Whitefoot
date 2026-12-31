@@ -13,7 +13,11 @@ use super::CheckStop;
 impl<'unit> DeclarationInventory<'unit> {
     /// Whether `node` is `top` or a node below it.
     pub(super) fn below(&self, top: NodeId, node: NodeId) -> Result<bool, CheckStop> {
-        Ok(self.tree.path(node)?.components().starts_with(self.tree.path(top)?.components()))
+        Ok(self
+            .tree
+            .path(node)?
+            .components()
+            .starts_with(self.tree.path(top)?.components()))
     }
 
     pub(super) fn identifier(&self, node: NodeId) -> Result<String, CheckStop> {
@@ -127,11 +131,15 @@ impl<'unit> DeclarationInventory<'unit> {
     ) -> Option<crate::semantic::kernel::relation::PendingRead> {
         let join = context.pending_reads?.get(&node)?;
         let usage = self.resolved_use_at_roles(context, node, roles).ok()?;
-        let crate::ResolvedTarget::Source { declaration, .. } = usage.target() else { return None };
+        let crate::ResolvedTarget::Source { declaration, .. } = usage.target() else {
+            return None;
+        };
         let declaration = self.resolved.declaration(declaration)?;
         let coordinate = if self.tree.production(node).ok()? == crate::Production::ProofUse {
             let token = *self.tree.direct_identifiers(node).ok()?.first()?;
-            self.tree.token_subcoordinate(token, 0, self.tree.token_bytes(token).ok()?.len()).ok()?
+            self.tree
+                .token_subcoordinate(token, 0, self.tree.token_bytes(token).ok()?.len())
+                .ok()?
         } else {
             self.tree.coordinate(node).ok()?
         };
@@ -154,7 +162,10 @@ impl<'unit> DeclarationInventory<'unit> {
         let usage = self.resolved_use_at_roles(check_context, node, roles)?;
         // A relation's formation and a certificate judge such a read themselves
         // [REL-5, PRF-1], and no other judgment meets one.
-        if check_context.pending_reads.is_some_and(|reads| reads.contains_key(&node)) {
+        if check_context
+            .pending_reads
+            .is_some_and(|reads| reads.contains_key(&node))
+        {
             return Err(SemanticCompilerFailure::InvalidResolution.into());
         }
         Ok(usage)
@@ -221,7 +232,10 @@ impl<'unit> DeclarationInventory<'unit> {
         {
             let production = self.tree.production(node).ok();
             if production == Some(crate::Production::ProofUse) {
-                return SemanticIssue { rule: SemanticRule::Prf1, ..issue };
+                return SemanticIssue {
+                    rule: SemanticRule::Prf1,
+                    ..issue
+                };
             }
             place = production.and_then(super::super::Unformed::place);
             at = self.tree.parent(node).ok().flatten();
@@ -236,7 +250,11 @@ impl<'unit> DeclarationInventory<'unit> {
         }
     }
     /// [`Self::unformed`] for a judgment's outcome.
-    pub(super) fn formed<T>(&self, judged: Result<T, CheckStop>, condition: u32) -> Result<T, CheckStop> {
+    pub(super) fn formed<T>(
+        &self,
+        judged: Result<T, CheckStop>,
+        condition: u32,
+    ) -> Result<T, CheckStop> {
         judged.map_err(|stop| match stop {
             CheckStop::Issue(issue) => CheckStop::source_issue(self.unformed(*issue, condition)),
             stop => stop,
@@ -244,7 +262,11 @@ impl<'unit> DeclarationInventory<'unit> {
     }
     /// The rejection `kind` at `node` of a type invariant whose struct may not
     /// declare it [REL-5].
-    pub(super) fn misplaced_invariant<T>(&self, node: NodeId, kind: SemanticIssueKind) -> Result<T, CheckStop> {
+    pub(super) fn misplaced_invariant<T>(
+        &self,
+        node: NodeId,
+        kind: SemanticIssueKind,
+    ) -> Result<T, CheckStop> {
         self.formed(self.issue_node(SemanticRule::Rel5, node, kind), 4)
     }
 
@@ -254,7 +276,10 @@ impl<'unit> DeclarationInventory<'unit> {
     pub(super) fn is_no_implicit_read(&self, value: &super::TypedExpression) -> bool {
         self.names_run(value.mode)
             || value.reference_value
-                && !matches!(value.expression, crate::semantic::model::CheckedExpression::Binding { .. })
+                && !matches!(
+                    value.expression,
+                    crate::semantic::model::CheckedExpression::Binding { .. }
+                )
     }
     /// Whether a reference of `mode` is judged as naming a run and no one
     /// value: a position that requires a value of its element type is then no

@@ -29,7 +29,10 @@ pub(super) fn argument(written: &str, parameter: u32, referent: bool) -> Option<
 
 /// The path a `return` hands back as its result `ordinal`.
 pub(super) fn returned(leaves: &str, ordinal: u32) -> Option<String> {
-    let values = leaves.strip_prefix("return ")?.trim_end().trim_end_matches(';');
+    let values = leaves
+        .strip_prefix("return ")?
+        .trim_end()
+        .trim_end_matches(';');
     let value = *range_text::items(values).get(ordinal as usize)?;
     path(value.strip_prefix("move ").unwrap_or(value)).filter(|path| path != "unit")
 }
@@ -67,8 +70,14 @@ pub(super) fn referent(
         version,
         domain: DomainSide::HoldsWhereDefined,
     };
-    let binder = Binder::Body { at: end, results: None };
-    let named = binder.resolve(state, &read(Root::Local(declared.binding), Version::AtPoint))?;
+    let binder = Binder::Body {
+        at: end,
+        results: None,
+    };
+    let named = binder.resolve(
+        state,
+        &read(Root::Local(declared.binding), Version::AtPoint),
+    )?;
     let owed = binder.resolve(state, &read(Root::Parameter(parameter), Version::Exit))?;
     Ok((named.is_some() && named == owed).then(|| format!("{}^", declared.name)))
 }
@@ -77,13 +86,23 @@ pub(super) fn referent(
 /// construction of: a part's over the operand that gives it, and the type's own
 /// with each field it reads as the operand written for it. `None` where the
 /// node writes no construction, as a `propagate` that forms its result.
-pub(super) fn formed(types: Types<'_>, owed: &Owed, owner: Owner, construct: &str) -> Option<String> {
+pub(super) fn formed(
+    types: Types<'_>,
+    owed: &Owed,
+    owner: Owner,
+    construct: &str,
+) -> Option<String> {
     let Owner::Value(CheckedType::Nominal(nominal)) = owner else {
         return None;
     };
     let kind = &types.nominals.get(nominal.0 as usize)?.kind;
     let operands = range_text::arguments(construct)?;
-    let operand = |field: &str| operands.iter().find(|(label, _)| *label == field).map(|(_, text)| *text);
+    let operand = |field: &str| {
+        operands
+            .iter()
+            .find(|(label, _)| *label == field)
+            .map(|(_, text)| *text)
+    };
     let invariant = &owed.carried.invariant;
     let Some((first, rest)) = owed.identity.path.split_first() else {
         return own(invariant, &operands);
@@ -94,7 +113,10 @@ pub(super) fn formed(types: Types<'_>, owed: &Owed, owner: Owner, construct: &st
     let label = name.rsplit('.').next()?;
     let given = operand(label)?;
     let carrier = path(given.strip_prefix("move ").unwrap_or(given))?;
-    let part = owned_parts(owner, types).into_iter().find(|(own, _)| *own == step)?.1;
+    let part = owned_parts(owner, types)
+        .into_iter()
+        .find(|(own, _)| *own == step)?
+        .1;
     instance(types, invariant, rest, part, &carrier)
 }
 
@@ -102,9 +124,17 @@ pub(super) fn formed(types: Types<'_>, owed: &Owed, owner: Owner, construct: &st
 /// its label, forms a value of: with each field it reads as the operand
 /// written for it; `None` where it reads the value whole.
 pub(super) fn own(invariant: &Contract, operands: &[(&str, &str)]) -> Option<String> {
-    let declared = invariant.reads.iter().find(|(read, _)| read.root == Root::Parameter(0))?;
+    let declared = invariant
+        .reads
+        .iter()
+        .find(|(read, _)| read.root == Root::Parameter(0))?;
     let binder = *range_text::free_names(&declared.1).first()?;
-    let operand = |field: &str| operands.iter().find(|(label, _)| *label == field).map(|(_, text)| *text);
+    let operand = |field: &str| {
+        operands
+            .iter()
+            .find(|(label, _)| *label == field)
+            .map(|(_, text)| *text)
+    };
     range_text::over_fields(&invariant.spelling, &invariant.names, binder, &operand)
 }
 
@@ -132,11 +162,16 @@ pub(super) fn instance(
     mut owner: Owner,
     carrier: &str,
 ) -> Option<String> {
-    let declared = invariant.reads.iter().find(|(read, _)| read.root == Root::Parameter(0))?;
+    let declared = invariant
+        .reads
+        .iter()
+        .find(|(read, _)| read.root == Root::Parameter(0))?;
     let binder = *range_text::free_names(&declared.1).first()?;
     // A run formed at a call is its base's elements between its ends.
     let (carrier, ends) = match owner {
-        Owner::Run(_) => between(carrier).map_or((carrier, None), |(base, ends)| (base, Some(ends))),
+        Owner::Run(_) => {
+            between(carrier).map_or((carrier, None), |(base, ends)| (base, Some(ends)))
+        }
         Owner::Value(_) => (carrier, None),
     };
     let mut part = carrier.to_owned();
@@ -160,10 +195,16 @@ pub(super) fn instance(
                     return None;
                 };
                 part.push('.');
-                part.push_str(&member(&types.nominals.get(nominal.0 as usize)?.kind, step)?);
+                part.push_str(&member(
+                    &types.nominals.get(nominal.0 as usize)?.kind,
+                    step,
+                )?);
             }
         }
-        owner = owned_parts(owner, types).into_iter().find(|(own, _)| *own == step)?.1;
+        owner = owned_parts(owner, types)
+            .into_iter()
+            .find(|(own, _)| *own == step)?
+            .1;
     }
     // A holder's `^` names the value the part holds, as an argument's `&`
     // gives the referent.
@@ -179,7 +220,10 @@ pub(super) fn instance(
 const fn counted(owner: Owner) -> bool {
     matches!(
         owner,
-        Owner::Run(_) | Owner::Value(CheckedType::Array { .. } | CheckedType::Buffer { .. } | CheckedType::Window { .. })
+        Owner::Run(_)
+            | Owner::Value(
+                CheckedType::Array { .. } | CheckedType::Buffer { .. } | CheckedType::Window { .. }
+            )
     )
 }
 
@@ -187,18 +231,21 @@ const fn counted(owner: Owner) -> bool {
 fn between(path: &str) -> Option<(&str, &str)> {
     let inner = path.strip_suffix(']')?;
     let mut depth = 0_usize;
-    let open = inner.char_indices().rev().find_map(|(at, symbol)| match symbol {
-        ']' => {
-            depth += 1;
-            None
-        }
-        '[' if depth == 0 => Some(at),
-        '[' => {
-            depth -= 1;
-            None
-        }
-        _ => None,
-    })?;
+    let open = inner
+        .char_indices()
+        .rev()
+        .find_map(|(at, symbol)| match symbol {
+            ']' => {
+                depth += 1;
+                None
+            }
+            '[' if depth == 0 => Some(at),
+            '[' => {
+                depth -= 1;
+                None
+            }
+            _ => None,
+        })?;
     let ends = &inner[open + 1..];
     ends.contains("..").then_some((&inner[..open], ends))
 }
@@ -216,10 +263,16 @@ fn bound_name(carrier: &str) -> String {
 /// The name of the member `step` selects of a value of `kind`.
 fn member(kind: &CheckedNominalKind, step: OwnedStep) -> Option<String> {
     match (kind, step) {
-        (CheckedNominalKind::Struct { fields }, OwnedStep::Field(field)) => Some(fields.get(field as usize)?.name.clone()),
+        (CheckedNominalKind::Struct { fields }, OwnedStep::Field(field)) => {
+            Some(fields.get(field as usize)?.name.clone())
+        }
         (CheckedNominalKind::Enum { variants }, OwnedStep::Payload { variant, field }) => {
             let variant = variants.iter().find(|declared| declared.tag == variant)?;
-            Some(format!("{}.{}", variant.name, variant.fields.get(field as usize)?.name))
+            Some(format!(
+                "{}.{}",
+                variant.name,
+                variant.fields.get(field as usize)?.name
+            ))
         }
         (CheckedNominalKind::Box { .. }, OwnedStep::Field(0)) => Some("inner".to_owned()),
         _ => None,
@@ -232,8 +285,14 @@ mod tests {
 
     #[test]
     fn a_run_formed_at_a_call_is_its_base_between_two_ends() {
-        assert_eq!(between("w^[0_u64..at[1_u64]]"), Some(("w^", "0_u64..at[1_u64]")));
-        assert_eq!(between("rows[1_u64][lo..hi]"), Some(("rows[1_u64]", "lo..hi")));
+        assert_eq!(
+            between("w^[0_u64..at[1_u64]]"),
+            Some(("w^", "0_u64..at[1_u64]"))
+        );
+        assert_eq!(
+            between("rows[1_u64][lo..hi]"),
+            Some(("rows[1_u64]", "lo..hi"))
+        );
         assert_eq!(between("segments[1_u64]"), None);
         assert_eq!(between("part^"), None);
     }
@@ -247,11 +306,17 @@ mod tests {
         assert_eq!(argument(call, 3, false), None);
         assert_eq!(argument(call, 4, false), None);
         assert_eq!(returned("return move idx;", 0).as_deref(), Some("idx"));
-        assert_eq!(returned("return one, move other;", 1).as_deref(), Some("other"));
+        assert_eq!(
+            returned("return one, move other;", 1).as_deref(),
+            Some("other")
+        );
         assert_eq!(returned("return unit;", 0), None);
         assert_eq!(returned("return Index(value: 1_u64);", 0), None);
         assert_eq!(returned("break;", 0), None);
-        assert_eq!(held("atomic s = &rows[i] {\n  set s^ = x;\n}", 0).as_deref(), Some("s^"));
+        assert_eq!(
+            held("atomic s = &rows[i] {\n  set s^ = x;\n}", 0).as_deref(),
+            Some("s^")
+        );
         let two = "atomic s = &rows[i], t = &x when same(a: s^, b: t^) {\n  f(a: s^, b: t^);\n}";
         assert_eq!(held(two, 0).as_deref(), Some("s^"));
         assert_eq!(held(two, 1).as_deref(), Some("t^"));

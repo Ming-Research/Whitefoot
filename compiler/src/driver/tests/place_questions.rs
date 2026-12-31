@@ -13,7 +13,11 @@ use crate::{CompilerLimits, SourceInput};
 
 /// Each question of `kind` in `source`, by whether the checker proves it, `None` where it is not
 /// answered, and the front end's rejection.
-pub(super) fn answers(name: &str, source: &[u8], kind: &str) -> (Vec<Option<bool>>, Option<String>) {
+pub(super) fn answers(
+    name: &str,
+    source: &[u8],
+    kind: &str,
+) -> (Vec<Option<bool>>, Option<String>) {
     let relations = Relations::start();
     let recording = Recording::judging_sources();
     let refusal = check(&[SourceInput::new(name, source)], CompilerLimits::default())
@@ -59,44 +63,132 @@ const EXCHANGE: &str = "ExchangeSeparation";
 /// whether they are proved.
 const CASES: &[(&str, &str, bool)] = &[
     // Two arguments of a call.
-    ("cases/own7-pos-inner-pair-below-unrelated-outer-indices", CALL, true),
-    ("cases/own7-neg-inner-pair-not-proved-below-unrelated-outer-indices", CALL, false),
+    (
+        "cases/own7-pos-inner-pair-below-unrelated-outer-indices",
+        CALL,
+        true,
+    ),
+    (
+        "cases/own7-neg-inner-pair-not-proved-below-unrelated-outer-indices",
+        CALL,
+        false,
+    ),
     ("cases/eff5-pos-paged-distinct-pages", CALL, true),
     // Two positions of one selection of a map's entries.
-    ("cases/eff5-pos-one-selection-of-entries-passed-twice", CALL, true),
+    (
+        "cases/eff5-pos-one-selection-of-entries-passed-twice",
+        CALL,
+        true,
+    ),
     // An argument beside a read of the callee's contract.
     ("cases/eff5-pos-contract-nested-index-separate", CALL, true),
     ("cases/eff5-neg-contract-nested-index-alias", CALL, false),
-    ("cases/eff5-pos-contract-computed-index-separate", CALL, true),
+    (
+        "cases/eff5-pos-contract-computed-index-separate",
+        CALL,
+        true,
+    ),
     ("cases/eff5-neg-contract-computed-index-alias", CALL, false),
     // An argument beside the key set another argument's reference follows.
-    ("cases/eff5-pos-key-set-selected-by-an-index-a-loop-keeps", CALL, true),
-    ("cases/eff5-neg-key-set-selected-by-an-index-a-loop-rewrites", CALL, false),
+    (
+        "cases/eff5-pos-key-set-selected-by-an-index-a-loop-keeps",
+        CALL,
+        true,
+    ),
+    (
+        "cases/eff5-neg-key-set-selected-by-an-index-a-loop-rewrites",
+        CALL,
+        false,
+    ),
     // A reference after a write, judged where the write is.
     ("cases/ref2-pos-bystander-preservation", REFERENCE, true),
     ("cases/ref2-neg-bystander-direct-write", REFERENCE, false),
     ("cases/ref2-neg-bystander-joined-target", REFERENCE, false),
     ("cases/ref2-neg-bystander-late-guard", REFERENCE, false),
     // A reference a loop binds again.
-    ("cases/ref2-neg-loop-rebound-index-alias-read-after-write", REFERENCE, false),
+    (
+        "cases/ref2-neg-loop-rebound-index-alias-read-after-write",
+        REFERENCE,
+        false,
+    ),
     ("cases/ref2-neg-bystander-loop-backedge", REFERENCE, false),
-    ("cases/ref2-neg-loop-cover-may-select-a-named-element", REFERENCE, false),
+    (
+        "cases/ref2-neg-loop-cover-may-select-a-named-element",
+        REFERENCE,
+        false,
+    ),
     // An element, a range or a page after a call that changes its window.
-    ("cases/ref2-pos-slot-reference-after-user-length-ensures-in-order", REFERENCE, true),
-    ("cases/ref2-neg-slot-reference-after-user-without-length-ensures-in-order", REFERENCE, false),
-    ("cases/ref2-pos-range-reference-after-user-length-ensures-in-order", REFERENCE, true),
-    ("cases/ref2-neg-range-reference-after-user-pop", REFERENCE, false),
-    ("cases/ref2-pos-page-reference-after-user-length-ensures-in-order", REFERENCE, true),
-    ("cases/ref2-neg-page-reference-after-user-shrink", REFERENCE, false),
-    ("cases/ref2-neg-second-page-reference-after-user-shrink", REFERENCE, false),
-    ("cases/ref2-pos-page-reference-from-two-formations-after-a-replacement", REFERENCE, true),
-    ("cases/ref2-neg-page-reference-from-two-formations-after-shrink", REFERENCE, false),
+    (
+        "cases/ref2-pos-slot-reference-after-user-length-ensures-in-order",
+        REFERENCE,
+        true,
+    ),
+    (
+        "cases/ref2-neg-slot-reference-after-user-without-length-ensures-in-order",
+        REFERENCE,
+        false,
+    ),
+    (
+        "cases/ref2-pos-range-reference-after-user-length-ensures-in-order",
+        REFERENCE,
+        true,
+    ),
+    (
+        "cases/ref2-neg-range-reference-after-user-pop",
+        REFERENCE,
+        false,
+    ),
+    (
+        "cases/ref2-pos-page-reference-after-user-length-ensures-in-order",
+        REFERENCE,
+        true,
+    ),
+    (
+        "cases/ref2-neg-page-reference-after-user-shrink",
+        REFERENCE,
+        false,
+    ),
+    (
+        "cases/ref2-neg-second-page-reference-after-user-shrink",
+        REFERENCE,
+        false,
+    ),
+    (
+        "cases/ref2-pos-page-reference-from-two-formations-after-a-replacement",
+        REFERENCE,
+        true,
+    ),
+    (
+        "cases/ref2-neg-page-reference-from-two-formations-after-shrink",
+        REFERENCE,
+        false,
+    ),
     // The entries of a map after a write of a key set.
-    ("cases/ref2-pos-entries-after-another-key-set-of-the-window-is-written", REFERENCE, true),
-    ("cases/ref2-neg-entries-after-a-key-set-at-an-unproved-position-is-written", REFERENCE, false),
-    ("cases/ref2-neg-entries-kept-from-the-round-before-while-this-rounds-index-differs", REFERENCE, false),
-    ("cases/ref2-pos-entries-formed-again-each-round-beside-another-key-set", REFERENCE, true),
-    ("cases/ref2-neg-entries-formed-again-each-round-beside-an-unproved-key-set", REFERENCE, false),
+    (
+        "cases/ref2-pos-entries-after-another-key-set-of-the-window-is-written",
+        REFERENCE,
+        true,
+    ),
+    (
+        "cases/ref2-neg-entries-after-a-key-set-at-an-unproved-position-is-written",
+        REFERENCE,
+        false,
+    ),
+    (
+        "cases/ref2-neg-entries-kept-from-the-round-before-while-this-rounds-index-differs",
+        REFERENCE,
+        false,
+    ),
+    (
+        "cases/ref2-pos-entries-formed-again-each-round-beside-another-key-set",
+        REFERENCE,
+        true,
+    ),
+    (
+        "cases/ref2-neg-entries-formed-again-each-round-beside-an-unproved-key-set",
+        REFERENCE,
+        false,
+    ),
     // The two places of an exchange.
     ("cases/op11-pos-proved-separated-ancestors", EXCHANGE, true),
 ];
@@ -110,11 +202,17 @@ fn each_form_of_question_is_answered() {
     let failures = CASES
         .iter()
         .filter_map(|(case, kind, proved)| {
-            let source = std::fs::read(suite.join(format!("{case}.wf"))).unwrap_or_else(|error| panic!("{case}: {error}"));
+            let source = std::fs::read(suite.join(format!("{case}.wf")))
+                .unwrap_or_else(|error| panic!("{case}: {error}"));
             wrong(case, &source, kind, *proved)
         })
         .collect::<Vec<_>>();
-    assert!(failures.is_empty(), "{} cases:\n{}", failures.len(), failures.join("\n"));
+    assert!(
+        failures.is_empty(),
+        "{} cases:\n{}",
+        failures.len(),
+        failures.join("\n")
+    );
 }
 
 const MAIN: &str = "
@@ -149,7 +247,10 @@ fn exchange(rows: &Array<Node, 2>, i: u64, j: u64) -> result: unit writes(rows) 
 #[test]
 fn an_exchange_of_a_possible_ancestor_is_not_proved() {
     let source = format!("{EXCHANGED}{MAIN}");
-    assert_eq!(wrong("exchange.wf", source.as_bytes(), EXCHANGE, false), None);
+    assert_eq!(
+        wrong("exchange.wf", source.as_bytes(), EXCHANGE, false),
+        None
+    );
     let apart = source.replace("i <= j", "i < j");
     assert_eq!(wrong("exchange.wf", apart.as_bytes(), EXCHANGE, true), None);
 }
@@ -182,11 +283,16 @@ fn probe(cells: &Array<Cell, 4>, i: u64, j: u64) -> result: u64 reads(cells), wr
 #[test]
 fn a_copy_or_a_second_use_after_an_event_waits_on_the_events_judgment() {
     let copied = format!("{COPIED}{MAIN}");
-    let twice = copied.replace("  let again = kept;\n  return again^;", "  let once = kept^;\n  return once +wrap kept^;");
+    let twice = copied.replace(
+        "  let again = kept;\n  return again^;",
+        "  let once = kept^;\n  return once +wrap kept^;",
+    );
     for source in [copied, twice] {
         assert_eq!(wrong("copied.wf", source.as_bytes(), REFERENCE, true), None);
         let unproved = source.replace("  requires i != j;\n", "");
-        assert_eq!(wrong("copied.wf", unproved.as_bytes(), REFERENCE, false), None);
+        assert_eq!(
+            wrong("copied.wf", unproved.as_bytes(), REFERENCE, false),
+            None
+        );
     }
 }
-

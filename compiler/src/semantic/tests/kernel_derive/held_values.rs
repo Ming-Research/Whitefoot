@@ -20,14 +20,20 @@ use super::{checked, only_value};
 fn judged(items: &str) -> BTreeMap<String, Outcome> {
     let (kept, _) = checked(items, "probe");
     let mut state = kept.state().expect("the state forms");
-    walk(&kept, &mut state, Shortcuts::On).invariants.into_iter().collect()
+    walk(&kept, &mut state, Shortcuts::On)
+        .invariants
+        .into_iter()
+        .collect()
 }
 
 struct Stream(u64);
 
 impl Stream {
     fn below(&mut self, below: usize) -> usize {
-        self.0 = self.0.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        self.0 = self
+            .0
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
         usize::try_from(self.0 >> 33).expect("31 bits") % below
     }
 }
@@ -52,14 +58,20 @@ impl Act {
         *fresh += 1;
         let _ = match self {
             Self::Set(to, from, 0) => writeln!(out, "    set {} = {};", NAMES[*to], NAMES[*from]),
-            Self::Set(to, from, by) => writeln!(out, "    set {} = {} + {by}_u64;", NAMES[*to], NAMES[*from]),
+            Self::Set(to, from, by) => {
+                writeln!(out, "    set {} = {} + {by}_u64;", NAMES[*to], NAMES[*from])
+            }
             Self::Raise(of, by, limit) => writeln!(
                 out,
                 "    let t{fresh} = {of} + {by}_u64;\n    if t{fresh} < {} {{\n      set {of} = t{fresh};\n    }}",
                 NAMES[*limit],
                 of = NAMES[*of],
             ),
-            Self::Lower(of) => writeln!(out, "    let t{fresh} = {of};\n    if t{fresh} > 0_u64 {{\n      set {of} = t{fresh} - 1_u64;\n    }}", of = NAMES[*of]),
+            Self::Lower(of) => writeln!(
+                out,
+                "    let t{fresh} = {of};\n    if t{fresh} > 0_u64 {{\n      set {of} = t{fresh} - 1_u64;\n    }}",
+                of = NAMES[*of]
+            ),
         };
     }
 
@@ -88,13 +100,17 @@ struct Difference {
 
 impl Difference {
     fn at(&self, values: &Values) -> i64 {
-        self.left.iter().map(|place| values[*place]).sum::<i64>() - self.right.iter().map(|place| values[*place]).sum::<i64>()
+        self.left.iter().map(|place| values[*place]).sum::<i64>()
+            - self.right.iter().map(|place| values[*place]).sum::<i64>()
     }
 
     /// The comparison of the difference with `most`, from above.
     fn at_most(&self, most: i64) -> String {
         let sum = |places: &[usize], more: i64| {
-            let mut terms = places.iter().map(|place| NAMES[*place].to_owned()).collect::<Vec<_>>();
+            let mut terms = places
+                .iter()
+                .map(|place| NAMES[*place].to_owned())
+                .collect::<Vec<_>>();
             if more > 0 {
                 terms.push(format!("{more}_u64"));
             }
@@ -119,17 +135,48 @@ impl Program {
         let mut requires = Vec::new();
         for _ in 0..2 + random.below(2) {
             let (left, right) = two(random);
-            let rest = (0..PARAMETERS).filter(|place| ![left, right].contains(place)).collect::<Vec<_>>();
+            let rest = (0..PARAMETERS)
+                .filter(|place| ![left, right].contains(place))
+                .collect::<Vec<_>>();
             requires.push(match random.below(4) {
-                0 => (Difference { left: vec![left], right: vec![right] }, -1),
-                1 => (Difference { left: vec![left], right: vec![right] }, 0),
-                2 => (Difference { left: vec![left, rest[0]], right: vec![right] }, 0),
-                _ => (Difference { left: vec![left, rest[0]], right: vec![right, rest[1]] }, 0),
+                0 => (
+                    Difference {
+                        left: vec![left],
+                        right: vec![right],
+                    },
+                    -1,
+                ),
+                1 => (
+                    Difference {
+                        left: vec![left],
+                        right: vec![right],
+                    },
+                    0,
+                ),
+                2 => (
+                    Difference {
+                        left: vec![left, rest[0]],
+                        right: vec![right],
+                    },
+                    0,
+                ),
+                _ => (
+                    Difference {
+                        left: vec![left, rest[0]],
+                        right: vec![right, rest[1]],
+                    },
+                    0,
+                ),
             });
         }
         // Two values among the four bindings, so that some share one.
         let (one, other) = two(random);
-        let starts = [one, [one, other][random.below(2)], other, [one, other][random.below(2)]];
+        let starts = [
+            one,
+            [one, other][random.below(2)],
+            other,
+            [one, other][random.below(2)],
+        ];
         let mut joins = Vec::new();
         for _ in 0..2 + random.below(2) {
             let mut arms = [Vec::new(), Vec::new()];
@@ -157,7 +204,11 @@ impl Program {
             }
             joins.push(arms);
         }
-        Self { requires, starts, joins }
+        Self {
+            requires,
+            starts,
+            joins,
+        }
     }
 
     /// The values at the start and after each join, of the runs that some of
@@ -169,7 +220,11 @@ impl Program {
             for (place, value) in start.iter_mut().take(PARAMETERS).enumerate() {
                 *value = given / 5_i64.pow(u32::try_from(place).expect("small")) % 5;
             }
-            if self.requires.iter().any(|(difference, most)| difference.at(&start) > *most) {
+            if self
+                .requires
+                .iter()
+                .any(|(difference, most)| difference.at(&start) > *most)
+            {
                 continue;
             }
             for (binding, from) in self.starts.iter().enumerate() {
@@ -179,7 +234,9 @@ impl Program {
                 let mut run = vec![start];
                 for (join, arms) in self.joins.iter().enumerate() {
                     let mut values = run[join];
-                    arms[taken >> join & 1].iter().for_each(|act| act.run(&mut values));
+                    arms[taken >> join & 1]
+                        .iter()
+                        .for_each(|act| act.run(&mut values));
                     run.push(values);
                 }
                 out.push(run);
@@ -192,8 +249,15 @@ impl Program {
     /// each place, which names the value the place then has.
     fn text(&self) -> String {
         let named = |stage: usize| {
-            let places = NAMES.iter().enumerate().skip(if stage == 0 { 0 } else { PARAMETERS });
-            places.map(|(place, name)| format!("  invariant at{stage}_{place}: {name} <= 5000_u64;\n")).collect::<String>()
+            let places = NAMES
+                .iter()
+                .enumerate()
+                .skip(if stage == 0 { 0 } else { PARAMETERS });
+            places
+                .map(|(place, name)| {
+                    format!("  invariant at{stage}_{place}: {name} <= 5000_u64;\n")
+                })
+                .collect::<String>()
         };
         let mut out = "fn probe(x: u64, y: u64, z: u64, n: u64, c0: Bool, c1: Bool, c2: Bool) -> result: unit pure contract {\n".to_owned();
         for name in &NAMES[..PARAMETERS] {
@@ -204,13 +268,20 @@ impl Program {
         }
         out.push_str("} {\n");
         for (binding, from) in self.starts.iter().enumerate() {
-            let _ = writeln!(out, "  let {} = {};", NAMES[PARAMETERS + binding], NAMES[*from]);
+            let _ = writeln!(
+                out,
+                "  let {} = {};",
+                NAMES[PARAMETERS + binding],
+                NAMES[*from]
+            );
         }
         out.push_str(&named(0));
         let mut fresh = 0;
         for (join, [first, second]) in self.joins.iter().enumerate() {
             let _ = writeln!(out, "  if c{join} {{");
-            second.iter().for_each(|act| act.write(&mut fresh, &mut out));
+            second
+                .iter()
+                .for_each(|act| act.write(&mut fresh, &mut out));
             if !first.is_empty() {
                 out.push_str("  } else {\n");
                 first.iter().for_each(|act| act.write(&mut fresh, &mut out));
@@ -255,13 +326,27 @@ fn what_joins_say_of_places_that_share_values_holds_in_every_run() {
         met += usize::from(named.iter().any(|(value, stage, place)| {
             *stage > 0
                 && named.iter().any(|(other, at, with)| {
-                    let before = |place: usize| named.iter().find(|(_, at, of)| (*at, *of) == (stage - 1, place)).map(|(value, _, _)| *value);
-                    other == value && at == stage && with != place && before(*with) != before(*place)
+                    let before = |place: usize| {
+                        named
+                            .iter()
+                            .find(|(_, at, of)| (*at, *of) == (stage - 1, place))
+                            .map(|(value, _, _)| *value)
+                    };
+                    other == value
+                        && at == stage
+                        && with != place
+                        && before(*with) != before(*place)
                 })
         }));
-        let (end, _) = posed.goal(&mut state, &format!("at{}_{PARAMETERS}", program.joins.len()));
+        let (end, _) = posed.goal(
+            &mut state,
+            &format!("at{}_{PARAMETERS}", program.joins.len()),
+        );
         let recorded = state.facts(end).expect("the facts");
-        let recorded = recorded.iter().filter(|fact| matches!(fact, Fact::Bound { .. })).collect::<Vec<_>>();
+        let recorded = recorded
+            .iter()
+            .filter(|fact| matches!(fact, Fact::Bound { .. }))
+            .collect::<Vec<_>>();
         let values = named.iter().map(|(value, _, _)| *value).collect::<Vec<_>>();
         let carried = state.carried_at(&values, Some(end.block));
         let mut failing = BTreeMap::new();
@@ -269,7 +354,12 @@ fn what_joins_say_of_places_that_share_values_holds_in_every_run() {
             let mut has = HashMap::new();
             for (value, stage, place) in &named {
                 let now = i128::from(run[*stage][*place]);
-                assert_eq!(*has.entry(*value).or_insert(now), now, "one value for {} of {run:?}:\n{items}", NAMES[*place]);
+                assert_eq!(
+                    *has.entry(*value).or_insert(now),
+                    now,
+                    "one value for {} of {run:?}:\n{items}",
+                    NAMES[*place]
+                );
             }
             let value = |of: ValueId| has.get(&of).copied();
             for fact in &recorded {
@@ -293,9 +383,19 @@ fn what_joins_say_of_places_that_share_values_holds_in_every_run() {
             wrong.push(format!("{failing:?}, the values {named:?} of\n{items}"));
         }
     }
-    println!("{programs} programs, {met} where different values become one, {bounds} bounds and {forms} carried forms checked");
-    assert!(wrong.is_empty(), "{} programs, the first:\n{}", wrong.len(), wrong[0]);
-    assert!(met > 10 && bounds > 10_000 && forms > 10_000, "{met} met, {bounds} bounds, {forms} forms");
+    println!(
+        "{programs} programs, {met} where different values become one, {bounds} bounds and {forms} carried forms checked"
+    );
+    assert!(
+        wrong.is_empty(),
+        "{} programs, the first:\n{}",
+        wrong.len(),
+        wrong[0]
+    );
+    assert!(
+        met > 10 && bounds > 10_000 && forms > 10_000,
+        "{met} met, {bounds} bounds, {forms} forms"
+    );
 }
 
 /// Two joins, each of which does `moves` in one input.
@@ -304,12 +404,17 @@ fn twice(moves: &str) -> String {
 }
 
 fn raise(name: &str, by: u64, test: &str) -> String {
-    format!("    let next_{name} = {name} + {by}_u64;\n    if next_{name} {test} {{\n      set {name} = next_{name};\n    }}\n")
+    format!(
+        "    let next_{name} = {name} + {by}_u64;\n    if next_{name} {test} {{\n      set {name} = next_{name};\n    }}\n"
+    )
 }
 
 fn proves(items: &str, names: &[&str]) {
     let outcomes = judged(items);
-    let open = names.iter().filter(|name| outcomes[**name] != Outcome::Proved).collect::<Vec<_>>();
+    let open = names
+        .iter()
+        .filter(|name| outcomes[**name] != Outcome::Proved)
+        .collect::<Vec<_>>();
     assert!(open.is_empty(), "{open:?} open: {outcomes:?}\n{items}");
 }
 
@@ -331,7 +436,10 @@ fn a_length_and_a_binding_that_holds_it_keep_their_relations() {
 /// the holder in the place of the value both held.
 #[test]
 fn the_first_of_a_holder_and_a_length_is_the_one_declared_first() {
-    let moves = "    set e = e + 1_u64;\n    set f = f + 2_u64;\n    let gone = take_back(window: &own);\n".to_owned() + &raise("n", 3, "< f");
+    let moves =
+        "    set e = e + 1_u64;\n    set f = f + 2_u64;\n    let gone = take_back(window: &own);\n"
+            .to_owned()
+            + &raise("n", 3, "< f");
     let items = format!(
         "fn probe(given: Slots<u64, 64>, h: u64, c: Bool, d: Bool) -> result: unit pure contract {{\n  requires given.len >= 4_u64;\n  requires given.len < h;\n  requires h <= 20_u64;\n}} {{\n  let n = given.len;\n  let own = move given;\n  let e = h;\n  let f = h;\n{}  let now = own.len;\n  invariant holder: n < f;\n  invariant length: now < h;\n  return unit;\n}}\n",
         twice(&moves)
@@ -344,7 +452,9 @@ fn the_first_of_a_holder_and_a_length_is_the_one_declared_first() {
 #[test]
 fn a_relation_of_three_values_keeps_a_form_for_each_place() {
     let raised = |name: &str, by: u64, with: &str| {
-        format!("    let next_{name} = {name} + {by}_u64;\n    let sum_{name} = next_{name} + {with};\n    if sum_{name} <= n {{\n      set {name} = next_{name};\n    }}\n")
+        format!(
+            "    let next_{name} = {name} + {by}_u64;\n    let sum_{name} = next_{name} + {with};\n    if sum_{name} <= n {{\n      set {name} = next_{name};\n    }}\n"
+        )
     };
     // `a` and `b` are the first places, `later` and `last` the second ones, and
     // all four move.

@@ -29,8 +29,8 @@ theorem waits_of_saved {T : Type} [DecidableEq T] {s t : Store} {act upper : Act
     (holders : ∀ z ∈ a.holders, z.invalid = none → t.root? (.binding act z.name) = s.root? (.binding act z.name))
     (saved : ∀ e ∈ ba.row, e.cat = .writes →
       t.root? (.binding upper (entryName e.path.param)) = s.root? (.binding upper (entryName e.path.param)))
-    (old : waitsHeld tc prog pr s fn r act fa upper dests = true) :
-    waitsHeld tc prog pr t fn r act fa upper dests = true := by
+    {edge : Option WaitEdge} (old : waitsHeld tc prog pr s fn r act fa upper dests edge = true) :
+    waitsHeld tc prog pr t fn r act fa upper dests edge = true := by
   have narrow : ∀ part : Body T, (∀ e ∈ part.row, e ∈ ba.row) →
       WritesNarrow (writeEntryPlaces s part upper) (writeEntryPlaces t part upper) := by
     intro part sub q hq
@@ -67,8 +67,8 @@ theorem waits {fixed : Root → Prop} {dests : List Place}
     (names : ∀ x, machineName x = true → fixed (.binding act x))
     (refs : ∀ z ∈ a.holders, z.invalid = none → fixed (.binding act z.name))
     (entries : ∀ e ∈ ba.row, e.cat = .writes → fixed (.binding upper (entryName e.path.param)))
-    (old : waitsHeld tc prog pr s fn r act fa upper dests = true) :
-    waitsHeld tc prog pr t fn r act fa upper dests = true :=
+    {edge : Option WaitEdge} (old : waitsHeld tc prog pr s fn r act fa upper dests edge = true) :
+    waitsHeld tc prog pr t fn r act fa upper dests edge = true :=
   CalleeNames.waits_of_saved body above state (fun x h => footprint _ (names x h))
     (fun z mem valid => footprint _ (refs z mem valid))
     (fun e mem hw => footprint _ (entries e mem hw)) old
@@ -85,12 +85,12 @@ theorem caller {val : Valuation} {tr tr' : History} {L L' dests : List Place}
       k.still (.binding upper (entryName e.path.param)))
     (destinations : ∀ q ∈ dests, k.kept q)
     (before : frameAgrees tc val s tr rt b act L [] a = true)
-    (waiting : waitsHeld tc prog pr s fn r act fa upper dests = true)
+    {edge : Option WaitEdge} (waiting : waitsHeld tc prog pr s fn r act fa upper dests edge = true)
     (ready : ∀ (i : Nat) q, dests[i]? = some q → ∃ u, ba.results[i]? = some u ∧ pendingPosition tc s rt u q = true)
     (away : ∀ z ∈ a.holders, z.invalid = none → ∀ x, s.root? (.binding act z.name) = some x →
       L'.all (fun d => !x.selectsInside d) = true) :
     frameAgrees tc val t tr' rt b act L' [] a = true ∧
-    waitsHeld tc prog pr t fn r act fa upper dests = true ∧
+    waitsHeld tc prog pr t fn r act fa upper dests edge = true ∧
     (∀ (i : Nat) q, dests[i]? = some q → ∃ u, ba.results[i]? = some u ∧ pendingPosition tc t rt u q = true) ∧
     (∀ z ∈ a.holders, z.invalid = none → ∀ x, t.root? (.binding act z.name) = some x →
       L'.all (fun d => !x.selectsInside d) = true) := by

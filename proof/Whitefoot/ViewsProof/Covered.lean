@@ -203,7 +203,7 @@ theorem entry_of (rows : rowsAgree bodies prog states vm = true) {fn j : Nat} {b
   have pre : e.steps <+: v.rowSteps n a :=
     (List.isPrefixOf_iff_prefix.mp pre).trans (staticPrefix_prefix _ _)
   obtain ⟨hf, _, rfl, rfl⟩ := viewAt_some hv
-  have here := functionsAll_at rows hb hf
+  have here := (Bool.and_eq_true_iff.mp (functionsAll_at rows hb hf)).1
   have same := List.all_eq_true.mp here j (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hn).1)
   unfold OverlapAt.sameRow at same
   have one := List.all_eq_true.mp (Bool.and_eq_true_iff.mp same).1 e he

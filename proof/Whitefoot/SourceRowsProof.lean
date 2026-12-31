@@ -592,19 +592,6 @@ private theorem creation_source {prm : RowParams} {src : Source} {e : Tree} {k :
        · exact ⟨_, he⟩
        · cases he)
 
-/-- An instance a call names is one the parameters give. -/
-theorem instanceOf?_target {prm : RowParams} {src : Source} {caller : String} {marked : Option String} {e : Tree}
-    {t : CallTarget} {as : List Tree} (h : instanceOf? prm src caller marked e = some (t, as)) :
-    ∃ at_, prm.target caller at_ = some t := by
-  unfold instanceOf? at h
-  repeat' split at h
-  all_goals first
-    | (cases h; done)
-    | (obtain ⟨t', found, eq⟩ := Option.map_eq_some_iff.mp h
-       cases eq
-       obtain ⟨tok, _, found⟩ := Option.bind_eq_some_iff.mp found
-       exact ⟨_, found⟩)
-
 private theorem startsTarget {mk : SourcePt → List Passed → P} {prm : RowParams} {src : Source} {info : PosLookup}
     {pt : SourcePt} {act : ActId} {f : SourceFn} {pi : PosInfo} {scope : List (String × String)} {fuel : Nat}
     {caller : String} {marked : Option String} {e : Tree} {t : CallTarget} {as : List Tree} {dest : Option Place}
@@ -868,12 +855,6 @@ theorem sourceRowWith_namesNoWord (mk : SourcePt → List Passed → P) (prm : R
     have eq : hd = { atomicHeaderBy info prm src pt act with beside := hd.beside } := h.1
     exact (congrArg Atomic.words eq).trans (atomicHeaderBy_words info prm src pt act)
   all_goals exact True.intro
-
-theorem readRefs_finishes {Q : Control SourcePt → Prop} (home : String → ActId)
-    {k : List (String × Held) → Row SourcePt} (rest : ∀ refs, RowFinishes Q (k refs)) :
-    ∀ (names : List String) (read : List (String × Held)), RowFinishes Q (readRefs home names read k)
-  | [], read => rest read
-  | _ :: names, _ => .read _ _ fun _ => readRefs_finishes home rest names _
 
 /-- The header of a counted loop that is a site only goes on. -/
 theorem loopHeaderRow_finishes {Q : Control SourcePt → Prop} (goes : ∀ q, Q (.goto q)) (f : SourceFn)

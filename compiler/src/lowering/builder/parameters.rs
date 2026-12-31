@@ -1308,6 +1308,49 @@ mod tests {
             ],
         );
         assert_eq!(merged(function.clone()), function);
+        assert!(crate::lowering::tests::redundant_block_parameters(&function).is_empty());
+    }
+
+    #[test]
+    fn the_independent_check_reports_what_one_value_feeds_and_nothing_else() {
+        // The corpus asserts that this check finds nothing in lowered IR, so
+        // it is run here on graphs that have something to find. 0 and 1
+        // values, 2 condition.
+        let types = [WORD, WORD, B, WORD, WORD];
+        let found = |blocks| {
+            crate::lowering::tests::redundant_block_parameters(&function_of(&types, 3, blocks))
+        };
+        let join = |second: u32| {
+            vec![
+                block(&types, &[], vec![], branch(2, 1, 2)),
+                block(&types, &[], vec![], jump(3, &[0])),
+                block(&types, &[], vec![], jump(3, &[second])),
+                block(&types, &[3], vec![], ret(3)),
+            ]
+        };
+        assert_eq!(found(join(0)), [value(3)], "equal arguments");
+        assert_eq!(found(join(1)), [], "two values");
+        // 3 and 4 only feed each other once 0 has entered.
+        let cycle = vec![
+            block(&types, &[], vec![], jump(1, &[0])),
+            block(&types, &[3], vec![], branch(2, 2, 3)),
+            block(&types, &[], vec![], jump(4, &[3])),
+            block(&types, &[], vec![], ret(3)),
+            block(&types, &[4], vec![], jump(1, &[4])),
+        ];
+        assert_eq!(
+            found(cycle),
+            [value(3), value(4)],
+            "one value enters the cycle"
+        );
+        let entry = vec![block(&types, &[3], vec![], jump(0, &[0]))];
+        assert_eq!(found(entry), [], "the entry block's parameter is fixed");
+        let target = vec![
+            block(&types, &[], vec![], branch(2, 1, 2)),
+            block(&types, &[3], vec![], ret(3)),
+            block(&types, &[], vec![], jump(1, &[0])),
+        ];
+        assert_eq!(found(target), [], "a match target's parameter is fixed");
     }
 
     #[test]

@@ -5,8 +5,8 @@
 //! assertion, so one run lists each case accepted or not decided by the checker.
 
 use super::{MAIN, judge, rejected};
-use crate::{CompilationFailure, CompilerLimits, SourceInput};
 use crate::semantic::decisions::{Decision, decisions};
+use crate::{CompilationFailure, CompilerLimits, SourceInput};
 
 /// The callees whose requirements the cases owe at their calls.
 const BOUNDS: &str = "
@@ -62,7 +62,10 @@ pub(super) fn module_verdict_of(types: &str, items: &str) -> (bool, String) {
 pub(super) fn module_judge(types: &str, items: &str) -> Result<(), CompilationFailure> {
     let limits = CompilerLimits::default();
     let graph = crate::form_module_graph(
-        SourceInput::new("modules.wfg", b"pkg: [std::process];\n\nentry main = pkg::main;\n"),
+        SourceInput::new(
+            "modules.wfg",
+            b"pkg: [std::process];\n\nentry main = pkg::main;\n",
+        ),
         limits,
     )
     .expect("one module's graph forms");
@@ -70,7 +73,10 @@ pub(super) fn module_judge(types: &str, items: &str) -> Result<(), CompilationFa
         "{types}public fn main() -> status: std::process::ExitStatus pure doc \"Runs the case.\";\n"
     );
     let body = format!("{items}{BOUNDS}{MAIN}");
-    let records: [(&str, &[u8]); 2] = [("module.wfm", interface.as_bytes()), ("main.wf", body.as_bytes())];
+    let records: [(&str, &[u8]); 2] = [
+        ("module.wfm", interface.as_bytes()),
+        ("main.wf", body.as_bytes()),
+    ];
     let inputs = crate::driver::tests::module_inputs(&graph, &records);
     crate::check_module_program(&graph, &inputs, limits)
 }
@@ -343,7 +349,11 @@ fn an_operation_whose_domain_fails_at_an_input_is_rejected() {
         // ineg(i64::MIN) is outside i64.
         (
             "negation-of-the-least-value",
-            probe("x: i64", "", "  let r = ineg(x);\n  at_least(value: r, floor: r);\n"),
+            probe(
+                "x: i64",
+                "",
+                "  let r = ineg(x);\n  at_least(value: r, floor: r);\n",
+            ),
         ),
         // iabs(i64::MIN) is outside i64.
         (

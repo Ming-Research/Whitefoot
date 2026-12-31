@@ -12,7 +12,9 @@ use super::reads::Posed;
 fn theory_calls(items: &str) -> usize {
     let (kept, _) = checked(items, "probe");
     let mut state = kept.state().expect("the state forms");
-    let (_, work) = kept.judged(&mut state, Shortcuts::On).expect("the sources form");
+    let (_, work) = kept
+        .judged(&mut state, Shortcuts::On)
+        .expect("the sources form");
     work.theory.calls
 }
 
@@ -21,9 +23,16 @@ fn theory_calls(items: &str) -> usize {
 fn theory_calls_of(items: &str, name: &str) -> usize {
     let posed = Posed::of(items, "probe");
     let mut state = posed.kept.state().expect("the state forms");
-    let _ = posed.kept.judged(&mut state, Shortcuts::On).expect("the sources form");
+    let _ = posed
+        .kept
+        .judged(&mut state, Shortcuts::On)
+        .expect("the sources form");
     let (point, goal) = posed.goal(&mut state, name);
-    judge(&mut state, point, &goal).expect("judged").work.theory.calls
+    judge(&mut state, point, &goal)
+        .expect("judged")
+        .work
+        .theory
+        .calls
 }
 
 /// The branches of a chain append a different number of elements each, and one
@@ -43,7 +52,10 @@ fn an_element_taken_after_branches_that_append_asks_ten_times_as_much_at_most_wh
     };
     let [few, many] = [6, 12].map(|arms| theory_calls_of(&window(arms), "same"));
     eprintln!("{few} calls at 6 arms, {many} at 12");
-    assert!(few > 0 && many <= 10 * few, "{few} calls at 6 arms, {many} at 12");
+    assert!(
+        few > 0 && many <= 10 * few,
+        "{few} calls at 6 arms, {many} at 12"
+    );
 }
 
 /// `depth` references, each to one of two fields of what the one before
@@ -52,12 +64,22 @@ fn descent(depth: usize, signature: &str, body: &str) -> String {
     let mut out = "struct S0 {\n  a: u64;\n  b: u64;\n}\n\n".to_owned();
     for level in 1..=depth {
         let below = level - 1;
-        let _ = write!(out, "struct S{level} {{\n  a: S{below};\n  b: S{below};\n}}\n\n");
+        let _ = write!(
+            out,
+            "struct S{level} {{\n  a: S{below};\n  b: S{below};\n}}\n\n"
+        );
     }
     let _ = writeln!(out, "fn probe(s: &S{depth}, {signature} {{");
     for level in 1..=depth {
-        let from = if level == 1 { "s".to_owned() } else { format!("p{}", level - 1) };
-        let _ = write!(out, "  let p{level} = &{from}^.a;\n  if n > {level}_u64 {{\n    set p{level} = &{from}^.b;\n  }}\n");
+        let from = if level == 1 {
+            "s".to_owned()
+        } else {
+            format!("p{}", level - 1)
+        };
+        let _ = write!(
+            out,
+            "  let p{level} = &{from}^.a;\n  if n > {level}_u64 {{\n    set p{level} = &{from}^.b;\n  }}\n"
+        );
     }
     out.push_str(body);
     out.push_str("}\n");
@@ -72,12 +94,20 @@ fn a_fact_read_through_a_descent_adds_the_same_calls_at_each_level() {
         theory_calls(&descent(
             depth,
             "cells: &[u64], k: u64, n: u64) -> result: unit reads(s), writes(cells)",
-            &format!("  if p{depth}^.a < 5_u64 {{\n    set cells^[k] = 1_u64;\n  }}\n  return unit;\n"),
+            &format!(
+                "  if p{depth}^.a < 5_u64 {{\n    set cells^[k] = 1_u64;\n  }}\n  return unit;\n"
+            ),
         ))
     });
     eprintln!("{calls:?} calls at 4, 6, 8 and 10 levels");
-    let more = calls.windows(2).map(|pair| pair[1].saturating_sub(pair[0])).collect::<Vec<_>>();
-    assert!(more[0] > 0 && more.iter().all(|step| *step == more[0]), "{calls:?} at 4, 6, 8 and 10 levels");
+    let more = calls
+        .windows(2)
+        .map(|pair| pair[1].saturating_sub(pair[0]))
+        .collect::<Vec<_>>();
+    assert!(
+        more[0] > 0 && more.iter().all(|step| *step == more[0]),
+        "{calls:?} at 4, 6, 8 and 10 levels"
+    );
 }
 
 /// A sum of the value read through the last reference.
@@ -91,5 +121,8 @@ fn a_value_read_through_a_descent_asks_at_most_twice_as_much_at_ten_levels_as_at
         ))
     });
     eprintln!("{few} calls at 6 levels, {many} at 10");
-    assert!(few > 0 && many <= 2 * few, "{few} calls at 6 levels, {many} at 10");
+    assert!(
+        few > 0 && many <= 2 * few,
+        "{few} calls at 6 levels, {many} at 10"
+    );
 }
