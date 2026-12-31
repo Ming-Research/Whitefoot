@@ -47,8 +47,8 @@ def branch (fn : SourceFn) (p : SPos) (pi : PosInfo) (i : Nat) : Bool :=
   let target := testEdge fn.body p pi.stmt pi.next i
   (testTarget posInfo fn p 0 [] pi.stmt i target).all fun a => phase a.1.2
 
-/-- Ordinary bindings, assignments and two-way tests. A call or
-object operation would need its own continuation proof. -/
+/-- Ordinary bindings, assignments, two-way tests, conditional values and
+deliveries. A call or object operation would need its own continuation proof. -/
 def statement (prm : RowParams) (src : Source) (name : String) (fn : SourceFn)
     (p : SPos) (pi : PosInfo) : Bool :=
   let s := pi.stmt
@@ -61,7 +61,12 @@ def statement (prm : RowParams) (src : Source) (name : String) (fn : SourceFn)
       (s.kids.find? (·.prod == "ordinary_let_rhs")).any expr) ||
      (s.prod == "set_stmt" && (updateOf prm src s).isNone &&
       (targetUpdateOf? prm src name s).isNone && expr s) ||
-     (s.prod == "if_stmt" && expr s && branch fn p pi 0 && branch fn p pi 1))
+     (s.prod == "if_stmt" && expr s && branch fn p pi 0 && branch fn p pi 1) ||
+     (s.prod == "let_stmt" && (formOf s).isNone &&
+      (valueForm? s).any (fun v => v.prod == "value_if" && expr v) && branch fn p pi 0 && branch fn p pi 1) ||
+     (s.prod == "value_if" && expr s && branch fn p pi 0 && branch fn p pi 1) ||
+     (s.prod == "give_stmt" &&
+      (enclosingInit fn.body p).any (fun q => afterEdge fn p 0 (followingWith fn.body q.1)) && expr s))
 
 def resume (code : SiteCode) (s : SourceSite) (fn : SourceFn) : Bool :=
   (s.positions.getLast?.bind fun last =>
@@ -135,8 +140,10 @@ theorem zero (ok : statement prm src pt.fn fn pt.pos pi = true) (start : pt.phas
   have edge := ok.1.1.1.1.2
   have low : ¬ leavePhase 0 ≤ 0 := by decide
   have other : ((0 : Nat) == 1) = false := rfl
-  rcases ok.2 with (⟨⟨⟨kind, form⟩, value⟩, rhs⟩ | ⟨⟨⟨kind, update⟩, target⟩, expr⟩) |
-      ⟨⟨⟨kind, expr⟩, yes⟩, no⟩
+  have later : ((0 : Nat) == 13) = false := rfl
+  rcases ok.2 with ((((⟨⟨⟨kind, form⟩, value⟩, rhs⟩ | ⟨⟨⟨kind, update⟩, target⟩, expr⟩) |
+      ⟨⟨⟨kind, expr⟩, yes⟩, no⟩) | ⟨⟨⟨⟨kind, form⟩, value⟩, yes⟩, no⟩) | ⟨⟨⟨kind, expr⟩, yes⟩, no⟩) |
+      ⟨⟨kind, init⟩, expr⟩
   · obtain ⟨r, found, expr⟩ := (Option.any_eq_true _ _).mp rhs
     obtain ⟨e, atExpr, plain⟩ := (Option.any_eq_true _ _).mp expr
     simp only [expression, Bool.and_eq_true, Option.isNone_iff_eq_none] at plain
@@ -170,6 +177,37 @@ theorem zero (ok : statement prm src pt.fn fn pt.pos pi = true) (start : pt.phas
     · exact choose (pt := pt) yes
     · exact choose (pt := pt) no
     · exact .outside _
+  · obtain ⟨v, found, both⟩ := (Option.any_eq_true _ _).mp value
+    obtain ⟨two, expr⟩ := Bool.and_eq_true_iff.mp both
+    obtain ⟨e, atExpr, plain⟩ := (Option.any_eq_true _ _).mp expr
+    simp only [expression, Bool.and_eq_true, Option.isNone_iff_eq_none] at plain
+    obtain ⟨⟨⟨⟨call, object⟩, instance_⟩, _⟩, _⟩ := plain
+    simp only [stmtRow, start, kind, form, found, two, atExpr, call, object, instance_, beq_self_eq_true,
+      ↓reduceIte, low, other, Bool.false_eq_true, List.append_nil]
+    apply RowFinishes.of_withExpr
+    intro h
+    split
+    · exact choose (pt := pt) yes
+    · exact choose (pt := pt) no
+    · exact .outside _
+  · obtain ⟨e, atExpr, plain⟩ := (Option.any_eq_true _ _).mp expr
+    simp only [expression, Bool.and_eq_true, Option.isNone_iff_eq_none] at plain
+    obtain ⟨⟨⟨⟨call, object⟩, instance_⟩, _⟩, _⟩ := plain
+    simp only [stmtRow, start, kind, atExpr, call, object, instance_, beq_self_eq_true,
+      ↓reduceIte, low, other, Bool.false_eq_true, List.append_nil]
+    apply RowFinishes.of_withExpr
+    intro h
+    split
+    · exact choose (pt := pt) yes
+    · exact choose (pt := pt) no
+    · exact .outside _
+  · obtain ⟨⟨q, x⟩, owner, leads⟩ := (Option.any_eq_true _ _).mp init
+    obtain ⟨e, atExpr, plain⟩ := (Option.any_eq_true _ _).mp expr
+    simp only [expression, Bool.and_eq_true, Option.isNone_iff_eq_none] at plain
+    obtain ⟨⟨⟨⟨call, object⟩, instance_⟩, _⟩, _⟩ := plain
+    simp only [stmtRow, start, kind, owner, atExpr, call, object, instance_, ↓reduceIte, low, other, later,
+      Bool.or_self, Bool.false_eq_true]
+    exact RowFinishes.of_withExpr fun _ => .write _ _ _ (edge_go leads)
 
 #print axioms zero
 
@@ -202,10 +240,13 @@ theorem source (ok : statement prm src pt.fn fn pt.pos pi = true)
     Option.isNone_iff_eq_none] at conditions
   have moves := conditions.1.1.1.1.1
   have kind : pi.stmt.prod ≠ "return_stmt" := by
-    rcases conditions.2 with (bind | set) | test
+    rcases conditions.2 with ((((bind | set) | test) | value) | inner) | give
     · rw [bind.1.1.1]; decide
     · rw [set.1.1.1]; decide
     · rw [test.1.1.1]; decide
+    · rw [value.1.1.1.1]; decide
+    · rw [inner.1.1.1]; decide
+    · rw [give.1.1]; decide
   have list : listStage? prm src pt.fn pi.stmt pt.phase = none := by
     simp [listStage?, kind]
   simp only [sourceRowOf, sourceRowWith, plain, known, info, list, moves]

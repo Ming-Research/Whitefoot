@@ -20,7 +20,7 @@ def sharedNames (code : SiteCode) (roots : List String) : Bool :=
         !(usedRefs fn [p]).contains r && !(boundRefs fn p pi.here).contains r
 
 def Homes (roots : List String) (a : ActId) (pt : SourcePt) : Prop :=
-  ∀ r ∈ roots, (homeIn pt.inside a r).1 = []
+  (∀ r ∈ roots, (homeIn pt.inside a r).1 = []) ∧ (pt.inside.isSome = true → a.1 ≠ [])
 
 namespace Homes
 
@@ -49,7 +49,7 @@ theorem member (checked : sharedNames code roots = true)
   rw [keeps, ite_eq_right (by decide)]
   change (((outerNames pt.inside a (namesOutside fn p pi.here)).lookup r).getD own).1 = []
   rw [seen]
-  exact before r hr
+  exact before.1 r hr
 
 theorem back (before : Homes roots a pt) (plain : q.caller = none) :
     Homes roots a (backTo pt.inside q) := by
@@ -59,9 +59,9 @@ theorem back (before : Homes roots a pt) (plain : q.caller = none) :
     | some v =>
       simp only [backTo, MemberAt.next, plain]
       split <;> rfl
-  intro r hr
+  refine ⟨fun r hr => ?_, fun inside => before.2 (by rwa [same] at inside)⟩
   rw [same]
-  exact before r hr
+  exact before.1 r hr
 
 theorem entry (ok : ReferenceRun code) (checked : sharedNames code roots = true)
     (before : Homes roots a pt) (mem : s ∈ code.sites)
@@ -69,7 +69,7 @@ theorem entry (ok : ReferenceRun code) (checked : sharedNames code roots = true)
     {es : Launch.Entries SourcePt}
     (made : s.positions.mapM (siteMember code.base.params code.base.source s fn pt.inside a pt.refs) =
       .ok es) {j : Nat} {e : SourcePt × Launch.Args} (actual : es[j]? = some e)
-    (own : ActId) : Homes roots own e.1 := by
+    (own : ActId) (away : own.1 ≠ []) : Homes roots own e.1 := by
   obtain ⟨p, source, created⟩ :=
     (ReferenceChecks.runEntries (c := code) (pt := pt) form made).2 j e actual
   have part := List.mem_of_getElem? source
@@ -84,7 +84,7 @@ theorem entry (ok : ReferenceRun code) (checked : sharedNames code roots = true)
   · rw [ownRow]
     have h := member checked mem found posP info before (pt.refs.map (·.1)) own
     unfold MemberAt.next
-    split <;> exact h
+    split <;> exact ⟨h, fun _ => away⟩
 
 #print axioms member
 #print axioms entry
@@ -135,6 +135,52 @@ theorem sameInside (ok : ReferenceRun c.code) (past : Followed c env m L)
 
 #print axioms sameInside
 
+/-- Relocation into a member moves only places of the member's own activation. -/
+theorem _root_.Kernel.ReferenceRoots.External.relocated {inside : Option MemberAt} {a : ActId} {h : Held}
+    (away : inside.isSome = true → a.1 ≠ []) (outer : External h) :
+    External (match inside with
+      | none => h
+      | some v => v.held a h) := by
+  cases inside with
+  | none => exact outer
+  | some v =>
+    have still : ∀ p ∈ h.places, v.place a p = p := by
+      intro p hp
+      unfold MemberAt.place
+      split
+      · rename_i b n root
+        split
+        · rename_i own
+          exact (away rfl (own ▸ outer p hp b n root)).elim
+        · rfl
+      · rfl
+    show External (v.held a h)
+    intro p hp b n root
+    cases h with
+    | owned u => exact outer p hp b n root
+    | ref q ks =>
+      rcases ref_places.mp hp with rfl | mem
+      · rw [still q (ref_places.mpr (.inl rfl))] at root
+        exact outer q (ref_places.mpr (.inl rfl)) b n root
+      · obtain ⟨k, hk, rfl⟩ := List.mem_map.mp mem
+        have old := ref_places.mpr (.inr hk)
+        rw [still k old] at root
+        exact outer k old b n root
+    | range base es ks =>
+      rcases range_places.mp hp with mem | rfl | mem
+      · obtain ⟨k, hk, rfl⟩ := List.mem_map.mp mem
+        have old := range_places.mpr (.inl hk)
+        rw [still k old] at root
+        exact outer k old b n root
+      · have old := range_places.mpr (.inr (.inl rfl))
+        change (v.place a base.toPlace).root = _ at root
+        rw [still base.toPlace old] at root
+        exact outer base.toPlace old b n root
+      · obtain ⟨k, hk, rfl⟩ := List.mem_map.mp mem
+        have old := range_places.mpr (.inr (.inr hk))
+        rw [still k old] at root
+        exact outer k old b n root
+
 /-- At a direct borrow, member relocation changes the activation and
 leaves the selected path intact. -/
 theorem borrow {pt : SourcePt} {a : ActId} {r : String} (before : Homes roots a pt)
@@ -151,7 +197,7 @@ theorem borrow {pt : SourcePt} {a : ActId} {r : String} (before : Homes roots a 
   intro p hp b name eq
   change p ∈ [Place.mk (.binding (homeIn pt.inside a r) r) path] at hp
   rw [List.mem_singleton.mp hp] at eq
-  exact (Root.binding.inj eq).1 ▸ before r mem
+  exact (Root.binding.inj eq).1 ▸ before.1 r mem
 
 #print axioms borrow
 

@@ -134,8 +134,8 @@ def ungrounded (c : SiteCode) : List String :=
   ReferenceHandBackTesting.refusals c roots ++
     at_ "control" (fun f p pi => pi.stmt.prod != "return_stmt" &&
       !ReferenceControls.statement prm src f.name f p pi) ++
-    at_ "write" (fun _ p pi => pi.stmt.prod != "return_stmt" &&
-      !ReferenceRoots.writesChecked c roots prm src p pi)
+    at_ "write" (fun f p pi => pi.stmt.prod != "return_stmt" &&
+      !ReferenceRoots.writesChecked c roots prm src f p pi)
 
 def grouped (src : Source) (sites : List Listed) : SiteCode :=
   ⟨codeOf src, sites.map fun (first, count, form) => { fn := "main", first, count, form }⟩

@@ -32,10 +32,13 @@ private theorem kinds (checked : outerChecked code roots = true) (mem : fn ∈ c
     decide
   · have plain := (Bool.and_eq_true_iff.mp test).1
     simp only [ReferenceControls.statement, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at plain
-    rcases plain.2 with (bind | set) | branch
+    rcases plain.2 with ((((bind | set) | branch) | value) | inner) | give
     · rw [bind.1.1.1]; decide
     · rw [set.1.1.1]; decide
     · rw [branch.1.1.1]; decide
+    · rw [value.1.1.1.1]; decide
+    · rw [inner.1.1.1]; decide
+    · rw [give.1.1]; decide
 
 private theorem noHeader (checked : outerChecked code roots = true)
     (mem : fn ∈ code.base.source.fns) (n : FlowNode) :

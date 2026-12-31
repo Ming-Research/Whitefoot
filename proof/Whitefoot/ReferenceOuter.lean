@@ -120,7 +120,7 @@ def outerChecked (code : SiteCode) (roots : List String) : Bool :=
     (posInfo fn p).all fun pi =>
       if pi.stmt.prod = "return_stmt" then returnChecked code fn p pi
       else statement code.base.params code.base.source fn.name fn p pi &&
-        writesChecked code roots code.base.params code.base.source p pi
+        writesChecked code roots code.base.params code.base.source fn p pi
 
 namespace OuterRow
 
@@ -172,7 +172,7 @@ theorem statementRow (homes : Homes roots a pt) (plain : pt.caller = none)
     (known : code.base.source.fn? pt.fn = some fn) (info : posInfo fn pt.pos = some pi)
     (stage : phase pt.phase = true ∨ pt.phase = 4)
     (ok : statement code.base.params code.base.source pt.fn fn pt.pos pi = true)
-    (checked : writesChecked code roots code.base.params code.base.source pt.pos pi = true) :
+    (checked : writesChecked code roots code.base.params code.base.source fn pt.pos pi = true) :
     OuterRow code a (sourceRowOf code.base.params code.base.source posInfo pt a) := by
   rcases stage with ordinary | fourthPhase
   · have keep := Keeps.source homes ok checked known info plain ordinary
@@ -319,7 +319,7 @@ theorem site {s : SourceSite} (ok : ReferenceRun c.code)
             · obtain ⟨stage, group⟩ := Bool.and_eq_true_iff.mp leave
               exact .inr ⟨eq_of_beq stage, group⟩
           · intro j e actual _ _ _
-            refine ⟨Homes.entry ok checked before.1 mem found form made actual _, ?_⟩
+            refine ⟨Homes.entry ok checked before.1 mem found form made actual _ (by simp), ?_⟩
             obtain ⟨p, _, created⟩ :=
               (ReferenceChecks.runEntries (c := c.code) (pt := f.point) form made).2 j e actual
             obtain ⟨_, _, ⟨_, _, called⟩ | own⟩ := RowReasons.siteMember_entry created
@@ -338,9 +338,10 @@ theorem away (ok : ReferenceRun c.code) (tested : ReferenceControls.checked c.co
       (n.members.drop m.members.length) ctl := by
   have same := Homes.sameInside ok past run noSite
   have keep : ∀ q : SourcePt, q.inside = f.point.inside → Homes roots f.act q := by
-    intro q eq r hr
+    intro q eq
+    refine ⟨fun r hr => ?_, fun inside => before.1.2 (by rwa [eq] at inside)⟩
     rw [eq]
-    exact before.1 r hr
+    exact before.1.1 r hr
   have row := run.row
   change execRow t.reach (c.code.rowAt f.point f.act) m.store [] = .ok store evs ctl at row
   have actual := ok.running past run
@@ -379,8 +380,9 @@ theorem reached (ok : ReferenceRun c.code) (tested : ReferenceControls.checked c
     rw [List.mem_singleton.mp hg]
     show Located c.code roots c.start.act (Code.entry c.code)
     constructor
-    · intro r _
-      simp [SourcePt.inside, c.code.entry_caller, homeIn, EntryStart.act]
+    · refine ⟨fun r _ => ?_, fun inside => ?_⟩
+      · simp [SourcePt.inside, c.code.entry_caller, homeIn, EntryStart.act]
+      · simp [SourcePt.inside, c.code.entry_caller] at inside
     · intro _
       refine .inl (.inl ?_)
       change ReferenceControls.phase c.code.base.source.entryPt.phase = true

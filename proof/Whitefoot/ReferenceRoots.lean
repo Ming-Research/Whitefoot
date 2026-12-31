@@ -17,9 +17,50 @@ namespace Kernel.ReferenceRoots
 def External (h : Held) : Prop :=
   ∀ p ∈ h.places, ∀ a r, p.root = .binding a r → a.1 = []
 
-def Output (code : SiteCode) (r : String) : Prop :=
-  ∃ s ∈ code.sites, ∃ fn, code.base.source.fn? s.fn = some fn ∧
-    ∃ member ∈ s.solo, r ∈ (FnReads.of code.base.params code.base.source fn).outputs member
+/-- The binding whose value an expression copies, where it is a bare name and
+no measure. -/
+def aliased (prm : RowParams) (src : Source) (scope : List (String × String)) (e : Tree) : Option String :=
+  match e.kids with
+  | [.node "atom" [.node "place" [.node "pbase" [.leaf x]]]] =>
+    if (measured? prm src (.node "place" [.node "pbase" [.leaf x]])).isNone then scope.lookup x.text else none
+  | _ => none
+
+/-- The names some member hands back. -/
+def written (code : SiteCode) : List String :=
+  code.sites.flatMap fun s => (code.base.source.fn? s.fn).toList.flatMap fun fn =>
+    s.solo.flatMap fun member => (FnReads.of code.base.params code.base.source fn).outputs member
+
+/-- Each binding given a value by copying another, with the binding copied. -/
+def feeds (code : SiteCode) : List (String × String) :=
+  code.base.source.fns.flatMap fun fn => (bodyPositions fn.body).filterMap fun p =>
+    (posInfo fn p).bind fun pi => (sourceBindingAt fn p).bind fun b => b.value.bind fun e =>
+      (aliased code.base.params code.base.source pi.scope e).map (b.name, ·)
+
+/-- Add the names that those listed are copied from, `fuel` times. -/
+def carriedFrom (pairs : List (String × String)) : Nat → List String → List String
+  | 0, names => names
+  | fuel + 1, names => carriedFrom pairs fuel
+      (names ++ pairs.filterMap fun (to, source) =>
+        if names.contains to && !names.contains source then some source else none)
+
+/-- The names handed back and those whose values they may copy. -/
+def carried (code : SiteCode) : List String :=
+  carriedFrom (feeds code) (feeds code).length (written code)
+
+theorem carriedFrom.keeps {pairs : List (String × String)} {fuel : Nat} {names : List String} {r : String}
+    (mem : r ∈ names) : r ∈ carriedFrom pairs fuel names := by
+  induction fuel generalizing names with
+  | zero => exact mem
+  | succ fuel ih => exact ih (List.mem_append_left _ mem)
+
+/-- A binding whose value may be handed back, directly or through copies. -/
+def Output (code : SiteCode) (r : String) : Prop := r ∈ carried code
+
+theorem Output.of_member {code : SiteCode} {s : SourceSite} {fn : SourceFn} {member : SoloMember} {r : String}
+    (site : s ∈ code.sites) (found : code.base.source.fn? s.fn = some fn) (child : member ∈ s.solo)
+    (out : r ∈ (FnReads.of code.base.params code.base.source fn).outputs member) : Output code r :=
+  carriedFrom.keeps (List.mem_flatMap.mpr ⟨s, site, List.mem_flatMap.mpr
+    ⟨fn, by rw [found]; exact List.mem_singleton.mpr rfl, List.mem_flatMap.mpr ⟨member, child, out⟩⟩⟩)
 
 def Stored (code : SiteCode) (s : Store) : Prop :=
   ∀ a r, Output code r → ∀ h, s.root? (.binding a r) = some h → External h
@@ -135,8 +176,7 @@ theorem safeReturns (ok : ReferenceRun c.code) (tested : ReferenceControls.check
   obtain ⟨_, _, site, member, _, child, index, _, fn, found, names, _⟩ :=
     ReferenceDelivery.Routed.reached ok tested past run.live t
       (List.mem_of_find?_eq_some run.lookup) f facing d due
-  have out : Output c.code r :=
-    ⟨site, member, fn, found, child, List.mem_of_getElem? index, names ▸ mem⟩
+  have out : Output c.code r := .of_member member found (List.mem_of_getElem? index) (names ▸ mem)
   have root := stores past run.live f.act r out h lookup p hp f.act x eq
   have free := past.freeActivation (a := f.act) (.inl root)
   rw [free] at due
@@ -155,21 +195,16 @@ end Kernel.ReferenceRoots
 namespace Kernel.ReferenceRoots
 
 /-- The machine adds private bindings for operands before the references
-read by preparation. These names must be disjoint from reference outputs. -/
+read by preparation. These names must be disjoint from the carried ones. -/
 def sourceNames (code : SiteCode) : Bool :=
-  code.sites.all fun site => (code.base.source.fn? site.fn).any fun fn =>
-    site.solo.all fun member =>
-      ((FnReads.of code.base.params code.base.source fn).outputs member).all fun r =>
-        r.toList.head? != some '%'
+  (carried code).all fun r => r.toList.head? != some '%'
 
 variable {code : SiteCode} {args : List (String × Held)}
 
 theorem sourceNames.privateArg (checked : sourceNames code = true) (x : String) :
     ¬ Output code ("%arg." ++ x) := by
-  rintro ⟨site, mem, fn, found, member, part, out⟩
-  have test := List.all_eq_true.mp checked site mem
-  rw [found, Option.any_some] at test
-  have first := List.all_eq_true.mp (List.all_eq_true.mp test member part) _ out
+  intro out
+  have first := List.all_eq_true.mp checked _ out
   rw [String.toList_append] at first
   cases first
 

@@ -10,7 +10,7 @@ end: that of the source run in order (`MemberProbe.wrongWithSkipped`), with the
 slots written here.
 
 No rule of the source checks is taken for granted. The programs with loops,
-aliases and calls lie outside what `CheckedRoots` accepts, and the ledger must
+exchanges and calls lie outside what `CheckedRoots` accepts, and the ledger must
 follow them all the same. -/
 
 namespace ReferenceHandBackTesting
@@ -366,8 +366,8 @@ def refusals (c : SiteCode) (roots : List String) : List String :=
     if got == expected then none else some s!"{p.name}: refused by {got}, expected {expected}"
   unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
 
--- The proof does not follow loops, copies of a reference or calls, so the
--- source checks must refuse the programs above that have them.
+-- The proof does not follow loops, the exchange or calls, so the source
+-- checks must refuse the programs above that have them.
 #guard outside.all fun x => !accepted x.program.code roots &&
   !accepted x.program.code [binderName "a" [0]] && !accepted x.program.code []
 
@@ -389,5 +389,19 @@ def changed (writer sibling : String) : SiteCode :=
 #guard !accepted (changed "  let u = q^;" "  set q = &a[2_u64];") roots
 -- The new binding names what the sibling declares.
 #guard !accepted (changed "  let u = 7_u64;" "  set q = &u;") roots
+
+/-- Both arms of a conditional deliver a reference, one through a local copy,
+and a later group rebinds it. -/
+def delivering : SiteCode :=
+  ({ twoWriters with
+      source := mainOf ["  let x = 0_u64;", "  let y = 0_u64;", "  let r = if x == 0_u64 {", "    let t = &x;",
+        "    give t;", "  } else {", "    give &y;", "  }", "  let k = 1_u64;", "  let v = r^;", "  set r = &y;",
+        "  let j = 2_u64;", "  let w = r^;"]
+      sites := some [run [2] 2, run [5] 2] } : Program).code
+
+#guard accepted delivering [binderName "x" [0], binderName "y" [1]]
+-- The copy's own source and the direct delivery are both followed.
+#guard !accepted delivering [binderName "x" [0]]
+#guard !accepted delivering [binderName "y" [1]]
 
 end ReferenceHandBackTesting

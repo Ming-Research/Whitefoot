@@ -82,6 +82,37 @@ theorem write {r : String} {h : Held} {next : Row SourcePt}
     cases inside <;> exact safe out
   · cases row
 
+/-- An owned value names no place, so it may be written anywhere. -/
+theorem writeOwned {v : Owned} {next : Row SourcePt} (rest : Keeps code inside a next) :
+    Keeps code inside a (.write p (.owned v) next) := by
+  intro reach s t acc evs ctl direct before row
+  cases inside <;> simp only [relocated, MemberAt.row, MemberAt.held, execRow] at row
+  all_goals
+    split at row
+    · rename_i u _ put
+      have kept : Stored code u := before.put put (by
+        intro _ _ _ _ _ _ same
+        cases same
+        exact External.owned _)
+      exact rest direct kept row
+    · cases row
+
+/-- A read of a binding that may be handed back yields the value stored for it. -/
+theorem readCarried {r : String} (away : inside.isSome = true → a.1 ≠ []) (out : Output code r)
+    (rest : ∀ h, External (match inside with
+      | none => h
+      | some v => v.held a h) → Keeps code inside a (k h)) :
+    Keeps code inside a (.read (.binding a r) k) := by
+  intro reach s t acc evs ctl direct before row
+  have moved : relocated inside a (.read (.binding a r) k) =
+      .read (.binding (homeIn inside a r) r) fun h => relocated inside a (k h) := by
+    cases inside <;> simp [relocated, MemberAt.row, MemberAt.place, Place.binding, homeIn]
+  rw [moved] at row
+  have here : (Place.binding (homeIn inside a r) r).redirectBy reach.redirect =
+      .binding (homeIn inside a r) r := by rw [direct]; rfl
+  obtain ⟨_, h, got, ran⟩ := Varied.of_read here row
+  exact rest h (External.relocated away (before _ r out h got)) direct before ran
+
 private theorem operands : OperandRelation (fun (row _ : Row SourcePt) => Keeps code inside a row) where
   outside := fun why => outside why
   read := fun _ _ _ h => read h
@@ -98,7 +129,13 @@ theorem atoms {ns : List Tree} {cont : List Held → Row SourcePt}
     Keeps code inside a (withAtoms prm src a scope fuel ns cont) :=
   (operands (code := code) (inside := inside) (a := a)).atoms prm src a scope fuel ns cont cont rest
 
+theorem place {n : Tree} {k : KeyedPlace → Row SourcePt} (rest : ∀ q, Keeps code inside a (k q)) :
+    Keeps code inside a (withPlace prm src a scope fuel n k) :=
+  ((operands (code := code) (inside := inside) (a := a)).operands prm src a scope fuel).2.1 n k k rest
+
 #print axioms write
+#print axioms writeOwned
+#print axioms readCarried
 #print axioms atom
 #print axioms atoms
 
@@ -227,18 +264,14 @@ namespace Kernel.ReferenceRoots
 
 /-- Check the resolved binding, including the temporary used when
 an assignment displaces a previous value. -/
-def outsideOutputs (code : SiteCode) (name : String) : Bool :=
-  code.sites.all fun s => (code.base.source.fn? s.fn).all fun fn =>
-    s.solo.all fun member =>
-      !((FnReads.of code.base.params code.base.source fn).outputs member).contains name
+def outsideOutputs (code : SiteCode) (name : String) : Bool := !(carried code).contains name
 
 theorem outsideOutputs.absent {code : SiteCode} {name : String}
     (test : outsideOutputs code name = true) : ¬ Output code name := by
-  rintro ⟨s, hs, fn, found, m, hm, mem⟩
-  have all := List.all_eq_true.mp test s hs
-  rw [found, Option.all_some] at all
-  have absent := List.all_eq_true.mp all m hm
-  simp [mem] at absent
+  intro out
+  have here : (carried code).contains name = true := List.contains_iff_mem.mpr out
+  rw [outsideOutputs, here] at test
+  cases test
 
 def wholeName (scope : List (String × String)) (p : Tree) : Option String :=
   match p.kids with
@@ -302,8 +335,30 @@ theorem assign {h : Held} {old : Option TargetValue}
       intro value
       exact write (fun out => (outsideOutputs.absent temp out).elim) (write safe (rest _))
 
+/-- An assignment through a path writes an owned value, whichever binding the
+path leads to. -/
+theorem assignOwned {q : Place} {v : Owned} {old : Option TargetValue}
+    {go : List (Place × (Owned → List ObjId)) → Row SourcePt}
+    (temp : outsideOutputs code displacedName = true) (rest : ∀ rel, Keeps code inside a (go rel)) :
+    Keeps code inside a (match old with
+      | none => .outside "whether an assignment's target holds a value waits for part L4"
+      | some .vacant => .write q (.owned v) (go [])
+      | some (.held walk) =>
+        let saved := Place.binding a displacedName
+        .read q fun value => .write saved value (.write q (.owned v) (go [(saved, walk)]))) := by
+  cases old with
+  | none => exact outside _
+  | some policy =>
+    cases policy with
+    | vacant => exact writeOwned (rest [])
+    | held walk =>
+      apply read
+      intro value
+      exact write (fun out => (outsideOutputs.absent temp out).elim) (writeOwned (rest _))
+
 #print axioms whole
 #print axioms edgeKeeps
+#print axioms assignOwned
 #print axioms assign
 
 end Keeps
@@ -321,10 +376,25 @@ def noExchange (prm : RowParams) (src : Source) (e : Tree) : Bool :=
     | _ => true
   | _ => true
 
+/-- The forms whose value is owned whatever their operands hold. -/
+def ownedExpr (prm : RowParams) (src : Source) (e : Tree) : Bool :=
+  match e.kids with
+  | [_, .node "infix_tail" [_, _]] => true
+  | [.node "atom" [.leaf _]] => true
+  | [.node "truth_apply" (_ :: _)] => true
+  | [.node "call" ck] =>
+    match resolveCall prm src (.node "call" ck) with
+    | .operation _ => true
+    | .construction _ _ => true
+    | _ => false
+  | _ => false
+
+/-- A binding whose value may be handed back takes a direct borrow of a listed
+root or a copy of another such binding. -/
 def checkedValue (code : SiteCode) (roots : List String) (prm : RowParams)
     (src : Source) (scope : List (String × String)) (dest : String) (e : Tree) : Bool :=
   if outsideOutputs code dest then noExchange prm src e
-  else (borrowedRoot prm src scope e).any roots.contains
+  else (borrowedRoot prm src scope e).any roots.contains || (aliased prm src scope e).any (carried code).contains
 
 namespace Keeps
 
@@ -348,6 +418,79 @@ theorem expression (ok : noExchange prm src e = true)
     | (exfalso; apply forbidden <;> assumption)
     | split
 
+theorem owned (ok : ownedExpr prm src e = true) (rest : ∀ v, Keeps code inside a (k (.owned v))) :
+    Keeps code inside a (withExpr prm src a scope fuel e k) := by
+  unfold ownedExpr at ok
+  split at ok
+  · rename_i x op b shape
+    simp only [withExpr, shape, fromResult]
+    apply atoms
+    intro hs
+    repeat' first | exact outside _ | exact rest _ | split
+  · rename_i t shape
+    simp only [withExpr, shape]
+    cases fuel with
+    | zero => rw [withAtom]; exact outside _
+    | succ fuel =>
+      simp only [withAtom, Tree.kids]
+      split
+      · exact rest _
+      · exact outside _
+  · rename_i row args shape
+    simp only [withExpr, shape, fromResult]
+    apply atoms
+    intro hs
+    repeat' first | exact outside _ | exact rest _ | split
+  · rename_i ck shape
+    split at ok
+    · rename_i row op
+      simp only [withExpr, shape, op, fromResult]
+      apply atoms
+      intro hs
+      repeat' first | exact outside _ | exact rest _ | split
+    · rename_i tag fields op
+      simp only [withExpr, shape, op]
+      apply atoms
+      intro hs
+      repeat' first | exact outside _ | exact rest _ | split
+    · cases ok
+  · cases ok
+
+/-- A bare name is read whole from the activation it stands for. -/
+theorem copy {r : String} (away : inside.isSome = true → a.1 ≠ [])
+    (resolved : aliased prm src scope e = some r) (out : Output code r)
+    (rest : ∀ h, External (match inside with
+      | none => h
+      | some v => v.held a h) → Keeps code inside a (k h)) :
+    Keeps code inside a (withExpr prm src a scope fuel e k) := by
+  unfold aliased at resolved
+  split at resolved
+  · rename_i x shape
+    split at resolved
+    · rename_i plain
+      have bare := Option.isNone_iff_eq_none.mp plain
+      simp only [withExpr, shape]
+      cases fuel with
+      | zero => rw [withAtom]; exact outside _
+      | succ fuel =>
+        have kids : (Tree.node "atom" [.node "place" [.node "pbase" [.leaf x]]]).kids =
+            [.node "place" [.node "pbase" [.leaf x]]] := rfl
+        rw [withAtom, kids]
+        split
+        · grind
+        · grind
+        · grind
+        · rename_i p same
+          simp only [List.cons.injEq, and_true] at same
+          subst same
+          rw [bare]
+          have name : wholeName scope (.node "place" [.node "pbase" [.leaf x]]) = some r := by
+            simpa only [wholeName, Tree.kids] using resolved
+          exact whole name (readCarried away out rest)
+        · grind
+    · cases resolved
+  · cases resolved
+
 theorem value (homes : Homes roots a pt)
     (ok : checkedValue code roots prm src scope dest e = true)
     (rest : ∀ h, (Output code dest → External (match pt.inside with
@@ -358,10 +501,15 @@ theorem value (homes : Homes roots a pt)
   split at ok
   · rename_i absent
     exact expression ok fun h => rest h fun out => (outsideOutputs.absent absent out).elim
-  · obtain ⟨r, resolved, mem⟩ := (Option.any_eq_true _ _).mp ok
-    exact borrow resolved fun path => rest _ fun _ => homes.borrow (by simpa using mem) path
+  · rcases Bool.or_eq_true_iff.mp ok with ok | ok
+    · obtain ⟨r, resolved, mem⟩ := (Option.any_eq_true _ _).mp ok
+      exact borrow resolved fun path => rest _ fun _ => homes.borrow (by simpa using mem) path
+    · obtain ⟨r, resolved, mem⟩ := (Option.any_eq_true _ _).mp ok
+      exact copy homes.2 resolved (List.contains_iff_mem.mp mem) fun h outer => rest h fun _ => outer
 
 #print axioms expression
+#print axioms owned
+#print axioms copy
 #print axioms value
 
 end Keeps
@@ -370,7 +518,7 @@ end Kernel.ReferenceRoots
 namespace Kernel.ReferenceRoots
 
 def writesChecked (code : SiteCode) (roots : List String) (prm : RowParams) (src : Source)
-    (pos : SPos) (pi : PosInfo) : Bool :=
+    (fn : SourceFn) (pos : SPos) (pi : PosInfo) : Bool :=
   let s := pi.stmt
   let expr := fun t : Tree => t.kids.find? (·.prod == "expr")
   let check := checkedValue code roots prm src pi.scope
@@ -378,12 +526,18 @@ def writesChecked (code : SiteCode) (roots : List String) (prm : RowParams) (src
     let x := match s.kids with
       | _ :: .leaf t :: _ => t.text
       | _ => ""
-    (s.kids.find? (·.prod == "ordinary_let_rhs")).any fun rhs =>
+    match valueForm? s with
+    | some v => (expr v).any (noExchange prm src)
+    | none => (s.kids.find? (·.prod == "ordinary_let_rhs")).any fun rhs =>
       (expr rhs).any (check (binderName x pos))
   else if s.prod = "set_stmt" then
     outsideOutputs code displacedName &&
       (s.kids.find? (·.prod == "place")).any fun p =>
-        (wholeName pi.scope p).any fun dest => (expr s).any (check dest)
+        match wholeName pi.scope p with
+        | some dest => (expr s).any (check dest)
+        | none => (expr s).any (ownedExpr prm src)
+  else if s.prod = "give_stmt" then
+    (enclosingInit fn.body pos).any fun (q, x) => (expr s).any (check (binderName x q))
   else (expr s).any (noExchange prm src)
 
 namespace Keeps
@@ -395,19 +549,21 @@ variable {owner : SourcePt}
 
 theorem zero (homes : Homes roots a owner)
     (ok : ReferenceControls.statement prm src pt.fn fn pt.pos pi = true)
-    (checked : writesChecked code roots prm src pt.pos pi = true) (start : pt.phase = 0) :
+    (checked : writesChecked code roots prm src fn pt.pos pi = true) (start : pt.phase = 0) :
     Keeps code owner.inside a (stmtRow (fun q _ => q) prm src posInfo pt a fn pi) := by
   unfold ReferenceControls.statement at ok
   simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, Option.isNone_iff_eq_none] at ok
   have low : ¬ leavePhase 0 ≤ 0 := by decide
   have other : ((0 : Nat) == 1) = false := rfl
-  rcases ok.2 with (⟨⟨⟨kind, form⟩, init⟩, rhs⟩ | ⟨⟨⟨kind, update⟩, target⟩, expr⟩) |
-      ⟨⟨⟨kind, expr⟩, _⟩, _⟩
+  have later : ((0 : Nat) == 13) = false := rfl
+  rcases ok.2 with ((((⟨⟨⟨kind, form⟩, init⟩, rhs⟩ | ⟨⟨⟨kind, update⟩, target⟩, expr⟩) |
+      ⟨⟨⟨kind, expr⟩, _⟩, _⟩) | ⟨⟨⟨⟨kind, form⟩, init⟩, _⟩, _⟩) | ⟨⟨⟨kind, expr⟩, _⟩, _⟩) |
+      ⟨⟨kind, _⟩, expr⟩
   · obtain ⟨r, found, expr⟩ := (Option.any_eq_true _ _).mp rhs
     obtain ⟨e, atExpr, plain⟩ := (Option.any_eq_true _ _).mp expr
     simp only [ReferenceControls.expression, Bool.and_eq_true, Option.isNone_iff_eq_none] at plain
     obtain ⟨⟨⟨⟨call, object⟩, instance_⟩, spawn⟩, fork⟩ := plain
-    simp only [writesChecked, kind, ↓reduceIte, found, Option.any_some, atExpr] at checked
+    simp only [writesChecked, kind, ↓reduceIte, init, found, Option.any_some, atExpr] at checked
     simp only [stmtRow, start, low, ↓reduceIte, kind, form, init, found, other,
       Bool.false_eq_true, atExpr, call, spawn, object, instance_, fork]
     apply value homes checked
@@ -420,29 +576,72 @@ theorem zero (homes : Homes roots a owner)
       ↓reduceIte, Bool.and_eq_true, atExpr, Option.any_some] at checked
     obtain ⟨temp, place⟩ := checked
     obtain ⟨p, found, wholeCheck⟩ := (Option.any_eq_true _ _).mp place
-    obtain ⟨dest, name, test⟩ := (Option.any_eq_true _ _).mp wholeCheck
     simp only [stmtRow, start, kind, update, target, atExpr, call, object, instance_,
       beq_self_eq_true, ↓reduceIte, low, other, Bool.false_eq_true, found]
-    apply value homes test
-    intro h safe
-    apply whole name
-    exact assign (old := prm.displaced src pt a)
-      (go := fun rel => edge (fun q _ => q) prm posInfo fn a pt.pos 0 [] pi.next rel)
-      temp safe fun _ => edgeKeeps
+    split at wholeCheck
+    · rename_i dest name
+      apply value homes wholeCheck
+      intro h safe
+      apply whole name
+      exact assign (old := prm.displaced src pt a)
+        (go := fun rel => edge (fun q _ => q) prm posInfo fn a pt.pos 0 [] pi.next rel)
+        temp safe fun _ => edgeKeeps
+    · apply owned wholeCheck
+      intro v
+      apply Keeps.place
+      intro q
+      exact assignOwned (old := prm.displaced src pt a)
+        (go := fun rel => edge (fun q _ => q) prm posInfo fn a pt.pos 0 [] pi.next rel)
+        temp fun _ => edgeKeeps
   · obtain ⟨e, atExpr, plain⟩ := (Option.any_eq_true _ _).mp expr
     simp only [ReferenceControls.expression, Bool.and_eq_true, Option.isNone_iff_eq_none] at plain
     obtain ⟨⟨⟨⟨call, object⟩, instance_⟩, _⟩, _⟩ := plain
     simp only [writesChecked, kind, show "if_stmt" ≠ "let_stmt" from by decide,
-      show "if_stmt" ≠ "set_stmt" from by decide, ↓reduceIte, atExpr, Option.any_some] at checked
+      show "if_stmt" ≠ "set_stmt" from by decide, show "if_stmt" ≠ "give_stmt" from by decide,
+      ↓reduceIte, atExpr, Option.any_some] at checked
     simp only [stmtRow, start, kind, atExpr, call, object, instance_, beq_self_eq_true,
       ↓reduceIte, low, other, Bool.false_eq_true, List.append_nil]
     apply expression checked
     intro h
     repeat' first | exact outside _ | exact finish _ | split
+  · obtain ⟨v, found, both⟩ := (Option.any_eq_true _ _).mp init
+    obtain ⟨two, expr⟩ := Bool.and_eq_true_iff.mp both
+    obtain ⟨e, atExpr, plain⟩ := (Option.any_eq_true _ _).mp expr
+    simp only [ReferenceControls.expression, Bool.and_eq_true, Option.isNone_iff_eq_none] at plain
+    obtain ⟨⟨⟨⟨call, object⟩, instance_⟩, _⟩, _⟩ := plain
+    simp only [writesChecked, kind, ↓reduceIte, found, atExpr, Option.any_some] at checked
+    simp only [stmtRow, start, kind, form, found, two, atExpr, call, object, instance_, beq_self_eq_true,
+      ↓reduceIte, low, other, Bool.false_eq_true, List.append_nil]
+    apply expression checked
+    intro h
+    repeat' first | exact outside _ | exact finish _ | split
+  · obtain ⟨e, atExpr, plain⟩ := (Option.any_eq_true _ _).mp expr
+    simp only [ReferenceControls.expression, Bool.and_eq_true, Option.isNone_iff_eq_none] at plain
+    obtain ⟨⟨⟨⟨call, object⟩, instance_⟩, _⟩, _⟩ := plain
+    simp only [writesChecked, kind, show "value_if" ≠ "let_stmt" from by decide,
+      show "value_if" ≠ "set_stmt" from by decide, show "value_if" ≠ "give_stmt" from by decide,
+      ↓reduceIte, atExpr, Option.any_some] at checked
+    simp only [stmtRow, start, kind, atExpr, call, object, instance_, beq_self_eq_true,
+      ↓reduceIte, low, other, Bool.false_eq_true, List.append_nil]
+    apply expression checked
+    intro h
+    repeat' first | exact outside _ | exact finish _ | split
+  · obtain ⟨e, atExpr, plain⟩ := (Option.any_eq_true _ _).mp expr
+    simp only [ReferenceControls.expression, Bool.and_eq_true, Option.isNone_iff_eq_none] at plain
+    obtain ⟨⟨⟨⟨call, object⟩, instance_⟩, _⟩, _⟩ := plain
+    simp only [writesChecked, kind, show "give_stmt" ≠ "let_stmt" from by decide,
+      show "give_stmt" ≠ "set_stmt" from by decide, ↓reduceIte] at checked
+    obtain ⟨⟨q, x⟩, owner, test⟩ := (Option.any_eq_true _ _).mp checked
+    simp only [atExpr, Option.any_some] at test
+    simp only [stmtRow, start, kind, owner, atExpr, call, object, instance_, ↓reduceIte, low, other, later,
+      Bool.or_self, Bool.false_eq_true]
+    apply value homes test
+    intro h safe
+    exact write safe edgeKeeps
 
 theorem ordinary (homes : Homes roots a owner)
     (ok : ReferenceControls.statement prm src pt.fn fn pt.pos pi = true)
-    (checked : writesChecked code roots prm src pt.pos pi = true)
+    (checked : writesChecked code roots prm src fn pt.pos pi = true)
     (stage : ReferenceControls.phase pt.phase = true) :
     Keeps code owner.inside a (stmtRow (fun q _ => q) prm src posInfo pt a fn pi) := by
   simp only [ReferenceControls.phase, Bool.or_eq_true, beq_iff_eq] at stage
@@ -456,7 +655,7 @@ theorem ordinary (homes : Homes roots a owner)
 
 theorem source (homes : Homes roots a owner)
     (ok : ReferenceControls.statement prm src pt.fn fn pt.pos pi = true)
-    (checked : writesChecked code roots prm src pt.pos pi = true)
+    (checked : writesChecked code roots prm src fn pt.pos pi = true)
     (known : src.fn? pt.fn = some fn) (info : posInfo fn pt.pos = some pi)
     (plain : pt.caller = none) (stage : ReferenceControls.phase pt.phase = true) :
     Keeps code owner.inside a (sourceRowOf prm src posInfo pt a) := by
@@ -465,10 +664,13 @@ theorem source (homes : Homes roots a owner)
     Option.isNone_iff_eq_none] at conditions
   have moves := conditions.1.1.1.1.1
   have kind : pi.stmt.prod ≠ "return_stmt" := by
-    rcases conditions.2 with (bind | set) | test
+    rcases conditions.2 with ((((bind | set) | test) | value) | inner) | give
     · rw [bind.1.1.1]; decide
     · rw [set.1.1.1]; decide
     · rw [test.1.1.1]; decide
+    · rw [value.1.1.1.1]; decide
+    · rw [inner.1.1.1]; decide
+    · rw [give.1.1]; decide
   have list : listStage? prm src pt.fn pi.stmt pt.phase = none := by
     simp [listStage?, kind]
   simp only [sourceRowOf, sourceRowWith, plain, known, info, list, moves]
@@ -486,7 +688,7 @@ namespace Kernel.ReferenceRoots
 def memberWrites (code : SiteCode) (roots : List String) : Bool :=
   code.sites.all fun s => (code.base.source.fn? s.fn).any fun fn =>
     s.solo.all fun member => (member.positions fn).all fun p =>
-      (posInfo fn p).all (writesChecked code roots code.marking.base.params code.base.source p)
+      (posInfo fn p).all (writesChecked code roots code.marking.base.params code.base.source fn p)
 
 namespace Keeps
 
