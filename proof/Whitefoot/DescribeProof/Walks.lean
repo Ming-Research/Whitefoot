@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.RowActsStatements
+public import Whitefoot.RowActsStatements.Common
 
 /-!
 # Composing the walks of a row (part L8, #1998)

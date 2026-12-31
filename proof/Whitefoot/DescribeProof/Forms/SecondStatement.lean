@@ -300,22 +300,24 @@ theorem call_leaf (ops ck : List Tree) (w : String) : hasLeaf (ck.map (withArgum
     obtain ⟨ks', shape⟩ := shape
     simp only [Function.comp, shape]
 
+theorem call_callee (ops ck : List Tree) :
+    (ck.map (withArguments ops)).find? (·.prod == "callee") = ck.find? (·.prod == "callee") := by
+  rw [List.find?_map]
+  have same : ((fun k : Tree => k.prod == "callee") ∘ withArguments ops) = fun k => k.prod == "callee" := by
+    funext k
+    simp only [Function.comp, withArguments_prod]
+  rw [same]
+  cases found : ck.find? (·.prod == "callee") with
+  | none => rfl
+  | some k =>
+    have is : k.prod = "callee" := eq_of_beq (by have h := List.find?_some found; exact h)
+    simp [withArguments, is]
+
 theorem call_resolved (prm : RowParams) (src : Source) (ops ck : List Tree) :
     resolveCall prm src (.node "call" (ck.map (withArguments ops))) = resolveCall prm src (.node "call" ck) := by
-  have found : (ck.map (withArguments ops)).find? (·.prod == "callee") = ck.find? (·.prod == "callee") := by
-    rw [List.find?_map]
-    have same : ((fun k : Tree => k.prod == "callee") ∘ withArguments ops) = fun k => k.prod == "callee" := by
-      funext k
-      simp only [Function.comp, withArguments_prod]
-    rw [same]
-    cases found : ck.find? (·.prod == "callee") with
-    | none => rfl
-    | some k =>
-      have is : k.prod = "callee" := eq_of_beq (by have h := List.find?_some found; exact h)
-      simp [withArguments, is]
   unfold resolveCall
   simp only [Tree.kids]
-  rw [found]
+  rw [call_callee]
 
 /-- The list of a call's arguments is where it was. -/
 theorem arguments_found (ops ck : List Tree) :

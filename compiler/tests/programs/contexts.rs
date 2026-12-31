@@ -15,7 +15,7 @@ use super::support::{build_program, compile_program, compile_sources};
 /// Identities are assigned on the first actual guard/join park, so child
 /// numbering can follow either driver's schedule. Source descriptions remain
 /// exact, every identity is distinct, and the root retains identity zero.
-fn assert_report_waits(report: &str, expected: &[(Option<u64>, &str)]) {
+pub(super) fn assert_report_waits(report: &str, expected: &[(Option<u64>, &str)]) {
     let waits: Vec<_> = report
         .lines()
         .filter_map(|line| line.strip_prefix("  context "))
@@ -30,7 +30,11 @@ fn assert_report_waits(report: &str, expected: &[(Option<u64>, &str)]) {
     assert_eq!(waits.len(), expected.len(), "{report}");
     let identities: std::collections::BTreeSet<_> =
         waits.iter().map(|(identity, _)| *identity).collect();
-    assert_eq!(identities.len(), waits.len(), "duplicate identity: {report}");
+    assert_eq!(
+        identities.len(),
+        waits.len(),
+        "duplicate identity: {report}"
+    );
     for (identity, site) in expected {
         assert!(
             waits.iter().any(|(actual_identity, actual_site)| {
@@ -265,14 +269,29 @@ fn a_program_that_can_take_no_step_stops_with_a_report_on_every_driver_count() {
             );
             let expected = if name == "guard_cycle.wf" {
                 &[
-                    (None, "waits for the guard of the atomic statement at guard_cycle.wf:7:3"),
-                    (None, "waits for the guard of the atomic statement at guard_cycle.wf:14:3"),
-                    (Some(0), "waits at guard_cycle.wf:27:3 to join contexts (implicit join before leaving this activation; spawn sites in this activation: context spawned at guard_cycle.wf:25:3, context spawned at guard_cycle.wf:26:3)"),
+                    (
+                        None,
+                        "waits for the guard of the atomic statement at guard_cycle.wf:7:3",
+                    ),
+                    (
+                        None,
+                        "waits for the guard of the atomic statement at guard_cycle.wf:14:3",
+                    ),
+                    (
+                        Some(0),
+                        "waits at guard_cycle.wf:27:3 to join contexts (implicit join before leaving this activation; spawn sites in this activation: context spawned at guard_cycle.wf:25:3, context spawned at guard_cycle.wf:26:3)",
+                    ),
                 ][..]
             } else {
                 &[
-                    (None, "waits for the guard of the atomic statement at own_guard.wf:2:3"),
-                    (Some(0), "waits at own_guard.wf:15:3 to join contexts (implicit join before leaving this activation; spawn sites in this activation: context spawned at own_guard.wf:14:3)"),
+                    (
+                        None,
+                        "waits for the guard of the atomic statement at own_guard.wf:2:3",
+                    ),
+                    (
+                        Some(0),
+                        "waits at own_guard.wf:15:3 to join contexts (implicit join before leaving this activation; spawn sites in this activation: context spawned at own_guard.wf:14:3)",
+                    ),
                 ][..]
             };
             assert_report_waits(&report, expected);
@@ -301,8 +320,14 @@ fn a_deadlock_report_names_the_guard_and_the_implicit_loop_join() {
         assert_report_waits(
             &report,
             &[
-                (None, "waits for the guard of the atomic statement at deadlock_loop_join.wf:3:5"),
-                (Some(0), "waits at deadlock_loop_join.wf:25:3 to join the context spawned at deadlock_loop_join.wf:24:5 (implicit join at the end of this loop iteration)"),
+                (
+                    None,
+                    "waits for the guard of the atomic statement at deadlock_loop_join.wf:3:5",
+                ),
+                (
+                    Some(0),
+                    "waits at deadlock_loop_join.wf:25:3 to join the context spawned at deadlock_loop_join.wf:24:5 (implicit join at the end of this loop iteration)",
+                ),
             ],
         );
     }
@@ -385,7 +410,11 @@ fn named_and_unnamed_context_batches_finish_and_reuse_their_storage() {
     let program = build_program(&compile_program("context_starts.wf"));
     for drivers in ["1", "4"] {
         let output = program.run_with_settings(None, &[("WF_DRIVERS", drivers)]);
-        assert_eq!(output.status.code(), Some(0), "drivers {drivers}: {output:?}");
+        assert_eq!(
+            output.status.code(),
+            Some(0),
+            "drivers {drivers}: {output:?}"
+        );
     }
 }
 
@@ -397,7 +426,11 @@ fn concurrent_context_starts_preserve_every_workers_sum_and_completion() {
     let program = build_program(&compile_program("context_starts_concurrent.wf"));
     for drivers in ["1", "4"] {
         let output = program.run_with_settings(None, &[("WF_DRIVERS", drivers)]);
-        assert_eq!(output.status.code(), Some(0), "drivers {drivers}: {output:?}");
+        assert_eq!(
+            output.status.code(),
+            Some(0),
+            "drivers {drivers}: {output:?}"
+        );
     }
 }
 

@@ -11,7 +11,12 @@ use crate::semantic::withheld::unjudging;
 
 /// What the specification's acceptance did with each function of `source`, by name, with the
 /// check's result.
-fn decided(source: &str) -> (Result<(), crate::CompilationFailure>, Vec<(String, Decision)>) {
+fn decided(
+    source: &str,
+) -> (
+    Result<(), crate::CompilationFailure>,
+    Vec<(String, Decision)>,
+) {
     decisions(|| judge(source))
 }
 
@@ -222,7 +227,9 @@ fn the_checker_reads_each_rebinding_s_own_run_length() {
         if let Err(failure) = &verdict {
             println!("{failure}");
         }
-        let expected_decision = Decision::Decided { accepted: expected.is_none() };
+        let expected_decision = Decision::Decided {
+            accepted: expected.is_none(),
+        };
         if got.as_deref() != expected || decided_as != [&expected_decision] {
             wrong.push(format!(
                 "{name}: expected {expected:?} decided by the checker, got {got:?} with {decided_as:?}"
@@ -250,13 +257,23 @@ fn a_guard_too_weak_for_the_quotient_s_clause_rejects_at_the_call() {
     );
     let ((failure, cited), decisions) = decisions(|| rejected(source));
     assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
-    assert_eq!(failure.kind_name(), Some("UndischargedRelation"), "{failure}");
-    assert_eq!(cited, "at_most(value: quotient, limit: dividend)", "{failure}");
+    assert_eq!(
+        failure.kind_name(),
+        Some("UndischargedRelation"),
+        "{failure}"
+    );
+    assert_eq!(
+        cited, "at_most(value: quotient, limit: dividend)",
+        "{failure}"
+    );
     let text = format!("{failure}\n");
     for field in ["\n  place: Requirement\n", "\n  disposition: Unproved\n"] {
         assert!(text.contains(field), "{field:?} in {text}");
     }
-    assert_eq!(of(&decisions, "probe"), [&Decision::Decided { accepted: false }]);
+    assert_eq!(
+        of(&decisions, "probe"),
+        [&Decision::Decided { accepted: false }]
+    );
 }
 
 /// [OP-17] an operation's domain the checker does not derive rejects under OP-17 at the operation:
@@ -287,7 +304,10 @@ fn a_division_domain_not_derived_rejects_at_op_17() {
         let text = format!("{failure}\n");
         let field = format!("\n  disposition: {disposition}\n");
         assert!(text.contains(&field), "{field:?} in {text}");
-        assert_eq!(of(&decisions, "probe"), [&Decision::Decided { accepted: false }]);
+        assert_eq!(
+            of(&decisions, "probe"),
+            [&Decision::Decided { accepted: false }]
+        );
     }
 }
 
@@ -313,7 +333,11 @@ fn a_function_with_a_local_invariant_is_decided() {
     if let Err(failure) = verdict {
         panic!("expected acceptance, got {failure}");
     }
-    assert_eq!(of(&decisions, "probe"), [&Decision::Decided { accepted: true }], "{decisions:?}");
+    assert_eq!(
+        of(&decisions, "probe"),
+        [&Decision::Decided { accepted: true }],
+        "{decisions:?}"
+    );
 }
 
 /// [REL-3, REL-6] The checker judges the postcondition on the returned call's value, also beside a
@@ -349,14 +373,22 @@ fn forward(n: u64, out: &[u64]) -> r: u64 writes(out) contract {
         + MAIN;
     let (verdict, decisions) = decided(&certified);
     assert!(verdict.is_ok(), "{verdict:?}");
-    assert_eq!(of(&decisions, "forward"), [&Decision::Decided { accepted: true }], "{decisions:?}");
+    assert_eq!(
+        of(&decisions, "forward"),
+        [&Decision::Decided { accepted: true }],
+        "{decisions:?}"
+    );
 }
 
 /// A counted loop summing `step` per iteration under the header invariant
 /// `sum <= i`, `sum` starting at `start`, with `before` written first in the
 /// body; `values` is read only where `before` reads it.
 fn summed(start: &str, step: &str, before: &str) -> String {
-    let row = if before.is_empty() { "pure" } else { "reads(values)" };
+    let row = if before.is_empty() {
+        "pure"
+    } else {
+        "reads(values)"
+    };
     format!(
         "fn probe(values: &Array<u64, 4>, limit: u64) -> result: u64 {row} contract {{
   requires limit <= 100_u64;
@@ -385,13 +417,24 @@ fn a_header_invariant_not_derived_at_an_input_rejects_at_rel_6() {
         let source = summed(start, step, "");
         let ((failure, cited), decisions) = decisions(|| rejected(&source));
         assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
-        assert_eq!(failure.kind_name(), Some("UndischargedRelation"), "{failure}");
-        assert!(cited.contains("sum <= i"), "starting at {start}: {cited:?} in {failure}");
+        assert_eq!(
+            failure.kind_name(),
+            Some("UndischargedRelation"),
+            "{failure}"
+        );
+        assert!(
+            cited.contains("sum <= i"),
+            "starting at {start}: {cited:?} in {failure}"
+        );
         let text = format!("{failure}\n");
         for field in ["\n  place: LoopHeaderInvariant\n", "\n  disposition: "] {
             assert!(text.contains(field), "{field:?} in {text}");
         }
-        assert_eq!(of(&decisions, "probe"), [&Decision::Decided { accepted: false }], "{decisions:?}");
+        assert_eq!(
+            of(&decisions, "probe"),
+            [&Decision::Decided { accepted: false }],
+            "{decisions:?}"
+        );
     }
     assert_accepted(&summed("0_u64", "1_u64", ""));
 }
@@ -405,7 +448,11 @@ fn a_body_subscript_is_reported_before_the_header_invariant_its_back_edge_breaks
     let ((failure, cited), decisions) = decisions(|| rejected(&source));
     assert_eq!(failure.rule_id(), Some("OP-4"), "{failure}");
     assert!(cited.contains("[i]"), "{cited:?} in {failure}");
-    assert_eq!(of(&decisions, "probe"), [&Decision::Decided { accepted: false }], "{decisions:?}");
+    assert_eq!(
+        of(&decisions, "probe"),
+        [&Decision::Decided { accepted: false }],
+        "{decisions:?}"
+    );
 }
 
 /// [REL-6] a local invariant not derived rejects under REL-6 at the
@@ -423,13 +470,21 @@ fn a_local_invariant_not_derived_rejects_at_rel_6() {
     );
     let ((failure, cited), decisions) = decisions(|| rejected(&source));
     assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
-    assert_eq!(failure.kind_name(), Some("UndischargedRelation"), "{failure}");
+    assert_eq!(
+        failure.kind_name(),
+        Some("UndischargedRelation"),
+        "{failure}"
+    );
     assert!(cited.contains("a <= 5_u64"), "{cited:?} in {failure}");
     let text = format!("{failure}\n");
     for field in ["\n  place: LocalInvariant\n", "\n  disposition: Unproved\n"] {
         assert!(text.contains(field), "{field:?} in {text}");
     }
-    assert_eq!(of(&decisions, "probe"), [&Decision::Decided { accepted: false }], "{decisions:?}");
+    assert_eq!(
+        of(&decisions, "probe"),
+        [&Decision::Decided { accepted: false }],
+        "{decisions:?}"
+    );
 }
 
 /// [PRF-1, DER-3] a certificate whose target the basis already derives is redundant: the checker
@@ -442,13 +497,28 @@ fn a_redundant_certificate_rejects_at_prf_1() {
     );
     let ((failure, _), decisions) = decisions(|| rejected(source));
     assert_eq!(failure.rule_id(), Some("PRF-1"), "{failure}");
-    assert_eq!(failure.kind_name(), Some("RejectedCertificate"), "{failure}");
+    assert_eq!(
+        failure.kind_name(),
+        Some("RejectedCertificate"),
+        "{failure}"
+    );
     let text = format!("{failure}");
-    for field in ["\n  condition: the certificate is redundant\n", "\n  goal: ", "\n  disposition: Redundant\n"] {
+    for field in [
+        "\n  condition: the certificate is redundant\n",
+        "\n  goal: ",
+        "\n  disposition: Redundant\n",
+    ] {
         assert!(text.contains(field), "{field:?} in {text}");
     }
-    assert!(!text.contains("repair: "), "the repair is the mechanical fix alone: {text}");
-    assert_eq!(of(&decisions, "scaled_bound"), [&Decision::Decided { accepted: false }], "{decisions:?}");
+    assert!(
+        !text.contains("repair: "),
+        "the repair is the mechanical fix alone: {text}"
+    );
+    assert_eq!(
+        of(&decisions, "scaled_bound"),
+        [&Decision::Decided { accepted: false }],
+        "{decisions:?}"
+    );
 }
 
 /// [PAR-3, DIAG-4] a rejected separation certificate is reported where the
@@ -478,15 +548,39 @@ fn a_rejected_separation_certificate_is_reported_where_its_loop_begins() {
     let early = "  let early = n + 1_u64;\n";
     let inner = "    let inner = n + 2_u64;\n";
     for (name, text, rule, cited) in [
-        ("the certificate alone", source("", "", "5_u64"), "PAR-3", "apart(i, j)"),
-        ("a goal before the loop", source(early, "", "5_u64"), "OP-17", "n + 1_u64"),
-        ("a goal of the body", source("", inner, "5_u64"), "PAR-3", "apart(i, j)"),
-        ("a postcondition", source("", "", "n"), "PAR-3", "apart(i, j)"),
+        (
+            "the certificate alone",
+            source("", "", "5_u64"),
+            "PAR-3",
+            "apart(i, j)",
+        ),
+        (
+            "a goal before the loop",
+            source(early, "", "5_u64"),
+            "OP-17",
+            "n + 1_u64",
+        ),
+        (
+            "a goal of the body",
+            source("", inner, "5_u64"),
+            "PAR-3",
+            "apart(i, j)",
+        ),
+        (
+            "a postcondition",
+            source("", "", "n"),
+            "PAR-3",
+            "apart(i, j)",
+        ),
     ] {
         let ((failure, at), decisions) = decisions(|| rejected(&text));
         assert_eq!(failure.rule_id(), Some(rule), "{name}: {failure}");
         assert!(at.contains(cited), "{name}: {at:?} in {failure}");
-        assert_eq!(of(&decisions, "probe"), [&Decision::Decided { accepted: false }], "{name}: {decisions:?}");
+        assert_eq!(
+            of(&decisions, "probe"),
+            [&Decision::Decided { accepted: false }],
+            "{name}: {decisions:?}"
+        );
     }
 }
 
@@ -511,10 +605,30 @@ fn a_rejected_certificate_is_reported_unless_a_decided_condition_drops_its_loop(
     let nested: String = filled.lines().map(|line| format!("  {line}\n")).collect();
     let decided = "  if n < 9_u64 {\n    set seen = 1_u64;\n  }\n";
     for (name, body, rule, cited) in [
-        ("before the condition", format!("{filled}{decided}"), "PRF-1", "same"),
-        ("after the condition", format!("{decided}{filled}"), "PRF-1", "same"),
-        ("in the branch taken", format!("  if n < 9_u64 {{\n{nested}  }}\n"), "PRF-1", "same"),
-        ("in the branch never taken", format!("  if 9_u64 <= n {{\n{nested}  }}\n"), "OP-5", "9_u64 <= n"),
+        (
+            "before the condition",
+            format!("{filled}{decided}"),
+            "PRF-1",
+            "same",
+        ),
+        (
+            "after the condition",
+            format!("{decided}{filled}"),
+            "PRF-1",
+            "same",
+        ),
+        (
+            "in the branch taken",
+            format!("  if n < 9_u64 {{\n{nested}  }}\n"),
+            "PRF-1",
+            "same",
+        ),
+        (
+            "in the branch never taken",
+            format!("  if 9_u64 <= n {{\n{nested}  }}\n"),
+            "OP-5",
+            "9_u64 <= n",
+        ),
     ] {
         let source = format!(
             "fn probe(out: &[u64], n: u64) -> result: u64 writes(out) contract {{
@@ -529,7 +643,11 @@ fn a_rejected_certificate_is_reported_unless_a_decided_condition_drops_its_loop(
         let ((failure, at), decisions) = decisions(|| rejected(&source));
         assert_eq!(failure.rule_id(), Some(rule), "{name}: {failure}");
         assert!(at.contains(cited), "{name}: {at:?} in {failure}");
-        assert_eq!(of(&decisions, "probe"), [&Decision::Decided { accepted: false }], "{name}: {decisions:?}");
+        assert_eq!(
+            of(&decisions, "probe"),
+            [&Decision::Decided { accepted: false }],
+            "{name}: {decisions:?}"
+        );
     }
 }
 
@@ -554,7 +672,11 @@ fn a_refuted_certificate_step_rejects_as_refuted() {
     assert!(cited.contains("a >= 6_u64"), "{cited:?} in {failure}");
     let text = format!("{failure}\n");
     assert!(text.contains("\n  disposition: Refuted\n"), "{text}");
-    assert_eq!(of(&decisions, "probe"), [&Decision::Decided { accepted: false }], "{decisions:?}");
+    assert_eq!(
+        of(&decisions, "probe"),
+        [&Decision::Decided { accepted: false }],
+        "{decisions:?}"
+    );
 }
 
 /// A function with a range clause and one with a parameter's type invariant are decided by the
@@ -586,9 +708,17 @@ fn probe(leaf: Leaf) -> r: u64 pure {{
 {MAIN}"
     );
     let (_, decisions) = decided(&ranged);
-    assert_eq!(of(&decisions, "probe"), [&Decision::Decided { accepted: true }], "{decisions:?}");
+    assert_eq!(
+        of(&decisions, "probe"),
+        [&Decision::Decided { accepted: true }],
+        "{decisions:?}"
+    );
     let (_, decisions) = decided(&typed);
-    assert_eq!(of(&decisions, "probe"), [&Decision::Decided { accepted: true }], "{decisions:?}");
+    assert_eq!(
+        of(&decisions, "probe"),
+        [&Decision::Decided { accepted: true }],
+        "{decisions:?}"
+    );
 }
 
 /// Decision `unimplemented-source-stops-as-unsupported`: a function with a goal the checker does
@@ -598,31 +728,65 @@ fn probe(leaf: Leaf) -> r: u64 pure {{
 /// goal, so the answer to the invariant `low` is taken away.
 #[test]
 fn a_function_with_a_goal_not_judged_stops_or_is_definitely_rejected() {
-    let probe = |head: &str, body: &str| format!("fn probe{head} -> r: unit pure {{\n{body}  return unit;\n}}\n{MAIN}");
+    let probe = |head: &str, body: &str| {
+        format!("fn probe{head} -> r: unit pure {{\n{body}  return unit;\n}}\n{MAIN}")
+    };
     let branch = "  if flag {\n    let m = 4_u64;\n    invariant low: m <= 5_u64;\n  }\n";
     let probed = |source: &str| {
         let (verdict, decisions) = unjudging("low:", || decided(source));
-        let made = decisions.into_iter().filter(|(function, _)| function == "probe").map(|(_, decision)| decision);
+        let made = decisions
+            .into_iter()
+            .filter(|(function, _)| function == "probe")
+            .map(|(_, decision)| decision);
         (verdict, made.collect::<Vec<_>>())
     };
     for (name, source, clause) in [
-        ("a goal that holds", probe("()", "  let n = 4_u64;\n  invariant low: n <= 5_u64;\n"), "invariant low: n <= 5_u64;"),
-        ("a goal that need not hold", probe("(n: u64)", "  invariant low: n <= 5_u64;\n"), "invariant low: n <= 5_u64;"),
+        (
+            "a goal that holds",
+            probe("()", "  let n = 4_u64;\n  invariant low: n <= 5_u64;\n"),
+            "invariant low: n <= 5_u64;",
+        ),
+        (
+            "a goal that need not hold",
+            probe("(n: u64)", "  invariant low: n <= 5_u64;\n"),
+            "invariant low: n <= 5_u64;",
+        ),
         (
             "a goal not proved beside one not judged",
-            probe("(flag: Bool, n: u64)", &format!("  invariant high: n <= 5_u64;\n{branch}")),
+            probe(
+                "(flag: Bool, n: u64)",
+                &format!("  invariant high: n <= 5_u64;\n{branch}"),
+            ),
             "invariant low: m <= 5_u64;",
         ),
     ] {
         let (verdict, made_of) = probed(&source);
         let failure = verdict.expect_err(name);
-        assert_eq!(failure.kind(), CompilationFailureKind::Unsupported, "{name}: {failure}");
+        assert_eq!(
+            failure.kind(),
+            CompilationFailureKind::Unsupported,
+            "{name}: {failure}"
+        );
         assert_eq!(&source[span(&failure)], clause, "{name}: {failure}");
-        assert_eq!(made_of, [Decision::Unsupported(crate::UnsupportedSemanticFeature::UnjudgedClause)], "{name}");
+        assert_eq!(
+            made_of,
+            [Decision::Unsupported(
+                crate::UnsupportedSemanticFeature::UnjudgedClause
+            )],
+            "{name}"
+        );
     }
-    let refuted = probe("(flag: Bool)", &format!("  let k = 6_u64;\n  invariant high: k <= 5_u64;\n{branch}"));
-    let unselected = format!("fn probe() -> r: Option<u64> pure contract {{\n  ensures when Some(value: v): v <= 5_u64;\n}} {{\n  let n = 4_u64;\n  invariant low: n <= 5_u64;\n  return None<u64>();\n}}\n{MAIN}");
-    for (name, source, rule) in [("a goal refuted", refuted, "REL-6"), ("a postcondition no exit selects", unselected, "REL-5")] {
+    let refuted = probe(
+        "(flag: Bool)",
+        &format!("  let k = 6_u64;\n  invariant high: k <= 5_u64;\n{branch}"),
+    );
+    let unselected = format!(
+        "fn probe() -> r: Option<u64> pure contract {{\n  ensures when Some(value: v): v <= 5_u64;\n}} {{\n  let n = 4_u64;\n  invariant low: n <= 5_u64;\n  return None<u64>();\n}}\n{MAIN}"
+    );
+    for (name, source, rule) in [
+        ("a goal refuted", refuted, "REL-6"),
+        ("a postcondition no exit selects", unselected, "REL-5"),
+    ] {
         let (verdict, made_of) = probed(&source);
         let failure = verdict.expect_err(name);
         assert_eq!(failure.rule_id(), Some(rule), "{name}: {failure}");
@@ -670,25 +834,65 @@ fn take_leaf(leaf: Leaf) -> result: unit pure {
     for (name, function, rejection) in [
         (
             "a part broken before a call",
-            kept("both: Pair", "pure", "  set both.leaf.v = 99_u64;\n  take(pair: both);\n"),
+            kept(
+                "both: Pair",
+                "pure",
+                "  set both.leaf.v = 99_u64;\n  take(pair: both);\n",
+            ),
             Some("REL-6"),
         ),
-        ("a part whole at a call", kept("both: Pair", "pure", "  take(pair: both);\n"), None),
+        (
+            "a part whole at a call",
+            kept("both: Pair", "pure", "  take(pair: both);\n"),
+            None,
+        ),
         (
             "a generic struct's own, broken",
-            kept("below: Below<u8>", "pure", "  set below.v = 99_u64;\n  take_below(below: below);\n"),
+            kept(
+                "below: Below<u8>",
+                "pure",
+                "  set below.v = 99_u64;\n  take_below(below: below);\n",
+            ),
             Some("REL-6"),
         ),
-        ("a generic struct's own, whole", kept("below: Below<u8>", "pure", "  take_below(below: below);\n"), None),
-        ("a written part at the exit", kept("cell: &Pair", "writes(cell)", "  set cell^.leaf.v = 99_u64;\n"), Some("REL-6")),
-        ("a struct's own, broken", kept("leaf: Leaf", "pure", "  set leaf.v = 99_u64;\n  take_leaf(leaf: leaf);\n"), Some("REL-6")),
-        ("a struct's own, whole", kept("leaf: Leaf", "pure", "  take_leaf(leaf: leaf);\n"), None),
+        (
+            "a generic struct's own, whole",
+            kept("below: Below<u8>", "pure", "  take_below(below: below);\n"),
+            None,
+        ),
+        (
+            "a written part at the exit",
+            kept(
+                "cell: &Pair",
+                "writes(cell)",
+                "  set cell^.leaf.v = 99_u64;\n",
+            ),
+            Some("REL-6"),
+        ),
+        (
+            "a struct's own, broken",
+            kept(
+                "leaf: Leaf",
+                "pure",
+                "  set leaf.v = 99_u64;\n  take_leaf(leaf: leaf);\n",
+            ),
+            Some("REL-6"),
+        ),
+        (
+            "a struct's own, whole",
+            kept("leaf: Leaf", "pure", "  take_leaf(leaf: leaf);\n"),
+            None,
+        ),
     ] {
         let (verdict, decisions) = decided(&format!("{leaf}{function}{MAIN}"));
         let rule = verdict.as_ref().err().map(|failure| failure.rule_id());
         assert_eq!(rule, rejection.map(Some), "{name}: {verdict:?}");
         let accepted = rejection.is_none();
-        assert_eq!(of(&decisions, "kept"), [&Decision::Decided { accepted }], "{name}: {decisions:?}");
+        assert_eq!(
+            of(&decisions, "kept"),
+            [&Decision::Decided { accepted }],
+            "{name}: {decisions:?}"
+        );
     }
 }
 
@@ -712,7 +916,11 @@ fn an_inactive_type_invariant_stops_no_function_and_no_constant() {
     let function = kept("both: Pair<Bool>", "pure", "  take(pair: both);\n");
     let (verdict, decisions) = decided(&format!("{pair}{taken}{function}{MAIN}"));
     assert!(verdict.is_ok(), "{verdict:?}");
-    assert_eq!(of(&decisions, "kept"), [&Decision::Decided { accepted: true }], "{decisions:?}");
+    assert_eq!(
+        of(&decisions, "kept"),
+        [&Decision::Decided { accepted: true }],
+        "{decisions:?}"
+    );
     let constant = "const turned: Pair<f32> = Pair<f32>(first: 2.0_f32, second: 1.0_f32);\n";
     let verdict = judge(&format!("{pair}{constant}{MAIN}"));
     assert!(verdict.is_ok(), "{verdict:?}");
@@ -763,8 +971,18 @@ struct Two {
 
 ";
     let cases = [
-        ("Pair", "Pair(low: 2_u64, high: 3_u64)", "Pair(low: 3_u64, high: 2_u64)", "3_u64 <= 2_u64"),
-        ("Below<u8>", "Below<u8>(value: 1_u8, v: 9_u64)", "Below<u8>(value: 1_u8, v: 99_u64)", "99_u64 <= 9_u64"),
+        (
+            "Pair",
+            "Pair(low: 2_u64, high: 3_u64)",
+            "Pair(low: 3_u64, high: 2_u64)",
+            "3_u64 <= 2_u64",
+        ),
+        (
+            "Below<u8>",
+            "Below<u8>(value: 1_u8, v: 9_u64)",
+            "Below<u8>(value: 1_u8, v: 99_u64)",
+            "99_u64 <= 9_u64",
+        ),
         (
             "Split",
             "Split(whole: 5_u64, left: 2_u64, right: 3_u64)",
@@ -777,7 +995,12 @@ struct Two {
             "Filled(cells:[1_u64, 5_u64, 3_u64], most: 4_u64)",
             "<= 4_u64",
         ),
-        ("Fits", "Fits(size: 8_u64)", "Fits(size: 9_u64)", "9_u64 <= table[1_u64]"),
+        (
+            "Fits",
+            "Fits(size: 8_u64)",
+            "Fits(size: 9_u64)",
+            "9_u64 <= table[1_u64]",
+        ),
         (
             "Two",
             "Two(first: Pair(low: 1_u64, high: 1_u64), second:[Pair(low: 0_u64, high: 1_u64), Pair(low: 6_u64, high: 7_u64)])",
@@ -791,16 +1014,30 @@ struct Two {
         let source = of(fails);
         let (failure, at) = rejected(&source);
         assert_eq!(failure.rule_id(), Some("REL-6"), "{ty}: {failure}");
-        assert_eq!(failure.kind_name(), Some("UndischargedRelation"), "{ty}: {failure}");
+        assert_eq!(
+            failure.kind_name(),
+            Some("UndischargedRelation"),
+            "{ty}: {failure}"
+        );
         assert!(fails.contains(at), "{ty}: {at}: {failure}");
         assert!(failure.to_string().contains(instance), "{ty}: {failure}");
         // Each change the repair names, carried out: `holds` above writes
         // values that satisfy the invariant, and here no struct states it.
         // The closed derivation has no counterexample to a range clause.
-        let values = if ty == "Filled" { "write values it follows from" } else { "write values that satisfy it" };
-        let repair = format!("{values}, or declare the constant with a struct that states no such invariant");
+        let values = if ty == "Filled" {
+            "write values it follows from"
+        } else {
+            "write values that satisfy it"
+        };
+        let repair = format!(
+            "{values}, or declare the constant with a struct that states no such invariant"
+        );
         assert!(failure.to_string().contains(&repair), "{ty}: {failure}");
-        let plain = declared.lines().filter(|line| !line.starts_with("  invariant")).collect::<Vec<_>>().join("\n");
+        let plain = declared
+            .lines()
+            .filter(|line| !line.starts_with("  invariant"))
+            .collect::<Vec<_>>()
+            .join("\n");
         assert_accepted(&format!("{plain}\nconst it: {ty} = {fails};\n{MAIN}"));
     }
 }
@@ -823,7 +1060,11 @@ fn a_range_clause_guarded_by_a_long_array_s_equality_is_judged() {
     };
     for (clause, accepted) in [("ensures", false), ("requires", true)] {
         let (verdict, decisions) = decided(&guarded(clause));
-        assert_eq!(of(&decisions, "probe"), [&Decision::Decided { accepted }], "{clause}: {decisions:?}");
+        assert_eq!(
+            of(&decisions, "probe"),
+            [&Decision::Decided { accepted }],
+            "{clause}: {decisions:?}"
+        );
         assert_eq!(verdict.is_ok(), accepted, "{clause}: {verdict:?}");
     }
 }
@@ -865,7 +1106,9 @@ fn main() -> status: std::process::ExitStatus pure {{
             .collect::<Vec<_>>();
         assert!(!halves.is_empty(), "{decisions:?}");
         assert!(
-            halves.iter().all(|decision| **decision == Decision::Decided { accepted }),
+            halves
+                .iter()
+                .all(|decision| **decision == Decision::Decided { accepted }),
             "{decisions:?}"
         );
         match verdict {
@@ -900,13 +1143,20 @@ fn callee(n: u64) -> result: unit pure contract {{
 {MAIN}"
         );
         let (verdict, decisions) = decided(&source);
-        assert_eq!(of(&decisions, "caller"), [&Decision::Decided { accepted }], "{decisions:?}");
+        assert_eq!(
+            of(&decisions, "caller"),
+            [&Decision::Decided { accepted }],
+            "{decisions:?}"
+        );
         match verdict {
             Ok(()) => assert!(accepted),
             Err(failure) => {
                 assert!(!accepted, "{failure}");
                 assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
-                assert!(format!("{failure}").contains("\n  disposition: Unproved"), "{failure}");
+                assert!(
+                    format!("{failure}").contains("\n  disposition: Unproved"),
+                    "{failure}"
+                );
             }
         }
     }
@@ -939,7 +1189,9 @@ fn pick(values: &[Slots<u8, 8>], at: u64) -> result: unit pure contract {{
     let bound = "  requires at < values^.len;\n";
     let unbounded_callee = program(bound, "");
     let (failure, cited) = rejected(&unbounded_callee);
-    let pick = unbounded_callee.find("fn pick").expect("the callee is in the source");
+    let pick = unbounded_callee
+        .find("fn pick")
+        .expect("the callee is in the source");
     assert!(span(&failure).start > pick, "{failure} is not in `pick`");
     assert!(cited.starts_with("[at]"), "{failure}");
     let unbounded = program("", "");
@@ -964,30 +1216,69 @@ fn the_checker_answers_a_requirement_s_subscript() {
     let read = "  requires rows^[at].len >= 1_u64;\n";
     for requirements in [
         format!("{bound}{read}"),
-        "  define last = at;\n  requires last < rows^.len;\n  requires rows^[last].len >= 1_u64;\n".to_owned(),
+        "  define last = at;\n  requires last < rows^.len;\n  requires rows^[last].len >= 1_u64;\n"
+            .to_owned(),
     ] {
         let source = probe(&requirements);
         let (verdict, decisions) = decided(&source);
-        assert!(verdict.is_ok(), "{requirements}: {}", verdict.map_or_else(|failure| failure.to_string(), |()| String::new()));
-        assert_eq!(of(&decisions, "probe"), [&Decision::Decided { accepted: true }], "{requirements}: {decisions:?}");
+        assert!(
+            verdict.is_ok(),
+            "{requirements}: {}",
+            verdict.map_or_else(|failure| failure.to_string(), |()| String::new())
+        );
+        assert_eq!(
+            of(&decisions, "probe"),
+            [&Decision::Decided { accepted: true }],
+            "{requirements}: {decisions:?}"
+        );
     }
     for (requirements, line, disposition, repair) in [
-        (read.to_owned(), 2, "Unproved", "add `requires at < rows^.len;` to the contract ahead of"),
-        (format!("{read}{bound}"), 2, "Unproved", "move `requires at < rows^.len;`"),
-        (format!("  requires rows^.len <= at;\n{read}"), 3, "Refuted", "change what reaches `rows^[at]`"),
+        (
+            read.to_owned(),
+            2,
+            "Unproved",
+            "add `requires at < rows^.len;` to the contract ahead of",
+        ),
+        (
+            format!("{read}{bound}"),
+            2,
+            "Unproved",
+            "move `requires at < rows^.len;`",
+        ),
+        (
+            format!("  requires rows^.len <= at;\n{read}"),
+            3,
+            "Refuted",
+            "change what reaches `rows^[at]`",
+        ),
     ] {
         let source = probe(&requirements);
         let (verdict, decisions) = decided(&source);
         let failure = verdict.expect_err("the subscript is not bounded where it is read");
-        assert_eq!(of(&decisions, "probe"), [&Decision::Decided { accepted: false }], "{requirements}: {decisions:?}");
+        assert_eq!(
+            of(&decisions, "probe"),
+            [&Decision::Decided { accepted: false }],
+            "{requirements}: {decisions:?}"
+        );
         assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
-        assert_eq!(failure.kind_name(), Some("UndischargedRelation"), "{failure}");
+        assert_eq!(
+            failure.kind_name(),
+            Some("UndischargedRelation"),
+            "{failure}"
+        );
         let text = format!("{failure}\n");
         assert!(text.contains("\n  place: Requirement\n"), "{text}");
-        let clause = format!("\n  clause: probe.wf:{line}:3 \"requires rows^[at].len >= 1_u64;\"\n");
+        let clause =
+            format!("\n  clause: probe.wf:{line}:3 \"requires rows^[at].len >= 1_u64;\"\n");
         assert!(text.contains(&clause), "{text}");
-        assert!(text.contains(&format!("\n  disposition: {disposition}\n")), "{text}");
-        assert!(text.contains(&format!("\n  mechanical_fix: {repair}")) && !text.contains("if at"), "{text}");
+        assert!(
+            text.contains(&format!("\n  disposition: {disposition}\n")),
+            "{text}"
+        );
+        assert!(
+            text.contains(&format!("\n  mechanical_fix: {repair}")) && !text.contains("if at"),
+            "{text}"
+        );
         assert_eq!(&source[span(&failure)], "[at]", "{text}");
     }
 }
@@ -1043,7 +1334,10 @@ fn a_later_requirement_is_moved_only_where_its_own_subscripts_are_proved() {
         assert_eq!(failure.rule_id(), Some("REL-6"), "{contract}{failure}");
         assert_eq!(cited, "[k]", "{contract}{failure}");
         let text = format!("{failure}\n");
-        assert!(text.contains(&format!("\n  mechanical_fix: {repair}")), "{contract}{text}");
+        assert!(
+            text.contains(&format!("\n  mechanical_fix: {repair}")),
+            "{contract}{text}"
+        );
     }
 }
 
@@ -1059,7 +1353,10 @@ fn a_rejection_of_a_relation_s_subscript_cites_rel_6() {
     };
     for (source, place, clause) in [
         (
-            probe(" contract {\n  ensures result <= rows^.len;\n  ensures result <= rows^[at].len;\n}", ""),
+            probe(
+                " contract {\n  ensures result <= rows^.len;\n  ensures result <= rows^[at].len;\n}",
+                "",
+            ),
             "Postcondition",
             "probe.wf:3:3 \"ensures result <= rows^[at].len;\"",
         ),
@@ -1069,7 +1366,10 @@ fn a_rejection_of_a_relation_s_subscript_cites_rel_6() {
             "probe.wf:2:3 \"invariant row: rows^[at].len <= 8_u64;\"",
         ),
         (
-            probe("", "  for (\n    i in 0_u64..2_u64,\n    invariant row: rows^[at].len <= 8_u64\n  ) {\n  }\n"),
+            probe(
+                "",
+                "  for (\n    i in 0_u64..2_u64,\n    invariant row: rows^[at].len <= 8_u64\n  ) {\n  }\n",
+            ),
             "LoopHeaderInvariant",
             "probe.wf:4:5 \"invariant row: rows^[at].len <= 8_u64\"",
         ),
@@ -1121,8 +1421,16 @@ fn top() -> r: unit pure {{
 fn a_certificate_the_generic_body_needs_is_not_redundant_at_a_concrete_instance() {
     let without = scaled_by_a_const_generic(";");
     let ((failure, _), decisions) = decisions(|| rejected(&without));
-    assert_eq!(failure.rule_id(), Some("REL-6"), "without its step the symbolic instance rejects: {failure}");
-    assert_eq!(of(&decisions, "scaled::<n>"), [&Decision::Decided { accepted: false }], "{decisions:?}");
+    assert_eq!(
+        failure.rule_id(),
+        Some("REL-6"),
+        "without its step the symbolic instance rejects: {failure}"
+    );
+    assert_eq!(
+        of(&decisions, "scaled::<n>"),
+        [&Decision::Decided { accepted: false }],
+        "{decisions:?}"
+    );
     let with = scaled_by_a_const_generic(" {\n    use k times (x <= y);\n  }");
     assert_accepted(&with);
 }
@@ -1149,7 +1457,10 @@ fn an_invariant_s_rejection_spells_the_parameters_it_names() {
             text.contains("\n  instance: a == b\n") || text.contains("\n  instance: b == a\n"),
             "the instance names the two parameters: {text}"
         );
-        assert!(!text.contains("held at entry"), "a named parameter is not described in words: {text}");
+        assert!(
+            !text.contains("held at entry"),
+            "a named parameter is not described in words: {text}"
+        );
     }
 }
 
@@ -1158,7 +1469,8 @@ fn an_invariant_s_rejection_spells_the_parameters_it_names() {
 /// invariant names, which the repair's requirement does not name.
 #[test]
 fn a_value_only_the_judged_relation_reads_is_spelled_by_its_name() {
-    let postcondition = "fn probe(b: u64) -> r: u64 pure contract {\n  ensures r <= b;\n} {\n  return 5_u64;\n}\n";
+    let postcondition =
+        "fn probe(b: u64) -> r: u64 pure contract {\n  ensures r <= b;\n} {\n  return 5_u64;\n}\n";
     let call = "fn five() -> r: u64 pure {\n  return 5_u64;\n}\n\nfn probe() -> r: unit pure {\n  let m = five();\n  invariant small: m <= 3_u64;\n  return unit;\n}\n";
     let overwritten = "struct Cell {\n  x: u64;\n}\n\nfn probe(c: &Cell) -> r: unit writes(c) {\n  let m = c^.x;\n  set c^.x = 5_u64;\n  invariant small: m <= 3_u64;\n  return unit;\n}\n";
     for (items, instance, requirement) in [
@@ -1169,11 +1481,17 @@ fn a_value_only_the_judged_relation_reads_is_spelled_by_its_name() {
         let (failure, _) = rejected(&format!("{items}{MAIN}"));
         assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
         let text = format!("{failure}\n");
-        assert!(text.contains(&format!("\n  instance: {instance}\n")), "{text}");
+        assert!(
+            text.contains(&format!("\n  instance: {instance}\n")),
+            "{text}"
+        );
         let offered = text.contains("to the function, so that each caller");
         assert_eq!(offered, requirement.is_some(), "{text}");
         if let Some(requirement) = requirement {
-            assert!(text.contains(&format!("add `requires {requirement};`")), "{text}");
+            assert!(
+                text.contains(&format!("add `requires {requirement};`")),
+                "{text}"
+            );
         }
     }
 }
@@ -1187,7 +1505,10 @@ fn a_value_only_a_callee_s_requirement_reads_is_spelled_over_the_arguments() {
     let row = "&Array<Slots<u8, 8>, 9>";
     for (requirement, instance) in [
         ("a^[0_u64].len <= 3_u64", "b^[0_u64].len <= 3_u64"),
-        ("a^[a^[0_u64].len].len <= 3_u64", "b^[b^[0_u64].len].len <= 3_u64"),
+        (
+            "a^[a^[0_u64].len].len <= 3_u64",
+            "b^[b^[0_u64].len].len <= 3_u64",
+        ),
     ] {
         let source = |effects: &str, body: &str| {
             format!(
@@ -1197,8 +1518,16 @@ fn a_value_only_a_callee_s_requirement_reads_is_spelled_over_the_arguments() {
         let (failure, _) = rejected(&source("pure", "  let w = narrow(a: b);\n"));
         assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
         let text = format!("{failure}\n");
-        assert!(text.contains(&format!("\n  clause: probe.wf:2:3 \"requires {requirement};\"\n")), "{text}");
-        assert!(text.contains(&format!("\n  instance: {instance}\n")), "{text}");
+        assert!(
+            text.contains(&format!(
+                "\n  clause: probe.wf:2:3 \"requires {requirement};\"\n"
+            )),
+            "{text}"
+        );
+        assert!(
+            text.contains(&format!("\n  instance: {instance}\n")),
+            "{text}"
+        );
         assert!(text.contains(&format!("if {instance} {{")), "{text}");
         let guarded = format!("  if {instance} {{\n    let w = narrow(a: b);\n  }}\n");
         assert_accepted(&source("reads(b)", &guarded));
@@ -1233,7 +1562,10 @@ fn a_place_is_spelled_only_while_its_subscripts_hold() {
     let (failure, _) = rejected(&overwritten);
     assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
     let text = format!("{failure}\n");
-    assert!(text.contains("\n  instance: v <= 5_u64\n") && !text.contains("a^[t]"), "{text}");
+    assert!(
+        text.contains("\n  instance: v <= 5_u64\n") && !text.contains("a^[t]"),
+        "{text}"
+    );
 }
 
 /// [DIAG-5, REL-3] the length of an element subscripted by a local binding
@@ -1282,7 +1614,11 @@ fn top() -> r: unit pure {{
     );
     let ((), decisions) = decisions(|| assert_accepted(&source));
     for function in ["scaled::<n>", "scaled::<3>"] {
-        assert_eq!(of(&decisions, function), [&Decision::Decided { accepted: true }], "{decisions:?}");
+        assert_eq!(
+            of(&decisions, function),
+            [&Decision::Decided { accepted: true }],
+            "{decisions:?}"
+        );
     }
 }
 
@@ -1292,8 +1628,15 @@ fn rejects_at_the_symbolic_instance(source: &str, said: &str) {
     let ((failure, _), decisions) = decisions(|| rejected(source));
     assert_eq!(failure.rule_id(), Some("PRF-1"), "{failure}");
     let text = format!("{failure}\n");
-    assert!(text.contains(said) && !text.contains("requested_at"), "{text}");
-    assert_eq!(of(&decisions, "scaled::<n>"), [&Decision::Decided { accepted: false }], "{decisions:?}");
+    assert!(
+        text.contains(said) && !text.contains("requested_at"),
+        "{text}"
+    );
+    assert_eq!(
+        of(&decisions, "scaled::<n>"),
+        [&Decision::Decided { accepted: false }],
+        "{decisions:?}"
+    );
 }
 
 /// [FN-2, PRF-1] a generic body is judged for redundancy at its symbolic
@@ -1324,7 +1667,8 @@ fn top() -> r: unit pure {{
 /// instance: a step it needs and writes twice rejects.
 #[test]
 fn a_step_a_generic_body_writes_twice_rejects_at_the_symbolic_instance() {
-    let source = scaled_by_a_const_generic(" {\n    use k times (x <= y);\n    use k times (x <= y);\n  }");
+    let source =
+        scaled_by_a_const_generic(" {\n    use k times (x <= y);\n    use k times (x <= y);\n  }");
     rejects_at_the_symbolic_instance(&source, "the step states what the earlier step");
 }
 
@@ -1337,7 +1681,11 @@ fn a_step_a_generic_body_writes_twice_rejects_at_the_symbolic_instance() {
 fn a_repair_adds_no_requirement_on_a_place_the_body_overwrote() {
     let probe = |requirement: &str, postcondition: &str, invariant: &str| {
         let contract = format!("{requirement}{postcondition}");
-        let contract = if contract.is_empty() { String::new() } else { format!(" contract {{\n{contract}}}") };
+        let contract = if contract.is_empty() {
+            String::new()
+        } else {
+            format!(" contract {{\n{contract}}}")
+        };
         format!(
             "struct Cell {{\n  x: u64;\n  y: u64;\n}}\n\nfn probe(c: &Cell) -> r: unit writes(c.x), writes(c.y){contract} {{\n  set c^.x = c^.y;\n  set c^.y = 0_u64;\n{invariant}  return unit;\n}}\n{MAIN}"
         )
@@ -1378,7 +1726,10 @@ fn a_requirement_a_repair_offers_for_a_computed_value_is_accepted() {
             "struct Cell {{\n  x: u64;\n}}\n\nfn probe(c: &Cell) -> r: unit writes(c) contract {{\n  requires c^.x <= 9_u64;\n{added}}} {{\n  let m = c^.x + 1_u64;\n  set c^.x = 0_u64;\n  invariant small: m <= 3_u64;\n  return unit;\n}}\n{MAIN}"
         )
     };
-    for (rule, program) in [("OP-4", chain as fn(&str) -> String), ("REL-6", overwritten)] {
+    for (rule, program) in [
+        ("OP-4", chain as fn(&str) -> String),
+        ("REL-6", overwritten),
+    ] {
         let source = program("");
         let (failure, _) = rejected(&source);
         assert_eq!(failure.rule_id(), Some(rule), "{failure}");
@@ -1386,7 +1737,9 @@ fn a_requirement_a_repair_offers_for_a_computed_value_is_accepted() {
         let Some((_, rest)) = text.split_once("add `requires ") else {
             continue;
         };
-        let (requirement, _) = rest.split_once(";`").expect("the requirement ends in a semicolon");
+        let (requirement, _) = rest
+            .split_once(";`")
+            .expect("the requirement ends in a semicolon");
         let repaired = program(&format!("  requires {requirement};\n"));
         if let Err(again) = judge(&repaired) {
             panic!("`requires {requirement};` does not repair {text}: {again}");
@@ -1416,9 +1769,19 @@ fn a_target_its_certificate_does_not_reach_rejects_at_rel_6() {
     );
     let ((failure, cited), decisions) = decisions(|| rejected(&source));
     assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
-    assert!(cited.contains("invariant ordered"), "{cited:?} in {failure}");
-    assert!(format!("{failure}\n").contains("\n  place: LocalInvariant\n"), "{failure}");
-    assert_eq!(of(&decisions, "probe"), [&Decision::Decided { accepted: false }], "{decisions:?}");
+    assert!(
+        cited.contains("invariant ordered"),
+        "{cited:?} in {failure}"
+    );
+    assert!(
+        format!("{failure}\n").contains("\n  place: LocalInvariant\n"),
+        "{failure}"
+    );
+    assert_eq!(
+        of(&decisions, "probe"),
+        [&Decision::Decided { accepted: false }],
+        "{decisions:?}"
+    );
 }
 
 /// [DIAG-4] a rejected certificate takes its place in the walk's order among
@@ -1428,8 +1791,16 @@ fn a_rejected_certificate_is_ordered_among_the_other_failures() {
     let redundant = "  invariant small: i <= 9_u64 {\n    use (i <= 9_u64);\n  }\n";
     let subscript = "  let read = a^[i];\n";
     for (body, rule, kind) in [
-        (format!("{redundant}{subscript}"), "PRF-1", "RejectedCertificate"),
-        (format!("{subscript}{redundant}"), "OP-4", "UnprovedObligation"),
+        (
+            format!("{redundant}{subscript}"),
+            "PRF-1",
+            "RejectedCertificate",
+        ),
+        (
+            format!("{subscript}{redundant}"),
+            "OP-4",
+            "UnprovedObligation",
+        ),
     ] {
         let source = format!(
             "fn probe(a: &Array<u8, 4>, i: u64) -> r: u8 reads(a) contract {{\n  requires i <= 9_u64;\n}} {{\n{body}  return read;\n}}\n{MAIN}"
@@ -1437,6 +1808,10 @@ fn a_rejected_certificate_is_ordered_among_the_other_failures() {
         let ((failure, _), decisions) = decisions(|| rejected(&source));
         assert_eq!(failure.rule_id(), Some(rule), "{failure}");
         assert_eq!(failure.kind_name(), Some(kind), "{failure}");
-        assert_eq!(of(&decisions, "probe"), [&Decision::Decided { accepted: false }], "{decisions:?}");
+        assert_eq!(
+            of(&decisions, "probe"),
+            [&Decision::Decided { accepted: false }],
+            "{decisions:?}"
+        );
     }
 }

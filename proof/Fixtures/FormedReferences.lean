@@ -46,7 +46,7 @@ def launchFrom (code : SiteCode) (w : Option RefFlow) (first : SPos) :
         | .ok _ _ (.overlap ..) => true
         | _ => false
     let on := fun turn => (stepBy code env.inOrder m []).bind fun m' =>
-      launchFrom code w first n turn m' (L.stepIn (flowAt code w) m (.strand []) m')
+      launchFrom code w first n turn m' (L.stepIn code (flowAt code w) m (.strand []) m')
     match launching, turn with
     | some f, 0 =>
       let ledger := L.atLaunch code.base.params code.base.source f
@@ -304,7 +304,7 @@ def openedAt (code : SiteCode) (w : Option RefFlow) (opens : SourcePt → List (
     let next := fun k => do
       let some n := stepBy code env.inOrder m [] | throw s!"stopped at {reprStr f.point}"
       let after := arrivalsInto (fun _ => none) (fun _ => []) opens records (stepArrivals m n) n
-      openedAt code w opens fuel k n (L.stepIn (flowAt code w) m (.strand []) n) after
+      openedAt code w opens fuel k n (L.stepIn code (flowAt code w) m (.strand []) n) after
     if f.point.pos != openingSite.first then next turn else
     match execRow st.reach (Code.rowAt code f.point f.act) m.store [] with
     | .ok _ _ (.overlap ..) =>

@@ -1,7 +1,8 @@
 module
 
 public import Whitefoot.DescribeProof.ClauseReads.Shape
-public import Whitefoot.DescribeProof.Expressions.RunWalks
+public import Whitefoot.DescribeProof.Expressions.Conditions
+public import Whitefoot.StateProof.Edges
 
 /-!
 # The run a row forms and the run the state selects (part L8, #2200)

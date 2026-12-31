@@ -52,12 +52,7 @@ fn write_locking_program(root: &Path, code: u8) {
 
 /// Runs a build of the program's first entry; the result is the process
 /// output so a caller may expect a failure.
-fn run_build(
-    root: &Path,
-    cache: &Path,
-    executable: &Path,
-    extra: &[&str],
-) -> std::process::Output {
+fn run_build(root: &Path, cache: &Path, executable: &Path, extra: &[&str]) -> std::process::Output {
     let _ = std::fs::remove_file(executable);
     output_within(
         Command::new(crate::compiler_under_test())
@@ -160,6 +155,327 @@ fn scratch(name: &str) -> PathBuf {
     root
 }
 
+#[test]
+fn graph_check_without_entry_retains_module_verdicts() {
+    let root = scratch("check-without-entry");
+    let cache = root.join("cache");
+    write_program(&root, 3);
+    let check = |cache: Option<&Path>| {
+        let mut command = Command::new(crate::compiler_under_test());
+        command
+            .arg("--check")
+            .arg("--graph")
+            .arg(root.join("modules.wfg"));
+        if let Some(cache) = cache {
+            command.arg("--cache").arg(cache);
+        }
+        let output = output_within(&mut command, Duration::from_secs(60)).expect("run graph check");
+        assert!(output.status.success(), "{output:?}");
+        (output.stdout, output.stderr)
+    };
+    let uncached = check(None);
+    assert_eq!(check(Some(&cache)), uncached);
+    let verdicts = records(&cache, "module-verdicts");
+    assert!(
+        !verdicts.is_empty(),
+        "cold check did not retain module verdicts"
+    );
+    let marker = std::time::UNIX_EPOCH + Duration::from_secs(86_400);
+    for path in &verdicts {
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(path)
+            .expect("open retained verdict")
+            .set_times(std::fs::FileTimes::new().set_modified(marker))
+            .expect("mark retained verdict");
+    }
+    assert_eq!(check(Some(&cache)), uncached);
+    for path in &verdicts {
+        assert_eq!(path.metadata().unwrap().modified().unwrap(), marker);
+    }
+    assert!(records(&cache, "composition-verdicts").is_empty());
+    std::fs::remove_dir_all(&root).expect("remove graph check directory");
+}
+
+#[test]
+fn graph_check_without_entry_only_checks_registered_modules() {
+    let root = scratch("module-only-invalid-entry");
+    write_program(&root, 3);
+    let graph = root.join("modules.wfg");
+    std::fs::write(
+        &graph,
+        "pkg: [std::process];\n\nentry first = pkg::missing;\n",
+    )
+    .expect("write a graph with an invalid entry selection");
+    let check = |arguments: &[&str]| {
+        output_within(
+            Command::new(crate::compiler_under_test())
+                .arg("--graph")
+                .arg(&graph)
+                .arg("--check")
+                .arg("--cache")
+                .arg(root.join("cache"))
+                .args(arguments),
+            Duration::from_secs(60),
+        )
+        .expect("check the module program")
+    };
+    let module_only = check(&[]);
+    assert!(module_only.status.success(), "{module_only:?}");
+    let entry = check(&["--entry", "first"]);
+    assert!(!entry.status.success(), "{entry:?}");
+    let verdict = String::from_utf8_lossy(&entry.stdout);
+    assert!(
+        verdict.contains("first: rejected:") && verdict.contains("missing"),
+        "{entry:?}"
+    );
+    std::fs::remove_dir_all(root).expect("remove entry check directory");
+}
+
+#[test]
+fn same_named_bundles_in_one_cache_validate_the_object_contents() {
+    let root = scratch("same-named-bundles");
+    let cache = root.join("cache");
+    let executable = root.join("program");
+    let sources = [3, 7].map(|code| {
+        let directory = root.join(code.to_string());
+        std::fs::create_dir(&directory).expect("create source directory");
+        let source = directory.join("entry.wf");
+        std::fs::write(&source, format!(
+            "fn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: {code}_u8);\n}}\n"
+        )).expect("write entry with a distinct result");
+        (source, code)
+    });
+    for (step, index) in [0, 1, 0, 1, 1].into_iter().enumerate() {
+        let (source, code) = &sources[index];
+        let output = output_within(
+            Command::new(crate::compiler_under_test())
+                .arg("--cache")
+                .arg(&cache)
+                .arg("--report")
+                .arg(source)
+                .arg("-o")
+                .arg(&executable),
+            Duration::from_secs(60),
+        )
+        .expect("build bundle");
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(exit_code(&executable), Some(*code));
+        assert_eq!(records(&cache, "program-objects").len(), 1);
+        let report = String::from_utf8(output.stdout).expect("build report");
+        if step == 4 {
+            assert!(report.contains("\"objects_compiled\":0,"), "{report}");
+        } else if step != 0 {
+            assert!(report.contains("\"objects_compiled\":1,"), "{report}");
+        }
+    }
+    std::fs::remove_dir_all(&root).expect("remove bundle check directory");
+}
+
+#[cfg(target_os = "linux")]
+fn relocated_cold_builds_match(options: &[&str]) {
+    let root = scratch(
+        options
+            .last()
+            .copied()
+            .unwrap_or("plain")
+            .trim_start_matches('-'),
+    );
+    let build = |checkout: &str, relative_output: bool| {
+        let source_root = root.join(checkout);
+        std::fs::create_dir(&source_root).expect("create source root");
+        let source = source_root.join("deadlock_loop_join.wf");
+        std::fs::write(
+            &source,
+            include_bytes!("../../../tests/programs/deadlock_loop_join.wf"),
+        )
+        .expect("write waiting program");
+        let output_name = Path::new("waiting program");
+        let output = source_root.join(output_name);
+        let mut command = Command::new(crate::compiler_under_test());
+        command
+            .current_dir(&source_root)
+            .args(options)
+            .arg(&source)
+            .arg("-o");
+        command.arg(if relative_output {
+            output_name
+        } else {
+            &output
+        });
+        let built = output_within(&mut command, Duration::from_secs(60)).expect("build program");
+        assert!(built.status.success(), "{built:?}");
+        std::fs::read(output).expect("read built program")
+    };
+    let first = build("one", true);
+    let second = build("another checkout", false);
+    let first_difference = first.iter().zip(&second).position(|(a, b)| a != b);
+    assert!(
+        first == second,
+        "images differ at {first_difference:?}, lengths {} and {}",
+        first.len(),
+        second.len()
+    );
+    std::fs::remove_dir_all(root).expect("remove reproduced programs");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn plain_native_build_is_byte_identical_across_roots() {
+    relocated_cold_builds_match(&[]);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn cached_native_build_is_byte_identical_across_roots() {
+    relocated_cold_builds_match(&["--cache", "cache"]);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn full_lto_build_is_byte_identical_across_roots() {
+    relocated_cold_builds_match(&["--full-lto"]);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn function_fragment_build_is_byte_identical_across_roots() {
+    relocated_cold_builds_match(&["--cache", "cache", "--fragments", "function"]);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn moved_deadlock_reports_keep_distinct_same_named_inputs_and_reuse_objects() {
+    let root = scratch("moved-deadlock");
+    let cache = root.join("cache");
+    let program = include_str!("../../../tests/programs/deadlock_loop_join.wf");
+    let (producer, driver) = program.split_at(program.find("fn main()").unwrap());
+    let producer = producer
+        .strip_suffix('\n')
+        .expect("blank line between functions");
+    let mut first = None;
+    for checkout in ["one", "another checkout"] {
+        let checkout = root.join(checkout);
+        let source_paths = ["producer/entry.wf", "driver/entry.wf"].map(|path| checkout.join(path));
+        for (path, source) in source_paths.iter().zip([producer, driver]) {
+            std::fs::create_dir_all(path.parent().unwrap()).expect("create source directory");
+            std::fs::write(path, source).expect("write matching source basename");
+        }
+        let executable = checkout.join("program");
+        let built = output_within(
+            Command::new(crate::compiler_under_test())
+                .args(["--fragments", "function", "--cache"])
+                .arg(&cache)
+                .args(["--report", "--lock-ledger", "-o"])
+                .arg(&executable)
+                .args(&source_paths),
+            Duration::from_secs(60),
+        )
+        .expect("build the deadlocking program");
+        assert!(built.status.success(), "{built:?}");
+        let report = String::from_utf8(built.stdout).expect("build report and lock ledger");
+        assert!(
+            lock_lines(&report)
+                .iter()
+                .any(|line| line.contains(source_paths[0].to_str().unwrap()))
+        );
+        let image = std::fs::read(&executable).expect("read linked image");
+        if let Some(previous) = &first {
+            assert!(report.contains("\"objects_compiled\":0,"), "{report}");
+            assert!(previous == &image, "relocation changed the linked image");
+        } else {
+            assert!(!report.contains("\"objects_compiled\":0,"), "{report}");
+            first = Some(image);
+        }
+        let output = run_command(Command::new(executable).env("WF_DRIVERS", "1"));
+        assert!(!output.status.success(), "{output:?}");
+        super::contexts::assert_report_waits(
+            &String::from_utf8(output.stderr).expect("deadlock report"),
+            &[
+                (
+                    None,
+                    "waits for the guard of the atomic statement at entry.wf [input 1]:3:5",
+                ),
+                (
+                    Some(0),
+                    "waits at entry.wf [input 2]:7:3 to join the context spawned at entry.wf [input 2]:6:5 (implicit join at the end of this loop iteration)",
+                ),
+            ],
+        );
+    }
+    std::fs::remove_dir_all(root).expect("remove moved deadlock fixture");
+}
+
+/// Builds [`write_program`] from the directory that holds it, once under an
+/// absolute `TMPDIR` and once under the relative name of the same directory,
+/// which POSIX resolves from the process's working directory.
+#[cfg(unix)]
+fn build_under_temporary_directories(name: &str, extra: &[&str]) {
+    for relative in [false, true] {
+        let root = scratch(&format!("{name}-{relative}"));
+        write_program(&root, 7);
+        std::fs::create_dir_all(root.join("tmp")).expect("create the temporary directory");
+        let temporary = if relative {
+            PathBuf::from("tmp")
+        } else {
+            root.join("tmp")
+        };
+        let mut command = Command::new(crate::compiler_under_test());
+        command
+            .current_dir(&root)
+            .env("TMPDIR", &temporary)
+            .args(["--graph", "modules.wfg", "--entry", "first", "-o", "out"])
+            .args(extra);
+        let built = output_within(&mut command, Duration::from_secs(600)).expect("run the build");
+        assert!(built.status.success(), "TMPDIR {temporary:?}: {built:?}");
+        assert_eq!(exit_code(&root.join("out")), Some(7));
+        std::fs::remove_dir_all(root).expect("remove the temporary directory check");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_build_accepts_a_relative_temporary_directory() {
+    build_under_temporary_directories("relative-tmpdir", &[]);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_cached_build_accepts_a_relative_temporary_directory() {
+    build_under_temporary_directories("relative-tmpdir-cached", &["--cache", "cache"]);
+}
+
+/// LLVM, and so clang, takes its temporary directory from the first set of
+/// `TMPDIR`, `TMP`, `TEMP` and `TEMPDIR`
+/// (`llvm/lib/Support/Unix/Path.inc`, `getEnvTempDir`); a relative name in the
+/// last of them resolves from the caller's working directory like the others.
+#[cfg(unix)]
+#[test]
+fn a_build_accepts_a_relative_tempdir_variable() {
+    for relative in [false, true] {
+        let root = scratch(&format!("relative-tempdir-variable-{relative}"));
+        write_program(&root, 7);
+        std::fs::create_dir_all(root.join("tmp")).expect("create the temporary directory");
+        let temporary = if relative {
+            PathBuf::from("tmp")
+        } else {
+            root.join("tmp")
+        };
+        let mut command = Command::new(crate::compiler_under_test());
+        command
+            .current_dir(&root)
+            .env_remove("TMPDIR")
+            .env_remove("TMP")
+            .env_remove("TEMP")
+            .env("TEMPDIR", &temporary)
+            .args(["--graph", "modules.wfg", "--entry", "first", "-o", "out"]);
+        let built = output_within(&mut command, Duration::from_secs(600)).expect("run the build");
+        assert!(built.status.success(), "TEMPDIR {temporary:?}: {built:?}");
+        assert_eq!(exit_code(&root.join("out")), Some(7));
+        std::fs::remove_dir_all(root).expect("remove the temporary directory check");
+    }
+}
+
 /// The `"fragments":N` of a build report.
 fn fragment_count(report: &str) -> usize {
     let tail = report
@@ -233,7 +549,10 @@ fn a_slot_survives_a_failed_build_a_damaged_record_and_a_moved_program() {
     let (cold, _, cold_stdout) =
         build_with_stdout(&program, &cache, &executable, &["--lock-ledger"]);
     let cold_lock = lock_lines(&cold_stdout);
-    assert!(!cold_lock.is_empty(), "the program has a lock ledger: {cold_stdout}");
+    assert!(
+        !cold_lock.is_empty(),
+        "the program has a lock ledger: {cold_stdout}"
+    );
     assert_eq!(exit_code(&executable), Some(3));
 
     // A source the compiler rejects publishes nothing and replaces nothing.

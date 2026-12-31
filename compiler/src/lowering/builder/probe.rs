@@ -1,11 +1,11 @@
 use std::collections::HashSet;
 
+use crate::IrType;
+use crate::lowering::TypeLowering;
 use crate::semantic::{
     BindingId, CheckedEnumType, CheckedExpression, CheckedIntegerOperation, CheckedLoopId,
     CheckedMatchArm, CheckedStatement, CheckedType,
 };
-use crate::IrType;
-use crate::lowering::TypeLowering;
 
 const NEEDLE_LIMIT: usize = 4;
 

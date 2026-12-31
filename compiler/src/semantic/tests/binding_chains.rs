@@ -7,8 +7,8 @@ use std::fmt::Write as _;
 use super::super::check::instance_work;
 use super::super::model::CheckedStatement;
 use super::with_semantics;
-use crate::diagnostic_repairs::{DESCRIBED_CLOSE, DESCRIBED_OPEN, replace_described};
 use crate::SemanticOutcome;
+use crate::diagnostic_repairs::{DESCRIBED_CLOSE, DESCRIBED_OPEN, replace_described};
 
 const HEAD: &str = "\
 interface Work<T: copy> {
@@ -72,30 +72,58 @@ fn a_chain_of_bindings_is_expanded_by_its_length_and_not_its_paths() {
     let [short, long] = [10, 20].map(|depth| {
         let _ = instance_work::take();
         let call = format!("mix::<B{depth}, B{depth}>");
-        let _ = symbols(&format!("{HEAD}{}{}", chain("B", "same", depth), main(&[call])));
+        let _ = symbols(&format!(
+            "{HEAD}{}{}",
+            chain("B", "same", depth),
+            main(&[call])
+        ));
         instance_work::take()
     });
-    assert!(short.expansions > 0 && short.identity_bytes > 0, "{short:?}");
-    assert!(2 * long.expansions <= 5 * short.expansions, "{short:?} {long:?}");
-    assert!(2 * long.identity_bytes <= 5 * short.identity_bytes, "{short:?} {long:?}");
+    assert!(
+        short.expansions > 0 && short.identity_bytes > 0,
+        "{short:?}"
+    );
+    assert!(
+        2 * long.expansions <= 5 * short.expansions,
+        "{short:?} {long:?}"
+    );
+    assert!(
+        2 * long.identity_bytes <= 5 * short.identity_bytes,
+        "{short:?} {long:?}"
+    );
 }
 
 #[test]
 fn chains_that_differ_at_their_first_member_alone_give_different_instances() {
     let calls = ["mix::<B3, B3>", "mix::<C3, C3>"].map(str::to_owned);
-    let source = format!("{HEAD}{}{}{}", chain("B", "same", 3), chain("C", "seven", 3), main(&calls));
+    let source = format!(
+        "{HEAD}{}{}{}",
+        chain("B", "same", 3),
+        chain("C", "seven", 3),
+        main(&calls)
+    );
     let found = symbols(&source);
     let mut distinct = found.clone();
     distinct.sort();
     distinct.dedup();
     assert_eq!((found.len(), distinct.len()), (8, 8), "{found:?}");
     // An ordinal stands where two instances would take one symbol.
-    assert!(found.iter().all(|symbol| symbol.rsplit('$').next().is_some_and(|suffix| suffix.len() == 16)), "{found:?}");
+    assert!(
+        found.iter().all(|symbol| symbol
+            .rsplit('$')
+            .next()
+            .is_some_and(|suffix| suffix.len() == 16)),
+        "{found:?}"
+    );
 }
 
 #[test]
 fn an_instance_over_a_plain_function_is_named_by_its_spelling() {
-    let source = format!("{HEAD}{}{}", chain("B", "same", 0), main(&["mix::<B0, B0>".to_owned()]));
+    let source = format!(
+        "{HEAD}{}{}",
+        chain("B", "same", 0),
+        main(&["mix::<B0, B0>".to_owned()])
+    );
     let digest = crate::spec::sha256::digest(b"<u8,fn same,u8,fn same>");
     let suffix = digest[..8].iter().fold(String::new(), |mut out, byte| {
         let _ = write!(out, "{byte:02x}");
@@ -109,13 +137,23 @@ fn an_instance_over_a_plain_function_is_named_by_its_spelling() {
 fn a_chain_is_expanded_by_its_length() {
     let expansions = [10, 40].map(|depth| {
         let _ = instance_work::take();
-        let source = format!("{HEAD}{}{}", chain("B", "same", depth), main(&[format!("mix::<B{depth}, B{depth}>")]));
+        let source = format!(
+            "{HEAD}{}{}",
+            chain("B", "same", depth),
+            main(&[format!("mix::<B{depth}, B{depth}>")])
+        );
         with_semantics(source.as_bytes(), |outcome| {
-            assert!(matches!(outcome, SemanticOutcome::Complete(_)), "{outcome:?}");
+            assert!(
+                matches!(outcome, SemanticOutcome::Complete(_)),
+                "{outcome:?}"
+            );
         });
         instance_work::take().expansions
     });
-    assert!(expansions[0] > 0 && expansions[1] <= 5 * expansions[0], "{expansions:?} at 10 and 40 levels");
+    assert!(
+        expansions[0] > 0 && expansions[1] <= 5 * expansions[0],
+        "{expansions:?} at 10 and 40 levels"
+    );
 }
 
 /// [TYPE-5, FN-3] what a chain gives does not rest on where its bindings are
@@ -125,8 +163,12 @@ fn a_chain_written_from_its_last_binding_gives_the_same_instances() {
     let bindings = chain("B", "same", 4);
     let mut backwards = bindings.split_inclusive("}\n\n").collect::<Vec<_>>();
     backwards.reverse();
-    let [mut forwards, mut backwards] = [bindings.clone(), backwards.concat()]
-        .map(|bindings| symbols(&format!("{HEAD}{bindings}{}", main(&["mix::<B4, B4>".to_owned()]))));
+    let [mut forwards, mut backwards] = [bindings.clone(), backwards.concat()].map(|bindings| {
+        symbols(&format!(
+            "{HEAD}{bindings}{}",
+            main(&["mix::<B4, B4>".to_owned()])
+        ))
+    });
     forwards.sort();
     backwards.sort();
     assert_eq!((forwards.len(), &forwards), (5, &backwards));
@@ -151,18 +193,30 @@ fn the_name_of_an_object_s_type_grows_with_its_chain_and_not_its_paths() {
             let SemanticOutcome::Complete(checked) = outcome else {
                 panic!("the program checks: {outcome:?}");
             };
-            let hold = checked.data.functions.iter().find(|function| function.name == "hold").expect("hold");
-            let targets = hold.body.iter().flatten().find_map(|statement| match statement {
-                CheckedStatement::Atomic { targets, .. } => Some(targets),
-                _ => None,
-            });
+            let hold = checked
+                .data
+                .functions
+                .iter()
+                .find(|function| function.name == "hold")
+                .expect("hold");
+            let targets = hold
+                .body
+                .iter()
+                .flatten()
+                .find_map(|statement| match statement {
+                    CheckedStatement::Atomic { targets, .. } => Some(targets),
+                    _ => None,
+                });
             let [target] = targets.expect("an atomic statement").as_slice() else {
                 panic!("one target");
             };
             target.ledger_state.len()
         })
     });
-    assert!(short > 0 && 2 * long <= 5 * short, "{short} bytes at 8 levels, {long} at 16");
+    assert!(
+        short > 0 && 2 * long <= 5 * short,
+        "{short} bytes at 8 levels, {long} at 16"
+    );
 }
 
 /// [FN-3, TYPE-5] a refusal of a value of one chain's type where the other's
@@ -181,18 +235,27 @@ fn a_refusal_that_names_types_over_chains_grows_with_their_length() {
         with_semantics(source.as_bytes(), |outcome| match outcome {
             SemanticOutcome::SourceIssue { .. } => {
                 let text = format!("{outcome:?}");
-                assert!(text.matches("Kept<").count() >= 2 && text.contains("fn mix"), "{text:.2000}");
+                assert!(
+                    text.matches("Kept<").count() >= 2 && text.contains("fn mix"),
+                    "{text:.2000}"
+                );
                 text
             }
             other => panic!("the types are two: {other:?}"),
         })
     };
     let written = refusal(3);
-    assert!(!written.contains(DESCRIBED_OPEN) && !written.contains("digest"), "{written}");
+    assert!(
+        !written.contains(DESCRIBED_OPEN) && !written.contains("digest"),
+        "{written}"
+    );
     let [short, long] = [8, 16].map(|depth| {
         let text = refusal(depth);
         let source = replace_described(&text, "described").expect("each description is closed");
-        assert!(source.contains("mix::<described>") && !source.contains("digest"), "{text:.4000}");
+        assert!(
+            source.contains("mix::<described>") && !source.contains("digest"),
+            "{text:.4000}"
+        );
         let descriptions = text
             .split(DESCRIBED_OPEN)
             .skip(1)
@@ -201,7 +264,10 @@ fn a_refusal_that_names_types_over_chains_grows_with_their_length() {
         assert_eq!(descriptions.len(), 2, "one for each chain: {text:.4000}");
         text.len()
     });
-    assert!(2 * long <= 5 * short, "{short} bytes at 8 levels, {long} at 16");
+    assert!(
+        2 * long <= 5 * short,
+        "{short} bytes at 8 levels, {long} at 16"
+    );
 }
 
 /// [FN-2, FN-3] a generic function that holds an object over its own formal
@@ -234,5 +300,8 @@ fn a_generic_function_s_object_over_a_chain_has_the_name_its_caller_gives_it() {
             names[0].len()
         })
     });
-    assert!(2 * long <= 5 * short, "{short} bytes at 8 levels, {long} at 16");
+    assert!(
+        2 * long <= 5 * short,
+        "{short} bytes at 8 levels, {long} at 16"
+    );
 }

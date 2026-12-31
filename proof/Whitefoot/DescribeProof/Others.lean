@@ -8,7 +8,6 @@ public import Whitefoot.ReadyArrivalsProof
 public import Whitefoot.StateProof.Untouched
 public import Whitefoot.ConcurrencyProof.PlainPoints
 public import Whitefoot.ConcurrencyProof.StrandSteps
-public import Whitefoot.OwnProofs.MemberConclusions
 public import Whitefoot.OwnProofs.OtherStrands
 
 /-!
@@ -128,17 +127,14 @@ def Elsewhere (act : ActId) (e : Event) : Prop := ∀ q ts b, e.kind = .refBind 
 theorem elsewhere_of_unbinding {act : ActId} {e : Event} (h : OtherSteps.Unbinding e) : Elsewhere act e :=
   fun q ts b kind => (h q ts b kind).elim
 
+omit [DecidableEq Ty] in
 /-- A step a strand owes puts no reference into a root. -/
-theorem owed_unbinding (reach : R.Reached m) (found : m.strand? s = some st) (due : st.pending ≠ [])
+theorem owed_unbinding (record : m.record = true) (found : m.strand? s = some st) (due : st.pending ≠ [])
     (step : stepBy R.code R.env m s = some m') :
     ∃ new : List Event, m'.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, OtherSteps.Unbinding e := by
-  obtain ⟨_, _, next, _⟩ := ConsumeKeeps.stepBy_commit step
-  have live := (stepStrand_next_shape next).1
-  have record := ExitHistory.recording reach
   cases h : st.pending with
   | nil => exact absurd h due
   | cons head tail =>
-    have origin := pendingHeadOrigin C P Ty R m s st head tail reach live found h
     cases head with
     | endOfLife o receiver =>
       obtain ⟨m₁, pend, ends, after⟩ := ConsumeKeeps.endOfLife_step_shape step found h
@@ -285,7 +281,7 @@ theorem source_elsewhere (reach : R.Reached m) (run : R.AgreedRun m) {src : Step
       refine ⟨new, trace, fun e he a own q ts b kind x eq => (apart e he).1.1 q ts b kind ?_⟩
       rw [eq]
       exact own
-    · obtain ⟨new, trace, quiet⟩ := owed_unbinding reach foundT due step'
+    · obtain ⟨new, trace, quiet⟩ := owed_unbinding (R := R) (ExitHistory.recording reach) foundT due step'
       exact ⟨new, trace, fun e he _ _ => elsewhere_of_unbinding (quiet e he)⟩
   | host t =>
     obtain ⟨new, trace, quiet⟩ := production_unbinding reach step

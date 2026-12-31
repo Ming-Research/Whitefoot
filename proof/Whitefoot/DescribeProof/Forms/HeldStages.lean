@@ -109,19 +109,20 @@ theorem hold_slots (premises : DescribePremises w permits program env start rece
   refine ⟨by rw [dst]; exact here.caller, ?_⟩
   intro st1 found v holds covers
   have earlier := (hold_keeps premises free reach here stageAt at_ moves ran step found).2
-  have on := edge_on here premises.accepts premises.reads edge_ noCall noExit going.acts
+  obtain ⟨_, ordered, _⟩ := going.acts
+  have on := edge_on here premises.accepts premises.reads edge_ noCall noExit ordered
     fun root mem pos => going.early root mem fn here.fn_ pos
   have formed : st0.actsFormed made = true := by
     obtain ⟨after, mem⟩ := on
     have all := here.formed _ mem
     rw [actsFormed_append, Bool.and_eq_true] at all
     exact all.1
-  rw [going.acts, State.applyAll_append, slots_leave (names_leave _), dst]
+  rw [ordered, State.applyAll_append, slots_leave (names_leave _), dst]
   refine after (b := { a with store := m1.store.emptied st1.owedPlaces }) here premises.reads stageAt
     (.inr (by omega)) ?_
   rw [held_count]
   exact keep premises.laws going.along.taken here.wellFormed formed
-    (fun op mem => named op (by rw [going.acts]; exact List.mem_append_left _ mem)) (before here stageAt)
+    (fun op mem => named op (by rw [ordered]; exact List.mem_append_left _ mem)) (before here stageAt)
     (fun j lt => earlier j lt) holds covers
 
 end Hold

@@ -41,7 +41,10 @@ fn main() -> status: std::process::ExitStatus pure {
 
         let same_element = source.replace("&flags^[0_u64]", "&flags^[i]");
         let judged = permitted(same_element.as_bytes(), "update");
-        assert_eq!(judged.actualization, Some(LoopActualization::IndependentMap));
+        assert_eq!(
+            judged.actualization,
+            Some(LoopActualization::IndependentMap)
+        );
     }
 }
 

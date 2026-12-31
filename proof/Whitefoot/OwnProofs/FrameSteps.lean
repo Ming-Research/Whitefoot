@@ -2,7 +2,6 @@ module
 
 public import Whitefoot.OwnProofs.ExitLanding
 public import Whitefoot.OwnProofs.ExitPending
-public import Whitefoot.OwnProofs.ExitHoldWait
 public import Whitefoot.ConcurrencyProof.FrameStep
 public import Whitefoot.ConcurrencyProof.MemberPlaceFrame
 

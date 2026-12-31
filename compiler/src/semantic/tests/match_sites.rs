@@ -25,7 +25,10 @@ pub(super) fn assert_sites(source: &str, enum_name: &str, expected: &[(&str, &[&
             assert_eq!(site.enum_name, enum_name);
             assert_eq!(
                 site.missing_variants,
-                missing.iter().map(|name| (*name).to_owned()).collect::<Vec<_>>()
+                missing
+                    .iter()
+                    .map(|name| (*name).to_owned())
+                    .collect::<Vec<_>>()
             );
             let SemanticLocation::SourceNode(_, coordinate) = &site.location;
             let start = usize::try_from(coordinate.start().value()).expect("source offset");
@@ -413,6 +416,9 @@ fn main() -> status: std::process::ExitStatus pure {
             "      return 2_u64;\n    }\n    Red() => {\n      return 0_u64;\n    }",
         );
     with_semantics(repaired.as_bytes(), |outcome| {
-        assert!(matches!(outcome, SemanticOutcome::Complete(_)), "{outcome:?}");
+        assert!(
+            matches!(outcome, SemanticOutcome::Complete(_)),
+            "{outcome:?}"
+        );
     });
 }
