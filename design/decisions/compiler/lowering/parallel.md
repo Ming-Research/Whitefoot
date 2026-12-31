@@ -86,9 +86,6 @@ What a split loop may write is recorded on its own instructions where the analys
 A split indexed reduction gives each leaf private identity-filled cells or false-filled mark masks, combined in leaf order after the join, which touches no element whose private cell is unchanged.
 - rejected: an agent proposed atomic updates of the shared cells; the owner rejected it, because each update pays synchronization and hot-cell contention, and minimum, maximum and wrapping multiplication need compare-and-swap loops (data: `research/investigations/indexed-reductions/DESIGN.md`).
 - rejected: an agent proposed dividing the cells among the workers; the owner rejected it, because every worker then scans every iteration and evaluates its subscript, multiplying that work by the worker count (data: `research/investigations/indexed-reductions/DESIGN.md`).
-- replaced: Reading and writing every element at the join was on main; the owner changed it, because the join of a nested loop overwrote elements that other iterations of the enclosing loop were writing (data: `research/investigations/indexed-reductions/DESIGN.md`).
-- rejected: an agent proposed splitting only one of two nested loops; an agent rejected it, because one layer of parallel work is lost, and a function that holds the inner loop is compiled without knowing whether its caller is split.
-- rejected: an agent proposed a separate mask of the elements touched; an agent rejected it, because it takes more memory and a second write for each update, and a cell still at the identity already says enough.
 
 ### decision indexed-updates-reuse-the-outlined-body
 Indexed measure reads and one-step temporary updates use the ordinary outlined body with private-root remapping, and unsigned saturating sums use zero-filled private cells.

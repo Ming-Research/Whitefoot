@@ -161,7 +161,8 @@ For roots without call-updated families, each family uses one allocation
 containing one dense cell range per leaf,
 identity-filled for reductions or false-filled for marks. The recursive
 splitter halves those ranges with its iteration range. After the join,
-reductions visit flat cell offsets in leaf order followed by cell order;
+reductions visit flat cell offsets in leaf order followed by cell order and
+pass by each cell that still holds the identity;
 marks OR each cell's masks in leaf order and conditionally store its constant.
 Both combine into the current destination projection before freeing the slab. The scalar seed/result uses
 its existing independent recombination. A sequential world or zero-budget
