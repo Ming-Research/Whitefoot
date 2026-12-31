@@ -4,6 +4,8 @@
 Run from the ssh login directory. WF_DIRECT_ROOT defaults to ~/wf-direct.
 The engine locks the work and sends one line to run, reach, whole, main or remove.
 A proof handed over is built afterwards by `warm`, which this file starts itself.
+Where WF_DIRECT_ROOT holds a file `batches-only`, run and reach are answered for the
+batch item alone, and every other work's request is handed over at once.
 An operator can also call main REVISION DIRECTORY, with a complete, stopped build
 on the same filesystem, including design/skill and the offline caches.
 """
@@ -47,6 +49,7 @@ WHOLE_LIMIT = 2400
 WARM_LIMIT = 1800
 RUN_MEMORY = 10
 REACH_MEMORY = 28
+WHOLE_MEMORY = 64
 LEAN_MEMORY = 12
 OUTPUT_LIMIT = 8 * 1024**2
 # These two only list every module, so building one builds all of them. Their lists are read instead.
@@ -251,6 +254,11 @@ def batch_dir(q):
     return ROOT / "whole" / q["repository"] / q["installation"] / str(q["work"])
 
 
+def for_batches_only(q):
+    # Only the batch item has a whole build here, kept from its first whole check until the item is cancelled.
+    return (ROOT / "batches-only").exists() and not batch_dir(q).exists()
+
+
 def landed(q):
     commit = require(q["commit"], REV, "commit")
     call = require(q["call"], r"[0-9a-f]{32}", "call")
@@ -295,7 +303,7 @@ def sandbox(repo, tree, main_fd, reach=False, whole=False, warm=False):
     threads = str(len(os.sched_getaffinity(0)))
     scope = [
         "systemd-run", "--user", "--scope", "--quiet", "-p", f"CPUWeight={2 if warm else 20 if reach else 100}",
-        "-p", f"MemoryMax={REACH_MEMORY if reach or whole or warm else RUN_MEMORY}G", "-p", "MemorySwapMax=0",
+        "-p", f"MemoryMax={WHOLE_MEMORY if whole else REACH_MEMORY if reach or warm else RUN_MEMORY}G", "-p", "MemorySwapMax=0",
         # Keep the reporter alive after the kernel kills a compiler process.
         "-p", "OOMPolicy=continue",
         "-p", "TasksMax=" + os.environ.get("WF_DIRECT_TASKS", "1024"),
@@ -777,7 +785,7 @@ def proof(q, state):
             module(path)
         log = full_proof()
         state["pending"] = []
-        limit = REACH_MEMORY if q["reach"] or q.get("whole") or q.get("warm") else RUN_MEMORY
+        limit = WHOLE_MEMORY if q.get("whole") else REACH_MEMORY if q["reach"] or q.get("warm") else RUN_MEMORY
         return f"Scope memory limit {limit} GiB for all stages together.\n" + log
     # A stopped checkout can leave products for modules absent on both sides.
     command(["perl", HELPERS / "proof-cache.pl"], cwd="proof")
@@ -1196,7 +1204,7 @@ def inside(q):
             job.start()
         except RuntimeError as exc:
             finish(f"Builder could not start a check: {exc}")
-    limit = REACH_MEMORY if q["reach"] or q["whole"] or q.get("warm") else RUN_MEMORY
+    limit = WHOLE_MEMORY if q["whole"] else REACH_MEMORY if q["reach"] or q.get("warm") else RUN_MEMORY
     for job in jobs:
         while job.is_alive() and not resource_fault() and "wide" not in state:
             problem = lean_over_limit(min(LEAN_MEMORY, limit), state)
@@ -1243,6 +1251,10 @@ def main(request):
         raise ValueError("expected run, reach, whole, remove or main")
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     whole = sys.argv[1] == "whole"
+    if not whole and for_batches_only(q):
+        print("handed over: this machine answers the merge queue alone", file=sys.stderr)
+        print(xml(document(request=q)))
+        return HAND_OVER
     status, result = run(q, repo, batch_dir(q) if whole else work, sys.argv[1] == "reach", whole)
     print(result)
     return status
