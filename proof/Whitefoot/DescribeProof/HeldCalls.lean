@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.SourceCallRows
 public import Whitefoot.DescribeProof.EntryCalls
 public import Whitefoot.DescribeProof.Forms.SecondOperands
 public import Whitefoot.DescribeProof.KnownReferents.UpdateArgument
@@ -460,19 +461,21 @@ variable {r : StrandReach} {p : Place} {row : Row SourcePt} {prm : RowParams} {s
 
 /-- Where the row ends in a call, it consumes the place `p`, and puts no
 reference anywhere after that. -/
-def Spent (r : StrandReach) (p : Place) (row : Row SourcePt) : Prop := ∀ s acc t events entry given dests resume,
-  execRow r row s acc = .ok t events (.call entry given dests resume) →
+def Spent (r : StrandReach) (p : Place) (row : Row SourcePt) : Prop := ∀ s acc t events ctl,
+  execRow r row s acc = .ok t events ctl → ctl.Calls →
     ∃ pre v more, events = pre ++ .access { kind := .consume, place := p } v :: more ∧ ∀ ev ∈ more, ¬ Binds ev
 
-/-- A control that enters no function. -/
+/-- A control that neither enters a body nor invokes the host. -/
 def NoCall : Control SourcePt → Prop
-  | .call .. => False
+  | .call .. | .host .. => False
   | _ => True
 
-theorem Spent.of_finishes (h : RowFinishes NoCall row) : Spent r p row := fun _ _ _ _ _ _ _ _ ran =>
-  False.elim (own_execRow_finishes r h ran)
+theorem Spent.of_finishes (h : RowFinishes NoCall row) : Spent r p row := by
+  intro _ _ _ _ ctl ran calls
+  have no := own_execRow_finishes r h ran
+  cases ctl <;> first | exact False.elim no | cases calls
 
-theorem Spent.of_spends (h : Spends r p row) : Spent r p row := fun s acc t events _ _ _ _ ran =>
+theorem Spent.of_spends (h : Spends r p row) : Spent r p row := fun s acc t events _ ran _ =>
   h s acc t events _ ran
 
 theorem Spent.of_ite {c : Prop} [Decidable c] {a b : Row SourcePt} (yes : c → Spent r p a) (no : ¬c → Spent r p b) :
@@ -490,11 +493,10 @@ theorem quiet_enterTarget {t : CallTarget} {hs : List Held} {dest : Place} {resu
     | dsimp only
     | split
 
-theorem spent_callRow (straight : r.redirect = []) (there : scope.lookup x = some y) {g : SourceFn}
+theorem spends_callRow (straight : r.redirect = []) (there : scope.lookup x = some y) {g : SourceFn}
     {as : List (String × Tree)} (use : ∃ a ∈ as.map (·.2), UsesSlot x a) {dests : List Place}
     {resume : Option SourcePt} :
-    Spent r (.binding act y) (callRow (fun q _ => q) prm src act scope fuel g as dests resume) := by
-  refine .of_spends ?_
+    Spends r (.binding act y) (callRow (fun q _ => q) prm src act scope fuel g as dests resume) := by
   unfold callRow withArgs
   refine spends_slots straight there use fun hs => ?_
   cases resume with
@@ -507,10 +509,21 @@ theorem spent_callRow (straight : r.redirect = []) (there : scope.lookup x = som
       | (split
          exact quiet_finish _)
 
+theorem spent_callRow (straight : r.redirect = []) (there : scope.lookup x = some y) {g : SourceFn}
+    {as : List (String × Tree)} (use : ∃ a ∈ as.map (·.2), UsesSlot x a) {dests : List Place}
+    {resume : Option SourcePt} :
+    Spent r (.binding act y) (callRow (fun q _ => q) prm src act scope fuel g as dests resume) :=
+  .of_spends (spends_callRow straight there use)
+
+theorem spends_targetRow (straight : r.redirect = []) (there : scope.lookup x = some y) {t : CallTarget}
+    {as : List Tree} (use : ∃ a ∈ as, UsesSlot x a) {dest : Place} {resume : Option SourcePt} :
+    Spends r (.binding act y) (targetRow (fun q _ => q) prm src act scope fuel t as dest resume) :=
+  spends_slots straight there use fun _ => quiet_enterTarget
+
 theorem spent_targetRow (straight : r.redirect = []) (there : scope.lookup x = some y) {t : CallTarget}
     {as : List Tree} (use : ∃ a ∈ as, UsesSlot x a) {dest : Place} {resume : Option SourcePt} :
     Spent r (.binding act y) (targetRow (fun q _ => q) prm src act scope fuel t as dest resume) :=
-  .of_spends (spends_slots straight there use fun _ => quiet_enterTarget)
+  .of_spends (spends_targetRow straight there use)
 
 private theorem stops_baseless {q : Tree} (off : Baseless q) {k : KeyedPlace → Row SourcePt} :
     Stops r (withPlace prm src act scope fuel q k) := by
@@ -811,9 +824,9 @@ theorem held_unselected (reads : StateReading src prm sp bound) {f : SourceFn} (
     (stands : stmtAt f.body pt.pos = some t) (stage : listStage? prm src f.name t.stmt pt.phase = none)
     (second : pt.phase = afterPartMove) {m : PartMove} (moves : partMove? (scopeAt f pt.pos) t.stmt = some m)
     {M : Machine SourcePt} (recording : M.record = true) {s : StrandId} {r : StrandReach} (straight : r.redirect = [])
-    {act : ActId} {u v : Store} {es : List RowEvent} {entry resume : SourcePt} {given : List (String × Held)}
-    {dests : List Place}
-    (ran : execRow r (sourceRowOf prm src posInfo pt act) u [] = .ok v es (.call entry given dests resume)) :
+    {act : ActId} {u v : Store} {es : List RowEvent} {ctl : Control SourcePt}
+    (ran : execRow r (sourceRowOf prm src posInfo pt act) u [] = .ok v es ctl)
+    (calls : ctl.Calls) :
     ∀ x ∈ m.names pt.pos, Unselected (M.emit s (es.map RowEvent.toEvKind)).trace (.binding act x.2) := by
   intro x mem
   obtain ⟨z, held, rfl⟩ := List.mem_map.1 mem
@@ -833,7 +846,7 @@ theorem held_unselected (reads : StateReading src prm sp bound) {f : SourceFn} (
   obtain ⟨pre, w, more, rfl, quiet⟩ := stmtRow_spent (r := r) (x := z.1) (y := binderName z.1 pt.pos)
     (pt := { fn := pt.fn, pos := pt.pos }) (pi := { pi with stmt := m.stmt, scope := m.names pt.pos ++ pi.scope }) straight
     (held_lookup (scope := pi.scope) pt.pos held) (held_use reads hf stands moves pt.fn held)
-    _ _ _ _ _ _ _ _ ran
+    _ _ _ _ _ ran calls
   exact unselected_emit recording rfl rfl rfl quiet
 
 /-- The stage of a result list whose expression moves a part does too. -/
@@ -843,10 +856,11 @@ theorem listed_unselected (reads : StateReading src prm sp bound) {f : SourceFn}
     (stage : listStage? prm src f.name t.stmt pt.phase = some (xs, i, second)) {x : Tree} (at_ : xs[i]? = some x)
     {m : PartMove} (moves : partMove? (scopeAt f pt.pos) (.node "return_stmt" [x]) = some m)
     {M : Machine SourcePt} (recording : M.record = true) {s : StrandId} {r : StrandReach} (straight : r.redirect = [])
-    {act : ActId} {u v : Store} {es : List RowEvent} {entry resume : SourcePt} {given : List (String × Held)}
-    {dests : List Place}
-    (ran : execRow r (sourceRowOf prm src posInfo pt act) u [] = .ok v es (.call entry given dests resume)) :
+    {act : ActId} {u v : Store} {es : List RowEvent} {ctl : Control SourcePt}
+    (ran : execRow r (sourceRowOf prm src posInfo pt act) u [] = .ok v es ctl)
+    (calls : ctl.Calls) :
     ∀ y ∈ m.names pt.pos, Unselected (M.emit s (es.map RowEvent.toEvKind)).trace (.binding act y.2) := by
+  have no : ¬ BeginsNone 0 ctl := by cases ctl <;> first | exact fun h => h | cases calls
   intro y mem
   obtain ⟨z, held, rfl⟩ := List.mem_map.1 mem
   obtain ⟨returns, exprs, _⟩ := stage_facts stage
@@ -877,7 +891,7 @@ theorem listed_unselected (reads : StateReading src prm sp bound) {f : SourceFn}
   cases second with
   | false =>
     simp only [Bool.false_eq_true, ↓reduceIte] at ran
-    exact False.elim (own_execRow_finishes r (holdRow_quiet (ph := 0)) ran)
+    exact False.elim (no (own_execRow_finishes r (holdRow_quiet (ph := 0)) ran))
   | true =>
     simp only [↓reduceIte] at ran
     -- The second row's statement is a return of the replaced expression.
@@ -919,17 +933,17 @@ theorem listed_unselected (reads : StateReading src prm sp bound) {f : SourceFn}
       split at ran
       · next g as called =>
         obtain ⟨a, mem, use⟩ := second_calls reads hf written side typed on_ held call called
-        exact spent_callRow straight there ⟨a, List.mem_of_mem_drop mem, use⟩ _ _ _ _ _ _ _ _ ran
+        exact spends_callRow straight there ⟨a, List.mem_of_mem_drop mem, use⟩ _ _ _ _ _ ran
       · split at ran
         · next t' ts called =>
           obtain ⟨a, mem, use⟩ := second_targets reads hf written side typed on_ held call called
-          exact spent_targetRow straight there ⟨a, List.mem_of_mem_drop mem, use⟩ _ _ _ _ _ _ _ _ ran
+          exact spends_targetRow straight there ⟨a, List.mem_of_mem_drop mem, use⟩ _ _ _ _ _ ran
         · split at ran
-          · exact False.elim (own_execRow_finishes r (Q := NoCall)
-              (RowFinishes.of_withAtom fun h => finishes_apply (fun _ _ _ => True.intro) fun _ => True.intro) ran)
+          · exact False.elim (no (own_execRow_finishes r (Q := BeginsNone 0)
+              (RowFinishes.of_withAtom fun h => finishes_apply (fun _ _ _ => True.intro) fun _ => True.intro) ran))
           · exact absurd ran (stops_outside _ _ _ _ _ _)
-          · exact False.elim (own_execRow_finishes r (Q := NoCall)
-              (RowFinishes.of_withExpr fun h => .write _ _ _ (.finish _ (show NoCall (.goto _) from True.intro))) ran)
+          · exact False.elim (no (own_execRow_finishes r (Q := BeginsNone 0)
+              (RowFinishes.of_withExpr fun h => .write _ _ _ (.finish _ (show BeginsNone 0 (.goto _) from True.intro))) ran))
     obtain ⟨pre, w, more, rfl, quiet⟩ := result
     exact unselected_emit recording rfl rfl rfl quiet
 
