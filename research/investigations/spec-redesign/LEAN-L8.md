@@ -445,8 +445,7 @@ read premise of `DerivesSound`.
 
 ## The statements
 
-`StateStatements.lean` states these closed `Prop`s, each listed in
-`theorems.txt` with part L8:
+`StateStatements.lean` states these closed `Prop`s:
 
 - the twelve statements of the part's sentences,
   `UninhabitedBodyDerivesAll`, `WriteKeepsCovered`, `EntryCovered`,
@@ -484,8 +483,13 @@ and `JoinExtends` (`StateProof/Extend/`), `TransfersExtend`
 `HeaderIterationsKept`, `HeaderSummariesAgree`, `HeaderBinderCovered` and
 `HeaderInvariantsCovered` (`Observed.lean`, `Iterations.lean`,
 `Summaries.lean`, `Binder.lean` and `Invariants.lean` in
-`StateProof/Header/`); the others are open. `theorems.txt` groups the rows by
-the item that marks them proved.
+`StateProof/Header/`). `StateProof/Compose.lean` proves `SourceFactsHold`,
+and `StateProof/Components.lean` proves `ValueActsCovered`,
+`EdgeActsCovered`, `EntryCovered`, `JoinBoundsHold`, `JoinKeepsCovered`,
+`HeaderCoversEveryIteration`, `CallReadMapAgrees`,
+`CallContinuationCovered`, `LocalInvariantHolds` and
+`UninhabitedBodyDerivesAll`. Of these statements only `StepStaysCovered`
+is still registered as open.
 
 The skeleton's two instances of a
 step staying covered are `HeaderCoversEveryIteration`, over the inductive
@@ -1833,7 +1837,7 @@ What the corrections mean for the other pieces:
 - `paired`: only a clause that compares values of different kinds changes
   its value.
 - `element_len` and `int_no_referent`: two more laws for every piece that
-  takes `StateLaws`. L3 owes them, and the composition (#893) claims them.
+  takes `StateLaws`. `ChapterInput.stateLaws` in `ChapterSettingLaws.lean` gives them.
 - `ReadUse.available`: one more fact for a piece that takes `ReadsAvailable`,
   `ReadSources` or `CallReadSources`, and one more obligation for whoever
   supplies them.
@@ -2022,8 +2026,8 @@ on `61d91e4cd`; on the old definition the refusal does not build,
 on the trial commit `102e3723a`). The owner's question
 `unwritten-kept-across-iterations` on item 901 chose this over comparing each
 arrival with the arrival on entering the loop and over a condition that the
-loop keep the shape above each written place. The composition (#893) proves
-the new conjunct of each real iteration's writes.
+loop keep the shape above each written place. The composition under #551
+still has to prove the new conjunct of each real iteration's writes.
 
 The same premise let a written root's content change from or to no value at
 all wherever the header lists the root as written, comparing nothing, since
@@ -2136,7 +2140,7 @@ The correction strengthens a premise of `CallContinuationCovered` and of
 `SymRun`'s continuation case. `ArrivalsDescribedIn` now has one more obligation at
 every real call: SAFE-2's assembly (L14 by the skeleton) proves it, with the
 resolution and validity of the selections that L4 supplies (see the
-hand-offs above), and the composition of part L8 (#893) does not.
+hand-offs above), and the composition of part L8 does not.
 `selection_returned` is the evidence that a real call can give it.
 
 O3876 asked whether a routed range postcondition whose upper bound reads
@@ -2405,7 +2409,7 @@ row. That is the step that connects a concrete program to the model.
 and [calls that run in place](LEAN-L8/InPlaceCall.md). Each has a
 `.continuation` point. At such a point `RowTakesActs` gives only
 [the evaluation of the arguments](LEAN-L8/RowEvaluation.md) (`CallsTake`).
-`EntriesAndReturns` gives what follows from the call. The composition (item 893) takes the
+`EntriesAndReturns` gives what follows from the call. The final composition takes the
 `SymRun` as given. The arguments below are not proved.
 
 For `writesAlike` and `shownAlike` the argument carries one invariant along the
@@ -2631,7 +2635,7 @@ term selects no referent, and `factsHold_of_agreement` and
 store that keeps the named constants. An assembly that proves
 `ArrivalsDescribedIn` therefore owes neither comparison.
 
-**Affected blocks.** Only the composition (item 893) and the assemblies that
+**Affected blocks.** Only the final composition and the assemblies that
 prove `ArrivalsDescribedIn` read `Untouched`. The statements of the other pieces are
 unchanged.
 
@@ -3294,7 +3298,7 @@ a member, or of any member that is no call, is #2117's.
 SAFE-2 does not speak of an execution that overlaps members, and nothing
 covers an overlapped member's arrival: it may come before an earlier member has
 written what the state records (`Fixtures/OverlapFacts.lean`). What it reads
-matters only to the proof that no member is stuck (#893). It has the bindings
+matters only to the proof that no member is stuck, a separate work under #551. It has the bindings
 of the activation that reached the site, but its strand is its own, and its
 strand's record begins at the launch: it lacks that activation's store at entry
 and the edges its joins took. A referent of a rebound parameter, or a state
@@ -3571,7 +3575,7 @@ The statements with other conclusions:
 | | a join is well formed and extends each input the basis keeps | prem `joinFormed`, each input well formed. `nodeKinds` follows from agreement of shared nodes and the version selected or installed for each common root |
 | `ReadMapMeans` (4) | a clause holds in a frame of names exactly where its form over values holds in the frame of values | Prem `MapSource` from the map table: a formed clause, a formed postcondition under its route's binders, or a formed type invariant with its binder replaced by the value that carries it. `checkedValues` and `renameApart` preserve free occurrences. Apply `ReadMapAgrees` under each binder prefix, compare both versions of a paired selection with `Owned.same` or the two measures, and use each conclusion's own definedness |
 
-For composition (#893) strengthen the induction at a header to retain
+For the final composition strengthen the induction at a header to retain
 the input state, its `HeaderArrival` and both `KeepsInputs` and
 `SummaryFrom` from that input to the header output. Use these cases
 of `SymRun` and its edge lists.
@@ -3684,7 +3688,9 @@ answer to its question `split`. The blocks are numbered as the items' background
 | 10 | 903 | `Exit.lean`, over `ExitView.lean` | `ExitDerivedGivesReturn`, proved outright (`exitDerivedGivesReturn`) | none: it uses `RelSubst.holds_subst` of part L7's `RelSubstitution.lean` directly |
 | 11 | 904 | `Invariant.lean` | `LocalInvariantHolds`, `UninhabitedBodyDerivesAll` | `ReadMapMeans`, `ValuesForCovered`, `TransfersExtend` |
 | 12 | 1649 | `Untouched.lean` | `UntouchedKeepsCovered` | none: it relates two arrivals at one point under one state, so it involves no transfer |
-| composition | 893 | `Compose.lean` | `SourceFactsHold`, `StepStaysCovered`; every implication composed; every L8 row `proved` | every statement above, `UntouchedKeepsCovered` among them |
+| source facts | 2328 | `Compose.lean` | `SourceFactsHold` (`sourceFactsHold`) | the statements of pieces 1 and 2a, applied to their proofs |
+| components | 893 | `Components.lean` | the ten implications above applied to proofs of their premises: `ValueActsCovered`, `EdgeActsCovered`, `EntryCovered`, `JoinBoundsHold`, `JoinKeepsCovered`, `HeaderCoversEveryIteration`, `CallReadMapAgrees`, `CallContinuationCovered`, `LocalInvariantHolds`, `UninhabitedBodyDerivesAll` | none |
+| composition | a separate work under #551 | none yet | `StepStaysCovered`, still open, and the final composition of the state theorem | every statement above, `UntouchedKeepsCovered` among them |
 
 Piece 2 is proved in two parts, the architect's answer for the owner to
 item 895's question `split2`. Piece 2a proves the frame of a store change
@@ -3702,8 +3708,8 @@ by the parameters' places, and a place of a name that is no root of the
 state is unconstrained, so the formation of a write asks that they are
 still roots (`State.formalsRooted`). `StoreChangeKeepsCovered` and
 `WriteKeepsCovered` are proved. `EdgeActsCovered` is proved from the
-statements it takes (`edgeActsCovered_of`) and stays open until they are
-composed.
+statements it takes (`edgeActsCovered_of`), and `provedEdgeActsCovered`
+in `Components.lean` applies it to their proofs.
 
 Piece 2b is in three files. `Writes/Observations.lean` is about two trees
 alone: where two contents agree at an observation and a part above which
@@ -3798,8 +3804,8 @@ question `split9`: 9a and 9b prove the writes and the reads of a call's
 continuation, and piece 9 proves `CallContinuationCovered` from their
 statements and `ReadMapMeans`, the facts the continuation adds holding by
 `coversUnder_callContinuation`. Piece 9b's proof takes piece 3's statement
-as its premise, so `CallReadMapAgrees` is `open` in `theorems.txt` until the
-composition. `CallWritesCovered` is proved with no premise.
+as its premise, and `Kernel.provedCallReadMapAgrees` in `Components.lean`
+applies it to the proof. `CallWritesCovered` is proved with no premise.
 
 `join` is a composition of named stages (`StateJoin.lean`): `joinBase` takes
 what the inputs share and the rest under each input's literal, `joinVersions`
@@ -3842,9 +3848,8 @@ theorems) directly, as it does the lemmas of `Growing.lean` and
 `Selections.lean` ("The value a referent read takes" below), and another
 piece's statement only as the premise of an
 implication: it proves "if that statement holds, this one does", and the
-composition joins the implications once every piece has merged. A statement
-proved under another's premise stays `open` in `theorems.txt` until the
-composition, as in part L9.
+`StateProof/Components.lean` applies the implications to the proofs of
+their premises.
 
 Piece 11's implications are `uninhabitedBodyDerivesAll_of : TransfersExtend
 → UninhabitedBodyDerivesAll` and `localInvariantHolds_of : TransfersExtend →
@@ -3961,9 +3966,9 @@ across iterations"), and lemmas of the header's overlay in
 `StateProof/Header.lean`: an overlay of a content on itself gives it back
 (`headerOverlay_self`) and a pattern that names the whole root gives the
 later content (`headerOverlay_of_nil_mem`). `HeaderCoversEveryIteration`
-stays `open`. The rest of the piece is an interface item (item 1685) and
-five items after it, the answer to the question `split-header-piece` on item
-901. Each proves "if the named statements hold, this one does", as the pieces
+was left open there and is now `provedHeaderCoversEveryIteration`. The rest
+of the piece is an interface item (item 1685) and five items after it, the
+answer to the question `split-header-piece` on item 901. Each proves "if the named statements hold, this one does", as the pieces
 above do, or its statement outright where it needs no open one.
 
 The interface item corrected the definitions ("The header's corrections
