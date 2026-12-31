@@ -167,17 +167,30 @@ def keyPlace (k : String) : RPlace Ty := ⟨.binding k, [.deref]⟩
 def Body.keyVar? (b : Body Ty) (i : Sym) : Option String :=
   (b.syms.find? (·.1 == i)).map (·.2)
 
-/-- The judgment of the keys a written place reads: evaluating a map's
-subscript reads the bytes its reference names [OP-4], so a use of that
-reference while it is invalid is [REF-2]'s rejection. A step inside a
-reference variable's own target was judged at its formation. -/
+/-- Check a written step's operands in evaluation order. A map's byte key
+reads its reference, while integer operands may themselves name places. -/
+def stepOperandRejection (c : Ctx Ty) (st : AState Ty) (offset : Sym → Option OwnRejection) :
+    StepR Ty → Option OwnRejection
+  | .key i => (c.body.keyVar? i).bind fun k => placeRejection c st (keyPlace k)
+  | .index _ i | .segment _ i | .page _ i => offset i
+  | .range _ lo hi => (offset lo).orElse fun _ => offset hi
+  | _ => none
+
+/-- A selector is evaluated in the state left by earlier operands. Integer
+offsets are copies. A generic instance has already resolved its spelling. -/
+def offsetRejection (c : Ctx Ty) (st : AState Ty) : Sym → Option OwnRejection :=
+  c.body.foldOffset (fun _ => none) fun p sp child =>
+    (placeRejection c st p).orElse fun _ =>
+      ((writtenSteps c p).2.findSome? (stepOperandRejection c st child)).orElse fun _ =>
+        spellingRejection c p sp
+
+/-- Check only newly written selectors. Steps in a holder's saved target
+were checked at formation. -/
 def keyRejection (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option OwnRejection :=
-  (writtenSteps c p).2.findSome? fun
-    | .key i => (c.body.keyVar? i).bind fun k => placeRejection c st (keyPlace k)
-    | _ => none
+  (writtenSteps c p).2.findSome? (stepOperandRejection c st (offsetRejection c st))
 
 /-- The judgments of an access to a written place: of the place itself
-(`placeRejection`) and of the keys it reads (`keyRejection`). -/
+(`placeRejection`) and of the selectors it evaluates (`keyRejection`). -/
 def accessRejection (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option OwnRejection :=
   (placeRejection c st p).or (keyRejection c st p)
 
@@ -874,7 +887,8 @@ def evStep (c : Ctx Ty) (st : AState Ty) : Ev Ty → AState Ty × List OwnReject
     | some r => (st, [r])
     | none =>
       let (st, rs) := callStep c st args writes []
-      match accessRejection c st p with
+      -- The call must spare the saved destination. Its offsets are already captured.
+      match placeRejection c st p with
       | some r => (st, rs ++ [r])
       | none => (writeEffect c st p, rs)
   | .swap p q =>
@@ -1592,23 +1606,175 @@ OWN-16]. -/
 def targetConsumed (c : Ctx Ty) (p : RPlace Ty) : Bool :=
   !((c.body.placeTy c.tc p).map c.tc.copy).getD false
 
+/-- The element type for a reference holding selected elements [TYPE-7,
+TYPE-12]. Entries admits offsets within the captured selection. A map
+reference names the entire map, even when it has no present keys. -/
+def TypeCells.rangeElem? (tc : TypeCells Ty) (t : Ty) : Option Ty :=
+  if (tc.window t = true ∨ 0 < tc.pageSize t ∨ tc.segmented t = true) ∨ tc.keyed t = true
+  then none else tc.elem t
+
+/-- Whether a reference variable names a run of elements that an update can
+consume. A primitive element has copy, so no update consumes one, and the
+bytes of a map's key [OP-4] are never such a run. -/
+def namesRun (c : Ctx Ty) (x : String) : Bool :=
+  match c.body.decl? x with
+  | some (t, .ref) => c.tc.run t && (c.tc.rangeElem? t).any fun u => !c.tc.primitive u
+  | _ => false
+
+/-- Whether the take of an update's target at `l` ends a reference to
+`targets` with the key sets `dependencies`: `l` may be its path or a prefix of
+it, or select a key set [REF-2, OP-12]. One element is neither a run that
+holds it nor a prefix of the run, though it lies at the run's own level
+(`levelsOf`), so a reference that names a `run` is ended by a possible proper
+prefix alone. -/
+def takeEnds (c : Ctx Ty) (l : Loc Ty) (run : Bool) (targets : List (Loc Ty))
+    (dependencies : List (SelectionDep Ty)) : Bool :=
+  (targets.any fun t => mayPrefixOrSelf c.tc c.proves l t &&
+    (!run || mayProperPrefix c.tc c.proves l t)) ||
+  dependencies.any fun d => mayPrefixOrSelf c.tc c.proves l d.selector
+
+/-- Whether the take of an update's target at `l` ends the reference `h` for
+the later arguments. Where a run stays valid, a reference an argument forms
+through it is judged on its own (`laterReferenceRejection`), and so is what
+the argument's offsets read (`updateSourcesLive`). -/
+def Holder.endedByTake (h : Holder Ty) (c : Ctx Ty) (l : Loc Ty) : Bool :=
+  takeEnds c l (namesRun c h.name) h.targets h.dependencies
+
+/-- The state in which an update's later arguments are evaluated, for one
+location its target may be. -/
+def AState.takeTarget (c : Ctx Ty) (st : AState Ty) (l : Loc Ty) (why : String) : AState Ty :=
+  { st with holders := st.holders.map fun h =>
+      if h.invalid.isNone && h.endedByTake c l then { h with invalid := some why }
+      else h }
+
+/-- The captured values a step takes as offsets or endpoints: all but the
+map key and key-set selectors [OP-4]. -/
+def StepR.offsets : StepR Ty → List Sym
+  | .key _ | .keys _ => []
+  | s => s.syms
+
+/-- Written operands, including the operands of their own selectors.
+A key holder supplies bytes directly and has no integer operand. -/
+def Body.offsetPlaces (b : Body Ty) : Sym → List (RPlace Ty) :=
+  b.foldOffset (fun _ => []) fun p _ child =>
+    p :: (p.steps.flatMap StepR.offsets).flatMap child
+
+def RPlace.innerPlaces (p : RPlace Ty) (b : Body Ty) : List (RPlace Ty) :=
+  (p.steps.flatMap StepR.offsets).flatMap b.offsetPlaces
+
+/-- Whether a written place is the length of the run of elements a reference
+variable names, `r^.len`: the count the reference captured when it was formed,
+which no place holds. -/
+def isCapturedLength (tc : TypeCells Ty) (b : Body Ty) (p : RPlace Ty) : Bool :=
+  match p.root, p.steps with
+  | .binding r, [.deref, .measure w] =>
+    w == Layout.len &&
+      match b.decl? r with
+      | some (t, .ref) => tc.run t
+      | _ => false
+  | _, _ => false
+
+/-- The scalar reads of a later argument, excluding lengths held in
+the reference itself. The ordinary operand check still judges its holder. -/
+def updateSources (c : Ctx Ty) (q : RPlace Ty) : List (RPlace Ty) :=
+  (q.innerPlaces c.body).filter fun u => !isCapturedLength c.tc c.body u
+
+/-- Whether two captures hold one value in every run: they are one capture, or
+each is proved at most the other, as for two occurrences of one literal. -/
+def sameCapture (c : Ctx Ty) (i j : Sym) : Bool :=
+  i == j || (c.proves (.le i j) && c.proves (.le j i))
+
+/-- Whether two steps from one place select the same places in every run. -/
+def sameSelection (c : Ctx Ty) : StepR Ty → StepR Ty → Bool
+  | .index t i, .index u j | .segment t i, .segment u j | .page t i, .page u j => t == u && sameCapture c i j
+  | .range t lo hi, .range u lo' hi' => t == u && sameCapture c lo lo' && sameCapture c hi hi'
+  | a, b => a == b
+
+def startsWith (c : Ctx Ty) : List (StepR Ty) → List (StepR Ty) → Bool
+  | [], _ => true
+  | _ :: _, [] => false
+  | a :: as, b :: bs => sameSelection c a b && startsWith c as bs
+
+/-- Whether a source is certainly at or below a target: they have one root,
+or one captured target, and the target's steps start the source's. -/
+def definitelyWithin (c : Ctx Ty) : Loc Ty → Loc Ty → Bool
+  | .path a, .path b => a.root == b.root && startsWith c a.steps b.steps
+  | .cover a i s _, .cover b j t _ => a == b && i == j && startsWith c s t
+  | _, _ => false
+
+/-- A source certainly in the target has no value left [OWN-17]. For
+a direct borrow the ownership judgment must also establish separation.
+By-value arguments have the additional comparison in EFF-5.2. -/
+def updateSourcesLive (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) (args : List (Arg Ty)) : Bool :=
+  args.all fun arg =>
+    let check := fun (q : RPlace Ty) (borrow : Bool) =>
+      (updateSources c q).all fun u =>
+        (resolve st p).all fun l => (resolve st u).all fun m =>
+          !definitelyWithin c l m && (!borrow || !overlapsLoc c.tc c.proves l m)
+    match arg with
+    | .ref q => check q true
+    | .own (.use q _) => check q false
+    | .own (.lit _) => true
+
+/-- Whether a written place selects a run of elements: its last step does, or
+it is what a reference to a run names. -/
+def referentIsRun (c : Ctx Ty) (q : RPlace Ty) : Bool :=
+  match (writtenSteps c q).2.getLast? with
+  | some step => step.selectsElems
+  | none => (holderOf c q).any (namesRun c)
+
+/-- The rejection of a reference to `q` as a later argument of an update of
+`p`. Its place exists only where the take of the target does not end a
+reference to it [REF-2, OP-12], whatever the callee's row says. A place
+certainly in the target has no value left [OWN-17]. -/
+def laterReferenceRejection (c : Ctx Ty) (st : AState Ty) (p q : RPlace Ty) : Option OwnRejection :=
+  if (resolve st p).any fun l => (resolve st q).any (definitelyWithin c l) then
+    some (c.reject "OWN-17" "a later argument refers into the taken update target")
+  else if (resolve st p).any fun l => takeEnds c l (referentIsRun c q) (resolve st q) (dependenciesOf st q) then
+    some (c.reject "REF-2" "the update may have taken the place a later argument refers to")
+  else none
+
 /-- What an in-place update's later arguments are judged by, in the state
 before the update. Its first argument takes the target before they are
 evaluated [OP-12], so a reference whose path or a prefix of it was taken is
-invalid there [REF-2]: they are judged as a call's arguments after a
-consumption of the target. The callee's result then goes to the target, so no
+invalid there [REF-2]: they are judged as a call's arguments after that take
+(`AState.takeTarget`). The callee's result then goes to the target, so no
 place holds no value after the update, and its effect on the state after it is
-a write (`evStep`). A target whose type has copy is only read. A place the
-take emptied and an argument names without a reference is the comparison of
-part L6 [EFF-5], as `evStep` says. -/
+a write (`evStep`). A target whose type has copy is only read. The later selectors also check
+for a read of the absent value, and a reference argument's own place is
+compared with the target (`laterReferenceRejection`). A by-value argument
+contributes its reads to the EFF-5 comparison. -/
 def laterArgumentRejections (c : Ctx Ty) (st : AState Ty) : Ev Ty → List OwnRejection
   | .update p _ args _ =>
     if targetConsumed c p then
       let taken := (resolve st p).foldl (fun s l =>
-        s.invalidate c (.consume l) "the update took its path or a prefix of it before this argument") st
-      (callStep c taken args [] []).2
+        s.takeTarget c l "the update took its path or a prefix of it before this argument") st
+      let errors := (callStep c taken args [] []).2
+      if errors.isEmpty then
+        if !updateSourcesLive c st p args then
+          [c.reject "OWN-17" "a later argument reads an offset from the taken update target"]
+        else args.flatMap fun
+          | .ref q => (laterReferenceRejection c st p q).toList
+          | .own _ => []
+      else errors
     else []
   | _ => []
+
+theorem later_clean {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty} {f : Nat}
+    {args : List (Arg Ty)} {ws : List (RPlace Ty)} (take : targetConsumed c p = true)
+    (h : laterArgumentRejections c st (.update p f args ws) = []) :
+    (callStep c ((resolve st p).foldl (fun s l =>
+      s.takeTarget c l "the update took its path or a prefix of it before this argument") st)
+      args [] []).2 = [] ∧ updateSourcesLive c st p args = true := by
+  simp only [laterArgumentRejections, take, ↓reduceIte] at h
+  split at h
+  · rename_i clean
+    split at h
+    · cases h
+    · rename_i live
+      exact ⟨List.isEmpty_iff.mp clean, by simpa using live⟩
+  · rename_i errors
+    exact (errors (List.isEmpty_iff.mpr h)).elim
 
 /-- The rejections of the later arguments of a body's in-place updates, each
 at the state its event is reached in, over the settled pass. -/
@@ -1639,13 +1805,13 @@ def checkOwnership (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) 
 it: every judgment that asks the state a question it cannot prove rejects,
 which is no defect for a sound but unprovable program, and each rejection
 names its rule. The judgments read each loop head's settled summary, so a
-body whose summaries did not settle within `summaryFuel` is not accepted;
+body with inconsistent offset sources or whose summaries did not settle within `summaryFuel` is not accepted;
 `HeaderSummaryConverges` states that every body's do. -/
 def accepted (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) : Bool :=
   (checkOwnership tc pr prog).isEmpty &&
     (List.range prog.length).all fun f =>
       match prog[f]? with
-      | some b => (analyzeBody tc (pr f) b).converged
+      | some b => b.offsetsFormed && (analyzeBody tc (pr f) b).converged
       | none => true
 
 /-- Whether the static judgment holds reference variable `r` valid on entry

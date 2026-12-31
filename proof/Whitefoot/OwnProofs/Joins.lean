@@ -1467,7 +1467,7 @@ theorem final_pass_for {prog : OwnProgram Ty} {ask : Nat → Nat → Query Ty �
   have hconv := List.all_eq_true.mp (Bool.and_eq_true_iff.mp hc).2 fn (List.mem_range.mpr lt)
   simp only [hb] at hconv
   have hform := bindings_formed hf hb params roots
-  have he := settled hform (summaryFuel b) (extra := []) (fun _ => no_holders) hconv
+  have he := settled hform (summaryFuel b) (extra := []) (fun _ => no_holders) (Bool.and_eq_true_iff.mp hconv).2
   obtain ⟨hp, hl⟩ := List.append_eq_nil_iff.mp hclean
   exact ⟨_, settle_pass tc (ask fn) b (summaryFuel b) [], he.2, he.1, hform, hp, hl⟩
 
