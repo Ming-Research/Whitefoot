@@ -424,8 +424,8 @@ private theorem signed {row : ScalarRow} {res : Ty → Ty} {inv : Inventory} {ct
   · cases h
 
 private theorem converted {row : ScalarRow} {sel : List Bound → Op → List Ty → Bool}
-    {inv : Inventory} {ctx : List Bound} {op : Op} {targs tys : List Ty} {rt : Ty} (h : row.admits inv ctx op targs tys = some rt)
-    (eq : row.admits = admitsConv sel) :
+    {inv : Inventory} {ctx : List Bound} {op : Op} {targs tys : List Ty} {rt : Ty}
+    (h : row.admits inv ctx op targs tys = some rt) (eq : row.admits = admitsConv sel) :
     names tys.length = one := by
   rw [eq] at h
   unfold admitsConv at h
@@ -769,7 +769,7 @@ variable {src : Source} {fr : RelFrame (siteRelSetting src)} {lay : Layouts} {en
     {ns : List String} {occ : Occurrence} {v : String} {args : List Term} {ok : Bool}
     {s : Stated} {route : Option (String × String)}
 
-private theorem plain_clauses {p : Rel} (h : Relation ns p) (guards : List Rel) :
+theorem plain_clauses {p : Rel} (h : Relation ns p) (guards : List Rel) :
     resultClauses occ v args guards ok (.plain p) =
       if (guards.map (·.substMany (binding v args ok))).isEmpty then
         (resultParts (p.substMany (binding v args ok))).map fun q => (Stated.rel q, routed v ok)

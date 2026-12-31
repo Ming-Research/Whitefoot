@@ -784,6 +784,8 @@ public import Whitefoot.QuotientProof
 public import Whitefoot.QuotientClause
 public import Whitefoot.OperationFacts
 public import Whitefoot.QuotientPublication
+public import Whitefoot.SiteSteps
+public import Whitefoot.SiteFactForms
 public import Whitefoot.QuotientRows
 public import Whitefoot.QuotientValues
 public import Whitefoot.SiteTypes
