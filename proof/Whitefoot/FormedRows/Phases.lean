@@ -145,3 +145,24 @@ theorem edge_ends {info : PosLookup} {established own : List String}
     split <;> exact .finish _ ⟨rfl, rfl, step⟩
 
 end Kernel.FormedRows
+
+namespace Kernel.FormedRows
+
+open DescribeProof.Formed (prodAt)
+
+variable {prm : RowParams} {src : Source} {act : ActId} {f : SourceFn} {pos : SPos} {ph : Nat}
+  {pi : PosInfo} {tail : Prop} {info : PosLookup} {target : Option Arrival}
+
+abbrev StatementFlows (prm : RowParams) (src : Source) (f : SourceFn) (tail : Prop)
+    (info : PosLookup) (pos : SPos) (ph : Nat) (act : ActId) (pi : PosInfo) :=
+  Flows src tail (Next prm src f)
+    (stmtRow (fun q _ => q) prm src info {fn := f.name, pos := pos, phase := ph} act f pi)
+
+theorem choose_ends {s : Tree} {k : Nat} {established : List String} {q : Arrival}
+    (arrival : Arrivals prm src f target) (kind : prodAt f.body pos ≠ some "return_stmt")
+    (found : testTarget info f pos ph established s k (testEdge f.body pos s target k) = some q) :
+    Flows src tail (Next prm src f)
+      (.finish (.goto { fn := f.name, pos := q.1.1, phase := q.1.2 })) :=
+  .finish _ ⟨rfl, rfl, arrival.test.choose kind q found⟩
+
+end Kernel.FormedRows

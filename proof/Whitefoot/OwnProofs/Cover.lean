@@ -2,7 +2,6 @@ module
 
 public import Whitefoot.OwnProofs.Consequences
 public import Whitefoot.OwnProofs.Overlap
-public import Whitefoot.OwnProofs.RowSteps
 
 /-!
 # Part L4, block F, part 2 (#929): a step's writes lie under its row

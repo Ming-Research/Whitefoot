@@ -13,10 +13,6 @@ open ReadProgram ReadProgram.Fixtures
 open DescriptorTests (binding store evaluate walk segs w)
 open DescribeProof
 
-def sample (kind expr : String) : SourceProgram := bundle
-  ("fn inspect(s: &" ++ kind ++ "<u64>, i: u64) -> result: unit reads(s) {\n  let r = " ++ expr ++
-   ";\n  return unit;\n}\n\nfn main() -> result: unit pure {\n  return unit;\n}\n")
-
 def selectorCases := [("Segments","&s^[i]"), ("Segments","&s^.all"), ("Paged","&s^.pages[i]"),
                       ("Paged","&s^[i]"), ("Paged","&s^[0_u64..1_u64]")]
 
@@ -77,18 +73,6 @@ open ReadProgram ReadProgram.Fixtures
   some ("range 6",true,"range","contig","contig",true),
   some ("ref",false,"form","word","other",true),
   some ("range 1",false,"range","other","other",true)]
-
-def programWith (param sel : String) (isPage direct : Bool) := bundle (
-  "fn size(x: " ++ param ++ ") -> result: u64 reads(x) {\n  return x^.len;\n}\n\n" ++
-  "fn main() -> result: u64 pure {\n" ++
-  (if isPage then
-    "  let s = box_paged_new::<u64>(capacity: 2_u64);\n  place_back(window: &s.inner, value: 8_u64);\n"
-   else
-    "  let ns = array_filled::<u64, 2>(value: 3_u64);\n  let s = box_segments_filled::<u64>(lengths: &ns[0_u64..2_u64], value: 7_u64);\n") ++
-  (if direct then "  return size(x: &s.inner" ++ sel ++ ");\n"
-   else "  let r = &s.inner" ++ sel ++ ";\n  return r^.len;\n") ++ "}\n")
-
-def program := programWith "&[u64]"
 
 def programs := [false,true].flatMap fun direct =>
   [program "[1_u64]" false direct, program ".all" false direct, program ".pages[0_u64]" true direct]

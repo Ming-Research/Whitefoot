@@ -3,6 +3,7 @@ module
 public import Whitefoot.OwnProofs.Exits
 public import Whitefoot.OwnProofs.OtherStrandsAgree
 public import Whitefoot.OwnProofs.ShareStep
+public import Whitefoot.OwnProofs.CallSteps
 
 /-!
 # The row steps that keep the invariant (#1514)

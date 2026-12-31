@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.Expressions.HoldersKept
+public import Whitefoot.OwnProofs.UpdateEvents
 
 /-!
 # A later operand reads nothing an earlier one took (part L8, #2033)

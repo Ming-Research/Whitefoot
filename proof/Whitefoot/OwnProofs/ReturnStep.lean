@@ -7,6 +7,7 @@ public import Whitefoot.OwnProofs.RowControl
 public import Whitefoot.OwnProofs.SavedKeys
 public import Whitefoot.OwnProofs.StepSharesReturns
 public import Whitefoot.OwnProofs.UpdateReturn
+public import Whitefoot.OwnProofs.OtherStrandsAgree
 
 /-!
 # A return keeps the invariant (#1797)
@@ -313,7 +314,7 @@ theorem saved_typed {above k : Frame P} {rest : List (Frame P)} (suf : (above ::
     ∃ t, typedAt d.R.tc (dropped d).store (d.R.rootTy (k :: rest) (dropped d).store) t p = true := by
   obtain ⟨_, _, older⟩ := popped stack ctl before nd
   obtain ⟨younger, eq⟩ := suf
-  obtain ⟨_, _, _, t, _, _, _, position⟩ := OpenStates.pending_of_suspended (R := d.R.valuedAt d.m) fs d.f.dests g
+  obtain ⟨_, _, t, _, _, _, position⟩ := OpenStates.pending_of_suspended (R := d.R.valuedAt d.m) fs d.f.dests g
     older younger above k rest eq.symm p hp
   exact ⟨t, (Bool.and_eq_true_iff.mp position).1⟩
 
@@ -601,10 +602,10 @@ theorem returnAgrees : ReturnAgrees := by
       rw [List.getElem?_map] at hv
       obtain ⟨v, hv, eq⟩ := Option.map_eq_some_iff.mp hv
       have mem : p.1 ∈ f.dests := List.mem_of_getElem? hd
-      obtain ⟨fa, ja, ba, t, pointA, bodyA, result, position⟩ := pending.2.1 i p.1 hd
-      have pointA : R.nodeOf f.point = some (fa, ja) := pointA
-      rw [point] at pointA
-      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj pointA)
+      obtain ⟨fa, ba, t, pointA, bodyA, result, position⟩ := pending.2.1 i p.1 hd
+      have pointA : R.nodeOf.functionAt f.point = some fa := pointA
+      simp only [NodeMap.functionAt, point] at pointA
+      obtain rfl := Option.some.inj pointA
       have bodyA : R.prog[fn]? = some ba := bodyA
       rw [body] at bodyA
       obtain rfl := Option.some.inj bodyA

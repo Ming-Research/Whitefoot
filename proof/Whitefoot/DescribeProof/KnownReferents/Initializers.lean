@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.KnownReferents.Declarations
 public import Whitefoot.DescribeProof.KnownReferents.Syntax
+public import Whitefoot.DescribeProof.RootTypes.Rowed
 
 /-!
 # Which initializers can declare a fixed reference (part L8, #2193)

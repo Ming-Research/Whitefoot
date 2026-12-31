@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.QueryMeasures
 public import Whitefoot.StateProof.HeaderAnswers
+public import Whitefoot.ArrivalValues
 
 /-! # Positive answers at the asking node
 
