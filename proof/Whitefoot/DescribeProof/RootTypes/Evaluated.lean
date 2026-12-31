@@ -1039,20 +1039,32 @@ theorem atom_value (hl : StateLaws σ) {rd : ActReads σ} {B : String → Option
       · obtain ⟨⟨as, q⟩, _, h⟩ := Option.bind_eq_some_iff.1 h
         obtain ⟨ty, hty, h⟩ := Option.bind_eq_some_iff.1 h
         refine ⟨ty, ?_, hty⟩
-        unfold PlaceAt.forming at h
+        dsimp only at h
         split at h
-        · obtain ⟨form, hform, h⟩ := Option.bind_eq_some_iff.1 h
-          cases hform
+        · obtain ⟨⟨root,path⟩,_,h⟩ := Option.bind_eq_some_iff.1 h
+          obtain ⟨⟨base,i⟩,_,h⟩ := Option.bind_eq_some_iff.1 h
           cases h
-          obtain ⟨_, f, e⟩ := last_formed hl w hf
+          have pair (a b : Act σ) : as ++ [a,b] = as ++ [a] ++ [b] := by simp
+          unfold descriptorActs at hf ⊢
+          rw [pair] at hf ⊢
+          obtain ⟨_,f,e⟩ := last_formed hl w hf
           rw [e]
-          exact value_form f
-        · obtain ⟨form, hform, h⟩ := Option.bind_eq_some_iff.1 h
-          obtain ⟨ref, _, rfl⟩ := Option.map_eq_some_iff.1 hform
-          cases h
-          obtain ⟨_, f, e⟩ := last_formed hl w hf
-          rw [e]
-          exact value_refPart f
+          exact value_formRange f
+        ·
+          unfold PlaceAt.forming at h
+          split at h
+          · obtain ⟨form, hform, h⟩ := Option.bind_eq_some_iff.1 h
+            cases hform
+            cases h
+            obtain ⟨_, f, e⟩ := last_formed hl w hf
+            rw [e]
+            exact value_form f
+          · obtain ⟨form, hform, h⟩ := Option.bind_eq_some_iff.1 h
+            obtain ⟨ref, _, rfl⟩ := Option.map_eq_some_iff.1 hform
+            cases h
+            obtain ⟨_, f, e⟩ := last_formed hl w hf
+            rw [e]
+            exact value_refPart f
     · cases h
     · next word p hk =>
       obtain ⟨⟨as, q⟩, hp, h⟩ := Option.bind_eq_some_iff.1 h

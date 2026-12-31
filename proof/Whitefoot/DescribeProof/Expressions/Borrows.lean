@@ -316,6 +316,7 @@ theorem withAtom_run (kids : n.kids = [.node "borrow_expr" [o, p]]) {run : RunBo
 /-- A borrow of a place, which is not the length of selected entries. -/
 theorem withAtom_borrow (kids : n.kids = [.node "borrow_expr" [o, p]]) (none_ : runBorrow? p = none)
     (one : entriesBorrow? (prm.key source) p = none)
+    (single : descriptorBorrow? (prm.storage source) p = none)
     (measure : ∀ b, measured? prm source p ≠ some (b, .entries)) (k : Held → Row Q) :
     withAtom prm source act names (fuel + 1) n k =
       withPlace prm source act names fuel p fun q => k q.borrowed := by
@@ -333,7 +334,35 @@ theorem withAtom_borrow (kids : n.kids = [.node "borrow_expr" [o, p]]) (none_ : 
     split
     · rename_i b is
       exact absurd is (measure b)
-    · rfl
+    · rw [single]
+  · grind
+  · grind
+
+theorem withAtom_descriptor (kids : n.kids = [.node "borrow_expr" [o, p]]) (none_ : runBorrow? p = none)
+    (one : entriesBorrow? (prm.key source) p = none)
+    {d : DescriptorBorrow} (desc : descriptorBorrow? (prm.storage source) p = some d)
+    (measure : ∀ b, measured? prm source p ≠ some (b, .entries)) (k : Held → Row Q) :
+    withAtom prm source act names (fuel + 1) n k =
+      descriptorRow prm source act names fuel d k := by
+  rw [withAtom, kids]
+  split
+  · grind
+  · grind
+  · rename_i same
+    simp only [List.cons.injEq, Tree.node.injEq, and_true, true_and] at same
+    obtain ⟨_, rfl⟩ := same
+    rw [none_]
+    dsimp only
+    rw [one]
+    dsimp only
+    split
+    · rename_i b is
+      exact absurd is (measure b)
+    · rw [desc]
+      unfold descriptorRow descriptorInputs
+      apply congrArg (withPlace prm source act names fuel d.base)
+      funext q
+      cases e : d.index <;> simp only [withDescriptor,descriptorSlots] <;> rfl
   · grind
   · grind
 
@@ -408,8 +437,14 @@ theorem atomActs_run {run : RunBorrow} (is : runBorrow? p = some run)
         | none => do
           let (as, q) ← placeActs rd name fuel p
           let ty ← rd.exprTy (atomExpr (.node "atom" [.node "borrow_expr" [o, p]]))
-          let form ← q.forming name ty (rd.measure p)
-          return (as ++ [form], name)) = some (acts, x) := by
+          match rd.descriptorFor p with
+          | some d =>
+            let (root, path) ← q.storageRoot
+            let (base, i) ← d.selector.target path
+            return (as ++ descriptorActs name root base ty d.selector i, name)
+          | none =>
+            let form ← q.forming name ty (rd.measure p)
+            return (as ++ [form], name)) = some (acts, x) := by
     unfold atomActs at gives
     exact gives
   rw [is] at h
@@ -418,6 +453,7 @@ theorem atomActs_run {run : RunBorrow} (is : runBorrow? p = some run)
   exact ⟨rfl, made, found⟩
 
 theorem atomActs_borrow (none_ : runBorrow? p = none) (one : entriesBorrow? rd.key p = none)
+    (single : rd.descriptorFor p = none)
     (gives : atomActs rd name (fuel + 1) (.node "atom" [.node "borrow_expr" [o, p]]) = some (acts, x)) :
     x = name ∧ ∃ as at_ ty form, placeActs rd name fuel p = some (as, at_) ∧
       rd.exprTy (atomExpr (.node "atom" [.node "borrow_expr" [o, p]])) = some ty ∧
@@ -435,8 +471,14 @@ theorem atomActs_borrow (none_ : runBorrow? p = none) (one : entriesBorrow? rd.k
         | none => do
           let (as, q) ← placeActs rd name fuel p
           let ty ← rd.exprTy (atomExpr (.node "atom" [.node "borrow_expr" [o, p]]))
-          let form ← q.forming name ty (rd.measure p)
-          return (as ++ [form], name)) = some (acts, x) := by
+          match rd.descriptorFor p with
+          | some d =>
+            let (root, path) ← q.storageRoot
+            let (base, i) ← d.selector.target path
+            return (as ++ descriptorActs name root base ty d.selector i, name)
+          | none =>
+            let form ← q.forming name ty (rd.measure p)
+            return (as ++ [form], name)) = some (acts, x) := by
     unfold atomActs at gives
     exact gives
   rw [none_] at h
@@ -444,9 +486,52 @@ theorem atomActs_borrow (none_ : runBorrow? p = none) (one : entriesBorrow? rd.k
   rw [one] at h
   obtain ⟨⟨as, at_⟩, found, h⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨ty, given, h⟩ := Option.bind_eq_some_iff.1 h
+  dsimp only at h
+  rw [single] at h
   obtain ⟨form, made, h⟩ := Option.bind_eq_some_iff.1 h
   cases h
   exact ⟨rfl, as, at_, ty, form, found, given, made, rfl⟩
+
+theorem atomActs_descriptor (none_ : runBorrow? p = none) (one : entriesBorrow? rd.key p = none)
+    {d} (desc : rd.descriptorFor p = some d)
+    (gives : atomActs rd name (fuel + 1) (.node "atom" [.node "borrow_expr" [o, p]]) = some (acts, x)) :
+    x = name ∧ ∃ as at_ ty root path base i, placeActs rd name fuel p = some (as, at_) ∧
+      rd.exprTy (atomExpr (.node "atom" [.node "borrow_expr" [o, p]])) = some ty ∧
+        at_.storageRoot = some (root,path) ∧ d.selector.target path = some (base,i) ∧
+        acts = as ++ descriptorActs name root base ty d.selector i := by
+  have h : (match runBorrow? p with
+      | some run => (runActs rd name fuel run (atomExpr (.node "atom" [.node "borrow_expr" [o, p]]))).map
+          fun (as, _) => (as, name)
+      | none =>
+        match entriesBorrow? rd.key p with
+        | some (m, set) => do
+          let (as, p') ← placeActs rd (name ++ " map") fuel m
+          let (bs, q) ← placeActs rd (name ++ " set") fuel set
+          return (← selectingActs rd name m set (atomExpr (.node "atom" [.node "borrow_expr" [o, p]])) as p' bs q, name)
+        | none => do
+          let (as, q) ← placeActs rd name fuel p
+          let ty ← rd.exprTy (atomExpr (.node "atom" [.node "borrow_expr" [o, p]]))
+          match rd.descriptorFor p with
+          | some d =>
+            let (root, path) ← q.storageRoot
+            let (base, i) ← d.selector.target path
+            return (as ++ descriptorActs name root base ty d.selector i, name)
+          | none =>
+            let form ← q.forming name ty (rd.measure p)
+            return (as ++ [form], name)) = some (acts, x) := by
+    unfold atomActs at gives
+    exact gives
+  rw [none_] at h
+  dsimp only at h
+  rw [one] at h
+  obtain ⟨⟨as, at_⟩, found, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨ty, given, h⟩ := Option.bind_eq_some_iff.1 h
+  dsimp only at h
+  rw [desc] at h
+  obtain ⟨⟨root,path⟩,rooted,h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨⟨base,i⟩,selected,h⟩ := Option.bind_eq_some_iff.1 h
+  cases h
+  exact ⟨rfl,as,at_,ty,root,path,base,i,found,given,rooted,selected,rfl⟩
 
 /-- The acts of a borrow of the entries of a map that a key set selects: those of the
 map's place and of the set's, a reference to each, the number of keys the set holds, and
@@ -474,8 +559,14 @@ theorem atomActs_selection (none_ : runBorrow? p = none) {map set : Tree}
         | none => do
           let (as, q) ← placeActs rd name fuel p
           let ty ← rd.exprTy (atomExpr (.node "atom" [.node "borrow_expr" [o, p]]))
-          let form ← q.forming name ty (rd.measure p)
-          return (as ++ [form], name)) = some (acts, x) := by
+          match rd.descriptorFor p with
+          | some d =>
+            let (root, path) ← q.storageRoot
+            let (base, i) ← d.selector.target path
+            return (as ++ descriptorActs name root base ty d.selector i, name)
+          | none =>
+            let form ← q.forming name ty (rd.measure p)
+            return (as ++ [form], name)) = some (acts, x) := by
     unfold atomActs at gives
     exact gives
   rw [none_] at h
@@ -1311,10 +1402,6 @@ theorem borrow_taken (forms : ReferencesForm) (entries : EntriesForm) (selection
     have one : entriesBorrow? ((R.params src).key (R.source src)) p = none := by
       rw [← reading_key listed]
       exact chosen
-    obtain ⟨named, as, at_, ty, form, found, given_, forming, rfl⟩ := atomActs_borrow run chosen gives
-    have outright : borrowedOutright (atomExpr (.node "atom" [.node "borrow_expr" [o, p]])) = some p := by
-      show (if (runBorrow? p).isSome = true then none else some p) = _
-      rw [run] <;> rfl
     have how : rd.measure = measured? (R.params src) (R.source src) := by
       unfold rowReads at listed
       split at listed
@@ -1328,6 +1415,29 @@ theorem borrow_taken (forms : ReferencesForm) (entries : EntriesForm) (selection
           · split at listed
             · cases List.mem_singleton.1 listed; rfl
             · cases listed
+    cases selector : rd.descriptorFor p with
+    | some d =>
+      obtain ⟨named,as,at_,ty,root,path,base,i,found,given_,rooted,selected,rfl⟩ :=
+        atomActs_descriptor run chosen selector gives
+      have desc := selector
+      unfold ActReads.descriptorFor at desc
+      rw [how, reading_storage listed] at desc
+      split at desc
+      · cases desc
+      · rename_i noEntries
+        have walk : (withAtom (R.params src) (R.source src) f.readAct rd.names (fuel + 1)
+            (.node "atom" [.node "borrow_expr" [o,p]]) : (Held → Row Q) → Row Q) =
+            descriptorRow (R.params src) (R.source src) f.readAct rd.names fuel d :=
+          funext fun k => withAtom_descriptor kids run one desc noEntries k
+        rw [walk] at stands ⊢
+        rw [named]
+        exact .inr (places.descriptors fuel (by omega) o p d run chosen selector typed placeOrigin fuel'
+          name as at_ ty root path base i found given_ rooted selected later st b held acc k edge placed stands)
+    | none =>
+    obtain ⟨named, as, at_, ty, form, found, given_, forming, rfl⟩ := atomActs_borrow run chosen selector gives
+    have outright : borrowedOutright (atomExpr (.node "atom" [.node "borrow_expr" [o, p]])) = some p := by
+      show (if (runBorrow? p).isSome = true then none else some p) = _
+      rw [run] <;> rfl
     by_cases is : ∃ e, measured? (R.params src) (R.source src) p = some (e, .entries)
     · obtain ⟨base, is⟩ := is
       cases selected : referentHolder? base with
@@ -1368,7 +1478,12 @@ theorem borrow_taken (forms : ReferencesForm) (entries : EntriesForm) (selection
     have walk : (withAtom (R.params src) (R.source src) f.readAct rd.names (fuel + 1)
         (.node "atom" [.node "borrow_expr" [o, p]]) : (Held → Row Q) → Row Q) =
         fun k => withPlace (R.params src) (R.source src) f.readAct rd.names fuel p fun y => k y.borrowed :=
-      funext fun k => withAtom_borrow kids run one measure k
+      funext fun k => withAtom_borrow kids run one (by
+        unfold ActReads.descriptorFor at selector
+        rw [how, reading_storage listed] at selector
+        split at selector
+        · next b e => exact (measure b e).elim
+        · exact selector) measure k
     rw [walk] at stands ⊢
     have edge_ : K.Edge (as ++ form :: later) st b held := by
       rw [show as ++ form :: later = as ++ [form] ++ later by simp]

@@ -283,12 +283,19 @@ self_test() {
         entry "${2:-2026-01-02 Second}" "${3:-Rules: X-2}" "${4:-Summary: Amend.}"
     }
     batch_input() {
-        manifest=$(jq -cn --arg base "$base" --arg first "$1" --arg tail "$2" \
+        start=$1 end=$2
+        shift 2
+        manifest=$(jq -cn --arg base "$base" --arg first "$start" --arg tail "$end" \
             --arg first_head "$(git rev-parse main)" --arg second_head "$(git rev-parse second^1)" \
             '{version:1, base:$base, works:[{work:1, item:11, head:$first_head, commit:$first},
-                                          {work:2, item:12, head:$second_head, commit:$tail}], tail:$tail}')
-        digest=$(printf '%s' "$manifest" | shasum -a 256)
-        printf '{"manifest":%s,"sha256":"%s"}' "$manifest" "${digest%% *}"
+                                          {work:2, item:12, head:$second_head, commit:$tail}], tail:$tail}
+             | reduce $ARGS.positional[] as $mend (.;
+                 .works += [{work:3, item:13, head:.tail, commit:$mend}] | .tail = $mend)' --args "$@")
+        envelope "$manifest"
+    }
+    envelope() {
+        digest=$(printf '%s' "$1" | shasum -a 256)
+        printf '{"manifest":%s,"sha256":"%s"}' "$1" "${digest%% *}"
     }
 
     branch unchanged
@@ -500,6 +507,31 @@ self_test() {
     git checkout -q --detach "$first"
     WHITEFOOT_LOT_MANIFEST=$batch \
         expect reject 'tail differs from the checkout' 'the full batch supplied for a prefix checkout' '' "$base"
+
+    # mq folds all mends into one final entry after the work landings.
+    mend=$(git commit-tree "$tail^{tree}" -p "$tail" -m mend)
+    git checkout -q --detach "$mend"
+    batch=$(batch_input "$first" "$tail" "$mend")
+    WHITEFOOT_LOT_MANIFEST=$batch expect pass 'is unchanged' 'a mended batch' --require-approval "$base"
+    batch_receipt "$mend" check-42 | jq -e --arg tip "$mend" '.commit == $tip' >/dev/null ||
+        fail 'mended batch receipt lacks the exact tip'
+    wrong_head=$(printf '%s' "$batch" | jq -c '.manifest | .works[-1].head = .base')
+    WHITEFOOT_LOT_MANIFEST=$(envelope "$wrong_head") \
+        expect reject 'incorrect landing parents' 'a single-parent landing with another head' '' "$base"
+    alone=$(printf '%s' "$batch" | jq -c '.manifest | .base = .works[-1].head | .works = [.works[-1]]')
+    WHITEFOOT_LOT_MANIFEST=$(envelope "$alone") \
+        expect reject 'incorrect landing parents' 'a mend without any work' '' "$tail"
+    tip=$(git commit-tree "$tail^{tree}" -p "$mend" -m 'mend again')
+    git checkout -q --detach "$tip"
+    WHITEFOOT_LOT_MANIFEST=$(batch_input "$first" "$tail" "$mend" "$tip") \
+        expect reject 'incorrect landing parents' 'a mend before the tail' '' "$base"
+    WHITEFOOT_LOT_MANIFEST=$(batch_input "$first" "$tail" "$tip") \
+        expect reject 'incorrect landing parents' 'a mend off the last landing' '' "$base"
+    git checkout -q --detach "$tail"
+    amend 3
+    git add -A && git commit -qm 'mend without a log entry'
+    WHITEFOOT_LOT_MANIFEST=$(batch_input "$first" "$tail" "$(git rev-parse HEAD)") \
+        expect reject 'must gain exactly one entry; it gained 0' 'an unlogged mend' '' "$base"
 
     for field in Rules Summary; do
         git checkout -q --detach "$first"

@@ -136,9 +136,10 @@ theorem writing_rootless (q : PlaceAt) (v ver : String) :
   · exact gives_map (gives_any _) fun _ _ => rfl
 
 /-- The only extent expressions produced by evaluation are differences of
-endpoint names, and the length a key set has. An ordinary borrow has no extent. -/
+endpoint names, a captured descriptor extent or the length a key set has. An ordinary borrow has no extent. -/
 def sourceShape : Act σ → Bool
   | .form _ _ _ _ extent => extent.isNone
+  | .formRange _ _ _ _ _ _ (.name _)
   | .formRange _ _ _ _ _ _ (.sub (.name _) (.name _))
   | .slice _ _ _ _ _ _ _ (.sub (.name _) (.name _))
   | .entries _ _ _ _ _ (.name _) => true
@@ -255,10 +256,11 @@ theorem reading_operand (q : PlaceAt) (name : String) : Gives (q.reading (σ := 
 /-- Whether an act is one of an atom's, a place's or a run's evaluation. Of
 these the move of a whole binding alone changes the store [OWN-1]. An
 evaluation forms a reference to a place without asking its extent, a run by
-the difference of its endpoints, and the entries a key set selects by a number
+the difference of its endpoints or an observed extent, and the entries a key set selects by a number
 it has read. -/
 def argumentAct : Act σ → Bool
-  | .lit .. | .read .. | .readThrough .. | .measureAt .. | .measureThrough .. | .lengthOf .. | .form _ _ _ _ none
+  | .own .. | .lit .. | .read .. | .readThrough .. | .measureAt .. | .measureThrough .. | .lengthOf .. | .form _ _ _ _ none
+  | .formRange _ _ _ _ _ _ (.name _)
   | .formRange _ _ _ _ _ _ (.sub (.name _) (.name _)) | .slice _ _ _ _ _ _ _ (.sub (.name _) (.name _))
   | .refPart .. | .entries _ _ _ _ _ (.name _) | .write _ [] .consumed _ => true
   | _ => false
@@ -281,6 +283,8 @@ theorem ArgumentActs.operands {acts : List (Act σ)} (h : ArgumentActs acts) : O
   have is := h a mem
   unfold argumentAct at is
   split at is <;> first | rfl | cases is
+
+theorem ArgumentActs.rootless {acts : List (Act σ)} (h : ArgumentActs acts) : Rootless acts := h.operands.rootless
 
 theorem reading_argument (q : PlaceAt) (name : String) :
     Gives (q.reading (σ := σ) name) fun a => argumentAct a = true := by
@@ -341,7 +345,12 @@ theorem argument_walks (rd : ActReads σ) : ∀ fuel, ArgumentWalks rd fuel
             exact gives_bind (selecting_argument _ _ _ _ _ _ _ h h') fun _ all => gives_some all
           refine gives_bind (ih.place _ _) fun ⟨_, _⟩ h => ?_
           refine gives_bind (gives_any _) fun _ _ => ?_
-          exact gives_bind (forming_argument _ _ _ _) fun _ h' => gives_some (argument_append h (argument_one h'))
+          dsimp only
+          split
+          · refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
+            refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
+            exact gives_some (argument_append h (argument_cons rfl (argument_one rfl)))
+          · exact gives_bind (forming_argument _ _ _ _) fun _ h' => gives_some (argument_append h (argument_one h'))
       · exact gives_none
       · refine gives_bind (ih.place _ _) fun ⟨_, _⟩ h => ?_
         dsimp only
@@ -701,7 +710,12 @@ theorem atom_gives (rd : ActReads σ) (fuel : Nat) (name : String) (a : Tree) :
           exact gives_bind (selecting_gives _ _ _ _ _ _ _ _ _) fun _ h => gives_some h
         · refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
           refine gives_bind (gives_any _) fun _ _ => ?_
-          exact gives_bind (forming_gives _ _ _ _) fun _ h => gives_some (gives_last h)
+          dsimp only
+          split
+          · refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
+            refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
+            exact gives_some (GivesValue.after ⟨[_], _, [], rfl, rfl⟩ _)
+          · exact gives_bind (forming_gives _ _ _ _) fun _ h => gives_some (gives_last h)
     · exact gives_none
     · refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
       dsimp only

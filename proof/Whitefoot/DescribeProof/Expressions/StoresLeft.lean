@@ -200,7 +200,12 @@ theorem operands_empty (rd : ActReads σ) : ∀ fuel, WalksEmpty rd fuel
             exact gives_bind (selecting_empties _ _ _ _ _ _ _ left right) fun _ all => gives_some all
           · refine gives_bind (ih.place _ _) fun ⟨_, _⟩ h => ?_
             refine gives_bind (gives_any _) fun _ _ => ?_
-            exact gives_bind (forming_empties _ name _ _) fun _ h' => gives_some (h.append (.one h'))
+            dsimp only
+            split
+            · refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
+              refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
+              exact gives_some (h.append (.cons ⟨rfl, .inl rfl⟩ (.one ⟨rfl, .inl rfl⟩)))
+            · exact gives_bind (forming_empties _ name _ _) fun _ h' => gives_some (h.append (.one h'))
       · exact gives_none
       · rename_i o p _
         have both : Gives (placeActs rd name fuel p) fun x => EmptiesAll rd.names x.1 ∧

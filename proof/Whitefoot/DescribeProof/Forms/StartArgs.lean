@@ -1,4 +1,4 @@
-import Whitefoot.DescribeProof.Expressions.Borrows
+import Whitefoot.DescribeProof.Expressions.DescriptorCuts
 import Whitefoot.DescribeProof.Forms.ObjectRows
 import Whitefoot.DescribeProof.StartsPrecede
 
@@ -105,7 +105,18 @@ theorem borrow_typed {rd : ActReads σ} {fuel : Nat} {name x : String} {a : Tree
         rw [State.applyAll_append]
         exact ⟨ty, target, RootTypes.value_entries last.2.1, refers⟩
       | none =>
-        obtain ⟨named, as, at_, ty, form, _, _, forming, rfl⟩ := atomActs_borrow none_ chosen gives
+        cases sel : rd.descriptorFor p with
+        | some d =>
+          obtain ⟨named, as, _, ty, _, _, _, _, _, _, _, _, rfl⟩ := atomActs_descriptor none_ chosen sel gives
+          subst named
+          rw [actsFormed_append, Bool.and_eq_true] at formed
+          obtain ⟨r,ref⟩ := descriptor_refers formed.2
+          have last := formed.2
+          simp only [descriptorActs, State.actsFormed, Bool.and_eq_true] at last
+          rw [State.applyAll_append]
+          exact ⟨ty,r,RootTypes.value_formRange last.2.1,ref⟩
+        | none =>
+        obtain ⟨named, as, at_, ty, form, _, _, forming, rfl⟩ := atomActs_borrow none_ chosen sel gives
         subst named
         rw [actsFormed_append, Bool.and_eq_true] at formed
         have one := formed.2
