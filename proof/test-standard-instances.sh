@@ -112,6 +112,7 @@ structure Q where
   deriving DecidableEq, BEq, Hashable, Repr, Inhabited
 def TM := StateM Q
 abbrev Rd := ReaderT Q (Except String)
+abbrev Rn := Nat
 instance strForward : ToString Nat := inferInstance
 instance loopForward {m : Type → Type} [Monad m] : ForIn m (List Nat) Nat := inferInstance
 instance loopForward' {m : Type → Type} [Monad m] : ForIn' m (List Q) Q inferInstance := inferInstance
@@ -133,6 +134,11 @@ instance loopPair {m : Type → Type} [Monad m] : ForIn m (Nat × Nat) Nat := �
 structure Tree (α : Type) where
   item : α
 instance showTree {α : Type} [ToString α] : ToString (Tree α) := ⟨fun t => toString t.item⟩
+structure Bare where
+  n : Nat
+instance hashBare {α : Type} : Hashable (Bare × α) := ⟨fun p => hash p.1.n⟩
+instance liftOwn {m : Type → Type} [Monad m] : MonadLiftT m (OptionT (ReaderT Q m)) := inferInstance
+@[instance_reducible] def viaAlias [Hashable Rn] : Hashable Nat := inferInstance
 @[instance_reducible] def again {α : Type} [Hashable α] : Hashable α := inferInstance
 end Supplied
 EOF
@@ -303,6 +309,30 @@ end
 section
 local instance (priority := low) hashQs : Hashable (List Q) := ⟨fun _ => 5⟩
 end
+-- The library asks more of the parameters than these do.
+section
+local instance (priority := low) hashPair {α β : Type} : Hashable (α × β) := ⟨fun _ => 5⟩
+end
+section
+local instance (priority := low) strOption {α : Type} : ToString (Option α) := ⟨fun _ => "x"⟩
+end
+section
+local instance (priority := low) hashList {α : Type} : Hashable (List α) := ⟨fun _ => 5⟩
+end
+section
+local instance (priority := low) loopPure {m : Type → Type} [Pure m] {α : Type} : ForIn m (List α) α := ⟨fun _ b _ => pure b⟩
+end
+section
+local instance (priority := low) loopPure' {m : Type → Type} [Pure m] {α : Type} : ForIn' m (List α) α inferInstance := ⟨fun _ b _ => pure b⟩
+end
+-- A parameter for an alias of the type hides the library's instance.
+abbrev N := Nat
+section
+@[instance_reducible, local instance] def hashHidden [Hashable N] : Hashable Nat := ⟨fun _ => 5⟩
+end
+section
+@[instance_reducible, local instance] def stateHidden [MonadStateOf N (StateM Nat)] : MonadStateOf Nat (StateM Nat) := ⟨fun _ => ((7 : Nat), 7), fun _ _ => ((), 7), fun f s => f s⟩
+end
 end Replaced
 EOF
 cat >> StandardAxioms.lean <<'EOF'
@@ -330,7 +360,9 @@ reject 'Whitefoot Probe.unused' 'Whitefoot Probe.scopedInt' 'Whitefoot Probe.gen
     'Fixtures Replaced.sort' 'Fixtures Replaced.coe Coe Bool Prop' 'Fixtures Replaced.coeOut' 'Fixtures Replaced.coeDep' \
     'Fixtures Replaced.coeAny' 'Fixtures Replaced.hashAny Hashable α' 'Fixtures Replaced.loopAny' 'Fixtures Replaced.stateQ MonadStateOf Replaced.Q (StateM Replaced.Q)' \
     "Fixtures Replaced.stateQ'" 'Fixtures Replaced.stateAbbrev' 'Fixtures Replaced.stateDef MonadStateOf Replaced.Q (StateM Replaced.Q)' 'Fixtures Replaced.readQ' \
-    'Fixtures Replaced.loopQs' "Fixtures Replaced.loopQs'" 'Fixtures Replaced.hashQs' || failed=1
+    'Fixtures Replaced.loopQs' "Fixtures Replaced.loopQs'" 'Fixtures Replaced.hashQs' \
+    'Fixtures Replaced.hashPair' 'Fixtures Replaced.strOption' 'Fixtures Replaced.hashList' 'Fixtures Replaced.loopPure ForIn' \
+    "Fixtures Replaced.loopPure'" 'Fixtures Replaced.hashHidden' 'Fixtures Replaced.stateHidden' || failed=1
 grep -F 'restored instance Other.globalBad' result || failed=1
 if grep -F 'registry not restored' result; then exit 1; fi
 echo 'axiom unsupported : False' > Whitefoot.lean

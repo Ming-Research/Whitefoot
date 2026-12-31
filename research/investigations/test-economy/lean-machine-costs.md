@@ -194,7 +194,7 @@ sources of main and 9 no commit on a branch, and it asked to delete one.
 
 ## The longest chain of imports and `FlowRows`
 
-`Whitefoot.DescribeProof.FlowRows` was a candidate for a split, as one of the longest
+`Whitefoot.ConcurrencyProof.FlowRows` was a candidate for a split, as one of the longest
 modules. The chain was computed with the script and the module times of #2434, which
 shortens the longest chain and had not merged:
 

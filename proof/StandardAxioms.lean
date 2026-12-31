@@ -115,10 +115,6 @@ private def forwards (ci : ConstantInfo) (xs : Array Expr) (c : Candidate) : Met
     let some ref ← synthInstance? c.target | return false
     isDefEq (mkAppN val xs).headBeta ref
 
-private structure Supplied where
-  target : Expr
-  bare : Bool
-
 -- Whether an argument of a class is a type or a type constructor.
 private def isType (e : Expr) : MetaM Bool := do
   forallTelescopeReducing (← inferType e) fun _ sort => return sort.isSort
@@ -130,7 +126,7 @@ private def isType (e : Expr) : MetaM Bool := do
 -- become one, among the types that choose the instance. A project type beside
 -- it changes nothing: `do` blocks read `MonadStateOf TState (StateM TState)`.
 -- A class whose values are proofs has no other meaning, as Decidable has none.
-private def supplied? (ty : Expr) : MetaM (Option Supplied) := do
+private def supplied? (ty : Expr) : MetaM (Option Expr) := do
   let t ← whnf ty
   let some cls := t.getAppFn.constName? | return none
   let env ← getEnv
@@ -139,7 +135,6 @@ private def supplied? (ty : Expr) : MetaM (Option Supplied) := do
   let mut args := t.getAppArgs
   let mut rest := (← instantiateTypeLevelParams (← getConstVal cls) t.getAppFn.constLevels!)
   let mut library := false
-  let mut bare := false
   for i in [0:args.size] do
     let .forallE _ domain body _ ← whnf rest | break
     let operand := args[i]!
@@ -148,14 +143,12 @@ private def supplied? (ty : Expr) : MetaM (Option Supplied) := do
     unless ← isType operand do continue
     if let some carrier ← protected? operand then
       args := args.set! i carrier
-      if ← lambdaTelescope carrier fun _ b => return b.getAppFn.isConst then library := true
-      else bare := true
+      library := true
     else
       -- Prop, a universe and a function type are the library's own.
       let last ← whnf operand
       if last.isSort || last.isForall then library := true
-  unless library || bare do return none
-  return some { target := mkAppN t.getAppFn args, bare }
+  return if library then some (mkAppN t.getAppFn args) else none
 
 private def conversions : List Name :=
   [``Coe, ``CoeTC, ``CoeOut, ``CoeOTC, ``CoeHead, ``CoeHTC, ``CoeTail, ``CoeHTCT, ``CoeSort]
@@ -182,52 +175,66 @@ private def convertsAlike? (cls : Name) (target own : Expr) : MetaM (Option Bool
       compare args[0]! a args[1]! (mkApp (← mkProjection own `coe) a)
   return none
 
--- An instance for every type (`Hashable α`) finds no reference, yet takes the
--- place of the library's at each type that has one. It does so where its form
--- unifies with a library instance that names a type and applies there. The index still holds the
--- instances erased from the search, so the candidates are passed over.
-private def covers (ci : ConstantInfo) (cls : Name) (candidates : NameSet) : MetaM Bool := do
-  let own ← mkConstWithFreshMVarLevels ci.name
-  let (_, _, conclusion) ← forallMetaTelescopeReducing (← inferType own)
-  let own ← whnf conclusion
-  let args := own.getAppArgs
-  let targets ←
-    if dependentConversions.contains cls || conversions.contains cls then
-      let result := if dependentConversions.contains cls then args[2]! else args[1]!
-      conversions.mapM fun c => return mkAppN (mkConst c own.getAppFn.constLevels!) #[args[0]!, result]
-    else pure [own]
-  for target in targets do
-    for found in ← (← getGlobalInstancesIndex).getUnify target do
-      let some name := found.val.constName? | continue
-      if candidates.contains name then continue
-      let hit ← withoutModifyingState do
-        let (given, kinds, theirs) ← forallMetaTelescopeReducing (← inferType (← mkConstWithFreshMVarLevels name))
-        let named ← theirs.getAppArgs.anyM fun a => return !a.getAppFn.isMVar && (← isType a)
-        unless named && (← isDefEq theirs target) do return false
-        -- `CoeTail Int R` holds where R has a cast from Int, so not at List Int.
-        for x in given, kind in kinds do
-          if kind.isInstImplicit then
-            let needed ← instantiateMVars (← inferType x)
-            unless needed.hasExprMVar || (← synthInstance? needed).isSome do return false
-        return true
-      if hit then return true
+-- Whether the library could have an instance for the target at some value of its
+-- metavariables. Each premise is asked by itself, so premises that hold only at
+-- different values count as well. The library's `ForIn` for every container has
+-- a `ForIn'` as its premise, and that one names the containers. The index still
+-- holds the instances erased from the search, so the candidates are passed over.
+-- The depth ends chains such as `MonadStateOf` through `MonadLift`.
+private partial def mayHold (candidates : NameSet) (depth : Nat) (target : Expr)
+    (counts : Expr → MetaM Bool := fun _ => return true) : MetaM Bool := do
+  if depth == 0 then return false
+  for found in ← (← getGlobalInstancesIndex).getUnify target do
+    let some name := found.val.constName? | continue
+    if candidates.contains name then continue
+    let hit ← withoutModifyingState do
+      let (given, kinds, theirs) ← forallMetaTelescopeReducing (← inferType (← mkConstWithFreshMVarLevels name))
+      unless (← counts theirs) && (← isDefEq theirs target) do return false
+      -- `CoeTail Int R` holds where R has a cast from Int, so not at List Int.
+      for x in given, kind in kinds do
+        if kind.isInstImplicit then
+          let needed ← instantiateMVars (← inferType x)
+          let holds ← if needed.hasExprMVar then mayHold candidates (depth - 1) needed
+            else return (← synthInstance? needed).isSome
+          unless holds do return false
+      return true
+    if hit then return true
   return false
 
--- The declaration's own instance parameters stay in scope here: the library's
--- `ForIn m (List α) α` needs the `Monad m` of the declaration.
-private def replaces (ci : ConstantInfo) (xs : Array Expr) (s : Supplied) (candidates : NameSet) :
+-- An instance with a type parameter finds no reference where the library asks
+-- more of the parameter (`Hashable α`, or `Hashable (α × β)` with no premise),
+-- yet it takes the place of the library's at each type that has one.
+private def covers (ci : ConstantInfo) (cls : Name) (candidates : NameSet) : MetaM Bool := do
+  let (_, _, conclusion) ← forallMetaTelescopeReducing (← inferType (← mkConstWithFreshMVarLevels ci.name))
+  let own ← whnf conclusion
+  let args := own.getAppArgs
+  let dependent := dependentConversions.contains cls
+  unless dependent || conversions.contains cls do return ← mayHold candidates 4 own
+  -- The conversions that name no type only join those of the other classes.
+  let named (theirs : Expr) : MetaM Bool :=
+    theirs.getAppArgs.anyM fun a => return !a.getAppFn.isMVar && (← isType a)
+  let result := if dependent then args[2]! else args[1]!
+  conversions.anyM fun c =>
+    mayHold candidates 4 (mkAppN (mkConst c own.getAppFn.constLevels!) #[args[0]!, result]) named
+
+-- The library's instance for the target. The declaration's own instance
+-- parameters stay in scope: `ForIn m (List α) α` needs its `Monad m`. One that
+-- answers by itself is not the library's instance and may hide it, as
+-- `[Hashable N]` does for an alias N of Nat, so the search goes on without it.
+private partial def reference? (target own : Expr) : MetaM (Option Expr) := do
+  let some found ← synthInstance? target | return none
+  unless found.getAppFn.isFVar do return some found
+  if ← isDefEq own found then return some found
+  withLCtx (← getLCtx) ((← getLocalInstances).filter (·.fvar != found.getAppFn)) do
+    reference? target own
+
+private def replaces (ci : ConstantInfo) (xs : Array Expr) (target : Expr) (candidates : NameSet) :
     MetaM Bool := do
   let some val := ci.value? | return true
   let own := (mkAppN val xs).headBeta
-  if let some found ← synthInstance? s.target then
-    if ← isDefEq own found then return false
-    -- A parameter of the declaration is not the library's instance.
-    unless found.getAppFn.isFVar do return true
-  let some cls := s.target.getAppFn.constName? | return false
-  if let some same ← convertsAlike? cls s.target own then return !same
-  unless s.bare do return false
-  -- The library's one `ForIn` for every container names no type for `covers`.
-  if [``ForIn, ``ForIn'].contains cls && s.target.getAppArgs[1]!.getAppFn.isFVar then return true
+  if let some found ← reference? target own then return !(← isDefEq own found)
+  let some cls := target.getAppFn.constName? | return false
+  if let some same ← convertsAlike? cls target own then return !same
   covers ci cls candidates
 
 -- Even unused local instances survive in module data after registration
@@ -260,7 +267,7 @@ def check (entries : Array (Name × Name)) : CommandElabM Unit := do
                 logError m!"prohibited {modName} {ci.name} {c.cls} on {c.carrier} (not a standard instance)"
             else if let some s ← supplied? ty then
               if ← replaces ci xs s names then
-                logError m!"prohibited {modName} {ci.name} {s.target} (replaces the library's instance)"
+                logError m!"prohibited {modName} {ci.name} {s} (replaces the library's instance)"
             else throwError "lost candidate {modName} {ci.name}"
   finally
     setEnv original

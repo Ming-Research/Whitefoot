@@ -366,27 +366,31 @@ the library that has no list of its own the check asks what the library supplies
   `Decidable`.
 - With every such instance erased, the library is asked for the same target, with
   the declaration's own instance parameters at hand. Where it has an instance, the
-  declaration must be definitionally equal to it.
+  declaration must be definitionally equal to it. A parameter that answers by
+  itself is not the library's instance, and the search goes on without it:
+  `[Hashable N]` with `abbrev N := Nat` would otherwise hide the one for `Nat`.
 - For a conversion the library is asked for the pair in all its conversion classes,
   and the two must give the same value.
-- An instance for every type, as `Hashable α`, has no such reference. It is refused
-  where its form unifies with a library instance that names a type and applies
-  there. `CoeTail Int R` asks for a cast from `Int` to `R`, so it does not refuse
+- Where the library has no instance for the target as it stands, it may have one at
+  some value of its type parameters: `Hashable α`, `Hashable (α × β)` without a
+  premise, or `ForIn m (List α) α` with `Pure m` where the library asks for
+  `Monad m`. The declaration is refused where its target unifies with a library
+  instance whose premises can hold, each asked in the same way to a depth of four.
+  `CoeTail Int R` asks for a cast from `Int` to `R`, so it does not refuse
   `Coe α (List α)`.
-- `ForIn` and `ForIn'` for every container are refused by name, since the library's
-  one instance of that form names no type.
 - Anything else is a meaning the library lacks, and is allowed.
 
-`proof/test-standard-instances.sh` holds 23 replaced instances, those of the table
-and the conversions among them, and 20 that must pass. At `cb11a02fe3` the check
-of main passed all 23, and at `17af767c2a` the new one refuses them
-([53048552823](https://github.com/Ming-Research/Whitefoot/actions/runs/53048552823)).
-The whole model passes with no exemption
-([53045390963](https://github.com/Ming-Research/Whitefoot/actions/runs/53045390963)).
-`StandardAxioms` took 47 s there. In six other fast checks of the same hours it took
-21 to 103 s, so what the rule adds is within the spread of the machines.
+`proof/test-standard-instances.sh` holds 30 replaced instances, those of the table
+and the conversions among them, and 23 that must pass. The check of main passed
+all 30. A first form of the rule let 6 of them pass, which have a type parameter
+inside a library type, a weaker premise, or a parameter that hides the library's
+instance, and it stopped with an internal error on a seventh, a `ForIn'`.
 
-Two gaps are left. All candidates are erased together, so an instance the library
+The rule can refuse too much in one way: the premises of a library instance are
+asked one by one, so two that never hold for the same type count as possible.
+
+Three gaps are left. All candidates are erased together, so an instance the library
 could build only from another one of the project's on library types finds no
-reference and is allowed. And a dictionary written inline has no declaration, as
-before.
+reference and is allowed. A library instance whose premise needs a chain of more
+than four instances is not seen where the target has type parameters. And a
+dictionary written inline has no declaration, as before.
