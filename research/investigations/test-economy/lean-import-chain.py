@@ -3,10 +3,11 @@
 
 Usage: lean-import-chain.py PROOF TIMES [MODULE...]
 
-PROOF is a checkout's `proof/`, TIMES a `whitefoot-times` file (`MILLISECONDS
-PATH` a line), as `.github/proof-sources.pl record` writes. A module weighs what
-that script gives it: its time, at least 1 s, or the median where TIMES has
-none. A chain's length is the sum over its modules. A MODULE's reach is the
+PROOF is a checkout's `proof/`. A line of TIMES is `MILLISECONDS... PATH`: a
+`whitefoot-times` file, as `.github/proof-sources.pl record` writes, or the times
+of several builds side by side, of which the shortest counts, since other work on
+the machine only lengthens a time. A module weighs its time, at least 1 s, or the
+median where TIMES has none, as in that script. A chain's length is the sum over its modules. A MODULE's reach is the
 modules that import it, directly or not, with itself, and their seconds.
 lean-import-chains.md beside this file records what it printed.
 """
@@ -27,10 +28,10 @@ def imports(root):
 def weights(names, times):
     known = {}
     for line in Path(times).read_text().splitlines():
-        millis, path = line.split(" ", 1)
+        *millis, path = line.split(" ")
         name = path.removesuffix(".lean").replace("/", ".")
         if name in names:
-            known[name] = int(millis)
+            known[name] = min(map(int, millis))
     middle = statistics.median(known.values())
     return {n: max(1.0, known.get(n, middle) / 1000) for n in names}, len(known)
 
