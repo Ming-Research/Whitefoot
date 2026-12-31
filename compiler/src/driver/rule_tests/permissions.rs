@@ -721,10 +721,8 @@ fn facts_of_two_iterations_do_not_contradict_through_one_name() {
         ("opposite branches on one value of no iteration", "  for (i in 0_u64..4_u64) {
     if k < 2_u64 {
       let seen = out^[0_u64];
-    } else {
-      if i == 1_u64 {
-        set out^[0_u64] = i;
-      }
+    } else if i == 1_u64 {
+      set out^[0_u64] = i;
     }
   }", &[true]),
     ];
