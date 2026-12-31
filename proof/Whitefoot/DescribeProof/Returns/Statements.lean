@@ -15,16 +15,18 @@ public import Whitefoot.OwnProofs.CallWrites
 `ReturnsKeepStore` and the statements it takes that no work has proved.
 Each speaks of one call that ran a body and returned (`BodyReturn`).
 
-- `SuppliedTableTransfer` (#2274): the table row of a call of a definition
-  the build supplies. `suppliedCallsKept` (`SuppliedSteps.lean`) proves the
-  other statement on such a call, `SuppliedCallsKept`.
+- `ArgumentPlacesNamed` (#2257): the saved locations of each reference the call
+  passes name what it holds in the caller's version.
 - `WrittenPartsResolve`: each entry the call writes selects places in the
   store and in the version, and the two lists are the same.
 - `LengthsFollowed`: a slot that a reference passed goes through is lost
   only by an event that ends the reference, and a reference to the length
   of a selection of a map's entries still selects it.
 
-The last two are #2258's to prove. `ObservationResult.lean` proves
+The last two are #2258's to prove. Of a call of a definition the build
+supplies, `suppliedCallsKept` (`SuppliedSteps.lean`) proves `SuppliedCallsKept`
+and `suppliedTableTransfer` (`TableTransfer.lean`) proves
+`SuppliedTableTransfer`. `ObservationResult.lean` proves
 `ShownPartsAlike` for the parts visible to the caller after the call
 that its writes through the same parameter do not cover.
 -/
@@ -114,7 +116,23 @@ def WindowValues {σ : StateSetting} (st : State σ) (info : CallInfo σ) (op : 
   ∀ t ∈ (tableCall st info op).targets, ∀ p q, t.place v (evalAll σ v st) = some (p, q) →
     (contentValue (evalAll σ v st) t.before).bind (·.at? q) = ownedAt s p
 
-/-- The remaining version comparison for #2274. The actual entry
+/-- The locations of a source name what its reference holds in the content of
+the version `ver` of its root. -/
+def SourceWithin {σ : StateSetting} (st : State σ) (v : SValuation) (src : RangeSource) (ver : String) : Prop :=
+  src.within σ (v.place src.root) (src.projection.bind (contentIn (evalAll σ v st)))
+    (contentIn (evalAll σ v st) src.ref) (st.tyOf src.ref) (st.tyOf ver) (contentValue (evalAll σ v st) ver) = true
+
+/-- `SourceWithin` at the target selected for each reference the call passes. A
+reference to the length of a selection of a map's entries holds a word of the
+map's table, which no version has. -/
+def PassedWithin {σ : StateSetting} (st : State σ) (info : CallInfo σ) (v : SValuation) : Prop :=
+  ∀ x r, info.refs.lookup x = some r →
+    (∀ word : EntriesWord, contentIn (evalAll σ v st) (st.canon r) ≠ some word.held) →
+    ∀ t ver, (st.targetsOf st.nodes.length (st.canon r)).filter (RefTarget.selected v (evalAll σ v st)) = [t] →
+      st.rootVer t.root = some ver →
+      SourceWithin st v (st.writeSource (st.locationsOf t) t.root (st.canon r)) ver
+
+/-- The version comparison of #2274. The actual entry
 and exit stores come from the supplied run. The caller's stores come
 from evaluating the arguments and replaying the listed writes. -/
 def SuppliedTableTransfer : Prop :=
@@ -147,6 +165,7 @@ def SuppliedTableTransfer : Prop :=
     ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
       TableInputs (R.setting src) (st.applyAll before) info v a1.store (parameters k.act info passed) →
       WindowValues (st.applyAll before) info op v a1.store →
+      PassedWithin (st.applyAll before) info v →
     ∀ a2, TakenAfter R src (m :: prior) s made earlier g store events (.call entry passed dests resume)
         (callPlaces (R.setting src) (st.applyAll before) info v a1.store) a1 a2 (parameters k.act info passed) atEnd →
       (∀ y, atEnd.strand? s = some y → StrandLocal.SameOn (KeptRoot s y.holding k.act) atEnd.store
@@ -265,6 +284,12 @@ def SuppliedKept (b : BodyReturn R src m prior) : Prop :=
             rowPlaces (R.setting src) b.state v b.a1.store x.1 t x.2 = some qs) →
         ListedAt D b.state b.info b.a1 v
 
+/-- The saved locations of what the call passes hold at the caller's version. A
+row checks this of a reference it writes through (`heldWithin`). An operand that is
+only read has no such check. -/
+def ArgumentsWithin (b : BodyReturn R src m prior) : Prop :=
+  ∀ v, b.args v → CoversUnder (R.setting src) b.state b.a1 v → PassedWithin b.state b.info v
+
 /-- Each entry the call writes resolves (`ResolveParts`), given the target
 its reference selects and that the row passed a typed capture. -/
 def Resolves (b : BodyReturn R src m prior) : Prop :=
@@ -326,6 +351,10 @@ def AtBodyReturns (S : ∀ {R : Reader} {src : SourceProgram} {m : Machine Sourc
 
 def SuppliedCallsKept : Prop := AtBodyReturns BodyReturn.SuppliedKept
 
+/-- `argumentPlaces_of` (`ArgumentPlaces.lean`) proves it of a program with
+`Reader.NoEntrySelections`, given the call table comparisons. -/
+def ArgumentPlacesNamed : Prop := AtBodyReturns BodyReturn.ArgumentsWithin
+
 def WrittenPartsResolve : Prop := AtBodyReturns BodyReturn.Resolves
 
 def ShownPartsAlike : Prop := AtBodyReturns BodyReturn.ShownAlike
@@ -343,7 +372,7 @@ that executed the return row. The statements before those are what the
 proof takes that no work has proved. -/
 def ReturnsKeepStore : Prop :=
   FramesAgree → ParametersReachStorage → CallPlacesLed →
-  SuppliedTableTransfer → WrittenPartsResolve → LengthsFollowed →
+  ArgumentPlacesNamed → WrittenPartsResolve → LengthsFollowed →
   RowsPassArguments → EntryArgumentsApart →
     (BeforeReads fun R src env start m _ => SuppliedEntered (R := R) src env start m) →
     OfCalls ReturnKeepsStore

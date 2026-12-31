@@ -94,7 +94,7 @@ theorem WindowParameters.anchor (rows : WindowParameters info op)
 
 /-- For these rows even a reference whose slot group is empty has a
 resolved write. No premise about saved temporaries is needed. -/
-theorem retained_bounds (laws : StateLaws σ) (rows : WindowParameters info op)
+theorem retained_bounds (rows : WindowParameters info op)
     (well : st.WellFormed = true) (formed : info.formedIn st = true)
     (args : ReturnArgs σ st info v params)
     (initial : ∀ e ∈ params, ∀ r ty, info.refs.lookup e.name = some r → σ.referent e.ty = some ty →
@@ -106,8 +106,8 @@ theorem retained_bounds (laws : StateLaws σ) (rows : WindowParameters info op)
     t.src.within σ (v.place t.src.root) (t.src.projection.bind (contentIn (evalAll σ v st)))
       (contentIn (evalAll σ v st) t.src.ref) (st.tyOf t.src.ref) (st.tyOf t.before)
       (contentValue (evalAll σ v st) t.before) = true := by
-  refine table_bounds laws well formed args initial one ?_ id k t member selected
-  intro e _ r _ lookup _ _ _ _ _ _ _ unwritten
+  refine table_bounds well formed args initial one ?_ id k t member selected
+  intro x r lookup unwritten
   obtain ⟨row, mem, _⟩ := rows.anchor (mem_of_lookup _ lookup)
   obtain ⟨s, region, ref, actual, _⟩ := written_places well formed args one mem
   have same : s = r := Option.some.inj (ref.symm.trans lookup)

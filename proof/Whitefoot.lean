@@ -2603,6 +2603,7 @@ public import Whitefoot.DescribeProof.Returns.TableMoves
 public import Whitefoot.DescribeProof.Returns.TableOperation
 public import Whitefoot.DescribeProof.Returns.ProgramWindows
 public import Whitefoot.DescribeProof.Returns.TablePrefix
+public import Whitefoot.DescribeProof.Returns.ArgumentPlaces
 public import Whitefoot.DescribeProof.Returns.TableStores
 public import Whitefoot.DescribeProof.Returns.TableTransfer
 public import Whitefoot.DescribeProof.Returns.WindowOperands

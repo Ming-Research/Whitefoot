@@ -186,11 +186,10 @@ theorem operand_names (laws : StateLaws σ) {acts : List (Act σ)} {prior out : 
     obtain rfl := Option.some.inj (read.symm.trans eq)
     exact safe ev ends
 
-open StateProof.CallWrites
-
-/-- All selected windows use the same evaluation of the arguments.
-An unwritten operand may have survived a subsequent binding move. -/
-theorem table_argument_bounds {R : Reader} {src : SourceProgram} {st : State (R.setting src)}
+/-- The locations of every reference the arguments pass, all read in one
+evaluation. An operand no row writes through may have been made before a later
+argument moved a binding. -/
+theorem arguments_within {R : Reader} {src : SourceProgram} {st : State (R.setting src)}
     {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
     {entry : SourcePt} {store : Store} {passed : List (String × Held)}
     {start finish : ArrivalAt (R.setting src)} {inputs out : SValuation → Prop}
@@ -203,37 +202,45 @@ theorem table_argument_bounds {R : Reader} {src : SourceProgram} {st : State (R.
       NumberLasts st u start made ∧ SavedWith st u start made)
     (hv : out v) (cover : CoversUnder (R.setting src) (st.applyAll before) finish v)
     (formed : info.formedIn (st.applyAll before) = true)
-    (args : ReturnArgs (R.setting src) (st.applyAll before) info v params)
-    (initial : ∀ e ∈ params, ∀ r ty, info.refs.lookup e.name = some r → (R.setting src).referent e.ty = some ty →
-      SelectedSource (R.setting src) (st.applyAll before) v finish.store r e.held ty ∧
-      TargetKept (R.setting src) (st.applyAll before) v r)
-    (one : ∀ x ∈ callWrites (R.setting src) info (st.applyAll before).canon, ∃ t qs,
-      chosenTargets (st.applyAll before) v x = [t] ∧
-      rowPlaces (R.setting src) (st.applyAll before) v finish.store x.1 t x.2 = some qs)
-    (noLength : ∀ e ∈ params, ((R.setting src).referent e.ty).isSome = true →
-      ∀ word : EntriesWord, e.held ≠ word.held) :
-    let T := st.applyAll before
-    let memo := evalAll (R.setting src) v T
-    ∀ op k t, (k, t) ∈ (tableCall T info op).windows → t.target.selected v memo = true →
-      t.src.within (R.setting src) (v.place t.src.root) (t.src.projection.bind (contentIn memo))
-        (contentIn memo t.src.ref) (T.tyOf t.src.ref) (T.tyOf t.before) (contentValue memo t.before) = true := by
+    (args : ReturnArgs (R.setting src) (st.applyAll before) info v params) :
+    PassedWithin (st.applyAll before) info v := by
   have wf := entries.1
   have well := kept_wf laws wf ok
-  refine table_bounds laws well formed args initial one ?_
-  intro e he r ty lookup refers typed read _ _ _ _ _
-  refine ⟨?_, noLength e he (by rw [refers]; rfl)⟩
-  obtain ⟨saved, A, live, follows, extra⟩ := operand_names laws taken entries ok evals
-    (fun _ _ _ => False) (fun u hu cu => by
-      obtain ⟨⟨A, live, follows⟩, saved⟩ := here u hu cu
-      exact ⟨saved, A, live, follows, fun _ _ no => no.elim⟩) v hv cover
-  rcases passed_argument_name (e := e) (made := made) laws well gives hv cover ⟨A, live, follows⟩ saved.named
-      lookup refers typed read with named | spared
-  · exact named
-  have actsFormed : ∀ {T : State (R.setting src)} {ms zs}, NumberList T ms zs → T.actsFormed zs = true := by
-    intro T ms zs kept
-    induction zs generalizing ms T with
-    | nil => rfl
-    | cons z zs ih => exact Bool.and_eq_true_iff.mpr ⟨kept.1, ih kept.2.2.2⟩
-  exact (extra _ _ (spared.saved laws wf ok evals (actsFormed ok) hv cover) read).2.2
+  intro x r lookup noLength t ver only version
+  obtain ⟨e, _, name, ty, refers, typed, read⟩ := reference_entry formed args lookup
+  have atName : info.refs.lookup e.name = some r := by
+    rw [name]
+    exact lookup
+  have value : NamedValue (st.applyAll before) v finish ((st.applyAll before).canon r) := by
+    obtain ⟨saved, A, live, follows, extra⟩ := operand_names laws taken entries ok evals
+      (fun _ _ _ => False) (fun u hu cu => by
+        obtain ⟨⟨A, live, follows⟩, saved⟩ := here u hu cu
+        exact ⟨saved, A, live, follows, fun _ _ no => no.elim⟩) v hv cover
+    rcases passed_argument_name (e := e) (made := made) laws well gives hv cover ⟨A, live, follows⟩ saved.named
+        atName refers typed read with named | spared
+    · exact named
+    have actsFormed : ∀ {T : State (R.setting src)} {ms zs}, NumberList T ms zs → T.actsFormed zs = true := by
+      intro T ms zs kept
+      induction zs generalizing ms T with
+      | nil => rfl
+      | cons z zs ih => exact Bool.and_eq_true_iff.mpr ⟨kept.1, ih kept.2.2.2⟩
+    exact (extra _ _ (spared.saved laws wf ok evals (actsFormed ok) hv cover) read).2.2
+  have canon := canon_of_has well (has_of_tyOf typed)
+  have known : (st.applyAll before).placesKnown ((st.applyAll before).canon r) = true := by
+    unfold State.placesKnown
+    rw [HeldReferences.known_canon _ _ canon]
+    exact EntryRows.references_known (Bool.and_eq_true_iff.mp formed).1 lookup
+  have refer : (((st.applyAll before).tyOf ((st.applyAll before).canon r)).bind (R.setting src).referent).isSome =
+      true := by
+    rw [typed, Option.bind_some, refers]
+    rfl
+  obtain ⟨⟨ev, found, named⟩, _⟩ := (value known refer t only e.held read).resolve_right
+    fun ⟨_, _, _, word, same⟩ => noLength word (read.trans (congrArg some same))
+  have same := Option.some.inj (found.symm.trans version)
+  subst ev
+  unfold SourceWithin
+  dsimp only [State.writeSource, State.rangeSource]
+  rw [canon, read]
+  exact named.within laws ((st.applyAll before).canon r) List.mem_cons_self
 
 end Kernel.DescribeProof.Returns

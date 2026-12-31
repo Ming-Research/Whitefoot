@@ -11,6 +11,7 @@ public import Whitefoot.DescribeProof.Returns.Selection
 public import Whitefoot.DescribeProof.Returns.Shown
 public import Whitefoot.DescribeProof.Returns.Source
 public import Whitefoot.DescribeProof.Returns.TableStores
+public import Whitefoot.DescribeProof.Returns.TableTransfer
 public import Whitefoot.DescribeProof.Returns.Typed
 public import Whitefoot.DescribeProof.Returns.WindowBefore
 public import Whitefoot.DescribeProof.Returns.Written
@@ -122,7 +123,8 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
               (∀ path ∈ (R.setting src).layoutSupport storage c (.slot z), c.at? path = d.at? path) ∧
               WaysKept.LengthChange (R.setting src) atEnd.trace i
                 (p.below (u ++ (R.setting src).toRelSetting.slotPath storage n)) storage c d z)
-    (transfer : SuppliedTableTransfer) :
+    (within : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
+      PassedWithin (st.applyAll before) info v) :
     ∃ a2, BodyKept R src (m :: prior) s made earlier g store events (.call entry passed dests resume) (st.applyAll before)
       info a1 args a2 (parameters k.act info passed) (bodyResult info k.act rs) atEnd k rs := by
   letI := R.bodyTypes src
@@ -262,12 +264,12 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
     let caller : BodyReturn R src m prior :=
       ⟨s, f, made, earlier, g, strand, store, events, entry, passed, dests, resume, q, before, info,
         after, st, inputs, a1, args, k, under, rs, atEnd, ready, arrived, row, at_, given, ends, running⟩
-    exact transfer R w permits src env start received h free m prior so s f.readAct
+    exact suppliedTableTransfer R w permits src env start received h free m prior so s f.readAct
       made earlier g strand store events entry passed dests resume row q before info after st inputs a1 args
       at_ given k rs atEnd ends last n later ret next y first actual gives selects passedTo op hop
       actualSig ty written inst matched signed.entered.same executed same v hv cov
       ⟨well, formed, values v hv cov, initial v hv cov, one v hv cov⟩
-      (caller.window_values h covered free so hv cov hop) a2 (restored.taken v hv cov) restored.kept ran
+      (caller.window_values h covered free so hv cov hop) (within v hv cov) a2 (restored.taken v hv cov) restored.kept ran
   have taken := restored.taken
   have kept := restored.kept
   have typed : StoreTyped (R.setting src) (st.applyAll before) a2 := by

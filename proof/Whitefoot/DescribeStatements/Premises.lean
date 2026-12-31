@@ -278,7 +278,7 @@ state and the trusted base agree on the declaration, and on the postconditions a
 the arguments passed (#2169); `tableRows` (#2303), `keeps` and `guards` (#2302), what
 a library function does beyond its declaration, and `closes` and `closeTypes`, the state a close hands back and its type (#2303).
 `suppliedTables` says what the store after a library call takes of the declarations, the linked rows and
-the operation table (`SuppliedTables.lean`; #2169, #2301 and #2303).
+the operation table (`SuppliedTables.lean`; #2173 and #2301).
 
 `types` and `bindings` say that chapter 7's view of the program gives its
 types and bindings the types this part's view does (`Reader.ownType`). The

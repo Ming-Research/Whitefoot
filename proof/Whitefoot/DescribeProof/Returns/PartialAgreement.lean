@@ -96,7 +96,7 @@ theorem retained_agreement (shaped : WindowResultsShaped σ)
   have rows := WindowParameters.of_context formed args writes positions
   have ordered := ordered_operands well formed args initial op
   have bounds := fun k t (mem : (k, t) ∈ (tableCall st info op).windows) =>
-    retained_bounds laws rows well formed args initial one mem
+    retained_bounds rows well formed args initial one mem
   have allInputs := ordered.whole (call := tableCall st info op) fun t member chosen =>
     retained_selection rows well formed args one member chosen values
   apply whole_agreement selected allInputs bounds (fun _ => complete)
@@ -140,7 +140,7 @@ theorem partial_agreement (law : WindowComparisonLaw σ related)
   have rooted := CallWriteApart.formed_roots formed
   have ordered := ordered_operands well formed args initial op
   have bounds := fun k t (mem : (k, t) ∈ (tableCall st info op).windows) =>
-    retained_bounds laws rows well formed args initial one mem
+    retained_bounds rows well formed args initial one mem
   obtain ⟨us, y, store, _, _, delivered⟩ := window_outputs selected complete ran
   simp only [rowAgrees, selected, Option.all_some, Bool.and_eq_true]
   constructor

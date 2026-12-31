@@ -8,8 +8,8 @@ public import Whitefoot.DescribeProof.Returns.Statements
 
 The operation is the one the actual entry ran. A row of the window table
 takes its evaluation from that execution, so a row that gives nothing at the
-store is not accepted. A construction names no window, and leaves only that
-each range its caller selects lies where the caller's version has it.
+store is not accepted. A construction names no window. It takes that each range
+its caller passes lies where the caller's version has it.
 -/
 
 @[expose] public section
@@ -30,18 +30,24 @@ theorem operation_agreement {σ : StateSetting} {st : State σ} {info : CallInfo
       completeWindows σ op entry.entry (entryFrame σ sig entry).roots = true)
     (values : WindowValues st info op v a.store) (call : TableInputs σ st info v a.store params)
     (laws : StateLaws σ) (cover : CoversUnder σ st a v)
-    (bounds : windowRows.find? (·.op.spelling == op) = none →
-      ∀ k t, (k, t) ∈ (tableCall st info op).windows →
-      t.target.selected v (evalAll σ v st) = true →
-      t.src.within σ (v.place t.src.root)
-        (t.src.projection.bind (contentIn (evalAll σ v st)))
-        (contentIn (evalAll σ v st) t.src.ref) (st.tyOf t.src.ref) (st.tyOf t.before)
-        (contentValue (evalAll σ v st) t.before) = true) :
+    (within : PassedWithin st info v) :
     rowAgrees σ st info v a a' params = true := by
   rcases reading.form with ⟨⟨row, found⟩, refs⟩ | ⟨outside, ranges⟩
   · exact retained_agreement shaped selected found values stores (complete row found refs) laws cover
       records refs ((context_positions entered).trans reading.positions) call
-  · exact construction_agreement selected outside met ranges stores call (bounds outside)
+  · have empty : windowPlaces params = [] := stores.places.trans (construction_places met ranges)
+    refine construction_agreement selected outside met ranges stores call fun k t member chosen =>
+      table_bounds call.well call.formed call.args call.initial call.resolved ?_ op k t member chosen
+    intro x r lookup _
+    refine within x r lookup ?_
+    intro word same
+    obtain ⟨e, he, _, _, _, _, read⟩ := reference_entry call.formed call.args lookup
+    have held : e.held = .ref word.place word.keys := Option.some.inj (read.symm.trans same)
+    have here : word.place ∈ windowPlaces params := by
+      unfold windowPlaces
+      exact List.mem_filterMap.mpr ⟨e, he, by simp [held]⟩
+    rw [empty] at here
+    exact List.not_mem_nil here
 
 /-- The operation, its evaluation and its results come from the one execution
 between the call and its return. -/
@@ -61,13 +67,7 @@ theorem supplied_table_agrees {R : Reader} {w : Witness R} {permits : HostPermit
     (cover : CoversUnder (R.setting src) st a v)
     (call : TableInputs (R.setting src) st info v a.store params)
     (values : WindowValues st info op v a.store)
-    (bounds : windowRows.find? (·.op.spelling == op) = none →
-      ∀ k t, (k, t) ∈ (tableCall st info op).windows →
-      t.target.selected v (evalAll (R.setting src) v st) = true →
-      t.src.within (R.setting src) (v.place t.src.root)
-        (t.src.projection.bind (contentIn (evalAll (R.setting src) v st)))
-        (contentIn (evalAll (R.setting src) v st) t.src.ref) (st.tyOf t.src.ref) (st.tyOf t.before)
-        (contentValue (evalAll (R.setting src) v st) t.before) = true) :
+    (within : PassedWithin st info v) :
     rowAgrees (R.setting src) st info v a a' params = true := by
   have tables := h.suppliedTables
   obtain ⟨store, events, row, _⟩ := returns.row
@@ -76,6 +76,17 @@ theorem supplied_table_agrees {R : Reader} {w : Witness R} {permits : HostPermit
     tables.records tables.shapes actual.meets entered stores
     (fun r found refs => tables.evaluated next s y f n s under k info.callee sig ty written actual
       store events rs row op r selected found refs)
-    values call h.laws cover bounds
+    values call h.laws cover within
+
+theorem suppliedTableTransfer : SuppliedTableTransfer := by
+  -- the program, the caller's turn and the row that made the call
+  intro _ _ _ _ _ _ _ h _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+  -- the arguments, and the end of the callee
+  intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ returns _ _ _ _ _ _ _
+  -- the operation at its actual entry
+  intro _ selected _ _ _ runs _ entered _ stores _ _ cover call values within _ _ _ _
+  exact supplied_table_agrees h selected runs returns entered stores cover call values within
+
+#print axioms suppliedTableTransfer
 
 end Kernel.DescribeProof.Returns

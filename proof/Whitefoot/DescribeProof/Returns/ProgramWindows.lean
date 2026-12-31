@@ -31,11 +31,14 @@ theorem chapterInput_suppliedRegion {g : Given} {src : SourceProgram} (prm : Row
     (x, r) ∈ σ.rowWrites fn → SuppliedRegion (σ.rowOp fn) r := by
   intro b _ listed
   obtain ⟨outside, _, z, built, same⟩ := suppliedApplication found
+  -- State both lookups at the bound name, which is what the goal reads.
+  have source : b.callable? fn = none := outside
+  have lookup : (outerOf b).app? fn = some (a, s) := found
   change (x, r) ∈ rowRegions b (outerOf b) .writes fn at listed
-  simp only [rowRegions, outside, found, same] at listed
+  simp only [rowRegions, source, lookup, same] at listed
   change SuppliedRegion (((outerOf b).app? fn).bind fun (app, spec) =>
     operationOf b.relationInput.cells app spec) r
-  rw [found]
+  rw [lookup]
   change SuppliedRegion (operationOf b.relationInput.cells a s) r
   refine specialized_regions (read := regionOf b.inv) built ⟨fun _ => rfl, fun _ _ => rfl,
     fun _ _ => rfl⟩ ?_ listed
@@ -44,7 +47,12 @@ theorem chapterInput_suppliedRegion {g : Given} {src : SourceProgram} (prm : Row
     unfold windowParams
     rw [same]
     exact refs
-  simp [operationOf, windowRow?, nonempty, row]
+  have window : (windowRow? a s).isSome = true := by
+    have eq : windowRow? a s = windowRows.find? (·.op.spelling == a.name) :=
+      if_neg (by rw [nonempty]; exact Bool.false_ne_true)
+    rw [eq]
+    exact row
+  simp [operationOf, window]
 
 /-- Invert the program's supplied signature before using the caller's
 parameter equality. The declared context and range modes come from one lookup. -/

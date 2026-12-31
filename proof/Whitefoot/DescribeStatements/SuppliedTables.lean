@@ -32,7 +32,7 @@ inductive SuppliedRegion (op : Option String) : RowRegion → Prop where
   | window (part : String) (precise : op.isSome = true ∨ reachedPart part = part) :
       SuppliedRegion op { path := [], selection := .window part }
 
-/-- #2169 reads both contexts from the same declaration. Membership
+/-- #2173 reads both contexts from the same declaration. Membership
 of invariant positions alone does not identify the ordered clauses. -/
 def SuppliedContexts (R : Reader) (src : SourceProgram) : Prop :=
   ∀ caller offset t entry sig ty written d,
@@ -40,7 +40,7 @@ def SuppliedContexts (R : Reader) (src : SourceProgram) : Prop :=
     R.declaration src t.name = some (sig, ty, written) →
     (R.stateParams src).declared t.name = some d → sig.ctx = d.ctx
 
-/-- #2169 reads the parameter modes of the selected close instance. -/
+/-- #2173 reads the parameter modes of the selected close instance. -/
 def CloseModes (R : Reader) (src : SourceProgram) : Prop :=
   ∀ caller offset t entry, (R.params src).target caller offset = some t →
     t.kind = .supplied entry → t.closes = true → ∀ p ∈ t.params, p.2 = .owned
@@ -55,7 +55,7 @@ def RowsFromSupply (R : Reader) (src : SourceProgram) : Prop :=
       (∀ a, Code.rowAt (R.code src) pt a = row a) ∧
       (d.after.isSome = true → (R.layout src).supplied next = some name)
 
-/-- The declarations (#2169), the linked rows (#2301) and the chapter setting,
+/-- The declarations (#2173), the linked rows (#2301) and the chapter setting,
 as the store after a library call reads them. None depends on an execution,
 the places a call changed or a choice of valuation. -/
 structure SuppliedWriteReading (R : Reader) (src : SourceProgram) : Prop where
@@ -95,7 +95,7 @@ structure SuppliedOperation (σ : StateSetting) (fn op : String) (sig : EntrySig
 
 /-- A library function that is a row of the window table evaluated that row
 where a call of it returned: at the operands its entry had the row gives a
-result and every window. #2303 proves it of the definitions it links, with
+result and every window. #2301 proves it of the definitions it links, with
 `TableRowsFollowed` of the same execution. -/
 def TableRowsEvaluated (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart) : Prop :=
   ∀ m₀ s₀ st₀ f₀ m s st f fn sig ty written,
