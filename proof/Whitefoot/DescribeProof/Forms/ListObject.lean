@@ -43,7 +43,7 @@ theorem first_slot_apart {R : Reader} {src : SourceProgram} {m : Machine SourceP
   · obtain ⟨_, _, eq⟩ := slot
     rw [eq]
     exact first_key _ _
-  rcases want.kind slot with bind | ⟨y, eq⟩ | ⟨_, _, _, eq⟩
+  rcases want.kind slot with bind | ⟨y, _, eq⟩ | ⟨_, _, _, eq⟩
   · rcases binding_root reads h.mem bind with param | ⟨_, _, eq, _⟩
     · intro same
       apply param_char reads h.mem param (c := '#') (by decide)

@@ -118,7 +118,7 @@ theorem propagation_shape {R : Reader} {src : SourceProgram} {fn : SourceFn} {po
   have right := (same r).trans prod
   have after := (Scope.row_binds reads mem stands).after.trans binds
   have paren : x.text ≠ "(" := fun eq => by
-    have p := shaped_text paren_formed shaped eq
+    have p := readable_text paren_formed (by decide +kernel) shaped eq
     rw [low] at p
     cases p
   obtain ⟨ks, rhs⟩ := node_of right (by decide)

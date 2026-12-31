@@ -25,18 +25,26 @@ Its identifier is the first child, so `readFn` keeps it. -/
 theorem results_present {σ : StateSetting} {source : Source} {prm : RowParams} {sp : SourceStateParams σ}
     {bound : List (String × Owned)} (reads : StateReading source prm sp bound) {fn : SourceFn} (mem : fn ∈ source.fns) :
     fn.results ≠ [] := by
-  obtain ⟨ks, rfl, shapes, tokens⟩ := fn_derived reads mem
-  have decl : ReadRecords.Good (.node "fn_decl" ks) := ⟨shapes, tokens⟩
-  obtain ⟨result, found⟩ := decl.has (q := "fn_decl") rfl "result_binding" (by decide +kernel)
-  have binding := decl.child found
-  have form := binding.good.rhs binding.prod
-    (e := .seq [.term .ident, .term (.fixed ":"), .ref "rtype"]) (by decide +kernel)
-  obtain ⟨tok, rest, kids, _⟩ := ReadRecords.seq_term form
+  obtain ⟨ks, rfl, readable⟩ := fn_derived reads mem
+  have shapes : Shapes (.ref "fn_decl") [.node "fn_decl" ks] := readable.shapes
+  obtain ⟨p, kids, eq, found, inner⟩ := DeliveryProof.inv_ref shapes
+  obtain rfl : ks = kids := (Tree.node.inj (List.cons.inj eq).1).2
+  obtain ⟨_, _, _, no, _⟩ | ⟨q, cs, inside, same⟩ := ReadRecords.needs_kid inner
+    (ReadRecords.onRhs_of (q := "fn_decl") (test := ReadRecords.needs (fun _ => false) (· == "result_binding"))
+      (by decide +kernel) found)
+  · exact absurd no Bool.false_ne_true
+  obtain rfl : q = "result_binding" := eq_of_beq same
+  obtain ⟨_, _, leaf, _⟩ | ⟨q, us, node, _, binding⟩ := ReadRecords.kid_of inner _ inside
+  · cases leaf
+  obtain ⟨rfl, rfl⟩ := Tree.node.inj node
+  obtain ⟨p, kids, eq, found, inner⟩ := DeliveryProof.inv_ref binding
+  obtain rfl : cs = kids := (Tree.node.inj (List.cons.inj eq).1).2
+  rw [DeliveryProof.rhs_of (n := "result_binding") (e := .seq [.term .ident, .term (.fixed ":"), .ref "rtype"])
+    (by decide +kernel) found] at inner
+  obtain ⟨tok, rest, rfl, _⟩ := ReadRecords.seq_term inner
   apply List.ne_nil_of_mem (a := tok.text)
   apply List.mem_filterMap.2
-  refine ⟨result, List.mem_filter.2 ⟨binding.mem, beq_iff_eq.2 binding.prod⟩, ?_⟩
-  rw [kids]
-  rfl
+  exact ⟨_, List.mem_filter.2 ⟨inside, beq_iff_eq.2 rfl⟩, rfl⟩
 
 variable {R : Reader} {src : SourceProgram} {fn : SourceFn} {s0 : Tree} {pt : SourcePt}
 
@@ -51,8 +59,14 @@ private theorem take_saved (prm : RowParams) (fn : SourceFn) (act : ActId) (pos 
     | cons => exact ⟨_, rfl⟩
   have apart : (returnedSlot act pos 0).root ≠ .binding act (hiddenName "result" pos) := by
     intro eq
-    have no : "#" ++ "ret0" = "#" ++ "result" := RootTypes.binder_name (Root.binding.inj eq).2
-    exact absurd no (by decide +kernel)
+    have same : "#" ++ ("ret" ++ toString (0 : Nat)) = "#" ++ "result" :=
+      RootTypes.binder_name (Root.binding.inj eq).2
+    have chars : ("#" ++ ("ret" ++ toString (0 : Nat))).toList[3]? = ("#" ++ "result").toList[3]? := by rw [same]
+    rw [String.toList_append, String.toList_append, String.toList_append, show "#".toList = ['#'] by decide,
+      show "ret".toList = ['r', 'e', 't'] by decide,
+      show "result".toList = ['r', 'e', 's', 'u', 'l', 't'] by decide] at chars
+    change some 't' = some 's' at chars
+    exact absurd chars (by decide)
   rw [count, List.range_succ_eq_map, List.map_cons, List.zip_cons_cons, List.map_cons, takeHeld]
   dsimp only
   cases prm.copyResult fn 0 with

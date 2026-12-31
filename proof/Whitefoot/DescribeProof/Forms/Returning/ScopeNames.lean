@@ -1,5 +1,6 @@
 module
 
+import all Init.Data.ToString.Extra
 public import Whitefoot.DescribeProof.RootTypes.Roots
 public import Whitefoot.StateProof.CallReads
 

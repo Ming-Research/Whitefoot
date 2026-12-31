@@ -77,7 +77,7 @@ theorem above_step {y0 y : Machine P} {from_ : StepSource} {below : Frame P} {ca
             rw [eq'] at mem
             exact mem
           rcases control_ran (c := R.code) (new := fun _ => True) (st := { st1 with steps := st1.steps + 1 }) frames
-              mode ⟨_, _, _, _, row⟩ (fun _ _ => trivial) control X there with old | ⟨moved, _⟩ | born
+              mode ⟨_, _, _, _, row⟩ (fun _ _ => trivial) control X there with old | ⟨moved, _⟩ | ⟨born, _⟩
           · rw [ReplaySteps.rowMachine_strands] at old
             exact absurd rfl (moved_ X old own)
           · rcases row_above moved (frames ▸ on) with on | ⟨_, rfl, rs, rfl⟩

@@ -116,10 +116,16 @@ theorem Here.second_assignment (h : Here R src m prior s f strand fn s0 st0 inpu
           obtain ⟨t, _, given⟩ := map.toMapGiven.expr there fixed
           exact ⟨t, given⟩
         · rw [ite_eq_right measured] at fixed
-          obtain ⟨_, selected⟩ := acts_selected_base (sp := R.stateParams src) (rootTy := rootTy)
-            (pageTy := pageTy) (f := fn) (pos := f.point.pos) names fit found
-          obtain ⟨t, _, given⟩ := map.toMapGiven.expr there (fixed.trans selected)
-          exact ⟨t, given⟩
+          cases chosen : entriesBorrow? ((R.params src).key (R.source src)) (.node pr ks) with
+          | some _ =>
+            obtain ⟨t, _, given⟩ := map.toMapGiven.expr there (fixed.trans (sourcePlaceTy_entries chosen))
+            exact ⟨t, given⟩
+          | none =>
+            rw [sourcePlaceTy_plain chosen] at fixed
+            obtain ⟨_, selected⟩ := acts_selected_base (sp := R.stateParams src) (rootTy := rootTy)
+              (pageTy := pageTy) (f := fn) (pos := f.point.pos) names fit found
+            obtain ⟨t, _, given⟩ := map.toMapGiven.expr there (fixed.trans selected)
+            exact ⟨t, given⟩
     change ((R.stateParams src).exprTy fn f.point.pos (move.written e)).isSome = true
     rw [passes ty typed]
     rfl

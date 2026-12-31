@@ -103,7 +103,7 @@ theorem Here.second_passed (h : Here R src m prior s f strand fn s0 st0 inputs) 
   have prop : propagated? s0.stmt = some (move.written e) := Option.bind_eq_some_iff.2 ⟨_, right, inner⟩
   refine ⟨kind, has, prop, ?_⟩
   have paren : x.text ≠ "(" := fun eq => by
-    have p := shaped_text paren_formed shaped eq
+    have p := readable_text paren_formed (by decide +kernel) shaped eq
     rw [low] at p
     cases p
   refine row_kids (statement_grown reads h.mem h.stands) (fun _ => by simp [shape, formOf, low, paren]) ?_
