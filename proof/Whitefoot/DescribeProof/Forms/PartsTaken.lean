@@ -631,7 +631,7 @@ theorem no_pop {mid : List (Ev Ty)} {b : RPlace Ty} {x : String} (I : Inside d p
     simp only [accessHeld] at held
     split at held
     · rename_i sel fresh
-      have inside := List.contains_iff_mem.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp held).1).1
+      have inside := List.contains_iff_mem.mp (heldAddressParts held).1
       rcases word_base fresh inside with ⟨q, _, below, _⟩ | ⟨len, _⟩
       · rw [below] at none_
         simp [Place.below] at none_
@@ -699,7 +699,7 @@ theorem parts_apart (d : RowPart C P Ty) (headers : d.R.HeadersMatchTheirStateme
   have dead := moved_dead I₀.good.liveNodup split' moved steps owned
   rw [← split₀] at dead
   have away := event_off I own dead eq count T reads
-  exact ov_overlaps_of_root fun same => away (same.symm.trans (RowShape.path_root matched₂ locs root direct))
+  exact ov_overlaps_of_root fun same => away (same.symm.trans (RowShape.path_root matched₂ locs root direct (by rw [kind]; simp)))
 
 end EventCut
 

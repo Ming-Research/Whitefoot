@@ -123,24 +123,37 @@ theorem boundary_tracks (d : RowDone C P Ty) {pre : List (Ev Ty)} {prior : List 
     (Bool.and_eq_true_iff.mp (rowHeldWellFormed C P Ty d)).1
   rcases sel with sel | ⟨q, hq, eq⟩
   · obtain ⟨w, chosen, _⟩ := (boundary_sound d.toRowContext (EntryKeys.entryKeySetsHeld d.toRowContext)
-      (RowShape.endShaped d) _ pre d.store prior rfl cut).selected h mem valid
+      (RowShape.endShaped d) _ pre d.store prior rfl cut).holds cut mem valid
     obtain rfl : w.held = held := Option.some.inj (chosen.root.symm.trans root)
     obtain rfl : w.targets = ts := Option.some.inj (chosen.places.symm.trans targets)
     have good := RowEdit.prefix_good (d := d.toRowRun) cut.1
     exact .inl ⟨w.loc, chosen.member,
       RootOK.local (located_root outside (good.holders.paths h mem w.loc chosen.member).known chosen.selection sel)⟩
   · obtain ⟨G, shared⟩ := d.shared
-    rcases RowKeySets.boundaries_keyed d.toRowContext.toInput shared noBegin pre d.store prior cut h mem valid held root q hq with
-      entry | ⟨k, hk, _, v, _, reads⟩
+    rcases FrozenBindings.KeysOf.cases (RowKeySets.boundaries_keyed d.toRowContext.toInput shared noBegin pre d.store prior cut
+        h mem valid held root) hq with frozen | entry | ⟨k, hk, _, v, _, reads⟩
+    · rw [eq] at frozen
+      cases frozen
     · have out := (shared.2.2 q entry).1
       simp [outsideAct, eq] at out
-    · have reads := KeySets.reads_iff.mp reads
-      have resolved : Joins.Resolved k.selector := by
-        intro s hs ref
-        subst ref
-        exact absurd (List.all_eq_true.mp reads.known _ hs) (by simp [StepR.placed])
-      exact .inr ⟨k, hk, RootOK.local
-        (located_root outside resolved reads.selects (.inl ⟨q, List.mem_singleton_self q, eq⟩))⟩
+    · unfold Loc.selectsKey at reads
+      simp only [Bool.and_eq_true] at reads
+      have here : k.root = .binding y := by
+        refine RowHeldFit.local_root outside (fun s hs ref => ?_) reads.2.1.1 (List.mem_singleton_self q) eq
+        have one := List.all_eq_true.mp reads.1.1 s hs
+        rw [ref] at one
+        cases one
+      unfold Holder.supports at hk
+      rcases List.mem_append.mp hk with key | handle
+      · obtain ⟨dep, mem, rfl⟩ := List.mem_map.mp key
+        exact .inr ⟨dep, mem, here⟩
+      obtain ⟨l, mem, part⟩ := List.mem_filterMap.mp handle
+      have atRoot := (RowKept.root_known l).trans ((Loc.handle_root part).symm.trans
+        ((RowKept.root_known k).symm.trans here))
+      rcases List.mem_append.mp mem with target | key
+      · exact .inl ⟨l, target, atRoot⟩
+      obtain ⟨dep, hdep, rfl⟩ := List.mem_map.mp key
+      exact .inr ⟨dep, hdep, atRoot⟩
 
 /-- At an event boundary each target and each selector of a valid holder is
 rooted, within the activation, at a live binding, and each live binding is an
@@ -337,7 +350,7 @@ theorem stands_left (d : RowDone C P Ty) {gone : List String} {rel : List (Place
     · exact .inl ⟨mine, v, same.symm⟩
     · exact .inl ⟨mine, now⟩
   · rw [← state] at mem
-    obtain ⟨w, chosen, _⟩ := sound.selected g mem valid
+    obtain ⟨w, chosen, _⟩ := sound.holds cut mem valid
     have tracks := boundary_tracks d cut noBegin
     have alike := emptied (y := g.name) (.inr ref)
     rw [chosen.root] at alike

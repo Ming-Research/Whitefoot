@@ -432,6 +432,7 @@ theorem run_rowsKeepHandleTypes (free : R.MemberFree) (keeps : RowsKeepHandleTyp
     (keeps m).1 s st f fn j c a node store evs ctl (free.ordered running) at_ inBody ran,
     fun s st f run => by
       have origins := (keeps m).2 s st f (run_running.mp run)
+      beta_reduce at origins
       rw [free.frames run] at origins
       exact origins⟩
 

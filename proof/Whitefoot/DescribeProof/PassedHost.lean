@@ -59,7 +59,7 @@ theorem host_spares (d : RowDone C P Ty) {dest : Place} {writes : List Place}
       have selectors : selectorRootsLive d.store u = true :=
         check.argumentKeysLive (d := d) last callee body cut (fun g hg hv => by
           obtain ⟨w, sel, _, _, live⟩ := (rowBoundarySelected C P Ty d _ _ _ cut).2 g hg hv
-          exact ⟨w, sel, live⟩) good actual typed arg
+          exact ⟨w, sel, live.1⟩) good actual param typed arg
       refine unrooted_spares (fun q within root => ?_) selectors none_
       refine argument_present d last callee check actual typed arg within root (fun _ _ _ _ is => ?_) none_
       have alone : d.ctl.pendingDest = [dest] := by

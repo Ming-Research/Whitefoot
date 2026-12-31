@@ -56,6 +56,9 @@ theorem frame (pair : NamedRows g ok D C R entry source r u)
       Checks.input ⟨c, v, source, u.storeBefore R f.point source,
         stackRootTy prog nodes (readFrames nodes (f :: rest)), f.readAct, control.pendingDest,
         nodeAccesses (keyWidths v) c st node.evs⟩ g ok locate entry now prior a)
+    (crossings : completedCrossings c v source (u.storeBefore R f.point source) f.readAct
+      (RowEvent.accesses (es.map (RowEvent.renamed g)))
+      (nodeAccesses (keyWidths v) c st node.evs) none = true)
     (claims : ((es.map (RowEvent.renamed g)).all fun
       | .access a value => !a.claim || ((value.bind Held.targets).isNone &&
           !node.evs.any (fun e => e.boundRefs.any fun x => a.place == Place.binding f.readAct x))
@@ -73,7 +76,7 @@ theorem frame (pair : NamedRows g ok D C R entry source r u)
   have checks := d.complete g ran count (by
     intro row now prior a added next after past move finish
     obtain ⟨_, attempted, _⟩ := move.attempted
-    exact d.checked pair eq past attempted f.point rfl (each past move finish))
+    exact d.checked pair eq past attempted f.point rfl (each past move finish)) crossings
   rw [sourceRun]
   simp only [frameRealizes, frameRealizesAt, at_, Option.any_some, seenResult, read, Option.map_some,
     stepRealizesAt, stepActs, Bool.and_eq_true]

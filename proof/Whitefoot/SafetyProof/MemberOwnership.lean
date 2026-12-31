@@ -165,6 +165,10 @@ theorem Turn.frame (turn : Turn code env ms n s st f)
         stackRootTy prog nodes (readFrames nodes st.frames), f.readAct, control.pendingDest,
         nodeAccesses (keyWidths (val (ms n) f)) c input node.evs⟩ (viewNames (ms n).running) ok
         (homeIn f.point.inside f.act) (ms n).store now past a)
+    (crossings : completedCrossings c (val (ms n) f) (source code (ms n))
+      (u.storeBefore st.reach f.point (source code (ms n))) f.readAct
+      (RowEvent.accesses (es.map (RowEvent.renamed (viewNames (ms n).running))))
+      (nodeAccesses (keyWidths (val (ms n) f)) c input node.evs) none = true)
     (claims : ((es.map (RowEvent.renamed (viewNames (ms n).running))).all fun
       | .access a value => !a.claim || ((value.bind Held.targets).isNone &&
           !node.evs.any (fun e => e.boundRefs.any fun x => a.place == Place.binding f.readAct x))
@@ -180,7 +184,7 @@ theorem Turn.frame (turn : Turn code env ms n s st f)
       (execRow st.reach u (source code (ms n)) []) = true := by
   rw [stack] at each sources
   exact NamedRows.frame pair turn.homes at_ ran count sourceRun read
-    (each (PrefixInduction.actual turn.run) turn.here point) claims matchesCtl leaves sources
+    (each (PrefixInduction.actual turn.run) turn.here point) crossings claims matchesCtl leaves sources
 
 open DescribeProof.Loop
 

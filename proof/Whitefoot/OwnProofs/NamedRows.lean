@@ -74,7 +74,9 @@ theorem complete (g : Root → Root) {P : Type} {R : StrandReach} {r : Row P} {s
     (count : (RowEvent.accesses es).length = d.static.length)
     (each : ∀ {row now prior a added next after}, RowPrefix R r s row now prior →
       RowAdvance R row now a added next after → execRow R next after (prior ++ added) = .ok t es ctl →
-      d.one (prior.map (RowEvent.renamed g)) (a.renamed g)) :
+      d.one (prior.map (RowEvent.renamed g)) (a.renamed g))
+    (crossings : completedCrossings d.c d.v d.entry d.before d.act
+      (RowEvent.accesses (es.map (RowEvent.renamed g))) d.static none = true) :
     accessesHeld d.c d.v d.entry d.before d.types d.act (es.map (RowEvent.renamed g)) d.static = true ∧
     accessesMatch d.c.tc d.v d.entry d.before d.act d.dests (RowEvent.accesses (es.map (RowEvent.renamed g))) d.static = true := by
   have all : ∀ tail, d.remaining (es.map (RowEvent.renamed g)) tail → d.remaining [] (es.map (RowEvent.renamed g) ++ tail) := by
@@ -99,7 +101,8 @@ theorem complete (g : Root → Root) {P : Type} {R : StrandReach} {r : Row P} {s
     exact ⟨rfl, rfl⟩
   have h := all [] done_
   rw [List.append_nil] at h
-  exact h
+  obtain ⟨held, matches_⟩ := h
+  exact ⟨Bool.and_eq_true_iff.mpr ⟨held, crossings⟩, matches_⟩
 
 /-- The types the source judges a written place at, in its store `viewed`
 before the access and after the named records `es` (`RowEdit.writtenTy`). -/

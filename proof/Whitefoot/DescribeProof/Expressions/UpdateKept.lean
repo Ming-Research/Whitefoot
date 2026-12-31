@@ -182,7 +182,7 @@ theorem target_misses (I : Inside d pre post (.update p f args ws)) (take : targ
       rintro e he n p guard rfl
       have goes := I.S.goes _ he
       simp [Ev.endsStep] at goes
-    rcases FrozenBindings.KeysOf.cases (RowKeySets.boundaries_keyed I.S.row shared quiet pre I.s₁ I.acc₁
+    rcases FrozenBindings.KeysOf.cases (RowKeySets.boundaries_keyed I.S.row.toInput shared quiet pre I.s₁ I.acc₁
         I.S.row.finalBoundary g mem' valid h stored) key with frozen | entry | ⟨k, hk, _, v, vals, sel⟩
     · exact outside frozen
     · refine entry_missed I same memp (by simp) rfl (fun m hm => I.good.resolve_root (fun n eq => ?_) hm) matched entry
