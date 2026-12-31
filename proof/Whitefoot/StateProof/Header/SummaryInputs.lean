@@ -1,7 +1,9 @@
-import Whitefoot.HeaderStatements
-import Whitefoot.StateProof.Header.Binder
-import Whitefoot.StateProof.Header.Invariants
-import Whitefoot.StateProof.Header.SavedNames
+module
+
+public import Whitefoot.HeaderStatements
+public import Whitefoot.StateProof.Header.Binder
+public import Whitefoot.StateProof.Header.Invariants
+public import Whitefoot.StateProof.Header.SavedNames
 
 /-!
 # A header's summaries describe the references an arrival brings (part L8, #2020)
@@ -21,6 +23,9 @@ says of each reference it brings (`InputSelects`).
   the walk of the version, below a parameter by `HeaderLed`, and where only a
   prefix is kept by `HeaderPlaced` and the slots of a run (`RunInSlots`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

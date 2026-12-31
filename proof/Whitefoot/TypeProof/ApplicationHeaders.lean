@@ -1,6 +1,8 @@
-import Whitefoot.TypeProof.ApplicationReports
-import Whitefoot.TypeProof.Calls
-import Whitefoot.TypeProof.ScopeTypes
+module
+
+public import Whitefoot.TypeProof.ApplicationReports
+public import Whitefoot.TypeProof.Calls
+public import Whitefoot.TypeProof.ScopeTypes
 
 /-! # The header that a written callable reads
 
@@ -8,6 +10,9 @@ A successful lookup can go through an alias, a published interface or
 the current inventory. Compare the first match in each list. No assumption
 about the other module's inventory verdict or function bodies is needed.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ApplicationReports
 
@@ -55,9 +60,9 @@ private theorem interface_file (notBundle : p.isBundleModule n = false) (hf : f 
       rfl
   exact Prod.ext dir (eq_of_beq iface)
 
-private def matchesFn (x : String) (d : DeclView) := d.name == x && d.kind == .func
+def matchesFn (x : String) (d : DeclView) := d.name == x && d.kind == .func
 
-private def rowFn (x : String) (row : FileId × DeclView) := matchesFn x row.2
+def rowFn (x : String) (row : FileId × DeclView) := matchesFn x row.2
 
 private theorem matchedFn (h : matchesFn x d = true) : d.name = x ∧ d.kind = .func := by
   unfold matchesFn at h
@@ -65,7 +70,7 @@ private theorem matchedFn (h : matchesFn x d = true) : d.name = x ∧ d.kind = .
   refine ⟨eq_of_beq name, ?_⟩
   cases k : d.kind <;> rw [k] at kind <;> first | rfl | cases kind
 
-private def here (p : Modules.Program) (x : String) (d : DeclView) (f : FileId) :=
+def here (p : Modules.Program) (x : String) (d : DeclView) (f : FileId) :=
   (p.view f).decls.any fun a => a.name == x && decide (a = d)
 
 private theorem here_of_mem (mem : d ∈ (p.view f).decls) (eq : d.name = x) : here p x d f = true :=
@@ -108,7 +113,7 @@ private theorem file_search {keep : FileId × DeclView → Bool} (files : List F
       rw [List.find?_cons, skip]
       exact ih found
 
-private def Chosen (p : Modules.Program) (n : ModId) (x : String) (d : DeclView) : Prop :=
+def Chosen (p : Modules.Program) (n : ModId) (x : String) (d : DeclView) : Prop :=
   ∃ f, declSource p (.decl n x) d = some (n, f) ∧
     (Modules.inventory p n).find? (rowFn x) = some (f, d)
 

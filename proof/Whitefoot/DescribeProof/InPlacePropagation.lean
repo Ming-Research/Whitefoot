@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.InPlaceReturn
+module
+
+public import Whitefoot.DescribeProof.InPlaceReturn
 
 /-!
 # Propagating a call made in place (#2192)
@@ -7,6 +9,9 @@ The two edges evaluate the same operation. The success binds its
 payload. The failure constructs the enclosing function's error before
 returning or going to the row that completes the return.
 -/
+
+@[expose] public section
+
 
 -- Share the continuation, payload acts and exit name with #2124.
 namespace Kernel

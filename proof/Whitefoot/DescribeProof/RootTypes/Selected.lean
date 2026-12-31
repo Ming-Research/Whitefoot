@@ -1,5 +1,7 @@
-import Whitefoot.StatePlaces
-import Whitefoot.StateProof.Values
+module
+
+public import Whitefoot.StatePlaces
+public import Whitefoot.StateProof.Values
 
 /-!
 # The type a place's path reaches (#2031)
@@ -13,6 +15,9 @@ the acts' path reaches a type, the source's path reaches the same one
 place it is taken of, the same holds of the steps that follow the next
 subscript (`after_range`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.RootTypes
 

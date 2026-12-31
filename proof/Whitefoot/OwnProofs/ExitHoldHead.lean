@@ -1,4 +1,6 @@
-import Whitefoot.OwnProofs.ExitHoldBase
+module
+
+public import Whitefoot.OwnProofs.ExitHoldBase
 
 /-!
 # A row step whose strand's head frame moves keeps the invariant of holding (#1584)
@@ -10,6 +12,9 @@ is read at the same label (so the strand holds what it held), the roots of open 
 awaited statements keep what they hold, and the strand's mode awaits no statement or
 awaits a join whose node has the label of its next node.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace Hold

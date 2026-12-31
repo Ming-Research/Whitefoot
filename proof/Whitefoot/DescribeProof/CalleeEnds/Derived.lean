@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.CalleeEnds.Available
-import Whitefoot.StateProof.CarriedOwed
-import Whitefoot.StateProof.Exit
+module
+
+public import Whitefoot.DescribeProof.CalleeEnds.Available
+public import Whitefoot.StateProof.CarriedOwed
+public import Whitefoot.StateProof.Exit
 
 /-!
 # The guarantees in the callee's return frame (part L8, #2189)
@@ -9,6 +11,9 @@ The call checks each clause in the context with its own result type.
 Use that context for formation. Neither the exit state nor the return
 frame depends on the context stored on the entry signature.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CalleeEnds
 

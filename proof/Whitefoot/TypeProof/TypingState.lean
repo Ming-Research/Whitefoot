@@ -1,4 +1,6 @@
-import Whitefoot.Chapter6Statements
+module
+
+public import Whitefoot.Chapter6Statements
 
 /-!
 # Part L3, piece 11, part 2 (#1267)
@@ -7,6 +9,9 @@ A field's TYPE-8 rejection survives the rest of typing. For binders,
 TYPE-6 separates the keys introduced together, and statement indices
 separate them from the keys already in the context.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -24,12 +29,12 @@ def Stages (xs : List Staged) : Prop :=
 
 /-- A path is supplied by the source. Typing only adds uses of fields,
 constructions and destructurings. -/
-private def Outputs (s : TState) : Prop :=
+def Outputs (s : TState) : Prop :=
   Stages s.staged ∧ ∀ u ∈ s.uses, u.kind.path? = none
 
 private theorem initialOutputs : Outputs {} := by simp [Outputs, Stages]
 
-private structure Grows (m : TM α) : Prop where
+structure Grows (m : TM α) : Prop where
   run : ∀ s : TState, s.staged <+: (m.run s).2.staged
   keeps : ∀ s, Outputs s → Outputs (m.run s).2
   result : ∀ s t, (m.run s).1 = (m.run t).1
@@ -395,7 +400,7 @@ theorem returnsAfter {m : TM α} {f : α → TM β} {Q : β → Prop}
     (k : ∀ a, Returns (f a) Q) : Returns (m >>= f) Q :=
   ⟨fun s => (k (m.run s).1).run (m.run s).2⟩
 
-private structure Clean (m : TM α) (P : Prop) : Prop where
+structure Clean (m : TM α) (P : Prop) : Prop where
   run : ∀ s, (m.run s).2.staged = [] → P
 
 private theorem cleanLeft {m : TM α} {f : α → TM β} {P : Prop}
@@ -580,7 +585,7 @@ private theorem cleanFieldRejections (cx : TCtx) (fl : FieldView) (root : Nat) (
   have eq := (cleanEmitLoop g reject).run s empty
   exact placed_of_type8 (type8_of_header eq)
 
-private def FieldOK (cx : TCtx) (fl : FieldView) : Prop :=
+def FieldOK (cx : TCtx) (fl : FieldView) : Prop :=
   ∀ ty, formTy cx.sc none fl.site fl.ty = .ok ty → noPlaceForms cx.inv ty = []
 
 private theorem cleanField {cx : TCtx} {fl : FieldView} {m : TM α}
@@ -616,7 +621,7 @@ private theorem cleanHeader (cx : TCtx) :
 
 /-- The only exemption at a parameter or result is the referent of
 a reference parameter. The statement here only needs the owned case. -/
-private def OwnedOK (cx : TCtx) (p : Modules.Param) : Prop :=
+def OwnedOK (cx : TCtx) (p : Modules.Param) : Prop :=
   (p.kind == "&") = false → ∀ b u, formTy cx.sc none cx.sc.d.site p.ty ≠ .ok (.run b u)
 
 private theorem cleanOwned {cx : TCtx} {p : Modules.Param} {m : TM α}
@@ -679,7 +684,7 @@ theorem headerNoRun {sc : NameScope} {inv : Inventory} (clean : (typeDecl sc inv
     change formTy sc none sc.d.site x.ty = _
     simp only [formTy, read])
 
-private def ParameterOK (cx : TCtx) (p : Modules.Param) : Prop :=
+def ParameterOK (cx : TCtx) (p : Modules.Param) : Prop :=
   ∀ t, formTy cx.sc none cx.sc.d.site p.ty = .ok t → argumentForms cx.inv t = []
 
 private theorem cleanParameter {cx : TCtx} {p : Modules.Param} {m : TM α}
@@ -827,11 +832,11 @@ end
 
 /-! ## TYPE-6 separates the keys of declarations made together -/
 
-private abbrev Key := String × Point × ScopeKey
-private abbrev Locals := List (Key × LocalTy)
-private abbrev Binds := List (String × String)
+abbrev Key := String × Point × ScopeKey
+abbrev Locals := List (Key × LocalTy)
+abbrev Binds := List (String × String)
 
-private def valueKey (l : LocalDecl) : Option Key :=
+def valueKey (l : LocalDecl) : Option Key :=
   if l.cls = .value then some (l.name, l.point, l.scope) else none
 
 private theorem noRedeclaration {pr l3 stmts decls ls i l}
@@ -874,7 +879,7 @@ private theorem nodupOfFresh {f : α → Option β} {xs : List α}
       exact fresh (x :: pre) y post (congrArg (x :: ·) splitAt) k eq
         (List.mem_filterMap.mpr ⟨x, List.mem_cons_self, hx⟩)
 
-private def keys (xs : List LocalName) : List Key :=
+def keys (xs : List LocalName) : List Key :=
   xs.filterMap (fun l => valueKey l.decl)
 
 /-- TYPE-6 rules out repeated keys whenever equal keys would trigger
@@ -951,20 +956,20 @@ private theorem uniquePart {xs : List α} {f : α → List LocalName} {x : α}
 private theorem uniqueOfKeys {xs : List LocalName} {ks : List Key}
     (h : (keys xs).Nodup) (eq : keys xs = ks) : ks.Nodup := eq ▸ h
 
-private def blockKey (i : Nat) (scope : List Nat) (x : String) : Key :=
+def blockKey (i : Nat) (scope : List Nat) (x : String) : Key :=
   (x, some i, .block scope)
 
-private def fieldKeys (i : Nat) (scope : List Nat) (bs : Binds) : List Key :=
+def fieldKeys (i : Nat) (scope : List Nat) (bs : Binds) : List Key :=
   bs.map fun p => blockKey i scope p.2
 
-private def armKeys (i : Nat) (scope : List Nat) (a : ArmW) : List Key :=
+def armKeys (i : Nat) (scope : List Nat) (a : ArmW) : List Key :=
   match a.head with
   | .variant _ bs _ => fieldKeys i (scope ++ [a.inner]) bs
   | _ => []
 
 /-- Only the forms that can introduce several locals need a within-statement
 uniqueness proof. A match includes all arms, each with its own block. -/
-private def groupKeys (i : Nat) (s : StmtW) : List Key :=
+def groupKeys (i : Nat) (s : StmtW) : List Key :=
   match s.kind with
   | .letList xs _ => xs.map (blockKey i s.scope)
   | .letDestr _ _ bs _ _ _ => fieldKeys i s.scope bs
@@ -1090,7 +1095,7 @@ theorem returnsLoop {xs : List α} {start : β} {f : α → β → TM (ForInStep
 
 /-- The inner pass over fields and the outer pass over arms both append
 a subsequence to the keys their accumulator already holds. -/
-private def Adds (before : Locals) (ks : List Key) (after : Locals) : Prop :=
+def Adds (before : Locals) (ks : List Key) (after : Locals) : Prop :=
   ∃ more, List.Sublist more ks ∧ after.map Prod.fst = before.map Prod.fst ++ more
 
 private theorem addsNone {before ks} : Adds before ks before :=
@@ -1175,12 +1180,12 @@ private theorem matchKeys {cx i scope e arms} :
 At the start of statement i, every point in the context or in the pending
 value initializers precedes i. The header has no statement point. -/
 
-private abbrev Pending := List (List Nat × String × Point × List Nat)
+abbrev Pending := List (List Nat × String × Point × List Nat)
 
-private def Earlier (i : Nat) (pt : Point) : Prop :=
+def Earlier (i : Nat) (pt : Point) : Prop :=
   ∀ j, pt = some j → j < i
 
-private structure Good (i : Nat) (cx : TCtx) (pending : Pending) : Prop where
+structure Good (i : Nat) (cx : TCtx) (pending : Pending) : Prop where
   unique : (cx.locals.map Prod.fst).Nodup
   old : ∀ k ∈ cx.locals.map Prod.fst, Earlier i k.2.1
   waiting : ∀ p ∈ pending, ∃ j, p.2.2.1 = some j ∧ j < i
@@ -1299,9 +1304,9 @@ private theorem delivery (h : Good i cx p) {scope path x pt sc v}
 
 end Good
 
-private abbrev Acc := TCtx × Pending
+abbrev Acc := TCtx × Pending
 
-private def AtIndex (i : Nat) (acc : Acc) : Prop := Good i acc.1 acc.2
+def AtIndex (i : Nat) (acc : Acc) : Prop := Good i acc.1 acc.2
 
 private theorem scanFrom {xs : List StmtW} {start : Acc} {n : Nat}
     {f : Nat × StmtW → Acc → TM (ForInStep Acc)}
@@ -1495,7 +1500,7 @@ private theorem reportsMatch {cx i c scope arms} (hit : Reports (callTy cx (some
     | with_reducible exact growsArmName
     | grow_step
 
-private def Same (sc : NameScope) (inv : Inventory) (acc : Acc) : Prop :=
+def Same (sc : NameScope) (inv : Inventory) (acc : Acc) : Prop :=
   acc.1.sc = sc ∧ acc.1.inv = inv
 
 private theorem reportsStatements {sc : NameScope} {inv : Inventory} {i : Nat} {stmt : StmtW}

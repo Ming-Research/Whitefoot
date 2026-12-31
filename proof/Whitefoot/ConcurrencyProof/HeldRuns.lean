@@ -1,4 +1,6 @@
-import Whitefoot.ConcurrencyProof.HeldValues
+module
+
+public import Whitefoot.ConcurrencyProof.HeldValues
 
 /-! # Steps of runs that differ at cells and temporaries
 
@@ -11,6 +13,9 @@ after which the runs agree at it again.
 Nothing here formalizes a sentence of the specification: it is proof machinery
 for the comparison of runs in part L12 (#2186).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace Varied

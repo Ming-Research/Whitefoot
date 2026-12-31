@@ -1,4 +1,6 @@
-import Whitefoot.Judge
+module
+
+public import Whitefoot.Judge
 
 /-!
 # The vertices a body's entry reaches are closed under its edges (FN-11)
@@ -7,6 +9,9 @@ Each round of `bodyReach` that does not end the search adds a vertex, and a
 numbered body has no more vertices than it counts, so the search ends with
 every edge from a reached vertex going to a reached one.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace CallProof

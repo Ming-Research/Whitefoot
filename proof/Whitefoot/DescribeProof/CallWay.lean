@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.BodyKept
-import Whitefoot.DescribeProof.EdgeArrivals
-import Whitefoot.DescribeProof.Forms.EdgeEnd
+module
+
+public import Whitefoot.DescribeProof.BodyKept
+public import Whitefoot.DescribeProof.EdgeArrivals
+public import Whitefoot.DescribeProof.Forms.EdgeEnd
 
 /-!
 # From the caller's continuation to its next arrival (part L8, #2187)
@@ -11,6 +13,9 @@ The same argument as for a row without a call carries the arrival along those
 transfers. A body or join resumes in the newest machine's view. An
 operation can also leave scopes, so its moment may precede cleanup.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Arrivals
 

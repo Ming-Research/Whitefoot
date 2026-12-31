@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.SiteOnward
-import Whitefoot.DescribeProof.SiteReturn
-import Whitefoot.DescribeProof.SiteTargets
-import Whitefoot.CleanupTransfers
-import Whitefoot.OwnProofs.Common
+module
+
+public import Whitefoot.DescribeProof.SiteOnward
+public import Whitefoot.DescribeProof.SiteReturn
+public import Whitefoot.DescribeProof.SiteTargets
+public import Whitefoot.CleanupTransfers
+public import Whitefoot.OwnProofs.Common
 
 /-!
 # The steps of an overlap site (part L8, #2024)
@@ -12,6 +14,9 @@ next member's statement or to the point the site goes on at (`returns`). With
 the step that begins the members (`launches`) that is all an overlap site does
 of its own, where its members run in order (`siteStepsTaken`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

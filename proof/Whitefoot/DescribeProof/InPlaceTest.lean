@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.InPlaceWay
-import Whitefoot.DescribeProof.Forms.PlainTrees
-import Whitefoot.DescribeProof.Forms.Start
+module
+
+public import Whitefoot.DescribeProof.InPlaceWay
+public import Whitefoot.DescribeProof.Forms.PlainTrees
+public import Whitefoot.DescribeProof.Forms.Start
 
 /-!
 # Branching on an operation result (#2192)
@@ -9,6 +11,9 @@ Choose the edge from the walk's value before choosing any valuation.
 Two branches can have the same destination, so the destination alone
 does not identify the fact to add.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.InPlaceCalls
 

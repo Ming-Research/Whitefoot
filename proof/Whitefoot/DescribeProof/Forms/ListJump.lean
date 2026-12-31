@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Forms.Binding
-import Whitefoot.DescribeProof.Forms.Closed
-import Whitefoot.DescribeProof.Forms.ListTypes
+module
+
+public import Whitefoot.DescribeProof.Forms.Binding
+public import Whitefoot.DescribeProof.Forms.Closed
+public import Whitefoot.DescribeProof.Forms.ListTypes
 
 /-!
 # A result slot written before a jump (#2122)
@@ -9,6 +11,9 @@ The evaluated expression may exchange values. Use the logged final
 store to recover each last binding, even if the expression wrote
 through a reference. The slot itself is outside the roots of the state.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof.ListStage
 

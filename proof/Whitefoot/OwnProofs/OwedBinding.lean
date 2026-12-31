@@ -1,7 +1,9 @@
-import Whitefoot.OwnProofs.ConsumeKeeps
-import Whitefoot.OwnProofs.ExitHistory
-import Whitefoot.OwnProofs.OwedNoStore
-import Whitefoot.OwnProofs.OwedRelease
+module
+
+public import Whitefoot.OwnProofs.ConsumeKeeps
+public import Whitefoot.OwnProofs.ExitHistory
+public import Whitefoot.OwnProofs.OwedNoStore
+public import Whitefoot.OwnProofs.OwedRelease
 
 /-!
 # Part L4, block E (#1634): a pending release of a binding keeps the frames in agreement
@@ -32,6 +34,9 @@ exit or a transfer queued for release holds none are the statements
 `WholeBindingReleaseHoldsNoRef` and `ReplacedReleaseHoldsNoRef`, proved in
 `OwnProofs/ReferenceNames.lean` (#1630).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace OwedBinding

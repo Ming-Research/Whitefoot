@@ -1,8 +1,10 @@
-import Whitefoot.ConcurrencyProof.CleanupOrder
-import Whitefoot.ConcurrencyProof.CleanupReached
-import Whitefoot.ConcurrencyProof.Guards
-import Whitefoot.ConcurrencyProof.OwedEnds
-import Whitefoot.OwnProofs.RowSteps
+module
+
+public import Whitefoot.ConcurrencyProof.CleanupOrder
+public import Whitefoot.ConcurrencyProof.CleanupReached
+public import Whitefoot.ConcurrencyProof.Guards
+public import Whitefoot.ConcurrencyProof.OwedEnds
+public import Whitefoot.OwnProofs.RowSteps
 
 /-!
 # A step beside the cleanups the strands owe
@@ -13,6 +15,9 @@ cleanup in its queue (`stays`) and queues no release of such an object's root
 before (`plain`): the first of them neither frees nor ends a handle nor
 consumes such a root, and none ends such an object's life.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StepQueue

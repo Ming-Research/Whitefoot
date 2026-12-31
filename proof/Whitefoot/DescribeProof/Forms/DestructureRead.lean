@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Forms.Coded
-import Whitefoot.DescribeProof.Forms.Held
-import Whitefoot.RowActsStatements.Common
+module
+
+public import Whitefoot.DescribeProof.Forms.Coded
+public import Whitefoot.DescribeProof.Forms.Held
+public import Whitefoot.RowActsStatements.Common
 
 /-!
 # The whole read on a destructuring edge (#2122)
@@ -9,6 +11,9 @@ The place walk is followed by a read at its exact path. The suffix
 includes any field reads, consumption, declarations and scope exits.
 No field need be bound for the whole read to witness use of the path.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

@@ -1,6 +1,16 @@
-import Whitefoot.FirstCase
-import Whitefoot.OwnLiterals
-import Whitefoot.WalkRealizes
+module
+
+import all Init.Data.String.TakeDrop
+import all Init.Data.String.Slice
+import all Init.Data.String.Pattern.String
+import all Init.Data.String.Pattern.Basic
+import all Init.Data.Repr
+import all Init.Data.ToString.Extra
+public meta import Whitefoot.FirstCase
+public meta import Whitefoot.OwnLiterals
+public import Whitefoot.FirstCase
+public import Whitefoot.OwnLiterals
+public import Whitefoot.WalkRealizes
 
 /-!
 # The first concurrent case as chapter 7 judges it
@@ -18,6 +28,9 @@ Each binding has a scope of its own, the last declared first
 (`Interface/Constructs.lean`, `releaseParam`), so an edge's releases come in
 the order STOR-3 gives them.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace FirstCaseBody

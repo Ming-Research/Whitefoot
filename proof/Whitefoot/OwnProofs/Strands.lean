@@ -1,6 +1,8 @@
-import Whitefoot.OwnProofs.Common
-import Whitefoot.ConcurrencyProof.FrameStep
-import Whitefoot.ConcurrencyProof.OwnStep
+module
+
+public import Whitefoot.OwnProofs.Common
+public import Whitefoot.ConcurrencyProof.FrameStep
+public import Whitefoot.ConcurrencyProof.OwnStep
 
 /-!
 # The strands of a realized run (#1221, #1223)
@@ -35,6 +37,9 @@ each once, and goes on at the begin's successor, and the end holds none.
 `reached_shape`, the one strand of a run of a program that starts and joins
 no strand (`OwnProgram.sequential`), is a corollary.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace Strands

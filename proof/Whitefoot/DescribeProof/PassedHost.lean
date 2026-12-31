@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.PassedBase
-import Whitefoot.OwnProofs.EntryKeySets
-import Whitefoot.OwnProofs.HostPlaces
+module
+
+public import Whitefoot.DescribeProof.PassedBase
+public import Whitefoot.OwnProofs.EntryKeySets
+public import Whitefoot.OwnProofs.HostPlaces
 
 /-!
 # A host call spares the references it passes (part L8, #2136)
@@ -13,6 +15,9 @@ holds of the bindings there holds of these: a binding the row left empty holds
 no place, no range's base and no key set of one of them (`host_spares`)
 [PRE-1, EFF-5].
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

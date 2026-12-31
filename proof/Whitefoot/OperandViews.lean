@@ -1,5 +1,7 @@
-import Whitefoot.StateCode
-import Whitefoot.StateJudgments
+module
+
+public import Whitefoot.StateCode
+public import Whitefoot.StateJudgments
 
 /-!
 # States that bind the operands a judgment asks about
@@ -20,6 +22,9 @@ requirements of a call (`callArgView`); and the type invariants of a value
 (`judgeCarried`). The proofs are in `StateProof/OperandViews.lean`, and the
 applications to the three judgments in `StateProof/JudgedViews.lean`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

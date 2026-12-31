@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Forms.Binding
-import Whitefoot.DescribeProof.Forms.Edges
+module
+
+public import Whitefoot.DescribeProof.Forms.Binding
+public import Whitefoot.DescribeProof.Forms.Edges
 
 /-!
 # The forms of a statement that evaluate at most one expression (part L8, #2000)
@@ -8,6 +10,9 @@ Each form's row is taken by an edge of its point (`Takes`): a row that only
 goes on, an expression evaluated for its effects, and a binding of an
 expression's value.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.OwedRows
-import Whitefoot.DescribeProof.Formed.Targets
+module
+
+public import Whitefoot.ConcurrencyProof.OwedRows
+public import Whitefoot.DescribeProof.Formed.Targets
 
 /-!
 # The rows inside the block of an atomic statement
@@ -13,6 +15,9 @@ at `c` (`sourceRow_follows`). No activation begins inside one.
 Nothing here formalizes a sentence of the specification: it is proof machinery
 over the construct table's rows.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.AtomicInside
 

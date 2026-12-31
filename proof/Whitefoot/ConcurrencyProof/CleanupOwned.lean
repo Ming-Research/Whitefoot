@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.HandleSources
-import Whitefoot.ConcurrencyProof.RootChanges
-import Whitefoot.OwnProofs.ObjectWalks
+module
+
+public import Whitefoot.ConcurrencyProof.HandleSources
+public import Whitefoot.ConcurrencyProof.RootChanges
+public import Whitefoot.OwnProofs.ObjectWalks
 
 /-! # The cleanup of frozen objects and words ends the handles their values hold
 
@@ -23,6 +25,9 @@ changes: none of them is shared later.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine for part L12's premises on handles.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace OwnedCleanup

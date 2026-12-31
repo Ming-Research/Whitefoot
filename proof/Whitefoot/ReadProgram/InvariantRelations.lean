@@ -1,4 +1,9 @@
-import Whitefoot.ReadProgram.InvariantSums
+module
+
+public import Whitefoot.ReadProgram.InvariantSums
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram.Declarations.Transfer
 open RelRead DeliveryProof Ebnf

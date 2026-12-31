@@ -1,6 +1,8 @@
-import Whitefoot.DescriptorShape
-import Whitefoot.DescribeProof.RowCalls
-import Whitefoot.DescribeProof.Forms.Evaluating
+module
+
+public import Whitefoot.DescriptorShape
+public import Whitefoot.DescribeProof.RowCalls
+public import Whitefoot.DescribeProof.Forms.Evaluating
 
 /-!
 # A row consumes what its call moves (part L8, #2162)
@@ -13,6 +15,9 @@ argument holds such an atom (`walks_moved`), and a row that evaluates the argume
 consumes the binding or stops (`Moves`). The first argument of an in-place update
 is evaluated as a place whose value the row takes, so `ArgMoves` speaks of both.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.MovedRows
 

@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.InPlaceExit
-import Whitefoot.DescribeProof.InPlaceBinding
+module
+
+public import Whitefoot.DescribeProof.InPlaceExit
+public import Whitefoot.DescribeProof.InPlaceBinding
 
 /-!
 # The edge selected by a returned operation (#2192)
@@ -8,6 +10,9 @@ An operation that supplies the sole result either ends the activation
 or passes the result to the row for cleanup, a join or atomic completion.
 Only a release adds consumption acts before the scope ends.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

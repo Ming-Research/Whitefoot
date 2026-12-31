@@ -1,6 +1,8 @@
-import Whitefoot.StateProof.JudgedViews
-import Whitefoot.StateProof.Bounds
-import Whitefoot.OpProof.AccumulateOperands
+module
+
+public import Whitefoot.StateProof.JudgedViews
+public import Whitefoot.StateProof.Bounds
+public import Whitefoot.OpProof.AccumulateOperands
 
 /-! # Product intervals at an operand prefix
 
@@ -8,6 +10,9 @@ The state may hold the operand as a version. Give it a root in the
 interpretation used for the bound. Every old fact reads only values and
 constants, so the extra root either repeats the existing entry or is fresh.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 open StateProof StateProof.Growing StateProof.Iterations

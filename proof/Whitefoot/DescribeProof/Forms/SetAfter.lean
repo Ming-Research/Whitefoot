@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.FirstReads
-import Whitefoot.DescribeProof.Forms.Slots
+module
+
+public import Whitefoot.DescribeProof.FirstReads
+public import Whitefoot.DescribeProof.Forms.Slots
 
 /-!
 # An assignment of what a call returned (part L8, #2122)
@@ -10,6 +12,9 @@ acts of the edge find the target and write the name the call's acts gave the
 result, so they are taken in the arrival's store, where the slot still has it
 (`Past`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

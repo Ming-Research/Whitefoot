@@ -1,4 +1,6 @@
-import Whitefoot.CertSetting
+module
+
+public import Whitefoot.CertSetting
 
 /-!
 # A named step: its two lookups and its instance (PRF-2)
@@ -10,6 +12,9 @@ of the loops whose body encloses the step, and by type, among the
 invariants the type of the first written value declares. Exactly one lookup
 must find it, and the instance must take as many values as are written.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

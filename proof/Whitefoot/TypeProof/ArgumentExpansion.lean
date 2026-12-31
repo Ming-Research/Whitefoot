@@ -1,11 +1,16 @@
-import Whitefoot.TypeProof.ArgumentChecks
-import Whitefoot.TypeProof.SelectedItems
+module
+
+public import Whitefoot.TypeProof.ArgumentChecks
+public import Whitefoot.TypeProof.SelectedItems
 
 /-! # Complete written argument lists
 
 The binding induction follows the edges checked by FN-3. Within a
 declaration, each prefix is read with its original suffix still present.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ArgumentExpansion
 

@@ -1,11 +1,13 @@
-import Whitefoot.DescribeProof.ClauseReads.RootsAfter
-import Whitefoot.DescribeProof.Forms.Closing
-import Whitefoot.DescribeProof.Forms.EdgeRoots
-import Whitefoot.DescribeProof.Forms.Formals
-import Whitefoot.DescribeProof.Forms.Hidden
-import Whitefoot.OwnProofs.ReleaseOwners
-import Whitefoot.OwnProofs.ReturnStep
-import Whitefoot.OwnProofs.RowAgrees
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.RootsAfter
+public import Whitefoot.DescribeProof.Forms.Closing
+public import Whitefoot.DescribeProof.Forms.EdgeRoots
+public import Whitefoot.DescribeProof.Forms.Formals
+public import Whitefoot.DescribeProof.Forms.Hidden
+public import Whitefoot.OwnProofs.ReleaseOwners
+public import Whitefoot.OwnProofs.ReturnStep
+public import Whitefoot.OwnProofs.RowAgrees
 
 /-!
 # The end of an edge is closed (part L8, #2025)
@@ -17,6 +19,9 @@ the arrival is the whole of its binding (`end_whole`), a root only acts have is
 empty in the row's store (`end_empty`), and nothing refers into such a root or
 into a binding the row fills for itself (`row_unreferred`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,4 +1,7 @@
-import Whitefoot.FirstCase
+module
+
+public meta import Whitefoot.FirstCase
+public import Whitefoot.FirstCase
 
 /-!
 # The relay case: a second program for a context waiting at its guard
@@ -18,6 +21,9 @@ literal bytes with the file, the literal tree with the judgment's tree, and
 runs the code to its status, 7. Its parameters are the first case's, with the
 releases of its own edges.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

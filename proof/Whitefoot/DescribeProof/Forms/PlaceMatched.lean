@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Forms.ArmEdges
-import Whitefoot.DescribeProof.Forms.Holding
+module
+
+public import Whitefoot.DescribeProof.Forms.ArmEdges
+public import Whitefoot.DescribeProof.Forms.Holding
 
 /-!
 # A match on a place of its own (part L8, #2122)
@@ -10,6 +12,9 @@ The acts read the place whole, say what the arm's pattern says of the value,
 read the payloads at the place, consume a binding that is moved and declare the
 binders (`place_match_takes`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

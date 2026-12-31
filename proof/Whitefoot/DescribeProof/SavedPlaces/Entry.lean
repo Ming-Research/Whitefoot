@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.HeldReferences.Entry
-import Whitefoot.DescribeProof.SavedPlaces.Sources
-import Whitefoot.StateProof.Header.HeldPlaces
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.Entry
+public import Whitefoot.DescribeProof.SavedPlaces.Sources
+public import Whitefoot.StateProof.Header.HeldPlaces
 
 /-!
 # Naming each reference parameter's places [STATE-1, REF-4]
@@ -9,6 +11,9 @@ The entry version is the snapshot of the capture, even when the
 signature observes none of its parts. A plain parameter names the root
 itself. A run names each slot in the projection of its entry capture.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.SavedPlaces
 

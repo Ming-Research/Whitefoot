@@ -1,4 +1,6 @@
-import Whitefoot.Interpreter
+module
+
+public import Whitefoot.Interpreter
 
 /-!
 # The two kinds of machines a parallel group leaves
@@ -8,6 +10,9 @@ it, or takes the group's permission and runs them as strands of their own
 [PAR-1]. The machine keeps a record of every member begun, so it says which of
 the two its execution did.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

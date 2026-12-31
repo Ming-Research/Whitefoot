@@ -1,12 +1,14 @@
-import Whitefoot.DescribeProof.Forms.Held
-import Whitefoot.StateProof.Header.Backedge
-import Whitefoot.StateProof.Header.Invariants
-import Whitefoot.StateProof.Header.Overlaid
-import Whitefoot.StateProof.Header.Iterations
-import Whitefoot.StateProof.Header.Summaries
-import Whitefoot.StateProof.Identities
-import Whitefoot.StateProof.MeasureInputs
-import Whitefoot.StateProof.Untouched
+module
+
+public import Whitefoot.DescribeProof.Forms.Held
+public import Whitefoot.StateProof.Header.Backedge
+public import Whitefoot.StateProof.Header.Invariants
+public import Whitefoot.StateProof.Header.Overlaid
+public import Whitefoot.StateProof.Header.Iterations
+public import Whitefoot.StateProof.Header.Summaries
+public import Whitefoot.StateProof.Identities
+public import Whitefoot.StateProof.MeasureInputs
+public import Whitefoot.StateProof.Untouched
 
 /-!
 # The inputs of completed transfers before measure closure
@@ -15,6 +17,9 @@ Use the actual valuation chosen at the preceding point. Ordinary roots
 agree with the whole stored value at the raw successor. A formal root
 has only observational agreement there.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.StateProof
 

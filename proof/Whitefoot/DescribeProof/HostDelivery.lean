@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.HostInputs
-import Whitefoot.DescribeProof.HostOutcome
-import Whitefoot.DescribeProof.BodyDelivery
-import Whitefoot.DescribeProof.HostResult
+module
+
+public import Whitefoot.DescribeProof.HostInputs
+public import Whitefoot.DescribeProof.HostOutcome
+public import Whitefoot.DescribeProof.BodyDelivery
+public import Whitefoot.DescribeProof.HostResult
 
 /-!
 # From the host's answer to the caller's next arrival (#2192)
@@ -12,6 +14,9 @@ For a host function there is no operation-table evaluation of a second
 set of windows. The acts that receive the result and the walk from that
 point use the same interface as a body return.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HostCalls
 

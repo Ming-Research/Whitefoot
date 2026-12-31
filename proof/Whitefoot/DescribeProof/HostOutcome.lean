@@ -1,9 +1,11 @@
-import Whitefoot.ConcurrencyProof.SerialRowStore
-import Whitefoot.DescribeProof.Moments
-import Whitefoot.OwnProofs.HostCalls
-import Whitefoot.OwnProofs.RowNext
-import Whitefoot.OwnProofs.StepSharesReturns
-import Whitefoot.OwnProofs.ExitStoreSame
+module
+
+public import Whitefoot.ConcurrencyProof.SerialRowStore
+public import Whitefoot.DescribeProof.Moments
+public import Whitefoot.OwnProofs.HostCalls
+public import Whitefoot.OwnProofs.RowNext
+public import Whitefoot.OwnProofs.StepSharesReturns
+public import Whitefoot.OwnProofs.ExitStoreSame
 
 /-!
 # The host has answered a call before its caller's next arrival (part L8, #2192)
@@ -19,6 +21,9 @@ written through the call's arguments (`host_delivered`):
 
 The outcome and the values are the inputs' for the call's number.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HostCalls
 

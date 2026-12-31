@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Forms.PlainRows
-import Whitefoot.StateProof.ExitView
+module
+
+public import Whitefoot.DescribeProof.Forms.PlainRows
+public import Whitefoot.StateProof.ExitView
 
 /-!
 # No root has a slot's name (part L8, #2025)
@@ -9,6 +11,9 @@ value a part move holds, or a root an edge's acts make for themselves
 (`RootTypes.Kinds`). None has the name of the temporary an assignment keeps a
 displaced value in, nor that of the slot of a call's result (`slots_apart`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

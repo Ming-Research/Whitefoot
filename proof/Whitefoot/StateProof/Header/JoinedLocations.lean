@@ -1,5 +1,7 @@
-import Whitefoot.StateProof.Basics
-import Whitefoot.StateSourceCode
+module
+
+public import Whitefoot.StateProof.Basics
+public import Whitefoot.StateSourceCode
 
 /-!
 # Suffixes at a loop's header [REF-1]
@@ -8,6 +10,9 @@ An input can project below a saved location. The header joins that
 location by its prefix, folding the projection into the unknown tail.
 Only a subsequent projection can supply a new suffix.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.StateProof.SavedInput
 

@@ -1,4 +1,9 @@
-import Whitefoot.FirstCase
+module
+
+import all Init.Data.String.Defs
+import all Init.Data.Repr
+import all Init.Data.ToString.Extra
+public import Whitefoot.FirstCase
 
 /-!
 # What the kernel evaluates of the first case
@@ -17,6 +22,9 @@ literal records that both programs derive their trees and that the first
 case is accepted (`FirstCaseProof/Parses.lean`), and where the first case's
 join is (`FirstCaseProof/Joins.lean`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
