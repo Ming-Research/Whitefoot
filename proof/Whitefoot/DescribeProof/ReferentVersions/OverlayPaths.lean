@@ -195,6 +195,12 @@ def DeclaredAbove (row : List RowEntry) (d : FormalReads) (ty : σ.Ty) (cs : Lis
   ∀ c ∈ cs, ∃ P, PathAbove P c ∧ ∃ e ∈ row, e.cat = .writes ∧ e.path.param = d.parameter ∧
     Lands σ ty P e.path.below
 
+/-- What the row says of the listed parts of a parameter: an ordinary referent
+has a declared path above each, and the row of a range writes it whole. -/
+structure PartsDeclared (row : List RowEntry) (d : FormalReads) (ty : σ.Ty) (cs : List ChangedPlace) : Prop where
+  written : ∃ e ∈ row, e.cat = .writes ∧ e.path.param = d.parameter ∧ (d.mode.isSome = true → e.path.steps = [])
+  above : d.mode.isSome = false → DeclaredAbove row d ty cs
+
 /-- The observation of a step that reads no position. A subscript is no
 step of a declared path of fields and payloads. -/
 def placeStep : SStep → ObservationStep

@@ -21,6 +21,7 @@ example : EveryRun fun R src s id fn row known used history =>
   headers_of_bare
 
 #print axioms headers_of_bare
+#print axioms headers_of_paths
 #print axioms PassedEntry.enter
 #print axioms PassedEntry.extend
 

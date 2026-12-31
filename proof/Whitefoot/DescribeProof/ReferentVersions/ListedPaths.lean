@@ -300,6 +300,66 @@ theorem FnRow.listed_declared (row : FnRow R w src g body) (H : StaticPremises w
   have cut : CutAt (R.setting src) ty (region.region fun _ => none) b.path.steps := selected
   exact ⟨b, found, write, param, listed_entry cut to took⟩
 
+/-- The row's entries for the parts a header lists of one parameter, where no
+listed part is the word of a measure. -/
+theorem FnRow.parts_declared (row : FnRow R w src g body) (H : StaticPremises w permits src env start received)
+    (hg : g ∈ (R.source src).fns) (name : e.fn = g.name)
+    (into : SymCode.into (R.symbolic src) q = .header e acts h)
+    (entry : R.stateAt src e = some st) (formal : (st.applyAll acts).formal? r = some d)
+    (root : (st.applyAll acts).rootVer r = some ver) (type : (st.applyAll acts).tyOf ver = some ty) {c : Held}
+    (held : captureTyped (R.setting src) ty d.mode store p c = true)
+    (kept : h.keptByNexts (st.applyAll acts) nexts = true) (written : r ∈ h.overlayRoots)
+    (part : (h.placesOf r).any ChangedPlace.whole = false) (paths : ∀ change ∈ h.placesOf r, change.word = none) :
+    PartsDeclared body.row d ty (h.placesOf r) := by
+  have inPart : ∀ change ∈ h.placesOf r, change.whole = false :=
+    fun change mem => Bool.eq_false_iff.mpr (List.any_eq_false.mp part change mem)
+  have writes : ∀ change ∈ h.placesOf r, (r, change) ∈ h.writes := by
+    intro change mem
+    obtain ⟨⟨root, place⟩, found, eq⟩ := List.mem_map.mp mem
+    obtain ⟨found, same⟩ := List.mem_filter.mp found
+    cases eq
+    cases eq_of_beq same
+    exact found
+  have single := Writes.capture_mode held
+  constructor
+  · obtain ⟨⟨root', change⟩, listed, same⟩ := List.mem_map.mp (List.mem_eraseDups.mp (List.mem_filter.mp written).1)
+    dsimp only at same
+    subst root'
+    have member : change ∈ h.placesOf r := List.mem_map.mpr
+      ⟨(r, change), List.mem_filter.mpr ⟨listed, beq_self_eq_true r⟩, rfl⟩
+    have declared := kept_declared kept formal listed (inPart change member)
+    obtain ⟨t, found, took⟩ := List.any_eq_true.mp (List.all_eq_true.mp declared change List.mem_cons_self)
+    obtain ⟨region, mem, to⟩ := List.mem_flatMap.mp found
+    obtain ⟨b, inRow, write, param, selected, _⟩ := row.selected_static H hg (header_formal H hg name into entry formal).1
+      name r d ver ty formal root type region mem store p _ held (fun _ => none)
+    refine ⟨b, inRow, write, param, fun mode => ?_⟩
+    rw [mode] at single
+    cases c with
+    | owned => cases held
+    | ref => cases single
+    | range base es keys =>
+      have either : b.path.steps = [] ∨ ∃ m rest, region.region (fun _ => none) = .measure m :: rest := selected
+      refine either.resolve_right ?_
+      rintro ⟨m, rest, eq⟩
+      have named := declared_measure to (m := m) (by rw [eq]; exact List.mem_cons_self)
+      rcases (taken_path (declared_plain to) took).2 with none_ | ⟨_, same⟩
+      · rw [named] at none_
+        cases none_
+      · rw [named, paths change member] at same
+        cases same
+  · intro mode change member
+    rw [mode] at single
+    cases c with
+    | owned => cases held
+    | range => cases single
+    | ref base keys =>
+      obtain ⟨b, inRow, write, param, either⟩ :=
+        row.listed_declared H hg name into entry formal root type held kept (writes change member) (inPart change member)
+      rcases either with ⟨P, path, lands⟩ | ⟨_, word, _⟩
+      · exact ⟨P, path, b, inRow, write, param, lands⟩
+      · rw [paths change member] at word
+        cases word
+
 end Header
 
 end Kernel.ReferentVersions

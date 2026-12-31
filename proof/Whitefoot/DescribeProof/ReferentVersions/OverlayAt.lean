@@ -266,34 +266,17 @@ variable {σ : StateSetting} {row : List RowEntry} {alive : String → Prop}
   {entering input : State σ} {h : HeaderInfo} {nexts : List (State σ)}
   {a : ArrivalAt σ} {v : SValuation}
 
-/-- Both parts of a header's cuts, for the entering edge and a back edge, from a
-declared path above each listed place. -/
-theorem HeaderCuts.of_declared (laws : StateLaws σ) (wf : entering.WellFormed = true)
+/-- The type and the capture of a formal's entry are the same in the entering
+state and in the input selected on an edge. -/
+theorem entering_parts (laws : StateLaws σ) (wf : entering.WellFormed = true)
     (wi : input.WellFormed = true) (formed : h.formedIn entering nexts = true)
     (kept : h.keptByNexts entering nexts = true) (edge : input = entering ∨ input ∈ nexts)
-    (cover : CoversUnder σ input a v) (incoming : AtFormals input v (ValueAt σ row alive a.store))
-    {before : Store} (start : AtFormals entering v (ValueAt σ row alive before))
-    (stored : ∀ r d, entering.formal? r = some d → r ∈ h.overlayRoots → ∀ ty c,
-      input.tyOf (entryVerName r) = some ty → contentIn (evalAll σ v input) d.capture = some c →
-      Tracked row alive r d → ReferentThere σ a.store ty c)
-    (listed : ∀ r d, entering.formal? r = some d → r ∈ h.overlayRoots →
-      (h.placesOf r).any ChangedPlace.whole = false → ∃ e ∈ row, e.cat = .writes ∧
-        e.path.param = d.parameter ∧ (d.mode.isSome = true → e.path.steps = []))
-    (declared : ∀ r d, entering.formal? r = some d → r ∈ h.overlayRoots →
-      (h.placesOf r).any ChangedPlace.whole = false → d.mode.isSome = false →
-      ∀ ev ty, entering.rootVer r = some ev → entering.tyOf ev = some ty →
-        DeclaredAbove row d ty (h.placesOf r)) :
-    HeaderCuts row alive entering input h nexts a v := by
-  refine ⟨stored, ?_, ?_⟩
-  · intro r d formal written part
-    obtain ⟨e, mem, write, param, _⟩ := listed r d formal written part
-    exact ⟨e, mem, write, param⟩
-  intro r d formal written part ev ty c o x root type cap old actual
-  obtain ⟨e, mem, write, param, bare⟩ := listed r d formal written part
-  by_cases projected : d.mode.isSome = true
-  · exact .inl ⟨projected, e, mem, write, param, bare projected⟩
-  have mode := Bool.eq_false_iff.mpr projected
-  have tracked : Tracked row alive r d := tracked_row mem write param
+    (cover : CoversUnder σ input a v) {r ev : String} {d : FormalReads}
+    (formal : entering.formal? r = some d) (root : entering.rootVer r = some ev) :
+    ∃ ty c p, entering.tyOf ev = some ty ∧ entering.tyOf (entryVerName r) = some ty ∧
+      contentIn (evalAll σ v entering) d.capture = some c ∧ input.formal? r = some d ∧
+      input.tyOf (entryVerName r) = some ty ∧ contentIn (evalAll σ v input) d.capture = some c ∧
+      captureTyped σ ty d.mode a.entry p c = true := by
   have hp := headerParts_of laws formed
   have shares : SharesRoots entering input := by
     rcases edge with eq | next
@@ -305,39 +288,67 @@ theorem HeaderCuts.of_declared (laws : StateLaws σ) (wf : entering.WellFormed =
     · rw [eq]
       exact fun _ hm => hm
     exact backedge_nodes laws kept next
-  -- The entry's type and capture are those of the entering state.
   obtain ⟨last, member, typeEq⟩ := shares.roots (r, ev) (mem_of_lookup _ root)
-  obtain ⟨_, _, agree⟩ := cover.2.2.2.1 (r, last) member
+  obtain ⟨p, _, agree⟩ := cover.2.2.2.1 (r, last) member
   unfold RootAgreement at agree
   dsimp only at agree
   have formal' := (JoinCovered.formal_same wf wi shares.known r).trans formal
   rw [formal'] at agree
-  obtain ⟨saved, t, F⟩ := formalParts_of laws agree
-  have te : ty = t := Option.some.inj (type.symm.trans (typeEq.symm.trans F.verTy))
-  subst t
-  have has := has_of_isVal (wf_known wf (r, d) (known_of_formal formal)).2
-  have capture := content_cases v wf wi nodes (.inl has)
-  have ce := Option.some.inj (F.capture.symm.trans (capture.trans cap))
-  subst saved
+  obtain ⟨c, ty, F⟩ := formalParts_of laws agree
+  have hasCap := has_of_isVal (wf_known wf (r, d) (known_of_formal formal)).2
+  have hasTy := has_of_isVer (wf_known wf (r, d) (known_of_formal formal)).1
+  exact ⟨ty, c, p, typeEq.symm.trans F.verTy, (tyOf_cases wf wi nodes (.inl hasTy)).symm.trans F.entryTy,
+    (content_cases v wf wi nodes (.inl hasCap)).symm.trans F.capture, formal', F.entryTy, F.capture, F.held⟩
+
+/-- Both parts of a header's cuts, for the entering edge and a back edge, from a
+declared path above each listed place. -/
+theorem HeaderCuts.of_declared (laws : StateLaws σ) (wf : entering.WellFormed = true)
+    (wi : input.WellFormed = true) (formed : h.formedIn entering nexts = true)
+    (kept : h.keptByNexts entering nexts = true) (edge : input = entering ∨ input ∈ nexts)
+    (cover : CoversUnder σ input a v) (incoming : AtFormals input v (ValueAt σ row alive a.store))
+    {before : Store} (start : AtFormals entering v (ValueAt σ row alive before))
+    (stored : ∀ r d, entering.formal? r = some d → r ∈ h.overlayRoots → ∀ ty c,
+      input.tyOf (entryVerName r) = some ty → contentIn (evalAll σ v input) d.capture = some c →
+      Tracked row alive r d → ReferentThere σ a.store ty c)
+    (declared : ∀ r d, entering.formal? r = some d → r ∈ h.overlayRoots →
+      (h.placesOf r).any ChangedPlace.whole = false → ∀ ev ty s p c, entering.rootVer r = some ev →
+        entering.tyOf ev = some ty → captureTyped σ ty d.mode s p c = true → PartsDeclared row d ty (h.placesOf r)) :
+    HeaderCuts row alive entering input h nexts a v := by
+  refine ⟨stored, ?_, ?_⟩
+  · intro r d formal written part
+    obtain ⟨ev, _, _, root, _⟩ := start r d formal
+    obtain ⟨ty, c, p, type, _, _, _, _, _, held⟩ := entering_parts laws wf wi formed kept edge cover formal root
+    obtain ⟨e, mem, write, param, _⟩ := (declared r d formal written part ev ty _ p c root type held).written
+    exact ⟨e, mem, write, param⟩
+  intro r d formal written part ev ty c o x root type cap old actual
+  obtain ⟨t, saved, p, type', inputTy, cap', formal', entryTy, capture, held⟩ :=
+    entering_parts laws wf wi formed kept edge cover formal root
+  have tyEq : t = ty := Option.some.inj (type'.symm.trans type)
+  have capEq : saved = c := Option.some.inj (cap'.symm.trans cap)
+  rw [tyEq] at inputTy entryTy held
+  rw [capEq] at capture held
+  have entries := declared r d formal written part ev ty _ p c root type held
+  obtain ⟨e, mem, write, param, bare⟩ := entries.written
+  by_cases projected : d.mode.isSome = true
+  · exact .inl ⟨projected, e, mem, write, param, bare projected⟩
+  have mode := Bool.eq_false_iff.mpr projected
+  have tracked : Tracked row alive r d := tracked_row mem write param
   obtain ⟨base, keys, rfl⟩ : ∃ base keys, c = .ref base keys := by
-    have single := Writes.capture_mode F.held
+    have single := Writes.capture_mode held
     rw [mode] at single
-    have held := F.held
     cases c with
     | ref => exact ⟨_, _, rfl⟩
     | range => cases single
     | owned => cases held
   -- The value the loop was entered with, and the one selected on this edge.
-  have inputTy : entering.tyOf (entryVerName r) = some ty :=
-    (tyOf_cases wf wi nodes (.inl (has_of_isVer (wf_known wf (r, d) (known_of_formal formal)).1))).symm.trans F.entryTy
   obtain ⟨ev', t0, c0, root0, type0, cap0, entered⟩ := start r d formal
   cases Option.some.inj (root0.symm.trans root)
   cases Option.some.inj (type0.symm.trans inputTy)
   cases Option.some.inj (cap0.symm.trans cap)
   rw [old] at entered
   obtain ⟨now, t1, c1, root1, type1, cap1, value⟩ := incoming r d formal'
-  cases Option.some.inj (type1.symm.trans F.entryTy)
-  cases Option.some.inj (cap1.symm.trans F.capture)
+  cases Option.some.inj (type1.symm.trans entryTy)
+  cases Option.some.inj (cap1.symm.trans capture)
   obtain ⟨y, finish⟩ := Option.isSome_iff_exists.mp (value.present tracked)
   rw [finish] at value
   have parts := (partial_list formed formal written (by
@@ -353,7 +364,7 @@ theorem HeaderCuts.of_declared (laws : StateLaws σ) (wf : entering.WellFormed =
       exact .same _
     · have made := backedge_differs laws wf wi formed kept next cover parts root root1 type old finish
       rwa [projection_mode formal] at made
-  have above := declared r d formal written part mode ev ty root type
+  have above := entries.above mode
   refine .inr ⟨overlay_changes laws mode tracked entered value above change, ?_⟩
   intro next b hb cat same cut z path
   left
