@@ -1826,6 +1826,8 @@ public import Whitefoot.ConcurrencyProof.WaitSilent
 public import Whitefoot.ConcurrencyProof.WaitPoints
 public import Whitefoot.ConcurrencyProof.WaitLaunch
 public import Whitefoot.ConcurrencyProof.SourceWaits
+public import Whitefoot.ConcurrencyProof.WordOrigins
+public import Whitefoot.ConcurrencyProof.WordCalls
 public import Whitefoot.ConcurrencyProof.FlowRows
 public import Whitefoot.ReferenceLedgerProof
 public import Whitefoot.StatementCover
