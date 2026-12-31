@@ -103,7 +103,7 @@ private theorem outer_home {names : List String} {w : MemberAt} {key : String}
   | cons x xs ih =>
     by_cases eq : key = x
     · subst x
-      simp [outerNames, homeIn, List.lookup_cons]
+      simp [outerNames, homeIn]
     simp only [outerNames, List.map_cons, List.lookup_cons, beq_eq_false_iff_ne.mpr eq] at other ⊢
     exact ih other
 

@@ -182,7 +182,8 @@ structure Members : Prop where
         i.AtCut d (CallProof.RowInputsAt (R.functions i.src) i.code (i.calls d) i.env)
   wrappers : letI := R.bodyTypes i.src;
     i.AtCut d (CallProof.WrapperOperands (R.functions i.src) i.code i.env (i.calls d) (i.view d))
-  /-- A value handed back that changed after its member began is a reference. -/
+  /-- A value handed back under a name the launch saved no reference for
+  is a reference once the member has changed it. -/
   changed : i.AtCut d fun ms p => ∀ t, t < p → ∀ n s x a, MadeAt ms t n s x a →
     CallProof.PassedHandBack i.code (i.calls d) i.env ms t n s x a →
     CallProof.HandBackPrivate.ChangedSelection i.code i.env ms t s x a
@@ -395,7 +396,7 @@ theorem chapters (covered : StepStaysCovered) (s : i.Static d) (h : i.Local d i.
         have owners (t : Nat) (lt : t < p) : CallProof.ReturnOwners i.code (i.calls d) i.env ms t :=
           CallProof.HandBackPrivate.owners callee run lt (s.endsAt ms t)
         have separate (t : Nat) (lt : t < p) : CallProof.ReturnSeparation i.code (i.calls d) i.env ms p t :=
-          CallProof.HandBackPrivate.separation callee s.places redirects run lt
+          CallProof.HandBackPrivate.separation callee s.places redirects run inputs.refs lt
             (fun k kt => (all (ms k) (run.started (by omega))).order.1) (s.endsAt ms t) (changed t lt)
         ⟨⟨inputs, run, ⟨i.accepts.calls, s.nodes, s.structural, s.members, i.base.supplied⟩,
             s.paths, s.written, CallProof.WrapperOperands.inputs run (b.wrappers ms p run endpoint before last cut),
