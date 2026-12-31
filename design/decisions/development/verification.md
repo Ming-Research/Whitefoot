@@ -95,6 +95,10 @@ Each sandbox reuses one work's build. Direct proof defers importers. Reach check
 - replaced: Hosting all fast checks on GitHub was on main; the owner changed it, because sending each edit there lost the work's own build and made the writer wait for every importer.
 - replaced: Running every fast check on the 14900K was on main; the owner changed it, because 14 or more works waited there up to 5 minutes a request while its processor was the limit, at a load of 60 to 72 on 32 threads, and hosted runs of the public repository cost nothing.
 
+### decision the-build-machine-answers-the-merge-queue-alone
+The machine reached over ssh runs the checks of the batch item. Every work's own checks run on GitHub.
+- replaced: Answering every work's named and reach checks there was on main; the owner changed it, because one machine cannot carry dozens of works at once, and an answer in a minute or two from GitHub lets more of them run side by side.
+
 ### decision a-batch-keeps-its-own-proof-build
 The whole proof check reuses the batch's build across repairs. Only after landing can the engine promote the completed build of that call and commit to main.
 - rejected: an agent proposed sharing the batch root's direct build; the overseer rejected it for the owner, because it would let the next direct request replace the checked files before the engine confirmed landing.
