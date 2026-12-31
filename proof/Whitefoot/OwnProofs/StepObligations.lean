@@ -492,11 +492,7 @@ theorem agreedRun_step_of_obligations (hOwed : OwedStepAgrees)
         have hrun : R.Running m₁ s st f := by
           unfold SeqRun.Running
           exact ⟨⟨hr, hr.still hstep hs hpend hmode hfr⟩, hend, hs, hpend, hmode, callers, hfr⟩
-        obtain ⟨fn, j, _, hrz⟩ := realizes_at hreached.1 hrun
-        have hres' := hres
-        unfold Realized.result at hres'
-        rw [hres'] at hrz
-        have hk := stepRealizes_controls hrz
+        have hk := admitted_control hreached.1 hrun hres
         cases ctl with
         | goto n =>
           exact ⟨hGoto C P Ty R m₁ m₂ s st f callers store evs n hfrom hpend hmode hfr hres,
