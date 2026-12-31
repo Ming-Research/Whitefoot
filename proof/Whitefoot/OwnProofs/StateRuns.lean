@@ -277,7 +277,7 @@ private theorem frame_at {ctl : Control P} {K : Machine P → Prop} (reach : R.R
     (res : R.result m st f = .ok u es ctl) :
     (∃ fn j b a, R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ R.stateAt fn j = some a) ∨
       R.SuppliedRow m st f := by
-  rcases row_cases reach.1 run with ⟨fn, j, point, hz⟩ | library
+  rcases running_cases reach.1 run with ⟨fn, j, point, hz⟩ | library
   rotate_left
   · exact .inr library
   unfold Realized.result at res

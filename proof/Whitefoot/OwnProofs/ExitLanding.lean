@@ -253,7 +253,7 @@ theorem row_landing {es : List RowEvent} {ctl : Control P}
     {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : R.Running m s st f)
     (res : R.result m st f = .ok u es ctl) (input : RootAligned R m.store f) :
     Landing R u f ctl ∧ StackOrder.Passed m.counts f.origin ctl := by
-  rcases row_cases reach.1 run with ⟨fn, j, point, hz⟩ | library
+  rcases running_cases reach.1 run with ⟨fn, j, point, hz⟩ | library
   rotate_left
   · exact ⟨landed_library library res, StackOrder.Passed.library (library.control res)⟩
   have exec := res

@@ -1314,7 +1314,7 @@ theorem row_stays {Ty : Type} [DecidableEq Ty] {C : Type} [Code C P] {R : SeqRun
     (res : R.result m st f = .ok store evs ctl) (here : R.At m → on m := by realized_here) :
     ∀ n ∈ ctl.continuations, R.nodeOf.functionAt n = R.nodeOf.functionAt f.point := by
   intro n mem
-  rcases row_cases hreal hrun here with ⟨fn, j, point, _⟩ | library
+  rcases running_cases hreal hrun here with ⟨fn, j, point, _⟩ | library
   · obtain ⟨k, next⟩ := row_onward hreal hrun res here n mem fn j point
     exact fst_eq next point
   · exact (library.stays _ _ _ res n mem).2
@@ -1426,7 +1426,7 @@ theorem step_shape {Ty : Type} [DecidableEq Ty] {C : Type} [Code C P] {R : SeqRu
                 ctl accs eff = .next m₂ e :=
             ⟨_, _, _, by simp only [Machine.noteClaims_strands, Machine.emit_strands],
               fun o => by rw [noteClaims_counts, StepWalk.counts_emit] <;> rfl, hss⟩
-          rcases row_cases hreal hrun with ⟨fn, j, hfn, hrz⟩ | library
+          rcases running_cases hreal hrun with ⟨fn, j, hfn, hrz⟩ | library
           rotate_left
           · -- A library row goes on among the points of its own definition.
             have res : R.result m st f = .ok store evs ctl := hex

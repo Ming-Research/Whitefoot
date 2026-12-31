@@ -1085,7 +1085,7 @@ private theorem unread (hfrom : R.StepFrom m s st m') (run : R.Running m s st f)
   have matched : (∃ (c : Ctx Ty) (fn : Nat) (input : AState Ty) (node : Node Ty),
       controlMatches c fn R.prog R.nodeOf (R.val m f) input node.evs store f.act ctl = true) ∨
       R.SuppliedRow m st f := by
-    rcases row_cases reach.1 run with ⟨fn, j, _, hz⟩ | library
+    rcases running_cases reach.1 run with ⟨fn, j, _, hz⟩ | library
     · have exec := res
       unfold Realized.result at exec
       rw [exec] at hz

@@ -862,7 +862,7 @@ theorem row_installs {C : Type} [Code C P] {on : Machine P → Prop}
     (res : R.result m st f = .ok store evs ctl) (here : R.At m → on m := by realized_here) :
     (∀ acc w, RowEvent.access acc (some w) ∈ evs → acc.claim = true → w.targets = none) ∧
       ∀ r ts base, RowEvent.refBind r ts base ∈ evs → ∃ x, r = .binding f.act x := by
-  rcases row_cases hreal run here with ⟨_, _, _, hz⟩ | library
+  rcases running_cases hreal run here with ⟨_, _, _, hz⟩ | library
   · unfold Realized.result at res
     rw [res] at hz
     obtain ⟨_, _, _, _, acts, leaves⟩ := stepRealizes_ok hz
@@ -1064,7 +1064,7 @@ private theorem rowRecords [Named] [Code C P] {R : SeqRun C P Ty} {m : Machine P
     Refs R.order old t ∧ ∀ r ts base, RowEvent.refBind r ts base ∈ evs → (∃ b x, r = .binding b x ∧ Limits R.order old b x ts base) ∨
       ∃ evs : List (Ev Ty), atomicBindMatches f.act evs r ts base = true ∧
         ∃ o hd n, ctl = .atomicBegin o hd n ∧ ∃ i ∈ hd.held o, t.root? r = some (.ref ⟨.state i, []⟩) := by
-  rcases row_cases h.1 run with ⟨fn, j, hn, hz⟩ | library
+  rcases running_cases h.1 run with ⟨fn, j, hn, hz⟩ | library
   case inr =>
     refine ⟨fun r v mem ts ht => ?_, fun _ _ _ mem => (library.noBinds res mem).elim⟩
     have clean := (Reachability.Clean.row _ ⟨h.2.2.1.wellFormed.2.1, h.2.2.1.activationIds_nodup⟩ res).1
@@ -1555,7 +1555,7 @@ private theorem pushRow [Named] {C : Type} [Code C P] {R : SeqRun C P Ty} {m : M
     {st : Strand P} {f : Frame P} {store : Store} {evs : List RowEvent} {ctl : Control P}
     {K : Machine P → Prop} (h : R.ReachedWith K m) (run : R.Running m sid st f)
     (res : R.result m st f = .ok store evs ctl) (refs : Refs R.order old store) : Push R.order f.act ctl := by
-  rcases row_cases h.1 run with ⟨_, _, _, hz⟩ | library
+  rcases running_cases h.1 run with ⟨_, _, _, hz⟩ | library
   · unfold Realized.result at res
     rw [res] at hz
     obtain ⟨_, _, _, hat, acts, leaves⟩ := stepRealizes_ok hz

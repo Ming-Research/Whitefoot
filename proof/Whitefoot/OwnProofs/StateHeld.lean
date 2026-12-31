@@ -430,7 +430,7 @@ private theorem library_leaves {K : Machine P → Prop} (library : R.SuppliedRow
 theorem row_leaves (H : AtomicStackHolds) {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : R.Running m s st f)
     (stack : st.frames = f :: callers) (res : R.result m st f = .ok u es ctl) :
     RowLeaves R m s st f callers u es ctl := by
-  rcases row_cases reach.1 run with ⟨fn, j, point, hz⟩ | library
+  rcases running_cases reach.1 run with ⟨fn, j, point, hz⟩ | library
   rotate_left
   · exact library_leaves library reach res
   have exec := res

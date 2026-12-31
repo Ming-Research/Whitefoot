@@ -219,7 +219,7 @@ activation it begins, and a start values. -/
 theorem row_arguments {s : StrandId} {u : Store} {es : List RowEvent} {ctl : Control P} (reach : R.ReachedWith K m)
     (run : R.Running m s st f) (res : R.result m st f = .ok u es ctl) :
     StackOrder.Passed m.counts f.origin ctl := by
-  rcases row_cases reach.1 run with ⟨fn, j, point, hz⟩ | library
+  rcases running_cases reach.1 run with ⟨fn, j, point, hz⟩ | library
   case inr => exact StackOrder.Passed.library (library.control res)
   have exec := res
   unfold Realized.result at exec

@@ -278,7 +278,7 @@ theorem row_names {ctl : Control P} {K : Machine P → Prop} (reach : R.ReachedW
     (res : R.result m st f = .ok u es ctl) (input : NamesAt R m.store f) :
     (∃ fn, ∃ (b : Body Ty) (node : Node Ty), R.prog[fn]? = some b ∧ Names u f.act b ∧
       Strands.ControlStays R.nodeOf fn node ctl) ∨ R.SuppliedRow m st f := by
-  rcases row_cases reach.1 run with ⟨fn, j, point, hz⟩ | library
+  rcases running_cases reach.1 run with ⟨fn, j, point, hz⟩ | library
   rotate_left
   · exact .inr library
   have exec := res

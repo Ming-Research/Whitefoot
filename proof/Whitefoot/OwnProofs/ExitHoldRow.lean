@@ -171,7 +171,7 @@ theorem row_facts_cases {s : StrandId} {st : Strand P} {f : Frame P} {u : Store}
     {ctl : Control P} {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : R.Running m s st f)
     (res : R.result m st f = .ok u es ctl) :
     (∃ fn j b node, RowFacts R f u ctl fn j b node) ∨ R.SuppliedRow m st f := by
-  rcases row_cases reach.1 run with ⟨fn, j, point, _⟩ | library
+  rcases running_cases reach.1 run with ⟨fn, j, point, _⟩ | library
   · obtain ⟨b, node, facts⟩ := row_facts_at reach run res point
     exact .inl ⟨fn, j, b, node, facts⟩
   · exact .inr library

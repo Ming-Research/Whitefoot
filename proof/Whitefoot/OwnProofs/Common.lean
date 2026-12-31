@@ -1097,7 +1097,7 @@ end SeqRun.SuppliedRow
 
 /-- A running row is a source node's, matched against that node's events, or a
 library body's. -/
-theorem row_cases {C P : Type} [Code C P] {on : Machine P → Prop}
+theorem running_cases {C P : Type} [Code C P] {on : Machine P → Prop}
     {over : Machine P → StepSource → Machine P → Prop} {R : SeqRun C P Ty} {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
     (hreal : R.RealizesOn on over) (hrun : R.Running m s st f)
     (here : R.At m → on m := by realized_here) :
@@ -1115,7 +1115,7 @@ theorem admitted_control {C P : Type} [Code C P] {on : Machine P → Prop}
     (hreal : R.RealizesOn on over) (hrun : R.Running m s st f)
     (res : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .ok store evs ctl)
     (here : R.At m → on m := by realized_here) : (ctl.realizable || ctl.concurrent) = true := by
-  rcases row_cases hreal hrun here with ⟨_, _, _, hz⟩ | row
+  rcases running_cases hreal hrun here with ⟨_, _, _, hz⟩ | row
   · rw [res] at hz
     exact stepRealizes_controls hz
   · exact Control.suppliedRow_admitted (row.control res)
@@ -1131,7 +1131,7 @@ theorem source_of_control {C P : Type} [Code C P] {on : Machine P → Prop}
     ∃ fn j, R.nodeOf f.point = some (fn, j) ∧
       stepRealizes R.tc (R.val m f) R.prog R.nodeOf R.pr fn j m.store f.act (rowStoreBefore R.code m st f) st.frames
         (execRow st.reach (Code.rowAt R.code f.point f.act) m.store []) = true := by
-  rcases row_cases hreal hrun here with source | row
+  rcases running_cases hreal hrun here with source | row
   · exact source
   · exact (Bool.false_ne_true (outside.symm.trans (row.control res))).elim
 

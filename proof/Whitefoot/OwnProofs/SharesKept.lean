@@ -1174,7 +1174,7 @@ theorem row_unread (reach : R.Reached m) (agree : R.AllAgree m) (run : R.Running
     (ExitHistory.frame_ids reach run.2.1 mem f (by rw [hfr]; exact List.mem_cons_self)).trans id
   have within : st.within = [] := ((reached_strands reach.1 reach.2.2.1).2.2 st mem).within
   obtain ⟨_, _, apart⟩ := atomicStackHolds C P Ty R m s st reach run.2.1 hs
-  rcases row_cases reach.1 run with ⟨fn, j, point, _⟩ | library
+  rcases running_cases reach.1 run with ⟨fn, j, point, _⟩ | library
   · obtain ⟨b, _, a, _, at'⟩ := at_of_node reach run res point
     exact (ExitSeparate.row_apart res (ExitSeparate.exit_writes_apart reach run res
       ⟨fn, j, b, a, at'.point, at'.body, at'.state, (agrees_top agree run hfr at'.point at'.body at'.state).1⟩

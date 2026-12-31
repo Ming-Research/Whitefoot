@@ -135,7 +135,7 @@ theorem destination (reach : R.Reached m) (run : R.Running m s st f)
 /-- The handle goes to a binding of the running frame, in a library body too. -/
 theorem destination_own (reach : R.Reached m) (run : R.Running m s st f)
     (hres : R.result m st f = .ok store evs (.create k w v d n)) : ∃ name, d = Place.binding f.act name := by
-  rcases row_cases reach.1 run with _ | library
+  rcases running_cases reach.1 run with _ | library
   · obtain ⟨name, _, _, _, eq, _⟩ := destination reach run hres
     exact ⟨name, eq⟩
   · exact library.dests hres d (by simp [Control.pendingDest])

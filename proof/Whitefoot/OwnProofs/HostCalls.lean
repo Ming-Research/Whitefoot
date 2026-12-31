@@ -715,7 +715,7 @@ theorem supplied_at {R : SeqRun C P Ty}
     (row : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .ok store evs ctl)
     (here : R.At m → on m := by realized_here) :
     supplied R.env m f.origin ctl := by
-  rcases row_cases hreal run with ⟨fn, j, point, hz⟩ | library
+  rcases running_cases hreal run with ⟨fn, j, point, hz⟩ | library
   case inr =>
     have control := library.control row
     cases ctl with

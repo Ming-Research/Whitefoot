@@ -186,7 +186,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : 
 theorem row_passes (reach : R.run.Reached m) (run : R.run.Running m s st f)
     (res : R.result m st f = .ok u evs ctl) :
     StackOrder.Passed m.counts f.origin ctl ∧ (ctl.realizable || ctl.concurrent) = true := by
-  rcases row_cases reach.1 run with ⟨fn, j, point, hz⟩ | library
+  rcases running_cases reach.1 run with ⟨fn, j, point, hz⟩ | library
   case inr =>
     have control := library.control res
     exact ⟨StackOrder.Passed.library control, Control.suppliedRow_admitted control⟩

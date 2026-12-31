@@ -45,7 +45,7 @@ theorem control_excluded (headers : R.HeadersMatchTheirStatements)
   case input dest n =>
     obtain ⟨x, v, rfl, value⟩ : ∃ x v, dest = Place.binding f.act x ∧
         R.env.inputs.inputValue f.origin (m.counts f.origin).inputs = .owned v := by
-      rcases row_cases reach.1 run with ⟨fn, j, point, _⟩ | library
+      rcases running_cases reach.1 run with ⟨fn, j, point, _⟩ | library
       · obtain ⟨b, node, a, out, at'⟩ := SharesKept.at_of_node reach run res point
         obtain ⟨x, t, last, rfl, _⟩ := controlMatches_input at'.control
         have fit := HostCalls.values_fit reach.1 run live res at'.point at'.body at'.atNode

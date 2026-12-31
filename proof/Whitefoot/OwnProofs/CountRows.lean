@@ -265,7 +265,7 @@ theorem return_length {r : List Owned} {fn : Nat} {b : Body Ty} (reach : R.Reach
     (running : R.Running m s st f) (res : R.result m st f = .ok store evs (.ret r))
     (point : R.nodeOf.functionAt f.point = some fn) (body : R.prog[fn]? = some b) :
     r.length = b.results.length ∨ (b.results = [] ∧ r.length ≤ 1) := by
-  rcases row_cases reach.1 running with ⟨fn', j, at_, _⟩ | library
+  rcases running_cases reach.1 running with ⟨fn', j, at_, _⟩ | library
   rotate_left
   · exact .inl (library.returns _ _ _ res fn b point body).1
   obtain ⟨b', node, a, J⟩ := judged_at reach running res at_
@@ -291,7 +291,7 @@ theorem return_fits {r : List Owned} {fn : Nat} {b : Body Ty} (reach : R.Reached
     (running : R.Running m s st f)
     (res : R.result m st f = .ok store evs (.ret r)) (point : R.nodeOf.functionAt f.point = some fn)
     (body : R.prog[fn]? = some b) : ∀ x ∈ r.zip b.results, fitsTy R.tc x.2 x.1 = true := by
-  rcases row_cases reach.1 running with ⟨fn', j, at_, _⟩ | library
+  rcases running_cases reach.1 running with ⟨fn', j, at_, _⟩ | library
   rotate_left
   · exact (library.returns _ _ _ res fn b point body).2
   obtain ⟨b', node, a, J⟩ := judged_at reach running res at_

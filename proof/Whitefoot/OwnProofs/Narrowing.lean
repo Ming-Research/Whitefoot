@@ -211,7 +211,7 @@ theorem EntriesFrom.row {K : Machine P → Prop} (reach : R.ReachedWith K m) (ru
   rcases row_reference reach run res hr ht with prior | ⟨⟨_, eq⟩, bind⟩
   · exact prior
   obtain ⟨rfl, _⟩ := Root.binding.inj eq
-  rcases row_cases reach.1 run with ⟨g, j, hn, hz⟩ | library
+  rcases running_cases reach.1 run with ⟨g, j, hn, hz⟩ | library
   rotate_left
   · exact (library.noBinds res bind).elim
   have ok := res

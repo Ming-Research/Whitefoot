@@ -462,7 +462,7 @@ theorem row_other (reach : R.Reached m) (run : R.AgreedRun m)
   have held := holdingsDisjoint reach away running.2.2.1 (strand?_of_nodup nd hy)
   have apart : ∀ a ∈ RowEvent.accesses evs, a.kind ≠ .read →
       ¬ StrandLocal.Readable R.order.home y.id y.holding a.place.root := by
-    rcases row_cases reach.1 running with _ | library
+    rcases running_cases reach.1 running with _ | library
     · exact ExitSeparate.exit_writes_apart reach running res (running_agrees run running stack).1 fid within away held
     · exact ExitSeparate.library_writes_apart reach library res fid within away held
   have exec := res
@@ -477,7 +477,7 @@ of the running activation. -/
 theorem dest_own (reach : R.Reached m) (running : R.Running m s st f)
     (res : R.result m st f = .ok store evs ctl) (other : ctl.sends = false) :
     ∀ q ∈ ctl.pendingDest, ∃ y, q = Place.binding f.act y := by
-  rcases row_cases reach.1 running with ⟨fn, j, point, hz⟩ | library
+  rcases running_cases reach.1 running with ⟨fn, j, point, hz⟩ | library
   case inr => exact library.dests res
   have exec := res
   unfold Realized.result at exec

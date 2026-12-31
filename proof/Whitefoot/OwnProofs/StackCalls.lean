@@ -205,7 +205,7 @@ private theorem row_stays {ctl : Control P} (reach : R.Reached m) (run : R.Runni
     (res : R.result m st f = .ok u es ctl) :
     (∃ fn j, ∃ node : Node Ty, R.nodeOf f.point = some (fn, j) ∧ Strands.ControlStays R.nodeOf fn node ctl) ∨
       R.SuppliedRow m st f := by
-  rcases row_cases reach.1 run with ⟨fn, j, point, hz⟩ | library
+  rcases running_cases reach.1 run with ⟨fn, j, point, hz⟩ | library
   rotate_left
   · exact .inr library
   have exec := res

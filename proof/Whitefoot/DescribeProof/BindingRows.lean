@@ -96,7 +96,7 @@ theorem bound : BoundHere R act name := by
   apply bound_of_rows
   intro m n s st f u es ctl reach step _ run res eq i ts support last mem o uses
   subst act
-  rcases row_cases reach.1 run with ⟨fn, j, point, hz⟩ | library
+  rcases running_cases reach.1 run with ⟨fn, j, point, hz⟩ | library
   rotate_left
   · exact (library.noBinds res mem).elim
   have exec : R.run.result m st f = .ok u es ctl := res
