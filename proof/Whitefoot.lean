@@ -2894,6 +2894,7 @@ public import Whitefoot.DescribeProof.Expressions.WaitingCuts
 public import Whitefoot.StateProof.JudgedViews
 public import Whitefoot.StateProof.ValueFrames
 public import Whitefoot.StateProof.NamedClauses
+public import Whitefoot.StateProof.PointedNames
 public import Whitefoot.StateProof.AddedFacts
 public import Whitefoot.SafetyProof.SiteEdges
 public import Whitefoot.DescribeProof.Transfers

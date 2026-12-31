@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.StateProof.PointedNames
 public import Whitefoot.StateProof.Entry
 public import Whitefoot.StateProof.Edges
 public import Whitefoot.StateProof.Selections
@@ -28,26 +29,6 @@ namespace Kernel
 namespace StateProof
 
 /-! ## Names a step chooses -/
-
-/-- A name that begins with no program point. -/
-def Worded (x : String) : Prop := ∃ c cs, x.toList = c :: cs ∧ c ≠ '['
-
-/-- A name that begins with a program point. -/
-def Pointed (x : String) : Prop := ∃ cs, x.toList = '[' :: cs
-
-theorem Pointed.not_worded {x : String} (h : Pointed x) : ¬ Worded x := by
-  obtain ⟨cs, h⟩ := h
-  rintro ⟨c, ds, h', no⟩
-  rw [h] at h'
-  exact no (List.cons.inj h').1.symm
-
-theorem Pointed.append {x : String} (h : Pointed x) (y : String) : Pointed (x ++ y) := by
-  obtain ⟨cs, h⟩ := h
-  exact ⟨cs ++ y.toList, by rw [String.toList_append, h]; rfl⟩
-
-theorem Worded.append {x : String} (h : Worded x) (y : String) : Worded (x ++ y) := by
-  obtain ⟨c, cs, h, no⟩ := h
-  exact ⟨c, cs ++ y.toList, by rw [String.toList_append, h]; rfl, no⟩
 
 theorem worded_measured (x : String) : Worded ("measured " ++ x) :=
   Worded.append ⟨'m', ['e', 'a', 's', 'u', 'r', 'e', 'd', ' '], by decide, by decide⟩ x

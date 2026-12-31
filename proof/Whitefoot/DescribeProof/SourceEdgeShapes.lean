@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.StateProof.PointedNames
 public import Whitefoot.DescribeProof.EdgeMeasures
 public import Whitefoot.DescribeProof.RootTypes.Edges
 
@@ -7,7 +8,8 @@ public import Whitefoot.DescribeProof.RootTypes.Edges
 
 Follow the source constructors, including the acts that move to a
 continuation when a call is present. The expression cases use the
-same induction that establishes root preservation.
+same induction that establishes root preservation. Each operation is
+named by the program point of its edge (`Shaped`).
 -/
 
 @[expose] public section
@@ -17,13 +19,86 @@ namespace Kernel.StateProof.SourceEdges
 open DescribeProof.Formed
 variable {σ : StateSetting} {f : SourceFn} {pt : SourcePt}
 
-def Batch (acts : List (Act σ)) : Prop := ∀ a ∈ acts, EdgeShape a
+/-- An act of the shape a source edge gives it, an operation named by the
+point it stands at. -/
+def Shaped : Act σ → Prop
+  | .row name _ _ _ => Pointed name
+  | act => EdgeShape act
 
-theorem of_evaluation {acts : List (Act σ)} (h : Evaluated acts) : Batch acts := by
+theorem Shaped.edge {act : Act σ} (h : Shaped act) : EdgeShape act := by
+  cases act <;> first | exact h | exact rfl
+
+def Batch (acts : List (Act σ)) : Prop := ∀ a ∈ acts, Shaped a
+
+/-- Whether an act is none of an evaluation's, or an operation. -/
+def operates : Act σ → Bool
+  | .row .. => true
+  | act => outsideEvaluation act
+
+/-- The acts are an evaluation without an operation, as that of an operand. -/
+def Rowless (acts : List (Act σ)) : Prop := ∀ a ∈ acts, operates a = false
+
+theorem of_rowless {acts : List (Act σ)} (h : Rowless acts) : Batch acts := by
   intro a ha
-  have eq := (Bool.or_eq_false_iff.mp (h a ha)).2
-  rw [Bool.not_eq_false'] at eq
-  cases a <;> first | exact eq | cases eq
+  have eq := h a ha
+  cases a <;> first
+    | (have eq := (Bool.or_eq_false_iff.mp eq).2
+       rw [Bool.not_eq_false'] at eq
+       first | exact eq | cases eq)
+    | cases eq
+
+theorem rowless_append {xs ys : List (Act σ)} (h : Rowless xs) (h' : Rowless ys) : Rowless (xs ++ ys) :=
+  fun a mem => (List.mem_append.1 mem).elim (h a) (h' a)
+
+theorem rowless_one {a : Act σ} (h : operates a = false) : Rowless [a] := fun b mem => by
+  rw [List.mem_singleton] at mem
+  rw [mem, h]
+
+theorem rowless_flat {α : Type _} {l : List α} {f : α → List (Act σ)} (h : ∀ x ∈ l, Rowless (f x)) :
+    Rowless (l.flatMap f) := by
+  intro a mem
+  obtain ⟨x, hx, mem⟩ := List.mem_flatMap.1 mem
+  exact h x hx a mem
+
+theorem argument_rowless {acts : List (Act σ)} (h : ArgumentActs acts) : Rowless acts := fun a mem => by
+  have is := h a mem
+  unfold argumentAct at is
+  split at is <;> first | rfl | cases is
+
+theorem gives_atom (rd : ActReads σ) (fuel : Nat) (name : String) (a : Tree) :
+    Gives (atomActs rd name fuel a) fun x => Rowless x.1 :=
+  fun x made => argument_rowless ((argument_walks rd fuel).atom name a x made)
+
+theorem gives_place (rd : ActReads σ) (fuel : Nat) (name : String) (p : Tree) :
+    Gives (placeActs rd name fuel p) fun x => Rowless x.1 :=
+  fun x made => argument_rowless ((argument_walks rd fuel).place name p x made)
+
+theorem atom_rowless {rd : ActReads σ} {fuel : Nat} {name x : String} {a : Tree} {acts : List (Act σ)}
+    (h : atomActs rd name fuel a = some (acts, x)) : Rowless acts := gives_atom rd fuel name a _ h
+
+theorem place_rowless {rd : ActReads σ} {fuel : Nat} {name : String} {p : Tree} {acts : List (Act σ)} {q : PlaceAt}
+    (h : placeActs rd name fuel p = some (acts, q)) : Rowless acts := gives_place rd fuel name p _ h
+
+theorem reading_rowless (q : PlaceAt) (name : String) :
+    Gives (q.reading (σ := σ) name) fun a => operates a = false := by
+  unfold PlaceAt.reading
+  split
+  · exact gives_some rfl
+  · exact gives_map (gives_any _) fun _ _ => rfl
+
+theorem writing_rowless (q : PlaceAt) (v ver : String) :
+    Gives (q.writing (σ := σ) v ver) fun a => operates a = false := by
+  unfold PlaceAt.writing
+  split
+  · exact gives_some rfl
+  · exact gives_map (gives_any _) fun _ _ => rfl
+
+theorem target_rowless {rd : ActReads σ} {fuel : Nat} {name v : String} {p : Tree} {acts : List (Act σ)}
+    (h : targetActs rd fuel name v p = some acts) : Rowless acts := by
+  suffices Gives (targetActs rd fuel name v p) Rowless from this _ h
+  unfold targetActs
+  refine gives_bind (gives_place rd fuel _ _) fun ⟨_, _⟩ h => ?_
+  exact gives_bind (writing_rowless _ v name) fun _ h' => gives_some (rowless_append h (rowless_one h'))
 
 def After : Option (SymCall σ) → Prop
   | none => True
@@ -54,38 +129,38 @@ theorem mkEdge_batch {f : SourceFn} {pt : SourcePt} {established : List String} 
     subst he
     exact ⟨h,batch_append post (leaves _)⟩
 
-theorem call_evaluated {rd : ActReads σ} {fuel : Nat} {dc : DeclaredCall σ} {nm : String → String}
+theorem call_rowless {rd : ActReads σ} {fuel : Nat} {dc : DeclaredCall σ} {nm : String → String}
     {result site : String} {acts : List (Act σ)} {info : CallInfo σ}
-    (h : callInfoOf rd fuel dc nm result site = some (acts, info)) : Evaluated acts := by
-  suffices Gives (callInfoOf rd fuel dc nm result site) fun x => Evaluated x.1 from this _ h
+    (h : callInfoOf rd fuel dc nm result site = some (acts, info)) : Rowless acts := by
+  suffices Gives (callInfoOf rd fuel dc nm result site) fun x => Rowless x.1 from this _ h
   unfold callInfoOf callInfoBy
   dsimp only
-  refine gives_map (Q := fun ys => ∀ y ∈ ys, Evaluated y.2.1) (gives_mapM _ fun ⟨n, a⟩ _ => ?_) fun ys hys =>
-    evaluated_flat fun y hy => hys y hy
+  refine gives_map (Q := fun ys => ∀ y ∈ ys, Rowless y.2.1) (gives_mapM _ fun ⟨n, a⟩ _ => ?_) fun ys hys =>
+    rowless_flat fun y hy => hys y hy
   refine gives_bind (gives_any _) fun ty _ => ?_
-  refine gives_bind ((walks_evaluated rd fuel).atom _ _) fun ⟨_, _⟩ ha => ?_
+  refine gives_bind (gives_atom rd fuel _ _) fun ⟨_, _⟩ ha => ?_
   exact gives_some ha
 
-theorem start_evaluated {caller : String} {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {rd : ActReads σ} {fuel : Nat}
+theorem start_rowless {caller : String} {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {rd : ActReads σ} {fuel : Nat}
     {e : Tree} {launch : String → String} {result site : String} {acts : List (Act σ)} {info : CallInfo σ}
-    (h : startCall prm sp src caller rd fuel e launch result site = some (acts, info)) : Evaluated acts := by
-  suffices Gives (startCall prm sp src caller rd fuel e launch result site) fun x => Evaluated x.1 from this _ h
+    (h : startCall prm sp src caller rd fuel e launch result site = some (acts, info)) : Rowless acts := by
+  suffices Gives (startCall prm sp src caller rd fuel e launch result site) fun x => Rowless x.1 from this _ h
   unfold startCall
   refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
   refine gives_bind (gives_any _) fun _ _ => ?_
   dsimp only
-  refine gives_bind (Q := fun x => Evaluated x.1) (fun x found => call_evaluated (info := x.2) found) fun ⟨_, _⟩ h => ?_
+  refine gives_bind (Q := fun x => Rowless x.1) (fun x found => call_rowless (info := x.2) found) fun ⟨_, _⟩ h => ?_
   exact gives_bind (gives_any _) fun _ _ => gives_some h
 
-theorem batch_cons {a : Act σ} {acts : List (Act σ)} (h : EdgeShape a) (rest : Batch acts) :
+theorem batch_cons {a : Act σ} {acts : List (Act σ)} (h : Shaped a) (rest : Batch acts) :
     Batch (a :: acts) := fun b mem => (List.mem_cons.1 mem).elim (fun e => e ▸ h) (rest b)
 
-theorem batch_map {α : Type _} {l : List α} {g : α → Act σ} (h : ∀ x, EdgeShape (g x)) : Batch (l.map g) := by
+theorem batch_map {α : Type _} {l : List α} {g : α → Act σ} (h : ∀ x, Shaped (g x)) : Batch (l.map g) := by
   intro a mem
   obtain ⟨x, _, rfl⟩ := List.mem_map.1 mem
   exact h x
 
-theorem batch_pairs {α : Type _} {l : List α} {g : α → Act σ} (h : ∀ x ∈ l, EdgeShape (g x)) :
+theorem batch_pairs {α : Type _} {l : List α} {g : α → Act σ} (h : ∀ x ∈ l, Shaped (g x)) :
     Batch (l.map g) := by
   intro a mem
   obtain ⟨x, there, rfl⟩ := List.mem_map.1 mem
@@ -120,7 +195,7 @@ theorem batch_parts {α : Type _} {l : List α} {g : α → Option (List (Act σ
     Batch (parts.flatMap (·.1)) :=
   batch_flat (gives_use h (gives_mapM l each))
 
-theorem reading_shape {q : PlaceAt} {name : String} {act : Act σ} (h : q.reading name = some act) : EdgeShape act := by
+theorem reading_shape {q : PlaceAt} {name : String} {act : Act σ} (h : q.reading name = some act) : Shaped act := by
   unfold PlaceAt.reading at h
   split at h
   · cases h
@@ -133,28 +208,28 @@ theorem reading_shape {q : PlaceAt} {name : String} {act : Act σ} (h : q.readin
 theorem update_batch {rd : ActReads σ} {fuel : Nat} {dc : DeclaredCall σ} {param : String} {place : Tree} {nm : String → String}
     {result site ver : String} {acts : List (Act σ)} {info : CallInfo σ} {put : Act σ}
     (h : updateActs rd fuel dc param place nm result site ver = some (acts, info, put)) : Batch acts := by
-  suffices Gives (updateActs rd fuel dc param place nm result site ver) fun x => Evaluated x.1 from of_evaluation (this _ h)
-  have each : ∀ (old : String) (as : List (Act σ)) (take : Act σ), Evaluated as → outsideEvaluation take = false →
+  suffices Gives (updateActs rd fuel dc param place nm result site ver) fun x => Rowless x.1 from of_rowless (this _ h)
+  have each : ∀ (old : String) (as : List (Act σ)) (take : Act σ), Rowless as → operates take = false →
       Gives (callInfoBy (fun name a => if name == old then some (as ++ [take], old) else atomActs rd name fuel a) dc nm
-        result site) fun x => Evaluated x.1 := by
+        result site) fun x => Rowless x.1 := by
     intro old as take has ht
     unfold callInfoBy
     dsimp only
-    refine gives_map (Q := fun ys => ∀ y ∈ ys, Evaluated y.2.1) (gives_mapM _ fun ⟨n, a⟩ _ => ?_) fun ys hys =>
-      evaluated_flat fun y hy => hys y hy
+    refine gives_map (Q := fun ys => ∀ y ∈ ys, Rowless y.2.1) (gives_mapM _ fun ⟨n, a⟩ _ => ?_) fun ys hys =>
+      rowless_flat fun y hy => hys y hy
     refine gives_bind (gives_any _) fun ty _ => ?_
-    refine gives_bind (Q := fun x => Evaluated x.1) ?_ fun ⟨_, _⟩ ha => gives_some ha
+    refine gives_bind (Q := fun x => Rowless x.1) ?_ fun ⟨_, _⟩ ha => gives_some ha
     split
-    · exact gives_some (evaluated_append has (evaluated_one ht))
-    · exact (walks_evaluated rd fuel).atom _ _
+    · exact gives_some (rowless_append has (rowless_one ht))
+    · exact gives_atom rd fuel _ _
   unfold updateActs
-  refine gives_bind ((walks_evaluated rd fuel).place _ _) fun ⟨as, q⟩ has => ?_
+  refine gives_bind (gives_place rd fuel _ _) fun ⟨as, q⟩ has => ?_
   dsimp only
   split <;> first
     | exact gives_none
-    | exact gives_bind (Q := fun x => Evaluated x.1) (each _ as _ has rfl) fun ⟨_, _⟩ h => gives_some h
-    | exact gives_bind (Q := fun x : Act σ × Act σ => outsideEvaluation x.1 = false) (gives_some rfl) fun ⟨_, _⟩ ht =>
-        gives_bind (Q := fun x => Evaluated x.1) (each _ as _ has ht) fun ⟨_, _⟩ h => gives_some h
+    | exact gives_bind (Q := fun x => Rowless x.1) (each _ as _ has rfl) fun ⟨_, _⟩ h => gives_some h
+    | exact gives_bind (Q := fun x : Act σ × Act σ => operates x.1 = false) (gives_some rfl) fun ⟨_, _⟩ ht =>
+        gives_bind (Q := fun x => Rowless x.1) (each _ as _ has ht) fun ⟨_, _⟩ h => gives_some h
 
 theorem partMove_batch {rd : ActReads σ} {fuel : Nat} {pos : SPos} {m : PartMove} {nm : String → String}
     {acts : List (Act σ)} (h : partMoveActs rd fuel pos m nm = some acts) : Batch acts := by
@@ -164,8 +239,53 @@ theorem partMove_batch {rd : ActReads σ} {fuel : Nat} {pos : SPos} {m : PartMov
     gives_some (batch_append (batch_flatten each) (batch_map fun _ => rfl))
   dsimp only
   refine gives_bind (gives_any _) fun _ _ => ?_
-  exact gives_bind ((walks_evaluated rd fuel).atom _ _) fun ⟨_, _⟩ ha =>
-    gives_some (batch_append (of_evaluation ha) (batch_cons rfl batch_nil))
+  exact gives_bind (gives_atom rd fuel _ _) fun ⟨_, _⟩ ha =>
+    gives_some (batch_append (of_rowless ha) (batch_cons rfl batch_nil))
+
+/-- The acts of an expression, whose operation is named by the expression's name. -/
+theorem expr_batch {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {rd : ActReads σ} {truth : σ.Ty}
+    {fuel : Nat} {name x : String} {e : Tree} {acts : List (Act σ)} (point : Pointed name)
+    (h : exprActs prm sp src rd truth fuel name e = some (acts, x)) : Batch acts := by
+  have operands : ∀ (as : List Tree),
+      Gives ((as.zipIdx).mapM fun (a, i) => atomActs rd s!"{name} operand {i}" fuel a)
+        fun parts => ∀ y ∈ parts, Rowless y.1 := fun as => gives_mapM _ fun ⟨_, _⟩ _ => gives_atom rd fuel _ _
+  suffices Gives (exprActs prm sp src rd truth fuel name e) fun x => Batch x.1 from this _ h
+  unfold exprActs
+  dsimp only
+  split
+  · refine gives_bind (gives_atom rd fuel _ _) fun ⟨_, _⟩ ha => ?_
+    refine gives_bind (gives_atom rd fuel _ _) fun ⟨_, _⟩ hb => ?_
+    exact gives_bind (gives_any _) fun _ _ => gives_some
+      (batch_append (of_rowless (rowless_append ha hb)) (batch_cons point batch_nil))
+  · exact fun x made => of_rowless (gives_atom rd fuel _ _ x made)
+  · exact gives_bind (operands _) fun _ h => gives_some
+      (batch_append (of_rowless (rowless_flat h)) (batch_cons point batch_nil))
+  · split
+    · split
+      · exact gives_none
+      · refine gives_bind (operands _) fun _ h => ?_
+        exact gives_bind (gives_any _) fun _ _ => gives_some
+          (batch_append (of_rowless (rowless_flat h)) (batch_cons point batch_nil))
+    · refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
+      dsimp only
+      unfold exchangeActs
+      refine gives_bind (gives_place rd fuel _ _) fun ⟨_, _⟩ ha => ?_
+      refine gives_bind (gives_place rd fuel _ _) fun ⟨_, _⟩ hb => ?_
+      refine gives_bind (gives_any _) fun _ _ => ?_
+      refine gives_bind (reading_rowless _ _) fun _ h1 => ?_
+      refine gives_bind (reading_rowless _ _) fun _ h2 => ?_
+      refine gives_bind (writing_rowless _ _ _) fun _ h3 => ?_
+      refine gives_bind (writing_rowless _ _ _) fun _ h4 => ?_
+      exact gives_some (of_rowless (rowless_append (rowless_append ha hb)
+        (rowless_append (rowless_one h1) (rowless_append (rowless_one h2) (rowless_append (rowless_one h3)
+          (rowless_append (rowless_one h4) (rowless_one rfl)))))))
+    · exact gives_bind (gives_any _) fun _ _ => gives_some (batch_cons rfl batch_nil)
+    · refine gives_bind (operands _) fun _ h => ?_
+      refine gives_bind (gives_any _) fun _ _ => ?_
+      exact gives_bind (gives_any _) fun _ _ => gives_some
+        (batch_append (of_rowless (rowless_flat h)) (batch_cons rfl batch_nil))
+    · exact gives_none
+  · exact gives_none
 
 def HoldsBatch (m : Option (Matched σ)) : Prop := Gives m fun m => Batch m.hold ∧ Batch m.drop
 
@@ -203,7 +323,7 @@ theorem matched_holds (rd : ActReads σ) (refOf : σ.Ty → Option σ.Ty) (fuel 
 
 theorem bind_batch {m : Matched σ} {nm : String → String} {blk : SPos} {arm : Tree} {after : List (Act σ)}
     (held : Batch m.hold ∧ Batch m.drop) (h : Batch after) : Gives (bindPayloads m nm blk arm after) Batch := by
-  have payload : ∀ name variant field, Gives (m.payload name variant field) fun a => EdgeShape a := by
+  have payload : ∀ name variant field, Gives (m.payload name variant field) fun a => Shaped a := by
     intro name variant field
     unfold Matched.payload
     split
@@ -214,7 +334,7 @@ theorem bind_batch {m : Matched σ} {nm : String → String} {blk : SPos} {arm :
       · exact gives_map (gives_any _) fun _ _ => rfl
   unfold bindPayloads
   split
-  · refine gives_bind (Q := fun ys => ∀ y ∈ ys, EdgeShape y.1 ∧ EdgeShape y.2)
+  · refine gives_bind (Q := fun ys => ∀ y ∈ ys, Shaped y.1 ∧ Shaped y.2)
       (gives_mapM _ fun ⟨_, _⟩ _ => ?one) fun takes each => ?all
     case one => exact gives_bind (payload _ _ _) fun _ ha => gives_some ⟨ha, rfl⟩
     case all => exact gives_some (batch_append (batch_append (batch_append (batch_append held.1
@@ -262,8 +382,8 @@ theorem handles {inner : List (String × String)} {rd : ActReads σ} {fuel : Nat
     · obtain ⟨_, hr, restRead⟩ := Option.bind_eq_some_iff.mp h
       obtain ⟨_, tail, eq⟩ := Option.bind_eq_some_iff.mp restRead
       cases eq
-      have one := of_evaluation (evaluated_one (reading_evaluated _ _ _ hr))
-      exact batch_append (of_evaluation (place_evaluated p)) (batch_cons (one _ List.mem_cons_self) (handles tail))
+      have one := of_rowless (rowless_one (reading_rowless _ _ _ hr))
+      exact batch_append (of_rowless (place_rowless p)) (batch_cons (one _ List.mem_cons_self) (handles tail))
     · cases h
 
 theorem binds {sp : SourceStateParams σ} {rd : ActReads σ} {tag : Nat → String → String} :
@@ -281,7 +401,7 @@ theorem binds {sp : SourceStateParams σ} {rd : ActReads σ} {tag : Nat → Stri
 
 theorem put_shape {rd : ActReads σ} {fuel : Nat} {dc : DeclaredCall σ} {param : String} {place : Tree}
     {nm : String → String} {result site ver : String} {acts : List (Act σ)} {info : CallInfo σ} {put : Act σ}
-    (h : updateActs rd fuel dc param place nm result site ver = some (acts, info, put)) : EdgeShape put := by
+    (h : updateActs rd fuel dc param place nm result site ver = some (acts, info, put)) : Shaped put := by
   unfold updateActs at h
   obtain ⟨⟨_,_⟩,_,h⟩ := Option.bind_eq_some_iff.mp h
   dsimp only at h
@@ -294,7 +414,7 @@ theorem put_shape {rd : ActReads σ} {fuel : Nat} {dc : DeclaredCall σ} {param 
     cases h
     rfl
 
-theorem afterPut {info : CallInfo σ} {put : Act σ} (h : EdgeShape put) :
+theorem afterPut {info : CallInfo σ} {put : Act σ} (h : Shaped put) :
     After (some { info, after := [put] }) := batch_cons h batch_nil
 
 set_option maxHeartbeats 4000000 in
@@ -305,13 +425,14 @@ theorem stmtEdges_edges (prm : RowParams) (sp : SourceStateParams σ) (src : Sou
     armPattern armSteps held armEdges returned outcome outcomeArms succeeded resultTy failure failed
     exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding alone
     form i moved fields apart values tag targets binders guard
+  have hnm : ∀ tag, Pointed (nm tag) := fun tag => pointed_name pt.pos pt.phase tag
   have hEdge : ∀ (k : Nat) q acts call owns, Batch acts → After call → Edges (edge k q acts call owns) :=
     fun _ _ _ _ _ h post => mkEdge_batch h post
   have hWith : ∀ est (k : Nat) q dc after, Batch after → Edges (callEdgeWith est k q dc after) := by
     intro est k q dc after post
     simp only [callEdgeWith]
     split
-    · exact mkEdge_batch (of_evaluation (call_evaluated (by assumption))) post
+    · exact mkEdge_batch (of_rowless (call_rowless (by assumption))) post
     · exact edges_nil
   have hCall : ∀ (k : Nat) q dc after, Batch after → Edges (callEdge k q dc after) :=
     fun k q dc after => hWith [] k q dc after
@@ -381,7 +502,7 @@ theorem stmtEdges_edges (prm : RowParams) (sp : SourceStateParams σ) (src : Sou
     simp only [returningCall]
     split
     · split
-      · exact hEnding _ _ _ (of_evaluation (call_evaluated (by assumption))) post
+      · exact hEnding _ _ _ (of_rowless (call_rowless (by assumption))) post
       · exact edges_nil
     · exact edges_flat fun x hx => hCall _ _ _ _ (batch_append post (hReturned x hx))
   have hObject : ∀ q e name holder after, Batch after → Edges (objectEdge q e name holder after) := by
@@ -390,14 +511,14 @@ theorem stmtEdges_edges (prm : RowParams) (sp : SourceStateParams σ) (src : Sou
     split
     · split
       · exact edges_map (fun _ => ⟨rfl,rfl⟩) (hEdge _ _ _ _ _ (batch_append (batch_append
-          (of_evaluation (atom_evaluated (by assumption))) (batch_cons rfl batch_nil)) h) trivial)
+          (of_rowless (atom_rowless (by assumption))) (batch_cons rfl batch_nil)) h) trivial)
       · exact edges_nil
     · exact edges_nil
   have hStart : ∀ q e, Edges (startEdge q e) := by
     intro q e
     simp only [startEdge]
     split
-    · exact edges_map (fun _ => ⟨rfl,rfl⟩) (hEdge _ _ _ _ _ (of_evaluation (start_evaluated (by assumption))) trivial)
+    · exact edges_map (fun _ => ⟨rfl,rfl⟩) (hEdge _ _ _ _ _ (of_rowless (start_rowless (by assumption))) trivial)
     · exact edges_nil
   have hApart : ∀ es, apart = some es → Edges es := by
     intro es h
@@ -407,11 +528,11 @@ theorem stmtEdges_edges (prm : RowParams) (sp : SourceStateParams σ) (src : Sou
       split
       · split
         · refine hEdge _ _ _ _ _ (batch_append (batch_append (batch_append
-            (of_evaluation (place_evaluated (by assumption))) ?_) ?_) ?_) trivial
+            (of_rowless (place_rowless (by assumption))) ?_) ?_) ?_) trivial
           · refine batch_cons (reading_shape (by assumption)) (batch_pairs
-              (gives_use (Q := fun ys : List (Act σ × Act σ) => ∀ y ∈ ys, EdgeShape y.1)
+              (gives_use (Q := fun ys : List (Act σ × Act σ) => ∀ y ∈ ys, Shaped y.1)
               (by assumption) ?_))
-            refine gives_mapM (P := fun y : Act σ × Act σ => EdgeShape y.1) _ ?_
+            refine gives_mapM (P := fun y : Act σ × Act σ => Shaped y.1) _ ?_
             rintro ⟨_, _⟩ _
             try dsimp only
             split <;> first | exact gives_some rfl | exact gives_none
@@ -421,9 +542,9 @@ theorem stmtEdges_edges (prm : RowParams) (sp : SourceStateParams σ) (src : Sou
               | exact gives_some batch_nil
               | exact gives_some (batch_cons rfl batch_nil)
               | split
-          · refine batch_pairs (gives_use (Q := fun ys : List (Act σ × Act σ) => ∀ y ∈ ys, EdgeShape y.2)
+          · refine batch_pairs (gives_use (Q := fun ys : List (Act σ × Act σ) => ∀ y ∈ ys, Shaped y.2)
               (by assumption) ?_)
-            refine gives_mapM (P := fun y : Act σ × Act σ => EdgeShape y.2) _ ?_
+            refine gives_mapM (P := fun y : Act σ × Act σ => Shaped y.2) _ ?_
             rintro ⟨_, _⟩ _
             try dsimp only
             split <;> first | exact gives_some (rfl) | exact gives_none
@@ -444,7 +565,7 @@ theorem stmtEdges_edges (prm : RowParams) (sp : SourceStateParams σ) (src : Sou
     simp only [guard] at h
     split at h
     · obtain ⟨⟨_,_⟩,eval,rfl⟩ := Option.map_eq_some_iff.mp h
-      exact batch_append (of_evaluation (expr_evaluated eval)) (batch_cons rfl batch_nil)
+      exact batch_append (expr_batch (hnm _) eval) (batch_cons rfl batch_nil)
     · cases h
       exact batch_nil
   clear_value callEdgeWith callEdge onEdge branches armSteps armEdges ending returning returningCall objectEdge
@@ -476,9 +597,9 @@ theorem stmtEdges_edges (prm : RowParams) (sp : SourceStateParams σ) (src : Sou
       | with_reducible exact hListed _ rfl
       | with_reducible exact hSucceeded _
       | with_reducible exact hFailed _
-      | with_reducible exact of_evaluation (expr_evaluated (by assumption))
-      | with_reducible exact of_evaluation (atom_evaluated (by assumption))
-      | with_reducible exact of_evaluation (target_evaluated (by assumption))
+      | with_reducible exact expr_batch (hnm _) (by assumption)
+      | with_reducible exact of_rowless (atom_rowless (by assumption))
+      | with_reducible exact of_rowless (target_rowless (by assumption))
       | with_reducible exact update_batch (by assumption)
       | exact matched_holds _ _ _ _ _ _ _
       | exact value_holds _ _ _
@@ -496,9 +617,10 @@ theorem stmtEdges_edges (prm : RowParams) (sp : SourceStateParams σ) (src : Sou
       | exact edges_zip fun ⟨_, _⟩ mem _ => hWith _ _ _ _ _ (hSteps _ _ _ batch_nil (value_holds _ _ _) _ mem)
       | (refine batch_parts (by assumption) ?_
          rintro ⟨_, _⟩ _ ⟨_, _⟩ found
-         exact of_evaluation (expr_evaluated found))
+         exact expr_batch (hnm _) found)
       | exact batch_map fun _ => rfl
       | refine batch_cons rfl ?_
+      | refine batch_cons (hnm _) ?_
       | split
       | (dsimp only)
 
@@ -507,20 +629,21 @@ theorem listEdges_edges (prm : RowParams) (sp : SourceStateParams σ) (src : Sou
     Edges (listEdges prm sp src f pt rd fuel es i second) := by
   unfold listEdges
   extract_lets nm value
+  have hnm : ∀ tag, Pointed (nm tag) := fun tag => pointed_name pt.pos pt.phase tag
   have hValue : ∀ rd e leaves, Batch leaves → Edges (value rd e leaves) := by
     intro rd e leaves h
     simp only [value]
     split
     · split
-      · exact mkEdge_batch (of_evaluation (call_evaluated (by assumption))) h
+      · exact mkEdge_batch (of_rowless (call_rowless (by assumption))) h
       · exact edges_nil
     · split
       · exact edges_map (fun _ => ⟨rfl,rfl⟩) (mkEdge_batch (batch_append (batch_append
-          (of_evaluation (atom_evaluated (by assumption))) (batch_cons rfl batch_nil)) h) trivial)
+          (of_rowless (atom_rowless (by assumption))) (batch_cons rfl batch_nil)) h) trivial)
       · exact edges_nil
     · exact edges_nil
     · split
-      · exact mkEdge_batch (batch_append (of_evaluation (expr_evaluated (by assumption))) h) trivial
+      · exact mkEdge_batch (batch_append (expr_batch (hnm _) (by assumption)) h) trivial
       · exact edges_nil
   split
   · exact edges_nil
@@ -540,10 +663,9 @@ namespace Kernel.StateProof
 open SourceEdges
 variable {σ : StateSetting}
 
-theorem symEdges_shape (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) (pt : SourcePt)
+theorem symEdges_shaped (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) (pt : SourcePt)
     (edge : SymEdge σ) (mem : edge ∈ symEdgesOf prm sp src f pt) :
-    (∀ act ∈ edge.acts, EdgeShape act) ∧
-      ∀ call, edge.call = some call → ∀ act ∈ call.after, EdgeShape act := by
+    Batch edge.acts ∧ ∀ call, edge.call = some call → Batch call.after := by
   suffices Edges (symEdgesOf prm sp src f pt) by
     obtain ⟨batch,post⟩ := this edge mem
     refine ⟨batch, fun call eq => ?_⟩
@@ -574,5 +696,12 @@ theorem symEdges_shape (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
               exact ⟨inner,batch_append post (batch_map fun _ => rfl)⟩
             · next eq => exact ⟨batch_append inner (batch_map fun _ => rfl),by simp [eq,After]⟩
           · exact stmtEdges_edges _ _ _ _ _ _
+
+theorem symEdges_shape (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) (pt : SourcePt)
+    (edge : SymEdge σ) (mem : edge ∈ symEdgesOf prm sp src f pt) :
+    (∀ act ∈ edge.acts, EdgeShape act) ∧
+      ∀ call, edge.call = some call → ∀ act ∈ call.after, EdgeShape act := by
+  obtain ⟨before, after⟩ := symEdges_shaped prm sp src f pt edge mem
+  exact ⟨fun act mem => (before act mem).edge, fun call eq act mem => (after call eq act mem).edge⟩
 
 end Kernel.StateProof

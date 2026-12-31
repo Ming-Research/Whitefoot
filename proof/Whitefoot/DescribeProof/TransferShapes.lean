@@ -17,20 +17,30 @@ open DescribeProof.Formed SourceEdges
 
 variable {σ : StateSetting}
 
-def TransferShape : Into σ SPt → Prop
+/-- `P` holds of each act of a transfer. -/
+def TransferActs (P : Act σ → Prop) : Into σ SPt → Prop
   | .entry _ => True
-  | .step _ acts | .invariant _ acts .. | .header _ acts _ => Batch acts
-  | .join _ _ inputs => ∀ pair ∈ inputs, Batch pair.2
-  | .continuation _ before _ after => Batch (before ++ after)
+  | .step _ acts | .invariant _ acts .. | .header _ acts _ => ∀ act ∈ acts, P act
+  | .join _ _ inputs => ∀ pair ∈ inputs, ∀ act ∈ pair.2, P act
+  | .continuation _ before _ after => ∀ act ∈ before ++ after, P act
+
+theorem TransferActs.mono {P Q : Act σ → Prop} (weaker : ∀ act, P act → Q act) {into : Into σ SPt}
+    (h : TransferActs P into) : TransferActs Q into := by
+  cases into with
+  | entry => exact trivial
+  | join => exact fun pair mem act there => weaker act (h pair mem act there)
+  | _ => exact fun act mem => weaker act (h act mem)
+
+def TransferShape : Into σ SPt → Prop := TransferActs EdgeShape
 
 namespace SourceEdges
 
-def Table (pts : List (SPt × Into σ SPt)) : Prop := ∀ x ∈ pts, TransferShape x.2
+def Table (pts : List (SPt × Into σ SPt)) : Prop := ∀ x ∈ pts, TransferActs Shaped x.2
 
 theorem table_append {xs ys : List (SPt × Into σ SPt)} (a : Table xs) (b : Table ys) :
     Table (xs ++ ys) := fun x hx => (List.mem_append.mp hx).elim (a x) (b x)
 
-theorem table_cons {x : SPt × Into σ SPt} {xs} (head : TransferShape x.2) (rest : Table xs) :
+theorem table_cons {x : SPt × Into σ SPt} {xs} (head : TransferActs Shaped x.2) (rest : Table xs) :
     Table (x :: xs) := by
   intro y hy
   rcases List.mem_cons.mp hy with rfl | mem
@@ -60,7 +70,7 @@ variable {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {f : Sourc
 theorem on_chain {x : EdgeChain σ} (mem : x ∈ fnChains prm sp src f) :
     Table x.2.1 ∧ Batch x.2.2.1.2 := by
   obtain ⟨e,he,rfl⟩ := List.mem_map.mp mem
-  obtain ⟨before,post⟩ := symEdges_shape prm sp src f e.src e (live_at prm sp src f he).1
+  obtain ⟨before,post⟩ := symEdges_shaped prm sp src f e.src e (live_at prm sp src f he).1
   unfold chainOf
   cases eq : e.call with
   | none => exact chain _ _ _ _ _ _ _ _ before table_nil
@@ -88,7 +98,7 @@ theorem at_header {part : HeaderPart σ} {q : SPos} (h : fnHeaderPart prm sp src
     exact (on_chain (List.mem_filter.mp mem).1).2
   · cases h
 
-theorem joined {x} (hx : x ∈ fnJoined prm sp src f) : TransferShape x.1.2 := by
+theorem joined {x} (hx : x ∈ fnJoined prm sp src f) : TransferActs Shaped x.1.2 := by
   obtain ⟨q,_,h⟩ := List.mem_filterMap.mp hx
   unfold joinedOf at h
   dsimp only at h
@@ -111,7 +121,7 @@ theorem ending {x} (hx : x ∈ (exitEdges prm sp src f).filterMap SymEdge.exitPo
   have mem := (List.mem_filter.mp he).1
   rw [fnEdges_eq] at mem
   obtain ⟨here,_,_,_⟩ := edge_at prm sp src f (List.mem_filter.mp mem).1
-  obtain ⟨before,post⟩ := symEdges_shape prm sp src f _ e here
+  obtain ⟨before,post⟩ := symEdges_shaped prm sp src f _ e here
   obtain ⟨_,_,rfl⟩ := Option.map_eq_some_iff.mp eq
   cases call : e.call with
   | none => exact table_cons before table_nil
@@ -145,7 +155,7 @@ theorem source_transfer_shape (R : Reader) (src : SourceProgram) (reads : R.Read
     TransferShape (SymCode.into (R.symbolic src) q) := by
   change TransferShape (((R.symbolic src).table.find? (·.1 == q)).map (·.2) |>.getD (.step q []))
   cases found : (R.symbolic src).table.find? (·.1 == q) with
-  | none => exact batch_nil
+  | none => exact fun _ h => by cases h
   | some x =>
     have mem := List.mem_of_find?_eq_some found
     rw [symbolic_table] at mem
@@ -153,14 +163,14 @@ theorem source_transfer_shape (R : Reader) (src : SourceProgram) (reads : R.Read
     obtain ⟨_,table,_,_⟩ := part_nexts R src f
     rw [table] at mem
     obtain ⟨_,entry,_⟩ := reads.entry f hf
-    exact built entry x mem
+    exact (built entry x mem).mono fun _ => Shaped.edge
 
 theorem source_call_and_next (R : Reader) (src : SourceProgram) (reads : R.Reads src) (q : SPt) :
     (∀ pair ∈ SymCode.nextInputs (R.symbolic src) q, ∀ act ∈ pair.2, EdgeShape act) ∧
       ∀ p before info after, SymCode.into (R.symbolic src) q = .continuation p before info after →
         ∀ act ∈ before ++ after, EdgeShape act := by
   constructor
-  · change ∀ pair ∈ ((R.symbolic src).nexts.lookup q).getD [], Batch pair.2
+  · change ∀ pair ∈ ((R.symbolic src).nexts.lookup q).getD [], ∀ act ∈ pair.2, EdgeShape act
     cases found : (R.symbolic src).nexts.lookup q with
     | none => exact fun _ h => by cases h
     | some xs =>
@@ -174,7 +184,7 @@ theorem source_call_and_next (R : Reader) (src : SourceProgram) (reads : R.Reads
       obtain ⟨_,_,h⟩ := List.mem_filterMap.mp there
       have ok := (at_header h).2
       rw [eq] at ok
-      exact ok
+      exact fun pair there act mem => (ok pair there act mem).edge
   · intro p before info after edge
     have good := source_transfer_shape R src reads q
     rw [edge] at good
