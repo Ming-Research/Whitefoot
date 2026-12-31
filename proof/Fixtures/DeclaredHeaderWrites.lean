@@ -122,6 +122,10 @@ row and header are read. -/
 range. The entry selects the element in the range. -/
 #eval check "element of a range" (processBundle (include_str "DeclaredHeaderWrites/range-element.wf"))
   [("w", slot)] [⟨"w", slot, len⟩]
+#eval check "element of a range, sum" (processBundle (include_str "DeclaredHeaderWrites/range-element-sum.wf"))
+  [("w", slot)] [⟨"w", slot, len⟩]
+#eval check "element of a range, fixed" (processBundle (include_str "DeclaredHeaderWrites/range-element-fixed.wf"))
+  [("w", slot)] [⟨"w", slot, len⟩]
 #eval check "range parameter" (processBundle (include_str "DeclaredHeaderWrites/range-parameter.wf"))
   [("w", slot)] [⟨"w", slot, len⟩]
 

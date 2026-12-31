@@ -102,13 +102,17 @@ private def selecting (prm : RowParams) : RowParams :=
 
 private def rows : RowParams := selecting { Fixture.params with callee := CallForms.callee }
 
-/-- Each effect row reads its parameters' referents whole, and `fill` writes its own.
+/-- Each effect row reads its parameters' referents whole. `fill` writes its own, and
+the `main` of a program over two selections writes both, as its source declares.
 `State` has two maps. -/
 private def input : ChapterInput :=
   { ChapterSettingCases.input with
     inv := Inventory.of [("State", { fields := [{ name := "users", ty := mapT }, { name := "other", ty := mapT }] })]
     rowPaths := fun _ _ => [{ path := [] }]
-    rowWrites := fun f => if f == "fill" then [("es", { path := [] })] else [] }
+    rowWrites := fun
+      | "fill" => [("es", { path := [] })]
+      | "main" => [("es", { path := [] }), ("more", { path := [] })]
+      | _ => [] }
 
 private def σ : StateSetting := input.chapterSetting
 

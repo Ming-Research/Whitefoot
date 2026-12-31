@@ -1,0 +1,28 @@
+name: tmp-declared-header-writes
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set up the toolchain
+        run: |
+          sh .github/host-toolchain.sh start
+          rustup show active-toolchain
+      - name: Build the compiler
+        run: |
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+          perl .github/run-check.pl build cargo build --manifest-path compiler/Cargo.toml --profile gate --locked --offline --bin whitefootc
+      - name: Check the programs
+        run: |
+          bin=$(find compiler/target -type f -name whitefootc -perm -u+x | head -1)
+          for f in proof/Fixtures/DeclaredHeaderWrites/*.wf; do
+            echo "== $f"
+            "$bin" --check "$f" 2>&1 && code=0 || code=$?
+            echo "exit $code"
+          done
