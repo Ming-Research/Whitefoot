@@ -1,10 +1,15 @@
-import Whitefoot.CallProof.HandBackHomes
-import Whitefoot.CallProof.MemberSupplied
-import Whitefoot.CallProof.MemberExternal
-import Whitefoot.CallProof.MemberListed
+module
+
+public import Whitefoot.CallProof.HandBackHomes
+public import Whitefoot.CallProof.MemberSupplied
+public import Whitefoot.CallProof.MemberExternal
+public import Whitefoot.CallProof.MemberListed
 
 /-! The exiting member names the binding. Each intervening member
 supplies a write in its own view, at its own launch index. -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 

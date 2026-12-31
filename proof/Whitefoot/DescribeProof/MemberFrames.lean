@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.StrandStacks
-import Whitefoot.MemberView
+module
+
+public import Whitefoot.DescribeProof.StrandStacks
+public import Whitefoot.MemberView
 
 /-!
 # The stack of a strand that ran the members of any site in order (part L8)
@@ -19,6 +21,9 @@ bodies realize.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -278,7 +283,7 @@ private theorem loop_stack {fn : String} {p : SPos} {base : ActId} {x : Frame So
         (all _ (List.mem_cons_of_mem _ List.mem_cons_self))⟩
 
 /-- What a row that launches a site does to a stack `Linked` speaks of. -/
-private def LaunchKeeps (c : SiteCode) (f : Frame SourcePt) (ctl : Control SourcePt) : Prop :=
+def LaunchKeeps (c : SiteCode) (f : Frame SourcePt) (ctl : Control SourcePt) : Prop :=
   ∀ callers, Linked c f callers →
     ctl.Leads (BeginsAny (Linked c)) (ResumesOn (Linked c) (f :: callers)) ∨
       ∃ ms cells next, ctl = .overlap ms cells next ∧ ResumesOn (Linked c) (f :: callers) next ∧

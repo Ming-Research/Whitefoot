@@ -1,12 +1,17 @@
-import Whitefoot.CallProof.HandBackRetention
-import Whitefoot.CallProof.HandBackHomes
-import Whitefoot.CallProof.MemberRedirect
-import Whitefoot.LaunchViewsProof
-import Whitefoot.ConcurrencyProof.MemberBeside
-import Whitefoot.ConcurrencyProof.Redirects
+module
+
+public import Whitefoot.CallProof.HandBackRetention
+public import Whitefoot.CallProof.HandBackHomes
+public import Whitefoot.CallProof.MemberRedirect
+public import Whitefoot.LaunchViewsProof
+public import Whitefoot.ConcurrencyProof.MemberBeside
+public import Whitefoot.ConcurrencyProof.Redirects
 
 /-! Redirect sources precede the strand that receives them. In
 particular a private binding in its running frame is read directly. -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof.HandBackPrivate
 
@@ -15,7 +20,7 @@ open Lineage
 variable {c : Started SiteCode} {env : Env} {last : Machine SourcePt}
 
 /-- An inherited redirect cannot acquire a source in a descendant. -/
-private def Above (z : Strand SourcePt) : Prop :=
+def Above (z : Strand SourcePt) : Prop :=
   ∀ e ∈ z.redirect, ∀ a key, e.1.root = .binding a key → ¬ z.id <+: a.1
 
 private theorem above (preserves : Preserves c env last)

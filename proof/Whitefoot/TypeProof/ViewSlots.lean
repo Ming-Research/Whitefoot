@@ -1,15 +1,20 @@
-import Whitefoot.SyntaxProof.Lowering
-import Whitefoot.TypeProof.ArgumentScopes
-import Whitefoot.TypeProof.BoundaryScopes
-import Whitefoot.TypeProof.ConstSources
-import Whitefoot.TypeProof.ModuleResolution
-import Whitefoot.TypeProof.TypingState
+module
+
+public import Whitefoot.SyntaxProof.Lowering
+public import Whitefoot.TypeProof.ArgumentScopes
+public import Whitefoot.TypeProof.BoundaryScopes
+public import Whitefoot.TypeProof.ConstSources
+public import Whitefoot.TypeProof.ModuleResolution
+public import Whitefoot.TypeProof.TypingState
 
 /-! # Function positions in a call template
 
 A written parameter keeps its spelling. FN-3 inserts one parameter per
 member of a group, using the introduction and member ordinals. These
 two sources occupy disjoint sets of names. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ViewProof
 open Modules (Generic MemberView indexed)
@@ -46,10 +51,10 @@ private theorem filter_blocks {α β γ : Type} (xs : List α) (f : α → List 
   | nil => rfl
   | cons x xs ih => rw [List.flatMap_cons, List.flatMap_cons, List.filterMap_append, one, ih]
 
-private def headerKey (l : LocalDecl) : Option String :=
+def headerKey (l : LocalDecl) : Option String :=
   if l.cls = .fnParam ∧ l.scope = .header then some l.name else none
 
-private def written (g : Generic) : List String :=
+def written (g : Generic) : List String :=
   if g.kind == "fn" then [g.name] else []
 
 private theorem written_unique {sc : NameScope} {inv : Inventory} (checked : CheckedScope sc inv) :
@@ -111,7 +116,7 @@ private theorem hash_invalid (s : String) : SourceRecord.token [.ident] ("#" ++ 
     rfl
   rw [SourceRecord.token, bytes, formSegment, formTokens, fail] <;> first | rfl | simp
 
-private def memberName (i j : Nat) (name : String) := s!"#{i}.{j} {name}"
+def memberName (i j : Nat) (name : String) := s!"#{i}.{j} {name}"
 
 private theorem separated {g : Generic} (valid : SourceRecord.genericParam g = true)
     {x : String} (mem : x ∈ written g) (i j : Nat) (name : String) :
@@ -152,7 +157,7 @@ private theorem indices {i j k l : Nat} {a b : String}
   exact ⟨Nat.repr_inj.mp (String.toList_injective first),
     Nat.repr_inj.mp (String.toList_injective second)⟩
 
-private def groupNames (i : Nat) (ms : List MemberView) : List String :=
+def groupNames (i : Nat) (ms : List MemberView) : List String :=
   (indexed ms).map fun (j, m) => memberName i j m.name
 
 private theorem group_unique (i : Nat) (ms : List MemberView) :

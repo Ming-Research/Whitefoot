@@ -1,6 +1,11 @@
-import Whitefoot.OwnProofs.LiveTargets
+module
+
+public import Whitefoot.OwnProofs.LiveTargets
 
 /-! # Live roots of valid references within a node [REF-1, REF-2, OWN-17] -/
+
+@[expose] public section
+
 
 namespace Kernel
 

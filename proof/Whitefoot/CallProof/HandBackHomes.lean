@@ -1,16 +1,21 @@
-import Whitefoot.CallProof.HandBackVisit
-import Whitefoot.CalleeRoles
-import Whitefoot.SourceNames
-import Whitefoot.DescribeProof.LoopRows
-import Whitefoot.ReadBodies.Launches
-import Whitefoot.ConcurrencyProof.StandingFrames
-import Whitefoot.CallProof.MemberStart
-import Whitefoot.Determinism
-import Whitefoot.OpStatements
+module
+
+public import Whitefoot.CallProof.HandBackVisit
+public import Whitefoot.CalleeRoles
+public import Whitefoot.SourceNames
+public import Whitefoot.DescribeProof.LoopRows
+public import Whitefoot.ReadBodies.Launches
+public import Whitefoot.ConcurrencyProof.StandingFrames
+public import Whitefoot.CallProof.MemberStart
+public import Whitefoot.Determinism
+public import Whitefoot.OpStatements
 
 /-! The binding maps a launch installs refer to the starter or to a
 home the starter already had. Follow both maps, since a nested launch
 copies the home map while a return uses the outer map. -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof.HandBackHomes
 
@@ -103,7 +108,7 @@ private theorem inherited (h : Homes c env ms t g.act g.point) (key : String) :
 
 /-- A launch installs exactly the maps formed from the current homes.
 The scope of the loop body can omit its private counter. -/
-private def From (src : Source) (g : Frame SourcePt) (q : SourcePt) (args : Launch.Args) : Prop :=
+def From (src : Source) (g : Frame SourcePt) (q : SourcePt) (args : Launch.Args) : Prop :=
   ∀ w, q.inside = some w → Bound src w ∧ ∃ outer seen,
     w.outer = outerNames g.point.inside g.act outer ∧
     w.seen = seenNames g.point.inside g.act seen ∧
@@ -143,7 +148,7 @@ private theorem child (h : Homes c env ms t g.act g.point) (good : c.code.Good q
     rw [out]
     exact lookup outer
 
-private def SiteControl (src : Source) (g : Frame SourcePt) (site : SourceSite) : Control SourcePt → Prop
+def SiteControl (src : Source) (g : Frame SourcePt) (site : SourceSite) : Control SourcePt → Prop
   | .goto next => next.inside = g.point.inside
   | .overlap entries _ next => next.inside = g.point.inside ∧ ∀ e ∈ entries,
       ((site.form = .run ∧ e.1.caller = some (.call g.act)) ∨ ∃ w, e.1.inside = some w) ∧

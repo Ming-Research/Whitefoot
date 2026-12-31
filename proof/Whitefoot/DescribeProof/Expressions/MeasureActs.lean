@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Expressions.PlaceReads
+module
+
+public import Whitefoot.DescribeProof.Expressions.PlaceReads
 
 /-!
 # The acts that read a measure (part L8, #2200)
@@ -12,6 +14,9 @@ What the walk of a measure and its acts are, and what the last of them names:
 - `measure_names`: a measure of the value at the place found names what the store has.
 - `length_names`: a length names the number of elements of the run its reference is of.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,4 +1,6 @@
-import Whitefoot.OwnProofs.MemberSource
+module
+
+public import Whitefoot.OwnProofs.MemberSource
 
 /-!
 # The captured symbols of an execution read in order
@@ -9,6 +11,9 @@ the run that reads one step of the execution keeps them by that. The steps
 beside a machine between two boundaries (`Mid`) read one machine of the
 execution, and the last of them carries what its whole step does.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.InOrder
 

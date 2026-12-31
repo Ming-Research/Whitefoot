@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Forms.ParameterRoots
-import Whitefoot.DescribeProof.KnownReferents.Holds
-import Whitefoot.StateProof.Edges
+module
+
+public import Whitefoot.DescribeProof.Forms.ParameterRoots
+public import Whitefoot.DescribeProof.KnownReferents.Holds
+public import Whitefoot.StateProof.Edges
 
 /-!
 # Observation inputs along a source walk (part L8, #2123)
@@ -9,6 +11,9 @@ An assignment can replace a parameter's current version. Only a leave
 can remove the root. At that act the source walk excludes every input
 of every formal observation, and Good identifies these with the state's.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof.ParameterRoots
 

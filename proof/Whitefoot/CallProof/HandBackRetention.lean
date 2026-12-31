@@ -1,10 +1,15 @@
-import Whitefoot.CallProof.HandBackVisit
-import Whitefoot.ConcurrencyProof.ReplayKeep
-import Whitefoot.DescribeProof.SiteReturn
+module
+
+public import Whitefoot.CallProof.HandBackVisit
+public import Whitefoot.ConcurrencyProof.ReplayKeep
+public import Whitefoot.DescribeProof.SiteReturn
 
 /-! A non-copy receiver of a reference handback still holds a reference
 after the row and the return. The read evidence is indexed by the actual
 prefix, so even a later write to the same binding must have its own evidence. -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 
@@ -49,14 +54,14 @@ theorem InitialReturns.of_binding {d : ActId} {key : String}
   · rw [hit] at copy
     exact (outside copy).elim
 
-private theorem InitialReturns.tail {key : String} {root : Root}
+theorem InitialReturns.tail {key : String} {root : Root}
     (h : InitialReturns st x owner (key :: names) u root) :
     InitialReturns st x owner names u root :=
   fun k mem => h k (List.mem_cons_of_mem _ mem)
 
 /-- An earlier put cannot change the private root needed by a later
 write to an external, non-copy binding. Even repeated names work. -/
-private theorem InitialReturns.put {key : String} {root : Root} {after : Store} {v : Held}
+theorem InitialReturns.put {key : String} {root : Root} {after : Store} {v : Held}
     (h : InitialReturns st x owner (key :: names) u root)
     (targets : ∀ p, st.reached p = p ∨ CopyRoot (st.reached p).root)
     (outside : ¬ CopyRoot root) (external : ∀ k, root ≠ .binding x k)

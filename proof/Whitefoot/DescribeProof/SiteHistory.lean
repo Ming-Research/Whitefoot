@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.History
-import Whitefoot.ConcurrencyProof.PlacesAbove
+module
+
+public import Whitefoot.DescribeProof.History
+public import Whitefoot.ConcurrencyProof.PlacesAbove
 
 /-!
 # A member's end ends no reference of the activation that reached the site (part L8, #2024)
@@ -11,6 +13,9 @@ activation is of an origin below that of the activation that reached the site,
 so the bindings that leave scope with it are none of those, and the trace
 counts every reference of that activation as it did (`valid_end`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

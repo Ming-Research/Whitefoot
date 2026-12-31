@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.EndedStates
-import Whitefoot.DescribeProof.KnownReferents.AtomicSyntax
+module
+
+public import Whitefoot.DescribeProof.EndedStates
+public import Whitefoot.DescribeProof.KnownReferents.AtomicSyntax
 
 /-!
 # The objects a strand holds are those its statement names (part L8, #2123)
@@ -9,6 +11,9 @@ statement on. The reading places the root of each name at the state of one of th
 and each of them is the object of some name (`held_named`). Two names may have one
 object [SHARE-2].
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.ReferentVersions.Values
-import Whitefoot.StateProof.Untouched
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.Values
+public import Whitefoot.StateProof.Untouched
 
 /-!
 # Parameter contents across a change by another strand (#2199)
@@ -8,6 +10,9 @@ Settling compares the store only for valuations covering the earlier
 arrival. Use one such valuation to identify the covered places, then
 recover coverage for the valuation presented at the later cut.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

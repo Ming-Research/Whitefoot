@@ -1,4 +1,6 @@
-import Whitefoot.ConcurrencyProof.MemberStands
+module
+
+public import Whitefoot.ConcurrencyProof.MemberStands
 
 /-!
 # Words and own bindings of a member beside a step outside it (#1958)
@@ -14,6 +16,9 @@ two steps of a `MemberPair` therefore never access one word.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine for part L12's simulation.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace MemberWords

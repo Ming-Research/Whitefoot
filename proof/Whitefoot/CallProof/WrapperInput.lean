@@ -1,15 +1,20 @@
-import Whitefoot.CallProof.MemberLayer
-import Whitefoot.SourceNames
-import Whitefoot.CallProof.MemberStart
-import Whitefoot.CallProof.Removals
-import Whitefoot.CallProof.RowClimb
-import Whitefoot.SourceArguments
-import Whitefoot.CopyNames
-import Whitefoot.OwnProofs.CallEntry
+module
+
+public import Whitefoot.CallProof.MemberLayer
+public import Whitefoot.SourceNames
+public import Whitefoot.CallProof.MemberStart
+public import Whitefoot.CallProof.Removals
+public import Whitefoot.CallProof.RowClimb
+public import Whitefoot.SourceArguments
+public import Whitefoot.CopyNames
+public import Whitefoot.OwnProofs.CallEntry
 
 /-! The special call member executes its arguments in the starter.
 The private input witnesses the selection without another machine read.
 A whole call using ordinary member rows does not have this role. -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof.WrapperInput
 

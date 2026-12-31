@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Forms.AtomicParameters
-import Whitefoot.DescribeProof.Forms.ParameterStates
-import Whitefoot.DescribeProof.Forms.WaitingEdge
+module
+
+public import Whitefoot.DescribeProof.Forms.AtomicParameters
+public import Whitefoot.DescribeProof.Forms.ParameterStates
+public import Whitefoot.DescribeProof.Forms.WaitingEdge
 
 /-!
 # The reads of the handles at a waiting frame (part L8, #2123)
@@ -10,6 +12,9 @@ reference validity unchanged at the guard machine, and its symbolic
 read preserves the roots to which validity applies, so the next walk
 starts as the first did.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

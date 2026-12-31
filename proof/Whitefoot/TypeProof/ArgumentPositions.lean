@@ -1,11 +1,16 @@
-import Whitefoot.TypeProof.ArgumentLists
-import Whitefoot.TypeProof.ArgumentTraces
+module
+
+public import Whitefoot.TypeProof.ArgumentLists
+public import Whitefoot.TypeProof.ArgumentTraces
 
 /-! # Locating a type-name application in a complete argument list
 
 The application walk sees a single flattened root. In the raw walk
 a call, entry or binding keeps its arguments in separate rows. Locate
 the enclosing row before using the split of a nested application. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ArgumentExpansion
 

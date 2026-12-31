@@ -1,4 +1,6 @@
-import Whitefoot.OpRows
+module
+
+public import Whitefoot.OpRows
 
 /-!
 # The operation table's equality, reinterpretation, float, Boolean and
@@ -9,6 +11,9 @@ gives the shape. Float rows compute in IEEE 754 binary32 and binary64 by
 `Float.lean`'s own arithmetic, over the encodings that are values
 (`isFloatValue`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

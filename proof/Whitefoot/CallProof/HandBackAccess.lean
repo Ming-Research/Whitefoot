@@ -1,4 +1,6 @@
-import Whitefoot.CallProof.RowSources
+module
+
+public import Whitefoot.CallProof.RowSources
 
 /-!
 # Which layers receive a member's binding
@@ -7,6 +9,9 @@ Use the physical binding established at the access. Between the receiver
 and the writer each activation began at a member launch. A layer where
 the binding is external needs the launch of that very layer.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 

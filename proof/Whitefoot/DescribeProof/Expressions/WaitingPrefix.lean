@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Expressions.WaitingRecords
-import Whitefoot.DescribeProof.Expressions.WaitingMachine
+module
+
+public import Whitefoot.DescribeProof.Expressions.WaitingRecords
+public import Whitefoot.DescribeProof.Expressions.WaitingMachine
 
 /-!
 # Successful lookups at a cut in an atomic entry
@@ -8,6 +10,9 @@ Identify the transfer before restricting its changes to the taken
 prefix. The final placements distinguish real state roots from the
 fallback names used for unopened referents.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.WaitingCuts
 

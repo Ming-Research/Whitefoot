@@ -1,4 +1,6 @@
-import Whitefoot.OwnProofs.Common
+module
+
+public import Whitefoot.OwnProofs.Common
 
 /-!
 # The store an execution starts with
@@ -10,6 +12,9 @@ reaches the caller's bindings, named constants and frozen objects only
 (`EntryStart.admits`), so no object's state and nothing of the entry's own
 activation.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

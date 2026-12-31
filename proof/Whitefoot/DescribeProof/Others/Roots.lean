@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Others.Edges
-import Whitefoot.DescribeProof.RootTypes.Proved
+module
+
+public import Whitefoot.DescribeProof.Others.Edges
+public import Whitefoot.DescribeProof.RootTypes.Proved
 
 /-!
 # A state has an atomic statement's root only where the statement is open
@@ -14,6 +16,9 @@ walk over the function's code (`WalkOk`) keeps the statement open.
 Nothing here formalizes a sentence of the specification: it is proof machinery
 over the symbolic code.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.AtomicPoints
 

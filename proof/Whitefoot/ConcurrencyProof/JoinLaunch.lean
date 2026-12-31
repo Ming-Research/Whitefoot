@@ -1,15 +1,20 @@
-import Whitefoot.ConcurrencyLemmas
-import Whitefoot.ConcurrencyProof.MemberPlaceFrame
-import Whitefoot.OwnProofs.RowNext
-import Whitefoot.OpProof.WindowFacts
-import Whitefoot.StateProof.Basics
-import Whitefoot.ConcurrencyProof.StorePut
+module
+
+public import Whitefoot.ConcurrencyLemmas
+public import Whitefoot.ConcurrencyProof.MemberPlaceFrame
+public import Whitefoot.OwnProofs.RowNext
+public import Whitefoot.OpProof.WindowFacts
+public import Whitefoot.StateProof.Basics
+public import Whitefoot.ConcurrencyProof.StorePut
 
 /-! # Correspondence of child strands and frames on the starter (#1127)
 
 The two launch functions use the same sequence of origins. Their entries
 come from running the same row with agreement on the places it reads.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace Launch
@@ -49,7 +54,7 @@ private theorem emitEnded (m : Machine P) (s : StrandId) (es : List EvKind) :
 
 /-! ## Bindings in one new activation -/
 
-private def writeArg (a : ActId) (t : Store) (arg : String × Held) :=
+def writeArg (a : ActId) (t : Store) (arg : String × Held) :=
   t.setRoot (.binding a arg.1) (some arg.2)
 
 private theorem bindActs (t : Store) (a : ActId) (args : Args) :
@@ -192,11 +197,11 @@ structure Batch (m n : Machine P) (o : StrandId) (site k : Nat)
 
 variable {site k : Nat} {taken : Bool} {es : Entries P} {extra : Args}
 
-private theorem Batch.nil (m : Machine P) (o : StrandId) (site k : Nat) (taken : Bool) :
+theorem Batch.nil (m : Machine P) (o : StrandId) (site k : Nat) (taken : Bool) :
     Batch m m o site k taken [] extra := by
   constructor <;> simp [records, bump]
 
-private theorem Batch.cons {e : P × Args}
+theorem Batch.cons {e : P × Args}
     (count : u.counts o = bump (m.counts o) 1)
     (other : ∀ x, x ≠ o → u.counts x = m.counts x)
     (members : u.members = m.members ++ [(o ++ [(m.counts o).started], ⟨o, site, k, taken⟩)])
@@ -378,16 +383,16 @@ private theorem ordered (m : Machine P) (o : StrandId) (site k : Nat) (es : Entr
 
 /-! ## Reading a row after earlier writes in the same row -/
 
-private def SameOperands (events : List RowEvent) (a b : Store) : Prop :=
+def SameOperands (events : List RowEvent) (a b : Store) : Prop :=
   ∀ access ∈ RowEvent.accesses events, a.get? access.place = b.get? access.place
 
-private theorem SameOperands.put {events : List RowEvent} {a b a' b' : Store}
+theorem SameOperands.put {events : List RowEvent} {a b a' b' : Store}
     {p : Place} {x : Option Held} (same : SameOperands events a b)
     (left : a.put p x = some a') (right : b.put p x = some b') :
     SameOperands events a' b' :=
   fun access h => pairedPut left right (same access h)
 
-private theorem SameOperands.read {events : List RowEvent} {a b t final : Store} {v w : Held}
+theorem SameOperands.read {events : List RowEvent} {a b t final : Store} {v w : Held}
     {r : StrandReach} {row : Row P} {acc : List RowEvent} {access : Access}
     {value : Option Held} {ctl : Control P} (same : SameOperands events a b)
     (left : a.get? access.place = some v) (right : b.get? access.place = some w)
@@ -552,7 +557,7 @@ theorem Used.fresh {i : Nat} (le : (m.counts o).started ≤ i) :
     obtain ⟨rfl, rfl⟩ := rev
     omega
 
-private def Wider (m n : Machine P) := ∀ z, Used m z → Used n z
+def Wider (m n : Machine P) := ∀ z, Used m z → Used n z
 
 private theorem wider (h : ∀ x, (m.counts x).started ≤ (n.counts x).started) : Wider m n := by
   rintro z (rfl | ⟨x, i, eq, lt⟩)
@@ -589,7 +594,7 @@ theorem initial [Code C P] (c : C) : Valid (Machine.start c) := by
     cases List.mem_singleton.mp hf
     exact ⟨.inl rfl, ⟨[], rfl⟩⟩
 
-private theorem Frames.cons {f : Frame P} {fs : List (Frame P)}
+theorem Frames.cons {f : Frame P} {fs : List (Frame P)}
     (head : Used m f.origin ∧ s <+: f.origin) (tail : Frames m s fs) :
     Frames m s (f :: fs) := by
   intro g hg
@@ -597,10 +602,10 @@ private theorem Frames.cons {f : Frame P} {fs : List (Frame P)}
   · exact head
   · exact tail g h
 
-private theorem Thread.later {t : Strand P} (ht : Thread m t) (h : Wider m n) : Thread n t :=
+theorem Thread.later {t : Strand P} (ht : Thread m t) (h : Wider m n) : Thread n t :=
   ⟨h _ ht.1, fun f hf => ⟨h _ (ht.2 f hf).1, (ht.2 f hf).2⟩⟩
 
-private theorem Thread.goto {t : Strand P} (h : Thread m t) (next : P) :
+theorem Thread.goto {t : Strand P} (h : Thread m t) (next : P) :
     Thread m (t.goto next) := by
   cases eq : t.frames with
   | nil => simpa only [Strand.goto, eq] using h
@@ -609,7 +614,7 @@ private theorem Thread.goto {t : Strand P} (h : Thread m t) (next : P) :
     refine ⟨h.1, Frames.cons (h.2 f (by rw [eq]; simp)) ?_⟩
     exact fun g hg => h.2 g (by rw [eq]; exact List.mem_cons_of_mem _ hg)
 
-private theorem Valid.set (h : Valid m) (t : Strand P) (good : Thread m t) :
+theorem Valid.set (h : Valid m) (t : Strand P) (good : Thread m t) :
     Valid (m.setStrand t) := by
   refine ⟨h.record, h.roots, h.acts, ?_⟩
   intro u hu
@@ -618,15 +623,15 @@ private theorem Valid.set (h : Valid m) (t : Strand P) (good : Thread m t) :
   · exact good
   · exact h.strands v hv
 
-private theorem Valid.noteLaunch (h : Valid m) (o : StrandId) (site : Nat) (pt : P) :
+theorem Valid.noteLaunch (h : Valid m) (o : StrandId) (site : Nat) (pt : P) :
     Valid (m.noteLaunch o site pt) :=
   ⟨h.record, h.roots, h.acts, h.strands⟩
 
-private theorem Valid.commit (h : Valid m) (eff : List Effect) : Valid (commit m eff) :=
+theorem Valid.commit (h : Valid m) (eff : List Effect) : Valid (commit m eff) :=
   ⟨h.record, h.roots, h.acts, h.strands⟩
 
 /-- Intermediate operations that neither register members nor end execution. -/
-private structure Keeps (m n : Machine P) : Prop where
+structure Keeps (m n : Machine P) : Prop where
   valid : Valid n
   up : Wider m n
   members : n.members = m.members
@@ -858,7 +863,7 @@ private theorem results (h : Keeps m n) {r : StrandReach} {ids : List StrandId}
 
 end Keeps
 
-private theorem Batch.up (batch : Batch m n o site k taken es extra) : Wider m n := by
+theorem Batch.up (batch : Batch m n o site k taken es extra) : Wider m n := by
   apply wider
   intro x
   by_cases eq : x = o
@@ -866,11 +871,11 @@ private theorem Batch.up (batch : Batch m n o site k taken es extra) : Wider m n
     exact Nat.le_add_right _ _
   · rw [batch.other x eq]; exact Nat.le_refl _
 
-private theorem Batch.issued (batch : Batch m n o site k taken es extra) {j : Nat}
+theorem Batch.issued (batch : Batch m n o site k taken es extra) {j : Nat}
     (lt : j < es.length) : Used n (o ++ [(m.counts o).started + j]) :=
   .inr ⟨o, _, rfl, by rw [batch.count]; exact Nat.add_lt_add_left lt _⟩
 
-private theorem Batch.valid (batch : Batch m n o site k taken es extra) (ok : Valid m)
+theorem Batch.valid (batch : Batch m n o site k taken es extra) (ok : Valid m)
     (threads : ∀ t ∈ n.strands, Thread n t) : Valid n := by
   refine ⟨batch.record.trans ok.record, batch.roots ok.roots, ?_, threads⟩
   intro a ha
@@ -878,7 +883,7 @@ private theorem Batch.valid (batch : Batch m n o site k taken es extra) (ok : Va
   · exact batch.up _ (ok.acts _ old)
   · exact batch.issued lt
 
-private theorem Batch.childThreads {cells : List Cell} {r : StrandReach}
+theorem Batch.childThreads {cells : List Cell} {r : StrandReach}
     (batch : Batch m n o site k true es extra) (ok : Valid m)
     (strands : n.strands = m.strands ++ column (childStrand s o cells r) (m.counts o).started es) :
     Valid n := by
@@ -894,7 +899,7 @@ private theorem Batch.childThreads {cells : List Cell} {r : StrandReach}
   cases List.mem_singleton.mp hf
   exact ⟨used, ⟨[], List.append_nil _⟩⟩
 
-private theorem Batch.frames (batch : Batch m n o site k false es extra) (pre : s <+: o) :
+theorem Batch.frames (batch : Batch m n o site k false es extra) (pre : s <+: o) :
     Frames n s (column (childFrame o) (m.counts o).started es) := by
   intro f h
   obtain ⟨j, e, he, rfl⟩ := columnMem h
@@ -910,7 +915,7 @@ private theorem orderTrace (m : Machine P) (o : StrandId) (site k : Nat) (es : E
     rw [inOrderMembers]
     exact ih _ _
 
-private theorem Keeps.call (h : Valid m) {o : StrandId} (used : Used m o) (i : Nat)
+theorem Keeps.call (h : Valid m) {o : StrandId} (used : Used m o) (i : Nat)
     (args : Args) : Keeps m {m with store := bindArgs m.store (o, i) args} := by
   apply (Keeps.refl h).store _ (h.roots.bind _ _)
   intro a ha
@@ -959,7 +964,7 @@ private theorem spawn (h : Valid m) (o : StrandId) (entry : P) (args : Args) (de
 
 /-- Only a taken overlap can introduce a new taken pair. Recover its
 index from the entire suffix, without assuming unique machine histories. -/
-private structure ControlFacts (env : Env) (m n : Machine P) (t : Strand P) (f : Frame P)
+structure ControlFacts (env : Env) (m n : Machine P) (t : Strand P) (f : Frame P)
     (ctl : Control P) : Prop where
   valid : Valid n
   keep : ∀ p ∈ m.members, p ∈ n.members
@@ -974,7 +979,7 @@ private structure ControlFacts (env : Env) (m n : Machine P) (t : Strand P) (f :
 variable {env : Env} {t : Strand P} {f : Frame P} {fs : List (Frame P)}
   {ctl : Control P} {accs : List Access} {eff e : List Effect}
 
-private theorem Keeps.control (h : Keeps m n) : ControlFacts env m n t f ctl := by
+theorem Keeps.control (h : Keeps m n) : ControlFacts env m n t f ctl := by
   refine ⟨h.valid, ?_, ?_, fun _ _ => h.live, fun _ => h.log⟩
   · rw [h.members]; exact fun _ hp => hp
   · rw [h.members]; exact fun _ _ hp absent => (absent hp).elim
@@ -1298,7 +1303,7 @@ structure StepFacts (c : C) (env : Env) (m n : Machine P) (s : StrandId) : Prop 
       key.index < b.entries.length ∧ b.before = m ∧ b.start = n
   live : s ≠ [] → ∀ source, SoloRow c source m s → n.ended = m.ended
 
-private theorem Keeps.step (h : Keeps m n) : StepFacts c env m (commit n e) s := by
+theorem Keeps.step (h : Keeps m n) : StepFacts c env m (commit n e) s := by
   refine ⟨h.valid.commit e, ?_, ?_, fun _ _ _ => h.live⟩
   · intro p hp
     change p ∈ n.members
@@ -1309,7 +1314,7 @@ private theorem Keeps.step (h : Keeps m n) : StepFacts c env m (commit n e) s :=
     rw [h.members] at mem
     exact (absent mem).elim
 
-private def effects (evs : List RowEvent) : List Effect :=
+def effects (evs : List RowEvent) : List Effect :=
   ((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared
 
 /-- The strand after one more step. -/
@@ -1569,7 +1574,7 @@ private theorem noPending {st : Strand P} (ctrl : MemberControl m n t st) (empty
     have keep := head p (by simp [h])
     simp [empty, h, keep] at same
 
-private def GoesOrStuck : StrandStep P → Prop
+def GoesOrStuck : StrandStep P → Prop
   | .next _ _ | .stop (.stuck _) => True
   | _ => False
 
@@ -1887,7 +1892,7 @@ theorem Running.apart (ok : Valid m) (run : Running c env m t f fs store evs ctl
   simp only [Store.rootExists, (rowFacts run.row).1, List.contains_iff_mem] at live
   exact Used.fresh le (ok.acts _ live)
 
-private theorem Running.result (run : Running c env m t f fs store evs ctl)
+theorem Running.result (run : Running c env m t f fs store evs ctl)
     (step : stepBy c env m t.id = some n)
     (result : applyControl env (m.afterRow t.id store evs) (tick t) f fs ctl
       (RowEvent.accesses evs) (effects evs) = .next u (effects evs)) :

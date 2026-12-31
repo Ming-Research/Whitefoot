@@ -1,6 +1,8 @@
-import Whitefoot.ExpansionLimitStatements
-import Whitefoot.TypeProof.ExpansionTable
-import Whitefoot.TypeProof.GraphPaths
+module
+
+public import Whitefoot.ExpansionLimitStatements
+public import Whitefoot.TypeProof.ExpansionTable
+public import Whitefoot.TypeProof.GraphPaths
 
 /-! # The search decides the limit on generic expansion
 
@@ -10,6 +12,9 @@ allowance. Its table numbers each vector's arguments, so equal numbers are
 equal vectors. The allowances bound their number, and with it the search,
 without a premise of finiteness. When every found vector is expanded,
 induction on a trace shows that every arriving vector is found. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ExpansionLimit
 
@@ -126,7 +131,7 @@ theorem step_mono {es' : List Application} {x y : DeclRef} (sub : ∀ e ∈ es, 
     (h : Walk (Step es) x y) : Walk (Step es') x y :=
   walk_mono (fun e he _ => sub e he) h
 
-private def Back (es : List Application) (x y : DeclRef) : Prop := ∃ e ∈ es, e.dst = x ∧ e.src = y
+def Back (es : List Application) (x y : DeclRef) : Prop := ∃ e ∈ es, e.dst = x ∧ e.src = y
 
 theorem mem_reached {x : DeclRef} : x ∈ reached es g ↔ Walk (Step es) g x := by
   have edges : ∀ x y, (x, y) ∈ es.map (fun e => (e.dst, e.src)) ↔ Back es x y := by

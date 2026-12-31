@@ -1,9 +1,14 @@
-import Whitefoot.CallProof.HandBackAccess
-import Whitefoot.OwnProofs.RowSteps
+module
+
+public import Whitefoot.CallProof.HandBackAccess
+public import Whitefoot.OwnProofs.RowSteps
 
 /-! Locate an access of a member exit before testing whether its place
 was passed. The prefix includes binding records, which do not contribute
 to the access number. -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 

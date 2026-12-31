@@ -1,6 +1,11 @@
-import Whitefoot.TypeProof.ValueSources
+module
+
+public import Whitefoot.TypeProof.ValueSources
 
 /-! # Types of evaluated values at a successful entry -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.RootValues
 

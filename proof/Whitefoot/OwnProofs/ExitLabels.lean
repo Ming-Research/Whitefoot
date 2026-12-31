@@ -1,4 +1,6 @@
-import Whitefoot.OwnProofs.ExitStacks
+module
+
+public import Whitefoot.OwnProofs.ExitStacks
 
 /-!
 # The open statement a node's label names (#1584)
@@ -15,6 +17,9 @@ is (`Node.openAfter_plain`); a node whose one event begins a statement opens
 it where none is open (`Node.openAfter_begin`); a node whose one event ends a
 statement closes the open one, which it names (`Node.openAfter_end`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

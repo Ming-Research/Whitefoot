@@ -1,5 +1,7 @@
-import Whitefoot.CallProof.HandBackAccess
-import Whitefoot.HandBack
+module
+
+public import Whitefoot.CallProof.HandBackAccess
+public import Whitefoot.HandBack
 
 /-!
 # A member writing a binding of its starter
@@ -8,6 +10,9 @@ The beginning relates the starter's earlier step to the child's later
 access. Node coverage also requires the node to run for the activation
 whose row is being checked. That relation goes down the launch chain.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 

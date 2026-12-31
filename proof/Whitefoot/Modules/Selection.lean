@@ -1,6 +1,11 @@
-import Whitefoot.Modules.Graph
+module
+
+public import Whitefoot.Modules.Graph
 
 /-! # Package and row closure of a successfully formed graph -/
+
+@[expose] public section
+
 
 namespace Kernel.Modules.Selection
 
@@ -18,21 +23,21 @@ Each stack frame records the already visited bindings of its graph. For
 a name it has not visited yet the same lookup starts at the remaining
 bindings. Every recorded destination is already in the package order. -/
 
-private def pending (p : Program) (d : DirId) (bs : List Binding) (n : String) : Option DirId :=
+def pending (p : Program) (d : DirId) (bs : List Binding) (n : String) : Option DirId :=
   match bs.find? (·.name == n) with
   | none => none
   | some b => match reach p d b with
     | .ok t => some t
     | _ => none
 
-private def Visited (p : Program) (ds : List DirId) (d : DirId) (bs : List (String × DirId)) : Prop :=
+def Visited (p : Program) (ds : List DirId) (d : DirId) (bs : List (String × DirId)) : Prop :=
   ∀ n t, bs.lookup n = some t → p.boundPackage d n = some t ∧ t ∈ ds
 
-private def FrameOk (p : Program) (ds : List DirId) (f : Frame) : Prop :=
+def FrameOk (p : Program) (ds : List DirId) (f : Frame) : Prop :=
   Visited p ds f.dir f.reached ∧
   ∀ n, f.reached.lookup n = none → p.boundPackage f.dir n = pending p f.dir f.rest n
 
-private def WalkOk (p : Program) (w : Walk) : Prop :=
+def WalkOk (p : Program) (w : Walk) : Prop :=
   ∀ d bs, (d, bs) ∈ w.binds → Visited p w.order d bs
 
 private theorem fresh {f : Frame} (h : openGraph p d = .ok f) (ds : List DirId) :

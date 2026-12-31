@@ -1,12 +1,14 @@
-import Whitefoot.DescribeProof.AfterReturn
-import Whitefoot.DescribeProof.Forms.Hidden
-import Whitefoot.OwnProofs.BegunFrames
-import Whitefoot.OwnProofs.CallCover
-import Whitefoot.OwnProofs.ExitHoldRow
-import Whitefoot.OwnProofs.OwedRetire
-import Whitefoot.OwnProofs.StackOrder
-import Whitefoot.OwnProofs.StartStore
-import Whitefoot.OwnProofs.StateHeld
+module
+
+public import Whitefoot.DescribeProof.AfterReturn
+public import Whitefoot.DescribeProof.Forms.Hidden
+public import Whitefoot.OwnProofs.BegunFrames
+public import Whitefoot.OwnProofs.CallCover
+public import Whitefoot.OwnProofs.ExitHoldRow
+public import Whitefoot.OwnProofs.OwedRetire
+public import Whitefoot.OwnProofs.StackOrder
+public import Whitefoot.OwnProofs.StartStore
+public import Whitefoot.OwnProofs.StateHeld
 
 /-!
 # What the records of a caller's bindings select (part L8, #2187)
@@ -19,6 +21,9 @@ the end of its scope leaves the caller's references as they were
 (`returned_valid`), and no step made while the callee runs binds a reference of
 the caller (`caller_quiet`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.BoundRoots
 
@@ -192,7 +197,7 @@ section Return
 open StrandLocal
 
 /-- The roots a return neither ends nor writes. -/
-private def Beside (callee : ActId) (places : List Place) (r : Root) : Prop :=
+def Beside (callee : ActId) (places : List Place) (r : Root) : Prop :=
   (∀ x, r ≠ .binding callee x) ∧ ∀ p ∈ places, r ≠ p.root
 
 /-- The events after the callee's last row end its bindings and write the

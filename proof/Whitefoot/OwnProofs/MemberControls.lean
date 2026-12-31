@@ -1,4 +1,6 @@
-import Whitefoot.OwnProofs.MemberMachines
+module
+
+public import Whitefoot.OwnProofs.MemberMachines
 
 /-!
 # The edges read by the ownership induction
@@ -8,6 +10,9 @@ points of its projected rows. At a launch both follow the edge to the
 first member. At a member's call, the machine saves an empty return
 where the check uses the point of the frame that will be exposed.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.InOrder
 

@@ -1,12 +1,20 @@
-import Whitefoot.Literals
-import Whitefoot.TypeCells
-import Whitefoot.Prelude.Storage
+module
+
+import all Init.Data.String.Search
+import all Init.Data.String.Slice
+public import Whitefoot.Literals
+public import Whitefoot.TypeCells
+public import Whitefoot.Prelude.Storage
+
+@[expose] public section
+
 
 namespace Kernel
 
 /-- Read an array length using the list forms of the string traversals,
 which the kernel can reduce when it executes the rows and symbolic code.
 The equality keeps the entire decimal syntax of `String.toNat?`. -/
+@[no_expose]
 def arrayCount (s : String) : { n : Option Nat // n = s.toNat? } := by
   have h := Eq.refl s.toNat?
   conv at h =>

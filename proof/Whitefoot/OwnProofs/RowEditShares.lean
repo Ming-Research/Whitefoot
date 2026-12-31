@@ -1,7 +1,9 @@
-import Whitefoot.OwnProofs.RowEditEvents
-import Whitefoot.OwnProofs.RowEditClass
-import Whitefoot.OwnProofs.RowKept
-import Whitefoot.OwnProofs.RowPrefixWindows
+module
+
+public import Whitefoot.OwnProofs.RowEditEvents
+public import Whitefoot.OwnProofs.RowEditClass
+public import Whitefoot.OwnProofs.RowKept
+public import Whitefoot.OwnProofs.RowPrefixWindows
 
 /-!
 # Part L4, block D, part 5c4d. The access proof
@@ -10,6 +12,9 @@ The proved walk (`RowEdit.rowEditWalk`) replays a resolved walk across one
 access. This file derives its premises for the access of a `RowEditShares`
 case and combines the conclusions.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.RowEditAccess
 

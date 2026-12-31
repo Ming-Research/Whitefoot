@@ -1,8 +1,10 @@
-import Whitefoot.ConcurrencyProof.AtomicInside
-import Whitefoot.DescribeProof.CallEdges
-import Whitefoot.DescribeProof.Continued
-import Whitefoot.DescribeProof.Forms.ListRows
-import Whitefoot.DescribeProof.RootTypes.Arrive
+module
+
+public import Whitefoot.ConcurrencyProof.AtomicInside
+public import Whitefoot.DescribeProof.CallEdges
+public import Whitefoot.DescribeProof.Continued
+public import Whitefoot.DescribeProof.Forms.ListRows
+public import Whitefoot.DescribeProof.RootTypes.Arrive
 
 /-!
 # The only rows that go on at a list point (#2124)
@@ -13,6 +15,9 @@ so an activation that stands there executed a stage of the same list last
 (`sourceRow_stage`). This speaks of the machine's rows, as `list_origin`
 does of the edges.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof.ListStage
 
@@ -32,7 +37,7 @@ section Rows
 variable {prm : RowParams} {src : Source} {info : PosLookup} {act : ActId} {scope : List (String × String)}
   {fuel : Nat} {p n : SourcePt} {f g : SourceFn} {s t : Tree} {pi : PosInfo}
 
-private def Fine (f : SourceFn) (p n : SourcePt) : Prop := n.fn = p.fn ∧ ¬ ListPoint f n
+def Fine (f : SourceFn) (p n : SourcePt) : Prop := n.fn = p.fn ∧ ¬ ListPoint f n
 
 private theorem fine_small {pos : SPos} {ph : Nat} {c : Option SiteCaller} (h : ph < 17) :
     Fine f p ⟨p.fn, pos, ph, c⟩ :=

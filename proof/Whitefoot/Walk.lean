@@ -1,5 +1,7 @@
-import Whitefoot.Statements
-import Whitefoot.FairEnd
+module
+
+public import Whitefoot.Statements
+public import Whitefoot.FairEnd
 
 /-!
 # The walk of every interleaving, and what a true walk proves
@@ -36,6 +38,9 @@ host's termination (`reaches_empty`, `WalkSafe.lean`).
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine, for part L14's first case and for part L12.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

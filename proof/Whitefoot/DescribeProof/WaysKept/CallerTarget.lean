@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.WaysKept.SelectedLength
-import Whitefoot.DescribeProof.WaysKept.WindowLayout
-import Whitefoot.DescribeProof.WaysKept.Occupancy
-import Whitefoot.DescribeProof.WaysKept.Slots
+module
+
+public import Whitefoot.DescribeProof.WaysKept.SelectedLength
+public import Whitefoot.DescribeProof.WaysKept.WindowLayout
+public import Whitefoot.DescribeProof.WaysKept.Occupancy
+public import Whitefoot.DescribeProof.WaysKept.Slots
 
 /-!
 # Layout changes visible to the caller [REF-2, WIN-1]
@@ -10,6 +12,9 @@ For a lookup that differs, locate an actual reference argument whose
 declared writes overlap the changed word. Only such a change needs a
 comparison with the execution of the callee.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.WaysKept
 

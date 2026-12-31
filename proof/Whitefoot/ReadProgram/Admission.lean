@@ -1,8 +1,14 @@
-import Whitefoot.ReadProgram.OperationSpellings
-import Whitefoot.ReadProgram.ScalarReading
-import Whitefoot.CallProof.Graph
+module
+
+import all Init.Data.Repr
+public import Whitefoot.ReadProgram.OperationSpellings
+public import Whitefoot.ReadProgram.ScalarReading
+public import Whitefoot.CallProof.Graph
 
 /-! # Written operation keys and expanded literals -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram.Laws
 

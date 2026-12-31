@@ -1,12 +1,17 @@
-import Whitefoot.CallProof.WrapperInput
-import Whitefoot.CallProof.HandBackHomes
-import Whitefoot.CallProof.MemberLayer
+module
+
+public import Whitefoot.CallProof.WrapperInput
+public import Whitefoot.CallProof.HandBackHomes
+public import Whitefoot.CallProof.MemberLayer
 
 /-! # Recovering the actual launch before choosing the operand reading
 
 A private argument may belong to a call, a statement, or an iteration.
 The absence of function parameters alone does not decide which.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof.WrapperInput
 

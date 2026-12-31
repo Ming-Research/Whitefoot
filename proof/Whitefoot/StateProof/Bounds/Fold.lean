@@ -1,4 +1,6 @@
-import Whitefoot.StateProof.Bounds.Contents
+module
+
+public import Whitefoot.StateProof.Bounds.Contents
 
 /-!
 # The two folds of a join (piece 7 of part L8's proofs)
@@ -17,6 +19,9 @@ the run that read refers to, or is a measure of a read of it along a path
 are one node are one place (`JoinedAt.inj`). `Bounds/Join.lean` puts the two
 together.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

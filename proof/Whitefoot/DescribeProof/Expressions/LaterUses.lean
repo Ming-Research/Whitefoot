@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.Expressions.FoundRuns
-import Whitefoot.DescribeProof.Expressions.KnownMeasures
-import Whitefoot.DescribeProof.Expressions.LaterReads
-import Whitefoot.DescribeProof.Expressions.ThroughMeasures
+module
+
+public import Whitefoot.DescribeProof.Expressions.FoundRuns
+public import Whitefoot.DescribeProof.Expressions.KnownMeasures
+public import Whitefoot.DescribeProof.Expressions.LaterReads
+public import Whitefoot.DescribeProof.Expressions.ThroughMeasures
 
 /-!
 # A place found before other reads, and what is made of it (part L8, #2181)
@@ -20,6 +22,9 @@ takes the read, for every valuation the acts before it admit:
 `found_then` puts such an act after others that only read (`steady`), as `found_read`
 does for the read: what the walk found is brought to the state the act is made in.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

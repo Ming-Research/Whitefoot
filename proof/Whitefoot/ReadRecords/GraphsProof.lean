@@ -1,5 +1,7 @@
-import Whitefoot.ReadRecords.TypesProof
-import Whitefoot.ReadRecords.Program
+module
+
+public import Whitefoot.ReadRecords.TypesProof
+public import Whitefoot.ReadRecords.Program
 
 /-!
 # The program read from a build's input is in the source format (MOD-1, MOD-2)
@@ -8,6 +10,9 @@ import Whitefoot.ReadRecords.Program
 module path is lowercase words, and a file at the place of a module's
 interface is read only where it is one of that module's records.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadRecords
 
