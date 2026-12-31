@@ -50,6 +50,9 @@
 #           `lake build --wfail` first among Lean's. Lake compares hashes, so it
 #           builds here whatever a part did not finish or made from other bytes.
 #
+# The build of a main that a batch has checked, which only fills the cache, is
+# divided alike: until it is kept, every check from that main rebuilds the same.
+#
 # `proof` runs after a failed part too, so that every error of Lean is in its log
 # as it is for a build on one machine, and it alone keeps the build. In a run the
 # engine asked for, it does not run where Lean rejected the code of a part, which
@@ -271,7 +274,7 @@ jobs:
       # machine.
       - name: Divide the build over the machines
         id: split
-        if: ${{ steps.scope.outputs.run == 'true' && steps.scope.outputs.build_only != 'true' }}
+        if: ${{ steps.scope.outputs.run == 'true' }}
         env:
           KEY: ${{ steps.start.outputs.key }}
         run: |

@@ -357,7 +357,9 @@ import Fixtures.OverlapCaseTrees
 import Fixtures.OverlapStates
 import Fixtures.OwnPlaces
 import Fixtures.OpenObjects
+import Fixtures.ReturnArgumentStops
 import Fixtures.ReturnReads
+import Fixtures.ReturnSlotModes
 import Fixtures.OverlapStatesTesting
 import Fixtures.OverlapFacts
 import Fixtures.OverlapFacts.Early
@@ -510,6 +512,8 @@ import Fixtures.ThirdCase
 import Fixtures.SuppliedCallTesting
 import Fixtures.CalleeNames
 import Fixtures.SuppliedTables
+import Fixtures.CallEntry
+import Fixtures.AppendHistory
 import Fixtures.TrustedStarts
 import Fixtures.SuppliedFrame
 import Fixtures.SuppliedWaiting
@@ -586,9 +590,12 @@ import Fixtures.WaitingReads
 import Fixtures.HandleTransfers
 import Fixtures.WaitingRange
 import Fixtures.RootTypes
+import Fixtures.ReturnScopes
 import Fixtures.MovedMeasures
 import Fixtures.RangeElements
 import Fixtures.HiddenSlots
+import Fixtures.ListCallSlots
+import Fixtures.ListCallValues
 import Fixtures.EdgesTaken
 import Fixtures.ObjectEdges
 import Fixtures.CountedEndpoints
