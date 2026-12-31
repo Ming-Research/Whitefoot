@@ -69,7 +69,7 @@ theorem waiting_resolution {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqR
     have member : p ∈ (Ev.atomicBegin x target guard).places ++ (Ev.atomicBegin x target guard).guardPlaces :=
       List.mem_append_left _ (List.mem_map.mpr ⟨(binder, p), handle, rfl⟩)
     have rooted : (∃ z, p.root = .binding z) ∨ ∃ z, p.root = .constant z := by
-      have root := roots p member
+      have root := roots p (List.mem_append_left _ member)
       split at root
       · rename_i z hz
         exact .inl ⟨z, hz⟩
@@ -88,8 +88,8 @@ theorem waiting_resolution {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqR
     have valid : FirstEvent.Valid a.holders y := by
       rcases names with through | ⟨e, he, _, i, hi, z, found⟩
       · exact named_valid ok through
-      have alive := captured i (List.mem_append_left _ (List.mem_flatMap.mpr
-        ⟨p, member, List.mem_flatMap.mpr ⟨e, he, hi⟩⟩))
+      have alive := captured i (List.mem_append_left _ (List.mem_append_left _ (List.mem_flatMap.mpr
+        ⟨p, member, List.mem_flatMap.mpr ⟨e, he, hi⟩⟩)))
       have found : b.syms.find? (·.1 == i) = some (z, y) := found
       rw [found] at alive
       have alive : a.readable y = true := alive

@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.KeyFirst
 import Whitefoot.KeyTapes
 import Whitefoot.OwnProofs.EventCut
 import Fixtures.OwnershipCounterexamples
@@ -8,24 +9,6 @@ open Kernel OwnFixture OwnCounter FirstAccess
 
 private def expanded (c : Ctx T) (st : AState T) (p : RPlace T) :=
   resolveWithKeys (originAccesses oneRead c st) c st p
-
--- Count positions in the concatenated list, even if a preceding operand
--- contributes no accesses or the same descriptor is read twice.
-private theorem position {T : Type} {kw : ReadWidths} {c : Ctx T} {st : AState T} {ps : List (RPlace T)}
-    {a : SAccess T} {k w : Nat} {q : RPlace T}
-    (atIndex : (ps.flatMap (resolveWithKeys (originAccesses kw c st) c st))[k]? = some a)
-    (word : a.place = some (q.extend [.measure w])) (other : w ≠ Layout.len) :
-    ∃ p ∈ ps, ∃ base, (base = p ∨ ∃ i, (i, base) ∈ c.body.directKeys) ∧
-      ∀ l ∈ a.locs, ∃ parent ∈ resolve st base, l ∈ parent.positionReads c.tc := by
-  obtain ⟨p, hp, mem⟩ := List.mem_flatMap.mp (List.mem_of_getElem? atIndex)
-  exact ⟨p, hp, ViewsProof.origin_position mem word other⟩
-
--- A byte can precede all other reads only when the operand itself
--- resolves silently. Keep the operand for the proof of store presence.
-private def Grounded {α : Type} [DecidableEq α] (c : Ctx α) (st : AState α) (a : SAccess α) : Prop :=
-  First c st a ∨ ∃ i p, (i, p) ∈ c.body.directKeys ∧ Fit c st p ∧
-    holderOf c p = none ∧
-    a = KeyFormation.byteAccess none i (resolve st p) 0
 
 private def target := at_ "table" [.key 5]
 private def slice := at_ "data" [.range "Array<u8>" 1 2]
@@ -130,108 +113,6 @@ example : row.StartsDefined {} (store.setRoot loc.root (some (.owned (u 0)))) :=
 end KeyFirstTesting
 
 namespace KeyFirstTesting
-open Kernel FirstAccess
-variable {α : Type} [DecidableEq α] {c : Ctx α} {st : AState α}
-
--- If a block disappears in the actual list, its saved-only version
--- must be empty too. Otherwise compare just the first access.
-private def Front (c : Ctx α) (st : AState α) (xs ys : List (SAccess α)) : Prop :=
-  (xs = [] → ys = []) ∧ ∀ a, xs.head? = some a → ys.head? = some a ∨ Grounded c st a
-
-private theorem same (xs : List (SAccess α)) : Front c st xs xs :=
-  ⟨id, fun _ h => .inl h⟩
-
-private theorem append {x y u v : List (SAccess α)}
-    (left : Front c st x y) (right : Front c st u v) : Front c st (x ++ u) (y ++ v) := by
-  constructor
-  · intro h
-    obtain ⟨hx, hu⟩ := List.append_eq_nil_iff.mp h
-    rw [left.1 hx, right.1 hu, List.nil_append]
-  intro a h
-  rcases head_append h with first | ⟨empty, first⟩
-  · rcases left.2 a first with old | good
-    · left
-      cases y with
-      | nil => cases old
-      | cons => exact old
-    · exact .inr good
-  · rw [left.1 empty, List.nil_append]
-    exact right.2 a first
-
-private theorem blocks {f g : Nat → List (SAccess α)} (xs : List Nat)
-    (ok : ∀ n, Front c st (f n) (g n)) : Front c st (xs.flatMap f) (xs.flatMap g) := by
-  induction xs with
-  | nil => exact same []
-  | cons n ns ih => exact append (ok n) ih
-
--- The predicate is propagated only along the operand edges used by
--- this resolution. It need not hold for any unrelated capture.
-private theorem firstExpanded {p : RPlace α} {kw : ReadWidths} {a : SAccess α}
-    (ordered : directKeysOrdered c.tc c.body [] c.body.directKeys = true)
-    (P : RPlace α → Prop) (start : P p) (fit : ∀ q, P q → Fit c st q)
-    (step : ∀ r i q, P r → .key i ∈ (writtenSteps c r).2 → (i, q) ∈ c.body.directKeys → P q)
-    (head : (resolveWithKeys (originAccesses kw c st) c st p).head? = some a) :
-    Grounded c st a := by
-  let saved := keyAccesses kw c.body st
-  let used := fun i => ∃ r, P r ∧ .key i ∈ (writtenSteps c r).2
-  let ok := fun (env : Sym → List (SAccess α)) => ∀ i, used i → Front c st (env i) (saved i)
-  have lift {env : Sym → List (SAccess α)} (good : ok env) (q : RPlace α) (valid : P q) :
-      ∀ b, (resolveWithKeys env c st q).head? = some b → Grounded c st b := by
-    have h : Front c st (resolveWithKeys env c st q) (resolveWithKeys saved c st q) := by
-      unfold resolveWithKeys
-      generalize ws : writtenSteps c q = w
-      obtain ⟨d, ss⟩ := w
-      dsimp only
-      refine append (same _) (blocks _ ?_)
-      intro n
-      cases eq : ss[n]? with
-      | none => exact same _
-      | some s =>
-        cases s with
-        | key i => exact good i ⟨q, valid, by rw [ws]; exact List.mem_of_getElem? eq⟩
-        | _ => exact same _
-    intro b first
-    exact (h.2 b first).elim (fun old => .inl (resolve_first (kw := kw) (fit q valid) old)) id
-  apply lift _ p start a head
-  suffices ∀ defs : List (Sym × RPlace α), defs ⊆ c.body.directKeys →
-      ∀ env, ok env → ok (foldKeyOrigins (directAccesses kw c st) defs env) from
-    this _ (fun _ h => h) saved (fun _ _ => same _)
-  intro defs
-  induction defs with
-  | nil => exact fun _ _ h => h
-  | cons pair rest ih =>
-    obtain ⟨j, q⟩ := pair
-    intro sub env h
-    rw [foldKeyOrigins]
-    apply ih (fun _ m => sub (List.mem_cons_of_mem _ m))
-    intro i has
-    dsimp only
-    split
-    · rename_i eq
-      subst i
-      obtain ⟨r, pr, atKey⟩ := has
-      have mem : (j, q) ∈ c.body.directKeys := sub List.mem_cons_self
-      have valid := step r j q pr atKey mem
-      have empty : saved j = [] := by
-        simp [saved, keyAccesses, ((directKeysOrdered_lookup ordered).2 j q mem).2.1]
-      refine ⟨fun _ => empty, fun b first => .inr ?_⟩
-      rcases head_append first with pre | ⟨quiet, byte⟩
-      · exact lift h q valid _ pre
-      have through : holderOf c q = none := by
-        cases he : holderOf c q with
-        | none => rfl
-        | some x => simp [resolveWithKeys, he] at quiet
-      refine .inr ⟨j, q, mem, fit q valid, through, ?_⟩
-      cases width : kw.key j with
-      | zero => simp [width] at byte
-      | succ n =>
-        rw [width, List.range_succ_eq_map] at byte
-        exact (Option.some.inj byte).symm
-    · exact h i has
-
-end KeyFirstTesting
-
-namespace KeyFirstTesting
 open Kernel OwnFixture OwnCounter FirstAccess
 
 example : (expanded (ctx slice) live target).head? = some byteRead ∧
@@ -278,7 +159,7 @@ private def results (init useKey : Bool) :=
 
 #eval expectEq "only a reached operand needs its endpoint at the event"
   [results false true, results true true, results false false]
-  [(true, false), (true, true), (true, true)]
+  [(false, false), (true, true), (true, true)]
 
 private def acc : Access := { kind := .read, place := loc }
 

@@ -974,12 +974,12 @@ theorem named_of {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {p
   have held : ∀ i ∈ e.captures, ∀ x, b.syms.find? (·.1 == i) = some x →
       (pre.foldl (fun s e => (evStep (ctxAt tc (pr fn) b j) s e).1) a).readable x.2 = true := by
     intro i hi x hx
-    have := captured i hi
+    have := captured i (List.mem_append_left _ hi)
     rw [hx] at this
     simp only [Option.all_some] at this
     exact this
   refine ⟨fun p hp => ⟨no_deref (c := ctxAt tc (pr fn) b j) (typed.2.1 p hp), ?_, ?_, ?_⟩, held⟩
-  · have := roots p (List.mem_append_left _ hp)
+  · have := roots p (List.mem_append_left _ (List.mem_append_left _ hp))
     split at this
     · rename_i x hx
       exact .inl ⟨x, hx⟩

@@ -67,7 +67,7 @@ theorem Inside.subscripts_owned (I : Inside d pre post e) : ∀ p ∈ e.places, 
   have mem : i ∈ e.offsets := List.mem_append_left _ (List.mem_flatMap.mpr
     ⟨p, List.mem_append_left _ hp, List.mem_flatMap.mpr ⟨s, hs, offset⟩⟩)
   have found : d.b.syms.find? (·.1 == i) = some (y, x) := found
-  have ref := List.all_eq_true.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp names).1).2 i mem
+  have ref := List.all_eq_true.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp names).1).2 i (List.mem_append_left _ mem)
   rw [found, Option.all_some, Bool.not_eq_true'] at ref
   exact ref
 

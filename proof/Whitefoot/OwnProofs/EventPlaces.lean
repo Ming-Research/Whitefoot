@@ -298,7 +298,7 @@ structure EventJudged (c : Ctx Ty) (a : AState Ty) (e : Ev Ty) : Prop where
   named : ∀ p ∈ e.places, Named c a p
   syms : ∀ i ∈ e.captures, ∀ x, c.body.syms.find? (·.1 == i) = some x → a.readable x.2 = true
   direct : ∀ p ∈ e.places, stepsTyped c.tc c.body p = true
-  kept : readsKept (e.captures.filterMap fun i => (c.body.syms.find? (·.1 == i)).map (·.2))
+  kept : readsKept ((e.capturesIn c.body).filterMap fun i => (c.body.syms.find? (·.1 == i)).map (·.2))
     (evAccesses oneRead c a 0 e) = true
   apart : argumentsApart c a e = true
   later : laterArgumentRejections c a e = []
@@ -398,6 +398,7 @@ theorem EventJudged.captured (J : EventJudged c a e) {A B : List (SAccess Ty)} (
   obtain ⟨sb, mem, reads, bound⟩ := symbol_read (kw := oneRead) (c := c) (a := a) hs written hi found
   refine readsKept_split kept first consumes hit (List.mem_filterMap.mpr ⟨i, ?_, by simp only [found, Option.map_some]⟩)
     (later sb mem) reads bound
+  apply List.mem_append_left
   exact List.mem_append_left _ (List.mem_flatMap.mpr
     ⟨p, List.mem_append_left _ hp, List.mem_flatMap.mpr ⟨s, hs, hi⟩⟩)
 

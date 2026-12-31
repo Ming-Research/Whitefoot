@@ -403,8 +403,8 @@ theorem GuardReads.attempts_checked {C P Ty : Type} [Code C P] [DecidableEq Ty] 
         obtain rfl := Option.some.inj hz
         exact .inl (good.1 d hd).2.2
       syms := fun e he i hi y hy => by
-        have alive := captured i (List.mem_append_left _ (List.mem_flatMap.mpr
-          ⟨q, List.mem_append_right _ hq, List.mem_flatMap.mpr ⟨e, he, hi⟩⟩))
+        have alive := captured i (List.mem_append_left _ (List.mem_append_left _ (List.mem_flatMap.mpr
+          ⟨q, List.mem_append_right _ hq, List.mem_flatMap.mpr ⟨e, he, hi⟩⟩)))
         have hy : b.syms.find? (·.1 == i) = some y := hy
         rw [hy] at alive
         have alive : a.readable y.2 = true := alive
@@ -414,7 +414,7 @@ theorem GuardReads.attempts_checked {C P Ty : Type} [Code C P] [DecidableEq Ty] 
       | true => simp [accessRejection, placeRejection, parts] at ok
     · simp only [evTyped, Bool.and_eq_true, List.all_eq_true] at begun
       exact begun.1.2 q hq
-    · have root := named q (List.mem_append_right _ hq)
+    · have root := named q (List.mem_append_left _ (List.mem_append_right _ hq))
       split at root
       · rename_i y hy
         exact .inl ⟨y, hy⟩
@@ -478,8 +478,8 @@ theorem GuardReads.attempts_checked {C P Ty : Type} [Code C P] [DecidableEq Ty] 
           exact .inr (begins w.1 (List.mem_map.mpr ⟨w, hw, rfl⟩))
       · simp only [Bool.and_eq_true, List.all_eq_true] at checked
         obtain ⟨⟨⟨_, captured⟩, _⟩, _⟩ := checked
-        have alive := captured i (List.mem_append_left _ (List.mem_flatMap.mpr
-          ⟨g, List.mem_append_right _ inside, List.mem_flatMap.mpr ⟨e, he, hi⟩⟩))
+        have alive := captured i (List.mem_append_left _ (List.mem_append_left _ (List.mem_flatMap.mpr
+          ⟨g, List.mem_append_right _ inside, List.mem_flatMap.mpr ⟨e, he, hi⟩⟩)))
         have found : b.syms.find? (·.1 == i) = some (z, y) := found
         rw [found] at alive
         have alive : a.readable y = true := alive

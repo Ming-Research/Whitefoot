@@ -296,4 +296,15 @@ theorem origin_position {Ty : Type} {kw : ReadWidths} {c : Ctx Ty} {st : AState 
   · exact ⟨base, .inr ⟨i, captured⟩, resolveAccesses_position inner word other⟩
   · cases word
 
+-- Count positions in the concatenated list, even if a preceding operand
+-- contributes no accesses or the same descriptor is read twice.
+theorem origin_position_at {T : Type} {kw : ReadWidths} {c : Ctx T} {st : AState T} {ps : List (RPlace T)}
+    {a : SAccess T} {k w : Nat} {q : RPlace T}
+    (atIndex : (ps.flatMap (resolveWithKeys (originAccesses kw c st) c st))[k]? = some a)
+    (word : a.place = some (q.extend [.measure w])) (other : w ≠ Layout.len) :
+    ∃ p ∈ ps, ∃ base, (base = p ∨ ∃ i, (i, base) ∈ c.body.directKeys) ∧
+      ∀ l ∈ a.locs, ∃ parent ∈ resolve st base, l ∈ parent.positionReads c.tc := by
+  obtain ⟨p, hp, mem⟩ := List.mem_flatMap.mp (List.mem_of_getElem? atIndex)
+  exact ⟨p, hp, ViewsProof.origin_position mem word other⟩
+
 end Kernel.ViewsProof

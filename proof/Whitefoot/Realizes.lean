@@ -1484,7 +1484,7 @@ def keyAvailable (tc : TypeCells Ty) (b : Body Ty) (prior : List Sym) (i : Sym) 
   | [] => prior.contains i
   | [(_, x)] =>
     match b.decl? x with
-    | some (t, .ref) => tc.byteKeyRun t
+    | some (t, .ref) => tc.byteKeyRun t && (tc.rangeElem? t).any tc.primitive
     | _ => false
   | _ => false
 
@@ -1576,15 +1576,19 @@ theorem directKeysOrdered_dependencies {tc : TypeCells Ty} {b : Body Ty}
       · exact .inl earlier
     · exact .inr (List.mem_cons_of_mem _ later)
 
-/-- A saved key is captured exactly once from a declared contiguous
+/-- A direct key uses a definition checked by directKeysOrdered.
+A saved key is captured exactly once from a declared contiguous
 byte reference. Retain the primitive-element judgment used for
 grounding, independently of the scalar cell [OP-4]. -/
 def keysTyped (tc : TypeCells Ty) (b : Body Ty) (p : RPlace Ty) : Bool :=
   p.steps.all fun
     | .key i =>
-      match (b.keyVar? i).bind b.decl? with
-      | some (t, .ref) => (tc.rangeElem? t).any tc.primitive && keyAvailable tc b [] i
-      | _ => false
+      match b.keyVar? i with
+      | none => (b.directKeys.map Prod.fst).contains i
+      | some x =>
+        match b.decl? x with
+        | some (t, .ref) => (tc.rangeElem? t).any tc.primitive && keyAvailable tc b [] i
+        | _ => false
     | _ => true
 
 omit [DecidableEq Ty] in
@@ -1593,7 +1597,7 @@ theorem keysTyped_saved {tc : TypeCells Ty} {b : Body Ty} {p : RPlace Ty} {i : S
     ∃ t, b.decl? x = some (t, .ref) ∧ (tc.rangeElem? t).any tc.primitive = true := by
   unfold keysTyped at keys
   have key := List.all_eq_true.mp keys _ step
-  simp only [var, Option.bind_some] at key
+  simp only [var] at key
   split at key
   · rename_i t decl
     exact ⟨t, decl, (Bool.and_eq_true_iff.mp key).1⟩

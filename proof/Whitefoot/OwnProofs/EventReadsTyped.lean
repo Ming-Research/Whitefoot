@@ -232,12 +232,12 @@ theorem guard_judged (h : d.Entered) (only : d.node.evs = [.atomicBegin x p guar
   have syms : ∀ e ∈ q.steps, ∀ i ∈ e.syms, ∀ y, d.b.syms.find? (·.1 == i) = some y →
       (d.input.bindStates (guard.named x p)).readable y.2 = true := by
     intro e he i hi y hy
-    have alive := captured i (List.mem_append_left _ (List.mem_flatMap.mpr
-      ⟨q, List.mem_append_right _ hq, List.mem_flatMap.mpr ⟨e, he, hi⟩⟩))
+    have alive := captured i (List.mem_append_left _ (List.mem_append_left _ (List.mem_flatMap.mpr
+      ⟨q, List.mem_append_right _ hq, List.mem_flatMap.mpr ⟨e, he, hi⟩⟩)))
     rw [hy] at alive
     exact still y.2 alive
   refine ⟨good, .start inv good.liveNodup, FirstEvent.access ok, access_keys ok, ⟨no_deref (c := d.context) typed, ?_, syms, ?_⟩, ?_⟩
-  · have root := roots q (List.mem_append_right _ hq)
+  · have root := roots q (List.mem_append_left _ (List.mem_append_right _ hq))
     split at root
     · rename_i y hy
       exact .inl ⟨y, hy⟩

@@ -331,6 +331,22 @@ def Ev.offsets (e : Ev Ty) : List Sym :=
     | .formRange _ _ lo hi => [lo, hi]
     | _ => []
 
+def RPlace.keyInputs (prior : Sym → List (RPlace Ty)) (p : RPlace Ty) : List (RPlace Ty) :=
+  p.steps.flatMap fun
+    | .key i => prior i
+    | _ => []
+
+/-- Only uses of a direct definition evaluate its operand [OP-4]. -/
+def Ev.keyInputs (e : Ev Ty) (b : Body Ty) : List (RPlace Ty) :=
+  let inputs := foldKeyOrigins (fun prior _ p => p.keyInputs prior ++ [p]) b.directKeys (fun _ => [])
+  (e.places ++ e.guardPlaces).flatMap (RPlace.keyInputs inputs)
+
+def Ev.capturesIn (e : Ev Ty) (b : Body Ty) : List Sym :=
+  e.captures ++ (e.keyInputs b).flatMap (·.steps.flatMap StepR.syms)
+
+def Ev.offsetsIn (e : Ev Ty) (b : Body Ty) : List Sym :=
+  e.offsets ++ (e.keyInputs b).flatMap (·.steps.flatMap StepR.offsets)
+
 variable [DecidableEq Ty]
 
 /-- Whether none of the accesses reads one of the bindings `xs` after an
@@ -362,12 +378,12 @@ read from. That no write is of a constant [CONST-2] is
 reads both views of it from one source. -/
 def programPlacesNamed (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) : Bool :=
   programEvsAll tc pr prog fun _ b c st e =>
-    ((e.places ++ e.guardPlaces).all fun p => match p.root with
+    ((e.places ++ e.guardPlaces ++ e.keyInputs b).all fun p => match p.root with
       | .binding _ | .constant _ => true
       | _ => false) &&
-    (e.captures.all fun i => (b.syms.find? (·.1 == i)).all fun s => st.readable s.2) &&
-    (e.offsets.all fun i => (b.syms.find? (·.1 == i)).all fun s => !b.isRef s.2) &&
-    readsKept (e.captures.filterMap fun i => (b.syms.find? (·.1 == i)).map (·.2)) (evAccesses oneRead c st 0 e)
+    ((e.capturesIn b).all fun i => (b.syms.find? (·.1 == i)).all fun s => st.readable s.2) &&
+    ((e.offsetsIn b).all fun i => (b.syms.find? (·.1 == i)).all fun s => !b.isRef s.2) &&
+    readsKept ((e.capturesIn b).filterMap fun i => (b.syms.find? (·.1 == i)).map (·.2)) (evAccesses oneRead c st 0 e)
 
 /-- Whether no reached event writes or consumes a part of the state of a
 statement on a read-only handle: by an access of its own, by a callee's
