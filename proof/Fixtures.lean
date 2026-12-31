@@ -172,6 +172,12 @@ import Fixtures.SiteCornersTesting
 import Fixtures.SiteLaunches
 import Fixtures.LaunchReferences
 import Fixtures.FormedReferences
+import Fixtures.LaunchTargets
+import Fixtures.NestedSteps
+import Fixtures.NestedBinding
+import Fixtures.NestedBirth
+import Fixtures.NestedSelection
+import Fixtures.BlockRequests
 import Fixtures.SharedOffsets
 import Fixtures.ParallelReading
 import Fixtures.ParallelBoundary
@@ -202,6 +208,7 @@ import Fixtures.SuccessiveRowsTesting
 import Fixtures.ReachedSlotsTesting
 import Fixtures.HeaderFactsTesting
 import Fixtures.WindowLaws
+import Fixtures.WindowLevels
 import Fixtures.SourcedReads
 import Fixtures.ArrayLayout
 import Fixtures.SpawnJoins
@@ -435,6 +442,9 @@ import Fixtures.HeaderInputsTesting
 import Fixtures.HeaderInputsCorners
 import Fixtures.ReferenceContent
 import Fixtures.JoinPartBounds
+import Fixtures.JoinMeasures
+import Fixtures.StateComposition
+import Fixtures.StateVisits
 import Fixtures.JoinRunLengths
 import Fixtures.CombinedBoundsTesting
 import Fixtures.OpJudgmentCases
@@ -450,6 +460,7 @@ import Fixtures.HeaderFunctionArguments
 import Fixtures.HeaderFunctionArgumentsTesting
 import Fixtures.DeclaredPlaces
 import Fixtures.InPlaceEnds
+import Fixtures.InPlaceExitTrace
 import Fixtures.BindingKeyReads
 import Fixtures.InPlaceMoments
 import Fixtures.InPlaceOrder
@@ -512,6 +523,9 @@ import Fixtures.StatementStepsCorners
 import Fixtures.StartedCalls
 import Fixtures.StateJudgments
 import Fixtures.StateJudgmentsTesting
+import Fixtures.JoinPaths
+import Fixtures.JoinReadsTesting
+import Fixtures.PayloadWritesTesting
 import Fixtures.InvariantFormationTesting
 import Fixtures.StartedCallsTesting
 import Fixtures.CallForms
@@ -526,6 +540,7 @@ import Fixtures.SuppliedCallStates
 import Fixtures.ThirdCase
 import Fixtures.SuppliedCallTesting
 import Fixtures.CalleeNames
+import Fixtures.SuppliedTables
 import Fixtures.CallEntry
 import Fixtures.AppendHistory
 import Fixtures.TrustedStarts
@@ -616,6 +631,7 @@ import Fixtures.CountedEndpoints
 import Fixtures.RowGroups
 import Fixtures.StartedArguments
 import Fixtures.StartedArgumentsTesting
+import Fixtures.ListCalls
 import Fixtures.ConstantBindingsTesting
 import Fixtures.TakenParts
 import Fixtures.JoinHistories
@@ -685,6 +701,7 @@ import Fixtures.TailTransfers
 import Fixtures.ReferentTypes
 import Fixtures.ReplacedSlots
 import Fixtures.SelectedRuns
+import Fixtures.NestedSlices
 import Fixtures.SubRunsTesting
 import Fixtures.ReusedReads
 import Fixtures.WordReferents
@@ -723,8 +740,22 @@ import Fixtures.RootKeys
 import Fixtures.FormationCuts
 import Fixtures.SourceWaits
 import Fixtures.SelectionCuts
+import Fixtures.HostWriteBack
 import Fixtures.MemberJudgments
 import Fixtures.MemberSelection
+import Fixtures.WriteOccurrences
+import Fixtures.WriteReductions
+import Fixtures.WriteReplay
+import Fixtures.WriteSources
+import Fixtures.WriteVisits
+import Fixtures.WriteAssignments
+import Fixtures.WriteCalls
+import Fixtures.WriteSupplied
+import Fixtures.WriteDefinitions
+import Fixtures.WriteCompletion
+import Fixtures.WriteJoint
+import Fixtures.WriteOperands
+import Fixtures.WriteOrigins
 import Fixtures.ActualPlaces
 import Fixtures.LocalRanges
 import Fixtures.ReadRegions

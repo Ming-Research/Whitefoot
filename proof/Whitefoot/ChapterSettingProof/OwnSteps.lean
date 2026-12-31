@@ -110,11 +110,6 @@ theorem fields_struct {id : DeclId} {ts : List Ty} {cs : List CArg} {fs : List F
     · exact absurd h (by decide)
     · assumption
 
-/-- What a program's records owe the steps beside `Lawful`: a struct declares no
-variant [GRAM-4]. -/
-def StructsPlain (I : ChapterInput) : Prop :=
-  ∀ id d, I.inv.find? id = some d → d.kind = .struct → d.variants = []
-
 /-- A field chapter 7's cells give a type is one of the setting's. -/
 theorem field_step (L : I.Lawful) {s v : Ty} {i : Nat} {tag : Option Nat} (open_ : I.cells.primitive s = false)
     (none_ : I.cells.variants s = []) (at_ : (I.cells.fields s)[i]? = some v) (mode : partMode v = some (.owned v)) :
@@ -163,7 +158,7 @@ theorem field_step (L : I.Lawful) {s v : Ty} {i : Nat} {tag : Option Nat} (open_
 
 /-- A payload field chapter 7's cells give a variant of a type is one of the
 setting's. -/
-theorem payload_step (L : I.Lawful) (plain : StructsPlain I) {s v : Ty} {i tag : Nat} {us : List Ty}
+theorem payload_step (L : I.Lawful) {s v : Ty} {i tag : Nat} {us : List Ty}
     (variant : (I.cells.variants s)[tag]? = some us) (at_ : us[i]? = some v) (mode : partMode v = some (.owned v)) :
     TypeStep I.chapterSetting (some tag) (.owned s) [i] (.owned v) := by
   have listed : (L3.payloadTypes I.inv s)[tag]? = some us := variant
@@ -178,7 +173,7 @@ theorem payload_step (L : I.Lawful) (plain : StructsPlain I) {s v : Ty} {i tag :
       have found : I.inv.find? id = some d := decl
       cases parts : (rowOf I.inv (.named id ts cs fs)).parts with
       | fieldsOwned =>
-        have empty := plain id d found (fields_struct parts found)
+        have empty := L.plain id d found (fields_struct parts found)
         have none_ : d.variantsByTag id = [] := by
           unfold Decl.variantsByTag
           split <;> simp [empty]
@@ -213,7 +208,7 @@ theorem payload_step (L : I.Lawful) (plain : StructsPlain I) {s v : Ty} {i tag :
     split at listed <;> first | contradiction | simp at listed
 
 /-- Each step of chapter 7's cells from a type of a value is one of the setting's. -/
-theorem stepsCover (L : I.Lawful) (plain : StructsPlain I) : StepsCover I.chapterSetting I.cells I.placeTy where
+theorem stepsCover (L : I.Lawful) : StepsCover I.chapterSetting I.cells I.placeTy where
   parts t s v w i known open_ _ part := by
     obtain ⟨rfl, ok⟩ := placeTy_spec known
     cases w with
@@ -231,7 +226,7 @@ theorem stepsCover (L : I.Lawful) (plain : StructsPlain I) : StepsCover I.chapte
         | some us =>
           have at_ : us[i]? = some v := by simpa [variant] using at_
           have below := ok.child (.inr (.inl ⟨us, List.mem_of_getElem? variant, List.mem_of_getElem? at_⟩))
-          exact ⟨_, placeTy_owned below, payload_step L plain variant at_ (below v (.here v))⟩
+          exact ⟨_, placeTy_owned below, payload_step L variant at_ (below v (.here v))⟩
     | _ => cases part
   slots t s v tag k known _ elem := by
     obtain ⟨rfl, ok⟩ := placeTy_spec known
@@ -364,30 +359,35 @@ private theorem payload_open {s : Ty} (cell : (rowOf I.inv s).parts = .payloadFi
     unfold L3.payloadTypes at listed
     split at listed <;> first | contradiction | simp at listed
 
-/-- Each step of the setting's from a type of a value is one of chapter 7's cells. -/
-theorem stepsWithin (plain : StructsPlain I) : StepsWithin I.chapterSetting I.cells I.placeTy := by
+/-- An owned non-run parent and each child named by a step map to the
+underlying types used in chapter 7. -/
+theorem stepsWithinMap (plain : StructsPlain I) (own : MT → Option Ty)
+    (root : ∀ m t, own m = some t → m = .owned t ∧ m.isRun = false)
+    (child : ∀ {s v}, own (.owned s) = some s → Child I.cells s v →
+      partMode v = some (.owned v) → own (.owned v) = some v) :
+    StepsWithin I.chapterSetting I.cells own := by
   intro t s tag p u known step
-  obtain ⟨rfl, ok⟩ := placeTy_spec known
+  obtain ⟨rfl, ok⟩ := root _ _ known
   have path : ∀ k, I.chapterSetting.toRelSetting.slotPath (.owned s) k = [Layout.slots, k] :=
-    slotPath_stored (I := I) (partMode_some (ok s (.here s))).2
+    slotPath_stored (I := I) ok
   cases step with
   | slot k _ elem =>
     obtain ⟨_, v, el, mode⟩ := element_spec (I := I) (t := s) elem
     obtain ⟨rfl, _⟩ := partMode_some mode
-    exact ⟨v, placeTy_owned (ok.child (.inr (.inr el))), elem_open el, .inr ⟨k, path k, el⟩⟩
+    exact ⟨v, child known (.inr (.inr el)) mode, elem_open el, .inr ⟨k, path k, el⟩⟩
   | entry k _ held =>
     have held : (if I.cells.keyed s then (I.cells.elem s).bind partMode else none) = some u := held
     split at held
     · obtain ⟨v, el, mode⟩ := Option.bind_eq_some_iff.1 held
       obtain ⟨rfl, _⟩ := partMode_some mode
-      exact ⟨v, placeTy_owned (ok.child (.inr (.inr el))), elem_open el, .inr ⟨k, path k, el⟩⟩
+      exact ⟨v, child known (.inr (.inr el)) mode, elem_open el, .inr ⟨k, path k, el⟩⟩
     · cases held
   | field f i _ field =>
     obtain ⟨parts, no, ⟨d, decl, _⟩, found⟩ := field_spec (I := I) (t := s) (f := f) (i := i) (m := u) field
     obtain ⟨v, at_, mode⟩ := Option.bind_eq_some_iff.1 found
     obtain ⟨rfl, _⟩ := partMode_some mode
     obtain ⟨none_, open_⟩ := fields_plain plain decl parts no
-    refine ⟨v, placeTy_owned (ok.child (.inl (List.mem_of_getElem? at_))), open_,
+    refine ⟨v, child known (.inl (List.mem_of_getElem? at_)) mode, open_,
       .inl ⟨i, rfl, elem_none parts, fun w agg _ => ?_⟩⟩
     cases w with
     | agg heap n ps => simpa [partTy, none_] using at_
@@ -402,7 +402,7 @@ theorem stepsWithin (plain : StructsPlain I) : StepsWithin I.chapterSetting I.ce
     rw [tagged] at names
     obtain rfl := Option.some.inj names
     have cell := (tagged_spec tagged).1
-    refine ⟨v, placeTy_owned (ok.child (.inr (.inl ⟨us, List.mem_of_getElem? variant, List.mem_of_getElem? at_⟩))),
+    refine ⟨v, child known (.inr (.inl ⟨us, List.mem_of_getElem? variant, List.mem_of_getElem? at_⟩)) mode,
       payload_open cell variant, .inl ⟨i, rfl, elem_none (by rw [cell]; rfl), fun w agg same => ?_⟩⟩
     cases w with
     | agg heap n ps =>
@@ -414,6 +414,14 @@ theorem stepsWithin (plain : StructsPlain I) : StepsWithin I.chapterSetting I.ce
         simp only [partTy, list, variant, Option.getD_some]
         exact at_
     | _ => simp [Owned.tag?] at agg
+
+theorem stepsWithin (plain : StructsPlain I) : StepsWithin I.chapterSetting I.cells I.placeTy := by
+  apply stepsWithinMap plain
+  · intro m t h
+    obtain ⟨rfl, ok⟩ := placeTy_spec h
+    exact ⟨rfl, (partMode_some (ok t (.here t))).2⟩
+  · intro s v h step _
+    exact placeTy_owned ((placeTy_spec h).2.child step)
 
 /-- The type of a descriptor word is one of a value, with no parts. -/
 theorem placeTy_word (I : ChapterInput) : ∃ u, I.placeTy u = some I.cells.word := by

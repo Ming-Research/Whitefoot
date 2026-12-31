@@ -331,7 +331,7 @@ execution, and a referent root is where its reference pointed at the entry
 of the activation or of the atomic statement (`placesAt`). -/
 structure ArrivalReading (σ : StateSetting) (P : Type) where
   history : Array Event → σ.History
-  joinOf : P → Option String
+  joinOf : JoinMap P
   preds : P → List P
   opens : P → List (String × String)
   referent : String → Option String

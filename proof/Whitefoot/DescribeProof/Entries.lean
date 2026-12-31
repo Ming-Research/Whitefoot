@@ -333,7 +333,7 @@ theorem entersAndReturns {m : Machine SourcePt} {prior : List (Machine SourcePt)
               host s f ready arrives made earlier g strand store_ events fn passed waits dest writes next callRow call'
             obtain ⟨closed, st, a1, args, at_, given⟩ :=
               argued rfl start before info after into
-            obtain ⟨a2, params, result, atEnd, kept, goes⟩ := goes st inputs a1 args at_ given
+            obtain ⟨a2, params, result, atEnd, kept, goes⟩ := goes st inputs a1 args at_ follow slots given
             exact ⟨start, before, info, after, into,
               reached_after known reads callRow at_ (fun _ => given) kept
                 (fun _ _ _ _ no => by cases no) goes (placesOf closed) tookOf⟩
@@ -344,7 +344,7 @@ theorem entersAndReturns {m : Machine SourcePt} {prior : List (Machine SourcePt)
                 (fun fn passed waits dest writes next e => hosted ⟨fn, passed, waits, dest, writes, next, e⟩) call'
             obtain ⟨closed, st, a1, args, at_, given⟩ :=
               argued evaluates start before info after into
-            obtain ⟨a2, params, result, atEnd, kept, goes⟩ := goes st inputs a1 args at_ given
+            obtain ⟨a2, params, result, atEnd, kept, goes⟩ := goes st inputs a1 args at_ follow slots given
             exact ⟨start, before, info, after, into,
               reached_after known reads callRow at_ (fun _ => given) kept
                 (fun entry passed dests resume e => absurd ⟨entry, passed, dests, resume, e⟩ body) goes (placesOf closed) tookOf⟩
@@ -371,22 +371,28 @@ theorem returnGives {m : Machine SourcePt} {prior : List (Machine SourcePt)}
 
 end DescribeProof
 
-/-- What returned calls guarantee, from what their callees guarantee, the way on
-from the return, and that a join is in the reach of its start. -/
-theorem returnsGiveGuarantees (passed : RowsPassArguments) (apart : EntryArgumentsApart)
-    (entered : SuppliedEntriesMeet) (joined : JoinedEntriesMeet) (objects : ObjectStatesKept)
-    (reach : JoinsReachTheirStarts) (callees : CalleesGuarantee) (on : ReturnsGoOn) :
-    ReturnsGiveGuarantees := by
-  intro returned suppliedReads closed inPlace parts windows back writes covered formed typed others rows ways references reads R w
-    permits src env start received h free m prior so
-  have entries := entered passed apart
-  have closes := closed objects entered
-  exact DescribeProof.returnGives
-    (callees reach returned suppliedReads entries closes inPlace writes covered formed typed others rows ways references reads R
-      w permits src env start received h free m prior so)
-    (on callees reach returned suppliedReads entries closes (joined passed apart) inPlace parts windows back writes covered
-      formed typed others rows ways references
-      reads R w permits src env start received h free m prior so)
+/-- The calls that enter no body, from those a row makes in place and those of
+the host. -/
+theorem inPlaceCallsDescribed_of : InPlaceCallsDescribed := by
+  intro rows hosts suppliedReads back known alike keys written expressions writes covered formed typed others taken ways
+    references reads R w permits src env start received h free m prior so
+  exact ⟨rows known alike keys written expressions writes covered formed typed others taken ways references reads R w
+      permits src env start received h free m prior so,
+    hosts suppliedReads back writes covered formed typed others taken ways references reads R w permits src env start
+      received h free m prior so⟩
+
+/-- `CalleesGuarantee` has what a row that returns the result of a call it made
+in place needs: the end of the code there, from the premises it takes. -/
+theorem returned_in_place (inPlace : OfCalls BodilessCallDescribed) (writes : CallWritesApart) :
+    OfEntries fun R src env start m prior =>
+      R.Described src env start (m :: prior) → ∀ s f st, Ready m s f → m.strand? s = some st →
+        PassesCall (R.symbolic src) (SPt.of f.point) →
+        ∀ store events rs,
+          execRow st.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events (.ret rs) →
+          R.EndsAt src m prior s f rs (m.afterRow s store events) := by
+  intro covered formed typed others rows ways references reads R w permits src env start received h free m prior so
+  exact (inPlace writes covered formed typed others rows ways references reads R w permits src env start received h free
+    m prior so).1.ends
 
 open DescribeProof in
 /-- Entries and returns, from the four parts, that a call's writes are apart
@@ -400,14 +406,18 @@ theorem entriesAndReturns (ways : WaysKept) (references : ReferencesSelect) (pas
     (suppliedReads : SuppliedReturnsReadThere) (closed : ClosedStatesHold)
     (entries : EntriesDescribed) (writes : CallWritesApart)
     (frames : FramesAgree) (reach : ParametersReachStorage)
-    (led : CallPlacesLed) (transfer : Returns.SuppliedTableTransfer) (supplied : Returns.SuppliedCallsKept)
+    (led : CallPlacesLed) (named : Returns.ArgumentPlacesNamed)
     (resolve : Returns.WrittenPartsResolve) (lengths : Returns.LengthsFollowed)
     (store : ReturnsKeepStore)
     (guarantees : ReturnsGiveGuarantees) (windows : CallsHoldWindows) (back : CallsWriteBack)
-    (inPlace : InPlaceCallsDescribed) (started : StartedCallsPrecede) : EntriesAndReturns := by
+    (rowCalls : RowCallsDescribed) (hosts : HostCallsDescribed)
+    (hostBack : HostCallsWriteBack) (targets : ReferentsTyped)
+    (alike : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys) (written : EveryDescribed WritesTake)
+    (expressions : ExpressionsTakeActs) (started : StartedCallsPrecede) : EntriesAndReturns := by
   intro covered formed typed others rows reads parts R w permits src env start received h free m prior so
   have known := codeKnown covered formed started h.static
   have ways := ways covered formed typed
+  have inPlace := inPlaceCallsDescribed_of rowCalls hosts suppliedReads hostBack targets alike keys written expressions
   exact entersAndReturns (fun _ _ _ _ _ _ _ _ _ row =>
     SiteCode.has_of_ran h.contexts.sites
       (Others.ready_plain (h.runsAt free (newest_reached (soFar_before so row.before).execution)) row.ready) row.row)
@@ -419,13 +429,13 @@ theorem entriesAndReturns (ways : WaysKept) (references : ReferencesSelect) (pas
     (fun n later sub => (rows covered formed typed others R w permits src env start received h free n later (soFar_before so sub)).calls)
     (entries passed apart covered formed typed others rows ways references reads R w permits src env start received h free m prior
       so)
-    (store frames reach led transfer supplied resolve lengths passed apart (entered passed apart) writes covered
+    (store frames reach led named resolve lengths passed apart (entered passed apart) writes covered
       formed typed others rows ways references reads R w permits src env start received h free m prior so)
     (guarantees returnedReferencesValid suppliedReads closed inPlace parts windows back writes covered formed typed others rows ways
       references reads R w permits src env start received h free m prior so)
-    (inPlace suppliedReads writes covered formed typed others rows ways references reads R w permits src env start received h
+    (inPlace writes covered formed typed others rows ways references reads R w permits src env start received h
       free m prior so).1
-    (inPlace suppliedReads writes covered formed typed others rows ways references reads R w permits src env start received h
+    (inPlace writes covered formed typed others rows ways references reads R w permits src env start received h
       free m prior so).2
 
 end Kernel
