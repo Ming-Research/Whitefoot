@@ -1236,6 +1236,11 @@ theorem MadeAs.of_value (t : Term) (x : Val) : MadeAs.value.Of f t x :=
 theorem MadeAs.of_int (t : Term) (z : Int) : MadeAs.int.Of f t (.int z) :=
   ⟨fun _ => ⟨z, rfl⟩, fun h => (by cases h)⟩
 
+theorem mem_madeAtom {e : Tr σ Der.Atom} {l : Lit} (h : l ∈ madeAtom e) : ∃ a, e = .ok a ∧ l = isOne a := by
+  cases e with
+  | error _ => exact absurd h List.not_mem_nil
+  | ok a => exact ⟨a, rfl, List.mem_singleton.1 h⟩
+
 /-- Where a term has a value, so do the parts along it. -/
 theorem madeTr_holds (laws : StateLaws σ) (R : Reading E C f I) :
     ∀ (t : Term) (k : MadeAs) (ls : List Lit), madeTr E C k t = .ok ls →
@@ -1374,7 +1379,6 @@ theorem madeTr_holds (laws : StateLaws σ) (R : Reading E C f I) :
     | «at» u p ty =>
       rw [hs] at h
       dsimp only at h
-      obtain ⟨l1, h1, h⟩ := bind_ok h
       have A := D.part hs
       cases hrd : readAt σ.toRelSetting f false t with
       | none => simp [evalVal, hrd] at hv
@@ -1392,25 +1396,29 @@ theorem madeTr_holds (laws : StateLaws σ) (R : Reading E C f I) :
         have g3 : evalVal σ.toRelSetting f t = some (Val.ofOwned w) := by
           rw [A.val, hrd]
           exact valueOf_of h2
-        have base := madeTr_holds laws R t .value l1 h1 _ g3 (MadeAs.of_value _ _)
         split at h
-        · cases pure_ok h
-          exact base
+        · exact madeTr_holds laws R t .value ls h _ g3 (MadeAs.of_value _ _)
         · split at h
           · next y hy =>
+            cases h
+            obtain ⟨rfl, ne⟩ := checkedSource_some hy
+            obtain ⟨present, _, _, atVersion⟩ := R.selected ne hrd h2
+            intro l hl
+            unfold Env.checkedMade at hl
+            rcases List.mem_append.1 hl with hl | hl
+            · obtain ⟨b, hb, rfl⟩ := mem_madeAtom hl
+              exact holds_isOne.2 (present b hb)
+            · obtain ⟨b, hb, rfl⟩ := mem_madeAtom hl
+              obtain ⟨o, ho, hb⟩ := bind_ok hb
+              obtain ⟨_, _, sub, eq⟩ := atVersion o ho
+              rw [holds_isOne, R.measured hb sub, eq]
+              rfl
+          · obtain ⟨l1, h1, h⟩ := bind_ok h
             obtain ⟨b, hb, h⟩ := bind_ok h
             cases pure_ok h
             intro l hl
             rcases List.mem_append.1 hl with hl | hl
-            · exact base l hl
-            · rw [List.mem_singleton.1 hl, holds_isOne]
-              obtain ⟨rfl, ne⟩ := checkedSource_some hy
-              exact (R.selected ne hrd h2).1 b hb
-          · obtain ⟨b, hb, h⟩ := bind_ok h
-            cases pure_ok h
-            intro l hl
-            rcases List.mem_append.1 hl with hl | hl
-            · exact base l hl
+            · exact madeTr_holds laws R t .value l1 h1 _ g3 (MadeAs.of_value _ _) l hl
             · rw [List.mem_singleton.1 hl, holds_isOne, R.measured hb (hw w h2).1, h3]
               rfl
   | .lit .., _, _, h, _, _, _ => by unfold madeTr at h; cases h; intro l hl; cases hl

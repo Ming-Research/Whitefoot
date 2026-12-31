@@ -628,28 +628,19 @@ private def popTrace (separate : Bool) := do
   return (entryOK, ms.length, last.ended == some [Held.owned (OwnFixture.u 7)], stop,
     last.store.get? first == none)
 
-#eval show IO Unit from do
-  let more (n : Nat) := { pops with text := pops.text.replace "w^.len == 2_u64" s!"w^.len > {n}_u64" }
-  let sized (p : SuppliedCallStates.Prog) := { p with typed := fun prm => { prm with
-    measure := fun _ s => if s.tokens.any (·.text == "len") then some (.word [Layout.len]) else none } }
-  let whole := { pops with
-    text := pops.text.replace "writes(w.last), writes(w.len)" "writes(w)", parts := [], through := [("main", ["w"])] }
-  for (name, p) in [("pops", pops), ("more than one", more 1), ("more than zero", more 0), ("sized", sized pops),
-      ("whole", whole)] do
-    let some l := p.linked | IO.println s!"{name}: no link"
-    let c := p.sym l
-    IO.println s!"{name}: {p.refusals l c}"
-    for (pt, acts, info) in c.owedCalls do
-      let some st := Kernel.stateAt c p.derives pt | IO.println s!"{pt.pos}: no state"
-      let (view, args) := callArgView (st.applyAll acts) info
-      let direct := (info.owed [.name "w"]).map (p.derives view)
-      IO.println s!"  {info.site}: forwarded {(info.owed args).map (p.derives view)} direct {direct} known {
-        st.known.map (fun k => (k.1, k.2.parameter))} facts {view.facts.map (fun f => (f.id, f.stated.writtenKey))} roots {view.roots}"
-
 -- `pops` forwards `w` twice. Its own requirement gives the first removal's, and
 -- the first removal's postcondition the second's.
 #guard [nullary, test false, test true, pops].all fun p =>
   p.linked.any fun l => (p.refusals l (p.sym l)).isEmpty
+
+-- The second removal needs what the first leaves: the length above one is
+-- enough for both, and above zero for the first alone.
+private def popsAbove (n : Nat) : Option (List String) :=
+  let p := { pops with text := pops.text.replace "w^.len == 2_u64" s!"w^.len > {n}_u64" }
+  p.linked.map fun l => p.refusals l (p.sym l)
+
+#guard popsAbove 1 == some []
+#guard popsAbove 0 == some ["a requirement at [1].0 call is not derived"]
 
 #print axioms frozen_rejected
 #print axioms no_creation_lists

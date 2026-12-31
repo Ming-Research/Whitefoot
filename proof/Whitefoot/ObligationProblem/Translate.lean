@@ -603,6 +603,19 @@ def lastMade (E : Env σ) (C : Ctx) (k : MadeAs) (r : Res σ) : Tr σ (List Lit)
     | .num _ => .ok []
     | .at v p ty => partMade E C k v p ty
 
+/-- That an atom is 1, where the problem has it. -/
+def madeAtom : Tr σ Der.Atom → List Lit
+  | .ok a => [isOne a]
+  | .error _ => []
+
+/-- What a measure of a checked observation says where it has a value: that the
+observation has one, and that the selected version has the measure. Each is
+said where the problem has its atom, as a goal may ask for one alone. -/
+def Env.checkedMade (E : Env σ) (C : Ctx) (y m : String) : List Lit :=
+  madeAtom (E.exAt y) ++ madeAtom (do
+    let o ← E.nameVer (.node (E.st.scalarBase y m))
+    E.endAt C o.1 o.2 (.measured m))
+
 /-- What holds wherever a term has a value: that its name does, and that each
 part along it is present or measured. It is what the term's needs ask where
 its version is not known to hold a value of its type. -/
@@ -633,14 +646,14 @@ def madeTr (E : Env σ) (C : Ctx) : MadeAs → Term → Tr σ (List Lit)
   | _, .measure t m => do
     let r ← termTr E C t
     match r.shape with
-    | .at v p _ => do
-      let x ← madeTr E C .value t
-      if r.typed then return x
-      else do
-        let b ← match E.checkedSource m t with
-          | some y => E.exAt y
-          | none => E.endAt C v p (.measured m)
-        return x ++ [isOne b]
+    | .at v p _ =>
+      if r.typed then madeTr E C .value t
+      else match E.checkedSource m t with
+        | some y => .ok (E.checkedMade C y m)
+        | none => do
+          let x ← madeTr E C .value t
+          let b ← E.endAt C v p (.measured m)
+          return x ++ [isOne b]
     | .num _ => return []
   | _, .lit .. | _, .flt .. | _, .entry _ | _, .deref _ | _, .row .. | _, .add .. | _, .sub .. | _, .mul .. => .ok []
 
