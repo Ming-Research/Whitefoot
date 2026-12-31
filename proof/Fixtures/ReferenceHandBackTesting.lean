@@ -222,9 +222,18 @@ def bothArms : Program :=
     sites := some [run [3] 2, run [3, 0, 0] 2, run [3, 1, 0] 2, run [6] 2]
     watch := [("r", [2], refToElement [0] 1), ("i", [1], u64V 2)] }
 
-/-- The writer is the last member of both groups. -/
+/-- The writer is the last member of both groups, and more follows each. -/
 def lastWriter : Program :=
   { name := "the last member of each group hands back"
+    source := mainOf [array "a" 4, "  let i = 1_u64;", "  let r = &a[0_u64];", "  let z = 3_u64;",
+      "  if i == 1_u64 {", "    let k = 4_u64;", "    set r = &a[i];", "    let m = 5_u64;", "  }", "  set i = 2_u64;",
+      "  let v = r^;", "  let j = 5_u64;"]
+    sites := some [run [3] 2, run [4, 0, 0] 2, run [6] 2]
+    watch := [("r", [2], refToElement [0] 1), ("i", [1], u64V 2)] }
+
+/-- The inner group also ends its block. -/
+def endingWriter : Program :=
+  { name := "the last statement of a member's block hands back"
     source := mainOf [array "a" 4, "  let i = 1_u64;", "  let r = &a[0_u64];", "  let z = 3_u64;",
       "  if i == 1_u64 {", "    let k = 4_u64;", "    set r = &a[i];", "  }", "  set i = 2_u64;", "  let v = r^;",
       "  let j = 5_u64;"]
@@ -244,6 +253,7 @@ def within : List Case := [
   { program := threeLayers, returns := 3, launches := 1 },
   { program := bothArms, skipped := [([3, 0, 0], 2, .run)], returns := 2, launches := 1 },
   { program := lastWriter, returns := 2, launches := 1 },
+  { program := endingWriter, returns := 2, launches := 1 },
   { program := twoWriters, returns := 2, launches := 2 }]
 
 #eval show IO Unit from do
