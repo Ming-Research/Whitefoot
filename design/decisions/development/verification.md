@@ -356,7 +356,7 @@ The organization and Whitefoot limit the Actions cache to 60 GB with a monthly b
 - replaced: A 30 GB limit was on main; the owner changed it, because a divided Lean check could lose its starting build before the last job restored it and spend about 50 minutes rebuilding modules (data: `research/investigations/lean-cache-size/README.md`).
 
 ### decision verified-proofs-fill-the-hosted-cache
-After a verified hosted or machine proof, a main push selected by `proof.yml` uses one hosted runner to build and keep the model and timings only when the matching formal build is missing.
+After a verified hosted or machine proof, a main push selected by `proof.yml` only builds and keeps the model and timings, divided as a check is, and only when the matching formal build is missing.
 - replaced: Running every proof stage and the cleanup test again on a push was on main; the overseer changed it for the owner, because the machine already judged the tip but its build is unavailable to hosted checks.
 
 ### decision lake-traces-files-read-during-elaboration

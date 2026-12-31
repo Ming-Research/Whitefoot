@@ -133,10 +133,12 @@ for workflow in ('proof', 'map-sanitizers'):
             raise SystemExit('proof: a cache fill must skip an already kept build')
         if "WHITEFOOT_PROOF_BUILD_ONLY: ${{ needs.scope.outputs.build_only }}" not in text:
             raise SystemExit('proof: the build step must receive the cache fill decision')
-        for job in ('scope', 'cache'):
-            body = text.split(f'\n  {job}:\n', 1)[1].split('\n  #', 1)[0]
-            if "outputs.build_only != 'true'" not in body:
-                raise SystemExit(f'proof: a cache fill must skip the split and cleanup test ({job})')
+        cleanup = text.split('\n  cache:\n', 1)[1].split('\n  #', 1)[0]
+        if "outputs.build_only != 'true'" not in cleanup:
+            raise SystemExit('proof: a cache fill must skip the cleanup test')
+        divide = text.split('      - name: Divide the build over the machines\n', 1)[1].split('        run:', 1)[0]
+        if 'build_only' in divide:
+            raise SystemExit('proof: a cache fill must be divided as a check is')
         [steps] = junit['results_job_steps'](text, 'scope')
         [step] = [step for step in steps if step[0].strip() == '- name: Divide the build over the machines']
         (Path(sys.argv[1]) / 'proof-divide.sh').write_text(junit['step_run'](step))
