@@ -272,31 +272,37 @@ private theorem Carried.move (keeps : Carried c env ms p H) (lt : n < p) {new : 
   | leave to =>
     refine run fun g hg => ?_
     rcases List.mem_cons.mp hg with rfl | hg
-    · exact keeps.later path (next _ to _ _ rfl)
+    · have on := keeps.later path (next _ to _ _ rfl)
+      exact on
     · exact rest rfl g hg
   | leaveNone => exact run fun _ hg => by cases hg
   | next ends mem =>
     refine run fun g hg => ?_
     rcases List.mem_cons.mp hg with rfl | hg
-    · exact keeps.later path (keeps.goes lt (head rfl) ends mem)
+    · have on := keeps.later path (keeps.goes lt (head rfl) ends mem)
+      exact on
     · exact rest rfl g hg
   | enter ends mem to _ _ place =>
     refine ⟨fun g hg => ?_, fun p e f' rest' eq => ?_⟩
     · rcases List.mem_cons.mp hg with rfl | hg
       · rcases place with rfl | rfl
-        · exact keeps.later path (head rfl)
-        · exact keeps.later path (keeps.goes lt (head rfl) ends mem)
+        · have on := keeps.later path (head rfl)
+          exact on
+        · have on := keeps.later path (keeps.goes lt (head rfl) ends mem)
+          exact on
       · exact rest rfl g hg
     · obtain rfl := Option.some.inj (to.symm.trans e)
       obtain ⟨rfl, rfl⟩ := List.cons.inj eq
-      exact keeps.later path (keeps.goes lt (head rfl) ends mem)
+      have on := keeps.later path (keeps.goes lt (head rfl) ends mem)
+      exact on
   | call ends opened =>
     refine run fun g hg => ?_
     rcases List.mem_cons.mp hg with rfl | hg
     · obtain ⟨s, x, b⟩ := begins _ _ _ rfl opened ⟨_, List.mem_cons_self, rfl⟩
       exact keeps.enters lt (head rfl) ends .call b
     · rcases List.mem_cons.mp hg with rfl | hg
-      · exact keeps.later path (keeps.goes lt (head rfl) ends (List.mem_singleton.mpr rfl))
+      · have on := keeps.later path (keeps.goes lt (head rfl) ends (List.mem_singleton.mpr rfl))
+        exact on
       · exact rest rfl g hg
   | inOrder ends points =>
     refine run fun g hg => ?_
@@ -305,7 +311,8 @@ private theorem Carried.move (keeps : Carried c env ms p H) (lt : n < p) {new : 
       obtain ⟨s, x, b⟩ := begins _ _ _ rfl opened ⟨g, List.mem_append_left _ new, rfl⟩
       exact keeps.enters lt (head rfl) ends (.member mem) b
     · rcases List.mem_cons.mp hg with rfl | hg
-      · exact keeps.later path (keeps.goes lt (head rfl) ends (List.mem_singleton.mpr rfl))
+      · have on := keeps.later path (keeps.goes lt (head rfl) ends (List.mem_singleton.mpr rfl))
+        exact on
       · exact rest rfl g hg
   | ret _ => exact run (rest rfl)
   | tail ends opened =>
