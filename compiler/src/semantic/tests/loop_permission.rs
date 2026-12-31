@@ -1173,8 +1173,9 @@ fn two_cells_accumulated_by_different_rows_are_permitted() {
     assert_eq!(judged.combines, vec!["+wrap", "ior"]);
 }
 
-/// The inner loop's endpoint reads the outer accumulator, so the outer loop
-/// reads it twice and is refused while the inner one is not.
+/// The inner loop's endpoint reads the outer accumulator. When the inner
+/// range is nonempty, this read conflicts with another outer iteration's
+/// write [PAR-1, PAR-2].
 ///
 /// The inner range's endpoints are captured once before its body runs
 /// [FN-1], so splitting the inner loop is sound whatever the outer one does.
