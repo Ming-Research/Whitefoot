@@ -231,21 +231,21 @@ def SubscriptsElements (σ : StateSetting) : σ.Ty → SPath → Prop
 /-- The steps of a region select what their tokens write at the types they are
 taken from. The steps a run takes count its own elements, whatever the type
 whose elements they are. -/
-def StepsSelect (σ : StateSetting) : σ.Ty → List RegionStep → Prop
+def RegionSelects (σ : StateSetting) : σ.Ty → List RegionStep → Prop
   | _, [] => True
-  | t, .step s :: rest => SubscriptsElements σ t [s] ∧ ∀ u, pathTy σ t [s] = some u → StepsSelect σ u rest
-  | t, .measure m :: rest => (SRowSelection.measure m).SelectsAt σ t ∧ StepsSelect σ t rest
-  | t, .select sel _ :: rest => sel.SelectsAt σ t ∧ ∀ el, σ.element t = some el → StepsSelect σ el rest
+  | t, .step s :: rest => SubscriptsElements σ t [s] ∧ ∀ u, pathTy σ t [s] = some u → RegionSelects σ u rest
+  | t, .measure m :: rest => (SRowSelection.measure m).SelectsAt σ t ∧ RegionSelects σ t rest
+  | t, .select sel _ :: rest => sel.SelectsAt σ t ∧ ∀ el, σ.element t = some el → RegionSelects σ el rest
 
 theorem stepsSelect_path {σ : StateSetting} : ∀ {p : SPath} {t : σ.Ty}, SubscriptsElements σ t p →
-    StepsSelect σ t (p.map .step)
+    RegionSelects σ t (p.map .step)
   | [], _, _ => trivial
   | _ :: _, _, h => ⟨⟨h.1, fun _ _ => trivial⟩, fun u hu => stepsSelect_path (h.2 u hu)⟩
 
 /-- An entry's steps and its selections are the ones its tokens write at the
 types they are taken from, `t` being its parameter's referent's. -/
 def RowRegion.Selects (σ : StateSetting) (r : RowRegion) (t : σ.Ty) : Prop :=
-  SubscriptsElements σ t r.path ∧ ∀ base, pathTy σ t r.path = some base → StepsSelect σ base r.tail
+  SubscriptsElements σ t r.path ∧ ∀ base, pathTy σ t r.path = some base → RegionSelects σ base r.tail
 
 /-- An entry that names a whole place below no subscript is read one way. -/
 theorem RowRegion.selects_plain {σ : StateSetting} {r : RowRegion} (whole : r.selection = .whole)

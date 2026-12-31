@@ -1324,8 +1324,8 @@ def observePath (σ : StateSetting) (idx : String → Option Int) :
         | _ => dependencies (.group idx sel)
       deps ++ (match positions with
       | none => [{ absent with typed := false }]
-      | some (positions, count) =>
-        { absent with number := count.map Int.ofNat, backed := count.isNone } :: positions.flatMap fun i => match sel with
+      | some picked =>
+        { absent with number := picked.2.map Int.ofNat, backed := picked.2.isNone } :: picked.1.flatMap fun i => match sel with
         | .interval .. => atIndex (Int.ofNat i)
         | _ => atStored i)
 

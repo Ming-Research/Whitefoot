@@ -140,12 +140,17 @@ theorem after_map (f : String → String) (h : SRowSelection → SRowSelection) 
     rfl
   unfold RowRegion.after
   rw [List.map_cons, List.map_append, path]
-  refine congrArg (List.cons _) (congrArg (_ ++ ·) ?_)
+  refine congrArg (List.cons _) (congrArg (HAppend.hAppend _) ?_)
   dsimp only
   induction r.rest with
   | nil => rfl
   | cons x l ih =>
-    rw [List.map_cons, List.flatMap_cons, List.flatMap_cons, ih, path, List.map_append, List.map_cons]
+    show (Sum.inr (h x.1) :: ((x.2.map (SStep.rename f)).map Sum.inl ++
+        (l.map fun x => (h x.1, x.2.map (SStep.rename f))).flatMap fun x => Sum.inr x.1 :: x.2.map Sum.inl) :
+          List DeclaredStep) =
+      (Sum.inr x.1 :: (x.2.map Sum.inl ++ l.flatMap fun x => Sum.inr x.1 :: x.2.map Sum.inl) :
+        List DeclaredStep).map (DeclaredStep.map f h)
+    rw [ih, path, List.map_cons, List.map_append]
     rfl
 
 theorem RowRegion.tail_rename (f : String → String) (r : RowRegion) :
@@ -154,9 +159,10 @@ theorem RowRegion.tail_rename (f : String → String) (r : RowRegion) :
   rw [after_map, readRowSteps_map (rename_selections f)]
 
 theorem RowRegion.tail_reached (r : RowRegion) : r.reached.tail = r.tail.map (RegionStep.map id SRowSelection.atBody) := by
-  have same : r.reached = { path := r.path.map (SStep.rename id), selection := r.selection.atBody,
-      suffix := r.suffix.map (SStep.rename id),
-      rest := r.rest.map fun x => (x.1.atBody, x.2.map (SStep.rename id)) } := by
+  have same : r.reached =
+      { path := r.path.map (SStep.rename id), selection := r.selection.atBody,
+        suffix := r.suffix.map (SStep.rename id),
+        rest := r.rest.map fun x => (x.1.atBody, x.2.map (SStep.rename id)) } := by
     have none_ : ∀ p : SPath, p.map (SStep.rename id) = p := fun p =>
       (List.map_congr_left fun s _ => s.rename_id).trans (List.map_id p)
     simp only [none_]
@@ -244,9 +250,11 @@ theorem readRowSteps_positions : ∀ (t : List DeclaredStep) (n : String),
         cases sel with
         | whole => exact ⟨fun h => up (one h), fun h => up (run h)⟩
         | measure m =>
-          refine ⟨single (.measure m) fun hn => nomatch hn, ?_⟩
+          refine ⟨single (.measure m) (fun hn => nomatch hn), ?_⟩
           by_cases e : m = "len"
-          · subst e
+          · have shape : (readRowSteps (.inr (.measure m) :: t)).2 = ([.count], (readRowSteps t).1) := by
+              simp [readRowSteps, e]
+            rw [shape]
             rintro (⟨p, hp, hn⟩ | h)
             · have e : p = .count := List.mem_singleton.mp hp
               rw [e] at hn
@@ -306,8 +314,8 @@ private theorem pick_rename {f : String → String} {eval read : Term → Option
   cases p with
   | «at» x => exact congrArg RunPick.at (same x List.mem_cons_self)
   | within lo hi =>
-    show RunPick.within _ _ = RunPick.within _ _
-    rw [same lo List.mem_cons_self, same hi (List.mem_cons_of_mem _ List.mem_cons_self)]
+    exact congr (congrArg RunPick.within (same lo List.mem_cons_self))
+      (same hi (List.mem_cons_of_mem _ List.mem_cons_self))
   | count => rfl
 
 theorem SStep.observed_rename {f : String → String} {eval read : Term → Option Int} {s : SStep}
@@ -445,7 +453,7 @@ theorem RowRegion.positions_rename (f : String → String) (r : RowRegion) :
       | index n => exact congrArg (List.cons (f n)) ih
   have sel (s : SRowSelection) : (s.rename f).positions = s.positions.map f := by cases s <;> rfl
   simp only [RowRegion.rename, RowRegion.positions, path, sel, List.map_append]
-  refine congrArg (_ ++ ·) ?_
+  refine congrArg (HAppend.hAppend _) ?_
   induction r.rest with
   | nil => rfl
   | cons x l ih => simp only [List.map_cons, List.flatMap_cons, List.map_append, path, sel, ih]
@@ -458,7 +466,7 @@ theorem RowRegion.positions_reached (r : RowRegion) : r.reached.positions = r.po
       split <;> rfl
     | _ => rfl
   simp only [RowRegion.reached, RowRegion.positions, sel]
-  refine congrArg (_ ++ ·) ?_
+  refine congrArg (HAppend.hAppend _) ?_
   induction r.rest with
   | nil => rfl
   | cons x l ih => simp only [List.map_cons, List.flatMap_cons, sel, ih]
