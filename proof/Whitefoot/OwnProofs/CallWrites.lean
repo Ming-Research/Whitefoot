@@ -1147,7 +1147,7 @@ private theorem own_spares (at' : w.At m) (h : R.StepFrom m w.call.strand st m')
   · obtain ⟨f, callers, store, evs, ctl, stack, res⟩ := row_of_stepFrom h pending mode
     have run := SharesKept.running_of h pending mode stack
     obtain ⟨n', e', control, eq'⟩ := rowStep_of_stepFrom h pending mode stack res
-    obtain ⟨_, _, _, _, _, _, here⟩ := SharesKept.at_of_outside reach run res
+    obtain ⟨_, _, _, _, _, _, here⟩ := SharesKept.at_of reach run res
     have kind := controlMatches_realizable here.control
     have quiet : OtherStrands.Quiet w.Kept (m.afterRow w.call.strand store evs) (m.afterRow w.call.strand store evs) :=
       .refl ((Machine.afterRow_record _ _ _ _).trans recording)

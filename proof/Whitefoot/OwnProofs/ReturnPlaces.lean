@@ -238,6 +238,9 @@ theorem library_apart (reach : R.Reached m) (run : R.AgreedRun m) (running : R.R
     {a : Access} (mem : a ∈ RowEvent.accesses evs) (written : a.kind ≠ .read) : a.place.overlaps q = false := by
   have strand := List.mem_of_find?_eq_some running.2.2.1
   have suffix : (above :: g :: rest) <:+ st.frames := ⟨younger, split.symm⟩
+  have low : (above :: g :: rest) <:+ (f :: callers) := by
+    rw [← stack]
+    exact suffix
   rcases library.under res mem written with ⟨x, root⟩ | ⟨fn, b, at_, body, w, hw, cover⟩
   · exact ov_overlaps_of_root fun same =>
       outer_binding reach strand (by rw [stack]; exact List.mem_cons_self) out x (same.symm.trans root)
@@ -247,7 +250,7 @@ theorem library_apart (reach : R.Reached m) (run : R.AgreedRun m) (running : R.R
     pending_of_suspended callers [] f waiting younger above g rest (stack.symm.trans split) q hq
   have foot := WaitingWrites.dest_foot reach running suffix hq (Bool.and_eq_true_iff.mp position).1
   obtain ⟨⟨_, _, body', _, waits⟩, place⟩ := WaitingWrites.stack_below (p := a.place) reach callers [] f waiting
-    (by rw [← stack]; exact order) (.inl ⟨w, ⟨fn, b, at_, body, hw⟩, cover⟩) (by rw [← stack]; exact suffix)
+    (by rw [← stack]; exact order) (.inl ⟨w, ⟨fn, b, at_, body, hw⟩, cover⟩) low
   have prot : q ∈ protectedDest R.tc body' g.act above.dests := by
     by_cases h : q ∈ protectedDest R.tc body' g.act above.dests
     · exact h
