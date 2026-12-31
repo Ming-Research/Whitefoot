@@ -1,0 +1,248 @@
+struct Holder {
+  tag: u64;
+  cells: Box<Array<u64>>;
+}
+
+struct Cell {
+  sum: u64;
+  other: u64;
+}
+
+fn wrong(cells: &Box<Array<u64>>) -> bad: Bool reads(cells) {
+  let count = cells^.inner.len;
+  let bad = False();
+  for (i in 0_u64..count) {
+    if cells^.inner[i] != 923015048159958128_u64 {
+      set bad = True();
+    }
+  }
+  return bad;
+}
+
+fn rows() -> made: Box<Array<u64>> pure {
+  let cells = box_array_filled::<u64>(count: 64_u64, value: 0_u64);
+  for (i in 0_u64..64_u64) {
+    for (j in 0_u64..100000_u64) {
+      let x = j *wrap 11400714819323198485_u64;
+      set cells.inner[i] = cells.inner[i] +wrap x;
+    }
+  }
+  return move cells;
+}
+
+fn guarded() -> made: Box<Array<u64>> pure {
+  doc "Only the first outer iteration touches an element; the others still run their inner loop.";
+  let cells = box_array_filled::<u64>(count: 1024_u64, value: 0_u64);
+  for (i in 0_u64..64_u64) {
+    if i == 0_u64 {
+      set cells.inner[0_u64] = 7_u64;
+    }
+    for (j in 0_u64..100000_u64) {
+      if i == 0_u64 {
+        set cells.inner[0_u64] = cells.inner[0_u64] +wrap 1_u64;
+      }
+    }
+  }
+  return move cells;
+}
+
+fn ordered() -> made: Box<Array<u64>> pure {
+  doc "The control: the outer iterations depend on one another and run in order.";
+  let cells = box_array_filled::<u64>(count: 64_u64, value: 0_u64);
+  let last = 1_u64;
+  for (i in 0_u64..64_u64) {
+    let scaled = last *wrap 3_u64;
+    set last = scaled +wrap i;
+    for (j in 0_u64..100000_u64) {
+      let x = j *wrap 11400714819323198485_u64;
+      set cells.inner[i] = cells.inner[i] +wrap x;
+    }
+  }
+  return move cells;
+}
+
+fn field() -> made: Box<Array<u64>> pure {
+  let fresh = box_array_filled::<u64>(count: 64_u64, value: 0_u64);
+  let holder = Holder(tag: 1_u64, cells: move fresh);
+  for (i in 0_u64..64_u64) {
+    for (j in 0_u64..100000_u64) {
+      let x = j *wrap 11400714819323198485_u64;
+      set holder.cells.inner[i] = holder.cells.inner[i] +wrap x;
+    }
+  }
+  let Holder(tag: unused_tag, cells: made) = move holder;
+  return move made;
+}
+
+fn records() -> bad: Bool pure {
+  let seed = Cell(sum: 0_u64, other: 5_u64);
+  let cells = box_array_filled::<Cell>(count: 64_u64, value: seed);
+  for (i in 0_u64..64_u64) {
+    for (j in 0_u64..100000_u64) {
+      let x = j *wrap 11400714819323198485_u64;
+      set cells.inner[i].sum = cells.inner[i].sum +wrap x;
+    }
+  }
+  let bad = False();
+  for (i in 0_u64..64_u64) {
+    if cells.inner[i].sum != 923015048159958128_u64 {
+      set bad = True();
+    }
+    if cells.inner[i].other != 5_u64 {
+      set bad = True();
+    }
+  }
+  return bad;
+}
+
+fn window() -> bad: Bool pure {
+  let seed = array_filled::<u64, 64>(value: 0_u64);
+  let cells = slots_from_array::<u64, 64>(values: seed);
+  for (i in 0_u64..64_u64) {
+    for (j in 0_u64..100000_u64) {
+      let x = j *wrap 11400714819323198485_u64;
+      set cells[i] = cells[i] +wrap x;
+    }
+  }
+  let bad = False();
+  for (i in 0_u64..64_u64) {
+    if cells[i] != 923015048159958128_u64 {
+      set bad = True();
+    }
+  }
+  return bad;
+}
+
+fn row(cells: &Box<Array<u64>>, i: u64) -> result: unit writes(cells.inner[i]) contract {
+  requires i < cells^.inner.len;
+} {
+  for (j in 0_u64..100000_u64) {
+    let x = j *wrap 11400714819323198485_u64;
+    set cells^.inner[i] = cells^.inner[i] +wrap x;
+  }
+  return unit;
+}
+
+fn callee() -> made: Box<Array<u64>> pure {
+  let cells = box_array_filled::<u64>(count: 64_u64, value: 0_u64);
+  for (i in 0_u64..64_u64) {
+    row(cells: &cells, i: i);
+  }
+  return move cells;
+}
+
+fn add(cells: &Box<Array<u64>>, i: u64, x: u64) -> result: unit writes(cells.inner[i]) contract {
+  requires i < cells^.inner.len;
+} {
+  set cells^.inner[i] = cells^.inner[i] +wrap x;
+  return unit;
+}
+
+fn helper() -> made: Box<Array<u64>> pure {
+  let cells = box_array_filled::<u64>(count: 64_u64, value: 0_u64);
+  for (i in 0_u64..64_u64) {
+    for (j in 0_u64..100000_u64) {
+      let x = j *wrap 11400714819323198485_u64;
+      add(cells: &cells, i: i, x: x);
+    }
+  }
+  return move cells;
+}
+
+fn three() -> made: Box<Array<u64>> pure {
+  let cells = box_array_filled::<u64>(count: 64_u64, value: 0_u64);
+  for (a in 0_u64..8_u64) {
+    for (b in 0_u64..8_u64) {
+      let base = a * 8_u64;
+      let i = base + b;
+      for (j in 0_u64..100000_u64) {
+        let x = j *wrap 11400714819323198485_u64;
+        set cells.inner[i] = cells.inner[i] +wrap x;
+      }
+    }
+  }
+  return move cells;
+}
+
+fn inline_row(cells: &Array<u64, 64>, i: u64) -> result: unit writes(cells[i]) contract {
+  requires i < 64_u64;
+} {
+  for (j in 0_u64..100000_u64) {
+    let x = j *wrap 11400714819323198485_u64;
+    set cells^[i] = cells^[i] +wrap x;
+  }
+  return unit;
+}
+
+fn adjacent() -> bad: Bool pure {
+  doc "Two adjacent calls overlap; the enclosing loop runs in order.";
+  let cells = array_filled::<u64, 64>(value: 0_u64);
+  let last = 1_u64;
+  for (i in 0_u64..32_u64) {
+    let scaled = last *wrap 3_u64;
+    set last = scaled +wrap i;
+    let k = i + 32_u64;
+    inline_row(cells: &cells, i: i);
+    inline_row(cells: &cells, i: k);
+  }
+  let bad = False();
+  for (i in 0_u64..64_u64) {
+    if cells[i] != 923015048159958128_u64 {
+      set bad = True();
+    }
+  }
+  return bad;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  doc "Every row receives the sum of j *wrap 11400714819323198485 for j below 100000, which is 923015048159958128 modulo two to the sixty-fourth. An inner join that writes an element its own iterations left alone overwrites the sum of another outer iteration.";
+  let made_rows = rows();
+  let bad_rows = wrong(cells: &made_rows);
+  if bad_rows {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let made_guarded = guarded();
+  if 0_u64 < made_guarded.inner.len {
+    if made_guarded.inner[0_u64] != 100007_u64 {
+      return std::process::exit_status(code: 2_u8);
+    }
+  }
+  let made_ordered = ordered();
+  let bad_ordered = wrong(cells: &made_ordered);
+  if bad_ordered {
+    return std::process::exit_status(code: 3_u8);
+  }
+  let made_field = field();
+  let bad_field = wrong(cells: &made_field);
+  if bad_field {
+    return std::process::exit_status(code: 4_u8);
+  }
+  let bad_records = records();
+  if bad_records {
+    return std::process::exit_status(code: 5_u8);
+  }
+  let bad_window = window();
+  if bad_window {
+    return std::process::exit_status(code: 6_u8);
+  }
+  let made_callee = callee();
+  let bad_callee = wrong(cells: &made_callee);
+  if bad_callee {
+    return std::process::exit_status(code: 7_u8);
+  }
+  let made_helper = helper();
+  let bad_helper = wrong(cells: &made_helper);
+  if bad_helper {
+    return std::process::exit_status(code: 8_u8);
+  }
+  let made_three = three();
+  let bad_three = wrong(cells: &made_three);
+  if bad_three {
+    return std::process::exit_status(code: 9_u8);
+  }
+  let bad_adjacent = adjacent();
+  if bad_adjacent {
+    return std::process::exit_status(code: 10_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}

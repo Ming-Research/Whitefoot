@@ -205,6 +205,46 @@ fn indexed_ir_contains_private_fill_ordered_combine_and_release() {
     }
 }
 
+/// The join reads and writes no element its leaf left at the identity: an
+/// enclosing split may be writing it meanwhile. It decides from the private
+/// cell alone, before it forms the element's address, in the dense slabs of a
+/// loop that updates its array itself and in the blocks of one whose helper
+/// does.
+#[test]
+fn the_join_decides_from_the_private_cell_before_it_touches_the_element() {
+    for (program, functions) in [
+        (PROGRAM, ["histogram", "extrema", "products"].as_slice()),
+        (
+            CALL_PROGRAM,
+            ["call_histogram", "slots_histogram"].as_slice(),
+        ),
+    ] {
+        let module = emit_with_overlap(program);
+        for name in functions {
+            let body = super::emitted_body(&module, name);
+            let mut joins = 0;
+            for join in body.split(".combine.head:\n").skip(1) {
+                let end = join.find("wf__heap_give").unwrap_or(join.len());
+                let join = &join[..end];
+                let decided = join
+                    .find(".untouched = icmp eq ")
+                    .unwrap_or_else(|| panic!("{name}: the join tests no private cell:\n{join}"));
+                let (before, after) = join.split_at(decided);
+                assert_eq!(before.matches(" = load i").count(), 1, "{name}:\n{join}");
+                assert!(before.contains(".right = load i"), "{name}:\n{join}");
+                assert!(!before.contains("store "), "{name}:\n{join}");
+                assert!(
+                    after.find("br i1 ") < after.find(".left = load i")
+                        && after.contains("store i"),
+                    "{name}:\n{join}"
+                );
+                joins += 1;
+            }
+            assert!(joins > 0, "{name}:\n{body}");
+        }
+    }
+}
+
 /// Force an allowance at the ordinary runtime query, then observe actual
 /// private allocations and leaf invocations. A correct answer reached only
 /// through the sequential clone fails the observer.
@@ -795,6 +835,233 @@ fn indexed_bitwise_and_boolean_combines_match_an_independent_oracle_across_force
     std::fs::remove_dir_all(directory).expect("remove operation artifacts");
 }
 
+/// One operation an indexed family combines under, with what the four touched
+/// cells receive. Cell 0 receives `amount`, cell 1 the identity, cell 2 the
+/// two values of `pair` by turns, which cancel, and cell 3 `other`.
+struct Combined<T> {
+    name: &'static str,
+    update: &'static str,
+    combine: fn(T, T) -> T,
+    incoming: T,
+    identity: T,
+    amount: T,
+    pair: [T; 2],
+    other: T,
+}
+
+const WORDS: [Combined<u64>; 8] = [
+    Combined {
+        name: "add_wrap",
+        update: "cells.inner[bucket] +wrap amount",
+        combine: u64::wrapping_add,
+        incoming: 11,
+        identity: 0,
+        amount: 3,
+        pair: [1, u64::MAX],
+        other: 1 << 60,
+    },
+    Combined {
+        name: "add_sat",
+        update: "cells.inner[bucket] +sat amount",
+        combine: u64::saturating_add,
+        incoming: 11,
+        identity: 0,
+        amount: 3,
+        pair: [0, 0],
+        other: 1 << 60,
+    },
+    Combined {
+        name: "multiply_wrap",
+        update: "cells.inner[bucket] *wrap amount",
+        combine: u64::wrapping_mul,
+        incoming: 11,
+        identity: 1,
+        amount: 3,
+        // Three and its inverse modulo two to the sixty-fourth.
+        pair: [3, 12_297_829_382_473_034_411],
+        other: 5,
+    },
+    Combined {
+        name: "bit_and",
+        update: "iand(cells.inner[bucket], amount)",
+        combine: |cell, amount| cell & amount,
+        incoming: 0xFF,
+        identity: u64::MAX,
+        amount: 0xF0,
+        pair: [u64::MAX, u64::MAX],
+        other: 0x0F,
+    },
+    Combined {
+        name: "bit_or",
+        update: "ior(cells.inner[bucket], amount)",
+        combine: |cell, amount| cell | amount,
+        incoming: 0x0F,
+        identity: 0,
+        amount: 0xF0,
+        pair: [0, 0],
+        other: 0x100,
+    },
+    Combined {
+        name: "bit_xor",
+        update: "ixor(cells.inner[bucket], amount)",
+        combine: |cell, amount| cell ^ amount,
+        incoming: 0x0F,
+        identity: 0,
+        amount: 0xF0,
+        pair: [5, 5],
+        other: 0x101,
+    },
+    Combined {
+        name: "minimum",
+        update: "imin(cells.inner[bucket], amount)",
+        combine: Ord::min,
+        incoming: 11,
+        identity: u64::MAX,
+        amount: 3,
+        pair: [u64::MAX, u64::MAX],
+        other: 12,
+    },
+    Combined {
+        name: "maximum",
+        update: "imax(cells.inner[bucket], amount)",
+        combine: Ord::max,
+        incoming: 11,
+        identity: 0,
+        amount: 3,
+        pair: [0, 0],
+        other: 12,
+    },
+];
+
+const FLAGS: [Combined<bool>; 3] = [
+    Combined {
+        name: "flag_and",
+        update: "band(cells.inner[bucket], amount)",
+        combine: |cell, amount| cell & amount,
+        incoming: true,
+        identity: true,
+        amount: false,
+        pair: [true, true],
+        other: true,
+    },
+    Combined {
+        name: "flag_or",
+        update: "bor(cells.inner[bucket], amount)",
+        combine: |cell, amount| cell | amount,
+        incoming: false,
+        identity: false,
+        amount: true,
+        pair: [false, false],
+        other: false,
+    },
+    Combined {
+        name: "flag_xor",
+        update: "bxor(cells.inner[bucket], amount)",
+        combine: |cell, amount| cell ^ amount,
+        incoming: true,
+        identity: false,
+        amount: true,
+        pair: [true, true],
+        other: true,
+    },
+];
+
+impl<T: Copy> Combined<T> {
+    /// What iteration `i` contributes to the cell `i % 4`.
+    fn contribution(&self, i: u64) -> T {
+        match i % 4 {
+            0 => self.amount,
+            1 => self.identity,
+            2 => self.pair[usize::from(i % 8 != 2)],
+            _ => self.other,
+        }
+    }
+
+    fn cells(&self) -> [T; CELLS] {
+        let mut cells = [self.incoming; CELLS];
+        for i in 0..ITERATIONS {
+            let cell = &mut cells[(i % 4) as usize];
+            *cell = (self.combine)(*cell, self.contribution(i));
+        }
+        cells
+    }
+
+    fn function(&self, ty: &str, literal: impl Fn(T) -> String) -> String {
+        format!(
+            "fn {name}() -> made: Box<Array<{ty}>> pure {{\n  let incoming = {incoming};\n  let cells = box_array_filled::<{ty}>(count: 8_u64, value: incoming);\n  for (i in 0_u64..{ITERATIONS}_u64) {{\n    let bucket = i % 4_u64;\n    let phase = i % 8_u64;\n    let amount = {amount};\n    if bucket == 1_u64 {{\n      set amount = {identity};\n    }} else if bucket == 3_u64 {{\n      set amount = {other};\n    }} else if phase == 2_u64 {{\n      set amount = {first};\n    }} else if phase == 6_u64 {{\n      set amount = {second};\n    }}\n    set cells.inner[bucket] = {update};\n  }}\n  return move cells;\n}}\n\n",
+            name = self.name,
+            update = self.update,
+            incoming = literal(self.incoming),
+            amount = literal(self.amount),
+            identity = literal(self.identity),
+            other = literal(self.other),
+            first = literal(self.pair[0]),
+            second = literal(self.pair[1]),
+        )
+    }
+}
+
+/// Every admitted operation keeps the cells no iteration touches and those
+/// whose contributions combine to its identity, each with an incoming value
+/// of its own, beside cells it changes. The expected cells come from the
+/// operations of Rust.
+#[test]
+fn every_operation_keeps_untouched_cells_and_cells_that_receive_the_identity() {
+    let word = |value: u64| format!("{value}_u64");
+    let flag = |value: bool| if value { "True()" } else { "False()" }.to_owned();
+    let mut source = String::new();
+    let mut main = String::from("fn main() -> status: std::process::ExitStatus pure {\n");
+    let mut names = Vec::new();
+    let mut check = |name: &str, tests: Vec<String>| {
+        let ordinal = names.len();
+        main.push_str(&format!(
+            "  let res_{name} = {name}();\n  if res_{name}.inner.len != 8_u64 {{\n    return std::process::exit_status(code: {}_u8);\n  }}\n",
+            200 + ordinal
+        ));
+        for (cell, test) in tests.iter().enumerate() {
+            main.push_str(&format!(
+                "  let seen_{name}_{cell} = res_{name}.inner[{cell}_u64];\n{test}    return std::process::exit_status(code: {}_u8);\n  }}\n",
+                16 * ordinal + cell + 1
+            ));
+        }
+        names.push(name.to_owned());
+    };
+    for operation in &WORDS {
+        source.push_str(&operation.function("u64", word));
+        let cells = operation.cells();
+        assert_eq!(cells[1], operation.incoming, "{}", operation.name);
+        assert_eq!(cells[2], operation.incoming, "{}", operation.name);
+        let tests = cells.iter().enumerate().map(|(cell, value)| {
+            format!("  if seen_{}_{cell} != {value}_u64 {{\n", operation.name)
+        });
+        check(operation.name, tests.collect());
+    }
+    for operation in &FLAGS {
+        source.push_str(&operation.function("Bool", flag));
+        let tests = operation.cells().into_iter().enumerate();
+        let tests = tests.map(|(cell, value)| {
+            let seen = format!("seen_{}_{cell}", operation.name);
+            if value {
+                format!("  let not_{seen} = bnot({seen});\n  if not_{seen} {{\n")
+            } else {
+                format!("  if {seen} {{\n")
+            }
+        });
+        check(operation.name, tests.collect());
+    }
+    main.push_str("  return std::process::exit_status(code: 0_u8);\n}\n");
+    source.push_str(&main);
+    let directory = test_directory();
+    let executable = observed_executable(&source, &[], &directory);
+    let count = names.len();
+    for (zero, allocations, leaves) in [(false, count, 4 * count), (true, 0, count)] {
+        let report = run_observed(&executable, zero);
+        let expected = format!("indexed allocations={allocations} leaves={leaves}\n");
+        assert!(report.contains(&expected), "{expected}{report}");
+    }
+    std::fs::remove_dir_all(directory).expect("remove operation artifacts");
+}
+
 const OUTER_SHARED: u64 = 32;
 const OUTER_OWNED: u64 = 64;
 const INNER: u64 = 4096;
@@ -979,6 +1246,67 @@ fn indexed_reductions_split_inside_a_split_and_release_every_nested_private_rang
         (1 + OUTER_SHARED) + (1 + OUTER_OWNED)
     );
     assert!(report.contains(&expected), "{expected}{report}");
+    std::fs::remove_dir_all(directory).expect("remove nested artifacts");
+}
+
+/// Each outer iteration accumulates into one element of its own of an array
+/// that outlives them all.
+#[test]
+fn iterations_that_own_their_elements_split_with_their_inner_loops() {
+    let mut source = String::from(
+        r#"fn disjoint_rows() -> made: Box<Array<u64>> pure {
+  let cells = box_array_filled::<u64>(count: 8_u64, value: 5_u64);
+  for (batch in 0_u64..8_u64) {
+    for (offset in 0_u64..4096_u64) {
+      let scaled = offset *wrap 11400714819323198485_u64;
+      let amount = scaled +wrap batch;
+      set cells.inner[batch] = cells.inner[batch] +wrap amount;
+    }
+  }
+  return move cells;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let made = disjoint_rows();
+  if made.inner.len != 8_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+"#,
+    );
+    for batch in 0..CELLS as u64 {
+        let expected = (0..INNER).fold(5_u64, |cell, offset| {
+            cell.wrapping_add(offset.wrapping_mul(11_400_714_819_323_198_485))
+                .wrapping_add(batch)
+        });
+        source.push_str(&format!(
+            "  if made.inner[{batch}_u64] != {expected}_u64 {{\n    return std::process::exit_status(code: {}_u8);\n  }}\n",
+            10 + batch
+        ));
+    }
+    source.push_str("  return std::process::exit_status(code: 0_u8);\n}\n");
+    let module = emit_with_overlap(source.as_bytes());
+    let chunks = chunk_bodies(&module, "disjoint_rows");
+    assert_eq!(chunks.len(), 2, "outer and inner chunk\n{module}");
+    let outer = chunks
+        .iter()
+        .filter(|chunk| enters_a_splitter(chunk))
+        .collect::<Vec<_>>();
+    let [outer] = outer.as_slice() else {
+        panic!("exactly the outer chunk enters the inner splitter\n{module}");
+    };
+    assert!(outer.contains(".allocation = call ptr @wf__heap_take"));
+    assert!(
+        !super::emitted_body(&module, "disjoint_rows")
+            .contains(".allocation = call ptr @wf__heap_take"),
+        "the outer split needs no private range"
+    );
+    let directory = test_directory();
+    let executable = observed_executable(&source, &["disjoint_rows"], &directory);
+    let report = run_observed(&executable, false);
+    assert!(
+        report.contains("indexed allocations=8 leaves=36\n"),
+        "{report}"
+    );
     std::fs::remove_dir_all(directory).expect("remove nested artifacts");
 }
 
