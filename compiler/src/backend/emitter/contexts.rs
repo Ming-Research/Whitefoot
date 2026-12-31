@@ -17,7 +17,7 @@
 //! start's await joins before it reads the slot [WAIT-3].
 //!
 //! Nothing here can be refused. Every started call runs as a context of its
-//! own (design/compiler/waiting-contexts.md), so there is
+//! own (design/decisions/runtime/waiting-contexts.md), so there is
 //! no fallback that runs the call inline: running it inline would wait for
 //! it. The runtime symbols are the completion bridge's, which every program
 //! links, and they begin `wf__` so no source name can reach them.

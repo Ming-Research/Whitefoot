@@ -464,21 +464,17 @@ fn check_case_directory(case: &str) -> Result<(), crate::CompilationFailure> {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../tests/conformance/cases")
         .join(case);
-    let graph = match crate::form_module_program_graph(
+    let (graph, sources) = match crate::read_module_program(
         &root.join("modules.wfg"),
         crate::CompilerLimits::default(),
     ) {
-        Ok(graph) => graph,
+        Ok(program) => program,
         Err(crate::ModuleProgramFailure::Compilation(failure)) => return Err(failure),
         Err(crate::ModuleProgramFailure::Discovery(failure)) => panic!("{case}: {failure}"),
     };
-    let sources = crate::discover_module_sources(&root, &graph).expect("read the case's records");
     let inputs = sources
         .iter()
-        .map(|source| {
-            SourceInput::new(&source.logical_path, &source.bytes)
-                .in_module(source.module, source.role)
-        })
+        .map(crate::ModuleSourceFile::input_with_logical_display)
         .collect::<Vec<_>>();
     crate::check_module_program(&graph, &inputs, crate::CompilerLimits::default())
 }

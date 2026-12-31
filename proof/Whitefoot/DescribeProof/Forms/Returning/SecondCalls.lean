@@ -58,7 +58,7 @@ theorem Here.second_call_stops (h : Here R src m prior s f strand fn s0 st0 inpu
     (why : String) (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .stuck why)
     (owner : stuckOwner why = some .operations) : R.SiteReached src := by
   refine CallTaken.call_stops argumentBorrowsPresent targets H now h.ready source h.at_ passes
-    (by rw [second]; decide) h.state ⟨_, h.traced, .inl rfl⟩ ?_ ran owner
+    (by rw [second]; decide) h.state h.walked.stands ?_ ran owner
   intro g tree rd fuel written at_
   obtain rfl := Option.some.inj (h.fn_.symm.trans at_.found)
   obtain ⟨_, move, moves, opening⟩ := h.taking_second H.base.accepts H.base.reads group second

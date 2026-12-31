@@ -129,21 +129,50 @@ def BindingBack {σ : StateSetting} (m : Machine SourcePt) (f : Frame SourcePt) 
     ∀ held, m.store.root? (.binding f.readAct x) = some held →
       RootAlike (t.store.root? (.binding f.readAct x)) (some held)
 
+/-- Only a join needs preservation during the wait for children. -/
+def JoinInterval (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
+    (prior : List (Machine SourcePt)) (s : StrandId) (f : Frame SourcePt) : Prop :=
+  ∀ {n earlier g strand store events next} {n1 : Machine SourcePt},
+    CallRow R src prior s f.readAct n earlier g strand store events (.join next) →
+    (n1 :: n :: earlier) <:+ (m :: prior) →
+    ∃ st1, n1.strand? s = some st1 ∧ SameOn (Readable ActOrder.machine.home s st1.holding) n1.store m.store ∧
+      ∃ new : List Event, m.trace = n1.trace ++ new.toArray ∧
+        ∀ e ∈ new, EvApart (Readable ActOrder.machine.home s st1.holding) e
+
+/-- Facts about the suffix from the row to its next arrival. -/
+structure MomentSteps (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart)
+    (received : start.Formed) (m : Machine SourcePt) (prior : List (Machine SourcePt))
+    (s : StrandId) (f : Frame SourcePt) : Prop where
+  mine : f.readAct.1 = s
+  reads : ∀ {u : Machine SourcePt} {xs} {st : Strand SourcePt} {g : Frame SourcePt},
+    (u :: xs) <:+ (m :: prior) → u.strand? s = some st → g ∈ st.frames → g.readAct = g.act
+  leaves : ∀ {u xs g st store events c}, CallRow R src prior s f.readAct u xs g st store events c →
+    u.record = true ∧ ∃ v, (v :: u :: xs) <:+ (m :: prior) ∧ stepBy (R.started src start received) env u s = some v
+  running : ∀ {u : Machine SourcePt} {xs : List (Machine SourcePt)} {st : Strand SourcePt} {g : Frame SourcePt} {callers},
+    u.strand? s = some st → st.mode = .run → st.frames = g :: callers →
+    g.act = f.readAct → (u :: xs) <:+ (m :: prior) →
+    (∀ n rest, (n :: rest) <:+ prior → xs.length ≤ rest.length → ∀ h, h.act = f.readAct → ¬ Ready n s h) →
+    ∃ st', m.strand? s = some st' ∧ st'.mode = .run ∧ st'.frames = g :: callers ∧
+      (∀ b, RootSince (.binding f.readAct b) st.pending st'.pending u.store m.store) ∧
+      ∃ new : List Event, m.trace = u.trace ++ new.toArray ∧ (∀ e ∈ new, Elsewhere f.readAct e) ∧
+        ∀ p walk, Pending.release p walk ∈ st.pending → OwedOrMade st'.pending new p walk
+  joined : JoinInterval R src m prior s f
+
 /-- A binding of the activation at an arrival's machine and at its moment.
 
 - A reference valid at the machine was valid at the moment, with the ends of
   the scopes that a state on the way has no more.
 - What the binding holds at the machine it held at the moment, or both hold an
   owned value. -/
-theorem moment_back {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : LandsAt w permits src env start received m) {prior : List (Machine SourcePt)}
-    (ex : Execution (R.started src start received) env (m :: prior)) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f)
-    (arrives : Reader.Arrives (m :: prior) s f) {t : MomentView} {ends : List Root}
+theorem moment_back_of_steps {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId}
+    {f : Frame SourcePt} (h : MomentSteps R src env start received m prior s f) (ready : Ready m s f)
+    {t : MomentView} {ends : List Root}
     (moment : R.Moment src m prior s f t ends) (state : State (R.setting src)) (x : String) :
     BindingBack m f t ends state x := by
-  -- A row of the activation is of its own frame.
   have coming : ∀ (n : Machine SourcePt) (rest : List (Machine SourcePt)), (n :: rest) <:+ prior → ∀ g : Frame SourcePt,
-      Ready n s g → g.readAct = g.act := fun n rest sub g there =>
-    read_ready (h.earlier ex sub).toLandsAt there
+      Ready n s g → g.readAct = g.act := by
+    rintro n rest sub g ⟨_, st, found, _, _, _, _, frames⟩
+    exact h.reads (sub.trans (List.suffix_cons _ _)) found (by rw [frames]; exact List.mem_cons_self)
   -- A moment whose trace the machine's goes on from, no scope left to end.
   have plain : ∀ (t : Array Event) (new : List Event), m.trace = t ++ new.toArray →
       (∀ e ∈ new, Elsewhere f.readAct e) → Kernel.refValid m.trace (.binding f.readAct x) = true →
@@ -161,9 +190,7 @@ theorem moment_back {w : Witness R} {permits : HostPermits} {m : Machine SourceP
   by_cases exits : ∃ names rel next, c = .scopeExit names rel next
   · obtain ⟨names, rel, next, rfl⟩ := exits
     obtain ⟨rfl, rfl⟩ := what
-    obtain ⟨n1, sub, mine, live1, _⟩ := left_by h ex ready arrives row
-    have owned := (h.earlier ex row.before).source
-    have record := ExitHistory.recording owned
+    obtain ⟨record, n1, sub, mine⟩ := h.leaves row
     have own : g.act = f.readAct := (coming n earlier row.before g row.ready).symm.trans row.own
     obtain ⟨st1, callers, found1, mode1, frames1, due1, store1, scopes, trace1, quiet1, scopeEnds⟩ :=
       exit_step record row.ready row.running row.row mine
@@ -171,7 +198,7 @@ theorem moment_back {w : Witness R} {permits : HostPermits} {m : Machine SourceP
       rw [due1]
       exact List.mem_map.mpr ⟨x, mem, rfl⟩
     obtain ⟨st2, found2, _, _, since, new, trace2, quiet2, owed⟩ :=
-      runs_since (R := w.realized src env start received) (act := f.readAct) found1 mode1 frames1 own prior m ex h.landed sub ready.1
+      h.running found1 mode1 frames1 own sub
         fun n2 rest sub2 size g2 own2 there => row.last n2 rest sub2 (by simp only [List.length_cons] at size; omega) g2
           ((coming n2 rest sub2 g2 there).trans own2) there
     have nothing : st2.pending = [] := by
@@ -249,10 +276,8 @@ theorem moment_back {w : Witness R} {permits : HostPermits} {m : Machine SourceP
   by_cases joins : ∃ next, c = .join next
   · obtain ⟨next, rfl⟩ := joins
     obtain ⟨rfl, n1, sub, rfl⟩ := what
-    obtain ⟨_, _, _, _, at_, _, same, new, trace, apart⟩ := joined_since h ex ready arrives row sub
-    have mine : f.readAct.1 = s := by
-      rw [read_ready h ready]
-      exact ready_own h ready
+    obtain ⟨_, _, same, new, trace, apart⟩ := h.joined row sub
+    have mine := h.mine
     exact ⟨plain n1.trace new trace fun e he q ts b kind y eq => (apart e he).1 q ts b kind (by rw [eq]; exact mine),
       fun held there => .inl (((same.root (.binding f.readAct x) mine).symm.trans there))⟩
   · have what : ends = [] ∧ ∃ n' later, (n' :: later) <:+ (m :: prior) ∧ earlier.length < later.length ∧
@@ -265,9 +290,9 @@ theorem moment_back {w : Witness R} {permits : HostPermits} {m : Machine SourceP
       · exact what
     obtain ⟨rfl, n', later, sub, after, ⟨st, g', callers, found, mode, frames, read⟩, _, rfl⟩ := what
     have own : g'.act = f.readAct := by
-      rw [← read_own (h.suffix ex sub) found (by rw [frames]; exact List.mem_cons_self), read]
+      rw [← h.reads (g := g') sub found (by rw [frames]; exact List.mem_cons_self), read]
     obtain ⟨_, _, _, _, since, new, trace, quiet, _⟩ :=
-      runs_since (R := w.realized src env start received) (act := f.readAct) found mode frames own prior m ex h.landed sub ready.1
+      h.running found mode frames own sub
         fun n2 rest sub2 size g2 own2 there => row.last n2 rest sub2 (by omega) g2
           ((coming n2 rest sub2 g2 there).trans own2) there
     refine ⟨plain n'.trace new trace quiet, fun held there => ?_⟩
@@ -276,6 +301,25 @@ theorem moment_back {w : Witness R} {permits : HostPermits} {m : Machine SourceP
       cases none_
     rw [there] at alike
     exact alike
+
+theorem moment_back {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : LandsAt w permits src env start received m) {prior : List (Machine SourcePt)}
+    (ex : Execution (R.started src start received) env (m :: prior)) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f)
+    (arrives : Reader.Arrives (m :: prior) s f) {t : MomentView} {ends : List Root}
+    (moment : R.Moment src m prior s f t ends) (state : State (R.setting src)) (x : String) :
+    BindingBack m f t ends state x := by
+  refine moment_back_of_steps (env := env) (received := received) ⟨?_, ?_, ?_, ?_, ?_⟩ ready moment state x
+  · rw [read_ready h ready]
+    exact ready_own h ready
+  · intro u xs st g sub found mem
+    exact read_own (h.suffix ex sub) found mem
+  · intro u xs g st store events c row
+    obtain ⟨v, sub, step, _, _⟩ := left_by h ex ready arrives row
+    exact ⟨ExitHistory.recording (h.earlier ex row.before).source, v, sub, step⟩
+  · intro u xs st g callers found mode frames own sub none_
+    exact runs_since (R := w.realized src env start received) found mode frames own prior m ex h.landed sub ready.1 none_
+  · intro n earlier g strand store events next n1 row sub
+    obtain ⟨st1, _, found, _, _, _, same, rest⟩ := joined_since h ex ready arrives row sub
+    exact ⟨st1, found, same, rest⟩
 
 /-- Validity at the earlier moment needs only the binding transport
 for this arrival and the reading of validity from the trace. -/

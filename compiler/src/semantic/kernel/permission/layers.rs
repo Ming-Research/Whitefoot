@@ -43,7 +43,7 @@ use super::super::sources::Gap;
 use super::super::state::{State, StateFailure};
 use super::accumulate::Summaries;
 use super::alone::{Alone, Cut, Found, Judged, Layer, Loop, Pause, Start, Walked, copied};
-use super::judge::{self, Decide, Facts};
+use super::judge::{self, Facts};
 use super::members::Tree;
 use super::{Apart, Overlapping, Permissions, Read, Resting, Verdict, apart};
 use crate::NodePath;
@@ -838,9 +838,9 @@ impl<'a, 'f> Layers<'a, 'f> {
                 Ok(self.uncertified(counted.region, verdict))
             }
             Layer::Loop(counted) => {
-                let verdict = judge::iterations(tree, judged.state, counted.region, summaries, Decide::Standard)?;
+                let verdict = judge::iterations(tree, judged.state, counted.region, summaries)?;
                 Ok(match verdict {
-                    Some((Verdict::NotGranted(overlapping), _)) => Some(self.overlaps(counted.region, Some(overlapping))),
+                    Some(Verdict::NotGranted(overlapping)) => Some(self.overlaps(counted.region, Some(overlapping))),
                     _ => None,
                 })
             }
@@ -960,7 +960,7 @@ impl<'a, 'f> Layers<'a, 'f> {
             let verdict = if certified {
                 Verdict::Granted
             } else {
-                judge::iterations(tree, judged.state, region, summaries, Decide::Standard)?.map_or(Verdict::Granted, |(verdict, _)| verdict)
+                judge::iterations(tree, judged.state, region, summaries)?.unwrap_or(Verdict::Granted)
             };
             let verdict = match verdict {
                 Verdict::Granted if owes => match alone.obligation(judged, tree.body(region), &[])? {
