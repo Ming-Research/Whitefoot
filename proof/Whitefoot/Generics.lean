@@ -703,7 +703,7 @@ def rawArgFaults (sc : NameScope) (inv : Inventory) (pt : Point) (site : Site) (
       else (writtenActualBounds sc inv target pt site ps items).map fun r => (Modules.Stage.semantic, r)
   match fnArgTarget sc q pt site qualifier with
   | .error miss =>
-    if q.single?.isSome && sc.l3.opNames.contains ((q.comps.getLast?).getD "") then
+    if q.single?.isSome && sc.l3.namesOperation ((q.comps.getLast?).getD "") then
       [(Modules.Stage.semantic, condRej "FN-3" 6 site [q.text, "an operation"])]
     else fnArgNameFaults sc q pt site (qualifierSite.getD site) qualifier miss
   | .ok target =>

@@ -87,19 +87,18 @@ variable {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List
 /-- The temporary list used to follow any prefix of a transfer can be
 initialized from the roots alone. Even at a continuation the result node
 cannot denote a reference with a known target. -/
-theorem transfer_kept (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
-    (plain : R.NoLengthReferences src ∧ R.NoEntrySelections src)
+theorem transfer_structure (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
+    (noEntries : R.NoEntrySelections src)
     {p : SPt} {S : State (R.setting src)} {acts : List (Act (R.setting src))}
     (mem : (p, some S, acts) ∈ (R.symbolic src).transfers (R.derives src)) :
-    ∃ made, ActsKept S made acts ∧ (∀ x ∈ made, S.placesKnown x = false) ∧
+    ∃ made, ActsKeptWith (fun _ _ _ => True) S made acts ∧ (∀ x ∈ made, S.placesKnown x = false) ∧
       ∀ v a A, Alive (R.setting src) S v a A → Lasts (R.setting src) S v a made := by
-  have none_ := plain.1 p S acts mem
-  have entries := plain.2 p S acts mem
+  have entries := noEntries p S acts mem
   obtain ⟨formed, start⟩ := transfers_start R src accepts know.reads p S acts mem
   rcases start with ⟨_, kept⟩ | ⟨T, before, info, at_, ok, call, rfl, kept⟩
-  · exact ⟨[], actsKept_of formed kept none_ entries, (fun _ h => nomatch h), fun _ _ A al => ⟨A, al, fun _ h => nomatch h⟩⟩
+  · exact ⟨[], actsKept_of formed kept entries, (fun _ h => nomatch h), fun _ _ A al => ⟨A, al, fun _ h => nomatch h⟩⟩
   · have wf := (Identities.acts_ok know.laws before T (know.states _ _ at_) ok).2
-    refine ⟨_, actsKept_of formed kept none_ entries, ?_, fun v a A al => ⟨A, al, ?_⟩⟩
+    refine ⟨_, actsKept_of formed kept entries, ?_, fun v a A al => ⟨A, al, ?_⟩⟩
     · intro x hx
       obtain rfl := List.mem_singleton.1 hx
       exact (result_unknown know.laws wf call).2
@@ -107,11 +106,20 @@ theorem transfer_kept (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts
     obtain rfl := List.mem_singleton.1 hx
     exact result_follows know.laws wf call v a.store A
 
+theorem Ordinary.transfer_kept (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
+    (plain : R.NoLengthReferences src ∧ R.NoEntrySelections src)
+    {p : SPt} {S : State (R.setting src)} {acts : List (Act (R.setting src))}
+    (mem : (p, some S, acts) ∈ (R.symbolic src).transfers (R.derives src)) :
+    ∃ made, ActsKept S made acts ∧ (∀ x ∈ made, S.placesKnown x = false) ∧
+      ∀ v a A, Alive (R.setting src) S v a A → Lasts (R.setting src) S v a made := by
+  obtain ⟨made, ok, unknown, init⟩ := transfer_structure know accepts plain.2 mem
+  exact ⟨made, ordinary_acts ok (plain.1 p S acts mem), unknown, init⟩
+
 /-- Later operands either leave the arrival alone or consume a whole
 binding. The latter can clear madeNext even when the value survives. -/
 theorem saved_operands (laws : StateLaws σ) {S : State σ} {made : List String}
     {saved : SValuation → String → Held → Prop} {x : String} {h : Held} {w : SValuation}
-    {acts : List (Act σ)} (wf : S.WellFormed = true) (ok : ActsKept S made acts)
+    {acts : List (Act σ)} (wf : S.WellFormed = true) {part : State σ → String → SPath → Prop} (ok : ActsKeptWith part S made acts)
     (has : S.has x = true) (start : ∀ v : SValuation, v.place = w.place → saved v x h)
     (operands : ∀ act ∈ acts, act.quiet = true ∨ ∃ r ver, act = .write r [] .consumed ver)
     (spare : ∀ r ver p, Act.write r [] .consumed ver ∈ acts → w.place r = some p →
@@ -169,7 +177,7 @@ theorem savedAfter_append (S : State σ) (saved : SValuation → String → Held
 bindings while the rest of the arguments are evaluated. -/
 theorem saved_argument (laws : StateLaws σ) {S : State σ} {made : List String}
     {x : String} {h : Held} {w : SValuation} {before since : List (Act σ)} {act : Act σ}
-    (wf : S.WellFormed = true) (ok : ActsKept S made (before ++ act :: since))
+    (wf : S.WellFormed = true) {part : State σ → String → SPath → Prop} (ok : ActsKeptWith part S made (before ++ act :: since))
     (gives : act.givesReference = true) (old : (S.applyAll before).has x = false)
     (new : ((S.applyAll before).perform act).has x = true)
     (operands : ∀ z ∈ since, z.quiet = true ∨ ∃ r ver, z = .write r [] .consumed ver)
@@ -197,7 +205,7 @@ theorem madeAfter_mono (acts : List (Act σ)) (S : State σ) {xs ys : List Strin
 
 /-- A single prefix induction gives the same set of aligned places
 for held arguments, listed temporaries and those spared by later events. -/
-theorem transfer_tracked (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
+theorem Ordinary.transfer_tracked (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
     (plain : R.NoLengthReferences src ∧ R.NoEntrySelections src)
     {p : SPt} {S : State (R.setting src)} {pre post : List (Act (R.setting src))}
     {a b : ArrivalAt (R.setting src)} {inputs out : SValuation → Prop}
@@ -212,7 +220,7 @@ theorem transfer_tracked (know : FormalsApart.RunsKnown R src) (accepts : R.Acce
         (∃ h, savedAfter S (fun _ _ _ => False) pre w (T.canon ref) h ∧
           contentIn (evalAll (R.setting src) w T) (T.canon ref) = some h)) →
         Tracked (R.setting src) T w b.store A (T.canon ref) := by
-  obtain ⟨made, kept, _, init⟩ := transfer_kept know accepts plain mem
+  obtain ⟨made, kept, _, init⟩ := Ordinary.transfer_kept know accepts plain mem
   have lasts : ∀ v, inputs v → CoversUnder (R.setting src) S a v → Lasts (R.setting src) S v a made := by
     intro v hv cov
     obtain ⟨A, al⟩ := start v hv cov
@@ -230,7 +238,7 @@ theorem transfer_tracked (know : FormalsApart.RunsKnown R src) (accepts : R.Acce
   exact (extra _ h saved content).2
 
 /-- Stop at the actual read. The remaining acts need only be listed. -/
-theorem transfer_alive (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
+theorem Ordinary.transfer_alive (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
     (plain : R.NoLengthReferences src ∧ R.NoEntrySelections src)
     {p : SPt} {S : State (R.setting src)} {pre post : List (Act (R.setting src))}
     {a b : ArrivalAt (R.setting src)} {inputs out : SValuation → Prop}
@@ -239,7 +247,7 @@ theorem transfer_alive (know : FormalsApart.RunsKnown R src) (accepts : R.Accept
     (start : ∀ v, inputs v → CoversUnder (R.setting src) S a v → ∃ A, Alive (R.setting src) S v a A)
     {w : SValuation} (holds : out w) (cover : CoversUnder (R.setting src) (S.applyAll pre) b w) :
     ∃ A, Alive (R.setting src) (S.applyAll pre) w b A := by
-  obtain ⟨A, al, _⟩ := transfer_tracked know accepts plain mem wf taken start holds cover
+  obtain ⟨A, al, _⟩ := Ordinary.transfer_tracked know accepts plain mem wf taken start holds cover
   exact ⟨A, al⟩
 
 /-- The same root is a binding of this activation both at the point
@@ -253,6 +261,24 @@ theorem before_place (reads : R.Reads src) {q : SPt} {before after : List (Act (
     {r : String} (own : referentBinding r = none) : a.place r = some (Place.binding f.readAct r) := by
   rw [FormsProof.places_stay taken (InPlaceCalls.before_rootless reads into) possible]
   exact FormsProof.reading_place own
+
+theorem valid_before_in_place {S : State σ} {a : ArrivalAt σ} {hist : Array Event → σ.History}
+    (trace : ReadsTrace σ hist) {events : List RowEvent} {act : ActId}
+    (same : ValidAs m s act events S a)
+    (place : ∀ r, referentBinding r = none → a.place r = some (Place.binding act r)) :
+    ∀ r ver p, (r, ver) ∈ S.roots → referentBinding r = none → a.place r = some p →
+      σ.refValid (hist (m.afterRow s a.store events).trace) p.root = true → σ.refValid a.history p.root = true := by
+  intro r ver p mem own at_ still
+  obtain rfl := Option.some.inj (at_.symm.trans (place r own))
+  have eq := same (r, ver) mem
+  have log : (m.afterRow s a.store events).trace = (m.emit s (events.map RowEvent.toEvKind)).trace := by
+    unfold Machine.afterRow
+    rw [ExitSeparate.noteClaims_trace]
+    simp only [Machine.emit]
+    split <;> rfl
+  change σ.refValid (hist (m.afterRow s a.store events).trace) (.binding act r) = true at still
+  rw [log, (trace _ _).1] at still
+  exact eq.trans still
 
 /-- Carry both assertions to the actual continuation. No act of the
 second transfer, even the read of the target's index, is assumed taken. -/
@@ -279,17 +305,8 @@ theorem in_place_with (P : Prop) (laws : StateLaws σ) {S : State σ} (wf : S.We
   have roots : T.roots = S.roots := quiet.1.roots
   have valid : ∀ r ver p, (r, ver) ∈ T.roots → referentBinding r = none → a.place r = some p →
       σ.refValid b.history p.root = true → σ.refValid a.history p.root = true := by
-    intro r ver p mem own at_ still
-    obtain rfl := Option.some.inj (at_.symm.trans (place r own))
-    have eq := same (r, ver) (roots ▸ mem)
-    have log : (m.afterRow s a.store events).trace = (m.emit s (events.map RowEvent.toEvKind)).trace := by
-      unfold Machine.afterRow
-      rw [ExitSeparate.noteClaims_trace]
-      simp only [Machine.emit]
-      split <;> rfl
-    change σ.refValid (hist (m.afterRow s a.store events).trace) (.binding act r) = true at still
-    rw [log, (trace _ _).1] at still
-    exact eq.trans still
+    intro r ver p mem
+    exact valid_before_in_place trace same place r ver p (roots ▸ mem)
   have old : Alive σ T w a A := alive_same wf wt quiet.1.adds.nodes quiet.1.roots quiet.1.formal? keeps
     (after.1.trans cov.1.symm) (after.2.1.trans cov.2.1.symm) cov al
   refine ⟨⟨A, alive_history old b.history valid, ?_⟩, ?_⟩
@@ -371,7 +388,7 @@ def TypedPrefixes (R : Reader) (src : SourceProgram) : Prop :=
 /-- A transfer starts with the join records of the standing point.
 After a call the valuation is recovered from the argument evaluation.
 Typing is passed on when available and is not needed for selection. -/
-theorem edge_origin (env : Env) (start : EntryStart)
+theorem Ordinary.edge_origin (env : Env) (start : EntryStart)
     (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
     (plain : R.NoLengthReferences src ∧ R.NoEntrySelections src)
     (trace : ReadsTrace (R.setting src) (R.history src))
@@ -409,7 +426,7 @@ theorem edge_origin (env : Env) (start : EntryStart)
         intro v hv cv
         have listed' := edge
         rw [← List.append_nil before] at listed'
-        exact ⟨transfer_alive know accepts plain (pre := before) (post := []) listed' wf first
+        exact ⟨Ordinary.transfer_alive know accepts plain (pre := before) (post := []) listed' wf first
           (point s f inputs stands S state) hv cv, fun types =>
           types _ _ _ _ _ stands S before before [] edge state (List.append_nil _).symm a1 args first v hv cv⟩)
     obtain ⟨⟨A, al, _⟩, typed⟩ := init
@@ -417,7 +434,7 @@ theorem edge_origin (env : Env) (start : EntryStart)
 
 /-- At the second transfer the frame still names the source point, but
 the valuation and history come from the operation's continuation. -/
-theorem types_on_edge {env : Env} {start : EntryStart}
+theorem Ordinary.types_on_edge {env : Env} {start : EntryStart}
     (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
     (plain : R.NoLengthReferences src ∧ R.NoEntrySelections src)
     (trace : ReadsTrace (R.setting src) (R.history src))
@@ -429,7 +446,7 @@ theorem types_on_edge {env : Env} {start : EntryStart}
     TypesReferentsOnEdge R src env start m prior := by
   rintro s f acts _ b out ⟨T, a, pre, post, held, listed, rfl, origin, taken⟩ w given cover
   rw [List.append_assoc] at listed
-  obtain ⟨wf, _, _, _, _, _, initial⟩ := edge_origin env start know accepts plain trace point listed origin
+  obtain ⟨wf, _, _, _, _, _, initial⟩ := Ordinary.edge_origin env start know accepts plain trace point listed origin
   refine along _ _ pre _ listed wf _ _ _ _ taken ?_ w given cover
   intro u hu cov
   obtain ⟨_, al, typed⟩ := initial u hu cov
@@ -437,7 +454,7 @@ theorem types_on_edge {env : Env} {start : EntryStart}
 
 /-- The held case needed when a later operand reads through a binding.
 No suffix of the transfer has to have run. -/
-theorem selects_on_edge {env : Env} {start : EntryStart} {received : start.Formed}
+theorem Ordinary.selects_on_edge {env : Env} {start : EntryStart} {received : start.Formed}
     (ex : Execution (R.started src start received) env (m :: prior))
     (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
     (plain : R.NoLengthReferences src ∧ R.NoEntrySelections src)
@@ -450,12 +467,12 @@ theorem selects_on_edge {env : Env} {start : EntryStart} {received : start.Forme
   rintro s f acts _ b out ⟨T, a, pre, post, held, listed, rfl, origin, taken⟩ w given cover
     ref h t ty content typed refers known valid holders
   rw [List.append_assoc] at listed
-  obtain ⟨wf, S, inputs, state, stands, joins, initial⟩ := edge_origin env start know accepts plain trace point listed origin
+  obtain ⟨wf, S, inputs, state, stands, joins, initial⟩ := Ordinary.edge_origin env start know accepts plain trace point listed origin
   have formed := transfers_formed R src accepts know.reads _ _ _ listed
   rw [FormsProof.actsFormed_append, Bool.and_eq_true] at formed
   obtain ⟨same, well⟩ := ReferencesSelect.acts_joins know.laws pre T wf formed.1
   constructor
-  · obtain ⟨A, al⟩ := transfer_alive know accepts plain (pre := pre) (post := acts ++ post) listed wf taken
+  · obtain ⟨A, al⟩ := Ordinary.transfer_alive know accepts plain (pre := pre) (post := acts ++ post) listed wf taken
       (fun u hu cv => (initial u hu cv).2.1) given cover
     have tracked := tracked_ref know.laws well cover al valid holders
     obtain ⟨tg, only, settled⟩ := tracked_name (canon_of_has well (has_of_tyOf typed)) tracked content typed refers known
