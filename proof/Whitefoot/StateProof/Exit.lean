@@ -154,7 +154,8 @@ section History
 variable {σ : StateSetting}
 
 /-- An arrival is covered with any history: a state's facts read no referent. -/
-theorem covers_history {st : State σ} {a : ArrivalAt σ} {v : SValuation} (hw : st.WellFormed = true) (hc : CoversUnder σ st a v) (history : σ.History) :
+theorem covers_history {st : State σ} {a : ArrivalAt σ} {v : SValuation} (hw : st.WellFormed = true)
+    (hc : CoversUnder σ st a v) (history : σ.History) :
     CoversUnder σ st { a with history } v :=
   ⟨hc.1, hc.2.1, hc.2.2.1, hc.2.2.2.1, factsHold_of_agreement hw (fun _ _ => rfl) (fun _ _ h => h)
     (fun _ _ _ _ => rfl) (fun _ _ _ _ => rfl) hc.2.2.2.2⟩
