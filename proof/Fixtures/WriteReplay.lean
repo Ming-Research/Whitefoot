@@ -148,7 +148,7 @@ example {ms : Nat → Machine SourcePt} {j i h t n : Nat} {y : StrandId}
 
 open DerivedSites
 
-private def twice : Program :=
+def twice : Program :=
   { afterLoop with
     name := "two writes in one actual call after a loop"
     source := programOf (["fn put(s: &u64, v: u64) -> result: unit writes(s) {",

@@ -39,7 +39,7 @@ variable {c : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
   {y : StrandId} {k : MemberKey} {a b : Access} {typeOf : SitePlace → Option T}
   {view : LaunchReading SourcePt SitePlace T}
 
-example
+example [DecidableEq T]
     (L : MemberLaunch c env ms p j st g members cells next y k)
     (run : RunTo c env ms p) (lt : t < p)
     {h : Nat} {who : StrandId} {actor : ActId}

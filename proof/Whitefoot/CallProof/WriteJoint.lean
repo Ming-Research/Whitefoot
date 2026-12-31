@@ -29,7 +29,7 @@ variable {T : Type} {tc : TypeCells T} {ty : T}
 
 /-- The declaration that installed a whole external binding, with the
 place its name selects at the launch. -/
-def LetSource (view : LaunchReading SourcePt SitePlace T) (typeOf : SitePlace → Option T) (ty : T)
+def LetSource [DecidableEq T] (view : LaunchReading SourcePt SitePlace T) (typeOf : SitePlace → Option T) (ty : T)
     (m : Machine SourcePt) (g : Frame SourcePt) (k : MemberKey) (b : Access) : Prop :=
   ∃ (ctx : MemberCtx) (pos : SPos) (name : String) (i : Nat) (before after : List SPos)
     (x y z : Tok) (kids : List Tree),
@@ -51,7 +51,7 @@ def LetSource (view : LaunchReading SourcePt SitePlace T) (typeOf : SitePlace �
 /-- An assignment or call that made the write, with the place its operand
 selects at the launch and the type read at the start of the walk. The walk
 starts after turn `d`, or at the launch where `d` is its turn. -/
-def OrdinarySource (view : LaunchReading SourcePt SitePlace T) (typeOf : SitePlace → Option T)
+def OrdinarySource [DecidableEq T] (view : LaunchReading SourcePt SitePlace T) (typeOf : SitePlace → Option T)
     (rootTy : Machine SourcePt → Root → Option T) (corresponds : Machine SourcePt → SitePlace → Place → Prop)
     (ms : Nat → Machine SourcePt) (j d : Nat) (st : Strand SourcePt) (cells : List Cell)
     (g : Frame SourcePt) (k : MemberKey) (b : Access) : Prop :=

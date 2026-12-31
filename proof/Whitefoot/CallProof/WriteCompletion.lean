@@ -189,7 +189,8 @@ theorem goto_completes {ms : Nat → Machine SourcePt} {i : Nat} {x : Strand Sou
     ⟨_, kept.trans now, ran.mode, .inr ⟨_, rfl, next_outside outside⟩⟩
   simp only [applyControl] at control
   cases control
-  exact FrameStep.strand?_setStrand_self _ (y := x) (ReplaySteps.foundId look)
+  have id : x.id = y := ReplaySteps.foundId look
+  exact FrameStep.strand?_setStrand_self _ (y := x) id
     ((StrandOrigins.strand?_same (ReplaySteps.rowMachine_strands _ _ _ _) y).trans look)
 
 #print axioms Completes.once

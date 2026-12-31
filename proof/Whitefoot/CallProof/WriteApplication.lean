@@ -60,7 +60,7 @@ variable {c : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
 /-- An actual whole-binding installation on the original launch. Keep
 the launch selection and declared type even though there is no value
 from which to start an owned path walk in the predecessor. -/
-theorem MemberLaunch.let_installation
+theorem MemberLaunch.let_installation [DecidableEq T]
     (L : MemberLaunch c env ms p j st g members cells next y k)
     (run : RunTo c env ms p) (lt : t < p)
     {h : Nat} {who : StrandId} {actor : ActId}
