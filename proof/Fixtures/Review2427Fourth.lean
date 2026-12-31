@@ -202,6 +202,7 @@ theorem noXorUnit {I : ChapterInput} {ws : List Owned} {t : MT}
 #guard (matrices.drop 1).all fun p => (prefixProbe p).isSome && positional p != prefixProbe p
 #guard structs.all fun p => clean p && (prefixProbe p).isSome && Review2427Third.runSource p == some 23
 #guard more.map check == [[],[],["partial"],[],["partial"],["partial"]]
+#eval more.map check
 #guard (more.take 2).all fun p =>
   ((prefixProbe p).any fun l => !l.isEmpty && !l.any id) &&
   ((suffixes p).any fun l => !l.isEmpty && l.all id)

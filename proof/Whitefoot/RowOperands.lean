@@ -77,7 +77,7 @@ theorem counted [DecidableEq T] (r : Rules tc R) (sound : x.Sound tc prm src) (s
     have found : selectorWord (.owned (.int 64 false z)) = some z.toNat := by simp [selectorWord, inside]
     simp only [withPageCount, found]
     apply cont (.value tc.word) t ok
-    refine And.intro rfl ((sound.word _).mpr ?_)
+    refine (sound.word _).mpr ?_
     simp [Owned.isInt, inRange]
     omega
   · exact absurd (by decide +kernel) ((outside ..).mp ok).1

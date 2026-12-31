@@ -385,17 +385,15 @@ theorem measureActs_stored {p b : Tree} {how : MeasureRead}
       | entries => exact absurd rfl stored.2
       | _ =>
         unfold measureActs
-        cases p.tokens.getLast? with
-        | none => rfl
-        | some t =>
-          refine congrArg (Option.bind _) (funext fun x => ?_)
-          obtain ⟨as, root, path, through, referent⟩ := x
-          cases root with
-          | some r => rfl
-          | none =>
-            cases through with
-            | none => rfl
-            | some ref => rfl
+        refine congrArg (Option.bind _) (funext fun t => ?_)
+        refine congrArg (Option.bind _) (funext fun x => ?_)
+        obtain ⟨as, root, path, through, referent⟩ := x
+        cases root with
+        | some r => rfl
+        | none =>
+          cases through with
+          | none => rfl
+          | some ref => rfl
     rw [form] at gives
     obtain ⟨t, last, gives⟩ := Option.bind_eq_some_iff.1 gives
     obtain ⟨⟨as, at_⟩, found, gives⟩ := Option.bind_eq_some_iff.1 gives

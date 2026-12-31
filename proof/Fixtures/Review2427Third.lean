@@ -261,7 +261,6 @@ def runParam := bundle "fn main(a: &Run<u16>) -> result: unit reads(a) {\n  if 4
   check p == [] && prefixProbe p == some [false,true,false,true,false,true]
 -- The element before a name is itself a place whose reading is typed.
 #guard arrays.map check == [[],[],[],["ownership"],[],[]]
-#eval (sources.drop 6).map check
 #guard [sliceField,boxParam].all fun p =>
   check p == [] && prefixProbe p == some [false,true,false,true,false,true,false,true]
 #guard runSource sliceField == some 7
