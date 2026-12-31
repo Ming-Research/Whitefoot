@@ -83,7 +83,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
 
 /-- What the slots are to hold is the same once bindings have left scope. -/
 theorem slots_leave {σ : StateSetting} {gone : List (Act σ)} (all : Formed.AllLeave gone) (S : State σ) (v : SValuation)
-    (b : ArrivalAt σ) (act : ActId) (xs : List (String × String × Option Nat)) :
+    (b : ArrivalAt σ) (act : ActId) (xs : List (String × String × Option (Nat × Nat))) :
     slotsAgree σ (S.applyAll gone) v b act xs = slotsAgree σ S v b act xs := by
   obtain ⟨nodes, aliases⟩ := Formed.leaves_state all S
   have canon : (S.applyAll gone).canon = S.canon := by
@@ -145,7 +145,7 @@ theorem object_edge {made : List (Act (R.setting src))} {gone : List String} (ac
     rw [acts, State.applyAll_append]
   have all := names_leave (R := R) (src := src) gone
   refine ⟨inputs, fn, e, st0, made, gone.map .leave, a, out, fn_, edge_, dst, noCall, noExit, taken.along.state,
-    taken.along.stands, started, by rw [eq]; exact gives_leave all gives, acts, taken.along.taken, early,
+    taken.along.walk, started, by rw [eq]; exact gives_leave all gives, acts, taken.along.taken, early,
     fun root mem o at_ => ?_, taken.holds, fun gone' perm => ?_,
     fun _ _ _ _ mem => absurd mem List.not_mem_nil, fun r _ => taken.places r, fun r mem => ?_, ?_,
     fun v holds covers => ?_⟩
@@ -220,7 +220,7 @@ theorem content_same (hS : S.WellFormed = true) (hT : T.WellFormed = true) (node
 name's content changed. -/
 theorem slots_kept (hS : S.WellFormed = true) (hT : T.WellFormed = true) (nodes : T.nodes = S.nodes)
     (aliases : T.aliases = S.aliases) (keeps : KeepsInputs S v w) (store : b.store = a.store) {act : ActId}
-    {xs ys : List (String × String × Option Nat)} (fewer : ∀ q ∈ ys, q ∈ xs)
+    {xs ys : List (String × String × Option (Nat × Nat))} (fewer : ∀ q ∈ ys, q ∈ xs)
     (agree : slotsAgree σ S v a act xs = true) : slotsAgree σ T w b act ys = true := by
   have content := content_same hS hT nodes keeps
   have canon : ∀ x, T.canon x = S.canon x := fun x => by
@@ -235,7 +235,15 @@ theorem slots_kept (hS : S.WellFormed = true) (hT : T.WellFormed = true) (nodes 
   have one := agree _ (fewer _ mem)
   dsimp only at one ⊢
   rw [store]
-  simp only [canon, content, value]
+  have same : slotContent (evalAll σ w T) (T.canon x) part =
+      slotContent (evalAll σ v S) (S.canon x) part := by
+    rw [canon]
+    cases part with
+    | none => exact content _
+    | some pair =>
+      obtain ⟨i, n⟩ := pair
+      rw [slotContent, slotContent, value]
+  rw [same]
   exact one
 
 end Leave
@@ -608,8 +616,10 @@ theorem completed_edge {w : Witness R} {permits : HostPermits}
     exact (ExitHistory.frame_ids (h.runsAt free reach).source run.2.1 (List.mem_of_find?_eq_some H.at_) f
       (by rw [frames]; exact List.mem_cons_self)).trans (ExitOthers.strand_id H.at_)
   obtain ⟨acts', begins, _, transfer⟩ := (H.listed h.accepts h.reads).2.1 e edge_
-  rw [begins.2 passed, acts] at transfer
+  obtain ⟨after, prefixEq⟩ := begins.2 passed
+  rw [prefixEq, acts] at transfer
   have formed := H.formed _ transfer
+  rw [actsFormed_append, Bool.and_eq_true] at formed
   have ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] =
       .ok m.store [] (.atomicEnd n) := by
     rw [row]
@@ -636,7 +646,7 @@ theorem completed_edge {w : Witness R} {permits : HostPermits}
     (fun _ => rfl) valid refs mine named place ran step
   have taken : ObjectTaken R src m prior s f st0 inputs m1 n (bs.map fun b => .leave b.1) a1 out := taken
   have wf : (st0.applyAll (bs.map fun b => .leave b.1)).WellFormed = true :=
-    acts_wellFormed h.laws H.wellFormed formed
+    acts_wellFormed h.laws H.wellFormed formed.1
   have keeps : ∀ v, out v → ∃ v0, inputs v0 ∧ CoversUnder (R.setting src) st0 (R.reading src m prior s f) v0 ∧
       KeepsInputs st0 v0 v := fun v admitted => (keeps v admitted).resolve_left fun no => some_ no.1
   obtain ⟨nodes, aliases⟩ := Formed.leaves_state (gone := bs.map fun b => .leave b.1) (fun x mem => by

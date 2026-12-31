@@ -365,6 +365,16 @@ pub(crate) trait Reads {
         Ok(Vec::new())
     }
 
+    /// Select family instances after freezing the tuples and before
+    /// publishing any clause selected in this round.
+    fn families(
+        &mut self,
+        _rounds: &mut super::problem::FamilyRounds,
+        _goal: &[Vec<Literal>],
+    ) -> Result<(), StateFailure> {
+        Ok(())
+    }
+
     /// Step 2 for the values the instances formed so far name.
     fn define(&mut self) -> Result<(), StateFailure>;
 
@@ -464,6 +474,7 @@ pub(crate) trait Reads {
         &mut self,
         clauses: &[Clause],
         most_atoms: usize,
+        goal: &[Vec<Literal>],
     ) -> Result<Result<usize, Ceiling>, StateFailure> {
         let mut formed: Vec<BTreeSet<Vec<Lin>>> = vec![BTreeSet::new(); clauses.len()];
         // Each instance formed that asserts an `unchanged` atom, by clause,
@@ -471,7 +482,8 @@ pub(crate) trait Reads {
         let mut whole: Vec<Vec<Asserted>> = vec![Vec::new(); clauses.len()];
         let mut most = 0;
         let mut over = false;
-        for _round in 0..2 {
+        let mut rounds = super::problem::FamilyRounds::default();
+        for compared in [goal, &[][..]] {
             self.survey()?;
             let mut pending = Vec::new();
             for (index, clause) in clauses.iter().enumerate() {
@@ -513,6 +525,7 @@ pub(crate) trait Reads {
                 most = most.max(formed[index].len());
                 over |= formed[index].len() > INSTANCES;
             }
+            self.families(&mut rounds, compared)?;
             for (index, tuple) in pending {
                 if over && self.problem().atoms.len() > most_atoms {
                     return Ok(Err(Ceiling::Instances));
@@ -634,8 +647,9 @@ pub(crate) trait Reads {
         &mut self,
         clauses: &[Clause],
         most_atoms: usize,
+        goal: &[Vec<Literal>],
     ) -> Result<Option<Ceiling>, StateFailure> {
-        let instances = self.instantiate(clauses, most_atoms)?;
+        let instances = self.instantiate(clauses, most_atoms, goal)?;
         if self.problem().size() > most_atoms {
             return Ok(Some(Ceiling::Atoms));
         }

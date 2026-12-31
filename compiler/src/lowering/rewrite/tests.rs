@@ -929,6 +929,25 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
 
+/// Two nested loops that write a local array, kept in a slot of the frame:
+/// the inner loop's chunk captures the slot's address, which the outer
+/// one's takes as a parameter [PAR-2].
+const NESTED_LOCAL_WRITES: &[u8] = br#"fn filled() -> result: u64 pure {
+  let row = array_filled::<u64, 8>(value: 5_u64);
+  let cells = array_filled::<Array<u64, 8>, 8>(value: row);
+  for (r in 0_u64..8_u64) {
+    for (i in 0_u64..8_u64) {
+      set cells[r][i] = i;
+    }
+  }
+  return cells[7_u64][7_u64];
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+
 /// The outer reduction of [`wide_reduction`] with an inner reduction in its
 /// body: the inner loop's chunk fits once its unused captures are pruned,
 /// and the outer one's does not, so the outer loop's chunk, the inner split
@@ -954,6 +973,12 @@ fn splits_inside_splits_are_rewritten() {
     };
     let nested = assert_rewritten(NESTED_SPLITS, &["nested"]);
     assert_eq!(chunks(&nested), 2, "both loops are split");
+    let local = assert_rewritten(NESTED_LOCAL_WRITES, &["filled"]);
+    assert_eq!(
+        chunks(&local),
+        2,
+        "both loops over the local array are split"
+    );
     let wide = assert_rewritten(&nested_in_a_wide_reduction(), &["folded"]);
     assert_eq!(chunks(&wide), 1, "only the inner loop is split");
     let ledger = wide.actualization;
@@ -966,6 +991,170 @@ fn splits_inside_splits_are_rewritten() {
     assert!(
         line("  declined: ") < line("  split "),
         "the outer loop's refusal is noted before the inner loop's split: {ledger:?}"
+    );
+}
+
+/// Nested loops over the owner of a local `Box`, one function for each way the
+/// two loops can capture it. Only `swapped_inside` changes an owner in the
+/// inner loop, and `counted` reaches the run through an indexed family.
+const NESTED_OWNERS: &str = r#"fn read() -> result: u64 pure {
+  let one = box_new::<u64>(value: 5_u64);
+  let cells = array_filled::<u64, 8>(value: 0_u64);
+  for (r in 0_u64..8_u64) {
+    if r == 2_u64 {
+      for (i in 0_u64..8_u64) {
+        set cells[i] = one.inner;
+      }
+    }
+  }
+  return cells[7_u64];
+}
+
+fn run_read() -> result: u64 pure {
+  let one = box_array_filled::<u64>(count: 8_u64, value: 5_u64);
+  let cells = array_filled::<u64, 8>(value: 0_u64);
+  for (r in 0_u64..8_u64) {
+    if r == 2_u64 {
+      for (i in 0_u64..8_u64) {
+        set cells[i] = one.inner[i];
+      }
+    }
+  }
+  return cells[7_u64];
+}
+
+fn swapped() -> result: u64 pure {
+  let one = box_new::<u64>(value: 5_u64);
+  let two = box_new::<u64>(value: 9_u64);
+  let cells = array_filled::<u64, 8>(value: 0_u64);
+  for (r in 0_u64..8_u64) {
+    if r == 2_u64 {
+      swap(first: &one, second: &two);
+      for (i in 0_u64..8_u64) {
+        set cells[i] = one.inner;
+      }
+    }
+  }
+  return cells[7_u64];
+}
+
+fn run_swapped() -> result: u64 pure {
+  let one = box_array_filled::<u64>(count: 8_u64, value: 5_u64);
+  let two = box_array_filled::<u64>(count: 8_u64, value: 9_u64);
+  let cells = array_filled::<u64, 8>(value: 0_u64);
+  for (r in 0_u64..8_u64) {
+    if r == 2_u64 {
+      swap(first: &one, second: &two);
+      for (i in 0_u64..8_u64) {
+        if i < one.inner.len {
+          set cells[i] = one.inner[i];
+        }
+      }
+    }
+  }
+  return cells[7_u64];
+}
+
+fn swapped_inside() -> result: u64 pure {
+  let one = box_new::<u64>(value: 5_u64);
+  let two = box_new::<u64>(value: 9_u64);
+  for (r in 0_u64..8_u64) {
+    for (i in 0_u64..8_u64) {
+      if i == 3_u64 {
+        if r == 2_u64 {
+          swap(first: &one, second: &two);
+        }
+      }
+    }
+  }
+  return one.inner;
+}
+
+fn counted() -> result: u64 pure {
+  let one = box_array_filled::<u64>(count: 8_u64, value: 5_u64);
+  let two = box_array_filled::<u64>(count: 8_u64, value: 9_u64);
+  for (r in 0_u64..8_u64) {
+    if r == 2_u64 {
+      swap(first: &one, second: &two);
+      if 8_u64 <= one.inner.len {
+        for (i in 0_u64..4096_u64) {
+          let bucket = i % 8_u64;
+          set one.inner[bucket] = one.inner[bucket] +wrap 1_u64;
+        }
+      }
+    }
+  }
+  if 3_u64 < one.inner.len {
+    return one.inner[3_u64];
+  }
+  return 1_u64;
+}
+"#;
+
+/// [PAR-1] An inner split takes a `Box` owner from the slot the outer loop's
+/// chunk has it in: one of the chunk's own where the outer loop leaves the
+/// owner alone, and the function's where it may replace it. An inner loop that
+/// replaces the owner makes the outer one do so too, so the pairs below are
+/// all there are.
+#[test]
+fn an_inner_split_takes_a_box_owner_from_where_the_outer_one_has_it() {
+    let functions = NESTED_OWNERS.split_inclusive("\n}\n").collect::<Vec<_>>();
+    let expected: [(&str, [&[&str]; 2]); 5] = [
+        ("read", [&["owner"], &["owner"]]),
+        ("run_read", [&["elements"], &["elements"]]),
+        ("swapped", [&["owner"], &["slot", "slot"]]),
+        // The small frame also keeps the captures the loop does not use: `two`.
+        (
+            "run_swapped",
+            [&["elements", "elements"], &["slot", "slot"]],
+        ),
+        ("swapped_inside", [&["slot", "slot"], &["slot", "slot"]]),
+    ];
+    let captured = |name: &str| {
+        let function = functions
+            .iter()
+            .find(|function| function.contains(&format!("fn {name}(")))
+            .expect("the function is there");
+        let source = format!(
+            "{}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n",
+            function.trim(),
+        );
+        let program = assert_rewritten(source.as_bytes(), &[name]);
+        // After the seed and the endpoints, how each chunk takes the owners.
+        let mut chunks = program
+            .functions()
+            .iter()
+            .filter(|function| function.synthesis == Some(crate::IrSynthesis::Chunk))
+            .map(|chunk| {
+                let mut kinds = chunk.parameters[3..]
+                    .iter()
+                    .filter_map(|(_, ty)| match ty {
+                        crate::IrType::Address(crate::IrAddressed::Nominal(_)) => Some("slot"),
+                        crate::IrType::Nominal(_) => Some("owner"),
+                        crate::IrType::RuntimeBoxPayload { .. } => Some("elements"),
+                        crate::IrType::Range { .. } => Some("range"),
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>();
+                kinds.sort_unstable();
+                kinds
+            })
+            .collect::<Vec<_>>();
+        chunks.sort_unstable();
+        chunks
+    };
+    for (name, kinds) in expected {
+        assert_eq!(
+            captured(name),
+            kinds,
+            "{name}: how the two chunks take the owners"
+        );
+    }
+    let counted = captured("counted");
+    assert_eq!(counted.len(), 2, "both loops are split: {counted:?}");
+    assert!(
+        counted.iter().any(|kinds| kinds.contains(&"range")),
+        "the inner split takes the run's range: {counted:?}"
     );
 }
 

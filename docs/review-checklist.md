@@ -95,7 +95,7 @@ Source: [specification and test integrity](../AGENTS.md#specification-and-test-i
   CI lists overruns, and the engine reports them against the work before
   merge. A missing row, unreadable table or timing collection failure fails
   the verdict. Check that the architect justified each raise with evidence and
-  followed the budget rules in [Checks](../AGENTS.md#checks). A change that
+  followed the budget rules at the head of `.github/time-budgets.txt`. A change that
   makes a stage much faster lowers its budget.
   An overrun reported as runner variance names what the change adds to that
   stage and why it cannot account for the time. A stage kept within its budget

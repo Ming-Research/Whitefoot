@@ -1563,25 +1563,20 @@ impl<'unit> DeclarationInventory<'unit> {
         else {
             return Err(SemanticCompilerFailure::InvalidResolution.into());
         };
-        // [EFF-1] a root resolving to a local, a result binder, a by-value
-        // parameter, or a non-parameter declaration is a rejection: a
-        // by-value parameter has no effect entry at all, the call site
-        // recording the argument's read or consumption instead [EFF-5].
-        let root_parameter = parameters
+        // Resolution has already scoped the root to the callable's parameters.
+        // A by-value parameter has no effect entry [EFF-1, EFF-5].
+        let parameter = parameters
             .iter()
-            .find(|parameter| parameter.declaration == declaration);
-        let Some(parameter) = root_parameter.filter(|parameter| parameter.mode.is_reference())
-        else {
+            .find(|parameter| parameter.declaration == declaration)
+            .ok_or(SemanticCompilerFailure::InvalidResolution)?;
+        if !parameter.mode.is_reference() {
             return self.issue_node(
                 SemanticRule::Eff1,
                 effect,
                 SemanticIssueKind::InvalidEffectRow {
                     reason: EFF1_NON_PARAMETER_ROOT,
-                    mechanical_fix: root_parameter.map_or_else(
-                        || EFF1_NON_PARAMETER_ROOT_FIX.to_owned(),
-                        |parameter| {
-                            super::repairs::writer_references::by_value_effect_root(&parameter.name)
-                        },
+                    mechanical_fix: super::repairs::writer_references::by_value_effect_root(
+                        &parameter.name,
                     ),
                 },
             );

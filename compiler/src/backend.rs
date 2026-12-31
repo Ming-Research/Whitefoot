@@ -30,6 +30,10 @@ pub use emitter::{
     module_requires_heap_runtime, module_requires_parallel_runtime,
 };
 pub use fragments::{FragmentGranularity, SplitFailure, split_module, split_module_named};
+pub use runtime::{
+    HOST_LINK_LIBRARIES, HOST_OPTIMIZATION_ARGUMENTS, RUNTIME_COMPILE_ARGUMENTS, RuntimeUnit,
+    runtime_build_files, runtime_include_arguments, runtime_unit_arguments, runtime_unit_language,
+};
 pub use sanitizer::Sanitizer;
 pub use stack_ledger::{Architecture, stack_ledger};
 

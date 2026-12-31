@@ -700,7 +700,7 @@ fn memory_only_values_are_never_first_class() {
 }
 
 /// A waiting program whose waiting calls take and return union-laid-out
-/// enums (design/compiler/waiting-contexts.md): `build` returns one through
+/// enums (design/decisions/runtime/waiting-contexts.md): `build` returns one through
 /// its destination to a direct waiting call, two bound spawns construct
 /// one each in the starting frame's slot, which their awaits move into the
 /// bindings [WAIT-3], a third bound start's binding is released

@@ -448,8 +448,17 @@ impl State<'_> {
     /// The value a content holds at a path: at a measure its type's cell
     /// fixes, that constant [MSR-1, TYPE-12].
     pub(crate) fn leaf(&mut self, content: IrValueId, path: Path) -> Result<ValueId, StateFailure> {
-        if let Some((step @ Step::Measure(_), prefix)) = path.split_last() {
+        if let Some((step @ Step::Measure(measure), prefix)) = path.split_last() {
             let measured = self.place_named(content, prefix)?;
+            // A loop header can name the length of a reference holder.
+            // Read its incoming reference at formation [REF-4], since the
+            // holder itself has no storage beneath it.
+            if measured.is_none()
+                && prefix.is_empty()
+                && let Some(length) = self.reference_measure(content, *measure)?
+            {
+                return Ok(length);
+            }
             if let Some(constant) = self.fixed_constant(measured, step)? {
                 return Ok(constant);
             }

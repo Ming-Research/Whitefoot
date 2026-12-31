@@ -510,9 +510,8 @@ fn module_program(
         std::fs::create_dir_all(path.parent().expect("a parent")).expect("a directory");
         std::fs::write(&path, bytes).expect("a file");
     }
-    let graph =
-        crate::form_module_program_graph(&root.join("modules.wfg"), limits()).expect("a graph");
-    let sources = crate::discover_module_sources(&root, &graph).expect("the sources");
+    let (graph, sources) =
+        crate::read_module_program(&root.join("modules.wfg"), limits()).expect("a module program");
     let _ = std::fs::remove_dir_all(&root);
     (graph, sources)
 }

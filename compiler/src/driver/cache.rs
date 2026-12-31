@@ -222,8 +222,8 @@ impl BuildCache {
     }
 
     /// Publishes the record for `material` in `slot` of `family` whose payload
-    /// is `parts` one after the other, without first joining them into a
-    /// buffer of their own.
+    /// is `parts` one after the other. The encoder assembles the header and
+    /// payload into a single buffer before writing the temporary record.
     ///
     /// # Errors
     ///

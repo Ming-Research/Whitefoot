@@ -197,6 +197,8 @@ pub(crate) enum RewriteStop {
     /// A step met a shape its input phase does not have, at the place in
     /// the rewrites that met it.
     Malformed(&'static std::panic::Location<'static>),
+    /// A runtime wait or ledger entry lost its originating source coordinate.
+    MissingSourceLocation(&'static str),
     /// A step met a construct the rewrites do not handle yet.
     Unsupported(&'static str),
 }
@@ -216,6 +218,10 @@ impl RewriteFailure {
     #[track_caller]
     pub(crate) fn malformed() -> Self {
         Self::Stop(RewriteStop::Malformed(std::panic::Location::caller()))
+    }
+
+    pub(crate) fn missing_source_location(site: &'static str) -> Self {
+        Self::Stop(RewriteStop::MissingSourceLocation(site))
     }
 
     /// The failure of a step that met `construct`, which the rewrites do

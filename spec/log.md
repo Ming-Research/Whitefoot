@@ -26,6 +26,11 @@ outgoing version with every amendment; git holds the rest of the history.
 Rules: changed OP-4
 
 Summary: A written range step may select from the run a preceding range step selected. REF-4 checks the inner endpoints against that run's captured length. The recommended option of the direct-reslice question in #2114 selects this spelling and leaves segment and all formations under their existing rules.
+## 2026-12-29 Select quotient bounds in both instantiation rounds
+
+Rules: changed DER-1
+
+Summary: Each round uses the selector of each kind of fact. A comparison in a first-round instance or its opened definitions can select a second-round family bound. The owner chose this in #2359 so a nested quotient can use its inner bound, with the same two rounds and distinct-instance ceiling.
 
 ## 2026-12-27 Atomic guards may use the held states' invariants
 

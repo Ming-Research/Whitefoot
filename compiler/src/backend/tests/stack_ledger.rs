@@ -279,12 +279,15 @@ fn link_measured_boundary(directory: &std::path::Path, wide: bool) -> std::path:
         let path = scratch.join("floor.c");
         let object = scratch.join("floor.o");
         std::fs::write(&path, source).expect("write small-stack floor variant");
+        let probe = crate::runtime_stack_probe_arguments().expect("the probe arguments resolve");
+        let mut command = super::clang();
+        crate::runtime_unit_arguments(&mut command, &scratch, None, probe);
         #[allow(
             clippy::disallowed_methods,
             reason = "host toolchain, not a test program"
         )]
-        let output = super::clang()
-            .args(["-std=c11", "-pthread", "-c"])
+        let output = command
+            .arg("-c")
             .arg(&path)
             .args(crate::HOST_OPTIMIZATION_ARGUMENTS)
             .arg("-o")
@@ -313,13 +316,8 @@ fn link_measured_boundary(directory: &std::path::Path, wide: bool) -> std::path:
         .arg(&host)
         .arg("-pthread")
         .arg(format!("-DWF_TEST_WIDE={}", usize::from(wide)));
-    let (_, objects) = crate::native_test_support::append_runtime_objects(
-        &mut command,
-        directory,
-        Some("c11"),
-        None,
-        true,
-    );
+    let (_, objects) =
+        crate::native_test_support::append_runtime_objects(&mut command, directory, None, true);
     // The shared support owns object order; index zero is its staged floor.
     std::fs::write(&objects[0], floor).expect("select the small-stack floor variant");
     #[allow(

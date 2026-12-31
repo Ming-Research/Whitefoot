@@ -10,12 +10,10 @@ mod overlap_table;
 mod property_layout;
 mod wake;
 
-use crate::lexer::{LexLimits, LexOutcome, lex};
+use crate::lexer::LexLimits;
 use crate::{
-    CallGrain, CanonicalLimits, CanonicalOutcome, FinalizeLimits, FinalizeOutcome, OverlapLowering,
-    ParseLimits, ParseOutcome, RecursionBudget, ResolutionOutcome, SemanticOutcome, SourceBundle,
-    SourceInput, SourceLimits, TerminalLimits, TerminalOutcome, audit_canonical, check_semantics,
-    classify_terminals, finalize, parse, resolve,
+    CallGrain, CanonicalLimits, CompilerLimits, DiagnosticFormat, FinalizeLimits, OverlapLowering,
+    ParseLimits, RecursionBudget, SourceInput, SourceLimits, TerminalLimits,
 };
 
 use super::{
@@ -652,39 +650,43 @@ pub(crate) fn with_checked<ResultValue>(
     run: impl FnOnce(crate::semantic::CheckedProgram) -> ResultValue,
 ) -> ResultValue {
     let inputs = [SourceInput::new("test.wf", source)];
-    let Ok(bundle) = SourceBundle::with_prelude(&inputs, SOURCE_LIMITS) else {
-        panic!("lowering test bundle must be valid");
-    };
-    let LexOutcome::Complete(lexed) = lex(&bundle, LEX_LIMITS) else {
-        panic!("lowering test source must lex");
-    };
-    let TerminalOutcome::Complete(classified) = classify_terminals(
-        &lexed,
-        crate::ACTIVE_KERNEL_SPEC_HASH,
-        TerminalLimits {
+    let limits = CompilerLimits {
+        source: SOURCE_LIMITS,
+        lexer: LEX_LIMITS,
+        terminals: TerminalLimits {
             max_tokens: LEX_LIMITS.max_tokens,
         },
-    ) else {
-        panic!("lowering test source must classify");
+        parser: PARSE_LIMITS,
+        finalizer: FINALIZE_LIMITS,
+        canonical: CANONICAL_LIMITS,
     };
-    let ParseOutcome::Complete(parsed) = parse(classified, PARSE_LIMITS) else {
-        panic!("lowering test source must parse");
-    };
-    let FinalizeOutcome::Complete(finalized) = finalize(parsed, FINALIZE_LIMITS) else {
-        panic!("lowering test derivation must finalize");
-    };
-    let CanonicalOutcome::Complete(canonical) = audit_canonical(*finalized, CANONICAL_LIMITS)
-    else {
-        panic!("lowering test source must be canonical");
-    };
-    let ResolutionOutcome::Complete(resolved) = resolve(canonical) else {
-        panic!("lowering test source must resolve");
-    };
-    let outcome = check_semantics(&resolved, crate::VerdictScope::Bundle);
-    let SemanticOutcome::Complete(checked) = outcome else {
-        panic!("lowering test source must check: {outcome:?}");
-    };
-    run(*checked)
+    crate::driver::with_checked_program(
+        &inputs,
+        None,
+        limits,
+        crate::VerdictScope::Bundle,
+        |checked, _| Ok(run(checked)),
+    )
+    .unwrap_or_else(|failure| panic!("{}", failure.render_diagnostic(DiagnosticFormat::Text)))
+}
+
+#[test]
+#[should_panic(expected = "test.wf:1:9: error[")]
+fn a_malformed_lowering_fixture_reports_the_first_diagnostic_location() {
+    with_checked(b"fn main(]", |_| {});
+}
+
+#[test]
+fn a_host_module_declaration_is_available_to_lowering_fixtures() {
+    with_checked(PLAIN_ENTRY.as_bytes(), |checked| {
+        let lowered = lower_checked(checked, OverlapLowering::Off).expect("lower the host call");
+        assert!(
+            lowered
+                .functions()
+                .iter()
+                .any(|function| function.name() == "main")
+        );
+    });
 }
 
 fn call_definition(function: &IrFunction, result: IrValueId) -> (u32, &[IrValueId]) {
@@ -1282,23 +1284,49 @@ fn main() -> status: std::process::ExitStatus pure {
 /// one value, written independently of the lowering's merge: either the
 /// arguments are all one value or the parameter itself, or following
 /// parameter-to-parameter forwarding ends in a single non-parameter value.
-fn redundant_block_parameters(function: &IrFunction) -> Vec<IrValueId> {
+pub(super) fn redundant_block_parameters(function: &IrFunction) -> Vec<IrValueId> {
     use std::collections::{HashMap, HashSet};
     let mut incoming: HashMap<IrValueId, Vec<IrValueId>> = HashMap::new();
+    // The entry block's parameters are fixed; a function without a body has none.
+    let mut fixed_blocks: HashSet<usize> = (!function.blocks().is_empty())
+        .then_some(0)
+        .into_iter()
+        .collect();
+    let mut incompatible = HashSet::new();
     for block in function.blocks() {
-        if let IrTerminator::Jump {
-            target, arguments, ..
-        } = block.terminator()
-        {
-            for ((parameter, _), argument) in function.blocks()[target.index()]
-                .parameters()
-                .iter()
-                .zip(arguments)
-            {
-                incoming.entry(*parameter).or_default().push(*argument);
+        match block.terminator() {
+            IrTerminator::Jump {
+                target, arguments, ..
+            } => {
+                for ((parameter, ty), argument) in function.blocks()[target.index()]
+                    .parameters()
+                    .iter()
+                    .zip(arguments)
+                {
+                    if function.values[argument.index()] != *ty {
+                        incompatible.insert(*parameter);
+                    }
+                    incoming.entry(*parameter).or_default().push(*argument);
+                }
             }
+            IrTerminator::Match { targets, .. } => {
+                fixed_blocks.extend(targets.iter().map(|target| target.block().index()));
+            }
+            IrTerminator::IntegerMatch {
+                targets, default, ..
+            } => {
+                fixed_blocks.extend(targets.iter().map(|target| target.block().index()));
+                fixed_blocks.extend(default.iter().map(|block| block.index()));
+            }
+            IrTerminator::Return { .. } | IrTerminator::Unreachable => {}
         }
     }
+    for index in fixed_blocks {
+        for (parameter, _) in function.blocks()[index].parameters() {
+            incompatible.insert(*parameter);
+        }
+    }
+    incoming.retain(|parameter, _| !incompatible.contains(parameter));
     let mut found = Vec::new();
     for (parameter, arguments) in &incoming {
         let others: HashSet<_> = arguments
@@ -2244,10 +2272,8 @@ fn third_of(outer: &Outer) -> result: u64 reads(outer) {{
     });
 }
 
-/// Source presentation is optional: removing either an atomic location or
-/// its first-use location must preserve every lowered function and lock.
 #[test]
-fn missing_lock_ledger_locations_preserve_lowering() {
+fn a_lazy_lock_ledger_names_the_atomic_statement_and_its_first_use() {
     let source = br#"fn main() -> status: std::process::ExitStatus pure waits {
   let counter = shared_new::<u64>(value: 1_u64);
   atomic cell = &counter {
@@ -2256,84 +2282,26 @@ fn missing_lock_ledger_locations_preserve_lowering() {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    let mut expected = with_ir(source, |program| {
+    with_ir(source, |program| {
         let ledger = &function(program, "main").lock_ledger;
         assert_eq!(ledger.len(), 1, "one lazy target group");
-        assert!(
-            ledger[0]
-                .to_string()
-                .contains("targets(cell): u64  on every path; first use test.wf:"),
-            "the witness reaches its lazy acquisition: {ledger:?}"
+        assert_eq!(
+            ledger[0].to_string(),
+            "LOCK main  test.wf:3:3  targets(cell): u64  on every path; first use test.wf:4:5"
         );
-        program.functions().to_vec()
     });
-    for function in &mut expected {
-        function.lock_ledger.clear();
-    }
-    for (missing_atomic, missing_first_use) in [(true, false), (false, true), (true, true)] {
-        with_checked(source, |mut checked| {
-            let (atomic, first_use) = checked
-                .data
-                .executable_functions()
-                .filter(|function| function.name == "main")
-                .flat_map(|function| function.body.as_deref().unwrap_or_default())
-                .find_map(|statement| {
-                    if let crate::semantic::CheckedStatement::Atomic {
-                        node_path, body, ..
-                    } = statement
-                    {
-                        Some((
-                            node_path.clone(),
-                            body[0].ledger_path().expect("the set has a site").clone(),
-                        ))
-                    } else {
-                        None
-                    }
-                })
-                .expect("the witness contains an atomic statement");
-            let atomic_site = checked.data.lock_ledger_sources[&atomic].to_string();
-            let first_use_site = checked.data.lock_ledger_sources[&first_use].to_string();
-            if missing_atomic && missing_first_use {
-                checked.data.lock_ledger_sources.clear();
-            } else if missing_atomic {
-                assert!(checked.data.lock_ledger_sources.remove(&atomic).is_some());
-            } else {
-                assert!(
-                    checked
-                        .data
-                        .lock_ledger_sources
-                        .remove(&first_use)
-                        .is_some()
-                );
+    with_checked(source, |mut checked| {
+        checked.data.lock_ledger_sources.clear();
+        let failure = lower_checked(checked, OverlapLowering::Off)
+            .expect_err("an atomic statement without its origin is a compiler failure");
+        assert!(matches!(
+            failure,
+            crate::LoweringFailure::Rewrite {
+                stop: crate::RewriteStop::MissingSourceLocation("atomic statement"),
+                ..
             }
-            let mut lowered = lower_checked(checked, OverlapLowering::Off)
-                .expect("missing report locations cannot prevent lowering");
-            let atomic_site = if missing_atomic {
-                "<unknown site>"
-            } else {
-                &atomic_site
-            };
-            let first_use_site = if missing_first_use {
-                "<unknown site>"
-            } else {
-                &first_use_site
-            };
-            assert_eq!(
-                function(&lowered, "main")
-                    .lock_ledger
-                    .iter()
-                    .map(ToString::to_string)
-                    .collect::<Vec<_>>(),
-                [format!(
-                    "LOCK main  {atomic_site}  targets(cell): u64  on every path; first use {first_use_site}"
-                )]
-            );
-            for function in &mut lowered.functions {
-                function.lock_ledger.clear();
-            }
-            assert_eq!(lowered.functions(), expected.as_slice());
-        });
-    }
+        ));
+    });
 }
 
 /// Payload writes preserve None; whole writes (including aliases and call

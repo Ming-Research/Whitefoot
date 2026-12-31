@@ -886,11 +886,9 @@ fn cost(function: &IrFunction) -> Cost {
 ///
 /// A back edge is a jump to a block that dominates the jumping block, and this
 /// tests exactly that rather than approximating it: delete the target and ask
-/// whether the jumping block is still reachable from the entry. Approximating
-/// it by block order alone reads every `break` as a back edge — the builder
-/// creates a loop's exit block before its body, so a break jumps *backwards* in
-/// index — and a body with three breaks then weighs sixty-five thousand times
-/// what it costs.
+/// whether the jumping block is still reachable from the entry. Block order
+/// alone can mistake jumps to exit blocks for back edges and greatly
+/// overestimate the cost of a loop body.
 ///
 /// The loop's own extent is then approximated by the block interval, which
 /// over-counts an exit block or two on a counted range. That is an estimate

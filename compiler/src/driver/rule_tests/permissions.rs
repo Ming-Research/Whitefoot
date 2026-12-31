@@ -782,6 +782,17 @@ fn member_result_guards_and_row_operands() {
             ),
             (!same).then_some(("REL-6", "equal(x: p1, y: p2)")),
         );
+        // The divisor may be zero. Only Ok supplies the exact row's domain.
+        let step = "\n        let q = n / d;";
+        let (ok, err) = if same { (step, "") } else { ("", step) };
+        check(
+            "n: u64, d: u64",
+            "d <= 16_u64",
+            &format!(
+                "let z = n /checked d; match z {{\n      Ok(value: k) => {{{ok}\n      }}\n      Err(error: err) => {{{err}\n      }}\n    }}"
+            ),
+            (!same).then_some(("OP-17", "n / d")),
+        );
         for (op, exact) in [("iabs", "iabs(x)"), ("ineg", "ineg(x)")] {
             let step = format!("\n        let y = {op}(x);");
             let (ok, err) = if same {
@@ -827,8 +838,12 @@ fn member_result_guards_and_row_operands() {
             (arm != 0).then_some(("OP-17", "x + 1_u64")),
         );
     }
-    // The valid factor-four case is a known checker gap, recorded in
-    // S5-PREMISES/2190.md. MemberClauses requires its two-round proof.
+    check(
+        "n: u64, d: u64",
+        "1_u64 <= d; requires d <= 16_u64; requires n < 4_u64 * d",
+        "let q = n / d; let k = q / 2_u64; let a = array_filled::<u64, 2>(value: 0_u64); let v = a[k];",
+        None,
+    );
     check(
         "n: u64, d: u64",
         "1_u64 <= d; requires d <= 16_u64; requires n < 5_u64 * d",
@@ -853,4 +868,149 @@ fn member_result_guards_and_row_operands() {
         "let q = n / d; let a = array_filled::<u64, 4>(value: 0_u64); let x = a[q];",
         Some(("OP-4", "[q]")),
     );
+}
+
+/// [PAR-1..3] Compare the same pair with and without an empty certificate.
+/// The ledger and the source verdict come from one check per program.
+fn quotient_writes(factor: u64, body: &str, apart: bool, granted: bool) {
+    let head = if apart {
+        "\n    i in 0_u64..8_u64,\n    apart(p, q) {\n    }\n  "
+    } else {
+        "i in 0_u64..8_u64"
+    };
+    let source = format!(
+        "fn probe(a: &Array<u64, 24>, n: u64, d: u64) -> result: unit writes(a) contract {{
+  requires 1_u64 <= d;
+  requires d <= 16_u64;
+  requires n < {factor}_u64 * d;
+}} {{
+  for ({head}) {{
+    let k = n / d;
+    {body}
+  }}
+  return unit;
+}}
+"
+    );
+    let (record, result) = check_record(&source, "probe");
+    let record = record.unwrap_or_else(|| panic!("{source}{result:?}"));
+    let shown = report(&record);
+    let loops = &record
+        .permissions
+        .as_ref()
+        .unwrap_or_else(|_| panic!("{source}{shown}"))
+        .loops;
+    assert_eq!(loops.len(), 1);
+    assert!(
+        matches!(
+            (granted, &loops[0].verdict),
+            (true, Verdict::Granted) | (false, Verdict::NotGranted(_))
+        ),
+        "{source}{shown}"
+    );
+    if apart && !granted {
+        assert_eq!(
+            result.expect_err("failed separation").rule_id(),
+            Some("PAR-3")
+        );
+    } else {
+        assert!(result.is_ok(), "{source}{result:?}");
+    }
+}
+
+#[test]
+fn quotient_branch_controls_identical_writes() {
+    for limit in [2, 3] {
+        for apart in [true, false] {
+            quotient_writes(
+                4,
+                &format!("if k > {limit}_u64 {{\n      set a^[0_u64] = i;\n    }}"),
+                apart,
+                limit == 3,
+            );
+        }
+    }
+}
+
+#[test]
+fn a_varying_offset_selects_no_constant_quotient_bound() {
+    quotient_writes(
+        4,
+        "let seen = a^[k];\n    let w = i + 16_u64;\n    set a^[w] = i;",
+        false,
+        false,
+    );
+}
+
+/// [PAR-1, PAR-2] Either access is possible alone in all four programs.
+/// Only the conditions together can separate these identical places.
+#[test]
+fn both_access_conditions_decide_ordinary_overlap() {
+    for (comparison, granted) in [("<=", false), ("==", true)] {
+        let source = format!(
+            "fn probe(out: &Array<u64, 4>) -> result: unit writes(out) {{
+  for (k in 0_u64..4_u64) {{
+    if k {comparison} 1_u64 {{
+      set out^[0_u64] = k;
+    }}
+  }}
+  return unit;
+}}
+"
+        );
+        let (record, result) = check_record(&source, "probe");
+        result.expect("a sequential loop");
+        let record = record.unwrap();
+        let loops = &record.permissions.as_ref().unwrap().loops;
+        assert_eq!(loops.len(), 1);
+        assert_eq!(
+            matches!(loops[0].verdict, Verdict::Granted),
+            granted,
+            "{}",
+            report(&record)
+        );
+    }
+    for (limit, granted) in [(1, false), (2, true)] {
+        let source = format!(
+            "fn probe(out: &Array<u64, 4>, k: u64) -> result: unit writes(out) {{
+  if k < 2_u64 {{
+    set out^[0_u64] = 1_u64;
+  }}
+  if k >= {limit}_u64 {{
+    set out^[0_u64] = 2_u64;
+  }}
+  return unit;
+}}
+"
+        );
+        let (record, result) = check_record(&source, "probe");
+        result.expect("sequential statements");
+        let record = record.unwrap();
+        assert_eq!(
+            overlaps(&record, "if k <", "if k >="),
+            granted,
+            "{}",
+            report(&record)
+        );
+    }
+}
+
+/// [PAR-2, DER-1, OP-17] Only the else edge excludes both 0 and 1.
+/// With the weaker bound, n = 4 and d = 1 take it in every iteration.
+#[test]
+fn excluded_match_labels_select_nested_quotient_bounds() {
+    let body = "let h = k / 2_u64;
+    match h {
+      0_u64 => {
+        let x = 0_u64;
+      }
+      1_u64 => {
+        let y = 1_u64;
+      }
+      else => {
+        set a^[0_u64] = i;
+      }
+    }";
+    quotient_writes(5, body, false, false);
+    quotient_writes(4, body, false, true);
 }

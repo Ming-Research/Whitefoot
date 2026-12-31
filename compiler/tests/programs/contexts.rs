@@ -15,7 +15,7 @@ use super::support::{build_program, compile_program, compile_sources};
 /// Identities are assigned on the first actual guard/join park, so child
 /// numbering can follow either driver's schedule. Source descriptions remain
 /// exact, every identity is distinct, and the root retains identity zero.
-fn assert_report_waits(report: &str, expected: &[(Option<u64>, &str)]) {
+pub(super) fn assert_report_waits(report: &str, expected: &[(Option<u64>, &str)]) {
     let waits: Vec<_> = report
         .lines()
         .filter_map(|line| line.strip_prefix("  context "))

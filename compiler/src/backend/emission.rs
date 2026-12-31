@@ -340,7 +340,7 @@ impl Parameter {
 /// here rather than passed to the host compiler because clang ignores
 /// `-falign-functions` for LLVM input, and because this module reaches the host
 /// through the driver, `--emit-llvm` consumers and link-time optimization alike
-/// (design/compiler/code-alignment.md).
+/// (design/decisions/compiler/lowering/code-alignment.md).
 pub(crate) const DEFINITION_ALIGNMENT: &str = " align 64 {";
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -1153,6 +1153,7 @@ impl ModelWriter {
                     self.module_name(position.module.as_deref());
                     self.text(&position.logical_path);
                     self.text(&position.display_path);
+                    self.number(position.duplicate_bundle_input.unwrap_or(0));
                     self.number(position.line);
                     self.number(position.column);
                 }
@@ -1208,6 +1209,7 @@ impl ModelReader<'_> {
                     let module = self.module_name()?;
                     let logical_path = self.text()?;
                     let display_path = self.text()?;
+                    let input = usize::try_from(self.integer()?).ok()?;
                     let line = usize::try_from(self.integer()?).ok()?;
                     let column = usize::try_from(self.integer()?).ok()?;
                     if line == 0 || column == 0 {
@@ -1217,6 +1219,7 @@ impl ModelReader<'_> {
                         module,
                         logical_path,
                         display_path,
+                        duplicate_bundle_input: (input != 0).then_some(input),
                         line,
                         column,
                     })
@@ -1236,7 +1239,7 @@ impl ModelReader<'_> {
 }
 
 fn description_constant(description: &SourceDescription) -> (String, String) {
-    let mut bytes = description.to_string().into_bytes();
+    let mut bytes = description.runtime_wait_text().into_bytes();
     bytes.push(0);
     let mut value = String::from("c\"");
     for byte in &bytes {

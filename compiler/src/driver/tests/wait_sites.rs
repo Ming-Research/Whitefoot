@@ -89,7 +89,7 @@ fn reordering_graph_rows_preserves_a_waiting_entrys_source_bindings() {
     assert_eq!(moved, first, "qualified source bindings are unchanged");
     assert_eq!(moved, build(reordered, None).0);
     let text = moved.into_string();
-    let guard = "waits for the guard of the atomic statement at lib/wait.wf:2:3\0"
+    let guard = "waits for the guard of the atomic statement at pkg::lib/lib/wait.wf:2:3\0"
         .bytes()
         .map(|byte| format!("\\{byte:02X}"))
         .collect::<String>();

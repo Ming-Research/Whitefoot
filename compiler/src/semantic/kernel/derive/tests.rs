@@ -1202,7 +1202,7 @@ impl Reads for Versions<'_> {
 /// The ceiling `problem` exceeds once step 1 forms the clauses' instances.
 fn ceiling(problem: &mut Problem, clauses: &[Clause]) -> Option<Ceiling> {
     Versions(problem)
-        .ceiling(clauses, ATOMS)
+        .ceiling(clauses, ATOMS, &[])
         .expect("the instances form")
 }
 
@@ -1314,7 +1314,7 @@ fn instances_are_formed_in_two_rounds_and_no_third() {
     let mut problem = reads(1, 0);
     assert_eq!(
         Versions(&mut problem)
-            .instantiate(&[ascending], ATOMS)
+            .instantiate(&[ascending], ATOMS, &[])
             .expect("the instances form"),
         Ok(2)
     );

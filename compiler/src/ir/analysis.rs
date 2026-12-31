@@ -591,7 +591,8 @@ pub enum IrAnalysisInstruction {
     /// A range split of a counted loop [PAR-2] in place of the loop, whose
     /// blocks are the synthesized chunk `chunk` of the expanded function: the
     /// chunk runs from `lower` to `upper` over the contents of `captures` and,
-    /// for a reduction, the content of `accumulator`, and keeps the cells of
+    /// for a reduction, the content of `accumulator`. `replaced` are the
+    /// captures whose whole storage the loop may write. It keeps the cells of
     /// the run each of `indexed` names private to each leaf. `result` is the
     /// reduction's value or the map's token; each root the loop carries gets
     /// a new content. Only the expanded phase holds it.
@@ -601,6 +602,7 @@ pub enum IrAnalysisInstruction {
         lower: IrValueId,
         upper: IrValueId,
         captures: Vec<IrRootId>,
+        replaced: Vec<IrRootId>,
         accumulator: Option<IrRootId>,
         new_contents: Vec<IrNewContent>,
         indexed: Vec<IrIndexedRun>,

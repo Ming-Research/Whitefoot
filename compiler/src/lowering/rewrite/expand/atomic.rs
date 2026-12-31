@@ -489,7 +489,7 @@ impl<'a> Expansion<'_, '_, 'a> {
             .lock_ledger_sources
             .get(node_path)
             .cloned()
-            .unwrap_or_else(|| SourceDescription::literal("<unknown site>"));
+            .ok_or_else(|| RewriteFailure::missing_source_location("atomic statement"))?;
         let mut holds = Vec::new();
         for position in &own {
             if let IrInstruction::Analysis(IrAnalysisInstruction::Hold {
@@ -543,16 +543,20 @@ impl<'a> Expansion<'_, '_, 'a> {
             .and_then(|path| self.context.lock_ledger_sources.get(path))
             .cloned()
             .unwrap_or_else(|| ledger_site.clone());
-        let target_site = |target: &CheckedTarget| {
-            self.context
-                .target_ledger_sources
-                .get(&target.node_path)
-                .cloned()
-                .unwrap_or_else(|| SourceDescription::literal("<unknown site>"))
-        };
+        let target_sites = targets
+            .iter()
+            .map(|target| {
+                self.context
+                    .target_ledger_sources
+                    .get(&target.node_path)
+                    .ok_or_else(|| {
+                        RewriteFailure::missing_source_location("atomic target declaration")
+                    })
+            })
+            .collect::<Result<Vec<_>, _>>()?;
         let sites = Sites {
             guard: &guard_site,
-            target: &target_site,
+            targets: &target_sites,
         };
         let holds = holds.as_slice();
         let (setup, eager_direct) = self.setup(
@@ -713,7 +717,9 @@ impl<'a> Expansion<'_, '_, 'a> {
                     .ledger_path()
                     .and_then(|path| self.context.lock_ledger_sources.get(path))
                     .cloned()
-                    .unwrap_or_else(|| SourceDescription::literal("<unknown site>"));
+                    .ok_or_else(|| {
+                        RewriteFailure::missing_source_location("first use of an atomic target")
+                    })?;
                 let direct: BTreeMap<_, _> = reached
                     .into_iter()
                     .map(|group| (group, source.clone()))
@@ -864,7 +870,7 @@ impl<'a> Expansion<'_, '_, 'a> {
                     if unit.guard {
                         eager_direct.insert(group, sites.guard.clone());
                     } else if !unit.body {
-                        eager_direct.insert(group, (sites.target)(&targets[*index]));
+                        eager_direct.insert(group, sites.targets[*index].clone());
                     }
                     group += 1;
                 }
@@ -878,7 +884,7 @@ impl<'a> Expansion<'_, '_, 'a> {
                 {
                     Some(sites.guard.clone())
                 } else if !body_roots.iter().any(|root| root.binding == target.binding) {
-                    Some((sites.target)(target))
+                    Some(sites.targets[*index].clone())
                 } else {
                     None
                 }
@@ -1570,11 +1576,7 @@ impl<'a> Expansion<'_, '_, 'a> {
             .get(statement.origin.node.index())
             .and_then(|path| self.context.wait_report_sources.get(path))
             .cloned()
-            .unwrap_or_else(|| {
-                SourceDescription::literal(
-                    "waits for the guard of an atomic statement (source unavailable)",
-                )
-            });
+            .ok_or_else(|| RewriteFailure::missing_source_location("atomic guard wait"))?;
         if let [target @ Target { table: None, .. }] = statement.targets.as_slice() {
             let test = self.wake_test(statement, target, at, guard)?;
             self.step(
@@ -1926,7 +1928,7 @@ type Hold = (usize, IrRootId, IrValueId);
 /// The ledger's sites of a statement's guard and of each target.
 struct Sites<'s> {
     guard: &'s SourceDescription,
-    target: &'s dyn Fn(&CheckedTarget) -> SourceDescription,
+    targets: &'s [&'s SourceDescription],
 }
 
 /// The map of the state at `root` that `place` selects an entry of, with the
