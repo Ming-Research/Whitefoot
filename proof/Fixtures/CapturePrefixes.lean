@@ -79,23 +79,23 @@ theorem rests_at {ms : Nat → Machine Pt} {j : Nat} {s : StrandId} {a : ActId}
 def along {C : Type} [Code C Pt] (c : C) (env : Env) (order : List StepSource) (i : Nat) : Machine Pt :=
   ((order.take i).foldl (fun m s => m.bind fun x => stepAt c env x s) (some (Machine.start c))).getD (Machine.start c)
 
-/-- The callee runs three rows of its own before it returns. The scope exit
-takes one more turn for its cleanup. -/
+/-- The callee runs three rows of its own before it returns. The scope
+exit then releases its two bindings, a turn each. -/
 def calling : Lowered := { prog := [
   { nodes := [nd [.call 1 [] [] [] false] [1], nd [retStatus 0] []] },
   { locals := [("a", "u64", .own), ("b", "u64", .own)],
     nodes := [nd [.init "a" (.leaf (lit (u 1)))] [1], nd [.init "b" (.leaf (lit (u 2)))] [2],
       nd [.scopeExit [["a", "b"]]] [3], nd [.ret [] none] []] }] }
 
-def called : Nat → Machine Pt := along calling {} (List.replicate 6 (.strand []))
+def called : Nat → Machine Pt := along calling {} (List.replicate 7 (.strand []))
 
-theorem caller_rests : ∀ l, 1 ≤ l → l < 5 → Rests called ([], 0) l := by
+theorem caller_rests : ∀ l, 1 ≤ l → l < 6 → Rests called ([], 0) l := by
   intro l lo hi
-  have each : l = 1 ∨ l = 2 ∨ l = 3 ∨ l = 4 := by omega
-  rcases each with rfl | rfl | rfl | rfl <;> exact rests_at (s := []) (by decide +kernel)
+  have each : l = 1 ∨ l = 2 ∨ l = 3 ∨ l = 4 ∨ l = 5 := by omega
+  rcases each with rfl | rfl | rfl | rfl | rfl <;> exact rests_at (s := []) (by decide +kernel)
 
 -- The callee returns in the turn after them.
-#guard !restsAt (called 5) (called 6) [] ([], 0)
+#guard !restsAt (called 6) (called 7) [] ([], 0)
 
 /-- The starter stands at its join while the started function runs. -/
 def joining : Nat → Machine Pt :=
@@ -125,8 +125,8 @@ variable {Ty : Type} [DecidableEq Ty] {ss : Nat → StepSource} {N k : Nat} {b :
   {tracks : Nat → ActId → Holder Ty → Loc Ty → Prop} {vs : Nat → ActId → Valuation} {f g : Frame Pt}
 
 /-- One assignment serves the caller at every extension until its callee returns. -/
-theorem caller_keeps {Q : Realized Lowered Pt Ty} (h : Covered Q called ss N b reads val tracks vs k) (far : 5 ≤ k)
-    (hf : f.readAct = ([], 0)) (hg : g.readAct = ([], 0)) : val (called 5) g = val (called 1) f :=
+theorem caller_keeps {Q : Realized Lowered Pt Ty} (h : Covered Q called ss N b reads val tracks vs k) (far : 6 ≤ k)
+    (hf : f.readAct = ([], 0)) (hg : g.readAct = ([], 0)) : val (called 6) g = val (called 1) f :=
   h.waits (by decide) far (hg.trans hf.symm) (by rw [hf]; exact caller_rests)
 
 theorem join_keeps {Q : Realized Lowered Pt Ty} (h : Covered Q joining ss N b reads val tracks vs k) (far : 5 ≤ k)
@@ -139,8 +139,8 @@ theorem retry_keeps {Q : Realized Probe.Script Pt Ty} (h : Covered Q retrying ss
   h.waits (by decide) far (hg.trans hf.symm) (by rw [hf]; exact retry_rests)
 
 /-- The caller's change at a symbol its rows never name is refused as well. -/
-theorem caller_changed {Q : Realized Lowered Pt Ty} (far : 5 ≤ k) (hf : f.readAct = ([], 0))
-    (hg : g.readAct = ([], 0)) (other : val (called 5) g (.at 99) ≠ val (called 1) f (.at 99)) :
+theorem caller_changed {Q : Realized Lowered Pt Ty} (far : 6 ≤ k) (hf : f.readAct = ([], 0))
+    (hg : g.readAct = ([], 0)) (other : val (called 6) g (.at 99) ≠ val (called 1) f (.at 99)) :
     ¬ Covered Q called ss N b reads val tracks vs k :=
   changed (by decide) far (hg.trans hf.symm) (by rw [hf]; exact caller_rests) other
 
