@@ -57,7 +57,7 @@ theorem Argument.unchanged {t : Term} (arg : Argument t) (z : Int) :
     induction arg with
     | literal => rfl
     | named fresh | payload fresh =>
-      simp [Term.substMany, List.lookup, idx, fresh]
+      simp [Term.substMany, List.lookup, idx, beq_eq_false_iff_ne.mpr fresh]
     | binary _ _ left right => simp only [Term.substMany, Terms.substMany, left, right]
   exact (cert_subst_term agree t (admissible arg).1).1.trans (congrArg (evalVal ρ fr) same)
 

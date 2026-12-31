@@ -94,7 +94,7 @@ private theorem previous {u v : Machine SourcePt} {l : Ledger}
     exact .inl lookup
   | some f =>
     have absent := not_reinstalled valid step frame
-    refine .inr ⟨f, frame, ?_⟩
+    refine .inr ⟨f, rfl, ?_⟩
     rw [frame] at lookup
     cases flow : flowOf c.code.base.params c.code.base.source f.point <;>
       by_cases live : (y, 0) ∈ u.store.acts <;>
@@ -185,8 +185,8 @@ theorem leaves_source {n : FlowNode} {act : ActId}
   rw [List.getElem?_take] at hit
   split at hit
   · cases old : L.refs act r with
-    | none => simp [now, old] at hit
-    | some e => exact ⟨e, rfl, by simpa [now, old] using hit⟩
+    | none => simp [Ledger.now, old] at hit
+    | some e => exact ⟨e, rfl, by simpa [Ledger.now, old] using hit⟩
   · cases hit
 
 /-- The newly evaluated suffix starts immediately after the prefix
@@ -232,7 +232,9 @@ theorem binding_source
     · rw [List.getElem?_append_left short] at hit
       change kept[i]?.join = some z at hit
       cases through : t.base?.bind (through? w.reads.f n.1) with
-      | none => simp [kept, base, through] at hit
+      | none =>
+        simp only [kept, base, through, Option.map_none, Option.getD_none, List.getElem?_nil] at hit
+        cases hit
       | some src =>
         have saved : (w.leaves n (L.now w.reads f.act) src).values[i]?.join = some z := by
           simpa only [kept, base, through, Option.map_some, Option.getD_some] using hit
@@ -300,7 +302,7 @@ private theorem reference_step {u v : Machine SourcePt} {l : Ledger}
     | some w =>
       by_cases live : (y, 0) ∈ u.store.acts
       · by_cases own : (y, 0) = f.act
-        · refine .inr ⟨f, w, frame, own.symm, flow, ?_⟩
+        · refine .inr ⟨f, w, rfl, own.symm, flow, ?_⟩
           simpa only [Ledger.stepFrame, flow, ite_eq_left live, ite_eq_left own, Option.some.injEq]
             using lookup
         · refine .inl ⟨?_, ?_⟩
@@ -316,16 +318,16 @@ suffix ends the backwards walk at the row that evaluated it. -/
 inductive ReferenceTrace (c : Started SiteCode) (env : Env) (y : StrandId) (fn : String)
     (os : List SiteOffset) (start : Machine SourcePt) (initial : Ledger) (i z : Nat) :
     Machine SourcePt → Ledger → String → LastBound → Prop where
-  | saved {r e} : initial.refs (y, 0) r = some e → e.values[i]?.join = some z →
+  | saved {r : String} {e : LastBound} : initial.refs (y, 0) r = some e → e.values[i]?.join = some z →
       ReferenceTrace c env y fn os start initial i z start initial r e
-  | unchanged {u v l r e} :
+  | unchanged {u v l} {r : String} {e : LastBound} :
       ReferenceTrace c env y fn os start initial i z u l r e →
       NoBinding c u y →
       stepBy c env.solo u y = some v →
       (l.step c.code.base.params c.code.base.source u (.strand y) v).refs (y, 0) r = some e →
       ReferenceTrace c env y fn os start initial i z v
         (l.step c.code.base.params c.code.base.source u (.strand y) v) r e
-  | retained {x old u v prior l r e f w} :
+  | retained {x old u v prior l f w} {r : String} {e : LastBound} :
       OffsetsSeen c env y fn os start initial u prior l →
       stepBy c env.solo u y = some v →
       rowFrame? u (.strand y) = some f → f.act = (y, 0) →
@@ -337,7 +339,7 @@ inductive ReferenceTrace (c : Started SiteCode) (env : Env) (y : StrandId) (fn :
       ReferenceTrace c env y fn os start initial i z u l x old →
       ReferenceTrace c env y fn os start initial i z v
         (l.step c.code.base.params c.code.base.source u (.strand y) v) r e
-  | formed {u v prior l r e f w} :
+  | formed {u v prior l f w} {r : String} {e : LastBound} :
       OffsetsSeen c env y fn os start initial u prior l →
       stepBy c env.solo u y = some v →
       rowFrame? u (.strand y) = some f → f.act = (y, 0) →

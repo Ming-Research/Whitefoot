@@ -55,19 +55,22 @@ theorem join_input {j : String} {fork p : SPt} {inputs : List (SPt × List (Act 
   | none => simp [eq] at h
   | some st => exact ⟨st, rfl, by simpa only [eq] using h⟩
 
-/-- The row check uses the state immediately before the multiplication.
-An earlier check on another version of either operand cannot replace it. -/
-theorem after_origin {st : SiteState src} {acts : List (Act (siteStateSetting src))} {made : HeldProducts}
+/-- The matcher of a statement and that of its proof are two constants.
+Fold over a filter that agrees with either. -/
+private theorem filtered_origin {st : SiteState src} {acts : List (Act (siteStateSetting src))}
+    {made : HeldProducts} (rows : Act (siteStateSetting src) → Bool)
+    (same : ∀ act, rows act = (act matches .row ..))
     (product : (x, y, v) ∈ productsAfter src st acts made) :
     (x, y, v) ∈ made ∨
     ∃ here name r a b ty,
-      (here, Act.row name r [a, b] ty) ∈ siteInputsFor st acts (fun act => act matches .row ..) ∧
+      (here, Act.row name r [a, b] ty) ∈ siteInputsFor st acts rows ∧
       (rowKeyParts r).1 = "*" ∧
       (siteRowFaults (siteStateParams src) rowDerives here r [a, b]).isEmpty = true ∧
       (x, y, v) = (here.canon a, here.canon b, (here.perform (.row name r [a, b] ty)).canon name) := by
-  -- `productsAfter` has its own matcher for selecting rows.
+  have filter : rows = fun act => act matches .row .. := funext same
   change (x, y, v) ∈ List.foldl _ _ (siteInputsFor st acts (fun act => act matches .row ..)) at product
-  generalize siteInputsFor st acts (fun act => act matches .row ..) = inputs at product ⊢
+  rw [← filter] at product
+  generalize siteInputsFor st acts rows = inputs at product ⊢
   induction inputs generalizing made with
   | nil => exact Or.inl product
   | cons input rest ih =>
@@ -85,6 +88,18 @@ theorem after_origin {st : SiteState src} {acts : List (Act (siteStateSetting sr
         · exact Or.inl prev
       · exact Or.inl prev
     · exact Or.inr ⟨u, n, r, a, b, ty, List.mem_cons_of_mem _ mem, facts⟩
+
+/-- The row check uses the state immediately before the multiplication.
+An earlier check on another version of either operand cannot replace it. -/
+theorem after_origin {st : SiteState src} {acts : List (Act (siteStateSetting src))} {made : HeldProducts}
+    (product : (x, y, v) ∈ productsAfter src st acts made) :
+    (x, y, v) ∈ made ∨
+    ∃ here name r a b ty,
+      (here, Act.row name r [a, b] ty) ∈ siteInputsFor st acts (fun act => act matches .row ..) ∧
+      (rowKeyParts r).1 = "*" ∧
+      (siteRowFaults (siteStateParams src) rowDerives here r [a, b]).isEmpty = true ∧
+      (x, y, v) = (here.canon a, here.canon b, (here.perform (.row name r [a, b] ty)).canon name) :=
+  filtered_origin _ (fun _ => rfl) product
 
 end Kernel.SiteProductProof
 
@@ -219,7 +234,6 @@ private theorem multiply (key : rowKeyParts r = ("*", ts)) (a b : Owned) :
     (siteStateSetting src).apply r [a, b] = (tableOperation "*" ts [a, b]).toOption := by
   change (tableOperation (rowKeyParts r).1 (rowKeyParts r).2 [a, b]).toOption = _
   rw [key]
-  rfl
 
 private theorem pair_eval (key : rowKeyParts r = ("*", ts)) (operand : String → Option Owned) :
     ([x, y].mapM operand).bind ((siteStateSetting src).apply r) =
