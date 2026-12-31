@@ -1,4 +1,6 @@
-import Whitefoot.OwnStatements
+module
+
+public import Whitefoot.OwnStatements
 
 /-!
 # No event of an accepted node is rejected
@@ -7,6 +9,9 @@ The pass records each entry state together with the rejections from checking
 the node in that state. Later steps can add rejections but cannot remove
 them. Within the node each event sees the state left by its prefix.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -18,7 +23,7 @@ def collectOwnEvent (c : Ctx Ty) : AState Ty × List OwnRejection → Ev Ty → 
 
 /-- Every populated entry of a pass with no rejections gives the state
 from which its node's events were checked without rejection. -/
-private def EntriesAccepted (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Body Ty)
+def EntriesAccepted (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Body Ty)
     (po : PassOut Ty) : Prop :=
   po.rejections = [] → ∀ {j : Nat} {a : AState Ty} {node : Node Ty},
     po.ins[j]? = some (some a) → b.nodes[j]? = some node →

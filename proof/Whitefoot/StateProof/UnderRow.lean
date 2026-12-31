@@ -1,8 +1,10 @@
-import Whitefoot.CallProof.Walks
-import Whitefoot.OwnProofs.Overlap
-import Whitefoot.StateProof.Entry
-import Whitefoot.StateProof.Writes.Observations
-import Whitefoot.StateProof.PlacesSeen
+module
+
+public import Whitefoot.CallProof.Walks
+public import Whitefoot.OwnProofs.Overlap
+public import Whitefoot.StateProof.Entry
+public import Whitefoot.StateProof.Writes.Observations
+public import Whitefoot.StateProof.PlacesSeen
 
 /-!
 # A write under one parameter's entry and what another parameter observes
@@ -14,6 +16,9 @@ row, of its store alone, and of no comparison made when the call began. A
 call's writes lie under its entries in the same way as the function's own.
 `AwayMidRow.lean` takes it on to the parts a state observes.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

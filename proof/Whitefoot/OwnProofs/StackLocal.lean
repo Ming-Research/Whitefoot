@@ -1,8 +1,10 @@
-import Whitefoot.OwnProofs.ReachRoots
-import Whitefoot.OwnProofs.SharedHolders
-import Whitefoot.OwnProofs.StrandLocal
-import Whitefoot.OwnProofs.ExitStacks
-import Whitefoot.OwnProofs.StackOrder
+module
+
+public import Whitefoot.OwnProofs.ReachRoots
+public import Whitefoot.OwnProofs.SharedHolders
+public import Whitefoot.OwnProofs.StrandLocal
+public import Whitefoot.OwnProofs.ExitStacks
+public import Whitefoot.OwnProofs.StackOrder
 
 /-!
 # A strand's stack under the roots it reads (#1586)
@@ -18,6 +20,9 @@ frame invariant reads is that every range reference holds distinct slots of its
 base (`rangesWellFormed`), which the step's own frame can break; it is a
 premise.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StrandLocal

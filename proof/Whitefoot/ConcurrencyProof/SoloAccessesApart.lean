@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.JoinSiblingsApart
-import Whitefoot.ConcurrencyProof.MemberPlaceSources
+module
+
+public import Whitefoot.ConcurrencyProof.JoinSiblingsApart
+public import Whitefoot.ConcurrencyProof.MemberPlaceSources
 
 /-! # Accesses judged where both are made do not overlap (#1753)
 
@@ -15,6 +17,9 @@ of an interleaving from the cover of its own trace, and
 `Fixtures/SoloMembers.lean` shows that step for members apart from the
 machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

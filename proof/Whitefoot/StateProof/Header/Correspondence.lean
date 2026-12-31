@@ -1,6 +1,11 @@
-import Whitefoot.StateProof.Header.Roots
+module
+
+public import Whitefoot.StateProof.Header.Roots
 
 /-! # The ownership location of each live rebound holder (REF-1, STATE-5) -/
+
+@[expose] public section
+
 
 namespace Kernel.HeaderPaths
 open StateProof StateProof.HeaderArrived StateProof.HeaderSummary StateProof.SavedPaths

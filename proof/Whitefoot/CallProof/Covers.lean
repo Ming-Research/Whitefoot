@@ -1,13 +1,15 @@
-import Whitefoot.CallProof.RangeElements
-import Whitefoot.CallProof.Answers
-import Whitefoot.CallProof.Walks
-import Whitefoot.CallProof.Removals
-import Whitefoot.CallProof.Widened
-import Whitefoot.CallProof.Graph
-import Whitefoot.StateProof.ComparedCalls
-import Whitefoot.ViewsAgree
-import Whitefoot.ViewsProof.Pairs
-import Whitefoot.ViewsProof.Targets
+module
+
+public import Whitefoot.CallProof.RangeElements
+public import Whitefoot.CallProof.Answers
+public import Whitefoot.CallProof.Walks
+public import Whitefoot.CallProof.Removals
+public import Whitefoot.CallProof.Widened
+public import Whitefoot.CallProof.Graph
+public import Whitefoot.StateProof.ComparedCalls
+public import Whitefoot.ViewsAgree
+public import Whitefoot.ViewsProof.Pairs
+public import Whitefoot.ViewsProof.Targets
 
 /-!
 # From a call's verdict to the covers of the activation it begins [EFF-5]
@@ -28,6 +30,9 @@ select apart. `caller_names` says which parameters of the caller the pairs
 start at. `covers_transfer` carries the same from one node of a function
 to another.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace CallProof

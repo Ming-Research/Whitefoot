@@ -1,8 +1,10 @@
-import Whitefoot.OwnProofs.Anchors
-import Whitefoot.OwnProofs.FrozenLocations
-import Whitefoot.OwnProofs.KeySetEdges
-import Whitefoot.OwnProofs.SelectorIdentities
-import Whitefoot.OwnProofs.RowShares
+module
+
+public import Whitefoot.OwnProofs.Anchors
+public import Whitefoot.OwnProofs.FrozenLocations
+public import Whitefoot.OwnProofs.KeySetEdges
+public import Whitefoot.OwnProofs.SelectorIdentities
+public import Whitefoot.OwnProofs.RowShares
 
 /-!
 # What a reference into a frozen value is formed from [SHARE-1, REF-1]
@@ -15,6 +17,9 @@ reference formed into a frozen value leads there through a handle the
 reference depends on (`source_crosses`), which `FrozenAt` says of a reference
 variable.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FrozenBindings
 

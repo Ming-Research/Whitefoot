@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.ReferencesSelect.Leads
-import Whitefoot.DescribeProof.WaysKept.Bridge
-import Whitefoot.OwnProofs.Overlap
-import Whitefoot.OwnProofs.WordPlaces
+module
+
+public import Whitefoot.DescribeProof.ReferencesSelect.Leads
+public import Whitefoot.DescribeProof.WaysKept.Bridge
+public import Whitefoot.OwnProofs.Overlap
+public import Whitefoot.OwnProofs.WordPlaces
 
 /-!
 # The places a call may pass a reference to (#2136)
@@ -12,6 +14,9 @@ a descriptor word [TYPE-2] (`argSelection`). Each such place is one that steps l
 from the type of its root, or a word of such a place (`argument_led`,
 `arguments_led`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

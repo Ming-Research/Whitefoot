@@ -1,33 +1,35 @@
-import Whitefoot.OwnProofs.EntryAnchors
-import Whitefoot.OwnProofs.Interface
-import Whitefoot.OwnProofs.Cover
-import Whitefoot.OwnProofs.ConstantsKept
-import Whitefoot.OwnProofs.Joins
-import Whitefoot.OwnProofs.LiveTargets
-import Whitefoot.OwnProofs.NodeAcceptance
-import Whitefoot.OwnProofs.OccupiedReleases
-import Whitefoot.OwnProofs.Overlap
-import Whitefoot.OwnProofs.RowCreate
-import Whitefoot.OwnProofs.RowEntriesTyped
-import Whitefoot.OwnProofs.RowKept
-import Whitefoot.OwnProofs.RowKeySets
-import Whitefoot.OwnProofs.CallAccess
-import Whitefoot.OwnProofs.CallFill
-import Whitefoot.OwnProofs.CallPosition
-import Whitefoot.OwnProofs.CallReplay
-import Whitefoot.OwnProofs.CallProjection
-import Whitefoot.OwnProofs.RowPrefixBindings
-import Whitefoot.OwnProofs.RowPrefixReferences
-import Whitefoot.OwnProofs.RowPrefixWindows
-import Whitefoot.OwnProofs.RowPrefixes
-import Whitefoot.OwnProofs.SlotOfFit
-import Whitefoot.OwnProofs.StartStore
-import Whitefoot.OwnProofs.StackOrder
-import Whitefoot.OwnProofs.StateHeld
-import Whitefoot.OwnProofs.Store
-import Whitefoot.OwnProofs.StructuralRow
-import Whitefoot.OwnProofs.Waiting
-import Whitefoot.RelProofs
+module
+
+public import Whitefoot.OwnProofs.EntryAnchors
+public import Whitefoot.OwnProofs.Interface
+public import Whitefoot.OwnProofs.Cover
+public import Whitefoot.OwnProofs.ConstantsKept
+public import Whitefoot.OwnProofs.Joins
+public import Whitefoot.OwnProofs.LiveTargets
+public import Whitefoot.OwnProofs.NodeAcceptance
+public import Whitefoot.OwnProofs.OccupiedReleases
+public import Whitefoot.OwnProofs.Overlap
+public import Whitefoot.OwnProofs.RowCreate
+public import Whitefoot.OwnProofs.RowEntriesTyped
+public import Whitefoot.OwnProofs.RowKept
+public import Whitefoot.OwnProofs.RowKeySets
+public import Whitefoot.OwnProofs.CallAccess
+public import Whitefoot.OwnProofs.CallFill
+public import Whitefoot.OwnProofs.CallPosition
+public import Whitefoot.OwnProofs.CallReplay
+public import Whitefoot.OwnProofs.CallProjection
+public import Whitefoot.OwnProofs.RowPrefixBindings
+public import Whitefoot.OwnProofs.RowPrefixReferences
+public import Whitefoot.OwnProofs.RowPrefixWindows
+public import Whitefoot.OwnProofs.RowPrefixes
+public import Whitefoot.OwnProofs.SlotOfFit
+public import Whitefoot.OwnProofs.StartStore
+public import Whitefoot.OwnProofs.StackOrder
+public import Whitefoot.OwnProofs.StateHeld
+public import Whitefoot.OwnProofs.Store
+public import Whitefoot.OwnProofs.StructuralRow
+public import Whitefoot.OwnProofs.Waiting
+public import Whitefoot.RelProofs
 
 /-!
 # Part L4, block F, part 3 (#930): the bindings a call makes
@@ -37,6 +39,9 @@ reference argument selects, and the cover of the callee's writes by its
 caller's row. The last section takes a row's step apart into its events and
 its control.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -492,7 +497,7 @@ variable {tc : TypeCells Ty} {store : Store} {act : ActId} {rt rt' : Root → Op
 
 /-- The enclosing value can temporarily be incomplete. Only the final
 argument targets have to be transported through disjoint edits. -/
-private theorem TargetAt.edit {q d : Place} {after : Store} (h : TargetAt tc store rt t q)
+theorem TargetAt.edit {q d : Place} {after : Store} (h : TargetAt tc store rt t q)
     (change : RowKept.Edit store after d) (apart : d.overlaps q = false) :
     TargetAt tc after rt t q := by
   have safe : RowKept.Protected d q :=
@@ -502,7 +507,7 @@ private theorem TargetAt.edit {q d : Place} {after : Store} (h : TargetAt tc sto
   · exact h.fits
   simpa only [holdsFitExcept, StateProof.get?_put_apart put apart] using h.fits
 
-private theorem WordAt.edit {q d : Place} {after : Store} (h : WordAt tc store rt t q)
+theorem WordAt.edit {q d : Place} {after : Store} (h : WordAt tc store rt t q)
     (change : RowKept.Edit store after d) (apart : d.overlaps q = false) :
     WordAt tc after rt t q := by
   have safe : RowKept.Protected d q :=
@@ -541,7 +546,7 @@ theorem ReferenceAt.advance [Code C P] {r : RowDone C P Ty} {i j : Nat} {after :
     exact ⟨ok, e, elem, fun q hq => (all q hq).edit change
       (ov_unfrozen nf (apart.1 _ List.mem_cons_self q hq))⟩
 
-private theorem TargetAt.bind {q : Place} (h : TargetAt tc store rt t q)
+theorem TargetAt.bind {q : Place} (h : TargetAt tc store rt t q)
     (ha : act ∉ store.acts) (args : List (String × Held))
     (ht : ∀ r, (∀ x, r ≠ .binding act x) → rt' r = rt r) :
     TargetAt tc (bindArgs store act args) rt' t q := by
@@ -555,7 +560,7 @@ private theorem TargetAt.bind {q : Place} (h : TargetAt tc store rt t q)
     cases he : q.root <;> rw [he] at hg hr hq <;>
       simpa only [hr, typeUnder, hg] using hq
 
-private theorem WordAt.bind {q : Place} (h : WordAt tc store rt t q)
+theorem WordAt.bind {q : Place} (h : WordAt tc store rt t q)
     (ha : act ∉ store.acts) (args : List (String × Held))
     (ht : ∀ r, (∀ x, r ≠ .binding act x) → rt' r = rt r) :
     WordAt tc (bindArgs store act args) rt' t q := by
@@ -565,7 +570,7 @@ private theorem WordAt.bind {q : Place} (h : WordAt tc store rt t q)
   · rw [wordTyped_congr (ht q.root ho) (bindArgs_get store act args (q := ⟨q.root, []⟩) ho)]
     exact h.word
 
-private theorem ArgumentValues.bindWith {prior next : String → Held → Prop}
+theorem ArgumentValues.bindWith {prior next : String → Held → Prop}
     (h : ArgumentValues tc store rt b args prior)
     (ha : act ∉ store.acts) (ht : ∀ r, (∀ x, r ≠ .binding act x) → rt' r = rt r)
     (keep : ∀ x t, (x, t, BindMode.ref) ∈ b.params → ∀ v, (x, v) ∈ args → prior x v → next x v) :
@@ -585,7 +590,7 @@ private theorem ArgumentValues.bindWith {prior next : String → Held → Prop}
     obtain ⟨hw, e, he, hs⟩ := hr
     exact ⟨hw, e, he, fun q hq => (hs q hq).bind ha args ht⟩
 
-private theorem ArgumentValues.bind (h : ArgumentValues tc store rt b args)
+theorem ArgumentValues.bind (h : ArgumentValues tc store rt b args)
     (ha : act ∉ store.acts) (fresh : ∀ x v, (Root.binding act x, v) ∉ store.roots)
     (ht : ∀ r, (∀ x, r ≠ .binding act x) → rt' r = rt r) :
     ArgumentValues tc (bindArgs store act args) rt' b args := by
@@ -597,7 +602,7 @@ private theorem ArgumentValues.bind (h : ArgumentValues tc store rt b args)
   exact bindArgs_get store act args (held_outside fresh hw)
 
 /-- What an argument selects before it is bound, from what it selects after. -/
-private theorem TargetAt.unbind {q : Place} (h : TargetAt tc (bindArgs store act args) rt t q)
+theorem TargetAt.unbind {q : Place} (h : TargetAt tc (bindArgs store act args) rt t q)
     (ho : ∀ x, q.root ≠ .binding act x) : TargetAt tc store rt t q := by
   refine ⟨(bindArgs_exists store act args ho).symm.trans h.present, ?_, ?_⟩
   · simpa only [holdsFitExcept, bindArgs_get store act args ho] using h.fits
@@ -606,14 +611,14 @@ private theorem TargetAt.unbind {q : Place} (h : TargetAt tc (bindArgs store act
     unfold typedAt at hq ⊢
     cases he : q.root <;> rw [he] at hg hq <;> simpa only [typeUnder, hg] using hq
 
-private theorem WordAt.unbind {q : Place} (h : WordAt tc (bindArgs store act args) rt t q)
+theorem WordAt.unbind {q : Place} (h : WordAt tc (bindArgs store act args) rt t q)
     (ho : ∀ x, q.root ≠ .binding act x) : WordAt tc store rt t q := by
   refine ⟨(bindArgs_exists store act args ho).symm.trans h.present, ?_, ?_⟩
   · simpa only [holdsFitExcept, bindArgs_get store act args ho] using h.fits
   · rw [← wordTyped_congr (rt := rt) (rt' := rt) rfl (bindArgs_get store act args (q := ⟨q.root, []⟩) ho)]
     exact h.word
 
-private theorem ArgumentValues.unbindWith {prior next : String → Held → Prop}
+theorem ArgumentValues.unbindWith {prior next : String → Held → Prop}
     (h : ArgumentValues tc (bindArgs store act args) rt b args prior)
     (out : ∀ x v, (x, v) ∈ args → ∀ q, q ∈ v.targets.getD [] ∨ q ∈ v.support.places →
       ∀ y, q.root ≠ .binding act y)
@@ -694,7 +699,7 @@ theorem EntryArguments.external [Code C P] {c : C}
   exact (ArgumentValues.external_binding (StartState.before_unborn c)
     (fun _ _ arg _ part => StartState.outside c arg part)).mp supported
 
-private theorem ReferenceAt.present (h : ReferenceAt tc store rt t v) :
+theorem ReferenceAt.present (h : ReferenceAt tc store rt t v) :
     (v.targets.getD []).all store.placeExists = true := by
   cases v with
   | owned _ => exact False.elim h
@@ -735,7 +740,7 @@ theorem ReferenceAt.fits (h : ReferenceAt tc store rt t v)
 
 /-- A binding that holds what the parameter `x` received holds what an
 argument for it may be. -/
-private theorem ArgumentValues.entryTyped {support : String → Held → Prop} {x n : String} (h : ArgumentValues tc store rt b args support)
+theorem ArgumentValues.entryTyped {support : String → Held → Prop} {x n : String} (h : ArgumentValues tc store rt b args support)
     (hp : (x, t, BindMode.ref) ∈ b.params) (hx : (x, v) ∈ args)
     (held : store.root? (.binding act n) = some v) : argTyped tc store rt b act x t n = true := by
   have hr := (h.reference x t hp v hx).1
@@ -762,7 +767,7 @@ def BasesOutside (b : Body Ty) (act : ActId) (args : List (String × Held)) : Pr
   ∀ x t, (x, t, BindMode.ref) ∈ b.params →
     ∀ base es ks, (x, Held.range base es ks) ∈ args → outsideAct act base = true
 
-private theorem EntryBindings.wellFormed {support : String → Held → Prop} (h : EntryBindings b store act args)
+theorem EntryBindings.wellFormed {support : String → Held → Prop} (h : EntryBindings b store act args)
     (ha : act ∉ store.acts) (hv : ArgumentValues tc store rt b args support)
     (backed : ∀ x v, support x v → ∀ q ∈ v.selectors, selectorBacked (store.get? q) = true)
     (hb : BasesOutside b act args) (hw : rangesWellFormed store = true) :
@@ -834,7 +839,7 @@ private theorem EntryBindings.wellFormed {support : String → Held → Prop} (h
   exact ⟨List.all_eq_true.mpr (fun z hz => (both z hz).1),
     List.all_eq_true.mpr (fun z hz => (both z hz).2)⟩
 
-private theorem EntryBindings.fits {support : String → Held → Prop} (h : EntryBindings b store act args)
+theorem EntryBindings.fits {support : String → Held → Prop} (h : EntryBindings b store act args)
     (hv : ArgumentValues tc (bindArgs store act args) rt b args support) :
     fitsIn tc (bindArgs store act args) b act [] (entryState b) = true := by
   simp only [fitsIn, liveFit, entryTargetsFit, Bool.and_eq_true, List.all_eq_true]
@@ -856,7 +861,7 @@ private theorem EntryBindings.fits {support : String → Held → Prop} (h : Ent
         cases v <;> rfl
       simp [he, hf]
 
-private theorem EntryBindings.typed {support : String → Held → Prop} (h : EntryBindings b store act args)
+theorem EntryBindings.typed {support : String → Held → Prop} (h : EntryBindings b store act args)
     (hv : ArgumentValues tc (bindArgs store act args) rt b args support) :
     refsTyped tc (bindArgs store act args) rt b act (entryState b) = true := by
   simp only [refsTyped, entriesTyped]
@@ -888,7 +893,7 @@ private theorem EntryBindings.typed {support : String → Held → Prop} (h : En
       refine Bool.or_eq_true_iff.mpr (.inr (Bool.and_eq_true_iff.mpr ⟨?_, held⟩))
       simpa [Loc.mayWord, Loc.throughMeasure, Loc.known] using unwritten
 
-private theorem EntryBindings.agreeWith {prior next : String → Held → Prop}
+theorem EntryBindings.agreeWith {prior next : String → Held → Prop}
     {backing : Held → Bool} (h : EntryBindings b store act args)
     (ha : act ∉ store.acts) (hv : ArgumentValues tc store rt b args prior)
     (hb : BasesOutside b act args) (hw : rangesWellFormed store = true)
@@ -1065,7 +1070,7 @@ private theorem resolvePlace_of_formation {p : RPlace Ty} {sel : Sel}
         rw [ite_eq_right hx]
         exact direct h
 
-private theorem ReferenceAt.forParameter {p : RPlace Ty} {u t : Ty} {v : Held} {rt : Root → Option Ty}
+theorem ReferenceAt.forParameter {p : RPlace Ty} {u t : Ty} {v : Held} {rt : Root → Option Ty}
     (hv : ReferenceAt c.tc store rt u v) (h : ArgumentWalk c val store act p v)
     (ht : tyAgrees c.tc p u t = true) : ReferenceAt c.tc store rt t v := by
   by_cases hr : p.formsRange = true
@@ -1129,7 +1134,7 @@ theorem ArgumentPoint.atPrefix {p : RPlace Ty} {t : Ty} {target : Sel}
   rw [placeTy_fold]
   exact hu
 
-private theorem ArgumentWalk.point {p : RPlace Ty} {t : Ty} {v : Held}
+theorem ArgumentWalk.point {p : RPlace Ty} {t : Ty} {v : Held}
     (h : ArgumentWalk c val store act p v) (ht : TypedArgument c t p) (n : Nat) :
     ∃ u sel, ArgumentPoint c val store act (p.take n) u sel := by
   obtain ⟨u, hty, _⟩ := ht.result
@@ -1137,7 +1142,7 @@ private theorem ArgumentWalk.point {p : RPlace Ty} {t : Ty} {v : Held}
   exact ArgumentPoint.atPrefix (show ArgumentPoint c val store act p u sel from ⟨hty, hs⟩) n
 
 omit [DecidableEq Ty] in
-private theorem ArgumentPoint.next {p : RPlace Ty} {t u : Ty} {sel sel' : Sel} {s : StepR Ty}
+theorem ArgumentPoint.next {p : RPlace Ty} {t u : Ty} {sel sel' : Sel} {s : StepR Ty}
     (h : ArgumentPoint c val store act p t sel)
     (hn : ArgumentPoint c val store act (p.extend [s]) u sel') :
     stepTy c.tc t s = some u ∧ selStep c.tc val store sel s = some sel' := by
@@ -1151,7 +1156,7 @@ private theorem ArgumentPoint.next {p : RPlace Ty} {t u : Ty} {sel sel' : Sel} {
   simp only [RPlace.extend, List.foldl_append, hs, List.foldl_cons, List.foldl_nil, Option.bind_some] at hs'
   exact ⟨ht', hs'⟩
 
-private theorem ArgumentWalk.indexBound {p : RPlace Ty} {v : Held} {n : Nat} {t u : Ty}
+theorem ArgumentWalk.indexBound {p : RPlace Ty} {v : Held} {n : Nat} {t u : Ty}
     {i : Sym} {sel : Sel} (h : ArgumentWalk c val store act p v)
     (hs : p.steps[n]? = some (.index t i)) (hp : ArgumentPoint c val store act (p.take n) u sel) :
     ∃ len, ovLen store (some sel) = some len ∧ val i < len := by
@@ -1160,7 +1165,7 @@ private theorem ArgumentWalk.indexBound {p : RPlace Ty} {v : Held} {n : Nat} {t 
   rw [← hp.selection]
   exact ov_ltLen (b := p.take n) hb
 
-private theorem ArgumentWalk.rangeBound {p : RPlace Ty} {v : Held} {n : Nat} {t u : Ty}
+theorem ArgumentWalk.rangeBound {p : RPlace Ty} {v : Held} {n : Nat} {t u : Ty}
     {lo hi : Sym} {sel : Sel} (h : ArgumentWalk c val store act p v)
     (hs : p.steps[n]? = some (.range t lo hi)) (hp : ArgumentPoint c val store act (p.take n) u sel) :
     ∃ len, ovLen store (some sel) = some len ∧ val hi ≤ len := by
@@ -1172,7 +1177,7 @@ private theorem ArgumentWalk.rangeBound {p : RPlace Ty} {v : Held} {n : Nat} {t 
 omit [DecidableEq Ty] in
 /-- The variant at this prefix is checked in the store left for the
 call. The static location may have been computed before a replacement. -/
-private theorem ArgumentPoint.activeTag {p : RPlace Ty} {n tag i : Nat}
+theorem ArgumentPoint.activeTag {p : RPlace Ty} {n tag i : Nat}
     {u : Ty} {q : Place} (h : variantsProved (fun r => r.holds c.tc val store act) p = true)
     (hs : p.steps[n]? = some (.payload tag i))
     (hp : ArgumentPoint c val store act (p.take n) u (.one q)) :
@@ -1189,7 +1194,7 @@ private theorem ArgumentPoint.activeTag {p : RPlace Ty} {n tag i : Nat}
 omit [DecidableEq Ty] in
 /-- Both reference arguments and update destinations use this layout
 check. A payload additionally needs the current variant. -/
-private theorem ArgumentPoint.field {p : RPlace Ty} {u w : Ty} {n i : Nat}
+theorem ArgumentPoint.field {p : RPlace Ty} {u w : Ty} {n i : Nat}
     {q : Place} (ht : argumentLayoutTyped c.tc c.body p = true)
     (hs : p.steps[n]? = some (.field i))
     (hp : ArgumentPoint c val store act (p.take n) u (.one q))
@@ -1203,7 +1208,7 @@ private theorem ArgumentPoint.field {p : RPlace Ty} {u w : Ty} {n i : Nat}
   simpa [partTy, hv] using (show (c.tc.fields u)[i]? = some w from hw)
 
 omit [DecidableEq Ty] in
-private theorem ArgumentPoint.payload {p : RPlace Ty} {u w : Ty} {n tag i : Nat}
+theorem ArgumentPoint.payload {p : RPlace Ty} {u w : Ty} {n tag i : Nat}
     {q : Place} (ht : argumentLayoutTyped c.tc c.body p = true)
     (h : variantsProved (fun r => r.holds c.tc val store act) p = true)
     (hs : p.steps[n]? = some (.payload tag i))
@@ -1229,7 +1234,7 @@ private theorem ArgumentPoint.payload {p : RPlace Ty} {u w : Ty} {n tag i : Nat}
 omit [DecidableEq Ty] in
 /-- An element-selecting step of a reference argument's place leaves a type
 that is neither primitive nor a handle [TYPE-12]. -/
-private theorem ArgumentPoint.elemBase {p : RPlace Ty} {u : Ty} {n : Nat} {s : StepR Ty} {sel : Sel}
+theorem ArgumentPoint.elemBase {p : RPlace Ty} {u : Ty} {n : Nat} {s : StepR Ty} {sel : Sel}
     (ht : argumentLayoutTyped c.tc c.body p = true) (hs : p.steps[n]? = some s)
     (hp : ArgumentPoint c val store act (p.take n) u sel) (slot : s.isSlot = true) :
     c.tc.primitive u = false ∧ c.tc.handle u = false := by
@@ -1238,7 +1243,7 @@ private theorem ArgumentPoint.elemBase {p : RPlace Ty} {u : Ty} {n : Nat} {s : S
 
 /-- The common slot check types the actual prefix. The tag may differ
 when the step uses offsets within an already selected range. -/
-private theorem TypedArgument.slotBase {p : RPlace Ty} {t u a : Ty} {n : Nat}
+theorem TypedArgument.slotBase {p : RPlace Ty} {t u a : Ty} {n : Nat}
     {s : StepR Ty} {sel : Sel} (ht : TypedArgument c t p)
     (hs : p.steps[n]? = some s) (hb : s.baseTy? = some a)
     (hp : ArgumentPoint c val store act (p.take n) u sel) :
@@ -1255,7 +1260,7 @@ private theorem TypedArgument.slotBase {p : RPlace Ty} {t u a : Ty} {n : Nat}
 
 /-- A key set's selection is introduced by a formation's record of entries,
 never written in a place an argument names [REF-4]. -/
-private theorem TypedArgument.noKeys {p : RPlace Ty} {t u : Ty} {n : Nat} {i : Sym} {sel : Sel}
+theorem TypedArgument.noKeys {p : RPlace Ty} {t u : Ty} {n : Nat} {i : Sym} {sel : Sel}
     (ht : TypedArgument c t p) (hs : p.steps[n]? = some (.keys i))
     (hp : ArgumentPoint c val store act (p.take n) u sel) : False := by
   have check := (slot_path_typed ht.storage (List.any_eq_true.mpr ⟨_, List.mem_of_getElem? hs, rfl⟩)).2 n
@@ -1263,7 +1268,7 @@ private theorem TypedArgument.noKeys {p : RPlace Ty} {t u : Ty} {n : Nat} {i : S
   simp [slotStepTyped, hp.type, hs] at check
 
 /-- A byte key steps from a map [PRE-1]. -/
-private theorem TypedArgument.keyedBase {p : RPlace Ty} {t u : Ty} {n : Nat} {i : Sym} {sel : Sel}
+theorem TypedArgument.keyedBase {p : RPlace Ty} {t u : Ty} {n : Nat} {i : Sym} {sel : Sel}
     (ht : TypedArgument c t p) (hs : p.steps[n]? = some (.key i))
     (hp : ArgumentPoint c val store act (p.take n) u sel) : c.tc.keyed u = true := by
   have check := (slot_path_typed ht.storage (List.any_eq_true.mpr ⟨_, List.mem_of_getElem? hs, rfl⟩)).2 n
@@ -1272,7 +1277,7 @@ private theorem TypedArgument.keyedBase {p : RPlace Ty} {t u : Ty} {n : Nat} {i 
   exact check.1.1
 
 /-- Even an empty selection has an element type at its written base. -/
-private theorem TypedArgument.element {p : RPlace Ty} {t u : Ty} {n : Nat}
+theorem TypedArgument.element {p : RPlace Ty} {t u : Ty} {n : Nat}
     {s : StepR Ty} {sel : Sel} (ht : TypedArgument c t p)
     (hs : p.steps[n]? = some s) (he : s.selectsElems = true)
     (hp : ArgumentPoint c val store act (p.take n) u sel) :
@@ -1363,7 +1368,7 @@ theorem PlacedAt.reference {tc : TypeCells Ty} {rt : Root → Option Ty}
 
 /-- All range forms built from a descriptor use distinct slots of the
 same base. The element proof only needs the individual logical offsets. -/
-private theorem SelectionAt.slots {tc : TypeCells Ty} {rt : Root → Option Ty}
+theorem SelectionAt.slots {tc : TypeCells Ty} {rt : Root → Option Ty}
     {t e : Ty} {q : Place} {head cap : Nat} {offs : List Nat}
     (hl : LawfulSubscripts tc) (hinj : (tc.subscript t).injective = true)
     (he : tc.elem t = some e) (hb : ∀ k ∈ offs, k < cap) (hn : offs.Nodup)
@@ -1386,7 +1391,7 @@ private theorem SelectionAt.slots {tc : TypeCells Ty} {rt : Root → Option Ty}
 
 /-- A subscript of a captured range uses the element at that offset.
 No second application of a storage's slot map is involved. -/
-private theorem SelectionAt.offset {rt : Root → Option Ty} {base : RunBase} {es : List Place}
+theorem SelectionAt.offset {rt : Root → Option Ty} {base : RunBase} {es : List Place}
     {tc : TypeCells Ty} {t u w : Ty} {i : Sym} {sel : Sel}
     (h : SelectionAt tc store rt t (.elems base es))
     (ht : stepTy tc t (.index u i) = some w)
@@ -1399,7 +1404,7 @@ private theorem SelectionAt.offset {rt : Root → Option Ty} {base : RunBase} {e
   obtain ⟨q, hq, rfl⟩ := Option.map_eq_some_iff.mp hs
   exact hall q (List.mem_of_getElem? hq)
 
-private theorem SelectionAt.slice {rt : Root → Option Ty} {base : RunBase} {es : List Place}
+theorem SelectionAt.slice {rt : Root → Option Ty} {base : RunBase} {es : List Place}
     {tc : TypeCells Ty} {t : Ty} (h : SelectionAt tc store rt t (.elems base es))
     (lo hi : Nat) :
     SelectionAt tc store rt t (.elems base ((es.drop lo).take (hi - lo))) := by
@@ -1490,7 +1495,7 @@ private theorem keyed_present (hf : fitsTy tc t (.agg heap tag ps) = true) (he :
   obtain ⟨cap, s, rfl, absent, fits⟩ := keyed_fit_except (ex := []) hf rfl he keyed
   obtain ⟨w, read, fit⟩ := Sparse.fits_get absent s 0 j fits
   exact ⟨w, map_read.trans read, RowKept.transport tc _ e [] w w (.inl rfl) fit _ (Nat.lt_succ_self _)⟩
-private theorem TargetAt.value (h : TargetAt tc store rt t q) :
+theorem TargetAt.value (h : TargetAt tc store rt t q) :
     ∃ v, store.get? q = some (.owned v) ∧ fitsTy tc t v = true := by
   have hf := h.fits
   simp only [holdsFitExcept, exemptUnder, List.filterMap_nil,
@@ -1500,7 +1505,7 @@ private theorem TargetAt.value (h : TargetAt tc store rt t q) :
     exact ⟨v, hg, hf⟩
   · cases hf
 
-private theorem TargetAt.aggregate (h : TargetAt tc store rt t q)
+theorem TargetAt.aggregate (h : TargetAt tc store rt t q)
     (hp : tc.primitive t = false) (hh : tc.handle t = false) :
     ∃ heap tag ps, store.get? q = some (.owned (.agg heap tag ps)) ∧
       fitsTy tc t (.agg heap tag ps) = true := by
@@ -1566,7 +1571,7 @@ variable {tc : TypeCells Ty} {t u e : Ty} {rt : Root → Option Ty}
 /-- A typed position can be the start of a further projection, even
 when the argument starts at a holder deep inside its root. Factor the
 already checked path out of the walk from the declaration. -/
-private theorem TargetAt.project {path : Path} (h : TargetAt tc store rt t q)
+theorem TargetAt.project {path : Path} (h : TargetAt tc store rt t q)
     (hg : store.get? q = some (.owned v)) (hw : v.at? path = some w) (hf : fitsTy tc u w = true)
     (part : typeAtPath tc t v path = some u) :
     TargetAt tc store rt u (q.below path) := by
@@ -1575,7 +1580,7 @@ private theorem TargetAt.project {path : Path} (h : TargetAt tc store rt t q)
   · simpa [holdsFitExcept, exemptUnder, hget, fitsTyExcept, fitsTy] using hf
   · exact CallFill.typed_below h.typed hg part
 
-private theorem TargetAt.part (h : TargetAt tc store rt t q)
+theorem TargetAt.part (h : TargetAt tc store rt t q)
     (hg : store.get? q = some (.owned (.agg heap tag ps))) (he : tc.elem t = none)
     (hi : partTy tc t (.agg heap tag ps) i = some u) :
     TargetAt tc store rt u (q.below [i]) := by
@@ -1585,7 +1590,7 @@ private theorem TargetAt.part (h : TargetAt tc store rt t q)
   obtain ⟨w, hw, hfit⟩ := aggregate_field_fit hf he hi
   exact h.project hg hw hfit (by simp [typeAtPath, fitsTy_agg_steps hf, he, hi])
 
-private theorem TargetAt.storage {len head cap : Nat} (h : TargetAt tc store rt t q)
+theorem TargetAt.storage {len head cap : Nat} (h : TargetAt tc store rt t q)
     (he : tc.elem t = some e) (hd : descriptor store q = some (len, head, cap)) :
     ∃ v, store.get? q = some (.owned v) ∧ windowShaped tc t v = true ∧
       ∀ j w, v.at? [Layout.slots, j] = some w → fitsTy tc e w = true := by
@@ -1602,7 +1607,7 @@ private theorem TargetAt.storage {len head cap : Nat} (h : TargetAt tc store rt 
   | keyed _ => simp [fitsTy, fitsF] at hf
   | _ => simp [Owned.at?] at hl
 
-private theorem TargetAt.slot {len head cap k : Nat} (h : TargetAt tc store rt t q)
+theorem TargetAt.slot {len head cap k : Nat} (h : TargetAt tc store rt t q)
     (hl : LawfulCells tc) (he : tc.elem t = some e)
     (hd : descriptor store q = some (len, head, cap)) (hk : k < filledEnd tc t len cap) :
     TargetAt tc store rt e (q.below [Layout.slots, (tc.subscript t).slot head cap k]) := by
@@ -1698,7 +1703,7 @@ theorem slotsReady_of_exists {d : Place} (existsAt : store.placeExists d = true)
 path. At a proper descendant this also recovers slot membership from
 the shape of its parent. A path of length zero says nothing about
 the storage outside that origin. -/
-private theorem TargetAt.followPath (law : LawfulCells tc) :
+theorem TargetAt.followPath (law : LawfulCells tc) :
     ∀ (l : Path) {q : Place} {t : Ty},
       TargetAt tc store rt t q → RowEdit.addressTy tc store rt q = some t →
       RowEdit.route tc store q t l = some u → SlotsReady tc store rt (q.below l) →
@@ -1779,7 +1784,7 @@ theorem TargetAt.follow {d : Place} (full : TargetAt tc store rt t q)
   rintro rfl
   exact ne (by simp [Place.below])
 
-private theorem TargetAt.interval {len head cap lo hi : Nat} (h : TargetAt tc store rt t q)
+theorem TargetAt.interval {len head cap lo hi : Nat} (h : TargetAt tc store rt t q)
     (hl : LawfulCells tc) (hinj : (tc.subscript t).injective = true)
     (he : tc.elem t = some e) (hd : descriptor store q = some (len, head, cap))
     (hb : hi ≤ filledEnd tc t len cap) :
@@ -1798,14 +1803,14 @@ variable {rt : Root → Option Ty} {p : RPlace Ty} {t u w : Ty} {q : Place} {v :
 
 /-- The offset exception in the argument typing check only applies to
 a list of already selected elements, never to a descriptor read. -/
-private theorem TypedArgument.storageAt {s : StepR Ty} {a : Ty} (ht : TypedArgument c t p)
+theorem TypedArgument.storageAt {s : StepR Ty} {a : Ty} (ht : TypedArgument c t p)
     (hs : p.steps[n]? = some s) (hb : s.baseTy? = some a)
     (hp : ArgumentPoint c val store act (p.take n) u (.one q)) : u = a := by
   exact (ht.slotBase hs hb hp).2.resolve_left (single_not_range hp.selection)
 
 /-- An index, a range or a page of a single place has a base that is not
 a run of segments, whose `len` counts segments [TYPE-12, OP-13]. -/
-private theorem TypedArgument.unsegmented {s : StepR Ty} {a : Ty} (ht : TypedArgument c t p)
+theorem TypedArgument.unsegmented {s : StepR Ty} {a : Ty} (ht : TypedArgument c t p)
     (hs : p.steps[n]? = some s)
     (hk : (∃ i, s = .index a i) ∨ (∃ lo hi, s = .range a lo hi) ∨ ∃ k, s = .page a k)
     (hp : ArgumentPoint c val store act (p.take n) u (.one q)) : c.tc.segmented u = false := by
@@ -1824,7 +1829,7 @@ private theorem TypedArgument.unsegmented {s : StepR Ty} {a : Ty} (ht : TypedArg
     rcases hk with ⟨_, rfl⟩ | ⟨_, _, rfl⟩ | ⟨_, rfl⟩ <;>
       simp [slotStepTyped, hp.type, hs, hr, hseg] at check
 
-private theorem TypedArgument.fieldAt (ht : TypedArgument c t p)
+theorem TypedArgument.fieldAt (ht : TypedArgument c t p)
     (hs : p.steps[n]? = some (.field i)) (hp : ArgumentPoint c val store act (p.take n) u (.one q))
     (hw : stepTy c.tc u (.field i) = some w) (h : TargetAt c.tc store rt u q) :
     TargetAt c.tc store rt w (q.below [i]) := by
@@ -1832,7 +1837,7 @@ private theorem TypedArgument.fieldAt (ht : TypedArgument c t p)
   obtain ⟨heap, tag, ps, hg, _⟩ := h.aggregate hp' hh
   exact h.part hg he (lookup heap tag ps)
 
-private theorem TypedArgument.payloadAt {tag : Nat} (ht : TypedArgument c t p)
+theorem TypedArgument.payloadAt {tag : Nat} (ht : TypedArgument c t p)
     (arg : ArgumentWalk c val store act p v)
     (hs : p.steps[n]? = some (.payload tag i)) (hp : ArgumentPoint c val store act (p.take n) u (.one q))
     (hw : stepTy c.tc u (.payload tag i) = some w) (h : TargetAt c.tc store rt u q) :
@@ -1840,7 +1845,7 @@ private theorem TypedArgument.payloadAt {tag : Nat} (ht : TypedArgument c t p)
   obtain ⟨_, _, he, _, _, hg, hi⟩ := hp.payload ht.layout arg.variants hs hw
   exact h.part hg he hi
 
-private theorem TypedArgument.indexAt {a : Ty} {k : Sym} {sel : Sel} (ht : TypedArgument c t p)
+theorem TypedArgument.indexAt {a : Ty} {k : Sym} {sel : Sel} (ht : TypedArgument c t p)
     (arg : ArgumentWalk c val store act p v) (hlaw : LawfulCells c.tc)
     (hs : p.steps[n]? = some (.index a k)) (hp : ArgumentPoint c val store act (p.take n) u (.one q))
     (hw : stepTy c.tc u (.index a k) = some w)
@@ -1912,7 +1917,7 @@ private theorem segmented_base (hr : selectorRejection c p = none)
       have chk := List.findSome?_eq_none_iff.mp hr _ (step_written (c := c) hs (by simp))
       simp [h] at chk
 
-private theorem TypedArgument.rangeAt (ht : TypedArgument c t p)
+theorem TypedArgument.rangeAt (ht : TypedArgument c t p)
     (arg : ArgumentWalk c val store act p v)
     (hl : LawfulCells c.tc) (hr : rangeRejection c sa' p = none)
     (hs : p.steps[n]? = some (.range a lo hi))
@@ -1952,7 +1957,7 @@ private theorem segmentBound {tc : TypeCells Ty} {run : Owned} {len head cap i a
     · cases hw
   exact eq ▸ hb
 
-private theorem TypedArgument.segmentAt (ht : TypedArgument c t p)
+theorem TypedArgument.segmentAt (ht : TypedArgument c t p)
     (hl : LawfulCells c.tc) (hr : selectorRejection c p = none)
     (hs : p.steps[n]? = some (.segment a k))
     (hp : ArgumentPoint c val store act (p.take n) u (.one q))
@@ -1995,7 +2000,7 @@ def LengthsPlaced (c : Ctx Ty) (val : Valuation) (store : Store) (rt : Root → 
 
 /-- A measure of an argument's part is one of its descriptor words, which
 holds a value of the word's type [MSR-1]. -/
-private theorem TypedArgument.measureAt {q : Place} {i : Nat} (ht : TypedArgument c t p) (hl : LawfulCells c.tc)
+theorem TypedArgument.measureAt {q : Place} {i : Nat} (ht : TypedArgument c t p) (hl : LawfulCells c.tc)
     (hs : p.steps[n]? = some (.measure i)) (hp : ArgumentPoint c val store act (p.take n) u (.one q))
     (nf : q.root.isFrozen = false) (h : TargetAt c.tc store rt u q) : PlacedAt c.tc store rt c.tc.word (.one (q.below [i])) := by
   have hm := List.all_eq_true.mp ht.measures n (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hs).1)
@@ -2012,7 +2017,7 @@ private theorem TypedArgument.measureAt {q : Place} {i : Nat} (ht : TypedArgumen
         (RowEdit.typedAt_some (fun k root => const ⟨k, root⟩) nf h.typed)⟩
 
 /-- No step leaves a descriptor word, whose type has no parts [TYPE-2]. -/
-private theorem TypedArgument.wordEnd {q : Place} {s : StepR Ty} (ht : TypedArgument c t p)
+theorem TypedArgument.wordEnd {q : Place} {s : StepR Ty} (ht : TypedArgument c t p)
     (arg : ArgumentWalk c val store act p v) (hl : LawfulCells c.tc) (hs : p.steps[n]? = some s)
     (hnd : s ≠ .deref) (plain : s ≠ .content) (hp : ArgumentPoint c val store act (p.take n) c.tc.word (.one q))
     (hw : stepTy c.tc c.tc.word s = some w) : False := by
@@ -2033,7 +2038,7 @@ private theorem TypedArgument.wordEnd {q : Place} {s : StepR Ty} (ht : TypedArgu
 /-- Follow one step other than a measure or one into a frozen value below the
 argument's own root or captured target. Only a step out of a single place can need a storage
 descriptor. -/
-private theorem TypedArgument.advance {s : StepR Ty} (ht : TypedArgument c t p)
+theorem TypedArgument.advance {s : StepR Ty} (ht : TypedArgument c t p)
     (arg : ArgumentWalk c val store act p v) (hl : LawfulCells c.tc)
     (part : ∀ i, s ≠ .measure i)
     (hnp : namesPart p = false) (hr : rangeRejection c sa' p = none)
@@ -2141,7 +2146,7 @@ private theorem TypedArgument.advance {s : StepR Ty} (ht : TypedArgument c t p)
 /-- Follow one step of an argument to a selection outside every frozen value, a
 measure included. The length of
 selected entries is where `lengths` finds it. -/
-private theorem TypedArgument.follow {s : StepR Ty} (ht : TypedArgument c t p)
+theorem TypedArgument.follow {s : StepR Ty} (ht : TypedArgument c t p)
     (arg : ArgumentWalk c val store act p v) (hl : LawfulCells c.tc)
     (hnp : namesPart p = false) (hr : rangeRejection c sa' p = none)
     (hsel : selectorRejection c p = none) (hs : p.steps[n]? = some s) (hnd : s ≠ .deref) (plain : s ≠ .content)
@@ -2174,7 +2179,7 @@ omit [DecidableEq Ty] in
 /-- The same sequence of typed prefixes drives a reference argument
 and a copying update. At a reference variable the induction starts
 after its referent step, with the actual selection held there. -/
-private theorem ArgumentPoint.propagate {target : Sel}
+theorem ArgumentPoint.propagate {target : Sel}
     (finish : ArgumentPoint c val store act p t target) (K : Ty → Sel → Prop)
     (start : Nat) (hlen : start ≤ p.steps.length)
     (hbase : ∀ u sel, ArgumentPoint c val store act (p.take start) u sel → K u sel)
@@ -2208,7 +2213,7 @@ private theorem ArgumentPoint.propagate {target : Sel}
   exact finish
 
 /-- What a written path selects shares its base. -/
-private theorem ArgumentPoint.sibs {u : Ty} (h : ArgumentPoint c val store act p u sel)
+theorem ArgumentPoint.sibs {u : Ty} (h : ArgumentPoint c val store act p u sel)
     (wf : rangesWellFormed store = true) : SibsO (some sel) := by
   have walk := ov_sibs_fold (tc := c.tc) (val := val) wf p.steps (ov_root_sibs (act := act) wf p.root).1
   have ends : p.steps.foldl (ovStep c.tc val store) (rootSel store act p.root) = some sel := h.selection
@@ -2241,7 +2246,7 @@ private theorem step_unfrozen {tc : TypeCells Ty} {x y : Sel} {a : StepR Ty} (si
 /-- The start skips exactly the referent step, if present. All later
 prefixes are typed in the same store in which the call takes its arguments.
 The argument selects outside every frozen value, and so does each prefix. -/
-private theorem TypedArgument.fromBase (ht : TypedArgument c t p)
+theorem TypedArgument.fromBase (ht : TypedArgument c t p)
     (arg : ArgumentWalk c val store act p v) (hl : LawfulCells c.tc)
     (hnp : namesPart p = false) (hr : rangeRejection c sa' p = none)
     (hsel : selectorRejection c p = none) (lengths : LengthsPlaced c val store rt act p)
@@ -2293,7 +2298,7 @@ private theorem constant_typed {tc : TypeCells Ty} {path : Path} {k : String}
   subst r
   rfl
 
-private theorem CopyAt.slot {tc : TypeCells Ty} (read : store.get? d = some (.owned old))
+theorem CopyAt.slot {tc : TypeCells Ty} (read : store.get? d = some (.owned old))
     (atBase : CopyAt tc store rt d u (.one q)) (k : Nat)
     (under : (q.below [Layout.slots, k]).covers d = true) (el : tc.elem u = some w)
     (steps : tc.primitive u = false ∧ tc.handle u = false) :
@@ -2302,7 +2307,7 @@ private theorem CopyAt.slot {tc : TypeCells Ty} (read : store.get? d = some (.ow
   exact CallFill.typed_below (atBase (ov_covers_trans (ov_covers_below _ _) under)) get
     (by simp [typeAtPath, steps.1, steps.2, el])
 
-private theorem CopyAt.slots {tc : TypeCells Ty} {q : RunBase} {es : List Place}
+theorem CopyAt.slots {tc : TypeCells Ty} {q : RunBase} {es : List Place}
     (read : store.get? d = some (.owned old)) (atBase : CopyAt tc store rt d u (.one q))
     (slots : SlotsOf q es) (steps : tc.primitive u = false ∧ tc.handle u = false) :
     CopyAt tc store rt d u (.elems q es) := by
@@ -2312,7 +2317,7 @@ private theorem CopyAt.slots {tc : TypeCells Ty} {q : RunBase} {es : List Place}
 
 /-- `there` gives the destination's address: a field step above it leaves a
 value with parts, not the entries of a map. -/
-private theorem CopyAt.advance {s : StepR Ty}
+theorem CopyAt.advance {s : StepR Ty}
     (read : store.get? d = some (.owned old))
     (there : (∀ k, d.root ≠ .constant k) → ∃ e, RowEdit.addressTy c.tc store rt d = some e)
     (layout : argumentLayoutTyped c.tc c.body p = true)
@@ -2544,18 +2549,18 @@ abbrev checkActual (c : Ctx Ty) :
 /-- Earlier arguments may consume a binding or invalidate a reference.
 They introduce neither live bindings nor valid holders, and leave the
 targets used for static resolution in place. -/
-private structure EarlierSources (before after : AState Ty) : Prop where
+structure EarlierSources (before after : AState Ty) : Prop where
   live : ∀ x ∈ after.live, x ∈ before.live
   valid : ∀ g ∈ after.holders, g.invalid = none → g ∈ before.holders
   targets : ∀ x, (after.holders.find? (·.name == x)).map Holder.targets =
     (before.holders.find? (·.name == x)).map Holder.targets
 
 omit [DecidableEq Ty] in
-private theorem EarlierSources.refl (a : AState Ty) : EarlierSources a a :=
+theorem EarlierSources.refl (a : AState Ty) : EarlierSources a a :=
   ⟨fun _ h => h, fun _ h _ => h, fun _ => rfl⟩
 
 omit [DecidableEq Ty] in
-private theorem EarlierSources.resolve_eq {a : AState Ty} (h : EarlierSources sa a) (p : RPlace Ty) :
+theorem EarlierSources.resolve_eq {a : AState Ty} (h : EarlierSources sa a) (p : RPlace Ty) :
     resolve a p = resolve sa p := by
   rcases p with ⟨root, steps⟩
   cases root with
@@ -2573,11 +2578,11 @@ private theorem EarlierSources.resolve_eq {a : AState Ty} (h : EarlierSources sa
   | _ => rfl
 
 omit [DecidableEq Ty] in
-private theorem EarlierSources.kill {a : AState Ty} (h : EarlierSources sa a) (x : String) :
+theorem EarlierSources.kill {a : AState Ty} (h : EarlierSources sa a) (x : String) :
     EarlierSources sa (a.kill x) :=
   ⟨fun y hy => h.live y (List.mem_of_mem_erase hy), h.valid, h.targets⟩
 
-private theorem EarlierSources.invalidate {a : AState Ty} (h : EarlierSources sa a)
+theorem EarlierSources.invalidate {a : AState Ty} (h : EarlierSources sa a)
     (c : Ctx Ty) (e : InvEv (Loc Ty) String) (why : String) :
     EarlierSources sa (a.invalidate c e why) := by
   refine ⟨h.live, ?_, ?_⟩
@@ -2599,11 +2604,11 @@ private theorem EarlierSources.invalidate {a : AState Ty} (h : EarlierSources sa
     simp [Function.comp_def, name, same]
 
 omit [DecidableEq Ty] in
-private theorem EarlierSources.recordWrite {a : AState Ty} (h : EarlierSources sa a)
+theorem EarlierSources.recordWrite {a : AState Ty} (h : EarlierSources sa a)
     (ws : List (Loc Ty)) : EarlierSources sa (a.recordWrite ws) :=
   ⟨h.live, h.valid, h.targets⟩
 
-private theorem EarlierSources.consume {a : AState Ty} (h : EarlierSources sa a)
+theorem EarlierSources.consume {a : AState Ty} (h : EarlierSources sa a)
     (c : Ctx Ty) (p : RPlace Ty) : EarlierSources sa (consumeEffect c a p) := by
   unfold consumeEffect
   split
@@ -2611,7 +2616,7 @@ private theorem EarlierSources.consume {a : AState Ty} (h : EarlierSources sa a)
   · dsimp only
     exact (Joins.fold_inv (EarlierSources sa) h (fun _ ha _ _ => ha.invalidate _ _ _)).recordWrite _
 
-private theorem EarlierSources.leaf {a : AState Ty} (h : EarlierSources sa a)
+theorem EarlierSources.leaf {a : AState Ty} (h : EarlierSources sa a)
     (c : Ctx Ty) (l : Leaf Ty) : EarlierSources sa (useLeaf c a l).1 := by
   cases l with
   | lit => exact h
@@ -2635,7 +2640,7 @@ private theorem earlier_sources (c : Ctx Ty) (sa : AState Ty) (xs : List (Arg Ty
   | own l => exact EarlierSources.leaf ha c l
   | ref _ => exact ha
 
-private theorem EarlierSources.write {a : AState Ty} (h : EarlierSources sa a)
+theorem EarlierSources.write {a : AState Ty} (h : EarlierSources sa a)
     (c : Ctx Ty) (p : RPlace Ty) : EarlierSources sa (writeEffect c a p) := by
   unfold writeEffect
   dsimp only
@@ -2679,12 +2684,12 @@ theorem survivesWrite {g : Holder Ty} {p : RPlace Ty}
 
 /-- Keep the distinction between a primitive store and a structural
 write when reading the caller's validity test. -/
-private def PassedWrite (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) (g : Holder Ty) : Prop :=
+def PassedWrite (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) (g : Holder Ty) : Prop :=
   ((c.body.placeTy c.tc p).map c.tc.primitive).getD false = false →
     ∀ w ∈ resolve a p, (∀ l ∈ g.targets, mayProperPrefixAt c w l = false) ∧
       ∀ k ∈ g.supports, mayPrefixOrSelf c.tc c.proves w k = false
 
-private abbrev callWindow (c : Ctx Ty) : AState Ty → RPlace Ty × Ty × WindowChange → AState Ty :=
+abbrev callWindow (c : Ctx Ty) : AState Ty → RPlace Ty × Ty × WindowChange → AState Ty :=
   fun s (x, w, k) => endWindowRefs c s x w fun xl t =>
     callKeeps c s k xl t
 
@@ -2696,7 +2701,7 @@ private theorem earlier_windows (c : Ctx Ty) (a : AState Ty) (ws : List (RPlace 
   exact (Joins.fold_inv (EarlierSources a) h (fun _ ha _ _ => ha.invalidate _ _ _)).recordWrite _
 
 omit [DecidableEq Ty] in
-private theorem EarlierSources.trans {a a' : AState Ty} (h : EarlierSources sa a) (h' : EarlierSources a a') :
+theorem EarlierSources.trans {a a' : AState Ty} (h : EarlierSources sa a) (h' : EarlierSources a a') :
     EarlierSources sa a' :=
   ⟨fun x hx => h.live x (h'.live x hx), fun g hg hv => h.valid g (h'.valid g hg hv) hv,
     fun x => (h'.targets x).trans (h.targets x)⟩
@@ -3115,7 +3120,7 @@ theorem ArgumentOrigin.live {p : RPlace Ty} {l : Loc Ty} {name : String}
     exact held g hg hv r mem (by cases r <;> exact root)
 
 omit [DecidableEq Ty] in
-private theorem EntryBindings.position (h : EntryBindings b store fresh args)
+theorem EntryBindings.position (h : EntryBindings b store fresh args)
     {k : Nat} {x : String} {t : Ty} {mode : BindMode} (hk : b.params[k]? = some (x, t, mode)) :
     ∃ v, (x, v) ∈ args ∧ ((args.take b.params.length).map Prod.snd)[k]? = some v := by
   have hn := h.names
@@ -3134,7 +3139,7 @@ private theorem EntryBindings.position (h : EntryBindings b store fresh args)
 
 omit [DecidableEq Ty] in
 /-- The machine binds a parameter's value at the parameter's own index. -/
-private theorem EntryBindings.at_param (h : EntryBindings b store fresh args)
+theorem EntryBindings.at_param (h : EntryBindings b store fresh args)
     {k : Nat} {x : String} {t : Ty} {mode : BindMode} (hk : b.params[k]? = some (x, t, mode))
     {v : Held} (hv : (x, v) ∈ args) : args[k]? = some (x, v) := by
   have hn := h.names

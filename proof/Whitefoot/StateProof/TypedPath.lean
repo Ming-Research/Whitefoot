@@ -1,6 +1,8 @@
-import Whitefoot.OwnProofs.FitEdit
-import Whitefoot.OwnProofs.RowHeldFit
-import Whitefoot.StateProof.MidRow
+module
+
+public import Whitefoot.OwnProofs.FitEdit
+public import Whitefoot.OwnProofs.RowHeldFit
+public import Whitefoot.StateProof.MidRow
 
 /-!
 # A typed path in a store some of a row's writes have changed
@@ -14,6 +16,9 @@ shape. Where one does, all the path goes on to lies below that place. So each
 part a state observes there lies on the path in the machine's own store, below
 a place written since, or at a word of a window the path leads to (`seen_before`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

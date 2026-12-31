@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.FrameReach
-import Whitefoot.OwnProofs.CallKeeps
-import Whitefoot.OwnProofs.PassedValid
+module
+
+public import Whitefoot.ConcurrencyProof.FrameReach
+public import Whitefoot.OwnProofs.CallKeeps
+public import Whitefoot.OwnProofs.PassedValid
 
 /-!
 # What a call finds of its caller's references (#2135)
@@ -22,6 +24,9 @@ what the structural ones do.
   result, are off every reference the state after the calling node holds valid
   (`callSpares`), those the resume node's state drops included.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace CallKeeps

@@ -1,6 +1,8 @@
-import Whitefoot.CallProof.Launches
-import Whitefoot.ViewsProof.Typed
-import Whitefoot.WaitingForm
+module
+
+public import Whitefoot.CallProof.Launches
+public import Whitefoot.ViewsProof.Typed
+public import Whitefoot.WaitingForm
 
 /-!
 # What a taken member calls opens no state [SHARE-2, WAIT-1, PAR-1]
@@ -12,6 +14,9 @@ any function run below it: a call from a function that does not wait is to
 another such, and a run launched there stays in its function. None of them has a
 state open (`calleesOpenNoState`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 attribute [local instance] PointReading.own

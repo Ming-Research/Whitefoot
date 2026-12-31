@@ -1,7 +1,12 @@
-import Whitefoot.DerivationProof.PartPairs
-import Whitefoot.DerivationProof.PartGains
+module
+
+public import Whitefoot.DerivationProof.PartPairs
+public import Whitefoot.DerivationProof.PartGains
 
 /-! # Simulating trials of pairs and of the disequalities they supply -/
+
+@[expose] public section
+
 
 namespace Kernel.Der.Parts
 
@@ -87,7 +92,7 @@ theorem Trials.shared (t : Trials c M ls low low') (hi : cs ∈ c.items M)
     exact not_mono (t.lift w w (hg w hw) (supports_sub (fun _ h => List.mem_append_right _ h)))
   · simp [p, hw]
 
-private def Corresponds (c : Ctx) (M : List Lit) (e g : Affine) :=
+def Corresponds (c : Ctx) (M : List Lit) (e g : Affine) :=
   Always c M fun _ s => s.apply e = s.apply g
 
 private theorem corresponding {e g : Affine} (h : Corresponds c M e g)

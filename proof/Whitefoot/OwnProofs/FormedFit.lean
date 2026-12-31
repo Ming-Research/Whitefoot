@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.RowHeldFit
-import Whitefoot.OwnProofs.SlotFilled
+module
+
+public import Whitefoot.OwnProofs.RowHeldFit
+public import Whitefoot.OwnProofs.SlotFilled
 
 /-!
 # What a formation's steps select exists and fits (part L4, block D, part 4c)
@@ -14,6 +16,9 @@ that has an address type exists and fits but under `K`. A step reads a place und
 there it needs the place's fit without the hole: `Restart` states that
 premise, which a row gives at an event boundary.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormedFit
 

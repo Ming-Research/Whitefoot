@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.ObjectWalks
-import Whitefoot.OwnProofs.WalkOrder
+module
+
+public import Whitefoot.OwnProofs.ObjectWalks
+public import Whitefoot.OwnProofs.WalkOrder
 
 /-!
 # The creations on one path to a machine
@@ -14,6 +16,9 @@ own. Each creation on a path to `m` (`CreatedAs`) is in the list of a trail to
 `m` (`Trail.of_created`), and a trail lists an object once (`Trail.once`) and
 lists those the machine records a walk for (`Trail.walked`, `Trail.listed`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace HandleTypes

@@ -1,9 +1,11 @@
-import Whitefoot.OwnProofs.CallCover
-import Whitefoot.OwnProofs.RowBinding
-import Whitefoot.OwnProofs.RowEditShares
-import Whitefoot.OwnProofs.RowEstablished
-import Whitefoot.OwnProofs.RowPrefixes
-import Whitefoot.OwnProofs.StackOrder
+module
+
+public import Whitefoot.OwnProofs.CallCover
+public import Whitefoot.OwnProofs.RowBinding
+public import Whitefoot.OwnProofs.RowEditShares
+public import Whitefoot.OwnProofs.RowEstablished
+public import Whitefoot.OwnProofs.RowPrefixes
+public import Whitefoot.OwnProofs.StackOrder
 
 /-!
 # Part L4, block D, part 4d: selections at a self-call
@@ -14,6 +16,9 @@ call. Use only the boundary clause of the sharing induction. Neither
 the row's output agreement nor the agreement of the next frame is
 available here.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

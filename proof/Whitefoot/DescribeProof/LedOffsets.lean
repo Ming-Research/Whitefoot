@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.LedCuts
-import Whitefoot.DescribeProof.RootTypes.Code
+module
+
+public import Whitefoot.DescribeProof.LedCuts
+public import Whitefoot.DescribeProof.RootTypes.Code
 
 /-!
 # An offset between its evaluation and a direct use (#2191)
@@ -9,6 +11,9 @@ expression that produced the offset, including when that node is old.
 The check of a later subscript needs the earlier offsets to be readable
 at that check, even when the rest of the place has yet to be evaluated.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.LedAlike
 

@@ -1,9 +1,11 @@
-import Whitefoot.OwnProofs.Interface
-import Whitefoot.OwnProofs.NodeAcceptance
-import Whitefoot.OwnProofs.Store
-import Whitefoot.OwnProofs.Overlap
-import Whitefoot.OwnProofs.Reach
-import Whitefoot.OwnProofs.WordPlaces
+module
+
+public import Whitefoot.OwnProofs.Interface
+public import Whitefoot.OwnProofs.NodeAcceptance
+public import Whitefoot.OwnProofs.Store
+public import Whitefoot.OwnProofs.Overlap
+public import Whitefoot.OwnProofs.Reach
+public import Whitefoot.OwnProofs.WordPlaces
 
 /-!
 # Part L4, block E (#926): joins and loop heads keep the frame invariant, and the start agrees
@@ -12,6 +14,9 @@ The forward pass reads only earlier outputs. Its final tables therefore give
 the inputs used at every node. At a loop head the settled summary also
 accounts for every backedge, including one back to node zero.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,12 +1,14 @@
-import Whitefoot.OwnProofs.EntryAnchors
-import Whitefoot.OwnProofs.FrozenSteps
-import Whitefoot.OwnProofs.HostPlaces
-import Whitefoot.OwnProofs.Narrowing
-import Whitefoot.OwnProofs.OtherRoots
-import Whitefoot.OwnProofs.RowBoundary
-import Whitefoot.OwnProofs.StatementBindingsTyped
-import Whitefoot.OwnProofs.TailArguments
-import Whitefoot.OwnProofs.WaitingWrites
+module
+
+public import Whitefoot.OwnProofs.EntryAnchors
+public import Whitefoot.OwnProofs.FrozenSteps
+public import Whitefoot.OwnProofs.HostPlaces
+public import Whitefoot.OwnProofs.Narrowing
+public import Whitefoot.OwnProofs.OtherRoots
+public import Whitefoot.OwnProofs.RowBoundary
+public import Whitefoot.OwnProofs.StatementBindingsTyped
+public import Whitefoot.OwnProofs.TailArguments
+public import Whitefoot.OwnProofs.WaitingWrites
 
 /-!
 # The key sets an activation's arguments were passed with stay held (#766)
@@ -42,6 +44,9 @@ names (`FrozenSteps`), so what an argument depends on inside one stays too
 The statements read off the boundary induction (`RowBoundary.boundary_sound`)
 are at the end.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace EntryKeys

@@ -1,7 +1,9 @@
-import Whitefoot.OwnProofs.CallAccess
-import Whitefoot.OwnProofs.CopiedTarget
-import Whitefoot.OwnProofs.RowFits
-import Whitefoot.OwnProofs.StructuralRow
+module
+
+public import Whitefoot.OwnProofs.CallAccess
+public import Whitefoot.OwnProofs.CopiedTarget
+public import Whitefoot.OwnProofs.RowFits
+public import Whitefoot.OwnProofs.StructuralRow
 
 /-!
 # The places a row's control writes later, beside the places it keeps
@@ -23,6 +25,9 @@ value has no parts. Otherwise the target lies under a structural entry
 (`copied_origin`), and those entries replace no proper ancestor of a kept
 place.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace RowEdits

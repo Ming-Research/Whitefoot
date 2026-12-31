@@ -1,8 +1,10 @@
-import Whitefoot.OwnProofs.CallHistory
-import Whitefoot.OwnProofs.EventCut
-import Whitefoot.OwnProofs.WritableStates
-import Whitefoot.OwnProofs.WrittenUnfrozen
-import Whitefoot.OwnProofs.RunStops
+module
+
+public import Whitefoot.OwnProofs.CallHistory
+public import Whitefoot.OwnProofs.EventCut
+public import Whitefoot.OwnProofs.WritableStates
+public import Whitefoot.OwnProofs.WrittenUnfrozen
+public import Whitefoot.OwnProofs.RunStops
 
 /-!
 # The strand may make the accesses of an event (part L4)
@@ -22,6 +24,9 @@ does, since `readOnlyStatesKept` refuses the location where its handle is
 read-only. A strand is read-only only inside statements on read-only handles
 (`OpenStates.openReadOnly`), so this one is not (`write_admitted`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace EventCut

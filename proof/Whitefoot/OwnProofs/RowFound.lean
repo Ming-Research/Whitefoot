@@ -1,7 +1,9 @@
-import Whitefoot.OwnProofs.RowShape
-import Whitefoot.OwnProofs.SourceHandles
-import Whitefoot.OwnProofs.TypedRoots
-import Whitefoot.OwnProofs.WaitingKept
+module
+
+public import Whitefoot.OwnProofs.RowShape
+public import Whitefoot.OwnProofs.SourceHandles
+public import Whitefoot.OwnProofs.TypedRoots
+public import Whitefoot.OwnProofs.WaitingKept
 
 /-!
 # The typed handles a row finds and writes
@@ -14,6 +16,9 @@ a written place of a type only handles of the list, at their types
 where the value it leaves holds only handles of the list at the type of its
 place (`write_sound`). Nothing here asks the running frame's agreement.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace HandleTypes

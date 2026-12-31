@@ -1,4 +1,6 @@
-import Whitefoot.OwnProofs.RowShares
+module
+
+public import Whitefoot.OwnProofs.RowShares
 
 /-!
 # Part L4, block D, part 5b. The invalidation judgment is sound
@@ -28,6 +30,9 @@ location.
   selection holds, and it is not the reference's own binding, whose record
   the access would then add (`RowRun.source_records`, `atomicBindingRecorded`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.RowInvalidation
 

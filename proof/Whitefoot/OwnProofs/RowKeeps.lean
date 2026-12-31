@@ -1,6 +1,8 @@
-import Whitefoot.OwnProofs.RowReads
-import Whitefoot.OwnProofs.OccupiedReleases
-import Whitefoot.OwnProofs.RowKeySets
+module
+
+public import Whitefoot.OwnProofs.RowReads
+public import Whitefoot.OwnProofs.OccupiedReleases
+public import Whitefoot.OwnProofs.RowKeySets
 
 /-!
 # What a row's writes keep (part L4, block D, part 4c)
@@ -13,6 +15,9 @@ reads and writes whole bindings therefore keeps the boundary shaped
 (`Here.shaped_binds`): an initialization, a selection, a destructuring, a
 formation, a read and a self-tail call, which writes nothing.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.RowShape
 

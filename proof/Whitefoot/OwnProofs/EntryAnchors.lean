@@ -1,5 +1,7 @@
-import Whitefoot.StartTyped
-import Whitefoot.OwnProofs.Anchors
+module
+
+public import Whitefoot.StartTyped
+public import Whitefoot.OwnProofs.Anchors
 
 /-!
 # Frozen references supplied by the external caller [PROG-3, REF-2]
@@ -9,6 +11,9 @@ that place as a selector. The start supplies a source even for an unused
 argument. Only a parameter reached by the row needs protection against the
 entry's writes. Forwarding preserves the original caller place and identity.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.EntryAnchors
 

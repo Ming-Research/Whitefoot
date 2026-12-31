@@ -1,9 +1,11 @@
-import Whitefoot.OwnProofs.OpenBelow
-import Whitefoot.OwnProofs.RowInvalidation
-import Whitefoot.OwnProofs.RowOuterEntry
-import Whitefoot.OwnProofs.RowReads
-import Whitefoot.OwnProofs.StateRuns
-import Whitefoot.OwnProofs.WriteSource
+module
+
+public import Whitefoot.OwnProofs.OpenBelow
+public import Whitefoot.OwnProofs.RowInvalidation
+public import Whitefoot.OwnProofs.RowOuterEntry
+public import Whitefoot.OwnProofs.RowReads
+public import Whitefoot.OwnProofs.StateRuns
+public import Whitefoot.OwnProofs.WriteSource
 
 /-!
 # Part L4, block D, part 6b: an access keeps the selection of a reference
@@ -26,6 +28,9 @@ access; here are the facts of the machine and of the node they read.
   statement binding selects an entry target's (`OpenBelow.binder_unnamed`).
   An atomic begin writes its binder alone, a binding of the activation.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace SelectionKept

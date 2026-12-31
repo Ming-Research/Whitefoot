@@ -1,6 +1,8 @@
-import Whitefoot.SiblingStatements
-import Whitefoot.Concurrency
-import Whitefoot.ViewsAgree
+module
+
+public import Whitefoot.SiblingStatements
+public import Whitefoot.Concurrency
+public import Whitefoot.ViewsAgree
 
 /-!
 # Argument paths still select what was passed [EFF-5, REF-1]
@@ -24,6 +26,9 @@ the premises on the runs of an execution (`PermittedChoice`, `RunsRead`) say of
 the members of an overlapped run what no row says: where they may overlap, the
 judgment of the run keeps their accesses apart (`SiblingsKeepArguments`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

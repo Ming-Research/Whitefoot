@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.StackWrites
-import Whitefoot.OwnProofs.UpdateTarget
+module
+
+public import Whitefoot.OwnProofs.StackWrites
+public import Whitefoot.OwnProofs.UpdateTarget
 
 /-!
 # The places returned results are written to (#1674, #1797)
@@ -16,6 +18,9 @@ The callers declare the types of the roots they name as the whole stack did
 before the pop: a state's type comes from the binding of an open statement,
 and the running frame holds none for a state they name (`callers_type`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace UpdateReturn

@@ -1,5 +1,7 @@
-import Whitefoot.LaunchPlaces
-import Whitefoot.ViewsProof.Overlap
+module
+
+public import Whitefoot.LaunchPlaces
+public import Whitefoot.ViewsProof.Overlap
 
 /-!
 # OWN-7's judgment at what a call reaches
@@ -12,6 +14,9 @@ roots does not read their steps. Only a separation by the state's answer that
 two places of different roots are apart may be lost, so
 `locationsApart_duringCall` takes that answer of the paths read so.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ViewsProof

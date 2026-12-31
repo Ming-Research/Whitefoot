@@ -1,7 +1,9 @@
-import Whitefoot.OwnProofs.CutRow
-import Whitefoot.OwnProofs.EntryKeySets
-import Whitefoot.OwnProofs.ExitGuards
-import Whitefoot.OwnProofs.RowBoundary
+module
+
+public import Whitefoot.OwnProofs.CutRow
+public import Whitefoot.OwnProofs.EntryKeySets
+public import Whitefoot.OwnProofs.ExitGuards
+public import Whitefoot.OwnProofs.RowBoundary
 
 /-!
 # What the store holds at each boundary of a row, completed or stuck (part L4)
@@ -12,6 +14,9 @@ is stuck has one at each boundary it reached (`Standing.row`): the row that
 makes the accesses made there and ends (`CutRow.lean`). So the same induction
 gives `RowPart.Boundary` (`partBoundariesHold`), of a cut of any row.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -297,7 +302,7 @@ theorem contents {row : Row P} {s : Store} {es : List RowEvent}
   state := d.state
   leaves := rfl
   result := path_runs h.path
-  compared := h.compared
+  compared := by exact h.compared
   records := by
     refine ⟨?_, h.recorded⟩
     have quiet := h.begins_nothing

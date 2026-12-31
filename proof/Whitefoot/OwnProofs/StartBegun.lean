@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.PassedFits
-import Whitefoot.OwnProofs.StartAgrees
+module
+
+public import Whitefoot.OwnProofs.PassedFits
+public import Whitefoot.OwnProofs.StartAgrees
 
 /-!
 # The activation the program starts with (#2030)
@@ -12,6 +14,9 @@ the places its row's writes select in the start's store. `start_begun` and
 give of a call, from what the implementation establishes (`EntryRealized`). So
 `Begun.kept` and `Begun.fits` speak of the entry's return too.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace CallWrites

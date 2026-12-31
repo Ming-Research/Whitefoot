@@ -1,4 +1,6 @@
-import Whitefoot.OwnProofs.RowComparison
+module
+
+public import Whitefoot.OwnProofs.RowComparison
 
 /-!
 # A path that ends before the comparison does [OWN-7, REF-1]
@@ -14,6 +16,9 @@ The state's answers here are those of the store the paths were judged in,
 except its answer whether two places of different roots are apart, which the
 rows give for the store of each access (`RowFacts`, `RowsClear`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace RowComparison

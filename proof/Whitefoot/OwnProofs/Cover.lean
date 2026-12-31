@@ -1,7 +1,9 @@
-import Whitefoot.OwnProofs.Consequences
-import Whitefoot.OwnProofs.Overlap
-import Whitefoot.OwnProofs.Reach
-import Whitefoot.OwnProofs.RowSteps
+module
+
+public import Whitefoot.OwnProofs.Consequences
+public import Whitefoot.OwnProofs.Overlap
+public import Whitefoot.OwnProofs.Reach
+public import Whitefoot.OwnProofs.RowSteps
 
 /-!
 # Part L4, block F, part 2 (#929): a step's writes lie under its row
@@ -15,6 +17,9 @@ from a reference parameter. The row entry names a prefix of that path. What it
 writes below the entry target gives `WritesUnderRow` directly, and is among
 what it selects, for `EffectCover`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -143,7 +148,7 @@ theorem placed_plain {c : Ctx Ty} {st : AState Ty} {k : Nat} {e : Ev Ty} {sa : S
 
 /-! ## From a recorded access to the location the row check judged -/
 
-private def rowAllows (c : Ctx Ty) (a : SAccess Ty) : Bool :=
+def rowAllows (c : Ctx Ty) (a : SAccess Ty) : Bool :=
   a.locs.all (underRow c.tc c.proves c.body.row (a.kind != .read))
 
 section

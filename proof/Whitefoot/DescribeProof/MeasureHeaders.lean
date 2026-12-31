@@ -1,8 +1,13 @@
-import Whitefoot.DescribeProof.MeasurePrefixes
-import Whitefoot.DescribeProof.ReferentVersions.HeaderEdges
-import Whitefoot.StateProof.Header.Windows
+module
+
+public import Whitefoot.DescribeProof.MeasurePrefixes
+public import Whitefoot.DescribeProof.ReferentVersions.HeaderEdges
+public import Whitefoot.StateProof.Header.Windows
 
 /-! # Raw header versions and the selected invariant inputs -/
+
+@[expose] public section
+
 
 namespace Kernel.StateProof
 

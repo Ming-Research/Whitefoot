@@ -1,8 +1,10 @@
-import Whitefoot.OwnProofs.ConsumeKeeps
-import Whitefoot.OwnProofs.ExitOthers
-import Whitefoot.OwnProofs.ExitRootKept
-import Whitefoot.OwnProofs.FrozenFrames
-import Whitefoot.OwnProofs.RowNext
+module
+
+public import Whitefoot.OwnProofs.ConsumeKeeps
+public import Whitefoot.OwnProofs.ExitOthers
+public import Whitefoot.OwnProofs.ExitRootKept
+public import Whitefoot.OwnProofs.FrozenFrames
+public import Whitefoot.OwnProofs.RowNext
 
 /-!
 # Part L4, block E (#1630): the retirement of an activation, and the steps a strand owes with no frame left
@@ -18,6 +20,9 @@ another strand reads (`StrandLocal.Readable`), so `own_step_agrees` keeps the
 other strands' stacks in agreement as a scope exit does
 (`OwnProofs/ExitOthers.lean`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace OwedRetire
@@ -84,22 +89,22 @@ theorem own_unread {home : StrandId → StrandId} {s t : StrandId} {holding : Li
 
 /-- The roots the frames of strand `s` read while it owes the end of the
 activation `a` its first frame, of activation `top`, replaced. -/
-private def Kept (ord : ActOrder) (s : StrandId) (top a : ActId) (holding : List ObjId) : Root → Prop
+def Kept (ord : ActOrder) (s : StrandId) (top a : ActId) (holding : List ObjId) : Root → Prop
   | .binding b _ => ord.home b.1 = s ∧ (b = top ∨ ord.rank b < ord.rank a)
   | .constant _ => True
   | .state o => o ∈ holding
   | .frozen _ | .word _ => False
 
 /-- What lies below `a` in its strand. -/
-private def Below (ord : ActOrder) (a : ActId) (r : Root) : Prop := ExitFacts.accessible ord a r ∧ ∀ z, r ≠ .binding a z
+def Below (ord : ActOrder) (a : ActId) (r : Root) : Prop := ExitFacts.accessible ord a r ∧ ∀ z, r ≠ .binding a z
 
 variable {ord : ActOrder}
 
-private theorem Below.binding {a b : ActId} {n : String} (h : Below ord a (.binding b n)) :
+theorem Below.binding {a b : ActId} {n : String} (h : Below ord a (.binding b n)) :
     ord.home b.1 = ord.home a.1 ∧ ord.rank b < ord.rank a :=
   ⟨h.1.1, h.1.2.resolve_left fun eq => h.2 n (by rw [eq])⟩
 
-private theorem Below.kept {a top : ActId} {holding : List ObjId} {r : Root} (h : Below ord a r)
+theorem Below.kept {a top : ActId} {holding : List ObjId} {r : Root} (h : Below ord a r)
     (nf : r.isFrozen = false) (held : ExitFacts.stateHeld holding r) : Kept ord (ord.home a.1) top a holding r := by
   cases r with
   | binding b n => exact ⟨h.binding.1, .inr h.binding.2⟩
@@ -108,7 +113,7 @@ private theorem Below.kept {a top : ActId} {holding : List ObjId} {r : Root} (h 
   | frozen _ => cases nf
   | word _ => exact h.1.elim
 
-private theorem Below.closed {a top : ActId} {holding : List ObjId} {r : Root} (h : Below ord a r) :
+theorem Below.closed {a top : ActId} {holding : List ObjId} {r : Root} (h : Below ord a r) :
     Kept ord (ord.home a.1) top a holding r ∨ NB r := by
   cases r with
   | binding b n => exact .inl ⟨h.binding.1, .inr h.binding.2⟩

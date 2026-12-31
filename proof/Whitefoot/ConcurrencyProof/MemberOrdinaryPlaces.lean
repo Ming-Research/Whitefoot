@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.MemberOrdinaryControl
-import Whitefoot.ConcurrencyProof.Judgments
-import Whitefoot.OwnProofs.Overlap
+module
+
+public import Whitefoot.ConcurrencyProof.MemberOrdinaryControl
+public import Whitefoot.ConcurrencyProof.Judgments
+public import Whitefoot.OwnProofs.Overlap
 
 /-! # Outside writes to ordinary places and pending reduction targets (#1121)
 
@@ -8,6 +10,9 @@ A prospective access and an outside write can belong to different runs.
 Compare their covers at the direct siblings of the common launch. A change
 of activation needs only the sibling's private-root exclusion.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.Ordinary
 

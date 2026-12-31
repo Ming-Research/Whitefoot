@@ -1,10 +1,12 @@
-import Whitefoot.OwnProofs.RowPrefixPositions
-import Whitefoot.OwnProofs.RowPrefixBindings
-import Whitefoot.OwnProofs.RowComparison
-import Whitefoot.OwnProofs.RowCreate
-import Whitefoot.OwnProofs.Resolution
-import Whitefoot.OwnProofs.ReachTypes
-import Whitefoot.OwnProofs.RowPrefixReferences
+module
+
+public import Whitefoot.OwnProofs.RowPrefixPositions
+public import Whitefoot.OwnProofs.RowPrefixBindings
+public import Whitefoot.OwnProofs.RowComparison
+public import Whitefoot.OwnProofs.RowCreate
+public import Whitefoot.OwnProofs.Resolution
+public import Whitefoot.OwnProofs.ReachTypes
+public import Whitefoot.OwnProofs.RowPrefixReferences
 
 /-!
 # One reference binding (part L4, block D, part 5c4d)
@@ -13,6 +15,9 @@ Every formation in an event reads the incoming snapshot. The writes of
 the event install the captured references while leaving their storage
 and the roots used to resolve their locations fixed.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -43,7 +48,7 @@ private theorem extend_append (l : Loc Ty) (xs ys : List (StepR Ty)) :
 /-- A projection retains its source dependencies. A set selection also
 pairs every possible target with the selecting path and its own
 dependencies, in the same state as the source. -/
-private def KeepsSources (a : AState Ty) (p : RPlace Ty) (e : Ev Ty) (h : Holder Ty) : Prop :=
+def KeepsSources (a : AState Ty) (p : RPlace Ty) (e : Ev Ty) (h : Holder Ty) : Prop :=
   (∀ d ∈ dependenciesOf a p, d ∈ h.dependencies) ∧
     match e with
     | .formEntries _ _ keys _ =>
@@ -327,7 +332,7 @@ theorem resolution_reads (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty)
     {access : SAccess Ty} (h : access ∈ resolveAccesses kw c a p) : access.kind = .read :=
   resolveAccesses_read h
 
-private def binderWrite (name : String) : SAccess Ty := ⟨.write, [bindingLoc name], false, none, none⟩
+def binderWrite (name : String) : SAccess Ty := ⟨.write, [bindingLoc name], false, none, none⟩
 
 /-- The binder writes come last in the event's accesses, after reads only.
 A selection of entries also reads its key set [PRE-1]. -/
@@ -1013,7 +1018,7 @@ theorem selection_outside {t : Ty} {sel : Sel} (closed : RowEdit.ClosedTypes rt)
     · obtain rfl : b.toPlace = q := by simpa [Sel.base?] using hq
       exact closed.outside (RowEdit.storage_facts base).1
 
-private theorem TypedLocation.finish (h : TypedLocation tc val s rt act G l sel)
+theorem TypedLocation.finish (h : TypedLocation tc val s rt act G l sel)
     (same : ∀ r, (rt r).isSome = true → u.root? r = s.root? r)
     (root : rootSel u act l.known.root = rootSel s act l.known.root)
     (out : ∀ q, q ∈ sel.places ∨ sel.base?.map RunBase.toPlace = some q → q.root.isFrozen = false)

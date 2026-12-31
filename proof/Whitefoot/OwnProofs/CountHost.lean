@@ -1,9 +1,11 @@
-import Whitefoot.ConcurrencyProof.StorePut
-import Whitefoot.OwnProofs.CountControls
-import Whitefoot.ConcurrencyProof.ReplayEffects
-import Whitefoot.OwnProofs.FrozenSteps
-import Whitefoot.OwnProofs.OtherRoots
-import Whitefoot.OwnProofs.SourceHandles
+module
+
+public import Whitefoot.ConcurrencyProof.StorePut
+public import Whitefoot.OwnProofs.CountControls
+public import Whitefoot.ConcurrencyProof.ReplayEffects
+public import Whitefoot.OwnProofs.FrozenSteps
+public import Whitefoot.OwnProofs.OtherRoots
+public import Whitefoot.OwnProofs.SourceHandles
 
 /-!
 # The host's steps keep the count of handles (#1876)
@@ -17,6 +19,9 @@ row has run (`dest_empty`), and a write of such a value adds no handle to a
 place it overlaps (`put_adds`), so one argument covers the writes a call makes
 at once and those the host makes while the strand waits.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace HandleCount

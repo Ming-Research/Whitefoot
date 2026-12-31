@@ -1,6 +1,8 @@
-import Whitefoot.CallProof.Widened
-import Whitefoot.StateProof.OwnEntry
-import Whitefoot.StateProof.Reached
+module
+
+public import Whitefoot.CallProof.Widened
+public import Whitefoot.StateProof.OwnEntry
+public import Whitefoot.StateProof.Reached
 
 /-!
 # A call's write is attributed to an entry of the caller's row
@@ -13,6 +15,9 @@ The entry can stop before a final interval or include the elements still in
 bounds (`selected_entry`). Its last step can also be widened (`stands_reached`)
 or name a measure (`seen_length`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

@@ -1,13 +1,15 @@
-import Whitefoot.OwnProofs.ExitQueue
-import Whitefoot.OwnProofs.ExitTrace
-import Whitefoot.OwnProofs.OpenBelow
-import Whitefoot.OwnProofs.ReferenceNames
-import Whitefoot.OwnProofs.RowEdits
-import Whitefoot.OwnProofs.StackCalls
-import Whitefoot.OwnProofs.StackLocal
-import Whitefoot.OwnProofs.StackOrder
-import Whitefoot.OwnProofs.Waiting
-import Whitefoot.OwnProofs.WriteSource
+module
+
+public import Whitefoot.OwnProofs.ExitQueue
+public import Whitefoot.OwnProofs.ExitTrace
+public import Whitefoot.OwnProofs.OpenBelow
+public import Whitefoot.OwnProofs.ReferenceNames
+public import Whitefoot.OwnProofs.RowEdits
+public import Whitefoot.OwnProofs.StackCalls
+public import Whitefoot.OwnProofs.StackLocal
+public import Whitefoot.OwnProofs.StackOrder
+public import Whitefoot.OwnProofs.Waiting
+public import Whitefoot.OwnProofs.WriteSource
 
 /-!
 # The writes of the frame above, seen from the frames that wait
@@ -26,6 +28,9 @@ its statement is open.
 The roots a frame names are its bindings and those of the frames below it, the
 named constants, and the states of the statements they have open (`Foot`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace WaitingWrites

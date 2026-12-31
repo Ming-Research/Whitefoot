@@ -1,9 +1,11 @@
-import Whitefoot.OwnProofs.RowEntriesTyped
-import Whitefoot.OwnProofs.WriteSource
-import Whitefoot.OwnProofs.RowFormed
-import Whitefoot.OwnProofs.ConstantsKept
-import Whitefoot.OwnProofs.ExitBinderSet
-import Whitefoot.OwnProofs.SlotOfFit
+module
+
+public import Whitefoot.OwnProofs.RowEntriesTyped
+public import Whitefoot.OwnProofs.WriteSource
+public import Whitefoot.OwnProofs.RowFormed
+public import Whitefoot.OwnProofs.ConstantsKept
+public import Whitefoot.OwnProofs.ExitBinderSet
+public import Whitefoot.OwnProofs.SlotOfFit
 
 /-!
 # Part L4, block D, part 4c (#1636): a filled entry slot stays filled
@@ -35,6 +37,9 @@ between the two has the shape of [WIN-1] and counts the slots that hold a
 value (`filled_of_fit`). With the first result it is one at every boundary
 (`entryInnerFilled`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace EntryOccupancy
@@ -455,7 +460,7 @@ theorem word_write (d : RowInput C P Ty) (x : RowAccess d.toRowRun) (nr : x.acce
 /-- The storage at `p` in store `s` is the one the row started with: the
 declared type of its root, its type, and where there is one the words of its
 descriptor. -/
-private structure WindowKept (d : RowInput C P Ty) (p : Place) (s : Store) : Prop where
+structure WindowKept (d : RowInput C P Ty) (p : Place) (s : Store) : Prop where
   root : d.R.rootTy d.st.frames s p.root = RowKept.startTy d p.root
   storage : RowEdit.storageAt d.R.tc s (RowKept.startTy d) p =
     RowEdit.storageAt d.R.tc d.m.store (RowKept.startTy d) p

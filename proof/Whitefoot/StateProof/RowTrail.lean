@@ -1,8 +1,10 @@
-import Whitefoot.CallProof.Covers
-import Whitefoot.StateProof.AwayMidRow
-import Whitefoot.StateProof.Extend.Acts
-import Whitefoot.StateProof.Reached
-import Whitefoot.StateProof.RowPlaces
+module
+
+public import Whitefoot.CallProof.Covers
+public import Whitefoot.StateProof.AwayMidRow
+public import Whitefoot.StateProof.Extend.Acts
+public import Whitefoot.StateProof.Reached
+public import Whitefoot.StateProof.RowPlaces
 
 /-!
 # The writes of one row, and what the other parameters observe
@@ -17,6 +19,9 @@ also where the row has written since.
 
 No comparison made when the call began is read here.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

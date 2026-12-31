@@ -1,7 +1,9 @@
-import Whitefoot.OwnProofs.RowPrefixWindows
-import Whitefoot.OwnProofs.RowSelection
-import Whitefoot.OwnProofs.RowWrites
-import Whitefoot.OwnProofs.StackLocal
+module
+
+public import Whitefoot.OwnProofs.RowPrefixWindows
+public import Whitefoot.OwnProofs.RowSelection
+public import Whitefoot.OwnProofs.RowWrites
+public import Whitefoot.OwnProofs.StackLocal
 
 /-!
 # Accesses before the atomic bindings (part L8, #2123)
@@ -10,6 +12,9 @@ A begin reads each of its handles in turn and then writes the bindings.
 Match by position so that the writes are excluded even when the same
 place occurs several times in the actual log.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

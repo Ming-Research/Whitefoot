@@ -1,6 +1,8 @@
-import Whitefoot.OwnProofs.KeySetEdges
-import Whitefoot.OwnProofs.RowShares
-import Whitefoot.OwnProofs.StatesApart
+module
+
+public import Whitefoot.OwnProofs.KeySetEdges
+public import Whitefoot.OwnProofs.RowShares
+public import Whitefoot.OwnProofs.StatesApart
 
 /-!
 # Part L4, block D. An access keeps the key sets of a surviving reference [REF-2, PRE-1]
@@ -16,6 +18,9 @@ under it (`ProvesHolds`), the entries that ground an answer name no symbol,
 and the access's own location names no identity of a key set
 (`SelectorIdentities`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.RowKeyEdits
 

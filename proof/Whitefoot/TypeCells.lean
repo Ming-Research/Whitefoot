@@ -1,5 +1,7 @@
-import Whitefoot.Statements
-import Whitefoot.Scalars
+module
+
+public import Whitefoot.Statements
+public import Whitefoot.Scalars
 
 /-!
 # The cells of the type property table that chapter 7 reads (TYPE-12)
@@ -20,6 +22,9 @@ slots as part 4, an aggregate of words [OP-13].
 The operation table (part L5) states how its operations change these words,
 reading a window content through this layout (`WindowLayout.machine`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

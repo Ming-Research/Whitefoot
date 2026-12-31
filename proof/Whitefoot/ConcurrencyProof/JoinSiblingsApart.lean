@@ -1,10 +1,12 @@
-import Whitefoot.ConcurrencyLemmas
-import Whitefoot.ConcurrencyProof.JoinAvailable
-import Whitefoot.ConcurrencyProof.JoinInputs
-import Whitefoot.ConcurrencyProof.MemberObjectPlaces
-import Whitefoot.ConcurrencyProof.MemberOrdinaryPlaces
-import Whitefoot.ConcurrencyProof.MemberPlaceSources
-import Whitefoot.OwnProofs.Overlap
+module
+
+public import Whitefoot.ConcurrencyLemmas
+public import Whitefoot.ConcurrencyProof.JoinAvailable
+public import Whitefoot.ConcurrencyProof.JoinInputs
+public import Whitefoot.ConcurrencyProof.MemberObjectPlaces
+public import Whitefoot.ConcurrencyProof.MemberOrdinaryPlaces
+public import Whitefoot.ConcurrencyProof.MemberPlaceSources
+public import Whitefoot.OwnProofs.Overlap
 
 /-! # Earlier siblings apart from a later child's inputs (#1598)
 
@@ -25,6 +27,9 @@ Only the one pair of accumulating accesses of one cell is left to the cell
 itself; `ChildSources.cells` keeps `z`'s accesses outside its own storage
 off the cells.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

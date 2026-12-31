@@ -1,4 +1,6 @@
-import Whitefoot.OwnProofs.TailArguments
+module
+
+public import Whitefoot.OwnProofs.TailArguments
 
 /-!
 # What the parameters of a self-tail transfer receive
@@ -12,6 +14,9 @@ change nothing there (`RowOperands.Agree`), so the formation selects the same
 before the call's event, where the holder it starts from is known to fit
 (`RowBoundarySelected`), and at the row's end.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

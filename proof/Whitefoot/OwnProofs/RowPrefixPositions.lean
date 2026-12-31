@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.RowSteps
-import Whitefoot.OwnProofs.RowEdit
+module
+
+public import Whitefoot.OwnProofs.RowSteps
+public import Whitefoot.OwnProofs.RowEdit
 
 /-!
 # Part L4, block D, part 5c4c1. Positions in a realized row
@@ -8,6 +10,9 @@ The event fold advances once per event. Its access count advances once
 per machine instruction, as does the count in the trace, where an
 instruction may also add a binding record. A cut keeps both records.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

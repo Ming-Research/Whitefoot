@@ -1,7 +1,9 @@
-import Whitefoot.CallProof.RangeVerdict
-import Whitefoot.CallProof.Walks
-import Whitefoot.ComparedCalls
-import Whitefoot.OwnProofs.TargetIdentities
+module
+
+public import Whitefoot.CallProof.RangeVerdict
+public import Whitefoot.CallProof.Walks
+public import Whitefoot.ComparedCalls
+public import Whitefoot.OwnProofs.TargetIdentities
 
 /-!
 # What a verdict says of a range past its window's length [EFF-5, OWN-7]
@@ -15,6 +17,9 @@ The verdict still separates that path (`judgeLoc_ended`).
 Where the verdict rests on the function's row (`Query.apart`), the row's
 judgment of a range past the length says it (`RowRangesApartOn`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace CallProof

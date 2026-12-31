@@ -1,5 +1,7 @@
-import Whitefoot.StateProof.OwnEntry
-import Whitefoot.StateProof.RowTrail
+module
+
+public import Whitefoot.StateProof.OwnEntry
+public import Whitefoot.StateProof.RowTrail
 
 /-!
 # What a call's write spares of another parameter
@@ -14,6 +16,9 @@ it, and the written entry is apart from that (`length_spared`).
 
 `formal_spared_call` is `formal_spared` of a call's write.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

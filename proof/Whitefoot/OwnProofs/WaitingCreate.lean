@@ -1,10 +1,12 @@
-import Whitefoot.OwnProofs.CallReturn
-import Whitefoot.OwnProofs.ExitGuards
-import Whitefoot.OwnProofs.ExitOthers
-import Whitefoot.OwnProofs.ExitTrace
-import Whitefoot.OwnProofs.FrozenFrames
-import Whitefoot.OwnProofs.RowShares
-import Whitefoot.OwnProofs.StateHeld
+module
+
+public import Whitefoot.OwnProofs.CallReturn
+public import Whitefoot.OwnProofs.ExitGuards
+public import Whitefoot.OwnProofs.ExitOthers
+public import Whitefoot.OwnProofs.ExitTrace
+public import Whitefoot.OwnProofs.FrozenFrames
+public import Whitefoot.OwnProofs.RowShares
+public import Whitefoot.OwnProofs.StateHeld
 
 /-!
 # Part L4, block F, part 4: the frames that wait on a creation (#1145)
@@ -22,6 +24,9 @@ it. The handle's binding is the running frame's own, which no older frame can
 refer into, so the second write is the one a return makes to a local binding
 of its caller (`localWriteBelow`), and it discharges the pending handle.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace WaitingCreate

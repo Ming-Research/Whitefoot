@@ -1,6 +1,8 @@
-import Whitefoot.CallProof.RowHits
-import Whitefoot.CallProof.Climb
-import Whitefoot.CallProof.RowComposes
+module
+
+public import Whitefoot.CallProof.RowHits
+public import Whitefoot.CallProof.Climb
+public import Whitefoot.CallProof.RowComposes
 
 /-!
 # The cuts of the paths a row and a call name [EFF-2, REF-1]
@@ -14,6 +16,9 @@ the argument's location with a beginning of the entry's steps (`path_cuts`).
 Nothing here formalizes a sentence of the specification: it is proof machinery
 for the statements of `RowCover.lean`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace CallProof

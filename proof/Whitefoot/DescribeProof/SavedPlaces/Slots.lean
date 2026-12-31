@@ -1,8 +1,10 @@
-import Whitefoot.StateProof.PlacesSeen
-import Whitefoot.StateProof.Fits
-import Whitefoot.DescribeProof.SavedPlaces.Slice
-import Whitefoot.DescribeProof.SavedPlaces.Captures
-import Whitefoot.DescribeProof.HeldReferences.Settle
+module
+
+public import Whitefoot.StateProof.PlacesSeen
+public import Whitefoot.StateProof.Fits
+public import Whitefoot.DescribeProof.SavedPlaces.Slice
+public import Whitefoot.DescribeProof.SavedPlaces.Captures
+public import Whitefoot.DescribeProof.HeldReferences.Settle
 
 /-!
 # Reading a slot below a saved place [REF-4]
@@ -11,6 +13,9 @@ The store uses physical addresses. A projected parameter starts instead
 with an index into its entry capture. Relate the two before asking for
 space at a slot, so only the formal's version can need a separate bound.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.SavedPlaces
 

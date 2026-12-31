@@ -1,6 +1,8 @@
-import Whitefoot.OwnProofs.TargetIdentities
-import Whitefoot.OwnProofs.SelectorIdentities
-import Whitefoot.OwnProofs.HandlePaths
+module
+
+public import Whitefoot.OwnProofs.TargetIdentities
+public import Whitefoot.OwnProofs.SelectorIdentities
+public import Whitefoot.OwnProofs.HandlePaths
 
 /-!
 # Part L4, block D. A reference's key sets across an edge [REF-1, PRE-1]
@@ -13,6 +15,9 @@ Another key set of the reference is read under another valuation, so the two
 may share those identities. The map of target identities is renewed as it is
 for the targets (`TargetIdentities.renew`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace KeySets

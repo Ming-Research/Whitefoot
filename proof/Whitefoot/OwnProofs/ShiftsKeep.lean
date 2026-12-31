@@ -1,8 +1,10 @@
-import Whitefoot.OwnProofs.ExitOthers
-import Whitefoot.OwnProofs.FrozenFrames
-import Whitefoot.OwnProofs.OtherStrands
-import Whitefoot.OwnProofs.SharesKept
-import Whitefoot.OwnProofs.Suspended
+module
+
+public import Whitefoot.OwnProofs.ExitOthers
+public import Whitefoot.OwnProofs.FrozenFrames
+public import Whitefoot.OwnProofs.OtherStrands
+public import Whitefoot.OwnProofs.SharesKept
+public import Whitefoot.OwnProofs.Suspended
 
 /-!
 # A shift keeps both invariants
@@ -14,6 +16,9 @@ invariants say holds after it under the valuations the frames had, and so under
 those they have (`SeqRun.capturesKeptOn`). The two invariants hold of the machine
 after it (`shiftsAgree`, `shiftsShare`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ShiftsKeep

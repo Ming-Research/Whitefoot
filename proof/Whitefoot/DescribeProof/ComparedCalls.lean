@@ -1,5 +1,7 @@
-import Whitefoot.CallProof.Arguments
-import Whitefoot.DescribeStatements
+module
+
+public import Whitefoot.CallProof.Arguments
+public import Whitefoot.DescribeStatements
 
 /-!
 # The judgment of a call at one machine
@@ -11,6 +13,9 @@ of the states there and of the functions' rows: `RowApartHoldsAt`, which
 length has passed. The activation history supplies the ordinary roots of writing arguments
 from the checked routes up to that machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.WaitingKept
-import Whitefoot.Prelude.Supplied
+module
+
+public import Whitefoot.OwnProofs.WaitingKept
+public import Whitefoot.Prelude.Supplied
 
 /-!
 # A caller below a supplied definition
@@ -8,6 +10,9 @@ The caller has a node. Only the declaration, activation and saved return
 places of the frame above it enter the waiting judgment. In particular
 the contents reached through a written parameter can change.
 -/
+
+@[expose] public section
+
 
 namespace CalleeNames
 open Kernel

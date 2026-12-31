@@ -1,7 +1,12 @@
-import Whitefoot.OwnProofs.RowComparison
-import Whitefoot.OwnProofs.RowPrefixPositions
+module
+
+public import Whitefoot.OwnProofs.RowComparison
+public import Whitefoot.OwnProofs.RowPrefixPositions
 
 /-! # Part L4, block D, part 5c4d. The checks for one edit -/
+
+@[expose] public section
+
 
 namespace Kernel.RowEditAccess
 

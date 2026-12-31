@@ -1,5 +1,10 @@
-import Whitefoot.ReadProgram.Parallel
-import Whitefoot.ReadProgram.SignatureLaws
+module
+
+public import Whitefoot.ReadProgram.Parallel
+public import Whitefoot.ReadProgram.SignatureLaws
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram.Declarations
 

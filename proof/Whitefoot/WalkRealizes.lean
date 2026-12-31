@@ -1,8 +1,10 @@
-import Whitefoot.WalkSafe
-import Whitefoot.Realizes
-import Whitefoot.OpenOrders
-import Whitefoot.RaceByEvents
-import Whitefoot.ConcurrencyProof.MemberRestrict
+module
+
+public import Whitefoot.WalkSafe
+public import Whitefoot.Realizes
+public import Whitefoot.OpenOrders
+public import Whitefoot.RaceByEvents
+public import Whitefoot.ConcurrencyProof.MemberRestrict
 
 /-!
 # A walk that shows a code realizes its program
@@ -50,6 +52,9 @@ states from the caller's list, to `stepRealizes`.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L4's relation and part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

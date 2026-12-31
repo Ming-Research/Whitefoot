@@ -1,6 +1,8 @@
-import Whitefoot.CallProof.Answers
-import Whitefoot.CallProof.RowApart
-import Whitefoot.SiblingStatements
+module
+
+public import Whitefoot.CallProof.Answers
+public import Whitefoot.CallProof.RowApart
+public import Whitefoot.SiblingStatements
 
 /-!
 # Every answer at one machine, under each reading of a loop's key sets [OWN-7, EFF-5]
@@ -19,6 +21,9 @@ nodes (`NodesAlike`).
 Like every statement that climbs the stack, these read each frame in its own
 activation (`PointReading.own`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 attribute [local instance] PointReading.own

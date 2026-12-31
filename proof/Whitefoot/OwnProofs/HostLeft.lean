@@ -1,4 +1,6 @@
-import Whitefoot.OwnProofs.HostSteps
+module
+
+public import Whitefoot.OwnProofs.HostSteps
 
 /-!
 # A strand that waits for the host after it left a node (part L8, #2028)
@@ -18,6 +20,9 @@ The writes are those of `HostWrites.lean`. `Level` there leaves the state of the
 top frame open, so what is proved of a write for the state on entry to the next
 node (`HostWaits.lean`) holds for the state the call's node left as well.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace HostLeft

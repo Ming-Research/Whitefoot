@@ -1,8 +1,10 @@
-import Whitefoot.DescribeStatements
-import Whitefoot.StateProof.AwayMidRow
-import Whitefoot.StateProof.ComparedCalls
-import Whitefoot.StateProof.RowTrail
-import Whitefoot.StateProof.WholeTyped
+module
+
+public import Whitefoot.DescribeStatements
+public import Whitefoot.StateProof.AwayMidRow
+public import Whitefoot.StateProof.ComparedCalls
+public import Whitefoot.StateProof.RowTrail
+public import Whitefoot.StateProof.WholeTyped
 
 /-!
 # The places a function's row and contract select at its entry are apart
@@ -21,6 +23,9 @@ declaration there: the entries of two parameters are apart (`RowApartOn`,
 - `compatible_origins`: two such parts pass the comparison.
 - `comparedApart_entry`: so the whole comparison accepts.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

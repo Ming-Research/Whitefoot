@@ -1,6 +1,8 @@
-import Whitefoot.OwnProofs.SuffixOverlap
-import Whitefoot.OwnProofs.TargetIdentities
-import Whitefoot.OwnProofs.Common
+module
+
+public import Whitefoot.OwnProofs.SuffixOverlap
+public import Whitefoot.OwnProofs.TargetIdentities
+public import Whitefoot.OwnProofs.Common
 
 /-!
 # Comparing two selections at one access [OWN-7, REF-1, REF-2, WIN-2]
@@ -8,6 +10,9 @@ import Whitefoot.OwnProofs.Common
 The answers come from the node's entry. Bounds, shapes and the selections
 of the compared paths come from the store just before the access.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace RowComparison

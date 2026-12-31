@@ -1,5 +1,7 @@
-import Whitefoot.TypeProof.ExpansionReads
-import Whitefoot.TypeProof.FullTypes
+module
+
+public import Whitefoot.TypeProof.ExpansionReads
+public import Whitefoot.TypeProof.FullTypes
 
 /-! # The complete reader on a module's restricted input (#1561)
 
@@ -8,6 +10,9 @@ import Whitefoot.TypeProof.FullTypes
 in the other program (`ReadPair`) token by token, since every token a kept
 declaration writes is covered in its record. The types a kept declaration
 writes and its bindings' applications then read alike too. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ModuleInput
 

@@ -1,11 +1,16 @@
-import Whitefoot.DescribeProof.ReferentVersions.ProjectedFields
-import Whitefoot.DescribeProof.HeldReferences.Known
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.ProjectedFields
+public import Whitefoot.DescribeProof.HeldReferences.Known
 
 /-! # The alternative selected by an evaluated argument (#2263)
 
 A cleared summary need not select an alternative. When one is selected,
 keep the captured offsets relative to the entry type. That type belongs
 to a node shared by all iterations, even after a write of the root. -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

@@ -1,9 +1,11 @@
-import Whitefoot.OwnProofs.Joins
-import Whitefoot.OpProof.WindowFacts
-import Whitefoot.Sparse
-import Whitefoot.OwnProofs.RowComparison
-import Whitefoot.OwnProofs.RowSteps
-import Whitefoot.ConcurrencyProof.FrameStep
+module
+
+public import Whitefoot.OwnProofs.Joins
+public import Whitefoot.OpProof.WindowFacts
+public import Whitefoot.Sparse
+public import Whitefoot.OwnProofs.RowComparison
+public import Whitefoot.OwnProofs.RowSteps
+public import Whitefoot.ConcurrencyProof.FrameStep
 
 /-!
 # Replay of a bounded walk at one edit
@@ -14,6 +16,9 @@ mapped suffix use the same prefix argument. A range retains its base even
 when it has no elements, and an edit within a segment's slots preserves its
 extent.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.RowEdit
 
@@ -1064,7 +1069,7 @@ private theorem map_kept {p q : Place} {step : StepR Ty} {y : Sel}
   | keys i => exact keep (.inr ⟨i, rfl⟩)
   | _ => trivial
 
-private def SlotObserved (tc : TypeCells Ty) (val : Valuation) (s u : Store)
+def SlotObserved (tc : TypeCells Ty) (val : Valuation) (s u : Store)
     (a : Access) (q : Place) (step : StepR Ty) : Prop :=
     (a.kind ≠ .read → ∀ i ∈ [Layout.len, Layout.head, Layout.cap],
       a.place.covers (q.below [i]) = false) ∧
@@ -1137,7 +1142,7 @@ theorem observed_restore {rt : Root → Option Ty} {d q : Place} {t e : Ty}
 
 /-! ## A walk from a resolved selection -/
 
-private def rawFrom (tc : TypeCells Ty) (val : Valuation) (s : Store)
+def rawFrom (tc : TypeCells Ty) (val : Valuation) (s : Store)
     (start : Option Sel) (ss : List (StepR Ty)) : Option Sel :=
   ss.foldl (ovStep tc val s) start
 
@@ -1161,7 +1166,7 @@ private theorem take_step {ss : List (StepR Ty)} {n : Nat} {a : StepR Ty}
       simp only [List.getElem?_cons_succ] at h
       simpa only [List.take_succ_cons, List.cons_append] using congrArg (b :: ·) (ih h)
 
-private def Checks (tc : TypeCells Ty) (val : Valuation) (s : Store)
+def Checks (tc : TypeCells Ty) (val : Valuation) (s : Store)
     (start : Option Sel) (ss : List (StepR Ty)) : Prop :=
   ∀ n a x, ss[n]? = some a → rawFrom tc val s start (ss.take n) = some x →
     ∃ y, formationStep tc val s x a = some y
@@ -1470,7 +1475,7 @@ private theorem protected_ancestor {a : Access} {w : RowSelection Ty}
       rw [ov_covers_trans hc cover] at bad
       contradiction
 
-private def Uses (tc : TypeCells Ty) (val : Valuation) (s : Store)
+def Uses (tc : TypeCells Ty) (val : Valuation) (s : Store)
     (start : Option Sel) (ss : List (StepR Ty)) (q : Place) (a : StepR Ty) : Prop :=
   a.isSlot = true ∧ ∃ n, ss[n]? = some a ∧ rawFrom tc val s start (ss.take n) = some (.one q)
 

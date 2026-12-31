@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.FrameSample
-import Whitefoot.Reachability
+module
+
+public import Whitefoot.ConcurrencyProof.FrameSample
+public import Whitefoot.Reachability
 
 /-!
 # Block F3 of part L12's proofs (#826)
@@ -25,6 +27,9 @@ the start (`repeats_start`)
 - `repeats_control` gives the conclusion for a row's control from what the
   control does to the two machines after the row.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace FrameSites

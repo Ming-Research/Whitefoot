@@ -1,7 +1,9 @@
-import Whitefoot.ArgumentPaths
-import Whitefoot.OwnProofs.RowOperands
-import Whitefoot.OwnProofs.StrandLocal
-import Whitefoot.ViewsProof.Overlap
+module
+
+public import Whitefoot.ArgumentPaths
+public import Whitefoot.OwnProofs.RowOperands
+public import Whitefoot.OwnProofs.StrandLocal
+public import Whitefoot.ViewsProof.Overlap
 
 /-!
 # One walk read in two stores, and the store an activation recalls
@@ -12,6 +14,9 @@ lists of steps of one shape, or from a range alike (`SameFrom`), whose positions
 the same values select the same from one selection in two stores that agree at its roots (`steps_alike`).
 `Store.recall` keeps what an activation's roots select (`rootSel_recall`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace CallProof

@@ -1,7 +1,12 @@
-import Whitefoot.TypeProof.Expansion
-import Whitefoot.TypeProof.Subst
+module
+
+public import Whitefoot.TypeProof.Expansion
+public import Whitefoot.TypeProof.Subst
 
 /-! # Type and const columns of expanded arguments -/
+
+@[expose] public section
+
 
 namespace Kernel.L3
 

@@ -1,9 +1,11 @@
-import Whitefoot.OwnProofs.EntryOccupancy
-import Whitefoot.OwnProofs.RowEntryHolder
-import Whitefoot.OwnProofs.RowLastBinding
-import Whitefoot.OwnProofs.RowHeldFit
-import Whitefoot.OwnProofs.RowShares
-import Whitefoot.OwnProofs.StateOrigins
+module
+
+public import Whitefoot.OwnProofs.EntryOccupancy
+public import Whitefoot.OwnProofs.RowEntryHolder
+public import Whitefoot.OwnProofs.RowLastBinding
+public import Whitefoot.OwnProofs.RowHeldFit
+public import Whitefoot.OwnProofs.RowShares
+public import Whitefoot.OwnProofs.StateOrigins
 
 /-!
 # Part L4, block D, part 6c2c (#1576): an outermost entry slot stays filled
@@ -38,6 +40,9 @@ The proof has two halves.
 No premise is added; the pending destinations, the output fit and the premise
 that `e` is outermost are not needed.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace OuterEntry

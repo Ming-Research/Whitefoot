@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.CallWriteApart
-import Whitefoot.StateProof.Selections
+module
+
+public import Whitefoot.DescribeProof.CallWriteApart
+public import Whitefoot.StateProof.Selections
 
 /-!
 # A covering write has the same symbolic root
@@ -9,6 +11,9 @@ parameters, even when their referents share a physical root. Use the
 entries actually selected in the caller's machine, including reached
 window slots that the caller does not observe individually.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

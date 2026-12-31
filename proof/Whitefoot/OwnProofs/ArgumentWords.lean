@@ -1,13 +1,15 @@
-import Whitefoot.OwnProofs.CallCover
-import Whitefoot.OwnProofs.CallProjection
-import Whitefoot.OwnProofs.LiveTargets
-import Whitefoot.OwnProofs.NodeAcceptance
-import Whitefoot.OwnProofs.ReleaseOwners
-import Whitefoot.OwnProofs.RowKept
-import Whitefoot.OwnProofs.RowPrefixReferences
-import Whitefoot.OwnProofs.RowShares
-import Whitefoot.OwnProofs.RowOperands
-import Whitefoot.OwnProofs.StateLanding
+module
+
+public import Whitefoot.OwnProofs.CallCover
+public import Whitefoot.OwnProofs.CallProjection
+public import Whitefoot.OwnProofs.LiveTargets
+public import Whitefoot.OwnProofs.NodeAcceptance
+public import Whitefoot.OwnProofs.ReleaseOwners
+public import Whitefoot.OwnProofs.RowKept
+public import Whitefoot.OwnProofs.RowPrefixReferences
+public import Whitefoot.OwnProofs.RowShares
+public import Whitefoot.OwnProofs.RowOperands
+public import Whitefoot.OwnProofs.StateLanding
 
 /-!
 # What a reference argument at a written parameter selects
@@ -19,6 +21,9 @@ measure (`writesMeasure`, TYPE-2), and one that starts at a parameter of the
 caller is under a `writes` entry of the caller's row (`rowsCover`), whose own
 argument selected no word (`Loc.mayWord`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

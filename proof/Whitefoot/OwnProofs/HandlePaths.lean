@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.Joins
-import Whitefoot.OwnProofs.ReachRoots
+module
+
+public import Whitefoot.OwnProofs.Joins
+public import Whitefoot.OwnProofs.ReachRoots
 
 /-!
 # Part L4, block D. The handle part of a location at a join and a loop head [REF-1, SHARE-1]
@@ -10,6 +12,9 @@ gives its offsets identities of its own. The handle part of the result is the
 handle part of the location so treated, or the cover that stands for every
 place under a prefix of it.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace Joins

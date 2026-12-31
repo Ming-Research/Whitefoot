@@ -1,7 +1,9 @@
-import Whitefoot.OwnProofs.EventStores
-import Whitefoot.OwnProofs.PlaceWrites
-import Whitefoot.OwnProofs.RowKeyEdits
-import Whitefoot.OwnProofs.StatesApart
+module
+
+public import Whitefoot.OwnProofs.EventStores
+public import Whitefoot.OwnProofs.PlaceWrites
+public import Whitefoot.OwnProofs.RowKeyEdits
+public import Whitefoot.OwnProofs.StatesApart
 
 /-!
 # What the places of an event select at the boundary before it (part L4)
@@ -15,6 +17,9 @@ holds what the boundary before the event left, is given such a location
 An access at a place of one of them that the judgment keeps equal to or apart
 from the other's is above no place the other is resolved from (`not_above`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace EventCut

@@ -1,4 +1,6 @@
-import Whitefoot.TypeProof.ApplicationChecks
+module
+
+public import Whitefoot.TypeProof.ApplicationChecks
 
 /-! # Kinds and scope of the arguments a declaration writes
 
@@ -9,6 +11,9 @@ remains. Parameters in an expansion come from the writer's own header,
 or from a binding, whose header the scope premise leaves empty.
 
 `kindChecks_of` assembles `KindChecks` from the statements below. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3
 

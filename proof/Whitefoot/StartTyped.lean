@@ -1,6 +1,8 @@
-import Whitefoot.Start
-import Whitefoot.Realizes
-import Whitefoot.CopyNames
+module
+
+public import Whitefoot.Start
+public import Whitefoot.Realizes
+public import Whitefoot.CopyNames
 
 /-!
 # The types of what the entry receives (PROG-3)
@@ -10,6 +12,9 @@ and prepares each object as its creation would. `StartTyped` says so of one
 start under one typing of the caller's bindings and of the objects, over the
 cells chapter 7 reads.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

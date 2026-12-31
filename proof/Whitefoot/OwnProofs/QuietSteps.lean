@@ -1,14 +1,16 @@
-import Whitefoot.OwnProofs.ConsumeKeeps
-import Whitefoot.OwnProofs.ExitHoldWait
-import Whitefoot.OwnProofs.ExitOthers
-import Whitefoot.OwnProofs.ReferenceNames
-import Whitefoot.OwnProofs.ReleaseOwners
-import Whitefoot.OwnProofs.RowAgrees
-import Whitefoot.OwnProofs.RowSelection
-import Whitefoot.OwnProofs.StateHeld
-import Whitefoot.OwnProofs.Suspended
-import Whitefoot.OwnProofs.TailArguments
-import Whitefoot.OwnProofs.WriteSource
+module
+
+public import Whitefoot.OwnProofs.ConsumeKeeps
+public import Whitefoot.OwnProofs.ExitHoldWait
+public import Whitefoot.OwnProofs.ExitOthers
+public import Whitefoot.OwnProofs.ReferenceNames
+public import Whitefoot.OwnProofs.ReleaseOwners
+public import Whitefoot.OwnProofs.RowAgrees
+public import Whitefoot.OwnProofs.RowSelection
+public import Whitefoot.OwnProofs.StateHeld
+public import Whitefoot.OwnProofs.Suspended
+public import Whitefoot.OwnProofs.TailArguments
+public import Whitefoot.OwnProofs.WriteSource
 
 /-!
 # Steps apart from a set of roots (#1514)
@@ -20,6 +22,9 @@ take what is known of `Z` as premises (`Unread`, `step_apart`, `owed_apart`).
 `OtherStrands.lean` applies them to the roots another strand can read, and
 `FrozenFrames.lean` to the frozen values stored handles name.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

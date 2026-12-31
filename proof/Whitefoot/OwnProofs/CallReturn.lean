@@ -1,6 +1,8 @@
-import Whitefoot.OwnProofs.CallWaits
-import Whitefoot.OwnProofs.ExitOthers
-import Whitefoot.OwnProofs.StatementBindingsTyped
+module
+
+public import Whitefoot.OwnProofs.CallWaits
+public import Whitefoot.OwnProofs.ExitOthers
+public import Whitefoot.OwnProofs.StatementBindingsTyped
 
 /-!
 # Part L4, block F, part 3 (#930): the stack a call or a return leaves
@@ -12,6 +14,9 @@ and a creation's share: `BelowView.suspended`, `BelowView.pendingHeld` and
 `localWriteBelow`.
 -/
 
+@[expose] public section
+
+
 namespace Kernel
 
 open CallAccess (callActuals earlierAccesses argumentStart)
@@ -22,7 +27,7 @@ variable {C P Ty : Type}
 /-! ## Installing the new stack and changing the valuation -/
 
 /-- Strand `s` runs with the frames `frames` and owes no release. -/
-private def Installed (m : Machine P) (s : StrandId) (frames : List (Frame P)) : Prop :=
+def Installed (m : Machine P) (s : StrandId) (frames : List (Frame P)) : Prop :=
   m.record = true ∧ ∃ x, m.strand? s = some x ∧ x.pending = [] ∧ x.mode = .run ∧ x.frames = frames
 
 private theorem found_of_strands {m n : Machine P} {s : StrandId} {st : Strand P}
@@ -50,7 +55,7 @@ variable [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m m' : Machine P}
   {store : Store} {evs : List RowEvent}
 
 omit [Code C P] in
-private theorem Installed.agree {frames : List (Frame P)} (hi : Installed m' s frames)
+theorem Installed.agree {frames : List (Frame P)} (hi : Installed m' s frames)
     (others : m'.ended = none → ∀ t y, t ≠ s → m'.strand? t = some y →
       R.StackAgrees m' y.awaited (pendingPlaces y.pending) y.frames)
     (ha : R.StackAgrees m' [] [] frames) : R.AllAgree m' := by
@@ -133,7 +138,7 @@ theorem BelowView.suspended {x y : Machine P} {n : Nat}
 
 /-- A call's new head has a node even if its first row gets stuck.
 The incoming edge supplies the witness before judging that row. -/
-private theorem SeqRun.StepFrom.entryNode {fn : Nat} {b : Body Ty}
+theorem SeqRun.StepFrom.entryNode {fn : Nat} {b : Body Ty}
     (h : R.StepFrom m s st m') (hi : Installed m' s (f :: fs)) (hend : m'.ended = none)
     (hn : R.nodeOf f.point = some (fn, 0)) (hb : R.prog[fn]? = some b) :
     0 < b.nodes.length := by
@@ -142,7 +147,7 @@ private theorem SeqRun.StepFrom.entryNode {fn : Nat} {b : Body Ty}
 
 /-- An activation that waits before and after the step keeps its entire
 valuation. -/
-private theorem SeqRun.StepFrom.waitingVal (h : R.StepFrom m s st m') {x0 : Frame P}
+theorem SeqRun.StepFrom.waitingVal (h : R.StepFrom m s st m') {x0 : Frame P}
     {rest : List (Frame P)} (hs0 : st.frames = x0 :: rest)
     (hi : Installed m' s (f :: fs)) {x y : Frame P} (hx : x ∈ rest)
     (hy : y ∈ fs) (ha : y.act = x.act) : R.val m' y = R.val m x := by
@@ -153,7 +158,7 @@ private theorem SeqRun.StepFrom.waitingVal (h : R.StepFrom m s st m') {x0 : Fram
 /-- A call leaves its caller waiting at the resume node, whose valuation
 carries the captured symbols the caller's valid references at that node
 name, from the calling frame's valuation before the step. -/
-private theorem SeqRun.StepFrom.resumeCarried (h : R.StepFrom m s st m')
+theorem SeqRun.StepFrom.resumeCarried (h : R.StepFrom m s st m')
     (hs : st.frames = f :: fs) {callee g : Frame P} (hi : Installed m' s (callee :: g :: fs))
     (ha : g.act = f.act) {fn k : Nat} {b : Body Ty} {u : AState Ty}
     (hk : R.nodeOf g.point = some (fn, k)) (hb : R.prog[fn]? = some b)
@@ -164,7 +169,7 @@ private theorem SeqRun.StepFrom.resumeCarried (h : R.StepFrom m s st m')
     h.2.2.1 (by rw [hs]; exact List.mem_cons_self) hst ha).2.1 fs callee (g :: fs) hs hf
     List.mem_cons_self fn k b u hk hb (Realized.ins_of_stateAt hb hu)).1
 
-private theorem SeqRun.StepFrom.callPlaced {entry resume : P} {args : List (String × Held)}
+theorem SeqRun.StepFrom.callPlaced {entry resume : P} {args : List (String × Held)}
     {dests : List Place} (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run)
     (hs : st.frames = f :: fs) (hr : R.result m st f = .ok store evs (.call entry args dests resume)) :
     let row := m.afterRow st.id store evs
@@ -214,7 +219,7 @@ theorem SeqRun.StepFrom.callOthers {entry resume : P} {args : List (String × He
 
 /-- Recover the checked argument list, independently of the location
 that happened to satisfy the control's existential check. -/
-private theorem UpdatePush.checkedArgs (u : UpdatePush R) :
+theorem UpdatePush.checkedArgs (u : UpdatePush R) :
     u.args.map Prod.fst = ((R.prog[u.fa]?).map Body.boundNames).getD [] ∧
     callArgsMatch u.ctx R.prog (R.val u.before u.caller) u.store u.caller.act
       u.input u.node.evs u.events (.call u.callee.point u.args [u.dest] u.resume) = true := by
@@ -335,8 +340,13 @@ theorem RowDone.updateApart (d : RowDone C P Ty) {p : RPlace Ty} {fa : Nat}
     have targets : v.targets = some x.places := by
       cases v <;> simp [Held.sel?] at hx <;> subst x <;> rfl
     rw [targets, Option.getD_some] at hz
+<<<<<<< /var/folders/jw/t2j9q99d4kx1kfd893hdtyk00000gn/T/tmp01oggsro/this-branch
     have sep := consumedApart ha take (List.mem_of_getElem? a.actual) hl hl'
     exact ov_apart_of_covers (ov_unfrozen plain (((RowComparison.compare facts left right).2.2 sep).1 dest includes z hz))
+=======
+    have sep := Kernel.consumedApart ha take (List.mem_of_getElem? a.actual) hl hl'
+    exact ov_apart_of_covers (((RowComparison.compare facts left right).2.2 sep).1 dest includes z hz)
+>>>>>>> /var/folders/jw/t2j9q99d4kx1kfd893hdtyk00000gn/T/tmp01oggsro/main
       (ov_covers_refl _) (ov_covers_below z _)
   | false =>
     obtain ⟨l', hl', x, hx, right⟩ := a.operand call good shared wf formed written side
@@ -457,7 +467,7 @@ theorem SeqRun.StepFrom.calleeFrame {entry resume : P} {args : List (String × H
 /-- The first waiting frame has changed its point, and agrees at its
 resume node in the valuation it has after the step. All the older frames
 keep their points as well as their valuations. -/
-private theorem SeqRun.StepFrom.callVal (h : R.StepFrom m s st m')
+theorem SeqRun.StepFrom.callVal (h : R.StepFrom m s st m')
     (hs : st.frames = f :: fs) {fn k : Nat} {b : Body Ty} {a : AState Ty}
     (hk : R.nodeOf g.point = some (fn, k)) (hb : R.prog[fn]? = some b)
     (hu : R.stateAt fn k = some a) (callee : Frame P)
@@ -590,7 +600,7 @@ theorem resultRoot {u v : Store} {d : Place} {w : Owned}
       | (obtain ⟨z, _, eq⟩ := Option.map_eq_some_iff.mp put; exact ⟨z, eq.symm⟩)
 
 omit [Code C P] [DecidableEq Ty] in
-private theorem EarlierRefs.writeValid {rank : ActId → Nat} {n : Nat} {u : Store} {tr : History} {d : Place}
+theorem EarlierRefs.writeValid {rank : ActId → Nat} {n : Nat} {u : Store} {tr : History} {d : Place}
     (hr : EarlierRefs rank n u) (hk : KeysBelow rank n u) (hd : ¬RootBelow rank n d.root)
     (view : BelowView rank n u m'.store)
     (recorded : ∀ r w ts, m'.store.root? r = some w → w.targets = some ts →

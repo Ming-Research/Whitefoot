@@ -1,8 +1,10 @@
-import Whitefoot.ConcurrencyProof.HandleLeaves
-import Whitefoot.ConcurrencyProof.ObjectRoots
-import Whitefoot.OwnProofs.Anchors
-import Whitefoot.OwnProofs.HostPlaces
-import Whitefoot.OwnProofs.OtherRoots
+module
+
+public import Whitefoot.ConcurrencyProof.HandleLeaves
+public import Whitefoot.ConcurrencyProof.ObjectRoots
+public import Whitefoot.OwnProofs.Anchors
+public import Whitefoot.OwnProofs.HostPlaces
+public import Whitefoot.OwnProofs.OtherRoots
 
 /-!
 # A step keeps the frozen values handles name [SHARE-1, EXEC-2]
@@ -17,6 +19,9 @@ each step, and the host's production of an outcome, leaves each frozen value a
 stored handle names as it was (`handles_step`, `handles_production`),
 whichever strand steps and whichever holds the handle.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace FrozenSteps

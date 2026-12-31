@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.Reach
-import Whitefoot.OwnProofs.ReachRoots
+module
+
+public import Whitefoot.OwnProofs.Reach
+public import Whitefoot.OwnProofs.ReachRoots
 
 /-!
 # The handles a reference into a frozen value stands on [SHARE-1, REF-1]
@@ -10,6 +12,9 @@ a place of is one that a handle it records leads to (`Held.anchored`), and that
 handle lies in no frozen value. A step that keeps the reference's handles and
 the frozen values stored handles name keeps this (`live_moved`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace Anchors

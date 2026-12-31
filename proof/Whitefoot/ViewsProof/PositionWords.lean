@@ -1,5 +1,7 @@
-import Whitefoot.ViewsProof.Overlap
-import Whitefoot.ViewsProof.Positions
+module
+
+public import Whitefoot.ViewsProof.Overlap
+public import Whitefoot.ViewsProof.Positions
 
 /-!
 # Where the words a location's positions read lie
@@ -8,6 +10,9 @@ A walk reads a descriptor before it may cross a handle. The cut at the
 owner of the word survives that crossing. Only ordinary storage reached
 by the walk must lie under that owner.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ViewsProof

@@ -1,10 +1,12 @@
-import Whitefoot.ConcurrencyProof.StrandTrace
-import Whitefoot.ConcurrencyProof.LaunchAccesses
-import Whitefoot.ConcurrencyProof.MemberLineage
-import Whitefoot.ConcurrencyProof.Separation
-import Whitefoot.ConcurrencyProof.StepActs
-import Whitefoot.HappensBefore
-import Whitefoot.OwnProofs.ConstantsKept
+module
+
+public import Whitefoot.ConcurrencyProof.StrandTrace
+public import Whitefoot.ConcurrencyProof.LaunchAccesses
+public import Whitefoot.ConcurrencyProof.MemberLineage
+public import Whitefoot.ConcurrencyProof.Separation
+public import Whitefoot.ConcurrencyProof.StepActs
+public import Whitefoot.HappensBefore
+public import Whitefoot.OwnProofs.ConstantsKept
 
 /-!
 # The orders between strands and on bindings (#1930)
@@ -24,6 +26,9 @@ cases without an order. No access writes a named constant
 strand that steps or from the context it starts, so what the strand used
 before comes first.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StrandOrder

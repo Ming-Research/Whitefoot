@@ -1,5 +1,7 @@
-import Whitefoot.StateProof.RowPlaces
-import Whitefoot.ViewsProof.Written
+module
+
+public import Whitefoot.StateProof.RowPlaces
+public import Whitefoot.ViewsProof.Written
 
 /-!
 # A function's own write lies under an entry of its row
@@ -13,6 +15,9 @@ row of the parameter (`ParameterListed.counted`), and its places cover the write
 (`written_attributed`), in the store at the write and of no comparison made when the
 call began.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

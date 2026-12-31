@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.FormedFit
-import Whitefoot.OwnProofs.RowReads
+module
+
+public import Whitefoot.OwnProofs.FormedFit
+public import Whitefoot.OwnProofs.RowReads
 
 /-!
 # Each read of a written place's resolution is defined (part L4)
@@ -23,6 +25,9 @@ valid (`keys_valid`). An access is admitted by the root of its place, and
 places are sound, or on the way to a sound one above it (`OnWay`), exists, fits
 and is under the selection's root.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace PlaceReads

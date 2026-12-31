@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.Invariants
-import Whitefoot.ConcurrencyProof.JoinSiblingsApart
-import Whitefoot.ConcurrencyProof.LaunchAccesses
+module
+
+public import Whitefoot.ConcurrencyProof.Invariants
+public import Whitefoot.ConcurrencyProof.JoinSiblingsApart
+public import Whitefoot.ConcurrencyProof.LaunchAccesses
 
 /-!
 # Block R1 of part L12's proofs (#830)
@@ -19,6 +21,9 @@ storage (`LaunchAccesses.accessFar`). So no pair of them is of accumulating
 accesses of one cell, and the site's pair judgment keeps every other pair
 apart (`JoinSiblingsApart.viewsApart`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

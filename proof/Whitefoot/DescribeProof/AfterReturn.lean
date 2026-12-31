@@ -1,12 +1,14 @@
-import Whitefoot.DescribeProof.ClauseReads.RootsLeft
-import Whitefoot.DescribeProof.Others.Parameters
-import Whitefoot.OwnProofs.CallBegins
-import Whitefoot.ConcurrencyProof.FrameStep
-import Whitefoot.DescribeProof.Formed.Keys
-import Whitefoot.DescribeProof.Continued
-import Whitefoot.DescribeProof.Moments
-import Whitefoot.EntryReturnStatements
-import Whitefoot.OwnProofs.StepSharesReturns
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.RootsLeft
+public import Whitefoot.DescribeProof.Others.Parameters
+public import Whitefoot.OwnProofs.CallBegins
+public import Whitefoot.ConcurrencyProof.FrameStep
+public import Whitefoot.DescribeProof.Formed.Keys
+public import Whitefoot.DescribeProof.Continued
+public import Whitefoot.DescribeProof.Moments
+public import Whitefoot.EntryReturnStatements
+public import Whitefoot.OwnProofs.StepSharesReturns
 
 /-!
 # The machine a call returns to (part L8, #2187)
@@ -26,6 +28,9 @@ at once. So its next arrival is in the machine right after the callee's last
 Nothing here formalizes a sentence of the specification: it is proof machinery
 over the machine's steps.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

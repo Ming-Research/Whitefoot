@@ -1,10 +1,12 @@
-import Whitefoot.OwnProofs.RowPop
-import Whitefoot.OwnProofs.RowEntryHolder
-import Whitefoot.OwnProofs.StackOrder
-import Whitefoot.OwnProofs.RowEntries
-import Whitefoot.OwnProofs.OccupiedReleases
-import Whitefoot.OwnProofs.RowLastBinding
-import Whitefoot.OwnProofs.WalkOrder
+module
+
+public import Whitefoot.OwnProofs.RowPop
+public import Whitefoot.OwnProofs.RowEntryHolder
+public import Whitefoot.OwnProofs.StackOrder
+public import Whitefoot.OwnProofs.RowEntries
+public import Whitefoot.OwnProofs.OccupiedReleases
+public import Whitefoot.OwnProofs.RowLastBinding
+public import Whitefoot.OwnProofs.WalkOrder
 
 /-!
 # Part L4, block D, part 5c4e. The node induction
@@ -23,6 +25,9 @@ three statements `RowBoundaryWitnesses`, `RowKeepsSharing` and
 `RowCoversApart` follow at the boundaries, at the row's end and at an access
 at a cover.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.RowShares
 

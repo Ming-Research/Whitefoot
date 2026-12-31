@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.RowOccupied
-import Whitefoot.OwnProofs.RowLastBinding
+module
+
+public import Whitefoot.OwnProofs.RowOccupied
+public import Whitefoot.OwnProofs.RowLastBinding
 
 /-!
 # The shape at event boundaries and existence at a formation (part L4, block D, part 4c)
@@ -24,6 +26,9 @@ the run before the row. `RowFormedStep` (#1638) is proved in
 `EntryKeySets.lean` derives `RowFormedPlacesPresent` from them and
 `RowFormedStep`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

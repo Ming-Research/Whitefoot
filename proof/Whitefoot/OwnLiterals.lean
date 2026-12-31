@@ -1,5 +1,7 @@
-import Whitefoot.Literal
-import Whitefoot.Ownership
+module
+
+public import Whitefoot.Literal
+public import Whitefoot.Ownership
 
 /-!
 # Chapter 7's analysis states as literals
@@ -8,6 +10,9 @@ import Whitefoot.Ownership
 body's nodes into a term, so that a check the kernel makes at each step of a
 run reads them and analyzes no body again.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

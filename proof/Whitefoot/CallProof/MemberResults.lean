@@ -1,7 +1,12 @@
-import Whitefoot.CallProof.MemberOperands
-import Whitefoot.CallProof.MemberLive
+module
+
+public import Whitefoot.CallProof.MemberOperands
+public import Whitefoot.CallProof.MemberLive
 
 /-! # Recovering the node that named a delayed result [EFF-2, WAIT-3] -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 

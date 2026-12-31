@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Expressions.HoldersKept
+module
+
+public import Whitefoot.DescribeProof.Expressions.HoldersKept
 
 /-!
 # A reference a later argument of an update goes through is valid (part L8, #2033)
@@ -16,6 +18,9 @@ reference selects, no base of its range and no key set that a dependency
 selects (`target_misses`). A key set the reference has from an argument of the
 activation is compared with what the row may write (`entry_missed`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace EventCut

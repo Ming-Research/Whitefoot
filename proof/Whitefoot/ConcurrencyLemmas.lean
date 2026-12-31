@@ -1,5 +1,7 @@
-import Whitefoot.Concurrency
-import Whitefoot.Determinism
+module
+
+public import Whitefoot.Concurrency
+public import Whitefoot.Determinism
 
 /-!
 # The statements part L12's proofs share
@@ -42,6 +44,9 @@ Each step has a `StepSource`. A strand takes its own steps. Both host
 steps, production of an outcome and termination [HOST-2], belong to the
 class of rows. Each constructor of `Control`, `Pending` or `Mode` needs a class.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

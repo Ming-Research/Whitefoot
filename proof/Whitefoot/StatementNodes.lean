@@ -1,5 +1,7 @@
-import Whitefoot.Rows
-import Whitefoot.SyntaxProof.DeliveryBasics
+module
+
+public import Whitefoot.Rows
+public import Whitefoot.SyntaxProof.DeliveryBasics
 
 /-!
 # What passes from a statement to the statements it holds
@@ -9,6 +11,9 @@ of the statement a node wraps, of each statement of its blocks, and so of the
 statement at every position of a body where it holds of the body's own
 (`down_stmt`, `down_blocks`, `down_stmtAt`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.StatementNodes
 

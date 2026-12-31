@@ -1,9 +1,11 @@
-import Whitefoot.ConcurrencyProof.SourceStops
-import Whitefoot.ConcurrencyProof.StepHistory
-import Whitefoot.OwnProofs.GuardReads
-import Whitefoot.OwnProofs.HandleStops
-import Whitefoot.OwnProofs.WholeRuns
-import Whitefoot.SourceGuards
+module
+
+public import Whitefoot.ConcurrencyProof.SourceStops
+public import Whitefoot.ConcurrencyProof.StepHistory
+public import Whitefoot.OwnProofs.GuardReads
+public import Whitefoot.OwnProofs.HandleStops
+public import Whitefoot.OwnProofs.WholeRuns
+public import Whitefoot.SourceGuards
 
 /-!
 # No strand is stuck where an atomic statement begins or at its guard
@@ -32,6 +34,9 @@ Both are said of an execution that launches no parallel group
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine and part L4's relation.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StatementStops

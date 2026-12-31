@@ -1,5 +1,10 @@
-import Whitefoot.SafetyProof.Contexts
-import Whitefoot.OwnProofs.ReferenceTracking
+module
+
+public import Whitefoot.SafetyProof.Contexts
+public import Whitefoot.OwnProofs.ReferenceTracking
+
+@[expose] public section
+
 
 namespace Kernel
 

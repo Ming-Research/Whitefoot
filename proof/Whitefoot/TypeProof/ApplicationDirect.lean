@@ -1,6 +1,11 @@
-import Whitefoot.TypeProof.ApplicationHeaders
+module
+
+public import Whitefoot.TypeProof.ApplicationHeaders
 
 /-! # Application diagnostics from the call in the body walk -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ApplicationReports
 
@@ -43,7 +48,7 @@ theorem fromCall (written : (i, c) ∈ sc.d.writtenCalls)
 
 /-- The fault a direct call reports when it writes generic arguments that
 its operands supply [OP-10]. -/
-private def inferredFault (c : CallW) (n : String) : Rejection :=
+def inferredFault (c : CallW) (n : String) : Rejection :=
   { rule := "OP-10", site := c.site,
     payload := n :: (c.targs.map argumentSpelling ++ ["no written arguments"]),
     repair := some "remove the written generic arguments" }
@@ -98,7 +103,7 @@ theorem implicit_mem (written : (i, c) ∈ sc.d.writtenCalls)
     ↓reduceIte, bind_assoc, pure_bind]
   exact reportChecked
 
-private def extraFault (sc : NameScope) (i : Nat) (c : CallW) :=
+def extraFault (sc : NameScope) (i : Nat) (c : CallW) :=
   condRej "FN-2" 4 (boundCalleeSite sc.d (some i) c)
     (c.callee.text :: c.targs.map argumentSpelling)
 
@@ -131,7 +136,7 @@ theorem extra_mem (written : (i, c) ∈ sc.d.writtenCalls)
       exact reportOnly
   · contradiction
 
-private def mismatchPayload (name : String) (ps : List XParam) (ks : List Kind) :=
+def mismatchPayload (name : String) (ps : List XParam) (ks : List Kind) :=
   [name, s!"{ps.map XParam.kind}", s!"{ks.map Kind.text}"]
 
 theorem source_mem {u : Modules.BoundUnit} {m : ModId} {f : FileId} {d : DeclView}

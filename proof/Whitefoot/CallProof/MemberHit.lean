@@ -1,7 +1,12 @@
-import Whitefoot.CallProof.MemberExternal
-import Whitefoot.CallProof.MemberLengths
+module
+
+public import Whitefoot.CallProof.MemberExternal
+public import Whitefoot.CallProof.MemberLengths
 
 /-! # A current hit read back through all intervening member steps -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 

@@ -1,6 +1,8 @@
-import Whitefoot.EventReads
-import Whitefoot.OwnProofs.EventPlaces
-import Whitefoot.OwnProofs.PartBoundaries
+module
+
+public import Whitefoot.EventReads
+public import Whitefoot.OwnProofs.EventPlaces
+public import Whitefoot.OwnProofs.PartBoundaries
 
 /-!
 # Which reference variables hold a run (#1925)
@@ -18,6 +20,9 @@ formation counts from the words of a storage that fits there
 (`FormedFit.Good`), and a map's selected entries are as many as the keys of a
 key set (`formed_ok`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferenceKinds
 
@@ -426,7 +431,7 @@ theorem grounded_words (d : RowContext C P Ty) {s : Store} {q : Place} {t : Ty} 
   exact desc_small (RowEditAccess.lawful d.toInput) fit no base desc
 
 /-- A place a formation steps from is of a frozen value, or grounded. -/
-private def Based (d : RowContext C P Ty) (s : Store) (q : Place) : Prop :=
+def Based (d : RowContext C P Ty) (s : Store) (q : Place) : Prop :=
   q.root.isFrozen = true ∨ RowFormedStep.Grounded d s q
 
 /-- A step from such a place selects such places, at types that agree with the

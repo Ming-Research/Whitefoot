@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.AccessAdmission
-import Whitefoot.OwnProofs.ReturnWrites
+module
+
+public import Whitefoot.OwnProofs.AccessAdmission
+public import Whitefoot.OwnProofs.ReturnWrites
 
 /-!
 # A write under the row at a map's entry (part L4)
@@ -18,6 +20,9 @@ but at the results the frames above it wait for, none of which covers the
 entry (`writtenRoot`). The row keeps the map a map and the entry its type
 (`target_entry`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace EventCut

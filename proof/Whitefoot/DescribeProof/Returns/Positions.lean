@@ -1,5 +1,7 @@
-import Whitefoot.RegionReads
-import Whitefoot.StateCall
+module
+
+public import Whitefoot.RegionReads
+public import Whitefoot.StateCall
 
 /-!
 # Positions in a write after argument substitution
@@ -8,6 +10,9 @@ A subscript in an observation is already an integer. A page, segment
 or interval still names its positions. Renaming these names preserves
 the correspondence with chapter 9 when they have the same values.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns.Positions
 
@@ -164,13 +169,13 @@ theorem actual_write {info : CallInfo σ} {canon : String → String} {name r : 
     rw [← rest.2]
     simp [substitute, selection, RowRegion.reached]
 
-private def observe (eval : Term → Option Int) (s : SStep) : ObservationStep :=
+def observe (eval : Term → Option Int) (s : SStep) : ObservationStep :=
   match s with
   | .field a => .field a
   | .payload v a => .payload v a
   | .index x => ((eval (.name x)).map ObservationStep.index).getD .missing
 
-private def middle (part : SRowSelection) : ObservationPath :=
+def middle (part : SRowSelection) : ObservationPath :=
   match part with
   | .whole => []
   | .measure m => [.measure m]

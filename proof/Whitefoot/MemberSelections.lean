@@ -1,4 +1,6 @@
-import Whitefoot.MemberSteps
+module
+
+public import Whitefoot.MemberSteps
 
 /-!
 # Selections before an access of an ordered member
@@ -6,6 +8,9 @@ import Whitefoot.MemberSteps
 The cut discards only the comparison of final controls. Its stores still
 use the exchange of the original pair of rows, even after a write.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.MemberSelections
 

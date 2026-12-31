@@ -1,10 +1,12 @@
-import Whitefoot.OwnProofs.Narrowing
-import Whitefoot.OwnProofs.RowCreate
-import Whitefoot.OwnProofs.RowKeySets
-import Whitefoot.OwnProofs.RowOwners
-import Whitefoot.OwnProofs.RowOperands
-import Whitefoot.OwnProofs.WriteSource
-import Whitefoot.OwnProofs.WrittenUnfrozen
+module
+
+public import Whitefoot.OwnProofs.Narrowing
+public import Whitefoot.OwnProofs.RowCreate
+public import Whitefoot.OwnProofs.RowKeySets
+public import Whitefoot.OwnProofs.RowOwners
+public import Whitefoot.OwnProofs.RowOperands
+public import Whitefoot.OwnProofs.WriteSource
+public import Whitefoot.OwnProofs.WrittenUnfrozen
 
 /-!
 # Part L4, block D. What a callee may write covers no key set of an argument [PRE-1, EFF-5]
@@ -26,6 +28,9 @@ set of an argument is one of two:
 `argument_missed` states this for one argument and one written place, and
 `RowDone.calleeKeysApart` gives what a call passes to its callee.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.KeySetCalls
 

@@ -1,8 +1,10 @@
-import Whitefoot.OwnProofs.CallerShaped
-import Whitefoot.OwnProofs.EntryKeySets
-import Whitefoot.OwnProofs.FrozenSteps
-import Whitefoot.OwnProofs.QuietSteps
-import Whitefoot.OwnProofs.SharesKept
+module
+
+public import Whitefoot.OwnProofs.CallerShaped
+public import Whitefoot.OwnProofs.EntryKeySets
+public import Whitefoot.OwnProofs.FrozenSteps
+public import Whitefoot.OwnProofs.QuietSteps
+public import Whitefoot.OwnProofs.SharesKept
 
 /-!
 # The frozen values the frames name, across a step [SHARE-1, REF-2]
@@ -16,6 +18,9 @@ references into frozen values lead (`still_of`). The release of a frozen
 object's root is made where no handle names it, so no frame reads it
 (`frozen_unheld`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace FrozenFrames

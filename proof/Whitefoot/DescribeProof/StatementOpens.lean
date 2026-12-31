@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.RootTypes.Edged
-import Whitefoot.DescribeProof.SiteEdges
+module
+
+public import Whitefoot.DescribeProof.RootTypes.Edged
+public import Whitefoot.DescribeProof.SiteEdges
 
 /-!
 # Only an atomic statement's start opens a state (part L8)
@@ -10,6 +12,9 @@ of another statement has such an act (`stmtEdges_atomless`), so a step of the
 machine that leaves an activation at the first point of a statement that is not
 atomic leaves its opened states as they were (`opens_atomless`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

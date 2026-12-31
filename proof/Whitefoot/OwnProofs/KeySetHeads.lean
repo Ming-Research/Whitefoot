@@ -1,4 +1,6 @@
-import Whitefoot.OwnProofs.KeySetEdges
+module
+
+public import Whitefoot.OwnProofs.KeySetEdges
 
 /-!
 # Part L4, block D. A key set of a frame that stays at a head [REF-1, PRE-1]
@@ -10,6 +12,9 @@ keeps a location or a prefix of one. A valuation of the key set's own
 therefore reads the location the same under any valuation of the frame
 (`stay_keys`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace KeySets

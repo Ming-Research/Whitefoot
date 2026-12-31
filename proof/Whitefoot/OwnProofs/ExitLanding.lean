@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.ExitRoots
-import Whitefoot.OwnProofs.ExitTrace
+module
+
+public import Whitefoot.OwnProofs.ExitRoots
+public import Whitefoot.OwnProofs.ExitTrace
 
 /-!
 # Where a successful row leaves the references of each activation
@@ -8,6 +10,9 @@ A call, a self-tail transfer or a start binds the bindings of a new activation a
 parameters select no binding of that activation. Other edges transport
 roots through the settled pass.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ExitHistory
 

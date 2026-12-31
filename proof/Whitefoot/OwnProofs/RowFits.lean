@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.RowEdits
-import Whitefoot.OwnProofs.RowHeldFit
+module
+
+public import Whitefoot.OwnProofs.RowEdits
+public import Whitefoot.OwnProofs.RowHeldFit
 
 /-!
 # A place a row's edits keep fits its type when the row ends
@@ -11,6 +13,9 @@ a value but at those holes and the places its control writes later
 which the row's end check gives. Elsewhere the chain keeps the fit but at the
 entry targets, and the end check fills those in again.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace RowEdits

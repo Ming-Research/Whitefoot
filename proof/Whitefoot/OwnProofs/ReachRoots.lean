@@ -1,4 +1,6 @@
-import Whitefoot.OwnProofs.Overlap
+module
+
+public import Whitefoot.OwnProofs.Overlap
 
 /-!
 # What the types of roots at a reference depend on
@@ -9,6 +11,9 @@ frozen values of the store and, at each recorded place, the handle and its
 type (`handleHead`), so it is unchanged by a step that keeps these
 (`reachTy_kept`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace RowOperands

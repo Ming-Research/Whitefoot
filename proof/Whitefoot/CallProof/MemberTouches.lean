@@ -1,8 +1,13 @@
-import Whitefoot.CallProof.MemberBases
-import Whitefoot.CallProof.MemberStart
-import Whitefoot.CallProof.MemberHistory
+module
+
+public import Whitefoot.CallProof.MemberBases
+public import Whitefoot.CallProof.MemberStart
+public import Whitefoot.CallProof.MemberHistory
 
 /-! # Locating a write that can change a call member's selection [PAR-1] -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 

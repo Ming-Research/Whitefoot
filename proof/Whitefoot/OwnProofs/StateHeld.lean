@@ -1,8 +1,10 @@
-import Whitefoot.OwnProofs.StateRuns
-import Whitefoot.OwnProofs.ExitHolding
-import Whitefoot.OwnProofs.ExitDests
-import Whitefoot.OwnProofs.ExitOthers
-import Whitefoot.OwnProofs.ExitSeparate
+module
+
+public import Whitefoot.OwnProofs.StateRuns
+public import Whitefoot.OwnProofs.ExitHolding
+public import Whitefoot.OwnProofs.ExitDests
+public import Whitefoot.OwnProofs.ExitOthers
+public import Whitefoot.OwnProofs.ExitSeparate
 
 /-!
 # The states a frame names are held by its strand (#1625)
@@ -25,6 +27,9 @@ statement, so neither leaves a frame that names a state. The open frame
 below is what carries this across the end: the holding alone would not say
 that the object given up is not one a frame still names.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.StateHeld
 

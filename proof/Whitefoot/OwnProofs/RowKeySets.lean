@@ -1,8 +1,10 @@
-import Whitefoot.OwnProofs.RowFormedStep
-import Whitefoot.OwnProofs.RowInvalidation
-import Whitefoot.OwnProofs.RowOuterEntry
-import Whitefoot.OwnProofs.RowKeyEdits
-import Whitefoot.OwnProofs.FrozenBindings
+module
+
+public import Whitefoot.OwnProofs.RowFormedStep
+public import Whitefoot.OwnProofs.RowInvalidation
+public import Whitefoot.OwnProofs.RowOuterEntry
+public import Whitefoot.OwnProofs.RowKeyEdits
+public import Whitefoot.OwnProofs.FrozenBindings
 
 /-!
 # Part L4, block D. A write covers no key set of a surviving reference [PRE-1, REF-2, EFF-5]
@@ -28,6 +30,9 @@ place the activation may write (`entryKeysApart`), or is selected by a
 location the judgment tested at this access (`RowKeyEdits.access_keeps`). An
 event that binds references writes whole bindings, which hold no key set.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.RowKeySets
 

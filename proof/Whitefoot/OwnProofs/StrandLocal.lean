@@ -1,7 +1,9 @@
-import Whitefoot.OwnProofs.ReachRoots
-import Whitefoot.OwnProofs.Interface
-import Whitefoot.OwnProofs.RowCreate
-import Whitefoot.OwnProofs.Joins
+module
+
+public import Whitefoot.OwnProofs.ReachRoots
+public import Whitefoot.OwnProofs.Interface
+public import Whitefoot.OwnProofs.RowCreate
+public import Whitefoot.OwnProofs.Joins
 
 /-!
 # What a strand's frames read of the store (#1586)
@@ -13,6 +15,9 @@ the frame invariant's conditions the same answer. Nothing here mentions a
 scope exit: a step that changes no root a strand reads keeps that strand's
 frames in agreement, whatever the step is.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StrandLocal

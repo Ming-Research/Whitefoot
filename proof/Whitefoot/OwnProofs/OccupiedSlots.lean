@@ -1,8 +1,10 @@
-import Whitefoot.OwnProofs.CallFill
-import Whitefoot.ConcurrencyProof.MemberHandles
-import Whitefoot.OwnProofs.RowEntriesTyped
-import Whitefoot.OwnProofs.Consequences
-import Whitefoot.OwnProofs.ConstantsKept
+module
+
+public import Whitefoot.OwnProofs.CallFill
+public import Whitefoot.ConcurrencyProof.MemberHandles
+public import Whitefoot.OwnProofs.RowEntriesTyped
+public import Whitefoot.OwnProofs.Consequences
+public import Whitefoot.OwnProofs.ConstantsKept
 
 /-!
 # Part L4, block G, part 3. Occupied slots [WIN-1]
@@ -13,25 +15,28 @@ each prefix. Only an index into storage applies the storage's slot map.
 An index into elements already selected uses their order.
 -/
 
+@[expose] public section
+
+
 namespace Kernel
 namespace OccupiedSlots
 
 variable {Ty : Type} {tc : TypeCells Ty} {st : Store} {t e : Ty} {q : Place}
 
 /-- Descending through a value retains the remaining fuel of its fit. -/
-private def Fits (tc : TypeCells Ty) (st : Store) (t : Ty) (q : Place) : Prop :=
+def Fits (tc : TypeCells Ty) (st : Store) (t : Ty) (q : Place) : Prop :=
   ∃ v n, st.get? q = some (.owned v) ∧ fitsF tc n t v [] = true
 
 /-- A field step appends a path without reading it. Its fit is needed
 when a subsequent step actually finds a value there. -/
-private def FitsIfPresent (tc : TypeCells Ty) (st : Store) (t : Ty) (q : Place) : Prop :=
+def FitsIfPresent (tc : TypeCells Ty) (st : Store) (t : Ty) (q : Place) : Prop :=
   ∀ v, st.get? q = some (.owned v) → ∃ n, fitsF tc n t v [] = true
 
-private theorem Fits.present (h : Fits tc st t q) : st.holds q = true := by
+theorem Fits.present (h : Fits tc st t q) : st.holds q = true := by
   obtain ⟨v, _, hg, _⟩ := h
   simp [Store.holds, hg]
 
-private theorem Fits.ifPresent (h : Fits tc st t q) : FitsIfPresent tc st t q := by
+theorem Fits.ifPresent (h : Fits tc st t q) : FitsIfPresent tc st t q := by
   obtain ⟨v, n, hg, hf⟩ := h
   intro w hw
   rw [hg] at hw
@@ -225,7 +230,7 @@ private theorem key_fit {heap : Bool} {tag : Nat} {ps : Parts}
 /-- Indexing gives a present value. A range-forming step cannot give
 a single place, even when its type still names the underlying storage.
 A held range or a freshly selected range fits element by element. -/
-private def Selected (tc : TypeCells Ty) (st : Store) (t : Ty)
+def Selected (tc : TypeCells Ty) (st : Store) (t : Ty)
     (last : Option (StepR Ty)) : Sel → Prop
   | .one q => FitsIfPresent tc st t q ∧
     match last with
@@ -264,12 +269,12 @@ variable {val : Valuation} {act : ActId} {b : Body Ty} {p : RPlace Ty}
 /-- A prefix only needs an address derivation when a handle actually
 lies at or below it. Vacant fields and scalar descriptor words impose
 no obligation. -/
-private def RouteAt (tc : TypeCells Ty) (st : Store) (rt : Root → Option Ty)
+def RouteAt (tc : TypeCells Ty) (st : Store) (rt : Root → Option Ty)
     (t : Ty) (q : Place) : Prop :=
   ∀ l o, st.get? (q.below l) = some (.owned (.handle o)) →
     EntriesTyped.SupportedRoute tc st rt q t
 
-private def Routed (tc : TypeCells Ty) (st : Store) (rt : Root → Option Ty)
+def Routed (tc : TypeCells Ty) (st : Store) (rt : Root → Option Ty)
     (t : Ty) : Sel → Prop
   | .one q => RouteAt tc st rt t q
   | .elems _ es => ∀ e, tc.elem t = some e → ∀ q ∈ es, RouteAt tc st rt e q
@@ -769,7 +774,7 @@ private theorem advance {s : StepR Ty} {u : Ty} {i : Sym}
     rw [eq, last_step] at last
     cases last
 
-private def PrefixFits (tc : TypeCells Ty) (rt : Root → Option Ty) (b : Body Ty) (val : Valuation)
+def PrefixFits (tc : TypeCells Ty) (rt : Root → Option Ty) (b : Body Ty) (val : Valuation)
     (st : Store) (act : ActId) (p : RPlace Ty) : Prop :=
   ∀ sel, concretize tc val st act p = some sel →
     ∃ t, b.placeTy tc p = some t ∧ Selected tc st t p.steps.getLast? sel ∧ Routed tc st rt t sel
@@ -840,12 +845,12 @@ private theorem deref_root (ht : slotStepTyped tc b p n = true)
 
 /-- The actual saved argument and the current reference binding have
 different names. Their selectors can also be empty at an external entry. -/
-private def BindingRoutes (tc : TypeCells Ty) (st : Store) (rt : Root → Option Ty)
+def BindingRoutes (tc : TypeCells Ty) (st : Store) (rt : Root → Option Ty)
     (act : ActId) (x : String) (t : Ty) : Prop :=
   ∀ h, st.root? (.binding act x) = some h →
     ∀ sel, h.sel? = some sel → Selected tc st t none sel → Routed tc st rt t sel
 
-private structure InitialRoutes (tc : TypeCells Ty) (st : Store) (rt : Root → Option Ty)
+structure InitialRoutes (tc : TypeCells Ty) (st : Store) (rt : Root → Option Ty)
     (b : Body Ty) (act : ActId) (a : AState Ty) : Prop where
   own : ∀ x u, b.decl? x = some (u, .own) → rt (.binding act x) = some u
   constant : ∀ x l o, st.get? ((⟨.constant x, []⟩ : Place).below l) ≠ some (.owned (.handle o))
@@ -854,7 +859,7 @@ private structure InitialRoutes (tc : TypeCells Ty) (st : Store) (rt : Root → 
   entry : ∀ x u, (x, u, BindMode.ref) ∈ b.params → b.inRow x = true →
     BindingRoutes tc st rt act (entryName x) u
 
-private def StaticBare (s : Store) : Prop :=
+def StaticBare (s : Store) : Prop :=
   ∀ x l o, s.get? ((⟨.constant x, []⟩ : Place).below l) ≠ some (.owned (.handle o))
 
 omit [DecidableEq Ty] in

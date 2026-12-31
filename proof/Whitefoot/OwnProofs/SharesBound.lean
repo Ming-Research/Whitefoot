@@ -1,8 +1,10 @@
-import Whitefoot.OwnProofs.CallEntry
-import Whitefoot.OwnProofs.LiveTargets
-import Whitefoot.OwnProofs.RowComparison
-import Whitefoot.OwnProofs.RowCreate
-import Whitefoot.OwnProofs.SharesKept
+module
+
+public import Whitefoot.OwnProofs.CallEntry
+public import Whitefoot.OwnProofs.LiveTargets
+public import Whitefoot.OwnProofs.RowComparison
+public import Whitefoot.OwnProofs.RowCreate
+public import Whitefoot.OwnProofs.SharesKept
 
 /-!
 # An owned value put at a whole binding of the running frame
@@ -14,6 +16,9 @@ strictly inside of the binding (`surviving_clear`) and depends on no key set in
 it (`surviving_missed`), so the frame's targets stay shared across the put, and
 no older frame reads the binding (`bound_lands`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace SharesKept

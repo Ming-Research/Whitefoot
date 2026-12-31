@@ -1,11 +1,16 @@
-import Whitefoot.CallProof.MemberRedirect
-import Whitefoot.CallProof.PhysicalLaunch
-import Whitefoot.ConcurrencyProof.LaunchAccesses
-import Whitefoot.ConcurrencyProof.MemberOrdinaryPlaces
-import Whitefoot.ConcurrencyProof.MemberRestrict
-import Whitefoot.LaunchPlacesProof
+module
+
+public import Whitefoot.CallProof.MemberRedirect
+public import Whitefoot.CallProof.PhysicalLaunch
+public import Whitefoot.ConcurrencyProof.LaunchAccesses
+public import Whitefoot.ConcurrencyProof.MemberOrdinaryPlaces
+public import Whitefoot.ConcurrencyProof.MemberRestrict
+public import Whitefoot.LaunchPlacesProof
 
 /-! # Comparing a member's access with a sibling write [PAR-1] -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 

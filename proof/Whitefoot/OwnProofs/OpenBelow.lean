@@ -1,7 +1,9 @@
-import Whitefoot.OwnProofs.ReferenceNames
-import Whitefoot.OwnProofs.StateHeld
-import Whitefoot.OwnProofs.ExitHoldRow
-import Whitefoot.OwnProofs.StatesApart
+module
+
+public import Whitefoot.OwnProofs.ReferenceNames
+public import Whitefoot.OwnProofs.StateHeld
+public import Whitefoot.OwnProofs.ExitHoldRow
+public import Whitefoot.OwnProofs.StatesApart
 
 /-!
 # Below a frame that holds a statement's binding no statement is open
@@ -19,6 +21,9 @@ So a state the function was passed is one no binding of its own statements
 names (`entry_apart`), and a path below a parameter and one below a state the
 function opens select storage apart (`parameterStateApart`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace OpenBelow

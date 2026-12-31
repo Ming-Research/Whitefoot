@@ -1,16 +1,18 @@
-import Whitefoot.OwnProofs.CallEntry
-import Whitefoot.OwnProofs.CallerShaped
-import Whitefoot.OwnProofs.ExitFrames
-import Whitefoot.OwnProofs.Narrowing
-import Whitefoot.OwnProofs.OpenBelow
-import Whitefoot.OwnProofs.OpenStateShaped
-import Whitefoot.OwnProofs.StackCalls
-import Whitefoot.OwnProofs.StartStore
-import Whitefoot.OwnProofs.StateHeld
-import Whitefoot.OwnProofs.StateLanding
-import Whitefoot.OwnProofs.StatementBindingsTyped
-import Whitefoot.OwnProofs.StateRuns
-import Whitefoot.OwnProofs.WaitingWrites
+module
+
+public import Whitefoot.OwnProofs.CallEntry
+public import Whitefoot.OwnProofs.CallerShaped
+public import Whitefoot.OwnProofs.ExitFrames
+public import Whitefoot.OwnProofs.Narrowing
+public import Whitefoot.OwnProofs.OpenBelow
+public import Whitefoot.OwnProofs.OpenStateShaped
+public import Whitefoot.OwnProofs.StackCalls
+public import Whitefoot.OwnProofs.StartStore
+public import Whitefoot.OwnProofs.StateHeld
+public import Whitefoot.OwnProofs.StateLanding
+public import Whitefoot.OwnProofs.StatementBindingsTyped
+public import Whitefoot.OwnProofs.StateRuns
+public import Whitefoot.OwnProofs.WaitingWrites
 
 /-!
 # Part L4, block F, part 3 (#930): the calls a stack remembers
@@ -21,6 +23,9 @@ place its result goes to (`SeqRun.StepFrom.returnSite`) from the call each
 frame remembers (`StackCalls.lean`). None of this asks the program to be
 sequential.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -54,7 +59,7 @@ in its own bindings, but only values in an older binding. -/
 def EarlierRefs (rank : ActId → Nat) (n : Nat) (store : Store) : Prop :=
   ∀ z ∈ store.roots, RootBelow rank n z.1 → SelectionBelow rank n z.2.sel?
 
-private def TargetsBelow (rank : ActId → Nat) (n : Nat) (ts : List Place) (base : Option RunBase) : Prop :=
+def TargetsBelow (rank : ActId → Nat) (n : Nat) (ts : List Place) (base : Option RunBase) : Prop :=
   (∀ q ∈ ts, RootBelow rank n q.root) ∧ ∀ b, base = some b → RootBelow rank n b.root
 
 section
@@ -65,7 +70,7 @@ theorem selection_targets {v : Held} {ts : List Place} (ht : v.targets = some ts
   cases v <;> simp [Held.targets] at ht
   all_goals subst ts; simp [SelectionBelow, Held.sel?, TargetsBelow, Held.base, and_comm]
 
-private theorem EarlierRefs.get (h : EarlierRefs rank n st) {p : Place} {w : Held}
+theorem EarlierRefs.get (h : EarlierRefs rank n st) {p : Place} {w : Held}
     (hp : RootBelow rank n p.root) (hw : st.get? p = some w) : SelectionBelow rank n w.sel? := by
   by_cases he : p.path = []
   · have hr : st.root? p.root = some w := by simpa [Store.get?, he] using hw
@@ -73,7 +78,7 @@ private theorem EarlierRefs.get (h : EarlierRefs rank n st) {p : Place} {w : Hel
   · obtain ⟨v, rfl⟩ := ov_get_deep he hw
     trivial
 
-private theorem EarlierRefs.root (h : EarlierRefs rank n st) (ha : rank act < n) (r : SRoot) :
+theorem EarlierRefs.root (h : EarlierRefs rank n st) (ha : rank act < n) (r : SRoot) :
     SelectionBelow rank n (rootSel st act r) := by
   cases r with
   | binding _ => exact ha
@@ -90,7 +95,7 @@ private theorem EarlierRefs.root (h : EarlierRefs rank n st) (ha : rank act < n)
 
 variable [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation}
 
-private theorem EarlierRefs.step (h : EarlierRefs rank n st) {o : Option Sel}
+theorem EarlierRefs.step (h : EarlierRefs rank n st) {o : Option Sel}
     (ho : SelectionBelow rank n o) (s : StepR Ty) :
     SelectionBelow rank n (ovStep tc val st o s) := by
   cases o with
@@ -138,7 +143,7 @@ private theorem EarlierRefs.step (h : EarlierRefs rank n st) {o : Option Sel}
       · rw [he]; exact ⟨ho.1, fun q hq => ho.2 q (sub.subset hq)⟩
       · rw [he]; exact ho.1
 
-private theorem EarlierRefs.path (h : EarlierRefs rank n st) (ha : rank act < n) (p : RPlace Ty) :
+theorem EarlierRefs.path (h : EarlierRefs rank n st) (ha : rank act < n) (p : RPlace Ty) :
     SelectionBelow rank n (concretize tc val st act p) := by
   rw [ov_conc_fold]
   exact Joins.fold_inv (SelectionBelow rank n) (h.root ha p.root) (fun _ ho s _ => h.step ho s)
@@ -361,7 +366,7 @@ def Outside (rank : ActId → Nat) (n : Nat) (extra : List Place) : Prop :=
 
 theorem noChange (n : Nat) : Outside rank n [] := by simp [Outside]
 
-private theorem Outside.exempt {extra : List Place} (he : Outside rank n extra)
+theorem Outside.exempt {extra : List Place} (he : Outside rank n extra)
     {q : Place} (hq : RootBelow rank n q.root) (holes : List Place) :
     exemptUnder q (extra ++ holes) = exemptUnder q holes := by
   induction extra with
@@ -794,7 +799,7 @@ variable [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m m' : Machine P}
   {store : Store} {evs : List RowEvent}
 
 /-- The activations of a stack's frames decrease. -/
-private theorem StackBelow.order : ∀ {now : Store} {n : Nat} {frames : List (Frame P)}, StackBelow R now n frames →
+theorem StackBelow.order : ∀ {now : Store} {n : Nat} {frames : List (Frame P)}, StackBelow R now n frames →
     frames.Pairwise (fun f g => R.order.rank g.act < R.order.rank f.act)
   | _, _, [], _ => .nil
   | _, _, _ :: _, stack => by
@@ -1219,7 +1224,7 @@ theorem openBinder_of_label {b : Body Ty} {j : Nat} {x : String} (label : ExitFa
 
 /-- An object the strand holds where a statement is open is one that
 statement holds. -/
-private theorem RowDone.openHeld (d : RowDone C P Ty) {o : ObjId}
+theorem RowDone.openHeld (d : RowDone C P Ty) {o : ObjId}
     (origin : (o ∈ d.st.holding ∧ StateHeld.Opened d.R d.f) ∨ StateHeld.Names d.m.trace d.f o) :
     ⟨.state o, []⟩ ∈ d.b.openState d.j d.m.store d.f.act ∨ StateHeld.Names d.m.trace d.f o := by
   obtain ⟨callers, stack⟩ := d.running.2.2.2.2.2

@@ -1,6 +1,8 @@
-import Whitefoot.CallProof.RangeElements
-import Whitefoot.CallProof.Removals
-import Whitefoot.ViewsProof.DuringCall
+module
+
+public import Whitefoot.CallProof.RangeElements
+public import Whitefoot.CallProof.Removals
+public import Whitefoot.ViewsProof.DuringCall
 
 /-!
 # A call's verdict on what its paths reach during the call [EFF-5, WIN-2]
@@ -12,6 +14,9 @@ so too (`judgeLoc_widen`), by the same answers of the state, and by the answer
 that two places are apart taken of the two as reached (`widened`). What the
 rows say of a store for a pair read either way is `RowSays` for these answers.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace CallProof

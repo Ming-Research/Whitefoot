@@ -1,7 +1,9 @@
-import Whitefoot.OwnProofs.ExitRoots
-import Whitefoot.OwnProofs.ExitTrace
-import Whitefoot.OwnProofs.RowKeySets
-import Whitefoot.OwnProofs.UpdateEvents
+module
+
+public import Whitefoot.OwnProofs.ExitRoots
+public import Whitefoot.OwnProofs.ExitTrace
+public import Whitefoot.OwnProofs.RowKeySets
+public import Whitefoot.OwnProofs.UpdateEvents
 
 /-!
 # A reference an operand goes through is valid in the trace (part L8, #2033)
@@ -21,6 +23,9 @@ the analysis holds of the reference is rooted there (`holder_roots`), and the
 state after the operands holds each such root live, so none of them is one
 consumed (`apart_from`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace EventCut

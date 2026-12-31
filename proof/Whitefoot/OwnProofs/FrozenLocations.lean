@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.RowBinding
-import Whitefoot.OwnProofs.RowOperands
+module
+
+public import Whitefoot.OwnProofs.RowBinding
+public import Whitefoot.OwnProofs.RowOperands
 
 /-!
 # A location in a frozen value selects the same after a write [SHARE-1, REF-2]
@@ -9,6 +11,9 @@ same in every store that has the frozen values stored handles name and reads the
 same at the handle the location enters through: the walk to the handle is the handle's own
 location, and every step past it stays in frozen values (`located_kept`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FrozenLocations
 

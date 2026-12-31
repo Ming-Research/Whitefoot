@@ -1,4 +1,6 @@
-import Whitefoot.OwnProofs.EventSelections
+module
+
+public import Whitefoot.OwnProofs.EventSelections
 
 /-!
 # The accesses of an exchange go on (part L4)
@@ -10,6 +12,9 @@ place holds a value of its type, and the judgment keeps the two places equal
 or apart [OP-11], so the first write was above nothing the second place is
 resolved from (`not_above`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace EventCut

@@ -1,6 +1,8 @@
-import Whitefoot.CallProof.KeptPaths
-import Whitefoot.CallProof.RowApart
-import Whitefoot.ViewsProof.Written
+module
+
+public import Whitefoot.CallProof.KeptPaths
+public import Whitefoot.CallProof.RowApart
+public import Whitefoot.ViewsProof.Written
 
 /-!
 # A write that names a storage, from an activation to its caller [EFF-2, EFF-5]
@@ -15,6 +17,9 @@ refers to lies strictly inside (`Inside`), so a cover of another parameter
 would meet the argument (`CoversApart.spares`). Each parameter with a written
 cover is one the function's row names.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace CallProof
@@ -182,7 +187,7 @@ end
 
 variable [TypeSys T] [ContractReads K]
 
-private def NamesAt (o : OverlapAt T) (val : Valuation) (st : Store) (act : ActId)
+def NamesAt (o : OverlapAt T) (val : Valuation) (st : Store) (act : ActId)
     (w : Place) (y : String) (ts : List (StepR T)) : Prop :=
     ((∃ u, (⟨.refParam y, ts⟩ : RPlace T).Stands o.tc val st act u ∧ u.holds w = true) ∨
       ∃ (ts' : List (StepR T)) (t : T) (p : WinPart), ts = ts' ++ [.part t p] ∧ p.holdsLast = true ∧

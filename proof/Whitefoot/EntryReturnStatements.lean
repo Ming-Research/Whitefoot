@@ -1,7 +1,9 @@
-import Whitefoot.DescribeStatements
-import Whitefoot.OwnProofs.StrandLocal
-import Whitefoot.RowActsStatements
-import Whitefoot.WriteBackStatements
+module
+
+public import Whitefoot.DescribeStatements
+public import Whitefoot.OwnProofs.StrandLocal
+public import Whitefoot.RowActsStatements
+public import Whitefoot.WriteBackStatements
 
 /-!
 # The parts of `EntriesAndReturns` (part L8)
@@ -50,6 +52,9 @@ and the third speaks of any that is `BodyKept`. The third also takes the
 fourth: a callee can return what a call it makes in place gives, and that this
 row is at an end of its code is `InPlaceCallDescribed.ends`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

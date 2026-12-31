@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.SlotFilled
-import Whitefoot.OwnProofs.RowEntries
+module
+
+public import Whitefoot.OwnProofs.SlotFilled
+public import Whitefoot.OwnProofs.RowEntries
 
 /-!
 # Occupancy at a binding (part L4, block D, part 4c)
@@ -20,6 +22,9 @@ occupancy through the accesses between bindings, which is the part that
 needs `RowKeepsSharing`'s induction; `rowBindingOccupied_of_boundaries`
 takes both as its premises.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace RowOccupied

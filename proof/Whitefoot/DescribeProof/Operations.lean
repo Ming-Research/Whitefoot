@@ -1,7 +1,9 @@
-import Whitefoot.SafetyProof.MemberIntervals
-import Whitefoot.DescribeProof.MeasureBound
-import Whitefoot.DescribeProof.Transfers
-import Whitefoot.StateProof.JudgedViews
+module
+
+public import Whitefoot.SafetyProof.MemberIntervals
+public import Whitefoot.DescribeProof.MeasureBound
+public import Whitefoot.DescribeProof.Transfers
+public import Whitefoot.StateProof.JudgedViews
 
 /-!
 # Acceptance excludes every undefined operation, subscript and run
@@ -16,6 +18,9 @@ operands' values (`JudgedViews.lean`), and an undefined site contradicts it.
 The proof takes no reading of a guard or an invariant to hold beside what
 `StepStaysCovered` gives, so it uses `ProvesHolds` at no step.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

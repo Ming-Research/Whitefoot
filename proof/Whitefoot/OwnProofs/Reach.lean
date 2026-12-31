@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.Overlap
-import Whitefoot.ConcurrencyProof.MemberHandles
+module
+
+public import Whitefoot.OwnProofs.Overlap
+public import Whitefoot.ConcurrencyProof.MemberHandles
 
 /-!
 # Frozen objects reached from a place
@@ -10,6 +12,9 @@ SHARE-1]. `Place.enters` decides it with a bound on the chain's length;
 `EnteredFrom` is the same without one, and the bound loses no chain, since a chain
 that meets no object twice meets no more objects than the store has roots.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

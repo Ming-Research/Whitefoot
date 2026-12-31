@@ -1,5 +1,7 @@
-import Whitefoot.Judgments
-import Whitefoot.Realize
+module
+
+public import Whitefoot.Judgments
+public import Whitefoot.Realize
 
 /-!
 # No call writes a named constant, from CONST-2's judgment
@@ -8,6 +10,9 @@ import Whitefoot.Realize
 item. Where its input holds what the call nodes write (`constWritesOf`), its
 acceptance gives `ConstArgsUnwritten`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ViewsProof

@@ -1,7 +1,9 @@
-import Whitefoot.OwnProofs.FitEdit
-import Whitefoot.OwnProofs.RowComparison
-import Whitefoot.StateProof.PlacesSeen
-import Whitefoot.ViewsProof.Overlap
+module
+
+public import Whitefoot.OwnProofs.FitEdit
+public import Whitefoot.OwnProofs.RowComparison
+public import Whitefoot.StateProof.PlacesSeen
+public import Whitefoot.ViewsProof.Overlap
 
 /-!
 # A path read part of the way through a row
@@ -19,6 +21,9 @@ to agree at those of each window that no such write replaced (`SameHead`).
 A write of a step's own lies in a slot of a window or outside it, and so
 changes none of them (`put_head`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

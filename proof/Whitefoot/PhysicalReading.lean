@@ -1,8 +1,13 @@
-import Whitefoot.ConcurrencyProof.Redirects
-import Whitefoot.LaunchViews
-import Whitefoot.RowCover
+module
+
+public import Whitefoot.ConcurrencyProof.Redirects
+public import Whitefoot.LaunchViews
+public import Whitefoot.RowCover
 
 /-! # Places a member reaches through its starter's redirects [PAR-1, WAIT-2] -/
+
+@[expose] public section
+
 
 namespace Kernel.Physical
 

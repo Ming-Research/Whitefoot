@@ -1,11 +1,13 @@
-import Whitefoot.OwnProofs.Aliasing
-import Whitefoot.OwnProofs.ExitDests
-import Whitefoot.OwnProofs.HostPlaces
-import Whitefoot.OwnProofs.OtherStrands
-import Whitefoot.OwnProofs.ReturnStep
-import Whitefoot.OwnProofs.RowDests
-import Whitefoot.OwnProofs.SharesReached
-import Whitefoot.OwnProofs.WaitingWrites
+module
+
+public import Whitefoot.OwnProofs.Aliasing
+public import Whitefoot.OwnProofs.ExitDests
+public import Whitefoot.OwnProofs.HostPlaces
+public import Whitefoot.OwnProofs.OtherStrands
+public import Whitefoot.OwnProofs.ReturnStep
+public import Whitefoot.OwnProofs.RowDests
+public import Whitefoot.OwnProofs.SharesReached
+public import Whitefoot.OwnProofs.WaitingWrites
 
 /-!
 # What a call writes and consumes, from its start to its return (#2030)
@@ -54,6 +56,9 @@ is followed the same way from the row that saves it, and so are the places a
 host call names: the calling row's frame may write each of them, and the host
 writes no other, at the call, at its production of the outcome or at the resume.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace CallWrites
@@ -161,7 +166,7 @@ theorem Spares.of_apart {e : Event} (h : EvApart w.Kept e) : w.Spares e where
   changes a kind ne old := (h.2.1 a kind ne (.inl old)).elim
 
 omit [Code C P] [DecidableEq Ty] in
-private theorem Spares.of_access {e : Event} {a : Access} (kind : e.kind = .access a)
+theorem Spares.of_access {e : Event} {a : Access} (kind : e.kind = .access a)
     (h : a.kind ≠ .read → w.Old a.place.root → ∃ c, w.chosen c ∧ c.covers a.place = true ∧
       (a.kind = .consume → a.updateTarget = false → c.path.length < a.place.path.length)) : w.Spares e where
   binds r ts base eq := by rw [kind] at eq; cases eq
@@ -215,7 +220,7 @@ theorem Leaves.of_apart {e : Event} (h : EvApart w.Kept e) : w.Leaves m m' e whe
 omit [DecidableEq Ty] in
 /-- An event that says nothing of a kept root, or writes one of some places the
 call may write, leaves the kept roots as `Leaves` says. -/
-private theorem Leaves.only {ps : List Place} {e : Event} (h : OtherStrands.Quiet.OnlyAt w.Kept ps e)
+theorem Leaves.only {ps : List Place} {e : Event} (h : OtherStrands.Quiet.OnlyAt w.Kept ps e)
     (allowed : ∀ q ∈ ps, w.Allowed q) (names : ∀ q ∈ ps, w.HostNames m q) : w.Leaves m m' e := by
   rcases h with apart | ⟨p, mem, kind⟩
   · exact .of_apart apart
@@ -1678,7 +1683,7 @@ omit [Code C P] [DecidableEq Ty] in
 /-- An event that spares what was there before the call, and the roots `F` names,
 ends no reference to old places that no selected place lies above and to places
 in those roots. -/
-private theorem Ongoing.Spares.preservesRef {e : Event} (spares : w.Spares e) {r : Root} (kept : w.Kept r) {ts : List Place}
+theorem Ongoing.Spares.preservesRef {e : Event} (spares : w.Spares e) {r : Root} (kept : w.Kept r) {ts : List Place}
     {base : RefSupport} {F : Root → Prop} (calm : EvApart F e) (roots : ∀ q ∈ ts, F q.root ∨ w.Old q.root)
     (places : ∀ q ∈ base.places, F q.root ∨ w.Old q.root)
     (targets : ∀ c, w.chosen c → ∀ q ∈ ts, machineRel.properPrefix c q = false)

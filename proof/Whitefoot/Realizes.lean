@@ -1,6 +1,8 @@
-import Whitefoot.Interface.Relations
-import Whitefoot.PointReading
-import Whitefoot.Release
+module
+
+public import Whitefoot.Interface.Relations
+public import Whitefoot.PointReading
+public import Whitefoot.Release
 
 /-!
 # Code that realizes a checked program
@@ -15,6 +17,9 @@ and a creation that carries its content type's walk. The code the construct
 table produces (part L2) is such code; this file defines the relation, not a
 translation into code.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

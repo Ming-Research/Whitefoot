@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Expressions.Borrows
-import Whitefoot.DescribeProof.Expressions.FormedTargets
-import Whitefoot.DescribeProof.Expressions.PartReads
+module
+
+public import Whitefoot.DescribeProof.Expressions.Borrows
+public import Whitefoot.DescribeProof.Expressions.FormedTargets
+public import Whitefoot.DescribeProof.Expressions.PartReads
 
 /-!
 # The facts of a reference about to be formed (part L8, #2226)
@@ -26,6 +28,9 @@ the parameters at this use.
 `references_form_of` takes the two cuts of a row's edge to it. The validity comes from
 those cuts and not from the act that forms the reference.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof.Formation

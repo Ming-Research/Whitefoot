@@ -1,11 +1,16 @@
-import Whitefoot.TypeProof.ArgumentChildren
-import Whitefoot.TypeProof.ArgumentLists
+module
+
+public import Whitefoot.TypeProof.ArgumentChildren
+public import Whitefoot.TypeProof.ArgumentLists
 
 /-! # Local induction over a complete written prefix
 
 The two projections used here concern type elaboration and TYPE-8.
 Functions carry their children in the expansion tree even though the
 type reader skips their entire prefix. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ArgumentExpansion
 
@@ -34,7 +39,7 @@ theorem TypeInputs.named {ts : List Ty} {found : Found} (inputs : TypeInputs sc 
     cases read
     first | rfl | (rw [step] <;> rfl)
 
-private theorem Children.named (children : Children sc pt s ws) (encoding : ArgumentEncoding)
+theorem Children.named (children : Children sc pt s ws) (encoding : ArgumentEncoding)
     (resolved : ∃ found, lookup sc (typeNameUse q pt s) = .ok found) :
     ∃ t, shapeTy sc pt s (.name q ws.length :: ws.flatten) = .ok t ∧
       ∀ d ts cs fs, t = .named d ts cs fs → ContainsTypes sc pt s ws ts := by

@@ -1,5 +1,7 @@
-import Whitefoot.StopStatements
-import Whitefoot.OwnProofs.Runs
+module
+
+public import Whitefoot.StopStatements
+public import Whitefoot.OwnProofs.Runs
 
 /-!
 # What the runs of part L4's proofs give of attempts and stops
@@ -10,6 +12,9 @@ asked at the machines of a run (`SeqRun`, `Runs.lean`) alone.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L4's relation and part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.SeqRun
 

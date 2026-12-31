@@ -1,6 +1,8 @@
-import Whitefoot.OwnProofs.CallKeeps
-import Whitefoot.OwnProofs.CallReturn
-import Whitefoot.OwnProofs.CallWrites
+module
+
+public import Whitefoot.OwnProofs.CallKeeps
+public import Whitefoot.OwnProofs.CallReturn
+public import Whitefoot.OwnProofs.CallWrites
 
 /-!
 # A passed reference is valid when the callee returns (#2030)
@@ -22,6 +24,9 @@ still valid in the machine in which the callee's last row has run, where
 included. The first two are what the call's own checks give: they are read
 where the call is made, in the store its calling row leaves.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace CallWrites

@@ -1,9 +1,14 @@
-import Whitefoot.TypeProof.ArgumentHeads
-import Whitefoot.TypeProof.FullArguments
-import Whitefoot.TypeProof.ModuleResolution
-import Whitefoot.TypeProof.SelectedNames
+module
+
+public import Whitefoot.TypeProof.ArgumentHeads
+public import Whitefoot.TypeProof.FullArguments
+public import Whitefoot.TypeProof.ModuleResolution
+public import Whitefoot.TypeProof.SelectedNames
 
 /-! # The declaring record of a binding and its member table -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ArgumentExpansion
 

@@ -1,4 +1,6 @@
-import Whitefoot.StateSource
+module
+
+public import Whitefoot.StateSource
 
 /-!
 # The edges of a source's symbolic code
@@ -62,6 +64,9 @@ both of its places and writes each the other's value [OP-11]
 edge's other acts, each root that leaves scope on it leaves the state [STATE-3].
 -/
 
+@[expose] public section
+
+
 namespace Kernel
 
 /-- A call an edge makes: what the call is given, the acts that take its
@@ -122,7 +127,7 @@ def mkEdge {σ : StateSetting} (f : SourceFn) (pt : SourcePt) (established : Lis
 For a bare reference, resolve the holder in the scope of the read. A reference
 formed through another one, which an earlier act reads or forms, names a part
 of what that one refers to, a subscript standing for any offset. -/
-private def targetOfActs {σ : StateSetting} (referent : String → Option ReferentPlace) (acts : List (Act σ))
+def targetOfActs {σ : StateSetting} (referent : String → Option ReferentPlace) (acts : List (Act σ))
     (ref : String) : Option ReferentPlace :=
   let places := acts.foldl (fun (known : List (String × ReferentPlace)) act =>
     match act with

@@ -1,10 +1,12 @@
-import Whitefoot.TypeProof.RootFields
-import Whitefoot.TypeProof.ScopeTypes
-import Whitefoot.TypeProof.ApplicationItems
-import Whitefoot.TypeProof.ArgumentScopes
-import Whitefoot.TypeProof.SelectedCalls
-import Whitefoot.TypeProof.WrittenConsts
-import Whitefoot.TypeProof.ForwardedTokens
+module
+
+public import Whitefoot.TypeProof.RootFields
+public import Whitefoot.TypeProof.ScopeTypes
+public import Whitefoot.TypeProof.ApplicationItems
+public import Whitefoot.TypeProof.ArgumentScopes
+public import Whitefoot.TypeProof.SelectedCalls
+public import Whitefoot.TypeProof.WrittenConsts
+public import Whitefoot.TypeProof.ForwardedTokens
 
 /-! # Where every const of a use comes from (#1553)
 
@@ -17,6 +19,9 @@ binding's own record, which has no parameters. Each item of an expansion
 lies in a root of its record, so a nested application is again an
 application of that record. A member's signature is read in its interface
 and substituted by the introduction's forwarding. -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace L3

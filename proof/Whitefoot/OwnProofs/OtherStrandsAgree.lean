@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.OtherStrands
-import Whitefoot.OwnProofs.Owed
+module
+
+public import Whitefoot.OwnProofs.OtherStrands
+public import Whitefoot.OwnProofs.Owed
 
 /-!
 # A step keeps the other strands' stacks in agreement (#1514)
@@ -9,6 +11,9 @@ was and adds only events apart from it (`OtherStrands.step_quiet`), so the
 other strand's frames agree as before. A step a strand owes keeps every frame
 (`owedStepAgrees`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

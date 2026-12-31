@@ -1,6 +1,8 @@
-import Whitefoot.OwnProofs.FrozenFrames
-import Whitefoot.OwnProofs.OwedNoStore
-import Whitefoot.OwnProofs.OwedRelease
+module
+
+public import Whitefoot.OwnProofs.FrozenFrames
+public import Whitefoot.OwnProofs.OwedNoStore
+public import Whitefoot.OwnProofs.OwedRelease
 
 /-!
 # Part L4, block E (#1633): the release of an object's root keeps the frame invariant
@@ -14,6 +16,9 @@ from no stored handle naming it (`FrozenFrames.frozen_unheld`). A release leaves
 strand's frames as they were (`release_keeps_frames`), so
 `allAgree_of_valuedAt_kept` (#1632) moves the agreement to the machine after.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,5 +1,7 @@
-import Whitefoot.CallProof.RowNodes
-import Whitefoot.ConcurrencyProof.StepWalk
+module
+
+public import Whitefoot.CallProof.RowNodes
+public import Whitefoot.ConcurrencyProof.StepWalk
 
 /-!
 # Each access at a place passed lies under a node and a row [EFF-2, EFF-5]
@@ -17,6 +19,9 @@ activation it was made for: `rowCoveredFromStart` and `nodesCoverAccesses`.
 Nothing here formalizes a sentence of the specification: it is proof machinery
 for the statements of `RowCover.lean`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 attribute [local instance] PointReading.own

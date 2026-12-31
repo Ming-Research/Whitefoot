@@ -1,12 +1,14 @@
-import Whitefoot.ConcurrencyProof.FrameReach
-import Whitefoot.ConcurrencyProof.StepActs
-import Whitefoot.OwnProofs.HostWaits
-import Whitefoot.OwnProofs.ReadOnlyStrands
-import Whitefoot.OwnProofs.ReturnStep
-import Whitefoot.OwnProofs.ReturnWrites
-import Whitefoot.OwnProofs.RowFormedStep
-import Whitefoot.OwnProofs.SharesReached
-import Whitefoot.OwnProofs.RunStops
+module
+
+public import Whitefoot.ConcurrencyProof.FrameReach
+public import Whitefoot.ConcurrencyProof.StepActs
+public import Whitefoot.OwnProofs.HostWaits
+public import Whitefoot.OwnProofs.ReadOnlyStrands
+public import Whitefoot.OwnProofs.ReturnStep
+public import Whitefoot.OwnProofs.ReturnWrites
+public import Whitefoot.OwnProofs.RowFormedStep
+public import Whitefoot.OwnProofs.SharesReached
+public import Whitefoot.OwnProofs.RunStops
 
 /-!
 # A value the host gives is written where it goes (#1876)
@@ -26,6 +28,9 @@ whose handle is not read-only (`row_writable`, as `WritableStates.lean` has it
 of a call), and no frame of a read-only strand has one
 (`WritableStates.readOnly_closed`) [SHARE-2, HOST-2].
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace HostLands

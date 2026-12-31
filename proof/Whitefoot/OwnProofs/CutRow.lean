@@ -1,7 +1,9 @@
-import Whitefoot.OwnProofs.CutRowEvents
-import Whitefoot.OwnProofs.OpenBelow
-import Whitefoot.OwnProofs.PartRows
-import Whitefoot.OwnProofs.WaitingWrites
+module
+
+public import Whitefoot.OwnProofs.CutRowEvents
+public import Whitefoot.OwnProofs.OpenBelow
+public import Whitefoot.OwnProofs.PartRows
+public import Whitefoot.OwnProofs.WaitingWrites
 
 /-!
 # A row up to a cut as a row of its own (part L4)
@@ -19,6 +21,9 @@ The records of the cut are those the events form, in order, because a value an
 event writes is no reference (`Clean`): each was found at a typed place, and
 no typed root ever holds one.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace CutRow

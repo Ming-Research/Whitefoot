@@ -1,11 +1,16 @@
-import Whitefoot.CallProof.MemberPairs
-import Whitefoot.CallProof.MemberWalk
+module
+
+public import Whitefoot.CallProof.MemberPairs
+public import Whitefoot.CallProof.MemberWalk
 
 /-! # A sibling write cannot replace an ancestor of a listed selection [PAR-1]
 
 Even a selection with no elements has a base. A read of an element is
 neither available nor needed to exclude replacement of that base.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 

@@ -1,10 +1,15 @@
-import Whitefoot.OwnProofs.EntryKeySets
+module
+
+public import Whitefoot.OwnProofs.EntryKeySets
 
 /-!
 # Part L4, block D: a row keeps the running frame in agreement
 
 `RowEventsAgreeShared`, whose premises are all proved, for every program.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

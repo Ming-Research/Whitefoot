@@ -1,8 +1,13 @@
-import Whitefoot.CallProof.RowHits
-import Whitefoot.CallProof.RowNodes
-import Whitefoot.CallProof.Launches
+module
+
+public import Whitefoot.CallProof.RowHits
+public import Whitefoot.CallProof.RowNodes
+public import Whitefoot.CallProof.Launches
 
 /-! # Comparing adjacent stores of a member through the access [EFF-1] -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 

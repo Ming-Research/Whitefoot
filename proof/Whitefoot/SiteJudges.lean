@@ -1,9 +1,11 @@
-import Whitefoot.SiteReading
-import Whitefoot.SiteHeld
-import Whitefoot.MergedStates
-import Whitefoot.SideSymbols
-import Whitefoot.Permission
-import Whitefoot.RelRead
+module
+
+public import Whitefoot.SiteReading
+public import Whitefoot.SiteHeld
+public import Whitefoot.MergedStates
+public import Whitefoot.SideSymbols
+public import Whitefoot.Permission
+public import Whitefoot.RelRead
 
 /-!
 # What the judges of a source's overlap sites answer (PAR-1 to PAR-3)
@@ -44,6 +46,9 @@ steps name, as the launch holds them [PRF-2]. The verdict on a certificate
 (`CertifiedAt.verdict`) does not ask that the iteration proves its other
 obligations: what rests on one it does not prove is withheld from the two.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

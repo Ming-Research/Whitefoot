@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.RowKeyEdits
-import Whitefoot.OwnProofs.StoreEdits
+module
+
+public import Whitefoot.OwnProofs.RowKeyEdits
+public import Whitefoot.OwnProofs.StoreEdits
 
 /-!
 # Part L4, block D. A chain of edits keeps a key set [REF-2, PRE-1]
@@ -9,6 +11,9 @@ at or above the key set, and that write no binding the location's root reads
 (`chain_reads`). A frame that waits compares its store so with the store
 after a row above it (`StoreEdits`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace KeySets

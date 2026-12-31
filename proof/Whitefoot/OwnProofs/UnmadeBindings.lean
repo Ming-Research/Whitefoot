@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.FrameSteps
-import Whitefoot.OwnProofs.UnmadeObjects
+module
+
+public import Whitefoot.OwnProofs.FrameSteps
+public import Whitefoot.OwnProofs.UnmadeObjects
 
 /-!
 # No binding of the trace names an object that is not made yet (part L8, #2123)
@@ -12,6 +14,9 @@ row records or what the row's control passes to the activation it begins
 atomic statement binds the states of its objects, which have records.
 -/
 
+@[expose] public section
+
+
 namespace Kernel
 namespace StackOrder
 
@@ -21,7 +26,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : 
   {st : Strand P} {f : Frame P} {t : Store} {evs : List RowEvent} {ctl : Control P}
 
 /-- No last binding of this trace names the object. -/
-private def Unbound (k : ObjKind) (o : ObjId) (t : History) : Prop :=
+def Unbound (k : ObjKind) (o : ObjId) (t : History) : Prop :=
   ∀ r i ts b, lastBind t r = some (i, ts, b) → ExitFacts.rootsOf ts b (· ≠ k.root o)
 
 variable {k : ObjKind}

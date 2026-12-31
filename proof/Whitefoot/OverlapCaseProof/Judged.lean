@@ -1,5 +1,10 @@
-import Whitefoot.OverlapCase
-import Whitefoot.FirstCaseProof.Segments
+module
+
+import all Init.Data.Repr
+import all Init.Data.ToString.Extra
+import all Init.Data.String.Defs
+public import Whitefoot.OverlapCase
+public import Whitefoot.FirstCaseProof.Segments
 
 /-!
 # What the kernel decides of the first overlap case and its controls
@@ -15,6 +20,9 @@ views of the case; the sites the judgment of [PAR-1] derives for the case
 and for each control; and the permission of the run of the case's two
 calls. `Parses.lean` and `Choice.lean` prove the statements from these.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

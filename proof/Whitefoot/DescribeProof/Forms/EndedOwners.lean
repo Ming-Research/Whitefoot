@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Forms.Moving
+module
+
+public import Whitefoot.DescribeProof.Forms.Moving
 
 /-!
 # The owners a row moved parts out of end (part L8, #2122)
@@ -10,6 +12,9 @@ as valid what the trace after the releases does: a reference the acts left valid
 until then was into a part the row took, and the end of the part's owner ends
 it.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

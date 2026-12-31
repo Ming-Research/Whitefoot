@@ -1,8 +1,10 @@
-import Whitefoot.ConcurrencyProof.Guards
-import Whitefoot.ConcurrencyProof.IndependentReads
-import Whitefoot.ConcurrencyProof.ReplayOwed
-import Whitefoot.ConcurrencyProof.StepHistory
-import Whitefoot.ConcurrencyProof.StrandTrace
+module
+
+public import Whitefoot.ConcurrencyProof.Guards
+public import Whitefoot.ConcurrencyProof.IndependentReads
+public import Whitefoot.ConcurrencyProof.ReplayOwed
+public import Whitefoot.ConcurrencyProof.StepHistory
+public import Whitefoot.ConcurrencyProof.StrandTrace
 
 /-!
 # The step at which an atomic statement takes effect (#779)
@@ -18,6 +20,9 @@ finds after it what it reads, the test of another guard aside (`agrees`).
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.GuardPoints
 

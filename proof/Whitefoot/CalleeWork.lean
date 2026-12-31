@@ -1,6 +1,11 @@
-import Whitefoot.CalleeTrail
+module
+
+public import Whitefoot.CalleeTrail
 
 /-! # Which row queued a release or entered a wait -/
+
+@[expose] public section
+
 
 namespace Kernel.CalleeRows
 

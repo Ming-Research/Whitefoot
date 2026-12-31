@@ -1,5 +1,7 @@
-import Whitefoot.OperandsFollow
-import Whitefoot.OwnProofs.LaterAccesses
+module
+
+public import Whitefoot.OperandsFollow
+public import Whitefoot.OwnProofs.LaterAccesses
 
 /-!
 # What a direct borrow in an event's arguments is resolved from (part L4)
@@ -30,6 +32,9 @@ target of the row, whose other contents the row does not say. Then the entry
 target itself is on the way, or none of the entry targets is
 (`Begins.on_way`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace EventCut
@@ -658,7 +663,7 @@ private theorem frozen_step {q r : Place} {a : StepR Ty} {y : Sel}
   rw [outside.2, outside.1] at inside
   cases inside
 
-private theorem Begins.frozen {I : Inside d pre post e} {p : RPlace Ty} {z : Sel} (from_ : Begins I p z)
+theorem Begins.frozen {I : Inside d pre post e} {p : RPlace Ty} {z : Sel} (from_ : Begins I p z)
     (valid : ∀ x, holderOf d.context p = some x → FirstEvent.Valid (d.after pre).holders x)
     (q : Place) (hq : q ∈ z.places) (inside : q.root.isFrozen = true) :
     d.store.placeExists q = true ∧ d.store.holds q = true := by

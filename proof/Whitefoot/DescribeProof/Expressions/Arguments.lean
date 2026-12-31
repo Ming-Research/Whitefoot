@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.EntryArrivals
-import Whitefoot.DescribeProof.Expressions.Operations
-import Whitefoot.DescribeProof.Expressions.Borrows
-import Whitefoot.OwnProofs.ReferenceNames
+module
+
+public import Whitefoot.DescribeProof.EntryArrivals
+public import Whitefoot.DescribeProof.Expressions.Operations
+public import Whitefoot.DescribeProof.Expressions.Borrows
+public import Whitefoot.OwnProofs.ReferenceNames
 
 /-!
 # The arguments of a call (part L8, #2154)
@@ -15,6 +17,9 @@ passes are the entries of its return's frame (`return_args`).
 `ReturnArgs` asks that a value parameter gets an owned value and a reference
 parameter a reference. Chapter 7 says so of a call's row (`call_kinds`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Arguments
 

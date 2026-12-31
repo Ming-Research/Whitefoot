@@ -1,4 +1,6 @@
-import Whitefoot.OwnProofs.RowComparison
+module
+
+public import Whitefoot.OwnProofs.RowComparison
 
 /-!
 # Separation at an end take's window
@@ -8,6 +10,9 @@ where it is apart from the filled part. In the second case the walks here
 stop at the window, so they also protect a surviving range's base when its
 selection is empty.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.RowPop
 open Joins RowComparison

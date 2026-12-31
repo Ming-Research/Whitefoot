@@ -1,7 +1,12 @@
-import Whitefoot.CallProof.MemberClimb
-import Whitefoot.CallProof.MemberWalk
+module
+
+public import Whitefoot.CallProof.MemberClimb
+public import Whitefoot.CallProof.MemberWalk
 
 /-! # Parameter selections across the installation of a member [PAR-1] -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 

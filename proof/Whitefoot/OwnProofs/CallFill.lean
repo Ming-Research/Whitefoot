@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.RowKept
-import Whitefoot.StateProof.Basics
+module
+
+public import Whitefoot.OwnProofs.RowKept
+public import Whitefoot.StateProof.Basics
 
 /-!
 # Filling a saved result place (L4, block F, part 3)
@@ -9,6 +11,9 @@ the old fit through the edit with that exemption still in place. Then
 remove the exemption in the resulting value, following the physical
 path and restoring the occupied-slot test at its last component.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.CallFill
 
@@ -29,7 +34,7 @@ private theorem free (i : Nat) (l : Path) (ps : List Path) :
   simp
 
 /-- The occupied and vacant cases of a single field. -/
-private def check (tc : TypeCells Ty) (n : Nat) (t : Ty) (ps : List Path)
+def check (tc : TypeCells Ty) (n : Nat) (t : Ty) (ps : List Path)
     (x : Option (Option Owned)) : Bool :=
   match x with
   | some (some v) => ps.contains [] || fitsF tc n t v ps

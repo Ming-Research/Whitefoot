@@ -1,10 +1,15 @@
-import Whitefoot.MemberSelections
+module
+
+public import Whitefoot.MemberSelections
 
 /-! # Selections under the root exchange of an ordered member
 
 Only the root is looked up by name. Every further step uses the current
 store, including descriptor reads and the order of a captured selection.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.MemberSelections
 

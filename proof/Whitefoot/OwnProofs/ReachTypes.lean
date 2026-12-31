@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.RowEdit
-import Whitefoot.OwnProofs.ReachRoots
+module
+
+public import Whitefoot.OwnProofs.RowEdit
+public import Whitefoot.OwnProofs.ReachRoots
 
 /-!
 # The types of roots at a reference into a frozen value
@@ -9,6 +11,9 @@ other root it is the typing it extends (`reachTy_of`), so what a checked walk
 reads outside the frozen values is what it read before (`freshFold_closed`,
 `fresh_closed`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.RowEdit
 

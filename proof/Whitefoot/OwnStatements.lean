@@ -1,6 +1,8 @@
-import Whitefoot.Interface.Relations
-import Whitefoot.Interface.Constructs
-import Whitefoot.Concurrency
+module
+
+public import Whitefoot.Interface.Relations
+public import Whitefoot.Interface.Constructs
+public import Whitefoot.Concurrency
 
 /-!
 # The statements of part L4
@@ -12,6 +14,9 @@ its trace, where the node's answers hold (`ProvesHolds`)
 and which has no race (part L12). `lake exe
 theorems` says which are proved.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

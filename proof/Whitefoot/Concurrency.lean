@@ -1,6 +1,8 @@
-import Whitefoot.Sharing
-import Whitefoot.Statements
-import Whitefoot.Rearrange
+module
+
+public import Whitefoot.Sharing
+public import Whitefoot.Statements
+public import Whitefoot.Rearrange
 
 /-!
 # The statements of part L12
@@ -30,6 +32,9 @@ first n steps. `research/investigations/spec-redesign/LEAN-L12.md`
 names the part that gives each premise, and `LEAN-L12-PROOF.md` the instance
 that showed each one needed.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

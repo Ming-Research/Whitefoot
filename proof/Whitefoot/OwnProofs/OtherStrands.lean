@@ -1,6 +1,8 @@
-import Whitefoot.OwnProofs.OwedRetire
-import Whitefoot.OwnProofs.QuietSteps
-import Whitefoot.OwnProofs.WaitingCreate
+module
+
+public import Whitefoot.OwnProofs.OwedRetire
+public import Whitefoot.OwnProofs.QuietSteps
+public import Whitefoot.OwnProofs.WaitingCreate
 
 /-!
 # A step keeps what the other strands read (#1514)
@@ -24,6 +26,9 @@ statement's binding is such a reference (`WaitingValid.lean`).
 
 `OtherStrandsAgree.lean` concludes the other strands' agreement.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

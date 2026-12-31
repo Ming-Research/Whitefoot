@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.StackCalls
-import Whitefoot.OwnProofs.WriteSource
+module
+
+public import Whitefoot.OwnProofs.StackCalls
+public import Whitefoot.OwnProofs.WriteSource
 
 /-!
 # What a row writes through its references is of no frozen value
@@ -8,6 +10,9 @@ A `writes` entry of a row selects no place of a frozen value: each frame that
 waits below covers it by a write of its own, and the root frame writes nothing
 (`writesNotFrozen`) [SHARE-1, EFF-5].
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

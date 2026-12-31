@@ -1,4 +1,6 @@
-import Whitefoot.OwnProofs.RowPrefixWindows
+module
+
+public import Whitefoot.OwnProofs.RowPrefixWindows
 
 /-!
 # Reading a captured length beside a write [REF-2, EFF-5]
@@ -13,6 +15,9 @@ The same holds of a descriptor word a path reads on its way: the judgment
 speaks of the whole path, which may select nothing yet (`before_slot`).
 -/
 
+@[expose] public section
+
+
 namespace Kernel.RowComparison
 
 open Joins
@@ -21,11 +26,11 @@ variable {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {pr : Query Ty → Boo
   {val : Valuation} {entry now : Store} {act : ActId} {c : Ctx Ty} {G : TargetMap}
   {s t extra : List (StepR Ty)} {p q : RPlace Ty} {l r : Loc Ty} {x y : Sel}
 
-private def ReachesDepth (s t : List (StepR Ty)) : Prop :=
+def ReachesDepth (s t : List (StepR Ty)) : Prop :=
   ∀ k m n, suffixDepth k s = some m → suffixDepth k t = some n → n ≤ m
 
 omit [DecidableEq Ty] in
-private theorem ReachesDepth.cons (a : StepR Ty) (le : ReachesDepth s t) :
+theorem ReachesDepth.cons (a : StepR Ty) (le : ReachesDepth s t) :
     ReachesDepth (a :: s) (a :: t) := by
   intro k m n hm hn
   cases k with
@@ -101,7 +106,7 @@ private theorem depth_or_apart_left {same : Bool}
 
 /-- Whether steps from a selection of elements (`k`), or from one place, end
 at a selection of elements. -/
-private def endsElems : Bool → List (StepR Ty) → Bool
+def endsElems : Bool → List (StepR Ty) → Bool
   | k, [] => k
   | _, a :: t => endsElems a.selectsElems t
 
@@ -122,11 +127,11 @@ private theorem walk_kind {z b : Sel} (hd : .deref ∉ t)
 
 /-- The first path ends deeper than the second wherever the second ends at one
 place. -/
-private def PassesDepth (s t : List (StepR Ty)) : Prop :=
+def PassesDepth (s t : List (StepR Ty)) : Prop :=
   ∀ k m n, suffixDepth k s = some m → suffixDepth k t = some n → endsElems k t = false → n < m
 
 omit [DecidableEq Ty] in
-private theorem PassesDepth.cons (a : StepR Ty) (lt : PassesDepth s t) :
+theorem PassesDepth.cons (a : StepR Ty) (lt : PassesDepth s t) :
     PassesDepth (a :: s) (a :: t) := by
   intro k m n hm hn one
   cases k with
@@ -352,7 +357,7 @@ def Ground (c : Ctx Ty) (val : Valuation) (entry : Store) (act : ActId) : Prop :
 right one, a place at or under the left selection is related by `R` to each
 place of the right, which selects elements where `kind` says so, both in no
 frozen value. -/
-private def Passed (tc : TypeCells Ty) (val : Valuation) (now : Store) (R : Place → Place → Prop)
+def Passed (tc : TypeCells Ty) (val : Valuation) (now : Store) (R : Place → Place → Prop)
     (kind : Bool) (s t : List (StepR Ty)) : Prop :=
   ∀ start a b w z, SibsO (some start) → .deref ∉ s → .deref ∉ t →
     s.foldl (ovStep tc val now) (some start) = some a →
@@ -368,7 +373,7 @@ places have it, and so have two walks one of which passed the other. Where an
 entry may take the length of the elements the right path selects (`L`), so has
 a place that is above none of them. A place in a frozen value has it with every
 other. -/
-private structure Cuts (c : Ctx Ty) (val : Valuation) (now : Store) (R : Place → Place → Prop)
+structure Cuts (c : Ctx Ty) (val : Valuation) (now : Store) (R : Place → Place → Prop)
     (kind : Bool) (L : Prop) : Prop where
   apart : ∀ w z, w.clashes z = false → R w z
   outside : ∀ w z, (w.root.isFrozen = false → z.root.isFrozen = false → R w z) → R w z
@@ -378,7 +383,7 @@ private structure Cuts (c : Ctx Ty) (val : Valuation) (now : Store) (R : Place �
 
 /-- Every row entry over the longer path that selects at entry is over the
 shorter one or, where `L` allows it, takes the length of the elements `y`. -/
-private def CoversCut (c : Ctx Ty) (val : Valuation) (entry : Store) (act : ActId) (q : RPlace Ty)
+def CoversCut (c : Ctx Ty) (val : Valuation) (entry : Store) (act : ActId) (q : RPlace Ty)
     (extra : List (StepR Ty)) (L : Prop) (y : Sel) : Prop :=
   ∀ name write e v, entryCovers c.tc c.proves name write (q.extend extra) e = true →
     concretize c.tc val entry act e.path.place = some v →
