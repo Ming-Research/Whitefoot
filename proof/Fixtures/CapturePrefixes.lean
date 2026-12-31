@@ -79,7 +79,8 @@ theorem rests_at {ms : Nat → Machine Pt} {j : Nat} {s : StrandId} {a : ActId}
 def along {C : Type} [Code C Pt] (c : C) (env : Env) (order : List StepSource) (i : Nat) : Machine Pt :=
   ((order.take i).foldl (fun m s => m.bind fun x => stepAt c env x s) (some (Machine.start c))).getD (Machine.start c)
 
-/-- The callee runs three rows of its own before it returns. -/
+/-- The callee runs three rows of its own before it returns. The scope exit
+takes one more turn for its cleanup. -/
 def calling : Lowered := { prog := [
   { nodes := [nd [.call 1 [] [] [] false] [1], nd [retStatus 0] []] },
   { locals := [("a", "u64", .own), ("b", "u64", .own)],
@@ -88,13 +89,13 @@ def calling : Lowered := { prog := [
 
 def called : Nat → Machine Pt := along calling {} (List.replicate 6 (.strand []))
 
-theorem caller_rests : ∀ l, 1 ≤ l → l < 4 → Rests called ([], 0) l := by
+theorem caller_rests : ∀ l, 1 ≤ l → l < 5 → Rests called ([], 0) l := by
   intro l lo hi
-  have each : l = 1 ∨ l = 2 ∨ l = 3 := by omega
-  rcases each with rfl | rfl | rfl <;> exact rests_at (s := []) (by decide +kernel)
+  have each : l = 1 ∨ l = 2 ∨ l = 3 ∨ l = 4 := by omega
+  rcases each with rfl | rfl | rfl | rfl <;> exact rests_at (s := []) (by decide +kernel)
 
 -- The callee returns in the turn after them.
-#guard !restsAt (called 4) (called 5) [] ([], 0)
+#guard !restsAt (called 5) (called 6) [] ([], 0)
 
 /-- The starter stands at its join while the started function runs. -/
 def joining : Nat → Machine Pt :=
@@ -124,8 +125,8 @@ variable {Ty : Type} [DecidableEq Ty] {ss : Nat → StepSource} {N k : Nat} {b :
   {tracks : Nat → ActId → Holder Ty → Loc Ty → Prop} {vs : Nat → ActId → Valuation} {f g : Frame Pt}
 
 /-- One assignment serves the caller at every extension until its callee returns. -/
-theorem caller_keeps {Q : Realized Lowered Pt Ty} (h : Covered Q called ss N b reads val tracks vs k) (far : 4 ≤ k)
-    (hf : f.readAct = ([], 0)) (hg : g.readAct = ([], 0)) : val (called 4) g = val (called 1) f :=
+theorem caller_keeps {Q : Realized Lowered Pt Ty} (h : Covered Q called ss N b reads val tracks vs k) (far : 5 ≤ k)
+    (hf : f.readAct = ([], 0)) (hg : g.readAct = ([], 0)) : val (called 5) g = val (called 1) f :=
   h.waits (by decide) far (hg.trans hf.symm) (by rw [hf]; exact caller_rests)
 
 theorem join_keeps {Q : Realized Lowered Pt Ty} (h : Covered Q joining ss N b reads val tracks vs k) (far : 5 ≤ k)
@@ -138,8 +139,8 @@ theorem retry_keeps {Q : Realized Probe.Script Pt Ty} (h : Covered Q retrying ss
   h.waits (by decide) far (hg.trans hf.symm) (by rw [hf]; exact retry_rests)
 
 /-- The caller's change at a symbol its rows never name is refused as well. -/
-theorem caller_changed {Q : Realized Lowered Pt Ty} (far : 4 ≤ k) (hf : f.readAct = ([], 0))
-    (hg : g.readAct = ([], 0)) (other : val (called 4) g (.at 99) ≠ val (called 1) f (.at 99)) :
+theorem caller_changed {Q : Realized Lowered Pt Ty} (far : 5 ≤ k) (hf : f.readAct = ([], 0))
+    (hg : g.readAct = ([], 0)) (other : val (called 5) g (.at 99) ≠ val (called 1) f (.at 99)) :
     ¬ Covered Q called ss N b reads val tracks vs k :=
   changed (by decide) far (hg.trans hf.symm) (by rw [hf]; exact caller_rests) other
 
@@ -212,9 +213,6 @@ section Orders
 
 open Kernel.ArrivalValues
 
-/-- The two orders of the parent's and the child's step end alike. -/
-theorem shared : turn true 3 = turn false 3 := rfl
-
 /-- Each order has an assignment of its own. -/
 theorem eachOrder {Ty : Type} [PointReading Probe.Pt] [DecidableEq Ty] {Q : Realized Probe.Script Probe.Pt Ty}
     {b : Body Ty} {reads : Bool → Nat → ActId → List (Nat × Nat)}
@@ -223,21 +221,20 @@ theorem eachOrder {Ty : Type} [PointReading Probe.Pt] [DecidableEq Ty] {Q : Real
   (s first).covered
 
 /-- Assignments of two prefixes may differ at a machine both reach, so none is
-asked to serve every execution. -/
-theorem differ : ∃ v w : Machine Probe.Pt → Frame Probe.Pt → Valuation,
-    (∀ i ≤ 3, v (turn true i) = fun _ _ => 1) ∧ (∀ i ≤ 3, w (turn false i) = fun _ _ => 0) ∧
-      v (turn true 3) ≠ w (turn true 3) := by
-  have left := fun i (hi : i ≤ 3) =>
-    valuation_at (scheduled true).run hi (fun _ _ _ => 1) (fun _ _ _ => 0)
-  have right := fun i (hi : i ≤ 3) =>
-    valuation_at (scheduled false).run hi (fun _ _ _ => 0) (fun _ _ _ => 0)
+asked to serve every execution. `sameEnd` runs such a pair. -/
+theorem differ {C P : Type} [Code C P] {c : C} {env : Env} {ms ms' : Nat → Machine P} {ss ss' : Nat → StepSource}
+    {N N' : Nat} (path : SelectedPrefix c env ms ss N) (path' : SelectedPrefix c env ms' ss' N')
+    (meet : ms N = ms' N') : ∃ v w : Machine P → Frame P → Valuation,
+      (∀ i ≤ N, v (ms i) = fun _ _ => 1) ∧ (∀ i ≤ N', w (ms' i) = fun _ _ => 0) ∧ v (ms N) ≠ w (ms N) := by
+  have left := fun i (hi : i ≤ N) => valuation_at path.run hi (fun _ _ _ => 1) (fun _ _ _ => 0)
+  have right := fun i (hi : i ≤ N') => valuation_at path'.run hi (fun _ _ _ => 0) (fun _ _ _ => 0)
   refine ⟨_, _, left, right, ?_⟩
   intro same
-  have one := left 3 (Nat.le_refl 3)
-  have zero := right 3 (Nat.le_refl 3)
-  rw [← shared] at zero
+  have one := left N (Nat.le_refl N)
+  have zero := right N' (Nat.le_refl N')
+  rw [← meet] at zero
   have equal := one.symm.trans (same.trans zero)
-  have bad : (1 : Nat) = 0 := congrFun (congrFun equal (StartState.frame fork)) (.at 0)
+  have bad : (1 : Nat) = 0 := congrFun (congrFun equal (StartState.frame c)) (.at 0)
   cases bad
 
 end Orders
@@ -282,7 +279,6 @@ end Composed
 #print axioms retry_keeps
 #print axioms caller_changed
 #print axioms finished
-#print axioms shared
 #print axioms differ
 #print axioms composed
 #print axioms composedPrefix

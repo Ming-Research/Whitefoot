@@ -44,7 +44,7 @@ def content (v : SValuation) (root : String) : Option Held := contentIn (evalAll
 -- The frame of the facts still reads the least value there, so the absence of
 -- a content decides no comparison.
 #guard (head.nodes.find? (·.name == named "ys")).any fun n =>
-  sameHeld (frameHeld cx (evalAll cx during head) n) (some (o 0))
+  sameHeld (frameHeld cx (evalAll cx during head) n) (some (.owned (.int 128 true 0)))
 
 /-- The same visit with another integer under the root it did not select. -/
 def supplied (k : Int) : SValuation := during.supply [(named "ys", some (o k))]

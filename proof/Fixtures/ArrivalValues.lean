@@ -69,7 +69,7 @@ def order (parentFirst : Bool) : Nat → StrandId
 def turn (first : Bool) (i : Nat) : Machine Pt :=
   (walk ((List.range i).map (order first))).getD (Machine.start fork)
 
-theorem scheduled (first : Bool) :
+private theorem scheduled (first : Bool) :
     SelectedPrefix fork {} (turn first) (fun i => .strand (order first i)) 3 := by
   refine ⟨rfl, fun i lt => ?_⟩
   have cases' : i = 0 ∨ i = 1 ∨ i = 2 := by omega

@@ -202,6 +202,98 @@ theorem same_alternative {right : Bool} {l : Loc String} (one : l = incoming 0 �
 /-- The identity of an endpoint of `r` at the loop head. -/
 def kept (e : Nat) : Sym := .header 5 "r" (.binding "xs") [.range] e
 
+/-- The one path of `r` after the turn that forms the range is a prefix of the
+formed path, with the integers read there. -/
+theorem formed_turn {right : Bool} {old next : Valuation} {prior origin : Holder String → Loc String → Prop}
+    (turn : TurnOrigin (program right) (machine right) (fun _ => .strand []) 2 top old next prior origin)
+    {x : Holder String} (name : x.name = "r") {u : Loc String} (track : origin x u) :
+    u.known.steps <+: (incoming (first right)).known.steps ∧ ∀ i ∈ u.syms, next i = old i := by
+  obtain ⟨st2, f2, s2⟩ := stands (forming right)
+  obtain ⟨st3, f3, s3⟩ := stands (joined right)
+  obtain ⟨d, l, G, _, body, node, _, _, read, goes, rfl⟩ := edge_at s2 s3 turn
+  have succ : d.node.evs = [bindRange (first right)] ∧ l = 4 := by
+    cases right
+    all_goals
+      have eq := Option.some.inj node
+      rw [← eq] at goes ⊢
+      exact ⟨rfl, by simpa [OwnFixture.nd] using goes⟩
+  obtain ⟨evs, rfl⟩ := succ
+  obtain ⟨h, _, same, w, tracked, _, _, fixed⟩ := track
+  obtain ⟨steps, kept⟩ := fixed (by rw [body, name]; decide +kernel)
+  have hist := tracked.2.1
+  rw [evs] at hist
+  have path : w.loc = incoming (first right) := formed_path (same.trans name) hist
+  rw [path] at steps
+  rw [read] at kept
+  exact ⟨steps, kept⟩
+
+/-- The edge into the loop head converts the path `r` had at the join. -/
+theorem head_turn {right : Bool} {old next : Valuation} {prior origin : Holder String → Loc String → Prop}
+    (turn : TurnOrigin (program right) (machine right) (fun _ => .strand []) 3 top old next prior origin)
+    {x : Holder String} (name : x.name = "r") {u : Loc String} (track : origin x u) :
+    ∃ h l, h.name = "r" ∧ prior h l ∧ (l = incoming 0 ∨ l = incoming 2) ∧
+      Joins.HeaderAgree next old 5 "r" l.known.root [] l.known.steps := by
+  obtain ⟨st3, f3, s3⟩ := stands (joined right)
+  obtain ⟨st4, f4, s4⟩ := stands (atHead right)
+  obtain ⟨d, l, G, reading, body, node, at_, fn, read, goes, rfl⟩ := edge_at s3 s4 turn
+  have succ : d.node.evs = [.formRef "alias" (via "r")] ∧ l = 5 := by
+    have eq := Option.some.inj node
+    rw [← eq] at goes ⊢
+    exact ⟨rfl, by simpa [OwnFixture.nd] using goes⟩
+  obtain ⟨evs, rfl⟩ := succ
+  obtain ⟨h, _, same, w, tracked, _, outer, _⟩ := track
+  have agree := (outer (by rw [body, name]; decide +kernel)).1
+  rw [name, read] at agree
+  have hist := tracked.2.1
+  rw [evs] at hist
+  obtain ⟨inside, before⟩ := alias_keeps (same.trans name) hist
+  have state : entering 4 = some d.input := by
+    have state := d.state
+    have tc : d.R.tc = OwnFixture.cells := congrArg Realized.tc reading
+    have pr : d.R.pr = code.pr := congrArg Realized.pr reading
+    have prog : d.R.prog = [source] := congrArg Realized.prog reading
+    rw [fn, at_] at state
+    unfold Realized.stateAt Realized.analysis at state
+    rw [tc, pr, prog] at state
+    exact state
+  exact ⟨h, w.loc, same.trans name, before, at_join state inside (same.trans name) tracked.1.member, agree⟩
+
+/-- The state at the loop head has `r`, in the program's own reading. -/
+theorem head_state (right : Bool) : ∃ q x, x ∈ q.holders ∧ x.name = "r" ∧ x.invalid = none ∧
+    (analyzeBody (program right).tc ((program right).pr 0) source).pass.ins[5]? = some (some q) := by
+  obtain ⟨q, state, some_⟩ := (Option.any_eq_true _ _).1 rebinds
+  obtain ⟨x, mem, good⟩ := List.any_eq_true.1 some_
+  obtain ⟨name, valid⟩ := Bool.and_eq_true_iff.1 good
+  refine ⟨q, x, mem, by simpa using name, by simpa using valid, ?_⟩
+  have tc : (program right).tc = OwnFixture.cells := rfl
+  have pr : (program right).pr = code.pr := rfl
+  rw [tc, pr]
+  unfold entering at state
+  obtain ⟨o, look, same⟩ := Option.bind_eq_some_iff.1 state
+  rw [look]
+  exact congrArg some same
+
+theorem operand_read (right : Bool) {e : Nat} (he : e < 2) :
+    (first right + e, bound right) ∈ operands right 2 top := by
+  have each : e = 0 ∨ e = 1 := by omega
+  rcases each with rfl | rfl <;> cases right <;> decide +kernel
+
+theorem endpoint_sym (right : Bool) {e : Nat} (he : e < 2) :
+    Sym.at (first right + e) ∈ (incoming (first right)).syms := by
+  have each : e = 0 ∨ e = 1 := by omega
+  rcases each with rfl | rfl <;> cases right <;> decide +kernel
+
+/-- The header's equation for the formed path, one endpoint at a time. -/
+theorem renewed {right : Bool} {old next : Valuation} (agree : Joins.HeaderAgree next old 5 "r"
+      (incoming (first right)).known.root [] (incoming (first right)).known.steps) {e : Nat} (he : e < 2) :
+    next (kept e) = old (.at (first right + e)) := by
+  change Joins.HeaderAgree _ _ _ _ _ [] [.range "Array<u64>" (.at (first right)) (.at (first right + 1))] at agree
+  rw [Joins.HeaderAgree] at agree
+  have each : e = 0 ∨ e = 1 := by omega
+  rcases each with rfl | rfl
+  · exact agree.1 0 _ rfl
+  · exact agree.1 1 _ rfl
+
 /-- The final assignment gives each endpoint identity of the loop head the
 integer read when this execution formed its range. The rows' own evidence is
 the supply's; the edges and the choices are derived. -/
@@ -212,98 +304,26 @@ theorem endpoints (right : Bool)
       ∀ st f, Stands (machine right 4) 5 st f → ∀ e < 2, val (machine right 4) f (kept e) = bound right := by
   obtain ⟨val, tracks, vs, k, h⟩ := s.covered
   refine ⟨val, tracks, vs, k, h, ?_⟩
-  obtain ⟨st2, f2, s2⟩ := stands (forming right)
-  obtain ⟨st3, f3, s3⟩ := stands (joined right)
   have live : (machine right 4).ended = none := by
     have open_ : (machine right 4).ended.isNone = true := by cases right <;> decide +kernel
     simpa using open_
   obtain rfl := h.whole live
-  intro st f s4 e he
-  -- The range is formed at turn 2.
-  obtain ⟨d2, l2, G2, _, b2, node2, _, _, read2, goes2, arrived2⟩ :=
-    edge_at s2 s3 (show TurnOrigin (program right) (machine right) (fun _ => .strand []) 2 top (vs 2 top) (vs 3 top)
-      (tracks 2 top) (tracks 3 top) from (h.cut.history 2 (by decide) top).origin)
-  have succ2 : d2.node.evs = [bindRange (first right)] ∧ l2 = 4 := by
-    cases right
-    all_goals
-      have eq := Option.some.inj node2
-      rw [← eq] at goes2 ⊢
-      exact ⟨rfl, by simpa [OwnFixture.nd] using goes2⟩
-  obtain ⟨evs2, rfl⟩ := succ2
-  -- The alias is formed at turn 3.
-  obtain ⟨d3, l3, G3, reading3, b3, node3, j3, fn3, read3, goes3, arrived3⟩ :=
-    edge_at s3 s4 (show TurnOrigin (program right) (machine right) (fun _ => .strand []) 3 top (vs 3 top) (vs 4 top)
-      (tracks 3 top) (tracks 4 top) from (h.cut.history 3 (by decide) top).origin)
-  have succ3 : d3.node.evs = [.formRef "alias" (via "r")] ∧ l3 = 5 := by
-    have eq := Option.some.inj node3
-    rw [← eq] at goes3 ⊢
-    exact ⟨rfl, by simpa [OwnFixture.nd] using goes3⟩
-  obtain ⟨evs3, rfl⟩ := succ3
-  -- The state at the loop head has `r`, and its path comes with the history.
-  obtain ⟨q, state, some_⟩ := (Option.any_eq_true _ _).1 rebinds
-  obtain ⟨x, mem, good⟩ := List.any_eq_true.1 some_
-  obtain ⟨name, valid⟩ := Bool.and_eq_true_iff.1 good
-  have name : x.name = "r" := by simpa using name
-  have ins : (analyzeBody (program right).tc ((program right).pr 0) source).pass.ins[5]? = some (some q) := by
-    unfold entering at state
-    obtain ⟨o, look, same⟩ := Option.bind_eq_some_iff.1 state
-    exact look.trans (congrArg some same)
-  have readAct : f.readAct = top := s4.act
-  obtain ⟨G, paths, _⟩ := h.cut.path (Nat.le_refl 4) s4.found s4.speaks
-    (fn := 0) (j := 5) (c := source) (by rw [s4.point]; rfl) rfl ins
+  intro st f here e he
+  obtain ⟨q, x, mem, name, valid, ins⟩ := head_state right
+  have readAct : f.readAct = top := here.act
+  obtain ⟨G, paths, _⟩ := h.cut.path (Nat.le_refl 4) here.found here.speaks
+    (fn := 0) (j := 5) (c := source) (by rw [here.point]; rfl) rfl ins
   rw [readAct] at paths
-  obtain ⟨w, _, track⟩ := paths.selected x mem (by simpa using valid)
-  rw [arrived3] at track
-  obtain ⟨h3, out3, name3, w3, tr3, _, outer3, _⟩ := track
-  have agree := (outer3 (by rw [b3, name]; decide +kernel)).1
-  have hist3 := tr3.2.1
-  rw [evs3] at hist3
-  obtain ⟨in3, before3⟩ := alias_keeps (name3.trans name) hist3
-  have before3 : tracks 3 top h3 w3.loc := before3
-  rw [arrived2] at before3
-  obtain ⟨h2, _, name2, w2, tr2, _, _, fixed2⟩ := before3
-  obtain ⟨steps, same⟩ := fixed2 (by rw [b2, name3, name]; decide +kernel)
-  have hist2 := tr2.2.1
-  rw [evs2] at hist2
-  have path2 : w2.loc = incoming (first right) := formed_path (name2.trans (name3.trans name)) hist2
+  obtain ⟨w, _, track⟩ := paths.selected x mem valid
+  obtain ⟨r, l, named, before, one, agree⟩ := head_turn (h.cut.history 3 (by decide) top).origin name track
+  obtain ⟨steps, fixed⟩ := formed_turn (h.cut.history 2 (by decide) top).origin named before
   -- The join's alternatives leave the formed path only.
-  have state3 : entering 4 = some d3.input := by
-    have at_ := d3.state
-    have tc : d3.R.tc = OwnFixture.cells := congrArg Realized.tc reading3
-    have pr : d3.R.pr = code.pr := congrArg Realized.pr reading3
-    have prog : d3.R.prog = [source] := congrArg Realized.prog reading3
-    rw [fn3, j3] at at_
-    unfold Realized.stateAt Realized.analysis at at_
-    rw [tc, pr, prog] at at_
-    exact at_
-  have path3 : w3.loc = incoming (first right) :=
-    same_alternative (at_join state3 in3 (name3.trans name) tr3.1.member) (by rw [← path2]; exact steps)
-  -- The header's equation, the kept integers and the operands read.
-  rw [path3, name, read3] at agree
-  rw [path3, read2] at same
-  have operand : vs 2 top (.at (first right + e)) = bound right := by
-    refine (h.cut.chosen.accounts 2 (by decide) top).operands _ _ ?_
-    rw [operands, if_pos ⟨rfl, rfl⟩]
-    rcases e with _ | _ | e
-    · exact List.mem_cons_self
-    · exact List.mem_cons_of_mem _ List.mem_cons_self
-    · omega
-  have carried : vs 3 top (.at (first right + e)) = vs 2 top (.at (first right + e)) := by
-    refine same _ (show _ ∈ [Sym.at (first right), Sym.at (first right + 1)] from ?_)
-    rcases e with _ | _ | e
-    · exact List.mem_cons_self
-    · exact List.mem_cons_of_mem _ List.mem_cons_self
-    · omega
-  have renewed : vs 4 top (kept e) = vs 3 top (.at (first right + e)) := by
-    change Joins.HeaderAgree _ _ _ _ _ [] [.range "Array<u64>" (.at (first right)) (.at (first right + 1))] at agree
-    rw [Joins.HeaderAgree] at agree
-    rcases e with _ | _ | e
-    · exact agree.1 0 _ rfl
-    · exact agree.1 1 _ rfl
-    · omega
+  obtain rfl := same_alternative one steps
+  have operand := (h.cut.chosen.accounts 2 (by decide) top).operands _ _ (operand_read right he)
   rw [h.held 4 (Nat.le_refl 4)]
   change vs 4 f.readAct (kept e) = _
-  rw [readAct, renewed, carried, operand]
+  rw [readAct]
+  exact (renewed agree he).trans ((fixed _ (endpoint_sym right he)).trans operand)
 
 /-- The other arm's endpoints select the same empty range and have the same
 difference, and no assignment the prefix returns has them. -/
