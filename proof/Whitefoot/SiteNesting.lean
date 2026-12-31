@@ -629,7 +629,8 @@ end SiteNesting
 open SiteNesting
 
 /-- A derived site begins at an index of a block. -/
-theorem sitesOf_first {prm : RowParams} {src : Source} {s : SourceSite} (h : s ∈ sitesOf prm src) : Placed s := by
+theorem sitesOf_first {prm : RowParams} {src : Source} {s : SourceSite} (h : s ∈ sitesOf prm src) :
+    SiteNesting.Placed s := by
   obtain ⟨a, _, _, here⟩ := mem_sitesOf h
   exact (sitesFor_good prm src a).placed s here
 
