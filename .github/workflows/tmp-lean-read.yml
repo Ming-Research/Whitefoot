@@ -1,0 +1,42 @@
+name: tmp-lean-read
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  read:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      matrix:
+        run: [52998463929, 52998463903]
+    steps:
+      - name: Print the machines' timed lines and the times of what they made
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ matrix.run }}
+          R: ${{ github.repository }}
+        run: |
+          mkdir l; cd l
+          gh api "repos/$R/actions/runs/$RUN/jobs?per_page=50" -q '.jobs[]|[.id,.name]|@tsv' > jobs
+          grep 'Lean part' jobs | while IFS=$'\t' read -r id name; do
+            n=$(echo "$name" | tr -dc 0-9)
+            gh api "repos/$R/actions/jobs/$id/logs" > raw
+            grep -E 'model name.*:|Built |took proof|gave proof|room for|QUEUE [0-9]|told this|== START|== END' raw | cut -c1-200 > "log-$n"
+            gh run download "$RUN" -R "$R" -n "proof-part-$n" -D a
+            tar -I zstd -tvf a/part.tar.zst --full-time --utc | awk '$6 ~ /\.(setup\.json|trace|c\.o|so)$/ { print $4 "T" $5, $6 }' > "made-$n"
+            rm -rf a raw
+          done
+          wc -l log-* made-*
+          tar -cf - log-* made-* | xz -9 | base64 -w 180 > ../b
+          echo BEGIN-DATA; cat ../b; echo END-DATA
+      - uses: actions/cache/restore@v6
+        with:
+          path: proof/whitefoot-times
+          key: proof-times-Linux-none
+          restore-keys: proof-times-Linux-
+      - name: Print the timings
+        run: |
+          echo BEGIN-TIMES; xz -9c proof/whitefoot-times | base64 -w 180; echo END-TIMES
