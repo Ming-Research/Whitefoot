@@ -1,8 +1,13 @@
-import Std.Data.String.ToNat
-import Whitefoot.Concurrency
-import Whitefoot.OwnProofs.Overlap
+module
+
+public import Std.Data.String.ToNat
+public import Whitefoot.Concurrency
+public import Whitefoot.OwnProofs.Overlap
 
 /-! # A member's redirects preserve path order [WAIT-2] -/
+
+@[expose] public section
+
 
 namespace Kernel.JoinProtection
 

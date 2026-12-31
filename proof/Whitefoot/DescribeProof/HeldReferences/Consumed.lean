@@ -1,8 +1,10 @@
-import Whitefoot.DescriptorShape
-import Whitefoot.RowWalks
-import Whitefoot.SourceRowsProof
-import Whitefoot.DescribeProof.Expressions.AtomForms
-import Whitefoot.DescribeProof.Forms.Evaluating
+module
+
+public import Whitefoot.DescriptorShape
+public import Whitefoot.RowWalks
+public import Whitefoot.SourceRowsProof
+public import Whitefoot.DescribeProof.Expressions.AtomForms
+public import Whitefoot.DescribeProof.Forms.Evaluating
 
 /-!
 # The bindings an evaluation moves out, in the acts and in the row
@@ -17,6 +19,9 @@ satisfies `Q`. What precedes an operand passes it on (`Takes.operands`), so the
 proof only finds the operand whose acts have the consumption. The fuel of the
 row is any: a row without enough stops.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HeldReferences
 

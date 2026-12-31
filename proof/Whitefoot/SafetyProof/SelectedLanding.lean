@@ -1,15 +1,20 @@
-import Whitefoot.CallProof.ExecutionEnd
-import Whitefoot.SafetyProof.SelectedPrefix
-import Whitefoot.OwnProofs.Arrivals
-import Whitefoot.OwnProofs.WholeRuns
-import Whitefoot.DescribeProof.Prefix
-import Whitefoot.SafetyProof.CallPrefix
+module
+
+public import Whitefoot.CallProof.ExecutionEnd
+public import Whitefoot.SafetyProof.SelectedPrefix
+public import Whitefoot.OwnProofs.Arrivals
+public import Whitefoot.OwnProofs.WholeRuns
+public import Whitefoot.DescribeProof.Prefix
+public import Whitefoot.SafetyProof.CallPrefix
 
 /-! # The ownership evidence of a Reader execution
 
 A suffix of the newest-first list identifies an earlier turn, including
 its own prior list. The last turn has arrived but need not have run a row.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

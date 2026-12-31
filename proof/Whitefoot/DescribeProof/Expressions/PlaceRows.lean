@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Expressions.RunWalks
+module
+
+public import Whitefoot.DescribeProof.Expressions.RunWalks
 
 /-!
 # The parts of a place's walk (part L8, #2200)
@@ -9,6 +11,9 @@ after it. `place_cases` gives the parts of the acts. `withPlace_ranged` and
 `withRunOf_base` say that the row walks the same parts: the base (`withBase`), which gives
 the reference a run is taken of and the fuel left, and then what is done with it.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

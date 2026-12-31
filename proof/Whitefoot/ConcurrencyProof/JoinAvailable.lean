@@ -1,18 +1,20 @@
-import Whitefoot.ConcurrencyProof.Redirects
-import Whitefoot.ConcurrencyLemmas
-import Whitefoot.ConcurrencyProof.FrameStep
-import Whitefoot.ConcurrencyProof.StrandSteps
-import Whitefoot.ConcurrencyProof.CopyEntries
-import Whitefoot.ConcurrencyProof.JoinLaunch
-import Whitefoot.ConcurrencyProof.JoinWrites
-import Whitefoot.ConcurrencyProof.MemberOrdinaryPlaces
-import Whitefoot.ConcurrencyProof.MemberObjectPlaces
-import Whitefoot.ConcurrencyProof.MemberPlaceSources
-import Whitefoot.OwnProofs.Overlap
-import Whitefoot.OwnProofs.RowNext
-import Whitefoot.ConcurrencyProof.MemberLineage
-import Whitefoot.ConcurrencyProof.MemberPlaceFrame
-import Whitefoot.OwnProofs.Strands
+module
+
+public import Whitefoot.ConcurrencyProof.Redirects
+public import Whitefoot.ConcurrencyLemmas
+public import Whitefoot.ConcurrencyProof.FrameStep
+public import Whitefoot.ConcurrencyProof.StrandSteps
+public import Whitefoot.ConcurrencyProof.CopyEntries
+public import Whitefoot.ConcurrencyProof.JoinLaunch
+public import Whitefoot.ConcurrencyProof.JoinWrites
+public import Whitefoot.ConcurrencyProof.MemberOrdinaryPlaces
+public import Whitefoot.ConcurrencyProof.MemberObjectPlaces
+public import Whitefoot.ConcurrencyProof.MemberPlaceSources
+public import Whitefoot.OwnProofs.Overlap
+public import Whitefoot.OwnProofs.RowNext
+public import Whitefoot.ConcurrencyProof.MemberLineage
+public import Whitefoot.ConcurrencyProof.MemberPlaceFrame
+public import Whitefoot.OwnProofs.Strands
 
 /-! # Availability of targets and returned copies at a ready join (#1128)
 
@@ -21,6 +23,9 @@ from other branches. A change to a target would therefore require two
 branches capable of changing it. The permission compares those branches
 even when their two steps are witnessed by different paths to the join.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace JoinProtection
@@ -108,7 +113,7 @@ private theorem setCountsAt (m : Machine P) (o : StrandId) (cs : Counts) :
 
 /-- Allocation is contiguous even for a launch with no new strands.
 Each new membership records the offset used to allocate its strand. -/
-private structure Installed (before after : Machine P) (o : StrandId)
+structure Installed (before after : Machine P) (o : StrandId)
     (site first size : Nat) (ids : List StrandId) : Prop where
   allocated : ∀ z ∈ ids, ∃ j, j < size ∧ z = o ++ [(before.counts o).started + j]
   keys : ∀ z key, (z, key) ∈ after.members → (z, key) ∉ before.members →
@@ -213,11 +218,11 @@ private theorem pairAt {o : StrandId} {site count i j : Nat} {a d : FootAccess Q
 /-- How a child's write reaches the target: at a root of the child's own,
 or from above the target and under no original cell, since a write
 under a cell would reach a private copy. -/
-private def Hits (b : MemberSite P) (z : StrandId) (a : Access) (p : Place) : Prop :=
+def Hits (b : MemberSite P) (z : StrandId) (a : Access) (p : Place) : Prop :=
   (OwnRoot z a.place.root ∧ a.place.root = p.root) ∨
     (a.place.covers p = true ∧ ∀ cl ∈ b.cells, cl.places.covers a.place ≠ true)
 
-private theorem Hits.root {z : StrandId} {a : Access} (h : Hits b z a p) :
+theorem Hits.root {z : StrandId} {a : Access} (h : Hits b z a p) :
     a.place.root = p.root := by
   rcases h with ⟨_, e⟩ | ⟨cover, _⟩
   · exact e
@@ -225,7 +230,7 @@ private theorem Hits.root {z : StrandId} {a : Access} (h : Hits b z a p) :
 
 /-- A change made below a direct child must be visible to the permission
 at the common site. -/
-private structure Change (V : Views Q) (den : Denotes Q) (m : Machine P)
+structure Change (V : Views Q) (den : Denotes Q) (m : Machine P)
     (b : MemberSite P) (ids : List StrandId) (p : Place) (origin : StrandId) : Prop where
   witness : ∃ z key a, z ∈ ids ∧ b.Starts z key ∧ z <+: origin ∧
     AccessCovered V den m z key a ∧ a.writes = true ∧ Hits b z a p
@@ -650,7 +655,7 @@ private theorem protectedTarget (facts : MemberFacts c env J V den T m)
 
 /-- Facts from a completed child's comparison and the contribution law
 at its actual initial copies. -/
-private structure Returned (c : C) (env : Env) (T : CellDomain)
+structure Returned (c : C) (env : Env) (T : CellDomain)
     (m : Machine P) (b : MemberSite P) (z : StrandId) (key : MemberKey)
     (child : Strand P) (u : Machine P) : Prop where
   done : child.completed = true

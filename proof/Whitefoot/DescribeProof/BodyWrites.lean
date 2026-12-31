@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.AfterReturn
-import Whitefoot.DescribeProof.BodyKept
-import Whitefoot.ConcurrencyProof.FrameStep
-import Whitefoot.DescribeProof.JoinDeclaration
-import Whitefoot.OwnProofs.OwedRetire
+module
+
+public import Whitefoot.DescribeProof.AfterReturn
+public import Whitefoot.DescribeProof.BodyKept
+public import Whitefoot.ConcurrencyProof.FrameStep
+public import Whitefoot.DescribeProof.JoinDeclaration
+public import Whitefoot.OwnProofs.OwedRetire
 
 /-!
 # The caller's store after returning to bindings (part L8, #2187)
@@ -12,6 +14,9 @@ stores outside the pending destinations, adding each back when written.
 This works for a single declaration, the fields of a tuple and the slots
 of a later row, including the case of no destinations.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

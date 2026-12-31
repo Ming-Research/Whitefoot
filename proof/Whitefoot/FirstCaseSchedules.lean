@@ -1,5 +1,10 @@
-import Whitefoot.FirstCase
-import Whitefoot.ConcurrencyProof.MemberRestrict
+module
+
+import all Init.Data.String.Defs
+import all Init.Data.Repr
+import all Init.Data.ToString.Extra
+public import Whitefoot.FirstCase
+public import Whitefoot.ConcurrencyProof.MemberRestrict
 
 /-!
 # The first case's two schedules
@@ -19,6 +24,9 @@ be a prefix of the other, while the first holds the started context's begin
 and not the root context's atomic effect, and the trace before the second
 holds that effect and not that begin.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,9 +1,11 @@
-import Whitefoot.DescribeProof.Expressions.ElementStops
-import Whitefoot.DescribeProof.Expressions.PlaceIs
-import Whitefoot.DescribeProof.Expressions.RunNames
-import Whitefoot.DescribeProof.Expressions.RunStops
-import Whitefoot.DescribeProof.Expressions.RunsFormed
-import Whitefoot.DescribeProof.Expressions.WildNames
+module
+
+public import Whitefoot.DescribeProof.Expressions.ElementStops
+public import Whitefoot.DescribeProof.Expressions.PlaceIs
+public import Whitefoot.DescribeProof.Expressions.RunNames
+public import Whitefoot.DescribeProof.Expressions.RunStops
+public import Whitefoot.DescribeProof.Expressions.RunsFormed
+public import Whitefoot.DescribeProof.Expressions.WildNames
 
 /-!
 # Places and runs in the induction (part L8, #2200)
@@ -24,6 +26,9 @@ walker, and each field names where it is used:
 - `elements`: that a place reached through a reference to a run starts in that run at each
   cut of its later acts.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

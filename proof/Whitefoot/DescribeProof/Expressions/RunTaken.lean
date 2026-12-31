@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Expressions.LaterUses
-import Whitefoot.DescribeProof.Expressions.RunForms
+module
+
+public import Whitefoot.DescribeProof.Expressions.LaterUses
+public import Whitefoot.DescribeProof.Expressions.RunForms
 
 /-!
 # The act that forms a run names the run the row made (part L8, #2200)
@@ -14,6 +16,9 @@ The endpoints stand for the row's (`EndsHold`), the base is known, and a referen
 valid and selects one target. When the base is storage, the version of a parameter's
 referent must also have the selected slots and the tags above them.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

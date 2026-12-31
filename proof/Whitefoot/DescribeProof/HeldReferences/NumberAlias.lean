@@ -1,6 +1,11 @@
-import Whitefoot.DescribeProof.HeldReferences.NumberActs
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.NumberActs
 
 /-! # Reborrowing a scalar from the fixed table -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HeldReferences
 

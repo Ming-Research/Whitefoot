@@ -1,11 +1,16 @@
-import Whitefoot.MemberSelections
-import Whitefoot.OwnProofs.RowPart
+module
+
+public import Whitefoot.MemberSelections
+public import Whitefoot.OwnProofs.RowPart
 
 /-! # Ordered members at a cut inside a row
 
 The two executions have the same access index even when a write also
 records a binding. The comparison keeps the unexecuted continuations.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

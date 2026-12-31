@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.BindingRows
-import Whitefoot.DescribeProof.JoinArguments
-import Whitefoot.DescribeProof.JoinDeclaration
+module
+
+public import Whitefoot.DescribeProof.BindingRows
+public import Whitefoot.DescribeProof.JoinArguments
+public import Whitefoot.DescribeProof.JoinDeclaration
 
 /-!
 # Delivering the value of a started call (part L8, #2187)
@@ -10,6 +12,9 @@ return. That same return supplies the frame for its guarantees. The only
 act on the continuation is the declaration of the result, even when
 another join at the same site follows immediately.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

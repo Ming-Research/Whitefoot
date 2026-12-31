@@ -1,9 +1,14 @@
-import Whitefoot.ReadProgram.BindingNames
+module
+
+public import Whitefoot.ReadProgram.BindingNames
 
 /-! A second occurrence of a struct can have different offsets and names.
 A clause read uses the shape of the relation and the values of its literals.
 The lengths of callee paths can also differ, so the bound on the second
 read must come from the second tree. -/
+
+@[expose] public section
+
 namespace Kernel.ReadProgram.Declarations.Transfer
 open DeliveryProof ReadRecords
 

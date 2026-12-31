@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.HeldReferences.NumberHeader
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.NumberHeader
 
 /-! # Projected lengths at the first arrival and the back edge
 
@@ -6,6 +8,9 @@ The capture at entry and its current projection have the same number
 of slots. Mixing the two therefore preserves precisely the size needed
 for the saved location. This proof precedes coverage of the header.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HeldReferences
 

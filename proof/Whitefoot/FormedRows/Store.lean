@@ -1,6 +1,11 @@
-import Whitefoot.FormedRows.Updates
+module
+
+public import Whitefoot.FormedRows.Updates
 
 /-! # Assignment rows and shared control phases -/
+
+@[expose] public section
+
 
 namespace Kernel.FormedRows
 

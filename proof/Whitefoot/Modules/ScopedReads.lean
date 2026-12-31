@@ -1,5 +1,7 @@
-import Whitefoot.TypeProof.Interfaces
-import Whitefoot.TypeProof.ReportModules
+module
+
+public import Whitefoot.TypeProof.Interfaces
+public import Whitefoot.TypeProof.ReportModules
 
 /-!
 # What chapter 5's judgments read of typing (part L13)
@@ -9,6 +11,9 @@ those of the module they judge, and no other judgment of chapter 5 reads
 any. So each of the others gives the rejections it gives after erasure, and
 these three depend on a record only through its projection to that module.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.Modules
 

@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.RootTypes.Evaluated
+module
+
+public import Whitefoot.DescribeProof.RootTypes.Evaluated
 
 /-!
 # The types the source fixes are those of the values (#2031)
@@ -13,6 +15,9 @@ through the tree the source wrote (`PartMove.written`). So its value has the
 type the reading gives it wherever the roots have the types of the bindings
 (`walk_typed`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.RootTypes
 

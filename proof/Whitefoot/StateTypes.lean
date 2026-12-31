@@ -1,4 +1,6 @@
-import Whitefoot.StateSourceEdges
+module
+
+public import Whitefoot.StateSourceEdges
 
 /-!
 # The types a reading gives are those the source writes
@@ -22,6 +24,9 @@ form says so (`fixedType`).
 A name `σ.named` does not give, of a struct or a host type for one, is tied
 by its uses alone: the same type node has one type at each.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

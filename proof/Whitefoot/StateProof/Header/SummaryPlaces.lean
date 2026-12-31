@@ -1,5 +1,7 @@
-import Whitefoot.StateProof.Header.HeldPlaces
-import Whitefoot.StateProof.Header.SavedNames
+module
+
+public import Whitefoot.StateProof.Header.HeldPlaces
+public import Whitefoot.StateProof.Header.SavedNames
 
 /-!
 # A saved location as the source of a later reference [STATE-5]
@@ -8,6 +10,9 @@ The incoming location's steps below a cover are still available as
 a witness. Plain locations instead acquire fresh subscript names.
 The same change of steps works for every content of the root.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.StateProof.SavedInput
 

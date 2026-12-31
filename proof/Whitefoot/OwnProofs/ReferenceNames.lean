@@ -1,11 +1,13 @@
-import Whitefoot.OwnProofs.CallCover
-import Whitefoot.OwnProofs.ExitPending
-import Whitefoot.OwnProofs.OwedBinding
-import Whitefoot.OwnProofs.RowBinding
-import Whitefoot.OwnProofs.RowEditFacts
-import Whitefoot.OwnProofs.RowPrefixReferences
-import Whitefoot.OwnProofs.StateRuns
-import Whitefoot.OwnProofs.Strands
+module
+
+public import Whitefoot.OwnProofs.CallCover
+public import Whitefoot.OwnProofs.ExitPending
+public import Whitefoot.OwnProofs.OwedBinding
+public import Whitefoot.OwnProofs.RowBinding
+public import Whitefoot.OwnProofs.RowEditFacts
+public import Whitefoot.OwnProofs.RowPrefixReferences
+public import Whitefoot.OwnProofs.StateRuns
+public import Whitefoot.OwnProofs.Strands
 
 /-!
 # Part L4, block E (#1630): the bindings that can hold a reference
@@ -23,6 +25,9 @@ that hold values (`ExitHistory.DueBinding`), so such a binding holds no
 reference when its release runs: `wholeBindingReleaseHoldsNoRef`, the premise
 of `OwedBindingStepAgrees`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ReferenceNames

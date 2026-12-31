@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.LedExpressions
+module
+
+public import Whitefoot.DescribeProof.LedExpressions
 
 /-!
 # Path sources at calls and moves (#2191)
@@ -7,6 +9,9 @@ The target of an update is evaluated with the first argument. The second
 transfer contains only its write. If it writes a root directly the root
 is local, since a place reached through a parameter retains its reference.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.LedAlike
 

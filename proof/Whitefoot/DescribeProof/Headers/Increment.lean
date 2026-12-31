@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.ClauseReads.RootsLive
-import Whitefoot.DescribeProof.Headers.Bound
-import Whitefoot.DescribeProof.Headers.Further
-import Whitefoot.DescribeProof.ClauseReads.HeaderReads
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.RootsLive
+public import Whitefoot.DescribeProof.Headers.Bound
+public import Whitefoot.DescribeProof.Headers.Further
+public import Whitefoot.DescribeProof.ClauseReads.HeaderReads
 
 /-!
 # The counter at two visits (part L8, #2265)
@@ -10,6 +12,9 @@ The back edge has a value for the counter. Its checked sum therefore has
 both operands, and the operand named at the header still holds the value
 it had at the last visit.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Headers
 

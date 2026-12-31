@@ -1,6 +1,8 @@
-import Whitefoot.CallProof.FrameMoves
-import Whitefoot.CallProof.Standing
-import Whitefoot.ConcurrencyProof.JoinsOwed
+module
+
+public import Whitefoot.CallProof.FrameMoves
+public import Whitefoot.CallProof.Standing
+public import Whitefoot.ConcurrencyProof.JoinsOwed
 
 /-!
 # What the points of one activation share
@@ -13,6 +15,9 @@ once it holds of one (`path_facing`): of a source's code, the function.
 Nothing here formalizes a sentence of the specification: it is proof machinery
 over the machine's steps.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace CallProof

@@ -1,8 +1,13 @@
-import Whitefoot.ReadProgram.InvariantTransport
-import Whitefoot.ReadRecords.LiteralsProof
+module
+
+public import Whitefoot.ReadProgram.InvariantTransport
+public import Whitefoot.ReadRecords.LiteralsProof
 /-! A tree rebuilt from tokens may have generated names, while grammar
 unambiguity applies to shaped tokens. Replace each generated name by an
 ordinary name in its own terminal class, and forget token positions. -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram.Declarations.Transfer
 open DeliveryProof ReadRecords

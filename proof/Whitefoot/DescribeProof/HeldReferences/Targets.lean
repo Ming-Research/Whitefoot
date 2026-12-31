@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.HeldReferences.Kept
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.Kept
 
 /-!
 # A target that stays selected as the store changes
@@ -8,6 +10,9 @@ extends leads, and whether the array of a run holds a value, which
 is no place that a reference to one place names. A change that keeps these keeps the
 target selected (`targetAt_moved`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

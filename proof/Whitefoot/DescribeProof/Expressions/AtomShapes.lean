@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Expressions.OperandTrees
+module
+
+public import Whitefoot.DescribeProof.Expressions.OperandTrees
 
 /-!
 # The trees of an atom (part L8, #2182)
@@ -9,6 +11,9 @@ forms (`atom_shape`). At the second row of a statement that moves a part an
 atom is one over the held values. It borrows a place where the atom the source
 wrote for it does (`outright_back`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

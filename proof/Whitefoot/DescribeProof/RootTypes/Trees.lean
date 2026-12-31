@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.Expressions.Listed
-import Whitefoot.StateReading
-import Whitefoot.StatementNodes
-import Whitefoot.ReadTreesProof
+module
+
+public import Whitefoot.DescribeProof.Expressions.Listed
+public import Whitefoot.StateReading
+public import Whitefoot.StatementNodes
+public import Whitefoot.ReadTreesProof
 
 /-!
 # The trees a function types (#2031)
@@ -10,6 +12,9 @@ Each declaration is readable (`StateReading.derived`). So a word of the source d
 do, and a range step writes its bracket, then an atom (`Fit`). Both hold at
 every node of each expression a function types (`typed_fit`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.RootTypes
 

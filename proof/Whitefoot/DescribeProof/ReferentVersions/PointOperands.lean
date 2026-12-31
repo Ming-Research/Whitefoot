@@ -1,12 +1,17 @@
-import Whitefoot.DescribeProof.ReferentVersions.EdgeOperands
-import Whitefoot.DescribeProof.HeldReferences.CallVersions
-import Whitefoot.DescribeProof.HeldReferences.Continuation
-import Whitefoot.DescribeProof.HeldReferences.HeaderRoots
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.EdgeOperands
+public import Whitefoot.DescribeProof.HeldReferences.CallVersions
+public import Whitefoot.DescribeProof.HeldReferences.Continuation
+public import Whitefoot.DescribeProof.HeldReferences.HeaderRoots
 
 /-! # Selection at the boundaries between transfers
 
 Each transfer starts with the current bindings. At a continuation
 the result is also available, with no known reference targets. -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

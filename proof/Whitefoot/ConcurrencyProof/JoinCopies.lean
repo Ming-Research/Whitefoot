@@ -1,7 +1,9 @@
-import Whitefoot.ConcurrencyProof.JoinAvailable
-import Whitefoot.ConcurrencyProof.CopyEntries
-import Whitefoot.ConcurrencyProof.ReplaySides
-import Whitefoot.ConcurrencyProof.StorePut
+module
+
+public import Whitefoot.ConcurrencyProof.JoinAvailable
+public import Whitefoot.ConcurrencyProof.CopyEntries
+public import Whitefoot.ConcurrencyProof.ReplaySides
+public import Whitefoot.ConcurrencyProof.StorePut
 
 /-! # Starts of a member's copies with chosen values
 
@@ -13,6 +15,9 @@ is one run, and an access lies under one part's copy, so they are finitely many
 (`usedParts`). `vary` gives a store in which these parts hold chosen values and
 every other element of a family reads as at the launch.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -168,7 +173,7 @@ theorem markTargets {C : Type} [Code C P] {c : C} {env : Env} {b : MemberSite P}
 /-! ## Copies with given values -/
 
 /-- The payload of an entry that holds a value, or nothing. -/
-private def payload : Option Owned → Parts
+def payload : Option Owned → Parts
   | some v => .full v .nil
   | none => .vacant .nil
 
@@ -179,7 +184,7 @@ private theorem payload_at (x : Option Owned) : (Owned.agg false 1 (payload x)).
   cases x <;> simp [payload, Owned.at?, Parts.get?]
 
 /-- The value an owned copy holds. -/
-private def content : Option Held → Option Owned
+def content : Option Held → Option Owned
   | some (.owned v) => some v
   | _ => none
 
@@ -210,7 +215,7 @@ private theorem entries (w : EntryFill) (f : Nat → Option Owned) : ∀ ks : Li
       exact others n fun mem => out (List.mem_cons_of_mem _ mem)
 
 /-- The part of cell number `i` whose copy is the entry `n`. -/
-private def entryPart (cl : Cell) (e : Elements) (i n : Nat) : CellPart :=
+def entryPart (cl : Cell) (e : Elements) (i n : Nat) : CellPart :=
   { index := i, sub := [n, 0], cell := ⟨cl.cell.root, cl.cell.path ++ e.path n⟩, family := cl.family }
 
 private theorem part_one {cells : List Cell} {i : Nat} {cl : Cell} (at_ : cells[i]? = some cl)
@@ -395,7 +400,7 @@ theorem coveredParts {cells : List Cell} {G : CellPart → Prop} (inside : ∀ x
       · exact all x y g q mem cover
 
 /-- The places a machine's trace accesses. -/
-private def accessed (u : Machine P) : List Place :=
+def accessed (u : Machine P) : List Place :=
   u.trace.toList.filterMap fun e => match e.kind with
     | .access a => some a.place
     | _ => none

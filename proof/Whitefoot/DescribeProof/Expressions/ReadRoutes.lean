@@ -1,5 +1,7 @@
-import Whitefoot.StateProof.CallReads
-import Whitefoot.StateProof.ReadKey
+module
+
+public import Whitefoot.StateProof.CallReads
+public import Whitefoot.StateProof.ReadKey
 
 /-!
 # The one target a read through a reference selects (part L8, #2181)
@@ -12,6 +14,9 @@ out give none. `readTargets_selected` is that at an arrival the two select the
 same target, where the state keeps the inputs the target's conditions name
 (`InputsKept`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

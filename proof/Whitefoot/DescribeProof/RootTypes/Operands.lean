@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.RootTypes.Names
+module
+
+public import Whitefoot.DescribeProof.RootTypes.Names
 
 /-!
 # The values a part move holds are ones the reading types (#2031)
@@ -11,6 +13,9 @@ destructuring moves is one, though the source writes no atom for it. The first
 row has acts only where no part it moves is a measure (`partMoveActs`), and
 then the part has as a place the type its move has (`held_read`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.RootTypes
 

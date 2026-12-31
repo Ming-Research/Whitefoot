@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Formed
-import Whitefoot.RowActsStatements
+module
+
+public import Whitefoot.DescribeProof.Formed
+public import Whitefoot.RowActsStatements
 
 /-!
 # The trees of a statement that the reading types (part L8, #1998)
@@ -15,6 +17,9 @@ An expression over held values is there through the tree the source wrote for
 it (`PartMove.written`), which `DescribeProof/RootTypes/Restored.lean` proves to
 be the source's own.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Listed
 

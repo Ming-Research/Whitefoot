@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Forms.Held
-import Whitefoot.DescribeProof.Headers.Stays
-import Whitefoot.DescribeProof.ReferencesSelect.JoinRecords
+module
+
+public import Whitefoot.DescribeProof.Forms.Held
+public import Whitefoot.DescribeProof.Headers.Stays
+public import Whitefoot.DescribeProof.ReferencesSelect.JoinRecords
 
 /-!
 # An iteration takes no join the entering state names (part L8, #2183)
@@ -12,6 +14,9 @@ names a join, and a join is formed only where no input names it. So the joins of
 the body are others than those the entering state names, whose inputs are at each
 further iteration what they were at the one before (`next_took`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Headers
 

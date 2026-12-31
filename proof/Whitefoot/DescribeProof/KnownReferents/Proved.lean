@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.KnownReferents.Statements
+module
+
+public import Whitefoot.DescribeProof.KnownReferents.Statements
 
 /-!
 # A binding with a known referent keeps its version (part L8, #2193)
@@ -7,6 +9,9 @@ The walks expose the declaration and version to other proofs, including
 the agreement of root keys. The state invariant also holds at prefixes
 ending between the formation of a reference and its declaration.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof.KnownReferents

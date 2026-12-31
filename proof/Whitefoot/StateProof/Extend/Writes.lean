@@ -1,4 +1,6 @@
-import Whitefoot.StateProof.Extend.Reads
+module
+
+public import Whitefoot.StateProof.Extend.Reads
 
 /-!
 # Writes keep a state well formed
@@ -10,6 +12,9 @@ stays well formed, where the versions' names are new to the state
 (`VersionName`) and what the versions read is there. `writeThrough_wf` holds
 for a write at the path of each target and for a call's effect region alike.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

@@ -1,4 +1,6 @@
-import Whitefoot.CarriedLimit
+module
+
+public import Whitefoot.CarriedLimit
 
 /-!
 # The statements of part L11
@@ -7,6 +9,9 @@ Each statement is a closed `Prop`; the proofs are in
 `CarriedProofs.lean`, and those of the limit on carried invariants in
 `CarriedLimitProofs.lean`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

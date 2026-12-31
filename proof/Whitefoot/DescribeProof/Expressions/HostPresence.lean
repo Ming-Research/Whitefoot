@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Expressions.InstanceEnds
-import Whitefoot.DescribeProof.Forms.ArgumentUpdate
-import Whitefoot.RowActsStatements.HostArgumentBorrows
+module
+
+public import Whitefoot.DescribeProof.Expressions.InstanceEnds
+public import Whitefoot.DescribeProof.Forms.ArgumentUpdate
+public import Whitefoot.RowActsStatements.HostArgumentBorrows
 
 /-!
 # Direct borrows in a completed instance call (#2154)
@@ -9,6 +11,9 @@ A supplied body retains its arguments. For a host, use the actual
 argument cuts instead. After a move, compare the two stores at each
 cut, before subsequent operands can change the borrowed location.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CallTaken
 

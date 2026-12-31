@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Expressions.PlaceReferences
+module
+
+public import Whitefoot.DescribeProof.Expressions.PlaceReferences
 
 /-!
 # What a place through a reference has where it is used (part L8, #2200)
@@ -8,6 +10,9 @@ acts type the reference and the steps after it (`OnEdge.ref_selects`), the premi
 references say what it refers to (`through_known`), and acceptance settled each step
 (`ref_step`). `formal_base` gives what a later act that goes to a parameter's referent asks.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

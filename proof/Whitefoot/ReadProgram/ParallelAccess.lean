@@ -1,7 +1,12 @@
-import Whitefoot.ReadProgram.Functions
-import Whitefoot.CallOperands
+module
+
+public import Whitefoot.ReadProgram.Functions
+public import Whitefoot.CallOperands
 
 /-! Accesses of a member, indexed by the ownership and call readers' common nodes. -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram
 open CallPlaces

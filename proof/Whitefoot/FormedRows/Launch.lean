@@ -1,11 +1,16 @@
-import Whitefoot.FormedRows.Points
-import Whitefoot.RowReasons
+module
+
+public import Whitefoot.FormedRows.Points
+public import Whitefoot.RowReasons
 
 /-! # The points reached by a launch
 
 The starter goes on at the statement continuation of the last member
 or at the row that restores the loop binder. Each member starts in its own region.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormedRows
 

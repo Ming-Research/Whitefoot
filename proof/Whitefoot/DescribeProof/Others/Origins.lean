@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.SiteFrames
+module
+
+public import Whitefoot.DescribeProof.SiteFrames
 
 /-!
 # Whose activation a frame is read in (part L8, #2021)
@@ -12,6 +14,9 @@ of the activation the frame is read in is of such an origin (`placed_origin`).
 Nothing here formalizes a sentence of the specification: it is proof machinery
 over the machine's steps.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Origins
 
