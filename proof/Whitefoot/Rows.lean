@@ -1,3 +1,4 @@
+import Whitefoot.DescriptorBorrow
 import Whitefoot.Permission
 import Whitefoot.Constructs
 import Whitefoot.Forward
@@ -471,6 +472,8 @@ structure RowParams where
   /-- Part L4's subscript cell for the base type at this source step.
   Without the cell the row cannot determine which places to read. -/
   subscript : Source → Tree → Option Subscript := fun _ _ => none
+  /-- Storage cells at the base place of a segment or page selector [REF-4]. -/
+  storage : Source → Tree → Option SelectorCells := fun _ _ => none
   /-- Part L3, typing [OP-4]: how the subscript at this source step selects of a
   map, or none where its base is no map. -/
   key : Source → Tree → Option KeyOffset := fun _ _ => none
@@ -1611,6 +1614,19 @@ def withRun {Q : Type} (sub? : Option Subscript) (base lo hi : Held) (k : Held �
       | .owned _ => .outside "a referent step of a value that is no reference"
   | _, _ => .outside "a run endpoint that is no u64"
 
+/-- The index is evaluated before the descriptor. Use the ordinary slot
+walk on the resulting interval, preserving the base and its key sets. -/
+def withDescriptor {Q : Type} (d : DescriptorBorrow) (q : KeyedPlace) (idx : Held)
+    (k : Held → Row Q) : Row Q :=
+  match selectorWord idx with
+  | none => .outside "a subscript offset that is no u64"
+  | some i =>
+    .read (q.place.below [d.selector.word]) fun v =>
+      match d.selector.extent i v with
+      | none => .outside "a run past the elements of the run it is taken of"
+      | some (lo, hi) =>
+        withRun (some d.sub) q.borrowed (.owned (.int 64 false lo)) (.owned (.int 64 false hi)) k
+
 mutual
 -- spec TABLE.construct c51b75732f0b7220
 -- spec TABLE.construct 18c4208b99c1e6df
@@ -1651,7 +1667,14 @@ def withAtom {Q : Type} (prm : RowParams) (src : Source) (act : ActId) (scope : 
               withPlace prm src act scope fuel holder fun q =>
                 .read q.place (withEntriesLength fun p keys => k (.ref p keys))
             | none => .outside "a length of a place that selects no entries"
-          | _ => withPlace prm src act scope fuel p fun q => k q.borrowed
+          | _ =>
+            match descriptorBorrow? (prm.storage src) p with
+            | some d =>
+              withPlace prm src act scope fuel d.base fun q =>
+                match d.index with
+                | some a => withAtom prm src act scope fuel a fun h => withDescriptor d q h k
+                | none => withDescriptor d q (.owned (.int 64 false 0)) k
+            | none => withPlace prm src act scope fuel p fun q => k q.borrowed
     | [p] =>
       match measured? prm src p with
       | some (b, .constant n) => withPlace prm src act scope fuel b fun _ => k (.owned (.int 64 false n))

@@ -2,7 +2,7 @@
 # Exercise both public Make recipes without recursively running the gate.
 # Only the group and the two base consumers need to execute their commands.
 set -eu
-unset MAKEFLAGS MFLAGS MAKEOVERRIDES TOOLCHAIN_READY
+unset MAKEFLAGS MFLAGS MAKEOVERRIDES TOOLCHAIN_READY DIRECT_OMIT
 unset REVIEW_BASE DESIGN_REVIEW_BASE STATIC_BASE_SELECTED
 work=$(mktemp -d "${TMPDIR:-/tmp}/whitefoot-static.XXXXXX")
 trap 'rm -rf "$work"' EXIT
@@ -92,4 +92,18 @@ check check-group pinned compiler/lint
 check static resolved safety-claims
 check check-group missing ''
 check static empty ''
+
+# The direct command starts the same group in parallel. Every stage must
+# still run once. Wait for both failures and name them in inventory order.
+: > stages
+mode=pinned failures='spec-form compiler/lint'
+export mode failures
+if WHITEFOOT_PARALLEL_STATIC=1 make --no-print-directory check-group GROUP=static \
+    CHECK_RUN="sh $work/runner" REVIEW_BASE=pinned > output 2>&1; then
+    bad 'parallel failure lost'
+fi
+printf '%s\n' $outer | sort > expected
+sort stages > actual
+diff -u expected actual || bad 'parallel inventory differs'
+grep -Fx "Failed stages: $failures" output >/dev/null || bad 'parallel failure summary'
 exit "$errors"
