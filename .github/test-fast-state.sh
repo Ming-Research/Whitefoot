@@ -36,7 +36,7 @@ settings=$(dirname "$script")/fast-cargo.toml
 work=$(mktemp -d "${TMPDIR:-/tmp}/whitefoot-fast-state.XXXXXX")
 # The CI job's own runner directory and environment file stay out of reach:
 # each run of the script below is given a job's own (job).
-unset RUNNER_TEMP GITHUB_ENV
+unset RUNNER_TEMP GITHUB_ENV CARGO_PROFILE_GATE_LTO
 real_bwrap=$(command -v bwrap || :)
 export HOME=$work/home
 mkdir -p "$HOME" "$work/jobs" "$work/bin"
@@ -335,7 +335,7 @@ if [ -n "$real_bwrap" ] && "$real_bwrap" --dev-bind / / -- true 2> /dev/null; th
     test "$seen" = "$root/box/src
 two"
 else
-    echo "test-fast-state: bwrap cannot make a box on this machine, so no real box was checked"
+    echo "test-fast-state: the real box is skipped: bwrap cannot make one on this machine"
 fi
 
 # `select`: the programs whose top modules begin the names, or whose roots
