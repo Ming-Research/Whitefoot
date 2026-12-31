@@ -523,8 +523,8 @@ theorem exact_from_row {σ : StateSetting} {st : State σ} {before : List (Act �
             ∀ y, stepsFrom tc val store z p.steps = some y → CallReplay.Walk tc val store rt z p.steps y))
     (saved : Nat × String → Option Sel) :
     ∃ walk, LocStands tc val a.store act saved (.path p) walk ∧ cap.IsPrefix walk := by
-  obtain ⟨walk, last, prefix⟩ := host_exact_stands (cap := cap) holds saved
-  refine ⟨walk, exact_before_arguments acts formed taken inhabited whole law ?_, prefix⟩
+  obtain ⟨walk, last, leading⟩ := host_exact_stands (cap := cap) holds saved
+  refine ⟨walk, exact_before_arguments acts formed taken inhabited whole law ?_, leading⟩
   obtain ⟨r, ss⟩ := p
   have now : (⟨r, ss⟩ : RPlace T).Stands tc val store act walk := ⟨last.held, last.select⟩
   have prior : (⟨r, ss⟩ : RPlace T).Stands tc val a1.store act walk := by
