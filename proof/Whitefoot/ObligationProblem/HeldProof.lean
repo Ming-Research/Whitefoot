@@ -830,7 +830,7 @@ theorem run_deref_held (hm : ModelsUnder σ st f v) (hsrc : CountedSources σ st
 
 theorem runType_held (hm : ModelsUnder σ st f v) (hsrc : CountedSources σ st v f us) {bs : List Binder}
     {gs : List Rel} (hbs : eachTuple σ.toRelSetting (fun _ => True) f bs) {t : Term} {ty : σ.Ty}
-    (solid : Solid (Backed f us) t) (h : runType st us bs t = some ty) :
+    (solid : Solid (Backed f us) t.norm) (h : runType st us bs t = some ty) :
     InScope f bs gs fun g => ∃ s b es ks e,
       readAt σ.toRelSetting g false t = some (.through s (.range b es ks), ty, e) ∧ ElementsHeld σ s ty es := by
   have base : ∀ {x : String} {a : Bool}, Backed f us x a →
@@ -847,8 +847,10 @@ theorem runType_held (hm : ModelsUnder σ st f v) (hsrc : CountedSources σ st v
       rfl
   unfold runType at h
   split at h
-  · exact base (a := false) (by simpa only [Solid] using solid) h
-  · exact base (a := true) (by simpa only [Solid] using solid) h
+  · exact base (a := false)
+      (by simpa only [Solid] using (show Solid (Backed f us) (.deref (.name _)) from solid)) h
+  · exact base (a := true)
+      (by simpa only [Solid] using (show Solid (Backed f us) (.deref (.entry (.name _))) from solid)) h
   · cases h
 
 /-- A term `heldType` gives a type is no direct count. -/
@@ -936,6 +938,7 @@ theorem heldType_held (laws : StateLaws σ) (hm : ModelsUnder σ st f v) (hsrc :
     have solid : Solid (Backed f us) t.norm := by
       simpa only [Solid] using (show Solid (Backed f us) (.payload t.norm vn fl) from hs)
     have kept : TermKept (Backed f us) t := termKept_iff.2 (Or.inr solid)
+    have named : RelKept (Backed f us) (.isV t false vn) := kept
     unfold heldType at h
     obtain ⟨ty0, h0, h⟩ := rel_bind_some h
     split at h
@@ -947,7 +950,7 @@ theorem heldType_held (laws : StateLaws σ) (hm : ModelsUnder σ st f v) (hsrc :
         cases t <;> first | rfl | (unfold heldType at h0; cases h0)
       have H := heldType_held laws hm hsrc hask scope hbs t ty0 solid h0
       refine (H.and (hask.scoped scope (H.mono fun g hg => heldRels_true laws hg) (heldRels_kept kept)
-        (fun bs => kept bs) hc)).mono fun g hg => ?_
+        named hc)).mono fun g hg => ?_
       obtain ⟨⟨_, s, q, e, w, hr, ho, ht⟩, hv⟩ := hg
       have hval : (Cursor.place s q).value? = some w := (Frozen.place_value s q).trans ho
       have hop : variantOperand σ.toRelSetting g t = some (ty0, w) := by
@@ -985,7 +988,9 @@ theorem heldType_held (laws : StateLaws σ) (hm : ModelsUnder σ st f v) (hsrc :
     · cases h
   | .index t i, ty, hs, h => by
     have hs' : Solid (Backed f us) t.norm ∧ Tame (Backed f us) i.norm := by
-      simpa only [Solid] using (show Solid (Backed f us) (.index t.norm i.norm) from hs)
+      have parts : Solid (Backed f us) (.index t.norm i.norm) := hs
+      simp only [Solid] at parts
+      exact parts
     obtain ⟨solid, tame⟩ := hs'
     have ki : TermKept (Backed f us) i := termKept_iff.2 tame
     have zero : RelKept (Backed f us) (.cmp .le (.lit 64 false 0) i) := cmp_kept (lit_kept _ _ _) ki

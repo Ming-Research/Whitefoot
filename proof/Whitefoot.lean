@@ -207,6 +207,7 @@ public import Whitefoot.StateProof.ReadMap.Through
 public import Whitefoot.StateProof.ReadMap.Read
 public import Whitefoot.StateProof.ReadMap.Clause
 public import Whitefoot.StateProof.ReadMap.Measured
+public import Whitefoot.StateProof.ReadMap.Counts
 public import Whitefoot.StateProof.ReadMap
 public import Whitefoot.StateProof.Frozen
 public import Whitefoot.StateProof.FrozenValue
