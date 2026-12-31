@@ -35,8 +35,8 @@ private def keeps (p : String) : Clause :=
 private def bounded (p : String) : Clause := .requires (rightOf p ++ [.lit "<=", .lit "9_u64"])
 
 private def declared (name : String) (s : FnSigW) (a : Nat) : ItemView :=
-  .decl (fnView name { params := s.params, results := s.results, row := s.row, repeatable := s.repeatable,
-      clauses := s.clauses }
+  .decl (fnView name
+    { params := s.params, results := s.results, row := s.row, repeatable := s.repeatable, clauses := s.clauses }
     [stmt (.ret [.atom (lit "unit" "" (cat (a + 3) (a + 6)))]) (cat (a + 2) (a + 7))] (cat a (a + 1)))
 
 private def pair : ItemView := structOf "Pair" [("left", tyP "u64"), ("right", tyP "u64")] 10

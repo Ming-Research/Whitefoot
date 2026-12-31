@@ -7,7 +7,7 @@ fn last(cell: &Box<Slots<u64>>) -> result: u64 reads(cell) repeatable {
   return cell^.inner[at];
 }
 
-fn put(window: &Slots<u64, 4>, value: u64) -> result: Bool writes(window.len), writes(window.next) repeatable {
+fn put(window: &Slots<u64, 4>, value: u64) -> result: Bool reads(window.cap), writes(window.len), writes(window.next) repeatable {
   if window^.len < window^.cap {
     place_back(window: window, value: value);
     return True();

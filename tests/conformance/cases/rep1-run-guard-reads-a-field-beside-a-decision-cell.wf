@@ -3,17 +3,17 @@ struct Entry {
   ready: u64;
 }
 
-fn is_ready(entry: &Entry) -> result: Bool reads(entry) repeatable {
-  return entry^.ready == 1_u64;
+fn is_ready(item: &Entry) -> result: Bool reads(item.ready) repeatable {
+  return item^.ready == 1_u64;
 }
 
 fn main() -> status: std::process::ExitStatus pure waits {
   let verdict = decision_cell_new();
   let initial = Entry(verdict: move verdict, ready: 1_u64);
   let state = shared_new::<Entry>(value: move initial);
-  atomic entry = &state when is_ready(entry: entry) {
-    set entry^.ready = 0_u64;
-    let first = claim_written(cell: &entry^.verdict);
+  atomic item = &state when is_ready(item: item) {
+    set item^.ready = 0_u64;
+    let first = claim_written(cell: &item^.verdict);
   }
   return std::process::exit_status(code: 0_u8);
 }
