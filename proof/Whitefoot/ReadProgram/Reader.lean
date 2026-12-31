@@ -55,11 +55,12 @@ def checks (g : Given) : Modules.InstanceChecks L3.NominalDemand :=
   let atProgram := L3.entryChecks visit g.modules g.types
   ⟨fun fuel p => (atProgram p).schedule fuel p, fun p => (atProgram p).inspect p⟩
 
+/-- Whether every part of the program was read. A generic function is judged
+at its concrete instances [FN-2]. Its body under symbolic bounds and the
+calls through its function parameters [FN-5] are left to #2267, so a generic
+function with no instance does not keep a program from a verdict. -/
 def complete (g : Given) (p : SourceProgram) : Bool :=
-  -- The instance walk does not check the written generic body under
-  -- symbolic bounds, even when some concrete instance is reached.
-  !(unitFunctions (typedProgram g p)).any (·.2.2.generic) &&
-    (readParallel g p).toOption.any fun r => r.unread.isEmpty && r.memberFailures.isSome && certificatesRead r.built r.outer r.code.base.params
+  (readParallel g p).toOption.any fun r => r.unread.isEmpty && r.memberFailures.isSome && certificatesRead r.built r.outer r.code.base.params
 
 /-- Total projections for the Reader interface. The domain check reads the
 original Except, so the error branch cannot supply an acceptance. -/

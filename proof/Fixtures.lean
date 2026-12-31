@@ -6,6 +6,8 @@ import Fixtures.Review2173Probes
 import Fixtures.Review2173Rules
 import Fixtures.Review2173Reading
 import Fixtures.Review2173Runs
+import Fixtures.ReaderEnds
+import Fixtures.OffsetTerms
 import Fixtures.StandardInterfaces
 import Fixtures.Review2427
 import Fixtures.Review2427Laws

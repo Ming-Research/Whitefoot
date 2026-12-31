@@ -24,7 +24,23 @@ def observations (p : SourceProgram) :=
   (checksPass (R p) p, (R p).readable p, (uninstantiated g p).length, ((R p).bodies p).length)
 
 #eval [false, true].flatMap fun g => [0,1].map fun d => observations (divProgram g d)
-#guard [0,1].all fun d => !(observations (divProgram true d)).2.1
+
+/-- The same function at an instance that `main` reaches. -/
+def divInstance (divisor : Nat) := bundle ("fn divide<T: copy>() -> result: u64 pure {
+  return 1_u64 / " ++ toString divisor ++ "_u64;
+}
+
+fn main() -> result: u64 pure {
+  let x = divide::<u8>();
+  return x;
+}
+")
+
+-- A generic function is judged at its instances. With none it is no judgment
+-- of the reader's, and the program still gets a verdict.
+#guard [0,1].map (fun d => observations (divProgram true d)) == [(true,true,1,1),(true,true,1,1)]
+#eval [0,1].map fun d => observations (divInstance d)
+#guard [0,1].map (fun d => let o := observations (divInstance d); (o.1,o.2.1)) == [(false,true),(true,true)]
 #guard !(observations (divProgram false 0)).1
 
 def stale := bundle "fn main(entries: &Entries<u8>, keys: &KeySet) -> result: u64 reads(entries), writes(keys) {

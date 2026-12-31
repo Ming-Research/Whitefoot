@@ -360,7 +360,7 @@ After a verified hosted or machine proof, a main push selected by `proof.yml` on
 - replaced: Running every proof stage and the cleanup test again on a push was on main; the overseer changed it for the owner, because the machine already judged the tip but its build is unavailable to hosted checks.
 
 ### decision lake-traces-files-read-during-elaboration
-Lake includes each fixture's file inputs in that module's build trace. The direct check uses the same list to select the readers of a changed file.
+Lake includes each module's file inputs in that module's build trace. The direct check uses the same list to select the readers of a changed file.
 - replaced: Tracking only Lean sources and imports was on main; the overseer changed it for the owner, because changing a program read by `include_str` left a passing fixture in a kept build even when a fresh build failed.
 - rejected: an agent proposed adding the files to the library's dependencies; the overseer rejected it for the owner, because it would rebuild the whole model for a change to one fixture.
 

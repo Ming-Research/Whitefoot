@@ -22,12 +22,22 @@ structure TranslatedSites (R : Reader) (src : SourceProgram) (node : SourcePt �
   capture : Nat → Nat → State (R.setting src) → Query R.BodyTy → Option Obligation
   origin : AnswerOrigin (R.bodies src) (R.answers src) (R.derives src) heads atNode capture
 
+/-- The sites of an accepted program, whose own capture function comes at each
+node from the function, body part, boundary and operand table of that node. -/
+theorem captured_sites {g : ReadProgram.Given} {std : Modules.DirId}
+    (accepted : (ReadProgram.reader g std).Accepts src) :
+    let r := ReadProgram.project g src
+    ∃ sites : TranslatedSites (ReadProgram.reader g std) src (r.code.nodeOf r.calls.points.bodies) r.atNode r.heads,
+      ∀ i j, ReadProgram.CaptureAt r i j (sites.capture i j) := by
+  obtain ⟨capture,origin,captured⟩ := ReadProgram.captured_origin accepted
+  exact ⟨⟨ReadProgram.same g std src,capture,origin⟩,captured⟩
+
 open ReadProgram in
 theorem translated_sites {g : ReadProgram.Given} {std : Modules.DirId} (accepted : (reader g std).Accepts src) :
     let r := ReadProgram.project g src
     Nonempty (TranslatedSites (reader g std) src (r.code.nodeOf r.calls.points.bodies) r.atNode r.heads) := by
-  obtain ⟨capture,origin⟩ := answer_origin accepted
-  exact ⟨⟨ReadProgram.same g std src,capture,origin⟩⟩
+  obtain ⟨sites,_⟩ := captured_sites accepted
+  exact ⟨sites⟩
 
 /-- The inputs and physical observations of one running frame. In particular
 the valuation for the header is chosen before the question or key extension. -/

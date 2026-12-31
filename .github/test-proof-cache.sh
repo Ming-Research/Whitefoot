@@ -197,12 +197,12 @@ fi
 
 # Restore a build with an embedded library interface. The production
 # importer must see new bytes even though no Lean source changed.
-mkdir -p "$work/interfaces"/{proof/{Fixtures,Whitefoot},lib/std/time}
+mkdir -p "$work/interfaces"/{proof/Whitefoot/ReadProgram,lib/std/time}
 cd "$work/interfaces/proof"
 cp "$scripts"/../proof/{lakefile.lean,lean-toolchain} .
-echo 'lib/std/time/module.wfm StandardInterfaces' > fixture-inputs
-echo 'def face := include_str "../../lib/std/time/module.wfm"' > Fixtures/StandardInterfaces.lean
-printf 'import Fixtures.StandardInterfaces\n#guard face == "old"\n' > Whitefoot/Hosts.lean
+echo 'lib/std/time/module.wfm Whitefoot/ReadProgram/StandardInterfaces' > fixture-inputs
+echo 'def face := include_str "../../../lib/std/time/module.wfm"' > Whitefoot/ReadProgram/StandardInterfaces.lean
+printf 'import Whitefoot.ReadProgram.StandardInterfaces\n#guard face == "old"\n' > Whitefoot/Hosts.lean
 printf old > ../lib/std/time/module.wfm
 lake build +Whitefoot.Hosts
 mv .lake "$work/interface-build"

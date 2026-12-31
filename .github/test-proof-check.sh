@@ -179,8 +179,8 @@ stages = re.findall(r'^    "(proof-[a-z]+|\$build_label) lake (?:exe|build)', Pa
 if [stage.replace('$build_label', 'proof-build') for stage in stages] != list(junit['LEAN_STAGES']):
     raise SystemExit(f"junit.py: LEAN_STAGES are not the stages of proof-check.sh: {stages}")
 PY
-for fixture in lib/std/process/module.wfm tests/programs/bound_context_block_end.wf tests/programs/heap_run.wf; do
-    scope="$work/proof-scope-${fixture##*/}"
+for fixture in lib/std/modules.wfg lib/std/time/module.wfm lib/std/process/module.wfm tests/programs/bound_context_block_end.wf tests/programs/heap_run.wf; do
+    scope="$work/proof-scope-${fixture//\//-}"
     mkdir "$scope"
     (
         cd "$scope"

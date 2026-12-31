@@ -815,7 +815,7 @@ def record_built(state, log):
 
 
 def input_readers(rows, touched):
-    return {"Fixtures/" + name + ".lean" for path, *names in rows if path in touched for name in names}
+    return {("" if "/" in name else "Fixtures/") + name + ".lean" for path, *names in rows if path in touched for name in names}
 
 
 def proof(q, state):

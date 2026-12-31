@@ -93,7 +93,8 @@ end Review2173
 namespace Review2173
 open Kernel Kernel.ReadProgram Kernel.ReadProgram.Fixtures ProgramReader
 #eval (stages heldCase, [false,true].map fun g => stages (wrongMove g true))
-#guard [false,true].map (fun g => let p := wrongMove g true; checksPass (R p) p) == [false,false]
+-- No instance of the generic function is reached, so nothing judges its move here (#2267).
+#guard [false,true].map (fun g => let p := wrongMove g true; checksPass (R p) p) == [false,true]
 -- REL-3 forms the symbolic comparison and drops it when inactive.
 def concreteCarries (name : String) :=
   let p := concrete name

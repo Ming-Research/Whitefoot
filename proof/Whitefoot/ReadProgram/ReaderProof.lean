@@ -21,7 +21,7 @@ theorem projected (h : (reader g std).Accepts p) :
   have ok : (decide (p.stdRoot = std) && complete g p) = true :=
     (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h.read).1).1
   have available := (Bool.and_eq_true_iff.mp ok).2
-  have available := (Bool.and_eq_true_iff.mp available).2
+  unfold complete at available
   cases eq : readParallel g p with
   | error => simp [eq, Except.toOption] at available
   | ok r =>
@@ -295,7 +295,8 @@ theorem members_checked (h : (reader g std).Accepts p) :
     (project g p).memberFailures = some [] := by
   have base : (decide (p.stdRoot = std) && complete g p) = true :=
     (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h.read).1).1
-  have pass := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp base).2).2
+  have pass := (Bool.and_eq_true_iff.mp base).2
+  unfold complete at pass
   rw [(projected h).1] at pass
   have available : (project g p).memberFailures.isSome = true :=
     (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp pass).1).2

@@ -82,6 +82,20 @@ theorem member_maps (w : Witness (reader g std)) (pt : SourcePt) :
     a.nodeOf pt = c.nodeOf bs pt ∧ a.nodeOf.memberEnd pt = c.memberEndNode bs pt :=
   ⟨rfl,rfl,rfl,rfl⟩
 
+/-- A member end of the reader's witness is one of the code, whatever marks the
+execution witness brought. -/
+theorem ends_are_code_ends (p : SourceProgram) (w : Witness (reader g std)) (env : Env)
+    (start : EntryStart) (formed : start.Formed) :
+    let c := (reader g std).started p start formed
+    ∀ m s st f name, RunningFrame c env m s st f →
+      ((staticMaps p w).realization p).memberEnd f.point = some name →
+      c.code.memberEnd f.point = some name := by
+  intro c m s st f name _ marked
+  have same : ((staticMaps p w).realization p).memberEnd f.point = c.code.memberEnd f.point :=
+    (member_maps w f.point).1
+  rw [← same]
+  exact marked
+
 /-- Only the names in StateReading.keys and StateReading.entry are needed.
 In particular this use is independent of the release table. -/
 theorem parameterRuns (w : Witness (reader g std))

@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.ReadProgram.ViewParts
+public import Whitefoot.ReadProgram.EntryIndex
 public import Whitefoot.ReadProgram.BodySignatures
 
 @[expose] public section
@@ -80,6 +80,28 @@ theorem source_modes (ok : (reader g std).Accepts p) {f : SourceFn}
   apply List.map_congr_left
   rintro ⟨_,m,t⟩ _
   cases m <;> cases t <;> rfl
+
+/-- The entry's signature and the first ownership body name the same
+parameters in the same order. -/
+theorem entry_parameters (ok : (reader g std).Accepts p)
+    {sig : EntrySig ((reader g std).setting p)} (entry : (reader g std).entrySig p = some sig) :
+    ∃ b, ((reader g std).bodies p)[0]? = some b ∧ sig.params.map Prod.fst = b.params.map Prod.fst := by
+  let r := project g p
+  unfold Reader.entrySig at entry
+  obtain ⟨f,found,entry⟩ := Option.bind_eq_some_iff.mp entry
+  have main : r.mapping.name 0 = "main" := entry_index ok (by simp [found])
+  have fn : f.name = "main" := by simpa using List.find?_some found
+  obtain ⟨_,length⟩ := point_keys (functions_read (calls_read ok)).2.1
+  cases part : (project g p).calls.points.bodies.parts[0]? with
+  | none =>
+    simp [r,Parallel.mapping,part] at main
+  | some x =>
+    have lt := (List.getElem?_eq_some_iff.mp part).choose
+    have get := List.getElem?_eq_getElem (l := r.calls.points.bodies.prog) (i := 0) (length.symm ▸ lt)
+    refine ⟨_,get,?_⟩
+    have names := congrArg (List.map Prod.fst) (source_modes ok entry get (main.trans fn.symm))
+    rw [List.map_map,List.map_map] at names
+    exact names.symm
 
 /-- Use only the declaration and entry fields of the source reading.
 No assumption about the release walk is needed. -/
