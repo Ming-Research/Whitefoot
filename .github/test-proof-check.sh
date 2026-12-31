@@ -280,6 +280,7 @@ WHITEFOOT_PROOF_BUILD_ONLY=true bash "$script" "$work/logs-fill" > "$work/fill.t
 said=$(printf '%s\n' 'ℹ [1/4] Replayed Whitefoot.Old' 'info: Old.lean:1:0: old depends on axioms: [propext,' ' Quot.sound]' \
     '⚠ [2/4] Replayed Whitefoot.Warned' 'warning: Warned.lean:1:0: unused' \
     'ℹ [3/4] Built Whitefoot.New (1s)' 'info: New.lean:1:0: new' '✖ [4/4] Building Whitefoot.Red' 'error: Red.lean:1:0: unsolved' ' ⊢ False' \
+    'ℹ [5/5] Replayed Whitefoot.Last' 'info: Last.lean:1:0: last' 'coverage: 2 problems' '  the first' \
     | bash -c "$(sed -n '/^without_replayed() {/,/^}/p' .github/proof-check.sh); without_replayed")
 [ "$said" = '⚠ [2/4] Replayed Whitefoot.Warned
 warning: Warned.lean:1:0: unused
@@ -287,7 +288,9 @@ warning: Warned.lean:1:0: unused
 info: New.lean:1:0: new
 ✖ [4/4] Building Whitefoot.Red
 error: Red.lean:1:0: unsolved
- ⊢ False' ] || fail "the messages of modules Lake did not build are printed, or others are lost: $said"
+ ⊢ False
+coverage: 2 problems
+  the first' ] || fail "the messages of modules Lake did not build are printed, or others are lost: $said"
 
 # WHITEFOOT_CHECK_TIMEOUT is every stage's limit; WHITEFOOT_PROOF_BUILD_TIMEOUT,
 # where set, is the build stage's alone, and with it unset every stage keeps the
