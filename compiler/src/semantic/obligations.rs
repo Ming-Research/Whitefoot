@@ -1,5 +1,5 @@
 //! The obligation contract between the structural checker and the kernel's walk
-//! (`design/compiler/acceptance-records.md`).
+//! (`design/decisions/compiler/checker/acceptance-records.md`).
 //!
 //! The checker forms one [`ObligationRecord`] for every mandatory obligation of a function it
 //! admitted: each partial operation, call requirement, loop invariant, local invariant,

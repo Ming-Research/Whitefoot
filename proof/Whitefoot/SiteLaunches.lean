@@ -267,7 +267,7 @@ inductive OffsetsSeen (y : StrandId) (fn : String) (os : List SiteOffset) (start
   | step {u u' : Machine SourcePt} {seen : List (Option Nat)} {L : Ledger} :
       OffsetsSeen y fn os start initial u seen L → stepBy c env.solo u y = some u' →
       OffsetsSeen y fn os start initial u' (seenAt y fn os u' seen)
-        (L.step c.code.base.params c.code.base.source u (.strand y) u')
+        (L.step c.code u (.strand y) u')
 
 /-- A plain loop's first statement passes the header itself. Include this
 arrival before the row binds anything, just as at a launch. The trace
@@ -287,7 +287,7 @@ def SiteValue (m₀ : Machine SourcePt) (f : Frame SourcePt) (k : Nat) (q : Site
     launchOffset (launchLedger c env m₀ f history) f.act o = some (v (.at i))) ∧
   ∃ y start u seen, MemberStarts c env m₀ f k y start ∧
     ∃ L, OffsetsSeen c env y q.fn q.offsets start
-      ((history m₀).step c.code.base.params c.code.base.source m₀ (.strand f.act.1) start) u seen L ∧
+      ((history m₀).step c.code m₀ (.strand f.act.1) start) u seen L ∧
       standsAt y q.fn q.here u = true ∧
       ∀ i o, q.offsets[i]? = some o → q.localOffset o = true →
         memberOffset c.code.base.params c.code.base.source u L y seen i o = some (v (.at i))

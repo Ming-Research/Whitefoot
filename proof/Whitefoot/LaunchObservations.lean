@@ -100,7 +100,7 @@ theorem noVisit {before : Ledger}
   intro value
   obtain ⟨a, _⟩ := SoloOffset.actual value
   obtain ⟨result, path⟩ := replaySteps a.path
-    (before.step c.code.base.params c.code.base.source m (.strand f.act.1) a.first)
+    (before.step c.code m (.strand f.act.1) a.first)
   exact unreachable ⟨⟨a.strand, a.first, a.last, a.seen, result, a.begins, path, a.here⟩⟩
 
 #print axioms noVisit
@@ -115,7 +115,7 @@ theorem Complete.origin {before L : Ledger} {a : SoloOffset.Visit c env m f k p 
     (ok : Complete L a v) {i : Nat} {o : SiteOffset} (hit : p.offsets[i]? = some o)
     (read : o.isRead = true) :
     ∃ atRead prior ledger, OffsetsSeen c env a.strand p.fn p.offsets a.first
-      (before.step c.code.base.params c.code.base.source m (.strand f.act.1) a.first) atRead prior ledger ∧
+      (before.step c.code m (.strand f.act.1) a.first) atRead prior ledger ∧
       offsetAt a.strand p.fn atRead o = some (v (.at i)) ∧
       OffsetsSeen.Unchanged c env a.strand p.fn o atRead ledger a.last a.ledger :=
   a.origin hit read (ok i o hit)

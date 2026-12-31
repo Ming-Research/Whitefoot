@@ -20,7 +20,7 @@ variable {c : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
 /-- The record before turn i, using only the first i transitions. -/
 def along (c : Started SiteCode) (ms : Nat → Machine SourcePt) (src : Nat → StepSource) : Nat → Ledger
   | 0 => {}
-  | i + 1 => (along c ms src i).step c.code.base.params c.code.base.source (ms i) (src i) (ms (i + 1))
+  | i + 1 => (along c ms src i).step c.code (ms i) (src i) (ms (i + 1))
 
 /-- An assignment only constrains machines visited through the chosen turn. -/
 structure OnPrefix (c : Started SiteCode) (env : Env) (ms : Nat → Machine SourcePt) (src : Nat → StepSource)
@@ -75,6 +75,30 @@ theorem OnPrefix.extend (h : OnPrefix c env ms src n history)
   obtain ⟨later, ext⟩ := onPrefix h.start steps
   exact ⟨later, ext, fun i hi => ((ext.cut (Nat.le_succ n)).recorded i hi).trans (h.recorded i hi).symm⟩
 
+/-- A launch leaves the execution going. The controls that end one are
+a return from the entry and an end event. -/
+private theorem launchLive {m next : Machine SourcePt} {st : Strand SourcePt} {f : Frame SourcePt}
+    {members : List (SourcePt × List (String × Held))} {cells : List Cell} {pt : SourcePt}
+    (site : AtSite c m st f members cells pt)
+    (taken : stepAt c env m (.strand st.id) = some next) : next.ended = none := by
+  obtain ⟨_, _, row⟩ := stepBy_next (show stepBy c env m st.id = some next from taken)
+  have live := (stepStrand_next_shape row).1
+  obtain ⟨look, _, _, ⟨callers, frames⟩, store, evs, exec⟩ := site
+  apply Classical.byContradiction
+  intro ended
+  rcases endsOnlyByItsSource (Started SiteCode) SourcePt c env m next _ taken live ended with
+    bad | ⟨s, rest, ctl, same, ⟨other, g, store', evs', look', _, _, frames', exec'⟩, how⟩
+  · cases bad
+  · have id : st.id = s := StepSource.strand.inj same
+    subst id
+    have strand : st = other := Option.some.inj (look.symm.trans look')
+    subst strand
+    have frame : f = g := (List.cons.inj (frames.symm.trans frames')).1
+    subst frame
+    have both := exec.symm.trans exec'
+    cases both
+    rcases how with ⟨_, _, _, bad⟩ | ⟨_, _, _, _, bad⟩ <;> cases bad
+
 /-- The selected source runs the launching frame. In an ordered outer
 group its activation can have a different origin from this strand.
 Every fresh child receives all three maps from the same pre-binding
@@ -97,15 +121,19 @@ theorem OnPrefix.handoff (h : OnPrefix c env ms src (n + 1) history)
     obtain ⟨rest, frames⟩ := site.2.2.2.1
     rw [source]
     simp only [rowFrame?, site.1, Option.bind_some, site.2.1, site.2.2.1, frames, List.head?_cons]
+  have live : (ms (n + 1)).ended = none := by
+    have taken := h.taken n (Nat.lt_succ_self _)
+    rw [source] at taken
+    exact launchLive site taken
   refine ⟨st, f, members, cells, next, source, site, row, ?_⟩
   intro w flow
   rw [h.recorded _ (Nat.le_refl _), along, ← h.recorded n (Nat.le_succ n)]
   refine ⟨?_, ?_, ?_⟩
   · funext key
-    simp only [step, stepIn, row, atLaunch, flow, fresh, born, ↓reduceIte]
+    simp only [step, stepIn, live, row, atLaunch, flow, fresh, born, ↓reduceIte]
   · funext key
-    simp only [step, stepIn, row, atLaunch, flow, fresh, born, ↓reduceIte]
-  · simp only [step, stepIn, row, atLaunch, flow, leave, fresh, born, ↓reduceIte]
+    simp only [step, stepIn, live, row, atLaunch, flow, fresh, born, ↓reduceIte]
+  · simp only [step, stepIn, live, row, atLaunch, flow, leave, fresh, born, ↓reduceIte]
 
 #print axioms OnPrefix.handoff
 
@@ -122,14 +150,57 @@ private theorem leaveHeader {L : Ledger} {w : RefFlow} {f : Frame SourcePt} {a :
     | some x => rw [h] at saved; exact .inr saved
   · exact .inl saved
 
-/-- On a member's first step the previous activation can be the launcher's. -/
+/-- What a row may leave of the record. Preparing a site keeps it, a
+launch only crosses the header, and a member's last row hands its bindings
+to their owner. -/
+private inductive RowResult (L : Ledger) (w : RefFlow) (f : Frame SourcePt) (st : Store) : Ledger → Prop where
+  | same : RowResult L w f st L
+  | crossed : RowResult L w f st (L.leave w f)
+  | delivered (v : MemberAt) : RowResult L w f st (L.deliver v f.act st)
+  | bound : RowResult L w f st (L.ordinary w f st)
+
+private theorem rowResult (L : Ledger) (code : SiteCode) (w : RefFlow) (f : Frame SourcePt) (st : Store) :
+    RowResult L w f st (L.row code w f st) := by
+  unfold Ledger.row
+  split
+  · split
+    · exact .same
+    · exact .crossed
+  · split
+    · split
+      · split
+        · exact .delivered _
+        · exact .same
+      · exact .bound
+    · exact .bound
+
+/-- A saved header after the row is an earlier one, perhaps handed back
+by a member, or the one this row's own header records. -/
+private theorem rowHeader {L K : Ledger} {w : RefFlow} {f : Frame SourcePt} {st : Store} {a : ActId}
+    {key : String} {e : LastBound} (result : RowResult L w f st K) (saved : K.headers a key = some e) :
+    (∃ b, L.headers b key = some e) ∨ (L.leave w f).headers a key = some e := by
+  cases result with
+  | same => exact .inl ⟨a, saved⟩
+  | crossed => exact .inr saved
+  | delivered v =>
+    dsimp only [deliver] at saved
+    split at saved
+    · exact .inl ⟨f.act, saved⟩
+    · exact .inl ⟨a, saved⟩
+  | bound => exact .inr saved
+
+/-- On a member's first step the previous activation can be the launcher's.
+On its last step the recipient takes the member's own headers. -/
 private theorem stepHeader {L : Ledger} {m next : Machine SourcePt} {s : StepSource}
-    {flow : SourcePt → Option RefFlow} {a : ActId} {key : String} {e : LastBound}
-    (saved : (L.stepIn flow m s next).headers a key = some e) :
+    {code : SiteCode} {flow : SourcePt → Option RefFlow} {a : ActId} {key : String} {e : LastBound}
+    (saved : (L.stepIn code flow m s next).headers a key = some e) :
     (∃ b, L.headers b key = some e) ∨
     ∃ f w, rowFrame? m s = some f ∧ flow f.point = some w ∧
       w.arrives (w.nodeAt f.point) (L.now w.reads f.act) key = some e := by
   unfold stepIn at saved
+  by_cases live : next.ended = none
+  case neg => rw [if_neg live] at saved; exact .inl ⟨a, saved⟩
+  rw [if_pos live] at saved
   cases row : rowFrame? m s with
   | none => rw [row] at saved; exact .inl ⟨a, saved⟩
   | some f =>
@@ -142,13 +213,14 @@ private theorem stepHeader {L : Ledger} {m next : Machine SourcePt} {s : StepSou
       · contradiction
     | some w =>
       simp only [atFrame] at saved
-      have inherited : ∃ b, (L.leave w f).headers b key = some e := by
+      have inherited : (∃ b, L.headers b key = some e) ∨ ∃ b, (L.leave w f).headers b key = some e := by
         split at saved
-        · exact ⟨a, saved⟩
+        · exact (rowHeader (rowResult L code w f m.store) saved).imp_right fun left => ⟨a, left⟩
         · split at saved
-          · exact ⟨f.act, saved⟩
+          · exact .inr ⟨f.act, saved⟩
           · contradiction
-      obtain ⟨b, fromLeft⟩ := inherited
+      rcases inherited with old | ⟨b, fromLeft⟩
+      · exact .inl old
       rcases leaveHeader fromLeft with old | fresh
       · exact .inl ⟨b, old⟩
       · exact .inr ⟨f, w, rfl, atFrame, fresh⟩
@@ -241,17 +313,55 @@ private theorem nowWhole {L : Ledger} {d : FnReads} {a : ActId} {r : String} {q 
     rw [ref] at path
     exact .inr ⟨e, rfl, path⟩
 
+/-- A whole path after the row was held before it, perhaps by the member
+that hands it back, or this row forms it. -/
+private theorem rowWhole {L K : Ledger} {w : RefFlow} {f : Frame SourcePt} {st : Store} {a : ActId}
+    {r : String} {e : LastBound} {q : TargetPlace} (result : RowResult L w f st K)
+    (ref : K.refs a r = some e) (path : e.whole = some q) :
+    (∃ b, (L.now w.reads b r).whole = some q) ∨
+    ∃ t, (w.reads.stepAt w.names (w.nodeAt f.point)).forms.lookup r = some t ∧
+      (w.binds (w.nodeAt f.point) st f (L.now w.reads f.act) r).whole = some q ∧
+      ∃ ns : List Nat, q.offsets = ns.map SiteOffset.lit := by
+  have held (b : ActId) (here : L.refs b r = some e) : (L.now w.reads b r).whole = some q := by
+    rw [now, here]
+    exact path
+  cases result with
+  | same => exact .inl ⟨a, held a ref⟩
+  | crossed =>
+    dsimp only [leave] at ref
+    split at ref
+    · exact .inl ⟨f.act, (congrArg LastBound.whole (Option.some.inj ref)).trans path⟩
+    · exact .inl ⟨a, held a ref⟩
+  | delivered v =>
+    dsimp only [deliver] at ref
+    split at ref
+    · exact .inl ⟨f.act, held f.act ref⟩
+    · exact .inl ⟨a, held a ref⟩
+  | bound =>
+    dsimp only [ordinary] at ref
+    split at ref
+    · have bound := (congrArg LastBound.whole (Option.some.inj ref)).trans path
+      rcases boundWhole bound with old | ⟨tree, forms, nums⟩
+      · exact .inl ⟨f.act, old⟩
+      · exact .inr ⟨tree, forms, bound, nums⟩
+    · exact .inl ⟨a, held a ref⟩
+
 /-- Restrict a successful whole-path lookup to the preceding turn.
 New members receive the launcher's incoming path, before any rebinding. -/
 private theorem stepWhole (dflt : FnReads) {L : Ledger} {m next : Machine SourcePt} {s : StepSource}
-    {flow : SourcePt → Option RefFlow} {a : ActId} {r : String} {e : LastBound} {q : TargetPlace}
-    (ref : (L.stepIn flow m s next).refs a r = some e) (path : e.whole = some q) :
+    {code : SiteCode} {flow : SourcePt → Option RefFlow} {a : ActId} {r : String} {e : LastBound} {q : TargetPlace}
+    (ref : (L.stepIn code flow m s next).refs a r = some e) (path : e.whole = some q) :
     (∃ d b, (L.now d b r).whole = some q) ∨
     ∃ f w t, rowFrame? m s = some f ∧ flow f.point = some w ∧
       (w.reads.stepAt w.names (w.nodeAt f.point)).forms.lookup r = some t ∧
       (w.binds (w.nodeAt f.point) m.store f (L.now w.reads f.act) r).whole = some q ∧
       ∃ ns : List Nat, q.offsets = ns.map SiteOffset.lit := by
   unfold stepIn at ref
+  by_cases live : next.ended = none
+  case neg =>
+    rw [if_neg live] at ref
+    exact .inl ⟨dflt, a, by rw [now, ref]; exact path⟩
+  rw [if_pos live] at ref
   cases row : rowFrame? m s with
   | none =>
     rw [row] at ref
@@ -268,12 +378,9 @@ private theorem stepWhole (dflt : FnReads) {L : Ledger} {m next : Machine Source
     | some w =>
       simp only [atFrame] at ref
       split at ref
-      · split at ref
-        · have bound := (congrArg LastBound.whole (Option.some.inj ref)).trans path
-          rcases boundWhole bound with old | ⟨tree, forms, nums⟩
-          · exact .inl ⟨w.reads, f.act, old⟩
-          · exact .inr ⟨f, w, tree, rfl, atFrame, forms, bound, nums⟩
-        · exact .inl ⟨w.reads, a, by rw [now, ref]; exact path⟩
+      · rcases rowWhole (rowResult L code w f m.store) ref path with ⟨b, old⟩ | ⟨tree, forms, bound, nums⟩
+        · exact .inl ⟨w.reads, b, old⟩
+        · exact .inr ⟨f, w, tree, rfl, atFrame, forms, bound, nums⟩
       · split at ref
         · simp only [leave, ite_true] at ref
           exact .inl ⟨w.reads, f.act, (congrArg LastBound.whole (Option.some.inj ref)).trans path⟩
