@@ -3,6 +3,7 @@ module
 public import Whitefoot.DescribeProof.Forms.Start
 public import Whitefoot.DescribeProof.Forms.Grown
 public import Whitefoot.DescribeProof.Forms.Scopes
+public import Whitefoot.RowActsStatements.Forms
 
 /-!
 # The rows of the plain group (part L8, #2025)

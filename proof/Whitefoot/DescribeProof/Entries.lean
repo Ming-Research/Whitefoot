@@ -152,7 +152,7 @@ theorem call_ended {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     exact given.2.2.2.2.2
   · rintro fn actual waits dest writes next rfl
     have given := argued fun _ _ eq => by cases eq
-    refine ⟨given.2.2.2.2.1, ?_⟩
+    refine ⟨BodyStoresAgree.single_read (dest := dest) given.2.2.2.2.1, ?_⟩
     intro before' info' after' st' into state
     rw [at_.into] at into
     rw [at_.state] at state
@@ -374,12 +374,12 @@ end DescribeProof
 /-- The calls that enter no body, from those a row makes in place and those of
 the host. -/
 theorem inPlaceCallsDescribed_of : InPlaceCallsDescribed := by
-  intro rows hosts suppliedReads back known alike keys written expressions writes covered formed typed others taken ways
-    references reads R w permits src env start received h free m prior so
+  intro rows hosts suppliedReads back led frames reach known alike keys written expressions writes covered formed typed others
+    taken ways references reads R w permits src env start received h free m prior so
   exact ⟨rows known alike keys written expressions writes covered formed typed others taken ways references reads R w
       permits src env start received h free m prior so,
-    hosts suppliedReads back writes covered formed typed others taken ways references reads R w permits src env start
-      received h free m prior so⟩
+    hosts suppliedReads back led frames reach writes covered formed typed others taken ways references reads R w permits
+      src env start received h free m prior so⟩
 
 /-- `CalleesGuarantee` has what a row that returns the result of a call it made
 in place needs: the end of the code there, from the premises it takes. -/
@@ -417,7 +417,9 @@ theorem entriesAndReturns (ways : WaysKept) (references : ReferencesSelect) (pas
   intro covered formed typed others rows reads parts R w permits src env start received h free m prior so
   have known := codeKnown covered formed started h.static
   have ways := ways covered formed typed
-  have inPlace := inPlaceCallsDescribed_of rowCalls hosts suppliedReads hostBack targets alike keys written expressions
+  have paths := led covered formed ways references
+  have inPlace := inPlaceCallsDescribed_of rowCalls hosts suppliedReads hostBack paths frames reach
+    targets alike keys written expressions
   exact entersAndReturns (fun _ _ _ _ _ _ _ _ _ row =>
     SiteCode.has_of_ran h.contexts.sites
       (Others.ready_plain (h.runsAt free (newest_reached (soFar_before so row.before).execution)) row.ready) row.row)

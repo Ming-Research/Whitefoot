@@ -353,7 +353,7 @@ theorem exchange_chosen {p q : RPlace Ty} (I : Inside d pre post (.swap p q)) {G
   have verdict : exchangeVerdict d.context.tc d.context.proves l r ≠ .overlap := by
     have a := I.judged.apart
     unfold argumentsApart at a
-    have k : exchangeTargetsApart d.context (d.after pre) p q = true := (Bool.and_eq_true_iff.mp a).2
+    have k : exchangeTargetsApart d.context (d.after pre) p q = true := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp a).2).1
     have pair := List.all_eq_true.mp k (l, r) (List.mem_flatMap.mpr ⟨l, hl, List.mem_map.mpr ⟨r, hr, rfl⟩⟩)
     simpa [bne] using pair
   exact RowComparison.equalOrApart (chosen_beside I sx sy) (Bool.and_eq_true_iff.mp (standing_ranges I).2).2 sx sy verdict

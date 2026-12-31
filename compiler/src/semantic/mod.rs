@@ -16,6 +16,7 @@ mod goal;
 pub(crate) mod kernel;
 pub(crate) mod model;
 mod obligations;
+mod order_key;
 pub(crate) mod overlap;
 mod place_graph;
 mod place_render;
@@ -30,9 +31,12 @@ mod postcondition;
 mod range_facts;
 mod storage_depth;
 mod tree;
+pub(crate) mod type_display;
 
 #[cfg(test)]
 pub(crate) mod tests;
+#[cfg(test)]
+pub(crate) use check::instance_work;
 
 use crate::{NodePath, ResolutionIssue, SyntaxCoordinate};
 

@@ -7,7 +7,7 @@ public import Whitefoot.DescribeProof.Expressions.OperandTrees
 public import Whitefoot.DescribeProof.Forms.Simple
 public import Whitefoot.DescribeProof.Transfers
 public import Whitefoot.DescribeProof.Expressions.MovedTarget
-public import Whitefoot.SourceRowsProof
+public import Whitefoot.SourceRowsProof.Operands
 
 /-!
 # A row that evaluates a call's arguments first (part L8, #2154)
