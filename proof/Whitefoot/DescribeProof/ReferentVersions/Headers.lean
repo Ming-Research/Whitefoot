@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.ReferentVersions.Calls
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.Calls
 
 /-!
 # Complete parameter versions at partial loop headers (#2199)
@@ -7,6 +9,9 @@ A name matters only where content changed. A room matters only where
 the aggregate layout changed. In particular a wildcard does not require
 a cut for a projected index outside the original capture.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

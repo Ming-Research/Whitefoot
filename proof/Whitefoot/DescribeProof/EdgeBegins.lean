@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.FormalsApart
-import Whitefoot.DescribeProof.Transfers
-import Whitefoot.RowActsStatements
+module
+
+public import Whitefoot.DescribeProof.FormalsApart
+public import Whitefoot.DescribeProof.Transfers
+public import Whitefoot.RowActsStatements
 
 /-!
 # Where the acts of an edge begin (part L8)
@@ -12,6 +14,9 @@ given (`begins_apart`). The state after a call has the roots and the observed
 referents of the one before it, and the arrival there the same places
 (`call_continues`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

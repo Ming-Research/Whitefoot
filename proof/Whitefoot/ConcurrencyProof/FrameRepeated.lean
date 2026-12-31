@@ -1,9 +1,11 @@
-import Whitefoot.ConcurrencyProof.DeterminismSteps
-import Whitefoot.ConcurrencyProof.Exchange
-import Whitefoot.ConcurrencyProof.FrameObjects
-import Whitefoot.ConcurrencyProof.FrameRows
-import Whitefoot.ConcurrencyProof.FrameSites
-import Whitefoot.ConcurrencyProof.RecountSide
+module
+
+public import Whitefoot.ConcurrencyProof.DeterminismSteps
+public import Whitefoot.ConcurrencyProof.Exchange
+public import Whitefoot.ConcurrencyProof.FrameObjects
+public import Whitefoot.ConcurrencyProof.FrameRows
+public import Whitefoot.ConcurrencyProof.FrameSites
+public import Whitefoot.ConcurrencyProof.RecountSide
 
 /-!
 # The frame of reads at every step (#1963)
@@ -19,6 +21,9 @@ follows.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace FrameRepeated

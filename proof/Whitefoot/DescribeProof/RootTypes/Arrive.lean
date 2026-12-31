@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.RootTypes.Operands
+module
+
+public import Whitefoot.DescribeProof.RootTypes.Operands
 
 /-!
 # Where the edges of a point arrive (#2031)
@@ -10,6 +12,9 @@ beside the types of its roots, the values the first row holds and the call's
 result, comes from one edge. The packing phase requires a list of at least
 two results. The phases that finish a return stay at its statement.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.RootTypes
 

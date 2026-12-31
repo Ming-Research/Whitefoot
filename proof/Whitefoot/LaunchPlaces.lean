@@ -1,6 +1,8 @@
-import Whitefoot.ContextParts
-import Whitefoot.Interfaces
-import Whitefoot.SideSymbols
+module
+
+public import Whitefoot.ContextParts
+public import Whitefoot.Interfaces
+public import Whitefoot.SideSymbols
 
 /-!
 # The places a view's place stands for at a launch (part L12)
@@ -48,6 +50,9 @@ compared [STATE-6, EFF-5]. The conditions take it only of two locations that
 the answer separates; what the steps of one root's places or the roots
 themselves separate is proved.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Forms.Owned
-import Whitefoot.StateProof.Edges
+module
+
+public import Whitefoot.DescribeProof.Forms.Owned
+public import Whitefoot.StateProof.Edges
 
 /-!
 # The version and whole read at atomic entry (part L8, #2123)
@@ -7,6 +9,9 @@ import Whitefoot.StateProof.Edges
 The machine supplies the object's current state once, as the new base
 version. The value used by the guard reads that version at the empty path.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

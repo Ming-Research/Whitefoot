@@ -1,7 +1,12 @@
-import Whitefoot.ReadBodies.AtomicWrites
-import Whitefoot.SourceViews
+module
+
+public import Whitefoot.ReadBodies.AtomicWrites
+public import Whitefoot.SourceViews
 
 /-! # Atomic binding permissions at the source judgment [SHARE-2] -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadBodies
 
@@ -9,7 +14,7 @@ variable {Ty : Type} [DecidableEq Ty]
 
 /-- The argument ordinal addresses the original call, including arguments
 that only read. Use its written label when present. -/
-private def operandSite (src : Source) (pt : SourcePt) (access : WriteAccess) : String :=
+def operandSite (src : Source) (pt : SourcePt) (access : WriteAccess) : String :=
   let site := s!" access {access.ordinal}"
   match access.argument with
   | none => site

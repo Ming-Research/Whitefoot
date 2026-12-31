@@ -1,4 +1,6 @@
-import Whitefoot.Permission
+module
+
+public import Whitefoot.Permission
 
 /-!
 # Starting calls and shared objects (WAIT-3, SHARE-1, SHARE-2)
@@ -11,6 +13,9 @@ that starts a strand (part L2), the type cells and owned parts (parts L3 and
 L4), and the paths a statement's guard and block reach (parts L4 and L6).
 What each step of an execution does is the machine's (`Interpreter.lean`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

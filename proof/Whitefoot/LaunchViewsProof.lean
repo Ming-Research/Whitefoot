@@ -1,11 +1,13 @@
-import Whitefoot.LaunchViews
-import Whitefoot.SafetyMachine
-import Whitefoot.ReadyArrivalsProof
-import Whitefoot.RaceByEvents
-import Whitefoot.ConcurrencyProof.MemberLineage.Invariant
-import Whitefoot.ConcurrencyProof.StrandOrigins
-import Whitefoot.ConcurrencyProof.FrameSample
-import Whitefoot.ConcurrencyProof.MemberRestrict
+module
+
+public import Whitefoot.LaunchViews
+public import Whitefoot.SafetyMachine
+public import Whitefoot.ReadyArrivalsProof
+public import Whitefoot.RaceByEvents
+public import Whitefoot.ConcurrencyProof.MemberLineage.Invariant
+public import Whitefoot.ConcurrencyProof.StrandOrigins
+public import Whitefoot.ConcurrencyProof.FrameSample
+public import Whitefoot.ConcurrencyProof.MemberRestrict
 
 /-!
 # The launches a machine records
@@ -22,6 +24,9 @@ stands at it to every later one (`sitePoint_atSite`).
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace LaunchViews
@@ -50,7 +55,7 @@ structure Records (f : Frame P) (m n : Machine P) : Prop where
   sites : ∀ y, (n.counts y).sites = if y = f.origin then (m.counts f.origin).sites + 1 else (m.counts y).sites
   members : ∀ x ∈ n.members, x ∈ m.members ∨ (x.2.origin = f.origin ∧ x.2.site = (m.counts f.origin).sites)
 
-private theorem Records.from {f : Frame P} {m k n : Machine P} (h : Records f k n) (launches : k.launches = m.launches)
+theorem Records.from {f : Frame P} {m k n : Machine P} (h : Records f k n) (launches : k.launches = m.launches)
     (counts : ∀ y, k.counts y = m.counts y) (members : k.members = m.members) : Records f m n where
   launches := by rw [h.launches, launches, counts]
   sites := fun y => by rw [h.sites y, counts f.origin, counts y]

@@ -1,4 +1,6 @@
-import Whitefoot.Front
+module
+
+public import Whitefoot.Front
 
 /-!
 # The canonical rendering (FORM-2)
@@ -11,6 +13,9 @@ the depth of its line and whether an empty line comes first; the gap between
 two terminals on one line follows from the attachment sets and the
 table's Spacing cells.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

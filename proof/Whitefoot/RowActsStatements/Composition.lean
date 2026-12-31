@@ -1,5 +1,10 @@
-import Whitefoot.RowActsStatements.Arrivals
-import Whitefoot.RowActsStatements.WriteComposition
+module
+
+public import Whitefoot.RowActsStatements.Arrivals
+public import Whitefoot.RowActsStatements.WriteComposition
+
+@[expose] public section
+
 
 namespace Kernel
 

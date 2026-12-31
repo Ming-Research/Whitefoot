@@ -1,6 +1,11 @@
-import Whitefoot.SafetyProof.SourceBirth
-import Whitefoot.SafetyProof.LaunchCopies
-import Whitefoot.SafetyProof.LaunchCapture
+module
+
+public import Whitefoot.SafetyProof.SourceBirth
+public import Whitefoot.SafetyProof.LaunchCopies
+public import Whitefoot.SafetyProof.LaunchCapture
+
+@[expose] public section
+
 
 namespace Kernel.MemberEntry
 open CallProof

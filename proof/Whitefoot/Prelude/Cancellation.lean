@@ -1,5 +1,7 @@
-import Whitefoot.Prelude.LinkedSource
-import Whitefoot.Prelude.Read
+module
+
+public import Whitefoot.Prelude.LinkedSource
+public import Whitefoot.Prelude.Read
 
 /-!
 # The cancellation functions of `std::time`, by their bodies
@@ -14,6 +16,9 @@ name, so the two are apart.
 
 The syntax check compares the text with the appendix.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.Prelude
 
@@ -103,9 +108,9 @@ def cancellationLines : List String := [
   "  return unit;",
   "}"]
 
-private def cancellationPath (name : String) : String := "std::time::" ++ name
+def cancellationPath (name : String) : String := "std::time::" ++ name
 
-private def cancelTy (name : String) : Ty := .named (.host (cancellationPath name)) [] [] []
+def cancelTy (name : String) : Ty := .named (.host (cancellationPath name)) [] [] []
 
 /-- The instances of the prelude's functions that the bodies call, in the
 order of the calls. -/
@@ -132,11 +137,11 @@ def withCancellationReleases (tc : TypeCells Ty) (prm : RowParams)
 /-! ## Linking -/
 
 mutual
-private def mapLeaves (f : Tok → Tok) : Tree → Tree
+def mapLeaves (f : Tok → Tok) : Tree → Tree
   | .leaf t => .leaf (f t)
   | .node p ks => .node p (mapLeavesList f ks)
 
-private def mapLeavesList (f : Tok → Tok) : List Tree → List Tree
+def mapLeavesList (f : Tok → Tok) : List Tree → List Tree
   | [] => []
   | k :: ks => mapLeaves f k :: mapLeavesList f ks
 end
@@ -145,7 +150,7 @@ end
 `x`: `std::time::x`, or `x` below a module alias of the program [MOD-4, MOD-5].
 A lone name is no such path; where it is an alias of a function or a type, the
 alias's own target is replaced. -/
-private def cancellationToken (program : Source) (names : List String) (path : List Tok) : Option Tok :=
+def cancellationToken (program : Source) (names : List String) (path : List Tok) : Option Tok :=
   match path, path.getLast?, program.expand ((path.map (·.text)).filter (· != "::")) with
   | root :: _ :: _, some x, ["std", "time", name] =>
     if names.contains name then some { x with text := cancellationPath name, start := root.start } else none
@@ -154,7 +159,7 @@ private def cancellationToken (program : Source) (names : List String) (path : L
 mutual
 /-- A program's tree with every path to a cancellation declaration as one
 name: a callee's, a type's and an alias's target. -/
-private def namePaths (program : Source) (names : List String) : Tree → Tree
+def namePaths (program : Source) (names : List String) : Tree → Tree
   | .leaf t => .leaf t
   | .node p ks =>
     let written := match p with
@@ -167,7 +172,7 @@ private def namePaths (program : Source) (names : List String) : Tree → Tree
     | _, some t => .node p [.leaf t]
     | _, none => .node p (namePathsList program names ks)
 
-private def namePathsList (program : Source) (names : List String) : List Tree → List Tree
+def namePathsList (program : Source) (names : List String) : List Tree → List Tree
   | [] => []
   | k :: ks => namePaths program names k :: namePathsList program names ks
 end

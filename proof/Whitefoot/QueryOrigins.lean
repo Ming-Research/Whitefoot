@@ -1,8 +1,13 @@
-import Whitefoot.QueryOperations
-import Whitefoot.OwnProofs.Joins
-import Whitefoot.StateProof.Header.Correspondence
+module
+
+public import Whitefoot.QueryOperations
+public import Whitefoot.OwnProofs.Joins
+public import Whitefoot.StateProof.Header.Correspondence
 
 /-! # The state integer at a recorded position -/
+
+@[expose] public section
+
 
 namespace Kernel.ArrivalValues.QueryOrigins
 

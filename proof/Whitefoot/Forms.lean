@@ -1,4 +1,6 @@
-import Whitefoot.Rows
+module
+
+public import Whitefoot.Rows
 
 /-!
 # The form judgments of chapter 4 that need a context
@@ -13,6 +15,9 @@ enters as a field of `Context`, which names the rule and part that give it.
 written by hand; the corpus comparison of `lake exe syntax` waits for the
 contexts of parts L3 and L13.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

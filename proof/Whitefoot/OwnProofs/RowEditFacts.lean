@@ -1,6 +1,8 @@
-import Whitefoot.OwnProofs.RowBinding
-import Whitefoot.OwnProofs.RowOwners
-import Whitefoot.OwnProofs.RowEditAccess
+module
+
+public import Whitefoot.OwnProofs.RowBinding
+public import Whitefoot.OwnProofs.RowOwners
+public import Whitefoot.OwnProofs.RowEditAccess
 
 /-!
 # Part L4, block D, part 5c4d. What the accepted program says of one event
@@ -11,6 +13,9 @@ declaration, the bindings an event forms are reference variables, and no
 place an event writes, or an update's reference argument, passes through a
 measure. This file collects them from the premises of a run.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.RowEditEvents
 

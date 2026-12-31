@@ -1,10 +1,12 @@
-import Whitefoot.DescribeProof.ArrivalReads
-import Whitefoot.DescribeProof.Forms.Began
-import Whitefoot.DescribeProof.Forms.Came
-import Whitefoot.DescribeProof.Forms.Opening
-import Whitefoot.DescribeProof.Others.Home
-import Whitefoot.DescribeProof.Others.LastBegan
-import Whitefoot.DescribeProof.Others.Nesting
+module
+
+public import Whitefoot.DescribeProof.ArrivalReads
+public import Whitefoot.DescribeProof.Forms.Began
+public import Whitefoot.DescribeProof.Forms.Came
+public import Whitefoot.DescribeProof.Forms.Opening
+public import Whitefoot.DescribeProof.Others.Home
+public import Whitefoot.DescribeProof.Others.LastBegan
+public import Whitefoot.DescribeProof.Others.Nesting
 
 /-!
 # Where the state of an atomic statement's object is, inside its block (part L8, #2123)
@@ -20,6 +22,9 @@ at the block's first point (`opens_at`), and no point since recorded another
 Nothing here formalizes a sentence of the specification: it is proof machinery
 over the machine's steps.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

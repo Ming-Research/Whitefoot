@@ -1,5 +1,7 @@
-import Whitefoot.OperandMoves
-import Whitefoot.Sharing
+module
+
+public import Whitefoot.OperandMoves
+public import Whitefoot.Sharing
 
 /-!
 # The views of chapter 12's judgments, read from a source
@@ -13,6 +15,9 @@ kind of a handle and the types a guard reaches (parts L3 and L4), comes from
 a `SourceTyping`; what a name resolves to comes from the rows' own
 parameters (`RowParams.callee`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

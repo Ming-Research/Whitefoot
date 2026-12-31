@@ -1,4 +1,6 @@
-import Whitefoot.Walk
+module
+
+public import Whitefoot.Walk
 
 /-!
 # A walk split at a depth
@@ -16,6 +18,9 @@ of their own, each a kernel check of its own.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over `Walk.lean`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

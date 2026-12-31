@@ -1,4 +1,6 @@
-import Whitefoot.Layout
+module
+
+public import Whitefoot.Layout
 
 /-!
 # Target layout (STOR-6)
@@ -18,6 +20,9 @@ one is in the trusted base [SCOPE-3]. The machine of the model holds no
 address and no layout, so nothing here is a step of an execution but the
 stop a size gives (`sizeRequest`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

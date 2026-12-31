@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.SavedPlaces.Read
-import Whitefoot.DescribeProof.SavedPlaces.SourceNames
-import Whitefoot.StateProof.Header.WrittenPlaces
-import Whitefoot.StateProof.Follows
+module
+
+public import Whitefoot.DescribeProof.SavedPlaces.Read
+public import Whitefoot.DescribeProof.SavedPlaces.SourceNames
+public import Whitefoot.StateProof.Header.WrittenPlaces
+public import Whitefoot.StateProof.Follows
 
 /-!
 # Saved places across a write [REF-1, STATE-3]
@@ -12,6 +14,9 @@ write names it afterwards, in the store and in the written version. The
 name need not be a binding, or even valid. Only the part about bindings
 uses the history.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.SavedPlaces
 

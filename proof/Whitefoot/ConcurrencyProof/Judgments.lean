@@ -1,4 +1,6 @@
-import Whitefoot.Concurrency
+module
+
+public import Whitefoot.Concurrency
 
 /-!
 # The proofs of part L12's statements that read no step
@@ -11,6 +13,9 @@ the typing of the objects' states. Neither reads the step function, so
 neither rests on a frame lemma of the machine.
 `research/investigations/spec-redesign/LEAN-L12.md` describes the part.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

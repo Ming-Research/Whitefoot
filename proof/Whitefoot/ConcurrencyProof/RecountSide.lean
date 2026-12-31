@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.Exchange
-import Whitefoot.ConcurrencyProof.HandleRoom
+module
+
+public import Whitefoot.ConcurrencyProof.Exchange
+public import Whitefoot.ConcurrencyProof.HandleRoom
 
 /-! # A step beside another that counts handles of the same objects (#1964)
 
@@ -19,6 +21,9 @@ which `frameRepeatsRecounted` proves (`FrameRepeated.lean`).
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

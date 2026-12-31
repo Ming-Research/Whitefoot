@@ -1,5 +1,7 @@
-import Whitefoot.StateProof.Header.Written
-import Whitefoot.StateProof.RowPlaces
+module
+
+public import Whitefoot.StateProof.Header.Written
+public import Whitefoot.StateProof.RowPlaces
 
 /-!
 # The physical places of an effect on a single referent
@@ -8,6 +10,9 @@ An observation of a present part already gives a writable slot.
 An absent part, such as the next slot of a window, needs a separate
 check. Support observations supply layout data and are never written.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

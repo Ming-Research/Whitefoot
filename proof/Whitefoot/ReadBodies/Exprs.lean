@@ -1,6 +1,8 @@
-import Whitefoot.Realizes
-import Whitefoot.Rows
-import Whitefoot.ReadBodies.Types
+module
+
+public import Whitefoot.Realizes
+public import Whitefoot.Rows
+public import Whitefoot.ReadBodies.Types
 
 /-!
 # The ownership events of atoms, places and expressions (GRAM-13, OWN-16, OP-4)
@@ -16,6 +18,9 @@ the one that uses it. That states the rows' order only where the event that
 uses the offset has made no access yet. Every other order is unread
 (`Unread.order`): no event is written for it, and the body has no reading.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadBodies
 

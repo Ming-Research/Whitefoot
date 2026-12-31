@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Forms.Closed
-import Whitefoot.DescribeProof.Forms.RootsApart
+module
+
+public import Whitefoot.DescribeProof.Forms.Closed
+public import Whitefoot.DescribeProof.Forms.RootsApart
 
 /-!
 # The plain group takes the acts of its edges (part L8, #2025)
@@ -10,6 +12,9 @@ that executed it took the edge's acts (`went_taken`, `edge_closes`). None of its
 rows ends the activation, and one that stops for an operation's domain reached a
 site. So `PlainFormsReachEdges` holds (`plainFormsReachEdges`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

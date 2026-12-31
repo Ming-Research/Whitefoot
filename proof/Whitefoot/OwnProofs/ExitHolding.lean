@@ -1,9 +1,11 @@
-import Whitefoot.Reachability
-import Whitefoot.OwnProofs.ExitHoldEnd
-import Whitefoot.OwnProofs.ExitHoldCall
-import Whitefoot.OwnProofs.ExitHoldWait
-import Whitefoot.OwnProofs.ExitExclusive
-import Whitefoot.OwnProofs.ExitStacks
+module
+
+public import Whitefoot.Reachability
+public import Whitefoot.OwnProofs.ExitHoldEnd
+public import Whitefoot.OwnProofs.ExitHoldCall
+public import Whitefoot.OwnProofs.ExitHoldWait
+public import Whitefoot.OwnProofs.ExitExclusive
+public import Whitefoot.OwnProofs.ExitStacks
 
 /-!
 # What an atomic statement holds, and what excludes it (#1584)
@@ -19,6 +21,9 @@ its control.
 `atomicStackHolds` follows with the strands' exclusion and the modes' holdings, which
 `ExitExclusive` proves.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace Hold

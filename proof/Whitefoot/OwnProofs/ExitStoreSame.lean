@@ -1,6 +1,8 @@
-import Whitefoot.OwnProofs.ExitRootKept
-import Whitefoot.OwnProofs.RowNext
-import Whitefoot.OwnProofs.Strands
+module
+
+public import Whitefoot.OwnProofs.ExitRootKept
+public import Whitefoot.OwnProofs.RowNext
+public import Whitefoot.OwnProofs.Strands
 
 /-!
 # What the steps outside a row leave of a root (#1584)
@@ -12,6 +14,9 @@ return's writes and a join's writes keep a root every place they write spares, a
 the end or beginning of an activation keeps it when it is no binding of that
 activation.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StoreSame

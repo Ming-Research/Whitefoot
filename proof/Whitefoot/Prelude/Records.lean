@@ -1,10 +1,16 @@
-import Whitefoot.Literal
-import Whitefoot.Prelude.Read
+module
+
+public meta import Whitefoot.Prelude.Read
+public import Whitefoot.Literal
+public import Whitefoot.Prelude.Read
 
 /-! # The closed PRE-1 inventory
 
 Materialize the grammar reader's output at elaboration. Clients see literal
 declarations. The syntax check separately reads the current appendix. -/
+
+@[expose] public section
+
 
 namespace Kernel
 deriving instance Lean.ToExpr for Tok
@@ -41,7 +47,7 @@ set_option maxHeartbeats 4000000
 -- spec PRE-1 a4c1cd3a043badae
 -- spec PRE-1 1547250c4e660f04
 -- spec PRE-1 8ff6347e6832a772
-private def group0 := lit% (chunk 0 (some 4))
+def group0 := lit% (chunk 0 (some 4))
 -- spec PRE-1 5d2c551282657a5f
 -- spec PRE-1 47d4cb0b178e3afc
 -- spec PRE-1 bd7d6489a9c55dd1
@@ -54,7 +60,7 @@ private def group0 := lit% (chunk 0 (some 4))
 -- spec PRE-1 f2e5a8a46a8b33e4
 -- spec PRE-1 9e7f2070d052914c
 -- spec PRE-1 bcd37635acf4153c
-private def group1 := lit% (chunk 4 (some 4))
+def group1 := lit% (chunk 4 (some 4))
 -- spec PRE-1 65a709d9db85338e
 -- spec PRE-1 419a4f7379a14129
 -- spec PRE-1 b4707f53b2f7f30f
@@ -62,7 +68,7 @@ private def group1 := lit% (chunk 4 (some 4))
 -- spec PRE-1 a2490864a69e7cd5
 -- spec PRE-1 299bcc596ebcf7ff
 -- spec PRE-1 a9f799514b06d7c0
-private def group2 := lit% (chunk 8 (some 4))
+def group2 := lit% (chunk 8 (some 4))
 -- spec PRE-1 9d6c96bb9f5ab1a7
 -- spec PRE-1 34041082705efc77
 -- spec PRE-1 d491e9326f5ef908
@@ -75,7 +81,7 @@ private def group2 := lit% (chunk 8 (some 4))
 -- spec PRE-1 bdfe407bed9ba26b
 -- spec PRE-1 a7adfd6f7b60eea4
 -- spec PRE-1 787a21ed9afa88a1
-private def group3 := lit% (chunk 12 (some 4))
+def group3 := lit% (chunk 12 (some 4))
 -- spec PRE-1 29bf05906dd866d7
 -- spec PRE-1 5cd84be8853f8f49
 -- spec PRE-1 7730e386c6219d74
@@ -87,7 +93,7 @@ private def group3 := lit% (chunk 12 (some 4))
 -- spec PRE-1 aff043001373d7b4
 -- spec PRE-1 f9feb57dbc245c47
 -- spec PRE-1 dbccb051c6f10320
-private def group4 := lit% (chunk 16 (some 4))
+def group4 := lit% (chunk 16 (some 4))
 -- spec PRE-1 5277ee4243dd1bb0
 -- spec PRE-1 5df84e6532b9bfc8
 -- spec PRE-1 109805f5135c5176
@@ -96,17 +102,17 @@ private def group4 := lit% (chunk 16 (some 4))
 -- spec PRE-1 4220484323a2ebae
 -- spec PRE-1 a0c9b96950324126
 -- spec PRE-1 68614beb6b52ad36
-private def group5 := lit% (chunk 20 (some 4))
+def group5 := lit% (chunk 20 (some 4))
 -- spec PRE-1 3caf7e886903eca5
 -- spec PRE-1 e9f458994521e6dd
 -- spec PRE-1 12bd3480e767aacc
 -- spec PRE-1 36e7103d74168d3a
-private def group6 := lit% (chunk 24 (some 4))
+def group6 := lit% (chunk 24 (some 4))
 -- spec PRE-1 dadae6009fb07b72
 -- spec PRE-1 ca0c1a86995f78f8
 -- spec PRE-1 f949e898e5510f3a
 -- spec PRE-1 1d6d9e460352a304
-private def group7 := lit% (chunk 28 (some 4))
+def group7 := lit% (chunk 28 (some 4))
 -- spec PRE-1 7180c9fcbc7bec2d
 -- spec PRE-1 823f1edc5daa05db
 -- spec PRE-1 dac4522e36e4f0cd
@@ -114,7 +120,7 @@ private def group7 := lit% (chunk 28 (some 4))
 -- spec PRE-1 7e0bcaa50fbb44ff
 -- spec PRE-1 e3a9305e038fb0cc
 -- spec PRE-1 b2beee5a8387d718
-private def group8 := lit% (chunk 32 (some 4))
+def group8 := lit% (chunk 32 (some 4))
 -- spec PRE-1 e584eb47eb2fd948
 -- spec PRE-1 b2589fa0ec621f01
 -- spec PRE-1 3531d96c1a366ab8
@@ -124,18 +130,18 @@ private def group8 := lit% (chunk 32 (some 4))
 -- spec PRE-1 d1c4c0cbe33d616b
 -- spec PRE-1 865d279399d8ee03
 -- spec PRE-1 a2d0a9ba5159cee7
-private def group9 := lit% (chunk 36 (some 4))
+def group9 := lit% (chunk 36 (some 4))
 -- spec PRE-1 629f397f383e3610
 -- spec PRE-1 4dacd7c600521683
 -- spec PRE-1 04c7a82a0a586376
 -- spec PRE-1 183484c0aa4ae52c
-private def group10 := lit% (chunk 40 (some 4))
+def group10 := lit% (chunk 40 (some 4))
 -- spec PRE-1 66904a0816c9301e
 -- spec PRE-1 67838dad6bd6417c
 -- spec PRE-1 7b080d0cc2e73092
-private def group11 := lit% (chunk 44)
+def group11 := lit% (chunk 44)
 
-private def parsed := [group0, group1, group2, group3, group4, group5, group6, group7, group8, group9, group10, group11].mapM id
+def parsed := [group0, group1, group2, group3, group4, group5, group6, group7, group8, group9, group10, group11].mapM id
 
 -- spec PRE-1 ca8f153141957d29
 /-- Failure of even one record stops the build. -/

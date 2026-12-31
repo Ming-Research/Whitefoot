@@ -1,7 +1,12 @@
-import Whitefoot.Concurrency
-import Whitefoot.ConcurrencyProof.StepWalk
+module
+
+public import Whitefoot.Concurrency
+public import Whitefoot.ConcurrencyProof.StepWalk
 
 /-! # The frames and member keys installed by one in-order launch -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace OrderedMember

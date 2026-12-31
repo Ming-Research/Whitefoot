@@ -1,4 +1,6 @@
-import Whitefoot.ConcurrencyProof.SerialRowMember
+module
+
+public import Whitefoot.ConcurrencyProof.SerialRowMember
 
 /-!
 # Rows between two adjacent levels
@@ -11,6 +13,9 @@ the two machines share. That step is its starter's below
 (`SerialMemberClose.outside_lowers`): the starter of an open site runs no row,
 since it waits at its join.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

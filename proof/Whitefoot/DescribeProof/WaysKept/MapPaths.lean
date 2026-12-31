@@ -1,10 +1,15 @@
-import Whitefoot.DescribeProof.WaysKept.Paths
-import Whitefoot.StateProof.Header.Names
-import Whitefoot.StateProof.PlacesAgree
-import Whitefoot.ConcurrencyProof.CopyEntries
-import Whitefoot.OwnProofs.WordPlaces
+module
+
+public import Whitefoot.DescribeProof.WaysKept.Paths
+public import Whitefoot.StateProof.Header.Names
+public import Whitefoot.StateProof.PlacesAgree
+public import Whitefoot.ConcurrencyProof.CopyEntries
+public import Whitefoot.OwnProofs.WordPlaces
 
 /-! # Paths to a selected length in two stores (#2316) -/
+
+@[expose] public section
+
 
 namespace Kernel.WaysKept
 
