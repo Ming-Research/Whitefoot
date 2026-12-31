@@ -1,8 +1,13 @@
-import Whitefoot.PhysicalReading
-import Whitefoot.SourceLaunches
-import Whitefoot.ConcurrencyProof.StrandOrigins
+module
+
+public import Whitefoot.PhysicalReading
+public import Whitefoot.SourceLaunches
+public import Whitefoot.ConcurrencyProof.StrandOrigins
 
 /-! # The redirects and active cell numbers of a launch [PAR-4] -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 

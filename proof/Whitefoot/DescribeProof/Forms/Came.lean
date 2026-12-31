@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.Others.Home
-import Whitefoot.ConcurrencyProof.AtomicInside
-import Whitefoot.DescribeProof.Continued
-import Whitefoot.DescribeProof.Entries
-import Whitefoot.DescribeProof.Forms.Start
+module
+
+public import Whitefoot.DescribeProof.Others.Home
+public import Whitefoot.ConcurrencyProof.AtomicInside
+public import Whitefoot.DescribeProof.Continued
+public import Whitefoot.DescribeProof.Entries
+public import Whitefoot.DescribeProof.Forms.Start
 
 /-!
 # The points a strand's activations are at (part L8, #2123)
@@ -14,6 +16,9 @@ none, and a row's step begins an activation at such a point only.
 Nothing here formalizes a sentence of the specification: it is proof machinery
 over the machine's steps.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

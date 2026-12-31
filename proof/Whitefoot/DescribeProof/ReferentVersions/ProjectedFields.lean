@@ -1,12 +1,17 @@
-import Whitefoot.DescribeProof.ReferentVersions.EvaluatedFields
-import Whitefoot.StateProof.Header.Written
-import Whitefoot.StateProof.Writes.Contents
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.EvaluatedFields
+public import Whitefoot.StateProof.Header.Written
+public import Whitefoot.StateProof.Writes.Contents
 
 /-! # Projections of a captured argument (#2263)
 
 An address is below one of the captured places. A subrange of a range
 keeps the original elements, while a slice of one place takes slots below
 it. An entries count is addressed through the map itself. -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

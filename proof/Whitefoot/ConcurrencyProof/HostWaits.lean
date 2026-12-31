@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.CleanupReached
-import Whitefoot.ConcurrencyProof.StepQueue
+module
+
+public import Whitefoot.ConcurrencyProof.CleanupReached
+public import Whitefoot.ConcurrencyProof.StepQueue
 
 /-!
 # A strand at a host call owes nothing
@@ -8,6 +10,9 @@ A row runs only where its strand owes no step, and none that begins a host
 call queues one. So a strand whose mode is a host call has an empty queue in
 every machine an execution reaches (`waits_reaches`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace HostWaits

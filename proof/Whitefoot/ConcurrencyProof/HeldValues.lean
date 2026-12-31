@@ -1,4 +1,6 @@
-import Whitefoot.ConcurrencyProof.CellRuns
+module
+
+public import Whitefoot.ConcurrencyProof.CellRuns
 
 /-! # What temporaries hold of a cell, over runs from several values of it
 
@@ -18,6 +20,9 @@ that keeps a displaced value.
 Nothing here formalizes a sentence of the specification: it is proof machinery
 for the comparison of runs in part L12 (#2186).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace Varied

@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.WaysKept.Kept
-import Whitefoot.DescribeProof.SavedPlaces.Steps
+module
+
+public import Whitefoot.DescribeProof.WaysKept.Kept
+public import Whitefoot.DescribeProof.SavedPlaces.Steps
 
 /-!
 # The places a loop's header saved are named [STATE-5]
@@ -9,6 +11,9 @@ steps and returns. What it says of the input to a header gives both visits.
 `SavedPlacesNamed` speaks of every program. It is proved here given the call table comparisons
 and `Reader.NoEntrySelections`, as in the held-reference induction.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.SavedPlaces
 

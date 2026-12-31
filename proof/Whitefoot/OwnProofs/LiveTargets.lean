@@ -1,4 +1,6 @@
-import Whitefoot.OwnProofs.Joins
+module
+
+public import Whitefoot.OwnProofs.Joins
 
 /-!
 # Part L4, block D, part 4b (#1013): valid references name live local roots
@@ -13,6 +15,9 @@ bindings they kill; a join keeps a reference valid only where every
 incoming edge does, over one liveness; and a loop head holds invalid a
 reference whose summary names a binding not live there [REF-1].
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace LiveTargets

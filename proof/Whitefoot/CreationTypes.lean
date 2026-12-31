@@ -1,10 +1,12 @@
-import Whitefoot.EntryHandleTypes
-import Whitefoot.RetainedHandles
-import Whitefoot.ConcurrencyProof.HandleRows
-import Whitefoot.ConcurrencyProof.MemberOtherSteps
-import Whitefoot.OwnProofs.RowTyped
-import Whitefoot.OwnProofs.WholeRuns
-import Whitefoot.OwnProofs.WordsThere
+module
+
+public import Whitefoot.EntryHandleTypes
+public import Whitefoot.RetainedHandles
+public import Whitefoot.ConcurrencyProof.HandleRows
+public import Whitefoot.ConcurrencyProof.MemberOtherSteps
+public import Whitefoot.OwnProofs.RowTyped
+public import Whitefoot.OwnProofs.WholeRuns
+public import Whitefoot.OwnProofs.WordsThere
 
 /-! # The creation types used at a step
 
@@ -13,6 +15,9 @@ extend it only with fresh creations of the actual kind. The ownership
 proof supplies the typed occurrences, independently of the proof that
 a handle path has a type.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

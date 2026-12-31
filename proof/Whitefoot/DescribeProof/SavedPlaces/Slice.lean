@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.SavedPlaces.Read
-import Whitefoot.DescribeProof.SavedPlaces.Sources
+module
+
+public import Whitefoot.DescribeProof.SavedPlaces.Read
+public import Whitefoot.DescribeProof.SavedPlaces.Sources
 
 /-!
 # Locations of a slice of a run [REF-4]
@@ -9,6 +11,9 @@ elements come from the captured list, including when that list is
 projected from a parameter. No current binding of the original run is
 needed after formation.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.SavedPlaces
 

@@ -1,10 +1,15 @@
-import Whitefoot.TypeProof.ArgumentChecks
-import Whitefoot.TypeProof.ConstSources
-import Whitefoot.TypeProof.Generated
-import Whitefoot.TypeProof.SelectedItems
-import Whitefoot.TypeProof.ArgumentStream
+module
+
+public import Whitefoot.TypeProof.ArgumentChecks
+public import Whitefoot.TypeProof.ConstSources
+public import Whitefoot.TypeProof.Generated
+public import Whitefoot.TypeProof.SelectedItems
+public import Whitefoot.TypeProof.ArgumentStream
 
 /-! # From an expanded nominal to its written arguments -/
+
+@[expose] public section
+
 
 namespace Kernel.L3
 

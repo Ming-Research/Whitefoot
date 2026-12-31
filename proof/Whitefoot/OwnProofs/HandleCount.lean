@@ -1,8 +1,10 @@
-import Whitefoot.OwnProofs.Handles
-import Whitefoot.Sparse
-import Whitefoot.OwnProofs.Joins
-import Whitefoot.OwnProofs.Consequences
-import Whitefoot.OwnProofs.ReleaseWalks
+module
+
+public import Whitefoot.OwnProofs.Handles
+public import Whitefoot.Sparse
+public import Whitefoot.OwnProofs.Joins
+public import Whitefoot.OwnProofs.Consequences
+public import Whitefoot.OwnProofs.ReleaseWalks
 
 /-!
 # Part L4, block H, part 3 (#1038) — the handles a store holds
@@ -12,6 +14,9 @@ end of a handle change the number of handles a machine's store holds, and
 where the end of a handle and a release are defined.
 `StrandCount.lean` joins these into the count of a run's machines.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -649,7 +654,7 @@ structure Installed (s t : Store) (os : List ObjId) : Prop where
   state : ∀ o, t.root? (.state o) = s.root? (.state o)
   count : ∀ o, (storeHandles t).count o = (storeHandles s).count o + os.count o
 
-private def bind (act : ActId) (s : Store) (args : List (String × Held)) : Store :=
+def bind (act : ActId) (s : Store) (args : List (String × Held)) : Store :=
   args.foldl (fun t (n, v) => t.setRoot (.binding act n) (some v)) s
 
 private theorem bind_fresh {s : Store} {act : ActId} {args : List (String × Held)}
@@ -700,7 +705,7 @@ theorem bind_args {s : Store} {act : ActId} {args : List (String × Held)}
   obtain ⟨hi, he⟩ := bind_fresh ha' hu (by simp [Store.beginActivation]) hn hf'
   exact ⟨⟨hi.active, hi.state, hi.count⟩, he⟩
 
-private def keep (act : ActId) (r : Root) : Bool :=
+def keep (act : ActId) (r : Root) : Bool :=
   match r with
   | .binding a _ => a != act
   | _ => true

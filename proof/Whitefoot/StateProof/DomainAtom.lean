@@ -1,7 +1,10 @@
-import Whitefoot.OpProof.JudgedDomain
-import Whitefoot.StateReading
-import Whitefoot.StateJudgments
-import Whitefoot.TypeProof.Storage
+module
+
+import all Init.Data.Repr
+public import Whitefoot.OpProof.JudgedDomain
+public import Whitefoot.StateReading
+public import Whitefoot.StateJudgments
+public import Whitefoot.TypeProof.Storage
 
 /-!
 # A positive domain atom that holds means the operation is defined
@@ -11,6 +14,9 @@ the setting's domain queries are the table's (`QueriesRead`) and the atom holds
 in a frame whose terms read the operand values, the Domain of the occurrence's
 row holds at those values.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

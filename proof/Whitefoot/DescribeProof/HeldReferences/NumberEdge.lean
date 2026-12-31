@@ -1,7 +1,12 @@
-import Whitefoot.DescribeProof.HeldReferences.NumberActs
-import Whitefoot.DescribeProof.HeldReferences.Continuation
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.NumberActs
+public import Whitefoot.DescribeProof.HeldReferences.Continuation
 
 /-! # Selection for both kinds of reference along a list of acts -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HeldReferences
 

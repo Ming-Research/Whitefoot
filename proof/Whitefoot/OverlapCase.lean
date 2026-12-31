@@ -1,5 +1,7 @@
-import Whitefoot.FirstCase
-import Whitefoot.SourceSites
+module
+
+public import Whitefoot.FirstCase
+public import Whitefoot.SourceSites
 
 /-!
 # The first case of automatic overlap: its statements
@@ -63,6 +65,9 @@ which `OverlapCaseSites` says is the one the judgment derives, so that the
 kernel runs the code without deriving it again at each step. The rows run
 with the first concurrent case's parameters (`firstCaseParams`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

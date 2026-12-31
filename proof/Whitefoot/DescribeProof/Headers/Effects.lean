@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Forms.EdgeRoots
-import Whitefoot.DescribeProof.ListedActs
-import Whitefoot.DescribeProof.Others.Nesting
+module
+
+public import Whitefoot.DescribeProof.Forms.EdgeRoots
+public import Whitefoot.DescribeProof.ListedActs
+public import Whitefoot.DescribeProof.Others.Nesting
 
 /-!
 # No act of a point's edge writes a call's effect (part L8, #2265)
@@ -9,6 +11,9 @@ A call's effects are among the versions its return gives the state
 (`callWritten`), and no act the code lists at a point is a write of one. So what
 such an act writes is a value the state has, or nothing.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Headers
 

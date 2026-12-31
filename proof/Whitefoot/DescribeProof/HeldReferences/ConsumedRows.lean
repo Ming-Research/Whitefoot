@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.HeldReferences.CallTakes
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.CallTakes
 
 /-!
 # The row of a call moves out what its arguments' acts do
@@ -8,6 +10,9 @@ one of its statement's calls (`stmtRow_called`). So it consumes a binding's
 place on each way there, where the evaluation of an argument does
 (`sourceRow_take`). A row's other ends, and its later phases, make no call.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HeldReferences
 

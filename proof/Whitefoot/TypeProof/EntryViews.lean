@@ -1,5 +1,7 @@
-import Whitefoot.TypeProof.EntryCongruence
-import Whitefoot.TypeProof.Sources
+module
+
+public import Whitefoot.TypeProof.EntryCongruence
+public import Whitefoot.TypeProof.Sources
 
 /-!
 # Typing commutes with replacement of the program's entries
@@ -8,6 +10,9 @@ The own graph must form on both sides. That suffices to compare entry
 checks even when a second walk for the standard library visits the same
 directory. No module verdict or instance check is assumed.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace EntryChange
@@ -43,7 +48,7 @@ private theorem keepsRoot (p : Program) (d : DirId) (fuel : Nat) (fs : List Modu
       split at hw <;> try contradiction
       exact ih _ _ (by exact List.mem_append_left _ hd) hw
 
-private def entryFailure (p : Program) (d : DirId) :=
+def entryFailure (p : Program) (d : DirId) :=
   entriesFailure (registeredIn (p.graphAt d)) (p.graphAt d).entries []
 
 private theorem rootClear (p : Program) {r : DirId} (hm : p.main = .graph r)

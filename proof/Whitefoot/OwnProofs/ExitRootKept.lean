@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.RowSteps
-import Whitefoot.OwnProofs.Store
+module
+
+public import Whitefoot.OwnProofs.RowSteps
+public import Whitefoot.OwnProofs.Store
 
 /-!
 # What a write leaves of the other roots (#1584)
@@ -10,6 +12,9 @@ beginning one binds only its own bindings. So a root that a step writes at no
 place, whose activation it neither ends nor begins, holds what it held
 (`Same`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace RootKept

@@ -1,8 +1,10 @@
-import Whitefoot.ConcurrencyProof.PartRuns
-import Whitefoot.ConcurrencyProof.HeldValues
-import Whitefoot.ConcurrencyProof.MemberRowRun
-import Whitefoot.OwnProofs.RowSteps
-import Whitefoot.StateProof.Basics
+module
+
+public import Whitefoot.ConcurrencyProof.PartRuns
+public import Whitefoot.ConcurrencyProof.HeldValues
+public import Whitefoot.ConcurrencyProof.MemberRowRun
+public import Whitefoot.OwnProofs.RowSteps
+public import Whitefoot.StateProof.Basics
 
 /-! # Rows that operate on positions
 
@@ -10,6 +12,9 @@ The mask includes dependent temporaries. A private sparse copy can hide its
 entire root even though only one payload is updated. The operand's row may
 write a sibling of that payload in an ordinary aggregate.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.Varied
 open Operand
