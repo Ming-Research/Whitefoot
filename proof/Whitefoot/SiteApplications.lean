@@ -115,7 +115,7 @@ def typing {σ : StateSetting} (st : State σ) (x : String) : Option σ.Ty :=
   | some ty => some ty
   | none => (σ.constant x).map (·.1)
 
-private theorem entry_type {σ : StateSetting} {memo : List (String × Option Held)} {n : SNode σ}
+theorem entry_type {σ : StateSetting} {memo : List (String × Option Held)} {n : SNode σ}
     {e : RootEntry σ.toRelSetting} (h : frameEntry σ memo n = some e) : e.ty = n.ty := by
   obtain ⟨name, kind, ty⟩ := n
   cases kind with
@@ -193,7 +193,16 @@ def RowTyped (st : SiteState src) (f : Fact) : Prop :=
       ∃ T, typeOf (siteRelSetting src) (typing st) a = some T ∧
         typeOf (siteRelSetting src) (typing st) (.row op ts xs) = some T
 
-def RowsTyped (st : SiteState src) : Prop := ∀ f ∈ st.facts, RowTyped st f
+/-- The facts whose condition the valuation meets are so typed. A fact of an
+arm the run did not take need not be. -/
+def RowsTyped (st : SiteState src) (w : SValuation) : Prop := ∀ f ∈ st.facts, w.holds f.cond = true → RowTyped st f
+
+theorem RowsTyped.took {st : SiteState src} {v w : SValuation} (typed : RowsTyped st v) (same : w.took = v.took) :
+    RowsTyped st w := by
+  intro f mem holds
+  refine typed f mem ?_
+  unfold SValuation.holds at holds ⊢
+  rwa [same] at holds
 
 theorem RowTyped.step {st next : SiteState src} {f : Fact} (h : RowTyped st f) (wf' : next.WellFormed = true)
     (sub : ∀ n ∈ st.nodes, n ∈ next.nodes) : RowTyped next f := by
@@ -447,21 +456,22 @@ section Operands
 
 variable {st next : SiteState src} {w : SValuation} {b : ArrivalAt (siteStateSetting src)}
 
-/-- A term the facts of the state make one with an integer operand has its
-type. Under the condition of the fact it also has its value. -/
-theorem operand_through (wf' : next.WellFormed = true) (typed : RowsTyped st)
+/-- Under the condition of the fact, a term the facts of the state make one
+with an integer operand has its type and its value. -/
+theorem operand_through (wf' : next.WellFormed = true) (typed : RowsTyped st w)
     (sub : ∀ n ∈ st.nodes, n ∈ next.nodes) (more : ∀ f ∈ st.facts, f ∈ next.facts)
     (facts : FactsHold _ next w b.entry b.store b.history) {x : Term} {u : Owned} {T : Ty} {k : Int}
     (here : Read (frameOf _ next (evalAll _ w next) b.entry b.store b.history) x u T)
     (integer : Val.ofOwned u = .int k) {ops : List String} (known : ∀ o ∈ ops, o = "/" ∨ o = "ishl")
     {c : Cond} {y : Term} (mem : (c, y) ∈ Kernel.rowOperands st x ops) :
-    typeOf (siteRelSetting src) (typing next) y = some (MT.owned T) ∧
-      (w.holds c = true → Read (frameOf _ next (evalAll _ w next) b.entry b.store b.history) y u T) := by
+    w.holds c = true → typeOf (siteRelSetting src) (typing next) y = some (MT.owned T) ∧
+      Read (frameOf _ next (evalAll _ w next) b.entry b.store b.history) y u T := by
+  intro holds
   have typing_ := typeOf_mono (frame_typing wf' (evalAll _ w next) b.entry b.store b.history) x _ here.type
   unfold Kernel.rowOperands at mem
   rcases List.mem_cons.1 mem with eq | mem
   · cases eq
-    exact ⟨typing_, fun _ => here⟩
+    exact ⟨typing_, here⟩
   obtain ⟨f, hf, eq⟩ := List.mem_filterMap.1 mem
   split at eq
   · rename_i a op ts xs source stated
@@ -474,10 +484,10 @@ theorem operand_through (wf' : next.WellFormed = true) (typed : RowsTyped st)
       have same := rel_term_beq_eq a x same
       subst same
       have which := known op (List.contains_iff_mem.mp listed)
-      obtain ⟨T', left, right⟩ := (typed f hf).step wf' sub a op ts xs source route stated which
+      obtain ⟨T', left, right⟩ := (typed f hf holds).step wf' sub a op ts xs source route stated which
       have one : T' = MT.owned T := Option.some.inj (left.symm.trans typing_)
       subst one
-      refine ⟨right, fun holds => ?_⟩
+      refine ⟨right, ?_⟩
       have truth := (facts f (more f hf) holds).1 (by
         unfold Fact.Selected
         rw [route]
@@ -513,7 +523,7 @@ end Operands
 /-! ## Truth of the recorded applications -/
 
 theorem application_read {st next : SiteState src} {w : SValuation} {b : ArrivalAt (siteStateSetting src)}
-    (wf' : next.WellFormed = true) (typed : RowsTyped st)
+    (wf' : next.WellFormed = true) (typed : RowsTyped st w)
     (sub : ∀ n ∈ st.nodes, n ∈ next.nodes) (more : ∀ f ∈ st.facts, f ∈ next.facts)
     (facts : FactsHold _ next w b.entry b.store b.history) {r : String} {o : Op} {targs tys : List Ty}
     {row : ScalarRow} {rt : Ty} {us : List Owned} {z : Owned} {xs : List Term}
@@ -522,8 +532,8 @@ theorem application_read {st next : SiteState src} {w : SValuation} {b : Arrival
     (selected : o.select? (Inventory.of []) [] targs tys = some (row, rt)) (value : row.eval o targs us = some z)
     (reads : ReadAll (frameOf _ next (evalAll _ w next) b.entry b.store b.history) xs us tys)
     {c : Cond} {app : Term} (mem : (c, app) ∈ resultApplications st r xs) :
-    Named o ∧ typeOf (siteRelSetting src) (typing next) app = some (MT.owned rt) ∧
-      (w.holds c = true → Read (frameOf _ next (evalAll _ w next) b.entry b.store b.history) app z rt) := by
+    Named o ∧ (w.holds c = true → typeOf (siteRelSetting src) (typing next) app = some (MT.owned rt) ∧
+      Read (frameOf _ next (evalAll _ w next) b.entry b.store b.history) app z rt) := by
   have rise := typesOf_mono (σ := siteRelSetting src)
     (frame_typing wf' (evalAll _ w next) b.entry b.store b.history)
   unfold resultApplications at mem
@@ -534,7 +544,7 @@ theorem application_read {st next : SiteState src} {w : SValuation} {b : Arrival
     cases spelled
     have app : Applies (rowKeyParts r).1 (rowKeyParts r).2 .ishl targs tys row rt us z :=
       ⟨.inr (.inr rfl), by rw [key]; exact FactsExact.spell_ishl, names, selected, value⟩
-    exact ⟨.inr (.inr rfl), app.type (rise _ _ reads.types), fun _ => app.read reads⟩
+    exact ⟨.inr (.inr rfl), fun _ => ⟨app.type (rise _ _ reads.types), app.read reads⟩⟩
   · rename_i x y key
     obtain ⟨⟨d, y'⟩, hy, eq⟩ := List.mem_map.1 mem
     cases eq
@@ -548,10 +558,10 @@ theorem application_read {st next : SiteState src} {w : SValuation} {b : Arrival
     have app : Applies (rowKeyParts r).1 (rowKeyParts r).2 .div targs _ row rt _ z :=
       ⟨.inr (.inl rfl), by rw [key]; exact FactsExact.spell_div, names, selected, value⟩
     obtain ⟨_, k, whole⟩ := app.integers (.inr rfl)
+    refine ⟨.inr (.inl rfl), fun holds => ?_⟩
     obtain ⟨ty, val⟩ := operand_through wf' typed sub more facts ry whole
-      (fun o mem => .inr (List.mem_singleton.1 mem)) hy
-    refine ⟨.inr (.inl rfl), app.type (xs := [x, y']) ?_, fun holds =>
-      app.read (xs := [x, y']) (.cons rx fx (.cons (val holds) fy .nil))⟩
+      (fun o mem => .inr (List.mem_singleton.1 mem)) hy holds
+    refine ⟨app.type (xs := [x, y']) ?_, app.read (xs := [x, y']) (.cons rx fx (.cons val fy .nil))⟩
     have left := typeOf_mono (σ := siteRelSetting src)
       (frame_typing wf' (evalAll _ w next) b.entry b.store b.history) x _ rx.type
     simp only [List.foldr_cons, List.foldr_nil, typesOf, left, ty]
@@ -574,13 +584,13 @@ theorem application_read {st next : SiteState src} {w : SValuation} {b : Arrival
       ⟨.inl rfl, by rw [key]; exact FactsExact.spell_mul, names, selected, value⟩
     obtain ⟨⟨j, first⟩, k, second⟩ := app.integers (.inl rfl)
     have ops : ∀ o ∈ ["/", "ishl"], o = "/" ∨ o = "ishl" := by simp
-    obtain ⟨tx, vx⟩ := operand_through wf' typed sub more facts rx first ops hx
-    obtain ⟨ty, vy⟩ := operand_through wf' typed sub more facts ry second ops hy
-    refine ⟨.inl rfl, app.type (xs := [x', y']) ?_, fun holds => ?_⟩
-    · simp only [List.foldr_cons, List.foldr_nil, typesOf, tx, ty]
-      rfl
-    · obtain ⟨one, two⟩ := holds_parts holds
-      exact app.read (xs := [x', y']) (.cons (vx one) fx (.cons (vy two) fy .nil))
+    refine ⟨.inl rfl, fun holds => ?_⟩
+    obtain ⟨one, two⟩ := holds_parts holds
+    obtain ⟨tx, vx⟩ := operand_through wf' typed sub more facts rx first ops hx one
+    obtain ⟨ty, vy⟩ := operand_through wf' typed sub more facts ry second ops hy two
+    refine ⟨app.type (xs := [x', y']) ?_, app.read (xs := [x', y']) (.cons vx fx (.cons vy fy .nil))⟩
+    simp only [List.foldr_cons, List.foldr_nil, typesOf, tx, ty]
+    rfl
   · cases mem
 
 #print axioms application_read
@@ -682,7 +692,7 @@ left. The caller gives the values of the operands and of the result. -/
 theorem records_true (laws : StateLaws (siteStateSetting src)) {st : SiteState src}
     {act : Act (siteStateSetting src)} {a b : ArrivalAt (siteStateSetting src)} {v w : SValuation}
     (wf : st.WellFormed = true) (formed : (taken st act).formedIn st = true)
-    (free : st.has "%quotient bound" = false) (typed : RowsTyped st)
+    (free : st.has "%quotient bound" = false) (typed : RowsTyped st w)
     (cover : CoversUnder _ st a v) (folds : StoresFold a) (kept : KeepsInputs st v w)
     (raw : CoversUnder _ (st.perform (taken st act)) b w)
     (run : ∀ name r args ty occ row rt, act = .row name r args ty →
@@ -712,11 +722,11 @@ theorem records_true (laws : StateLaws (siteStateSetting src)) {st : SiteState s
       obtain rfl := performed.result
       have left := performed_left laws b wf formed kept read selected quiet performed
       obtain ⟨spelled, names, _⟩ := readOccurrence_spec read
-      obtain ⟨known, _, here⟩ := application_read left.wf typed left.nodes left.facts raw.2.2.2.2 spelled names
+      obtain ⟨known, here⟩ := application_read left.wf typed left.nodes left.facts raw.2.2.2.2 spelled names
         selected performed.value left.operands mem
       obtain ⟨k, integer⟩ := Applies.integer ⟨known, spelled, names, selected, performed.value⟩
       have first := left.result.value
-      have second := (here holds).value
+      have second := (here holds).2.value
       rw [integer] at first second
       change evalRel (siteRelSetting src) _ (.cmp .eq (.name _) app) = some true
       simp only [evalRel, first, second]

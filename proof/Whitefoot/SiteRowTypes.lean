@@ -150,31 +150,62 @@ def Runs (st : SiteState src) (act : Act (siteStateSetting src)) (v w : SValuati
     silent occ.op rt = false → undecided st r args occ = false →
     name ≠ "%quotient bound" ∧ ∃ ws z, Performed st name r args ty occ row rt v w ws z
 
-private theorem ordinary_typed {st : SiteState src} {act : Act (siteStateSetting src)} (typed : RowsTyped st)
+/-- No act takes an edge of a join. -/
+theorem act_keepsTook {σ : StateSetting} {st : State σ} {v : SValuation} {a a' : ArrivalAt σ} {act : Act σ}
+    (h : ActTaken σ st v a a' act) : a'.took = a.took := by
+  have same : a' = a → a'.took = a.took := fun eq => by rw [eq]
+  cases act with
+  | write =>
+    obtain ⟨_, _, _, _, _, _, hs, _⟩ := h
+    exact hs.2.2.1
+  | through =>
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, hs, _⟩ := h
+    exact hs.2.2.1
+  | declare =>
+    obtain ⟨_, _, _, _, took, _⟩ := h
+    exact took
+  | atomic =>
+    obtain ⟨_, _, _, _, took, _⟩ := h
+    exact took
+  | branch => exact same h.2.2
+  | leave =>
+    obtain ⟨left, _⟩ := h
+    rw [left]
+  | _ => exact same h.1
+
+/-- So a step meets the same conditions on both sides. -/
+theorem FromAct.took {σ : StateSetting} {st next : State σ} {act : Act σ} {a b : ArrivalAt σ}
+    {prior : SValuation → Prop} {v w : SValuation} (from_ : FromAct st act a b prior w)
+    (cover : CoversUnder _ st a v) (raw : CoversUnder _ next b w) : w.took = v.took := by
+  obtain ⟨_, _, _, _, _, one, _⟩ := from_
+  exact raw.1.trans ((act_keepsTook one).trans cover.1.symm)
+
+private theorem ordinary_typed {st : SiteState src} {act : Act (siteStateSetting src)} {w : SValuation}
+    (typed : RowsTyped st w)
     (wf' : (st.perform act).WellFormed = true) (sub : ∀ n ∈ st.nodes, n ∈ (st.perform act).nodes) :
-    RowsTyped (st.perform act) := by
-  intro f mem a op ts xs source route stated known
+    RowsTyped (st.perform act) w := by
+  intro f mem holds a op ts xs source route stated known
   have old : f ∈ st.facts := by
     by_cases row : ∃ name r args ty, act = .row name r args ty
     · obtain ⟨name, r, args, ty, rfl⟩ := row
       exact applied_row st name r args ty source stated mem
     · exact RowsFrom.perform st act (fun name r args ty eq => row ⟨name, r, args, ty, eq⟩) f mem source
-  exact (typed f old).step wf' sub a op ts xs source route stated known
+  exact (typed f old holds).step wf' sub a op ts xs source route stated known
 
 theorem siteAct_typed (laws : StateLaws (siteStateSetting src)) {st : SiteState src}
     {act : Act (siteStateSetting src)} {b : ArrivalAt (siteStateSetting src)} {v w : SValuation}
-    (wf : st.WellFormed = true) (formed : (taken st act).formedIn st = true) (typed : RowsTyped st)
+    (wf : st.WellFormed = true) (formed : (taken st act).formedIn st = true) (typed : RowsTyped st w)
     (kept : KeepsInputs st v w) (raw : CoversUnder _ (st.perform (taken st act)) b w) (run : Runs st act v w) :
-    RowsTyped (siteAct st act) := by
+    RowsTyped (siteAct st act) w := by
   obtain ⟨sub, wf'⟩ := Identities.perform_ok laws wf formed
   have after := siteAct_wf wf' (records_formed laws wf formed)
   have same := siteAct_nodes st act
   have ordinary := ordinary_typed typed wf' sub
-  intro f mem
+  intro f mem holds
   suffices RowTyped (st.perform (taken st act)) f from
     this.step after fun n hn => by rw [same]; exact hn
   rcases (siteAct_adds st act).new f mem with old | ⟨_, record⟩
-  · exact ordinary f old
+  · exact ordinary f old holds
   cases record with
   | @row name r args ty occ row rt _ read selected quiet open_ _ made =>
     have plain : taken st (.row name r args ty) = .row name r args ty := by
@@ -195,8 +226,9 @@ theorem siteAct_typed (laws : StateLaws (siteStateSetting src)) {st : SiteState 
       exact result_typed context selected (typesOf_mono (σ := siteRelSetting src) rise _ _ left.operands.types)
         result here a op ts xs source rfl stated known
     | @application i c app here =>
-      obtain ⟨_, type, _⟩ := application_read left.wf typed left.nodes left.facts raw.2.2.2.2 spelled names
+      obtain ⟨_, here⟩ := application_read left.wf typed left.nodes left.facts raw.2.2.2.2 spelled names
         selected performed.value left.operands here
+      have type := (here holds).1
       intro a op ts xs _ _ stated _
       have stated : Stated.rel (.cmp .eq (.name _) app) = .rel (.cmp .eq a (.row op ts xs)) := stated
       cases stated
@@ -226,9 +258,9 @@ and the result of each operation. -/
 theorem performs_covered (laws : StateLaws (siteStateSetting src)) {st : SiteState src}
     {acts : List (Act (siteStateSetting src))} {a b : ArrivalAt (siteStateSetting src)}
     {prior out : SValuation → Prop} (run : Performs st acts a b prior out) {v : SValuation}
-    (wf : st.WellFormed = true) (typed : RowsTyped st) (input : prior v) (cover : CoversUnder _ st a v)
+    (wf : st.WellFormed = true) (typed : RowsTyped st v) (input : prior v) (cover : CoversUnder _ st a v)
     (folds : StoresFold a) :
-    ∃ w, out w ∧ KeepsInputs st v w ∧ (siteActs st acts).WellFormed = true ∧ RowsTyped (siteActs st acts) ∧
+    ∃ w, out w ∧ KeepsInputs st v w ∧ (siteActs st acts).WellFormed = true ∧ RowsTyped (siteActs st acts) w ∧
       CoversUnder _ (siteActs st acts) b w ∧ StoresFold b ∧ Steps st acts a b v w := by
   induction run generalizing v with
   | nil s a prior => exact ⟨v, input, fun _ _ => rfl, wf, typed, cover, folds, .nil _ _ _⟩
@@ -244,6 +276,7 @@ theorem performs_covered (laws : StateLaws (siteStateSetting src)) {st : SiteSta
       rw [evalAll_supply v s batch fresh] at eq
       exact eq
     have given := runs v u cover keeps from_ raw
+    have typed := typed.took (from_.took cover raw)
     have next := siteAct_wf ordinary (records_formed laws wf formed)
     have covered := siteAct_covered raw
       (records_true laws wf formed free typed cover folds keeps raw given)

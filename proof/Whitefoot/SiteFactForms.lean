@@ -441,6 +441,39 @@ private theorem fact_formed {σ : StateSetting} {st : State σ} {v : String} (va
       rfl
   · rcases way with rfl | rfl <;> rfl
 
+/-- The clauses an operation records read its operands and its result alone. -/
+theorem clauses_over {st : SiteState src} {r : String} {args : List String} {occ : Occurrence} {row : ScalarRow}
+    {rt : Ty} {v : String} {s : Stated} {route : Option (String × String)}
+    (read : readOccurrence (σ := siteStateSetting src) MT.ownedTy? st r args = some occ)
+    (selected : occ.op.select? (Inventory.of []) [] occ.targs occ.tys = some (row, rt))
+    (result : P v) (operands : ∀ t ∈ args.map st.termOf, Over P t)
+    (mem : (s, route) ∈ rowClauses st args occ row v) :
+    (route = none ∨ route = some (v, "Ok")) ∧ Formed P s := by
+  obtain ⟨_, _, typed, _, context, targs, _⟩ := readOccurrence_spec read
+  have count : (allIntervals st args occ).ctx.tys.length = (args.map st.termOf).length := by
+    change occ.ctx.tys.length = _
+    rw [context, List.length_map]
+    exact DomainAtom.mapM_length typed
+  obtain ⟨fact, given, clause_⟩ := List.mem_flatMap.1 mem
+  have chosen : (allIntervals st args occ).op.select? (Inventory.of []) []
+      (allIntervals st args occ).ctx.targs (allIntervals st args occ).ctx.tys = some (row, rt) := by
+    change occ.op.select? (Inventory.of []) [] occ.ctx.targs occ.ctx.tys = some (row, rt)
+    rw [context, targs]
+    exact selected
+  have shape := OperationFacts.step_shape chosen fact given
+  rw [count] at shape
+  have unary : UnaryDomain (allIntervals st args occ).op fact → args.map st.termOf ≠ [] := by
+    rintro ⟨known, _⟩ empty
+    have none_ : occ.tys = [] := by
+      have zero := count
+      change occ.ctx.tys.length = _ at zero
+      rw [context, empty] at zero
+      exact List.length_eq_zero_iff.1 zero
+    have known : occ.op = .inegChecked ∨ occ.op = .iabsChecked := known
+    rw [none_] at selected
+    rcases known with eq | eq <;> rw [eq] at selected <;> cases selected
+  exact clause_formed shape unary result operands clause_
+
 /-- The facts a site records at an operation keep its state well formed. -/
 theorem records_formed (laws : StateLaws (siteStateSetting src)) {st : SiteState src}
     {act : Act (siteStateSetting src)} (wf : st.WellFormed = true) (formed : (taken st act).formedIn st = true) :
@@ -475,32 +508,9 @@ theorem records_formed (laws : StateLaws (siteStateSetting src)) {st : SiteState
       unfold Readable
       rw [ready.names y hy]
       rfl
-    obtain ⟨_, _, typed, _, context, targs, _⟩ := readOccurrence_spec read
-    have count : (allIntervals st args occ).ctx.tys.length = (args.map st.termOf).length := by
-      change occ.ctx.tys.length = _
-      rw [context, List.length_map]
-      exact DomainAtom.mapM_length typed
     cases made with
     | result mem =>
-      obtain ⟨fact, given, clause_⟩ := List.mem_flatMap.1 mem
-      have chosen : (allIntervals st args occ).op.select? (Inventory.of []) []
-          (allIntervals st args occ).ctx.targs (allIntervals st args occ).ctx.tys = some (row, rt) := by
-        change occ.op.select? (Inventory.of []) [] occ.ctx.targs occ.ctx.tys = some (row, rt)
-        rw [context, targs]
-        exact selected
-      have shape := OperationFacts.step_shape chosen fact given
-      rw [count] at shape
-      have unary : UnaryDomain (allIntervals st args occ).op fact → args.map st.termOf ≠ [] := by
-        rintro ⟨known, _⟩ empty
-        have none_ : occ.tys = [] := by
-          have zero := count
-          change occ.ctx.tys.length = _ at zero
-          rw [context, empty] at zero
-          exact List.length_eq_zero_iff.1 zero
-        have known : occ.op = .inegChecked ∨ occ.op = .iabsChecked := known
-        rw [none_] at selected
-        rcases known with eq | eq <;> rw [eq] at selected <;> cases selected
-      obtain ⟨way, good⟩ := clause_formed shape unary result operands clause_
+      obtain ⟨way, good⟩ := clauses_over read selected result operands mem
       exact fact_formed value good way
     | application mem =>
       refine fact_formed value (formed_rel (over_compare .eq (over_name result) ?_)) (.inl rfl)

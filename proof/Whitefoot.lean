@@ -792,6 +792,7 @@ public import Whitefoot.SiteApplications
 public import Whitefoot.RowTransfers
 public import Whitefoot.TableEquations
 public import Whitefoot.SiteRowTypes
+public import Whitefoot.SiteMeasures
 public import Whitefoot.QuotientRows
 public import Whitefoot.QuotientValues
 public import Whitefoot.SiteTypes
