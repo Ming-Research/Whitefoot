@@ -1,0 +1,70 @@
+# Temporary (work W2435): times the reader on slow conformance cases. Never merged.
+name: tmp-w2435
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  reader:
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [eager481, eager498, lazy481, lazy498, sample]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: scripts
+        run: echo "tree=$(git rev-parse HEAD:proof)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v6
+        with:
+          path: proof/whitefoot-times
+          key: proof-times-${{ runner.os }}-${{ steps.scripts.outputs.tree }}
+          restore-keys: |
+            proof-times-${{ runner.os }}-
+      - id: start
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CONFIG: ${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}
+        run: perl .github/proof-sources.pl select "$CONFIG" fast
+      - working-directory: proof
+        run: |
+          curl -sSfL --retry 5 https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - if: ${{ steps.start.outputs.key != '' }}
+        uses: actions/cache/restore@v6
+        with:
+          path: proof/.lake
+          key: ${{ steps.start.outputs.key }}
+          restore-keys: ${{ steps.start.outputs.restore_keys }}
+      - name: Build the probe
+        working-directory: proof
+        run: |
+          set -o pipefail
+          perl ../.github/run-check.pl w2435-build lake build syntax 2>&1 | grep -v '^✔\|^== RUNNING' | tail -n 150
+      - name: Run
+        working-directory: proof
+        env:
+          WHAT: ${{ matrix.what }}
+          WHITEFOOT_CHECK_TIMEOUT: 2700
+        run: perl ../.github/run-check.pl w2435-run bash ../.github/tmp-w2435.sh "$WHAT"
+  compiler:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: perl .github/run-check.pl w2435-compiler cargo build --manifest-path compiler/Cargo.toml --locked --profile gate --bin whitefootc
+      - name: Check the reported programs
+        run: |
+          for f in tests/w2435/*.wf; do
+            echo "== $f"
+            compiler/target/gate/whitefootc --check "$f" && echo "ACCEPTED" || echo "EXIT $?"
+          done
