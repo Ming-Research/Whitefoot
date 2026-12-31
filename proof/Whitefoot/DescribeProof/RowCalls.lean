@@ -543,7 +543,8 @@ def ListCalled (prm : RowParams) (src : Source) (caller : String) (scope : List 
     (second : Bool) (act : ActId) (next : SourcePt) : Control SourcePt → Prop
   | .call entry args dests resume => ∃ e, listedExpr scope es i second = some e ∧
       Enters prm src caller false e entry args ∧ dests = [listSlot act i] ∧ resume = next
-  | .host fn _ waits .. => ∃ e, listedExpr scope es i second = some e ∧ HostRow prm src caller e fn waits false
+  | .host fn _ waits dest _ resume => ∃ e, listedExpr scope es i second = some e ∧
+      HostRow prm src caller e fn waits false ∧ dest = listSlot act i ∧ resume = next
   | .endExecution fn .. => ∃ e, listedExpr scope es i second = some e ∧ HostRow prm src caller e fn true true
   | .join .. | .atomicBegin .. | .close .. | .input .. | .overlap .. => False
   | .start .. | .joinOne .. | .tail .. => False
@@ -583,7 +584,7 @@ theorem listRow_called {es : List Tree} {i : Nat} {second : Bool} :
           | supplied entry => exact .finish _ ⟨e', listed, enters_instance found kind binds, rfl, rfl⟩
           | host fn writes ends =>
             cases ends with
-            | false => exact .finish _ ⟨e', listed, t, as, writes, found, kind, fun _ => rfl⟩
+            | false => exact .finish _ ⟨e', listed, ⟨t, as, writes, found, kind, fun _ => rfl⟩, rfl, rfl⟩
             | true =>
               simp only [↓reduceIte]
               split

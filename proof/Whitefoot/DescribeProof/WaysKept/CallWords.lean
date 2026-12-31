@@ -106,7 +106,7 @@ private theorem host_off (reach : R.run.Reached m) (history : R.run.AgreedRun m)
     (word : i ≠ Layout.slots) (notLen : i ≠ Layout.len) (nc : ∀ c, p.root ≠ .constant c) {q : Place}
     (hq : q ∈ dest :: writes) : q ≠ p.below [i] ∨ ReplacedBy evs p := by
   have run : R.run.Running m s st f := ⟨⟨reach.2.2.1, rfl, Realized.run_calm⟩, live, found, pending, mode, callers, stack⟩
-  obtain ⟨fn, j, b, node, a, out, here⟩ := SharesKept.at_of reach run res
+  obtain ⟨fn, j, b, node, a, out, here⟩ := SharesKept.at_of_outside reach run res
   let d : RowDone C P Ty := SharesKept.contextOf reach history run stack res here
   obtain ⟨h⟩ := HostPlaces.host_call d (show d.ctl = .host name args waits dest writes next from rfl)
   rcases row_storage d storage word notLen (HostSites.quiet h) with ⟨x, ne, over⟩ | now

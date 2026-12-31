@@ -589,6 +589,27 @@ theorem RunsAgree.no_site {P Ty : Type} {vm : ViewMap} {nodeOf : NodeMap P Ty} {
     obtain ⟨_, _, node⟩ := h.placed pt pair.1 pair.2 site
     cases (h.supplied pt a atPoint).1.symm.trans node
 
+omit [DecidableEq T] in
+/-- A supplied start reads its result walk at the declaration of the
+actual entry. The shared layout rules out the same instance's resume. -/
+theorem RunsAgree.supplied_start {P Ty : Type} {vm : ViewMap} {nodeOf : NodeMap P Ty}
+    {r : Realization T P} {val : Machine P → Frame P → Valuation}
+    {tc : TypeCells Ty} {prog : OwnProgram Ty} {pt next : P} {a : SuppliedPoint Ty}
+    {args : List (String × Held)} {dest : Option Place} {walk : Option (Owned → List ObjId)}
+    (h : RunsAgree vm nodeOf r val) (marked : nodeOf.supplied pt = some a)
+    (ok : StartWalkAgrees tc prog nodeOf (.start pt args dest next walk)) :
+    r.entry (vm.name a.fn) = some pt ∧ walk = startResultWalk tc prog[a.fn]? dest.isSome := by
+  obtain ⟨absent, _, phase⟩ := h.supplied pt a marked
+  obtain ⟨fn, entered, eq⟩ := ok
+  unfold NodeMap.entryFunction at entered
+  rw [absent, marked] at entered
+  cases first : a.entry with
+  | false => simp [first] at entered
+  | true =>
+    have same : a.fn = fn := by simpa [first] using entered
+    subst fn
+    exact ⟨phase.mp first, eq⟩
+
 /-- What the store before a step owes to `apartGround` at two places a node's
 answers hold apart: wherever two entries of chapter 7's row cover them, one a
 `writes` entry, or one covers the first and the second is a constant, both

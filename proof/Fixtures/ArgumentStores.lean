@@ -70,11 +70,31 @@ example : ArgumentStoresAgree before after (took field) (moved field) :=
 -- when the host writes through a reference to that destination.
 example : ¬ ArgumentStoresAgree changed full [] (.host "f" [] false x [x] resume) := by
   intro agree
-  exact (by decide +kernel : changed.get? x ≠ full.get? x) (agree x (by intro empty; cases empty))
+  exact (by decide +kernel : changed.get? x ≠ full.get? x) (agree.1 x (by
+    intro d mem empty
+    obtain rfl := List.mem_singleton.mp mem
+    cases empty))
 
 example : ArgumentStoresAgree before after (took field) (.host "f" [.int 64 false 7] false field [] resume) := by
   have same := SameOff.of_put (s := before) (s' := after) (q := field) rfl
-  exact fun z off => same.holds z (off same.empty)
+  exact single_destination same
+
+-- Losing the activation leaves every get? unchanged but prevents replay.
+private def inactive : Store := { full with acts := [] }
+
+example (p : Place) : inactive.get? p = full.get? p := rfl
+
+example (waits : Bool) : ¬ ArgumentStoresAgree inactive full [] (.host "f" [] waits x [x] resume) := by
+  intro agree
+  exact (by decide +kernel : inactive.acts ≠ full.acts) agree.2.1
+
+example {a b : Store} (waits : Bool)
+    (agree : ArgumentStoresAgree a b (took field) (.host "f" [] waits field [x.below [1]] resume)) :
+    (a.get? x).map Held.shape = (b.get? x).map Held.shape := by
+  apply agree.2.2
+  intro d mem _
+  obtain rfl := List.mem_singleton.mp mem
+  decide +kernel
 
 example : after.get? (x.below [1]) = some (word 3) := rfl
 

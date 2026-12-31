@@ -858,9 +858,7 @@ theorem RowWhole.ran (d : RowWhole C P Ty) : d.R.result d.m d.st d.f = .ok d.sto
 theorem RowWhole.stepRealized (d : RowWhole C P Ty) :
     stepRealizes d.R.tc (d.R.val d.m d.f) d.R.prog d.R.nodeOf d.R.pr d.fn d.j d.m.store d.f.act
       d.snapshot d.st.frames (.ok d.store d.events d.ctl) = true := by
-  obtain ⟨fn, j, point, real⟩ := realizes_at d.reached.1 d.running
-  rw [d.point] at point
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
+  have real := realizes_at_node d.reached.1 d.running d.point
   have ok := d.ran
   unfold Realized.result at ok
   rw [ok] at real
@@ -970,9 +968,7 @@ theorem StepRow.nodeAtRow :
 theorem StepRow.realized :
     stepRealizes s.R.tc (s.R.val s.m s.f) s.R.prog s.R.nodeOf s.R.pr s.fn s.j s.m.store s.f.act
       (rowStoreBefore s.R.code s.m s.st s.f) s.st.frames (.ok s.store s.events s.ctl) = true := by
-  obtain ⟨fn, j, point, real⟩ := realizes_at s.reached.1 s.running
-  rw [s.point] at point
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
+  have real := realizes_at_node s.reached.1 s.running s.point
   have ok := s.result
   unfold Realized.result at ok
   rw [ok] at real

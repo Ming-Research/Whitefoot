@@ -202,7 +202,7 @@ theorem result_after_writes {R : Reader} {src : SourceProgram} {ms earlier : Lis
   have entry : ConstantsKept (R.setting src).toRelSetting store a1.store := by
     intro c _ _ _
     apply Eq.symm
-    apply given.2.2.2.2.1 ⟨.constant c, []⟩
+    apply BodyStoresAgree.single_read (dest := dest) given.2.2.2.2.1 ⟨.constant c, []⟩
     intro _
     simp only [Place.overlaps, Place.covers, beq_eq_false_iff_ne.2 (fixed c),
       beq_eq_false_iff_ne.2 (Ne.symm (fixed c)), Bool.false_and, Bool.or_self]
