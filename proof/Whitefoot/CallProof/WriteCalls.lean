@@ -283,7 +283,7 @@ private theorem child_access {n : Nat} {prod : String} {kids : List Tree} {k : T
   · rename_i plain
     simp only [passesThrough, Bool.and_eq_true, Bool.not_eq_true'] at plain
     obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨proof, atom⟩, call⟩, set⟩, bound⟩, chosen⟩, matched⟩, valueIf⟩, ifs⟩, loop⟩, ret⟩ := plain
-    rw [MemberCtx.treeAccesses]
+    unfold MemberCtx.treeAccesses
     simp only [proof, atom, call, set, bound, chosen, matched, valueIf, ifs, loop, ret,
       Bool.or_false, Bool.false_eq_true, ite_false]
     split
@@ -292,7 +292,7 @@ private theorem child_access {n : Nat} {prod : String} {kids : List Tree} {k : T
   split at child
   · rename_i eq
     obtain rfl := eq_of_beq eq
-    rw [MemberCtx.treeAccesses]
+    unfold MemberCtx.treeAccesses
     simp only [show isProofNode "ordinary_let_rhs" = false from rfl,
       show ("ordinary_let_rhs" == "atom") = false from rfl,
       show ("ordinary_let_rhs" == "call") = false from rfl,
@@ -306,7 +306,7 @@ private theorem child_access {n : Nat} {prod : String} {kids : List Tree} {k : T
     | [], child => simp at child
     | [_], child => simp at child
     | s :: t :: rest, child =>
-      rw [MemberCtx.treeAccesses]
+      unfold MemberCtx.treeAccesses
       simp only [show isProofNode "set_stmt" = false from rfl,
         show ("set_stmt" == "atom") = false from rfl, show ("set_stmt" == "call") = false from rfl,
         beq_self_eq_true, Bool.false_eq_true, ite_false, ite_true]
@@ -314,7 +314,7 @@ private theorem child_access {n : Nat} {prod : String} {kids : List Tree} {k : T
   split at child
   · rename_i eq
     obtain rfl := eq_of_beq eq
-    rw [MemberCtx.treeAccesses]
+    unfold MemberCtx.treeAccesses
     simp only [show isProofNode "call" = false from rfl, show ("call" == "atom") = false from rfl,
       beq_self_eq_true, Bool.false_eq_true, ite_false, ite_true]
     refine List.mem_append_right _ (visited _ ?_)
