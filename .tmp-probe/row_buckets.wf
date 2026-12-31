@@ -1,16 +1,18 @@
 fn sums() -> bad: u64 pure {
-  let seed = array_filled::<u64, 1024>(value: 0_u64);
-  let cells = slots_from_array::<u64, 1024>(values: seed);
+  let seed = array_filled::<u64, 8>(value: 0_u64);
+  let cells = box_array_filled::<Array<u64, 8>>(count: 1024_u64, value: seed);
   for (i in 0_u64..1024_u64) {
     for (j in 0_u64..100000_u64) {
-      let x = j *wrap 11400714819323198485_u64;
-      set cells[i] = cells[i] +wrap x;
+      let k = j % 8_u64;
+      set cells.inner[i][k] = cells.inner[i][k] +wrap 1_u64;
     }
   }
   let bad = 0_u64;
   for (i in 0_u64..1024_u64) {
-    if cells[i] != 923015048159958128_u64 {
-      set bad = bad +wrap 1_u64;
+    for (k in 0_u64..8_u64) {
+      if cells.inner[i][k] != 12500_u64 {
+        set bad = bad +wrap 1_u64;
+      }
     }
   }
   return bad;

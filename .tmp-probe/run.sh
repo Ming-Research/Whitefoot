@@ -4,6 +4,7 @@ ulimit -c 0
 for p in "$@"; do
   echo "== $p"
   rm -f x.*
+  "$wf" --format $p.wf > x.log 2>&1 || head -20 x.log
   "$wf" $p.wf -o x.seq > x.log 2>&1 || { echo "seq compile failed"; head -30 x.log; continue; }
   ./x.seq; echo "seq exit $?"
   "$wf" --par --par-ledger $p.wf -o x.par > x.log 2>&1 || { echo "par compile failed"; head -30 x.log; continue; }
