@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Expressions.OperationShape
-import Whitefoot.DescribeProof.Forms.ArmEdges
-import Whitefoot.RowStops
+module
+
+public import Whitefoot.DescribeProof.Expressions.OperationShape
+public import Whitefoot.DescribeProof.Forms.ArmEdges
+public import Whitefoot.RowStops
 
 /-!
 # After an operation the caller's row applies (part L8, #2122)
@@ -10,6 +12,9 @@ result. Except where it assigns the result, whose target may have subscripts,
 or returns it, nothing after the operation stops for an operation's reason
 (`stmtRow_operates_rests`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CallShape
 

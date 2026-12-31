@@ -1,9 +1,11 @@
-import Whitefoot.Judge
-import Whitefoot.Release
-import Whitefoot.StateAnswers
-import Whitefoot.ObligationProblem.Derives
-import Whitefoot.ReadProgram.Boundaries
-import Whitefoot.ReadRecords.Values
+module
+
+public import Whitefoot.Judge
+public import Whitefoot.Release
+public import Whitefoot.StateAnswers
+public import Whitefoot.ObligationProblem.Derives
+public import Whitefoot.ReadProgram.Boundaries
+public import Whitefoot.ReadRecords.Values
 
 /-!
 # The arguments and paths of a call (FN-2, EFF-5)
@@ -13,6 +15,9 @@ Supplied functions use the very application that links the rows, including
 type arguments inferred at a window call. A construction, operation or
 exchange has no call boundary.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram
 
@@ -166,7 +171,7 @@ def RecordBody.places (r : RecordBody) (pos : SPos) (i : Nat)
 
 /-- A dynamic selection can yield a run, a map slot or an Entries
 view. Use the same types as chapter 6 for the rest of the path. -/
-private def callStep (inv : Inventory) (t : Ty) (s : RStep) : Option Ty := do
+def callStep (inv : Inventory) (t : Ty) (s : RStep) : Option Ty := do
   if let .index x := s then
     let cells := (rowOf inv t).subscript
     if cells.contains .segmentOffset then
@@ -180,7 +185,7 @@ private def callStep (inv : Inventory) (t : Ty) (s : RStep) : Option Ty := do
 /-- OP-4 admits a KeySet selection only at the end of a borrow.
 For a dereferenced key set take its current paths, including any
 dependencies of the holder. A byte-key reference selects one slot. -/
-private def PlaceScope.keySetOffset (sc : PlaceScope) (a : AtomW) : Option ActualPlaces := do
+def PlaceScope.keySetOffset (sc : PlaceScope) (a : AtomW) : Option ActualPlaces := do
   let .read ⟨x, [.referent], _⟩ := a | none
   let (ty, .ref, actual) ← sc.binding x | none
   guard ((rowOf sc.inv ty).measures.contains .bytesBounded)
@@ -444,7 +449,7 @@ def ofState (I : ChapterInput) (body : Body Ty) (st : AState Ty)
 /-- A segment run and a key set have no written effect-row position.
 Use an unspellable position so EFF-2 stops its static prefix there.
 Their physical steps remain distinct from element subscripts. -/
-private def codeStep (env : TargetReading) (t : Ty) : StepR Ty → Option RStep
+def codeStep (env : TargetReading) (t : Ty) : StepR Ty → Option RStep
   | .deref => none
   | .field i => do
     let d ← env.input.inv.declOf t
@@ -464,7 +469,7 @@ private def codeStep (env : TargetReading) (t : Ty) : StepR Ty → Option RStep
   | .segAll _ => some (.index "@all")
   | .keys i => do return .index ("@keys:" ++ (← env.name i))
 
-private def codeSteps (env : TargetReading) (start : Ty) (ss : List (StepR Ty)) :
+def codeSteps (env : TargetReading) (start : Ty) (ss : List (StepR Ty)) :
     Option (List RStep) := do
   let mut t := start
   let mut out := []
@@ -525,7 +530,7 @@ def boundaryFacts (b : Built) (I : ChapterInput) (self : Boundary Ty RelClause) 
   let env := TargetReading.ofState I body {} positions []
   referenceFacts I.cells (fun j => ((env.overlap body (raw j)).withRow self).pr) body
 
-private def positionPrefixes (rename : String → String) (p : CodePath) : List (CodePath × CodePath) :=
+def positionPrefixes (rename : String → String) (p : CodePath) : List (CodePath × CodePath) :=
   let named := p.steps.map fun
     | .index x => RStep.index (rename x)
     | .page x => RStep.page (rename x)
@@ -595,14 +600,14 @@ def RecordBody.atUse (r : RecordBody) (I : ChapterInput) (flow : ReferenceFacts)
 
 /-! ## Effects contributed by the statement itself [EFF-2] -/
 
-private def readsOf (ps : List CodePath) : List PathAccess :=
+def readsOf (ps : List CodePath) : List PathAccess :=
   ps.map fun p => ⟨false, p⟩
 
 /-- The types along the newly written part of a borrow. A ring subscript
 reads the selected place even if the borrow goes on to select a field.
 A page selection reads its base's length. A segment captures its length
 only when the borrow ends there. -/
-private def formation (inv : Inventory) (base : CodePath) (t : Ty) (steps : List RStep) :
+def formation (inv : Inventory) (base : CodePath) (t : Ty) (steps : List RStep) :
     Option (List CodePath) := do
   let mut ty := t
   let mut path := base
@@ -651,7 +656,7 @@ def PlaceScope.consumes (sc : PlaceScope) (tc : TypeCells Ty) (concrete : Bool) 
   let steps ← sc.steps t (if m == .ref then p.steps.drop 1 else p.steps)
   return !tc.copy (← steps.foldlM (callStep sc.inv) t)
 
-private def PlaceScope.access (sc : PlaceScope) (p : PlaceW) (write : Bool) : Option (List PathAccess) := do
+def PlaceScope.access (sc : PlaceScope) (p : PlaceW) (write : Bool) : Option (List PathAccess) := do
   let places ← sc.read p
   return readsOf places.offsets ++ places.paths.map fun q => ⟨write, q⟩
 
@@ -714,15 +719,15 @@ inductive RecordTarget where
   | sink
   deriving BEq, DecidableEq, Repr
 
-private def normalTarget (ss : List StmtW) (i : Nat) (s : StmtW) : RecordTarget :=
+def normalTarget (ss : List StmtW) (i : Nat) (s : StmtW) : RecordTarget :=
   match (indexed ss).find? (fun (j, t) => i < j && t.scope == s.scope) with
   | some (j, _) => .stmt j
   | none => .exit s.scope
 
-private def insideChild (scope : List Nat) (s : StmtW) (k : Nat) : Bool :=
+def insideChild (scope : List Nat) (s : StmtW) (k : Nat) : Bool :=
   scope.take (s.scope.length + 1) == s.scope ++ [k]
 
-private def loopOf (ss : List StmtW) (s : StmtW) (label : Option String) :
+def loopOf (ss : List StmtW) (s : StmtW) (label : Option String) :
     Option (Nat × StmtW) :=
   (indexed ss).reverse.find? fun (_, t) =>
     match t.kind with
@@ -730,7 +735,7 @@ private def loopOf (ss : List StmtW) (s : StmtW) (label : Option String) :
       (label.isNone || label == l) && insideChild s.scope t k
     | _ => false
 
-private def nextIteration (i : Nat) (s : StmtW) : Option RecordTarget :=
+def nextIteration (i : Nat) (s : StmtW) : Option RecordTarget :=
   match s.kind with
   | .loop _ k => some (.block (s.scope ++ [k]))
   | .forLoop .. => some (.update i)

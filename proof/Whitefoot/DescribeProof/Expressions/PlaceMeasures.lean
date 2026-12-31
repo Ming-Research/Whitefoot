@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Expressions.DescriptorCuts
-import Whitefoot.DescribeProof.Expressions.MeasureTypes
+module
+
+public import Whitefoot.DescribeProof.Expressions.DescriptorCuts
+public import Whitefoot.DescribeProof.Expressions.MeasureTypes
 
 /-!
 # The measures of a place, and the step for places (part L8, #2200)
@@ -17,6 +19,9 @@ takes besides:
 - `counted`: a reference whose length is read is valid, and its number of elements is a value
   of the type a length is read at; a map stores the number of the entries selected.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

@@ -1,6 +1,11 @@
-import Whitefoot.Safety
+module
+
+public import Whitefoot.Safety
 
 /-! # From the entry's received arguments to chapter 7 bindings -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -26,10 +31,10 @@ namespace EntryBindings
 
 variable {T U : Type}
 
-private def saved (ps : List (String × U × Bool)) (args : List (String × Held)) :=
+def saved (ps : List (String × U × Bool)) (args : List (String × Held)) :=
   (ps.zip args).filterMap fun x => if x.1.2.2 then some (entryName x.1.1, x.2.2) else none
 
-private def wanted (bs : List (String × T × BindMode)) (args : List (String × Held)) :=
+def wanted (bs : List (String × T × BindMode)) (args : List (String × Held)) :=
   (bs.zip (args.take bs.length)).filterMap fun (p, (_, h)) =>
     if p.2.2 == .ref then some h else none
 

@@ -1,10 +1,15 @@
-import Whitefoot.ReadProgram.InvariantSites
-import Whitefoot.ReadProgram.InvariantStruct
-import Whitefoot.ReadProgram.InvariantRanges
+module
+
+public import Whitefoot.ReadProgram.InvariantSites
+public import Whitefoot.ReadProgram.InvariantStruct
+public import Whitefoot.ReadProgram.InvariantRanges
 
 /-! The carrying table uses the first nominal piece at each site. Compare
 all pieces at that site to the same original declaration, then transfer
 success from the first one to each occurrence. -/
+
+@[expose] public section
+
 namespace Kernel.ReadProgram.Declarations.Transfer
 open ReadRecords DeliveryProof
 

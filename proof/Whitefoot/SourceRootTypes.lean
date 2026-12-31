@@ -1,5 +1,7 @@
-import Whitefoot.SafetyPremises
-import Whitefoot.StateReading
+module
+
+public import Whitefoot.SafetyPremises
+public import Whitefoot.StateReading
 
 /-!
 # The types of a state's roots are the source's (part L8)
@@ -15,6 +17,9 @@ It is static, of the symbolic code alone. `sourceRootsTyped` proves it
 (`DescribeProof/RootTypes/Proved.lean`). `Fixtures/TypedWalks.lean` compares
 both whole programs with it, and `Fixtures/RootTypes.lean` more forms.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

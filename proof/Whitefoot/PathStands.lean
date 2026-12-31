@@ -1,7 +1,9 @@
-import Whitefoot.ArgumentPaths
-import Whitefoot.Interfaces
-import Whitefoot.Realizes
-import Whitefoot.State
+module
+
+public import Whitefoot.ArgumentPaths
+public import Whitefoot.Interfaces
+public import Whitefoot.Realizes
+public import Whitefoot.State
 
 /-!
 # A path of chapter 9 from what a parameter holds
@@ -13,6 +15,9 @@ one path what both ask of the store: that each step meets its bounds and its sha
 (`FitsAlong`). `CallReaches` says all of it of a path a call writes, read as the call
 reaches it.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

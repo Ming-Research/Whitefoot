@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Expressions.StageRows
-import Whitefoot.DescribeProof.Expressions.OperationTaken
-import Whitefoot.DescribeProof.Expressions.InstanceGiven
+module
+
+public import Whitefoot.DescribeProof.Expressions.StageRows
+public import Whitefoot.DescribeProof.Expressions.OperationTaken
+public import Whitefoot.DescribeProof.Expressions.InstanceGiven
 
 /-!
 # Arguments of a call in a result list (#2154)
@@ -9,6 +11,9 @@ Each stage of a return evaluates one item over the list's reading. A function
 of the source, an instance or an operation takes its arguments from the same
 walk as at a statement, and writes its result to the item's own slot.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CallTaken
 

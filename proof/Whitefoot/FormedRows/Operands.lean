@@ -1,4 +1,6 @@
-import Whitefoot.FormedRows.Syntax
+module
+
+public import Whitefoot.FormedRows.Syntax
 
 /-!
 # Shapes of executable operands
@@ -7,6 +9,9 @@ The rows split on the children of a node. Keep just those children and the
 literal check, so that a saved operand can use the same description as one
 read from the derivation.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormedRows
 

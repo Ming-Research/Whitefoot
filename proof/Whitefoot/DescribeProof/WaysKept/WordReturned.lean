@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.WaysKept.ContainerTypes
-import Whitefoot.OwnProofs.Consequences
+module
+
+public import Whitefoot.DescribeProof.WaysKept.ContainerTypes
+public import Whitefoot.OwnProofs.Consequences
 
 /-!
 # The descriptor words of two values of one type (#2136)
@@ -12,6 +14,9 @@ every value of the type that holds a word [WIN-1, OP-13]. A key set's keys are t
 one other place with 64-bit integers, and a word a reference may name is none of
 those (`unled_word`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.WaysKept
 

@@ -1,5 +1,7 @@
-import Whitefoot.TypeProof.InputArgumentBindings
-import Whitefoot.TypeProof.InputConstSlots
+module
+
+public import Whitefoot.TypeProof.InputArgumentBindings
+public import Whitefoot.TypeProof.InputConstSlots
 
 /-! # The argument reports of a module's input: covered roots (#1660)
 
@@ -8,6 +10,9 @@ covered in its record, so a lookup of the name reads alike in both programs.
 The roots are the declaration's header types, the applications its calls,
 destructurings, initializers, binding header and entries write, its const
 parameters' types and its literals' suffixes. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ModuleInput
 

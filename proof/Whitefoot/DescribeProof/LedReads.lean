@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.LedAlike
+module
+
+public import Whitefoot.DescribeProof.LedAlike
 
 /-!
 # A part read through a reference (part L8, #2191)
@@ -8,6 +10,9 @@ one. Unlike a formation, the read itself requires the version to be readable
 along the whole path. Thus the store selection to a present part determines
 the version selection too, including where the target lies in a run.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

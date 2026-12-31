@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.KnownReferents.Declarations
-import Whitefoot.DescribeProof.KnownReferents.Syntax
+module
+
+public import Whitefoot.DescribeProof.KnownReferents.Declarations
+public import Whitefoot.DescribeProof.KnownReferents.Syntax
 
 /-!
 # Which initializers can declare a fixed reference (part L8, #2193)
@@ -9,6 +11,9 @@ Thus its expression is evaluated directly in the source scope. A call
 result, including a starting call's result bound at a later join, cannot
 be that initializer.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.KnownReferents
 

@@ -1,4 +1,6 @@
-import Whitefoot.OpStatements
+module
+
+public import Whitefoot.OpStatements
 
 /-!
 # Lemmas the proofs of part L5 share
@@ -44,6 +46,9 @@ proofs"):
   (`rowAddWrap_facts_sound`), the form in which a piece takes another
   piece's statement.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

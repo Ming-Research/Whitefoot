@@ -1,8 +1,13 @@
-import Whitefoot.Safety
-import Whitefoot.OwnProofs.RowEditClass
-import Whitefoot.OwnProofs.Overlap
+module
+
+public import Whitefoot.Safety
+public import Whitefoot.OwnProofs.RowEditClass
+public import Whitefoot.OwnProofs.Overlap
 
 /-! # Physical consequences of the entry's comparison -/
+
+@[expose] public section
+
 
 namespace Kernel.EntryBindings
 

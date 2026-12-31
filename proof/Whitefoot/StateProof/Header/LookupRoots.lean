@@ -1,10 +1,15 @@
-import Whitefoot.StateProof.Header.LookupLed
+module
+
+public import Whitefoot.StateProof.Header.LookupLed
 
 /-! # Preserving the lookup through the header's actual root version [STATE-5]
 
 The index reader stays fixed until the separate renaming step. No
 membership of the holder in this loop's summaries is required.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.StateProof.HeaderLookup
 

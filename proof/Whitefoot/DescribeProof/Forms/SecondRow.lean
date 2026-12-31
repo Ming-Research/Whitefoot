@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.Expressions.HeldOrigins
-import Whitefoot.DescribeProof.InstanceArguments
-import Whitefoot.DescribeProof.Forms.ObjectEdge
-import Whitefoot.DescribeProof.Forms.ReferencesHome
-import Whitefoot.DescribeProof.Forms.SecondStatement
+module
+
+public import Whitefoot.DescribeProof.Expressions.HeldOrigins
+public import Whitefoot.DescribeProof.InstanceArguments
+public import Whitefoot.DescribeProof.Forms.ObjectEdge
+public import Whitefoot.DescribeProof.Forms.ReferencesHome
+public import Whitefoot.DescribeProof.Forms.SecondStatement
 
 /-!
 # The row that opens a statement (part L8, #2123)
@@ -15,6 +17,9 @@ held values (`leaving`). The row consumes each of them (`Spent`), so no referenc
 selects a place of one once the step is taken (`spent_left`). What the row reads
 stands for what the source wrote (`object_restated`, `start_restated`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

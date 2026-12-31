@@ -1,7 +1,12 @@
-import Whitefoot.StateProof.Measures
-import Whitefoot.StateProof.Extend.Acts
+module
+
+public import Whitefoot.StateProof.Measures
+public import Whitefoot.StateProof.Extend.Acts
 
 /-! # Typing the values measured by unconditional facts -/
+
+@[expose] public section
+
 
 namespace Kernel.StateProof.Extend
 

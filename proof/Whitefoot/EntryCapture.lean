@@ -1,9 +1,14 @@
-import Whitefoot.OwnProofs.SharesKept
-import Whitefoot.ChapterSettingProof.Parts
-import Whitefoot.OwnProofs.CallWaits
-import Whitefoot.StateProof.Selections
+module
+
+public import Whitefoot.OwnProofs.SharesKept
+public import Whitefoot.ChapterSettingProof.Parts
+public import Whitefoot.OwnProofs.CallWaits
+public import Whitefoot.StateProof.Selections
 
 /-! # Occupied arguments from the entry's captured values -/
+
+@[expose] public section
+
 
 namespace Kernel.EntryBindings
 

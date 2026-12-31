@@ -1,4 +1,6 @@
-import Whitefoot.Store
+module
+
+public import Whitefoot.Store
 
 /-!
 # One step through what a reference holds (parts L4 and L7)
@@ -10,6 +12,9 @@ language (`stepDeref` in `RelMeaning.lean`) reads every referent selection
 through it, so it needs only the machine's values, not this part's
 analysis.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

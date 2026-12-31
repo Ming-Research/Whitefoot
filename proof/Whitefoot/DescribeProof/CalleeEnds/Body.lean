@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.CalleeEnds.BodyEntry
-import Whitefoot.DescribeProof.CalleeEnds.Library
-import Whitefoot.DescribeProof.EntryArguments
-import Whitefoot.DescribeProof.PassedRows
+module
+
+public import Whitefoot.DescribeProof.CalleeEnds.BodyEntry
+public import Whitefoot.DescribeProof.CalleeEnds.Library
+public import Whitefoot.DescribeProof.EntryArguments
+public import Whitefoot.DescribeProof.PassedRows
 
 /-!
 # Ordinary calls with a returning frame (#2189)
@@ -10,6 +12,9 @@ The machine after the call is the entry machine. For a library
 definition, the layout identifies the same definition on its final
 row. The trusted guarantee applies to precisely that interval.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CalleeEnds
 

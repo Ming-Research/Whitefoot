@@ -1,4 +1,6 @@
-import Whitefoot.ObligationProblem.ZoneProof
+module
+
+public import Whitefoot.ObligationProblem.ZoneProof
 
 /-!
 # What a call keeps of the windows it changes
@@ -12,6 +14,9 @@ window held at those parts alone (`window_leaf`). The versions of one call are
 followed from the version before it (`CallKeeps`), so each holds what that one
 holds along every path that touches no part the call writes (`CallKeeps.kept`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ObligationProblem
 

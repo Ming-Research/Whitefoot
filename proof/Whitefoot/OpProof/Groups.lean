@@ -1,4 +1,6 @@
-import Whitefoot.OpProof.Common
+module
+
+public import Whitefoot.OpProof.Common
 
 /-!
 # `ResultFactsSound` in three groups of rows
@@ -11,6 +13,9 @@ premises and uses `rowFactsSound_of_groups` to cover the whole table.
 `Common.lean`; `Singles.lean` proves the facts at operands of one value for
 every row at once.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

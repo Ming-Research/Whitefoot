@@ -1,4 +1,6 @@
-import Whitefoot.StateAcceptance
+module
+
+public import Whitefoot.StateAcceptance
 
 /-!
 # What each point's state refuses (chapters 8 and 11, part L8)
@@ -22,6 +24,9 @@ an empty list says that each obligation was found and derived.
 The definedness of the reads of a type invariant [REL-3] is not judged here,
 since the symbolic code reads no declaration of a type.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

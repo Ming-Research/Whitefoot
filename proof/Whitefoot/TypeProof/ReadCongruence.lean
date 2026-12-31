@@ -1,5 +1,7 @@
-import Whitefoot.Chapter6
-import Whitefoot.Modules.Statements
+module
+
+public import Whitefoot.Chapter6
+public import Whitefoot.Modules.Statements
 
 /-!
 # What name resolution reads of a program
@@ -11,6 +13,9 @@ sees, the declarations of the interface record of each module an alias of
 take agreement on exactly those reads, so both a change of entries and a
 restriction of the record store use them.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.EntryChange
 open Modules (Program FileId ModId DirId Binding reach openGraph formFailure Walk walkLoop walk

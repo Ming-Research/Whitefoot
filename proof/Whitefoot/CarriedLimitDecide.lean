@@ -1,4 +1,6 @@
-import Whitefoot.CarriedLimitLink
+module
+
+public import Whitefoot.CarriedLimitLink
 
 /-!
 # The decision of the limit on carried invariants
@@ -7,6 +9,9 @@ import Whitefoot.CarriedLimitLink
 does (`pair_spec`), so `carryLimitC` accepts exactly the types within the
 limit and otherwise reports the item the rule names (`decide_spec`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,9 +1,14 @@
-import Whitefoot.ConcurrencyProof.MemberHandles
-import Whitefoot.EntryBindings
-import Whitefoot.EntryHandleTypes
-import Whitefoot.OwnProofs.CallFill
+module
+
+public import Whitefoot.ConcurrencyProof.MemberHandles
+public import Whitefoot.EntryBindings
+public import Whitefoot.EntryHandleTypes
+public import Whitefoot.OwnProofs.CallFill
 
 /-! # The declarations at the actual paths of handles received at entry -/
+
+@[expose] public section
+
 
 namespace Kernel.EntryBindings
 

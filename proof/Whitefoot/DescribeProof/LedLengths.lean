@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.LedMatches
+module
+
+public import Whitefoot.DescribeProof.LedMatches
 
 /-!
 # Length observations across a cut of the acts (part L8, #2191)
@@ -8,6 +10,9 @@ were evaluated. Use the observation named there on the two contents
 now being compared. Only the nodes of the offsets on the path to the
 base have to agree between the two states.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.LedAlike
 

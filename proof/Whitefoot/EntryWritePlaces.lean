@@ -1,7 +1,12 @@
-import Whitefoot.EntryBindings
-import Whitefoot.EntryCapture
+module
+
+public import Whitefoot.EntryBindings
+public import Whitefoot.EntryCapture
 
 /-! # Comparing writes with saved selector dependencies -/
+
+@[expose] public section
+
 
 namespace Kernel.EntryBindings
 

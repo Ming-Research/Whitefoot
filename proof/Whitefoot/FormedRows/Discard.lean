@@ -1,6 +1,11 @@
-import Whitefoot.FormedRows.Let
+module
+
+public import Whitefoot.FormedRows.Let
 
 /-! # A call used as a statement still resolves when its results are released -/
+
+@[expose] public section
+
 
 namespace Kernel.FormedRows
 

@@ -1,8 +1,13 @@
-import Whitefoot.Safety
-import Whitefoot.OwnProofs.RowOperands
-import Whitefoot.RelSubstitution
+module
+
+public import Whitefoot.Safety
+public import Whitefoot.OwnProofs.RowOperands
+public import Whitefoot.RelSubstitution
 
 /-! # Transport of the entry's checks across installation of constants -/
+
+@[expose] public section
+
 
 namespace Kernel.EntryBindings
 

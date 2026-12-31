@@ -1,6 +1,11 @@
-import Whitefoot.DescribeProof.MeasurePrefixes
+module
+
+public import Whitefoot.DescribeProof.MeasurePrefixes
 
 /-! # The next raw read after the acts taken -/
+
+@[expose] public section
+
 
 namespace Kernel.StateProof
 

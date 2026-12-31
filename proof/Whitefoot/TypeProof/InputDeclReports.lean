@@ -1,4 +1,6 @@
-import Whitefoot.TypeProof.InputDeclState
+module
+
+public import Whitefoot.TypeProof.InputDeclState
 
 /-! # The declaration reports and CONST-2 of a module's input (#1560)
 
@@ -17,6 +19,9 @@ with the signatures and typing states proved in `InputDeclState` into
 and the lemma that closes each read, is listed in
 `research/investigations/spec-redesign/LEAN-L3.md` under the restricted
 input's declaration reports. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ModuleInput
 

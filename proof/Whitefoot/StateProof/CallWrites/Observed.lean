@@ -1,4 +1,6 @@
-import Whitefoot.StateProof.Writes.Observations
+module
+
+public import Whitefoot.StateProof.Writes.Observations
 
 /-!
 # Two contents alike at each observed part are observed alike
@@ -10,6 +12,9 @@ content is alike at each part a first one's observation lists, the second's
 observation is the first's (`observe_alike`), and so for the elements of a
 range, whose number is the range's own (`observe_alike_range`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

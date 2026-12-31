@@ -1,11 +1,16 @@
-import Whitefoot.TypeProof.FullArguments
-import Whitefoot.TypeProof.ArgumentStream
+module
+
+public import Whitefoot.TypeProof.FullArguments
+public import Whitefoot.TypeProof.ArgumentStream
 
 /-! # Reading a written type in full
 
 A type's elaboration takes its head from the shape reader and its arguments
 from the complete reader. The two agree on the head, and neither depends on
 the site a rejection names. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3
 
@@ -50,7 +55,7 @@ theorem const_site (lr : LookupByRoleOnly) (sc : NameScope) (pt : Point)
     cases x : elabCTerm sc pt s r <;> cases y : elabCTerm sc pt t r <;>
       simp [x, y, Except.toOption] at right <;> subst_vars <;> rfl
 
-private def Same {α : Type} (a b : ItemElab α) : Prop :=
+def Same {α : Type} (a b : ItemElab α) : Prop :=
   ∀ memo, (a.run memo).toOption = (b.run memo).toOption
 
 private theorem same {α : Type} (a : ItemElab α) : Same a a := fun _ => rfl

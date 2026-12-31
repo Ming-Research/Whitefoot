@@ -1,9 +1,11 @@
-import Whitefoot.Attempts
-import Whitefoot.OwnProofs.CallHistory
-import Whitefoot.OwnProofs.ExitOthers
-import Whitefoot.OwnProofs.Narrowing
-import Whitefoot.OwnProofs.OpenBelow
-import Whitefoot.OwnProofs.WriteSource
+module
+
+public import Whitefoot.Attempts
+public import Whitefoot.OwnProofs.CallHistory
+public import Whitefoot.OwnProofs.ExitOthers
+public import Whitefoot.OwnProofs.Narrowing
+public import Whitefoot.OwnProofs.OpenBelow
+public import Whitefoot.OwnProofs.WriteSource
 
 /-!
 # A state a frame writes for its callers is a writable handle's
@@ -29,6 +31,9 @@ from, for the bindings that still hold a reference. A step beside the frame
 keeps both, and at the end of a row they are what the store holds
 (`records_within`, `within_records`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace WritableStates
@@ -742,8 +747,8 @@ def writableTracking (R : SeqRun C P Ty) (readOnly : readOnlyStatesKept R.tc R.p
     case atomicBegin => exact ⟨to edge.1, trivial⟩
     case atomicEnd => exact to edge.1
     all_goals exact edge.elim
-  call reach run stack res input reachN hN _ quiet := call_kept readOnly reach run stack res input reachN hN quiet
-  tail reach run stack res input reachN hN _ kept := tail_kept readOnly reach run stack res input reachN hN kept
+  call reach run stack res input reachN hN _ quiet := by exact call_kept readOnly reach run stack res input reachN hN quiet
+  tail reach run stack res input reachN hN _ kept := by exact tail_kept readOnly reach run stack res input reachN hN kept
   start {m s st f callers u es entry n args dest walk N} reach run stack res _ _ _ passed := by
     refine ⟨fun _ _ _ _ _ _ _ _ _ k ts base last => ?_, fun _ hq => absurd hq List.not_mem_nil⟩
     obtain ⟨v, mem, ht, _⟩ := passed _ k ts base last

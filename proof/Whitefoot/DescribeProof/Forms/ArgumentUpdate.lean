@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Expressions.MovedTarget
-import Whitefoot.DescribeProof.Forms.ArgumentPrefix
-import Whitefoot.OwnProofs.CutRow
+module
+
+public import Whitefoot.DescribeProof.Expressions.MovedTarget
+public import Whitefoot.DescribeProof.Forms.ArgumentPrefix
+public import Whitefoot.OwnProofs.CutRow
 
 /-!
 # Borrowed arguments after taking the target of an update (#2122, #2154)
@@ -12,13 +14,16 @@ value. This keeps the actual prefix for the separation proof and tells
 us the value even if the next argument stops.
 -/
 
+@[expose] public section
+
+
 namespace Kernel.FormsProof
 
 open DescribeProof
 
 variable {P : Type} {r : StrandReach} {start : Row P} {initial : Store} {q : Place}
 
-private def ReplayAt (r : StrandReach) (start : Row P) (initial : Store) (q : Place)
+def ReplayAt (r : StrandReach) (start : Row P) (initial : Store) (q : Place)
     (row marked : Row P) : Prop :=
   ∀ {s t acc}, RowPrefix r start initial row t acc → DescribeProof.Took q acc → SameOff q s t →
     ∀ {result}, execRow r row t acc = result → (∀ why, result = .stuck why → stuckOwner why = some .operations) →

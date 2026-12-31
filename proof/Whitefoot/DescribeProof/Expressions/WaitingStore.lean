@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.Complete
-import Whitefoot.DescribeProof.Expressions.OwnNames
-import Whitefoot.SyntaxProof.ReferentOperand
-import Whitefoot.DescribeProof.Expressions.WaitingTransfer
-import Whitefoot.DescribeProof.FormalsApart
+module
+
+public import Whitefoot.DescribeProof.Complete
+public import Whitefoot.DescribeProof.Expressions.OwnNames
+public import Whitefoot.SyntaxProof.ReferentOperand
+public import Whitefoot.DescribeProof.Expressions.WaitingTransfer
+public import Whitefoot.DescribeProof.FormalsApart
 
 /-!
 # Reading through an atomic prefix
@@ -11,6 +13,9 @@ Follow the witness at the cut backwards. A declaration or an opening
 changes only the root it places. If each such name occurs once, its
 placement can be read at the cut even when later acts have intervened.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.WaitingCuts
 

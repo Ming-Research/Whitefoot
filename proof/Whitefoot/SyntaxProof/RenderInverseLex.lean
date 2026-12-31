@@ -1,4 +1,6 @@
-import Whitefoot.SyntaxProof.Shared
+module
+
+public import Whitefoot.SyntaxProof.Shared
 
 /-!
 # Raw formation reads no byte past an LF
@@ -9,6 +11,9 @@ end in an LF, followed by more bytes, is the formation of the first part and
 then that of the rest; and no formed token's text holds an LF, so neither
 does the text of a token that `Tok.shaped` admits.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

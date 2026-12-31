@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.CalleeEnds.Produced
-import Whitefoot.DescribeProof.Expressions.Operations
-import Whitefoot.DescribeProof.LedProduced
+module
+
+public import Whitefoot.DescribeProof.CalleeEnds.Produced
+public import Whitefoot.DescribeProof.Expressions.Operations
+public import Whitefoot.DescribeProof.LedProduced
 
 /-!
 # Returning a value computed by an operation (part L8, #2189)
@@ -10,6 +12,9 @@ current expression, using the row's commutation law where necessary.
 Each operand was produced by this evaluation, so its value has the type
 used in the source's equation for the operation.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CalleeEnds
 
