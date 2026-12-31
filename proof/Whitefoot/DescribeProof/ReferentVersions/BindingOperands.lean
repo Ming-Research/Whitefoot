@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.ReferentVersions.SummaryOperands
 public import Whitefoot.DescribeProof.VersionsKept
+public import Whitefoot.DescribeProof.ReferentVersions.EntryOperands
 
 /-! # Selection of reference versions at control flow boundaries (#2263)
 

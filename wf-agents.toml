@@ -30,7 +30,7 @@ research = "research/"
 # tool follow with the name of this setting. Only the compiler's Rust tests
 # have names. The measurements ([ci.measure.<name>] below) are named to
 # `run_tests` by their own names, and have no test names.
-test_names = "a Rust test of the compiler by its full name as `cargo test` prints it, its module path and function joined by `::`, such as `programs::wfgrep::wfgrep_searches_a_real_tree_and_agrees_with_grep`, with no test binary; a module, a binary or a part of a name names none; one conformance case as `conformance/` and its id in `tests/conformance/manifest.jsonl`, such as `conformance/type11-pos-formal-written-length-publication`; a test that walks the whole corpus, or takes more than 10 s on its own, is not named in a fast request: the fast check refuses it and, where it has a part, says which `conformance/<id>` to name for the part changed, and the full check before a merge runs the test whole (the tests refused are listed in `.github/fast-whole-walks.txt`); the C runtime's tests, the static checks and the Lean model's proofs have no names and run as the checks `runtime`, `static` and `proof`; direct `proof` builds the changed Lean modules and their imports, while hosted `proof` runs all the Lean stages. Both report each Lean error with its file, line and column"
+test_names = "a Rust test of the compiler by its full name as `cargo test` prints it, such as `programs::wfgrep::wfgrep_searches_a_real_tree_and_agrees_with_grep`, never a module or a part of a name; a conformance case as `conformance/` and its id in `tests/conformance/manifest.jsonl`; a test that walks the whole corpus or takes over 10 s (`.github/fast-whole-walks.txt`) runs only in the full check, so name the cases your change touches; the C runtime's tests, the static checks and the Lean proofs run as the checks `runtime`, `static` and `proof`"
 
 # Where the tests are, as git pathspecs: the files a line that changes only
 # the tests may change. They are the compiler's Rust test modules (each
@@ -104,10 +104,11 @@ budget_input = "budget_seconds"
 # A run not complete by then is cancelled, and said as what it found. The
 # workflow's job that builds and runs the tests stops at 20 minutes
 # (`tests_job_minutes` in fast.yml), including the build. The check `proof` runs
-# up to four jobs one after another, of at most 10, 60, 90 and 5 minutes: the
+# up to four jobs one after another, of at most 10, 160, 240 and 5 minutes: the
 # choice of the start, the parts of a divided Lean build, the job that judges it
-# and the results. `proof-room.sh` counts the jobs of runs over the same time.
-too_long = "170m"
+# and the results. Queued time can be excluded from this wait,
+# so proof-room.sh counts all queued and running fast workflows.
+too_long = "435m"
 
 [ci.full]
 # Every check a merge needs (AGENTS.md, "Branch and main boundary" and
@@ -243,7 +244,7 @@ start_every = { "weekly.yml" = "7d" }
 # and no workflow. The 14900K runs no measurement workflow.
 
 [ci.measure.compute-regression]
-about = """whether a change makes one of the five compute kernels (`tests/programs/compute`) slower or faster: the piece `KERNEL-wWIDTH`, a kernel's image at 1, 2 and (on four CPUs) 4 workers, each side built from its own commit with its own compiler (`measure/compute-regression`); `arguments`: `kernels=a,b`, and `control=slow`, the known-slowdown control, whose candidate repeats real work in each call and so must read slower than the base"""
+about = "whether a change makes one of the five compute kernels slower or faster; pieces and `arguments` at the head of `measure/compute-regression`"
 workflow = "measure.yml"
 runners = ["nuc"]
 # The widest piece runs four workers.
@@ -261,7 +262,7 @@ file = "measurement.csv"
 metrics = { wall = "s", cpu = "s" }
 
 [ci.measure.compute-placement]
-about = """whether a change moves one of the five compute kernels in one of the code layouts of `research/investigations/code-placement`: the piece `KERNEL-ARM-PLACEMENT-wWIDTH`, one image of the layout arm at the code placement, launched at 1, 2 or 4 workers on CPUs 0-3, each side built from its own commit; `arguments`: `kernels=`, `arms=` (default U,FR), `placements=` (default p0,m16,m32,m48), `widths=`, `cpus=` (`measure/compute-placement`)"""
+about = "whether a change moves a compute kernel in one of its code layouts; pieces and `arguments` at the head of `measure/compute-placement`"
 workflow = "measure.yml"
 runners = ["nuc"]
 # The CPUs 0-3 of the pieces' default.
@@ -278,7 +279,7 @@ file = "measurement.csv"
 metrics = { wall = "s", cpu = "s" }
 
 [ci.measure.compiler-compare]
-about = """single-thread seconds of what each side's compiler produces: the hash-map cells (`OPERATION-SIZE`), `fib` and `coremark` of the compiler comparison, the pinned Halo interpreter for `fib`, each side built from its own commit (`measure/compiler-compare`); `arguments`: `sizes=1000,10000`, `halo=<40 hex digits>`"""
+about = "speed of what each side's compiler produces: hash-map cells, `fib`, CoreMark; pieces and `arguments` at the head of `measure/compiler-compare`"
 workflow = "measure.yml"
 runners = ["nuc"]
 cores = 1
@@ -294,7 +295,7 @@ file = "measurement.csv"
 metrics = { wall = "s" }
 
 [ci.measure.hash-map-bench]
-about = """single-thread seconds per operation of the hash map's cells (`OPERATION-SIZE`), and the 99th percentile and the longest seconds of one removal while a map of 10,000 or 1,000,000 pairs drains to empty (`drain-p99-SIZE`, `drain-max-SIZE`), the candidate's compiler building the candidate's programs over each side's `lib/std/collections/hash_map` (`measure/hash-map-bench`); `arguments`: `sizes=1000,10000,1000000`, the cells' sizes"""
+about = "seconds per operation of the hash map's library; pieces and `arguments` at the head of `measure/hash-map-bench`"
 workflow = "measure.yml"
 runners = ["nuc"]
 cores = 1
@@ -310,7 +311,7 @@ file = "measurement.csv"
 metrics = { wall = "s" }
 
 [ci.measure.interpreter-compare]
-about = """single-thread seconds of CoreMark on the wasm interpreter written in Whitefoot (the piece `coremark`), built from each side's source by the candidate's compiler, so that only the interpreter's source differs (`measure/interpreter-compare`); `arguments`: `iterations=2000`"""
+about = "CoreMark on the wasm interpreter written in Whitefoot; pieces and `arguments` at the head of `measure/interpreter-compare`"
 workflow = "measure.yml"
 runners = ["nuc"]
 cores = 1
@@ -327,7 +328,7 @@ file = "measurement.csv"
 metrics = { wall = "s", cpu = "s" }
 
 [ci.measure.firn-check-time]
-about = """single-thread seconds of the whole check of a program by each side's own compiler: the piece `check`, `firn-test` of Firn-wf at the commit `.github/measure-programs.pin` names, which each side's compiler must accept; the pieces `halo` and `snowghost`, `--check-modules` of Halo-wf or Snowghost-wf at a commit with a fresh cache, where each check must give the verdict the base's compiler gave; the measurement fails, saying why, where a check does not (`measure/firn-check-time`); `arguments`: `firn`, `halo=COMMIT`, `snowghost=COMMIT`, Firn alone by default"""
+about = "seconds of the whole check of a program, Firn's by default; pieces and `arguments` at the head of `measure/firn-check-time`"
 workflow = "measure.yml"
 runners = ["nuc"]
 cores = 1
@@ -343,7 +344,7 @@ file = "measurement.csv"
 metrics = { wall = "s" }
 
 [ci.measure.compare-firn]
-about = """requests per second and server CPU microseconds per request of the Firn server, `firn-test` of Firn-wf at the commit `.github/measure-programs.pin` names, built by each side's compiler, against redis-benchmark: the piece `TEST-dDEPTH-cCPUS`, a test of redis-benchmark's default suite (mset, set and get, the default, or ping_inline, ping_mbulk, incr, lpush, rpush, lpop, rpop, sadd, hset, spop, zadd, zpopmin, lrange_100, lrange_300, lrange_500, lrange_600) at a pipeline depth (16, 1) on 1 or 2 server CPUs, the server's CPUs on distinct physical cores and four client CPUs (`measure/compare-firn`). A reading at depth 16 is five server launches added together, because a launch runs at one of two rates about 8 in a hundred apart (`research/experiments/compare-firn-nuc`). `client_busy` is the busiest client CPU's time over its wall time; the server's busy share of its CPUs is `rps * us_per_request / (CPUS * 1e6)`. GET, SET and MSET at depth 1 are driven by `redis-load`, a client that costs less CPU a request than redis-benchmark and checks every reply, so that the server is what bounds `rps` (`research/experiments/compare-firn-nuc`); every other piece by redis-benchmark, and the two clients' numbers are not to be set beside each other. On a host where the client needs CPU 0's core for two server CPUs, such as the NUC, depth 1 on two is measured for GET, SET and MSET only and refused for another test, and there GET and SET at depth 16 on two run with their clients busy 99 to 100 in a hundred, so a speed-up may read small, while MSET's clients have room (51 to 67 in a hundred busy). A redis-benchmark test at depth 1 on one CPU may run with clients near their limit too; read `client_busy` beside it. A request that names neither `depths=` nor `cpus=` leaves depth 1 on two server CPUs out, because its pieces do not fit with the others in the hour; a piece a request ended for time is settled by a request of fewer pieces. `arguments`: `tests=`, `depths=`, `cpus=`; a request naming `depths=` or `cpus=` gets every combination of its words and the defaults or is refused before anything is built"""
+about = "requests per second and CPU per request of the Firn server; pieces and `arguments` at the head of `measure/compare-firn`"
 workflow = "measure.yml"
 runners = ["nuc"]
 # Two server CPUs and four client CPUs at most.
@@ -361,7 +362,7 @@ file = "measurement.csv"
 metrics = { rps = "requests/s", us_per_request = "us", client_busy = "of one CPU" }
 
 [ci.measure.handoff-latency]
-about = """how long a context waits beside long computations and atomic loops, and what an uncontended atomic statement costs (item #159): the pieces `ready-1`, `ready-2`, `poll-ring-1`, `poll-noring-1`, `poll-ring-2`, `turn-1`, `own-c1`, `own-c2`, `take-c1`, `take-c2` and `firn-counts`, each side building the witness programs of its own commit with its own compiler (`measure/handoff-latency`; `research/experiments/handoff-yield-check/`); reported, not told apart, so only the first slice's rounds run; no `arguments`"""
+about = "how long a context waits beside long computations and atomic loops; pieces and `arguments` at the head of `measure/handoff-latency`"
 workflow = "measure.yml"
 runners = ["nuc"]
 # The CPUs 0 to 3 of the latency pieces. `cores` and `too_long`, the job limit of
@@ -379,7 +380,7 @@ file = "measurement.csv"
 metrics = { attempts = "attempts", over3 = "attempts", max_ms = "ms", median_ms = "ms", reassigned = "attempts", ns = "ns", yields = "requests", reassignments = "reassignments" }
 
 [ci.measure.firn-build]
-about = """seconds the compiler takes to build, check and rebuild a Whitefoot program, by each side's own compiler on the same source: the piece is a scenario, `cold-build` (the whole program from nothing, which a request must name), `cold-check`, `none` (a rebuild with no edit), `edit-line`, `edit-doc-interface`, `edit-doc-body` or `edit-function-body` (a rebuild after an edit of a constant, of an interface record's doc, of a function's doc, of the body of a function called from many places); `wall` is the compiler process's seconds, and `front_end`, `split`, `clang` and `link` those its `--report` gives of a build (0 for `cold-check`, which has no parts); a rebuild starts from the cache a build from nothing left, kept on the machine for the compiler, program and commit (`measure/firn-build`); `arguments`: `program=firn-test` (the default: Firn's `firn-test` at the commit `.github/measure-programs.pin` names), `halo-e2e`, `snowghost` (Snowghost's renderer, its `layout_oracle` entry, which has no edits, so only `cold-build`, `cold-check` and `none`), `fragments=module|function`, `scenarios=a,b` (the default is `cold-check`; a request may name several scenarios: it runs in slices of 2 rounds, each ending within the job's hour, and gives a result only once its first 6 rounds have run within `too_long`, 3 hours; by estimate every scenario but `cold-build` fits one request and all seven do not, so ask for `cold-build` apart from a long list; a scenario runs 18 times in those 6 rounds, which as one job took on the NUC, in minutes: `cold-check` 15 with the compilers kept and 18 with both built, `cold-build` 37 with the compilers kept, `edit-function-body` 34 with both compilers and the kept builds built and 28 with them kept, and `none`, `edit-line`, `edit-doc-interface` and `edit-doc-body` have not been timed; for `snowghost`, `cold-check` 15 and `cold-build` 28 with the compilers kept), `cpus=1|4` (the CPUs 0 to 3, the default, or one CPU)"""
+about = "seconds the compiler takes to build, check and rebuild a program; pieces and `arguments` at the head of `measure/firn-build`"
 workflow = "measure.yml"
 runners = ["nuc"]
 # The CPUs 0 to 3 unless the request says `cpus=1`.
@@ -401,7 +402,7 @@ file = "measurement.csv"
 metrics = { wall = "s", front_end = "s", split = "s", clang = "s", link = "s" }
 
 [ci.measure.firn-bytes]
-about = """bytes, not seconds, of what each side's compiler builds from a Whitefoot program; no timing, the numbers are the same in every round, so only the first slice's 6 rounds run, and they are reported, not told apart. The piece is `SCENARIO:QUANTITY` and the one metric is `bytes`; a scenario has only the quantities it has a comparison or a count for, so no piece reads 0 for a comparison that was not made. `cold-build:llvm_bytes`, `:program_bytes`, `:fragment_text` and `:cache_written` are the LLVM text of the whole program, the linked program, the fragment text handed to clang and the size of the files new in the cache of a build from nothing; `cold-build:llvm_differs` and `:program_differs` are how many places that LLVM text and that program differ from the base's, so 0 is byte-identical (the base's own are 0, and the twin's, whose compiler is the base's, are the compiler's own uncertainty); `none`, `edit-line`, `edit-doc-interface`, `edit-doc-body` and `edit-function-body` have `:fragment_text`, `:cache_written` and `:program_bytes` of a rebuild; `ten-builds:cache_bytes` and `:thinlto_bytes` are the size of the cache directory, and of what lies in its thinlto directories, after ten builds in a row (the compiler makes a thinlto directory only for a request with `fragments=`, so `:thinlto_bytes` is 0 for one without). The builds run in a process space of their own, where the compiler's process id is the same every time (`bwrap`, which the machine must have). `arguments`: `program=`, `fragments=` and `scenarios=` as for `firn-build`, which also takes `ten-builds` here, and `program=snowghost` takes only `cold-build` and `none` (`measure/firn-bytes`); the default is all but `ten-builds`, which makes ten builds more in each side and is asked for by name; the whole of a request is its preparation, which every slice would make again, so its rounds are not cut into smaller slices, and a request whose slices together pass `too_long`, 1 hour, is cancelled and leaves nothing; the first slice's job took on the NUC, in minutes, 20 for the default with the candidate's compiler built, 46 for `scenarios=ten-builds` with the candidate's compiler built, and 13 for `scenarios=cold-build,edit-function-body` with the compilers kept, and 8 for `program=snowghost scenarios=cold-build` with the compilers kept"""
+about = "bytes of what the compiler builds from a program, with no timing; pieces and `arguments` at the head of `measure/firn-bytes`"
 workflow = "measure.yml"
 runners = ["nuc"]
 cores = 1
@@ -420,7 +421,7 @@ file = "measurement.csv"
 metrics = { bytes = "bytes" }
 
 [ci.measure.fast-check]
-about = """seconds one request to the fast check takes, on the NUC: the build of the test programs it names after one fixed edit of the source, and the run of those tests, each side with the `.github/fast-state.sh` and `.github/fast-cargo.toml` of its own commit, so a change of the fast builds' cargo settings is what differs; the piece is a class of request: `few` (three library tests), `case` (one conformance case, which builds the corpus program) or `many` (twenty-four library tests and one of the corpus program); `wall` is the build and the tests, `build` and `tests` their parts and `cpu` their user and system seconds; a test that fails fails the measurement (`measure/fast-check`); `arguments`: `cpus=1|4` (one CPU, the default, or the CPUs 0 to 3) and `control=slow`, the known-slowdown control, which has the candidate's settings file turn the crate's ThinLTO on, so the candidate must read slower than the base"""
+about = "seconds one request to the fast check takes; pieces and `arguments` at the head of `measure/fast-check`"
 workflow = "measure.yml"
 runners = ["nuc"]
 # One CPU unless the request says `cpus=4`. The first requests on the NUC read

@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.OwnProofs.HostSites
 public import Whitefoot.OwnProofs.RowAgrees
+public import Whitefoot.OwnProofs.OtherStrandsAgree
 
 /-!
 # A host call that does not wait (#1876)

@@ -72,12 +72,10 @@ impl TypeContext<'_> {
             if !matches!(types.nominal(id)?.kind, CheckedNominalKind::Opaque) {
                 return Ok(false);
             }
-            Ok(types
-                .host_opaque_template(id)?
-                .is_some_and(|host| {
-                    super::super::kernel::property::TABLE
-                        .changes_by_itself(&host.module.join("/"), host.name)
-                }))
+            Ok(types.host_opaque_template(id)?.is_some_and(|host| {
+                super::super::kernel::property::TABLE
+                    .changes_by_itself(&host.module.join("/"), host.name)
+            }))
         })
     }
 
@@ -90,9 +88,7 @@ impl TypeContext<'_> {
         state: CheckedType,
         handle: super::super::model::NominalId,
     ) -> Result<Option<String>, CheckStop> {
-        self.first_part(state, true, |_, ty| {
-            Ok(ty == CheckedType::Nominal(handle))
-        })
+        self.first_part(state, true, |_, ty| Ok(ty == CheckedType::Nominal(handle)))
     }
 
     /// The host module, name and fieldlessness of an opaque nominal a host

@@ -33,7 +33,11 @@ enum Copies {
 /// structure above it, down to one integer: of its parameter's, or of a
 /// structure whose parts are all alike.
 fn copies(levels: usize, how: Copies, alike: bool) -> String {
-    let fields: &[&str] = if matches!(how, Copies::Three) { &["a", "b", "c"] } else { &["a", "b"] };
+    let fields: &[&str] = if matches!(how, Copies::Three) {
+        &["a", "b", "c"]
+    } else {
+        &["a", "b"]
+    };
     let mut types = String::new();
     let mut body = String::new();
     for level in 1..=levels {
@@ -48,11 +52,18 @@ fn copies(levels: usize, how: Copies, alike: bool) -> String {
         }
         types.push_str("}\n\n");
         if alike {
-            let parts = fields.iter().map(|field| format!("{field}: {part}")).collect::<Vec<_>>();
+            let parts = fields
+                .iter()
+                .map(|field| format!("{field}: {part}"))
+                .collect::<Vec<_>>();
             let _ = writeln!(body, "  let s{level} = T{level}({});", parts.join(", "));
         }
     }
-    let source = if alike { format!("s{levels}") } else { "s".to_owned() };
+    let source = if alike {
+        format!("s{levels}")
+    } else {
+        "s".to_owned()
+    };
     let _ = writeln!(body, "  let v{levels} = {source};");
     for below in (0..levels).rev() {
         let level = below + 1;
@@ -61,13 +72,21 @@ fn copies(levels: usize, how: Copies, alike: bool) -> String {
             let _ = writeln!(body, "  let whole{level} = v{level};");
             from = format!("whole{level}");
         }
-        let _ = write!(body, "  let v{below} = {from}.a;\n  if n > {below}_u64 {{\n    set v{below} = {from}.b;\n  }}");
+        let _ = write!(
+            body,
+            "  let v{below} = {from}.a;\n  if n > {below}_u64 {{\n    set v{below} = {from}.b;\n  }}"
+        );
         if matches!(how, Copies::Three) {
-            let _ = write!(body, " else if k > {below}_u64 {{\n    set v{below} = {from}.c;\n  }}");
+            let _ = write!(
+                body,
+                " else if k > {below}_u64 {{\n    set v{below} = {from}.c;\n  }}"
+            );
         }
         body.push('\n');
     }
-    format!("{types}fn probe(s: T{levels}, n: u64, k: u64) -> result: unit pure {{\n{body}  let x = v0;\n  invariant same: x <= 1_u64;\n  return unit;\n}}\n")
+    format!(
+        "{types}fn probe(s: T{levels}, n: u64, k: u64) -> result: unit pure {{\n{body}  let x = v0;\n  invariant same: x <= 1_u64;\n  return unit;\n}}\n"
+    )
 }
 
 /// [DER-2] the work of forming a value copied in branches stops at the
@@ -75,18 +94,33 @@ fn copies(levels: usize, how: Copies, alike: bool) -> String {
 /// value, and a goal over the value is over the ceiling.
 #[test]
 fn a_value_copied_in_branches_stops_at_the_ceiling() {
-    for (how, levels) in [(Copies::Two, [8, 9, 10, 11]), (Copies::Whole, [8, 9, 10, 11]), (Copies::Three, [5, 6, 7, 8])] {
+    for (how, levels) in [
+        (Copies::Two, [8, 9, 10, 11]),
+        (Copies::Whole, [8, 9, 10, 11]),
+        (Copies::Three, [5, 6, 7, 8]),
+    ] {
         let formed = levels.map(|levels| {
             let posed = Posed::of(&copies(levels, how, false), "probe");
-            let mut state = posed.kept.state().expect("the state forms").tried(64, Trial::default());
+            let mut state = posed
+                .kept
+                .state()
+                .expect("the state forms")
+                .tried(64, Trial::default());
             let (work, point, goal) = formed_with_work(&posed, &mut state, "same");
             eprintln!("{how:?}, {levels} levels: {work}");
             let value = only_value(&goal);
             let over = is_over(&state, value);
-            (work, over && judge(&mut state, point, &goal).expect("judged").outcome == OVER, state.validate())
+            (
+                work,
+                over && judge(&mut state, point, &goal).expect("judged").outcome == OVER,
+                state.validate(),
+            )
         });
         let [first, second, third, fourth] = formed.each_ref().map(|(work, _, _)| *work);
-        assert!(fourth - third <= 2 * (second - first), "{how:?}: {first}, {second}, {third}, {fourth}");
+        assert!(
+            fourth - third <= 2 * (second - first),
+            "{how:?}: {first}, {second}, {third}, {fourth}"
+        );
         for (_, over, valid) in formed {
             assert!(over, "{how:?}");
             assert_eq!(valid, Ok(()), "{how:?}");
@@ -101,7 +135,11 @@ fn a_value_copied_from_equal_parts_is_that_value() {
     for (how, levels) in [(Copies::Two, 4), (Copies::Whole, 4), (Copies::Three, 3)] {
         let posed = Posed::of(&copies(levels, how, true), "probe");
         for ceiling in [ATOMS, 12] {
-            let mut state = posed.kept.state().expect("the state forms").tried(ceiling, Trial::default());
+            let mut state = posed
+                .kept
+                .state()
+                .expect("the state forms")
+                .tried(ceiling, Trial::default());
             let (value, outcome) = judged(&posed, &mut state, "same");
             assert!(!is_over(&state, value), "{how:?} under {ceiling}");
             assert_eq!(outcome, Outcome::Proved, "{how:?} under {ceiling}");
@@ -136,27 +174,38 @@ fn equalities() -> Vec<(&'static str, String)> {
             "  let v = w.a;\n  if n > 9_u64 {{\n    set v = w.b;\n  }}\n  let x = v.a.f;\n{rest}  let y = v.a.f;\n  invariant same: x == y;\n  invariant open: y <= 5_u64;\n"
         ))
     };
-    let looped = "  if n > 1_u64 {\n    for (i in 0_u64..3_u64) {\n      set v.b.f = i;\n    }\n  }\n";
+    let looped =
+        "  if n > 1_u64 {\n    for (i in 0_u64..3_u64) {\n      set v.b.f = i;\n    }\n  }\n";
     let beside = "  if n > 1_u64 {\n    set v.b.f = 1_u64;\n  }\n";
     // Two structures one of which is a copy of the other, so that a part of
     // it lies one copy further from the structure both were copied from.
     let copied = "  set w.a.b.g = 1_u64;\n  let v = w.a;\n  set v.b.f = 1_u64;\n  let t = v;\n  if n > 1_u64 {\n    set v = w.b;\n    set t = w.b;\n  }\n";
     let next = |from: [&str; 2], to: [&str; 2]| {
         let ([v, t], [p, q]) = (from, to);
-        format!("  set {v}.a.g = 2_u64;\n  let {p} = {v};\n  set {t}.a.g = 2_u64;\n  let {q} = {t};\n  if k > 1_u64 {{\n    set {p}.a.f = 3_u64;\n    set {q}.a.f = 3_u64;\n  }}\n")
+        format!(
+            "  set {v}.a.g = 2_u64;\n  let {p} = {v};\n  set {t}.a.g = 2_u64;\n  let {q} = {t};\n  if k > 1_u64 {{\n    set {p}.a.f = 3_u64;\n    set {q}.a.f = 3_u64;\n  }}\n"
+        )
     };
     let read = |v: &str, t: &str| {
-        format!("  let x = {v}.a.f;\n  let y = {t}.a.f;\n  invariant same: x == y;\n  invariant open: x <= 5_u64;\n")
+        format!(
+            "  let x = {v}.a.f;\n  let y = {t}.a.f;\n  invariant same: x == y;\n  invariant open: x <= 5_u64;\n"
+        )
     };
     vec![
         ("assigned alike", function(&format!("{alike}{first}{same}"))),
         (
             "assigned alike in two branches",
-            function(&format!("{alike}{first}  if n > 2_u64 {{\n{}  }}\n{same}", set("w.a.b.g"))),
+            function(&format!(
+                "{alike}{first}  if n > 2_u64 {{\n{}  }}\n{same}",
+                set("w.a.b.g")
+            )),
         ),
         (
             "assigned alike in the other arm",
-            function(&format!("{alike}  if n > 1_u64 {{\n  }} else {{\n{}  }}\n{same}", set("w.b.a.f"))),
+            function(&format!(
+                "{alike}  if n > 1_u64 {{\n  }} else {{\n{}  }}\n{same}",
+                set("w.b.a.f")
+            )),
         ),
         (
             "assigned alike in a branch of a branch",
@@ -168,7 +217,9 @@ fn equalities() -> Vec<(&'static str, String)> {
         ),
         (
             "a field of structures assigned alike",
-            function(&format!("{parts}  let x = v.a.f;\n  let y = u.a.f;\n  invariant same: x == y;\n  invariant open: x <= 5_u64;\n")),
+            function(&format!(
+                "{parts}  let x = v.a.f;\n  let y = u.a.f;\n  invariant same: x == y;\n  invariant open: x <= 5_u64;\n"
+            )),
         ),
         (
             "a field of a part of structures assigned alike",
@@ -179,14 +230,24 @@ fn equalities() -> Vec<(&'static str, String)> {
         ("a field one arm writes beside", kept(beside)),
         (
             "a field both arms write beside",
-            kept("  if n > 1_u64 {\n    set v.b.f = 1_u64;\n  } else {\n    set v.a.g = 2_u64;\n  }\n"),
+            kept(
+                "  if n > 1_u64 {\n    set v.b.f = 1_u64;\n  } else {\n    set v.a.g = 2_u64;\n  }\n",
+            ),
         ),
         (
             "a field two branches write beside",
-            kept(&format!("{beside}  if n > 2_u64 {{\n    set v.b = w.a.a;\n  }}\n")),
+            kept(&format!(
+                "{beside}  if n > 2_u64 {{\n    set v.b = w.a.a;\n  }}\n"
+            )),
         ),
-        ("read around a loop in a branch that writes beside it", kept(looped)),
-        ("a field one copy further", function(&format!("{copied}{}", read("v", "t")))),
+        (
+            "read around a loop in a branch that writes beside it",
+            kept(looped),
+        ),
+        (
+            "a field one copy further",
+            function(&format!("{copied}{}", read("v", "t"))),
+        ),
         (
             "a field one copy further, through two more joins",
             function(&format!(
@@ -206,13 +267,29 @@ fn equal_reads_of_joins_are_equal_past_the_ceiling() {
     for (what, items) in equalities() {
         let posed = Posed::of(&items, "probe");
         for ceiling in [ATOMS, 13, 10] {
-            let mut state = posed.kept.state().expect("the state forms").tried(ceiling, Trial::default());
+            let mut state = posed
+                .kept
+                .state()
+                .expect("the state forms")
+                .tried(ceiling, Trial::default());
             let (value, _) = judged(&posed, &mut state, "open");
-            assert_eq!(is_over(&state, value), ceiling < ATOMS, "{what} under a ceiling of {ceiling}");
+            assert_eq!(
+                is_over(&state, value),
+                ceiling < ATOMS,
+                "{what} under a ceiling of {ceiling}"
+            );
             let (point, goal) = posed.goal(&mut state, "same");
             let outcome = judge(&mut state, point, &goal).expect("judged").outcome;
-            assert_eq!(outcome, Outcome::Proved, "{what} under a ceiling of {ceiling}");
-            assert_eq!(state.validate(), Ok(()), "{what} under a ceiling of {ceiling}");
+            assert_eq!(
+                outcome,
+                Outcome::Proved,
+                "{what} under a ceiling of {ceiling}"
+            );
+            assert_eq!(
+                state.validate(),
+                Ok(()),
+                "{what} under a ceiling of {ceiling}"
+            );
         }
     }
 }
@@ -227,7 +304,9 @@ fn longer_by_arm(arms: usize, rest: &str) -> String {
         let appends = "    place_back(window: v, value: k);\n".repeat(more);
         let _ = write!(body, "{start}if n == {more}_u64 {{\n{appends}  }}");
     }
-    format!("fn probe(v: &Slots<u64, 16>, n: u64, k: u64) -> result: unit writes(v) contract {{\n  requires v^.len >= 1_u64;\n  requires v^.len <= 8_u64;\n}} {{\n  let before = v^.len;\n{body}\n{rest}  return unit;\n}}\n")
+    format!(
+        "fn probe(v: &Slots<u64, 16>, n: u64, k: u64) -> result: unit writes(v) contract {{\n  requires v^.len >= 1_u64;\n  requires v^.len <= 8_u64;\n}} {{\n  let before = v^.len;\n{body}\n{rest}  return unit;\n}}\n"
+    )
 }
 
 /// [DER-2] a join that stops at the ceiling changes no goal's outcome: every
@@ -290,11 +369,21 @@ fn stopping_at_the_ceiling_changes_no_outcome() {
     for (what, items) in programs {
         let posed = Posed::of(&items, "probe");
         let outcomes = |ceiling, forms_all| {
-            let trial = Trial { forms_all, ..Trial::default() };
-            let mut state = posed.kept.state().expect("the state forms").tried(ceiling, trial);
+            let trial = Trial {
+                forms_all,
+                ..Trial::default()
+            };
+            let mut state = posed
+                .kept
+                .state()
+                .expect("the state forms")
+                .tried(ceiling, trial);
             let outcomes = posed.goals.iter().map(|(name, _, _)| {
                 let (point, goal) = posed.goal(&mut state, name);
-                (name, judge(&mut state, point, &goal).expect("judged").outcome)
+                (
+                    name,
+                    judge(&mut state, point, &goal).expect("judged").outcome,
+                )
             });
             outcomes.collect::<Vec<_>>()
         };
@@ -305,7 +394,11 @@ fn stopping_at_the_ceiling_changes_no_outcome() {
                 continue;
             }
             let formed = outcomes(ceiling, true);
-            assert_eq!(outcomes(ceiling, false), formed, "{what} under a ceiling of {ceiling}");
+            assert_eq!(
+                outcomes(ceiling, false),
+                formed,
+                "{what} under a ceiling of {ceiling}"
+            );
             if formed.iter().all(|(_, outcome)| *outcome != OVER) {
                 left = left.saturating_sub(1);
             }
@@ -318,18 +411,36 @@ fn stopping_at_the_ceiling_changes_no_outcome() {
 /// name that value alone, however many they are.
 #[test]
 fn sums_name_their_terms() {
-    let posed = Posed::of("fn probe(n: u64, k: u64) -> result: unit pure {\n  invariant same: n <= k;\n  return unit;\n}\n", "probe");
-    let mut state = posed.kept.state().expect("the state forms").tried(1, Trial::default());
+    let posed = Posed::of(
+        "fn probe(n: u64, k: u64) -> result: unit pure {\n  invariant same: n <= k;\n  return unit;\n}\n",
+        "probe",
+    );
+    let mut state = posed
+        .kept
+        .state()
+        .expect("the state forms")
+        .tried(1, Trial::default());
     let (_, goal) = posed.goal(&mut state, "same");
-    let Relation::Atom(Atom::Compare(atom)) = &goal else { panic!("one comparison: {goal:?}") };
-    let [(n, _), (k, _)] = atom.terms() else { panic!("two values: {goal:?}") };
+    let Relation::Atom(Atom::Compare(atom)) = &goal else {
+        panic!("one comparison: {goal:?}")
+    };
+    let [(n, _), (k, _)] = atom.terms() else {
+        panic!("two values: {goal:?}")
+    };
     let mut past = |value: ValueId, terms: &[ValueId]| {
-        let terms = terms.iter().map(|term| (*term, Num::ONE)).collect::<Vec<_>>();
+        let terms = terms
+            .iter()
+            .map(|term| (*term, Num::ONE))
+            .collect::<Vec<_>>();
         let mut values = vec![value];
         for by in 1..=8 {
             let sum = state.sum(&terms, &Num::from(by)).expect("the sum forms");
             values.push(sum);
-            values.push(state.in_iteration(1, sum).expect("the iteration's sum forms"));
+            values.push(
+                state
+                    .in_iteration(1, sum)
+                    .expect("the iteration's sum forms"),
+            );
         }
         state.name_too_many(&values)
     };
@@ -343,7 +454,10 @@ fn rows() -> String {
     let mut types = String::new();
     let mut below = "Array<u64, 4>".to_owned();
     for level in 1..=3 {
-        let _ = write!(types, "struct R{level} {{\n  a: {below};\n  b: {below};\n}}\n\n");
+        let _ = write!(
+            types,
+            "struct R{level} {{\n  a: {below};\n  b: {below};\n}}\n\n"
+        );
         below = format!("R{level}");
     }
     types
@@ -354,7 +468,10 @@ fn chosen_row() -> String {
     let mut steps = "  let v3 = whole;\n".to_owned();
     for level in (0..3).rev() {
         let above = level + 1;
-        let _ = write!(steps, "  let v{level} = v{above}.a;\n  if n > {level}_u64 {{\n    set v{level} = v{above}.b;\n  }}\n");
+        let _ = write!(
+            steps,
+            "  let v{level} = v{above}.a;\n  if n > {level}_u64 {{\n    set v{level} = v{above}.b;\n  }}\n"
+        );
     }
     steps
 }
@@ -370,7 +487,10 @@ fn asked_in_two_ways() -> [(&'static str, String); 2] {
     let sliced = format!(
         "{types}fn probe(whole: R3, n: u64, k: u64) -> result: unit pure {{\n{steps}  if k < 4_u64 {{\n    let r = &v0[k..4_u64];\n    let x = r^[0_u64];\n    let y = v0[k];\n    invariant same: x == y;\n  }}\n  return unit;\n}}\n"
     );
-    [("a part copied alone and in a whole", function(copied)), ("an element read through a slice", sliced)]
+    [
+        ("a part copied alone and in a whole", function(copied)),
+        ("an element read through a slice", sliced),
+    ]
 }
 
 /// The one difference stopping makes: reads that ask a join's inputs in two
@@ -386,11 +506,21 @@ fn reads_that_ask_in_two_ways_are_two_values_past_the_ceiling() {
             (10, true, Outcome::Proved),
             (10, false, OVER),
         ] {
-            let trial = Trial { forms_all, ..Trial::default() };
-            let mut state = posed.kept.state().expect("the state forms").tried(ceiling, trial);
+            let trial = Trial {
+                forms_all,
+                ..Trial::default()
+            };
+            let mut state = posed
+                .kept
+                .state()
+                .expect("the state forms")
+                .tried(ceiling, trial);
             let (point, goal) = posed.goal(&mut state, "same");
             let outcome = judge(&mut state, point, &goal).expect("judged").outcome;
-            assert_eq!(outcome, expected, "{what} under a ceiling of {ceiling}, every input formed: {forms_all}");
+            assert_eq!(
+                outcome, expected,
+                "{what} under a ceiling of {ceiling}, every input formed: {forms_all}"
+            );
         }
     }
 }
@@ -409,15 +539,27 @@ fn a_clause_over_elements_past_the_ceiling_leaves_other_goals_alone() {
     );
     let posed = Posed::of(&items, "probe");
     let outcome = |ceiling, name| {
-        let mut state = posed.kept.state().expect("the state forms").tried(ceiling, Trial::default());
+        let mut state = posed
+            .kept
+            .state()
+            .expect("the state forms")
+            .tried(ceiling, Trial::default());
         walk(&posed.kept, &mut state, Shortcuts::On);
         let (point, goal) = posed.goal(&mut state, name);
         judge(&mut state, point, &goal).expect("judged").outcome
     };
     assert_eq!(outcome(ATOMS, "element"), Outcome::Proved);
     for ceiling in [ATOMS, 12, 8] {
-        assert_eq!(outcome(ceiling, "other"), Outcome::Proved, "under a ceiling of {ceiling}");
-        assert_eq!(outcome(ceiling, "element") == OVER, ceiling < ATOMS, "under a ceiling of {ceiling}");
+        assert_eq!(
+            outcome(ceiling, "other"),
+            Outcome::Proved,
+            "under a ceiling of {ceiling}"
+        );
+        assert_eq!(
+            outcome(ceiling, "element") == OVER,
+            ceiling < ATOMS,
+            "under a ceiling of {ceiling}"
+        );
     }
 }
 
@@ -427,7 +569,9 @@ fn a_clause_over_elements_past_the_ceiling_leaves_other_goals_alone() {
 #[test]
 fn a_value_past_the_ceiling_varies_where_the_loop_forms_it() {
     let read = |indent: &str, from: &str, name: &str| {
-        let lines = format!("  let whole_{name} = {from};\n  let {name} = whole_{name}.b.g;\n  invariant {name}: {name} <= 5_u64;\n  let {name}_part = {from}.a.f;\n  invariant {name}_part: {name}_part <= 5_u64;\n");
+        let lines = format!(
+            "  let whole_{name} = {from};\n  let {name} = whole_{name}.b.g;\n  invariant {name}: {name} <= 5_u64;\n  let {name}_part = {from}.a.f;\n  invariant {name}_part: {name}_part <= 5_u64;\n"
+        );
         lines.replace("  ", indent)
     };
     let items = function(&format!(
@@ -447,8 +591,13 @@ fn a_value_past_the_ceiling_varies_where_the_loop_forms_it() {
     // its part may be past the ceiling where it is not.
     let mut kinds = BTreeMap::<_, [usize; 2]>::new();
     for ceiling in 1..=24 {
-        let mut state = posed.kept.state().expect("the state forms").tried(ceiling, Trial::default());
-        let Iterations::Counted(counted) = state.counted_loop(region).expect("the loop forms") else {
+        let mut state = posed
+            .kept
+            .state()
+            .expect("the state forms")
+            .tried(ceiling, Trial::default());
+        let Iterations::Counted(counted) = state.counted_loop(region).expect("the loop forms")
+        else {
             panic!("the loop has a backedge");
         };
         for (name, _, _) in &posed.goals {
@@ -466,15 +615,26 @@ fn a_value_past_the_ceiling_varies_where_the_loop_forms_it() {
             };
             kinds.entry(group).or_default()[kind] += 1;
             let varies = state.varies_in_loop(counted.header, value, &mut HashMap::new());
-            assert_eq!(varies, matches!(group, "inside" | "after"), "{name} under a ceiling of {ceiling}");
+            assert_eq!(
+                varies,
+                matches!(group, "inside" | "after"),
+                "{name} under a ceiling of {ceiling}"
+            );
             if group != "after" {
-                assert_eq!(state.varies(&counted, value, &mut HashMap::new()), varies, "{name} under a ceiling of {ceiling}");
+                assert_eq!(
+                    state.varies(&counted, value, &mut HashMap::new()),
+                    varies,
+                    "{name} under a ceiling of {ceiling}"
+                );
             }
         }
     }
     assert_eq!(kinds.len(), 4, "{kinds:?}");
     for group in ["before", "within", "inside"] {
-        assert!(kinds[group].iter().all(|met| *met > 0), "{group}: {kinds:?}");
+        assert!(
+            kinds[group].iter().all(|met| *met > 0),
+            "{group}: {kinds:?}"
+        );
     }
     assert!(kinds["after"][1] > 0, "{kinds:?}");
 }

@@ -3,6 +3,7 @@ module
 public import Whitefoot.DescribeProof.Expressions.GuardSite
 public import Whitefoot.DescribeProof.Expressions.Taken
 public import Whitefoot.OwnProofs.EventPlaces
+public import Whitefoot.DescribeProof.Expressions.HolderTrace
 
 /-!
 # Finding a handle again while waiting (#2182)
@@ -16,19 +17,6 @@ the validity of each reference must come from the waiting frame.
 
 
 namespace Kernel.DescribeProof
-
-/-- The static holder comes from the begin event. Its current trace
-validity comes from the frame at the wait. -/
-theorem holder_trace {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation}
-    {store : Store} {trace : History} {rootTy : Root → Option Ty} {b : Body Ty}
-    {act : ActId} {a : AState Ty} {y : String}
-    (agree : frameAgrees tc val store trace rootTy b act [] [] a = true)
-    (valid : FirstEvent.Valid a.holders y) : Kernel.refValid trace (.binding act y) = true := by
-  obtain ⟨z, found, good⟩ := valid
-  have name : z.name = y := by simpa using List.find?_some found
-  rw [← name]
-  obtain ⟨_, _, _, _, _, _, now, _⟩ := holder_of_frameAgrees agree (List.mem_of_find?_eq_some found) good
-  exact now
 
 open EventCut PlaceReads in
 /-- Resolving any named handle at the waiting node cannot read a

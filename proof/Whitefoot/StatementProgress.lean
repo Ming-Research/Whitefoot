@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.GuardProgress
+public import Whitefoot.ExpressionProgress
 
 /-! # Handle reads, object operations and call arguments -/
 

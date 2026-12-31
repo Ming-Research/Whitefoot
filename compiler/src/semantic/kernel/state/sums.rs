@@ -27,7 +27,11 @@ impl State<'_> {
     /// The value `constant + sum coefficient * value`: one value for one sum
     /// over the same values, a value alone being itself and a constant the
     /// program's.
-    pub(crate) fn sum(&mut self, terms: &[(ValueId, Num)], constant: &Num) -> Result<ValueId, StateFailure> {
+    pub(crate) fn sum(
+        &mut self,
+        terms: &[(ValueId, Num)],
+        constant: &Num,
+    ) -> Result<ValueId, StateFailure> {
         let mut merged: BTreeMap<ValueId, Num> = BTreeMap::new();
         let mut total = constant.clone();
         let mut add = |value: ValueId, coefficient: &Num| {
@@ -57,14 +61,21 @@ impl State<'_> {
             .first()
             .and_then(|(value, _)| self.values.ty(*value))
             .unwrap_or(CheckedType::Integer(IntegerType::U64));
-        let sum = self.values.intern(Node::Sum { terms, constant: total });
+        let sum = self.values.intern(Node::Sum {
+            terms,
+            constant: total,
+        });
         self.values.note_type(sum, ty)?;
         Ok(sum)
     }
 
     /// What `value` is in iteration `copy` of a problem over two iterations;
     /// the value itself where `copy` is 0 or it is a constant.
-    pub(crate) fn in_iteration(&mut self, copy: u8, value: ValueId) -> Result<ValueId, StateFailure> {
+    pub(crate) fn in_iteration(
+        &mut self,
+        copy: u8,
+        value: ValueId,
+    ) -> Result<ValueId, StateFailure> {
         if copy == 0 || self.integer(value).is_some() {
             return Ok(value);
         }
@@ -98,7 +109,8 @@ impl State<'_> {
     /// The arbitrary integer numbered `position`.
     pub(crate) fn binder(&mut self, position: u32) -> Result<ValueId, StateFailure> {
         let binder = self.values.intern(Node::Binder(position));
-        self.values.note_type(binder, CheckedType::Integer(IntegerType::U64))?;
+        self.values
+            .note_type(binder, CheckedType::Integer(IntegerType::U64))?;
         Ok(binder)
     }
 
@@ -120,7 +132,10 @@ impl State<'_> {
             .map(<[Step]>::len)
             .max()
             .unwrap_or(0);
-        (0..=ranges).rev().map(|kept| self.element_below(path, kept)).collect()
+        (0..=ranges)
+            .rev()
+            .map(|kept| self.element_below(path, kept))
+            .collect()
     }
 
     /// `path` with each element of a slice named below the first `kept` of
@@ -132,7 +147,11 @@ impl State<'_> {
                 out.push(*step);
                 continue;
             };
-            let starts = out.iter().rev().take_while(|step| matches!(step, Step::Range { .. })).count();
+            let starts = out
+                .iter()
+                .rev()
+                .take_while(|step| matches!(step, Step::Range { .. }))
+                .count();
             let ranges = out.split_off(out.len() - starts.saturating_sub(kept));
             out.push(self.slot(&ranges, index)?);
         }
@@ -143,16 +162,26 @@ impl State<'_> {
     /// written path has a subscript or a window part at a range step of the
     /// read's, the read element is named by its slot in the base; everywhere
     /// else the read keeps its steps.
-    pub(super) fn read_beside<'p>(&mut self, path: &'p [Step], written: &[Step]) -> Result<Cow<'p, [Step]>, StateFailure> {
+    pub(super) fn read_beside<'p>(
+        &mut self,
+        path: &'p [Step],
+        written: &[Step],
+    ) -> Result<Cow<'p, [Step]>, StateFailure> {
         if !path.iter().any(|step| matches!(step, Step::Range { .. })) {
             return Ok(Cow::Borrowed(path));
         }
         let mut out = Vec::with_capacity(path.len());
         let mut rest = path;
         while let Some((step, after)) = rest.split_first() {
-            let ranges = rest.iter().take_while(|step| matches!(step, Step::Range { .. })).count();
+            let ranges = rest
+                .iter()
+                .take_while(|step| matches!(step, Step::Range { .. }))
+                .count();
             if ranges > 0
-                && matches!(written.get(out.len()), Some(Step::Index(_) | Step::Part { .. }))
+                && matches!(
+                    written.get(out.len()),
+                    Some(Step::Index(_) | Step::Part { .. })
+                )
                 && let Some(Step::Index(index)) = rest.get(ranges)
             {
                 out.push(self.slot(&rest[..ranges], *index)?);
@@ -190,12 +219,15 @@ pub(super) fn integer_constant(values: &Values, value: ValueId) -> Option<Num> {
         Node::Identity { one, .. } => Some(Num::from(i128::from(*one))),
         Node::Sum { terms, constant } if terms.is_empty() => Some(constant.clone()),
         // The row's type is the checked type the value is read at.
-        Node::Operation { row, operands } if operands.is_empty() => match (values.row_at(*row), values.ty(value)) {
-            (Some(IrOperation::Constant(IrConstant::Integer { bits, .. })), Some(CheckedType::Integer(ty))) => {
-                Some(constant_value(ty, *bits))
+        Node::Operation { row, operands } if operands.is_empty() => {
+            match (values.row_at(*row), values.ty(value)) {
+                (
+                    Some(IrOperation::Constant(IrConstant::Integer { bits, .. })),
+                    Some(CheckedType::Integer(ty)),
+                ) => Some(constant_value(ty, *bits)),
+                _ => None,
             }
-            _ => None,
-        },
+        }
         _ => None,
     }
 }

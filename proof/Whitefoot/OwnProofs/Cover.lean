@@ -4,7 +4,6 @@ public import Whitefoot.OwnProofs.KeyOrigins
 
 public import Whitefoot.OwnProofs.Consequences
 public import Whitefoot.OwnProofs.Overlap
-public import Whitefoot.OwnProofs.RowSteps
 
 /-!
 # Part L4, block F, part 2 (#929): a step's writes lie under its row
@@ -640,35 +639,31 @@ theorem constantSelected {pr : Query Ty → Bool} {row : List RowEntry} {l : Loc
     simp at hrow
 
 omit [DecidableEq Ty] in
+/-- A covering ownership entry stops before every slot step, even when
+the slot is followed by further projections. -/
+theorem rowPath_before_slot {path : RowPath} {p : RPlace Ty} {a : StepR Ty} {rest : List (StepR Ty)} {n : Nat}
+    (slot : a.isSlot = true) (h : path.place = (p.extend (a :: rest)).take n)
+    (_len : n ≤ (p.extend (a :: rest)).steps.length) :
+    n ≤ p.steps.length ∧ path.place = p.take n := by
+  have short : n ≤ p.steps.length := by
+    by_cases le : n ≤ p.steps.length
+    · exact le
+    have steps : (path.place (Ty := Ty)).steps = (p.steps ++ a :: rest).take n := congrArg RPlace.steps h
+    have found : (path.place (Ty := Ty)).steps[p.steps.length]? = some a := by
+      rw [steps, List.getElem?_take, ite_eq_left (show p.steps.length < n by omega),
+        List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
+      rfl
+    obtain ⟨step, _, rfl⟩ := List.mem_map.mp (List.mem_of_getElem? found)
+    cases step <;> cases slot
+  exact ⟨short, by simpa only [RPlace.take, RPlace.extend, List.take_append_of_le_length short] using h⟩
+
+omit [DecidableEq Ty] in
 /-- A row entry's path names no window part (`RowStep`), so an entry over the
 part `w` of a window is an entry over the window. -/
 theorem rowPath_part {path : RowPath} {p : RPlace Ty} {t : Ty} {w : WinPart} {n : Nat}
     (h : path.place = (p.extend [.part t w]).take n) (len : n ≤ (p.extend [.part t w]).steps.length) :
-    n ≤ p.steps.length ∧ path.place = p.take n := by
-  have steps : (path.place (Ty := Ty)).steps = (p.steps ++ [StepR.part t w]).take n := by
-    have eq := congrArg RPlace.steps h
-    exact eq
-  have root : (path.place (Ty := Ty)).root = p.root := by
-    have eq := congrArg RPlace.root h
-    exact eq
-  have short : n ≤ p.steps.length := by
-    by_cases short : n ≤ p.steps.length
-    · exact short
-    exfalso
-    change n ≤ (p.steps ++ [StepR.part t w]).length at len
-    have all : (p.steps ++ [StepR.part t w]).length ≤ n := by
-      simp only [List.length_append, List.length_singleton] at len ⊢
-      omega
-    have part : StepR.part t w ∈ (path.place (Ty := Ty)).steps := by
-      rw [steps, List.take_of_length_le all]
-      simp
-    simp only [RowPath.place, List.mem_map] at part
-    obtain ⟨step, _, eq⟩ := part
-    cases step <;> cases eq
-  refine ⟨short, ?_⟩
-  rw [List.take_append_of_le_length short] at steps
-  change (⟨(path.place (Ty := Ty)).root, (path.place (Ty := Ty)).steps⟩ : RPlace Ty) = ⟨p.root, p.steps.take n⟩
-  rw [steps, root]
+    n ≤ p.steps.length ∧ path.place = p.take n :=
+  rowPath_before_slot (a := .part t w) (rest := []) rfl h len
 
 /-- An entry that covers a part of a window for a write covers the window. -/
 theorem entryCovers_part {pr : Query Ty → Bool} {x : String} {w : Bool} {p : RPlace Ty} {t : Ty}

@@ -110,7 +110,10 @@ fn writing_an_executable_returns_once_nothing_holds_it_open() {
     let released = write_end_was_released_when_started(&script, || {
         write_executable(&script, "#!/bin/sh\nexit 0\n");
     });
-    assert!(released, "the script was reported startable while a writer held it");
+    assert!(
+        released,
+        "the script was reported startable while a writer held it"
+    );
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -210,10 +213,8 @@ impl StandInPackage {
     /// `version_printf` is the format `printf` writes for `--version`, so a
     /// CRLF line ending can be given as `\r\n`.
     fn new(tag: &str, manifest: Option<&str>, version_printf: &str) -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "whitefoot-facts-{tag}-{}",
-            std::process::id()
-        ));
+        let root =
+            std::env::temp_dir().join(format!("whitefoot-facts-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let bin = root.join("bin");
         std::fs::create_dir_all(&bin).expect("create the package's bin directory");
@@ -299,7 +300,11 @@ fn a_build_with_a_recorded_answer_for_this_clang_starts_no_probe_and_says_nothin
     );
     let built = package.build(&[]);
     let calls = package.calls();
-    assert_eq!(calls.first().map(String::as_str), Some("--version"), "{calls:?}");
+    assert_eq!(
+        calls.first().map(String::as_str),
+        Some("--version"),
+        "{calls:?}"
+    );
     assert_eq!(package.probes(), 0, "a probe ran: {calls:?}");
     let stderr = String::from_utf8_lossy(&built.stderr);
     assert!(!stderr.contains("were not taken"), "{stderr}");
@@ -358,13 +363,21 @@ fn a_record_that_cannot_be_taken_probes_and_the_note_names_why() {
             Some(good.replace("\"nocapture\"", "\"readonly\"")),
             &["no_capture_attribute"],
         ),
-        ("no-facts", Some("{\"llvm_version\":\"22.1.8\"}".to_owned()), &["clang_facts"]),
+        (
+            "no-facts",
+            Some("{\"llvm_version\":\"22.1.8\"}".to_owned()),
+            &["clang_facts"],
+        ),
         ("no-manifest", None, &["toolchain-manifest.json"]),
     ];
     for (tag, manifest, names) in cases {
         let package = StandInPackage::new(tag, manifest.as_deref(), "clang version 22.1.8\\n");
         let built = package.build(&[]);
-        assert!(package.probes() >= 3, "{tag}: no probes ran: {:?}", package.calls());
+        assert!(
+            package.probes() >= 3,
+            "{tag}: no probes ran: {:?}",
+            package.calls()
+        );
         let stderr = String::from_utf8_lossy(&built.stderr);
         let notes: Vec<&str> = stderr
             .lines()
@@ -372,7 +385,11 @@ fn a_record_that_cannot_be_taken_probes_and_the_note_names_why() {
             .collect();
         assert_eq!(notes.len(), 1, "{tag}: {stderr}");
         for name in names {
-            assert!(notes[0].contains(name), "{tag}: {name:?} not in {:?}", notes[0]);
+            assert!(
+                notes[0].contains(name),
+                "{tag}: {name:?} not in {:?}",
+                notes[0]
+            );
         }
 
         let json = package.build(&["--diagnostic-format", "json"]);
@@ -411,10 +428,7 @@ fn a_record_that_cannot_be_taken_probes_and_the_note_names_why() {
 fn the_report_of_a_real_build_names_where_the_answers_came_from() {
     use std::process::Command;
     use std::time::Duration;
-    let root = std::env::temp_dir().join(format!(
-        "whitefoot-facts-report-{}",
-        std::process::id()
-    ));
+    let root = std::env::temp_dir().join(format!("whitefoot-facts-report-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).expect("scratch directory");
     std::fs::write(root.join("waiting.wf"), WAITING).expect("write the program");

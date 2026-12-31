@@ -34,7 +34,12 @@ impl Output {
 
     pub(super) fn pop(&mut self) -> Option<Sourced> {
         let instruction = self.instructions.pop()?;
-        Some((instruction, self.sources.pop().expect("each instruction has a source slot")))
+        Some((
+            instruction,
+            self.sources
+                .pop()
+                .expect("each instruction has a source slot"),
+        ))
     }
 
     pub(super) fn append(&mut self, deferred: &mut Vec<Sourced>) {
@@ -45,7 +50,8 @@ impl Output {
     }
 
     pub(super) fn insert(&mut self, at: usize, group: Vec<IrInstruction>) {
-        self.sources.splice(at..at, std::iter::repeat_n(self.node, group.len()));
+        self.sources
+            .splice(at..at, std::iter::repeat_n(self.node, group.len()));
         self.instructions.splice(at..at, group);
     }
 }
@@ -60,7 +66,9 @@ pub(in crate::lowering::rewrite) fn insert(
     if at > block.instructions.len() || block.sources.len() != block.instructions.len() {
         return Err(RewriteFailure::malformed());
     }
-    block.sources.splice(at..at, std::iter::repeat_n(Some(node), group.len()));
+    block
+        .sources
+        .splice(at..at, std::iter::repeat_n(Some(node), group.len()));
     block.instructions.splice(at..at, group);
     Ok(())
 }

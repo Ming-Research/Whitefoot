@@ -3,6 +3,7 @@ module
 public import Whitefoot.Interfaces
 public import Whitefoot.OwnProofs.PlaceReads
 public import Whitefoot.OwnProofs.KeyOrigins
+public import Whitefoot.OwnProofs.RowOperands
 
 /-!
 # The words the positions of a location read

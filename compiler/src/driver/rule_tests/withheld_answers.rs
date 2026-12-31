@@ -3,8 +3,8 @@
 //! accepted program. No source makes the walk pass a record over, so the answers are withheld here.
 
 use super::{MAIN, judge};
-use crate::semantic::withheld::{OwnKind, withholding};
 use crate::CompilationFailureKind;
+use crate::semantic::withheld::{OwnKind, withholding};
 
 const TABLE: &str = "const table: Array<u64, 4> =[9_u64, 5_u64, 2_u64, 7_u64];\n\n";
 const LOW: &str = "forall low(j in 0_u64..4_u64): rows^[j] <= 7_u64";
@@ -13,7 +13,11 @@ const STILL: &str = "forall still(j in 0_u64..4_u64): rows^[j] <= 7_u64";
 
 /// `probe` with `parameters`, `clauses` and `body`.
 fn probe(parameters: &str, clauses: &str, body: &str) -> String {
-    let contract = if clauses.is_empty() { String::new() } else { format!(" contract {{\n{clauses}}}") };
+    let contract = if clauses.is_empty() {
+        String::new()
+    } else {
+        format!(" contract {{\n{clauses}}}")
+    };
     format!("fn probe({parameters}) -> r: unit pure{contract} {{\n{body}  return unit;\n}}\n")
 }
 
@@ -29,7 +33,9 @@ fn hold(cases: &[(&str, String, &[OwnKind])]) {
         }
         for kind in *kinds {
             let verdict = withholding(*kind, || judge(&source));
-            let failed = verdict.as_ref().is_err_and(|failure| failure.kind() == CompilationFailureKind::Compiler);
+            let failed = verdict
+                .as_ref()
+                .is_err_and(|failure| failure.kind() == CompilationFailureKind::Compiler);
             if !failed {
                 let text = verdict.map_err(|failure| failure.to_string());
                 wrong.push(format!("== {name} without its {kind:?} answers: {text:?}"));
@@ -52,12 +58,25 @@ fn a_body_with_a_contradictory_entry_is_lowered_to_no_code() {
         let module = super::super::compile(&inputs, crate::CompilerLimits::default())
             .unwrap_or_else(|failure| panic!("{failure}"))
             .into_string();
-        let definition = module.split("\ndefine ").find(|definition| definition.lines().next().is_some_and(|head| head.contains("@wf_probe")));
-        definition.expect("the function is defined").split("\n}").next().unwrap_or_default().to_owned()
+        let definition = module.split("\ndefine ").find(|definition| {
+            definition
+                .lines()
+                .next()
+                .is_some_and(|head| head.contains("@wf_probe"))
+        });
+        definition
+            .expect("the function is defined")
+            .split("\n}")
+            .next()
+            .unwrap_or_default()
+            .to_owned()
     };
     let (met, unmet) = (body("value <= 9_i32"), body("value < 0_i32"));
     assert!(met.contains("@wf_child"), "{met}");
-    assert!(unmet.contains("unreachable") && !unmet.contains("@wf_child"), "{unmet}");
+    assert!(
+        unmet.contains("unreachable") && !unmet.contains("@wf_child"),
+        "{unmet}"
+    );
 }
 
 /// [REL-3, REL-4, REL-6, INV-2, STATE-5] an obligation of a function's own
@@ -65,9 +84,15 @@ fn a_body_with_a_contradictory_entry_is_lowered_to_no_code() {
 #[test]
 fn a_function_with_an_unanswered_record_is_never_accepted() {
     let rows = "rows: &Array<u64, 4>";
-    let need = format!("fn need({rows}) -> r: unit pure contract {{\n  requires {LOW};\n}} {{\n  return unit;\n}}\n\n");
+    let need = format!(
+        "fn need({rows}) -> r: unit pure contract {{\n  requires {LOW};\n}} {{\n  return unit;\n}}\n\n"
+    );
     let below = "fn below(n: u64) -> r: unit pure contract {\n  requires n <= table[1_u64];\n} {\n  return unit;\n}\n\n";
-    let header = |clause: &str| format!("  let x = 5_u64;\n  for (\n    i in 0_u64..3_u64,\n    invariant {clause}\n  ) {{\n  }}\n");
+    let header = |clause: &str| {
+        format!(
+            "  let x = 5_u64;\n  for (\n    i in 0_u64..3_u64,\n    invariant {clause}\n  ) {{\n  }}\n"
+        )
+    };
     hold(&[
         (
             "a type's invariant",
@@ -123,7 +148,10 @@ fn a_function_with_an_unanswered_record_is_never_accepted() {
 fn a_declaration_with_an_unanswered_record_is_never_accepted() {
     // A member's clauses are written one level further in than a function's.
     let contract = |clauses: [&str; 2], depth: &str| {
-        format!("contract {{\n{depth}  {}\n{depth}  {}\n{depth}}}", clauses[0], clauses[1])
+        format!(
+            "contract {{\n{depth}  {}\n{depth}  {}\n{depth}}}",
+            clauses[0], clauses[1]
+        )
     };
     let promise = ["requires n <= 5_u64;", "ensures r <= 5_u64;"];
     let (member, function) = (contract(promise, "  "), contract(promise, ""));

@@ -437,7 +437,9 @@ fn every_decision_on_the_graph_is_that_of_the_listed_places() {
         };
         let named = |one: &ResolvedPlace, other: &ResolvedPlace| {
             separable_by_position(one, other).is_some_and(|(positions, _)| {
-                positions.iter().any(|position| position.captures_its_values())
+                positions
+                    .iter()
+                    .any(|position| position.captures_its_values())
             })
         };
         let positions = |one: &ResolvedPlace, other: &ResolvedPlace| {
@@ -656,7 +658,11 @@ fn each_place_of_a_set_is_reached_as_the_listed_places_are() {
         };
         let empty = slice(1, at, at);
         let other = slice(3, 0, 2);
-        assert!(!places_overlap(&UnprovedSeparations, &empty.list[0], &other.list[0]));
+        assert!(!places_overlap(
+            &UnprovedSeparations,
+            &empty.list[0],
+            &other.list[0]
+        ));
         (empty, other)
     });
     for (case, (left, right)) in generated.chain(empty_slices).enumerate() {
@@ -678,12 +684,22 @@ fn each_place_of_a_set_is_reached_as_the_listed_places_are() {
         for (told, right) in told.iter_mut().zip(&rights) {
             for root in 0..3 {
                 let root = PlaceRoot::Binding(BindingId(root));
-                let expected = left.list.iter().filter(|place| place.root == root).all(|place| {
-                    let reached = |other: &ResolvedPlace| places_overlap(&UnprovedSeparations, place, other);
-                    right.list.iter().any(reached)
-                });
+                let expected = left
+                    .list
+                    .iter()
+                    .filter(|place| place.root == root)
+                    .all(|place| {
+                        let reached = |other: &ResolvedPlace| {
+                            places_overlap(&UnprovedSeparations, place, other)
+                        };
+                        right.list.iter().any(reached)
+                    });
                 let each = left.set.each_overlaps(&right.set, &|one| one == root);
-                assert_eq!(each, expected, "case {case}: {:?} beside {:?}", left.list, right.list);
+                assert_eq!(
+                    each, expected,
+                    "case {case}: {:?} beside {:?}",
+                    left.list, right.list
+                );
                 if left.list.iter().any(|place| place.root == root) {
                     told[usize::from(each)] += 1;
                 }
@@ -704,8 +720,16 @@ fn each_place_of_a_set_is_reached_as_the_listed_places_are() {
 fn a_place_is_reached_by_what_its_indices_hold() {
     let sets = Arc::new(PlaceSets::default());
     let root = sets.one(&ResolvedPlace::binding(BindingId(0)));
-    let entry = |at, term| root.below([PlaceStep::Index(CapturedValue::new(CaptureId::source(at), term))]);
-    let (first, second) = (entry(1, CapturedTerm::Literal(0)), entry(2, CapturedTerm::Literal(1)));
+    let entry = |at, term| {
+        root.below([PlaceStep::Index(CapturedValue::new(
+            CaptureId::source(at),
+            term,
+        ))])
+    };
+    let (first, second) = (
+        entry(1, CapturedTerm::Literal(0)),
+        entry(2, CapturedTerm::Literal(1)),
+    );
     let here = |root: PlaceRoot| root == PlaceRoot::Binding(BindingId(0));
     assert!(!first.each_overlaps(&second, &here));
     assert!(first.each_overlaps(&entry(3, CapturedTerm::Literal(0)), &here));
@@ -745,7 +769,10 @@ fn identifying_all_preserves_the_other_selectors() {
     ] {
         let [a, b] = [1, 3].map(|id| place(id, all, index));
         for current in [false, true] {
-            assert_eq!(sets.one(&a).provably_same_while(&sets.one(&b), current), expected);
+            assert_eq!(
+                sets.one(&a).provably_same_while(&sets.one(&b), current),
+                expected
+            );
             assert_eq!(a.same_storage_while(&b, current), expected);
         }
     }
@@ -759,7 +786,9 @@ fn comparing_two_formations_of_all_shares_the_joined_paths() {
         let sets = Arc::new(PlaceSets::default());
         let root = sets.one(&ResolvedPlace::binding(BindingId(0)));
         let joined = (0..levels).fold(root, |above, _| {
-            above.below([PlaceStep::Field(0)]).or(&above.below([PlaceStep::Field(1)]))
+            above
+                .below([PlaceStep::Field(0)])
+                .or(&above.below([PlaceStep::Field(1)]))
         });
         let at = |id, i| {
             let index = CapturedValue::new(CaptureId::source(7), CapturedTerm::Literal(i));
@@ -788,24 +817,39 @@ fn comparing_two_formations_of_all_shares_the_joined_paths() {
 #[test]
 fn each_place_of_a_joined_set_is_asked_about_once() {
     let descent = |sets: &Arc<PlaceSets>, levels: usize, fields: [u32; 2]| {
-        (0..levels).fold(sets.one(&ResolvedPlace::binding(BindingId(0))), |above, _| {
-            let [one, other] = fields.map(|field| above.below([PlaceStep::Field(field)]));
-            one.or(&other)
-        })
+        (0..levels).fold(
+            sets.one(&ResolvedPlace::binding(BindingId(0))),
+            |above, _| {
+                let [one, other] = fields.map(|field| above.below([PlaceStep::Field(field)]));
+                one.or(&other)
+            },
+        )
     };
     let mut most = 0;
     for levels in [5, 10, 20, 40] {
         let sets = Arc::new(PlaceSets::default());
         let named = descent(&sets, levels, [0, 1]);
         let leaf = |field| named.below([PlaceStep::Field(field)]);
-        for (other, each) in [(leaf(0), true), (leaf(1), false), (descent(&sets, levels, [1, 0]), true)] {
+        for (other, each) in [
+            (leaf(0), true),
+            (leaf(1), false),
+            (descent(&sets, levels, [1, 0]), true),
+        ] {
             counted::take();
-            assert_eq!(leaf(0).each_overlaps(&other, &|_| true), each, "{levels} levels");
+            assert_eq!(
+                leaf(0).each_overlaps(&other, &|_| true),
+                each,
+                "{levels} levels"
+            );
             let work = counted::take();
             eprintln!("{levels} levels, each {each}: {work:?}");
             assert!(0 < work.pairs, "{levels} levels: the comparison is counted");
             most = most.max(work.pairs / levels);
-            assert_eq!(work.handed_over + work.own, 0, "{levels} levels: no place is listed");
+            assert_eq!(
+                work.handed_over + work.own,
+                0,
+                "{levels} levels: no place is listed"
+            );
         }
     }
     assert!(most <= 24, "{most} comparisons for each level");

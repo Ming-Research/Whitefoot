@@ -97,9 +97,7 @@ impl Builder<'_> {
             let arguments = parameters
                 .iter()
                 .map(|of| match of {
-                    IrParameterOf::Content(root) => {
-                        edge.state.get(root.index()).copied().flatten()
-                    }
+                    IrParameterOf::Content(root) => edge.state.get(root.index()).copied().flatten(),
                     IrParameterOf::Delivered => edge.delivered,
                 })
                 .collect::<Option<Vec<_>>>()
@@ -126,7 +124,14 @@ impl Builder<'_> {
         binder: Option<crate::semantic::model::BindingId>,
     ) -> Result<(IrBlockId, Vec<IrRootId>), SemanticCompilerFailure> {
         let header = self.new_block()?;
-        self.tables.loops.insert(header.0, crate::ir::analysis::LoopInputs { id, binder, next: Vec::new() });
+        self.tables.loops.insert(
+            header.0,
+            crate::ir::analysis::LoopInputs {
+                id,
+                binder,
+                next: Vec::new(),
+            },
+        );
         // The variables `body` rebinds, read once, on the first carried
         // reference variable.
         let mut rebound: Option<HashSet<_>> = None;
@@ -172,7 +177,11 @@ impl Builder<'_> {
 
     /// Jumps back to a loop header with the current content of every root it
     /// carries.
-    pub(super) fn backedge(&mut self, header: IrBlockId, carried: &[IrRootId]) -> Result<(), SemanticCompilerFailure> {
+    pub(super) fn backedge(
+        &mut self,
+        header: IrBlockId,
+        carried: &[IrRootId],
+    ) -> Result<(), SemanticCompilerFailure> {
         if self.current.is_none() {
             return Ok(());
         }
@@ -241,7 +250,12 @@ pub(crate) fn remove_parameters_of_one_definition(function: &mut IrFunction) {
         let mut removed = false;
         for (index, (block, arguments)) in function.blocks.iter().zip(&incoming).enumerate() {
             let mut kept = Vec::with_capacity(block.parameters.len());
-            for (((parameter, _), role), arguments) in block.parameters.iter().zip(&block.parameter_roles).zip(arguments) {
+            for (((parameter, _), role), arguments) in block
+                .parameters
+                .iter()
+                .zip(&block.parameter_roles)
+                .zip(arguments)
+            {
                 if function.analysis.counted_binder(index, role) {
                     kept.push(true);
                     continue;
@@ -311,7 +325,8 @@ pub(crate) fn remove_parameters_of_one_definition(function: &mut IrFunction) {
         }
         match &mut block.terminator {
             IrTerminator::Jump { arguments, .. } => arguments.iter_mut().for_each(remap),
-            IrTerminator::Match { scrutinee, .. } | IrTerminator::IntegerMatch { scrutinee, .. } => {
+            IrTerminator::Match { scrutinee, .. }
+            | IrTerminator::IntegerMatch { scrutinee, .. } => {
                 remap(scrutinee);
             }
             IrTerminator::Return { value, .. } => remap(value),

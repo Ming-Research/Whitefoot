@@ -1,8 +1,7 @@
 module
 
 public import Whitefoot.OwnProofs.KeyOrigins
-
-public import Whitefoot.OwnProofs.CutRowChecks
+public import Whitefoot.OwnProofs.AttemptsRealized
 
 /-!
 # What each write of an event that goes on leaves (part L4)

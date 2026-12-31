@@ -71,16 +71,25 @@ theorem validAs_reads (reads : ∀ e ∈ evs, e.IsRead) :
   unfold ValidAs
   simp only [valid_emit_reads reads]
 
+theorem entriesValidAs_reads (reads : ∀ e ∈ evs, e.IsRead) :
+    EntriesValidAs m s act (acc ++ evs) st a ↔ EntriesValidAs m s act acc st a := by
+  unfold EntriesValidAs
+  simp only [valid_emit_reads reads]
+
 /-- What a part of the row that only reads leaves of validity, where its acts
 change neither the state's roots nor the history. -/
 theorem validOn_reads (reads : ∀ e ∈ evs, e.IsRead) (valid : ValidWith m s act acc st a) {st1 : State σ}
     {a1 : ArrivalAt σ} (roots : st1.roots = st.roots) (history : a1.history = a.history) :
     ValidOn m s act acc evs st a st1 a1 := by
-  refine ⟨(validWith_reads reads).mpr ?_, fun as => (validAs_reads reads).mpr ?_⟩
+  refine ⟨(validWith_reads reads).mpr ?_, fun as => (validAs_reads reads).mpr ?_,
+    fun as => (entriesValidAs_reads reads).mpr ?_⟩
   · unfold ValidWith keepsValid at valid ⊢
     rw [roots, history]
     exact valid
   · unfold ValidAs at as ⊢
+    rw [roots, history]
+    exact as
+  · unfold EntriesValidAs at as ⊢
     rw [roots, history]
     exact as
 

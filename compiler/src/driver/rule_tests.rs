@@ -31,12 +31,12 @@ mod joined_references;
 mod library;
 mod library_programs;
 mod lock_units;
-mod map_overlap;
 mod map_key_sets;
+mod map_overlap;
+mod measures;
+mod misplaced_types;
 mod moved_clause_corners;
 mod moved_clauses;
-mod misplaced_types;
-mod measures;
 mod nested_definitions;
 mod nested_invariants;
 mod nested_map_key_sets;
@@ -75,10 +75,7 @@ mod withheld_answers;
 
 use super::check;
 use crate::semantic::overlap::FunctionOverlap;
-use crate::{
-    CompilationFailure, CompilationStage, CompilerLimits, 
-    SourceInput,
-};
+use crate::{CompilationFailure, CompilationStage, CompilerLimits, SourceInput};
 
 fn judge(source: &str) -> Result<(), CompilationFailure> {
     check(
@@ -109,8 +106,7 @@ fn span(failure: &CompilationFailure) -> Range<usize> {
 
 /// The rejection `source` meets, with the bytes it cites.
 fn rejected(source: &str) -> (CompilationFailure, &str) {
-    let failure = judge(source)
-        .expect_err("the source is rejected");
+    let failure = judge(source).expect_err("the source is rejected");
     let cited = &source[span(&failure)];
     (failure, cited)
 }
@@ -130,10 +126,13 @@ const STALE_TARGET: &str =
 fn a_stale_projection_on_a_new_loop_root_is_rejected() {
     let (failure, at) = rejected(STALE_TARGET);
     assert_eq!(failure.rule_id(), Some("REF-2"), "{failure}");
-    assert_eq!(failure.kind_name(), Some("InvalidReferenceUse"), "{failure}");
+    assert_eq!(
+        failure.kind_name(),
+        Some("InvalidReferenceUse"),
+        "{failure}"
+    );
     assert_eq!(at, "y^", "{failure}");
 }
-
 
 fn read_before_write() -> String {
     STALE_TARGET.replace(
@@ -234,7 +233,11 @@ fn main() -> status: std::process::ExitStatus pure {
 fn assert_invalid_use_at(source: &str, place: &str) {
     let (failure, at) = rejected(source);
     assert_eq!(failure.rule_id(), Some("REF-2"), "{failure}");
-    assert_eq!(failure.kind_name(), Some("InvalidReferenceUse"), "{failure}");
+    assert_eq!(
+        failure.kind_name(),
+        Some("InvalidReferenceUse"),
+        "{failure}"
+    );
     assert_eq!(at, place, "{failure}");
 }
 
@@ -387,7 +390,10 @@ fn a_proof_read_before_its_join_fails_at_the_read() {
     assert_eq!(failure.rule_id(), Some("REL-5"), "{text}");
     assert_eq!(at, "pending", "{text}");
     let read = source.find("pending >= 0_u8").unwrap();
-    assert_eq!(failure.source_coordinate().unwrap().start().value(), read as u64);
+    assert_eq!(
+        failure.source_coordinate().unwrap().start().value(),
+        read as u64
+    );
     assert!(text.contains("binding: pending"), "{text}");
     assert!(text.contains("let pending = spawn gate(x: a);"), "{text}");
     assert!(text.contains("let seen = pending;"), "{text}");
@@ -513,9 +519,7 @@ fn main() -> status: std::process::ExitStatus pure waits {
 /// `map_new`.
 #[test]
 fn a_map_is_placed_as_an_ordinary_value() {
-    assert_accepted(
-        &format!("{STORE_WITH_A_MAP_FIELD}{MAIN_MAKING_THE_STORE}"),
-    );
+    assert_accepted(&format!("{STORE_WITH_A_MAP_FIELD}{MAIN_MAKING_THE_STORE}"));
     // A program of maps in every position: an array field of a shared state, a
     // local, an Option payload, a Box, another map's entry and a frozen object.
     let every_position = include_str!("../../../tests/programs/map_values.wf");
@@ -598,7 +602,11 @@ fn the_state_is_owed_its_invariant_after_a_rebinding() {
     }
     let affine = format!("{REBOUND_AFFINE}{MAIN}");
     let (failure, _) = rejected(&affine);
-    assert_eq!(failure.kind_name(), Some("UndischargedRelation"), "{failure}");
+    assert_eq!(
+        failure.kind_name(),
+        Some("UndischargedRelation"),
+        "{failure}"
+    );
     let text = failure.to_string();
     for field in [
         "\n  place: TypeInvariant\n",
@@ -610,7 +618,10 @@ fn the_state_is_owed_its_invariant_after_a_rebinding() {
     }
     assert!(text.contains("\n  clause: "), "{text}");
     // The state mended before the rebinding, and a block that never breaks it.
-    let mended = affine.replace("    set a = &fresh;", "    set a^.low = 0_u64;\n    set a^.high = 1_u64;\n    set a = &fresh;");
+    let mended = affine.replace(
+        "    set a = &fresh;",
+        "    set a^.low = 0_u64;\n    set a^.high = 1_u64;\n    set a = &fresh;",
+    );
     let whole = affine.replace("    let top = a^.high;\n    set a^.low = top;\n", "");
     assert_accepted(&mended);
     assert_accepted(&whole);
@@ -689,7 +700,6 @@ fn update(state: Shared<Ordered>) -> result: unit pure waits {
     assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
     assert!(at.starts_with("atomic a = &state {"), "{failure}");
 }
-
 
 const ENTRY_MATCHED_THROUGH_A_REFERENCE: &str = "const names: Array<u8, 1> =[97_u8];
 
@@ -801,9 +811,7 @@ fn a_relation_not_formed_is_rejected_with_its_condition() {
             "NoTwoVersions",
         ),
         (
-            include_str!(
-                "../../../tests/conformance/cases/range1-neg-unchanged-loop-invariant.wf"
-            ),
+            include_str!("../../../tests/conformance/cases/range1-neg-unchanged-loop-invariant.wf"),
             "LoopHeaderInvariant",
             2,
             "NoTwoVersions",
@@ -815,25 +823,19 @@ fn a_relation_not_formed_is_rejected_with_its_condition() {
             "NoTwoVersions",
         ),
         (
-            include_str!(
-                "../../../tests/conformance/cases/range1-neg-unchanged-type-invariant.wf"
-            ),
+            include_str!("../../../tests/conformance/cases/range1-neg-unchanged-type-invariant.wf"),
             "TypeInvariant",
             2,
             "NoTwoVersions",
         ),
         (
-            include_str!(
-                "../../../tests/conformance/cases/range1-neg-unchanged-result-rooted.wf"
-            ),
+            include_str!("../../../tests/conformance/cases/range1-neg-unchanged-result-rooted.wf"),
             "Postcondition",
             2,
             "NoTwoVersions",
         ),
         (
-            include_str!(
-                "../../../tests/conformance/cases/range1-neg-variant-integer-operand.wf"
-            ),
+            include_str!("../../../tests/conformance/cases/range1-neg-variant-integer-operand.wf"),
             "Requirement",
             2,
             "NotAVariant",
@@ -853,9 +855,7 @@ fn a_relation_not_formed_is_rejected_with_its_condition() {
             "ConflictingVariants",
         ),
         (
-            include_str!(
-                "../../../tests/conformance/cases/op5-neg-unused-formal-formation-3.wf"
-            ),
+            include_str!("../../../tests/conformance/cases/op5-neg-unused-formal-formation-3.wf"),
             "Requirement",
             1,
             "NotARelation",
@@ -890,8 +890,14 @@ fn a_bare_truth_value_in_a_contract_is_refused() {
     };
     for (contract, form) in [
         ("  requires flag;\n", "flag"),
-        ("  define both = bor(flag, other);\n  requires both;\n", "flag"),
-        ("  define below = low < high;\n  define both = band(below, other);\n  requires both;\n", "other"),
+        (
+            "  define both = bor(flag, other);\n  requires both;\n",
+            "flag",
+        ),
+        (
+            "  define below = low < high;\n  define both = band(below, other);\n  requires both;\n",
+            "other",
+        ),
         ("  define off = bnot(other);\n  requires off;\n", "other"),
         ("  define named = flag;\n  requires named;\n", "named"),
         ("  ensures flag;\n", "flag"),
@@ -925,12 +931,26 @@ fn a_bare_truth_value_in_a_contract_is_refused() {
 #[test]
 fn the_rules_refuse_a_bare_truth_value_read_through_a_path() {
     for (items, form) in [
-        ("fn probe(flag: &Bool) -> result: unit reads(flag) contract {\n  requires flag^;\n} {\n  let seen = flag^;\n  return unit;\n}\n", "flag^"),
-        ("struct Pair {\n  low: u64;\n  on: Bool;\n}\n\nfn probe(pair: Pair) -> result: unit pure contract {\n  requires pair.on;\n} {\n  return unit;\n}\n", "pair.on"),
-        ("fn probe(flags: &Array<Bool, 4>) -> result: unit reads(flags) contract {\n  requires bnot(flags^[1_u64]);\n} {\n  let seen = flags^[1_u64];\n  return unit;\n}\n", "flags^[1_u64]"),
-        ("struct Switch {\n  serial: u64;\n  on: Bool;\n  invariant lit(switch): switch.on;\n}\n", "switch.on"),
+        (
+            "fn probe(flag: &Bool) -> result: unit reads(flag) contract {\n  requires flag^;\n} {\n  let seen = flag^;\n  return unit;\n}\n",
+            "flag^",
+        ),
+        (
+            "struct Pair {\n  low: u64;\n  on: Bool;\n}\n\nfn probe(pair: Pair) -> result: unit pure contract {\n  requires pair.on;\n} {\n  return unit;\n}\n",
+            "pair.on",
+        ),
+        (
+            "fn probe(flags: &Array<Bool, 4>) -> result: unit reads(flags) contract {\n  requires bnot(flags^[1_u64]);\n} {\n  let seen = flags^[1_u64];\n  return unit;\n}\n",
+            "flags^[1_u64]",
+        ),
+        (
+            "struct Switch {\n  serial: u64;\n  on: Bool;\n  invariant lit(switch): switch.on;\n}\n",
+            "switch.on",
+        ),
     ] {
-        let source = format!("{items}\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n");
+        let source = format!(
+            "{items}\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
+        );
         let (failure, cited) = rejected(&source);
         assert_eq!(failure.rule_id(), Some("REL-5"), "{items}{failure}");
         let text = format!("{failure}\n");
@@ -955,12 +975,16 @@ fn the_rules_prove_an_entry_subscript_at_every_selected_exit() {
             "fn append_row(rows: &Slots<Slots<u8, 8>, 4>, i: u64) -> r: Option<u64> writes(rows.len), writes(rows.next) contract {{\n  requires rows^.len < rows^.cap;\n  ensures when Some(value: v): v <= entry(rows)^[i].len;\n}} {{\n{body}}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
         )
     };
-    let append = "    let fresh = slots_new::<u8, 8>();\n    place_back(window: rows, value: move fresh);\n";
+    let append =
+        "    let fresh = slots_new::<u8, 8>();\n    place_back(window: rows, value: move fresh);\n";
     let some = "return Some<u64>(value: 0_u64);\n";
     let none = "return None<u64>();\n";
     let before = format!("  if i < rows^.len {{\n{append}    {some}  }}\n  {none}");
     assert_accepted(&source(&before));
-    let after = format!("{}  if i < rows^.len {{\n    {some}  }}\n  {none}", append.replace("    ", "  "));
+    let after = format!(
+        "{}  if i < rows^.len {{\n    {some}  }}\n  {none}",
+        append.replace("    ", "  ")
+    );
     let two = format!("  if i < rows^.len {{\n{append}    {some}  }}\n  {some}");
     for body in [after, two] {
         let source = source(&body);
@@ -1020,11 +1044,17 @@ macro_rules! case {
 fn an_earlier_rule_is_cited_at_the_node_the_formation_refuses() {
     let cases = [
         (case!("type7-neg-range-referent-contract"), "TYPE-7"),
-        (case!("type7-neg-range-referent-contract-indexed-field"), "TYPE-7"),
+        (
+            case!("type7-neg-range-referent-contract-indexed-field"),
+            "TYPE-7",
+        ),
         (case!("type7-neg-range-referent-invariant"), "TYPE-7"),
         (case!("type7-neg-range-referent-range-clause"), "TYPE-7"),
         (case!("type5-neg-absent-array-measure-in-factor"), "TYPE-5"),
-        (case!("type5-neg-absent-runtime-array-measure-in-factor"), "TYPE-5"),
+        (
+            case!("type5-neg-absent-runtime-array-measure-in-factor"),
+            "TYPE-5",
+        ),
         (case!("type7-neg-range-referent-range-borrow"), "REL-5"),
         (case!("type7-neg-range-referent-range-move"), "REL-5"),
         (case!("fn8-neg-requires-non-bool-check"), "REL-5"),
@@ -1055,7 +1085,9 @@ fn an_earlier_rule_is_cited_at_the_node_the_formation_refuses() {
 ";
     let (failure, at) = rejected(respelled);
     if (failure.rule_id(), at) != (Some("TYPE-7"), "es.len") {
-        wrong.push(format!("the entries a reference holds: at `{at}` {failure}"));
+        wrong.push(format!(
+            "the entries a reference holds: at `{at}` {failure}"
+        ));
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
@@ -1067,10 +1099,30 @@ fn an_earlier_rule_is_cited_at_the_node_the_formation_refuses() {
 fn the_checker_says_how_to_read_a_reference_a_relation_reads_whole() {
     let mut wrong = Vec::new();
     for (clauses, cited, kind, fix) in [
-        ("  requires forall low(j in 0_u64..4_u64): iand(m, 3_u64) <= n;\n", "n", "MissingDereference", "write `n^`"),
-        ("  requires m <= n;\n", "n", "MissingDereference", "write `n^`"),
-        ("  define sum = iand(m, 3_u64) + n;\n  requires sum <= m;\n", "n", "MissingDereference", "write `n^`"),
-        ("  requires forall low(j in 0_u64..4_u64): iand(m, 3_u64) <= xs.len;\n", "xs.len", "MissingDereference", "write `xs^.len`"),
+        (
+            "  requires forall low(j in 0_u64..4_u64): iand(m, 3_u64) <= n;\n",
+            "n",
+            "MissingDereference",
+            "write `n^`",
+        ),
+        (
+            "  requires m <= n;\n",
+            "n",
+            "MissingDereference",
+            "write `n^`",
+        ),
+        (
+            "  define sum = iand(m, 3_u64) + n;\n  requires sum <= m;\n",
+            "n",
+            "MissingDereference",
+            "write `n^`",
+        ),
+        (
+            "  requires forall low(j in 0_u64..4_u64): iand(m, 3_u64) <= xs.len;\n",
+            "xs.len",
+            "MissingDereference",
+            "write `xs^.len`",
+        ),
         (
             "  requires forall low(j in 0_u64..4_u64): iand(m, 3_u64) <= xs;\n",
             "xs",
@@ -1189,7 +1241,9 @@ fn the_rules_admit_a_product_with_a_const_generic_factor() {
     let wrong = cases
         .iter()
         .filter_map(|(name, source)| match judge(source) {
-            Err(failure) if failure.rule_id() == Some("REL-5") => Some(format!("{name}: {failure}")),
+            Err(failure) if failure.rule_id() == Some("REL-5") => {
+                Some(format!("{name}: {failure}"))
+            }
             _ => None,
         })
         .collect::<Vec<_>>();
@@ -1317,7 +1371,13 @@ fn main() -> status: std::process::ExitStatus pure waits {
     let text = failure.to_string();
     assert_eq!(failure.rule_id(), Some("PRF-1"), "{text}");
     assert_eq!(at, "pending", "{text}");
-    assert_eq!(failure.source_coordinate().unwrap().start().value(), source.find("pending times").unwrap() as u64);
-    assert!(text.contains("binding: pending") && text.contains("let seen = pending;"), "{text}");
+    assert_eq!(
+        failure.source_coordinate().unwrap().start().value(),
+        source.find("pending times").unwrap() as u64
+    );
+    assert!(
+        text.contains("binding: pending") && text.contains("let seen = pending;"),
+        "{text}"
+    );
     assert!(text.contains("let pending = spawn worker();"), "{text}");
 }

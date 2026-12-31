@@ -1,7 +1,8 @@
 module
 
-public import Whitefoot.DescribeProof.LedOne
 public import Whitefoot.DescribeProof.RootTypes.Writes
+public import Whitefoot.DescribeProof.LedCuts
+public import Whitefoot.DescribeProof.OffsetMade
 
 /-!
 # Offset names supplied by the source walk (#2191)

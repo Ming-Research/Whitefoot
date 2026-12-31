@@ -4,10 +4,8 @@
 //! discharges the obligation without adding an effect; an unproved or refuted
 //! obligation rejects under OP-17.
 
-use crate::{
-    SemanticIssueKind, SemanticLocation, SemanticOutcome, SemanticRule,
-};
 use crate::semantic::DerivedDisposition;
+use crate::{SemanticIssueKind, SemanticLocation, SemanticOutcome, SemanticRule};
 
 use super::assert_accepts;
 use super::judged::operation_flags;
@@ -37,8 +35,6 @@ fn assert_integer_domain(
     );
     assert!(mechanical_fix.contains(route), "{mechanical_fix}");
 }
-
-
 
 /// A positive-divisor requirement enters the body through S4 and discharges
 /// the zero-divisor conjunct of an unsigned exact site.
@@ -249,7 +245,10 @@ fn a_checked_division_attaches_no_obligation() {
   }
 }
 "#;
-    assert!(operation_flags(source, "main").is_empty(), "no obligation attaches to a checked site");
+    assert!(
+        operation_flags(source, "main").is_empty(),
+        "no obligation attaches to a checked site"
+    );
 }
 
 /// On the default checker, a declared effect entry the body does not exhibit
@@ -299,7 +298,6 @@ fn the_default_checker_rejects_a_constant_zero_divisor() {
         );
     });
 }
-
 
 #[test]
 fn unsigned_literal_division_publishes_the_quotient_bound() {
@@ -403,7 +401,10 @@ fn main() -> status: std::process::ExitStatus pure {
         assert_eq!(issue.rule(), SemanticRule::Rel6);
         assert!(matches!(
             issue.kind(),
-            SemanticIssueKind::UndischargedRelation { place: crate::RelationPlace::Postcondition, .. }
+            SemanticIssueKind::UndischargedRelation {
+                place: crate::RelationPlace::Postcondition,
+                ..
+            }
         ));
     });
 }
@@ -424,10 +425,18 @@ fn main() -> status: std::process::ExitStatus pure {
             panic!("zero remains outside the exact unsigned division domain: {outcome:?}");
         };
         assert_eq!(issue.rule(), SemanticRule::Op17);
-        let SemanticIssueKind::UnprovedObligation { obligation, disposition, .. } = issue.kind() else {
+        let SemanticIssueKind::UnprovedObligation {
+            obligation,
+            disposition,
+            ..
+        } = issue.kind()
+        else {
             panic!("{issue:?}");
         };
-        assert_eq!((obligation.as_str(), *disposition), ("value /defined 0_u64", DerivedDisposition::Unproved));
+        assert_eq!(
+            (obligation.as_str(), *disposition),
+            ("value /defined 0_u64", DerivedDisposition::Unproved)
+        );
     });
 }
 

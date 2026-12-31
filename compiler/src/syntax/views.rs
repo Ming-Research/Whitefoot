@@ -666,7 +666,10 @@ impl<'unit> SyntaxView<'unit> {
     }
 
     /// The cited bytes of a source location, including a block's closing brace.
-    pub(crate) fn coordinate_spelling(&self, coordinate: SyntaxCoordinate) -> Result<String, SyntaxViewFailure> {
+    pub(crate) fn coordinate_spelling(
+        &self,
+        coordinate: SyntaxCoordinate,
+    ) -> Result<String, SyntaxViewFailure> {
         let bundle = self.syntax.classified_bundle().source_bundle();
         let span = bundle
             .span(coordinate.source(), coordinate.start(), coordinate.end())
@@ -742,7 +745,11 @@ impl<'unit> SyntaxView<'unit> {
         &self,
         node: NodeId,
     ) -> Result<SyntaxCoordinate, SyntaxViewFailure> {
-        self.brace_coordinate(self.topology().node(node).and_then(|record| record.body_close))
+        self.brace_coordinate(
+            self.topology()
+                .node(node)
+                .and_then(|record| record.body_close),
+        )
     }
 
     fn brace_coordinate(&self, close: Option<u64>) -> Result<SyntaxCoordinate, SyntaxViewFailure> {
@@ -1196,9 +1203,7 @@ impl SyntaxView<'_> {
 
     /// Every `doc` entry of the unit, each with its source and its byte
     /// extent within that source, in the unit's preorder.
-    pub(crate) fn documentation_extents(
-        &self,
-    ) -> Result<Vec<SyntaxCoordinate>, SyntaxViewFailure> {
+    pub(crate) fn documentation_extents(&self) -> Result<Vec<SyntaxCoordinate>, SyntaxViewFailure> {
         self.descendants_with(self.root(), Production::Doc)?
             .into_iter()
             .map(|node| self.coordinate(node))
