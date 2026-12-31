@@ -109,7 +109,9 @@ private theorem operand_type (met : EntryMeets I.chapterSetting sig a)
     rw [held] at typed
     simp only [typedHeld, Bool.and_eq_true] at typed
     have fit : I.typed w e.ty = true := typed.2
-    have eq : (e.ty, w) = o := by simpa [storeOperand, held] using read
+    have eq : (e.ty, w) = o := by
+      simp [storeOperand, held] at read
+      exact Option.some.inj read
     subst o
     refine ⟨fit, ?_⟩
     change MT.ownedTy? e.ty = _
@@ -117,7 +119,9 @@ private theorem operand_type (met : EntryMeets I.chapterSetting sig a)
     cases t <;> first | rfl | cases fit
   | ref p ks =>
     obtain ⟨ty, v, referent, got, fit⟩ := target p ks held
-    have eq : (ty, v) = o := by simpa [storeOperand, held, referent, got] using read
+    have eq : (ty, v) = o := by
+      simp [storeOperand, held, referent, got] at read
+      exact Option.some.inj read
     subst o
     simp only [typedHeld, Bool.and_eq_true] at fit
     refine ⟨fit.2, ?_⟩
@@ -134,7 +138,7 @@ theorem entry_operand_types (met : EntryMeets I.chapterSetting sig a) {os : List
     os.all (fun x => I.typed x.2 x.1) = true ∧
       os.mapM (fun x => MT.ownedTy? x.1) =
         some ((entryFrame I.chapterSetting sig a).roots.map fun p => Prelude.actualType p.ty) := by
-  suffices ∀ ps : List (RootEntry I.relSetting), (∀ p ∈ ps, p ∈ (entryFrame I.chapterSetting sig a).roots) →
+  suffices ∀ ps : List (RootEntry I.chapterSetting.toRelSetting), (∀ p ∈ ps, p ∈ (entryFrame I.chapterSetting sig a).roots) →
       ∀ ys : List (MT × Owned), ps.mapM (storeOperand I.chapterSetting a.entry) = some ys →
         ys.all (fun x => I.typed x.2 x.1) = true ∧
         ys.mapM (fun x => MT.ownedTy? x.1) = some (ps.map fun p => Prelude.actualType p.ty) from
@@ -147,10 +151,11 @@ theorem entry_operand_types (met : EntryMeets I.chapterSetting sig a) {os : List
     exact ⟨rfl, rfl⟩
   | cons p ps ih =>
     intro mem ys eq
-    rw [List.mapM_cons] at eq
-    obtain ⟨o, head, eq⟩ := Option.bind_eq_some_iff.mp eq
-    obtain ⟨rest, tail, eq⟩ := Option.bind_eq_some_iff.mp eq
-    cases Option.some.inj eq
+    have parts := List.mapM_cons.symm.trans eq
+    obtain ⟨(o : MT × Owned), head, parts⟩ := Option.bind_eq_some_iff.mp parts
+    obtain ⟨(rest : List (MT × Owned)), tail, parts⟩ := Option.bind_eq_some_iff.mp parts
+    have built : o :: rest = ys := Option.some.inj parts
+    subst built
     obtain ⟨fit, ty⟩ := operand_type met (mem p (List.mem_cons_self ..)) head
     obtain ⟨fits, types⟩ := ih (fun x hx => mem x (List.mem_cons_of_mem _ hx)) rest tail
     constructor
@@ -225,7 +230,7 @@ theorem linked_window_stored {c : Prelude.LinkedSites} {inputs : Inputs}
       storeGives I.chapterSetting sel.fn.name a.entry (entryFrame I.chapterSetting sig a).roots =
         some (out.windows, out.result) ∧
       out.windows.length = (windowPlaces (σ := I.chapterSetting) (entryFrame I.chapterSetting sig a).roots).length ∧
-      (∃ (ws : List (Place × Owned)) u es reads,
+      (∃ ws : List (Place × Owned), ∃ u es reads,
         Prelude.ArgumentSteps (Prelude.executionCells I.inv inputs) act reach s sel.fn.boundary.params
           ((entryFrame I.chapterSetting sig a).roots.map (·.held)) es u ∧
         Prelude.OperandReads reach u ((entryFrame I.chapterSetting sig a).roots.map (·.held))

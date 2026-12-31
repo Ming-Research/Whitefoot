@@ -154,9 +154,13 @@ theorem shared_context {base : Source} {calls : List ((String × Nat) × CallNam
   obtain ⟨effects, _, projected⟩ := Option.bind_eq_some_iff.mp projected
   obtain ⟨_, _, projected⟩ := Option.bind_eq_some_iff.mp projected
   cases Option.some.inj projected
-  simp only [siteStateParams, lookup, results, params, owned, creator] at read
+  simp only [siteStateParams, lookup, results, params, creator] at read
   cases Option.some.inj read
-  exact ⟨rfl, List.mem_cons_self⟩
+  refine ⟨rfl, ?_⟩
+  change (p.name, MT.owned p.type) ∈ [(p.name, if (p.mode == PassMode.owned) = true
+    then MT.owned p.type else MT.ref (RefKind.ofReferent p.type))]
+  rw [owned]
+  exact List.mem_singleton_self _
 
 /-- The literal declaration has one value parameter. Check its mode
 before substitution, leaving its concrete type to the actual reader. -/
@@ -188,7 +192,8 @@ theorem shared_boundary {inv : Inventory} {app : Application} {sel : Specializat
   obtain ⟨f, found, built⟩ := Option.bind_eq_some_iff.mp chosen
   have same : f.name = app.name := by
     unfold function? at found
-    exact eq_of_beq (List.find?_some found)
+    have hit := List.find?_some found
+    exact eq_of_beq hit
   unfold Function.instantiate Function.instantiateIn at built
   obtain ⟨_, _, built⟩ := Option.bind_eq_some_iff.mp built
   obtain ⟨_, _, built⟩ := Option.bind_eq_some_iff.mp built
@@ -230,7 +235,7 @@ theorem shared_declared {base : Source} {calls : List ((String × Nat) × CallNa
     (chosen : specializationOf app.name app.types app.consts inv = some sel)
     (creator : app.name = "shared_new")
     (prm : RowParams) {src : Source} (source : src = sourceWithDefinitions c.definitions base calls) :
-    sel.fn.name = "shared_new" ∧ ∃ (p : BoundaryParam Ty) d,
+    sel.fn.name = "shared_new" ∧ ∃ p : BoundaryParam Ty, ∃ d,
       sel.fn.boundary.params = [p] ∧ p.name = "value" ∧ p.mode = .owned ∧
       (siteStateParams src prm).declared app.id = some d ∧
       sel.declared (siteStateSetting src) some = some d ∧ d.ctx.supplied = true ∧
@@ -297,7 +302,7 @@ theorem shared_rows {base : Source} {calls : List ((String × Nat) × CallName)}
     (built : ofSource inv inputs prm base apps calls = some c)
     {i : Nat} {app : Application} (index : apps[i]? = some app)
     (creator : app.name = "shared_new") (layoutOfSource : PointLayout SourcePt) :
-    ∃ (sel : Specialization) (p : BoundaryParam Ty) d,
+    ∃ (sel : Specialization) (p : BoundaryParam Ty), ∃ d,
       specializationOf app.name app.types app.consts inv = some sel ∧
       sel.fn.name = "shared_new" ∧ sel.fn.boundary.params = [p] ∧ p.name = "value" ∧ p.mode = .owned ∧
       (siteStateParams c.sites.base.source c.sites.base.params).declared app.id = some d ∧
@@ -350,7 +355,8 @@ theorem confined (linked : sourceDefinitions inv inputs apps = some c.definition
   obtain ⟨d, mem, eq⟩ := declared name f found body host
   have named : d.fn.name = name := by
     rw [eq]
-    exact eq_of_beq (List.find?_some found)
+    have hit := List.find?_some found
+    exact eq_of_beq hit
   constructor
   · intro e entry
     obtain ⟨i, hi, at_⟩ := List.mem_iff_getElem.mp mem

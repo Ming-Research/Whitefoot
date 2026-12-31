@@ -160,9 +160,11 @@ theorem first_dispatch (initial : FrameStep.Inv m) (found : m.strand? s = some s
       have inv := FrameStep.inv_reaches (interval earlier shorter).2 initial
       have rel := FrameStep.stepAt_rel inv step
       cases src with
-      | strand y => exact StrandSteps.restKeeps rel look
+      | strand y =>
+        exact StrandSteps.restKeeps rel look
           (fun eq => own (congrArg StepSource.strand eq.symm))
-      | host y => exact StrandSteps.restKeeps rel look
+      | host y =>
+        exact StrandSteps.restKeeps rel look
           (fun eq => away (congrArg StepSource.host eq.symm))
       | terminate =>
         obtain ⟨_, _, _, unchanged, _⟩ := stepAt_terminate step

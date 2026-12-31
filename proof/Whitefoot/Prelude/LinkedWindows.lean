@@ -17,7 +17,8 @@ private theorem no_object (op : WinOp) (walk : Owned → List ObjId) :
   | some f =>
     have name : f.name = op.spelling := by
       unfold function? at found
-      exact beq_iff_eq.mp (List.find?_some found)
+      have hit := List.find?_some found
+      exact beq_iff_eq.mp hit
     simp only [objectOp, found, Option.bind_eq_bind, Option.bind_some, name]
     cases op <;> rfl
 
@@ -26,7 +27,8 @@ private theorem window_builder {tc : TypeCells Ty} {inputs : Inputs} {fn : Fn Ty
     {row : WindowRow} (lookup : windowRows.find? (·.op.spelling == fn.name) = some row)
     (built : supply tc inputs fn types consts entry next = some d) :
     supplyWindow tc fn types row entry next = some d := by
-  have name : row.op.spelling = fn.name := beq_iff_eq.mp (List.find?_some lookup)
+  have hit := List.find?_some lookup
+  have name : row.op.spelling = fn.name := beq_iff_eq.mp hit
   have absent : ∀ p, supplyObject tc fn p entry next = none := by
     intro p
     unfold supplyObject

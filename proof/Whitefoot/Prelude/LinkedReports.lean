@@ -17,7 +17,8 @@ private theorem report_object {n : String} (name : UsesReport n) (walk : Owned â
   cases found : function? n with
   | none => simp [objectOp, found]
   | some f =>
-    have eq : f.name = n := beq_iff_eq.mp (List.find?_some found)
+    have hit := List.find?_some found
+    have eq : f.name = n := beq_iff_eq.mp hit
     simp only [objectOp, found, Option.bind_eq_bind, Option.bind_some, eq]
     rcases name with rfl | rfl | rfl | rfl <;> rfl
 

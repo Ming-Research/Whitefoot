@@ -19,6 +19,7 @@ private theorem written {v : Held} {holding : List ObjId}
     (write : lifecycleWrite m s holding dest v = .ok n) :
     n.store.get? dest = some v := by
   unfold lifecycleWrite at write
+  dsimp only at write
   split at write
   · rename_i store _ put
     cases write
@@ -38,8 +39,8 @@ theorem input_dispatch (step : stepBy c env m s = some n)
     n.counts f.origin = { k with inputs := k.inputs + 1 } ∧
     (∀ y, y ≠ f.origin → n.counts y = m.counts y) ∧
     GuardAllocation.between? k (n.counts f.origin) = none ∧
-    n.strands = Strands.setL m.strands { st with steps := st.steps + 1,
-      frames := { f with point := next } :: below } := by
+    n.strands = Strands.setL m.strands { st with
+      steps := st.steps + 1, frames := { f with point := next } :: below } := by
   obtain ⟨z, e, control, rfl⟩ := ReplaySteps.rowNextOf step found empty mode stack row
   have stacks := ReplaySteps.input_strands control
   rw [ReplaySteps.rowMachine_strands] at stacks

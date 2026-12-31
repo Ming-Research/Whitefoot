@@ -1,6 +1,7 @@
 import Whitefoot.Walk
 import Whitefoot.FrameHistory
 import Whitefoot.SiteLaunches
+import Whitefoot.StateTypesProof
 import Fixtures.CallForms
 import Fixtures.ReadPrograms
 import Whitefoot.Prelude.LinkedSites
@@ -48,13 +49,20 @@ private def constructorContexts : Option Bool := do
   let some selected := (c.definitions[1]?).bind (·.selected) | none
   let original ← selected.declared (siteStateSetting c.sites.base.source) some
   let erased := { original.ctx with supplied := false }
+  -- Reading the setting's type as `MT` gives the lists their equality.
+  let originalParams : List (String × MT) := original.ctx.params
+  let erasedParams : List (String × MT) := erased.params
+  let largeParams : List (String × MT) := large.ctx.params
+  let smallParams : List (String × MT) := small.ctx.params
+  let originalResults : List MT := original.ctx.results
+  let largeResults : List MT := large.ctx.results
   return exchange.ctx.exchange && !large.ctx.exchange && !small.ctx.exchange &&
     original.ctx.supplied && large.ctx.supplied && small.ctx.supplied &&
-    original.ctx.params == large.ctx.params && original.ctx.results == large.ctx.results &&
-    erased.params == large.ctx.params && erased.supplied != large.ctx.supplied &&
-    large.ctx.params == [("value", MT.owned Ty.u64)] &&
-    small.ctx.params == [("value", MT.owned byte)] &&
-    small.ctx.params != large.ctx.params
+    originalParams == largeParams && originalResults == largeResults &&
+    erasedParams == largeParams && erased.supplied != large.ctx.supplied &&
+    largeParams == [("value", MT.owned Ty.u64)] &&
+    smallParams == [("value", MT.owned byte)] &&
+    smallParams != largeParams
 
 #guard constructorContexts == some true
 

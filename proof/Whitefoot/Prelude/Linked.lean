@@ -426,6 +426,7 @@ theorem freeEmpty_evaluated {tc : TypeCells Ty} {ty : Ty} {a : ActId} {x : Strin
   · rename_i h _ held
     cases h with
     | owned v =>
+      dsimp only at ran
       by_cases ok : (winFreeEmpty.eval Layouts.machine [ty] [v]).isSome = true
       · rw [ite_eq_left ok] at ran
         cases ran

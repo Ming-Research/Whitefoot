@@ -3,6 +3,7 @@ module
 public import Whitefoot.FrameHistory
 public import Whitefoot.DescribeProof.FrameLevels
 public import Whitefoot.CallProof.Standing
+public import Whitefoot.OwnProofs.ExitOthers
 
 /-! # Ordinary activation numbers identify a continuous frame interval
 
@@ -75,8 +76,8 @@ theorem ordinary {C : Type} [Code C P] {c : C} {env : Env} {n : Machine P}
       (CallProof.mem_framed.mpr ⟨g, by rw [frames]; exact List.mem_cons_self, eq⟩)
     have same := (w.apart y (List.mem_of_find?_eq_some look) z (List.mem_of_find?_eq_some here)
       _ now).1 _ old rfl
-    have yt : y.id = t := beq_iff_eq.mp (List.find?_some look)
-    have zs : z.id = s := beq_iff_eq.mp (List.find?_some here)
+    have yt : y.id = t := ExitOthers.strand_id look
+    have zs : z.id = s := ExitOthers.strand_id here
     exact yt.symm.trans (same.trans zs)
   subst t
   have finalLevel := FrameLevels.at_frames look (above := []) (callers := rest) (g := g)

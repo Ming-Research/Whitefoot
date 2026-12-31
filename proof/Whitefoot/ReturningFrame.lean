@@ -37,8 +37,7 @@ theorem Returning.other {src : StepSource} (atRow : Returning c s st f below)
     obtain ⟨_, eq⟩ := atRow.returns _ _ _ _ ran
     rw [eq] at ran
     obtain ⟨next, found, frames⟩ := pop step look atRow.empty atRow.mode atRow.stack ran atRow.inner
-    have gone : below.reverse[below.length]? = none := List.getElem?_eq_none (by simp)
-    simp [live, frame?, found, frames, gone] at survives
+    simp [live, frame?, found, frames] at survives
   · rintro rfl
     simp [stepAt, produceStep, look, atRow.mode] at step
 
@@ -68,9 +67,11 @@ theorem Returning.stays {prior : List (Machine P)} (atRow : Returning c s st f b
     have inv := FrameStep.inv_reaches (interval earlier shorter).2 initial
     have rel := FrameStep.stepAt_rel inv step
     cases src with
-    | strand y => exact StrandSteps.restKeeps rel look
+    | strand y =>
+      exact StrandSteps.restKeeps rel look
         (fun eq => other (congrArg StepSource.strand eq.symm))
-    | host y => exact StrandSteps.restKeeps rel look
+    | host y =>
+      exact StrandSteps.restKeeps rel look
         (fun eq => away (congrArg StepSource.host eq.symm))
     | terminate =>
       obtain ⟨_, _, _, same, _⟩ := stepAt_terminate step

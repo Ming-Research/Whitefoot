@@ -16,6 +16,19 @@ variable {P : Type}
 
 def phase (d : Definition P) : Bool := d.after.isSome
 
+/-- Each side computes its own phase. Comparing the two definitions
+themselves would unfold every row before finding that they differ. -/
+private theorem same_some {a b : Definition P} {v : Bool} (left : phase a = v) (right : phase b = v) :
+    (some a).map phase = (some b).map phase := congrArg some (left.trans right.symm)
+
+private theorem same_none {α : Type} {a b : Option α} (left : a = none) (right : b = none) :
+    a = b := left.trans right.symm
+
+local macro "same_phase" : tactic => `(tactic| first
+  | exact same_none rfl rfl
+  | exact same_some (v := true) rfl rfl
+  | exact same_some (v := false) rfl rfl)
+
 private theorem object_phases (tc uc : TypeCells Ty) (fn : Fn Ty RelClause)
     (p : BoundaryParam Ty) (entry next : P) :
     (supplyObject tc fn p entry next).map phase =
@@ -33,13 +46,15 @@ private theorem object_phases (tc uc : TypeCells Ty) (fn : Fn Ty RelClause)
     cases r : objectOp fn.name (releaseWalk uc p.type) <;>
     rw [l, r] at op
   · split
-    · rfl
+    · same_phase
     split
-    · rfl
-    split <;> rfl
+    · same_phase
+    split
+    · same_phase
+    split <;> same_phase
   · cases op
   · cases op
-  · rfl
+  · same_phase
 
 private theorem window_phases (tc uc : TypeCells Ty) (fn : Fn Ty RelClause)
     (types : List Ty) (row : WindowRow) (entry next : P) :
@@ -48,7 +63,7 @@ private theorem window_phases (tc uc : TypeCells Ty) (fn : Fn Ty RelClause)
   unfold supplyWindow
   dsimp only
   split
-  · split <;> split <;> rfl
+  · split <;> split <;> same_phase
   · rfl
 
 private theorem named_phases (tc uc : TypeCells Ty) (left right : Inputs)
@@ -56,7 +71,7 @@ private theorem named_phases (tc uc : TypeCells Ty) (left right : Inputs)
     (supplyNamed tc left fn entry next).map phase =
       (supplyNamed uc right fn entry next).map phase := by
   unfold supplyNamed
-  split <;> rfl
+  split <;> same_phase
 
 private theorem fallback_phases {a b l r : Option (Definition P)}
     (obj : a.map phase = b.map phase) (rest : l.map phase = r.map phase) :
@@ -88,15 +103,15 @@ private theorem supply_phases (inv : Inventory) (left right : Inputs)
     split
     · exact window_phases _ _ _ _ _ _ _
     · cases h : fn.boundary.results.head? with
-      | none => rfl
+      | none => exact same_none rfl rfl
       | some result =>
         have eq : construction (P := P) (executionCells inv left) fn.name types consts result =
             construction (executionCells inv right) fn.name types consts result := by
           unfold construction
           split <;> rfl
-        simp only [Option.bind_eq_bind, Option.bind_some, eq]
+        simp only [Option.bind_some, eq]
         split
-        · rfl
+        · same_phase
         · exact named_phases _ _ _ _ _ _ _
   · rfl
 
@@ -129,16 +144,16 @@ theorem linkDefinitions_phases (inv : Inventory) (left right : Inputs) (apps : L
       (linkDefinitions inv right apps enter resume).map (List.map fun d => d.after.isSome) := by
   unfold linkDefinitions
   cases h : (guard (apps.map (·.id)).Nodup : Option Unit) with
-  | none => rfl
+  | none => exact same_none rfl rfl
   | some u =>
     simp only [Option.bind_eq_bind, Option.bind_some]
     apply mapM_phases
     rintro ⟨app, i⟩
     dsimp only
     cases hs : specializationOf app.name app.types app.consts inv with
-    | none => rfl
+    | none => exact same_none rfl rfl
     | some sel =>
-      simp only [Option.bind_eq_bind, Option.bind_some]
+      simp only [Option.bind_some]
       have same := supply_phases inv left right sel.fn app.types sel.consts (enter i) (resume i)
       cases l : supply (executionCells inv left) left sel.fn app.types sel.consts (enter i) (resume i) <;>
         cases r : supply (executionCells inv right) right sel.fn app.types sel.consts (enter i) (resume i) <;>

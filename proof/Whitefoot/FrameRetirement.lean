@@ -107,7 +107,8 @@ theorem tail_birth {entry : P} {args : List (String × Held)}
   have after : ∃ x, (commit z e).strand? s = some x ∧ x.frames = next :: below := by
     have named : st.id = s := ExitOthers.strand_id found
     rw [ExitOthers.commit_strand?]
-    exact ⟨_, ReplaySteps.found (n := z) found named changed, rfl⟩
+    refine ⟨_, ReplaySteps.found (n := z) found ?_ changed, rfl⟩
+    exact named
   obtain ⟨x, lookup, frames⟩ := after
   refine ⟨other_top (f := f) lookup frames diff.symm, ?_⟩
   change (FrameSlot.mk s below.length next.act).born? _ = _

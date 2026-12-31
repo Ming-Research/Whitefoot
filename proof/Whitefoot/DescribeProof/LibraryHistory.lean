@@ -82,7 +82,8 @@ theorem LibraryRun.birth
       slot.Through (m₀ :: before) (m :: prior) ∧ slot.born? (m :: prior) = some before.length := by
   have cut := h.stays.installed
   have active := cut.stays.present m₀ before (List.suffix_refl _) h.within
-  exact ⟨st₀.frames.tail.length, by simp [FrameSlot.born?, active, cut.absent], cut.stays, cut.ordinal⟩
+  exact ⟨st₀.frames.tail.length, by
+    simp only [FrameSlot.born?, active, cut.absent, ↓reduceIte, Option.getD_none], cut.stays, cut.ordinal⟩
 
 end
 
