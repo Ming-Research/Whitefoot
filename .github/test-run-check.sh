@@ -645,14 +645,14 @@ group_missing_command() {
     test ! -e "$dir/lock"
 }
 
-# The Windows I/O host job (.github/workflows/io-hosts.yml, completion-windows)
+# The Windows I/O host job (.github/workflows/io-hosts-windows.yml)
 # is held to the budget table by its form: the job's default shell runs every
 # step under the wrapper with the step's own id as its label, each step that is
 # timed has an id, and the id is a row of the table. These groups read the
 # workflow and the table as they are, so a step added without an id or without a
 # row, or a row without a step, fails here and not in a Windows run.
 repo=$(CDPATH= cd -- "$(dirname -- "$runner")/.." && pwd)
-workflow=$repo/.github/workflows/io-hosts.yml
+workflow=$repo/.github/workflows/io-hosts-windows.yml
 table=$repo/.github/time-budgets.txt
 
 # Read each job's tool check.
