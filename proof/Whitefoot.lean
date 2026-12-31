@@ -1257,6 +1257,7 @@ public import Whitefoot.CallProof.WrapperLaunch
 public import Whitefoot.CallProof.HandBackHomes
 public import Whitefoot.CallProof.HandBackCaptures
 public import Whitefoot.CallProof.InputOperands
+public import Whitefoot.CallProof.InputReach
 public import Whitefoot.CallProof.HandBackListing
 public import Whitefoot.CallProof.HandBackStarter
 public import Whitefoot.CallProof.RowClimb

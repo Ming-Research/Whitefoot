@@ -311,7 +311,7 @@ theorem RowPremises.own_place (R : RowPremises prog c r env ms p) {q t : Nat} (l
 theorem RowPremises.own_earlier (R : RowPremises prog c r env ms p) {t : Nat} (lt : t < p) {A : ActId}
     (no : ¬ SuppliedRun r ms p A) {d : Place} (h : NamedAt Control.ownPlaces c env ms t A d)
     (passed : PassedTo c env r ms p A t d) : False := by
-  obtain ⟨q, s₁, st, fr, ctl, less, row, rfl, z, mem, rfl⟩ := h
+  obtain ⟨q, s₁, st, fr, ctl, less, _, row, rfl, z, mem, rfl⟩ := h
   exact R.own_place (Nat.lt_trans less lt) (Nat.le_of_lt less) row no mem passed
 
 /-- An access of the step of a running frame at a node, at a place its activation

@@ -162,7 +162,7 @@ theorem RowPremises.named_source (R : RowPremises prog c r env ms p)
     (above : BegunFrom c env ms p (y, 0) x) (passed : PassedTo c env r ms p (y, 0) t a.place)
     (named : NamedAt Control.callWrites c env ms t x a.place) :
     MemberSource prog c env r ms p t y x a := by
-  obtain ⟨q, s, z, fr, ctl, qt, row, rfl, d, mem, eq⟩ := named
+  obtain ⟨q, s, z, fr, ctl, qt, _, row, rfl, d, mem, eq⟩ := named
   have qp := Nat.lt_trans qt lt
   rcases at_row R.run R.laid R.paths (Nat.le_of_lt qp) row.1 no with ⟨_, _, _, _, at_, _⟩ | last
   · exact R.destination_source (a := a) qp (Nat.le_of_lt qt) row at_ above passed mem

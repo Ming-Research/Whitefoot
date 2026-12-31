@@ -60,7 +60,9 @@ private theorem token_first {fuel pos n b : Nat} {bs : Bytes} {shape : Shape}
     rw [formTokens, here] <;> first | rfl | simp
   cases rest : formTokens fuel (pos + n) ((b :: bs).drop n) with
   | error e => exact .inl ⟨e, by simp only [step, rest]⟩
-  | ok ts => exact .inr ⟨_, ts, by simp only [step, rest], rfl⟩
+  | ok ts =>
+    exact .inr ⟨{ shape, text := asciiText ((b :: bs).take n), start := pos, stop := pos + n }, ts,
+      by simp only [step, rest], rfl⟩
 
 private theorem dot_token (pos : Nat) (bs : Bytes) : ∃ n, formAt pos (46 :: bs) = .token .punct n := by
   have one : singlePunct.contains (asciiText [46]) = true := by decide +kernel

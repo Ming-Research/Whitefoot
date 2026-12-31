@@ -66,7 +66,7 @@ theorem Reading.named_node (F : Reading prog c r env ms p t n s x a) {j : Nat} {
     Claim prog c r env ms t n j x a.writes a.place ∧ NodeClaim prog c r env ms p t s x j x a.writes a.place := by
   have R := F.all
   have tp := F.lt
-  obtain ⟨q, s₁, st, fr, ctl, less, row, rfl, z, mem, rfl⟩ := h
+  obtain ⟨q, s₁, st, fr, ctl, less, _, row, rfl, z, mem, rfl⟩ := h
   rcases at_row R.run R.laid R.paths (by omega) row.1 no with ⟨fn, i, f, b, at_, _⟩ | last
   · exact F.at_node begins lt .self passed (Nat.le_refl q) (Nat.le_of_lt less) row.1 at_ (.inr ⟨less, .inr ⟨rfl, idle⟩⟩)
       (.inl rfl) (running_has row.1)
