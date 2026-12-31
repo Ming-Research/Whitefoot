@@ -67,6 +67,8 @@ theorem phase_one_row (has : c.code.hasMember w = true) :
   · simp only [show ((1 : Nat) == 2) = false from rfl, show ((1 : Nat) == loopLaunchPhase) = false from rfl,
       show ((1 : Nat) == runLeavePhase) = false from rfl, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
 
+private theorem before_leave : (leavePhase 0 ≤ 1) = False := eq_false (by decide)
+
 /-- Phase 1 of a `let` of an expression's value only takes its edge. -/
 theorem let_exit (has : c.code.hasMember w = true) (fn : c.code.marking.base.source.fn? w.fn = some f)
     (info : posInfo f pos = some pi) (lets : pi.stmt.prod = "let_stmt") (form : formOf pi.stmt = none)
@@ -81,7 +83,7 @@ theorem let_exit (has : c.code.hasMember w = true) (fn : c.code.marking.base.sou
   have listed : ∀ prm src name, listStage? prm src name pi.stmt 1 = none := by simp [listStage?]
   rw [phase_one_row has, ← row]
   congr 1
-  simp only [sourceRowOf, sourceRowWith, fn, info, listed, whole, stmtRow, early1, lets, form, simple, right,
+  simp only [sourceRowOf, sourceRowWith, fn, info, listed, whole, stmtRow, before_leave, lets, form, simple, right,
     next, BEq.rfl, ↓reduceIte]
 
 /-- Phase 1 of a delivery only takes the edge of the initializer's
@@ -99,7 +101,7 @@ theorem give_exit (has : c.code.hasMember w = true) (fn : c.code.marking.base.so
   have listed : ∀ prm src name, listStage? prm src name pi.stmt 1 = none := by simp [listStage?]
   rw [phase_one_row has, ← row]
   congr 1
-  simp only [sourceRowOf, sourceRowWith, fn, info, listed, whole, stmtRow, early1, gives, init, expr, next,
+  simp only [sourceRowOf, sourceRowWith, fn, info, listed, whole, stmtRow, before_leave, gives, init, expr, next,
     BEq.rfl, Bool.true_or, ↓reduceIte]
 
 #print axioms following_outside
