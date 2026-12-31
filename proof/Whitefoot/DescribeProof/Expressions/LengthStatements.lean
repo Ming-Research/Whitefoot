@@ -179,6 +179,13 @@ theorem put_shape {rd : ActReads σ} {fuel : Nat} {dc : DeclaredCall σ} {param 
 theorem afterPut {info : CallInfo σ} {put : Act σ} (h : readsLength put = false) :
     After (some { info, after := [put] }) := Free.located (batch_cons h batch_nil)
 
+theorem exprLocated {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {rd : ActReads σ} {truth : σ.Ty}
+    {fuel : Nat} {n x : String} {e : Tree} {xs : List (Act σ)}
+    (made : exprActs prm sp src rd truth fuel n e = some (xs, x)) : Located xs := (LengthEdges.expr made).1
+
+theorem atomLocated {rd : ActReads σ} {fuel : Nat} {n x : String} {a : Tree} {xs : List (Act σ)}
+    (made : atomActs rd n fuel a = some (xs, x)) : Located xs := (LengthEdges.atom made).1
+
 /-- The two endpoints a counted loop evaluates, one after the other. -/
 theorem atoms {rd : ActReads σ} {fuel : Nat} {n k x y : String} {a b : Tree} {xs ys : List (Act σ)}
     (first : atomActs rd n fuel a = some (xs, x)) (second : atomActs rd k fuel b = some (ys, y)) :
@@ -349,6 +356,7 @@ theorem stmtEdges_edges (prm : RowParams) (sp : SourceStateParams σ) (src : Sou
       | with_reducible exact bindings (by assumption)
       | with_reducible exact guardFree _ rfl
       | with_reducible exact afterPut (put_shape (by assumption))
+      | exact afterPut rfl
       | with_reducible refine hWith _ _ _ _ _ ?_
       | with_reducible refine hCall _ _ _ _ ?_
       | with_reducible exact hStart _ _
@@ -358,8 +366,8 @@ theorem stmtEdges_edges (prm : RowParams) (sp : SourceStateParams σ) (src : Sou
       | with_reducible exact hListed _ rfl
       | with_reducible exact hSucceeded _
       | with_reducible exact hFailed _
-      | with_reducible exact (LengthEdges.expr (by assumption)).1
-      | with_reducible exact (LengthEdges.atom (by assumption)).1
+      | with_reducible exact exprLocated (by assumption)
+      | with_reducible exact atomLocated (by assumption)
       | with_reducible exact LengthEdges.expr (by assumption)
       | with_reducible exact LengthEdges.atom (by assumption)
       | with_reducible exact target (by assumption)
