@@ -276,7 +276,7 @@ theorem performs_covered (laws : StateLaws (siteStateSetting src)) {st : SiteSta
       rw [evalAll_supply v s batch fresh] at eq
       exact eq
     have given := runs v u cover keeps from_ raw
-    have typed := typed.took (from_.took cover raw)
+    have typed := typed.took (FromAct.took from_ cover raw)
     have next := siteAct_wf ordinary (records_formed laws wf formed)
     have covered := siteAct_covered raw
       (records_true laws wf formed free typed cover folds keeps raw given)
