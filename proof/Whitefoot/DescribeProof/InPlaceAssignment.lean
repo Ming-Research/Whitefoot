@@ -160,17 +160,18 @@ theorem resumed_walk {fn : SourceFn} {pt : SourcePt} {names extra : List String}
   cases Option.some.inj (called.symm.trans shape)
   exact ⟨_, roots, aside, b, out, dst, passed, acts.symm.trans going.ordered, going⟩
 
-/-- From the call result through a binding or assignment, the arrival
-keeps the entry, root placements, joins and constants. The written
-versions follow the store before the edge ends any scopes. -/
-theorem write_keeps {env : Env} {entryStart : EntryStart} {d : ArrivalAt (R.setting src)}
+/-- Closed acts after a call keep the entry, root placements, joins and
+constants, and the versions follow the store. A temporary can leave among
+them if it is no parameter's referent. -/
+theorem closed_keeps {env : Env} {entryStart : EntryStart} {d : ArrivalAt (R.setting src)}
     {out : SValuation → Prop}
     (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
     (writes : WritesTake R src env entryStart m prior) (ready : Ready m s f)
     (wf : st.WellFormed = true) (admits : ∃ v, inputs v ∧ CoversUnder (R.setting src) st a v)
     (follow : ∀ v, inputs v → CoversUnder (R.setting src) st a v → versionsFollow (R.setting src) st v a = true)
     (along : AlongFrom R src m prior s f st inputs (some a) after d out)
-    (edge : FormsProof.OnEdge R src f st after) (inside : Formed.Within after)
+    (edge : FormsProof.OnEdge R src f st after)
+    (owned : ∀ pre root post, after = pre ++ .leave root :: post → (st.applyAll pre).formal? root = none)
     (closed : Opening.Closed after) (placed : a.place = (R.reading src m prior s f).place) :
     a.sameBut d ∧ ∀ v, out v → CoversUnder (R.setting src) (st.applyAll after) d v →
       versionsFollow (R.setting src) (st.applyAll after) v d = true := by
@@ -201,12 +202,30 @@ theorem write_keeps {env : Env} {entryStart : EntryStart} {d : ArrivalAt (R.sett
     intro act mem
     have shut := closed act mem
     cases act <;> first | rfl | exact shut
-  refine after_follows laws writes ready wf all follow along ⟨rest, listed⟩ effects ?_ ?_
-  · intro act mem cross
-    rw [inside act mem] at cross
-    cases cross
-  · intro pre root post eq
-    exact (inside.leaves (root := root) (by rw [eq]; simp)).elim
+  refine after_follows laws writes ready wf all follow along ⟨rest, listed⟩ effects ?_ owned
+  intro act mem cross
+  have shut := closed act mem
+  cases act with
+  | leave root => exact ⟨root, rfl⟩
+  | atomic => cases shut
+  | _ => cases cross
+
+/-- From the call result through a binding or assignment, the arrival
+keeps the entry, root placements, joins and constants. The written
+versions follow the store before the edge ends any scopes. -/
+theorem write_keeps {env : Env} {entryStart : EntryStart} {d : ArrivalAt (R.setting src)}
+    {out : SValuation → Prop}
+    (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
+    (writes : WritesTake R src env entryStart m prior) (ready : Ready m s f)
+    (wf : st.WellFormed = true) (admits : ∃ v, inputs v ∧ CoversUnder (R.setting src) st a v)
+    (follow : ∀ v, inputs v → CoversUnder (R.setting src) st a v → versionsFollow (R.setting src) st v a = true)
+    (along : AlongFrom R src m prior s f st inputs (some a) after d out)
+    (edge : FormsProof.OnEdge R src f st after) (inside : Formed.Within after)
+    (closed : Opening.Closed after) (placed : a.place = (R.reading src m prior s f).place) :
+    a.sameBut d ∧ ∀ v, out v → CoversUnder (R.setting src) (st.applyAll after) d v →
+      versionsFollow (R.setting src) (st.applyAll after) v d = true :=
+  closed_keeps accepts reads laws writes ready wf admits follow along edge
+    (fun _ root _ eq => (inside.leaves (root := root) (by rw [eq]; simp)).elim) closed placed
 
 /-- Follow the target and its outgoing edge at the local statement point.
 Both the original and the rewritten assignment run at phase zero. -/

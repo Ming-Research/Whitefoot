@@ -3226,7 +3226,11 @@ public import Whitefoot.DescribeProof.InPlaceOpening
 public import Whitefoot.DescribeProof.InPlaceSuffix
 public import Whitefoot.DescribeProof.InPlaceCondition
 public import Whitefoot.DescribeProof.InPlaceSettling
+public import Whitefoot.DescribeProof.InPlaceDeferred
+public import Whitefoot.DescribeProof.InPlaceSaved
 public import Whitefoot.DescribeProof.InPlaceRoutes
+public import Whitefoot.DescribeProof.InPlaceEnding
+public import Whitefoot.DescribeProof.InPlaceDescribed
 public import Whitefoot.DescribeProof.Forms.Returning.Later
 public import Whitefoot.DescribeProof.Forms.Returning.Packing
 public import Whitefoot.DescribeProof.Forms.Returning.Releasing

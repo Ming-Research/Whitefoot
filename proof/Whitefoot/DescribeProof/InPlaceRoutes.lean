@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.DescribeProof.InPlaceSettling
+public import Whitefoot.DescribeProof.InPlaceSaved
 
 /-!
 # Continuing rows with an operation
@@ -103,6 +103,96 @@ theorem continuing_routes {R : Reader} {src : SourceProgram}
     · exact .inl done
     · exact .inr ⟨ordinary, _, _, _, _, _, _, _, _, _, _, point, called, item, decl, inside, op, typed, form,
         .inl ⟨phase, move, moved, rfl, held, ⟨x, kids⟩, spent, remaining⟩⟩
+
+/-- At phase 0 the statement is read where the row is. -/
+theorem opening_first {pt : SourcePt} (phase : pt.phase = 0) : opening pt = pt := by
+  obtain ⟨name, pos, ph, site⟩ := pt
+  obtain rfl : ph = 0 := phase
+  rfl
+
+/-- Every row that goes on after an operation reaches the next arrival. A
+return or a failed propagation saves its value first, on either row. -/
+theorem continuing_calls {R : Reader} {src : SourceProgram}
+    {w : Witness R} {permits : HostPermits} {env : Env} {start : EntryStart} {received : start.Formed}
+    {m made : Machine SourcePt} {prior earlier : List (Machine SourcePt)} {s : StrandId}
+    {f g : Frame SourcePt} {strand : Strand SourcePt} {fn : SourceFn} {s0 : Tree}
+    {st : State (R.setting src)} {inputs : SValuation → Prop}
+    (h : DescribePremises w permits src env start received)
+    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (known : CodeKnown R src) (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (reads : ReadsThere R src m prior)
+    (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
+    {store : Store} {events : List RowEvent} {ctl : Control SourcePt}
+    (row : CallRow R src prior s f.readAct made earlier g strand store events ctl)
+    (noCall : ∀ entry given dests resume, ctl ≠ .call entry given dests resume)
+    (noJoin : ∀ dest next, ctl ≠ .joinOne dest next)
+    (noHost : ∀ host args waits dest writes next, ctl ≠ .host host args waits dest writes next)
+    (here : Here R src made earlier s g strand fn s0 st inputs)
+    (plain : made.Plain) (others : OthersKeep R src env made earlier)
+    (expressions : EveryDescribed ExpressionsTake) (writes : WritesTake R src env start made earlier)
+    (passes : PassesCall (R.symbolic src) (SPt.of g.point)) :
+    OperationReturns R src m prior s f made earlier g store events ctl := by
+  rcases continuing_routes h covered formed free known parts so reads ready arrives row noCall noJoin noHost here
+    plain others expressions writes passes with done |
+    ⟨ordinary, stmt, _, _, _, e, dc, targs, u, own, r, _, _, item, decl, inside, op, typed, form, rest⟩
+  · exact done
+  rcases rest with ⟨phase, move, moved, rfl, _, ⟨x, kids⟩, spent, remaining⟩ | ⟨phase, moved, rfl, remaining⟩
+  · have listed : listStage? (R.params src) (R.source src) g.point.fn s0.stmt g.point.phase = none := by
+      rw [phase, here.named]
+      exact RootTypes.second_unstaged _ _ _ _
+    rcases remaining with ⟨ret, one⟩ | ⟨passed, failed, decoded⟩
+    · obtain ⟨pi, rd, fuel, opened, stmt, scope, read⟩ :=
+        open_second_read (sp := R.stateParams src) here.caller here.fn_ here.stands phase listed moved
+      have path := decl
+      rw [← here.named] at path
+      have atRow := (here.row row.row ordinary).resolve_right (by simp [phase, afterPartMove])
+      have shape : Code.rowAt (R.code src) g.point g.act =
+          withExpr (R.params src) (R.source src) g.readAct (move.names g.point.pos ++ scopeAt fn g.point.pos)
+            fuel e fun v => returningRow (R.params src) (R.source src) fn (opening g.point) g.readAct move.stmt [v] := by
+        rw [atRow, opened.row, here.own, single_statement (pt := opening g.point) (pi := pi) rfl
+          (by rw [stmt, ret]) (by rw [stmt, one]) path inside, stmt, scope, opened.fuels]
+      have off := second_spent_names (spent.after_operation here.at_ row.row here.fn_ read item shape op
+        (quiet_returning _ _ _ _ _ _ _))
+      exact saved_return h covered formed free known parts so reads ready arrives row here plain others writes
+        opened (by rw [stmt]; exact ret) (by rw [stmt]; exact one) decl inside op (by rw [stmt]; exact read)
+        (by rw [stmt]; exact shape) off
+    · obtain ⟨pi, rd, fuel, name, opened, stmt, isLet, form, noValue, current, binds, outcome, read, shape⟩ :=
+        second_propagation_source h row.row here ordinary phase listed moved kids passed item decl inside typed
+      have off := second_spent_names (spent.after_operation here.at_ row.row here.fn_ read item shape op
+        (quiet_settling _ _ _ _ _ _ _ _ _))
+      exact saved_failure h covered formed free known parts so reads ready arrives row here plain others writes
+        opened (by rw [stmt]; exact isLet) (by rw [stmt]; exact form) (by rw [stmt]; exact noValue)
+        (by rw [stmt]; exact current) (by rw [stmt]; exact item) (by rw [stmt]; exact binds) decl inside op
+        outcome decoded (by rw [stmt]; exact read) (by rw [stmt]; exact shape) off
+  have startRow : Code.rowAt (R.code src) g.point g.act =
+      sourceRowOf (R.params src) (R.source src) posInfo g.point g.readAct := by
+    rw [here.own]
+    exact (here.row row.row ordinary).resolve_right (by simp [phase])
+  rcases remaining with ⟨kind, one⟩ | ⟨kind, passed, failed, decoded⟩
+  · obtain ⟨_, read, shape⟩ :=
+      single_row here.caller here.fn_ here.stands phase moved kind one decl inside g.readAct
+    obtain ⟨pi, opened⟩ := open_first (sp := R.stateParams src) here.caller here.fn_ here.stands phase
+      (by simp [listStage?, kind, one]) moved
+    have stmt := (opened.first phase).1
+    exact saved_return h covered formed free known parts so reads ready arrives row here plain others writes
+      opened (by rw [stmt]; exact kind) (by rw [stmt]; exact one) decl inside op (by rw [stmt]; exact read)
+      (by rw [stmt, opening_first phase]; exact startRow.trans shape) (fun _ mem => nomatch mem)
+  · obtain ⟨noValue, _, _, _, _, children, other, binds⟩ :=
+      propagation_shape (grown_at h.reads here.mem here.stands) kind (form kind) passed
+    obtain ⟨_, read, shape⟩ := propagating_source here.caller here.fn_ here.stands phase moved kind
+      (form kind) noValue children other passed decl inside g.readAct
+    obtain ⟨pi, opened⟩ := open_first (sp := R.stateParams src) here.caller here.fn_ here.stands phase
+      (by simp [listStage?, kind]) moved
+    have stmt := (opened.first phase).1
+    have outcome := propagation_outcome h.reads here.mem (here.listed h.accepts h.reads).2.2
+      here.stands kind passed decl typed
+    exact saved_failure h covered formed free known parts so reads ready arrives row here plain others writes
+      opened (by rw [stmt]; exact kind) (by rw [stmt]; exact form kind) (by rw [stmt]; exact noValue)
+      (by rw [stmt]; exact passed) (by rw [stmt]; exact item) (by rw [stmt]; exact binds) decl inside op
+      outcome decoded (by rw [stmt]; exact read)
+      (by rw [stmt, opening_first phase]; exact startRow.trans shape) (fun _ mem => nomatch mem)
 
 private theorem second_edge_member {R : Reader} {src : SourceProgram}
     {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId}
