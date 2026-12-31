@@ -60,6 +60,11 @@ def PartsCell.hasFields : PartsCell → Bool
   | .contentOwned | .fieldsOwned | .payloadFieldsOwned => true
   | _ => false
 
+/-- Whether a Parts cell gives a type slots: its elements' or its entries'. -/
+def PartsCell.hasSlots : PartsCell → Bool
+  | .elementsOwned | .elementsReached | .entriesOwned | .entriesReached => true
+  | _ => false
+
 theorem fields_no_measure {inv : Inventory} {t : Ty} (h : (rowOf inv t).parts.hasFields = true) :
     measuresOf inv t = [] := by
   have all := rowOf_all (P := fun r => !r.parts.hasFields || (r.measures.filter (· != .noMeasure)).isEmpty)
@@ -104,6 +109,32 @@ namespace ChapterInput
 open StateProof.Parts (indexIn_get)
 
 variable {I : ChapterInput}
+
+theorem measurePage_bounds (t : Ty) (len : Nat) :
+    MeasureCell.Bounds none len (pageCount (I.measurePage t) len) .pageCount :=
+  pageCount_bounds _ _ _ (L3.ActualCells.page_positive _)
+
+theorem measurePage_same {a b e : Ty} (ha : elementType I.inv a = some e)
+    (hb : elementType I.inv b = some e) : I.measurePage a = I.measurePage b := by
+  simp only [measurePage, ha, hb, Option.getD_some]
+
+/-- After instantiation, page counts use exactly the divisor of the physical
+selector, independently of the interpretation of symbolic layouts. -/
+theorem measurePage_concrete {t e : Ty} {pair : Nat × Nat}
+    (page : (rowOf I.inv t).subscript.contains .page = true)
+    (elem : elementType I.inv t = some e) (layout : layoutOf I.inv e = some pair) :
+    I.measurePage t = I.cells.pageSize t ∧ I.measurePage t = pageLength (strideCeiling pair) := by
+  have physical : I.cells.pageSize t = pageLength (strideCeiling pair) := by
+    show (if (rowOf I.inv t).subscript.contains .page then L3.pageFor I.inv t else 0) = _
+    rw [ite_eq_left page, L3.pageFor, elem]
+    show (match layoutOf I.inv e with | some p => pageLength (strideCeiling p) | none => 0) = _
+    rw [layout]
+  simp [physical, measurePage, elem, layout]
+
+theorem measureFacts_layout (layout : Ty → Nat × Nat) (ty : MT) (m : String) (x y : Term) :
+    ({ I with symbolicLayout := layout } : ChapterInput).chapterSetting.fullMeasureFacts ty m x y =
+      I.chapterSetting.fullMeasureFacts ty m x y := by
+  cases ty <;> rfl
 
 /-- What the program's records owe the laws: its inventory is the prelude's,
 the hosts' and its own declarations; no enum declares a variant twice, and no
@@ -226,6 +257,38 @@ theorem payload_spec {t : Ty} {vn f : String} {i : Nat} {m : MT} (h : I.payloadF
   exact hn
 
 /-! ## The laws -/
+
+/-- A map's row holds entries, and neither fields nor payload fields. -/
+theorem entry_alone (ty el : MT) (h : I.chapterSetting.entry ty = some el) :
+    I.chapterSetting.element ty = none ∧ (∀ f, I.chapterSetting.field ty f = none) ∧
+      ∀ vn f, I.chapterSetting.payloadField ty vn f = none := by
+  have h : I.entry ty = some el := h
+  cases ty with
+  | owned t =>
+    have h : (if I.cells.keyed t then (I.cells.elem t).bind partMode else none) = some el := h
+    cases keyed : I.cells.keyed t with
+    | false => simp [keyed] at h
+    | true =>
+      have parts : (rowOf I.inv t).parts = .entriesOwned :=
+        eq_of_beq (show ((rowOf I.inv t).parts == .entriesOwned) = true from keyed)
+      refine ⟨?_, fun f => ?_, fun vn f => ?_⟩
+      · show (if I.cells.keyed t then none else (I.cells.elem t).bind partMode) = none
+        rw [keyed]
+        rfl
+      · cases found : I.chapterSetting.field (.owned t) f with
+        | none => rfl
+        | some x =>
+          have fields := (field_spec (i := x.1) (m := x.2) found).1
+          rw [parts] at fields
+          cases fields
+      · cases found : I.chapterSetting.payloadField (.owned t) vn f with
+        | none => rfl
+        | some x =>
+          obtain ⟨vs, _, _, tagged, _⟩ := payload_spec (i := x.1) (m := x.2) found
+          have payloads := (tagged_spec tagged).1
+          rw [parts] at payloads
+          cases payloads
+  | _ => cases h
 
 theorem same_ty (a b : MT) (h : I.chapterSetting.sameTy a b = true) : a = b := (MT.same_iff a b).1 h
 
@@ -449,12 +512,12 @@ theorem measures_law (ty : MT) (m : String) (x y : Term) (f : RelFrame I.chapter
     have mem' : rel ∈ ((I.measureCell (.owned t) m).map fun c =>
         c.facts (measuresOf I.inv t) (constCapacityOf t) y).getD [] := mem
     have hn' : ((I.measureCell (.owned t) m).bind fun c =>
-        c.read (measuresOf I.inv t) (constCapacityOf t) (I.cells.pageSize t) w) = some n := hn
+        c.read (measuresOf I.inv t) (constCapacityOf t) (I.measurePage t) w) = some n := hn
     cases hc : I.measureCell (.owned t) m with
     | none => rw [hc] at hn'; cases hn'
     | some c =>
       rw [hc] at hn' mem'
-      have hn'' : c.read (measuresOf I.inv t) (constCapacityOf t) (I.cells.pageSize t) w = some n := hn'
+      have hn'' : c.read (measuresOf I.inv t) (constCapacityOf t) (I.measurePage t) w = some n := hn'
       have mem'' : rel ∈ c.facts (measuresOf I.inv t) (constCapacityOf t) y := mem'
       have bound : ∀ {i : Nat}, c.part = some i → c ≠ .pageCount → ∃ k, c.bounded (measuresOf I.inv t) (constCapacityOf t) k = n := by
         intro i hi page
@@ -468,7 +531,7 @@ theorem measures_law (ty : MT) (m : String) (x y : Term) (f : RelFrame I.chapter
             exact Option.some.inj hn''
           · have hn'' : some b = some n := hn''
             exact Option.some.inj hn''
-        · have eq : c.read (measuresOf I.inv t) (constCapacityOf t) (I.cells.pageSize t) w =
+        · have eq : c.read (measuresOf I.inv t) (constCapacityOf t) (I.measurePage t) w =
               (w.numberAt i).map fun k => c.bounded (measuresOf I.inv t) (constCapacityOf t) k := by
             cases hb : constCapacityOf t with
             | none =>

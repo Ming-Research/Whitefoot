@@ -45,14 +45,41 @@ theorem row (cells : SourceCells σ) (s : State σ) (name op : String) (args : L
     exact old.trans (fact _ _ _ _ _ (row_empty _ _ _ _ _ (mem_of_mem_zipIdx mem)))
 
 theorem measure (cells : SourceCells σ) (s : State σ) (name x m : String) :
-    NoDemand s (s.measureOf name x m) := by
+    ∀ p, PlainlyRead (s.measureOf name x m) p → PlainlyRead s p ∨ p.1 = s.canon x := by
   unfold State.measureOf
   dsimp only
   split
-  · refine foldl_inv (NoDemand s) _ ?_ _ (addSame _ _ _ _)
+  · refine foldl_inv (fun t => ∀ p, PlainlyRead t p → PlainlyRead s p ∨ p.1 = s.canon x)
+      _ ?_ _ (fun p hp => .inl (addSame _ _ _ _ p hp))
     rintro t ⟨r,i⟩ mem old
-    exact old.trans (fact _ _ _ _ _ (cells.measures _ _ _ _ r (mem_of_mem_zipIdx mem)))
-  · exact refl _
+    unfold State.addFact
+    split
+    · exact old
+    · rintro p ⟨f,hf,hp,q,hq,hm⟩
+      rcases List.mem_append.mp hf with prior | new
+      · exact old p ⟨f,prior,hp,q,hq,hm⟩
+      obtain rfl := List.mem_singleton.mp new
+      cases hq
+      rcases List.mem_append.mp (mem_of_mem_zipIdx mem) with literal | linked
+      · rw [cells.measures _ _ _ _ _ literal] at hm
+        cases hm
+      · exact .inr (link_source linked hm)
+  · exact fun _ h => .inl h
+
+private theorem selected {st t : State σ} {act : Act σ} {u z : SValuation} {x name m : String}
+    (cells : SourceCells σ) (prior : NoDemand st t) (eq : st.perform act = t.measureOf name x m)
+    (source : MeasuredSourceTyped (st.perform act) u (t.canon x)) (out : ActOutput st act u z) :
+    ∀ p, PlainlyRead (st.perform act) p → PlainlyRead st p ∨ TypedName (st.perform act) z p.1 := by
+  intro p hp
+  rw [eq] at hp
+  rcases measure cells t name x m p hp with old | same
+  · exact .inl (prior p old)
+  · right
+    rw [same]
+    intro n hn called c hc
+    apply source.2 n hn called c
+    rw [called, out.2 _ source.1, ← called]
+    exact hc
 
 private theorem substituted (s : State σ) (xs : List String) (x : String) :
     ∃ y, (Term.name x).substMany (xs.map fun z => (z, Term.name (s.canon z))) = .name y := by
@@ -83,6 +110,12 @@ theorem range (s : State σ) (x len root : String) (path : SPath) (ty : σ.Ty)
     (sel : Capture) {e : Term} (shape : sourceShape (Act.formRange (σ := σ) x len root path ty sel e) = true) :
     NoDemand s (s.perform (.formRange x len root path ty sel e)) := by
   cases e <;> try exact False.elim (Bool.false_ne_true shape)
+  case name =>
+    rw [State.perform]
+    unfold State.formRange
+    split
+    · exact refl _
+    · exact ((value s _ _ _).trans (value _ _ _ _)).trans (fact _ _ _ _ _ (number s _ _))
   rename_i a b
   cases a <;> try exact False.elim (Bool.false_ne_true shape)
   cases b <;> try exact False.elim (Bool.false_ne_true shape)
@@ -156,17 +189,25 @@ theorem evaluation_demands (cells : SourceCells σ) {act : Act σ}
     (ok : outsideEvaluation act = false) : ActDemands act := by
   obtain ⟨free,shape⟩ := Bool.or_eq_false_iff.mp ok
   have form : sourceShape act = true := by simpa using shape
-  apply NoDemand.act
-  intro st
   cases act with
-  | lit | construct | own | refPart => exact NoDemand.value _ _ _ _
-  | read => exact NoDemand.place _ _ _ _
-  | readThrough => exact NoDemand.readThrough _ _ _ _
-  | row => exact NoDemand.row cells _ _ _ _ _
-  | measureAt => exact (NoDemand.measured st _ _ _ _).trans (NoDemand.measure cells _ _ _ _)
-  | measureThrough => exact (NoDemand.measuredThrough st _ _ _ _).trans (NoDemand.measure cells _ _ _ _)
-  | lengthOf => exact NoDemand.addSame _ _ _ _
+  | measureAt name root path m =>
+    intro st u z a b _ _ _ taken out
+    obtain ⟨_, _, _, _, _, source⟩ := taken
+    exact NoDemand.selected (act := .measureAt name root path m) (name := name) (x := st.measuredName name)
+      (m := m) cells (NoDemand.measured st (st.measuredName name) root path m) rfl source out
+  | measureThrough name ref path m =>
+    intro st u z a b _ _ _ taken out
+    obtain ⟨_, _, _, _, _, source⟩ := taken
+    exact NoDemand.selected (act := .measureThrough name ref path m) (name := name) (x := st.measuredName name)
+      (m := m) cells (NoDemand.measuredThrough st (st.measuredName name) ref path m) rfl source out
+  | lit | construct | own | refPart => apply NoDemand.act; intro st; exact NoDemand.value _ _ _ _
+  | read => apply NoDemand.act; intro st; exact NoDemand.place _ _ _ _
+  | readThrough => apply NoDemand.act; intro st; exact NoDemand.readThrough _ _ _ _
+  | row => apply NoDemand.act; intro st; exact NoDemand.row cells _ _ _ _ _
+  | lengthOf => apply NoDemand.act; intro st; exact NoDemand.addSame _ _ _ _
   | form x root path ty extent =>
+    apply NoDemand.act
+    intro st
     have eq : extent = none := Option.isNone_iff_eq_none.mp form
     subst extent
     rw [State.perform]
@@ -174,12 +215,12 @@ theorem evaluation_demands (cells : SourceCells σ) {act : Act σ}
     split
     · exact NoDemand.value _ _ _ _
     · exact NoDemand.refl _
-  | formRange => exact NoDemand.range st _ _ _ _ _ _ form
-  | slice => exact NoDemand.slice st _ _ _ _ _ _ _ form
-  | entries => exact NoDemand.entries st _ _ _ _ _ form
-  | write => exact NoDemand.write st _ _ _ _
-  | through => exact NoDemand.through st _ _ _ _ _ _
-  | branch => exact NoDemand.branch _ _ _ _
+  | formRange => apply NoDemand.act; intro st; exact NoDemand.range st _ _ _ _ _ _ form
+  | slice => apply NoDemand.act; intro st; exact NoDemand.slice st _ _ _ _ _ _ _ form
+  | entries => apply NoDemand.act; intro st; exact NoDemand.entries st _ _ _ _ _ form
+  | write => apply NoDemand.act; intro st; exact NoDemand.write st _ _ _ _
+  | through => apply NoDemand.act; intro st; exact NoDemand.through st _ _ _ _ _ _
+  | branch => apply NoDemand.act; intro st; exact NoDemand.branch _ _ _ _
   | arm => cases form
   | constant | declare | atomic | binder | leave => cases free
 

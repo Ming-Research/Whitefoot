@@ -33,7 +33,7 @@ namespace MemberParents
 open StorePut (Agrees)
 
 variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q}
-  {den : Denotes Q} {T : Place → Owned → Prop} {start m n : Machine P} {y : StrandId}
+  {den : Denotes Q} {T : CellDomain} {start m n : Machine P} {y : StrandId}
   {k : MemberKey} {st : Strand P}
 
 /-- The place a place's last step selects into. -/

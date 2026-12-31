@@ -124,10 +124,26 @@ theorem stands_cases {derive : Rel → DerivedAs} {hasFact : Bool} {route : DomR
 
 /-! ## The operands -/
 
+/-- Literal operands identify the interval exactly. -/
+def SingletonIntervals (occ : Occurrence) (ws : List Owned) : Prop :=
+  ∀ (i : Nat) (I : Itv), occ.ctx.itvs[i]? = some (some I) →
+    ∃ b s z, ws[i]? = some (.int b s z) ∧ I = ⟨z, z⟩
+
+/-- For a derived interval the operand need only lie between its endpoints. -/
+def IntervalsRead (occ : Occurrence) (ws : List Owned) : Prop :=
+  ∀ (i : Nat) (I : Itv), occ.ctx.itvs[i]? = some (some I) →
+    ∃ b s z, ws[i]? = some (.int b s z) ∧ I.mem z = true
+
+theorem SingletonIntervals.mem {occ : Occurrence} {ws : List Owned}
+    (h : SingletonIntervals occ ws) : IntervalsRead occ ws := by
+  intro i I hi
+  obtain ⟨b, s, z, hz, rfl⟩ := h i I hi
+  exact ⟨b, s, z, hz, Itv.mem_iff.mpr ⟨Int.le_refl _, Int.le_refl _⟩⟩
+
 /-- What an occurrence read from a state says of the operand values `ws`, and
 of the terms that read them in a frame: its types and intervals are of these
 values, its constants are among them, and each term has its value. -/
-structure OperandsRead (σ : RelSetting) (f : RelFrame σ) (occ : Occurrence) (operands : List Term)
+structure ReadOperands (intervals : Occurrence → List Owned → Prop) (σ : RelSetting) (f : RelFrame σ) (occ : Occurrence) (operands : List Term)
     (ws : List Owned) : Prop where
   tys : occ.ctx.tys = occ.tys
   targs : occ.ctx.targs = occ.targs
@@ -136,9 +152,10 @@ structure OperandsRead (σ : RelSetting) (f : RelFrame σ) (occ : Occurrence) (o
     ∃ z, w = .int b s z
   consts : ∀ (i : Nat) (w : Owned), occ.consts[i]? = some (some w) → ws[i]? = some w
   length : occ.consts.length = ws.length
-  itvs : ∀ (i : Nat) (I : Itv), occ.ctx.itvs[i]? = some (some I) →
-    ∃ b s z, ws[i]? = some (.int b s z) ∧ I = ⟨z, z⟩
+  itvs : intervals occ ws
   vals : operands.map (evalVal σ f) = ws.map fun w => some (Val.ofOwned w)
+
+abbrev OperandsRead := ReadOperands SingletonIntervals
 
 /-- The names a row's cells read its operands by, each with its term. -/
 def operandNames (operands : List Term) : List (String × Term) :=
@@ -162,16 +179,16 @@ theorem NumTy.ty_isParam (n : NumTy) : n.ty.isParam = false := by
   · cases t <;> rfl
   · cases f <;> rfl
 
-namespace OperandsRead
+namespace ReadOperands
 
 variable {σ : RelSetting} {f : RelFrame σ} {occ : Occurrence} {operands : List Term} {ws : List Owned}
 
-theorem concrete (R : OperandsRead σ f occ operands ws) : ∀ t ∈ occ.targs, t.isParam = false := by
+theorem concrete {intervals : Occurrence → List Owned → Prop} (R : ReadOperands intervals σ f occ operands ws) : ∀ t ∈ occ.targs, t.isParam = false := by
   intro t ht
   obtain ⟨n, _, rfl⟩ := R.numeric t ht
   exact n.ty_isParam
 
-theorem one (R : OperandsRead σ f occ operands ws) {a : Owned} (h : ws = [a]) :
+theorem one {intervals : Occurrence → List Owned → Prop} (R : ReadOperands intervals σ f occ operands ws) {a : Owned} (h : ws = [a]) :
     ∃ ta, operands = [ta] ∧ evalVal σ f ta = some (Val.ofOwned a) := by
   have v := R.vals
   subst h
@@ -180,7 +197,7 @@ theorem one (R : OperandsRead σ f occ operands ws) {a : Owned} (h : ws = [a]) :
   | [ta], v => exact ⟨ta, rfl, by simpa using v⟩
   | _ :: _ :: _, v => simp at v
 
-theorem two (R : OperandsRead σ f occ operands ws) {a b : Owned} (h : ws = [a, b]) :
+theorem two {intervals : Occurrence → List Owned → Prop} (R : ReadOperands intervals σ f occ operands ws) {a b : Owned} (h : ws = [a, b]) :
     ∃ ta tb, operands = [ta, tb] ∧ evalVal σ f ta = some (Val.ofOwned a) ∧
       evalVal σ f tb = some (Val.ofOwned b) := by
   have v := R.vals
@@ -194,7 +211,7 @@ theorem two (R : OperandsRead σ f occ operands ws) {a b : Owned} (h : ws = [a, 
   | _ :: _ :: _ :: _, v => simp at v
 
 /-- The integer type the row reads is that of the first value. -/
-theorem intTy (R : OperandsRead σ f occ operands ws) {t t' : IntTy} {x : Int} {rest : List Owned}
+theorem intTy {intervals : Occurrence → List Owned → Prop} (R : ReadOperands intervals σ f occ operands ws) {t t' : IntTy} {x : Int} {rest : List Owned}
     (h : ws = t'.val x :: rest) (hc : occ.ctx.intTy? = some t) : t = t' := by
   unfold FactCtx.intTy? at hc
   rw [R.tys] at hc
@@ -214,24 +231,24 @@ theorem intTy (R : OperandsRead σ f occ operands ws) {t t' : IntTy} {x : Int} {
   · exact absurd hc (by simp)
 
 /-- An operand's interval holds its value. -/
-theorem itv_mem (R : OperandsRead σ f occ operands ws) {t : IntTy} {x : Int} {i : Nat}
+theorem itv_mem (R : ReadOperands IntervalsRead σ f occ operands ws) {t : IntTy} {x : Int} {i : Nat}
     (h : ws[i]? = some (t.val x)) (hx : t.mem x = true) : (iv occ.ctx i).mem x = true := by
   unfold iv FactCtx.itv
   split
   · rename_i I hI
-    obtain ⟨b, s, z, hz, rfl⟩ := R.itvs i I hI
+    obtain ⟨b, s, z, hz, mem⟩ := R.itvs i I hI
     rw [h] at hz
     unfold IntTy.val at hz
     injection Option.some.inj hz with _ _ e
     subst e
-    exact Itv.mem_iff.mpr ⟨Int.le_refl _, Int.le_refl _⟩
+    exact mem
   · obtain ⟨h1, h2⟩ := IntTy.mem_iff.mp hx
     have l : -(2 ^ 127 : Int) ≤ t.lo := by cases t <;> decide +kernel
     have u : t.hi ≤ (2 ^ 127 : Int) - 1 := by cases t <;> decide +kernel
     exact Itv.mem_iff.mpr ⟨Int.le_trans l h1, Int.le_trans h2 u⟩
 
 /-- Where every operand is constant, the Domain read is that at the values. -/
-theorem const (R : OperandsRead σ f occ operands ws) {row : ScalarRow} (h : constDomain row occ = some true) :
+theorem const {intervals : Occurrence → List Owned → Prop} (R : ReadOperands intervals σ f occ operands ws) {row : ScalarRow} (h : constDomain row occ = some true) :
     row.domainAt occ.op occ.targs ws = some true := by
   unfold constDomain at h
   split at h
@@ -264,7 +281,7 @@ theorem const (R : OperandsRead σ f occ operands ws) {row : ScalarRow} (h : con
     rwa [e] at h
   · exact absurd h (by simp)
 
-end OperandsRead
+end ReadOperands
 
 /-! ## What the relations of the Domain cells say -/
 
@@ -371,7 +388,7 @@ variable {σ : RelSetting} {f : RelFrame σ} {occ : Occurrence} {operands : List
 
 /-- What an accepted occurrence is judged by, once the row is known: a route
 that a failed Domain at the values excludes leaves none. -/
-theorem judged_row (R : OperandsRead σ f occ operands ws)
+theorem judged_row {intervals : Occurrence → List Owned → Prop} (R : ReadOperands intervals σ f occ operands ws)
     (sel : occ.op.select? inv bounds occ.targs occ.tys = some (row, rt)) {p : Op} (hp : row.pred occ.op = some p)
     (derived : ∀ r, r.overNames ((operandNames operands).map (·.1)) = true → derive r = .derived →
       evalRel σ f (r.substMany (operandNames operands)) = some true)
@@ -403,7 +420,7 @@ theorem select_single {o : Op} {row0 : ScalarRow} (hr : o.rows = [row0]) {targs 
 
 /-- The rows of two integer operands. `rel` reads the cell's route at the
 type and terms of the operands, and `corners` the hull of `*`. -/
-theorem judged_int2 (R : OperandsRead σ f occ operands ws) {row0 : ScalarRow} {o p : Op} (ho : occ.op = o)
+theorem judged_int2 (R : ReadOperands IntervalsRead σ f occ operands ws) {row0 : ScalarRow} {o p : Op} (ho : occ.op = o)
     (hr : o.rows = [row0]) (hp : row0.pred o = some p)
     (hdom : ∀ targs vs, row0.domainAt o targs vs = (int2? vs).map fun d => exactDomain o d.1 d.2.1 d.2.2)
     (halways : row0.route o occ.ctx ≠ .always)
@@ -456,7 +473,7 @@ theorem judged_int2 (R : OperandsRead σ f occ operands ws) {row0 : ScalarRow} {
       exact absurd hv' (by simp)
 
 /-- `ineg` and `iabs`. -/
-theorem judged_int1 (R : OperandsRead σ f occ operands ws) {row0 : ScalarRow} {o p : Op} (ho : occ.op = o)
+theorem judged_int1 {intervals : Occurrence → List Owned → Prop} (R : ReadOperands intervals σ f occ operands ws) {row0 : ScalarRow} {o p : Op} (ho : occ.op = o)
     (hr : o.rows = [row0]) (hp : row0.pred o = some p)
     (hdom : ∀ targs vs, row0.domainAt o targs vs = (sint1? vs).map fun d => unaryDomain d.1 d.2)
     (hroute : row0.route o occ.ctx =
@@ -503,7 +520,7 @@ theorem judged_int1 (R : OperandsRead σ f occ operands ws) {row0 : ScalarRow} {
       exact hne (by simpa using hv')
 
 /-- `ishl` and `ishr`. -/
-theorem judged_shift (R : OperandsRead σ f occ operands ws) {row0 : ScalarRow} {o p : Op} (ho : occ.op = o)
+theorem judged_shift {intervals : Occurrence → List Owned → Prop} (R : ReadOperands intervals σ f occ operands ws) {row0 : ScalarRow} {o p : Op} (ho : occ.op = o)
     (hr : o.rows = [row0]) (hp : row0.pred o = some p)
     (hdom : ∀ targs vs, row0.domainAt o targs vs =
       (intShift? vs).map fun d => decide (d.2.2 + 1 ≤ d.1.bits))
@@ -609,7 +626,7 @@ theorem decodeConv_operand {targs : List Ty} {ws : List Owned} {s d : NumTy} {a 
     · exact absurd h (by simp)
   · exact absurd h (by simp)
 
-theorem judged_cvt (R : OperandsRead σ f occ operands ws) (ho : occ.op = .cvt)
+theorem judged_cvt {intervals : Occurrence → List Owned → Prop} (R : ReadOperands intervals σ f occ operands ws) (ho : occ.op = .cvt)
     (sel : occ.op.select? inv bounds occ.targs occ.tys = some (row, rt))
     (derived : ∀ r, r.overNames ((operandNames operands).map (·.1)) = true → derive r = .derived →
       evalRel σ f (r.substMany (operandNames operands)) = some true)
@@ -732,7 +749,7 @@ theorem judged_cvt (R : OperandsRead σ f occ operands ws) (ho : occ.op = .cvt)
 /-- An occurrence OP-17 accepts is not outside its Domain at the values its
 operands have, where the relations derived for it hold of them and a positive
 domain atom is one that holds. -/
-theorem judged_domain (R : OperandsRead σ f occ operands ws)
+theorem judged_domain_intervals (R : ReadOperands IntervalsRead σ f occ operands ws)
     (sel : occ.op.select? inv bounds occ.targs occ.tys = some (row, rt))
     (derived : ∀ r, r.overNames ((operandNames operands).map (·.1)) = true → derive r = .derived →
       evalRel σ f (r.substMany (operandNames operands)) = some true)
@@ -901,6 +918,17 @@ theorem judged_domain (R : OperandsRead σ f occ operands ws)
   | ishr => rw [← hop]; exact judged_shift R hop rows_ishr rfl (fun _ _ => rfl) rfl sel derived fact accept
   | cvt => rw [← hop]; exact judged_cvt R hop sel derived fact accept
   | _ => exact domainAt_total rfl _ _
+
+/-- The original literal-only reading is a special case. -/
+theorem judged_domain (R : OperandsRead σ f occ operands ws)
+    (sel : occ.op.select? inv bounds occ.targs occ.tys = some (row, rt))
+    (derived : ∀ r, r.overNames ((operandNames operands).map (·.1)) = true → derive r = .derived →
+      evalRel σ f (r.substMany (operandNames operands)) = some true)
+    (fact : hasFact = true → occ.op.domainAt occ.targs ws = some true)
+    (accept : judgeOp17 inv bounds derive hasFact occ = .accept) :
+    occ.op.domainAt occ.targs ws ≠ some false :=
+  judged_domain_intervals ⟨R.tys, R.targs, R.numeric, R.shape, R.consts, R.length, R.itvs.mem, R.vals⟩
+    sel derived fact accept
 
 end Rows
 

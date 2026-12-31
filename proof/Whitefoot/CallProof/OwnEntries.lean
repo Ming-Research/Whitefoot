@@ -268,19 +268,18 @@ theorem Setting.own {e : EntryCall T} (H : Setting prog c r env e ms p) {q : Nat
     intro w cv x ts mem root res
     obtain ⟨us, res', shapes⟩ := covers_alike H.paths at₀.fn at₀.body reached (entry_reachable b) mem root res
     exact ⟨us, res', shapes,
-      ((H.kept _ (H.run.reaches path (Nat.le_refl _))).1 s st fr fn i f b run at').2.2 same w cv x ts us mem res res'⟩
+      ((H.kept _ path).1 s st fr fn i f b run at').2.2 same w cv x ts us mem res res'⟩
   | @call j n s₀ st₀ g act gn k gf gb site _ begins at₀ reached₀ node after _ =>
     intro path used s st fr i f b run same at' reached
     subst same
     have lt : j < p := Nat.lt_of_lt_of_le after path
-    have on : Reaches c env (ms (j + 1)) (ms p) := H.run.reaches lt (Nat.le_refl _)
     obtain ⟨held, ch, linked⟩ := H.linked begins at₀ reached₀ node after path used run at' reached
     have passes := (H.laid.node at₀.fn at₀.body reached₀).2
     rw [fn_name at₀.fn] at passes
     obtain ⟨callee, resolved, judged⟩ := accepted_call passes node
     obtain rfl : f.boundary = callee := Option.some.inj ((boundary_of at'.fn).symm.trans resolved)
     exact linked.ownEntries (E := (ms j).store) (H.cells _ _) held (fun w hw => .inl ⟨w, hw, rfl⟩) judged
-      fun mem write hl hr sep => H.answers _ (.strand s₀) _ begins.step on s₀ st₀ g gn k gf gb site
+      fun mem write hl hr sep => H.answers j lt s₀ st₀ g gn k gf gb site
         _ _ _ _ _ begins.running at₀ node resolved mem write hl hr sep
   | @member j n s₀ st₀ g act gn k gf gb before begins at₀ reached₀ node after ih =>
     intro path used s st fr i f b run same at' reached
@@ -295,8 +294,8 @@ theorem Setting.own {e : EntryCall T} (H : Setting prog c r env e ms p) {q : Nat
         ((H.passed.called _ used n s st fr gn i gf gb path run rfl at').2.1 j s₀ st₀ g k begins after at₀ node))
     intro w cv x ts mem root res
     obtain ⟨us, res', shapes⟩ := covers_alike H.paths at₀.fn at₀.body reached reached₀ mem root res
-    exact ⟨us, res', shapes, ((H.kept _ (H.run.reaches path (Nat.le_refl _))).1 s st fr gn i gf gb run at').2.1 _ s₀ st₀ g
-      _ k w cv x ts us begins (H.run.reaches after path) at₀ node mem res res'⟩
+    exact ⟨us, res', shapes, ((H.kept _ path).1 s st fr gn i gf gb run at').2.1 _ s₀ st₀ g
+      _ k w cv x ts us begins ⟨j, after, rfl, rfl⟩ at₀ node mem res res'⟩
 
 /-- The entries of a function's row that EFF-5 compares at one parameter are
 apart at each running frame of it, under the premises of `RowApartSound`. -/

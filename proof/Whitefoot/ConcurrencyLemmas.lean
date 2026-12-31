@@ -509,7 +509,7 @@ holds, or those its starter's statement holds, which counts as one handle of
 each until it completes [SHARE-2, SHARE-3, EXEC-2]. -/
 def SoloHeldObjectsLive : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
-    (T : Place → Owned → Prop) (m : Machine P), MemberFacts c env J V den T m → m.ended = none →
+    (T : CellDomain) (m : Machine P), MemberFacts c env J V den T m → m.ended = none →
     ∀ y k start, MemberStart c env m y k start →
     ∀ n, StepsAlone c env.solo y (fun _ => True) start n →
     ∀ st, n.strand? y = some st → st.completed = false →
@@ -717,7 +717,7 @@ def Machine.heldAt {P : Type} (m : Machine P) (o : ObjId) : HandleHolder → Boo
   | .result s => m.joinsLater s &&
       (m.strand? s).any fun st => st.result.any fun h => h.handleList.contains o
   | .statement s => (m.strand? s).any fun st => st.holding.contains o || st.mode.begun o
-  | .status => !m.endedByHost && m.ended.any fun h => h.handleList.contains o
+  | .status => !m.endedByHost && m.ended.any fun hs => (hs.flatMap Held.handleList).contains o
 
 /-- Whether the step from `m` to `m'` of source `src` puts a handle of `o`
 where `h` holds one: it writes the place or begins the activation whose
@@ -1322,7 +1322,7 @@ statements take (`ChoiceFaithful`, `HandlesFaithful`), the host's termination ab
 (`HostTerminated`), and no race in its trace, which `ChapterTwelveRaceFree`
 gives of them. -/
 structure TakenFaithful {C P Q : Type} [Code C P] (c : C) (env : Env) (J : Judges Q)
-    (T : Place → Owned → Prop) (m : Machine P) : Prop where
+    (T : CellDomain) (m : Machine P) : Prop where
   facts : ChoiceFaithful (P := P) c env J T
   handles : HandlesFaithful (P := P) c env
   reached : Reaches c env (Machine.start c) m
@@ -1345,7 +1345,7 @@ through those between them; neither speaks of the execution piece 2
 rearranges. -/
 def SerialMatchesInOrder : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q)
-    (T : Place → Owned → Prop),
+    (T : CellDomain),
     ChoiceFaithful (P := P) c env J T →
     (∀ m : Machine P, Reaches c env.inOrder (Machine.start c) m → Final c env.inOrder m → MembersReturned m →
       ∃ m', SerialReaches c env (Machine.start c) m' ∧ Final c env m' ∧ SameStore m.store m'.store ∧
@@ -1367,7 +1367,7 @@ strand in a cleanup that in serial order another strand owes; the first then
 goes on (`Fixtures/CleanupCutByOrder.lean`). -/
 def TakenReordersToSerial : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q)
-    (T : Place → Owned → Prop) (m : Machine P),
+    (T : CellDomain) (m : Machine P),
     TakenFaithful c env J T m →
     ∃ (env' : Env) (m₁ m₂ : Machine P), Rearranged c env env' m m₁ m₂ ∧
       (Final c env m → (m.ended = none → m.OwesNothing) → NoSerialStep c env' m₁ m₁)
@@ -1379,7 +1379,7 @@ origin ended (`UntouchedLate`); not which objects a statement holds; and they
 add to the history only host events of late origins. -/
 def LateStepsLeave : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q)
-    (T : Place → Owned → Prop) (m : Machine P) (env' : Env) (m₁ m₂ : Machine P),
+    (T : CellDomain) (m : Machine P) (env' : Env) (m₁ m₂ : Machine P),
     TakenFaithful c env J T m → Rearranged c env env' m m₁ m₂ →
     m₂.ended = m₁.ended ∧
     (∀ o, UntouchedLate m o → m₂.store.root? (.state o) = m₁.store.root? (.state o)) ∧
@@ -1809,7 +1809,7 @@ end
 /-- #1119. Recover the actual history without a solo execution. -/
 def MemberLineage : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
-    (T : Place → Owned → Prop) (m : Machine P), MemberFacts c env J V den T m →
+    (T : CellDomain) (m : Machine P), MemberFacts c env J V den T m →
     ∀ y k st start, (y, k) ∈ m.members → k.taken = true → m.ended = none →
       m.strand? y = some st → st.completed = false → MemberStart c env m y k start →
       MemberHistory c env start m y k st
@@ -1817,7 +1817,7 @@ def MemberLineage : Prop :=
 /-- #1120. Only running positions need a prospective solo access. -/
 def MemberPlaceSources : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
-    (T : Place → Owned → Prop) (m : Machine P), MemberFacts c env J V den T m →
+    (T : CellDomain) (m : Machine P), MemberFacts c env J V den T m →
     ∀ y k st start n, MemberHistory c env start m y k st →
       MemberPosition c env m y k st start n → MemberBindingsAgree m n st →
       MemberSources c env V den start m n y
@@ -1826,7 +1826,7 @@ def MemberPlaceSources : Prop :=
 targets come from the starter's reach before the children redirect. -/
 def MemberOrdinaryPlaces : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
-    (T : Place → Owned → Prop) (m : Machine P), MemberFacts c env J V den T m →
+    (T : CellDomain) (m : Machine P), MemberFacts c env J V den T m →
     ∀ y k st start, MemberHistory c env start m y k st →
       (∀ n, MemberPosition c env m y k st start n → MemberSources c env V den start m n y →
         ∀ p, MemberNeeds c env n y p → OrdinaryRoot p.root → OutsideFootprint c env start m y p) ∧
@@ -1838,7 +1838,7 @@ def MemberOrdinaryPlaces : Prop :=
 needs also pass the lifetime fact that makes the position's agreement apply. -/
 def MemberObjectPlaces : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
-    (T : Place → Owned → Prop) (m : Machine P), MemberFacts c env J V den T m →
+    (T : CellDomain) (m : Machine P), MemberFacts c env J V den T m →
     ∀ y k st start n, MemberHistory c env start m y k st →
       MemberPosition c env m y k st start n → MemberSources c env V den start m n y →
       OrdinaryNeedsAgree c env m n y →
@@ -1850,7 +1850,7 @@ def MemberObjectPlaces : Prop :=
 steps outside the site. `MemberJoinAvailable` accounts for steps inside it. -/
 def MemberPlacesStable : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
-    (T : Place → Owned → Prop) (m : Machine P), MemberFacts c env J V den T m →
+    (T : CellDomain) (m : Machine P), MemberFacts c env J V den T m →
     ∀ y k (st : Strand P), (y, k) ∈ m.members → k.taken = true → m.ended = none → st.completed = false →
       (∀ start n, MemberPosition c env m y k st start n →
         ∀ p, MemberNeeds c env n y p → PlaceAgrees m.store n.store p) ∧
@@ -1868,14 +1868,14 @@ def MemberTransferAt [Code C P] (c : C) (env : Env) (m : Machine P) (y : StrandI
 /-- An ordinary step advances the comparison, possibly to a suspended starter. -/
 def MemberStepTransfers : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
-    (T : Place → Owned → Prop) (m : Machine P), MemberFacts c env J V den T m →
+    (T : CellDomain) (m : Machine P), MemberFacts c env J V den T m →
     ∀ y k st, MemberTransferAt c env m y k st
 
 /-- Dispatch on the actual queue. Filtering by `Pending.programPlace`
 would hide cleanup owed on just one side. -/
 def MemberTransfersFor (queue : List Pending → Prop) : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
-    (T : Place → Owned → Prop) (m : Machine P), MemberFacts c env J V den T m →
+    (T : CellDomain) (m : Machine P), MemberFacts c env J V den T m →
     ∀ y k (st : Strand P), queue st.pending → MemberTransferAt c env m y k st
 
 /-- Rows, including calls, returns, scheduling releases and nested launches. -/
@@ -1933,7 +1933,7 @@ structure JoinLaunch (b : MemberSite P) (ids : List StrandId) (n after : Machine
 /-- #1127. Launch on the given paused path, even if there are no entries. -/
 def MemberJoinLaunch : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
-    (T : Place → Owned → Prop) (m : Machine P), MemberFacts c env J V den T m →
+    (T : CellDomain) (m : Machine P), MemberFacts c env J V den T m →
     ∀ y k st b ids n start, MemberWaiting c env m y k st b ids n →
       MemberPosition c env b.before y k b.starter start n →
       ∃ after, stepBy c env.solo n y = some after ∧ JoinLaunch b ids n after
@@ -1960,7 +1960,7 @@ from the child activations, including their copies. A child's first
 activation can be gone already: a self-tail transfer from its first frame
 drops it. The cells refer to the store just after the launch row and
 before binding the children. -/
-structure JoinAvailable [Code C P] (c : C) (env : Env) (T : Place → Owned → Prop)
+structure JoinAvailable [Code C P] (c : C) (env : Env) (T : CellDomain)
     (m : Machine P) (y : StrandId) (st : Strand P) (b : MemberSite P) (ids : List StrandId) : Prop where
   live : m.ended = none
   resources : m.exhausted env = false
@@ -1975,14 +1975,14 @@ structure JoinAvailable [Code C P] (c : C) (env : Env) (T : Place → Owned → 
     (st.reached x.cell).overlaps (st.reached x'.cell) = false
   targets : ∀ x : CellPart, b.Uses c env x →
     let p := st.reached x.cell
-    x.family.Lawful (T x.cell) ∧ x.family.Holds (T x.cell) (m.store.get? p) ∧
+    x.family.Lawful (T x) ∧ x.family.Holds (T x) (m.store.get? p) ∧
     PlaceAgrees m.store b.store p ∧
     (∀ z ∈ ids, ∀ name, p.root ≠ .binding (z, 0) name) ∧
     ∀ a ∈ x.reductionAccesses st.reach,
       a.defined m.store (if a.writes then st.writes else st.reach.holding) = true
   /-- A target that is a map entry receives only entries [PRE-1, PAR-4]. -/
   entries : ∀ x : CellPart, b.Uses c env x →
-    x.family.WritesTaken (m.store.takesAt (st.reached x.cell)) (T x.cell)
+    x.family.WritesTaken (m.store.takesAt (st.reached x.cell)) (T x)
   /-- What the join combines are parts some member accumulated into. -/
   joined : ∀ x ∈ joinedParts m.store (ids.map fun z => (z, 0)) 0 b.cells, b.Uses c env x
   /-- Every copy still holds the start of a part the join leaves out. -/
@@ -1993,14 +1993,14 @@ structure JoinAvailable [Code C P] (c : C) (env : Env) (T : Place → Owned → 
       (z, key) ∉ b.before.members ∧ MemberPosition c env m z key child b.start u ∧
       ∀ x : CellPart, x.In b.cells →
         let p := x.copy (z, 0)
-        m.store.get? p = u.store.get? p ∧ x.family.Holds (T x.cell) (m.store.get? p) ∧
-        (m.store.get? p = none ∨ ∃ v, m.store.get? p = some (.owned v) ∧ T x.cell v)
+        m.store.get? p = u.store.get? p ∧ x.family.Holds (T x) (m.store.get? p) ∧
+        (m.store.get? p = none ∨ ∃ v, m.store.get? p = some (.owned v) ∧ T x v)
 
 /-- #1128. Protect the targets through the children and recover each
 returned copy, including the identity of a child that made no update. -/
 def MemberJoinAvailable : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
-    (T : Place → Owned → Prop) (m : Machine P), MemberFacts c env J V den T m →
+    (T : CellDomain) (m : Machine P), MemberFacts c env J V den T m →
     ∀ y k st b ids n, JoinReady c env m y k st b ids n → JoinAvailable c env T m y st b ids
 
 /-- Read a column before the join drops the activations. -/
@@ -2009,7 +2009,7 @@ def returnedCopies (s : Store) (ids : List StrandId) (x : CellPart) : List (Opti
 
 /-- The committed machine and its resumed strand. Reduction specifies
 the value for every matching chain, independently of building a chain. -/
-structure JoinReduced [Code C P] (c : C) (env : Env) (T : Place → Owned → Prop) (m : Machine P) (y : StrandId) (st : Strand P)
+structure JoinReduced [Code C P] (c : C) (env : Env) (T : CellDomain) (m : Machine P) (y : StrandId) (st : Strand P)
     (b : MemberSite P) (ids : List StrandId) (next : Machine P) (t : Strand P) : Prop where
   current : next.strand? y = some t
   resumed : t = Strand.goto { st with mode := .run, steps := st.steps + 1 } b.next
@@ -2025,12 +2025,12 @@ structure JoinReduced [Code C P] (c : C) (env : Env) (T : Place → Owned → Pr
     (∀ x : CellPart, b.Uses c env x → p.overlaps (st.reached x.cell) = false) → PlaceAgrees m.store next.store p
   endpoint : ∀ x : CellPart, b.Uses c env x →
     let p := st.reached x.cell
-    ∀ last, x.family.CopyChain (T x.cell) (returnedCopies m.store ids x) (m.store.get? p) last →
+    ∀ last, x.family.CopyChain (T x) (returnedCopies m.store ids x) (m.store.get? p) last →
       next.store.get? p = last
 
 /-- #1129. No replay or chain is required to take the raw join step. -/
 def MemberJoinReduce : Prop :=
-  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (T : Place → Owned → Prop)
+  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (T : CellDomain)
     (m : Machine P) y st b ids, JoinAvailable c env T m y st b ids →
       ∃ raw t, stepStrand c env m y = .next raw [] ∧ JoinReduced c env T m y st b ids (commit raw []) t
 
@@ -2050,7 +2050,7 @@ Object cleanup after a last handle may differ between the executions. A
 frozen value older than the launch is compared only where the replay lives
 to read it (`LivesInReplay`): the replay's own handle check gives that at the
 step that reads it. -/
-structure JoinReplayInput [Code C P] (c : C) (env : Env) (T : Place → Owned → Prop)
+structure JoinReplayInput [Code C P] (c : C) (env : Env) (T : CellDomain)
     (b : MemberSite P) (ids : List StrandId) (after : Machine P) (z : StrandId)
     (varied : Store) (v q : Machine P) (current : Strand P) (rest : List (Frame P)) : Prop where
   child : z ∈ ids
@@ -2170,7 +2170,7 @@ structure JoinReplayed [Code C P] (c : C) (env : Env) (b : MemberSite P) (z : St
 /-- #1165. Replay one completed child with its legal sequential entry values. -/
 def MemberJoinReplay : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
-    (T : Place → Owned → Prop) (m : Machine P), MemberFacts c env J V den T m →
+    (T : CellDomain) (m : Machine P), MemberFacts c env J V den T m →
     ∀ y k st b ids n start after, JoinReady c env m y k st b ids n →
       MemberPosition c env b.before y k b.starter start n →
       stepBy c env.solo n y = some after → JoinLaunch b ids n after →
@@ -2229,7 +2229,7 @@ theorem agreesRoot {p : Place} {a b : Store} {o : ObjId} (target : p.root = .fro
 
 /-- The hypotheses of one application of `MemberJoinReplay`. -/
 structure ReplayGiven {Q : Type} [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q)
-    (den : Denotes Q) (T : Place → Owned → Prop) (m : Machine P) (y : StrandId) (k : MemberKey)
+    (den : Denotes Q) (T : CellDomain) (m : Machine P) (y : StrandId) (k : MemberKey)
     (st : Strand P) (b : MemberSite P) (ids : List StrandId) (n start after : Machine P) (z : StrandId)
     (varied : Store) (v q : Machine P) (current : Strand P) (rest : List (Frame P)) : Prop where
   facts : MemberFacts c env J V den T m
@@ -2389,7 +2389,7 @@ earlier siblings' path leaves the child's counts, activation and objects as
 the launch made them. -/
 def MemberReplayEntry : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
-    (T : Place → Owned → Prop) (m : Machine P) y k st b ids n start after z varied v q current rest,
+    (T : CellDomain) (m : Machine P) y k st b ids n start after z varied v q current rest,
     ReplayGiven c env J V den T m y k st b ids n start after z varied v q current rest →
     ReplayAt c env b z varied v q current rest { b.start with store := varied } q
 
@@ -2401,7 +2401,7 @@ destinations, releases and creations. -/
 def MemberReplayAccess : Prop :=
   FrozenRootKept →
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
-    (T : Place → Owned → Prop) (m : Machine P) y k st b ids n start after z varied v q current rest,
+    (T : CellDomain) (m : Machine P) y k st b ids n start after z varied v q current rest,
     ReplayGiven c env J V den T m y k st b ids n start after z varied v q current rest →
     ∀ (u w u' : Machine P) (t s : Strand P),
       StepsAlone c env.solo b.starter.id (fun a => z <+: a.originOf b.starter.id) q w →
@@ -2426,7 +2426,7 @@ state. -/
 def MemberReplayCleanup : Prop :=
   SoloHeldObjectsLive →
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
-    (T : Place → Owned → Prop) (m : Machine P) y k st b ids n start after z varied v q current rest,
+    (T : CellDomain) (m : Machine P) y k st b ids n start after z varied v q current rest,
     ReplayGiven c env J V den T m y k st b ids n start after z varied v q current rest →
     ∀ (u w : Machine P) (t : Strand P),
       StepsAlone c env.solo b.starter.id (fun a => z <+: a.originOf b.starter.id) q w →
@@ -2455,7 +2455,7 @@ both steps. `MemberReplayCleanup` follows from it (`memberReplayCleanup_of`). -/
 def MemberReplayRelease : Prop :=
   SoloHeldObjectsLive →
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
-    (T : Place → Owned → Prop) (m : Machine P) y k st b ids n start after z varied v q current rest,
+    (T : CellDomain) (m : Machine P) y k st b ids n start after z varied v q current rest,
     ReplayGiven c env J V den T m y k st b ids n start after z varied v q current rest →
     ∀ (u w u' : Machine P) (t : Strand P) (p : Place) (walk : Owned → List ObjId) (xs : List Pending),
       StepsAlone c env.solo b.starter.id (fun a => z <+: a.originOf b.starter.id) q w →
@@ -2479,7 +2479,7 @@ side, since that object lives in both runs (`SoloHeldObjectsLive`). -/
 def MemberReplayControl : Prop :=
   FrozenRootKept → SoloHeldObjectsLive → MemberReplayAccess → MemberReplayCleanup →
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
-    (T : Place → Owned → Prop) (m : Machine P) y k st b ids n start after z varied v q current rest,
+    (T : CellDomain) (m : Machine P) y k st b ids n start after z varied v q current rest,
     ReplayGiven c env J V den T m y k st b ids n start after z varied v q current rest →
     ∀ u w u', StepsAlone c env.solo b.starter.id (fun a => z <+: a.originOf b.starter.id) q w →
       ReplayAt c env b z varied v q current rest u w → stepBy c env.solo u z = some u' →
@@ -2495,7 +2495,7 @@ since every stored handle does. -/
 def MemberReplayStorage : Prop :=
   FrozenRootKept →
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
-    (T : Place → Owned → Prop) (m : Machine P) y k st b ids n start after z varied v q current rest,
+    (T : CellDomain) (m : Machine P) y k st b ids n start after z varied v q current rest,
     ReplayGiven c env J V den T m y k st b ids n start after z varied v q current rest →
     ∀ out, StepsAlone c env.solo b.starter.id (fun a => z <+: a.originOf b.starter.id) q out →
       ReplayAt c env b z varied v q current rest v out →
@@ -2512,7 +2512,7 @@ def MemberReplayStorage : Prop :=
 /-- Keep the same boundary machines for all cells. One segment runs
 one child's frames, and each link relates the actual returned copy to
 the values on entry to and return from those frames. -/
-inductive JoinSegments [Code C P] (c : C) (env : Env) (T : Place → Owned → Prop)
+inductive JoinSegments [Code C P] (c : C) (env : Env) (T : CellDomain)
     (m : Machine P) (y : StrandId) (st : Strand P) (b : MemberSite P) :
     List StrandId → Machine P → Machine P → Prop where
   | nil (q) : JoinSegments c env T m y st b [] q q
@@ -2520,7 +2520,7 @@ inductive JoinSegments [Code C P] (c : C) (env : Env) (T : Place → Owned → P
       StepsAlone c env.solo y (fun a => z <+: a.originOf y) q out →
       (∀ x : CellPart, b.Uses c env x →
         let p := st.reached x.cell
-        x.family.Leaves (T x.cell) x.family.initialCopy (q.store.get? p)
+        x.family.Leaves (T x) x.family.initialCopy (q.store.get? p)
           (m.store.get? (x.copy (z, 0))) (out.store.get? p)) →
       JoinSegments c env T m y st b zs out u →
       JoinSegments c env T m y st b (z :: zs) q u
@@ -2528,7 +2528,7 @@ inductive JoinSegments [Code C P] (c : C) (env : Env) (T : Place → Owned → P
 /-- The remaining path and the comparison at its end. Once the
 reduction agrees with every replayed target, the storage comparison
 also covers enclosing aggregates and other protected places. -/
-structure JoinOrdered [Code C P] (c : C) (env : Env) (T : Place → Owned → Prop) (m : Machine P)
+structure JoinOrdered [Code C P] (c : C) (env : Env) (T : CellDomain) (m : Machine P)
     (y : StrandId) (st : Strand P) (b : MemberSite P) (ids : List StrandId)
     (start after next : Machine P) (t : Strand P) (u : Machine P) : Prop where
   initial : ∀ x : CellPart, b.Uses c env x →
@@ -2547,7 +2547,7 @@ immediately after the isolated launch on this particular paused path.
 def MemberJoinOrder : Prop :=
   MemberJoinReplay →
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
-    (T : Place → Owned → Prop) (m : Machine P), MemberFacts c env J V den T m →
+    (T : CellDomain) (m : Machine P), MemberFacts c env J V den T m →
     ∀ y k st b ids n start after next t, JoinReady c env m y k st b ids n →
       MemberPosition c env b.before y k b.starter start n →
       stepBy c env.solo n y = some after → JoinLaunch b ids n after →
@@ -2567,7 +2567,7 @@ sees a varied copy value: #1163 moves them once to the varied start. -/
 /-- The inputs `MemberJoinOrder` gives, from the facts at the ready join to
 the committed reduction. -/
 structure JoinOrderInputs {Q : Type} [Code C P] (c : C) (env : Env) (J : Judges Q)
-    (V : Views Q) (den : Denotes Q) (T : Place → Owned → Prop) (m : Machine P) (y : StrandId)
+    (V : Views Q) (den : Denotes Q) (T : CellDomain) (m : Machine P) (y : StrandId)
     (k : MemberKey) (st : Strand P) (b : MemberSite P) (ids : List StrandId)
     (n start after next : Machine P) (t : Strand P) : Prop where
   facts : MemberFacts c env J V den T m
@@ -2581,7 +2581,7 @@ structure JoinOrderInputs {Q : Type} [Code C P] (c : C) (env : Env) (J : Judges 
 
 /-- What one child's isolated returns `u` and `v` share when its copies
 start from `s` and from `t`, as `MemberSite.Contributions` relates them. -/
-def JoinContribution (b : MemberSite P) (T : Place → Owned → Prop) (z : StrandId)
+def JoinContribution (b : MemberSite P) (T : CellDomain) (z : StrandId)
     (s t : Store) (u v : Machine P) : Prop :=
   v.strand? z = u.strand? z ∧ v.trace = u.trace ∧ v.origins = u.origins ∧
     v.objects = u.objects ∧ v.store.acts = u.store.acts ∧
@@ -2589,7 +2589,7 @@ def JoinContribution (b : MemberSite P) (T : Place → Owned → Prop) (z : Stra
       v.store.get? p = u.store.get? p) ∧
     ∀ x : CellPart, x.In b.cells →
       let p := x.copy (z, 0)
-      x.family.Leaves (T x.cell) (s.get? p) (t.get? p) (u.store.get? p) (v.store.get? p)
+      x.family.Leaves (T x) (s.get? p) (t.get? p) (u.store.get? p) (v.store.get? p)
 
 /-- The children replayed on the starter's isolated stack from the launch
 `after`, in entry order: `done` are replayed and `rest` remain at `q`. An
@@ -2597,7 +2597,7 @@ extension keeps the child's position `u` from the actual launch, its varied
 legal start and return `v`, the replay's input and result, and the link of
 every cell across the same two boundaries. Building one asks for no
 agreement at the eventual join. -/
-inductive JoinPrefix [Code C P] (c : C) (env : Env) (T : Place → Owned → Prop) (m : Machine P)
+inductive JoinPrefix [Code C P] (c : C) (env : Env) (T : CellDomain) (m : Machine P)
     (st : Strand P) (b : MemberSite P) (ids : List StrandId) (after : Machine P) :
     List StrandId → List StrandId → Machine P → Prop where
   | launch : JoinPrefix c env T m st b ids after [] ids after
@@ -2611,7 +2611,7 @@ inductive JoinPrefix [Code C P] (c : C) (env : Env) (T : Place → Owned → Pro
       JoinReplayed c env b z v q current frames out →
       (∀ x : CellPart, b.Uses c env x →
         let p := st.reached x.cell
-        x.family.Leaves (T x.cell) x.family.initialCopy (q.store.get? p)
+        x.family.Leaves (T x) x.family.initialCopy (q.store.get? p)
           (m.store.get? (x.copy (z, 0))) (out.store.get? p)) →
       JoinPrefix c env T m st b ids after (done ++ [z]) rest out
 
@@ -2644,7 +2644,7 @@ def JoinObjectInput [Code C P] (c : C) (env : Env) (b : MemberSite P) (z : Stran
 cut of the replay before the child's turn. -/
 def JoinChildrenFresh : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
-    (T : Place → Owned → Prop) (m : Machine P) y k st b ids n start after next t,
+    (T : CellDomain) (m : Machine P) y k st b ids n start after next t,
     JoinOrderInputs c env J V den T m y k st b ids n start after next t →
     ∀ z ∈ ids, ∀ o : ObjId, z <+: o.1 →
       b.start.obj? o = none ∧
@@ -2658,7 +2658,7 @@ its state root, so a comparison at that root rests on it. `absentStateRootsEmpty
 (`ConcurrencyProof/ObjectRoots.lean`) proves it. -/
 def AbsentStateRootsEmpty : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
-    (T : Place → Owned → Prop) (m : Machine P), MemberFacts c env J V den T m →
+    (T : CellDomain) (m : Machine P), MemberFacts c env J V den T m →
     ∀ o : ObjId,
       (∀ u, PassesThrough c env m u → u.obj? o = none → u.store.root? (.state o) = none) ∧
       ∀ y k start, MemberStart c env m y k start →
@@ -2681,7 +2681,7 @@ structure JoinStarted [Code C P] (c : C) (env : Env) (m : Machine P) (y : Strand
 through readiness. -/
 def MemberJoinStart : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
-    (T : Place → Owned → Prop) (m : Machine P) y k st b ids n start after next t,
+    (T : CellDomain) (m : Machine P) y k st b ids n start after next t,
     JoinOrderInputs c env J V den T m y k st b ids n start after next t →
     JoinStarted c env m y st b ids after
 
@@ -2711,7 +2711,7 @@ the four statements below. -/
 def MemberJoinInputs : Prop :=
   MemberJoinStart → MemberJoinPaths →
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
-    (T : Place → Owned → Prop) (m : Machine P) y k st b ids n start after next t,
+    (T : CellDomain) (m : Machine P) y k st b ids n start after next t,
     JoinOrderInputs c env J V den T m y k st b ids n start after next t →
     ∀ done z rest q, JoinPrefix c env T m st b ids after done (z :: rest) q →
     ∀ child key u, MemberPosition c env m z key child b.start u →
@@ -2781,7 +2781,7 @@ structure ChildSources (b : MemberSite P) (ids : List StrandId) (z : StrandId)
 accesses lie over its whole isolated run from the actual launch. -/
 def MemberChildSources : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
-    (T : Place → Owned → Prop) (m : Machine P) y k st b ids n start after next t,
+    (T : CellDomain) (m : Machine P) y k st b ids n start after next t,
     JoinOrderInputs c env J V den T m y k st b ids n start after next t →
     ∀ z ∈ ids, ∀ child key u, MemberPosition c env m z key child b.start u →
       ChildSources b ids z u
@@ -2792,7 +2792,7 @@ side of every context. A start passes only values [WAIT-3], so the
 references the run holds stay within the starter's context. -/
 def MemberChildLocal : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
-    (T : Place → Owned → Prop) (m : Machine P) y k st b ids n start after next t,
+    (T : CellDomain) (m : Machine P) y k st b ids n start after next t,
     JoinOrderInputs c env J V den T m y k st b ids n start after next t →
     ∀ z ∈ ids, ∀ child key u, MemberPosition c env m z key child b.start u →
       ∀ a, ChildOrdinaryAccess b z u a → ¬ OwnRoot z a.place.root →
@@ -2805,7 +2805,7 @@ access of a child's return outside its copies. -/
 def MemberJoinLaunchInputs : Prop :=
   MemberChildSources → MemberChildLocal →
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
-    (T : Place → Owned → Prop) (m : Machine P) y k st b ids n start after next t,
+    (T : CellDomain) (m : Machine P) y k st b ids n start after next t,
     JoinOrderInputs c env J V den T m y k st b ids n start after next t →
     ∀ z ∈ ids, ∀ child key u, MemberPosition c env m z key child b.start u →
       ∀ a, ChildOrdinaryAccess b z u a → PlaceAgrees after.store b.start.store a.place
@@ -2824,7 +2824,7 @@ isolated run from the actual launch leaves a child's inputs alone
 def MemberJoinSiblingsApart : Prop :=
   MemberChildSources →
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
-    (T : Place → Owned → Prop) (m : Machine P) y k st b ids n start after next t,
+    (T : CellDomain) (m : Machine P) y k st b ids n start after next t,
     JoinOrderInputs c env J V den T m y k st b ids n start after next t →
     ∀ z ∈ ids, ∀ z' ∈ ids, z ≠ z' → ∀ child key u child' key' u',
       MemberPosition c env m z key child b.start u →
@@ -2844,7 +2844,7 @@ others. `memberJoinObjects_of` gives it from the six statements after
 def MemberJoinObjects : Prop :=
   MemberJoinStart → MemberJoinPaths →
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
-    (T : Place → Owned → Prop) (m : Machine P) y k st b ids n start after next t,
+    (T : CellDomain) (m : Machine P) y k st b ids n start after next t,
     JoinOrderInputs c env J V den T m y k st b ids n start after next t →
     (∀ done z rest q, JoinPrefix c env T m st b ids after done (z :: rest) q →
       ∀ child key u, MemberPosition c env m z key child b.start u →
@@ -2862,7 +2862,7 @@ counts beneath the starter. With no entries the end is `after`. -/
 def MemberJoinSegments : Prop :=
   MemberJoinReplay → MemberJoinStart → MemberJoinPaths →
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
-    (T : Place → Owned → Prop) (m : Machine P) y k st b ids n start after next t,
+    (T : CellDomain) (m : Machine P) y k st b ids n start after next t,
     JoinOrderInputs c env J V den T m y k st b ids n start after next t →
     (∀ done z rest q, JoinPrefix c env T m st b ids after done (z :: rest) q →
       ∀ child key u, MemberPosition c env m z key child b.start u →
@@ -2879,7 +2879,7 @@ sibling's actual one. -/
 def MemberJoinStorage : Prop :=
   MemberJoinStart → MemberJoinPaths → MemberChildSources →
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
-    (T : Place → Owned → Prop) (m : Machine P) y k st b ids n start after next t,
+    (T : CellDomain) (m : Machine P) y k st b ids n start after next t,
     JoinOrderInputs c env J V den T m y k st b ids n start after next t →
     ∀ u, JoinPrefix c env T m st b ids after ids [] u → ∀ s, u.strand? y = some s →
       MemberControl next u t s →
@@ -2925,7 +2925,7 @@ every machine an execution passes through and on a member's run alone from
 an actual birth [EXEC-2]. -/
 def AbsentRootsEmpty : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
-    (T : Place → Owned → Prop) (m : Machine P), MemberFacts c env J V den T m →
+    (T : CellDomain) (m : Machine P), MemberFacts c env J V den T m →
     ∀ o : ObjId,
       (∀ u, PassesThrough c env m u → u.obj? o = none →
         u.store.root? (.frozen o) = none ∧ u.store.root? (.word o) = none) ∧
@@ -2938,7 +2938,7 @@ frozen and word inputs, given its ordinary ones. -/
 def JoinObjectInputsHold : Prop :=
   ObjectRootSteps → AbsentRootsEmpty → JoinChildrenFresh → MemberJoinStart → MemberJoinPaths →
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
-    (T : Place → Owned → Prop) (m : Machine P) y k st b ids n start after next t,
+    (T : CellDomain) (m : Machine P) y k st b ids n start after next t,
     JoinOrderInputs c env J V den T m y k st b ids n start after next t →
     ∀ done z rest q, JoinPrefix c env T m st b ids after done (z :: rest) q →
       ∀ child key u, MemberPosition c env m z key child b.start u →
@@ -2950,7 +2950,7 @@ than the launch or one a child created, selected or not. -/
 def JoinFrozenAgree : Prop :=
   ObjectRootSteps → AbsentRootsEmpty → JoinChildrenFresh → MemberJoinStart → MemberJoinPaths →
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
-    (T : Place → Owned → Prop) (m : Machine P) y k st b ids n start after next t,
+    (T : CellDomain) (m : Machine P) y k st b ids n start after next t,
     JoinOrderInputs c env J V den T m y k st b ids n start after next t →
     ∀ u, JoinPrefix c env T m st b ids after ids [] u → ∀ s, u.strand? y = some s →
       MemberControl next u t s →
@@ -2965,7 +2965,7 @@ one a child created, selected or not. #1639 proves it. -/
 def JoinWordsAgree : Prop :=
   ObjectRootSteps → AbsentRootsEmpty → JoinChildrenFresh → MemberJoinStart → MemberJoinPaths →
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
-    (T : Place → Owned → Prop) (m : Machine P) y k st b ids n start after next t,
+    (T : CellDomain) (m : Machine P) y k st b ids n start after next t,
     JoinOrderInputs c env J V den T m y k st b ids n start after next t →
     ∀ u, JoinPrefix c env T m st b ids after ids [] u → ∀ s, u.strand? y = some s →
       MemberControl next u t s →
@@ -2980,7 +2980,7 @@ reductions to preserve one another's locations. Resume at an ordinary
 position on the same isolated path, after executing the site in order. -/
 def MemberJoinTransfers : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
-    (T : Place → Owned → Prop) (m : Machine P), MemberFacts c env J V den T m →
+    (T : CellDomain) (m : Machine P), MemberFacts c env J V den T m →
     ∀ y k st b ids n, (y, k) ∈ m.members → k.taken = true → m.ended = none →
       MemberWaiting c env m y k st b ids n → st.completed = false →
       waitingAtJoin m ids = none → TargetsProtected c env m y b →
@@ -2992,7 +2992,7 @@ def MemberJoinTransfers : Prop :=
 the cover of that machine's trace with its own object records. -/
 def MemberFactsRestrict : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
-    (T : Place → Owned → Prop) (m : Machine P), MemberFacts c env J V den T m →
+    (T : CellDomain) (m : Machine P), MemberFacts c env J V den T m →
     ∀ u, PassesThrough c env m u → MemberFacts c env J V den T u
 
 /-- #1134. Each step of an unended prefix keeps old entries. Host production adds none.
@@ -3001,7 +3001,7 @@ requires all its new entries to be taken, since in-order frames also
 have member keys. -/
 def MemberBirths : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
-    (T : Place → Owned → Prop) (m next : Machine P) (src : StepSource),
+    (T : CellDomain) (m next : Machine P) (src : StepSource),
     MemberFacts c env J V den T m → MemberFacts c env J V den T next →
     m.ended = none → next.ended = none → stepAt c env m src = some next →
       (∀ pair ∈ m.members, pair ∈ next.members) ∧
@@ -3017,7 +3017,7 @@ with both endpoints of the isolated path unchanged. OutsidePreserves
 accounts for writes at production, before the waiting context resumes. -/
 def MemberOtherSteps : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
-    (T : Place → Owned → Prop) (m next : Machine P) (src : StepSource),
+    (T : CellDomain) (m next : Machine P) (src : StepSource),
     MemberFacts c env J V den T m → MemberFacts c env J V den T next →
     m.ended = none → next.ended = none → stepAt c env m src = some next →
     ∀ y k st, (y, k) ∈ m.members → k.taken = true →
@@ -3050,7 +3050,7 @@ def MemberPrefixFamily [Code C P] (c : C) (env : Env) (m : Machine P)
 never returns. The assignment is chosen before looking up any member. -/
 def MemberPrefixPositions : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
-    (T : Place → Owned → Prop) (m : Machine P), MemberFacts c env J V den T m →
+    (T : CellDomain) (m : Machine P), MemberFacts c env J V den T m →
     m.ended = none → ∃ birth, MemberPrefixFamily c env m birth
 
 /-- #1132. The induction over finite prefixes, from the restriction, the
@@ -3062,7 +3062,7 @@ def MemberPrefixInduction : Prop :=
 /-- The comparison needed at a step follows from the prefix family (#1035). -/
 def MemberPrefixesMatch : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
-    (T : Place → Owned → Prop) (m : Machine P), MemberFacts c env J V den T m →
+    (T : CellDomain) (m : Machine P), MemberFacts c env J V den T m →
     ∀ y k (st : Strand P), (y, k) ∈ m.members → k.taken = true → m.ended = none →
       m.strand? y = some st → st.completed = false → MemberComparison c env m y k st
 
@@ -3071,7 +3071,7 @@ the source judgments, individual isolated runs and the prefix already
 taken. The first member need never return [PAR-1, PAR-2]. -/
 def TakenMemberStepsDefined : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
-    (T : Place → Owned → Prop) (m : Machine P), MemberFacts c env J V den T m →
+    (T : CellDomain) (m : Machine P), MemberFacts c env J V den T m →
     ∀ (y : StrandId) (k : MemberKey), (y, k) ∈ m.members → k.taken = true →
       ∀ why, stepStrand c env m y ≠ .stop (.stuck why)
 

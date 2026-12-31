@@ -30,12 +30,14 @@ def Unwritten : Row P → Prop
   | .outside _ | .finish _ => True
   | .write .. | .claim .. => False
 
-private theorem unwritten_row : OperandRelation (fun (r : Row P) (_ : Row P) => Unwritten r) where
+theorem unwritten_row : OperandRelation (fun (r : Row P) (_ : Row P) => Unwritten r) where
   outside := fun _ => trivial
   read := fun _ {_ _} h => h
   consume := fun _ {_ _} _ h => h
 
-private theorem prefix_unwritten {r : StrandReach} {start row : Row P} {s u : Store} {es : List RowEvent}
+/-- A row whose operands do not write has written nothing on the way to any of
+its instructions. -/
+theorem prefix_unwritten {r : StrandReach} {start row : Row P} {s u : Store} {es : List RowEvent}
     (path : RowPrefix r start s row u es) (first : Unwritten start) :
     Unwritten row ∧ ∀ a ∈ RowEvent.accesses es, a.kind ≠ .write := by
   induction path with
@@ -255,7 +257,7 @@ theorem resolution_done {D Ty : Type} [Code D SourcePt] [DecidableEq Ty]
   have begun : ∀ b ∈ binders, b ∈ (Ev.atomicBegin n p guard).begun := by
     intro b hb
     obtain ⟨x, eq⟩ := SelectionKept.access_of d.toRowRun (made b hb)
-    obtain ⟨⟨y, hy, dest, _⟩, _⟩ := RowShares.begin_write d.toRowContext only x
+    obtain ⟨⟨y, hy, dest, _⟩, _⟩ := RowShares.begin_write d.toRowContext.toInput only x
       (by rw [eq]; exact fun h => by cases h)
     rw [eq] at dest
     rw [show b = y from (Root.binding.inj (congrArg Place.root dest)).2]

@@ -3,6 +3,7 @@ import Fixtures.RowsRealized
 import Whitefoot.Literal
 import Whitefoot.RaceByEvents
 import Whitefoot.SiteLaunches
+import Whitefoot.SoloOffsets
 
 /-! # The place a view names for an offset its iteration computes
 
@@ -109,15 +110,15 @@ def alone : Nat → Machine SourcePt → List (Option Nat) → Machine SourcePt 
     | some m' => alone n m' (seenAt second element.fn element.offsets m' seen)
     | none => (m, seen)
 
-theorem alone_seen : ∀ (n : Nat) (m : Machine SourcePt) (seen : List (Option Nat)),
-    OffsetsSeen code env second element.fn element.offsets started m seen →
-    OffsetsSeen code env second element.fn element.offsets started (alone n m seen).1 (alone n m seen).2
-  | 0, _, _, h => h
-  | n + 1, m, seen, h => by
+theorem alone_seen {initial : Ledger} : ∀ (n : Nat) (m : Machine SourcePt) (seen : List (Option Nat)) (L : Ledger),
+    OffsetsSeen code env second element.fn element.offsets started initial m seen L →
+    ∃ L', OffsetsSeen code env second element.fn element.offsets started initial (alone n m seen).1 (alone n m seen).2 L'
+  | 0, _, _, _, h => ⟨_, h⟩
+  | n + 1, m, seen, _, h => by
     unfold alone
     cases step : stepBy code env.solo m second with
-    | none => exact h
-    | some m' => exact alone_seen n m' _ (.step h step)
+    | none => exact ⟨_, h⟩
+    | some m' => exact alone_seen n m' _ _ (.step h step)
 
 def firstSeen : List (Option Nat) := seenAt second element.fn element.offsets started []
 
@@ -170,18 +171,16 @@ theorem starts : MemberStarts code env atLaunch (frameOf atLaunch) 1 second star
     obtain ⟨⟨⟨rfl, new⟩, taken⟩, index⟩ := ok
     exact ⟨key, mem, new, taken, index⟩
 
-/-- The view's `a[k]` stands, for the second iteration, for the element that
-iteration writes when it reaches the statement: the array's last. -/
-theorem second_element : launchDenotes reading atLaunch (frameOf atLaunch) 1 element (slot 2) ∧
-    written = [slot 2] := by
-  refine ⟨⟨?_, element.loc, two, rfl, ⟨?_, second, started, writing.1, writing.2, starts, alone_seen _ _ _ .start, ?_, ?_⟩,
-    ⟨by decide +kernel, by decide +kernel⟩, ?_⟩, by decide +kernel⟩
-  · have listed : (((reading.views (frameOf atLaunch).point).member 1).accesses.any (·.place == some element)) = true := by
-      decide +kernel
-    obtain ⟨u, mem, same⟩ := List.any_eq_true.mp listed
-    exact ⟨u, mem, beq_iff_eq.mp same⟩
+example : ¬ NoneTaken started := by
+  obtain ⟨_, _, _, taken⟩ := starts.entryAt launching.1
+  exact taken
+
+private theorem second_value : SiteValue code env atLaunch (frameOf atLaunch) 1 element two := by
+  obtain ⟨L, trace⟩ := alone_seen (initial := (ledgerAt code env atLaunch).step code.code.base.params
+    code.code.base.source atLaunch (.strand (frameOf atLaunch).act.1) started) toWrite _ _ _ .start
+  refine ⟨?_, second, started, writing.1, writing.2, starts, L, trace, ?_, ?_⟩
   · intro i o at_ given
-    have read : element.offsets.all SiteOffset.isRead = true := by decide +kernel
+    have read : element.offsets.all element.localOffset = true := by decide +kernel
     have own := List.all_eq_true.mp read o (List.mem_of_getElem? at_)
     rw [given] at own
     cases own
@@ -190,7 +189,26 @@ theorem second_element : launchDenotes reading atLaunch (frameOf atLaunch) 1 ele
     have within : i < element.offsets.length := (List.getElem?_eq_some_iff.mp at_).1
     have only : i = 0 := Nat.lt_one_iff.mp within
     subst only
+    have read : element.offsets.all SiteOffset.isRead = true := by decide +kernel
+    rw [memberOffset, ite_eq_left (List.all_eq_true.mp read o (List.mem_of_getElem? at_))]
     decide +kernel
+
+example : ∃ y u, offsetAt y element.fn u (.value (binderName "k" [1, 0, 0]) [1, 0, 1]) = some 2 := by
+  obtain ⟨a, values⟩ := SoloOffset.actual second_value
+  have hit : element.offsets[0]? = some (.value (binderName "k" [1, 0, 0]) [1, 0, 1]) := rfl
+  obtain ⟨u, _, _, _, read, _⟩ := a.origin hit rfl (values 0 _ hit)
+  exact ⟨a.strand, u, read⟩
+
+/-- The view's `a[k]` stands, for the second iteration, for the element that
+iteration writes when it reaches the statement: the array's last. -/
+theorem second_element : launchDenotes reading atLaunch (frameOf atLaunch) 1 element (slot 2) ∧
+    written = [slot 2] := by
+  refine ⟨⟨?_, element.loc, two, rfl, second_value,
+    ⟨by decide +kernel, by decide +kernel⟩, ?_⟩, by decide +kernel⟩
+  · have listed : (((reading.views (frameOf atLaunch).point).member 1).accesses.any (·.place == some element)) = true := by
+      decide +kernel
+    obtain ⟨u, mem, same⟩ := List.any_eq_true.mp listed
+    exact ⟨u, mem, beq_iff_eq.mp same⟩
   · have selected : ((element.loc.duringCall.select (reading.cells (frameOf atLaunch).point) two
         (reading.store atLaunch (frameOf atLaunch)) (frameOf atLaunch).act
         (reading.targets atLaunch (frameOf atLaunch))).any fun sel =>
@@ -199,5 +217,14 @@ theorem second_element : launchDenotes reading atLaunch (frameOf atLaunch) 1 ele
     obtain ⟨sel, here, inside⟩ := any_some selected
     obtain ⟨x, mem, same⟩ := List.any_eq_true.mp inside
     exact ⟨sel, here, x, mem, (beq_iff_eq.mp same).symm⟩
+
+/-- The value 2 comes from a read along the second member's own trace.
+No launch input or sibling can supply it. -/
+example : ∃ u, offsetAt second element.fn u (.value (binderName "k" [1, 0, 0]) [1, 0, 1]) = some 2 := by
+  obtain ⟨L, trace⟩ := alone_seen (initial := (ledgerAt code env atLaunch).step code.code.base.params
+    code.code.base.source atLaunch (.strand (frameOf atLaunch).act.1) started) toWrite _ _ _ .start
+  obtain ⟨u, _, _, _, read, _⟩ := trace.lastRead
+    (i := 0) (o := .value (binderName "k" [1, 0, 0]) [1, 0, 1]) (v := 2) rfl (by decide +kernel)
+  exact ⟨u, read⟩
 
 end SiteLaunches

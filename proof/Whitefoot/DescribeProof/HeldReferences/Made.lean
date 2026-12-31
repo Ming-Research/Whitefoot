@@ -26,9 +26,10 @@ theorem tracked_reached {st : State σ} {v : SValuation} {s : Store} {A : Place 
   obtain ⟨tg, one, settled⟩ := was h t ty content typed ref known
   exact ⟨tg, one, settled_more (fun _ _ => reached_mem) (fun _ _ at_ => at_) settled⟩
 
-theorem alive_reached (laws : StateLaws σ) {st : State σ} {v : SValuation} {a : ArrivalAt σ} {A : Place → σ.Ty → Prop}
-    (al : Alive σ st v a A) : Alive σ st v a (Reached σ a.store A) := by
-  refine ⟨aligned_reached laws al.aligned, ?_, ?_, ?_, fun r ver p mem at_ valid => tracked_reached (al.held r ver p mem at_ valid),
+theorem aliveWith_reached (laws : StateLaws σ) {st : State σ} {v : SValuation} {a : ArrivalAt σ} {A : Place → σ.Ty → Prop}
+    {tr out : String → Prop} (al : AliveWith σ st v a A tr) (move : ∀ x, tr x → out x) :
+    AliveWith σ st v a (Reached σ a.store A) out := by
+  refine ⟨aligned_reached laws al.aligned, ?_, ?_, ?_, fun r ver p mem at_ valid => move _ (al.held r ver p mem at_ valid),
     al.refers, al.clean, al.plain, al.own, al.apart, al.filled⟩
   · rintro x tx ⟨u, tu, one, way⟩
     obtain ⟨y, mem, over⟩ := al.inside u tu one
@@ -39,6 +40,10 @@ theorem alive_reached (laws : StateLaws σ) {st : State σ} {v : SValuation} {a 
   · intro r ver d p h ty mem formal entered at_ valid captured typed x hx
     obtain ⟨spot, word⟩ := al.passed r ver d p h ty mem formal entered at_ valid captured typed x hx
     exact ⟨placed_same spot, fun w => word ((placed_led spot (ledFrom_self a.store x.1 x.2)).2 w)⟩
+
+theorem alive_reached (laws : StateLaws σ) {st : State σ} {v : SValuation} {a : ArrivalAt σ} {A : Place → σ.Ty → Prop}
+    (al : Alive σ st v a A) : Alive σ st v a (Reached σ a.store A) := by
+  exact aliveWith_reached laws al (fun _ => tracked_reached)
 
 /-! ## The act -/
 

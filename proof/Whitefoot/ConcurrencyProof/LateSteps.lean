@@ -254,7 +254,7 @@ theorem stateRoot {k : ObjKind} {i : ObjId} (h : k.root i = .state o) : k = .sha
 
 section Reached
 
-variable [Code C P] {c : C} {E : Env} {J : Judges Q} {T : Place → Owned → Prop} {src : StepSource}
+variable [Code C P] {c : C} {E : Env} {J : Judges Q} {T : CellDomain} {src : StepSource}
 
 theorem prefixStep (reach : Reaches c E (Machine.start c) u) (step : stepAt c E u src = some v) :
     u.trace.toList <+: v.trace.toList :=
