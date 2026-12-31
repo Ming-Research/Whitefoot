@@ -105,7 +105,9 @@ README.zh-CN.md                                 read        read      -      -  
 .github/proof-cache.pl                          -           -         read   -
 .github/proof-check.sh                          -           -         read   -
 .github/proof-join.sh                           -           -         read   -
+.github/proof-share.pl                          -           -         read   -
 .github/proof-sources.pl                        -           -         read   -
+.github/actions/proof-share                     -           -         read   -
 .github/test-proof-cache.sh                     -           -         read   -
 #
 # What no job of the sanitizers or the I/O hosts reads.
