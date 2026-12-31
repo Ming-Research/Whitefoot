@@ -30,8 +30,9 @@ class Run {
   constructor() { this.store = at(`run-${runs++}`); this.artifacts = []; this.tried = []; fs.mkdirSync(this.store); }
 
   // A machine's client. `upload` says what becomes of an upload: '' is stored,
-  // 'answer' is stored with no answer, and 'lost' is not stored. `download` may
-  // fail, or never end, for an artifact by its name.
+  // 'answer' is stored with no answer, 'lost' is not stored, and 'stuck' is not
+  // stored and never ends. `download` may fail, or never end, for an artifact by
+  // its name.
   client(upload, download) {
     return {
       listArtifacts: async () => ({ artifacts: [...this.artifacts] }),
@@ -40,6 +41,7 @@ class Run {
         this.tried.push(name);
         const fate = upload(name);
         if (fate === 'lost') throw new Error('no answer');
+        if (fate === 'stuck') return new Promise(() => {});
         const kept = path.join(this.store, name);
         fs.copyFileSync(file, kept);
         this.artifacts.push({ name, file: kept, base: path.basename(file), id: this.artifacts.length, size: 1 });
@@ -70,7 +72,10 @@ class Run {
     const late = Date.now() + Math.min(until, 30000);
     while (!divided() && Date.now() < late) await new Promise((done) => setTimeout(done, 50));
     for (const one of machines) fs.writeFileSync(path.join(place(one), 'end'), '');
-    await Promise.all(running);
+    // An exchange that a call holds up never ends, and its machine has no plan.
+    let timer;
+    await Promise.race([Promise.all(running), new Promise((done) => { timer = setTimeout(done, 5000); })]);
+    clearTimeout(timer);
     assert.equal(new Set(this.tried).size, this.tried.length, 'a name was uploaded twice');
     return machines.map((one) => (fs.existsSync(path.join(place(one), 'plan')) ? fs.readFileSync(path.join(place(one), 'plan'), 'utf8') : ''));
   }
@@ -83,6 +88,10 @@ function alike(what, given) {
   return modules(given[0]);
 }
 const isPlan = (name) => name.includes('-plan-');
+// What these cases find is told together at the end, so that one does not hide
+// another.
+const wrong = [];
+const noting = (check) => { try { check(); } catch (error) { wrong.push(error.message); } };
 
 // The cases run at once, since each mostly waits.
 const first = new Run();
@@ -122,6 +131,28 @@ await Promise.all([
       { upload: (one, name) => (isPlan(name) && !failed++ ? fate : '') }));
     assert.ok(failed, 'no upload of the division failed');
   }),
+  // A machine's speed is of use to machine 0 alone, and none has to come. So an
+  // upload of it that hangs keeps the division from no machine.
+  ...[0, 2].map(async (stuck) => {
+    const given = await new Run().attempt(1, [2, 2, 4],
+      { upload: (one, name) => (one === stuck && name.includes('-speed-') ? 'stuck' : ''), decideAfter: 500, until: 5000 });
+    const what = `the upload of the speed of machine ${stuck} never ends`;
+    noting(() => assert.ok(given.every(Boolean), `${what}: no division came to machines ${[0, 1, 2].filter((one) => !given[one])}`));
+    noting(() => assert.ok(new Set(given.filter(Boolean)).size <= 1, `${what}: the machines have different divisions`));
+  }),
+  (async () => {
+    // The first upload of the division fails, but leaves an artifact that is
+    // listed and cannot be fetched. An upload that failed goes out again, so
+    // there is a second copy with the same bytes to take.
+    const run = new Run();
+    let failed = 0;
+    const given = await run.attempt(1, [2, 2, 4], {
+      upload: (one, name) => (isPlan(name) && !failed++ ? 'answer' : ''),
+      download: (name) => { if (isPlan(name) && name === run.artifacts.find((one) => isPlan(one.name)).name) throw new Error('cannot be fetched'); },
+      until: 5000,
+    });
+    noting(() => alike('the first upload of the division fails and leaves what cannot be fetched', given));
+  })(),
   (async () => {
     // Only machine 0 divides.
     const run = new Run();
@@ -228,3 +259,27 @@ for (const room of [79, 118, 158]) {
     }
   }
 }
+
+// The same where the work is uneven: three fifths of the modules in the first
+// tenth of the build, and the rest at even steps, as where a long chain comes last.
+for (const room of [79, 118, 158]) {
+  for (const estimate of [300, 1000, 3000]) {
+    for (const slowness of [1, 2, 3]) {
+      const build = estimate * slowness;
+      let count = 0;
+      let last = 0;
+      let given = 0;
+      for (let time = 0; time <= Math.min(build, 5700); time += 0.5) {
+        const gone = time / build;
+        const made = Math.floor(470 * (gone < 0.1 ? 6 * gone : 0.6 + (0.4 * (gone - 0.1)) / 0.9));
+        const wait = pause({ elapsed: 1000 * time, estimate: 1000 * estimate, done: made / 470, remaining: 470 - made, left: room - count }, 5000);
+        if (made === given || 1000 * (time - last) < wait) continue;
+        given = made;
+        last = time;
+        count++;
+      }
+      noting(() => assert.ok(count < room, `a machine with room for ${room} and an estimate of ${estimate} s that makes most modules early in ${build} s gave ${count} pieces`));
+    }
+  }
+}
+assert.deepEqual(wrong, []);
