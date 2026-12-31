@@ -135,7 +135,7 @@ def Came (src : Source) (ms : List (Machine SourcePt)) (x : ActId × SourcePt) :
     (Aside src x.2 ∨ ∃ n rest g, (n :: rest) <:+ ms ∧ Ready n x.1.1 g ∧ g.act = x.1)
 
 theorem aside_came {a : ActId} {e : SourcePt} (h : Aside src e) : Came src ms (a, e) :=
-  ⟨fun f fn => (h f fn).2, .inl h⟩
+  ⟨fun f fn => (h f fn).2.1, .inl h⟩
 
 theorem came_later {x : ActId × SourcePt} {m : Machine SourcePt} (h : Came src ms x) : Came src (m :: ms) x :=
   ⟨h.1, h.2.imp_right fun ⟨n, rest, g, sub, there⟩ => ⟨n, rest, g, sub.trans (List.suffix_cons _ _), there⟩⟩
@@ -288,7 +288,7 @@ theorem ready_leads {w : Witness R} {permits : HostPermits} {m : Machine SourceP
     · obtain ⟨refs, rfl⟩ := (prep _ _).1 _ _ _ ran
       refine ⟨fun n mem => ?_, fun _ mem => nomatch mem⟩
       obtain rfl := List.mem_singleton.mp mem
-      exact ⟨rfl, ⟨fun _ _ inside => .inl inside, fit fn H.fn_, RunChains.near_same, RunChains.around_same⟩⟩
+      exact ⟨rfl, ⟨fun _ _ inside => .inl inside, fit fn H.fn_, RunChains.near_same, .inr rfl⟩⟩
     · rw [row] at ran
       exact own_execRow_finishes reach (header_continues (R := R) (src := src) phase (fit fn H.fn_) _) ran
   refine ⟨fun ctl ends => ⟨fun n mem f found => ?_, (follows ctl ends).2⟩, fn, H.fn_, H.caller, follows⟩
