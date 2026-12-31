@@ -1,4 +1,6 @@
-import Whitefoot.StateProof.CallWrites.Fold
+module
+
+public import Whitefoot.StateProof.CallWrites.Fold
 
 /-!
 # What a root's agreement takes of a returned call
@@ -9,6 +11,9 @@ give STATE-1's agreement of a root after the call from what its version
 became, and `reads_kept` says that a root no place was written through reads
 what it read, both by comparing the parts the state observes (`region_alike`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

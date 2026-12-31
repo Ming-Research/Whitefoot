@@ -1,11 +1,16 @@
-import Whitefoot.ExpansionLimit
-import Whitefoot.TypeProof.SelectedArguments
+module
+
+public import Whitefoot.ExpansionLimit
+public import Whitefoot.TypeProof.SelectedArguments
 
 /-! # The numbers of shared subterms
 
 A row stands for one term, and no two rows stand for the same one. So two
 vectors with numbers in one table are equal exactly when their numbers are.
 Each visited node makes at most one lookup, which reads each row once. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ExpansionLimit
 
@@ -92,7 +97,7 @@ theorem Named.append (h : Named rows is xs) (l : List Row) : Named (rows ++ l) i
       simp only [List.map_cons, List.cons.injEq] at h ⊢
       exact ⟨termAt_append l h.1, ih h.2⟩
 
-private theorem Stands.append (h : Stands rows n a) (l : List Row) : Stands (rows ++ l) n a := by
+theorem Stands.append (h : Stands rows n a) (l : List Row) : Stands (rows ++ l) n a := by
   cases n with
   | atom => exact h
   | nominal | function =>
@@ -102,7 +107,7 @@ private theorem Stands.append (h : Stands rows n a) (l : List Row) : Stands (row
     obtain ⟨x, y, eq, hx, hy⟩ := h
     exact ⟨x, y, eq, termAt_append l hx, termAt_append l hy⟩
 
-private theorem Stands.term (h : Stands rows n a) (g : Stands rows n b) : a = b := by
+theorem Stands.term (h : Stands rows n a) (g : Stands rows n b) : a = b := by
   cases n with
   | atom => exact Eq.trans h.1 (Eq.symm g.1)
   | nominal | function =>
@@ -118,7 +123,7 @@ private theorem Stands.term (h : Stands rows n a) (g : Stands rows n b) : a = b 
     cases hw
     rfl
 
-private theorem Stands.node (sound : Sound rows) (h : Stands rows n a) (g : Stands rows m a) : n = m := by
+theorem Stands.node (sound : Sound rows) (h : Stands rows n a) (g : Stands rows m a) : n = m := by
   cases n with
   | atom b =>
     obtain ⟨rfl, hb⟩ := h

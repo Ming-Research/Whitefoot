@@ -1,8 +1,13 @@
-import Whitefoot.ReadProgram.StateInputs
-import Whitefoot.StateProof.CallReads
-import Whitefoot.Permission
+module
+
+public import Whitefoot.ReadProgram.StateInputs
+public import Whitefoot.StateProof.CallReads
+public import Whitefoot.Permission
 
 /-! # Finite walks of declared calls and boundaries (CALL-6, PAR-1) -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram
 
@@ -10,7 +15,7 @@ section Walk
 
 variable {α : Type} (step : List α → List α) (edge : α → α → Prop)
 
-private def rounds : Nat → List α → List α
+def rounds : Nat → List α → List α
   | 0, xs => xs
   | n + 1, xs => rounds n (step xs)
 
@@ -58,7 +63,7 @@ private theorem closed [DecidableEq α] (one : ∀ xs y, y ∈ step xs ↔ y ∈
 
 end Walk
 
-private def more (next : String → List String) (xs : List String) :=
+def more (next : String → List String) (xs : List String) :=
   xs ++ (xs.flatMap next).eraseDups.filter (!xs.contains ·)
 
 private theorem toRounds (next : String → List String) (n : Nat) (xs : List String) :

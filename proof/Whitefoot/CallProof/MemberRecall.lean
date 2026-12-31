@@ -1,7 +1,9 @@
-import Whitefoot.CallProof.KeptPaths
-import Whitefoot.MemberSelections
-import Whitefoot.MemberRowsProof
-import Whitefoot.RowStops
+module
+
+public import Whitefoot.CallProof.KeptPaths
+public import Whitefoot.MemberSelections
+public import Whitefoot.MemberRowsProof
+public import Whitefoot.RowStops
 
 /-!
 # A call's reference bindings during an in-order run
@@ -10,6 +12,9 @@ Keep the names at the call for both stores. An exchange can put the
 source binding in a waiting member, so test the activation after naming
 the root, but look up the binding in the original stores.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 

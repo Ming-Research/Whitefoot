@@ -1,8 +1,13 @@
-import Whitefoot.SiteTypes
-import Whitefoot.CarriedLimitProofs
-import Whitefoot.ChapterSettingProof.Parts
+module
+
+public import Whitefoot.SiteTypes
+public import Whitefoot.CarriedLimitProofs
+public import Whitefoot.ChapterSettingProof.Parts
 
 /-! # The carried list used at an overlap site -/
+
+@[expose] public section
+
 
 namespace Kernel.SiteTypes
 

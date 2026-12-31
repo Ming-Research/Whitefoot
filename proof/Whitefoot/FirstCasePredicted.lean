@@ -1,6 +1,15 @@
-import Whitefoot.FirstCaseState
-import Whitefoot.ReadyArrivalsProof
-import Whitefoot.WalkTests
+module
+
+import all Init.Data.String.TakeDrop
+import all Init.Data.String.Slice
+import all Init.Data.String.Pattern.String
+import all Init.Data.String.Pattern.Basic
+import all Init.Data.String.Defs
+import all Init.Data.Repr
+import all Init.Data.ToString.Extra
+public import Whitefoot.FirstCaseState
+public import Whitefoot.ReadyArrivalsProof
+public import Whitefoot.WalkTests
 
 /-!
 # The first case's states against the independent prediction
@@ -21,6 +30,9 @@ states it in either order, and its negation states the negated comparison.
 A root's content equal to a constant is stated where the root's version
 holds that constant or a fact states the equality.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

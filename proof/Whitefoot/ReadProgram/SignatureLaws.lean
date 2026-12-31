@@ -1,6 +1,11 @@
-import Whitefoot.ReadProgram.ContextLaws
-import Whitefoot.ReadProgram.SignatureNames
-import Whitefoot.ReadProgram.ContractBlockLaws
+module
+
+public import Whitefoot.ReadProgram.ContextLaws
+public import Whitefoot.ReadProgram.SignatureNames
+public import Whitefoot.ReadProgram.ContractBlockLaws
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram.Declarations
 

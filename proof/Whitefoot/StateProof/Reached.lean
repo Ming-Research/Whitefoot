@@ -1,7 +1,9 @@
-import Whitefoot.RegionReads
-import Whitefoot.StateProof.Frozen
-import Whitefoot.StateProof.RowPlaces
-import Whitefoot.ViewsProof.DuringCall
+module
+
+public import Whitefoot.RegionReads
+public import Whitefoot.StateProof.Frozen
+public import Whitefoot.StateProof.RowPlaces
+public import Whitefoot.ViewsProof.DuringCall
 
 /-!
 # A region read as a call reaches it
@@ -11,6 +13,9 @@ its removals or appends reach. The state reads the part so (`RowRegion.reached`)
 and chapter 9 the path (`stepsDuringCall`). A region that goes the way of a path
 goes, read so, the way of the path read so (`goes_during`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

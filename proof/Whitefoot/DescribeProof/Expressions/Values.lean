@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Expressions.Borrows
-import Whitefoot.DescribeProof.Expressions.Constructions
-import Whitefoot.DescribeProof.Forms.Simple
+module
+
+public import Whitefoot.DescribeProof.Expressions.Borrows
+public import Whitefoot.DescribeProof.Expressions.Constructions
+public import Whitefoot.DescribeProof.Forms.Simple
 
 /-!
 # The end of an expression (part L8, #2182)
@@ -11,6 +13,9 @@ Operations and constructions already have this condition for their operands
 from the reading. Only an exchange has writes after its operands. Its case
 is supplied by the walker.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

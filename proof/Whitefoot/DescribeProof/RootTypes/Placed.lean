@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.RootTypes.Walk
-import Whitefoot.DescribeProof.Forms.Points
-import Whitefoot.DescribeProof.Transfers
+module
+
+public import Whitefoot.DescribeProof.RootTypes.Walk
+public import Whitefoot.DescribeProof.Forms.Points
+public import Whitefoot.DescribeProof.Transfers
 
 /-!
 # A function's code in the code of an accepted program (#2031)
@@ -11,6 +13,9 @@ to what the source gives a header, and leave its counted binder as it is
 (`Counts`). Each list of acts of the program's code is one of a function's
 (`transfers_parts`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.RootTypes
 

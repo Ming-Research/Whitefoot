@@ -1,6 +1,8 @@
-import Whitefoot.StateProof.CallWrites.Fold
-import Whitefoot.StateProof.DomainAtom
-import Whitefoot.StateProof.Header.Names
+module
+
+public import Whitefoot.StateProof.CallWrites.Fold
+public import Whitefoot.StateProof.DomainAtom
+public import Whitefoot.StateProof.Header.Names
 
 /-!
 # What a write through a reference writes is a place its changes name (STATE-5, #2128)
@@ -15,6 +17,9 @@ location, so one of them names what is written.
 - `address_named`: the part a path below a reference leads to.
 - `row_named`: the parts an entry of a call's row selects.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

@@ -1,6 +1,11 @@
-import Whitefoot.ReadProgram.Written
+module
+
+public import Whitefoot.ReadProgram.Written
 
 /-! # What an owned operand and a borrowed place contribute to the state -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram.Laws
 open ReadBodies

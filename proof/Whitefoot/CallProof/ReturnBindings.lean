@@ -1,8 +1,10 @@
-import Whitefoot.EventReads
-import Whitefoot.SafetyPremises.Composition
-import Whitefoot.DescribeProof.LoopRows
-import Whitefoot.MemberSteps
-import Whitefoot.TypingStatements
+module
+
+public import Whitefoot.EventReads
+public import Whitefoot.SafetyPremises.Composition
+public import Whitefoot.DescribeProof.LoopRows
+public import Whitefoot.MemberSteps
+public import Whitefoot.TypingStatements
 
 /-!
 # Values read and returned by an ordered member
@@ -12,6 +14,9 @@ another member. A write may target that same activation, but then it
 writes back exactly the value just read. Thus all later reads of member
 bindings agree with the store at the start of the row.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Loop
 

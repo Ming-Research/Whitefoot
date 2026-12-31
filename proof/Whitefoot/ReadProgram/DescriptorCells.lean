@@ -1,13 +1,18 @@
-import Whitefoot.ReadProgram.StateInputs
-import Whitefoot.StatePlacesProof
+module
+
+public import Whitefoot.ReadProgram.StateInputs
+public import Whitefoot.StatePlacesProof
 
 /-! # Agreement of the place reader with the descriptor of the storage type -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram
 
 local instance descriptorTyEq : DecidableEq Ty := Ty.decEq
 
-private def ownerIs (actual : Option MT) (t : Ty) : Bool :=
+def ownerIs (actual : Option MT) (t : Ty) : Bool :=
   decide (actual = some (MT.owned t))
 
 /-- Check the owner type itself. This also compares the two subscript

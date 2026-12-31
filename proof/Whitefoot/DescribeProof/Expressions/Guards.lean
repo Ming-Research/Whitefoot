@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Expressions.GuardSite
-import Whitefoot.DescribeProof.Expressions.Taken
-import Whitefoot.SourceGuards
+module
+
+public import Whitefoot.DescribeProof.Expressions.GuardSite
+public import Whitefoot.DescribeProof.Expressions.Taken
+public import Whitefoot.SourceGuards
 
 /-!
 # A guard at the point where its strand waits (#2182)
@@ -11,6 +13,9 @@ reading. A direct borrow cannot be the Bool the test asks for. A guard
 cannot exchange places either. The same expression proof as for a row
 therefore applies with no write premise.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

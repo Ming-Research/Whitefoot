@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Forms.Walks
+module
+
+public import Whitefoot.DescribeProof.Forms.Walks
 
 /-!
 # Cuts between the arguments of a row (#2122)
@@ -7,6 +9,9 @@ Each cut remembers the continuation of the actual call or start.
 It advances by a completed operand, with exactly the store and records
 the operand gave. A stopped operand therefore admits no later cut.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

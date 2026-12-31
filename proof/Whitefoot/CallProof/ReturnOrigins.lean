@@ -1,9 +1,11 @@
-import Whitefoot.OwnProofs.MemberControls
-import Whitefoot.CallProof.Beginnings
-import Whitefoot.ConcurrencyProof.ObjectEvents
-import Whitefoot.ConcurrencyProof.StrandTrace
-import Whitefoot.CallProof.ReturnBindings
-import Whitefoot.OwnProofs.ReferenceTracking
+module
+
+public import Whitefoot.OwnProofs.MemberControls
+public import Whitefoot.CallProof.Beginnings
+public import Whitefoot.ConcurrencyProof.ObjectEvents
+public import Whitefoot.ConcurrencyProof.StrandTrace
+public import Whitefoot.CallProof.ReturnBindings
+public import Whitefoot.OwnProofs.ReferenceTracking
 
 /-!
 # The last binding read at an ordered return
@@ -13,6 +15,9 @@ body. The last binding belongs to its actual holder. Replacing that
 binding starts a new record even if the variable had no value on entry.
 The record concerns the kind read, independently of validity for use.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Loop
 

@@ -1,4 +1,6 @@
-import Whitefoot.SourceRootTypes
+module
+
+public import Whitefoot.SourceRootTypes
 
 /-!
 # What the states say of a reference whose referent the source fixes (part L8)
@@ -13,6 +15,9 @@ the parameter still has what it was passed.
 It is static, of the symbolic code alone, as `SourceRootsTyped` is.
 `Fixtures/KnownReferents.lean` compares whole programs with it.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

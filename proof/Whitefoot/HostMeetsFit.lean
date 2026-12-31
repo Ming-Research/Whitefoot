@@ -1,5 +1,7 @@
-import Whitefoot.ChapterSetting
-import Whitefoot.Safety
+module
+
+public import Whitefoot.ChapterSetting
+public import Whitefoot.Safety
 
 /-!
 # What the host gives fits its type
@@ -12,6 +14,9 @@ chapter 7 admits at the type, its words, flags, tags and boundaries included.
 Chapter 7's premise `HostValuesFit` reads the types from the called body; that
 they are the declared ones is the construct table's (#1225).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

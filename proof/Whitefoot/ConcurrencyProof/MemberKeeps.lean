@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.MemberAccumulates
-import Whitefoot.ConcurrencyProof.HeldRows
+module
+
+public import Whitefoot.ConcurrencyProof.MemberAccumulates
+public import Whitefoot.ConcurrencyProof.HeldRows
 
 /-! # The row at which a member keeps the value of a cell
 
@@ -13,6 +15,9 @@ has no such row: it reaches no control (`Dead`).
 Nothing here formalizes a sentence of the specification: it is proof machinery
 over part L2's rows, for part L12.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace Varied

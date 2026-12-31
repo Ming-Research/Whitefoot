@@ -1,4 +1,6 @@
-import Whitefoot.OwnProofs.TakenPlaces
+module
+
+public import Whitefoot.OwnProofs.TakenPlaces
 
 /-!
 # The accesses of an in-place update go on (part L4)
@@ -17,6 +19,9 @@ judgment refuses a key read through a reference the take ends
 (`laterArgumentRejections`), so the target is not at or above them
 (`key_outlives`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace EventCut

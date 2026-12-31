@@ -1,23 +1,29 @@
-import Whitefoot.TypeProof.ApplicationPositions
-import Whitefoot.TypeProof.ArgumentColumns
-import Whitefoot.TypeProof.Arguments
-import Whitefoot.TypeProof.ModuleFields
-import Whitefoot.TypeProof.ModuleReports
-import Whitefoot.TypeProof.PartsWalk
-import Whitefoot.TypeProof.Instances
-import Whitefoot.TypeProof.RootCycles
-import Whitefoot.TypeProof.Typing
-import Whitefoot.TypeProof.ViewHeaders
-import Whitefoot.TypeProof.ViewResolution
-import Whitefoot.TypeProof.ViewSlots
-import Whitefoot.TypeProof.ViewValues
-import Whitefoot.TypeProof.WrittenUses
+module
+
+import all Init.ShareCommon
+public import Whitefoot.TypeProof.ApplicationPositions
+public import Whitefoot.TypeProof.ArgumentColumns
+public import Whitefoot.TypeProof.Arguments
+public import Whitefoot.TypeProof.ModuleFields
+public import Whitefoot.TypeProof.ModuleReports
+public import Whitefoot.TypeProof.PartsWalk
+public import Whitefoot.TypeProof.Instances
+public import Whitefoot.TypeProof.RootCycles
+public import Whitefoot.TypeProof.Typing
+public import Whitefoot.TypeProof.ViewHeaders
+public import Whitefoot.TypeProof.ViewResolution
+public import Whitefoot.TypeProof.ViewSlots
+public import Whitefoot.TypeProof.ViewValues
+public import Whitefoot.TypeProof.WrittenUses
 
 /-! # The calls and value types of a reachable instance
 
 A type projection forgets function arguments. Recover the whole nominal
 application from the supplying argument before forming its demand.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ViewProof
 open Modules (Params DeclRef Site TyRef substTok substTy foldOperands)
@@ -84,7 +90,7 @@ private theorem actual_function (xs : List Argument) (closed : closedArgs xs = t
 
 /-- What the fold makes of a type's tokens before any tail, and the same for
 a function argument. -/
-private def Reads (i : Instance) (source target : TyRef) : Prop :=
+def Reads (i : Instance) (source target : TyRef) : Prop :=
   ∀ tail : TyRef, source.foldr (substTok (encoding.pack i)) tail = target ++ tail
 
 private theorem types_prefix (i : Instance) (us : List Ty)
@@ -99,7 +105,7 @@ private theorem types_prefix (i : Instance) (us : List Ty)
       ih (fun v hv => each v (List.mem_cons_of_mem _ hv)),
       List.map_cons, Ty.toTyRefList, List.append_assoc]
 
-private def FnAtInstance (i : Instance) (g : FnTy) : FnTy :=
+def FnAtInstance (i : Instance) (g : FnTy) : FnTy :=
   g.subst (typeParts i.args) (constants i.args) (fnParts i.args)
 
 private theorem fns_prefix (i : Instance) (gs : List FnTy)
@@ -179,7 +185,7 @@ variable {m : Modules.ModId} {f : Modules.FileId} {d : Modules.DeclView}
 section Projection
 open Modules (FileId ModId DeclView RecordView definitionOf)
 
-private def filled (pr : Params) (l3 : L3Params) (p : Modules.Program) (f : FileId) :=
+def filled (pr : Params) (l3 : L3Params) (p : Modules.Program) (f : FileId) :=
   fillDecl pr l3 (Inventory.ofProgram pr l3 p) p f (p.readers f)
 
 private theorem reader (hm : m ∈ p.unitModules) (hf : f ∈ p.recordsOf m) :
@@ -619,7 +625,7 @@ The same child key is computed on a fresh traversal and on a memo hit.
 section Functions
 open Modules (Inst FnArg ActualMemo fnActual fnActualsWith fnActuals)
 
-private inductive Slots (caller : Inst) : List FnArg → List Inst → Prop where
+inductive Slots (caller : Inst) : List FnArg → List Inst → Prop where
   | nil : Slots caller [] []
   | formal {k : Nat} {j xs ys} : caller.fns[k]? = some j → Slots caller xs ys →
       Slots caller (.formal k :: xs) (j :: ys)
@@ -628,7 +634,7 @@ private inductive Slots (caller : Inst) : List FnArg → List Inst → Prop wher
 
 variable {caller : Inst} {fs : List FnArg} {js : List Inst}
 
-private theorem Slots.unique (h : Slots caller fs js) {other : List Inst}
+theorem Slots.unique (h : Slots caller fs js) {other : List Inst}
     (k : Slots caller fs other) : js = other := by
   induction h generalizing other with
   | nil => cases k; rfl
@@ -639,10 +645,10 @@ private theorem Slots.unique (h : Slots caller fs js) {other : List Inst}
     cases k with
     | ref first rest => rw [children first, tail rest]
 
-private def CorrectMemo (caller : Inst) (memo : ActualMemo) : Prop :=
+def CorrectMemo (caller : Inst) (memo : ActualMemo) : Prop :=
   ∀ a j, memo.lookup a = some j → Slots caller [a] [j]
 
-private theorem CorrectMemo.add {memo : ActualMemo} (ok : CorrectMemo caller memo)
+theorem CorrectMemo.add {memo : ActualMemo} (ok : CorrectMemo caller memo)
     {a : FnArg} {j : Inst} (slot : Slots caller [a] [j]) :
     CorrectMemo caller ((a, j) :: memo) := by
   intro b k found
@@ -654,7 +660,7 @@ private theorem CorrectMemo.add {memo : ActualMemo} (ok : CorrectMemo caller mem
   · rw [List.lookup_cons, beq_eq_false_iff_ne.mpr same] at found
     exact ok b k found
 
-private def Computes {α : Type} (caller : Inst) (op : StateM ActualMemo α) (result : α) : Prop :=
+def Computes {α : Type} (caller : Inst) (op : StateM ActualMemo α) (result : α) : Prop :=
   ∀ memo, CorrectMemo caller memo →
     ∃ out, op.run memo = (result, out) ∧ CorrectMemo caller out
 
@@ -691,7 +697,7 @@ private theorem compute_cons {a : FnArg} {j : Inst} (slot : Slots caller [a] [j]
     rw [bind_result push, bind_result rest]
     rfl
 
-private theorem Slots.compute (h : Slots caller fs js) :
+theorem Slots.compute (h : Slots caller fs js) :
     Computes caller (fnActualsWith caller fs) js := by
   induction h with
   | nil =>
@@ -707,7 +713,7 @@ private theorem Slots.compute (h : Slots caller fs js) :
     obtain ⟨out, step, good⟩ := first memo ok
     exact ⟨out, by rw [fnActual, bind_result step] <;> rfl, good⟩
 
-private theorem Slots.actuals (h : Slots caller fs js) : fnActuals caller fs = js := by
+theorem Slots.actuals (h : Slots caller fs js) : fnActuals caller fs = js := by
   obtain ⟨_, result, _⟩ := h.compute [] (by intro a j hit; cases hit)
   change ((fnActualsWith caller fs).run []).1 = js
   rw [result]
@@ -739,14 +745,14 @@ inductive Refers (nt : Nat) (index : EntryId → Option FnArg) :
       Refers nt index ys gs → Refers nt index xs fs →
       Refers nt index (.entry r ys origin :: xs) (.ref r (callRefs nt ys) gs :: fs)
 
-private abbrev RefMemo := List (EntryId × FnArg)
+abbrev RefMemo := List (EntryId × FnArg)
 
-private def Indexed (index : EntryId → Option FnArg) (memo : RefMemo) : Prop :=
+def Indexed (index : EntryId → Option FnArg) (memo : RefMemo) : Prop :=
   ∀ k arg, memo.lookup k = some arg → index k = some arg
 
 variable {nt : Nat} {index : EntryId → Option FnArg} {ws : List XArg}
 
-private theorem Indexed.push {memo : RefMemo} (ok : Indexed index memo)
+theorem Indexed.push {memo : RefMemo} (ok : Indexed index memo)
     {key : EntryId} {arg : FnArg} (atKey : index key = some arg) :
     Indexed index ((key, arg) :: memo) := by
   intro k ref hit
@@ -757,7 +763,7 @@ private theorem Indexed.push {memo : RefMemo} (ok : Indexed index memo)
   · rw [List.lookup_cons, beq_eq_false_iff_ne.mpr eq] at hit
     exact ok k ref hit
 
-private theorem Refers.compute (h : Refers nt index ws fs) :
+theorem Refers.compute (h : Refers nt index ws fs) :
     ∀ memo, Indexed index memo →
       ∃ out, (fnArgsOf nt ws).run memo = (fs, out) ∧ Indexed index out := by
   induction h with
@@ -996,7 +1002,7 @@ theorem UnitFacts.kinds (facts : UnitFacts pr l3 p u) (v : InProgram pr l3 p sc)
   rw [← v.original] at check
   exact check.kinds facts.arguments
 
-private theorem UnitFacts.bindings (facts : UnitFacts pr l3 p u) (v : InProgram pr l3 p sc)
+theorem UnitFacts.bindings (facts : UnitFacts pr l3 p u) (v : InProgram pr l3 p sc)
     (s : Site) (a : Argument) : UseBindings sc s a := by
   obtain ⟨v, rfl, rfl, rfl⟩ := v
   obtain ⟨_, unit⟩ := v.selected
@@ -1046,7 +1052,7 @@ inductive Template (sc : NameScope) (nt : Nat) : Argument → Modules.Callee →
   | direct {q r} (xs) (found : Modules.resolveFn sc.pr sc.p sc.m sc.f q = some r) :
       Template sc nt (.function r xs) (.func q (argumentRefs nt xs) (functionRefs nt xs))
 
-private def Tracks (sc : NameScope) (nt : Nat) (target : Argument → Prop)
+def Tracks (sc : NameScope) (nt : Nat) (target : Argument → Prop)
     (view : Option Modules.Callee) : Prop :=
   (∀ a, target a → ∃ ce, view = some ce ∧ Template sc nt a ce) ∧
   ∀ ce, view = some ce → (∀ op ty, ce ≠ .op op ty) →

@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.ClauseReads.Uses
-import Whitefoot.EntryReturnStatements
-import Whitefoot.StateProof.ReadMap.Through
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.Uses
+public import Whitefoot.EntryReturnStatements
+public import Whitefoot.StateProof.ReadMap.Through
 
 /-!
 # The parameters an exit's obligations read through (part L8)
@@ -14,6 +16,9 @@ where no binder of the clause's route has the parameter's name: a clause reads
 through a name outside its own binders (`StatedThrough`), and a capture-avoiding
 substitution of other names keeps the read (`subst_used`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ClauseRoots

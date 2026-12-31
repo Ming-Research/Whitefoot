@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.CalleeEnds.Expression
-import Whitefoot.DescribeProof.CalleeEnds.RecordedExit
-import Whitefoot.DescribeProof.Forms.Taken
+module
+
+public import Whitefoot.DescribeProof.CalleeEnds.Expression
+public import Whitefoot.DescribeProof.CalleeEnds.RecordedExit
+public import Whitefoot.DescribeProof.Forms.Taken
 
 /-!
 # The value of a single-expression return (part L8, #2189)
@@ -9,6 +11,9 @@ A direct call or object creation gives the result its own name. Only a
 constructor can restrict the set of variants at this exit. Check that the
 acts for that expression actually created the node that fixes the tag.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CalleeEnds
 

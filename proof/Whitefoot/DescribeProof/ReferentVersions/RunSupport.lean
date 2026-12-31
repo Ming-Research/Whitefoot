@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.ReferentVersions.ActivationRows
-import Whitefoot.DescribeProof.ReferentVersions.Ended
-import Whitefoot.DescribeProof.ReferentVersions.ParameterRoots
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.ActivationRows
+public import Whitefoot.DescribeProof.ReferentVersions.Ended
+public import Whitefoot.DescribeProof.ReferentVersions.ParameterRoots
 
 /-!
 # The writes of an activation at every point of a run (#2199)
@@ -10,6 +12,9 @@ takes: at a point its run passes, after a call that returned there, and at the
 two origins of a row's acts. What is left beside the row is that a write
 through a reference puts a value where one is (`ThroughWritesFilled`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

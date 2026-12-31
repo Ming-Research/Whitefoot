@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Expressions.Handles
-import Whitefoot.DescribeProof.Expressions.HolderReads
+module
+
+public import Whitefoot.DescribeProof.Expressions.Handles
+public import Whitefoot.DescribeProof.Expressions.HolderReads
 
 /-!
 # The references a begin reads to find its handles
@@ -7,6 +9,9 @@ import Whitefoot.DescribeProof.Expressions.HolderReads
 Keep the original row's valuation and the precise position of each
 access. Only the entry holder is needed again at the waiting frame.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

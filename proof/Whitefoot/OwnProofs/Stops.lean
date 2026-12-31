@@ -1,7 +1,9 @@
-import Whitefoot.OwnProofs.RunStops
-import Whitefoot.OwnProofs.ObjectWalks
-import Whitefoot.OwnProofs.WalkOrder
-import Whitefoot.OwnProofs.CountedRuns
+module
+
+public import Whitefoot.OwnProofs.RunStops
+public import Whitefoot.OwnProofs.ObjectWalks
+public import Whitefoot.OwnProofs.WalkOrder
+public import Whitefoot.OwnProofs.CountedRuns
 
 /-!
 # The groups of chapter 7's stuck reasons (part L4)
@@ -15,6 +17,9 @@ never arise in a realized run because no step reduces a cell.
 `HandleStops.lean` proves the handles, `HostStops.lean` the host's and
 `ReleaseStops.lean` the releases.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace Stops

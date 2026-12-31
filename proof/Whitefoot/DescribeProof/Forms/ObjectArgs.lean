@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.RootTypes.Roots
-import Whitefoot.DescribeProof.RootTypes.Wants
+module
+
+public import Whitefoot.DescribeProof.RootTypes.Roots
+public import Whitefoot.DescribeProof.RootTypes.Wants
 
 /-!
 # The argument of a call that makes an object (part L8, #2123)
@@ -8,6 +10,9 @@ Such a call is the one expression of its statement's row, and its arguments are
 atoms of the statement's own. The reading types each at the statement's position,
 as it types the call (`object_argument`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

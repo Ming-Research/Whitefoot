@@ -1,9 +1,11 @@
-import Whitefoot.DescribeProof.HeldReferences.NumberStanding
-import Whitefoot.DescribeProof.ClauseReads.PassedReferences
-import Whitefoot.DescribeProof.HeldReferences.ArgumentsHeld
-import Whitefoot.DescribeProof.WaysKept.Enters
-import Whitefoot.DescribeProof.WaysKept.ReturnKept
-import Whitefoot.StateProof.Header.Binder
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.NumberStanding
+public import Whitefoot.DescribeProof.ClauseReads.PassedReferences
+public import Whitefoot.DescribeProof.HeldReferences.ArgumentsHeld
+public import Whitefoot.DescribeProof.WaysKept.Enters
+public import Whitefoot.DescribeProof.WaysKept.ReturnKept
+public import Whitefoot.StateProof.Header.Binder
 
 /-!
 # The ways to what references select are kept (#2136)
@@ -17,6 +19,9 @@ The references a call writes through are live at the call (`arguments_held`), so
 `waysKept_of` takes the table comparisons at calls and waits, and the
 restriction on forming entry selections. The unrestricted statement stays open.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.WaysKept
 

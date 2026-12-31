@@ -1,10 +1,15 @@
-import Whitefoot.TypeProof.EntryConsts
+module
+
+public import Whitefoot.TypeProof.EntryConsts
 
 /-! # Declaration facts for const applications (L3, piece 14.4.2)
 
 Every part sees the same source program and both ways to locate a slot,
 for a symbolic argument and a closed one alike. Only the last part reads
 the parameter that receives it. -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace L3
