@@ -155,6 +155,42 @@ def OriginalRead (prior : List (Machine SourcePt)) (s : StrandId) (made : Machin
     lastBind first.trace r = some (i, heldPlaces v, v.support) ∧
     CallWrites.ContractSelection first.trace finish r (heldPlaces v) v.support
 
+/-- The arguments of a call where they are evaluated, whatever the control of
+its row: a call the callee returns to, or a self-tail transfer, after which the
+activation runs no more. -/
+structure ArgumentsMade (R : Reader) (src : SourceProgram) where
+  s : StrandId
+  made : Machine SourcePt
+  earlier : List (Machine SourcePt)
+  g : Frame SourcePt
+  q : SPt
+  before : List (Act (R.setting src))
+  info : CallInfo (R.setting src)
+  after : List (Act (R.setting src))
+  st : State (R.setting src)
+  inputs : SValuation → Prop
+  a1 : ArrivalAt (R.setting src)
+  args : SValuation → Prop
+  ready : Ready made s g
+  at_ : ArgumentsAt R src made earlier s g q before info after st inputs a1 args
+
+namespace ArgumentsMade
+
+variable {R : Reader} {src : SourceProgram}
+
+/-- The state at which the arguments are evaluated. -/
+def state (b : ArgumentsMade R src) : State (R.setting src) := b.st.applyAll b.before
+
+/-- The parts observed only after the listed writes were replayed agree with
+the versions (`PartialObservations`). -/
+def ShownAlike (b : ArgumentsMade R src) : Prop :=
+  ∀ a2 finish, (∀ v, b.args v → CoversUnder (R.setting src) b.state b.a1 v →
+      ReplayedWrites (callPlaces (R.setting src) b.state b.info v b.a1.store) b.a1 a2 finish) →
+    ∀ v, b.args v → CoversUnder (R.setting src) b.state b.a1 v →
+      PartialObservations b.state v b.a1 a2 (callPlaces (R.setting src) b.state b.info v b.a1.store)
+
+end ArgumentsMade
+
 /-- A call that ran a body and returned: the row that made it, the arrival
 its arguments were evaluated at, and the callee's frame `k` at its end. -/
 structure BodyReturn (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) where
@@ -204,6 +240,23 @@ def params (b : BodyReturn R src m prior) : List (RootEntry (R.setting src).toRe
 
 /-- The state at which the arguments are evaluated. -/
 def state (b : BodyReturn R src m prior) : State (R.setting src) := b.st.applyAll b.before
+
+/-- The call where its arguments were evaluated. -/
+def calling (b : BodyReturn R src m prior) : ArgumentsMade R src where
+  s := b.s
+  made := b.made
+  earlier := b.earlier
+  g := b.g
+  q := b.q
+  before := b.before
+  info := b.info
+  after := b.after
+  st := b.st
+  inputs := b.inputs
+  a1 := b.a1
+  args := b.args
+  ready := b.row.ready
+  at_ := b.at_
 
 /-- The arrival after the call, its store built from edits at the places `D`. -/
 def Restores (b : BodyReturn R src m prior) (D : Place → Prop) (a2 : ArrivalAt (R.setting src)) : Prop :=
