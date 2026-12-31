@@ -8,7 +8,7 @@ public import Whitefoot.OwnProofs.OwedRelease
 /-!
 # Part L4, block E (#1634): a pending release of a binding keeps the frames in agreement
 
-`OwedStepAgrees` (`OwnProofs/Interface.lean`) asks that every step a strand
+`OwedStepAgrees` (`OwnProofs/StepObligations.lean`) asks that every step a strand
 owes after a close, a scope exit or a self-tail transfer keeps the frame invariant.
 `PendingHeadOrigin` says what the head of a nonempty queue can be: the release
 of an object's root, the end of an object's life, of a binding of the running frame, of a binding of an

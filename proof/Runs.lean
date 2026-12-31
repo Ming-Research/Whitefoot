@@ -22,7 +22,7 @@ import Whitefoot.RootPlaces
 import Whitefoot.OverlapCase
 import Whitefoot.SecondCase
 import Whitefoot.ThirdCase
-import Whitefoot.DescribeStatements
+import Whitefoot.DescribeStatements.Common
 import RunChecks.Chapter9
 import RunChecks.Ownership
 

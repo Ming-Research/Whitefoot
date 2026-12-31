@@ -1,8 +1,10 @@
 # How much of the Lean check depends on a proof edit?
 
-Splitting the widely imported files was estimated later and is not worth it:
-[Would splitting the most edited Lean files shorten the
-builds?](lean-split-estimate.md)
+Splitting the widely imported files to save rebuilds was estimated later and is
+not worth it: [Would splitting the most edited Lean files shorten the
+builds?](lean-split-estimate.md) Slow files on the longest chain of imports, and
+one part of `OwnProofs/Interface` that few files use, were divided after that:
+[lean-import-chains.md](lean-import-chains.md)
 
 ## Comparison fixed before the first trial (2026-12-19)
 

@@ -1,7 +1,7 @@
 module
 
 public import Whitefoot.BodyPositions
-public import Whitefoot.RowReasons
+public import Whitefoot.RowReasons.Sites
 public import Whitefoot.SourceRowsProof
 public import Whitefoot.SourceViews
 public import Whitefoot.SyntaxProof.ReferentOperand

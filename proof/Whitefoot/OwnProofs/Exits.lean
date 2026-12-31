@@ -8,6 +8,7 @@ public import Whitefoot.OwnProofs.RowCreate
 public import Whitefoot.OwnProofs.RowNext
 public import Whitefoot.OwnProofs.StackNext
 public import Whitefoot.OwnProofs.Store
+public import Whitefoot.OwnProofs.StepObligations
 
 /-!
 # Part L4, block E: a scope exit keeps the frame invariant

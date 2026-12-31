@@ -1,5 +1,5 @@
 import Fixtures.ReadBodyRows
-import Fixtures.MemberProbe
+import Fixtures.MemberProbe.Programs
 import Whitefoot.ReadBodies.Launches
 
 /-!
