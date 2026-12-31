@@ -186,8 +186,8 @@ def showR : Rel → String
   | .paired a b => s!"{showT a} paired {showT b}"
   | .isV t _ v => s!"{showT t} is {v}"
   | _ => "?"
-def showA (e : Affine) : String := s!"{e.const}+{e.coeffs}"
-partial def showL : Lit → String
+def showA (e : Der.Affine) : String := s!"{e.const}+{e.coeffs}"
+partial def showL : Der.Lit → String
   | .le e => showA e ++ "<=0"
   | .eq e => showA e ++ "=0"
   | .ne e => showA e ++ "!=0"
@@ -239,6 +239,25 @@ def plain (text : String) : SourceProgram :=
 #eval say "P5" ((refused (plain "fn act(w: &Slots<u8, 4>) -> result: u64 reads(w) contract {\n  ensures result <= w^.len;\n} {\n  return 0_u64;\n}")).map toString)
 #eval say "P6" ((refused (plain "fn act(n: u64) -> result: unit pure contract {\n  requires 1_u64 <= n;\n  ensures n > 0_u64;\n} {\n  return unit;\n}")).map toString)
 
+/-- The entry of an ordinary function, and relations asked there. -/
+def probeEntry (src : SourceProgram) (rs : List Rel) : List String :=
+  let b := builtOf given src
+  let o := outerOf b
+  let I := chapterInput b o (rowInputs b o (selectedOf b))
+  let toTy : MT → Option I.chapterSetting.Ty := some
+  b.callables.filter (·.name.endsWith "act") |>.flatMap fun c =>
+    match signatureOf b o I.chapterSetting toTy c with
+    | none => ["no signature"]
+    | some sig =>
+      let st := stateAtEntry I.chapterSetting sig
+      sig.params.map (fun (x, ty, isRef) =>
+        let t := (I.chapterSetting.referent ty).getD ty
+        s!"{x} {isRef} has {I.chapterSetting.hasMeasure t "len"} facts {(I.chapterSetting.measureFacts t "len" (.name "y") (.measure (.name "y") "len")).map showR} default {(defaultHeld I.chapterSetting t).isSome} referent-held {(ObligationProblem.heldReferent false st [⟨[], x, .deref (.name x), some false⟩] x false).isSome}") ++
+      rs.flatMap fun r => s!"derives {showR r}: {ObligationProblem.derives st (.holds .requirement 0 (.rel r) none)} defined {r.reads.map fun t => ObligationProblem.derives st (.defined .requirement 0 t)}" :: probeState st (.holds .requirement 0 (.rel r) none) []
+
+#eval say "E" (probeEntry (plain "fn act(w: &Slots<u8, 4>, n: u64) -> result: u64 reads(w) contract {\n  requires 1_u64 <= w^.len;\n} {\n  return 0_u64;\n}")
+  (let l := Term.measure (.deref (.name "w")) "len"
+   [.cmp .le (.lit 64 false 0) l, .cmp .le (.lit 64 false 1) l, .cmp .gt l (.lit 64 false 0), .cmp .le l l]))
 #eval say "B-take_back" (probe (usesSmall lastOf "take_back::<Slots<Small, 4>, Small>" ""))
 #eval say "B-required" (probe (processBundle (include_str "../../tests/conformance/cases/fn4-pos-a-promise-reads-a-required-element.wf"))
   [.cmp .ge (.measure (.index (.deref (.name "rows")) (.name "i")) "len") (.lit 64 false 0), .cmp .le (.name "result") (.lit 64 false 0),
