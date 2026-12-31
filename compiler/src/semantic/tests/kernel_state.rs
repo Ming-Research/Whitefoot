@@ -471,7 +471,10 @@ fn loop_headers_keep_the_offset_after_a_ring_write() {
         );
         let recording = Recording::keeping(&["turn"]);
         with_semantics(source.as_bytes(), |outcome| {
-            assert!(matches!(outcome, SemanticOutcome::Complete(_)), "{operation}: {outcome:?}");
+            assert!(
+                matches!(outcome, SemanticOutcome::Complete(_)),
+                "{operation}: {outcome:?}"
+            );
         });
         let (_, forms) = recording.finish();
         let form = kept(&forms, "turn");

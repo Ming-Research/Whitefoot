@@ -3704,7 +3704,8 @@ fn main() -> status: std::process::ExitStatus pure {
         // refuses that positive on the base (#2190), so isolate its interval
         // proof here and keep the out-of-range runtime divisor control.
         let bound = if valid { "4_u64" } else { "5_u64 * d" };
-        let checked = format!("fn probe(n: u64, d: u64) -> result: unit pure contract {{
+        let checked = format!(
+            "fn probe(n: u64, d: u64) -> result: unit pure contract {{
   requires 1_u64 <= d;
   requires d <= 16_u64;
   requires n < {bound};
@@ -3722,7 +3723,8 @@ fn main() -> status: std::process::ExitStatus pure {
   }}
   return unit;
 }}
-");
+"
+        );
         for (source, name, rule) in [(joined, "fill", "PAR-3"), (checked, "probe", "OP-4")] {
             let program = format!("{source}{MAIN}");
             let recording = Recording::start();
@@ -3734,7 +3736,9 @@ fn main() -> status: std::process::ExitStatus pure {
                 crate::VerdictScope::Bundle,
                 |_, _| Ok(()),
             );
-            let record = recording.finish().into_iter()
+            let record = recording
+                .finish()
+                .into_iter()
                 .flat_map(|group| group.functions)
                 .find(|record| record.function == name);
             if valid {
