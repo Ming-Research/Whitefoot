@@ -1994,6 +1994,7 @@ public import Whitefoot.SafetyProof.ReaderDescription
 public import Whitefoot.SafetyProof.ReaderFrames
 public import Whitefoot.SafetyProof.ReaderRace
 public import Whitefoot.SafetyProof.ReaderSteps
+public import Whitefoot.SafetyProof.CaptureTurns
 public import Whitefoot.SafetyProof.ReaderWindows
 public import Whitefoot.SafetyProof.ReaderReturns
 public import Whitefoot.SafetyProof.States
