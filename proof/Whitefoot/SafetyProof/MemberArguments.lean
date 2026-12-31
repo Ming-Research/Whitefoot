@@ -1145,7 +1145,7 @@ theorem guardInput {code : Started SiteCode} {env : Env} {ms : Nat → Machine S
     · exact .inr ⟨w, member, has⟩
   have body : code.code.base.source.fn? frame.point.fn = some fn := by rw [name]; exact found
   have row := (DescribeProof.Loop.atHeader (b := code) (g := frame) valid (.inl phase) body isLoop).2
-  rw [if_pos phase] at row
+  rw [ite_eq_left phase] at row
   have info' : posInfo fn frame.point.pos = some pi := pos.symm ▸ info
   refine ⟨?_, row, ?_⟩
   · have caller := List.find?_some atSite

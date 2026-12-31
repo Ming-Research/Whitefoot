@@ -480,9 +480,12 @@ example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
     (high : UnsignedAt (ms n.val).store (parent.reached (Place.binding
       (homeIn frame.point.inside frame.act (hiddenName "upper" site.first)) (hiddenName "upper" site.first)))) :
     HeaderInput code env ms j st g ∧
-      g.point.refs.map Prod.fst ⊆ usedRefs fn [site.first] := by
-  obtain ⟨input, _, names⟩ :=
+      g.point.refs.map Prod.fst ⊆ usedRefs fn [site.first] ∧
+      (∀ p, RunTo code env ms p → j < p →
+        (∀ l, n.val < l → l < j → (ms l).strand? st.id = some st) →
+        Preparation code env ms j st g) := by
+  obtain ⟨input, _, names, prep⟩ :=
     guardInput atSite loop found info (n := n) starter frames step name pos phase role ran low high
-  exact ⟨input, names⟩
+  exact ⟨input, names, prep⟩
 
 end Probe.MemberArguments
