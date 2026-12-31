@@ -55,7 +55,7 @@ theorem Here.return_call_stops (h : Here R src m prior s f strand fn s0 st0 inpu
     (why : String) (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .stuck why)
     (owner : stuckOwner why = some .operations) : R.SiteReached src := by
   refine CallTaken.call_stops_with argumentBorrowsPresent H now h.ready h.at_ passes away
-    h.state ⟨_, h.traced, .inl rfl⟩ ?_ ran owner
+    h.state h.walked.stands ?_ ran owner
   intro g tree rd fuel written before info y dc ck nm result site at_ alone listed call declared kids resolved applies read
   obtain rfl := Option.some.inj (h.fn_.symm.trans at_.found)
   rw [h.call_tree at_] at kind one
@@ -67,7 +67,7 @@ theorem Here.return_call_stops (h : Here R src m prior s f strand fn s0 st0 inpu
   rw [one_row kind one tail (by simp [callOf, kids, resolved]) (by simp [objectOf, kids, resolved])
     (by simp [instanceOf?, kids, resolved]), scope] at row
   refine CallTaken.operation_stops argumentBorrowsPresent H now h.ready h.at_ h.mem h.fn_ at_.listed h.state
-    ⟨_, h.traced, .inl rfl⟩ listed stmtRead (by simp [rowExprs, kind, one]) (at_.inside e ck call kids)
+    h.walked.stands listed stmtRead (by simp [rowExprs, kind, one]) (at_.inside e ck call kids)
     ((at_.origin e ck call kids).origin at_.listed) declared (by simp [DeclaredCall.endsRow, applies]) kids resolved read
     (CallTaken.at_phase at_ (.call call (.operation kids resolved declared applies))) row ?_ ran owner
   intro r u own _ stop

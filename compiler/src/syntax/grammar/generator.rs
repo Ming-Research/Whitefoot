@@ -211,7 +211,9 @@ impl Derived {
         self.names
             .iter()
             .position(|entry| entry == name)
-            .unwrap_or_else(|| panic!("the specification does not define the listed production `{name}`"))
+            .unwrap_or_else(|| {
+                panic!("the specification does not define the listed production `{name}`")
+            })
     }
 }
 
@@ -227,7 +229,11 @@ fn derive(specification: &Specification<'_>) -> Derived {
     grammar.assign_decisions();
     let grammar = grammar;
 
-    let starts = [index["program"], index["graph_file"], index["graph_segment"]];
+    let starts = [
+        index["program"],
+        index["graph_file"],
+        index["graph_segment"],
+    ];
     let first = model::first_sets(&grammar);
     let follow = model::follow_sets(&grammar, &first, &starts);
     let decisions = build_decisions(&grammar, &first, &follow, &index);
@@ -575,9 +581,7 @@ fn emit(specification: &Specification<'_>, grammar: &Derived) -> String {
         out.push_str(&format!("    /// The `{name}` production.\n"));
         out.push_str(&format!("    {},\n", camel(name)));
     }
-    out.push_str(
-        "}\n\nimpl Production {\n    /// The number of productions.\n",
-    );
+    out.push_str("}\n\nimpl Production {\n    /// The number of productions.\n");
     out.push_str(&format!(
         "    pub(crate) const COUNT: usize = {};\n\n",
         ENUM_ORDER.len()
@@ -588,11 +592,18 @@ fn emit(specification: &Specification<'_>, grammar: &Derived) -> String {
 
     let mut arena = Arena::default();
     arena.add(grammar);
-    static_table(&mut out, "PRODUCTIONS", "Production", &grammar.names, |name| {
-        format!("Production::{}", camel(name))
-    });
+    static_table(
+        &mut out,
+        "PRODUCTIONS",
+        "Production",
+        &grammar.names,
+        |name| format!("Production::{}", camel(name)),
+    );
     static_table(&mut out, "ROOTS", "GrammarNodeId", ENUM_ORDER, |name| {
-        format!("GrammarNodeId::new({})", grammar.grammar.roots[grammar.index_of(name)])
+        format!(
+            "GrammarNodeId::new({})",
+            grammar.grammar.roots[grammar.index_of(name)]
+        )
     });
     static_table(&mut out, "OWNERS", "RuleOwner", ENUM_ORDER, |name| {
         grammar.raw[grammar.index_of(name)].owner.rust().to_string()

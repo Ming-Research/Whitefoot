@@ -68,6 +68,9 @@ pub(crate) fn join(sink: Option<Sink>) {
 
 pub(crate) fn record(record: FormationRecord) {
     if let Some(Sink(records)) = current() {
-        records.lock().unwrap_or_else(PoisonError::into_inner).push(record);
+        records
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(record);
     }
 }

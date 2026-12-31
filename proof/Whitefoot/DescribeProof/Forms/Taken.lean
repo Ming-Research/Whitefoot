@@ -218,7 +218,7 @@ structure AlongFrom (origin : Option (ArrivalAt (R.setting src))) (done : List (
     (a : ArrivalAt (R.setting src)) (held : SValuation → Prop) : Prop where
   basis : match origin with
     | none => R.stateAt src (SPt.of f.point) = some st0 ∧
-        R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs ∧
+        R.StandingWalk src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs ∧
         ∃ v, inputs v ∧ CoversUnder (R.setting src) st0 (R.reading src m prior s f) v
     | some b => EdgeFrom R src m prior s f st0 b inputs
   taken : ActsTaken (R.setting src) st0 done (origin.getD (R.reading src m prior s f)) a inputs held
@@ -231,8 +231,11 @@ abbrev Along := AlongFrom R src m prior s f st0 inputs none
 theorem AlongFrom.state (h : AlongFrom R src m prior s f st0 inputs none done a held) :
     R.stateAt src (SPt.of f.point) = some st0 := h.basis.1
 
+theorem AlongFrom.walk (h : AlongFrom R src m prior s f st0 inputs none done a held) :
+    R.StandingWalk src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs := h.basis.2.1
+
 theorem AlongFrom.stands (h : AlongFrom R src m prior s f st0 inputs none done a held) :
-    R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs := h.basis.2.1
+    R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs := h.walk.standing
 
 theorem AlongFrom.admits (h : AlongFrom R src m prior s f st0 inputs none done a held) :
     ∃ v, inputs v ∧ CoversUnder (R.setting src) st0 (R.reading src m prior s f) v := h.basis.2.2
@@ -240,7 +243,7 @@ theorem AlongFrom.admits (h : AlongFrom R src m prior s f st0 inputs none done a
 theorem AlongFrom.edgeFrom (h : AlongFrom R src m prior s f st0 inputs origin done a held) :
     EdgeFrom R src m prior s f st0 (origin.getD (R.reading src m prior s f)) inputs := by
   cases origin with
-  | none => exact .point _ _ h.basis.1 h.basis.2.1
+  | none => exact .point _ _ h.basis.1 h.basis.2.1.standing
   | some _ => exact h.basis
 
 variable (R src) in
@@ -262,10 +265,10 @@ theorem OnEdge.before {xs ys : List (Act (R.setting src))} (h : OnEdge R src f s
   exact ⟨ys ++ after, by rw [← List.append_assoc]; exact edge⟩
 
 theorem Along.start (state : R.stateAt src (SPt.of f.point) = some st0)
-    (stands : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
+    (walk : R.StandingWalk src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
     (admits : ∃ v, inputs v ∧ CoversUnder (R.setting src) st0 (R.reading src m prior s f) v) :
     Along R src m prior s f st0 inputs [] (R.reading src m prior s f) inputs :=
-  ⟨⟨state, stands, admits⟩, .nil _ _ _, fun _ _ _ _ => .inl rfl⟩
+  ⟨⟨state, walk, admits⟩, .nil _ _ _, fun _ _ _ _ => .inl rfl⟩
 
 /-- Before any act the arrival is the reading of the newest machine. -/
 theorem AlongFrom.begins (h : AlongFrom R src m prior s f st0 inputs none [] a held) : a = R.reading src m prior s f := by
@@ -352,7 +355,7 @@ theorem AlongFrom.site (h : AlongFrom R src m prior s f st0 inputs origin done a
   | none =>
     obtain ⟨after, edge⟩ := edge
     exact ⟨SPt.of f.point, st0, _, done, rest, after, act, R.reading src m prior s f, a, inputs, held, edge, h.basis.1,
-      standing_run h.basis.2.1, by simp, h.taken, undefined⟩
+      standing_run h.basis.2.1.standing, by simp, h.taken, undefined⟩
 
 /-! ## What the rest of a row comes to -/
 

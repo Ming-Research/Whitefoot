@@ -39,20 +39,42 @@ fn a_call_is_named_only_where_the_bound_held_before_it() {
     let covering = "bounds-after-a-covering-call.wf";
     let named = [
         // Both paths to the access have the length the guard compared.
-        changed(covering, "    bump(context: context);\n", "    if at == 7_u64 {\n      bump(context: context);\n    }\n"),
+        changed(
+            covering,
+            "    bump(context: context);\n",
+            "    if at == 7_u64 {\n      bump(context: context);\n    }\n",
+        ),
         // Each iteration calls it again.
-        changed(covering, "    bump(context: context);\n", "    for (k in 0_u64..at) {\n      bump(context: context);\n    }\n"),
+        changed(
+            covering,
+            "    bump(context: context);\n",
+            "    for (k in 0_u64..at) {\n      bump(context: context);\n    }\n",
+        ),
         // Two calls in a row.
-        changed(covering, "    bump(context: context);\n", "    bump(context: context);\n    bump(context: context);\n"),
+        changed(
+            covering,
+            "    bump(context: context);\n",
+            "    bump(context: context);\n    bump(context: context);\n",
+        ),
     ];
     for source in &named[..2] {
         let printed = rejection(source, "OP-4");
         assert!(printed.contains(NAMES_THE_CALL), "{printed}");
     }
     let printed = rejection(&named[2], "OP-4");
-    assert!(printed.contains("held before the calls to `bump` at line 18 and to `bump` at line 19"), "{printed}");
+    assert!(
+        printed.contains("held before the calls to `bump` at line 18 and to `bump` at line 19"),
+        "{printed}"
+    );
     // The guard bounds nothing the access reads.
-    let printed = rejection(&changed(covering, "  if at < context^.blocks.inner.len {", "  if 0_u64 < at {"), "OP-4");
+    let printed = rejection(
+        &changed(
+            covering,
+            "  if at < context^.blocks.inner.len {",
+            "  if 0_u64 < at {",
+        ),
+        "OP-4",
+    );
     assert!(!printed.contains(NAMES_THE_CALL), "{printed}");
     // The guard compared the length another call then changed, but a write of
     // the function's own is between the two.
@@ -78,18 +100,31 @@ fn a_header_relation_is_named_only_where_it_proves_the_goal() {
         ("  touch(stack: stack);\n", false),
         ("  if c == 0_u64 {\n    touch(stack: stack);\n  }\n", false),
     ] {
-        let printed = rejection(&changed(postcondition, end, &format!("{before_return}{end}")), "REL-6");
+        let printed = rejection(
+            &changed(postcondition, end, &format!("{before_return}{end}")),
+            "REL-6",
+        );
         assert_eq!(printed.contains(NAMES_THE_JOIN), named, "{printed}");
     }
     // The relation gives no bound of `c`.
-    let unrelated = changed(postcondition, "ensures fp < stack^.inner.len;", "ensures c < stack^.inner.len;");
-    let conflicting = unrelated.replace(end, &format!("  if stack^.inner.len <= fp {{\n    return 0_u64;\n  }}\n{end}"));
+    let unrelated = changed(
+        postcondition,
+        "ensures fp < stack^.inner.len;",
+        "ensures c < stack^.inner.len;",
+    );
+    let conflicting = unrelated.replace(
+        end,
+        &format!("  if stack^.inner.len <= fp {{\n    return 0_u64;\n  }}\n{end}"),
+    );
     for source in [&unrelated, &conflicting] {
         let printed = rejection(source, "REL-6");
         assert!(!printed.contains(NAMES_THE_JOIN), "{printed}");
     }
     let bounds = "bounds-after-lost-header-relation.wf";
-    let printed = rejection(&changed(bounds, "set stack^.inner[fp]", "set stack^.inner[c]"), "OP-4");
+    let printed = rejection(
+        &changed(bounds, "set stack^.inner[fp]", "set stack^.inner[c]"),
+        "OP-4",
+    );
     assert!(!printed.contains(NAMES_THE_JOIN), "{printed}");
     // No path keeps the relation, so none is the one to change.
     let every_path = changed(

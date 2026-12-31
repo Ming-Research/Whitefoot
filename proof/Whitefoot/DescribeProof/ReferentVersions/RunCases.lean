@@ -199,12 +199,12 @@ theorem origin_row (h : DescribePremises w permits src env start received) (cove
   obtain ⟨body, row, _⟩ := standing_start h covered free so stands hg name
   exact ⟨g, hg, name, body, row⟩
 
-/-- Keep the actual enclosing row available to consumers of the
-comparison at a particular write. -/
+/-- Keep the caller's choice of function row when obtaining version
+evidence for a particular transfer prefix. -/
 theorem cases_for_row (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
     (free : RaceFreeRuns (R.started src start received) env) (so : DescribedSoFar (R := R) src env start received m prior)
-    (filled : EveryDescribed ThroughWritesFilled) {body : Body R.BodyTy} (row : FnRow R w src g body)
-    (hg : g ∈ (R.source src).fns)
+    (filled : EveryDescribed ThroughWritesFilled) (hg : g ∈ (R.source src).fns)
+    {body : Body R.BodyTy} (row : FnRow R w src g body)
     (cuts : RunCuts R src s act g.name body.row (knownOf R src g) (UsedIn R src g.name) (m :: prior)) :
     OriginCases R src m prior s act g.name body.row (knownOf R src g) (UsedIn R src g.name) := by
   exact {
@@ -232,7 +232,7 @@ theorem origin_cases (h : DescribePremises w permits src env start received) (co
   obtain ⟨g, hg, name, body, row⟩ := origin_row h covered free so origin
   refine ⟨body.row, knownOf R src g, ?_⟩
   rw [name]
-  exact cases_for_row h covered free so filled row hg (cuts s id g hg body row)
+  exact cases_for_row h covered free so filled hg row (cuts s id g hg body row)
 
 /-- The versions of the referents, at every cut of a transfer from either
 origin, from what is left of the runs. -/

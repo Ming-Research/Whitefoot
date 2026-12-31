@@ -67,7 +67,10 @@ fn main() -> status: std::process::ExitStatus pure {
     .collect::<Vec<_>>()
     .join(",");
     let json = failure.render(DiagnosticFormat::Json);
-    assert!(json.contains(&format!(r#""other_sites":[{sites}]"#)), "{json}");
+    assert!(
+        json.contains(&format!(r#""other_sites":[{sites}]"#)),
+        "{json}"
+    );
     assert!(!json.contains('\n'));
     assert_no_internal_identity(&json);
 }

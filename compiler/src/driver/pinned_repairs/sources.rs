@@ -7,11 +7,11 @@
 
 use std::sync::OnceLock;
 
-use super::RepairPair;
 use super::super::check;
+use super::RepairPair;
 use super::harness::{contradictory_successes, declared_functions};
-use crate::{CompilerLimits, SourceInput};
 use crate::semantic::decisions::{Decision, decisions};
+use crate::{CompilerLimits, SourceInput};
 
 const MAIN: &str = "
 fn main() -> status: std::process::ExitStatus pure {
@@ -2053,7 +2053,12 @@ const GUARDS: u64 = 300;
 /// exceeds one more bound.
 fn guards() -> String {
     (0..GUARDS)
-        .map(|step| format!("  if q > {}_u64 {{\n    return unit;\n  }}\n", 1000 + GUARDS - step))
+        .map(|step| {
+            format!(
+                "  if q > {}_u64 {{\n    return unit;\n  }}\n",
+                1000 + GUARDS - step
+            )
+        })
         .collect()
 }
 
@@ -2103,7 +2108,9 @@ pub(super) fn over_ceiling() -> &'static RepairPair {
 fn many() -> String {
     let mut text = "struct Manya {\n  left: u64;\n  right: u64;\n}\n\n".to_owned();
     for (below, level) in ('a'..='h').zip('b'..='i') {
-        text.push_str(&format!("struct Many{level} {{\n  left: Many{below};\n  right: Many{below};\n}}\n\n"));
+        text.push_str(&format!(
+            "struct Many{level} {{\n  left: Many{below};\n  right: Many{below};\n}}\n\n"
+        ));
     }
     text
 }
@@ -2111,7 +2118,10 @@ fn many() -> String {
 /// A program whose `Wide` is a struct of 512 integers and `last`, declared in
 /// the order `fields` gives, and whose `scaled` is `function` after its name.
 fn wide_value(fields: &str, function: &str) -> String {
-    format!("{}struct Wide {{\n{fields}}}\n\nfn scaled({function}}}\n{MAIN}", many())
+    format!(
+        "{}struct Wide {{\n{fields}}}\n\nfn scaled({function}}}\n{MAIN}",
+        many()
+    )
 }
 
 /// An integer after the first 512 of a joined value has no bound [STATE-4], so the square of one
@@ -2159,7 +2169,9 @@ pub(super) fn past_the_bounded_parts() -> &'static RepairPair {
 #[test]
 fn only_an_integer_past_the_bounded_parts_is_repaired_by_a_binding() {
     let fix = |fields: &str, body: &str| {
-        let function = format!("flag: Bool, given: Wide) -> result: u64 pure {{\n  let value = given;\n{body}");
+        let function = format!(
+            "flag: Bool, given: Wide) -> result: u64 pure {{\n  let value = given;\n{body}"
+        );
         let source = wide_value(fields, &function);
         let failure = check(
             &[SourceInput::new("wide-value.wf", source.as_bytes())],
@@ -2170,19 +2182,36 @@ fn only_an_integer_past_the_bounded_parts_is_repaired_by_a_binding() {
         failure.to_string()
     };
     let set = |greatest: &str| {
-        format!("  if flag {{\n    set value.last = 3_u64;\n  }} else {{\n    set value.last = {greatest};\n  }}\n")
+        format!(
+            "  if flag {{\n    set value.last = 3_u64;\n  }} else {{\n    set value.last = {greatest};\n  }}\n"
+        )
     };
     let within = fix(
         "  last: u64;\n  many: Manyi;\n",
-        &format!("{}  let product = value.last * value.last;\n  return product;\n", set("10000000000000000000_u64")),
+        &format!(
+            "{}  let product = value.last * value.last;\n  return product;\n",
+            set("10000000000000000000_u64")
+        ),
     );
-    assert!(within.contains("guard `value.last * value.last`"), "{within}");
-    assert!(!within.contains("on its own before the branches join"), "{within}");
+    assert!(
+        within.contains("guard `value.last * value.last`"),
+        "{within}"
+    );
+    assert!(
+        !within.contains("on its own before the branches join"),
+        "{within}"
+    );
     let bound = fix(
         "  many: Manyi;\n  last: u64;\n",
-        &format!("{}  let taken = value.last;\n  let product = taken * taken;\n  return product;\n", set("7_u64")),
+        &format!(
+            "{}  let taken = value.last;\n  let product = taken * taken;\n  return product;\n",
+            set("7_u64")
+        ),
     );
-    assert!(bound.contains("` on its own before the branches join"), "{bound}");
+    assert!(
+        bound.contains("` on its own before the branches join"),
+        "{bound}"
+    );
 }
 
 /// Guarding a goal the state refutes is no repair [DIAG-1]: where the guard's entering state is
@@ -2205,11 +2234,11 @@ fn main() -> status: std::process::ExitStatus pure {
 "#;
     let (contradictions, decided) =
         decisions(|| contradictory_successes("guarded-refuted-goal.wf", uninhabited));
-    let contradictions = contradictions.expect("a guard in a contradictory entering state is accepted");
+    let contradictions =
+        contradictions.expect("a guard in a contradictory entering state is accepted");
     assert!(
-        decided
-            .iter()
-            .any(|(function, decision)| function == "bump" && *decision == Decision::Decided { accepted: true }),
+        decided.iter().any(|(function, decision)| function == "bump"
+            && *decision == Decision::Decided { accepted: true }),
         "the checker decides `bump`: {decided:?}"
     );
     assert!(
@@ -2228,13 +2257,23 @@ fn the_checker_decides_each_repaired_source() {
     for pair in SOURCES.iter().chain([past_the_bounded_parts()]) {
         let check = |source: &[u8]| {
             decisions(|| {
-                check(&[SourceInput::new(pair.name, source)], CompilerLimits::default())
+                check(
+                    &[SourceInput::new(pair.name, source)],
+                    CompilerLimits::default(),
+                )
             })
         };
-        let said = check(pair.rejected).0.err().map_or_else(|| "accepted".to_owned(), |failure| failure.to_string());
+        let said = check(pair.rejected)
+            .0
+            .err()
+            .map_or_else(|| "accepted".to_owned(), |failure| failure.to_string());
         for sentence in pair.sentences {
             if !format!("{said}\n").contains(sentence) {
-                wrong.push(format!("{}: `{}` is missing from:\n{said}", pair.name, sentence.trim()));
+                wrong.push(format!(
+                    "{}: `{}` is missing from:\n{said}",
+                    pair.name,
+                    sentence.trim()
+                ));
             }
         }
         for (index, source) in pair.repaired.iter().enumerate() {
@@ -2246,9 +2285,14 @@ fn the_checker_decides_each_repaired_source() {
                 .collect::<Vec<_>>();
             if verdict.is_err()
                 || judged.is_empty()
-                || judged.iter().any(|(_, decision)| *decision != Decision::Decided { accepted: true })
+                || judged
+                    .iter()
+                    .any(|(_, decision)| *decision != Decision::Decided { accepted: true })
             {
-                wrong.push(format!("{}, repair {index}: {verdict:?}; {judged:?}", pair.name));
+                wrong.push(format!(
+                    "{}, repair {index}: {verdict:?}; {judged:?}",
+                    pair.name
+                ));
             }
         }
     }
@@ -2267,17 +2311,24 @@ fn a_header_subscript_at_the_loops_binder_is_repaired_with_a_range_clause() {
     let fix = pair.sentences.last().expect("the pair pins its repair");
     // The bound fails where the loop is entered, and, over an array whose
     // first element fits, only after an iteration.
-    let first_fits = " reads(table) contract {\n  requires rows^[0_u64].len <= 4_u64;\n} {\n  let n";
+    let first_fits =
+        " reads(table) contract {\n  requires rows^[0_u64].len <= 4_u64;\n} {\n  let n";
     for array in [false, true] {
         let check = |source: &[u8]| {
             let mut source = String::from_utf8(source.to_vec()).expect("a source is text");
             if array {
                 source = source
-                    .replace("rows: &Slots<Slots<u8, 8>, 8>", "rows: &Array<Slots<u8, 8>, 8>")
+                    .replace(
+                        "rows: &Slots<Slots<u8, 8>, 8>",
+                        "rows: &Array<Slots<u8, 8>, 8>",
+                    )
                     .replace(" reads(table) {\n  let n", first_fits);
             }
             decisions(|| {
-                check(&[SourceInput::new(pair.name, source.as_bytes())], CompilerLimits::default())
+                check(
+                    &[SourceInput::new(pair.name, source.as_bytes())],
+                    CompilerLimits::default(),
+                )
             })
         };
         let (verdict, made) = check(pair.rejected);
@@ -2285,7 +2336,8 @@ fn a_header_subscript_at_the_loops_binder_is_repaired_with_a_range_clause() {
         assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
         assert!(format!("{failure}\n").contains(fix), "{failure}");
         assert!(
-            made.iter().any(|made| *made == ("total".to_owned(), Decision::Decided { accepted: false })),
+            made.iter()
+                .any(|made| *made == ("total".to_owned(), Decision::Decided { accepted: false })),
             "{made:?}"
         );
         for source in pair.repaired {

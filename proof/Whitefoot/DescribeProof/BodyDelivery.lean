@@ -150,7 +150,7 @@ theorem delivery_at (h : DescribePremises w permits src env start received)
   have eqCovered := Option.some.inj (found.symm.trans at_.state)
   subst state
   exact
-    { here with admits := ⟨v, holds, cov⟩, traced := at_.traced, follows := initial, slots, started := at_.started }
+    { here with admits := ⟨v, holds, cov⟩, walked := at_.walked, follows := initial, slots, started := at_.started }
 
 theorem body_goes_on (h : DescribePremises w permits src env start received)
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed)

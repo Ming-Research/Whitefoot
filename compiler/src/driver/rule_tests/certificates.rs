@@ -22,7 +22,11 @@ fn each(cases: &[(&str, String, Option<&str>)]) {
             (Err(failure), Some(header)) => {
                 let before = &source[..span(&failure).start];
                 let cited = source[span(&failure)].starts_with("apart(");
-                let loop_header = before.lines().rev().map(str::trim).find(|line| line.contains(" in "));
+                let loop_header = before
+                    .lines()
+                    .rev()
+                    .map(str::trim)
+                    .find(|line| line.contains(" in "));
                 if failure.rule_id() != Some("PAR-3") || !cited || loop_header != Some(*header) {
                     wrong.push(format!("{name}: {failure}"));
                 }
@@ -63,9 +67,21 @@ fn nested(row: &str, column: &str) -> String {
 fn a_certificate_inside_another_is_judged_on_its_own() {
     each(&[
         ("both hold", nested("r", "c"), None),
-        ("the inner alone fails", nested("r", "0_u64"), Some("c in 0_u64..8_u64,")),
-        ("the outer alone fails", nested("0_u64", "c"), Some("r in 0_u64..count,")),
-        ("both fail", nested("0_u64", "0_u64"), Some("r in 0_u64..count,")),
+        (
+            "the inner alone fails",
+            nested("r", "0_u64"),
+            Some("c in 0_u64..8_u64,"),
+        ),
+        (
+            "the outer alone fails",
+            nested("0_u64", "c"),
+            Some("r in 0_u64..count,"),
+        ),
+        (
+            "both fail",
+            nested("0_u64", "0_u64"),
+            Some("r in 0_u64..count,"),
+        ),
     ]);
 }
 
@@ -120,10 +136,18 @@ fn make(few: &Array<u64, 2>, many: &Array<u64, 5>) -> result: unit writes(few), 
     let range = Some("k in 0_u64..count,");
     each(&[
         ("two types", format!("{}{made}", filled("k")), None),
-        ("one cell at two types", format!("{}{made}", filled("0_u64")), range),
+        (
+            "one cell at two types",
+            format!("{}{made}", filled("0_u64")),
+            range,
+        ),
         ("one cell, no instance", filled("0_u64"), range),
         ("two sizes", format!("{}{sizes}", sized("k")), None),
-        ("one cell at two sizes", format!("{}{sizes}", sized("0_u64")), Some("k in 0_u64..n,")),
+        (
+            "one cell at two sizes",
+            format!("{}{sizes}", sized("0_u64")),
+            Some("k in 0_u64..n,"),
+        ),
     ]);
 }
 
@@ -147,7 +171,11 @@ fn a_certificate_over_one_iteration_holds() {
     };
     each(&[
         ("one iteration", source("1_u64"), None),
-        ("two iterations", source("2_u64"), Some("k in 0_u64..2_u64,")),
+        (
+            "two iterations",
+            source("2_u64"),
+            Some("k in 0_u64..2_u64,"),
+        ),
     ]);
 }
 
@@ -174,7 +202,11 @@ fn a_write_only_one_iteration_makes_is_apart() {
     };
     each(&[
         ("one iteration writes", source("k == 1_u64"), None),
-        ("two iterations write", source("k <= 1_u64"), Some("k in 0_u64..4_u64,")),
+        (
+            "two iterations write",
+            source("k <= 1_u64"),
+            Some("k in 0_u64..4_u64,"),
+        ),
     ]);
 }
 
@@ -215,10 +247,30 @@ fn probe(a: &[u64], b: &[u64], hist: &Array<u64, 8>) -> result: unit reads(a), r
     let first = "        set hist^[x] = hist^[x] +wrap 1_u64;\n";
     let range = Some("k in 0_u64..count,");
     each(&[
-        ("one place", source(&format!("{first}        let unused = y;\n")), None),
-        ("two places by one row", source(&format!("{first}        set hist^[y] = hist^[y] +wrap 2_u64;\n")), None),
-        ("two rows", source(&format!("{first}        set hist^[y] = hist^[y] *wrap 2_u64;\n")), range),
-        ("a callee's", source(&format!("{first}        add(cells: hist, at: y);\n")), range),
+        (
+            "one place",
+            source(&format!("{first}        let unused = y;\n")),
+            None,
+        ),
+        (
+            "two places by one row",
+            source(&format!(
+                "{first}        set hist^[y] = hist^[y] +wrap 2_u64;\n"
+            )),
+            None,
+        ),
+        (
+            "two rows",
+            source(&format!(
+                "{first}        set hist^[y] = hist^[y] *wrap 2_u64;\n"
+            )),
+            range,
+        ),
+        (
+            "a callee's",
+            source(&format!("{first}        add(cells: hist, at: y);\n")),
+            range,
+        ),
     ]);
 }
 
@@ -253,8 +305,18 @@ fn probe(hist: &Array<u64, 8>, out: &[u64]) -> result: unit writes(hist), writes
         ("stored", source("    set out^[k] = seen;\n"), range),
     ]);
     each(&[
-        ("read by a call", source("    let got = look(value: &seen);\n    set out^[k] = got;\n"), range),
-        ("changed in a loop", source("    for (m in 0_u64..2_u64) {\n      set seen = seen +wrap 1_u64;\n    }\n    set out^[k] = seen;\n"), range),
+        (
+            "read by a call",
+            source("    let got = look(value: &seen);\n    set out^[k] = got;\n"),
+            range,
+        ),
+        (
+            "changed in a loop",
+            source(
+                "    for (m in 0_u64..2_u64) {\n      set seen = seen +wrap 1_u64;\n    }\n    set out^[k] = seen;\n",
+            ),
+            range,
+        ),
     ]);
 }
 
@@ -265,7 +327,11 @@ fn probe(hist: &Array<u64, 8>, out: &[u64]) -> result: unit writes(hist), writes
 #[test]
 fn accesses_of_one_iteration_alone_are_apart_at_any_subscript() {
     let source = |body: &str| {
-        let row = if body.contains("a^[") { "reads(a), writes(out)" } else { "writes(out)" };
+        let row = if body.contains("a^[") {
+            "reads(a), writes(out)"
+        } else {
+            "writes(out)"
+        };
         format!(
             "fn probe(a: &Array<u64, 4>, out: &Array<u64, 4>) -> result: unit {row} {{
   for (
@@ -278,17 +344,47 @@ fn accesses_of_one_iteration_alone_are_apart_at_any_subscript() {
 "
         )
     };
-    let read = |tested: &str| source(&format!("    if {tested} {{\n      let at = a^[k];\n      if at < 4_u64 {{\n        set out^[at] = k;\n      }}\n    }}\n"));
-    let looped = |tested: &str| source(&format!("    if {tested} {{\n      for (m in 0_u64..4_u64) {{\n        set out^[m] = k;\n      }}\n    }}\n"));
-    let beside = |tested: &str| source(&format!("    if {tested} {{\n      set out^[0_u64] = out^[1_u64];\n    }} else {{\n      let seen = out^[2_u64];\n    }}\n"));
+    let read = |tested: &str| {
+        source(&format!(
+            "    if {tested} {{\n      let at = a^[k];\n      if at < 4_u64 {{\n        set out^[at] = k;\n      }}\n    }}\n"
+        ))
+    };
+    let looped = |tested: &str| {
+        source(&format!(
+            "    if {tested} {{\n      for (m in 0_u64..4_u64) {{\n        set out^[m] = k;\n      }}\n    }}\n"
+        ))
+    };
+    let beside = |tested: &str| {
+        source(&format!(
+            "    if {tested} {{\n      set out^[0_u64] = out^[1_u64];\n    }} else {{\n      let seen = out^[2_u64];\n    }}\n"
+        ))
+    };
     let range = Some("k in 0_u64..4_u64,");
     each(&[
         ("a subscript read, one iteration", read("k == 1_u64"), None),
-        ("a subscript read, two iterations", read("k <= 1_u64"), range),
+        (
+            "a subscript read, two iterations",
+            read("k <= 1_u64"),
+            range,
+        ),
         ("an inner loop, one iteration", looped("k == 1_u64"), None),
         ("an inner loop, two iterations", looped("k <= 1_u64"), range),
-        ("a read of another element, one iteration", beside("k == 1_u64"), None),
-        ("a read of another element, two iterations", beside("k <= 1_u64"), range),
-        ("a write the other iterations read", source("    if k == 1_u64 {\n      set out^[0_u64] = k;\n    } else {\n      let seen = out^[0_u64];\n    }\n"), range),
+        (
+            "a read of another element, one iteration",
+            beside("k == 1_u64"),
+            None,
+        ),
+        (
+            "a read of another element, two iterations",
+            beside("k <= 1_u64"),
+            range,
+        ),
+        (
+            "a write the other iterations read",
+            source(
+                "    if k == 1_u64 {\n      set out^[0_u64] = k;\n    } else {\n      let seen = out^[0_u64];\n    }\n",
+            ),
+            range,
+        ),
     ]);
 }

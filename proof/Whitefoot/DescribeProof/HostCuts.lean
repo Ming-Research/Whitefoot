@@ -386,7 +386,7 @@ theorem formal_source_at_host (h : DescribePremises w permits src env start rece
   have cases_ : OriginCases R src made earlier s g.readAct (SPt.of g.point).fn body.row
       (knownOf R src fn) (UsedIn R src fn.name) := by
     rw [name]
-    exact cases_for_row h covered free so filled row hg (cuts fn hg body row)
+    exact cases_for_row h covered free so filled hg row (cuts fn hg body row)
   have lasts : Lasting (knownOf R src fn) (UsedIn R src fn.name) (fun _ => False) a :=
     fun _ _ no => no.elim
   have values := cases_.values (runsKnown covered acceptedCodeFormed h.static)

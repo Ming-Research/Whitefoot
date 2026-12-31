@@ -359,37 +359,29 @@ theorem typed_after_host {R : Reader} {w : Witness R} {permits : HostPermits} {s
   have reached := newest_reached (soFar_before so row.before).execution
   have pairwise : writes.Pairwise (fun p q => p.overlaps q = false) :=
     WaysKept.host_apart h free reached row
-  refine Returns.typed_at_call h covered free so frames reach row at_ well cov taken ?_
-    (separate_targets (by rw [order]; exact pairwise)) apart lookups ?_
-  · intro z off
-    refine ((prefix_frames _ puts).2 z ?_).symm
-    intro x hx
-    have mem : x.1 ∈ writes := (List.of_mem_zip hx).1
-    rw [← order] at mem
-    obtain ⟨y, hy, eq⟩ := List.mem_map.mp mem
-    rw [← eq]
-    exact Bool.eq_false_iff.mp (off y hy)
-  · rintro ⟨r, z⟩ hz
-    obtain ⟨x, hx, t, chosen, rfl, among⟩ := mem_callPlaces.mp hz
-    obtain ⟨e, he, region, listed, _, _, _, _, _, _,
-        target, ty, _, refers, only, _, content, type, _, there, paths, cap⟩ :=
-      target_at_host h free covered led selects so row at_ five well hv cov passed ret captures given hx
-    rw [only] at chosen
-    have targetEq : t = target := List.mem_singleton.mp chosen
-    subst target
-    rw [callee] at listed
-    have parts := parameter_parts passed listed (FormsProof.lookup_named (List.nodup_cons.mp ret.2.1).2 he)
-      refers there fit pairwise puts
-    refine ⟨e.held, ty, ?_, there, parts, paths, cap⟩
-    cases found : rowPlaces (R.setting src) (st.applyAll pre) v a1.store x.1 t x.2 with
-    | none => rw [found] at among; cases among
-    | some ps =>
-      rw [found] at among
-      have places := Returns.physical_places found content type
-      unfold RowRegion.places at places
-      dsimp only at places
-      obtain ⟨_, _, mapped⟩ := Option.bind_eq_some_iff.mp places
-      obtain ⟨_, _, physical⟩ := Extend.mapM_mem _ mapped z among
-      exact FollowsProof.physical_held physical
+  refine Returns.typed_at_call h covered free so frames reach row at_ well cov taken
+    (separate_targets (by rw [order]; exact pairwise)) (fun z hz => PhysicalApart.of_place (apart z hz)) lookups ?_
+  rintro ⟨r, z⟩ hz
+  obtain ⟨x, hx, t, chosen, rfl, among⟩ := mem_callPlaces.mp hz
+  obtain ⟨e, he, region, listed, _, _, _, _, _, _,
+      target, ty, _, refers, only, _, content, type, _, there, paths, cap⟩ :=
+    target_at_host h free covered led selects so row at_ five well hv cov passed ret captures given hx
+  rw [only] at chosen
+  have targetEq : t = target := List.mem_singleton.mp chosen
+  subst target
+  rw [callee] at listed
+  have parts := parameter_parts passed listed (FormsProof.lookup_named (List.nodup_cons.mp ret.2.1).2 he)
+    refers there fit pairwise puts
+  refine ⟨e.held, ty, ?_, there, parts, paths, cap⟩
+  cases found : rowPlaces (R.setting src) (st.applyAll pre) v a1.store x.1 t x.2 with
+  | none => rw [found] at among; cases among
+  | some ps =>
+    rw [found] at among
+    have places := Returns.physical_places found content type
+    unfold RowRegion.places at places
+    dsimp only at places
+    obtain ⟨_, _, mapped⟩ := Option.bind_eq_some_iff.mp places
+    obtain ⟨_, _, physical⟩ := Extend.mapM_mem _ mapped z among
+    exact FollowsProof.physical_held physical
 
 end Kernel.DescribeProof.HostCalls

@@ -191,12 +191,31 @@ theorem fails {st : State (R.setting src)} {before : List (Act (R.setting src))}
 variable {fn x : String} {s : StrandId} {act : ActId} {ms : List (Machine SourcePt)}
   {p q : SPt} {a b : ArrivalAt (R.setting src)} {inputs outputs : SValuation → Prop}
 
-private theorem way (h : R.StepWay src (fun _ _ => True) p a inputs q b outputs) :
-    (shadow R fn x).StepWay src (fun _ _ => True) p a inputs q b outputs := by
+private theorem way {passes : SPt → ArrivalAt (R.setting src) → Prop} (h : R.StepWay src passes p a inputs q b outputs) :
+    (shadow R fn x).StepWay src passes p a inputs q b outputs := by
   induction h with
   | here _ _ _ tag ok => exact .here _ _ _ tag ok
   | last _ _ _ _ _ _ step ok => exact .last _ _ _ _ _ _ step ok
   | more _ _ _ _ _ _ _ _ _ step ok tag _ ih => exact .more _ _ _ _ _ _ _ _ _ step ok tag ih
+
+private theorem shadowEnds (only : SourceOnly R src env start)
+    {made atEnd : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt}
+    {store : Store} {events : List RowEvent} {params : List (RootEntry (R.setting src).toRelSetting)}
+    {c : Control SourcePt} (ends : CallEnds R src ms s made earlier g store events params atEnd c) :
+    CallEnds (shadow R fn x) src ms s made earlier g store events params atEnd c := by
+    cases ends with
+    | body _ _ _ _ f rs returned bound =>
+      obtain ⟨under, n, later, below, callers, fr, rest⟩ := returned.returns
+      exact .body _ _ _ _ f rs ⟨under, n, later, below, callers,
+        ⟨fr.before, fr.ready, fr.last, fr.running, fr.row⟩, rest⟩ bound
+    | joined _ _ _ under n later f rs child fr frames dest bound =>
+      exact .joined _ _ _ under n later f rs child
+        ⟨fr.before, fr.ready, fr.last, fr.running, fr.row⟩ frames dest bound
+    | host name _ _ _ _ _ _ _ _ _ gave _ =>
+      obtain ⟨_, _, _, _, declared, _⟩ := gave
+      cases (only.empty name).symm.trans declared
+    | inPlace _ name ts called own r noCall noJoin ran pre after vals =>
+      exact .inPlace _ name ts called own r noCall noJoin ran pre after vals
 
 private theorem traced (only : SourceOnly R src env start) (h : R.Traced src s act ms p a inputs) :
     (shadow R fn x).Traced src s act ms p a inputs := by
@@ -214,26 +233,56 @@ private theorem traced (only : SourceOnly R src env start) (h : R.Traced src s a
     obtain ⟨now, prior, made, earlier, g, strand, store, events, c, atEnd, params, suf, row, point,
       read, ends, args, leaves, body, host⟩ := ended
     refine ⟨now, prior, made, earlier, g, strand, store, events, c, atEnd, params, suf,
-      ⟨row.before, row.ready, row.own, row.last, row.running, row.row⟩, point, read, ?_, args, leaves,
+      ⟨row.before, row.ready, row.own, row.last, row.running, row.row⟩, point, read, shadowEnds only ends, args, leaves,
       fun entry passed dests resume eq => ⟨(body entry passed dests resume eq).1, ?_⟩, host⟩
-    case refine_2 =>
-      obtain ⟨top, rs, callee, same⟩ := (body entry passed dests resume eq).2
-      obtain ⟨under, n, later, below, callers, fr, rest⟩ := callee.returns
-      exact ⟨top, rs, ⟨under, n, later, below, callers,
-        ⟨fr.before, fr.ready, fr.last, fr.running, fr.row⟩, rest⟩, same⟩
-    cases ends with
-    | body _ _ _ _ f rs returned bound =>
-      obtain ⟨under, n, later, below, callers, fr, rest⟩ := returned.returns
-      exact .body _ _ _ _ f rs ⟨under, n, later, below, callers,
-        ⟨fr.before, fr.ready, fr.last, fr.running, fr.row⟩, rest⟩ bound
-    | joined _ _ _ under n later f rs child fr frames dest bound =>
-      exact .joined _ _ _ under n later f rs child
-        ⟨fr.before, fr.ready, fr.last, fr.running, fr.row⟩ frames dest bound
-    | host name _ _ _ _ _ _ _ _ _ gave _ =>
-      obtain ⟨_, _, _, _, declared, _⟩ := gave
-      cases (only.empty name).symm.trans declared
-    | inPlace _ name ts called own r noCall noJoin ran pre after vals =>
-      exact .inPlace _ name ts called own r noCall noJoin ran pre after vals
+    obtain ⟨top, rs, callee, same⟩ := (body entry passed dests resume eq).2
+    obtain ⟨under, n, later, below, callers, fr, rest⟩ := callee.returns
+    exact ⟨top, rs, ⟨under, n, later, below, callers,
+      ⟨fr.before, fr.ready, fr.last, fr.running, fr.row⟩, rest⟩, same⟩
+
+private theorem walked (only : SourceOnly R src env start) (h : R.Walked src s act ms p a inputs) :
+    (shadow R fn x).Walked src s act ms p a inputs := by
+  induction h with
+  | entry _ _ _ _ into arrival at_ begins =>
+    obtain ⟨m, prior, f, last, to_, suf, ready, arrives, first, own, read, steps⟩ := begins
+    exact .entry _ _ _ _ into arrival at_
+      ⟨m, prior, f, last, to_, suf, ready, arrives, first, own, read, way steps⟩
+  | edge _ _ _ _ _ _ _ _ _ _ ready arrived own step via run ih =>
+    refine .edge _ _ _ _ _ _ _ _ _ ih ready arrived own step ?_ run
+    obtain ⟨trace, t, ends, moment, ⟨first, a0, from0, begins, chain⟩, valid, last, to_, rest, settled⟩ := via
+    refine ⟨traced only trace, t, ends, ?_, ⟨first, a0, from0, ?_, chain⟩, valid, last, to_, ?_, settled⟩
+    · rcases moment with new | ⟨n, earlier, g, strand, store, events, c, row, view⟩
+      · exact .inl new
+      · exact .inr ⟨n, earlier, g, strand, store, events, c,
+          ⟨row.before, row.ready, row.own, row.last, row.running, row.row⟩, by cases c <;> exact view⟩
+    · cases begins with
+      | entry _ _ _ last into => exact .entry _ _ _ last into
+      | row _ _ _ _ _ _ _ _ row =>
+        exact .row _ _ _ _ _ _ _ _ ⟨row.before, row.ready, row.own, row.last, row.running, row.row⟩
+      | guarded _ _ _ _ _ _ _ _ _ _ row eq wait =>
+        exact .guarded _ _ _ _ _ _ _ _ _ _ ⟨row.before, row.ready, row.own, row.last, row.running, row.row⟩ eq wait
+      | returned _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ row end_ before ret left =>
+        obtain ⟨params, h⟩ := end_
+        exact .returned _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+          ⟨row.before, row.ready, row.own, row.last, row.running, row.row⟩
+          ⟨params, shadowEnds only h⟩ (traced only before) ret left
+    · rcases rest with same | ⟨tag, path⟩
+      · exact .inl same
+      · exact .inr ⟨tag, way path⟩
+  | later _ _ _ _ _ _ ih => exact .later _ _ _ _ _ ih
+  | settles _ _ f _ _ _ ready own settled valid same ih =>
+    exact .settles _ _ f _ _ ih ready own settled valid same
+  | returned _ _ _ _ _ _ _ _ _ _ _ ret ended ih =>
+    refine .returned _ _ _ _ _ _ _ _ _ _ ih ret ?_
+    obtain ⟨now, prior, made, earlier, g, strand, store, events, c, atEnd, params, suf, row, point,
+      read, ends, args, leaves, body, host⟩ := ended
+    refine ⟨now, prior, made, earlier, g, strand, store, events, c, atEnd, params, suf,
+      ⟨row.before, row.ready, row.own, row.last, row.running, row.row⟩, point, read, shadowEnds only ends, args, leaves,
+      fun entry passed dests resume eq => ⟨(body entry passed dests resume eq).1, ?_⟩, host⟩
+    obtain ⟨top, rs, callee, same⟩ := (body entry passed dests resume eq).2
+    obtain ⟨under, n, later, below, callers, fr, rest⟩ := callee.returns
+    exact ⟨top, rs, ⟨under, n, later, below, callers,
+      ⟨fr.before, fr.ready, fr.last, fr.running, fr.row⟩, rest⟩, same⟩
 
 private theorem described (only : SourceOnly R src env start) (h : R.Described src env start ms) :
     (shadow R fn x).Described src env start ms := by
@@ -243,7 +292,7 @@ private theorem described (only : SourceOnly R src env start) (h : R.Described s
     refine ⟨?_, ⟨h.2.made, h.2.brought, ?_⟩⟩
     · intro t f ready source
       obtain ⟨vals, trace, versions, slots, kept⟩ := h.1 t f ready source
-      refine ⟨vals, traced only trace, versions, slots, ?_⟩
+      refine ⟨vals, walked only trace, versions, slots, ?_⟩
       intro n later g args acts info row reach
       exact kept n later g args acts info ⟨row.before, row.ready, row.own, row.row, row.given⟩ reach
     · rintro _ _ _ _ _ ⟨_, _, _, _, f, _, _, _, _, _, created⟩
