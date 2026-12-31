@@ -93,7 +93,7 @@ def loop : Case :=
 
 #guard ways.all fun way => (loop.nodes.map fun nodes =>
   let ws := writes (steps loop way)
-  among nodes [([0], ReadBodies.loopLaunchPhase)] == (true, false) &&
+  among nodes [([0], loopLaunchPhase)] == (true, false) &&
     ws.length == 3 && ws.all fun w => judge nodes (steps loop way) w == (true, false, true)).getD false
 
 /-! ## A run of statements, the later one included -/
