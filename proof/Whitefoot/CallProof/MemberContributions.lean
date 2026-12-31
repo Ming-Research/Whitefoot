@@ -1,6 +1,11 @@
-import Whitefoot.CallProof.MemberWindow
+module
+
+public import Whitefoot.CallProof.MemberWindow
 
 /-! # Reading the contributing paths of a single member node -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 

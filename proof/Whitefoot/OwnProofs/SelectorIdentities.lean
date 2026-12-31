@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.Joins
-import Whitefoot.OwnProofs.ReleaseOwners
+module
+
+public import Whitefoot.OwnProofs.Joins
+public import Whitefoot.OwnProofs.ReleaseOwners
 
 /-!
 # Part L4, block D. The identities of key sets are apart from those of targets [REF-1, PRE-1]
@@ -12,6 +14,9 @@ set a reference depends on is a location of its holder's target or a head's
 description: a cover with a key set's identity has no suffix, and any other
 cover has an identity of an earlier head.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace SelectorIdentities

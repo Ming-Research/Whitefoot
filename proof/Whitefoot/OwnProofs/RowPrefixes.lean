@@ -1,7 +1,12 @@
-import Whitefoot.OwnProofs.RowPrefixPositions
-import Whitefoot.OwnProofs.RowPrefixBindings
-import Whitefoot.OwnProofs.RowPrefixReferences
-import Whitefoot.OwnProofs.RowPrefixWindows
+module
+
+public import Whitefoot.OwnProofs.RowPrefixPositions
+public import Whitefoot.OwnProofs.RowPrefixBindings
+public import Whitefoot.OwnProofs.RowPrefixReferences
+public import Whitefoot.OwnProofs.RowPrefixWindows
+
+@[expose] public section
+
 
 namespace Kernel
 

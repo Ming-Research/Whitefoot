@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Expressions.HolderReads
-import Whitefoot.DescribeProof.Expressions.TakenApart
-import Whitefoot.DescribeProof.Forms.Holes
+module
+
+public import Whitefoot.DescribeProof.Expressions.HolderReads
+public import Whitefoot.DescribeProof.Expressions.TakenApart
+public import Whitefoot.DescribeProof.Forms.Holes
 
 /-!
 # No operand reads a part an earlier one took (part L8, #2122)
@@ -20,6 +22,9 @@ that the row took before (`parts_apart`), where the row writes whole bindings
 only. The premise leaves out the row of an end take, which writes the list's
 length after it takes the last element.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace EventCut

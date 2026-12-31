@@ -1,9 +1,11 @@
-import Whitefoot.ChapterSettingProof.Parts
-import Whitefoot.TypeProof.RootFields
-import Whitefoot.TypeProof.ModuleFields
-import Whitefoot.OwnTypes
-import Whitefoot.StartTyped
-import Whitefoot.DescribeProof.ClauseReads.Shape
+module
+
+public import Whitefoot.ChapterSettingProof.Parts
+public import Whitefoot.TypeProof.RootFields
+public import Whitefoot.TypeProof.ModuleFields
+public import Whitefoot.OwnTypes
+public import Whitefoot.StartTyped
+public import Whitefoot.DescribeProof.ClauseReads.Shape
 
 /-! # One type for ownership and the state
 
@@ -11,6 +13,9 @@ A run may be a reference's referent. It cannot itself be stored in an
 element or field [TYPE-8]. Keeping that distinction makes every element
 chapter 7 can select available to the state, even for an empty range.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ChapterInput

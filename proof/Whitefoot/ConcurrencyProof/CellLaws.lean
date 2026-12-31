@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.CellRuns
-import Whitefoot.OpProof.AccumulateOperands
-import Whitefoot.SiteCells
+module
+
+public import Whitefoot.ConcurrencyProof.CellRuns
+public import Whitefoot.OpProof.AccumulateOperands
+public import Whitefoot.SiteCells
 
 /-! # The operation a cell is accumulated by
 
@@ -15,6 +17,9 @@ Nothing here formalizes a sentence of the specification: it is proof machinery
 over part L5's laws for #2186, which proves of a derived site what
 `CellsAccumulate` and `MemberSite.Contributions` ask.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace Varied

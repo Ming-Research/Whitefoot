@@ -1,6 +1,12 @@
-import Whitefoot.WrittenArguments
+module
+
+import all Init.ShareCommon
+public import Whitefoot.WrittenArguments
 
 /-! # Correctness of computations on shared argument lists -/
+
+@[expose] public section
+
 
 namespace Kernel.L3
 namespace ArgumentTable
@@ -107,7 +113,7 @@ private theorem all_closed (xs : List Argument) : xs.all Argument.closed = close
   | nil => rfl
   | cons x xs ih => simp [closedArgs, ih]
 
-theorem closed_roots (xs : List Argument) : (closedTable xs).roots = xs := rfl
+theorem closed_roots (xs : List Argument) : (closedTable xs).roots = xs := (rfl)
 
 theorem closed_correct (xs : List Argument) :
     ∀ a ∈ xs, get false (closedTable xs).table a = a.closed := by

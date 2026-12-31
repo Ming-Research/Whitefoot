@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.ClauseReads.Shape
-import Whitefoot.DescribeProof.Expressions.FoundPlaces
-import Whitefoot.DescribeProof.RootTypes.Values
-import Whitefoot.StateProof.Extend
-import Whitefoot.StateProof.Measures
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.Shape
+public import Whitefoot.DescribeProof.Expressions.FoundPlaces
+public import Whitefoot.DescribeProof.RootTypes.Values
+public import Whitefoot.StateProof.Extend
+public import Whitefoot.StateProof.Measures
 
 /-!
 # A measure read at a place a walk has found (part L8, #2181)
@@ -13,6 +15,9 @@ place, the version's own part there (`State.readMeasured`). `measured_done` take
 measure of such a value: its name then has the measure of what the private name stands
 for. `measure_at_given` takes the measure below a root.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

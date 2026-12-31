@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyLemmas
-import Whitefoot.RelProofs
-import Whitefoot.Sparse
+module
+
+public import Whitefoot.ConcurrencyLemmas
+public import Whitefoot.RelProofs
+public import Whitefoot.Sparse
 
 /-! # Frozen accesses at a member position
 
@@ -8,6 +10,9 @@ A selection alone can outlast a frozen value. A concrete read, however,
 has earlier handle reads in the same row. Following these reads gives
 a counted handle on the actual side at each link of the selection.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

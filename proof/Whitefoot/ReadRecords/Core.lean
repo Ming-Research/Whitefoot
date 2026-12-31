@@ -1,5 +1,7 @@
-import Whitefoot.Derive
-import Whitefoot.Modules.View
+module
+
+public import Whitefoot.Derive
+public import Whitefoot.Modules.View
 
 /-!
 # What every reader of a source item shares
@@ -13,6 +15,9 @@ view without its entry.
 
 A site is the byte span of a node, from its first token to its last [DIAG-1].
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadRecords
 

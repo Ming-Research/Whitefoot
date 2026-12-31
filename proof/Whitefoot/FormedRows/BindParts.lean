@@ -1,10 +1,15 @@
-import Whitefoot.FormedRows.Bindings
+module
+
+public import Whitefoot.FormedRows.Bindings
 
 /-! # The call of a tuple binding and the place of a destructuring -/
 
+@[expose] public section
+
+
 namespace Kernel.FormedRows
 
-private def put (es : List Tree) (k : Tree) : Tree :=
+def put (es : List Tree) (k : Tree) : Tree :=
   if k.prod == "call" then ((es.flatMap Tree.kids).find? (·.prod == "call")).getD k
   else if letRights.contains k.prod then .node k.prod (refill (·.prod == "expr") k.kids es)
   else if k.prod == "place" then (((es.flatMap Tree.kids).flatMap Tree.kids).find? (·.prod == "place")).getD k

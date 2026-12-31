@@ -1,5 +1,7 @@
-import Whitefoot.StateProof.Bounds
-import Whitefoot.StateProof.Extend.Writes
+module
+
+public import Whitefoot.StateProof.Bounds
+public import Whitefoot.StateProof.Extend.Writes
 
 /-!
 # The bounds and carried forms of a join keep a state well formed (#1711)
@@ -16,6 +18,9 @@ records of it (`atMost_ok`).
 `joinBounds_wf` gives that the stage only adds facts and carried forms and
 keeps the state well formed.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

@@ -1,5 +1,7 @@
-import Whitefoot.ChapterSettingProof.OwnSteps
-import Whitefoot.ChapterSettingProof.OwnTypes
+module
+
+public import Whitefoot.ChapterSettingProof.OwnSteps
+public import Whitefoot.ChapterSettingProof.OwnTypes
 
 /-! # The stored types of a program
 
@@ -7,6 +9,9 @@ The source reading supplies the types at roots. Closure over the cells'
 parts takes those types down every physical path. A run is a possible
 referent under `ownType`, but never the type of a stored root [TYPE-8].
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ChapterInput
 

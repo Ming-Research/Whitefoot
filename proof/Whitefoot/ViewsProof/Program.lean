@@ -1,4 +1,6 @@
-import Whitefoot.ViewsProof.Order
+module
+
+public import Whitefoot.ViewsProof.Order
 
 /-!
 # Reading the clauses of a program-wide check
@@ -9,6 +11,9 @@ one event at a time: `evsAll_mono` carries a check of each event to another,
 `viewAt_event` gives chapter 9's node of an event, and `accepted_node` what
 chapter 9 judged there.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ViewsProof

@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Forms.Counted
-import Whitefoot.DescribeProof.Forms.Holes
-import Whitefoot.DescribeProof.Forms.PlainTrees
+module
+
+public import Whitefoot.DescribeProof.Forms.Counted
+public import Whitefoot.DescribeProof.Forms.Holes
+public import Whitefoot.DescribeProof.Forms.PlainTrees
 
 /-!
 # A row that takes a result out of its slot (part L8, #2122)
@@ -13,6 +15,9 @@ arrival's but for the slot (`Past`). No root of the state is a slot and no
 reference selects a place of one, so the acts are taken as though the value had
 stayed.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,4 +1,6 @@
-import Whitefoot.TypeProof.InputHeaders
+module
+
+public import Whitefoot.TypeProof.InputHeaders
 
 /-! # What typing reads of a retained declaration (#1560)
 
@@ -6,6 +8,9 @@ import Whitefoot.TypeProof.InputHeaders
 scopes, from the premises of `ModuleTypingSources`, given what its calls
 read. A prelude signature is read in a scope of the empty program, whose
 records declare nothing, so its types name no program declaration. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ModuleInput
 

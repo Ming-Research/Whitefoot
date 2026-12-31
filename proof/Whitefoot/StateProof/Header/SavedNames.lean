@@ -1,6 +1,8 @@
-import Whitefoot.StateProof.Header.SavedPaths
-import Whitefoot.StateProof.Header.Summaries
-import Whitefoot.StateProof.ReadKey
+module
+
+public import Whitefoot.StateProof.Header.SavedPaths
+public import Whitefoot.StateProof.Header.Summaries
+public import Whitefoot.StateProof.ReadKey
 
 /-!
 # The names a loop's header gives a saved path's subscripts (part L8, #2020)
@@ -12,6 +14,9 @@ of one header have one name (`indexNames_base`, `named_nodup`), so each has the 
 (`indexValues_at`), and that the header's path then is of the shape and the values of a prefix of the
 incoming target's (`described_path`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

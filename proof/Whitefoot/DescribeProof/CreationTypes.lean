@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.ObjectSites
-import Whitefoot.DescribeStatements.Premises
+module
+
+public import Whitefoot.DescribeProof.ObjectSites
+public import Whitefoot.DescribeStatements.Premises
 
 /-! # Types at object creation
 
@@ -9,6 +11,9 @@ point determines the reading, while every node at the same symbolic point
 must agree with that reading.
 -/
 
+@[expose] public section
+
+
 namespace Kernel.DescribeProof.ObjectRows
 
 open OwedRows CallEdges EntryCalls
@@ -16,7 +21,7 @@ open OwedRows CallEdges EntryCalls
 variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source}
   {f : SourceFn} {pt : SourcePt} {P : Prop}
 
-private def Origin (P : Prop) (es : List (SymEdge σ)) : Prop :=
+def Origin (P : Prop) (es : List (SymEdge σ)) : Prop :=
   ∀ e ∈ es, e.object ≠ none → P
 
 private theorem empty : Origin P ([] : List (SymEdge σ)) := fun _ h => by cases h

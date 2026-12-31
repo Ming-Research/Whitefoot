@@ -1,7 +1,12 @@
-import Whitefoot.ExpressionProgress
-import Whitefoot.MachineKeyProof
+module
+
+public import Whitefoot.ExpressionProgress
+public import Whitefoot.MachineKeyProof
 
 /-! # The test of every atomic header a source row can begin -/
+
+@[expose] public section
+
 
 namespace Kernel.RowProgress
 variable {T : Type} [Journal T] {tc : TypeCells T} {x : SourceTypes T} {code : SiteCode}

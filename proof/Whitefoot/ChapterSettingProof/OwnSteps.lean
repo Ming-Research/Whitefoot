@@ -1,7 +1,9 @@
-import Whitefoot.OwnProofs.WordPlaces
-import Whitefoot.ChapterSettingProof.Windows
-import Whitefoot.ChapterSettingProof.Parts
-import Whitefoot.DescribeProof.WaysKept.Bridge
+module
+
+public import Whitefoot.OwnProofs.WordPlaces
+public import Whitefoot.ChapterSettingProof.Windows
+public import Whitefoot.ChapterSettingProof.Parts
+public import Whitefoot.DescribeProof.WaysKept.Bridge
 
 /-!
 # The chapters' setting has every step chapter 7's cells have
@@ -11,6 +13,9 @@ a step of the chapters' setting leads to. No part of a stored type is a
 reference's run [TYPE-8] (`Placeable`). `ChapterInput.stepsWithin`: the setting
 has no other step from such a type.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ChapterInput

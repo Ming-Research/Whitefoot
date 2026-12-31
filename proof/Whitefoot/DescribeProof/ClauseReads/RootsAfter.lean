@@ -1,10 +1,12 @@
-import Whitefoot.DescribeProof.Entries
-import Whitefoot.DescribeProof.ClauseReads.CallsKeep
-import Whitefoot.DescribeProof.ClauseReads.RootsBefore
-import Whitefoot.DescribeProof.ClauseReads.RootsExit
-import Whitefoot.DescribeProof.ClauseReads.RootsLeft
-import Whitefoot.OwnProofs.ReleaseOwners
-import Whitefoot.StateProof.ExitView
+module
+
+public import Whitefoot.DescribeProof.Entries
+public import Whitefoot.DescribeProof.ClauseReads.CallsKeep
+public import Whitefoot.DescribeProof.ClauseReads.RootsBefore
+public import Whitefoot.DescribeProof.ClauseReads.RootsExit
+public import Whitefoot.DescribeProof.ClauseReads.RootsLeft
+public import Whitefoot.OwnProofs.ReleaseOwners
+public import Whitefoot.StateProof.ExitView
 
 /-!
 # A read judged after the node an edge comes from (part L8, #2028)
@@ -24,6 +26,9 @@ what the judgment says (`after_stands`):
 - after a row that makes a call, at the machine the call returned to
   (`calls_keep`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof.RootsLive

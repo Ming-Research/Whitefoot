@@ -1,6 +1,11 @@
-import Whitefoot.DerivationProof.PartTheory
+module
+
+public import Whitefoot.DerivationProof.PartTheory
 
 /-! # Cases already determined by the whole's root literals -/
+
+@[expose] public section
+
 
 namespace Kernel.Der.Parts
 

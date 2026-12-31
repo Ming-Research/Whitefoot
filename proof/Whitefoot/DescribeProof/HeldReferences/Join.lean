@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.HeldReferences.Typed
-import Whitefoot.StateProof.JoinParts
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.Typed
+public import Whitefoot.StateProof.JoinParts
 
 /-!
 # The reference a joined version holds
@@ -9,6 +11,9 @@ that input are active. If the join makes a new version for a root, its
 selected target is the input's with one condition added. That condition
 does not affect how the target resolves in the store.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HeldReferences
 

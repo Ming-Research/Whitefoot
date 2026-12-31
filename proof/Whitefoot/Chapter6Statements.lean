@@ -1,4 +1,6 @@
-import Whitefoot.TypeProof.Execution
+module
+
+public import Whitefoot.TypeProof.Execution
 
 /-!
 # The statements of chapter 6's rules
@@ -9,6 +11,9 @@ computed judgment with its definition, each written as a closed `Prop`.
 `lake exe theorems`
 says which are proved.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

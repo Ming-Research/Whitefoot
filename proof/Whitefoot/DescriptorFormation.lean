@@ -1,12 +1,17 @@
-import Whitefoot.StateTypes
-import Whitefoot.CoverCheck
-import Whitefoot.StateProof.Basics
-import Whitefoot.TypeProof.Segments
-import Whitefoot.StateSource
-import Whitefoot.TypingWalk
-import Whitefoot.DescriptorShape
+module
+
+public import Whitefoot.StateTypes
+public import Whitefoot.CoverCheck
+public import Whitefoot.StateProof.Basics
+public import Whitefoot.TypeProof.Segments
+public import Whitefoot.StateSource
+public import Whitefoot.TypingWalk
+public import Whitefoot.DescriptorShape
 
 /-! # Formation of ordinary descriptor borrows [REF-4] -/
+
+@[expose] public section
+
 
 namespace Kernel.DescriptorFormation
 

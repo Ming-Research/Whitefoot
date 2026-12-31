@@ -1,13 +1,18 @@
-import Whitefoot.SiteLaunches
-import Whitefoot.PremiseWalk
-import Whitefoot.SiblingStatements
-import Whitefoot.CallProof.Answers
+module
+
+public import Whitefoot.SiteLaunches
+public import Whitefoot.PremiseWalk
+public import Whitefoot.SiblingStatements
+public import Whitefoot.CallProof.Answers
 
 /-! # The frame at a launch [PAR-1, EFF-5]
 
 The host can end an execution with the strand still at a site. Membership
 gives the reference invariant even then. Only comparing actual members
 requires the launching frame to be running. -/
+
+@[expose] public section
+
 
 namespace Kernel
 

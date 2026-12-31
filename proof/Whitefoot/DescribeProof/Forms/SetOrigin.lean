@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Forms.ResultOrigin
+module
+
+public import Whitefoot.DescribeProof.Forms.ResultOrigin
 
 /-!
 # The result taken by an assignment (#2124)
@@ -8,6 +10,9 @@ row entered a call or made a handle. The other edges go straight to the
 next statement. The assignment that updates a place in a call has its
 own continuation and does not take a result there.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 
@@ -20,7 +25,7 @@ namespace SlotOrigin
 variable {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
   {fn : SourceFn} {pt : SourcePt} {s0 : Tree}
 
-private def Sends (pt : SourcePt) (edges : List (SymEdge σ)) : Prop :=
+def Sends (pt : SourcePt) (edges : List (SymEdge σ)) : Prop :=
   ∀ e ∈ edges, e.exit = none → e.dst.pos = pt.pos → e.dst.phase = 1 → Supplies (takenName pt.pos) e
 
 private theorem empty : Sends (σ := σ) pt [] := fun _ h => by cases h

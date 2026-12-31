@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.InstanceArguments
-import Whitefoot.DescribeProof.Expressions.Operations
-import Whitefoot.DescribeProof.Forms.ArgumentUpdate
-import Whitefoot.RowActsStatements.ArgumentBorrows
+module
+
+public import Whitefoot.DescribeProof.InstanceArguments
+public import Whitefoot.DescribeProof.Expressions.Operations
+public import Whitefoot.DescribeProof.Forms.ArgumentUpdate
+public import Whitefoot.RowActsStatements.ArgumentBorrows
 
 /-!
 # Presence for the argument walk of a stopped row (#2122)
@@ -10,6 +12,9 @@ Each caller supplies the direct borrows on the actual prefix.
 For an update that took its target, use the same cuts in the store
 where the acts have only read it.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 
