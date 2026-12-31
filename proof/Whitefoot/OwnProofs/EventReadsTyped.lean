@@ -201,7 +201,7 @@ theorem guard_judged (h : d.Entered) (only : d.node.evs = [.atomicBegin x p guar
   simp only [Bool.and_eq_true, List.all_eq_true] at named
   obtain ⟨⟨⟨roots, _⟩, _⟩, _⟩ := named
   have before : FirstAccess.KeyInputs d.context d.input (.atomicBegin x p guard) :=
-    FirstAccess.inputs_of h.bodies.places h.bodies.calls h.body node ins (pre := []) (post := []) only
+    RowPart.inputs_of h.bodies.places h.bodies.calls h.body node ins (pre := []) (post := []) only
   have begun := (callsTyped_at h.bodies.calls h.body (List.mem_of_getElem? node) here).1
   have typed : stepsTyped d.tc d.b q = true := by
     simp only [evTyped, Bool.and_eq_true, List.all_eq_true] at begun

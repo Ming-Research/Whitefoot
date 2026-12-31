@@ -128,7 +128,7 @@ theorem Usable.captured_holds (R : ReadsBinding d acc x h) (cap : Captured d.con
 that the analysis holds valid before the event and that the place goes through
 or a subscript of it is read from. -/
 theorem Usable.reads_named (R : ReadsBinding d acc x h) (T : Tries d acc value sa)
-    (mem : ReadsAt d.widths d.context (d.after pre) p sa) :
+    (mem : InputRead d.widths d.context (d.after pre) p sa) :
     h.targets = none ∨ FirstEvent.Valid (d.after pre).holders x ∧
       (Through d.context p x ∨ SubscriptOf d.context p x) := by
   rcases mem with mem | ⟨i, n, _, rfl⟩
@@ -153,7 +153,7 @@ theorem Usable.reads_named (R : ReadsBinding d acc x h) (T : Tries d acc value s
 /-- The same where no subscript of the place is read from a reference
 variable. -/
 theorem Usable.reads_through (R : ReadsBinding d acc x h) (T : Tries d acc value sa)
-    (mem : ReadsAt d.widths d.context (d.after pre) p sa) (owned : SubscriptsOwned d.context p) :
+    (mem : InputRead d.widths d.context (d.after pre) p sa) (owned : SubscriptsOwned d.context p) :
     h.targets = none ∨ Through d.context p x := by
   rcases U.reads_named R T mem with none_ | ⟨valid, through | sub⟩
   · exact .inl none_

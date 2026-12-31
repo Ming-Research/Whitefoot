@@ -254,7 +254,7 @@ theorem update_valid (I : Inside d pre post (.update p f args ws)) {left right :
   have start : Operands d.context (d.after pre) (d.after pre) [] := .start I.inv I.good.liveNodup
   have offsets := laterOffsetsJudged I.judged.later
   by_cases take : targetConsumed d.context p = true
-  · rw [if_pos take] at offsets
+  · rw [ite_eq_left take] at offsets
     have later : laterArgumentRejections d.context (d.after pre) (.update p f args ws) = [] :=
       laterArguments_of_accepted d.reached.1.1 d.body d.atNode (Realized.ins_of_stateAt d.body d.state) I.split
     have later := (laterArgumentChecks take later).1
@@ -279,7 +279,7 @@ theorem update_valid (I : Inside d pre post (.update p f args ws)) {left right :
       rcases holder_roots (d := d.cut I.path₁) I.S mem ok root places hz at_ with ⟨m, hm, there⟩ | ⟨k, hk, there⟩
       · exact (apart y hy).1 m hm there
       · exact (apart y hy).2 k hk there
-  · rw [if_neg take] at offsets
+  · rw [ite_eq_right take] at offsets
     obtain ⟨g, mem, rfl, ok, apart⟩ := later_valid I.judged start live clean offsets places hx hq reached through
     refine valid_since I mem ok apart (fun i s low high at_ nonread => ?_) le
     refine (since i s low high at_ nonread).resolve_left fun h => nonread ?_

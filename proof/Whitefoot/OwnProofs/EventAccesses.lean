@@ -208,6 +208,11 @@ theorem valid (x : String) (through : Through d.context p x) : FirstEvent.Valid 
   · exact U.operands.restricts.valid x (U.ready.1 x holder)
   · exact U.operands.restricts.valid x (U.keys x key)
 
+/-- What an access of the place itself matches. -/
+theorem located {l : Loc Ty} (hl : l ∈ resolve (d.after pre) p) (plain : holderOf d.context p = none → .deref ∉ p.steps) :
+    Placed d.context left l :=
+  U.operands.placed I.good U.dead U.ready U.no_state plain rfl rfl hl
+
 /-- The locations of the bytes of a key the place names. -/
 theorem key_placed {k : String} (ref : KeyRef d.context p k) {l : Loc Ty}
     (hl : l ∈ resolve (d.after pre) (keyPlace k)) : Placed d.context left l := by
@@ -219,7 +224,7 @@ theorem key_placed {k : String} (ref : KeyRef d.context p k) {l : Loc Ty}
 is there, and that the strand may read. The places emptied are not above the one
 read (`beside`), of a key's byte neither, whether the key is read through a
 reference (`byte`) or the place is its operand (`direct`). -/
-theorem resolved {sa : SAccess Ty} (mem : ReadsAt d.widths d.context (d.after pre) p sa)
+theorem resolved {sa : SAccess Ty} (mem : InputRead d.widths d.context (d.after pre) p sa)
     (under : ∀ l ∈ sa.locs, underRow d.R.tc (d.R.pr d.fn d.j) d.b.row (sa.kind != .read) l = true) {acc : Access}
     {dests : List Place}
     (matched : accessMatches d.R.tc (d.R.val d.m d.f) d.m.store d.store d.f.act dests acc sa = true)
@@ -282,12 +287,7 @@ theorem resolved {sa : SAccess Ty} (mem : ReadsAt d.widths d.context (d.after pr
     (roots_exist d) U.parts U.named.direct U.named.root
     (fun ls m w eq _ => beside (by rintro ⟨_, _, _, h⟩; rw [eq] at h; cases h)) mem matched held
   exact ⟨there, read_admitted I.path₁ I.S I.B U.carries.refs U.valid there.1
-    (kind.trans (ReadsAt.step mem).read)⟩
-
-/-- What an access of the place itself matches. -/
-theorem located {l : Loc Ty} (hl : l ∈ resolve (d.after pre) p) (plain : holderOf d.context p = none → .deref ∉ p.steps) :
-    Placed d.context left l :=
-  U.operands.placed I.good U.dead U.ready U.no_state plain rfl rfl hl
+    (kind.trans (InputRead.step mem).read)⟩
 
 omit U in
 /-- An access of the place itself goes through a referent step only from a
@@ -343,7 +343,7 @@ theorem writes {kind : AccessKind} {mark : Bool} (nonread : kind ≠ .read)
     (fun x hx => U.valid x (.inl hx)) origin kept (U.located hl (plain held)).2 (under l hl) stores
 
 /-- A read of the place's resolution goes on. -/
-theorem resolves {sa : SAccess Ty} (mem : ReadsAt d.widths d.context (d.after pre) p sa)
+theorem resolves {sa : SAccess Ty} (mem : InputRead d.widths d.context (d.after pre) p sa)
     (inside : sa ∈ accs d pre e) {acc : Access} {value : Option Held} (T : Tries d acc value sa)
     (beside : ¬ KeyByte sa → ∀ g ∈ K, g.covers acc.place = false)
     (byte : ∀ k z, KeyRef d.context p k → RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store d.store

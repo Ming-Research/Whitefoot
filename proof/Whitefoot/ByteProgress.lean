@@ -62,7 +62,7 @@ theorem replay_handing (f : Held → Held) (row : Row Held) (hs : List Held) :
   | finish c => cases c <;> cases hs <;> rfl
 
 theorem Meets.inMember {w : MemberAt} {act : ActId} : Meets (.inMember w) act act :=
-  ⟨fun _ => rfl, fun site used b ps ds h =>
+  ⟨fun _ => rfl, fun site used _ _ _ h =>
     ⟨_,_,_,(replay_handing (w.held act) (site.evaluate act) used).trans (congrArg (Option.map (w.held act)) h),
       List.length_map ..⟩⟩
 

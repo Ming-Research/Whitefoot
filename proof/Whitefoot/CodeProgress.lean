@@ -190,7 +190,7 @@ theorem typedRowsEnd : TypedRowsEnd := by
             · rfl
           have walk := RowProgress.checked ok rfl
           rw [e] at walk
-          exact header sound law walk (testRules (input := input)) (fun _ _ _ _ _ _ _ => .result) seen)
+          exact RowProgress.header sound law walk (testRules (input := input)) (fun _ _ _ _ _ _ _ => .result) seen)
         (fun w role => by
           have e : headerWalk x tc c pt = (guardWalk x tc c pt).moved (.inMember w) := by
             unfold headerWalk; rw [role]
@@ -202,7 +202,7 @@ theorem typedRowsEnd : TypedRowsEnd := by
           have test : Guarded tc input {rest := tape} []
               ((atomicHeaderAt c.base.params c.base.source {pt with caller := none} act).test seen) := by
             letI : Journal T := ⟨Walk.sites (guardWalk x tc c pt) tape⟩
-            have test := header (pt := {pt with caller := none}) sound law walk rules (fun _ _ _ _ _ _ _ => .result) seen
+            have test := RowProgress.header (pt := {pt with caller := none}) sound law walk rules (fun _ _ _ _ _ _ _ => .result) seen
             exact test
           exact fun _ _ cur all => (test _ _ cur all).member w act)
         may

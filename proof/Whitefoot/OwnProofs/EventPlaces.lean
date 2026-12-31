@@ -128,7 +128,7 @@ theorem named_keys {c : Ctx Ty} {a : AState Ty} {p : RPlace Ty} (inv : RowOwners
 /-- The access `sa` is a read made at the place `p` while a place that `p`
 supplies is resolved, or an access of `p` itself that is no write. -/
 inductive Names (kw : ReadWidths) (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) (sa : SAccess Ty) : Prop where
-  | resolves (mem : ReadsAt kw c a p sa) : Names kw c a p sa
+  | resolves (mem : InputRead kw c a p sa) : Names kw c a p sa
   | itself (kind : AccessKind) (mark : Bool) (nw : kind ≠ .write) (eq : sa = ⟨kind, resolve a p, mark, some p, none⟩) :
       Names kw c a p sa
 
@@ -357,7 +357,7 @@ theorem EventJudged.of_node {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty �
     RowBinding.good_after checked formed calls body atNode ins before, event_not_rejected checked at_ pre e post split,
     named.1, named.2, typed.2.1, (Bool.and_eq_true_iff.mp (RowOwners.evs_check _ places body atNode ins split)).2, ?_,
     laterArguments_of_accepted checked body atNode ins split, callsTyped_formedOrigins calls body, ⟨_, _, typed.1⟩,
-    inputs_of places calls body atNode ins split⟩
+    RowPart.inputs_of places calls body atNode ins split⟩
   unfold programArgsApart at apart
   have af := List.all_eq_true.mp apart fn (List.mem_range.mpr (List.getElem?_eq_some_iff.mp body).1)
   simp only [body] at af
@@ -408,7 +408,7 @@ structure Formed (c : Ctx Ty) (a b : AState Ty) (e : Ev Ty) (p : RPlace Ty) : Pr
 
 theorem EventJudged.place_formed (J : EventJudged c a e) {p : RPlace Ty} (mem : p ∈ e.places)
     (ready : FirstEvent.Ready c b p) (parts : namesPart p = false) (clean : KeysClean c b p) : Formed c a b e p :=
-  ⟨Ev.checksInputs_start (List.mem_append_left _ mem), fun s hs i hi =>
+  ⟨Ev.checksInputs_start (List.mem_append_left _ mem), fun s hs _ hi =>
     List.mem_append_left _ (List.mem_append_left _ (List.mem_flatMap.mpr
       ⟨p, List.mem_append_left _ mem, List.mem_flatMap.mpr ⟨s, hs, hi⟩⟩)),
     J.direct p mem, clean, ready, parts, J.named p mem⟩
@@ -652,7 +652,7 @@ structure Handles (kw : ReadWidths) (c : Ctx Ty) (a : AState Ty) (e : Ev Ty) (le
     (RowEditEvents.argsFrom c xs a []).2 = [] → laterOffsetRejections c a xs = [] →
     (∀ x ∈ xs, ∀ p, FirstEvent.argPlace x = some p → p ∈ e.places) →
     xs.flatMap (RowOperands.argAccesses kw c a) = left ++ sa :: right → Q
-  resolves : ∀ p, Judges c a a [] p → namesPart p = false → (∀ s ∈ left, s.kind = .read) → ReadsAt kw c a p sa → Q
+  resolves : ∀ p, Judges c a a [] p → namesPart p = false → (∀ s ∈ left, s.kind = .read) → InputRead kw c a p sa → Q
   takes : ∀ p kind mark, kind ≠ .write → Judges c a a [] p → namesPart p = false →
     (∀ s ∈ left, s.kind = .read) → sa = ⟨kind, resolve a p, mark, some p, none⟩ → Q
 
@@ -1167,7 +1167,7 @@ theorem update_start (J : EventJudged c a (.update p f args ws)) : ∃ st, Opera
   have start : Operands c a a [] := .start J.inv J.good.liveNodup
   have offsets := laterOffsetsJudged J.later
   by_cases take : targetConsumed c p = true
-  · rw [if_pos take] at offsets
+  · rw [ite_eq_left take] at offsets
     have clean := (laterArgumentChecks take J.later).1
     unfold callStep at clean
     refine ⟨_, ?_, (List.append_eq_nil_iff.mp clean).1, offsets, fun _ k valid l hl r hr => ?_⟩
@@ -1180,7 +1180,7 @@ theorem update_start (J : EventJudged c a (.update p f args ws)) : ∃ st, Opera
       have same : t.extend [] = t := by cases t <;> simp [Loc.extend, RPlace.extend]
       rw [← same] at kept
       exact kept
-  · rw [if_neg take] at offsets
+  · rw [ite_eq_right take] at offsets
     exact ⟨a, start, (update_judged J).2.1, offsets, fun h => absurd h take⟩
 
 /-- The state that judges an argument after the target and the arguments `l`,

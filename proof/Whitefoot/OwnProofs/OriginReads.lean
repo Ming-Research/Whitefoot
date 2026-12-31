@@ -226,7 +226,7 @@ inductive Supplier (b : Body T) (p : RPlace T) : RPlace T → Prop
 
 /-- A read made at the place `r` while an operand is resolved: a step of its
 own resolution, or a byte of the direct key whose operand it is. -/
-inductive ReadsAt (kw : ReadWidths) (c : Ctx T) (a : AState T) (r : RPlace T) (s : SAccess T) : Prop
+inductive InputRead (kw : ReadWidths) (c : Ctx T) (a : AState T) (r : RPlace T) (s : SAccess T) : Prop
   | step (mem : s ∈ resolveWithKeys (keyAccesses kw c.body a) c a r)
   | byte (i : Sym) (n : Nat) (defn : (i, r) ∈ c.body.directKeys)
       (eq : s = ⟨.read, resolve a r, false, none, some (.key ⟨none, i, some n⟩)⟩)
@@ -234,10 +234,10 @@ inductive ReadsAt (kw : ReadWidths) (c : Ctx T) (a : AState T) (r : RPlace T) (s
 /-- Each read of a resolution is made at one supplier, or reads the value of
 a computed offset. -/
 theorem supplied {s : SAccess T} (mem : s ∈ resolveInputs kw c a p) :
-    ∃ r, Supplier c.body p r ∧ (ReadsAt kw c a r s ∨
+    ∃ r, Supplier c.body p r ∧ (InputRead kw c a r s ∨
       (r ∈ computedInputs c.body c.body.inlineOffsets p ∧ s ∈ valueRead kw c a r)) := by
   have inner : ∀ r, Supplier c.body p r → s ∈ resolveWithKeys (originAccesses kw c a) c a r →
-      ∃ q, Supplier c.body p q ∧ ReadsAt kw c a q s := by
+      ∃ q, Supplier c.body p q ∧ InputRead kw c a q s := by
     intro r reached mem
     rcases origin_resolution_induction (Supplier c.body p) reached
       (fun _ _ _ above key defn => .key above (written_sub key) defn) mem with h | ⟨i, q, defn, reached, h | ⟨n, _, eq⟩⟩
@@ -251,7 +251,7 @@ theorem supplied {s : SAccess T} (mem : s ∈ resolveInputs kw c a p) :
     exact ⟨q, reached, .inl at_⟩
   · exact ⟨r, .offset used, .inr ⟨used, h⟩⟩
 
-theorem ReadsAt.read {r : RPlace T} {s : SAccess T} (h : ReadsAt kw c a r s) : s.kind = .read := by
+theorem InputRead.read {r : RPlace T} {s : SAccess T} (h : InputRead kw c a r s) : s.kind = .read := by
   cases h with
   | step mem => exact resolveWithKeys_read (savedAccesses_read kw c a) mem
   | byte _ _ _ eq => rw [eq]
@@ -299,6 +299,7 @@ theorem originsFormed_offset {tc : TypeCells T} {b : Body T} (formed : originsFo
       rw [foldKeyOrigins]
       apply ih (fun u ok j p mem => step u ok j p (List.mem_cons_of_mem _ mem))
       intro i
+      dsimp only
       split
       · exact step u ok j p List.mem_cons_self
       · exact ok i

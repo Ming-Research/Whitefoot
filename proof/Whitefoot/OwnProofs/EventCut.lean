@@ -439,7 +439,7 @@ theorem resolve_locs (mem : sa ∈ resolveWithKeys (keyAccesses kw c.body st) c 
     exact StateLanding.resolve_extend_step st _ (by simp)
 
 omit [DecidableEq Ty] in
-theorem _root_.Kernel.ReadsAt.plain (h : ReadsAt kw c st p sa) : sa.isWord = false := by
+theorem _root_.Kernel.InputRead.plain (h : InputRead kw c st p sa) : sa.isWord = false := by
   cases h with
   | step mem => exact OffWord.basic sa mem
   | byte _ _ _ eq => rw [eq]; rfl
