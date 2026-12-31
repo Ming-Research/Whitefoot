@@ -38,8 +38,9 @@ theorem measure_counted (laws : StateLaws σ) {rd : ActReads σ} {p base : Tree}
     obtain ⟨_, _, _, _, _, _, _, rfl, rfl⟩ := held_base found empty through borrow
     obtain ⟨rfl, last⟩ := List.append_inj' eq rfl
     cases (List.cons.inj last).1
-    simp only [State.actsFormed, Bool.and_eq_true] at formed
-    exact OperandCount.read laws entry formed.1 counts taken w holds cover _ value
+    have reading := RootTypes.formed_one (RootTypes.formed_append formed).1
+    have source := OperandCount.read laws entry reading
+    exact source counts taken w holds cover _ value
   | some run =>
     obtain ⟨_, _, _, found, eq⟩ := measureActs_run length borrow gives
     obtain ⟨rfl, last⟩ := List.append_inj' eq rfl
@@ -56,11 +57,15 @@ theorem lengths_counted {R : Reader} {src : SourceProgram} {m : Machine SourcePt
   obtain ⟨initial, atStart, before, after, initialVals, listed, rfl, origin, taken⟩ := edge
   rw [List.append_assoc, List.cons_append] at listed
   have formed := transfers_formed R src accepts know.reads _ _ _ listed
-  have entry := transfer_entry know accepts (pre := []) (post := before ++ .lengthOf n x :: (later ++ after)) listed
-  have found := LengthEdges.transfer know.reads listed (fun _ => true) (fun _ h => nomatch h)
-  rw [List.filter_eq_self.mpr (fun _ _ => rfl)] at found
+  have entry : HasEntry initial :=
+    transfer_entry know accepts (pre := []) (post := before ++ .lengthOf n x :: (later ++ after)) listed
+  have located : LengthEdges.Located (before ++ .lengthOf n x :: (later ++ after)) :=
+    LengthEdges.transfer know.reads listed
+  have whole : (before ++ .lengthOf n x :: (later ++ after)).filter (fun _ => true) =
+      before ++ .lengthOf n x :: (later ++ after) := List.filter_eq_self.mpr fun _ _ => rfl
   obtain ⟨rd, prior, inside, tail, rfl, kept, ops, walk⟩ :=
-    found know.laws entry formed before (later ++ after) n x rfl
+    located (fun _ => true) (fun _ h => nomatch h) know.laws entry (by rw [whole]; exact formed)
+      before (later ++ after) n x whole
   obtain ⟨_, _, _, _, pre, acts, length, gives, rfl⟩ := walk inside tail n x rfl
   have keeps : KeepsCounts initial (prior ++ pre) := KeepsCounts.append kept (KeepsCounts.operands (acts := pre)
     (fun act mem => ops act (List.mem_append_left _ mem)))
