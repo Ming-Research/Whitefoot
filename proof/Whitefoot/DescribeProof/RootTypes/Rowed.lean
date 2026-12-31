@@ -50,8 +50,8 @@ theorem Returned.keeps {caller : String} {T : State σ} (h : Returned prm sp src
     Returned prm sp src caller s pos T := by
   refine ⟨fun kind e he => ?_, fun kind => ?_, fun kind tuple dc called t way =>
     k.value (h.listed kind tuple dc called t way), h.named⟩
-  · obtain ⟨dc, called, val⟩ := h.outcome kind e he
-    exact ⟨dc, called, k.value val⟩
+  · obtain ⟨dc, called, enters, val⟩ := h.outcome kind e he
+    exact ⟨dc, called, enters, k.value val⟩
   · obtain ⟨c, dc, found, called, val⟩ := h.scrutinee kind
     exact ⟨c, dc, found, called, k.value val⟩
 

@@ -99,9 +99,10 @@ theorem objectStep (h : LandsAt w permits src env start received m') (covered : 
   have before := soFar_before so (List.suffix_refl _)
   have described := so.before _ (List.suffix_refl _)
   have ran := h.from_ (newest_reached ex) step
-  refine ⟨(edge_leaves h so.execution).objects, fun o y mem held unheld => ?_,
+  refine ⟨⟨fun o y mem held unheld => ?_,
     fun s f o birth acts x st ty listed at_ type => ?_, fun o p acts x st ty own created listed at_ type as_ => ?_,
-    fun _ _ _ birth _ _ created => suppliedBirthsMeet birth h covered before entered described expressions created⟩
+    fun _ _ _ birth _ _ created => suppliedBirthsMeet birth h covered before entered described expressions created⟩,
+    (edge_leaves h so.execution).objects⟩
   · exact handed_back h covered before described step mem held unheld
   · exact birth.meets h covered before described expressions listed at_ type
   · obtain ⟨n, n', later, s, f, shorter, birth, rfl⟩ := birth_of created
