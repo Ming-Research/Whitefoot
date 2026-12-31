@@ -261,7 +261,7 @@ theorem ChapterInput.stateLaws {I : ChapterInput} (L : I.Lawful) :
   support_beside_len := ChapterInput.support_beside_len
   slot_within_both := ChapterInput.slot_within_both
   window_parts := ChapterInput.window_parts
-  back_rows := I.back_rows
+  end_rows := I.end_rows
   row_keeps := L.rowKeeps
   row_changes := L.rowChanges
   count_range := by

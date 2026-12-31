@@ -138,6 +138,53 @@ def claiming (p : Prog) (claim : String) : Prog :=
 def takenOnce : Prog := windowed "a value placed and taken once" [slotsNew, place, take]
   [placeOf "&w" "7_u8", "  let x = take_back(window: &w);"]
 
+/-- Rows at both ends of one window of the capacity `cap`, then the value of `result`
+returned. A ring also takes rows at its front, which shift every element [OP-17]. -/
+private def atEnds (what : String) (ring : Bool) (cap : Nat) (rows body : List String) (result : String)
+    (code : Int) : Prog :=
+  let shape := Ty.prelude (if ring then "Ring" else "Slots") [u8] [.lit cap]
+  let make := if ring then "ring_new" else "slots_new"
+  { what, env := ends 0 code, picks := (make, [u8], [.lit cap]) :: rows.map ((·, [shape, u8], []))
+    text := text [] ([s!"  let w = {make}::<u8, {cap}>();"] ++ body ++ [exits result])
+    tys := owned ["w"] shape ++ owned ["x", "y"] u8 }
+
+private def frontOf (v : String) : String := s!"  place_front(window: &w, value: {v});"
+private def taking (x : String) (row : String := "take_back") : String := s!"  let {x} = {row}(window: &w);"
+private def setFirst : String := "  set w[0_u64] = 9_u8;"
+
+def frontOnly : Prog := atEnds "a value placed at the front and taken at the back" true 1
+  ["place_front", "take_back"] [frontOf "7_u8", taking "x"] "x" 7
+
+def backThenFront : Prog := atEnds "a value placed at the front before another" true 2
+  ["place_back", "place_front", "take_back", "take_back"]
+  [placeOf "&w" "7_u8", frontOf "9_u8", taking "x", taking "y"] "y" 9
+
+def frontThenBack : Prog := atEnds "a value placed at the back after one at the front" true 2
+  ["place_front", "place_back", "take_back", "take_back"]
+  [frontOf "7_u8", placeOf "&w" "9_u8", taking "x", taking "y"] "y" 7
+
+def twoFronts : Prog := atEnds "two values placed at the front" true 2
+  ["place_front", "place_front", "take_back", "take_back"]
+  [frontOf "7_u8", frontOf "9_u8", taking "x", taking "y"] "y" 9
+
+def takenInFront : Prog := atEnds "an element taken in front of another" true 2
+  ["place_back", "place_front", "take_front", "take_back"]
+  [placeOf "&w" "7_u8", frontOf "9_u8", taking "y" "take_front", taking "x"] "x" 7
+
+def overwritten : Prog := atEnds "an element written over before it is taken" false 1
+  ["place_back", "take_back"] [placeOf "&w" "7_u8", setFirst, taking "x"] "x" 9
+
+def belowTaken : Prog := atEnds "an element written over below another" false 2
+  ["place_back", "place_back", "take_back", "take_back"]
+  [placeOf "&w" "7_u8", placeOf "&w" "5_u8", setFirst, taking "x", taking "y"] "y" 9
+
+def frontWritten : Prog := atEnds "an element placed at the front and written over" true 2
+  ["place_back", "place_front", "take_back", "take_back"]
+  [placeOf "&w" "7_u8", frontOf "5_u8", setFirst, taking "x", taking "y"] "y" 9
+
+#eval report "windows with rows at both ends and writes at an offset" [frontOnly, backThenFront,
+  frontThenBack, twoFronts, takenInFront, overwritten, belowTaken, frontWritten]
+
 /-- Claims a source makes of what it took. A wrong one has the refusal of its invariant,
 named by the point before it. -/
 def claims : List (Prog × String × Option String) := [
@@ -148,7 +195,24 @@ def claims : List (Prog × String × Option String) := [
   (allTaken false, "y == 7_u8", none),
   (allTaken false, "y == 9_u8", some "main at [4], phase 0, edge 0 invariant 0: refused"),
   (allTaken true, "z == 3_u8", none), (allTaken true, "y == 7_u8", none),
-  (allTaken true, "y == 3_u8", some "main at [6], phase 0, edge 0 invariant 0: refused")]
+  (allTaken true, "y == 3_u8", some "main at [6], phase 0, edge 0 invariant 0: refused"),
+  (frontOnly, "x == 7_u8", none), (frontOnly, "x == 9_u8", some "main at [2], phase 0, edge 0 invariant 0: refused"),
+  (backThenFront, "x == 7_u8", none), (backThenFront, "y == 9_u8", none),
+  (backThenFront, "x == 9_u8", some "main at [4], phase 0, edge 0 invariant 0: refused"),
+  (backThenFront, "y == 7_u8", some "main at [4], phase 0, edge 0 invariant 0: refused"),
+  (frontThenBack, "x == 9_u8", none), (frontThenBack, "y == 7_u8", none),
+  (frontThenBack, "x == 7_u8", some "main at [4], phase 0, edge 0 invariant 0: refused"),
+  (frontThenBack, "y == 9_u8", some "main at [4], phase 0, edge 0 invariant 0: refused"),
+  (twoFronts, "x == 7_u8", none), (twoFronts, "y == 9_u8", none),
+  (twoFronts, "y == 7_u8", some "main at [4], phase 0, edge 0 invariant 0: refused"),
+  (takenInFront, "x == 7_u8", none),
+  (takenInFront, "x == 9_u8", some "main at [4], phase 0, edge 0 invariant 0: refused"),
+  (overwritten, "x == 9_u8", none), (overwritten, "x == 7_u8", some "main at [3], phase 0, edge 0 invariant 0: refused"),
+  (belowTaken, "x == 5_u8", none), (belowTaken, "y == 9_u8", none),
+  (belowTaken, "x == 9_u8", some "main at [5], phase 0, edge 0 invariant 0: refused"),
+  (belowTaken, "y == 7_u8", some "main at [5], phase 0, edge 0 invariant 0: refused"),
+  (frontWritten, "x == 7_u8", none), (frontWritten, "y == 9_u8", none),
+  (frontWritten, "y == 5_u8", some "main at [5], phase 0, edge 0 invariant 0: refused")]
 
 #eval report "claims of a taken value" (claims.filterMap fun (p, claim, wrong) =>
   if wrong.isNone then some (claiming p claim) else none)
@@ -177,10 +241,15 @@ private def nine : Owned := .int 8 false 9
 
 -- The actual setting must admit both row shapes, but a mismatched
 -- element or a reference in place of the window cannot establish them.
-#guard cycle.setting.backAdmits (.owned slots1) none
-#guard cycle.setting.backAdmits (.owned slots1) (some (.owned u8))
-#guard !cycle.setting.backAdmits (.owned slots1) (some (.owned (.int 64 false)))
-#guard !cycle.setting.backAdmits (.ref (.one slots1)) none
+#guard cycle.setting.endAdmits false (.owned slots1) none
+#guard cycle.setting.endAdmits false (.owned slots1) (some (.owned u8))
+#guard !cycle.setting.endAdmits false (.owned slots1) (some (.owned (.int 64 false)))
+#guard !cycle.setting.endAdmits false (.ref (.one slots1)) none
+-- Only a ring has rows at its front.
+#guard !cycle.setting.endAdmits true (.owned slots1) none
+#guard !cycle.setting.endAdmits true (.owned slots1) (some (.owned u8))
+#guard cycle.setting.endAdmits true (.owned (Ty.prelude "Ring" [u8] [.lit 1])) none
+#guard cycle.setting.endAdmits true (.owned (Ty.prelude "Ring" [u8] [.lit 1])) (some (.owned u8))
 
 private def backDescription (put : Bool) : BackExit :=
     { target := { target := { cond := [], root := "w", ver := "old", path := [] }
@@ -213,8 +282,8 @@ private def guardedTake : Fact :=
   guardedTake.id guardedTake.cond)
 #guard !guardedTake.same { guardedTake with backExit := none, exitClause := by intro _ h; cases h }
 
--- The row link needs the same intermediate read and version. An
--- arm-only equation cannot give STATE-3 identity outside its guard.
+-- The row link needs one window between the rows: the values that name it read one
+-- version at one path. An arm-only equation cannot give STATE-3 identity outside its guard.
 private def placedExit : BackExit :=
   { (backDescription true) with exitName := "middle", result := "unit" }
 
@@ -232,14 +301,20 @@ private def appendOperands (args : List TableOperand) : Bool :=
 #guard !appendOperands [.ref [placedExit.target]]
 #guard !appendOperands [.ref [placedExit.target, takenExit.target], .value "placed"]
 
+-- A value that reads the version the placement left, and one that reads the version
+-- before it.
+private def between : List (SNode cycle.setting) :=
+  [⟨"middle", .val (.read "new" []), .owned slots1⟩, ⟨"elsewhere", .val (.read "old" []), .owned slots1⟩]
+
 private def linkedSource (put take : BackExit) (left : Cond := []) (right : Cond := []) : Option String :=
   let st : Kernel.State cycle.setting :=
-    { facts := [take.fact "take" right, put.fact "place" left] }
+    { nodes := between, facts := [take.fact "take" right, put.fact "place" left] }
   st.backSource "result"
 
 #guard linkedSource placedExit takenExit == some "placed"
 #guard (linkedSource placedExit { takenExit with entryName := "other" }).isNone
-#guard (linkedSource { placedExit with postVersion := "old" } takenExit).isNone
+#guard (linkedSource { placedExit with exitName := "elsewhere" } takenExit).isNone
+#guard (linkedSource placedExit { takenExit with front := true }).isNone
 #guard (linkedSource placedExit takenExit guardedTake.cond []).isNone
 #guard (linkedSource placedExit takenExit [] guardedTake.cond).isNone
 
@@ -250,7 +325,7 @@ private def linkedDefinition (guarded : Bool) (ty : Ty) : Bool :=
     ⟨"result", .val (.handed ⟨"take_back", "take_back", [.ref [takenExit.target]]⟩), .owned u8⟩
   let take := takenExit.fact "take" (if guarded then guardedTake.cond else [])
   let env : ObligationProblem.Env cycle.setting :=
-    { st := { nodes := [result, ⟨"placed", .val (.lit seven), .owned ty⟩]
+    { st := { nodes := [result, ⟨"placed", .val (.lit seven), .owned ty⟩] ++ between
               facts := [take, placedExit.fact "place" []] }
       typed := [], vers := [.node "result", .node "placed"] }
   match ObligationProblem.verTr env result, env.ver (.node "placed") with
@@ -267,7 +342,7 @@ private def handedPayload : String × SPath :=
   let ty := Ty.prelude "Option" [u8] []
   let st : Kernel.State cycle.setting :=
     { nodes := [⟨"result", .val (.handed ⟨"take_back", "take_back", [.ref [takenExit.target]]⟩), .owned ty⟩,
-                ⟨"placed", .val .own, .owned ty⟩]
+                ⟨"placed", .val .own, .owned ty⟩] ++ between
       facts := [takenExit.fact "take" [], placedExit.fact "place" []] }
   st.readSource st.nodes.length "result" [.payload "Some" "value"]
 
@@ -461,6 +536,19 @@ private def samePlaced (p : Prog) (pos : SPos) (result : String) (z : Int) : Opt
 #guard samePlaced (allTaken true) [7] "z" 3 == some (true, true)
 #guard samePlaced (allTaken true) [7] "y" 7 == some (true, true)
 #guard samePlaced (allTaken true) [7] "y" 3 == some (false, false)
+#guard samePlaced frontOnly [3] "x" 7 == some (true, true)
+#guard samePlaced backThenFront [5] "x" 7 == some (true, true)
+#guard samePlaced backThenFront [5] "y" 9 == some (true, true)
+#guard samePlaced backThenFront [5] "y" 7 == some (false, false)
+#guard samePlaced frontThenBack [5] "x" 9 == some (true, true)
+#guard samePlaced frontThenBack [5] "y" 7 == some (true, true)
+#guard samePlaced frontThenBack [5] "x" 7 == some (false, false)
+#guard samePlaced twoFronts [5] "y" 9 == some (true, true)
+#guard samePlaced twoFronts [5] "y" 7 == some (false, false)
+#guard samePlaced takenInFront [5] "x" 7 == some (true, true)
+#guard samePlaced overwritten [4] "x" 7 == some (false, false)
+#guard samePlaced belowTaken [6] "x" 5 == some (true, true)
+#guard samePlaced belowTaken [6] "y" 7 == some (false, false)
 #guard derivesAt cycle [3] "x" 7
 #guard derivesAt cycle [5] "x" 7
 #guard !derivesAt cycle [5] "x" 9

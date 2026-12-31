@@ -299,9 +299,54 @@ private theorem mapped_length {s : State σ} {w : SValuation} {y : String}
   obtain ⟨⟨n, member, rfl, rfl, sv, kind⟩, content⟩ := held
   exact ValueActs.evalVal_node_measure wf member kind content b.entry b.store b.history "len" z measure
 
+/-- The kept capacity a callee's frame states, as the measure of the window before and
+after the call. -/
+private theorem kept_capacity {f : RelFrame σ.toRelSetting} {p : String}
+    {ref : RootEntry σ.toRelSetting} {z : Place} {ks : List Place} {ty : σ.Ty} {x y : Owned}
+    (free : f.bound = []) (lookup : f.lookup p = some ref) (held : ref.held = .ref z ks)
+    (referent : σ.referent ref.ty = some ty) (valid : σ.refValid f.history ref.root = true)
+    (before : ownedAt f.entry z = some x) (after : ownedAt f.now z = some y)
+    (holds : Holds σ.toRelSetting f (BackExit.keptCapacity p)) :
+    σ.measure ty "cap" x = σ.measure ty "cap" y := by
+  have name : ∀ b, readAt σ.toRelSetting f b (.name p) = some (.held ref.root (.ref z ks), ref.ty, false) := by
+    intro b
+    simp only [readAt, free, List.lookup, lookup, held]
+  have now : evalVal σ.toRelSetting f (.measure (.deref (.name p)) "cap") =
+      (σ.measure ty "cap" y).map Val.int := by
+    rw [rel_evalVal_measure, rel_readAt_deref, name, Option.bind_some, rel_stepDeref_valid referent valid]
+    show ((Cursor.place f.now z).value?.bind (σ.measure ty "cap")).map Val.int = _
+    have got : (Cursor.place f.now z).value? = some y := by
+      unfold Cursor.value?
+      simp only [ownedAt_get after]
+    rw [got, Option.bind_some]
+  have old : evalVal σ.toRelSetting f (.measure (.deref (.entry (.name p))) "cap") =
+      (σ.measure ty "cap" x).map Val.int := by
+    rw [rel_evalVal_measure, rel_readAt_deref, rel_readAt_entry, name]
+    show relMeasureOf σ.toRelSetting "cap" (stepDeref σ.toRelSetting f false
+      (.held ref.root (.ref z ks), ref.ty, true)) = _
+    rw [rel_stepDeref_valid referent valid]
+    show ((Cursor.place f.entry z).value?.bind (σ.measure ty "cap")).map Val.int = _
+    have got : (Cursor.place f.entry z).value? = some x := by
+      unfold Cursor.value?
+      simp only [ownedAt_get before]
+    rw [got, Option.bind_some]
+  unfold BackExit.keptCapacity Kernel.Holds at holds
+  simp only [evalRel, now, old] at holds
+  cases first : σ.measure ty "cap" x with
+  | none => rw [first] at holds; cases second : σ.measure ty "cap" y <;> rw [second] at holds <;> cases holds
+  | some n =>
+    cases second : σ.measure ty "cap" y with
+    | none => rw [first, second] at holds; cases holds
+    | some m =>
+      rw [first, second] at holds
+      simp only [Option.map_some, Option.some.injEq, Cmp.eval, decide_eq_true_eq] at holds
+      rw [holds]
+
 /-- At a genuine return, the checked occurrence still reads the original
-exit length. The mapped PRE-1 equation supplies the domain, and the frame
-protects the capacity used for placement. No successful row is assumed. -/
+exit length. The mapped PRE-1 equation supplies the domain. The capacity used for
+placement is kept by the frame at the back, where the row writes one slot, and by the
+row's own postcondition at the front, where it writes the whole window. No successful
+row is assumed. -/
 theorem checked_back_return {st s : State σ} {info : CallInfo σ} {a' : ArrivalAt σ}
     {w : SValuation} {d : BackExit} {ref result : RootEntry σ.toRelSetting}
     {rest : List (RootEntry σ.toRelSetting)} {p : Place} {ks : List Place}
@@ -322,15 +367,17 @@ theorem checked_back_return {st s : State σ} {info : CallInfo σ} {a' : Arrival
     (clause : Holds σ.toRelSetting (frameOf σ s (evalAll σ w s) a'.entry a'.store a'.history)
       d.lengthClause)
     (args : match d.placed with
-      | none => rest = [] ∧ σ.rowOp info.callee = some "take_back" ∧ σ.backAdmits ty none = true
+      | none => rest = [] ∧ σ.rowOp info.callee = some (endRow d.front false) ∧
+          σ.endAdmits d.front ty none = true
       | some name => ∃ e x, rest = [e] ∧ e.held = .owned x ∧
-          σ.rowOp info.callee = some "place_back" ∧ σ.backAdmits ty (some e.ty) = true ∧
+          σ.rowOp info.callee = some (endRow d.front true) ∧ σ.endAdmits d.front ty (some e.ty) = true ∧
           Holds1 s w name x e.ty ∧ typedHeld σ (.owned x) e.ty = true ∧
-          ∀ q ∈ callWrites σ info st.canon,
+          ((d.front = false ∧ ∀ q ∈ callWrites σ info st.canon,
             contentIn (evalAll σ v st) (st.canon q.1) = some (.ref p ks) ∧
             (st.tyOf (st.canon q.1)).bind σ.referent = some ty ∧
             (q.2 = { path := [], selection := .measure "len" } ∨
-             q.2 = { path := [], selection := .window "next" })) :
+             q.2 = { path := [], selection := .window "next" })) ∨
+           σ.measure ty "cap" initial = σ.measure ty "cap" current)) :
     ∃ z, σ.measure ty "len" current = some z ∧
       d.read σ (contentIn (evalAll σ w s)) s.tyOf = some z := by
   have domain := fun (n m : Nat) (hn : σ.measure ty "len" initial = some (n : Int))
@@ -346,17 +393,22 @@ theorem checked_back_return {st s : State σ} {info : CallInfo σ} {a' : Arrival
   | none =>
     rw [h] at args domain
     obtain ⟨rfl, row, admitted⟩ := args
-    obtain ⟨z, b, r, length, success⟩ := laws.back_rows.take ty initial current admitted initTy exitTy domain
+    obtain ⟨z, b, r, length, success⟩ := laws.end_rows.take d.front ty initial current admitted initTy exitTy domain
     have actual := CallWrites.back_outputs returned row held target before after output
       (by simp) (args := []) rfl ⟨b, r, success⟩
     exact ⟨z, length, read (by rw [h]; exact actual) length⟩
   | some name =>
     rw [h] at args domain
     obtain ⟨e, x, rfl, arg, row, admitted, operand, ok, writes⟩ := args
-    have cap := CallWrites.append_capacity (laws.back_rows.layout ty e.ty admitted)
-      returned writes before after
+    have cap : initial.at? [Layout.cap] = current.at? [Layout.cap] ∨
+        σ.measure ty "cap" initial = σ.measure ty "cap" current := by
+      rcases writes with ⟨back, writes⟩ | kept
+      · rw [back] at admitted
+        exact .inl (CallWrites.append_capacity (laws.end_rows.layout ty e.ty admitted)
+          returned writes before after)
+      · exact .inr kept
     have typed : σ.typed x e.ty = true := (Bool.and_eq_true_iff.mp ok).2
-    obtain ⟨z, b, length, success⟩ := laws.back_rows.place ty e.ty initial x current admitted
+    obtain ⟨z, b, length, success⟩ := laws.end_rows.place d.front ty e.ty initial x current admitted
       initTy typed exitTy cap domain
     have actual := CallWrites.back_outputs returned row held target before after output
       (by intro y hy; rw [List.mem_singleton.mp hy]; exact ⟨x, arg⟩) (args := [(e.ty, x)])
@@ -366,30 +418,34 @@ theorem checked_back_return {st s : State σ} {info : CallInfo σ} {a' : Arrival
     exact ⟨e.ty, x, operand.content, operand.tyOf wf, ok, actual⟩
 
 /-- What the ordered argument checks must establish for the return proof. -/
-def BackArguments (st : State σ) (info : CallInfo σ) (d : BackExit)
+def BackArguments (st : State σ) (info : CallInfo σ) (d : BackExit) (p : String)
     (rest : List (RootEntry σ.toRelSetting)) (r : String) (ty : σ.Ty) : Prop :=
   match d.placed with
-      | none => rest = [] ∧ σ.rowOp info.callee = some "take_back" ∧ σ.backAdmits ty none = true
+      | none => rest = [] ∧ σ.rowOp info.callee = some (endRow d.front false) ∧
+          σ.endAdmits d.front ty none = true
       | some name => ∃ e y t, rest = [e] ∧ info.values.lookup e.name = some y ∧ st.canon y = name ∧
-          st.tyOf name = some t ∧ σ.rowOp info.callee = some "place_back" ∧
-          σ.backAdmits ty (some t) = true ∧
-          ∀ q ∈ callWrites σ info st.canon, st.canon q.1 = st.canon r ∧
+          st.tyOf name = some t ∧ σ.rowOp info.callee = some (endRow d.front true) ∧
+          σ.endAdmits d.front ty (some t) = true ∧
+          ((d.front = false ∧ ∀ q ∈ callWrites σ info st.canon, st.canon q.1 = st.canon r ∧
             (q.2 = { path := [], selection := .measure "len" } ∨
-             q.2 = { path := [], selection := .window "next" })
+             q.2 = { path := [], selection := .window "next" })) ∨
+           ∃ c ∈ info.contract.ensures, c.route = none ∧ c.body = BackExit.keptCapacity p)
 
 theorem back_arguments {st : State σ} {info : CallInfo σ} {d : BackExit}
     {ref : RootEntry σ.toRelSetting} {rest : List (RootEntry σ.toRelSetting)}
     (order : (ref :: rest).map (·.name) = info.contract.params)
     (record : d.recordOk st info ref.name = true)
-    (op : σ.rowOp info.callee = some (if d.placed.isSome then "place_back" else "take_back")) :
+    (op : σ.rowOp info.callee = some (endRow d.front d.placed.isSome)) :
     ∃ r ty, info.refs.lookup ref.name = some r ∧ st.canon r = d.target.src.ref ∧
-      (st.tyOf (st.canon r)).bind σ.referent = some ty ∧ BackArguments st info d rest r ty := by
+      (st.tyOf (st.canon r)).bind σ.referent = some ty ∧ BackArguments st info d ref.name rest r ty := by
   unfold BackExit.recordOk at record
   obtain ⟨r, source, h⟩ := CallWrites.any_some record
   obtain ⟨ty, target, checks⟩ := CallWrites.any_some h
   obtain ⟨both, arg⟩ := Bool.and_eq_true_iff.mp checks
-  obtain ⟨first, writes⟩ := Bool.and_eq_true_iff.mp both
-  refine ⟨r, ty, source, beq_iff_eq.mp (Bool.and_eq_true_iff.mp first).2, target, ?_⟩
+  obtain ⟨first, whole⟩ := Bool.and_eq_true_iff.mp both
+  obtain ⟨complete, named⟩ := Bool.and_eq_true_iff.mp first
+  have writes := (Bool.and_eq_true_iff.mp complete).2
+  refine ⟨r, ty, source, beq_iff_eq.mp named, target, ?_⟩
   unfold BackArguments
   unfold BackExit.argumentsOk at arg
   rw [← order] at arg
@@ -400,7 +456,7 @@ theorem back_arguments {st : State σ} {info : CallInfo σ} {d : BackExit}
     | nil => exact ⟨rfl, op, arg⟩
     | cons e es => cases es <;> cases arg
   | some name =>
-    rw [h] at arg op writes
+    rw [h] at arg op
     cases rest with
     | nil => cases arg
     | cons e es =>
@@ -411,19 +467,46 @@ theorem back_arguments {st : State σ} {info : CallInfo σ} {d : BackExit}
         obtain ⟨named, type⟩ := Bool.and_eq_true_iff.mp valid
         obtain ⟨t, ht, admitTy⟩ := CallWrites.any_some type
         refine ⟨e, y, t, rfl, found, beq_iff_eq.mp named, ht, op, admitTy, ?_⟩
-        intro q hq
-        obtain ⟨same, region⟩ := Bool.and_eq_true_iff.mp (List.all_eq_true.mp writes q hq)
-        refine ⟨beq_iff_eq.mp same, ?_⟩
-        rcases Bool.or_eq_true_iff.mp region with len | slot
-        · exact .inl (beq_iff_eq.mp len)
-        · exact .inr (beq_iff_eq.mp slot)
+        unfold BackExit.writesOk at writes
+        cases front : d.front with
+        | true =>
+          rw [front, if_pos rfl] at writes
+          obtain ⟨c, member, kept⟩ := List.any_eq_true.mp (Bool.and_eq_true_iff.mp writes).2
+          obtain ⟨unrouted, body⟩ := Bool.and_eq_true_iff.mp kept
+          exact .inr ⟨c, member, Option.isNone_iff_eq_none.mp unrouted, JoinStages.stated_same_eq _ _ body⟩
+        | false =>
+          rw [front, if_neg Bool.false_ne_true, h] at writes
+          refine .inl ⟨rfl, fun q hq => ⟨beq_iff_eq.mp (List.all_eq_true.mp whole q hq), ?_⟩⟩
+          have region := List.all_eq_true.mp (Bool.and_eq_true_iff.mp writes).2 q.2
+            (List.mem_map.mpr ⟨q, hq, rfl⟩)
+          rcases Bool.or_eq_true_iff.mp region with len | slot
+          · exact .inl (beq_iff_eq.mp len)
+          · exact .inr (beq_iff_eq.mp slot)
 
-private theorem back_op {call : TableCall} {target : TableTarget} {placed : Option String}
-    (h : BackExit.operandsOf call = some (target, placed)) :
-    call.op = if placed.isSome then "place_back" else "take_back" := by
+private theorem back_op {call : TableCall} {target : TableTarget} {placed : Option String} {front : Bool}
+    (h : BackExit.operandsOf call = some (target, placed, front)) :
+    call.op = endRow front placed.isSome := by
   unfold BackExit.operandsOf at h
-  generalize call.op = op at h ⊢
-  split at h <;> cases h <;> rfl
+  split at h
+  · split at h
+    · rename_i eq
+      cases h
+      exact beq_iff_eq.mp eq
+    · split at h
+      · rename_i eq
+        cases h
+        exact beq_iff_eq.mp eq
+      · cases h
+  · split at h
+    · rename_i eq
+      cases h
+      exact beq_iff_eq.mp eq
+    · split at h
+      · rename_i eq
+        cases h
+        exact beq_iff_eq.mp eq
+      · cases h
+  · cases h
 
 /-- Invert the occurrence check before using the equation. Neither
 the source spelling alone nor the mapped relation alone suffices. -/
@@ -431,15 +514,14 @@ theorem back_occurrence {st s : State σ} {info : CallInfo σ} {m : ReadMap}
     {written mapped : Stated} {d : BackExit} (laws : StateLaws σ)
     (found : BackExit.atReturn st s info m written mapped = some d) :
     ∃ p, info.contract.params.head? = some p ∧ d.recordOk st info p = true ∧
-      σ.rowOp info.callee = some (if d.placed.isSome then "place_back" else "take_back") ∧
+      σ.rowOp info.callee = some (endRow d.front d.placed.isSome) ∧
       d.result = info.result ∧ s.isVal info.result = true ∧ s.tyOf info.result = some info.resultTy ∧
       written = d.writtenLength p ∧ mapped = d.lengthClause ∧ m.length p = none ∧
       m.entryDeref p = some d.entryName ∧ m.deref p = some d.exitName := by
   unfold BackExit.atReturn at found
   obtain ⟨op, row, found⟩ := Option.bind_eq_some_iff.mp found
-  obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.mp found
   obtain ⟨p, first, found⟩ := Option.bind_eq_some_iff.mp found
-  obtain ⟨⟨target, placed⟩, operands, found⟩ := Option.bind_eq_some_iff.mp found
+  obtain ⟨⟨target, placed, front⟩, operands, found⟩ := Option.bind_eq_some_iff.mp found
   obtain ⟨before, entry, found⟩ := Option.bind_eq_some_iff.mp found
   obtain ⟨after, current, found⟩ := Option.bind_eq_some_iff.mp found
   obtain ⟨post, _, found⟩ := Option.bind_eq_some_iff.mp found
@@ -447,13 +529,13 @@ theorem back_occurrence {st s : State σ} {info : CallInfo σ} {m : ReadMap}
   obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.mp found
   obtain ⟨_, nodes, found⟩ := Option.bind_eq_some_iff.mp found
   obtain ⟨_, type, found⟩ := Option.bind_eq_some_iff.mp found
-  have eq : (⟨target, post, before, after, info.result, placed⟩ : BackExit) = d := Option.some.inj found
+  have eq : (⟨target, post, before, after, info.result, placed, front⟩ : BackExit) = d := Option.some.inj found
   subst d
   obtain ⟨matching, record⟩ := Bool.and_eq_true_iff.mp (of_guard_some checked)
   simp only [BackExit.matchesLength, Bool.and_eq_true, beq_iff_eq] at matching
   obtain ⟨⟨⟨⟨⟨original, ordinary⟩, _⟩, _⟩, _⟩, image⟩ := matching
   obtain ⟨t, ty, same⟩ := CallWrites.any_some (of_guard_some type)
-  have opEq : op = if placed.isSome then "place_back" else "take_back" := back_op operands
+  have opEq : op = endRow front placed.isSome := back_op operands
   refine ⟨p, first, record, row.trans (congrArg some opEq), rfl, ?_,
     ty.trans (congrArg some (laws.same_ty _ _ same).symm), JoinStages.stated_same_eq _ _ original,
     JoinStages.stated_same_eq _ _ image, ordinary, entry, current⟩
@@ -470,6 +552,8 @@ theorem checked_return_of_mapping {st s : State σ} {info : CallInfo σ} {a' : A
     (formed : info.formedIn st = true)
     (returned : CallReturned σ st info v a a' (ref :: rest) result)
     (args : ReturnArgs σ st info v (ref :: rest)) (res : ResultEntry σ info result)
+    (posts : PostconditionsAtReturn σ info
+      (returnFrame σ (ref :: rest) result a.store a'.store a'.history))
     (sub : ∀ n ∈ st.nodes, n ∈ s.nodes) (keep : KeepsInputs st v w)
     (resultContent : contentIn (evalAll σ w s) info.result = some result.held)
     (resultNode : s.isVal info.result = true) (resultTy : s.tyOf info.result = some info.resultTy)
@@ -485,7 +569,7 @@ theorem checked_return_of_mapping {st s : State σ} {info : CallInfo σ} {a' : A
     (ordinary : m.length ref.name = none)
     (clause : Holds σ.toRelSetting (frameOf σ s (evalAll σ w s) a'.entry a'.store a'.history)
       d.lengthClause)
-    (record : BackArguments st info d rest r ty) :
+    (record : BackArguments st info d ref.name rest r ty) :
     ∃ z, d.read σ (contentIn (evalAll σ w s)) s.tyOf = some z := by
   obtain ⟨lookup, passed, notOwned, capture, reference⟩ :=
     back_reference (a := a) (a' := a') formed args res source wf next sub keep
@@ -529,10 +613,18 @@ theorem checked_return_of_mapping {st s : State σ} {info : CallInfo σ} {a' : A
     rw [eq] at argTy operand
     rw [Option.some.inj (type.symm.trans argTy)] at admitted
     refine ⟨e, x, rfl, given, op, admitted, operand, ok, ?_⟩
-    intro q hq
-    obtain ⟨same, region⟩ := writes q hq
-    rw [same]
-    exact ⟨passed.held.trans (congrArg some held), target, region⟩
+    rcases writes with ⟨back, writes⟩ | ⟨c, member, unrouted, body⟩
+    · refine .inl ⟨back, fun q hq => ?_⟩
+      obtain ⟨same, region⟩ := writes q hq
+      rw [same]
+      exact ⟨passed.held.trans (congrArg some held), target, region⟩
+    · have kept := posts c member
+      simp only [Ensures.atResult, unrouted, body] at kept
+      obtain ⟨entry', _, _, found', live, _⟩ :=
+        available_selection (a := false) rfl (available u use)
+      rw [Option.some.inj (found'.symm.trans lookup)] at live
+      exact .inr (kept_capacity (f := returnFrame σ (ref :: _) result a.store a'.store a'.history)
+        rfl lookup held referent live before after kept)
 
 /-- A call's clause batch is installed only after its writes and its
 table result. Keep the intermediate valuation to connect the completed
@@ -586,7 +678,7 @@ theorem call_batches {st : State σ} {info : CallInfo σ} {a' : ArrivalAt σ}
       subst p
       obtain ⟨r, ty, source, named, target, inputs⟩ := back_arguments order record op
       exact checked_return_of_mapping laws wf (CallReads.reads_wf transfersExtend laws wf formed)
-        formed returned args res sub keep value node resultType selected source named target binder
+        formed returned args res posts sub keep value node resultType selected source named target binder
         member entry current ordinary holds inputs
   obtain ⟨nodes, after⟩ := continuation_at (a := a) readMapMeans laws formed res posts invs reads checks lookup agrees
   refine ⟨w, ⟨nodes, keep, sub, facts, agrees⟩, ⟨⟨v, input, covered, keep⟩, ?_, ?_⟩,

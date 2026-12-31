@@ -2386,30 +2386,43 @@ structure MachineWindow (σ : StateSetting) (t : σ.Ty) : Prop where
 
 end StateProof.WindowChanges
 
-/-- The domain for each back row follows from the two measured lengths
-at a return. For placement the capacity word must also be preserved.
-A placement appends one element and a take removes the last. -/
-structure BackRows (σ : StateSetting) : Prop where
-  layout : ∀ (ty e : σ.Ty), σ.backAdmits ty (some e) = true →
+/-- What a window holds at an offset: the part of the slot TYPE-12's map gives it. -/
+def StateSetting.elementAt (σ : StateSetting) (ty : σ.Ty) (w : Owned) (z : Int) : Option Owned :=
+  (ObservationStep.part σ w ty (.index z)).bind fun e => w.at? e.1
+
+/-- `elems` lists what a value of the type holds at each offset below its length. -/
+def ElementsRead (σ : StateSetting) (ty : σ.Ty) (elems : Owned → List Owned) : Prop :=
+  ∀ w : Owned, σ.typed w ty = true → σ.measure ty "len" w = some ((elems w).length : Int) ∧
+    ∀ i : Nat, i < (elems w).length → σ.elementAt ty w i = (elems w)[i]?
+
+/-- What the rows give that place or take one element at an end of a window [OP-17].
+The domain of each follows from the two measured lengths at a return. For a placement
+the capacity must also be preserved, as a word or as the measure a postcondition
+compares. A placement adds its element at its end, a take hands over the one there,
+and every other element stays in its order. -/
+structure EndRows (σ : StateSetting) : Prop where
+  layout : ∀ (ty e : σ.Ty), σ.endAdmits false ty (some e) = true →
     StateProof.WindowChanges.MachineWindow σ ty
-  take : ∀ (ty : σ.Ty) (a b : Owned), σ.backAdmits ty none = true →
+  take : ∀ (front : Bool) (ty : σ.Ty) (a b : Owned), σ.endAdmits front ty none = true →
     σ.typed a ty = true → σ.typed b ty = true →
     (∀ n m : Nat, σ.measure ty "len" a = some (n : Int) →
       σ.measure ty "len" b = some (m : Int) → 0 < n) →
     ∃ m after r, σ.measure ty "len" b = some m ∧
-      σ.rowStored "take_back" [(ty, a)] = some ([after], r)
-  place : ∀ (ty e : σ.Ty) (a x b : Owned), σ.backAdmits ty (some e) = true →
+      σ.rowStored (endRow front false) [(ty, a)] = some ([after], r)
+  place : ∀ (front : Bool) (ty e : σ.Ty) (a x b : Owned), σ.endAdmits front ty (some e) = true →
     σ.typed a ty = true → σ.typed x e = true → σ.typed b ty = true →
-    a.at? [Layout.cap] = b.at? [Layout.cap] →
+    (a.at? [Layout.cap] = b.at? [Layout.cap] ∨ σ.measure ty "cap" a = σ.measure ty "cap" b) →
     (∀ n m : Nat, σ.measure ty "len" a = some (n : Int) →
       σ.measure ty "len" b = some (m : Int) → ∀ c : Nat, m ≤ c → n < c) →
     ∃ m after, σ.measure ty "len" b = some m ∧
-      σ.rowStored "place_back" [(ty, a), (e, x)] = some ([after], .unit)
+      σ.rowStored (endRow front true) [(ty, a), (e, x)] = some ([after], .unit)
   elements : ∃ elems : σ.Ty → Owned → List Owned,
-    (∀ (ty e : σ.Ty) (a x b u : Owned), σ.rowStored "place_back" [(ty, a), (e, x)] = some ([b], u) →
-      elems ty b = elems ty a ++ [x]) ∧
-    ∀ (ty : σ.Ty) (a b r : Owned), σ.rowStored "take_back" [(ty, a)] = some ([b], r) →
-      elems ty a = elems ty b ++ [r]
+    (∀ (front : Bool) (ty e : σ.Ty) (a x b u : Owned),
+      σ.rowStored (endRow front true) [(ty, a), (e, x)] = some ([b], u) →
+      ElementsRead σ ty (elems ty) ∧ elems ty b = if front then x :: elems ty a else elems ty a ++ [x]) ∧
+    ∀ (front : Bool) (ty : σ.Ty) (a b r : Owned),
+      σ.rowStored (endRow front false) [(ty, a)] = some ([b], r) →
+      ElementsRead σ ty (elems ty) ∧ elems ty a = if front then r :: elems ty b else elems ty b ++ [r]
 
 /-- Every type reached without subscripts is covered by the comparison. -/
 def EqualityDomain (σ : StateSetting) (ty : σ.Ty) : Prop :=
@@ -2714,7 +2727,7 @@ structure StateLaws (σ : StateSetting) : Prop where
     σ.rowSlots ty a (.window part) idx = some ks → σ.measure ty "len" a = some n →
     σ.slot ty a z = some k → k ∈ ks →
     part ≠ "next" ∧ part ≠ "free" ∧ (part = "last" → z = n - 1)
-  back_rows : BackRows σ
+  end_rows : EndRows σ
   row_keeps : RowKeeps σ
   row_changes : RowChanges σ
   /-- A measure or extent retained by the value filter fits the unsigned
@@ -2737,71 +2750,6 @@ structure StateLaws (σ : StateSetting) : Prop where
   same_ty : ∀ a b : σ.Ty, σ.sameTy a b = true → a = b
   same_ty_refl : ∀ a : σ.Ty, σ.sameTy a a = true
   const_names : ∀ x, (σ.constant x).isSome = true → ∀ c ∈ x.toList, c ∉ [' ', '#', '?', '^', '&']
-
-/-- What `State.backElement` finds is the element that many places before the last of the
-window it starts from. Each fact it follows holds at the valuation, and one step joins the
-next at one frozen name, so both speak of the same content and type. -/
-theorem FactsHold.back_element {σ : StateSetting} {st : State σ} {v : SValuation}
-    {entry now : Store} {history : σ.History} (facts : FactsHold σ st v entry now history)
-    (laws : StateLaws σ) {elems : σ.Ty → Owned → List Owned}
-    (appends : ∀ (ty e : σ.Ty) (a x b u : Owned), σ.rowStored "place_back" [(ty, a), (e, x)] = some ([b], u) →
-      elems ty b = elems ty a ++ [x])
-    (removes : ∀ (ty : σ.Ty) (a b r : Owned), σ.rowStored "take_back" [(ty, a)] = some ([b], r) →
-      elems ty a = elems ty b ++ [r]) :
-    ∀ {n : Nat} {w ver : String} {depth : Nat} {x : String} {ty : σ.Ty} {a : Owned},
-      st.backElement n w ver depth = some x → contentIn (evalAll σ v st) w = some (.owned a) →
-      st.tyOf w = some ty →
-      ∃ z, contentIn (evalAll σ v st) x = some (.owned z) ∧ (elems ty a).reverse[depth]? = some z
-  | 0, _, _, _, _, _, _, link, _, _ => nomatch link
-  | n + 1, w, ver, depth, x, ty, a, link, held, type => by
-    unfold State.backElement at link
-    obtain ⟨d, found, next⟩ := Option.bind_eq_some_iff.mp link
-    obtain ⟨f, hf, hf'⟩ := List.exists_of_findSome?_eq_some found
-    obtain ⟨exit, active⟩ := Option.filter_eq_some_iff.mp hf'
-    simp only [Bool.and_eq_true, List.isEmpty_iff, beq_iff_eq] at active
-    obtain ⟨ty', a0, b, r, before, beforeTy, after, afterTy, _, row⟩ :=
-      BackExit.operands laws.same_ty (facts.back_agrees hf (by rw [active.1.1]; rfl) exit)
-    rw [active.1.2, held] at after
-    rw [active.1.2, type] at afterTy
-    cases after
-    cases afterTy
-    cases put : d.placed with
-    | some y =>
-      rw [put] at next row
-      obtain ⟨e, z, value, _, row⟩ := row
-      rw [appends _ _ _ _ _ _ row, List.reverse_append]
-      cases depth with
-      | zero =>
-        cases next
-        exact ⟨z, value, rfl⟩
-      | succ k => exact FactsHold.back_element facts laws appends removes next before beforeTy
-    | none =>
-      rw [put] at next row
-      have rest := FactsHold.back_element facts laws appends removes next before beforeTy
-      rw [removes _ _ _ _ row, List.reverse_append] at rest
-      exact rest
-
-/-- Every unguarded back-row source gives an actual owned value at
-both names. No default from the relation frame is used. -/
-theorem FactsHold.back_source {σ : StateSetting} {st : State σ} {v : SValuation}
-    {entry now : Store} {history : σ.History} (facts : FactsHold σ st v entry now history)
-    (laws : StateLaws σ) {result x : String} (link : st.backSource result = some x) :
-    ∃ w, contentIn (evalAll σ v st) x = some (.owned w) ∧
-      contentIn (evalAll σ v st) result = some (.owned w) := by
-  unfold State.backSource at link
-  obtain ⟨take, found, next⟩ := Option.bind_eq_some_iff.mp link
-  obtain ⟨g, hg, hg'⟩ := List.exists_of_findSome?_eq_some found
-  obtain ⟨taken, selected⟩ := Option.filter_eq_some_iff.mp hg'
-  simp only [Bool.and_eq_true, List.isEmpty_iff, beq_iff_eq, Option.isNone_iff_eq_none] at selected
-  obtain ⟨ty, a, b, r, input, inputTy, _, _, result, row⟩ :=
-    BackExit.operands laws.same_ty (facts.back_agrees hg (by rw [selected.1.1]; rfl) taken)
-  rw [selected.2] at row
-  rw [selected.1.2] at result
-  obtain ⟨elems, appends, removes⟩ := laws.back_rows.elements
-  obtain ⟨w, value, last⟩ := facts.back_element laws appends removes next input inputTy
-  rw [removes _ _ _ _ row, List.reverse_append] at last
-  have same : r = w := Option.some.inj last
-  exact ⟨r, by rw [same]; exact value, result⟩
 
 /-- A symbolic code's order lists no point twice, lists each point after the
 points its state is computed from, includes the entries and is closed

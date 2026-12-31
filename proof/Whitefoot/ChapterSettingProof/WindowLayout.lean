@@ -339,25 +339,29 @@ theorem typed_window_view (cells : WindowCells I t s) (typed : I.typed a (.owned
     rw [linear (cells.ring.trans ring)]
     rfl
 
+/-- The words of a typed window are the ones its type admits. -/
+theorem typed_describes (cells : WindowCells I t s) (typed : I.typed a (.owned t) = true) :
+    I.describes t a = true := by
+  obtain ⟨el, he⟩ := Option.isSome_iff_exists.mp cells.layout.element
+  obtain ⟨parts, _, elem, _⟩ := element_spec (I := I) (t := t) he
+  obtain ⟨id, ts, cs, fs, rfl⟩ := cells.named
+  obtain ⟨hp, tag, ps, rfl⟩ := named_aggregate (I := I) typed (parts_no_handle (by rw [parts, Bool.or_true]))
+  have fit := proper_of_typed typed
+  unfold proper at fit
+  simp only [elem] at fit
+  have held := (Bool.and_eq_true_iff.1 fit).2
+  split at held
+  · rw [cells.noKey, Bool.false_and] at held
+    cases held
+  · exact (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 held).1).2
+  · cases held
+
 /-- A complete typed window reads the physical length without clamping
 it to a smaller value. The same descriptor witnesses its capacity bound. -/
 theorem window_length_words (cells : WindowCells I t s) (typed : I.typed a (.owned t) = true) :
     ∃ n c, a.numberAt Layout.len = some n ∧ a.numberAt Layout.cap = some c ∧ n ≤ c ∧
       I.chapterSetting.measure (.owned t) "len" a = some (n : Int) := by
-  have desc : I.describes t a = true := by
-    obtain ⟨el, he⟩ := Option.isSome_iff_exists.mp cells.layout.element
-    obtain ⟨parts, _, elem, _⟩ := element_spec (I := I) (t := t) he
-    obtain ⟨id, ts, cs, fs, rfl⟩ := cells.named
-    obtain ⟨hp, tag, ps, rfl⟩ := named_aggregate (I := I) typed (parts_no_handle (by rw [parts, Bool.or_true]))
-    have fit := proper_of_typed typed
-    unfold proper at fit
-    simp only [elem] at fit
-    have held := (Bool.and_eq_true_iff.1 fit).2
-    split at held
-    · rw [cells.noKey, Bool.false_and] at held
-      cases held
-    · exact (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 held).1).2
-    · cases held
+  have desc := typed_describes cells typed
   obtain ⟨⟨v, view⟩, _⟩ := typed_window_view cells typed
   obtain ⟨len, cap, _⟩ := machine_view view
   change a.numberAt Layout.len = some v.len at len
@@ -384,5 +388,84 @@ theorem window_length_words (cells : WindowCells I t s) (typed : I.typed a (.own
   change (I.measureNat (.owned t) "len" a).map Int.ofNat = _
   rw [exactLen]
   rfl
+
+private theorem window_capacity_cell (cells : WindowCells I t s) :
+    I.measureCell (.owned t) "cap" = some .capConstant ∨ I.measureCell (.owned t) "cap" = some .capExact := by
+  have all := rowOf_all (P := fun r => !L3.rowWindow r ||
+    (decide ((r.measures.filter (· != .noMeasure)).find? (·.name == "cap") = some .capConstant) ||
+      decide ((r.measures.filter (· != .noMeasure)).find? (·.name == "cap") = some .capExact)))
+    (by decide +kernel) I.inv t
+  have win : L3.rowWindow (rowOf I.inv t) = true := cells.window
+  simp only [win, Bool.not_true, Bool.false_or, Bool.or_eq_true, decide_eq_true_eq] at all
+  exact all
+
+/-- The measure `cap` of a typed window is its capacity word, which a constant capacity
+fixes. -/
+theorem window_capacity (cells : WindowCells I t s) (typed : I.typed a (.owned t) = true) {c : Nat}
+    (cap : a.numberAt Layout.cap = some c) : I.chapterSetting.measure (.owned t) "cap" a = some (c : Int) := by
+  have desc := typed_describes cells typed
+  unfold describes at desc
+  simp only [Bool.and_eq_true] at desc
+  suffices read : I.measureNat (.owned t) "cap" a = some c by
+    change (I.measureNat (.owned t) "cap" a).map Int.ofNat = _
+    rw [read]
+    rfl
+  rcases window_capacity_cell cells with cell | cell
+  · have member := List.mem_of_find?_eq_some
+      (show (measuresOf I.inv t).find? (·.name == "cap") = some .capConstant from cell)
+    have admitted := List.all_eq_true.mp desc.1.2 _ member
+    change ((a.wordAt Layout.cap).any fun n => (constCapacityOf t).getD n == n) = true at admitted
+    cases word : a.wordAt Layout.cap with
+    | none => rw [word] at admitted; cases admitted
+    | some n =>
+      rw [word] at admitted
+      have eq : n = c := Option.some.inj ((Owned.wordAt_number word).symm.trans cap)
+      subst n
+      simp only [measureNat, cell]
+      change (constCapacityOf t).or ((a.numberAt Layout.cap).map fun n => (constCapacityOf t).getD n) = some c
+      rw [cap]
+      cases const : constCapacityOf t with
+      | none => rfl
+      | some k =>
+        rw [const] at admitted
+        have fixed : (k == c) = true := admitted
+        exact congrArg some (beq_iff_eq.mp fixed)
+  · simp only [measureNat, cell]
+    change ((a.numberAt Layout.cap).map fun n => n) = some c
+    rw [cap]
+    rfl
+
+/-- The elements a view lists are those the state finds at the offsets below the length
+[TYPE-12, WIN-1]. -/
+theorem window_elements (shape : shapeOf t = some s) (el : (I.element (.owned t)).isSome = true) :
+    ElementsRead I.chapterSetting (.owned t) (viewElems Layouts.machine t) := by
+  intro w typed
+  have typed : I.typed w (.owned t) = true := typed
+  have cells := window_cells shape el
+  obtain ⟨⟨v, view⟩, _⟩ := typed_window_view cells typed
+  have words := window_words cells typed
+  have lookup := viewed cells view (fun i mem => words.valid i (List.mem_cons_of_mem _ mem))
+  have elems : viewElems Layouts.machine t w = v.elems := by
+    simp [viewElems, viewOf, Layouts.machine, shape, view]
+  obtain ⟨n, _, len, _, _, measured⟩ := window_length_words cells typed
+  have size : n = v.elems.length := Option.some.inj (len.symm.trans (machine_view view).1)
+  subst n
+  rw [elems]
+  refine ⟨measured, fun i low => ?_⟩
+  have number : I.measureNat (.owned t) "len" w = some v.elems.length := by
+    obtain ⟨n, h, eq⟩ := Option.map_eq_some_iff.mp
+      (show (I.measureNat (.owned t) "len" w).map Int.ofNat = some ((v.elems.length : Nat) : Int) from measured)
+    rw [h]
+    exact congrArg some (Int.ofNat.inj eq)
+  have slot := lookup.below (i : Int) _ number (Int.natCast_nonneg i) (by simpa using low)
+  have held := (lookup.entry _ _ slot).2
+  obtain ⟨e, he⟩ := Option.isSome_iff_exists.mp el
+  have slot' : I.chapterSetting.slot (.owned t) w (i : Int) = some ((v.head + (i : Int).toNat) % v.cap) := slot
+  have he' : I.chapterSetting.element (.owned t) = some e := he
+  unfold StateSetting.elementAt
+  simp only [ObservationStep.part, he', slot', Option.bind_some]
+  unfold RelSetting.slotPath
+  rw [cells.layout.slots]
+  exact held
 
 end Kernel.ChapterInput

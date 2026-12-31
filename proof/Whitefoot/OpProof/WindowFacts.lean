@@ -1237,6 +1237,83 @@ theorem takeFront_eval {lay : Layouts} {t : Ty} {vs : List Owned} {res : WinResu
   subst hres
   exact ⟨w, L, v, x, w', rfl, hv, hx, hs, rfl⟩
 
+/-- A placement at the front leaves the placed element and then the window's [OP-17].
+The head may move to any slot. -/
+theorem placeFront_elems {lay : Layouts} (hh : Layouts.HeadsFollowShapes lay) (hrb : Layouts.ReadsBack lay)
+    {t e : Ty} (ring : isRingTy t = true) {before placed after : Owned} {put : WinResult}
+    (write : winPlaceFront.eval lay [t, e] [before, placed] = some put) (window : put.windows = [after]) :
+    viewElems lay t after = placed :: viewElems lay t before := by
+  obtain ⟨w, x, L, v, w', args, view, room, store, windows⟩ := placeFront_eval write
+  have input : before = w := (List.cons.inj args).1
+  have equal : placed = x := (List.cons.inj (List.cons.inj args).2).1
+  have same : after = w' := (List.cons.inj (window.symm.trans windows)).1
+  subst w
+  subst x
+  subst w'
+  obtain ⟨layout, old⟩ := viewOf_some view
+  have lt : v.elems.length < v.cap := room
+  have next : L.view after =
+      some { v with elems := placed :: v.elems, head := (v.head + v.cap - 1) % v.cap } :=
+    stored_view hh hrb layout old (by
+      show (placed :: v.elems).length ≤ v.cap
+      rw [List.length_cons]
+      exact lt) (.inr (Nat.mod_lt _ (Nat.lt_of_le_of_lt (Nat.zero_le _) lt)))
+      (fun linear => absurd (ring.symm.trans linear) (by decide)) store
+  have now : viewOf lay t after =
+      some (L, { v with elems := placed :: v.elems, head := (v.head + v.cap - 1) % v.cap }) := by
+    simp only [viewOf, layout, next, Option.map_some]
+  rw [viewElems, viewElems, view, now]
+  rfl
+
+theorem takeFront_result {lay : Layouts} {t : Ty} {vs : List Owned} {res : WinResult}
+    (h : winTakeFront.eval lay [t] vs = some res) :
+    ∃ w L v x w', vs = [w] ∧ viewOf lay t w = some (L, v) ∧ v.elems.head? = some x ∧
+      L.store w { v with elems := v.elems.tail, head := (v.head + 1) % v.cap } = some w' ∧
+      res.windows = [w'] ∧ res.result = x := by
+  rcases vs with _ | ⟨w, _ | ⟨w2, vs⟩⟩
+  all_goals first | (simp [winTakeFront] at h; done) | skip
+  simp only [winTakeFront] at h
+  try simp only [Option.bind_eq_bind] at h
+  obtain ⟨⟨L, v⟩, hv, h⟩ := bind_some h
+  try dsimp only at h
+  obtain ⟨x, hx, h⟩ := bind_some h
+  obtain ⟨w', hs, h⟩ := bind_some h
+  try simp only [Option.pure_def] at h
+  have hres := Option.some.inj h
+  subst hres
+  exact ⟨w, L, v, x, w', rfl, hv, hx, hs, rfl, rfl⟩
+
+/-- A take at the front hands over the first element and leaves those after it [OP-17]. -/
+theorem takeFront_elems {lay : Layouts} (hh : Layouts.HeadsFollowShapes lay) (hrb : Layouts.ReadsBack lay)
+    {t : Ty} (ring : isRingTy t = true) {before after : Owned} {take : WinResult}
+    (read : winTakeFront.eval lay [t] [before] = some take) (window : take.windows = [after]) :
+    viewElems lay t before = take.result :: viewElems lay t after := by
+  obtain ⟨w, L, v, x, w', args, view, first, store, windows, result⟩ := takeFront_result read
+  have input : before = w := (List.cons.inj args).1
+  have same : after = w' := (List.cons.inj (window.symm.trans windows)).1
+  subst w
+  subst w'
+  obtain ⟨layout, old⟩ := viewOf_some view
+  have fits : v.elems.length ≤ v.cap := (view_wf old).1
+  obtain ⟨rest, eq⟩ : ∃ rest, v.elems = x :: rest := by
+    cases list : v.elems with
+    | nil => rw [list] at first; cases first
+    | cons y rest => rw [list] at first; cases first; exact ⟨rest, rfl⟩
+  have pos : 0 < v.cap := by
+    rw [eq, List.length_cons] at fits
+    omega
+  have next : L.view after = some { v with elems := v.elems.tail, head := (v.head + 1) % v.cap } :=
+    stored_view hh hrb layout old (by
+      show v.elems.tail.length ≤ v.cap
+      rw [List.length_tail]
+      omega) (.inr (Nat.mod_lt _ pos))
+      (fun linear => absurd (ring.symm.trans linear) (by decide)) store
+  have now : viewOf lay t after = some (L, { v with elems := v.elems.tail, head := (v.head + 1) % v.cap }) := by
+    simp only [viewOf, layout, next, Option.map_some]
+  rw [viewElems, viewElems, view, now, result]
+  show v.elems = x :: v.elems.tail
+  rw [eq, List.tail_cons]
+
 theorem clear_admits {tys : List Ty} (h : (winClear.admits tys).isSome = true) :
     ∃ t s, tys = [t] ∧ shapeOf t = some s := by
   rcases tys with _ | ⟨t, _ | ⟨t2, tys⟩⟩

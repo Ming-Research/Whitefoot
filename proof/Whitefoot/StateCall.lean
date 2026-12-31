@@ -246,21 +246,38 @@ def BackExit.matchesLength (d : BackExit) (p : String) (m : ReadMap)
 
 /-- A unique reference operand in position zero. Check the declaration
 separately because tableCall filters operands it cannot find. -/
-def BackExit.operandsOf (c : TableCall) : Option (TableTarget × Option String) :=
-  match c.op, c.operands with
-  | "take_back", [.ref [t]] => some (t, none)
-  | "place_back", [.ref [t], .value x] => some (t, some x)
-  | _, _ => none
+def BackExit.operandsOf (c : TableCall) : Option (TableTarget × Option String × Bool) :=
+  match c.operands with
+  | [.ref [t]] =>
+    if c.op == endRow false false then some (t, none, false)
+    else if c.op == endRow true false then some (t, none, true) else none
+  | [.ref [t], .value x] =>
+    if c.op == endRow false true then some (t, some x, false)
+    else if c.op == endRow true true then some (t, some x, true) else none
+  | _ => none
 
 /-- Check the complete argument list against the declared names. -/
 def BackExit.argumentsOk {σ : StateSetting} (d : BackExit) (st : State σ)
     (info : CallInfo σ) (ty : σ.Ty) : Bool :=
   match info.contract.params, d.placed with
-  | [_], none => σ.backAdmits ty none
+  | [_], none => σ.endAdmits d.front ty none
   | [_, name], some x =>
     (info.values.lookup name).any fun source =>
-      st.canon source == x && (st.tyOf x).any fun e => σ.backAdmits ty (some e)
+      st.canon source == x && (st.tyOf x).any fun e => σ.endAdmits d.front ty (some e)
   | _, _ => false
+
+/-- Whether the call's row, whose writes `writes` gives after substitution, writes the
+length and the one slot at the back, or for a row at the front, which shifts every
+element, the whole window with a postcondition that the capacity is kept. -/
+def BackExit.writesOk {σ : StateSetting} (d : BackExit) (info : CallInfo σ) (p : String)
+    (writes : List RowRegion) : Bool :=
+  if d.front then
+    writes.all (· == { path := [], selection := .whole }) &&
+      info.contract.ensures.any fun e => e.route.isNone && e.body.same (BackExit.keptCapacity p)
+  else
+    let len : RowRegion := { path := [], selection := .measure "len" }
+    let slot : RowRegion := { path := [], selection := .window (if d.placed.isSome then "next" else "last") }
+    writes.any (· == len) && writes.any (· == slot) && writes.all fun q => q == len || q == slot
 
 /-- The declared reference and value must supply exactly the operands
 used for evaluation. Resolve the writes on the same captured reference. -/
@@ -268,16 +285,13 @@ def BackExit.recordOk {σ : StateSetting} (d : BackExit) (st : State σ)
     (info : CallInfo σ) (p : String) : Bool :=
   (info.refs.lookup p).any fun r =>
   ((st.tyOf (st.canon r)).bind σ.referent).any fun ty =>
-  let part := if d.placed.isSome then "next" else "last"
-  let len : RowRegion := { path := [], selection := .measure "len" }
-  let slot : RowRegion := { path := [], selection := .window part }
   let writes := callWrites σ info st.canon
   let t := d.target.target
   let complete := st.singleTarget (st.canon r) == some t && t.capture == .plain &&
     t.choice.isNone && t.cond.isEmpty && t.projection.isNone && st.versionRead t.root t.path &&
-    σ.rowRefs info.callee == [(p, 0)] && writes.any (fun q => q.2 == len) && writes.any (fun q => q.2 == slot)
+    σ.rowRefs info.callee == [(p, 0)] && d.writesOk info p (writes.map (·.2))
   complete && st.canon r == d.target.src.ref &&
-    writes.all (fun q => st.canon q.1 == st.canon r && (q.2 == len || q.2 == slot)) &&
+    writes.all (fun q => st.canon q.1 == st.canon r) &&
     d.argumentsOk st info ty
 
 /-- Both ends of the occurrence belong to this very table call. -/
@@ -293,14 +307,13 @@ stored node is deliberately distinct from the version before the call. -/
 def BackExit.atReturn {σ : StateSetting} (st s : State σ) (info : CallInfo σ)
     (m : ReadMap) (written mapped : Stated) : Option BackExit := do
   let op ← σ.rowOp info.callee
-  guard (op == "place_back" || op == "take_back")
   let p ← info.contract.params.head?
   let call := tableCall st info op
-  let (target, placed) ← BackExit.operandsOf call
+  let (target, placed, front) ← BackExit.operandsOf call
   let before ← m.entryDeref p
   let after ← m.deref p
   let post ← s.rootVer target.src.root
-  let d : BackExit := ⟨target, post, before, after, info.result, placed⟩
+  let d : BackExit := ⟨target, post, before, after, info.result, placed, front⟩
   guard (d.matchesLength p m written mapped && d.recordOk st info p)
   guard (st.rootVer target.src.root == some target.before)
   guard (d.linkedNodes s call && s.isVer target.before && s.isVer post && d.names.all s.isVal)

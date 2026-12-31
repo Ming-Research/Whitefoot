@@ -216,6 +216,7 @@ public import Whitefoot.StateProof.FrozenValue
 public import Whitefoot.StateProof.ReadKey
 public import Whitefoot.StateProof.PointReads
 public import Whitefoot.StateProof.ValuesFor
+public import Whitefoot.StateProof.WindowElements
 public import Whitefoot.StateProof.Entry
 public import Whitefoot.StateProof.MeasureInputs
 public import Whitefoot.DescribeProof.MeasureCalls

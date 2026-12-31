@@ -71,9 +71,10 @@ def FactSource.text : FactSource → String
   | .call => "a call"
   | .invariant => "a local invariant"
 
-/-- The exit length occurrence of a one-window back row. The target
-records the original version and capture. The two mapped window names
-are values, distinct from the versions used to justify their selection. -/
+/-- The exit length occurrence of a row that places or takes one element at an
+end of one window. The target records the original version and capture. The two
+mapped window names are values, distinct from the versions used to justify their
+selection. `front` says the row works at the front. -/
 structure BackExit where
   target : TableTarget
   postVersion : String
@@ -81,9 +82,13 @@ structure BackExit where
   exitName : String
   result : String
   placed : Option String
+  front : Bool := false
   deriving DecidableEq
 
 namespace BackExit
+
+/-- The operation table row the occurrence belongs to. -/
+def row (d : BackExit) : String := endRow d.front d.placed.isSome
 
 /-- PRE-1 fixes both the orientation of the equation and the increment. -/
 def lengthEquation (d : BackExit) (initial current : Term) : Stated :=
@@ -99,6 +104,11 @@ def writtenLength (d : BackExit) (p : String) : Stated :=
 
 def lengthClause (d : BackExit) : Stated :=
   d.lengthEquation (.name d.entryName) (.name d.exitName)
+
+/-- The written postcondition that a row keeps the window's capacity. A front
+row's effect row writes the whole window, so this clause says so for it. -/
+def keptCapacity (p : String) : Stated :=
+  .rel (.cmp .eq (.measure (.deref (.name p)) "cap") (.measure (.deref (.entry (.name p))) "cap"))
 
 end BackExit
 
@@ -1140,9 +1150,9 @@ def agrees (σ : StateSetting) (get : String → Option Held) (types : String �
   let some r := owned σ get types d.result | return false
   return (σ.sameTy ty a.1 && σ.sameTy ty b.1) &&
     match d.placed with
-    | none => decide (σ.rowStored "take_back" [a] = some ([b.2], r.2))
+    | none => decide (σ.rowStored (endRow d.front false) [a] = some ([b.2], r.2))
     | some x => (owned σ get types x).any fun v =>
-        decide (σ.rowStored "place_back" [a, v] = some ([b.2], r.2))
+        decide (σ.rowStored (endRow d.front true) [a, v] = some ([b.2], r.2))
 
 /-- Protect only the exit occurrence. A failed check supplies no length,
 even if the descriptor on its own is readable. -/
@@ -1186,10 +1196,10 @@ theorem read_of_return {σ : StateSetting} {get : String → Option Held}
     (result : get d.result = some (.owned r)) (resultType : types d.result = some resultTy)
     (resultOk : typedHeld σ (.owned r) resultTy = true)
     (row : match d.placed with
-      | none => σ.rowStored "take_back" [(ty, a)] = some ([b], r)
+      | none => σ.rowStored (endRow d.front false) [(ty, a)] = some ([b], r)
       | some x => ∃ t w, get x = some (.owned w) ∧ types x = some t ∧
           typedHeld σ (.owned w) t = true ∧
-          σ.rowStored "place_back" [(ty, a), (t, w)] = some ([b], r))
+          σ.rowStored (endRow d.front true) [(ty, a), (t, w)] = some ([b], r))
     (length : σ.measure ty "len" b = some z) :
     d.read σ get types = some z := by
   have old : owned σ get types d.entryName = some (ty, a) := by
@@ -1229,6 +1239,25 @@ private theorem owned_content {σ : StateSetting} {get : String → Option Held}
       subst a
       exact ⟨rfl, ht⟩
 
+private theorem owned_typed {σ : StateSetting} {get : String → Option Held}
+    {types : String → Option σ.Ty} {x : String} {a : σ.Ty × Owned}
+    (h : owned σ get types x = some a) : σ.typed a.2 a.1 = true := by
+  unfold owned at h
+  cases value : get x with
+  | none => rw [value] at h; cases h
+  | some held =>
+    rw [value] at h
+    cases held with
+    | ref | range => cases h
+    | owned w =>
+      obtain ⟨ty, _, checked⟩ := Option.bind_eq_some_iff.mp h
+      obtain ⟨_, ok, result⟩ := Option.bind_eq_some_iff.mp checked
+      have eq : (ty, w) = a := Option.some.inj result
+      subst a
+      by_cases good : typedHeld σ (.owned w) ty = true
+      · exact (Bool.and_eq_true_iff.mp good).2
+      · simp [guard, good] at ok
+
 /-- An active check supplies the exact typed operands of the operation.
 The output window and the input have the same type. -/
 theorem operands {σ : StateSetting} {get : String → Option Held}
@@ -1237,11 +1266,11 @@ theorem operands {σ : StateSetting} {get : String → Option Held}
     (ok : d.agrees σ get types = true) :
     ∃ ty a b r, get d.entryName = some (.owned a) ∧ types d.entryName = some ty ∧
       get d.exitName = some (.owned b) ∧ types d.exitName = some ty ∧
-      get d.result = some (.owned r) ∧
+      σ.typed a ty = true ∧ σ.typed b ty = true ∧ get d.result = some (.owned r) ∧
       match d.placed with
-      | none => σ.rowStored "take_back" [(ty, a)] = some ([b], r)
+      | none => σ.rowStored (endRow d.front false) [(ty, a)] = some ([b], r)
       | some x => ∃ e v, get x = some (.owned v) ∧ types x = some e ∧
-          σ.rowStored "place_back" [(ty, a), (e, v)] = some ([b], r) := by
+          σ.rowStored (endRow d.front true) [(ty, a), (e, v)] = some ([b], r) := by
   unfold agrees at ok
   dsimp only [Id.run, pure, bind] at ok
   split at ok <;> try contradiction
@@ -1266,7 +1295,7 @@ theorem operands {σ : StateSetting} {get : String → Option Held}
         obtain ⟨old, oldTy⟩ := owned_content ha
         obtain ⟨new, newTy⟩ := owned_content hb
         refine ⟨a.1, a.2, b.2, r.2, old, oldTy, new, newTy.trans (congrArg some equal.symm),
-          (owned_content hr).1, ?_⟩
+          owned_typed ha, by rw [equal]; exact owned_typed hb, (owned_content hr).1, ?_⟩
         cases h : d.placed with
         | none => rw [h] at answer; exact of_decide_eq_true answer
         | some x =>
@@ -1299,6 +1328,25 @@ theorem read_congr {σ : StateSetting} {get get' : String → Option Held}
     | some x => simp only [same x (by simp [names, h])]
   unfold read
   rw [op, values d.exitName (by simp [names]), tys d.exitName (by simp [names])]
+
+/-- The length of the exit window, or its bound, from the entry window's. -/
+def exitLength (d : BackExit) (entry : Nat × Bool) : Nat × Bool :=
+  (if d.placed.isSome then entry.1 + 1 else entry.1 - 1, entry.2)
+
+/-- What the element `depth` places before the last of the exit window is: the operand
+the row placed, or the element so many places before the last of the entry window,
+whose length or a bound of it `entry` gives. A placement at the front puts its operand
+before every element of the entry window. -/
+def entryDepth (d : BackExit) (entry : Nat × Bool) (depth : Nat) : Option (String ⊕ Nat) :=
+  match d.front, d.placed with
+  | false, some x => match depth with
+    | 0 => some (.inl x)
+    | k + 1 => some (.inr k)
+  | false, none => some (.inr (depth + 1))
+  | true, some x =>
+    if depth < entry.1 then some (.inr depth)
+    else if entry.2 && depth == entry.1 then some (.inl x) else none
+  | true, none => some (.inr depth)
 
 end BackExit
 
@@ -2612,26 +2660,101 @@ def apartFromRow (st : State σ) : SPath → SPath → Option (String × String)
   | s :: p, t :: q, run => s.apart st.litIndex t || (s.passes st.litIndex t && st.apartFromRow p q run)
   | _, _, _ => false
 
-/-- The operand a placement put `depth` places before the last element of the window that a
-checked back row left as `w`, the version `ver` of its root. Its own placement appended the
-last element, and below that, or before a take, the row's input window is asked. Each row
-starts from the window name and version the row before it left. A row under a condition gives
-none, and the comparison is then left to a derivation. -/
-def backElement (st : State σ) : Nat → String → String → Nat → Option String
-  | 0, _, _, _ => none
-  | n + 1, w, ver, depth =>
-    (st.facts.findSome? fun f => f.backExit.filter fun d =>
-      f.cond.isEmpty && d.exitName == w && d.postVersion == ver).bind fun d =>
-    match d.placed, depth with
-    | some x, 0 => some x
-    | some _, k + 1 => st.backElement n d.entryName d.target.before k
-    | none, k => st.backElement n d.entryName d.target.before (k + 1)
+/-- The version and path a value reads, where it is a read of one. -/
+def readOf (st : State σ) (x : String) : Option (String × SPath) :=
+  match st.node? x with
+  | some ⟨_, .val (.read ver path), _⟩ => some (ver, path)
+  | _ => none
 
-/-- The placed operand that a checked take under no condition hands back. -/
+/-- The version below a write of `ver`, for the window at `path`: past a write the
+steps alone separate from the window, or past one at or below an element of it whose
+position a literal gives, with that position and the value where the write put a whole
+element. A write through a reference to one place under no condition is that write
+[STATE-3]. -/
+def belowWrite (st : State σ) (ver : String) (path : SPath) : Option (String × Option (Int × Option String)) :=
+  match st.node? ver with
+  | some ⟨_, .ver (.cond [] none chosen _), ty⟩ =>
+    if (st.tyOf chosen).any (σ.sameTy ty) then some (chosen, none) else none
+  | some ⟨_, .ver (.write old place (.value x)), ty⟩ =>
+    if !(st.tyOf old).any (σ.sameTy ty) then none
+    else if SPath.apart st.litIndex path place then some (old, none)
+    else match SPath.below st.litIndex place path with
+      | some (.index i :: rest) =>
+        (st.litIndex i).map fun z => (old, some (z, if rest.isEmpty then some x else none))
+      | _ => none
+  | _ => none
+
+/-- The checked row under no condition that left the window at `path` of the version
+`ver`. -/
+def exitAt (st : State σ) (ver : String) (path : SPath) : Option BackExit :=
+  st.facts.findSome? fun f => f.backExit.filter fun d =>
+    f.cond.isEmpty && st.readOf d.exitName == some (ver, path)
+
+/-- `exitAt`, past the writes `belowWrite` passes. -/
+def exitUnder (st : State σ) : Nat → String → SPath → Option BackExit
+  | 0, _, _ => none
+  | n + 1, ver, path =>
+    match st.belowWrite ver path with
+    | some (old, _) => st.exitUnder n old path
+    | none => st.exitAt ver path
+
+/-- The length that a fact under no condition gives a window as a literal, as a new
+window's postcondition does. -/
+def statedLength (st : State σ) (x : String) : Option Nat :=
+  st.facts.findSome? fun f =>
+    match f.stated with
+    | .rel (.cmp .eq (.measure (.name y) "len") (.lit _ _ z)) =>
+      if f.plain && y == x && st.isVal x && decide (0 ≤ z) then some z.toNat else none
+    | _ => none
+
+/-- A number of elements the entry window of a checked row has at least, and whether it
+is its length: a literal a fact gives, counted on by the rows since. -/
+def entryLength (st : State σ) : Nat → BackExit → Nat × Bool
+  | 0, _ => (0, false)
+  | n + 1, d =>
+    match st.statedLength d.entryName with
+    | some k => (k, true)
+    | none =>
+      match (st.readOf d.entryName).bind fun r => st.exitUnder st.nodes.length r.1 r.2 with
+      | some e => e.exitLength (st.entryLength n e)
+      | none => (0, false)
+
+/-- The same of the window at `path` of the version `ver`, from the row that left it. -/
+def lengthUnder (st : State σ) (ver : String) (path : SPath) : Nat × Bool :=
+  match st.exitUnder st.nodes.length ver path with
+  | some e => e.exitLength (st.entryLength st.facts.length e)
+  | none => (0, false)
+
+/-- The value put `depth` places before the last element of the window at `path` of the
+version `ver`. A checked row leaves each element it does not place or take at its place
+from the other end of the window: a placement at the back is the last element and one at
+the front the first, which is the one asked where the entry window has just `depth`
+elements. A write at a literal position gives the element there, where the length tells
+the position from the end. A row under a condition gives none, and so does a position
+that no length known here settles. -/
+def backElement (st : State σ) : Nat → String → SPath → Nat → Option String
+  | 0, _, _, _ => none
+  | n + 1, ver, path, depth =>
+    match st.belowWrite ver path with
+    | some (old, none) => st.backElement n old path depth
+    | some (old, some (z, put)) =>
+      if (st.lengthUnder old path).2 && decide (z + depth + 1 = (st.lengthUnder old path).1) then put
+      else if (st.lengthUnder old path).2 || decide (z + depth + 1 < (st.lengthUnder old path).1) then
+        st.backElement n old path depth
+      else none
+    | none =>
+      (st.exitAt ver path).bind fun d =>
+        match d.entryDepth (st.entryLength st.facts.length d) depth with
+        | some (.inl x) => some x
+        | some (.inr k) => (st.readOf d.entryName).bind fun r => st.backElement n r.1 r.2 k
+        | none => none
+
+/-- The value that a checked `take_back` under no condition hands back, where the state
+names what put it in the window [STATE-3]. -/
 def backSource (st : State σ) (result : String) : Option String :=
   (st.facts.findSome? fun g => g.backExit.filter fun take =>
-    g.cond.isEmpty && take.result == result && take.placed.isNone).bind fun take =>
-  st.backElement st.facts.length take.entryName take.target.before 0
+    g.cond.isEmpty && take.result == result && take.placed.isNone && !take.front).bind fun take =>
+  (st.readOf take.entryName).bind fun r => st.backElement (st.nodes.length + st.facts.length) r.1 r.2 0
 
 /-- Both the state and the obligation use the source at the result type. -/
 def backSourceAt (st : State σ) (result : String) (ty : σ.Ty) : Option String :=
@@ -2680,8 +2803,9 @@ transfer finds the older one by its name (`readVer`), so a transfer that
 makes a value one with an older one then gives it the older one's name. A
 value of its own is one with another only through such a join. The comparison
 compares only literals: an offset that a rule forms as a sum of them settles
-nothing here. A handed result follows the placed operand through checked back rows
-under no condition (`backSource`). It does not follow a write through a
+nothing here. A handed result follows the element it was through the checked rows at
+the ends of its window and the writes at literal positions, under no condition
+(`backSource`). It does not follow a write through a
 reference to an element of a run or through a projected formal, whose places
 the state knows only at an arrival. -/
 def oneValue (st : State σ) : Nat → String → String → Bool

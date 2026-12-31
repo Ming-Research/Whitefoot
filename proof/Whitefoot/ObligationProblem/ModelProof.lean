@@ -3,6 +3,7 @@ module
 public import Whitefoot.ObligationProblem.WindowProof
 public import Whitefoot.StateProof.CallWrites.Fold
 public import Whitefoot.StateProof.Growing
+public import Whitefoot.StateProof.WindowElements
 
 /-!
 # The values of a state's nodes read a problem's terms
@@ -4735,7 +4736,7 @@ theorem Base.vers_hold (B : Base E v entry now hist) {f : RelFrame σ.toRelSetti
         cases he
         rw [ver_mem hJ hself, ver_mem hJ ho]
         obtain ⟨link, check⟩ := Option.filter_eq_some_iff.mp source
-        obtain ⟨w, input, result⟩ := B.facts.back_source B.laws link
+        obtain ⟨w, input, result⟩ := B.facts.back_source B.laws B.wf link
         have typed : E.st.tyOf x = some ty := by
           cases ht : E.st.tyOf x with
           | none => rw [ht] at check; cases check

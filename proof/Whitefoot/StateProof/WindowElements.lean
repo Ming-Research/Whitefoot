@@ -1,0 +1,668 @@
+module
+
+public import Whitefoot.StateProof.Beside
+public import Whitefoot.StateProof.Growing
+public import Whitefoot.StateProof.Values
+
+/-!
+# The element a take hands back
+
+`State.backElement` follows one element of a window from the state a row left it in
+back to the value that put it there [STATE-3]. The element is named by its distance from
+the last one. A write below the window keeps the length and every element but the one it
+is at or below, and a checked row at an end of the window shifts the others together
+[OP-17], so the element followed is one element all along. Where a step depends on the
+window's length, `State.entryLength` gives a length a fact states or a bound of it.
+-/
+
+@[expose] public section
+
+namespace Kernel.StateProof.WindowElements
+
+open Growing
+
+variable {σ : StateSetting} {st : State σ} {v : SValuation}
+
+/-! ## A write below a window -/
+
+/-- A write at or below a path is a write in what the path finds, and the path finds
+the written value after it. -/
+theorem walk_into (laws : StateLaws σ) {lit idx : String → Option Int}
+    (hlit : ∀ x z, lit x = some z → idx x = some z) :
+    ∀ (path place rest : SPath) (a b : Owned) (ty tq : σ.Ty) (q : Path) (y : Option Owned),
+      rest ≠ [] → SPath.below lit place path = some rest → walkPath σ idx a ty place = some (q, tq) →
+      a.setAt q y = some b →
+      ∃ w w' t q', Writes.look σ idx a ty path = some w ∧ Writes.look σ idx b ty path = some w' ∧
+        pathTy σ ty path = some t ∧ walkPath σ idx w t rest = some (q', tq) ∧ w.setAt q' y = some w'
+  | [], place, rest, a, b, ty, tq, q, y, _, h, hw, hset => by
+    have same : place = rest := by
+      cases place <;> exact Option.some.inj h
+    subst same
+    exact ⟨a, b, ty, q, Writes.look_nil _ _ _, Writes.look_nil _ _ _, rfl, hw, hset⟩
+  | _ :: _, [], _, _, _, _, _, _, _, _, h, _, _ => by simp [SPath.below] at h
+  | s :: path, t :: place, rest, a, b, ty, tq, q, y, hne, h, hw, hset => by
+    obtain ⟨o, tp, el, ho, hpart, hr⟩ := Writes.walk_uncons hw
+    have htp := Writes.part_ne_nil hpart
+    obtain ⟨hsame, hb⟩ : t.same lit s = true ∧ SPath.below lit place path = some rest := by
+      unfold SPath.below at h
+      split at h
+      · next h1 => exact ⟨h1, h⟩
+      · cases h
+    have hpl : place ≠ [] := by
+      intro he
+      subst he
+      cases path with
+      | nil => exact hne (Option.some.inj hb).symm
+      | cons _ _ => simp [SPath.below] at hb
+    rcases hr with ⟨c, r, hc, hwc, hqr⟩ | ⟨he, _⟩
+    · subst hqr
+      have K : Writes.Keeps σ ty tp a b := Writes.keeps_of_setAt laws ty htp hset
+      have hs : Writes.stepAt idx s = some o := (Writes.stepAt_same hlit hsame).symm.trans ho
+      rcases Writes.put_child htp hset with ⟨h1, _⟩ | ⟨a1, b1, ha1, hb1, _, h1⟩
+      · exact absurd h1 (Writes.walk_ne_nil hpl hwc)
+      · rw [hc] at ha1
+        cases ha1
+        obtain ⟨w, w', t', q', g1, g2, g3, g4, g5⟩ :=
+          walk_into laws hlit path place rest c b1 el tq r y hne hb hwc h1
+        refine ⟨w, w', t', q', ?_, ?_, ?_, g4, g5⟩
+        · rw [Writes.look_cons, hs]
+          simp only [Option.bind_some]
+          rw [hpart]
+          simp only [Option.bind_some]
+          rw [hc]
+          exact g1
+        · rw [Writes.look_cons, hs]
+          simp only [Option.bind_some]
+          rw [K.part laws hpart o, hpart]
+          simp only [Option.bind_some]
+          rw [hb1]
+          exact g2
+        · rw [Writes.part_pathTy (idx := idx) (w := a) (t := tp) (el := el) path
+            (by rw [hs]; exact hpart)]
+          exact g3
+    · exact absurd he hpl
+
+/-- A write at or below one element keeps the length and every other element, and a
+write of the whole element puts its value there. -/
+theorem element_write (laws : StateLaws σ) {idx : String → Option Int} {w w' : Owned} {ty tq : σ.Ty}
+    {i : String} {rest : SPath} {q : Path} {y : Option Owned} {z : Int}
+    (walk : walkPath σ idx w ty (.index i :: rest) = some (q, tq)) (set : w.setAt q y = some w')
+    (at_ : idx i = some z) :
+    σ.measure ty "len" w = σ.measure ty "len" w' ∧
+      (∀ k, k ≠ z → σ.elementAt ty w' k = σ.elementAt ty w k) ∧
+      (rest = [] → σ.elementAt ty w' z = y) := by
+  obtain ⟨o, tp, el, ho, hpart, hr⟩ := Writes.walk_uncons walk
+  have htp := Writes.part_ne_nil hpart
+  have named : o = .index z := by
+    have h1 : (idx i).map ObservationStep.index = some o := ho
+    rw [at_] at h1
+    exact (Option.some.inj h1).symm
+  subst named
+  obtain ⟨r, hq⟩ : ∃ r, q = tp ++ r := by
+    rcases hr with ⟨_, r, _, _, h1⟩ | ⟨_, h1, _⟩
+    · exact ⟨r, h1⟩
+    · exact ⟨[], by rw [h1, List.append_nil]⟩
+  have K : Writes.Keeps σ ty tp w w' := Writes.keeps_of_setAt laws ty htp (hq ▸ set)
+  refine ⟨(K.layout (.measure "len") ((Writes.step_apart laws hpart).2.1 (.measure "len"))).2.2, ?_, ?_⟩
+  · intro k ne
+    unfold StateSetting.elementAt
+    rw [K.part laws hpart]
+    cases hp : ObservationStep.part σ w ty (.index k) with
+    | none => rfl
+    | some e =>
+      obtain ⟨ts, el'⟩ := e
+      simp only [Option.bind_some]
+      rcases (Writes.step_apart laws hpart).1 _ ts el' hp with ⟨h1, _⟩ | hap
+      · subst h1
+        have eq := laws.parts_distinct ty w _ _ tp el el' hpart hp
+        exact absurd (ObservationStep.index.inj eq).symm ne
+      · exact K.other ts hap
+  · intro whole
+    subst whole
+    have last : q = tp := by
+      rcases hr with ⟨c, r', _, h1, h2⟩ | ⟨_, h1, _⟩
+      · simp only [walkPath, Option.some.injEq, Prod.mk.injEq] at h1
+        rw [h2, ← h1.1, List.append_nil]
+      · exact h1
+    unfold StateSetting.elementAt
+    rw [K.part laws hpart, hpart, Option.bind_some]
+    rcases Writes.put_child (q := []) htp (by rw [List.append_nil, ← last]; exact set) with
+      ⟨_, h4⟩ | ⟨_, _, _, _, h4, _⟩
+    · exact h4
+    · exact absurd rfl h4
+
+/-! ## The windows a state names -/
+
+/-- The version `ver` holds `w`, of the type `ty`, at the end of `path`. -/
+def WindowAt (st : State σ) (v : SValuation) (ver : String) (path : SPath) (w : Owned) (ty : σ.Ty) : Prop :=
+  ∃ V T, contentValue (evalAll σ v st) ver = some V ∧ st.tyOf ver = some T ∧ pathTy σ T path = some ty ∧
+    Writes.look σ (contentIndex (evalAll σ v st)) V T path = some w
+
+theorem WindowAt.unique {ver : String} {path : SPath} {w w' : Owned} {ty ty' : σ.Ty}
+    (a : WindowAt st v ver path w ty) (b : WindowAt st v ver path w' ty') : w = w' ∧ ty = ty' := by
+  obtain ⟨V, T, h1, h2, h3, h4⟩ := a
+  obtain ⟨V', T', g1, g2, g3, g4⟩ := b
+  have eV := Option.some.inj (h1.symm.trans g1)
+  have eT := Option.some.inj (h2.symm.trans g2)
+  subst eV
+  subst eT
+  exact ⟨Option.some.inj (h4.symm.trans g4), Option.some.inj (h3.symm.trans g3)⟩
+
+/-- A value that reads a window holds that window. -/
+theorem read_at (laws : StateLaws σ) (wf : st.WellFormed = true) {x ver : String} {path : SPath}
+    {w : Owned} {ty : σ.Ty} (read : st.readOf x = some (ver, path))
+    (held : contentIn (evalAll σ v st) x = some (.owned w)) (type : st.tyOf x = some ty) :
+    WindowAt st v ver path w ty := by
+  unfold State.readOf at read
+  split at read
+  · next nm u q tx hn =>
+    cases read
+    obtain ⟨member, name⟩ := node_of_node? hn
+    change nm = x at name
+    subst name
+    have own := tyOf_of_mem (wf_parts wf).1 member
+    rw [type] at own
+    cases own
+    have kinds : st.nodeKinds = true := by
+      have wf' := wf
+      unfold State.WellFormed at wf'
+      simp only [Bool.and_eq_true] at wf'
+      exact wf'.2.1.1.1
+    unfold State.nodeKinds at kinds
+    rw [Bool.and_eq_true] at kinds
+    have h1 := List.all_eq_true.1 kinds.2 _ member
+    simp only [Bool.and_eq_true] at h1
+    have h2 := h1.2
+    cases htu : st.tyOf ver with
+    | none => rw [htu] at h2; cases h2
+    | some tu =>
+      rw [htu] at h2
+      cases hpt : pathTy σ tu path with
+      | none =>
+        rw [Option.bind_some, hpt] at h2
+        cases h2
+      | some t =>
+        rw [Option.bind_some, hpt] at h2
+        have h3 : t = ty := laws.same_ty _ _ h2
+        subst h3
+        have h4 : readContent σ (evalAll σ v st) st.tyOf ver path = some (.owned w) :=
+          val_content wf member rfl held
+        by_cases hq : path = []
+        · subst hq
+          exact ⟨w, tu, contentValue_of h4, htu, hpt, Writes.look_nil _ _ _⟩
+        · rw [readContent_look hq htu] at h4
+          obtain ⟨z, h5, h6⟩ := Option.map_eq_some_iff.1 h4
+          cases h6
+          obtain ⟨V, h7, h8⟩ := Option.bind_eq_some_iff.1 h5
+          exact ⟨V, tu, h7, htu, hpt, h8⟩
+  · cases read
+
+/-- What `State.belowWrite` finds holds the same window but for the element written. -/
+theorem below_write (laws : StateLaws σ) (wf : st.WellFormed = true) {ver old : String} {path : SPath}
+    {p : Option (Int × Option String)} (found : st.belowWrite ver path = some (old, p))
+    {w : Owned} {ty : σ.Ty} (held : WindowAt st v ver path w ty) :
+    ∃ w0, WindowAt st v old path w0 ty ∧ σ.measure ty "len" w0 = σ.measure ty "len" w ∧
+      (p = none → w0 = w) ∧
+      ∀ z put, p = some (z, put) → (∀ k, k ≠ z → σ.elementAt ty w k = σ.elementAt ty w0 k) ∧
+        ∀ x, put = some x → ∃ y, contentIn (evalAll σ v st) x = some (.owned y) ∧
+          σ.elementAt ty w z = some y := by
+  obtain ⟨V, T, value, type, reach, looked⟩ := held
+  have index := (litIndex_in st).index wf v
+  unfold State.belowWrite at found
+  split at found
+  · next nm chosen other t hn =>
+    split at found
+    · next same =>
+      cases found
+      obtain ⟨member, name⟩ := node_of_node? hn
+      change nm = ver at name
+      subst name
+      have own := tyOf_of_mem (wf_parts wf).1 member
+      rw [type] at own
+      cases own
+      obtain ⟨m, hm, named, typed⟩ := node_of_type laws same
+      have content := cond_content wf v member
+      rw [ite_eq_left (show (v.holds [] && choiceHolds (evalAll σ v st) none) = true from rfl)] at content
+      refine ⟨w, ⟨V, T, content.symm.trans value, ?_, reach, looked⟩, rfl, fun _ => rfl, nofun⟩
+      rw [← named, tyOf_of_mem (wf_parts wf).1 hm, typed]
+    · cases found
+  · next nm prior place x t hn =>
+    split at found
+    · cases found
+    · next same =>
+      have same' : (st.tyOf prior).any (σ.sameTy t) = true := by simpa using same
+      obtain ⟨member, name⟩ := node_of_node? hn
+      change nm = ver at name
+      subst name
+      have own := tyOf_of_mem (wf_parts wf).1 member
+      rw [type] at own
+      cases own
+      have write : WriteNode st nm prior place (.value x) T := ⟨member, node_of_type laws same'⟩
+      have before := (write.types (wf_parts wf).1).2
+      split at found
+      · next apart =>
+        cases found
+        obtain ⟨o, q, tq, y, ho, walk, set, _⟩ := write_parts wf v write (apart_place apart) value
+        rw [Writes.look_beside laws index path place o V T tq q y apart walk set] at looked
+        exact ⟨w, ⟨o, T, ho, before, reach, looked⟩, rfl, fun _ => rfl, nofun⟩
+      · split at found
+        · next i rest below =>
+          obtain ⟨z, literal, eq⟩ := Option.map_eq_some_iff.1 found
+          cases eq
+          have nonempty : place ≠ [] := by
+            intro he
+            subst he
+            cases path <;> simp [SPath.below] at below
+          obtain ⟨o, q, tq, y, ho, walk, set, content⟩ := write_parts wf v write nonempty value
+          obtain ⟨w0, w1, t', q', g1, g2, g3, g4, g5⟩ :=
+            walk_into laws index path place _ o V T tq q y (List.cons_ne_nil _ _) below walk set
+          have et : t' = ty := Option.some.inj (g3.symm.trans reach)
+          subst et
+          have ew : w1 = w := Option.some.inj (g2.symm.trans looked)
+          subst ew
+          obtain ⟨len, others, whole⟩ := element_write laws g4 g5 (index _ _ literal)
+          refine ⟨w0, ⟨o, T, ho, before, reach, g1⟩, len, nofun, ?_⟩
+          intro z' put he
+          cases he
+          refine ⟨others, fun x' hx => ?_⟩
+          split at hx
+          · next empty =>
+            cases hx
+            obtain ⟨h1, h2⟩ := content x rfl
+            obtain ⟨y', hy⟩ := Option.isSome_iff_exists.1 h2
+            exact ⟨y', contentValue_some (h1.symm.trans hy), (whole (List.isEmpty_iff.1 empty)).trans hy⟩
+          · cases hx
+        · cases found
+  · cases found
+
+/-! ## The checked rows -/
+
+/-- A row the state keeps as checked and under no condition. -/
+def Checked (st : State σ) (d : BackExit) : Prop := ∃ f ∈ st.facts, f.cond = [] ∧ f.backExit = some d
+
+/-- The elements a row leaves, against those it had. -/
+def EndStep (st : State σ) (v : SValuation) (d : BackExit) (entry exit : List Owned) : Prop :=
+  (∃ x y, d.placed = some x ∧ contentIn (evalAll σ v st) x = some (.owned y) ∧
+      exit = if d.front then y :: entry else entry ++ [y]) ∨
+    d.placed = none ∧ ∃ y, contentIn (evalAll σ v st) d.result = some (.owned y) ∧
+      entry = if d.front then y :: exit else exit ++ [y]
+
+theorem exit_at {ver : String} {path : SPath} {d : BackExit} (found : st.exitAt ver path = some d) :
+    Checked st d ∧ st.readOf d.exitName = some (ver, path) := by
+  unfold State.exitAt at found
+  obtain ⟨f, member, h⟩ := List.exists_of_findSome?_eq_some found
+  obtain ⟨link, active⟩ := Option.filter_eq_some_iff.mp h
+  simp only [Bool.and_eq_true, List.isEmpty_iff, beq_iff_eq] at active
+  exact ⟨⟨f, member, active.1, link⟩, active.2⟩
+
+section Rows
+
+variable {entry now : Store} {history : σ.History} (facts : FactsHold σ st v entry now history)
+  (laws : StateLaws σ) (wf : st.WellFormed = true) {elems : σ.Ty → Owned → List Owned}
+  (places : ∀ (front : Bool) (ty e : σ.Ty) (a x b u : Owned),
+    σ.rowStored (endRow front true) [(ty, a), (e, x)] = some ([b], u) →
+    ElementsRead σ ty (elems ty) ∧ elems ty b = if front then x :: elems ty a else elems ty a ++ [x])
+  (takes : ∀ (front : Bool) (ty : σ.Ty) (a b r : Owned),
+    σ.rowStored (endRow front false) [(ty, a)] = some ([b], r) →
+    ElementsRead σ ty (elems ty) ∧ elems ty a = if front then r :: elems ty b else elems ty b ++ [r])
+include facts laws places takes
+
+/-- What the check of a row gives: its two windows, of one type whose elements the
+length counts, and how their elements differ. -/
+theorem checked_step {d : BackExit} (checked : Checked st d) :
+    ∃ ty a b, contentIn (evalAll σ v st) d.entryName = some (.owned a) ∧ st.tyOf d.entryName = some ty ∧
+      σ.typed a ty = true ∧ contentIn (evalAll σ v st) d.exitName = some (.owned b) ∧
+      st.tyOf d.exitName = some ty ∧ σ.typed b ty = true ∧ ElementsRead σ ty (elems ty) ∧
+      EndStep st v d (elems ty a) (elems ty b) := by
+  obtain ⟨f, member, free, link⟩ := checked
+  obtain ⟨ty, a, b, r, before, beforeTy, after, afterTy, okA, okB, result, row⟩ :=
+    BackExit.operands laws.same_ty (facts.back_agrees member (by rw [free]; rfl) link)
+  cases put : d.placed with
+  | none =>
+    rw [put] at row
+    obtain ⟨read, step⟩ := takes _ _ _ _ _ row
+    exact ⟨ty, a, b, before, beforeTy, okA, after, afterTy, okB, read, .inr ⟨put, r, result, step⟩⟩
+  | some x =>
+    rw [put] at row
+    obtain ⟨e, y, value, _, row⟩ := row
+    obtain ⟨read, step⟩ := places _ _ _ _ _ _ _ row
+    exact ⟨ty, a, b, before, beforeTy, okA, after, afterTy, okB, read, .inl ⟨x, y, put, value, step⟩⟩
+
+include wf
+
+/-- The row found below the writes left a window as long as the one asked about. -/
+theorem exit_under : ∀ (n : Nat) {ver : String} {path : SPath} {d : BackExit} {w : Owned} {ty : σ.Ty},
+    st.exitUnder n ver path = some d → WindowAt st v ver path w ty →
+    Checked st d ∧ ∃ b, contentIn (evalAll σ v st) d.exitName = some (.owned b) ∧
+      st.tyOf d.exitName = some ty ∧ σ.measure ty "len" b = σ.measure ty "len" w
+  | 0, _, _, _, _, _, found, _ => by simp [State.exitUnder] at found
+  | n + 1, ver, path, d, w, ty, found, held => by
+    simp only [State.exitUnder] at found
+    split at found
+    · next old p below =>
+      obtain ⟨w0, held0, len, _⟩ := below_write laws wf below held
+      obtain ⟨checked, b, content, type, same⟩ := exit_under n found held0
+      exact ⟨checked, b, content, type, same.trans len⟩
+    · obtain ⟨checked, read⟩ := exit_at found
+      obtain ⟨_, _, b, _, _, _, content, type, _⟩ := checked_step facts laws places takes checked
+      obtain ⟨eq, eqTy⟩ := (read_at laws wf read content type).unique held
+      subst eq
+      subst eqTy
+      exact ⟨checked, b, content, type, rfl⟩
+
+end Rows
+
+/-! ## The lengths known -/
+
+/-- `e` is a length or a bound of it. -/
+def Counts (e : Nat × Bool) (n : Nat) : Prop := e.1 ≤ n ∧ (e.2 = true → n = e.1)
+
+theorem exit_length {d : BackExit} {e : Nat × Bool} {entry exit : List Owned}
+    (step : EndStep st v d entry exit) (known : Counts e entry.length) :
+    Counts (d.exitLength e) exit.length := by
+  obtain ⟨low, exact_⟩ := known
+  unfold BackExit.exitLength Counts
+  rcases step with ⟨x, y, put, _, eq⟩ | ⟨put, y, _, eq⟩
+  · have len : exit.length = entry.length + 1 := by
+      rw [eq]
+      cases d.front <;> simp
+    rw [put, len]
+    show e.1 + 1 ≤ entry.length + 1 ∧ (e.2 = true → entry.length + 1 = e.1 + 1)
+    exact ⟨Nat.succ_le_succ low, fun h => congrArg (· + 1) (exact_ h)⟩
+  · have len : entry.length = exit.length + 1 := by
+      rw [eq]
+      cases d.front <;> simp
+    rw [put]
+    show e.1 - 1 ≤ exit.length ∧ (e.2 = true → exit.length = e.1 - 1)
+    refine ⟨by omega, fun h => ?_⟩
+    have whole := exact_ h
+    omega
+
+theorem counts_none (n : Nat) : Counts (0, false) n := ⟨Nat.zero_le _, fun h => nomatch h⟩
+
+/-- A literal length a fact states is the length. -/
+theorem stated_length {entry now : Store} {history : σ.History}
+    (facts : FactsHold σ st v entry now history) (wf : st.WellFormed = true) {x : String} {k n : Nat}
+    {ty : σ.Ty} {a : Owned} (found : st.statedLength x = some k)
+    (held : contentIn (evalAll σ v st) x = some (.owned a)) (type : st.tyOf x = some ty)
+    (len : σ.measure ty "len" a = some (n : Int)) : n = k := by
+  unfold State.statedLength at found
+  obtain ⟨f, member, h⟩ := List.exists_of_findSome?_eq_some found
+  split at h
+  · next y bits signed z stated =>
+    split at h
+    · next good =>
+      cases h
+      simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at good
+      obtain ⟨⟨⟨plain, named⟩, value⟩, positive⟩ := good
+      subst named
+      unfold Fact.plain at plain
+      obtain ⟨free, unrouted⟩ := Bool.and_eq_true_iff.mp plain
+      obtain ⟨m, hm, name, sv, kind⟩ := isVal_mem value
+      subst name
+      rw [tyOf_of_mem (wf_parts wf).1 hm] at type
+      cases type
+      have holds := (facts f member (by rw [List.isEmpty_iff.1 free]; rfl)).1 (by
+        unfold Fact.Selected
+        rw [Option.isNone_iff_eq_none.1 unrouted]
+        trivial)
+      rw [stated] at holds
+      have read := ValueActs.evalVal_node_measure wf hm kind held entry now history "len" _ len
+      have literal : evalVal σ.toRelSetting (frameOf σ st (evalAll σ v st) entry now history)
+          (.lit bits signed z) = some (.int z) := by simp [evalVal]
+      unfold Kernel.Holds at holds
+      simp only [evalRel, read, literal, Option.some.injEq, Cmp.eval, decide_eq_true_eq] at holds
+      omega
+    · cases h
+  · cases h
+
+section Lengths
+
+variable {entry now : Store} {history : σ.History} (facts : FactsHold σ st v entry now history)
+  (laws : StateLaws σ) (wf : st.WellFormed = true) {elems : σ.Ty → Owned → List Owned}
+  (places : ∀ (front : Bool) (ty e : σ.Ty) (a x b u : Owned),
+    σ.rowStored (endRow front true) [(ty, a), (e, x)] = some ([b], u) →
+    ElementsRead σ ty (elems ty) ∧ elems ty b = if front then x :: elems ty a else elems ty a ++ [x])
+  (takes : ∀ (front : Bool) (ty : σ.Ty) (a b r : Owned),
+    σ.rowStored (endRow front false) [(ty, a)] = some ([b], r) →
+    ElementsRead σ ty (elems ty) ∧ elems ty a = if front then r :: elems ty b else elems ty b ++ [r])
+include facts laws wf places takes
+
+theorem entry_length : ∀ (n : Nat) {d : BackExit} {ty : σ.Ty} {a : Owned},
+    contentIn (evalAll σ v st) d.entryName = some (.owned a) → st.tyOf d.entryName = some ty →
+    σ.typed a ty = true → ElementsRead σ ty (elems ty) →
+    Counts (st.entryLength n d) (elems ty a).length
+  | 0, _, _, _, _, _, _, _ => by
+    simp only [State.entryLength]
+    exact counts_none _
+  | n + 1, d, ty, a, held, type, ok, read => by
+    simp only [State.entryLength]
+    split
+    · next k stated =>
+      have eq := stated_length facts wf stated held type (read a ok).1
+      exact ⟨Nat.le_of_eq eq.symm, fun _ => eq⟩
+    · split
+      · next e found =>
+        obtain ⟨⟨ver, path⟩, reads, under⟩ := Option.bind_eq_some_iff.1 found
+        obtain ⟨checked, b, exit, exitTy, len⟩ :=
+          exit_under facts laws wf places takes _ under (read_at laws wf reads held type)
+        obtain ⟨t, a', b', before, beforeTy, okA, after, afterTy, okB, read', step⟩ :=
+          checked_step facts laws places takes checked
+        rw [exit] at after
+        cases after
+        rw [exitTy] at afterTy
+        cases afterTy
+        have same : (elems ty b).length = (elems ty a).length := by
+          have h := Option.some.inj ((read b okB).1.symm.trans (len.trans (read a ok).1))
+          omega
+        rw [← same]
+        exact exit_length step (entry_length n before beforeTy okA read')
+      · exact counts_none _
+
+theorem length_under {ver : String} {path : SPath} {w : Owned} {ty : σ.Ty} {n : Nat}
+    (held : WindowAt st v ver path w ty) (len : σ.measure ty "len" w = some (n : Int)) :
+    Counts (st.lengthUnder ver path) n := by
+  unfold State.lengthUnder
+  split
+  · next e under =>
+    obtain ⟨checked, b, exit, exitTy, same⟩ := exit_under facts laws wf places takes _ under held
+    obtain ⟨t, a', b', before, beforeTy, okA, after, afterTy, okB, read, step⟩ :=
+      checked_step facts laws places takes checked
+    rw [exit] at after
+    cases after
+    rw [exitTy] at afterTy
+    cases afterTy
+    have eq : (elems ty b).length = n := by
+      have h := Option.some.inj ((read b okB).1.symm.trans (same.trans len))
+      omega
+    rw [← eq]
+    exact exit_length step (entry_length facts laws wf places takes _ before beforeTy okA read)
+  · exact counts_none _
+
+end Lengths
+
+/-- An element of the exit window is the operand the row placed or one element of the
+entry window. -/
+theorem entry_depth {d : BackExit} {e : Nat × Bool} {entry exit : List Owned} {depth : Nat}
+    {next : String ⊕ Nat} (step : EndStep st v d entry exit) (known : Counts e entry.length)
+    (inside : depth < exit.length) (found : d.entryDepth e depth = some next) :
+    match next with
+    | .inl x => ∃ y, contentIn (evalAll σ v st) x = some (.owned y) ∧
+        exit[exit.length - 1 - depth]? = some y
+    | .inr k => k < entry.length ∧ exit[exit.length - 1 - depth]? = entry[entry.length - 1 - k]? := by
+  obtain ⟨low, exact_⟩ := known
+  unfold BackExit.entryDepth at found
+  rcases step with ⟨x, y, put, value, eq⟩ | ⟨put, y, value, eq⟩
+  · cases front : d.front with
+    | false =>
+      simp only [front, Bool.false_eq_true, if_false] at eq
+      have len : exit.length = entry.length + 1 := by rw [eq]; simp
+      rw [front, put] at found
+      cases depth with
+      | zero =>
+        cases found
+        refine ⟨y, value, ?_⟩
+        have at_ : exit.length - 1 - 0 = entry.length := by omega
+        rw [at_, eq, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self, List.getElem?_cons_zero]
+      | succ k =>
+        cases found
+        have small : k < entry.length := by omega
+        refine ⟨small, ?_⟩
+        have at_ : exit.length - 1 - (k + 1) = entry.length - 1 - k := by omega
+        rw [at_, eq, List.getElem?_append_left (by omega)]
+    | true =>
+      simp only [front, if_true] at eq
+      have len : exit.length = entry.length + 1 := by rw [eq]; simp
+      rw [front, put] at found
+      dsimp only at found
+      split at found
+      · next small =>
+        cases found
+        have small' : depth < entry.length := by omega
+        refine ⟨small', ?_⟩
+        have at_ : exit.length - 1 - depth = (entry.length - 1 - depth) + 1 := by omega
+        rw [at_, eq, List.getElem?_cons_succ]
+      · split at found
+        · next first =>
+          cases found
+          simp only [Bool.and_eq_true, beq_iff_eq] at first
+          have whole := exact_ first.1
+          refine ⟨y, value, ?_⟩
+          have at_ : exit.length - 1 - depth = 0 := by omega
+          rw [at_, eq, List.getElem?_cons_zero]
+        · cases found
+  · cases front : d.front with
+    | false =>
+      simp only [front, Bool.false_eq_true, if_false] at eq
+      have len : entry.length = exit.length + 1 := by rw [eq]; simp
+      rw [front, put] at found
+      cases found
+      refine ⟨by omega, ?_⟩
+      have at_ : entry.length - 1 - (depth + 1) = exit.length - 1 - depth := by omega
+      rw [at_, eq, List.getElem?_append_left (by omega)]
+    | true =>
+      simp only [front, if_true] at eq
+      have len : entry.length = exit.length + 1 := by rw [eq]; simp
+      rw [front, put] at found
+      cases found
+      refine ⟨by omega, ?_⟩
+      have at_ : entry.length - 1 - depth = (exit.length - 1 - depth) + 1 := by omega
+      rw [at_, eq, List.getElem?_cons_succ]
+
+section Elements
+
+variable {entry now : Store} {history : σ.History} (facts : FactsHold σ st v entry now history)
+  (laws : StateLaws σ) (wf : st.WellFormed = true) {elems : σ.Ty → Owned → List Owned}
+  (places : ∀ (front : Bool) (ty e : σ.Ty) (a x b u : Owned),
+    σ.rowStored (endRow front true) [(ty, a), (e, x)] = some ([b], u) →
+    ElementsRead σ ty (elems ty) ∧ elems ty b = if front then x :: elems ty a else elems ty a ++ [x])
+  (takes : ∀ (front : Bool) (ty : σ.Ty) (a b r : Owned),
+    σ.rowStored (endRow front false) [(ty, a)] = some ([b], r) →
+    ElementsRead σ ty (elems ty) ∧ elems ty a = if front then r :: elems ty b else elems ty b ++ [r])
+include facts laws wf places takes
+
+/-- **The value `State.backElement` names is the element asked about.** -/
+theorem back_element : ∀ (n : Nat) {ver x : String} {path : SPath} {depth len : Nat} {w : Owned}
+    {ty : σ.Ty}, st.backElement n ver path depth = some x → WindowAt st v ver path w ty →
+    σ.measure ty "len" w = some (len : Int) → depth < len →
+    ∃ y, contentIn (evalAll σ v st) x = some (.owned y) ∧
+      σ.elementAt ty w ((len - 1 - depth : Nat) : Int) = some y
+  | 0, _, _, _, _, _, _, _, found, _, _, _ => by simp [State.backElement] at found
+  | n + 1, ver, x, path, depth, len, w, ty, found, held, count, inside => by
+    simp only [State.backElement] at found
+    split at found
+    · next old below =>
+      obtain ⟨w0, held0, _, same, _⟩ := below_write laws wf below held
+      have eq := same rfl
+      subst eq
+      exact back_element n found held0 count inside
+    · next old z put below =>
+      obtain ⟨w0, held0, same, _, write⟩ := below_write laws wf below held
+      obtain ⟨others, written⟩ := write z put rfl
+      have count0 := same.trans count
+      obtain ⟨low, exact_⟩ := length_under facts laws wf places takes held0 count0
+      split at found
+      · next here =>
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at here
+        have whole := exact_ here.1
+        obtain ⟨y, value, element⟩ := written x found
+        refine ⟨y, value, ?_⟩
+        have at_ : ((len - 1 - depth : Nat) : Int) = z := by omega
+        rw [at_]
+        exact element
+      · next elsewhere =>
+        split at found
+        · next apart =>
+          obtain ⟨y, value, element⟩ := back_element n found held0 count0 inside
+          refine ⟨y, value, (others _ ?_).trans element⟩
+          intro eq
+          rcases Bool.or_eq_true_iff.1 apart with known | far
+          · have whole := exact_ known
+            exact elsewhere (Bool.and_eq_true_iff.2 ⟨known, decide_eq_true (by omega)⟩)
+          · have far' := of_decide_eq_true far
+            omega
+        · cases found
+    · obtain ⟨d, exit, found⟩ := Option.bind_eq_some_iff.1 found
+      obtain ⟨checked, read⟩ := exit_at exit
+      obtain ⟨t, a, b, before, beforeTy, okA, after, afterTy, okB, elements, step⟩ :=
+        checked_step facts laws places takes checked
+      obtain ⟨eq, eqTy⟩ := (read_at laws wf read after afterTy).unique held
+      subst eq
+      subst eqTy
+      have size : (elems t b).length = len := by
+        have h := Option.some.inj ((elements b okB).1.symm.trans count)
+        omega
+      subst size
+      have known := entry_length facts laws wf places takes st.facts.length before beforeTy okA elements
+      have at_ := (elements b okB).2 ((elems t b).length - 1 - depth) (by omega)
+      split at found
+      · next x' next =>
+        cases found
+        obtain ⟨y, value, element⟩ := entry_depth step known inside next
+        exact ⟨y, value, at_.trans element⟩
+      · next k next =>
+        obtain ⟨small, element⟩ := entry_depth step known inside next
+        obtain ⟨⟨ver', path'⟩, reads, found⟩ := Option.bind_eq_some_iff.1 found
+        obtain ⟨y, value, inner⟩ := back_element n found (read_at laws wf reads before beforeTy)
+          (elements a okA).1 small
+        refine ⟨y, value, at_.trans (element.trans ?_)⟩
+        rw [← inner]
+        exact ((elements a okA).2 _ (by omega)).symm
+      · cases found
+
+end Elements
+
+end Kernel.StateProof.WindowElements
+
+/-- Every source that a take under no condition has holds an actual owned value, the one
+the take handed over. No default from the relation frame is used. -/
+theorem Kernel.FactsHold.back_source {σ : Kernel.StateSetting} {st : Kernel.State σ} {v : Kernel.SValuation}
+    {entry now : Kernel.Store} {history : σ.History} (facts : Kernel.FactsHold σ st v entry now history)
+    (laws : Kernel.StateLaws σ) (wf : st.WellFormed = true) {result x : String}
+    (link : st.backSource result = some x) :
+    ∃ w, Kernel.contentIn (Kernel.evalAll σ v st) x = some (.owned w) ∧
+      Kernel.contentIn (Kernel.evalAll σ v st) result = some (.owned w) := by
+  unfold Kernel.State.backSource at link
+  obtain ⟨take, found, next⟩ := Option.bind_eq_some_iff.mp link
+  obtain ⟨g, member, hg⟩ := List.exists_of_findSome?_eq_some found
+  obtain ⟨taken, selected⟩ := Option.filter_eq_some_iff.mp hg
+  simp only [Bool.and_eq_true, List.isEmpty_iff, beq_iff_eq, Option.isNone_iff_eq_none,
+    Bool.not_eq_true'] at selected
+  obtain ⟨⟨⟨free, named⟩, unplaced⟩, back⟩ := selected
+  obtain ⟨elems, places, takes⟩ := laws.end_rows.elements
+  obtain ⟨ty, a, b, before, beforeTy, okA, _, _, _, elements, step⟩ :=
+    Kernel.StateProof.WindowElements.checked_step facts laws places takes ⟨g, member, free, taken⟩
+  rcases step with ⟨_, _, put, _⟩ | ⟨_, y, output, eq⟩
+  · rw [unplaced] at put
+    cases put
+  · simp only [back, Bool.false_eq_true, if_false] at eq
+    have size : (elems ty a).length = (elems ty b).length + 1 := by rw [eq]; simp
+    obtain ⟨⟨ver, path⟩, reads, inner⟩ := Option.bind_eq_some_iff.mp next
+    obtain ⟨w, value, element⟩ := Kernel.StateProof.WindowElements.back_element facts laws wf places takes _
+      inner (Kernel.StateProof.WindowElements.read_at laws wf reads before beforeTy) (elements a okA).1 (by omega)
+    rw [(elements a okA).2 ((elems ty a).length - 1 - 0) (by omega)] at element
+    have last : (elems ty a).length - 1 - 0 = (elems ty b).length := by omega
+    rw [last, eq, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self] at element
+    have same : y = w := Option.some.inj element
+    rw [named] at output
+    exact ⟨w, value, same ▸ output⟩

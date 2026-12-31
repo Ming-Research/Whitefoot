@@ -683,6 +683,15 @@ def MeasureLink.relations (x y : Term) : MeasureLink → List Rel
     [.cmp .le y len, .truth2 .bor (.cmp .ne len zero) (.cmp .eq y zero),
       .truth2 .bor (.cmp .le len zero) (.cmp .lt zero y)]
 
+/-- The operation table row that places an element at one end of a window, or
+takes one from it [OP-17]. -/
+def endRow (front placing : Bool) : String :=
+  match front, placing with
+  | false, false => "take_back"
+  | false, true => "place_back"
+  | true, false => "take_front"
+  | true, true => "place_front"
+
 /-- What chapter 11's state reads from other chapters beyond what the
 relation language reads. -/
 structure StateSetting extends RelSetting where
@@ -773,9 +782,10 @@ structure StateSetting extends RelSetting where
   [OP-17] (L5). A construction gives no window, and its result as
   `Prelude.constructionResult` has it [OP-13]. -/
   rowStored : String → List (Ty × Owned) → Option (List Owned × Owned) := fun _ _ => none
-  /-- Admission and slot layout for a take (no element operand) or placement.
-  This checks the types only. The length still has to admit the operation. -/
-  backAdmits : Ty → Option Ty → Bool := fun _ _ => false
+  /-- Admission and slot layout for a take (no element operand) or placement, at
+  the front of a window or at its back. This checks the types only. The length
+  still has to admit the operation. -/
+  endAdmits : (front : Bool) → Ty → Option Ty → Bool := fun _ _ _ => false
   /-- The reference parameters of a function that is the record of an operation
   table row, in the order of the windows `rowStored` gives, each with the place
   of its operand among the row's [OP-17] (L5, L6). A setting that says nothing

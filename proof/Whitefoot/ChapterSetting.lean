@@ -491,11 +491,14 @@ def typed (w : Owned) : MT → Bool
   | .owned t => fitsTy I.cells t w
   | _ => false
 
-/-- The two back rows each select their first operand as the one window. -/
-def backAdmits : MT → Option MT → Bool
-  | .owned t, none => (winTakeBack.admits [t]).isSome && (I.element (.owned t)).isSome
-  | .owned t, some (.owned e) => (winPlaceBack.admits [t, e]).isSome && (I.element (.owned t)).isSome
-  | _, _ => false
+/-- The four rows at the ends of a window each select their first operand as the
+one window. -/
+def endAdmits : Bool → MT → Option MT → Bool
+  | front, .owned t, none =>
+    ((cond front winTakeFront winTakeBack).admits [t]).isSome && (I.element (.owned t)).isSome
+  | front, .owned t, some (.owned e) =>
+    ((cond front winPlaceFront winPlaceBack).admits [t, e]).isSome && (I.element (.owned t)).isSome
+  | _, _, _ => false
 
 /-- Each retained window has an element type for the slot operations of
 the state. Even an empty window needs one when growth makes new slots. -/
@@ -616,7 +619,7 @@ def chapterSetting : StateSetting where
     (I.measurePath ty m).all fun p => (I.lookupPaths ty (.lookup 0 k)).any fun d => !pathsApart p d
   rowWrites := I.rowWrites
   rowOp := I.rowOp
-  backAdmits := I.backAdmits
+  endAdmits := I.endAdmits
   rowStored := I.rowStored
   rowRefs := I.rowRefs
   component := I.component
