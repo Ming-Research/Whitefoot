@@ -59,6 +59,9 @@ local instance exceptForward : Monad (Except Nat) := inferInstanceAs (Monad (Exc
 local instance stateForward : Monad (StateM Nat) := inferInstanceAs (Monad (StateM Nat))
 local instance readsForward : Monad Reads := inferInstanceAs (Monad (StateT Nat (Except String)))
 local instance exceptTForward : Monad (ExceptT Nat Id) := inferInstanceAs (Monad (ExceptT Nat Id))
+local instance truthForward : CoeSort Bool Prop := inferInstanceAs (CoeSort Bool Prop)
+instance : Coe Bool LastBinding := ⟨fun b => ⟨b⟩⟩
+instance : CoeSort LastBinding Prop := ⟨fun b => b.valid = true⟩
 local instance idForward : Monad Id := inferInstanceAs (Monad Id)
 instance : NatPow LastBinding := ⟨fun a _ => a⟩
 instance : Monad Custom where
@@ -181,6 +184,15 @@ local instance customState : Bind (StateM Nat) := ⟨fun x f s => f (x s).1 (x (
 local instance customStateT : Bind (StateT Nat (Except String)) := ⟨fun _ _ _ => .error "no"⟩
 local instance customExceptT : Bind (ExceptT Nat Id) := ⟨fun _ _ => .error 0⟩
 local instance customId : BEq (Id Nat) := ⟨fun _ _ => true⟩
+local instance customBacktrack : EStateM.Backtrackable Unit Nat := ⟨fun _ => (), fun s _ => s + 1⟩
+section
+local instance (priority := high) customSort : CoeSort Bool Prop := ⟨fun _ => True⟩
+theorem viaSort : (false : Bool) := trivial
+end
+section
+local instance (priority := high) customTruth : Coe Bool Prop := ⟨fun _ => True⟩
+end
+local instance customFun : CoeFun Nat fun _ => Nat → Nat := ⟨fun _ _ => 0⟩
 local instance customThunk : BEq (Thunk Nat) := ⟨fun _ _ => true⟩
 local instance customOrder : Std.PreorderPackage Bool where
   le _ _ := True
@@ -213,6 +225,8 @@ reject 'Whitefoot Probe.unused' 'Whitefoot Probe.scopedInt' 'Whitefoot Probe.gen
     'Fixtures Other.customExcept Bind on Except Nat' 'Fixtures Other.customState Bind on StateM Nat' \
     'Fixtures Other.customStateT Bind on StateT Nat (Except String)' 'Fixtures Other.customExceptT Bind on ExceptT Nat Id' \
     'Fixtures Other.customId BEq on Id Nat' 'Fixtures Other.customThunk BEq on Thunk Nat' \
+    'Fixtures Other.customSort CoeSort on Bool' 'Fixtures Other.customTruth Coe on Bool' 'Fixtures Other.customFun CoeFun on Nat' \
+    'Fixtures Other.customBacktrack EStateM.Backtrackable on Nat' \
     'Fixtures Other.customBind Bind on Option' 'Fixtures Other.customOrder Std.PreorderPackage on Bool' || failed=1
 grep -F 'restored instance Other.globalBad' result || failed=1
 if grep -F 'registry not restored' result; then exit 1; fi

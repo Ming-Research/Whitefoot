@@ -32,11 +32,20 @@ private def operands (cls : Name) : List Nat :=
       ``AndThen, ``OrElse, ``Append, ``EmptyCollection, ``Union, ``Inter, ``SDiff,
       ``HasSubset, ``HasSSubset, ``HasEquiv, ``Setoid, ``Min, ``Max,
       ``LT, ``LE, ``Ord, ``BEq, ``Functor, ``Pure, ``Bind, ``Seq, ``SeqLeft, ``SeqRight].contains cls then [0]
+  -- The library's `<|>` on an exception monad comes from these.
+  else if [``MonadExcept, ``MonadExceptOf, ``EStateM.Backtrackable].contains cls then [1]
   else []
+
+-- A conversion between two built-in types changes a statement in silence, as
+-- one from Bool to Prop does. A project type at either end is the project's.
+private def conversions : List Name :=
+  [``Coe, ``CoeTC, ``CoeOut, ``CoeOTC, ``CoeHead, ``CoeHTC, ``CoeTail, ``CoeHTCT,
+    ``CoeDep, ``CoeT, ``CoeFun, ``CoeSort]
 
 -- A class built from a protected one (Std.PreorderPackage, Monad) supplies it
 -- too, and the library's projection to that one is not scanned.
 private def positions (cls : Name) : MetaM (List Nat) := do
+  if conversions.contains cls then return [0]
   let own := operands cls
   if own.isEmpty && isClass (← getEnv) cls && isStructure (← getEnv) cls then
     if (← getAllParentStructures cls).any fun p => !(operands p).isEmpty then return [0]
@@ -57,6 +66,8 @@ private def builtIn (carrier : Expr) : MetaM Bool := do
 -- Unfold a carrier one definition at a time up to the first built-in head.
 -- Full reduction would pass StateT and Id, which are definitions themselves.
 -- An alias of a type constructor becomes a lambda, so it is eta reduced.
+-- What stays stuck on a parameter, as a field s.History or a match does, can
+-- become a built-in type and counts as one, like a type parameter.
 private partial def protected? (operand : Expr) : MetaM (Option Expr) := do
   let under (e : Expr) (f : Expr → MetaM Expr) : MetaM Expr :=
     lambdaTelescope e fun xs b => do mkLambdaFVars xs (← f b)
@@ -71,7 +82,17 @@ private partial def protected? (operand : Expr) : MetaM (Option Expr) := do
   let next ← under e fun b => return (← unfoldDefinition? b).getD b
   if next != e then return ← protected? next
   let last ← settled (← under e (whnf ·))
-  return if ← builtIn last then some last else none
+  if ← builtIn last then return some last
+  let settledHead ← lambdaTelescope last fun _ b => do
+    if b.isSort || b.isForall then return true
+    let some n := b.getAppFn.constName? | return false
+    return (← getConstInfo n) matches .inductInfo _ | .opaqueInfo _ | .axiomInfo _
+  return if settledHead then none else some last
+
+-- The far end of a conversion may also be a sort or a function type.
+private def convertsTo (target : Expr) : MetaM Bool := do
+  if (← protected? target).isSome then return true
+  lambdaTelescope (← whnf target) fun _ b => return (← whnf b) matches .sort _ | .forallE ..
 
 private structure Candidate where
   cls : Name
@@ -86,6 +107,8 @@ private def candidate? (ty : Expr) : MetaM (Option Candidate) := do
   let some cls := t.getAppFn.constName? | return none
   let mut args := t.getAppArgs
   let mut found := none
+  if conversions.contains cls then
+    unless ← convertsTo args.back! do return none
   for i in ← positions cls do
     let some operand := args[i]? | throwError "missing operand {i} of {t}"
     if let some carrier ← protected? operand then

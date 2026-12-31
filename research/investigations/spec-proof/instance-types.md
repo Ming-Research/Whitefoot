@@ -244,9 +244,9 @@ already in the list.
 We took the operator classes from the notations of `Init/Notation.lean` and
 `Init/Core.lean`. We then listed each class that is an instance argument of
 an `Init` or `Std` instance giving an operator class on a free carrier. Of
-these only `Decidable` stays out on purpose, for the reason above. The rest
-serve hash and tree containers, and the check does not cover those classes
-themselves. Repeat this when the pinned Lean changes.
+these only `Decidable` stays out on purpose, for the reason above. This
+listing missed three classes, corrected under "Which library classes supply an
+operator" below.
 
 [53001149417](https://github.com/Ming-Research/Whitefoot/actions/runs/53001149417)
 at `4b16750bb5`, a commit kept off the branch, ran the complete proof and
@@ -282,8 +282,8 @@ counts as that variable, because `Same` may be an alias.
 
 This leaves two limits. A constructor that rearranges its parameter, such as
 `fun α => List (α × Nat)`, is not taken for `List`, and neither function
-types nor `Prop` are carriers. The class list stays one of operators:
-`ForIn`, `MonadStateOf` or `MonadExceptOf` on a library type is not checked.
+types nor `Prop` are carriers. The class list stays one of operators and
+conversions: `ForIn` or `MonadStateOf` on a library type is not checked.
 
 [53009784225](https://github.com/Ming-Research/Whitefoot/actions/runs/53009784225)
 at `51db760c43` passed the complete proof and static checks with this rule,
@@ -294,3 +294,40 @@ against both checkers. That of `1d0f2bb22f` missed the alias, the lambda, the
 aliased argument and the replaced `Except`, `StateM`, `StateT`, `ExceptT` and
 `Thunk` instances. It caught the one on `Id Nat`, which it reduced to Nat.
 The new checker rejected all of them and passed the standard forwarding.
+
+## Types that depend on a parameter
+
+Tests at `24baf808df` found that an instance for `BEq s.History`, with
+`s : Setting` a parameter, passed the check, and so did one for `BEq (pick b)`
+with `pick : Bool → Type` and one for the type field of a project class. Each
+can become `BEq Nat` where it is used, and then `0 == 1` is true by `rfl`.
+Such a type reduces to a projection or a match that is stuck on the parameter.
+The check now treats a stuck type like a type parameter. A project type
+applied to one, as `Box s.History`, stays outside.
+
+## Which library classes supply an operator
+
+The same tests showed that a replaced `MonadExcept` or `MonadExceptOf` changes
+`<|>`. On 2026-12-31 we listed the classes again with the pinned Lean, over
+every registered instance of `Init` and `Std` instead of those on a free
+carrier. For each instance that gives a protected class we took the classes of
+its instance arguments that are not propositions, and repeated this for the
+classes found.
+
+| Class | Gives | In the check |
+| --- | --- | --- |
+| `MonadExcept`, `MonadExceptOf` | `<|>` of an exception monad | yes, at the monad |
+| `EStateM.Backtrackable` | `<|>` of `EStateM` | yes, at the state |
+| `Decidable` | equality and order of library types | no, its type fixes it |
+| `Hashable` | operators of hash containers | no |
+| `Std.Internal.Parsec.Input` | `<|>` of an internal parser | no |
+
+Repeat this when the pinned Lean changes.
+
+## Conversions
+
+`local instance : CoeSort Bool Prop := ⟨fun _ => True⟩` makes
+`(false : Bool)` a true statement, without an axiom. The check now covers the
+classes of Lean's coercions where both ends are built in, a sort or a function
+type counting as built in at the far end. A conversion from or to a project
+type, such as the model's `Coe Bool EntryDefault`, is the project's own.
