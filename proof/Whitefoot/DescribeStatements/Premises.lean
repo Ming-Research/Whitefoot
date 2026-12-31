@@ -386,6 +386,29 @@ def FrozenArgumentsLocated (R : Reader) (src : SourceProgram) (env : Env) (start
       EntryArrival (R.setting src) sig a → R.BeginsAt src s act (m :: prior) p a →
         FrozenArgument (R.setting src) sig act a → ArgumentsLocated (R.setting src) sig a
 
+/-- No reference of a store selects, or depends on, a place of a frozen value. -/
+def ReferencesOrdinary (store : Store) : Prop :=
+  ∀ (r : Root) (v : Held), store.root? r = some v → ∀ q ∈ v.places, q.root.isFrozen = false
+
+theorem ReferencesOrdinary.roots {store : Store} (h : ReferencesOrdinary store) {r : Root} {v : Held} {ts : List Place}
+    (root : store.root? r = some v) (targets : v.targets = some ts) :
+    ExitFacts.rootsOf ts v.support (·.isFrozen = false) := by
+  have all := h r v root
+  unfold Held.places at all
+  rw [targets] at all
+  exact ⟨fun q hq => all q (List.mem_append_left _ hq), fun q hq => all q (List.mem_append_right _ hq)⟩
+
+/-- No reference an execution holds leads into a frozen value, at a machine or
+as a row ends, and no row accesses one. Chapter 7's arrivals agree with the
+machine at the roots a strand reads by itself (`StrandLocal.Readable`), which
+no frozen value is. #2121 extends that agreement to the values the strand's
+handles name and removes this premise. -/
+def FrozenUnread {C P : Type} [Code C P] (c : C) (env : Env) : Prop :=
+  ∀ m : Machine P, Reaches c env (Machine.start c) m → ReferencesOrdinary m.store ∧
+    ∀ (s : StrandId) (st : Strand P) (f : Frame P) (store : Store) (evs : List RowEvent) (ctl : Control P),
+      RunningFrame c env m s st f → execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl →
+        ReferencesOrdinary store ∧ ∀ a ∈ RowEvent.accesses evs, a.place.root.isFrozen = false
+
 /-- What each piece takes of a program (`SitePremises`), and that no execution
 of it launches a parallel group (`unlaunched`). The pieces read a running frame
 in its own activation, at a point that saves no caller. A member's frame is
@@ -398,6 +421,7 @@ structure DescribePremises (w : Witness R) (permits : HostPermits) (src : Source
     (start : EntryStart) (received : start.Formed) : Prop extends SitePremises w permits src env start received where
   unlaunched : LaunchesNone (R.started src start received) env
   frozenArguments : RaceFreeRuns (R.started src start received) env → FrozenArgumentsLocated R src env start received
+  frozenUnread : FrozenUnread (P := SourcePt) (R.started src start received) env
 
 /-- What a piece takes of one execution in which no overlap site's permission is
 taken: every machine before the newest is described. The members that run are

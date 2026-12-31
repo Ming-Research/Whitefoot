@@ -132,6 +132,29 @@ theorem kept_present {w : Ongoing R.run} {m₁ n : Machine P} {st : Strand P} {f
     exact ⟨c, hc, over⟩
   exact ⟨holds, wrote, under⟩
 
+/-- What there was before a call is of no frozen value. -/
+theorem _root_.Kernel.CallWrites.Ongoing.old_unfrozen {w : Ongoing R.run} {r : Root} (older : w.Old r) :
+    r.isFrozen = false := by
+  cases r with
+  | frozen o => exact (show False from older).elim
+  | _ => rfl
+
+/-- The frozen value that a reference a call was passed selects is at the
+callee's end what it was at the call. -/
+theorem _root_.Kernel.CallWrites.Begun.frozen_kept {w : Ongoing R.run} {m₁ n : Machine P} {st : Strand P} {f : Frame P}
+    {before store : Store} {args : List (String × Held)} {rt : Root → Option Ty} {evs : List RowEvent} {ctl : Control P}
+    (h : CallWrites.Begun w m₁ before args) (checked : Checked w before args rt)
+    (path : RunDirectPath R.run w.call.strand w.call.depth m₁ n) (reach : R.run.Reached n)
+    (run : R.run.Running n w.call.strand st f) (res : R.result n st f = .ok store evs ctl) {x : String} {t : Ty}
+    {v : Held} {ts : List Place} (param : (x, t, BindMode.ref) ∈ w.body.params) (passed : (entryName x, v) ∈ args)
+    (ht : v.targets = some ts) {q : Place} (hq : q ∈ ts) (frozen : q.root.isFrozen = true) :
+    store.root? q.root = before.root? q.root := by
+  rw [(h.frozen path reach run res passed ht (checked.selectors param passed)).1 q
+    (List.mem_append_left _ (List.mem_append_left _ (by rw [ht]; exact hq))) frozen, h.stored]
+  refine bindArgs_other _ _ _ _ fun y eq => ?_
+  rw [eq] at frozen
+  cases frozen
+
 /-- **A place in a root there before a call, which each event of the call
 passes, holds a value of its type when the callee's last row has run**, as it
 did when the call was made. -/
@@ -175,8 +198,8 @@ theorem kept_fits {w : Ongoing R.run} {m₁ n : Machine P} {st : Strand P} {f : 
       exact holes.spared a ha c hc x above lt (ov_covers_trans cover over)
   have law : LawfulCells R.tc := CountRows.cells_lawful reach
   rcases kind with typed | word
-  · exact WritesUnder.fits_after law fixed whole holes' rfl (passed_spared passes) typed fit holds
-  · exact WritesUnder.word_after law fixed whole holes' rfl (passed_spared passes) word fit
+  · exact WritesUnder.fits_after law fixed (Ongoing.old_unfrozen older) whole holes' rfl (passed_spared passes) typed fit holds
+  · exact WritesUnder.word_after law fixed (Ongoing.old_unfrozen older) whole holes' rfl (passed_spared passes) word fit
 
 /-- The machine binds both a parameter and the copy that the row reads.
 Either name of a reference leads to that same pair of bindings. -/
@@ -220,9 +243,30 @@ theorem occupied_under {w : Ongoing R.run} {m₁ n : Machine P} {st : Strand P} 
     ∃ a, store.get? q = some (.owned a) := by
   obtain ⟨x, t, param, direct, copy⟩ := passed_reference h checked given ht
   obtain ⟨_, _, run₁, act₁⟩ := h.running
-  have older : w.Old q.root := by
-    rw [(ov_covers_iff.mp over).1]
-    exact (h.under.passed_old h.reached run₁ act₁ (h.root copy) ht).1 p target
+  rcases (h.under.passed_old h.reached run₁ act₁ (h.root copy) ht).1 p target with frozen | older
+  · have same := h.frozen_kept checked (path.onRun R) reach run res param copy ht target frozen
+    rw [← (ov_covers_iff.mp over).1] at same
+    rw [get?_of_root (q := q) same]
+    unfold Store.holds at present
+    obtain ⟨u, hu⟩ := Option.isSome_iff_exists.mp present
+    by_cases deep : q.path ≠ []
+    · obtain ⟨a, rfl⟩ := ov_get_deep deep hu
+      exact ⟨a, hu⟩
+    obtain ⟨root, path⟩ := q
+    obtain rfl : path = [] := Classical.byContradiction deep
+    cases root with
+    | frozen o =>
+      have there : m₁.store.get? ⟨.frozen o, []⟩ = some u := by
+        rw [← hu]
+        refine get?_of_root (q := ⟨.frozen o, []⟩) ?_
+        rw [h.stored]
+        exact bindArgs_other _ _ _ _ fun _ eq => nomatch eq
+      have none_ := StackOrder.object_owned h.reached (k := .frozen) there
+      cases u with
+      | owned a => exact ⟨a, hu⟩
+      | ref | range => cases none_
+    | _ => rw [← (ov_covers_iff.mp over).1] at frozen; cases frozen
+  rw [← (ov_covers_iff.mp over).1] at older
   by_cases deep : q.path ≠ []
   · have first : m₁.store.holds q = true := by
       unfold Store.holds

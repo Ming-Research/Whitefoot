@@ -102,6 +102,7 @@ structure StaticPremises (w : Witness R) (permits : HostPermits) (src : SourcePr
   paths : letI := R.bodyTypes src; PathsResolveByStep (R.functions src) (w.realization src)
   summaries : letI := R.bodyTypes src; ∀ f ∈ R.functions src, f.boundary.NamesNoSummary
   callees : CalleesNamed w src
+  frozenUnread : FrozenUnread (P := SourcePt) (R.started src start received) env
   typed : ∀ (t : (R.setting src).Ty) (s : R.BodyTy), R.ownType src t = some s →
     ∀ u, (R.setting src).typed u t = fitsTy (R.cells src) s u
   entryReads : EntryReadsApart w src start received
@@ -148,6 +149,7 @@ theorem DescribePremises.static (h : DescribePremises w permits src env start re
   contexts := ⟨h.contexts.sites, h.contexts.names⟩
   rows := ⟨h.rows.references, h.rows.parameterRuns, h.rows.texts, h.rows.once⟩
   callsRead := h.callsRead
+  frozenUnread := h.frozenUnread
   suppliedRead := h.suppliedRead
   paths := h.paths
   summaries := h.summaries

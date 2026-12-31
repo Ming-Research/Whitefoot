@@ -8,6 +8,7 @@ public import Whitefoot.DescribeProof.OwnWriteApart
 public import Whitefoot.StateProof.CallAttributed
 public import Whitefoot.StateProof.CallSpared
 public import Whitefoot.StateProof.CallWrites
+public import Whitefoot.StateProof.EntryApart
 
 /-!
 # What a call writes is apart from what the other roots read (part L8, #2178)
@@ -32,6 +33,7 @@ namespace Kernel
 namespace DescribeProof.CallWriteApart
 
 open StateProof RootsMade FormalsApart OwnWriteApart StateProof.UnderRow StateProof.CallWrites
+open StateProof.EntryApart (physical_root)
 
 /-! ## The call -/
 

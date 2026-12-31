@@ -82,6 +82,7 @@ def rowCounted (R : Realized C P Ty) (m : Machine P) (st : Strand P) (f : Frame 
 
 variable {R : Realized C P Ty} {m : Machine P}
 
+omit [DecidableEq Ty] in
 theorem prefixOrigins_of_no_handles (none_ : ∀ t, R.tc.frozenType t = none) :
     PrefixHandleOriginsOn R m (·.frames) (RunningFrame R.code R.env m) := by
   intro s st f run n u cut q o t head

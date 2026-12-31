@@ -122,7 +122,8 @@ theorem waiting_lookup_at {R : Reader} {w : Witness R} {permits : HostPermits} {
       fun _ _ => readsOpen_closed.outside _
   refine resolution_done d tries.attempts tries.headers h.ownership.named
     h.ownership.states only h.landed.arrived h.landed.run live look pending mode frames
-    own plain empty path passes inside
+    own plain empty
+    ((h.frozenUnread made there.reaches).2 s st f store evs _ (Realized.run_running.mp run) ran.row).2 path passes inside
     (binders := (atomicTargets tree.stmt).map fun z => binderName z.1 (f.point.pos ++ [0])) ?_ ?_ since
     within (FormsProof.machine_plain h.static (fun _ _ _ _ => rows made (before.subset List.mem_cons_self))
       there.reaches).store fun q near apart => cut q near fun z hz =>

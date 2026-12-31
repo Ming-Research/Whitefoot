@@ -123,7 +123,10 @@ private theorem testedCut {test : Store → Bool} {r : StrandReach} {pt : P} {u 
       repeat' split at ok <;> try contradiction
       all_goals
         refine ih _ _ _ ?_ ok
-        simp_all only [reduceCtorEq] <;> exact checked.2
+        obtain ⟨_, rest⟩ := checked
+        first
+        | (simp only [*] at rest ⊢ <;> exact rest)
+        | (simp_all only [reduceCtorEq] <;> exact rest)
 
 omit [PointReading P] [DecidableEq Ty] in
 private theorem noHead {tc : TypeCells Ty} {u : Store} {rt : Root → Option Ty} {q : Place} {o : ObjId} {t : Ty}
@@ -535,9 +538,9 @@ theorem contents (h : Tests R v ins known steps) : StateContentsFit R := by
     have checked := (Bool.and_eq_true_iff.mp here).2
     rw [live] at checked
     have all := (Bool.or_eq_true_iff.mp checked).resolve_left (by decide)
-    exact (Bool.and_eq_true_iff.mp (List.all_eq_true.mp all st mem)).1
+    exact (Bool.and_eq_true_iff.mp (List.all_eq_true.mp (Bool.and_eq_true_iff.mp all).2 st mem)).1
   exact ⟨fun live st mem => (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (states live st mem)).1).1,
-    fun s st f fn j run point => (frameFactsB_spec h.states point (realizedAt_strand here run).2).2.1,
+    fun s st f fn j run point => (frameFactsB_spec h.states point (realizedAt_strand here run).2.1).2.1,
     fun live st mem => (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (states live st mem)).1).2⟩
 
 theorem types (h : Tests R v ins known steps) : RowsKeepHandleTypes R := by

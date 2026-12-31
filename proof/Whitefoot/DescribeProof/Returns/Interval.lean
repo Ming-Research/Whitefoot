@@ -210,7 +210,8 @@ theorem source_root_edits {ms : Nat → Machine SourcePt} {p j e : Nat}
     · intro name h' mem q hq
       rw [same]
       exact (passed_roots begun checked path (h.runsAt free endFrame.1).source
-        endFrame.2.1 endFrame.2.2.1 clear mem q hq).1
+        endFrame.2.1 endFrame.2.2.1 clear
+        (h.frozenUnread _ (Realized.run_at.mp begun.reached.2.2.1)).1 mem q hq).1
     · rw [callee, ← eq]
       exact node
     · rw [matchBody]

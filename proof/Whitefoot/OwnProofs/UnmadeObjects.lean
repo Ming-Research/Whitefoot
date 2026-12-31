@@ -80,7 +80,7 @@ theorem AbsentAt.result (h : AbsentAt R o m) {sid : StrandId} {st : Strand P} {f
   obtain ⟨v, get, has⟩ := held
   obtain ⟨_, _, leaf⟩ := HandleLeaves.below get has
   obtain ⟨a, mem, named⟩ := List.mem_flatMap.mp leaf.held
-  have row := h.facts.rowHandles sid st f run
+  have row : rowHandlesHeld R.code m st f = true := h.facts.rowHandles sid st f run
   unfold rowHandlesHeld at row
   unfold Realized.result at res
   rw [res] at row

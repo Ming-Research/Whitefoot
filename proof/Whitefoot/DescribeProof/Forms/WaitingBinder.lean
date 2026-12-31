@@ -101,7 +101,7 @@ theorem waiting_binder (h : DescribePremises w permits src env start received)
   refine ⟨fun z hz => ⟨?_, fun y held ne there refers valid => ?_⟩, fun q pointed v get => ?_⟩
   rotate_right
   · have near : Readable ActOrder.machine.home s [] q.root := by
-      refine readable_of_accessible (ord := .machine) own q.root pointed.reaches ?_
+      refine readable_of_accessible (ord := .machine) own q.root pointed.ordinary pointed.reaches ?_
       cases root : q.root with
       | state o => exact (pointed.states o root).1
       | _ => exact True.intro

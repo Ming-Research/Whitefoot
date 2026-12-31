@@ -71,7 +71,8 @@ theorem join_places (h : DescribePremises w permits src env start received)
   · intro r mem p loc v get ref
     exact locates r mem p loc (.inr ⟨v, get, ref⟩)
   · intro x v there valid q mem
-    exact readable_of_accessible (ord := .machine) mine q.root (within m List.mem_cons_self g.readAct x v there q mem)
+    obtain ⟨near, ordinary⟩ := within m List.mem_cons_self g.readAct x v there q mem
+    exact readable_of_accessible (ord := .machine) mine q.root ordinary near
       (held x v there valid q mem)
 
 /-- To continue after a join it suffices to take the one declaration at

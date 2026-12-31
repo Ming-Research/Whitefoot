@@ -89,10 +89,11 @@ section Tracks
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- Every root the selection of a location reaches is compatible with the
-location, the base of an empty range included. -/
+location, the base of an empty range included, unless it is of a frozen value. -/
 theorem located_root {tc : TypeCells Ty} {v : Valuation} {s : Store} {act : ActId} {l : Loc Ty} {ts : List Place}
     {base : Option RunBase} (outside : passedRefsOutside s act = true) (resolved : Joins.Resolved l)
-    (holds : locHolds tc v s act l ts base = true) {r : Root} (sel : ExitHistory.Selects ts base r) : RootOK act l.root r := by
+    (holds : locHolds tc v s act l ts base = true) {r : Root} (sel : ExitHistory.Selects ts base r)
+    (ordinary : r.isFrozen = false) : RootOK act l.root r := by
   have encl := Joins.encloses_of_selects (Bool.and_eq_true_iff.mp holds).1
   rw [ov_conc_fold] at encl
   have atRoot := Joins.enclose_prefix _ _ resolved encl
@@ -104,9 +105,9 @@ theorem located_root {tc : TypeCells Ty} {v : Valuation} {s : Store} {act : ActI
   have ok : RootOK act l.known.root r := by
     rcases sel with ⟨q, hq, eq⟩ | ⟨q, hq, eq⟩
     · rw [← eq]
-      exact place q (atRoot.1 q hq)
+      exact place q (atRoot.1 q hq (by rw [eq]; exact ordinary))
     · rw [← eq]
-      rcases atRoot.2 q hq with under | ⟨es, elems⟩
+      rcases atRoot.2 q hq (by rw [eq]; exact ordinary) with under | ⟨es, elems⟩
       · exact place _ under
       · exact RowComparison.root_base outside _ elems
   rwa [Joins.known_root] at ok
@@ -128,7 +129,7 @@ theorem boundary_tracks (d : RowDone C P Ty) {pre : List (Ev Ty)} {prior : List 
     obtain rfl : w.targets = ts := Option.some.inj (chosen.places.symm.trans targets)
     have good := RowEdit.prefix_good (d := d.toRowRun) cut.1
     exact .inl ⟨w.loc, chosen.member,
-      RootOK.local (located_root outside (good.holders.paths h mem w.loc chosen.member).known chosen.selection sel)⟩
+      RootOK.local (located_root outside (good.holders.paths h mem w.loc chosen.member).known chosen.selection sel rfl)⟩
   · obtain ⟨G, shared⟩ := d.shared
     rcases FrozenBindings.KeysOf.cases (RowKeySets.boundaries_keyed d.toRowContext.toInput shared noBegin pre d.store prior cut
         h mem valid held root) hq with frozen | entry | ⟨k, hk, _, v, _, reads⟩

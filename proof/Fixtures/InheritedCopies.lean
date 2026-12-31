@@ -232,7 +232,7 @@ def targetChecks : Bool :=
   let act : ActId := ([], 0)
   let root := Place.binding act "pair"
   let anchor : RPlace String := ⟨.binding "pair", []⟩
-  let atField := fun i => Loc.cover anchor (0, "cursor") [.field i] false
+  let atField := fun i => Loc.cover anchor (0, "cursor") [.field i] {}
   let target : TargetMap := fun key =>
     if key == (0, "cursor") then some (.one (root.below [1])) else none
   let first := root.below [0, 0]

@@ -202,6 +202,12 @@ private theorem creationRow : creation.run.RealizesAt (Machine.start firstCaseCo
     obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, ⟨_, all⟩, _⟩ := firstCase_realizes firstCaseEnv
     exact all _ trivial s st f store evs ctl fn j b node run waits ok (unfiltered point) body at_
 
+private theorem noFrozenTypes (t : String) : firstCaseCells.frozenType t = none := by
+  simp only [TypeCells.frozenType, firstCaseCells]
+  by_cases h : (t == "Shared<u64>") = true
+  · simp [h]
+  · by_cases k : (t == "Shared<u8>") = true <;> simp [h, k]
+
 /-- The facts of the shared objects there, judged by the same two nodes. -/
 private theorem creationFacts : creation.run.SourceFacts (Machine.start firstCaseCode) := by
   have rows : frameFactsB firstCaseCode firstCaseCells firstCaseBodies firstCaseNoFacts creation.nodeOf
@@ -217,6 +223,7 @@ private theorem creationFacts : creation.run.SourceFacts (Machine.start firstCas
   refine ⟨Realized.run_machineFacts (R := creation) (noMembers 1) (.refl _)
     ⟨(statementObjectsLiveB_iff _).mp (by decide +kernel), ?_,
       ⟨⟨fun _ st mem => ?_, ?_, fun _ st mem => ?_⟩, fun _ st mem f after os capture o _ => ?_⟩,
+      .of_no_handles noFrozenTypes, fun _ => handlesLiveB_iff.mp (by decide +kernel), ?_,
       wordsThere_of_wordless firstCase_wordless _, ?_⟩,
     Realized.run_provesHoldsAt (R := creation) (noMembers 1) (noAnswers _ _ _)⟩
   · intro s st f fn j run point
@@ -231,6 +238,10 @@ private theorem creationFacts : creation.run.SourceFacts (Machine.start firstCas
     exact closes
   · obtain rfl := only st mem
     cases quiet.symm.trans capture
+  · intro s st f run
+    obtain ⟨rfl, rfl⟩ := runningAtStart run
+    show rowHandlesHeld firstCaseCode (Machine.start firstCaseCode) entryStrand entryFrame = true
+    decide +kernel
   · intro s st f fn j run point
     obtain ⟨rfl, rfl⟩ := runningAtStart run
     exact (frameFactsB_spec firstCaseIns_eq point rows).2.2
@@ -362,12 +373,7 @@ example : ¬ creation.run.RealizesAt afterCreation := by
 private theorem creationEvidence : CountSteps.SourceEvidence creation.run (Machine.start firstCaseCode) ∧
     creation.run.RowsKeepHandleTypesAt (Machine.start firstCaseCode) :=
   evidence_of_rows creationSource ((entryChecks 1).initial (startsRun 1))
-    (prefixOrigins_of_no_handles fun t => by
-      change firstCaseCells.frozenType t = none
-      simp only [TypeCells.frozenType, firstCaseCells]
-      by_cases h : (t == "Shared<u64>") = true
-      · simp [h]
-      · by_cases k : (t == "Shared<u8>") = true <;> simp [h, k]) fun s st f run => by
+    (prefixOrigins_of_no_handles noFrozenTypes) fun s st f run => by
     obtain ⟨rfl, rfl⟩ := runningAtStart run
     decide +kernel
 
@@ -441,12 +447,14 @@ private theorem startArrives : full.run.AgreedRun beforeBegin ∧
     (OpenStates.running_agrees run (Realized.run_running.mpr running) stack).1⟩
 
 -- Only the step from the begin takes where its strand names state, the fit of
--- what is open, the types the objects were created with and that the bindings
--- naming one object are declared alike. With them and the begin's row, the
+-- what is open, the types the objects were created with, that its row makes no
+-- handle and that the bindings naming one object are declared alike. With them and the begin's row, the
 -- arrival is a source.
 example (arrived : full.run.Arrived beforeBegin)
     (outside : OutsideState full.code full.env full.tc full.pr full.prog full.nodeOf beforeBegin)
     (contents : ContentsFit full.code full.env full.tc full.pr full.prog full.nodeOf beforeBegin)
+    (rowHandles : ∀ (s : StrandId) (st : Strand SourcePt) (f : Frame SourcePt),
+      RunningFrame full.code full.env beforeBegin s st f → rowHandlesHeld full.code beforeBegin st f = true)
     (alike : ∀ (s : StrandId) (st : Strand SourcePt) (f : Frame SourcePt) (fn j : Nat),
       RunningFrame full.code full.env beforeBegin s st f → full.nodeOf f.point = some (fn, j) →
         rowNamesAlike (nodeAt? full.tc full.prog full.pr fn j) beforeBegin.store f.readAct
@@ -456,6 +464,7 @@ example (arrived : full.run.Arrived beforeBegin)
     full.run.Reached beforeBegin ∧ full.run.passedFacts beforeBegin := by
   have facts := Realized.run_machineFacts (firstCase_memberFree firstCaseEnv) reachedBegin
     ⟨(statementObjectsLiveB_iff _).mp (by decide +kernel), outside, contents,
+      .of_no_handles noFrozenTypes, fun _ => handlesLiveB_iff.mp (by decide +kernel), rowHandles,
       wordsThere_of_wordless firstCase_wordless _, alike⟩
   have source := arrived.source row ⟨facts, answers⟩ past
   exact ⟨source, SeqRun.ReachedWith.passedFacts source⟩

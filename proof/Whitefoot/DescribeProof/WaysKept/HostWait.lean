@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.WaysKept.Stack
+public import Whitefoot.OwnProofs.FrozenSteps
 public import Whitefoot.OwnProofs.OtherRoots
 
 /-!
@@ -61,6 +62,7 @@ theorem host_stage_step
   refine .inr ⟨st, k, dest, value, rest, kept.trans found, done, idle, stack, mode, ?_⟩
   intro pending p mem
   have read := OtherRoots.host_readable owned (List.mem_of_find?_eq_some found) mode p (List.mem_cons_of_mem _ mem)
+    (FrozenSteps.waiting_unfrozen owned run (List.mem_of_find?_eq_some found) mode p (List.mem_cons_of_mem _ mem))
   rw [ExitOthers.strand_id found] at read
   have all := source_keeps owned run edge step mine supplied found
     (by rw [stack]; exact List.cons_ne_nil _ _)

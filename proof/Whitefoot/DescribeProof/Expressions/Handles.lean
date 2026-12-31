@@ -88,7 +88,7 @@ theorem waiting_resolution {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqR
         exact ⟨t, decl, key⟩
       · cases key
     have law : LawfulCells R.tc := reach.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2
-    have existing : RootsExist m.store := (PlaceFrame.reached reach.2.2.1).2.1
+    have existing : RootsExist m.store := (reach.2.2.1.placed).2.1
     obtain ⟨_, formed⟩ := StepShares.out_of reach body atNode state
     have typed : ∀ y t, R.rootTy st.frames m.store (.binding f.act y) = some t → b.decl? y = some (t, .own) := by
       intro y t ty

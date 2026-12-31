@@ -74,6 +74,23 @@ variable {tc : TypeCells T} {rt : Root → Option T} {val : Valuation} {own : Bo
 
 /-! ## What a region shows -/
 
+/-- What a reference shows lies under the roots of the places it holds. -/
+theorem physical_root {c : Held} {y : ObservedPart} {z : Place} (h : physicalObservation c y = some z) :
+    ∃ e ∈ heldPlaces c, z.root = e.root := by
+  cases c with
+  | owned => cases h
+  | ref q ks =>
+    have h : some (⟨q.root, q.path ++ y.path⟩ : Place) = some z := h
+    cases h
+    exact ⟨q, List.mem_singleton.2 rfl, rfl⟩
+  | range b es ks =>
+    cases path : y.path with
+    | nil => simp [physicalObservation, path] at h
+    | cons i rest =>
+      simp only [physicalObservation, path] at h
+      obtain ⟨e, he, rfl⟩ := Option.map_eq_some_iff.1 h
+      exact ⟨e, List.mem_of_getElem? he, rfl⟩
+
 /-- What is observed along a region of a parameter. -/
 def shown (σ : StateSetting) (eval : Term → Option Int) (s : Store) (ty : σ.Ty) (h : Held) (r : ObservationPath) :
     List ObservedPart :=
@@ -243,6 +260,21 @@ def ArgumentOrigin (own : Boundary T K) (o : OverlapAt T) (val : Valuation) (s :
       writtenAs r e.steps = true ∧ (p.writes = true → (e.cat == .writes) = true) ∧
       c = { root := .refParam p.argument, steps := e.steps })
 
+/-- The part `p` is under the root of a place the argument it is compared for selects. -/
+def UnderArgument (targets : String → Option Sel) (p : ComparedPart) : Prop :=
+  ∃ x, targets p.argument = some x ∧ ∃ q ∈ x.places, p.place.root = q.root
+
+omit [DecidableEq T] in
+theorem ArgumentAt.under (E : ArgumentAt σ tc rt val own o s targets eval d ty t u h x) {y : ObservedPart}
+    {z : Place} (shows : physicalObservation h y = some z) : ∃ q ∈ x.places, z.root = q.root := by
+  obtain ⟨e, he, eq⟩ := physical_root shows
+  have sel := E.sel
+  cases h with
+  | owned => cases sel
+  | ref | range =>
+    cases sel
+    exact ⟨e, he, eq⟩
+
 abbrev Origin (own : Boundary T K) (o : OverlapAt T) (val : Valuation) (s : Store) (act : ActId) :=
   ArgumentOrigin own o val s (fun name => rootSel s act (.refParam name))
 
@@ -301,7 +333,8 @@ theorem written_away (whole : RowApartOn (fun _ => True) own o val s act) (below
 /-- Two parts of the entry pass EFF-5's comparison. -/
 theorem compatible_origins (whole : RowApartOn (fun _ => True) own o val s act)
     (below : RowRangesApartOn own o val s act) (entries : OwnEntriesApart own o val s act) {a b : ComparedPart}
-    (A : Origin own o val s act a) (B : Origin own o val s act b) : a.compatible b = true := by
+    (A : Origin own o val s act a) (B : Origin own o val s act b)
+    (na : a.place.root.isFrozen = false) (nb : b.place.root.isFrozen = false) : a.compatible b = true := by
   unfold ComparedPart.compatible
   split
   · rfl
@@ -329,7 +362,7 @@ theorem compatible_origins (whole : RowApartOn (fun _ => True) own o val s act)
     fun ⟨_, _, _, _, _, _, _, _, wr, _⟩ hw => (wr hw).2
   cases wa : a.writes with
   | true =>
-    obtain ⟨h1, h2⟩ := written_away whole below entries A B wa da db compared
+    obtain ⟨h1, h2⟩ := written_away whole below entries A B wa da db compared na
     rw [plain A wa, ite_eq_right Bool.false_ne_true]
     cases sb : b.support with
     | true => rw [ite_eq_left rfl, h1]; rfl
@@ -339,7 +372,7 @@ theorem compatible_origins (whole : RowApartOn (fun _ => True) own o val s act)
       cases wb : b.writes with
       | true => rfl
       | false => exact absurd (by rw [wa, wb]; rfl) writes
-    obtain ⟨h1, h2⟩ := written_away whole below entries B A wb db da compared.symm
+    obtain ⟨h1, h2⟩ := written_away whole below entries B A wb db da compared.symm nb
     cases sa : a.support with
     | true => rw [ite_eq_left rfl, h1]; rfl
     | false => rw [ite_eq_right Bool.false_ne_true, plain B wb, ite_eq_right Bool.false_ne_true, overlaps_comm, h2 sa]; rfl
@@ -414,7 +447,7 @@ theorem argument_parts {sig : EntrySig σ} {params : List (RootEntry σ.toRelSet
       ∃ e ty t u x, params.find? (fun y => y.name == d.parameter) = some e ∧ σ.referent e.ty = some ty ∧
         ArgumentAt σ o.tc rt val own o s targets (entryIndex σ sig s params d) d ty t u e.held x) :
     ∃ parts, comparisonParts σ sig s params = some parts ∧
-      ∀ p ∈ parts, ArgumentOrigin own o val s targets p := by
+      ∀ p ∈ parts, ArgumentOrigin own o val s targets p ∧ UnderArgument targets p := by
   refine flatten_all (F := _) fun ⟨r, d⟩ mem => ?_
   obtain ⟨e, ty, t, u, x, found, referent, E⟩ := each r d mem
   obtain ⟨rows, clauses⟩ := typed r d mem e ty t u x found referent E
@@ -435,8 +468,8 @@ theorem argument_parts {sig : EntrySig σ} {params : List (RootEntry σ.toRelSet
       obtain ⟨z, hz, rfl⟩ := Option.map_eq_some_iff.1 hc
       obtain ⟨en, hen, hroot, hcat, written, ts, res, goes, -⟩ := E.listed.rows _ _ E.read row hr
       obtain ⟨nd, placed⟩ := region_placed lawful E goes
-      refine ⟨x, ts, en.cat == .writes, _, E.root, nd, ?_, res, fun hw => ?_, ?_,
-        fun _ => ⟨row, en, rfl, hen, hroot, written, fun hw => ?_, rfl⟩⟩
+      refine ⟨⟨x, ts, en.cat == .writes, _, E.root, nd, ?_, res, fun hw => ?_, ?_,
+        fun _ => ⟨row, en, rfl, hen, hroot, written, fun hw => ?_, rfl⟩⟩, x, E.root, E.under hz⟩
       · exact List.mem_append_left _ (List.mem_map.2 ⟨en, hen, by simp only [hroot]⟩)
       · obtain ⟨hw, sup⟩ := Bool.and_eq_true_iff.1 hw
         refine ⟨hcat (List.contains_iff_mem.1 hw), ?_⟩
@@ -467,16 +500,18 @@ theorem argument_parts {sig : EntrySig σ} {params : List (RootEntry σ.toRelSet
           exact nomatch (show (none : Option Place) = some z from hz)
         | _ => exact fun _ _ held => absurd held Bool.false_ne_true
       · obtain ⟨nd, placed⟩ := region_placed lawful E goes
-        refine ⟨x, ts, v, c, E.root, nd, mem', res, fun hw => ?_, ?_, fun hc => ?_⟩
+        refine ⟨⟨x, ts, v, c, E.root, nd, mem', res, fun hw => ?_, ?_, fun hc => ?_⟩, x, E.root, E.under hz⟩
         · exact absurd (show (false && !y.support) = true from hw) Bool.false_ne_true
         · exact placed y hy (clauses region hr y hy) z hz
         · exact absurd (show true = false from hc) (Bool.false_ne_true ∘ Eq.symm)
 
 /-- The states' comparison at a function's entry accepts, where chapter 9 holds the entries
-of the function's row and contract apart in the store the activation begins in. -/
+of the function's row and contract apart in the store the activation begins in and no
+parameter leads into a frozen value. -/
 theorem comparedApart_entry (laws : StateLaws σ) (lawful : LawfulCells o.tc)
     (whole : RowApartOn (fun _ => True) own o val s act) (below : RowRangesApartOn own o val s act)
-    (entries : OwnEntriesApart own o val s act) {sig : EntrySig σ} {params : List (RootEntry σ.toRelSetting)}
+    (entries : OwnEntriesApart own o val s act)
+    (ordinary : ∀ y x, rootSel s act (.refParam y) = some x → ∀ q ∈ x.places, q.root.isFrozen = false) {sig : EntrySig σ} {params : List (RootEntry σ.toRelSetting)}
     (each : ∀ r d, (r, d) ∈ (entryRoots σ sig).known →
       ∃ e ty t u x, params.find? (fun y => y.name == d.parameter) = some e ∧ σ.referent e.ty = some ty ∧
         EntryAt σ o.tc rt val own o s act (entryIndex σ sig s params d) d ty t u e.held x) : comparedApart σ sig s params = true := by
@@ -485,8 +520,13 @@ theorem comparedApart_entry (laws : StateLaws σ) (lawful : LawfulCells o.tc)
   rw [e]
   show ComparedPart.separated (parts ++ []) = true
   rw [List.append_nil]
+  have plain : ∀ p ∈ parts, p.place.root.isFrozen = false := by
+    intro p hp
+    obtain ⟨x, root, q, hq, eq⟩ := (origins p hp).2
+    rw [eq]
+    exact ordinary _ x root q hq
   exact ComparedCalls.separated_of fun a ha b hb =>
-    compatible_origins whole below entries (origins a ha) (origins b hb)
+    compatible_origins whole below entries (origins a ha).1 (origins b hb).1 (plain a ha) (plain b hb)
 
 end EntryApart
 end StateProof

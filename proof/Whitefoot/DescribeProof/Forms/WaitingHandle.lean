@@ -84,7 +84,11 @@ theorem waiting_handle (h : DescribePremises w permits src env start received)
       obtain ⟨i, events, place, passes, defined, got, inside⟩ := walks z hz
       have straight : st.reach.redirect = [] := by unfold Strand.reach; split <;> exact plain
       obtain ⟨quiet, walk, yes, read⟩ := begin_replay (r := st.reach) from_ h.ownership.named (beginsUnheld_of_waits h.ownership.waits from_.1)
-        ran.owes ran.mode ran.frames ran.row passes defined got inside local_
+        ran.owes ran.mode ran.frames ran.row
+        ((h.frozenUnread made (newest_reached (execution_tail past).2)).2 s x f store evs _
+          (Realized.run_running.mp (row_runs (h.runsAt free (newest_reached (execution_tail past).2)) H.ready H.at_).2)
+          ran.row).2
+        passes defined got inside local_
         (by rw [H.reach_plain]; exact straight)
       exact ⟨i, events, place, quiet, walk, straight, yes, read⟩
   · cases bad
