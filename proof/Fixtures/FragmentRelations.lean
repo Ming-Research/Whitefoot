@@ -89,10 +89,8 @@ def TypeDecls.constructed (d : TypeDecls) (n : String) : Option String :=
   if (d.structs.lookup n).isSome then some n
   else (d.enums.find? fun (_, vs) => vs.any (·.1 == n)).map (·.1)
 
-/-- Struct fields and the readonly length word of a fixed array. -/
+/-- The index and the type of a field of a declared struct. -/
 def TypeDecls.field (d : TypeDecls) : Whitefoot.Ty → String → Option (Nat × Whitefoot.Ty)
-  | .array .., "len" => some (Layout.len, oldInt 64 false)
-  | .named ("Array" :: n :: _ :: _), "len" => n.toNat?.map fun _ => (Layout.len, oldInt 64 false)
   | .named [s], f => (d.structs.lookup s).bind fun fs => fieldAmong fs f
   | _, _ => none
 
@@ -540,11 +538,13 @@ def stepBase (src : Source) (step : Tree) : Option (TypeDecls × Whitefoot.Ty) :
         (List.lookup (binderName x (pos ++ [0])) fi.tys).map (x, ·)
       return (d, ← atomTy (bound ++ fi.scopeTys pos) (.node "atom" [.node "place" (p.kids.take i)]) d)
 
-/-- A run counts its elements. A fixed array uses the same field
-step for a value and a borrow, so neither is also a measure step. -/
+/-- How the measure a place's step names is read [TYPE-12, OP-15], from the
+type of the place the step is taken of. The array stores its type's length
+at the length word. A run counts its elements. -/
 def measureIn (src : Source) (step : Tree) : Option MeasureRead := do
-  let (_, ty) ← stepBase src step
-  (runElement ty).map fun _ => .elements
+  match (← stepBase src step).2 with
+  | .array _ _ => some (.word [Layout.len])
+  | ty => ((namedArray ty).map fun _ => .word [Layout.len]).or ((runElement ty).map fun _ => .elements)
 
 /-- The path step of a field or payload field, by the type of the place it is
 taken of. -/

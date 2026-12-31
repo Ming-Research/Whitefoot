@@ -61,8 +61,8 @@ theorem ordinary {C : Type} [Code C P] {c : C} {env : Env} {n : Machine P}
   have kept : ∀ u l, (m :: before) <:+ (u :: l) → (u :: l) <:+ (n :: later) →
       u.hasFrame f.act := by
     intro u l left right
-    obtain ⟨prefix, toEnd⟩ := interval ((executionFrom_start _).mpr ex) right
-    have path := (interval prefix left).2
+    obtain ⟨initial, toEnd⟩ := interval ((executionFrom_start _).mpr ex) right
+    have path := (interval initial left).2
     exact CallProof.framed_back_path (newest_reached (execution_suffix _ u l ex right))
       toEnd (CallProof.allocated_along first path al) final
   have atEnd := (FrameLevels.level_kept level later n ex sub kept).1
@@ -119,7 +119,9 @@ theorem ordinary_installation {C : Type} [Code C P] {c : C} {env : Env} {made n 
   refine ⟨same.strand, same.depth, same.number, ?_, same.through⟩
   have reached := newest_reached (execution_tail (execution_suffix _ m _ ex sub)).2
   cases live : (FrameSlot.mk s x.frames.tail.length f.act).live made with
-  | false => simp [born?, live]
+  | false =>
+    rw [born?]
+    exact ite_eq_right (by rw [live]; exact Bool.false_ne_true)
   | true => exact (fresh (allocated reached live)).elim
 
 end FrameSlot
@@ -150,8 +152,8 @@ theorem Invocation.of_paths {C P : Type} [Code C P] {c : Started C} {env : Env}
     (path : Reaches c.code env m n)
     (last : RunningFrom c.code env (startWith c.code c.start) n t y g) :
     Invocation c.code env (startWith c.code c.start) m n s t x y f g ↔ g.act = f.act := by
-  obtain ⟨before, prefix, _⟩ := extendExecution first.1 (before := []) (by rfl)
-  obtain ⟨later, history, sub⟩ := extendExecution path prefix
+  obtain ⟨before, initial, _⟩ := extendExecution first.1 (before := []) (by rfl)
+  obtain ⟨later, history, sub⟩ := extendExecution path initial
   exact Invocation.ordinary ((executionFrom_started (c := c) _).mp history) sub first last
 
 end Kernel

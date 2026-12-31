@@ -1126,7 +1126,6 @@ The heap case separates the window model, the statements, the acceptance and exe
 The Lean chapter setting interprets each unknown element layout consistently across page counts, proves the bounds for every interpretation and uses the actual layout when known.
 - rejected: an agent proposed evaluating only concrete Paged values and judging generic page counts separately; the architect rejected it for the owner, because that would restrict generic construction and require a second proof of the bounds.
 
-<<<<<<< c649a31d72a2e40601bfede63a21a0fffef943ee
 ### decision lean-links-library-definitions-for-each-execution
 Lean prepares the supplied definitions and release walks with the execution's map inputs and proves that acceptance, source meaning and instance identity are independent of those inputs.
 - rejected: an agent proposed one table of definitions that takes the inputs at each operation and release; the architect rejected it for the owner, because that would thread map inputs through the common execution and lifetime rules as well as the map operations.
@@ -1154,8 +1153,7 @@ Lean identifies an invocation by the frame's installation and uninterrupted pres
 ### decision lean-judges-sustained-truth-at-complete-states
 Lean judges sustained truth by finite guard evaluation on the complete states reconstructed in effect order, including for a waiter that never acquired its targets.
 - rejected: an agent proposed storing a second copy of each object's last complete state with its effect point; the architect rejected it for the owner, because the machine would have to maintain those copies and still prove that states of several objects describe one instant.
-=======
+
 ### decision lean-key-reads-keep-source-boundaries
 The Lean proof records each byte key in evaluation order with its source occurrence and ordered places, even for empty keys, and checks them against execution and ownership.
 - rejected: an agent proposed adding a key step to the execution model; the architect rejected it for the owner, because it would require adapting every proof that follows row and guard steps.
->>>>>>> de7dcff8b2

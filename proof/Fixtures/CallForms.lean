@@ -690,7 +690,7 @@ private def guardRead : String :=
 #guard guardEffects shareNegGuardWrites [("shared_new", [u8], [])] == some [some true]
 
 private def countGuard : String :=
-  atomicOf " when map_count::<u8>(map: &m) == 0_u64" "    set value^ = 1_u8;"
+  atomicOf " when map_count::<u8>(map: &m)" "    set value^ = 1_u8;"
 
 #guard guardEffects countGuard (atomicPicks ++ [("map_count", [u8], [])]) == some [some false]
 #guard guardEffects countGuard (atomicPicks ++ [("map_count", [u8], [])]) true == some [none]

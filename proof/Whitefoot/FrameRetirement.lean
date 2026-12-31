@@ -60,9 +60,8 @@ theorem pop_breaks {before later : List (Machine P)}
   intro same
   have liveAt := same.present n (m :: before) (List.suffix_cons _ _) suffix
   obtain ⟨next, look, frames⟩ := pop step found empty mode stack row inner
-  have gone : below.reverse[below.length]? = none := List.getElem?_eq_none (by simp)
   rw [stack, List.tail_cons] at liveAt
-  simp [live, frame?, look, frames, gone] at liveAt
+  simp [live, frame?, look, frames] at liveAt
 
 /-- No extension of this very history can reuse the old installation.
 The row-visible number and the stack depth may both recur. -/
@@ -81,10 +80,7 @@ theorem retired {before later : List (Machine P)} {k : Nat}
 private theorem other_top {g : Frame P} (found : m.strand? s = some st)
     (stack : st.frames = g :: below) (different : g.act ≠ f.act) :
     (FrameSlot.mk s below.length f.act).live m = false := by
-  have at_ : (below.reverse ++ [g])[below.length]? = some g := by
-    rw [List.getElem?_append_right (by simp)]
-    simp
-  simp [live, frame?, found, stack, List.reverse_cons, at_, different]
+  simp [live, frame?, found, stack, List.reverse_cons, different]
 
 /-- The new frame takes the same depth immediately. The pending drop
 belongs to the old activation, even on a transfer to the same point. -/
@@ -109,8 +105,9 @@ theorem tail_birth {entry : P} {args : List (String × Held)}
   have changed := tail_strands control
   rw [ReplaySteps.rowMachine_strands, ReplaySteps.rowMachine_counts] at changed
   have after : ∃ x, (commit z e).strand? s = some x ∧ x.frames = next :: below := by
+    have named : st.id = s := ExitOthers.strand_id found
     rw [ExitOthers.commit_strand?]
-    exact ⟨_, ReplaySteps.found (n := z) found (by exact ExitOthers.strand_id found) changed, rfl⟩
+    exact ⟨_, ReplaySteps.found (n := z) found named changed, rfl⟩
   obtain ⟨x, lookup, frames⟩ := after
   refine ⟨other_top (f := f) lookup frames diff.symm, ?_⟩
   change (FrameSlot.mk s below.length next.act).born? _ = _

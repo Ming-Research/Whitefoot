@@ -170,13 +170,7 @@ def stepProblems (t : σ.Ty) (last : Bool) (s : Tree) : List String :=
     match (if last then prm.measure src s else none) with
     | some how => bad ((σ.field t f.text).isNone && measureOk σ t f.text (values t) how) "measure" ++
         bad (prm.step src s).isNone "a measure taken as the field"
-    | none =>
-      let field := σ.field t f.text
-      bad ((prm.step src s).all fun i => field.map (·.1) == some i) "field" ++
-        (if last && f.text == "len" && σ.hasMeasure t f.text then
-          bad ((field.any fun (i, ty) => i == Layout.len && σ.sameTy ty (σ.int 64 false)) &&
-            measureOk σ t f.text (values t) (.word [Layout.len])) "measure"
-         else [])
+    | none => bad ((prm.step src s).all fun i => (σ.field t f.text).map (·.1) == some i) "field"
   | [.leaf _, .leaf v, .leaf _, .leaf f] =>
     bad ((prm.step src s).all fun i => (σ.payloadField t v.text f.text).map (·.1) == some i) "payload"
   | .leaf _ :: _ :: _ =>
@@ -372,7 +366,7 @@ def rightSlot : Whitefoot.Ty → Owned → Int → Option Nat := (sourceStateSet
     (problemsAs fun d => { d with enums := d.enums.map fun (n, vs) => (n, vs.map fun (v, fs) => (v, fs.reverse)) })
     ["payload .Taken.spare", "construction Taken", "arm Taken"] ++
   unrefused "a longer array" (problemsWith (fun t m w => (rightMeasure t m w).map (· + 1)) rightSlot) ["measure .len", "slot [1_u64]"] ++
-  unrefused "an array whose length field has the array type"
+  unrefused "an array whose length is a field"
     (problemsWith rightMeasure rightSlot fun own t f =>
       if f == "len" && (sourceStateSettingOf {}).hasMeasure t "len" then some (0, t) else own t f)
     ["measure .len"] ++
@@ -384,9 +378,8 @@ def rightSlot : Whitefoot.Ty → Owned → Int → Option Nat := (sourceStateSet
   unrefused "an array from its end"
     (problemsWith rightMeasure fun t w z => (rightSlot t w z).bind fun k => (rightMeasure t "len" w).map fun n => n.toNat - 1 - k)
     ["slot [1_u64]", "slot [2_u64]"] ++
-  unrefused "a second reading as a measure at a length field"
-    (problemsAs id { DeclaredPlaces.params with measure := fun src s =>
-      if s.tokens.any (·.text == "len") then some (.word [Layout.len]) else DeclaredPlaces.params.measure src s })
+  unrefused "a field at each name"
+    (problemsAs id { DeclaredPlaces.params with step := fun src s => (DeclaredPlaces.params.step src s).or (some 0) })
     ["a measure taken as the field .len"]
 
 /-! ## An integer's arm and a value that is no integer -/

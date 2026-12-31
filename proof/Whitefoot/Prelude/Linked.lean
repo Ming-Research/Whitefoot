@@ -275,7 +275,7 @@ theorem takeArgs_ran {tc : TypeCells Ty} {a : ActId} {reach : StrandReach}
         refine ⟨h :: hs, _, u, .cons (kind := .consume) rfl got ?_ steps, ?_⟩
         · rw [ite_eq_left moves]
           exact ⟨rfl, put⟩
-        · simpa only [List.append_assoc, List.singleton_append] using last
+        · simpa only [List.append_assoc, List.singleton_append, Bool.false_eq_true, ↓reduceIte] using last
       · cases ran
     · rename_i reads
       simp only [execRow] at ran
@@ -395,7 +395,6 @@ theorem window_evaluated {tc : TypeCells Ty} {row : WindowRow} {tys : List Ty}
       WindowExit tc a tys row out next c := by
   unfold window at ran
   obtain ⟨vs, ws, es, reads, rest⟩ := operands_ran ran
-  dsimp only at rest
   split at rest
   · cases rest
   · rename_i out evaluated
@@ -427,8 +426,8 @@ theorem freeEmpty_evaluated {tc : TypeCells Ty} {ty : Ty} {a : ActId} {x : Strin
   · rename_i h _ held
     cases h with
     | owned v =>
-      split at ran
-      · rename_i ok
+      by_cases ok : (winFreeEmpty.eval Layouts.machine [ty] [v]).isSome = true
+      · rw [ite_eq_left ok] at ran
         cases ran
         refine ⟨v, held, ?_, rfl, rfl⟩
         obtain ⟨out, evaluated⟩ := Option.isSome_iff_exists.mp ok
@@ -441,7 +440,8 @@ theorem freeEmpty_evaluated {tc : TypeCells Ty} {ty : Ty} {a : ActId} {x : Strin
           · exact (Option.some.inj got).symm
           · cases got
         exact evaluated.trans (congrArg some shape)
-      · cases ran
+      · rw [ite_eq_right ok] at ran
+        cases ran
     | ref => cases ran
     | range => cases ran
   · cases ran
