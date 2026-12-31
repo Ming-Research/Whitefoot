@@ -5,8 +5,8 @@ public import Whitefoot.StateProof.Header.CapturePositions
 /-! # What one visit of a header publishes
 
 The incoming edge selects one target of each holder. The indices of that
-target have the integers the ownership side recorded for the tracked path. An
-index of any other target has no value at this visit. -/
+target have the integers the ownership side recorded for the tracked path. The
+edge gives no value to an index of any other target. -/
 
 @[expose] public section
 
@@ -45,11 +45,6 @@ theorem Picks.incoming {name : String} {t : RefTarget} (h : Picks S u name t) :
   obtain ⟨ver, root, one⟩ := h
   exact incoming_one root one
 
-/-- Where the state gives an identity a value that is an integer, it is the
-integer the run's valuation gives the symbol. -/
-def Agrees (heads : Nat → Option String) (S : State σ) (u : SValuation) (val : Valuation) (i : Sym) : Prop :=
-  ∀ x z, identityIn heads S i = some x → contentIndex (evalAll σ u S) x = some z → z = Int.ofNat (val i)
-
 variable {E I : State σ} {h : HeaderInfo} {nexts : List (State σ)} {a0 a : ArrivalAt σ}
   {v0 v w : SValuation} {r : String} {ls : List HeaderLoc} {d l : HeaderLoc} {t : RefTarget}
 
@@ -85,19 +80,6 @@ theorem indexValues_other (hr : (r, ls) ∈ h.summaries) (one : incomingTargets 
       rw [List.mem_singleton.1 ht'] at hroot
       exact off (roots.symm.trans (beq_iff_eq.1 hroot).symm)
     · cases h3
-
-/-- So its content at the header is undefined. -/
-theorem unselected_index (A : Arrived E I h nexts a0 a v0 v w) (hr : (r, ls) ∈ h.summaries) (hl : l ∈ ls)
-    (one : incomingTargets I v r = [t]) (off : l.root ≠ t.root) {x : String}
-    (hx : x ∈ (h.indexPath r l.root l.path).subscripts) :
-    contentIndex (evalAll σ w (headerSummaries E h)) x = none := by
-  have listed : x ∈ h.indices :=
-    List.mem_eraseDups.2 (List.mem_flatMap.2 ⟨(r, ls), hr, List.mem_flatMap.2 ⟨l, hl, hx⟩⟩)
-  have empty : contentIn (evalAll σ w (headerSummaries E h)) x = none := by
-    rw [own_content A.wfS w ((summariesShape A.ok).indices x listed), A.values, atArrival_index A.ok listed,
-      indexValues_other hr one off hx]
-    rfl
-  simp [contentIndex, contentValue, empty]
 
 /-- The header's own version of a holder selects the target its summary does. -/
 theorem summary_picks (A : Arrived E I h nexts a0 a v0 v w) (hr : (r, ls) ∈ h.summaries) {p : RefTarget}
@@ -148,7 +130,7 @@ theorem Spine.length {tc : TypeCells T} {own : σ.Ty → Option T} {ty : σ.Ty} 
 section Visit
 
 variable [DecidableEq T] {tc : TypeCells T} {own : σ.Ty → Option T} {b : Body T} {pr : Nat → Query T → Bool}
-  {j : Nat} {heads : Nat → Option String} {input : AState T} {g : Holder T} {loc L : Loc T}
+  {j : Nat} {heads : Nat → Option String} {input : AState T} {g : Holder T} {loc : Loc T}
 
 /-- An identity of a holder is an index of one listed location of that root. -/
 theorem identity_source (read : Reading tc own b pr j heads E I h input) (A : Arrived E I h nexts a0 a v0 v w)
@@ -212,8 +194,9 @@ theorem identity_position (read : Reading tc own b pr j heads E I h input) (A : 
   rcases List.mem_append.1 hi with here | later
   · obtain ⟨k, at_⟩ := List.mem_iff_getElem?.1 here
     have lt := (List.getElem?_eq_some_iff.1 at_).1
-    have there := List.getElem?_eq_getElem (size ▸ lt)
-    have named := names _ (List.mem_of_getElem? (List.getElem?_zip_eq_some.2 ⟨at_, there⟩))
+    obtain ⟨y, there⟩ : ∃ y, (h.indexPath g.name d.root d.path).subscripts[k]? = some y :=
+      ⟨_, List.getElem?_eq_getElem (size ▸ lt)⟩
+    have named := names (i, y) (List.mem_of_getElem? (List.getElem?_zip_eq_some.2 ⟨at_, there⟩))
     refine ⟨k, by rw [List.getElem?_append_left lt]; exact at_, there.trans ?_⟩
     exact named.symm.trans key
   · exfalso
@@ -224,33 +207,6 @@ theorem identity_position (read : Reading tc own b pr j heads E I h input) (A : 
     rw [spine.length] at short
     simp at long
     omega
-
-/-- One visit of a header, for one live holder. `t` is the target the edge
-selected, `d` the listed location that describes it, and `L` the location the
-ownership side carried here. No answer and no value of an index is assumed to
-match: `atHead` is the recorded path's own equation. -/
-theorem visit_agrees (read : Reading tc own b pr j heads E I h input) (A : Arrived E I h nexts a0 a v0 v w)
-    (mem : g ∈ input.holders) (req : required (reboundAt b j) g = true) (hr : (g.name, ls) ∈ h.summaries)
-    (one : incomingTargets I v g.name = [t]) (hd : d ∈ ls) (same : d.root = t.root)
-    (hl : loc ∈ g.targets) (m : Matches tc own (headerSummaries E h) j g.name d loc)
-    (apart : ∀ l ∈ g.targets, ∀ l' ∈ g.targets, ∀ x, l.known.root.isRootOf (headerSummaries E h) x = true →
-      l'.known.root.isRootOf (headerSummaries E h) x = true → l = l')
-    (hL : L ∈ g.targets) (rootL : L.known.root.isRootOf (headerSummaries E h) t.root = true)
-    (atHead : Positions (headerSummaries E h) w (h.target (headerBases E h) g.name d) L.known.steps val)
-    (fixed : ∀ l ∈ g.targets, headerSteps j g.name l.known.root [] l.known.steps = l.known.steps) :
-    ∀ l ∈ g.targets, ∀ i ∈ l.known.steps.flatMap StepR.syms, Agrees heads (headerSummaries E h) w val i := by
-  obtain rfl := apart loc hl L hL t.root (same ▸ m.root) rootL
-  intro l member i hi x z key value
-  have form := hi
-  rw [← fixed l member] at form
-  obtain ⟨tags, e, rfl, _⟩ := headerSteps_sym _ _ _ form
-  obtain ⟨d', hd', rooted, inside, _⟩ := identity_source read A mem req hr key
-  by_cases root : d'.root = t.root
-  · obtain rfl := apart l member loc hl t.root (root ▸ rooted) (same ▸ m.root)
-    obtain ⟨k, atI, atX⟩ := identity_position read A mem req hr hd m hi key
-    exact Option.some.inj (value.symm.trans (atHead k _ _ atX atI))
-  · rw [unselected_index A hr hd' one root inside] at value
-    cases value
 
 end Visit
 

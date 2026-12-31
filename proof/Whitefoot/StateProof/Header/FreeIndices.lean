@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.StateProof.Header.VisitReads
+public import Whitefoot.StateProof.Header.CapturePositions
 
 /-! # The indices of targets a visit did not select are free
 
