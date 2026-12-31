@@ -781,6 +781,8 @@ public import Whitefoot.SiteStates
 public import Whitefoot.SoloTable
 public import Whitefoot.SiteProductProof
 public import Whitefoot.QuotientProof
+public import Whitefoot.QuotientClause
+public import Whitefoot.OperationFacts
 public import Whitefoot.QuotientPublication
 public import Whitefoot.QuotientRows
 public import Whitefoot.QuotientValues
