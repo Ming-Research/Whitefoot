@@ -301,6 +301,97 @@ theorem resolveInputs_cases {c : Ctx T} {a : AState T} {kw : ReadWidths} {p : RP
       · exact ⟨q,List.mem_append_right _ (List.mem_singleton_self _),.inr h⟩
     · exact ok i
 
+private def same (deps : List (RPlace T)) (full basic : List (SAccess T)) : Prop :=
+  deps = [] → full = basic
+
+private theorem sameInputs {c : Ctx T} {a : AState T} {k l f g : Sym → List (SAccess T)}
+    {ks fs : Sym → List (RPlace T)} (keys : ∀ i, same (ks i) (k i) (l i))
+    (offsets : ∀ i, same (fs i) (f i) (g i)) (p : RPlace T) :
+    same (offsetSources ks fs p) (resolveWithKeys k c a p f) (resolveWithKeys l c a p g) := by
+  intro none_
+  unfold offsetSources at none_
+  have quiet := List.flatMap_eq_nil_iff.mp none_
+  have sub : ∀ x ∈ (writtenSteps c p).2, x ∈ p.steps := by
+    intro x hx
+    unfold writtenSteps at hx
+    split at hx
+    · rename_i _ _ _ _ eq
+      rw [eq]
+      exact List.mem_cons_of_mem _ hx
+    · exact hx
+  unfold resolveWithKeys
+  generalize writtenSteps c p = w at sub ⊢
+  obtain ⟨d, ss⟩ := w
+  dsimp only at sub ⊢
+  congr 1
+  congr 1
+  funext n
+  cases h : ss[n]? with
+  | none => rfl
+  | some step =>
+    have here := quiet step (sub step (List.mem_of_getElem? h))
+    cases step with
+    | key i => exact keys i here
+    | range _ lo hi =>
+      have here : fs lo ++ (fs hi ++ []) = [] := here
+      obtain ⟨one, two⟩ := List.append_eq_nil_iff.mp here
+      have left : f lo = g lo := offsets lo one
+      have right : f hi = g hi := offsets hi (List.append_eq_nil_iff.mp two).1
+      dsimp only
+      rw [left, right]
+    | index _ i | segment _ i | page _ i =>
+      have here : fs i ++ [] = [] := here
+      have eq : f i = g i := offsets i (List.append_eq_nil_iff.mp here).1
+      dsimp only
+      rw [eq]
+    | _ => rfl
+
+/-- A place that reaches no computed offset is resolved by the bindings its
+offsets were captured from, in the same order. -/
+theorem resolveInputs_plain {c : Ctx T} {a : AState T} {kw : ReadWidths} {p : RPlace T}
+    (none_ : computedInputs c.body c.body.inlineOffsets p = []) :
+    resolveInputs kw c a p = resolveWithKeys (originAccesses kw c a) c a p := by
+  let expand := fun f => foldKeyOrigins (fun prior i q =>
+    resolveWithKeys prior c a q f ++ (List.range (kw.key i)).map fun n =>
+      ⟨.read, resolve a q, false, none, some (.key ⟨none,i,some n⟩)⟩)
+    c.body.directKeys (keyAccesses kw c.body a)
+  have lift : ∀ (fs : Sym → List (RPlace T)) (f : Sym → List (SAccess T)),
+      (∀ i, same (fs i) (f i) (symRead c.body i)) → ∀ q,
+      same (offsetInputs c.body fs q) (resolveWithKeys (expand f) c a q f)
+        (resolveWithKeys (originAccesses kw c a) c a q) := by
+    intro fs f ok q
+    unfold offsetInputs expand originAccesses
+    dsimp only
+    refine sameInputs ?_ ok q
+    refine fold_three same (fun _ _ => rfl) ?_
+    intro u v w ih i r h
+    have eq : resolveWithKeys v c a r f = resolveWithKeys w c a r := sameInputs ih ok r h
+    show resolveWithKeys v c a r f ++ _ = resolveWithKeys w c a r ++ _
+    rw [eq]
+  unfold resolveInputs
+  dsimp only
+  unfold computedInputs at none_
+  refine lift _ _ ?_ p none_
+  let reads := fun f (_ : Sym) q => resolveWithKeys (expand f) c a q f ++ valueRead kw c a q
+  let deps := fun fs (_ : Sym) q => offsetInputs c.body fs q ++ [q]
+  suffices ∀ defs : List (Sym × RPlace T), ∀ (fs : Sym → List (RPlace T)) (f : Sym → List (SAccess T)),
+      (∀ i, same (fs i) (f i) (symRead c.body i)) →
+      ∀ i, same (foldKeyOrigins deps defs fs i) (foldKeyOrigins reads defs f i) (symRead c.body i) from
+    this c.body.inlineOffsets (fun _ => []) (symRead c.body) (fun _ _ => rfl)
+  intro defs
+  induction defs with
+  | nil => exact fun _ _ h => h
+  | cons pair rest ih =>
+    obtain ⟨j,q⟩ := pair
+    intro fs f ok
+    rw [foldKeyOrigins,foldKeyOrigins]
+    apply ih
+    intro i
+    split
+    · intro h
+      cases (List.append_eq_nil_iff.mp h).2
+    · exact ok i
+
 theorem resolveInputs_read {T : Type} {c : Ctx T} {a : AState T} {kw : ReadWidths}
     {p : RPlace T} {s : SAccess T} (mem : s ∈ resolveInputs kw c a p) : s.kind = .read := by
   rcases resolveInputs_cases mem with h | ⟨q,_,h | h⟩
@@ -1541,15 +1632,23 @@ def directKeysOrdered (tc : TypeCells Ty) (b : Body Ty) :
         | _ => true) &&
       directKeysOrdered tc b (i :: prior) rest
 
+/-- An offset read inside its event belongs to a later update argument. No
+other place of an event reaches one: an update's target, the range a formation
+adds, and every place of another event, its guard's included, are resolved
+with offsets read before the event. -/
+def Ev.offsetsEager (tc : TypeCells Ty) (b : Body Ty) (e : Ev Ty) : Bool :=
+  let eager := fun q => (computedInputs b b.inlineOffsets q).isEmpty
+  match e with
+  | .update p _ _ _ => eager p
+  | .formRange _ q lo hi => eager q && (b.placeTy tc q).all fun t => eager (q.extend [.range t lo hi])
+  | e => (e.places ++ e.guardPlaces).all eager
+
 /-- A capture has one source. Computed offsets cannot shadow a
 binding, a direct byte operand or a previous computed offset. -/
 def originsFormed (tc : TypeCells Ty) (b : Body Ty) : Bool :=
   directKeysOrdered tc b [] b.directKeys &&
     (decide (b.inlineOffsets.map Prod.fst).Nodup &&
-      -- An inline offset belongs to a later update argument. A guard
-      -- cannot refer to an occurrence inside that argument.
-      b.nodes.all fun node => node.evs.all fun e => e.guardPlaces.all fun q =>
-        (computedInputs b b.inlineOffsets q).isEmpty) &&
+      b.nodes.all fun node => node.evs.all (Ev.offsetsEager tc b)) &&
     (b.inlineOffsets.all fun x => (b.keyVar? x.1).isNone &&
       !(b.directKeys.map Prod.fst).contains x.1)
 
@@ -1691,6 +1790,14 @@ theorem callsTyped_origins {tc : TypeCells Ty} {prog : OwnProgram Ty} {fn : Nat}
     {b : Body Ty} (ht : callsTyped tc prog = true) (hb : prog[fn]? = some b) :
     directKeysOrdered tc b [] b.directKeys = true :=
   (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (callsTyped_formedOrigins ht hb)).1).1
+
+/-- No place of a checked event but a later update argument's reaches a
+computed offset (`Ev.offsetsEager`). -/
+theorem callsTyped_eager {tc : TypeCells Ty} {prog : OwnProgram Ty} {fn : Nat}
+    {b : Body Ty} {node : Node Ty} {e : Ev Ty} (ht : callsTyped tc prog = true) (hb : prog[fn]? = some b)
+    (hn : node ∈ b.nodes) (he : e ∈ node.evs) : e.offsetsEager tc b = true := by
+  have all := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (callsTyped_formedOrigins ht hb)).1).2
+  exact List.all_eq_true.mp (List.all_eq_true.mp (Bool.and_eq_true_iff.mp all).2 node hn) e he
 
 /-- The event and each of its operands are typed at the same program point. -/
 theorem callsTyped_at {tc : TypeCells Ty} {prog : OwnProgram Ty} {fn : Nat}

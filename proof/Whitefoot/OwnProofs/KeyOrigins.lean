@@ -140,15 +140,14 @@ theorem originAccesses_saved (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty)
   rw [((directKeysOrdered_lookup ordered).2 i q here).2.1] at saved
   cases saved
 
-/-- A valid access through a direct key checks the entire operand,
-including every key inside it. Reapplying this result gives the same
+/-- The judgment of a place's keys checks the entire operand of each direct
+one, including every key inside it. Reapplying this result gives the same
 check at any depth in the dependency order. -/
-theorem access_direct_operand {c : Ctx Ty} {st : AState Ty}
+theorem key_direct_operand {c : Ctx Ty} {st : AState Ty}
     (ordered : directKeysOrdered c.tc c.body [] c.body.directKeys = true)
-    {p q : RPlace Ty} {i : Sym} (clean : accessRejection c st p = none)
+    {p q : RPlace Ty} {i : Sym} (valid : keyRejection c st p = none)
     (step : .key i ∈ (writtenSteps c p).2) (mem : (i, q) ∈ c.body.directKeys) :
     accessRejection c st q = none := by
-  have valid := (Option.or_eq_none_iff.mp clean).2
   obtain ⟨_, saved, found⟩ := (directKeysOrdered_lookup ordered).2 i q mem
   apply Option.or_eq_none_iff.mpr
   refine ⟨key_operand_valid valid step (by simp only [Body.keyOperand?, saved, found]), ?_⟩
@@ -176,6 +175,14 @@ theorem access_direct_operand {c : Ctx Ty} {st : AState Ty}
     simp only [eq] at clear
     exact clear
   | _ => rfl
+
+/-- So does a valid access of the place. -/
+theorem access_direct_operand {c : Ctx Ty} {st : AState Ty}
+    (ordered : directKeysOrdered c.tc c.body [] c.body.directKeys = true)
+    {p q : RPlace Ty} {i : Sym} (clean : accessRejection c st p = none)
+    (step : .key i ∈ (writtenSteps c p).2) (mem : (i, q) ∈ c.body.directKeys) :
+    accessRejection c st q = none :=
+  key_direct_operand ordered (Option.or_eq_none_iff.mp clean).2 step mem
 
 end Kernel
 

@@ -1,4 +1,5 @@
-import Whitefoot.OwnProofs.KeyFirst
+import Whitefoot.OwnProofs.FirstAccess
+import Whitefoot.TypingStatements
 import Whitefoot.KeyTapes
 import Whitefoot.OwnProofs.EventCut
 import Fixtures.OwnershipCounterexamples
@@ -23,8 +24,8 @@ private def withLo : AState T := { live with live := "lo" :: "other" :: live.liv
 private def named := ctx slice [(1, "lo")]
 
 example : (expanded named withLo ordinary).head? = some endpoint ∧
-    (expanded named withLo target).head? = some endpoint ∧ Grounded named withLo endpoint :=
-  ⟨rfl, rfl, .inl (.live List.mem_cons_self)⟩
+    (expanded named withLo target).head? = some endpoint ∧ First named withLo endpoint :=
+  ⟨rfl, rfl, .live List.mem_cons_self⟩
 
 private def seg := at_ "data" [.segAll "Segments<u8>"]
 private def segCtx : Ctx T :=
@@ -35,8 +36,8 @@ private def segCtx : Ctx T :=
 private def extent := wordRead (resolve live (B "data")) (B "data") Layout.cap
 
 example : ([ordinary, target, target].flatMap (expanded segCtx withLo))[3]? =
-    some extent ∧ Grounded segCtx live extent := by
-  refine ⟨rfl, .inl (.at_ (by decide) rfl rfl ?_ (.inl ⟨"data", rfl⟩))⟩
+    some extent ∧ First segCtx live extent := by
+  refine ⟨rfl, .at_ (by decide) rfl rfl ?_ (.inl ⟨"data", rfl⟩)⟩
   intro _ x h
   have eq : some "data" = some x := h
   cases eq
@@ -65,13 +66,12 @@ private def event : Ev T := .read target
    live.readable "lo", withLo.readable "lo"]
   [true, true, true, true, false, true]
 
-private theorem deadHead : (expanded named live target).head? = some endpoint ∧ ¬ Grounded named live endpoint := by
+private theorem deadHead : (expanded named live target).head? = some endpoint ∧ ¬ First named live endpoint := by
   refine ⟨rfl, ?_⟩
-  rintro (h | ⟨_, _, _, _, _, h⟩)
-  · cases h with
-    | held h => obtain ⟨_, h, _⟩ := h; cases h
-    | live h => simp [live] at h
-  · cases congrArg SAccess.subject h
+  intro h
+  cases h with
+  | held h => obtain ⟨_, h, _⟩ := h; cases h
+  | live h => simp [live] at h
 
 private theorem outerNamed : (∀ p ∈ event.places, Named named live p) ∧
     (∀ i ∈ event.captures, ∀ x, named.body.syms.find? (·.1 == i) = some x →
@@ -116,7 +116,7 @@ namespace KeyFirstTesting
 open Kernel OwnFixture OwnCounter FirstAccess
 
 example : (expanded (ctx slice) live target).head? = some byteRead ∧
-    Grounded (ctx slice) live byteRead := by
+    First (ctx slice) live byteRead := by
   refine ⟨rfl, firstExpanded (kw := oneRead) (p := target) rfl
     (fun p => p = target ∨ p = slice) (.inl rfl) ?_ ?_ rfl⟩
   · rintro p (rfl | rfl)
@@ -191,7 +191,7 @@ private theorem missingEndpoint :
       (∀ i ∈ (Ev.read p).captures, ∀ x, c.body.syms.find? (·.1 == i) = some x →
         a.readable x.2 = true) →
       (expanded c a p ++ valueRead oneRead c a p).head? = some sa →
-      Grounded c a sa) := by
+      First c a sa) := by
   intro first
   exact deadHead.2 (first named live target endpoint rfl rfl rfl outerNamed.1 outerNamed.2 rfl)
 

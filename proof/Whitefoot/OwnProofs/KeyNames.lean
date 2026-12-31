@@ -39,7 +39,16 @@ def Ev.checksInputs (e : Ev Ty) (b : Body Ty) (p : RPlace Ty) : Prop :=
   p.keyInputs b.inputPlaces ⊆ e.keyInputs b
 
 theorem Ev.checksInputs_start (member : p ∈ e.places ++ e.guardPlaces) : e.checksInputs b p :=
-  fun _ h => List.mem_flatMap.mpr ⟨p, member, h⟩
+  fun _ h => List.mem_append_left _ (List.mem_flatMap.mpr ⟨p, List.mem_append_left _ member, h⟩)
+
+/-- A computed offset reached from a place of the event is an input itself,
+and so are its keys. -/
+theorem Ev.checksInputs_offset (member : p ∈ e.places ++ e.guardPlaces)
+    (used : q ∈ computedInputs b b.inlineOffsets p) : q ∈ e.keyInputs b ∧ e.checksInputs b q := by
+  have here : q ∈ (e.places ++ e.guardPlaces).flatMap (computedInputs b b.inlineOffsets) :=
+    List.mem_flatMap.mpr ⟨p, member, used⟩
+  exact ⟨List.mem_append_right _ here, fun _ h =>
+    List.mem_append_left _ (List.mem_flatMap.mpr ⟨q, List.mem_append_right _ here, h⟩)⟩
 
 theorem Ev.checksInputs_step [DecidableEq Ty] (order : directKeysOrdered tc b [] b.directKeys = true)
     (checked : e.checksInputs b p) (use : .key i ∈ p.steps) (defn : (i, q) ∈ b.directKeys) :

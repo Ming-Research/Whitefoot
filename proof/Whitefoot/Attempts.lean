@@ -336,10 +336,13 @@ def RPlace.keyInputs (prior : Sym → List (RPlace Ty)) (p : RPlace Ty) : List (
     | .key i => prior i
     | _ => []
 
-/-- Only uses of a direct definition evaluate its operand [OP-4]. -/
+/-- Only uses of a direct definition evaluate its operand [OP-4]. The place
+of a computed offset is evaluated where it is used too, with its own keys. -/
 def Ev.keyInputs (e : Ev Ty) (b : Body Ty) : List (RPlace Ty) :=
   let inputs := foldKeyOrigins (fun prior _ p => p.keyInputs prior ++ [p]) b.directKeys (fun _ => [])
-  (e.places ++ e.guardPlaces).flatMap (RPlace.keyInputs inputs)
+  let places := e.places ++ e.guardPlaces
+  let offsets := places.flatMap (computedInputs b b.inlineOffsets)
+  (places ++ offsets).flatMap (RPlace.keyInputs inputs) ++ offsets
 
 def Ev.capturesIn (e : Ev Ty) (b : Body Ty) : List Sym :=
   e.captures ++ (e.keyInputs b).flatMap (·.steps.flatMap StepR.syms)

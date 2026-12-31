@@ -1817,15 +1817,24 @@ def offsetInputs (b : Body Ty) (prior : Sym → List (RPlace Ty)) (p : RPlace Ty
 def computedInputs (b : Body Ty) (defs : List (Sym × RPlace Ty)) (q : RPlace Ty) :=
   offsetInputs b (foldKeyOrigins (fun prior _ p => offsetInputs b prior p ++ [p]) defs (fun _ => [])) q
 
-/-- The later argument reads each computed offset at its use, after the take.
-This list is for the overlap comparison only. -/
+/-- A later argument reads each of its computed offsets when it is evaluated:
+after the take, if the target is taken, and after the consumptions of the
+arguments before it. Its place has to hold a value then [OWN-17, REF-2]. -/
+def laterOffsetRejections (c : Ctx Ty) : AState Ty → List (Arg Ty) → List OwnRejection
+  | _, [] => []
+  | st, x :: rest =>
+    (match x with
+      | .ref q | .own (.use q _) => (computedInputs c.body c.body.inlineOffsets q).filterMap (accessRejection c st)
+      | .own (.lit _) => []) ++
+    laterOffsetRejections c (match x with | .own l => (useLeaf c st l).1 | .ref _ => st) rest
+
+/-- No read of a later argument's resolution, a computed offset's included, is
+of the taken target. This list is for the overlap comparison only. -/
 def offsetChecks (c : Ctx Ty) (st : AState Ty) (target : RPlace Ty) (args : List (Arg Ty)) :=
-  let valid := fun q =>
-    ((computedInputs c.body c.body.inlineOffsets q).all fun p => (accessRejection c st p).isNone) &&
-    (resolveInputs oneRead c st q).all fun a =>
-      (resolve st target).all fun l => a.locs.all fun r => !overlapsLoc c.tc c.proves l r
+  let apart := fun q => (resolveInputs oneRead c st q).all fun a =>
+    (resolve st target).all fun l => a.locs.all fun r => !overlapsLoc c.tc c.proves l r
   args.all fun
-    | .ref q | .own (.use q _) => valid q
+    | .ref q | .own (.use q _) => apart q
     | .own (.lit _) => true
 
 /-- A later argument can read a key before reaching its own place.
@@ -1848,19 +1857,22 @@ evaluated [OP-12], so a reference whose path or a prefix of it was taken is
 invalid there [REF-2]: they are judged as a call's arguments after a
 consumption of the target. The callee's result then goes to the target, so no
 place holds no value after the update, and its effect on the state after it is
-a write (`evStep`). A target whose type has copy is only read. A key can also read a place
-the take emptied without using a saved reference [OWN-17]. Compare the
-locations read to form and use each key against the take [OWN-7]. -/
+a write (`evStep`). A target whose type has copy is only read. Either way each
+computed offset is judged where its argument is evaluated
+(`laterOffsetRejections`). A key can also read a place the take emptied
+without using a saved reference [OWN-17]. Compare the locations read to form
+and use each key against the take [OWN-7]. -/
 def laterArgumentRejections (c : Ctx Ty) (st : AState Ty) : Ev Ty → List OwnRejection
   | .update p _ args _ =>
-    if targetConsumed c p then
-      let taken := (resolve st p).foldl (fun s l =>
+    let first := if targetConsumed c p then
+      (resolve st p).foldl (fun s l =>
         s.invalidate c (.consume l) "the update took its path or a prefix of it before this argument") st
-      let errors := (callStep c taken args [] []).2
-      if errors.isEmpty && !laterKeysApart c st p args then
-        [c.reject "OWN-17" "a later argument reads the taken target"]
-      else errors
-    else []
+      else st
+    let errors := (if targetConsumed c p then (callStep c first args [] []).2 else []) ++
+      laterOffsetRejections c first args
+    if targetConsumed c p && errors.isEmpty && !laterKeysApart c st p args then
+      [c.reject "OWN-17" "a later argument reads the taken target"]
+    else errors
   | _ => []
 
 theorem laterArgumentChecks {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty}
@@ -1870,11 +1882,26 @@ theorem laterArgumentChecks {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty}
     (callStep c ((resolve st p).foldl (fun s l =>
       s.invalidate c (.consume l) "the update took its path or a prefix of it before this argument") st)
       args [] []).2 = [] ∧ laterKeysApart c st p args = true := by
-  simp only [laterArgumentRejections, take, ↓reduceIte] at ok
+  simp only [laterArgumentRejections, take, ↓reduceIte, Bool.true_and] at ok
   split at ok
   · contradiction
   · rename_i h
-    exact ⟨ok, by simpa [ok] using h⟩
+    rw [ok] at h
+    exact ⟨(List.append_eq_nil_iff.mp ok).1, by simpa using h⟩
+
+/-- An accepted update's computed offsets are each judged in the state its
+argument is evaluated in, whether or not the target is taken. -/
+theorem laterOffsetsJudged {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty}
+    {f : Nat} {args : List (Arg Ty)} {ws}
+    (ok : laterArgumentRejections c st (.update p f args ws) = []) :
+    laterOffsetRejections c (if targetConsumed c p then
+      (resolve st p).foldl (fun s l =>
+        s.invalidate c (.consume l) "the update took its path or a prefix of it before this argument") st
+      else st) args = [] := by
+  simp only [laterArgumentRejections] at ok
+  split at ok
+  · contradiction
+  · exact (List.append_eq_nil_iff.mp ok).2
 
 /-- The rejections of the later arguments of a body's in-place updates, each
 at the state its event is reached in, over the settled pass. -/

@@ -448,11 +448,10 @@ theorem GuardReads.attempts_checked {C P Ty : Type} [Code C P] [DecidableEq Ty] 
   obtain ⟨outer, inside, member⟩ := List.mem_flatMap.mp member
   let kw := keyWidths (R.val m f)
   have guardOnly : computedInputs b b.inlineOffsets outer = [] := by
-    have formed := callsTyped_formedOrigins reach.1.2.2.2.1 body
-    have all := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp formed).1).2
-    have nodes := (Bool.and_eq_true_iff.mp all).2
-    have atEv := List.all_eq_true.mp (List.all_eq_true.mp nodes node (List.mem_of_getElem? atNode)) event eventMem
-    exact List.isEmpty_iff.mp (List.all_eq_true.mp atEv outer inside)
+    have eager : ((Ev.atomicBegin x p guard).places ++ (Ev.atomicBegin x p guard).guardPlaces).all
+        (fun q => (computedInputs b b.inlineOffsets q).isEmpty) = true :=
+      callsTyped_eager reach.1.2.2.2.1 body (List.mem_of_getElem? atNode) eventMem
+    exact List.isEmpty_iff.mp (List.all_eq_true.mp eager outer (List.mem_append_right _ inside))
   -- Keep the actual supplying place, even when the outer map and the
   -- operand have different roots and the range contains another key.
   have supply : ∃ g, source g ∧ accessRejection ctx stateIn g = none ∧
@@ -514,6 +513,9 @@ theorem GuardReads.attempts_checked {C P Ty : Type} [Code C P] [DecidableEq Ty] 
       rotate_left
       · simp only [accessHeld, Option.all_some, keyHeld] at held
         split at held
+        · first
+            | contradiction
+            | (rename_i empty; cases empty)
         · obtain ⟨_,_,ok⟩ := any_witness held
           have value := (Bool.and_eq_true_iff.mp ok).2
           simp only [get] at value

@@ -997,7 +997,6 @@ public import Whitefoot.OwnProofs.OwedRetire
 public import Whitefoot.OwnProofs.StaticAccesses
 public import Whitefoot.OwnProofs.KeyOrigins
 public import Whitefoot.OwnProofs.KeyNames
-public import Whitefoot.OwnProofs.KeyFirst
 public import Whitefoot.OwnProofs.EntryOverlap
 public import Whitefoot.OwnProofs.Cover
 public import Whitefoot.OwnProofs.CallAccess
