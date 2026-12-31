@@ -80,7 +80,7 @@ theorem orderedValues {b : Started SiteCode} {env : Env} {ty : SourceTyping}
     exact found
   refine ⟨straight, fun x => (inputs.alignedAt run (Nat.le_refl n)).homeLive reach x st f callers
     look going frames, ?_⟩
-  have row := DescribeProof.preparation_row prepares f.act
+  have row : b.code.rowAt f.point f.act = _ := DescribeProof.preparation_row prepares f.act
   refine values_of_run (seen := []) (acc := []) (k := fun refs =>
     .finish (.goto { f.point with caller := some (.launch none refs f.point.inside) })) straight rfl
     fun why stuck => owned (ms n) id why reach none_ ?_
@@ -113,7 +113,7 @@ theorem SavedReads.preparation {b : Started SiteCode} {env : Env}
         caller := some (.launch none (names.map fun x => (x, value x)) f.point.inside) } ∧
       Preparation b env ms j st g := by
   obtain ⟨reach, live, found, pending, mode, callers, frames⟩ := frame
-  have row := DescribeProof.preparation_row prepares f.act
+  have row : b.code.rowAt f.point f.act = _ := DescribeProof.preparation_row prepares f.act
   let next : List (String × Held) → SourcePt := fun refs =>
     { f.point with caller := some (.launch none refs f.point.inside) }
   have ran := reads.run next [] []
@@ -301,7 +301,7 @@ theorem PreparedReads.ofPrefix {R : Realized (Started SiteCode) SourcePt Ty} {ty
     ∃ value, PreparedReads st.reach (ms n).store (homeIn f.point.inside f.act) names value := by
   obtain ⟨straight, live, bound⟩ := orderedValues inputs owned run frame room prepares
   obtain ⟨value, reads⟩ := SavedReads.ofPrefix inputs owned run frame room prepares
-  have row := DescribeProof.preparation_row prepares f.act
+  have row : R.code.code.rowAt f.point f.act = _ := DescribeProof.preparation_row prepares f.act
   have tried := (attempts (ms n) id st f fn j c a node frame point found).1
   change (R.code.code.rowAt f.point f.act).attemptsAll _ _ _ _ = true at tried
   rw [row] at tried
