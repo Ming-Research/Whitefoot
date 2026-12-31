@@ -142,20 +142,21 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
   {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
 
 /-- What a frame's activation was entered with holds no reference into it, whatever
-its strand does. -/
+its strand waits for, once the strand owes no cleanup. -/
 theorem waiting_outside (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
-    (never : EntryRecords.NoTransfer R src start received prior)
     (ex : Execution (R.started src start received) env (m :: prior)) (live : m.ended = none) {s : StrandId}
     {st : Strand SourcePt} (found : m.strand? s = some st) {f : Frame SourcePt} (mem : f ∈ st.frames)
+    (calm : st.pending = [])
     (read : f.readAct = f.act) :
     EntryRecords.OutsideRefs (R.reading src m prior s f).entry f.readAct := by
   have here := List.mem_of_find?_eq_some found
-  obtain ⟨r, record, outside⟩ := EntryRecords.frames_recorded prior m (h.runsAt free (newest_reached ex)).toLandsAt never ex live st here f mem
-  have own : f.act.1 = s := (ExitHistory.frame_ids
-    (h.runsAt free (newest_reached ex)).source live here f mem).trans (ExitOthers.strand_id found)
-  rw [own, ← read] at record
-  rw [(Arrivals.reading_record record).1, read]
-  exact outside
+  have lands := h.lands free ex
+  rcases frames_arrived prior m (fun n later sub => never_overlaps (lands.earlier ex sub)) ex live st here f mem with
+    ⟨n, later, g, sub, ready, same⟩ | ⟨due, _⟩
+  · rw [ExitOthers.strand_id found] at ready
+    exact EntryRecords.outside_since_act lands ex sub ready
+      ((Others.read_ready (lands.suffix ex sub) ready).trans (same.trans read.symm))
+  · exact (due calm).elim
 
 end Kernel.FormsProof

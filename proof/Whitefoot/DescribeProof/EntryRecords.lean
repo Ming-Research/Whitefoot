@@ -566,15 +566,17 @@ theorem entry_kept_since {s : StrandId} {a : ActId} {n₁ : Machine SourcePt} {e
     exact ⟨r', now, same.trans entry⟩
 
 /-- The entry record of a waiting frame comes from an actual ready
-row. A replacement still clearing its predecessor needs no such record. -/
-theorem outside_since_ready {w : Witness R} {permits : HostPermits} {m made : Machine SourcePt}
+row of its activation, which may be a frame at another point. A replacement
+still clearing its predecessor needs no such record. -/
+theorem outside_since_act {w : Witness R} {permits : HostPermits} {m made : Machine SourcePt}
     (h : LandsAt w permits src env start received m) {prior earlier : List (Machine SourcePt)}
     (ex : Execution (R.started src start received) env (m :: prior))
-    {s : StrandId} {f : Frame SourcePt} (sub : (made :: earlier) <:+ (m :: prior))
-    (ready : Ready made s f) :
+    {s : StrandId} {f g : Frame SourcePt} (sub : (made :: earlier) <:+ (m :: prior))
+    (ready : Ready made s g) (own : g.readAct = f.readAct) :
     OutsideRefs (R.reading src m prior s f).entry f.readAct := by
-  obtain ⟨first, found⟩ := Option.isSome_iff_exists.mp
-    (ready_recorded (R := R) (src := src) (execution_suffix _ made earlier ex sub) ready)
+  have recorded := ready_recorded (R := R) (src := src) (execution_suffix _ made earlier ex sub) ready
+  rw [own] at recorded
+  obtain ⟨first, found⟩ := Option.isSome_iff_exists.mp recorded
   obtain ⟨r, record, _⟩ := entry_kept_since (R := R) (src := src) (s := s) (a := f.readAct)
     (n₁ := made) (earlier := earlier) (E := first.entry) ⟨first, found, rfl⟩ prior m ex sub
   change recordOf R src (m :: prior) s f.readAct = some r at record
@@ -584,6 +586,14 @@ theorem outside_since_ready {w : Witness R} {permits : HostPermits} {m made : Ma
   dsimp only
   rw [record]
   exact outside
+
+theorem outside_since_ready {w : Witness R} {permits : HostPermits} {m made : Machine SourcePt}
+    (h : LandsAt w permits src env start received m) {prior earlier : List (Machine SourcePt)}
+    (ex : Execution (R.started src start received) env (m :: prior))
+    {s : StrandId} {f : Frame SourcePt} (sub : (made :: earlier) <:+ (m :: prior))
+    (ready : Ready made s f) :
+    OutsideRefs (R.reading src m prior s f).entry f.readAct :=
+  outside_since_act h ex sub ready rfl
 
 /-- The reading of a frame that executes a row next has an entry store that
 holds no reference of the activation's bindings into itself. -/

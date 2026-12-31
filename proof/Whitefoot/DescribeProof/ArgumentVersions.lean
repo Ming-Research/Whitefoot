@@ -43,8 +43,7 @@ theorem arguments_separate (h : DescribePremises w permits src env entry receive
   have known := runsKnown covered formed h.static
   have then_ := soFar_before so row.before
   have landed := h.lands free then_.execution
-  have out := EntryRecords.reading_outside landed (EntryRows.noTransfer_before landed covered then_)
-    then_.execution row.ready
+  have out := EntryRecords.reading_outside landed then_.execution row.ready
   obtain ⟨_, listed⟩ := CallWriteApart.call_formed h.accepts h.reads at_.into at_.state
   exact (acts_apart h.laws at_.taken (known.states _ _ at_.state)
     (transfers_formed R src h.accepts h.reads (SPt.of g.point) st before listed) ⟨v, hv⟩).2
@@ -73,8 +72,7 @@ theorem arguments_follow (h : DescribePremises w permits src env entry received)
   have wf := known.states _ _ at_.state
   have then_ := soFar_before so row.before
   have landed := h.lands free then_.execution
-  have out := EntryRecords.reading_outside landed (EntryRows.noTransfer_before landed covered then_)
-    then_.execution row.ready
+  have out := EntryRecords.reading_outside landed then_.execution row.ready
   obtain ⟨call, listed⟩ := CallWriteApart.call_formed h.accepts h.reads at_.into at_.state
   have all := transfers_formed R src h.accepts h.reads (SPt.of g.point) st
   have ok := all before listed

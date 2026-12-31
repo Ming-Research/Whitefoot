@@ -29,7 +29,6 @@ variable {R : Reader} {src : SourceProgram} {w : Witness R} {permits : HostPermi
 theorem support_end {base c : Place} {j : Nat} {b : R.BodyTy}
     (lands : LandsAt w permits src env start received now)
     (ex : Execution (R.started src start received) env (now :: prior))
-    (direct : ∀ k l, (k :: l) <:+ prior → Direct (R.started src start received) env k)
     (calls : made.CallsOrLaunch (R.code src))
     (origin : ObservationOrigin W first made base) (h : SupportWindow W c j b)
     (fixed : ∀ x, c.root ≠ .constant x)
@@ -65,7 +64,7 @@ theorem support_end {base c : Place} {j : Nat} {b : R.BodyTy}
   cases ends with
   | body entry actual dests resume g rs ended _ =>
     have ours := (Others.read_ready (lands.earlier ex row.before).toLandsAt row.ready).symm.trans row.own
-    exact support_body lands ex direct origin h fixed addr row ours ended
+    exact support_body lands ex origin h fixed addr row ours ended
   | joined =>
     exact (none_ (joined_passes_none lands.reads (ready_sourcePhase calls row.ready) into row.row)).elim
   | inPlace _ _ _ _ _ _ _ _ _ _ _ owned =>
@@ -75,6 +74,6 @@ theorem support_end {base c : Place} {j : Nat} {b : R.BodyTy}
     subst st'
     cases waits
     · exact support_immediate lands ex origin h fixed addr row wrote
-    · exact support_waiting lands ex direct origin h fixed addr row wrote
+    · exact support_waiting lands ex origin h fixed addr row wrote
 
 end Kernel.ReferentVersions
