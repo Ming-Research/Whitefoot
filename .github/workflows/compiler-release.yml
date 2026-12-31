@@ -135,9 +135,13 @@ on:
         description: Build and package, in either mode, and publish nothing
         type: boolean
         default: false
-  # Temporary: run the dry run from a try branch; reverted after it.
   push:
-    branches: [main, 'wf-try/**']
+    branches: [main]
+    paths:
+      - .github/workflows/compiler-release.yml
+      - .github/workflows/package-acceptance.yml
+      - .github/toolchain/**
+      - tests/package-fixtures/**
   pull_request:
     paths:
       - .github/workflows/compiler-release.yml
