@@ -88,7 +88,7 @@ def HeaderNames (R : Reader) (src : SourceProgram) (ms : List (Machine SourcePt)
     HoldsInState R src PlacesNamed q b (FromHeader (est.applyAll eacts) (st.applyAll acts) h b out)
 
 theorem run_named {P : Prop} (know : FormalsApart.RunsKnown R src) (keep : ActsKeep R src ms)
-    (live : RunKeeps R src s act ms (fun _ => AtActivation act P))
+    (live : RunKeeps R src s act ms (fun _ => WithNumbers.AtActivation act P))
     (headers : HeaderNames R src ms)
     (returns : ∀ p q (a b a1 a2 : ArrivalAt (R.setting src)) before args after,
       R.Traced src s act ms p a before →
@@ -114,7 +114,7 @@ theorem run_named {P : Prop} (know : FormalsApart.RunsKnown R src) (keep : ActsK
         (incoming_named keep trace (q := q) (.headerNext e eacts h into next) at_ taken was)
   · exact returns
   · intro p a b inputs trace settled valid took read was
-    exact settled_holds know trace settled valid took read
-      (fun st state v hv cv => (traced_keeps live trace (List.suffix_refl _) st state v hv cv).2.lasts) was
+    exact settled_holds know trace settled valid took read.read
+      (fun st state v hv cv =>  (by obtain ⟨A, al⟩ := (traced_keeps live trace (List.suffix_refl _) st state v hv cv).2.1; exact ⟨A, al, fun _ h => nomatch h⟩)) was
 
 end Kernel.DescribeProof.SavedPlaces

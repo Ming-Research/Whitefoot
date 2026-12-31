@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.HeldReferences.NumberPaths
 import Whitefoot.DescribeProof.SavedPlaces.Acts
 
 /-!
@@ -19,7 +20,7 @@ reference is valid and held, or that an act before formed it, and nothing of the
 reference it was taken of, which another binding or none may hold. -/
 theorem NamedWith.source_within (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = true)
     {v : SValuation} {a : ArrivalAt σ} {made : List String}
-    (lasts : Lasts σ S v a made) (named : NamedWith S v a made) {t : RefTarget} {ref : String} {g : Held}
+    (lasts : NumberLasts S v a made) (named : NamedWith S v a made) {t : RefTarget} {ref : String} {g : Held}
     (available : (heldReferenceValid S a v ref = true ∧ S.holdersOf ref ≠ []) ∨ S.canon ref ∈ made)
     (known : S.placesKnown (S.canon ref) = true)
     (refer : ((S.tyOf (S.canon ref)).bind σ.referent).isSome = true)
@@ -31,7 +32,7 @@ theorem NamedWith.source_within (laws : StateLaws σ) {S : State σ} (wf : S.Wel
     · obtain ⟨_, al, _⟩ := lasts
       exact named.1.held laws wf al valid held
     · exact named.2 _ mem
-  have both := value known refer t one g content
+  have both := (value known refer t one g content).ordinary ordinary
   have has : S.has (S.canon ref) = true := by
     obtain ⟨_, hr⟩ := Option.isSome_iff_exists.1 refer
     obtain ⟨_, ty, _⟩ := Option.bind_eq_some_iff.1 hr
@@ -46,7 +47,7 @@ not follow from the coverage inside an edge. -/
 theorem named_edge_prefix {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     {s : StrandId} {f : Frame SourcePt}
     (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
-    (plain : R.NoLengthReferences src ∧ R.NoEntrySelections src) (types : TypesStep R src)
+    (plain : R.NoEntrySelections src) (types : WithNumbers.TypesStep R src)
     (trace : ReadsTrace (R.setting src) (R.history src))
     (point : ∀ inputs, R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs →
       HoldsInState R src SavedAt
@@ -59,8 +60,8 @@ theorem named_edge_prefix {m : Machine SourcePt} {prior : List (Machine SourcePt
     (origin : EdgeFrom R src m prior s f T a held)
     (taken : ActsTaken (R.setting src) T pre a b held out)
     {w : SValuation} (given : out w) (cover : CoversUnder (R.setting src) (T.applyAll pre) b w) :
-    ∃ made, HeldReferences.ActsKept T made (pre ++ post) ∧
-      Lasts (R.setting src) (T.applyAll pre) w b (madeAfter T made pre) ∧
+    ∃ made, HeldReferences.NumberList T made (pre ++ post) ∧
+      NumberLasts (T.applyAll pre) w b (madeAfter T made pre) ∧
       SavedWith (T.applyAll pre) w b (madeAfter T made pre) := by
   have init : T.WellFormed = true ∧ ∀ u, held u → CoversUnder (R.setting src) T a u →
       SavedAt T u a := by
@@ -81,7 +82,7 @@ theorem named_edge_prefix {m : Machine SourcePt} {prior : List (Machine SourcePt
         first (point _ stands S state)
       obtain ⟨v, hv, cv, keeps⟩ := hu.1
       have place := fun x h => before_place know.reads into first ⟨v, hv, cv⟩ (r := x) h
-      obtain ⟨⟨A, al, _⟩, typed⟩ := in_place_with True know.laws well call (callValued_values refs)
+      obtain ⟨⟨A, al, _⟩, typed⟩ := WithNumbers.in_place_with True know.laws well call (callValued_values refs)
         trace same place hu cov (by
           intro z hz cz
           obtain ⟨_, _, ⟨B, live, _⟩, saved⟩ := beforeNames z hz cz
@@ -112,7 +113,7 @@ the acts of the prefix formed. -/
 theorem source_within_prefix {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     {s : StrandId} {f : Frame SourcePt}
     (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
-    (plain : R.NoLengthReferences src ∧ R.NoEntrySelections src) (types : TypesStep R src)
+    (plain : R.NoEntrySelections src) (types : WithNumbers.TypesStep R src)
     (trace : ReadsTrace (R.setting src) (R.history src))
     (point : ∀ inputs, R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs →
       HoldsInState R src SavedAt
@@ -125,7 +126,7 @@ theorem source_within_prefix {m : Machine SourcePt} {prior : List (Machine Sourc
     (origin : EdgeFrom R src m prior s f T a held)
     (taken : ActsTaken (R.setting src) T pre a b held out)
     {w : SValuation} (given : out w) (cover : CoversUnder (R.setting src) (T.applyAll pre) b w) :
-    ∃ made, HeldReferences.ActsKept T made (pre ++ post) ∧
+    ∃ made, HeldReferences.NumberList T made (pre ++ post) ∧
       ∀ {ref : String} {t : RefTarget} {g : Held},
         (heldReferenceValid (T.applyAll pre) b w ref = true ∧ (T.applyAll pre).holdersOf ref ≠ []) ∨
           (T.applyAll pre).canon ref ∈ madeAfter T made pre →
