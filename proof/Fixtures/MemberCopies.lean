@@ -1,5 +1,5 @@
 import Fixtures.MemberProbe
-import Whitefoot.CallProof.FrameNames
+import Whitefoot.CallProof.FrameReads
 import Whitefoot.CallProof.MemberFrozen
 import Whitefoot.SiteLaunches
 
@@ -650,6 +650,7 @@ def entryOf (steps : List Turn) (now : Store) (y : StrandId) (act : ActId) (i : 
   let some f := st.frames.head? | return false
   let some (.one actual) := rootSel beginCall.post.store f.act (.refParam "s") | return false
   return f.act == act && actual == slot && g.point.fn == "work" && entryGap beginCall.pre g i slot &&
+    (FrameNames.ofFrame g).home (entryName "a") == g.readAct && g.readAct != g.act &&
     selectedSlot g beginCall.pre.store beginCall.post.store i slot &&
     selectedSlot g beginCall.pre.store now i slot &&
     !selectedSlot g beginCall.pre.store now (1 - i) slot
@@ -736,7 +737,7 @@ def reboundEntry (m : Machine SourcePt) (g : Frame SourcePt) (slot : Place) : Bo
   let some (.one atEntry) := rootSel viewed names.act (.refParam "a") | return false
   let some (.ref current _) := viewed.root? (.binding names.act "a") | return false
   let some (.one wrong) := rootSel m.store outer.act (.refParam "a") | return false
-  return names.home saved == owner.act && names.home "a" == g.act &&
+  return names.home saved == owner.act && g.readAct == owner.act && names.home "a" == g.act &&
     (m.store.root? (.binding g.act saved)).isNone &&
     atEntry.renamed names.exchange == x && current.renamed names.exchange == y &&
     wrong == z && wrong != x && x != y && slot.root == y.root &&

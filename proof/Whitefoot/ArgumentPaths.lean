@@ -368,6 +368,37 @@ attribute [local instance] PointReading.own
 set_option allowUnsafeReducibility true
 attribute [local reducible] Frame.readAct
 
+/-- For a frame at a point: the activation whose binding each root of a path
+of its code names. `saved` is the one that keeps what its function was passed
+on entry (`entryName`). A member of an overlap site is a statement of the
+function that reached the site, and names what that function was passed, which
+the member's own activation does not hold [PAR-1, REF-1]. Its own bindings and
+those it inherits can have other owners, so the root is asked for. Every step
+after the root reads the machine's store as it is. -/
+class RootReading (P : Type) where
+  act : P → ActId → SRoot → ActId
+  saved : P → ActId → ActId
+  saved_eq : ∀ p a x, act p a (.refParam x) = saved p a
+
+/-- Each root is read in the frame's own activation, as code whose sites have
+no members reads it. -/
+@[reducible] instance (priority := low) RootReading.own (P : Type) : RootReading P where
+  act _ a _ := a
+  saved _ a := a
+  saved_eq _ _ _ := rfl
+
+/-- The activation a root of a path of the frame's code is read in. -/
+@[reducible] def Frame.rootAct [RootReading P] (f : Frame P) (x : SRoot) : ActId := RootReading.act f.point f.act x
+
+/-- The activation that keeps what the frame's function was passed. -/
+@[reducible] def Frame.savedAct [RootReading P] (f : Frame P) : ActId := RootReading.saved f.point f.act
+
+/-- What path `a` selects at frame `fr` of machine `m`, its root read in the
+activation that owns it (`Frame.rootAct`). -/
+def Realization.selectedRoot [RootReading P] [DecidableEq T] (r : Realization T P) (m : Machine P) (fr : Frame P)
+    (fn : String) (i : Nat) (a : CodePath) : Option Sel :=
+  (r.states fn i).selected (r.val m fr) m.store (fr.rootAct a.root) (r.targets m fr) a
+
 /-- The step of strand `s` at machine `m₀` runs a row of frame `g` and gives
 machine `m₁`, in which activation `act` has begun: no frame of `m₀` is of it
 and one of `m₁` is. -/
@@ -468,29 +499,32 @@ the reference passed was formed from: what the parameter's referent is in the
 store after the call begins what the path selected at the call [REF-1]. A
 reference to a page holds the elements the page had when it was formed, and its
 path selects those placed since as well [REF-4]. -/
-def PassedPaths [DecidableEq T] (r : Realization T P) (m₀ : Machine P) (g : Frame P) (gn : String) (k : Nat)
+def PassedPaths [RootReading P] [DecidableEq T] (r : Realization T P) (m₀ : Machine P) (g : Frame P) (gn : String) (k : Nat)
     (callee : Boundary T K) (args : List CallArg) (m₁ : Machine P) (act : ActId) (ch : String → CodePath) : Prop :=
   ∀ x paths, callee.argument args x = some (.ref paths) → ch x ∈ paths ∧
-    ∃ u u', r.selectedAt m₀ g gn k (ch x) = some u' ∧ rootSel m₁.store act (.refParam x) = some u ∧ u.IsPrefix u'
+    ∃ u u', r.selectedRoot m₀ g gn k (ch x) = some u' ∧ rootSel m₁.store act (.refParam x) = some u ∧ u.IsPrefix u'
 
 /-- Path `a` of frame `g`, at node `k` of function `gn`, goes on selecting `u`
 in the store `now`: under the values the frame has at machine `m₀`, and with
 its references as they are there (`Store.recall`), the path meets its bounds
 and shapes and selects what `u` begins (`Sel.IsPrefix`). A page's path selects
 the elements placed at the window's end since as well [REF-4, OP-10]. -/
-def Realization.StillSelects [DecidableEq T] (r : Realization T P) (m₀ : Machine P) (g : Frame P) (gn : String)
+def Realization.StillSelects [RootReading P] [DecidableEq T] (r : Realization T P) (m₀ : Machine P) (g : Frame P) (gn : String)
     (k : Nat) (now : Store) (a : CodePath) (u : Sel) : Prop :=
   ∃ l u', (r.states gn k).resolve a = some l ∧
-    l.heldAt (r.states gn k).tc (r.val m₀ g) (m₀.store.recall now g.act) g.act (r.targets m₀ g) = true ∧
-    l.targetHeld (r.states gn k).tc (r.val m₀ g) (m₀.store.recall now g.act) g.act (r.targets m₀ g) = true ∧
-    l.select (r.states gn k).tc (r.val m₀ g) (m₀.store.recall now g.act) g.act (r.targets m₀ g) = some u' ∧
+    l.heldAt (r.states gn k).tc (r.val m₀ g) (m₀.store.recall now (g.rootAct a.root)) (g.rootAct a.root)
+      (r.targets m₀ g) = true ∧
+    l.targetHeld (r.states gn k).tc (r.val m₀ g) (m₀.store.recall now (g.rootAct a.root)) (g.rootAct a.root)
+      (r.targets m₀ g) = true ∧
+    l.select (r.states gn k).tc (r.val m₀ g) (m₀.store.recall now (g.rootAct a.root)) (g.rootAct a.root)
+      (r.targets m₀ g) = some u' ∧
     u.IsPrefix u'
 
 /-- What a call at node `k` of frame `g` at machine `m₀` passed the activation
 `act` that it leaves in `m₁`: each reference argument was formed from a path of
 its set that selects it in `m₁`, for each parameter whose argument is kept, and
 only a reference argument gives a parameter a referent. -/
-abbrev PassedPathsStand [DecidableEq T] (r : Realization T P) (m₀ : Machine P) (g : Frame P) (gn : String) (k : Nat)
+abbrev PassedPathsStand [RootReading P] [DecidableEq T] (r : Realization T P) (m₀ : Machine P) (g : Frame P) (gn : String) (k : Nat)
     (callee : Boundary T K) (args : List CallArg) (m₁ : Machine P) (act : ActId) : Prop :=
   (∃ ch, PassedPaths r m₀ g gn k callee args m₁ act ch ∧
     ∀ x paths, callee.argument args x = some (.ref paths) →
@@ -507,7 +541,7 @@ call's other arguments among them, and chapter 9 judges neither. Where a member
 overlaps the caller, the path selects it there for each parameter the callee's
 row names (`ParamKept`). Only a reference argument gives a parameter a
 referent. -/
-def PassedPathsStandAt [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realization T P)
+def PassedPathsStandAt [RootReading P] [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realization T P)
     (m : Machine P) : Prop :=
   ∀ (m₀ : Machine P) (s : StrandId) (st : Strand P) (g : Frame P) (m₁ : Machine P) (act : ActId) (gn : String)
     (k : Nat) (gf : Fn T K) (gb : BodyView T) (site : CallSite) (callee : Boundary T K),
@@ -517,7 +551,7 @@ def PassedPathsStandAt [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : Pr
 
 /-- The part of `PassedPathsStandAt` about the steps that arrive at `m`: each
 call that begins an activation there passed it paths that stand. -/
-def PassedPathsArriveAt [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realization T P)
+def PassedPathsArriveAt [RootReading P] [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realization T P)
     (m : Machine P) : Prop :=
   ∀ (m₀ : Machine P) (s : StrandId) (st : Strand P) (g : Frame P) (act : ActId) (gn : String) (k : Nat)
     (gf : Fn T K) (gb : BodyView T) (site : CallSite) (callee : Boundary T K),
@@ -539,7 +573,7 @@ an overlapped run's start of its members [WAIT-2], the value for the starter;
 and in the entry's first activation, the value at the body's entry node.
 Where the body assigns a value parameter that a position names, the reading
 names the assigned value apart. -/
-def CoverPositionsBy [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
+def CoverPositionsBy [RootReading P] [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
     (r : Realization T P) (n : Machine P) (earlier : Machine P → StrandId → Machine P → Prop) : Prop :=
   ∀ (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K) (b : BodyView T),
     RunningFrame c env n s st fr → AtNode prog r fr.point fn i f b →
@@ -560,11 +594,11 @@ def CoverPositionsBy [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c
       (r.states fn b.entry).resolve cv = some (.path ⟨.refParam x, us⟩) →
       SamePositions (r.val n fr) (r.val (Machine.start c) (startFrame c)) ts us)
 
-def CoverPositionsFrom [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
+def CoverPositionsFrom [RootReading P] [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
     (r : Realization T P) (n : Machine P) (earlier : Machine P → Machine P → Prop) : Prop :=
   CoverPositionsBy c env prog r n fun u _ v => earlier u v
 
-def CoverPositionsKeptAt [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
+def CoverPositionsKeptAt [RootReading P] [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
     (r : Realization T P) (n : Machine P) : Prop :=
   CoverPositionsFrom c env prog r n (fun _ m₁ => Reaches c env m₁ n)
 
@@ -617,24 +651,24 @@ whose argument is kept (`ParamKept`). The
 references of that store are well formed for the caller. An overlapped run's
 member has its starter's referents [WAIT-2], and the entry's first activation
 those it began with. -/
-def ActivationKeepsArguments [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
+def ActivationKeepsArguments [RootReading P] [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
     (r : Realization T P) (ms : Nat → Machine P) (p : Nat) (act : ActId) : Prop :=
   ∀ (q : Nat) (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K)
     (b : BodyView T), q ≤ p → RunningFrame c env (ms q) s st fr → fr.act = act →
     AtNode prog r fr.point fn i f b →
     (∀ j s₀ st₀ g gn k gf gb site, BeginsAt c env (ms j) s₀ st₀ g (ms (j + 1)) fr.act → j < q →
       AtNode prog r g.point gn k gf gb → (gb.node k).callSite? = some site → site.callee = fn →
-      heldWellFormed ((ms j).store.recall (ms p).store g.act) g.act = true ∧
+      heldWellFormed ((ms j).store.recall (ms p).store g.savedAct) g.savedAct = true ∧
       ∃ ch, PassedPaths r (ms j) g gn k f.boundary site.args (ms (j + 1)) fr.act ch ∧
         ∀ w cv x u, (w, cv) ∈ comparedCovers f.boundary → cv.root = .refParam x →
           rootSel (ms q).store fr.act (.refParam x) = some u →
           (∃ paths, f.boundary.argument site.args x = some (.ref paths)) ∧
           (u.RootsIn fun R => (ms q).store.recalls (ms p).store fr.act R = false ∧
-            (ms j).store.recalls (ms p).store g.act R = false) ∧
+            (ms j).store.recalls (ms p).store (g.rootAct (ch x).root) R = false) ∧
           (ParamKept (ms p) f.boundary x → r.StillSelects (ms j) g gn k (ms p).store (ch x) u)) ∧
     (∀ j s₀ st₀ g k, BeginsAt c env (ms j) s₀ st₀ g (ms (j + 1)) fr.act → j < q →
       AtNode prog r g.point fn k f b → (b.node k).callSite? = none →
-      SameReferents f.boundary (ms p).store (ms q).store fr.act (ms j).store g.act) ∧
+      SameReferents f.boundary (ms p).store (ms q).store fr.savedAct (ms j).store g.savedAct) ∧
     (fr.act = (startFrame (P := P) c).act →
       SameReferents f.boundary (ms p).store (ms q).store fr.act (Machine.start c : Machine P).store (startFrame (P := P) c).act)
 
@@ -643,7 +677,7 @@ def ActivationKeepsArguments [DecidableEq T] [TypeSys T] [ContractReads K] [Code
 (`Realization.StillSelects`), where the parameter's argument is kept
 (`ParamKept`). It speaks of an activation a call node began,
 whether or not one of its frames has run. -/
-def ActivationPathsKept [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
+def ActivationPathsKept [RootReading P] [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
     (r : Realization T P) (ms : Nat → Machine P) (p : Nat) (act : ActId) : Prop :=
   ∀ j s st g gn k gf gb site f b, BeginsAt c env (ms j) s st g (ms (j + 1)) act → j < p →
     AtNode prog r g.point gn k gf gb → (gb.node k).callSite? = some site → prog.fn? site.callee = some f →

@@ -79,10 +79,11 @@ def OverlapAt.NamesStorage [DecidableEq T] (o : OverlapAt T) (val : Valuation) (
 operation, the host function or the function it calls included
 (`nodeContributes`), names the storage at `w` for frame `fr` of machine `m`,
 in the store `now` with the frame's references as they are at `m`. -/
-def Realization.WriteNames [DecidableEq T] (r : Realization T P) (prog : Prog T K) (m : Machine P) (fr : Frame P)
+def Realization.WriteNames [RootReading P] [DecidableEq T] (r : Realization T P) (prog : Prog T K) (m : Machine P) (fr : Frame P)
     (now : Store) (w : Place) : Prop :=
   ∃ fn i f b, AtNode prog r fr.point fn i f b ∧ i < b.nodes.length ∧ ∃ x ∈ nodeContributes prog b i, x.write = true ∧
-    (r.states fn i).NamesStorage (r.val m fr) (m.store.recall now fr.act) fr.act (r.targets m fr) x.path w
+    (r.states fn i).NamesStorage (r.val m fr) (m.store.recall now (fr.rootAct x.path.root))
+      (fr.rootAct x.path.root) (r.targets m fr) x.path w
 
 /-- Path `a`, read with the values, the references and the store `before` that
 its frame of activation `act` had, stands in the store `now` and has a step
@@ -100,13 +101,13 @@ activation `act` steps through at turn `p` (`OverlapAt.StepsThrough`): some
 path of the argument's set, where a call node began the activation, or where it
 is the entry's, which the call `e` began as the execution started
 (`EntryCallMade`). -/
-def Realization.ArgumentStorage [DecidableEq T] [Code C P] (r : Realization T P) (c : C) (env : Env)
+def Realization.ArgumentStorage [RootReading P] [DecidableEq T] [Code C P] (r : Realization T P) (c : C) (env : Env)
     (prog : Prog T K) (e : EntryCall T) (ms : Nat → Machine P) (p : Nat) (act : ActId) (w : Place) : Prop :=
   (∃ (j : Nat) (s : StrandId) (st : Strand P) (g : Frame P) (gn : String) (k : Nat) (gf : Fn T K) (gb : BodyView T)
     (site : CallSite) (paths : List CodePath) (a : CodePath),
     j < p ∧ BeginsAt c env (ms j) s st g (ms (j + 1)) act ∧ AtNode prog r g.point gn k gf gb ∧
     (gb.node k).callSite? = some site ∧ .ref paths ∈ site.args ∧ a ∈ paths ∧
-    (r.states gn k).StepsThrough (r.val (ms j) g) (ms j).store (ms p).store g.act (r.targets (ms j) g) a w) ∨
+    (r.states gn k).StepsThrough (r.val (ms j) g) (ms j).store (ms p).store (g.rootAct a.root) (r.targets (ms j) g) a w) ∨
   act = (startFrame (P := P) c).act ∧ ∃ (paths : List CodePath) (a : CodePath), .ref paths ∈ e.site.args ∧ a ∈ paths ∧
     e.state.StepsThrough e.val (Machine.start c : Machine P).store (ms p).store e.act (fun _ => none) a w
 
@@ -133,7 +134,7 @@ immutable root admits reads only [EXEC-2], and one of these holds.
   it made a call names it: an update's target is one [OP-12].
 
 A release ends only what no argument in use names [STOR-3, FN-10]. -/
-def StorageChangesNamedAt [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realization T P)
+def StorageChangesNamedAt [RootReading P] [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realization T P)
     (e : EntryCall T) (ms : Nat → Machine P) (p : Nat) : Prop :=
   ∀ (act : ActId) (w : Place), InUse c env ms (p + 1) act → r.ArgumentStorage c env prog e ms p act w →
     (∀ fn i, Store.KeepsStorage (r.states fn i).tc (ms p).store (ms (p + 1)).store w) ∨
@@ -202,7 +203,7 @@ members were taken, so it speaks of the parameters the rows name (`ParamKept`):
 PAR-1 leaves a read of a contract out of what it compares.
 `CallProof.siblingsKeepArguments` proves it from the premises of
 `ArgumentsStillSelect`. -/
-def SiblingsKeepArguments [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
+def SiblingsKeepArguments [RootReading P] [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
     (r : Realization T P) (ms : Nat → Machine P) (p : Nat) : Prop :=
   ∀ (q : Nat) (src : StepSource) (y z : StrandId) (key key' : MemberKey) (act : ActId),
     q < p → stepAt c env (ms q) src = some (ms (q + 1)) →

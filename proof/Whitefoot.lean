@@ -1301,6 +1301,7 @@ public import Whitefoot.CallProof.MemberHolderAccess
 public import Whitefoot.CallProof.BindingHomes
 public import Whitefoot.CallProof.FrameNames
 public import Whitefoot.CallProof.FrameSelections
+public import Whitefoot.CallProof.FrameReads
 public import Whitefoot.CallProof.MemberFrozen
 public import Whitefoot.CallProof.MemberBases
 public import Whitefoot.CallProof.OtherAccesses
