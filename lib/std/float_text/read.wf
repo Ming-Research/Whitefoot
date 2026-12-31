@@ -284,7 +284,7 @@ fn read_decimal_scale(depth: i64) -> (shift: u32, multiplier: u64) pure contract
   }
 }
 
-fn decimal_binary_bits(decimal: &Decimal) -> result: u64 writes(decimal) contract {
+fn decimal_binary_bits(decimal: &Decimal<800>) -> result: u64 writes(decimal) contract {
   requires 1_u64 <= decimal^.count;
   requires 1_u8 <= decimal^.digits[0_u64];
   requires -1000000000000000_i64 <= decimal^.point;
@@ -314,7 +314,7 @@ fn decimal_binary_bits(decimal: &Decimal) -> result: u64 writes(decimal) contrac
       break @down;
     }
     let (shift, unused_factor) = read_decimal_scale(depth: decimal^.point);
-    decimal_right(decimal: decimal, shift: shift);
+    decimal_right::<800>(decimal: decimal, shift: shift);
     let change = cvt::<u32, i64>(shift);
     set exponent = exponent + change;
   }
@@ -338,17 +338,17 @@ fn decimal_binary_bits(decimal: &Decimal) -> result: u64 writes(decimal) contrac
         break @up;
       }
       if first <= 1_u8 {
-        decimal_left(decimal: decimal, multiplier: 4_u64);
+        decimal_left::<800>(decimal: decimal, multiplier: 4_u64);
         set exponent = exponent - 2_i64;
         continue @up;
       }
-      decimal_left(decimal: decimal, multiplier: 2_u64);
+      decimal_left::<800>(decimal: decimal, multiplier: 2_u64);
       set exponent = exponent - 1_i64;
       continue @up;
     }
     let depth = 0_i64 - decimal^.point;
     let (shift, factor) = read_decimal_scale(depth: depth);
-    decimal_left(decimal: decimal, multiplier: factor);
+    decimal_left::<800>(decimal: decimal, multiplier: factor);
     let change = cvt::<u32, i64>(shift);
     set exponent = exponent - change;
   }
@@ -375,18 +375,18 @@ fn decimal_binary_bits(decimal: &Decimal) -> result: u64 writes(decimal) contrac
       give distance;
     }
     let shift = cvt::<i64, u32>(capped);
-    decimal_right(decimal: decimal, shift: shift);
+    decimal_right::<800>(decimal: decimal, shift: shift);
     set exponent = exponent + capped;
   }
   if 1024_i64 <= exponent {
     return 9218868437227405312_u64;
   }
-  decimal_left(decimal: decimal, multiplier: 9007199254740992_u64);
+  decimal_left::<800>(decimal: decimal, multiplier: 9007199254740992_u64);
   invariant scaled_point: decimal^.point <= 18_i64;
-  let mantissa = decimal_round_integer(decimal: decimal);
+  let mantissa = decimal_round_integer::<800>(decimal: decimal);
   if 9007199254740992_u64 <= mantissa {
-    decimal_right(decimal: decimal, shift: 1_u32);
-    set mantissa = decimal_round_integer(decimal: decimal);
+    decimal_right::<800>(decimal: decimal, shift: 1_u32);
+    set mantissa = decimal_round_integer::<800>(decimal: decimal);
     set exponent = exponent + 1_i64;
     if 1024_i64 <= exponent {
       return 9218868437227405312_u64;
@@ -447,8 +447,8 @@ fn f64_read(input: &[u8], start: u64, end: u64) -> value: Result<f64, ReadError>
       }
     }
   }
-  let decimal = decimal_new();
-  let (point_negative, point_magnitude) = decimal_assign(decimal: &decimal, input: input, first: after_sign, last: significand.next);
+  let decimal = decimal_new::<800>();
+  let (point_negative, point_magnitude) = decimal_assign::<800>(decimal: &decimal, input: input, first: after_sign, last: significand.next);
   if decimal.count == 0_u64 {
     let zero = reinterpret::<u64, f64>(sign);
     return Ok<f64, ReadError>(value: zero);

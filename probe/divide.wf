@@ -1,0 +1,36 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+fn quotient_bits(dividend: u64, divisor: u64) -> (quotient: u64, rest: u64) pure contract {
+  requires 9223372036854775808_u64 <= divisor;
+  requires dividend < divisor;
+  ensures rest < divisor;
+} {
+  let quotient = 0_u64;
+  let rest = dividend;
+  for (
+    step in 0_u64..64_u64,
+    invariant below: rest < divisor
+  ) {
+    let room = divisor - rest;
+    let doubled = quotient +wrap quotient;
+    if room <= rest {
+      set quotient = ior(doubled, 1_u64);
+      set rest = rest - room;
+    } else {
+      set quotient = doubled;
+      set rest = rest + rest;
+    }
+  }
+  return quotient, rest;
+}
+
+fn main() -> status: ExitStatus pure {
+  let (quotient, rest) = quotient_bits(dividend: 9223372036854775808_u64, divisor: 13835058055282163712_u64);
+  if quotient == 12297829382473034410_u64 {
+    if rest == 9223372036854775808_u64 {
+      return exit_status(code: 0_u8);
+    }
+  }
+  return exit_status(code: 1_u8);
+}

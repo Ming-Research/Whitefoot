@@ -1,0 +1,46 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+struct Extended {
+  negative: Bool;
+  exponent: u64;
+  significand: u64;
+  invariant exponent_ceiling(x): x.exponent <= 32767_u64;
+  invariant leading_bit(x): bor(x.exponent == 0_u64, 9223372036854775808_u64 <= x.significand);
+  invariant subnormal(x): bor(1_u64 <= x.exponent, x.significand <= 9223372036854775807_u64);
+}
+
+enum TextError<T> {
+  TextSyntax();
+  TextOverflow(value: T);
+}
+
+fn packed(negative: Bool, exponent: u64, significand: u64) -> result: Extended pure contract {
+  requires exponent <= 32766_u64;
+  requires bor(1_u64 <= exponent, significand <= 9223372036854775807_u64);
+  requires bor(exponent == 0_u64, 9223372036854775808_u64 <= significand);
+} {
+  return Extended(negative: negative, exponent: exponent, significand: significand);
+}
+
+fn carried(value: Extended) -> result: Result<Extended, TextError<Extended>> pure {
+  if value.exponent == 32767_u64 {
+    let error = TextError::TextOverflow<Extended>(value: value);
+    return Err<Extended, TextError<Extended>>(error: error);
+  }
+  return Ok<Extended, TextError<Extended>>(value: value);
+}
+
+fn main() -> status: ExitStatus pure {
+  let no = False();
+  let one = packed(negative: no, exponent: 16383_u64, significand: 9223372036854775808_u64);
+  let result = carried(value: one);
+  match result {
+    Ok(value: kept) => {
+      return exit_status(code: 0_u8);
+    }
+    Err(error: problem) => {
+      return exit_status(code: 1_u8);
+    }
+  }
+}
