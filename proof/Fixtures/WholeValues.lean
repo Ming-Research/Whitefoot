@@ -18,10 +18,11 @@ def check (what text : String) (refused : Refusals := {}) : IO Unit := do
   unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
 
 /-- A function of two values of the type `ty`. -/
-def two (decls ty : String) (requires body : List String) : String :=
-  fnProgram s!"same(p: {ty}, r: {ty}) -> made: u64 pure" (requires.map ("requires " ++ ·)) (body ++ ["return 0_u64;"]) decls
+def two (decls ty : String) (given body : List String) : String :=
+  fnProgram s!"same(p: {ty}, r: {ty}) -> made: u64 pure" (given.map ("requires " ++ ·)) (body ++ ["return 0_u64;"]) decls
 
 def whole : List String := ["invariant whole: p == r;"]
+def differs : List String := ["invariant differs: p != r;"]
 
 #eval check "a copy" (two pairOnly "Pair" [] ["let q = p;", "invariant whole: q == p;"])
 #eval check "a copy and another" (two pairOnly "Pair" [] ["let q = p;", "invariant whole: q == r;"]) { invariant := 1 }
@@ -39,7 +40,7 @@ def sizes : String := "p.Held.inner.High.size == r.Held.inner.High.size"
 #eval check "nested empty" (two nested "Outer" (held ++ ["p.Held.inner is Low", "r.Held.inner is Low"]) whole)
 #eval check "nested variant unknown" (two nested "Outer" (held ++ ["p.Held.inner is Low"]) whole) { invariant := 1 }
 #eval check "nested variants differ"
-  (two nested "Outer" (held ++ ["p.Held.inner is Low", "r.Held.inner is High"]) ["invariant apart: p != r;"])
+  (two nested "Outer" (held ++ ["p.Held.inner is Low", "r.Held.inner is High"]) differs)
 
 /-! Parts that their types' ranges alone settle: the tag of an enum with one
 variant, and two bytes that are each at least 255. -/
@@ -56,29 +57,29 @@ def full : List String := ["p.a >= 255_u8", "r.a >= 255_u8"]
 /-! A clause over the elements of two arrays, of a struct with 40 fields. Its
 conclusion reads 80 integers of its own. -/
 
-def wide : String := "struct Wide {\n" ++ String.join ((List.range 40).map (s!"  f{·}: u64;\n")) ++ "}\n\n"
-def overWide (requires ensures body : List String) : String :=
+def wide : String := "struct Wide {\n" ++ String.join ((List.range 40).map (s!"  g{·}: u64;\n")) ++ "}\n\n"
+def overWide (given owed body : List String) : String :=
   fnProgram "same(a: &Array<Wide, 2>, b: &Array<Wide, 2>) -> made: u64 pure"
-    (requires.map ("requires " ++ ·) ++ ensures.map ("ensures " ++ ·)) (body ++ ["return 0_u64;"]) wide
+    (given.map ("requires " ++ ·) ++ owed.map ("ensures " ++ ·)) (body ++ ["return 0_u64;"]) wide
 def fields (count : Nat) : List String :=
-  (List.range count).map fun i => s!"forall same{i}(k in 0_u64..2_u64): a^[k].f{i} == b^[k].f{i}"
+  (List.range count).map fun i => s!"forall same{i}(k in 0_u64..2_u64): a^[k].g{i} == b^[k].g{i}"
 def rows : List String := ["forall whole(k in 0_u64..2_u64): a^[k] == b^[k]"]
-def both : List String := ["forall both(k in 0_u64..2_u64): a^[k] == b^[k], a^[k].f0 <= 3_u64"]
+def both : List String := ["forall both(k in 0_u64..2_u64): a^[k] == b^[k], a^[k].g0 <= 3_u64"]
 
 #eval check "wide rows" (overWide (fields 40) rows [])
 #eval check "wide rows, one field unknown" (overWide (fields 39) rows []) { exit := 1 }
-#eval check "beside a wide equality" (overWide both [] ["invariant low: a^[0_u64].f0 <= 3_u64;"])
-#eval check "beside a wide equality, too low" (overWide both [] ["invariant low: a^[0_u64].f0 <= 2_u64;"]) { invariant := 1 }
+#eval check "beside a wide equality" (overWide both [] ["invariant low: a^[0_u64].g0 <= 3_u64;"])
+#eval check "beside a wide equality, too low" (overWide both [] ["invariant low: a^[0_u64].g0 <= 2_u64;"]) { invariant := 1 }
 
 /-! A branch on a comparison of two values. -/
 
 def arms (yes no after : List String) : String :=
   two single "Marked" [] (["if p == r {"] ++ yes.map ("  " ++ ·) ++ ["} else {"] ++ no.map ("  " ++ ·) ++ ["}"] ++ after)
 
-#eval check "arms of a comparison" (arms whole ["invariant apart: p != r;"] [])
-#eval check "arms exchanged" (arms ["invariant apart: p != r;"] whole []) { invariant := 2 }
-#eval check "equal after the arms" (arms [] [] whole) { invariant := 1 }
-#eval check "different after the arms" (arms [] [] ["invariant apart: p != r;"]) { invariant := 1 }
+#eval check "arms of a comparison" (arms whole differs [])
+#eval check "arms exchanged" (arms differs whole []) { invariant := 2 }
+#eval check "equal after the arms" (arms whole differs whole) { invariant := 1 }
+#eval check "different after the arms" (arms whole differs differs) { invariant := 1 }
 
 /-! `unchanged` of an element is no equality of two values: a field written and
 given back leaves every field equal, and the clause is refused. -/

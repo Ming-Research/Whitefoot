@@ -34,7 +34,7 @@ def check (what text : String) (refused : Refusals := {}) : IO Unit := do
 def arms (first : List String) (yes no after : List String) (clauses : List String := []) : String :=
   fnProgram "pick(a: u64, m: u64) -> r: u64 pure" (clauses.map ("requires " ++ ·))
     (["let v = array_filled::<u64, 4>(value: 1_u64);"] ++ first ++ ["if a == 1_u64 {"] ++ yes.map ("  " ++ ·) ++
-      ["} else {"] ++ no.map ("  " ++ ·) ++ ["}"] ++ after ++ ["return a;"])
+      (if no.isEmpty then [] else ["} else {"] ++ no.map ("  " ++ ·)) ++ ["}"] ++ after ++ ["return a;"])
 
 /-! A range of a range, whose first end is taken from the outer one's. -/
 

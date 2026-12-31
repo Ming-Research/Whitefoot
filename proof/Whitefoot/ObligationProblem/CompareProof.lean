@@ -86,7 +86,7 @@ theorem reads_of_parts (laws : StateLaws σ) {ty : σ.Ty} {w w' : Owned}
       rw [rel_at?_append, h1, Option.bind_some] at hx'
       rw [rel_at?_append] at hy'
       obtain ⟨y1, h4, hy'⟩ := Option.bind_eq_some_iff.1 hy'
-      exact parts (s, t) mem [i] w1 y1 part h1 h4 q p1 u x y no h2 hx' hy'
+      exact parts (s, t) mem [i] w1 y1 part h1 h4 q p1 _ x y no h2 hx' hy'
   cases q with
   | nil =>
     cases (show some (([] : Path), ty) = some (p, u) from walk)
@@ -184,9 +184,9 @@ theorem Pair.on {s s' : EqShape} {ty : σ.Ty} {p : List Der.Step} {w w' : Owned}
 theorem Pair.child (laws : StateLaws σ) {s a : EqShape} {ty u : σ.Ty} {p : List Der.Step} {w w' x y : Owned} {n : Nat}
     {o : ObservationStep} {pt : Path} (P : Pair σ L I l r G G' s ty p w w') (hs : partStep L (.sel n) = some o)
     (hp : o.part σ w ty = some (pt, u)) (hp' : o.part σ w' ty = some (pt, u)) (hx : w.at? pt = some x)
-    (hy : w'.at? pt = some y) (paths : ∀ q ∈ a.paths (p ++ [.sel n]), q ∈ s.paths p)
-    (lits : ∀ m ∈ a.parts 0 l r (p ++ [.sel n]), m.holds I) :
-    Pair σ L I l r G G' a u (p ++ [.sel n]) x y where
+    (hy : w'.at? pt = some y) (paths : ∀ q ∈ a.paths (p ++ [Der.Step.sel n]), q ∈ s.paths p)
+    (lits : ∀ m ∈ a.parts 0 l r (p ++ [Der.Step.sel n]), m.holds I) :
+    Pair σ L I l r G G' a u (p ++ [Der.Step.sel n]) x y where
   typed := part_typed laws P.typed hp hx
   typed' := part_typed laws P.typed' hp' hy
   holds q := by
@@ -223,12 +223,12 @@ structure StepsCompare (σ : StateSetting) (L : Labels) (ty : σ.Ty) (ss : List 
   parts : ∀ {I : Interp} {l r : List Der.Step → Der.Atom} {G G' : List PathVal → Int} {p : List Der.Step}
     {w w' : Owned}, Pair σ L I l r G G' s ty p w w' →
     ((σ.variants ty).isSome = true → w.tag? = w'.tag? ∧
-      ∀ t, labelAt L .tag = some t → I.val (l (p ++ [.sel t])) = ((w.tag?.getD 0 : Nat) : Int)) →
+      ∀ t, labelAt L .tag = some t → I.val (l (p ++ [Der.Step.sel t])) = ((w.tag?.getD 0 : Nat) : Int)) →
     ∀ e ∈ ss, ∀ pt x y, (compareStep e.1).part σ w ty = some (pt, e.2) → w.at? pt = some x → w'.at? pt = some y →
       EqualityReads σ e.2 x y
 
 theorem plain_append {p : List Der.Step} {n : Nat} (hp : p.all (plainStep L) = true)
-    (hn : plainStep L (.sel n) = true) : (p ++ [.sel n]).all (plainStep L) = true := by
+    (hn : plainStep L (.sel n) = true) : (p ++ [Der.Step.sel n]).all (plainStep L) = true := by
   rw [List.all_append, hp]
   simp [hn]
 
@@ -278,9 +278,9 @@ theorem shapeSteps_compares (laws : StateLaws σ) {E : Env σ} {part : Nat → �
         rcases List.mem_append.1 h with h | h
         · exact A.plain _ (plain_append hp hq) q h
         · exact B.plain p hp q h
-      · have hpaths : (EqShape.field n a.1 c.1).paths p = a.1.paths (p ++ [.sel n]) ++ c.1.paths p := rfl
+      · have hpaths : (EqShape.field n a.1 c.1).paths p = a.1.paths (p ++ [Der.Step.sel n]) ++ c.1.paths p := rfl
         have hparts : (EqShape.field n a.1 c.1).parts 0 l r p =
-            a.1.parts 0 l r (p ++ [.sel n]) ++ c.1.parts 0 l r p := rfl
+            a.1.parts 0 l r (p ++ [Der.Step.sel n]) ++ c.1.parts 0 l r p := rfl
         rcases List.mem_cons.1 he with rfl | he
         · exact A.reads (P.child laws hs hpt hpt hx hy
             (fun q h => by rw [hpaths]; exact List.mem_append_left _ h)
@@ -304,10 +304,10 @@ theorem shapeSteps_compares (laws : StateLaws σ) {E : Env σ} {part : Nat → �
           · exact A.plain _ (plain_append hp hq) q h
           · exact B.plain p hp q h
         · have hpaths : (EqShape.payload t k (.field n a.1 .empty) c.1).paths p =
-              (a.1.paths (p ++ [.sel n]) ++ []) ++ c.1.paths p := rfl
+              (a.1.paths (p ++ [Der.Step.sel n]) ++ []) ++ c.1.paths p := rfl
           have hparts : (EqShape.payload t k (.field n a.1 .empty) c.1).parts 0 l r p =
-              ((a.1.parts 0 l r (p ++ [.sel n]) ++ []).map
-                fun q => .bor (Der.variantLit (l (p ++ [.sel t])) k false) q) ++ c.1.parts 0 l r p := rfl
+              ((a.1.parts 0 l r (p ++ [Der.Step.sel n]) ++ []).map
+                fun q => .bor (Der.variantLit (l (p ++ [Der.Step.sel t])) k false) q) ++ c.1.parts 0 l r p := rfl
           rcases List.mem_cons.1 he with rfl | he
           · obtain ⟨vs, hv, _, held⟩ := payload_part hpt
             obtain ⟨same, tag⟩ := tags (by rw [hv]; rfl)
@@ -316,10 +316,10 @@ theorem shapeSteps_compares (laws : StateLaws σ) {E : Env σ} {part : Nat → �
               simp only [compareStep, ObservationStep.part, same]
             refine A.reads (P.child laws hs hpt hpt' hx hy
               (fun q h => by rw [hpaths, List.append_nil]; exact List.mem_append_left _ h) fun m h => ?_)
-            have both := P.lits (.bor (Der.variantLit (l (p ++ [.sel t])) k false) m) (by
+            have both := P.lits (.bor (Der.variantLit (l (p ++ [Der.Step.sel t])) k false) m) (by
               rw [hparts, List.append_nil]
               exact List.mem_append_left _ (List.mem_map_of_mem h))
-            rcases (show (Der.variantLit (l (p ++ [.sel t])) k false).holds I ∨ m.holds I from both) with no | yes
+            rcases (show (Der.variantLit (l (p ++ [Der.Step.sel t])) k false).holds I ∨ m.holds I from both) with no | yes
             · -- the left value holds the variant numbered `k`
               have number : w.tag? = some k := by
                 rw [← held]
@@ -327,7 +327,7 @@ theorem shapeSteps_compares (laws : StateLaws σ) {E : Env σ} {part : Nat → �
                 exact hk
               have value := tag t (label_ok ht)
               rw [number] at value
-              have value : I.val (l (p ++ [.sel t])) = (k : Int) := value
+              have value : I.val (l (p ++ [Der.Step.sel t])) = (k : Int) := value
               simp only [Der.variantLit, Bool.false_eq_true, ↓reduceIte, Lit.holds, Der.Affine.sub_def,
                 Der.Affine.eval_sub, Der.Affine.eval_var, Der.Affine.eval_ofConst, value] at no
               omega
@@ -400,19 +400,19 @@ theorem shapeOf_compares (laws : StateLaws σ) {E : Env σ} : ∀ (depth left : 
             obtain ⟨vs, hv⟩ := Option.isSome_iff_exists.1 hv
             obtain ⟨hp1, t1, ps, rfl, _⟩ := laws.variants w ty vs P.typed hv
             obtain ⟨hp2, t2, qs, rfl, _⟩ := laws.variants w' ty vs P.typed' hv
-            have value : I.val (l (p ++ [.sel t])) = (t1 : Int) := by
+            have value : I.val (l (p ++ [Der.Step.sel t])) = (t1 : Int) := by
               rw [P.reads _ first, List.map_append]
               refine (P.holds [.sel t]).trans ?_
               rw [leaf_end t hs]
               simp only [endLeaf, hl]
               rfl
-            have value' : I.val (r (p ++ [.sel t])) = (t2 : Int) := by
+            have value' : I.val (r (p ++ [Der.Step.sel t])) = (t2 : Int) := by
               rw [P.reads' _ first, List.map_append]
               refine (P.holds' [.sel t]).trans ?_
               rw [leaf_end t hs]
               simp only [endLeaf, hl]
               rfl
-            have same := eq_vars.1 (P.lits (.eq (Affine.var (l (p ++ [.sel t])) - Affine.var (r (p ++ [.sel t]))))
+            have same := eq_vars.1 (P.lits (.eq (Affine.var (l (p ++ [Der.Step.sel t])) - Affine.var (r (p ++ [Der.Step.sel t]))))
               (List.mem_append_left _ (List.mem_singleton.2 rfl)))
             have same : t1 = t2 := by omega
             subst same
@@ -437,12 +437,12 @@ theorem parts_of_reads {l r : List Der.Step → Der.Atom} : ∀ (s : EqShape) (p
     exact eq_vars.2 (h p (List.mem_singleton.2 rfl))
   | .field n part rest, p, hf, h, m, hm => by
     rw [flatShape, Bool.and_eq_true] at hf
-    rcases List.mem_append.1 (show m ∈ part.parts 0 l r (p ++ [.sel n]) ++ rest.parts 0 l r p from hm) with hm | hm
+    rcases List.mem_append.1 (show m ∈ part.parts 0 l r (p ++ [Der.Step.sel n]) ++ rest.parts 0 l r p from hm) with hm | hm
     · exact parts_of_reads part _ hf.1 (fun q hq => h q (List.mem_append_left _ hq)) m hm
     · exact parts_of_reads rest _ hf.2 (fun q hq => h q (List.mem_append_right _ hq)) m hm
   | .payload t k part rest, p, hf, h, m, hm => by
     rw [flatShape, Bool.and_eq_true] at hf
-    rcases List.mem_append.1 (show m ∈ (part.parts 0 l r p).map (fun q => .bor (Der.variantLit (l (p ++ [.sel t])) k false) q) ++
+    rcases List.mem_append.1 (show m ∈ (part.parts 0 l r p).map (fun q => .bor (Der.variantLit (l (p ++ [Der.Step.sel t])) k false) q) ++
       rest.parts 0 l r p from hm) with hm | hm
     · obtain ⟨m', hm', rfl⟩ := List.mem_map.1 hm
       exact Or.inr (parts_of_reads part _ hf.1 (fun q hq => h q (List.mem_append_left _ hq)) m' hm')
@@ -493,7 +493,7 @@ theorem belowFacts_hold (laws : StateLaws σ) (R : Reading E C f I) {v : Nat} :
     have next : ∀ {o : ObservationStep} {i : Nat} {u : σ.Ty} {w : Owned}, partStep E.labels (.sel n) = some o →
         σ.typed w ty = true → Sub σ E.labels I v (p.map (Der.Step.val I.val)) w ty →
         o.part σ w ty = some ([i], u) →
-        ∃ w, σ.typed w u = true ∧ Sub σ E.labels I v ((p ++ [.sel n]).map (Der.Step.val I.val)) w u := by
+        ∃ w, σ.typed w u = true ∧ Sub σ E.labels I v ((p ++ [Der.Step.sel n]).map (Der.Step.val I.val)) w u := by
       intro o i u w hs ht hw hp
       obtain ⟨w', ha⟩ := Option.isSome_iff_exists.1 (laws.part_present ty u w o [i] ht hp)
       refine ⟨w', part_typed laws ht hp ha, fun q => ?_⟩
@@ -547,18 +547,29 @@ theorem operandFacts_hold (laws : StateLaws σ) (R : Reading E C f I) {need : Op
     cases hm
   | q :: qs, ls, h => by
     unfold operandFacts at h
-    split at h
-    · next ds hn _ =>
-      obtain ⟨as, has, h⟩ := bind_ok h
-      obtain ⟨bs, hbs, h⟩ := bind_ok h
-      cases pure_ok h
-      intro m hm
-      rcases List.mem_append.1 hm with hm | hm
-      · exact belowFacts_hold laws R q p ds ty as has (give hn ds rfl) m hm
-      · exact operandFacts_hold laws R give qs bs hbs m hm
-    · cases h
+    cases hn : C.needs with
+    | false =>
+      rw [hn] at h
+      cases (show (.ok [] : Tr σ (List Lit)) = .ok ls from h)
       intro m hm
       cases hm
+    | true =>
+      cases hd : need with
+      | none =>
+        rw [hn, hd] at h
+        cases (show (.ok [] : Tr σ (List Lit)) = .ok ls from h)
+        intro m hm
+        cases hm
+      | some ds =>
+        rw [hn, hd] at h
+        dsimp only at h
+        obtain ⟨as, has, h⟩ := bind_ok h
+        obtain ⟨bs, hbs, h⟩ := bind_ok h
+        cases pure_ok h
+        intro m hm
+        rcases List.mem_append.1 hm with hm | hm
+        · exact belowFacts_hold laws R q p ds ty as has (give hn ds hd) m hm
+        · exact operandFacts_hold laws R give qs bs (by rw [hd]; exact hbs) m hm
 
 /-- The comparisons of the parts of two terms' values are the values' equality,
 and what the types state of the parts holds. -/

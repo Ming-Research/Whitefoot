@@ -31,7 +31,7 @@ jobs:
               print(f'== {name} exit {r.returncode}, expected {"refused" if refused else "accepted"}')
               if r.returncode:
                   print(said[:900])
-              if bool(r.returncode) != bool(refused):
+              if bool(r.returncode) != bool(refused) or 'FORM-' in said or 'GRAM-' in said:
                   wrong.append(name)
           def fn(sig, clauses, body, decls=''):
               head = [f'fn {sig} {{'] if not clauses else [f'fn {sig} contract {{'] + [f'  {c};' for c in clauses] + ['} {']
@@ -40,7 +40,7 @@ jobs:
           def two(decls, ty, reqs, body):
               return fn(f'same(p: {ty}, r: {ty}) -> made: u64 pure', ['requires ' + r for r in reqs], body + ['return 0_u64;'], decls)
           whole = ['invariant whole: p == r;']
-          apart = ['invariant apart: p != r;']
+          apart = ['invariant differs: p != r;']
           run('copy', two(PAIR, 'Pair', [], ['let q = p;', 'invariant whole: q == p;']))
           run('copy-other', two(PAIR, 'Pair', [], ['let q = p;', 'invariant whole: q == r;']), 1)
           NEST = 'enum Inner {\n  Low();\n  High(size: u64);\n}\n\nenum Outer {\n  Bare();\n  Held(inner: Inner, more: u64);\n}\n\n'
@@ -58,27 +58,27 @@ jobs:
           run('one-variant-unknown', two(ONE, 'Marked', [], whole), 1)
           run('full-bytes', two(BYTES, 'Bytes', ['p.a >= 255_u8', 'r.a >= 255_u8', 'p.b == r.b'], whole))
           run('full-bytes-one-not', two(BYTES, 'Bytes', ['r.a >= 255_u8', 'p.b == r.b'], whole), 1)
-          WIDE = 'struct Wide {\n' + ''.join(f'  f{i}: u64;\n' for i in range(40)) + '}\n\n'
+          WIDE = 'struct Wide {\n' + ''.join(f'  g{i}: u64;\n' for i in range(40)) + '}\n\n'
           def over(reqs, ens, body):
               return fn('same(a: &Array<Wide, 2>, b: &Array<Wide, 2>) -> made: u64 pure',
                         ['requires ' + r for r in reqs] + ['ensures ' + e for e in ens], body + ['return 0_u64;'], WIDE)
-          fields = [f'forall same{i}(k in 0_u64..2_u64): a^[k].f{i} == b^[k].f{i}' for i in range(40)]
+          fields = [f'forall same{i}(k in 0_u64..2_u64): a^[k].g{i} == b^[k].g{i}' for i in range(40)]
           rows = ['forall whole(k in 0_u64..2_u64): a^[k] == b^[k]']
-          both = ['forall both(k in 0_u64..2_u64): a^[k] == b^[k], a^[k].f0 <= 3_u64']
+          both = ['forall both(k in 0_u64..2_u64): a^[k] == b^[k], a^[k].g0 <= 3_u64']
           run('wide', over(fields, rows, []))
           run('wide-unknown', over(fields[:39], rows, []), 1)
-          run('wide-beside', over(both, [], ['invariant low: a^[0_u64].f0 <= 3_u64;']))
-          run('wide-beside-low', over(both, [], ['invariant low: a^[0_u64].f0 <= 2_u64;']), 1)
+          run('wide-beside', over(both, [], ['invariant low: a^[0_u64].g0 <= 3_u64;']))
+          run('wide-beside-low', over(both, [], ['invariant low: a^[0_u64].g0 <= 2_u64;']), 1)
           def branch(yes, no, after):
               return two(ONE, 'Marked', [], ['if p == r {'] + ['  ' + b for b in yes] + ['} else {'] + ['  ' + b for b in no] + ['}'] + after)
           run('arms', branch(whole, apart, []))
           run('arms-exchanged', branch(apart, whole, []), 1)
-          run('after-equal', branch([], [], whole), 1)
-          run('after-different', branch([], [], apart), 1)
+          run('after-equal', branch(whole, apart, whole), 1)
+          run('after-different', branch(whole, apart, apart), 1)
           def arms(first, yes, no, after, clauses=[]):
               return fn('pick(a: u64, m: u64) -> r: u64 pure', ['requires ' + c for c in clauses],
                         ['let v = array_filled::<u64, 4>(value: 1_u64);'] + first + ['if a == 1_u64 {'] + ['  ' + b for b in yes]
-                        + ['} else {'] + ['  ' + b for b in no] + ['}'] + after + ['return a;'])
+                        + (['} else {'] + ['  ' + b for b in no] if no else []) + ['}'] + after + ['return a;'])
           def put(i):
               return [f'set x^[{i}_u64] = 5_u64;']
           inner = ['let w = &v[1_u64..4_u64];', 'let x = &w^[0_u64..1_u64];']
