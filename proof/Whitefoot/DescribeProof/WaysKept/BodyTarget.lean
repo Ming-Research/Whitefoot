@@ -309,7 +309,9 @@ theorem body_settled_target (h : DescribePremises w permits src env start receiv
     (written : ∀ arg t rty, (R.setting src).referent t = some rty →
       ∀ d, WritesPlace (R.setting src) (st.applyAll before) info v a1.store arg t d →
       ∀ p tp, (p, tp) ∈ arg.typedPlaces rty → A p tp)
-    (settled : DescribeProof.HeldReferences.Settled (R.setting src) (st.applyAll before) v a1.store A tg held ty) :
+    (settled : WalkPlaced (st.applyAll before) v a1.store A tg held)
+    (tables : tg.entriesLength = true → TablesKept a1.store a2.store held)
+    (hit : targetAt (R.setting src) (st.applyAll before) v a1.store tg held ty = true) :
     targetAt (R.setting src) (st.applyAll before) v a2.store tg held ty = true := by
   obtain ⟨placeTy, places⟩ := h.places
   have sub := List.suffix_cons m prior
@@ -317,7 +319,7 @@ theorem body_settled_target (h : DescribePremises w permits src env start receiv
   have law : LawfulCells (R.cells src) := CountRows.cells_lawful ((h.runsAt free reach).owned).1
   have present := body_present h know free ex direct row ends leaves actual into state taken admits covers
     returned mem place holds valid1 valid2
-  refine heads.target_from present ?_ settled.fixed.noLength settled.at_
+  refine heads.target_with_tables h.laws present ?_ tables hit
   intro base a b tp₀ tp path r origin nonempty anchor here there along walk
   have aboves := heads.above along here there
   refine slots_standing h.laws law places.windows aboves (fun old => ?_) ?_
