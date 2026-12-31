@@ -2121,7 +2121,8 @@ private theorem launchLife [Code C P] {_c : C} {env : Env} {t : Strand P} {f : F
   have q := launches (t := {t with steps := t.steps + 1}) ok.root (good.reachAway abs) thread head
     rest move
   refine ⟨q.live.trans live, ?_⟩
-  rw [q.count, count]
+  rw [q.count]
+  exact congrArg Counts.creations (count o.1)
 
 /-- The step that reaches an overlap site, the row of whose strand gives an overlap
 control, keeps every object's life and every origin's creation count. -/

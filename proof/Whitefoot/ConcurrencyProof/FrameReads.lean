@@ -842,7 +842,8 @@ theorem claims_after (stamp : WindowStamp) (m₀ : Machine P) (y : StrandId) {o 
     m.obj? o = some ob → (m.noteClaims (RowEvent.accesses evs)).obj? o =
       some ((emitted m₀ y (stamp.kinds evs)).foldl (Obj.after o) ob)
   | [], _, _, h => by
-    cases hb : stamp.boundary <;> simpa [WindowStamp.kinds, hb, emitted, Obj.after] using h
+    cases hb : stamp.boundary <;>
+      simpa [WindowStamp.kinds, hb, emitted, Obj.after, RowEvent.accesses, Machine.noteClaims] using h
   | .refBind _ _ _ :: evs, _, _, h => claims_after stamp m₀ y evs h
   | .access x v :: evs, m, ob, h => by
     show ((m.noteClaims [x]).noteClaims (RowEvent.accesses evs)).obj? o =
@@ -960,10 +961,11 @@ theorem write (h : Told s a m) {hs : List ObjId} {p : Place} {v : Held}
   cases ok
   exact h.stores t y (put_acts put) (written_quiet p v) (by
     intro k hk
-    unfold written EvKind.ofWrite RowEvent.ofWrite at hk
-    split at hk <;> simp [RowEvent.toEvKind] at hk
+    unfold EvKind.ofWrite RowEvent.ofWrite at hk
+    split at hk <;> simp only [List.map_cons, List.map_nil, RowEvent.toEvKind, List.mem_cons,
+      List.not_mem_nil, or_false] at hk
     · rcases hk with rfl | rfl <;> trivial
-    · rw [hk]; trivial)
+    · subst hk; trivial)
 
 theorem drop (h : Told s a m) (d : Drops a s act) : Told s a (m.dropActivation act) := by
   refine ⟨h.numbered, h.grow, h.record, h.trace, h.windows, h.located, h.objects, fun r no => ?_⟩
@@ -1175,20 +1177,30 @@ theorem life (h : Told s a m) {o : ObjId} {r : Option Place} {ps : List Pending}
       cases ok
       exact base.stores t y ((put_acts hput).trans (setRoot_acts _ _ _)) (by simp [EvKind.touchesObject]) (by simp [WindowLocated])
 
+theorem reads_located (acts : List ActId) (x : CellPart) :
+    ∀ k ∈ acts.map fun a => EvKind.access { kind := .read, place := x.copy a }, WindowLocated a s k := by
+  intro k hk
+  obtain ⟨_, _, rfl⟩ := List.mem_map.mp hk
+  trivial
+
 theorem reduceOne (h : Told s a m) {r : StrandReach} {acts : List ActId} {cl : CellPart}
     (ok : reduceCell m y r acts cl = .ok n) : Told s a n := by
   simp only [reduceCell] at ok
   split at ok
   · split at ok <;> try contradiction
     split at ok <;> try contradiction
-    refine (h.emit y (fun k hk => ?_) (by simp [WindowLocated])).write ok
+    refine (h.emit y (fun k hk => ?_) fun k hk => ?_).write ok
+    case refine_2 =>
+      rcases List.mem_cons.mp hk with rfl | hk
+      · trivial
+      · exact reads_located _ _ k hk
     rcases List.mem_cons.mp hk with rfl | hk
     · rfl
     · exact reads_quiet _ _ k hk
   · split at ok
-    · exact (h.emit y (reads_quiet _ _) (by simp [WindowLocated])).write ok
+    · exact (h.emit y (reads_quiet _ _) (reads_located _ _)).write ok
     · cases ok
-      exact h.emit y (reads_quiet _ _) (by simp [WindowLocated])
+      exact h.emit y (reads_quiet _ _) (reads_located _ _)
 
 theorem reduceAll {r : StrandReach} {acts : List ActId} {cells : List Cell} {m n : Machine P} {i : Nat}
     (h : Told s a m) (ok : reduceCells m y r acts i cells = .ok n) : Told s a n :=

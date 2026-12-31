@@ -577,6 +577,13 @@ private def need {α : Type} (why : String) : Option α → Except String α
   | some x => .ok x
   | none => .error why
 
+/-- The machine with the cells its waiting starters reduce left out. A cell's
+family can hold a function, so `sameKeyB` equates no two joins with cells. -/
+private def _root_.Kernel.Machine.withoutCells {P : Type} (m : Machine P) : Machine P :=
+  { m with strands := m.strands.map fun x => match x.mode with
+    | .joining ids _ next => { x with mode := .joining ids [] next }
+    | _ => x }
+
 /-- A starter already owes the outer caller a change to "prior". Inside
 the member a helper takes from "w". In order both changes occupy the same
 strand until the helper returns. With overlap the member has its own list. -/
@@ -616,7 +623,7 @@ private def nestedMember (overlap : Bool) : Except String Bool := do
   unless (inside.windows == (member, [⟨target, 1, 0, 2⟩]) :: inherited) do throw "guard 2"
   let back ← need "back" (stepBy c env cut strand)
   let reduced ← need "reduced" (stepBy c env cut.dropTrace strand)
-  unless (back.dropTrace.sameKeyB reduced.dropTrace) do throw "guard 3"
+  unless (back.dropTrace.withoutCells.sameKeyB reduced.dropTrace.withoutCells) do throw "guard 3"
   unless (back.trace.toList.drop cut.trace.size == reduced.trace.toList.drop cut.dropTrace.trace.size) do throw "guard 4"
   let resumed ← need "resumed" (back.strand? strand)
   unless (resumed.windows == inherited && back.store.get? (Place.binding member "result") == own (byte 2)) do throw "guard 5"
@@ -630,7 +637,6 @@ private def nestedMember (overlap : Bool) : Except String Bool := do
   let outer ← need "outer" (finished.strand? [])
   return outer.windows == starter.windows && boundaries finished.trace == boundaries back.trace
 
-#eval nestedMember true
 #guard (nestedMember false).toOption == some true
 #guard (nestedMember true).toOption == some true
 
