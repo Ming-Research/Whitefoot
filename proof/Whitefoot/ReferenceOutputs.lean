@@ -105,28 +105,49 @@ theorem passesTo.leaves {w : RefFlow} {n q : FlowNode} {r : String} {now : Strin
     (w.leaves n now r).target ∈ w.at_ q r :=
   of_decide_eq_true (List.all_eq_true.mp pass _ here)
 
+def leavesRegion (w : RefFlow) (m : SoloMember) (n : FlowNode) : Bool :=
+  m.region.isPrefixOf n.1 && (w.reads.flowEdges n).any fun e => !m.region.isPrefixOf e.1
+
+/-- A promised delivery cannot select storage declared by the member.
+For an ordinary binding, check the same list that populates seenNames,
+excluding the reference variables that the member keeps privately. -/
+def outsideRoot (w : RefFlow) (m : SoloMember) (x : BoundTarget) : Bool :=
+  x.place.any fun q =>
+    match q.place.root with
+    | .binding name =>
+      !(declaredInside m w.reads.f).contains name &&
+      !(w.reads.memberUses m).contains name && !(w.reads.outputs m).contains name &&
+      (posInfo w.reads.f m.region).any fun pi =>
+        (namesOutside w.reads.f m.region pi.here).contains name
+    | .refParam _ | .constant _ | .state _ => true
+
 /-- All possible bindings at a normal exit must be usable at resumption.
-A path without an assignment contributes its entering target via allAfter. -/
+A path without an assignment contributes its entering target via allAfter.
+Require a nonempty output at some exit as well, so a missing member in
+the table cannot pass by omission. -/
 def exitsTo (w : RefFlow) (m : SoloMember) (q : FlowNode) (r : String) : Bool :=
-  w.table.all fun (n, _) =>
-    if m.region.isPrefixOf n.1 && (w.reads.flowEdges n).any (fun e => !m.region.isPrefixOf e.1) then
-      (w.reads.allAfter n.1 (w.reads.stepAt w.names n) (w.at_ n) (w.at_ n) r).all fun x =>
-        decide (x ∈ w.at_ q r)
-    else true
+  let outputs := fun (n : FlowNode) => w.reads.allAfter n.1 (w.reads.stepAt w.names n) false (w.at_ n) (w.at_ n) r
+  w.names.contains r && (w.table.any fun (n, _) => w.leavesRegion m n && !(outputs n).isEmpty) &&
+    w.table.all fun (n, _) =>
+      if w.leavesRegion m n then (outputs n).all fun x => decide (x ∈ w.at_ q r) && w.outsideRoot m x
+      else true
 
 theorem exitsTo.binds {w : RefFlow} {m : SoloMember} {q n e : FlowNode} {r : String}
     {now : String → LastBound} (ok : w.exitsTo m q r = true)
     (listed : ∃ row, (n, row) ∈ w.table) (inside : m.region.isPrefixOf n.1 = true)
     (edge : e ∈ w.reads.flowEdges n) (outside : m.region.isPrefixOf e.1 = false)
-    (input : (w.reads.stepAt w.names n).Inputs (w.at_ n) (fun x => (now x).target) r)
-    (st : Store) (f : Frame SourcePt) : (w.binds n st f now r).target ∈ w.at_ q r := by
+    (input : (w.reads.stepAt w.names n).Inputs (through? w.reads.f n.1) (w.at_ n) (fun x => (now x).target) r)
+    (st : Store) (f : Frame SourcePt) :
+    (w.binds n st f now r).target ∈ w.at_ q r ∧ w.outsideRoot m (w.binds n st f now r).target = true := by
   obtain ⟨row, mem⟩ := listed
-  have check := List.all_eq_true.mp ok (n, row) mem
+  have check := List.all_eq_true.mp (Bool.and_eq_true_iff.mp ok).2 (n, row) mem
   have leave : (w.reads.flowEdges n).any (fun e => !m.region.isPrefixOf e.1) = true :=
     List.any_eq_true.mpr ⟨e, edge, by rw [outside]; rfl⟩
-  simp only [inside, leave, Bool.and_self, ↓reduceIte] at check
+  simp only [leavesRegion, inside, leave, Bool.and_self, ↓reduceIte] at check
   rw [binds_target]
-  exact of_decide_eq_true (List.all_eq_true.mp check _ (w.reads.after_mem_of_inputs n.1 _ input))
+  have result := List.all_eq_true.mp check _ (w.reads.after_mem_of_inputs n.1 _ false input)
+  obtain ⟨target, root⟩ := Bool.and_eq_true_iff.mp result
+  exact ⟨of_decide_eq_true target, root⟩
 
 /-- A copied name with no use in a member need not satisfy the input
 check there. A name with no writer still has to pass to the continuation. -/
@@ -153,7 +174,7 @@ end Kernel
 
 namespace Kernel
 
-private theorem outer_lookup {r : String} {names : List String} (mem : r ∈ names)
+theorem outerNames.lookup_of_mem {r : String} {names : List String} (mem : r ∈ names)
     (inside : Option MemberAt) (starter : ActId) :
     (outerNames inside starter names).lookup r = some (homeIn inside starter r) := by
   induction names with
@@ -184,7 +205,7 @@ theorem FnReads.agreesOnOutputs.direct {c : FnReads} {first p : SPos}
   obtain ⟨mem, plain⟩ := valid r bound
   refine ⟨?_, bound, by simp [Place.outsideCopies, Place.binding, plain]⟩
   change ((outerNames inside starter pi.here).lookup r).getD own = starter
-  rw [outer_lookup mem]
+  rw [outerNames.lookup_of_mem mem]
   cases inside with
   | none => rfl
   | some v =>
@@ -193,6 +214,26 @@ theorem FnReads.agreesOnOutputs.direct {c : FnReads} {first p : SPos}
 
 namespace FnReads
 
+/-- All ordinary and block formations available at any phase of p. -/
+def possibleForms (c : FnReads) (p : SPos) : List (String × Formation) :=
+  ((c.formsAt p).toList.map fun (x, t) => (x, Formation.ordinary t)) ++ c.blockForms p
+
+theorem possibleForms.lookup {c : FnReads} {p : SPos} {names : List String}
+    {phase : Nat} {r : String} {t : Formation}
+    (found : (c.stepAt names (p, phase)).forms.lookup r = some t) :
+    (r, t) ∈ c.possibleForms p := by
+  obtain ⟨_, mem, rfl⟩ := RefFlow.lookup_mem found
+  unfold stepAt at mem
+  dsimp only at mem
+  have present := (List.mem_filter.mp mem).1
+  unfold possibleForms
+  by_cases first : phase = 0
+  · simpa [first] using present
+  · simp only [first, ↓reduceIte, List.nil_append] at present
+    split at present
+    · exact List.mem_append_right _ present
+    · cases present
+
 /-- Resolve uses again at each statement's own scope. Also check exactly
 the group of names that a nested preparatory row passes to readRefs.
 At the entry of a run member, siteAt excludes the enclosing run itself. -/
@@ -200,22 +241,21 @@ def untouched (c : FnReads) (sites : List SourceSite) (m : SoloMember) (r : Stri
   !(c.memberUses m).contains r && !(c.outputs m).contains r &&
     (m.positions c.f).all fun p =>
       !(usedRefs c.f [p]).contains r &&
-      ((c.stepAt [] (p, 0)).through != some r) &&
+      ((c.possibleForms p).all fun e => e.2.base?.bind (through? c.f p) != some r) &&
       sites.all fun s => s.first != p || (s.form == .run && m.region == p) ||
         !(usedRefs c.f s.positions).contains r
 
 theorem untouched.at_position {c : FnReads} {sites : List SourceSite} {m : SoloMember}
     {r : String} (safe : c.untouched sites m r = true) {p : SPos} (pos : p ∈ m.positions c.f) :
     r ∉ usedRefs c.f [p] ∧
-    (∀ names phase, (c.stepAt names (p, phase)).through ≠ some r) ∧
+    (∀ names phase dest t, (c.stepAt names (p, phase)).forms.lookup dest = some t →
+      t.base?.bind (through? c.f p) ≠ some r) ∧
     (∀ s ∈ sites, s.first = p → (s.form = .run → m.region ≠ p) → r ∉ usedRefs c.f s.positions) := by
   have h := List.all_eq_true.mp (Bool.and_eq_true_iff.mp safe).2 p pos
-  simp only [Bool.and_eq_true, Bool.not_eq_true', bne_iff_ne] at h
+  simp only [Bool.and_eq_true, Bool.not_eq_true'] at h
   refine ⟨fun mem => Bool.false_ne_true (h.1.1.symm.trans (List.contains_iff_mem.mpr mem)), ?_, ?_⟩
-  · intro names phase
-    cases phase with
-    | zero => exact h.1.2
-    | succ k => simp [stepAt]
+  · intro names phase dest t found
+    exact bne_iff_ne.mp (List.all_eq_true.mp h.1.2 _ (possibleForms.lookup found))
   · intro s mem first nested
     have check := List.all_eq_true.mp h.2 s mem
     by_cases run : s.form = .run
@@ -276,5 +316,248 @@ def SiteCode.siblingCopies (c : SiteCode) : Bool :=
 #print axioms FnReads.untouched.preparation
 #print axioms FnReads.untouched.in_member
 #print axioms FnReads.siblingCopies.unused
+
+end Kernel
+
+namespace Kernel.RefFlow
+
+variable {w : RefFlow} {s : SourceSite} {m : SoloMember} {r : String} {q n e : FlowNode}
+
+/-- Read both sides of the source check for this particular output. -/
+theorem transfers.writer (ok : w.transfers s = true) (member : m ∈ s.solo)
+    (out : r ∈ w.reads.outputs m) :
+    ∃ entry resume, w.memberEntry m = some entry ∧ w.resume s = some resume ∧
+      w.passesTo s.launchNode entry r = true ∧ w.exitsTo m resume r = true := by
+  unfold transfers at ok
+  cases after : w.resume s with
+  | none => simp [after] at ok
+  | some resume =>
+    simp only [after, Option.any_some, Bool.and_eq_true] at ok
+    have one := List.all_eq_true.mp ok.1 m member
+    cases start : w.memberEntry m with
+    | none => simp [start] at one
+    | some entry =>
+      simp only [start, Option.any_some, Bool.and_eq_true] at one
+      exact ⟨entry, resume, rfl, rfl, List.all_eq_true.mp one.1 r (List.mem_append_right _ out),
+        List.all_eq_true.mp one.2 r out⟩
+
+private theorem same_entry (named : w.names.contains r = false) (x y : FlowNode) :
+    w.at_ x r = w.at_ y r := by
+  unfold at_
+  rw [named]
+  rfl
+
+/-- A name with no writer, including a name outside the finite table,
+passes directly to the continuation. -/
+theorem transfers.unchanged (ok : w.transfers s = true) (after : w.resume s = some q)
+    (noWriter : ∀ m ∈ s.solo, r ∉ w.reads.outputs m) {now : String → LastBound}
+    (here : (now r).target ∈ w.at_ s.launchNode r) :
+    (w.leaves s.launchNode now r).target ∈ w.at_ q r := by
+  cases named : w.names.contains r with
+  | false =>
+    unfold leaves
+    rw [passed_other named]
+    rw [same_entry named q s.launchNode]
+    exact here
+  | true =>
+    simp only [transfers, after, Option.any_some, Bool.and_eq_true] at ok
+    have one := List.all_eq_true.mp ok.2 r (List.mem_of_elem_eq_true named)
+    have empty : (s.solo.any fun m => (w.reads.outputs m).contains r) = false :=
+      List.any_eq_false.mpr fun m mem => by simp [noWriter m mem]
+    rw [empty, Bool.false_or] at one
+    exact passesTo.leaves one here
+
+/-- Presence of the output in the inputs suffices to locate the exit
+row. No witness of a table entry is required from the caller. -/
+theorem exitsTo.at_edge (ok : w.exitsTo m q r = true)
+    (inside : m.region.isPrefixOf n.1 = true) (edge : e ∈ w.reads.flowEdges n)
+    (outside : m.region.isPrefixOf e.1 = false) {now : String → LastBound}
+    (input : (w.reads.stepAt w.names n).Inputs (through? w.reads.f n.1) (w.at_ n) (fun x => (now x).target) r)
+    (st : Store) (f : Frame SourcePt) :
+    (w.binds n st f now r).target ∈ w.at_ q r ∧ w.outsideRoot m (w.binds n st f now r).target = true := by
+  have named := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp ok).1).1
+  cases row : w.table.lookup n with
+  | none =>
+    have present := input.present
+    unfold at_ at present
+    rw [named, row] at present
+    cases present
+  | some v =>
+    obtain ⟨_, mem, rfl⟩ := lookup_mem row
+    exact exitsTo.binds ok ⟨v, mem⟩ inside edge outside input st f
+
+#print axioms transfers.writer
+#print axioms transfers.unchanged
+#print axioms exitsTo.at_edge
+
+end Kernel.RefFlow
+
+namespace Kernel
+
+/-- Resolve an allowed binding root in a run member. The target's home
+is inherited from the starter, even when the starter is itself a member. -/
+theorem RefFlow.outsideRoot.home {w : RefFlow} {first p : SPos} {pi : PosInfo}
+    {x : BoundTarget} {q : TargetPlace} {name : String}
+    (allowed : w.outsideRoot (.statement first p) x = true)
+    (target : x.place = some q) (root : q.place.root = .binding name)
+    (ok : w.reads.agreesOnOutputs (.statement first p) = true)
+    (info : posInfo w.reads.f p = some pi)
+    (fn : String) (inside : Option MemberAt) (starter own : ActId) (given : List String) :
+    (runMember fn w.reads.f inside starter p pi given).home own name = homeIn inside starter name := by
+  simp only [outsideRoot, target, Option.any_some, root, Bool.and_eq_true, Bool.not_eq_true'] at allowed
+  obtain ⟨⟨⟨_, unused⟩, unbound⟩, outside⟩ := allowed
+  change (posInfo w.reads.f p).any _ = true at outside
+  rw [info, Option.any_some] at outside
+  change (namesOutside w.reads.f p pi.here).contains name = true at outside
+  have seen := outerNames.lookup_of_mem (List.mem_of_elem_eq_true outside) inside starter
+  have bound := (FnReads.agreesOnOutputs.run ok info fn inside starter given).1
+  have kept : (runMember fn w.reads.f inside starter p pi given).keeps name = false := by
+    unfold MemberAt.keeps
+    rw [bound, unbound]
+    have notUsed : name ∉ usedRefs w.reads.f [p] := by simpa [FnReads.memberUses] using unused
+    simp [runMember, notUsed]
+  unfold MemberAt.home
+  rw [kept, ite_eq_right (by decide)]
+  change ((outerNames inside starter (namesOutside w.reads.f p pi.here)).lookup name).getD own = _
+  rw [seen]
+  rfl
+
+#print axioms RefFlow.outsideRoot.home
+
+end Kernel
+
+namespace Kernel
+
+/-- All exit phases beyond the last block take the same default
+edge. The sum bounds each row's block count, including part moves. -/
+def blockBound (ss : List Tree) : Nat :=
+  (ss.map fun s => (blocksOf s).length).sum
+
+private theorem blockBound.le {s : Tree} {ss : List Tree} (mem : s ∈ ss) :
+    (blocksOf s).length ≤ blockBound ss := by
+  induction ss with
+  | nil => cases mem
+  | cons a rest ih =>
+    have add : blockBound (a :: rest) = (blocksOf a).length + blockBound rest := by
+      simp [blockBound]
+    rw [add]
+    rcases List.mem_cons.mp mem with rfl | tail
+    · exact Nat.le_add_right _ _
+    · exact Nat.le_trans (ih tail) (Nat.le_add_left _ _)
+
+theorem FnReads.lastEdges {c : FnReads} {p : SPos} {t : Tree} {k : Nat}
+    (found : stmtAt c.f.body p = some t)
+    (late : leavePhase (blockBound (rowStmts c.f p t.stmt)) ≤ k) :
+    c.flowEdges (p, k) = c.flowEdges (p, leavePhase (blockBound (rowStmts c.f p t.stmt))) := by
+  let ss := rowStmts c.f p t.stmt
+  let next := followingWith c.f.body p
+  have eq : ss.map (fun s => testEdge c.f.body p s next (k - leavePhase 0)) =
+      ss.map (fun s => testEdge c.f.body p s next (leavePhase (blockBound ss) - leavePhase 0)) := by
+    apply List.map_congr_left
+    intro s mem
+    have bound := blockBound.le mem
+    change leavePhase (blockBound ss) ≤ k at late
+    unfold leavePhase at late ⊢
+    unfold testEdge
+    rw [ite_eq_right (by omega), ite_eq_right (by omega)]
+  have first : leavePhase 0 ≤ leavePhase (blockBound ss) := by unfold leavePhase; omega
+  have second : leavePhase 0 ≤ k := Nat.le_trans first late
+  unfold ss next at eq
+  unfold ss at first
+  simp only [flowEdges, found, first, second, ↓reduceIte, eq]
+
+/-- If the member starts at this position, every edge staying in its
+region stays at the same statement. Check all phases up to and including
+the first common default exit. -/
+def FnReads.staysAt (c : FnReads) (p : SPos) : Bool :=
+  (stmtAt c.f.body p).any fun t =>
+    (List.range (leavePhase (blockBound (rowStmts c.f p t.stmt)) + 1)).all fun k =>
+      (c.flowEdges (p, k)).all fun q => !p.isPrefixOf q.1 || p == q.1
+
+theorem FnReads.staysAt.edge {c : FnReads} {p : SPos} {k : Nat} {q : FlowNode}
+    (ok : c.staysAt p = true) (edge : q ∈ c.flowEdges (p, k))
+    (inside : p.isPrefixOf q.1 = true) : q.1 = p := by
+  unfold staysAt at ok
+  cases found : stmtAt c.f.body p with
+  | none => simp [found] at ok
+  | some t =>
+    rw [found, Option.any_some] at ok
+    let last := leavePhase (blockBound (rowStmts c.f p t.stmt))
+    have atPhase : ∀ i ≤ last, q ∈ c.flowEdges (p, i) → q.1 = p := by
+      intro i le mem
+      have h := List.all_eq_true.mp (List.all_eq_true.mp ok i
+        (List.mem_range.mpr (Nat.lt_succ_of_le le))) q mem
+      exact (show p = q.1 by simpa [inside] using h).symm
+    rcases Nat.le_total k last with early | late
+    · exact atPhase k early edge
+    · rw [lastEdges found late] at edge
+      exact atPhase last (Nat.le_refl _) edge
+
+#print axioms FnReads.staysAt.edge
+
+/-- The raw record of an unused sibling copy is kept across these
+positions. Neither a binding of that name nor a header changes it. -/
+def FnReads.copyStable (c : FnReads) (m : SoloMember) (r : String) : Bool :=
+  (m.positions c.f).all fun p =>
+    c.staysAt p && ((c.possibleForms p).all fun e => e.1 != r) &&
+    (c.headerAt (p, 0)).isNone && (c.headerAt (p, 1)).isNone
+
+theorem FnReads.copyStable.step {c : FnReads} {m : SoloMember} {r : String}
+    (stable : c.copyStable m r = true) {p : SPos} (mem : p ∈ m.positions c.f)
+    (names : List String) (ph : Nat) :
+    (∀ value, (c.stepAt names (p, ph)).forms.lookup r ≠ some value) ∧
+    (c.stepAt names (p, ph)).header = none := by
+  have checked := List.all_eq_true.mp stable p mem
+  simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at checked
+  obtain ⟨⟨⟨_, other⟩, zero⟩, later⟩ := checked
+  constructor
+  · intro value eq
+    have ne : r ≠ r := bne_iff_ne.mp (List.all_eq_true.mp other _ (possibleForms.lookup eq))
+    exact ne rfl
+  · have empty : c.headerAt (p, ph) = none := by
+      by_cases first : ph = 0
+      · subst ph; exact zero
+      by_cases last : ph = 4
+      · subst ph; rfl
+      simpa [headerAt, first, last] using later
+    simp [stepAt, empty]
+
+/-- Classify every name at each entry, including those with no use there.
+A name that cannot pass the entry table must be unused throughout this
+member. The position check gives the domain of that exclusion proof. -/
+def RefFlow.entryCopies (w : RefFlow) (sites : List SourceSite) (s : SourceSite) : Bool :=
+  s.solo.all fun m => (w.memberEntry m).any fun entry =>
+    w.names.all fun r => w.passesTo s.launchNode entry r ||
+      ((m.positions w.reads.f).contains entry.1 && (w.reads.untouched sites m r && w.reads.copyStable m r))
+
+def SiteCode.entryCopies (c : SiteCode) : Bool :=
+  c.sites.all fun s => (c.base.source.fn? s.fn).any fun f =>
+    (RefFlow.of (.of c.base.params c.base.source f)).entryCopies c.sites s
+
+theorem RefFlow.entryCopies.classify {w : RefFlow} {sites : List SourceSite}
+    {s : SourceSite} {member : SoloMember} {entry : FlowNode} {name : String}
+    {now : String → LastBound} (check : w.entryCopies sites s = true)
+    (mem : member ∈ s.solo) (start : w.memberEntry member = some entry)
+    (here : (now name).target ∈ w.at_ s.launchNode name) :
+    (w.leaves s.launchNode now name).target ∈ w.at_ entry name ∨
+      entry.1 ∈ member.positions w.reads.f ∧ w.reads.untouched sites member name = true ∧
+      w.reads.copyStable member name = true := by
+  cases named : w.names.contains name with
+  | false =>
+    left
+    unfold leaves
+    rw [passed_other named]
+    simpa only [at_, named, Bool.false_eq_true, ↓reduceIte] using here
+  | true =>
+    have all := List.all_eq_true.mp check member mem
+    rw [start, Option.any_some] at all
+    have one := List.all_eq_true.mp all name (List.mem_of_elem_eq_true named)
+    rw [Bool.or_eq_true] at one
+    rcases one with pass | unused
+    · exact .inl (passesTo.leaves pass here)
+    · right
+      simpa only [Bool.and_eq_true, List.contains_iff_mem] using unused
+
+#print axioms RefFlow.entryCopies.classify
 
 end Kernel

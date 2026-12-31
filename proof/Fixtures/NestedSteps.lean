@@ -53,8 +53,10 @@ def single (f : Frame SourcePt) (crossed : Bool) : Watch :=
 
 def heldAt (i : Nat) := needsOf code (single (focus i) false) (machine i) (ledger i)
 
+def homes (i : Nat) : Homes := homesOf code.base.source (ledger i) (focus i)
+
 def req (i : Nat) (act : ActId) : Request :=
-  ⟨.binding act r, owner (focus i), path, [base]⟩
+  ⟨.binding act r, homes i, path, [base]⟩
 
 abbrev PrefixAt (i : Nat) := Checked subject env (machine i) (ledger i) (heldAt i)
 
@@ -72,7 +74,8 @@ def matchesAt (i : Nat) (act : ActId) : Bool :=
 theorem recorded {i : Nat} {act : ActId} (check : matchesAt i act = true) :
     Name.request ⟨focus i, r, false, [base]⟩ code (ledger i) = some (req i act) := by
   simp only [matchesAt, Bool.and_eq_true, beq_iff_eq] at check
-  simp only [Name.request, check.2, Option.map_some, Name.atPath, check.1.2, req]
+  simp only [Name.request, check.2, Option.map_some, Name.atPath, Name.view, Bool.false_eq_true, ↓reduceIte,
+    check.1.2, req, homes]
 
 theorem prior {i : Nat} {act : ActId} (check : matchesAt i act = true) :
     (heldAt i).binding (req i act) :=

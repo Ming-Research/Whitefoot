@@ -64,8 +64,10 @@ def family : List Problem :=
     if ip.1 % 2 == 0 then problem ip.2 cs [.le (1 - v 7)] false (.le (v 14))
     else problem ip.2 cs [.eq (v 0 - v 1)] true (.le (v 12 - v 13)))
 
+-- What takes `Unit` here is computed only by the checks below. Every file that
+-- imports this one would compute a plain value again as it loads.
 /-- The problems of the family that are not well formed. -/
-def illFormed : List Nat :=
+def illFormed (_ : Unit) : List Nat :=
   ((DerTesting.indexed family).filter (fun ip => !decide ip.2.WellFormed)).map (·.1)
 
 /-- The first of every choice, the last, a mix, and the last of the theory
@@ -75,26 +77,26 @@ def orders : List Strategy :=
 
 /-- The problems whose outcome, or whose state's verdict, differs between two
 of the strategies. -/
-def orderChanges : List Nat :=
+def orderChanges (_ : Unit) : List Nat :=
   ((DerTesting.indexed family).filter (fun ip =>
     let os := orders.map (fun s => derive s ip.2)
     let cs := orders.map (fun s => contradictoryState s ip.2)
     !(os.all (· == os.headD (.undecided []))) || !(cs.all (· == cs.headD false)))).map (·.1)
 
 /-- How many problems the first strategy proves. -/
-def firstProved : Nat :=
+def firstProved (_ : Unit) : Nat :=
   (family.filter (fun p => derive DerProbe.sFirst p == .proved)).length
 
 /-- info: [] -/
 #guard_msgs in
-#eval illFormed
+#eval illFormed ()
 
 /-- info: [] -/
 #guard_msgs in
-#eval orderChanges
+#eval orderChanges ()
 
 -- The family is not decided one way throughout: some of its problems are
 -- proved, and some are not.
-#guard 0 < firstProved && firstProved < family.length
+#guard 0 < firstProved () && firstProved () < family.length
 
 end DerOrderTesting

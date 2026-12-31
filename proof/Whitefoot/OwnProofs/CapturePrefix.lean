@@ -1,0 +1,157 @@
+module
+
+public import Whitefoot.SafetyProof.PrefixInduction
+public import Whitefoot.ViewsAgree
+
+/-! # One valuation for both views of a selected execution prefix -/
+
+@[expose] public section
+
+
+namespace Kernel.CapturePrefix
+
+open ReadyArrivalsProof
+
+variable {C P : Type} [Code C P] {c : C} {env : Env}
+
+private theorem taken_grows {ms : Nat → Machine P} {n : Nat} (run : RunTo c env ms n) :
+    ∀ j ≤ n, ∀ i < j, (ms i).taken < (ms j).taken := by
+  have inc (j) (hj : j < n) : (ms j).taken < (ms (j + 1)).taken := by
+    obtain ⟨src, step⟩ := run.2 j hj
+    have earlier : RunTo c env ms j := ⟨run.1, fun k hk => run.2 k (Nat.lt_trans hk hj)⟩
+    exact StrandSteps.taken_lt
+      (execution_reaches (PrefixInduction.actual earlier) _ _ (fromStart_last _ _)) step
+  intro j
+  induction j with
+  | zero => intro _ i hi; omega
+  | succ j ih =>
+    intro hj i hi
+    have step := inc j hj
+    rcases Nat.lt_or_eq_of_le (Nat.le_of_lt_succ hi) with h | rfl
+    · exact Nat.lt_trans (ih (by omega) i h) step
+    · exact step
+
+/-- Use the indexed values on this execution, and a common extension
+elsewhere. Distinct executions may give the same machine different values. -/
+noncomputable def valuation (ms : Nat → Machine P) (n : Nat) (values : Nat → Frame P → Valuation)
+    (outside : Machine P → Frame P → Valuation) (m : Machine P) : Frame P → Valuation := by
+  classical
+  exact if ∃ i, i ≤ n ∧ ms i = m then
+    values (Classical.epsilon fun i => i ≤ n ∧ ms i = m)
+  else outside m
+
+theorem valuation_at {ms : Nat → Machine P} {n i : Nat} (run : RunTo c env ms n)
+    (hi : i ≤ n) (values : Nat → Frame P → Valuation) (outside : Machine P → Frame P → Valuation) :
+    valuation ms n values outside (ms i) = values i := by
+  classical
+  have ex : ∃ j, j ≤ n ∧ ms j = ms i := ⟨i, hi, rfl⟩
+  have unique (j) (hj : j ≤ n) (same : ms j = ms i) : j = i := by
+    rcases Nat.lt_trichotomy j i with h | h | h
+    · exact False.elim ((Nat.ne_of_lt (taken_grows run i hi j h)) (congrArg Machine.taken same))
+    · exact h
+    · exact False.elim ((Nat.ne_of_lt (taken_grows run j hj i h)) (congrArg Machine.taken same.symm))
+  have found := Classical.epsilon_spec ex
+  simp only [valuation, ite_eq_left ex, unique _ found.1 found.2]
+
+/-- Restricting to an earlier prefix preserves the whole function of the
+frame at every turn retained by that prefix. -/
+theorem valuation_restrict {ms : Nat → Machine P} {n k i : Nat} (run : RunTo c env ms n)
+    (hk : k ≤ n) (hi : i ≤ k) (values : Nat → Frame P → Valuation)
+    (outside : Machine P → Frame P → Valuation) :
+    valuation ms n values outside (ms i) = valuation ms k values outside (ms i) := by
+  have initial : RunTo c env ms k := ⟨run.1, fun j hj => run.2 j (Nat.lt_of_lt_of_le hj hk)⟩
+  exact (valuation_at run (Nat.le_trans hi hk) values outside).trans
+    (valuation_at initial hi values outside).symm
+
+section Waiting
+
+variable [PointReading P]
+
+/-- The machines themselves identify suspended callers, including the
+innermost activation while its host call is outstanding. -/
+def waitingActs (m : Machine P) : List ActId :=
+  m.strands.flatMap fun st =>
+    ((speakers st.frames).drop 1).map Frame.readAct ++
+      match st.mode with
+      | .host .. => (speakers st.frames).head?.toList.map Frame.readAct
+      | _ => []
+
+theorem waiting_below {m : Machine P} {st : Strand P} {s : StrandId} {g f : Frame P}
+    {rest : List (Frame P)} (strand : m.strand? s = some st) (stack : speakers st.frames = f :: rest)
+    (member : g ∈ rest) : g.readAct ∈ waitingActs m := by
+  apply List.mem_flatMap.mpr
+  refine ⟨st, List.mem_of_find?_eq_some strand, ?_⟩
+  apply List.mem_append_left
+  rw [stack]
+  exact List.mem_map.mpr ⟨g, member, rfl⟩
+
+theorem waiting_host {m : Machine P} {st : Strand P} {s : StrandId} {f : Frame P}
+    {rest : List (Frame P)} {call : Nat} {dest : Place} {writes : List Place}
+    {resume : P} {produced : Option Held} (strand : m.strand? s = some st)
+    (stack : speakers st.frames = f :: rest) (host : st.mode = .host call dest writes resume produced) :
+    f.readAct ∈ waitingActs m := by
+  apply List.mem_flatMap.mpr
+  refine ⟨st, List.mem_of_find?_eq_some strand, ?_⟩
+  rw [host, stack]
+  exact List.mem_append_right _ (by simp)
+
+/-- A caller receives its continuation valuation on the edge into a wait.
+While it keeps waiting, the whole function is copied from the preceding
+turn, including identities that none of its current paths reads. -/
+def nextValues (m m' : Machine P) (old renewed : ActId → Valuation) (act : ActId) : Valuation :=
+  if (waitingActs m).contains act && (waitingActs m').contains act then old act else renewed act
+
+theorem nextValues_wait {m m' : Machine P} {old renewed : ActId → Valuation} {act : ActId}
+    (before : act ∈ waitingActs m) (after : act ∈ waitingActs m') :
+    nextValues m m' old renewed act = old act := by
+  simp [nextValues, before, after]
+
+theorem nextValues_renew {m m' : Machine P} {old renewed : ActId → Valuation} {act : ActId}
+    (change : act ∉ waitingActs m ∨ act ∉ waitingActs m') :
+    nextValues m m' old renewed act = renewed act := by
+  rcases change with before | after
+  · simp [nextValues, before]
+  · simp [nextValues, after]
+
+/-- Indexed values consult the earlier update and the two machines of
+each executed edge. A prefix ending at turn zero has the initial values. -/
+def valuesAlong (ms : Nat → Machine P) (initial : ActId → Valuation)
+    (renew : Nat → (ActId → Valuation) → ActId → Valuation) : Nat → ActId → Valuation
+  | 0 => initial
+  | i + 1 =>
+    let old := valuesAlong ms initial renew i
+    nextValues (ms i) (ms (i + 1)) old (renew i old)
+
+omit [Code C P] in
+/-- Lift the stack's uninterrupted-wait rule to the shared valuation. -/
+theorem waiting_values {m m' : Machine P} {old renewed : ActId → Valuation} {s s' : StrandId}
+    {st st' : Strand P} {f f' g g' : Frame P} {rest rest' : List (Frame P)}
+    (before : m.strand? s = some st) (after : m'.strand? s' = some st')
+    (stack : speakers st.frames = f :: rest) (stack' : speakers st'.frames = f' :: rest')
+    (older : g ∈ rest) (older' : g' ∈ rest') (same : g'.readAct = g.readAct) :
+    nextValues m m' old renewed g'.readAct = old g.readAct := by
+  have atPrior : g'.readAct ∈ waitingActs m := by
+    rw [same]
+    exact waiting_below before stack older
+  rw [nextValues_wait atPrior (waiting_below after stack' older'), same]
+
+end Waiting
+
+omit [Code C P] in
+/-- The program reading supplies the correspondences of nodes and linked points.
+Both views use the same function on this prefix and on its extension. -/
+theorem views_agree {Ty : Type} (own : Realized C P Ty) (calls : Realization Ty P) (vm : ViewMap)
+    (ownToCall : ∀ pt fn j, own.nodeOf pt = some (fn, j) → calls.site pt = some (vm.name fn, vm.node fn j))
+    (callToOwn : ∀ pt name i, calls.site pt = some (name, i) → ∃ fn j, own.nodeOf pt = some (fn, j))
+    (supplied : ∀ pt a, own.nodeOf.supplied pt = some a →
+      own.nodeOf pt = none ∧ calls.supplied pt = some (vm.name a.fn) ∧
+        (a.entry = true ↔ calls.entry (vm.name a.fn) = some pt))
+    (marked : ∀ pt name, calls.supplied pt = some name → ∃ a, own.nodeOf.supplied pt = some a)
+    (ms : Nat → Machine P) (n : Nat) (values : Nat → Frame P → Valuation)
+    (outside : Machine P → Frame P → Valuation) :
+    let own' := { own with val := valuation ms n values outside }
+    let calls' := { calls with val := valuation ms n values outside }
+    RunsAgree vm own'.nodeOf calls' own'.val :=
+  ⟨ownToCall, callToOwn, fun _ _ => rfl, supplied, marked⟩
+
+end Kernel.CapturePrefix

@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.ReferenceHistory
+public import Whitefoot.ReferenceStorage
 public import Whitefoot.ReferenceLedgerProof
 public import Whitefoot.ValidityDigestProof
 public import Whitefoot.ConcurrencyProof.StateAccesses
@@ -73,17 +73,19 @@ theorem validityStep {s : StepSource} (reach : Reaches c env (Machine.start c) m
 /-- The launch uses the candidate of the actual binding, with the offsets
 of this history. A descriptor may be absent if a selected place is gone.
 A reference which has ended but whose places still exist must still match. -/
-structure Required (L : Ledger) (f : Frame SourcePt) (r : String) (q : TargetPlace)
+structure Required (src : Source) (L : Ledger) (f : Frame SourcePt) (r : String) (q : TargetPlace)
     (needs : Needs) : Prop where
   input : ∃ p ds, capture L f.act q = some p ∧
-    needs.binding ⟨.binding (owner f r) r, owner f, p, ds⟩ ∧ ∀ d ∈ ds, needs.descriptor d
+    needs.binding ⟨.binding (owner f r) r, homesOf src L f, p, ds⟩ ∧
+      (∀ d ∈ ds, needs.descriptor d) ∧ Ordinary f ds
+  name : openingKey f.act (.binding f.act r) = false
 
-theorem Available.select {f : Frame SourcePt} {r : String} {q : ResolvedPlace}
-    (a : Available m.store before) (use : Required L f r q.toTargetPlace before) :
-    ∃ h ps, Selected L (launchStore m f) f.act r q h ps := by
-  obtain ⟨p, ds, got, used, words⟩ := use.input
+theorem Available.select {src : Source} {f : Frame SourcePt} {r : String} {q : ResolvedPlace}
+    (a : Available m.store before) (use : Required src L f r q.toTargetPlace before) :
+    ∃ h ps, Selected L (siteStore src L m f) f.act r q h ps := by
+  obtain ⟨p, ds, got, used, words, ordinary⟩ := use.input
   obtain ⟨h, x, y, read, held, root, walk⟩ := a.binding _ used
-  exact ⟨_, _, selected read held got root walk (fun d hd => a.words d (words d hd))⟩
+  exact ⟨_, _, selected read held got root walk (fun d hd => a.words d (words d hd)) use.name ordinary⟩
 
 /-- The listing result is parameterized by the history, so the same
 statement also applies to sites supplied explicitly. -/
@@ -94,19 +96,24 @@ def Listed (c : Started SiteCode) (env : Env) : Prop :=
         (none ∈ x.2 ∨ ∃ q : ResolvedPlace, some q ∈ x.2 ∧ some q.toTargetPlace =
           ((L.atLaunch c.code.base.params c.code.base.source f).now w.reads f.act x.1).target.place)
 
+/-- The store that the views of a launch read, by the ledger of this history. -/
+def storeAt (c : SiteCode) (L : Ledger) (m : M) (f : Frame SourcePt) : Store :=
+  siteStore c.base.source (L.atLaunch c.base.params c.base.source f) m f
+
 /-- Projection of the requests to a frame's input names. The weak cases
 still need the name to hold a reference. The strong case asks for the
 record's path, without comparing any selected slot with a stored one. -/
 structure Uses (c : Started SiteCode) (env : Env) (needs : M → Ledger → Needs) : Prop where
   reference : ∀ {m L}, Followed c env m L → ∀ {f}, LaunchingAt c env m f →
     ∀ {s}, c.code.siteAt f.point = some s → ∀ x ∈ c.code.outerReferences s,
-      ∃ h y, m.store.root? (.binding (owner f x.1) x.1) = some h ∧ Holds h y
+      openingKey f.act (.binding f.act x.1) = false ∧
+        ∃ h y, m.store.root? (.binding (owner f x.1) x.1) = some h ∧ Holds h y
   known : ∀ {m L}, Followed c env m L → ∀ {f}, LaunchingAt c env m f →
     ∀ {s}, c.code.siteAt f.point = some s → ∀ x ∈ c.code.outerReferences s, none ∉ x.2 →
-    ∀ {h ps}, (launchStore m f).root? (.binding f.act x.1) = some h →
-    h.targets = some ps → Present (launchStore m f) ps →
+    ∀ {h ps}, (storeAt c.code L m f).root? (.binding f.act x.1) = some h →
+    h.targets = some ps → Present (storeAt c.code L m f) ps →
     ∀ {w}, flowOf c.code.base.params c.code.base.source f.point = some w →
     ∀ {q}, ((L.atLaunch c.code.base.params c.code.base.source f).now w.reads f.act x.1).target.place = some q →
-    Required (L.atLaunch c.code.base.params c.code.base.source f) f x.1 q (needs m L)
+    Required c.code.base.source (L.atLaunch c.code.base.params c.code.base.source f) f x.1 q (needs m L)
 
 end Kernel.ReferenceSelection

@@ -1,7 +1,7 @@
 module
 
 public import Whitefoot.ReferenceEdges
-public import Whitefoot.ReferenceListing
+public import Whitefoot.ReferenceOuter
 
 /-! # From the ledger's actual names to the requests for storage
 
@@ -31,11 +31,11 @@ def Name.path (d : Name) (c : SiteCode) (L : Ledger) : Option (RPlace String) :=
   let q ← (here.now w.reads d.frame.act d.variableName).target.place
   capture here d.frame.act q
 
-def Name.atPath (d : Name) (p : RPlace String) : Request :=
-  ⟨.binding (owner d.frame d.variableName) d.variableName, owner d.frame, p, d.bases⟩
+def Name.atPath (d : Name) (c : SiteCode) (L : Ledger) (p : RPlace String) : Request :=
+  ⟨.binding (owner d.frame d.variableName) d.variableName, homesOf c.base.source (d.view c L) d.frame, p, d.bases⟩
 
 def Name.request (d : Name) (c : SiteCode) (L : Ledger) : Option Request :=
-  (d.path c L).map d.atPath
+  (d.path c L).map (d.atPath c L)
 
 abbrev Watch := M → Ledger → Name → Prop
 
@@ -100,11 +100,13 @@ structure LocalInputs (c : Started SiteCode) (env : Env) (watch : Watch) : Prop 
       RowInputs c.code m n s L (needsOf c.code watch m L) name
   reference : ∀ {m L}, Followed c env m L → ∀ {f}, LaunchingAt c env m f →
     ∀ {s}, c.code.siteAt f.point = some s → ∀ x ∈ c.code.outerReferences s,
-      ∃ h y, m.store.root? (.binding (owner f x.1) x.1) = some h ∧ Holds h y
+      openingKey f.act (.binding f.act x.1) = false ∧
+        ∃ h y, m.store.root? (.binding (owner f x.1) x.1) = some h ∧ Holds h y
   includeName : ∀ {m L}, Followed c env m L → ∀ {f}, LaunchingAt c env m f →
     ∀ {s}, c.code.siteAt f.point = some s → ∀ x ∈ c.code.outerReferences s, none ∉ x.2 →
-    ∀ {h ps}, (launchStore m f).root? (.binding f.act x.1) = some h →
-    h.targets = some ps → Present (launchStore m f) ps → ∃ bases, watch m L ⟨f, x.1, true, bases⟩
+    ∀ {h ps}, (storeAt c.code L m f).root? (.binding f.act x.1) = some h →
+    h.targets = some ps → Present (storeAt c.code L m f) ps →
+    ∃ bases, watch m L ⟨f, x.1, true, bases⟩ ∧ Ordinary f bases
 
 variable {c : Started SiteCode} {env : Env} {m : M} {L : Ledger} {watch : Watch}
 
@@ -145,31 +147,32 @@ theorem required_of_request {f : Frame SourcePt} {r : String} {bases : List Plac
     (seen : watch m L ⟨f, r, true, bases⟩)
     (decoded : Name.request ⟨f, r, true, bases⟩ code L = some d)
     (flow : flowOf code.base.params code.base.source f.point = some w)
-    (actual : ((L.atLaunch code.base.params code.base.source f).now w.reads f.act r).target.place = some q) :
-    Required (L.atLaunch code.base.params code.base.source f) f r q (needsOf code watch m L) := by
+    (actual : ((L.atLaunch code.base.params code.base.source f).now w.reads f.act r).target.place = some q)
+    (name : openingKey f.act (.binding f.act r) = false) (ordinary : Ordinary f bases) :
+    Required code.base.source (L.atLaunch code.base.params code.base.source f) f r q (needsOf code watch m L) := by
   obtain ⟨p, got, rfl⟩ := Option.map_eq_some_iff.mp decoded
   simp only [Name.path, Name.view, flow, Option.bind_eq_bind, Option.bind_some, actual, ↓reduceIte] at got
-  exact ⟨p, bases, got, ⟨_, seen, decoded⟩, fun _ hp => ⟨_, seen, hp⟩⟩
+  exact ⟨⟨p, bases, got, ⟨_, seen, decoded⟩, fun _ hp => ⟨_, seen, hp⟩, ordinary⟩, name⟩
 
 theorem LocalInputs.uses (local_ : LocalInputs c env watch) : Uses c env (needsOf c.code watch) where
   reference := local_.reference
   known := by
     intro m L history f launch s site x mem known h ps read targets present w flow q actual
-    obtain ⟨bases, seen⟩ := local_.includeName history launch site x mem known read targets present
+    obtain ⟨bases, seen, ordinary⟩ := local_.includeName history launch site x mem known read targets present
     obtain ⟨d, decoded⟩ := local_.decoded history _ seen
-    exact required_of_request seen decoded flow actual
+    exact required_of_request seen decoded flow actual (local_.reference history launch site x mem).1 ordinary
 
 theorem launchSelection (inputs : LocalInputs c env watch)
     (listed : Listed c env) (history : Followed c env m L)
     {f : Frame SourcePt} (launch : LaunchingAt c env m f) {s : SourceSite}
     (site : c.code.siteAt f.point = some s) {x : String × List (Option ResolvedPlace)}
     (mem : x ∈ c.code.outerReferences s) (known : none ∉ x.2)
-    {h : Held} {ps : List Place} (read : (launchStore m f).root? (.binding f.act x.1) = some h)
-    (targets : h.targets = some ps) (present : Present (launchStore m f) ps) :
+    {h : Held} {ps : List Place} (read : (storeAt c.code L m f).root? (.binding f.act x.1) = some h)
+    (targets : h.targets = some ps) (present : Present (storeAt c.code L m f) ps) :
     ∃ w q, flowOf c.code.base.params c.code.base.source f.point = some w ∧ some q ∈ x.2 ∧
       ((L.atLaunch c.code.base.params c.code.base.source f).now w.reads f.act x.1).target.place =
         some q.toTargetPlace ∧
-      Selected (L.atLaunch c.code.base.params c.code.base.source f) (launchStore m f) f.act x.1 q h ps := by
+      Selected (L.atLaunch c.code.base.params c.code.base.source f) (storeAt c.code L m f) f.act x.1 q h ps := by
   obtain ⟨w, flow, choices⟩ := listed history launch site x mem
   obtain ⟨q, member, actual⟩ := choices.resolve_left known
   have use := inputs.uses.known history launch site x mem known read targets present flow actual.symm
@@ -184,8 +187,9 @@ theorem siteReferencesFormed (inputs : LocalInputs c env watch)
     (listed : Listed c env) : SiteReferencesFormed c env := by
   intro m f launch s site x mem
   have history := ledgerAt_followed launch.reached
-  obtain ⟨h, y, read, held⟩ := inputs.uses.reference history launch site x mem
-  have binding := launchLookup (m := m) (f := f) read
+  obtain ⟨name, h, y, read, held⟩ := inputs.uses.reference history launch site x mem
+  have binding : (storeAt c.code (ledgerAt c env m) m f).root? (.binding f.act x.1) = some (h.renamed (names f)) :=
+    siteLookup name read
   have targets := (held.renamed (names f)).targets
   refine formed binding targets ?_
   intro known present
@@ -220,7 +224,13 @@ theorem LocalInputs.ofListing (local_ : LocalInputs c env watch)
     intro u L past runs f launch site found x mem
     exact (listed past runs).launchInput launch found mem))
 
+/-- The listing that #2238 proves of a source its checks accept. -/
+theorem LocalInputs.ofListings (local_ : LocalInputs c env watch)
+    (listed : ReferenceRoots.Listings c.code) : SiteReferencesFormed c env :=
+  local_.formed fun history _ launch _ site _ mem => listed.launch history launch site mem
+
 #print axioms LocalInputs.ofListing
+#print axioms LocalInputs.ofListings
 
 theorem listedOfReader (base : SourceCodeK) (texts : ReaderTexts base.params base.source)
     {start : EntryStart} {received : start.Formed} :

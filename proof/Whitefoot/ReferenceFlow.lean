@@ -544,71 +544,44 @@ def FnReads.allAfter (c : FnReads) (p : SPos) (i : FlowStep) (same : Bool)
       | none => [c.formed p r t none]
     if same && (c.formsAt p).isNone then bound ++ kept else bound
 
-<<<<<<< fc98f0b74a5018999dfd439190692845e779f42b
 /-- Inputs needed for one output. A formation needs a reachable destination,
 but only uses the old target if it forms through that same variable. -/
-structure FlowStep.Inputs (i : FlowStep) (all : String → List BoundTarget) (now : String → BoundTarget)
+structure FlowStep.Inputs (i : FlowStep) (via : Tree → Option String) (all : String → List BoundTarget) (now : String → BoundTarget)
     (r : String) : Prop where
   present : (all r).isEmpty = false
-  kept : (∀ t, i.forms ≠ some (r, t)) → now r ∈ all r
-  through : ∀ t, i.forms = some (r, t) → ∀ y, i.through = some y → now y ∈ all y
+  kept : (∀ t, i.forms.lookup r ≠ some t) → now r ∈ all r
+  through : ∀ t, i.forms.lookup r = some t → ∀ y, t.base?.bind via = some y → now y ∈ all y
 
-theorem FlowStep.inputs_of_all (i : FlowStep) {all : String → List BoundTarget} {now : String → BoundTarget}
-    (h : ∀ r, now r ∈ all r) (r : String) : i.Inputs all now r := by
+theorem FlowStep.inputs_of_all (i : FlowStep) (via : Tree → Option String) {all : String → List BoundTarget} {now : String → BoundTarget}
+    (h : ∀ r, now r ∈ all r) (r : String) : i.Inputs via all now r := by
   refine ⟨?_, fun _ => h r, fun _ _ y _ => h y⟩
   have := h r
   cases e : all r with
   | nil => rw [e] at this; cases this
   | cons _ _ => rfl
 
-theorem FnReads.after_mem_of_inputs (c : FnReads) (p : SPos) (i : FlowStep) {all : String → List BoundTarget}
-    {now : String → BoundTarget} {r : String} (h : i.Inputs all now r) :
-    c.after p i all now r ∈ c.allAfter p i all all r := by
-  unfold FnReads.after FnReads.allAfter
-  cases forms : i.forms with
-  | none => exact List.mem_map_of_mem (h.kept (by simp [forms]))
-  | some e =>
-    obtain ⟨x, t⟩ := e
-    dsimp only
-    split
-    · rename_i eq
-      subst x
-      rw [h.present]
-      cases src : i.through with
-      | none => exact List.mem_singleton_self _
-      | some y =>
-        exact List.mem_map_of_mem (f := fun b => c.formed p r t (i.passed y (all y) b).place) (h.through t forms y src)
-    · rename_i other
-      exact List.mem_map_of_mem (h.kept (by simp [forms, other]))
-
-theorem FnReads.after_mem (c : FnReads) (p : SPos) (i : FlowStep) {all : String → List BoundTarget}
-    {now : String → BoundTarget} (h : ∀ r, now r ∈ all r) (r : String) :
-    c.after p i all now r ∈ c.allAfter p i all all r :=
-  c.after_mem_of_inputs p i (i.inputs_of_all h r)
-=======
-theorem FnReads.after_mem (c : FnReads) (p : SPos) (i : FlowStep) (same : Bool) {all : String → List BoundTarget}
-    {now : String → BoundTarget} (h : ∀ r, now r ∈ all r) (r : String) :
+theorem FnReads.after_mem_of_inputs (c : FnReads) (p : SPos) (i : FlowStep) (same : Bool) {all : String → List BoundTarget}
+    {now : String → BoundTarget} {r : String} (h : i.Inputs (through? c.f p) all now r) :
     c.after p i all now r ∈ c.allAfter p i same all all r := by
   unfold FnReads.after FnReads.allAfter
-  cases i.forms.lookup r with
-  | none => exact List.mem_map_of_mem (h r)
+  cases forms : i.forms.lookup r with
+  | none => exact List.mem_map_of_mem (h.kept (by simp [forms]))
   | some t =>
-    have some_ : (all r).isEmpty = false := by
-      have := h r
-      cases e : all r with
-      | nil => rw [e] at this; cases this
-      | cons _ _ => rfl
-    simp only [some_, Bool.false_eq_true, ↓reduceIte]
+    simp only [h.present, Bool.false_eq_true, ↓reduceIte]
     by_cases skip : (same && (c.formsAt p).isNone) = true
     · rw [ite_eq_left skip]; apply List.mem_append_left
-      cases t.base?.bind (through? c.f p) with
+      cases src : t.base?.bind (through? c.f p) with
       | none => exact List.mem_singleton_self _
-      | some y => exact List.mem_map_of_mem (f := fun b => c.formed p r t (i.passed y (all y) b).place) (h y)
+      | some y => exact List.mem_map_of_mem (f := fun b => c.formed p r t (i.passed y (all y) b).place) (h.through t forms y src)
     · rw [ite_eq_right skip]
-      cases t.base?.bind (through? c.f p) with
+      cases src : t.base?.bind (through? c.f p) with
       | none => exact List.mem_singleton_self _
-      | some y => exact List.mem_map_of_mem (f := fun b => c.formed p r t (i.passed y (all y) b).place) (h y)
->>>>>>> de7dcff8b2
+      | some y => exact List.mem_map_of_mem (f := fun b => c.formed p r t (i.passed y (all y) b).place) (h.through t forms y src)
+
+theorem FnReads.after_mem (c : FnReads) (p : SPos) (i : FlowStep) (same : Bool) {all : String → List BoundTarget}
+    {now : String → BoundTarget} (h : ∀ r, now r ∈ all r) (r : String) :
+    c.after p i all now r ∈ c.allAfter p i same all all r :=
+  c.after_mem_of_inputs p i same (i.inputs_of_all _ h r)
 
 /-! ## The table -/
 

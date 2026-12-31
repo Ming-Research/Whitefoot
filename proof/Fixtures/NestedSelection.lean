@@ -50,6 +50,9 @@ private theorem some_of_any {α : Type} {o : Option α} {p : α → Bool} (h : o
   | none => cases h
   | some x => exact ⟨_, rfl, h⟩
 
+def launchHomes (i : Nat) (f : Frame SourcePt) : Homes :=
+  homesOf code.base.source ((ledger i).atLaunch code.base.params code.base.source f) f
+
 theorem arrive {i : Nat} {f : Frame SourcePt} (old : PrefixAt i)
     (ok : (stepAt subject env (machine i) (turn i)).isSome = true)
     (before : matchesAt i child = true)
@@ -58,7 +61,7 @@ theorem arrive {i : Nat} {f : Frame SourcePt} (old : PrefixAt i)
     (kept : descriptor (machine (i+1)).store base = descriptor (machine i).store base)
     (same : owner (focus i) a = parent) (array : owner f a = parent)
     (decoded : Name.request ⟨f, r, true, [base]⟩ code (ledger (i+1)) =
-      some ⟨.binding child r, owner f, path, [base]⟩) :
+      some ⟨.binding child r, launchHomes (i+1) f, path, [base]⟩) :
     Checked subject env (machine (i+1)) (ledger (i+1))
       (needsOf code (single f true) (machine (i+1)) (ledger (i+1))) := by
   refine old.step (runs ok) (single f true) ?_
@@ -66,7 +69,7 @@ theorem arrive {i : Nat} {f : Frame SourcePt} (old : PrefixAt i)
   change nm = (⟨f, r, true, [base]⟩ : Kernel.ReferenceSelection.Name) at eqn
   subst nm
   constructor
-  · exact ⟨_, decoded, .kept (req i child) (owner f) (prior before) quiet read (same.trans array.symm)⟩
+  · exact ⟨_, decoded, .kept (req i child) (launchHomes (i+1) f) (prior before) quiet read (same.trans array.symm)⟩
   · intro p hp
     change p ∈ [base] at hp
     rw [List.mem_singleton.mp hp]
@@ -81,7 +84,7 @@ theorem nested :
       (∃ k, ([0], k) ∈ (machine 6).members ∧ k.taken = true) ∧
       refValid (machine 6).trace (.binding child r) = true ∧
       (r, qs) ∈ code.outerReferences inner ∧ some q ∈ qs ∧ actual f = some q.toTargetPlace ∧
-      Selected (here f) (launchStore (machine 6) f) f.act r q h
+      Selected (here f) (storeAt code (ledger 6) (machine 6) f) f.act r q h
         [(Place.binding child a).below (Layout.slotPath 1)] := by
   have checked : (nestedFrame (machine 6)).any observed = true := by decide +kernel
   obtain ⟨f, found, data⟩ := some_of_any checked
@@ -99,7 +102,7 @@ theorem nested :
   let watch := single f true
   have seen : watch (machine 6) (ledger 6) ⟨f, r, true, [base]⟩ := rfl
   have decoded : Name.request ⟨f, r, true, [base]⟩ code (ledger 6) =
-      some ⟨.binding child r, owner f, path, [base]⟩ := by
+      some ⟨.binding child r, launchHomes 6 f, path, [base]⟩ := by
     change flowOf code.base.params code.base.source f.point = some w at flow
     change (((ledger 6).atLaunch code.base.params code.base.source f).now w.reads f.act r).target.place =
       some q.toTargetPlace at target
@@ -114,18 +117,27 @@ theorem nested :
   obtain ⟨history, available, _⟩ := there.facts
   have launch : LaunchingAt subject env (machine 6) f :=
     ⟨history.reached, by unfold Race; decide +kernel, siteOf found⟩
-  have use := required_of_request seen decoded flow target
-  obtain ⟨h, ps, selected⟩ := available.select (q := q) use
-  have stored : (machine 6).store.root? (.binding child r) = some (.ref slot) := by decide +kernel
-  rw [← holder] at stored
-  have hEq := Option.some.inj (selected.binding.symm.trans (launchLookup (f := f) stored))
-  subst h
   have renamed : names f (.binding parent a) = .binding child a := by
     have sw : names f (.binding child a) = .binding parent a := by
       rw [← act, ← array]
       simp [names, swapOwner, owner]
     rw [← sw]
     exact swapOwner_twice _ _ _
+  have name : openingKey f.act (.binding f.act r) = false := by
+    rw [act]
+    decide +kernel
+  have ordinary : Ordinary f [base] := by
+    intro p hp
+    rw [List.mem_singleton.mp hp]
+    change openingKey f.act (names f (.binding parent a)) = false
+    rw [renamed, act]
+    decide +kernel
+  have use := required_of_request seen decoded flow target name ordinary
+  obtain ⟨h, ps, selected⟩ := available.select (q := q) use
+  have stored : (machine 6).store.root? (.binding child r) = some (.ref slot) := by decide +kernel
+  rw [← holder] at stored
+  have hEq := Option.some.inj (selected.binding.symm.trans (siteLookup (f := f) name stored))
+  subst h
   have slots := selected.targets
   simp [Held.renamed, Held.targets, Place.renamed, slot, base, Place.binding, Place.below] at slots
   refine ⟨f, qs, q, (Held.ref slot).renamed (names f), history, launch, site, act, array, holder, ⟨k, member, taken⟩, valid,

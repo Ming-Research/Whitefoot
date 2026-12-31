@@ -184,14 +184,15 @@ private theorem swap_if {α : Type} {p q : Prop} [Decidable p] [Decidable q]
   · simp [hp]
 
 private theorem sameLedger {x y : Ledger} (refs : x.refs = y.refs) (heads : x.headers = y.headers)
-    (saved : x.saved = y.saved) (owed : x.owed = y.owed) : x = y := by
+    (saved : x.saved = y.saved) (owed : x.owed = y.owed) (opened : x.opened = y.opened) : x = y := by
   cases x
   cases y
-  simp only at refs heads saved owed
+  simp only at refs heads saved owed opened
   cases refs
   cases heads
   cases saved
   cases owed
+  cases opened
   rfl
 
 /-- The order of two deliveries cannot change the ledger when their
@@ -231,6 +232,7 @@ theorem deliver_commute (left : Spares v a s b) (right : Spares w b t a)
   · funext x
     simp only [deliver]
     split <;> split <;> simp_all only
+  · rfl
 
 #print axioms deliver_commute
 

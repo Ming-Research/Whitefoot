@@ -49,6 +49,7 @@ theorem Hop.unnumber {s : StepR String}
     (a : Hop literal x (s.mapSyms (fun i => .at (v i))) y ds) : Hop v x s y ds := by
   cases s <;> simp only [StepR.mapSyms] at a <;> cases a
   · exact .field _ _
+  · exact .payload _ _ _
   · exact .index _ _ _ (by assumption)
   · exact .element _ _ _ _ _ (by assumption) (by assumption)
   · exact .range _ _ _ _ (by assumption)
@@ -100,14 +101,15 @@ structure Selected (L : Ledger) (st : Store) (act : ActId) (r : String) (q : Res
   targets : h.targets = some ps
   ordered : formedTargets L st act q = some ps
 
-theorem selected {L : Ledger} {m : Machine SourcePt} {f : Frame SourcePt} {r : String}
+theorem selected {src : Source} {L : Ledger} {m : Machine SourcePt} {f : Frame SourcePt} {r : String}
     {q : ResolvedPlace} {p : RPlace String} {h : Held}
     (read : m.store.root? (.binding (owner f r) r) = some h)
     (held : Holds h y) (got : capture L f.act q.toTargetPlace = some p)
-    (root : RootAt m.store (owner f) p.root x)
-    (walk : Walk literal x p.steps y ds) (reads : Readable m.store ds) :
-    Selected L (launchStore m f) f.act r q (h.renamed (names f)) (y.places.map (Place.renamed (names f))) := by
-  refine ⟨launchLookup read, ?_, (route_of_capture got walk).select root reads⟩
+    (root : RootAt m.store (homesOf src L f) p.root x)
+    (walk : Walk literal x p.steps y ds) (reads : Readable m.store ds)
+    (name : openingKey f.act (.binding f.act r) = false) (ordinary : Ordinary f ds) :
+    Selected L (siteStore src L m f) f.act r q (h.renamed (names f)) (y.places.map (Place.renamed (names f))) := by
+  refine ⟨siteLookup name read, ?_, (route_of_capture got walk).select root reads ordinary⟩
   rw [← rename_places]
   exact (held.renamed _).targets
 

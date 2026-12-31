@@ -40,16 +40,16 @@ def Writes (c : SiteCode) (m : Machine SourcePt) (L : Ledger) (src : StepSource)
     f.point.phase = memberReturnPhase ∧ L.owed f.act = some d ∧
     b = v.owner f.act r ∧ v.delivers f.act m.store r = true
 
-theorem Waiting.keeps (wait : Waiting m a d u) (reach : Reaches c env (Machine.start c) m)
-    (apart : ¬Writes c.code m L src d.recipient r) :
-    (L.step c.code m src n).refs d.recipient r = L.refs d.recipient r := by
-  have alive := (wait.alive reach).2
+theorem keepsBeside (alive : a ∈ m.store.acts)
+    (other : ∀ f, rowFrame? m src = some f → a ≠ f.act)
+    (apart : ¬Writes c.code m L src a r) :
+    (L.step c.code m src n).refs a r = L.refs a r := by
   unfold Ledger.step Ledger.stepIn
   split
   · cases frame : rowFrame? m src with
     | none => rfl
     | some f =>
-      have other := (wait.not_running reach frame).symm
+      have other := other f frame
       dsimp only
       split
       · exact ite_eq_left alive
@@ -72,6 +72,11 @@ theorem Waiting.keeps (wait : Waiting m a d u) (reach : Reaches c env (Machine.s
             · simp [Ledger.ordinary, other]
           · simp [Ledger.ordinary, other]
   · rfl
+
+theorem Waiting.keeps (wait : Waiting m a d u) (reach : Reaches c env (Machine.start c) m)
+    (apart : ¬Writes c.code m L src d.recipient r) :
+    (L.step c.code m src n).refs d.recipient r = L.refs d.recipient r := by
+  exact keepsBeside (wait.alive reach).2 (fun _ frame => (wait.not_running reach frame).symm) apart
 
 /-- An interval starting at an actual launch. A step of a different
 activation need not prove that the writer remains. A step of the writer
@@ -155,6 +160,25 @@ theorem Pending.not_launching (h : Pending c env r m L a d u input)
     {f : Frame SourcePt} (launch : LaunchingAt c env m f) : f.act ≠ d.recipient :=
   h.facts.2.1.not_launching launch
 
+theorem delivers_of_safe {v : MemberAt} {f : Frame SourcePt}
+    (bound : r ∈ v.bound) (plain : (Place.binding f.act r).outsideCopies = true)
+    (present : (m.store.root? (.binding f.act r)).isSome = true)
+    (safe : ∀ value, m.store.root? (.binding f.act r) = some value →
+      ∀ p ∈ value.places, ∀ name, p.root ≠ .binding f.act name) :
+    v.delivers f.act m.store r = true := by
+  obtain ⟨value, got⟩ := Option.isSome_iff_exists.mp present
+  unfold MemberAt.delivers
+  refine Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr ⟨List.contains_iff_mem.mpr bound, plain⟩, ?_⟩
+  change (m.store.root? (.binding f.act r)).any _ = true
+  rw [got, Option.any_some, Bool.not_eq_true']
+  apply List.any_eq_false.mpr
+  intro p mem
+  cases root : p.root with
+  | binding b name =>
+    have ne : b ≠ f.act := fun eq => safe value got p mem name (by rw [root, eq])
+    simp [ne]
+  | _ => simp
+
 /-- Compare the actual return row and the ledger step for the same
 outstanding name. The test for a short-lived root covers support places
 as well as the selected targets. -/
@@ -186,18 +210,7 @@ theorem Pending.returned {f : Frame SourcePt} {t : Strand SourcePt} {fs : List (
   simp only [SiteCode.rowAt, away, role, member, last, beq_self_eq_true, ↓reduceIte] at row
   obtain ⟨present, written⟩ := MemberAt.handBack_lookup direct row d.recipient r
   have sends : v.delivers f.act m.store r = true := by
-    obtain ⟨value, got⟩ := Option.isSome_iff_exists.mp (present bound plain)
-    unfold MemberAt.delivers
-    refine Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr ⟨List.contains_iff_mem.mpr bound, plain⟩, ?_⟩
-    change (m.store.root? (.binding f.act r)).any _ = true
-    rw [got, Option.any_some, Bool.not_eq_true']
-    apply List.any_eq_false.mpr
-    intro p mem
-    cases root : p.root with
-    | binding b name =>
-      have ne : b ≠ f.act := fun eq => safe value got p mem name (by rw [root, eq])
-      simp [ne]
-    | _ => simp
+    exact delivers_of_safe (f := f) (m := m) bound plain (present bound plain) safe
   have cleared := (Ledger.atReturn live frame flow away role member last due writer).1
   obtain ⟨_, refs, headers⟩ := Ledger.atReturn live frame flow away role member last due recipient
   refine ⟨.step (s := .strand t.id) past step, by simpa using cleared, ?_, ?_, headers⟩

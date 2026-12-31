@@ -5,6 +5,7 @@ public import Whitefoot.ConcurrencyProof.JoinsOwed
 public import Whitefoot.ConcurrencyProof.FrameReach
 public import Whitefoot.ConcurrencyProof.FrameSample
 public import Whitefoot.SafetyMachine
+public import Whitefoot.ConcurrencyProof.StepConditions
 
 /-!
 # What a row leaves of what every frame's point satisfies
@@ -27,17 +28,6 @@ machinery over part L1's machine.
 namespace Kernel
 
 variable {C P : Type}
-
-/-- A control that goes on in its own activation at a point `now`, and begins
-others at points `fresh`, or `member` where the activation is an overlap
-site's member. -/
-def Control.LeadsTo (now fresh member : P → Prop) : Control P → Prop
-  | .goto n | .join n | .joinOne _ n | .create _ _ _ _ n | .share _ _ n | .close _ _ n | .scopeExit _ _ n
-  | .atomicBegin _ _ n | .atomicEnd n | .host _ _ _ _ _ n | .input _ n => now n
-  | .call entry _ _ n | .start entry _ _ n _ => now n ∧ fresh entry
-  | .tail entry _ _ => fresh entry
-  | .overlap members _ n => now n ∧ ∀ e ∈ members, member e.1
-  | .ret _ | .endExecution .. => True
 
 theorem Control.LeadsTo.mono {now now' fresh fresh' member member' : P → Prop} (hn : ∀ p, now p → now' p)
     (hf : ∀ p, fresh p → fresh' p) (hm : ∀ p, member p → member' p) :
@@ -75,7 +65,7 @@ def LeadsAt (K : ActId → P → Prop) (f : Frame P) (count : Counts)
       a ∉ old → firstAmong added a = true → K a e.1
   | ctl => ctl.LeadsTo (K f.act) (fun _ => False) (fun _ => False)
 
-private theorem leadsAt_of_leadsTo {ctl : Control P} {count : Counts} {old : List ActId}
+theorem leadsAt_of_leadsTo {ctl : Control P} {count : Counts} {old : List ActId}
     {added : List (StrandId × MemberKey)} (h : ctl.LeadsTo (K f.act)
       (fun p => ∀ a, a ∉ old → firstAmong added a = false → K a p)
       (fun p => ∀ a, a ∉ old → firstAmong added a = true → K a p)) :

@@ -124,7 +124,7 @@ private theorem target_start_evaluates {r : StrandReach} {act : ActId} {fuel' : 
 theorem started_given (H : Known w permits src env start received m prior) (ready : Ready m s f)
     (found : m.strand? s = some strand) (at_ : At R src f.point fn tree rd fuel written)
     (state : R.stateAt src (SPt.of f.point) = some st)
-    (stands : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
+    (stands : R.StandingWalk src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
     (listed : (SPt.of f.point, before, info) ∈ (R.symbolic src).starts)
     {e : Tree} (call : RowStart tree e) (plain : tree.prod = "let_stmt" → (formOf tree).any (·.2 == "tuple") = false)
     {launch : String → String} {result site : String}
@@ -193,7 +193,7 @@ state. -/
 theorem starts_take (H : Known w permits src env start received m prior) (ready : Ready m s f)
     (found : m.strand? s = some strand) (listed : (SPt.of f.point, before, info) ∈ (R.symbolic src).starts)
     (state : R.stateAt src (SPt.of f.point) = some st)
-    (traced : R.Traced src s f.readAct (m :: prior) (SPt.of f.point) (R.reading src m prior s f) inputs)
+    (traced : R.Walked src s f.readAct (m :: prior) (SPt.of f.point) (R.reading src m prior s f) inputs)
     {store : Store} {events : List RowEvent} {c : Control SourcePt}
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events c)
     (evaluates : c.evaluatesArguments = true) :

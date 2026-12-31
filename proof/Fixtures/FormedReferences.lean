@@ -269,7 +269,6 @@ def holdsInstead (l : Launch) (r : String) (qs : List (Option ResolvedPlace)) (h
   l.store.root? (.binding l.act (binderName "j" [3, 0])) == some (.owned (.int 64 false 1)) &&
     !holdsInstead l r qs (.ref (a.below (Layout.slotPath 1)))) == some true
 
-<<<<<<< fc98f0b74a5018999dfd439190692845e779f42b
 -- A whole-array replacement ends validity under REF-2, but the binding
 -- still names slot 1. Removing only head leaves that slot present too.
 def replacement (removeHead : Bool) : Option Bool := do
@@ -299,7 +298,7 @@ def alternatives : Option (List Bool) := asked partCase.found fun l r _ =>
    holds gone r []]
 
 #guard alternatives == some [false, true, false, false, true, true]
-=======
+
 /-- The same statement opens two objects on successive iterations. The copy
 must retain the state even after the statement's binder has been reassigned. -/
 def reopened : Source := programOf
@@ -335,7 +334,7 @@ def openedAt (code : SiteCode) (w : Option RefFlow) (opens : SourcePt → List (
     let next := fun k => do
       let some n := stepBy code env.inOrder m [] | throw s!"stopped at {reprStr f.point}"
       let after := arrivalsInto (fun _ => none) (fun _ => []) opens records (stepArrivals m n) n
-      openedAt code w opens fuel k n (L.stepIn (flowAt code w) m (.strand []) n) after
+      openedAt code w opens fuel k n (L.stepIn code (flowAt code w) m (.strand []) n) after
     if f.point.pos != openingSite.first then next turn else
     match execRow st.reach (Code.rowAt code f.point f.act) m.store [] with
     | .ok _ _ (.overlap ..) =>
@@ -384,6 +383,5 @@ def openedTwice : Except String Unit := do
 
 #eval show IO Unit from do
   if let .error why := openedTwice then throw (IO.userError why)
->>>>>>> de7dcff8b2
 
 end FormedReferences

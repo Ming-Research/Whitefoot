@@ -42,7 +42,7 @@ theorem deliveredHeader {e : LastBound} {key : String}
 /-- A hand-back reads the member's binding before removal and writes to
 the immediate receiver. Captured numbers come from the delivered record.
 Header names need not be the name now being delivered. -/
-theorem deliveredChange {before : Request → Prop} {home dest : String → ActId} {ds : List Place}
+theorem deliveredChange {before : Request → Prop} {home dest : Homes} {ds : List Place}
     (writes : v.delivers own st r = true)
     (actual : (L.now w.reads own r).target.place = some q) (decoded : capture L own q = some p)
     (captured : ∀ x pos holder, .captured x pos holder ∈ q.offsets → holder = r)
@@ -95,7 +95,7 @@ structure ReturnRow (c : SiteCode) (pt : SourcePt) (v : MemberAt) (own : ActId) 
     (∀ t, q.current = some t → ∀ e, L.headers own (targetName t.loop t.holder) = some e →
       ∀ b, e.whole = some b → ∀ o ∈ b.offsets, ∃ i, o = SiteOffset.lit i)
 
-theorem ReturnRow.change {c : SiteCode} {pt : SourcePt} {before : Request → Prop} {home dest : String → ActId} {ds : List Place}
+theorem ReturnRow.change {c : SiteCode} {pt : SourcePt} {before : Request → Prop} {home dest : Homes} {ds : List Place}
     (row : ReturnRow c pt v own st next r L p) (writes : v.delivers own st r = true)
     (prior : before ⟨.binding own r, home, p, ds⟩) (keep : KeepsRoot st next home dest p.root) :
     Change st next before ⟨.binding (v.owner own r) r, dest, p, ds⟩ := by

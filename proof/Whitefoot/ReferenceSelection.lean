@@ -25,6 +25,7 @@ def Readable (st : Store) (ds : List Place) : Prop :=
 The last index lists the descriptors read by the site interpretation. -/
 inductive Hop (v : Valuation) : Sel → StepR String → Sel → List Place → Prop
   | field (p : Place) (i : Nat) : Hop v (.one p) (.field i) (.one (p.below [i])) []
+  | payload (p : Place) (k i : Nat) : Hop v (.one p) (.payload k i) (.one (p.below [i])) []
   | index (p : Place) (t : String) (i : Sym) (known : (siteRangeKind t).isSome = true) :
       Hop v (.one p) (.index t i) (.one (p.below (Layout.slotPath (v i)))) [p]
   | range (p : Place) (t : String) (l h : Sym) (known : (siteRangeKind t).isSome = true) :
@@ -46,7 +47,7 @@ theorem Hop.kept (h : Hop v x s y ds) : isKept s = true := by
 theorem Hop.eval (h : Hop v x s y ds) (reads : Readable st ds) :
     selStep siteCells v st x s = some y := by
   cases h with
-  | field => rfl
+  | field | payload => rfl
   | index p t i _ =>
     obtain ⟨⟨n, head, cap⟩, d⟩ := reads p (by simp)
     simp only [selStep, d, Option.bind_some]
@@ -138,6 +139,7 @@ theorem Hop.rename (g : Root → Root) (h : Hop v x s y ds) :
     Hop v (ReferenceSelection.rename g x) s (ReferenceSelection.rename g y) (ds.map (Place.renamed g)) := by
   cases h with
   | field p i => exact .field (p.renamed g) i
+  | payload p k i => exact .payload (p.renamed g) k i
   | index p t i k => exact .index (p.renamed g) t i k
   | range p t l u k =>
     simp only [ReferenceSelection.rename, List.map_map]
@@ -211,20 +213,81 @@ theorem launchLookup {m : Machine SourcePt} {f : Frame SourcePt} {r : String} {h
   simp only [names, swapOwner_twice, Option.map_some] at eq
   exact eq
 
+/-- Where a frame finds the bindings it names, and the object each atomic
+statement around it has opened. The second comes from the ledger, since the
+statement's own variable may have been rebound. -/
+structure Homes where
+  act : String → ActId
+  opened : String → Option Place
+
 /-- Physical root of a source path. An entry copy is a separate binding
 even when the parameter is one of a member's private variables. -/
-inductive RootAt (st : Store) (home : String → ActId) : SRoot → Sel → Prop
-  | localRoot (r : String) : RootAt st home (.binding r) (.one (Place.binding (home r) r))
+inductive RootAt (st : Store) (home : Homes) : SRoot → Sel → Prop
+  | localRoot (r : String) : RootAt st home (.binding r) (.one (Place.binding (home.act r) r))
   | constant (r : String) : RootAt st home (.constant r) (.one ⟨.constant r, []⟩)
   | parameter (r : String) (h : Held) (x : Sel)
-      (copy : st.root? (.binding (home (entryName r)) (entryName r)) = some h)
+      (copy : st.root? (.binding (home.act (entryName r)) (entryName r)) = some h)
       (holds : Holds h x) : RootAt st home (.refParam r) x
+  | state (r : String) (o : ObjId) (opening : home.opened r = some ⟨.state o, []⟩) :
+      RootAt st home (.state r) (.one ⟨.state o, []⟩)
 
 abbrev owner (f : Frame SourcePt) := homeIn f.point.inside f.act
 
-theorem RootAt.launch {m : Machine SourcePt} {f : Frame SourcePt} {r : SRoot}
-    (a : RootAt m.store (owner f) r x) :
-    rootSel (launchStore m f) f.act r = some (rename (names f) x) := by
+def stateTarget : Held → Option Place
+  | .ref ⟨.state o, []⟩ _ => some ⟨.state o, []⟩
+  | _ => none
+
+/-- The object that the launch store gives for a saved opening. -/
+def openedState (L : Ledger) (act : ActId) (r : String) : Option Place :=
+  ((stateEntries L act).find? (·.1 == .binding act r)).bind fun e => stateTarget e.2
+
+def homesOf (src : Source) (L : Ledger) (f : Frame SourcePt) : Homes where
+  act := owner f
+  opened r := if inAtomicBody src f.point then openedState L f.act r else none
+
+variable {src : Source} {L : Ledger} {m : Machine SourcePt} {f : Frame SourcePt}
+
+theorem openedRoot {r : String} {p : Place} (atomic : inAtomicBody src f.point = true)
+    (read : openedState L f.act r = some p) :
+    rootSel (siteStore src L m f) f.act (.state r) = some (.one p) := by
+  unfold openedState at read
+  obtain ⟨⟨k, h⟩, found, target⟩ := Option.bind_eq_some_iff.mp read
+  have root : (siteStore src L m f).root? (.binding f.act r) = some h := by
+    simp only [siteStore, atomic, ↓reduceIte, Store.root?, List.find?_append, found, Option.some_or, Option.map_some]
+  change stateTarget h = some p at target
+  unfold stateTarget at target
+  split at target
+  · cases target
+    simp only [rootSel, root]
+  · cases target
+
+/-- A name reserved for an opened state is the only one the launch store
+reads from the ledger. -/
+theorem siteLookup {r : String} {h : Held} (plain : openingKey f.act (.binding f.act r) = false)
+    (read : m.store.root? (.binding (owner f r) r) = some h) :
+    (siteStore src L m f).root? (.binding f.act r) = some (h.renamed (names f)) :=
+  (siteStore_ordinary src L m f _ plain).trans (launchLookup read)
+
+/-- None of the descriptors stands under a name reserved for an opened state. -/
+def Ordinary (f : Frame SourcePt) (ds : List Place) : Prop :=
+  ∀ p ∈ ds, openingKey f.act (names f p.root) = false
+
+theorem Readable.launch (reads : Readable m.store ds) (plain : Ordinary f ds) :
+    Readable (siteStore src L m f) (ds.map (Place.renamed (names f))) := by
+  intro q hq
+  obtain ⟨d, eq⟩ := reads.rename (names_inj f) q hq
+  obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hq
+  have same : ∀ i, wordAt (siteStore src L m f) (p.renamed (names f)) i =
+      wordAt (m.store.renamed (names f)) (p.renamed (names f)) i := by
+    intro i
+    unfold wordAt Store.get?
+    rw [siteStore_ordinary src L m f ((p.renamed (names f)).below [i]).root (plain p hp)]
+    rfl
+  refine ⟨d, Eq.trans ?_ eq⟩
+  simp only [descriptor, same]
+
+theorem RootAt.launch {r : SRoot} (a : RootAt m.store (homesOf src L f) r x) :
+    rootSel (siteStore src L m f) f.act r = some (rename (names f) x) := by
   cases a with
   | localRoot r =>
     have eq : names f (.binding (owner f r) r) = .binding f.act r := by
@@ -232,9 +295,17 @@ theorem RootAt.launch {m : Machine SourcePt} {f : Frame SourcePt} {r : SRoot}
         simp [names, owner, swapOwner]
       rw [← h]
       exact swapOwner_twice _ _ _
-    simp [rootSel, rename, Place.renamed, Place.binding, eq]
+    change some (Sel.one (Place.binding f.act r)) =
+      some (.one ((Place.binding (owner f r) r).renamed (names f)))
+    simp [Place.renamed, Place.binding, eq]
   | constant => rfl
-  | parameter r h x copy held => exact (held.renamed _).entry (launchLookup copy)
+  | parameter r h x copy held =>
+    exact (held.renamed _).entry (siteLookup (by simp [openingKey, ov_isEntryName]) copy)
+  | state r o opening =>
+    change (if inAtomicBody src f.point then openedState L f.act r else none) = _ at opening
+    split at opening
+    · exact openedRoot (by assumption) opening
+    · cases opening
 
 theorem rename_places (g : Root → Root) (x : Sel) :
     (rename g x).places = x.places.map (Place.renamed g) := by
@@ -246,6 +317,7 @@ theorem Hop.revalue {w : Valuation} (a : Hop v x s y ds)
     (same : ∀ i ∈ s.syms, v i = w i) : Hop w x s y ds := by
   cases a with
   | field => exact .field _ _
+  | payload => exact .payload _ _ _
   | index p t i k =>
     rw [same i (by simp [StepR.syms])]
     exact .index _ _ _ k
@@ -289,18 +361,19 @@ inductive Route (L : Ledger) (act : ActId) (q : TargetPlace) : SRoot → Sel →
       (first : Walk v x base.place.steps y ds) (last : Walk w y t.steps z es) :
       Route L act q base.place.root x z (ds ++ es)
 
-theorem Route.select {m : Machine SourcePt} {f : Frame SourcePt} {L : Ledger}
-    {q : ResolvedPlace} {r : SRoot} (a : Route L f.act q.toTargetPlace r x y ds)
-    (root : RootAt m.store (owner f) r x) (reads : Readable m.store ds) :
-    formedTargets L (launchStore m f) f.act q = some (y.places.map (Place.renamed (names f))) := by
+theorem Route.select {q : ResolvedPlace} {r : SRoot} (a : Route L f.act q.toTargetPlace r x y ds)
+    (root : RootAt m.store (homesOf src L f) r x) (reads : Readable m.store ds) (ordinary : Ordinary f ds) :
+    formedTargets L (siteStore src L m f) f.act q = some (y.places.map (Place.renamed (names f))) := by
   rw [← rename_places]
   cases a with
   | path plain numbers walk =>
-    exact pathTargets plain numbers root.launch (walk.rename _) (reads.rename (names_inj f))
+    exact pathTargets plain numbers root.launch (walk.rename _) (reads.launch ordinary)
   | cover t e base current entry whole saved numbers first last =>
     have old := header entry whole saved root.launch (first.rename (names f))
-      (Readable.rename (names_inj f) (st := m.store) (fun p hp => reads p (List.mem_append_left _ hp)))
+      (Readable.launch (m := m) (fun p hp => reads p (List.mem_append_left _ hp))
+        (fun p hp => ordinary p (List.mem_append_left _ hp)))
     exact coverTargets current numbers old (last.rename (names f))
-      (Readable.rename (names_inj f) (st := m.store) (fun p hp => reads p (List.mem_append_right _ hp)))
+      (Readable.launch (m := m) (fun p hp => reads p (List.mem_append_right _ hp))
+        (fun p hp => ordinary p (List.mem_append_right _ hp)))
 
 end Kernel.ReferenceSelection

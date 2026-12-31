@@ -53,28 +53,27 @@ theorem counted_suffix {old fresh : List Nat} {suffix : List SiteOffset}
 
 /-- This is the result of the real binding operation. In particular
 the prefix is read from the previous whole path, never from its variables. -/
-theorem bound_whole {w : RefFlow} {node : FlowNode} {now : String → LastBound} {tree : Tree}
+theorem bound_whole {w : RefFlow} {node : FlowNode} {now : String → LastBound} {t : Formation}
     {written : ResolvedPlace} {old fresh : List Nat} {suffix : List SiteOffset}
-    (form : (w.reads.stepAt w.names node).forms = some (r, some tree))
-    (path : w.reads.readFrom node.1 tree
-      (((w.reads.stepAt w.names node).through.map (w.leaves node now)).bind (·.whole)) = some written)
+    (form : (w.reads.stepAt w.names node).forms.lookup r = some t)
+    (path : w.reads.selection node.1 r t
+      (((t.base?.bind (through? w.reads.f node.1)).map (w.leaves node now)).bind (·.whole)) = some written)
     (split : written.offsets = old.map SiteOffset.lit ++ suffix)
     (read : suffix.mapM (operandNumber st f) = some fresh) :
     (w.binds node st f now r).whole =
       some { written.toTargetPlace with offsets := (old ++ fresh).map SiteOffset.lit } := by
-  simp only [RefFlow.binds, form, Option.bind_some, path, ↓reduceIte]
+  simp only [RefFlow.binds, form, path, Option.bind_some]
   exact counted_suffix split read
 
-theorem bound_values {w : RefFlow} {node : FlowNode} {now : String → LastBound} {tree : Tree}
+theorem bound_values {w : RefFlow} {node : FlowNode} {now : String → LastBound} {t : Formation}
     {written : ResolvedPlace} {base : Option LastBound} {old : List (Option Nat)} {suffix : List SiteOffset}
-    (form : (w.reads.stepAt w.names node).forms = some (r, some tree))
-    (through : (w.reads.stepAt w.names node).through.map (w.leaves node now) = base)
+    (form : (w.reads.stepAt w.names node).forms.lookup r = some t)
+    (through : (t.base?.bind (through? w.reads.f node.1)).map (w.leaves node now) = base)
     (kept : (base.map (·.values)).getD [] = old)
-    (path : w.reads.readFrom node.1 tree (base.bind (·.target.place)) = some written)
+    (path : w.reads.selection node.1 r t (base.bind (·.target.place)) = some written)
     (split : written.offsets.drop old.length = suffix) :
     (w.binds node st f now r).values = old ++ suffix.map (operandNumber st f) := by
-  simp only [RefFlow.binds, form, through, kept, Option.bind_some, path, Option.map_some,
-    Option.getD_some, split, ↓reduceIte]
+  simp only [RefFlow.binds, form, through, kept, path, Option.map_some, Option.getD_some, split]
   rfl
 
 theorem captured_number {root : String} {pos : SPos} {i : Nat} {n : Nat}

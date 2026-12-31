@@ -229,11 +229,13 @@ impl Checker<'_, '_> {
                 .types
                 .declarations
                 .lock_ledger_site(declaration.origin().coordinate());
-            self.types
-                .declarations
-                .target_ledger_sources
-                .borrow_mut()
-                .insert(node_path.clone(), ledger_site);
+            if let Some(ledger_site) = ledger_site {
+                self.types
+                    .declarations
+                    .target_ledger_sources
+                    .borrow_mut()
+                    .insert(node_path.clone(), ledger_site);
+            }
             targets.push(CheckedTarget {
                 lock_order: self.types.atomic_type_order(state)?,
                 node_path,

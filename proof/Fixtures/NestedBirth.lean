@@ -20,7 +20,7 @@ theorem birth {i : Nat} (previous : PrefixAt i)
     (kept : descriptor (machine (i+1)).store base = descriptor (machine i).store base) :
     PrefixAt (i+1) :=
   advance previous ok after
-    (.copied (req i parent) child r (owner (focus (i+1))) (prior before) fresh born sourceFrame read same)
+    (.copied (req i parent) child r (homes (i+1)) (prior before) fresh born sourceFrame read same)
     (.kept (word i) kept)
 
 theorem launched : PrefixAt 4 :=
