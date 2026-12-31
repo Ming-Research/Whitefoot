@@ -81,39 +81,55 @@ def mappedMade (m : ReadMap) (us : List ReadUse) : List String :=
   (us.filterMap fun u =>
     if u.selection.isSome && (m.length u.root).isNone then u.mapped m else none).eraseDups
 
-/-- Keep the map's original evidence for every name. The additional
-operands witness content only in this supplied frame. -/
-def derivesChecked (t : State σ) (bs : List ContractMeasures.Binding)
-    (typed : List String) (ps : List Stated) (goal : Stated) (held : List Stated)
-    (made : List String) : Bool :=
-  let rewriteBody := ContractMeasures.stated bs
-  derivesValues t typed (ps.map rewriteBody) (rewriteBody goal) (held.map rewriteBody)
-    (made ++ ContractMeasures.suppliedNames t bs)
-
 /-- Resolve numerical occurrences after the original values and inputs
 have been fixed. Entry reads still use the source state's entry versions. -/
 def pointMeasures (st t : State σ) (m : ReadMap) (us : List ReadUse) :=
   ContractMeasures.prepare t m (entryVersion st) us
 
-/-- Whether a clause, under clauses that hold with their reads defined and
-premises, is derived in a state: the state is formed, no read is of a name in
-scope that a constant has too, each read of the clauses has a value there, and
-the one derivation derives the clause over those values. -/
-def derivesStated (st : State σ) (hs ps : List Stated) (g : Stated) : Bool :=
+/-- Clauses over the values of a state, as each judgment of them reads them. -/
+structure PreparedClauses (σ : StateSetting) where
+  state : State σ
+  typed : List String
+  made : List String
+  held : List Stated
+  prems : List Stated
+  goal : Stated
+
+/-- The clauses of a question over the values of a state: each read of them has
+a value there, and each measure of a mapped observation is read at the node
+checked against its version (`pointMeasures`). The names the map gave keep
+their evidence; an added node is known only to hold a value. -/
+def prepareClauses (st : State σ) (hs ps : List Stated) (g : Stated) : Option (PreparedClauses σ) :=
   let us := (hs ++ ps ++ [g]).flatMap Stated.readUses
   let (t, m) := st.valuesFor (us.map (·.root)) (entryVersion st) (some us)
-  st.WellFormed && us.all (fun u => (st.names.lookup u.root).isNone || (σ.constant u.root).isNone) &&
-    (hs ++ ps ++ [g]).all statedShapedB &&
-    match hs.mapM (Stated.checkedValues σ m · []), ps.mapM (Stated.checkedValues σ m · []),
-        g.checkedValues σ m [] with
-    | some hs', some ps', some g' =>
-      -- Only relations request a numerical rewrite. The supporting
-      -- typed observations in hs follow those requests and cannot
-      -- introduce a second identity for an unchanged range clause.
-      let requests := ((ps ++ [g]).filter Stated.isRel).flatMap Stated.readUses
-      let (out, bs) := pointMeasures st t m requests
-      out.WellFormed && derivesChecked out bs (mappedTyped st t m us) ps' g' hs' (mappedMade m us)
-    | _, _, _ => false
+  match hs.mapM (Stated.checkedValues σ m · []), ps.mapM (Stated.checkedValues σ m · []),
+      g.checkedValues σ m [] with
+  | some hs', some ps', some g' =>
+    let (out, bs) := pointMeasures st t m us
+    if out.WellFormed then
+      some {
+        state := out
+        typed := mappedTyped st t m us
+        made := mappedMade m us ++ ContractMeasures.suppliedNames out bs
+        held := hs'.map (ContractMeasures.stated bs)
+        prems := ps'.map (ContractMeasures.stated bs)
+        goal := ContractMeasures.stated bs g' }
+    else none
+  | _, _, _ => none
+
+/-- Whether clauses may be read in a state: it is formed, no read is of a name
+in scope that a constant has too, and each clause is of the form. -/
+def readable (st : State σ) (cs : List Stated) : Bool :=
+  st.WellFormed && (cs.flatMap Stated.readUses).all
+    (fun u => (st.names.lookup u.root).isNone || (σ.constant u.root).isNone) &&
+    cs.all statedShapedB
+
+/-- Whether a clause, under clauses that hold with their reads defined and
+premises, is derived in a state: they may be read there, each read has a value,
+and the one derivation derives the clause over those values. -/
+def derivesStated (st : State σ) (hs ps : List Stated) (g : Stated) : Bool :=
+  readable st (hs ++ ps ++ [g]) &&
+    (prepareClauses st hs ps g).any fun c => derivesValues c.state c.typed c.prems c.goal c.held c.made
 
 /-- Whether a read is the whole of a range the state resolves a reference to.
 A range is no value, so no comparison states that one is defined: the

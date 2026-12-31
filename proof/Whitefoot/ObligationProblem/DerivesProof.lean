@@ -304,18 +304,19 @@ theorem means_stated (hL : StateLaws σ) {m : ReadMap} {s body : Stated} {avoid 
     exact means_owed hL hf hg hs hst (fun u h =>
       ⟨hu u h, fun y hy => List.mem_append.2 (Or.inr (List.mem_filterMap.2 ⟨u, h, hy⟩))⟩)
 
-theorem checked_owed {τ : RelSetting} {f : RelFrame τ} {bs : List ContractMeasures.Binding}
+theorem checked_owed {f : RelFrame σ.toRelSetting} {bs : List ContractMeasures.Binding}
     (ok : ContractMeasures.Agrees f bs) (body : Stated) :
-    StatedOwed τ f (ContractMeasures.stated bs body) ↔ StatedOwed τ f body := by
+    StatedOwed σ.toRelSetting f (ContractMeasures.stated bs body) ↔ StatedOwed σ.toRelSetting f body := by
   cases body with
   | rel r => exact ContractMeasures.stated_holds ok (.rel r)
-  | range _ => rfl
+  | range c => exact ContractMeasures.clause_owed ok c
 
 /-- The same occurrence evidence serves both directions. It transports
 the assumptions into the derived problem and its conclusion back out. -/
-theorem derivesChecked_sound (laws : StateLaws σ) {st : State σ} {typed made : List String}
+theorem checkedValues_sound (laws : StateLaws σ) {st : State σ} {typed made : List String}
     {ps held : List Stated} {goal : Stated} {bs : List ContractMeasures.Binding}
-    (h : derivesChecked st bs typed ps goal held made = true) {v : SValuation}
+    (h : derivesValues st typed (ps.map (ContractMeasures.stated bs)) (ContractMeasures.stated bs goal)
+      (held.map (ContractMeasures.stated bs)) (made ++ ContractMeasures.suppliedNames st bs) = true) {v : SValuation}
     {entry now : Store} {hist : σ.History} (hw : st.WellFormed = true) (hch : v.choosesIn st)
     (hf : FactsHold σ st v entry now hist)
     (hc : ConstantsInStore σ.toRelSetting (frameOf σ st (evalAll σ v st) entry now hist))
@@ -327,8 +328,6 @@ theorem derivesChecked_sound (laws : StateLaws σ) {st : State σ} {typed made :
     (hheld : ∀ s ∈ held, StatedOwed σ.toRelSetting (frameOf σ st (evalAll σ v st) entry now hist) s) :
     StatedOwed σ.toRelSetting (frameOf σ st (evalAll σ v st) entry now hist) goal := by
   obtain ⟨same, supplied⟩ := ContractMeasures.realized_list hw ok
-  change derivesValues st typed (ps.map (ContractMeasures.stated bs)) (ContractMeasures.stated bs goal)
-    (held.map (ContractMeasures.stated bs)) (made ++ ContractMeasures.suppliedNames st bs) = true at h
   refine (checked_owed same goal).1 (derivesValues_sound laws h hw hch hf hc ht ?_ ?_ ?_)
   · intro x hx
     exact (List.mem_append.1 hx).elim (hmade x) (supplied x)
@@ -366,16 +365,22 @@ theorem derivesStated_sound (laws : StateLaws σ) {st : State σ} {hs ps : List 
     (h : derivesStated st hs ps g = true) {f : RelFrame σ.toRelSetting} {v : SValuation} (hm : ModelsUnder σ st f v)
     (hsrc : FrameSources σ st v f ((hs ++ ps ++ [g]).flatMap Stated.readUses)) (hfold : ConstantsInStore σ.toRelSetting f)
     (hhs : AllOwed f hs) (hps : ∀ p ∈ ps, Holds σ.toRelSetting f p) : StatedOwed σ.toRelSetting f g := by
-  unfold derivesStated at h
-  dsimp only at h
-  generalize hus : (hs ++ ps ++ [g]).flatMap Stated.readUses = us at h hsrc
-  generalize hr : st.valuesFor (us.map (·.root)) (entryVersion st) (some us) = q at h
-  obtain ⟨t, m⟩ := q
-  dsimp only at h
+  unfold derivesStated readable at h
   simp only [Bool.and_eq_true] at h
-  obtain ⟨⟨⟨hw, hconst⟩, hshape⟩, hder⟩ := h
-  split at hder
-  case h_2 => cases hder
+  obtain ⟨⟨⟨hw, hconst⟩, hshape⟩, h⟩ := h
+  obtain ⟨c, hc, hder⟩ : ∃ c, prepareClauses st hs ps g = some c ∧
+      derivesValues c.state c.typed c.prems c.goal c.held c.made = true := by
+    cases found : prepareClauses st hs ps g with
+    | none => rw [found] at h; cases h
+    | some c => rw [found] at h; exact ⟨c, rfl, h⟩
+  unfold prepareClauses at hc
+  dsimp only at hc
+  generalize hus : (hs ++ ps ++ [g]).flatMap Stated.readUses = us at hc hconst hsrc
+  generalize hr : st.valuesFor (us.map (·.root)) (entryVersion st) (some us) = q at hc
+  obtain ⟨t, m⟩ := q
+  dsimp only at hc
+  split at hc
+  case h_2 => cases hc
   next hs' ps' g' hhs' hps' hg' =>
   have hev := entryVersion_ok laws st
   -- the stores, the places and the choices as an arrival's
@@ -490,25 +495,17 @@ theorem derivesStated_sound (laws : StateLaws σ) {st : State σ} {hs ps : List 
     exact List.mem_flatMap.2 ⟨s, hs, hu⟩
   have hform : ∀ s ∈ hs ++ ps ++ [g], StatedShaped s := fun s hs => statedShaped_of (List.all_eq_true.1 hshape s hs)
   have hgm : g ∈ hs ++ ps ++ [g] := List.mem_append_right _ (List.mem_singleton.2 rfl)
-  let requests := ((ps ++ [g]).filter Stated.isRel).flatMap Stated.readUses
-  have subset : requests ⊆ us := by
-    intro u hu
-    obtain ⟨s, mem, used⟩ := List.mem_flatMap.1 hu
-    have included := (List.mem_filter.1 mem).1
-    refine hsub s ?_ used
-    rw [List.append_assoc]
-    exact List.mem_append_right _ included
-  generalize preparedEq : pointMeasures st t m (((ps ++ [g]).filter Stated.isRel).flatMap Stated.readUses) = result at hder
+  generalize preparedEq : pointMeasures st t m us = result at hc
   obtain ⟨out, bs⟩ := result
-  change (out.WellFormed && derivesChecked out bs (mappedTyped st t m us) ps' g' hs'
-    (mappedMade m us)) = true at hder
-  obtain ⟨later, derived⟩ := Bool.and_eq_true_iff.1 hder
+  dsimp only at hc
+  split at hc
+  case isFalse => cases hc
+  next later =>
+  cases hc
+  dsimp only at hder
   have prepared : ContractMeasures.Prepared t m (entryVersion st) us (out, bs) := by
     rw [← preparedEq]
-    obtain ⟨growth, unchanged, witnesses⟩ := ContractMeasures.prepare_spec laws t m (entryVersion st) requests
-    refine ⟨growth, unchanged, fun b hb => ?_⟩
-    obtain ⟨u, hu, witness⟩ := witnesses b hb
-    exact ⟨u, subset hu, witness⟩
+    exact ContractMeasures.prepare_spec laws t m (entryVersion st) us
   have grow : Grow t out := prepared.1
   obtain ⟨choices, facts, kept⟩ := prepared.keeps (a := a) hwt later hch hfacts
   have bindings := ContractMeasures.point_bindings laws hw hev frame present hsrc'
@@ -534,7 +531,7 @@ theorem derivesStated_sound (laws : StateLaws σ) {st : State σ} {hs ps : List 
     refine ⟨rfl, rfl, fun u hu => ContractMeasures.agreement_after hwt later grow (agree.2.2 u hu) ?_⟩
     exact fun y hy => (huses u (hsub s mem hu) y hy).1
   refine (means_stated laws (hform g hgm) hg' (finalMap g g' hgm hg')).2
-    (derivesChecked_sound laws derived later choices facts (constantsInStore_stores hfold rfl rfl)
+    (checkedValues_sound laws hder later choices facts (constantsInStore_stores hfold rfl rfl)
       typedOut madeOut bindings (fun p' hp' => ?_) fun s' hs1 => ?_)
   · obtain ⟨p, hp, hpp⟩ := mapM_mem hps' p' hp'
     have hpm : p ∈ hs ++ ps ++ [g] := List.mem_append_left _ (List.mem_append_right _ hp)

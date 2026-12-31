@@ -645,6 +645,92 @@ theorem reading_of (B : Base E v entry now hist) {C : Ctx} {g : RelFrame σ.toRe
         rfl
       rw [← B.origin_mem U.toBelow _ _ o ho q]
       exact B.mem_named hv ht q
+  chosen := by
+    intro x m ne
+    obtain ⟨actual, t, mem, hd, sel⟩ := (Growing.scalarBase_cases E.st x m).resolve_left ne
+    refine ⟨B.no_const mem, fun e w hx hs he hw => ?_⟩
+    have hframe := B.frame_node mem rfl
+    dsimp only at hframe
+    rw [lookup_bound U.frame, hframe] at he
+    obtain ⟨hd0, hh, rfl⟩ := rel_map_some he
+    dsimp only at hw
+    subst hw
+    have hc : contentIn (evalAll σ v E.st) x = some (.owned w) := by
+      unfold frameHeld at hh
+      split at hh
+      · next h' hc =>
+        cases hh
+        exact hc
+      · rw [hd] at hh
+        cases hh
+    obtain ⟨a, u, t', b, eq, _, hv, ht, ha, hu⟩ := Growing.checkedMeasure_agrees B.wf (v := v) mem hc
+    cases eq
+    obtain ⟨ty, hty, like⟩ := Growing.scalarBase_type ne
+    rw [tyOf_of_mem B.names mem] at hty
+    cases hty
+    rw [ht] at like
+    have sameTy : t = t' := B.laws.same_ty _ _ like
+    subst sameTy
+    have look : ∀ {y : String} {W : Owned}, contentValue (evalAll σ v E.st) y = some W → E.st.tyOf y = some t →
+        E.st.isVal y = true → g.bound.lookup y = none →
+        evalVal σ.toRelSetting g (.measure (.name y) m) = (σ.measure t m W).map Val.int ∧
+          typeOf σ.toRelSetting g.tyOf (.name y) = some t := by
+      intro y W content typed val free
+      obtain ⟨n, hn, rfl, sv, hk⟩ := isVal_mem val
+      rw [tyOf_of_mem B.names hn] at typed
+      have found : g.lookup n.name = some ⟨n.name, .binding ([], 0) n.name, .owned W, n.ty⟩ := by
+        rw [lookup_bound U.frame, B.frame_node hn hk]
+        unfold frameHeld
+        rw [Growing.contentValue_some content]
+        rfl
+      cases typed
+      constructor
+      · simp only [evalVal, readAt, free, found]
+        simp only [Cursor.measure, Cursor.value?, Option.bind_some]
+      · simp only [typeOf, RelFrame.tyOf, free, found]
+    have here := look (Growing.contentValue_of hc) (tyOf_of_mem B.names mem) (isVal_of_node B.names mem rfl) hx
+    have there := look hv ht sel hs
+    refine ⟨by rw [here.1, there.1, ha, hu], ?_⟩
+    rw [ReadMapProof.typeOf_measure, ReadMapProof.typeOf_measure, here.2, there.2]
+  shared := by
+    intro v' p y o n found ho hn
+    obtain ⟨c, hc, found⟩ := List.exists_of_findSome?_eq_some found
+    split at found
+    · next nm x sel m ty hnode =>
+      split at found
+      · next checks =>
+        obtain ⟨rfl, ne, like⟩ := checks
+        split at found
+        · next o' hx =>
+          split at found
+          · next here =>
+            cases found
+            rw [Bool.and_eq_true, beq_iff_eq, beq_iff_eq] at here
+            obtain ⟨rfl, rfl⟩ := here
+            obtain ⟨W, hW⟩ := B.made c hc
+            obtain ⟨x', ty', mem, _, _⟩ := (Growing.scalarBase_cases E.st c "len").resolve_left ne
+            have one := (node?_of_mem B.names mem).symm.trans hnode
+            simp only [Option.some.injEq, SNode.mk.injEq, NodeKind.val.injEq, SVal.checkedMeasure.injEq] at one
+            obtain ⟨_, ⟨ex, _, _⟩, et⟩ := one
+            rw [← ex] at like hx
+            rw [← et] at like
+            obtain ⟨w, u, t, z, _, hxv, hyv, hty, ez, eu⟩ :=
+              Growing.checkedMeasure_agrees B.wf (v := v) mem (Growing.contentValue_some hW)
+            cases ht : E.st.tyOf x' with
+            | none => rw [ht] at like; cases like
+            | some s =>
+              rw [ht] at like
+              have eq : s = ty' := B.laws.same_ty _ _ like
+              rw [eq] at ht
+              rw [← B.origin_mem U.toBelow _ _ o ho, ← B.origin_mem U.toBelow _ _ o' hx,
+                B.mem_named hyv hty, B.mem_named hxv ht]
+              have hl := labelAt_spec hn
+              rw [leaf_end n (by simp only [partStep, hl]), leaf_end n (by simp only [partStep, hl])]
+              simp only [endLeaf, hl, ez, eu]
+          · cases found
+        · cases found
+      · cases found
+    · cases found
   bound := U.bound
   term := by
     intro t a h hb z hz

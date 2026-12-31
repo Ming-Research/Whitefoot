@@ -1005,6 +1005,78 @@ private def forwarded (append : Bool) : SuppliedCallStates.Prog :=
     unless (if append then !calls.isEmpty else !subs.isEmpty) do
       throw (IO.userError s!"{q.what}: missing refusal")
 
+/-! ## Every form a clause reads a forwarded measure in
+
+The call of `take_back` in `f` gives the read of the window through the
+parameter and the forwarded one. Each clause below is asked of the forwarded
+read under the same clause of the direct one, so nothing but the length the two
+share relates them. The direct goal is asked beside it, and neither is derived
+without the premise. -/
+
+private def lengthOf (s : Stated) : Option Term := s.reads.findSome? fun
+  | .measure b "len" => some b
+  | _ => none
+
+/-- The clauses over the window a term reads. -/
+private def lengthForms (b : Term) : List (String × Stated) :=
+  let len := Term.measure b "len"
+  let n (k : Int) := Term.lit 64 false k
+  let i := Term.name "i"
+  [("a domain atom", .rel (.defined "-defined" len (n 1))),
+   ("a domain query", .rel (.bare (.row "cvt.defined" ["u64", "u8"] (.cons len .nil)))),
+   ("a row", .rel (.cmp .lt (.row "imin" [] (.cons len (.cons (n 3) .nil))) (n 2))),
+   ("a row of a row", .rel (.cmp .lt (.row "imax" [] (.cons (.row "imin" [] (.cons len (.cons (n 3) .nil)))
+     (.cons len .nil))) (n 2))),
+   ("the end of a range", .range { name := "", binders := [⟨"i", n 0, len⟩], guards := [], concl := [.cmp .lt i (n 3)] }),
+   ("the elements of a range", .range { name := "", binders := [⟨"i", n 0, len⟩], guards := [],
+     concl := [.cmp .lt (.index b i) (n 5)] }),
+   ("a guard of a range", .range { name := "", binders := [⟨"i", n 0, n 4⟩], guards := [.cmp .lt i len],
+     concl := [.cmp .lt (.index b i) (n 5)] })]
+
+/-- What is not as it should be of the forwarded and of the direct reads. -/
+private def formProblems (p : SuppliedCallStates.Prog) : Option (List String) := do
+  let l ← p.linked
+  let c := p.sym l
+  let (pt, before, info) ← c.owedCalls.find? fun (pt, _, info) => pt.fn == "f" && info.callee == "take_back#0"
+  let st := (← Kernel.stateAt c p.derives pt).applyAll before
+  let (_, d) ← st.known.head?
+  let (view, args) := callArgView st info
+  let [.holds _ _ direct _] := info.owed [.name d.parameter] | none
+  let [.holds _ _ forwarded _] := info.owed args | none
+  let own ← lengthOf direct
+  let passed ← lengthOf forwarded
+  guard (!own.beq passed)
+  let ask := ObligationProblem.derivesHeld view
+  return ((lengthForms own).zip (lengthForms passed)).flatMap fun ((what, o), (_, q)) =>
+    (if ask [o] o then [] else [s!"{what}: the direct read is not derived"]) ++
+    (if ask [o] q then [] else [s!"{what}: the forwarded read is not derived"]) ++
+    (if ask [q] q then [] else [s!"{what}: the forwarded read is not derived from itself"]) ++
+    (if ask [q] o then [] else [s!"{what}: the direct read is not derived from the forwarded one"]) ++
+    (if ask [] o || ask [] q then [s!"{what}: derived from nothing"] else [])
+
+#eval show IO Unit from do
+  for p in [takingStates, takingWhole] do
+    let some bad := formProblems p | throw (IO.userError s!"{p.what}: no forwarded length")
+    unless bad.isEmpty do throw (IO.userError s!"{p.what}:\n{"\n".intercalate bad}")
+
+/-- Whether the basis alone decides what a call requires of the direct and of the
+forwarded read, which a certificate for it would be redundant by [DER-3]. -/
+private def basisOfTake (p : SuppliedCallStates.Prog) : Option (Bool × Bool) := do
+  let l ← p.linked
+  let c := p.sym l
+  let (pt, before, info) ← c.owedCalls.find? fun (pt, _, info) => pt.fn == "f" && info.callee == "take_back#0"
+  let st := (← Kernel.stateAt c p.derives pt).applyAll before
+  let (_, d) ← st.known.head?
+  let (view, args) := callArgView st info
+  let [.holds _ _ direct _] := info.owed [.name d.parameter] | none
+  let [.holds _ _ forwarded _] := info.owed args | none
+  return (Kernel.basisDecides view direct, Kernel.basisDecides view forwarded)
+
+#guard basisOfTake takingStates == some (true, true)
+#guard basisOfTake takingWhole == some (true, true)
+#guard basisOfTake { takingStates with text := takingProgram.replace "p^.len > 0_u64" "p^.len >= 0_u64" } ==
+  some (false, false)
+
 /-! ## What a measure observation establishes -/
 
 open ChapterSettingCases (storage full window slotsT)

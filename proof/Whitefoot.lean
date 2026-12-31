@@ -213,6 +213,7 @@ public import Whitefoot.StateProof.ReadMap
 public import Whitefoot.StateProof.Frozen
 public import Whitefoot.StateProof.FrozenValue
 public import Whitefoot.StateProof.CheckedReads
+public import Whitefoot.StateProof.CheckedClauses
 public import Whitefoot.StateProof.CheckedOperands
 public import Whitefoot.StateProof.CheckedPreparation
 public import Whitefoot.StateProof.CheckedSources
@@ -402,6 +403,7 @@ public import Whitefoot.FirstCaseState
 public import Whitefoot.ObligationProblem.Theory
 public import Whitefoot.ObligationProblem.Leaf
 public import Whitefoot.ObligationProblem.Translate
+public import Whitefoot.ObligationProblem.Evaluated
 public import Whitefoot.ArrayRows
 public import Whitefoot.SecondCase
 public import Whitefoot.ThirdCase

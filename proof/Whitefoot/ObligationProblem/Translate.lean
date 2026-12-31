@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.ContractMeasures
 public import Whitefoot.ObligationProblem.Theory
 public import Whitefoot.ObligationProblem.Leaf
 public import Whitefoot.DerivationProof.Evaluate
@@ -376,15 +377,60 @@ def measureNeed (E : Env σ) (C : Ctx) (t : Term) (r : Res σ) (v : Nat) (p : Li
     else .ok r.need
   else (E.endAt C v p (.measured m)).map fun b => r.need.map (· ++ [isOne b])
 
+mutual
+/-- The names that have a value wherever a term has one. -/
+def evaluated : Term → List String
+  | .name x => [x]
+  | .field t _ | .payload t _ _ | .measure t _ => evaluated t
+  | .index t i | .add t i | .sub t i | .mul t i => evaluated t ++ evaluated i
+  | .row _ _ args => evaluatedEach args
+  | .lit .. | .flt .. | .entry _ | .deref _ => []
+
+def evaluatedEach : Terms → List String
+  | .nil => []
+  | .cons t r => evaluated t ++ evaluatedEach r
+end
+
+/-- That an atom is 1, where the problem has it. -/
+def madeAtom : Tr σ Der.Atom → List Lit
+  | .ok a => [isOne a]
+  | .error _ => []
+
+/-- What a translation gives, an empty list where it gives nothing. -/
+def orNone {α : Type} : Tr σ (List α) → List α
+  | .ok l => l
+  | .error _ => []
+
+/-- The checked measures a term reads: the observation, the measure and the
+version it was checked against. -/
+def Env.checkedIn (E : Env σ) (t : Term) : List (String × String × String) :=
+  (evaluated t).filterMap fun x => match E.st.node? x with
+    | some ⟨_, .val (.checkedMeasure _ _ m), _⟩ =>
+      if E.st.scalarBase x m = x then none else some (x, m, E.st.scalarBase x m)
+    | _ => none
+
+/-- A term with each checked measure read of its version. A row's term is one
+atom by its spelling, so a forwarded row and the direct one need one spelling.
+An observation may be absent where the version is not, so what a row needs
+(`opaqueNeed`) asks for the observation as well. -/
+def Env.rowKey (E : Env σ) (t : Term) : Term :=
+  ContractMeasures.number ((E.checkedIn t).map fun c => ⟨.name c.1, c.2.1, c.2.2⟩) t
+
 /-- A term no part of which has another translation, as one atom; a term
 under a bound variable has none. -/
 def opaqueTerm (E : Env σ) (C : Ctx) (t : Term) : Tr σ Affine :=
-  if t.names.any fun x => (C.bound.lookup x).isSome then .error .none
-  else (E.key (.term t)).map Affine.var
+  if ((E.rowKey t).names ++ (E.checkedIn t).flatMap fun c => [c.1, c.2.2]).any fun x => (C.bound.lookup x).isSome then
+    .error .none
+  else (E.key (.term (E.rowKey t))).map Affine.var
 
-/-- What such a term needs to be an integer: that it is one, by its atom. -/
+/-- What such a term needs to be an integer: that it is one, by its atom, and
+that each checked observation in it is there. -/
 def opaqueNeed (E : Env σ) (C : Ctx) (t : Term) : Tr σ (Option (List Lit)) :=
-  if C.needs then (E.key (.made t)).map fun a => some [isOne a] else .ok none
+  if C.needs then do
+    let a ← E.key (.made (E.rowKey t))
+    let es ← ((E.checkedIn t).filter fun c => !E.madeChecked c.1).mapM fun c => (E.exAt c.1).map exists_
+    return some (isOne a :: es)
+  else .ok none
 
 /-- A product: affine where a factor is a constant. -/
 def mulTr (E : Env σ) (C : Ctx) (a b : Term) (e e' : Affine) : Tr σ Affine :=
@@ -392,10 +438,31 @@ def mulTr (E : Env σ) (C : Ctx) (a b : Term) (e e' : Affine) : Tr σ Affine :=
   else if e'.isConst then .ok (Affine.scale e'.const e)
   else opaqueTerm E C (.mul a b)
 
+/-- The version a supplied observation was checked against for its length, where
+the part at a path of a version is that observation. -/
+def Env.lengthOf (E : Env σ) (v : Nat) (p : List Der.Step) : Option String :=
+  E.made.findSome? fun c => match E.st.node? c with
+    | some ⟨_, .val (.checkedMeasure x _ m), ty⟩ =>
+      if m = "len" ∧ E.st.scalarBase c m ≠ c ∧ (E.st.tyOf x).any (σ.sameTy ty) = true then
+        match E.nameVer (.node x) with
+        | .ok o => if o.1 == v && o.2 == p then some (E.st.scalarBase c m) else none
+        | .error _ => none
+      else none
+    | _ => none
+
+/-- The length that bounds a subscript: of a checked observation, its version's,
+which a clause beside it reads as well. -/
+def Env.lengthAt (E : Env σ) (C : Ctx) (v : Nat) (p : List Der.Step) : Tr σ Der.Atom :=
+  match E.lengthOf v p with
+  | some y => do
+    let o ← E.nameVer (.node y)
+    E.endAt C o.1 o.2 (.measure "len")
+  | none => E.endAt C v p (.measure "len")
+
 /-- What a subscript of a value of type `ty` needs to select a slot. A
 subscript that selects a segment selects none: `1 <= 0`. -/
 def slotConds (E : Env σ) (C : Ctx) (v : Nat) (p : List Der.Step) (ty : σ.Ty) (e : Affine) : Tr σ (List Lit) := do
-  let a ← E.endAt C v p (.measure "len")
+  let a ← E.lengthAt C v p
   return (if σ.selectsElement ty then [] else [.le (Affine.ofConst 1)]) ++
     [.le (Affine.ofConst 0 - e), .le (e - Affine.var a + Affine.ofConst 1)]
 
@@ -563,9 +630,11 @@ def rowLit : TruthRow → Lit → Lit → Tr σ Lit
   | .bnot, _, _ => .error .none
 
 /-- That the rows a term is made of are integers, for those some read of the
-problem asks it of. It holds wherever the term is one. -/
+problem asks it of, and that the checked observations in them are there. It
+holds wherever the term is one. -/
 def madeOf (E : Env σ) : Term → List Lit
-  | .row r tys args => ((findAt Key.same E.keys (.made (.row r tys args))).map isOne).toList
+  | .row r tys args => ((findAt Key.same E.keys (.made (E.rowKey (.row r tys args)))).map isOne).toList ++
+    (E.checkedIn (.row r tys args)).flatMap fun c => madeAtom (E.exAt c.1)
   | .add a b | .sub a b | .mul a b => madeOf E a ++ madeOf E b
   | _ => []
 
@@ -602,11 +671,6 @@ def lastMade (E : Env σ) (C : Ctx) (k : MadeAs) (r : Res σ) : Tr σ (List Lit)
   else match r.shape with
     | .num _ => .ok []
     | .at v p ty => partMade E C k v p ty
-
-/-- That an atom is 1, where the problem has it. -/
-def madeAtom : Tr σ Der.Atom → List Lit
-  | .ok a => [isOne a]
-  | .error _ => []
 
 /-- What a measure of a checked observation says where it has a value: that the
 observation has one, and that the selected version has the measure. Each is
@@ -939,20 +1003,6 @@ def needOf (r : RelRes) : Tr σ (List Lit) :=
   match r.need with
   | some ds => .ok ds
   | none => .error .none
-
-mutual
-/-- The names that have a value wherever a term has one. -/
-def evaluated : Term → List String
-  | .name x => [x]
-  | .field t _ | .payload t _ _ | .measure t _ => evaluated t
-  | .index t i | .add t i | .sub t i | .mul t i => evaluated t ++ evaluated i
-  | .row _ _ args => evaluatedEach args
-  | .lit .. | .flt .. | .entry _ | .deref _ => []
-
-def evaluatedEach : Terms → List String
-  | .nil => []
-  | .cons t r => evaluated t ++ evaluatedEach r
-end
 
 /-- What a fact's guards need to have truth values. A goal's guards are true
 where they are used. -/
@@ -2211,11 +2261,6 @@ def Env.reached (E : Env σ) : List (SNode σ) :=
       | _ => none
   (E.st.nodes.foldl (fun (acc : List String × List (SNode σ)) n =>
     if acc.1.contains n.name then (acc.1 ++ n.reads, acc.2 ++ [n]) else acc) (seeds, [])).2
-
-/-- What a translation gives, an empty list where it gives nothing. -/
-def orNone {α : Type} : Tr σ (List α) → List α
-  | .ok l => l
-  | .error _ => []
 
 /-! ### Parts that versions leave as they were
 

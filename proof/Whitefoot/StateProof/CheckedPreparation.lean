@@ -235,15 +235,4 @@ theorem prepare_spec (laws : StateLaws σ) (st : State σ) (m : ReadMap)
     Prepared st m entry uses (prepare st m entry uses) :=
   (prepare_result laws st m entry uses).2
 
-/-- In particular a private snapshot cannot replace the version named
-by a root. This only requires well-formedness at the two endpoints. -/
-theorem Prepared.root_node {st t : State σ} {us : List ReadUse} {bs : List Binding}
-    (prepared : Prepared st m entry us (t, bs))
-    (before : st.WellFormed = true) (after : t.WellFormed = true)
-    {r x : String} (root : (r, x) ∈ t.roots) : t.node? x = st.node? x := by
-  have grow := prepared.1
-  have roots : t.roots = st.roots := grow.kept.roots
-  rw [roots] at root
-  exact node?_cases before after grow.mem (.inl (has_of_isVer (wf_rootVer before (r, x) root)))
-
 end Kernel.ContractMeasures

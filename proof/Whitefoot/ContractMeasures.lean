@@ -7,7 +7,8 @@ public import Whitefoot.StateJoin
 
 Resolve requests using the original mapping. In particular, the observation
 is still supplied by the same input batch. Only a numerical use of its
-mapped path is rewritten, never the mapping of the referent itself.
+mapped path is rewritten, wherever a clause reads it outside its binders,
+never the mapping of the referent itself.
 -/
 
 @[expose] public section
@@ -92,27 +93,79 @@ def suppliedNames (st : State σ) (bs : List Binding) : List String :=
 def lookup (bs : List Binding) (base : Term) (label : String) : Option String :=
   (bs.find? fun b => b.label == label && b.base.beq base).map (·.checked)
 
+mutual
 /-- The measure itself stays in the relation, so the ordinary measure
-closure and translation can use the checked source. -/
+closure and translation can use the checked source. A stable clause has no
+former, which the rewrite leaves as it is. -/
 def number (bs : List Binding) : Term → Term
-  | .measure t m => .measure (((lookup bs t m).map Term.name).getD t) m
+  | .measure t m =>
+    match lookup bs t m with
+    | some checked => .measure (.name checked) m
+    | none => .measure (number bs t) m
+  | .field t f => .field (number bs t) f
+  | .payload t v f => .payload (number bs t) v f
+  | .index t i => .index (number bs t) (number bs i)
+  | .row q tys args => .row q tys (numbers bs args)
   | .add a b => .add (number bs a) (number bs b)
   | .sub a b => .sub (number bs a) (number bs b)
   | .mul a b => .mul (number bs a) (number bs b)
-  | t => t
+  | .lit b s z => .lit b s z
+  | .flt b p => .flt b p
+  | .name x => .name x
+  | .entry t => .entry t
+  | .deref t => .deref t
+
+/-- The operands of a row. -/
+def numbers (bs : List Binding) : Terms → Terms
+  | .nil => .nil
+  | .cons t r => .cons (number bs t) (numbers bs r)
+end
 
 def relation (bs : List Binding) : Rel → Rel
   | .truth1 k a => .truth1 k (relation bs a)
   | .truth2 k a b => .truth2 k (relation bs a) (relation bs b)
   | .cmp k a b => .cmp k (number bs a) (number bs b)
+  | .defined q a b => .defined q (number bs a) (number bs b)
   | .paired a b => .paired (number bs a) (number bs b)
-  | r => r
+  | .isV t neg v => .isV (number bs t) neg v
+  | .bare t => .bare (number bs t)
+  | .unchanged t => .unchanged t
 
-/-- Rewrite a mapped relation. Range clauses retain their own binders
-and the mapping that avoided capture when the clause was formed. -/
+/-- The bindings that none of some bound variables names. -/
+def outside (bs : List Binding) (vars : List String) : List Binding :=
+  bs.filter fun b => (b.checked :: b.base.names).all fun x => !vars.contains x
+
+/-- Whether a read selects a slot of a term. -/
+def selects (base : Term) : Term → Bool
+  | .index t i => t.beq base || selects base t || selects base i
+  | .field t _ | .payload t _ _ | .measure t _ => selects base t
+  | _ => false
+
+/-- The bindings a clause under binders uses. The length that bounds a subscript
+is that of the observation it selects from. A whole referent's is its version's
+as well (`ObligationProblem.Env.lengthOf`). A projected part need not be there,
+so one that the clause also subscripts keeps its own length in the clause. -/
+def within (bs : List Binding) (c : RangeClause) : List Binding :=
+  (outside bs (c.binders.map (·.var))).filter fun b => match b.base with
+    | .name _ => true
+    | base => !(Stated.range c).readUses.any fun u => selects base u.term
+
+def binder (bs : List Binding) (b : Binder) : Binder :=
+  { b with lo := number bs b.lo, hi := number bs b.hi }
+
+/-- A read that names a bound variable has no binding (`prepareOne`), so
+the rewrite is the same under each tuple of the binders. -/
+def clause (bs : List Binding) (c : RangeClause) : RangeClause :=
+  let bs := within bs c
+  { c with
+    binders := c.binders.map (binder bs)
+    guards := c.guards.map (relation bs)
+    concl := c.concl.map (relation bs) }
+
+/-- Rewrite a mapped clause. -/
 def stated (bs : List Binding) : Stated → Stated
   | .rel r => .rel (relation bs r)
-  | .range c => .range c
+  | .range c => .range (clause bs c)
 
 end ContractMeasures
 end Kernel

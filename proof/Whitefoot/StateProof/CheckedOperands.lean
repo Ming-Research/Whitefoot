@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.ObligationProblem.CursorSteps
+public import Whitefoot.StateProof.CheckedClauses
 public import Whitefoot.StateProof.CheckedPreparation
 public import Whitefoot.StateProof.CheckedReads
 
@@ -129,60 +130,6 @@ end Kernel.StateProof
 
 namespace Kernel.ContractMeasures
 
-variable {τ : RelSetting} {f : RelFrame τ} {bs : List Binding}
-
-/-- The occurrence check includes undefined reads, so it can be used in
-either direction for a goal or a hypothesis. -/
-def Agrees (f : RelFrame τ) (bs : List Binding) : Prop :=
-  ∀ b ∈ bs, evalVal τ f (.measure (.name b.checked) b.label) =
-    evalVal τ f (.measure b.base b.label)
-
-theorem number_agrees (ok : Agrees f bs) : ∀ t, evalVal τ f (number bs t) = evalVal τ f t
-  | .measure t m => by
-    rw [number, lookup]
-    cases found : bs.find? (fun b => b.label == m && b.base.beq t) with
-    | none => rfl
-    | some b =>
-      have matches' := List.find?_some found
-      obtain ⟨label, term⟩ := Bool.and_eq_true_iff.1 matches'
-      have eq := rel_term_beq_eq b.base t term
-      have same := ok b (List.mem_of_find?_eq_some found)
-      rw [eq, eq_of_beq label] at same
-      exact same
-  | .add a b => by simp only [number, evalVal, number_agrees ok a, number_agrees ok b]
-  | .sub a b => by simp only [number, evalVal, number_agrees ok a, number_agrees ok b]
-  | .mul a b => by simp only [number, evalVal, number_agrees ok a, number_agrees ok b]
-  | .lit .. => rfl
-  | .flt .. => rfl
-  | .name .. => rfl
-  | .entry .. => rfl
-  | .field .. => rfl
-  | .payload .. => rfl
-  | .index .. => rfl
-  | .deref .. => rfl
-  | .row .. => rfl
-
-theorem relation_agrees (ok : Agrees f bs) :
-    ∀ r, evalRel τ f (relation bs r) = evalRel τ f r
-  | .truth1 k a => by cases k <;> simp [relation, evalRel, relation_agrees ok a]
-  | .truth2 k a b => by cases k <;> simp [relation, evalRel, relation_agrees ok a, relation_agrees ok b]
-  | .cmp k a b => by simp only [relation, evalRel, number_agrees ok]
-  | .paired a b => by simp only [relation, evalRel, number_agrees ok]
-  | .defined .. => rfl
-  | .isV .. => rfl
-  | .unchanged .. => rfl
-  | .bare .. => rfl
-
-theorem stated_holds (ok : Agrees f bs) (body : Stated) :
-    Holds τ f (stated bs body) ↔ Holds τ f body := by
-  cases body with
-  | rel r => simp only [stated, Holds, relation_agrees ok]
-  | range _ => rfl
-
-end Kernel.ContractMeasures
-
-namespace Kernel.ContractMeasures
-
 open StateProof
 
 variable {σ : StateSetting} {st s : State σ} {v : SValuation}
@@ -198,22 +145,16 @@ theorem held_number (well : s.WellFormed = true) {y : String} {W : Owned} {ty : 
   simp only [evalVal, readAt, empty, List.lookup_nil, lookup]
   simp only [content, typeOf, Cursor.measure, Cursor.value?, Option.bind_some]
 
-/-- Discharge a batch one occurrence at a time, in the frame in which
-the clause is interpreted. The checked value has the type of the part,
-which need not be the type of the original input. -/
-theorem Prepared.agrees {m : ReadMap} {versions : String → Option String}
-    {uses : List ReadUse} {bs : List Binding} (prepared : Prepared st m versions uses (s, bs))
-    (well : s.WellFormed = true) (entry now : Store) (hist : σ.History)
-    (occurrence : ∀ u ∈ uses, ∀ before after : State σ, ∀ b,
-      Grow st before → prepareOne before m versions u = some (after, b) → Grow after s →
-      ∃ W ty, Holds1 s v b.checked W ty ∧
-        evalVal σ.toRelSetting (frameOf σ s (evalAll σ v s) entry now hist)
-          (.measure b.base b.label) = (σ.measure ty b.label W).map Val.int) :
-    Agrees (frameOf σ s (evalAll σ v s) entry now hist) bs := by
-  intro b hb
-  obtain ⟨u, hu, before, after, prior, made, later, _⟩ := prepared.2.2 b hb
-  obtain ⟨W, ty, held, value⟩ := occurrence u hu before after b prior made later
-  exact (held_number well held entry now hist b.label).trans value.symm
+/-- The type the frame gives such a name. -/
+theorem held_type (well : s.WellFormed = true) {y : String} {W : Owned} {ty : σ.Ty}
+    (held : Holds1 s v y W ty) (entry now : Store) (hist : σ.History) :
+    typeOf σ.toRelSetting (frameOf σ s (evalAll σ v s) entry now hist).tyOf (.name y) = some ty := by
+  obtain ⟨e, lookup, _, typed⟩ := holds1_lookup well held entry now hist
+  have empty : (frameOf σ s (evalAll σ v s) entry now hist).bound = [] := rfl
+  have read : readAt σ.toRelSetting (frameOf σ s (evalAll σ v s) entry now hist) false (.name y) =
+      some (.held e.root e.held, e.ty, false) := by
+    simp only [readAt, empty, List.lookup_nil, lookup]
+  rw [RelSubst.read_type _ _ _ _ _ _ read, typed]
 
 end Kernel.ContractMeasures
 
@@ -359,7 +300,8 @@ theorem actual_walk {actual label : String} {W : Owned} {base : σ.Ty}
       (.measure term label)).isSome = true) :
     ∃ q ty u, walkPath σ (contentIndex (evalAll σ v t)) W base path = some (q, ty) ∧
       W.at? q = some u ∧ evalVal σ.toRelSetting (frameOf σ t (evalAll σ v t) entry now history)
-        (.measure term label) = (σ.measure ty label u).map Val.int := by
+        (.measure term label) = (σ.measure ty label u).map Val.int ∧
+      typeOf σ.toRelSetting (frameOf σ t (evalAll σ v t) entry now history).tyOf term = some ty := by
   let f := frameOf σ t (evalAll σ v t) entry now history
   have root : ∀ r, readAt σ.toRelSetting f false (.name actual) = some r →
       WalkRead σ (contentIndex (evalAll σ v t)) W base [] r := by
@@ -379,7 +321,7 @@ theorem actual_walk {actual label : String} {W : Owned} {base : σ.Ty}
       (fun i hi _ hz => mapped_position (positions i hi) hz) h
     rw [canonical_self (f := id) path (fun _ _ => rfl)] at walk
     obtain ⟨plain, q, u, walked, part, val⟩ := walk
-    refine ⟨q, ty, u, walked, part, ?_⟩
+    refine ⟨q, ty, u, walked, part, ?_, RelSubst.read_type _ _ _ _ _ _ h⟩
     change c.value? = some u at val
     change (c.measure σ.toRelSetting ty label).map Val.int = _
     rcases plain with ⟨r, hd, eq⟩ | ⟨b, eq⟩
@@ -436,8 +378,9 @@ theorem selected_occurrence (laws : StateLaws σ)
     (stored : ownedAt S q = some W) :
     ∃ u, Holds1 t v b.checked u ty ∧ σ.typed u ty = true ∧
       evalVal σ.toRelSetting (frameOf σ t (evalAll σ v t) entry now history)
-        (.measure b.base b.label) = (σ.measure ty b.label u).map Val.int := by
-  obtain ⟨r, ty', u, walk, part, number⟩ := actual_walk later held found positions defined
+        (.measure b.base b.label) = (σ.measure ty b.label u).map Val.int ∧
+      typeOf σ.toRelSetting (frameOf σ t (evalAll σ v t) entry now history).tyOf b.base = some ty := by
+  obtain ⟨r, ty', u, walk, part, number, partOf⟩ := actual_walk later held found positions defined
   have named : ∀ i ∈ suffix.subscripts, st.has i = true :=
     fun i hi => has_of_isVal (List.all_eq_true.1 indices i hi)
   have fixed := canonical_self (f := st.canon) suffix (fun i hi => canon_of_has well (named i hi))
@@ -477,7 +420,7 @@ theorem selected_occurrence (laws : StateLaws σ)
         cases element
     · exact captured_measure_source laws well chooses one source version capture view place operands
         reference refTy physical canonicalType (measureSource_declared source) selected atEnd value n kind
-  exact ⟨kept.1, kept.2, number⟩
+  exact ⟨kept.1, kept.2, number, partOf⟩
 
 end Kernel.ContractMeasures
 

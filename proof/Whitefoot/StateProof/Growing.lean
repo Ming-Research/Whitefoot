@@ -40,6 +40,22 @@ theorem scalarBase_cases (st : State σ) (y m : String) :
     · exact .inl rfl
   · exact .inl rfl
 
+/-- The version a check reads has the observation's type. -/
+theorem scalarBase_type {st : State σ} {y m : String} (ne : st.scalarBase y m ≠ y) :
+    ∃ ty, st.tyOf y = some ty ∧ (st.tyOf (st.scalarBase y m)).any (σ.sameTy ty) = true := by
+  unfold State.scalarBase at ne ⊢
+  split at ne
+  · next nm x selected label ty hnode =>
+    split at ne
+    · next checks =>
+      refine ⟨ty, by unfold State.tyOf; rw [hnode]; rfl, ?_⟩
+      rw [hnode]
+      dsimp only
+      rw [if_pos checks]
+      exact (Bool.and_eq_true_iff.1 checks).2
+    · exact absurd rfl ne
+  · exact absurd rfl ne
+
 theorem has_of_node? {st : State σ} {x : String} {n : SNode σ} (h : st.node? x = some n) : st.has x = true := by
   unfold State.has
   rw [h]

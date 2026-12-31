@@ -275,8 +275,7 @@ variable {σ : StateSetting}
 /-- The checked name has the actual part's type whenever the numerical
 read succeeds. For an unprojected input this holds unconditionally. -/
 def Realized (t : State σ) (v : SValuation) (f : RelFrame σ.toRelSetting) (b : Binding) : Prop :=
-  evalVal σ.toRelSetting f (.measure (.name b.checked) b.label) =
-    evalVal σ.toRelSetting f (.measure b.base b.label) ∧
+  Faithful f b ∧
   ((∃ x, b.base = .name x) ∨ (evalVal σ.toRelSetting f (.measure b.base b.label)).isSome = true →
     ∃ W ty, Holds1 t v b.checked W ty ∧ σ.typed W ty = true)
 
@@ -319,11 +318,22 @@ theorem Chosen.agrees (laws : StateLaws σ) {st s t : State σ} {v : SValuation}
     (held : Holds1 t v actual W base) (typed : σ.typed W base = true)
     (chooses : v.choosesIn st) (stored : ownedAt store q = some W) :
     Realized t v (frameOf σ t (evalAll σ v t) entry now history) b := by
-  unfold Realized
+  suffices core : (evalVal σ.toRelSetting (frameOf σ t (evalAll σ v t) entry now history)
+          (.measure (.name b.checked) b.label) =
+        evalVal σ.toRelSetting (frameOf σ t (evalAll σ v t) entry now history) (.measure b.base b.label) ∧
+      ((evalVal σ.toRelSetting (frameOf σ t (evalAll σ v t) entry now history)
+          (.measure b.base b.label)).isSome = true →
+        typeOf σ.toRelSetting (frameOf σ t (evalAll σ v t) entry now history).tyOf
+            (.measure (.name b.checked) b.label) =
+          typeOf σ.toRelSetting (frameOf σ t (evalAll σ v t) entry now history).tyOf (.measure b.base b.label))) ∧
+      ((∃ x, b.base = .name x) ∨ (evalVal σ.toRelSetting (frameOf σ t (evalAll σ v t) entry now history)
+          (.measure b.base b.label)).isSome = true →
+        ∃ W ty, Holds1 t v b.checked W ty ∧ σ.typed W ty = true) from
+    ⟨⟨core.1.1, core.1.2, pathFrom_normal _ _ found⟩, core.2⟩
   cases original : evalVal σ.toRelSetting (frameOf σ t (evalAll σ v t) entry now history)
       (.measure b.base b.label) with
   | none =>
-    refine ⟨?_, ?_⟩
+    refine ⟨⟨?_, fun h => by cases h⟩, ?_⟩
     · cases done : evalVal σ.toRelSetting (frameOf σ t (evalAll σ v t) entry now history)
           (.measure (.name b.checked) b.label) with
       | none => rfl
@@ -348,11 +358,17 @@ theorem Chosen.agrees (laws : StateLaws σ) {st s t : State σ} {v : SValuation}
         · contradiction
       · contradiction
   | some z =>
-    obtain ⟨u, actualPart, fits, number⟩ := selected_occurrence laws well later more made found indices
+    obtain ⟨u, actualPart, fits, number, partOf⟩ := selected_occurrence laws well later more made found indices
       positions typeOf partType absent held typed (Option.isSome_iff_exists.2 ⟨z, original⟩)
       chooses choice.one choice.version choice.projected choice.place choice.operands
       choice.reference choice.refTy choice.source stored
-    exact ⟨(held_number later actualPart entry now history b.label).trans (number.symm.trans original),
+    have same : typeOf σ.toRelSetting (frameOf σ t (evalAll σ v t) entry now history).tyOf
+          (.measure (.name b.checked) b.label) =
+        typeOf σ.toRelSetting (frameOf σ t (evalAll σ v t) entry now history).tyOf (.measure b.base b.label) := by
+      rw [ReadMapProof.typeOf_measure, ReadMapProof.typeOf_measure,
+        held_type later actualPart entry now history, partOf]
+    exact ⟨⟨(held_number later actualPart entry now history b.label).trans (number.symm.trans original),
+      fun _ => same⟩,
       fun _ => ⟨u, ty, actualPart, fits⟩⟩
 
 end Kernel.ContractMeasures

@@ -111,21 +111,6 @@ theorem read_ty (hT : ∀ x a b, f.tyOf x = some a → T x = some b → a = b) :
   | .sub .., _, _, _, _, hr => by simp [readAt] at hr
   | .mul .., _, _, _, _, hr => by simp [readAt] at hr
 
-theorem read_of_value {x : Option (ReadSoFar τ)} {v : Val} (h : relValueOf x = some v) : ∃ r, x = some r := by
-  cases x with
-  | none => cases h
-  | some r => exact ⟨r, rfl⟩
-
-theorem read_of_measure {x : Option (ReadSoFar τ)} {m : String} {v : Val} (h : relMeasureOf τ m x = some v) :
-    ∃ r, x = some r := by
-  cases x with
-  | none => cases h
-  | some r => exact ⟨r, rfl⟩
-
-theorem int_of_some {x : Option Val} {z : Int} (h : x.bind Val.asInt = some z) : ∃ v, x = some v := by
-  obtain ⟨v, h1, _⟩ := rel_bind_some h
-  exact ⟨v, h1⟩
-
 theorem measure_ty (hT : ∀ x a b, f.tyOf x = some a → T x = some b → a = b) {t : Term} {m : String}
     {e : Bool} {a : τ.Ty} {r : ReadSoFar τ} (h : typeOf τ T (.measure t m) = some a)
     (hr : readAt τ f e t = some r) : typeOf τ f.tyOf (.measure t m) = some a := by
@@ -460,15 +445,27 @@ theorem madeOf_hold (R : Reading E C f I) (hb : C.bound = []) : ∀ (t : Term) (
   | row q tys args _ =>
     intro z hz l hl
     unfold madeOf at hl
-    cases ha : findAt Key.same E.keys (.made (.row q tys args)) with
-    | none => rw [ha] at hl; cases hl
-    | some a =>
-      rw [ha] at hl
-      rw [List.mem_singleton.1 hl, holds_isOne]
-      refine (R.made (a := a) (by unfold Env.key; rw [ha]) (by rw [hb, List.any_eq_false]; intro x _ h; cases h)).2 ?_
-      unfold evalInt
-      rw [hz]
-      rfl
+    have free : ∀ x, C.bound.lookup x = none := fun x => by rw [hb]; rfl
+    have there := R.checked_there (fun c _ => free c.1) hz
+    rcases List.mem_append.1 hl with hl | hl
+    · cases ha : findAt Key.same E.keys (.made (E.rowKey (.row q tys args))) with
+      | none => rw [ha] at hl; cases hl
+      | some a =>
+        rw [ha] at hl
+        rw [List.mem_singleton.1 hl, holds_isOne]
+        refine (R.made (a := a) (by unfold Env.key; rw [ha])
+          (by rw [List.any_eq_false]; intro x _ h; rw [free x] at h; cases h)).2 ?_
+        unfold evalInt
+        rw [R.rowKey_value (fun c _ => ⟨free c.1, free c.2.2⟩) there, hz]
+        rfl
+    · obtain ⟨c, hc, hl⟩ := List.mem_flatMap.1 hl
+      unfold madeAtom at hl
+      split at hl
+      · next a ha =>
+        rw [List.mem_singleton.1 hl, holds_isOne]
+        obtain ⟨e, w, look, held⟩ := there c hc
+        exact R.checked_one hc (free c.1) look held ha
+      · cases hl
   | add a b iha ihb =>
     intro z hz l hl
     unfold madeOf at hl

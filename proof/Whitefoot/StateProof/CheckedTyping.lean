@@ -34,7 +34,7 @@ theorem Prepared.typed (laws : StateLaws σ) {st t : State σ} {v : SValuation}
   have holds : Holds1 t v b.checked c ty := ⟨⟨_, present, rfl, rfl, _, rfl⟩, content⟩
   have defined : (evalVal σ.toRelSetting (frameOf σ t (evalAll σ v t) entry now hist)
       (.measure b.base b.label)).isSome = true := by
-    rw [← (ok b member).1, held_number well holds, measured]
+    rw [← (ok b member).1.number, held_number well holds, measured]
     rfl
   obtain ⟨_, _, actual, typed⟩ := (ok b member).2 (.inr defined)
   have same := actual.content
@@ -57,32 +57,79 @@ theorem Retained.append {x label : String} {a b c d : List Term}
   · exact (left h).imp_left (List.mem_append_left _)
   · exact (right h).imp_left (List.mem_append_right _)
 
+/-- A step other than a measure ends in no measure of a name. -/
+theorem Retained.plain {x label : String} {old : List Term} {t : Term} (other : ∀ u m, t ≠ .measure u m) :
+    Retained bs x label old [t] :=
+  fun member => absurd (List.mem_singleton.1 member).symm (other _ _)
+
+/-- The rewrite makes no term a name. -/
+private theorem number_name (bs : List Binding) {x : String} :
+    ∀ t : Term, (number bs t).normAt false = .name x → t.normAt false = .name x
+  | .measure t m, h => by
+    rw [number] at h
+    split at h
+    · exact nomatch (show Term.measure _ m = .name x from h)
+    · exact nomatch (show Term.measure _ m = .name x from h)
+  | .field _ f, h => nomatch (show Term.field _ f = .name x from h)
+  | .payload _ v f, h => nomatch (show Term.payload _ v f = .name x from h)
+  | .index _ _, h => nomatch (show Term.index _ _ = .name x from h)
+  | .row q tys _, h => nomatch (show Term.row q tys _ = .name x from h)
+  | .add _ _, h => nomatch (show Term.add _ _ = .name x from h)
+  | .sub _ _, h => nomatch (show Term.sub _ _ = .name x from h)
+  | .mul _ _, h => nomatch (show Term.mul _ _ = .name x from h)
+  | .lit .., h | .flt .., h | .name _, h | .entry _, h | .deref _, h => h
+
+mutual
 private theorem number_retained (bs : List Binding) (x label : String) :
-    ∀ a : Term, Retained bs x label a.reads (number bs a).reads
+    ∀ a : Term, Retained bs x label (a.normAt false).formedReads ((number bs a).normAt false).formedReads
   | .measure base m => by
-    rw [number, lookup]
-    cases found : bs.find? (fun b => b.label == m && b.base.beq base) with
-    | none => exact fun h => .inl h
-    | some b =>
+    cases found : lookup bs base m with
+    | none =>
+      have e : number bs (.measure base m) = .measure (number bs base) m := by simp only [number, found]
+      rw [e]
+      have last : Retained bs x label [.measure (base.normAt false) m]
+          [.measure ((number bs base).normAt false) m] := by
+        intro member
+        have same := List.mem_singleton.1 member
+        injection same with name measure
+        rw [number_name bs base name.symm, measure]
+        exact .inl (List.mem_singleton.2 rfl)
+      exact (number_retained bs x label base).append last
+    | some c =>
+      have e : number bs (.measure base m) = .measure (.name c) m := by simp only [number, found]
+      obtain ⟨b, hb, _, _, checked⟩ := lookup_spec found
       intro h
-      change Term.measure (.name x) label ∈ [Term.name b.checked, .measure (.name b.checked) m] at h
+      rw [e] at h
+      change Term.measure (.name x) label ∈ [Term.name c, .measure (.name c) m] at h
       rcases List.mem_cons.1 h with bad | rest
       · cases bad
       · have same := List.mem_singleton.1 rest
         cases same
-        exact .inr ⟨b, List.mem_of_find?_eq_some found, rfl⟩
+        exact .inr ⟨b, hb, checked⟩
+  | .field t _ => (number_retained bs x label t).append (.plain fun _ _ h => nomatch h)
+  | .payload t _ _ => (number_retained bs x label t).append (.plain fun _ _ h => nomatch h)
+  | .index t i => ((number_retained bs x label t).append (number_retained bs x label i)).append
+      (.plain fun _ _ h => nomatch h)
+  | .row _ _ args => numbers_retained bs x label args
   | .add a b => (number_retained bs x label a).append (number_retained bs x label b)
   | .sub a b => (number_retained bs x label a).append (number_retained bs x label b)
   | .mul a b => (number_retained bs x label a).append (number_retained bs x label b)
-  | .lit .. | .flt .. | .name .. | .entry .. | .field .. | .payload .. | .index .. | .deref .. | .row .. =>
-    fun h => .inl h
+  | .lit .. | .flt .. | .name .. | .entry .. | .deref .. => fun h => .inl h
+
+private theorem numbers_retained (bs : List Binding) (x label : String) :
+    ∀ ts : Terms, Retained bs x label (Terms.normAt ts).formedReads (Terms.normAt (numbers bs ts)).formedReads
+  | .nil => fun h => .inl h
+  | .cons t r => (number_retained bs x label t).append (numbers_retained bs x label r)
+end
 
 private theorem relation_retained (bs : List Binding) (x label : String) :
     ∀ r : Rel, Retained bs x label r.reads (relation bs r).reads
   | .truth1 _ a => relation_retained bs x label a
   | .truth2 _ a b => (relation_retained bs x label a).append (relation_retained bs x label b)
-  | .cmp _ a b | .paired a b => (number_retained bs x label a).append (number_retained bs x label b)
-  | .defined .. | .isV .. | .unchanged .. | .bare .. => fun h => .inl h
+  | .cmp _ a b | .paired a b | .defined _ a b =>
+    (number_retained bs x label a).append (number_retained bs x label b)
+  | .isV t _ _ | .bare t => number_retained bs x label t
+  | .unchanged .. => fun h => .inl h
 
 /-- An unchanged occurrence still relies on the original mapping proof. -/
 theorem relation_names {P : String → Prop} {r : Rel}
