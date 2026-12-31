@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.HeldReferences.NumberHeaders
 import Whitefoot.DescribeProof.SavedPlaces.Slots
 import Whitefoot.DescribeProof.SavedPlaces.Sources
 import Whitefoot.DescribeProof.HeldReferences.HeaderPaths
@@ -151,7 +152,7 @@ theorem covered_unchanged (laws : StateLaws σ) (derives : State σ → Obligati
       (header σ derives E h).readMeasures.nodes.length x).filter
         (RefTarget.selected w (evalAll σ w (header σ derives E h).readMeasures)) = [t])
     (value : a.store.get? p = some g) :
-    NamedTarget (header σ derives E h).readMeasures w a x t g := by
+    NamedCase (header σ derives E h).readMeasures w a x t g := by
   obtain ⟨has, old, roots⟩ := HeldReferences.unchanged_version laws A formed retained mem hs typed ref known
   have made := FormsProof.header_made laws derives A.wE formed
   have reads := ClauseReads.headerReads laws derives A.wE formed
@@ -169,7 +170,8 @@ theorem covered_unchanged (laws : StateLaws σ) (derives : State σ → Obligati
     exact List.filter_congr fun u hu => (ClauseReads.selected_alike A.wE A.wI made.wf A.sub made.enters
       inputs.1 (after.1.trans cover.1.symm) (targetsOf_ok (wellFormed_iff.1 A.wE) _ _ u hu)).symm
   have prior := named r x old known (by rw [typed, Option.bind_some, ref]; rfl) p pos valid t selected g value
-  obtain ⟨⟨k, hk, names⟩, level, source⟩ := prior
+  refine prior.map ?_
+  rintro ⟨⟨k, hk, names⟩, level, source⟩
   obtain ⟨ev, first⟩ := roots t among k hk
   have move : ∀ {y : String} {c : Held}, E.has y = true → NamedReference I v a y t.root c (I.locationsOf t y) →
       NamedReference (header σ derives E h).readMeasures w a y t.root c
@@ -202,7 +204,7 @@ theorem covered_header (laws : StateLaws σ) (derives : State σ → Obligation 
     (visit : I = E ∨ (h.keptByNexts E nexts = true ∧ I ∈ nexts))
     (from_ : SummaryFrom σ E I h v w a)
     (after : CoversUnder σ (header σ derives E h).readMeasures a w)
-    {P : Place → σ.Ty → Prop} (alive : HeldReferences.Alive σ I v a P)
+    {P : Place → σ.Ty → Prop} (alive : HeldReferences.AliveNumbers I v a P)
     (named : PlacesNamed I v a) :
     PlacesNamed (header σ derives E h).readMeasures w a := by
   intro r x mem known refers p pos valid t one g value
@@ -224,8 +226,8 @@ theorem covered_header (laws : StateLaws σ) (derives : State σ → Obligation 
     obtain ⟨⟨r', ls⟩, hr, he⟩ := List.any_eq_true.1 hs
     have same : r' = r := beq_iff_eq.1 he
     subst r'
-    obtain ⟨l, hl, _, _, _, selected, _⟩ :=
-      HeldReferences.summary_pair laws A formed described from_ cover alive hr old pos valid value typed ref
+    obtain ⟨l, hl, selectedInput, inputOne, fits, result, precise, selected, good, counts⟩ :=
+      HeldReferences.WithNumbers.summary_pair laws A formed described from_ cover alive hr old pos valid value typed ref
     have one' := (selected_shared reads.wfs made.wf made.sub
       (u := w) (w := w) (fun _ _ => rfl) rfl has).trans selected
     have et := List.singleton_inj.1 (one.symm.trans one')
@@ -253,17 +255,36 @@ theorem covered_header (laws : StateLaws σ) (derives : State σ → Obligation 
     have member : (r, y) ∈ I.roots := mem_of_lookup _ hy
     have ordinary := (JoinCovered.formal_same A.wE A.wI A.known r).trans (ok.typed r ls hr).2
     have content := (HeldReferences.ordinary_held cover member ordinary pos).1.symm.trans value
-    obtain ⟨tg, only, _⟩ := alive.held r y p member pos valid g _ el content yt ref input.1.1.1
+    rcases result with ⟨settled, _⟩ | num
+    case inr =>
+      have ht := HeldReferences.WithNumbers.summary_target laws A formed cover inputs.1
+        (after.2.1.trans cover.2.1.symm) fits (.inr num) precise good counts
+      obtain ⟨_, _, _, mark, other, _, ⟨nil, _, c, _, hc, _⟩, _⟩ := num
+      have plain : l.plain = false := by
+        apply Bool.eq_false_iff.mpr
+        intro yes
+        unfold HeaderLoc.describes at fits
+        rw [yes, ite_eq_left rfl] at fits
+        exact other (eq_of_beq (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp fits).2).1)
+      have yes : (h.target (headerBases E h) r l).entriesLength = true :=
+        (precise plain mark nil (by rw [hc]; rfl)).1
+      rcases ht with ⟨old, _⟩ | ⟨_, _, rfl, _, other, hit, root, _⟩
+      · cases yes.symm.trans old.fixed.noLength
+      obtain ⟨_, word, eq, _⟩ := HeldReferences.length_word laws yes other hit
+      exact .inr ⟨yes, root.1, other, word, eq.symm⟩
+    left
+    obtain ⟨tg, only, actual⟩ := (alive.held r y p member pos valid).atTarget content yt ref input.1.1.1
+    obtain rfl : selectedInput = tg := List.singleton_inj.mp (inputOne.symm.trans (incoming_one hy only))
     have root := HeldReferences.choice_root formed reads.wfs hr hl from_ pos valid (incoming_one hy only) chosen.2
     have prior := named r y member input.1.1.1 (by rw [yt, Option.bind_some, ref]; rfl)
-      p pos valid tg only g value
-    obtain ⟨⟨k, hk, names⟩, level, _⟩ := prior
+      p pos valid _ only g value
+    obtain ⟨⟨k, hk, names⟩, level, _⟩ := prior.ordinary (by exact settled.fixed.noLength)
     rw [← root] at hk names level
     obtain ⟨ev, first⟩ := ok.located r ls hr l hl
     have hy' := has_of_isVer (wf_rootVer A.wI (r, y) member)
     obtain ⟨z, ver, moved⟩ := covered_reference laws derives A.wE A.wI formed cover inputs visit after
       first (x := y) (locs := I.allLocations y) (eq.trans (typed.trans yt.symm))
-      (g := g) ⟨k, hk, names.weaken (Locations.target_all A.wI hy' tg) (fun _ h => h)⟩
+      (g := g) ⟨k, hk, names.weaken (Locations.target_all A.wI hy' _) (fun _ h => h)⟩
     refine ⟨⟨z, ver, moved.summary ok described hr hl hy (empty r ls hr l hl) made.wf
       (has_of_isVer (wf_rootVer made.wf (r, x) mem)) hit.1⟩,
       sourced_level ?_ (covered_under laws derives A.wE A.wI formed cover inputs visit level)⟩
