@@ -110,7 +110,7 @@ theorem selected_typed {target el : σ.Ty} {s : Store} {p : Place} {keys : Prelu
 
 /-! ## The act that selects -/
 
-theorem canonTerm_name (st : State σ) (x : String) : st.canonTerm (.name x) = .name (st.canon x) := by
+theorem canonTerm_name (st : State σ) (x : String) : st.canonTerm (.name x) = st.termOf x := by
   have listed : x ∈ (Term.name x).names := by
     have reads : (Term.name x).reads = [.name x] := by
       simp [Term.reads, Term.norm, Term.normAt, Term.formedReads]
@@ -126,12 +126,8 @@ theorem count_value {st : State σ} (well : st.WellFormed = true) {v : SValuatio
     (content : contentIn (evalAll σ v st) (st.canon x) = some (.owned (.int b s z))) (entry now : Store)
     (history : σ.History) :
     evalInt σ.toRelSetting (frameOf σ st (evalAll σ v st) entry now history) (st.canonTerm (.name x)) = some z := by
-  rw [canonTerm_name]
-  obtain ⟨n, sv, node, kind⟩ := isVal_iff.1 isVal
-  obtain ⟨mem, called⟩ := node?_mem node
-  rw [← called] at content ⊢
   unfold evalInt
-  rw [evalVal_node well mem kind content entry now history]
+  rw [canonTerm_name, value_termOf well isVal content entry now history]
   rfl
 
 variable {st : State σ} {a : ArrivalAt σ} {name len map set count : String} {ty target : σ.Ty}
@@ -185,14 +181,19 @@ theorem entries_taken (laws : StateLaws σ) (well : st.WellFormed = true) {v : S
   obtain ⟨ver, atVer⟩ := Option.isSome_iff_exists.1 (each t mem).2
   have isVal : st.isVal (st.canon count) = true := by
     rw [canonTerm_name] at reads
-    unfold State.termReadsValues at reads
-    rw [Bool.and_eq_true, List.all_eq_true] at reads
-    refine reads.2 _ ?_
-    have reads_ : (Term.name (st.canon count)).reads = [.name (st.canon count)] := by
-      simp [Term.reads, Term.norm, Term.normAt, Term.formedReads]
-    unfold Term.names
-    rw [List.mem_eraseDups, reads_]
-    simp [Term.root?]
+    unfold State.termOf at reads
+    split at reads
+    · next node =>
+      unfold State.isVal
+      rw [node]
+    · unfold State.termReadsValues at reads
+      rw [Bool.and_eq_true, List.all_eq_true] at reads
+      refine reads.2 _ ?_
+      have reads_ : (Term.name (st.canon count)).reads = [.name (st.canon count)] := by
+        simp [Term.reads, Term.norm, Term.normAt, Term.formedReads]
+      unfold Term.names
+      rw [List.mem_eraseDups, reads_]
+      simp [Term.root?]
   have measured := count_value well isVal extent a.entry a.store a.history
   have selected : mapEntriesAt σ st v a name map set ty (st.canonTerm (.name count)) = true := by
     unfold mapEntriesAt
