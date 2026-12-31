@@ -1,7 +1,9 @@
-import Whitefoot.Interface.Constructs
-import Whitefoot.OverlapCase
-import Whitefoot.RowsAlong
-import Whitefoot.SecondCase
+module
+
+public import Whitefoot.Interface.Constructs
+public import Whitefoot.OverlapCase
+public import Whitefoot.RowsAlong
+public import Whitefoot.SecondCase
 
 /-!
 # The readers of the rows name an activation as the owner of its bindings
@@ -10,6 +12,9 @@ import Whitefoot.SecondCase
 later parts give the rows, for the release part L4 derives (`releaseParam`)
 and for the parameters of the concrete programs.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace RowsAlong

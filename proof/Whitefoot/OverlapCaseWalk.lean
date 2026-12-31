@@ -1,8 +1,16 @@
-import Whitefoot.OverlapCase
-import Whitefoot.WalkChoice
-import Whitefoot.WalkSplit
-import Whitefoot.WalkTests
-import Whitefoot.RaceByEvents
+module
+
+import all Init.Data.Repr
+import all Init.Data.ToString.Extra
+import all Init.Data.String.Defs
+public meta import Whitefoot.OverlapCase
+public meta import Whitefoot.SourceSites
+public meta import Whitefoot.WalkSplit
+public import Whitefoot.OverlapCase
+public import Whitefoot.WalkChoice
+public import Whitefoot.WalkSplit
+public import Whitefoot.WalkTests
+public import Whitefoot.RaceByEvents
 
 /-!
 # The walks of every interleaving of the first case of automatic overlap
@@ -46,6 +54,9 @@ execution of it ends alike that one. The kernel also finds, under the choice
 that takes the site, a machine that holds 5 in `right` while `left` still
 holds 0 (`overlapCase_reaches_rightBeforeLeft`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -220,7 +231,7 @@ them again. -/
 def overlapCaseFrontier : List (List Nat) :=
   lit% pathsAt overlapCaseCode overlapTaken.unordered 8 (Machine.start overlapCaseCode)
 
-private def takenPart : Nat → Bool :=
+def takenPart : Nat → Bool :=
   walkPart overlapCaseCode overlapTaken.unordered (overlapCaseNode overlapTaken) (fun _ _ => ())
     overlapCaseLeaf (overlapCaseWalkSteps - overlapCaseSplit) () (Machine.start overlapCaseCode)
     overlapCaseFrontier 4

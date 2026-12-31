@@ -1,7 +1,13 @@
-import Whitefoot.StateTypes
-import Whitefoot.SecondCaseState
-import Whitefoot.OpProof.Accumulate
-import Whitefoot.OpProof.Values
+module
+
+import all Init.Data.Repr
+import all Init.Data.ToString.Extra
+import all Init.Data.String.Defs
+import all Whitefoot.ArrayRows
+public import Whitefoot.StateTypes
+public import Whitefoot.SecondCaseState
+public import Whitefoot.OpProof.Accumulate
+public import Whitefoot.OpProof.Values
 
 /-!
 # The types the readings of the two whole programs give are their sources'
@@ -12,6 +18,9 @@ of statements and expressions (`TypingFacts`). What a row makes of every value
 of its operands' types is proved of each row the programs apply (`firstRows`,
 `secondRows`), from part L5's `RowResultsTyped`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

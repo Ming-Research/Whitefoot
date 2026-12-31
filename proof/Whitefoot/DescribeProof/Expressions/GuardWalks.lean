@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.Expressions.Evaluated
-import Whitefoot.DescribeProof.Forms.Stores
-import Whitefoot.MachineKeyProof
-import Whitefoot.OwnProofs.GuardReads
-import Whitefoot.OwnProofs.WaitingValid
+module
+
+public import Whitefoot.DescribeProof.Expressions.Evaluated
+public import Whitefoot.DescribeProof.Forms.Stores
+public import Whitefoot.MachineKeyProof
+public import Whitefoot.OwnProofs.GuardReads
+public import Whitefoot.OwnProofs.WaitingValid
 
 /-!
 # The test of a guard walks its expression (part L8, #2153)
@@ -19,6 +21,9 @@ The header of the statement the strand waits at is the one its source gives it
 read, and its whole test is checked (`guard_checked`). The
 link to the typed guard tree uses `GuardPositions` in `Guards.lean` (#2225).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

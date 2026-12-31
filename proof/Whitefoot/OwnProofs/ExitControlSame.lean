@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.ExitStoreSame
-import Whitefoot.OwnProofs.StackOrder
+module
+
+public import Whitefoot.OwnProofs.ExitStoreSame
+public import Whitefoot.OwnProofs.StackOrder
 
 /-!
 # What the control a row ends with leaves of a root (#1584)
@@ -11,6 +13,9 @@ writes its binding, and the other controls write no store. A root that is none o
 these activations' keeps what it holds if each written place spares it
 (`Spares`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ControlSame

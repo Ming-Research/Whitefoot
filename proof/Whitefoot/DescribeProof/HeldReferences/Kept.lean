@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.HeldReferences.Spots
-import Whitefoot.DescribeProof.ClauseReads.Selected
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.Spots
+public import Whitefoot.DescribeProof.ClauseReads.Selected
 
 /-!
 # What a write keeps of the way a reference's target takes
@@ -12,6 +14,9 @@ place (`source_kept`).
 `Wordlike` is of a place no steps lead to or below: the word of a measure, to which a
 parameter that is only read may refer. A write at a place steps lead to keeps it so.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

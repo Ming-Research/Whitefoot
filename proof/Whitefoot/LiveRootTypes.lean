@@ -1,10 +1,15 @@
-import Whitefoot.CallProof.AccessTurns
-import Whitefoot.SourceHandles
+module
+
+public import Whitefoot.CallProof.AccessTurns
+public import Whitefoot.SourceHandles
 
 /-! # Declaration types on both paths through an access
 
 A live activation can have an empty binding. The comparison therefore
 follows activation and object identity, independently of root contents. -/
+
+@[expose] public section
+
 
 namespace Kernel
 

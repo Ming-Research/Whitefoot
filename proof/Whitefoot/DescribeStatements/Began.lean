@@ -1,6 +1,11 @@
-import Whitefoot.ReadyArrivals
+module
+
+public import Whitefoot.ReadyArrivals
 
 /-! # The call or start that creates an activation (part L8) -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

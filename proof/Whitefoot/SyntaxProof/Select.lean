@@ -1,5 +1,7 @@
-import Whitefoot.SyntaxProof.Shared
-import Whitefoot.SyntaxProof.SelectData
+module
+
+public import Whitefoot.SyntaxProof.Shared
+public import Whitefoot.SyntaxProof.SelectData
 
 /-!
 # The proofs of the analysis tables' meaning
@@ -23,6 +25,9 @@ lookahead symbols its tree gives, and an earlier arm whose row matched them
 would share a row with it on symbols one token pair can match, which
 `strongLL2` excludes (`ArmChoiceExact`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

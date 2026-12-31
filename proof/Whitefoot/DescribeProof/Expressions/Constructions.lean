@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Expressions.Operations
+module
+
+public import Whitefoot.DescribeProof.Expressions.Operations
 
 /-!
 # An expression that constructs a value (part L8, #2182)
@@ -10,6 +12,9 @@ field's value by its label, and the acts find the name of its value the same way
 the two choose the same atoms (`fields_chosen`). `construction_taken` puts them
 together. A struct or variant without a field writes none and is a literal of the acts.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

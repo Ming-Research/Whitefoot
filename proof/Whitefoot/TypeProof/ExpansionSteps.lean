@@ -1,5 +1,7 @@
-import Whitefoot.TypeProof.ExpansionFuel
-import Whitefoot.TypeProof.ModuleLookups
+module
+
+public import Whitefoot.TypeProof.ExpansionFuel
+public import Whitefoot.TypeProof.ModuleLookups
 
 /-! # The declaration readers on a module's restricted input
 
@@ -10,6 +12,9 @@ every declaration such a lookup finds is again kept (`Reached`). Each reader
 below then reads the same in both programs at one depth; the depths the
 readers are given differ, and `ExpansionFuel` shows that a deeper read
 changes nothing past the program's bound. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ModuleInput
 

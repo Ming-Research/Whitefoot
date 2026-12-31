@@ -1,5 +1,7 @@
-import Whitefoot.DescriptorShape
-import Whitefoot.FormedRows.Paths
+module
+
+public import Whitefoot.DescriptorShape
+public import Whitefoot.FormedRows.Paths
 
 /-!
 # Form through evaluation of operands
@@ -10,6 +12,9 @@ for the second row to replace each offset by a two-token move. The additive
 constants account for moving from an atom to a run or a place without
 necessarily passing a token.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormedRows
 

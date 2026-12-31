@@ -1,4 +1,6 @@
-import Whitefoot.ConcurrencyProof.ChildEventsFine
+module
+
+public import Whitefoot.ConcurrencyProof.ChildEventsFine
 
 /-! # The events of a control (#1600)
 
@@ -11,6 +13,9 @@ strand owes append none but the consumption of a release
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine for part L12's replay proofs.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ChildEvents

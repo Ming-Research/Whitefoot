@@ -1,4 +1,6 @@
-import Whitefoot.OwnProofs.Strands
+module
+
+public import Whitefoot.OwnProofs.Strands
 
 /-!
 # What a realized control says of the edge it takes (#1584)
@@ -11,6 +13,9 @@ an edge of the node's own function (`EdgeTo`), and the node's last event
 neither begins nor ends a statement unless the control is the begin's or the
 end's (`LastPlain`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace Strands

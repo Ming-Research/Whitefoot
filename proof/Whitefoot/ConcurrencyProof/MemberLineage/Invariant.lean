@@ -1,4 +1,6 @@
-import Whitefoot.ConcurrencyProof.MemberLineage.Origins
+module
+
+public import Whitefoot.ConcurrencyProof.MemberLineage.Origins
 
 /-! # Local invariants at an execution prefix
 
@@ -6,6 +8,9 @@ An unfinished member has one suspended starter. Keep the launch of
 the whole batch at this edge. There is no history indexed by a pair
 of strands. A context has only contexts above it.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.Lineage
 

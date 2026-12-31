@@ -1,7 +1,12 @@
-import Whitefoot.RelayCase
-import Whitefoot.WaitingChild
-import Whitefoot.MachineKey
-import Whitefoot.Levels
+module
+
+import all Init.Data.Repr
+import all Init.Data.ToString.Extra
+import all Init.Data.String.Defs
+public import Whitefoot.RelayCase
+public import Whitefoot.WaitingChild
+public import Whitefoot.MachineKey
+public import Whitefoot.Levels
 
 /-!
 # The distinct machines of the relay case
@@ -16,6 +21,9 @@ has a level for the join after saving its result. The question and the runs are 
 
 Keep the imports few: the kernel's process holds them during the check.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

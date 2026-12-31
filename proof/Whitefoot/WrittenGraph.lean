@@ -1,9 +1,14 @@
-import Whitefoot.WrittenArguments
+module
+
+public import Whitefoot.WrittenArguments
 
 /-! # FN-6 on the finite graph of written applications
 
 Both the unit graph and a module's judgment start with the selected
 templates. Sites locate diagnostics. They do not select modules. -/
+
+@[expose] public section
+
 
 namespace Kernel
 open Modules (Params Program ModId Site DeclRef)

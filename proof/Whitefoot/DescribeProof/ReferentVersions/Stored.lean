@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.ReferentVersions.Calls
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.Calls
 
 /-!
 # The stored window after the row writes (#2199)
@@ -7,6 +9,9 @@ At a target under a caller cut, the region writes have already made the
 entire window agree with the returned store. When the table supplies
 that window, putting it a second time keeps the version unchanged.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

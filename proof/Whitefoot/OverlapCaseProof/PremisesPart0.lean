@@ -1,6 +1,18 @@
-import Whitefoot.OverlapCaseProof.PremisesTest
+module
+
+import all Init.Data.String.TakeDrop
+import all Init.Data.String.Slice
+import all Init.Data.String.Pattern.String
+import all Init.Data.String.Pattern.Basic
+import all Init.Data.Repr
+import all Init.Data.ToString.Extra
+import all Init.Data.String.Defs
+public import Whitefoot.OverlapCaseProof.PremisesTest
 
 /-! # Parts 0 to 5 of the overlap case's walk with the premises' forms (`PremisesTest.lean`) -/
+
+@[expose] public section
+
 
 set_option Elab.async false
 

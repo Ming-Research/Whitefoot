@@ -1,4 +1,6 @@
-import Whitefoot.OpProof.FactsExact
+module
+
+public import Whitefoot.OpProof.FactsExact
 
 /-!
 # A row's facts at operands of one value [OP-17]
@@ -7,6 +9,9 @@ Where every operand's interval is one value, the operands are those values, so
 the row's integer result is its value at them (`ScalarRow.singleFacts`). The
 proof reads no row: it holds of any row.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

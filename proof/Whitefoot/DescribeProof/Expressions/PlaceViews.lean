@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.MeasureBound
-import Whitefoot.DescribeProof.Expressions.FoundReads
-import Whitefoot.DescribeProof.Expressions.PayloadVariants
-import Whitefoot.DescribeProof.Expressions.RunStops
-import Whitefoot.DescribeProof.Expressions.ThroughMeasures
+module
+
+public import Whitefoot.DescribeProof.MeasureBound
+public import Whitefoot.DescribeProof.Expressions.FoundReads
+public import Whitefoot.DescribeProof.Expressions.PayloadVariants
+public import Whitefoot.DescribeProof.Expressions.RunStops
+public import Whitefoot.DescribeProof.Expressions.ThroughMeasures
 
 /-!
 # What is judged of the value at a place (part L8, #2200)
@@ -18,6 +20,9 @@ before the step. What is derived in the view holds at an arrival the state cover
   store has (`LengthBased`, from `length_root` and `length_through`). So a comparison of an
   operand with the length holds of the operand's value and that length (`LengthBased.bound`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

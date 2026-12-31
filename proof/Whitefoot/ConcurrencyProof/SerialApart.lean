@@ -1,8 +1,10 @@
-import Whitefoot.ConcurrencyProof.SerialShared
-import Whitefoot.ConcurrencyProof.SerialJoins
-import Whitefoot.ConcurrencyProof.Invariants
-import Whitefoot.ConcurrencyProof.MemberLineage.Divergence
-import Whitefoot.ConcurrencyProof.MemberLineage
+module
+
+public import Whitefoot.ConcurrencyProof.SerialShared
+public import Whitefoot.ConcurrencyProof.SerialJoins
+public import Whitefoot.ConcurrencyProof.Invariants
+public import Whitefoot.ConcurrencyProof.MemberLineage.Divergence
+public import Whitefoot.ConcurrencyProof.MemberLineage
 
 /-!
 # A site put back changes its own region alone
@@ -20,6 +22,9 @@ two.
 A machine that ended has the strands of the one its last step was taken from
 (`Invariants.endKeeps`), so what is asked of strands is asked there.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

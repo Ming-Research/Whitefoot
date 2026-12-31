@@ -1,4 +1,6 @@
-import Whitefoot.TypeProof.EntryRequests
+module
+
+public import Whitefoot.TypeProof.EntryRequests
 
 /-! # Discovery with the entry list cleared
 
@@ -7,6 +9,9 @@ forced even at a failed read, so clearing entries commutes with every
 step of discovery.
 -/
 
+@[expose] public section
+
+
 namespace Kernel
 open Modules (Params Site DeclRef CallW TyW withEntries)
 open EntryChange
@@ -14,7 +19,7 @@ namespace L3.Discovery
 
 /-! ## Expansion in scopes with the same records -/
 
-private def Same (x y : NameScope) := inScope [] x = inScope [] y
+def Same (x y : NameScope) := inScope [] x = inScope [] y
 
 namespace Same
 variable {x y : NameScope}

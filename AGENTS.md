@@ -176,6 +176,12 @@ read.
   `tests/conformance/`, whole-program behavior in `tests/programs/`, and other
   implementation obligations in compiler or runtime tests. Formal tests never
   import `research/`; research may consume formal fixtures.
+- Every Lean file under `proof/Whitefoot/` starts with `module`, imports with
+  `public import`, and holds its text under `@[expose] public section`, so a
+  change inside a proof rebuilds only its own file. A check that unfolds a
+  definition of Lean's library, such as `decide` on strings, needs
+  `import all` of the module that defines it. Without it the check can run on
+  until memory is full instead of failing.
 
 ## Repository structure and hygiene
 

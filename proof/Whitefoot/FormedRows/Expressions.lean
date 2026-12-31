@@ -1,6 +1,11 @@
-import Whitefoot.FormedRows.Evaluation
+module
+
+public import Whitefoot.FormedRows.Evaluation
 
 /-! # The operands each expression evaluates -/
+
+@[expose] public section
+
 
 namespace Kernel.FormedRows
 

@@ -1,5 +1,7 @@
-import Whitefoot.CallStatements
-import Whitefoot.TypeProof.ConstNames
+module
+
+public import Whitefoot.CallStatements
+public import Whitefoot.TypeProof.ConstNames
 
 /-! # The arm a match selects (ERR-2)
 
@@ -8,6 +10,9 @@ since the value of a label's kind has one label. Where no else arm covers the
 rest, the coverage judgment found every variant among the labels, or counted
 as many distinct integers in the type's range as the range holds.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace MatchArms

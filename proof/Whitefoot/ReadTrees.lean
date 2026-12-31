@@ -1,4 +1,6 @@
-import Whitefoot.SyntaxStatements
+module
+
+public import Whitefoot.SyntaxStatements
 
 /-!
 # The trees of a source with one function for each instance (GRAM-1, FN-6)
@@ -12,6 +14,9 @@ name the reader gives, a parameter keeps the word its declaration writes, and
 two tokens of one spelling differ by their spans.
 A tree a record derives is one (`ReadTreesProof.lean`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

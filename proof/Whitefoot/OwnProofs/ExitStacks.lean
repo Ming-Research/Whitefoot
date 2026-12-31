@@ -1,4 +1,6 @@
-import Whitefoot.OwnProofs.ExitFacts
+module
+
+public import Whitefoot.OwnProofs.ExitFacts
 
 /-!
 # Part L4, block E: the stacks at a scope exit
@@ -7,6 +9,9 @@ The row before a scope exit can write an object's state. To transport
 the other stacks across the row, the objects their frames need must be
 held by those strands, exclusively [SHARE-3].
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
