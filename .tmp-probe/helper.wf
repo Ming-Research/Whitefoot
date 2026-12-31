@@ -4,6 +4,7 @@ fn add(cells: &Box<Array<u64>>, i: u64, x: u64) -> result: unit writes(cells.inn
   set cells^.inner[i] = cells^.inner[i] +wrap x;
   return unit;
 }
+
 fn sums() -> made: Box<Array<u64>> pure {
   let cells = box_array_filled::<u64>(count: 1024_u64, value: 0_u64);
   for (i in 0_u64..1024_u64) {

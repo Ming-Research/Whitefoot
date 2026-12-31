@@ -12,6 +12,7 @@ fn sums() -> made: Box<Array<u64>> pure {
   }
   return move cells;
 }
+
 fn main() -> status: std::process::ExitStatus pure {
   let cells = sums();
   if 0_u64 < cells.inner.len {

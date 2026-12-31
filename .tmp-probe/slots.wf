@@ -15,8 +15,10 @@ fn sums() -> bad: u64 pure {
   }
   return bad;
 }
+
 fn main() -> status: std::process::ExitStatus pure {
-  if sums() != 0_u64 {
+  let bad = sums();
+  if bad != 0_u64 {
     return std::process::exit_status(code: 1_u8);
   }
   return std::process::exit_status(code: 0_u8);
