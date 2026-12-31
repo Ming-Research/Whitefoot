@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Forms.Following
-import Whitefoot.DescribeProof.Forms.Leaving
-import Whitefoot.DescribeProof.Since
+module
+
+public import Whitefoot.DescribeProof.Forms.Following
+public import Whitefoot.DescribeProof.Forms.Leaving
+public import Whitefoot.DescribeProof.Since
 
 /-!
 # What a row's end leaves for its edge (part L8, #2025)
@@ -15,6 +17,9 @@ versions follow the machine's (`end_follows`). The state before the roots leave 
 root what the moment's store holds (`end_holds`), and the validity of its trace
 (`end_valid`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

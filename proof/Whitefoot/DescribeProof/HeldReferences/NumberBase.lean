@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.HeldReferences.TypedOpen
-import Whitefoot.DescribeProof.HeldReferences.ReturnTags
-import Whitefoot.OwnProofs.WordPlaces
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.TypedOpen
+public import Whitefoot.DescribeProof.HeldReferences.ReturnTags
+public import Whitefoot.OwnProofs.WordPlaces
 
 /-! # The base of an incoming selection
 
@@ -8,6 +10,9 @@ Even an empty selection has a physical map. Keep the steps from
 each writable ancestor to the map. This lets the tag of the map
 itself change at a call without admitting a path into the table.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HeldReferences
 

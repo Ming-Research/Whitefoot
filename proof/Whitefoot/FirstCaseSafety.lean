@@ -1,5 +1,7 @@
-import Whitefoot.FirstCaseWalk
-import Whitefoot.ConcurrencyProof.MemberRestrict
+module
+
+public import Whitefoot.FirstCaseWalk
+public import Whitefoot.ConcurrencyProof.MemberRestrict
 
 /-!
 # The first case's safety, its ends and the absence of a stop where all wait
@@ -30,6 +32,9 @@ strand, adds no access to the trace and has `endedByHost` set
   the terminated machine's trace is one of the trace before it
   (`race_of_push`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

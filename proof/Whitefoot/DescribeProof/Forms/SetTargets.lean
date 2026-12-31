@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Forms.Returning.ListTargets
+module
+
+public import Whitefoot.DescribeProof.Forms.Returning.ListTargets
 
 /-!
 # The rows that go on at phase 1 of an assignment (#2122)
@@ -9,6 +11,9 @@ the right side makes an object or a further handle, its own row does so only by
 the control that writes the handle to the slot (`sourceRow_makes`). This speaks
 of the machine's rows, as `SlotOrigin.set_back` does of the edges.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof.SetSlot
 
@@ -306,7 +311,7 @@ theorem sourceRow_near (fn : src.fn? p.fn = some f) (plain : p.caller = none) :
 /-! ## The assignment's own rows -/
 
 /-- The point is no phase 1 of the statement of `p`. -/
-private def Off (p n : SourcePt) : Prop := n.phase = 1 → n.pos ≠ p.pos
+def Off (p n : SourcePt) : Prop := n.phase = 1 → n.pos ≠ p.pos
 
 private theorem off_lit {name : String} {pos : SPos} {ph : Nat} {c : Option SiteCaller} (h : ph ≠ 1) :
     Off p ⟨name, pos, ph, c⟩ := fun bad => absurd bad h

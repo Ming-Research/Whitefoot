@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.InPlaceSuffix
+module
+
+public import Whitefoot.DescribeProof.InPlaceSuffix
 
 /-!
 # Testing an operation after a partial move
@@ -7,6 +9,9 @@ The Boolean determines the branch fact even when the two destinations
 coincide. The local edge has no cleanup, but the actual edge still has
 to remove the held operands.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.InPlaceCalls
 

@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.HeldReferences.InPlaceTakes
-import Whitefoot.DescribeProof.Expressions.CallPoints
-import Whitefoot.DescribeProof.InPlaceDiscard
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.InPlaceTakes
+public import Whitefoot.DescribeProof.Expressions.CallPoints
+public import Whitefoot.DescribeProof.InPlaceDiscard
 
 /-!
 # Binding an operation result (#2192)
@@ -8,6 +10,9 @@ import Whitefoot.DescribeProof.InPlaceDiscard
 The declaration uses the result node of the call. It is the first act
 of the continuation, before any scopes left by the ordinary edge.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.InPlaceCalls
 

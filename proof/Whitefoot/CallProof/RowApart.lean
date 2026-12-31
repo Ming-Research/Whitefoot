@@ -1,5 +1,7 @@
-import Whitefoot.CallProof.Beginnings
-import Whitefoot.CallProof.Covers
+module
+
+public import Whitefoot.CallProof.Beginnings
+public import Whitefoot.CallProof.Covers
 
 /-!
 # A row's answers are true at each running frame [EFF-5, STATE-6]
@@ -14,6 +16,9 @@ judgment gives it at a call node (`Linked.coversApart`), the starter's covers
 at an overlapped run's member (`covers_transfer`), and the judgment of the
 call that starts the execution at the entry (`entry_apart`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 attribute [local instance] PointReading.own

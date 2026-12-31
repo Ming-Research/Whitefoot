@@ -1,11 +1,16 @@
-import Whitefoot.DescribeProof.ReferentVersions.BindingOperands
-import Whitefoot.DescribeProof.HeldReferences.Acts
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.BindingOperands
+public import Whitefoot.DescribeProof.HeldReferences.Acts
 
 /-! # Operands read or formed on one edge
 
 A read can reuse a value node. Its version and the name returned by
 the read then have the same content and alternatives, in either direction.
 No validity after the rest of the argument list is required. -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

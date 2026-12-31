@@ -1,5 +1,7 @@
-import Whitefoot.StateCode
-import Whitefoot.StateSource
+module
+
+public import Whitefoot.StateCode
+public import Whitefoot.StateSource
 
 /-!
 # Where a loop's header says a rebound reference may refer (part L8)
@@ -11,6 +13,9 @@ reference values, whatever aliases, joins and parts gave them. The rounds
 that settle the locations of a function's headers are in
 `StateSourceCode.lean`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

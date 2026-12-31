@@ -1,16 +1,18 @@
-import Whitefoot.DescribeProof.WaysKept.CallActs
-import Whitefoot.DescribeProof.InPlaceStore
-import Whitefoot.DescribeProof.Forms.Names
-import Whitefoot.DescribeProof.ClauseReads.Joined
-import Whitefoot.DescribeProof.Forms.Params
-import Whitefoot.OwnProofs.CallWaits
-import Whitefoot.DescribeProof.ClauseReads.RootsLeft
-import Whitefoot.DescribeProof.InPlaceWay
-import Whitefoot.DescribeProof.ClauseReads.Return
-import Whitefoot.DescribeProof.InPlaceSteps
-import Whitefoot.DescribeProof.Forms.Routes
-import Whitefoot.DescribeProof.StartedCalls
-import Whitefoot.StateProof.MeasuresBack
+module
+
+public import Whitefoot.DescribeProof.WaysKept.CallActs
+public import Whitefoot.DescribeProof.InPlaceStore
+public import Whitefoot.DescribeProof.Forms.Names
+public import Whitefoot.DescribeProof.ClauseReads.Joined
+public import Whitefoot.DescribeProof.Forms.Params
+public import Whitefoot.OwnProofs.CallWaits
+public import Whitefoot.DescribeProof.ClauseReads.RootsLeft
+public import Whitefoot.DescribeProof.InPlaceWay
+public import Whitefoot.DescribeProof.ClauseReads.Return
+public import Whitefoot.DescribeProof.InPlaceSteps
+public import Whitefoot.DescribeProof.Forms.Routes
+public import Whitefoot.DescribeProof.StartedCalls
+public import Whitefoot.StateProof.MeasuresBack
 
 /-!
 # The exit of a row that calls an operation (#2192)
@@ -19,6 +21,9 @@ A call on an exit edge has two transfers. The first stops at the
 operation result. The second takes the remaining acts to the exit,
 including the construction of a propagated failure when present.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.InPlaceCalls
 

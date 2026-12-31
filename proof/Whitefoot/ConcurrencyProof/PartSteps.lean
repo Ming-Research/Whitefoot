@@ -1,11 +1,16 @@
-import Whitefoot.ConcurrencyProof.PartComparison
-import Whitefoot.ConcurrencyProof.HeldEnds
+module
+
+public import Whitefoot.ConcurrencyProof.PartComparison
+public import Whitefoot.ConcurrencyProof.HeldEnds
 
 /-! # From a common row to a common strand step
 
 Control sees one machine with several stores. On return, order and release
 are checked for the entire activation, even for cells below a root.
 -/
+
+@[expose] public section
+
 namespace Kernel.Varied
 
 variable {C P I : Type} {W : Place → Prop} {b : I} {s t : I → Store}

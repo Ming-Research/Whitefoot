@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.CallWriteApart
-import Whitefoot.DescribeProof.Forms.Following
-import Whitefoot.DescribeProof.ReturnVersions
-import Whitefoot.DescribeProof.WritesFollow
-import Whitefoot.DescribeProof.EntryRows
+module
+
+public import Whitefoot.DescribeProof.CallWriteApart
+public import Whitefoot.DescribeProof.Forms.Following
+public import Whitefoot.DescribeProof.ReturnVersions
+public import Whitefoot.DescribeProof.WritesFollow
+public import Whitefoot.DescribeProof.EntryRows
 
 /-!
 # From the caller's versions to the returned versions (part L8, #2187)
@@ -11,6 +13,9 @@ The caller can consume bindings while preparing arguments. Their acts
 are a transfer of the caller's point, so the ordinary row proof gives
 agreement up to the call. The callee then writes its declared regions.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.ReturnVersions
 

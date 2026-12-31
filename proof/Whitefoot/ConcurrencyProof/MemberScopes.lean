@@ -1,7 +1,9 @@
-import Whitefoot.ConcurrencyProof.MemberSteps
-import Whitefoot.ConcurrencyProof.MembersNeverWait
-import Whitefoot.ConcurrencyProof.Separation
-import Whitefoot.ConcurrencyProof.StrandOrder
+module
+
+public import Whitefoot.ConcurrencyProof.MemberSteps
+public import Whitefoot.ConcurrencyProof.MembersNeverWait
+public import Whitefoot.ConcurrencyProof.Separation
+public import Whitefoot.ConcurrencyProof.StrandOrder
 
 /-! # What a member's step and a step outside the member name of each other (#1959)
 
@@ -20,6 +22,9 @@ which the member's accesses do not reach (`startedStrandIsolated`).
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.MemberSpares
 

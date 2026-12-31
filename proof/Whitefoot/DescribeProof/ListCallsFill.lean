@@ -1,16 +1,18 @@
-import Whitefoot.CallProof.HostHistory
-import Whitefoot.ConcurrencyProof.AtomicInside
-import Whitefoot.DescribeProof.KnownReferents.Proved
-import Whitefoot.DescribeProof.ListCallTypes
-import Whitefoot.DescribeProof.Forms.Start
-import Whitefoot.DescribeProof.Entries
-import Whitefoot.DescribeProof.PointEdges
-import Whitefoot.DescribeProof.RootTypes.Rows
-import Whitefoot.DescribeProof.InPlaceReturns
-import Whitefoot.DescribeProof.Forms.ListHolding
-import Whitefoot.DescribeProof.Forms.ListReady
-import Whitefoot.DescribeProof.HostOutcome
-import Whitefoot.RowActsStatements.ListCalls
+module
+
+public import Whitefoot.CallProof.HostHistory
+public import Whitefoot.ConcurrencyProof.AtomicInside
+public import Whitefoot.DescribeProof.KnownReferents.Proved
+public import Whitefoot.DescribeProof.ListCallTypes
+public import Whitefoot.DescribeProof.Forms.Start
+public import Whitefoot.DescribeProof.Entries
+public import Whitefoot.DescribeProof.PointEdges
+public import Whitefoot.DescribeProof.RootTypes.Rows
+public import Whitefoot.DescribeProof.InPlaceReturns
+public import Whitefoot.DescribeProof.Forms.ListHolding
+public import Whitefoot.DescribeProof.Forms.ListReady
+public import Whitefoot.DescribeProof.HostOutcome
+public import Whitefoot.RowActsStatements.ListCalls
 
 /-!
 # Slots of a returned list across calls without a body (#2192)
@@ -18,6 +20,9 @@ import Whitefoot.RowActsStatements.ListCalls
 The call's arguments and the writes through them are compared separately.
 The destination write follows both, including for a waiting host.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.ListCalls
 

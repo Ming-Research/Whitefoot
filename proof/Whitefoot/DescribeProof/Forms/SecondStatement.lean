@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.Forms.HeldSlots
-import Whitefoot.DescribeProof.Forms.ObjectArgs
-import Whitefoot.DescribeProof.Forms.PlainTrees
-import Whitefoot.SourceStarts
+module
+
+public import Whitefoot.DescribeProof.Forms.HeldSlots
+public import Whitefoot.DescribeProof.Forms.ObjectArgs
+public import Whitefoot.DescribeProof.Forms.PlainTrees
+public import Whitefoot.SourceStarts
 
 /-!
 # The statement a moved part's second row evaluates (part L8, #2123)
@@ -12,6 +14,9 @@ replaced (`RowKids.moved`). Where that expression is a call, it calls the same
 function, marked as it was, and its arguments are the operands the row reads
 (`restated_moved`), each of which stands for the one the source wrote.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

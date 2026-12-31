@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Forms.MatchRows
-import Whitefoot.DescribeProof.Forms.ResultMatched
-import Whitefoot.DescribeProof.Forms.ResumedRows
+module
+
+public import Whitefoot.DescribeProof.Forms.MatchRows
+public import Whitefoot.DescribeProof.Forms.ResultMatched
+public import Whitefoot.DescribeProof.Forms.ResumedRows
 
 /-!
 # A match resumed on its scrutinee (part L8, #2122)
@@ -12,6 +14,9 @@ holds of the row's. The result has the type of the source's scrutinee
 (`Here.scrutinee_returned`), and the row goes on by the edge of the arm it
 enters (`Here.resumed_match`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

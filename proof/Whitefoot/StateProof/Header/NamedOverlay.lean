@@ -1,5 +1,7 @@
-import Whitefoot.StateProof.Header.Overlaid
-import Whitefoot.StateProof.Header.NamedPlaces
+module
+
+public import Whitefoot.StateProof.Header.Overlaid
+public import Whitefoot.StateProof.Header.NamedPlaces
 
 /-!
 # A path named in the input and the store [STATE-5]
@@ -11,6 +13,9 @@ listed part. There the tag of the slot sequence matters, because
 roomFrom extends only sequences of the same tag. The input and the
 store have the same tags above the place (`TagsAgree`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.StateProof.NamedPlaces
 

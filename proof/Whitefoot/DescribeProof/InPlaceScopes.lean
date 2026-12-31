@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.Forms.BoundRoots
-import Whitefoot.DescribeProof.InPlaceWay
-import Whitefoot.DescribeProof.Forms.Narrowing
-import Whitefoot.DescribeProof.Forms.Closed
+module
+
+public import Whitefoot.DescribeProof.Forms.BoundRoots
+public import Whitefoot.DescribeProof.InPlaceWay
+public import Whitefoot.DescribeProof.Forms.Narrowing
+public import Whitefoot.DescribeProof.Forms.Closed
 
 /-!
 # Scope ends after an operation (#2192)
@@ -10,6 +12,9 @@ The row records a moment before cleanup. Reading measures changes neither
 the roots held there nor the validity of their references. The continuation
 takes the scope ends itself or leaves them for the walk past a header.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.InPlaceCalls
 

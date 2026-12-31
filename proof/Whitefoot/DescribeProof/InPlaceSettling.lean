@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.InPlaceCondition
+module
+
+public import Whitefoot.DescribeProof.InPlaceCondition
 
 /-!
 # Propagation after holding operands
@@ -6,6 +8,9 @@ import Whitefoot.DescribeProof.InPlaceCondition
 The local success edge binds the payload. Its outcome temporary leaves
 before the scope names and the operands held for the second row.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.InPlaceCalls
 

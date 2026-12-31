@@ -1,8 +1,13 @@
-import Whitefoot.DescribeStatements.Common
-import Whitefoot.CallProof.RangeElements
-import Whitefoot.StateProof.TypedPath
+module
+
+public import Whitefoot.DescribeStatements.Common
+public import Whitefoot.CallProof.RangeElements
+public import Whitefoot.StateProof.TypedPath
 
 /-! # The interpretation of a supplied declaration at a calling row -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.EntryArguments
 

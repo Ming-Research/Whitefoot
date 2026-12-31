@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Forms.SecondStatement
-import Whitefoot.DescribeProof.EntryCalls
-import Whitefoot.DescribeProof.RootTypes.Rows
+module
+
+public import Whitefoot.DescribeProof.Forms.SecondStatement
+public import Whitefoot.DescribeProof.EntryCalls
+public import Whitefoot.DescribeProof.RootTypes.Rows
 
 /-!
 # The declared result of an item in a returned list (#2192)
@@ -9,6 +11,9 @@ The source fixes the type on the original expression. A second row
 replaces operands by held values but keeps the callee, including the
 offset used to look up an external instance.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.ListCalls
 

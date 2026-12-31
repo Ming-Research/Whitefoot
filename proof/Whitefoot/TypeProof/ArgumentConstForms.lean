@@ -1,4 +1,6 @@
-import Whitefoot.TypeProof.ArgumentHeads
+module
+
+public import Whitefoot.TypeProof.ArgumentHeads
 
 /-! # TYPE-8 at const parameter tokens
 
@@ -6,17 +8,20 @@ The const parameter interval of rawTokens is checked in one walk.
 Every function opens a fresh slot. Dropping an expired span changes
 the fallback site, but preserves all the faults in its slot. -/
 
+@[expose] public section
+
+
 namespace Kernel.L3.ArgumentExpansion.ConstForms
 
 open Modules (TyW WTok Site Generic)
 variable {sc : NameScope} {inv : Inventory} {root start tok : Nat} {w : TyW}
 
-private abbrev Spans := List (Nat × Nat × Site)
+abbrev Spans := List (Nat × Nat × Site)
 
-private def Safe (spans : Spans) (n : Nat) : Prop :=
+def Safe (spans : Spans) (n : Nat) : Prop :=
   ∀ p ∈ spans, p.2.1 < n
 
-private theorem Safe.active {spans : Spans} {n : Nat} (ok : Safe spans n) (tok : Nat) :
+theorem Safe.active {spans : Spans} {n : Nat} (ok : Safe spans n) (tok : Nat) :
     Safe (spans.dropWhile (fun p => p.1 <= tok)) n := by
   induction spans with
   | nil => exact ok
@@ -26,7 +31,7 @@ private theorem Safe.active {spans : Spans} {n : Nat} (ok : Safe spans n) (tok :
     · exact ih (fun p hp => ok p (List.mem_cons_of_mem _ hp))
     · exact ok
 
-private def Clear (seen : ConstType8) : Prop :=
+def Clear (seen : ConstType8) : Prop :=
   seen.types = [] ∧ seen.raw.toList.flatMap List.reverse = []
 
 private theorem clear_push {seen : ConstType8}
@@ -122,7 +127,7 @@ private theorem visit_clear {spans : Spans} {seen : ConstType8}
         · intro _ _ _ eq
           cases eq
 
-private def collect (sc : NameScope) (inv : Inventory) (root start : Nat)
+def collect (sc : NameScope) (inv : Inventory) (root start : Nat)
     (seen : ConstType8) : Nat × Generic → ConstType8 :=
   fun (i, g) => constType8Faults sc inv (root + i) start g.ty seen
 

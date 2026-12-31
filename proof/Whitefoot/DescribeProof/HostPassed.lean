@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.EntryFrame
-import Whitefoot.DescribeProof.ExitReads
-import Whitefoot.DescribeProof.PassedEntry
-import Whitefoot.SuppliedConditions
+module
+
+public import Whitefoot.DescribeProof.EntryFrame
+public import Whitefoot.DescribeProof.ExitReads
+public import Whitefoot.DescribeProof.PassedEntry
+public import Whitefoot.SuppliedConditions
 
 /-!
 # What a caller passes the host is what the declaration says (part L8, #2192)
@@ -16,6 +18,9 @@ A shorter answer of the host changes nothing here. The places are those the
 call passed, and `hostWritesFit` pairs a prefix of them with the values.
 -/
 
+@[expose] public section
+
+
 namespace Kernel.DescribeProof.HostCalls
 
 section Targets
@@ -24,7 +29,7 @@ variable {σ : StateSetting} {params : List (RootEntry σ.toRelSetting)}
 
 /-- The places one written parameter selects, with the type of each write: one
 group of `hostTargets?`. -/
-private def group? (σ : StateSetting) (params : List (RootEntry σ.toRelSetting)) (x : String) :
+def group? (σ : StateSetting) (params : List (RootEntry σ.toRelSetting)) (x : String) :
     Option (List (Place × σ.Ty)) := do
   let e ← params.find? (·.name == x)
   let ty ← σ.referent e.ty
@@ -40,7 +45,7 @@ private theorem targets_groups (names : List String) :
 
 /-- What the parameter `x` holds, where the host may write through it: a
 reference, or a range whose type has elements. -/
-private def Writable (params : List (RootEntry σ.toRelSetting)) (x : String) : Prop :=
+def Writable (params : List (RootEntry σ.toRelSetting)) (x : String) : Prop :=
   ∃ e rty, params.find? (·.name == x) = some e ∧ σ.referent e.ty = some rty ∧
     ((∃ p ks, e.held = .ref p ks) ∨ ((∃ b es ks, e.held = .range b es ks) ∧ (σ.element rty).isSome = true))
 

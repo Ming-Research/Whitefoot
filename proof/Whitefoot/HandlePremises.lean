@@ -1,4 +1,6 @@
-import Whitefoot.OwnStatements
+module
+
+public import Whitefoot.OwnStatements
 
 /-!
 # Part L12's premises on handles, by the row and the view that give them
@@ -26,6 +28,9 @@ from, each a fact of one step the execution took, over any code:
 `ConcurrencyProof/HandlesFaithful.lean` proves `HandlesFaithful` from them.
 `research/investigations/spec-redesign/S5-PREMISES.md` names what gives each.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

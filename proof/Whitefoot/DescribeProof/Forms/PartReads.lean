@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Forms.DestructureRead
-import Whitefoot.DescribeProof.Forms.Counted
-import Whitefoot.DescribeProof.Forms.Moving
+module
+
+public import Whitefoot.DescribeProof.Forms.DestructureRead
+public import Whitefoot.DescribeProof.Forms.Counted
+public import Whitefoot.DescribeProof.Forms.Moving
 
 /-!
 # The parts of a value a statement takes (part L8, #2122)
@@ -18,6 +20,9 @@ names and for one a statement takes. `PlaceReads` states it, and
 `FoundPlacesRead` (`Forms/PlacePremises.lean`) of every machine an execution
 reaches.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

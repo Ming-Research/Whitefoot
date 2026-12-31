@@ -1,12 +1,14 @@
-import Whitefoot.DescribeProof.Forms.SetResult
-import Whitefoot.DescribeProof.Expressions.EdgeTypes
-import Whitefoot.DescribeProof.Forms.RootsApart
-import Whitefoot.DescribeProof.Forms.SpentRows
-import Whitefoot.DescribeProof.Forms.SecondRow
-import Whitefoot.DescribeProof.InPlaceAssignment
-import Whitefoot.DescribeProof.Forms.SecondValues
-import Whitefoot.DescribeProof.InPlaceOpening
-import Whitefoot.DescribeProof.InPlacePropagation
+module
+
+public import Whitefoot.DescribeProof.Forms.SetResult
+public import Whitefoot.DescribeProof.Expressions.EdgeTypes
+public import Whitefoot.DescribeProof.Forms.RootsApart
+public import Whitefoot.DescribeProof.Forms.SpentRows
+public import Whitefoot.DescribeProof.Forms.SecondRow
+public import Whitefoot.DescribeProof.InPlaceAssignment
+public import Whitefoot.DescribeProof.Forms.SecondValues
+public import Whitefoot.DescribeProof.InPlaceOpening
+public import Whitefoot.DescribeProof.InPlacePropagation
 
 /-!
 # Events after a second-row operation
@@ -15,6 +17,9 @@ The operand walk has consumed the held names. A write of an owned
 result cannot bind a reference. Releases on a scope exit belong to
 the control, so the end of control still needs its own evidence.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.InPlaceCalls
 

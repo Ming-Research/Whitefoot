@@ -1,8 +1,13 @@
-import Whitefoot.DescribeProof.BodyEdges
-import Whitefoot.DescribeProof.HeldCalls
-import Whitefoot.DescribeProof.ResumedSlots
+module
+
+public import Whitefoot.DescribeProof.BodyEdges
+public import Whitefoot.DescribeProof.HeldCalls
+public import Whitefoot.DescribeProof.ResumedSlots
 
 /-! # Held operands consumed by ordinary and host calls -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

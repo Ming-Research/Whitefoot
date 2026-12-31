@@ -1,5 +1,7 @@
-import Whitefoot.Delivery
-import Whitefoot.StateTypes
+module
+
+public import Whitefoot.Delivery
+public import Whitefoot.StateTypes
 
 /-!
 # The rows and a reading's setting select the same places
@@ -22,6 +24,9 @@ rows ask for a field, an arm's variant, a subscript cell and a measure by
 where the source writes it, and the reader answers by the type there, so one
 name may stand at different places of two types.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

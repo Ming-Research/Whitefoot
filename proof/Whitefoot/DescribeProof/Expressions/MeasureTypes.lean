@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Expressions.PlaceCuts
-import Whitefoot.DescribeProof.Expressions.MeasureActs
+module
+
+public import Whitefoot.DescribeProof.Expressions.PlaceCuts
+public import Whitefoot.DescribeProof.Expressions.MeasureActs
 
 /-!
 # What the source types of a measure a place ends in (part L8, #2200)
@@ -10,6 +12,9 @@ reads it, at the type the place's own steps lead to from its root or its referen
 `length_typed` says that the reading types the borrow of a run whose length is read, one
 taken of another run included.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

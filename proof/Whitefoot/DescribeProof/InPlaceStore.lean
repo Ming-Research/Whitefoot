@@ -1,9 +1,11 @@
-import Whitefoot.DescribeProof.Forms.SecondOperands
-import Whitefoot.DescribeProof.Forms.HandleSlot
-import Whitefoot.DescribeProof.Forms.ReferencesHome
-import Whitefoot.DescribeProof.Forms.Returning.Aside
-import Whitefoot.DescribeProof.ReturnSlots
-import Whitefoot.DescribeProof.InPlaceScopes
+module
+
+public import Whitefoot.DescribeProof.Forms.SecondOperands
+public import Whitefoot.DescribeProof.Forms.HandleSlot
+public import Whitefoot.DescribeProof.Forms.ReferencesHome
+public import Whitefoot.DescribeProof.Forms.Returning.Aside
+public import Whitefoot.DescribeProof.ReturnSlots
+public import Whitefoot.DescribeProof.InPlaceScopes
 
 /-!
 # The store between an operation and the next arrival (#2192)
@@ -12,6 +14,9 @@ A jump, join or scope exit keeps the objects held by the strand. After
 accounting for pending releases, the strand can therefore use the same
 readable roots through the wait for its next row.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.InPlaceCalls
 

@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.Common
-import Whitefoot.OwnProofs.Joins
+module
+
+public import Whitefoot.OwnProofs.Common
+public import Whitefoot.OwnProofs.Joins
 
 /-!
 # Part L4, block C: static analysis and release
@@ -9,6 +11,9 @@ recorded at an accepted node excludes a declared `nodrop` type. The loop
 analysis settles within its bound for every body, including rejected ones.
 All three statements concern the static judgments alone.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace Static

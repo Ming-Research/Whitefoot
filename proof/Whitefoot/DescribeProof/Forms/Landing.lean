@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.Forms.Plain
-import Whitefoot.DescribeProof.Forms.PlainTrees
-import Whitefoot.DescribeProof.Formed.Released
-import Whitefoot.DescribeProof.SiteTargets
+module
+
+public import Whitefoot.DescribeProof.Forms.Plain
+public import Whitefoot.DescribeProof.Forms.PlainTrees
+public import Whitefoot.DescribeProof.Formed.Released
+public import Whitefoot.DescribeProof.SiteTargets
 
 /-!
 # Where the edges of the plain group go (part L8, #2025)
@@ -13,6 +15,9 @@ takes an edge of a test, or the completion of an atomic statement it leaves
 kept, and no such statement returns, so no hidden slot is listed there
 (`plain_slots`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.Forms.WaitingOrigin
-import Whitefoot.DescribeProof.Others.Begun
-import Whitefoot.DescribeProof.Others.Places
-import Whitefoot.OwnProofs.WaitingValid
+module
+
+public import Whitefoot.DescribeProof.Forms.WaitingOrigin
+public import Whitefoot.DescribeProof.Others.Begun
+public import Whitefoot.DescribeProof.Others.Places
+public import Whitefoot.OwnProofs.WaitingValid
 
 /-!
 # The bindings of a waiting statement (part L8, #2123)
@@ -16,6 +18,9 @@ activation was given to refer to holds no reference still, so a root of the
 state placed where the store holds one is at the binding of its own name
 (`waiting_named`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

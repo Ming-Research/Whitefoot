@@ -1,9 +1,11 @@
-import Whitefoot.DescribeProof.Forms.ResumedMatch
-import Whitefoot.DescribeProof.Forms.ValueMatched
-import Whitefoot.DescribeProof.InPlacePropagation
-import Whitefoot.DescribeProof.Forms.AsideParts
-import Whitefoot.DescribeProof.Forms.ArmEdges
-import Whitefoot.DescribeProof.InPlaceTest
+module
+
+public import Whitefoot.DescribeProof.Forms.ResumedMatch
+public import Whitefoot.DescribeProof.Forms.ValueMatched
+public import Whitefoot.DescribeProof.InPlacePropagation
+public import Whitefoot.DescribeProof.Forms.AsideParts
+public import Whitefoot.DescribeProof.Forms.ArmEdges
+public import Whitefoot.DescribeProof.InPlaceTest
 
 /-!
 # The selected arm of an operation used as a scrutinee
@@ -12,6 +14,9 @@ The argument acts belong to the call. The arm fact, payload reads and
 declarations belong to its continuation. Use the arm table from #2122
 without assuming that evaluation of the scrutinee has no declared call.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.InPlaceCalls
 

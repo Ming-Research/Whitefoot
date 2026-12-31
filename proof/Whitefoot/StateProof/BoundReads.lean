@@ -1,6 +1,8 @@
-import Whitefoot.ObligationProblem.TheoryProof
-import Whitefoot.StateProof.PlainMeasures
-import Whitefoot.StateProof.JoinParts
+module
+
+public import Whitefoot.ObligationProblem.TheoryProof
+public import Whitefoot.StateProof.PlainMeasures
+public import Whitefoot.StateProof.JoinParts
 
 /-! # Where a successful bound gets the measures it reads
 
@@ -8,6 +10,9 @@ The integer table is built from comparisons in the given relations.
 A successful supremum consults that table for every nonliteral leaf.
 Consequently it cannot give a measure of a new bare name a bound just
 because the number happens to be defined. -/
+
+@[expose] public section
+
 
 namespace Kernel.StateProof.BoundReads
 

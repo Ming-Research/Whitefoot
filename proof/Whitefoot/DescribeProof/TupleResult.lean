@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.BodyWrites
-import Whitefoot.DescribeProof.Forms.Formals
-import Whitefoot.DescribeProof.Forms.MovedRead
-import Whitefoot.DescribeProof.Forms.Unreferred
+module
+
+public import Whitefoot.DescribeProof.BodyWrites
+public import Whitefoot.DescribeProof.Forms.Formals
+public import Whitefoot.DescribeProof.Forms.MovedRead
+public import Whitefoot.DescribeProof.Forms.Unreferred
 
 /-!
 # A result list taken apart (part L8, #2187)
@@ -11,6 +13,9 @@ list to a name only they use, then read and declare each field. Every step
 keeps what the next one needs of the state and the arrival (`Stands`). The
 whole name brings no event of the machine, and no reference selects it.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.TupleResult
 

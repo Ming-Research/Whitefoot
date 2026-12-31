@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.Forms.Acts
-import Whitefoot.DescribeProof.Forms.Held
-import Whitefoot.StateProof.Bounds.Places
-import Whitefoot.StateProof.Extend.Acts
+module
+
+public import Whitefoot.DescribeProof.Forms.Acts
+public import Whitefoot.DescribeProof.Forms.Held
+public import Whitefoot.StateProof.Bounds.Places
+public import Whitefoot.StateProof.Extend.Acts
 
 /-!
 # The versions follow the store through a row's acts (part L8, #2025)
@@ -15,6 +17,9 @@ capture and its referent's version stay (`KeepsFormals`). They do after a root
 of the function's own has left (`leave_follows`). So the versions follow the
 store after the acts of an edge a row has taken (`along_follows`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

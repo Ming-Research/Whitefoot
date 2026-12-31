@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.KnownReferents.Syntax
+module
+
+public import Whitefoot.DescribeProof.KnownReferents.Syntax
 
 /-!
 # The two scopes of an atomic statement (part L8, #2193)
@@ -7,6 +9,9 @@ The header reads its handles before opening any state. The expression
 after `when` is read in the block. The grammar puts every immediate
 place before the guard, even when there are several handles.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.KnownReferents
 

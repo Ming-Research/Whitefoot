@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.InPlaceSettling
+module
+
+public import Whitefoot.DescribeProof.InPlaceSettling
 
 /-!
 # Continuing rows with an operation
@@ -6,6 +8,9 @@ import Whitefoot.DescribeProof.InPlaceSettling
 The statement may run as written, in a staged list, or after holding
 operands. Keep the witnesses of the calling row through that choice.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.InPlaceCalls
 

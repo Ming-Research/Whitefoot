@@ -1,11 +1,13 @@
-import Whitefoot.DescribeProof.Forms.Closed
-import Whitefoot.DescribeProof.HeldStatement
-import Whitefoot.DescribeProof.Others.Proved
-import Whitefoot.DescribeProof.ResumedSlots
-import Whitefoot.DescribeProof.ReturnsOnward
-import Whitefoot.DescribeProof.TupleArity
-import Whitefoot.DescribeProof.TupleReturn
-import Whitefoot.DescribeProof.UpdateResult
+module
+
+public import Whitefoot.DescribeProof.Forms.Closed
+public import Whitefoot.DescribeProof.HeldStatement
+public import Whitefoot.DescribeProof.Others.Proved
+public import Whitefoot.DescribeProof.ResumedSlots
+public import Whitefoot.DescribeProof.ReturnsOnward
+public import Whitefoot.DescribeProof.TupleArity
+public import Whitefoot.DescribeProof.TupleReturn
+public import Whitefoot.DescribeProof.UpdateResult
 
 /-!
 # Which form takes a body's result (part L8, #2187)
@@ -16,6 +18,9 @@ operands, and the row consumed each (`held_unselected`). A result that waits in
 the statement's own slot changes nothing at the arrival, since no root and no
 reference of the state has such a name (`CallerBack.holds`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

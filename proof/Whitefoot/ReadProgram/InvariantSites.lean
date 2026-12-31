@@ -1,5 +1,10 @@
-import Whitefoot.ReadProgram.InvariantLaws
-import Whitefoot.ReadProgram.RecordOrigins
+module
+
+public import Whitefoot.ReadProgram.InvariantLaws
+public import Whitefoot.ReadProgram.RecordOrigins
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram.Declarations
 open Modules (Site)

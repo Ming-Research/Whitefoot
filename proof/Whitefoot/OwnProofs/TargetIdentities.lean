@@ -1,4 +1,6 @@
-import Whitefoot.OwnProofs.Joins
+module
+
+public import Whitefoot.OwnProofs.Joins
 
 /-!
 # Part L4, block D, part 5c2. Target identities at heads and across edges [REF-1]
@@ -7,6 +9,9 @@ An event may pass a cover to another holder and extend its suffix. Only
 entering a head can introduce an identity. Thus on entry the identities
 of this head still belong to their own holders, even on a backedge.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace TargetIdentities

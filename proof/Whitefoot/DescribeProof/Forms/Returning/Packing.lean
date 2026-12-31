@@ -1,12 +1,17 @@
-import Whitefoot.DescribeProof.Forms.Acts
-import Whitefoot.DescribeProof.Forms.Held
-import Whitefoot.DescribeProof.Forms.NamesKept
-import Whitefoot.DescribeProof.Forms.Taken
-import Whitefoot.StateProof.Extend
-import Whitefoot.StateProof.Identities
-import Whitefoot.StateProof.Values
+module
+
+public import Whitefoot.DescribeProof.Forms.Acts
+public import Whitefoot.DescribeProof.Forms.Held
+public import Whitefoot.DescribeProof.Forms.NamesKept
+public import Whitefoot.DescribeProof.Forms.Taken
+public import Whitefoot.StateProof.Extend
+public import Whitefoot.StateProof.Identities
+public import Whitefoot.StateProof.Values
 
 /-! # Constructing a result from the values of its fields (#2124) -/
+
+@[expose] public section
+
 
 namespace Kernel
 

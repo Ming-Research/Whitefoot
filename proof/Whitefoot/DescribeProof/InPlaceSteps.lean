@@ -1,13 +1,15 @@
-import Whitefoot.DescribeProof.Forms.ListArrival
-import Whitefoot.DescribeProof.Forms.SecondRow
-import Whitefoot.DescribeProof.Forms.RootsApart
-import Whitefoot.DescribeProof.Forms.Hidden
-import Whitefoot.DescribeProof.ListCallTypes
-import Whitefoot.DescribeProof.Forms.Writing
-import Whitefoot.DescribeProof.Forms.RowEnd
-import Whitefoot.DescribeProof.InPlaceReturns
-import Whitefoot.DescribeProof.EdgeBegins
-import Whitefoot.DescribeProof.ResultDeclaration
+module
+
+public import Whitefoot.DescribeProof.Forms.ListArrival
+public import Whitefoot.DescribeProof.Forms.SecondRow
+public import Whitefoot.DescribeProof.Forms.RootsApart
+public import Whitefoot.DescribeProof.Forms.Hidden
+public import Whitefoot.DescribeProof.ListCallTypes
+public import Whitefoot.DescribeProof.Forms.Writing
+public import Whitefoot.DescribeProof.Forms.RowEnd
+public import Whitefoot.DescribeProof.InPlaceReturns
+public import Whitefoot.DescribeProof.EdgeBegins
+public import Whitefoot.DescribeProof.ResultDeclaration
 
 /-!
 # Starting the statement rules at a completed operation (#2192)
@@ -15,6 +17,9 @@ import Whitefoot.DescribeProof.ResultDeclaration
 The operation leaves the argument arrival's placements in force.
 Its result can feed the same branch rule as any other expression.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.InPlaceCalls
 

@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Forms.Closed
+module
+
+public import Whitefoot.DescribeProof.Forms.Closed
 
 /-!
 # The slots at the next row of a return (part L8, #2124)
@@ -7,6 +9,9 @@ A return can write hidden values and then leave releases to the strand.
 The next row sees those slots after the releases. The store comparison
 depends only on the machine step and the selected control.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

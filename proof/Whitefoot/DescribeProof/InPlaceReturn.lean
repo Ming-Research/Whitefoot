@@ -1,14 +1,16 @@
-import Whitefoot.DescribeProof.Forms.RootsApart
-import Whitefoot.DescribeProof.WaysKept.CallActs
-import Whitefoot.DescribeProof.Forms.Eaten
-import Whitefoot.DescribeProof.Forms.Leaving
-import Whitefoot.DescribeProof.Forms.Returning.Later
-import Whitefoot.DescribeProof.Forms.Returning.Releasing
-import Whitefoot.DescribeProof.FirstReads
-import Whitefoot.DescribeProof.StartedCalls
-import Whitefoot.DescribeProof.Forms.Returning.Successor
-import Whitefoot.DescribeProof.InPlaceExit
-import Whitefoot.DescribeProof.InPlaceBinding
+module
+
+public import Whitefoot.DescribeProof.Forms.RootsApart
+public import Whitefoot.DescribeProof.WaysKept.CallActs
+public import Whitefoot.DescribeProof.Forms.Eaten
+public import Whitefoot.DescribeProof.Forms.Leaving
+public import Whitefoot.DescribeProof.Forms.Returning.Later
+public import Whitefoot.DescribeProof.Forms.Returning.Releasing
+public import Whitefoot.DescribeProof.FirstReads
+public import Whitefoot.DescribeProof.StartedCalls
+public import Whitefoot.DescribeProof.Forms.Returning.Successor
+public import Whitefoot.DescribeProof.InPlaceExit
+public import Whitefoot.DescribeProof.InPlaceBinding
 
 /-!
 # The edge selected by a returned operation (#2192)
@@ -17,6 +19,9 @@ An operation that supplies the sole result either ends the activation
 or passes the result to the row for cleanup, a join or atomic completion.
 Only a release adds consumption acts before the scope ends.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

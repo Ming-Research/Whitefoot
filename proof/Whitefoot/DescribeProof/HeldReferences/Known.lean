@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.ClauseReads.Selected
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.Selected
 
 /-!
 # A reference whose place every path gives, in two states that share it
@@ -7,6 +9,9 @@ import Whitefoot.DescribeProof.ClauseReads.Selected
 has a known place in each state that has the state's nodes exactly where it has one there
 (`known_in`). A version that a value gives has the targets of that value (`passes_on`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

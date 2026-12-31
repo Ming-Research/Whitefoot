@@ -1,4 +1,6 @@
-import Whitefoot.Carried
+module
+
+public import Whitefoot.Carried
 
 /-!
 # The limit on carried invariants (part L11)
@@ -30,6 +32,9 @@ counter of `CarryCost` where it does it. One comparison of two types is one
 unit of `typeCompares`: what a comparison costs in the size of the types'
 text is the concern of shared type arguments, not of this file.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

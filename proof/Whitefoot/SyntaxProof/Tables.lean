@@ -1,12 +1,14 @@
-import Whitefoot.SyntaxProof.Shared
-import Whitefoot.SyntaxProof.TablesModel
-import Whitefoot.SyntaxProof.TablesPacked
-import Whitefoot.SyntaxProof.TablesAux
-import Whitefoot.SyntaxProof.TablesFirstAuxCheck
-import Whitefoot.SyntaxProof.TablesFollowAuxCheck
-import Whitefoot.SyntaxProof.TablesFirstCheck
-import Whitefoot.SyntaxProof.TablesFollowCheck
-import Whitefoot.SyntaxProof.TablesArmsCheck
+module
+
+public import Whitefoot.SyntaxProof.Shared
+public import Whitefoot.SyntaxProof.TablesModel
+public import Whitefoot.SyntaxProof.TablesPacked
+public import Whitefoot.SyntaxProof.TablesAux
+public import Whitefoot.SyntaxProof.TablesFirstAuxCheck
+public import Whitefoot.SyntaxProof.TablesFollowAuxCheck
+public import Whitefoot.SyntaxProof.TablesFirstCheck
+public import Whitefoot.SyntaxProof.TablesFollowCheck
+public import Whitefoot.SyntaxProof.TablesArmsCheck
 
 /-!
 # The proof that the grammar is strong LL(2)
@@ -16,6 +18,9 @@ grammar. Each packed set represents exactly the strings of its decoded set.
 Thus the model iterates below the decoded tables, and any conflict of its
 own rows would have been a conflict of the checked rows.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.TablesProof
 

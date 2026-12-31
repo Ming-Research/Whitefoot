@@ -1,10 +1,15 @@
-import Whitefoot.SyntaxProof.Lexer
-import Whitefoot.SyntaxProof.RenderInverseTree
-import Whitefoot.ReadProgram.Admission
-import Whitefoot.TypeProof.ConstArgs
-import Whitefoot.OpProof.Values
+module
+
+public import Whitefoot.SyntaxProof.Lexer
+public import Whitefoot.SyntaxProof.RenderInverseTree
+public import Whitefoot.ReadProgram.Admission
+public import Whitefoot.TypeProof.ConstArgs
+public import Whitefoot.OpProof.Values
 
 /-! # The two sources of integer bounds, FORM-7 and CONST-1 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram.Laws
 

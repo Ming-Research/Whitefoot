@@ -1,9 +1,11 @@
-import Whitefoot.DescribeProof.Forms.ResumedForms
-import Whitefoot.DescribeProof.RootTypes.Rowed
-import Whitefoot.DescribeProof.Forms.TakingLanding
-import Whitefoot.DescribeProof.InPlaceBinding
-import Whitefoot.DescribeProof.InPlaceMatch
-import Whitefoot.DescribeProof.ObjectRows
+module
+
+public import Whitefoot.DescribeProof.Forms.ResumedForms
+public import Whitefoot.DescribeProof.RootTypes.Rowed
+public import Whitefoot.DescribeProof.Forms.TakingLanding
+public import Whitefoot.DescribeProof.InPlaceBinding
+public import Whitefoot.DescribeProof.InPlaceMatch
+public import Whitefoot.DescribeProof.ObjectRows
 
 /-!
 # Operation calls on the original statement row
@@ -11,6 +13,9 @@ import Whitefoot.DescribeProof.ObjectRows
 Use the actual phase and absence of a part move before using the source
 statement unchanged. Propagation and return have their own exit routes.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.InPlaceCalls
 

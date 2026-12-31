@@ -1,6 +1,8 @@
-import Whitefoot.OwnProofs.MemberQuiet
-import Whitefoot.OwnProofs.RunStops
-import Whitefoot.OwnProofs.Stops
+module
+
+public import Whitefoot.OwnProofs.MemberQuiet
+public import Whitefoot.OwnProofs.RunStops
+public import Whitefoot.OwnProofs.Stops
 
 /-!
 # The run stops where the execution does
@@ -11,6 +13,9 @@ the exclusions proved of a run's stops are exclusions of the execution's. A
 member's empty return is never stuck: its frame waits for nothing, and its
 bindings hold nothing whose release does work (`MemberQuiet.lean`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.InOrder
 
@@ -85,7 +90,7 @@ local notation "codeV" => Program.mk R.code
 local notation "envV" => environment (ofExtra sizes) R.env
 
 /-- A member's empty return is not stuck. -/
-private theorem Ordered.end_moves (h : Ordered R sizes last)
+theorem Ordered.end_moves (h : Ordered R sizes last)
     (quiet : ∀ a : ActId, a.2 = 0 → (order last).home a.1 ≠ a.1 →
       (last.store.activation a).any Held.releaseWork = false)
     {st : Strand P} (found : last.strand? st.id = some st) {f below : Frame P} {tail : List (Frame P)}

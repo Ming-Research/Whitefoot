@@ -1,13 +1,18 @@
-import Whitefoot.OwnProofs.NamedSelections
-import Whitefoot.OwnProofs.NodeAcceptance
-import Whitefoot.ViewsProof.Grounds
-import Whitefoot.ViewsProof.Typed
+module
+
+public import Whitefoot.OwnProofs.NamedSelections
+public import Whitefoot.OwnProofs.NodeAcceptance
+public import Whitefoot.ViewsProof.Grounds
+public import Whitefoot.ViewsProof.Typed
 
 /-! # Grounds of a separation answer at a member's source store
 
 An entry path may be shorter than an operand, or absent from this row.
 The caller supplies evidence for the entry itself in either case.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.MemberSelections
 

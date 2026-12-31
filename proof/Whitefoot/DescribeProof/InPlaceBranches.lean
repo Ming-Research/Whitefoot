@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.InPlaceTest
-import Whitefoot.DescribeProof.Forms.Landing
-import Whitefoot.DescribeProof.Forms.Opening
+module
+
+public import Whitefoot.DescribeProof.InPlaceTest
+public import Whitefoot.DescribeProof.Forms.Landing
+public import Whitefoot.DescribeProof.Forms.Opening
 
 /-!
 # The arrival after a conditional operation (#2192)
@@ -8,6 +10,9 @@ import Whitefoot.DescribeProof.Forms.Opening
 The walk selects the continuation before any argument valuation is
 given. A deferred cleanup goes to a leaving phase of the test itself.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.InPlaceCalls
 

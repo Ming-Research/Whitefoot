@@ -1,6 +1,8 @@
-import Whitefoot.OwnProofs.ExitHoldWait
-import Whitefoot.OwnProofs.SharesBound
-import Whitefoot.OwnProofs.StatementBindingsTyped
+module
+
+public import Whitefoot.OwnProofs.ExitHoldWait
+public import Whitefoot.OwnProofs.SharesBound
+public import Whitefoot.OwnProofs.StatementBindingsTyped
 
 /-!
 # The shared targets of a strand that waits
@@ -13,6 +15,9 @@ binds each of its variables to an object's whole state, whose declared type ever
 binding of the stack that names the object agrees on
 (`StatementBindings.bindersTyped_reached`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StepShares

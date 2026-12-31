@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.InPlaceExit
-import Whitefoot.DescribeProof.InPlaceAssignment
+module
+
+public import Whitefoot.DescribeProof.InPlaceExit
+public import Whitefoot.DescribeProof.InPlaceAssignment
 
 /-!
 # Operation results followed by an ordinary edge (#2192)
@@ -7,6 +9,9 @@ import Whitefoot.DescribeProof.InPlaceAssignment
 The concrete row and the symbolic edge apply the same block completion.
 This identifies the destination before choosing any valuation of the arguments.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.InPlaceCalls
 

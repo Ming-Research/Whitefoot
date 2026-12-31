@@ -1,6 +1,11 @@
-import Whitefoot.CallProof.MemberBesideCall
+module
+
+public import Whitefoot.CallProof.MemberBesideCall
 
 /-! # Following a stored handle across enclosing launches [PAR-1] -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 

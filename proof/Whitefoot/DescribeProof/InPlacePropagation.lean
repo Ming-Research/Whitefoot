@@ -1,14 +1,16 @@
-import Whitefoot.DescribeProof.Forms.SecondStatement
-import Whitefoot.DescribeProof.Expressions.ReadingRoots
-import Whitefoot.DescribeProof.HeldReferences.Edges
-import Whitefoot.DescribeProof.TupleResult
-import Whitefoot.DescribeProof.InPlaceStore
-import Whitefoot.DescribeProof.Forms.AsideParts
-import Whitefoot.DescribeProof.Forms.Returning.Aside
-import Whitefoot.DescribeProof.Forms.Returning.Packing
-import Whitefoot.DescribeProof.InPlaceReturn
-import Whitefoot.DescribeProof.InPlaceFollowing
-import Whitefoot.DescribeProof.WaysKept.CallActs
+module
+
+public import Whitefoot.DescribeProof.Forms.SecondStatement
+public import Whitefoot.DescribeProof.Expressions.ReadingRoots
+public import Whitefoot.DescribeProof.HeldReferences.Edges
+public import Whitefoot.DescribeProof.TupleResult
+public import Whitefoot.DescribeProof.InPlaceStore
+public import Whitefoot.DescribeProof.Forms.AsideParts
+public import Whitefoot.DescribeProof.Forms.Returning.Aside
+public import Whitefoot.DescribeProof.Forms.Returning.Packing
+public import Whitefoot.DescribeProof.InPlaceReturn
+public import Whitefoot.DescribeProof.InPlaceFollowing
+public import Whitefoot.DescribeProof.WaysKept.CallActs
 
 /-!
 # Propagating a call made in place (#2192)
@@ -17,6 +19,9 @@ The two edges evaluate the same operation. The success binds its
 payload. The failure constructs the enclosing function's error before
 returning or going to the row that completes the return.
 -/
+
+@[expose] public section
+
 
 -- Share the continuation, payload acts and exit name with #2124.
 namespace Kernel

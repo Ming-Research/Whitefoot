@@ -1,6 +1,8 @@
-import Whitefoot.OwnProofs.RowNext
-import Whitefoot.OwnProofs.WalkOrder
-import Whitefoot.Prelude.Linked
+module
+
+public import Whitefoot.OwnProofs.RowNext
+public import Whitefoot.OwnProofs.WalkOrder
+public import Whitefoot.Prelude.Linked
 
 /-!
 # Creation by a linked decision cell definition
@@ -8,6 +10,9 @@ import Whitefoot.Prelude.Linked
 The release walk belongs to the row even if no transition is scheduled.
 Only a taken step contributes an object to the execution's history.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.SuppliedCreation
 open Prelude

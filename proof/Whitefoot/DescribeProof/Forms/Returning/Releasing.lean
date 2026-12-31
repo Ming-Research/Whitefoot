@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.Forms.Held
-import Whitefoot.DescribeProof.Forms.RowEnd
-import Whitefoot.DescribeProof.Walks
-import Whitefoot.RelSubstitution
-import Whitefoot.StateProof.Header.Iterations
+module
+
+public import Whitefoot.DescribeProof.Forms.Held
+public import Whitefoot.DescribeProof.Forms.RowEnd
+public import Whitefoot.DescribeProof.Walks
+public import Whitefoot.RelSubstitution
+public import Whitefoot.StateProof.Header.Iterations
 
 /-!
 # Consuming the bindings owed by a successful return row (#2124, #2384)
@@ -11,6 +13,9 @@ The source of the transfer may be a point or the continuation of a call.
 The prefix of owed events and the store used to judge each consumption
 still come from the actual scope exit.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

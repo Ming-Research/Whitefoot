@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.InPlaceStore
-import Whitefoot.DescribeProof.ResultTaken
-import Whitefoot.DescribeProof.Headers.Stays
-import Whitefoot.DescribeProof.InPlaceBranches
+module
+
+public import Whitefoot.DescribeProof.InPlaceStore
+public import Whitefoot.DescribeProof.ResultTaken
+public import Whitefoot.DescribeProof.Headers.Stays
+public import Whitefoot.DescribeProof.InPlaceBranches
 
 /-!
 # The row assigning an operation result (#2192)
@@ -10,6 +12,9 @@ The machine evaluates the right side first. The target walk starts in
 the store of that evaluation, and the assignment continues along the
 ordinary edge with any release of the displaced value.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.InPlaceCalls
 
