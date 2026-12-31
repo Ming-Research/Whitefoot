@@ -163,21 +163,21 @@ theorem _root_.Kernel.ReferenceRoots.External.relocated {inside : Option MemberA
       · rw [still q (ref_places.mpr (.inl rfl))] at root
         exact outer q (ref_places.mpr (.inl rfl)) b n root
       · obtain ⟨k, hk, rfl⟩ := List.mem_map.mp mem
-        have old := ref_places.mpr (.inr hk)
+        have old : k ∈ (Held.ref q ks).places := ref_places.mpr (.inr hk)
         rw [still k old] at root
         exact outer k old b n root
     | range base es ks =>
       rcases range_places.mp hp with mem | rfl | mem
       · obtain ⟨k, hk, rfl⟩ := List.mem_map.mp mem
-        have old := range_places.mpr (.inl hk)
+        have old : k ∈ (Held.range base es ks).places := range_places.mpr (.inl hk)
         rw [still k old] at root
         exact outer k old b n root
-      · have old := range_places.mpr (.inr (.inl rfl))
+      · have old : base.toPlace ∈ (Held.range base es ks).places := range_places.mpr (.inr (.inl rfl))
         change (v.place a base.toPlace).root = _ at root
         rw [still base.toPlace old] at root
         exact outer base.toPlace old b n root
       · obtain ⟨k, hk, rfl⟩ := List.mem_map.mp mem
-        have old := range_places.mpr (.inr (.inr hk))
+        have old : k ∈ (Held.range base es ks).places := range_places.mpr (.inr (.inr hk))
         rw [still k old] at root
         exact outer k old b n root
 
