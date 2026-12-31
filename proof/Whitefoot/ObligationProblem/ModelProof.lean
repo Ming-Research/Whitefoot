@@ -1,6 +1,8 @@
-import Whitefoot.ObligationProblem.WindowProof
-import Whitefoot.StateProof.CallWrites.Fold
-import Whitefoot.StateProof.Growing
+module
+
+public import Whitefoot.ObligationProblem.WindowProof
+public import Whitefoot.StateProof.CallWrites.Fold
+public import Whitefoot.StateProof.Growing
 
 /-!
 # The values of a state's nodes read a problem's terms
@@ -13,6 +15,9 @@ its value, and `Env.interp` reads terms and relations at their values
 (`reading_of`), under the bound variables and the reads of a range clause too
 (`Under`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ObligationProblem
 

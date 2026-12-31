@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.KnownReferents.Atomic
+module
+
+public import Whitefoot.DescribeProof.KnownReferents.Atomic
 
 /-!
 # What can leave scope on an edge (part L8, #2193)
@@ -8,6 +10,9 @@ parameters and no referent root. This also holds at a join site, where
 `siteScope` uses the scope at the join rather than at the starting call.
 The edge from phase 5 to 6 keeps the very same scope.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.KnownReferents
 

@@ -1,9 +1,14 @@
-import Whitefoot.StateProof.Basics
-import Whitefoot.RelReads
+module
+
+public import Whitefoot.StateProof.Basics
+public import Whitefoot.RelReads
 
 /-!
 # Steps of a plain value read shared by contract mapping and term translation
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ObligationProblem
 

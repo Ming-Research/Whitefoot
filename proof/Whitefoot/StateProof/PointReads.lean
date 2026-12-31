@@ -1,6 +1,8 @@
-import Whitefoot.StateProof.CheckedReads
-import Whitefoot.StateProof.ReadKey
-import Whitefoot.StateProof.Extend.ValuesFor
+module
+
+public import Whitefoot.StateProof.CheckedReads
+public import Whitefoot.StateProof.ReadKey
+public import Whitefoot.StateProof.Extend.ValuesFor
 
 /-!
 # The reads of the names a point reads (piece 4b)
@@ -15,6 +17,9 @@ contents. A formal's own whole selection, whose version agrees with the store
 at its observations alone, is a premise here (`OwnOk`), which
 `StateProof/ValuesFor.lean` proves.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

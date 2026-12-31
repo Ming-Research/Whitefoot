@@ -1,15 +1,20 @@
-import Whitefoot.ReadProgram.Admission
-import Whitefoot.ReadProgram.Functions
-import Whitefoot.ChapterSettingProof.Windows
-import Whitefoot.OpProof.Values
+module
+
+public import Whitefoot.ReadProgram.Admission
+public import Whitefoot.ReadProgram.Functions
+public import Whitefoot.ChapterSettingProof.Windows
+public import Whitefoot.OpProof.Values
 
 /-! # Reading both outcomes of an accepted propagation -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram.Laws
 open L3
 local instance forwardDecEq : DecidableEq Ty := Ty.decEq
 
-private structure ResultCells (I : ChapterInput) (t s e : Ty) : Prop where
+structure ResultCells (I : ChapterInput) (t s e : Ty) : Prop where
   variants : I.variants (.owned t) = some ["Ok","Err"]
   success : partMode s = some (.owned s) → I.payloadField (.owned t) "Ok" "value" = some (0,.owned s)
   failure : partMode e = some (.owned e) → I.payloadField (.owned t) "Err" "error" = some (0,.owned e)

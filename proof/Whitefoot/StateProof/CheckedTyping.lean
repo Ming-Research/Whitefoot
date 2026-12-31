@@ -1,7 +1,12 @@
-import Whitefoot.StateProof.CheckedSources
-import Whitefoot.StateProof.PlainMeasures
+module
+
+public import Whitefoot.StateProof.CheckedSources
+public import Whitefoot.StateProof.PlainMeasures
 
 /-! # Typing the checked names measured by returned relations -/
+
+@[expose] public section
+
 
 namespace Kernel.ContractMeasures
 
@@ -40,11 +45,11 @@ theorem Prepared.typed (laws : StateLaws σ) {st t : State σ} {v : SValuation}
   cases declared
   exact typed
 
-private def Retained (bs : List Binding) (x label : String) (old new : List Term) : Prop :=
+def Retained (bs : List Binding) (x label : String) (old new : List Term) : Prop :=
   Term.measure (.name x) label ∈ new →
     Term.measure (.name x) label ∈ old ∨ ∃ b ∈ bs, b.checked = x
 
-private theorem Retained.append {x label : String} {a b c d : List Term}
+theorem Retained.append {x label : String} {a b c d : List Term}
     (left : Retained bs x label a c) (right : Retained bs x label b d) :
     Retained bs x label (a ++ b) (c ++ d) := by
   intro member

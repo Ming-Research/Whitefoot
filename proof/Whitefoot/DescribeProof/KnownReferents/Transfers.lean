@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.KnownReferents.Holds
-import Whitefoot.StateProof.ExitView
+module
+
+public import Whitefoot.DescribeProof.KnownReferents.Holds
+public import Whitefoot.StateProof.ExitView
 
 /-!
 # What the transfers do to the bindings that hold one reference (part L8, #2193)
@@ -12,6 +14,9 @@ a join where its inputs have it, since they have each such binding at the one
 version the source gives it (`good_join`). A function's entry state has it where
 the source fixes of the parameters what they are passed (`Enters`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.KnownReferents
 

@@ -1,12 +1,17 @@
-import Whitefoot.TypeProof.InputOrder
-import Whitefoot.TypeProof.CycleSearch
-import Whitefoot.TypeProof.CycleReports
+module
+
+public import Whitefoot.TypeProof.InputOrder
+public import Whitefoot.TypeProof.CycleSearch
+public import Whitefoot.TypeProof.CycleReports
 
 /-! # The source facts of a module's tables (#1619)
 
 The checks, the module's lookups and its expansions give every field of
 `ModuleTables.Sources`, so a module's input keeps the whole program's
 property tables, placements and TYPE-2 reports. -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,4 +1,6 @@
-import Whitefoot.StatementCover
+module
+
+public import Whitefoot.StatementCover
 
 /-! # An operand's row apart from the row that uses its value
 
@@ -13,6 +15,9 @@ Nothing here formalizes a sentence of the specification: it is proof machinery
 over part L2's rows for #2186, which proves of a derived site what
 `CellsAccumulate` and `MemberSite.Contributions` ask.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace Operand

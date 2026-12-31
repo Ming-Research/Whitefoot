@@ -1,4 +1,7 @@
-import Whitefoot.SyntaxProof.Embedded
+module
+
+public meta import Whitefoot.SyntaxProof.Embedded
+public import Whitefoot.SyntaxProof.Embedded
 
 /-!
 # The kernel's check of the grammar's literal tables
@@ -25,6 +28,9 @@ its uses, and a table is a list the check walks
 (`research/investigations/spec-redesign/LEAN-L2.md`, "What the kernel
 evaluates").
 -/
+
+@[expose] public section
+
 
 namespace Kernel.TablesProof
 

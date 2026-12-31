@@ -1,4 +1,6 @@
-import Whitefoot.ViewsAgree
+module
+
+public import Whitefoot.ViewsAgree
 
 /-!
 # The paths a call's control writes
@@ -12,6 +14,9 @@ things of them: that each names, cut short, a place over the one it names
 that the reference a loop-header summary stands for selects storage under the
 summary's known prefix (`CoverTargetsStoredAt`), a condition on the machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

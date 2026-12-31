@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Forms.Names
+module
+
+public import Whitefoot.DescribeProof.Forms.Names
 
 /-!
 # Every transfer keeps what a name stands for (part L8, #1994)
@@ -14,6 +16,9 @@ state reads stands for the same value after an act of any form
 measures at a point (`keepsNames_readMeasures`) and a join of an input the
 basis does not leave out (`keepsNames_join`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

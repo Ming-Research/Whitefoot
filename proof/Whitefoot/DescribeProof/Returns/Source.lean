@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Returns.Interval
-import Whitefoot.DescribeProof.Returns.Listed
-import Whitefoot.DescribeProof.Returns.Selection
+module
+
+public import Whitefoot.DescribeProof.Returns.Interval
+public import Whitefoot.DescribeProof.Returns.Listed
+public import Whitefoot.DescribeProof.Returns.Selection
 
 /-!
 # Writes listed for the source function that actually ran
@@ -9,6 +11,9 @@ Use the boundary recovered from the returning frame. The source entry
 determines both the agreement of the two rows and the captures checked
 when the arguments were passed.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

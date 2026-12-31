@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Formed.Later
+module
+
+public import Whitefoot.DescribeProof.Formed.Later
 
 /-!
 # Which starting calls a point still owes a join
@@ -11,6 +13,9 @@ point it arrives at what is owed at that place (`resume_owed`): it passes no
 join site without going to its first join point. So a join point removes its
 own call, a start adds its own, and an edge that only goes on changes nothing.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

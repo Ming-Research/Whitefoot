@@ -1,7 +1,9 @@
-import Whitefoot.OwnProofs.CallFill
-import Whitefoot.OwnProofs.Overlap
-import Whitefoot.OwnProofs.SlotFilled
-import Whitefoot.RelProofs
+module
+
+public import Whitefoot.OwnProofs.CallFill
+public import Whitefoot.OwnProofs.Overlap
+public import Whitefoot.OwnProofs.SlotFilled
+public import Whitefoot.RelProofs
 
 /-!
 # A present slot of a value that fits is counted filled
@@ -11,6 +13,9 @@ types' shapes: a window exempts only the slots a path names. So a slot under
 the value that no exempt path covers, and that holds a value, is one its
 storage's descriptor counts (`slotOfFit`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

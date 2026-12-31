@@ -1,6 +1,8 @@
-import Whitefoot.ObligationProblem.CursorSteps
-import Whitefoot.StateProof.CheckedPreparation
-import Whitefoot.StateProof.CheckedReads
+module
+
+public import Whitefoot.ObligationProblem.CursorSteps
+public import Whitefoot.StateProof.CheckedPreparation
+public import Whitefoot.StateProof.CheckedReads
 
 /-!
 # The private operands of a contract measure
@@ -9,6 +11,9 @@ The map still gives the whole actual argument. A nonempty suffix is read
 from a private snapshot of that argument. The checked value has the type
 of the part, and is available only for the corresponding occurrence.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.StateProof
 

@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.ClauseReads.Shape
-import Whitefoot.StateProof.Beside
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.Shape
+public import Whitefoot.StateProof.Beside
 
 /-!
 # The measure a contract names (part L8, #2181)
@@ -10,6 +12,9 @@ place (`State.measureKnown`), and its other parts may differ. `along_walk` follo
 observation down to the place, and `measure_version_at` and `measure_version_slot`
 compare the measures there as `version_at` and `version_slot` compare whole values.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,9 +1,15 @@
-import Whitefoot.TypeProof.GraphSites
+module
+
+import all Init.ShareCommon
+public import Whitefoot.TypeProof.GraphSites
 
 /-! # The written graph before instantiation
 
 Only the final join requires a receiving template. In particular the
 writer of a callback and the template that calls it need not coincide. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.WrittenGraph
 open Modules (ModId Site DeclRef)
@@ -196,10 +202,10 @@ private theorem mem_slots {w : WrittenUse} {j : Nat} {a : Argument} {ws : List W
   · rintro ⟨hw, ha⟩
     exact ⟨w, hw, j, a, ha, rfl, rfl, rfl⟩
 
-private abbrev entries (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (ms : List ModId) :=
+abbrev entries (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (ms : List ModId) :=
   slots (writes (templates pr l3 p ms))
 
-private def Link (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (ms : List ModId) (x y : Slot) : Prop :=
+def Link (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (ms : List ModId) (x y : Slot) : Prop :=
   (x, y) ∈ forwardsTo (entries pr l3 p ms)
 
 private theorem propagate {owner : NameScope} {origin : Site} {a : Argument} {x y : Slot}

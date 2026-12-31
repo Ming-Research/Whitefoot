@@ -1,5 +1,7 @@
-import Whitefoot.StateProof.CheckedPreparation
-import Whitefoot.StateProof.Extend.Acts
+module
+
+public import Whitefoot.StateProof.CheckedPreparation
+public import Whitefoot.StateProof.Extend.Acts
 
 /-!
 # Formation of the private operands of a returned measure
@@ -8,6 +10,9 @@ Each selected read uses its own version. A nonempty projection needs a
 private value version of the actual observation. This version is never
 installed as a root.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.StateProof.Extend
 

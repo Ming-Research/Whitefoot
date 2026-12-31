@@ -1,10 +1,15 @@
-import Whitefoot.RowActsStatements.Common
-import Whitefoot.StateProof.EntriesWord
-import Whitefoot.StateProof.Growing
+module
+
+public import Whitefoot.RowActsStatements.Common
+public import Whitefoot.StateProof.EntriesWord
+public import Whitefoot.StateProof.Growing
 
 /-! The two views of a selected length before a borrow or a read [PRE-1, MSR-1].
 The physical capture and the current version must identify the same number.
 An ordinary element address would instead let an update reach this word. -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

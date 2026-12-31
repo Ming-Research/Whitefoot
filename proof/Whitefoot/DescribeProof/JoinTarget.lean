@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.JoinEdges
-import Whitefoot.DescribeProof.Formed.Targets
+module
+
+public import Whitefoot.DescribeProof.JoinEdges
+public import Whitefoot.DescribeProof.Formed.Targets
 
 /-!
 # The successor of a waiting join (part L8, #2187)
@@ -8,6 +10,9 @@ Several starts can have one join site. Their phase-five points have the
 scope of that site, as does phase six of the last one. Each edge takes
 one result and leaves no scope, even inside an atomic statement.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.JoinEdges
 

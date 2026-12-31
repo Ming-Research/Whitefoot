@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Expressions.ReadRoutes
-import Whitefoot.StateProof.Extend.Reads
+module
+
+public import Whitefoot.DescribeProof.Expressions.ReadRoutes
+public import Whitefoot.StateProof.Extend.Reads
 
 /-!
 # The name and the paths of a whole read (piece 4b)
@@ -12,6 +14,9 @@ shows that the text of a read's name gives back its version and its path
 owned or not (`whole_read`), and that it takes the paths the version takes
 (`targets_read`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

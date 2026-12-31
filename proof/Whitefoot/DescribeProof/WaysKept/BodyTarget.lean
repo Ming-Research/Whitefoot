@@ -1,12 +1,14 @@
-import Whitefoot.DescribeProof.BodyKept
-import Whitefoot.DescribeProof.Returns.WrittenArguments
-import Whitefoot.DescribeProof.ClauseReads.PassedTyped
-import Whitefoot.DescribeProof.WaysKept.BelowArgument
-import Whitefoot.DescribeProof.WaysKept.CallerTarget
-import Whitefoot.DescribeProof.WaysKept.ContainerTypes
-import Whitefoot.DescribeProof.WaysKept.Enters
-import Whitefoot.DescribeProof.WaysKept.HostLayout
-import Whitefoot.DescribeProof.WaysKept.WindowStart
+module
+
+public import Whitefoot.DescribeProof.BodyKept
+public import Whitefoot.DescribeProof.Returns.WrittenArguments
+public import Whitefoot.DescribeProof.ClauseReads.PassedTyped
+public import Whitefoot.DescribeProof.WaysKept.BelowArgument
+public import Whitefoot.DescribeProof.WaysKept.CallerTarget
+public import Whitefoot.DescribeProof.WaysKept.ContainerTypes
+public import Whitefoot.DescribeProof.WaysKept.Enters
+public import Whitefoot.DescribeProof.WaysKept.HostLayout
+public import Whitefoot.DescribeProof.WaysKept.WindowStart
 
 /-!
 # A caller's reference still selects its target after a call [REF-2, WIN-1]
@@ -22,6 +24,9 @@ is the slot its offset selects at the return too (`body_settled_target`).
 The caller's arrival holds there what the machine did where the call ended
 (`body_end_store`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.WaysKept
 

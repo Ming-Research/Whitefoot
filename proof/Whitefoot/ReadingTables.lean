@@ -1,5 +1,7 @@
-import Whitefoot.RowTypeTables
-import Whitefoot.ReadProgram.RowInputs
+module
+
+public import Whitefoot.RowTypeTables
+public import Whitefoot.ReadProgram.RowInputs
 
 /-! # Construction types at the reader
 
@@ -7,6 +9,9 @@ The machine gets the tag from the callee, independently of the type
 lookup. For a struct the name is a single name, distinct from a prelude
 variant. For an enum the type chapter supplies the tagged declaration.
 The walk itself checks the index and the types of all the fields. -/
+
+@[expose] public section
+
 
 namespace Kernel.RowTypeTables
 

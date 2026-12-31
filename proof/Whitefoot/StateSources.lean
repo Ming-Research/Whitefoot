@@ -1,4 +1,6 @@
-import Whitefoot.State
+module
+
+public import Whitefoot.State
 
 /-!
 # The sources of facts and the entry state (STATE-2, STATE-3, STATE-6)
@@ -12,6 +14,9 @@ postcondition, an invariant) becomes a fact over the state's values by
 The facts of a join, a loop header and a call are `StateJoin.lean`'s and
 `StateCall.lean`'s.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

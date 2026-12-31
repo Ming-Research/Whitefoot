@@ -1,9 +1,11 @@
-import Whitefoot.StateProof.CheckedSources
-import Whitefoot.ObligationProblem.HeldProof
-import Whitefoot.ObligationProblem.ValuesProof
-import Whitefoot.ObligationProblem.Derives
-import Whitefoot.StateProof.ReadMap
-import Whitefoot.StateProof.ValuesFor
+module
+
+public import Whitefoot.StateProof.CheckedSources
+public import Whitefoot.ObligationProblem.HeldProof
+public import Whitefoot.ObligationProblem.ValuesProof
+public import Whitefoot.ObligationProblem.Derives
+public import Whitefoot.StateProof.ReadMap
+public import Whitefoot.StateProof.ValuesFor
 
 /-!
 # The derivation of an obligation in a state is sound
@@ -14,6 +16,9 @@ frame's reads give (`StateProof.PointValues.values_of`). So a clause holds in
 the frame where the clause over those values does (`ReadMapProof.means_shaped`,
 `ReadMapProof.means_owed`), which `derivesValues_sound` gives.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ObligationProblem
 

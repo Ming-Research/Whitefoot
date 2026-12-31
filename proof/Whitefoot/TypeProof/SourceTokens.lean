@@ -1,10 +1,15 @@
-import Whitefoot.TypeProof.Domains
+module
+
+public import Whitefoot.TypeProof.Domains
 
 /-! # The tokens of a written type
 
 `SourceRecord.arguments`, `typeTokens` and `signature` judge a whole stream.
 `SourceToken` is what each requires of one token, for the proofs that read a
 stream token by token. -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace L3

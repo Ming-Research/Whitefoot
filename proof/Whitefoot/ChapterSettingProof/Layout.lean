@@ -1,4 +1,6 @@
-import Whitefoot.ChapterSettingProof.Parts
+module
+
+public import Whitefoot.ChapterSettingProof.Parts
 
 /-!
 # The laws of the chapters' setting on slots and words
@@ -9,6 +11,9 @@ under the part that holds the slots and a word of the layout is another part
 lookup finds is a function of the words `lookupPaths` lists, the number of
 parts and the type (`slot_eq`, `rowSlots_eq`, `measureNat_eq`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

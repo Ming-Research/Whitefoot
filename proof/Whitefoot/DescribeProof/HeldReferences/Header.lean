@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.ClauseReads.AtHeader
-import Whitefoot.DescribeProof.HeldReferences.Join
-import Whitefoot.StateProof.Header.SummaryInputs
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.AtHeader
+public import Whitefoot.DescribeProof.HeldReferences.Join
+public import Whitefoot.StateProof.Header.SummaryInputs
 
 /-!
 # The referent of a binding at a loop header
@@ -9,6 +11,9 @@ A summary can change the version name. The input and the header both
 read the binding from the same store, so the type proof needs only the
 input version's type and known places [STATE-5].
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HeldReferences
 

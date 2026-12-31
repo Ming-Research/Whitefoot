@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.Complete
-import Whitefoot.DescribeProof.Expressions.ReadsValid
-import Whitefoot.DescribeProof.Since
-import Whitefoot.OwnProofs.PartBoundaries
-import Whitefoot.OwnProofs.RowStops
+module
+
+public import Whitefoot.DescribeProof.Complete
+public import Whitefoot.DescribeProof.Expressions.ReadsValid
+public import Whitefoot.DescribeProof.Since
+public import Whitefoot.OwnProofs.PartBoundaries
+public import Whitefoot.OwnProofs.RowStops
 
 /-!
 # A read of a row at an arrival on its edge (part L8, #2033)
@@ -15,6 +17,9 @@ what that trace does (`ValidWith`), and holds a reference only where the row's
 store does not hold an owned value (`KeepsComplete`), so the act's condition
 holds where the row makes the act's read (`holder_valid`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

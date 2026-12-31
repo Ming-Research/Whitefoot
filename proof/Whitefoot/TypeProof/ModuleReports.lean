@@ -1,11 +1,16 @@
-import Whitefoot.TypeProof.ReportModules
-import Whitefoot.TypeProof.ReportStages
+module
+
+public import Whitefoot.TypeProof.ReportModules
+public import Whitefoot.TypeProof.ReportStages
 
 /-! # Part L3, piece 11, part 4b (#1327)
 
 The reports a passing verdict clears, and the source records that erasing a
 typed program recovers. `ModuleInputCompose.lean` joins them to give
 `ModuleReportSources`. -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace L3

@@ -1,4 +1,6 @@
-import Whitefoot.StateProof.Selections
+module
+
+public import Whitefoot.StateProof.Selections
 
 /-!
 # The one target a read through a reference selects (part L8, #2181)
@@ -10,6 +12,9 @@ has one entry, under the conditions all of them have, and the inputs a join left
 out give none. `readTargets_selected` is that at an arrival the two select the
 same target under the active join records.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -820,10 +825,10 @@ end Entries
 
 /-! ## Restrictions common to the routes reaching a source -/
 
-private def Avoids (v : SValuation) (cs : List Cond) : Prop :=
+def Avoids (v : SValuation) (cs : List Cond) : Prop :=
   ∀ c ∈ cs, v.holds c ≠ true
 
-private def ReachedBy (v : SValuation) (table : State.RouteTable) (x : String) : Prop :=
+def ReachedBy (v : SValuation) (table : State.RouteTable) (x : String) : Prop :=
   ∃ cs, table.lookup x = some cs ∧ Avoids v cs
 
 private theorem avoids_exclusions {st : State σ} {v : SValuation}
@@ -894,7 +899,7 @@ private theorem reached_add {v : SValuation} {ds : List Cond} (safe : Avoids v d
     exact holds_iff.2 fun w hw => holds_iff.1 held w
       (List.contains_iff_mem.1 (List.all_eq_true.1 both.1 w hw))
 
-private def sendRoute (j : String) (cs : List Cond) (t : State.RouteTable) (edge : Nat × String) :=
+def sendRoute (j : String) (cs : List Cond) (t : State.RouteTable) (edge : Nat × String) :=
   State.addRoute t edge.2 (State.specializeRoute ⟨j, edge.1⟩ cs)
 
 private theorem send_keep {v : SValuation} {x : String} (j : String) (cs : List Cond) :

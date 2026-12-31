@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.ReplayEdits
-import Whitefoot.OwnProofs.Handles
-import Whitefoot.OwnProofs.HandleCount
+module
+
+public import Whitefoot.ConcurrencyProof.ReplayEdits
+public import Whitefoot.OwnProofs.Handles
+public import Whitefoot.OwnProofs.HandleCount
 
 /-! # What a step a strand owes does to one machine (#1614)
 
@@ -15,6 +17,9 @@ and the events each appends access only the place it consumes.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine for part L12's replay proofs.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ReplayOwed

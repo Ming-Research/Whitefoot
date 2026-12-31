@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.ReferentVersions.Origins
-import Whitefoot.DescribeProof.Forms.RowEnd
-import Whitefoot.DescribeProof.Transfers
-import Whitefoot.DescribeProof.ReferentVersions.Validity
-import Whitefoot.DescribeProof.Forms.Simple
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.Origins
+public import Whitefoot.DescribeProof.Forms.RowEnd
+public import Whitefoot.DescribeProof.Transfers
+public import Whitefoot.DescribeProof.ReferentVersions.Validity
+public import Whitefoot.DescribeProof.Forms.Simple
 
 /-!
 # A use below a fixed parameter on an edge (#2199)
@@ -11,6 +13,9 @@ Read the parameter binding from coverage at each cut. Its name still
 has the entry version by the source reading of fixed references. The
 event test uses that very reference, including the support of a range.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

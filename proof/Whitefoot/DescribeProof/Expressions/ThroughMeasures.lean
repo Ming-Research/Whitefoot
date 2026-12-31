@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Expressions.FoundMeasures
-import Whitefoot.DescribeProof.Expressions.FoundReads
+module
+
+public import Whitefoot.DescribeProof.Expressions.FoundMeasures
+public import Whitefoot.DescribeProof.Expressions.FoundReads
 
 /-!
 # A measure read through a reference (part L8, #2181)
@@ -8,6 +10,9 @@ import Whitefoot.DescribeProof.Expressions.FoundReads
 value it is read of is that of a read through the reference, or, where a contract names
 the measure alone, the part of the selected target's version (`State.readMeasuredThrough`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

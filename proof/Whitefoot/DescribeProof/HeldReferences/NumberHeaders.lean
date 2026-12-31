@@ -1,6 +1,11 @@
-import Whitefoot.DescribeProof.HeldReferences.NumberSummary
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.NumberSummary
 
 /-! # Entry and back edge of a loop with saved numbers -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HeldReferences.WithNumbers
 

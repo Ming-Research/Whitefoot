@@ -1,6 +1,8 @@
-import Whitefoot.StateProof.CheckedOperands
-import Whitefoot.StateProof.ValuesFor
-import Whitefoot.StateProof.CallReads
+module
+
+public import Whitefoot.StateProof.CheckedOperands
+public import Whitefoot.StateProof.ValuesFor
+public import Whitefoot.StateProof.CallReads
 
 /-!
 # The physical source of a mapped contract measure
@@ -9,6 +11,9 @@ Both the point and the return map know a selected target in the original
 state. Follow that selection into the state preparing the occurrence,
 but use the version map specific to the requested store.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ContractMeasures
 

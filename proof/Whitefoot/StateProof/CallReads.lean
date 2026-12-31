@@ -1,4 +1,6 @@
-import Whitefoot.StateProof.Extend.Call
+module
+
+public import Whitefoot.StateProof.Extend.Call
 
 /-!
 # Piece 9b of part L8's proofs: the reads of a call's continuation (#1681)
@@ -7,6 +9,9 @@ The ordinary read map is well formed at the end of its own construction.
 This keeps the proof independent of the nodes that projected measures
 require later. The public implications retain their existing arguments.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

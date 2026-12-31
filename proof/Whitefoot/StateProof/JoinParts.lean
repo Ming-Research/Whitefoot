@@ -1,5 +1,7 @@
-import Whitefoot.StateProof.Join
-import Whitefoot.StateProof.Extend.Join
+module
+
+public import Whitefoot.StateProof.Join
+public import Whitefoot.StateProof.Extend.Join
 
 /-!
 # The bounds a join records of the parts of its joined values
@@ -18,6 +20,9 @@ does the greatest of the suprema (`bounds_true`).
 `JoinKeepsCovered` from this stage and what `StateProof/Bounds.lean` and
 `StateProof/Join.lean` prove of the stages before it.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

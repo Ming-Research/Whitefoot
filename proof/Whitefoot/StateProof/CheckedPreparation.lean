@@ -1,11 +1,16 @@
-import Whitefoot.ContractMeasures
-import Whitefoot.StateProof.Selections
+module
+
+public import Whitefoot.ContractMeasures
+public import Whitefoot.StateProof.Selections
 
 /-!
 # State changes during preparation of contract measures
 
 The structural argument is independent of execution and the call proofs.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.StateProof
 

@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Expressions.ReadRoutes
-import Whitefoot.DescribeProof.Forms.MovedRead
-import Whitefoot.StateProof.Header.Iterations
+module
+
+public import Whitefoot.DescribeProof.Expressions.ReadRoutes
+public import Whitefoot.DescribeProof.Forms.MovedRead
+public import Whitefoot.StateProof.Header.Iterations
 
 /-!
 # Reads at a place a walk has found (part L8, #2181)
@@ -15,6 +17,9 @@ taken, and the name it gives has exactly what the store holds at the place.
 - `through_read_taken`: a read through a reference, given what the version the
   reference's one selected target is read in holds along the path.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

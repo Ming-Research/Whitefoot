@@ -1,4 +1,6 @@
-import Whitefoot.Completion
+module
+
+public import Whitefoot.Completion
 
 /-!
 # The truth values of a problem's combinations (DER-1 step 2)
@@ -13,6 +15,9 @@ and 2 completed (`St.name`), so what those steps read of a relation is the
 relation as written: which values its literals compare and which atoms it
 names do not rest on when its combinations are named.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.Der
 

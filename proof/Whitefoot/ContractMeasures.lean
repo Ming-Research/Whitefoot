@@ -1,4 +1,6 @@
-import Whitefoot.StateJoin
+module
+
+public import Whitefoot.StateJoin
 
 /-!
 # Checked numerical occurrences of mapped contracts
@@ -7,6 +9,9 @@ Resolve requests using the original mapping. In particular, the observation
 is still supplied by the same input batch. Only a numerical use of its
 mapped path is rewritten, never the mapping of the referent itself.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ContractMeasures

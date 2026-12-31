@@ -1,12 +1,17 @@
-import Whitefoot.DescribeProof.MeasurePrefixes
-import Whitefoot.DescribeProof.MeasureReturns
-import Whitefoot.DescribeProof.VersionsKept
-import Whitefoot.StateProof.CarriedMeasures
+module
+
+public import Whitefoot.DescribeProof.MeasurePrefixes
+public import Whitefoot.DescribeProof.MeasureReturns
+public import Whitefoot.DescribeProof.VersionsKept
+public import Whitefoot.StateProof.CarriedMeasures
 
 /-! # Coverage and measure typing with the same input witness
 
 The raw state remains available at a header. Closing the state never
 changes the witness used for the next transfer. -/
+
+@[expose] public section
+
 
 namespace Kernel.StateProof
 open Extend ReferentVersions

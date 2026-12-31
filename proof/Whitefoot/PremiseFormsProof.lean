@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyLemmas
-import Whitefoot.PremiseForms
-import Whitefoot.OpenOrders
+module
+
+public import Whitefoot.ConcurrencyLemmas
+public import Whitefoot.PremiseForms
+public import Whitefoot.OpenOrders
 
 /-!
 # The forms of part L12's premises are sound
@@ -39,6 +41,9 @@ proposition there, for any code and any views:
 Nothing here formalizes a sentence of the specification: it is proof
 machinery for part L14's first case of automatic overlap.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

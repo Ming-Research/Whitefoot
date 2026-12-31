@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.ClauseReads.Joined
-import Whitefoot.DescribeProof.DeclaredCalls
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.Joined
+public import Whitefoot.DescribeProof.DeclaredCalls
 
 /-!
 # A call is given its callee's declaration (part L8)
@@ -10,6 +12,9 @@ of the declaration selected for that call, including a linked instance
 what its clauses read can be compared with what chapter 9's boundary of that
 function reads.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

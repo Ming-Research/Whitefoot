@@ -1,10 +1,15 @@
-import Whitefoot.ReadRecords.Values
-import Whitefoot.Front
-import Whitefoot.Modules.Graph
+module
+
+public import Whitefoot.ReadRecords.Values
+public import Whitefoot.Front
+public import Whitefoot.Modules.Graph
 
 /-!
 # Graph records (GRAM-2, MOD-1)
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadRecords
 

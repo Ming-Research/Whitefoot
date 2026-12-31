@@ -1,6 +1,8 @@
-import Whitefoot.ContractMeasures
-import Whitefoot.ObligationProblem.Translate
-import Whitefoot.StateProof.ReadMap.Source
+module
+
+public import Whitefoot.ContractMeasures
+public import Whitefoot.ObligationProblem.Translate
+public import Whitefoot.StateProof.ReadMap.Source
 
 /-!
 # The derivation of an obligation in a state (parts L8 and L9)
@@ -9,6 +11,9 @@ import Whitefoot.StateProof.ReadMap.Source
 (`State.valuesFor`), as a fact written over such names enters a state, and
 asks `derivesValues` of the clause over those values.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ObligationProblem
 

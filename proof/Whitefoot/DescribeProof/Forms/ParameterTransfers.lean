@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Forms.ParameterActs
-import Whitefoot.DescribeProof.KnownReferents.Transfers
+module
+
+public import Whitefoot.DescribeProof.Forms.ParameterActs
+public import Whitefoot.DescribeProof.KnownReferents.Transfers
 
 /-!
 # Parameter roots at transitions between walks (part L8, #2123)
@@ -8,6 +10,9 @@ A call preserves the types of existing roots. A loop header may give a
 root a summary version or a counter version. At a join the version can
 differ between inputs, but each live input must still have the root.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof.ParameterRoots
 

@@ -1,7 +1,9 @@
-import Whitefoot.OpProof.Hull
-import Whitefoot.OpProof.FactsExact
-import Whitefoot.OpProof.FactsOther
-import Whitefoot.OpProof.Singles
+module
+
+public import Whitefoot.OpProof.Hull
+public import Whitefoot.OpProof.FactsExact
+public import Whitefoot.OpProof.FactsOther
+public import Whitefoot.OpProof.Singles
 
 /-!
 # Soundness of the operation table's Result facts
@@ -10,6 +12,9 @@ The corner hull theorem supplies the premise of both integer groups.
 The three groups together cover every scalar row's facts cell, and
 `singleFacts_sound` its value at operands of one value.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

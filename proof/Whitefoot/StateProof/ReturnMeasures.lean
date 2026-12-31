@@ -1,7 +1,12 @@
-import Whitefoot.StateProof.CheckedTyping
-import Whitefoot.StateProof.MappedMeasures
+module
+
+public import Whitefoot.StateProof.CheckedTyping
+public import Whitefoot.StateProof.MappedMeasures
 
 /-! # Returning calls and their postconditions -/
+
+@[expose] public section
+
 
 namespace Kernel.StateProof
 open Extend ReadMapProof

@@ -1,6 +1,11 @@
-import Whitefoot.CallProof.MemberHit
+module
+
+public import Whitefoot.CallProof.MemberHit
 
 /-! # Reading a contribution in the view of one launch [PAR-1, EXEC-5] -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 

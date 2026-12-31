@@ -1,13 +1,15 @@
-import Whitefoot.CallProof.ActivationPoints
-import Whitefoot.CallProof.Children
-import Whitefoot.ConcurrencyProof.SourceJoins
-import Whitefoot.DescribeProof.CallerRecords
-import Whitefoot.DescribeProof.JoinEdges
-import Whitefoot.DescribeProof.Others
-import Whitefoot.DescribeProof.SiteOnward
-import Whitefoot.EntryReturnStatements
-import Whitefoot.OwnProofs.ExitActs
-import Whitefoot.OwnProofs.ExitFrames
+module
+
+public import Whitefoot.CallProof.ActivationPoints
+public import Whitefoot.CallProof.Children
+public import Whitefoot.ConcurrencyProof.SourceJoins
+public import Whitefoot.DescribeProof.CallerRecords
+public import Whitefoot.DescribeProof.JoinEdges
+public import Whitefoot.DescribeProof.Others
+public import Whitefoot.DescribeProof.SiteOnward
+public import Whitefoot.EntryReturnStatements
+public import Whitefoot.OwnProofs.ExitActs
+public import Whitefoot.OwnProofs.ExitFrames
 
 /-!
 # A join is in the reach of its start (part L8, #2187)
@@ -26,6 +28,9 @@ owes a join has that statement (`Owing.all`). A point that owes the join of a
 start stands in a later statement of the start's block or below one, or at a
 join of the block, which is what `Reader.startReach` says (`owed_reach`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

@@ -1,6 +1,8 @@
-import Whitefoot.OwnProofs.Overlap
-import Whitefoot.DescribeProof.Expressions.ObservedMeasures
-import Whitefoot.DescribeProof.Expressions.ReadRoutes
+module
+
+public import Whitefoot.OwnProofs.Overlap
+public import Whitefoot.DescribeProof.Expressions.ObservedMeasures
+public import Whitefoot.DescribeProof.Expressions.ReadRoutes
 
 /-!
 # Measures below a contract's selected reference
@@ -9,6 +11,9 @@ The argument path and the path inside the clause compose in the store.
 Only the actual observation needs to be typed. The other operand contributes
 the number visible through the version for this particular moment.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof.ReferencesSelect
