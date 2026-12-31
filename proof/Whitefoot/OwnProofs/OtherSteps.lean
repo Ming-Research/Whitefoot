@@ -62,8 +62,6 @@ theorem last_quiet : ∀ (new : List Event) (t : History), (∀ e ∈ new, Unbin
     rw [ConsumeKeeps.append_cons_toArray, last_quiet new _ fun x hx => quiet x (List.mem_cons_of_mem _ hx),
       last_unbinding (quiet e List.mem_cons_self)]
 
-/-- The last binding of a root is an event of the trace. -/
-
 theorem valid_quiet : ∀ (new : List Event) (t : History), lastBind t r = some (i, ts, base) →
     (∀ e ∈ new, Unbinding e) →
       (refValid (t ++ new.toArray) r = true ↔

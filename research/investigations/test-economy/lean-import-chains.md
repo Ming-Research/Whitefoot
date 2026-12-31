@@ -214,6 +214,10 @@ tables above.
 StateCode and State reach four modules more because the new files count
 separately.
 
+The counts grow with the model. On main `c8e9a648c2`, 43 modules later, Interface
+reaches 2,786 modules before and StepObligations 1,348 after, Headers 1,492
+before and 820 after; the longest chain is the same on both sides.
+
 ### Nothing but the place changed
 
 @CHECK@

@@ -183,6 +183,7 @@ theorem last_unbinding (quiet : Unbinding e) : lastBind (t.push e) r = lastBind 
     exact (quiet q us b kind).elim
   · rfl
 
+/-- The last binding of a root is an event of the trace. -/
 theorem last_below (last : lastBind t r = some (i, ts, base)) : i < t.size := by
   have all : ∀ z, lastBind t r = some z → z.1 < t.size := by
     unfold lastBind
