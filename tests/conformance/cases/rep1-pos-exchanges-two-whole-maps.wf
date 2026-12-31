@@ -1,5 +1,5 @@
 fn turn(first: &ConcurrentHashMap<u64>, second: &ConcurrentHashMap<u64>) -> result: unit writes(first), writes(second) repeatable {
-  swap::<ConcurrentHashMap<u64>>(first: first, second: second);
+  swap(first: first, second: second);
   return unit;
 }
 

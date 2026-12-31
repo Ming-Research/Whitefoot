@@ -89,9 +89,9 @@ fn both(state: &Shared<ConcurrentHashMap<u64>>) -> result: unit reads(state) wai
 
 fn main() -> status: std::process::ExitStatus pure waits {
   let key = &names[0_u64..1_u64];
-  let table = map_new::<u64>(capacity: 1_u64);
-  set table[key] = Some<u64>(value: 0_u64);
-  let state = shared_new::<ConcurrentHashMap<u64>>(value: move table);
+  let made = map_new::<u64>(capacity: 1_u64);
+  set made[key] = Some<u64>(value: 0_u64);
+  let state = shared_new::<ConcurrentHashMap<u64>>(value: move made);
   both(state: &state);
   let done = False();
   atomic table = &state {

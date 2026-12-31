@@ -1,6 +1,6 @@
 fn store(table: &ConcurrentHashMap<u64>, key: &[u8]) -> result: unit reads(key), writes(table) repeatable {
   let fresh = Some<u64>(value: 1_u64);
-  swap::<Option<u64>>(first: &table^[key], second: &fresh);
+  swap(first: &table^[key], second: &fresh);
   return unit;
 }
 
