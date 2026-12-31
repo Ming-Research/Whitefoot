@@ -245,6 +245,30 @@ private def aliasWrite : Lowered := guarded {
 #guard (ReadBodies.bindingWrites cells aliasWrite.pr aliasWrite.prog 0 1 1).map List.length == some 0
 #guard readOnlyStatesKept cells aliasWrite.pr aliasWrite.prog
 
+-- The reference names a local on one way into the join and, where
+-- `rebound`, the state on the other. One alternative is enough to count.
+private def joinedWrite (rebound : Bool) : Lowered := guarded {
+  params := [("s", "Shared<CancelState>", .own), ("more", "bool", .own)]
+  locals := [("x", "CancelState", .ref), ("l", "bool", .own), ("r", "bool", .ref)]
+  nodes := [
+    nd [.atomicBegin "x" (B "s") {}] [1],
+    nd [.init "l" (.leaf (lit (bool false))), .formRef "r" (B "l")] [2],
+    nd [.branch (B "more")] [3, 4],
+    nd [if rebound then .formRef "r" (fired "x") else .read (fired "x")] [4],
+    nd [.assign (via "r") (.leaf (lit (bool true)))] [5],
+    nd [.atomicEnd "x"] [6],
+    nd [.scopeExit [["x", "l", "r"]]] [7],
+    nd [.scopeExit [["s", "more"]]] [8],
+    nd [retStatus 0] []] }
+
+private def joinedNodes (rebound : Bool) : Option (List Nat) := do
+  let L := joinedWrite rebound
+  let writes ← ReadBodies.bindingWrites cells L.pr L.prog 0 0 0
+  return writes.map (·.node)
+
+#guard joinedNodes true == some [4]
+#guard joinedNodes false == some []
+
 private def numbered : ReadBodies.ReadBody T :=
   { body := cancelledMain, points := [(([1], 0), 3), (([1, 0, 0], 0), 4), (([1], 7), 6)] }
 
