@@ -213,6 +213,18 @@ theorem through {R : Reader} {w : Witness R} {src : SourceProgram}
     (reaches_started.1 (run.reaches (i := j + 1) (j := p) lt (Nat.le_refl _)))
     ⟨reaches_started.1 now.1, now.2⟩ same.symm here declared meets).1 why
 
+/-- The declaration and binding names belong to the issue whose
+arguments and call information the local transfer uses. -/
+theorem Issue.meets {R : Reader} {src : SourceProgram} {point : SourcePt} {a : ActId}
+    {reach : StrandReach} {store : Store} {ctl : Control SourcePt}
+    {m : Machine SourcePt} {s : StrandId} {f : Frame SourcePt} {sig : EntrySig (R.setting src)}
+    (i : Issue R src point a reach store ctl f.point) (decls : DeclarationsAgree R src)
+    (signed : DescribeProof.EntryRows.Signed R src f.point i.info sig)
+    (t : EntryTransfer (R.setting src) (R.history src) m s f sig)
+    (info : t.info = i.info) (args : t.args = i.args) :
+    EntryMeets (R.setting src) sig (arrivalRead (R.setting src) (R.history src) referentBinding none s f m) :=
+  t.meets (by rw [args]; exact i.distinct decls) (by rw [info]; exact signed.entered) signed.plain
+
 /-- The entry evidence still needed from argument installation. -/
 def Installs (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart)
     (received : start.Formed) (history : Nat → Machine SourcePt) (p : Nat) (act : ActId) : Prop :=
@@ -263,9 +275,9 @@ theorem excluded {R : Reader} {w : Witness R} {src : SourceProgram}
       (installed edge row tail site began same)
   obtain ⟨sig, _, _, declared, entry, marked, signed⟩ :=
     DescribeProof.EntryRows.supplied_signed decls i.given i.site.lookup i.site.kind i.site.named
-  obtain ⟨t, _, args, _⟩ := transfer sig signed
+  obtain ⟨t, info, args, _⟩ := transfer sig signed
   exact through (w := w) (j := j) run base laid paths placed lt began now same outside
-    entry marked declared (t.meets (by rw [args]; exact i.distinct decls))
+    entry marked declared (i.meets decls signed t info args)
 
 /-- An operation failure must be in the source once the linked entry
 and guard obligations are supplied. Neither case needs a sequential

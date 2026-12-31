@@ -27,11 +27,9 @@ structure EntryTransfer (σ : StateSetting) (hist : Array Event → σ.History)
   folds : StoresFold caller
   apart : st.bindingsApart (st.names.map (·.1)) = true
   formed : info.argumentsFormed st = true
-  entered : EntryFrame.Entered sig info
   derived : rejectAt (stateDerivation σ derives) (callArgView st info).1 info.site
     (info.owed (callArgView st info).2) = none
   given : ReturnArgs σ st info v params
-  plain : ∀ p ∈ sig.params, referentBinding p.1 = none ∧ declaredInBody p.1 = false
   own : f.readAct = f.act
   stored : m.store = bindArgs store f.act args
   fresh : ∀ x, store.root? (.binding f.act x) = none
@@ -50,7 +48,9 @@ structure EntryTransfer (σ : StateSetting) (hist : Array Event → σ.History)
 
 theorem EntryTransfer.meets {σ : StateSetting} {hist : Array Event → σ.History}
     {m : Machine SourcePt} {s : StrandId} {f : Frame SourcePt} {sig : EntrySig σ}
-    (t : EntryTransfer σ hist m s f sig) (distinct : (t.args.map (·.1)).Nodup) :
+    (t : EntryTransfer σ hist m s f sig) (distinct : (t.args.map (·.1)).Nodup)
+    (entered : EntryFrame.Entered sig t.info)
+    (plain : ∀ p ∈ sig.params, referentBinding p.1 = none ∧ declaredInBody p.1 = false) :
     EntryMeets σ sig (arrivalRead σ hist referentBinding none s f m) := by
   have bound : DescribeProof.EntryRows.Bound m t.store f.act t.args :=
     ⟨t.stored, distinct, t.fresh, t.valid⟩
@@ -76,10 +76,10 @@ theorem EntryTransfer.meets {σ : StateSetting} {hist : Array Event → σ.Histo
   have arrived : EntryFrame.Arrived t.params sig a := by
     refine ⟨rfl, ?_, ?_⟩
     · intro e he
-      obtain ⟨_, listed⟩ := t.entered.listed t.given he
+      obtain ⟨_, listed⟩ := entered.listed t.given he
       refine ⟨Place.binding f.act e.name, ?_, held e he, ?_⟩
       · rw [place]
-        exact parameter_place (t.plain _ listed).1
+        exact parameter_place (plain _ listed).1
       · intro refers
         obtain ⟨rty, ref_⟩ := Option.isSome_iff_exists.1 refers
         obtain ⟨_, cap⟩ := t.captures e he rty ref_
@@ -91,15 +91,15 @@ theorem EntryTransfer.meets {σ : StateSetting} {hist : Array Event → σ.Histo
         obtain ⟨ts, selected⟩ := targets
         exact (t.validity m.trace _).1.trans (bound.valid _ _ ts (t.passed e he) selected)
     · intro e he rty ref_
-      obtain ⟨_, listed⟩ := t.entered.listed t.given he
+      obtain ⟨_, listed⟩ := entered.listed t.given he
       obtain ⟨q, cap⟩ := t.captures e he rty ref_
       have now := EntryFrame.captured_agree (kept e he) cap
       refine ⟨q, ?_, now⟩
-      rw [place, referent_place (t.plain _ listed).2]
+      rw [place, referent_place (plain _ listed).2]
       exact captured_referred (held e he) now
-  refine ⟨EntryFrame.parameters_given t.formed t.given t.entered arrived, t.compared,
-    EntryFrame.clauses_split t.entered.formed (EntryFrame.arrival_clauses t.laws t.read t.sound
-      t.wf t.covers t.folds ?_ t.apart t.formed t.entered t.derived t.given arrived
+  refine ⟨EntryFrame.parameters_given t.formed t.given entered arrived, t.compared,
+    EntryFrame.clauses_split entered.formed (EntryFrame.arrival_clauses t.laws t.read t.sound
+      t.wf t.covers t.folds ?_ t.apart t.formed entered t.derived t.given arrived
       (fun e he q hq => (t.kept e he q hq).trans (kept e he q hq)) ?_ t.source t.counted)⟩
   · intro x hx
     obtain ⟨⟨ty, k⟩, hk⟩ := Option.isSome_iff_exists.1 hx
