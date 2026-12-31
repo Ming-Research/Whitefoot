@@ -1,4 +1,6 @@
-import Whitefoot.StateProof.Selections
+module
+
+public import Whitefoot.StateProof.Selections
 
 /-!
 # A clause's read of a typed value (part L8)
@@ -11,6 +13,9 @@ of its declared type, or to none, and then the read says nothing
 the entry of the root, that its reference is valid, and what it selects
 (`available_place`, `available_range`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

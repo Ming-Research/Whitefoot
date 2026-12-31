@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.EntryCalls
+module
+
+public import Whitefoot.DescribeProof.EntryCalls
 
 /-!
 # A row that waits for a call has a continuation (part L8, #1992)
@@ -13,6 +15,9 @@ A call's edge is the one that evaluates its arguments
 where each edge has the started call (`symEdges_joined`), and an edge with a
 call has a continuation (`Formed.edge_into`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.EntryCalls
 

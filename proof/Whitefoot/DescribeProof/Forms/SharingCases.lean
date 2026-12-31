@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.Forms.AtomicStops
-import Whitefoot.DescribeProof.Forms.Began
-import Whitefoot.DescribeProof.Forms.ListObject
-import Whitefoot.DescribeProof.Forms.SharingRows
+module
+
+public import Whitefoot.DescribeProof.Forms.AtomicStops
+public import Whitefoot.DescribeProof.Forms.Began
+public import Whitefoot.DescribeProof.Forms.ListObject
+public import Whitefoot.DescribeProof.Forms.SharingRows
 
 /-!
 # The rows of the sharing group (part L8, #2123)
@@ -10,6 +12,9 @@ A successful first row of an atomic statement only starts the wait. Its
 edge is taken when the statement enters. The row can still stop while
 finding a handle, before any object is held.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

@@ -1,7 +1,9 @@
-import Whitefoot.OwnProofs.CallReturn
-import Whitefoot.OwnProofs.FitEdit
-import Whitefoot.OwnProofs.OpenedBinding
-import Whitefoot.OwnProofs.Receivers
+module
+
+public import Whitefoot.OwnProofs.CallReturn
+public import Whitefoot.OwnProofs.FitEdit
+public import Whitefoot.OwnProofs.OpenedBinding
+public import Whitefoot.OwnProofs.Receivers
 
 /-!
 # Part L4: the end of life a close owes delivers its object's state (#1899)
@@ -13,6 +15,9 @@ as a release (`ConsumeKeeps.stackAgrees_release`), and the write as that of a
 handle to its binding (`Creation.Installed.agrees`), which no reference the
 frame holds valid selects a part of (`Receivers.delivery_held`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace Delivery

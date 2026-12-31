@@ -1,4 +1,6 @@
-import Whitefoot.ConcurrencyProof.MemberLineage.Origins
+module
+
+public import Whitefoot.ConcurrencyProof.MemberLineage.Origins
 
 /-! # Updating one strand and appending its children
 
@@ -6,6 +8,9 @@ Use the interpreter's lookup throughout. In particular, appending a
 batch preserves every successful earlier lookup. Each new identity is
 outside every previously reserved origin.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.Lineage
 

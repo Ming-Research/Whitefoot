@@ -1,4 +1,6 @@
-import Whitefoot.Naming
+module
+
+public import Whitefoot.Naming
 
 /-!
 # The one derivation (DER-1, DER-2, DER-3)
@@ -15,6 +17,9 @@ or trial a set of literals is settled by next. No order is fixed in the
 model; DER-1 says no order changes the outcome, and `DerChoiceFree` states
 it.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.Der
 

@@ -1,7 +1,12 @@
-import Whitefoot.DescribeProof.MeasuredPoint
-import Whitefoot.DescribeProof.FormalsApart
+module
+
+public import Whitefoot.DescribeProof.MeasuredPoint
+public import Whitefoot.DescribeProof.FormalsApart
 
 /-! # Measured points on the entering edge and subsequent loop iterations -/
+
+@[expose] public section
+
 
 namespace Kernel.StateProof.MeasuredPoint
 open Extend DescribeProof ReferentVersions

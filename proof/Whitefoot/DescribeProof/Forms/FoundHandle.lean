@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Expressions.WaitingLookup
+module
+
+public import Whitefoot.DescribeProof.Expressions.WaitingLookup
 
 /-!
 # The handles read by a successful begin (part L8, #2123)
@@ -8,6 +10,9 @@ another and then writes the bindings, so no walk of a handle finds a store
 other than the one the row began at. Recover each walk and its read, the
 writes, and the block entry the row will go on to after the wait.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

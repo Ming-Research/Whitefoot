@@ -1,8 +1,13 @@
-import Whitefoot.CallProof.MemberInitial
-import Whitefoot.CallProof.MemberLengths
-import Whitefoot.CallProof.MemberReleases
+module
+
+public import Whitefoot.CallProof.MemberInitial
+public import Whitefoot.CallProof.MemberLengths
+public import Whitefoot.CallProof.MemberReleases
 
 /-! # Declared accesses of calls in mixed launches [PAR-1, OWN-7] -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 
@@ -66,7 +71,7 @@ def ContributionsAt (prog : Prog T K) (c : Started SiteCode) (env : Env) (r : Re
 
 /-- A site answers for the two paths it compares. Discard every
 other apart answer before interpreting the comparison in the row. -/
-private def onlyPair (ans : Query T → Bool) (ps : RPlace T × RPlace T) : Query T → Bool
+def onlyPair (ans : Query T → Bool) (ps : RPlace T × RPlace T) : Query T → Bool
   | .apart x y => decide ((x, y) = ps) && ans (.apart x y)
   | x => ans x
 

@@ -1,10 +1,12 @@
-import Whitefoot.DescribeProof.Forms.ListStages
-import Whitefoot.DescribeProof.Forms.ObjectEdge
-import Whitefoot.DescribeProof.Forms.HandleSlot
-import Whitefoot.DescribeProof.Forms.Hidden
-import Whitefoot.DescribeProof.Forms.ListSlots
-import Whitefoot.DescribeProof.Forms.Owned
-import Whitefoot.DescribeProof.Forms.Holes
+module
+
+public import Whitefoot.DescribeProof.Forms.ListStages
+public import Whitefoot.DescribeProof.Forms.ObjectEdge
+public import Whitefoot.DescribeProof.Forms.HandleSlot
+public import Whitefoot.DescribeProof.Forms.Hidden
+public import Whitefoot.DescribeProof.Forms.ListSlots
+public import Whitefoot.DescribeProof.Forms.Owned
+public import Whitefoot.DescribeProof.Forms.Holes
 
 /-!
 # Filling a slot of a returned list (part L8, #2122)
@@ -14,6 +16,9 @@ value of its own there, without declaring a source binding. The content
 known at that act and the handle written by the control agree. Earlier
 slots survive both the write and the creation of a new object's state.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof.ListStage
 

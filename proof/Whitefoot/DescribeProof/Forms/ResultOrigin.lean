@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Forms.SlotValues
-import Whitefoot.DescribeProof.Forms.Start
-import Whitefoot.DescribeProof.RootTypes.Proved
+module
+
+public import Whitefoot.DescribeProof.Forms.SlotValues
+public import Whitefoot.DescribeProof.Forms.Start
+public import Whitefoot.DescribeProof.RootTypes.Proved
 
 /-!
 # The result held between two rows (#2124)
@@ -9,6 +11,9 @@ At phase 1 the machine can read the result of a call or of making a
 handle. Recover the producing edge from the code at the current point.
 In particular a join cannot have merged this name with another result.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

@@ -1,9 +1,11 @@
-import Whitefoot.CallProof.OwnEntries
-import Whitefoot.CallProof.ClosedStates
-import Whitefoot.CallProof.Members
-import Whitefoot.ConcurrencyProof.Invariants
-import Whitefoot.ConcurrencyProof.MemberStands
-import Whitefoot.WalkTests
+module
+
+public import Whitefoot.CallProof.OwnEntries
+public import Whitefoot.CallProof.ClosedStates
+public import Whitefoot.CallProof.Members
+public import Whitefoot.ConcurrencyProof.Invariants
+public import Whitefoot.ConcurrencyProof.MemberStands
+public import Whitefoot.WalkTests
 
 /-!
 # The paths passed for an activation in use still select what was passed [EFF-5, REF-1]
@@ -22,6 +24,9 @@ an overlapped run, whose judgment kept the two members' accesses apart
 passing values alone [WAIT-3], and a state is held by one strand at a time
 [SHARE-3].
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 attribute [local instance] PointReading.own

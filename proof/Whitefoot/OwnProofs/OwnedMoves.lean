@@ -1,7 +1,9 @@
-import Whitefoot.OwnProofs.ExitRowKept
-import Whitefoot.OwnProofs.RowEditShares
-import Whitefoot.OwnProofs.RowSelection
-import Whitefoot.OwnProofs.RowShares
+module
+
+public import Whitefoot.OwnProofs.ExitRowKept
+public import Whitefoot.OwnProofs.RowEditShares
+public import Whitefoot.OwnProofs.RowSelection
+public import Whitefoot.OwnProofs.RowShares
 
 /-!
 # A binding a row moves owns its value (#2162)
@@ -14,6 +16,9 @@ types (`RowRoots.placed_root`), and a binding of the running activation it
 consumes is one the body declares as an owner (`moved_own`). A reference
 variable is never moved.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace OwnedMoves

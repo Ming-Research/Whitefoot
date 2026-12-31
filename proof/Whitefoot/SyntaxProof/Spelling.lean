@@ -1,4 +1,6 @@
-import Whitefoot.SyntaxProof.Shared
+module
+
+public import Whitefoot.SyntaxProof.Shared
 
 /-!
 # Literal spellings and construct forms
@@ -12,6 +14,9 @@ The atom proof takes `GrammarUnambiguous` as its sole premise. An atom and
 a call or truth application on the same tokens would give different trees
 of one expression.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -60,18 +65,18 @@ private theorem suffix_eq {cs body : List Char} {suf : String}
     cases h
     simpa [charsText_list, List.reverse_append] using congrArg List.reverse rev
 
-private def sign (neg : Bool) : List Char := if neg then ['-'] else []
+def sign (neg : Bool) : List Char := if neg then ['-'] else []
 
-private def exponent : Option (Bool × List Char) → List Char
+def exponent : Option (Bool × List Char) → List Char
   | none => []
   | some (neg, ds) => 'e' :: (if neg then '-' :: ds else ds)
 
-private def floatBody (neg : Bool) (whole frac : List Char)
+def floatBody (neg : Bool) (whole frac : List Char)
     (exp : Option (Bool × List Char)) : List Char :=
   sign neg ++ whole ++ '.' :: frac ++ exponent exp
 
 /-- Exact reconstruction for both cases that can have a numeric denotation. -/
-private def recovers (cs : List Char) : Option LiteralShape → Prop
+def recovers (cs : List Char) : Option LiteralShape → Prop
   | some (.int neg ds suf) =>
     cs = sign neg ++ ds ++ '_' :: suf.toList ∧ ds ≠ [] ∧ ds.all Char.isDigit = true
   | some (.float neg whole frac exp suf) =>
@@ -127,9 +132,9 @@ private theorem numeric_recovers (a : String) : recovers a.toList (numericShape 
 
 /-! ## Decimal integers -/
 
-private def step (n : Nat) (c : Char) : Nat := n * 10 + (c.toNat - '0'.toNat)
+def step (n : Nat) (c : Char) : Nat := n * 10 + (c.toNat - '0'.toNat)
 
-private def decimal (xs : List Char) : Nat := xs.foldl step 0
+def decimal (xs : List Char) : Nat := xs.foldl step 0
 
 /-- A nonempty sequence of digits starting with a nonzero digit stays positive. -/
 private theorem zero_head {xs : List Char} (hd : xs.all Char.isDigit = true)
@@ -269,7 +274,7 @@ private theorem float_key {neg signBit : Bool} {whole frac : List Char}
       cases eq
       exact ⟨rfl, rfl⟩
 
-private def floatText (f : FloatFmt) (suf : String) (neg : Bool) (bits : Option FloatBits) : List Char :=
+def floatText (f : FloatFmt) (suf : String) (neg : Bool) (bits : Option FloatBits) : List Char :=
   let body := match bits with
     | none => if neg then ['-', '0', '.', '0'] else ['0', '.', '0']
     | some b => canonicalFloat f b
@@ -390,7 +395,7 @@ namespace Spelling
 /-! ## Construct forms -/
 
 /-- Keep the selectors in table order, including any repetitions. -/
-private def selectors (form alt : String) : List Selects :=
+def selectors (form alt : String) : List Selects :=
   (constructTable.filter (fun r => r.form == form && r.alt == alt)).map (·.selects)
 
 private theorem rows_length {n : Tree} {form alt : String} (c : CalleeClass)
@@ -401,7 +406,7 @@ private theorem rows_length {n : Tree} {form alt : String} (c : CalleeClass)
 
 /-- The possible lists for one form. Only the call selectors depend on
 facts established while classifying the node itself. -/
-private inductive Choices (n : Tree) : List Selects → Prop
+inductive Choices (n : Tree) : List Selects → Prop
   | plain : Choices n [.always]
   | update : Choices n [.inPlaceUpdate false, .inPlaceUpdate true]
   | subscript : Choices n [.rangeTail false, .rangeTail true]
@@ -409,7 +414,7 @@ private inductive Choices (n : Tree) : List Selects → Prop
   | call : hasLeaf n.kids "musttail" = false → hasLeaf n.kids "spawn" = false →
       Choices n [.callee .function, .callee .operation, .callee .construction, .callee .exchange]
 
-private theorem Choices.one {n : Tree} {ss : List Selects} (c : CalleeClass)
+theorem Choices.one {n : Tree} {ss : List Selects} (c : CalleeClass)
     (h : Choices n ss) : (ss.filter (fun s => s.holds c n)).length = 1 := by
   cases h with
   | plain => rfl
@@ -486,7 +491,7 @@ namespace Spelling
 
 /-! ## Atom-only operands -/
 
-private def exprRhs : Ebnf :=
+def exprRhs : Ebnf :=
   .alt [.seq [.ref "atom", .opt (.ref "infix_tail")], .ref "call", .ref "truth_apply"]
 
 private theorem expr_rule : production? "expr" = some ⟨"expr", "GRAM-5", exprRhs⟩ := by

@@ -1,4 +1,6 @@
-import Whitefoot.ConcurrencyProof.MemberTogether
+module
+
+public import Whitefoot.ConcurrencyProof.MemberTogether
 
 /-!
 # A taken member's step and one outside it are apart (#1958)
@@ -10,6 +12,9 @@ where both are from one machine, `MemberTogether`.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine for part L12's simulation.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

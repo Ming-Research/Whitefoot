@@ -1,4 +1,6 @@
-import Whitefoot.SiteStates
+module
+
+public import Whitefoot.SiteStates
 
 /-!
 # Type range facts at a loop launch
@@ -7,6 +9,9 @@ An entry or a delivery adds one fact per REL-3 position. Keep the
 position beside the actual clause as read at launch. The binder stands
 for the value at that position, even after a write changes its root.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

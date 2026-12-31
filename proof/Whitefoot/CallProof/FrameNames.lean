@@ -1,5 +1,7 @@
-import Whitefoot.MemberSelections
-import Whitefoot.CallProof.Walks
+module
+
+public import Whitefoot.MemberSelections
+public import Whitefoot.CallProof.Walks
 
 /-! # The binding names of one call occurrence [REF-1, PAR-1]
 
@@ -8,6 +10,9 @@ occurrence. A direct call wrapper runs its operand row in the caller.
 Keep this map when looking in a later store, even after other members
 have entered or left. The machine's roots and events do not change.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 

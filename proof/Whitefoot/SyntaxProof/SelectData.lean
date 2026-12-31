@@ -1,4 +1,6 @@
-import Whitefoot.Grammar
+module
+
+public import Whitefoot.Grammar
 
 /-!
 # Facts of the grammar data that the analysis tables' proofs read
@@ -15,6 +17,9 @@ a shared statement does not check them again, and their time is this
 module's in the build
 (`research/investigations/spec-redesign/LEAN-L2.md`, "How a piece starts").
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

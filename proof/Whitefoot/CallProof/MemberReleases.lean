@@ -1,7 +1,12 @@
-import Whitefoot.CallProof.MemberHistory
-import Whitefoot.ConcurrencyProof.StepKeeps
+module
+
+public import Whitefoot.CallProof.MemberHistory
+public import Whitefoot.ConcurrencyProof.StepKeeps
 
 /-! # A member's owed consumption and the trace exception [EXEC-2, PAR-1] -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 

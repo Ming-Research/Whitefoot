@@ -1,7 +1,9 @@
-import Whitefoot.TypeProof.InstanceChecks
-import Whitefoot.TypeProof.PartsWalk
-import Whitefoot.TypeProof.ConstSources
-import Whitefoot.TypeProof.Roots
+module
+
+public import Whitefoot.TypeProof.InstanceChecks
+public import Whitefoot.TypeProof.PartsWalk
+public import Whitefoot.TypeProof.ConstSources
+public import Whitefoot.TypeProof.Roots
 
 /-! # CONST-1 at the instances of an entry
 
@@ -9,6 +11,9 @@ An unavailable input affects only expressions which mention its position.
 Failures use the full incoming list. The positive evaluation result uses
 the literal arguments supplied along a successful entry.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace L3

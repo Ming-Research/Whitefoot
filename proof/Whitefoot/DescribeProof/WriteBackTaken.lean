@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.ResultDeclaration
-import Whitefoot.DescribeProof.WriteBackStore
+module
+
+public import Whitefoot.DescribeProof.ResultDeclaration
+public import Whitefoot.DescribeProof.WriteBackStore
 
 /-!
 # Taking the write of a returned value (part L8, #2187)
@@ -9,6 +11,9 @@ each one, separation and the type of the value suffice for a direct
 write. A write through a reference also needs the target's observations
 typed, since the root can be a parameter's referent.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.WriteBack
 

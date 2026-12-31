@@ -1,12 +1,17 @@
-import Whitefoot.ConcurrencyProof.CellRuns
-import Whitefoot.ConcurrencyProof.VariedParts
-import Whitefoot.ConcurrencyProof.MemberJoin
+module
+
+public import Whitefoot.ConcurrencyProof.CellRuns
+public import Whitefoot.ConcurrencyProof.VariedParts
+public import Whitefoot.ConcurrencyProof.MemberJoin
 
 /-! # Comparing one member at several starts
 
 The actual machine supplies the steps to classify. Its selected slot can be
 vacant, so the typed starts are indexed separately. No induction enumerates
 the keys of an array. The domain belongs to this comparison. -/
+
+@[expose] public section
+
 
 namespace Kernel.Varied
 

@@ -1,3 +1,5 @@
+module
+
 /-!
 # The problem of the one derivation (DER-1)
 
@@ -16,6 +18,9 @@ joins (STATE-4), and its goal.
 The types live in the namespace `Kernel.Der`, apart from the names other
 parts give their own relation and state types.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.Der
 

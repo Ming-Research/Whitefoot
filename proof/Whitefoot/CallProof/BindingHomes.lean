@@ -1,7 +1,12 @@
-import Whitefoot.CallProof.FrameNames
-import Whitefoot.CallProof.Members
+module
+
+public import Whitefoot.CallProof.FrameNames
+public import Whitefoot.CallProof.Members
 
 /-! # A binding's owner relative to a particular launch [PAR-1, REF-1] -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 
