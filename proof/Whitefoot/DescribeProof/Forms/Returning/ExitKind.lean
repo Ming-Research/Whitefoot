@@ -105,7 +105,7 @@ theorem late_return (accepts : R.Accepts src) (reads : R.Reads src)
     · exact four _ state
     · exact nine _ state
     · obtain ⟨_, _, _, mem, edge⟩ := late_edge accepts reads hf stands (.inr (.inr rfl)) state
-      rw [joining_edges] at mem
+      rw [exit_joining_edges] at mem
       obtain ⟨u, next⟩ := late_next accepts reads hf stands state mem edge
       exact nine u next
 

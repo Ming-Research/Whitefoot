@@ -9,7 +9,7 @@ public import Whitefoot.DescribeProof.Forms.Simple
 A return or a propagated failure out of an atomic block goes on past the
 block's completion by rows of its own [SHARE-2]: phase 13 ends the statement's
 binding, phase 14 joins the calls the activation started and phase 9 releases
-what is in scope. `past_edges`, `joining_edges` and `releasing_edges` give the
+what is in scope. `past_edges`, `exit_joining_edges` and `releasing_edges` give the
 edge of each, whose only acts are the releases, and `past_takes` and
 `joining_takes` the rows of phases 13 and 14. No root leaves on the way from one
 to the next (`later_quiet`).
@@ -134,7 +134,7 @@ theorem past_edges (kind : (testKind? s).getD s.prod = "return_stmt" ∨ (testKi
     simp only [stmtEdges, early13, kind, leavesVia, Option.toList_some, List.map_cons, List.map_nil, List.isEmpty_cons,
       List.flatMap_cons, List.flatMap_nil, List.append_nil, quiet, Bool.false_eq_true, ↓reduceIte]
 
-theorem joining_edges : stmtEdges prm sp src fn ⟨name, pos, 14, caller⟩ s rd fuel =
+theorem exit_joining_edges : stmtEdges prm sp src fn ⟨name, pos, 14, caller⟩ s rd fuel =
     mkEdge fn ⟨name, pos, 14, caller⟩ [] 0 (some ((pos, 9), [])) [] none [] := by
   have quiet : (9 == 4) = false := rfl
   simp only [stmtEdges, early14, leavesVia, Option.toList_some, List.map_cons, List.map_nil, List.isEmpty_cons,
@@ -198,7 +198,7 @@ theorem joining_takes {s0 : Tree} (stands : stmtAt fn.body pos = some s0) (kind 
       else .outside "a join in a function that starts no whole statement" := by
     simp only [stmtRow, early14, ↓reduceIte]
   unfold Takes
-  rw [steps, joining_edges, mkEdge_here stands (later_quiet stands kind (.inl rfl) (.inl rfl))]
+  rw [steps, exit_joining_edges, mkEdge_here stands (later_quiet stands kind (.inl rfl) (.inl rfl))]
   split
   · refine does_finish ⟨_, List.mem_singleton.2 rfl, rfl, rfl, rfl, [], [], [], [], [], a, held, {
       acts := ⟨[], rfl, .refl _⟩

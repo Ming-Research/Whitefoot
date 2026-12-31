@@ -123,7 +123,7 @@ theorem Here.join_step (h : Here R src m prior s f strand fn s0 st0 inputs)
   intro t events c ran _
   refine .inl (h.quiet_slots premises (by rw [phase]; rfl) ?_ row.listed ?_ (takes.1 _ _ _ ran))
   · intro e mem
-    rw [joining_edges, mkEdge_here h.stands (later_quiet h.stands kind (.inl rfl) (.inl rfl))] at mem
+    rw [exit_joining_edges, mkEdge_here h.stands (later_quiet h.stands kind (.inl rfl) (.inl rfl))] at mem
     obtain rfl := List.mem_singleton.1 mem
     exact ⟨rfl, h.named.symm, rfl, .inr (.inl rfl), rfl⟩
   · simp only [stmtRow, early14, ↓reduceIte] at ran
