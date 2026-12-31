@@ -1747,7 +1747,7 @@ site. Revival restores the array contents but not the earlier selection. A
 failure names the first requirement the run misses. -/
 private def transferRun (skip moved : Bool) : Except String Unit := do
   let need := fun (what : String) (held : Bool) => (if held then .ok () else .error what : Except String Unit)
-  let body := if skip then [DerivedSites.array "localArray" 3, "    set r = &localArray;"]
+  let body := if skip then [DerivedSites.array "local_array" 3, "    set r = &local_array;"]
     else ["    set r = &b;"] ++
       (if moved then ["    let old = move b;", "    set b = move old;"] else [])
   let src := text [] ([DerivedSites.array "a" 3, DerivedSites.array "b" 3,

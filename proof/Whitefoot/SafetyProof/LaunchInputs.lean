@@ -461,12 +461,12 @@ theorem PreparedReads.afterReturn {w : MemberAt} {own a : ActId}
   · obtain ⟨v, get, result⟩ :=
       DescribeProof.Loop.handBack_lookup plain ran outer (scope x hx) sent
     rw [result]
-    simp only [if_pos sent] at input
+    simp only [ite_eq_left sent] at input
     exact input v get
   · rw [((DescribeProof.Loop.handBack plain ran).2.keeps _ (by
       intro y hy eq
       exact sent ((Root.binding.inj eq).2.symm ▸ hy)))]
-    simpa only [if_neg sent] using input
+    simpa only [ite_eq_right sent] using input
 
 #print axioms PreparedReads.afterReturn
 

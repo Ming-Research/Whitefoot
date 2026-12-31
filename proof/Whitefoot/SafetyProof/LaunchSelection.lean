@@ -266,7 +266,7 @@ theorem Trail.handBack {h : Holder R.BodyTy} {srcRoot dst : Root} {ts : List Pla
   refine ⟨origin, fun candidate index => ?_⟩
   simp only [handBackUse, Bool.and_eq_true, decide_eq_true_eq, useAt_iff targets]
   exact ⟨fun test => ⟨test.2.1, test.2.2.1⟩, fun same =>
-    ⟨⟨⟨sent, rfl, rfl, inner⟩, rfl, rfl, kept⟩, same.1, same.2, outer⟩⟩
+    ⟨⟨⟨sent, trivial, trivial, inner⟩, trivial, trivial, kept⟩, same.1, same.2, outer⟩⟩
 
 #print axioms Trail.handBack
 
