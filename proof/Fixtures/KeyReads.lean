@@ -113,6 +113,17 @@ private def nestedSlice (i : Sym) : RPlace T :=
    originsOk [(6, nestedSlice 5)] [(5, "k"), (5, "k")]]
   [false, false, false, false, false, false, false]
 
+-- Reading a computed offset must not replace the read of a saved
+-- binding or reuse the symbol of an already captured key.
+private def offsetOrigins (ids : List Sym) : Bool :=
+  callsTyped cells [{ locals := [("k", "Range<u8>", .ref), ("bytes", "Array<u8>", .own),
+    ("n", "u64", .own)], syms := [(3, "k")], directKeys := [(5, emptySlice)],
+    inlineOffsets := ids.map fun i => (i, B "n") }]
+
+#eval expectEq "computed offsets have distinct capture symbols"
+  ([[6,7], [3], [5], [6,6]].map offsetOrigins)
+  [true, false, false, false]
+
 /-- The outer table remains live in every case. Only the inner
 operand changes validity, even when it supplies an empty key. -/
 private def nestedIssue (saved live : Bool) : Option String :=

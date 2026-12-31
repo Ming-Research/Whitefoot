@@ -227,7 +227,7 @@ private theorem liftInputs {c : Ctx T} {a : AState T} {k l f g : Sym → List (S
     have absent : ¬ ∃ q ∈ (match step with | .key i => ks i | x => x.syms.flatMap fs), extra q := by
       rintro ⟨q,hq,hx⟩
       exact hit ⟨q, List.mem_flatMap.mpr ⟨step,inside,hq⟩,hx⟩
-    rw [e] at h ⊢
+    rw [e] at h
     cases step with
     | key i => exact (keys i h).resolve_right absent
     | range _ lo hi =>
