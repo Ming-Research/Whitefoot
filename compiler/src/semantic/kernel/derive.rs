@@ -717,19 +717,18 @@ pub(crate) fn meeting(
     meeting_with(state, point, iterations, reached, &[], condition)
 }
 
-/// Whether two steps surely meet where `condition` holds, as [`meeting`]
-/// answers `Refuted`, asked first of the part of the problem connected to the
-/// condition: where that part does not derive the condition the answer is no,
-/// though the whole problem might. So a condition most problems leave open
-/// costs no search of the facts that do not name its operands.
+/// Whether steps of two adjacent statements surely meet at `point` where
+/// `condition` holds, as [`meeting`] answers `Refuted`, asked first of the
+/// part of the problem connected to the condition: where that part does not
+/// derive the condition the answer is no, though the whole problem might. So a
+/// condition most problems leave open costs no search of the facts that do not
+/// name its operands.
 pub(crate) fn surely_meeting(
     state: &mut State<'_>,
     point: Point,
-    iterations: Option<&CountedLoop>,
-    reached: &[(u8, Point)],
     condition: &(Condition, (u8, u8)),
 ) -> Result<bool, StateFailure> {
-    let (point, mut former) = meeting_former(state, point, iterations, reached, &[])?;
+    let (point, mut former) = meeting_former(state, point, None, &[], &[])?;
     let (all, failing) = meeting_sides(&mut former, condition)?;
     let formed = close(former, Closing::Sides((all, failing.clone())))?
         .ok_or_else(|| StateFailure("a permission problem has an unsupported range clause".to_owned()))?;
