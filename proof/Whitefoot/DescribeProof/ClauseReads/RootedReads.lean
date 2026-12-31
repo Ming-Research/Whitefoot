@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.ClauseReads.OwedReads
-import Whitefoot.StateProof.Header.Invariants
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.OwedReads
+public import Whitefoot.StateProof.Header.Invariants
 
 /-!
 # The reads of a clause whose reads begin among some names (part L8, #2189)
@@ -11,6 +13,9 @@ form (`stated_named`), and the clause reads through names of `D` only
 name (`uses_through`). The same holds of each read whose definedness the clause
 owes, as the clause `readClause` that has the read alone.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ClauseRoots

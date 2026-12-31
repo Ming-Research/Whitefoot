@@ -1,7 +1,12 @@
-import Whitefoot.CallProof.MemberRedirect
-import Whitefoot.SiteViewsFormed
+module
+
+public import Whitefoot.CallProof.MemberRedirect
+public import Whitefoot.SiteViewsFormed
 
 /-! # The original binding of a cell on the actual path [PAR-4] -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 

@@ -1,6 +1,11 @@
-import Whitefoot.ReadProgram.Aggregates
+module
+
+public import Whitefoot.ReadProgram.Aggregates
 
 /-! # Several results use the synthetic declaration of the callable -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram.Laws
 open L3

@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.Expressions.Borrows
-import Whitefoot.DescribeProof.Forms.AtomicTaken
-import Whitefoot.DescribeProof.Forms.Stores
-import Whitefoot.DescribeProof.Forms.WaitingEdge
-import Whitefoot.DescribeProof.OwnWriteHistory
+module
+
+public import Whitefoot.DescribeProof.Expressions.Borrows
+public import Whitefoot.DescribeProof.Forms.AtomicTaken
+public import Whitefoot.DescribeProof.Forms.Stores
+public import Whitefoot.DescribeProof.Forms.WaitingEdge
+public import Whitefoot.DescribeProof.OwnWriteHistory
 
 /-!
 # The acts that open an atomic block (part L8, #2123)
@@ -16,6 +18,9 @@ for the object's state, and which counts references as valid as the trace does
 (`openings_taken`). That the write of a binding ends no reference valid in the
 trace is a hypothesis (`Opens`), which `waiting_binder` gives.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

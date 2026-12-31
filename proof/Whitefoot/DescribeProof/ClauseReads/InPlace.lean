@@ -1,4 +1,6 @@
-import Whitefoot.Rows
+module
+
+public import Whitefoot.Rows
 
 /-!
 # A call made in place is passed values only (part L8)
@@ -11,6 +13,9 @@ the call's own evaluation, a first part of the calling row's events
 (`CalledInPlace`, `RowWalks.lean`). An item that has a row apply an operation
 to a reference states also which root of that history its parameter is read at.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.SerialBelow
-import Whitefoot.ConcurrencyProof.FrameReads
+module
+
+public import Whitefoot.ConcurrencyProof.SerialBelow
+public import Whitefoot.ConcurrencyProof.FrameReads
 
 /-!
 # A row outside every open site
@@ -10,6 +12,9 @@ apart from an open site's starter so accesses nothing in the site's region
 (`Covers.untouched`), and the row runs alike from the stores of the two levels
 (`outsideRow`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.SerialSites
 

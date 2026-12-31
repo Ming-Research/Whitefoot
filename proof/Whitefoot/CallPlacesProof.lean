@@ -1,6 +1,11 @@
-import Whitefoot.CallPlaces
+module
+
+public import Whitefoot.CallPlaces
 
 /-! # From corresponding actuals to the write listing used by chapter 8 -/
+
+@[expose] public section
+
 
 namespace Kernel.CallPlaces
 

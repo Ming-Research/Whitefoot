@@ -1,11 +1,16 @@
-import Whitefoot.LaunchViewsProof
-import Whitefoot.ReferenceLedger
-import Whitefoot.SafetyProof.SelectedPrefix
+module
+
+public import Whitefoot.LaunchViewsProof
+public import Whitefoot.ReferenceLedger
+public import Whitefoot.SafetyProof.SelectedPrefix
 
 /-! # The ledger along one execution [REF-1]
 
 Keep the source of every step. A cut uses the very same assignment on
 machines, even if some other execution ends at the same machine. -/
+
+@[expose] public section
+
 
 namespace Kernel.Ledger
 
@@ -148,7 +153,7 @@ private theorem stepHeader {L : Ledger} {m next : Machine SourcePt} {s : StepSou
       · exact .inl ⟨b, old⟩
       · exact .inr ⟨f, w, rfl, atFrame, fresh⟩
 
-private theorem OnPrefix.savedBefore (h : OnPrefix c env ms src n history)
+theorem OnPrefix.savedBefore (h : OnPrefix c env ms src n history)
     {a : ActId} {key : String} {e : LastBound} (saved : (history (ms n)).headers a key = some e) :
     ∃ i < n, ∃ f w, rowFrame? (ms i) (src i) = some f ∧
       flowOf c.code.base.params c.code.base.source f.point = some w ∧

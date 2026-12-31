@@ -1,5 +1,7 @@
-import Whitefoot.StateProof.CallWrites
-import Whitefoot.StateProof.Header.Stored
+module
+
+public import Whitefoot.StateProof.CallWrites
+public import Whitefoot.StateProof.Header.Stored
 
 /-!
 # A write at a listed place is below its root (STATE-5, #2265)
@@ -10,6 +12,9 @@ the write reaches it: along a path of the root (`direct_inside`), through a
 reference (`through_inside`), or as an entry of a call's row (`row_inside`).
 Such a write needs the root's value and leaves one.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

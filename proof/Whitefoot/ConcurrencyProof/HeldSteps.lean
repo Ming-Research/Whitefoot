@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.SettledRows
-import Whitefoot.ConcurrencyProof.HeldEnds
-import Whitefoot.OwnProofs.HandleCount
+module
+
+public import Whitefoot.ConcurrencyProof.SettledRows
+public import Whitefoot.ConcurrencyProof.HeldEnds
+public import Whitefoot.OwnProofs.HandleCount
 
 /-! # What a step is over runs that differ at cells and temporaries
 
@@ -18,6 +20,9 @@ together (`follow_held`).
 Nothing here formalizes a sentence of the specification: it is proof machinery
 for the comparison of runs in part L12 (#2186).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace Varied

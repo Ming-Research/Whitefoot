@@ -1,5 +1,7 @@
-import Whitefoot.SafetyProof.PrefixInduction
-import Whitefoot.OwnProofs.Interface
+module
+
+public import Whitefoot.SafetyProof.PrefixInduction
+public import Whitefoot.OwnProofs.Interface
 
 /-! # Choices along one execution
 
@@ -7,6 +9,9 @@ The sequence records machines, but not which source supplied each edge.
 A restriction keeps both functions, including when different executions
 end at the same machine. Only indices within the bound are inspected.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

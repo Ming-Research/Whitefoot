@@ -1,14 +1,19 @@
-import Whitefoot.SafetyProof.SelectedLanding
-import Whitefoot.LaunchKeys
-import Whitefoot.CallProof.Walks
-import Whitefoot.LaunchPrefix
-import Whitefoot.QueryAnswers
+module
+
+public import Whitefoot.SafetyProof.SelectedLanding
+public import Whitefoot.LaunchKeys
+public import Whitefoot.CallProof.Walks
+public import Whitefoot.LaunchPrefix
+public import Whitefoot.QueryAnswers
 
 /-! # Calls at a pending launch [EFF-5, SAFE-2]
 
 The selected sequence fixes both readings. Its last machine may already
 have a loop view. The call proof reads only the nodes and the incoming
 steps, leaving the site's own judgment to the launch proof. -/
+
+@[expose] public section
+
 
 namespace Kernel
 

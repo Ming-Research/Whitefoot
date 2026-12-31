@@ -1,5 +1,7 @@
-import Whitefoot.LaunchObservations
-import Whitefoot.SiteViewsFormed
+module
+
+public import Whitefoot.LaunchObservations
+public import Whitefoot.SiteViewsFormed
 
 /-! # The source of both member keys [PAR-1]
 
@@ -7,9 +9,12 @@ A nested grant can extend the path picked for an access. Its prefix
 still belongs to the launching site. Accumulation changes the use of
 a place but leaves that path intact. -/
 
+@[expose] public section
+
+
 namespace Kernel.LaunchFrame
 
-private def NamedAccess (c : MemberCtx) (a : FootAccess SitePlace) : Prop :=
+def NamedAccess (c : MemberCtx) (a : FootAccess SitePlace) : Prop :=
   ∀ p, a.place = some p → p.path.take p.depth = c.outer ∧ p.withheld = c.withheld
 
 private theorem best (outer : List SoloMember) (xs : List (List SoloMember))

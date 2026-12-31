@@ -1,6 +1,8 @@
-import Whitefoot.ReadTrees
-import Whitefoot.SyntaxProof.Compose
-import Whitefoot.SyntaxProof.DeliveryTrees
+module
+
+public import Whitefoot.ReadTrees
+public import Whitefoot.SyntaxProof.Compose
+public import Whitefoot.SyntaxProof.DeliveryTrees
 
 /-!
 # What holds of a readable tree
@@ -9,6 +11,9 @@ A tree a record derives is readable (`readable_of_derived`). A name the reader
 gives is spelled as no fixed word, and it satisfies the terminal of its shape
 alone (`given_terminal`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadTrees
 
@@ -103,7 +108,7 @@ end
 
 /-! ## The spans of tokens -/
 
-private def segment (kind : RecordKind) (bs : Bytes) (p : Nat × Nat) :=
+def segment (kind : RecordKind) (bs : Bytes) (p : Nat × Nat) :=
   judgeSegment kind p.1 ((bs.drop p.1).take (p.2 - p.1))
 
 /-- The tokens of a record's segments are each there once and have a width. -/

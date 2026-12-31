@@ -1,5 +1,7 @@
-import Whitefoot.SyntaxProof.Shared
-import Whitefoot.SyntaxProof.ShapeCert
+module
+
+public import Whitefoot.SyntaxProof.Shared
+public import Whitefoot.SyntaxProof.ShapeCert
 
 /-!
 # The proofs of the grammar's shape
@@ -17,6 +19,9 @@ pieces of the proofs", names every piece's statements and premises.
 Every lemma here is private: other pieces prove facts about the same shared
 definitions, and the library's root imports every piece.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -93,14 +98,14 @@ private theorem ruleSteps_spec {a : Nat} {rhs : List ISym} (h : shapeRuleSteps a
 /-- A lowered tree of no token is of a nullable nonterminal and takes at most
 its bound; a tree of `n` tokens takes at most `4096 * n` steps less its
 symbol's rank. -/
-private def StepsInv (t : LTree) : Prop :=
+def StepsInv (t : LTree) : Prop :=
   (t.yield = [] ∧ ∃ a, t.sym = .n a ∧ shapeNul a = true ∧ t.steps ≤ shapeEps a ∧ shapeEps a ≤ 4095) ∨
     t.steps + shapeRank t.sym ≤ 4096 * t.yield.length
 
 /-- Lowered trees one after the other: all of no token, within their
 symbols' bounds; one of tokens, the rest nullable; or two or more of tokens,
 which leaves twice the least rank. -/
-private def StepsListInv (ks : List LTree) : Prop :=
+def StepsListInv (ks : List LTree) : Prop :=
   (LTree.yieldList ks = [] ∧ shapeAllNul (ks.map LTree.sym) = true ∧
       LTree.stepsList ks ≤ shapeSumEps (ks.map LTree.sym)) ∨
     (∃ k1 k k2, ks = k1 ++ k :: k2 ∧ shapeAllNul (k1.map LTree.sym) = true ∧

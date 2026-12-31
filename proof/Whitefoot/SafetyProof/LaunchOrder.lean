@@ -1,8 +1,10 @@
-import Whitefoot.SafetyProof.Contexts
-import Whitefoot.SafetyProof.PrefixInduction
-import Whitefoot.ConcurrencyProof.LaunchAccesses
-import Whitefoot.LaunchPrefix
-import Whitefoot.SafetyProof.SequentialArrivals
+module
+
+public import Whitefoot.SafetyProof.Contexts
+public import Whitefoot.SafetyProof.PrefixInduction
+public import Whitefoot.ConcurrencyProof.LaunchAccesses
+public import Whitefoot.LaunchPrefix
+public import Whitefoot.SafetyProof.SequentialArrivals
 
 /-! # Race freedom at the end of an execution prefix
 
@@ -10,6 +12,9 @@ A launch used in a denotation precedes the destination strictly, even
 when it is the very step into that destination. Site fit and waits also
 inspect the destination. The count there comes from arrival, before the
 facts of any outgoing launch are needed. -/
+
+@[expose] public section
+
 
 namespace Kernel.PrefixInduction
 open ReadyArrivalsProof

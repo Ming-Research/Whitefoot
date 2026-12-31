@@ -1,10 +1,15 @@
-import Whitefoot.OwnProofs.NamedRows
+module
+
+public import Whitefoot.OwnProofs.NamedRows
 
 /-! # Realizing the source reading of an ordered row
 
 The access evidence is indexed by the original prefix. The construct
 still owes the control, releases, writes and sources of formations.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.NamedRows
 

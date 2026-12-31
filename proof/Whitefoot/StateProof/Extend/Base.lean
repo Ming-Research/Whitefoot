@@ -1,4 +1,6 @@
-import Whitefoot.StateProof.Values
+module
+
+public import Whitefoot.StateProof.Values
 
 /-!
 # What the proofs of `TransfersExtend` share: well-formed states, and what adding to one keeps
@@ -29,6 +31,9 @@ does (`StateLaws.const_names`), and only the read of a version begins with
 The lemmas are in `Kernel.StateProof.Extend`, apart from those of the pieces
 that prove what each transfer covers.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

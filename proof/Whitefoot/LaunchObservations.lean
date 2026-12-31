@@ -1,12 +1,17 @@
-import Whitefoot.LaunchPrefix
-import Whitefoot.SoloOffsets
-import Whitefoot.LaunchQuotients
+module
+
+public import Whitefoot.LaunchPrefix
+public import Whitefoot.SoloOffsets
+public import Whitefoot.LaunchQuotients
 
 /-! # Comparing the two solo observations at a launch [PAR-1, PAR-2]
 
 The order is determined by the two member indices. Each member uses its own
 last reads and its current local header records. All other offsets use the ledger
 at the pending launch, including the two endpoints of an empty range. -/
+
+@[expose] public section
+
 
 namespace Kernel.LaunchFrame
 

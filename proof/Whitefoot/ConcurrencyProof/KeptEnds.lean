@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.CommutingSteps
-import Whitefoot.ConcurrencyProof.RowSplits
-import Whitefoot.SafetyMachine
+module
+
+public import Whitefoot.ConcurrencyProof.CommutingSteps
+public import Whitefoot.ConcurrencyProof.RowSplits
+public import Whitefoot.SafetyMachine
 
 /-!
 # A step that ends the execution stays one after another strand's (#779)
@@ -20,6 +22,9 @@ no host effect has a turn once it is due.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.KeptEnds
 

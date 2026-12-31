@@ -1,9 +1,14 @@
-import Whitefoot.LaunchSteps
+module
+
+public import Whitefoot.LaunchSteps
 
 /-! # Instantiating a quotient bound in the launch frame [OP-17, DER-1]
 
 Only the bound variable is replaced. In particular, evaluating an Ok
 payload still requires the original route and its reads. -/
+
+@[expose] public section
+
 
 namespace Kernel.LaunchQuotient
 
@@ -166,9 +171,9 @@ def Families (old : List Fact) : Prop :=
     c.binders = [⟨name, tK 0, tK (2 ^ 64)⟩] ∧
     (∀ g ∈ c.guards, Comparison name g) ∧ (∀ r ∈ c.concl, Comparison name r)
 
-private abbrev Pending := Fact × RangeClause × String × Der.Atom × List Nat
+abbrev Pending := Fact × RangeClause × String × Der.Atom × List Nat
 
-private def Queued (old : List Fact) (rows : List Pending) : Prop :=
+def Queued (old : List Fact) (rows : List Pending) : Prop :=
   ∀ row ∈ rows, row.1 ∈ old ∧ ∃ q, rowFamily row.1 = some (row.2.1, row.2.2.1, q)
 
 /-- A failed translation can skip a family but cannot create one. The

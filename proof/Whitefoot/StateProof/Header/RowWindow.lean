@@ -1,5 +1,7 @@
-import Whitefoot.StateProof.Header.Overlaid
-import Whitefoot.StateProof.Header.Written
+module
+
+public import Whitefoot.StateProof.Header.Overlaid
+public import Whitefoot.StateProof.Header.Written
 
 /-!
 # The window supplied by an operation table row (STATE-3, STATE-5)
@@ -8,6 +10,9 @@ The unique selected target supplies the window in the operand list.
 The row law compares its replacement with that operand. The location
 of the target translates this comparison to the root's coordinates.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

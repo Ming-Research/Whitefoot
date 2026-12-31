@@ -1,10 +1,15 @@
-import Whitefoot.LaunchQuotients
-import Whitefoot.SiteViewsFormed
+module
+
+public import Whitefoot.LaunchQuotients
+public import Whitefoot.SiteViewsFormed
 
 /-! # The judge of a certified launch [PAR-3]
 
 The fallback judge also accepts an empty list. Recover the loop from the
 view and use permission at the source of the actual table lookup. -/
+
+@[expose] public section
+
 
 namespace Kernel.LaunchFrame
 

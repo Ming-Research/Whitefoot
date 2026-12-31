@@ -1,19 +1,24 @@
-import Whitefoot.ReadProgram.RowReading
-import Whitefoot.ReadProgram.RowSelection
-import Whitefoot.ReadProgram.ParallelLaws
+module
+
+public import Whitefoot.ReadProgram.RowReading
+public import Whitefoot.ReadProgram.RowSelection
+public import Whitefoot.ReadProgram.ParallelLaws
 
 /-! # Transport of operation results to the reader's cells -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram.Laws
 open L3
 local instance : DecidableEq Ty := Ty.decEq
 
-private abbrev base := actualCells (Inventory.of []) segmentOps.lengths
+abbrev base := actualCells (Inventory.of []) segmentOps.lengths
 
-private def Same (cells : TypeCells Ty) (t : Ty) : Prop :=
+def Same (cells : TypeCells Ty) (t : Ty) : Prop :=
   ∀ n v, fitsF cells n t v [] = fitsF base n t v []
 
-private abbrev extended (rest : List (DeclId × Decl)) (order : EntryOrder) :=
+abbrev extended (rest : List (DeclId × Decl)) (order : EntryOrder) :=
   { actualCells ⟨Prelude.decls ++ rest⟩ segmentOps.lengths with entryOrder := order }
 
 variable (rest : List (DeclId × Decl)) (order : EntryOrder)
@@ -38,7 +43,7 @@ private theorem scalar {t : Ty} (prim : isPrimitive t = true) : Same (extended r
       (rows ⟨Prelude.decls ++ rest⟩ (Inventory.of []))
   exact scalarSame yes yes' no rfl
 
-private structure EnumCells (tc : TypeCells Ty) (t : Ty) (vs : List (List Ty)) : Prop where
+structure EnumCells (tc : TypeCells Ty) (t : Ty) (vs : List (List Ty)) : Prop where
   prim : tc.primitive t = false
   handle : tc.handle t = false
   entry : (tc.entryView t).isNone = true

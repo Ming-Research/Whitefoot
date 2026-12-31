@@ -1,5 +1,7 @@
-import Whitefoot.TypeProof.Rows
-import Whitefoot.TypeProof.ScopeTypes
+module
+
+public import Whitefoot.TypeProof.Rows
+public import Whitefoot.TypeProof.ScopeTypes
 
 /-! # TYPE-9 placement
 
@@ -8,6 +10,9 @@ to be checked. Each comes from a finite path. Conversely, at a fixed point
 an accepted type stays accepted along every such path, even when the set
 of instantiated types is infinite.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.Placement
 
@@ -55,7 +60,7 @@ private theorem replay (decls : Declarations inv) (ok : ArgumentType inv ctx nc 
       exact List.mem_map.mpr ⟨(y, b), mem, rfl⟩
     | _ => cases mem
 
-private def variables (n : Nat) := (List.range n).map Ty.param
+def variables (n : Nat) := (List.range n).map Ty.param
 
 private theorem variables_get (n j : Nat) :
     (variables n).getD j (.param j) = .param j := by
@@ -191,9 +196,9 @@ private theorem instances : PlacementHoldsInInstances := by
 
 /-! ## Reading the two folds in a summary -/
 
-private abbrev Key := DeclId × Cap
-private abbrev code (j : Nat) (s : ValuePlace) := j * siteCount + s.idx
-private abbrev atSite (inv : Inventory) (S : PlaceTable) (t : Ty) (s : ValuePlace) :=
+abbrev Key := DeclId × Cap
+abbrev code (j : Nat) (s : ValuePlace) := j * siteCount + s.idx
+abbrev atSite (inv : Inventory) (S : PlaceTable) (t : Ty) (s : ValuePlace) :=
   (placeSums inv S t).getD s.idx {}
 
 private theorem at_index {α : Type} (f : ValuePlace → α) (s : ValuePlace) (d : α) :
@@ -214,7 +219,7 @@ private theorem unique_code {i j : Nat} (eq : code i s = code j p) : i = j ∧ s
   rw [b, at_index] at h
   exact h
 
-private def argument (inv : Inventory) (S : PlaceTable) (ts : List Ty) (n : Nat) : PlaceSum :=
+def argument (inv : Inventory) (S : PlaceTable) (ts : List Ty) (n : Nat) : PlaceSum :=
   ((placeSumsList inv S ts).getD (n / siteCount) []).getD (n % siteCount) {}
 
 private theorem arg_at (S : PlaceTable) (j : Nat) (s : ValuePlace) (hj : j < ts.length) :
@@ -228,10 +233,10 @@ private theorem arg_at (S : PlaceTable) (j : Nat) (s : ValuePlace) (hj : j < ts.
     List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_eq_getElem hj,
     Option.map_some, Option.getD_some]
 
-private def specialize (a : PlaceSum) (ts : List Ty) (cs : List CArg) (fs : List FnTy) : PlaceSum :=
+def specialize (a : PlaceSum) (ts : List Ty) (cs : List CArg) (fs : List FnTy) : PlaceSum :=
   { refused := a.refused.map fun (u, p) => (u.subst ts cs fs, p) }
 
-private def combine {α : Type} (f : α → PlaceSum) (start : PlaceSum) (xs : List α) :=
+def combine {α : Type} (f : α → PlaceSum) (start : PlaceSum) (xs : List α) :=
   xs.foldl (fun acc x => acc.join (f x)) start
 
 private theorem named (S : PlaceTable) (s : ValuePlace) :
@@ -246,7 +251,7 @@ private theorem param (inv : Inventory) (S : PlaceTable) (j : Nat) (s : ValuePla
     atSite inv S (.param j) s = { needs := [code j s] } := by
   rw [atSite, placeSums, at_index]
 
-private def found (inv : Inventory) (S : PlaceTable) (k : Key) :=
+def found (inv : Inventory) (S : PlaceTable) (k : Key) :=
   combine (fun x : Ty × ValuePlace => atSite inv S x.1 x.2) {}
     (placeStepTys inv (keyTy inv k))
 
@@ -291,12 +296,12 @@ private theorem mem_union (i : Nat) (xs ys : List Nat) :
 
 /-! ## Every fact accumulated by the iteration has a path -/
 
-private structure Sound (inv : Inventory) (t : Ty) (s : ValuePlace) (a : PlaceSum) : Prop where
+structure Sound (inv : Inventory) (t : Ty) (s : ValuePlace) (a : PlaceSum) : Prop where
   fault : ∀ u p, a.refused = some (u, p) →
     PlaceReach inv t s u p ∧ (rowOf inv u).placement.admits p = false
   need : ∀ n ∈ a.needs, ∃ j p, n = code j p ∧ PlaceReach inv t s (.param j) p
 
-private def TableSound (inv : Inventory) (S : PlaceTable) : Prop :=
+def TableSound (inv : Inventory) (S : PlaceTable) : Prop :=
   ∀ k ∈ keys inv, ∀ ctx nc, ArgumentType inv ctx nc (keyTy inv k) →
     ∀ s, Sound inv (keyTy inv k) s (S.get k)
 
@@ -315,7 +320,7 @@ private theorem own_sound : Sound inv t s (ownPlaceSum inv t s) := by
     cases h
     exact ⟨.refl _ _, by simpa using no⟩
 
-private theorem Sound.join (ha : Sound inv t s a) (hb : Sound inv t s b) :
+theorem Sound.join (ha : Sound inv t s a) (hb : Sound inv t s b) :
     Sound inv t s (a.join b) := by
   constructor
   · intro v q eq
@@ -327,7 +332,7 @@ private theorem Sound.join (ha : Sound inv t s a) (hb : Sound inv t s b) :
   · intro n hn
     exact ((mem_union n a.needs b.needs).mp hn).elim (ha.need n) (hb.need n)
 
-private theorem Sound.fold {α : Type} {f : α → PlaceSum} {xs : List α}
+theorem Sound.fold {α : Type} {f : α → PlaceSum} {xs : List α}
     (start : Sound inv t s a) (next : ∀ x ∈ xs, Sound inv t s (f x)) :
     Sound inv t s (combine f a xs) := by
   unfold combine
@@ -337,7 +342,7 @@ private theorem Sound.fold {α : Type} {f : α → PlaceSum} {xs : List α}
     exact ih (start.join (next x List.mem_cons_self))
       (fun y hy => next y (List.mem_cons_of_mem x hy))
 
-private theorem Sound.before (path : PlaceReach inv t s u p) (h : Sound inv u p a) :
+theorem Sound.before (path : PlaceReach inv t s u p) (h : Sound inv u p a) :
     Sound inv t s a := by
   constructor
   · intro v q eq
@@ -475,7 +480,7 @@ private theorem fault : PlaceFaultReached := by
 /-! ## At a fixed point an accepted type admits each reachable place -/
 
 /-- A summary with no refusal whose demands meet a given condition. -/
-private def Clear (P : Nat → ValuePlace → Prop) (a : PlaceSum) : Prop :=
+def Clear (P : Nat → ValuePlace → Prop) (a : PlaceSum) : Prop :=
   a.refused = none ∧ ∀ j p, code j p ∈ a.needs → P j p
 
 variable {P : Nat → ValuePlace → Prop}
@@ -532,7 +537,7 @@ private theorem named_clear (decls : Declarations inv) (table : TableSound inv S
 /-- A direct query or a specialization of a query whose demanded
 arguments themselves have evidence. An unchanged type is kept as is:
 even an empty const substitution can fold a written operation. -/
-private inductive Good (inv : Inventory) (S : PlaceTable) : Ty → ValuePlace → Prop where
+inductive Good (inv : Inventory) (S : PlaceTable) : Ty → ValuePlace → Prop where
   | direct {t : Ty} {s : ValuePlace} (ok : Applied inv t)
       (pass : (atSite inv S t s).refused = none) : Good inv S t s
   | inst {t : Ty} {s : ValuePlace} (σ : List Ty) (ρ : List CArg) (φ : List FnTy) (ok : Applied inv t)
@@ -540,7 +545,7 @@ private inductive Good (inv : Inventory) (S : PlaceTable) : Ty → ValuePlace �
       (args : ∀ j p, code j p ∈ (atSite inv S t s).needs → Good inv S (σ.getD j (.param j)) p) :
       Good inv S (t.subst σ ρ φ) s
 
-private def Children (inv : Inventory) (S : PlaceTable) (t : Ty) : Prop :=
+def Children (inv : Inventory) (S : PlaceTable) (t : Ty) : Prop :=
   ∀ u p, (u, p) ∈ placeStepTys inv t → Good inv S u p
 
 /-- Stability sends a key's demands down to all the children of its

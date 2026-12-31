@@ -1,7 +1,9 @@
-import Whitefoot.FirstCaseDivision
-import Whitefoot.FirstCaseProof.Segments
-import Whitefoot.SyntaxProof.Compose
-import Whitefoot.SyntaxProof.LiteralRecord
+module
+
+public import Whitefoot.FirstCaseDivision
+public import Whitefoot.FirstCaseProof.Segments
+public import Whitefoot.SyntaxProof.Compose
+public import Whitefoot.SyntaxProof.LiteralRecord
 
 /-!
 # The division variants of the first case parse
@@ -19,6 +21,9 @@ statement's guard, come before `fn main`, so its line starts at 233 in the
 guarded variant and at 212 in the unguarded one, and the bytes end at 710 and
 689.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

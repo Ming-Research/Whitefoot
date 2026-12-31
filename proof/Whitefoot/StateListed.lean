@@ -1,4 +1,6 @@
-import Whitefoot.StateCall
+module
+
+public import Whitefoot.StateCall
 
 /-!
 # Whether a loop's header lists what its body writes (STATE-5)
@@ -11,6 +13,9 @@ so the state itself shows what an iteration writes: `State.listedVersions` goes
 through the nodes the body added, from the oldest on, and keeps those versions
 that differ from the entering one at listed places alone.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Forms.BoundRoots
-import Whitefoot.DescribeProof.Forms.SecondOperands
-import Whitefoot.DescribeProof.Forms.SecondValues
+module
+
+public import Whitefoot.DescribeProof.Forms.BoundRoots
+public import Whitefoot.DescribeProof.Forms.SecondOperands
+public import Whitefoot.DescribeProof.Forms.SecondValues
 
 /-!
 # A second row leaves its held bindings unselected (part L8, #2122)
@@ -12,6 +14,9 @@ reference. A single atom may be a borrow whose offset is a held value. Then the
 row writes the reference it formed (`ClosesOff`), and `spent_by_write` puts its
 places at bindings that still hold values.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

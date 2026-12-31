@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.SerialShared
-import Whitefoot.ConcurrencyProof.ReplayEffects
-import Whitefoot.ConcurrencyProof.StepActs
+module
+
+public import Whitefoot.ConcurrencyProof.SerialShared
+public import Whitefoot.ConcurrencyProof.ReplayEffects
+public import Whitefoot.ConcurrencyProof.StepActs
 
 /-!
 # The kind of a control, read from its result
@@ -10,6 +12,9 @@ controls of one kind (`kind_read`): an overlap site raises the count of sites,
 a call or a tail transfer the count of activations, a start the count of
 starts, a return leaves fewer frames, and a join leaves the strand joining.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.SerialControl
 

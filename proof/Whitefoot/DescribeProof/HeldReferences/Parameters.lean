@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Forms.Narrowing
-import Whitefoot.DescribeProof.HeldReferences.TypedOpen
+module
+
+public import Whitefoot.DescribeProof.Forms.Narrowing
+public import Whitefoot.DescribeProof.HeldReferences.TypedOpen
 
 /-!
 # Reference parameters along a transfer
@@ -8,6 +10,9 @@ The entry nodes remain in the state. Leaving a scope or opening an
 object can remove a record of a formal, but cannot add one. At a join
 we follow one input retained by the join, even if all are contradictory.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HeldReferences
 

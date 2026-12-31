@@ -1,4 +1,6 @@
-import Whitefoot.StateProof.Header.SavedInput
+module
+
+public import Whitefoot.StateProof.Header.SavedInput
 
 /-!
 # Keeping a location across a change of store [REF-1, STATE-6]
@@ -8,6 +10,9 @@ aggregates above it. Use the tags at proper prefixes from `KeepsWays`,
 and presence at the place itself from `ReferentThere`. The new size at
 each step is enough because the entire path still leads to a value.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.StateProof.NamedPlaces
 

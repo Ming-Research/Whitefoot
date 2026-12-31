@@ -1,12 +1,17 @@
-import Whitefoot.LaunchTargets
-import Whitefoot.LaunchPrefix
-import Whitefoot.DescribeProof.RootTypes.Roots
-import Whitefoot.SafetyPremises.Common
+module
+
+public import Whitefoot.LaunchTargets
+public import Whitefoot.LaunchPrefix
+public import Whitefoot.DescribeProof.RootTypes.Roots
+public import Whitefoot.SafetyPremises.Common
 
 /-! # Loop targets shared between the two readings [REF-1, OWN-7]
 
 A site uses a printed source position, while a body uses a numbered
 node. Keep both keys, including when the body node is zero. -/
+
+@[expose] public section
+
 
 namespace Kernel.LaunchTarget
 
@@ -224,7 +229,7 @@ theorem witnessHeader {R : Reader} (w : Witness R)
       (siteReading (R.started src start received) env history).targets m f (0, targetName p x) :=
   sharedHeader (w.targets m f) _ p x
 
-private noncomputable def sourceAs {Q T : Type} (places : Q = SitePlace) (types : T = String)
+noncomputable def sourceAs {Q T : Type} (places : Q = SitePlace) (types : T = String)
     (c : Started SiteCode) (env : Env) (history : Machine SourcePt → Ledger) :
     LaunchReading SourcePt Q T := by
   subst Q T

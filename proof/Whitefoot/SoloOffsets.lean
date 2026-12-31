@@ -1,10 +1,15 @@
-import Whitefoot.LaunchAnswers
-import Whitefoot.SafetyProof.MemberEntry
+module
+
+public import Whitefoot.LaunchAnswers
+public import Whitefoot.SafetyProof.MemberEntry
 
 /-! # The origin of offsets on a taken member's path [PAR-1, PAR-2]
 
 A read may precede the access. The suffix after that read has the same
 strand and ledger updates and no new observation of that offset. -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,10 +1,15 @@
-import Whitefoot.TypeProof.ArgumentPositions
+module
+
+public import Whitefoot.TypeProof.ArgumentPositions
 
 /-! # Written rows for the roots of the application walk
 
 A binding header precedes the declaration's type roots. A const
 parameter type follows the applications. Both offsets matter when a
 record has a binding and a type at the same site. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ArgumentExpansion
 

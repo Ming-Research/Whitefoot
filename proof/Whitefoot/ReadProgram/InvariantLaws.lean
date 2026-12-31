@@ -1,5 +1,10 @@
-import Whitefoot.ReadProgram.CarrierLaws
-import Whitefoot.ReadProgram.SourceProof
+module
+
+public import Whitefoot.ReadProgram.CarrierLaws
+public import Whitefoot.ReadProgram.SourceProof
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram.Declarations
 

@@ -1,8 +1,10 @@
-import Whitefoot.ConcurrencyProof.HandleWitness
-import Whitefoot.ConcurrencyProof.MemberHandles
-import Whitefoot.ConcurrencyProof.ObjectRoots
-import Whitefoot.ConcurrencyProof.RaceFree
-import Whitefoot.ConcurrencyProof.StorePut
+module
+
+public import Whitefoot.ConcurrencyProof.HandleWitness
+public import Whitefoot.ConcurrencyProof.MemberHandles
+public import Whitefoot.ConcurrencyProof.ObjectRoots
+public import Whitefoot.ConcurrencyProof.RaceFree
+public import Whitefoot.ConcurrencyProof.StorePut
 
 /-! # The places that hold a handle, and the creation of an object (#1931)
 
@@ -19,6 +21,9 @@ after a creation, which every later order out of the creation passes
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace HandlePlaces

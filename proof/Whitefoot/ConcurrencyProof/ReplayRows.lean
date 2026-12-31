@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.StorePut
-import Whitefoot.ConcurrencyProof.ReplayChildWrites
-import Whitefoot.OwnProofs.RowEdit
+module
+
+public import Whitefoot.ConcurrencyProof.StorePut
+public import Whitefoot.ConcurrencyProof.ReplayChildWrites
+public import Whitefoot.OwnProofs.RowEdit
 
 /-! # The child's row and the starter's beside it (#1615)
 
@@ -24,6 +26,9 @@ The store lemmas below give the relation's steps:
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine for part L12's replay.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ReplayRows

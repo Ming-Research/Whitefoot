@@ -1,13 +1,15 @@
-import Whitefoot.DescribeProof.Expressions.CallWalk
-import Whitefoot.DescribeProof.Expressions.CallPoints
-import Whitefoot.DescribeProof.ClauseReads.PassedTyped
-import Whitefoot.DescribeProof.EntryArrivals
-import Whitefoot.DescribeProof.Expressions.CallRows
-import Whitefoot.OwnProofs.ExitHistory
-import Whitefoot.OwnProofs.CallSteps
-import Whitefoot.OwnProofs.EntryKeySets
-import Whitefoot.OwnProofs.RowAgrees
-import Whitefoot.OwnProofs.SharesKept
+module
+
+public import Whitefoot.DescribeProof.Expressions.CallWalk
+public import Whitefoot.DescribeProof.Expressions.CallPoints
+public import Whitefoot.DescribeProof.ClauseReads.PassedTyped
+public import Whitefoot.DescribeProof.EntryArrivals
+public import Whitefoot.DescribeProof.Expressions.CallRows
+public import Whitefoot.OwnProofs.ExitHistory
+public import Whitefoot.OwnProofs.CallSteps
+public import Whitefoot.OwnProofs.EntryKeySets
+public import Whitefoot.OwnProofs.RowAgrees
+public import Whitefoot.OwnProofs.SharesKept
 
 /-!
 # What the row of a call takes (part L8, #2154)
@@ -18,6 +20,9 @@ names stand for after the acts of its edge (`entered_given`, `started_given`).
 A row that stops on the way, for a reason of an operation's, reached an
 undefined site of the edge: `arguments_row` says both.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CallTaken
 

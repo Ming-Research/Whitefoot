@@ -1,10 +1,15 @@
-import Whitefoot.SiteJudgesProof
-import Whitefoot.LaunchAnswers
+module
+
+public import Whitefoot.SiteJudgesProof
+public import Whitefoot.LaunchAnswers
 
 /-! # Separation steps at the two entries and at the two accesses [PAR-3]
 
 Formation checks even the steps inactive at this instance. Only the
 remaining steps need sources, all from the same entering frame. -/
+
+@[expose] public section
+
 
 namespace Kernel.CertifiedAt
 

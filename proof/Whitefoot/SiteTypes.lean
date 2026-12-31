@@ -1,7 +1,9 @@
-import Whitefoot.SecondCaseState
-import Whitefoot.TypeArguments
-import Whitefoot.ReadRecords.Items
-import Whitefoot.DeclaredInvariants
+module
+
+public import Whitefoot.SecondCaseState
+public import Whitefoot.TypeArguments
+public import Whitefoot.ReadRecords.Items
+public import Whitefoot.DeclaredInvariants
 
 /-!
 # Declarations at sites of a single source
@@ -11,6 +13,9 @@ each back in its item for the record reader. Keep that tree beside the view:
 the view supplies typed signatures and identities, the tree the invariant
 bodies. Visibility outside this module is immaterial to this reading.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -27,20 +32,20 @@ structure SiteTypes where
 
 namespace SiteTypes
 
-private def file : Modules.FileId := ([], "source.wf")
+def file : Modules.FileId := ([], "source.wf")
 
 -- Only declaration lookup and elaboration are asked of this bundle. Neither
 -- uses the module heap walk or the inventory of operation spellings.
-private def modules : Modules.Params where
+def modules : Modules.Params where
   ownStorageOnHeap _ := false
   partStep _ := []
 
-private def typing : L3Params := { opNames := [] }
+def typing : L3Params := { opNames := [] }
 
 /-- A bundle by itself lacks the std graph. Use the ordinary elaborator
 for each readable subtree. When a host name needs the inventory, rebuild
 its enclosing constructors from the same TYPE-6 lookup and FN-2 arguments. -/
-private def linkedType (inv : Inventory) (src : Source) (sc : NameScope) :
+def linkedType (inv : Inventory) (src : Source) (sc : NameScope) :
     Nat → Modules.TyW → Option Ty
   | 0, _ => none
   | fuel + 1, w => do
@@ -268,7 +273,7 @@ def sharedFree (d : SiteTypes) (t : Ty) : Bool :=
 /-- Elaborate the written type arguments in the caller's scope. The
 prelude checks the bounds in the same inventory that supplies the state
 fields, including for further handles and read-only views [SHARE-1]. -/
-private def objectTy (d : SiteTypes) (prm : RowParams) (src : Source) (fn : String)
+def objectTy (d : SiteTypes) (prm : RowParams) (src : Source) (fn : String)
     (env : List (String × MT)) (e : Tree) : Option MT := do
   let some sig := d.signatures.lookup fn | firstCaseExprTyIn prm src env e
   let [call] := e.kids | none

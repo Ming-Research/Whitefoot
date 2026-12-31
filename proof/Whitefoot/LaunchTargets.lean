@@ -1,12 +1,17 @@
-import Whitefoot.LaunchFrames
-import Whitefoot.LaunchHistory
-import Whitefoot.MemberSteps
-import Whitefoot.OwnProofs.TargetIdentities
-import Whitefoot.OwnProofs.FormedFit
-import Whitefoot.OwnProofs.SlotOfFit
-import Whitefoot.OwnProofs.RowBoundary
+module
+
+public import Whitefoot.LaunchFrames
+public import Whitefoot.LaunchHistory
+public import Whitefoot.MemberSteps
+public import Whitefoot.OwnProofs.TargetIdentities
+public import Whitefoot.OwnProofs.FormedFit
+public import Whitefoot.OwnProofs.SlotOfFit
+public import Whitefoot.OwnProofs.RowBoundary
 
 /-! # Saved selections in the names of a launching frame [REF-1] -/
+
+@[expose] public section
+
 
 namespace Kernel.LaunchTarget
 
@@ -504,7 +509,7 @@ theorem reread {L : Ledger} {act : ActId} {loop : SPos} {r : String} {e : LastBo
   simp only [headerTarget, entry, Option.bind_some, path, numbers, last,
     TargetIdentities.renew, ite_true, held]
 
-private def Complete (q : TargetPlace) : Prop :=
+def Complete (q : TargetPlace) : Prop :=
   q.current = none ∧ q.place.steps.all isKept = true
 
 private theorem completeStep {q : ResolvedPlace} {a : StepR String} {os : List SiteOffset} {ty : Option MT}

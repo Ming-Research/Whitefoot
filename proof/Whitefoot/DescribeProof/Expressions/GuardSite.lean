@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Expressions.GuardWalks
+module
+
+public import Whitefoot.DescribeProof.Expressions.GuardWalks
 
 /-!
 # Which statement supplies a waiting header (#2182)
@@ -9,6 +11,9 @@ whose rows cannot begin an atomic statement we could change the header
 lookup freely without affecting the rows. The waiting frame fixes even
 the read-only bit of that lookup.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

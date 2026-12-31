@@ -1,7 +1,9 @@
-import Whitefoot.TypeProof.ConstSources
-import Whitefoot.TypeProof.ArgumentScopes
-import Whitefoot.TypeProof.SelectedItems
-import Whitefoot.TypeProof.ModuleFields
+module
+
+public import Whitefoot.TypeProof.ConstSources
+public import Whitefoot.TypeProof.ArgumentScopes
+public import Whitefoot.TypeProof.SelectedItems
+public import Whitefoot.TypeProof.ModuleFields
 
 /-! # The binding paths of a complete argument list
 
@@ -9,6 +11,9 @@ Only a binding in the current list contributes its arguments to these
 positions. A nested type or function argument has its own application.
 Accessibility follows from the expansion itself, including on records
 for which no global binding graph has been checked. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ConstPaths
 
@@ -25,18 +30,18 @@ def Forwarding (sc : NameScope) (pt : Point) (ws : List TyW) : Prop :=
     introductionOf sc r args = some (i, g) →
     args = g.binders.map binderItem ∧ ForwardedNames sc pt g
 
-private def Picks (sc : NameScope) (pt : Point) (ws : List TyW) (k : Key) : Prop :=
+def Picks (sc : NameScope) (pt : Point) (ws : List TyW) (k : Key) : Prop :=
   ∃ q r b src, [.name q 0] ∈ ws ∧ groupTarget sc pt default q = some (.binding r b) ∧
     scopeOf sc r b = some src ∧ key src = k
 
-private def Child (base : NameScope) (x y : Key) : Prop :=
+def Child (base : NameScope) (x y : Key) : Prop :=
   ∃ q args, y.d.bindsTo = some (q, args) ∧ Picks (y.scope base) none args x
 
-private inductive Chain (r : Key → Key → Prop) : Key → Key → Prop where
+inductive Chain (r : Key → Key → Prop) : Key → Key → Prop where
   | refl {x : Key} : Chain r x x
   | step {x y z : Key} : Chain r x y → r y z → Chain r x z
 
-private theorem Chain.prepend {r : Key → Key → Prop} (path : Chain r y z) (edge : r x y) :
+theorem Chain.prepend {r : Key → Key → Prop} (path : Chain r y z) (edge : r x y) :
     Chain r x z := by
   induction path with
   | refl => exact .step .refl edge
@@ -52,10 +57,10 @@ private theorem no_return {r : Key → Key → Prop} (a : Acc r z) :
     | refl => exact ih _ edge _ edge .refl
     | step tail last => exact ih _ edge _ last (tail.prepend edge)
 
-private def Available (sc : NameScope) (pt : Point) (ws : List TyW) (ds : List Key) : Prop :=
+def Available (sc : NameScope) (pt : Point) (ws : List TyW) (ds : List Key) : Prop :=
   ∀ y, Picks sc pt ws y → ∀ x, Chain (Child sc) x y → x ∈ ds
 
-private theorem Picks.mem (pick : Picks sc pt ws x) : x ∈ constDeclarations sc.p := by
+theorem Picks.mem (pick : Picks sc pt ws x) : x ∈ constDeclarations sc.p := by
   obtain ⟨_, _, _, _, _, _, scope, rfl⟩ := pick
   exact (source_key scope).2.2
 
@@ -69,7 +74,7 @@ private theorem initial : Available sc pt ws (constDeclarations sc.p) := by
     obtain ⟨_, _, _, next⟩ := edge
     exact ih next.mem
 
-private theorem Picks.mono {us : List TyW} (h : ws ⊆ us) (pick : Picks sc pt ws x) :
+theorem Picks.mono {us : List TyW} (h : ws ⊆ us) (pick : Picks sc pt ws x) :
     Picks sc pt us x := by
   obtain ⟨q, r, b, t, mem, rest⟩ := pick
   exact ⟨q, r, b, t, h mem, rest⟩
@@ -149,7 +154,7 @@ private theorem interface_lookup {q : Modules.Path} {r : DeclRef} {d : DeclView}
 
 /-! ## Descent and independent reuse -/
 
-private def Ready (sc : NameScope) (pt : Point) (ws : List TyW) : Prop :=
+def Ready (sc : NameScope) (pt : Point) (ws : List TyW) : Prop :=
   (∀ k, Picks sc pt ws k → Acc (Child sc) k) ∧
   (CompleteRecords sc.p → Forwarding sc pt ws →
     ∀ ds, Available sc pt ws ds → ConstSourceInputs sc pt ds ws)

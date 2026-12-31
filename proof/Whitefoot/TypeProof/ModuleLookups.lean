@@ -1,8 +1,10 @@
-import Whitefoot.Modules.ClosedWorld
-import Whitefoot.TypeProof.ModuleInputView
-import Whitefoot.TypeProof.ModuleResolution
-import Whitefoot.TypeProof.Names
-import Whitefoot.TypeProof.WrittenCycles
+module
+
+public import Whitefoot.Modules.ClosedWorld
+public import Whitefoot.TypeProof.ModuleInputView
+public import Whitefoot.TypeProof.ModuleResolution
+public import Whitefoot.TypeProof.Names
+public import Whitefoot.TypeProof.WrittenCycles
 
 /-!
 # The lookups of a module's restricted input (#1556)
@@ -18,6 +20,9 @@ name only those along the aliases and paths they write. A qualified use
 whose role admits no module domain fails in every program, so it needs no
 written path.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ModuleInput
 

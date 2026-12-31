@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.OperandRows
-import Whitefoot.ConcurrencyProof.VariedStore
+module
+
+public import Whitefoot.ConcurrencyProof.OperandRows
+public import Whitefoot.ConcurrencyProof.VariedStore
 
 /-! # A row that accumulates a cell, from two values of it
 
@@ -15,6 +17,9 @@ Nothing here formalizes a sentence of the specification: it is proof machinery
 over part L2's rows for #2186, which proves of a derived site what
 `CellsAccumulate` and `MemberSite.Contributions` ask.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace Varied

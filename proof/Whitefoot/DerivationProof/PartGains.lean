@@ -1,6 +1,11 @@
-import Whitefoot.DerivationProof.Compose
+module
+
+public import Whitefoot.DerivationProof.Compose
 
 /-! # The literals shared sources can add to the whole -/
+
+@[expose] public section
+
 
 namespace Kernel.Der.Parts
 

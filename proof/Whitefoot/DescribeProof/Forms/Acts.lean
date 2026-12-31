@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Forms.Taken
-import Whitefoot.DescribeProof.History
-import Whitefoot.StateProof.Edges
+module
+
+public import Whitefoot.DescribeProof.Forms.Taken
+public import Whitefoot.DescribeProof.History
+public import Whitefoot.StateProof.Edges
 
 /-!
 # The acts a form of a statement adds itself (part L8, #2000)
@@ -12,6 +14,9 @@ with another history (`taken_leave`), and the versions of the reference
 parameters' referents follow the store after it as before (`versions_leave`,
 `versions_facts`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

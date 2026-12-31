@@ -1,8 +1,10 @@
-import Whitefoot.CallStatements
-import Whitefoot.ConcurrencyProof.FrameStep
-import Whitefoot.ConcurrencyProof.ReplaySteps
-import Whitefoot.OwnProofs.RowFormedStep
-import Whitefoot.SafetyMachine
+module
+
+public import Whitefoot.CallStatements
+public import Whitefoot.ConcurrencyProof.FrameStep
+public import Whitefoot.ConcurrencyProof.ReplaySteps
+public import Whitefoot.OwnProofs.RowFormedStep
+public import Whitefoot.SafetyMachine
 
 /-! # The step that ends an execution (HOST-2, EXEC-8)
 
@@ -11,6 +13,9 @@ writes over it or by beginning or ending its activation. A step that ends the
 execution is the host's termination, the root context's return or a row that
 ends in an end event, and none of them begins or ends an activation.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ExecutionEnd
