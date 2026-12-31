@@ -64,6 +64,9 @@ structure AtomicHead (Ty : Type) where
   guard : List (RPlace Ty) := []
   beside : List (String × RPlace Ty) := []
   before : Nat := 0
+  /-- Bindings of settling states opened outside the declaring module.
+  Keep their names separate from the machine's choice of a target. -/
+  externalSettling : List String := []
 
 /-- Every binding of a statement with its handle's place, in written order. -/
 def AtomicHead.named {Ty : Type} (g : AtomicHead Ty) (x : String) (h : RPlace Ty) : List (String × RPlace Ty) :=
@@ -530,7 +533,7 @@ def spellingRejection (c : Ctx Ty) (p : RPlace Ty) (sp : Spell) : Option OwnReje
   | none, _ => none
 
 -- spec OWN-1 0d78b1052b89a31f
--- spec OWN-1 882747cbf72dfb93
+-- spec OWN-1 3087a19758822a39
 -- spec WIN-3 54d83f6f4b021641
 -- spec WIN-3 5f82cccf7b68498f
 -- spec WIN-3 b05bb1afbf2a2c50
