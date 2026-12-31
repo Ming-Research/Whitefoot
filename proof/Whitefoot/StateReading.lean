@@ -1,3 +1,4 @@
+import Whitefoot.OperandIntervals
 import Whitefoot.Arrivals
 import Whitefoot.RowExpressions
 import Whitefoot.StateRows
@@ -443,7 +444,8 @@ structure StateReading (src : Source) (prm : RowParams) (sp : SourceStateParams 
       σ.typed w t = true → ∃ z, w = .int bits signed z) ∧
     QueriesRead σ.toRelSetting ownTy ∧
     ∀ (st : State σ) (r : String) (args : List String) (inv : Inventory) (bounds : List Bound) (occ : Occurrence),
-      sp.rowReading st r args = some (.occurrence inv bounds occ) → readOccurrence ownTy st r args = some occ
+      sp.rowReading st r args = some (.occurrence inv bounds occ) →
+        ∃ raw, readOccurrence ownTy st r args = some raw ∧ (occ = raw ∨ occ = withIntervals st args raw)
   always : ∀ (st : State σ) (r : String) (args : List String), sp.rowReading st r args = some .always →
     ∀ ws : List Owned, ws.length = args.length →
       (∀ x w, (x, w) ∈ args.zip ws → ∃ t, st.tyOf (st.canon x) = some t ∧ σ.typed w t = true) →
