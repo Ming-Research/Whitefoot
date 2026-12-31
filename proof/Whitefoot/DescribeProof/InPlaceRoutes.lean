@@ -173,7 +173,8 @@ theorem continuing_calls {R : Reader} {src : SourceProgram}
   rcases remaining with ⟨kind, one⟩ | ⟨kind, passed, failed, decoded⟩
   · obtain ⟨_, read, shape⟩ :=
       single_row here.caller here.fn_ here.stands phase moved kind one decl inside g.readAct
-    obtain ⟨pi, opened⟩ := open_first (sp := R.stateParams src) here.caller here.fn_ here.stands phase
+    obtain ⟨pi, opened⟩ := open_first (prm := R.params src) (sp := R.stateParams src) here.caller here.fn_
+      here.stands phase
       (by simp [listStage?, kind, one]) moved
     have stmt := (opened.first phase).1
     exact saved_return h covered formed free known parts so reads ready arrives row here plain others writes
@@ -183,7 +184,8 @@ theorem continuing_calls {R : Reader} {src : SourceProgram}
       propagation_shape (grown_at h.reads here.mem here.stands) kind (form kind) passed
     obtain ⟨_, read, shape⟩ := propagating_source here.caller here.fn_ here.stands phase moved kind
       (form kind) noValue children other passed decl inside g.readAct
-    obtain ⟨pi, opened⟩ := open_first (sp := R.stateParams src) here.caller here.fn_ here.stands phase
+    obtain ⟨pi, opened⟩ := open_first (prm := R.params src) (sp := R.stateParams src) here.caller here.fn_
+      here.stands phase
       (by simp [listStage?, kind]) moved
     have stmt := (opened.first phase).1
     have outcome := propagation_outcome h.reads here.mem (here.listed h.accepts h.reads).2.2
