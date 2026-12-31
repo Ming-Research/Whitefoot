@@ -151,7 +151,8 @@ async function exchange(directory) {
         for (const { one, kind, from } of fresh) {
           if (missing.has(from)) continue;
           taken.add(one.name);
-          if (heard.has(from)) heard.set(from, Date.now());
+          // A machine that ended an earlier attempt may be at it again.
+          heard.set(from, Date.now());
           if (kind !== 'end') fs.rmSync(at(`gone/${from}`), { force: true });
         }
         // Everything a machine that ended gave was listed with its end.
