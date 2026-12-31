@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.MemberRelation
-import Whitefoot.OwnProofs.NamedSelections
+module
+
+public import Whitefoot.OwnProofs.MemberRelation
+public import Whitefoot.OwnProofs.NamedSelections
 
 /-! # Ordered answers with the store of the source reading
 
@@ -7,6 +9,9 @@ The projection of a frame fixes its point, activation and valuation. Its
 machine still has the raw store. Keep the source machine as a witness so
 that the store is read from the very same prefix as the frame.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.InOrder
 

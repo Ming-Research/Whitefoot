@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.KnownReferents.Proved
-import Whitefoot.DescribeProof.LedCaptures
+module
+
+public import Whitefoot.DescribeProof.KnownReferents.Proved
+public import Whitefoot.DescribeProof.LedCaptures
 
 /-!
 # The reference behind a direct use of a parameter (part L8, #2191)
@@ -8,6 +10,9 @@ The source may have reached the referent by a local copy. Find the
 parameter at the root of the chain and use its entry binding at the
 actual cut. No other parameter needs to have kept its binding.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.LedAlike
 

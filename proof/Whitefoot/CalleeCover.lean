@@ -1,5 +1,7 @@
-import Whitefoot.StatementCover
-import Whitefoot.SiteLaunches
+module
+
+public import Whitefoot.StatementCover
+public import Whitefoot.SiteLaunches
 
 /-!
 # The accesses of the functions a member calls, statement by statement (PAR-4)
@@ -29,6 +31,9 @@ stands for the places it passed.
 `CalleeStatementsCovered` remains open for #2345 using #2347, #2367 and #2368.
 `calleeCovers_of_test` proves one step's cover from an evaluated test.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

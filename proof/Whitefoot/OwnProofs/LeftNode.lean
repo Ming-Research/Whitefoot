@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.StrandOrigins
-import Whitefoot.OwnProofs.HostLeft
-import Whitefoot.OwnProofs.OtherSteps
+module
+
+public import Whitefoot.ConcurrencyProof.StrandOrigins
+public import Whitefoot.OwnProofs.HostLeft
+public import Whitefoot.OwnProofs.OtherSteps
 
 /-!
 # The machine in which a strand has left a node
@@ -22,6 +24,9 @@ activation ended (`row_returns`), and a strand without frames begins none
 (`empty_stays`). One that ends in a self-tail transfer leaves its strand owing
 the end of the activation (`row_tails`), until it ends (`owes_end`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace LeftNode

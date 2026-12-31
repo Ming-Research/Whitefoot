@@ -1,7 +1,9 @@
-import Whitefoot.TypeProof.ArgumentReplay
-import Whitefoot.TypeProof.ElaboratedShapes
-import Whitefoot.TypeProof.ArgumentStream
-import Whitefoot.TypeProof.ArgumentTraces
+module
+
+public import Whitefoot.TypeProof.ArgumentReplay
+public import Whitefoot.TypeProof.ElaboratedShapes
+public import Whitefoot.TypeProof.ArgumentStream
+public import Whitefoot.TypeProof.ArgumentTraces
 
 /-! # Children of a type argument
 
@@ -9,6 +11,9 @@ An ordinary type token can elaborate to a type containing a run even
 though no Argument represents that type. Keep its successful type reading
 until its enclosing position has been checked. At a type parameter, FN-2
 alone excludes such a child, since it contributes one position. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ArgumentExpansion
 
@@ -113,7 +118,7 @@ inductive TypeInputs (sc : NameScope) (pt : Point) (s : Site) : List TyW → Lis
 
 /-- Concatenate the projections in the stable table before returning
 to the checker. This preserves the memo shared between siblings. -/
-private theorem TypeInputs.parsed {ts : List Ty} (inputs : TypeInputs sc pt s ws ts) :
+theorem TypeInputs.parsed {ts : List Ty} (inputs : TypeInputs sc pt s ws ts) :
     ∃ args, BindingProjection.Parsed sc pt s true ws.length ws.flatten args [] ∧
       args.filterMap (fun | .ty t => some t | _ => none) = ts := by
   induction inputs with
@@ -170,7 +175,7 @@ private theorem width (xs : List Argument) : (typeParts xs).length ≤ xs.length
 memo intact. Reinsert these items around the other arguments, which
 must still share their original memo. The last inequality charges each
 reinserted type to the extra position it supplies. -/
-private theorem Children.stream (each : Children sc pt s ws) (site : Site) :
+theorem Children.stream (each : Children sc pt s ws) (site : Site) :
     ∃ vs xs ts, Tracked sc pt s vs xs ∧ TypeInputs sc pt s ws ts ∧ ContainsTypes sc pt s ws ts ∧
       ∀ m ys, Scope.fromMemo sc pt site m vs = some ys →
         ∃ zs, Scope.kindsFrom sc pt site m ws = some zs ∧ (zs = [] → vs = ws) ∧

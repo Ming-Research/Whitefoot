@@ -1,6 +1,11 @@
-import Whitefoot.TypeProof.ArgumentScopes
+module
+
+public import Whitefoot.TypeProof.ArgumentScopes
 
 /-! # Locating a nominal in an expanded argument list -/
+
+@[expose] public section
+
 
 namespace Kernel.L3
 open Modules (DeclRef Params Program Site TyW)

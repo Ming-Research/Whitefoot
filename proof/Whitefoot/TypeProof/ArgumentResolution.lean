@@ -1,5 +1,7 @@
-import Whitefoot.TypeProof.ExpansionMemo
-import Whitefoot.TypeProof.PartTypes
+module
+
+public import Whitefoot.TypeProof.ExpansionMemo
+public import Whitefoot.TypeProof.PartTypes
 
 /-! # Composing the two passes over an argument list
 
@@ -7,6 +9,9 @@ The first pass reads all the written items. The second may see a larger
 memo than the first. Each result therefore carries a proof that its raw
 functions can be resolved from *any* consistent memo on the same path.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ExpansionMemo
 
@@ -57,7 +62,7 @@ theorem Done.forwarded (sc : NameScope) (gi : Nat) (g : Modules.Generic) :
       · simp only [List.filterMap_cons, ite_eq_right member]
         exact ih
 
-private def marked (r : DeclRef) : Nat × XArg → XArg
+def marked (r : DeclRef) : Nat × XArg → XArg
   | (j, .entry f args none) => .entry f args (some (r, j))
   | (_, x) => x
 
@@ -160,7 +165,7 @@ theorem raw_bound {q : Modules.Path} {k : Nat} {rest : TyW}
   have flat : ws.flatten = rest := by simpa using Selection.partition_items take
   simp [token_length, flat]
 
-private theorem Resumes.append (w : TyW) (ws : List TyW)
+theorem Resumes.append (w : TyW) (ws : List TyW)
     (a : Resumes O d sc pt s stack (tokensOf [w]) as xs)
     (b : Resumes O d sc pt s stack (tokensOf ws) bs ys) :
     Resumes O d sc pt s stack (tokensOf (w :: ws)) (as ++ bs) (xs ++ ys) := by
@@ -172,7 +177,7 @@ private theorem Resumes.append (w : TyW) (ws : List TyW)
 
 /-! ## The expansion pass -/
 
-private def ok (as : List XArg) : Except (Option Modules.Rejection) (List XArg) := .ok as
+def ok (as : List XArg) : Except (Option Modules.Rejection) (List XArg) := .ok as
 
 /-- Keep the groups until the end of the map. A successful empty group
 is one result in this list and contributes no item to the flattening. -/

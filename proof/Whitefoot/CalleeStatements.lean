@@ -1,5 +1,7 @@
-import Whitefoot.CellStatements
-import Whitefoot.CalleeCover
+module
+
+public import Whitefoot.CellStatements
+public import Whitefoot.CalleeCover
 
 /-!
 # The statements of a called function that touch an accumulated cell (PAR-4)
@@ -19,6 +21,9 @@ write (`Judges.Accepts.body`), or passes the referent as an argument
 (`calleeCode_touchesAccumulate`). Passing alone does not establish a write.
 For a reported member call, `cellAcc_accepts` gives acceptance.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

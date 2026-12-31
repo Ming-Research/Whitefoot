@@ -1,8 +1,13 @@
-import Whitefoot.CallProof.MemberTrace
-import Whitefoot.ConcurrencyProof.SilentReplay
-import Whitefoot.OpenOrders
+module
+
+public import Whitefoot.CallProof.MemberTrace
+public import Whitefoot.ConcurrencyProof.SilentReplay
+public import Whitefoot.OpenOrders
 
 /-! # Matching visible turns up to a designated event -/
+
+@[expose] public section
+
 
 namespace Kernel.AccessComparison
 

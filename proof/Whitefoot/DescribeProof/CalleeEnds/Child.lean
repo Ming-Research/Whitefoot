@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.ReturnEntry
-import Whitefoot.DescribeProof.WaysKept.Callers
-import Whitefoot.OwnProofs.StepSharesBinds
-import Whitefoot.ConcurrencyProof.StepSquare
+module
+
+public import Whitefoot.DescribeProof.ReturnEntry
+public import Whitefoot.DescribeProof.WaysKept.Callers
+public import Whitefoot.OwnProofs.StepSharesBinds
+public import Whitefoot.ConcurrencyProof.StepSquare
 
 /-!
 # The entry and return of a started strand (#2189)
@@ -10,6 +12,9 @@ A strand record persists, so its birth precedes the observed return.
 The sole returning frame belongs to activation zero of the child.
 A nested call cannot supply this frame because its caller remains below it.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CalleeEnds
 

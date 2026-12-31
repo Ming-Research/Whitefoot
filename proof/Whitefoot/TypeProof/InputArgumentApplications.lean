@@ -1,4 +1,6 @@
-import Whitefoot.TypeProof.InputArgumentRoots
+module
+
+public import Whitefoot.TypeProof.InputArgumentRoots
 
 /-! # The argument reports of a module's input: applications (#1660)
 
@@ -8,6 +10,9 @@ the introduction a forwarded group selects, and, where it is a nominal, its
 lookup, its written arguments, its header and its parameters' bounds. Each
 read is one `ExpansionSteps` or `ExpansionRuns` compares in a kept scope,
 or a header the lookups' key identities share. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ModuleInput
 

@@ -1,8 +1,13 @@
-import Whitefoot.DescribeStatements.Entries
-import Whitefoot.DescribeStatements.Objects
-import Whitefoot.DescribeStatements.Operations
-import Whitefoot.DescribeStatements.Sites
-import Whitefoot.DescribeStatements.StartedCalls
+module
+
+public import Whitefoot.DescribeStatements.Entries
+public import Whitefoot.DescribeStatements.Objects
+public import Whitefoot.DescribeStatements.Operations
+public import Whitefoot.DescribeStatements.Sites
+public import Whitefoot.DescribeStatements.StartedCalls
+
+@[expose] public section
+
 
 namespace Kernel
 

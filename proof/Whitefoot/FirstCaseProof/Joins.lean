@@ -1,6 +1,11 @@
-import Whitefoot.FirstCase
-import Whitefoot.BodyPositions
-import Whitefoot.SourceRowsProof
+module
+
+import all Init.Data.Repr
+import all Init.Data.ToString.Extra
+import all Init.Data.String.Defs
+public import Whitefoot.FirstCase
+public import Whitefoot.BodyPositions
+public import Whitefoot.SourceRowsProof
 
 /-!
 # The first case's join, by the kernel's evaluation
@@ -26,6 +31,9 @@ and before the loop's update. The kernel evaluates the rows of
 code, including its continuations and the rows of every activation. The
 construct rows' join conditions come from `sourceRowWith_joins`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

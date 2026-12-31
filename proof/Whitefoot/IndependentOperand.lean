@@ -1,9 +1,14 @@
-import Whitefoot.DescribeProof.RootTypes.Trees
-import Whitefoot.CellStatements
-import Whitefoot.CalleeSelection
-import Whitefoot.ConcurrencyProof.CalleeAccumulates
+module
+
+public import Whitefoot.DescribeProof.RootTypes.Trees
+public import Whitefoot.CellStatements
+public import Whitefoot.CalleeSelection
+public import Whitefoot.ConcurrencyProof.CalleeAccumulates
 
 /-! # Independent operand reads before the program step -/
+
+@[expose] public section
+
 
 namespace Kernel.IndependentOperand
 
@@ -20,7 +25,7 @@ def home (q : SourcePt) (act : ActId) (p : Place) : Place :=
 def readAt (st : Strand SourcePt) (q : SourcePt) (act : ActId) (p : Place) : Access :=
   { kind := .read, place := st.reached (home q act p) }
 
-private def finish (v : Held) : Row Held := .finish (.goto v)
+def finish (v : Held) : Row Held := .finish (.goto v)
 
 private theorem last_read {p : Place} {before : List RowEvent}
     (ran : execRow st.reach (.read p finish) s before = .ok out events ctl) :
@@ -317,9 +322,9 @@ private theorem own_bounded {a node : Tree} {k n : Nat}
             Nat.le_trans (DeliveryProof.size_le_sizeL mem) (Nat.le_of_succ_le_succ fit)
           exact mem_own.mpr ⟨live, .inr ⟨child, mem, nested, ih below small⟩⟩
 
-private def Below (node a : Tree) : Prop := ∃ k, node ∈ ownNodes true k a
+def Below (node a : Tree) : Prop := ∃ k, node ∈ ownNodes true k a
 
-private theorem Below.up {node child parent : Tree} (seen : Below node child)
+theorem Below.up {node child parent : Tree} (seen : Below node child)
     (mem : child ∈ parent.kids) (live : erased true parent.prod = false)
     (ordinary : child.prod ≠ "stmt") (plain : parent.prod ≠ "if_stmt" ∧ parent.prod ≠ "value_if") :
     Below node parent := by

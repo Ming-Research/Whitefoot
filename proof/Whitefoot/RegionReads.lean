@@ -1,6 +1,8 @@
-import Whitefoot.StateCallsAgree
-import Whitefoot.StateRows
-import Whitefoot.WriteActs
+module
+
+public import Whitefoot.StateCallsAgree
+public import Whitefoot.StateRows
+public import Whitefoot.WriteActs
 
 /-!
 # The regions a state reads of a parameter, as paths of chapter 9
@@ -18,6 +20,9 @@ A path that selects many elements, a range, a page, a segment or a part of a
 window, ends there in chapter 9: its steps after such a selection select no
 place. A region goes on [EFF-1]. `SelectionsEnd` leaves such regions out.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace RegionReads

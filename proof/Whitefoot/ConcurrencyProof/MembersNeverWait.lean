@@ -1,7 +1,9 @@
-import Whitefoot.ConcurrencyProof.MemberLineage.Paths
-import Whitefoot.ConcurrencyProof.MemberLineage.Schedule
-import Whitefoot.ConcurrencyProof.MemberLineage.Controls
-import Whitefoot.ConcurrencyLemmas
+module
+
+public import Whitefoot.ConcurrencyProof.MemberLineage.Paths
+public import Whitefoot.ConcurrencyProof.MemberLineage.Schedule
+public import Whitefoot.ConcurrencyProof.MemberLineage.Controls
+public import Whitefoot.ConcurrencyLemmas
 
 /-! # No overlapped member takes a waiting step
 
@@ -9,6 +11,9 @@ The machine's history gives the launch of each member that has not completed
 (`Lineage.State`). The view that permitted that launch may not wait, and a
 member whose next step waits has a view that may.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

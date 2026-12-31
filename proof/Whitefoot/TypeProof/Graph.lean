@@ -1,9 +1,14 @@
-import Whitefoot.TypeProof.GraphEdges
+module
+
+public import Whitefoot.TypeProof.GraphEdges
 
 /-! # FN-6 is decided by the written graph (L3, piece 12)
 
 The two report directions need no formation premise. The argument checks
 in Formed let us isolate these reports in chapter 6's ordered list. -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace L3.WrittenGraph
@@ -158,7 +163,7 @@ private theorem constRule {inv : Inventory} {cp : ConstProgram} {rule st site pa
 
 def isFN6 (x : Staged) := x.2.rule == "FN-6"
 
-private def Other (xs : List Staged) : Prop := ∀ x ∈ xs, x.2.rule ≠ "FN-6"
+def Other (xs : List Staged) : Prop := ∀ x ∈ xs, x.2.rule ≠ "FN-6"
 
 private theorem otherEmpty {xs : List Staged} (h : xs = []) : Other xs := by
   subst xs

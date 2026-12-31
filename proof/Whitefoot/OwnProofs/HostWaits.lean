@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.HostNow
-import Whitefoot.OwnProofs.OtherRoots
+module
+
+public import Whitefoot.OwnProofs.HostNow
+public import Whitefoot.OwnProofs.OtherRoots
 
 /-!
 # A strand that waits for the host (#1876)
@@ -15,6 +17,9 @@ place of the outcome take their values at every machine between the two
 invariants of the next machine under its own valuations. The host's production
 (`produced`) and the resume (`resumed`) are writes between the two.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace HostSites

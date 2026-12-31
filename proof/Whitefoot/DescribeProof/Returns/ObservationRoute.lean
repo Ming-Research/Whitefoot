@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Returns.ObservationAddress
-import Whitefoot.DescribeProof.Returns.ObservationSubtree
+module
+
+public import Whitefoot.DescribeProof.Returns.ObservationAddress
+public import Whitefoot.DescribeProof.Returns.ObservationSubtree
 
 /-!
 # A successful ordinary write beside a descriptor
@@ -8,6 +10,9 @@ Follow the static part only while it covers the window. As soon as
 the path leaves the window's ancestors, its typed address suffices.
 This avoids requiring the layout of an unrelated subtree to persist.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

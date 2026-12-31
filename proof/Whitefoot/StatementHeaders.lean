@@ -1,4 +1,6 @@
-import Whitefoot.OwnStatements
+module
+
+public import Whitefoot.OwnStatements
 
 /-!
 # Which atomic statements are read-only
@@ -10,6 +12,9 @@ effect. It is the part of `HeadersMatchTheirStatements` (`Attempts.lean`) that
 the induction over a run reads (`Realized.HeaderFit`), stated here so that the
 induction needs no table of stuck reasons.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

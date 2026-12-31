@@ -1,8 +1,13 @@
-import Whitefoot.DescribeStatements.Rows
-import Whitefoot.DescribeStatements.Premises
-import Whitefoot.OwnProofs.HostPlaces
+module
+
+public import Whitefoot.DescribeStatements.Rows
+public import Whitefoot.DescribeStatements.Premises
+public import Whitefoot.OwnProofs.HostPlaces
 
 /-! # References at the last event of a returning host call (#2136) -/
+
+@[expose] public section
+
 
 namespace Kernel
 

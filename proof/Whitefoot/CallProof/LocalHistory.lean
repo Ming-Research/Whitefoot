@@ -1,10 +1,15 @@
-import Whitefoot.CallProof.AccessBlocks
-import Whitefoot.CallProof.MemberLayer
-import Whitefoot.CalleeInterval
-import Whitefoot.CalleeExecution
-import Whitefoot.SourceLaunches
+module
+
+public import Whitefoot.CallProof.AccessBlocks
+public import Whitefoot.CallProof.MemberLayer
+public import Whitefoot.CalleeInterval
+public import Whitefoot.CalleeExecution
+public import Whitefoot.SourceLaunches
 
 /-! # The current occurrence on each requested statement history -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof.LocalHistory
 

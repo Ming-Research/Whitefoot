@@ -1,7 +1,12 @@
-import Whitefoot.CallProof.MemberInherited
-import Whitefoot.CallProof.Unopened
+module
+
+public import Whitefoot.CallProof.MemberInherited
+public import Whitefoot.CallProof.Unopened
 
 /-! # Reading one call layer of a mixed launch [PAR-1, EFF-2] -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 

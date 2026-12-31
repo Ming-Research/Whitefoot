@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Forms.Params
-import Whitefoot.SyntaxProof.DeliveryBasics
+module
+
+public import Whitefoot.DescribeProof.Forms.Params
+public import Whitefoot.SyntaxProof.DeliveryBasics
 
 /-!
 # A statement of a source is one the grammar derives (part L8, #2025)
@@ -8,6 +10,9 @@ A function of a source read truly is derived by its production, and so is each
 node below it: a statement at a position of the body (`grown_at`), its value
 form and its blocks.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

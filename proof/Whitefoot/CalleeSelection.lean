@@ -1,8 +1,13 @@
-import Whitefoot.CalleeCover
-import Whitefoot.OwnProofs.Common
-import Whitefoot.OwnProofs.Cover
+module
+
+public import Whitefoot.CalleeCover
+public import Whitefoot.OwnProofs.Common
+public import Whitefoot.OwnProofs.Cover
 
 /-! # From the actual selection to the part a statement can name -/
+
+@[expose] public section
+
 
 namespace Kernel.Begun
 

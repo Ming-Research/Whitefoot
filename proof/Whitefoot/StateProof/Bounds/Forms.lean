@@ -1,4 +1,6 @@
-import Whitefoot.StateProof.Bounds.Lin
+module
+
+public import Whitefoot.StateProof.Bounds.Lin
 
 /-!
 # The forms a join bounds and carries (piece 7 of part L8's proofs)
@@ -12,6 +14,9 @@ the fork, the form has the value of the fact or carried form it comes from
 (`StateGood`), and each place it names moves it by no more than the bound the
 join records of that move (`margin_bound`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

@@ -1,7 +1,12 @@
-import Whitefoot.CalleeReading
-import Whitefoot.ConcurrencyProof.Invariants
+module
+
+public import Whitefoot.CalleeReading
+public import Whitefoot.ConcurrencyProof.Invariants
 
 /-! # A taken descendant inherits the call row from its waiting starter -/
+
+@[expose] public section
+
 
 namespace Kernel.CalleeRows
 
@@ -166,7 +171,7 @@ private theorem records (step : stepAt c env m src = some n) (shape : FrameReach
       cases got
   · exact old (eq ▸ mem)
 
-private theorem Inherited.next {t' : Table} (h : Inherited m y a t)
+theorem Inherited.next {t' : Table} (h : Inherited m y a t)
     (shape : FrameReach.Struct m) (ok : Aligned m.members c m)
     (step : stepAt c env m src = some n)
     (kept : ∀ z st, m.strand? z = some st → m.beginning? y a z = none → t' z = t z)

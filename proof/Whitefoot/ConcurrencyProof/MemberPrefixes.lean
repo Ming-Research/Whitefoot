@@ -1,4 +1,6 @@
-import Whitefoot.ConcurrencyProof.MemberDefined
+module
+
+public import Whitefoot.ConcurrencyProof.MemberDefined
 
 /-! # From positions at a finite prefix to defined member steps
 
@@ -6,6 +8,9 @@ A parent needs each child's return from the launch it witnessed. The
 family supplied by the induction (#1132, `MemberPrefixInduction.lean`)
 keeps that launch for each member. Here we recover the current comparison.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

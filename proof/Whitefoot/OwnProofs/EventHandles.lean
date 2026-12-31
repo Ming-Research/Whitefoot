@@ -1,6 +1,8 @@
-import Whitefoot.OwnProofs.EntryKeySets
-import Whitefoot.OwnProofs.ReleaseOwners
-import Whitefoot.OwnProofs.RowFound
+module
+
+public import Whitefoot.OwnProofs.EntryKeySets
+public import Whitefoot.OwnProofs.ReleaseOwners
+public import Whitefoot.OwnProofs.RowFound
 
 /-!
 # An event keeps the types of the handles it moves
@@ -14,6 +16,9 @@ after the event is sound too, and what the event hands on is of the list
 (`event_kept`). An event is judged by where it writes, never by the control its
 row ends with.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace HandleTypes

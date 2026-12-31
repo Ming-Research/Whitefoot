@@ -1,6 +1,8 @@
-import Whitefoot.TypeProof.Interface
-import Whitefoot.TypeProof.Subst
-import Whitefoot.SyntaxProof.TablesModel
+module
+
+public import Whitefoot.TypeProof.Interface
+public import Whitefoot.TypeProof.Subst
+public import Whitefoot.SyntaxProof.TablesModel
 
 /-! # Finite growth of chapter 6 summaries
 
@@ -8,6 +10,9 @@ A key has one flag and a set of demanded positions. For placement the flag
 records the presence of a refusal. Its payload needs no bits of its own:
 the first refusal survives every later round.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace L3.FixedPoint
@@ -190,14 +195,14 @@ private theorem sortedEq {xs ys : List Nat} (a : xs.Pairwise (· < ·))
         exact (List.mem_cons.mp ((same i).mpr (.tail _ h))).resolve_left (Nat.ne_of_gt (by' i h))
 
 -- A missing index denotes the flag. A present index denotes one demand.
-private def Has (s : Summary) : Option Nat → Prop
+def Has (s : Summary) : Option Nat → Prop
   | none => s.hit = true
   | some i => i ∈ s.needs
 
-private def Good (m : Nat) (s : Summary) : Prop :=
+def Good (m : Nat) (s : Summary) : Prop :=
   s.needs.Pairwise (· < ·) ∧ ∀ i ∈ s.needs, i < m
 
-private structure Grows (m : Nat) (a b : Summary) : Prop where
+structure Grows (m : Nat) (a b : Summary) : Prop where
   keep : ∀ j, Has a j → Has b j
   good : Good m b
 
@@ -229,12 +234,12 @@ private theorem goodJoin {s t : Summary} (hs : Good m s) (ht : Good m t) :
   intro i hi
   exact ((memUnion _ _ _).mp hi).elim (hs.2 i) (ht.2 i)
 
-private theorem Grows.join {s t u v : Summary} (a : Grows m s t) (b : Grows m u v) :
+theorem Grows.join {s t u v : Summary} (a : Grows m s t) (b : Grows m u v) :
     Grows m (s.join u) (t.join v) :=
   ⟨fun j h => (hasJoin _ _ _).mpr (((hasJoin _ _ _).mp h).imp (a.keep j) (b.keep j)),
     goodJoin a.good b.good⟩
 
-private def collect {ι : Type} (is : List ι) (f : ι → Summary) (s : Summary) : Summary :=
+def collect {ι : Type} (is : List ι) (f : ι → Summary) (s : Summary) : Summary :=
   is.foldl (fun a i => a.join (f i)) s
 
 private theorem hasCollect {ι : Type} (is : List ι) (f : ι → Summary) (s : Summary) (j) :
@@ -263,13 +268,13 @@ private theorem growCollect {ι : Type} {xs ys : List ι} {f g : ι → Summary}
 
 /-! ## From observations of rows to finite growth of a table -/
 
-private abbrev Key := DeclId × Cap
-private abbrev Rows (α : Type) := List (Key × α)
+abbrev Key := DeclId × Cap
+abbrev Rows (α : Type) := List (Key × α)
 
-private def rows {α : Type} (ks : List Key) (f : Key → α) : Rows α :=
+def rows {α : Type} (ks : List Key) (f : Key → α) : Rows α :=
   ks.map fun k => (k, f k)
 
-private def readRow {α : Type} (zero : α) (s : Rows α) (k : Key) : α :=
+def readRow {α : Type} (zero : α) (s : Rows α) (k : Key) : α :=
   ((s.find? (·.1 == k)).map (·.2)).getD zero
 
 private theorem readRows {α : Type} (zero : α) (ks : List Key) (f : Key → α) (k : Key) :
@@ -283,7 +288,7 @@ private theorem readRows {α : Type} (zero : α) (ks : List Key) (f : Key → α
     · simp [readRow, rows, e, Ne.symm e] at ih ⊢
       exact ih
 
-private def tests {α : Type} (ks : List Key) (m : Nat) (get : Rows α → Key → Summary) :
+def tests {α : Type} (ks : List Key) (m : Nat) (get : Rows α → Key → Summary) :
     List (Rows α → Prop) :=
   ks.flatMap fun k => (none :: (List.range m).map some).map fun j s => Has (get s k) j
 
@@ -438,7 +443,7 @@ def FieldParams (inv : Inventory) : Prop :=
 theorem fieldParams_of {inv : Inventory} (decls : Declarations inv) : FieldParams inv :=
   fun id d mem f hf i hi => (decls.2.1.2 id d mem f hf).2 i hi
 
-private def width (inv : Inventory) :=
+def width (inv : Inventory) :=
   inv.decls.foldl (fun n (_, d) => max n d.tparams.length) 0
 
 private theorem leWidth {inv : Inventory} {id : DeclId} {d : Decl} (h : inv.find? id = some d) :
@@ -472,7 +477,7 @@ private theorem leWidth {inv : Inventory} {id : DeclId} {d : Decl} (h : inv.find
           exact .inl (Nat.le_max_right _ _)
         · exact .inr ht
 
-private def Fits (m : Nat) (t : Ty) := ∀ i ∈ t.paramsIn, i < m
+def Fits (m : Nat) (t : Ty) := ∀ i ∈ t.paramsIn, i < m
 
 private theorem fitsNamed {d : DeclId} {ts : List Ty} {cs : List CArg} {fs : List FnTy} :
     Fits m (.named d ts cs fs) ↔ ∀ u ∈ ts, Fits m u := by
@@ -642,7 +647,7 @@ theorem ordinary (params : FieldParams inv) (f : Follow)
 
 /-! ## Placement -/
 
-private def seePlace (p : PlaceSum) : Summary := ⟨p.refused.isSome, p.needs⟩
+def seePlace (p : PlaceSum) : Summary := ⟨p.refused.isSome, p.needs⟩
 
 private theorem placeCompare (a b : PlaceSum) (h : (a == b) = true) :
     seePlace a = seePlace b := by
@@ -726,11 +731,11 @@ private theorem placesGrows (s t : PlaceTable)
     rw [seeJoin, seeJoin]
     exact (constant (ownGood _ _ _)).join sub
 
-private def foundPlace (inv : Inventory) (s : PlaceTable) (k : Key) : PlaceSum :=
+def foundPlace (inv : Inventory) (s : PlaceTable) (k : Key) : PlaceSum :=
   (placeStepTys inv (keyTy inv k)).foldl
     (fun (a : PlaceSum) p => a.join ((placeSums inv s p.1).getD p.2.idx {})) {}
 
-private def nextPlace (inv : Inventory) (s : PlaceTable) (k : Key) : PlaceSum :=
+def nextPlace (inv : Inventory) (s : PlaceTable) (k : Key) : PlaceSum :=
   let found := foundPlace inv s k
   { found with refused := (s.get k).refused <|> found.refused }
 
