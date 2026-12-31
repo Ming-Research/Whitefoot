@@ -506,7 +506,7 @@ theorem renamed_back (g : Frame SourcePt) {p q : Place} (h : p.renamed g.rooted 
   obtain ⟨R, ps⟩ := p
   obtain ⟨R', qs⟩ := q
   obtain rfl : ps = qs := path
-  obtain rfl : R = R' := g.naming.inj roots
+  obtain rfl : R = R' := g.naming.inj _ _ roots
   rfl
 
 /-- The one storage a path passed steps through is the first array, from the

@@ -44,7 +44,7 @@ jobs:
         if: always()
         working-directory: proof
         run: |
-          for n in PendingNames PendingPaths PendingViews; do
+          for n in PendingNames PendingPaths PendingViews PendingApplied; do
             echo "== $n"
             sudo systemd-run --quiet --scope --uid="$(id -u)" -p MemoryMax=14G -p MemorySwapMax=0 env PATH="$PATH" HOME="$HOME" timeout 900 lake build "Fixtures.$n" 2>&1 | grep -v "Replayed\|depends on axioms" | cut -c1-600 | head -400 ; echo "$n ended with ${PIPESTATUS[0]}"
           done

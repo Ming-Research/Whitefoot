@@ -130,7 +130,7 @@ theorem fits_views : LaunchesFitIn termCode judgesOfCase (viewsAt termCode shown
     ⟨strand?_of_nodup (view_facts pass.1 pass.2).ids mem, pending, mode, ⟨callers, frames⟩, s', accs, row⟩
   obtain ⟨rfl, listed⟩ := site_known pass.1 pass.2 site
   have ok := views_ok _ listed
-  rw [LaunchViews.viewsAt_atSite (siteCode_sitesAnyStore termCode.code) shown pass.1 pass.2 site]
+  rw [LaunchViews.viewsAt_atSite (c := termCode) (siteCode_sitesAnyStore termCode.code) shown pass.1 pass.2 site]
   refine ⟨?_, fun i => by rw [view_acc ok i]; rfl, fun i cl found => by cases i <;> cases found⟩
   have both := ok
   unfold viewOk at both
@@ -141,9 +141,12 @@ theorem waits_views : WaitsInViewIn termCode judgesOfCase (viewsAt termCode show
   constructor
   · intro m₀ st f callers s' accs ctl y k pass mem mode _ frames row waits _ _
     have ok := row_end (view_facts pass.1 pass.2) mem mode frames row
-    cases ctl <;> first
-      | cases waits
-      | exact absurd ((show (!Control.waits _) = true from ok).symm.trans (by rw [waits]; rfl)) (by decide)
+    have no : ctl.waits = false := by
+      cases ctl <;> first
+        | rfl
+        | exact (Bool.not_eq_true' _).mp ok
+    rw [no] at waits
+    cases waits
   · intro n pass
     have F := view_facts pass.1 pass.2
     refine List.all_eq_true.mpr fun e he => ?_
@@ -402,7 +405,7 @@ theorem query_known {ask : Option (List Stated)} {p q : SitePlace} (hp : p.offse
 
 /-- Whether two paths of plain steps start at places of different roots. -/
 def startApart (st : Store) (act : ActId) (ps : RPlace String × RPlace String) : Bool :=
-  ps.1.steps.all isPlain && ps.2.steps.all isPlain && match rootSel st act ps.1.root, rootSel st act ps.2.root with
+  ps.1.steps.all Kernel.isPlain && ps.2.steps.all Kernel.isPlain && match rootSel st act ps.1.root, rootSel st act ps.2.root with
     | some (.one P), some (.one Q) => P.root != Q.root
     | _, _ => false
 
@@ -462,6 +465,21 @@ def launchOk (j : Nat) : Bool := match head (ms j) (who j) with
     [0, 1].all fun k => (placesOf g k).all fun p => offsetsOk j k p &&
       [0, 1].all fun k' => k == k' || (placesOf g k').all (pairOk j k k' g p)
 
+-- TEMPORARY
+#eval show IO Unit from do
+  for j in launches do
+    let some g := head (ms j) (who j) | IO.println s!"no head {j}"
+    IO.println s!"{j}: atomic {inAtomicBody termCode.code.base.source g.point} formed {heldWellFormed (launchStore (ms j) g) g.act}"
+    for k in [0, 1] do
+      for p in placesOf g k do
+        unless offsetsOk j k p do IO.println s!"  offsets {j} {k} {repr p.place} {repr p.offsets} {p.here}"
+        for k' in [0, 1] do
+          if k == k' then continue
+          for q in placesOf g k' do
+            unless pairOk j k k' g p q do
+              IO.println s!"  pair {j} {k} {repr p.place} {k'} {repr q.place} never {siteNever reader none p q} row {rowSeparates termCode.code.base.source p q} told {(queries.filter fun x => siteAnswers reader none p q x && !told (numbers j k) (numbers j k') p q x).map repr}"
+
+set_option maxHeartbeats 0 in
 theorem launches_ok : ∀ j ∈ launches, launchOk j = true := by decide +kernel
 
 structure LaunchFacts (j : Nat) (g : Frame SourcePt) : Prop where

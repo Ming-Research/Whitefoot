@@ -120,6 +120,7 @@ import Fixtures.FrozenBorrow
 import Fixtures.AccumulatedForms
 import Fixtures.CalleeCover
 import Fixtures.PendingProgram
+import Fixtures.PendingApplied
 import Fixtures.PendingNames
 import Fixtures.PendingPaths
 import Fixtures.PendingRealizes
