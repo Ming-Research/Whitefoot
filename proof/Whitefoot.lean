@@ -2541,6 +2541,7 @@ public import Whitefoot.DescribeProof.Returns.EntryCopies
 public import Whitefoot.DescribeProof.Returns.History
 public import Whitefoot.DescribeProof.Returns.EntryNode
 public import Whitefoot.DescribeProof.Returns.Interval
+public import Whitefoot.DescribeProof.Returns.TransferInterval
 public import Whitefoot.DescribeProof.Returns.Kept
 public import Whitefoot.DescribeProof.Returns.Listed
 public import Whitefoot.DescribeProof.Returns.ObservationActs

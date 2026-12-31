@@ -31,7 +31,8 @@ private theorem handles_counted (h : DescribePremises w permits src env start re
   exact (CountSteps.counted (Realized.run_rowsKeepHandles h.memberFree (h.ownership.handles free)) (Realized.run_hostValues h.memberFree (h.ownership.quiet free))
     (Realized.run_exits h.memberFree (h.ownership.walks free)) (Realized.run_starts h.memberFree (h.ownership.starts free)) own run).elim StrandCount.Count.counted fun x => x.2.1
 
-private theorem good_at (h : DescribePremises w permits src env start received)
+/-- What the count of handles gives at a machine an execution reaches. -/
+theorem good_at (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
     (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m) :
     MemberStands.Good (R.started src start received) env m := by
