@@ -227,10 +227,11 @@ private def branching (ty condition : String) : String :=
   s!"fn f(x: {ty}) -> result: u8 pure \{ if {condition} \{ return 1_u8; } return 0_u8; }"
 
 -- A guard has the condition judgment of a branch [SHARE-2]: an owned `Bool`
--- [OP-5], and TYPE-7 alone for a `Bool` read without its referent step.
+-- [OP-5], and TYPE-7 alone for a `Bool` read without its referent step. The
+-- record gives a borrow the site of its place (`AtomW.site`).
 #guard accepted (guarded "Bool" "v^" "False()")
 #guard refusedAt (guarded "Bool" "v" "False()") == some ("TYPE-7", "v")
-#guard refusedAt (guarded "Bool" "&v^" "False()") == some ("OP-5", "&v^")
+#guard refusedAt (guarded "Bool" "&v^" "False()") == some ("OP-5", "v^")
 #guard refusedAt (guarded "u64" "v^" "1_u64") == some ("OP-5", "v^")
 #guard refusedAt (guarded "u64" "v" "1_u64") == some ("OP-5", "v")
 #guard accepted (branching "Bool" "x")
