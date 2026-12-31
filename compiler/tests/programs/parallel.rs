@@ -299,7 +299,7 @@ fn put(out: &u64, value: u64) -> result: unit writes(out) {
 /// Loops in which one iteration alone writes a place declared outside them,
 /// by each form a body can write one, with what source order gives for
 /// `n = 4096` and `at = 3000`.
-const ONE_WRITER_LOOPS: [(&str, u64, &str); 13] = [
+const ONE_WRITER_LOOPS: [(&str, u64, &str); 18] = [
     ("element", 3000, r#"fn element(n: u64, at: u64) -> result: u64 pure {
   let cells = array_filled::<u64, 2>(value: 5_u64);
   for (i in 0_u64..n) {
@@ -449,6 +449,154 @@ const ONE_WRITER_LOOPS: [(&str, u64, &str); 13] = [
   return cells[7_u64];
 }
 "#),
+    ("nested_field", 3009, r#"fn nested_field(n: u64, at: u64) -> result: u64 pure {
+  let pair = Pair(left: 5_u64, right: 7_u64);
+  for (r in 0_u64..8_u64) {
+    for (i in 0_u64..n) {
+      if i == at {
+        if r == 2_u64 {
+          let sum = i +wrap r;
+          put(out: &pair.left, value: sum);
+        }
+      }
+    }
+  }
+  return pair.left +wrap pair.right;
+}
+"#),
+    ("nested_box", 3002, r#"fn nested_box(n: u64, at: u64) -> result: u64 pure {
+  let cell = box_new::<u64>(value: 5_u64);
+  for (r in 0_u64..8_u64) {
+    for (i in 0_u64..n) {
+      if i == at {
+        if r == 2_u64 {
+          set cell.inner = i +wrap r;
+        }
+      }
+    }
+  }
+  return cell.inner;
+}
+"#),
+    ("nested_run", 3007, r#"fn nested_run(n: u64, at: u64) -> result: u64 pure {
+  let cells = box_array_filled::<u64>(count: 8_u64, value: 5_u64);
+  for (r in 0_u64..8_u64) {
+    for (i in 0_u64..n) {
+      if i == at {
+        set cells.inner[r] = i +wrap r;
+      }
+    }
+  }
+  return cells.inner[7_u64];
+}
+"#),
+    ("nested_window", 1, r#"fn nested_window(n: u64, at: u64) -> result: u64 pure {
+  let window = slots_new::<u64, 4>();
+  for (r in 0_u64..8_u64) {
+    for (i in 0_u64..n) {
+      if i == at {
+        if r == 2_u64 {
+          if window.len < 4_u64 {
+            place_back(window: &window, value: i);
+          }
+        }
+      }
+    }
+  }
+  return window.len;
+}
+"#),
+    ("three_deep", 3008, r#"fn three_deep(n: u64, at: u64) -> result: u64 pure {
+  let cells = array_filled::<u64, 8>(value: 5_u64);
+  for (q in 0_u64..4_u64) {
+    for (r in 0_u64..8_u64) {
+      for (i in 0_u64..n) {
+        if i == at {
+          if q == 1_u64 {
+            let sum = i +wrap r;
+            set cells[r] = sum +wrap q;
+          }
+        }
+      }
+    }
+  }
+  return cells[7_u64];
+}
+"#),
+];
+
+/// Loops in which one iteration alone changes which storage a local `Box`
+/// owns: by an exchange, in the body or in a function it calls, and by a
+/// growth that may move the storage.
+const OWNER_LOOPS: [(&str, u64, &str); 5] = [
+    ("box_swapped", 9, r#"fn box_swapped(n: u64, at: u64) -> result: u64 pure {
+  let one = box_new::<u64>(value: 5_u64);
+  let two = box_new::<u64>(value: 9_u64);
+  for (i in 0_u64..n) {
+    if i == at {
+      swap(first: &one, second: &two);
+    }
+  }
+  return one.inner;
+}
+"#),
+    ("box_traded", 9, r#"fn trade(one: &Box<u64>, two: &Box<u64>) -> result: unit writes(one), writes(two) {
+  swap(first: one, second: two);
+  return unit;
+}
+
+fn box_traded(n: u64, at: u64) -> result: u64 pure {
+  let one = box_new::<u64>(value: 5_u64);
+  let two = box_new::<u64>(value: 9_u64);
+  for (i in 0_u64..n) {
+    if i == at {
+      trade(one: &one, two: &two);
+    }
+  }
+  return one.inner;
+}
+"#),
+    ("run_swapped", 9, r#"fn run_swapped(n: u64, at: u64) -> result: u64 pure {
+  let one = box_array_filled::<u64>(count: 8_u64, value: 5_u64);
+  let two = box_array_filled::<u64>(count: 8_u64, value: 9_u64);
+  for (i in 0_u64..n) {
+    if i == at {
+      swap(first: &one, second: &two);
+    }
+  }
+  if 3_u64 < one.inner.len {
+    return one.inner[3_u64];
+  }
+  return 1_u64;
+}
+"#),
+    ("box_grown", 64, r#"fn box_grown(n: u64, at: u64) -> result: u64 pure {
+  let small = box_slots_new::<u64>(capacity: 1_u64);
+  for (i in 0_u64..n) {
+    if i == at {
+      if small.inner.cap <= 64_u64 {
+        grow(cell: &small, capacity: 64_u64);
+      }
+    }
+  }
+  return small.inner.cap;
+}
+"#),
+    ("nested_swapped", 9, r#"fn nested_swapped(n: u64, at: u64) -> result: u64 pure {
+  let one = box_new::<u64>(value: 5_u64);
+  let two = box_new::<u64>(value: 9_u64);
+  for (r in 0_u64..8_u64) {
+    for (i in 0_u64..n) {
+      if i == at {
+        if r == 2_u64 {
+          swap(first: &one, second: &two);
+        }
+      }
+    }
+  }
+  return one.inner;
+}
+"#),
 ];
 
 /// The program that runs `loops`: its status is one past the position of the
@@ -498,6 +646,38 @@ fn the_write_only_one_iteration_makes_outlives_a_split_loop() {
         if output.status.code() != Some(0) || !output.stderr.is_empty() {
             let names = compiled.iter().map(|item| item.0).collect::<Vec<_>>();
             wrong.push(format!("workers={workers}, of {names:?}: {output:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// [PAR-1, PAR-2] as the test above, for the owner of a `Box`: a leaf that
+/// holds the owner as a value must not keep the change of it, or the function
+/// goes on with storage it no longer owns. Each runs in a process of its own,
+/// so that one that ends it hides no other.
+#[test]
+fn the_box_only_one_iteration_changes_is_the_one_the_function_goes_on_with() {
+    let mut wrong = Vec::new();
+    for item in &OWNER_LOOPS {
+        let source = one_writer_program(&[item]);
+        let module = match compile_with_overlap(
+            &[SourceInput::new("owner.wf", source.as_bytes())],
+            CompilerLimits::default(),
+            OverlapLowering::OnWithCallGrain,
+        ) {
+            Ok(module) => module,
+            Err(failure) => {
+                wrong.push(format!("{} does not compile: {failure}", item.0));
+                continue;
+            }
+        };
+        let split = definition(&module, item.0).contains("@wf__par_split_");
+        let program = build_program(&module);
+        for workers in ["1", "4"] {
+            let output = program.run_with_settings(Some(workers), &[("WF_SPLIT_WORK", "1")]);
+            if output.status.code() != Some(0) || !output.stderr.is_empty() {
+                wrong.push(format!("{}, split {split}, workers={workers}: {output:?}", item.0));
+            }
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
