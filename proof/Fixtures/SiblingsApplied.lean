@@ -641,7 +641,8 @@ theorem references : ReferencesKept code takeAll prog real ms 5 where
         List.all_eq_true.mp (List.all_eq_true.mp (three j lt) y hy) h hh
       rw [e', a, bne_self_eq_false, Bool.false_or] at one
       rcases refers (facts (reached (by omega : j + 1 ≤ 5))).refs hu with ⟨_, rfl, rfl⟩ | ⟨e'', _, _⟩
-      · rw [a]
+      · show rootSel (ms j).store g.act _ = _
+        rw [a]
         exact Entry.one_of one
       · rcases e with e | e <;> exact absurd (e.symm.trans e'') (by decide)
     · obtain ⟨_, rfl, _, rfl⟩ := at_call at₀ pt

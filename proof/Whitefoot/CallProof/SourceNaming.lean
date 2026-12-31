@@ -220,7 +220,7 @@ private theorem site_hands {code : SiteCode} {s : SourceSite} {f : Frame SourceP
       exact Adopts.within uncalled rfl rfl _
     · exact .outside _
 
-private theorem row_hands {c : Started SiteCode} {ty : SourceTyping} (i : Inputs c ty) {f : Frame SourcePt}
+private theorem row_hands {c : Started SiteCode} {ty : SourceTyping} (i : CalleeRows.Inputs c ty) {f : Frame SourcePt}
     {ctl : Control SourcePt} (good : c.code.Good f.point) (ends : Ends c f ctl) :
     ctl.Settled c.code.Good ∧ Hands f ctl := by
   obtain ⟨reach, before, store, events, row⟩ := ends
@@ -357,7 +357,7 @@ private theorem Stands.free {n : Nat} {q : SourcePt} {a : ActId} (good : c.code.
 
 variable [DecidableEq T] [TypeSys T] [ContractReads K]
 
-private theorem carried {ty : SourceTyping} (i : Inputs c ty) (laid : Laid prog c r)
+private theorem carried {ty : SourceTyping} (i : CalleeRows.Inputs c ty) (laid : Laid prog c r)
     (self : ∀ gn g gb k site facts, prog.fn? gn = some g → g.body = some gb → gb.node k = .tail site facts →
       facts.directSelf = true → site.callee = gn)
     (run : RunTo c env ms p) : Carried c env ms p (fun n => Stands prog r c env ms n) where
@@ -426,7 +426,7 @@ private theorem carried {ty : SourceTyping} (i : Inputs c ty) (laid : Laid prog 
 
 /-- In every execution of an accepted source, taken launches or not, each name
 of each frame has an owner that led to it. -/
-theorem along {ty : SourceTyping} (i : Inputs c ty) (laid : Laid prog c r)
+theorem along {ty : SourceTyping} (i : CalleeRows.Inputs c ty) (laid : Laid prog c r)
     (self : ∀ gn g gb k site facts, prog.fn? gn = some g → g.body = some gb → gb.node k = .tail site facts →
       facts.directSelf = true → site.callee = gn)
     (run : RunTo c env ms p) : NamesAlong prog r c env ms p := by
