@@ -1,9 +1,14 @@
-import Whitefoot.DescribeProof.RootTypes.Placed
-import Whitefoot.DescribeProof.RootTypes.Names
-import Whitefoot.DescribeProof.ClauseReads.RootsSites
-import Whitefoot.DescribeProof.ClauseReads.RootsCounter
+module
+
+public import Whitefoot.DescribeProof.RootTypes.Placed
+public import Whitefoot.DescribeProof.RootTypes.Names
+public import Whitefoot.DescribeProof.ClauseReads.RootsSites
+public import Whitefoot.DescribeProof.ClauseReads.RootsCounter
 
 /-! # Which writes can give a loop a partial overlay (#2263) -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions.HeaderOrigins
 
@@ -166,7 +171,7 @@ private theorem from_open {s : Nat} {head : SourcePt} {edges : List (SymEdge σ)
   · exact False.elim (Bool.false_ne_true (part.symm.trans ((whole opened).2 w base)))
 
 /-- Settlement never changes the writes until the final resolution. -/
-private def Initial (c : FnCode σ) (hs : List (SPt × HeaderInfo)) : Prop :=
+def Initial (c : FnCode σ) (hs : List (SPt × HeaderInfo)) : Prop :=
   ∀ x ∈ hs, ∃ o, (x.1, o) ∈ c.headers ∧ x.2.name = o.info.name ∧
     x.2.writes = (o.header fun _ _ _ => none).writes
 
@@ -198,7 +203,7 @@ private theorem settling {start : List (SPt × HeaderInfo)} (first : Initial c s
       exact ⟨rounds gone _ _ _ first done, empty⟩
     · exact settling first bound n _ hs eq
 
-private def Settled (c : FnCode σ) (s : Nat) (hs : List (SPt × HeaderInfo)) : Prop :=
+def Settled (c : FnCode σ) (s : Nat) (hs : List (SPt × HeaderInfo)) : Prop :=
   ∀ x ∈ hs, ∃ o, (x.1, o) ∈ c.headers ∧
     (x.2.writes = (o.header fun _ _ _ => none).writes ∨
       ∃ prior, FinalRound c s prior ∧ x.2.writes = (o.header (resolve c prior)).writes)

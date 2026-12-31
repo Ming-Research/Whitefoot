@@ -1,4 +1,6 @@
-import Whitefoot.Sparse
+module
+
+public import Whitefoot.Sparse
 
 /-! # PRE-1 key sets, positions, and the storage account of a scan
 
@@ -8,11 +10,14 @@ the counted inputs, while a retry consults the same cost for the same set
 and sequence of new keys. Invalid inputs give no execution of this operation.
 -/
 
+@[expose] public section
+
+
 namespace Kernel.Prelude
 
 abbrev MapKey := List (Fin 256)
 
-private def modulus : Nat := 2 ^ 64
+def modulus : Nat := 2 ^ 64
 
 /-- Read the finite support of a map, in logical slot order. A consumed
 entry or a partially moved payload cannot be scanned as if absent. -/
@@ -45,13 +50,13 @@ namespace KeySet
 /-- A valuation holds natural numbers. Encode the ordered keys of a
 selection as a single captured value, with a marker before each byte and
 a terminator after each key. Empty keys and zero bytes remain distinct. -/
-private def frame : MapKey → MapKey
+def frame : MapKey → MapKey
   | [] => [0]
   | b :: bs => 1 :: b :: frame bs
 
 def capture (ks : KeySet) : Nat := Sparse.index (ks.keys.flatMap frame)
 
-private def unframe : MapKey → Option (List MapKey)
+def unframe : MapKey → Option (List MapKey)
   | [] => some []
   | x :: bs =>
     if x == 0 then ([] :: ·) <$> unframe bs else
@@ -86,7 +91,7 @@ theorem capturedKeys_capture (ks : KeySet) : capturedKeys ks.capture = some ks.k
   | nil => rfl
   | cons k rest ih => exact unframe_one _ _ ih k
 
-private def word (n : Nat) : Owned := .int 64 false (Int.ofNat n)
+def word (n : Nat) : Owned := .int 64 false (Int.ofNat n)
 
 /-- Private storage of the opaque value. A length precedes each key,
 including an empty key. No word is a field or a reference target. -/
@@ -100,7 +105,7 @@ def byte : Option Owned → Option (Fin 256)
     if h : 0 ≤ z ∧ z.toNat < 256 then some ⟨z.toNat, h.2⟩ else none
   | _ => none
 
-private def readKeys : Nat → List (Option Owned) → Option (List MapKey)
+def readKeys : Nat → List (Option Owned) → Option (List MapKey)
   | 0, [] => some []
   | n + 1, some (.int 64 false len) :: rest => do
     guard (0 ≤ len)
@@ -257,7 +262,7 @@ namespace MapInputs
 
 /-- Insert a subsequence of the distinct keys of one map, or one key.
 An already present key keeps both its index and its place in the set. -/
-private def extend (input : MapInputs) (ks : KeySet) (ordered : List MapKey) :
+def extend (input : MapInputs) (ks : KeySet) (ordered : List MapKey) :
     Option (KeySet × Nat) := do
   let fresh := ordered.filter fun k => !ks.keys.contains k
   let (bytes, increase) ← (input.cost ks fresh).account ks.bytes
@@ -272,12 +277,12 @@ def insert (input : MapInputs) (ks : KeySet) (key : MapKey) : Option (KeySet × 
   let (out, _) ← input.extend ks [key]
   return (out, ks.keys.idxOf key)
 
-private def byteOrder : MapKey → MapKey → Bool
+def byteOrder : MapKey → MapKey → Bool
   | [], _ => true
   | _ :: _, [] => false
   | a :: xs, b :: ys => if a == b then byteOrder xs ys else decide (a.val < b.val)
 
-private def orderedFrom (input : MapInputs) (cursor : Nat) (keys : List MapKey) : List MapKey :=
+def orderedFrom (input : MapInputs) (cursor : Nat) (keys : List MapKey) : List MapKey :=
   let suffix := keys.filter fun k => decide (cursor ≤ (input.position k).val)
   suffix.mergeSort fun a b =>
     let i := (input.position a).val

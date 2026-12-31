@@ -1,8 +1,13 @@
-import Whitefoot.DescribeProof.ReferentVersions.UseSources
-import Whitefoot.DescribeProof.WaysKept.CallActs
-import Whitefoot.OwnProofs.RowEditClass
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.UseSources
+public import Whitefoot.DescribeProof.WaysKept.CallActs
+public import Whitefoot.OwnProofs.RowEditClass
 
 /-! # The fixed parameter at an independently taken prefix (#2263) -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

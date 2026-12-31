@@ -1,6 +1,11 @@
-import Whitefoot.DescribeProof.ReferentVersions.ReturnFields
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.ReturnFields
 
 /-! # Comparing the actual end store with a parameter version (#2263) -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

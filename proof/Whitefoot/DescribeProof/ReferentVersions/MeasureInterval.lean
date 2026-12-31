@@ -1,8 +1,13 @@
-import Whitefoot.DescribeProof.Returns.ObservationPhysical
-import Whitefoot.DescribeProof.ReferentVersions.MeasureEdits
-import Whitefoot.DescribeProof.Returns.ObservationPassage
+module
+
+public import Whitefoot.DescribeProof.Returns.ObservationPhysical
+public import Whitefoot.DescribeProof.ReferentVersions.MeasureEdits
+public import Whitefoot.DescribeProof.Returns.ObservationPassage
 
 /-! # An isolated descriptor through the actual call interval (#2263) -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

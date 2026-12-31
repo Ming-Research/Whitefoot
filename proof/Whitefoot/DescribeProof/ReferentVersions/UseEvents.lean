@@ -1,8 +1,13 @@
-import Whitefoot.DescribeProof.ReferentVersions.UseBindings
-import Whitefoot.DescribeProof.Forms.Leaving
-import Whitefoot.StateProof.CallWrites.Roots
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.UseBindings
+public import Whitefoot.DescribeProof.Forms.Leaving
+public import Whitefoot.StateProof.CallWrites.Roots
 
 /-! # Physical events before a direct parameter use (#2263) -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

@@ -1,5 +1,7 @@
-import Whitefoot.CertStatements
-import Whitefoot.RelProofs
+module
+
+public import Whitefoot.CertStatements
+public import Whitefoot.RelProofs
 
 /-!
 # The proofs of part L10
@@ -15,6 +17,9 @@ the written values in their place, for what formation admits at the places
 the lexical and type lookups read (`cert_subst_term`, `cert_formed_rel`).
 `research/investigations/spec-redesign/LEAN-L10.md` records the premises.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

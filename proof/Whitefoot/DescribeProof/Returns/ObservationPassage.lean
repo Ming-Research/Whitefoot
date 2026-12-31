@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Returns.ObservationAddress
-import Whitefoot.DescribeProof.Returns.ObservationEnd
-import Whitefoot.DescribeProof.Returns.ObservationTrace
+module
+
+public import Whitefoot.DescribeProof.Returns.ObservationAddress
+public import Whitefoot.DescribeProof.Returns.ObservationEnd
+public import Whitefoot.DescribeProof.Returns.ObservationTrace
 
 /-!
 # An auxiliary observation through a completed earlier call
@@ -9,6 +11,9 @@ Use the activation's own fixed selections. The history identifies the
 entry machine, while the original valuation determines which writes
 to compare with that call's physical endpoint.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

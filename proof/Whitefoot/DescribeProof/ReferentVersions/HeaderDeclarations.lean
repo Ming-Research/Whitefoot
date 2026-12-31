@@ -1,8 +1,13 @@
-import Whitefoot.DescribeProof.ReferentVersions.ArgumentCuts
-import Whitefoot.DescribeProof.ReferentVersions.ActivationRows
-import Whitefoot.DescribeProof.Forms.EdgeRoots
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.ArgumentCuts
+public import Whitefoot.DescribeProof.ReferentVersions.ActivationRows
+public import Whitefoot.DescribeProof.Forms.EdgeRoots
 
 /-! # Reading the declared writes at loop entry (#2263) -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

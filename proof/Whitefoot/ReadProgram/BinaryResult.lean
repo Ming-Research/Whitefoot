@@ -1,12 +1,17 @@
-import Whitefoot.ReadProgram.RowFit
-import Whitefoot.ReadProgram.Admission
-import Whitefoot.ReadProgram.Calls
+module
+
+public import Whitefoot.ReadProgram.RowFit
+public import Whitefoot.ReadProgram.Admission
+public import Whitefoot.ReadProgram.Calls
 
 /-! # Integer infix results do not require a successful closed lookup
 
 An instance may violate a bound on an integer type parameter. A successful
 evaluation itself puts both operands at the same concrete integer type.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram.Laws
 open L3
@@ -42,7 +47,7 @@ private theorem intTypes {I : ChapterInput} {ts : List Ty} {vs : List Owned}
     exact ⟨_,rfl,by simp [isIntegerTy,IntTy.ofShape?_self]⟩
   · exact (Bool.false_ne_true fit.2.2).elim
 
-private def arithmeticLookup (I : ChapterInput) : Lookup := fun name args ts =>
+def arithmeticLookup (I : ChapterInput) : Lookup := fun name args ts =>
   match OpFamily.ofSpelling? name, args with
   | some (.op o), [] =>
     match integerResult o with

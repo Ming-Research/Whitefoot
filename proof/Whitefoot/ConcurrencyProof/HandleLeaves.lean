@@ -1,8 +1,10 @@
-import Whitefoot.ConcurrencyProof.HandleCells
-import Whitefoot.ConcurrencyProof.HandlePlaces
-import Whitefoot.ConcurrencyProof.StorePut
-import Whitefoot.OwnProofs.HandleCount
-import Whitefoot.OwnProofs.Overlap
+module
+
+public import Whitefoot.ConcurrencyProof.HandleCells
+public import Whitefoot.ConcurrencyProof.HandlePlaces
+public import Whitefoot.ConcurrencyProof.StorePut
+public import Whitefoot.OwnProofs.HandleCount
+public import Whitefoot.OwnProofs.Overlap
 
 /-! # Handles and the places that hold them
 
@@ -14,6 +16,9 @@ places of `HandleCells.lean`. The proofs of what a member's step leaves outside
 the member (`OutsideHandles.lean`) compare the stores before and after a step
 by these.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.HandleLeaves
 

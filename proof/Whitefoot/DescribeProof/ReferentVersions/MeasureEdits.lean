@@ -1,7 +1,12 @@
-import Whitefoot.DescribeProof.ReferentVersions.ReturnStores
-import Whitefoot.DescribeProof.Returns.ObservationSubtree
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.ReturnStores
+public import Whitefoot.DescribeProof.Returns.ObservationSubtree
 
 /-! # Isolated measure words during ordinary typed writes (#2263) -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

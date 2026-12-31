@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.LedBindings
+module
+
+public import Whitefoot.DescribeProof.LedBindings
 
 /-!
 # Sources of handles and guard offsets at atomic entry (#2191)
@@ -6,6 +8,9 @@ import Whitefoot.DescribeProof.LedBindings
 The handles are evaluated in the outer scope. The guard uses the
 row reading that includes the newly bound states.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.LedAlike
 

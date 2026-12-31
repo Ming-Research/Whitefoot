@@ -1,4 +1,6 @@
-import Whitefoot.StateProof.CallWrites
+module
+
+public import Whitefoot.StateProof.CallWrites
 
 /-! # Unchanged parts in a call's region fold (#2263)
 
@@ -6,6 +8,9 @@ The returned input can differ from the old version outside the writes.
 Only compare the two at an outermost written path. If they agree there,
 every descendant supplied by that write agrees as well.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

@@ -1,7 +1,12 @@
-import Whitefoot.DescribeProof.ReferentVersions.CallSeparation
-import Whitefoot.DescribeProof.ReferentVersions.Stored
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.CallSeparation
+public import Whitefoot.DescribeProof.ReferentVersions.Stored
 
 /-! # The caller's versions at the actual return valuation -/
+
+@[expose] public section
+
 
 namespace Kernel.StateProof
 

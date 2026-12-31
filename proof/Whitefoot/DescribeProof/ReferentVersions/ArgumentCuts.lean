@@ -1,10 +1,15 @@
-import Whitefoot.DescribeProof.MeasureReturns
-import Whitefoot.DescribeProof.CallWriteApart
-import Whitefoot.DescribeProof.ReferentVersions.ActivationRows
-import Whitefoot.TableOperands
-import Whitefoot.ViewsProof.Written
+module
+
+public import Whitefoot.DescribeProof.MeasureReturns
+public import Whitefoot.DescribeProof.CallWriteApart
+public import Whitefoot.DescribeProof.ReferentVersions.ActivationRows
+public import Whitefoot.TableOperands
+public import Whitefoot.ViewsProof.Written
 
 /-! # Matching a table operand with a caller's write (#2263) -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

@@ -1,7 +1,9 @@
-import Whitefoot.OwnProofs.WaitingKept
-import Whitefoot.StateProof.CallSpared
-import Whitefoot.DescribeProof.Returns.ObservationCalls
-import Whitefoot.StateProof.Header.Observed
+module
+
+public import Whitefoot.OwnProofs.WaitingKept
+public import Whitefoot.StateProof.CallSpared
+public import Whitefoot.DescribeProof.Returns.ObservationCalls
+public import Whitefoot.StateProof.Header.Observed
 
 /-!
 # Reconstructing an unchanged subtree at an earlier return
@@ -10,6 +12,9 @@ The machine supplies the value at listed writes. The frame supplies
 values away from them, including vacant children. At a strict parent
 the shape and all children determine both aggregates and sparse maps.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

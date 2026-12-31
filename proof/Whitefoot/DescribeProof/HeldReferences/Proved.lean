@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.HeldReferences.NumberPaths
-import Whitefoot.DescribeProof.HeldReferences.NumberStanding
-import Whitefoot.DescribeProof.HeldReferences.ArgumentsHeld
-import Whitefoot.DescribeProof.ReferencesSelect.Halves
-import Whitefoot.DescribeProof.ReferencesSelect.InputsKept
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.NumberPaths
+public import Whitefoot.DescribeProof.HeldReferences.NumberStanding
+public import Whitefoot.DescribeProof.HeldReferences.ArgumentsHeld
+public import Whitefoot.DescribeProof.ReferencesSelect.Halves
+public import Whitefoot.DescribeProof.ReferencesSelect.InputsKept
 
 /-!
 # Each live reference selects one target, to a value of its type
@@ -12,6 +14,9 @@ acts of an edge keep it up to any of them (`WithNumbers.prefix_points`). `Refere
 takes it without the types of the values. `ReferentsTyped` takes it with them. Each is
 proved for transfers without entry selection, given the table comparison at waits.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

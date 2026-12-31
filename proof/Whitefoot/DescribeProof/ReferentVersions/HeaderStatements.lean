@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.ReferentVersions.HeaderOrigins
-import Whitefoot.DescribeProof.KnownReferents.Places
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.HeaderOrigins
+public import Whitefoot.DescribeProof.KnownReferents.Places
 
 /-! # Writes from statements with no symbolic edge (#2263)
 
@@ -7,6 +9,9 @@ A partial change attributed to a statement with no edge has a source
 place. In particular, neither an unresolved place nor a call contribution
 can supply a partial change at such a position.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions.HeaderOrigins
 

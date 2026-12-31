@@ -1,6 +1,11 @@
-import Whitefoot.DescribeProof.ReferentVersions.HeaderEdges
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.HeaderEdges
 
 /-! # Declared cuts outside the header's list of changes (#2263) -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

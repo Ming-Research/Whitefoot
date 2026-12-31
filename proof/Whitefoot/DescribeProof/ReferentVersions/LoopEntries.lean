@@ -1,8 +1,13 @@
-import Whitefoot.DescribeProof.ReferentVersions.LoopVisits
-import Whitefoot.DescribeProof.ReferentVersions.CallValidity
-import Whitefoot.DescribeProof.ReferentVersions.Occupied
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.LoopVisits
+public import Whitefoot.DescribeProof.ReferentVersions.CallValidity
+public import Whitefoot.DescribeProof.ReferentVersions.Occupied
 
 /-! # First entry of the loops an activation revisits (#2263) -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

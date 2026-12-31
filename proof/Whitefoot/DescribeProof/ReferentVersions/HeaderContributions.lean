@@ -1,7 +1,12 @@
-import Whitefoot.DescribeProof.ReferentVersions.HeaderDeclarations
-import Whitefoot.DescribeProof.ReferentVersions.HeaderStatements
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.HeaderDeclarations
+public import Whitefoot.DescribeProof.ReferentVersions.HeaderStatements
 
 /-! # From a write in the ownership analysis to a loop header region (#2263) -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions.HeaderOrigins
 

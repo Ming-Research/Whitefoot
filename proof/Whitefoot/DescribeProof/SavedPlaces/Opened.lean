@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.SavedPlaces.Written
-import Whitefoot.DescribeProof.HeldReferences.Opened
+module
+
+public import Whitefoot.DescribeProof.SavedPlaces.Written
+public import Whitefoot.DescribeProof.HeldReferences.Opened
 
 /-!
 # Saved places as roots come and go [REF-1, ATOM-1]
@@ -9,6 +11,9 @@ that leaves ends the references into it. In both cases a reference that
 stays leads to another root, whose version and store content are as they
 were.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.SavedPlaces
 

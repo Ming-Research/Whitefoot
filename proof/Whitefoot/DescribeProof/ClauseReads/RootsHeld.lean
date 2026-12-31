@@ -1,8 +1,10 @@
-import Whitefoot.ClauseReadStatements
-import Whitefoot.CoverCheck
-import Whitefoot.DescribeProof.ClauseReads.RootsJudged
-import Whitefoot.OwnProofs.RowOperands
-import Whitefoot.StateProof.Growing
+module
+
+public import Whitefoot.ClauseReadStatements
+public import Whitefoot.CoverCheck
+public import Whitefoot.DescribeProof.ClauseReads.RootsJudged
+public import Whitefoot.OwnProofs.RowOperands
+public import Whitefoot.StateProof.Growing
 
 /-!
 # From a machine's bindings to an arrival's roots (part L8, #2028)
@@ -20,6 +22,9 @@ root (`Shown`), and the root is live where a relation reads it
   reads: its root has a typed version, whose places are known where it is a
   reference.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof.RootsLive

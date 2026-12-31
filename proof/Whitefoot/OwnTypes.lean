@@ -1,5 +1,7 @@
-import Whitefoot.Ownership
-import Whitefoot.StateTypes
+module
+
+public import Whitefoot.Ownership
+public import Whitefoot.StateTypes
 
 /-!
 # The types of one program in two views
@@ -13,6 +15,9 @@ atomic statement assumes the invariants of the type the setting gives.
 `TypesMatch` and `BindingsMatch` say that the map is right, so that the two
 speak of one type.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

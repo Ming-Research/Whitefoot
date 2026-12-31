@@ -1,7 +1,12 @@
-import Whitefoot.DescribeProof.ReferentVersions.RunCases
-import Whitefoot.DescribeProof.ReferentVersions.WindowOperands
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.RunCases
+public import Whitefoot.DescribeProof.ReferentVersions.WindowOperands
 
 /-! # Caller entries above a returned write (#2263) -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

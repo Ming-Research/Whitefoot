@@ -1,7 +1,12 @@
-import Whitefoot.DescribeProof.ReferentVersions.OrdinaryReturns
-import Whitefoot.DescribeProof.ReferentVersions.Remaining
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.OrdinaryReturns
+public import Whitefoot.DescribeProof.ReferentVersions.Remaining
 
 /-! # From the store at the end of a call to cuts on a traced run (#2263) -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

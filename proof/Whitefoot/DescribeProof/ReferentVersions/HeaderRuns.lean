@@ -1,9 +1,14 @@
-import Whitefoot.DescribeProof.ReferentVersions.OverlayCuts
-import Whitefoot.DescribeProof.ReferentVersions.Remaining
-import Whitefoot.DescribeProof.ClauseReads.RootsCounter
-import Whitefoot.DescribeProof.ReferencesSelect.JoinNames
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.OverlayCuts
+public import Whitefoot.DescribeProof.ReferentVersions.Remaining
+public import Whitefoot.DescribeProof.ClauseReads.RootsCounter
+public import Whitefoot.DescribeProof.ReferencesSelect.JoinNames
 
 /-! # Whole writes at the headers of a function (#2263) -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

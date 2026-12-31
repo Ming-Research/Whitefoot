@@ -1,8 +1,10 @@
-import Whitefoot.ConcurrencyProof.FrameRows
-import Whitefoot.DescribeProof.Forms.Scopes
-import Whitefoot.DescribeProof.HeldReferences.Arguments
-import Whitefoot.DescribeProof.HeldReferences.ConsumedRows
-import Whitefoot.DescribeProof.HeldReferences.InPlaceTakes
+module
+
+public import Whitefoot.ConcurrencyProof.FrameRows
+public import Whitefoot.DescribeProof.Forms.Scopes
+public import Whitefoot.DescribeProof.HeldReferences.Arguments
+public import Whitefoot.DescribeProof.HeldReferences.ConsumedRows
+public import Whitefoot.DescribeProof.HeldReferences.InPlaceTakes
 
 /-!
 # A reference valid after a call was valid before it
@@ -14,6 +16,9 @@ since. So where its reference is valid there, none of the moves ended it, and
 it was valid at the end of the evaluation (`returning_validity`). At the join
 of a started call there are no such acts.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HeldReferences
 

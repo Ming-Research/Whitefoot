@@ -1,7 +1,12 @@
-import Whitefoot.DescribeProof.Expressions.DescriptorCuts
-import Whitefoot.StateProof.Follows
+module
+
+public import Whitefoot.DescribeProof.Expressions.DescriptorCuts
+public import Whitefoot.StateProof.Follows
 
 /-! # Checking a concrete descriptor cut -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

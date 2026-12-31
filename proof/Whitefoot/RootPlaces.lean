@@ -1,5 +1,7 @@
-import Whitefoot.Arrivals
-import Whitefoot.StateSource
+module
+
+public import Whitefoot.Arrivals
+public import Whitefoot.StateSource
 
 /-!
 # What a root of a state holds in a store
@@ -14,6 +16,9 @@ placement, for every reader of a state that decides STATE-1 against a store:
 the state monitor of `Runs.lean` and the first case's states
 (`Fixtures/FirstCaseStates.lean`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

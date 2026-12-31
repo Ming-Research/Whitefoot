@@ -1,8 +1,13 @@
-import Whitefoot.DescribeProof.ClauseReads.Invariants
-import Whitefoot.DescribeProof.ReferentVersions.HeaderChoices
-import Whitefoot.DescribeProof.StartedCalls
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.Invariants
+public import Whitefoot.DescribeProof.ReferentVersions.HeaderChoices
+public import Whitefoot.DescribeProof.StartedCalls
 
 /-! # Matching temporary and program transfers at a summary input (#2263) -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions.HeaderOrigins
 
@@ -12,7 +17,7 @@ variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ}
   {src : Source} {f : SourceFn} {hs result : List (SPt × HeaderInfo)} {p : SPt}
   {i : Into σ SPt}
 
-private def Matches (a b : Into σ SPt) : Prop :=
+def Matches (a b : Into σ SPt) : Prop :=
   a = b ∨ ∃ e acts h h', a = .header e acts h ∧ b = .header e acts h'
 
 private theorem part_matches {pos : SPos} {part : HeaderPart σ}
@@ -55,12 +60,12 @@ private theorem table_matches {sig : EntrySig σ} (entry : sp.entry f = some sig
   · exact ⟨i, .inl (.inr joined), .inl rfl⟩
   · exact ⟨i, .inr exit, .inl rfl⟩
 
-private def replaceInfo (hs : List (SPt × HeaderInfo)) (x : SPt × Into σ SPt) : SPt × Into σ SPt :=
+def replaceInfo (hs : List (SPt × HeaderInfo)) (x : SPt × Into σ SPt) : SPt × Into σ SPt :=
   (x.1, match x.2 with
     | .header e acts h => .header e acts ((hs.lookup x.1).getD h)
     | i => i)
 
-private def temporary (c : FnCode σ) (hs : List (SPt × HeaderInfo)) : SrcCode σ :=
+def temporary (c : FnCode σ) (hs : List (SPt × HeaderInfo)) : SrcCode σ :=
   let table := c.table.map (replaceInfo hs)
   { table, nexts := c.nexts, order := topo table, arrivals := [] }
 

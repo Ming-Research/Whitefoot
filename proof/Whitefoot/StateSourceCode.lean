@@ -1,5 +1,7 @@
-import Whitefoot.StateSourceEdges
-import Whitefoot.StateSummaries
+module
+
+public import Whitefoot.StateSourceEdges
+public import Whitefoot.StateSummaries
 
 /-!
 # A source's symbolic code (part L8)
@@ -24,6 +26,9 @@ it forms and each other value of
 its own with the root whose place then holds it, marking where a header's
 values begin.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -410,7 +415,7 @@ def continuingCallChanges {σ : StateSetting} (f : SourceFn) (q : SPos) (head : 
 -- spec STATE-5 3d121cdac1098a25
 /-- Whether a path reaches the next header of the loop at `q` over its counted
 update, which gives the binder its next value. -/
-private def countsOn {σ : StateSetting} (q : SPos) (head : SourcePt) (edges : List (SymEdge σ)) : Bool :=
+def countsOn {σ : StateSetting} (q : SPos) (head : SourcePt) (edges : List (SymEdge σ)) : Bool :=
   let (body, back) := headerReach q head edges
   body.any fun e => e.src.pos == q && back.contains e.dst
 
@@ -418,7 +423,7 @@ private def countsOn {σ : StateSetting} (q : SPos) (head : SourcePt) (edges : L
 in scope at the loop but those that hold references, whose bindings only an
 assignment to them changes [REF-1]. A binding whose referent the source fixes
 holds one whatever type the reading gives its name. -/
-private def referentRoots {σ : StateSetting} (sp : SourceStateParams σ) (f : SourceFn) (q : SPos) : List String :=
+def referentRoots {σ : StateSetting} (sp : SourceStateParams σ) (f : SourceFn) (q : SPos) : List String :=
   ((scopeAt f q).filterMap fun (x, r) =>
     let named := Tree.node "expr" [.node "atom" [.node "place" [.node "pbase" [wordLeaf x]]]]
     if knownReference f r || ((sp.exprTy f q named).bind σ.referent).isSome then none else some r) ++

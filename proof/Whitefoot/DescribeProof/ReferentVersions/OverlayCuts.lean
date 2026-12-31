@@ -1,7 +1,12 @@
-import Whitefoot.DescribeProof.ReferentVersions.StoredWhole
-import Whitefoot.DescribeProof.ReferentVersions.BackedgeCuts
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.StoredWhole
+public import Whitefoot.DescribeProof.ReferentVersions.BackedgeCuts
 
 /-! # Whole declarations and proper parts at a partial overlay (#2263) -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

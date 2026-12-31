@@ -1,7 +1,12 @@
-import Whitefoot.DescribeProof.HeldReferences.ReturnedValid
-import Whitefoot.DescribeProof.ReferentVersions.Remaining
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.ReturnedValid
+public import Whitefoot.DescribeProof.ReferentVersions.Remaining
 
 /-! # A call cannot revive a fixed parameter (#2263) -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

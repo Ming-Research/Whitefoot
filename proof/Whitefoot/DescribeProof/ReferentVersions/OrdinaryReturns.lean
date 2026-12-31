@@ -1,6 +1,11 @@
-import Whitefoot.DescribeProof.ReferentVersions.ChangedRanges
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.ChangedRanges
 
 /-! # Ordinary captures selected by a returning call (#2263) -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

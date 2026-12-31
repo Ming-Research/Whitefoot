@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.LedEvaluation
+module
+
+public import Whitefoot.DescribeProof.LedEvaluation
 
 /-!
 # Paths of expression operands and assignments (#2191)
@@ -6,6 +8,9 @@ import Whitefoot.DescribeProof.LedEvaluation
 An exchange evaluates both paths before either read. Each use of a
 path can therefore find its offsets in the same pair of evaluations.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.LedAlike
 

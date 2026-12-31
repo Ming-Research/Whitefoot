@@ -1,7 +1,12 @@
-import Whitefoot.DescribeProof.HeldReferences.Proved
-import Whitefoot.ReferentVersions
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.Proved
+public import Whitefoot.ReferentVersions
 
 /-! # Occupancy at a write through a held or temporary reference (#2263) -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HeldReferences
 

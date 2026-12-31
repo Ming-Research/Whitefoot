@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.LedAtomic
+module
+
+public import Whitefoot.DescribeProof.LedAtomic
 
 /-!
 # Offset sources on statement edges (#2191)
@@ -7,6 +9,9 @@ Account for calls, returns and the acts that follow a result separately.
 The match case uses the type of the scrutinee only when the arm takes
 a payload and the row evaluates the scrutinee itself.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.LedAlike
 

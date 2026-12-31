@@ -1,4 +1,6 @@
-import Whitefoot.Modules.Inventory
+module
+
+public import Whitefoot.Modules.Inventory
 
 /-!
 # Resolution and accessibility (part L13)
@@ -12,6 +14,9 @@ positions [MOD-13], and what a public signature may name [MOD-14].
 L2's construct rows (#490) take as a parameter, and the callee half of its
 `Context`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.Modules
 

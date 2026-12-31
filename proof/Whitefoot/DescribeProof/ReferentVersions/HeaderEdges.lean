@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.ReferentVersions.HeaderValues
-import Whitefoot.DescribeProof.ReferentVersions.Outer
-import Whitefoot.DescribeProof.ReferentVersions.HeaderStart
-import Whitefoot.DescribeProof.HeaderParts
-import Whitefoot.DescribeProof.ReferentVersions.Steps
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.HeaderValues
+public import Whitefoot.DescribeProof.ReferentVersions.Outer
+public import Whitefoot.DescribeProof.ReferentVersions.HeaderStart
+public import Whitefoot.DescribeProof.HeaderParts
+public import Whitefoot.DescribeProof.ReferentVersions.Steps
 
 /-!
 # Parameter versions on the two incoming loop edges (#2199)
@@ -11,6 +13,9 @@ On entry the overlay mixes two operands already equal at each row
 cut. On a back edge use the checked list of changes to compare the
 selected input with the entering operand before restricting the overlay.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

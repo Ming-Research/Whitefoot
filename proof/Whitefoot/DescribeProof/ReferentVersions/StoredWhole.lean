@@ -1,7 +1,12 @@
-import Whitefoot.DescribeProof.ClauseReads.Shape
-import Whitefoot.DescribeProof.ReferentVersions.HeaderEdges
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.Shape
+public import Whitefoot.DescribeProof.ReferentVersions.HeaderEdges
 
 /-! # Recovering stored referents from a whole write (#2263) -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

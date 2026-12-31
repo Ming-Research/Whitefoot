@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.SavedPlaces.Returns
-import Whitefoot.StateProof.CallWrites
-import Whitefoot.StateProof.Header.WindowPlaces
-import Whitefoot.StateProof.Follows
+module
+
+public import Whitefoot.DescribeProof.SavedPlaces.Returns
+public import Whitefoot.StateProof.CallWrites
+public import Whitefoot.StateProof.Header.WindowPlaces
+public import Whitefoot.StateProof.Follows
 
 /-!
 # The versions a call leaves [STATE-6]
@@ -11,6 +13,9 @@ the contents of all fresh region nodes under this valuation, including
 when several entries write through the same root. A table row then gives the
 windows it was passed values of their own, one after another.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.SavedPlaces
 

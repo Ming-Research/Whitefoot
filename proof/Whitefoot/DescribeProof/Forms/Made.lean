@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.Forms.Placed
-import Whitefoot.DescribeProof.Forms.RootNames
-import Whitefoot.DescribeProof.Forms.RowEnd
-import Whitefoot.DescribeProof.Others
-import Whitefoot.OwnProofs.ShareStep
+module
+
+public import Whitefoot.DescribeProof.Forms.Placed
+public import Whitefoot.DescribeProof.Forms.RootNames
+public import Whitefoot.DescribeProof.Forms.RowEnd
+public import Whitefoot.DescribeProof.Others
+public import Whitefoot.OwnProofs.ShareStep
 
 /-!
 # The machine a creation or a share leaves, and its edge's arrival (part L8, #2123)
@@ -19,6 +21,9 @@ What the edge's state reads is the same in both, since no root of it is placed a
 the state of an object that was not made yet (`made_reads`), and the arrival has at
 each ordinary root what the machine does (`made_holds`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

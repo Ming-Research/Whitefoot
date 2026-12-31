@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.ReferentVersions.ReturnedPaths
-import Whitefoot.DescribeProof.ReferentVersions.ChangedPaths
-import Whitefoot.DescribeProof.MeasureCuts
-import Whitefoot.DescribeProof.HeldReferences.Resolved
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.ReturnedPaths
+public import Whitefoot.DescribeProof.ReferentVersions.ChangedPaths
+public import Whitefoot.DescribeProof.MeasureCuts
+public import Whitefoot.DescribeProof.HeldReferences.Resolved
 
 /-! # Static field and payload cuts at a return (#2263)
 
@@ -10,6 +12,9 @@ Above an outermost write the old version and the returned capture have
 that same tag. A difference below the cut also witnesses that each field
 index fits. A measure word is not a field of the enclosing value.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 
@@ -57,7 +62,7 @@ theorem return_shapes {st : State σ} {info : CallInfo σ} {v : SValuation}
   rw [capt.stored _ _ _ stored]
   exact ReturnShapes.of_takes (takes_of_alike same) after pre diff
 
-private theorem ReturnShapes.head (H : ReturnShapes w y s (i :: q)) :
+theorem ReturnShapes.head (H : ReturnShapes w y s (i :: q)) :
     w.tag? = s.bind Owned.tag? ∧ y.tag? = s.bind Owned.tag? ∧ i < w.partCount ∧ i < y.partCount := by
   obtain ⟨left, right, agg⟩ := H.above [] List.nil_prefix (List.cons_ne_nil _ _).symm
   rw [shapeAt_nil, shapeAt_nil] at left right
@@ -78,7 +83,7 @@ private theorem ReturnShapes.head (H : ReturnShapes w y s (i :: q)) :
     exact ⟨(shape_parts hx).1, (shape_parts hy).1.symm.trans (shape_parts hx).1,
       bound, (shape_parts hy).2 ▸ bound⟩
 
-private theorem ReturnShapes.child {a b : Owned} (H : ReturnShapes w y s (i :: q))
+theorem ReturnShapes.child {a b : Owned} (H : ReturnShapes w y s (i :: q))
     (left : w.at? [i] = some a) (right : y.at? [i] = some b) :
     ReturnShapes a b (s.bind (·.at? [i])) q := by
   have under (x : Owned) (r : Path) : x.at? (i :: r) = (x.at? [i]).bind (·.at? r) :=
@@ -109,7 +114,7 @@ private theorem single_step {step : SStep} (laws : StateLaws σ) (typed : σ.typ
   obtain ⟨a, held, ok⟩ := LedAlike.walk_present laws typed walk
   exact ⟨a, held, ok, walk⟩
 
-private def WalksBoth (σ : StateSetting) (idx : String → Option Int) (ty : σ.Ty) (w y : Owned) (q : Path) : Prop :=
+def WalksBoth (σ : StateSetting) (idx : String → Option Int) (ty : σ.Ty) (w y : Owned) (q : Path) : Prop :=
   ∃ path el, walkPath σ idx w ty path = some (q, el) ∧ walkPath σ idx y ty path = some (q, el)
 
 private theorem extend_walks (laws : StateLaws σ) (H : ReturnShapes w y s (i :: q))
@@ -126,7 +131,7 @@ private theorem extend_walks (laws : StateLaws σ) (H : ReturnShapes w y s (i ::
   exact ⟨[step] ++ path, t, HeldReferences.walk_append [step] path w a ty el t [i] q first left x,
     HeldReferences.walk_append [step] path y b ty el t [i] q last right z⟩
 
-private theorem CutAt.walks {o : ObservationPath} {steps : List RowStep} {base : Path}
+theorem CutAt.walks {o : ObservationPath} {steps : List RowStep} {base : Path}
     {part : ObservedPart} (laws : StateLaws σ) (cut : CutAt σ ty o steps)
     (fields : ∀ i, RowStep.measure i ∉ steps)
     (mem : part ∈ observePath σ idx o base ty s false) (terminal : part.support = false)
@@ -172,7 +177,7 @@ private theorem cons_same {i j : Nat} {a b : Path} (head : i = j) (tail : a = b)
 
 /-- Every strict prefix stops before the measure, if any. Keep the
 steps of this observation, even if another declaration covers the prefix. -/
-private theorem CutAt.shorter {o : ObservationPath} {steps : List RowStep}
+theorem CutAt.shorter {o : ObservationPath} {steps : List RowStep}
     (cut : CutAt σ ty o steps) (pre : q <+: steps.map RowStep.part)
     (ne : q ≠ steps.map RowStep.part) :
     ∃ xs, CutAt σ ty o xs ∧ (∀ i, RowStep.measure i ∉ xs) ∧ xs.map RowStep.part = q := by

@@ -1,6 +1,11 @@
-import Whitefoot.DescribeProof.ReferentVersions.Trace
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.Trace
 
 /-! # Keeping the entering passage across a loop segment (#2263) -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

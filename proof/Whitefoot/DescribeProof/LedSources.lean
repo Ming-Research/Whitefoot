@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.LedProduced
-import Whitefoot.RowActsStatements.Writes
+module
+
+public import Whitefoot.DescribeProof.LedProduced
+public import Whitefoot.RowActsStatements.Writes
 
 /-!
 # Recovering the offset checks of all remaining uses (#2191)
@@ -8,6 +10,9 @@ The producer may occur anywhere in the symbolic transfer. If an offset
 already has a value, freshness puts its producer in the taken prefix.
 Readability comes from the future use, at the end of its own prefix.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.LedAlike
 

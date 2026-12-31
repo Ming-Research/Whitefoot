@@ -1,10 +1,15 @@
-import Whitefoot.StateProof.PlacesAgree
-import Whitefoot.StateProof.ValuesFor
-import Whitefoot.DescribeProof.Returns.Shown
-import Whitefoot.DescribeProof.ReferentVersions.TrackedTargets
-import Whitefoot.DescribeProof.ReferentVersions.ParameterRoots
+module
+
+public import Whitefoot.StateProof.PlacesAgree
+public import Whitefoot.StateProof.ValuesFor
+public import Whitefoot.DescribeProof.Returns.Shown
+public import Whitefoot.DescribeProof.ReferentVersions.TrackedTargets
+public import Whitefoot.DescribeProof.ReferentVersions.ParameterRoots
 
 /-! # Future targets that retain the captured entry value (#2263) -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

@@ -1,7 +1,9 @@
-import Whitefoot.Names
-import Whitefoot.Layout
-import Whitefoot.Constants
-import Whitefoot.TypeArguments
+module
+
+public import Whitefoot.Names
+public import Whitefoot.Layout
+public import Whitefoot.Constants
+public import Whitefoot.TypeArguments
 
 /-!
 # Written names, type shapes and function targets (part L3)
@@ -13,6 +15,9 @@ type and const arguments without its function arguments, the positions of a
 generic list (`paramHeads`) and the function a function argument names
 (`fnArgTarget`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

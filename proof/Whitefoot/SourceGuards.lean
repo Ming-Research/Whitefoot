@@ -1,8 +1,10 @@
-import Whitefoot.BodyPositions
-import Whitefoot.RowReasons
-import Whitefoot.SourceRowsProof
-import Whitefoot.SourceViews
-import Whitefoot.SyntaxProof.ReferentOperand
+module
+
+public import Whitefoot.BodyPositions
+public import Whitefoot.RowReasons
+public import Whitefoot.SourceRowsProof
+public import Whitefoot.SourceViews
+public import Whitefoot.SyntaxProof.ReferentOperand
 
 /-!
 # A guard of an accepted source only reads
@@ -20,6 +22,9 @@ same matches as the proof in `SyntaxProof/ReferentOperand.lean`, and Lean
 generates the lemmas of a split under one name in each file, so this file
 imports that one.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

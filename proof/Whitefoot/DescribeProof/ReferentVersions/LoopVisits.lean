@@ -1,8 +1,13 @@
-import Whitefoot.DescribeProof.ReferentVersions.RunCases
-import Whitefoot.DescribeProof.Headers.Back
-import Whitefoot.DescribeProof.ReferentVersions.LoopPassages
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.RunCases
+public import Whitefoot.DescribeProof.Headers.Back
+public import Whitefoot.DescribeProof.ReferentVersions.LoopPassages
 
 /-! # The entering passage behind each visit of a loop header (#2263) -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

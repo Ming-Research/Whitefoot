@@ -1,11 +1,16 @@
-import Whitefoot.ArgumentTable
-import Whitefoot.BindingKeys
+module
+
+public import Whitefoot.ArgumentTable
+public import Whitefoot.BindingKeys
 
 /-! # Reading a written argument list in full
 
 The reader keeps every argument of a list, function arguments included, at
 every depth. A written type, the arguments of a call and FN-6's graph all
 take their function arguments from it. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3
 open Modules (Site TyW DeclRef)

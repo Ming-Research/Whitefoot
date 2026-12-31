@@ -1,4 +1,6 @@
-import Whitefoot.ConcurrencyProof.PartRows
+module
+
+public import Whitefoot.ConcurrencyProof.PartRows
 
 /-! # The ordered and isolated uses of the same member comparison
 
@@ -7,6 +9,9 @@ each step on a prefix of the actual member. The two alternatives only have
 to supply initial values. The ordered member need not have an initial value
 at an unused array slot.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.Varied
 

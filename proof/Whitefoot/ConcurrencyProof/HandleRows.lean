@@ -1,7 +1,12 @@
-import Whitefoot.ConcurrencyProof.HandleBridges
-import Whitefoot.ConcurrencyProof.SerialJoins
+module
+
+public import Whitefoot.ConcurrencyProof.HandleBridges
+public import Whitefoot.ConcurrencyProof.SerialJoins
 
 /-! # Handle conservation at the rows actually executed -/
+
+@[expose] public section
+
 
 namespace Kernel
 

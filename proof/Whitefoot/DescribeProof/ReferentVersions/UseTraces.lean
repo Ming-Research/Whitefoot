@@ -1,8 +1,13 @@
-import Whitefoot.DescribeProof.ReferentVersions.UseEvents
-import Whitefoot.DescribeProof.HeldReferences.ReturnedValid
-import Whitefoot.DescribeProof.Forms.Unreferred
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.UseEvents
+public import Whitefoot.DescribeProof.HeldReferences.ReturnedValid
+public import Whitefoot.DescribeProof.Forms.Unreferred
 
 /-! # The trace before a direct parameter use (#2263) -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

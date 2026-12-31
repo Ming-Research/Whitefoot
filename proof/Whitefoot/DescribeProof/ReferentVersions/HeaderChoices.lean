@@ -1,14 +1,19 @@
-import Whitefoot.OwnProofs.Common
-import Whitefoot.DescribeProof.ReferentVersions.HeaderOrigins
+module
+
+public import Whitefoot.OwnProofs.Common
+public import Whitefoot.DescribeProof.ReferentVersions.HeaderOrigins
 
 /-! # Locations across the final resolution of a loop's writes (#2263) -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions.HeaderOrigins
 
 variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source}
   {f : SourceFn} {sig : EntrySig σ} {hs result : List (SPt × HeaderInfo)} {s : Nat}
 
-private def finish (c : FnCode σ) (hs : List (SPt × HeaderInfo)) (q : SPt) (h : HeaderInfo) :
+def finish (c : FnCode σ) (hs : List (SPt × HeaderInfo)) (q : SPt) (h : HeaderInfo) :
     HeaderInfo :=
   match c.headers.lookup q with
   | some o => { o.header (resolve c hs) with summaries := h.summaries }

@@ -1,6 +1,11 @@
-import Whitefoot.DescribeProof.ReferentVersions.UseTraces
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.UseTraces
 
 /-! # Local edits beside a fixed parameter's capture (#2263) -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Returns.ObservationWaiting
-import Whitefoot.DescribeProof.InPlaceCalls
-import Whitefoot.DescribeProof.ClauseReads.Return
+module
+
+public import Whitefoot.DescribeProof.Returns.ObservationWaiting
+public import Whitefoot.DescribeProof.InPlaceCalls
+public import Whitefoot.DescribeProof.ClauseReads.Return
 
 /-!
 # The auxiliary subtree across an earlier return
@@ -9,6 +11,9 @@ Only a call passing references can list any write. For that call use
 the physical endpoint at the listed places, with the valuation which
 selected them. The region frame fills in the rest of the subtree.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

@@ -1,8 +1,13 @@
-import Whitefoot.DescribeProof.LedCode
-import Whitefoot.DescribeProof.CalleeEnds.EntryRecord
-import Whitefoot.DescribeProof.ReferentVersions.Remaining
+module
+
+public import Whitefoot.DescribeProof.LedCode
+public import Whitefoot.DescribeProof.CalleeEnds.EntryRecord
+public import Whitefoot.DescribeProof.ReferentVersions.Remaining
 
 /-! # Recovering a direct use from the listed transfer (#2263) -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

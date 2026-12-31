@@ -1,6 +1,11 @@
-import Whitefoot.DescribeProof.ReferentVersions.LoopEntries
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.LoopEntries
 
 /-! # Version and use inductions specialized to one source (#2263) -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Others
+module
+
+public import Whitefoot.DescribeProof.Others
 
 /-!
 # Before the first launch a frame is read at home (part L8, #2021)
@@ -15,6 +17,9 @@ the origin of each frame's activation is the strand's own, which chapter 7's
 Nothing here formalizes a sentence of the specification: it is proof machinery
 over the machine's steps.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Home
 

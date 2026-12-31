@@ -1,4 +1,6 @@
-import Whitefoot.StateProof.Call
+module
+
+public import Whitefoot.StateProof.Call
 
 /-!
 # Piece 5 of part L8's proofs: a function's entry (#898)
@@ -29,6 +31,9 @@ proofs", says what it proves and what it may take.
   reads of the clauses are available by `EntryArrival`, and each reaches its
   referent by the parameter's one path (`entryRoots_sources`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

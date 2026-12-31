@@ -1,7 +1,9 @@
-import Whitefoot.ConcurrencyProof.FrameReach
-import Whitefoot.ConcurrencyProof.HandleStores
-import Whitefoot.ConcurrencyProof.StepKeeps
-import Whitefoot.ConcurrencyProof.StrandSteps
+module
+
+public import Whitefoot.ConcurrencyProof.FrameReach
+public import Whitefoot.ConcurrencyProof.HandleStores
+public import Whitefoot.ConcurrencyProof.StepKeeps
+public import Whitefoot.ConcurrencyProof.StrandSteps
 
 /-! # Where a step puts and takes the handles of places and results (#1949)
 
@@ -16,6 +18,9 @@ no running frame, and a result stays to be joined until a join takes it
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace HandleSteps

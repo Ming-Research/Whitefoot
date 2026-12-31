@@ -1,13 +1,18 @@
-import Whitefoot.TypeProof.ArgumentParameters
-import Whitefoot.TypeProof.ArgumentRawForms
-import Whitefoot.TypeProof.ArgumentReferents
-import Whitefoot.TypeProof.ArgumentRows
-import Whitefoot.TypeProof.Arguments
+module
+
+public import Whitefoot.TypeProof.ArgumentParameters
+public import Whitefoot.TypeProof.ArgumentRawForms
+public import Whitefoot.TypeProof.ArgumentReferents
+public import Whitefoot.TypeProof.ArgumentRows
+public import Whitefoot.TypeProof.Arguments
 
 /-! # Complete expansions of checked written arguments
 
 The same list induction supplies the public existence statement,
 the children of parameter heads and the paths to raw callbacks. -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace L3.ArgumentExpansion

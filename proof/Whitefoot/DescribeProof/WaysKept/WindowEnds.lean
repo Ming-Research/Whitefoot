@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.WaysKept.WindowLayout
-import Whitefoot.OwnProofs.Overlap
-import Whitefoot.OwnProofs.RowSteps
+module
+
+public import Whitefoot.DescribeProof.WaysKept.WindowLayout
+public import Whitefoot.OwnProofs.Overlap
+public import Whitefoot.OwnProofs.RowSteps
 
 /-!
 # A slot that still holds a value [WIN-1, REF-2]
@@ -15,6 +17,9 @@ The capacity is the number of the slots, which is part of the head of the slots
 part, a strict ancestor of every slot. The start of a ring is not told by the
 shape. That it is the same at both ends is a premise here.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.WaysKept
 

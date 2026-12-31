@@ -1,8 +1,13 @@
-import Whitefoot.StateProof.PlacesAgree
-import Whitefoot.DescribeProof.ReferentVersions.ReturnStores
-import Whitefoot.DescribeProof.ReferentVersions.StoredWhole
+module
+
+public import Whitefoot.StateProof.PlacesAgree
+public import Whitefoot.DescribeProof.ReferentVersions.ReturnStores
+public import Whitefoot.DescribeProof.ReferentVersions.StoredWhole
 
 /-! # A changed projected version has an original written slot (#2263) -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

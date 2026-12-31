@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.MeasureCalls
-import Whitefoot.DescribeProof.ReferentVersions.ChangedPaths
-import Whitefoot.DescribeProof.ReferentVersions.CutTransfers
-import Whitefoot.DescribeProof.ClauseReads.Shape
+module
+
+public import Whitefoot.DescribeProof.MeasureCalls
+public import Whitefoot.DescribeProof.ReferentVersions.ChangedPaths
+public import Whitefoot.DescribeProof.ReferentVersions.CutTransfers
+public import Whitefoot.DescribeProof.ClauseReads.Shape
 
 /-!
 # Parameter versions at the end of the call's region writes (#2199)
@@ -11,6 +13,9 @@ The incoming version can differ from the store outside that row. A
 projected root takes an element at its original index. The storage of a
 table result is a separate step after these writes.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

@@ -1,6 +1,11 @@
-import Whitefoot.DescribeProof.ReferentVersions.Origins
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.Origins
 
 /-! # Targets of future acts below tracked formal roots (#2263) -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 
