@@ -30,6 +30,7 @@ cat > "$work/bin/lake" <<'STANDIN'
 stage="$*"
 echo "$stage" >> "$FAKE_LAKE_LOG"
 stage=${stage#--no-build }
+stage=${stage/#env .lake\/build\/bin\//exe }
 # A part's build names its targets after the flag.
 case $stage in "build --wfail"*) stage=build ;; esac
 stage=${stage% --wfail}
@@ -260,7 +261,7 @@ rm "$work/bin/nproc"
 # no failed-stages line, status 0.
 : > "$FAKE_LAKE_LOG"
 FAKE_LAKE_FAILS= bash "$script" "$work/logs-ok" > "$work/ok.txt" 2>&1 || fail "a check whose stages pass exited non-zero"
-[ "$(tr '\n' ',' < "$FAKE_LAKE_LOG")" = "exe coverage,build --wfail,exe theorems,exe runs,exe syntax," ] \
+[ "$(tr '\n' ',' < "$FAKE_LAKE_LOG")" = "exe coverage,build --wfail,env .lake/build/bin/theorems,env .lake/build/bin/runs,env .lake/build/bin/syntax," ] \
     || fail "the stages did not run in order: $(tr '\n' ',' < "$FAKE_LAKE_LOG")"
 [ "$(cat "$work/logs-ok/stages")" = "proof-coverage 0
 proof-build-unestimated 0
