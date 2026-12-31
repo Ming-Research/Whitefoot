@@ -759,6 +759,10 @@ theorem captures_along {C P : Type} [Code C P] [PointReading P]
     (own : Realized C P Ty) (calls : Realization Ty P) (vm : ViewMap)
     (ownToCall : ∀ pt fn j, own.nodeOf pt = some (fn, j) → calls.site pt = some (vm.name fn, vm.node fn j))
     (callToOwn : ∀ pt name i, calls.site pt = some (name, i) → ∃ fn j, own.nodeOf pt = some (fn, j))
+    (supplied : ∀ pt a, own.nodeOf.supplied pt = some a →
+      own.nodeOf pt = none ∧ calls.supplied pt = some (vm.name a.fn) ∧
+        (a.entry = true ↔ calls.entry (vm.name a.fn) = some pt))
+    (marked : ∀ pt name, calls.supplied pt = some name → ∃ a, own.nodeOf.supplied pt = some a)
     {ms : Nat → Machine P} {sources : Nat → StepSource} {n : Nat}
     (start : ms 0 = Machine.start own.code)
     (steps : ∀ i < n, stepAt own.code own.env (ms i) (sources i) = some (ms (i + 1)))
@@ -773,7 +777,7 @@ theorem captures_along {C P : Type} [Code C P] [PointReading P]
       (ms i) (ms (i + 1)) (sources i)) ∧
     RunsAgree vm own.nodeOf { calls with val } val := by
   have run : RunTo own.code own.env ms n := ⟨start, fun i hi => ⟨sources i, steps i hi⟩⟩
-  refine ⟨?_, CapturePrefix.views_agree own calls vm ownToCall callToOwn ms n _ outside⟩
+  refine ⟨?_, CapturePrefix.views_agree own calls vm ownToCall callToOwn supplied marked ms n _ outside⟩
   intro i hi
   have old := CapturePrefix.valuation_at run (Nat.le_of_lt hi)
     (fun j (f : Frame P) => CapturePrefix.valuesAlong ms initial renew j f.readAct) outside
