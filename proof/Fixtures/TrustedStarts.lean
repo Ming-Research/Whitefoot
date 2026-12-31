@@ -1,3 +1,4 @@
+import Whitefoot.WalkRealizes
 import Whitefoot.ReadBodies.Body
 import Fixtures.CalleeNames
 import Fixtures.SuppliedCallConditions
@@ -307,7 +308,7 @@ local instance : PointReading LP := .own _
 
 private def Conflict (c : LC) (env : Env) (r : Realization Ty LP) : Prop :=
   ∀ (vm : ViewMap) (nodes : NodeMap LP Ty) val pr bodies,
-    RunsAgree vm nodes.node r val → ¬ RealizesRest c env actual pr bodies nodes val
+    RunsAgree vm nodes r val → ¬ RealizesRest c env actual pr bodies nodes val
 
 /-- Keep a proof with every observed site-less running point. The frame
 and the reachability proof both belong to the unprojected linked run. -/
@@ -331,7 +332,7 @@ private def conflictAt (c : LC) (env : Env) (r : Realization Ty LP)
               simpa using List.all_eq_true.mp missing.2 x hx
             rcases (steps m.val untaken s st f rest running frames).2 with
               ⟨i, j, node, _⟩ | ⟨_, _, _, ends⟩
-            · have site := agree.1 _ i j node
+            · have site := agree.site _ i j node
               rw [missing.1] at site
               cases site
             · exact (MemberControl.handover ends).2.2.1 rfl⟩
@@ -351,6 +352,99 @@ private def frameChecks (l : Linked) (env : Env) (input : EntryStart) (formed : 
     r.site f.point == some ("main", 0) && (conflictAt c env r ⟨m, .refl _⟩ s).isNone) &&
     hits.head? == some (if direct then "shared_close#0" else "shared_new#0") &&
     hits.contains (if direct then "shared_close#0" else "shared_close#1")
+
+/-- Witness the successful private creation before checking the ownership
+reading. The creator is not the source frame that invoked shared_new. -/
+private def sharedBirthAt (candidate : LP) (instanceName := "shared_new#0") (expected := byte) (argument := codeV 5)
+    (missing := false) (op := "shared_new") : Option Bool := do
+  let p := test false
+  let l ← p.linked
+  let c : LC := ⟨l.code, {}, formed_of_check (by decide +kernel)⟩
+  let r := l.code.realization (sourceSites l.src) fun _ _ _ => 0
+  let start : Machine LP := Machine.start c
+  let points : NodeMap LP Ty :=
+    { node := fun _ => none
+      supplied := fun | .enter 0 => some ⟨1, 0, true, some (op, byte)⟩ | _ => none }
+  (walk c p.env start 64 ⟨start, .refl _⟩).findSome? fun u => do
+    let m := u.val
+    let st ← m.strand? []
+    let f ← st.frames.head?
+    guard (f.point == .enter 0 && r.site f.point == none &&
+      r.supplied f.point == some instanceName)
+    let arg := (Place.binding f.act "value").redirectBy st.reach.redirect
+    guard (m.store.get? arg == some (.owned argument))
+    let .ok _ _ (.create .shared release v dest resume) :=
+      execRow st.reach (Code.rowAt c f.point f.act) m.store [] | none
+    guard (v == codeV 5 && (release v).isEmpty && dest == resultPlace f.act)
+    let next ← stepBy c p.env m []
+    let o := (f.origin, (m.counts f.origin).creations)
+    guard (m.obj? o).isNone
+    let obj ← next.obj? o
+    let .shared := obj.kind | none
+    guard (next.store.root? (.state o) == some (.owned v))
+    let resumed ← next.strand? []
+    let top ← resumed.frames.head?
+    guard (resume == .resume 0 && top.point == resume && top.act == f.act)
+    let .ok _ _ (.ret [.handle returned]) :=
+      execRow resumed.reach (Code.rowAt c top.point top.act) next.store [] | none
+    guard (returned == o)
+    -- Replay the same creation without its argument. Any successor fails
+    -- this control, even if it contains the wrong object or handle.
+    if missing then
+      let input := { m with store := m.store.setRoot arg.root none }
+      return (stepBy c p.env input []).isNone
+    return strandCreation c [] points m st == some (o, expected) &&
+      r.supplied candidate == some "shared_new#0" && candidate == resume && candidate != f.point
+
+private def sharedBirth := sharedBirthAt (.resume 0) (missing := false)
+
+#guard sharedBirth.isSome
+#guard sharedBirth == some true
+#guard sharedBirthAt (.resume 1) == some false
+#guard sharedBirthAt (.enter 0) == some false
+#guard (sharedBirthAt (.resume 0) (instanceName := "shared_new#1")).isNone
+#guard sharedBirthAt (.resume 0) (expected := Ty.u64) == some false
+#guard (sharedBirthAt (.resume 0) (argument := codeV 6)).isNone
+#guard sharedBirthAt (.resume 0) (missing := true) == some true
+#guard sharedBirthAt (.resume 0) (op := "frozen_new") == some false
+#guard sharedBirthAt (.resume 0) (op := "decision_cell_new") == some false
+
+/-- Stop both children at the same linked constructor before either creates.
+Appendix B gives each object its own argument in either order [EXEC-2]. -/
+private def concurrentBirths : Option Bool := do
+  let text := FirstCaseCorners.textOf ([
+    "fn make(n: u8) -> r: unit pure waits {",
+    "  let h = shared_new::<u8>(value: n);", "  return unit;", "}", ""] ++
+    mainOf ["  spawn make(n: 5_u8);", "  spawn make(n: 6_u8);", exits "0_u8"] " waits")
+  let env := ends 0 0
+  let l ← link text [("shared_new", [byte], [])] [] env
+  let c : LC := ⟨l.code, {}, formed_of_check (by decide +kernel)⟩
+  let points : NodeMap LP Ty :=
+    { node := fun _ => none
+      supplied := fun | .enter 0 => some ⟨1, 0, true, some ("shared_new", byte)⟩ | _ => none }
+  let advance := fun (m : Machine LP) (s : StrandId) (ready : Machine LP → Bool) =>
+    (List.range 16).foldlM (fun u _ => if ready u then some u else stepBy c env u s) m
+  let waiting := fun (s : StrandId) (m : Machine LP) =>
+    (m.strand? s).any fun st => (st.frames.head?).any fun f => f.point == .enter 0
+  let launched ← advance (Machine.start c) [] fun m => (m.strand? [1]).isSome
+  let first ← advance launched [0] (waiting [0])
+  let both ← advance first [1] (waiting [1])
+  let create := fun (m : Machine LP) (s : StrandId) (v : Owned) => do
+    let st ← m.strand? s
+    let f ← st.frames.head?
+    guard (waiting s m && strandCreation c [] points m st == some ((s, 0), byte))
+    let arg := (Place.binding f.act "value").redirectBy st.reach.redirect
+    guard (m.store.get? arg == some (.owned v) && (m.obj? (s, 0)).isNone)
+    let after ← stepBy c env m s
+    guard (after.store.get? (resultPlace f.act) == some (.owned (.handle (s, 0))))
+    return after
+  let forward ← create both [0] (codeV 5) >>= fun m => create m [1] (codeV 6)
+  let backward ← create both [1] (codeV 6) >>= fun m => create m [0] (codeV 5)
+  return [forward, backward].all fun m =>
+    m.store.root? (.state ([0], 0)) == some (.owned (codeV 5)) &&
+    m.store.root? (.state ([1], 0)) == some (.owned (codeV 6))
+
+#guard concurrentBirths == some true
 
 /-- Inspect each ready row of the definition on the linked code. Local
 bindings cannot be PassedIn, and a close continues in the same instance. -/
@@ -373,6 +467,30 @@ private def definitionRows (l : Linked) (ms : List (Machine SourcePt)) (child : 
       | _ => false
     | _ => false
 
+/-- Three consecutive machines on the creation schedule, before any
+child starts. Inspect the linked points before projection to SourcePt. -/
+private def creationReturn (l : Linked) (parent : StrandId) (act : ActId) (i : Nat)
+    (window : List (Machine LP)) : Bool := Id.run do
+  let [entry, resumed, returned] := window | return false
+  let some d := l.code.definitions[i]? | return false
+  let some initial := entry.strand? parent | return false
+  let f :: caller :: _ := initial.frames | return false
+  let some current := resumed.strand? parent | return false
+  let g :: saved :: _ := current.frames | return false
+  let some back := (returned.strand? parent).bind (·.frames.head?) | return false
+  let .ok _ _ (.create .shared _ v dest next) :=
+    execRow initial.reach (Code.rowAt l.code f.point f.act) entry.store [] | return false
+  let .ok _ _ (.ret [result]) :=
+    execRow current.reach (Code.rowAt l.code g.point g.act) resumed.store [] | return false
+  let [target] := f.dests | return false
+  return d.fn.name == "shared_new#0" && d.after.isSome &&
+    f.point == .enter i && f.act == act && v == codeV 5 && dest == resultPlace act &&
+    next == .resume i && g.point == next && g.act == act &&
+    resumed.store.get? dest == some (.owned (.handle ([], 0))) && result == .handle ([], 0) &&
+    saved.point == caller.point && saved.act == caller.act &&
+    back.point == caller.point && back.act == caller.act && g.dests == [target] &&
+    returned.store.get? target == some (.owned result)
+
 /-- Check the first missing definition on the source machine, and the
 same source linked with the actual supplied definitions. -/
 private def inspectClose (direct : Bool) : Bool := Id.run do
@@ -388,11 +506,18 @@ private def inspectClose (direct : Bool) : Bool := Id.run do
   let layout := CalleeNames.layoutOf l
   let bare := traceFrom c p.env input
   unless bare.head?.any (sourceEntry p l input) do return false
-  let linked := (traceFrom l.code p.env input).map machineOf
+  let machines := traceFrom l.code p.env input
+  let linked := machines.map machineOf
   if !direct then
     let [((start,parent,creator), (_,_,[result]))] := SuppliedCallConditions.definitionRuns l linked 0
       | return false
     let some d := p.declared l.src "shared_new#0" | return false
+    let window := (machines.dropWhile fun m =>
+      !((m.strand? parent).any fun st => st.frames.head?.any (·.point == .enter 0))).take 3
+    let check := creationReturn l parent
+    unless check creator.act 0 window && !check input.act 0 window &&
+        !check creator.act 1 window && !check creator.act 0 (window.take 2) &&
+        !check creator.act 0 (window.take 1 ++ window.drop 2 ++ (window.drop 1).take 1) do return false
     unless parent.isEmpty && layout.entry "shared_new#0" == some creator.point &&
         meetsAt p l "shared_new#0" start parent creator &&
         definitionRows l linked parent creator.act "shared_new#0" &&

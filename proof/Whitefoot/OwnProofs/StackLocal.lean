@@ -286,8 +286,8 @@ theorem waitsHeldAt_local {R : SeqRun C P Ty} {m m' : Machine P} {g above : Fram
     (h : SameOn Z m.store m'.store) (hg : ∀ n, Z (.binding g.act n))
     (ha : ∀ n, Z (.binding above.act n)) (hw : R.WaitsHeldAt m g above) :
     R.WaitsHeldAt m' g above := by
-  obtain ⟨fn, r, fa, ja, h1, h2, h3⟩ := hw
-  refine ⟨fn, r, fa, ja, h1, h2, ?_⟩
+  obtain ⟨fn, r, fa, h1, h2, h3⟩ := hw
+  refine ⟨fn, r, fa, h1, h2, ?_⟩
   rw [waitsHeld_congr h hg ha]
   exact h3
 

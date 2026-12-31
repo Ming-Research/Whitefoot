@@ -80,6 +80,7 @@ public import Whitefoot.Prelude.Records
 public import Whitefoot.Prelude.Boundary
 public import Whitefoot.Prelude.Storage
 public import Whitefoot.Prelude.Supplied
+public import Whitefoot.CreationFlow
 public import Whitefoot.Prelude.LinkedSource
 public import Whitefoot.Prelude.Statements
 public import Whitefoot.Prelude.ReadData
@@ -1871,6 +1872,15 @@ public import Whitefoot.SafetyProof.SelectedLanding
 public import Whitefoot.SafetyProof.MemberOwnership
 public import Whitefoot.SafetyProof.MemberEntry
 public import Whitefoot.SafetyProof.MemberJudgments
+public import Whitefoot.ConcurrencyProof.AttemptReplay
+public import Whitefoot.ConcurrencyProof.RedirectAttempt
+public import Whitefoot.SafetyProof.EntryTransfer
+public import Whitefoot.SafetyProof.SupplySite
+public import Whitefoot.SafetyProof.SuppliedOrigin
+public import Whitefoot.SafetyProof.MemberAttempt
+public import Whitefoot.SafetyProof.GuardAttempt
+public import Whitefoot.SafetyProof.OverlapStops
+public import Whitefoot.SafetyProof.MemberCut
 public import Whitefoot.SafetyProof.MemberFirst
 public import Whitefoot.SafetyProof.MemberControl
 public import Whitefoot.SafetyProof.MemberControlOrder
@@ -1893,6 +1903,7 @@ public import Whitefoot.SafetyProof.LaunchCapture
 public import Whitefoot.SafetyProof.FirstCopies
 public import Whitefoot.SafetyProof.FirstDestination
 public import Whitefoot.SafetyProof.SourceFirst
+public import Whitefoot.SafetyProof.FirstStop
 public import Whitefoot.SafetyProof.FirstJudgments
 public import Whitefoot.SafetyProof.FirstHistory
 public import Whitefoot.SafetyProof.FirstPhysical
@@ -1924,6 +1935,7 @@ public import Whitefoot.SafetyProof.LaunchOrder
 public import Whitefoot.SafetyProof.States
 public import Whitefoot.SafetyProof.Calls
 public import Whitefoot.SafetyProof.Ownership
+public import Whitefoot.SafetyProof.OwnershipContents
 public import Whitefoot.SafetyProof.Rows
 public import Whitefoot.SafetyProof.SequentialArrivals
 public import Whitefoot.SafetyProof.ArrivalOrder
@@ -2474,6 +2486,7 @@ public import Whitefoot.DescribeProof.PointsLaid
 public import Whitefoot.DescribeProof.EntryWay
 public import Whitefoot.DescribeProof.DeclaredCalls
 public import Whitefoot.DescribeProof.InstanceArguments
+public import Whitefoot.SuppliedSites
 public import Whitefoot.DescribeProof.RowCalls
 public import Whitefoot.DescribeProof.MovedRows
 public import Whitefoot.DescribeProof.RangeSources
@@ -2613,6 +2626,7 @@ public import Whitefoot.DescribeProof.CreationTypes
 public import Whitefoot.DescribeProof.ObjectsMade
 public import Whitefoot.DescribeProof.GuardedStates
 public import Whitefoot.DescribeProof.CreatedStates
+public import Whitefoot.DescribeProof.SuppliedBirth
 public import Whitefoot.DescribeProof.ObjectStates
 public import Whitefoot.DescribeProof.Others.Begun
 public import Whitefoot.DescribeProof.Others.Proved
@@ -3144,6 +3158,30 @@ public import Whitefoot.DescribeProof.WaysKept.Waiting
 public import Whitefoot.StateProof.Header.HeadsAbove
 public import Whitefoot.DescribeProof.SavedPlaces.Sources
 public import Whitefoot.DescribeProof.SavedPlaces.SourceNames
+public import Whitefoot.ConcurrencyProof.CalleeEntries
+public import Whitefoot.ConcurrencyProof.ControlEntries
+public import Whitefoot.ConcurrencyProof.Owing
+public import Whitefoot.ConcurrencyProof.StepConditions
+public import Whitefoot.DescribeProof.Expressions.Conditions
+public import Whitefoot.DescribeProof.Expressions.DescriptorCases
+public import Whitefoot.DescribeProof.Expressions.HolderTrace
+public import Whitefoot.DescribeProof.GoesAtOnce
+public import Whitefoot.DescribeProof.JoinSitePoints
+public import Whitefoot.DescribeProof.OffsetMade
+public import Whitefoot.DescribeProof.RootTypes.RowStatement
+public import Whitefoot.DescribeProof.RootTypes.ValueTypes
+public import Whitefoot.DescribeProof.SavedPlaces.SlotsPresent
+public import Whitefoot.Disposition
+public import Whitefoot.MemberExchange
+public import Whitefoot.OwnProofs.AnswersIn
+public import Whitefoot.OwnProofs.HolderFits
+public import Whitefoot.OwnProofs.LastEvents
+public import Whitefoot.OwnProofs.PlaceConditions
+public import Whitefoot.OwnProofs.RootSelection
+public import Whitefoot.OwnProofs.RowDoneQualified
+public import Whitefoot.OwnProofs.RowSnapshots
+public import Whitefoot.ReaderTexts
+public import Whitefoot.RenamedSelections
 
 /-!
 The model of the specification

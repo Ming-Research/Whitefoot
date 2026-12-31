@@ -26,17 +26,19 @@ binding, so writing the handle cannot change that value. -/
 theorem fresh {s : StrandId} (reach : R.Reached m) (made : Creates R m s o (.shared, t))
     (goes : R.Goes m (.strand s) u) :
     holdsFitExcept R.tc u.store t ⟨.state o, []⟩ [] = true := by
-  obtain ⟨st, f, store, es, w, v, d, n, fn, j, b, node, x, src, run, res, point, body, atNode, last, rfl⟩ := made
-  obtain ⟨fn', j', b', node', a, J⟩ := CountRows.judged reach run res
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans J.point))
-  obtain rfl := Option.some.inj (body.symm.trans J.body)
-  obtain rfl := Option.some.inj (atNode.symm.trans J.atNode)
+  obtain ⟨st, f, store, es, w, v, d, n, run, res, origin, rfl⟩ := made
+  dsimp only at res origin
+  obtain ⟨fn, j, b, node, a, J⟩ := CountRows.judged reach run res
   have control := J.control
   unfold controlMatches at control
   generalize nodeReleases _ a node.evs = pair at control
   obtain ⟨rels, ends⟩ := pair
   have check := (Bool.and_eq_true_iff.mp control).2
-  simp only [last, Bool.and_eq_true, beq_iff_eq] at check
+  split at check <;> try contradiction
+  rename_i x src ty last
+  have sameType := NodeMap.creationType_of_share J.point J.body J.atNode last .shared
+  obtain rfl := Option.some.inj (origin.symm.trans sameType)
+  simp only [Bool.and_eq_true, beq_iff_eq] at check
   have fit : fitsTy R.tc t v = true := check.1.1.2
   have dest : d = Place.binding f.act x := check.1.2
   obtain ⟨M, e, taken, rfl⟩ := ConsumeKeeps.stepBy_commit (s := s) (SeqRun.At.ran run goes)

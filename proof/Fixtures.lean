@@ -512,6 +512,8 @@ import Fixtures.TrustedStarts
 import Fixtures.SuppliedFrame
 import Fixtures.SuppliedWaiting
 import Fixtures.SuppliedCreation
+import Fixtures.JoinAppend
+import Fixtures.SuppliedOccurrence
 import Fixtures.SuppliedReturnBoundary
 import Fixtures.DescribeCounterexamples
 import Fixtures.ReturnEndCounterexamples
@@ -697,6 +699,8 @@ import Fixtures.RootKeys
 import Fixtures.FormationCuts
 import Fixtures.SourceWaits
 import Fixtures.SelectionCuts
+import Fixtures.MemberComposition
+import Fixtures.OverlapAttempts
 import Fixtures.MemberJudgments
 import Fixtures.MemberSelection
 import Fixtures.ActualPlaces
@@ -709,6 +713,7 @@ import Fixtures.Review2391SecondSource
 import Fixtures.Review2391SecondVariants
 import Fixtures.Review2358Again
 import Fixtures.Review2358Ordinary
+import Fixtures.CertificatePrograms
 import Fixtures.Review2400
 import Fixtures.Review2400Lookup
 import Fixtures.Review2400Trace

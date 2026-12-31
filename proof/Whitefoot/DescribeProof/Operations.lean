@@ -208,6 +208,87 @@ theorem descriptor_judged (laws : StateLaws σ) {derives : State σ → Obligati
       exact (Int.not_lt.mpr past) (by simpa [Cmp.eval] using less)
     · cases judged
 
+/-- What excludes an undefined act at a cut, for any state there. The state
+is not computed here, so code whose transfers add facts of their own can be
+judged too. Only the subscript case inspects acts beyond the cut, to
+determine which earlier act supplied the base or the offset. -/
+theorem cutExcluded {s : State σ} {pre rest : List (Act σ)} {act : Act σ} {v : SValuation}
+    (row : rest = [] → ∀ name r args ty (ws : List Owned), act = .row name r args ty → args.length = ws.length →
+      (∀ x w, (x,w) ∈ args.zip ws → OperandHolds σ s v x (.owned w)) →
+      σ.apply r ws = none → ∃ o ts, OpFamily.ofSpelling? (rowKeyParts r).1 = some (.op o) ∧
+        (rowKeyParts r).2.mapM numTyNamed? = some ts ∧ o.domainAt ts ws ≠ some false)
+    (descriptor : rest = [] → ¬ PastDescriptor σ s v act)
+    (range : rest = [] → ∀ lo hi parent (l h : Int), act.interval? = some (lo, hi, parent) →
+      OperandHolds σ s v lo (.owned (.int 64 false l)) → OperandHolds σ s v hi (.owned (.int 64 false h)) →
+      l ≤ h ∧ ∀ ref es, parent = some ref → s.startsInRun (.through ref) = true →
+        runElements s (evalAll σ v s) (.through ref) = some es → h ≤ es.length)
+    (index : ∀ base i tl (es : List Place) (z : Int), act.place? = some ⟨base, .index i :: tl⟩ →
+      evaluating ((⟨base, .index i :: tl⟩ : ActPath).namesTo 1) (pre ++ rest) = pre →
+      s.startsInRun base = true → runElements s (evalAll σ v s) base = some es →
+      OperandHolds σ s v i (.owned (.int 64 false z)) → z < es.length) :
+    ¬ UndefinedBefore σ s v pre rest act := by
+  rintro (⟨done, site⟩ | ⟨names, past, ⟨init, last, rfl, gives⟩, apart⟩)
+  · rcases site with ⟨name, r, args, ty, ws, eq, len, holds, failed, domain⟩ | past |
+      ⟨lo, hi, parent, l, h, ends, hlo, hhi, bad⟩
+    · obtain ⟨o, ts, spelling, types, valid⟩ := row done name r args ty ws eq len holds failed
+      exact valid (domain o ts spelling types)
+    · exact descriptor done past
+    · obtain ⟨h1, h2⟩ := range done lo hi parent l h ends hlo hhi
+      rcases bad with bad | ⟨ref, es, hp, hs, hes, bad⟩
+      · omega
+      · have := h2 ref es hp hs hes
+        omega
+  · obtain ⟨⟨base, path⟩, i, tl, es, z, place, hpath, rfl, starts, elements, offset, past⟩ := past
+    cases hpath
+    have := index base i tl es z place (evaluating_append gives apart) starts elements offset
+    omega
+
+/-- A single transfer cut suffices. The valuation and the coverage are
+local to the code being judged. A member can use its own code here.
+Only the subscript case inspects actions beyond the cut, to determine
+which earlier action supplied the offset. -/
+theorem cutDefined (laws : StateLaws σ) {derives : State σ → Obligation → Bool}
+    (sound : DerivesSound σ derives)
+    (lengths : ∀ (n : Nat) (z : Int) (ty : σ.Ty), σ.typed (.int 64 false z) ty = true → (n : Int) ≤ z →
+      typedHeld σ (.owned (.int 64 false n)) (σ.int 64 false) = true)
+    {st : State σ} {pre rest : List (Act σ)} {act : Act σ} {a : ArrivalAt σ} {v : SValuation}
+    (hw : (st.applyAll pre).WellFormed = true) (hc : CoversUnder σ (st.applyAll pre) a v)
+    (folds : StoresFold a)
+    (row : rest = [] → ∀ name r args ty (ws : List Owned), act = .row name r args ty → args.length = ws.length →
+      (∀ x w, (x,w) ∈ args.zip ws → OperandHolds σ (st.applyAll pre) v x (.owned w)) →
+      σ.apply r ws = none → ∃ o ts, OpFamily.ofSpelling? (rowKeyParts r).1 = some (.op o) ∧
+        (rowKeyParts r).2.mapM numTyNamed? = some ts ∧ o.domainAt ts ws ≠ some false)
+    (descriptor : rest = [] → ∀ x y root path ty selector last,
+      act = .formRange x y root path ty selector last →
+      judgeRange derives (st.applyAll pre) root path selector = [])
+    (range : rest = [] → ∀ lo hi parent, act.interval? = some (lo, hi, parent) →
+      ∃ mode root path, judgeRange derives (st.applyAll pre) root path (.interval mode lo hi parent) = [])
+    (index : ∀ base i tl, act.place? = some ⟨base, .index i :: tl⟩ →
+      ∃ r, (st.applyAll (evaluating ((⟨base, .index i :: tl⟩ : ActPath).namesTo 1) (pre ++ rest))).lengthAt
+        ⟨base, []⟩ = some r ∧
+        askRel derives (r.1.bindOperand "the offset" "the offset's version" i).1
+          (.cmp .lt (r.1.bindOperand "the offset" "the offset's version" i).2 r.2) = []) :
+    ¬ UndefinedBefore σ (st.applyAll pre) v pre rest act := by
+  refine cutExcluded row ?_ ?_ ?_
+  · intro done past
+    cases act <;> try exact past
+    obtain ⟨_, _, _, _, _, i, z, _, _, _, _, _, _, view, kind⟩ := past
+    exact descriptor_judged laws sound hc folds view (kind.imp And.left And.left)
+      (descriptor done _ _ _ _ _ _ _ rfl)
+  · intro done lo hi parent l h ends hlo hhi
+    obtain ⟨_, _, _, judged⟩ := range done lo hi parent ends
+    exact range_judged laws sound lengths hw hc folds judged hlo hhi
+  · intro base i tl es z place at_ starts elements offset
+    obtain ⟨r, hr, asked⟩ := index base i tl place
+    rw [at_] at hr
+    obtain ⟨ref, captured, e⟩ := lengthAt_run starts hr
+    obtain ⟨b, ks, held⟩ := runElements_captured hw captured elements
+    by_cases past : (es.length : Int) ≤ z
+    · have h := asked_length (op := .lt) laws sound lengths hw hc folds held offset past (madeName_of (by decide))
+        (madeName_of (by decide)) e asked
+      simpa [Cmp.eval] using h
+    · omega
+
 end DescribeProof
 
 open DescribeProof in
@@ -222,60 +303,45 @@ theorem acceptedOperationsDefined : AcceptedOperationsDefined := by
   unfold stateRejections at judged
   simp only [List.append_eq_nil_iff] at judged
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨rows, subscripts⟩, _⟩, ranges⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := judged
-  rcases undefined v hv hc with ⟨rfl, site⟩ | ⟨names, past, ⟨init, last, rfl, gives⟩, apart⟩
-  · rw [List.append_nil] at transfer
-    rcases site with ⟨name, r, args, ty, ws, rfl, len, holds, undefined, domain⟩ | past |
-      ⟨lo, hi, parent, l, h, ends, hlo, hhi, bad⟩
-    · have j : judgeRowAct (R.stateParams src) (R.derives src) (st.applyAll pre) r args = [] :=
-        act_judged rows transfer rfl
-      obtain ⟨ownTy, ints, queries, occurrence⟩ := reads.occurrence
-      cases reading : (R.stateParams src).rowReading (st.applyAll pre) r args with
-      | none =>
-        unfold judgeRowAct at j
-        rw [reading] at j
-        cases j
-      | some rd =>
-        cases rd with
-        | always =>
-          have h := reads.always (st.applyAll pre) r args reading ws len.symm fun x w hx =>
-            (holds x w hx).2.elim fun t ht => ⟨t, ht.1, typedHeld_owned ht.2⟩
-          rw [undefined] at h
-          cases h
-        | occurrence inv bounds occ =>
-          obtain ⟨raw, read, form⟩ := occurrence _ r args inv bounds occ reading
-          obtain ⟨h1, h2, _⟩ := readOccurrence_spec read
-          have bad := domain raw.op raw.targs h1 h2
-          rcases form with rfl | rfl
-          · exact judged_occurrence laws sound ints queries hw hc folds reading read len holds j bad
-          · exact intervalOccurrence_domain laws ints queries hw hc folds read reading len holds sound j bad
-    · unfold PastDescriptor at past
-      split at past
-      · obtain ⟨_,_,_,_,_,i,z,_,_,_,_,_,_,view,kind⟩ := past
-        exact descriptor_judged laws sound hc folds view (kind.imp And.left And.left)
-          (act_judged ranges transfer rfl)
-      · exact past
-    · obtain ⟨mode, root, path, j⟩ : ∃ mode root path,
-          judgeRange (R.derives src) (st.applyAll pre) root path (.interval mode lo hi parent) = [] := by
-        unfold Act.interval? at ends
-        split at ends
-        · cases ends
-          exact ⟨_, _, _, act_judged ranges transfer rfl⟩
-        · cases ends
-          exact ⟨_, _, _, act_judged ranges transfer rfl⟩
-        · cases ends
-      obtain ⟨h1, h2⟩ := range_judged laws sound reads.lengths hw hc folds j hlo hhi
-      rcases bad with bad | ⟨ref, es, hp, hs, hes, bad⟩
-      · omega
-      · have := h2 ref es hp hs hes
-        omega
-  · obtain ⟨⟨base, path⟩, i, tl, es, z, place, hpath, rfl, starts, elements, offset, past⟩ := past
-    cases hpath
-    obtain ⟨r, hr, asked⟩ := subscript_judged subscripts transfer place gives apart
-    obtain ⟨ref, captured, e⟩ := lengthAt_run starts hr
-    obtain ⟨b, ks, held⟩ := runElements_captured hw captured elements
-    have h := asked_length (op := .lt) laws sound reads.lengths hw hc folds held offset past (madeName_of (by decide))
-      (madeName_of (by decide)) e asked
-    have h' : z < es.length := by simpa [Cmp.eval] using h
-    omega
+  refine cutDefined (st := st) (pre := pre) (rest := rest) (act := act) laws sound reads.lengths
+    hw hc folds ?_ ?_ ?_ ?_ (undefined v hv hc)
+  · rintro rfl name r args ty ws rfl len holds undefined
+    rw [List.append_nil] at transfer
+    have j : judgeRowAct (R.stateParams src) (R.derives src) (st.applyAll pre) r args = [] :=
+      act_judged rows transfer rfl
+    obtain ⟨ownTy, ints, queries, occurrence⟩ := reads.occurrence
+    cases reading : (R.stateParams src).rowReading (st.applyAll pre) r args with
+    | none =>
+      unfold judgeRowAct at j
+      rw [reading] at j
+      cases j
+    | some rd =>
+      cases rd with
+      | always =>
+        have h := reads.always (st.applyAll pre) r args reading ws len.symm fun x w hx =>
+          (holds x w hx).2.elim fun t ht => ⟨t, ht.1, typedHeld_owned ht.2⟩
+        rw [undefined] at h
+        cases h
+      | occurrence inv bounds occ =>
+        obtain ⟨raw, read, form⟩ := occurrence _ r args inv bounds occ reading
+        obtain ⟨h1, h2, _⟩ := readOccurrence_spec read
+        refine ⟨raw.op, raw.targs, h1, h2, fun bad => ?_⟩
+        rcases form with rfl | rfl
+        · exact judged_occurrence laws sound ints queries hw hc folds reading read len holds j bad
+        · exact intervalOccurrence_domain laws ints queries hw hc folds read reading len holds sound j bad
+  · rintro rfl x y root path ty selector last rfl
+    rw [List.append_nil] at transfer
+    exact act_judged ranges transfer rfl
+  · rintro rfl lo hi parent ends
+    rw [List.append_nil] at transfer
+    unfold Act.interval? at ends
+    split at ends
+    · cases ends
+      exact ⟨_, _, _, act_judged ranges transfer rfl⟩
+    · cases ends
+      exact ⟨_, _, _, act_judged ranges transfer rfl⟩
+    · cases ends
+  · intro base i tl place
+    exact subscript_at (front := []) (i := i) (tl := tl) subscripts transfer place
 
 end Kernel

@@ -242,7 +242,7 @@ theorem Instances.ofPlain {σ : StateSetting} {s : State σ}
 
 /-- Restrict the callback in the proof to interpreted views. Its value on
 those views is exactly the one used by the judgment. -/
-private theorem atViews {σ : StateSetting} (laws : StateLaws σ) :
+theorem atViews {σ : StateSetting} (laws : StateLaws σ) :
     ∃ d, DerivesSound σ d ∧ ∀ s, Instances s → d s = rowDerives s := by
   classical
   refine ⟨fun s => if Instances s then rowDerives s else fun _ => false, ?_, fun _ hs => ite_eq_left hs⟩
