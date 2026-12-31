@@ -248,21 +248,6 @@ variable {c : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt} {p j
   {st : Strand SourcePt} {g : Frame SourcePt} {entries : Launch.Entries SourcePt}
   {cells : List Cell} {next : SourcePt} {y : StrandId} {k : MemberKey}
 
-/-- An ordinary iteration may also have private argument bindings.
-Check the complete installed list, including the iteration binder. -/
-theorem member_noFormals (L : MemberLaunch c env ms p j st g entries cells next y k)
-    (fresh : ∀ arg ∈ (entries[k.index]'L.index).2, ∀ key, arg.1 ≠ entryName key) :
-    ∀ key, (ms (j + 1)).store.root? (.binding (y, 0) (entryName key)) = none := by
-  intro key
-  have apart : ∀ arg ∈ Launch.copies cells, arg.1 ≠ entryName key := by
-    intro arg h eq
-    have reserved := Launch.copyNames cells arg h
-    rw [eq, SourceNames.entry key] at reserved
-    contradiction
-  rw [L.argument _ apart]
-  exact (Launch.bindAbsent {} (y, 0) (entryName key) (entries[k.index]'L.index).2
-    (fun arg mem => fresh arg mem key)).trans rfl
-
 /-- Captured references are appended after the private inputs. Only
 the appended list needs to be checked for a saved formal name. -/
 theorem noFormals (L : MemberLaunch c env ms p j st g entries cells next y k)
@@ -390,56 +375,3 @@ end
 #print axioms arguments
 
 end Kernel.CallProof.WrapperInput
-
-namespace Kernel.CallProof
-
-variable {T K Q : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
-  {prog : Prog T K} {c : Started SiteCode} {env : Env} {r : Realization T SourcePt}
-  {view : LaunchReading SourcePt Q T} {ms : Nat → Machine SourcePt} {p : Nat}
-
-/-- At an installed member use the same launch view as the member
-proof. The caller identity and listing are checked by InstalledRoute.
-A member run in order has no listing and owes the row evidence alone. -/
-def WrapperOperands (prog : Prog T K) (c : Started SiteCode) (env : Env)
-    (r : Realization T SourcePt) (view : LaunchReading SourcePt Q T)
-    (ms : Nat → Machine SourcePt) (p : Nat) : Prop :=
-  ∀ t n s x a j z st g A, t < p → MadeAt ms t n s x a → ¬ OwnRelease (ms t) s a →
-    ¬ PassedHandBack c r env ms t n s x a →
-    BeginsAt c env (ms j) z st g (ms (j + 1)) A → j < p →
-    BegunFrom c env ms p A x → PassedTo c env r ms p A t a.place →
-    ¬ FunctionAt c env ms p A →
-    ((∃ members cells next y k, ∃ L : MemberLaunch c env ms p j st g members cells next y k,
-      A = (y, 0) ∧
-      ((members[k.index]'L.index).1.callAct? = some g.act →
-        (∃ site, c.code.siteAt g.point = some site ∧ site.form = .run) ∧
-        ∀ arg ∈ g.point.refs, ∀ key, arg.1 ≠ entryName key) ∧
-      ((members[k.index]'L.index).1.callAct? = none →
-        ∀ arg ∈ (members[k.index]'L.index).2, ∀ key, arg.1 ≠ entryName key) ∧
-      InstalledRoute c env r view ms j g y k.index (members[k.index]'L.index) cells a) ∨
-      (env.overlap g.origin ((ms j).counts g.origin).sites = false ∧ InstalledLayer c r env ms j st g A t n s x a)) ∧
-    ParentPath prog c r env ms p j t g a
-
-omit [TypeSys T] [ContractReads K] in
-theorem WrapperOperands.inputs (run : RunTo c env ms p)
-    (operands : WrapperOperands prog c env r view ms p) : WrapperInputs prog c r env ms p := by
-  intro t n s x a j z st g A lt made named ordinary begins jp below passed wrapper
-  obtain ⟨⟨members, _, _, y, k, L, rfl, called, member, route⟩ | ⟨_, layer⟩, path⟩ :=
-    operands t n s x a j z st g A lt made named ordinary begins jp below passed wrapper
-  rotate_left
-  · exact ⟨layer, path⟩
-  obtain ⟨_, look, act⟩ := made.actor
-  have jt := begun_later run begins jp below (Nat.le_of_lt lt)
-    (actor_allocated (run.started (Nat.le_of_lt lt)) (List.mem_of_find?_eq_some look) act)
-  refine ⟨L.wrapper_layer run jt lt ordinary ?_ route, path⟩
-  obtain ⟨_, _, _, _, _, _, _, _, role, _⟩ := route
-  rcases role with ⟨call, _, _⟩ | ⟨w, own, _⟩
-  · have atCall : (members[k.index]'L.index).1.callAct? = some g.act := by
-      simp only [SourcePt.callAct?, call]
-    obtain ⟨⟨site, found, form⟩, fresh⟩ := called atCall
-    obtain ⟨_, _, _, _, _, _, _, _, argsAt⟩ := WrapperInput.arguments L.site found form L.index atCall
-    exact WrapperInput.noFormals L argsAt fresh
-  · exact WrapperInput.member_noFormals L (member (by simp only [SourcePt.callAct?, own]))
-
-#print axioms WrapperOperands.inputs
-
-end Kernel.CallProof

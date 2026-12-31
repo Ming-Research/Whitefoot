@@ -1,7 +1,7 @@
 module
 
 public import Whitefoot.ReadProgram.WindowProof
-public import Whitefoot.CallProof.WrapperInput
+public import Whitefoot.CallProof.WrapperLaunch
 public import Whitefoot.CallProof.ReturnBindings
 public import Whitefoot.CallProof.HandBackPrivate
 public import Whitefoot.OwnProofs.ReadsTyped
@@ -181,7 +181,7 @@ structure Members : Prop where
   row : letI := R.bodyTypes i.src;
         i.AtCut d (CallProof.RowInputsAt (R.functions i.src) i.code (i.calls d) i.env)
   wrappers : letI := R.bodyTypes i.src;
-    i.AtCut d (CallProof.WrapperOperands (R.functions i.src) i.code i.env (i.calls d) (i.view d))
+    i.AtCut d (CallProof.WrapperOperands (R.functions i.src) i.code i.env (i.calls d))
   /-- A value handed back that changed after its member began is a reference. -/
   changed : i.AtCut d fun ms p => ∀ t, t < p → ∀ n s x a, MadeAt ms t n s x a →
     CallProof.PassedHandBack i.code (i.calls d) i.env ms t n s x a →
@@ -398,7 +398,8 @@ theorem chapters (covered : StepStaysCovered) (s : i.Static d) (h : i.Local d i.
           CallProof.HandBackPrivate.separation callee s.places redirects run lt
             (fun k kt => (all (ms k) (run.started (by omega))).order.1) (s.endsAt ms t) (changed t lt)
         ⟨⟨inputs, run, ⟨i.accepts.calls, s.nodes, s.structural, s.members, i.base.supplied⟩,
-            s.paths, s.written, CallProof.WrapperOperands.inputs run (b.wrappers ms p run endpoint before last cut),
+            s.paths, s.written, CallProof.WrapperOperands.inputs callee run inputs.refs
+              (b.wrappers ms p run endpoint before last cut),
             fun t lt => CallProof.HandBackSource.of_separation
               (CallProof.HandBackSources.of_members (owners t lt)) inputs.refs lt (separate t lt)⟩,
           b.states ms p run endpoint before last cut,

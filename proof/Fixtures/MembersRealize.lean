@@ -567,8 +567,14 @@ example {R : Reader} (i : SafetyAssembly.Input R) (w : Witness R)
 #check SafetyAssembly.neverStuck
 #check SafetyAssembly.factsHold
 #check SafetyAssembly.raceFree
+/-- info: 'Kernel.SafetyAssembly.neverStuck' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
 #print axioms SafetyAssembly.neverStuck
+/-- info: 'Kernel.SafetyAssembly.factsHold' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
 #print axioms SafetyAssembly.factsHold
+/-- info: 'Kernel.SafetyAssembly.raceFree' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
 #print axioms SafetyAssembly.raceFree
 
 /-! ## Chapter 7's conclusions at each member's entry -/
