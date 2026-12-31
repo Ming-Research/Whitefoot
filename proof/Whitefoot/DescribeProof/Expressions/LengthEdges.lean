@@ -167,8 +167,8 @@ theorem update {dc : DeclaredCall σ} {param : String} {p : Tree} {nm : String �
     (made : updateActs rd fuel dc param p nm name site ver = some (xs, info, put)) : Located xs :=
   (operands (WaysKept.update_operands made).operands (update_lengths made)).1
 
-theorem handles {tag : Nat → String → String} {items : List (Tree × Nat)}
-    (made : handleReads rd fuel tag items = some xs) : Sequence xs :=
+theorem handles {inner : List (String × String)} {tag : Nat → String → String} {items : List (Tree × Nat)}
+    (made : handleReads inner rd fuel tag items = some xs) : Sequence xs :=
   operands (handle_lengths made).1 (handle_lengths made).2
 
 theorem bindings {tag : Nat → String → String} {items : List ((Tree × String × String) × Nat)}

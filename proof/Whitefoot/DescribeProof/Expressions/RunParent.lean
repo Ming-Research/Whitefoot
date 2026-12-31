@@ -332,7 +332,7 @@ theorem GivenCut.slice_operands (given : OperandPremises env start received m pr
         rw [List.append_assoc bs ls us] at taken ⊢
         obtain ⟨c0, out0, base, ends⟩ := taken_split bs taken
         rw [State.applyAll_append]
-        suffices h : ActsMake bs par ∧ SliceRuns ((S.applyAll bs).applyAll (ls ++ us)) a inputs par from
+        suffices h : ActsMake bs parent ∧ SliceRuns ((S.applyAll bs).applyAll (ls ++ us)) a inputs parent from
           ⟨h.1.left, h.2⟩
         refine SliceRuns.of_parts given targets parts rfl borrowed mem origin
           (later := after ++ later) ?_ placed base ends source rfl

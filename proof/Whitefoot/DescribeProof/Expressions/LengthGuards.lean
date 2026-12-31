@@ -139,8 +139,8 @@ theorem state_binds_counted (laws : StateLaws σ) {sp : SourceStateParams σ} {r
       rcases first with rfl | rfl | rfl <;> rfl
     · exact no act last
 
-theorem handle_lengths {rd : ActReads σ} {fuel : Nat} {tag : Nat → String → String} :
-    ∀ {items : List (Tree × Nat)} {acts}, handleReads rd fuel tag items = some acts →
+theorem handle_lengths {inner : List (String × String)} {rd : ActReads σ} {fuel : Nat} {tag : Nat → String → String} :
+    ∀ {items : List (Tree × Nat)} {acts}, handleReads inner rd fuel tag items = some acts →
       OperandActs acts ∧ LengthWalk rd acts
   | [], _, h => by rw [handleReads] at h; cases h; exact ⟨operand_nil, length_nil⟩
   | (_, _) :: rest, _, h => by
@@ -148,11 +148,12 @@ theorem handle_lengths {rd : ActReads σ} {fuel : Nat} {tag : Nat → String →
     obtain ⟨⟨_, _⟩, place, h⟩ := Option.bind_eq_some_iff.mp h
     dsimp only at h
     split at h
-    · obtain ⟨_, later, h⟩ := Option.bind_eq_some_iff.mp h
+    · obtain ⟨_, read, h⟩ := Option.bind_eq_some_iff.mp h
+      obtain ⟨_, later, h⟩ := Option.bind_eq_some_iff.mp h
       cases h
       obtain ⟨ops, walk⟩ := handle_lengths later
-      exact ⟨operand_append ((operand_walks rd fuel).place _ _ _ place) (operand_cons rfl ops),
-        length_append ((length_walks rd fuel).place _ _ _ place) (length_cons rfl walk)⟩
+      exact ⟨operand_append ((operand_walks rd fuel).place _ _ _ place) (operand_cons (reading_operand _ _ _ read) ops),
+        length_append ((length_walks rd fuel).place _ _ _ place) (length_cons (reading_length_free _ _ _ read) walk)⟩
     · cases h
 
 end Kernel.DescribeProof
