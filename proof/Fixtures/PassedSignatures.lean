@@ -104,6 +104,12 @@ theorem premises (h : DescribePremises w permits src env start received) (only :
       refine ⟨tyOf, reading, ?_⟩
       intro p offset path t _ target
       cases (only.targets p.fn offset).symm.trans target
+    hostRead := {
+      declared := by
+        intro caller offset t target
+        cases (only.targets caller offset).symm.trans target
+      interpreted := fun _ _ _ _ _ _ run _ _ _ _ _ _ _ _ row =>
+        (only.host _ _ _ _ _ _ _ _ _ _ _ _ ⟨reaches_started.1 run.1, run.2⟩ row).elim }
     placed := { h.placed with }
     declarations := by
       intro caller offset t target

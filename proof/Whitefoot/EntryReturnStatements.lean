@@ -899,15 +899,18 @@ def RowCallsDescribed : Prop :=
 
 /-- The calls of the host, which are read by its declaration
 (`SuppliedReturnsReadThere`). An in-place update writes the result where the
-row located the target (`HostCallsWriteBack`). -/
+row located the target (`HostCallsWriteBack`). `CallLed` relates each written reference to its
+root and type at the calling machine. -/
 def HostCallsDescribed : Prop :=
-  SuppliedReturnsReadThere → HostCallsWriteBack → OfCalls HostCallDescribed
+  SuppliedReturnsReadThere → HostCallsWriteBack → EveryDescribed CallLed → FramesAgree →
+    ParametersReachStorage → OfCalls HostCallDescribed
 
 /-- The calls that enter no body: those a row makes in place, and those of the
 host. `inPlaceCallsDescribed_of` puts the two together. -/
 def InPlaceCallsDescribed : Prop :=
   RowCallsDescribed → HostCallsDescribed →
-  SuppliedReturnsReadThere → HostCallsWriteBack → ReferentsTyped → ReferentsLedAlike →
+  SuppliedReturnsReadThere → HostCallsWriteBack → EveryDescribed CallLed → FramesAgree →
+    ParametersReachStorage → ReferentsTyped → ReferentsLedAlike →
     EveryDescribed KeepsRootKeys → EveryDescribed WritesTake → ExpressionsTakeActs → OfCalls BodilessCallDescribed
 
 /-! ## The two halves of what a callee guarantees -/
