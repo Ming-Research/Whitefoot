@@ -94,7 +94,7 @@ theorem body_goes_on (h : DescribePremises w permits src env start received)
   have eqCovered := Option.some.inj (found.symm.trans at_.state)
   subst state
   have actual : Here R src made earlier s g strand fn t st inputs :=
-    { here with admits := ⟨v, holds, cov⟩, traced := at_.traced, follows := initial, slots, started := at_.started }
+    { here with admits := ⟨v, holds, cov⟩, walked := at_.walked, follows := initial, slots, started := at_.started }
   obtain ⟨b, out, taken, same, landing⟩ := takes s f ready arrives made earlier g strand store events
     entry given dests resume row frame fn t e live source c called landed
     st inputs a1 args at_ actual argued a2 params result atEnd k rs kept post follow

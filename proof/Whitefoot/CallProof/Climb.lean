@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.CallProof.Named
 public import Whitefoot.CallProof.Standing
+public import Whitefoot.CallProof.RowApart
 
 /-!
 # No code begun from an activation names what its arguments step through [EFF-5]
@@ -245,11 +246,11 @@ variable [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] {prog : Prog T
 omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 /-- How an activation began: as the execution did, at a call node, or at
 another. -/
-theorem Began.how {n : Nat} {act : ActId} {fn : String} (h : Began prog r c env ms n act fn) :
+theorem BeganWith.how {target : P → CallSite → String} {n : Nat} {act : ActId} {fn : String} (h : BeganWith target prog r c env ms n act fn) :
     act = (startFrame (P := P) c).act ∨
     (∃ (j : Nat) (s : StrandId) (st : Strand P) (g : Frame P) (gn : String) (k : Nat) (gf : Fn T K) (gb : BodyView T)
       (site : CallSite), BeginsAt c env (ms j) s st g (ms (j + 1)) act ∧ AtNode prog r g.point gn k gf gb ∧
-      k ∈ reachableVertices gb ∧ (gb.node k).callSite? = some site ∧ j < n ∧ fn = site.callee) ∨
+      k ∈ reachableVertices gb ∧ (gb.node k).callSite? = some site ∧ j < n ∧ fn = target g.point site) ∨
     ∃ (j : Nat) (s : StrandId) (st : Strand P) (g : Frame P) (k : Nat) (gf : Fn T K) (gb : BodyView T),
       BeginsAt c env (ms j) s st g (ms (j + 1)) act ∧ AtNode prog r g.point fn k gf gb ∧
       k ∈ reachableVertices gb ∧ (gb.node k).callSite? = none ∧ j < n := by
@@ -308,11 +309,11 @@ theorem Began.from_entry {n : Nat} {act : ActId} {fn : String} (began : Began pr
 
 omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 /-- An activation a call node began is of the function the node calls. -/
-theorem Began.callee (run : RunTo c env ms p) {j n : Nat} {s : StrandId} {st : Strand P} {g : Frame P} {act : ActId}
+theorem BeganWith.callee {target : P → CallSite → String} (run : RunTo c env ms p) {j n : Nat} {s : StrandId} {st : Strand P} {g : Frame P} {act : ActId}
     {gn fn : String} {k : Nat} {gf : Fn T K} {gb : BodyView T} {site : CallSite}
     (begins : BeginsAt c env (ms j) s st g (ms (j + 1)) act) (lt : j < p) (at₁ : AtNode prog r g.point gn k gf gb)
-    (node : (gb.node k).callSite? = some site) (le : n ≤ p) (began : Began prog r c env ms n act fn) :
-    fn = site.callee := by
+    (node : (gb.node k).callSite? = some site) (le : n ≤ p) (began : BeganWith target prog r c env ms n act fn) :
+    fn = target g.point site := by
   rcases began.how with first | ⟨_, _, _, _, _, _, _, _, _, begins', at₀, _, node', lt', eq⟩ |
       ⟨_, _, _, _, _, _, _, begins', at₀, _, node', lt'⟩
   · exact absurd first (begun_not_first run begins lt)
@@ -323,6 +324,14 @@ theorem Began.callee (run : RunTo c env ms p) {j n : Nat} {s : StrandId} {st : S
     obtain ⟨_, rfl, _, rfl⟩ := at₁.same at₀
     rw [node] at node'
     cases node'
+
+omit [DecidableEq T] [TypeSys T] [ContractReads K] in
+theorem Began.callee (run : RunTo c env ms p) {j n : Nat} {s : StrandId} {st : Strand P} {g : Frame P} {act : ActId}
+    {gn fn : String} {k : Nat} {gf : Fn T K} {gb : BodyView T} {site : CallSite}
+    (begins : BeginsAt c env (ms j) s st g (ms (j + 1)) act) (lt : j < p) (at₁ : AtNode prog r g.point gn k gf gb)
+    (node : (gb.node k).callSite? = some site) (le : n ≤ p) (began : Began prog r c env ms n act fn) :
+    fn = site.callee :=
+  BeganWith.callee run begins lt at₁ node le began
 
 /-- Activation `act` of function `f`, whose cover `cv` starts at parameter `x`,
 has a frame at turn `j`, before which nothing begun from it has a number. What

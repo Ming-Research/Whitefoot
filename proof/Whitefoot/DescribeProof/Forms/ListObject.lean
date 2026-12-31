@@ -43,7 +43,7 @@ theorem first_slot_apart {R : Reader} {src : SourceProgram} {m : Machine SourceP
   · obtain ⟨_, _, eq⟩ := slot
     rw [eq]
     exact first_key _ _
-  rcases want.kind slot with bind | ⟨y, eq⟩ | ⟨_, _, _, eq⟩
+  rcases want.kind slot with bind | ⟨y, _, eq⟩ | ⟨_, _, _, eq⟩
   · rcases binding_root reads h.mem bind with param | ⟨_, _, eq, _⟩
     · intro same
       apply param_char reads h.mem param (c := '#') (by decide)
@@ -130,7 +130,7 @@ private theorem list_slots {R : Reader} {src : SourceProgram} (reads : R.Reads s
   · rcases List.mem_append.1 early with read | returned
     · have empty : ∀ p : Place, p.root ≠ .binding act (hiddenName "result" pos) →
           y ∉ (if p = Place.binding act (hiddenName "result" pos) then
-            [(hiddenName "result" pos, s!"{pos}.0 result", (none : Option Nat))] else []) := by
+            [(hiddenName "result" pos, s!"{pos}.0 result", (none : Option (Nat × Nat)))] else []) := by
         intro p ne
         rw [ite_eq_right (fun eq => ne (congrArg Place.root eq))]
         exact List.not_mem_nil

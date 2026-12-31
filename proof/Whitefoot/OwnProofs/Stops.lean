@@ -3,7 +3,7 @@ module
 public import Whitefoot.OwnProofs.RunStops
 public import Whitefoot.OwnProofs.ObjectWalks
 public import Whitefoot.OwnProofs.WalkOrder
-public import Whitefoot.OwnProofs.CountedRuns
+public import Whitefoot.OwnProofs.ExitHistory
 
 /-!
 # The groups of chapter 7's stuck reasons (part L4)

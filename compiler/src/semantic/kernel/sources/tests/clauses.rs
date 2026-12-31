@@ -875,3 +875,35 @@ fn a_joined_values_payload_keeps_its_types_invariant() {
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
+
+/// [DER-1, OP-17] The read selects a clause whose guard is the only
+/// comparison with 3. The next round can select the family for i.
+#[test]
+fn a_range_instance_selects_a_quotient_bound() {
+    let items = BOUNDED
+        .replace("i: u64)", "i: u64, n: u64, d: u64)")
+        .replace("8_u64): a^[k]", "8_u64) when i <= 3_u64: a^[k]");
+    with_sources_of(&items, "inner", &mut one(), |kept, state, sources| {
+        let answer = answer_of(kept, sources, RecordKind::LocalInvariant);
+        let Claim::Relation(goal) = &answer.goal.claim else {
+            panic!("a relation: {answer:?}");
+        };
+        let at = local_invariant_point(kept);
+        let i = entry_of(kept, state, "i");
+        let n = entry_of(kept, state, "n");
+        let d = entry_of(kept, state, "d");
+        for factor in [4, 5] {
+            let facts = [
+                super::one::quotient_family(n, d, i),
+                Fact::Relation(atom(&[(n, 1)], Written::Less, &[(d, factor)], 0)),
+                Fact::Relation(atom(&[(d, 1)], Written::GreaterEqual, &[], 1)),
+            ];
+            let judged = derive::judge_with(state, at, &facts, goal, Shortcuts::Off).unwrap();
+            if factor == 4 {
+                assert_eq!(judged.outcome, Outcome::Proved);
+            } else {
+                assert!(matches!(judged.outcome, Outcome::Open { .. }), "{judged:?}");
+            }
+        }
+    });
+}

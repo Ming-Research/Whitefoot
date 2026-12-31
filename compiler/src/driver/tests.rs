@@ -8,6 +8,7 @@ mod accumulators;
 mod call_result_repairs;
 mod call_spellings;
 mod cancellation_lock_order;
+mod checked_payloads;
 mod conformance_walk;
 mod decided_conditions;
 mod doc_edit_differential;
@@ -3648,11 +3649,10 @@ fn main() -> status: std::process::ExitStatus pure {
   return unit;
 }}
 ");
-        // The runtime family on Ok is exercised in Lean. The compiler already
-        // refuses that positive on the base (#2190), so isolate its interval
-        // proof here and keep the out-of-range runtime divisor control.
-        let bound = if valid { "4_u64" } else { "5_u64 * d" };
-        let checked = format!("fn probe(n: u64, d: u64) -> result: unit pure contract {{
+        let bounds: &[&str] = if valid { &["4_u64", "4_u64 * d"] } else { &["5_u64 * d"] };
+        let mut probes = vec![(joined, "fill", "PAR-3")];
+        for bound in bounds {
+            let checked = format!("fn probe(n: u64, d: u64) -> result: unit pure contract {{
   requires 1_u64 <= d;
   requires d <= 16_u64;
   requires n < {bound};
@@ -3671,7 +3671,20 @@ fn main() -> status: std::process::ExitStatus pure {
   return unit;
 }}
 ");
-        for (source, name, rule) in [(joined, "fill", "PAR-3"), (checked, "probe", "OP-4")] {
+            if *bound == "4_u64 * d" {
+                probes.push((checked.replace("match z {", "let saved = z;\n    match saved {"), "probe", "OP-4"));
+            } else if !valid {
+                // With n = 0 and d = 1 the second iteration reads 4.
+                // The first input's Ok facts cannot bound the second.
+                let routed = checked.replace("5_u64 * d", "4_u64 * d").replace(
+                    "match z {",
+                    "if i == 1_u64 {\n      set z = 4_u64 /checked d;\n    }\n    match z {",
+                );
+                probes.push((routed, "probe", "OP-4"));
+            }
+            probes.push((checked, "probe", "OP-4"));
+        }
+        for (source, name, rule) in probes {
             let program = format!("{source}{MAIN}");
             let recording = Recording::start();
             let result = super::with_checked_program_using(

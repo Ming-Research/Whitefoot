@@ -129,7 +129,7 @@ theorem Here.supplied_value {B : Held → Prop} (h : Here R src m prior s f stra
     (SPt.of f.point) st0 h.state).1
   obtain ⟨i, mem⟩ := P.only _ ordered h.named
   exact SlotOrigin.value owns laws P.formed (Formed.accepted_wellFormed R src accepts reads laws)
-    (traced_run h.traced) st0 h.state (SlotOrigin.at_unique P entry h.caller later producer mem back)
+    (traced_run h.walked.traced) st0 h.state (SlotOrigin.at_unique P entry h.caller later producer mem back)
 
 open DescribeProof.RootTypes StateProof StateProof.Extend StateProof.Growing in
 /-- The continuation assigns the declared type to the canonical result

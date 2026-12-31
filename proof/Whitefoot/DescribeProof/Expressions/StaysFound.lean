@@ -429,18 +429,27 @@ theorem placeUnder_later (h : Later S T v w) {root : String} {path : SPath} {q :
   rw [canonical_later h known, placeAtPath_later h has_]
   exact place
 
-private theorem nodes_length_le (h : Carried S T v w) : S.nodes.length ≤ T.nodes.length := by
+private theorem nodes_length_le (well : S.WellFormed = true) (adds : Adds S T) : S.nodes.length ≤ T.nodes.length := by
   have long := ClauseReads.length_le_of_nodup (l := S.nodes.map (·.name)) (m := T.nodes.map (·.name))
-    (noRepeat_iff.1 (wellFormed_iff.1 h.before).nodup) fun y listed => by
+    (noRepeat_iff.1 (wellFormed_iff.1 well).nodup) fun y listed => by
       obtain ⟨n, mem, name⟩ := List.mem_map.1 listed
-      exact List.mem_map.2 ⟨n, h.adds.nodes n mem, name⟩
+      exact List.mem_map.2 ⟨n, adds.nodes n mem, name⟩
   simpa only [List.length_map] using long
+
+/-- The target list depends on the old nodes and the canonical name.
+No valuation, placement or trace equality is required. -/
+theorem targets_of_adds (before : S.WellFormed = true) (after : T.WellFormed = true)
+    (adds : Adds S T) {ref : String} (has_ : S.has (S.canon ref) = true)
+    (same : T.canon ref = S.canon ref) :
+    T.targetsOf T.nodes.length ref = S.targetsOf S.nodes.length ref :=
+  targets_grow before (fun _ hy => node?_cases before after adds.nodes (.inl hy))
+    (fun _ hy => canon_of_has after (has_of_sub adds.nodes hy))
+    (nodes_length_le before adds) has_ same
 
 /-- A reference has the same paths later. -/
 theorem targets_carried (h : Carried S T v w) {ref : String} (known : Known S ref) (has_ : S.has (S.canon ref) = true) :
     T.targetsOf T.nodes.length ref = S.targetsOf S.nodes.length ref := by
-  refine targets_grow h.before (fun y has_ => h.node has_) (fun y has_ => h.self has_)
-    (nodes_length_le h) has_ (h.names ref known)
+  exact targets_of_adds h.before h.after h.adds has_ (h.names ref known)
 
 theorem targets_later (h : Later S T v w) {ref : String} (known : Known S ref) (has_ : S.has (S.canon ref) = true) :
     T.targetsOf T.nodes.length ref = S.targetsOf S.nodes.length ref := targets_carried h.carried known has_
@@ -549,7 +558,7 @@ theorem heldWithin_carried (h : Carried S T v w) {x : String} (has_ : S.has x = 
   have locs : T.locationsOf t x = S.locationsOf t x := by
     obtain ⟨node, mem, rfl⟩ := node_of_has has_
     obtain ⟨pre, older, nodes⟩ := List.append_of_mem mem
-    have long := nodes_length_le h
+    have long := nodes_length_le h.before h.adds
     have short : older.length < S.nodes.length := by rw [nodes]; simp; omega
     unfold State.locationsOf
     exact congrArg Prod.fst (locations_carried h (State.onTargetPath t) (fun _ l => some l) (T.nodes.length + 1)

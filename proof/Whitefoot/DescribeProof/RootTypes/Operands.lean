@@ -786,8 +786,9 @@ theorem acts_parts {rd : ActReads σ} {fuel : Nat} {m : PartMove} {nm : String �
 
 /-- The source gives a place the acts read a type its form fixes, though its
 path may reach none. -/
-theorem acts_selected {rd : ActReads σ} {name : String} {fuel : Nat} {p : Tree} {r : List (Act σ) × PlaceAt}
-    (names : ∀ y, rd.names.lookup y = (scopeAt f pos).lookup y) (fit : Each Fit p)
+theorem acts_selected_base {rd : ActReads σ} {name : String} {fuel : Nat} {p : Tree} {r : List (Act σ) × PlaceAt}
+    (names : ∀ x steps, p.kids = .node "pbase" [.leaf x] :: steps →
+      rd.names.lookup x.text = (scopeAt f pos).lookup x.text) (fit : Each Fit p)
     (h : placeActs rd name fuel p = some r) : ∃ ty, selectedTy sp rootTy pageTy f pos p = some ty := by
   have below : ∀ {x : Tok} {steps : List Tree} {b : String} {held : Bool} {path : SPath},
       p.kids = .node "pbase" [.leaf x] :: steps → (scopeAt f pos).lookup x.text = some b → Below steps held path →
@@ -804,7 +805,7 @@ theorem acts_selected {rd : ActReads σ} {name : String} {fuel : Nat} {p : Tree}
     split at h
     · next x steps hk =>
       obtain ⟨b, hb, h⟩ := Option.bind_eq_some_iff.1 h
-      rw [names] at hb
+      rw [names x steps hk] at hb
       dsimp only at h
       split at h
       · next s rest hd =>
@@ -855,6 +856,11 @@ theorem acts_selected {rd : ActReads σ} {name : String} {fuel : Nat} {p : Tree}
             rw [Bool.eq_false_iff.2 hs]
             rfl
     · cases h
+
+theorem acts_selected {rd : ActReads σ} {name : String} {fuel : Nat} {p : Tree} {r : List (Act σ) × PlaceAt}
+    (names : ∀ y, rd.names.lookup y = (scopeAt f pos).lookup y) (fit : Each Fit p)
+    (h : placeActs rd name fuel p = some r) : ∃ ty, selectedTy sp rootTy pageTy f pos p = some ty :=
+  acts_selected_base (fun x _ _ => names x.text) fit h
 
 /-- What the source says of a part move's held values, where the first row has
 acts for them. -/
