@@ -887,28 +887,44 @@ end Kernel.MemberEntry
 
 namespace Kernel.MemberEntry
 
-private theorem outsideCandidate {c : MemberCtx} {r : String} (mem : r ∈ c.candidates) :
-    r ∉ c.inner ∧ ((c.tys.lookup r).bind cellTy?).isNone = false := by
+private theorem candidateUse {c : MemberCtx} {r : String} (mem : r ∈ c.candidates) :
+    (∃ u, c.tys.lookup r = some (.owned u)) ∧
+    ((c.tys.lookup r).bind cellTy?).isNone = false ∧ r ∉ c.inner ∧
+    ∃ p n name, (p,n) ∈ c.nodes ∧ name ∈ c.mayCell n ∧
+      (scopeAt c.f p).lookup name = some r := by
   unfold MemberCtx.candidates at mem
-  obtain ⟨⟨_, _⟩, _, mem⟩ := List.mem_flatMap.mp mem
-  obtain ⟨_, _, mem⟩ := List.mem_filterMap.mp mem
-  obtain ⟨_, _, mem⟩ := Option.bind_eq_some_iff.mp mem
+  obtain ⟨⟨p,n⟩, node, mem⟩ := List.mem_flatMap.mp mem
+  obtain ⟨name, used, mem⟩ := List.mem_filterMap.mp mem
+  obtain ⟨root, scope, mem⟩ := Option.bind_eq_some_iff.mp mem
   split at mem
   · cases mem
   · rename_i excluded
-    cases mem
-    constructor
+    have eq : root = r := Option.some.inj mem
+    subst r
+    have typed : ((c.tys.lookup root).bind cellTy?).isNone = false :=
+      Bool.eq_false_iff.mpr fun missing => excluded (Bool.or_eq_true_iff.mpr (.inr missing))
+    refine ⟨?_, typed, ?_, p, n, name, node, used, scope⟩
+    · cases h : c.tys.lookup root with
+      | none => rw [h] at typed; cases typed
+      | some t =>
+        rw [h] at typed
+        cases t with
+        | owned u => exact ⟨u,rfl⟩
+        | ref | unread => cases typed
     · intro localRoot
       exact excluded (Bool.or_eq_true_iff.mpr (.inl (List.contains_iff_mem.mpr localRoot)))
-    · exact Bool.eq_false_iff.mpr fun missing => excluded (Bool.or_eq_true_iff.mpr (.inr missing))
 
-/-- The singleton iteration table filters out every binding declared
-by the iteration, including its counted binder. -/
-theorem iterationCandidate {prm : RowParams} {src : Source} {site : SourceSite}
-    (loop : site.form ≠ .run) {fn : SourceFn} (found : src.fn? site.fn = some fn)
+/-- Recover the occurrence that put a root into the site's candidate list.
+Deduplication preserves existence but does not identify the running member. -/
+theorem cellCandidate {prm : RowParams} {src : Source} {site : SourceSite}
+    {fn : SourceFn} (found : src.fn? site.fn = some fn)
     {i : Nat} {x : SiteCell} (listed : (site.cells prm src)[i]? = some x) :
-    x.root ∉ declaredInside (.iteration site.first) fn ∧
-      (((siteBindings src fn prm).lookup x.root).bind cellTy?).isNone = false := by
+    ∃ u, (siteBindings src fn prm).lookup x.root = some (.owned u) ∧
+      (((siteBindings src fn prm).lookup x.root).bind cellTy?).isNone = false ∧
+      ∃ m ∈ site.solo, x.root ∉ declaredInside m fn ∧
+        ∃ p n name, (p,n) ∈ m.statementNodes fn ∧
+          name ∈ (MemberCtx.of prm src fn site.outer m).mayCell n ∧
+          (scopeAt fn p).lookup name = some x.root := by
   have mem := List.mem_of_getElem? listed
   rw [SourceSite.cells, found] at mem
   change x ∈ cellsOf prm src fn site.outer site.serves site.solo at mem
@@ -917,6 +933,22 @@ theorem iterationCandidate {prm : RowParams} {src : Source} {site : SourceSite}
   obtain ⟨r, roots, result⟩ := List.mem_filterMap.mp mem
   obtain ⟨c, contexts, candidate⟩ := List.mem_flatMap.mp (List.mem_eraseDups.mp roots)
   obtain ⟨m, member, rfl⟩ := List.mem_map.mp contexts
+  obtain ⟨_, _, result⟩ := Option.bind_eq_some_iff.mp result
+  obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp result
+  obtain ⟨⟨u, typed⟩, scalar, outer, use⟩ :=
+    candidateUse (c := MemberCtx.of prm src fn site.outer m) candidate
+  exact ⟨u, typed, scalar, m, member, outer, use⟩
+
+#print axioms cellCandidate
+
+/-- The singleton iteration table filters out every binding declared
+by the iteration, including its counted binder. -/
+theorem iterationCandidate {prm : RowParams} {src : Source} {site : SourceSite}
+    (loop : site.form ≠ .run) {fn : SourceFn} (found : src.fn? site.fn = some fn)
+    {i : Nat} {x : SiteCell} (listed : (site.cells prm src)[i]? = some x) :
+    x.root ∉ declaredInside (.iteration site.first) fn ∧
+      (((siteBindings src fn prm).lookup x.root).bind cellTy?).isNone = false := by
+  obtain ⟨_, _, scalar, m, member, outside, _⟩ := cellCandidate found listed
   have solo : site.solo = [.iteration site.first] := by
     unfold SourceSite.solo
     cases h : site.form
@@ -924,9 +956,7 @@ theorem iterationCandidate {prm : RowParams} {src : Source} {site : SourceSite}
     all_goals rfl
   rw [solo, List.mem_singleton] at member
   subst m
-  obtain ⟨_, _, result⟩ := Option.bind_eq_some_iff.mp result
-  obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp result
-  exact outsideCandidate (c := MemberCtx.of prm src fn site.outer (.iteration site.first)) candidate
+  exact ⟨outside, scalar⟩
 
 private theorem skippedLets (body : List Tree) (b : SPos) (env : List (String × String))
     (n j : Nat) (first : firstRunnable body n = some j) : letsBefore body b n j env = env := by
