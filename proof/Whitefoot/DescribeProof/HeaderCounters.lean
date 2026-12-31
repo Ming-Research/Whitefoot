@@ -1,7 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.Formed
-public import Whitefoot.DescribeProof.Forms.Simple
+public import Whitefoot.DescribeProof.Forms.Edges
 
 /-!
 # The root of a loop's counter (part L8)
@@ -186,9 +186,14 @@ theorem table_own {settled : List (SPt × HeaderInfo)} (own : ∀ x ∈ settled,
             · exact .inl (passChain_plain f _ _ _ _ _ 0 [] (fun _ mem => by cases mem) _ later)
           · cases List.mem_singleton.1 mem
             exact .inl trivial
-        · obtain ⟨c, hc, mem⟩ := List.mem_flatMap.1 mem
-          obtain ⟨e, _, rfl⟩ := List.mem_map.1 hc
-          exact .inl (chainOf_plain f _ e _ mem)
+        · rcases Formed.edge_row entry mem with ⟨e, _, he, _⟩ | ⟨_, _, _, _, eq⟩ | ⟨_, _, _, eq⟩
+          · exact .inl (chainOf_plain f _ e _ he)
+          · change i = _ at eq
+            rw [eq]
+            exact .inl trivial
+          · change i = _ at eq
+            rw [eq]
+            exact .inl trivial
       · obtain ⟨part, hp, mem⟩ := List.mem_flatMap.1 mem
         obtain ⟨q, _, found⟩ := List.mem_filterMap.1 hp
         exact ((part_own own found).2 _ _ mem).imp id .inr

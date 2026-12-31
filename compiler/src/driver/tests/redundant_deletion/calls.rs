@@ -7,7 +7,10 @@
 //! makes up for each: the program rewritten as the words direct is compared
 //! with the written one by the order of their calls, releases and joins.
 
-use super::{Carried, SourceInput, apply, canonical, checker_unit, limits, program, redundancy, span_of, spelled, text, with_main};
+use super::{
+    Carried, SourceInput, apply, canonical, checker_unit, limits, program, redundancy, span_of,
+    spelled, text, with_main,
+};
 use crate::diagnostic_repairs::redundant::{RedundantWords, redundant_fix};
 use crate::ir::{IrAnalysisInstruction, IrBlockId, IrEnumType, IrInstruction, IrTerminator};
 use crate::semantic::kernel::redundancy::{Change, Repair};
@@ -37,7 +40,9 @@ fn judged(source: &str) -> Vec<Repair<super::Span>> {
     for form in &kept {
         for condition in redundancy::conditions(&form.form, &form.function) {
             let mut state = form.state().expect("the state forms");
-            let repair = redundancy::repair(&mut state, &form.form, &form.function, &condition, true).expect("the repair forms");
+            let repair =
+                redundancy::repair(&mut state, &form.form, &form.function, &condition, true)
+                    .expect("the repair forms");
             found.push(repair.map(|path| span_of(&view, &path)));
         }
     }
@@ -45,7 +50,10 @@ fn judged(source: &str) -> Vec<Repair<super::Span>> {
 }
 
 fn changes(body: &str) -> Vec<Vec<Change>> {
-    judged(&takes(body)).into_iter().map(|repair| repair.changes).collect()
+    judged(&takes(body))
+        .into_iter()
+        .map(|repair| repair.changes)
+        .collect()
 }
 
 /// The test of a condition that calls a function is decided, in a statement,
@@ -59,16 +67,26 @@ fn a_decided_condition_that_calls_a_function_is_listed_and_left() {
     let statement = "  if take_one(queue: &q) {\n    set q = 1_u64;\n  }\n";
     assert_eq!(changes(statement), [lost()]);
     assert_eq!(
-        changes("  if flag {\n    set q = 1_u64;\n  } else if take_one(queue: &q) {\n    set q = 2_u64;\n  }\n"),
+        changes(
+            "  if flag {\n    set q = 1_u64;\n  } else if take_one(queue: &q) {\n    set q = 2_u64;\n  }\n"
+        ),
         [none(), lost()]
     );
     assert_eq!(
-        changes("  let got = if take_one(queue: &q) {\n    give 1_u64;\n  } else {\n    give 2_u64;\n  }\n  set q = got;\n"),
+        changes(
+            "  let got = if take_one(queue: &q) {\n    give 1_u64;\n  } else {\n    give 2_u64;\n  }\n  set q = got;\n"
+        ),
         [lost()]
     );
-    assert_eq!(changes("  if x == 3_u64 {\n    set q = 1_u64;\n  }\n"), [none()]);
+    assert_eq!(
+        changes("  if x == 3_u64 {\n    set q = 1_u64;\n  }\n"),
+        [none()]
+    );
     // The call in the kept branch stays with it.
-    assert_eq!(changes("  if flag {\n    let taken = take_one(queue: &q);\n  }\n"), [none()]);
+    assert_eq!(
+        changes("  if flag {\n    let taken = take_one(queue: &q);\n  }\n"),
+        [none()]
+    );
 
     let source = takes(statement);
     let applied = apply(
@@ -154,12 +172,18 @@ fn run(source: &str, condition: &str) -> (Vec<String>, Vec<Change>) {
     let (_, kept) = states.finish();
     let unit = checker_unit(&inputs);
     let view = SyntaxView::new(&unit).expect("a view");
-    let form = kept.iter().find(|form| form.function.name.ends_with("choose")).expect("choose is built");
+    let form = kept
+        .iter()
+        .find(|form| form.function.name.ends_with("choose"))
+        .expect("choose is built");
     let mut state = form.state().expect("the state forms");
     let changes = redundancy::conditions(&form.form, &form.function)
         .iter()
         .find(|found| spelled(&inputs, span_of(&view, &found.site)) == condition)
-        .map(|found| redundancy::changes(&mut state, &form.form, &form.function, found, true).expect("the changes are judged"));
+        .map(|found| {
+            redundancy::changes(&mut state, &form.form, &form.function, found, true)
+                .expect("the changes are judged")
+        });
     let mut events = Vec::new();
     let mut block = IrBlockId(0);
     loop {
@@ -170,7 +194,10 @@ fn run(source: &str, condition: &str) -> (Vec<String>, Vec<Change>) {
             };
             match instruction {
                 IrAnalysisInstruction::Call { call, .. } => {
-                    let site = spelled(&inputs, span_of(&view, &form.form.analysis.nodes[call.site.index()]));
+                    let site = spelled(
+                        &inputs,
+                        span_of(&view, &form.form.analysis.nodes[call.site.index()]),
+                    );
                     let name = site.split(['(', ':']).next().unwrap_or_default();
                     events.push(name.to_owned());
                 }
@@ -182,7 +209,10 @@ fn run(source: &str, condition: &str) -> (Vec<String>, Vec<Change>) {
                         .place_type(Point { block, index }, *place, whole)
                         .expect("the place is read")
                         .expect("the released place has a type");
-                    if state.release_does_work(released).expect("the released type is declared") {
+                    if state
+                        .release_does_work(released)
+                        .expect("the released type is declared")
+                    {
                         events.push("release".to_owned());
                     }
                 }
@@ -195,7 +225,13 @@ fn run(source: &str, condition: &str) -> (Vec<String>, Vec<Change>) {
                 enum_type: IrEnumType::Bool,
                 targets,
                 ..
-            } => targets.iter().find(|target| target.tag == 1).expect("a true edge").block,
+            } => {
+                targets
+                    .iter()
+                    .find(|target| target.tag == 1)
+                    .expect("a true edge")
+                    .block
+            }
             _ => return (events, changes.unwrap_or_default()),
         };
     }
@@ -274,7 +310,11 @@ fn the_repair_of_a_test_decided_for_several_reasons_makes_up_for_each() {
             panic!("the checker rejects the rewritten source: {failure}\n{rewritten}");
         }
         assert_eq!(run(&rewritten, condition).0, does, "{written}\n{rewritten}");
-        assert_ne!(run(&unit(&wrong), condition).0, does, "a step left out shows: {written}\n{wrong}");
+        assert_ne!(
+            run(&unit(&wrong), condition).0,
+            does,
+            "a step left out shows: {written}\n{wrong}"
+        );
     }
 }
 

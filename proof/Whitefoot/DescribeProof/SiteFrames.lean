@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.StrandStacks
+public import Whitefoot.DescribeProof.SiteRows
 
 /-!
 # The stack of a strand that ran a site of calls in order (part L8)

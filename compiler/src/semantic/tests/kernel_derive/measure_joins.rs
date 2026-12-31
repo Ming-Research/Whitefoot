@@ -15,21 +15,27 @@ fn outcome(items: &str, name: &str) -> Outcome {
     let (kept, _) = checked(items, "turn");
     let mut state = kept.state().expect("the state forms");
     let outcomes = walk(&kept, &mut state, Shortcuts::On).invariants;
-    let found = outcomes.iter().find(|(known, _)| known == name).unwrap_or_else(|| panic!("{name} is judged: {outcomes:?}"));
+    let found = outcomes
+        .iter()
+        .find(|(known, _)| known == name)
+        .unwrap_or_else(|| panic!("{name} is judged: {outcomes:?}"));
     found.1.clone()
 }
 
 /// `turn` whose body is `body` and two invariants: `kept`, which holds, and
 /// `leak`, which does not.
 fn turn(head: &str, contract: &str, body: &str, kept: &str, leak: &str) -> String {
-    format!("struct Pair {{\n  low: Slots<u64, 8>;\n  high: Slots<u64, 8>;\n}}\n\nfn turn{head} contract {{\n{contract}}} {{\n{body}  invariant kept: {kept};\n  invariant leak: {leak};\n  return unit;\n}}\n")
+    format!(
+        "struct Pair {{\n  low: Slots<u64, 8>;\n  high: Slots<u64, 8>;\n}}\n\nfn turn{head} contract {{\n{contract}}} {{\n{body}  invariant kept: {kept};\n  invariant leak: {leak};\n  return unit;\n}}\n"
+    )
 }
 
 /// The programs, each with the assignment that refutes its `leak`.
 fn programs() -> Vec<(&'static str, String)> {
     let rows = "(rows: &Array<Slots<u64, 8>, 4>, i: u64, r: u64) -> result: unit writes(rows)";
     let same = "  requires i < 4_u64;\n  requires r == i;\n";
-    let picked = "  let picked = if flag {\n    give &pair^.low;\n  } else {\n    give &pair^.high;\n  }\n";
+    let picked =
+        "  let picked = if flag {\n    give &pair^.low;\n  } else {\n    give &pair^.high;\n  }\n";
     vec![
         (
             "row r is empty: the call is skipped",
@@ -46,7 +52,9 @@ fn programs() -> Vec<(&'static str, String)> {
             turn(
                 "(pair: &Pair, flag: Bool) -> result: unit writes(pair)",
                 "  requires pair^.low.len <= 8_u64;\n",
-                &format!("{picked}  let before = picked^.len;\n  if 1_u64 <= before {{\n    let gone = take_back(window: picked);\n  }}\n  let now = picked^.len;\n"),
+                &format!(
+                    "{picked}  let before = picked^.len;\n  if 1_u64 <= before {{\n    let gone = take_back(window: picked);\n  }}\n  let now = picked^.len;\n"
+                ),
                 "now <= 8_u64",
                 "before + now >= 1_u64",
             ),
@@ -106,7 +114,12 @@ fn a_length_with_cases_of_its_own_gives_no_bound_past_the_join() {
             leaked.push(format!("{refuted_by}:\n{items}"));
         }
     }
-    assert!(leaked.is_empty(), "{} claims that do not hold are proved:\n{}", leaked.len(), leaked.join("\n"));
+    assert!(
+        leaked.is_empty(),
+        "{} claims that do not hold are proved:\n{}",
+        leaked.len(),
+        leaked.join("\n")
+    );
 }
 
 /// [STATE-3, OP-17] where the call ran, the length it leaves is known exactly
@@ -125,7 +138,13 @@ fn a_length_with_cases_of_its_own_is_exact_where_the_call_ran() {
             "now + 1_u64 == before",
             "now == before",
         ),
-        turn(pair, small, &format!("{picked}  let now = picked^.len;\n"), "now == before + 3_u64", "now == before + 2_u64"),
+        turn(
+            pair,
+            small,
+            &format!("{picked}  let now = picked^.len;\n"),
+            "now == before + 3_u64",
+            "now == before + 2_u64",
+        ),
         turn(
             pair,
             small,
@@ -144,18 +163,30 @@ fn a_length_with_cases_of_its_own_is_exact_where_the_call_ran() {
 #[test]
 fn a_head_one_branch_turns_says_nothing_of_the_capacity_past_the_join() {
     for (condition, call) in [
-        ("count < room", "place_front(window: &cell^.inner, value: 5_u64)"),
-        ("0_u64 < count", "let gone = take_front(window: &cell^.inner)"),
+        (
+            "count < room",
+            "place_front(window: &cell^.inner, value: 5_u64)",
+        ),
+        (
+            "0_u64 < count",
+            "let gone = take_front(window: &cell^.inner)",
+        ),
     ] {
         let items = turn(
             "(cell: &Box<Ring<u64>>) -> result: unit writes(cell)",
             "  requires cell^.inner.head <= cell^.inner.cap;\n",
-            &format!("  let count = cell^.inner.len;\n  let room = cell^.inner.cap;\n  if {condition} {{\n    {call};\n  }}\n  let turned = cell^.inner.head;\n"),
+            &format!(
+                "  let count = cell^.inner.len;\n  let room = cell^.inner.cap;\n  if {condition} {{\n    {call};\n  }}\n  let turned = cell^.inner.head;\n"
+            ),
             "turned <= room",
             "turned + room >= 1_u64",
         );
         assert_eq!(outcome(&items, "kept"), Outcome::Proved, "{items}");
-        assert_ne!(outcome(&items, "leak"), Outcome::Proved, "a ring of capacity 0 refutes it:\n{items}");
+        assert_ne!(
+            outcome(&items, "leak"),
+            Outcome::Proved,
+            "a ring of capacity 0 refutes it:\n{items}"
+        );
     }
 }
 
@@ -252,4 +283,20 @@ fn a_page_count_after_a_storage_row_is_not_the_length_it_leaves() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The same inputs as the Lean source reader. With add true an element
+/// grows from one to two. The last input instead measures the range itself,
+/// whose length is two on either arm. Neither admits the stronger bound.
+#[test]
+fn joined_element_lengths_respect_the_growing_arm() {
+    let cases = include_str!("../../../../../tests/conformance/JoinMeasures.txt");
+    for (index, source) in cases.split("---\n").enumerate() {
+        let stronger = source.replace("<= 2_u64;", "<= 1_u64;");
+        assert_ne!(source, stronger);
+        let upper = outcome(source, "bound");
+        let false_bound = outcome(&stronger, "bound");
+        assert_eq!(upper, Outcome::Proved, "{index}: {source}");
+        assert_ne!(false_bound, Outcome::Proved, "{index}: {stronger}");
+    }
 }

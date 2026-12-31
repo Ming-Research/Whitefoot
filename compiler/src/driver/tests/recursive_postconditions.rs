@@ -74,7 +74,10 @@ fn assert_component_receipts(valid: &str, invalid: &str, rule: &str, name: &str)
                 .is_err_and(|failure| failure.contains(rule)),
             "{verdict:?}"
         );
-        assert_eq!(stored, expected, "only the accepted member's judgment is recorded, once");
+        assert_eq!(
+            stored, expected,
+            "only the accepted member's judgment is recorded, once"
+        );
     }
     let (verdict, (_, stored)) = analyze(valid);
     assert_eq!(verdict, Ok(()));
@@ -93,7 +96,10 @@ fn assert_component_receipts(valid: &str, invalid: &str, rule: &str, name: &str)
             .is_err_and(|failure| failure.contains(rule)),
         "{verdict:?}"
     );
-    assert!(reused >= 2, "the unchanged peer and main retain their receipts");
+    assert!(
+        reused >= 2,
+        "the unchanged peer and main retain their receipts"
+    );
     assert_eq!(stored, 0, "the changed failing member receives no receipt");
 }
 
@@ -211,7 +217,10 @@ fn a_foreign_recursive_member_failure_preserves_only_the_callers_cached_verdict(
         .iter()
         .find(|(subject, _, _)| subject == "pkg")
         .expect("the caller module's separate source verdict");
-    assert!(matches!(caller, crate::driver::CheckOutcome::Accepted { .. }));
+    assert!(matches!(
+        caller,
+        crate::driver::CheckOutcome::Accepted { .. }
+    ));
     assert!(*reused, "the caller still reads the same foreign interface");
     for subject in ["pkg::relay", "main"] {
         let (_, outcome, reused) = cached_failure

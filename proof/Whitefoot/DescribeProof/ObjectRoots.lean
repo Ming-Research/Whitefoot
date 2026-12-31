@@ -97,7 +97,7 @@ section Program
 theorem entry_own {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {f : SourceFn}
     {settled : List (SPt × HeaderInfo)} {sig s : EntrySig σ} (entry : sp.entry f = some sig) {y : SPt}
     (mem : (y, .entry s) ∈ (buildFn prm sp src f settled).table) : s = sig := by
-  rcases table_cases entry mem with ⟨_, eq⟩ | mem | ⟨_, _, _, eq⟩ | ⟨e, he, mem⟩ | ⟨q, part, hq, found, mem⟩ |
+  rcases table_cases entry mem with ⟨_, eq⟩ | mem | ⟨_, _, _, eq⟩ | edge | ⟨q, part, hq, found, mem⟩ |
     ⟨t, r, found, eq⟩ | ⟨e, _, ⟨_, _, _, _, eq⟩ | ⟨_, _, _, eq⟩⟩
   · cases eq
     rfl
@@ -105,7 +105,7 @@ theorem entry_own {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams 
     obtain ⟨_, _, _, _, eq⟩ := passChain_kinds (σ := σ) f (sp.localInvariant f) _ "entry" _ _ _ mem
     cases eq
   · cases eq
-  · rcases chainOf_kinds f (sp.localInvariant f) e _ mem with ⟨_, _, _, _, eq⟩ | ⟨_, _, _, _, eq⟩ <;> cases eq
+  · rcases Formed.edge_row entry edge with ⟨_, _, _, _, _, _, eq⟩ | ⟨_, _, _, _, eq⟩ | ⟨_, _, _, eq⟩ <;> cases eq
   · obtain ⟨_, _, _, _, _, shape, _⟩ := headerPart_whole found
     rw [shape] at mem
     rcases List.mem_append.1 mem with mem | mem

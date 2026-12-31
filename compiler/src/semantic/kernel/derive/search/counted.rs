@@ -16,7 +16,10 @@ pub(super) struct Counted {
 
 impl Default for Counted {
     fn default() -> Self {
-        Self { most: usize::MAX, out: false }
+        Self {
+            most: usize::MAX,
+            out: false,
+        }
     }
 }
 
@@ -39,7 +42,15 @@ impl Problem {
     pub(crate) fn open_reads_and_paired(&self) -> Option<[BTreeSet<AtomId>; 2]> {
         let mut run = self.run();
         let root = run.root().ok()?;
-        let named = |pairs: Vec<(AtomId, AtomId)>| pairs.into_iter().flat_map(|(left, right)| [left, right]).collect();
-        Some([named(run.open_reads(&root)), named(run.open_pairs(&root, false))])
+        let named = |pairs: Vec<(AtomId, AtomId)>| {
+            pairs
+                .into_iter()
+                .flat_map(|(left, right)| [left, right])
+                .collect()
+        };
+        Some([
+            named(run.open_reads(&root)),
+            named(run.open_pairs(&root, false)),
+        ])
     }
 }

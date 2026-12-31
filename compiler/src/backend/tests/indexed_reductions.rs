@@ -101,7 +101,8 @@ fn indexed_helper_calls_execute_private_blocks_and_preserve_sequential_values() 
 /// sibling field accumulates beside the call only with the call's operation
 /// [PAR-4].
 pub(crate) fn aliased_updates_of_one_operation() -> String {
-    let source = include_str!("../../../../tests/conformance/cases/par2-pos-indexed-aliased-updates.wf");
+    let source =
+        include_str!("../../../../tests/conformance/cases/par2-pos-indexed-aliased-updates.wf");
     let changed = source
         .replace("product *wrap 2_u64", "product +wrap 1_u64")
         .replace("65553_u64", "34_u64");
@@ -151,7 +152,8 @@ fn indexed_aliases_execute_one_private_storage_per_resolved_root() {
 /// sequential one, exits 0 as it does unsplit.
 #[test]
 fn indexed_helpers_that_read_a_length_split_and_keep_the_sequential_values() {
-    let source = include_str!("../../../../tests/conformance/cases/par2-pos-indexed-helper-call.wf");
+    let source =
+        include_str!("../../../../tests/conformance/cases/par2-pos-indexed-helper-call.wf");
     let directory = test_directory();
     let executable = observed_executable(
         source,
@@ -161,7 +163,9 @@ fn indexed_helpers_that_read_a_length_split_and_keep_the_sequential_values() {
     for (zero, leaves) in [(false, 4), (true, 1)] {
         let report = run_observed(&executable, zero);
         assert!(
-            report.contains(&format!("indexed loops={leaves},{leaves},{leaves},{leaves},")),
+            report.contains(&format!(
+                "indexed loops={leaves},{leaves},{leaves},{leaves},"
+            )),
             "zero={zero}: {report}"
         );
     }
@@ -1237,7 +1241,9 @@ fn indexed_marks_and_fields_execute_private_dense_slabs_and_nested_joins() {
 
 #[test]
 fn indexed_field_family_acquisition_failure_releases_earlier_sibling_slabs() {
-    let source = include_bytes!("../../../../tests/conformance/cases/par2-pos-indexed-fields-test-undecided.wf");
+    let source = include_bytes!(
+        "../../../../tests/conformance/cases/par2-pos-indexed-fields-test-undecided.wf"
+    );
     let module = emit_with_overlap(source);
     let directory = test_directory();
     assert_llvm_verifies(&module, &directory, "indexed_fields");

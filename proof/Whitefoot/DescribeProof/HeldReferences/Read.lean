@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.DescribeProof.HeldReferences.Named
+public import Whitefoot.DescribeProof.HeldReferences.Made
 
 /-!
 # The names of values that an act reads or adds

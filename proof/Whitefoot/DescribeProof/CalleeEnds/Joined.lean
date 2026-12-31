@@ -1,6 +1,8 @@
 module
 
 public import Whitefoot.DescribeProof.CalleeEnds.JoinedEntry
+public import Whitefoot.DescribeProof.CalleeEnds.JoinedArguments
+public import Whitefoot.DescribeProof.CalleeEnds.Body
 
 /-!
 # Guarantees at a join (#2189)
@@ -20,7 +22,7 @@ open EntryRows ClauseReads
 theorem joined_gives (joins : JoinsReachTheirStarts) (returned : ReturnedReferencesValid)
     (supplied : SuppliedReturnsReadThere)
     (entered : BeforeReads fun R src env start m _ => SuppliedEntered (R := R) src env start m)
-    (closed : OfEntries ClosedStateHolds) (inPlace : InPlaceCallsDescribed) :
+    (closed : OfEntries ClosedStateHolds) (inPlace : OfCalls BodilessCallDescribed) :
     OfCalls fun R src _ _ m prior => JoinGives R src m prior := by
   intro writes covered formed typed others rows ways references reads R w permits src env start received pr free m prior so
     s caller readyCaller arrives made earlier g strand store events dest next row
@@ -52,7 +54,7 @@ theorem joined_gives (joins : JoinsReachTheirStarts) (returned : ReturnedReferen
     obtain ⟨name, inFn, initialEntry⟩ := source_entry pr free covered so ret sub ready same fresh source.mem point
     obtain ⟨ordinary, own, ends⟩ := source_end pr free so ret inFn
       (rows covered formed typed others R w permits src env start received pr free n later atLast).toFormsTake
-      (inPlace supplied writes covered formed typed others rows ways references reads R w permits src env start received
+      (inPlace writes covered formed typed others rows ways references reads R w permits src env start received
         pr free n later atLast).1
     rw [same] at bound
     exact source_result covered pr.accepts pr.reads pr.laws pr.sound

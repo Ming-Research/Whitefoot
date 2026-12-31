@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.CallProof.MemberChildren
 public import Whitefoot.ConcurrencyProof.SerialFirst
+public import Whitefoot.CallProof.MemberFull
 
 /-! # The first frame during a member access [WAIT-2] -/
 
@@ -75,7 +76,7 @@ theorem MemberRows.bottom (end_ : MemberRows c env J view (ms p))
           have leaves := tails (ms t) z f [] store evs ctl s k ⟨reach, rest⟩
             (List.mem_of_find?_eq_some was) mode pending frames row tail kept.member act
           obtain ⟨origin, site, _, index, _⟩ := starts
-          have free := MemberSite.unbarred_of_fit occurs end_.1.1 end_.2.2 index
+          have free := MemberSite.unbarredOfFit occurs end_.1.1 end_.2.2 index
           rw [← origin, ← site] at free
           simp [Member.barred, leaves] at free
     · rcases moves.others y u same look with prior | ⟨begun, _⟩

@@ -228,13 +228,13 @@ do not enter the argument. -/
 theorem visit_nodes {w0 : Witness R} {permits : HostPermits}
     (h : StaticPremises w0 permits src env start received) {q e : SPt} {eacts : List (Act (R.setting src))}
     {i : HeaderInfo} {Q : State (R.setting src)} (into : SymCode.into (R.symbolic src) q = .header e eacts i)
-    (stateQ : R.stateAt src q = some Q) {p : SPt} (at_ : p = q ∨ InLoop q p)
+    (stateQ : R.stateAt src q = some Q) {p : SPt} (at_ : p = q ∨ InBody R src q p)
     {T : State (R.setting src)} (state : R.stateAt src p = some T) : ∀ n ∈ Q.nodes, n ∈ T.nodes := by
   rcases at_ with rfl | within
   · obtain rfl := Option.some.inj (stateQ.symm.trans state)
     exact fun _ mem => mem
   have grown := grows_past h.laws (acceptedCodeFormed R src h.accepts h.reads)
-    (accepted_wellFormed R src h.accepts h.reads h.laws) stateQ (before := []) (In := InLoop q)
+    (accepted_wellFormed R src h.accepts h.reads h.laws) stateQ (before := []) (In := InBody R src q)
     (fun _ _ here _ enters => entry_outside h.reads into enters here)
     (fun _ _ here _ acts taken => by
       rcases body_edge h.reads into (.inl (taken_incoming taken)) here with same | inside
@@ -246,7 +246,7 @@ theorem visit_nodes {w0 : Witness R} {permits : HostPermits}
 theorem visit_keeps {w0 : Witness R} {permits : HostPermits}
     (h : StaticPremises w0 permits src env start received) {q e : SPt} {eacts : List (Act (R.setting src))}
     {i : HeaderInfo} {Q : State (R.setting src)} (into : SymCode.into (R.symbolic src) q = .header e eacts i)
-    (stateQ : R.stateAt src q = some Q) {p r : SPt} (from_ : p = q ∨ InLoop q p) (within : InLoop q r)
+    (stateQ : R.stateAt src q = some Q) {p r : SPt} (from_ : p = q ∨ InBody R src q p) (within : InBody R src q r)
     {v w : SValuation} (keep : StepKeeps R src p r v w) : KeepsInputs Q v w := by
   have wf := accepted_wellFormed R src h.accepts h.reads h.laws
   refine keep Q (wf _ _ stateQ) (fun _ state => visit_nodes h into stateQ from_ state)
@@ -265,7 +265,7 @@ theorem since_back (covered : StepStaysCovered) {w0 : Witness R} {permits : Host
     (stateE : R.stateAt src e = some est) {Q : State (R.setting src)} (stateQ : R.stateAt src q = some Q)
     {visited ms : List (Machine SourcePt)} {p : SPt}
     {previous a : ArrivalAt (R.setting src)} {earlier inputs : SValuation → Prop}
-    (since : R.Since src s act (InLoop q) q visited previous earlier ms p a inputs) :
+    (since : R.Since src s act (InBody R src q) q visited previous earlier ms p a inputs) :
     ∀ w, inputs w → ∃ u, earlier u ∧ KeepsInputs Q u w ∧
       (CoversAt R src p a w → CoversAt R src q previous u) := by
   have wfE := body_wf h.accepts h.reads h.laws into stateE
@@ -316,7 +316,7 @@ theorem since_back (covered : StepStaysCovered) {w0 : Witness R} {permits : Host
       have there : (SPt.of f.point).fn = g.name := by
         rcases since_ends past with same | within
         · rw [same]; exact at_
-        · exact within.1.trans at_
+        · exact within.1.1.trans at_
       rw [same_known h.accepts h.reads h.laws hg there at_ state stateQ, made]
       exact (RootsLive.header_keeps h.laws (R.derives src) wfE formedIn).1.known
     refine settles_back wfT (full T state) settled.1 settled.2.1 took (settled.2.2 T state v0 hv0 covers)

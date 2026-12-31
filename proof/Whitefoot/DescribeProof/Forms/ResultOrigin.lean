@@ -46,7 +46,11 @@ theorem continuation_at (P : RootTypes.Placed prm sp src fn settled code derives
       (buildFn prm sp src fn settled).table := by
     rw [Formed.buildFn_table _ _ _ fn settled entry]
     refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _
-      (List.mem_flatMap.2 ⟨_, List.mem_map.2 ⟨e, he, rfl⟩, ?_⟩))))
+      ?_)))
+    unfold Formed.fnPointsOnEdges EdgeLayout.chainPoints Formed.fnChains
+    refine List.mem_filterMap.mpr ⟨(e.callPoint, Into.continuation (SPt.of e.src) e.acts c.info
+      (c.after.partition keep).2), List.mem_flatMap.mpr
+      ⟨chainOf fn (sp.localInvariant fn) e, List.mem_map.mpr ⟨e, he, rfl⟩, ?_⟩, rfl⟩
     rw [shape, passed]
     exact List.mem_cons_self
   have into : SymCode.into code e.callPoint =
@@ -91,7 +95,19 @@ theorem unique_step (P : RootTypes.Placed prm sp src fn settled code derives) (e
   · rcases RootTypes.joined_shape prm sp src fn found with ⟨e, he, dst, _, shape⟩ |
         ⟨_, _, _, _, _, e, he, e', he', dst, dst', apart⟩
     · rw [(Prod.mk.inj (same.symm.trans shape)).2]
-      exact ⟨e, he, dst, rfl⟩
+      refine ⟨e, he, dst, ?_⟩
+      unfold Formed.edgeEnd EdgeLayout.finish
+      have passed := (back e he dst).2.2
+      cases hc : e.call with
+      | none =>
+        rw [chainOf_none fn _ e hc, passed]
+        exact congrArg (fun p => Into.step p e.acts) (Formed.output_untagged prm sp src fn
+          (p := SPt.of e.src) (by rw [SPt.of_plain (Formed.live_at _ _ _ fn he).2.2, Formed.tagClass_empty]; decide))
+      | some c =>
+        obtain ⟨keep, _, ch⟩ := chainOf_some fn (sp.localInvariant fn) e hc
+        rw [ch, passed]
+        exact congrArg (fun p => Into.step p (c.after.partition keep).1) (Formed.output_untagged prm sp src fn
+          (p := e.callPoint) (by rw [SymEdge.callPoint, Formed.tagClass_call]; decide))
     · obtain ⟨pos, phase, _⟩ := back e he dst
       obtain ⟨pos', phase', _⟩ := back e' he' dst'
       obtain ⟨_, fnEq, plain, _⟩ := edge_at prm sp src fn (live_edge he).1
@@ -129,7 +145,7 @@ theorem Here.supplied_value {B : Held → Prop} (h : Here R src m prior s f stra
     (SPt.of f.point) st0 h.state).1
   obtain ⟨i, mem⟩ := P.only _ ordered h.named
   exact SlotOrigin.value owns laws P.formed (Formed.accepted_wellFormed R src accepts reads laws)
-    (traced_run h.traced) st0 h.state (SlotOrigin.at_unique P entry h.caller later producer mem back)
+    (traced_run h.walked.traced) st0 h.state (SlotOrigin.at_unique P entry h.caller later producer mem back)
 
 open DescribeProof.RootTypes StateProof StateProof.Extend StateProof.Growing in
 /-- The continuation assigns the declared type to the canonical result

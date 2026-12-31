@@ -39,14 +39,23 @@ pub(crate) fn terminator(
     for (slot, target) in targets.iter().enumerate() {
         let facts = match enum_type {
             IrEnumType::Bool => truth::facts(state, value, target.tag == 1)?,
-            IrEnumType::Nominal(_) | IrEnumType::Source(_) => where_variant(state, end, value, target.tag)?,
+            IrEnumType::Nominal(_) | IrEnumType::Source(_) => {
+                where_variant(state, end, value, target.tag)?
+            }
         };
         if !facts.is_empty() {
             edges.push((slot, facts));
         }
     }
     for (slot, facts) in edges {
-        Walk::publish_on_edge(state, EdgeId { from: end.block, slot }, facts)?;
+        Walk::publish_on_edge(
+            state,
+            EdgeId {
+                from: end.block,
+                slot,
+            },
+            facts,
+        )?;
     }
     Ok(())
 }
@@ -82,7 +91,12 @@ pub(crate) fn where_variant(
         // bound or a measure's stays under the variant.
         let conditional = held_where(state, point, given, tag)?
             .into_iter()
-            .filter(|fact| !matches!(fact, Fact::Relation(_) | Fact::Bound { .. } | Fact::Measured { .. }));
+            .filter(|fact| {
+                !matches!(
+                    fact,
+                    Fact::Relation(_) | Fact::Bound { .. } | Fact::Measured { .. }
+                )
+            });
         facts.extend(conditional);
     }
     let Node::Select { join, arms } = state.node(given).clone() else {
@@ -114,7 +128,12 @@ pub(crate) fn written(state: &State<'_>, mut value: ValueId) -> ValueId {
 
 /// What the facts at `point` hold of `value` where it is `tag`, a range clause
 /// aside, which the derivation reads under its condition.
-fn held_where(state: &mut State<'_>, point: Point, value: ValueId, tag: u32) -> Result<Vec<Fact>, StateFailure> {
+fn held_where(
+    state: &mut State<'_>,
+    point: Point,
+    value: ValueId,
+    tag: u32,
+) -> Result<Vec<Fact>, StateFailure> {
     let selection = Fact::Selection {
         value,
         selected: Selected::Tag(tag),
@@ -123,7 +142,11 @@ fn held_where(state: &mut State<'_>, point: Point, value: ValueId, tag: u32) -> 
         .facts_at(point)?
         .iter()
         .filter_map(|fact| match fact {
-            Fact::When { guard, fact } if **guard == selection && !matches!(**fact, Fact::Clause { .. }) => Some(fact.as_ref().clone()),
+            Fact::When { guard, fact }
+                if **guard == selection && !matches!(**fact, Fact::Clause { .. }) =>
+            {
+                Some(fact.as_ref().clone())
+            }
             _ => None,
         })
         .collect())
@@ -138,7 +161,10 @@ pub(super) fn checked_facts(
     value: ValueId,
     intervals: &[Option<(i128, i128)>],
 ) -> Result<Vec<Fact>, StateFailure> {
-    let Some(tag) = state.type_of(value).and_then(|ty| state.variant_tag(ty, "Ok")) else {
+    let Some(tag) = state
+        .type_of(value)
+        .and_then(|ty| state.variant_tag(ty, "Ok"))
+    else {
         return Ok(Vec::new());
     };
     Ok(where_ok(state, value, tag, intervals)?
@@ -177,7 +203,13 @@ fn where_ok(
         if !integers {
             return Ok(Vec::new());
         }
-        let payload = state.sub(value, vec![Step::Payload { variant: tag, field: 0 }])?;
+        let payload = state.sub(
+            value,
+            vec![Step::Payload {
+                variant: tag,
+                field: 0,
+            }],
+        )?;
         return Ok(operations::conversion_facts(operand, payload));
     }
     let Some(IrOperation::Integer {
@@ -194,7 +226,10 @@ fn where_ok(
     let Some(CheckedType::Integer(ty)) = state.checked(operand_type) else {
         return Ok(Vec::new());
     };
-    let (Some(exact), Some(query)) = (with_mode(family, Mode::Exact), with_mode(family, Mode::Defined)) else {
+    let (Some(exact), Some(query)) = (
+        with_mode(family, Mode::Exact),
+        with_mode(family, Mode::Defined),
+    ) else {
         return Ok(Vec::new());
     };
     let operands = state.operands(value).to_vec();
@@ -207,7 +242,13 @@ fn where_ok(
         operands.clone(),
     )?;
     state.note_type(exact_value, CheckedType::Integer(ty))?;
-    let payload = state.sub(value, vec![Step::Payload { variant: tag, field: 0 }])?;
+    let payload = state.sub(
+        value,
+        vec![Step::Payload {
+            variant: tag,
+            field: 0,
+        }],
+    )?;
     let mut facts = vec![Fact::Relation(domain_atom(
         operations::spelling(query),
         vec![CheckedType::Integer(ty)],
@@ -219,7 +260,7 @@ fn where_ok(
         Written::Equal,
         &sum(&[(exact_value, 1)], 0),
     )));
-    facts.extend(operations::integer_facts(
+    let mut row = operations::integer_facts(
         state,
         &IntegerStep {
             operation: exact,
@@ -229,7 +270,20 @@ fn where_ok(
             result: exact_value,
             intervals,
         },
-    )?);
+    )?;
+    // On the Ok edge the exact result is read as the payload. A family
+    // selects its index by comparisons with that value, before the theory
+    // step can use the equality above. Keep auxiliary results (such as the
+    // quotient in a remainder row) under their own names.
+    for fact in &mut row {
+        if let Fact::Family { then, .. } = fact {
+            for (value, _, _) in &mut then.terms {
+                if *value == exact_value {
+                    *value = payload;
+                }
+            }
+        }
+    }
+    facts.extend(row);
     Ok(facts)
 }
-

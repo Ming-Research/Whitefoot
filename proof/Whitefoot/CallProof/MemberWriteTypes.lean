@@ -1,6 +1,7 @@
 module
 
-public import Whitefoot.CallProof.WriteSources
+public import Whitefoot.CallProof.WriteInputs
+public import Whitefoot.CallProof.WriteEndpoints
 public import Whitefoot.CallProof.WriteConflicts
 public import Whitefoot.SourceRowsProof
 

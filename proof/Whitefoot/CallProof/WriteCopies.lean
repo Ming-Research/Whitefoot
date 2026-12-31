@@ -48,7 +48,7 @@ theorem whole_redirects (reach : Reaches c env (Machine.start c) m) :
   refine reaches_invariant (fun a => ∀ z ∈ a.strands, WholeCells z.redirect) ?_ ?_ reach
   · intro z hz
     cases List.mem_singleton.mp hz
-    simp [WholeCells, Machine.start]
+    simp [WholeCells]
   intro a b src past ih step z hz
   rcases HeldLive.stepRecords step with ⟨x, X, get, _, now, fol, all⟩ | same
   · have prior := ih x (List.mem_of_find?_eq_some get)
@@ -79,6 +79,7 @@ private theorem same_entry (whole : WholeCells r) (root : d.root = p.root) :
     have tail := ih fun t mem => whole t (List.mem_cons_of_mem _ mem)
     have eq : e.1.covers p = e.1.covers d := by
       simp [CellPlaces.covers, CellPlaces.below, Place.covers, empty, plain, root]
+      split <;> rfl
     rw [List.find?_cons, List.find?_cons, tail]
     cases e
     simp only [eq]
@@ -89,13 +90,18 @@ private theorem redirect_path (whole : WholeCells r) (ok : Redirects r) (q : Pla
   cases found : r.find? (fun (x, _) => x.covers q) with
   | none => rfl
   | some e =>
+    obtain ⟨cell, copy⟩ := e
     have mem := List.mem_of_find?_eq_some found
-    obtain ⟨empty, plain⟩ := whole e mem
-    have hit : e.1.covers q = true := List.find?_some found
-    have covers : e.1.toPlace.covers q = true := by
-      by_contra miss
+    obtain ⟨empty, plain⟩ := whole (cell, copy) mem
+    have hit := List.find?_some found
+    change cell.covers q = true at hit
+    have covers : cell.toPlace.covers q = true := by
+      refine Classical.byContradiction fun miss => ?_
       simp [CellPlaces.covers, CellPlaces.below, miss] at hit
-    simp [CellPlaces.below, covers, empty, plain, (ok.copies e mem).2]
+    have path : copy.path = [] := (ok.copies _ mem).2
+    change cell.path = [] at empty
+    change cell.elements = none at plain
+    simp [CellPlaces.below, covers, empty, plain, path]
 
 /-- Keep the first matching destination, even if another iteration
 also has a copy of the same source. Only the suffix changes. -/
@@ -121,45 +127,6 @@ theorem listed_image {allow : Prop} {x : Place} (whole : WholeCells r)
     rw [path, redirect_path whole ok d]
     exact sub
 
-theorem selected_ancestor {Q : Type} {views : SourcePt → SiteView Q}
-    {den : Machine SourcePt → Frame SourcePt → PlaceReading Q}
-    {st : Strand SourcePt} {g : Frame SourcePt} {members cells next} {i : Nat} {key : Q}
-    (reach : Reaches c env (Machine.start c) m) (site : AtSite c m st g members cells next)
-    (selected : physical c views den m g i key p) (cover : p.covers d = true) :
-    ∃ original q, den m g i key original ∧ physical c views den m g i key q ∧
-      q.covers d = true ∧ q.path = original.path ∧
-      Physical.Image st.redirect (Physical.Ordinary (views g.point) cells.length i key) original q := by
-  unfold physical Physical.atLaunch at selected ⊢
-  rw [starterRedirect_at reach site, cellCount_at site] at selected ⊢
-  obtain ⟨original, at_, image⟩ := selected
-  have whole := whole_redirects reach st (List.mem_of_find?_eq_some site.1)
-  obtain ⟨q, actual, above, path⟩ := listed_image whole image
-  exact ⟨original, q, at_, ⟨original, at_, actual⟩, ov_covers_trans above cover, path, actual⟩
-
-theorem LayerRecord.write_selection {Q T : Type} [DecidableEq T]
-    {view : LaunchReading SourcePt Q T} {end_ now : Machine SourcePt}
-    {st : Strand SourcePt} {g : Frame SourcePt} {members cells next}
-    {y s : StrandId} {k : MemberKey} {a : Access}
-    (record : LayerRecord c env view end_ m now g y s k a)
-    (reach : Reaches c env (Machine.start c) m) (site : AtSite c m st g members cells next)
-    (write : a.writes = true) (out : ¬ OwnRoot y a.place.root) :
-    ∃ u ∈ ((view.views g.point).member k.index).accesses, u.own = false ∧ u.use.writes = true ∧
-      (u.place = none ∨ ∃ key original q, u.place = some key ∧
-        launchDenotes view m g k.index key original ∧
-        physical c view.views (launchDenotes view) m g k.index key q ∧ q.covers a.place = true ∧
-        q.path = original.path ∧
-        Physical.Image st.redirect (Physical.Ordinary (view.views g.point) cells.length k.index key) original q) := by
-  obtain ⟨_, u, mem, own, writes, hit⟩ := (record.actual.ofWrite write).resolve_left out
-  refine ⟨u, mem, own, writes write, ?_⟩
-  rcases hit with unknown | ⟨key, p, place, selected, cover⟩
-  · exact .inl unknown
-  obtain ⟨original, q, data⟩ := selected_ancestor (views := view.views) (den := launchDenotes view)
-    reach site selected cover
-  exact .inr ⟨key, original, q, place, data⟩
-
-#print axioms LayerRecord.write_selection
-#print axioms selected_ancestor
-#print axioms whole_redirects
 #print axioms listed_image
 
 end Kernel.CallProof

@@ -57,7 +57,11 @@ const PAIR: &str = "struct Pair<T> {
 fn each(programs: &[(&str, &str, Want)]) {
     let mut wrong = Vec::new();
     for (name, functions, want) in programs {
-        let pair = if functions.contains("Pair<") { PAIR } else { "" };
+        let pair = if functions.contains("Pair<") {
+            PAIR
+        } else {
+            ""
+        };
         let verdict = judge(&format!("{TYPES}{pair}{functions}{MAIN}"));
         let right = match (&verdict, want) {
             (Ok(()), Want::Accepted) => true,
@@ -65,14 +69,17 @@ fn each(programs: &[(&str, &str, Want)]) {
                 // The payload names the type's invariant over a value the
                 // writer can name, and a repair follows it [REL-6, DIAG-5].
                 let text = failure.to_string();
-                let instance = text.lines().find(|line| line.trim_start().starts_with("instance: "));
+                let instance = text
+                    .lines()
+                    .find(|line| line.trim_start().starts_with("instance: "));
                 failure.rule_id() == Some(*rule)
                     && text.contains("place: TypeInvariant")
                     && instance.is_some_and(|instance| !instance.contains(['‹', '?']))
                     && text.contains("mechanical_fix: ")
             }
             (Err(failure), Want::NoExit) => {
-                (failure.kind_name(), failure.rule_id()) == (Some("NoSelectedNormalExit"), Some("REL-5"))
+                (failure.kind_name(), failure.rule_id())
+                    == (Some("NoSelectedNormalExit"), Some("REL-5"))
             }
             (Err(failure), Want::NotAccepted) => {
                 failure.kind() == CompilationFailureKind::Unsupported
@@ -81,11 +88,19 @@ fn each(programs: &[(&str, &str, Want)]) {
             _ => false,
         };
         if !right {
-            let got = verdict.err().map_or_else(|| "accepted".to_owned(), |failure| failure.to_string());
+            let got = verdict
+                .err()
+                .map_or_else(|| "accepted".to_owned(), |failure| failure.to_string());
             wrong.push(format!("{name}: wanted {want:?}, got {got}"));
         }
     }
-    assert!(wrong.is_empty(), "{} of {}:\n{}", wrong.len(), programs.len(), wrong.join("\n"));
+    assert!(
+        wrong.is_empty(),
+        "{} of {}:\n{}",
+        wrong.len(),
+        programs.len(),
+        wrong.join("\n")
+    );
 }
 
 /// [REL-3, INV-2] Two formations of one function, or the states of two atomic
@@ -93,9 +108,12 @@ fn each(programs: &[(&str, &str, Want)]) {
 /// one that holds answers for none beside it.
 #[test]
 fn a_formation_of_one_type_answers_for_no_other_type() {
-    let kept = |body: &str| format!("fn kept() -> result: unit pure {{\n{body}  return unit;\n}}\n");
+    let kept =
+        |body: &str| format!("fn kept() -> result: unit pure {{\n{body}  return unit;\n}}\n");
     let shared = |body: &str| {
-        format!("fn kept(one: Shared<Sealed>, two: Shared<Pair<u64>>) -> result: unit pure waits {{\n{body}  return unit;\n}}\n")
+        format!(
+            "fn kept(one: Shared<Sealed>, two: Shared<Pair<u64>>) -> result: unit pure waits {{\n{body}  return unit;\n}}\n"
+        )
     };
     let broken = "  let bad = Pair<u64>(first: 5_u64, second: 3_u64);\n";
     let whole = "  let good = Sealed(value: 1_u64);\n";
@@ -103,12 +121,36 @@ fn a_formation_of_one_type_answers_for_no_other_type() {
     let spoil = "  atomic b = &two {\n    set b^.second = 3_u64;\n    set b^.first = 5_u64;\n  }\n";
     each(&[
         ("a formation alone", &kept(broken), Want::Rejected("REL-6")),
-        ("a formation after one that holds", &kept(&format!("{whole}{broken}")), Want::Rejected("REL-6")),
-        ("a formation before one that holds", &kept(&format!("{broken}{whole}")), Want::Rejected("REL-6")),
-        ("the formation that holds alone", &kept(whole), Want::Accepted),
-        ("an atomic state alone", &shared(spoil), Want::Rejected("REL-6")),
-        ("an atomic state after one that holds", &shared(&format!("{hold}{spoil}")), Want::Rejected("REL-6")),
-        ("the atomic state that holds alone", &shared(hold), Want::Accepted),
+        (
+            "a formation after one that holds",
+            &kept(&format!("{whole}{broken}")),
+            Want::Rejected("REL-6"),
+        ),
+        (
+            "a formation before one that holds",
+            &kept(&format!("{broken}{whole}")),
+            Want::Rejected("REL-6"),
+        ),
+        (
+            "the formation that holds alone",
+            &kept(whole),
+            Want::Accepted,
+        ),
+        (
+            "an atomic state alone",
+            &shared(spoil),
+            Want::Rejected("REL-6"),
+        ),
+        (
+            "an atomic state after one that holds",
+            &shared(&format!("{hold}{spoil}")),
+            Want::Rejected("REL-6"),
+        ),
+        (
+            "the atomic state that holds alone",
+            &shared(hold),
+            Want::Accepted,
+        ),
     ]);
 }
 
@@ -134,10 +176,22 @@ fn kept() -> result: unit pure {{
         )
     };
     each(&[
-        ("the one that holds first", &mixed([small, wide], 21), Want::Rejected("REL-6")),
-        ("the one that holds second", &mixed([wide, small], 21), Want::Rejected("REL-6")),
+        (
+            "the one that holds first",
+            &mixed([small, wide], 21),
+            Want::Rejected("REL-6"),
+        ),
+        (
+            "the one that holds second",
+            &mixed([wide, small], 21),
+            Want::Rejected("REL-6"),
+        ),
         ("both hold", &mixed([small, wide], 20), Want::Accepted),
-        ("the one that holds alone", &mixed([small, ""], 21), Want::Accepted),
+        (
+            "the one that holds alone",
+            &mixed([small, ""], 21),
+            Want::Accepted,
+        ),
     ]);
 }
 
@@ -149,12 +203,16 @@ fn an_own_range_invariant_is_owed_at_each_kind_of_position() {
     each(&[
         (
             "the edge of an atomic block",
-            &format!("fn kept(state: Shared<Zeroes>) -> result: unit pure waits {{\n  atomic z = &state {{\n    {spoil}\n  }}\n  return unit;\n}}\n"),
+            &format!(
+                "fn kept(state: Shared<Zeroes>) -> result: unit pure waits {{\n  atomic z = &state {{\n    {spoil}\n  }}\n  return unit;\n}}\n"
+            ),
             Want::Rejected("REL-6"),
         ),
         (
             "an exit",
-            &format!("fn kept(z: &Zeroes) -> result: unit writes(z) {{\n  {spoil}\n  return unit;\n}}\n"),
+            &format!(
+                "fn kept(z: &Zeroes) -> result: unit writes(z) {{\n  {spoil}\n  return unit;\n}}\n"
+            ),
             Want::Rejected("REL-6"),
         ),
         (
@@ -170,19 +228,59 @@ fn an_own_range_invariant_is_owed_at_each_kind_of_position() {
 /// clause, and one a part carries alike.
 #[test]
 fn a_body_with_no_exit_selects_no_carried_postcondition() {
-    let turn = |signature: &str, step: &str| format!("fn spin({signature} {{\n  loop {{\n{step}  }}\n}}\n");
+    let turn = |signature: &str, step: &str| {
+        format!("fn spin({signature} {{\n  loop {{\n{step}  }}\n}}\n")
+    };
     let spin = |signature: &str| turn(signature, "");
     each(&[
-        ("an own invariant of the result", &spin(") -> made: Sealed pure"), Want::NoExit),
-        ("a part's of the result", &spin(") -> made: Outer pure"), Want::NoExit),
-        ("a generic struct's of the result", &spin(") -> made: Pair<u64> pure"), Want::NoExit),
-        ("a range invariant of the result", &spin(") -> made: Zeroes pure"), Want::NoExit),
-        ("an own invariant of a referent", &turn("it: &Sealed) -> result: unit writes(it.value)", "    set it^.value = 1_u64;\n"), Want::NoExit),
-        ("a part's of a referent", &turn("it: &Outer) -> result: unit writes(it.inside.value)", "    set it^.inside.value = 1_u64;\n"), Want::NoExit),
+        (
+            "an own invariant of the result",
+            &spin(") -> made: Sealed pure"),
+            Want::NoExit,
+        ),
+        (
+            "a part's of the result",
+            &spin(") -> made: Outer pure"),
+            Want::NoExit,
+        ),
+        (
+            "a generic struct's of the result",
+            &spin(") -> made: Pair<u64> pure"),
+            Want::NoExit,
+        ),
+        (
+            "a range invariant of the result",
+            &spin(") -> made: Zeroes pure"),
+            Want::NoExit,
+        ),
+        (
+            "an own invariant of a referent",
+            &turn(
+                "it: &Sealed) -> result: unit writes(it.value)",
+                "    set it^.value = 1_u64;\n",
+            ),
+            Want::NoExit,
+        ),
+        (
+            "a part's of a referent",
+            &turn(
+                "it: &Outer) -> result: unit writes(it.inside.value)",
+                "    set it^.inside.value = 1_u64;\n",
+            ),
+            Want::NoExit,
+        ),
         // Neither owes a postcondition: a payload's invariant is routed, and
         // an unwritten referent is no position.
-        ("a payload's of the result", &spin(") -> made: Option<Sealed> pure"), Want::Accepted),
-        ("a referent it does not write", &spin("it: &Outer) -> result: unit pure"), Want::Accepted),
+        (
+            "a payload's of the result",
+            &spin(") -> made: Option<Sealed> pure"),
+            Want::Accepted,
+        ),
+        (
+            "a referent it does not write",
+            &spin("it: &Outer) -> result: unit pure"),
+            Want::Accepted,
+        ),
     ]);
 }
 
@@ -302,18 +400,54 @@ fn both(small: Shelf<4>, large: Shelf<8>) -> result: unit pure {{
         )
     };
     each(&[
-        ("a part of its own instance", &shelves("small"), Want::Accepted),
-        ("a part of a larger instance", &shelves("large"), Want::Rejected("REL-6")),
+        (
+            "a part of its own instance",
+            &shelves("small"),
+            Want::Accepted,
+        ),
+        (
+            "a part of a larger instance",
+            &shelves("large"),
+            Want::Rejected("REL-6"),
+        ),
         ("each row within its own bound", &rows(2, 4), Want::Accepted),
-        ("the smaller row over its bound", &rows(3, 4), Want::Rejected("REL-6")),
-        ("the larger row over its bound", &rows(2, 5), Want::Rejected("REL-6")),
+        (
+            "the smaller row over its bound",
+            &rows(3, 4),
+            Want::Rejected("REL-6"),
+        ),
+        (
+            "the larger row over its bound",
+            &rows(2, 5),
+            Want::Rejected("REL-6"),
+        ),
         ("equal truth values", &pair("True()"), Want::Accepted),
-        ("different truth values", &pair("False()"), Want::Rejected("REL-6")),
+        (
+            "different truth values",
+            &pair("False()"),
+            Want::Rejected("REL-6"),
+        ),
         ("each within its own bound", &rings(4, 8), Want::Accepted),
-        ("the smaller over its bound", &rings(5, 8), Want::Rejected("REL-6")),
-        ("the larger over its bound", &rings(4, 9), Want::Rejected("REL-6")),
-        ("a larger instance's value in a smaller", &narrowed, Want::Rejected("REL-6")),
-        ("a bound the function's own const gives", &forwarded, Want::Accepted),
+        (
+            "the smaller over its bound",
+            &rings(5, 8),
+            Want::Rejected("REL-6"),
+        ),
+        (
+            "the larger over its bound",
+            &rings(4, 9),
+            Want::Rejected("REL-6"),
+        ),
+        (
+            "a larger instance's value in a smaller",
+            &narrowed,
+            Want::Rejected("REL-6"),
+        ),
+        (
+            "a bound the function's own const gives",
+            &forwarded,
+            Want::Accepted,
+        ),
         (
             "a template with no instance",
             "fn make<T: copy>(a: T, b: T) -> made: Pair<T> pure {
@@ -423,16 +557,35 @@ fn a_run_is_named_by_its_base_between_its_ends() {
 }
 ";
     for (functions, site, instance) in [
-        (pass("1_u64..3_u64"), "look(part: &w^[1_u64..3_u64])", "forall each(k in 1_u64..3_u64): w^[k].value <= 30_u64"),
-        (pass("lo..3_u64"), "look(part: &w^[lo..3_u64])", "forall each(k in lo..3_u64): w^[k].value <= 30_u64"),
+        (
+            pass("1_u64..3_u64"),
+            "look(part: &w^[1_u64..3_u64])",
+            "forall each(k in 1_u64..3_u64): w^[k].value <= 30_u64",
+        ),
+        (
+            pass("lo..3_u64"),
+            "look(part: &w^[lo..3_u64])",
+            "forall each(k in lo..3_u64): w^[k].value <= 30_u64",
+        ),
         // The run leaves the broken element out, so the exit is refused.
-        (pass("0_u64..2_u64"), "return unit;", "forall each(k in 0_u64..w^.len): w^[k].value <= 30_u64"),
-        (leave.to_owned(), "return unit;", "forall each(k in 0_u64..part^.len): part^[k].value <= 30_u64"),
+        (
+            pass("0_u64..2_u64"),
+            "return unit;",
+            "forall each(k in 0_u64..w^.len): w^[k].value <= 30_u64",
+        ),
+        (
+            leave.to_owned(),
+            "return unit;",
+            "forall each(k in 0_u64..part^.len): part^[k].value <= 30_u64",
+        ),
     ] {
         let failure = judge(&format!("{TYPES}{functions}{MAIN}")).expect_err(site);
         assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
         let text = failure.to_string();
-        assert!(text.contains(&format!("\n  instance: {instance}\n")), "{text}");
+        assert!(
+            text.contains(&format!("\n  instance: {instance}\n")),
+            "{text}"
+        );
         let repair = format!(
             "\n  mechanical_fix: change what reaches `{site}`: its operands, arguments or returned value, or the statements and requirements that fix them, so that `{instance}` holds there"
         );
@@ -445,14 +598,26 @@ fn a_run_is_named_by_its_base_between_its_ends() {
 #[test]
 fn a_constant_owes_the_invariant_of_each_construction_it_writes() {
     each(&[
-        ("a struct", "const fixed: Sealed = Sealed(value: 99_u64);\n", Want::NotAccepted),
+        (
+            "a struct",
+            "const fixed: Sealed = Sealed(value: 99_u64);\n",
+            Want::NotAccepted,
+        ),
         (
             "a field",
             "const fixed: Outer = Outer(spare: 0_u64, inside: Sealed(value: 99_u64));\n",
             Want::NotAccepted,
         ),
-        ("an element", "const fixed: Array<Sealed, 1> =[Sealed(value: 99_u64)];\n", Want::NotAccepted),
-        ("a whole element", "const fixed: Array<Sealed, 1> =[Sealed(value: 3_u64)];\n", Want::Accepted),
+        (
+            "an element",
+            "const fixed: Array<Sealed, 1> =[Sealed(value: 99_u64)];\n",
+            Want::NotAccepted,
+        ),
+        (
+            "a whole element",
+            "const fixed: Array<Sealed, 1> =[Sealed(value: 3_u64)];\n",
+            Want::Accepted,
+        ),
     ]);
 }
 
@@ -462,13 +627,17 @@ fn a_constant_owes_the_invariant_of_each_construction_it_writes() {
 #[test]
 fn an_atomic_block_owes_its_state_where_it_is_left() {
     let poke = |ty: &str, guard: &str, block: &str| {
-        format!("fn poke(state: Shared<{ty}>, early: Bool) -> result: unit pure waits {{\n  atomic s = &state{guard} {{\n{block}  }}\n  return unit;\n}}\n")
+        format!(
+            "fn poke(state: Shared<{ty}>, early: Bool) -> result: unit pure waits {{\n  atomic s = &state{guard} {{\n{block}  }}\n  return unit;\n}}\n"
+        )
     };
     let inner = |after: &str| {
         poke(
             "Sealed",
             "",
-            &format!("    loop {{\n      set s^.value = 31_u64;\n      if early {{\n        break;\n      }}\n    }}\n{after}"),
+            &format!(
+                "    loop {{\n      set s^.value = 31_u64;\n      if early {{\n        break;\n      }}\n    }}\n{after}"
+            ),
         )
     };
     let swapped = |before: &str| {
@@ -478,29 +647,57 @@ fn an_atomic_block_owes_its_state_where_it_is_left() {
 }
 
 ";
-        let block = format!("    let own = Kept(value: 1_u64);\n{before}    swap(first: s, second: &own);\n");
+        let block = format!(
+            "    let own = Kept(value: 1_u64);\n{before}    swap(first: s, second: &own);\n"
+        );
         format!("{kept}{}", poke("Kept", "", &block))
     };
-    let guarded = |guard: &str, step: u64| poke("Sealed", guard, &format!("    set s^.value = s^.value + {step}_u64;\n"));
+    let guarded = |guard: &str, step: u64| {
+        poke(
+            "Sealed",
+            guard,
+            &format!("    set s^.value = s^.value + {step}_u64;\n"),
+        )
+    };
     each(&[
-        ("an inner break, repaired after", &inner("    set s^.value = 1_u64;\n"), Want::Accepted),
-        ("an inner break, not repaired", &inner(""), Want::Rejected("REL-6")),
-        ("a guard gives enough", &guarded(" when s^.value < 5_u64", 26), Want::Accepted),
-        ("a guard gives too little", &guarded(" when s^.value < 5_u64", 27), Want::Rejected("REL-6")),
-        ("the entry fact alone", &guarded("", 1), Want::Rejected("REL-6")),
+        (
+            "an inner break, repaired after",
+            &inner("    set s^.value = 1_u64;\n"),
+            Want::Accepted,
+        ),
+        (
+            "an inner break, not repaired",
+            &inner(""),
+            Want::Rejected("REL-6"),
+        ),
+        (
+            "a guard gives enough",
+            &guarded(" when s^.value < 5_u64", 26),
+            Want::Accepted,
+        ),
+        (
+            "a guard gives too little",
+            &guarded(" when s^.value < 5_u64", 27),
+            Want::Rejected("REL-6"),
+        ),
+        (
+            "the entry fact alone",
+            &guarded("", 1),
+            Want::Rejected("REL-6"),
+        ),
         (
             "a broken value swapped in",
             &swapped("    set own.value = 31_u64;\n"),
             Want::Rejected("REL-6"),
         ),
-        (
-            "a whole value swapped in",
-            &swapped(""),
-            Want::Accepted,
-        ),
+        ("a whole value swapped in", &swapped(""), Want::Accepted),
         (
             "a write through a reference into the state",
-            &poke("Outer", "", "    let part = &s^.inside;\n    set part^.value = 31_u64;\n"),
+            &poke(
+                "Outer",
+                "",
+                "    let part = &s^.inside;\n    set part^.value = 31_u64;\n",
+            ),
             Want::Rejected("REL-6"),
         ),
         (
@@ -512,8 +709,16 @@ fn an_atomic_block_owes_its_state_where_it_is_left() {
             ),
             Want::Rejected("REL-6"),
         ),
-        ("a field no invariant reads", &poke("Outer", "", "    set s^.spare = 99_u64;\n"), Want::Accepted),
-        ("a range invariant", &poke("Zeroes", "", "    set s^.cells[1_u64] = 1_u64;\n"), Want::Rejected("REL-6")),
+        (
+            "a field no invariant reads",
+            &poke("Outer", "", "    set s^.spare = 99_u64;\n"),
+            Want::Accepted,
+        ),
+        (
+            "a range invariant",
+            &poke("Zeroes", "", "    set s^.cells[1_u64] = 1_u64;\n"),
+            Want::Rejected("REL-6"),
+        ),
     ]);
 }
 
@@ -538,7 +743,9 @@ fn each_way_to_a_position_owes_the_value_there() {
         )
     };
     let boxed = |value: u64| {
-        format!("fn poke(it: &Box<Sealed>) -> result: unit writes(it) {{\n  set it^.inner.value = {value}_u64;\n  return unit;\n}}\n")
+        format!(
+            "fn poke(it: &Box<Sealed>) -> result: unit writes(it) {{\n  set it^.inner.value = {value}_u64;\n  return unit;\n}}\n"
+        )
     };
     let copied = |given: &str| {
         format!(
@@ -670,27 +877,95 @@ fn use_it(it: Outer) -> result: unit pure {
     };
     each(&[
         ("a payload broken", &payload(""), Want::Rejected("REL-6")),
-        ("a payload repaired", &payload("      set part^.value = 1_u64;\n"), Want::Accepted),
+        (
+            "a payload repaired",
+            &payload("      set part^.value = 1_u64;\n"),
+            Want::Accepted,
+        ),
         ("a box broken", &boxed(31), Want::Rejected("REL-6")),
         ("a box whole", &boxed(30), Want::Accepted),
-        ("the copy taken while broken", &copied("second"), Want::Rejected("REL-6")),
-        ("the source repaired after the copy", &copied("first"), Want::Accepted),
-        ("the second result broken", &results(31), Want::Rejected("REL-6")),
+        (
+            "the copy taken while broken",
+            &copied("second"),
+            Want::Rejected("REL-6"),
+        ),
+        (
+            "the source repaired after the copy",
+            &copied("first"),
+            Want::Accepted,
+        ),
+        (
+            "the second result broken",
+            &results(31),
+            Want::Rejected("REL-6"),
+        ),
         ("the second result whole", &results(30), Want::Accepted),
-        ("a starting call of a broken value", &started(31), Want::Rejected("REL-6")),
+        (
+            "a starting call of a broken value",
+            &started(31),
+            Want::Rejected("REL-6"),
+        ),
         ("a starting call's result", &started(30), Want::Accepted),
-        ("a propagation of a broken referent", &propagated(31), Want::Rejected("REL-6")),
-        ("a propagation of a whole referent", &propagated(30), Want::Accepted),
-        ("nested formations, both whole", &nested(30, 30), Want::Accepted),
-        ("nested formations, the inner broken", &nested(31, 40), Want::Rejected("REL-6")),
-        ("nested formations, the outer broken", &nested(3, 2), Want::Rejected("REL-6")),
-        ("a measure a supplied call changes", &cleared(""), Want::Rejected("REL-6")),
-        ("a measure repaired", &cleared("  set it^.used = 0_u64;\n"), Want::Accepted),
-        ("a function formal of a broken value", &formal(31), Want::NotAccepted),
-        ("a function formal of a whole value", &formal(30), Want::Accepted),
-        ("a function formal of a broken part", part_to_formal, Want::NotAccepted),
-        ("a loop's exit where the value is whole", &looped(30), Want::Accepted),
-        ("a loop's exit where it is broken", &looped(32), Want::Rejected("REL-6")),
+        (
+            "a propagation of a broken referent",
+            &propagated(31),
+            Want::Rejected("REL-6"),
+        ),
+        (
+            "a propagation of a whole referent",
+            &propagated(30),
+            Want::Accepted,
+        ),
+        (
+            "nested formations, both whole",
+            &nested(30, 30),
+            Want::Accepted,
+        ),
+        (
+            "nested formations, the inner broken",
+            &nested(31, 40),
+            Want::Rejected("REL-6"),
+        ),
+        (
+            "nested formations, the outer broken",
+            &nested(3, 2),
+            Want::Rejected("REL-6"),
+        ),
+        (
+            "a measure a supplied call changes",
+            &cleared(""),
+            Want::Rejected("REL-6"),
+        ),
+        (
+            "a measure repaired",
+            &cleared("  set it^.used = 0_u64;\n"),
+            Want::Accepted,
+        ),
+        (
+            "a function formal of a broken value",
+            &formal(31),
+            Want::NotAccepted,
+        ),
+        (
+            "a function formal of a whole value",
+            &formal(30),
+            Want::Accepted,
+        ),
+        (
+            "a function formal of a broken part",
+            part_to_formal,
+            Want::NotAccepted,
+        ),
+        (
+            "a loop's exit where the value is whole",
+            &looped(30),
+            Want::Accepted,
+        ),
+        (
+            "a loop's exit where it is broken",
+            &looped(32),
+            Want::Rejected("REL-6"),
+        ),
         (
             "a second call after a broken argument's repair",
             "fn poke(it: &Sealed) -> result: unit writes(it) {

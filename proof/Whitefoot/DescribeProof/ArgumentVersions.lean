@@ -84,7 +84,7 @@ theorem arguments_follow (h : DescribePremises w permits src env entry received)
     (separate.beside h.laws well cov (CallWrites.call_rooted call)) given windows returned ?_ input cover
   have within := acts.rootless.within
   refine more_follow h.laws (fun _ changes => writes_follow covered formed h.static out changes)
-    at_.state wf all ⟨_, at_.traced, .inl rfl⟩ before [] (.nil _ _ _) (initial st at_.state) at_.taken
+    (.point _ _ at_.state ⟨_, at_.traced, .inl rfl⟩) wf all before [] (.nil _ _ _) (initial st at_.state) at_.taken
     ⟨[], by simpa using listed⟩ ?_ ?_ ?_
   · intro x hx
     have no := acts.rootless x hx

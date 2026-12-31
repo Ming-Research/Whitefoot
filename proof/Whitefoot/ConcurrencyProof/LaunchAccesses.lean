@@ -367,7 +367,7 @@ theorem rowNewsOfRows {u v : Machine P} {s : StrandId} {t : Strand P}
           (StrandOrigins.frameOwner reach get (by rw [frames]; exact List.mem_cons_self)).under
         have may := sites.2 u t f fs store evs ctl z k ⟨reach, .step _ _ _ (.strand s) step rest⟩
           mem mode pending frames row wait kept.member inside
-        have unbarred := MemberSite.unbarred_of_fit launch sites.1 permitted starts.2.2.2.1
+        have unbarred := MemberSite.unbarredOfFit launch sites.1 permitted starts.2.2.2.1
         rw [← starts.1, ← starts.2.1] at unbarred
         simp [Member.barred, may] at unbarred
     · intro o to ps ob pend
