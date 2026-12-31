@@ -1143,11 +1143,13 @@ def except (f : Term → Term) (z : Int) : Stated := eachW (le (f (n "k")) (lit 
 #guard derived (beside 1 (base [eachW (le (l (n "k")) (lit 5))])) (except l 5)
 #guard !derived (beside 2 (base [eachW (le (l (n "k")) (lit 5))])) (except l 4)
 #guard !derived (beside 2 (base [eachW (le (l (n "k")) (lit 5))])) (eachW (le (l (n "k")) (lit 5)))
+#guard derived (beside 2 (base [Elements.every lo 9])) (Elements.every lo 9)
 
 /-! The field changed once, and steps beside it. -/
 def hiOnce (st : St) : St := iff 6 (acts [.write "ws" [.index "vi", .field "hi"] (.value "one") "h6"]) id st
 def bound : Stated := Elements.every hi 5
 #guard derived (beside 2 (hiOnce (base [bound]))) (except h 5)
+#guard derived (hiOnce (beside 1 (base [bound]))) (except h 5)
 #guard derived (beside 2 (hiOnce (base [bound]))) (Elements.every hi 9)
 #guard !derived (beside 2 (hiOnce (base [bound]))) bound
 #guard !derived (hiOnce (beside 2 (base [bound]))) bound
@@ -1203,6 +1205,7 @@ def paid (m : Nat) (f : String) : St := times m "ops" [.index "vi", .payload "Br
 #guard derived (paid 2 "t") (pays 5)
 #guard !derived (paid 2 "t") (pays 4)
 #guard !derived (paid 2 "c") (pays 5)
+#guard derived (paid 2 "c") (pays 9)
 
 /-! Through a choice of two arrays, and through a parameter. -/
 def to' (x : String) : List (Act stSetting) := [.form s!"r{x}" x [] (.ref (.arr .pair)) none, .declare "r" "r" s!"r{x}" s!"r at {x}"]
@@ -1235,6 +1238,8 @@ def rel2 (op : Cmp) : Stated := eachW (.cmp op (l (n "k")) (h (n "k")))
 #guard derived (secret 2 (base [rel2 .lt])) (rel2 .lt)
 def shifted (op : Cmp := .le) : Stated := eachW (.cmp op (h (n "k")) (h (.add (n "k") (lit 1)))) [lt (.add (n "k") (lit 1)) (len (n "ws"))]
 #guard !derived (beside 2 (base [shifted])) (shifted .lt)
+-- No write changes an `hi`, so the clause still holds (#2093).
+#guard limit (beside 1 (base [shifted])) shifted
 
 /-! Without a step the same clauses are derived, and through the chosen array after one. -/
 #guard derived (base [inside, inverse]) (back)
