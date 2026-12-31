@@ -2,6 +2,7 @@ import Whitefoot.ViewsAgree
 import Whitefoot.CallProof.MemberRecall
 import Whitefoot.MemberSelections
 import Whitefoot.EventReads
+import Whitefoot.MemberPremises
 import Whitefoot.State
 import Whitefoot.TypingStatements
 import Fixtures.ReadBodyRows
@@ -762,5 +763,200 @@ private def callCopies (param : Bool) : Except String Unit := do
     | .ok _ => none
     | .error why => some s!"parameter {param}: {why}"
   unless errors.isEmpty do throw (IO.userError (String.intercalate ", " errors))
+
+/-! ## A member's row as its statement
+
+A binding a member declares is of the member's own activation, and its node
+names it in the activation that reached the site. On the machine's own store
+the comparisons of a completed and of an attempted row fail there, and they
+hold of the frame as the source's statements have it
+(`StatementRealizes`, `StatementAttempts`). -/
+
+/-- What the comparisons say of a running frame's row: whether it realizes its
+node, whether it attempts what the node lists, and whether the moves of a row
+that ends in a scope exit fit (`edgeMovesFit`). -/
+structure Compared where
+  at_ : SPos × Nat
+  /-- On the machine's own store, at the frame's own activation. -/
+  raw : Bool × Bool
+  /-- As the source's statements have the frame. -/
+  statement : Bool × Bool × Bool
+deriving BEq
+
+instance : ToString Compared :=
+  ⟨fun x => s!"{x.at_.1}/{x.at_.2} own names {x.raw}, statement's names {x.statement}"⟩
+
+/-- A program read with its sites, and the machines of its run in which the
+members follow one another. -/
+private structure Sited where
+  inp : Inputs Ty
+  code : Started SiteCode
+  bodies : ReadBodies Ty
+  machines : List (Machine SourcePt)
+
+private def sited (text : String) (sites : SourceCodeK → List SourceSite) : Except String Sited := do
+  let some inp := inputsFrom (headText ++ text) | throw "no program"
+  let .ok plain := readBodies inp | throw "no plain body"
+  let base : SourceCodeK := { source := inp.src, params := plain.params inp.tc inp.prm }
+  let code : SiteCode := ⟨base, sites base⟩
+  let .ok r := readLaunched inp code.sites | throw "no launched body"
+  let ms := schedule code {} (fun _ _ => 0) 900 (Machine.start code)
+  unless (ms.getLast?.bind (·.ended)).isSome do throw "the run does not end"
+  return ⟨inp, ⟨code, {}, EntryStart.formed_empty⟩, r, ms⟩
+
+/-- The program with the values the rows captured so far. -/
+private def Sited.realized (p : Sited) (held : List ((ActId × Sym) × Nat)) : Realized (Started SiteCode) SourcePt Ty :=
+  { code := p.code, env := {}, tc := p.inp.tc, pr := inRange, prog := p.bodies.prog
+    nodeOf := { node := p.code.code.nodeOf p.bodies, memberEnd := p.code.code.memberEndNode p.bodies }
+    val := fun _ g x => (held.lookup (g.readAct, x)).getD 0 }
+
+private def runsHere (m : Machine SourcePt) (st : Strand SourcePt) : Bool :=
+  m.ended.isNone && st.pending.isEmpty && st.mode matches .run
+
+/-- What `check` says of each running frame, with the offsets its row and those
+before it captured, under the activation its statement is read in. -/
+private def Sited.each {α : Type} (p : Sited)
+    (check : Realized (Started SiteCode) SourcePt Ty → Machine SourcePt → Strand SourcePt → List α) : List α :=
+  (p.machines.foldl (init := (([], []) : List ((ActId × Sym) × Nat) × List α)) fun acc m =>
+    m.strands.foldl (init := acc) fun (held, found) st =>
+      match st.frames with
+      | f :: _ =>
+        if runsHere m st then
+          let held := captured p.inp p.bodies p.code.code.base.params (m.asStatements p.code.code) st
+            (m.statementFrame f) ++ held
+          (held, found ++ check (p.realized held) m st)
+        else (held, found)
+      | [] => (held, found)).2
+
+private def comparedRow (R : Realized (Started SiteCode) SourcePt Ty) (m : Machine SourcePt) (st : Strand SourcePt) :
+    Option Compared := do
+  let f :: rest := st.frames | none
+  let (fn, j) ← R.nodeOf f.point
+  let (ctx, state, node) ← nodeAt? R.tc R.prog R.pr fn j
+  let row := Code.rowAt R.code f.point f.act
+  let realizes := frameRealizes R.tc (R.val m f) R.prog R.nodeOf R.pr fn j m.store (rowStoreBefore R.code m st f) f rest
+    (m.counts f.origin).started (execRow st.reach row m.store [])
+  let attempts := row.attemptsAll st.reach
+      (attemptRealizes ctx R.prog R.nodeOf st.reach (readFrames R.nodeOf st.frames) (R.val m f) m.store f.readAct
+        (rowStoreBefore R.code m st f) state node) m.store [] &&
+    row.attemptsAll st.reach (fun row now _ => savesPrepared f.readAct node row now) m.store []
+  letI : Decidable (StatementRealizes R m st f rest fn j) := by unfold StatementRealizes; infer_instance
+  letI : Decidable (StatementAttempts R m st f ctx state node) := by unfold StatementAttempts; infer_instance
+  let exits := node.evs.all fun e => !e.endsStep || e matches .scopeExit _
+  let moves := match R.statementResult m st f with
+    | .ok _ evs _ => edgeMovesFit R.tc ctx.body (m.statementFrame f).readAct st.reach (R.statementRow m f)
+        (m.statementFrame f).point (R.statementStore m) node.evs (RowEvent.accesses evs)
+    | .stuck _ => true
+  return ⟨(f.point.pos, f.point.phase), (realizes, attempts),
+    (decide (StatementRealizes R m st f rest fn j), decide (StatementAttempts R m st f ctx state node), !exits || moves)⟩
+
+/-- Each end of a member, with whether `resumes` and `returnsTo` hold of the
+frame it exposes. -/
+private def endsHere (R : Realized (Started SiteCode) SourcePt Ty) (m : Machine SourcePt) (st : Strand SourcePt) :
+    List (SPos × Bool × Bool) :=
+  match st.frames with
+  | f :: below :: _ =>
+    if (R.nodeOf f.point).isNone then
+      let returned := match execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
+        | .ok _ _ (.ret []) => true
+        | _ => false
+      [(f.point.pos, MemberControl.resumes R.nodeOf f below,
+        returned && MemberControl.returnsTo R.code.code R.prog R.nodeOf f below)]
+    else []
+  | f :: [] => if (R.nodeOf f.point).isNone then [(f.point.pos, false, false)] else []
+  | [] => []
+
+def declares : List (String × String) := [
+  ("a call on a binding of the iteration",
+    withMain store "for (i in 0_u64 .. 2_u64) { let a = 1_u64; store(slot: &a, value: 3_u64); }"),
+  ("a binding read in the iteration",
+    withMain "" "let s = 0_u64; for (i in 0_u64 .. 3_u64) { let a = 7_u64; let b = a; set s = s +wrap b; }")]
+
+/-- A loop whose iterations use two references declared outside it. -/
+def twoReferences (range : String) : String := withMain "" ("let a = array_filled::<u64, 4>(value: 0_u64); " ++
+  "let b = array_filled::<u64, 4>(value: 7_u64); let r = &a; let q = &b; for (i in " ++ range ++ ") { set r^[i] = q^[i]; }")
+
+private def twoSites (_ : SourceCodeK) : List SourceSite := [{ fn := "main", first := [4], form := .loop }]
+
+private def derived (base : SourceCodeK) : List SourceSite := (siteCodeOf base).sites
+
+private def statementPrograms : List (String × String × (SourceCodeK → List SourceSite)) :=
+  launched.map (fun x => (x.1, x.2.1, derived)) ++ declares.map (fun x => (x.1, x.2, derived)) ++
+    [("a loop that uses two references", twoReferences "0_u64 .. 4_u64", twoSites),
+      ("an empty range", twoReferences "2_u64 .. 2_u64", twoSites)]
+
+#eval show IO Unit from do
+  let mut bad : List String := []
+  let mut again := 0
+  for (what, text, sites) in statementPrograms do
+    match sited text sites, sited text (fun _ => []) with
+    | .ok p, .ok plain =>
+      let rows := p.each fun R m st => (comparedRow R m st).toList
+      let own := plain.each fun R m st => (comparedRow R m st).toList
+      if rows.isEmpty || own.isEmpty then bad := bad ++ [s!"{what}: no row"]
+      bad := bad ++ (rows.filter fun x => x.statement != (true, true, true)).eraseDups.map (s!"{what}: {·}")
+      -- Without members the two comparisons are one, and hold.
+      bad := bad ++ (own.filter fun x => x.raw != (true, true) || x.statement != (true, true, true)).eraseDups.map
+        (s!"{what} without sites: {·}")
+      let ends := p.each endsHere
+      bad := bad ++ (ends.filter fun x => !x.2.2).eraseDups.map fun x => s!"{what}: the end at {x.1} returns to no frame of its state"
+      again := again + (ends.filter fun x => !x.2.1).length
+    | .error why, _ | _, .error why => bad := bad ++ [s!"{what}: {why}"]
+  -- The control: on the machine's own store the rows on a member's binding fail.
+  for (what, text) in declares do
+    if let .ok p := sited text derived then
+      unless (p.each fun R m st => (comparedRow R m st).toList).any (fun x => x.raw == (false, false)) do
+        bad := bad ++ [s!"{what}: every row meets the comparison on its own names"]
+  -- `resumes` alone holds of no end above another iteration.
+  if again == 0 then bad := bad ++ ["no iteration returns to another"]
+  unless bad.isEmpty do throw (IO.userError (String.intercalate "\n" bad))
+
+/-! ### The header of a counted loop that is a site
+
+It reads the two endpoints, which its node lists, and then the references the
+loop names, in their order. The row is compared whole. -/
+
+/-- What the comparison says of the header of `twoReferences`, of the row the
+machine runs and of rows and states that differ from it in one respect. -/
+private def headerControls (R : Realized (Started SiteCode) SourcePt Ty) (m : Machine SourcePt) (st : Strand SourcePt) :
+    List (String × Bool) :=
+  match st.frames with
+  | f :: rest =>
+    if f.point.pos != [4] || f.point.phase != 2 then [] else
+    match (R.nodeOf f.point).bind (fun p => (nodeAt? R.tc R.prog R.pr p.1 p.2).map (p.1, ·)), R.statementResult m st f with
+    | some (fn, c, a, node), .ok store evs (.goto q) =>
+      match q.caller, evs with
+      | some (.launch range [x, y] inside), [lower, upper, first, second] =>
+        let says := fun a evs range refs => statementRealizesAt R m st f rest fn (c, a, node)
+          (.ok store evs (.goto { q with caller := some (.launch range refs inside) }))
+        let unbound : AState Ty := { a with holders := a.holders.map fun h =>
+          if h.name == y.1 then { h with bound := false } else h }
+        let whole := [lower, upper, first, second]
+        [("two different references", x.1 != y.1),
+          ("the row", says a whole range [x, y]),
+          ("the row without its last read", says a [lower, upper, first] range [x]),
+          ("the row without its last reference", says a whole range [x]),
+          ("the row with the last read in place of both", says a [lower, upper, second] range [y]),
+          ("the row with the reads exchanged", says a [lower, upper, second, first] range [x, y]),
+          ("the row with the references exchanged", says a whole range [y, x]),
+          ("the row with another value of the last reference", says a whole range [x, (y.1, x.2)]),
+          ("the row with a range its reads do not give", says a whole (range.map fun r => (r.1, r.2 + 1)) [x, y]),
+          ("a reference no way to the loop binds", says unbound whole range [x, y])]
+      | _, _ => [("the header saves two references", false)]
+    | _, _ => [("the header goes on", false)]
+  | [] => []
+
+#eval show IO Unit from do
+  let .ok p := sited (twoReferences "0_u64 .. 4_u64") twoSites | throw (IO.userError "no loop with two references")
+  let found := (p.each headerControls).take 10
+  let expected := [("two different references", true), ("the row", true)]
+  unless found.take 2 == expected && found.length == 10 && (found.drop 2).all (!·.2) do
+    throw (IO.userError s!"the header of a loop with two references: {found}")
+
+#print axioms rowsAttemptTheirStatement_iff
+#print axioms statementRealizes_plain
+#print axioms orderedReturn_plain
+#print axioms Realized.memberPremises_iff
+#print axioms Realized.memberEdgeInputs_iff
 
 end Kernel.ReadBodies.Fixtures

@@ -50,6 +50,7 @@ public import Whitefoot.Prelude.MapRows
 public import Whitefoot.Store
 public import Whitefoot.Start
 public import Whitefoot.Step
+public import Whitefoot.HandBack
 public import Whitefoot.Strand
 public import Whitefoot.Execution
 public import Whitefoot.Heap
@@ -779,6 +780,7 @@ public import Whitefoot.MemberRowsProof
 public import Whitefoot.RootNames
 public import Whitefoot.RowsAlong
 public import Whitefoot.MemberView
+public import Whitefoot.MemberTurns
 public import Whitefoot.MemberSteps
 public import Whitefoot.MemberSelections
 public import Whitefoot.OwnProofs.NamedSelections
@@ -1731,6 +1733,8 @@ public import Whitefoot.TypeProof.SourceTokens
 public import Whitefoot.TypeProof.ConstNames
 public import Whitefoot.StuckOwners
 public import Whitefoot.Attempts
+public import Whitefoot.StatementFrames
+public import Whitefoot.MemberPremises
 public import Whitefoot.OperandsFollow
 public import Whitefoot.StopStatements
 public import Whitefoot.RowStops
@@ -1982,6 +1986,7 @@ public import Whitefoot.LaunchObservations
 public import Whitefoot.LaunchAccessKeys
 public import Whitefoot.SafetyPremises
 public import Whitefoot.SafetyPremises.Common
+public import Whitefoot.SafetyPremises.Origins
 public import Whitefoot.SafetyPremises.Ownership
 public import Whitefoot.SafetyPremises.Calls
 public import Whitefoot.SafetyPremises.States
