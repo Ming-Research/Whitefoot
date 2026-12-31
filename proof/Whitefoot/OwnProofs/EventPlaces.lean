@@ -1055,6 +1055,7 @@ theorem target_apart (J : EventJudged c a (.update p f args ws)) (take : targetC
   refine Bool.eq_false_iff.mpr fun yes => ?_
   simp [yes] at here
 
+omit [DecidableEq Ty] in
 /-- The bytes a key is read from are no run of elements an update consumes. -/
 theorem key_no_run {k : String} (typed : KeyTyped c k) : namesRun c k = false := by
   obtain ⟨t, decl, elem⟩ := typed
