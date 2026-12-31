@@ -154,15 +154,9 @@ theorem readApart_of_views (va : ViewsAgree tc pr bodies prog states vm) (limit 
       ∃ l' ts, o.resolve a = some l' ∧ l = l'.extend ts ∧ ts.length = ss.length)
     (written : callee.NamesNoSummary)
     (located : ∀ (i : Nat) (p : RPlace T), (callActuals e)[i]? = some (.ref p) → ∃ r, r ∈ resolve st p)
-<<<<<<< 8123a40d40032ae59bce1803560d3070a7c6eeab
-    {rd : ContractRead} (hrd : rd ∈ callee.contractReads)
-    (physical : rd.read.isCapturedLength callee.params = false)
-    {j₀ : Nat} (at_ : callee.params.findIdx? (·.name == rd.read.param) = some (j₀ + callOffset e)) :
-=======
     {root : String} (named : (∃ entry ∈ callee.row, entry.root = root) ∨
-      ∃ rd ∈ callee.contractReads, rd.read.param = root)
+      ∃ rd ∈ callee.contractReads, rd.read.isCapturedLength callee.params = false ∧ rd.read.param = root)
     {j₀ : Nat} (at_ : callee.params.findIdx? (·.name == root) = some (j₀ + callOffset e)) :
->>>>>>> de7dcff8b2
     CallWrites.ReadApart (ctxAt tc (pr fn) b j) st cb (callActuals e) (callOffset e) j₀ := by
   obtain ⟨args, hm, listed, later⟩ := made_args called (ctxAt tc (pr fn) b j)
   obtain ⟨f', v', n', o', site', callee', ca⟩ := call_at arg hm
@@ -200,10 +194,7 @@ theorem readApart_of_views (va : ViewsAgree tc pr bodies prog states vm) (limit 
     rw [cells] at judged
     rw [proves]
     exact ⟨m, res, judged⟩
-<<<<<<< 8123a40d40032ae59bce1803560d3070a7c6eeab
-  have paths_ : ∀ y ps, callee.cut.argument (site.args.map (CallArg.sparing (v.written n))) y = some (.ref ps) →
-=======
-  rcases named with ⟨entry, he, rfl⟩ | ⟨rd, hrd, rfl⟩
+  rcases named with ⟨entry, he, rfl⟩ | ⟨rd, hrd, physical, rfl⟩
   · let steps := staticSteps entry.steps
     let access : CallEffect := {
       arg := j₀ + callOffset e
@@ -214,7 +205,7 @@ theorem readApart_of_views (va : ViewsAgree tc pr bodies prog states vm) (limit 
         _, at_, paths, hy, q, hq, ?_⟩
       dsimp only [access, steps]
       rw [substStep_static]
-    have compared := cutRead_accesses (row_accesses (substRow_sparing (v.written n) effect))
+    have compared := row_accesses (substRow_sparing (v.written n) effect)
     obtain ⟨m, res, judged⟩ := apart (effects_apart cut compared inRow
       (by rw [argx]; dsimp only [access]; omega) (by rw [write, Bool.or_true])
       (plain _ (row_path effect)) (plain _ (row_path hx)))
@@ -224,8 +215,7 @@ theorem readApart_of_views (va : ViewsAgree tc pr bodies prog states vm) (limit 
     obtain ⟨r', ts, named, rfl, _⟩ := appends q steps m no res
     obtain rfl := Option.some.inj (resq.symm.trans named)
     exact ⟨ts, judged⟩
-  have paths_ : ∀ y ps, callee.cutRead.argument (site.args.map (CallArg.sparing (v.written n))) y = some (.ref ps) →
->>>>>>> de7dcff8b2
+  have paths_ : ∀ y ps, callee.cut.argument (site.args.map (CallArg.sparing (v.written n))) y = some (.ref ps) →
       ∃ p, p ∈ ps := by
     intro y ps supplied
     unfold Boundary.argument at supplied

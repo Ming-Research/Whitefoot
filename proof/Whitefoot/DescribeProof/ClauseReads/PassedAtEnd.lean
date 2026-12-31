@@ -142,11 +142,7 @@ theorem call_sides (h : StaticPremises w permits src env start received) {made :
       rw [o_eq]
       exact h.paths.appended _ _)
     (eq ▸ h.summaries g₉ (ViewsProof.fn_name hg).1)
-<<<<<<< 8123a40d40032ae59bce1803560d3070a7c6eeab
-    (fun _ _ actual => CallWrites.argument_located d rfl last called body actual) hrd physical found
-=======
-    (fun _ _ actual => CallWrites.argument_located d rfl last called body actual) (.inr ⟨rd, hrd, rfl⟩) found
->>>>>>> de7dcff8b2
+    (fun _ _ actual => CallWrites.argument_located d rfl last called body actual) (.inr ⟨rd, hrd, physical, rfl⟩) found
 
 /-- **A reference parameter that a return's clause reads through holds what the
 call passed, and is valid where the callee ended.** What it selects is of the
