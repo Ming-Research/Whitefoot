@@ -834,6 +834,25 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
 
+/// Two nested loops that write a local array, kept in a slot of the frame:
+/// the inner loop's chunk captures the slot's address, which the outer
+/// one's takes as a parameter [PAR-2].
+const NESTED_LOCAL_WRITES: &[u8] = br#"fn filled() -> result: u64 pure {
+  let row = array_filled::<u64, 8>(value: 5_u64);
+  let cells = array_filled::<Array<u64, 8>, 8>(value: row);
+  for (r in 0_u64..8_u64) {
+    for (i in 0_u64..8_u64) {
+      set cells[r][i] = i;
+    }
+  }
+  return cells[7_u64][7_u64];
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+
 /// The outer reduction of [`wide_reduction`] with an inner reduction in its
 /// body: the inner loop's chunk fits once its unused captures are pruned,
 /// and the outer one's does not, so the outer loop's chunk, the inner split
@@ -859,6 +878,8 @@ fn splits_inside_splits_are_rewritten() {
     };
     let nested = assert_rewritten(NESTED_SPLITS, &["nested"]);
     assert_eq!(chunks(&nested), 2, "both loops are split");
+    let local = assert_rewritten(NESTED_LOCAL_WRITES, &["filled"]);
+    assert_eq!(chunks(&local), 2, "both loops over the local array are split");
     let wide = assert_rewritten(&nested_in_a_wide_reduction(), &["folded"]);
     assert_eq!(chunks(&wide), 1, "only the inner loop is split");
     let ledger = wide.actualization;
