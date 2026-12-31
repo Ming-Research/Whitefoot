@@ -124,7 +124,7 @@ private theorem result_typed {st next : SiteState src} {name : String} {args : L
   obtain ⟨inside, _, admitted⟩ := Op.select?_some selected
   rcases TableEquations.step_calm inside _ _ fact given with calm | ⟨rfl, t, type, rfl⟩
   · exact False.elim (TableEquations.calm_clause plain fact calm [] clause a op ts xs stated)
-  · obtain ⟨tys, rfl⟩ := shift_types admitted context type
+  · obtain ⟨tys, rfl⟩ := shift_types (op := occ.op) admitted context type
     rw [tys] at operands
     generalize args.map st.termOf = terms at operands clause
     have two : terms.length = 2 := types_length operands
