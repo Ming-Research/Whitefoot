@@ -270,7 +270,7 @@ theorem exchange_operand_words {R : Reader} {program : SourceProgram} {rd : ActR
         · rw [go] at ok
           obtain ⟨_, _, done⟩ := read_ran ok
           cases done
-          exact ⟨Emptied.refl _, fun _ _ mem => by simp at mem, fun _ _ at_ _ => at_⟩
+          exact ⟨Emptied.refl _, fun _ _ mem => (by simp at mem), fun _ _ at_ _ => at_⟩
   · cases refers
 
 end Kernel.DescribeProof

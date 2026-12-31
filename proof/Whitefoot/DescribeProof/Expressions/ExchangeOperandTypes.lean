@@ -148,6 +148,56 @@ theorem selected_path_type {σ : StateSetting} {s : Store} {idx : String → Opt
     obtain ⟨u, last⟩ := one sel
     exact ⟨u, by simpa only [pathTy, elem, Option.bind_some] using last⟩
 
+/-- What the acts name below a binding of the function's own is what the path selects from
+the binding's place in the store. -/
+theorem root_selected {σ : StateSetting} {st : State σ} {a : ArrivalAt σ} {v : SValuation}
+    (covers : CoversUnder σ st a v) {r : String} {top p : Place} {path : SPath} {ty : σ.Ty} {ks : List Place}
+    (own : st.formal? r = none) (typed : st.rootTyOf r = some ty) (placed : a.place r = some top)
+    (named : placeUnder σ st v r path = some p) :
+    selectedPlace σ a.store (intIn (evalAll σ v st)) ty (.ref top ks) (path.canonical st.canon) = some p := by
+  obtain ⟨ver, version, type⟩ := rootTyOf_ver typed
+  have here : v.place r = some top := by rw [covers.2.1, placed]
+  have content := own_version covers own version here
+  unfold placeUnder placeAtPath at named
+  rw [here, version] at named
+  dsimp only at named
+  rw [unprojected own] at named
+  dsimp only at named
+  unfold selectedPlace
+  dsimp only
+  by_cases empty : (path.canonical st.canon).isEmpty = true
+  · rw [ite_eq_left empty] at named ⊢
+    exact named
+  · rw [ite_eq_right empty] at named ⊢
+    split at named
+    · next w el holds has =>
+      obtain rfl : ty = el := Option.some.inj (type.symm.trans has)
+      obtain ⟨⟨q, u⟩, walk, last⟩ := Option.bind_eq_some_iff.1 named
+      dsimp only at last
+      split at last
+      · cases last
+        exact Option.bind_eq_some_iff.2 ⟨w, owned_of_get (content.trans holds),
+          Option.bind_eq_some_iff.2 ⟨(q, u), walk, rfl⟩⟩
+      · cases last
+    · cases named
+
+/-- Chapter 7 types the root of a binding of the newest frame by its declaration. -/
+theorem binding_declared {P Ty : Type} {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty} {f : Frame P}
+    {callers : List (Frame P)} {store : Store} {x : String} {t : Ty}
+    (typed : stackRootTy prog nodeOf (f :: callers) store (.binding f.act x) = some t) :
+    ∃ n j b, nodeOf f.point = some (n, j) ∧ prog[n]? = some b ∧ b.decl? x = some (t, .own) := by
+  unfold stackRootTy at typed
+  have first : (f :: callers).find? (·.act == f.act) = some f := by simp [List.find?_cons]
+  rw [first] at typed
+  dsimp only at typed
+  split at typed
+  · next t' declared =>
+    cases typed
+    obtain ⟨b, body, decl⟩ := Option.bind_eq_some_iff.1 declared
+    obtain ⟨⟨n, j⟩, point, body⟩ := Option.bind_eq_some_iff.1 body
+    exact ⟨n, j, b, point, body, decl⟩
+  · cases typed
+
 variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
   {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt} {fn : SourceFn}
@@ -305,5 +355,49 @@ theorem referent_same (h : DescribePremises w permits src env start received)
   exact selected_type h.laws (CountRows.cells_lawful ((h.runsAt free reach).owned).1) h.types places.steps
     places.within places.apart places.word places.one (roots u keeps) rootsLast holds_ known read sel reached
     (tags u keeps) tagsLast at_
+
+/-- The same of an operand below a binding of the function's own. -/
+theorem direct_same (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
+    (ready : Ready m s f) (found : m.strand? s = some strand)
+    (fn_ : (R.source src).fn? f.point.fn = some fn) {tree : Tree} {top : Nat}
+    (listed : (tree, rd, top, q, written) ∈
+      rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
+    {o p : Tree} (atom : o.prod = "atom") (mem : (q, written (atomExpr o)) ∈ typedExprs fn)
+    (refers : referredPlace? o = some p) (single : runBorrow? p = none) {x : Tok} {steps : List Tree} {r : String}
+    {z : PlaceAt} (kids : p.kids = .node "pbase" [.leaf x] :: steps)
+    (scope : List.lookup x.text rd.names = some r) (through : z.through = none) (root : z.root = some r)
+    {acts : List (Act (R.setting src))} {st : State (R.setting src)} {c : ArrivalAt (R.setting src)}
+    {held : SValuation → Prop} (edge : OnEdge R src m prior s f acts st c held)
+    (placed : NamesPlaced rd.names f.readAct st c held) {pl : Place}
+    {v : SValuation} (holds : held v) (covers : CoversUnder (R.setting src) st c v) (is_ : z.Is st c v pl)
+    {ty : (R.setting src).Ty} (type : PathTyped st z ty) {placeTy : (R.setting src).Ty → Option R.BodyTy}
+    (places : PlaceTypes (R.setting src) (R.cells src) (R.ownType src) placeTy (R.bodies src) w.nodeOf)
+    {T : Root → Option (R.setting src).Ty} {last : Store} {want : R.BodyTy}
+    (rootsLast : WaysKept.RootsMatch placeTy ((w.realized src env start received).run.rootTy strand.frames last) T)
+    (tagsLast : TagsAbove c.store last pl)
+    (at_ : RowEdit.selectionPlaced (R.cells src) last
+      ((w.realized src env start received).run.rootTy strand.frames last) want (.one pl) = true) :
+    Same (R.ownType src) placeTy ty want := by
+  have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some fn_
+  obtain ⟨mv, atoms, rfl, names⟩ := reading_scope h.reads hf listed
+  have bound := (names _ _ (operand_token h.reads hf atoms atom mem refers single kids) scope).2
+  have own := (edge.named h.accepts h.reads h.laws fn_ listed scope).1
+  obtain ⟨base, typed, path⟩ := type.direct r through root
+  have sel := root_selected (ks := []) covers own typed (placed v holds covers x.text r scope) (is_.1 r root).1
+  have above : pl.root = .binding f.readAct r := (StateProof.covers_iff.1 (selected_over sel)).1
+  obtain ⟨t, rooted⟩ := RowFormedStep.PlaceAt.rooted (selectionPlaced_one.1 at_)
+  rw [above] at rooted
+  have own_ := Others.read_ready (h.runsAt free reach).toLandsAt ready
+  obtain ⟨_, other, there, _, _, _, callers, frames⟩ := ready
+  obtain rfl : strand = other := Option.some.inj (found.symm.trans there)
+  have declared : stackRootTy (R.bodies src) w.nodeOf (f :: callers) last (.binding f.act r) = some t := by
+    rw [← frames, ← own_]
+    exact rooted
+  obtain ⟨n, j, b, point, body, decl⟩ := binding_declared declared
+  have known : R.ownType src base = some t := declared_type h fn_ edge bound point body decl typed
+  exact rooted_type h.laws h.types places.steps places.within places.apart places.one rootsLast rooted known sel
+    ((pathTy_canonical _ _ _).trans path) tagsLast at_
 
 end Kernel.DescribeProof

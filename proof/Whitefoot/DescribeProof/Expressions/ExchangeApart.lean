@@ -82,7 +82,7 @@ private theorem operand_read {d : RowPart C P Ty} {pre post : List (Ev Ty)} {p q
   obtain rfl := Option.some.inj index
   have mem : itsAccess (d.after pre) .read z ∈ accs d pre (.swap p q) := by rw [eq]; simp
   have U := bare_usable I eq count reads ready parts named
-  exact ⟨(U.itself (I.under mem) matched held (by simp)).2.1,
+  refine ⟨(U.itself (I.under mem) matched held (by simp)).2.1,
     access_chosen I entry (reads_roots I eq count reads) named ready.1 held, fun t ty => ?_⟩
   obtain ⟨_, l, at_, _⟩ := RowOwners.match_loc matched rfl
   exact held_placed held (RowEditEvents.nonmeasure_of_kept kept at_) ty

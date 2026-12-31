@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.Expressions.AfterTaken
+public import Whitefoot.DescribeProof.Expressions.ReadsFound
 public import Whitefoot.DescribeProof.Expressions.RowReads
 public import Whitefoot.DescribeProof.Expressions.SelectedTypes
 public import Whitefoot.OwnProofs.EventStores
