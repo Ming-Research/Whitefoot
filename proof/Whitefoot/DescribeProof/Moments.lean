@@ -166,7 +166,7 @@ theorem moment_back {w : Witness R} {permits : HostPermits} {m : Machine SourceP
     have record := ExitHistory.recording owned
     have own : g.act = f.readAct := (coming n earlier row.before g row.ready).symm.trans row.own
     obtain ⟨st1, callers, found1, mode1, frames1, due1, store1, scopes, trace1, quiet1, scopeEnds⟩ :=
-      exit_step record row.ready row.running row.row mine
+      exit_step record (SeqRun.ReachedOver.unrecorded owned) row.ready row.running row.row mine
     have owes : ∀ x ∈ rel, Pending.release (x.1.redirectBy strand.reach.redirect) x.2 ∈ st1.pending := fun x mem => by
       rw [due1]
       exact List.mem_map.mpr ⟨x, mem, rfl⟩

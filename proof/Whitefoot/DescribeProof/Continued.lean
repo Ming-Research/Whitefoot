@@ -157,7 +157,8 @@ theorem goes_row (reach : R.run.Reached m) (found : m.strand? s = some st) (due 
     (row : execRow st.reach (Code.rowAt R.code g.point g.act) m.store [] = .ok store events ctl)
     (step : stepBy R.code R.env m s = some m') (changed : ¬ m'.strand? s = m.strand? s) :
     ∃ st', m'.strand? s = some st' ∧ GoesOnAt g.act (· ∈ ctl.continuations) st'.mode st'.frames := by
-  obtain ⟨store', events', ctl', m2, effects, row', control, eq⟩ := ReplaySteps.rowNext step found due mode frames
+  obtain ⟨store', events', ctl', stamp, windows, m2, effects, row', control, eq⟩ :=
+    ReplaySteps.rowNextWith step found due mode frames
   obtain ⟨rfl, rfl, rfl⟩ := RowResult.ok.inj (row.symm.trans row')
   obtain ⟨x, X, _, _, here, _, _⟩ := HeldLive.ownStep step
   refine ⟨X, here, ?_⟩
@@ -181,10 +182,10 @@ theorem goes_row (reach : R.run.Reached m) (found : m.strand? s = some st) (due 
     rw [same] at lt
     exact Nat.lt_irrefl _ lt
   rcases control_ran (c := R.code) (new := fun a => ¬ FrameStep.Allocated m a)
-      (st := { st with steps := st.steps + 1 }) frames mode ⟨_, _, _, _, row⟩ (fun a no al => no
-        ⟨by rw [ReplaySteps.rowMachine_counts]; exact al.1, FrameStep.reservedGrow al.2 fun y =>
-          Nat.le_of_eq (by rw [ReplaySteps.rowMachine_counts])⟩) control X there with old | ⟨moved, _⟩ | ⟨born, _⟩
-  · rw [ReplaySteps.rowMachine_strands] at old
+      (st := { st with steps := st.steps + 1, windows }) frames mode ⟨_, _, _, _, row⟩ (fun a no al => no
+        ⟨by rw [ReplaySteps.stamped_counts]; exact al.1, FrameStep.reservedGrow al.2 fun y =>
+          Nat.le_of_eq (by rw [ReplaySteps.stamped_counts])⟩) control X there with old | ⟨moved, _⟩ | ⟨born, _⟩
+  · rw [ReplaySteps.stamped_strands] at old
     exact absurd (here.trans (strand_listed (Realized.run_at.mp reach.2.2.1) old id_).symm) changed
   · exact row_on moved known others
   · exact born_on born known

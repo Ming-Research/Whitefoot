@@ -158,6 +158,14 @@ theorem afterRow_members (m : Machine P) (y : StrandId) (t : Store) (evs : List 
   rw [e]
   exact emit_members _ _ _
 
+theorem afterStampedRow_members (m : Machine P) (y : StrandId) (t : Store) (evs : List RowEvent)
+    (stamp : WindowStamp) : (m.afterStampedRow y t evs stamp).members = m.members := by
+  rw [Machine.afterStampedRow_eq]
+  obtain ⟨os, e⟩ := noteClaims_objects (RowEvent.accesses evs)
+    (({ m with store := t } : Machine P).emit y (stamp.kinds evs))
+  rw [e]
+  exact emit_members _ _ _
+
 /-- Counting the claims of accesses makes no event. -/
 theorem claims_trace (xs : List Access) (m : Machine P) : (m.noteClaims xs).trace = m.trace := by
   obtain ⟨os, e⟩ := noteClaims_objects xs m

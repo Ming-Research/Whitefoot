@@ -350,7 +350,7 @@ theorem mem_gone {x : String} :
 point the edge goes to, at once or when the contexts it joins have ended. With
 the releases it owes made, the machine's store holds what the arrival's does,
 but at the hidden bindings, those only acts have and those that left scope. -/
-theorem end_step (recording : m.record = true) (ready : Ready m s f) (running : m.strand? s = some strand)
+theorem end_step (recording : m.record = true) (bare : m.unrecorded = m) (ready : Ready m s f) (running : m.strand? s = some strand)
     (plain : strand.reach.redirect = [])
     (row : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c)
     (step : stepBy (R.started src entryStart received) env m s = some m1)
@@ -376,7 +376,7 @@ theorem end_step (recording : m.record = true) (ready : Ready m s f) (running : 
       rfl
     rw [owes, store]
     exact sameOn_fewer beside fun r off x mem => off x (List.mem_append_left _ mem)
-  · obtain ⟨st1, callers, found, mode, frames, pending, store, _⟩ := exit_step recording ready running row step
+  · obtain ⟨st1, callers, found, mode, frames, pending, store, _⟩ := exit_step recording bare ready running row step
     refine ⟨st1, { f with point := e.dst }, found, by unfold Strand.goesOn; rw [mode, frames]; rfl, rfl, rfl, ?_⟩
     have owes : st1.owedPlaces = rel.map (·.1) := by
       unfold Strand.owedPlaces

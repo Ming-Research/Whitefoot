@@ -21,7 +21,7 @@ change both the version and the target, keeping the actual held value. -/
 def AtTarget (S : State σ) (v : SValuation) (s : Store) (P : Place → σ.Ty → Prop)
     (tg : RefTarget) (g : Held) (ty : σ.Ty) : Prop :=
   (Settled σ S v s P tg g ty ∧
-    ∀ m es ks, g = .range ⟨m, true⟩ es ks → KeyedRoot S v tg m ∧ MapSafe σ s P m) ∨
+    ∀ m es ks, g = .range ⟨m, none⟩ es ks → KeyedRoot S v tg m ∧ MapSafe σ s P m) ∨
   (∃ q ks, g = .ref q ks ∧ tg.entriesLength = true ∧ tg.capture ≠ .plain ∧
     targetAt σ S v s tg g ty = true ∧ NumberRoot S v tg q ∧
     ∀ z : EntriesWord, z.held = .ref q ks → Wordlike σ s P (z.map.below [Layout.lengths]))

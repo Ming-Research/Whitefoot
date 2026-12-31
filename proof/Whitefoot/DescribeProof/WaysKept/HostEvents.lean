@@ -269,7 +269,7 @@ theorem host_machine_heads {R : Reader} {src : SourceProgram} {env : Env} {start
     have reached := (h.runsAt free reach).owned.1
     have inv := inv_reaches reach (inv_start (R.started src start received))
     have allocated := inv.acts act (inv.bound act x (by rw [root]; rfl))
-    have rel := (FrameStep.Rel.refl (s := s) inv).row (y := s) row.row
+    have rel := (FrameStep.Rel.refl (s := s) inv).plainRow (y := s) row.row
     have path := StepHeads.Path.of_rel rel
     have wrote := immediate_writes ((Machine.afterRow_record _ _ _ _).trans inv.record) run
     obtain ⟨es, trace, _⟩ := wrote.logs

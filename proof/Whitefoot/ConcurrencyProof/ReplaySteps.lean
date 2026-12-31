@@ -385,6 +385,13 @@ theorem stamped_strands (x : Machine P) (s : StrandId) (store : Store) (evs : Li
     (x.afterStampedRow s store evs w).strands = x.strands := by
   (rw [Machine.afterStampedRow_eq, Machine.noteClaims_strands, Machine.emit_strands]) <;> rfl
 
+/-- `Rel.row` of a row whose record is none. -/
+theorem _root_.Kernel.FrameStep.Rel.plainRow {a : Machine P} {s y : StrandId} (h : FrameStep.Rel s a a) {r : StrandReach} {code : Row P} {t : Store} {evs : List RowEvent}
+    {ctl : Control P} (ok : execRow r code a.store [] = .ok t evs ctl) : FrameStep.Rel s a (a.afterRow y t evs) := by
+  have row := h.row (y := y) (stamp := ⟨none, [], none⟩) ok
+  rw [WindowStamp.kinds_none] at row
+  exact row
+
 /-- A step is its strand's step, committed. -/
 theorem commitOf [Code C P] {c : C} {env : Env} {x x' n : Machine P} {s : StrandId} {e : List Effect}
     (step : stepBy c env x s = some x') (raw : stepStrand c env x s = .next n e) : x' = commit n e := by
@@ -468,6 +475,23 @@ theorem rowNextOfPlain [Code C P] {c : C} {env : Env} {x x' : Machine P} {s : St
         .next m₂ e ∧ x' = commit m₂ e := by
   obtain ⟨m₂, e, control, done⟩ := rowNextOf step look empty mode frames row
   rw [rowStamp_plain c x store st f fs plain, windowStrand_plain _ fs _ plain] at control
+  exact ⟨m₂, e, control, done⟩
+
+/-- `rowNextOf` from a machine that holds no window record, at a frame in no
+call of a supplied window operation. -/
+theorem rowNextOfBare [Code C P] {c : C} {env : Env} {x x' : Machine P} {s : StrandId} {st : Strand P}
+    {f : Frame P} {fs : List (Frame P)} {store : Store} {evs : List RowEvent} {ctl : Control P}
+    (bare : x.unrecorded = x) (named : appliesNoWindow c f fs = true)
+    (step : stepBy c env x s = some x') (look : x.strand? s = some st) (empty : st.pending = [])
+    (mode : st.mode = .run) (frames : st.frames = f :: fs)
+    (row : execRow st.reach (Code.rowAt c f.point f.act) x.store [] = .ok store evs ctl) :
+    ∃ m₂ e, applyControl env (rowMachine x st.id store evs) { st with steps := st.steps + 1 } f fs ctl
+        (RowEvent.accesses evs) (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) =
+        .next m₂ e ∧ x' = commit m₂ e := by
+  obtain ⟨m₂, e, control, done⟩ := rowNextOf step look empty mode frames row
+  have none_ := Machine.bare_strand bare look
+  rw [rowStamp_unapplied c (Machine.bare_members bare) store none_ named,
+    windowBoundary_unapplied c x.store store none_ named, windowStrand_none] at control
   exact ⟨m₂, e, control, done⟩
 
 /-- `rowRaw` where only the machine the control runs at matters, and not what the

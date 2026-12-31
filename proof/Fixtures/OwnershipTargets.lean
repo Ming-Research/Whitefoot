@@ -1252,8 +1252,8 @@ private def memberCuts : List Bool :=
       (.binding own (entryName "q"), right)] }
     st.renamed g
   let empty := store x (.range x.run [])
-  let keyed := store (x.below [Layout.slots]) (.range ⟨x, true⟩ [slot])
-  let separate := store (Place.binding own "y") (.range ⟨x, true⟩ [slot])
+  let keyed := store (x.below [Layout.slots]) (.range ⟨x, none⟩ [slot])
+  let separate := store (Place.binding own "y") (.range ⟨x, none⟩ [slot])
   [ (Query.apart p missing).answerHolds cells Sym.own empty base,
     coveringPathsApart cells Sym.own empty base p missing,
     coveringPathsApart cells Sym.own empty base p q,

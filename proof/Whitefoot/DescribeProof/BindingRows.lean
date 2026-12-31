@@ -37,7 +37,7 @@ private theorem waiting (reach : R.run.Reached m) (step : stepAt R.code R.env m 
   rw [own]
   unfold Realized.result at res
   obtain ⟨b, events, control, eq⟩ :=
-    ReplaySteps.rowNextOf (step : stepBy R.code R.env m s = some n) found owes mode stack res
+    ReplaySteps.rowNextOfPlain (step : stepBy R.code R.env m s = some n) found owes mode stack res rfl
   subst eq
   have earlier : (ReplaySteps.rowMachine m st.id u es).strands = m.strands := by
     unfold ReplaySteps.rowMachine

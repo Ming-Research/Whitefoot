@@ -171,7 +171,8 @@ theorem EdgeStep.takes (took : EdgeStep R src env m prior s f strand fn st0 inpu
   obtain ⟨away, does, kept⟩ := took
   obtain ⟨e, edge_, noCall, noExit, noState, made, own, extra, roots, aside, a, out, going⟩ := does.1 _ _ _ row
   obtain ⟨caller, slots⟩ := kept m1 _ _ _ step row e edge_ noCall noExit _ _ _ _ _ _ _ going
-  have taken := went_taken premises.validity (ExitHistory.recording (premises.runsAt free reach).owned.1) h.ready h.at_
+  have taken := went_taken premises.validity (ExitHistory.recording (premises.runsAt free reach).owned.1)
+    (reached_bare reach) h.ready h.at_
     h.reach_plain h.own row ((stepBy_started (R.started src entryStart received) env m s).trans step) h.fn_ edge_
     noCall noExit noState h.started going
     (edge_closes_with_slots h (premises.runsAt free reach)

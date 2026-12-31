@@ -33,7 +33,7 @@ theorem projection_unsummarized (A : Arrived E I h nexts a0 a v0 v w)
 theorem projected_overlay (A : Arrived E I h nexts a0 a v0 v w)
     (summed : h.summaries.any (·.1 == root) = false → (headerSummaries E h).rootVer root = some bv)
     (proj : E.projectionOf root = some c)
-    (parent : contentIn (evalAll σ w (headerSummaries E h)) c = some (.range ⟨m, true⟩ es ks)) :
+    (parent : contentIn (evalAll σ w (headerSummaries E h)) c = some (.range ⟨m, none⟩ es ks)) :
     ∃ z, contentValue (evalAll σ w (headerSummaries E h)) bv = some z ∧ z.partCount = es.length := by
   have alone := projection_unsummarized A proj
   obtain ⟨d, formal, _, rfl⟩ := projection_formal proj

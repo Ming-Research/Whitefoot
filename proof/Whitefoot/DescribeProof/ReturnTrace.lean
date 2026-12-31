@@ -53,8 +53,8 @@ theorem arguments_trace {R : Reader} {w : Witness R} {permits : HostPermits} {sr
   have started : (made.emit s (events.map RowEvent.toEvKind)).trace.toList <+: first.trace.toList := by
     obtain ⟨_, z, hz, _, due, mode, callers, frames⟩ := id row.ready
     obtain rfl := Option.some.inj (row.running.symm.trans hz)
-    obtain ⟨u, es, control, rfl⟩ := ReplaySteps.rowNextOf (c := R.started src start received)
-      step row.running due mode frames row.row
+    obtain ⟨u, es, control, rfl⟩ := ReplaySteps.rowNextOfPlain (c := R.started src start received)
+      step row.running due mode frames row.row rfl
     have first : (made.afterRow strand.id store events).trace.toList <+: u.trace.toList := call_prefix control
     rw [afterRow_events, ExitOthers.strand_id row.running] at first
     exact first

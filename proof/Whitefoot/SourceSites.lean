@@ -631,6 +631,9 @@ instance : Code SiteCode SourcePt where
   entry c := c.base.source.entryPt
   rowAt := SiteCode.rowAt
 
+/-- A source's own rows name no window operation. -/
+instance : RecordFree SiteCode SourcePt := ⟨fun _ _ _ => rfl⟩
+
 /-- What holds of each of the rows a code with sites is made of holds of its
 row at every point. A member runs the rows of `SiteCode.marking`. -/
 theorem SiteCode.rowAt_cases (c : SiteCode) (pt : SourcePt) (act : ActId) {K : Row SourcePt → Prop}

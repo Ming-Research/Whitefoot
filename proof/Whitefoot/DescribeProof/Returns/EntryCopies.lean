@@ -70,7 +70,7 @@ theorem alive_or_absent (begun : CallWrites.Begun w first before args)
     have ended : a ∉ (n.afterRow w.call.strand store evs).store.acts :=
       fun mem => (steps.numbered a mem).elim gone (fun fresh => fresh used)
     have final : Inv (n.afterRow w.call.strand store evs) :=
-      ((FrameStep.Rel.refl (s := w.call.strand) last).row (y := w.call.strand) ran).now
+      ((FrameStep.Rel.refl (s := w.call.strand) last).plainRow (y := w.call.strand) ran).now
     exact ⟨absent start here gone, by simpa only [Machine.afterRow_store] using absent final here ended⟩
 
 /-- A passed reference has an entry copy even when no return clause

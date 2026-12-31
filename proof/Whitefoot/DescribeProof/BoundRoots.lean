@@ -287,8 +287,8 @@ theorem return_quiet (h : DescribePremises w permits src env start received)
   have inv := FrameStep.inv_reaches reachMade (FrameStep.inv_start (R.started src start received))
   have allocated : FrameStep.Allocated made g.act := goodMade.2.2.1.allocated mem inFrames
   have first : Quiet g.act (made.emit s (events.map RowEvent.toEvKind)).trace x.trace := by
-    obtain ⟨u, es, control, rfl⟩ := ReplaySteps.rowNextOf (c := R.started src start received)
-      step row.running due mode frames row.row
+    obtain ⟨u, es, control, rfl⟩ := ReplaySteps.rowNextOfPlain (c := R.started src start received)
+      step row.running due mode frames row.row rfl
     have ne : g.act ≠ (g.origin, ((ReplaySteps.rowMachine made strand.id store events).counts g.origin).acts) := by
       intro eq
       have number : g.act.2 = ((ReplaySteps.rowMachine made strand.id store events).counts g.origin).acts :=

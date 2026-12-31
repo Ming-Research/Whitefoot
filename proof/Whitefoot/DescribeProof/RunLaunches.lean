@@ -141,7 +141,7 @@ private theorem launched_own {b : Started SiteCode} {env : Env} {a n : Machine S
   rename_i store evs ctl row
   replace h : ∃ (M : Machine SourcePt) (Z : Strand SourcePt) (accs : List Access) (eff : List Effect),
       applyControl env M Z g callers ctl accs eff = .next n e ∧ M.strands = a.strands ∧ Z.id = s :=
-    ⟨_, _, _, _, h, by rw [Machine.noteClaims_strands, Machine.emit_strands], id⟩
+    ⟨_, _, _, _, h, by (rw [Machine.noteClaims_strands, Machine.emit_strands]) <;> rfl, id⟩
   obtain ⟨M, Z, accs, eff, h, strands, idz⟩ := h
   have row_ : (Code.rowAt b g.point g.act : Row SourcePt) =
       siteRow b.code.base.params b.code.base.source site g.point g.act := rowAt_site at_ g.act

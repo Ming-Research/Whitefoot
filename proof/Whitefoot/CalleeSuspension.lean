@@ -36,15 +36,15 @@ theorem distinct (shape : FrameReach.Struct m) (look : m.strand? s = some x) :
 
 theorem Issued.change (i : Issued c E y a s v X) :
     Change i.head i.rest i.ctl (actsOf X.frames) := by
-  obtain ⟨n, eff, ok, done⟩ := ReplaySteps.rowNextOf i.step i.look i.ran.owes i.ran.mode
+  obtain ⟨stamp, windows, n, eff, ok, done⟩ := ReplaySteps.rowNextOfWith i.step i.look i.ran.owes i.ran.mode
     i.ran.frames i.ran.row
-  let u := ReplaySteps.rowMachine i.before i.st.id i.store i.events
+  let u := i.before.afterStampedRow i.st.id i.store i.events stamp
   have out : n.strand? s = some X := by
     have h := i.result
     rw [done] at h
     exact h
   have look : u.strand? s = some i.st :=
-    (strand?_same (ReplaySteps.rowMachine_strands _ _ _ _) s).trans i.look
+    (strand?_same (ReplaySteps.stamped_strands _ _ _ _ _) s).trans i.look
   have set : ∀ {Z : Strand SourcePt}, n.strands = Strands.setL u.strands Z → Z.id = s → X = Z :=
     fun sh h => Option.some.inj (out.symm.trans (ReplaySteps.found look h sh))
   have id := found_id i.look
@@ -52,7 +52,7 @@ theorem Issued.change (i : Issued c E y a s v X) :
     (by rw [i.ran.frames]; exact List.mem_cons_self)
   have pos : (u.counts i.head.origin).acts ≠ 0 := by
     unfold u
-    rw [ReplaySteps.rowMachine_counts]
+    rw [ReplaySteps.stamped_counts]
     exact Nat.ne_of_gt (i.shape.inv.first _)
   generalize eq : X.frames = ys
   have turn := i.turn.frames
@@ -85,7 +85,7 @@ theorem Issued.change (i : Issued c E y a s v X) :
           (u.counts i.head.origin).sites cells i.st.reach es (Launch.incrementSite u i.head.origin) 0
         let ids := (startMembers (Launch.incrementSite u i.head.origin) i.st.id i.head.origin
           (u.counts i.head.origin).sites cells i.st.reach 0 es).2
-        let Z := {i.st with steps := i.st.steps + 1, mode := Mode.joining ids cells q}
+        let Z := {i.st with steps := i.st.steps + 1, windows, mode := Mode.joining ids cells q}
         have pre := append_lookup (n := {u with strands := u.strands ++ more}) (more := more) rfl look
         have ex : X = Z := Option.some.inj (out.symm.trans (ReplaySteps.found pre
           (show Z.id = s from id) (congrArg (fun xs => Strands.setL xs Z) wide)))
@@ -121,8 +121,8 @@ theorem Issued.change (i : Issued c E y a s v X) :
         rw [Lineage.countsSet]
         split
         · subst o
-          rw [ReplaySteps.rowMachine_counts]
+          rw [ReplaySteps.stamped_counts]
           exact Nat.le_refl _
-        · exact Nat.le_of_eq (congrArg Counts.started (ReplaySteps.rowMachine_counts _ _ _ _ o).symm)
+        · exact Nat.le_of_eq (congrArg Counts.started (ReplaySteps.stamped_counts _ _ _ _ _ o).symm)
 
 end Kernel.CalleeRows

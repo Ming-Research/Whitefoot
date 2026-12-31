@@ -136,7 +136,7 @@ theorem During.call {h : Frame SourcePt} {fs : Frames} {store evs p args ds q}
     step head read inside present
   have hit : m.beginning? y a s = some ⟨h.point, m, s⟩ :=
     beginning_iff.mpr ⟨_, head, row, rfl⟩
-  obtain ⟨u, eff, ok, done⟩ := ReplaySteps.rowNextOf step look ran.owes ran.mode ran.frames ran.row
+  obtain ⟨u, eff, ok, done⟩ := ReplaySteps.rowNextOfPlain step look ran.owes ran.mode ran.frames ran.row rfl
   have out : OnStack n s (h.origin, (m.counts h.origin).acts) := by
     have pre := (StrandOrigins.strand?_same (ReplaySteps.rowMachine_strands m x.id store evs) s).trans look
     have id := found_id look

@@ -50,6 +50,9 @@ instance [Code C P] : Code (Recordless C) P where
 
 instance [Code C P] : RecordFree (Recordless C) P := ⟨fun _ _ _ => rfl⟩
 
+/-- A code started another way names the window operations it names. -/
+instance [Code C P] [RecordFree C P] : RecordFree (Started C) P := ⟨fun c => RecordFree.none c.code⟩
+
 /-! ## A row that records nothing -/
 
 theorem appliesNoWindow_free [Code C P] [RecordFree C P] (c : C) (f : Frame P) (callers : List (Frame P)) :

@@ -305,8 +305,8 @@ theorem formRange_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFor
   rotate_right
   · cases parent with
     | some x =>
-      obtain ⟨es', ks', _, _, held, _⟩ := run
-      exact (noRun (st.canon x) r es' ks' rfl held).elim
+      obtain ⟨parentBase, es', ks', _, _, held, _⟩ := run
+      exact (noRun (st.canon x) parentBase es' ks' rfl held).elim
     | none =>
       rw [own]
       exact within rfl

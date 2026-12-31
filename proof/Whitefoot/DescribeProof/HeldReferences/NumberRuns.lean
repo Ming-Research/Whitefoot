@@ -61,7 +61,7 @@ theorem made_runs (laws : StateLaws σ) (wf : S.WellFormed = true)
     (ok : ∀ x ∈ ts, TargetOk S x)
     (follows : Follows σ (S.perform act) w a.store (Reached σ a.store A) ((S.perform act).canon name))
     (source : ∀ tg ∈ ts, tg.selected u (evalAll σ u S) = true → tg.capture.isRun = true →
-      ∀ m es ks ty, tg.given σ u (evalAll σ u S) S.tyOf name = some (.range ⟨m, true⟩ es ks) →
+      ∀ m es ks ty, tg.given σ u (evalAll σ u S) S.tyOf name = some (.range ⟨m, none⟩ es ks) →
       σ.referent t = some ty → KeyedRoot S u tg m ∧ MapSafe σ a.store A m) :
     TracksRun (S.perform act) w a.store (Reached σ a.store A) ((S.perform act).canon name) := by
   obtain ⟨q, well⟩ := perform_quiet laws (wellFormed_iff.mp wf) _ formed quiet
