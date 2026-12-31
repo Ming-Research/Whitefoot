@@ -616,6 +616,10 @@ print('b'*50000)"""
     def test_the_parts_of_a_check_come_from_the_scripts_its_workflow_calls(self):
         jobs_of, before = direct["jobs_of"], os.getcwd()
         os.chdir(SCRIPT.resolve().parents[1])
+        # The command is not run by make. A make above the tests would have its say in what the inner one prints.
+        for name in ("MAKEFLAGS", "MFLAGS", "MAKELEVEL"):
+            self.addCleanup(os.environ.update, {name: os.environ[name]} if name in os.environ else {})
+            os.environ.pop(name, None)
         try:
             with patch.dict(jobs_of.__globals__, needed=Mock(return_value=(True, "because"))):
                 parts, why = jobs_of("sanitizers.yml", REQUEST)
