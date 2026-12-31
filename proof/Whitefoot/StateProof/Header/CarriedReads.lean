@@ -59,13 +59,13 @@ theorem picks {ver : String} {t : RefTarget} (atE : E.rootVer name = some ver) (
     Picks S u name t ∧ TargetOk E t := by
   obtain ⟨x, root, one⟩ := picked
   obtain rfl := Option.some.inj (atI.symm.trans root)
-  have has : E.has x = true := has_of_isVer (wf_rootVer B.wf (name, x) (mem_of_lookup _ atE))
+  have has : E.has ver = true := has_of_isVer (wf_rootVer B.wf (name, ver) (mem_of_lookup _ atE))
   have inI := ClauseReads.targets_in B.wf B.before B.nodesBefore has
   have inS := ClauseReads.targets_in B.wf B.after B.nodesAfter has
-  have ok := targetsOf_ok (wellFormed_iff.1 B.wf) E.nodes.length x
+  have ok := targetsOf_ok (wellFormed_iff.1 B.wf) E.nodes.length ver
   rw [inI] at one
-  have mem : t ∈ E.targetsOf E.nodes.length x := (List.mem_filter.1 (one ▸ List.mem_singleton_self t)).1
-  refine ⟨⟨x, atS, ?_⟩, ok t mem⟩
+  have mem : t ∈ E.targetsOf E.nodes.length ver := (List.mem_filter.1 (one ▸ List.mem_singleton_self t)).1
+  refine ⟨⟨ver, atS, ?_⟩, ok t mem⟩
   rw [inS]
   refine (List.filter_congr fun c hc => ?_).trans one
   have choice : choiceHolds (evalAll σ u S) c.choice = choiceHolds (evalAll σ v I) c.choice := by
@@ -102,9 +102,9 @@ theorem identity {l : Nat} {g head : String} {root : SRoot} {tags : List StepTag
         · unfold RefTarget.identity at named
           split at named
           · split at named
-            · next k last =>
-              cases named
-              exact List.mem_filterMap.2 ⟨.index _, List.mem_of_mem_take (List.mem_of_getLast? last), rfl⟩
+            · cases named
+              exact List.mem_filterMap.2
+                ⟨.index _, List.mem_of_mem_take (List.mem_of_getLast? ‹_ = some (SStep.index _)›), rfl⟩
             · cases named
           · cases named
         · cases named
@@ -125,18 +125,13 @@ theorem identity {l : Nat} {g head : String} {root : SRoot} {tags : List StepTag
 /-- The index an identity names is a node of the shared state. -/
 theorem identity_has {l : Nat} {g : String} {root : SRoot} {tags : List StepTag} {e : Nat} {x : String}
     (key : identityIn heads E (.header l g root tags e) = some x) : E.has x = true := by
-  unfold identityIn at key
-  split at key
-  · cases key
-  · split at key
-    · cases key
-    · split at key
-      · split at key
-        · next yes =>
-          cases key
-          exact has_of_isVal yes
-        · cases key
-      · cases key
+  have yes : E.isVal x = true := by
+    simp only [identityIn] at key
+    repeat' split at key
+    all_goals first
+      | (cases key; done)
+      | (cases key; assumption)
+  exact has_of_isVal yes
 
 end Between
 
@@ -294,7 +289,7 @@ theorem Carried.visited {act : ActId} {hs : List (Holder T)} {before tracks : Ho
   · intro g mem valid L hL track
     by_cases bound : g.name ∈ reboundAt b j
     · have req : required (reboundAt b j) g = true := by
-        simp [required, valid, List.contains_iff_mem.2 bound]
+        simp [required, valid, bound]
       exact selects_picks A keeps (selects g mem req L hL track)
     · exact others _ inputs B g mem valid bound L hL track
   · intro i known

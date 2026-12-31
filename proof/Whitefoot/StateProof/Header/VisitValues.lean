@@ -180,7 +180,6 @@ def Selects (tc : TypeCells T) (own : σ.Ty → Option T) (j : Nat) (E I : State
 /-- The path the ownership side carried over the edge is the path of the
 target the state selected there. -/
 theorem delivered_selects {rt : Root → Option T} {act : ActId}
-    (read : Reading tc own b pr j heads E I h input)
     (A : Arrived E I h nexts a0 a v0 v (h.atArrival E I a v (h.indexValues I v)))
     (path : Corresponds tc own rt b j heads input E I h a act v (h.atArrival E I a v (h.indexValues I v))
       (h.atArrival E I a v (h.indexValues I v)))
@@ -263,13 +262,14 @@ theorem visit_values (read : Reading tc own b pr j heads E I h input)
         | none => if n : Named x then some (.owned (.int 64 false (Int.ofNat (val n.choose)))) else none) = _
       rw [none_]
       dsimp only
-      rw [dif_pos named, same_symbol read A one named.choose_spec.1 syms named.choose_spec.2 key]
+      rw [dite_eq_left named, same_symbol read A one named.choose_spec.1 syms named.choose_spec.2 key]
     have content : contentIn (evalAll σ (h.atArrival E I a v ix) (headerSummaries E h)) x =
         some (.owned (.int 64 false (Int.ofNat (val i)))) := by
       rw [own_content A.wfS _ ((summariesShape A.ok).indices x listed), atArrival_index A.ok listed, given]
       exact kept_some (fits i syms)
     simp [contentIndex, contentValue, content]
 
+omit [DecidableEq T] in
 /-- The header selects the same target under each choice of the other indices,
 and the target's own indices keep their integers. -/
 theorem selects_picks (A : Arrived E I h nexts a0 a v0 v (h.atArrival E I a v (h.indexValues I v)))

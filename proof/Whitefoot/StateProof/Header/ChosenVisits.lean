@@ -221,7 +221,7 @@ theorem VisitStep.holds (step : VisitStep C P heads p q old next before after) (
         have parts := Bool.and_eq_true_iff.1 req
         have valid : g.invalid = none := by simpa using parts.1
         rw [origin] at track
-        exact edge_selects edge.read A paths (by rw [value]; exact done.paths) mem req (edge.bound g mem req)
+        exact edge_selects A paths (by rw [value]; exact done.paths) mem req (edge.bound g mem req)
           (edge.live g mem req) (edge.facts g mem req) track (List.contains_iff_mem.1 parts.2) (usable g mem valid))
       (fun w inputs B g mem valid off L _ track => by
         rw [origin] at track

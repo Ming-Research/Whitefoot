@@ -196,10 +196,9 @@ theorem carried_over {d : RowDone C P T} {j : Nat} {G : TargetMap} {tracks : Hol
 /-- The edge into a header gives each reference it renames the target the state
 selects, with the integers of the path before the renaming. -/
 theorem edge_selects {d : RowDone C P T} {j : Nat} {G : TargetMap} {tracks : Holder T → Loc T → Prop}
-    {next : Valuation} {tc : TypeCells T} {own : σ.Ty → Option T} {b : Body T} {pr : Nat → Query T → Bool}
+    {next : Valuation} {tc : TypeCells T} {own : σ.Ty → Option T} {b : Body T}
     {heads : Nat → Option String} {input : AState T} {E I : State σ} {h : HeaderInfo} {nexts : List (State σ)}
     {a0 a : ArrivalAt σ} {v0 v : SValuation} {rt : Root → Option T} {act : ActId}
-    (read : Reading tc own b pr j heads E I h input)
     (A : HeaderArrived.Arrived E I h nexts a0 a v0 v (h.atArrival E I a v (h.indexValues I v)))
     (path : Corresponds tc own rt b j heads input E I h a act v (h.atArrival E I a v (h.indexValues I v))
       (h.atArrival E I a v (h.indexValues I v)))
@@ -217,7 +216,7 @@ theorem edge_selects {d : RowDone C P T} {j : Nat} {G : TargetMap} {tracks : Hol
   have here := done g out (usable g out same) w.loc tr.1.member tr.2.1
   rw [same] at here
   obtain ⟨t, picked, rooted, reads⟩ := here
-  exact delivered_selects read A path mem req placed live facts picked rooted reads root agree retained
+  exact delivered_selects A path mem req placed live facts picked rooted reads root agree retained
 
 #print axioms RowStates.finished
 #print axioms edge_selects
