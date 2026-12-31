@@ -83,38 +83,48 @@ function alike(what, given) {
 }
 const isPlan = (name) => name.includes('-plan-');
 
-let run = new Run();
-let counts = alike('every machine told its speed', await run.attempt(1, [2, 2, 4]));
-assert.ok(counts[2] < counts[0] && counts[2] < counts[1], `the slow machine makes as much as a fast one: ${counts}`);
-assert.equal(plans(run), 1);
-// Its jobs started again measure other speeds, and take the division there is.
-const earlier = run.artifacts.find((one) => isPlan(one.name));
-const again = await run.attempt(2, [4, 2, 2]);
+// The cases run at once, since each mostly waits.
+const first = new Run();
+let counts;
+await Promise.all([
+  (async () => {
+    counts = alike('every machine told its speed', await first.attempt(1, [2, 2, 4]));
+    assert.ok(counts[2] < counts[0] && counts[2] < counts[1], `the slow machine makes as much as a fast one: ${counts}`);
+    assert.equal(plans(first), 1);
+  })(),
+  (async () => {
+    const made = alike('a machine could not time the sample', await new Run().attempt(1, [2, 4, null]));
+    assert.ok(made[2] < made[0], `a machine of unknown speed makes as much as the fastest: ${made}`);
+  })(),
+  (async () => {
+    const made = alike('a machine cannot tell its speed', await new Run().attempt(1, [2, 4, 2],
+      { upload: (one, name) => (one === 2 && name.includes('-speed-') ? 'lost' : ''), decideAfter: 500 }));
+    assert.ok(made[2] < made[0], `a machine that told no speed makes as much as the fastest: ${made}`);
+  })(),
+  (async () => {
+    const made = alike('a machine tells its speed late', await new Run().attempt(1, [2, 4, 2], { starts: { 2: 1500 }, decideAfter: 500 }));
+    assert.ok(made[2] < made[0], `a speed told after the division changed it: ${made}`);
+  })(),
+  ...['answer', 'lost'].map(async (fate) => {
+    let failed = 0;
+    alike(`the first upload of the division fails (${fate})`, await new Run().attempt(1, [2, 2, 4],
+      { upload: (one, name) => (isPlan(name) && !failed++ ? fate : '') }));
+    assert.ok(failed, 'no upload of the division failed');
+  }),
+  (async () => {
+    // Only machine 0 divides.
+    const run = new Run();
+    assert.deepEqual(await run.attempt(1, [2, 2, 4], { without: 0, decideAfter: 200, until: 2000 }), ['', ''], 'a machine divides in place of machine 0');
+    assert.equal(plans(run), 0);
+  })(),
+]);
+// The jobs of a run started again measure other speeds, and take the division
+// there is.
+const earlier = first.artifacts.find((one) => isPlan(one.name));
+const again = await first.attempt(2, [4, 2, 2]);
 assert.deepEqual(alike('an attempt before left a division', again), counts);
 assert.equal(again[0], JSON.parse(fs.readFileSync(earlier.file, 'utf8')).plan);
-assert.equal(plans(run), 1, 'a second division was made');
-
-run = new Run();
-counts = alike('a machine could not time the sample', await run.attempt(1, [2, 4, null]));
-assert.ok(counts[2] < counts[0], `a machine of unknown speed makes as much as the fastest: ${counts}`);
-run = new Run();
-counts = alike('a machine cannot tell its speed', await run.attempt(1, [2, 4, 2],
-  { upload: (one, name) => (one === 2 && name.includes('-speed-') ? 'lost' : ''), decideAfter: 500 }));
-assert.ok(counts[2] < counts[0], `a machine that told no speed makes as much as the fastest: ${counts}`);
-run = new Run();
-counts = alike('a machine tells its speed late', await run.attempt(1, [2, 4, 2], { starts: { 2: 1500 }, decideAfter: 500 }));
-assert.ok(counts[2] < counts[0], `a speed told after the division changed it: ${counts}`);
-for (const fate of ['answer', 'lost']) {
-  let failed = 0;
-  run = new Run();
-  alike(`the first upload of the division fails (${fate})`, await run.attempt(1, [2, 2, 4],
-    { upload: (one, name) => (isPlan(name) && !failed++ ? fate : '') }));
-  assert.ok(failed, 'no upload of the division failed');
-}
-// Only machine 0 divides.
-run = new Run();
-assert.deepEqual(await run.attempt(1, [2, 2, 4], { without: 0, decideAfter: 200, until: 2000 }), ['', ''], 'a machine divides in place of machine 0');
-assert.equal(plans(run), 0);
+assert.equal(plans(first), 1, 'a second division was made');
 
 // The products.
 const plan = '00000 0 shared A.lean\n00001 1 shared B.lean\n00002 1 shared C.lean\n00003 1 shared D.lean\n';

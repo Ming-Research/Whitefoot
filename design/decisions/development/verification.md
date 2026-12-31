@@ -395,6 +395,13 @@ Each module of a divided Lean build, formal or fast, is given to one machine; th
 - replaced: Building on each machine all that its targets import, with targets grouped by shared imports, was on main; the owner changed it, because the complete check must end as soon as it can (data: `research/investigations/test-economy/lean-build-once.md`).
 - rejected: an agent proposed tuning only target order and single moves; the architect rejected it for the owner, because moving one target can leave its dependencies on both machines, and the replay showed a gain for grouping (data: `research/investigations/test-economy/lean-formal-load.md`).
 
+### decision divided-lean-builds-follow-measured-speeds
+Each machine of a divided Lean build times the same small modules, and machine 0 divides the modules by these speeds for all; a machine that gets no division fails.
+- replaced: Dividing as if all machines were equally fast was on main; the architect changed it for the owner, because slow machines queued, and the build was forecast at about 1,180 s instead of 1,600 s (data: `research/investigations/test-economy/lean-machine-speeds.md`).
+- rejected: the overseer proposed a table of processor models; the architect rejected it for the owner, because machines of one model differ by about 30% and each new model would need an entry (data: `research/investigations/test-economy/lean-machine-speeds.md`).
+- rejected: the overseer proposed that each machine works out the division itself; the architect rejected it for the owner, because machines that saw different speeds could then follow two divisions.
+- rejected: an agent proposed only spreading the exchange of products over the build; the architect rejected it for the owner, because it was forecast to save about 30 s and slow machines would still queue (data: `research/investigations/test-economy/lean-machine-speeds.md`).
+
 ### decision wide-fast-lean-checks-build-on-the-machines-that-are-free
 A fast Lean check estimated at 600 s or more that waited under 30 s tries eight machines, six, then three, up to 96 fast jobs, else one, and `proof` judges it.
 - replaced: Trying six machines first was on main; the overseer changed it for the owner, because with each module made once three real checks are estimated at 806, 698 and 893 s on eight against 911, 790 and 1,032 s on six.

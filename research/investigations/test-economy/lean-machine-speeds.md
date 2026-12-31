@@ -80,7 +80,7 @@ by the kept times. Three of them were in the sample above. `Grammar` was not run
 four at once there: its one time in the build of the model stands in for it, and
 the sum then predicts the real speeds within 5%, in 4.2 to 6.9 s.
 
-## Replays
+## Replays before the change
 
 These are forecasts, calibrated on run 52986134722. The replay runs a division
 with four modules at once on each machine. The module times are those of that run
@@ -110,3 +110,87 @@ that, with a pause of 5 to 60 s, and pauses 5 s where every module left can have
 a piece of its own.
 
 `FlowRows` alone took 916 s on a 7763.
+
+## The change measured
+
+The same commit, `c5cdc67507`, was built from nothing on December 31, 2026, at
+the same time by the scripts of main at `56e1eb489a`
+([run 52998463929](https://github.com/Ming-Research/Whitefoot/actions/runs/52998463929))
+and by those that divide by speed
+([run 52998463903](https://github.com/Ming-Research/Whitefoot/actions/runs/52998463903)).
+Both passed every stage. GitHub gave them different machines.
+
+| | before | after |
+| --- | ---: | ---: |
+| machines | two 7763, two 8370C, 8573C, 9V74, two 9V45 | two 7763, two 9V74, 6973P-C, three 9V45 |
+| last module ended | 2,206 s | 2,056 s |
+| jobs of the parts | 2,172 to 2,248 s | 2,057 to 2,112 s |
+| modules made by the two 7763 | 491, 527 | 645, 610 |
+| their estimated seconds at equal speed | 3,335, 4,040 | 2,698, 2,976 |
+| longest queue of modules for a place on the 7763 | 84, 87 | 81, 127 |
+| longest queue on any 9V45 | 3 | 4 |
+| pieces of a machine | 77 to 83 | 85 to 107 |
+
+The time from the end of a module to Lake's line for it on a machine that took
+it, median and 90th percentile:
+
+| begun after | before | after |
+| ---: | ---: | ---: |
+| 0 s | 10.6 / 15.7 s | 17.5 / 30.4 s |
+| 400 s | 14.4 / 21.6 s | 17.6 / 30.5 s |
+| 800 s | 21.6 / 32.6 s | 14.8 / 22.9 s |
+| 1,200 s | 29.2 / 46.4 s | 14.4 / 24.5 s |
+| 1,600 s | 34.1 / 59.1 s | 15.4 / 24.6 s |
+| 1,800 s | 36.0 / 63.5 s | 8.5 / 21.1 s |
+
+It no longer grows. With room for about 109 pieces in 2,050 s a machine sends one
+every 19 s at best, so the median stays near 15 s, and it was over it in the
+first 800 s. A smaller spread than 1.25 gives no earlier end in the replays, and
+with 1.0 the pieces run out and the build ends 300 to 700 s later.
+
+**The sample** ([run 52998463962](https://github.com/Ming-Research/Whitefoot/actions/runs/52998463962)):
+on twelve machines the rule's four modules took 4.7 to 6.7 s and told the time of
+the 330 modules that all of them finished within 7%.
+
+**The wait.** With nothing to restore a machine waited 8 to 17 s for the
+division. Where it restored a kept build
+([run 52998463925](https://github.com/Ming-Research/Whitefoot/actions/runs/52998463925),
+36 to 68 s for the restore) it waited 0 to 1 s after that.
+
+## Why the gain is smaller than forecast
+
+This build is larger than that of run 52986134722, on which the forecasts were
+calibrated: at equal speed it is estimated at 1,299 s, and that one at 905 s. The
+chain of modules that ended last held 180 to 200 s of
+compiling in both runs, and about 1,500 s in the queues of the 7763.
+
+The division counts the compiling of modules only. Each machine also compiles
+and links the C code of about 2,650 modules, its own and those it takes. On the
+fast machines that took 1,400 to 1,500 s of processor time, about 0.55 s a module and nearly
+as much as compiling its own modules. All eight machines do this
+work alike, it runs beside the four compilations, and it weighs most on a slow
+machine: the two 7763 of the second run used 78% and 95% of their processors, the
+9V45 41% to 50%.
+
+A replay of this build from nothing that runs this work beside the four
+compilations, 0.95 estimated seconds a module, gives the queues of both runs and ends after 2,280 and 1,910 s against
+the 2,206 and 2,056 s measured. With a module's time off by 15% and a sample by
+5%, eight trials each, median and longest:
+
+| machines | before | pieces by progress only | speeds and progress |
+| --- | ---: | ---: | ---: |
+| those of the run after | 2,501 / 2,663 s | 2,388 / 2,603 s | 1,857 / 1,900 s |
+| those of the run before | 2,314 / 2,411 s | 2,250 / 2,281 s | 1,934 / 2,071 s |
+| those of run 52986134722 | 2,627 / 2,723 s | 2,342 / 2,559 s | 1,848 / 1,869 s |
+| six 7763, two 9V74 | 2,614 / 2,758 s | 2,335 / 2,553 s | 2,138 / 2,204 s |
+| eight 7763 | 2,572 / 2,624 s | 2,337 / 2,547 s | 2,493 / 2,586 s |
+| eight 9V45 | 1,668 / 1,696 s | 1,435 / 1,569 s | 1,522 / 1,584 s |
+
+The run after was slower than its replay, so these compare ways to divide and do
+not forecast a time.
+
+Counting the C code in the division was tried in the same replay, one trial a mix.
+With 0.5 s a module it ended 4% to 5% earlier on the machines of the two runs and about
+2% later on eight equal ones and on six 7763 with two 9V74, so the division does not
+count it. Doing that work once for all machines would remove about two fifths of
+the processor time of a divided build.
