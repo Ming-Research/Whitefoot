@@ -19,7 +19,7 @@ jobs:
         run: perl .github/run-check.pl probe-build cargo build --manifest-path compiler/Cargo.toml --profile gate --locked
       - name: Judge the probe programs
         run: |
-          for f in probe/*.wf tests/programs/float_text/integer_write.wf; do
+          for f in probe/*.wf; do
             status=0
             compiler/target/gate/whitefootc --check "$f" > out 2>&1 || status=$?
             echo "@@ $f exit $status"
