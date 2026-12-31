@@ -41,7 +41,7 @@ over three machines, so that nearly every import comes from another machine:
   of 16 modules for the parts. Each was compiled on one machine and no module
   was compiled for another machine. An upload took 0.6 to 1.2 s, and finding
   and unpacking one 0.1 to 0.8 s after a look every 2 s. A machine uploads at
-  most every 10 s, which is most of the wait. Lake ran with 2,104 or more
+  most every 10 s, which is most of the wait. Lake ran with 2,116
   threads and the stage used at most 534 MiB.
 - [A proof that fails on one machine](https://github.com/Ming-Research/Whitefoot/actions/runs/52914211180).
   The other two reported the same error at the same place, left out what
