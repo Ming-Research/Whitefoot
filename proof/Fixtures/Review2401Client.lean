@@ -1,56 +1,15 @@
-import Whitefoot.SafetyProof.HostTable
+import Whitefoot.SafetyProof.HostFinish
 import Fixtures.FirstLaunch
 
 namespace Probe.Review2401Client
 open Kernel Kernel.CallProof Kernel.MemberEntry
 
--- Local copies from dfac4820c7, SourceFirst.lean. No change to either branch.
 variable {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
   {env : Env} {permits : HostPermits} {m b : Machine SourcePt} {y : StrandId} {k : MemberKey}
 
-/-- One cut of the installed child's row. The launch and its prefix
-share both endpoints even when the launch is the last step. -/
-structure FirstCut (w : Witness R) (src : SourceProgram) (start : EntryStart)
-    (received : start.Formed) (env : Env) (m b : Machine SourcePt) (y : StrandId)
-    (k : MemberKey) (row : Row SourcePt) where
-  ms : Nat → Machine SourcePt
-  p : Nat
-  j : Nat
-  run : RunTo (R.started src start received) env ms p
-  last : ms p = m
-  post : ms (j+1) = b
-  st : Strand SourcePt
-  g : Frame SourcePt
-  es : Launch.Entries SourcePt
-  cs : List Cell
-  q : SourcePt
-  launch : MemberLaunch (R.started src start received) env ms p j st g es cs q y k
-  batch : SourceBatch (R.started src start received) (ms j) b st g es cs q
-  layers : Layers (R.started src start received) env (R.judges src) (R.views src) ms p j y
-  edge : Edge (R.started src start received) env (R.judges src) (R.views src) m (ms j) b st.id y k
-  values : BirthValues w src start received run launch
-  answer : (R.judges src).obligations
-    ((viewsAt (R.started src start received) (R.views src) m k.origin k.site).member k.index) = .proved
-  child : Strand SourcePt
-  f : Frame SourcePt
-  lookup : b.strand? y = some child
-  frames : child.frames = [f]
-  t : Store
-  events : List RowEvent
-  path : RowPrefix child.reach (Code.rowAt (R.started src start received) f.point f.act)
-    b.store row t events
-
-def HostAtFinish (w : Witness R) (src : SourceProgram) (start : EntryStart)
-    (received : start.Formed) (env : Env) (m b : Machine SourcePt) (y : StrandId) (k : MemberKey) : Prop :=
-  ∀ fn args dest ps q, ∀ c : FirstCut w src start received env m b y k
-        (.finish (.host fn args false dest ps q)),
-      ∃ caller offset target writes ends,
-        (R.params src).target caller offset = some target ∧ target.kind = .host fn writes ends ∧
-        ∀ sig ty written d, R.declaration src target.name = some (sig, ty, written) →
-          (R.stateParams src).declared target.name = some d →
-          DeclarationAgrees R src target sig ty written d →
-          ∃ params targets, HostPassed (R.setting src) sig args ps params targets ∧
-            HostSlots (R.setting src) c.child (c.child.reached dest) ty targets c.t
+-- Use the joined interface directly so a change to the callback is checked here.
+#check Kernel.MemberEntry.sourceHostOperands
+#print axioms Kernel.MemberEntry.sourceHostOperands
 
 -- Give the actual callback its two fixed lookups, getting the slots from
 -- a separately supplied host-cut proof. Test this last input below.
@@ -101,4 +60,80 @@ example (p : Place) (allowed : List ObjId) :
 #print axioms bindings
 #print axioms Edge.hostSource
 #print axioms hostSeparation
+-- Use the same witness through the general launch and first-run client.
+theorem fromSource (w : Witness R)
+    (decls : DeclarationsAgree R src) (agree : HostArgumentsAgree R src env start)
+    (prepare : LaunchPreparation w src start received env m b y k)
+    (evaluate : PrefixEvaluation w src start received env m b y k)
+    (homes : EnclosingHomes w src start received env m b y k)
+    (typed : ∀ a u, R.ownType src a = some u → ∀ v, (R.setting src).typed v a = fitsTy (R.cells src) u v)
+    (history : HostHistory w src start received env m b y k)
+    (accepted : R.Accepts src) (base : R.TrustedBase permits src env start)
+    (names : ReaderNames (R.code src).base.params (R.code src).base.source)
+    (past : PrefixInduction.Before (R.started src start received) env (fun u => ¬ Race u.trace ∧ Prior u) m)
+    (birth : MemberStart (R.started src start received) env m y k b)
+    (bodies : ReadBodies.ReadBodies R.BodyTy)
+    (release : (R.params src).release = releaseParam (R.cells src) bodies.edge)
+    (remaining : (R.params src).remaining = fun pt act _ => bodies.remaining (R.cells src) pt act)
+    (texts : ReaderTexts (R.code src).base.params (R.code src).base.source)
+    (stay : MembersStayInRegion (R.code src))
+    (calls : CallsDeclareWaits (R.code src).base.params (R.code src).base.source = true)
+    (tells : ViewsTellWaits (R.code src) (R.views src))
+    (formed : SitesFormed (R.code src))
+    (members : ViewsHaveTheirMembers (R.code src) (R.judges src) (R.views src))
+    (proved : (R.judges src).obligations
+      ((viewsAt (R.started src start received) (R.views src) m k.origin k.site).member k.index) = .proved) :
+    ∃ ms p j, ∃ run : RunTo (R.started src start received) env ms p,
+      ms p = m ∧ ms (j+1) = b ∧
+      Layers (R.started src start received) env (R.judges src) (R.views src) ms p j y ∧
+      ∃ st g es cs q, ∃ L : MemberLaunch (R.started src start received) env ms p j st g es cs q y k,
+        SourceBatch (R.started src start received) (ms j) b st g es cs q ∧
+        BirthValues w src start received run L ∧
+        ∃ child f n, b.strand? y = some child ∧ child.frames = [f] ∧ f.act = (y,0) ∧
+          es[k.index]?.map Prod.fst = some f.point ∧ FirstRun (R.started src start received) env b n y child f := by
+  have checks : WaitPoints.Checks (R.code src) (R.typing src) :=
+    ⟨(sourceBirth w accepted base names past birth).1, formed, texts, stay, calls⟩
+  exact sourceFirstFromCuts w decls agree prepare evaluate homes
+    (sourceHostOperands w accepted checks tells names past prepare typed history)
+    accepted base names past birth bodies release remaining texts stay calls tells formed members proved
+
+#print axioms fromSource
 end Probe.Review2401Client
+
+namespace Probe.ReviewHostStorage
+open Kernel Kernel.MemberEntry
+
+private def obj : ObjId := ([],0)
+private def state : Place := ⟨.state obj, []⟩
+private def start : Store := { roots := [(state.root,.owned .unit)] }
+private def starter (ro : Bool) : Strand SourcePt :=
+  { id := [], frames := [], holding := [obj], readOnly := ro }
+
+-- The same initial storage and read access work in both openings.
+-- Only one permits an actual host write.
+example {T : Type} [DecidableEq T] (tc : TypeCells T) (t : T) :
+    Occupied tc start (fun _ => some t) [] state t :=
+  ⟨rfl,⟨.unit,rfl⟩,by simp⟩
+
+#guard ({ kind := .read, place := state } : Access).admitted (starter true).reach.holding
+#guard !({ kind := .write, place := state } : Access).admitted (starter true).writes
+#guard ({ kind := .write, place := state } : Access).admitted (starter false).writes
+example : InOpening (starter false) state := .inr ⟨obj,[],rfl,rfl,rfl⟩
+example : ¬ InOpening (starter true) state := by
+  rintro (⟨_,_,bad⟩ | ⟨_,_,_,_,bad⟩) <;> cases bad
+
+-- A successful opening says nothing about a slot's continued existence.
+private def part := state.below [0]
+example : InOpening (starter false) part := .inr ⟨obj,[],rfl,rfl,rfl⟩
+#guard !start.placeExists part
+
+-- Even a live, writable slot at birth disappears after taking its parent.
+private def array : Store := {roots := [(state.root,.owned (.fullArray [.unit]))]}
+private def slot := state.below (Layout.slotPath 0)
+#guard array.placeExists slot && (array.get? slot).isSome
+#guard ({kind := .write, place := slot} : Access).admitted (starter false).writes
+#guard match array.put state none with
+  | some later => later.placeExists state && !later.placeExists slot
+  | none => false
+
+end Probe.ReviewHostStorage

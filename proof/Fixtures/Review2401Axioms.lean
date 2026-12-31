@@ -1,3 +1,7 @@
+import Fixtures.Review2401
+import Fixtures.Review2401Reading
+import Fixtures.Review2401Client
+import Whitefoot.SafetyProof.HostFinish
 import Lean
 import Fixtures.FirstHostOperands
 import Fixtures.FirstLaunch
@@ -41,7 +45,8 @@ open Lean Elab Command
 elab "#review_axioms" : command => do
   let env ← getEnv
   let standard := [``propext, ``Classical.choice, ``Quot.sound]
-  let reviewed : List Name := [`Fixtures.FirstHostOperands,`Fixtures.FirstLaunch,`Fixtures.FirstWrite,`Fixtures.HostArray,`Fixtures.HostCallViews,`Fixtures.HostComparison,`Fixtures.HostDestinations,`Fixtures.HostEntry,`Fixtures.HostReading,`Fixtures.MemberFirst,`Whitefoot.DescribeProof.PassedEntry,`Whitefoot.DescribeProof.RowCalls,`Whitefoot.SafetyProof.FirstControl,`Whitefoot.SafetyProof.FirstCopies,`Whitefoot.SafetyProof.FirstDestination,`Whitefoot.SafetyProof.FirstHost,`Whitefoot.SafetyProof.FirstLaunch,`Whitefoot.SafetyProof.FirstReturn,`Whitefoot.SafetyProof.FirstScope,`Whitefoot.SafetyProof.FirstShare,`Whitefoot.SafetyProof.HostBindings,`Whitefoot.SafetyProof.HostComparison,`Whitefoot.SafetyProof.HostCut,`Whitefoot.SafetyProof.HostDestinations,`Whitefoot.SafetyProof.HostEntry,`Whitefoot.SafetyProof.HostInstance,`Whitefoot.SafetyProof.HostRelocation,`Whitefoot.SafetyProof.HostSource,`Whitefoot.SafetyProof.HostTable,`Whitefoot.SafetyProof.LaunchBatch,`Whitefoot.SafetyProof.MemberControl,`Whitefoot.SafetyProof.MemberControlOrder,`Whitefoot.SafetyProof.MemberFirst,`Whitefoot.SafetyProof.MemberOccurrence,`Whitefoot.SafetyProof.SourceFirst]
+  let reviewed : List Name := [`Fixtures.Review2401,`Fixtures.Review2401Reading,`Fixtures.Review2401Client,
+    `Whitefoot.SafetyProof.HostEvaluation,`Whitefoot.SafetyProof.HostStorage,`Whitefoot.SafetyProof.HostSelection,`Whitefoot.SafetyProof.HostFinish,`Fixtures.FirstHostOperands,`Fixtures.FirstLaunch,`Fixtures.FirstWrite,`Fixtures.HostArray,`Fixtures.HostCallViews,`Fixtures.HostComparison,`Fixtures.HostDestinations,`Fixtures.HostEntry,`Fixtures.HostReading,`Fixtures.MemberFirst,`Whitefoot.DescribeProof.PassedEntry,`Whitefoot.DescribeProof.RowCalls,`Whitefoot.SafetyProof.FirstControl,`Whitefoot.SafetyProof.FirstCopies,`Whitefoot.SafetyProof.FirstDestination,`Whitefoot.SafetyProof.FirstHost,`Whitefoot.SafetyProof.FirstLaunch,`Whitefoot.SafetyProof.FirstReturn,`Whitefoot.SafetyProof.FirstScope,`Whitefoot.SafetyProof.FirstShare,`Whitefoot.SafetyProof.HostBindings,`Whitefoot.SafetyProof.HostComparison,`Whitefoot.SafetyProof.HostCut,`Whitefoot.SafetyProof.HostDestinations,`Whitefoot.SafetyProof.HostEntry,`Whitefoot.SafetyProof.HostInstance,`Whitefoot.SafetyProof.HostRelocation,`Whitefoot.SafetyProof.HostSource,`Whitefoot.SafetyProof.HostTable,`Whitefoot.SafetyProof.LaunchBatch,`Whitefoot.SafetyProof.MemberControl,`Whitefoot.SafetyProof.MemberControlOrder,`Whitefoot.SafetyProof.MemberFirst,`Whitefoot.SafetyProof.MemberOccurrence,`Whitefoot.SafetyProof.SourceFirst]
   for root in [`Whitefoot, `Fixtures] do
     let mut checked : Nat := 0
     for i in [0:env.header.moduleNames.size] do

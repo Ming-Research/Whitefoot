@@ -19,10 +19,11 @@ variable {R : Reader} {src : SourceProgram} {start : EntryStart} {received : sta
 of member relocation. The argument list precedes any reconstruction
 from the store left by the row. -/
 structure CapturedHost (R : Reader) (src : SourceProgram) (f : Frame SourcePt)
-    (fn : HostFn) (args : List Owned) (dest : Place) (ps : List Place) (q : SourcePt) where
+    (fn : HostFn) (args : List Owned) (dest : Place) (ps : List Place) (q : SourcePt) (cut : HostSource.Cut) where
   member : MemberAt
   caller : SourceFn
   info : PosInfo
+  scope : List (String × String)
   stmt : Tree
   expr : Tree
   target : CallTarget
@@ -36,7 +37,7 @@ structure CapturedHost (R : Reader) (src : SourceProgram) (f : Frame SourcePt)
   role : f.point.caller = some (.member member)
   function : (R.source src).fn? f.point.fn = some caller
   position : posInfo caller f.point.pos = some info
-  carried : SourceStarts.Carries info.scope info.stmt stmt
+  carried : HostSource.ScopeAt info f.point stmt scope
   site : DescribeProof.RowCall stmt expr
   instanceAt : instanceOf? (R.params src) (R.source src) f.point.fn none expr = some (target, trees)
   token : ∃ ck tok, expr.kids = [.node "call" ck] ∧
@@ -46,7 +47,8 @@ structure CapturedHost (R : Reader) (src : SourceProgram) (f : Frame SourcePt)
   kind : target.kind = .host fn writes false
   waits : target.waits = false
   pass : passArgs target.params held = .ok bound
-  result : HostSource.Result (R.params src) (R.source src) f.point.fn f.act stmt target trees original held
+  result : HostSource.Result (R.code src).marking.base.params (R.source src) f.point.fn f.act stmt target trees original held
+    member scope info.fuel cut
   owned : (held.filterMap fun | .owned v => some v | _ => none) = args
   place : member.place f.act original = dest
   places : (writes.flatMap fun x =>
@@ -60,22 +62,22 @@ theorem Edge.captureHost
     (lookup : b.strand? y = some child) (frames : child.frames = [f])
     (path : RowPrefix child.reach (Code.rowAt (R.started src start received) f.point f.act) b.store
       (.finish (.host fn args false dest ps q)) t events) :
-    Nonempty (CapturedHost R src f fn args dest ps q) := by
+    Nonempty (CapturedHost R src f fn args dest ps q ⟨child.reach,b.store,t,events⟩) := by
   obtain ⟨w, original, raw, next, role, point, place, places, resume⟩ :=
     edge.hostSource checks tells lookup frames path
-  obtain ⟨caller, info, stmt, function, position, carried, record⟩ := point
+  obtain ⟨caller, info, stmt, scope, function, position, carried, record⟩ := point
   obtain ⟨expr, target, trees, writes, held, bound, site, inst, kind, waits, pass, result, owned, eq⟩ := record
   obtain ⟨ck, _, kids, _, _, atCall⟩ := DescribeProof.instance_shape inst
   unfold Kernel.instanceAt at atCall
   obtain ⟨tok, token, found⟩ := Option.bind_eq_some_iff.mp atCall
   subst raw
-  exact ⟨⟨w, caller, info, stmt, expr, target, trees, writes, held, bound, original, next, tok.start,
+  exact ⟨⟨w, caller, info, scope, stmt, expr, target, trees, writes, held, bound, original, next, tok.start,
     role, function, position, carried, site, inst, ⟨ck, tok, kids, token, rfl⟩, found, kind, waits, pass,
     result, owned, place, places, resume⟩⟩
 
 /-- Use only the declarations returned at this offset. Both the names and
 types stay on the same entries when their addresses change. -/
-theorem CapturedHost.passed (c : CapturedHost R src f fn args dest ps q)
+theorem CapturedHost.passed {cut : HostSource.Cut} (c : CapturedHost R src f fn args dest ps q cut)
     {sig ty written d} (ag : DeclarationAgrees R src c.target sig ty written d) :
     ∃ params targets, HostPassed (R.setting src) sig args ps params targets ∧
       params.map (·.held) = c.held.map (c.member.held f.act) := by
@@ -98,7 +100,7 @@ theorem Edge.hostTable
     (path : RowPrefix child.reach (Code.rowAt (R.started src start received) f.point f.act) b.store
       (.finish (.host fn args false dest ps q)) t events)
     (decls : DeclarationsAgree R src) (agree : HostArgumentsAgree R src env start) :
-    ∃ c : CapturedHost R src f fn args dest ps q, ∃ sig ty written d params targets,
+    ∃ c : CapturedHost R src f fn args dest ps q ⟨child.reach,b.store,t,events⟩, ∃ sig ty written d params targets,
       R.declaration src c.target.name = some (sig, ty, written) ∧
       (R.stateParams src).declared c.target.name = some d ∧
       DeclarationAgrees R src c.target sig ty written d ∧
@@ -154,7 +156,7 @@ theorem Edge.hostBindingResult {ms : Nat → Machine SourcePt} {p j : Nat}
     (path : RowPrefix child.reach (Code.rowAt (R.started src start received) f.point f.act)
       (ms (j+1)).store (.finish (.host fn args false dest ps q)) t events)
     (outer : ∀ w, g.point.inside = some w → ∀ n, w.home g.act n ∈ (ms j).store.acts)
-    (c : CapturedHost R src f fn args dest ps q)
+    (c : CapturedHost R src f fn args dest ps q ⟨child.reach,(ms (j+1)).store,t,events⟩)
     (whole : ∃ name, c.original = Place.binding f.act name) :
     (∀ v, Writable t child.writes (child.reached dest) (.owned v)) ∧
       ∀ z : Place, z.covers dest = true → z = dest := by
@@ -282,7 +284,7 @@ theorem exchangedOutside (w : MemberAt) (a : ActId)
 theorem CapturedHost.comparisonHeld {ms : Nat → Machine SourcePt} {p j : Nat}
     {st : Strand SourcePt} {g : Frame SourcePt} {es : Launch.Entries SourcePt}
     {cs : List Cell} {next : SourcePt}
-    (c : CapturedHost R src f fn args dest ps q)
+    {cut : HostSource.Cut} (c : CapturedHost R src f fn args dest ps q cut)
     (run : RunTo (R.started src start received) env ms p)
     (L : MemberLaunch (R.started src start received) env ms p j st g es cs next y k)
     (names : ReaderNames (R.code src).base.params (R.code src).base.source)
@@ -345,7 +347,7 @@ theorem Edge.hostCompared {ms : Nat → Machine SourcePt} {p j : Nat}
     (atSite : (body.node (w.views.node i n)).callSite? = some site)
     {tyOf : R.BodyTy → (R.setting src).Ty} {spelling : List String}
     {entry : Store} :
-    ∃ c : CapturedHost R src f fn args dest ps q, ∃ sig ty written d formal,
+    ∃ c : CapturedHost R src f fn args dest ps q ⟨child.reach,(ms (j+1)).store,t,events⟩, ∃ sig ty written d formal,
     boundaryOf (R.functions src) site.callee = some formal ∧
     R.declaration src c.target.name = some (sig, ty, written) ∧
     (R.stateParams src).declared c.target.name = some d ∧

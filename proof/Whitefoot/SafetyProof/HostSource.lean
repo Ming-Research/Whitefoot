@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.SafetyProof.HostCut
+public import Whitefoot.SafetyProof.HostEvaluation
 public import Whitefoot.SafetyProof.HostInstance
 
 @[expose] public section
@@ -14,86 +14,119 @@ variable {prm : RowParams} {src : Source} {act : ActId} {scope : List (String ×
   {fuel : Nat} {s e : Tree} {caller : String} {t : CallTarget} {ts : List Tree}
   {resume : Option SourcePt}
 
-/-- A normal result has a binding. An update enters with the old
-destination value at the head, ahead of the remaining operands. -/
-def Result (prm : RowParams) (src : Source) (caller : String) (act : ActId)
-    (s : Tree) (target : CallTarget) (ts : List Tree) (dest : Place) (hs : List Held) : Prop :=
-  (∃ name, dest = Place.binding act name) ∨
-  ∃ u first v rest, targetUpdateOf? prm src caller s = some u ∧ u.target = target ∧
-    ts = first :: u.rest ∧ updatedPlace? first = some (u.place, u.moves) ∧ hs = v :: rest
+def Mode (prm : RowParams) (src : Source) (caller : String) (act : ActId)
+    (s : Tree) (target : CallTarget) (ts : List Tree) : Place ⊕ TargetUpdate → Prop
+  | .inl d => ∃ name, d = Place.binding act name ∧
+      (s.prod ≠ "set_stmt" ∨ targetUpdateOf? prm src caller s = none)
+  | .inr u => ∃ first, targetUpdateOf? prm src caller s = some u ∧ u.target = target ∧
+      ts = first :: u.rest ∧ updatedPlace? first = some (u.place, u.moves) ∧ s.prod = "set_stmt"
 
-def Recorded (prm : RowParams) (src : Source) (caller : String) (act : ActId)
-    (s : Tree) : Control SourcePt → Prop
-  | .host fn args waits dest ps _ =>
-    ∃ e t ts writes hs xs, RowCall s e ∧ instanceOf? prm src caller none e = some (t, ts) ∧
-      t.kind = .host fn writes false ∧ t.waits = waits ∧ passArgs t.params hs = .ok xs ∧
-      Result prm src caller act s t ts dest hs ∧
-      (hs.filterMap fun | .owned v => some v | _ => none) = args ∧
-      writes.flatMap (fun x => (((boundArgs (referencesOf t.params) xs).lookup x).bind
-        (·.targets)).getD []) = ps
+/-- The same evaluation returns both the result position and every
+argument. For an update this includes the old value of the first place. -/
+def Result (prm : RowParams) (src : Source) (caller : String) (act : ActId)
+    (s : Tree) (target : CallTarget) (ts : List Tree) (dest : Place) (hs : List Held)
+    (w : MemberAt) (scope : List (String × String)) (fuel : Nat) (cut : Cut) : Prop :=
+  ∃ mode, Mode prm src caller act s target ts mode ∧
+    Gives w act cut (operands prm src act scope fuel ts mode fun x => .finish (.goto x)) (dest,hs)
+
+private def Quiet : Control SourcePt → Prop
+  | .host .. => False
   | _ => True
 
-private theorem enter (site : RowCall s e) (inst : instanceOf? prm src caller none e = some (t, ts))
-    {dest hs} (result : Result prm src caller act s t ts dest hs) :
-    RowFinishes (Recorded prm src caller act s) (enterTarget (fun q _ => q) t hs dest resume) :=
-  finishes_enterTarget inst (fun _ _ _ _ _ => True.intro)
-    (fun _ writes xs _ kind pass => ⟨e, t, ts, writes, hs, xs, site, inst, kind, rfl, pass, result, rfl, rfl⟩)
-    (fun _ _ _ _ => True.intro)
+private def Form (prm : RowParams) (src : Source) (caller : String) (act : ActId)
+    (s : Tree) (scope : List (String × String)) (fuel : Nat) (row : Row SourcePt) : Prop :=
+  RowFinishes Quiet row ∨ ∃ e t ts mode resume,
+    RowCall s e ∧ instanceOf? prm src caller none e = some (t, ts) ∧
+    Mode prm src caller act s t ts mode ∧
+    row = operands prm src act scope fuel ts mode fun v =>
+      enterTarget (fun q _ => q) t v.2 v.1 resume
 
 private theorem direct (site : RowCall s e) (inst : instanceOf? prm src caller none e = some (t, ts))
-    {name : String} : RowFinishes (Recorded prm src caller act s)
+    (ordinary : s.prod ≠ "set_stmt" ∨ targetUpdateOf? prm src caller s = none)
+    {name : String} : Form prm src caller act s scope fuel
       (targetRow (fun q _ => q) prm src act scope fuel t ts (Place.binding act name) resume) :=
-  RowFinishes.of_withAtoms fun _ => enter site inst (.inl ⟨_, rfl⟩)
+  Or.inr ⟨e,t,ts,.inl (Place.binding act name),resume,site,inst,⟨name,rfl,ordinary⟩,rfl⟩
 
 private theorem tuple (kind : s.prod = "let_stmt")
     (form : (formOf s).map (·.2) = some "tuple")
     (found : ((s.kids.find? (·.prod == "call")).bind fun c => instanceOf? prm src caller none (.node "expr" [c])) =
-      some (t, ts)) {name : String} : RowFinishes (Recorded prm src caller act s)
+      some (t, ts)) {name : String} : Form prm src caller act s scope fuel
       (targetRow (fun q _ => q) prm src act scope fuel t ts (Place.binding act name) resume) := by
   obtain ⟨c, call, inst⟩ := Option.bind_eq_some_iff.mp found
-  exact direct (.tuple kind form call) inst
+  exact direct (.tuple kind form call) inst (.inl (by rw [kind]; decide))
 
 private theorem update {u : TargetUpdate} (kind : s.prod = "set_stmt")
-    (found : targetUpdateOf? prm src caller s = some u) : RowFinishes (Recorded prm src caller act s)
+    (found : targetUpdateOf? prm src caller s = some u) : Form prm src caller act s scope fuel
       (targetUpdateRow (fun q _ => q) prm src act scope fuel u resume) := by
   obtain ⟨expr, first, atStmt, inst, updated, _⟩ := CallTaken.target_update found
-  unfold targetUpdateRow takeUpdated
-  refine RowFinishes.of_withPlace fun _ => ?_
+  exact .inr ⟨expr,u.target,first :: u.rest,.inr u,resume,.assigned kind atStmt,inst,
+    ⟨first,found,rfl,rfl,updated,kind⟩,rfl⟩
+
+private theorem formIte {c : Prop} [Decidable c] {x y : Row SourcePt}
+    (yes : c → Form prm src caller act s scope fuel x)
+    (no : ¬c → Form prm src caller act s scope fuel y) :
+    Form prm src caller act s scope fuel (if c then x else y) := by
   split
-  · exact .consume _ _ fun v => RowFinishes.of_withAtoms fun hs =>
-      enter (.assigned kind atStmt) inst (.inr ⟨u, first, v, hs, found, rfl, rfl, updated, rfl⟩)
-  · exact .read _ _ fun v => RowFinishes.of_withAtoms fun hs =>
-      enter (.assigned kind atStmt) inst (.inr ⟨u, first, v, hs, found, rfl, rfl, updated, rfl⟩)
+  · exact yes (by assumption)
+  · exact no (by assumption)
 
 set_option maxHeartbeats 5000000 in
 private theorem statement (prm : RowParams) (src : Source) (pt : SourcePt) (act : ActId)
     (f : SourceFn) (pi : PosInfo) :
-    RowFinishes (Recorded prm src pt.fn act pi.stmt) (stmtRow (fun q _ => q) prm src posInfo pt act f pi) := by
+    Form prm src pt.fn act pi.stmt pi.scope pi.fuel (stmtRow (fun q _ => q) prm src posInfo pt act f pi) := by
   simp only [stmtRow, routeReturn, callRow, updateRow, takeUpdated, ObjectOp.apply]
-  refine RowFinishes.of_ite (fun _ => ?_) (fun _ => ?_)
+  refine formIte (fun _ => ?_) (fun _ => ?_)
   repeat' first
+    | (left; exact RowFinishes.outside _)
+    | (left; exact RowFinishes.finish _ True.intro)
+    | (left; apply RowFinishes.of_edge <;> intros <;> trivial)
     | exact RowFinishes.outside _
     | exact RowFinishes.finish _ True.intro
     | (apply RowFinishes.of_edge <;> intros <;> trivial)
-    | (with_reducible show RowFinishes _ (targetRow _ _ _ _ _ _ _ _ _ _)
+    | (with_reducible show Form _ _ _ _ _ _ _ (targetRow _ _ _ _ _ _ _ _ _ _)
        first
          | exact direct (.tuple (by assumption) (by simp only [*, Option.map_some]) (by assumption))
              (by assumption)
+             (.inl (by rw [show pi.stmt.prod = "let_stmt" from by assumption]; decide))
          | exact direct (.value (by assumption) (by assumption) (by assumption)) (by assumption)
+             (.inl (by rw [show pi.stmt.prod = "let_stmt" from by assumption]; decide))
          | exact direct (.bound (by assumption) (by assumption) (by assumption) (by assumption))
              (by assumption)
+             (.inl (by rw [show pi.stmt.prod = "let_stmt" from by assumption]; decide))
          | exact direct (.passed (by assumption) (by assumption) (by assumption) (by assumption))
              (by assumption)
+             (.inl (by rw [show pi.stmt.prod = "let_stmt" from by assumption]; decide))
          | exact direct (.tested (.inl (by assumption)) (by assumption)) (by assumption)
+             (.inl (by rw [show pi.stmt.prod = "if_stmt" from by assumption]; decide))
          | exact direct (.tested (.inr (.inl (by assumption))) (by assumption)) (by assumption)
+             (.inl (by rw [show pi.stmt.prod = "match_stmt" from by assumption]; decide))
          | exact direct (.tested (.inr (.inr (.inl (by assumption)))) (by assumption)) (by assumption)
-         | exact direct (.assigned (by assumption) (by assumption)) (by assumption)
+             (.inl (by rw [show pi.stmt.prod = "value_if" from by assumption]; decide))
+         | exact direct (.assigned (by assumption) (by assumption)) (by assumption) (.inr (by assumption))
          | exact direct (.given (by assumption) (by assumption)) (by assumption)
+             (.inl (by rw [show pi.stmt.prod = "give_stmt" from by assumption]; decide))
          | exact direct (.alone (by assumption) (by assumption)) (by assumption)
+             (.inl (by rw [show pi.stmt.prod = "expr_stmt" from by assumption]; decide))
          | exact direct (.returned (by assumption) (by assumption)) (by assumption)
+             (.inl (by rw [show pi.stmt.prod = "return_stmt" from by assumption]; decide))
          | exact tuple (by assumption) (by simp only [*, Option.map_some]) (by assumption))
-    | (with_reducible show RowFinishes _ (targetUpdateRow _ _ _ _ _ _ _ _)
+    | (with_reducible show Form _ _ _ _ _ _ _ (targetUpdateRow _ _ _ _ _ _ _ _)
        exact update (by assumption) (by assumption))
+    | (left; apply RowFinishes.of_startTargetRow <;> intros <;> trivial)
+    | (left; apply RowFinishes.of_tailRow <;> intros <;> trivial)
+    | (left; apply RowFinishes.of_propagateCont <;> intro)
+    | (left; apply RowFinishes.of_takeHeld; intro)
+    | (left; apply RowFinishes.of_takeOne; intro)
+    | (left; apply RowFinishes.of_writeAll)
+    | (left; apply RowFinishes.write)
+    | (left; apply RowFinishes.consume; intro)
+    | (left; apply RowFinishes.read; intro)
+    | (left; apply RowFinishes.of_withArgs; intro)
+    | (left; with_reducible refine RowFinishes.of_withHandles ?_; intro)
+    | (left; apply RowFinishes.of_withPlace; intro)
+    | (left; apply RowFinishes.of_withAtom; intro)
+    | (left; apply RowFinishes.of_withExpr; intro)
+    | (left; apply RowFinishes.of_withExprs; intro)
     | (apply RowFinishes.of_startTargetRow <;> intros <;> trivial)
     | (apply RowFinishes.of_tailRow <;> intros <;> trivial)
     | (apply RowFinishes.of_propagateCont <;> intro)
@@ -112,35 +145,31 @@ private theorem statement (prm : RowParams) (src : Source) (pt : SourcePt) (act 
     | dsimp only
     | split
 
-/-- A member cannot execute a return list. The other two statement
-forms retain the original position even when a part move rewrites it. -/
-def AtPoint (c : SiteCode) (pt : SourcePt) (act : ActId) : Control SourcePt → Prop
-  | .host fn args waits dest ps next =>
-    ∃ f pi s, c.base.source.fn? pt.fn = some f ∧ posInfo f pt.pos = some pi ∧
-      SourceStarts.Carries pi.scope pi.stmt s ∧
-      Recorded c.base.params c.base.source pt.fn act s (.host fn args waits dest ps next)
-  | _ => True
 
-private theorem plain {c : SiteCode} {pt : SourcePt} {w : MemberAt}
+def ScopeAt (pi : PosInfo) (pt : SourcePt) (s : Tree) (scope : List (String × String)) : Prop :=
+  (s = pi.stmt ∧ scope = pi.scope) ∨ ∃ m, partMove? pi.scope pi.stmt = some m ∧
+    s = m.stmt ∧ scope = m.names pt.pos ++ pi.scope
+
+private def AtRow (c : SiteCode) (pt : SourcePt) (act : ActId) (row : Row SourcePt) : Prop :=
+  RowFinishes Quiet row ∨ ∃ f pi s scope, c.base.source.fn? pt.fn = some f ∧
+    posInfo f pt.pos = some pi ∧ ScopeAt pi pt s scope ∧
+    Form c.marking.base.params c.base.source pt.fn act s scope pi.fuel row
+
+private theorem source {c : SiteCode} {pt : SourcePt} {w : MemberAt}
     (stay : MembersStayInRegion c) (inside : c.InMember w pt) (act : ActId) :
-    RowFinishes (AtPoint c pt act) (c.marking.plainRow { pt with caller := none } act) := by
-  refine c.marking.plainRow_finishes _ _ ?_ (fun _ => True.intro) (fun _ _ _ _ => True.intro)
+    AtRow c pt act (sourceRowOf c.marking.base.params c.base.source posInfo { pt with caller := none } act) := by
   obtain ⟨member, near, within⟩ := inside
   let p : SourcePt := { pt with caller := none }
-  change RowFinishes _ (sourceRowOf c.marking.base.params c.base.source posInfo p act)
+  change AtRow c pt act (sourceRowOf c.marking.base.params c.base.source posInfo p act)
   unfold sourceRowOf sourceRowWith
   have caller : p.caller = none := rfl
   cases fn : c.base.source.fn? p.fn with
-  | none => simp only [caller]; exact .outside _
+  | none => simp only [caller]; exact .inl (.outside _)
   | some f =>
     cases info : posInfo f p.pos with
-    | none => simp only [caller, info]; exact .outside _
+    | none => simp only [caller, info]; exact .inl (.outside _)
     | some pi =>
       simp only [caller, info]
-      have lift : ∀ s, SourceStarts.Carries pi.scope pi.stmt s →
-          ∀ ctl, Recorded c.marking.base.params c.base.source p.fn act s ctl → AtPoint c pt act ctl := by
-        intro s carries ctl h
-        cases ctl <;> first | exact True.intro | exact ⟨f, pi, s, fn, info, carries, h⟩
       split
       · rename_i stage
         unfold posInfo at info
@@ -148,15 +177,85 @@ private theorem plain {c : SiteCode} {pt : SourcePt} {w : MemberAt}
         exact (WaitCalls.no_member_return stay member (near.symm.trans fn) within here
           (.inl (OwedRows.listStage_return stage).1)).elim
       · split
-        · exact (statement _ _ _ _ _ _).mono (lift _ (.inl rfl))
+        · exact .inr ⟨f,pi,_,_,fn,info,.inl ⟨rfl,rfl⟩,statement _ _ p act f pi⟩
         · rename_i m moved
           split
-          · exact holdRow_scope fun _ => True.intro
-          · exact (statement _ _ _ _ _ _).mono (lift _ (.inr ⟨m, moved, rfl⟩))
+          · left; exact holdRow_scope fun _ => True.intro
+          · exact .inr ⟨f,pi,_,_,fn,info,.inr ⟨m,moved,rfl,rfl⟩,statement c.marking.base.params c.base.source
+            {p with phase := if p.phase = afterPartMove then 0 else p.phase} act f
+            {pi with stmt := m.stmt, scope := m.names pt.pos ++ pi.scope}⟩
+
+private theorem plain {c : SiteCode} {pt : SourcePt} {w : MemberAt}
+    (stay : MembersStayInRegion c) (inside : c.InMember w pt) (act : ActId) :
+    AtRow c pt act (c.marking.plainRow { pt with caller := none } act) := by
+  have h := source stay inside act
+  unfold SiteCode.plainRow
+  split
+  · exact h
+  · split
+    · exact .inl (loopHeaderRow_finishes (fun _ => True.intro) _ _ _)
+    · split
+      · exact .inl (loopEndRow_finishes (fun _ => True.intro) _ _ _)
+      · split
+        · exact .inl (edge_finishes (fun _ => True.intro) (fun _ _ _ _ => True.intro))
+        · exact h
 
 end HostSource
 
 open HostSource
+
+def HostSource.AtPoint (c : SiteCode) (pt : SourcePt) (act : ActId) (w : MemberAt)
+    (cut : HostSource.Cut) : Control SourcePt → Prop
+  | .host fn args waits dest ps _ =>
+    ∃ f pi s scope, c.base.source.fn? pt.fn = some f ∧ posInfo f pt.pos = some pi ∧
+      ScopeAt pi pt s scope ∧
+      ∃ e t ts writes hs xs, RowCall s e ∧
+        instanceOf? c.base.params c.base.source pt.fn none e = some (t, ts) ∧
+        t.kind = .host fn writes false ∧ t.waits = waits ∧ passArgs t.params hs = .ok xs ∧
+        Result c.marking.base.params c.base.source pt.fn act s t ts dest hs w scope pi.fuel cut ∧
+        (hs.filterMap fun | .owned v => some v | _ => none) = args ∧
+        writes.flatMap (fun x => (((boundArgs (referencesOf t.params) xs).lookup x).bind
+          (·.targets)).getD []) = ps
+  | _ => True
+
+private theorem finishAt {c : SiteCode} {pt : SourcePt} {act : ActId} {w : MemberAt}
+    {row : Row SourcePt} {r u t events fn args dest ps q}
+    (form : AtRow c pt act row)
+    (ran : execRow r (w.row act row) u [] = .ok t events (.host fn args false dest ps q)) :
+    ∃ d ws n, AtPoint c pt act w ⟨r,u,t,events⟩ (.host fn args false d ws n) ∧
+      w.place act d = dest ∧ ws.map (w.place act) = ps ∧ w.next n = q := by
+  have impossible (quiet : RowFinishes Quiet row) : False := by
+    obtain ⟨ctl, no, eq⟩ := own_execRow_finishes r
+      (w.row_finishes act (Q' := fun out => ∃ ctl, Quiet ctl ∧ w.control act ctl = out)
+        (fun ctl h => ⟨ctl,h,rfl⟩) quiet) ran
+    cases ctl <;> cases eq
+    exact no
+  rcases form with quiet | ⟨f,pi,s,scope,hf,hpi,carried,quiet | ⟨e,target,ts,mode,resume,site,inst,shape,eq⟩⟩
+  · exact (impossible quiet).elim
+  · exact (impossible quiet).elim
+  rw [eq] at ran
+  obtain ⟨⟨d,hs⟩,v,es,gave,finish⟩ := evaluated _ _ _ _ _ _ _ _ _ ran
+  change execRow r (w.row act (enterTarget (fun q _ => q) target hs d resume)) v es = _ at finish
+  unfold enterTarget withPassed at finish
+  split at finish
+  · rename_i xs pass
+    cases resume with
+    | none => simp [MemberAt.row,execRow] at finish
+    | some n =>
+      cases kind : target.kind with
+      | supplied => simp [kind,MemberAt.row,execRow,MemberAt.control] at finish
+      | host name writes ends =>
+        cases ends with
+        | true =>
+          simp only [kind, ↓reduceIte] at finish
+          split at finish <;> simp [MemberAt.row,execRow,MemberAt.control] at finish
+        | false =>
+          simp only [kind, Bool.false_eq_true, ↓reduceIte, MemberAt.row,execRow,MemberAt.control,
+            RowResult.ok.injEq, Control.host.injEq] at finish
+          obtain ⟨rfl,rfl,rfl,rfl,waits,rfl,rfl,rfl⟩ := finish
+          exact ⟨d,_,n,⟨f,pi,s,scope,hf,hpi,carried,e,target,ts,writes,hs,xs,site,inst,kind,waits,
+            pass,⟨mode,shape,gave⟩,rfl,rfl⟩,rfl,rfl,rfl⟩
+  · simp [MemberAt.row,execRow] at finish
 
 /-- Invert the actual member finish before invoking the operand callback. -/
 theorem Edge.hostSource {code : Started SiteCode} {env : Env} {Q : Type} {J : Judges Q}
@@ -169,7 +268,7 @@ theorem Edge.hostSource {code : Started SiteCode} {env : Env} {Q : Type} {J : Ju
     (path : RowPrefix child.reach (Code.rowAt code f.point f.act) b.store
       (.finish (.host fn args false dest ps q)) t events) :
     ∃ (w : MemberAt), ∃ original writes next, f.point.caller = some (.member w) ∧
-      AtPoint code.code f.point f.act (.host fn args false original writes next) ∧
+      AtPoint code.code f.point f.act w ⟨child.reach,b.store,t,events⟩ (.host fn args false original writes next) ∧
       w.place f.act original = dest ∧ writes.map (w.place f.act) = ps ∧ w.next next = q := by
   obtain ⟨own, _⟩ := edge.firstPoint checks.formed lookup frames
   obtain ⟨st, _, found, _, _, mode, _⟩ := edge.entry.ready
@@ -218,12 +317,9 @@ theorem Edge.hostSource {code : Started SiteCode} {env : Env} {Q : Type} {J : Ju
           cases eq
         · have off : (f.point.phase == memberReturnPhase) = false := by simpa using last
           simp only [off, Bool.false_eq_true, ↓reduceIte] at ran
-          obtain ⟨ctl, source, eq⟩ := own_execRow_finishes child.reach
-            (w.row_finishes f.act (Q' := fun out => ∃ ctl, AtPoint code.code f.point f.act ctl ∧
-              w.control f.act ctl = out) (fun ctl h => ⟨ctl, h, rfl⟩)
-              (HostSource.plain checks.stay (good.2 last).2 f.act)) ran
-          cases ctl <;> cases eq
-          exact ⟨w, _, _, _, rfl, source, rfl, rfl, rfl⟩
+          obtain ⟨d,ws,n,atPt,place,places,next⟩ :=
+            finishAt (HostSource.plain checks.stay (good.2 last).2 f.act) ran
+          exact ⟨w,d,ws,n,rfl,atPt,place,places,next⟩
 
 #print axioms Edge.hostSource
 

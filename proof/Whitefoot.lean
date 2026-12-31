@@ -1888,6 +1888,10 @@ public import Whitefoot.SafetyProof.HostInstance
 public import Whitefoot.SafetyProof.HostComparison
 public import Whitefoot.SafetyProof.HostSource
 public import Whitefoot.SafetyProof.HostTable
+public import Whitefoot.SafetyProof.HostEvaluation
+public import Whitefoot.SafetyProof.HostStorage
+public import Whitefoot.SafetyProof.HostSelection
+public import Whitefoot.SafetyProof.HostFinish
 public import Whitefoot.SafetyProof.HostEntry
 public import Whitefoot.SafetyProof.FirstReturn
 public import Whitefoot.SafetyProof.FirstScope

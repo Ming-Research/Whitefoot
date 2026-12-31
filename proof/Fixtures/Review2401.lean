@@ -28,32 +28,6 @@ theorem eitherBase (base : Place) :
 #guard rangeHeldOk (a.root,h a)
 #guard !rangeHeldOk (a.root,h b)
 
--- Replace only the held list and its pass in a captured call.
--- The same frame, source, offset, actual destination and control are preserved.
-theorem replaceBase {R : Reader} {src : SourceProgram} {f : Frame SourcePt}
-    {fn : HostFn} {dest : Place} {ps : List Place} {q : SourcePt}
-    (c : CapturedHost R src f fn [] dest ps q)
-    (one : c.target.params = [("dest", .rangeRef)])
-    (writes : c.writes = ["dest"])
-    (whole : ∃ x, c.original = Place.binding f.act x)
-    (raw : ps = [c.member.place f.act slot]) :
-    ∃ d : CapturedHost R src f fn [] dest ps q,
-      d.offset = c.offset ∧ d.expr = c.expr ∧ d.target = c.target ∧ d.member = c.member ∧
-      d.original = c.original ∧
-      ((∀ v ∈ d.held, ∀ r : Root, rangeHeldOk (r,v) = true) → False) := by
-  let d : CapturedHost R src f fn [] dest ps q :=
-    { c with
-      held := [h b]
-      bound := [("dest", h b)]
-      pass := by rw [one]; rfl
-      result := .inl whole
-      owned := rfl
-      places := by rw [one, writes]; exact raw.symm }
-  refine ⟨d,rfl,rfl,rfl,rfl,rfl,?_⟩
-  intro shape
-  have bad : false = true := shape (h b) List.mem_cons_self a.root
-  cases bad
-
 private def dest := Place.binding ([1],0) "answer"
 private def child : Strand SourcePt :=
   {id := [1], member := true, frames := [], redirect := [({toPlace := a},b)]}
@@ -85,7 +59,6 @@ example : HostSlots rangeSetting child (child.reached dest) byte [(slot,byte),(s
     exact fun _ => Nat.zero_le _
   · simp [List.pairwise_cons]
 
-#print axioms replaceBase
 #print axioms Edge.hostCompared
 #print axioms CapturedHost.comparisonHeld
 end Review2401
@@ -123,25 +96,43 @@ private def row := w.row own (Code.rowAt code pt own)
     decide (RowEvent.accesses evs = [{kind := .read, place := Place.binding own "p"}])
   | _ => false
 
--- One executed row, both bases admitted by the record.
-private def cap (base : Place) : CapturedHost (reader code) program f "fill" [] answer [slot] (w.next resume) where
+private def cut : HostSource.Cut :=
+  ⟨{},store,store,[.access {kind := .read, place := Place.binding own "p"} none]⟩
+private def pi := (posInfo fn [0]).get (by rfl)
+private theorem readArg (params : RowParams) (source : Source)
+    (d : Place) :
+    HostSource.Gives w own cut (HostSource.operands params source own pi.scope pi.fuel [atom]
+      (.inl d) fun z => .finish (.goto z)) (d,[h a]) := by
+  unfold HostSource.Gives
+  simp only [HostSource.operands,withAtoms]
+  rw [show pi.fuel = 16 from rfl, withAtom]
+  simp only [atom,Tree.kids,withPlace,wordLeaf]
+  change execRow _ (HostSource.observe _ _
+    (withSteps params source own pi.scope 14 {place := Place.binding own "p"} []
+      fun q => .read q.place fun v => .finish (.goto (d,[v])))) _ _ = _
+  rw [withSteps]
+  simp only [HostSource.observe,execRow]
+  rfl
+
+private def cap : CapturedHost (reader code) program f "fill" [] answer [slot] (w.next resume) cut where
   member := w
   caller := fn
-  info := ((posInfo fn [0]).get (by rfl))
+  info := pi
+  scope := pi.scope
   stmt := stmt
   expr := .node "expr" [call]
   target := fill
   trees := [atom]
   writes := ["dest"]
-  held := [h base]
-  bound := [("dest",h base)]
+  held := [h a]
+  bound := [("dest",h a)]
   original := answer
   next := resume
   offset := 0
   role := rfl
   function := rfl
   position := rfl
-  carried := .inl rfl
+  carried := .inl ⟨rfl,rfl⟩
   site := .alone (rest := []) rfl rfl
   instanceAt := rfl
   token := ⟨ck,⟨.lower,"fill",0,0⟩,rfl,rfl,rfl⟩
@@ -149,17 +140,32 @@ private def cap (base : Place) : CapturedHost (reader code) program f "fill" [] 
   kind := rfl
   waits := rfl
   pass := rfl
-  result := .inl ⟨_,rfl⟩
+  result := ⟨.inl answer, ⟨_,rfl,.inl (by decide)⟩, readArg _ _ _⟩
   owned := rfl
   place := rfl
   places := rfl
   resume := rfl
 
-example : (cap a).held ≠ (cap b).held := by decide +kernel
-example (P : Prop) : (∀ v ∈ (cap b).held, ∀ r : Root, rangeHeldOk (r,v) = true) → P := by
-  intro ok
-  have no : false = true := ok (h b) List.mem_cons_self a.root
-  cases no
+theorem replaceBase {hs : List Held}
+    (result : HostSource.Result code.params code.source "main" own stmt fill [atom] answer hs
+      w pi.scope pi.fuel cut) : hs = cap.held := by
+  obtain ⟨mode, shape, eval⟩ := result
+  cases mode with
+  | inl d =>
+    have known : HostSource.Gives w own cut
+        (HostSource.operands code.params code.source own pi.scope pi.fuel [atom]
+          (.inl d) fun x => .finish (.goto x)) (d,[h a]) := readArg _ _ _
+    exact (Prod.mk.inj (Control.goto.inj (RowResult.ok.inj (eval.symm.trans known)).2.2)).2
+  | inr u =>
+    obtain ⟨_, impossible, _⟩ := shape
+    cases impossible
+
+example : ¬ HostSource.Result code.params code.source "main" own stmt fill [atom] answer [h b]
+    w pi.scope pi.fuel cut := by
+  intro h
+  exact (by decide +kernel : [Review2401.h b] ≠ [Review2401.h a]) (replaceBase h)
+
+#print axioms replaceBase
 
 end Review2401
 
@@ -222,10 +228,100 @@ private def before : Store := {acts := [own], roots := [(.binding own "x",.owned
     decide (v = old) && d == Place.binding own "x" && (s.get? d).isNone
   | _ => false
 
--- Even the update disjunct is independent of its actual place and old value.
-example (p : Place) (v : Owned) : HostSource.Result prm code.source "main" own update
-    change [first] p [.owned v] :=
-  .inr ⟨up,first,.owned v,[],rfl,rfl,rfl,rfl,rfl⟩
+private def x := Place.binding own "x"
+private def moved : HostSource.Cut :=
+  ⟨{},before,(before.put x none).getD before,
+   [.access {kind := .consume, place := x, updateTarget := true} (some (.owned old))]⟩
+private def observed (p : Place) (v : Owned) :=
+  HostSource.Result prm code.source "main" own update change [first] p [.owned v]
+    w [("x","x")] 10 moved
+
+private theorem stepX {P : Type} (k : KeyedPlace → Row P) :
+    withPlace prm code.source own [("x","x")] 10 valPlace k = k {place := x} := by
+  rw [withPlace]
+  change withSteps prm code.source own [("x","x")] 9 {place := x} [] k = _
+  rw [withSteps]
+
+private theorem movedArg : HostSource.Gives w own moved
+    (HostSource.operands prm code.source own [("x","x")] 10 [first]
+      (.inr up) fun z => .finish (.goto z)) (x,[.owned old]) := by
+  unfold HostSource.Gives
+  simp only [HostSource.operands,withAtoms,takeUpdated,up,stepX,↓reduceIte,HostSource.observe,execRow]
+  rfl
+
+example : observed x old := ⟨.inr up,⟨first,rfl,rfl,rfl,rfl,rfl⟩,movedArg⟩
+
+theorem updateOnly {p : Place} {v : Owned} (result : observed p v) : p = x ∧ v = old := by
+  obtain ⟨mode, shape, eval⟩ := result
+  cases mode with
+  | inl d =>
+    unfold HostSource.Gives at eval
+    simp only [HostSource.operands,withAtoms,withAtom] at eval
+    change execRow _ (HostSource.observe _ _
+      (withPlace prm code.source own [("x","x")] 9 valPlace fun q =>
+        .consume q.place fun h => .finish (.goto (d,[h])))) _ _ = _ at eval
+    rw [withPlace] at eval
+    change execRow _ (HostSource.observe _ _
+      (withSteps prm code.source own [("x","x")] 8 {place := x} [] fun q =>
+        .consume q.place fun h => .finish (.goto (d,[h])))) _ _ = _ at eval
+    rw [withSteps] at eval
+    simp only [HostSource.observe,execRow] at eval
+    cases eval
+  | inr u =>
+    obtain ⟨_, found, _⟩ := shape
+    have eq : up = u := Option.some.inj found
+    subst u
+    have known : HostSource.Gives w own moved
+        (HostSource.operands prm code.source own [("x","x")] 10 [first]
+          (.inr up) fun z => .finish (.goto z)) (x,[.owned old]) := movedArg
+    have same := Control.goto.inj (RowResult.ok.inj (eval.symm.trans known)).2.2
+    simpa using same
+
+example : ¬ observed answer old := fun h => (by decide +kernel : answer ≠ x) (updateOnly h).1
+example : ¬ observed x (.int 8 false 8) := fun h => (by decide +kernel : Owned.int 8 false 8 ≠ old) (updateOnly h).2
+
+-- A nonmoving update and an ordinary read have identical access events.
+private def readX : Tree := .node "atom" [valPlace]
+private def replaceX : Tree := .node "set_stmt" [valPlace, .node "expr" [.node "call"
+    [.node "callee" [wordLeaf "change"], .node "atom_list" [readX]]]]
+private def copied : HostSource.Cut :=
+  ⟨{},before,before,[.access {kind := .read, place := x} none]⟩
+private def readUpdate (p : Place) :=
+  HostSource.Result prm code.source "main" own replaceX change [readX] p [.owned old]
+    w [("x","x")] 10 copied
+private def copyUp : TargetUpdate := {up with moves := false}
+private theorem copyArg : HostSource.Gives w own copied
+    (HostSource.operands prm code.source own [("x","x")] 10 [readX]
+      (.inr copyUp) fun z => .finish (.goto z)) (x,[.owned old]) := by
+  unfold HostSource.Gives
+  simp only [HostSource.operands,withAtoms,takeUpdated,copyUp,up,stepX,Bool.false_eq_true,↓reduceIte,HostSource.observe,execRow]
+  rfl
+example : readUpdate x := ⟨.inr copyUp,⟨readX,rfl,rfl,rfl,rfl,rfl⟩,copyArg⟩
+private theorem sameRead : HostSource.Gives w own copied
+    (HostSource.operands prm code.source own [("x","x")] 10 [readX]
+      (.inl answer) fun z => .finish (.goto z)) (answer,[.owned old]) := by
+  unfold HostSource.Gives
+  simp only [HostSource.operands,withAtoms,withAtom]
+  change execRow _ (HostSource.observe _ _
+    (withPlace prm code.source own [("x","x")] 9 valPlace fun q =>
+      .read q.place fun v => .finish (.goto (answer,[v])))) _ _ = _
+  rw [withPlace]
+  change execRow _ (HostSource.observe _ _
+    (withSteps prm code.source own [("x","x")] 8 {place := x} [] fun q =>
+      .read q.place fun v => .finish (.goto (answer,[v])))) _ _ = _
+  rw [withSteps]
+  simp only [HostSource.observe,execRow]
+  rfl
+example : ¬ readUpdate answer := by
+  rintro ⟨d | u, shape, eval⟩
+  · obtain ⟨_,_,bad | bad⟩ := shape
+    · exact bad rfl
+    · cases bad
+  · obtain ⟨_,found,_⟩ := shape
+    have eq : copyUp = u := Option.some.inj found
+    subst u
+    have bad := (Prod.mk.inj (Control.goto.inj (RowResult.ok.inj (eval.symm.trans copyArg)).2.2)).1
+    exact (by decide +kernel : answer ≠ x) bad
 
 private def two := bnd [refP "p", refP "q"] [ent .writes "p" [], ent .writes "q" []]
 private def rev := bnd [refP "first", refP "second"] [ent .writes "second" [],ent .writes "first" []]
