@@ -99,13 +99,17 @@ def FormalAt.node (b : Parts) (x : FormalAt) : Option Tree := do
   if n.prod == "fn_sig" then some n else child? n "fn_sig"
 
 /-- The signature with the names of the source, as `pieceOf` writes a
-function. -/
+function: the grammar derives it as a declaration without a body, which a `;`
+ends. -/
 def FormalAt.piece (b : Parts) (x : FormalAt) : Piece :=
   match x.node b with
   | some n =>
     let e : Setting :=
       { scope := x.scope, name := b.name, inst := some (x.owner, x.args.types, x.args.consts, x.args.fns) }
-    { name := x.name, site := x.site, production := n.prod, out := rewrite e (ReadRecords.steps n) {} n }
+    let last := (n.tokens.getLast?.map (·.stop)).getD 0
+    { inst := some x.owner, name := x.name, site := x.site, production := "fn_decl"
+      out := named e n .ident (.lower, x.name) ++
+        { toks := [{ shape := .punct, text := ";", start := last, stop := last + 1 }] } }
   | none => { name := x.name, site := x.site, production := "",
               out := { unread := [{ site := x.site, form := .unbuiltDeclaration }] } }
 
