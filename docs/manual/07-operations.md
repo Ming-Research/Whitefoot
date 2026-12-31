@@ -91,7 +91,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 ```
 
-`/checked` 在 `Ok(value: k)` 分支给出精确除法的商界。例如无符号整数满足 `n < 4*d` 时，`n /checked d` 的成功值 `k` 小于 4，可以直接用作长度为 4 的数组的下标。
+`/checked` 在 `Ok(value: k)` 分支给出精确除法的商界。例如无符号整数满足 `n < 4*d` 时，`k` 小于 4，可直接作长度为 4 的数组的下标。
 
 能过：`checked` 的结果用 `match` 取，溢出的那一支自己决定怎么办。
 

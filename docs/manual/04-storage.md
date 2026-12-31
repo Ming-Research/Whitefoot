@@ -90,7 +90,7 @@ fn get(b: &[i32], i: u64) -> result: i32 reads(b) {
 }
 ```
 
-对于无符号整数，若能证明 `1 <= d` 和 `n < 4*d`，则 `q = n / d` 可以索引长度为 4 的数组。用 `k = q / 2_u64` 索引长度为 2 的数组时，第一轮要证明 `k <= 1`，它的前提让第二轮去证 `q <= 3`。每条事实两轮合计最多取 256 个不同实例。再除一次若需要第三轮，就要另给中间界。
+无符号整数若证明了 `1 <= d` 和 `n < 4*d`，`q = n / d` 可索引长度为 4 的数组。用 `k = q / 2_u64` 索引长度为 2 的数组时，第一轮证 `k <= 1`，其前提让第二轮证 `q <= 3`。每条事实两轮合计最多取 256 个不同实例。再除一次若需第三轮，要另给中间界。
 
 ## 计数循环的上界不能超过长度
 
@@ -209,34 +209,6 @@ fn main() -> status: std::process::ExitStatus pure {
 fn main() -> status: std::process::ExitStatus pure {
   let p = box_paged_new::<u64>(capacity: 2_u64);
   insert_at(window: &p.inner, index: 0_u64, value: 1_u64);
-  return std::process::exit_status(code: 0_u8);
-}
-```
-
-## `Ring` 不能取区间引用
-
-环形窗口回绕时是两段，一个 `&[T]` 只有一段，所以按逻辑下标一个一个读，不取区间。
-
-能过：
-
-```whitefoot
-fn main() -> status: std::process::ExitStatus pure {
-  let r = ring_new::<u64, 4>();
-  place_back(window: &r, value: 1_u64);
-  place_back(window: &r, value: 2_u64);
-  let first = r[0_u64];
-  return std::process::exit_status(code: 0_u8);
-}
-```
-
-被拒：
-
-```whitefoot reject REF-4
-fn main() -> status: std::process::ExitStatus pure {
-  let r = ring_new::<u64, 4>();
-  place_back(window: &r, value: 1_u64);
-  place_back(window: &r, value: 2_u64);
-  let part = &r[0_u64..2_u64];
   return std::process::exit_status(code: 0_u8);
 }
 ```
