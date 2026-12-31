@@ -1,6 +1,9 @@
-import Whitefoot.TypeProof.BoundaryDecode
-import Whitefoot.TypeProof.BoundaryGroups
-import Whitefoot.TypeProof.ConstsTraced
+module
+
+import Std.Data.String.ToNat
+public import Whitefoot.TypeProof.BoundaryDecode
+public import Whitefoot.TypeProof.BoundaryGroups
+public import Whitefoot.TypeProof.ConstsTraced
 
 /-! # The roots of an interface declaration and of its definition (#1670)
 
@@ -10,6 +13,9 @@ headers write. `TokRel` relates two written tokens that name the same
 things, `takeItems_rel` cuts two related streams into related items, and
 `rootsCorrespond` gives each root of the interface declaration a related
 root of the definition. -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace L3

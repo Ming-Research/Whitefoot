@@ -1,5 +1,7 @@
-import Whitefoot.TypeProof.InputDecl
-import Whitefoot.TypeProof.InputExpand
+module
+
+public import Whitefoot.TypeProof.InputDecl
+public import Whitefoot.TypeProof.InputExpand
 
 /-! # What a retained declaration's calls read (#1560)
 
@@ -8,6 +10,9 @@ callee's path is covered (`SourceRecord.paths`), so its lookup agrees
 between the two scopes and finds the target module's declaration or a
 request's interface declaration, whose signature reads the same in both
 programs. A constructed identity is in `key`, and its header agrees. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ModuleInput
 

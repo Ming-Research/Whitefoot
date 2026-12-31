@@ -1,6 +1,8 @@
-import Whitefoot.TypeProof.Storage
-import Whitefoot.TypeProof.TypingState
-import Whitefoot.ViewsTyped
+module
+
+public import Whitefoot.TypeProof.Storage
+public import Whitefoot.TypeProof.TypingState
+public import Whitefoot.ViewsTyped
 
 /-!
 # A reference's type, from the judgment of what forms it
@@ -10,6 +12,9 @@ reference [OWN-13] each have a mode and type that chapter 6 gives the source.
 Where it agrees with the one of the parameter or the variable, chapter 7's
 types of the place and the variable agree (`tyAgrees`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ViewsProof

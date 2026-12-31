@@ -1,6 +1,13 @@
-import Whitefoot.FirstCaseDivision
-import Whitefoot.WalkSafe
-import Whitefoot.WalkSplit
+module
+
+import all Init.Data.Repr
+import all Init.Data.ToString.Extra
+import all Init.Data.String.Defs
+public meta import Whitefoot.WalkSplit
+public meta import Whitefoot.FirstCaseDivision
+public import Whitefoot.FirstCaseDivision
+public import Whitefoot.WalkSafe
+public import Whitefoot.WalkSplit
 
 /-!
 # Every interleaving of the guarded division variant
@@ -23,6 +30,9 @@ checks the walk's top and the rest in parts, one after another (`WalkSplit.lean`
 so that it holds one part's machines at once.
 -/
 
+@[expose] public section
+
+
 set_option Elab.async false
 
 namespace Kernel
@@ -32,10 +42,10 @@ status 0. -/
 def endsWithStatusZero (_ : Unit) (m : Machine SourcePt) : Bool :=
   m.ended == some [(.owned (exitStatusValue 0))]
 
-private def divisionFrontier : List (List Nat) :=
+def divisionFrontier : List (List Nat) :=
   lit% pathsAt guardedDivisionCode ({} : Env).unordered 18 (Machine.start guardedDivisionCode)
 
-private def divisionPart : Nat → Bool :=
+def divisionPart : Nat → Bool :=
   walkPart guardedDivisionCode ({} : Env).unordered (checked guardedDivisionCode) (fun _ _ => ())
     endsWithStatusZero 22 () (Machine.start guardedDivisionCode) divisionFrontier 6
 

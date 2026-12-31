@@ -1,12 +1,14 @@
-import Whitefoot.DescribeProof.Expressions.RowReads
-import Whitefoot.DescribeProof.Forms.BeginApart
-import Whitefoot.DescribeProof.Forms.FoundHandle
-import Whitefoot.OwnProofs.ExitOthers
-import Whitefoot.OwnProofs.ExitSeparate
-import Whitefoot.OwnProofs.RowSelection
-import Whitefoot.OwnProofs.StepSharesWaits
-import Whitefoot.OwnProofs.WaitingAbove
-import Whitefoot.OwnProofs.WholeRuns
+module
+
+public import Whitefoot.DescribeProof.Expressions.RowReads
+public import Whitefoot.DescribeProof.Forms.BeginApart
+public import Whitefoot.DescribeProof.Forms.FoundHandle
+public import Whitefoot.OwnProofs.ExitOthers
+public import Whitefoot.OwnProofs.ExitSeparate
+public import Whitefoot.OwnProofs.RowSelection
+public import Whitefoot.OwnProofs.StepSharesWaits
+public import Whitefoot.OwnProofs.WaitingAbove
+public import Whitefoot.OwnProofs.WholeRuns
 
 /-!
 # Reading the same handle after the wait (part L8, #2123)
@@ -15,6 +17,9 @@ Every other access of the row than a read writes one of the statement's
 bindings. The reads avoid those roots, so the row itself and the subsequent
 wait preserve the inputs to each handle walk.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

@@ -1,4 +1,6 @@
-import Whitefoot.SyntaxProof.WorkedData
+module
+
+public import Whitefoot.SyntaxProof.WorkedData
 
 /-!
 # The reserved words and terminal predicates as literals
@@ -7,6 +9,9 @@ The kernel evaluates `reservedWords` and `grammarTerms` once each here, so
 that the checks of a literal record read the literal tables
 (`WorkedToks.lean`, `LiteralRecord.lean`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

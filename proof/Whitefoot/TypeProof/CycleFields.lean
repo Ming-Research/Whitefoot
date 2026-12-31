@@ -1,9 +1,11 @@
-import Whitefoot.TypeProof.Cycles
-import Whitefoot.TypeProof.CycleRoutes
-import Whitefoot.TypeProof.PartTypes
-import Whitefoot.TypeProof.RootFields
-import Whitefoot.TypeProof.WrittenCycles
-import Whitefoot.TypeProof.Names
+module
+
+public import Whitefoot.TypeProof.Cycles
+public import Whitefoot.TypeProof.CycleRoutes
+public import Whitefoot.TypeProof.PartTypes
+public import Whitefoot.TypeProof.RootFields
+public import Whitefoot.TypeProof.WrittenCycles
+public import Whitefoot.TypeProof.Names
 
 /-! # TYPE-2 condition 4, part 16.2: field retention (#1562)
 
@@ -23,6 +25,9 @@ happens together:
   or closed arguments on it (`GeneratedProof.cycle_admitted`).
 
 The executable traversal and its guard are unchanged. -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace L3.CycleFields
@@ -125,7 +130,7 @@ private theorem walk_row {inv : Inventory} {x y : DeclId} (w : Walk (LayoutSearc
 
 /-- An application node a fixed field may write: no program declaration,
 and only bare parameters or closed arguments. -/
-private def fixedApp : Ty → Bool
+def fixedApp : Ty → Bool
   | .named (.program ..) _ _ _ => false
   | .named _ ts cs fs =>
     (ts.all LayoutSearch.typeOK && cs.all LayoutSearch.constOK) && fs.all LayoutSearch.fnOK

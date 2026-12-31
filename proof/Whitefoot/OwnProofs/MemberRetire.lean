@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.CleanupMachines
-import Whitefoot.OwnProofs.MemberDispatch
+module
+
+public import Whitefoot.ConcurrencyProof.CleanupMachines
+public import Whitefoot.OwnProofs.MemberDispatch
 
 /-!
 # A member's empty return
@@ -8,6 +10,9 @@ The machine ends just the member activation. Its row has no events or
 results. The projected strand takes two turns, one to drop that activation
 and one to enter the origin of the exposed statement.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.InOrder
 

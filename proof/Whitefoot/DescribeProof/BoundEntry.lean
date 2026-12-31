@@ -1,6 +1,11 @@
-import Whitefoot.DescribeProof.EntryArguments
+module
+
+public import Whitefoot.DescribeProof.EntryArguments
 
 /-! # Entry comparison under a renamed, wider formal boundary -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.EntryArguments
 

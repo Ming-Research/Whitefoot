@@ -1,6 +1,8 @@
-import Whitefoot.References
-import Whitefoot.Contract
-import Whitefoot.Interface.Deref
+module
+
+public import Whitefoot.References
+public import Whitefoot.Contract
+public import Whitefoot.Interface.Deref
 
 /-!
 # What this part gives the relation language (part L7)
@@ -27,6 +29,9 @@ window-part step, which a question's base may hold; so a question becomes a
 relation only through the state's names for captured values, which those
 parts define.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

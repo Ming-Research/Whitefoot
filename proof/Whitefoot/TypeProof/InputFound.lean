@@ -1,6 +1,8 @@
-import Whitefoot.TypeProof.InputReads
-import Whitefoot.TypeProof.ModuleLookups
-import Whitefoot.TypeProof.Names
+module
+
+public import Whitefoot.TypeProof.InputReads
+public import Whitefoot.TypeProof.ModuleLookups
+public import Whitefoot.TypeProof.Names
 
 /-! # What a covered lookup of a retained declaration finds (#1560)
 
@@ -10,6 +12,9 @@ registered module's interface record declares. With `Lookups.reached`, and
 for a variant the same placement of its enum's module shown here, a found
 declaration is the target module's or a retained interface declaration,
 and a found type name's identity is in `key`. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ModuleInput
 

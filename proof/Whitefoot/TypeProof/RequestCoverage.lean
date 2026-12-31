@@ -1,7 +1,9 @@
-import Whitefoot.TypeProof.Names
-import Whitefoot.TypeProof.EntryRows
-import Whitefoot.TypeProof.ArgumentEncoding
-import Whitefoot.TypeProof.PartTypes
+module
+
+public import Whitefoot.TypeProof.Names
+public import Whitefoot.TypeProof.EntryRows
+public import Whitefoot.TypeProof.ArgumentEncoding
+public import Whitefoot.TypeProof.PartTypes
 
 /-! # Every needed nominal instance is visited
 
@@ -9,6 +11,9 @@ The closure keeps one row for each instance key, and a key determines its
 instance, so the row's requests are those of every reachable instance with
 that key. A visit's key is the nominal's whole argument list, so its field
 requests are those of every request for the same nominal instance. -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -20,7 +25,7 @@ variable {pr : Params} {l3 : L3Params} {p : Modules.Program} {m : ModId} {d d' :
 
 /-! ## The declaring record -/
 
-private def Source (pr : Params) (l3 : L3Params) (p : Modules.Program) (sc : NameScope) : Prop :=
+def Source (pr : Params) (l3 : L3Params) (p : Modules.Program) (sc : NameScope) : Prop :=
   (sc.m, sc.f, sc.d) ∈ p.nominals ∧ sc = NameScope.of pr l3 p sc.m sc.f sc.d
 
 private theorem source {i : Instance} (h : Requested pr l3 p i d) : Source pr l3 p d.scope := by
@@ -80,7 +85,7 @@ private theorem same_instance {enc : Encoding} (formed : Formed e.pr e.l3 e.p)
   exact (faith.2.2.1 _ i j formed.declarations fn order vi.1 vj.1
     vi.2.2.2.2.2.1 vj.2.2.2.2.2.1).mp key
 
-private structure Run (e : EntryCase) (ds : Visits) where
+structure Run (e : EntryCase) (ds : Visits) where
   formed : Formed e.pr e.l3 e.p
   rows : RowReader
   vs : ClosureRows

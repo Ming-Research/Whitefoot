@@ -1,6 +1,11 @@
-import Whitefoot.FormedRows.Store
+module
+
+public import Whitefoot.FormedRows.Store
 
 /-! # Successors selected by tests, matches and loops -/
+
+@[expose] public section
+
 
 namespace Kernel.FormedRows
 

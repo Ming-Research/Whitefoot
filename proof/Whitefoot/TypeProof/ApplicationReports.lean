@@ -1,9 +1,14 @@
-import Whitefoot.TypeProof.ArgumentChecks
-import Whitefoot.TypeProof.ConstSources
-import Whitefoot.TypeProof.ModuleResolution
-import Whitefoot.TypeProof.SelectedItems
+module
+
+public import Whitefoot.TypeProof.ArgumentChecks
+public import Whitefoot.TypeProof.ConstSources
+public import Whitefoot.TypeProof.ModuleResolution
+public import Whitefoot.TypeProof.SelectedItems
 
 /-! # Reports of the written applications in a module -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ApplicationReports
 open Modules (Params ModId FileId DeclView Site TyW WTok)
@@ -159,7 +164,7 @@ private theorem entry_mem {e bad} (he : e ∈ sc.d.entries)
 
 /-! ## Constructor applications in initializers -/
 
-private def CalleeReports (m : TM (Option CalleeIs)) : Prop :=
+def CalleeReports (m : TM (Option CalleeIs)) : Prop :=
   ∀ bad ∈ (Id.run (m.run {})).2.staged,
     (Id.run (m.run {})).1 = none ∧ bad.2.rule ≠ "CONST-1"
 

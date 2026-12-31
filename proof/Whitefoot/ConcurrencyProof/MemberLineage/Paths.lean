@@ -1,4 +1,6 @@
-import Whitefoot.ConcurrencyProof.MemberLineage.Invariant
+module
+
+public import Whitefoot.ConcurrencyProof.MemberLineage.Invariant
 
 /-! # Transport from birth to an unfinished position
 
@@ -7,6 +9,9 @@ execution endpoint. Every induction step retains its suffix to that
 endpoint. A join is blocked throughout an interval if its child is
 still unfinished at the end.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.Lineage
 

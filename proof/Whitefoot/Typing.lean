@@ -1,8 +1,10 @@
-import Whitefoot.Declarations
-import Whitefoot.Numeric
-import Whitefoot.OpJudgments
-import Whitefoot.OpTable
-import Whitefoot.Ops
+module
+
+public import Whitefoot.Declarations
+public import Whitefoot.Numeric
+public import Whitefoot.OpJudgments
+public import Whitefoot.OpTable
+public import Whitefoot.Ops
 
 /-!
 # Typing and assignment (part L3)
@@ -19,6 +21,9 @@ Typing walks a body's statements in written order, each binder taking the
 mode and type its initializer gives, so no binder's pair depends on a later
 statement: the walk is the reconstruction TYPE-5 states.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

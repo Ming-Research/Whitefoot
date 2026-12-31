@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.CalleeEnds.Incoming
+module
+
+public import Whitefoot.DescribeProof.CalleeEnds.Incoming
 
 /-!
 # Following a result along the actual trace (part L8, #2189)
@@ -7,6 +9,9 @@ At a machine point the result is already present if the row is finishing.
 At a continuation the caller may still need to construct an error. Keep
 the suffix separate so the same induction covers an edge to an exit.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CalleeEnds
 

@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.MemberLineage.Schedule
-import Whitefoot.ConcurrencyProof.StrandOrder
+module
+
+public import Whitefoot.ConcurrencyProof.MemberLineage.Schedule
+public import Whitefoot.ConcurrencyProof.StrandOrder
 
 /-!
 # What each strand names, and which strands it has still to join (#779)
@@ -23,6 +25,9 @@ function carries both facts (`Left`).
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace PlacesAbove

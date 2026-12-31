@@ -1,4 +1,6 @@
-import Whitefoot.Boundary
+module
+
+public import Whitefoot.Boundary
 
 /-!
 # Failures as values and match coverage (ERR-1, ERR-2)
@@ -7,6 +9,9 @@ A recoverable failure is an ordinary value, dispatched by a match, and a
 match selects each value of its scrutinee's type by exactly one arm. An
 integer type's values are counted, never listed.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

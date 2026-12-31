@@ -1,10 +1,12 @@
-import Whitefoot.DescribeProof.ClauseReads.Invariants
-import Whitefoot.DescribeProof.Headers.Apart
-import Whitefoot.DescribeProof.Headers.Binder
-import Whitefoot.DescribeProof.Headers.Chain
-import Whitefoot.DescribeProof.Headers.Took
-import Whitefoot.DescribeProof.Headers.Whole
-import Whitefoot.StateProof.Header.SummaryInputs
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.Invariants
+public import Whitefoot.DescribeProof.Headers.Apart
+public import Whitefoot.DescribeProof.Headers.Binder
+public import Whitefoot.DescribeProof.Headers.Chain
+public import Whitefoot.DescribeProof.Headers.Took
+public import Whitefoot.DescribeProof.Headers.Whole
+public import Whitefoot.StateProof.Header.SummaryInputs
 
 /-!
 # What the joins and the entered headers on a way take (part L8, #2020)
@@ -17,6 +19,9 @@ comparison with the first arrival at the header (`Chain.lean`) and for what the
 state says of each reference: the clauses of `SelectsReferences` and
 `TypesReferents` for the edge that leads there (`input_selects`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof.Headers

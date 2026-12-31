@@ -1,5 +1,7 @@
-import Whitefoot.StateJoin
-import Whitefoot.StateSource
+module
+
+public import Whitefoot.StateJoin
+public import Whitefoot.StateSource
 
 /-!
 # The intervals of an occurrence's operands (OP-17, OP-18)
@@ -8,6 +10,9 @@ import Whitefoot.StateSource
 value. An exact multiplication asks for those of its other operands too, which
 the facts of the state give.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

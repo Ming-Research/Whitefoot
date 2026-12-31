@@ -1,5 +1,7 @@
-import Whitefoot.OpJudgments
-import Whitefoot.Realizes
+module
+
+public import Whitefoot.OpJudgments
+public import Whitefoot.Realizes
 
 /-! # OP-11 judged on the places chapter 7 resolves
 
@@ -8,6 +10,9 @@ exchange's operands, and its verdict at every exchange of a program
 (`programOp11`). Whether the operands' type is a copy type is given to it: a
 generic's bound admits copy or not once, at the declaration, whatever types
 an instance has (chapter 6's `exchangeCopy`). -/
+
+@[expose] public section
+
 
 namespace Kernel
 

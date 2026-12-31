@@ -1,7 +1,9 @@
-import Whitefoot.ConcurrencyLemmas
-import Whitefoot.ConcurrencyProof.FrameStep
-import Whitefoot.ConcurrencyProof.MemberPlaceFrame
-import Whitefoot.OwnProofs.Overlap
+module
+
+public import Whitefoot.ConcurrencyLemmas
+public import Whitefoot.ConcurrencyProof.FrameStep
+public import Whitefoot.ConcurrencyProof.MemberPlaceFrame
+public import Whitefoot.OwnProofs.Overlap
 
 /-! # The entries of a member's copy of a family of cells
 
@@ -11,6 +13,9 @@ which keys it stores and what a key it does not store reads as, and that a
 strand's own run keeps what a binding of its activation shows where the run
 writes neither at the place nor above it.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace CopyEntries

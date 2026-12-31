@@ -1,11 +1,16 @@
-import Whitefoot.SourceSitesFormed
-import Whitefoot.SourceGuards
+module
+
+public import Whitefoot.SourceSitesFormed
+public import Whitefoot.SourceGuards
 
 /-! # Calls and atomic statements that require a waiting function
 
 The caller reads the declaration of the function or resolved instance.
 A terminating host call must itself be declared waiting because its control
 ends the execution even when the host returns no value. -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Expressions.AtomForms
-import Whitefoot.DescribeProof.Expressions.WaitingStore
-import Whitefoot.DescribeProof.Forms.Evaluating
+module
+
+public import Whitefoot.DescribeProof.Expressions.AtomForms
+public import Whitefoot.DescribeProof.Expressions.WaitingStore
+public import Whitefoot.DescribeProof.Forms.Evaluating
 
 /-!
 # Store changes during resolution
@@ -9,6 +11,9 @@ An offset can consume a whole local binding. This classification also
 suffices for guards, so only exchange needs to be excluded separately.
 Neither walk opens a root or declares a binding.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.WaitingCuts
 
@@ -19,7 +24,7 @@ variable {σ : StateSetting}
 def Ordinary (rd : ActReads σ) : Prop :=
   ∀ x r, List.lookup x rd.names = some r → referentBinding r = none
 
-private def allowed : Act σ → Bool
+def allowed : Act σ → Bool
   | .write r [] .consumed _ => (referentBinding r).isNone
   | .write .. | .through .. | .atomic .. | .declare .. => false
   | _ => true

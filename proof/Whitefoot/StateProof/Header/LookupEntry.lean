@@ -1,7 +1,12 @@
-import Whitefoot.StateProof.Header.Lookup
-import Whitefoot.DescribeProof.VersionsKept
+module
+
+public import Whitefoot.StateProof.Header.Lookup
+public import Whitefoot.DescribeProof.VersionsKept
 
 /-! # Replay when the input is the entering version [STATE-5] -/
+
+@[expose] public section
+
 
 namespace Kernel.StateProof.HeaderLookup
 

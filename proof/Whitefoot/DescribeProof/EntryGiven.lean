@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.EntryFrame
-import Whitefoot.StateProof.StoresAlike
+module
+
+public import Whitefoot.DescribeProof.EntryFrame
+public import Whitefoot.StateProof.StoresAlike
 
 /-!
 # A callee's first arrival has what its entry's clauses read (part L8, #1992)
@@ -15,6 +17,9 @@ arguments were bound, but the two hold one content under each reference passed
 and at each named constant. So a clause that holds in the frame read in the
 caller's store holds in the entry frame (`arrival_clauses`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

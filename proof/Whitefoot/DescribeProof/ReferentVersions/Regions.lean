@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.ReferentVersions.Outer
-import Whitefoot.DescribeProof.ReferentVersions.HeaderValues
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.Outer
+public import Whitefoot.DescribeProof.ReferentVersions.HeaderValues
 
 /-!
 # Region writes under the continuation's valuation (#2199)
@@ -8,6 +10,9 @@ FromCall fixes the values of the old nodes and the inputs of each fresh
 region node. The particular valuation constructed by supply is unnecessary.
 The continuation's coverage fixes the path choices and root places.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

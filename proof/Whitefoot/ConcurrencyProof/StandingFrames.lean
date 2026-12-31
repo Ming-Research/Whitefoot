@@ -1,8 +1,10 @@
-import Whitefoot.ReferenceLedger
-import Whitefoot.ConcurrencyProof.JoinsOwed
-import Whitefoot.ConcurrencyProof.FrameReach
-import Whitefoot.ConcurrencyProof.FrameSample
-import Whitefoot.SafetyMachine
+module
+
+public import Whitefoot.ReferenceLedger
+public import Whitefoot.ConcurrencyProof.JoinsOwed
+public import Whitefoot.ConcurrencyProof.FrameReach
+public import Whitefoot.ConcurrencyProof.FrameSample
+public import Whitefoot.SafetyMachine
 
 /-!
 # What a row leaves of what every frame's point satisfies
@@ -18,6 +20,9 @@ execution has done, as `referencesFollowed` does.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -89,7 +94,7 @@ def At (K : ActId → P → Prop) (x : Strand P) : Prop := ∀ g ∈ x.facing, K
 def On (K : ActId → P → Prop) (m : Machine P) : Prop := ∀ y ∈ m.strands, At K y
 
 /-- Every strand but `s` is at points of `K`. -/
-private def Beside (K : ActId → P → Prop) (s : StrandId) (m : Machine P) : Prop := ∀ y ∈ m.strands, y.id ≠ s → At K y
+def Beside (K : ActId → P → Prop) (s : StrandId) (m : Machine P) : Prop := ∀ y ∈ m.strands, y.id ≠ s → At K y
 
 private theorem cons {Q : Frame P → Prop} (hf : Q f) (hfs : ∀ g ∈ fs, Q g) : ∀ g ∈ f :: fs, Q g :=
   List.forall_mem_cons.mpr ⟨hf, hfs⟩
@@ -138,12 +143,12 @@ theorem facing_frame {g : Frame P} (h : g ∈ x.facing) : ∃ g' ∈ x.frames, g
   · cases h
   · exact ⟨g, h, rfl⟩
 
-private theorem Beside.keep (h : Beside K s m) (same : n.strands = m.strands) : Beside K s n := by
+theorem Beside.keep (h : Beside K s m) (same : n.strands = m.strands) : Beside K s n := by
   intro y hy
   rw [same] at hy
   exact h y hy
 
-private theorem Beside.set (h : Beside K s m) (id : x.id = s) (hx : At K x) : On K (m.setStrand x) := by
+theorem Beside.set (h : Beside K s m) (id : x.id = s) (hx : At K x) : On K (m.setStrand x) := by
   intro y hy
   obtain ⟨z, hz, e⟩ := List.mem_map.mp hy
   split at e
@@ -152,9 +157,9 @@ private theorem Beside.set (h : Beside K s m) (id : x.id = s) (hx : At K x) : On
     subst e
     exact h _ hz fun eq => ne (by simp [eq, id])
 
-private theorem On.beside (h : On K m) : Beside K s m := fun y hy _ => h y hy
+theorem On.beside (h : On K m) : Beside K s m := fun y hy _ => h y hy
 
-private theorem Beside.append (h : Beside K s m) (more : n.strands = m.strands ++ [x]) (hx : At K x) : Beside K s n := by
+theorem Beside.append (h : Beside K s m) (more : n.strands = m.strands ++ [x]) (hx : At K x) : Beside K s n := by
   intro y hy ne
   rw [more] at hy
   rcases List.mem_append.mp hy with old | new

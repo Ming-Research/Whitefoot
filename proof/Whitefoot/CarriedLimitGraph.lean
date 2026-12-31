@@ -1,5 +1,7 @@
-import Whitefoot.CarriedLimit
-import Whitefoot.CarriedProofs
+module
+
+public import Whitefoot.CarriedLimit
+public import Whitefoot.CarriedProofs
 
 /-!
 # The graph behind the limit on carried invariants
@@ -8,6 +10,9 @@ import Whitefoot.CarriedProofs
 and building it takes no more work than `buildBound` (`graph_costs`). A bound
 on the work of a computation bounds each of its counters (`Costs`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
