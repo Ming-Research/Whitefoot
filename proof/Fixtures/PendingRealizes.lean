@@ -1,6 +1,8 @@
 import Fixtures.KernelRfl
 import Fixtures.PendingTerm
 import Fixtures.StepwisePaths
+import Whitefoot.CallProof.Points
+import Whitefoot.SourceRowsRealize
 
 /-! # Chapter 9's view of the pending case
 
@@ -301,7 +303,10 @@ theorem work_header : Ends "work" 1 ⟨"work", [0], 2, none⟩ := by
   rw [header_row]
   unfold loopHeaderRow
   split
-  · exact .outside _ (by unfold L6Stuck; decide)
+  · rename_i no
+    have some_ : (posInfo workFn [0]).isSome = true := by kernel_rfl
+    rw [show posInfo workFn [0] = none from no] at some_
+    cases some_
   · refine .read _ _ fun _ => .read _ _ fun _ => ?_
     split
     · split
@@ -346,6 +351,7 @@ theorem loop_row (lower upper : Int) (h k : Held) (act : ActId) :
       loopSite.launchCells base.params src (loopPt lower upper h k) act, ?_, ?_⟩
     · have eq : pi = (posInfo workFn [0]).getD pi := by rw [info]; rfl
       rw [eq]
+      show wipe _ = iteration
       kernel_rfl
     · have row : Code.rowAt termCode (loopPt lower upper h k) act =
           siteRow base.params src loopSite (loopPt lower upper h k) act := by kernel_rfl
@@ -366,6 +372,7 @@ theorem iteration_next {w : MemberAt} (e : wipe w = iteration) :
   obtain ⟨fn, region, base, outer, gave, seen, bound⟩ := w
   have e : (⟨fn, region, ([], 0), [], [], [], bound⟩ : MemberAt) = ⟨"work", [0, 0], ([], 0), [], [], [], []⟩ := e
   cases e
+  show key _ = key _
   kernel_rfl
 
 theorem work_loop (lower upper : Int) (h k : Held) : Ends "work" 2 (loopPt lower upper h k) := by
@@ -375,8 +382,8 @@ theorem work_loop (lower upper : Int) (h k : Held) : Ends "work" 2 (loopPt lower
   refine .finish _ ⟨by kernel_rfl, fun n mem => ?_, fun n mem => ?_, rfl⟩
   · obtain rfl := List.mem_singleton.mp mem
     kernel_rfl
-  · obtain ⟨_, mem, rfl⟩ := List.mem_map.mp (show n ∈ (List.map _ _).map _ from mem)
-    obtain ⟨_, _, rfl⟩ := List.mem_map.mp mem
+  · obtain ⟨x, there, rfl⟩ := List.mem_map.mp (show n ∈ (List.map _ _).map _ from mem)
+    obtain ⟨i, _, rfl⟩ := List.mem_map.mp there
     show begins "work" (w.next ⟨"work", [0, 0, 0], 0, none⟩) = true
     rw [begins_key (iteration_next same)]
     kernel_rfl
@@ -445,9 +452,57 @@ def outside (region : SPos) (q : SourcePt) : Bool := !region.isPrefixOf q.pos
 
 def released : SourcePt := ⟨"work", [0, 0, 0], discardPhase, none⟩
 
-theorem call_leaves : Leaves (.call putSite 1) (· == released) ⟨"work", [0, 0, 0], 0, none⟩ := by leaving_row
+/-- The parameters and the source a member's row is read with. -/
+abbrev prm : RowParams := termCode.code.marking.base.params
+abbrev text : Source := termCode.code.marking.base.source
+
+def scopeIn (p : SPos) : List (String × String) := ((posInfo workFn p).map PosInfo.scope).getD []
+def fuelIn (p : SPos) : Nat := ((posInfo workFn p).map PosInfo.fuel).getD 0
+
+/-- The arguments of the call of `put`, each with its parameter's name. -/
+def putArgs : List (String × Tree) :=
+  (((posInfo workFn [0, 0, 0]).bind fun pi => pi.stmt.kids.head?).bind fun c =>
+    (callOf prm text (.node "expr" [c])).map (·.2)).getD []
+
+theorem call_row (act : ActId) : termCode.code.marking.plainRow ⟨"work", [0, 0, 0], 0, none⟩ act =
+    withArgs prm text act (scopeIn [0, 0, 0]) (fuelIn [0, 0, 0]) putArgs fun args =>
+      .finish (.call ⟨"put", [0], 0, none⟩ (boundArgs ["s"] args) [Place.binding act "#result0@[0, 0, 0]"] released) := by
+  kernel_rfl
+
+theorem call_leaves : Leaves (.call putSite 1) (· == released) ⟨"work", [0, 0, 0], 0, none⟩ := by
+  intro act
+  rw [call_row act]
+  exact withAtoms_ends fun hs => .finish _ (GoesOn.of (by kernel_rfl))
 theorem discard_leaves : Leaves .other (outside [0, 0, 0]) ⟨"work", [0, 0, 0], discardPhase, none⟩ := by leaving_row
-theorem assign_leaves : Leaves .other (outside [0, 0, 1]) ⟨"work", [0, 0, 1], 0, none⟩ := by leaving_row
+
+/-- The element the assignment writes. -/
+def target : Tree :=
+  ((posInfo workFn [0, 0, 1]).bind fun pi => pi.stmt.kids.find? (·.prod == "place")).getD default
+
+/-- The edge that leaves the assignment, which releases the value it displaced. -/
+def leavesAt (act : ActId) : Row SourcePt :=
+  edge (fun q _ => q) prm posInfo workFn act [0, 0, 1] 0 [] ((posInfo workFn [0, 0, 1]).bind PosInfo.next)
+    [(Place.binding act displacedName, secondCaseWalk)]
+
+theorem assign_row (act : ActId) : termCode.code.marking.plainRow ⟨"work", [0, 0, 1], 0, none⟩ act =
+    withPlace prm text act (scopeIn [0, 0, 1]) (fuelIn [0, 0, 1]) target fun q =>
+      .read q.place fun old => .write (Place.binding act displacedName) old
+        (.write q.place (.owned (.int 64 false 7)) (leavesAt act)) := by
+  kernel_rfl
+
+/-- The control of a row that only ends. -/
+def ending : Row SourcePt → Control SourcePt
+  | .finish ctl => ctl
+  | _ => .ret []
+
+theorem leavesAt_ends (act : ActId) : leavesAt act = .finish (ending (leavesAt act)) := by kernel_rfl
+
+theorem assign_leaves : Leaves .other (outside [0, 0, 1]) ⟨"work", [0, 0, 1], 0, none⟩ := by
+  intro act
+  rw [assign_row act]
+  refine withPlace_ends fun q => .read _ _ fun old => .write _ _ _ (.write _ _ _ ?_)
+  rw [leavesAt_ends act]
+  exact .finish _ (GoesOn.of (by kernel_rfl))
 theorem a_leaves : Leaves .other (outside [0]) ⟨"main", [0], 0, none⟩ := by leaving_row
 theorem b_leaves : Leaves .other (outside [1]) ⟨"main", [1], 0, none⟩ := by leaving_row
 
@@ -547,7 +602,7 @@ inductive Spec (fn : String) (i : Nat) (pt : SourcePt) : Prop
 theorem of_lookup {α : Type} {l : List (SourcePt × α)} {pt : SourcePt} {v : α} (h : lookup l pt = some v) :
     ∃ e ∈ l, e.1 = key pt ∧ e.2 = v := by
   obtain ⟨e, found, rfl⟩ := Option.map_eq_some_iff.mp h
-  exact ⟨e, List.mem_of_find?_eq_some found, eq_of_beq (List.find?_some (p := fun e => e.1 == key pt) found), rfl⟩
+  exact ⟨e, List.mem_of_find?_eq_some found, eq_of_beq (List.find?_some (p := fun e : SourcePt × α => e.1 == key pt) found), rfl⟩
 
 section
 variable {pt : SourcePt} {f : String} {p : SPos} {n : Nat}
@@ -713,17 +768,22 @@ theorem nodes : CallNodesRealized termCode prog real := by
         rw [found] at called
         have called : (!g.host && g.boundary.results.length == 1) = true := called
         rw [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at called
-        simp only [called.1, Bool.false_eq_true, ↓reduceIte]
-        refine rowEnds_mono (fun ctl fit => ?_) (fun _ h => h) (row act)
-        have kind := fit.kind
-        rw [hn] at kind
-        cases ctl <;> first
-          | exact (Bool.false_ne_true kind).elim
-          | skip
-        rename_i e args dests next
-        have kind : (entryOf? site.callee == some e && dests.length == 1) = true := kind
-        rw [Bool.and_eq_true, beq_iff_eq, beq_iff_eq] at kind
-        exact ⟨e, args, kind.1, .inl ⟨starts, dests, next, rfl, kind.2.trans called.2.symm⟩⟩
+        have ends : RowEnds (sourceCallEnds real g site) (fun why => ¬ L6Stuck why) (Code.rowAt termCode pt act) := by
+          refine rowEnds_mono (fun ctl fit => ?_) (fun _ h => h) (row act)
+          have kind := fit.kind
+          rw [hn] at kind
+          cases ctl <;> first
+            | exact (Bool.false_ne_true kind).elim
+            | skip
+          rename_i e args dests next
+          have kind : (entryOf? site.callee == some e && dests.length == 1) = true := kind
+          rw [Bool.and_eq_true, beq_iff_eq, beq_iff_eq] at kind
+          exact ⟨e, args, kind.1, .inl ⟨starts, dests, next, rfl, kind.2.trans called.2.symm⟩⟩
+        dsimp only
+        rw [found]
+        dsimp only
+        rw [if_neg (by rw [called.1]; exact Bool.false_ne_true)]
+        exact ends
     | _ =>
       rw [hn] at plain
       cases plain
@@ -791,7 +851,7 @@ theorem placed_of {n : SourcePt} {fn : String} {l : List Nat}
   · exact .inr (eq_of_beq h)
 
 theorem structural : ControlCellsStructural termCode prog real := by
-  refine ⟨⟨"main", mainF, mainBody, by decide +kernel, rfl, by kernel_rfl, by kernel_rfl⟩, ?_, ?_, ?_⟩
+  refine ⟨⟨"main", mainF, mainBody, by kernel_rfl, rfl, by kernel_rfl, by kernel_rfl⟩, ?_, ?_, ?_⟩
   · intro fn f b e hf hb entry
     obtain ⟨_, rfl, _, one⟩ := known hf hb
     rcases one with rfl | rfl | rfl
@@ -816,12 +876,12 @@ theorem structural : ControlCellsStructural termCode prog real := by
       exact .inl ⟨_, sinkAt, List.contains_iff_mem.mp next⟩
     | returns v _ row =>
       rw [row act]
-      exact .finish _ ⟨fun n mem => by cases mem, fun n mem => by cases mem⟩
+      exact .finish _ ⟨fun n mem => (by cases mem), fun n mem => by cases mem⟩
     | sink kept _ row =>
       rw [row act]
       refine .read _ _ fun h => ?_
       cases h with
-      | owned v => exact .finish _ ⟨fun n mem => by cases mem, fun n mem => by cases mem⟩
+      | owned v => exact .finish _ ⟨fun n mem => (by cases mem), fun n mem => by cases mem⟩
       | ref p ks => exact .outside _ trivial
       | range b es ks => exact .outside _ trivial
   · intro fn f b hf hb
@@ -895,7 +955,7 @@ theorem members : MembersRealized termCode prog real := by
       simp only [Bool.and_eq_true] at ret
       obtain ⟨⟨⟨⟨⟨⟨⟨_, out⟩, sinkOut⟩, sinkEnd⟩, _⟩, _⟩, _⟩, _⟩ := ret
       rw [row act]
-      refine .write _ _ _ (.finish _ ⟨fun n mem => by cases mem, fun inside => ?_, fun _ n mem => ?_⟩)
+      refine .write _ _ _ (.finish _ ⟨fun n mem => (by cases mem), fun inside => ?_, fun _ n mem => ?_⟩)
       · rw [inside] at out
         cases out
       · obtain rfl := List.mem_singleton.mp mem
@@ -903,7 +963,7 @@ theorem members : MembersRealized termCode prog real := by
     | returns v ret row =>
       simp only [Bool.and_eq_true] at ret
       rw [row act]
-      refine .finish _ ⟨fun n mem => by cases mem, fun inside => ?_, fun _ n mem => by cases mem⟩
+      refine .finish _ ⟨fun n mem => (by cases mem), fun inside => ?_, fun _ n mem => by cases mem⟩
       have out := ret.2
       rw [inside] at out
       cases out
@@ -913,7 +973,7 @@ theorem members : MembersRealized termCode prog real := by
       refine .read _ _ fun h => ?_
       cases h with
       | owned v =>
-        refine .finish _ ⟨fun n mem => by cases mem, fun inside => ?_, fun _ n mem => by cases mem⟩
+        refine .finish _ ⟨fun n mem => (by cases mem), fun inside => ?_, fun _ n mem => by cases mem⟩
         have out := at_.2
         rw [inside] at out
         cases out
