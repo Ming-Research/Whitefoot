@@ -10,7 +10,7 @@ A row forms a reference of a binding only at a borrow whose place takes no
 referent step. A place that takes one is reached through a value the store
 holds, and so is each key set that value carries. `Only R v` says that `v`
 names no binding but those `R` admits, none of them a private launch argument
-(`ArgFree`). Executed from a store whose other slots hold such values, a row of
+(`Readable`). Executed from a store whose other slots hold such values, a row of
 the form `Forms` leaves such a store and passes on such values, whatever its
 reads return (`Forms.run`). A launch argument itself is never read by a row.
 
@@ -31,9 +31,13 @@ variable {P : Type} {act : ActId} {R M : ActId → String → Prop}
 /-- No name of a private launch argument. -/
 def ArgFree (n : String) : Prop := ∀ z, "%arg." ++ z ≠ n
 
-def RootFree (p : Place) : Prop := ∀ a n, p.root = .binding a n → ArgFree n
+/-- No private launch argument. The caller of the first activation is never
+launched, so its bindings are none, whatever they are called. -/
+def Readable (a : ActId) (n : String) : Prop := a = ([], 0) ∨ ArgFree n
 
-def RootOk (M : ActId → String → Prop) (p : Place) : Prop := ∀ a n, p.root = .binding a n → ArgFree n ∧ M a n
+def RootFree (p : Place) : Prop := ∀ a n, p.root = .binding a n → Readable a n
+
+def RootOk (M : ActId → String → Prop) (p : Place) : Prop := ∀ a n, p.root = .binding a n → Readable a n ∧ M a n
 
 def Only (M : ActId → String → Prop) (h : Held) : Prop := ∀ p ∈ h.places, RootOk M p
 
@@ -134,7 +138,7 @@ inductive Forms (R : ActId → String → Prop) : Row P → Prop where
 
 /-- Every slot but a private argument's holds a value `R` admits. -/
 def StoreOnly (R : ActId → String → Prop) (s : Store) : Prop :=
-  ∀ r h, s.root? r = some h → (∀ a n, r = .binding a n → ArgFree n) → Only R h
+  ∀ r h, s.root? r = some h → (∀ a n, r = .binding a n → Readable a n) → Only R h
 
 theorem StoreOnly.get {s : Store} (h : StoreOnly R s) {p : Place} {x : Held} (free : RootFree p)
     (e : s.get? p = some x) :
@@ -545,7 +549,7 @@ private theorem operands (prm : RowParams) (src : Source) (act : ActId) {scope :
         split
         · rename_i r look
           refine steps (fun b n => R b n ∨ (b = act ∧ n = r)) (fun _ _ => .inl) _ _ _ ?_ fun q hq more => hk q ?_
-          · exact ref_only (fun b n is => by cases is; exact ⟨free _ _ look, .inr ⟨rfl, rfl⟩⟩)
+          · exact ref_only (fun b n is => by cases is; exact ⟨.inr (free _ _ look), .inr ⟨rfl, rfl⟩⟩)
               fun _ no => nomatch no
           · cases step : ss.any isReferentStep with
             | true => exact (more step).mono fun _ _ => .inl

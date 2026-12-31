@@ -319,7 +319,7 @@ theorem hash_free {x : String} (h : x.toList.head? = some '#') : ArgFree x := by
 private theorem hidden_free (x : String) (pos : SPos) : RootFree (Place.binding act (hiddenName x pos)) := by
   intro a n is
   cases is
-  refine hash_free ?_
+  refine .inr (hash_free ?_)
   obtain ⟨more, chars⟩ := binder_starts ("#" ++ x) pos
   show (binderName ("#" ++ x) pos).toList.head? = some '#'
   rw [← chars, String.toList_append] <;> rfl
@@ -327,12 +327,12 @@ private theorem hidden_free (x : String) (pos : SPos) : RootFree (Place.binding 
 private theorem named_free {n : String} (h : ArgFree n) : RootFree (Place.binding act n) := by
   intro a m is
   cases is
-  exact h
+  exact .inr h
 
 private theorem list_free (i : Nat) : RootFree (listSlot act i) := by
   intro a n is
   cases is
-  refine hash_free ?_
+  refine .inr (hash_free ?_)
   show ("#list" ++ toString i).toList.head? = some '#'
   rw [String.toList_append, show "#list".toList = ['#', 'l', 'i', 's', 't'] by decide] <;> rfl
 
