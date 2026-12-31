@@ -126,6 +126,20 @@ private def atomicInvariantInput (lhs : String) : SourceProgram :=
   unless actual == [("REL-5", ⟨mainFile, start, stop⟩)] do
     throw (IO.userError s!"expected REL-5 over entry(p), got {reprStr actual}")
 
+-- The same holds of every proof form outside a postcondition: a statement's
+-- invariant and a loop header's.
+private def invariantPrefix (header : Bool) : String :=
+  "fn f(p: &u32) -> result: unit writes(p) {\n  " ++ (if header then "loop (\n    " else "") ++ "invariant held: "
+
+private def invariantInput (header : Bool) (lhs : String) : SourceProgram :=
+  inputOf (.bundle [mainFile]) libraryDirs
+    ((mainFile, invariantPrefix header ++ lhs ++ " == p^" ++ (if header then "\n  ) {\n    break;\n  }" else ";") ++
+      "\n  set p^ = 1_u32;\n  return unit;\n}\nfn main() -> result: unit pure {\n  return unit;\n}\n") :: library)
+
+#guard [false, true].all fun header => (unreadProgram (invariantInput header "p^")).isEmpty
+#guard [false, true].all fun header => rejectedProgram (invariantInput header "entry(p)^") ==
+  [("REL-5", ⟨mainFile, (invariantPrefix header).utf8ByteSize, (invariantPrefix header ++ "entry(p)").utf8ByteSize⟩)]
+
 private def apartPrefix : String :=
   "fn f(p: &u64) -> result: unit writes(p) {\n  for (\n    i in 0_u64..2_u64,\n    apart(a, b) {\n      use ("
 

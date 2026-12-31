@@ -450,8 +450,9 @@ private theorem entryReports_ok (w : Where) (n : Tree) : Fine w.file (entryRepor
 
 theorem readProof_ok {w : Where} {n : Tree} (h : Good n) : Fine w.file (readProof w n) := by
   unfold readProof
+  refine Fine.append ?_ (entryReports_ok w n)
   split
-  · exact (readUses_ok (w := { w with role := .certificateStep }) (.inr h)).append (entryReports_ok w n)
+  · exact readUses_ok (w := { w with role := .certificateStep }) (.inr h)
   · split
     · exact readUses_ok (w := { w with role := .certificateStep }) (.inr h)
     · split

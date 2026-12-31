@@ -109,8 +109,8 @@ def readSimple (w : Where) (n : Tree) : Got (Option StmtKind) :=
 
 /-! ## Proofs -/
 
-/-- Entry formers in body subtrees whose expressions and relations are not
-checked by the record reader. The `pbase` ends before any suffix of its place. -/
+/-- The entry formers a tree writes. The `pbase` ends before any suffix of its
+place. -/
 def entrySites (f : Modules.FileId) : Nat → Tree → List Modules.Site
   | 0, _ => []
   | fuel + 1, n =>
@@ -122,14 +122,16 @@ def entryReports (w : Where) (n : Tree) : Met :=
 
 /-- The paths a proof form writes. The proof itself is read from the parse
 tree by the judgments of chapters 8 and 10, and the record keeps the uses its
-names make [MOD-5]: an invariant's and those of its certificate's steps. -/
+names make [MOD-5]: an invariant's and those of its certificate's steps. None
+of these forms is a postcondition, so an entry former in one is reported
+[REL-5 condition 2, MSR-3]. -/
 def readProof (w : Where) (n : Tree) : Met :=
-  if n.prod == "apart_clause" then readUses { w with role := .certificateStep } n ++ entryReports w n
+  (if n.prod == "apart_clause" then readUses { w with role := .certificateStep } n
   else if n.prod == "proof_use" then readUses { w with role := .certificateStep } n
   else if n.prod == "invariant_stmt" then
     Met.join (n.kids.map fun k =>
       readUses { w with role := if k.prod == "proof_use" then .certificateStep else .invariant } k)
-  else readUses { w with role := .invariant } n
+  else readUses { w with role := .invariant } n) ++ entryReports w n
 
 /-- The proof forms a loop's header writes. -/
 def headerProofs (w : Where) (n : Tree) : Met :=
