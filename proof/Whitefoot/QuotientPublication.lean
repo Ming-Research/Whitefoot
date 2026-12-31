@@ -209,6 +209,34 @@ private theorem before_applications (name v : String) (xs : List ((Cond × Term)
     · rw [eq] at shape
       cases shape
 
+/-- A total row that gives no integer has no facts. -/
+def silent (op : Op) (rt : Ty) : Bool := !op.isChecked && !(rt matches .int ..)
+
+/-- Whether the domain of a partial row has not been derived here. -/
+def undecided {src : Source} (st : SiteState src) (r : String) (args : List String) (occ : Occurrence) : Bool :=
+  !occ.op.totalAt [] occ.targs && !(siteRowFaults (siteStateParams src) rowDerives st r args).isEmpty
+
+/-- The clauses a row gives at its occurrence. -/
+def rowClauses {src : Source} (st : SiteState src) (args : List String) (occ : Occurrence)
+    (row : ScalarRow) (v : String) : List ResultEntry :=
+  (row.stepFacts (allIntervals st args occ).op (allIntervals st args occ).ctx).flatMap
+    (resultClauses (allIntervals st args occ) v (args.map st.termOf) [] false)
+
+/-- The state an operation leaves, with its four outcomes named. -/
+theorem siteAct_row {src : Source} {st : SiteState src} {name r : String} {args : List String}
+    {ty : (siteStateSetting src).Ty} {occ : Occurrence} {row : ScalarRow} {rt : Ty}
+    (read : readOccurrence (σ := siteStateSetting src) MT.ownedTy? st r args = some occ)
+    (selected : occ.op.select? (Inventory.of []) [] occ.targs occ.tys = some (row, rt)) :
+    siteAct st (.row name r args ty) =
+      if silent occ.op rt = true then st.perform (.row name r args ty)
+      else if undecided st r args occ = true then st.perform (.own name (.owned rt))
+      else if basisContradictory (siteStateSetting src) st = true then st.perform (.row name r args ty)
+      else Id.run (forIn (resultApplications st r (args.map st.termOf)).zipIdx
+        (Id.run (forIn (rowClauses st args occ row ((st.perform (.row name r args ty)).canon name)).zipIdx
+          (st.perform (.row name r args ty)) (putResult name)))
+        (putApplication name ((st.perform (.row name r args ty)).canon name))) := by
+  simp only [siteAct, read, selected] <;> rfl
+
 /-- Read back the exact index that generated a fresh range. The old
 facts of a colliding insertion can only enter via the first alternative
 of from_results. An application contributes a relation, never a range. -/
@@ -227,17 +255,14 @@ theorem row_origin {src : Source} (st : SiteState src) (name r : String) (args :
     ∃ i : Nat, given[i]? = some (Stated.range c, f.route) ∧ f.id = s!"{name}:result{i}" ∧
       f.cond = [] ∧ f.source = .row := by
   intro next enriched given
-  let v := next.canon name
-  let apps := resultApplications st r (args.map st.termOf)
-  let mid := Id.run (forIn given.zipIdx next (putResult name))
-  simp only [siteAct, read, selected] at hit
+  rw [siteAct_row read selected] at hit
   split at hit
   · exact False.elim (fresh hit)
   split at hit
   · exact False.elim (absent hit)
   split at hit
   · exact False.elim (fresh hit)
-  have prev := before_applications name v apps.zipIdx mid f c shape hit
+  have prev := before_applications name _ _ _ f c shape hit
   rcases from_results name given.zipIdx next f prev with old | ⟨i, mem, rest⟩
   · exact False.elim (fresh old)
   · rw [shape] at mem

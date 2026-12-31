@@ -22,13 +22,6 @@ variable {src : Source}
 
 /-! ## The ordinary act of a step and the facts recorded beside it -/
 
-/-- A total row that gives no integer has no facts. -/
-def silent (op : Op) (rt : Ty) : Bool := !op.isChecked && !(rt matches .int ..)
-
-/-- Whether the domain of a partial row has not been derived here. -/
-def undecided (st : SiteState src) (r : String) (args : List String) (occ : Occurrence) : Bool :=
-  !occ.op.totalAt [] occ.targs && !(siteRowFaults (siteStateParams src) rowDerives st r args).isEmpty
-
 /-- The ordinary act a step performs. Where the domain is undecided the
 result stays a value of its own, with nothing said of the operation. -/
 def taken (st : SiteState src) (act : Act (siteStateSetting src)) : Act (siteStateSetting src) :=
@@ -43,12 +36,6 @@ def taken (st : SiteState src) (act : Act (siteStateSetting src)) : Act (siteSta
       | none => .row name r args ty
     | none => .row name r args ty
   | act => act
-
-/-- The clauses a row gives at its occurrence. -/
-def rowClauses (st : SiteState src) (args : List String) (occ : Occurrence) (row : ScalarRow) (v : String) :
-    List QuotientProof.ResultEntry :=
-  (row.stepFacts (allIntervals st args occ).op (allIntervals st args occ).ctx).flatMap
-    (resultClauses (allIntervals st args occ) v (args.map st.termOf) [] false)
 
 /-- One fact of a row, of the value that `v` names after the ordinary act. -/
 inductive Recorded (st : SiteState src) (name r : String) (args : List String) (occ : Occurrence)
@@ -101,22 +88,6 @@ private theorem applications_added {σ : StateSetting} {P : Fact → Prop} (name
     rw [List.forIn_cons]
     exact (AddsFacts.addFact st _ c _ .row none (each c app i List.mem_cons_self)).trans (tail _)
 
-/-- The state an operation leaves, with its four outcomes named. -/
-private theorem at_row {st : SiteState src} {name r : String} {args : List String}
-    {ty : (siteStateSetting src).Ty} {occ : Occurrence} {row : ScalarRow} {rt : Ty}
-    (read : readOccurrence (σ := siteStateSetting src) MT.ownedTy? st r args = some occ)
-    (selected : occ.op.select? (Inventory.of []) [] occ.targs occ.tys = some (row, rt)) :
-    let next := st.perform (.row name r args ty)
-    siteAct st (.row name r args ty) =
-      if silent occ.op rt = true then next
-      else if undecided st r args occ = true then st.perform (.own name (.owned rt))
-      else if basisContradictory (siteStateSetting src) st = true then next
-      else Id.run (forIn (resultApplications st r (args.map st.termOf)).zipIdx
-        (Id.run (forIn (rowClauses st args occ row (next.canon name)).zipIdx next (putResult name)))
-        (putApplication name (next.canon name))) := by
-  intro next
-  simp only [siteAct, read, selected] <;> rfl
-
 private theorem taken_row {st : SiteState src} {name r : String} {args : List String}
     {ty : (siteStateSetting src).Ty} {occ : Occurrence} {row : ScalarRow} {rt : Ty}
     (read : readOccurrence (σ := siteStateSetting src) MT.ownedTy? st r args = some occ)
@@ -149,7 +120,7 @@ theorem siteAct_adds (st : SiteState src) (act : Act (siteStateSetting src)) :
         exact .refl _
       | some found =>
         obtain ⟨row, rt⟩ := found
-        rw [at_row read selected, taken_row read selected]
+        rw [siteAct_row read selected, taken_row read selected]
         cases quiet : silent occ.op rt with
         | true => exact .refl _
         | false =>
