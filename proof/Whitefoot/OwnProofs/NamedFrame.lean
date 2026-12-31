@@ -110,6 +110,8 @@ theorem attempted (pair : NamedRows g ok D C R entry source r u)
              recordsFollow c.tc v source f.readAct (nodeCaptures c v f.readAct before st node.evs) acc = true ∧
              rowSourcesTo c prog v source rt f.readAct before k ⟨st, 0, 0, []⟩ node.evs = true ∧
              variantsHeldTo (keyWidths v) c before (RowEvent.accesses acc) 0 0 st node.evs = true ∧
+             (∀ viewed, before k = some viewed → completedCrossings c v source before f.readAct (RowEvent.accesses acc)
+               (nodeAccesses (keyWidths v) c st node.evs) (some viewed) = true) ∧
              (∀ sa, (nodeAccesses (keyWidths v) c st node.evs)[k]? = some sa → (!a.claim || sa.isWord) = true) ∧
              ((value.map (Held.renamed g)).all fun w => write.any (·.stores c.tc w)) = true ∧
              (((row.claimed R now).map (Held.renamed g)).all fun w => write.any (·.stores c.tc w)) = true) :
@@ -123,10 +125,10 @@ theorem attempted (pair : NamedRows g ok D C R entry source r u)
   obtain ⟨src, viewed, pre, cut⟩ := pair.atPrefix past
   have same : viewed = store := Option.some.inj ((pre.storeBefore (point := f.point)).symm.trans before)
   subst store
-  obtain ⟨records, sources, variants, claim, write, claimed⟩ := other
+  obtain ⟨records, sources, variants, crossings, claim, write, claimed⟩ := other
   refine ⟨src, viewed, pre, ?_⟩
   simp only [attemptRealizes, cut.attempt attempt, cut.claimed, Bool.and_eq_true]
-  refine ⟨⟨⟨records, sources⟩, variants⟩, ?_⟩
+  refine ⟨⟨⟨⟨records, sources⟩, variants⟩, crossings _ (pre.storeBefore (point := f.point))⟩, ?_⟩
   exact (Option.any_eq_true _ _).mpr ⟨sa, at_, by
     simp only [Bool.and_eq_true]
     exact ⟨⟨⟨⟨claim sa at_, hm⟩, hh⟩, write⟩, claimed⟩⟩

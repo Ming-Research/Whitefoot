@@ -430,11 +430,10 @@ theorem run_rowsKeepHandles (free : R.MemberFree) (keeps : RowsKeepHandles R) : 
 theorem run_rowsKeepHandleTypes (free : R.MemberFree) (keeps : RowsKeepHandleTypes R) : R.run.RowsKeepHandleTypes :=
   fun m => ⟨fun s st f fn j c a node store evs ctl running at_ inBody ran =>
     (keeps m).1 s st f fn j c a node store evs ctl (free.ordered running) at_ inBody ran,
-    fun s st f run => by
-      have origins := (keeps m).2 s st f (run_running.mp run)
-      beta_reduce at origins
-      rw [free.frames run] at origins
-      exact origins⟩
+    fun s st f run n u cut q o t head => by
+      have origins := (keeps m).2 s st f (run_running.mp run) n u cut q o t
+      simp only [free.frames run] at origins
+      exact origins head⟩
 
 omit [DecidableEq Ty] in
 theorem run_hostValues (free : R.MemberFree) (quiet : HostValuesHoldNoHandle R) : R.run.HostValuesHoldNoHandle :=
