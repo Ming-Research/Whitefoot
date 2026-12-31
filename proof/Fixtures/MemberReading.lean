@@ -2,6 +2,7 @@ import Whitefoot.DescribeProof.Expressions.OperationShape
 import Whitefoot.SafetyProof.FirstHomes
 import Whitefoot.SafetyProof.FirstOperands
 import Whitefoot.SafetyProof.LaunchTurn
+import Whitefoot.SafetyProof.StarterPremise
 import Whitefoot.SiteLaunches
 import Fixtures.SafetyControls
 import Fixtures.Review2358Evaluation
@@ -753,27 +754,24 @@ example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
   exact ⟨n, parent, frame, fs, events, look, stack, name, pos, phase, ran⟩
 
 /-- `BeforeLaunch` for every launch at this edge, with no recorded read,
-header or separation of the loop's binder among the inputs. -/
+header, separation of the loop's binder or endpoint type among the inputs. The
+starter's facts and the validity on the edge into the member are all it takes
+of the launch, and the same facts give the right to a missed read. -/
 theorem historyFromRun {R : Reader} {src : SourceProgram} {start : EntryStart}
-    {received : start.Formed} {env : Env} (w : Witness R)
+    {received : start.Formed} {env : Env} {w : Witness R}
     {m b : Machine SourcePt} {y : StrandId} {k : MemberKey}
     (accepted : R.Accepts src) (rows : RowPremises w src env start received)
     (formed : SitesFormed (R.code src)) (reads : R.Reads src)
     (names : ReaderNames (R.code src).base.params (R.code src).base.source)
-    (rest : ∀ ms p j st g es cs q, ms p = m → ms (j+1) = b →
-      ∀ L : MemberLaunch (R.started src start received) env ms p j st g es cs q y k,
-      StarterRows w src (R.started src start received) env ms j st ∧
-      (∀ x v prior rest, g.point.refs = prior ++ (x,v)::rest → x ∉ rest.map Prod.fst →
-        ∀ c a place, Uses w src (es[k.index]'L.index).1 c a place x → ∀ ts, v.targets = some ts →
-        ∃ root i, (ms j).store.rootExists root = true ∧
-          ∀ h, a.holders.find? (·.name == x) = some h →
-          ∀ n r, ReadAt (R.started src start received) env ms j st g x v n r → ∃ bound,
-            Copies (R.started src start received) env ms root x v ts i bound n r ∧
-            Trail w src (R.started src start received) env ms j root ts v i bound h (ms j).trace a)) :
-    BeforeLaunch w src start received env m b y k := by
-  intro ms p j run last post st g es cs q L _ _ _
-  obtain ⟨typed, trail⟩ := rest ms p j st g es cs q last post L
-  exact starterHistory w (CalleeRows.inputs rows accepted.contexts formed) run L reads names rows.typed typed trail
+    (starter : StarterPremise w src start received env m b y k)
+    (carries : EntryCarries w src start received env m b y k)
+    (sources : MissSources w src start received env m b y k)
+    {p : Place} {next : Held → Row SourcePt} (c : FirstCut w src start received env m b y k (.read p next))
+    (miss : (newCopies c.cs (y,0)).find? (fun (cell, _) => cell.covers p) = none) :
+    BeforeLaunch w src start received env m b y k ∧
+      ({kind := .read, place := c.st.reached p} : Access).admitted c.st.reach.holding = true :=
+  ⟨beforeLaunch accepted rows formed reads names starter carries,
+    (missAuthority starter sources _ c {kind := .read, place := p} none rfl rfl miss).admits⟩
 
 #print axioms historyFromRun
 end Probe.MemberReading

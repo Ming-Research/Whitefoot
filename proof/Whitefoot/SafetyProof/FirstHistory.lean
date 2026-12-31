@@ -44,11 +44,9 @@ structure StarterHistory (w : Witness R) (src : SourceProgram) (start : EntrySta
           g.point.refs).map Prod.fst
   trail : ∀ x v prior rest, g.point.refs = prior ++ (x,v)::rest → x ∉ rest.map Prod.fst →
     ∀ c a place, Uses w src (es[k.index]'L.index).1 c a place x → ∀ ts, v.targets = some ts →
-    ∃ root i, (ms j).store.rootExists root = true ∧
-      ∀ h, a.holders.find? (·.name == x) = some h →
-      ∀ n r, ReadAt (R.started src start received) env ms j st g x v n r → ∃ bound,
-        Copies (R.started src start received) env ms root x v ts i bound n r ∧
-        Trail w src (R.started src start received) env ms j root ts v i bound h (ms j).trace a
+    ∃ root i, (ms j).store.rootExists root = true ∧ Selected root ts v.support i (ms j).trace ∧
+      ∀ n r, ReadAt (R.started src start received) env ms j st g x v n r →
+        Sourced w src (R.started src start received) env ms root x v ts i n r
 
 theorem StarterHistory.inputs {w : Witness R}
     {L : MemberLaunch (R.started src start received) env ms p j st g es cs q y k}
@@ -76,8 +74,8 @@ theorem StarterHistory.inputs {w : Witness R}
   intro x v prior rest saved last c a place use
   obtain ⟨_, _, _, _, _, targets⟩ := prep.lookup (x := x) (v := v) (by rw [saved]; simp)
   obtain ⟨ts, eq⟩ := Option.isSome_iff_exists.mp targets
-  obtain ⟨root, i, live, history⟩ := h.trail x v prior rest saved last c a place use ts eq
-  exact ⟨root, i, ts, use.2.1, use.2.2, live, eq, history⟩
+  obtain ⟨root, i, live, selected, history⟩ := h.trail x v prior rest saved last c a place use ts eq
+  exact ⟨root, i, ts, use.2.1, use.2.2, live, eq, selected, history⟩
 
 theorem directHistory (w : Witness R)
     (L : MemberLaunch (R.started src start received) env ms p j st g es cs q y k)

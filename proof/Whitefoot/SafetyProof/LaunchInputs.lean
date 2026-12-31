@@ -105,6 +105,24 @@ def Provenance (w : Witness R) (src : SourceProgram) (code : Started SiteCode)
     Copies code env ms root x v ts i bound n r ∧
     BindingSource w src code env ms bound root v ts i first state
 
+/-- The binding `r` read at machine `n` goes back, launch by launch, to the
+binding `root`, which a source event or a parameter made at index `i`. -/
+def Sourced (w : Witness R) (src : SourceProgram) (code : Started SiteCode)
+    (env : Env) (ms : Nat → Machine SourcePt) (root : Root) (x : String) (v : Held)
+    (ts : List Place) (i n : Nat) (r : Root) : Prop :=
+  ∃ bound, Copies code env ms root x v ts i bound n r ∧
+    ∃ first state, BindingSource w src code env ms bound root v ts i first state
+
+/-- One original binding followed by its trail to the launch is selected there
+and has its source. -/
+theorem Trail.sourced {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt} {j n i bound : Nat}
+    {root r : Root} {x : String} {v : Held} {ts : List Place} {h : Holder R.BodyTy} {t : History}
+    {a : AState R.BodyTy} (path : Trail w src code env ms j root ts v i bound h t a)
+    (ok : h.invalid = none) (mem : h ∈ a.holders) (copies : Copies code env ms root x v ts i bound n r) :
+    Selected root ts v.support i t ∧ Sourced w src code env ms root x v ts i n r := by
+  obtain ⟨selected, origin⟩ := path.selection ok mem
+  exact ⟨selected, bound, copies, origin⟩
+
 structure Origin (w : Witness R) (src : SourceProgram) (code : Started SiteCode)
     (env : Env) (ms : Nat → Machine SourcePt) (j : Nat) (st : Strand SourcePt)
     (g : Frame SourcePt) (x : String) (v : Held) (c : Ctx R.BodyTy) (a : AState R.BodyTy)
@@ -113,10 +131,8 @@ structure Origin (w : Witness R) (src : SourceProgram) (code : Started SiteCode)
   checked : placeRejection c a place = none
   live : (ms j).store.rootExists root = true
   targets : v.targets = some ts
-  history : ∀ h, a.holders.find? (·.name == x) = some h →
-    ∀ n r, ReadAt code env ms j st g x v n r → ∃ bound,
-      Copies code env ms root x v ts i bound n r ∧
-      Trail w src code env ms j root ts v i bound h (ms j).trace a
+  selected : Selected root ts v.support i (ms j).trace
+  history : ∀ n r, ReadAt code env ms j st g x v n r → Sourced w src code env ms root x v ts i n r
 
 theorem savedSelection (L : MemberLaunch code env ms p j st g es cs q y k)
     (prep : Preparation code env ms j st g)
@@ -131,18 +147,17 @@ theorem savedSelection (L : MemberLaunch code env ms p j st g es cs q y k)
     ∃ d, Selected (.binding (y,0) x) ts v.support d (ms (j+1)).trace := by
   obtain ⟨n,r,read,_,plain,_⟩ :=
     prep.lookup (x := x) (v := v) (by rw [saved]; simp)
-  obtain ⟨h, mem, found, ok⟩ := checkedHolder c a place x origin.holder origin.checked
   obtain ⟨args, suffix⟩ := savedSuffix L
   rw [saved, ← List.append_assoc] at suffix
-  obtain ⟨bound,chain,path⟩ := origin.history h found n r read
-  obtain ⟨selected, first, state, formation⟩ := path.selection ok mem
+  obtain ⟨bound, chain, first, state, formation⟩ := origin.history n r read
   exact ⟨⟨n,r,bound,first,state,read,chain,formation⟩,
-    preservedSelection L origin.live selected,
+    preservedSelection L origin.live origin.selected,
     installedSelection L _ _ _ _ suffix last plain ts origin.targets⟩
 
 #print axioms ReadAt.lookup
 #print axioms Preparation.lookup
 #print axioms savedSuffix
 #print axioms savedSelection
+#print axioms Trail.sourced
 
 end Kernel.MemberEntry

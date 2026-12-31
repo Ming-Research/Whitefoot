@@ -2,17 +2,21 @@ module
 
 public import Whitefoot.CodeProgress
 public import Whitefoot.DescribeProof.LoopHeader
+public import Whitefoot.OwnProofs.WritableStates
 public import Whitefoot.SafetyPremises.Rows
 public import Whitefoot.SafetyProof.LaunchHeader
+public import Whitefoot.SafetyProof.MemberOperands
 
-/-! # What a launch takes of its starter's earlier rows
+/-! # What a launch takes of its starter
 
 A launch asks of its starter only facts of the frame that launches, at the
-machines strictly before the member exists. `StarterRows` is what chapter 7
-says of a row that frame ran: its reads give values of the kinds of its node's
-accesses. It speaks of one strand and of rows already run, and of no step of
-the member. The endpoints of a counted loop are words by it, since the walk of
-the loop's header reads two words before anything else. -/
+machines strictly before the member exists (`StarterFacts`). They speak of one
+strand, and of no step of a member and no whole run.
+
+`StarterRows` is what chapter 7 says of a row that frame ran: its reads give
+values of the kinds of its node's accesses. The endpoints of a counted loop are
+words by it, since the walk of the loop's header reads two words before
+anything else. -/
 
 @[expose] public section
 
@@ -31,11 +35,12 @@ theorem wordHead [RowProgress.Journal T] {why : String} {s : WalkState T} {post 
   obtain ⟨a, t, eq, _, ok⟩ := RowProgress.next h
   have ok : RowProgress.Check (if a = .value tc.word then pure () else Walk.outside why)
     (RowProgress.advance s t) post := ok
-  split at ok
-  · rename_i same
-    subst same
+  by_cases same : a = .value tc.word
+  · subst same
+    rw [ite_eq_left rfl] at ok
     exact ⟨t, eq, ok⟩
-  · exact absurd owner ((RowProgress.outside ..).mp ok).1
+  · rw [ite_eq_right same] at ok
+    exact absurd owner ((RowProgress.outside ..).mp ok).1
 
 /-- The tape of a loop's header begins with the kinds of its two endpoints. -/
 theorem headerKinds {f : SourceFn} {pt : SourcePt} {tape : Tape T}
@@ -60,8 +65,8 @@ theorem walkAtHeader (x : SourceTypes T) {c : SiteCode} {pt : SourcePt} {fn : So
     apply List.find?_eq_none.mpr
     intro s _
     rcases role with plain | ⟨w, member, _⟩
-    · cases s.form <;> simp [plain, phase, loopLaunchPhase]
-    · cases s.form <;> simp [member, phase, loopLaunchPhase]
+    · cases s.form <;> simp [plain, phase]
+    · cases s.form <;> simp [member, phase]
   rcases role with plain | ⟨w, member, has⟩
   · simp [codeWalk, absent, plain, plainWalk, body, phase, loop]
   · have body' : c.marking.base.source.fn? pt.fn = some fn := body
@@ -81,6 +86,7 @@ theorem wordsExpand {rest flat : Tape T} {widths : List Nat}
   obtain ⟨two, _, inner⟩ := Option.map_eq_some_iff.mp first
   exact ⟨two, by rw [← whole, ← inner]⟩
 
+omit [DecidableEq T] in
 /-- A value of the word's kind that is a `u64` is in its range. -/
 theorem wordRange {x : SourceTypes T} {prm : RowParams} {src : Source} (sound : x.Sound tc prm src) {n : Int}
     (fits : Kind.admitsAt tc (some (.value tc.word)) (.owned (.int 64 false n))) : 0 ≤ n ∧ n < 2 ^ 64 := by
@@ -189,6 +195,41 @@ theorem headerRowAt {code : Started SiteCode} {frame : Frame SourcePt} {fn : Sou
     rw [inside, DescribeProof.Loop.withinFrame, nestedHeader, home, home] at row
     rw [inside]
     exact ⟨_, _, _, _, row⟩
+
+/-! ## All a launch takes -/
+
+/-- The state on entry to the node of the point `pt` has the reference `x`, and
+nothing has ended its validity. -/
+def ValidAt (w : Witness R) (src : SourceProgram) (pt : SourcePt) (x : String) : Prop :=
+  ∃ fn i cx input node h, w.nodeOf pt = some (fn, i) ∧
+    nodeAt? (R.cells src) (R.bodies src) (R.answers src) fn i = some (cx, input, node) ∧
+    input.holders.find? (·.name == x) = some h ∧ h.invalid = none
+
+/-- What the members of a launch need of the frame that launches them, all of it
+true strictly before they exist. A member's own steps, and what the whole run
+does, are not in it.
+
+- `rows`: the rows the frame ran are typed.
+- `saved`: a reference it saved for its members, valid at the launch, still
+  selects the places it was read with, by a binding a source event or a
+  parameter made.
+- `held`: the strand holds the object of a state such a reference uses.
+- `writable`: where a frame has a statement open that may write its target, the
+  target is the first object the strand holds, and the strand is not read-only.
+- `words`: the word of each cell a handle of the store names is there. -/
+structure StarterFacts (w : Witness R) (src : SourceProgram) (start : EntryStart) (received : start.Formed)
+    (env : Env) (ms : Nat → Machine SourcePt) (j : Nat) (st : Strand SourcePt) (g : Frame SourcePt) : Prop where
+  rows : StarterRows w src (R.started src start received) env ms j st
+  saved : ∀ x v ts, (x, v) ∈ g.point.refs → ValidAt w src g.point x → v.targets = some ts →
+    ∃ root i, (ms j).store.rootExists root = true ∧ Selected root ts v.support i (ms j).trace ∧
+      ∀ n r, ReadAt (R.started src start received) env ms j st g x v n r →
+        Sourced w src (R.started src start received) env ms root x v ts i n r
+  held : ∀ x v ts o, (x, v) ∈ g.point.refs → ValidAt w src g.point x → v.targets = some ts →
+    ExitFacts.UsesState ts v.support o → o ∈ st.reach.holding
+  writable : ∀ f ∈ readFrames w.nodeOf st.frames, ∀ o,
+    WritableStates.WritableAt (w.realized src env start received).run (ms j).trace f o →
+    st.reach.readOnly = false ∧ ∃ rest, st.reach.holding = o :: rest
+  words : StarterWords w src (ms j) st
 
 #print axioms RowTyped.header
 #print axioms headerRowAt

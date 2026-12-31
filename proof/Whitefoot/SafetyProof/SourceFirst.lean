@@ -652,7 +652,7 @@ def ClaimHandles (w : Witness R) (src : SourceProgram) (start : EntryStart)
     (received : start.Formed) (env : Env) (m b : Machine SourcePt) (y : StrandId) (k : MemberKey) : Prop :=
   ∀ p update next, ∀ c : FirstCut w src start received env m b y k (.claim p update next),
     let u := c.ms c.j
-    WordsThere (R.cells src) (R.bodies src) w.nodeOf u ∧
+    StarterWords w src u c.st ∧
     ∃ o place ty, p = ⟨.word o, []⟩ ∧ u.store.get? place = some (.owned (.handle o)) ∧
       RowEdit.addressTy (R.cells src) u.store
         (stackRootTy (R.bodies src) w.nodeOf (readFrames w.nodeOf c.st.frames) u.store) place = some ty ∧

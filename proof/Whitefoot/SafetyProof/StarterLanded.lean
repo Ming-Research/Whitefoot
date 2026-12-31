@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.Executed
+public import Whitefoot.OwnProofs.MemberReading
 public import Whitefoot.OwnProofs.ReadsTyped
 public import Whitefoot.OwnProofs.ReferenceTracking
 public import Whitefoot.SafetyProof.StarterFacts
@@ -50,6 +51,37 @@ theorem rowsOfLanded (landed : LandsAt w permits src env start received (ms j))
     found).1 mode).1
   exact ⟨fn, i, cx, input, node, _, _, there, found, aligned.expansion, answers⟩
 
+/-- The object of a statement the starter may write is the first it holds. -/
+theorem writableOfLanded (landed : LandsAt w permits src env start received (ms j))
+    (attempts : AttemptsMatch w src env start received) (live : (ms j).ended = none) {st : Strand SourcePt}
+    (look : (ms j).strand? st.id = some st) :
+    ∀ f ∈ readFrames w.nodeOf st.frames, ∀ o,
+      WritableStates.WritableAt (w.realized src env start received).run (ms j).trace f o →
+      st.reach.readOnly = false ∧ ∃ rest, st.reach.holding = o :: rest := by
+  have mem : st ∈ (ms j).strands := List.mem_of_find?_eq_some look
+  have plain := plainPoints (c := R.started src start received) (sourceJudged landed.accepts) landed.contexts.sites
+    (sitesFollow_of_formed landed.contexts.sites) landed.rows.texts landed.rows.once landed.reaches landed.launchFree st mem
+  rw [readFrames_plain _ plain]
+  intro f member o open_
+  have head := open_.first landed.landed.arrived live look member
+  have free : st.readOnly = false := by
+    cases ro : st.readOnly with
+    | false => rfl
+    | true =>
+      obtain ⟨fn, i, b, x, point, body, label, writes, _⟩ := open_
+      have atomic := StateLanding.atomic_of_binder (BinderSet.label_binder i (Pr.label_lt label) x label)
+      have no := OpenStates.openReadOnly attempts.headers landed.run mem ro (g := f) member
+        ⟨fn, i, point, body, atomic, label⟩
+      rw [writes] at no
+      cases no
+  cases holds : st.holding with
+  | nil => rw [holds] at head; cases head
+  | cons first rest =>
+    rw [holds] at head
+    cases head
+    simp [Strand.reach, holds, free]
+
 #print axioms rowsOfLanded
+#print axioms writableOfLanded
 
 end Kernel.MemberEntry

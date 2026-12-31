@@ -750,8 +750,8 @@ variable {R : Reader} {src : SourceProgram} {start : EntryStart} {received : sta
   {g : Frame SourcePt} {es : Entries} {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey}
 
 /-- The strict history supplies the saved reads and the header. Of
-`StarterHistory` only the types of the starter's earlier rows and the ownership
-trail of a used reference are still asked for. -/
+`StarterHistory` only the types of the starter's earlier rows and what a used
+reference selects at the launch are still asked for. -/
 theorem starterHistory (w : Witness R) {ty : SourceTyping}
     (inputs : CalleeRows.Inputs (R.started src start received) ty)
     (run : RunTo (R.started src start received) env ms p)
@@ -762,11 +762,9 @@ theorem starterHistory (w : Witness R) {ty : SourceTyping}
     (typed : StarterRows w src (R.started src start received) env ms j st)
     (trail : ∀ x v prior rest, g.point.refs = prior ++ (x,v)::rest → x ∉ rest.map Prod.fst →
       ∀ c a place, Uses w src (es[k.index]'L.index).1 c a place x → ∀ ts, v.targets = some ts →
-      ∃ root i, (ms j).store.rootExists root = true ∧
-        ∀ h, a.holders.find? (·.name == x) = some h →
-        ∀ n r, ReadAt (R.started src start received) env ms j st g x v n r → ∃ bound,
-          Copies (R.started src start received) env ms root x v ts i bound n r ∧
-          Trail w src (R.started src start received) env ms j root ts v i bound h (ms j).trace a) :
+      ∃ root i, (ms j).store.rootExists root = true ∧ Selected root ts v.support i (ms j).trace ∧
+        ∀ n r, ReadAt (R.started src start received) env ms j st g x v n r →
+          Sourced w src (R.started src start received) env ms root x v ts i n r) :
     StarterHistory w src start received L := by
   have header : ∀ s, (R.code src).siteAt g.point = some s → s.form ≠ .run →
       HeaderInput (R.started src start received) env ms j st g ∧
