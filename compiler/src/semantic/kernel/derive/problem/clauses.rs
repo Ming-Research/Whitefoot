@@ -1134,6 +1134,10 @@ impl Reads for Former<'_, '_> {
         Ok(equalities)
     }
 
+    fn families(&mut self, rounds: &mut super::FamilyRounds, goal: &[Vec<Literal>]) -> Result<(), StateFailure> {
+        self.instantiate_families(rounds, goal)
+    }
+
     fn define(&mut self) -> Result<(), StateFailure> {
         self.open_values()
     }

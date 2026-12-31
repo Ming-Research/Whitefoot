@@ -335,6 +335,12 @@ pub(crate) trait Reads {
         Ok(Vec::new())
     }
 
+    /// Select family instances after freezing the tuples and before
+    /// publishing any clause selected in this round.
+    fn families(&mut self, _rounds: &mut super::problem::FamilyRounds, _goal: &[Vec<Literal>]) -> Result<(), StateFailure> {
+        Ok(())
+    }
+
     /// Step 2 for the values the instances formed so far name.
     fn define(&mut self) -> Result<(), StateFailure>;
 
@@ -425,14 +431,15 @@ pub(crate) trait Reads {
     /// instances past it still add their reads, so that the atoms are
     /// counted over the whole problem [DER-2], until they pass their
     /// ceiling, and add no rule.
-    fn instantiate(&mut self, clauses: &[Clause], most_atoms: usize) -> Result<Result<usize, Ceiling>, StateFailure> {
+    fn instantiate(&mut self, clauses: &[Clause], most_atoms: usize, goal: &[Vec<Literal>]) -> Result<Result<usize, Ceiling>, StateFailure> {
         let mut formed: Vec<BTreeSet<Vec<Lin>>> = vec![BTreeSet::new(); clauses.len()];
         // Each instance formed that asserts an `unchanged` atom, by clause,
         // with the paths below its place it is formed at.
         let mut whole: Vec<Vec<Asserted>> = vec![Vec::new(); clauses.len()];
         let mut most = 0;
         let mut over = false;
-        for _round in 0..2 {
+        let mut rounds = super::problem::FamilyRounds::default();
+        for compared in [goal, &[][..]] {
             self.survey()?;
             let mut pending = Vec::new();
             for (index, clause) in clauses.iter().enumerate() {
@@ -469,6 +476,7 @@ pub(crate) trait Reads {
                 most = most.max(formed[index].len());
                 over |= formed[index].len() > INSTANCES;
             }
+            self.families(&mut rounds, compared)?;
             for (index, tuple) in pending {
                 if over && self.problem().atoms.len() > most_atoms {
                     return Ok(Err(Ceiling::Instances));
@@ -570,8 +578,8 @@ pub(crate) trait Reads {
     /// Step 1 over the clauses, then the ceiling the problem exceeds, if
     /// any: the atoms' where both are [DER-2]. `most_atoms` is the state's
     /// ceiling on the atoms, [`ATOMS`] but where a test lowers it.
-    fn ceiling(&mut self, clauses: &[Clause], most_atoms: usize) -> Result<Option<Ceiling>, StateFailure> {
-        let instances = self.instantiate(clauses, most_atoms)?;
+    fn ceiling(&mut self, clauses: &[Clause], most_atoms: usize, goal: &[Vec<Literal>]) -> Result<Option<Ceiling>, StateFailure> {
+        let instances = self.instantiate(clauses, most_atoms, goal)?;
         if self.problem().size() > most_atoms {
             return Ok(Some(Ceiling::Atoms));
         }

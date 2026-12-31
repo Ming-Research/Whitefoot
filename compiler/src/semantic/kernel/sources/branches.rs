@@ -219,7 +219,7 @@ fn where_ok(
         Written::Equal,
         &sum(&[(exact_value, 1)], 0),
     )));
-    facts.extend(operations::integer_facts(
+    let mut row = operations::integer_facts(
         state,
         &IntegerStep {
             operation: exact,
@@ -229,7 +229,21 @@ fn where_ok(
             result: exact_value,
             intervals,
         },
-    )?);
+    )?;
+    // On the Ok edge the exact result is read as the payload. A family
+    // selects its index by comparisons with that value, before the theory
+    // step can use the equality above. Keep auxiliary results (such as the
+    // quotient in a remainder row) under their own names.
+    for fact in &mut row {
+        if let Fact::Family { then, .. } = fact {
+            for (value, _, _) in &mut then.terms {
+                if *value == exact_value {
+                    *value = payload;
+                }
+            }
+        }
+    }
+    facts.extend(row);
     Ok(facts)
 }
 

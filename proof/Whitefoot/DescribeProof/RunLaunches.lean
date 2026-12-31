@@ -486,7 +486,7 @@ theorem described_on (formed : ∀ p st, R.stateAt src p = some st → st.WellFo
       exact (List.take_append_drop _ _).symm
     rw [whole] at now
     exact (valid_since _ _ (fun e he => kept.later st at_ x hx e he) now).1
-  have traced : R.Traced src arr.strand arr.frame.readAct (m0 :: before) (SPt.of arr.frame.point)
+  have traced : R.Walked src arr.strand arr.frame.readAct (m0 :: before) (SPt.of arr.frame.point)
       (R.reading src m0 before arr.strand g) inputs := by
     rw [act, spt]
     exact traced
