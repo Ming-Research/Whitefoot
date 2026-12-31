@@ -58,6 +58,12 @@ example : ¬ CopySelection table (atCopy vacant) (part []) none none := by
   rintro ⟨_, _, _, eq, _⟩
   cases eq
 
+-- A whole binding needs no path facts, and those facts do not say that its activation is live.
+example : SelectionPath { acts := [], roots := [] } (part []) ∧
+    Store.placeExists { acts := [], roots := [] } (part []) = false :=
+  ⟨⟨fun i h => absurd h (Nat.not_lt_zero i), fun _ h => by simp [part] at h,
+    fun h => (h rfl).elim⟩, by decide +kernel⟩
+
 /-- Only the endpoints have to identify a live activation. There is no
 requirement that the store still hold the identity element. -/
 example {c : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}

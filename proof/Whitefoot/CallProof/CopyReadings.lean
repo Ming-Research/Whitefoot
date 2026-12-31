@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.CallProof.CopyDeclarations
 public import Whitefoot.ConcurrencyProof.MemberRestrict
+public import Whitefoot.SafetyProof.FirstCopies
 
 /-! # Declaration and selection of a member's inherited binding [PAR-4, WAIT-2] -/
 
@@ -23,15 +24,19 @@ def cellHome (g : Frame SourcePt) (x : SiteCell) : Root :=
 def cellLayout (read : Root → Option T) (g : Frame SourcePt) (xs : List SiteCell) :
     List (Option T) := xs.map fun x => read (cellHome g x)
 
-/-- Current storage facts, independent of the source and the type table.
-Only strict prefixes must be occupied. -/
-structure SelectionStorage (s : Store) (q : Place) : Prop where
-  live : s.rootExists q.root = true
+/-- Current storage facts below the root, independent of the source and the
+type table. Only strict prefixes must be occupied, so a whole binding asks
+nothing here. -/
+structure SelectionPath (s : Store) (q : Place) : Prop where
   parents : ∀ i, i < q.path.length → s.holds ⟨q.root, q.path.take i⟩ = true
   last : ∀ i, q.path.getLast? = some i →
     (∃ flag tag ps, s.get? ⟨q.root, q.path.dropLast⟩ = some (.owned (.agg flag tag ps)) ∧ i < ps.length) ∨
     ∃ entries, s.get? ⟨q.root, q.path.dropLast⟩ = some (.owned (.keyed entries))
   owned : q.path ≠ [] → ∃ v, s.root? q.root = some (.owned v)
+
+/-- The selection together with the live activation of its root. -/
+structure SelectionStorage (s : Store) (q : Place) : Prop extends SelectionPath s q where
+  live : s.rootExists q.root = true
 
 theorem SelectionStorage.existsAt {s : Store} {q : Place} (h : SelectionStorage s q) :
     s.placeExists q = true := by
@@ -86,7 +91,7 @@ structure CopyReadings (c : Started SiteCode) (env : Env) (ms : Nat → Machine 
     ¬ Race (ms i).trace → ∀ key original, route (ms i) key original →
     launchDenotes view (ms i) frame member.index key original →
     CopyRoot (parent.reached original).root →
-    SelectionStorage (ms i).store (parent.reached original)
+    SelectionPath (ms i).store (parent.reached original)
   introduce : ∀ i parent frame entries cells next child member,
     MemberLaunch c env ms p i parent frame entries cells next child member →
     ¬ Race (ms i).trace → ∀ key original q ty, route (ms i) key original →
@@ -170,11 +175,16 @@ theorem MemberLaunch.copyDeclaration {J : Judges Q} {V : Views Q} {den : Denotes
     (by rw [eq]; rfl) (by rw [eq]) base dest rfl hit
   obtain ⟨route, v, known, whole⟩ :=
     inputs.selection _ _ _ _ _ _ _ _ L free u mem own write key original keyAt selection
-  have storage := inputs.storage _ _ _ _ _ _ _ _ L free key original route selection
+  have parts := inputs.storage _ _ _ _ _ _ _ _ L free key original route selection
     (by rw [reached]; exact copy)
-  rw [reached] at storage
-  have active := storage.live
-  rw [dest, copyPlace, Place.binding, Store.rootExists, List.contains_iff_mem] at active
+  rw [reached] at parts
+  have active : (w, 0) ∈ (ms j).store.acts :=
+    liveRedirects L.begins.begins.running.1 ready.lookup ready.active _
+      (List.mem_of_find?_eq_some hit) (w, 0) (copyName n) rfl
+  have root : (ms j).store.rootExists q.root = true := by
+    rw [dest, copyPlace, Place.binding, Store.rootExists, List.contains_iff_mem]
+    exact active
+  have storage : SelectionStorage (ms j).store q := { toSelectionPath := parts, live := root }
   have read : rootTy (ms j) q.root = some ty := by
     rw [dest]
     exact launch.keepBindingType run live ij jp active born
