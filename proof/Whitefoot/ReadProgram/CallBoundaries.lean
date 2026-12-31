@@ -549,7 +549,7 @@ private theorem extended {inv : Inventory} {t : Ty} {x : RStep} {rest : List Str
   obtain ⟨u, _, h⟩ := Option.bind_eq_some_iff.mp h
   obtain ⟨⟨ys, p⟩, got, eq⟩ := Option.map_eq_some_iff.mp h
   cases eq
-  obtain ⟨ordinary, last⟩ := ih u ys p got
+  obtain ⟨ordinary, last⟩ := ih u ys _ got
   refine ⟨fun bad => ?_, fun flag => ?_⟩
   · rcases List.mem_cons.mp bad with e | e
     · exact ne e.symm
@@ -564,7 +564,8 @@ private theorem step_names {inv : Inventory} : ∀ (ss : List String) (t : Ty) (
     obtain ⟨rfl, rfl⟩ := h
     exact ⟨List.not_mem_nil, fun no => by cases no⟩
   | s :: rest, t, xs, n, h => by
-    simp only [entrySteps] at h
+    unfold entrySteps at h
+    dsimp only at h
     split at h
     · exact extended (fun u ys p => step_names rest u ys p) (by simp) h
     · exact extended (fun u ys p => step_names rest u ys p) (by simp) h
