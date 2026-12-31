@@ -505,8 +505,8 @@ fn extended_ceiling(value: Extended) -> result: Extended pure {
   }
   let places = 16446_u64 - value.exponent;
   let shift = cvt::<u64, u32>(places);
-  let unit = ishl(1_u64, shift);
-  let mask = unit - 1_u64;
+  let one_unit = ishl(1_u64, shift);
+  let mask = one_unit - 1_u64;
   let fraction = iand(value.significand, mask);
   if fraction == 0_u64 {
     return value;
@@ -517,9 +517,9 @@ fn extended_ceiling(value: Extended) -> result: Extended pure {
   if value.negative {
     return Extended(negative: value.negative, exponent: value.exponent, significand: kept);
   }
-  let greatest = 18446744073709551615_u64 - unit;
+  let greatest = 18446744073709551615_u64 - one_unit;
   if kept <= greatest {
-    let raised = kept + unit;
+    let raised = kept + one_unit;
     return Extended(negative: value.negative, exponent: value.exponent, significand: raised);
   }
   let next = value.exponent + 1_u64;

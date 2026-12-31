@@ -371,9 +371,7 @@ fn fixed_publish(decimal: &Decimal<11520>, negative: Bool, places: u64, destinat
     return Err<u64, FixedError>(error: failure);
   }
   if negative {
-    if 0_u64 < total {
-      set window^[0_u64] = 45_u8;
-    }
+    set window^[0_u64] = 45_u8;
   }
   for (index in 0_u64..whole) {
     let digit = if 0_i64 < decimal^.point {

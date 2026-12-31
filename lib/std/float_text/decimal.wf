@@ -170,6 +170,12 @@ fn decimal_multiply<const capacity: u64>(decimal: &Decimal<capacity>, multiplier
   }
   let first = decimal^.digits[0_u64];
   invariant first_small: first <= 9_u8;
+  if first == 0_u8 {
+    let low = carry % 10_u64;
+    let high = carry / 10_u64;
+    set decimal^.digits[0_u64] = cvt::<u64, u8>(low);
+    return high;
+  }
   let wide = cvt::<u8, u64>(first);
   let scaled = wide * multiplier;
   invariant grows: 2_u64 * wide <= scaled {
@@ -178,7 +184,7 @@ fn decimal_multiply<const capacity: u64>(decimal: &Decimal<capacity>, multiplier
   invariant scaled_bound: scaled <= 9_u64 * multiplier {
     use multiplier times (wide <= 9_u64);
   }
-  invariant scaled_floor: bor(wide == 0_u64, multiplier <= scaled) {
+  invariant scaled_floor: multiplier <= scaled {
     use multiplier times (1_u64 <= wide);
   }
   let total = scaled + carry;

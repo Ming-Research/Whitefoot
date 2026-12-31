@@ -15,12 +15,17 @@ jobs:
         run: perl .github/run-check.pl probe-build cargo build --manifest-path compiler/Cargo.toml --profile gate --locked > build.log 2>&1 || { tail -c 4000 build.log; exit 1; }
       - name: Check the modules
         run: |
-          mkdir -p "$RUNNER_TEMP/p/probe"; cd "$RUNNER_TEMP/p"
-          printf 'pkg::probe: [std::float_text, std::extended];\n' > modules.wfg
-          printf '\n' > probe/module.wfm
-          for m in std::extended std::float_text; do
+          lab="$RUNNER_TEMP/lab"
+          python3 .github/tmp-lab.py "$GITHUB_WORKSPACE" "$lab"
+          cd "$lab"
+          compiler="$GITHUB_WORKSPACE/compiler/target/gate/whitefootc"
+          for m in pkg::extended pkg::float_text std::extended std::float_text; do
             status=0
-            timeout 600 "$GITHUB_WORKSPACE/compiler/target/gate/whitefootc" --graph modules.wfg --check-module $m --report --diagnostic-format json > out 2> err || status=$?
+            timeout 900 "$compiler" --graph modules.wfg --check-module $m --report --diagnostic-format json > out 2> err || status=$?
             echo "@@ $m exit $status"
-            jq -c . out | head -c 9000; jq . err | head -c 6000 || head -c 6000 err
+            jq -r '.. | .tasks? // empty | .[] | "== " + (.function // "-") + "\n" + .failure' out | head -c 14000
+            jq -c 'del(.. | .tasks?)' out | head -c 1500
+            head -c 1500 err
           done
+          cp -r . ../before
+          "$compiler" --graph modules.wfg --format && diff -r ../before . | head -c 6000 && echo formatted
