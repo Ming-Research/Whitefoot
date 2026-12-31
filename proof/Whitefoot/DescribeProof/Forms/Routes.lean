@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.ClauseReads.RootsSites
-import Whitefoot.DescribeProof.VersionsKept
-import Whitefoot.DescribeProof.Forms.Start
-import Whitefoot.DescribeProof.SiteWays
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.RootsSites
+public import Whitefoot.DescribeProof.VersionsKept
+public import Whitefoot.DescribeProof.Forms.Start
+public import Whitefoot.DescribeProof.SiteWays
 
 /-!
 # The way of the symbolic code along an edge (part L8, #2026)
@@ -14,6 +16,9 @@ after it (`Spread`). `Route` is such a way with the acts still to take, and
 a point with a state (`edge_live`) to where the edge goes. The way of an edge
 that makes a call begins at the call's continuation (`call_route`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

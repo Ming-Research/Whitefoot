@@ -1,12 +1,14 @@
-import Whitefoot.DescribeProof.ArrivalReads
-import Whitefoot.DescribeProof.CallPoints
-import Whitefoot.DescribeProof.Continued
-import Whitefoot.DescribeProof.Entries
-import Whitefoot.DescribeProof.Forms.Start
-import Whitefoot.DescribeProof.GuardPassed
-import Whitefoot.DescribeProof.Moments
-import Whitefoot.DescribeProof.SiteRows
-import Whitefoot.DescribeProof.StartedCalls
+module
+
+public import Whitefoot.DescribeProof.ArrivalReads
+public import Whitefoot.DescribeProof.CallPoints
+public import Whitefoot.DescribeProof.Continued
+public import Whitefoot.DescribeProof.Entries
+public import Whitefoot.DescribeProof.Forms.Start
+public import Whitefoot.DescribeProof.GuardPassed
+public import Whitefoot.DescribeProof.Moments
+public import Whitefoot.DescribeProof.SiteRows
+public import Whitefoot.DescribeProof.StartedCalls
 
 /-!
 # From the edge a step took to the strand's next arrival (part L8, #2026)
@@ -24,6 +26,9 @@ two machines: it goes on at once (`store_since`), waits for the contexts it
 started (`joined_since`), or waits at the guard of an atomic statement, whose
 edge is then taken from the machine that tested it (`guard_entered`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof.Arrivals

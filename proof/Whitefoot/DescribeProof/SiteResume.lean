@@ -1,6 +1,9 @@
-import Whitefoot.DescribeProof.DeclaredCalls
-import Whitefoot.DescribeProof.Formed.Released
-import Whitefoot.DescribeProof.SiteWays
+module
+
+import all Init.Data.Repr
+public import Whitefoot.DescribeProof.DeclaredCalls
+public import Whitefoot.DescribeProof.Formed.Released
+public import Whitefoot.DescribeProof.SiteWays
 
 /-!
 # The edge a member's return takes in the symbolic code (part L8, #2024)
@@ -14,6 +17,9 @@ member's return to that point past transfers that make no act (`return_way`).
 Where the next statement of the site follows, that point is its own
 (`next_continuation`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Others.Edges
-import Whitefoot.DescribeProof.StartEdges
-import Whitefoot.DescribeProof.TakenFrom
+module
+
+public import Whitefoot.DescribeProof.Others.Edges
+public import Whitefoot.DescribeProof.StartEdges
+public import Whitefoot.DescribeProof.TakenFrom
 
 /-!
 # Each act the code lists at a point is an act of an edge from there (#2011)
@@ -16,6 +18,9 @@ opens one there opens that root (`atomic_act`) [SHARE-2].
 Nothing here formalizes a sentence of the specification: it is proof machinery
 over the symbolic code.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.ListedActs
 

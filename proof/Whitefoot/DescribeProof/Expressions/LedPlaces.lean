@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Expressions.PartReads
-import Whitefoot.DescribeProof.Expressions.LaterUses
+module
+
+public import Whitefoot.DescribeProof.Expressions.PartReads
+public import Whitefoot.DescribeProof.Expressions.LaterUses
 
 /-!
 # Where a parameter's referent is led to, and what its versions hold (part L8, #2181)
@@ -10,6 +12,9 @@ what the acts to come say of their paths (`ledAlike`). For ordinary roots,
 `read_version_typed` types the content of the root a measure reads, where present.
 `own_version_typed` gives both presence and typing where the store holds a value.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,16 +1,21 @@
-import Whitefoot.OwnProofs.HostWaits
-import Whitefoot.DescribeProof.Returns.ObservationWindow
-import Whitefoot.OwnProofs.HostSites
-import Whitefoot.OwnProofs.ReturnPlaces
-import Whitefoot.DescribeProof.Returns.ObservationSubtree
-import Whitefoot.OwnProofs.CallKeeps
-import Whitefoot.OwnProofs.UpdateReturn
+module
+
+public import Whitefoot.OwnProofs.HostWaits
+public import Whitefoot.DescribeProof.Returns.ObservationWindow
+public import Whitefoot.OwnProofs.HostSites
+public import Whitefoot.OwnProofs.ReturnPlaces
+public import Whitefoot.DescribeProof.Returns.ObservationSubtree
+public import Whitefoot.OwnProofs.CallKeeps
+public import Whitefoot.OwnProofs.UpdateReturn
 
 /-! # A descriptor during a call above its declaring frames
 
 The tracked root predates the activation. Every write that could
 replace the window would have to be under one of its fixed selections.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

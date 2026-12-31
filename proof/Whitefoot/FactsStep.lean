@@ -1,6 +1,8 @@
-import Whitefoot.StateWitness
-import Whitefoot.ReadyArrivalsProof
-import Whitefoot.CoverCheck
+module
+
+public import Whitefoot.StateWitness
+public import Whitefoot.ReadyArrivalsProof
+public import Whitefoot.CoverCheck
 
 /-!
 # The check of each ready strand's state at one machine (part L8)
@@ -27,6 +29,9 @@ Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L8's state and part L1's machine, for part L14's first
 case (`FirstCaseFacts.lean`) and its division variants.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

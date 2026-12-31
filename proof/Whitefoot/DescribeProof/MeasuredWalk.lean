@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Compose
+module
+
+public import Whitefoot.DescribeProof.Compose
 
 /-! # Runs whose edges lie on the way to a machine's arrival
 
@@ -7,6 +9,9 @@ stands as well. What is known of a header and of an invariant statement
 (`InvariantReads`, `JoinsEnter`, `IterationKeeps`) is known only on the way to
 an arrival (`Reader.OnTheWay`). `Walked` is a run each of whose transfers is on
 such a way, so those facts apply at every edge of it. -/
+
+@[expose] public section
+
 
 namespace Kernel.StateProof
 open DescribeProof

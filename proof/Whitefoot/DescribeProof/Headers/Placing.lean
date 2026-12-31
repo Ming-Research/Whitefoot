@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Headers.Stays
-import Whitefoot.DescribeProof.Others.Roots
-import Whitefoot.DescribeProof.TransferShapes
+module
+
+public import Whitefoot.DescribeProof.Headers.Stays
+public import Whitefoot.DescribeProof.Others.Roots
+public import Whitefoot.DescribeProof.TransferShapes
 
 /-!
 # No iteration opens a root of the header's state (part L8, #2183)
@@ -12,6 +14,9 @@ statement around the loop (`header_open`), and the loop's body is made of other
 statements, so a stretch from the header leaves each root of the header's state
 where it is (`since_places`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Headers
 

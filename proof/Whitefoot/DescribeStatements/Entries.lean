@@ -1,5 +1,7 @@
-import Whitefoot.DescribeStatements.ClauseReads
-import Whitefoot.DescribeStatements.Headers
+module
+
+public import Whitefoot.DescribeStatements.ClauseReads
+public import Whitefoot.DescribeStatements.Headers
 
 /-!
 An activation begins at an entry and resumes a call at its
@@ -7,6 +9,9 @@ continuation. `DescribeProof/Entries.lean` assembles these from the entry
 and call statements. See `research/investigations/spec-redesign/LEAN-L8/Entry.md`,
 `BodyReturn.md`, `InPlaceCall.md` and `2023.md` for their assignments.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

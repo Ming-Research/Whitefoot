@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Formed
+module
+
+public import Whitefoot.DescribeProof.Formed
 
 /-!
 # A join tells its inputs apart
@@ -8,6 +10,9 @@ No two edges of a source's symbolic code leave one point for one point
 and the source of an arrival says which input of the join it takes
 (`joinInputs_distinct`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Formed
 

@@ -1,7 +1,9 @@
-import Whitefoot.ConcurrencyProof.MemberInTurn
-import Whitefoot.ConcurrencyProof.StepOrders
-import Whitefoot.OwnProofs.FirstAccess
-import Whitefoot.SafetyMachine
+module
+
+public import Whitefoot.ConcurrencyProof.MemberInTurn
+public import Whitefoot.ConcurrencyProof.StepOrders
+public import Whitefoot.OwnProofs.FirstAccess
+public import Whitefoot.SafetyMachine
 
 /-!
 # The handles a step ends, counted (#1958)
@@ -15,6 +17,9 @@ a place holds is not among those of a value under another root (`countLeft`).
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine for part L12's simulation.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace HandleEnds

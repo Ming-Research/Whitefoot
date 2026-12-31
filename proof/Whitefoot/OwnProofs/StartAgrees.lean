@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.StepSharesCalls
-import Whitefoot.OwnProofs.StartStore
+module
+
+public import Whitefoot.OwnProofs.StepSharesCalls
+public import Whitefoot.OwnProofs.StartStore
 
 /-!
 # The start of a realized run
@@ -11,6 +13,9 @@ establishes (`EntryRealized`) then gives the frame invariants of the entry's
 frame, at its function's first node, by the lemmas that give them of a
 callee (`EntryBindings.agree`, `SharesKept.entry_shares`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StartState

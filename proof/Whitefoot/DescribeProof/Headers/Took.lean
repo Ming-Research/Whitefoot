@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.Forms.Routes
-import Whitefoot.DescribeProof.ClauseReads.RootsLive
-import Whitefoot.DescribeProof.SiteOnward
-import Whitefoot.DescribeProof.VersionsKept
+module
+
+public import Whitefoot.DescribeProof.Forms.Routes
+public import Whitefoot.DescribeProof.ClauseReads.RootsLive
+public import Whitefoot.DescribeProof.SiteOnward
+public import Whitefoot.DescribeProof.VersionsKept
 
 /-!
 # The record keeps the edge a join took (part L8, #2020)
@@ -10,6 +12,9 @@ Each intermediate join selects a slot before its read. Reconstruct the
 selected symbolic inputs from the path back to the source, and compare
 their ordered updates with the machine record.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof.Headers

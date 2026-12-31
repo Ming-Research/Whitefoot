@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.Headers.Along
-import Whitefoot.DescribeProof.Forms.Formals
-import Whitefoot.StateProof.ValuesFor
-import Whitefoot.StateProof.Header.Kept
+module
+
+public import Whitefoot.DescribeProof.Headers.Along
+public import Whitefoot.DescribeProof.Forms.Formals
+public import Whitefoot.StateProof.ValuesFor
+public import Whitefoot.StateProof.Header.Kept
 
 /-!
 # Presence from a visit to a back edge (part L8, #2265)
@@ -11,6 +13,9 @@ at different indices. Whether it is empty depends only on the declaration.
 This lets the proof use the call's protection of observed referents throughout
 an iteration without identifying the indices.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Headers
 

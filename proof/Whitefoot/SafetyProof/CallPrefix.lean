@@ -1,8 +1,10 @@
-import Whitefoot.CallProof.Kept
-import Whitefoot.CallProof.Arguments
-import Whitefoot.CallProof.KeyAnswers
-import Whitefoot.LaunchFrames
-import Whitefoot.SafetyProof.SelectedPrefix
+module
+
+public import Whitefoot.CallProof.Kept
+public import Whitefoot.CallProof.Arguments
+public import Whitefoot.CallProof.KeyAnswers
+public import Whitefoot.LaunchFrames
+public import Whitefoot.SafetyProof.SelectedPrefix
 
 /-!
 # One turn of an execution, for the calls [EFF-5, REF-1, OWN-7]
@@ -29,6 +31,9 @@ to take the first one. What holds after that is #2118's.
 Each turn's facts are of frames read in their own activations
 (`PointReading.own`), as the paths, the rows and the call judgments are.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 attribute [local instance] PointReading.own

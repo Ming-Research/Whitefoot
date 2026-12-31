@@ -1,7 +1,12 @@
-import Whitefoot.DescribeProof.HeldReferences.NumberSteps
-import Whitefoot.DescribeProof.HeldReferences.Parameters
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.NumberSteps
+public import Whitefoot.DescribeProof.HeldReferences.Parameters
 
 /-! # Referent types along transfers with both kinds of target -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HeldReferences.WithNumbers
 

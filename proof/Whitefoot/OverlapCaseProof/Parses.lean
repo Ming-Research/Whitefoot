@@ -1,6 +1,8 @@
-import Whitefoot.SyntaxProof.Compose
-import Whitefoot.SyntaxProof.LiteralRecord
-import Whitefoot.OverlapCaseProof.Judged
+module
+
+public import Whitefoot.SyntaxProof.Compose
+public import Whitefoot.SyntaxProof.LiteralRecord
+public import Whitefoot.OverlapCaseProof.Judged
 
 /-!
 # The first overlap case parses, is accepted, and has its one site
@@ -16,6 +18,9 @@ their lines, so that the sites the judgment refuses them are those of the
 trees their source lines derive. The sites and the permission are the
 kernel's evaluation of the judgment of [PAR-1] (`Judged.lean`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

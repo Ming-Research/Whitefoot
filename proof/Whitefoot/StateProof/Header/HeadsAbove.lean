@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.RowKept
-import Whitefoot.StateProof.Header.WrittenPlaces
+module
+
+public import Whitefoot.OwnProofs.RowKept
+public import Whitefoot.StateProof.Header.WrittenPlaces
 
 /-!
 # Places named by what lies above them [REF-1, STATE-3]
@@ -18,6 +20,9 @@ storage, or is part of the parameter's own capture. So each value above one of
 its elements lies above every other element too, and above each place below one.
 What keeps the values above such a place keeps those above the whole run.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.StateProof
 

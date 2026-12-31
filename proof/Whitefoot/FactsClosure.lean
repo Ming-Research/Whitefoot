@@ -1,6 +1,8 @@
-import Whitefoot.FactsStep
-import Whitefoot.ConcurrencyProof.OwnStep
-import Whitefoot.WalkClosure
+module
+
+public import Whitefoot.FactsStep
+public import Whitefoot.ConcurrencyProof.OwnStep
+public import Whitefoot.WalkClosure
 
 /-!
 # The facts closure (part L8)
@@ -62,6 +64,9 @@ Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L8's state and part L1's machine, for part L14's first
 case (`FirstCaseFacts.lean`) and its division variants.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

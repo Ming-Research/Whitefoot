@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Forms.Narrowing
-import Whitefoot.DescribeProof.SiteOnward
+module
+
+public import Whitefoot.DescribeProof.Forms.Narrowing
+public import Whitefoot.DescribeProof.SiteOnward
 
 /-!
 # An arrival along the whole way of an edge (part L8, #2026)
@@ -12,6 +14,9 @@ versions follow the store at the end, and a valuation there comes from one the
 first acts leave, which covers their arrival. What a name stands for is kept
 over a transfer, where a loop's header has the name (`LoopsHave`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Forms.Coded
+module
+
+public import Whitefoot.DescribeProof.Forms.Coded
 
 /-!
 # Scope exits and successors of shared reads
@@ -8,6 +10,9 @@ The list of reads of an edge retains the order of the transfers of
 read's key therefore determines both its successor and all the acts up
 to that successor.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Formed
 

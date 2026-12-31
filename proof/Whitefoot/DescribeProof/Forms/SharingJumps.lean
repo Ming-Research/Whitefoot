@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Forms.ObjectGoes
-import Whitefoot.DescribeProof.Forms.PlainGroup
-import Whitefoot.DescribeProof.Forms.Shared
+module
+
+public import Whitefoot.DescribeProof.Forms.ObjectGoes
+public import Whitefoot.DescribeProof.Forms.PlainGroup
+public import Whitefoot.DescribeProof.Forms.Shared
 
 /-!
 # The later points of the sharing group (part L8, #2123)
@@ -13,6 +15,9 @@ completion and at the release the row only goes on (`jumping_takes`), to a point
 that lists no hidden slot (`jumping_landed`), so the step took the edge's acts
 (`jumping_goes`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

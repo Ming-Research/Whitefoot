@@ -1,7 +1,12 @@
-import Whitefoot.DescribeProof.Forms.ReadOrder
-import Whitefoot.DescribeProof.ClauseReads.RootsToward
+module
+
+public import Whitefoot.DescribeProof.Forms.ReadOrder
+public import Whitefoot.DescribeProof.ClauseReads.RootsToward
 
 /-! # Following a shared read back to its incoming edges -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Formed
 

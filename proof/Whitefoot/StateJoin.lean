@@ -1,4 +1,6 @@
-import Whitefoot.StateSources
+module
+
+public import Whitefoot.StateSources
 
 /-!
 # Joins and loop headers (STATE-4, STATE-5)
@@ -18,6 +20,9 @@ state form. A loop's header gives each root one header version for every
 iteration, adds the counted binder's facts and, once the base batch is
 derived, the loop's invariants; no fact of a next-header input enters it.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

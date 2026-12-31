@@ -1,7 +1,9 @@
-import Whitefoot.SecondCaseState
-import Whitefoot.StateAnswers
-import Whitefoot.OpJudgments
-import Whitefoot.OwnStatements
+module
+
+public import Whitefoot.SecondCaseState
+public import Whitefoot.StateAnswers
+public import Whitefoot.OpJudgments
+public import Whitefoot.OwnStatements
 
 /-!
 # The second whole program as chapter 7 judges it
@@ -28,6 +30,9 @@ reads stand for chapter 6's (L3, #762) (`secondCaseCells`).
 `research/investigations/places-and-progress/SECOND-CASE.md` lists each
 stand-in with its rule, owner and the points it is used at.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

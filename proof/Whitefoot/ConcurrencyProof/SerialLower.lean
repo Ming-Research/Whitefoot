@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.SerialOutsideRow
-import Whitefoot.ConcurrencyProof.SerialStep
-import Whitefoot.ConcurrencyProof.SerialChildren
+module
+
+public import Whitefoot.ConcurrencyProof.SerialOutsideRow
+public import Whitefoot.ConcurrencyProof.SerialStep
+public import Whitefoot.ConcurrencyProof.SerialChildren
 
 /-!
 # A step outside every open site, below
@@ -13,6 +15,9 @@ holds (`Mover.state`), and the strands it joins (`Mover.joins`). The parts of
 `SerialStep.lean` then give the same step below (`strandStep`, `hostStep`), and
 `outsideStepLowers` reads the relation off what the two machines share.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.SerialLower
 

@@ -1,7 +1,9 @@
-import Whitefoot.StateListed
-import Whitefoot.ObligationProblem.Theory
-import Whitefoot.ObligationProblem.Leaf
-import Whitefoot.DerivationProof.Evaluate
+module
+
+public import Whitefoot.StateListed
+public import Whitefoot.ObligationProblem.Theory
+public import Whitefoot.ObligationProblem.Leaf
+public import Whitefoot.DerivationProof.Evaluate
 
 /-!
 # A state and an obligation as a problem of the derivation (parts L8 and L9)
@@ -29,6 +31,9 @@ obligation where it is the goal. As a fact, the equality of two values and
 `unchanged` give the equalities of the integers both hold; as the goal, an
 equality of two values neither of which is known to be an integer is refused.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ObligationProblem
 

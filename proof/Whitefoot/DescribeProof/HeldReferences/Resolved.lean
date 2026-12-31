@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.HeldReferences.Access
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.Access
 
 /-!
 # What it is for a target to resolve to what a reference holds, part by part
@@ -9,6 +11,9 @@ A path is extended by another where what the one selects is what the other start
 (`selected_append`). Of the places a held reference refers to, the one that is above a
 place that a path from it leads to is above every place on the way (`source_above`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

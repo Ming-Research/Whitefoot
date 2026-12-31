@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.CalleeEnds.Routes
-import Whitefoot.DescribeProof.CalleeEnds.ExitSources
+module
+
+public import Whitefoot.DescribeProof.CalleeEnds.Routes
+public import Whitefoot.DescribeProof.CalleeEnds.ExitSources
 
 /-!
 # Availability of the reads of an exit (part L8, #2189)
@@ -9,6 +11,9 @@ Its parameters still name the entries of the return frame, and the new
 names all hold owned values. The same argument then gives availability
 for each read of a parameter in either frame.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CalleeEnds
 

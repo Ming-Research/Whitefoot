@@ -1,5 +1,7 @@
-import Whitefoot.StateJoin
-import Whitefoot.Derivation
+module
+
+public import Whitefoot.StateJoin
+public import Whitefoot.Derivation
 
 /-!
 # DER-1's theory step over relations (parts L8 and L9)
@@ -25,6 +27,9 @@ The least bound is found by halving between two ends of which the lower is
 not contradictory and the upper is. A larger constant keeps a contradiction
 (`StateProof`'s `theory_shift`), so what halving finds is the least.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ObligationProblem
 

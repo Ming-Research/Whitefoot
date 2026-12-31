@@ -1,4 +1,6 @@
-import Whitefoot.SyntaxProof.DeliveryBlocks
+module
+
+public import Whitefoot.SyntaxProof.DeliveryBlocks
 
 /-!
 # The statements no path enters a block of
@@ -8,6 +10,9 @@ invariant and a binding of no value form: the path judgment and the
 recursion agree on each from its production alone, its children being
 leaves and inert nodes.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

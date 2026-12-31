@@ -1,5 +1,7 @@
-import Whitefoot.CallProof.Named
-import Whitefoot.CallProof.Standing
+module
+
+public import Whitefoot.CallProof.Named
+public import Whitefoot.CallProof.Standing
 
 /-!
 # No code begun from an activation names what its arguments step through [EFF-5]
@@ -12,6 +14,9 @@ owns it. A write of such an activation that names the storage is under a
 reference parameter, so its caller shows a write that names it too, and so on
 up to the callee itself, whose covers are apart (`Setting.spared`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 attribute [local instance] PointReading.own

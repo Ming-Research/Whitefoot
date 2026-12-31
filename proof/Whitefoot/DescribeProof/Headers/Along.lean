@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.HeaderCounters
-import Whitefoot.DescribeProof.Headers.Nested
-import Whitefoot.DescribeProof.Headers.Returned
-import Whitefoot.DescribeProof.Headers.Back
+module
+
+public import Whitefoot.DescribeProof.HeaderCounters
+public import Whitefoot.DescribeProof.Headers.Nested
+public import Whitefoot.DescribeProof.Headers.Returned
+public import Whitefoot.DescribeProof.Headers.Back
 
 /-!
 # Presence along the edges of an iteration (part L8, #2265)
@@ -9,6 +11,9 @@ import Whitefoot.DescribeProof.Headers.Back
 Use the input the run took at a join. At an inner back edge, take the
 valuation back to the visit recorded by the induction on the outer stretch.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Headers
 

@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.Forms.ReadPath
-import Whitefoot.DescribeProof.Formed.Inputs
-import Whitefoot.DescribeProof.Forms.Points
-import Whitefoot.DescribeProof.SiteEdges
+module
+
+public import Whitefoot.DescribeProof.Forms.ReadPath
+public import Whitefoot.DescribeProof.Formed.Inputs
+public import Whitefoot.DescribeProof.Forms.Points
+public import Whitefoot.DescribeProof.SiteEdges
 
 /-!
 # The points an edge passes once its acts are made (part L8, #2024)
@@ -12,6 +14,9 @@ its target by a step or as one input of the target's join (`edge_way`). None of
 those transfers makes an act, so an arrival goes along them as it is
 (`Onward`), recording choices in the order of the edge's itinerary.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Formed
 

@@ -1,5 +1,8 @@
-import Whitefoot.DescribeProof.TakenFrom
-import Whitefoot.TypeProof.BoundaryDecode
+module
+
+import all Init.Data.ToString.Extra
+public import Whitefoot.DescribeProof.TakenFrom
+public import Whitefoot.TypeProof.BoundaryDecode
 
 /-!
 # A join's name and the function it is in
@@ -11,6 +14,9 @@ each have a join of one name. What a run of an activation took at a name is of
 the activation's function, since a point takes its state from points of its own
 function alone (`incoming_fn`, `next_fn`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.ReferencesSelect
 

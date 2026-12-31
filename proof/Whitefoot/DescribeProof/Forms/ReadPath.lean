@@ -1,6 +1,11 @@
-import Whitefoot.DescribeProof.ClauseReads.WalkInputs
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.WalkInputs
 
 /-! # The symbolic transfers selected by a single read event -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Formed
 

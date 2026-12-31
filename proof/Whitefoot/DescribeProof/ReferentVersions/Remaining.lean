@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.ReferentVersions.RunCases
-import Whitefoot.DescribeProof.ReferentVersions.Uses
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.RunCases
+public import Whitefoot.DescribeProof.ReferentVersions.Uses
 
 /-!
 # What the parameters' versions still need (#2199)
@@ -14,6 +16,9 @@ is valid where the edge starts, by the machine's own test of its binding, and th
 the acts before the use spare it. What is proved from it is the validity at each
 cut between, with the parameter's version still the one it was entered with.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

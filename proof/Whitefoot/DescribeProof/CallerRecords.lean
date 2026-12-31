@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Runs
+module
+
+public import Whitefoot.DescribeProof.Runs
 
 /-!
 # A caller's arrival record while it waits for a call (part L8)
@@ -17,6 +19,9 @@ reference's referent and an open atomic statement's state among them.
 a row next before the newest machine had a record (`record_of_ready`), and the
 point it keeps is that of the machine the activation left last (`last_left`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

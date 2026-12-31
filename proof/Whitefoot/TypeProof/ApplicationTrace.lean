@@ -1,5 +1,7 @@
-import Whitefoot.TypeProof.ApplicationOrigins
-import Whitefoot.TypeProof.ApplicationPositions
+module
+
+public import Whitefoot.TypeProof.ApplicationOrigins
+public import Whitefoot.TypeProof.ApplicationPositions
 
 /-! # Following an expanded argument back to a nominal token
 
@@ -7,6 +9,9 @@ Induct on the finite expansion. The result for a binding also supports
 selection of one member by ordinal, since a qualified member has no
 written children at the point of use.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ApplicationReports
 
@@ -48,24 +53,24 @@ def Origin (o : ArgumentPosition) (s : Site) (items : List TyW) (j : Nat)
 
 -- The surrounding list and the starting token are supplied by the
 -- caller. This lets the same proof work after any number of siblings.
-private def FromItem (sc : NameScope) (pt : Point) (w : TyW) (k : Nat) (a : Argument) : Prop :=
+def FromItem (sc : NameScope) (pt : Point) (w : TyW) (k : Nat) (a : Argument) : Prop :=
   ∀ {s start ws j tok}, Picks sc pt s start ws j tok w k →
     ∀ {parent root}, Located ⟨sc, pt, parent, root, start⟩ ws.flatten →
     ∀ {path id args}, ChildPath a path (.nominal id args) →
       Origin ⟨sc, pt, parent, root, start⟩ s ws j path id args
 
-private def FromMember (sc : NameScope) (pt : Point) (w : TyW) (xs : List Argument) : Prop :=
+def FromMember (sc : NameScope) (pt : Point) (w : TyW) (xs : List Argument) : Prop :=
   ∀ {q r b src i a}, w = [WTok.name q 0] →
     groupTarget sc pt default q = some (.binding r b) → scopeOf sc r b = some src →
     bindingMemberArg b i xs = some a →
       ∃ e, b.entries[i]? = some e ∧ Expands src none e.site [entryItem e] [a] ∧
         FromItem src none (entryItem e) 0 a
 
-private structure ItemSources (sc : NameScope) (pt : Point) (w : TyW) (xs : List Argument) : Prop where
+structure ItemSources (sc : NameScope) (pt : Point) (w : TyW) (xs : List Argument) : Prop where
   item : ∀ {i a}, xs[i]? = some a → FromItem sc pt w i a
   member : FromMember sc pt w xs
 
-private inductive Sources (sc : NameScope) (pt : Point) : List TyW → List Argument → Prop where
+inductive Sources (sc : NameScope) (pt : Point) : List TyW → List Argument → Prop where
   | nil : Sources sc pt [] []
   | cons {w ws ys zs} : Expands sc pt default [w] ys → ItemSources sc pt w ys → Sources sc pt ws zs →
       Sources sc pt (w :: ws) (ys ++ zs)
@@ -74,13 +79,13 @@ private theorem single (read : Expands sc pt site [w] xs) (h : ItemSources sc pt
     Sources sc pt [w] xs := by
   simpa only [List.append_nil] using Sources.cons (expansion_at read default) h .nil
 
-private theorem Sources.one (h : Sources sc pt [w] xs) : ItemSources sc pt w xs := by
+theorem Sources.one (h : Sources sc pt [w] xs) : ItemSources sc pt w xs := by
   cases h with
   | cons _ head tail =>
     cases tail
     simpa only [List.append_nil] using head
 
-private theorem Sources.pick (h : Sources sc pt ws xs) {i : Nat} (hit : xs[i]? = some a)
+theorem Sources.pick (h : Sources sc pt ws xs) {i : Nat} (hit : xs[i]? = some a)
     (s : Site) (start : Nat) :
     ∃ tok w k, Picks sc pt s start ws i tok w k ∧ FromItem sc pt w k a := by
   induction h generalizing start i with
@@ -95,7 +100,7 @@ private theorem Sources.pick (h : Sources sc pt ws xs) {i : Nat} (hit : xs[i]? =
       have p := Picks.later _ _ _ _ _ _ _ _ (expansion_at read s) later
       rwa [show ys.length + (i - ys.length) = i by omega] at p
 
-private theorem Sources.trace {o : ArgumentPosition} {i : Nat} {args : List Argument}
+theorem Sources.trace {o : ArgumentPosition} {i : Nat} {args : List Argument}
     (h : Sources o.sc o.pt ws xs) (placed : Located o ws.flatten)
     (hit : xs[i]? = some a) (sub : ChildPath a path (.nominal id args)) (s : Site) :
     Origin o s ws i path id args := by
@@ -104,7 +109,7 @@ private theorem Sources.trace {o : ArgumentPosition} {i : Nat} {args : List Argu
 
 -- A required entry contributes exactly one argument. Move to the
 -- corresponding entry of the source list, keeping its own site.
-private theorem Sources.entry {es : List BindEntry} {i : Nat}
+theorem Sources.entry {es : List BindEntry} {i : Nat}
     (h : Sources sc none (es.map entryItem) xs) (hit : xs[i]? = some a) :
     ∃ e, es[i]? = some e ∧ Expands sc none e.site [entryItem e] [a] ∧
       FromItem sc none (entryItem e) 0 a := by

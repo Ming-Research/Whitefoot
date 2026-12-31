@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.RootTypes.Backed
-import Whitefoot.DescribeProof.StartsPrecede
-import Whitefoot.DescribeProof.TransfersFormed
+module
+
+public import Whitefoot.DescribeProof.RootTypes.Backed
+public import Whitefoot.DescribeProof.StartsPrecede
+public import Whitefoot.DescribeProof.TransfersFormed
 
 /-!
 # The body of a loop in the symbolic code (part L8, #2183)
@@ -15,6 +17,9 @@ the header and at each point of the body has what the state entering the loop
 has (`body_grows`), and so has the state entering an inner loop
 (`body_entering`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Formed
 

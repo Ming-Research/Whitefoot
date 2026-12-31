@@ -1,4 +1,6 @@
-import Whitefoot.StateCode
+module
+
+public import Whitefoot.StateCode
 
 /-!
 # The places steps of a type lead to
@@ -9,6 +11,9 @@ words of a layout that find a slot, or of whether the length admits the element,
 a change of them leaves it. A word of a layout is no such place: `PlaceWord` is of
 one to which a parameter that is only read may refer [TYPE-2].
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,4 +1,6 @@
-import Whitefoot.StateSourceCode
+module
+
+public import Whitefoot.StateSourceCode
 
 /-!
 # The order of a symbolic code's points (part L8)
@@ -8,6 +10,9 @@ from. Over a table that lists no point twice, and whose entries take their
 states only from points the order holds, that order is `SymCode.Ordered`
 (`ordered_of`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Formed
 

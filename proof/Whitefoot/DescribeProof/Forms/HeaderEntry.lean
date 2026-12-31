@@ -1,6 +1,11 @@
-import Whitefoot.DescribeProof.ClauseReads.RootsToward
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.RootsToward
 
 /-! # The entering edge reaches the header before any local proof -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Formed
 

@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Forms.Coded
-import Whitefoot.DescribeProof.Forms.NamesKept
-import Whitefoot.DescribeProof.RootTypes.Kept
+module
+
+public import Whitefoot.DescribeProof.Forms.Coded
+public import Whitefoot.DescribeProof.Forms.NamesKept
+public import Whitefoot.DescribeProof.RootTypes.Kept
 
 /-!
 # The types of the roots along a walk's points (#2031)
@@ -13,6 +15,9 @@ table, so the state of each follows from the one the walk starts in
 still to leave are the ones not gone, and a value has the type it had
 (`Stable`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.RootTypes
 

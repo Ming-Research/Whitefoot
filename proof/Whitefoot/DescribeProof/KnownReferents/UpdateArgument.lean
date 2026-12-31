@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.KnownReferents.Syntax
+module
+
+public import Whitefoot.DescribeProof.KnownReferents.Syntax
 
 /-!
 # The operand updated in place (part L8, #2193)
@@ -9,6 +11,9 @@ the parameters. The first element survives both operations whenever the
 call gives an update. This holds also for the tree over held operands.
 -/
 
+@[expose] public section
+
+
 namespace Kernel.DescribeProof.KnownReferents
 
 open RootTypes (Each HeldAtoms written_prod written_node written_word ref_one node_of fieldinit_shape)
@@ -16,7 +21,7 @@ open DeliveryProof (inv_seqCons)
 
 variable {m : PartMove} {ck : List Tree} {a p e s : Tree} {src : Source} {prm : RowParams}
 
-private def firstIn : Tree → Option Tree
+def firstIn : Tree → Option Tree
   | .node "atom_list" (a :: _) => some a
   | .node "fieldinit_list" (.node _ [_, _, a] :: _) => some a
   | _ => none

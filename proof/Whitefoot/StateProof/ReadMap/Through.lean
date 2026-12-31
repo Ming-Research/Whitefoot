@@ -1,4 +1,6 @@
-import Whitefoot.StateProof.ReadMap.Norm
+module
+
+public import Whitefoot.StateProof.ReadMap.Norm
 
 /-!
 # The names the reads of a clause read through
@@ -7,6 +9,9 @@ A read that a clause forms is in formation's form, with each entry former at
 its root. It reads through no name the clause as written does not
 (`rel_through`), and holds no other name (`reads_occ`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ClauseRoots

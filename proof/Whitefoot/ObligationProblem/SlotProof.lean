@@ -1,5 +1,7 @@
-import Whitefoot.ObligationProblem.LeftProof
-import Whitefoot.StateProof.Header.Written
+module
+
+public import Whitefoot.ObligationProblem.LeftProof
+public import Whitefoot.StateProof.Header.Written
 
 /-!
 # Reads outside a conditional slot write
@@ -8,6 +10,9 @@ A successful write reaches a physical part of the old value. The captured
 locations name a prefix of that part. Above the prefix the value keeps its
 shape and tag, even when the capture describes only a cover.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ObligationProblem
 
@@ -69,7 +74,7 @@ private theorem slot_leaf (laws : StateLaws σ) {L : Labels} (labels : L.Nodup) 
 
 variable {entry now : Store} {hist : σ.History}
 
-private theorem Base.slot_outside (B : Base E v entry now hist) {chosen old : String}
+theorem Base.slot_outside (B : Base E v entry now hist) {chosen old : String}
     {ty : σ.Ty} {src : RangeSource} {path : SPath} {wk : WriteKind}
     (hn : (⟨chosen, .ver (.slots old src path wk), ty⟩ : SNode σ) ∈ E.st.nodes)
     (ht : E.st.tyOf old = some ty) (proj : src.projection = none) (hs : SlotsBeside σ ty)

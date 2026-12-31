@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.ClauseReads.Invariants
-import Whitefoot.DescribeProof.Headers.Carry
-import Whitefoot.DescribeProof.Headers.Chain
-import Whitefoot.DescribeProof.KnownReferents.Proved
-import Whitefoot.DescribeProof.KnownReferents.Source
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.Invariants
+public import Whitefoot.DescribeProof.Headers.Carry
+public import Whitefoot.DescribeProof.Headers.Chain
+public import Whitefoot.DescribeProof.KnownReferents.Proved
+public import Whitefoot.DescribeProof.KnownReferents.Source
 
 /-!
 # Valuations carried back around a loop (part L8, #2183)
@@ -15,6 +17,9 @@ back by what the state reads there (`settles_back`): a parameter's referent is
 read where the parameter pointed at the entry, the same under every valuation
 the run admits (`entering_captures`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Headers
 

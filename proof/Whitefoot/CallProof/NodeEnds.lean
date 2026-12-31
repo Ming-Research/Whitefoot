@@ -1,5 +1,7 @@
-import Whitefoot.CallProof.Graph
-import Whitefoot.Realize
+module
+
+public import Whitefoot.CallProof.Graph
+public import Whitefoot.Realize
 
 /-!
 # How the row at a node of an accepted body ends
@@ -8,6 +10,9 @@ import Whitefoot.Realize
 built of. `node_ends` reads off it the controls the row may end in and the
 reasons it may be not defined for, whatever values its reads give (`RowEnds`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace CallProof

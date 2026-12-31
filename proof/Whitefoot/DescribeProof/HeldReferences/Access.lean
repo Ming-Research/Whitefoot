@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.HeldReferences.Put
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.Put
 
 /-!
 # The places an access through a reference can reach
@@ -9,6 +11,9 @@ A reference that a valid binding holds selects its target as the binding does
 place is a word below a parameter whose row writes nothing (`reference_spots`), so a
 write through it is at a place that steps lead to (`through_led`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

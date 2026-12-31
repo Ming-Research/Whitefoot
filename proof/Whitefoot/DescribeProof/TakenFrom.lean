@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.ClauseReads.RootsLive
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.RootsLive
 
 /-!
 # Where a point takes its state from (part L8, #2063)
@@ -9,6 +11,9 @@ the edge's do (`taken_from`). A point heads for one machine point (`HeadsFor`),
 and a way from a loop's header is at the header's position until it comes to
 the point after the header (`header_leads`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Formed
 

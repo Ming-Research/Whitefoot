@@ -1,9 +1,11 @@
-import Whitefoot.ConcurrencyProof.SerialMember
-import Whitefoot.ConcurrencyProof.SerialFirst
-import Whitefoot.ConcurrencyProof.SerialBeside
-import Whitefoot.ConcurrencyProof.JoinAvailable
-import Whitefoot.ConcurrencyProof.JoinStorage
-import Whitefoot.ConcurrencyProof.JoinCopies
+module
+
+public import Whitefoot.ConcurrencyProof.SerialMember
+public import Whitefoot.ConcurrencyProof.SerialFirst
+public import Whitefoot.ConcurrencyProof.SerialBeside
+public import Whitefoot.ConcurrencyProof.JoinAvailable
+public import Whitefoot.ConcurrencyProof.JoinStorage
+public import Whitefoot.ConcurrencyProof.JoinCopies
 
 /-!
 # Where a step of the running member starts
@@ -15,6 +17,9 @@ open site exists (`cell_live`), and the starter's store lies beside that of the
 run `LevelSite.varied` before the member's step (`beside_start`), from which
 each edit of the step keeps it (`SerialBeside`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.SerialMemberStart
 

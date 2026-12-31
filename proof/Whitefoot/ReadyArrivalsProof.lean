@@ -1,5 +1,7 @@
-import Whitefoot.ReadyArrivals
-import Whitefoot.ConcurrencyProof.OwnStep
+module
+
+public import Whitefoot.ReadyArrivals
+public import Whitefoot.ConcurrencyProof.OwnStep
 
 /-! # The arrivals of an execution are its ready strands (part L8)
 
@@ -24,6 +26,9 @@ leaves the execution running is a strand's (`stepAt_strand_of`). And since
 Nothing here formalizes a sentence of the specification: it is proof over
 part L1's machine of what part L8's statements read.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ReadyArrivalsProof

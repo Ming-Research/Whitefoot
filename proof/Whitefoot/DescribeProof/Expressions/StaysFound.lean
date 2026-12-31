@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.HeldReferences.Known
-import Whitefoot.DescribeProof.ClauseReads.Selected
-import Whitefoot.DescribeProof.Forms.Names
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.Known
+public import Whitefoot.DescribeProof.ClauseReads.Selected
+public import Whitefoot.DescribeProof.Forms.Names
 
 /-!
 # A place stays found over acts that only read (part L8, #2181)
@@ -12,6 +14,9 @@ same contents (`Later`). So a path that led to a place leads there still
 (`placeUnder_later`, `throughPlace_later`), and a reference that was valid, or
 resolved, still does (`valid_later`, `resolves_later`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

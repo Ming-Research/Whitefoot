@@ -1,7 +1,9 @@
-import Whitefoot.RowPrefix
-import Whitefoot.RowExpressions
-import Whitefoot.StateRows
-import Whitefoot.Safety
+module
+
+public import Whitefoot.RowPrefix
+public import Whitefoot.RowExpressions
+public import Whitefoot.StateRows
+public import Whitefoot.Safety
 
 /-!
 # Where a row stands among a call's arguments
@@ -12,6 +14,9 @@ source arguments the row of a point evaluates and where they begin.
 records the completed ones gave. A borrow makes no access, so the records
 alone do not tell such cuts apart.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

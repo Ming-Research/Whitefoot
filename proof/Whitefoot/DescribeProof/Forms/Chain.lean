@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Forms.Acts
-import Whitefoot.DescribeProof.Forms.Routes
-import Whitefoot.RowActsStatements
+module
+
+public import Whitefoot.DescribeProof.Forms.Acts
+public import Whitefoot.DescribeProof.Forms.Routes
+public import Whitefoot.RowActsStatements
 
 /-!
 # The leavings of an edge along its way (part L8, #2026)
@@ -14,6 +16,9 @@ with a moment on, it agrees on at the narrower state (`placed_down`,
 `valid_down`, `holds_down`), and the leavings are taken from there too
 (`leaves_taken`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

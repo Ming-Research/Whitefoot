@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.SiteOnward
-import Whitefoot.DescribeProof.ClauseReads.RootsSites
+module
+
+public import Whitefoot.DescribeProof.SiteOnward
+public import Whitefoot.DescribeProof.ClauseReads.RootsSites
 
 /-!
 # The local judgments on a machine transition
@@ -9,6 +11,9 @@ The code judges those very invariants in order, with the header's separate
 batch between the two groups. The same index selects a prefix of the event
 record even when two positions have the same assertion.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Formed
 
@@ -61,13 +66,13 @@ inductive Judged (c : SrcCode σ) (inv : SPos → Option LocalInvariant) :
       Judged c inv (pos :: ps)
         ({ input := (p, acts), clauses := [.rel i.rel], steps := i.certificate.getD [] } :: sites)
 
-private theorem Judged.append {c : SrcCode σ} {inv : SPos → Option LocalInvariant} {ps qs xs ys}
+theorem Judged.append {c : SrcCode σ} {inv : SPos → Option LocalInvariant} {ps qs xs ys}
     (a : Judged c inv ps xs) (b : Judged c inv qs ys) : Judged c inv (ps ++ qs) (xs ++ ys) := by
   induction a with
   | nil => exact b
   | cons found into _ ih => exact .cons found into ih
 
-private def slotSite (s : ReadSlot σ) : ReadSite σ :=
+def slotSite (s : ReadSlot σ) : ReadSite σ :=
   { input := s.2.1, clauses := [.rel s.2.2.1.rel], steps := s.2.2.1.certificate.getD [] }
 
 private theorem site_slots (pts : List (SPt × Into σ SPt)) :

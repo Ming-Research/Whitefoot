@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Forms.Points
+module
+
+public import Whitefoot.DescribeProof.Forms.Points
 
 /-!
 # A point the program reaches has an edge (part L8, #1992, #2025)
@@ -7,6 +9,9 @@ Acceptance asks that the code goes on from each point the program reaches, or
 that the activation ends there (`incompleteFlow`), so each such point has an
 edge (`point_edge`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Formed
 

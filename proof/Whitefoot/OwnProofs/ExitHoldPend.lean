@@ -1,7 +1,9 @@
-import Whitefoot.OwnProofs.ExitHoldBase
-import Whitefoot.OwnProofs.ExitStoreSame
-import Whitefoot.OwnProofs.ExitPending
-import Whitefoot.OwnProofs.ExitControlSame
+module
+
+public import Whitefoot.OwnProofs.ExitHoldBase
+public import Whitefoot.OwnProofs.ExitStoreSame
+public import Whitefoot.OwnProofs.ExitPending
+public import Whitefoot.OwnProofs.ExitControlSame
 
 /-!
 # A step a strand owes keeps the invariant of holding (#1584)
@@ -15,6 +17,9 @@ an object gives its state to no receiver or to a close's binding, and the activa
 no frame left. The work the step adds is the end of an object's handles, which
 queues only objects' ends of life and releases of their roots.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace Hold

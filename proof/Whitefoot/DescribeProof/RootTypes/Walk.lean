@@ -1,9 +1,11 @@
-import Whitefoot.DescribeProof.Forms.HeaderEntry
-import Whitefoot.DescribeProof.StartedCalls
-import Whitefoot.DescribeProof.Forms.ReadPath
-import Whitefoot.DescribeProof.RootTypes.Code
-import Whitefoot.DescribeProof.RootTypes.Headers
-import Whitefoot.DescribeProof.Formed.Inputs
+module
+
+public import Whitefoot.DescribeProof.Forms.HeaderEntry
+public import Whitefoot.DescribeProof.StartedCalls
+public import Whitefoot.DescribeProof.Forms.ReadPath
+public import Whitefoot.DescribeProof.RootTypes.Code
+public import Whitefoot.DescribeProof.RootTypes.Headers
+public import Whitefoot.DescribeProof.Formed.Inputs
 
 /-!
 # The types of the roots along a function's code (#2031)
@@ -21,6 +23,9 @@ An edge's walk passes invariant statements and a loop's header, so its acts
 are spread over points of their own (`chainOf`). All of them are the source's,
 at whose state the walk starts (`Base`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.RootTypes
 
