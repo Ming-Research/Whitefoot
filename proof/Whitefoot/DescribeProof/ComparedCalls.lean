@@ -29,6 +29,7 @@ theorem comparedCallsApart {w : Witness R} {src : SourceProgram} {env : Env}
       CallProof.Setting (R.functions src) (R.started src start received) (w.realization src) env e ms n)
     (checked : letI := R.bodyTypes src;
       CallProof.CheckedRoutes (R.functions src) (R.started src start received) (w.realization src) env e ms n)
+    (own : ∀ s st fr, RunningFrame (R.started src start received) env (ms n) s st fr → fr.readAct = fr.act)
     (realized : RealizesCalls (R.started src start received) env (R.functions src) (w.realization src))
     (written : letI := R.bodyTypes src; ∀ f ∈ R.functions src, f.boundary.NamesNoSummary)
     (answers : AnswersHoldAt (R.started src start received) env (w.realization src) (ms n)) (held : ReferencesHeldAt (R.started src start received) env (ms n))
@@ -41,7 +42,7 @@ theorem comparedCallsApart {w : Witness R} {src : SourceProgram} {env : Env}
   letI := R.bodyTypes src
   exact CallProof.argumentsApart setting.laid.accepted realized setting.paths setting.cells written answers held
     targets rows ranges run at_ hf hb call resolved ran passed
-    (setting.callWrites checked run ⟨at_, hf, hb⟩ call resolved)
+    (.read (own s st fr run) (setting.callWrites checked run ⟨at_, hf, hb⟩ call resolved))
 
 end DescribeProof
 end Kernel

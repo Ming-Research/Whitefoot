@@ -164,21 +164,22 @@ theorem WriteStarts.below (h : WriteStarts s act targets l)
   exact ((h.cut pre).selected stands.select).clip clip
 
 /-- The writing contributions include by-value moves. The contract and
-key sets supply reads only. -/
-def CallWrites (r : Realization T P) (m : Machine P) (fr : Frame P) (fn : String) (i : Nat)
+key sets supply reads only. A written path is read in the activation the
+call's statement belongs to (`Frame.readAct`). -/
+def CallWrites [PointReading P] (r : Realization T P) (m : Machine P) (fr : Frame P) (fn : String) (i : Nat)
     (site : CallSite) (callee : Boundary T K) : Prop :=
   ∀ e ∈ callAccesses callee site.args, e.access.write = true → ∀ l,
     (r.states fn i).resolve e.access.path = some l →
-    l.throughContent = false ∧ WriteStarts m.store fr.act (r.targets m fr) l
+    l.throughContent = false ∧ WriteStarts m.store fr.readAct (r.targets m fr) l
 
-variable [TypeSys T] [ContractReads K] {r : Realization T P} {m : Machine P} {fr : Frame P}
+variable [TypeSys T] [ContractReads K] [PointReading P] {r : Realization T P} {m : Machine P} {fr : Frame P}
   {fn : String} {i : Nat} {site : CallSite} {callee : Boundary T K} {e : CallEffect}
 
 omit [DecidableEq T] in
 theorem CallWrites.of_mem (h : CallWrites r m fr fn i site callee)
     (mem : e ∈ callAccesses callee site.args ++ footprint callee site.args ++ keySetReads site)
     (w : e.access.write = true) (res : (r.states fn i).resolve e.access.path = some l) :
-    WriteStarts m.store fr.act (r.targets m fr) l := by
+    WriteStarts m.store fr.readAct (r.targets m fr) l := by
   rcases List.mem_append.mp mem with mem | key
   · rcases List.mem_append.mp mem with own | contract
     · exact (h e own w l res).2
@@ -193,6 +194,14 @@ theorem CallWrites.at_selection (h : CallWrites r m fr fn i site callee)
   unfold Realization.selectedAt OverlapAt.selected at sel
   obtain ⟨l, res, sel⟩ := Option.bind_eq_some_iff.mp sel
   exact (h.of_mem mem w res).selected sel
+
+/-- Where a call's statement belongs to its frame's own activation, what is
+written in the reading of that activation is written in any other. -/
+theorem CallWrites.read (own : fr.readAct = fr.act)
+    (h : letI := PointReading.own P; CallWrites r m fr fn i site callee) : CallWrites r m fr fn i site callee := by
+  intro e mem w l res
+  rw [own]
+  exact h e mem w l res
 
 end Writes
 
@@ -280,12 +289,12 @@ theorem static_routes {prog : Prog T K} {states : String → Nat → OverlapAt T
 
 variable [TypeSys T] [ContractReads K] {prog : Prog T K} {r : Realization T P}
 
-theorem writes_of_routes {m : Machine P} {fr : Frame P} {fn : String} {i : Nat}
+theorem writes_of_routes [PointReading P] {m : Machine P} {fr : Frame P} {fn : String} {i : Nat}
     {f : Fn T K} {b : BodyView T} {site : CallSite} {callee : Boundary T K}
     (accepted : Accepted prog r.states) (paths : PathsResolveByStep prog r)
     (hf : prog.fn? fn = some f) (hb : f.body = some b)
     (call : (b.node i).callSite? = some site) (resolved : boundaryOf prog site.callee = some callee)
-    (params : WrittenParameters f.boundary m.store fr.act)
+    (params : WrittenParameters f.boundary m.store fr.readAct)
     (routes : callRoutes (r.states fn i) (r.targets m fr) site callee = true) :
     CallWrites r m fr fn i site callee := by
   intro e mem w l res
@@ -423,7 +432,10 @@ theorem Setting.callWrites (H : Setting prog c r env e ms p)
     {s : StrandId} {st : Strand P} {fr : Frame P} {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T}
     {site : CallSite} {callee : Boundary T K} (run : RunningFrame c env (ms p) s st fr)
     (at_ : AtNode prog r fr.point fn i f b) (call : (b.node i).callSite? = some site)
-    (resolved : boundaryOf prog site.callee = some callee) : CallWrites r (ms p) fr fn i site callee := by
+    (resolved : boundaryOf prog site.callee = some callee) :
+    letI := PointReading.own P
+    CallWrites r (ms p) fr fn i site callee := by
+  letI := PointReading.own P
   obtain ⟨began, f', b', found, reached⟩ := H.laid.began H.paths.selfTail H.run run at_.site
   obtain rfl := Option.some.inj (at_.fn.symm.trans found.fn)
   obtain rfl := Option.some.inj (at_.body.symm.trans found.body)

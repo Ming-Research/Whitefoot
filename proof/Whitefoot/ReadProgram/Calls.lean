@@ -351,18 +351,18 @@ def locationStep (I : ChapterInput) (capture : String → Option Sym) (t : Ty) :
   | .below .. => none
 
 /-- A loop header supplies the type below its known prefix and remembers
-whether a path it summarized crossed a measure. A missing capture or type
+what a path it summarized crossed (`PathCrossings`). A missing capture or type
 leaves the path unresolved. OWN-7 then grants no separation. -/
 def resolvePath (I : ChapterInput) (rootTy : SRoot → Option Ty) (capture : String → Option Sym)
-    (summary : SRoot → Nat → String → Option (Ty × Bool)) (p : CodePath) : Option (Loc Ty) := do
+    (summary : SRoot → Nat → String → Option (Ty × PathCrossings)) (p : CodePath) : Option (Loc Ty) := do
   let ty ← rootTy p.root
   let start : Loc Ty := .path ⟨p.root, []⟩
   let (loc, _) ← p.steps.foldlM (init := (start, ty)) fun (loc, t) s => do
     match s with
     | .below head holder =>
       let .path anchor := loc | none
-      let (u, measured) ← summary anchor.root head holder
-      return (.cover anchor (head, holder) [] measured, u)
+      let (u, crossed) ← summary anchor.root head holder
+      return (.cover anchor (head, holder) [] crossed, u)
     | _ =>
       let step ← locationStep I capture t s
       let u ← callStep I.inv t s
@@ -407,7 +407,7 @@ structure TargetReading where
   rootTy : SRoot → Option Ty
   name : Sym → Option String
   capture : String → Option Sym
-  summary : SRoot → Nat → String → Option (Ty × Bool)
+  summary : SRoot → Nat → String → Option (Ty × PathCrossings)
   /-- A named prefix and the same prefix with occurrence-specific positions. -/
   prefixes : List (CodePath × CodePath) := []
   aliases : List (String × String) := []
@@ -439,18 +439,20 @@ def ofState (I : ChapterInput) (body : Body Ty) (st : AState Ty)
     name := fun k => (names.find? (·.2 == k)).map (·.1)
     capture := fun x => names.lookup x
     summary := fun root head holder => do
-      let measured ← locs.findSome? fun
-        | .cover anchor id _ m =>
-          if anchor.root == root && id == (head, holder) then some m else none
+      let crossed ← locs.findSome? fun
+        | .cover anchor id _ crossed =>
+          if anchor.root == root && id == (head, holder) then some crossed else none
         | _ => none
       let t ← if holder.startsWith "$keys" then rootTy root else (body.decl? holder).map (·.1)
-      return (t, measured) }
+      return (t, crossed) }
 
-/-- A segment run and a key set have no written effect-row position.
+/-- An effect row writes no step for a handle or for the value a frozen
+handle names [SHARE-1], so a path that takes one is unresolved here.
+A segment run and a key set have no written effect-row position.
 Use an unspellable position so EFF-2 stops its static prefix there.
 Their physical steps remain distinct from element subscripts. -/
 def codeStep (env : TargetReading) (t : Ty) : StepR Ty → Option RStep
-  | .deref => none
+  | .deref | .content => none
   | .field i => do
     let d ← env.input.inv.declOf t
     return .field (← d.fields[i]?).name

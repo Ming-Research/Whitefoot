@@ -664,7 +664,7 @@ theorem begin_stateless {n : String} {p : RPlace Ty} {guard : AtomicHead Ty}
     (hq : q ∈ held.selectors) (o : ObjId) : q.root ≠ .state o := by
   intro inState
   have begins : d.node.beginsAtomic = true := by simp [Node.beginsAtomic, only]
-  have sources := ((d.toRowRun.asWhole begins).outside_state d.reached).2
+  have sources := ((d.toRowRun.asWhole begins).outside_of d.outside).2
   simp only [atomicSelectors, Bool.and_eq_true] at sources
   have all := sources.1
   rw [begins, Bool.not_true, Bool.false_or] at all
