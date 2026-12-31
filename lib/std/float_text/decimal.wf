@@ -1,25 +1,23 @@
-struct Decimal<const room: u64> {
+struct Decimal {
   doc "A positive decimal of at most 800 significant digits, most significant first: the value is 0.d1d2...dn times ten to the point, for the count n of digits held, each at most nine, with no trailing zero once trimmed. Digits past the 800 held are dropped, and truncated notes that one of them was nonzero.";
-  digits: Array<u8, room>;
+  digits: Array<u8, 800>;
   count: u64;
   point: i64;
   truncated: Bool;
-  invariant count_ceiling(decimal): decimal.count <= room;
+  invariant count_ceiling(decimal): decimal.count <= 800_u64;
   invariant(decimal): forall below_ten(k in 0_u64..decimal^.digits.len): decimal^.digits[k] <= 9_u8;
 }
 
-fn decimal_new<const room: u64>() -> result: Decimal<room> pure contract {
-  requires 20_u64 <= room;
+fn decimal_new() -> result: Decimal pure contract {
   ensures result.count == 0_u64;
 } {
   doc "An empty decimal, which denotes zero.";
-  let digits = array_filled::<u8, room>(value: 0_u8);
+  let digits = array_filled::<u8, 800>(value: 0_u8);
   let clean = False();
-  return Decimal<room>(digits: digits, count: 0_u64, point: 0_i64, truncated: clean);
+  return Decimal(digits: digits, count: 0_u64, point: 0_i64, truncated: clean);
 }
 
-fn decimal_trim<const room: u64>(decimal: &Decimal<room>) -> result: unit reads(decimal.digits), writes(decimal.count) contract {
-  requires 20_u64 <= room;
+fn decimal_trim(decimal: &Decimal) -> result: unit reads(decimal.digits), writes(decimal.count) contract {
   ensures decimal^.count <= entry(decimal)^.count;
   ensures bor(entry(decimal)^.count == 0_u64, bor(decimal^.digits[0_u64] == 0_u8, 1_u64 <= decimal^.count));
   ensures decimal^.point == entry(decimal)^.point;
@@ -49,8 +47,7 @@ fn decimal_trim<const room: u64>(decimal: &Decimal<room>) -> result: unit reads(
   return unit;
 }
 
-fn decimal_assign<const room: u64>(decimal: &Decimal<room>, input: &[u8], first: u64, last: u64) -> (negative: Bool, magnitude: u64) reads(input), writes(decimal) contract {
-  requires 20_u64 <= room;
+fn decimal_assign(decimal: &Decimal, input: &[u8], first: u64, last: u64) -> (negative: Bool, magnitude: u64) reads(input), writes(decimal) contract {
   requires first <= last;
   requires last <= input^.len;
   ensures decimal^.point == 0_i64;
@@ -67,7 +64,7 @@ fn decimal_assign<const room: u64>(decimal: &Decimal<room>, input: &[u8], first:
   loop @text (
     invariant ahead: first <= index,
     invariant inside: index <= last,
-    invariant stored_ceiling: stored <= room,
+    invariant stored_ceiling: stored <= 800_u64,
     invariant before_seen: before <= index,
     invariant leading_seen: leading <= index,
     invariant first_nonzero: bor(stored == 0_u64, 1_u8 <= decimal^.digits[0_u64]),
@@ -75,7 +72,7 @@ fn decimal_assign<const room: u64>(decimal: &Decimal<room>, input: &[u8], first:
   ) {
     if index < last {
     } else {
-      invariant stored_done: stored <= room;
+      invariant stored_done: stored <= 800_u64;
       break @text;
     }
     let byte = input^[index];
@@ -100,7 +97,7 @@ fn decimal_assign<const room: u64>(decimal: &Decimal<room>, input: &[u8], first:
           } else {
             set before = before + 1_u64;
           }
-          if stored < room {
+          if stored < 800_u64 {
             set decimal^.digits[stored] = digit;
             set stored = stored + 1_u64;
           } else if digit != 0_u8 {
@@ -111,20 +108,19 @@ fn decimal_assign<const room: u64>(decimal: &Decimal<room>, input: &[u8], first:
         continue @text;
       }
     }
-    invariant stored_finished: stored <= room;
+    invariant stored_finished: stored <= 800_u64;
     break @text;
   }
   set decimal^.count = stored;
   set decimal^.point = 0_i64;
-  decimal_trim::<room>(decimal: decimal);
+  decimal_trim(decimal: decimal);
   if 0_u64 < before {
     return False(), before;
   }
   return True(), leading;
 }
 
-fn decimal_multiply<const room: u64>(decimal: &Decimal<room>, multiplier: u64) -> result: u64 writes(decimal) contract {
-  requires 20_u64 <= room;
+fn decimal_multiply(decimal: &Decimal, multiplier: u64) -> result: u64 writes(decimal) contract {
   requires 2_u64 <= multiplier;
   requires multiplier <= 1152921504606846976_u64;
   requires 1_u64 <= decimal^.count;
@@ -185,8 +181,7 @@ fn decimal_multiply<const room: u64>(decimal: &Decimal<room>, multiplier: u64) -
   return high;
 }
 
-fn decimal_front<const room: u64>(decimal: &Decimal<room>, delta: u64) -> result: unit writes(decimal) contract {
-  requires 20_u64 <= room;
+fn decimal_front(decimal: &Decimal, delta: u64) -> result: unit writes(decimal) contract {
   requires delta <= 19_u64;
   ensures delta <= decimal^.count;
   ensures decimal^.count <= entry(decimal)^.count + delta;
@@ -194,8 +189,8 @@ fn decimal_front<const room: u64>(decimal: &Decimal<room>, delta: u64) -> result
 } {
   doc "Moves the digits delta places toward the end, dropping low digits past the 800-digit capacity and recording every nonzero dropped digit. The vacated leading digits are zero until the caller fills them with its carry.";
   let count = decimal^.count;
-  let available = room - delta;
-  let retained = imin(count, available);
+  let room = 800_u64 - delta;
+  let retained = imin(count, room);
   for (lost in retained..count) {
     let digit = decimal^.digits[lost];
     if digit != 0_u8 {
@@ -230,8 +225,7 @@ fn decimal_front<const room: u64>(decimal: &Decimal<room>, delta: u64) -> result
   return unit;
 }
 
-fn prepend_digits<const room: u64>(decimal: &Decimal<room>, value: u64) -> added: u64 writes(decimal) contract {
-  requires 20_u64 <= room;
+fn prepend_digits(decimal: &Decimal, value: u64) -> added: u64 writes(decimal) contract {
   requires 1_u64 <= value;
   requires value < 1152921504606846976_u64;
   ensures 1_u64 <= added;
@@ -286,7 +280,7 @@ fn prepend_digits<const room: u64>(decimal: &Decimal<room>, value: u64) -> added
     set rest = rest / 10_u64;
   }
   let total = length + 1_u64;
-  decimal_front::<room>(decimal: decimal, delta: total);
+  decimal_front(decimal: decimal, delta: total);
   set decimal^.digits[0_u64] = cvt::<u64, u8>(rest);
   for (
     index in 1_u64..total,
@@ -300,8 +294,7 @@ fn prepend_digits<const room: u64>(decimal: &Decimal<room>, value: u64) -> added
   return total;
 }
 
-fn decimal_left<const room: u64>(decimal: &Decimal<room>, multiplier: u64) -> result: unit writes(decimal) contract {
-  requires 20_u64 <= room;
+fn decimal_left(decimal: &Decimal, multiplier: u64) -> result: unit writes(decimal) contract {
   requires 2_u64 <= multiplier;
   requires multiplier <= 1152921504606846976_u64;
   requires 1_u64 <= decimal^.count;
@@ -323,18 +316,17 @@ fn decimal_left<const room: u64>(decimal: &Decimal<room>, multiplier: u64) -> re
   ensures bor(1000000000000000000_u64 < multiplier, decimal^.point <= entry(decimal)^.point + 18_i64);
 } {
   doc "Multiplies a nonzero normalized decimal by a power of two. Schoolbook multiplication leaves a carry of at most 19 decimal digits; these are placed before the held digits. Digits displaced beyond 800 contribute to the sticky tail.";
-  let carry = decimal_multiply::<room>(decimal: decimal, multiplier: multiplier);
+  let carry = decimal_multiply(decimal: decimal, multiplier: multiplier);
   if carry != 0_u64 {
-    let added = prepend_digits::<room>(decimal: decimal, value: carry);
+    let added = prepend_digits(decimal: decimal, value: carry);
     let increase = cvt::<u64, i64>(added);
     set decimal^.point = decimal^.point + increase;
   }
-  decimal_trim::<room>(decimal: decimal);
+  decimal_trim(decimal: decimal);
   return unit;
 }
 
-fn decimal_right<const room: u64>(decimal: &Decimal<room>, shift: u32) -> result: unit writes(decimal) contract {
-  requires 20_u64 <= room;
+fn decimal_right(decimal: &Decimal, shift: u32) -> result: unit writes(decimal) contract {
   requires 1_u32 <= shift;
   requires shift <= 60_u32;
   requires 1_u64 <= decimal^.count;
@@ -385,7 +377,7 @@ fn decimal_right<const room: u64>(decimal: &Decimal<room>, shift: u32) -> result
       break @leading;
     }
     set skipped = skipped + 1_u64;
-    let digit = decimal_digit::<room>(decimal: decimal, index: skipped);
+    let digit = decimal_digit(decimal: decimal, index: skipped);
     let wide = cvt::<u8, u64>(digit);
     let tens = prefix * 10_u64;
     set prefix = tens + wide;
@@ -403,7 +395,7 @@ fn decimal_right<const room: u64>(decimal: &Decimal<room>, shift: u32) -> result
     index in consumed..count,
     invariant remainder_bound: remainder <= mask,
     invariant consumed_digits: written + skipped == index,
-    invariant written_bound: written <= room,
+    invariant written_bound: written <= 800_u64,
     invariant nonempty: 1_u64 <= written,
     invariant head_kept: decimal^.digits[0_u64] == head,
     invariant forall small(k in 0_u64..decimal^.digits.len): decimal^.digits[k] <= 9_u8
@@ -422,14 +414,14 @@ fn decimal_right<const room: u64>(decimal: &Decimal<room>, shift: u32) -> result
   }
   loop @tail (
     invariant remainder_bound: remainder <= mask,
-    invariant written_bound: written <= room,
+    invariant written_bound: written <= 800_u64,
     invariant nonempty: 1_u64 <= written,
     invariant head_kept: decimal^.digits[0_u64] == head,
     invariant forall small(k in 0_u64..decimal^.digits.len): decimal^.digits[k] <= 9_u8
   ) {
     if remainder != 0_u64 {
     } else {
-      invariant written_finished: written <= room;
+      invariant written_finished: written <= 800_u64;
       invariant skipped_finished: skipped <= 19_u64;
       break @tail;
     }
@@ -439,7 +431,7 @@ fn decimal_right<const room: u64>(decimal: &Decimal<room>, shift: u32) -> result
     let narrow = cvt::<u64, u8>(quotient);
     let kept = iand(total, mask);
     set remainder = kept;
-    if written < room {
+    if written < 800_u64 {
       set decimal^.digits[written] = narrow;
       set written = written + 1_u64;
     } else if narrow != 0_u8 {
@@ -449,12 +441,11 @@ fn decimal_right<const room: u64>(decimal: &Decimal<room>, shift: u32) -> result
   let decrease = cvt::<u64, i64>(skipped);
   set decimal^.point = point - decrease;
   set decimal^.count = written;
-  decimal_trim::<room>(decimal: decimal);
+  decimal_trim(decimal: decimal);
   return unit;
 }
 
-fn decimal_digit<const room: u64>(decimal: &Decimal<room>, index: u64) -> result: u8 reads(decimal) contract {
-  requires 20_u64 <= room;
+fn decimal_digit(decimal: &Decimal, index: u64) -> result: u8 reads(decimal) contract {
   ensures result <= 9_u8;
 } {
   doc "Returns a held digit, or the zero that follows the exact stored prefix. The sticky flag is consulted separately when rounding.";
@@ -465,8 +456,7 @@ fn decimal_digit<const room: u64>(decimal: &Decimal<room>, index: u64) -> result
   return 0_u8;
 }
 
-fn decimal_round_integer<const room: u64>(decimal: &Decimal<room>) -> result: u64 reads(decimal) contract {
-  requires 20_u64 <= room;
+fn decimal_round_integer(decimal: &Decimal) -> result: u64 reads(decimal) contract {
   requires decimal^.point <= 18_i64;
   ensures result <= 1000000000000000000_u64;
 } {
@@ -498,13 +488,13 @@ fn decimal_round_integer<const room: u64>(decimal: &Decimal<room>) -> result: u6
     invariant value_at_17: bor(17_u64 < index, value <= 99999999999999999_u64),
     invariant prefix_bound: value <= 999999999999999999_u64
   ) {
-    let digit = decimal_digit::<room>(decimal: decimal, index: index);
+    let digit = decimal_digit(decimal: decimal, index: index);
     let wide = cvt::<u8, u64>(digit);
     let tens = value * 10_u64;
     set value = tens + wide;
   }
   if whole < decimal^.count {
-    let next = decimal_digit::<room>(decimal: decimal, index: whole);
+    let next = decimal_digit(decimal: decimal, index: whole);
     let up = 5_u8 < next;
     if next == 5_u8 {
       let after = whole + 1_u64;

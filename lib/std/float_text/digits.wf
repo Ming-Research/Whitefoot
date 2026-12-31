@@ -6,7 +6,7 @@ struct DigitPrefix {
   invariant coefficient_below_scale(prefix): prefix.coefficient < prefix.scale;
 }
 
-fn decimal_from_u64(value: u64) -> result: Decimal<800> pure contract {
+fn decimal_from_u64(value: u64) -> result: Decimal pure contract {
   requires 1_u64 <= value;
   requires value <= 100000000000000000_u64;
   ensures 1_u64 <= result.count;
@@ -16,13 +16,13 @@ fn decimal_from_u64(value: u64) -> result: Decimal<800> pure contract {
   ensures forall leading(k in 0_u64..1_u64): 1_u8 <= result.digits[k];
 } {
   doc "Builds a positive decimal integer by placing its digits before the empty decimal.";
-  let decimal = decimal_new::<800>();
-  let length = prepend_digits::<800>(decimal: &decimal, value: value);
+  let decimal = decimal_new();
+  let length = prepend_digits(decimal: &decimal, value: value);
   set decimal.point = cvt::<u64, i64>(length);
   return decimal;
 }
 
-fn digits_binary_decimal(mantissa: u64, exponent: i64) -> result: Decimal<800> pure contract {
+fn digits_binary_decimal(mantissa: u64, exponent: i64) -> result: Decimal pure contract {
   requires 1_u64 <= mantissa;
   requires mantissa <= 36028797018963966_u64;
   requires -1076_i64 <= exponent;
@@ -55,7 +55,7 @@ fn digits_binary_decimal(mantissa: u64, exponent: i64) -> result: Decimal<800> p
         give magnitude;
       }
       let shift = cvt::<i64, u32>(amount);
-      decimal_right::<800>(decimal: &decimal, shift: shift);
+      decimal_right(decimal: &decimal, shift: shift);
       set remaining = remaining + amount;
       invariant next_floor: -1080_i64 + 60_i64 *(step + 1_u64) <= remaining;
       invariant next_ceiling: remaining <= 1080_i64 - 60_i64 *(step + 1_u64);
@@ -67,7 +67,7 @@ fn digits_binary_decimal(mantissa: u64, exponent: i64) -> result: Decimal<800> p
       }
       let shift = cvt::<i64, u32>(amount);
       let multiplier = ishl(1_u64, shift);
-      decimal_left::<800>(decimal: &decimal, multiplier: multiplier);
+      decimal_left(decimal: &decimal, multiplier: multiplier);
       set remaining = remaining - amount;
       invariant next_floor: -1080_i64 + 60_i64 *(step + 1_u64) <= remaining;
       invariant next_ceiling: remaining <= 1080_i64 - 60_i64 *(step + 1_u64);
@@ -77,7 +77,7 @@ fn digits_binary_decimal(mantissa: u64, exponent: i64) -> result: Decimal<800> p
   return decimal;
 }
 
-fn digits_prefix(decimal: &Decimal<800>, count: u64) -> result: DigitPrefix reads(decimal) contract {
+fn digits_prefix(decimal: &Decimal, count: u64) -> result: DigitPrefix reads(decimal) contract {
   requires 1_u64 <= count;
   requires count <= 17_u64;
 } {
@@ -121,7 +121,7 @@ fn digits_prefix(decimal: &Decimal<800>, count: u64) -> result: DigitPrefix read
   return DigitPrefix(coefficient: coefficient, scale: scale);
 }
 
-fn digits_round_up(decimal: &Decimal<800>, count: u64, coefficient: u64) -> result: Bool reads(decimal) contract {
+fn digits_round_up(decimal: &Decimal, count: u64, coefficient: u64) -> result: Bool reads(decimal) contract {
   requires 1_u64 <= count;
   requires count <= 17_u64;
 } {
@@ -169,7 +169,7 @@ fn digits_candidate(negative: Bool, coefficient: u64, scale: u64, count: u64, po
   return FloatDigits(negative: negative, digits: coefficient, count: count, exponent: exponent);
 }
 
-fn digits_compare(candidate: FloatDigits, bound: &Decimal<800>) -> result: i64 reads(bound) {
+fn digits_compare(candidate: FloatDigits, bound: &Decimal) -> result: i64 reads(bound) {
   doc "Compares a positive candidate with a normalized exact decimal boundary. Missing digits denote zeros. The result is negative, zero or positive in the same order as candidate minus boundary.";
   if candidate.digits == 0_u64 {
     return -1_i64;
@@ -204,7 +204,7 @@ fn digits_compare(candidate: FloatDigits, bound: &Decimal<800>) -> result: i64 r
   return 0_i64;
 }
 
-fn digits_inside(candidate: FloatDigits, lower: &Decimal<800>, upper: &Decimal<800>, inclusive: Bool) -> result: Bool reads(lower), reads(upper) {
+fn digits_inside(candidate: FloatDigits, lower: &Decimal, upper: &Decimal, inclusive: Bool) -> result: Bool reads(lower), reads(upper) {
   doc "A binary64 rounding interval includes both endpoints exactly when the significand is even. This also handles the asymmetric lower half interval at a normal power of two.";
   let low_order = digits_compare(candidate: candidate, bound: lower);
   let high_order = digits_compare(candidate: candidate, bound: upper);
