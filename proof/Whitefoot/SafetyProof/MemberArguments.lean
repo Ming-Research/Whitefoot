@@ -1154,7 +1154,7 @@ private theorem headerEvidence {code : Started SiteCode} {env : Env} {ms : Nat �
   · rename_i lo hi
     split at finish
     · rename_i less
-      rw [ite_eq_left less] at second
+      simp only [ite_eq_left less] at second
       obtain ⟨a,z,whole⟩ := reachedWholeBinding
         (run.started (Nat.le_of_lt (Nat.lt_trans n.isLt lt))) starter (home x) x
       refine ⟨n.val,.binding a z,parent,frame,fs,home,names,_,events,next lo hi,

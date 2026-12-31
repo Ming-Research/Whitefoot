@@ -489,3 +489,23 @@ example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
   exact ⟨input, names, prep⟩
 
 end Probe.MemberArguments
+
+namespace Probe.MemberArguments
+open Kernel Kernel.CallProof Kernel.MemberEntry
+
+/-- The pre-read must precede this launch even if it launches on
+the last turn. Other strands can take any number of intervening steps. -/
+example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {p j : Nat} {st : Strand SourcePt} {g : Frame SourcePt} {es : Entries}
+    {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey}
+    (run : RunTo code env ms p)
+    (L : MemberLaunch code env ms p j st g es cs q y k)
+    (need : g.point.refs ≠ [] ∨ ∃ site, code.code.siteAt g.point = some site ∧ site.form ≠ .run) :
+    ∃ n : Fin j, (ms n.val).strand? st.id ≠ some st ∧
+      (∀ l, n.val < l → l ≤ j → (ms l).strand? st.id = some st) ∧
+      (∀ parent, (ms n.val).strand? st.id = some parent → parent.mode = .run →
+        stepBy code env (ms n.val) st.id = some (ms (n.val+1))) := by
+  obtain ⟨n, _, _, changed, stable, turn⟩ := launchPredecessor run L need
+  exact ⟨n, changed, stable, turn⟩
+
+end Probe.MemberArguments
