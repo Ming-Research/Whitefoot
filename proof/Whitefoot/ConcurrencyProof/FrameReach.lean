@@ -1125,7 +1125,8 @@ theorem overlap (w : Ready m m1 x f fs) {members : List (P × List (String × He
   have back : ∀ z, Reserved m z → Reserved m1' z :=
     fun z r => FrameStep.reservedGrow r fun y => Nat.le_of_eq (started y).symm
   have passed : ∀ {n : String} {h : Held}, (∃ e ∈ members, (n, h) ∈ e.2) →
-      (n, h) ∈ binds (Control.overlap members cells next) := fun ⟨e, he, hd⟩ => List.mem_flatMap.mpr ⟨e, he, hd⟩
+      (n, h) ∈ binds (Control.overlap members cells next) :=
+    fun ⟨e, he, hd⟩ => List.mem_flatMap.mpr ⟨e, he, hd⟩
   simp only [applyControl] at h
   split at h
   · cases h
