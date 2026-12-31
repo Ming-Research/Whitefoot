@@ -2,6 +2,7 @@ import Fixtures.InheritedCopies
 import Whitefoot.CallProof.Launches
 import Whitefoot.Delivery
 import Whitefoot.Render
+import Whitefoot.SiteViewsFormed
 
 /-! # The join of a site inside a member [PAR-1, PAR-4, WAIT-2]
 
@@ -479,24 +480,27 @@ def coverOf (c : Case) (sites : List SourceSite) : Option (List Bool) := do
 /-- What the strand of a member does to the target of each cell of an inner site
 at its join, beside what the reading tells of the join: the kind of each access
 of the target, and whether each told access writes. -/
+def joinMade (c : SiteCode) (t : Turn) : Option (List (Bool × List Bool × List Bool)) := do
+  let st ← t.pre.strand? t.who
+  let .joining ids cls _ := st.mode | none
+  guard (st.pending.isEmpty && !ids.isEmpty)
+  let k ← t.pre.members.lookup ids[0]!
+  let launched ← t.post.launches.lookup (k.origin, k.site)
+  let site ← c.siteAt launched
+  let x ← c.ctxOf? t.pre t.who
+  return (cls.zip (site.cells c.base.params c.base.source)).map fun (cl, d) =>
+    let target := cl.cell.redirectBy st.reach.redirect
+    let made := (stepAccesses t.pre t.post).filterMap fun (s, a) =>
+      if s == t.who && a.place == target then some a.writes else none
+    let told := (x.joinAccesses site.first).filterMap fun a =>
+      if a.place.any (·.place.root == .binding d.root) then some a.use.writes else none
+    let operation := match cl.family with
+      | .op .. => true
+      | .mark _ => false
+    (operation, made, told)
+
 def joinsMade (c : SiteCode) (steps : List Turn) : List (Bool × List Bool × List Bool) :=
-  steps.flatMap fun t => (do
-    let st ← t.pre.strand? t.who
-    let .joining ids cls _ := st.mode | none
-    guard (st.pending.isEmpty && !ids.isEmpty)
-    let k ← t.pre.members.lookup ids[0]!
-    let (_, launched) ← t.post.launches.find? (·.1 == (k.origin, k.site))
-    let site ← c.siteAt launched
-    let x ← c.ctxOf? t.pre t.who
-    return (cls.zip (site.cells c.base.params c.base.source)).map fun (cl, d) =>
-      let target := cl.cell.redirectBy st.reach.redirect
-      let made := (stepAccesses t.pre t.post).filterMap fun (s, a) =>
-        if s == t.who && a.place == target then some a.writes else none
-      let told := (x.joinAccesses site.first).filterMap fun a =>
-        if a.place.any (·.place.root == .binding d.root) then some a.use.writes else none
-      (match cl.family with
-        | .op .. => true
-        | .mark _ => false, made, told)).getD []
+  steps.flatMap fun t => (joinMade c t).getD []
 
 def Case.joins (c : Case) : Option (List (Bool × List Bool × List Bool)) := do
   let code := c.program.code

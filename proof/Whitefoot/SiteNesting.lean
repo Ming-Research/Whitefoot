@@ -33,9 +33,11 @@ theorem bare_holding (prm : RowParams) (src : Source) (g s : SourceSite) :
 
 theorem bare_fields {g h : SourceSite} (e : bare g = bare h) :
     g.fn = h.fn ∧ g.first = h.first ∧ g.form = h.form ∧ g.outer = h.outer ∧ g.positions = h.positions ∧
-      g.solo = h.solo :=
-  ⟨congrArg SourceSite.fn e, congrArg SourceSite.first e, congrArg SourceSite.form e,
-    congrArg SourceSite.outer e, congrArg SourceSite.positions e, congrArg SourceSite.solo e⟩
+      g.solo = h.solo := by
+  show (bare g).fn = (bare h).fn ∧ (bare g).first = (bare h).first ∧ (bare g).form = (bare h).form ∧
+    (bare g).outer = (bare h).outer ∧ (bare g).positions = (bare h).positions ∧ (bare g).solo = (bare h).solo
+  rw [e]
+  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 theorem bare_asInner {g h : SourceSite} (e : bare g = bare h) : g.asInner prm src = h.asInner prm src := by
   show (bare g).asInner prm src = (bare h).asInner prm src
@@ -605,35 +607,45 @@ theorem sitesIn_good :
         fun g hg => h.clear g hg k (Nat.le_refl k)
       exact h.next even good more
 
+/-- The sites derived for one function. -/
+def sitesFor (prm : RowParams) (src : Source) (f : SourceFn) : List SourceSite :=
+  sitesIn prm src f ((f.body.map (·.tokens.length)).sum + 1) [] [] []
+
+theorem sitesFor_good (prm : RowParams) (src : Source) (f : SourceFn) : Good prm src f (sitesFor prm src f) :=
+  (sitesIn_good _ [] [] [] ⟨by simp, by simp, by simp⟩ (by simp [Encloses]) rfl (by simp)).1
+
+theorem mem_sitesOf {s : SourceSite} (h : s ∈ sitesOf prm src) :
+    ∃ a : SourceFn, src.fn? a.name = some a ∧ s.fn = a.name ∧ s ∈ sitesFor prm src a := by
+  unfold sitesOf at h
+  obtain ⟨a, there, h⟩ := List.mem_flatMap.mp h
+  obtain ⟨y, _, found⟩ := List.mem_filterMap.mp there
+  have name : a.name = y.name := by
+    have named := List.find?_some (p := fun z : SourceFn => z.name == y.name) found
+    simpa using named
+  exact ⟨a, by rw [name]; exact found, (sitesFor_good prm src a).name s h, h⟩
+
 end SiteNesting
 
-open SiteNesting in
+open SiteNesting
+
+/-- A derived site begins at an index of a block. -/
+theorem sitesOf_first {prm : RowParams} {src : Source} {s : SourceSite} (h : s ∈ sitesOf prm src) : Placed s := by
+  obtain ⟨a, _, _, here⟩ := mem_sitesOf h
+  exact (sitesFor_good prm src a).placed s here
+
 /-- A derived site records each other derived site of its function that begins in
 the region of one of its members, and that one lies in this member. A run does not
 lie in the statement it begins with. -/
-theorem sitesOf_inner {prm : RowParams} {src : Source} {g s : SourceSite} (hg : g ∈ sitesOf prm src) (hs : s ∈ sitesOf prm src)
-    (same : g.fn = s.fn) {m : SoloMember} (mem : m ∈ g.solo) (pre : m.region <+: s.first)
+theorem sitesOf_inner {prm : RowParams} {src : Source} {g s : SourceSite} (hg : g ∈ sitesOf prm src)
+    (hs : s ∈ sitesOf prm src) (same : g.fn = s.fn) {m : SoloMember} (mem : m ∈ g.solo) (pre : m.region <+: s.first)
     (proper : s.form = .run → m.region ≠ s.first) :
     g.around s = true ∧ s.asInner prm src ∈ g.inner := by
-  have each : ∀ x ∈ sitesOf prm src, ∃ a : SourceFn, src.fn? a.name = some a ∧ x.fn = a.name ∧
-      ∃ fuel, x ∈ sitesIn prm src a fuel [] [] [] ∧ fuel = (a.body.map (·.tokens.length)).sum + 1 := by
-    intro x hx
-    unfold sitesOf at hx
-    obtain ⟨a, there, hx⟩ := List.mem_flatMap.mp hx
-    obtain ⟨y, _, found⟩ := List.mem_filterMap.mp there
-    have name : a.name = y.name := by
-      have named := List.find?_some (p := fun z : SourceFn => z.name == y.name) found
-      simpa using named
-    have good := (sitesIn_good (prm := prm) (src := src) (f := a) ((a.body.map (·.tokens.length)).sum + 1) [] [] []
-      ⟨by simp, by simp, by simp⟩ (by simp [Encloses]) rfl (by simp)).1
-    exact ⟨a, by rw [name]; exact found, good.name x hx, _, hx, rfl⟩
-  obtain ⟨a, found, name, _, hg, rfl⟩ := each g hg
-  obtain ⟨a', found', name', _, hs, rfl⟩ := each s hs
+  obtain ⟨a, found, name, hg⟩ := mem_sitesOf hg
+  obtain ⟨a', found', name', hs⟩ := mem_sitesOf hs
   have one : a.name = a'.name := name.symm.trans (same.trans name')
   rw [one, found'] at found
   cases found
-  exact (sitesIn_good (prm := prm) (src := src) (f := a) _ [] [] [] ⟨by simp, by simp, by simp⟩
-    (by simp [Encloses]) rfl (by simp)).1.nested g hg s hs m mem pre proper
+  exact (sitesFor_good prm src _).nested g hg s hs m mem pre proper
 
 #print axioms sitesOf_inner
 

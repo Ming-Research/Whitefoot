@@ -1918,6 +1918,7 @@ public import Whitefoot.CalleeReading
 public import Whitefoot.CalleeDescendants
 public import Whitefoot.CalleeInterval
 public import Whitefoot.CellStatements
+public import Whitefoot.JoinListing
 public import Whitefoot.CalleeStatements
 public import Whitefoot.SourceSiblings
 public import Whitefoot.ViewsProof.DuringCall
