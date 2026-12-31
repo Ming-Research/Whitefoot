@@ -80,7 +80,7 @@ jobs:
           set -euo pipefail
           sudo sysctl -w kernel.core_pattern=core
           sh .github/host-toolchain.sh start
-          formatted=3fb593ca44
+          formatted=ef7137e8ca
           tree="$RUNNER_TEMP/format-comparison"
           git worktree add --detach "$tree" "$formatted^"
           cd "$tree"
