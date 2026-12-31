@@ -144,8 +144,10 @@ theorem Slot.ofWritable (birth : ∀ p h, initial.get? p = some h → origin p h
     (there : t.placeExists p = true) (fit : FitsWrite t p h) :
     Slot origin r start initial events p h := by
   obtain ⟨root, l⟩ := p
-  rcases List.eq_nil_or_concat l with rfl | ⟨init, i, rfl⟩
+  rcases List.eq_nil_or_concat l with rfl | ⟨init, i, eq⟩
   · exact .whole
+  rw [List.concat_eq_append] at eq
+  subst eq
   cases h with
   | owned v =>
     unfold Store.placeExists at there
