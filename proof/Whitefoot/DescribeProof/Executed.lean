@@ -5,6 +5,7 @@ public import Whitefoot.DescribeProof.CallerRecords
 public import Whitefoot.DescribeStatements
 public import Whitefoot.OwnProofs.CountedRuns
 public import Whitefoot.SafetyProof.Contexts
+public import Whitefoot.SafetyProof.OwnershipContents
 
 /-!
 # What an executed prefix gives the description of its newest machine
@@ -442,7 +443,7 @@ theorem DescribePremises.runsAt (h : DescribePremises w permits src env start re
   have plain := h.memberFree
   have all := reached_of_realizes (R := w.realized src env start received) plain real (h.ownership.holds free)
     h.ownership.constants (h.ownership.handles free) (h.ownership.quiet free) (h.ownership.walks free)
-    (h.ownership.starts free) h.ownership.waits (h.ownership.contents free) (h.ownership.types free)
+    (h.ownership.starts free) h.ownership.waits (h.ownership.contents h.accepts free) (h.ownership.types free)
     h.ownership.literals
   have reached : ∀ u, UpTo (R.started src start received) env m u →
       Reaches (R.started src start received) env (Machine.start (R.started src start received)) u :=

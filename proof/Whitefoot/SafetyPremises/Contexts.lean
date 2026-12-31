@@ -49,8 +49,7 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env) (start :
 - `counted`: the count of handles on the store, which part L4 gives
   (`reached_of_realizes`) where the frames agree (#814), the rows keep handles
   and their types (#1225), the source says which functions wait (`WaitsFormed`,
-  #762), no literal of the bodies holds a handle (#762) and the states'
-  contents fit (`StateContentsFit`, #1953). L4 gives this count through
+  #762) and no literal of the bodies holds a handle (#762). L4 gives this count through
   the first taken launch and #2118 owes it thereafter. #827 proves the
   liveness of held objects from that count.
 - `permitted`: the reader uses only sites with permission (#762), as

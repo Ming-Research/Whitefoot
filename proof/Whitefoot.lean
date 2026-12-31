@@ -1114,6 +1114,7 @@ public import Whitefoot.OwnProofs.HostWaits
 public import Whitefoot.OwnProofs.HostSteps
 public import Whitefoot.OwnProofs.HostLeft
 public import Whitefoot.OwnProofs.OtherRoots
+public import Whitefoot.OwnProofs.SharedStateSteps
 public import Whitefoot.OwnProofs.UnheldStates
 public import Whitefoot.OwnProofs.CountHost
 public import Whitefoot.OwnProofs.OtherSteps
@@ -1124,6 +1125,8 @@ public import Whitefoot.OwnProofs.WordsThere
 public import Whitefoot.OwnProofs.StartAgrees
 public import Whitefoot.OwnProofs.StartStore
 public import Whitefoot.OwnProofs.Arrivals
+public import Whitefoot.OwnProofs.WholeSharedStates
+public import Whitefoot.OwnProofs.SharedStateTrail
 public import Whitefoot.OwnProofs.CountedRuns
 public import Whitefoot.OwnProofs.StepShares
 public import Whitefoot.OwnProofs.StepSharesBinds
@@ -1900,6 +1903,8 @@ public import Whitefoot.SafetyProof.MemberLaunch
 public import Whitefoot.SafetyProof.LaunchResources
 public import Whitefoot.SafetyProof.LaunchBatch
 public import Whitefoot.SafetyProof.SourceBirth
+public import Whitefoot.SafetyProof.LaunchHomes
+public import Whitefoot.SafetyProof.FirstHomes
 public import Whitefoot.SafetyProof.MemberFirstRow
 public import Whitefoot.SafetyProof.MemberOperands
 public import Whitefoot.SafetyProof.MemberArguments
@@ -1914,6 +1919,7 @@ public import Whitefoot.SafetyProof.LaunchOrder
 public import Whitefoot.SafetyProof.States
 public import Whitefoot.SafetyProof.Calls
 public import Whitefoot.SafetyProof.Ownership
+public import Whitefoot.SafetyProof.OwnershipContents
 public import Whitefoot.SafetyProof.Rows
 public import Whitefoot.SafetyProof.SequentialArrivals
 public import Whitefoot.SafetyProof.ArrivalOrder
@@ -1935,6 +1941,7 @@ public import Whitefoot.StateProof.SuppliedComparison
 public import Whitefoot.ViewsProof.Overlap
 public import Whitefoot.ViewsProof.Targets
 public import Whitefoot.ViewsAgree
+public import Whitefoot.SuppliedRows
 public import Whitefoot.Unlaunched
 public import Whitefoot.WrittenPaths
 public import Whitefoot.ViewsProof.Order
@@ -2496,7 +2503,9 @@ public import Whitefoot.DescribeProof.InPlaceReturns
 public import Whitefoot.StateProof.FramesAlike
 public import Whitefoot.StateProof.StoresAlike
 public import Whitefoot.StateProof.ViewTargets
+public import Whitefoot.DescribeProof.EntrySelections
 public import Whitefoot.DescribeProof.EntryArguments
+public import Whitefoot.DescribeProof.SuppliedOccurrence
 public import Whitefoot.DescribeProof.BoundEntry
 public import Whitefoot.DescribeProof.BodyKept
 public import Whitefoot.DescribeProof.BodyWrites
