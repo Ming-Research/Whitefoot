@@ -1,5 +1,7 @@
-import Whitefoot.RelMeaning
-import Whitefoot.PropertyTable
+module
+
+public import Whitefoot.RelMeaning
+public import Whitefoot.PropertyTable
 
 /-!
 # The invariants a type carries (part L11)
@@ -23,6 +25,9 @@ only the tuples whose subscripts a value holds, or a range reference's
 referent, and `decideWalk` decides it in time linear in the value;
 `LiftMeansParts` states that the two agree.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

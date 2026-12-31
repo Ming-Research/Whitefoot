@@ -1,6 +1,11 @@
-import Whitefoot.OwnProofs.CaptureFrames
+module
+
+public import Whitefoot.OwnProofs.CaptureFrames
 
 /-! # Keep the chosen path histories with the values at each turn -/
+
+@[expose] public section
+
 
 namespace Kernel.CaptureArrival
 

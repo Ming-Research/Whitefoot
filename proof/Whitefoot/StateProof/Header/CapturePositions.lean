@@ -1,7 +1,12 @@
-import Whitefoot.OwnProofs.CaptureEdges
-import Whitefoot.StateProof.Header.CaptureAnswers
+module
+
+public import Whitefoot.OwnProofs.CaptureEdges
+public import Whitefoot.StateProof.Header.CaptureAnswers
 
 /-! # Read the published positions of the actual incoming path -/
+
+@[expose] public section
+
 
 namespace Kernel.ArrivalValues
 

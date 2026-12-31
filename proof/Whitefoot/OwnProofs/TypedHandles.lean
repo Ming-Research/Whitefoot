@@ -1,6 +1,8 @@
-import Whitefoot.OwnProofs.HandleCount
-import Whitefoot.OwnProofs.RowLastBinding
-import Whitefoot.OwnProofs.RowEntriesTyped
+module
+
+public import Whitefoot.OwnProofs.HandleCount
+public import Whitefoot.OwnProofs.RowLastBinding
+public import Whitefoot.OwnProofs.RowEntriesTyped
 
 /-!
 # The handles a value holds at a type
@@ -12,6 +14,9 @@ root of a type is followed through a read and a write of one place: a read
 finds only pairs the root holds (`Good.read`), and a write of a place adds only
 those its value holds at the place's type (`Good.put`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace HandleTypes

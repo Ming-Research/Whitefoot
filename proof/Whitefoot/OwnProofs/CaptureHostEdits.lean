@@ -1,7 +1,12 @@
-import Whitefoot.OwnProofs.CaptureDelivery
-import Whitefoot.OwnProofs.HostWaits
+module
+
+public import Whitefoot.OwnProofs.CaptureDelivery
+public import Whitefoot.OwnProofs.HostWaits
 
 /-! # Preserve each caller's choice through the host's individual writes -/
+
+@[expose] public section
+
 
 namespace Kernel.CaptureArrival
 

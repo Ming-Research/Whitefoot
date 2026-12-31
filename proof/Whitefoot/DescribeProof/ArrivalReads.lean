@@ -1,12 +1,14 @@
-import Whitefoot.DescribeProof.Arrivals
-import Whitefoot.DescribeProof.ClauseReads.RootsToward
-import Whitefoot.DescribeProof.Forms.Began
-import Whitefoot.DescribeProof.Forms.Carrying
-import Whitefoot.DescribeProof.Forms.Opening
-import Whitefoot.DescribeProof.Others
-import Whitefoot.DescribeProof.SiteOnward
-import Whitefoot.DescribeProof.SiteTargets
-import Whitefoot.OwnProofs.StackLocal
+module
+
+public import Whitefoot.DescribeProof.Arrivals
+public import Whitefoot.DescribeProof.ClauseReads.RootsToward
+public import Whitefoot.DescribeProof.Forms.Began
+public import Whitefoot.DescribeProof.Forms.Carrying
+public import Whitefoot.DescribeProof.Forms.Opening
+public import Whitefoot.DescribeProof.Others
+public import Whitefoot.DescribeProof.SiteOnward
+public import Whitefoot.DescribeProof.SiteTargets
+public import Whitefoot.OwnProofs.StackLocal
 
 /-!
 # What an arrival after a row reads (part L8, #2026)
@@ -22,6 +24,9 @@ The machine at a strand's next arrival gives it by the activation's record:
 - `header_slots`, `slots_back`: no hidden slot is listed at a point past a loop's
   header, and at another what the slots hold is what it was.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof.Arrivals

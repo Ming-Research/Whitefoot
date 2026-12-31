@@ -1,8 +1,13 @@
-import Whitefoot.OwnProofs.CaptureOther
-import Whitefoot.OwnProofs.CaptureHostNow
-import Whitefoot.OwnProofs.StepSharesBinds
+module
+
+public import Whitefoot.OwnProofs.CaptureOther
+public import Whitefoot.OwnProofs.CaptureHostNow
+public import Whitefoot.OwnProofs.StepSharesBinds
 
 /-! # A start binds a new strand after the parent's row -/
+
+@[expose] public section
+
 
 namespace Kernel.CaptureArrival
 

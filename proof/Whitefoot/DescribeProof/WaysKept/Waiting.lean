@@ -1,7 +1,9 @@
-import Whitefoot.OwnProofs.FrameSteps
-import Whitefoot.SourceCallRows
-import Whitefoot.DescribeProof.Others
-import Whitefoot.DescribeProof.CallerRecords
+module
+
+public import Whitefoot.OwnProofs.FrameSteps
+public import Whitefoot.SourceCallRows
+public import Whitefoot.DescribeProof.Others
+public import Whitefoot.DescribeProof.CallerRecords
 
 /-! # A caller that waits for a call is given no reference
 
@@ -13,6 +15,9 @@ until the call returns no row of the activation is executed
 (`FrameSteps.source_quiet`). So a reference the caller has when the call ends
 is one it had when it made the call (`called_quiet`), at the same place of the
 trace. -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace WaysKept

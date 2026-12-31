@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.CleanupMachines
-import Whitefoot.ConcurrencyProof.MemberGuards
+module
+
+public import Whitefoot.ConcurrencyProof.CleanupMachines
+public import Whitefoot.ConcurrencyProof.MemberGuards
 
 /-! # A member's step and a step outside it spare each other (#1959)
 
@@ -15,6 +17,9 @@ once.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

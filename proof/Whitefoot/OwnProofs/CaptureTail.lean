@@ -1,7 +1,12 @@
-import Whitefoot.OwnProofs.CaptureHostNow
-import Whitefoot.OwnProofs.TailSteps
+module
+
+public import Whitefoot.OwnProofs.CaptureHostNow
+public import Whitefoot.OwnProofs.TailSteps
 
 /-! # A self-tail call replaces one frame before dropping its activation -/
+
+@[expose] public section
+
 
 namespace Kernel.CaptureArrival
 

@@ -1,4 +1,6 @@
-import Whitefoot.OwnProofs.PassedFits
+module
+
+public import Whitefoot.OwnProofs.PassedFits
 
 /-!
 # What a written argument selects still has its parameter's type (#2179)
@@ -8,6 +10,9 @@ A reference whose parameter the callee's row writes needs no such reading: the
 row was compared with itself over the arguments (`Checked.written_apart`), so
 nothing the activation writes lies strictly above what the reference names.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace CallWrites

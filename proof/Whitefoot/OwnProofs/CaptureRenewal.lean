@@ -1,6 +1,11 @@
-import Whitefoot.OwnProofs.CapturePass
+module
+
+public import Whitefoot.OwnProofs.CapturePass
 
 /-! # Updating formation and header positions without changing earlier captures -/
+
+@[expose] public section
+
 
 namespace Kernel.CaptureFresh
 

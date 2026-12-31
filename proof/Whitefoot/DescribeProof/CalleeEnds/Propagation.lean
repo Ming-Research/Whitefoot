@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.CalleeEnds.ReturnRow
+module
+
+public import Whitefoot.DescribeProof.CalleeEnds.ReturnRow
 
 /-!
 # The error branch of a propagating let (part L8, #2189)
@@ -7,6 +9,9 @@ Only the failure arm produces the function's result. A successful let
 resumes the walk between statements, and a call that ends its row only
 delivers the outcome to be tested at phase 1.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CalleeEnds
 

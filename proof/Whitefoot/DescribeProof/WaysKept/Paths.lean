@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.WaysKept.Heads
-import Whitefoot.DescribeProof.WaysKept.Walks
-import Whitefoot.DescribeStatements
+module
+
+public import Whitefoot.DescribeProof.WaysKept.Heads
+public import Whitefoot.DescribeProof.WaysKept.Walks
+public import Whitefoot.DescribeStatements
 
 /-!
 # Following a reference after a call (#2136)
@@ -11,6 +13,9 @@ such a place the history keeps the head. At a base it keeps the head
 too. This leaves only the slot lookups along the path and the presence
 of values at the selected places for `target_moves`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.WaysKept
 

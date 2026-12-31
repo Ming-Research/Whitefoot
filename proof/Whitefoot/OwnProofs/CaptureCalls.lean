@@ -1,7 +1,12 @@
-import Whitefoot.OwnProofs.StartAgrees
-import Whitefoot.OwnProofs.CaptureEdges
+module
+
+public import Whitefoot.OwnProofs.StartAgrees
+public import Whitefoot.OwnProofs.CaptureEdges
 
 /-! # Captured paths at activation entry and across calls -/
+
+@[expose] public section
+
 
 namespace Kernel.CaptureArrival
 

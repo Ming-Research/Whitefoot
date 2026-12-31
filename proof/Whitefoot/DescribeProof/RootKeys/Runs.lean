@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.HeldReferences.Runs
-import Whitefoot.DescribeProof.KnownReferents.Proved
-import Whitefoot.DescribeProof.RootKeys.AtRead
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.Runs
+public import Whitefoot.DescribeProof.KnownReferents.Proved
+public import Whitefoot.DescribeProof.RootKeys.AtRead
 
 /-!
 # Key sets through the execution of an activation (part L8)
@@ -10,6 +12,9 @@ At a step or return the point changes, and at settlement only the arrival
 changes. The same induction thus covers a new iteration of a loop, a
 waiting frame and a call completed in the current row.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.RootKeys
 

@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.ClauseReads.ReturnUses
-import Whitefoot.DescribeProof.ClauseReads.Joined
-import Whitefoot.StateProof.RunConstants
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.ReturnUses
+public import Whitefoot.DescribeProof.ClauseReads.Joined
+public import Whitefoot.StateProof.RunConstants
 
 /-!
 # What a call's return reads is there (part L8)
@@ -16,6 +18,9 @@ reference. Where the callee's body ran, what is left is that each reference
 parameter a clause reads through is there at the end (`PassedAtReturn`), and
 `returnReads_of_passed` gives the reads from it.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

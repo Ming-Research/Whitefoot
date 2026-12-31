@@ -1,8 +1,13 @@
-import Whitefoot.OwnProofs.CaptureDelivery
-import Whitefoot.OwnProofs.StepSharesWaits
-import Whitefoot.ConcurrencyProof.ReplaySteps
+module
+
+public import Whitefoot.OwnProofs.CaptureDelivery
+public import Whitefoot.OwnProofs.StepSharesWaits
+public import Whitefoot.ConcurrencyProof.ReplaySteps
 
 /-! # The turn entering a wait and the turn taking its continuation -/
+
+@[expose] public section
+
 
 namespace Kernel.CaptureArrival
 

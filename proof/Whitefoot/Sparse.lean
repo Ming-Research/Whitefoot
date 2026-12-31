@@ -1,10 +1,15 @@
-import Whitefoot.Value
+module
+
+public import Whitefoot.Value
 
 /-! # Stability of logical entry places
 
 The gap before a cell counts default entries. Insertion splits a gap and
 removal combines two gaps. Neither operation changes any other index.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.Sparse
 

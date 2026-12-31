@@ -1,4 +1,6 @@
-import Whitefoot.ConcurrencyProof.MemberOrdinaryStep
+module
+
+public import Whitefoot.ConcurrencyProof.MemberOrdinaryStep
 
 /-! # Fresh origins at a launch
 
@@ -7,6 +9,9 @@ frame all allocate one child of the running origin. The counter makes
 that identifier fresh for both the strand table and the member list.
 Only the context takes a new side of a context boundary.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.Ordinary
 

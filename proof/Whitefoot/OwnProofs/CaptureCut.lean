@@ -1,9 +1,14 @@
-import Whitefoot.OwnProofs.CaptureImmediate
-import Whitefoot.OwnProofs.CaptureResume
-import Whitefoot.OwnProofs.CaptureHostTurns
-import Whitefoot.OwnProofs.CaptureFinalEdge
+module
+
+public import Whitefoot.OwnProofs.CaptureImmediate
+public import Whitefoot.OwnProofs.CaptureResume
+public import Whitefoot.OwnProofs.CaptureHostTurns
+public import Whitefoot.OwnProofs.CaptureFinalEdge
 
 /-! # Choosing the next cut with outstanding waits -/
+
+@[expose] public section
+
 
 namespace Kernel.CaptureArrival
 

@@ -1,6 +1,11 @@
-import Whitefoot.OwnProofs.CaptureHistory
+module
+
+public import Whitefoot.OwnProofs.CaptureHistory
 
 /-! # Selections carried between an entering row and its continuation -/
+
+@[expose] public section
+
 
 namespace Kernel.CaptureArrival
 

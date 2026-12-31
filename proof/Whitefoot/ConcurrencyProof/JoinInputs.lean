@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyLemmas
-import Whitefoot.ConcurrencyProof.ObjectRoots
-import Whitefoot.OwnProofs.Overlap
+module
+
+public import Whitefoot.ConcurrencyLemmas
+public import Whitefoot.ConcurrencyProof.ObjectRoots
+public import Whitefoot.OwnProofs.Overlap
 
 /-! # The ordinary inputs of a later child (#1161)
 
@@ -20,6 +22,9 @@ sibling's activation, it is clear of the targets, and it is outside the
 footprint of the sibling's varied return, which has the trace and activations
 of the sibling's return from the actual launch (`JoinContribution`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

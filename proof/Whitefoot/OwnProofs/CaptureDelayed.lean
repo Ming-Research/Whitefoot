@@ -1,7 +1,12 @@
-import Whitefoot.OwnProofs.CaptureWaitTurns
-import Whitefoot.OwnProofs.CapturePending
+module
+
+public import Whitefoot.OwnProofs.CaptureWaitTurns
+public import Whitefoot.OwnProofs.CapturePending
 
 /-! # Ordinary and delayed conversions in a single prefix extension -/
+
+@[expose] public section
+
 
 namespace Kernel.CaptureArrival
 

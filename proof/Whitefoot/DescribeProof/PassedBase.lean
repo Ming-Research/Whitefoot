@@ -1,10 +1,12 @@
-import Whitefoot.DescribeProof.Expressions.HoldersKept
-import Whitefoot.OwnProofs.ExitGuards
-import Whitefoot.OwnProofs.OccupiedReleases
-import Whitefoot.OwnProofs.PassedApart
-import Whitefoot.OwnProofs.PlaceReads
-import Whitefoot.OwnProofs.RowEstablished
-import Whitefoot.StateCode
+module
+
+public import Whitefoot.DescribeProof.Expressions.HoldersKept
+public import Whitefoot.OwnProofs.ExitGuards
+public import Whitefoot.OwnProofs.OccupiedReleases
+public import Whitefoot.OwnProofs.PassedApart
+public import Whitefoot.OwnProofs.PlaceReads
+public import Whitefoot.OwnProofs.RowEstablished
+public import Whitefoot.StateCode
 
 /-!
 # A call leaves the bindings its references lie in (part L8, #2162, #2136)
@@ -23,6 +25,9 @@ None of this asks where the call goes, so it is said of a host call too
 A binding without a value therefore ends no reference the call passes: it holds
 none of its places, its base or the key sets it depends on (`unrooted_spares`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

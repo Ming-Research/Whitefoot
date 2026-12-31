@@ -1,8 +1,13 @@
-import Whitefoot.OwnProofs.CaptureWaitTurns
-import Whitefoot.OwnProofs.CaptureOther
-import Whitefoot.OwnProofs.ExitControlSame
+module
+
+public import Whitefoot.OwnProofs.CaptureWaitTurns
+public import Whitefoot.OwnProofs.CaptureOther
+public import Whitefoot.OwnProofs.ExitControlSame
 
 /-! # Bindings from the entering row at the last guard observation -/
+
+@[expose] public section
+
 
 namespace Kernel.CaptureArrival
 
@@ -10,7 +15,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
   {d : RowDone C P Ty} {p : P} {y : Strand P} {n : Machine P}
   {ms : Nat → Machine P} {ss : Nat → StepSource} {start i : Nat}
 
-private theorem Paused.enter_store (wait : Paused d p y)
+theorem Paused.enter_store (wait : Paused d p y)
     (step : stepBy d.R.code d.R.env d.m d.strand = some n) : n.store = d.store := by
   obtain ⟨rest, stack⟩ := d.running.2.2.2.2.2
   have result := d.result

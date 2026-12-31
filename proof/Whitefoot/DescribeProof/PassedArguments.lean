@@ -1,4 +1,6 @@
-import Whitefoot.DescribeStatements
+module
+
+public import Whitefoot.DescribeStatements
 
 /-!
 # The references a call passes are those its node names (part L8)
@@ -10,6 +12,9 @@ The states compare the places of the references passed (`comparedApart`) and
 EFF-5 the places of those paths, so this is the first step from the one to the
 other, which the entry's part takes (#1992).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

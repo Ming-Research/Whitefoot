@@ -1,6 +1,8 @@
-import Whitefoot.RelProofs
-import Whitefoot.RelFrames
-import Whitefoot.ThroughNames
+module
+
+public import Whitefoot.RelProofs
+public import Whitefoot.RelFrames
+public import Whitefoot.ThroughNames
 
 /-!
 # The substitution theorems of part L7
@@ -33,6 +35,9 @@ from the image to the clause; `walk_of` is the one induction over a range
 clause's binders for both. The lemmas live in `Kernel.RelSubst`, apart from
 the names of the other relation proofs.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace RelSubst

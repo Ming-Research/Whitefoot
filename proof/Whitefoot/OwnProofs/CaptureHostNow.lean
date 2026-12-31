@@ -1,7 +1,12 @@
-import Whitefoot.OwnProofs.CaptureHostEdits
-import Whitefoot.ConcurrencyProof.ReplaySteps
+module
+
+public import Whitefoot.OwnProofs.CaptureHostEdits
+public import Whitefoot.ConcurrencyProof.ReplaySteps
 
 /-! # The row and both phases of an immediate host call -/
+
+@[expose] public section
+
 
 namespace Kernel.CaptureArrival
 

@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.ClauseReads.RootsAfter
-import Whitefoot.DescribeProof.ClauseReads.RootsCounter
-import Whitefoot.StateProof.JoinStages
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.RootsAfter
+public import Whitefoot.DescribeProof.ClauseReads.RootsCounter
+public import Whitefoot.StateProof.JoinStages
 
 /-!
 # The roots an invariant reads are live (part L8, #2028)
@@ -17,6 +19,9 @@ import Whitefoot.StateProof.JoinStages
 - The counter an invariant after a loop's header reads is listed nowhere: it has
   its value by the loop's rule (`counter_runs`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof.RootsLive

@@ -1,9 +1,14 @@
-import Whitefoot.OwnProofs.CaptureTerminalInput
-import Whitefoot.OwnProofs.CaptureFrames
-import Whitefoot.CallProof.ExecutionEnd
-import Whitefoot.ConcurrencyProof.HeldLive
+module
+
+public import Whitefoot.OwnProofs.CaptureTerminalInput
+public import Whitefoot.OwnProofs.CaptureFrames
+public import Whitefoot.CallProof.ExecutionEnd
+public import Whitefoot.ConcurrencyProof.HeldLive
 
 /-! # Closing a chosen prefix without requiring another input account -/
+
+@[expose] public section
+
 
 namespace Kernel.CaptureArrival
 
@@ -74,7 +79,7 @@ private theorem same_speaker (free : own.MemberFree)
     rw [stack, List.map_cons, List.nodup_cons] at nd
     exact nd.1 (List.mem_map.mpr ⟨g, mem, acts.symm⟩)
 
-private def FinalAt (own : Realized C P Ty) (m n : Machine P) (act : ActId)
+def FinalAt (own : Realized C P Ty) (m n : Machine P) (act : ActId)
     (old v : Valuation) : Prop :=
   ∀ t st f rest, m.strand? t = some st → speakers st.frames = f :: rest → f.readAct = act →
     ∀ fn j b a, own.nodeOf.stateNode f.point = some (fn, j) → own.prog[fn]? = some b →

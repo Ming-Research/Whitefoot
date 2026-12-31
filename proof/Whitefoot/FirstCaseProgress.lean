@@ -1,4 +1,9 @@
-import Whitefoot.FirstCaseWalk
+module
+
+import all Init.Data.Repr
+import all Init.Data.ToString.Extra
+import all Init.Data.String.Defs
+public import Whitefoot.FirstCaseWalk
 
 /-!
 # The first case's progress
@@ -31,6 +36,9 @@ premises of progress, on which the runtime's progress promise rests: the first
 at every driver count (`boundedComputing_of_reachesWaits`), and the second
 because an execution that has ended counts as past every block (`BlocksEnd`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

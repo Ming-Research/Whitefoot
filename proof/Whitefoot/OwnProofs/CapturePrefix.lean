@@ -1,7 +1,12 @@
-import Whitefoot.SafetyProof.PrefixInduction
-import Whitefoot.ViewsAgree
+module
+
+public import Whitefoot.SafetyProof.PrefixInduction
+public import Whitefoot.ViewsAgree
 
 /-! # One valuation for both views of a selected execution prefix -/
+
+@[expose] public section
+
 
 namespace Kernel.CapturePrefix
 

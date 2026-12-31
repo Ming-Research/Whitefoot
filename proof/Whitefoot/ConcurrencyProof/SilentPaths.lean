@@ -1,8 +1,13 @@
-import Whitefoot.ConcurrencyProof.SilentFork
-import Whitefoot.ConcurrencyProof.AlikeProof
-import Whitefoot.ConcurrencyProof.ReorderItems
+module
+
+public import Whitefoot.ConcurrencyProof.SilentFork
+public import Whitefoot.ConcurrencyProof.AlikeProof
+public import Whitefoot.ConcurrencyProof.ReorderItems
 
 /-! # Finite silent extensions of cuts between event blocks -/
+
+@[expose] public section
+
 
 namespace Kernel.AccessComparison
 

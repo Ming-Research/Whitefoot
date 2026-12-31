@@ -1,4 +1,7 @@
-import Whitefoot.DescribeProof.CalleeEnds.Delivery
+module
+
+import all Init.Data.Repr
+public import Whitefoot.DescribeProof.CalleeEnds.Delivery
 
 /-!
 # The first row of a return (part L8, #2189)
@@ -8,6 +11,9 @@ remaining phases. The computation that supplies the result is the same
 in both cases. The second row of a partial move uses this row too, with
 the held values in scope.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CalleeEnds
 

@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.ClauseReads.Shape
-import Whitefoot.ObligationProblem.TermProof
-import Whitefoot.StateProof.Writes.Observations
-import Whitefoot.StateRows
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.Shape
+public import Whitefoot.ObligationProblem.TermProof
+public import Whitefoot.StateProof.Writes.Observations
+public import Whitefoot.StateRows
 
 /-!
 # What a region shows of whole values is typed
@@ -18,6 +20,9 @@ selection of slots answers (`Selecting`). The second is what the tokens of the r
   of elements alone, so it is taken from the elements before the write.
 - `row_selecting`, `region_selecting`: the regions of a parameter select.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

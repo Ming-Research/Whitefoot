@@ -1,7 +1,12 @@
-import Whitefoot.OwnProofs.CaptureEvents
-import Whitefoot.OwnProofs.CaptureTransport
+module
+
+public import Whitefoot.OwnProofs.CaptureEvents
+public import Whitefoot.OwnProofs.CaptureTransport
 
 /-! # Capture symbols in alternative locations and loop summaries [REF-1] -/
+
+@[expose] public section
+
 
 namespace Kernel.CaptureFresh
 

@@ -1,7 +1,12 @@
-import Whitefoot.OwnProofs.CaptureHostEdits
-import Whitefoot.OwnProofs.CaptureOther
+module
+
+public import Whitefoot.OwnProofs.CaptureHostEdits
+public import Whitefoot.OwnProofs.CaptureOther
 
 /-! # The two turns of a waiting host call -/
+
+@[expose] public section
+
 
 namespace Kernel.CaptureArrival
 

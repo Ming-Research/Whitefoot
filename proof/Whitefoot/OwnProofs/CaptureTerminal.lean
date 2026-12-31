@@ -1,9 +1,14 @@
-import Whitefoot.OwnProofs.TargetIdentities
+module
+
+public import Whitefoot.OwnProofs.TargetIdentities
 
 /-! # Captures at the last machine
 
 An ending row keeps the old point even when its writes changed a binding.
 Only the implications in the two capture judgments apply there. -/
+
+@[expose] public section
+
 
 namespace Kernel.CaptureArrival
 

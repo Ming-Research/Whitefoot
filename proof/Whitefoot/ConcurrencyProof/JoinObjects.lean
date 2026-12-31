@@ -1,4 +1,6 @@
-import Whitefoot.ConcurrencyLemmas
+module
+
+public import Whitefoot.ConcurrencyLemmas
 
 /-! # The object inputs of a later child and the objects after the replay (#1162)
 
@@ -13,6 +15,9 @@ frozen values after the last child (`JoinFrozenAgree`, #1601,
 proofs. The second half splits on the root: a place that is not ordinary is
 under a frozen value or a word.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

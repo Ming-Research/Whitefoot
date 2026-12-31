@@ -1,7 +1,12 @@
-import Whitefoot.OwnProofs.CaptureTerminal
-import Whitefoot.OwnProofs.CaptureRenewal
+module
+
+public import Whitefoot.OwnProofs.CaptureTerminal
+public import Whitefoot.OwnProofs.CaptureRenewal
 
 /-! # The names a final row can use at a settled head -/
+
+@[expose] public section
+
 
 namespace Kernel.CaptureArrival
 
@@ -11,7 +16,7 @@ variable {Ty : Type} {b : Body Ty} {j : Nat} {i : Sym} {x : String}
 
 /-- Ignore selector dependencies here. Their keyed symbols are separate
 from the positions used to select a holder's own targets. -/
-private def Excludes (i : Sym) (x : String) (xs : List (Holder Ty)) :=
+def Excludes (i : Sym) (x : String) (xs : List (Holder Ty)) :=
   ∀ g ∈ xs, g.name = x → CaptureFresh.Paths i g.targets
 
 private theorem converted [DecidableEq Ty] (xs : List (Holder Ty)) {rb : List String} (reb : x ∈ rb)

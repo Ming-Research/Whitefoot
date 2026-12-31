@@ -1,7 +1,12 @@
-import Whitefoot.OwnProofs.CaptureWaitBindings
-import Whitefoot.OwnProofs.CaptureBound
+module
+
+public import Whitefoot.OwnProofs.CaptureWaitBindings
+public import Whitefoot.OwnProofs.CaptureBound
 
 /-! # Deliver the entering choices after the actual child results -/
+
+@[expose] public section
+
 
 namespace Kernel.CaptureArrival
 
@@ -22,7 +27,7 @@ structure ResumeStore (d : RowDone C P Ty) (y : Strand P) (s t : Store) : Prop w
 
 /-- Cleanup only removes roots belonging to completed children. Use
 the input state for readability and the output for the selected paths. -/
-private theorem WaitingOn.cleanup (wait : WaitingOn d p ms ss start i y)
+theorem WaitingOn.cleanup (wait : WaitingOn d p ms ss start i y)
     (past : ∀ j, start < j → j < i → d.R.Reached (ms j) ∧ d.R.Arrival (ms j) ∧
       (ms j).ended = none ∧ d.R.Goes (ms j) (ss j) (ms (j+1)))
     (reach : d.R.Reached (ms i)) (agree : d.R.AllAgree (ms i)) (live : (ms i).ended = none)

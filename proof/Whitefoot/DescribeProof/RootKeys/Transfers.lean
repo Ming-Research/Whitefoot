@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.RootKeys.Acts
-import Whitefoot.DescribeProof.StartedCalls
+module
+
+public import Whitefoot.DescribeProof.RootKeys.Acts
+public import Whitefoot.DescribeProof.StartedCalls
 
 /-!
 # Key sets at entry and at a change of state
@@ -9,6 +11,9 @@ the same version. A call keeps that version's content. At joins and headers
 we use the common store instead, so this argument does not have to identify
 the two valuations' choices or the values of loop summaries.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.RootKeys
 

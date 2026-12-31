@@ -1,9 +1,11 @@
-import Whitefoot.DescribeProof.ClauseReads.Entry
-import Whitefoot.DescribeProof.ClauseReads.FormedUses
-import Whitefoot.StateProof.CarriedOwed
-import Whitefoot.StateProof.JudgedViews
-import Whitefoot.StateProof.NamedClauses
-import Whitefoot.StateProof.ValueFrames
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.Entry
+public import Whitefoot.DescribeProof.ClauseReads.FormedUses
+public import Whitefoot.StateProof.CarriedOwed
+public import Whitefoot.StateProof.JudgedViews
+public import Whitefoot.StateProof.NamedClauses
+public import Whitefoot.StateProof.ValueFrames
 
 /-!
 # A value a state judges meets its type's invariants (#2011)
@@ -14,6 +16,9 @@ reads, and is derived of the value under a name of its own. At an arrival the
 state covers, the value then meets the invariants its type carries
 (`carried_met`), in the store of the arrival.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

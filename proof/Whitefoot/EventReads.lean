@@ -1,5 +1,7 @@
-import Whitefoot.TypingStatements
-import Whitefoot.OwnProofs.Interface
+module
+
+public import Whitefoot.TypingStatements
+public import Whitefoot.OwnProofs.Interface
 
 /-!
 # What a read of one event gives (part L4)
@@ -22,6 +24,9 @@ start of a row the frame invariant, the open state's type, separation from
 parameter targets and the declared references' kinds give the facts before
 the first event (`boundaryFacts_start`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

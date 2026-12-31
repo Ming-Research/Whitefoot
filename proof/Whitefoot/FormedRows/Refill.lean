@@ -1,6 +1,11 @@
-import Whitefoot.FormedRows.Expressions
+module
+
+public import Whitefoot.FormedRows.Expressions
 
 /-! # Expression shape after replacing the operands of a part move -/
+
+@[expose] public section
+
 
 namespace Kernel.FormedRows
 
@@ -30,7 +35,7 @@ theorem filled {p : Tree → Bool} {xs ys : List Tree} {P : Tree → Prop}
 
 variable {fuel : Nat} {ops : List Tree}
 
-private def replaceArgs (ops : List Tree) (k : Tree) : Tree :=
+def replaceArgs (ops : List Tree) (k : Tree) : Tree :=
   if k.prod == "atom_list" then .node k.prod (refill (·.prod == "atom") k.kids ops)
   else if k.prod == "fieldinit_list" then
     let inits := ((k.kids.filter (·.prod == "fieldinit")).zip ops).map fun (i, a) =>

@@ -1,7 +1,12 @@
-import Whitefoot.OwnProofs.CaptureDelivery
-import Whitefoot.OwnProofs.SharesBound
+module
+
+public import Whitefoot.OwnProofs.CaptureDelivery
+public import Whitefoot.OwnProofs.SharesBound
 
 /-! # A control that writes an owned value to a whole binding -/
+
+@[expose] public section
+
 
 namespace Kernel.CaptureArrival
 

@@ -1,8 +1,13 @@
-import Whitefoot.ConcurrencyProof.ReplaySteps
-import Whitefoot.OwnProofs.CaptureOther
-import Whitefoot.OwnProofs.StepSharesOwed
+module
+
+public import Whitefoot.ConcurrencyProof.ReplaySteps
+public import Whitefoot.OwnProofs.CaptureOther
+public import Whitefoot.OwnProofs.StepSharesOwed
 
 /-! # Paths across the cleanup queue -/
+
+@[expose] public section
+
 
 namespace Kernel.CaptureArrival
 

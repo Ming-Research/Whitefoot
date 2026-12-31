@@ -1,8 +1,13 @@
-import Whitefoot.OwnProofs.CaptureLocal
-import Whitefoot.OwnProofs.CaptureStart
-import Whitefoot.OwnProofs.CaptureTail
+module
+
+public import Whitefoot.OwnProofs.CaptureLocal
+public import Whitefoot.OwnProofs.CaptureStart
+public import Whitefoot.OwnProofs.CaptureTail
 
 /-! # Continuing rows that replace just the executing strand -/
+
+@[expose] public section
+
 
 namespace Kernel.CaptureArrival
 
@@ -23,7 +28,7 @@ inductive Immediate (d : RowDone C P Ty) (p : P) : Prop where
   | close {handle dest} (eq : d.ctl = .close handle dest p)
   | host {name args waits dest writes} (eq : d.ctl = .host name args waits dest writes p)
 
-private theorem Immediate.out (kind : Immediate d p) (stack : d.st.frames = d.f :: rest)
+theorem Immediate.out (kind : Immediate d p) (stack : d.st.frames = d.f :: rest)
     (below : d.R.SuspendedAgree d.m d.st.frames [] d.f rest)
     (step : stepBy d.R.code d.R.env d.m d.strand = some n) :
     Strands.EdgeTo d.R.nodeOf d.fn d.node p ∧

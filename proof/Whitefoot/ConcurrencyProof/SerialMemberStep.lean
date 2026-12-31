@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.SerialMemberTwin
-import Whitefoot.ConcurrencyProof.SerialEffects
+module
+
+public import Whitefoot.ConcurrencyProof.SerialMemberTwin
+public import Whitefoot.ConcurrencyProof.SerialEffects
 
 /-!
 # The row of the running member, below
@@ -12,6 +14,9 @@ since no strand of an execution is. `row_lowers` also gives the places of the
 row and the words it claims, for what the control does after it. `RowTwins`
 keeps the step of the two runs alone that the row belongs to.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.SerialMemberStep
 

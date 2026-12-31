@@ -1,7 +1,12 @@
-import Whitefoot.OwnProofs.CaptureWaitBindings
-import Whitefoot.OwnProofs.RowStatements
+module
+
+public import Whitefoot.OwnProofs.CaptureWaitBindings
+public import Whitefoot.OwnProofs.RowStatements
 
 /-! # The input still visible while a row waits for its successor -/
+
+@[expose] public section
+
 
 namespace Kernel.CaptureArrival
 

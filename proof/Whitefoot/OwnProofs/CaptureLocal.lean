@@ -1,9 +1,14 @@
-import Whitefoot.OwnProofs.CaptureBound
-import Whitefoot.OwnProofs.CaptureHostNow
-import Whitefoot.OwnProofs.StepSharesClose
-import Whitefoot.OwnProofs.HostSteps
+module
+
+public import Whitefoot.OwnProofs.CaptureBound
+public import Whitefoot.OwnProofs.CaptureHostNow
+public import Whitefoot.OwnProofs.StepSharesClose
+public import Whitefoot.OwnProofs.HostSteps
 
 /-! # Edits to a running activation after its last row access -/
+
+@[expose] public section
+
 
 namespace Kernel.CaptureArrival
 

@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.OwedEdges
-import Whitefoot.SourceGuards
-import Whitefoot.SourceStarts
+module
+
+public import Whitefoot.ConcurrencyProof.OwedEdges
+public import Whitefoot.SourceGuards
+public import Whitefoot.SourceStarts
 
 /-!
 # The self-tail calls and the atomic statements of an accepted source
@@ -19,6 +21,9 @@ once as the judgment does, no row gives the reason `whyTwoObjects`
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over the judgments of atomic statements.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.SourceTails
 

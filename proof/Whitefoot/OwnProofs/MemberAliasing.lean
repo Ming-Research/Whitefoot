@@ -1,7 +1,9 @@
-import Whitefoot.CallProof.FrameMoves
-import Whitefoot.ConcurrencyProof.MemberLineage.Invariant
-import Whitefoot.OwnProofs.Aliasing
-import Whitefoot.OwnProofs.MemberConclusions
+module
+
+public import Whitefoot.CallProof.FrameMoves
+public import Whitefoot.ConcurrencyProof.MemberLineage.Invariant
+public import Whitefoot.OwnProofs.Aliasing
+public import Whitefoot.OwnProofs.MemberConclusions
 
 /-!
 # The writes of a call in whose duration members run
@@ -14,6 +16,9 @@ the execution does (`Ordered.above`). A frame read in the activation of the
 callee is then the run's frame directly above the caller, of which
 `Aliasing.lean` speaks.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.InOrder
 

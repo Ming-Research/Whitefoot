@@ -1,8 +1,13 @@
-import Whitefoot.OwnProofs.CaptureDelayed
-import Whitefoot.OwnProofs.CaptureJoinResults
-import Whitefoot.OwnProofs.CaptureWaitInput
+module
+
+public import Whitefoot.OwnProofs.CaptureDelayed
+public import Whitefoot.OwnProofs.CaptureJoinResults
+public import Whitefoot.OwnProofs.CaptureWaitInput
 
 /-! # Resume from a particular earlier account on this prefix -/
+
+@[expose] public section
+
 
 namespace Kernel.CaptureArrival
 
