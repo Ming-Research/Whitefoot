@@ -37,10 +37,11 @@ def _root_.Kernel.CallTarget.Binds (t : CallTarget) (args : List (String × Held
 /-- The expression `e` of the function `caller` is a call, a starting one where
 `marked`, that enters the first point of the function its callee resolves to, or
 the entry of the library definition the call names, where `args` are the
-bindings of the instance (`CallTarget.Binds`). -/
+bindings of the instance (`CallTarget.Binds`). A call that starts nothing is no
+self-tail transfer. -/
 def Enters (prm : RowParams) (src : Source) (caller : String) (marked : Bool) (e : Tree) (entry : SourcePt)
     (args : List (String × Held)) : Prop :=
-  ∃ ck, e.kids = [.node "call" ck] ∧ hasLeaf ck "spawn" = marked ∧
+  ∃ ck, e.kids = [.node "call" ck] ∧ (hasLeaf ck "spawn" = marked ∧ (marked = false → hasLeaf ck "musttail" = false)) ∧
     ((∃ n g, resolveCall prm src (.node "call" ck) = .function n ∧ src.fn? n = some g ∧ entry = entryOf g) ∨
       ∃ n t, resolveCall prm src (.node "call" ck) = .external n ∧ instanceAt prm caller (.node "call" ck) = some t ∧
         t.kind = .supplied entry ∧ t.Binds args)
@@ -70,7 +71,7 @@ def EntryOf (prm : RowParams) (src : Source) (caller : String) (entry : SourcePt
 theorem Enters.names {prm : RowParams} {src : Source} {caller : String} {marked : Bool} {e : Tree} {entry : SourcePt}
     {args : List (String × Held)} (h : Enters prm src caller marked e entry args) :
     ∃ name, Names prm src caller marked e name ∧ EntryOf prm src caller entry name := by
-  obtain ⟨ck, kids, mark, ⟨n, g, callee, found, at_⟩ | ⟨n, t, callee, inst, kind, _⟩⟩ := h
+  obtain ⟨ck, kids, ⟨mark, _⟩, ⟨n, g, callee, found, at_⟩ | ⟨n, t, callee, inst, kind, _⟩⟩ := h
   · have named : g.name = n := by simpa using List.find?_some found
     exact ⟨n, ⟨ck, kids, mark, .inl callee⟩, .inl ⟨g, List.mem_of_find?_eq_some found, at_, named⟩⟩
   · obtain ⟨tok, _, there⟩ := Option.bind_eq_some_iff.1 inst
@@ -98,6 +99,40 @@ def Transfers (prm : RowParams) (src : Source) (n : String) (e : Tree) : Prop :=
   ∃ ck, e.kids = [.node "call" ck] ∧ hasLeaf ck "musttail" = true ∧
     resolveCall prm src (.node "call" ck) = .function n
 
+theorem Enters.plain {prm : RowParams} {src : Source} {caller n : String} {e : Tree} {entry : SourcePt}
+    {args : List (String × Held)} (h : Enters prm src caller false e entry args) : ¬ Transfers prm src n e := by
+  obtain ⟨ck, kids, ⟨_, plain⟩, _⟩ := h
+  rintro ⟨ck', kids', marked, _⟩
+  obtain rfl : ck = ck' := by simpa using kids.symm.trans kids'
+  rw [plain rfl] at marked
+  cases marked
+
+theorem CallsHost.plain {prm : RowParams} {src : Source} {caller n : String} {e : Tree} {fn : HostFn}
+    (h : CallsHost prm src caller e fn) : ¬ Transfers prm src n e := by
+  obtain ⟨ck, _, _, _, _, kids, _, callee, _⟩ := h
+  rintro ⟨ck', kids', _, own⟩
+  obtain rfl : ck = ck' := by simpa using kids.symm.trans kids'
+  rw [callee] at own
+  cases own
+
+/-- A call that passes the operands of a self-tail transfer is one. -/
+theorem tail_transfers {prm : RowParams} {src : Source} {f : SourceFn} {e : Tree} {as : List Tree}
+    (h : tailArgs prm src f e = some as) : Transfers prm src f.name e := by
+  unfold tailArgs at h
+  split at h
+  · rename_i ck kids
+    split at h
+    · rename_i marked
+      split at h
+      · rename_i n callee
+        split at h
+        · rename_i same
+          exact ⟨ck, kids, marked, by rw [callee, eq_of_beq same]⟩
+        · cases h
+      · cases h
+    · cases h
+  · cases h
+
 /-- The instance supplying a host control, including the flag copied into
 a normal call and the termination bit of a call with no continuation. -/
 def HostRow (prm : RowParams) (src : Source) (caller : String) (e : Tree) (fn : HostFn)
@@ -112,7 +147,8 @@ def CanReturn (s : Tree) : Prop :=
 
 /-- A row's end that begins an activation or calls the host evaluates the call,
 the start or the transfer one of the statement's expressions is, and one that joins a
-started call is at the phase `ph` of a join. -/
+started call is at the phase `ph` of a join. A transfer is past the join of the
+calls its function starts as whole statements. -/
 def Called (prm : RowParams) (src : Source) (owner : SourceFn) (caller : String) (ph : Nat) (s : Tree) : Control SourcePt → Prop
   | .call entry args _ _ => ∃ e, RowCall s e ∧ Enters prm src caller false e entry args
   | .start entry args _ _ _ => ∃ e, RowStart s e ∧ Enters prm src caller true e entry args
@@ -121,7 +157,8 @@ def Called (prm : RowParams) (src : Source) (owner : SourceFn) (caller : String)
   | .join .. => ph = 14 ∨ CanReturn s
   | .atomicBegin .. => s.prod = "atomic_stmt"
   | .close .. | .input .. | .overlap .. => False
-  | .tail entry .. => entry = entryOf owner ∧ s.prod = "return_stmt" ∧ ∃ e, RowCall s e ∧ Transfers prm src owner.name e
+  | .tail entry .. => entry = entryOf owner ∧ s.prod = "return_stmt" ∧
+      ∃ e, RowCall s e ∧ (ph = 16 ∨ ¬ startsWhole owner.body = true) ∧ Transfers prm src owner.name e
   | .joinOne .. => ph = 5
   | _ => True
 
@@ -149,10 +186,8 @@ theorem enters_call (h : callOf prm src e = some (g, as)) {entry : SourcePt} (at
       · rename_i n callee
         obtain ⟨g', found, eq⟩ := Option.map_eq_some_iff.1 h
         cases eq
-        refine ⟨ck, kids, ?_, .inl ⟨n, _, callee, found, at_⟩⟩
-        cases m : hasLeaf ck "spawn" with
-        | false => rfl
-        | true => exact absurd (by simp [m]) marks
+        have marks : hasLeaf ck "musttail" = false ∧ hasLeaf ck "spawn" = false := by simpa using marks
+        exact ⟨ck, kids, ⟨marks.2, fun _ => marks.1⟩, .inl ⟨n, _, callee, found, at_⟩⟩
       · cases h
   · cases h
 
@@ -166,7 +201,7 @@ theorem enters_start (h : spawnOf prm src e = some (g, as)) {entry : SourcePt} (
     · rename_i n callee
       obtain ⟨g', found, eq⟩ := Option.map_eq_some_iff.1 h
       cases eq
-      exact ⟨ck, kids, marked, .inl ⟨n, _, callee, found, at_⟩⟩
+      exact ⟨ck, kids, ⟨marked, fun no => by cases no⟩, .inl ⟨n, _, callee, found, at_⟩⟩
     · cases h
   · cases h
 
@@ -174,7 +209,7 @@ theorem enters_instance {t : CallTarget} {ts : List Tree} (h : instanceOf? prm s
     {entry : SourcePt} (kind : t.kind = .supplied entry) {args : List (String × Held)} (binds : t.Binds args) :
     Enters prm src caller false e entry args := by
   obtain ⟨ck, n, kids, mark, callee, inst⟩ := instance_shape h
-  exact ⟨ck, kids, mark, .inr ⟨n, t, callee, inst, kind, binds⟩⟩
+  exact ⟨ck, kids, ⟨mark, fun _ => instance_unmarked h kids⟩, .inr ⟨n, t, callee, inst, kind, binds⟩⟩
 
 theorem calls_host {t : CallTarget} {ts : List Tree} (h : instanceOf? prm src caller none e = some (t, ts))
     {fn : HostFn} {writes : List String} {ends : Bool} (kind : t.kind = .host fn writes ends) :
@@ -192,7 +227,7 @@ theorem enters_startInstance {t : CallTarget} {ts : List Tree}
     (kind : t.kind = .supplied entry) {args : List (String × Held)} (binds : t.Binds args) :
     Enters prm src caller true e entry args := by
   obtain ⟨ck, n, kids, mark, callee, inst⟩ := startInstance_shape h
-  exact ⟨ck, kids, mark, .inr ⟨n, t, callee, inst, kind, binds⟩⟩
+  exact ⟨ck, kids, ⟨mark, fun no => by cases no⟩, .inr ⟨n, t, callee, inst, kind, binds⟩⟩
 
 theorem called_callRow (at_ : RowCall s e) (h : callOf prm src e = some (g, as)) {args : List (String × Tree)}
     {dests : List Place} {resume : Option SourcePt} :
@@ -205,23 +240,10 @@ theorem called_started (at_ : RowStart s e) (h : spawnOf prm src e = some (g, as
   ⟨e, at_, enters_start h (by rw [entryOf, entry])⟩
 
 theorem called_tailRow (kind : s.prod = "return_stmt") (at_ : RowCall s e) {f : SourceFn} {ts : List Tree}
-    (h : tailArgs prm src f e = some ts) {info : PosLookup} {pt : SourcePt} :
-    RowFinishes (Called prm src f caller ph s) (tailRow (fun q _ => q) prm src info pt act scope fuel f ts) := by
-  refine RowFinishes.of_tailRow fun _ _ => ⟨rfl, kind, e, at_, ?_⟩
-  unfold tailArgs at h
-  split at h
-  · rename_i ck kids
-    split at h
-    · rename_i marked
-      split at h
-      · rename_i n callee
-        split at h
-        · rename_i same
-          exact ⟨ck, kids, marked, by rw [callee, eq_of_beq same]⟩
-        · cases h
-      · cases h
-    · cases h
-  · cases h
+    (h : tailArgs prm src f e = some ts) (joined : ph = 16 ∨ ¬ startsWhole f.body = true) {info : PosLookup}
+    {pt : SourcePt} :
+    RowFinishes (Called prm src f caller ph s) (tailRow (fun q _ => q) prm src info pt act scope fuel f ts) :=
+  RowFinishes.of_tailRow fun _ _ => ⟨rfl, kind, e, at_, joined, tail_transfers h⟩
 
 /-- The expression an in-place update's statement assigns calls the update's
 function. -/
@@ -428,7 +450,8 @@ theorem stmtRow_called :
              (by assumption)
          | exact called_startTargetRow (.alone (by assumption) (by assumption)) (by assumption))
     | (with_reducible show RowFinishes _ (tailRow _ _ _ _ _ _ _ _ _ _)
-       exact called_tailRow (by assumption) (.returned (by assumption) (by assumption)) (by assumption))
+       exact called_tailRow (by assumption) (.returned (by assumption) (by assumption)) (by assumption)
+         (tail_phase (by assumption) (by assumption) (by first | rfl | assumption)))
     | (with_reducible show RowFinishes _ (updateRow _ _ _ _ _ _ _ _)
        exact called_updateRow (by assumption) (by assumption))
     | (with_reducible show RowFinishes _ (ObjectOp.apply _ _ _ _)

@@ -334,17 +334,18 @@ theorem owed_row (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt} 
   | call entry xs dests resume =>
     cases passed
     obtain ⟨e, enters, placed⟩ := fired
-    obtain ⟨at_, given, side⟩ := EntryCalls.owed_enters reads caller hf named stands enters placed listed
+    obtain ⟨at_, given, side⟩ := EntryCalls.owed_enters reads caller hf named stands enters placed (fun _ _ _ => enters.plain) listed
     exact ⟨entry, .inl ⟨dests, resume, rfl⟩, at_, given, side.imp And.right And.right⟩
   | start entry xs dest next walk =>
     cases passed
-    obtain ⟨e, enters, placed⟩ := fired
-    obtain ⟨at_, given, side⟩ := EntryCalls.owed_enters reads caller hf named stands enters (.inl placed) listed
+    obtain ⟨e, enters, s, rowed, start⟩ := fired
+    obtain ⟨at_, given, side⟩ := EntryCalls.owed_enters reads caller hf named stands enters (.inl ⟨s, rowed, start.call⟩)
+      (EntryCalls.start_ordinary rowed start) listed
     exact ⟨entry, .inr (.inl ⟨dest, next, walk, rfl⟩), at_, given, side.imp And.right And.right⟩
   | tail entry xs rel =>
     cases passed
-    obtain ⟨point, s, e, rowed, kind, at_, transfers⟩ := fired
-    obtain ⟨same, into, dc, given⟩ :=
+    obtain ⟨point, s, e, rowed, _, kind, at_, transfers⟩ := fired
+    obtain ⟨same, into, dc, _, given⟩ :=
       EntryCalls.transfer_listed reads caller hf named stands rowed kind at_ transfers listed
     exact ⟨entry, .inr (.inr ⟨rel, rfl⟩), .inl ⟨f, hf, point, same.symm⟩,
       ⟨_, _, _, _, dc, given⟩, .inl into⟩

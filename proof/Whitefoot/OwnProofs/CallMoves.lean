@@ -437,7 +437,7 @@ theorem Ongoing.At.moves_passing (at' : w.At m) (start : R.At m)
         ∀ q, q.root = r → (∀ e ∈ stepEvents m m', Passes e q) → w.Present m q → w.Present m' q := by
       have goesStep := step
       cases start.steps step with
-      | shift sh => exact shift_present at' here sh old there
+      | shift sh => exact shift_present (w := w.atNumber j hj) at' here sh old there
       | honest step =>
         cases src with
         | strand s =>

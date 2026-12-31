@@ -131,17 +131,16 @@ theorem transfer_row (H : Known w permits src env start received m prior) (ready
     (sole : tree.kids.filter (·.prod == "expr") = [e])
     (resolved : tailArgs (R.params src) (R.source src) fn e = some args)
     (outside : atomicAround fn.body f.point.pos = none)
-    (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events c)
-    (evaluates : c.evaluatesArguments = true) :
-    ∃ pt fuel', Code.rowAt (R.code src) f.point f.act =
+    (site : (R.code src).siteAt f.point = none) :
+    ∃ pt fuel', statementRead (R.params src) (R.source src) fn f.point = some (tree, rd.names, fuel') ∧
+      Code.rowAt (R.code src) f.point f.act =
       tailRow (fun q _ => q) (R.params src) (R.source src) posInfo pt f.readAct rd.names fuel' fn args := by
-  have site := siteless ran evaluates
   rcases phase with ⟨at_, quiet⟩ | ⟨joined, pi, fuel', pos, stage, reading⟩
-  · obtain ⟨pi, stmt, scope, _, row⟩ := row_stmt H ready found at_ site
-    refine ⟨⟨fn.name, f.point.pos, 0, none⟩, pi.fuel, ?_⟩
+  · obtain ⟨pi, stmt, scope, stmtRead, row⟩ := row_stmt H ready found at_ site
+    refine ⟨⟨fn.name, f.point.pos, 0, none⟩, pi.fuel, stmtRead, ?_⟩
     rw [row, ← scope]
     exact stmtRow_tail (pi := pi) (by rw [stmt]; exact kind) (by rw [stmt]; exact sole) resolved outside rfl quiet
-  refine ⟨f.point, fuel', ?_⟩
+  refine ⟨f.point, fuel', reading, ?_⟩
   have caller := Others.ready_plain H.runs ready
   rw [H.own ready found]
   refine Eq.trans ?_ (CallPoints.tail_after_join caller fn_ pos joined stage reading kind sole resolved outside f.act)
@@ -197,6 +196,28 @@ theorem transfer_operands {prm : RowParams} {src : Source} {fn : SourceFn}
     rfl
   · cases actual
 
+/-- The reading types the call of a transfer's row. -/
+theorem transfer_inside (reads : R.Reads src) (fn_ : (R.source src).fn? f.point.fn = some fn)
+    (phase : (CallPoints.At R src f.point fn tree rd fuel written ∧ startsWhole fn.body = false) ∨
+      (f.point.phase = 16 ∧ ∃ pi fuel', posInfo fn f.point.pos = some pi ∧
+        listStage? (R.params src) (R.source src) f.point.fn pi.stmt f.point.phase = none ∧
+        statementRead (R.params src) (R.source src) fn f.point = some (tree, rd.names, fuel')))
+    {e : Tree} (kind : tree.prod = "return_stmt") (sole : tree.kids.filter (·.prod == "expr") = [e])
+    (hf : fn ∈ (R.source src).fns)
+    (joinedRow : f.point.phase = 16 → ∃ s0, stmtAt fn.body f.point.pos = some s0 ∧
+      NamedAt fn f.point s0 rd written) {ck : List Tree} (kids : e.kids = [.node "call" ck]) :
+    (f.point.pos, written e) ∈ typedExprs fn := by
+  rcases phase with ⟨at_, _⟩ | ⟨joined, pi, fuel', pos, stage, stmtRead⟩
+  · exact at_.inside e ck (.returned kind sole) kids
+  · obtain ⟨_, stmt, named⟩ := joinedRow joined
+    obtain ⟨unstaged, rewritten⟩ := CallPoints.read_rewritten stmt pos stage stmtRead
+    have name : fn.name = f.point.fn := by
+      unfold Source.fn? at fn_
+      have matchesName := List.find?_some fn_
+      exact eq_of_beq matchesName
+    rw [← name] at unstaged
+    exact CallPoints.rewritten_inside reads hf stmt unstaged rewritten named (.returned kind sole) kids
+
 /-- Use the resolved declaration at the row that actually evaluates the
 arguments, including the successor of a whole-statement join. -/
 theorem transfer_taken (H : Known w permits src env start received m prior) (ready : Ready m s f)
@@ -223,21 +244,11 @@ theorem transfer_taken (H : Known w permits src env start received m prior) (rea
     ArgumentsTaken R src m s f st before info (R.reading src m prior s f) inputs store events c := by
   obtain ⟨decl, callee, order, actual⟩ := declared_tail resolved
   obtain ⟨ck, kids, operands⟩ := transfer_operands actual
-  have inside : (f.point.pos, written e) ∈ typedExprs fn := by
-    rcases phase with ⟨at_, _⟩ | ⟨joined, pi, fuel', pos, stage, stmtRead⟩
-    · exact at_.inside e ck (.returned kind sole) kids
-    · obtain ⟨_, stmt, named⟩ := joinedRow joined
-      obtain ⟨unstaged, rewritten⟩ := CallPoints.read_rewritten stmt pos stage stmtRead
-      have name : fn.name = f.point.fn := by
-        unfold Source.fn? at fn_
-        have matchesName := List.find?_some fn_
-        exact eq_of_beq matchesName
-      rw [← name] at unstaged
-      exact CallPoints.rewritten_inside H.base.reads hf stmt unstaged rewritten named (.returned kind sole) kids
+  have inside := transfer_inside H.base.reads fn_ phase kind sole hf joinedRow kids
   have typed := call_typed H.base.reads hf reading kids inside
   rw [← operands] at typed
-  obtain ⟨pt, fuel', row⟩ :=
-    transfer_row H ready found fn_ phase kind sole actual outside ran evaluates
+  obtain ⟨pt, fuel', _, row⟩ :=
+    transfer_row H ready found fn_ phase kind sole actual outside (siteless ran evaluates)
   exact transfer_given H ready found hf fn_ reading state stands listed decl callee order typed read row ran
 
 end Kernel.DescribeProof.CallTaken

@@ -212,7 +212,10 @@ theorem tuple_call (reads : StateReading src prm sp bound) (hf : f ∈ src.fns)
   refine ⟨by omega, fun k r at_ => ?_⟩
   have one := rowed_side derived rowed
   rcases symEdges_sited stands edge (.inl (by rw [called]; exact Option.some_ne_none _)) with
-    ⟨five, _⟩ | ⟨_, s', _, _, rowed', ⟨_, measure⟩, _, x, sited, _, info, _⟩ | ⟨_, _, _, other⟩
+    ⟨_, s', _, _, _, row, _, _, _, _, ret, _⟩ | ⟨five, _⟩ | ⟨_, s', _, _, rowed', ⟨_, measure⟩, _, x, sited, _, info, _⟩ |
+      ⟨_, _, _, other⟩
+  · obtain rfl := rewritten_same rfl (rewritten_of_row rowed) row.rewritten
+    exact absurd (kind.symm.trans ret) (by decide)
   · have eleven : afterPartMove = 11 := rfl
     rcases rowed with ⟨z, _⟩ | ⟨z, _⟩ <;> omega
   · obtain ⟨rfl, _⟩ := rowed_same rfl rowed rowed'

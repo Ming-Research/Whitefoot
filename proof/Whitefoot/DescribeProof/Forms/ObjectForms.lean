@@ -197,8 +197,9 @@ theorem return_makes (kind : pi.stmt.prod = "return_stmt") {e : Tree}
       s!"{pos}.0 {"result"}" (hiddenName "result" pos) [] := by
   obtain ⟨call, declared, _, _, tail⟩ := object_alone (sp := sp) fn.name object
   have test : testKind? pi.stmt = none := by simp [testKind?, valueForm?, kind]
+  have transfer : declaredTail? prm sp src fn e = none := by simp only [declaredTail?, tail, Option.bind_none]
   refine ⟨?_, fun act a q object goes => ?_⟩
-  · simp only [stmtEdges, objectEdges, early0, test, kind, expr, declared, object, Option.getD_none,
+  · simp only [stmtEdges, objectEdges, early0, test, kind, expr, transfer, declared, object, Option.getD_none,
       ↓reduceIte] <;> rfl
   · obtain rfl := Option.some.inj goes
     simp only [stmtRow, early0, kind, expr, call, tail, object, BEq.rfl, Bool.true_or, ↓reduceIte] <;> rfl

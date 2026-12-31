@@ -109,52 +109,64 @@ theorem return_row (reads : StateReading src prm sp bound) (laws : StateLaws σ)
     have row : RowReads prm sp src f pt.pos m True rd := ⟨walk.exprs, walk.atoms, fun _ => walk⟩
     obtain ⟨mem, ev⟩ := return_evals reads laws hf map here stands back row kind one result
     split
-    · next dc decl =>
-      have call : ∀ p after, Deliveries st prior s ex ty (callEdge 0 (some ((pt.pos, p), [])) dc after) := by
-        intro p after
-        simp only [callEdge, callEdgeWith]
-        split
-        · next acts info made =>
-          apply deliveries_mk stands
-          exact Or.inl (forwarded kind one record ev decl made)
-        · exact deliveries_nil
+    · next dc transfer =>
       split
-      · exact call 1 []
-      · simp only [returningCall]
-        split
-        · split
+      · exact deliveries_nil
+      · split
+        · exact (intermediate_mk stands (by unfold Finishing; omega)).deliveries
+        · simp only [returningCall, CallEdges.declared_tail_ends transfer, Bool.true_or, ↓reduceIte]
+          split
           · next acts info made =>
             apply deliveries_end
+            exact Or.inl (forwarded_tail kind one record result transfer made)
+          · exact deliveries_nil
+    · split
+      · next dc decl =>
+        have call : ∀ p after, Deliveries st prior s ex ty (callEdge 0 (some ((pt.pos, p), [])) dc after) := by
+          intro p after
+          simp only [callEdge, callEdgeWith]
+          split
+          · next acts info made =>
+            apply deliveries_mk stands
             exact Or.inl (forwarded kind one record ev decl made)
           · exact deliveries_nil
-        · apply deliveries_flat
-          intro x hx
-          simp only [returned, List.mem_map] at hx
-          obtain ⟨p, _, rfl⟩ := hx
-          exact call p _
-    · next object =>
-      simp only [objectEdge]
-      split
-      · split
-        · next acts v t atom read =>
-          have same := Option.some.inj (read.symm.trans ev.reads)
-          subst t
-          intro edge' he need
-          obtain ⟨base, hb, rfl⟩ := List.mem_map.1 he
-          refine deliveries_mk (st := st) (prior := prior) (s := s) (ex := ex) (ty := ty) stands ?_ base hb need
-          apply object_supplies kind one record (by rw [object]; rfl) laws wf
-          exact List.mem_append_left _ (List.mem_append_right _ List.mem_cons_self)
+        split
+        · exact call 1 []
+        · simp only [returningCall]
+          split
+          · split
+            · next acts info made =>
+              apply deliveries_end
+              exact Or.inl (forwarded kind one record ev decl made)
+            · exact deliveries_nil
+          · apply deliveries_flat
+            intro x hx
+            simp only [returned, List.mem_map] at hx
+            obtain ⟨p, _, rfl⟩ := hx
+            exact call p _
+      · next object =>
+        simp only [objectEdge]
+        split
+        · split
+          · next acts v t atom read =>
+            have same := Option.some.inj (read.symm.trans ev.reads)
+            subst t
+            intro edge' he need
+            obtain ⟨base, hb, rfl⟩ := List.mem_map.1 he
+            refine deliveries_mk (st := st) (prior := prior) (s := s) (ex := ex) (ty := ty) stands ?_ base hb need
+            apply object_supplies kind one record (by rw [object]; rfl) laws wf
+            exact List.mem_append_left _ (List.mem_append_right _ List.mem_cons_self)
+          · exact deliveries_nil
         · exact deliveries_nil
-      · exact deliveries_nil
-    · next plain ordinary =>
-      split
-      · next acts v eval =>
-        rw [name] at eval
-        apply ret
-        intro rest a b out formed run
-        exact expression_exit reads laws counts hf map kind one record plain ordinary walk mem ev.reads wf roots
-          eval formed run
-      · exact deliveries_nil
+      · next plain ordinary =>
+        split
+        · next acts v eval =>
+          rw [name] at eval
+          apply ret
+          intro rest a b out formed run
+          exact expression_exit reads laws counts hf map kind one record plain ordinary walk mem ev.reads wf roots
+            eval formed run
+        · exact deliveries_nil
   · next many =>
     split
     · next parts _ =>
@@ -168,6 +180,43 @@ theorem return_row (reads : StateReading src prm sp bound) (laws : StateLaws σ)
       simp only [resultTy, result, Option.toList_some, List.map_cons, List.map_nil]
       exact List.mem_cons_self
     · exact deliveries_nil
+
+set_option maxHeartbeats 1200000 in
+/-- Phase 16 makes the transfer that waited for the calls started before it. -/
+theorem return_joined (kind : s.prod = "return_stmt")
+    (record : statementExit prm sp src f pt.pos s = some ex)
+    (result : (sp.declared f.name).map (·.resultTy) = some ty)
+    (joined : pt.phase = 16) (rd : ActReads σ) (fuel : Nat) :
+    Deliveries st prior s ex ty (stmtEdges prm sp src f pt s rd fuel) := by
+  unfold stmtEdges
+  extract_lets nm nm0 next resume edge again expr? callEdgeWith callEdge taken onEdge branches
+    armPattern armSteps held armEdges returned outcome outcomeArms succeeded resultTy failure failed
+    exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding alone
+    form i moved fields apart values tag targets binders guard
+  have dispatch : (testKind? s).getD s.prod = "return_stmt" := by
+    simp [testKind?, valueForm?, kind]
+  rw [ite_eq_right (show ¬ leavePhase 0 ≤ pt.phase by rw [joined]; decide), dispatch, joined]
+  dsimp only
+  split
+  all_goals first
+    | exact deliveries_nil
+    | (rename_i eq; exact absurd eq (by decide))
+    | (rename_i eq _; exact absurd eq (by decide))
+    | skip
+  split
+  · next e one =>
+    split
+    · next dc transfer =>
+      split
+      · simp only [returningCall, CallEdges.declared_tail_ends transfer, Bool.true_or, ↓reduceIte]
+        split
+        · next acts info made =>
+          apply deliveries_end
+          exact Or.inl (forwarded_tail kind one record result transfer made)
+        · exact deliveries_nil
+      · exact deliveries_nil
+    · exact deliveries_nil
+  · exact deliveries_nil
 
 set_option maxHeartbeats 1200000 in
 /-- Phase 17 packs the values accumulated by the separate list rows. -/

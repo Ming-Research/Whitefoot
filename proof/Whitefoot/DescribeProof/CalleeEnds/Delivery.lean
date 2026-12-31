@@ -107,12 +107,38 @@ theorem forwarded (kind : s.prod = "return_stmt") (one : s.kids.filter (·.prod 
     rw [declared] at no
     cases no
 
+/-- The value a transfer returns is the result of the activation it starts,
+whose function is the one that returns. -/
+theorem forwarded_tail (kind : s.prod = "return_stmt") (one : s.kids.filter (·.prod == "expr") = [e])
+    (record : statementExit prm sp src f pos s = some ex)
+    (result : (sp.declared f.name).map (·.resultTy) = some ty)
+    {dc : DeclaredCall σ} (transfer : declaredTail? prm sp src f e = some dc)
+    {nm : String → String} {fuel : Nat} {site : String} {info : CallInfo σ}
+    (made : callInfoOf rd fuel dc nm (exitName pos "result") site = some (acts, info)) :
+    Forwards ex ty info := by
+  obtain ⟨name, tags⟩ := single_exit kind one record
+  obtain ⟨value, type⟩ := info_result made
+  obtain ⟨declared, callee, _, passed⟩ := CallEdges.declared_tail transfer
+  simp only [passed, Option.isSome_some, Bool.or_true, ↓reduceIte] at name
+  have own : dc.decl.resultTy = ty := by
+    rw [callee] at declared
+    rw [declared] at result
+    exact Option.some.inj result
+  refine ⟨value.trans name.symm, type.trans own, ?_⟩
+  cases h : ex.info.mayHold with
+  | none => rfl
+  | some ns =>
+    obtain ⟨k, _, tag⟩ := tags ns h
+    have no := (tag.unnamed (sp := sp) (f := f)).2.2
+    rw [passed] at no
+    cases no
+
 theorem object_supplies (kind : s.prod = "return_stmt") (one : s.kids.filter (·.prod == "expr") = [e])
     (record : statementExit prm sp src f pos s = some ex) (obj : (objectOf prm src e).isSome = true)
     (laws : StateLaws σ) (wf : WF st) (mem : Act.own (exitName pos "result") ty ∈ acts) :
     Supplies st prior ex ty acts := by
   intro rest a b out formed taken
-  exact named_exit kind one record (by rw [obj, Bool.or_true])
+  exact named_exit kind one record (by rw [obj, Bool.or_true, Bool.true_or])
     (allocated_in laws wf formed taken (List.mem_append_left _ mem) .own)
 
 /-- An edge on which the complete result must be available. At phase 1

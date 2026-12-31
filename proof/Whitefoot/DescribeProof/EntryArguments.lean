@@ -493,8 +493,8 @@ theorem supplied_token (accepts : R.Accepts src) (reads : R.Reads src)
     rcases enters with ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩ | ⟨_, rfl⟩
     · obtain ⟨e, h, pl⟩ := fired
       exact ⟨false, e, h, pl⟩
-    · obtain ⟨e, h, pl⟩ := fired
-      exact ⟨true, e, h, .inl pl⟩
+    · obtain ⟨e, h, s, rowed, start⟩ := fired
+      exact ⟨true, e, h, .inl ⟨s, rowed, start.call⟩⟩
     · obtain ⟨eq, _⟩ := fired
       refine absurd ?_ outside
       show ((R.source src).fn? entry.fn).isSome = true

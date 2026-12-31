@@ -278,6 +278,7 @@ theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws
       | (refine good_both ?_ ?_)
       | exact rootless_nil
       | exact expr_rootless (by assumption)
+      | (unfold heldAtTransfer; exact list_rootless fun _ => rfl)
       | exact target_rootless (by assumption)
       | exact parts_rootless (by assumption)
       | exact toList_rootless fun _ => by with_unfolding_all rfl
@@ -386,12 +387,18 @@ theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws
   · split
     · split
       · split
-        · exact hCallQuiet _ _ _ _ rootless_nil
-        · exact hReturningCall _ _ _ fun _ => trivial
-      · exact hObjectQuiet _ _ _ _
-      · split
-        · next made => exact hReturningQuiet _ _ (expr_rootless made)
         · exact good_nil
+        · split
+          · exact hQuiet _ _ _ _ rootless_nil
+          · exact hReturningCall _ _ _ fun _ => trivial
+      · split
+        · split
+          · exact hCallQuiet _ _ _ _ rootless_nil
+          · exact hReturningCall _ _ _ fun _ => trivial
+        · exact hObjectQuiet _ _ _ _
+        · split
+          · next made => exact hReturningQuiet _ _ (expr_rootless made)
+          · exact good_nil
     · split
       · next made =>
         dsimp only

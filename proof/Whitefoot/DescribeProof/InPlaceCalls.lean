@@ -517,8 +517,10 @@ theorem before_rootless (reads : R.Reads src) {q p : SPt} {before after : List (
   have here := (edge_from he).1
   obtain ⟨_, stands⟩ := edge_stands here
   have call : e.call ≠ none := by rw [called]; exact Option.some_ne_none _
-  rcases CallEdges.symEdges_sited stands here (.inl call) with ⟨_, _, empty⟩ | ⟨_, _, _, _, _, ⟨_, measure⟩, _, x, sited, _, same, acts⟩ |
+  rcases CallEdges.symEdges_sited stands here (.inl call) with
+      ⟨_, _, _, _, _, _, _, measure, _, _, _, _, _, _, _, _, _, _, _, _, _, made, _, read⟩ | ⟨_, _, empty⟩ | ⟨_, _, _, _, _, ⟨_, measure⟩, _, x, sited, _, same, acts⟩ |
       ⟨_, _, _, stage⟩
+  · exact (CallEdges.given_of measure (CallEdges.declared_tail made).1 read).rootless
   · rw [empty]
     exact rootless_nil
   · rw [called] at same
@@ -544,7 +546,14 @@ theorem continuation_by (reads : R.Reads src) {q p : SPt} {before after : List (
   subst at_
   refine ⟨f, hf, named, ?_⟩
   rcases CallEdges.symEdges_sited stands here (.inl (by rw [called]; exact Option.some_ne_none _)) with
-    ⟨joins, _⟩ | ⟨_, _, _, _, _, ⟨place, measure⟩, _, x, sited, _, callEq, actsEq⟩ | ⟨_, _, _, stage⟩
+    ⟨_, _, _, _, _, _, place, measure, _, _, _, _, _, _, _, _, _, _, _, _, _, made, called', read⟩ | ⟨joins, _⟩ |
+      ⟨_, _, _, _, _, ⟨place, measure⟩, _, x, sited, _, callEq, actsEq⟩ | ⟨_, _, _, stage⟩
+  · rw [called] at called'
+    cases called'
+    have one := CallEdges.given_of measure (CallEdges.declared_tail made).1 read
+    rw [place] at one
+    rw [acts, given]
+    exact ⟨_, _, one⟩
   · exact absurd joins five
   · rw [called] at callEq
     obtain ⟨c', called', infoEq⟩ := Option.map_eq_some_iff.1 callEq

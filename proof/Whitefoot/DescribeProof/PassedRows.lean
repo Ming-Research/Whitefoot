@@ -76,7 +76,7 @@ theorem call_by (reads : R.Reads src) {p : SourcePt} (caller : p.caller = none)
   obtain ⟨name, names, _⟩ := enters.names
   rcases placed with placed | ⟨_, _, _, stage, _⟩
   · obtain ⟨_, _, _, ⟨dc, q, after, into, _, given⟩ | ⟨_, _, _, _, spawned⟩⟩ :=
-      placed_listed reads caller hf named stands placed listed (by rw [SPt.of_plain caller]; exact named)
+      placed_listed reads caller hf named stands placed (fun _ _ _ => enters.plain) listed (by rw [SPt.of_plain caller]; exact named)
         (by rw [SPt.of_plain caller])
     · exact ⟨⟨q, after, into⟩, _, dc, rowNames_own own _ _, given⟩
     · cases (names_started names spawned).1
@@ -128,8 +128,8 @@ theorem call_given (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt
       obtain ⟨e, enters, placed⟩ := fired
       exact call_by reads caller hf named stands enters placed listed
     | tail =>
-      obtain ⟨_, s, e, rowed, kind, at_, transfers⟩ := fired
-      obtain ⟨_, into, dc, given⟩ := transfer_listed reads caller hf named stands rowed kind at_ transfers listed
+      obtain ⟨_, s, e, rowed, _, kind, at_, transfers⟩ := fired
+      obtain ⟨_, into, dc, _, given⟩ := transfer_listed reads caller hf named stands rowed kind at_ transfers listed
       exact ⟨into, _, dc, rowNames_own (params_own reads hf) _ _, given⟩
     | _ => exact (calls True.intro).elim
   obtain ⟨⟨q, after, into⟩, given⟩ := placed

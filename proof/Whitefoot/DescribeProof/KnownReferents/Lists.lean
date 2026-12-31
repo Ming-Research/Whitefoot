@@ -55,6 +55,15 @@ theorem held_leaves (m : PartMove) (q : SPos) :
   obtain ⟨⟨x, _⟩, _, rfl⟩ := List.mem_map.1 mem
   exact local_leave reads hf formal x q
 
+/-- The places a joined transfer held end after the call reads them. -/
+theorem transfer_leaves (q : SPos) : Walks (sourceFixes sp f) (heldAtTransfer (σ := σ) f q) := by
+  unfold heldAtTransfer
+  refine walks_all fun a ha => ?_
+  obtain ⟨_, mem, rfl⟩ := List.mem_map.1 ha
+  obtain ⟨_, _, mem⟩ := List.mem_flatMap.1 mem
+  obtain ⟨⟨x, _⟩, _, rfl⟩ := List.mem_map.1 mem
+  exact local_leave reads hf formal x q
+
 theorem list_walks (hs : stmtAt f.body pt.pos = some s)
     (stage : listStage? prm src f.name s.stmt pt.phase = some (es, i, second)) (fuel : Nat) :
     EdgeList (sourceFixes sp f) (listEdges prm sp src f pt (scopeReads prm sp src f pt.pos) fuel es i second) := by

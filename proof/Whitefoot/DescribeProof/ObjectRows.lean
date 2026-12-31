@@ -66,6 +66,10 @@ theorem Makes.undeclared {caller : String} (h : Makes prm src e) : declaredCall?
   rw [calls, inst]
   simp [kids, tail, plain, callee]
 
+theorem Makes.untransferred {f : SourceFn} (h : Makes prm src e) : declaredTail? prm sp src f e = none := by
+  obtain ⟨ck, op, kids, tail, _, _⟩ := h.call
+  simp [declaredTail?, tailArgs, kids, tail]
+
 theorem Makes.unspawned (h : Makes prm src e) : spawnOf prm src e = none := by
   obtain ⟨ck, op, kids, _, plain, _⟩ := h.call
   unfold spawnOf
@@ -561,6 +565,9 @@ theorem stmtEdges_made {s e a : Tree} {op : ObjectOp} {rd : ActReads σ} {fuel :
   have noCall : ∀ {e' dc}, declaredCall? prm sp src f.name e' = some dc → RowCall s e' → False := fun found h => by
     rw [(only h).undeclared] at found
     cases found
+  have noTail : ∀ {e' dc}, declaredTail? prm sp src f e' = some dc → RowCall s e' → False := fun found h => by
+    rw [(only h).untransferred] at found
+    cases found
   have noStart : ∀ {e' x}, startedCall? prm src f.name e' = some x → RowCall s e' → False := fun found h => by
     rw [(only h).not_started] at found
     cases found
@@ -626,6 +633,7 @@ theorem stmtEdges_made {s e a : Tree} {op : ObjectOp} {rd : ActReads σ} {fuel :
       | exact hObject _ _ _ _ _ (by edge_evaluates)
       | exact absurd (hApart (by assumption)) (Option.some_ne_none _)
       | exact (noCall (by assumption) (by edge_evaluates)).elim
+      | exact (noTail (by assumption) (by edge_evaluates)).elim
       | exact (noStart (by assumption) (by edge_evaluates)).elim
       | exact (noValue (by assumption) (by edge_evaluates)).elim
       | exact (noMatch (by assumption) (by edge_evaluates)).elim

@@ -394,6 +394,7 @@ theorem stmtEdges_land (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
       | exact into_lit 8 (by decide) (by simp [Finishing])
       | exact into_lit 13 (by decide) (fun _ => rfl)
       | exact into_lit 15 (by decide) (by simp [Finishing])
+      | exact into_lit 16 (by decide) (by simp [Finishing])
       | exact into_following
       | exact into_joined
       | exact into_resume (.inl (by first | assumption | (subst_vars; assumption))) into_following

@@ -120,7 +120,7 @@ private theorem own_kind {d : String} (h : (testKind? s).getD s.prod = d) (noIf 
 /-- The phases of this group past a statement's first row, but for the second
 row of a part move. -/
 def Resuming (phase : Nat) : Prop :=
-  phase = 1 ∨ phase = 2 ∨ phase = 3 ∨ phase = 10 ∨ phase = 16 ∨ phase = 18 ∨ phase = 19
+  phase = 1 ∨ phase = 2 ∨ phase = 3 ∨ phase = 10 ∨ phase = 18 ∨ phase = 19
 
 set_option maxHeartbeats 2000000 in
 /-- Each edge of a statement past its first row has no call and goes to such a

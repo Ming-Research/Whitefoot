@@ -300,7 +300,7 @@ theorem quiet_take {ph : Nat} {row : Row SourcePt} (h : RowFinishes (BeginsNone 
 call of the statement it evaluates does. -/
 theorem sourceRow_take {s0 : Tree} (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some f)
     (named : pt.fn = f.name) (stands : stmtAt f.body pt.pos = some s0)
-    (phase : listStage? prm src f.name s0.stmt pt.phase = none → pt.phase = 0 ∨
+    (phase : listStage? prm src f.name s0.stmt pt.phase = none → (pt.phase = 0 ∨ CallEdges.TransferAt prm src f pt s0) ∨
       laterAt s0.stmt.prod pt.phase = true ∨
         pt.phase = afterPartMove ∧ (partMove? (scopeAt f pt.pos) s0.stmt).isSome = true)
     (row : listStage? prm src f.name s0.stmt pt.phase = none → ∀ s names, RowedIn f pt s0 s names →
@@ -309,6 +309,10 @@ theorem sourceRow_take {s0 : Tree} (caller : pt.caller = none) (fn_ : src.fn? pt
       ∀ e names, ListedIn (scopeAt f pt.pos) pt.pos es i second e names →
         CallTakes ⟨prm, src, act, names, p, Entering⟩ f.name e) :
     Takes p Entering (sourceRowOf prm src posInfo pt act) := by
+  by_cases joined : CallEdges.TransferAt prm src f pt s0
+  · obtain ⟨_, _, _, _, _, _, _, _, row⟩ := joined.row caller fn_ stands act
+    rw [row]
+    exact Takes.of_finishes (RowFinishes.of_tailRow fun _ _ h => h)
   obtain ⟨pi, info, st, sc⟩ : ∃ pi, posInfo f pt.pos = some pi ∧ pi.stmt = s0.stmt ∧ pi.scope = scopeAt f pt.pos := by
     unfold posInfo
     rw [stands]
@@ -326,7 +330,7 @@ theorem sourceRow_take {s0 : Tree} (caller : pt.caller = none) (fn_ : src.fn? pt
   | none =>
     dsimp only
     rw [st, named] at staged
-    have phase := phase staged
+    have phase := (phase staged).imp_left fun first => first.resolve_right joined
     have row := row staged
     cases moved : partMove? pi.scope pi.stmt with
     | none =>

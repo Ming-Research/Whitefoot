@@ -455,14 +455,21 @@ theorem statement_walks (reads : StateReading src prm sp consts) (hf : f ∈ src
     · next e one =>
       have ok := args e (by rw [one]; exact List.mem_cons_self)
       split
-      · next called =>
+      · next transfer =>
         split
-        · exact hCall _ _ _ _ hAgain (declared_args ok called) .nil
-        · exact hReturningCall _ _ _ (declared_args ok called) .nil
-      · exact hObject _ _ _ _ _ hAgain ok .nil
-      · split
-        · next made => exact hReturning _ _ (expr_walks I ok made)
         · exact edges_nil
+        · split
+          · exact hEdge _ _ _ _ (literal_site 16 (by decide)) .nil
+          · exact hReturningCall _ _ _ (tail_args ok transfer) .nil
+      · split
+        · next called =>
+          split
+          · exact hCall _ _ _ _ hAgain (declared_args ok called) .nil
+          · exact hReturningCall _ _ _ (declared_args ok called) .nil
+        · exact hObject _ _ _ _ _ hAgain ok .nil
+        · split
+          · next made => exact hReturning _ _ (expr_walks I ok made)
+          · exact edges_nil
     · split
       · next parts made =>
         dsimp only
@@ -470,6 +477,21 @@ theorem statement_walks (reads : StateReading src prm sp consts) (hf : f ∈ src
         exact Formed.gives_mapM (P := fun x : List (Act σ) × String => Walks (sourceFixes sp f) x.1) _
           (fun ⟨e, _⟩ he ⟨_, _⟩ h => expr_walks I (args e (RootTypes.mem_index he)) h) parts made
       · exact edges_nil
+  · have is := RootTypes.kind_plain dispatched (by decide) (by decide)
+    have back := row.other (by rw [dispatched]; decide)
+    split
+    · next e one =>
+      have ok : Args (Operand f pt.pos m) e := by
+        obtain ⟨mem, expr⟩ := List.mem_filter.1
+          (show e ∈ s.kids.filter (·.prod == "expr") by rw [one]; exact List.mem_cons_self)
+        exact child_args reads hf hs back (by rw [is]; decide) mem (eq_of_beq expr)
+      split
+      · next transfer =>
+        split
+        · exact hReturningCall _ _ _ (tail_args ok transfer) (transfer_leaves reads hf formal _)
+        · exact edges_nil
+      · exact edges_nil
+    · exact edges_nil
   -- Tests, including tests returning a value to a binding.
   · have back := row.other (by rw [dispatched]; decide)
     split

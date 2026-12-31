@@ -166,7 +166,7 @@ theorem atomic_header {prm : RowParams} {sp : SourceStateParams σ} {src : Sourc
   have listed : listStage? prm src f.name s.stmt pt.phase = none := by simp [listStage?, is]
   rcases CallEdges.symEdges_later hs some_ listed with (zero | joined) | later | ⟨moved, _⟩
   · exact absurd (phase.symm.trans zero) (by decide)
-  · exact absurd (phase.symm.trans joined) (by decide)
+  · exact absurd (phase.symm.trans joined.1) (by decide)
   · rw [phase, is] at later
     simp [laterAt] at later
   · exact absurd (phase.symm.trans moved) (by decide)

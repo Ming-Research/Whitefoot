@@ -43,16 +43,26 @@ theorem statement_lands {pi : PosInfo} {rd : ActReads σ} {fuel : Nat}
     EntryOf prm src f.name entry c.info.callee ∧
     ∃ l, Landed prm src f pt.pos pi.stmt l ∧ l.Dests act pt.pos pi.stmt dests ∧
       l.next.map (pointOf f.name) = some resume ∧ EdgeLands rd fuel f pt pi.stmt l ed c := by
-  rcases stmtEdges_lands named caller ed edge c called with five | ⟨dc, ⟨e, at_, declared⟩, lands⟩
+  obtain ⟨x, hx, enters⟩ := own_execRow_finishes r stmtRow_called ran
+  have ordinary : ∀ {e' dc'}, pi.stmt.prod = "return_stmt" → pi.stmt.kids.filter (·.prod == "expr") = [e'] →
+      declaredTail? prm sp src f e' = some dc' → False := by
+    intro e' dc' kind sole made
+    obtain rfl := rowCall_same one hx (.returned kind sole)
+    exact enters.plain (tail_transfers (declared_tail made).2.2.2)
+  rcases stmtEdges_lands named caller ed edge c called with five | ⟨kind, _, _, sole, made⟩ |
+    ⟨dc, ⟨e, at_, declared⟩, lands⟩
   · rw [zero] at five
     cases five
-  obtain ⟨x, hx, enters⟩ := own_execRow_finishes r stmtRow_called ran
+  · exact (ordinary kind sole made).elim
   have same := rowCall_same one hx at_
   subst x
   rw [named] at enters
   obtain ⟨name, names, entryAt⟩ := enters.names
   constructor
-  · rcases (stmtEdges_sited measure ed edge).1 c called with ⟨five, _⟩ | ⟨_, _, making, read⟩
+  · have sited := (stmtEdges_sited measure ed edge).resolve_right (by
+      rintro ⟨kind, _, _, _, _, _, _, _, _, _, sole, made, _⟩
+      exact ordinary kind sole made)
+    rcases sited.1 c called with ⟨five, _⟩ | ⟨_, _, making, read⟩
     · rw [zero] at five
       cases five
     have byDecl := read.given measure making
@@ -113,7 +123,8 @@ theorem source_lands (found : src.fn? pt.fn = some f) (named : pt.fn = f.name) (
     (edge : ed ∈ symEdgesOf prm sp src f pt) (called : ed.call = some c) :
     Delivered prm sp src f pt t act dests entry resume ed c := by
   rcases symEdges_sited stands edge (.inl (by rw [called]; exact Option.some_ne_none _)) with
-    ⟨five, _⟩ | ⟨stage, stmt, _, _, rowed, _⟩ | ⟨xs, i, second, stage⟩
+    tail | ⟨five, _⟩ | ⟨stage, stmt, _, _, rowed, _⟩ | ⟨xs, i, second, stage⟩
+  · exact (own_execRow_finishes r (tail_row tail caller found named stands) ran).elim
   · unfold sourceRowOf at ran
     obtain ⟨_, _, eq⟩ := InPlaceCalls.sourceRow_joins five ran
     cases eq

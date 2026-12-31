@@ -47,40 +47,29 @@ theorem placed_moves (reads : R.Reads src) (caller : p.caller = none) (hf : f �
     (listed : (SPt.of p, before, info) ∈ (R.symbolic src).owedCalls) (moved : MovedAmong root before) {s e : Tree}
     (rowed : Rowed f p s0 s) (at_ : RowCall s e) :
     CallMoves (R.params src) (R.source src) (rowNames f p.pos s0) root f.name e := by
+  by_cases transfers : Transfers (R.params src) (R.source src) f.name e
+  · obtain ⟨ck, kids, marked, _⟩ := transfers
+    refine ⟨fun g as call => ?_, fun t ts inst => ?_⟩
+    · simp [callOf, kids, marked] at call
+    · rw [instance_unmarked inst kids] at marked
+      cases marked
   obtain ⟨_, _, _, ⟨dc, _, _, _, made, given⟩ | ⟨_, _, _, _, started⟩⟩ :=
-    placed_listed reads caller hf named stands ⟨s, rowed, at_⟩ listed (by rw [SPt.of_plain caller]; exact named)
+    placed_listed reads caller hf named stands ⟨s, rowed, at_⟩ (fun _ _ _ => transfers) listed (by rw [SPt.of_plain caller]; exact named)
       (by rw [SPt.of_plain caller])
   · exact declared_moves made (given.2.2.1 root moved)
   · exact started_moves started
 
-/-- Match the unnamed operands of the transfer with the arguments of
-the listed call. Ordinary declarations exclude the transfer mark. -/
-private theorem tail_operands {e : Tree} {as : List Tree} {dc : DeclaredCall (R.setting src)}
-    (made : declaredCall? (R.params src) (R.stateParams src) (R.source src) f.name e = some dc)
-    (args : tailArgs (R.params src) (R.source src) f e = some as) : dc.args.map (·.2) = as := by
-  unfold tailArgs at args
-  split at args
-  · rename_i ck kids
-    rw [declared_unmarked kids made] at args
-    cases args
-  · cases args
-
+/-- So does an operand of the transfer the row carries out. -/
 theorem transfer_moves (reads : R.Reads src) (caller : p.caller = none) (hf : f ∈ (R.source src).fns)
     (named : p.fn = f.name) (stands : stmtAt f.body p.pos = some s0)
     (listed : (SPt.of p, before, info) ∈ (R.symbolic src).owedCalls) (moved : MovedAmong root before) {s : Tree}
-    (rowed : Rowed f p s0 s) (e : Tree) (as : List Tree) (kind : s.prod = "return_stmt") (at_ : RowCall s e)
+    (rowed : TransferRow f p s0 s) (e : Tree) (as : List Tree) (kind : s.prod = "return_stmt") (at_ : RowCall s e)
     (args : tailArgs (R.params src) (R.source src) f e = some as) :
     ∃ a ∈ as, ArgMoves (R.params src) (R.source src) (rowNames f p.pos s0) root a := by
-  obtain ⟨_, s', rowed', ⟨dc, _, _, _, made, given⟩ | ⟨_, _, _, start, _⟩⟩ :=
-    placed_listed reads caller hf named stands ⟨s, rowed, at_⟩ listed (by rw [SPt.of_plain caller]; exact named)
-      (by rw [SPt.of_plain caller])
-  · obtain ⟨x, mem, moves⟩ := given.2.2.1 root moved
-    rw [← tail_operands (R := R) (src := src) made args]
-    exact ⟨x.2, List.mem_map_of_mem mem, moves⟩
-  · obtain rfl := (rowed_same rfl rowed rowed').1
-    cases start with
-    | bound is => simp [kind] at is
-    | alone is => simp [kind] at is
+  obtain ⟨_, _, dc, made, given⟩ := transfer_listed reads caller hf named stands rowed kind at_ (tail_transfers args) listed
+  obtain ⟨x, mem, moves⟩ := given.2.2.1 root moved
+  obtain rfl := Option.some.inj (args.symm.trans (declared_tail made).2.2.2)
+  exact ⟨x.2, List.mem_map_of_mem mem, moves⟩
 
 /-- So does the expression a stage of a result list evaluates. -/
 theorem stage_moves (reads : R.Reads src) (caller : p.caller = none) (hf : f ∈ (R.source src).fns)
@@ -135,6 +124,11 @@ theorem owed_moves (reads : R.Reads src) (caller : p.caller = none)
     exact Formed.found_fn reads hf
   have quiet : ∀ {ph : Nat} {row : Row SourcePt}, RowFinishes (BeginsNone ph) row → MovedRows.Taken (Place.binding act root) row :=
     fun h => .of_quiet (h.mono fun c h => by cases c <;> first | exact True.intro | exact h.elim)
+  by_cases joined : TransferAt (R.params src) (R.source src) f p s0
+  · obtain ⟨fuel, s, e, as, rewritten, kind, sole, args, row⟩ := joined.row caller fn_ stands act
+    rw [row]
+    exact taken_tailRow (transfer_moves reads caller hf named stands listed moved (.inr ⟨joined.1, rewritten⟩) e as kind
+      (.returned kind sole) args)
   unfold sourceRowOf sourceRowWith
   simp only [caller, fn_, at_]
   cases stage : listStage? (R.params src) (R.source src) p.fn pi.stmt p.phase with
@@ -149,7 +143,7 @@ theorem owed_moves (reads : R.Reads src) (caller : p.caller = none)
   | none =>
     dsimp only
     rw [st, named] at stage
-    have phase := phase stage
+    have phase := (phase stage).imp_left fun first => first.resolve_right joined
     cases parts : partMove? pi.scope pi.stmt with
     | none =>
       dsimp only
@@ -161,7 +155,7 @@ theorem owed_moves (reads : R.Reads src) (caller : p.caller = none)
           rw [sc, named, ← rowNames_whole parts']
           exact placed_moves reads caller hf named stands listed moved (.inl ⟨zero, parts', rfl⟩) at_
         rw [st, sc, ← rowNames_whole parts']
-        exact transfer_moves reads caller hf named stands listed moved (.inl ⟨zero, parts', rfl⟩)
+        exact transfer_moves reads caller hf named stands listed moved (.inl (.inl ⟨zero, parts', rfl⟩))
       · exact quiet (stmtRow_quiet (by rw [st]; exact later))
       · rw [parts'] at moves
         cases moves
@@ -182,7 +176,7 @@ theorem owed_moves (reads : R.Reads src) (caller : p.caller = none)
           rw [rowNames_moved parts', ← sc, ← named] at there
           exact there
         have there := transfer_moves reads caller hf named stands listed moved (s := m.stmt)
-          (.inr ⟨eleven, m, parts', rfl⟩)
+          (.inl (.inr ⟨eleven, m, parts', rfl⟩))
         rw [rowNames_moved parts', ← sc] at there
         exact there
 

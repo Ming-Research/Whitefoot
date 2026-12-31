@@ -57,6 +57,7 @@ theorem other_row (stands : stmtAt f.body pt.pos = some s0) (prod : s.prod = s0.
     (siteNone : spawnBinding? s = none)
     (zero : pt.phase ≠ 0) (one : pt.phase ≠ 1)
     (pack : pt.phase = 17 → (testKind? s).getD s.prod ≠ "return_stmt")
+    (join : pt.phase = 16 → (testKind? s).getD s.prod ≠ "return_stmt")
     (done_ : ¬ Finishing pt.phase)
     (rd : ActReads σ) (fuel : Nat) {e : SymEdge σ}
     (mem : e ∈ stmtEdges prm sp src f pt s rd fuel)
@@ -69,8 +70,8 @@ theorem other_row (stands : stmtAt f.body pt.pos = some s0) (prod : s.prod = s0.
   have empty : site = none := by simp only [site, siteNone]
   split at mem
   · exact test_away stands prod mem same need
-  generalize (testKind? s).getD s.prod = d at dispatch pack mem
-  generalize pt.phase = phase at zero one pack done_ mem
+  generalize (testKind? s).getD s.prod = d at dispatch pack join mem
+  generalize pt.phase = phase at zero one pack join done_ mem
   split at mem
   all_goals first
     | (exact List.not_mem_nil mem)
@@ -78,6 +79,7 @@ theorem other_row (stands : stmtAt f.body pt.pos = some s0) (prod : s.prod = s0.
     | (simp at zero; done)
     | (simp at one; done)
     | (simp at pack; done)
+    | (simp at join; done)
     | (simp at dispatch; done)
     | (simp [empty] at mem)
 
@@ -121,13 +123,15 @@ theorem statement_delivery (reads : StateReading src prm sp bound) (laws : State
       have many := packed last
       rw [back.kids, filter_back back.atoms, List.length_map] at many
       exact many
+    by_cases joined : pt.phase = 16
+    · exact return_joined ret record result joined rd fuel e mem need
     exact False.elim (other_row stands back.prod dispatch (exit_unspawned (.inl ret)) zero
-      (fun h => carried (.inr ⟨ret, h⟩)) (fun h => absurd h stage) finish rd fuel mem same need)
+      (fun h => carried (.inr ⟨ret, h⟩)) (fun h => absurd h stage) (fun h => absurd h joined) finish rd fuel mem same need)
   · by_cases phase : pt.phase = 0 ∨ pt.phase = 1
     · exact propagation_row laws wf stands kind (by rw [bind]; decide) prop alone record result phase rd fuel e mem need
     have unspawned := exit_unspawned (s := s) (.inr ⟨bind, by rw [prop]; rfl⟩)
     exact False.elim (other_row stands back.prod dispatch unspawned (fun h => phase (.inl h))
-      (fun h => phase (.inr h)) (fun _ => by rw [kind]; decide) finish rd fuel mem same need)
+      (fun h => phase (.inr h)) (fun _ => by rw [kind]; decide) (fun _ => by rw [kind]; decide) finish rd fuel mem same need)
 
 /-- A move that replaces a destructuring place cannot also propagate.
 For every actual exit the held statement recovers the original children. -/
