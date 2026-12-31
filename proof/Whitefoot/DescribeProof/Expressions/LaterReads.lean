@@ -3,6 +3,7 @@ module
 public import Whitefoot.DescribeProof.Expressions.FoundReads
 public import Whitefoot.DescribeProof.Expressions.StaysFound
 public import Whitefoot.DescribeProof.Forms.Taken
+public import Whitefoot.DescribeProof.Forms.Held
 
 /-!
 # A read at a place found before other reads (part L8, #2181)

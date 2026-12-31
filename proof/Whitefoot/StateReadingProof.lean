@@ -132,6 +132,11 @@ def rowKeyRead (prm : RowParams) (src : Source) (e : Tree) : Bool :=
 def borrowsPlain (prm : RowParams) (src : Source) (e : Tree) : Bool :=
   (valueOperands prm src e).all fun a => (borrowedOutright (atomExpr a)).isNone
 
+/-- Whether no expression of the function's returns borrows a place. -/
+def returnsOwned (f : SourceFn) : Bool :=
+  (statementsOf f).all fun x => x.2.stmt.prod != "return_stmt" ||
+    (x.2.stmt.kids.filter (·.prod == "expr")).all fun e => (borrowedOutright e).isNone
+
 /-- Whether an expression that constructs a value without a field writes none. -/
 def nullaryRead (prm : RowParams) (src : Source) (e : Tree) : Bool :=
   match e.kids with
@@ -173,6 +178,7 @@ structure ReadingFacts (src : Source) (prm : RowParams) (sp : SourceStateParams 
   literals : (src.decls.all fun d => d.tokens.all (literalRead sp)) = true
   rowKeys : (src.fns.all fun f => (typedExprs f).all fun p => rowKeyRead prm src p.2) = true
   borrows : (src.fns.all fun f => (typedExprs f).all fun p => borrowsPlain prm src p.2) = true
+  returned : src.fns.all returnsOwned = true
   nullary : (src.fns.all fun f => (typedExprs f).all fun p => nullaryRead prm src p.2) = true
   parts : partsDirect src = true
   copied : src.fns.all referencesCopied = true
@@ -284,6 +290,11 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
     have h := List.all_eq_true.mp (List.all_eq_true.mp facts.borrows f hf) x hx
     unfold borrowsPlain at h
     exact Option.isNone_iff_eq_none.1 (List.all_eq_true.1 h a ha)
+  returned := by
+    intro f hf x hx kind e he
+    have h := List.all_eq_true.mp (List.all_eq_true.mp facts.returned f hf) x hx
+    rw [kind, bne_self_eq_false, Bool.false_or, List.all_eq_true] at h
+    exact Option.isNone_iff_eq_none.1 (h e he)
   nullary := by
     intro f hf x hx ck tag kids target
     have h := List.all_eq_true.mp (List.all_eq_true.mp facts.nullary f hf) x hx
@@ -705,6 +716,7 @@ theorem firstCaseReadingFacts :
   literals := by decide +kernel
   rowKeys := by decide +kernel
   borrows := by decide +kernel
+  returned := by decide +kernel
   nullary := by decide +kernel
   parts := by decide +kernel
   copied := by decide +kernel
@@ -826,6 +838,7 @@ theorem secondCaseReadingFacts :
   literals := by decide +kernel
   rowKeys := by decide +kernel
   borrows := by decide +kernel
+  returned := by decide +kernel
   nullary := by decide +kernel
   parts := by decide +kernel
   copied := by decide +kernel

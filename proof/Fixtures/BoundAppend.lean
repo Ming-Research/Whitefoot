@@ -84,7 +84,7 @@ private instance (p : Place) (pre : Path) (i : Nat) (xs : Path) (a : ComparedPar
   unfold Branch
   split <;> infer_instance
 
-private def layoutCheck (a b : ComparedPart) : Bool :=
+def layoutCheck (a b : ComparedPart) : Bool :=
   if a.argument == b.argument && !a.descriptor && !b.descriptor && !a.contractRead && !b.contractRead &&
     (a.writes || b.writes) && !(a.declared.any fun x => b.declared.any fun y =>
       overlapAtEveryPosition x.declared y.declared) then
@@ -92,12 +92,17 @@ private def layoutCheck (a b : ComparedPart) : Bool :=
       component a ≠ component b)
   else true
 
-private def selects (a : ComparedPart) (f : CallEffect) : Bool :=
+section Transfer
+
+variable {α β : Type} [DecidableEq α] [TypeSys α] [ContractReads β]
+  (r : Realization α Nat) (input : Machine Nat) (actual formal : Boundary α β) (site : CallSite)
+
+def selects (a : ComparedPart) (f : CallEffect) : Bool :=
   (!a.writes || (!a.support && f.access.write)) &&
-    if a.support then call.standsAt m frame "main" 0 (f.access.path.upTo 0) &&
-      (call.selectedAt m frame "main" 0 (f.access.path.upTo 0)).any (·.storage == a.place)
-    else call.standsAt m frame "main" 0 f.access.path &&
-      (call.selectedAt m frame "main" 0 f.access.path).any fun z => z.places.any (·.covers a.place)
+    if a.support then r.standsAt input frame "main" 0 (f.access.path.upTo 0) &&
+      (r.selectedAt input frame "main" 0 (f.access.path.upTo 0)).any (·.storage == a.place)
+    else r.standsAt input frame "main" 0 f.access.path &&
+      (r.selectedAt input frame "main" 0 f.access.path).any fun z => z.places.any (·.covers a.place)
 
 private theorem any_true {α : Type} {o : Option α} {f : α → Bool} (h : o.any f = true) :
     ∃ x, o = some x ∧ f x = true := by
@@ -105,8 +110,9 @@ private theorem any_true {α : Type} {o : Option α} {f : α → Bool} (h : o.an
   | none => cases h
   | some x => exact ⟨x, rfl, h⟩
 
-private theorem selection {a : ComparedPart} {f : CallEffect} (h : selects a f = true) :
-    Selection call m frame "main" 0 a f := by
+omit [TypeSys α] in
+private theorem selection {a : ComparedPart} {f : CallEffect} (h : selects r input a f = true) :
+    Selection r input frame "main" 0 a f := by
   obtain ⟨write, at_⟩ := Bool.and_eq_true_iff.mp h
   refine ⟨fun w => ?_, fun supp => ?_, fun terminal => ?_⟩
   · simpa [w] using write
@@ -119,34 +125,24 @@ private theorem selection {a : ComparedPart} {f : CallEffect} (h : selects a f =
     obtain ⟨z, hz, mem⟩ := any_true sel
     exact ⟨z, .inl ⟨stands, hz⟩, List.any_eq_true.mp mem⟩
 
-private def trace (a : ComparedPart) (e : CallEffect) : Bool :=
-  (appendBoundary.params.findIdx? (·.name == a.argument) == some e.arg) &&
+def trace (a : ComparedPart) (e : CallEffect) : Bool :=
+  (actual.params.findIdx? (·.name == a.argument) == some e.arg) &&
   (!a.writes || e.access.write) &&
-  selects a e &&
-  (if a.contractRead then decide (e ∈ footprint appendBoundary through.args)
-   else decide (e ∈ appendBoundary.substRow through.args) &&
+  selects r input a e &&
+  (if a.contractRead then decide (e ∈ footprint actual site.args)
+   else decide (e ∈ actual.substRow site.args) &&
      a.declared.any fun d => e.declared.any (writtenAs d)) &&
-  (joinBoundary.substRow through.args ++ footprint joinBoundary through.args).all fun f =>
-    !covers e f || selects a f
+  (formal.substRow site.args ++ footprint formal site.args).all fun f =>
+    !covers e f || selects r input a f
 
-private def capacity : ComparedPart :=
-  { argument := "destination", place := (pl "w").below [Layout.cap], writes := false, contractRead := true }
-
-private def measureEffect (name : String) : CallEffect :=
-  ⟨0, ⟨false, { loc "w" with steps := [.measure name] }⟩, none⟩
-
-#guard (footprint appendBoundary through.args).contains (measureEffect "len")
-#guard trace capacity (measureEffect "cap")
-#guard !trace capacity (measureEffect "len")
-
-private theorem trace_sound {a : ComparedPart} {e : CallEffect} (h : trace a e = true) :
-    Origin appendBoundary through.args a e ∧ Selection call m frame "main" 0 a e ∧
-      ∀ f, FromEffect appendBoundary joinBoundary through.args a e f → Selection call m frame "main" 0 a f := by
+theorem trace_sound {a : ComparedPart} {e : CallEffect} (h : trace r input actual formal site a e = true) :
+    Origin actual site.args a e ∧ Selection r input frame "main" 0 a e ∧
+      ∀ f, FromEffect actual formal site.args a e f → Selection r input frame "main" 0 a f := by
   obtain ⟨h, all⟩ := Bool.and_eq_true_iff.mp h
   obtain ⟨h, kind⟩ := Bool.and_eq_true_iff.mp h
   obtain ⟨h, observed⟩ := Bool.and_eq_true_iff.mp h
   obtain ⟨arg, write⟩ := Bool.and_eq_true_iff.mp h
-  refine ⟨⟨eq_of_beq arg, fun row => ?_, fun clause => ?_, fun w => ?_⟩, selection observed, fun f hf => ?_⟩
+  refine ⟨⟨eq_of_beq arg, fun row => ?_, fun clause => ?_, fun w => ?_⟩, selection r input observed, fun f hf => ?_⟩
   · rw [ite_eq_right (by simp [row])] at kind
     obtain ⟨mem, rest⟩ := Bool.and_eq_true_iff.mp kind
     obtain ⟨d, hd, rest⟩ := any_true rest
@@ -155,13 +151,25 @@ private theorem trace_sound {a : ComparedPart} {e : CallEffect} (h : trace a e =
   · rw [ite_eq_left clause] at kind
     exact .inr (of_decide_eq_true kind)
   · simpa [w] using write
-  · have mem : f ∈ joinBoundary.substRow through.args ++ footprint joinBoundary through.args := by
+  · have mem : f ∈ formal.substRow site.args ++ footprint formal site.args := by
       cases c : a.contractRead with
       | true => exact (hf.clause c).2
       | false => exact List.mem_append_left _ (hf.row c).2.1
     have ok := List.all_eq_true.mp all f mem
-    apply selection
+    apply selection r input
     simpa only [hf.cover, Bool.not_true, Bool.false_or] using ok
+
+end Transfer
+
+private def capacity : ComparedPart :=
+  { argument := "destination", place := (pl "w").below [Layout.cap], writes := false, contractRead := true }
+
+private def measureEffect (name : String) : CallEffect :=
+  ⟨0, ⟨false, { loc "w" with steps := [.measure name] }⟩, none⟩
+
+#guard (footprint appendBoundary through.args).contains (measureEffect "len")
+#guard trace call m appendBoundary joinBoundary through capacity (measureEffect "cap")
+#guard !trace call m appendBoundary joinBoundary through capacity (measureEffect "len")
 
 /- The populated source contributes a filled-slot write and a length
 write. Its length word never appears as traversal support. -/
@@ -170,10 +178,12 @@ write. Its length word never appears as traversal support. -/
   (parts.any fun a => a.argument == "source" && a.writes && a.place == (pl "v").below [Layout.len]) &&
   !(parts.any fun a => a.argument == "source" && a.support && a.place == (pl "v").below [Layout.len])
 
-theorem internal_pairs : DescribeProof.EntryArguments.InternalPairs appendBoundary joinBoundary through
-    signature m.store values := by
-  have checked : (comparisonParts layout signature m.store values).any
-      (fun parts => parts.all fun a => parts.all (layoutCheck a)) = true := by decide +kernel
+theorem layout_sound {α β : Type} [TypeSys α] [ContractReads β]
+    {actual formal : Boundary α β} {site : CallSite} {σ : StateSetting} {sig : EntrySig σ}
+    {store : Store} {roots : List (RootEntry σ.toRelSetting)}
+    (checked : (comparisonParts σ sig store roots).any
+      (fun parts => parts.all fun a => parts.all (layoutCheck a)) = true) :
+    DescribeProof.EntryArguments.InternalPairs actual formal site sig store roots := by
   intro parts eq a ha b hb same da db ca cb wr decl _ _ _ _ _ _
   rw [eq, Option.any_some] at checked
   have ok := List.all_eq_true.mp (List.all_eq_true.mp checked a ha) b hb
@@ -182,23 +192,42 @@ theorem internal_pairs : DescribeProof.EntryArguments.InternalPairs appendBounda
   rw [ite_eq_left (by simp [same, da, db, ca, cb, writes, decl])] at ok
   exact .inr ⟨base a, [], component a, component b, [], [], of_decide_eq_true ok⟩
 
-private def evidence (parts : List ComparedPart) : Bool :=
-  parts.all fun a => a.descriptor ||
-    (appendBoundary.substRow through.args ++ footprint appendBoundary through.args).any (trace a)
+theorem internal_pairs : DescribeProof.EntryArguments.InternalPairs appendBoundary joinBoundary through
+    signature m.store values := layout_sound (by decide +kernel)
 
-theorem entered : comparedApart layout signature m.store values = true := by
-  have h : (comparisonParts layout signature m.store values).any evidence = true := by decide +kernel
+section Transfer
+
+variable {α β : Type} [DecidableEq α] [TypeSys α] [ContractReads β]
+
+def evidence (r : Realization α Nat) (input : Machine Nat) (actual formal : Boundary α β)
+    (site : CallSite) (parts : List ComparedPart) : Bool :=
+  parts.all fun a => a.descriptor ||
+    (actual.substRow site.args ++ footprint actual site.args).any (trace r input actual formal site a)
+
+theorem transferred {r : Realization α Nat} {input : Machine Nat} {actual formal : Boundary α β}
+    {site : CallSite} {args : List (String × Held)} {σ : StateSetting} {sig : EntrySig σ}
+    {store : Store} {roots : List (RootEntry σ.toRelSetting)}
+    (judged : ArgumentsApart r input frame "main" 0 site formal args)
+    (agreement : agrees actual formal site.args = true)
+    (inside : DescribeProof.EntryArguments.InternalPairs actual formal site sig store roots)
+    (h : (comparisonParts σ sig store roots).any (evidence r input actual formal site) = true) :
+    comparedApart σ sig store roots = true := by
   obtain ⟨parts, eq, each⟩ := any_true h
   unfold comparedApart
   rw [eq]
   show ComparedPart.separated (parts ++ []) = true
   rw [List.append_nil]
-  refine StateProof.SuppliedComparison.transfer (parts := parts) caller_judged refinement ?_ (internal_pairs parts eq)
+  refine StateProof.SuppliedComparison.transfer (parts := parts) judged agreement ?_ (inside parts eq)
   intro a ha nd
   have traceExists := List.all_eq_true.mp each a ha
   rw [nd, Bool.false_or] at traceExists
   obtain ⟨e, _, he⟩ := List.any_eq_true.mp traceExists
-  exact ⟨e, trace_sound he⟩
+  exact ⟨e, trace_sound r input actual formal site he⟩
+
+end Transfer
+
+theorem entered : comparedApart layout signature m.store values = true :=
+  transferred caller_judged refinement internal_pairs (by decide +kernel)
 
 /-! ## The other internal pair, in insert_at
 
