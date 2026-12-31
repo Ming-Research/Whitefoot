@@ -122,6 +122,21 @@ theorem WindowTransfer.nonempty {c : Ctx Ty} {a b : AState Ty} {h : Holder Ty}
   rw [nil] at resolved
   contradiction
 
+/-- The source operation and its input within a node. This part of the
+correspondence can be checked before the row finishes. -/
+def WindowIn (c : Ctx Ty) (input : AState Ty) (evs : List (Ev Ty))
+    (ts : List Place) (support : RefSupport) (a : AState Ty) (x : RPlace Ty)
+    (ty : Ty) (change : WindowChange) (xl : Loc Ty) (val : Valuation) (s : Store) (act : ActId) : Prop :=
+    ∃ left ev right f args writes prior rest, evs = left ++ ev :: right ∧
+      ((∃ dests tail, ev = .call f args writes dests tail) ∨ (∃ p, ev = .update p f args writes)) ∧
+      windowChanges c writes = prior ++ (x,ty,change)::rest ∧
+      let entry := left.foldl (fun state op => (evStep c state op).1) input
+      let afterArgs := (RowEditEvents.argsFrom c args entry []).1
+      a = prior.foldl (RowEditEvents.windowStepFn c) (writes.foldl (writeEffect c) afterArgs) ∧
+      xl ∈ resolve a x ∧ ∃ q, locHolds c.tc val s act xl [q] none = true ∧
+        ((∃ base, support.base = some base ∧ base.toPlace = q) ∨
+          ∃ p ∈ ts, intoWindowAt q p = true)
+
 /-- Anchor a substituted call to its first emitted event, independently
 of whether any access writes the entire window. The index of the change
 fixes the input of its own fold step. -/
@@ -133,15 +148,7 @@ def WindowAt {R : Reader} (w : Witness R) (src : SourceProgram) (code : Started 
   ∃ n st fr input evs, n < j ∧ CheckedRow w src code env ms n st fr c input evs ∧
     idx = (ms n).trace.size ∧ (ms (n+1)).trace[idx]? = some e ∧ e.strand = st.id ∧
     val = w.ownVal (ms n) fr ∧ s = (ms n).store ∧ act = fr.act ∧
-    ∃ left ev right f args writes prior rest, evs = left ++ ev :: right ∧
-      ((∃ dests tail, ev = .call f args writes dests tail) ∨ (∃ p, ev = .update p f args writes)) ∧
-      windowChanges c writes = prior ++ (x,ty,change)::rest ∧
-      let entry := left.foldl (fun state op => (evStep c state op).1) input
-      let afterArgs := (RowEditEvents.argsFrom c args entry []).1
-      a = prior.foldl (RowEditEvents.windowStepFn c) (writes.foldl (writeEffect c) afterArgs) ∧
-      xl ∈ resolve a x ∧ ∃ q, locHolds c.tc val s act xl [q] none = true ∧
-        ((∃ base, support.base = some base ∧ base.toPlace = q) ∨
-          ∃ p ∈ ts, intoWindowAt q p = true)
+    WindowIn c input evs ts support a x ty change xl val s act
 
 #print axioms matchAt
 #print axioms WindowTransfer.noDirect

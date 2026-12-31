@@ -269,25 +269,45 @@ theorem finishes_passed {Q : Control SourcePt → Prop} {t : CallTarget} {hs : L
     exact hk _ ⟨hs, xs, passed, rfl⟩
   · exact .outside _
 
+/-- Keep the successful binding of these actual arguments until the
+consumer of the host control has compared its values and write list. -/
+theorem finishes_enterTarget {Q : Control SourcePt → Prop} {t : CallTarget} {ts : List Tree}
+    (found : instanceOf? prm src caller none e = some (t, ts)) {hs : List Held} {dest : Place}
+    {resume : Option SourcePt}
+    (supplied : ∀ entry args r, resume = some r → Enters prm src caller false e entry args → Q (.call entry args [dest] r))
+    (host : ∀ fn writes xs r, t.kind = .host fn writes false → passArgs t.params hs = .ok xs →
+      Q (.host fn (hs.filterMap fun | .owned v => some v | _ => none) t.waits dest
+        (writes.flatMap fun x => (((boundArgs (referencesOf t.params) xs).lookup x).bind
+          (·.targets)).getD []) r))
+    (endsHere : ∀ fn values status, HostRow prm src caller e fn true true →
+      Q (.endExecution fn values status (some dest))) :
+    RowFinishes Q (enterTarget (fun q _ => q) t hs dest resume) := by
+  unfold enterTarget withPassed
+  split
+  · rename_i xs passed
+    cases resume with
+    | none => exact .outside _
+    | some r =>
+      cases kind : t.kind with
+      | supplied entry =>
+        exact .finish _ (supplied _ _ r rfl (enters_instance found kind ⟨hs, xs, passed, rfl⟩))
+      | host fn writes ends =>
+        cases ends with
+        | false => exact .finish _ (host fn writes xs r kind passed)
+        | true =>
+          simp only [↓reduceIte]
+          split
+          · exact .finish _ (endsHere _ _ _ ⟨t, ts, writes, found, kind, by simp⟩)
+          · exact .outside _
+  · exact .outside _
+
 theorem called_enterTarget {t : CallTarget} {ts : List Tree}
     (found : instanceOf? prm src caller none e = some (t, ts)) (at_ : RowCall s e) {hs : List Held} {dest : Place}
     {resume : Option SourcePt} :
-    RowFinishes (Called prm src caller ph s) (enterTarget (fun q _ => q) t hs dest resume) := by
-  unfold enterTarget
-  refine finishes_passed fun args binds => ?_
-  cases resume with
-  | none => exact .outside _
-  | some r =>
-    cases kind : t.kind with
-    | supplied entry => exact .finish _ ⟨e, at_, enters_instance found kind binds⟩
-    | host fn writes ends =>
-      cases ends with
-      | false => exact .finish _ ⟨e, at_, t, ts, writes, found, kind, fun _ => rfl⟩
-      | true =>
-        simp only [↓reduceIte]
-        split
-        · exact .finish _ ⟨e, at_, t, ts, writes, found, kind, by simp⟩
-        · exact .outside _
+    RowFinishes (Called prm src caller ph s) (enterTarget (fun q _ => q) t hs dest resume) :=
+  finishes_enterTarget found (fun _ _ _ _ h => ⟨e, at_, h⟩)
+    (fun _ writes _ _ kind _ => ⟨e, at_, t, ts, writes, found, kind, fun _ => rfl⟩)
+    (fun _ _ _ h => ⟨e, at_, h⟩)
 
 theorem called_targetRow {t : CallTarget} (at_ : RowCall s e)
     {ts : List Tree} (found : instanceOf? prm src caller none e = some (t, ts)) {dest : Place}
@@ -577,18 +597,10 @@ theorem listRow_called {es : List Tree} {i : Nat} {second : Bool} :
       · split
         · rename_i t as found
           refine RowFinishes.of_withAtoms fun hs => ?_
-          unfold enterTarget
-          refine finishes_passed fun args binds => ?_
-          cases kind : t.kind with
-          | supplied entry => exact .finish _ ⟨e', listed, enters_instance found kind binds, rfl, rfl⟩
-          | host fn writes ends =>
-            cases ends with
-            | false => exact .finish _ ⟨e', listed, t, as, writes, found, kind, fun _ => rfl⟩
-            | true =>
-              simp only [↓reduceIte]
-              split
-              · exact .finish _ ⟨e', listed, t, as, writes, found, kind, by simp⟩
-              · exact .outside _
+          exact finishes_enterTarget found
+            (fun _ _ _ go h => ⟨e', listed, h, rfl, (Option.some.inj go).symm⟩)
+            (fun _ writes _ _ kind _ => ⟨e', listed, t, as, writes, found, kind, fun _ => rfl⟩)
+            (fun _ _ _ h => ⟨e', listed, h⟩)
         · split
           · exact RowFinishes.of_withAtom fun h =>
               finishes_apply (fun _ _ _ => True.intro) fun _ => True.intro
