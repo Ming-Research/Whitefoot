@@ -299,6 +299,7 @@ public import Whitefoot.StateProof.Exit
 public import Whitefoot.StateProof.CarriedOwed
 public import Whitefoot.StateProof.Invariant
 public import Whitefoot.StateProof.Compose
+public import Whitefoot.StateProof.Components
 public import Whitefoot.StateProof.Described
 public import Whitefoot.StateProof.Untouched
 public import Whitefoot.StateProof.RunConstants
