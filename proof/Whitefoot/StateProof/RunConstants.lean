@@ -54,6 +54,11 @@ theorem acts_keepConstants {st : State σ} {acts : List (Act σ)} {a a' : Arriva
     obtain ⟨⟨_, v, _, hv, _, _, ht, _⟩, he, hk⟩ := ih hw
     obtain ⟨he', hk'⟩ := act_keepsConstants ht
     exact ⟨⟨v, hv⟩, he.trans he', fun x ty k hx => (hk' x ty k hx).trans (hk x ty k hx)⟩
+  | known st act acts a a' a'' prior y g out _ _ _ ih =>
+    intro w hw
+    obtain ⟨⟨_, ⟨v, _, hv, _, _, ht, _⟩, _⟩, he, hk⟩ := ih hw
+    obtain ⟨he', hk'⟩ := act_keepsConstants ht
+    exact ⟨⟨v, hv⟩, he.trans he', fun x ty k hx => (hk' x ty k hx).trans (hk x ty k hx)⟩
 
 /-- At every arrival of a run that some valuation reaches, the stores hold the
 named constants as the setting folds them, where each arrival of a run with

@@ -979,6 +979,12 @@ theorem Inv.path {c : C} {env : Env} (path : Reaches c env m n) (h : Inv m) : In
   | refl => exact h
   | step _ _ _ _ first _ ih => exact ih (Inv.step h first).next
 
+/-- A step of a run leaves the lives of objects and the steps strands owe as a
+step of the machine does. -/
+theorem Inv.goes {Ty : Type} {R : SeqRun C P Ty} {src : StepSource} (h : Inv m) (step : R.Steps m src n) : Rel m n :=
+  StepWalk.goes (relWalk R.code R.env src.concerns) (relHost src.concerns) h.rel rfl rfl step
+    (fun _ _ k => k.same rfl rfl) fun _ _ _ _ _ _ => h.rel.install fun _ mem => by cases mem
+
 /-- Leading object cleanup is read from the object records. An owed
 release keeps its classification when the strand's write holdings have a
 handle counted while it runs. -/
@@ -1126,7 +1132,7 @@ at `n`. -/
 def DeadStays (m n : Machine P) : Prop :=
   ∀ o b, m.obj? o = some b → b.live = false → ∃ b', n.obj? o = some b' ∧ b'.live = false
 
-private theorem Life.deadStays (l : Life m n) : DeadStays m n := by
+theorem Life.deadStays (l : Life m n) : DeadStays m n := by
   intro o b hb d
   have g := l o
   rw [hb] at g
@@ -1174,12 +1180,11 @@ theorem close_ended {w : List ObjId} {p d : Place} {qs : List Pending}
 
 /-- The entries an end of life that a strand owes queues name only objects
 whose life has ended. -/
-theorem endOfLife_ended (path : Reaches c env (Machine.start c) m) {x : Strand P}
+theorem endOfLife_ended (inv : Inv m) {x : Strand P}
     (hx : x ∈ m.strands) {o : ObjId} {r : Option Place} {rest : List Pending}
     (hp : x.pending = Pending.endOfLife o r :: rest) {qs : List Pending}
     (h : Kernel.endOfLife m s o r = .ok (n, qs)) :
     DeadStays m n ∧ ∀ e ∈ qs, EndedEntry n e := by
-  have inv := Inv.path path (Inv.start c)
   have zero : Zero m o :=
     inv.owes x hx (.endOfLife o r) (by rw [hp]; exact List.mem_cons_self)
   obtain ⟨_, life, ends⟩ := end_life zero h
@@ -1282,5 +1287,18 @@ theorem memberOtherSteps : MemberOtherSteps := by
   obtain ⟨x, hx, active, _⟩ := (steps m next src before.reached h (.refl _) state).stepping
   exact memberKept before.reached (before.faithful.counted m ⟨before.reached, .refl _⟩) state h hx active mem
     taken (concerns_ne state h still mem taken ne) current
+
+/-! ## At a machine of a run -/
+
+section
+variable {C P Ty : Type} [Code C P] {R : SeqRun C P Ty} {m m' : Machine P}
+
+theorem SeqRun.At.owes (h : R.At m) : OtherStep.Inv m :=
+  h.invariant OtherStep.Inv (OtherStep.Inv.start R.code) fun _ _ _ here old goes => (old.goes (here.steps goes)).next
+
+theorem SeqRun.At.deadStays {src : StepSource} (h : R.At m) (goes : R.Goes m src m') : OtherStep.DeadStays m m' :=
+  (h.owes.goes (h.steps goes)).life.deadStays
+
+end
 
 end Kernel

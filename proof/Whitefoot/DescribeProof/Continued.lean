@@ -87,7 +87,7 @@ theorem move_on (move : Move c new fs md gs md') (on : GoesOnAt act Q md fs) (kn
   | inOrder _ all =>
     refine goes_run fun g there own => ?_
     rcases List.mem_append.1 there with there | there
-    · exact (opened (all g there).2.2 own).elim
+    · exact (opened (all g there).2.2.1 own).elim
     · rcases List.mem_cons.1 there with rfl | there
       · exact (apart rfl _ _ rfl own).elim
       · exact on.below g there own
@@ -107,8 +107,8 @@ theorem row_on {f : Frame P} {ctl : Control P} (move : RowMove new ctl f fs gs m
   have below : ∀ g ∈ fs, g.act = f.act → g.point ∈ ctl.continuations := fun g there own =>
     absurd own (others g there)
   cases move with
-  | next mem => exact goes_head (fun _ => mem) below
-  | enter mem goes _ _ _ =>
+  | next mem _ => exact goes_head (fun _ => mem) below
+  | enter mem goes _ _ _ _ =>
     refine goes_head (fun _ => ?_) below
     rw [goes]
     exact mem
@@ -121,7 +121,7 @@ theorem row_on {f : Frame P} {ctl : Control P} (move : RowMove new ctl f fs gs m
   | inOrder eq all =>
     refine goes_run fun g there own => ?_
     rcases List.mem_append.1 there with there | there
-    · exact (opened (all g there).2.2 own).elim
+    · exact (opened (all g there).2.2.1 own).elim
     · rcases List.mem_cons.1 there with rfl | there
       · rw [eq]
         exact List.mem_cons_self
@@ -146,7 +146,7 @@ theorem strand_listed (reach : Reaches R.code R.env (Machine.start R.code) m) {x
   exact strand?_of_nodup (strandIds_nodup reach) mem
 
 /-- After the step of its row an activation goes on where the row's control says. -/
-theorem goes_row (reach : R.Reached m) (found : m.strand? s = some st) (due : st.pending = []) (mode : st.mode = .run)
+theorem goes_row (reach : R.run.Reached m) (found : m.strand? s = some st) (due : st.pending = []) (mode : st.mode = .run)
     {g : Frame P} {callers : List (Frame P)} (frames : st.frames = g :: callers) {store : Store}
     {events : List RowEvent} {ctl : Control P}
     (row : execRow st.reach (Code.rowAt R.code g.point g.act) m.store [] = .ok store events ctl)
@@ -166,8 +166,8 @@ theorem goes_row (reach : R.Reached m) (found : m.strand? s = some st) (due : st
     rw [frames]
     exact List.mem_cons_self
   have known : ¬ ¬ FrameStep.Allocated m g.act := fun no => no
-    ((FrameStep.inv_reaches reach.2.2.1 (FrameStep.inv_start _)).acts _
-      (frameActivationsExist C P R.code R.env m s st reach.2.2.1 found g own))
+    (reach.2.2.1.inv.acts _
+      (frameActivationsExist C P R.code R.env m s st (Realized.run_at.mp reach.2.2.1) found g own))
   have others : ∀ k ∈ callers, k.act ≠ g.act := by
     have order := StackOrder.activationOrder reach listed
     rw [frames] at order
@@ -178,9 +178,9 @@ theorem goes_row (reach : R.Reached m) (found : m.strand? s = some st) (due : st
   rcases control_ran (c := R.code) (new := fun a => ¬ FrameStep.Allocated m a)
       (st := { st with steps := st.steps + 1 }) frames mode ⟨_, _, _, _, row⟩ (fun a no al => no
         ⟨by rw [ReplaySteps.rowMachine_counts]; exact al.1, FrameStep.reservedGrow al.2 fun y =>
-          Nat.le_of_eq (by rw [ReplaySteps.rowMachine_counts])⟩) control X there with old | ⟨moved, _⟩ | born
+          Nat.le_of_eq (by rw [ReplaySteps.rowMachine_counts])⟩) control X there with old | ⟨moved, _⟩ | ⟨born, _⟩
   · rw [ReplaySteps.rowMachine_strands] at old
-    exact absurd (here.trans (strand_listed reach.2.2.1 old id_).symm) changed
+    exact absurd (here.trans (strand_listed (Realized.run_at.mp reach.2.2.1) old id_).symm) changed
   · exact row_on moved known others
   · exact born_on born known
 
@@ -217,7 +217,7 @@ theorem goes_since {Q : P → Prop} {x : Machine P} {later : List (Machine P)} (
       simp only [List.length_cons] at this
       omega
     have reached := newest_reached ex
-    refine ⟨FrameReach.allocated_grows (FrameStep.inv_reaches reach.2.2.1 (FrameStep.inv_start _)) step old, ?_⟩
+    refine ⟨FrameReach.allocated_grows reach.2.2.1.inv step old, ?_⟩
     by_cases host : from_ = .host s
     · subst host
       obtain ⟨z, k, dest, writes, next, _, hz, mem, id_, _, mode, strands⟩ := HostCalls.produced_strands step
@@ -230,7 +230,7 @@ theorem goes_since {Q : P → Prop} {x : Machine P} {later : List (Machine P)} (
     · subst mine
       by_cases head : st1.mode = .run ∧ ∃ g rest, st1.frames = g :: rest ∧ g.act = act
       · obtain ⟨mode, g, rest, frames, own⟩ := head
-        obtain ⟨st2, found', mode', frames', _⟩ := own_step reach agreed found mode frames (waits g own) step
+        obtain ⟨st2, found', mode', frames', _⟩ := own_step (R := R.run) reach agreed found mode frames (waits g own) step
         refine ⟨st2, found', ?_⟩
         rw [mode, frames] at on
         rw [mode', frames']
@@ -246,7 +246,7 @@ theorem goes_since {Q : P → Prop} {x : Machine P} {later : List (Machine P)} (
         rcases strand_moves (c := R.code) (new := fun a => ¬ FrameStep.Allocated y0 a) found
             (fun _ no _ _ _ => no) raw X there with same | ⟨move, _⟩ | born
         · obtain rfl := Option.some.inj
-            (found.symm.trans (strand_listed reach.2.2.1 same (ExitOthers.strand_id here)))
+            (found.symm.trans (strand_listed (Realized.run_at.mp reach.2.2.1) same (ExitOthers.strand_id here)))
           exact on
         · exact move_on move on (fun no => no old) fun mode g rest frames own =>
             head ⟨mode, g, rest, frames, own⟩
@@ -283,17 +283,17 @@ theorem next_point_any {w : Witness R} {permits : HostPermits} {m : Machine Sour
     by_cases same : from_ = .strand s
     · subst same
       exact step
-    · have away := not_supplied (R := w.realized src env start received) running (ready_away left.2.1 running) step
-      exact absurd (record_kept (R := w.realized src env start received) owned running same away step live1) changed
+    · have away := not_supplied (R := (w.realized src env start received).run) running (ready_away left.2.1 running) step
+      exact absurd (record_kept (R := (w.realized src env start received).run) owned running same away step live1) changed
   obtain ⟨store, events, ctl, row⟩ :=
     row_ran (newest_reached (execution_suffix (m :: prior) made earlier ex sub0)) step live1 left.2.1 running changed
   refine ⟨n1, strand, store, events, ctl, sub, mine, live1, running, row, ?_⟩
   obtain ⟨st1, found1, on1⟩ :=
     goes_row (R := w.realized src env start received) owned running due mode frames row mine changed
   have known : FrameStep.Allocated n1 g.act := by
-    refine FrameReach.allocated_grows (FrameStep.inv_reaches owned.2.2.1 (FrameStep.inv_start _)) step ?_
-    refine (FrameStep.inv_reaches owned.2.2.1 (FrameStep.inv_start _)).acts _
-      (frameActivationsExist _ _ (R.started src start received) env made s strand owned.2.2.1 running g ?_)
+    refine FrameReach.allocated_grows owned.2.2.1.inv step ?_
+    refine owned.2.2.1.inv.acts _
+      (frameActivationsExist _ _ (R.started src start received) env made s strand (Realized.run_at.mp owned.2.2.1) running g ?_)
     rw [frames]
     exact List.mem_cons_self
   obtain ⟨_, st2, found2, on2⟩ :=

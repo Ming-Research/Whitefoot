@@ -34,7 +34,7 @@ variable {R : Reader} {src : SourceProgram}
 
 /-- A call continuation may supply a result name. Its target is unknown,
 so the typing clause for temporaries starts vacuously in that case. -/
-theorem transfer_points (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
+theorem Ordinary.transfer_points (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
     (plain : R.NoLengthReferences src ∧ R.NoEntrySelections src)
     (step : P → TypesStep R src) {p : SPt} {S : State (R.setting src)} {acts : List (Act (R.setting src))}
     (mem : (p, some S, acts) ∈ (R.symbolic src).transfers (R.derives src))
@@ -42,7 +42,7 @@ theorem transfer_points (know : FormalsApart.RunsKnown R src) (accepts : R.Accep
     (taken : ActsTaken (R.setting src) S acts a b prior out)
     (start : ∀ v, prior v → CoversUnder (R.setting src) S a v → AtPoint P S v a) :
     ∀ w, out w → CoversUnder (R.setting src) (S.applyAll acts) b w → AtPoint P (S.applyAll acts) w b := by
-  obtain ⟨made, kept, unknown, init⟩ := transfer_kept know accepts plain mem
+  obtain ⟨made, kept, unknown, init⟩ := Ordinary.transfer_kept know accepts plain mem
   have each : ∀ pre act post, acts = pre ++ act :: post →
       StepAt (fun T u c xs => P → TypedWith T u c xs) (S.applyAll pre) act := by
     intro pre act post eq xs well formed coded ok c d v w cover lasts was from_ after hp
@@ -61,7 +61,7 @@ theorem transfer_points (know : FormalsApart.RunsKnown R src) (accepts : R.Accep
     taken wf kept each begin_ w hw cw
   exact ⟨⟨A, al⟩, fun hp => (typed hp).1⟩
 
-theorem incoming_points (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
+theorem Ordinary.incoming_points (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
     (plain : R.NoLengthReferences src ∧ R.NoEntrySelections src)
     (step : P → TypesStep R src) {p q : SPt} {S : State (R.setting src)} {acts : List (Act (R.setting src))}
     (into : Formed.TransfersInto (R.symbolic src) p acts q) (state : R.stateAt src p = some S)
@@ -74,20 +74,24 @@ theorem incoming_points (know : FormalsApart.RunsKnown R src) (accepts : R.Accep
     exact start S state
   change (p, R.stateAt src p, acts) ∈ _ at mem
   rw [state] at mem
-  exact transfer_points know accepts plain step mem (know.states p S state) taken (start S state)
+  exact Ordinary.transfer_points know accepts plain step mem (know.states p S state) taken (start S state)
 
 theorem entry_points {w : Witness R} {permits : HostPermits}
     {env : Env} {start : EntryStart} {received : start.Formed}
     (h : DescribePremises w permits src env start received) (free : RaceFreeRuns (R.started src start received) env)
     {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (ex : Execution (R.started src start received) env (m :: prior))
-    (know : FormalsApart.RunsKnown R src) (ways : KeepsWays R src env start m prior)
+    (know : FormalsApart.RunsKnown R src) (enters : EntersLed R src (m :: prior))
     {s : StrandId} {act : ActId} {p : SPt} {sig : EntrySig (R.setting src)} {a : ArrivalAt (R.setting src)}
     (into : SymCode.into (R.symbolic src) p = .entry sig) (arrival : EntryArrival (R.setting src) sig a)
     (begins : R.BeginsAt src s act (m :: prior) p a) :
     HoldsInState R src (AtPoint P) p a (fun _ => True) := by
   intro S state v hv cover
+<<<<<<< 6c9d83c1c266a7e79d2bc069bc311f24b2409bf9
   obtain ⟨A, al, _⟩ := entry_holds h free ex know ways into arrival begins S state v hv cover
+=======
+  obtain ⟨A, al, _⟩ := entry_holds h free noTail ex know enters into arrival begins S state v hv cover
+>>>>>>> de7dcff8b2
   exact ⟨⟨A, al⟩, fun _ => typed_entry_holds know into arrival S state v hv cover⟩
 
 theorem settled_points (know : FormalsApart.RunsKnown R src)

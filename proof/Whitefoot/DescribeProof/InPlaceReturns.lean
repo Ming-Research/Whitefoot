@@ -123,12 +123,12 @@ private theorem jump_plain {w : Witness R} {permits : HostPermits} {env : Env}
     by_cases same : from_ = .strand s
     · subst same
       exact step
-    · have away := not_supplied (R := w.realized src env entryStart received) row.running
+    · have away := not_supplied (R := (w.realized src env entryStart received).run) row.running
         (ready_away row.ready row.running) step
-      exact absurd (record_kept (R := w.realized src env entryStart received) owned row.running same away step live) changed
-  have taken : (w.realized src env entryStart received).StepFrom made s strand n :=
+      exact absurd (record_kept (R := (w.realized src env entryStart received).run) owned row.running same away step live) changed
+  have taken : (w.realized src env entryStart received).run.StepFrom made s strand n :=
     ⟨owned, run.agree, row.running, mine, run.share, run,
-      (h.suffix so.execution sub).edge (by_ := .strand s) owned.2.2.1 mine⟩
+      (h.suffix so.execution sub).edge (by_ := .strand s) (Realized.run_at.mp owned.2.2.1) mine, mine⟩
   obtain ⟨_, st, found, going, pending, mode, callers, frames⟩ := id row.ready
   have same := Option.some.inj (found.symm.trans row.running)
   subst st

@@ -13,20 +13,20 @@ namespace CallScope
 
 open Strands
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m u : Machine P}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m u : Machine P}
   {sid : StrandId} {st : Strand P} {f : Frame P} {t : Store} {evs : List RowEvent} {fn : Nat}
   {chosen : Place → Prop} {b : Body Ty} {w : Call}
 
-omit [DecidableEq Ty] in
-theorem reaches_of_above {s : StrandId} {d : Nat} (path : ReachesAbove R.code R.env s d m u) :
-    Reaches R.code R.env m u := by
+omit [Code C P] [DecidableEq Ty] in
+theorem reaches_of_above {s : StrandId} {d : Nat} (path : R.PassesAbove s d m u) :
+    R.Passes m u := by
   induction path with
   | refl => exact .refl _
   | step _ _ _ src step _ _ ih => exact .step _ _ _ src step ih
 
 private theorem duration (hb : R.prog[w.fn]? = some b) (live : Live w R chosen b m)
-    (path : ReachesAbove R.code R.env w.strand w.depth m u)
-    (start : Reaches R.code R.env (Machine.start R.code) m) (h : R.Reached u) :
+    (path : R.PassesAbove w.strand w.depth m u)
+    (start : R.At m) (h : R.Reached u) :
     Live w R chosen b u := by
   induction path with
   | refl => exact live
@@ -34,6 +34,9 @@ private theorem duration (hb : R.prog[w.fn]? = some b) (live : Live w R chosen b
     have here : R.Reached m := h.earlier start (reaches_of_above (.step _ _ _ src step deep rest))
     have deep : Deep w m'.strands := fun y hy => deep y hy
     refine ih ?_ (start.tail step) h
+    cases start.steps step with
+    | shift sh => exact shiftStep start live sh deep
+    | honest step =>
     cases src with
     | strand s =>
       have byStep : stepBy R.code R.env m s = some m' := step
@@ -101,22 +104,22 @@ it writes at (`CallWritten`). -/
 theorem begun {m₀ m₁ : Machine P} {s : StrandId} {st₀ : Strand P} {g₀ : Frame P} {fn' j' : Nat} {store₀ : Store}
     {evs₀ : List RowEvent} {entry resume : P} {args : List (String × Held)} {dests : List Place} {b' : Body Ty}
     {node' : Node Ty} {e : Ev Ty} {callee : Nat} {writes : List (RPlace Ty)}
-    (run₀ : RunningFrame R.code R.env m₀ s st₀ g₀) (point₀ : R.nodeOf g₀.point = some (fn', j'))
+    (run₀ : R.Running m₀ s st₀ g₀) (point₀ : R.nodeOf g₀.point = some (fn', j'))
     (row : R.result m₀ st₀ g₀ = .ok store₀ evs₀ (.call entry args dests resume))
     (hb' : R.prog[fn']? = some b') (hn' : b'.nodes[j']? = some node') (last : node'.evs.getLast? = some e)
-    (called : e.callee = some (callee, writes)) (step : stepBy R.code R.env m₀ s = some m₁)
+    (called : e.callee = some (callee, writes)) (step : R.Goes m₀ (.strand s) m₁)
     (after : R.Reached m₁) :
     ∃ (st₁ : Strand P) (f₁ : Frame P) (b : Body Ty) (_ : 0 < f₁.act.2), m₁.strand? s = some st₁ ∧
       st₁.frames.head? = some f₁ ∧ R.prog[callee]? = some b ∧
       f₁.act = (g₀.origin, (m₀.counts g₀.origin).acts) ∧
       Fixed ⟨s, st₀.frames.length, f₁.act, callee⟩ R
         (CallWritten R.tc (R.val m₀ g₀) store₀ g₀.act args writes b) b m₁ := by
-  have before : R.Reached m₀ := after.before (src := .strand s) run₀.1 step
+  have before : R.Reached m₀ := after.before (src := .strand s) run₀.1.1 step
   obtain ⟨st₁, f₁, b, hs, hf, size, point, hb, _, bound, fresh, stacks, selected⟩ :=
-    entry_places_selected before.1 run₀ point₀ row hb' hn' last called step
+    entry_places_selected before.1 run₀ point₀ row hb' hn' last called (SeqRun.At.ran run₀ step)
   have pos : 0 < f₁.act.2 := by
     rw [fresh]
-    exact (FrameStep.inv_reaches run₀.1 (FrameStep.inv_start R.code)).first _
+    exact run₀.1.1.inv.first _
   refine ⟨st₁, f₁, b, pos, hs, hf, hb, fresh, ?_⟩
   refine initial (w := ⟨s, st₀.frames.length, f₁.act, callee⟩) before hs hf size point
     rfl fresh stacks ?_ ?_
@@ -142,7 +145,7 @@ theorem begun {m₀ m₁ : Machine P} {s : StrandId} {st₀ : Strand P} {g₀ : 
 
 omit [DecidableEq Ty] in
 private theorem finish {j : Nat} (live : Live w R chosen b m)
-    (run : RunningFrame R.code R.env m w.strand st f) (point : R.nodeOf f.point = some (fn, j))
+    (run : R.Running m w.strand st f) (point : R.nodeOf f.point = some (fn, j))
     (len : st.frames.length = w.depth + 1) :
     fn = w.fn ∧ Within chosen b f.act m.store := by
   obtain ⟨_, within, ⟨y, hy, above, a, below, shape, size, _, _, eq, k, here⟩, _⟩ := live
@@ -163,12 +166,12 @@ end CallScope
 open CallScope in
 /-- OWN-9 and EFF-5. Each external write of the callee is covered by
 a declared path selected in the store and valuation of the original call. -/
-theorem callAliasing : CallAliasing := by
+theorem SeqRun.callAliasing : SeqRun.CallAliasing := by
   intro C P Ty _ _ R m₀ m₁ m s st₀ st g₀ f fn' j' fn j store₀ evs₀ entry resume args dests
     b' node' e callee writes run₀ point₀ row hb' hn' last called step path hr run len
     store evs ctl res a ha hw ho
-  have reach := Realized.reached_of_premises hr.1
-  have started : Reaches R.code R.env (Machine.start R.code) m₁ := run₀.1.tail (s := .strand s) step
+  have reach := SeqRun.reached_of_premises hr.1
+  have started : R.At m₁ := run₀.1.1.tail step
   have after : R.Reached m₁ := reach.earlier started (reaches_of_above path)
   obtain ⟨st₁, f₁, b, _, _, _, hb, _, start⟩ := begun run₀ point₀ row hb' hn' last called step after
   let w : Call := ⟨s, st₀.frames.length, f₁.act, callee⟩

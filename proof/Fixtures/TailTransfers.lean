@@ -283,7 +283,7 @@ def unformed (L : Lowered) : List String :=
 premises beside the form, and the parts of the form a program misses. -/
 def verdict (L : Lowered) : Bool × List String × List String :=
   (accepted cells L.pr L.prog && programArgsApart cells L.pr L.prog &&
-    entryHasNoParameter L.prog && entryReturnsOne L.prog, premisesMissed L, unformed L)
+    entryHasNoParameter L.prog, premisesMissed L, unformed L)
 
 #eval expectEq "nestedScopes's verdict" (verdict nestedScopes) (true, [], [])
 #eval expectEq "a self-tail call passing a reference to a local"

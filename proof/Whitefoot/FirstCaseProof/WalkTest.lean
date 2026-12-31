@@ -41,15 +41,17 @@ each object's end of life comes after the ends of its handles and before the
 end, the trace has no race, its events of `firstCaseOrder` come in order, and
 the shared state held 1 and later 2. -/
 def firstCaseEndsWell (p : Nat) (m : Machine SourcePt) : Bool :=
-  decide (m.ended = some (.owned (exitStatusValue 0))) && lifeEndsBeforeEnd m.trace.toList &&
+  decide (m.ended = some [(.owned (exitStatusValue 0))]) && lifeEndsBeforeEnd m.trace.toList &&
     !racesE m.trace.toList && eventsInOrder m.trace.toList firstCaseOrder && decide (p = 2)
 
 /-- Whether a machine records its trace, the step of every running frame
-realizes its node of `firstCaseBodies`, and every object a strand's atomic
-statement holds or has begun on lives. -/
+realizes its node of `firstCaseBodies`, every object a strand's atomic
+statement holds or has begun on lives, and every frame stands at a point of
+the source, no member's. -/
 def firstCaseRealized (m : Machine SourcePt) : Bool :=
   m.record && realizedAt firstCaseCode firstCaseCells firstCaseBodies firstCaseNoFacts firstCaseNodeOf
-    firstCaseValues firstCaseIns m && statementObjectsLiveB m
+    firstCaseValues firstCaseIns m && statementObjectsLiveB m &&
+    m.strands.all fun st => st.frames.all (·.point.caller.isNone)
 
 /-- The test at each machine: `checked`, that a step of the root context
 keeps the started context that waits at its guard (`childKeptAt`), and that
@@ -77,14 +79,20 @@ theorem firstCaseNode_realized : ∀ x, firstCaseNode x = true →
         firstCaseIns x = true := by
   intro x hx
   simp only [firstCaseNode, firstCaseRealized, Bool.and_eq_true] at hx
-  exact ⟨(checked_parts x hx.1.1).1, hx.2.1.1, hx.2.1.2⟩
+  exact ⟨(checked_parts x hx.1.1).1, hx.2.1.1.1, hx.2.1.1.2⟩
 
 /-- What the test at each machine says of the objects atomic statements hold
 or have begun on. -/
 theorem firstCaseNode_live : ∀ x, firstCaseNode x = true → statementObjectsLiveB x = true := by
   intro x hx
   simp only [firstCaseNode, firstCaseRealized, Bool.and_eq_true] at hx
-  exact hx.2.2
+  exact hx.2.1.2
+
+/-- What the test at each machine says of where its frames stand. -/
+theorem firstCaseNode_plain : ∀ x, firstCaseNode x = true → ∀ st ∈ x.strands, ∀ f ∈ st.frames, f.point.caller = none := by
+  intro x hx st mem f frame
+  simp only [firstCaseNode, firstCaseRealized, Bool.and_eq_true] at hx
+  exact Option.isNone_iff_eq_none.mp (List.all_eq_true.mp (List.all_eq_true.mp hx.2.2 st mem) f frame)
 
 /-- The number of steps the walk is given. The longest execution takes 36
 (`research/investigations/places-and-progress/FIRST-CASE.md`). -/
@@ -113,7 +121,7 @@ def firstCaseEndsTyped (a : Created String) (m : Machine SourcePt) : Bool :=
 /-- What the test where no source has a step gives the safety. -/
 theorem firstCaseEndsWell_safety {p : Nat} {m : Machine SourcePt}
     (h : firstCaseEndsWell p m = true) :
-    m.ended = some (.owned (exitStatusValue 0)) ∧ lifeEndsBeforeEnd m.trace.toList = true ∧
+    m.ended = some [(.owned (exitStatusValue 0))] ∧ lifeEndsBeforeEnd m.trace.toList = true ∧
       racesE m.trace.toList = false := by
   simp only [firstCaseEndsWell, Bool.and_eq_true, decide_eq_true_eq] at h
   refine ⟨h.1.1.1.1, h.1.1.1.2, ?_⟩
@@ -136,7 +144,7 @@ theorem firstCaseEndTest_typed {a : Nat × Created String} {m : Machine SourcePt
 /-- What the test where no source has a step gives the progress. -/
 theorem firstCaseEndsWell_progress {p : Nat} {m : Machine SourcePt}
     (h : firstCaseEndsWell p m = true) :
-    m.ended = some (.owned (exitStatusValue 0)) ∧
+    m.ended = some [(.owned (exitStatusValue 0))] ∧
       eventsInOrder m.trace.toList firstCaseOrder = true ∧ p = 2 := by
   simp only [firstCaseEndsWell, Bool.and_eq_true, decide_eq_true_eq] at h
   exact ⟨h.1.1.1.1, h.1.2, h.2⟩

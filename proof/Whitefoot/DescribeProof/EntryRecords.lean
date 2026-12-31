@@ -123,10 +123,8 @@ theorem recorded_numbered {w : Witness R} {permits : HostPermits} {m : Machine S
   have here : f ∈ st.frames := by
     rw [frames]
     exact List.mem_cons_self
-  have reserved := (FrameStep.inv_reaches reach (FrameStep.inv_start (R.started src start received))).frames st mem f here
-  rw [StackOrder.frameOrigin owned mem f here] at reserved
   rw [← same, read]
-  exact numbered_later before m made earlier ex sub ⟨StackOrder.counted owned mem here, reserved⟩
+  exact numbered_later before m made earlier ex sub (owned.2.2.1.allocated mem here)
 
 /-! ## Each activation of a running machine -/
 
@@ -479,6 +477,7 @@ theorem record_outside {w : Witness R} {permits : HostPermits} {s : StrandId} {a
       recordOf R src (m :: prior) s a = some r → OutsideRefs r.entry a
   | [], m, h, ex, r, record => by
     have entry := entry_start ex record
+<<<<<<< 6c9d83c1c266a7e79d2bc069bc311f24b2409bf9
     have begun : m = Machine.start (R.started src start received) := ex
     have record' : (recordsAt (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens
         [m]).bind (·.get (s, a)) = some r := record
@@ -581,6 +580,60 @@ theorem outside_since_ready {w : Witness R} {permits : HostPermits} {m made : Ma
   dsimp only
   rw [record]
   exact outside
+=======
+    rw [read_ready h ready, id] at record
+    refine ⟨r, by rw [act] at record ⊢; exact record, fun x v ts get refs => ?_⟩
+    rw [entry, begun] at get
+    rw [act]
+    have outside : ∀ q : Place, q ∈ ts ∨ q ∈ v.support.places → outsideAct start.act q = true := fun q mem =>
+      admitted_outside (Machine.start_admits (EntryStart.mem_of_lookup get) refs mem)
+    exact ⟨List.all_eq_true.mpr fun q mem => outside q (.inl mem), List.all_eq_true.mpr fun q mem => outside q (.inr mem)⟩
+  | m0 :: before, m, h, noTail, ex, live, y, hy, g, hg => by
+    obtain ⟨⟨from_, step⟩, earlier⟩ := execution_tail ex
+    have reach := newest_reached ex
+    have runs0 := h.earlier ex (List.suffix_refl _)
+    have owned0 := runs0.source.bare
+    have old : ∀ a : ActId, BegunFrames.Had m0 a →
+        ∃ r, recordOf R src (m :: m0 :: before) a.1 a = some r ∧ OutsideRefs r.entry a := by
+      rintro _ ⟨x, hx, g0, hg0, rfl⟩
+      obtain ⟨r, record, outside⟩ := frames_recorded before m0 runs0.toLandsAt
+        (fun n later sub => noTail n later (sub.trans (List.suffix_cons _ _))) earlier (running_of_stepAt step)
+        x hx g0 hg0
+      obtain ⟨r', record', entry⟩ := entry_kept ex record
+      exact ⟨r', record', by rw [entry]; exact outside⟩
+    have stays : ∀ {s : StrandId} {st : Strand SourcePt} {f : Frame SourcePt} {u : Store} {es : List RowEvent}
+        {entry : SourcePt} {args : List (String × Held)} {rel : List (Place × (Owned → List ObjId))},
+        (w.realized src env start received).run.Running m0 s st f →
+        st.completed = false →
+        (w.realized src env start received).result m0 st f ≠ .ok u es (.tail entry args rel) := by
+      intro s st f u es entry args rel run goes res
+      obtain ⟨_, live0, found, owes, mode, rest, frames⟩ := run
+      have row : RanRow (R.started src start received) m0 s st f rest u es (.tail entry args rel) :=
+        { ready := ⟨live0, st, found, goes, owes, mode, rest, frames⟩, found, frames, ran := res }
+      exact noTail m0 before (List.suffix_refl _) row
+    rcases BegunFrames.step_frames owned0 stays step y hy with all | ⟨g', rest, eq, mode, owes, goes, new, inside⟩
+    · exact old _ (all g hg)
+    · rw [eq] at hg
+      rcases List.mem_cons.mp hg with here | later
+      · rw [here]
+        have ready : Ready m y.id g' := ready_of_mem (strandIds_nodup reach) hy live goes owes mode eq
+        have read := read_ready h ready
+        have none_ : recordOf R src (m0 :: before) y.id g'.readAct = none := by
+          cases record : recordOf R src (m0 :: before) y.id g'.readAct with
+          | none => rfl
+          | some r =>
+            have numbered := recorded_numbered runs0.toLandsAt earlier record
+            rw [read] at numbered
+            exact absurd numbered new
+        obtain ⟨r, record, entry⟩ := entry_first ex none_ ready
+        have id : y.id = g'.act.1 :=
+          (ExitHistory.frame_ids h.landed.arrived live hy g' (by rw [eq]; exact List.mem_cons_self)).symm
+        rw [read, id] at record
+        refine ⟨r, record, fun x v ts get refs => ?_⟩
+        rw [entry] at get
+        exact BegunFrames.begun_outside owned0 h.landed.arrived step live new get refs
+      · exact old _ (inside g later)
+>>>>>>> de7dcff8b2
 
 /-- The reading of a frame that executes a row next has an entry store that
 holds no reference of the activation's bindings into itself. -/

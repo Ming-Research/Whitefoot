@@ -216,7 +216,7 @@ private def stateRoot : String := referentName (binderName "value" [3, 0, 0, 0])
     [picked c.code {} 4000 (Machine.start c.code), passedAtCompletion c.code].flatMap fun ms =>
       let trace := (ms.getLast?.map (·.trace.toList)).getD []
       let other := fun (m : Machine SourcePt) => m.strands.any fun st => st.id != [] && !st.holding.isEmpty
-      problem ((ms.getLast?.bind (·.ended)).bind Fixture.statusOf == some 7) "the waiting context did not read 7" ++
+      problem ((ms.getLast?.bind (·.ended)).bind Fixture.resultStatus == some 7) "the waiting context did not read 7" ++
         problem (ms.any (rootAt (leaver 12)) && ms.any (rootAt (leaver 13))) "the run passes no completion" ++
         problem (ms.all fun m => !rootAt (leaver 12) m || (holds m [] && !other m))
           "the object is not held up to the completion" ++
@@ -354,6 +354,74 @@ private def Tried.problems (t : Tried) (without : Option SourcePt := none) : Lis
     let (run, code) := t.problems
     (run.take 2 ++ code).map (s!"{t.what}: " ++ ·)
 
+/-- Follow the failing propagation with and without a whole join. -/
+private def savedFailureInterval (t : Tried) : Option (List String) := do
+  let starts := t.starts
+  let tree ← DeclaredPlaces.treeOf t.text
+  let c : SourceCodeK := { source := readSource tree, params := triedParams }
+  let pos : SPos := [if starts then 2 else 1] ++ (if t.outside then [] else [0, 1])
+  let savedPoint := sp "tried" pos (if t.outside then 14 else 12)
+  let throughSave := stepUntil c [] (rootAt savedPoint) 100 (Machine.start c)
+  let before ← throughSave.dropLast.getLast?
+  let saved ← throughSave.getLast?
+  let st ← saved.strand? []
+  let fr ← st.frames.head?
+  let [dest] := fr.dests | none
+  let q := st.reached (Place.binding fr.act (hiddenName "ret0" pos))
+  let operandName := if t.ofCall then hiddenName "result" pos else binderName "given" [0]
+  let operand := st.reached (Place.binding fr.act operandName)
+  let failure ← before.store.get? operand
+  let joining := fun (m : Machine SourcePt) => (m.strand? []).any fun s =>
+    match s.mode with
+    | .joining ids _ next => ids == [[0]] && next == sp "tried" pos 9
+    | _ => false
+  let (afterSave, waitProblems) ← if starts then do
+    let throughJoin := stepUntil c [] joining 100 saved
+    let waiting ← throughJoin.getLast?
+    let childSteps := stepUntil c [0] (fun _ => false) 100 waiting
+    let completed ← childSteps.getLast?
+    let afterSave := thenBy (thenBy throughJoin (fun _ => childSteps)) (picked c {} 100)
+    pure (afterSave, problem (joining waiting && childSteps.length > 1 && (completed.strand? [0]).any (·.completed))
+      "the child did not run to completion while the parent waited")
+  else
+    let afterSave := picked c {} 100 saved
+    let at_ := fun phase m => rootAt (sp "tried" pos phase) m
+    pure (afterSave, problem ((afterSave.zip afterSave.tail).any (fun (m, n) => at_ 13 m && at_ 9 n))
+      "the atomic exit did not go straight from phase 13 to phase 9" ++
+      problem (afterSave.all (!at_ 14 ·)) "the run entered phase 14 without a start")
+  let touches := fun (e : Event) => match e.kind with
+    | .access a => a.place.overlaps q
+    | _ => false
+  let pairs := afterSave.zip afterSave.tail
+  let interval := pairs.takeWhile fun (before, _) =>
+    !rootAt (sp "tried" pos 4) before || (before.strand? []).any (fun s => !s.pending.isEmpty)
+  let (sink, returned) ← pairs[interval.length]?
+  let atRelease := st.reached (Place.binding fr.act "cell")
+  let release := fun (e : Event) => match e.kind with
+    | .access a => e.strand == [] && a.kind == .consume && a.place == atRelease
+    | _ => false
+  let intervening := interval.flatMap fun (m, n) => stepEvents m n
+  let final ← afterSave.getLast?
+  pure <| problem (rootAt savedPoint saved && saved.store.get? q == some failure &&
+      (stepEvents before saved).any touches) "the forwarding step did not save the original failure" ++
+    waitProblems ++
+    problem (if starts then eventsInOrder intervening [rootEvent (.join [0]), release]
+      else intervening.any release && intervening.all (fun e => !rootEvent (.join [0]) e))
+      "the join or release events differ from the expected path" ++
+    problem (intervening.all (!touches ·) && interval.all (fun (m, n) =>
+      m.store.acts.contains fr.act && n.store.acts.contains fr.act)) "the interval touched the result or ended its activation" ++
+    problem (sink.store.get? q == some failure && (stepEvents sink returned).any touches &&
+      returned.store.get? (st.reached dest) == some failure && final.ended.bind Fixture.resultStatus == some 0)
+      "the sink did not take the saved failure and deliver it to the caller"
+
+#eval expectNone "a saved failure is untouched while its child runs and its releases finish" <|
+  (savedFailureInterval { n := 0, seen := 6, code := 9, ofCall := false, starts := true }).getD
+    ["the execution did not reach the return sink"]
+
+#eval expectNone "a saved failure leaves atomic directly for phase 9 without a start" <|
+  (savedFailureInterval { n := 0, seen := 6, code := 9, ofCall := false, starts := false }).getD
+    ["the execution did not reach the return sink"]
+
 -- Without its edge from any of its points, a propagated failure is found by
 -- the run's comparison and by the check of the code.
 #eval expectNone "a propagated failure without an edge is found" <|
@@ -393,6 +461,9 @@ private def ordinary := mainOf (before := ["fn idle() -> result: unit pure waits
 
 /-- Move the propagation before the block. Failure skips every write in it. -/
 private def outsideFailure : Tried := { n := 0, seen := 3, code := 9, ofCall := true, starts := true, outside := true }
+
+#eval expectNone "a resumed propagation saves before the standalone join and returns the original failure" <|
+  (savedFailureInterval outsideFailure).getD ["the execution did not reach the return sink"]
 
 #eval expectNone "a failed propagation joins before releasing cell" <|
   let (run, code) := outsideFailure.problems
@@ -491,7 +562,7 @@ private def nestedStarts := mainOf
           (m.strand? first).any (·.completed) && (m.strand? last).any (!·.completed) &&
           roots.all (fun r => (m.store.root? r).isSome) &&
           (stepBy c.code {} m []).isNone) "one child left but the result or a handle is missing, or main can step" ++
-        problem (ms.getLast?.any fun m => m.ended.bind Fixture.statusOf == some 7 &&
+        problem (ms.getLast?.any fun m => m.ended.bind Fixture.resultStatus == some 7 &&
           let events := m.trace.toList
           let order := [rootEvent (.join [0]), rootEvent (.join [1]), consume inner, consume outer,
             rootEvent (.endOfLife ([], 0) false)]

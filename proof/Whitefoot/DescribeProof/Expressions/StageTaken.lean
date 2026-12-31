@@ -38,7 +38,7 @@ theorem stage_at (H : Known w permits src env start received m prior) (ready : R
   rw [fn_]
   simp only [two, launch, leave, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
 
-theorem stage_taken (borrows : HostArgumentBorrowsPresent) (H : Known w permits src env start received m prior)
+theorem stage_taken (borrows : HostArgumentBorrowsPresent) (matchHost : HostReferencesMatch) (H : Known w permits src env start received m prior)
     (described : R.Described src env start (m :: prior)) (ready : Ready m s f)
     (found : m.strand? s = some strand) (mem : fn ∈ (R.source src).fns)
     (call : StageCall R src f.point fn rd fuel written e dc before info)
@@ -51,7 +51,8 @@ theorem stage_taken (borrows : HostArgumentBorrowsPresent) (H : Known w permits 
   obtain ⟨pi, es, i, second, stmt, next, pos, stage, item, stmtRead, first, rows⟩ := call.row
   obtain ⟨whole, shape⟩ := rows f.readAct
   have row := (stage_at H ready found call.found call.phase (siteless ran evaluates)).trans whole
-  obtain ⟨tree, reading⟩ := call.reading
+  obtain ⟨tree, reading, source⟩ := call.reading
+  have origin : RowOrigin R src f fn rd f.point.pos written e := source.origin reading
   obtain ⟨nm, result, site, args⟩ := call.args
   have declared := call.declared
   have made := CallEdges.given_of (CallEdges.rowReads_measure reading) (CallEdges.declared_of declared) args
@@ -70,7 +71,7 @@ theorem stage_taken (borrows : HostArgumentBorrowsPresent) (H : Known w permits 
       (act := f.readAct) (fuel' := pi.fuel) (g := g) (as := dc.args) (dests := [listSlot f.readAct i])
       (resume := some next)
     have ends := (arguments_read H ready found call.found reading state stands listed
-      (fun n hn => typed n (sub n hn)) args (full.trans walk) rest
+      (fun n hn => typed n (sub n hn)) (fun n hn => call_origins origin kids n (sub n hn)) args (full.trans walk) rest
       (entered_present H ready found ran fuel' fin (full.trans walk) rest)).ok ran
     exact entered_arguments H ready found state listed hg ⟨_, _, _, _, dc, made⟩ (made.callee.trans callee) ran ends
   · have inst' := inst
@@ -79,7 +80,7 @@ theorem stage_taken (borrows : HostArgumentBorrowsPresent) (H : Known w permits 
       unfold InstanceExpression
       rw [stage]
       exact ⟨rfl, item⟩) inst'
-    refine instance_read borrows H described ready found mem call.found reading state stands listed call.inside
+    refine instance_read borrows matchHost H described ready found mem call.found reading state stands listed call.inside origin
       declared inst count args stmtRead ⟨pi, pos, ?_⟩ (dest := listSlot f.readAct i) (resume := some next) ?_ ran
     · rw [stage]
       exact ⟨rfl, rfl, e, item, .target none_ inst'⟩
@@ -110,7 +111,7 @@ theorem stage_taken (borrows : HostArgumentBorrowsPresent) (H : Known w permits 
         exact fired
       refine ⟨?_, ?_, ?_, ?_, noTail⟩
       · rintro entry args dest resume rfl
-        obtain ⟨e', is, enters⟩ := fired
+        obtain ⟨e', is, enters, _⟩ := fired
         obtain rfl := same is
         exact CallShape.not_entered kids resolved enters
       · rintro entry args dest next walk rfl
@@ -123,7 +124,7 @@ theorem stage_taken (borrows : HostArgumentBorrowsPresent) (H : Known w permits 
         obtain ⟨e', is, host⟩ := fired
         obtain rfl := same is
         exact CallShape.not_hosted kids resolved host.calls
-    exact operation_read H ready found mem call.found reading state stands listed stmtRead first call.inside
+    exact operation_read H ready found mem call.found reading state stands listed stmtRead first call.inside origin
       (by rw [call.name]; exact declared) runs kids (by rw [callee]; exact resolved) args full ends ran
 
 end Kernel.DescribeProof.CallTaken

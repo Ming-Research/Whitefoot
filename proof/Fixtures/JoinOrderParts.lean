@@ -29,14 +29,14 @@ theorem joinTransfers (launch : MemberJoinLaunch) (available : MemberJoinAvailab
     (memberJoinOrder_of begun paths inputs objects segments storage sources)
 
 theorem atOneJoin {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q}
-    {den : Denotes Q} {T : Place → Owned → Prop} {m : Machine P} {y : StrandId} {k : MemberKey}
+    {den : Denotes Q} {T : CellDomain} {m : Machine P} {y : StrandId} {k : MemberKey}
     {st : Strand P} {b : MemberSite P} {ids : List StrandId} {n start after next : Machine P}
     {t : Strand P} (replay : MemberJoinReplay)
     (inputs : MemberJoinInputs) (objects : MemberJoinObjects) (storage : MemberJoinStorage)
     (sources : MemberChildSources)
     (ctx : JoinOrderInputs c env J V den T m y k st b ids n start after next t) :
     ∃ u s, (∀ x : CellPart, b.Uses c env x →
-        x.family.CopyChain (T x.cell) (returnedCopies m.store ids x)
+        x.family.CopyChain (T x) (returnedCopies m.store ids x)
           (m.store.get? (st.reached x.cell)) (u.store.get? (st.reached x.cell))) ∧
       (∀ o, y <+: o → m.counts o = u.counts o) ∧ u.strand? y = some s ∧ MemberControl next u t s ∧
       ((∀ x : CellPart, b.Uses c env x →

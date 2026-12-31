@@ -21,7 +21,7 @@ namespace ReorderRuns
 
 open ReorderItems ReorderTree SerialOrder StrandTrace LateSteps ReorderPairs StepCounts
 
-variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place → Owned → Prop}
+variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : CellDomain}
   {b m n q u v k : Machine P} {a s t z : StrandId} {i j : Item} {w sl tl : List Item} {r : Strand P}
   {who : StrandId → Prop}
 

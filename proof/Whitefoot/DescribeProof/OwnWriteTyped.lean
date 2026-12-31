@@ -5,6 +5,7 @@ import Whitefoot.DescribeProof.ReferencesSelect.WalksKept
 import Whitefoot.DescribeProof.WritesFollow
 import Whitefoot.StateProof.PlacesSeen
 import Whitefoot.StateProof.WholeTyped
+import Whitefoot.WriteBackStatements
 
 /-!
 # What a state observes after a row's own write is typed (part L8, #2010)
@@ -470,6 +471,50 @@ theorem tyOf_newest {S T : State σ} {n : SNode σ} (nodes : T.nodes = n :: S.no
     exact List.find?_cons_of_pos (by simp)
   exact (congrArg (Option.map SNode.ty) found).trans rfl
 
+/-- The new binding holds a value of its type and its placement preserves
+all earlier observations. This also applies to a returned value. -/
+theorem declare_typed (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed = true)
+    {y root x ver : String} (formed : (Act.declare y root x ver : Act σ).formedIn st = true)
+    {a a1 : ArrivalAt σ} {v : SValuation} (cover : CoversUnder σ st a v) (rooted : st.formalsRooted = true)
+    {p : Place} {h : Option Held} (at_p : a.place root = some p)
+    (content : h = contentIn (evalAll σ v st) (st.canon x)) (stands : ValueTyped st v x)
+    (put : a.store.put p h = some a1.store) (entry : a1.entry = a.entry) (place : a1.place = a.place)
+    (apart : FreshPlacement st a p) : StoreTyped σ (st.perform (.declare y root x ver)) a1 := by
+  have new := declared_new formed
+  have fresh : st.fresh ver = true := by
+    have fresh : (st.fresh ver && st.placementFresh root && st.readsVal x) = true := formed
+    simp only [Bool.and_eq_true] at fresh
+    exact fresh.1.1
+  have unnamed : st.has ver = false := (Extend.fresh_name fresh).new
+  obtain ⟨ty, hty, nodes, roots, _, _, hknown, names⟩ := declare_state formed
+  have wf' := (Identities.perform_ok laws wf formed).2
+  have older : ∀ z, st.has z = true → (st.perform (.declare y root x ver)).tyOf z = st.tyOf z := fun z hz =>
+    tyOf_older nodes fun e => by
+      have e : ver = z := e
+      rw [← e, unnamed] at hz
+      cases hz
+  refine storeTyped_of fun r u mem => ⟨Growing.wf_rootVer wf' _ mem, ?_⟩
+  rw [roots] at mem
+  rcases List.mem_cons.1 mem with eq | mem
+  · cases eq
+    have none_ : (st.perform (.declare y root x ver)).formal? root = none := by
+      rw [formal?_eq, names]
+      simp
+    unfold RootTyped
+    rw [none_]
+    intro p' g ty' hp hg ht
+    rw [place, at_p] at hp
+    obtain rfl := Option.some.inj hp
+    rw [get?_put_self put] at hg
+    obtain rfl := Option.some.inj ((tyOf_newest nodes).symm.trans ht)
+    exact stands g ty (content.symm.trans hg) hty
+  · obtain ⟨mem, _⟩ := List.mem_filter.1 mem
+    have has := has_of_isVer (Growing.wf_rootVer wf _ mem)
+    exact typed_moved (declared_formal? hknown names (new _ mem)) (older u has)
+      (fun d hd x hx => older _ (parameters_held cover rooted mem hd x (List.mem_cons_of_mem _ hx)).1)
+      (typed_kept laws cover rooted (except := fun _ => false)
+        (readsKept_fresh cover apart put _) entry place mem rfl)
+
 end Stores
 
 /-! ## The row's write -/
@@ -491,6 +536,134 @@ theorem held_typed {σ : StateSetting} {S : State σ} {a : ArrivalAt σ} {v : SV
   rw [none_] at agree
   exact fun c hc => agree.2.1 c ty hc hty
 
+/-- A row and a return obtain separation differently. Once the target
+is typed, the other roots keep their typed observations in either case. -/
+theorem write_typed_of_apart {σ : StateSetting} {st : State σ} {a a1 : ArrivalAt σ}
+    (laws : StateLaws σ) (wf : st.WellFormed = true) (rooted : st.formalsRooted = true)
+    {act : Act σ} (formed : act.formedIn st = true) {v : SValuation} (cover : CoversUnder σ st a v)
+    {p : Place} {h : Option Held} (at_ : WrittenAt st v a p h act)
+    {r0 : String} (into : WritesInto st v r0 act) (put : a.store.put p h = some a1.store)
+    (apart : PlaceApart st a r0 p) (entry : a1.entry = a.entry) (place : a1.place = a.place)
+    (target : ∀ old, (r0, old) ∈ st.roots → st.rootVer r0 = some old → RootTyped st a1 r0 old) :
+    StoreTyped σ (st.perform act) a1 := by
+  obtain ⟨u, old, ty, p0, q, _, _, _, W⟩ := written_wrote laws wf cover formed at_ into put
+  have params : ∀ r u, (r, u) ∈ st.roots → ∀ d, st.formal? r = some d → ∀ x ∈ d.params,
+      (st.perform act).tyOf (entryVerName x) = st.tyOf (entryVerName x) := fun r u mem d hd x hx =>
+    W.same.types _ (parameters_held cover rooted mem hd x (List.mem_cons_of_mem _ hx)).1
+  have formal := Growing.formal?_of_eq W.rooted.known W.rooted.names
+  refine storeTyped_of fun r ver mem => ⟨W.wf.rootsVer _ mem, ?_⟩
+  by_cases same : r = r0
+  · subst same
+    have mem0 := mem_of_lookup _ W.rootVer
+    exact typed_moved (formal r) ((W.mine _ mem rfl).1.trans W.oldTy.symm) (params r old mem0) (target old mem0 W.rootVer)
+  · obtain ⟨u', mem', _, ty'⟩ := W.others _ mem same
+    exact typed_moved (formal r) (ty'.trans (W.same.types u' (has_of_isVer (Growing.wf_rootVer wf _ mem'))))
+      (params r u' mem')
+      (typed_kept laws cover rooted (readsKept_put laws cover (inputs_held cover rooted r0) put apart) entry place mem'
+        (beq_eq_false_iff_ne.2 same))
+
+/-- Type the target of a direct write using its path from an ordinary binding. -/
+theorem direct_typed {σ : StateSetting} {st : State σ} {a a1 : ArrivalAt σ}
+    (laws : StateLaws σ) (wf : st.WellFormed = true) {v : SValuation} (cover : CoversUnder σ st a v)
+    {root ver : String} {path : SPath} {wk : WriteKind} {p : Place} {h : Option Held}
+    (none_ : st.formal? root = none) (known : (Act.write root path wk ver : Act σ).WritesTyped st)
+    (at_ : WrittenAt st v a p h (.write root path wk ver))
+    (whole : wk = .consumed → path = []) (value : ∀ x, wk = .value x → ValueTyped st v x)
+    (put : a.store.put p h = some a1.store) (place : a1.place = a.place)
+    (old : String) (mem : (root, old) ∈ st.roots) (hold : st.rootVer root = some old) :
+    RootTyped st a1 root old := by
+  obtain ⟨goes, gives⟩ := at_
+  obtain ⟨p0, hp0, _⟩ := cover.2.2.2.1 (root, old) mem
+  obtain ⟨ty, hty⟩ := tyOf_of_has (has_of_isVer (Growing.wf_rootVer wf _ mem))
+  obtain ⟨q, tq, rfl, way, pathed, present, bare⟩ := write_led laws cover none_ mem hold hty hp0 goes
+  cases wk with
+  | effect => exact False.elim known
+  | consumed =>
+    obtain rfl := bare (whole rfl)
+    have gone : h = none := gives
+    rw [gone, PlacesSeen.below_nil] at put
+    unfold RootTyped
+    rw [none_]
+    intro p c _ hp hg _
+    rw [place, show a.place root = some p0 from hp0] at hp
+    obtain rfl := Option.some.inj hp
+    rw [get?_put_self put] at hg
+    cases hg
+  | value x =>
+    obtain ⟨content, some_⟩ := gives
+    obtain ⟨c, rfl⟩ := Option.isSome_iff_exists.1 some_
+    have typed : st.versionType root path = some tq := by
+      obtain ⟨n', v', hn, kind⟩ := Extend.isVer_iff.1 (Growing.wf_rootVer wf _ mem)
+      have ty' : n'.ty = ty := Option.some.inj ((Extend.tyOf_of_node? hn).symm.trans hty)
+      unfold State.versionType
+      rw [hold, Option.bind_some, show st.node? old = some n' from hn]
+      obtain ⟨name, k, t⟩ := n'
+      have kind : k = .ver v' := kind
+      subst kind
+      have ty' : t = ty := ty'
+      subst ty'
+      exact pathed
+    exact own_written laws none_ hp0 hty (held_typed cover mem none_ hp0 hty) put place way present
+      (value x rfl c tq content.symm (known tq typed))
+
+theorem through_typed {σ : StateSetting} {st : State σ} {a a1 : ArrivalAt σ}
+    (laws : StateLaws σ) (wf : st.WellFormed = true) {v : SValuation} (cover : CoversUnder σ st a v)
+    (rooted : st.formalsRooted = true) {ref x ver : String} {path : SPath} {p : Place} {g : Held} {t : RefTarget}
+    (goes : throughPlace σ st v a.store ref t path = some p)
+    (known : (Act.through ref path (.value x) ver : Act σ).WritesTyped st)
+    (content : some g = contentIn (evalAll σ v st) (st.canon x)) (value : ValueTyped st v x)
+    (owned : ∃ w, g = .owned w) (storage : TargetStorage st a v ref t.root) (regions : TargetRegions st a t.root)
+    (put : a.store.put p (some g) = some a1.store) (entry : a1.entry = a.entry) (place : a1.place = a.place)
+    (old : String) (mem : (t.root, old) ∈ st.roots) (hold : st.rootVer t.root = some old) :
+    RootTyped st a1 t.root old := by
+  obtain ⟨p0, hp0, agree⟩ := cover.2.2.2.1 (t.root, old) mem
+  obtain ⟨ty, hty⟩ := tyOf_of_has (has_of_isVer (Growing.wf_rootVer wf _ mem))
+  obtain ⟨c, rty, hc, hrty, sel⟩ := through_parts goes
+  obtain ⟨there, leads, captured⟩ := storage c rty hc hrty
+  obtain ⟨z, hz, q2, tq, eqp, way2, pathed, _, got, _⟩ := selected_led laws sel there
+  have present : (ownedAt a.store p).isSome = true := by rw [got]; rfl
+  obtain ⟨u, hu, q1, eqz, way1⟩ := leads z hz
+  have eqp : p = u.1.below (q1 ++ q2) := by
+    rw [eqp, eqz]
+    simp only [Place.below, List.append_assoc]
+  subst eqp
+  have way : TypeLeads σ (tagsAt a.store u.1) u.2 (q1 ++ q2) tq := by
+    refine leads_append way1 ?_
+    rw [tagsAt_below, ← eqz]
+    exact way2
+  have part : typedHeld σ g tq = true :=
+    value g tq content.symm (known tq (by
+      rw [hrty, Option.bind_some]
+      exact (ValueActs.pathTy_canonical st.canon path rty).symm.trans pathed))
+  cases hd : st.formal? t.root with
+  | none =>
+    have roots : rootPlaces st a t.root = [(p0, ty)] := by
+      simp only [rootPlaces, hold, Option.bind_some, hty, hd, show a.place t.root = some p0 from hp0, Option.map_some,
+        Option.toList_some]
+    rw [roots] at hu
+    obtain rfl := List.mem_singleton.1 hu
+    exact own_written laws hd hp0 hty (held_typed cover mem hd hp0 hty) put place way (fun _ => present) part
+  | some d =>
+    dsimp only at agree
+    have agreed := agree
+    unfold RootAgreement at agree
+    rw [hd] at agree
+    dsimp only at agree
+    obtain ⟨cap, ty', F⟩ := Iterations.formalParts_of laws agree
+    obtain rfl := Option.some.inj (hty.symm.trans F.verTy)
+    have hcap := (CallWrites.formal_frame cover rooted mem hd F).1
+    have roots : rootPlaces st a t.root = cap.typedPlaces ty := by
+      simp only [rootPlaces, hold, Option.bind_some, hty, hd, hcap, Option.map_some, Option.getD_some]
+    rw [roots] at hu
+    refine formal_written laws hd hcap hty (capture_mode F.held) ?_
+      (typed_agreement laws hp0 agreed fun d' hd' x hx => (parameters_held cover rooted mem hd' x hx).2)
+      (captured d cap ty hd hcap (by rw [hold, Option.bind_some, hty]))
+      (regions old mem d hd ty hty) hu put entry place way present part owned
+    rintro base es ks rfl
+    have held := F.held
+    simp only [captureTyped, Bool.and_eq_true] at held
+    exact held.1.1.2
+
 /-- Once what the written root observes is typed, so is what the state after the write
 observes. -/
 theorem write_typed (K : RowFacts R w permits src env start received m prior s f i j body fn b n o rt)
@@ -508,21 +681,7 @@ theorem write_typed (K : RowFacts R w permits src env start received m prior s f
   simp only [State.actsFormed, Bool.and_true] at formed
   have rooted := formed_rooted formed own
   have apart := write_apart K outside on placed hv cover own at_ into put attributed
-  obtain ⟨u, old, ty, p0, q, _, _, _, W⟩ := written_wrote laws wf cover formed at_ into put
-  have params : ∀ r u, (r, u) ∈ st.roots → ∀ d, st.formal? r = some d → ∀ x ∈ d.params,
-      (st.perform act).tyOf (entryVerName x) = st.tyOf (entryVerName x) := fun r u mem d hd x hx =>
-    W.same.types _ (parameters_held cover rooted mem hd x (List.mem_cons_of_mem _ hx)).1
-  have formal := Growing.formal?_of_eq W.rooted.known W.rooted.names
-  refine storeTyped_of fun r ver mem => ⟨W.wf.rootsVer _ mem, ?_⟩
-  by_cases same : r = r0
-  · subst same
-    have mem0 := mem_of_lookup _ W.rootVer
-    exact typed_moved (formal r) ((W.mine _ mem rfl).1.trans W.oldTy.symm) (params r old mem0) (target old mem0 W.rootVer)
-  · obtain ⟨u', mem', _, ty'⟩ := W.others _ mem same
-    exact typed_moved (formal r) (ty'.trans (W.same.types u' (has_of_isVer (Growing.wf_rootVer wf _ mem'))))
-      (params r u' mem')
-      (typed_kept laws cover rooted (readsKept_put laws cover (inputs_held cover rooted r0) put apart) entry place mem'
-        (beq_eq_false_iff_ne.2 same))
+  exact write_typed_of_apart laws wf rooted formed cover at_ into put apart entry place target
 
 /-- What a write of the function's own leaves is of the type of its place: the reading
 gives the value and the place one type. -/
@@ -579,7 +738,7 @@ theorem change_typed (K : RowFacts R w permits src env start received m prior s 
     {act : Act (R.setting src)} {held : SValuation → Prop} (on : OnEdge R src m prior s f [act] st a held)
     (placed : RootsPlaced R src m prior s f a) (known : act.WritesTyped st) {v : SValuation} (hv : held v)
     (cover : CoversUnder (R.setting src) st a v) {p : Place} {h : Option Held} (at_ : WrittenAt st v a p h act)
-    (stands : WriteStands st v a act) (leaves : act.Leaves st h) {a1 : ArrivalAt (R.setting src)}
+    (stands : WriteStands st v a act) {a1 : ArrivalAt (R.setting src)}
     (put : a.store.put p h = some a1.store) (entry : a1.entry = a.entry) (place : a1.place = a.place) : StoreTyped (R.setting src) (st.perform act) a1 := by
   letI := R.bodyTypes src
   have laws := K.premises.laws
@@ -587,139 +746,38 @@ theorem change_typed (K : RowFacts R w permits src env start received m prior s 
   simp only [State.actsFormed, Bool.and_true] at formed
   cases act with
   | write root path wk ver =>
-    obtain ⟨own, whole, _⟩ := stands
+    obtain ⟨own, whole, value⟩ := stands
     have none_ := unreferred wf sep own
     refine write_typed K outside on placed hv cover rfl at_ rfl put (by simp only [attributedWrite, none_]) entry place
       fun old mem hold => ?_
-    obtain ⟨goes, gives⟩ := at_
-    obtain ⟨p0, hp0, _⟩ := cover.2.2.2.1 (root, old) mem
-    obtain ⟨ty, hty⟩ := tyOf_of_has (has_of_isVer (Growing.wf_rootVer wf _ mem))
-    obtain ⟨q, tq, rfl, way, pathed, present, bare⟩ := write_led laws cover none_ mem hold hty hp0 goes
-    cases wk with
-    | effect => exact False.elim known
-    | consumed =>
-      obtain rfl := bare (whole rfl)
-      have gone : h = none := gives
-      rw [gone, PlacesSeen.below_nil] at put
-      unfold RootTyped
-      rw [none_]
-      intro p c _ hp hg _
-      rw [place, show a.place root = some p0 from hp0] at hp
-      obtain rfl := Option.some.inj hp
-      rw [get?_put_self put] at hg
-      cases hg
-    | value x =>
-      obtain ⟨c, rfl⟩ := Option.isSome_iff_exists.1 gives.2
-      obtain ⟨t, typed, part⟩ := leaves c rfl
-      obtain rfl := Option.some.inj (typed.symm.trans ((versionType_of wf mem hold hty path).trans pathed))
-      exact own_written laws none_ hp0 hty (held_typed cover mem none_ hp0 hty) put place way present part
+    exact direct_typed laws wf cover none_ known at_ whole value put place old mem hold
   | through ref path wk ver =>
-    obtain ⟨kind, valid, resolves, _⟩ := stands
+    obtain ⟨kind, valid, resolves, value⟩ := stands
     have at_' := at_
     obtain ⟨⟨t, only, goes⟩, gives⟩ := at_
     have into : WritesInto st v t.root (Act.through ref path wk ver : Act (R.setting src)) := ⟨t, only, rfl⟩
     have rooted : st.formalsRooted = true := formed_rooted formed rfl
     refine write_typed K outside on placed hv cover rfl at_' into put
       (attributed_through K on hv cover wf formed at_' into put) entry place fun old mem hold => ?_
-    obtain ⟨p0, hp0, agree⟩ := cover.2.2.2.1 (t.root, old) mem
-    obtain ⟨ty, hty⟩ := tyOf_of_has (has_of_isVer (Growing.wf_rootVer wf _ mem))
-    obtain ⟨c, rty, hc, hrty, sel⟩ := through_parts goes
-    obtain ⟨there, leads, captured⟩ :=
-      led s f ready ref path wk ver st a held on v hv cover valid resolves t only c rty hc hrty
-    obtain ⟨z, hz, q2, tq, eqp, way2, pathed, _, got, _⟩ := selected_led laws sel there
-    have present : (ownedAt a.store p).isSome = true := by rw [got]; rfl
-    obtain ⟨u, hu, q1, eqz, way1⟩ := leads z hz
-    have eqp : p = u.1.below (q1 ++ q2) := by
-      rw [eqp, eqz]
-      simp only [Place.below, List.append_assoc]
-    subst eqp
-    have way : TypeLeads (R.setting src) (tagsAt a.store u.1) u.2 (q1 ++ q2) tq := by
-      refine leads_append way1 ?_
-      rw [tagsAt_below, ← eqz]
-      exact way2
     cases wk with
     | effect => exact False.elim known
     | consumed => exact absurd rfl kind
     | value x =>
-      obtain ⟨g, rfl⟩ := Option.isSome_iff_exists.1 gives.2
-      obtain ⟨t', typed, part⟩ := leaves g rfl
-      rw [hrty, Option.bind_some] at typed
-      obtain rfl := Option.some.inj (typed.symm.trans ((ValueActs.pathTy_canonical st.canon path rty).symm.trans pathed))
+      obtain ⟨content, some_⟩ := gives
+      obtain ⟨g, rfl⟩ := Option.isSome_iff_exists.1 some_
       have owned := K.reach.owned ref path (.value x) ver st a held on v hv cover _ g at_'
-      cases hd : st.formal? t.root with
-      | none =>
-        have roots : rootPlaces st a t.root = [(p0, ty)] := by
-          simp only [rootPlaces, hold, Option.bind_some, hty, hd, show a.place t.root = some p0 from hp0, Option.map_some,
-            Option.toList_some]
-        rw [roots] at hu
-        obtain rfl := List.mem_singleton.1 hu
-        exact own_written laws hd hp0 hty (held_typed cover mem hd hp0 hty) put place way (fun _ => present) part
-      | some d =>
-        dsimp only at agree
-        have agreed := agree
-        unfold RootAgreement at agree
-        rw [hd] at agree
-        dsimp only at agree
-        obtain ⟨cap, ty', F⟩ := Iterations.formalParts_of laws agree
-        obtain rfl := Option.some.inj (hty.symm.trans F.verTy)
-        have hcap := (CallWrites.formal_frame cover rooted mem hd F).1
-        have roots : rootPlaces st a t.root = cap.typedPlaces ty := by
-          simp only [rootPlaces, hold, Option.bind_some, hty, hd, hcap, Option.map_some, Option.getD_some]
-        rw [roots] at hu
-        obtain ⟨ty2, _, _, _, _, hty2, G, _, _⟩ := formal_at K on cover rooted mem hd (t := a.store) fun _ _ => rfl
-        obtain rfl := Option.some.inj (hty.symm.trans hty2)
-        obtain ⟨values, positioned⟩ := K.reach.evaluated _ st a held on _ d hd
-        refine formal_written laws hd hcap hty (capture_mode F.held) ?_
-          (typed_agreement laws hp0 agreed fun d' hd' x hx => (parameters_held cover rooted mem hd' x hx).2)
-          (captured d cap ty hd hcap (by rw [hold, Option.bind_some, hty]))
-          (region_selecting G.listed.selects values positioned) hu put entry place way present part owned
-        rintro base es ks rfl
-        have held := F.held
-        simp only [captureTyped, Bool.and_eq_true] at held
-        exact held.1.1.2
+      refine through_typed laws wf cover rooted goes known content (value x rfl) owned
+        (led s f ready ref path (.value x) ver st a held on v hv cover valid resolves t only)
+        ?_ put entry place old mem hold
+      intro old' mem' d hd ty hty
+      obtain ⟨ty2, _, _, _, _, hty2, G, _, _⟩ := formal_at K on cover rooted mem' hd (t := a.store) fun _ _ => rfl
+      obtain rfl := Option.some.inj (hty.symm.trans hty2)
+      obtain ⟨values, positioned⟩ := K.reach.evaluated _ st a held on _ d hd
+      exact region_selecting G.listed.selects values positioned
   | declare y root x ver =>
     obtain ⟨own, at_p, content, _⟩ := at_
-    have new : ∀ r ∈ st.roots, r.1 ≠ root := by
-      have fresh : (st.fresh ver && st.placementFresh root && st.readsVal x) = true := formed
-      simp only [Bool.and_eq_true] at fresh
-      have gone : st.roots.lookup root = none := (placementFresh_parts fresh.1.2).1
-      intro r mem e
-      have off := List.lookup_eq_none_iff.mp gone r mem
-      simp [e] at off
-    have fresh : st.fresh ver = true := by
-      have fresh : (st.fresh ver && st.placementFresh root && st.readsVal x) = true := formed
-      simp only [Bool.and_eq_true] at fresh
-      exact fresh.1.1
-    have unnamed : st.has ver = false := (Extend.fresh_name fresh).new
-    have rooted := K.reach.rooted y root x ver st a held on
-    obtain ⟨ty, hty, nodes, roots, _, _, hknown, names⟩ := declare_state formed
-    have wf' := (Identities.perform_ok laws wf formed).2
-    have older : ∀ z, st.has z = true → (st.perform (.declare y root x ver)).tyOf z = st.tyOf z := fun z hz =>
-      tyOf_older nodes fun e => by
-        have e : ver = z := e
-        rw [← e, unnamed] at hz
-        cases hz
-    refine storeTyped_of fun r u mem => ⟨Growing.wf_rootVer wf' _ mem, ?_⟩
-    rw [roots] at mem
-    rcases List.mem_cons.1 mem with eq | mem
-    · cases eq
-      have none_ : (st.perform (.declare y root x ver)).formal? root = none := by
-        rw [formal?_eq, names]
-        simp
-      unfold RootTyped
-      rw [none_]
-      intro p' g ty' hp hg ht
-      rw [place, at_p] at hp
-      obtain rfl := Option.some.inj hp
-      rw [get?_put_self put] at hg
-      obtain rfl := Option.some.inj ((tyOf_newest nodes).symm.trans ht)
-      exact stands g ty (content.symm.trans hg) hty
-    · obtain ⟨mem, _⟩ := List.mem_filter.1 mem
-      have has := has_of_isVer (Growing.wf_rootVer wf _ mem)
-      exact typed_moved (declared_formal? hknown names (new _ mem)) (older u has)
-        (fun d hd x hx => older _ (parameters_held cover rooted mem hd x (List.mem_cons_of_mem _ hx)).1)
-        (typed_kept laws cover rooted (except := fun _ => false)
-          (readsKept_fresh cover (declared_fresh K.reach outside placed own new at_p) put _) entry place mem rfl)
+    exact declare_typed laws wf formed cover (K.reach.rooted y root x ver st a held on)
+      at_p content stands put entry place (declared_fresh K.reach outside placed own (declared_new formed) at_p)
   | _ => exact at_.elim
 
 /-! ## The writes of a row -/
@@ -746,7 +804,7 @@ theorem _root_.Kernel.writesTakeActs : WritesTakeActs := by
     (fun v hv cover => ⟨(written v hv cover).1, (written v hv cover).2, leaves v hv cover⟩) makes put
     fun v hv cover a1 stored entry place => ?_
   obtain ⟨at_, stands⟩ := written v hv cover
-  exact change_typed K led ready outside row.1 (row.2.2 v hv cover) known hv cover at_ stands (leaves v hv cover) (by rw [stored]; exact put)
+  exact change_typed K led ready outside row.1 (row.2.2 v hv cover) known hv cover at_ stands (by rw [stored]; exact put)
     entry place
 
 end DescribeProof.OwnWriteTyped

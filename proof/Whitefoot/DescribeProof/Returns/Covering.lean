@@ -23,6 +23,8 @@ variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgr
 
 theorem covering_root (K : RowFacts R w permits src env entryStart received m prior s f i j body fn b n o rt)
     (outside : EntryRecords.OutsideRefs (R.reading src m prior s f).entry f.readAct)
+    {start : SPt} (into : SymCode.into (R.symbolic src) start = .continuation (SPt.of f.point) before info after)
+    (state : R.stateAt src (SPt.of f.point) = some st0)
     (on : OnEdge R src m prior s f [] (st0.applyAll before) a held)
     (placed : RootsPlaced R src m prior s f a) (hv : held v)
     (cover : CoversUnder (R.setting src) (st0.applyAll before) a v)
@@ -55,8 +57,9 @@ theorem covering_root (K : RowFacts R w permits src env entryStart received m pr
     have unknown := (Iterations.formal?_known wf x.1).symm.trans dx
     cases dy : (st0.applyAll before).formal? y.1 with
     | none =>
-      exact ordinary_apart K.reach outside placed sep ⟨vy, my⟩ ⟨vx, mx⟩
-        ((Iterations.formal?_known wf y.1).symm.trans dy) unknown ne ay ax eq.symm
+      have once := K.reach.calledOnce start before info after st0 a held into state on v hv cover x hx
+      rw [rx] at once
+      exact ordinary_apart K.reach outside placed ⟨vy, my⟩ ⟨vx, mx⟩ dy dx ne once ay ax eq.symm
     | some d =>
       exact sep.roots x.1 ⟨vx, mx⟩ unknown px ax y.1 ⟨vy, my⟩
         (by rw [← Iterations.formal?_known wf, dy]; rfl) py ay eq
@@ -92,8 +95,23 @@ theorem facts_at_call {made : Machine SourcePt} {earlier : List (Machine SourceP
     EntryRecords.OutsideRefs (R.reading src made earlier s g).entry g.readAct ∧
       OnEdge R src made earlier s g [] (st.applyAll before) a1 args ∧
       ∃ i j body fn b n o rt, RowFacts R w permits src env entryStart received made earlier s g i j body fn b n o rt := by
+<<<<<<< 6c9d83c1c266a7e79d2bc069bc311f24b2409bf9
   exact facts_at_arguments h frames reach covered acceptedCodeFormed free (soFar_before so row.before)
     row.ready atArgs
+=======
+  have soMade := soFar_before so row.before
+  have runs := h.runsAt free (newest_reached soMade.execution)
+  have noTail := EntryRows.noTransfer_before (h.lands free soMade.execution) covered soMade
+  obtain ⟨i, j, body, fn, b, n, o, node⟩ := nodeRow_of runs (h.rowsApart free soMade.inOrder) row.ready
+  obtain ⟨rt, reaches⟩ := reach frames R w permits src env entryStart received h free made earlier soMade s g row.ready
+    i j node.node body fn b n o node.code node.view
+  exact ⟨EntryRecords.reading_outside runs.toLandsAt noTail soMade.execution row.ready,
+    ⟨st, R.reading src made earlier s g, before, [], inputs,
+      by simpa using (call_formed h.accepts h.reads atArgs.into atArgs.state).2, rfl,
+      .point st inputs atArgs.state ⟨_, atArgs.traced, .inl rfl⟩, atArgs.taken⟩,
+    i, j, body, fn, b, n, o, rt, runs, (h.tries free).attempts,
+      runsKnown covered acceptedCodeFormed h.static, node, reaches⟩
+>>>>>>> de7dcff8b2
 
 /-- Specialize to the prefix that led to the argument evaluation. -/
 theorem covering_at_call {made : Machine SourcePt} {earlier : List (Machine SourcePt)}
@@ -113,7 +131,7 @@ theorem covering_at_call {made : Machine SourcePt} {earlier : List (Machine Sour
       ∀ y ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store,
         y.2.covers x.2 = true → y.1 = x.1 := by
   obtain ⟨outside, on, _, _, _, _, _, _, _, _, K⟩ := facts_at_call h frames reach covered free so row atArgs
-  exact covering_root K outside on (fun r => .inl (congrFun atArgs.place r)) hv cover
+  exact covering_root K outside atArgs.into atArgs.state on (fun r => .inl (congrFun atArgs.place r)) hv cover
     (formed_roots (call_formed h.accepts h.reads atArgs.into atArgs.state).1) auth
 
 end Kernel.DescribeProof.Returns

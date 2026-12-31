@@ -170,7 +170,7 @@ theorem waited_since {m : Machine SourcePt} (h : LandsAt w permits src env entry
   -- No root of the state is at the statement's binding.
   have placed : ∀ state, R.stateAt src (SPt.of f.point) = some state → ∀ r ∈ state.roots, ∀ p,
       (R.reading src made earlier s f).place r.1 = some p →
-        Readable s [] p.root ∧ ¬ BoundAt f s0 p.root := by
+        Readable id s [] p.root ∧ ¬ BoundAt f s0 p.root := by
     intro state state_ r mem p place
     obtain rfl := Option.some.inj (H.state.symm.trans state_)
     refine ⟨readable r mem p place, fun root => ?_⟩
@@ -181,8 +181,13 @@ theorem waited_since {m : Machine SourcePt} (h : LandsAt w permits src env entry
       cases eq
     · obtain ⟨_, _, eq⟩ := root
       rw [← at_.own] at eq
+<<<<<<< 6c9d83c1c266a7e79d2bc069bc311f24b2409bf9
       exact (at_.given y p points).away _ eq
   refine ⟨fun r => Readable s [] r ∧ ¬ BoundAt f s0 r, kept, placed,
+=======
+      exact (at_.given y p points).1.away _ eq
+  refine ⟨fun r => Readable id s [] r ∧ ¬ BoundAt f s0 r, kept, placed,
+>>>>>>> de7dcff8b2
     new, trace, fun state state_ x mem e he q ts b bind eq => ?_⟩
   obtain rfl := Option.some.inj (H.state.symm.trans state_)
   rw [at_.own] at eq

@@ -1,6 +1,7 @@
 import Whitefoot.DescribeStatements
 import Whitefoot.OwnProofs.StrandLocal
 import Whitefoot.RowActsStatements
+import Whitefoot.WriteBackStatements
 
 /-!
 # The parts of `EntriesAndReturns` (part L8)
@@ -27,8 +28,9 @@ proved.
   the callee returns (`ReturnedReferencesValid`, proved), that what the clauses of
   a library or host function read is there (`SuppliedReturnsReadThere`, #2176),
   and that the state a close hands back satisfies its type's invariants
-  (`ClosedStatesHold`, #2176). It is in two halves, which
-  `returnsGiveGuarantees` puts together: `CalleesGuarantee` (#2189) and
+  (`ClosedStatesHold`, #2176, with the handback facts from #2303). It is in two halves, which
+  `returnsGiveGuarantees` puts together: `CalleesGuarantee`
+  (proved in `DescribeProof/CalleeEnds/Guarantees.lean`, #2189) and
   `ReturnsGoOn` (#2187), which takes the first. Of a join both take that it is
   in the reach of its start (`JoinsReachTheirStarts`, #2187).
 - `InPlaceCallsDescribed` (#2192): all of it for a call that a row makes in
@@ -159,23 +161,10 @@ structure GoesOn (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prio
     extends ResultGiven R src info a1 { a2 with history := view } params result where
   goes : WayOn R src m prior s f start st info after a1 args a2 result
 
-/-- The destinations a row that enters a body left empty, `store` being the
-store after its own accesses: an in-place update takes its target's value, and
-the return writes the result there [OP-12]. The state gives the target its old
-value until that write, and the machine holds nothing there. -/
-def Control.vacated {P : Type} (store : Store) : Control P → List Place
-  | .call _ _ dests _ => dests.filter fun d => (store.get? d).isNone
-  | _ => []
-
-/-- The roots that a strand's frames can read (`StrandLocal.Readable`) and that
-the end of the activation `act` leaves: `held` are the objects the strand
-holds. -/
-def KeptRoot (s : StrandId) (held : List ObjId) (act : ActId) (r : Root) : Prop :=
-  StrandLocal.Readable s held r ∧ ∀ x, r ≠ .binding act x
-
 /-- `StoreKept` for a call that ran a body, `h` being its callee's frame at
-the end: the result is what the callee returned, and at every root the caller's
-strand can read (`KeptRoot`) the caller's store, with the destinations the call
+the end: the result is what the callee returned, under the name and the type
+the callee declares (`StoreKept` holds of a result of any name that no clause
+reads), and at every root the caller's strand can read (`KeptRoot`) the caller's store, with the destinations the call
 left empty emptied (`Control.vacated`), is the store when the callee's last row
 has run. So the caller reads the same in the two, a value in a hidden slot
 among it. The return writes the destinations after that. -/
@@ -190,13 +179,16 @@ structure BodyKept (R : Reader) (src : SourceProgram) (ms : List (Machine Source
       (ClauseReads.bodyHistory R src ms made earlier g h atEnd) where
   ends : CalleeEnds R src ms.tail s g.act earlier h rs atEnd
   returned : result.held = .owned (packResults rs)
+  named : result.name = info.contract.result ∧ result.ty = info.resultTy
   kept : ∀ under, atEnd.strand? s = some under →
     StrandLocal.SameOn (KeptRoot s under.holding h.act) atEnd.store (a2.store.emptied (c.vacated store))
 
 /-- `StoreKept` for a started call that a row joined by its destination
 `dest`: `t` is the strand it ran in, whose only frame `h` returned `rs`
-(`FrameReturns`), and the result is what it returned. `StoreKept` alone leaves
-open which value `result` is, since no row of a table gives it. -/
+(`FrameReturns`), and the result is what it returned, under the name and the
+type the callee declares. `StoreKept` alone leaves open which value `result`
+is, since no row of a table gives it, and what a clause does not read of its
+name and type. -/
 structure JoinKept (R : Reader) (src : SourceProgram) (ms : List (Machine SourcePt)) (s : StrandId)
     (made : Machine SourcePt) (earlier : List (Machine SourcePt)) (g : Frame SourcePt) (store : Store)
     (events : List RowEvent) (dest : Place) (next : SourcePt) (st : State (R.setting src))
@@ -213,6 +205,7 @@ structure JoinKept (R : Reader) (src : SourceProgram) (ms : List (Machine Source
   into : under.resultTo = some dest
   atEntry : ParametersAtEntry h.act params
   returned : result.held = .owned (packResults rs)
+  named : result.name = info.contract.result ∧ result.ty = info.resultTy
 
 /-! ## What each part takes -/
 
@@ -481,10 +474,12 @@ activation is left out: it has this from the trusted base.
 
 The signature comes from the source or the library declaration (`Reader.EntersWith`).
 `entryArgumentsApart` (`DescribeProof/EntryArguments.lean`) proves it in that store,
-from what chapter 9 says there of the function's own row and contract
+for source functions from what chapter 9 says there of the function's own row and contract
 (`DescribePremises.apart`, `ranges` and `own`). Of a range whose end is past the
 window's length, where chapter 9's path does not stand, `ranges` speaks of the
-elements the window has. -/
+elements the window has. A supplied function instead uses the comparison at
+the caller (`compared`), the actual declaration and operand reading
+(`suppliedRead`) and the transfer of the observations to the installed arguments. -/
 def EntryComparedApart (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
     (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
   prior ≠ [] → ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f → R.lastPoint src prior s f = none →
@@ -508,6 +503,29 @@ declaration the caller read is the one the trusted base speaks of
 (`operationsExcluded`). -/
 def SuppliedEntriesMeet : Prop :=
   RowsPassArguments → EntryArgumentsApart → BeforeReads fun R src env start m _ => SuppliedEntered (R := R) src env start m
+
+/-- The supplied entry used for the last row must have the arguments
+of this start. A source function needs no such comparison. -/
+def DescribeProof.JoinStore.JoinedEntries (R : Reader) (src : SourceProgram) (env : Env) (entryStart : EntryStart)
+    (prior : List (Machine SourcePt)) : Prop :=
+  ∀ made earlier s (g : Frame SourcePt) t under n later k rs atEnd, (made :: earlier) <:+ prior →
+    t ∈ g.children → FrameReturns R src prior t under n later k rs atEnd → under.frames = [k] →
+    ∀ n0 later0 g0 args0 acts0 info0,
+      R.StartRow src (made :: earlier) s g.readAct n0 later0 g0 args0 acts0 info0 →
+      (∃ n', (n' :: n0 :: later0) <:+ (made :: earlier) ∧ n0.strand? t = none ∧ (n'.strand? t).isSome = true) →
+      (R.setting src).rowOp info0.callee ≠ none →
+      ∃ m₀ s₀ st₀ f₀ sig ty written,
+        SuppliedRuns (R := R) src env entryStart m₀ s₀ st₀ f₀ n t under k info0.callee sig ty written ∧
+        ∀ x v, (x, v) ∈ args0 → ∃ p,
+          (arrivalRead (R.setting src) (R.history src) referentBinding none s₀ f₀ m₀).place x = some p ∧
+            m₀.store.get? p = some v
+
+/-- #2176. At a join of a library operation the entry of the child
+is the one that received the start's actual arguments. This uses the
+description before the join, without the guarantees of the return. -/
+def JoinedEntriesMeet : Prop :=
+  RowsPassArguments → EntryArgumentsApart → BeforeReads fun R src env start _ prior =>
+    DescribeProof.JoinStore.JoinedEntries R src env start prior
 
 /-! ## The store after a call that ran a body (#2179) -/
 
@@ -640,7 +658,7 @@ contract. For a function of the source, that each read reaches a value (`exitRea
 `ReturnedReferencesValid` and from what the obligation names and what its route
 binds (`FormsProof.exitReads_of`, of `ExitNamed` and `RouteFits`). `CalleesGuarantee`
 takes neither of those two, nor the source of each referent (`ExitSources`): its
-proof is to give them. -/
+proof gives them at the covered exit. -/
 def BodyGuarantees (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
   ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f →
     ∀ made earlier g strand store events entry given dests resume,
@@ -649,6 +667,9 @@ def BodyGuarantees (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (pr
       ∃ start before info after,
         SymCode.into (R.symbolic src) start = .continuation (SPt.of g.point) before info after ∧
         ∀ st inputs a1 args, ArgumentsAt R src made earlier s g start before info after st inputs a1 args →
+          VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of g.point)
+            (R.reading src made earlier s g) inputs →
+          R.SlotsHold src g (R.reading src made earlier s g) inputs →
           ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events
             (.call entry given dests resume) a1 args →
         ∀ a2 params result atEnd h rs,
@@ -752,16 +773,83 @@ def InPlaceCallsDescribed : Prop :=
     OfCalls fun R src env start m prior =>
       InPlaceCallDescribed R src env start m prior ∧ HostCallDescribed R src env start m prior
 
+/-! ## What a table row reads of the windows it is passed (#2240) -/
+
+/-- Each window an operation table row reads through a reference it is passed
+holds, in the version the state has of its root before the call, what the
+store `s` holds at the place the reference names. -/
+def WindowsHeld (σ : StateSetting) (st : State σ) (info : CallInfo σ) (v : SValuation) (s : Store) : Prop :=
+  ∀ op, σ.rowOp info.callee = some op → ∀ t ∈ (tableCall st info op).targets, ∀ p q,
+    t.place v (evalAll σ v st) = some (p, q) →
+      (contentValue (evalAll σ v st) t.before).bind (·.at? q) = ownedAt s p
+
+/-- Where a call that ran a body has returned, `WindowsHeld` holds of the
+arrival its arguments were evaluated at, at each valuation there. A version
+can lag behind the store under another writable reference parameter
+(`versionsFollow`), and a call that ran a body gives a row's windows a second
+time from the operands the versions have (`callValued`). So an operand read
+where the version lags could give a window the store does not hold. It speaks
+of the one call and of nothing after it. -/
+def CallHoldsWindows (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
+    (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
+  ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f →
+    ∀ made earlier g strand store events entry given dests resume,
+      CallRow R src prior s f.readAct made earlier g strand store events (.call entry given dests resume) →
+    ∀ start before info after st inputs a1 args,
+      ArgumentsAt R src made earlier s g start before info after st inputs a1 args →
+    ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
+      WindowsHeld (R.setting src) (st.applyAll before) info v a1.store
+
+/-- #2240 gives it of one call (`windows_before`), from the agreement of the
+versions before the call and the parts of each referent the row reads. -/
+def CallsHoldWindows : Prop := OfCalls CallHoldsWindows
+
+/-! ## Where an update writes its call's result back (#2187) -/
+
+/-- Where a call that ran a body has returned to an in-place update, the act
+after the call that writes the result writes it at the place `q` the row saved
+when it located the target (`WritesBackAt`), at each valuation that covers the
+arrival after the call, and the result has the type of that place
+(`Act.WritesTyped`). The row saves a place and the state names a path, so
+without it nothing says that a path read again after the call leads to the
+place the machine wrote. A call whose result goes elsewhere has another act
+there, or none, and this asks nothing of it. -/
+def CallWritesBack (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
+    (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
+  ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f →
+    ∀ made earlier g strand store events entry given q resume,
+      CallRow R src prior s f.readAct made earlier g strand store events (.call entry given [q] resume) →
+    ∀ start before info act rest st inputs a1 args,
+      ArgumentsAt R src made earlier s g start before info (act :: rest) st inputs a1 args →
+      ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events
+        (.call entry given [q] resume) a1 args →
+    ∀ a2 params result atEnd h rs,
+      BodyKept R src (m :: prior) s made earlier g store events (.call entry given [q] resume) (st.applyAll before) info
+        a1 args a2 params result atEnd h rs →
+      ResultGiven R src info a1 a2 params result →
+      act.WritesTyped (callContinuation (R.setting src) (st.applyAll before) info) ∧
+        ∀ v, FromCall (st.applyAll before) info a1 a2 result.held args v →
+          CoversUnder (R.setting src) (callContinuation (R.setting src) (st.applyAll before) info) a2 v →
+            WritesBackAt (callContinuation (R.setting src) (st.applyAll before) info) a2 v q act
+
+/-- #2203. What the row located before the call and what the callee's row lets it
+write give it of one call, with chapter 7's typing of the storage a reference
+leads to. It speaks of the store at the return and of nothing after it. -/
+def CallsWriteBack : Prop := OfCalls CallWritesBack
+
 /-! ## The two halves of what a callee guarantees -/
 
 /-- A returned call guarantees what `ReturnGivesGuarantees` says. A callee's
 row can return what a call it makes in place gives, and then
 `InPlaceCallsDescribed` says that it is at an end. A call can be the last act of
 a loop's body, and then the versions over the back edge take
-`HeaderPartsFollow` (#2128). -/
+`HeaderPartsFollow` (#2128). The versions after a library call that is an
+operation table row take what its windows held before it
+(`CallsHoldWindows`), and an in-place update writes its result where the row
+located the target (`CallsWriteBack`). -/
 def ReturnsGiveGuarantees : Prop :=
   ReturnedReferencesValid → SuppliedReturnsReadThere → ClosedStatesHold → InPlaceCallsDescribed → HeaderPartsFollow →
-    OfCalls ReturnGivesGuarantees
+    CallsHoldWindows → CallsWriteBack → OfCalls ReturnGivesGuarantees
 
 /-- A row that joins a started call by its destination is in the reach of the
 start (`Reader.InReach`). The start is a row the activation executed before: it
@@ -823,15 +911,15 @@ structure CalleeGuarantees (R : Reader) (src : SourceProgram) (_ : Env) (_ : Ent
   body : BodyGives R src m prior
   joined : JoinGives R src m prior
 
-/-- #2189. It takes nothing that a formed contract, the run of the callee or its
-entry gives: `ExitNamed`, `RouteFits`, `ExitSources` and that the call is given
-the contract of the function that ended are its proof's to show. Of a callee the
-build supplies there is no run of the symbolic code to read: the trusted base
-gives its result (`SuppliedMeets`), what its clauses read is there
-(`SuppliedReturnsReadThere`), and `ClosedStatesHold` gives what a close's
-contract at the call says beyond the trusted one. -/
+/-- #2189. The proof identifies the declaration of the frame that returned.
+For source functions it establishes `ExitNamed`, `RouteFits` and `ExitSources`
+at the exit. For a supplied definition the trusted guarantee applies from
+the actual entry through the final row. `SuppliedReferencesValid` gives
+validity at the two bindings read through, independently of the postconditions.
+`ClosedStateHolds` gives the extra clauses of a close. -/
 def CalleesGuarantee : Prop :=
-  JoinsReachTheirStarts → ReturnedReferencesValid → SuppliedReturnsReadThere → ClosedStatesHold →
+  JoinsReachTheirStarts → ReturnedReferencesValid → SuppliedReturnsReadThere →
+    (BeforeReads fun R src env start m _ => SuppliedEntered (R := R) src env start m) → OfEntries ClosedStateHolds →
     InPlaceCallsDescribed → OfCalls CalleeGuarantees
 
 /-- The caller goes on after a call that ran a body from one of the call's
@@ -844,6 +932,9 @@ def BodyGoesOn (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior 
     ∃ start before info after,
       SymCode.into (R.symbolic src) start = .continuation (SPt.of g.point) before info after ∧
       ∀ st inputs a1 args, ArgumentsAt R src made earlier s g start before info after st inputs a1 args →
+        VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of g.point)
+          (R.reading src made earlier s g) inputs →
+        R.SlotsHold src g (R.reading src made earlier s g) inputs →
         ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events
           (.call entry given dests resume) a1 args →
       ∀ a2 params result atEnd h rs,
@@ -874,10 +965,15 @@ structure ReturnGoesOn (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntrySt
 
 /-- #2187. It takes the first half: the state after the call covers the arrival
 there because the callee's guarantees hold (`CallContinuationCovered`), and the
-acts after the call are taken where it does. The premises about library and host
-functions are there for the first half and for what the call's clauses read. -/
+acts after the call are taken where it does. A library call can also
+implement an operation table row. Its entry witness supplies the operands
+for checking the result and the writes at that row, and `CallsHoldWindows`
+what the row read of the windows it was passed. `CallsWriteBack` says where an
+in-place update writes its result. -/
 def ReturnsGoOn : Prop :=
-  CalleesGuarantee → JoinsReachTheirStarts → ReturnedReferencesValid → SuppliedReturnsReadThere → ClosedStatesHold →
-    InPlaceCallsDescribed → HeaderPartsFollow → OfCalls ReturnGoesOn
+  CalleesGuarantee → JoinsReachTheirStarts → ReturnedReferencesValid → SuppliedReturnsReadThere →
+    (BeforeReads fun R src env start m _ => SuppliedEntered (R := R) src env start m) → OfEntries ClosedStateHolds →
+    (BeforeReads fun R src env start _ prior => DescribeProof.JoinStore.JoinedEntries R src env start prior) →
+    InPlaceCallsDescribed → HeaderPartsFollow → CallsHoldWindows → CallsWriteBack → OfCalls ReturnGoesOn
 
 end Kernel

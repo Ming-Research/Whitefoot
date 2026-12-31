@@ -258,6 +258,7 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
            written := fun v hv cov => (taken v hv cov).taken
            ends := ends
            returned := rfl
+           named := ⟨rfl, rfl⟩
            kept := kept }
   intro v hv cov available
   let view := ClauseReads.bodyHistory R src (m :: prior) made earlier g k atEnd
@@ -279,11 +280,17 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
   | true => exact number entries
   | false =>
   refine heads.target_from (fun p hp _ => present p hp) ?_ entries target
+<<<<<<< 6c9d83c1c266a7e79d2bc069bc311f24b2409bf9
   intro p a b el tp path suffix origin here there along walked
   have kept : WaysKept.Unconsumed atEnd.trace i e.held := by
     obtain ⟨_, _, _, _, _, _, bound, selection⟩ := original
     exact WaysKept.unconsumed_of_selection selection bound
   exact WaysKept.slots_of_unconsumed h.laws kept heads here there along
     (slots p a b el tp path suffix origin here there along walked i original)
+=======
+  intro p a b el tp path suffix origin _ _ here there along walked
+  exact WaysKept.slots_of_history h.laws live bound heads here there along
+    (slots p a b el tp path suffix origin here there along walked i bound)
+>>>>>>> de7dcff8b2
 
 end Kernel.DescribeProof.Returns

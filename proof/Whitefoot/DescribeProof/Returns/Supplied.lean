@@ -351,7 +351,7 @@ theorem written_passed (h : StaticPremises w permits src env start received)
 different endpoints, since the return row can write. -/
 structure Read (c : Capture run x v ty) : Prop where
   support : ∀ p ∈ v.support.places, ∀ a, c.selected a → a.covers p ≠ true
-  readable : ∀ p ∈ heldPlaces v ++ v.support.places, StrandLocal.Readable b.s b.under.holding p.root
+  readable : ∀ p ∈ heldPlaces v ++ v.support.places, StrandLocal.Readable id b.s b.under.holding p.root
   old : ∀ p ∈ heldPlaces v ++ v.support.places, ∀ a y, p.root = .binding a y → FrameStep.Allocated b.made a
   events : ∀ y trace, (y = x ∧ trace = run.last.trace) ∨ (y = entryName x ∧ trace = b.atEnd.trace) →
     ∃ es : List Event, trace = run.next.trace ++ es.toArray ∧

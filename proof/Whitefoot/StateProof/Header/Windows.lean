@@ -306,7 +306,7 @@ theorem roomFrom_same {o h : Owned} {q : Path} {a c : Bool} {b d : Nat} {ps qs :
     roomFrom h o q = o := by
   unfold roomFrom
   rw [ho, hh]
-  exact ite_eq_right fun h => absurd h.2.2.1 (by omega)
+  exact ite_eq_right fun h => absurd h.2.1 (by omega)
 
 /-- The overlay of a window's measure takes its word, the window's slot
 sequence as long as the later one's. -/
@@ -364,7 +364,7 @@ theorem rebox_room (h w : Owned) (i : Nat) (q : Path) :
         case agg hp' t' qs =>
           dsimp only
           rw [rebox_unmapped]
-          by_cases hc : hp = hp' ∧ t = t' ∧ ps.length < qs.length ∧ w.unmapped (i :: q) = true
+          by_cases hc : t = t' ∧ ps.length < qs.length ∧ w.unmapped (i :: q) = true
           · rw [ite_eq_left hc, ite_eq_left hc, rebox_set]
             cases w.setAt (i :: q) (some (.agg hp t (ps.withRoom (qs.length - ps.length)))) <;> rfl
           · rw [ite_eq_right hc, ite_eq_right hc]

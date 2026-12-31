@@ -22,6 +22,10 @@ for the statements of `RowCover.lean`.
 -/
 
 namespace Kernel
+attribute [local instance] PointReading.own
+set_option allowUnsafeReducibility true
+attribute [local reducible] Frame.readAct
+
 namespace CallProof
 
 open Joins RowComparison StrandLocal
@@ -520,8 +524,10 @@ theorem Reading.from_contributed (F : Reading prog c r env ms p t n s x a) {j : 
     show m ≤ (X.path.steps.take _).length
     rw [List.length_take]
     omega)
-  rw [up_to_cut _ leA, ← eq, same] at here
-  exact here
+  rw [up_to_cut _ leA, same] at here
+  have aligned := F.all.paths.projection gn gf gb k at₀.fn at₀.body (ms q) g at₀.site X mem _ root m leA
+  rw [← eq] at aligned
+  exact aligned.during here
 
 /-- An entry of a callee's row covers a place as the call began it: so does a path
 that the call puts for the entry in its node. -/

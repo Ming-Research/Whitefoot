@@ -134,6 +134,32 @@ private theorem moved_owned {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : Row
   | none => rfl
   | some ts => exact absurd rfl (SharesKept.own_free d.reached d.body decl names y held ts root targets)
 
+/-- `moved_owned`, of the row a frame executes, however that row ends. -/
+theorem consumed_owned (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
+    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
+    {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt}
+    (ready : Ready m s f) (found : m.strand? s = some strand)
+    {store : Store} {events : List RowEvent} {c : Control SourcePt}
+    (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events c)
+    {y : String} (moved : ∃ a ∈ RowEvent.accesses events, a.kind = .consume ∧ a.place = Place.binding f.act y)
+    {held : Held} (root : m.store.root? (.binding f.act y) = some held) : held.targets = none := by
+  obtain ⟨owned, agreed⟩ := (h.runsAt free reach).owned
+  obtain ⟨live, strand', there, _, pending, mode, rest, stack⟩ := ready
+  obtain rfl : strand' = strand := Option.some.inj (there.symm.trans found)
+  have running : (w.realized src env start received).run.Running
+      m s strand' f := ⟨⟨owned.2.2.1, rfl, Realized.run_calm⟩, live, found, pending, mode, rest, stack⟩
+  have row : (w.realized src env start received).result m strand' f = .ok store events c := ran
+  obtain ⟨_, _, _, _, _, _, at'⟩ := SharesKept.at_of owned running row
+  let d : RowDone (Started SiteCode) SourcePt R.BodyTy := SharesKept.contextOf owned agreed running stack row at'
+  have names : ReferenceNames.NamesAt (w.realized src env start received).run m.store f := by
+    have held := FrameSteps.ready (ReferenceNames.nameTracking (w.realized src env start received).run) owned live
+      (List.mem_of_find?_eq_some found)
+    unfold FrameSteps.Ready at held
+    simp only [mode, stack] at held
+    exact held.1.2.2
+  exact moved_owned d (names d.fn d.j d.b d.point d.body) moved root
+
 theorem passed_store {m : Machine SourcePt} (h : RunsAt w permits src env start received m)
     {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt}
     (ready : Ready m s f) (found : m.strand? s = some strand)
@@ -168,6 +194,7 @@ theorem passed_store {m : Machine SourcePt} (h : RunsAt w permits src env start 
   obtain ⟨live, strand', there, _, pending, mode, rest, stack⟩ := ready
   have sameStrand : strand' = strand := Option.some.inj (there.symm.trans found)
   subst strand'
+<<<<<<< 6c9d83c1c266a7e79d2bc069bc311f24b2409bf9
   have running : RunningFrame (w.realized src env start received).code (w.realized src env start received).env
       m s strand f := ⟨h.reaches, live, found, pending, mode, rest, stack⟩
   have names : ReferenceNames.NamesAt (w.realized src env start received) m.store f := by
@@ -220,6 +247,11 @@ theorem passed_store {m : Machine SourcePt} (h : RunsAt w permits src env start 
   have same : entry = pt := Entering.unique (.inl ⟨dests, resume, rfl⟩) enters
   subst entry
   have row : (w.realized src env start received).result m strand f =
+=======
+  have running : (w.realized src env start received).run.Running m s strand f :=
+    Realized.run_running.mpr ⟨h.reaches, live, found, pending, mode, rest, stack⟩
+  have row : (w.realized src env start received).run.result m strand f =
+>>>>>>> de7dcff8b2
       .ok store events (.call pt args dests resume) := ran
   obtain ⟨_, _, _, _, _, _, at'⟩ := SharesKept.at_of owned running row
   let d : RowDone (Started SiteCode) SourcePt R.BodyTy := SharesKept.contextOf owned agreed running stack row at'
@@ -235,6 +267,15 @@ theorem passed_store {m : Machine SourcePt} (h : RunsAt w permits src env start 
   obtain ⟨targets, fit, kind, selectors, kept⟩ :=
     passed_contents d rfl enter body inBody passed given.2.2.2.2.1.1
   rw [name] at of_g
+<<<<<<< 6c9d83c1c266a7e79d2bc069bc311f24b2409bf9
+=======
+  have names : ReferenceNames.NamesAt (w.realized src env start received).run m.store f := by
+    have held := FrameSteps.ready (ReferenceNames.nameTracking (w.realized src env start received).run) owned live
+      (List.mem_of_find?_eq_some found)
+    unfold FrameSteps.Ready at held
+    simp only [mode, stack] at held
+    exact held.1.2.2
+>>>>>>> de7dcff8b2
   refine ⟨targets, selectors, kept, fun y moved held root =>
       moved_owned d (names d.fn d.j d.b d.point d.body) moved root,
     fun b base y root => ?_, boundary, p, of_g, hp, pname, ⟨_, fit⟩, ?_⟩
@@ -244,9 +285,9 @@ theorem passed_store {m : Machine SourcePt} (h : RunsAt w permits src env start 
     exact base_present d rfl last' called' body bind.fresh inBody two base root
   intro other actual
   rw [(unique other).1 actual]
-  have initial := ReferenceKinds.held_before (R := w.realized src env start received) h.ownership.named h.rows.references h.counted
-    owned live found stack
-  have after := ReferenceKinds.row_held (R := w.realized src env start received) h.ownership.named h.rows.references h.countedAt
+  have initial := ReferenceKinds.held_before (R := (w.realized src env start received).run) h.ownership.named h.rows.references
+    (fun u at_ => h.counted u (Realized.run_passedBy.mp at_)) owned live found stack
+  have after := ReferenceKinds.row_held (R := (w.realized src env start received).run) h.ownership.named h.rows.references h.countedAt
     owned running stack row initial d.point d.body
   have selected := passed_kind d h.ownership.named h.rows.references after rfl last' called' body inBody passed target
   obtain ⟨matches_, keyed⟩ := passed_mode (v := u) h.static own kind written table selected

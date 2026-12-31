@@ -504,7 +504,7 @@ theorem walkStep {env env' : Env} {x x' : Machine P} {base : Nat} {R : Machine P
     exact Kept.record (kept t' found')
 
 variable {env : Env} {J : Judges Q} {V : Views Q} {den : Denotes Q}
-  {T : Place → Owned → Prop} {m : Machine P} {b : MemberSite P} {key : MemberKey}
+  {T : CellDomain} {m : Machine P} {b : MemberSite P} {key : MemberKey}
 
 /-- The child's run alone from the actual launch keeps `Walk` from its
 launch on, given the actual execution's invariants along it, the child's

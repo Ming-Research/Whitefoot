@@ -20,13 +20,13 @@ namespace Kernel.DescribeProof.Returns
 open CallProof CallWrites
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
-  {w : Ongoing R} {m : Machine P} {st : Strand P} {f : Frame P}
+  {w : Ongoing R.run} {m : Machine P} {st : Strand P} {f : Frame P}
   {store : Store} {evs : List RowEvent} {rs : List Owned}
 
-omit [Code C P] [DecidableEq Ty] in
+omit [DecidableEq Ty] in
 private theorem open_below {fs : List (Frame P)} {held : List ObjId}
-    (stack : ExitFacts.stackHolding R store fs held) {o : ObjId} (mem : o ∈ held) :
-    ∃ g ∈ fs, StateHeld.Opened R g := by
+    (stack : ExitFacts.stackHolding R.run store fs held) {o : ObjId} (mem : o ∈ held) :
+    ∃ g ∈ fs, StateHeld.Opened R.run g := by
   induction fs with
   | nil =>
     have empty : held = [] := stack
@@ -43,7 +43,7 @@ private theorem open_below {fs : List (Frame P)} {held : List ObjId}
 
 /-- The return row cannot run inside an atomic statement. Every state
 still held belongs to a frame that waited throughout the call. -/
-theorem held_at_return (last : w.At m) (reach : R.Reached m)
+theorem held_at_return (last : w.At m) (reach : R.run.Reached m)
     (run : RunningFrame R.code R.env m w.call.strand st f) (act : f.act = w.call.act)
     (ran : R.result m st f = .ok store evs (.ret rs)) {o : ObjId} (mem : o ∈ st.holding) :
     w.Old (.state o) := by
@@ -53,11 +53,11 @@ theorem held_at_return (last : w.At m) (reach : R.Reached m)
   rw [frames] at order splitAt
   obtain ⟨empty, _⟩ := (front_order splitAt order).2.2.2 (act.trans same.symm)
   rw [empty, List.nil_append] at splitAt
-  have stack := (atomicStackHolds C P Ty R m w.call.strand st reach run.2.1 run.2.2.1).1
+  have stack := (atomicStackHolds C P Ty R.run m w.call.strand st reach run.2.1 run.2.2.1).1
   rw [frames, (List.cons.inj splitAt).2] at stack
-  obtain ⟨_, _, _, _, facts⟩ := Hold.row_facts reach run ran
+  obtain ⟨_, _, _, _, facts⟩ := Hold.row_facts reach (Realized.run_running.mpr run) ran
   obtain ⟨_, s, r, ret⟩ := facts.edge
-  have below : ExitFacts.stackHolding R m.store w.below st.holding := by
+  have below : ExitFacts.stackHolding R.run m.store w.below st.holding := by
     refine Pr.sh_pop stack ?_
     intro x there
     obtain ⟨_, t, label, _⟩ := Hold.openAt_node facts.point facts.body there
@@ -68,6 +68,7 @@ theorem held_at_return (last : w.At m) (reach : R.Reached m)
 /-- If the callee is on top and owes no drops, any other activation
 of its strand still in the store predates even the first activation. This also counts the
 entry's separate caller when the program starts with lent arguments. -/
+<<<<<<< 6c9d83c1c266a7e79d2bc069bc311f24b2409bf9
 private theorem older (handles : RowsKeepHandles R) (quiet : HostValuesHoldNoHandle R)
     (walks : ExitsWalkTheirType R) (starts : StartsWalkTheirType R)
     (reach : R.Reached m) (run : RunningFrame R.code R.env m w.call.strand st f)
@@ -78,12 +79,33 @@ private theorem older (handles : RowsKeepHandles R) (quiet : HostValuesHoldNoHan
   have here := run.2.2.1
   have mem := List.mem_of_find?_eq_some here
   have counted := CountSteps.counted handles quiet walks starts reach (allAgree_of_agreeing returnAgrees R m reach)
+=======
+private theorem older (handles : R.run.RowsKeepHandles) (quiet : R.run.HostValuesHoldNoHandle)
+    (walks : R.run.ExitsWalkTheirType) (starts : R.run.StartsWalkTheirType)
+    (reach : R.run.Reached m) (run : RunningFrame R.code R.env m w.call.strand st f)
+    (act : f.act = w.call.act) (strand : w.call.act.1 = w.call.strand) {a : ActId} (own : a.1 = w.call.strand) (ne : a ≠ w.call.act)
+    (active : a ∈ m.store.acts) : a.2 < w.call.act.2 := by
+  have here := run.2.2.1
+  have mem := List.mem_of_find?_eq_some here
+  obtain ⟨rest, frames⟩ := run.2.2.2.2.2
+  have counted := CountSteps.counted handles quiet walks starts reach (allAgree_of_agreeing returnAgrees R.run m reach)
+>>>>>>> de7dcff8b2
   rcases counted with count | ended
-  · rcases count.cover a active with caller | ⟨y, hy, id, cover⟩
+  · rcases count.cover a active with caller | aside | ⟨y, hy, id, cover⟩
     · have zero : a.2 = 0 := congrArg Prod.snd caller.1
+<<<<<<< 6c9d83c1c266a7e79d2bc069bc311f24b2409bf9
       rw [zero]
       exact positive
     · have look := OtherRoots.strand_of reach hy
+=======
+      have diff : a.2 ≠ w.call.act.2 := by
+        intro eq
+        exact ne (Prod.ext (own.trans strand.symm) eq)
+      omega
+    · exact (aside.2 rfl).elim
+    · change a.1 = y.id at id
+      have look := OtherRoots.strand_of reach hy
+>>>>>>> de7dcff8b2
       rw [← id, own, here] at look
       have eqy := Option.some.inj look
       subst y
@@ -95,8 +117,13 @@ private theorem older (handles : RowsKeepHandles R) (quiet : HostValuesHoldNoHan
           exact prior g below
       · rw [run.2.2.2.1] at drop
         cases drop
+<<<<<<< 6c9d83c1c266a7e79d2bc069bc311f24b2409bf9
       · have empty := ((reached_inv1 reach.1 run.1).1.2.2 st mem).done done
         rw [top] at empty
+=======
+      · have empty := ((reached_inv1 reach.1 reach.2.2.1).1.2.2 st mem).done done
+        rw [frames] at empty
+>>>>>>> de7dcff8b2
         cases empty
   · have some_ := ended.1
     rw [run.2.1] at some_
@@ -110,7 +137,7 @@ private theorem root_absent {s : Store} {b : ActId} (bound : FrameStep.Bound s)
 
 /-- An edit at an old root can be replayed on the caller's side. The
 callee's own entry copies are readable but belong to its activation. -/
-theorem caller_root (last : w.At m) (reach : R.Reached m)
+theorem caller_root (last : w.At m) (reach : R.run.Reached m)
     (run : RunningFrame R.code R.env m w.call.strand st f) {root : Root} (old : w.Old root) :
     KeptRoot w.call.strand st.holding w.call.act root := by
   refine ⟨kept_readable last reach run.2.1 run.2.2.1 (.inl old), ?_⟩
@@ -190,8 +217,8 @@ made by nested calls. The destination writes themselves come later. -/
 theorem caller_roots {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
     {prog : Prog T K} {r : Realization T P} {ms : Nat → Machine P} {p j e : Nat}
     {before a : Store} {args : List (String × Held)} {entry resume : SourcePt} {dests : List Place} {events : List RowEvent}
-    (handles : RowsKeepHandles R) (quiet : HostValuesHoldNoHandle R)
-    (walks : ExitsWalkTheirType R) (starts : StartsWalkTheirType R)
+    (handles : R.run.RowsKeepHandles) (quiet : R.run.HostValuesHoldNoHandle)
+    (walks : R.run.ExitsWalkTheirType) (starts : R.run.StartsWalkTheirType)
     (F : CallTurns w prog r ms p j e) (begun : CallWrites.Begun w (ms (j + 1)) before args)
     (path : ReachesAbove R.code R.env w.call.strand w.call.depth (ms (j + 1)) (ms e))
     (run : RunningFrame R.code R.env (ms e) w.call.strand st f)
@@ -206,6 +233,7 @@ theorem caller_roots {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
     (∀ d, D d → ∀ x, d.root ≠ .constant x) ∧
     KeptOutside (KeptRoot w.call.strand st.holding f.act) D
       (a.emptied ((Control.call entry args dests resume).vacated before)) store := by
+<<<<<<< 6c9d83c1c266a7e79d2bc069bc311f24b2409bf9
   have same := emptied_same (a := a) (t := before) (Z := KeptRoot w.call.strand st.holding f.act)
     (ps := (Control.call entry args dests resume).vacated before)
     (fun d hd => Option.isNone_iff_eq_none.mp (List.mem_filter.mp hd).2)
@@ -230,6 +258,18 @@ theorem caller_roots {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
   · rw [act]
     exact caller_root last reach run hd.2.1
   have edits := (keep_with_parents (F.keeps_outside run step ran)).widen
+=======
+  have same := after_arguments (s := w.call.strand) (held := st.holding) (act := w.call.act)
+    (entry := entry) (resume := resume) (args := args) (dests := dests) (a := a) (t := before)
+    (fun q free => agree.2.2 q fun d hd gone => Bool.eq_false_iff.mp (free d hd gone))
+    (fun x => by rw [agree.2.1])
+  rw [← begun.stored] at same
+  have reach : R.run.Reached (ms e) :=
+    F.reached.earlier (Realized.run_at.mpr run.1) (Realized.run_passes.mpr (F.run.reaches (Nat.le_of_lt F.last) (Nat.le_refl p)))
+  have last := F.under e F.after (Nat.le_refl e)
+  refine ⟨fun _ hd => caller_root last reach run hd.2.1, fun _ hd => hd.2.2.1, ?_⟩
+  have edits := (keep_with_parents (F.keeps_outside run act step ran)).widen
+>>>>>>> de7dcff8b2
     (B := fun q => (F.Covered q ∧ ParentsThere (ms (j + 1)).store q) ∧ F.Kept q.root)
     fun q covered kept => ⟨q, ⟨covered, kept⟩, ov_covers_refl q⟩
   intro root hr
@@ -247,13 +287,18 @@ theorem caller_roots {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
     exact edits (.state o) ⟨old,
       ⟨(fun _ eq => by cases eq), fun _ _ eq => by cases eq⟩⟩
   | constant k =>
+<<<<<<< 6c9d83c1c266a7e79d2bc069bc311f24b2409bf9
     refine FrameStep.Edits.trans (t := (ms (j + 1)).store) (.same .refl (fromEntry trivial)) ?_
     have firstC := (reaches_keeps_constants begun.reached.2.2.1).1 k
+=======
+    have firstC := (reaches_keeps_constants (Realized.run_at.mp begun.reached.2.2.1)).1 k
+>>>>>>> de7dcff8b2
     have endC := (reaches_keeps_constants run.1).1 k
     have rowC := ConstantsKept.execRow_consts st.reach (Code.rowAt R.code f.point f.act) ran k
     exact .same .refl (rowC.trans (endC.trans firstC.symm))
   | binding b x =>
     have own : b.1 = w.call.strand := hr.1
+<<<<<<< 6c9d83c1c266a7e79d2bc069bc311f24b2409bf9
     have ne : b ≠ f.act := fun eq => hr.2 x (congrArg (fun c => Root.binding c x) eq)
     have strand : w.call.act.1 = w.call.strand := last.callee_strand reach run.2.1
     have start := FrameStep.inv_reaches begun.reached.2.2.1 (FrameStep.inv_start R.code)
@@ -262,12 +307,27 @@ theorem caller_roots {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
     · have was : w.Old (.binding b x) := ⟨own.trans strand.symm, by rw [begun.first]; exact old⟩
       refine FrameStep.Edits.trans (t := (ms (j + 1)).store) (.same .refl (fromEntry was)) ?_
       have steps := StepHeads.reaches_path (CallScope.reaches_of_above path) start
+=======
+    have ne : b ≠ w.call.act := fun eq => hr.2 x (congrArg (fun c => Root.binding c x) eq)
+    have strand := last.callee_strand reach run.2.1
+    have start := begun.reached.2.2.1.inv
+    have finish := FrameStep.inv_reaches run.1 (FrameStep.inv_start R.code)
+    by_cases old : b.2 < w.call.act.2
+    · have was : w.Old (.binding b x) := ⟨own.trans strand.symm, old⟩
+      have steps := StepHeads.reaches_path path.reaches start
+>>>>>>> de7dcff8b2
       have steps := steps.row start finish ran w.call.strand
       rcases alive_or_absent begun path reach run ran steps (z := ⟨.binding b x, []⟩) was
           (ov_covers_refl _) with live | ⟨empty, gone⟩
       · exact edits (.binding b x) ⟨was, ⟨(fun _ eq => by cases eq), fun u y eq => (live u y eq).1⟩⟩
       · exact .same .refl (gone.trans empty.symm)
+<<<<<<< 6c9d83c1c266a7e79d2bc069bc311f24b2409bf9
     · have away : b ∉ before.acts := fun active => old (allocated b active own)
+=======
+    · obtain ⟨_, _, ready, is⟩ := begun.running
+      have away : b ∉ (ms (j + 1)).store.acts := fun active =>
+        old (older (w := w) handles quiet walks starts begun.reached (⟨Realized.run_at.mp ready.1, ready.2⟩) is strand own ne active)
+>>>>>>> de7dcff8b2
       have out : b ∉ (ms e).store.acts := fun active =>
         old (older (w := w) handles quiet walks starts reach run stack positive prior own ne active)
       obtain ⟨bound, acts', _⟩ := FrameStep.execRow_frame (Code.rowAt R.code f.point f.act)

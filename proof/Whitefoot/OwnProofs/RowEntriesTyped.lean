@@ -25,7 +25,7 @@ does not change:
   (`StatesApart.at_access`);
 * a stack binding's or a constant's declared type does not read the store.
   A state's does, through statement bindings. A row that reaches an entry's
-  state begins no statement (`RowContext.no_begin_of_state`), and such a row writes no
+  state begins no statement (`RowInput.no_begin_of_state`), and such a row writes no
   statement binding of any frame (`RowShares.access_types`), so the types
   are the entry's at each event boundary.
 -/
@@ -216,7 +216,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- The incoming frame's separation, typed positions and well-formed held
 references. -/
-theorem inputFacts (d : RowContext C P Ty) :
+theorem inputFacts (d : RowInput C P Ty) :
     rowsApartHeld d.m.store d.b d.f.act = true ∧
       entriesTyped d.R.tc d.m.store (d.R.rootTy d.st.frames d.m.store) d.b d.f.act = true ∧
       heldWellFormed d.m.store d.f.act = true := by
@@ -225,7 +225,7 @@ theorem inputFacts (d : RowContext C P Ty) :
   exact ⟨agree.1.2.1.1, agree.1.2.1.2.1, agree.1.2.2⟩
 
 /-- A name the row reaches is a reference parameter [EFF-1]. -/
-private theorem row_param (d : RowContext C P Ty) {x : String} (row : d.b.inRow x = true) :
+private theorem row_param (d : RowInput C P Ty) {x : String} (row : d.b.inRow x = true) :
     ∃ t, (x, t, .ref) ∈ d.b.params := by
   have rows : rowsOnRefParams d.R.prog = true :=
     (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp d.reached.1.2.1).2).1
@@ -237,7 +237,7 @@ private theorem row_param (d : RowContext C P Ty) {x : String} (row : d.b.inRow 
   exact ⟨t, eq ▸ hm⟩
 
 /-- An access of the row keeps the declared type of an entry target's root. -/
-theorem rootTy_step (d : RowContext C P Ty) (a : RowAccess d.toRowRun) {x : String} (row : d.b.inRow x = true) {v : Held}
+theorem rootTy_step (d : RowInput C P Ty) (a : RowAccess d.toRowRun) {x : String} (row : d.b.inRow x = true) {v : Held}
     (saved : d.m.store.root? (.binding d.f.act (entryName x)) = some v) {z : Place}
     (hz : z ∈ v.targets.getD []) :
     d.R.rootTy d.st.frames a.after z.root = d.R.rootTy d.st.frames a.before z.root := by
@@ -253,7 +253,7 @@ theorem rootTy_step (d : RowContext C P Ty) (a : RowAccess d.toRowRun) {x : Stri
 
 /-- The declared type of an entry target's root at an event boundary is the
 one at the row's start. -/
-theorem rootTy_kept (d : RowContext C P Ty) {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent}
+theorem rootTy_kept (d : RowInput C P Ty) {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent}
     (cut : d.boundary pre s prior) {x : String} (row : d.b.inRow x = true) {v : Held}
     (saved : d.m.store.root? (.binding d.f.act (entryName x)) = some v) {z : Place}
     (hz : z ∈ v.targets.getD []) :
@@ -295,7 +295,7 @@ theorem entry_protected {b : Body Ty} {s : Store} {act : ActId} (apart : rowsApa
 
 /-- A write the row check places under a `writes` entry replaces no proper
 ancestor of an entry target. -/
-theorem covered_protected (d : RowContext C P Ty) {x : String} (row : d.b.inRow x = true) {v : Held}
+theorem covered_protected (d : RowInput C P Ty) {x : String} (row : d.b.inRow x = true) {v : Held}
     (saved : d.m.store.root? (.binding d.f.act (entryName x)) = some v) {z : Place}
     (hz : z ∈ v.targets.getD []) {e : RowEntry} (he : e ∈ d.b.row) (hcat : e.cat = .writes) {r p : Place}
     (hr : r ∈ heldRowPlaces e.path (d.m.store.root? (.binding d.f.act (entryName e.path.param))))
@@ -303,7 +303,7 @@ theorem covered_protected (d : RowContext C P Ty) {x : String} (row : d.b.inRow 
   entry_protected (inputFacts d).1 (inputFacts d).2.2 row saved hz he hcat hr cover
 
 /-- No write of the row replaces a proper ancestor of an entry target. -/
-theorem protected_write (d : RowContext C P Ty) {x : String} (row : d.b.inRow x = true) {v : Held}
+theorem protected_write (d : RowInput C P Ty) {x : String} (row : d.b.inRow x = true) {v : Held}
     (saved : d.m.store.root? (.binding d.f.act (entryName x)) = some v) {z : Place}
     (hz : z ∈ v.targets.getD []) {ty : Ty} (typed : placeTyped d.R.tc d.m.store (RowKept.startTy d) ty z = true)
     (w : RowAccess d.toRowRun) (wr : w.access.writes = true) (nc : ∀ c, w.access.place.root ≠ .constant c) :
@@ -352,13 +352,13 @@ theorem protected_write (d : RowContext C P Ty) {x : String} (row : d.b.inRow x 
         rw [root] at bound
         exact absurd hr ((StatesApart.at_access d w).1 x t y o' ks v z param binder bound saved (.inl hz))
     | constant c => exact absurd (same.trans hr) (nc c)
-    | frozen o => simp [placeTyped, wordTyped, typedAt, hr, RowKept.startTy, Realized.rootTy, stackRootTy] at typed
-    | word o => simp [placeTyped, wordTyped, typedAt, hr, RowKept.startTy, Realized.rootTy, stackRootTy] at typed
+    | frozen o => simp [placeTyped, wordTyped, typedAt, hr, RowKept.startTy, SeqRun.rootTy, stackRootTy] at typed
+    | word o => simp [placeTyped, wordTyped, typedAt, hr, RowKept.startTy, SeqRun.rootTy, stackRootTy] at typed
   · exact protect_apart same
 
 /-- What an edit of no proper ancestor of an entry target keeps holds in the
 store the row leaves. -/
-private theorem target_kept (d : RowContext C P Ty) {x : String} (row : d.b.inRow x = true) {v : Held}
+private theorem target_kept (d : RowInput C P Ty) {x : String} (row : d.b.inRow x = true) {v : Held}
     (saved : d.m.store.root? (.binding d.f.act (entryName x)) = some v) {z : Place}
     (hz : z ∈ v.targets.getD []) {ty : Ty} (typed : placeTyped d.R.tc d.m.store (RowKept.startTy d) ty z = true)
     (Q : Store → Prop) (keep : ∀ s t p, RowKept.Edit s t p → RowKept.Protected p z → Q s → Q t)
@@ -373,7 +373,7 @@ private theorem target_kept (d : RowContext C P Ty) {x : String} (row : d.b.inRo
 
 /-- An entry target's typed position under the incoming root types holds in
 the store the row leaves. -/
-theorem typed_kept (d : RowContext C P Ty) {x : String} (row : d.b.inRow x = true) {v : Held}
+theorem typed_kept (d : RowInput C P Ty) {x : String} (row : d.b.inRow x = true) {v : Held}
     (saved : d.m.store.root? (.binding d.f.act (entryName x)) = some v) {z : Place}
     (hz : z ∈ v.targets.getD []) {ty : Ty} (typed : typedAt d.R.tc d.m.store (RowKept.startTy d) ty z = true) :
     typedAt d.R.tc d.store (RowKept.startTy d) ty z = true :=
@@ -381,7 +381,7 @@ theorem typed_kept (d : RowContext C P Ty) {x : String} (row : d.b.inRow x = tru
     (fun s => typedAt d.R.tc s (RowKept.startTy d) ty z = true) (fun _ _ _ edit safe => edit.typed safe) typed
 
 /-- An entry target typed on entry is typed after the row. -/
-theorem transfer (d : RowContext C P Ty) {x : String} (row : d.b.inRow x = true) {v : Held}
+theorem transfer (d : RowInput C P Ty) {x : String} (row : d.b.inRow x = true) {v : Held}
     (saved : d.m.store.root? (.binding d.f.act (entryName x)) = some v) {z : Place}
     (hz : z ∈ v.targets.getD []) {ty : Ty} (typed : typedAt d.R.tc d.m.store (RowKept.startTy d) ty z = true) :
     typedAt d.R.tc d.store (d.R.rootTy d.st.frames d.store) ty z = true := by
@@ -389,7 +389,7 @@ theorem transfer (d : RowContext C P Ty) {x : String} (row : d.b.inRow x = true)
   exact typed_kept d row saved hz typed
 
 /-- A descriptor word a parameter selects on entry is one after the row. -/
-theorem transfer_word (d : RowContext C P Ty) {x : String} (row : d.b.inRow x = true) {v : Held}
+theorem transfer_word (d : RowInput C P Ty) {x : String} (row : d.b.inRow x = true) {v : Held}
     (saved : d.m.store.root? (.binding d.f.act (entryName x)) = some v) {z : Place}
     (hz : z ∈ v.targets.getD []) {ty : Ty} (word : wordTyped d.R.tc d.m.store (RowKept.startTy d) ty z = true) :
     wordTyped d.R.tc d.store (d.R.rootTy d.st.frames d.store) ty z = true :=
@@ -398,13 +398,13 @@ theorem transfer_word (d : RowContext C P Ty) {x : String} (row : d.b.inRow x = 
       (fun s => wordTyped d.R.tc s (RowKept.startTy d) ty z = true) (fun _ _ _ edit safe => edit.word safe) word)
 
 /-- A reached entry is typed after the row. -/
-theorem entry_after (d : RowContext C P Ty) {k : Nat} {x : String} {t : Ty}
+theorem entry_after (d : RowInput C P Ty) {k : Nat} {x : String} {t : Ty}
     (param : d.b.params[k]? = some (x, t, .ref)) (row : d.b.inRow x = true) :
     argTyped d.R.tc d.store (d.R.rootTy d.st.frames d.store) d.b d.f.act x t (entryName x) = true := by
   obtain ⟨_, entries, _⟩ := inputFacts d
   have before := List.all_eq_true.mp entries k (List.mem_range.mpr (List.getElem?_eq_some_iff.mp param).1)
   simp only [param, row, Bool.not_true, Bool.false_or] at before
-  have same := (rowPrefixReferences C P Ty d (rowPrefixBindings C P Ty d).1).2.1 x
+  have same := (rowPrefixReferencesFromInput C P Ty d d.toRowRun.source_records).2.1 x
   rcases Bool.or_eq_true_iff.mp before with b0 | word
   case inr =>
     obtain ⟨unwritten, word⟩ := Bool.and_eq_true_iff.mp word
@@ -444,7 +444,7 @@ theorem entry_after (d : RowContext C P Ty) {k : Nat} {x : String} {t : Ty}
           transfer d row hm (by simpa [Held.targets] using hq) (List.all_eq_true.mp b0 q hq)
 
 /-- The entry part of `entriesTyped` after the row. -/
-theorem entry_or (d : RowContext C P Ty) {k : Nat} {x : String} {t : Ty} (param : d.b.params[k]? = some (x, t, .ref)) :
+theorem entry_or (d : RowInput C P Ty) {k : Nat} {x : String} {t : Ty} (param : d.b.params[k]? = some (x, t, .ref)) :
     (!d.b.inRow x || argTyped d.R.tc d.store (d.R.rootTy d.st.frames d.store) d.b d.f.act x t (entryName x)) =
       true := by
   cases row : d.b.inRow x with
@@ -467,6 +467,6 @@ theorem rowEntriesTyped : RowEntriesTyped := by
     obtain ⟨x, t, mode⟩ := entry
     cases mode with
     | own => rfl
-    | ref => exact EntriesTyped.entry_or d.toRowContext param
+    | ref => exact EntriesTyped.entry_or d.toRowContext.toInput param
 
 end Kernel

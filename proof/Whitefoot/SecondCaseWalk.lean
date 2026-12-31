@@ -50,7 +50,7 @@ def advanceWith (code : SourceCodeK) (c : SrcCode secondCaseStateSetting) (k : F
 def advance := advanceWith secondCaseCode
 
 private def finish (k : FactsCarry) (m : Machine SourcePt) : Bool :=
-  k.problems.isEmpty && decide (m.ended = some (.owned (exitStatusValue 0))) &&
+  k.problems.isEmpty && decide (m.ended = some [(.owned (exitStatusValue 0))]) &&
     m.trace.toList.all (fun e => e.strand == [])
 
 private def start := factsStart (spec secondCaseSym) (Machine.start secondCaseCode)

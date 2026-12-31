@@ -341,13 +341,18 @@ variable {C Ty : Type} [Code C SourcePt] [DecidableEq Ty] {Q : Realized C Source
 /-- The strand can read each root of its state. -/
 theorem PlacedAt.readable (at_ : PlacedAt R src Q m prior s holding f rest t)
     (state_ : R.stateAt src (SPt.of f.point) = some state) :
-    ∀ x ∈ state.roots, ∀ p, (R.reading src m prior s f).place x.1 = some p → Readable s holding p.root := by
+    ∀ x ∈ state.roots, ∀ p, (R.reading src m prior s f).place x.1 = some p → Readable id s holding p.root := by
   intro x mem p place
   rcases at_.roots state state_ x mem p place with rfl | ⟨o, held, rfl⟩ | ⟨z, points⟩
   · exact at_.origin
   · exact held
+<<<<<<< 6c9d83c1c266a7e79d2bc069bc311f24b2409bf9
   · have pointed := (at_.given z p points)
     refine readable_of_accessible at_.origin p.root pointed.reaches ?_
+=======
+  · have pointed := (at_.given z p points).1
+    refine readable_of_accessible (ord := ActOrder.machine) at_.origin p.root pointed.reaches ?_
+>>>>>>> de7dcff8b2
     cases root : p.root with
     | state o => exact (pointed.states o root).1
     | _ => exact True.intro
@@ -394,8 +399,13 @@ theorem PlacedAt.sits (at_ : PlacedAt R src Q m prior s holding f rest t)
 
 /-- Where the store holds something at the place of a root outside the
 activation's own bindings, that is no reference. -/
+<<<<<<< 6c9d83c1c266a7e79d2bc069bc311f24b2409bf9
 theorem PlacedAt.bare {Q : Realized C SourcePt Ty} {st : Strand SourcePt} (at_ : PlacedAt R src Q m prior s holding f rest t)
     {now : Prop} {K : Machine SourcePt → Prop} (reach : Q.ReachedOver now K m)
+=======
+theorem PlacedAt.bare {Q : Realized C SourcePt Ty} {st : Strand SourcePt} (at_ : PlacedAt R src Q m prior s holding f rest q)
+    {now : Prop} {K : Machine SourcePt → Prop} (reach : Q.run.ReachedOver now K m)
+>>>>>>> de7dcff8b2
     (run : RunningFrame Q.code Q.env m s st f) (frames : st.frames = f :: rest)
     (state_ : R.stateAt src (SPt.of f.point) = some state) :
     ∀ x ∈ state.roots, ∀ p, (R.reading src m prior s f).place x.1 = some p → (∀ y, p.root ≠ .binding f.readAct y) →
@@ -405,7 +415,11 @@ theorem PlacedAt.bare {Q : Realized C SourcePt Ty} {st : Strand SourcePt} (at_ :
   · exact absurd rfl (away x.1)
   · rw [StackOrder.object_owned reach (k := .shared) (o := o) get]
     rfl
+<<<<<<< 6c9d83c1c266a7e79d2bc069bc311f24b2409bf9
   · rw [pointed_owned reach run frames (at_.given z p points) get]
+=======
+  · rw [pointed_owned reach (Realized.run_running.mpr run) frames (at_.given z p points).1 get]
+>>>>>>> de7dcff8b2
     rfl
 
 end Facts

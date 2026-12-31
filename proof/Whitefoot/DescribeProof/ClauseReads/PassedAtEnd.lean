@@ -78,8 +78,8 @@ of the boundary reads through with what the call writes through the others
 theorem call_sides (h : StaticPremises w permits src env start received) {made : Machine SourcePt} {s : StrandId}
     {strand : Strand SourcePt} {g : Frame SourcePt} {callers : List (Frame SourcePt)} {store : Store}
     {events : List RowEvent} {entry resume : SourcePt} {passed : List (String × Held)} {dests : List Place}
-    (owned : (w.realized src env start received).Reached made)
-    (agreed : (w.realized src env start received).AgreedRun made)
+    (owned : (w.realized src env start received).run.Reached made)
+    (agreed : (w.realized src env start received).run.AgreedRun made)
     (running : RunningFrame (w.realized src env start received).code (w.realized src env start received).env made s
       strand g) (stack : strand.frames = g :: callers)
     (row : (w.realized src env start received).result made strand g =
@@ -96,6 +96,7 @@ theorem call_sides (h : StaticPremises w permits src env start received) {made :
               (stateBeforeLast (ctxAt (R.cells src) (R.answers src fn) b j) a node.evs) cb (CallAccess.callActuals e)
               (callOffset e) i := by
   letI := R.bodyTypes src
+  have running := (Realized.run_running (R := w.realized src env start received)).mpr running
   obtain ⟨fn, j, b, node, a, out, at'⟩ := SharesKept.at_of owned running row
   obtain ⟨_, fa, e, ws, _, _, enter, last, called, _⟩ := callEdge at'.atNode at'.control
   let d : RowDone (Started SiteCode) SourcePt R.BodyTy :=
@@ -135,7 +136,7 @@ theorem call_sides (h : StaticPremises w permits src env start received) {made :
       rw [o_eq]
       exact h.paths.appended _ _)
     (eq ▸ h.summaries g₉ (ViewsProof.fn_name hg).1)
-    (fun _ _ actual => CallWrites.argument_located d rfl last called body actual) hrd found
+    (fun _ _ actual => CallWrites.argument_located d rfl last called body actual) (.inr ⟨rd, hrd, rfl⟩) found
 
 /-- Identify the argument and the comparison protecting a contract read
 before deciding whether the original activation still holds the parameter. -/
@@ -192,7 +193,7 @@ theorem read_compared {m : Machine SourcePt} (h : LandsAt w permits src env star
   have name : f.name = w.views.name fa := named.trans viewed.symm
   have point : entry.fn = f.name := by rw [begins]; exact (Formed.entry_point f).1
   have callee_name : info.callee = f.name := named.symm
-  obtain ⟨decl, declared, contract, ctx⟩ := continuation_declared h.reads into
+  obtain ⟨decl, declared, contract, ctx, -⟩ := continuation_declared h.reads into
   rw [callee_name] at declared
   obtain ⟨tyOf, reading⟩ := h.callsRead
   have of_f : boundaryOf (R.functions src) f.name = some boundary := by
