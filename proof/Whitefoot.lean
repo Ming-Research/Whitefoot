@@ -1940,6 +1940,7 @@ public import Whitefoot.StateProof.SuppliedComparison
 public import Whitefoot.ViewsProof.Overlap
 public import Whitefoot.ViewsProof.Targets
 public import Whitefoot.ViewsAgree
+public import Whitefoot.SuppliedRows
 public import Whitefoot.Unlaunched
 public import Whitefoot.WrittenPaths
 public import Whitefoot.ViewsProof.Order
@@ -2501,7 +2502,9 @@ public import Whitefoot.DescribeProof.InPlaceReturns
 public import Whitefoot.StateProof.FramesAlike
 public import Whitefoot.StateProof.StoresAlike
 public import Whitefoot.StateProof.ViewTargets
+public import Whitefoot.DescribeProof.EntrySelections
 public import Whitefoot.DescribeProof.EntryArguments
+public import Whitefoot.DescribeProof.SuppliedOccurrence
 public import Whitefoot.DescribeProof.BoundEntry
 public import Whitefoot.DescribeProof.BodyKept
 public import Whitefoot.DescribeProof.BodyWrites
