@@ -444,11 +444,58 @@ theorem selectionAt_run (hl : StateLaws σ) {tc : TypeCells σ.Ty} (hcells : σ.
   | element _ _ => cases hsel
   | entries _ _ => cases hsel
 
+/-- A run a selector takes of storage starts at that storage, with no element too. -/
+theorem selection_base (hl : StateLaws σ) {tc : TypeCells σ.Ty} (hcells : σ.rangeCells = some tc) {s : Store}
+    {b : Place} {b' : RunBase} {ty : σ.Ty} {memo : List (String × Option Held)} {c : Capture}
+    {es ks keys : List Place} (hn : c.parent? = none)
+    (h : selectionAt tc s b ty (contentIn memo) c keys = some (.range b' es ks)) : b' = b.run := by
+  unfold selectionAt at h
+  split at h
+  case h_2 => cases h
+  next b1 es1 hsel =>
+  obtain ⟨rfl, rfl, _⟩ := Held.range.inj (Option.some.inj h)
+  cases c with
+  | interval mode lo hi parent =>
+    cases parent with
+    | none => exact (interval_run hl hcells hsel).1
+    | some ref => cases hn
+  | page i =>
+    simp only [selectorPlaces] at hsel
+    obtain ⟨k, _, hsel⟩ := Option.bind_eq_some_iff.1 hsel
+    obtain ⟨⟨n, hd, cp⟩, hdes, hsel⟩ := Option.bind_eq_some_iff.1 hsel
+    obtain ⟨_, _, hsel⟩ := Option.bind_eq_some_iff.1 hsel
+    simp only [selStep] at hsel
+    obtain ⟨⟨_, _, _⟩, _, he⟩ := Option.map_eq_some_iff.1 hsel
+    simp only [Sel.elems.injEq] at he
+    exact he.1.symm
+  | segment i =>
+    simp only [selectorPlaces] at hsel
+    obtain ⟨_, _, hsel⟩ := Option.bind_eq_some_iff.1 hsel
+    obtain ⟨k, _, hsel⟩ := Option.bind_eq_some_iff.1 hsel
+    simp only [selStep] at hsel
+    split at hsel
+    · obtain ⟨⟨_, _⟩, _, he⟩ := Option.map_eq_some_iff.1 hsel
+      simp only [Sel.elems.injEq] at he
+      exact he.1.symm
+    · cases hsel
+  | all =>
+    simp only [selectorPlaces] at hsel
+    obtain ⟨_, _, hsel⟩ := Option.bind_eq_some_iff.1 hsel
+    simp only [selStep] at hsel
+    obtain ⟨⟨_, _, _⟩, _, he⟩ := Option.map_eq_some_iff.1 hsel
+    simp only [Sel.elems.injEq] at he
+    exact he.1.symm
+  | plain => cases hsel
+  | formal _ => cases hsel
+  | saved _ => cases hsel
+  | element _ _ => cases hn
+  | entries _ _ => cases hn
+
 /-- Elements a selector captured fit a target of that capture, whose path leads
 to the place the selector applies to. A part of another run needs no path. -/
 theorem fits_of_run {t : RefTarget} {v : SValuation} {memo : List (String × Option Held)}
     {tyOf : String → Option σ.Ty} {b : Place} {b' : RunBase} {ty : σ.Ty} {es ks : List Place}
-    (hrun : SelectedRun σ memo b ty t.capture b' es)
+    (hrun : SelectedRun σ memo b ty t.capture b' es) (hbase : t.capture.parent? = none → b' = b.run)
     (hpast : t.capture.parent? = none → ∀ r, t.past σ (contentIndex memo) (v.place t.root)
       (t.projection.bind (contentIn memo)) (tyOf t.ver) ⟨b.root, b.path ++ r⟩ = some (ty, r)) :
     t.fits σ v memo tyOf (.range b' es ks) = true := by
@@ -477,18 +524,29 @@ theorem fits_of_run {t : RefTarget} {v : SValuation} {memo : List (String × Opt
     obtain ⟨k, rfl⟩ := h.2 p hm
     rw [hslot hp h.1 k]
     rfl
+  have hstart : t.capture.parent? = none → t.startsAt σ (contentIndex memo) (v.place t.root)
+      (t.projection.bind (contentIn memo)) (tyOf t.ver) b' = true := by
+    intro hp
+    have h1 := hpast hp []
+    rw [List.append_nil] at h1
+    have h2 : t.past σ (contentIndex memo) (v.place t.root) (t.projection.bind (contentIn memo)) (tyOf t.ver)
+        b.run.toPlace = some (ty, []) := h1
+    rw [hbase hp]
+    unfold RefTarget.startsAt
+    rw [h2]
+    rfl
   unfold RefTarget.fits
   dsimp only
   cases hcap : t.capture with
   | interval mode lo hi parent =>
-    rw [hcap] at hrun hslot
+    rw [hcap] at hrun hslot hstart
     cases parent with
     | none =>
       obtain ⟨l, u, hlo, hhi, h1, h2, h3, rfl⟩ := hrun
       dsimp only
       rw [hlo, hhi]
       dsimp only
-      refine decide_eq_true ⟨h1, h2, ?_⟩
+      refine Bool.and_eq_true_iff.2 ⟨hstart rfl, decide_eq_true ⟨h1, h2, ?_⟩⟩
       rw [List.map_map]
       exact List.map_congr_left fun j _ => hslot rfl h3 j
     | some ref =>
@@ -497,9 +555,9 @@ theorem fits_of_run {t : RefTarget} {v : SValuation} {memo : List (String × Opt
       rw [hr, hlo, hhi]
       dsimp only
       exact decide_eq_true ⟨rfl, h1, h2, h3, rfl⟩
-  | page i => rw [hcap] at hrun hall; exact hall rfl hrun
-  | segment i => rw [hcap] at hrun hall; exact hall rfl hrun
-  | all => rw [hcap] at hrun hall; exact hall rfl hrun
+  | page i => rw [hcap] at hrun hall hstart; exact Bool.and_eq_true_iff.2 ⟨hstart rfl, hall rfl hrun⟩
+  | segment i => rw [hcap] at hrun hall hstart; exact Bool.and_eq_true_iff.2 ⟨hstart rfl, hall rfl hrun⟩
+  | all => rw [hcap] at hrun hall hstart; exact Bool.and_eq_true_iff.2 ⟨hstart rfl, hall rfl hrun⟩
   | plain => rfl
   | formal _ => rfl
   | saved _ => rw [hcap] at hrun; exact hrun.elim
@@ -668,7 +726,8 @@ theorem rangeAt_fits (hl : StateLaws σ) {st : State σ} {v : SValuation} {a : A
   rw [hver] at hver'
   cases hver'
   obtain ⟨b', es, ks, rfl, hrun⟩ := selectionAt_run hl hcells (fun hn => hval (canonical_parent hn) _ hbase) hg
-  refine ⟨_, hown, fits_of_run (b := b) (ty := baseTy) hrun fun hn => ?_⟩
+  refine ⟨_, hown, fits_of_run (b := b) (ty := baseTy) hrun (fun hn => selection_base hl hcells hn hg)
+    fun hn => ?_⟩
   have hf := hform (canonical_parent hn)
   obtain ⟨rt, hrt, hpt⟩ := Option.bind_eq_some_iff.1 hbase
   have hroots : (st.formal? root).isNone = true ∨ st.formalsRooted = true := by

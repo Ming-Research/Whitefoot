@@ -3482,14 +3482,14 @@ theorem Base.runs_held (B : Base E v entry now hist) : ∀ (n : Nat) (x : String
           · cases h5
         have whole : t.capture.isRun = true → t.projection = none →
             [(⟨t.root, t.ver, t.path, none⟩ : RunAt)] ∈ uss →
-            (∀ b es ks, t.fits σ v (evalAll σ v E.st) E.st.tyOf (.range b es ks) =
-              es.all fun p => (t.slotAt σ (contentIndex (evalAll σ v E.st)) (v.place t.root)
-                (t.projection.bind (contentIn (evalAll σ v E.st))) (E.st.tyOf t.ver) p).isSome) →
+            (∀ b es ks, t.fits σ v (evalAll σ v E.st) E.st.tyOf (.range b es ks) = true →
+              (es.all fun p => (t.slotAt σ (contentIndex (evalAll σ v E.st)) (v.place t.root)
+                (t.projection.bind (contentIn (evalAll σ v E.st))) (E.st.tyOf t.ver) p).isSome) = true) →
             ∃ b es ks, cap = .range b es ks ∧ ∃ u ∈ uss.flatten, RunHeld E v u es := by
           intro hrun hproj hm hfits
           obtain ⟨b, es, ks, he, hf⟩ := key hrun
           refine ⟨b, es, ks, he, _, List.mem_flatten.2 ⟨_, hm, List.mem_singleton_self _⟩, fun i p hp => ?_⟩
-          rw [hfits] at hf
+          replace hf := hfits b es ks hf
           obtain ⟨m, hm'⟩ := Option.isSome_iff_exists.1 (List.all_eq_true.1 hf p (List.mem_of_getElem? hp))
           obtain ⟨b0, tt, qp, cty, hb, ht', rfl, hafter⟩ := slotAt_spec hproj hm'
           exact ⟨b0, tt, qp, cty, m, hb, ht', rfl, hafter, fun s hs => by
@@ -3501,6 +3501,7 @@ theorem Base.runs_held (B : Base E v entry now hist) : ∀ (n : Nat) (x : String
           refine ⟨b, es, ks, he, _, List.mem_flatten.2 ⟨_, hm, List.mem_singleton_self _⟩, ?_⟩
           intro i p hp
           simp only [RefTarget.fits, hcapt] at hf
+          replace hf := (Bool.and_eq_true_iff.1 hf).2
           split at hf
           · next l' u' hl hu =>
             obtain ⟨h6, h7, h8⟩ := of_decide_eq_true hf
@@ -3572,13 +3573,19 @@ theorem Base.runs_held (B : Base E v entry now hist) : ∀ (n : Nat) (x : String
           · cases hf
         · next i hcapt hproj =>
           cases h2
-          exact whole ((congrArg Capture.isRun hcapt).trans rfl) hproj hm fun _ _ _ => by simp only [RefTarget.fits, hcapt]
+          exact whole ((congrArg Capture.isRun hcapt).trans rfl) hproj hm fun _ _ _ fit => by
+            simp only [RefTarget.fits, hcapt] at fit
+            exact (Bool.and_eq_true_iff.1 fit).2
         · next i hcapt hproj =>
           cases h2
-          exact whole ((congrArg Capture.isRun hcapt).trans rfl) hproj hm fun _ _ _ => by simp only [RefTarget.fits, hcapt]
+          exact whole ((congrArg Capture.isRun hcapt).trans rfl) hproj hm fun _ _ _ fit => by
+            simp only [RefTarget.fits, hcapt] at fit
+            exact (Bool.and_eq_true_iff.1 fit).2
         · next hcapt hproj =>
           cases h2
-          exact whole ((congrArg Capture.isRun hcapt).trans rfl) hproj hm fun _ _ _ => by simp only [RefTarget.fits, hcapt]
+          exact whole ((congrArg Capture.isRun hcapt).trans rfl) hproj hm fun _ _ _ fit => by
+            simp only [RefTarget.fits, hcapt] at fit
+            exact (Bool.and_eq_true_iff.1 fit).2
         · cases h2
       · cases h5
     · cases h

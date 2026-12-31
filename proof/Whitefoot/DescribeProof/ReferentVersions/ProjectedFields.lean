@@ -221,7 +221,7 @@ theorem ParentFields.captured (laws : StateLaws σ)
         | saved => exact FieldsAt.run plain cap atBase type fit member
         | page | segment | all =>
           simp only [RefTarget.fits, cap, atBase, type] at fit
-          exact FieldsAt.slot plain (List.all_eq_true.mp fit p member)
+          exact FieldsAt.slot plain (List.all_eq_true.mp (Bool.and_eq_true_iff.mp fit).2 p member)
       · cases value
     · cases value
   · cases cap : t.capture with

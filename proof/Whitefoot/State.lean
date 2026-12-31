@@ -982,11 +982,18 @@ def RangeSource.within (src : RangeSource) (σ : StateSetting) (base : Option Pl
       (src.locs.any fun l => l.mode.isSome == run && src.placed σ l base parent ty w at_ p) &&
         (src.versionPath base parent p).all fun q => w.all (·.unmapped q)
 
+/-- Whether the place the target's path names is the base `b` of a run of storage: none of
+the path of `b` is left past it. The elements of an empty run do not show this. -/
+def RefTarget.startsAt (t : RefTarget) (σ : StateSetting) (idx : String → Option Int) (base : Option Place)
+    (parent : Option Held) (ty : Option σ.Ty) (b : RunBase) : Bool :=
+  !b.keyed && (t.past σ idx base parent ty b.toPlace).any (·.2.isEmpty)
+
 /-- Whether what a reference holds lies where its target says. The elements of
 an interval are the slots from its lower endpoint up to its upper one, in
 order, or that part of the run, or of the slots of the place, that the
 reference it was taken through leads to; those of a page, a segment or
-the whole storage are slots there; those a key set selects are entries of the map,
+the whole storage are slots there, each run of storage starting at the place of
+the path (`RefTarget.startsAt`); those a key set selects are entries of the map,
 with the key sets both references carry and the set itself, in that order, which
 entries the set selected being asked where the run is formed (`mapEntriesAt`); and what a header saved lies at or below
 the place of the path, an element of a run in a slot of that place where it has
@@ -1009,14 +1016,14 @@ def RefTarget.fits (t : RefTarget) (σ : StateSetting) (v : SValuation) (memo : 
     | some (.ref p _), some l, some u =>
       decide (b.toPlace = p ∧ 0 ≤ l ∧ l ≤ u ∧ es = (offsets l.toNat u.toNat).map fun k => p.below [Layout.slots, k])
     | _, _, _ => false
-  | .interval _ lo hi none, .range _ es _ =>
-    match idx lo, idx hi with
+  | .interval _ lo hi none, .range b es _ =>
+    t.startsAt σ idx base parent (tyOf t.ver) b && match idx lo, idx hi with
     | some l, some u =>
       decide (0 ≤ l ∧ l ≤ u ∧
         es.map (t.slotAt σ idx base parent (tyOf t.ver)) = (offsets l.toNat u.toNat).map some)
     | _, _ => false
-  | .page _, .range _ es _ | .segment _, .range _ es _ | .all, .range _ es _ =>
-    es.all fun p => (t.slotAt σ idx base parent (tyOf t.ver) p).isSome
+  | .page _, .range b es _ | .segment _, .range b es _ | .all, .range b es _ =>
+    t.startsAt σ idx base parent (tyOf t.ver) b && es.all fun p => (t.slotAt σ idx base parent (tyOf t.ver) p).isSome
   | .entries map set, .range b es ks =>
     match contentIn memo map, contentIn memo set with
     | some (.ref p ms), some (.ref q ss) =>
