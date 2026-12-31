@@ -194,7 +194,7 @@ theorem Carried.kept_reads {hs : List (Holder T)} {tracks : Holder T → Loc T �
   obtain ⟨l, g, root, tags, e, head, rfl, loop, _⟩ := c.named i known
   have has := there l g root tags e head rfl loop
   rw [B.identity loop has B.after B.nodesAfter B.formalAfter] at key
-  rw [B.index (B.identity_has key), same]
+  rw [B.index (Between.identity_has key), same]
   refine c.reads _ known x ?_
   rw [B.identity loop has B.before B.nodesBefore B.formalBefore]
   exact key

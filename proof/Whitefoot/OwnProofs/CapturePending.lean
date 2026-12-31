@@ -248,7 +248,7 @@ theorem Landing.delivery {o : ObjId} {d : Place} {tail : List Pending}
       exact same r (named_at reach live look was named).1
   have both := Paths.account (R := R) (m := m) (old := v) result free (before.tail (s := .strand s) step)
     found mem site code state account.operands (.inl rfl)
-  exact ⟨both.1, both.2, fun _ _ => rfl, .kept (.inl rfl) (.pending look due), .same _ _⟩
+  exact ⟨both.1, both.2, fun _ _ => rfl, .kept (.inl rfl) (.pending look (by rw [hp]; exact List.cons_ne_nil _ _)), .same _ _⟩
 
 omit [PointReading P] in
 /-- A pending step updates a strand record in place. In particular it
