@@ -109,6 +109,19 @@ where `E` is the estimate. It spreads what is left of its pieces over 1.25 times
 that, with a pause of 5 to 60 s, and pauses 5 s where every module left can have
 a piece of its own.
 
+Pieces by progress alone, with the build still divided as for equal machines, were
+forecast by the same replay, median of eight trials:
+
+| machines | today | pieces by progress only |
+| --- | ---: | ---: |
+| those of that run | 1,607 s | 1,570 s |
+| six 7763, two 9V74 | 1,601 s | 1,523 s |
+| eight 7763 | 1,609 s | 1,585 s |
+
+That is about 30 s for the machines of that run. The replay calibrated after the
+change, [below](#why-the-gain-is-smaller-than-forecast), gives this way more: 285 s
+on the same machines, against 779 s with the speeds as well.
+
 `FlowRows` alone took 916 s on a 7763.
 
 ## The change measured
