@@ -723,9 +723,7 @@ theorem stepWriteCover {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C
     ∃ e ∈ b.row, e.cat = .writes ∧
       ∃ q ∈ heldRowPlaces e.path (m.store.root? (.binding f.act (entryName e.path.param))),
         q.covers a.place = true := by
-  obtain ⟨fn', j', hn, hstep⟩ := realizes_at hreal hrun
-  rw [hnode] at hn
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj hn)
+  have hstep := realizes_at_node hreal hrun hnode
   unfold Realized.result at hres
   rw [hres] at hstep
   obtain ⟨c, st0, node, hat, hacts, _⟩ := stepRealizes_ok hstep

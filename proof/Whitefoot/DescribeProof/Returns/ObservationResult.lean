@@ -14,21 +14,26 @@ only when another parameter can write across that path.
 @[expose] public section
 
 
-namespace Kernel.DescribeProof.Returns.BodyReturn
+namespace Kernel.DescribeProof.Returns.ObservationCall
 
 open StateProof StateProof.CallWrites StateProof.PlacesAgree ReferentVersions RootsMade
 
 variable {R : Reader} {src : SourceProgram} {w : Witness R} {permits : HostPermits}
   {env : Env} {start : EntryStart} {received : start.Formed} {m : Machine SourcePt}
-  {prior : List (Machine SourcePt)} (b : BodyReturn R src m prior)
+  {prior : List (Machine SourcePt)} (b : ObservationCall R src m prior)
 
 theorem shown_of_targets (h : DescribePremises w permits src env start received)
     (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (frames : FramesAgree) (reach : ParametersReachStorage)
     (targets : ∀ g ∈ (R.source src).fns, (SPt.of b.g.point).fn = g.name → ∀ body, FnRow R w src g body →
-      EarlierTargets R src g body) : b.ShownAlike := by
-  intro D a2 restored v given cover
+      EarlierTargets R src g body)
+    {v : SValuation} (given : b.args v) (cover : CoversUnder (R.setting src) b.state b.a1 v)
+    {a2 : ArrivalAt (R.setting src)} {params : List (RootEntry (R.setting src).toRelSetting)}
+    {atEnd : Machine SourcePt}
+    (taken : TakenAfter R src (m :: prior) b.s b.made b.earlier b.g b.store b.events b.control
+      (callPlaces (R.setting src) b.state b.info v b.a1.store) b.a1 a2 params atEnd) :
+    PartialObservations b.state v b.a1 a2 (callPlaces (R.setting src) b.state b.info v b.a1.store) := by
   refine b.partial_of_support h covered free so frames reach given cover ?_ ?_
   · intro g hg name body row u hu raw
     have past := traced_auxiliary h covered free (soFar_before so b.row.before) row hg (targets g hg name body row)
@@ -74,7 +79,7 @@ theorem shown_of_targets (h : DescribePremises w permits src env start received)
       have place : base.below q = z := Option.some.inj loc
       rw [← place]
       rfl
-    have atEnd := b.restored_parents h covered free so frames reach restored given cover (g := g)
+    have atEnd := b.restored_parents h covered free so frames reach taken given cover (g := g)
       S selected formal listed sameRoot below safe parents
     have fixed : ∀ x, base.root ≠ .constant x := by
       have write : base.below writer.path.below ∈ writeEntryPlaces b.a1.entry body b.g.readAct := by
@@ -95,6 +100,42 @@ theorem shown_of_targets (h : DescribePremises w permits src env start received)
   have cut : CutPath aux (.ref base ks) aux.path.below (base.below aux.path.below) := ⟨rfl, rfl⟩
   rw [← auxPath]
   exact ⟨value.below cut (List.prefix_refl _), value.shapes cut (shapes base ks rfl) (List.prefix_refl _)⟩
+
+theorem observations (h : DescribePremises w permits src env start received)
+    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (frames : FramesAgree) (reach : ParametersReachStorage)
+    {v : SValuation} (given : b.args v) (cover : CoversUnder (R.setting src) b.state b.a1 v)
+    {a2 : ArrivalAt (R.setting src)} {params : List (RootEntry (R.setting src).toRelSetting)}
+    {atEnd : Machine SourcePt}
+    (taken : TakenAfter R src (m :: prior) b.s b.made b.earlier b.g b.store b.events b.control
+      (callPlaces (R.setting src) b.state b.info v b.a1.store) b.a1 a2 params atEnd) :
+    PartialObservations b.state v b.a1 a2 (callPlaces (R.setting src) b.state b.info v b.a1.store) := by
+  exact b.shown_of_targets h covered free so frames reach
+    (fun _ hg _ _ row _ _ _ run name _ _ _ _ _ _ _ into state taken =>
+      row.run_windowCuts h.static hg run name into state taken) given cover taken
+
+end Kernel.DescribeProof.Returns.ObservationCall
+
+namespace Kernel.DescribeProof.Returns.BodyReturn
+
+open StateProof ReferentVersions
+
+variable {R : Reader} {src : SourceProgram} {w : Witness R} {permits : HostPermits}
+  {env : Env} {start : EntryStart} {received : start.Formed} {m : Machine SourcePt}
+  {prior : List (Machine SourcePt)} (b : BodyReturn R src m prior)
+
+theorem shown_of_targets (h : DescribePremises w permits src env start received)
+    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (frames : FramesAgree) (reach : ParametersReachStorage)
+    (targets : ∀ g ∈ (R.source src).fns, (SPt.of b.g.point).fn = g.name → ∀ body, FnRow R w src g body →
+      EarlierTargets R src g body) : b.ShownAlike := by
+  intro D a2 restored v given cover
+  let call : ObservationCall R src m prior :=
+    ⟨b.s, b.f, b.made, b.earlier, b.g, b.strand, b.store, b.events, b.control, b.q, b.before,
+      b.info, b.after, b.st, b.inputs, b.a1, b.args, b.row, b.at_⟩
+  exact call.shown_of_targets h covered free so frames reach targets given cover (restored.taken v given cover)
 
 #print axioms shown_of_targets
 

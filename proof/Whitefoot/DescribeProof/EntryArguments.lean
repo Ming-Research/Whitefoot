@@ -343,6 +343,23 @@ theorem supplied_stores (reads : R.Reads src)
     exact ((constants x ty k hk).symm.trans (there made (newest_reached (execution_tail ex).2))).trans
       (there m (newest_reached ex)).symm
 
+/-- A consumed argument is placed at a whole binding, independently
+of how the callee receives the arguments. -/
+theorem whole_operands {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {sid : StrandId}
+    {g : Frame SourcePt} {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    {names : List (String × String)} {place : String → Option ReferentPlace} {dc : DeclaredCall (R.setting src)}
+    (own : FormsProof.ScopeOwn names)
+    (byCall : CallEdges.GivenBy (R.params src) (R.source src) names place (R.stateParams src) dc before info) :
+    ∀ x ver p, Act.write x [] .consumed ver ∈ before →
+      (R.reading src made earlier sid g).place x = some p → p.path = [] := by
+  intro x ver p mem at_
+  obtain ⟨_, _, moves⟩ := byCall.2.2.1 x ⟨ver, mem⟩
+  obtain ⟨_, inScope⟩ := moves.1.2.2.1
+  have plain := (own _ (StateProof.mem_of_lookup _ inScope)).1
+  have eq : p = Place.binding g.readAct x := Option.some.inj (at_.symm.trans (FormsProof.reading_place plain))
+  rw [eq]
+  rfl
+
 /-- A reference parameter rules out a start by the actual control's
 value-only arguments. In a call every consumed operand is an ordinary
 binding, even if the result will be put back at a different place. -/
@@ -380,14 +397,7 @@ theorem reference_operands (accepts : R.Accepts src) (reads : R.Reads src)
   obtain rfl : pt = entry := Entering.unique (.inl ⟨dests, resume, rfl⟩) row.enters
   obtain ⟨_, _, _, _, _, _, own, byCall⟩ := EntryCalls.call_given accepts reads caller row.state
     (source_begins (ph := 0) caller (by exact fun no => no) row.ran) row.owed
-  refine ⟨⟨dests, resume, rfl⟩, ?_⟩
-  intro x ver p mem at_
-  obtain ⟨_, _, moves⟩ := byCall.2.2.1 x ⟨ver, mem⟩
-  obtain ⟨_, inScope⟩ := moves.1.2.2.1
-  have plain := (own _ (StateProof.mem_of_lookup _ inScope)).1
-  have eq : p = Place.binding g.readAct x := Option.some.inj (at_.symm.trans (FormsProof.reading_place plain))
-  rw [eq]
-  rfl
+  exact ⟨⟨dests, resume, rfl⟩, whole_operands own byCall⟩
 
 /-- At first arrival recover the comparison at the actual calling row,
 and the exact list it must establish in the caller's store. -/

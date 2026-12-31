@@ -725,6 +725,8 @@ import Fixtures.EndedTemporariesTesting
 import Fixtures.KeptWays
 import Fixtures.WaysAcrossCalls
 import Fixtures.HostCallSpares
+import Fixtures.HostReading
+import Fixtures.HostTargetRoots
 import Fixtures.WrittenValues
 import Fixtures.FoundReads
 import Fixtures.OffsetReads
@@ -732,7 +734,6 @@ import Fixtures.ParentRuns
 import Fixtures.HeldSubscripts
 import Fixtures.PlacePremises
 import Fixtures.PayloadPlaces
-import Fixtures.EndedTemporariesTesting
 import Fixtures.HeldSubscriptsTesting
 import Fixtures.OuterReferencesTesting
 import Fixtures.OuterReferencesRunTesting
@@ -750,8 +751,9 @@ import Fixtures.PrefixDescription
 import Fixtures.RootKeys
 import Fixtures.FormationCuts
 import Fixtures.SourceWaits
-import Fixtures.SelectionCuts
+import Fixtures.InPlaceExitTrace
 import Fixtures.HostWriteBack
+import Fixtures.SelectionCuts
 import Fixtures.MemberJudgments
 import Fixtures.MemberSelection
 import Fixtures.WriteOccurrences

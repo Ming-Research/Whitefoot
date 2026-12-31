@@ -565,7 +565,7 @@ theorem row_gave (h : DescribePremises w permits src env start received)
         exact ⟨reach0, live, row.found, owes, mode, callers, row.frames⟩
       have res : (w.realized src env start received).result made st g =
           .ok store events (.call entry args dests resume) := row.ran
-      obtain ⟨fn, j, b', node, a, out, at'⟩ := SharesKept.at_of owned.1 (Realized.run_running.mpr run) res
+      obtain ⟨fn, j, b', node, a, out, at'⟩ := SharesKept.at_of_outside owned.1 (Realized.run_running.mpr run) res
       obtain ⟨_, fa, cb, _, _, enter, callee, _, distinct, _, refs⟩ :=
         rowCallArguments (SharesKept.contextOf owned.1 owned.2 (Realized.run_running.mpr run) row.frames res at') rfl
       have enter : w.nodeOf.node entry = some (fa, 0) := enter
@@ -594,7 +594,7 @@ theorem row_gave (h : DescribePremises w permits src env start received)
         exact ⟨reach0, live, row.found, owes, mode, callers, row.frames⟩
       have res : (w.realized src env start received).result made st g =
           .ok store events (.start entry args dest next walk) := row.ran
-      obtain ⟨fn, j, b', node, a, out, at'⟩ := SharesKept.at_of owned.1 (Realized.run_running.mpr run) res
+      obtain ⟨fn, j, b', node, a, out, at'⟩ := SharesKept.at_of_outside owned.1 (Realized.run_running.mpr run) res
       obtain ⟨fa, cb, given⟩ := RowControl.start_args
         (SharesKept.contextOf owned.1 owned.2 (Realized.run_running.mpr run) row.frames res at') rfl
       have enter : w.nodeOf.node entry = some (fa, 0) := given.point

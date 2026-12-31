@@ -40,6 +40,13 @@ Source: [compiler rules](../AGENTS.md#compiler-rules) and
   safety question that local inspection and cases cannot settle for deeper
   review.
 
+## L. Proofs — changes under `proof/`
+
+- [ ] **L1 — Definitions and assumptions.** A changed definition, statement or
+  assumption still says what the specification says. None was loosened,
+  narrowed or made impossible to meet so that a proof passes: no check catches
+  that.
+
 ## T. Specification and checks — changes to `spec/kernel-spec.md`, `spec/kernel-appendix.md`, `tests/`, the conformance adapter under `compiler/tests/conformance/` and its wiring in `compiler/tests/corpus.rs`, a Makefile or `.github/`
 
 Source: [specification and test integrity](../AGENTS.md#specification-and-test-integrity).

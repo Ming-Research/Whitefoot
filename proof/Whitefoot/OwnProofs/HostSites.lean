@@ -700,6 +700,37 @@ section Dest
 variable (stack : d.st.frames = d.f :: callers) (below : d.R.SuspendedAgree d.m d.st.frames [] d.f callers)
   (h : HostCall d dest writes)
 
+private theorem update_type {p : RPlace Ty} {eargs : List (Arg Ty)} {x : String} {u : Ty} {mode : BindMode}
+    (ev : h.e = .update p h.f eargs h.ws) (first : h.cb.params[0]? = some (x, u, mode)) :
+    ∃ td, d.b.placeTy d.R.tc p = some td ∧ argumentLayoutTyped d.R.tc d.b p = true ∧
+      h.cb.results = [td] ∧ u = td := by
+  have typed := typed_last_event d.reached.1.2.2.2.1 d.body d.atNode h.last
+  rw [ev] at typed
+  cases hp : d.b.placeTy d.R.tc p with
+  | none => simp [evTyped, h.body, hp] at typed
+  | some td =>
+    simp only [evTyped, h.body, hp, Bool.and_eq_true, beq_iff_eq] at typed
+    refine ⟨td, rfl, typed.1.1.1, typed.1.1.2, ?_⟩
+    have param := typed.1.2
+    rw [first] at param
+    exact Option.some.inj param
+
+/-- The host uses the same checked operand walk as a call that enters a
+body. The references need no entry bindings or fresh activation. -/
+theorem host_operands : d.OperandFacts h.e h.cb (h.hs.map fun v => ("", v)) := by
+  obtain ⟨_, _, _, _, ctl⟩ := h.control
+  have idle : d.ctl.waitingBinder d.node = [] := by rw [ctl]; rfl
+  have last := h.last
+  have check := h.check
+  rcases h.kind with ⟨eargs, x, ev, _⟩ | ⟨p, eargs, v, ev, sel, matched, tags, x, u, mode, first, fit⟩
+  · rw [ev] at last check ⊢
+    exact d.ordinaryOperands rowEventsAgreeShared rowBoundarySelected idle last h.body check
+  · obtain ⟨td, type, layout, _, param⟩ := update_type h ev first
+    subst param
+    rw [ev] at last check ⊢
+    exact (d.updateOperands rowEventsAgreeShared rowBoundarySelected d.history.agree idle
+      (pending h) last h.body check type layout tags sel fit matched).1
+
 include stack in
 /-- The place the outcome goes to is typed as the host function's result, and
 no reference still valid after the call selects a place strictly inside it. -/
@@ -734,17 +765,8 @@ theorem dest_ready : ∃ td, h.cb.results = [td] ∧
       obtain ⟨u, shape⟩ := out
       rw [shape] at hz
       exact SharesKept.surviving_clear (c := d.context) decl hz valid hy resolved held.2 receives.stack held.1
-  · rw [ev] at typed last
-    obtain ⟨td, type, layout, result, param⟩ : ∃ td, d.b.placeTy d.R.tc p = some td ∧
-        argumentLayoutTyped d.R.tc d.b p = true ∧ h.cb.results = [td] ∧ u = td := by
-      cases hp : d.b.placeTy d.R.tc p with
-      | none => simp [evTyped, h.body, hp] at typed
-      | some td =>
-        simp only [evTyped, h.body, hp, Bool.and_eq_true, beq_iff_eq] at typed
-        refine ⟨td, rfl, typed.1.1.1, typed.1.1.2, ?_⟩
-        have param := typed.1.2
-        rw [first] at param
-        exact Option.some.inj param
+  · rw [ev] at last
+    obtain ⟨td, type, layout, result, param⟩ := update_type h ev first
     subst param
     have check := h.check
     rw [ev] at check

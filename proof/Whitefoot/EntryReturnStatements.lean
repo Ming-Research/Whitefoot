@@ -35,9 +35,10 @@ proved.
   (proved in `DescribeProof/CalleeEnds/Guarantees.lean`, #2189) and
   `ReturnsGoOn` (#2187), which takes the first. Of a join both take that it is
   in the reach of its start (`JoinsReachTheirStarts`, #2187).
-- `InPlaceCallsDescribed` (#2192) combines the two open statements for
-  operations completed in the row (`RowCallsDescribed`, #2384) and host
-  calls (`HostCallsDescribed`, #2385). What the call made in place leaves its caller is
+- `InPlaceCallsDescribed` (#2192) combines the statements for operations
+  completed in the row (`RowCallsDescribed`, proved in
+  `DescribeProof/InPlaceDescribed.lean`, #2384) and host calls
+  (`HostCallsDescribed`, open, #2385). What the call made in place leaves its caller is
   proved (`DescribeProof/InPlaceReturns.lean`, #1995).
 
 The last three owe that a call's writes are apart from what every other root
@@ -899,15 +900,18 @@ def RowCallsDescribed : Prop :=
 
 /-- The calls of the host, which are read by its declaration
 (`SuppliedReturnsReadThere`). An in-place update writes the result where the
-row located the target (`HostCallsWriteBack`). -/
+row located the target (`HostCallsWriteBack`). `CallLed` relates each written reference to its
+root and type at the calling machine. -/
 def HostCallsDescribed : Prop :=
-  SuppliedReturnsReadThere → HostCallsWriteBack → OfCalls HostCallDescribed
+  SuppliedReturnsReadThere → HostCallsWriteBack → EveryDescribed CallLed → FramesAgree →
+    ParametersReachStorage → OfCalls HostCallDescribed
 
 /-- The calls that enter no body: those a row makes in place, and those of the
 host. `inPlaceCallsDescribed_of` puts the two together. -/
 def InPlaceCallsDescribed : Prop :=
   RowCallsDescribed → HostCallsDescribed →
-  SuppliedReturnsReadThere → HostCallsWriteBack → ReferentsTyped → ReferentsLedAlike →
+  SuppliedReturnsReadThere → HostCallsWriteBack → EveryDescribed CallLed → FramesAgree →
+    ParametersReachStorage → ReferentsTyped → ReferentsLedAlike →
     EveryDescribed KeepsRootKeys → EveryDescribed WritesTake → ExpressionsTakeActs → OfCalls BodilessCallDescribed
 
 /-! ## The two halves of what a callee guarantees -/
