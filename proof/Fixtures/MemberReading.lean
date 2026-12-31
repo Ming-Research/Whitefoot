@@ -573,3 +573,72 @@ example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : star
   exact ⟨s,fn,member,idx,ok⟩
 
 end Probe.MemberReading
+
+namespace Probe.MemberReading
+open Kernel Kernel.MemberEntry Kernel.CallProof
+
+variable {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
+  {env : Env} {permits : HostPermits} {m b : Machine SourcePt} {y : StrandId} {k : MemberKey}
+
+/-- Apply the two source proofs at one launch. Only the host finish
+still needs a control supplier. The evaluation premises are explicit. -/
+theorem committedOrigins (w : Witness R)
+    (decls : DeclarationsAgree R src) (agree : HostArgumentsAgree R src env start)
+    (history : BeforeLaunch w src start received env m b y k)
+    {given : ReadProgram.Given} {r : ReadProgram.Parallel}
+    (read : ReadProgram.readParallel given src = .ok r) (complete : r.unread = [])
+    (same : R.code src = r.code)
+    (permission : ∀ row, ∀ c : FirstCut w src start received env m b y k row,
+      (R.views src c.g.point).permits (R.judges src) = true →
+      (r.views c.g.point).permits r.judges = true)
+    {val : CutValuation w src start received env m b y k} (expressions : ExpressionReading w src start received env m b y k val)
+    (models : OperandModels w src start received env m b y k val)
+    (sources : ReadOrigins w src start received env m b y k)
+    (authority : MissAuthority w src start received env m b y k)
+    (writes : WriteShapes w src start received env m b y k)
+    (claims : ClaimHandles w src start received env m b y k)
+    (rows : RowPremises w src env start received)
+    (host : HostAtFinish w src start received env m b y k)
+    (accepted : R.Accepts src) (base : R.TrustedBase permits src env start)
+    (names : ReaderNames (R.code src).base.params (R.code src).base.source)
+    (past : PrefixInduction.Before (R.started src start received) env (fun u => ¬ Race u.trace ∧ Prior u) m)
+    (birth : MemberStart (R.started src start received) env m y k b)
+    (texts : ReaderTexts (R.code src).base.params (R.code src).base.source)
+    (stay : MembersStayInRegion (R.code src))
+    (calls : CallsDeclareWaits (R.code src).base.params (R.code src).base.source = true)
+    (tells : ViewsTellWaits (R.code src) (R.views src))
+    (formed : SitesFormed (R.code src))
+    (members : ViewsHaveTheirMembers (R.code src) (R.judges src) (R.views src))
+    (proved : (R.judges src).obligations
+      ((viewsAt (R.started src start received) (R.views src) m k.origin k.site).member k.index) = .proved) :
+    ∃ ms p j, ∃ run : RunTo (R.started src start received) env ms p,
+      ms p = m ∧ ms (j+1) = b ∧
+      Layers (R.started src start received) env (R.judges src) (R.views src) ms p j y ∧
+      ∃ st g es cs q, ∃ L : MemberLaunch (R.started src start received) env ms p j st g es cs q y k,
+        SourceBatch (R.started src start received) (ms j) b st g es cs q ∧
+        BirthValues w src start received run L ∧
+        ∃ child f n, b.strand? y = some child ∧ child.frames = [f] ∧ f.act = (y,0) ∧
+          es[k.index]?.map Prod.fst = some f.point ∧ stepBy (R.started src start received) env.solo b y = some n ∧
+          ∃ t evs ctl raw effects,
+            Executed (R.started src start received) env b n child f t evs ctl raw effects ∧
+            stepStrand (R.started src start received) env.solo b y = .next raw effects ∧
+            ∀ i e a, b.trace.size ≤ i → n.trace[i]? = some e → e.kind = .access a →
+              e.strand = y ∧ e.origin = y ∧
+              (accessesOf (stepEvents b n))[ordinal b n i]? = some a ∧
+              (RowCause child.reach (Code.rowAt (R.started src start received) f.point f.act)
+                b.store evs (ordinal b n i) a ∨
+                ((RowEvent.accesses evs).length ≤ ordinal b n i ∧
+                  ControlCause env.solo (b.afterRow child.id t evs) raw (tick child) f ctl
+                    (ordinal b n i - (RowEvent.accesses evs).length) a)) := by
+  obtain ⟨ms,p,j,run,last,post,layers,st,g,es,cs,q,L,batch,values,child,f,n,lookup,frames,
+      act,point,first⟩ :=
+    sourceFirstFromCuts w decls agree history read complete same permission expressions models
+      sources authority writes claims (enclosingHomes w accepted rows formed) host accepted base
+      names past birth texts stay calls tells formed members proved
+  obtain ⟨t,evs,ctl,raw,effects,exec,next⟩ := first.executed
+  exact ⟨ms,p,j,run,last,post,layers,st,g,es,cs,q,L,batch,values,child,f,n,lookup,frames,
+    act,point,first.committed,t,evs,ctl,raw,effects,exec,next,
+    fun _ _ _ fresh seen kind => first.originAt exec fresh seen kind⟩
+
+#print axioms committedOrigins
+end Probe.MemberReading
