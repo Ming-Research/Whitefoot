@@ -197,7 +197,7 @@ def DeclaredAbove (row : List RowEntry) (d : FormalReads) (ty : σ.Ty) (cs : Lis
 
 /-- The observation of a step that reads no position. A subscript is no
 step of a declared path of fields and payloads. -/
-def observedStep : SStep → ObservationStep
+def placeStep : SStep → ObservationStep
   | .field f => .field f
   | .payload v f => .payload v f
   | .index _ => .every
@@ -206,7 +206,7 @@ def observedStep : SStep → ObservationStep
 path of fields and payloads at the start of the region. -/
 theorem CutAt.lands {ty : σ.Ty} {o : ObservationPath} {steps : List RowStep}
     (cut : CutAt σ ty o steps) (fields : ∀ i, RowStep.measure i ∉ steps) :
-    ∃ P : SPath, (∀ x, SStep.index x ∉ P) ∧ P.map observedStep <+: o ∧ Lands σ ty P (steps.map RowStep.part) := by
+    ∃ P : SPath, (∀ x, SStep.index x ∉ P) ∧ P.map placeStep <+: o ∧ Lands σ ty P (steps.map RowStep.part) := by
   induction cut with
   | stop =>
     refine ⟨[], by simp, List.nil_prefix, ?_⟩

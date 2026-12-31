@@ -4,7 +4,7 @@ import Whitefoot.DescribeProof.ReferentVersions.HeaderDeclarations
 import Whitefoot.DescribeProof.ReferentVersions.HeaderInputs
 import Whitefoot.DescribeProof.ReferentVersions.HeaderOrigins
 import Whitefoot.DescribeProof.ReferentVersions.HeaderStatements
-import Whitefoot.DescribeProof.ReferentVersions.OverlayPaths
+import Whitefoot.DescribeProof.ReferentVersions.DeclaredPaths
 import Whitefoot.DescribeProof.ReferentVersions.Remaining
 import Whitefoot.DescribeProof.ReferentVersions.LoopEntries
 
@@ -122,6 +122,7 @@ example {T K : Type} {prog : Prog T K} {self : Boundary T K} {b : BodyView T}
 #print axioms HeaderCuts.of_bare
 #print axioms CutAt.lands
 #print axioms overlay_changes
+#print axioms HeaderOrigins.Contributes.declared
 
 -- A declared field covers the elements below it, also where the element
 -- is known only by a prefix. A declaration deeper than the listed place

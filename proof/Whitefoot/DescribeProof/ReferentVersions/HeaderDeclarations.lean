@@ -19,7 +19,8 @@ variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgr
     {h : HeaderInfo} {st : State (R.setting src)} {r : String} {d : FormalReads}
     {decl : Tree} {tokens : List String}
 
-private theorem header_formal (H : StaticPremises w permits src env start received)
+/-- The entering transfer and the signature that gives the parameter. -/
+theorem header_formal (H : StaticPremises w permits src env start received)
     (hg : g ∈ (R.source src).fns) (name : e.fn = g.name)
     (into : SymCode.into (R.symbolic src) q = .header e acts h)
     (entry : R.stateAt src e = some st) (formal : (st.applyAll acts).formal? r = some d) :
