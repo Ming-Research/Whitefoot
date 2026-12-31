@@ -149,7 +149,7 @@ def check (label : String) (got : Except String (List Seen)) (want : List Seen) 
 place judgment's, or a subscript past a range reference, which is an operation's. -/
 def missing : String := "a[i]"
 def past : String := "v^[i]"
-def noPlace : String := "stops, a read of a place that does not exist"
+def noPlace : String := "stops, a read of a place that does not exist, holds no value or does not admit it"
 def operation : String := "stops at an operation"
 
 /-- Two calls that each borrow a binding of `main`. -/
