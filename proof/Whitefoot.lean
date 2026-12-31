@@ -2760,6 +2760,7 @@ public import Whitefoot.DescribeProof.ReferentVersions.ProjectedFields
 public import Whitefoot.DescribeProof.ReferentVersions.ProjectedHeader
 public import Whitefoot.DescribeProof.ReferentVersions.HeaderStart
 public import Whitefoot.DescribeProof.ReferentVersions.HeaderEdges
+public import Whitefoot.DescribeProof.ReferentVersions.HeaderRows
 public import Whitefoot.DescribeProof.ReferentVersions.Outer
 public import Whitefoot.DescribeProof.ReferentVersions.Stored
 public import Whitefoot.DescribeProof.ReferentVersions.Separation
@@ -2837,6 +2838,13 @@ public import Whitefoot.DescribeProof.Expressions.ReadsFound
 public import Whitefoot.DescribeProof.Expressions.ThroughFound
 public import Whitefoot.DescribeProof.Expressions.RunForms
 public import Whitefoot.DescribeProof.Expressions.RunTaken
+public import Whitefoot.DescribeProof.Expressions.RunBounds
+public import Whitefoot.DescribeProof.Expressions.RunOrigins
+public import Whitefoot.DescribeProof.Expressions.RunOperands
+public import Whitefoot.DescribeProof.Expressions.RunParent
+public import Whitefoot.DescribeProof.Expressions.RunVersions
+public import Whitefoot.DescribeProof.Expressions.RunSnapshots
+public import Whitefoot.DescribeProof.Expressions.RunKnown
 public import Whitefoot.DescribeProof.Expressions.RunParts
 public import Whitefoot.DescribeProof.Expressions.RunNames
 public import Whitefoot.DescribeProof.Expressions.RunsFormed
@@ -2855,6 +2863,16 @@ public import Whitefoot.DescribeProof.Expressions.PlaceReferences
 public import Whitefoot.DescribeProof.Expressions.PlaceThrough
 public import Whitefoot.DescribeProof.Expressions.ElementsKnown
 public import Whitefoot.DescribeProof.Expressions.MeasureActs
+public import Whitefoot.DescribeProof.Expressions.LengthCounts
+public import Whitefoot.DescribeProof.Expressions.LengthWalks
+public import Whitefoot.DescribeProof.Expressions.LengthStages
+public import Whitefoot.DescribeProof.Expressions.LengthGuards
+public import Whitefoot.DescribeProof.Expressions.LengthAtoms
+public import Whitefoot.DescribeProof.Expressions.LengthExchange
+public import Whitefoot.DescribeProof.Expressions.LengthEdges
+public import Whitefoot.DescribeProof.Expressions.LengthStatements
+public import Whitefoot.DescribeProof.Expressions.LengthTransfers
+public import Whitefoot.DescribeProof.Expressions.LengthsCounted
 public import Whitefoot.DescribeProof.Expressions.MeasureTypes
 public import Whitefoot.DescribeProof.Expressions.PlaceMeasures
 public import Whitefoot.DescribeProof.Expressions.PlacesNext
@@ -2928,6 +2946,7 @@ public import Whitefoot.DescribeProof.RootTypes.Rowed
 public import Whitefoot.DescribeProof.RootTypes.Proved
 public import Whitefoot.DescribeProof.KnownReferents.Targets
 public import Whitefoot.DescribeProof.KnownReferents.Holds
+public import Whitefoot.DescribeProof.KnownReferents.FixedSources
 public import Whitefoot.DescribeProof.KnownReferents.Transfers
 public import Whitefoot.DescribeProof.KnownReferents.Code
 public import Whitefoot.DescribeProof.KnownReferents.Source

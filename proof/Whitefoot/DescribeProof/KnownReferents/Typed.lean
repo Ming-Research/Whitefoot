@@ -187,8 +187,8 @@ section
 variable (reads : StateReading src prm sp bound) (hf : f ∈ src.fns)
 include reads hf
 
-theorem arm_site {payload : SPath} (hs : stmtAt f.body pos = some s0) (h : FromArm s0.stmt pos r p payload) :
-    r ∈ bindingRoots f := by
+theorem arm_origin {payload : SPath} (hs : stmtAt f.body pos = some s0) (h : FromArm s0.stmt pos r p payload) :
+    AtStmt f r pos ∧ s0.stmt.prod ≠ "atomic_stmt" := by
   obtain ⟨_, k, a, _, field, b, _, _, ha, _, hb, rfl, _⟩ := h
   have bare := RootTypes.stmt_bare (StatementNodes.down_stmtAt (RootTypes.each_down RootTypes.Derived)
     (RootTypes.body_derived reads hf) hs)
@@ -203,7 +203,44 @@ theorem arm_site {payload : SPath} (hs : stmtAt f.body pos = some s0) (h : FromA
   have at_ := List.mk_mem_zipIdx_iff_getElem?.1 ha
   have arm : a ∈ (RootTypes.matched s0.stmt).kids.filter (·.prod == "arm") := List.mem_of_getElem? at_
   obtain ⟨kid, is⟩ := List.mem_filter.1 arm
-  exact RootTypes.arm_bound (p := (field, b)) (mem_bodyPositions hs) hs (arm_parent matched_ kid (eq_of_beq is)) at_ hb
+  have kind := arm_parent matched_ kid (eq_of_beq is)
+  refine ⟨⟨s0, b, hs, RootTypes.arm_binding (p := (field, b)) kind at_ hb⟩, ?_⟩
+  intro atomic
+  simp [RootTypes.matched, valueForm?, atomic] at kind
+
+theorem arm_site {payload : SPath} (hs : stmtAt f.body pos = some s0) (h : FromArm s0.stmt pos r p payload) :
+    r ∈ bindingRoots f :=
+  (arm_origin reads hf hs h).1.bound
+
+/-- A successful non-static lookup identifies the unique introducing statement,
+including a payload binding inside an arm. -/
+theorem declaration_site {payload : SPath}
+    (source : referenceSource f (fnPositions f) r = some (pos, p, payload)) :
+    AtStmt f r pos ∧ ∃ s, stmtAt f.body pos = some s ∧ s.stmt.prod ≠ "atomic_stmt" := by
+  obtain ⟨_, s, hs, from_⟩ := source_of source
+  rcases from_ with ⟨decl, _⟩ | arm
+  · exact ⟨let_site reads hf hs decl, s, hs, by rw [decl.1]; decide⟩
+  · have origin := arm_origin reads hf hs arm
+    exact ⟨origin.1, s, hs, origin.2⟩
+
+theorem static_no_source {y : String} (hit : (r, y) ∈ staticRefs f pos) :
+    referenceSource f (fnPositions f) r = none := by
+  cases source : referenceSource f (fnPositions f) r with
+  | none => rfl
+  | some result =>
+    obtain ⟨q, place, payload⟩ := result
+    obtain ⟨site, s, hs, ordinary⟩ := declaration_site reads hf source
+    rcases (static_from hit).2 with param | ⟨a, atomic⟩
+    · exact absurd (ref_param reads hf param) (site.localName reads hf)
+    · have eq := AtStmt.unique (reads.keys f hf) site atomic.site
+      subst a
+      obtain ⟨t, ht, is, _⟩ := atomic
+      cases hs.symm.trans ht
+      exact absurd is ordinary
+
+theorem fixed_unique {q : SPos} {a b : ReferentPlace}
+    (h : referentPlaceAt f pos r = some a) (h' : referentPlaceAt f q r = some b) : a = b :=
+  fixed_same h h' fun _ _ hit => static_no_source reads hf hit
 
 /-- A name the code knows the place of is a binding of the function. -/
 theorem known_bound {rp : ReferentPlace} (h : referentPlaceAt f pos r = some rp) : r ∈ bindingRoots f := by
