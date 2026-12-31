@@ -262,7 +262,7 @@ theorem here_at {w : Witness R} {permits : HostPermits} (h : StaticPremises w pe
       intro names prep
       cases site : (R.code src).siteAt f.point with
       | none => simp [SiteCode.preparationNames, site] at prep
-      | some z => exact site_prepares h ready caller site
+      | some z => exact site_prepares_at h reach quiet ready caller site
     shape := ?_ }⟩
   change (R.code src).rowAt f.point f.act = _ ∨
     (f.point.phase = 0 ∧ Prepares f.point ((R.code src).rowAt f.point f.act)) ∨
