@@ -34,7 +34,9 @@ private def second := "fn g(a: u64, n: u64) -> result: u64 pure { return n; } "
 private def runs : List (String × String) := [
   ("four levels", called (reading "return xs^[xs^[xs^[r^]]];")),
   ("two operands of an operation", called (reading "return xs^[r^] +wrap xs^[xs^[r^]];")),
-  ("a condition", called (reading "if xs^[r^] < xs^[xs^[r^]] { return 0_u64; } return 1_u64;")),
+  ("a condition", called (reading "if xs^[r^] < xs^[xs^[r^]] { return 0_u64; } return 1_u64;")
+    ("let x = f(xs: &xs, r: &i); let ys = array_filled::<u64, 4>(value: 1_u64); set ys[1_u64] = 2_u64; " ++
+     "let y = f(xs: &ys, r: &i);")),
   ("an integer match", called (reading "match xs^[xs^[r^]] { 1_u64 => { return 0_u64; } else => { } } return 1_u64;")
     ("let x = f(xs: &xs, r: &i); let ys = array_filled::<u64, 4>(value: 0_u64); let y = f(xs: &ys, r: &i);")),
   ("two results", called (f "reads(xs), reads(r)" "return xs^[r^], xs^[xs^[r^]];" "(a: u64, b: u64)")
@@ -137,8 +139,7 @@ private def verdicts : List (String × String × List String × List String) := 
   ("an update, through its array", "let r = &v; set v[i] = keeps(old: move v[i], seen: &codes[r^[j].pos]);", ["OWN-17"], []),
   -- ref2-neg-update-reads-a-length-through-a-reference-to-an-unproved-slot-for-a-later-range
   ("an update, through a slot", "let r = &v[j]; set v[i] = keeps(old: move v[i], seen: &codes[r^.pos]);", ["REF-2"], []),
-  -- own1-neg-update-reads-a-field-of-its-taken-slot-through-a-range and its accepted pair
-  ("an update, through a range", "let p = &v[0_u64..2_u64]; set v[0_u64] = kept(old: move v[0_u64], seen: &codes[0_u64..p^[0_u64].pos]);", ["OWN-17"], ["OWN-17"]),
+  -- `past` of own1-pos-update-reads-a-field-of-another-slot-through-a-range
   ("an update, through a range past it", "let p = &v[1_u64..2_u64]; set v[0_u64] = kept(old: move v[0_u64], seen: &codes[0_u64..p^[0_u64].pos]);", [], []),
   ("an update at a composite target", "set v[a[i]] = keeps(old: move v[a[i]], seen: &codes[a[j]]);", [], []),
   -- [EFF-5.2] leaves an unproved slot of a value to the call's comparison.
@@ -146,10 +147,25 @@ private def verdicts : List (String × String × List String × List String) := 
   ("a borrow, literal slots alike", "set v[0_u64] = keeps(old: move v[0_u64], seen: &codes[v[0_u64].pos]);", ["OWN-17"], ["OWN-17"]),
   ("a value, literal slots apart", "set v[0_u64] = keep(old: move v[0_u64], seen: codes[v[1_u64].pos]);", [], [])]
 
-#eval expectNone "composite offsets whose verdict is not the specification's" <| verdicts.flatMap fun (what, text, plain, apart) =>
-  [(false, plain), (true, apart)].filterMap fun (distinct, rules) =>
+private def wrong (cases : List (String × String × List String × List String)) : List String :=
+  cases.flatMap fun (what, text, plain, apart) => [(false, plain), (true, apart)].filterMap fun (distinct, rules) =>
     let v := rulesOf (decls ++ body text) distinct
     if v == rules then none else some s!"{what}, distinct {distinct}: {v}\n"
+
+#eval expectNone "composite offsets whose verdict is not the specification's" (wrong verdicts)
+
+/- [REF-2] A consumption ends a reference whose path or a prefix of it is
+consumed. One slot is neither the range nor a prefix of it, so the range
+stays valid. The last program has no composite offset. -/
+#eval expectNone "a range over the taken slot whose verdict is not the specification's" (wrong [
+  -- own1-neg-update-reads-a-field-of-its-taken-slot-through-a-range
+  ("an update, through a range", "let p = &v[0_u64..2_u64]; set v[0_u64] = kept(old: move v[0_u64], seen: &codes[0_u64..p^[0_u64].pos]);", ["OWN-17"], ["OWN-17"]),
+  -- own1-neg-update-of-a-slot-through-a-range-reads-a-field-of-an-unproved-slot,
+  -- and `through` of own1-pos-update-reads-a-field-of-another-slot-through-a-range
+  ("an update and a read through one range", "let p = &v[0_u64..2_u64]; set p^[i] = kept(old: move p^[i], seen: &codes[0_u64..p^[j].pos]);", ["OWN-17"], []),
+  -- `length` of the same accepted case
+  ("the range's length as an endpoint", "let p = &v[0_u64..2_u64]; set v[0_u64] = kept(old: move v[0_u64], seen: &codes[0_u64..p^.len]);", [], []),
+  ("the range's length as a value", "let p = &v[0_u64..2_u64]; set v[0_u64] = keep(old: move v[0_u64], seen: p^.len);", [], [])])
 
 /- [OWN-17] Two equal literals select one slot, so the value read is in the
 taken target whatever the argument's mode. The compiler agrees:
