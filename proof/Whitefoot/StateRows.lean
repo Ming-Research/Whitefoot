@@ -62,6 +62,7 @@ def SStep.rowTokens : SStep → List String
 effect path names every element by a step. -/
 def SRowSelection.rowTokens : SRowSelection → Option (List String)
   | .whole => some []
+  | .measure "pages.len" => some [".", "pages", ".", "len"]
   | .measure m => some [".", m]
   | .interval lo hi => some ["[", lo, "..", hi, "]"]
   | .page i => some [".", "pages", "[", i, "]"]

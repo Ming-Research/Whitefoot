@@ -158,8 +158,10 @@ def isPlain : StepR String → Bool
   | .index t _ => (siteRangeKind t).isSome
   | _ => false
 
-/-- Whether a step selects a field, an element or a range of an array or run. -/
+/-- A resolved payload stays below its row cover like a field. This does
+not separate different variants of the same enum [OWN-7, EFF-5]. -/
 def isKept : StepR String → Bool
+  | .payload .. => true
   | .range t _ _ => (siteRangeKind t).isSome
   | s => isPlain s
 
@@ -227,8 +229,8 @@ def targetsAt (n : FlowNode) (r : String) : List (Option TargetPlace) :=
 
 /-- The places a `place` node at a position may name: one, or, through a
 reference variable, one for each target the variable may have there
-(`MemberCtx.targetsAt`), none standing for one this reading does not resolve. Owned Result payloads
-can supply offsets. Reference payloads and atomic bindings remain outside this reading (#2208). -/
+(`MemberCtx.targetsAt`), none standing for one this reading does not resolve. Arm and state
+bindings have the scoped names of the block they enter. -/
 def placesAt (p : SPos) (t : Tree) (entry : Bool := c.toFnReads.entryOffsets p) : List (Option ResolvedPlace) :=
   match through? c.f p t with
   | some r => (c.targetsAt (p, 0) r).map fun q => c.readFrom p t q entry
@@ -498,16 +500,18 @@ def declares (p : SPos) (k : AccessKind) : List (FootAccess SitePlace) :=
     { c.access p (footUse k) { place := ⟨.binding r, []⟩, ty := c.tys.lookup r } with
       defines := !c.inner.contains r }
 
-/-- Dispatch on a local Result reads its tag and the selected payload.
-The ordinary read of that whole binding covers both. Its arm binders
-are local to their respective blocks. A borrowed scrutinee would need a
-separate reading of the referent [OWN-13]. -/
-def localResult (p : SPos) (kids : List Tree) : Bool :=
-  match kids.find? (·.prod == "expr") with
-  | some (.node _ [.node "atom" [.node "place" [.node "pbase" [.leaf x]]]]) =>
-    ((scopeAt c.f p).lookup x.text).any fun r =>
-      c.inner.contains r && (c.tys.lookup r matches some (.owned (.named (.prelude "Result") ..)))
-  | _ => false
+/-- Borrowing the scrutinee alone does not read its tag. Dispatch does. -/
+def dispatchTag (p : SPos) (entry : Bool) (kids : List Tree) : List (FootAccess SitePlace) :=
+  match (kids.find? (·.prod == "expr")).map Tree.kids with
+  | some [Tree.node "atom" [Tree.node "borrow_expr" [_, t]]] => c.placeAccess p entry .read t
+  | _ => []
+
+/-- Each arm writes only its own scoped bindings. -/
+def armWrites (p : SPos) (n : Tree) : List (FootAccess SitePlace) :=
+  (armsOf n).zipIdx.flatMap fun (arm, i) =>
+    (armBinders arm).map fun (_, x) =>
+      let r := binderName x (p ++ [i])
+      c.access p .write { place := ⟨.binding r, []⟩, ty := c.tys.lookup r }
 
 /-- The accesses of the nodes of a statement's tree that no statement it nests
 holds, through the construct table's parallel-footprint column [GRAM-13,
@@ -576,8 +580,11 @@ def treeAccesses (p : SPos) : Nat → Bool → Tree → List (FootAccess SitePla
           evaluated target t ++ visit entry rest
       | _ => [unresolvedWrite]
     else if prod == "ordinary_let_rhs" then kindsAt (ownKinds .function n) (c.declares p) ++ visit entry kids
+    else if prod == "value_match" || prod == "match_stmt" then
+      let result := if prod == "value_match" then c.declares p .write else []
+      result ++ c.armWrites p n ++ c.dispatchTag p entry kids ++ visit entry kids
     else if prod == "value_if" then c.declares p .write ++ visit entry kids
-    else if prod == "if_stmt" || prod == "for_stmt" || (prod == "match_stmt" && c.localResult p kids) then
+    else if prod == "if_stmt" || prod == "for_stmt" then
       visit entry kids
     else
       let children :=
@@ -1178,7 +1185,7 @@ variable (c : MemberCtx)
 /-- The boundaries of the member's calls. A function the rows carry out as an
 operation is declared by the prelude or the host, and its operands and result
 here hold no cell. -/
-def boundaries : List BNode :=
+def standaloneBoundaries : List BNode :=
   c.nodes.flatMap fun (_, n) =>
     if n.prod != "call" then []
     else
@@ -1196,6 +1203,25 @@ def boundaries : List BNode :=
         if safe then [] else [.type 0]
       | .operation _ | .construction _ _ => []
       | _ => [.type 0]
+
+/-- Resolved callables in statement order. Operations and constructors
+have no declared call boundary. -/
+def boundaryNames : List String :=
+  (c.nodes.filterMap fun (_, n) =>
+    if n.prod != "call" then none else
+      match resolveCall c.prm c.src n with
+      | .function g => some g
+      | .external _ => some ((instanceAt c.prm c.f.name n).map (·.name) |>.getD "")
+      | .operation _ | .construction _ _ => none
+      | _ => some "").eraseDups
+
+def boundaries : List BNode :=
+  match c.prm.boundaries with
+  | none => c.standaloneBoundaries
+  | some graph => c.boundaryNames.map fun name =>
+    match graph.names.findIdx? (· == name) with
+    | some i => .callable i
+    | none => .type graph.words.length
 
 /-- Whether the member writes nothing that owes an obligation [DER-1]: no
 operation but by a row whose Domain is always [OP-17], no subscript or payload,

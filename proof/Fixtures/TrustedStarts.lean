@@ -73,7 +73,7 @@ theorem hiddenStart (b : Body Ty) (params : b.params = [])
 /-- At this root the path is empty, so only the table's agreement
 on the type itself is needed. Any earlier rejection also persists. -/
 theorem frozen_rejected {entry : Option (Body Ty)} {ct : String → Ty} {ot : Nat → Ty}
-    (typed : StartTyped actual entry (retained true) ct ot)
+    {constants : List (String × Ty × Owned)} (typed : StartTyped actual entry constants (retained true) ct ot)
     (table : TypeTable) (number : Ty → Nat) (loc : String) (xs : List Nat)
     (member : number (ot 1) ∈ xs)
     (self : number (ot 1) ∈ table.parts (number (ot 1)))
