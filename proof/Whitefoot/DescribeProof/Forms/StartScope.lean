@@ -158,7 +158,7 @@ private theorem scope_where {keeps : Tree → SPos → List (String × String)}
       omega
     have long : ∀ (l : List Nat) j l', l.length < 3 → l ≠ h :: k :: rest ++ j :: l' := fun l j l' short same => by
       have len := congrArg List.length same
-      simp only [List.cons_append, List.length_cons, List.length_append, List.length_nil] at len
+      simp only [List.cons_append, List.length_cons, List.length_append] at len
       omega
     have lets : e ∈ letsBefore ss b 0 h env → e ∈ env ∨
         ∃ x h' t, e.2 = binderName x (b ++ h' :: t) ∧ ∀ j l, i ≤ j → h' :: t ≠ h :: k :: rest ++ j :: l := fun mem => by

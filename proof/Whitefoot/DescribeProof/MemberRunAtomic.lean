@@ -1,6 +1,8 @@
 module
 
+public import Whitefoot.ConcurrencyProof.RunRegions
 public import Whitefoot.DescribeProof.Forms.Began
+public import Whitefoot.DescribeProof.MemberRunBetween
 public import Whitefoot.DescribeProof.MemberRunContext
 public import Whitefoot.DescribeProof.PointEdges
 public import Whitefoot.DescribeProof.RootTypes.Arrive
@@ -289,7 +291,8 @@ theorem waitTurn (wait : WaitsAtomic b.code m s act x) (step : stepAt b env m fr
     rw [strands']
     exact Strands.strandAt_setL_self look id'.symm
   obtain rfl := Option.some.inj (there.symm.trans there')
-  have stored : (commit N es).store = m.store := StackOrder.atomic_store open_ look going room pending mode raw
+  have stored : (commit N es).store = m.store :=
+    show N.store = m.store from StackOrder.atomic_store open_ look going room pending mode raw
   have slot : StateSlot (commit N es) g.act x := ⟨i, by rw [stored]; exact get⟩
   rcases which with ⟨_, frames', seen', mode'⟩ | ⟨_, mode', frames'⟩
   · exact .inl ⟨X, g, fs, o, hd, seen', n, there, going', pending'.trans pending, mode', frames'.trans frames, rfl,

@@ -3,6 +3,7 @@ module
 public import Whitefoot.DescribeProof.ClauseReads.Shape
 public import Whitefoot.DescribeProof.Expressions.AtomShapes
 public import Whitefoot.DescribeProof.KnownReferents.Proved
+public import Whitefoot.DescribeProof.KnownReferents.Typed
 public import Whitefoot.DescribeProof.RootTypes.Rows
 
 /-!
@@ -23,7 +24,7 @@ root holds a reference (`holds_reference`).
 namespace Kernel.DescribeProof.KnownReferents
 
 open DeliveryProof (production_mem kid_ref)
-open RootTypes (Derived Each MapGiven found_prod node_of root_of stmt_derived whole_type)
+open RootTypes (Each MapGiven found_prod node_of root_of stmt_derived whole_type)
 open StateProof
 
 variable {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
@@ -41,7 +42,7 @@ include reads hf map
 binding. -/
 private theorem value_typed {b : SourceBinding} (h : sourceBindingAt f pos = some b)
     (declares : b.declaration.isSome = true) (value : b.value = some e) :
-    (pos, e) ∈ typedExprs f ∧ e.prod = "expr" ∧ Each Derived e ∧
+    (pos, e) ∈ typedExprs f ∧ e.prod = "expr" ∧ Each RootTypes.Derived e ∧
       ∃ ty, sp.exprTy f pos e = some ty ∧ rootTy b.name = some ty := by
   unfold sourceBindingAt at h
   obtain ⟨s0, hs, h⟩ := Option.bind_eq_some_iff.mp h
@@ -89,7 +90,7 @@ private theorem value_typed {b : SourceBinding} (h : sourceBindingAt f pos = som
 
 /-- A borrow, or a reference variable's name, is of a reference's type. -/
 private theorem value_refers {k : Nat} (ih : ∀ n, isReference f k n = true → Refers σ rootTy n)
-    (mem : (pos, e) ∈ typedExprs f) (is : e.prod = "expr") (D : Each Derived e) {ty : σ.Ty}
+    (mem : (pos, e) ∈ typedExprs f) (is : e.prod = "expr") (D : Each RootTypes.Derived e) {ty : σ.Ty}
     (typed : sp.exprTy f pos e = some ty)
     (ref : (match e.kids with
       | [.node "atom" [.node "borrow_expr" _]] => true
@@ -159,7 +160,7 @@ private theorem block_refers (hs : stmtAt f.body pos = some s0)
       ((((valueForm? s0.stmt).getD s0.stmt).kids.find? (·.prod == "expr")).bind scrutineeThrough?).isSome) = true)
     {j : Nat} (lt : j < (blocksOf s0).length) {x : String} (hx : x ∈ bindsIn s0 j) :
     Refers σ rootTy (binderName x (pos ++ [j])) := by
-  have bare := RootTypes.stmt_bare (StatementNodes.down_stmtAt (RootTypes.each_down Derived)
+  have bare := RootTypes.stmt_bare (StatementNodes.down_stmtAt (RootTypes.each_down RootTypes.Derived)
     (RootTypes.body_derived reads hf) hs)
   have idem : s0.stmt.stmt = s0.stmt := RootTypes.stmt_same bare
   by_cases atomic : s0.stmt.prod = "atomic_stmt"

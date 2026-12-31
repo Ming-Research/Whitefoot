@@ -20,7 +20,7 @@ member may hand back, is among those read (`rebound_used`).
 
 namespace Kernel.DescribeProof.MemberStacks
 
-open RootTypes (Derived Each stmt_same stmt_bare_at stmt_derived root_of)
+open RootTypes (stmt_same stmt_bare_at stmt_derived root_of)
 open DeliveryProof (Desc)
 
 private abbrev Env := List (String × String)
@@ -89,6 +89,7 @@ private theorem scope_grow : ∀ (pos : SPos) (ss : List Tree) (b : SPos) (env :
         · obtain ⟨x, _, rfl⟩ := List.mem_map.mp he
           exact ⟨i, [k], rfl⟩
         · exact front e he
+      dsimp only
       cases (blocksOf s)[k]? with
       | none => exact ⟨_, around, block⟩
       | some inner =>
@@ -133,6 +134,7 @@ private theorem scope_split {i j : Nat} (le : i ≤ j) (rest : SPos) : ∀ (c : 
           · obtain ⟨x, _, rfl⟩ := List.mem_map.mp he
             exact ⟨j, [k], le, rfl⟩
           · exact front e he
+        dsimp only
         cases (blocksOf s)[k]? with
         | none => exact ⟨_, around, block⟩
         | some inner =>
@@ -153,6 +155,7 @@ private theorem scope_split {i j : Nat} (le : i ≤ j) (rest : SPos) : ∀ (c : 
     cases ss[h]? with
     | none => exact ⟨[], rfl, fun _ h => by cases h⟩
     | some s =>
+      dsimp only
       cases (blocksOf s)[k]? with
       | none => exact ⟨[], rfl, fun _ h => by cases h⟩
       | some inner =>
