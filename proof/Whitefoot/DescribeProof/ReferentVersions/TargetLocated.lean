@@ -152,7 +152,8 @@ theorem parented_acts (laws : StateLaws σ) : ∀ {as : List (Act σ)} {S : Stat
     Parented S → Parented (S.applyAll as)
   | [], _, _, _, h => h
   | a :: as, S, wf, formed, h => by
-    obtain ⟨one, rest⟩ := Bool.and_eq_true_iff.1 (show (a.formedIn S && (S.perform a).actsFormed as) = true from formed)
+    obtain ⟨one, rest⟩ :=
+      Bool.and_eq_true_iff.1 (show (a.formedIn S && (S.perform a).actsFormed as) = true from formed)
     exact parented_acts laws (as := as) (RootTypes.perform_wf laws wf one) rest (parented_perform laws wf h one)
 
 theorem parented_join (laws : StateLaws σ) {j : String} {fork : State σ} {inputs : List (State σ)}
