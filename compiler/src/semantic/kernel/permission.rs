@@ -46,14 +46,14 @@ use super::certificate::rejection::Rejection;
 use super::derive::instances::Ceiling;
 use super::sources::Names;
 use super::sources::contracts::ContractTable;
-use super::state::{State, StateFailure, Types};
 use super::state::accesses::AccessKind;
+use super::state::{State, StateFailure, Types};
 use crate::NodePath;
 use crate::ir::IrFunction;
-use crate::semantic::overlap::storage::{CallStoragePair, CalleeBoundary};
-use crate::semantic::overlap::{Permitted, PermittedLoop, SharedWrite};
 use crate::semantic::calls::EntailmentCallee;
 use crate::semantic::model::{CheckedFunction, CheckedType, CheckedValue};
+use crate::semantic::overlap::storage::{CallStoragePair, CalleeBoundary};
+use crate::semantic::overlap::{Permitted, PermittedLoop, SharedWrite};
 
 /// What the permission reads of one analyzed inventory: its callee rows, its
 /// types and const items, every function's analysis phase where one was
@@ -96,7 +96,10 @@ impl Program<'_> {
 pub(crate) trait Bodies {
     /// The checked form and analysis phase of `function`; none where it has no
     /// body.
-    fn body(&self, function: u32) -> Result<Option<(&CheckedFunction, Cow<'_, IrFunction>)>, StateFailure>;
+    fn body(
+        &self,
+        function: u32,
+    ) -> Result<Option<(&CheckedFunction, Cow<'_, IrFunction>)>, StateFailure>;
 }
 
 /// What the judgment of one function's members reads of it: its permissions
@@ -229,7 +232,10 @@ pub(crate) enum Verdict {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum Resting {
     /// An obligation of a member: where it is owed or written, and what it is.
-    Obligation { at: NodePath, what: Cow<'static, str> },
+    Obligation {
+        at: NodePath,
+        what: Cow<'static, str>,
+    },
     /// The separation of two paths an instruction of a member at `at` takes [OWN-7], each as a
     /// rejection spells it.
     Paths {

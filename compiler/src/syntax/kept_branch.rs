@@ -48,7 +48,12 @@ type Declared = (Domain, Vec<u8>);
 /// statement [FN-11] and competes with nothing. A later link, or a chain's
 /// next link, stays a block of its chain: it moves no declaration and binds
 /// nothing itself.
-pub(crate) fn left(view: &SyntaxView<'_>, link: NodeId, keep: bool, unreachable: &dyn Fn(NodeId) -> bool) -> Answer<Left> {
+pub(crate) fn left(
+    view: &SyntaxView<'_>,
+    link: NodeId,
+    keep: bool,
+    unreachable: &dyn Fn(NodeId) -> bool,
+) -> Answer<Left> {
     let mut left = Left {
         later: is_later(view, link)?,
         ..Left::default()
@@ -78,7 +83,11 @@ pub(crate) fn left(view: &SyntaxView<'_>, link: NodeId, keep: bool, unreachable:
     }
     let block = parent(view, statement)?;
     let (siblings, _) = view.statement_block(block, statement)?;
-    for &later in siblings.iter().skip_while(|sibling| **sibling != statement).skip(1) {
+    for &later in siblings
+        .iter()
+        .skip_while(|sibling| **sibling != statement)
+        .skip(1)
+    {
         if !unreachable(later) {
             for node in nodes_under(view, later)? {
                 met.extend(declares(view, node)?);
@@ -137,7 +146,10 @@ pub(crate) fn dropped(view: &SyntaxView<'_>, link: NodeId, keep: bool) -> Answer
 
 /// The position of the first of `statements` that delivers to the binding of
 /// the value branch they are.
-pub(crate) fn first_delivering(view: &SyntaxView<'_>, statements: &[NodeId]) -> Answer<Option<usize>> {
+pub(crate) fn first_delivering(
+    view: &SyntaxView<'_>,
+    statements: &[NodeId],
+) -> Answer<Option<usize>> {
     for (index, statement) in statements.iter().enumerate() {
         if delivers(view, *statement)? {
             return Ok(Some(index));
@@ -186,7 +198,10 @@ fn delivers(view: &SyntaxView<'_>, statement: NodeId) -> Answer<bool> {
         let mut nested = false;
         while current != statement {
             current = parent(view, current)?;
-            nested |= matches!(view.production(current)?, Production::ValueIf | Production::ValueMatch);
+            nested |= matches!(
+                view.production(current)?,
+                Production::ValueIf | Production::ValueMatch
+            );
         }
         if !nested {
             return Ok(true);
@@ -198,7 +213,10 @@ fn delivers(view: &SyntaxView<'_>, statement: NodeId) -> Answer<bool> {
 /// The names the statement form `node` declares in its own block: a `let`'s,
 /// a destructuring one's field binders included, and a local invariant's.
 fn declared_by(view: &SyntaxView<'_>, node: NodeId) -> Answer<Vec<Declared>> {
-    if !matches!(view.production(node)?, Production::LetStmt | Production::InvariantStmt) {
+    if !matches!(
+        view.production(node)?,
+        Production::LetStmt | Production::InvariantStmt
+    ) {
         return Ok(Vec::new());
     }
     let mut found = declares(view, node)?;
@@ -223,7 +241,9 @@ fn declares(view: &SyntaxView<'_>, node: NodeId) -> Answer<Vec<Declared>> {
         | Production::ApartClause => (Domain::Value, 0),
         // The field's name, then its binder.
         Production::Fieldbind => (Domain::Value, 1),
-        Production::InvariantStmt | Production::HeaderInvariant | Production::RangeClause => (Domain::Invariant, 0),
+        Production::InvariantStmt | Production::HeaderInvariant | Production::RangeClause => {
+            (Domain::Invariant, 0)
+        }
         _ => return Ok(Vec::new()),
     };
     view.direct_identifiers(node)?
@@ -251,7 +271,8 @@ pub(crate) fn form_of(view: &SyntaxView<'_>, statement: NodeId) -> Answer<NodeId
 }
 
 fn parent(view: &SyntaxView<'_>, node: NodeId) -> Answer<NodeId> {
-    view.parent(node)?.ok_or(SyntaxViewFailure::InvalidCanonicalTree)
+    view.parent(node)?
+        .ok_or(SyntaxViewFailure::InvalidCanonicalTree)
 }
 
 /// `node` and every node below it, parents first and in source order.

@@ -6,9 +6,9 @@
 use crate::SemanticRule;
 
 use super::super::kernel::sources::obligations::RecordKind;
+use super::assert_rule_at;
 use super::judged::{Owed, accepted_judgment};
 use super::postconditions::{assert_complete, assert_postcondition_unproved};
-use super::assert_rule_at;
 /// Whether each [OP-4] bound of `function` is derived, in an accepted program.
 fn bounds_outcomes(source: &[u8], function: &str) -> Vec<bool> {
     accepted_judgment(source, function)
@@ -21,7 +21,8 @@ fn bounds_outcomes(source: &[u8], function: &str) -> Vec<bool> {
 
 #[test]
 fn an_atomic_invariant_can_read_the_current_referent() {
-    let current = br#"fn f(cell: &Shared<u32>, p: &u32) -> result: unit reads(cell), writes(p) waits {
+    let current =
+        br#"fn f(cell: &Shared<u32>, p: &u32) -> result: unit reads(cell), writes(p) waits {
   atomic a = &cell^ {
     invariant held: p^ == p^;
     set a^ = p^;
@@ -154,8 +155,7 @@ fn main() -> status: std::process::ExitStatus pure {{
 /// entry value is unbounded and [DIAG-1] reports the subscript first.
 #[test]
 fn a_rebound_offset_formal_leaves_its_postcondition_place_at_entry() {
-    let bounded =
-        br#"fn width(rows: &Array<Slots<u8, 8>, 4>, i: u64) -> r: u64 pure contract {
+    let bounded = br#"fn width(rows: &Array<Slots<u8, 8>, 4>, i: u64) -> r: u64 pure contract {
   requires i < 4_u64;
   ensures r <= rows^[i].len;
 } {

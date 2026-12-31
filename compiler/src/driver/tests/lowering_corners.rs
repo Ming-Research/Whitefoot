@@ -25,7 +25,11 @@ fn compiles_in_every_mode(name: &str, source: &[u8]) {
             .map(|failure| format!("{overlap:?}: {failure}"))
         })
         .collect();
-    assert!(failures.is_empty(), "{name} does not compile:\n{}", failures.join("\n"));
+    assert!(
+        failures.is_empty(),
+        "{name} does not compile:\n{}",
+        failures.join("\n")
+    );
 }
 
 #[test]
@@ -34,8 +38,12 @@ fn labeled_exits_from_match_arms_and_loops_that_only_return_compile_in_every_mod
 }
 
 #[test]
-fn byte_walks_by_reference_with_moving_needles_writes_nesting_and_pending_spawns_compile_in_every_mode() {
-    compiles_in_every_mode("byte_walks.wf", include_bytes!("lowering_corners/byte_walks.wf"));
+fn byte_walks_by_reference_with_moving_needles_writes_nesting_and_pending_spawns_compile_in_every_mode()
+ {
+    compiles_in_every_mode(
+        "byte_walks.wf",
+        include_bytes!("lowering_corners/byte_walks.wf"),
+    );
 }
 
 #[test]
@@ -55,11 +63,15 @@ fn element_writes_and_generic_instances_compile_in_every_mode() {
 
 #[test]
 fn recursion_over_borrowed_subtrees_and_beside_guarded_calls_compiles_in_every_mode() {
-    compiles_in_every_mode("recursion.wf", include_bytes!("lowering_corners/recursion.wf"));
+    compiles_in_every_mode(
+        "recursion.wf",
+        include_bytes!("lowering_corners/recursion.wf"),
+    );
 }
 
 #[test]
-fn reductions_beside_pending_spawns_and_atomic_statements_and_stepped_byte_walks_compile_in_every_mode() {
+fn reductions_beside_pending_spawns_and_atomic_statements_and_stepped_byte_walks_compile_in_every_mode()
+ {
     compiles_in_every_mode("mixed.wf", include_bytes!("lowering_corners/mixed.wf"));
 }
 
@@ -127,7 +139,8 @@ fn a_wake_callback_after_a_split_and_a_wrapper_after_a_guard_function_compile_in
 /// context wrapper before a guard function, and a wake callback and a context
 /// wrapper in either order.
 #[test]
-fn a_wake_callback_before_a_split_or_a_wrapper_and_a_wrapper_before_a_guard_function_or_a_wake_callback_compile_in_every_mode() {
+fn a_wake_callback_before_a_split_or_a_wrapper_and_a_wrapper_before_a_guard_function_or_a_wake_callback_compile_in_every_mode()
+ {
     compiles_in_every_mode(
         "helpers_reversed.wf",
         include_bytes!("lowering_corners/helpers_reversed.wf"),
@@ -171,14 +184,20 @@ fn a_reduction_whose_accumulator_is_borrowed_after_the_loop_compiles_in_every_mo
 /// held map.
 #[test]
 fn key_set_entries_borrowed_through_a_second_reference_to_a_held_map_compile_in_every_mode() {
-    compiles_in_every_mode("key_set_alias.wf", include_bytes!("lowering_corners/key_set_alias.wf"));
+    compiles_in_every_mode(
+        "key_set_alias.wf",
+        include_bytes!("lowering_corners/key_set_alias.wf"),
+    );
 }
 
 /// A split loop whose body never completes an iteration, so it has no
 /// update and no counted range is listed for it.
 #[test]
 fn a_split_loop_no_iteration_of_which_completes_compiles_in_every_mode() {
-    compiles_in_every_mode("endless_split.wf", include_bytes!("lowering_corners/endless_split.wf"));
+    compiles_in_every_mode(
+        "endless_split.wf",
+        include_bytes!("lowering_corners/endless_split.wf"),
+    );
 }
 
 /// A call family whose leaf copies the block of the owner that holds its
@@ -186,7 +205,10 @@ fn a_split_loop_no_iteration_of_which_completes_compiles_in_every_mode() {
 /// to the run, which lies below that block.
 #[test]
 fn a_measure_read_through_a_reference_below_a_copied_block_compiles_in_every_mode() {
-    compiles_in_every_mode("alias_measure.wf", include_bytes!("lowering_corners/alias_measure.wf"));
+    compiles_in_every_mode(
+        "alias_measure.wf",
+        include_bytes!("lowering_corners/alias_measure.wf"),
+    );
 }
 
 /// Programs of the corpus, compiled here in every mode, including the
