@@ -312,6 +312,7 @@ public import Whitefoot.StateProof.TypedPath
 public import Whitefoot.StateProof.UnderRow
 public import Whitefoot.StateProof.AwayMidRow
 public import Whitefoot.StateProof.RowPlaces
+public import Whitefoot.StateProof.OwedDefined
 public import Whitefoot.StateProof.OwnEntry
 public import Whitefoot.StateProof.Reached
 public import Whitefoot.StateProof.RowTrail

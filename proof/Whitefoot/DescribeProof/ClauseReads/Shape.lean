@@ -312,15 +312,6 @@ theorem available_elsewhere (laws : StateLaws σ) {f : RelFrame σ.toRelSetting}
       rw [held] at shape
       exact available_range (f := { f with history := h }) laws chosen root (keep e root live) ref held shape.1 shape.2.1 shape.2.2.1 shape.2.2.2
 
-/-- Substituting a retained length can make a formerly undefined
-endpoint or index evaluable. Re-establish the observations for the
-new tuples from the typed storage, without assuming that they occurred
-under the original binders. The root and version are unchanged. -/
-theorem available_reindexed (laws : StateLaws σ) {f : RelFrame σ.toRelSetting} {u : ReadUse}
-    (available : u.available σ f) (scope : List Binder) (term : Term) :
-    ReadUse.available σ f { u with scope, term } :=
-  available_elsewhere laws available scope term fun _ _ live => live
-
 /-- What a valid reference selects does not depend on which history has it
 valid. -/
 theorem available_revalidated (laws : StateLaws σ) {f : RelFrame σ.toRelSetting} {u : ReadUse}

@@ -569,56 +569,6 @@ def PostconditionsAtReturn (σ : StateSetting) (info : CallInfo σ) (f : RelFram
   ∀ e ∈ info.contract.ensures, ExitHolds σ.toRelSetting f info.contract.result
     (returnClause σ info.contract f (e.atResult info.contract.result))
 
-/-- Interpret the standalone prefix at the same occurrence as its measure.
-Without a retained count the original domain check is still required. -/
-def ExitOccurrence.instantiate (counts : ArgumentCounts) (o : ExitOccurrence) : Obligation :=
-  let domain := fun (cs : ArgumentCounts) (t : Term) =>
-    if t.throughParameter? == o.lengthPrefix &&
-        (o.lengthPrefix.bind fun p => cs p.1).isSome then
-      (Term.measure t "len").withCounts cs
-    else t.norm.withCounts cs
-  match o.obligation with
-  | .defined p i t => .defined p i (domain counts t)
-  | .scopedDefined p i bs t =>
-    .scopedDefined p i (bindersWithCounts counts bs) (domain (ArgumentCounts.under counts bs) t)
-  | .holds p i s cert => .holds p i (s.withCounts counts) cert
-  | .routed i n s => .routed i n (s.withCounts counts)
-  | other => other
-
-/-- The prefix has the very same scoped domain as the measure that
-justifies it. In particular the preceding ranges must still evaluate,
-even when one of them is empty. -/
-theorem ExitOccurrence.scoped_count_domain {counts : ArgumentCounts} {x : String} {early : Bool}
-    {i : Nat} {bs : List Binder} {t : Term} {n : Int}
-    (through : t.throughParameter? = some (x, early))
-    (retained : ArgumentCounts.under counts bs x = some n) :
-    (ExitOccurrence.mk (.scopedDefined .postcondition i bs t) (some (x, early))).instantiate counts =
-      (ExitOccurrence.mk (.scopedDefined .postcondition i bs (.measure t "len")) none).instantiate counts := by
-  have norm : (Term.measure t "len").norm = .measure t "len" := by
-    unfold Term.throughParameter? at through
-    split at through
-    · rfl
-    · rfl
-    · cases through
-  simp [ExitOccurrence.instantiate, through, retained, norm]
-
-theorem ExitOccurrence.scoped_count_holds {σ : StateSetting} {c : Contract} {f : RelFrame σ.toRelSetting}
-    {x : String} {early : Bool} {i : Nat} {bs : List Binder} {t : Term} {n : Int}
-    (through : t.throughParameter? = some (x, early))
-    (free : ∀ b ∈ bs, b.var ≠ x) (retained : contractCount σ c f x = some n)
-    (upper : ObligationHolds σ.toRelSetting f
-      ((ExitOccurrence.mk (.scopedDefined .postcondition i bs (.measure t "len")) none).instantiate
-        (contractCount σ c f))) :
-    ObligationHolds σ.toRelSetting f
-      ((ExitOccurrence.mk (.scopedDefined .postcondition i bs t) (some (x, early))).instantiate
-        (contractCount σ c f)) := by
-  have under : ArgumentCounts.under (contractCount σ c f) bs x = some n := by
-    have outside : bs.any (·.var == x) = false := by
-      simp [List.any_eq_false, free]
-    simpa only [ArgumentCounts.under, outside, Bool.false_eq_true, ↓reduceIte] using retained
-  rw [ExitOccurrence.scoped_count_domain through under]
-  exact upper
-
 /-- Check a root in its own clause or domain obligation. The entry and
 current versions use the same retained count, but their other reads
 remain separate. -/
@@ -667,27 +617,6 @@ def ExitOccurrence.countDomain {σ : StateSetting} (sig : EntrySig σ)
       ObligationProblem.rangeReferent view t &&
       derives view (.scopedDefined .postcondition i bs (.measure t "len"))
   | _, _ => false
-
-/-- Eliminate the extra domain rule using the derivation of the
-measure with precisely its preceding endpoints. This does not require
-a comparison of the range with itself. -/
-theorem ExitOccurrence.countDomain_sound {σ : StateSetting} {sig : EntrySig σ}
-    {derives : State σ → Obligation → Bool} {view : State σ}
-    {f : RelFrame σ.toRelSetting} {x : String} {early : Bool} {n : Int}
-    {i : Nat} {bs : List Binder} {t : Term}
-    (checked : (ExitOccurrence.mk (.scopedDefined .postcondition i bs t) (some (x, early))).countDomain
-      sig derives view = true)
-    (retained : contractCount σ sig.contract f x = some n)
-    (upper : derives view (.scopedDefined .postcondition i bs (.measure t "len")) = true →
-      ObligationHolds σ.toRelSetting f
-        ((ExitOccurrence.mk (.scopedDefined .postcondition i bs (.measure t "len")) none).instantiate
-          (contractCount σ sig.contract f))) :
-    ObligationHolds σ.toRelSetting f
-      ((ExitOccurrence.mk (.scopedDefined .postcondition i bs t) (some (x, early))).instantiate
-        (contractCount σ sig.contract f)) := by
-  simp only [countDomain, Bool.and_eq_true, beq_iff_eq, List.all_eq_true, bne_iff_ne] at checked
-  obtain ⟨⟨⟨⟨⟨⟨_, through⟩, fresh⟩, _⟩, _⟩, _⟩, derived⟩ := checked
-  exact scoped_count_holds through fresh retained (upper derived)
 
 def ExitOccurrence.derived {σ : StateSetting} (sig : EntrySig σ)
     (derives : State σ → Obligation → Bool) (asked : Obligation → State σ) (o : ExitOccurrence) : Bool :=

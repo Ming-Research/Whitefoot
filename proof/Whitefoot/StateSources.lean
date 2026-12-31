@@ -1040,37 +1040,6 @@ def ExitOccurrence.readUses (o : ExitOccurrence) : List ReadUse :=
   | .scopedDefined _ _ bs t => binderUses [] bs ++ domain bs t
   | other => other.readUses
 
-/-- A certified prefix changes only the enclosing read, never the
-binder scope, root or version of the parameter. -/
-theorem ExitOccurrence.original_use {o : ExitOccurrence} {u : ReadUse} (h : u ∈ o.readUses) :
-    ∃ v ∈ o.obligation.readUses, v.root = u.root ∧ v.selection = u.selection ∧ v.scope = u.scope := by
-  have domain : ∀ (bs : List Binder) (t : Term), u ∈ (if o.lengthPrefix.isSome && t.throughParameter? == o.lengthPrefix
-        then (Term.measure t "len").readUses bs else t.readUses bs) →
-      ∃ v ∈ t.readUses bs, v.root = u.root ∧ v.selection = u.selection ∧ v.scope = u.scope := by
-    intro bs t mem
-    split at mem
-    · next eq =>
-      have same := (Bool.and_eq_true_iff.mp eq).2
-      have present := (Bool.and_eq_true_iff.mp eq).1
-      rw [← beq_iff_eq.mp same] at present
-      unfold Term.throughParameter? at present
-      split at present <;> simp [Term.readUses, Term.norm, Term.normAt, Term.usesIn] at present mem ⊢ <;>
-        subst u <;> exact ⟨rfl, rfl, rfl⟩
-    · exact ⟨u, mem, rfl, rfl, rfl⟩
-  cases eq : o.obligation with
-  | defined k i t =>
-    simp only [ExitOccurrence.readUses, eq] at h
-    exact domain [] t h
-  | scopedDefined k i bs t =>
-    simp only [ExitOccurrence.readUses, eq] at h
-    rcases List.mem_append.mp h with pre | here
-    · exact ⟨u, List.mem_append_left _ pre, rfl, rfl, rfl⟩
-    obtain ⟨v, hv, rest⟩ := domain bs t here
-    exact ⟨v, List.mem_append_right _ hv, rest⟩
-  | _ =>
-    simp only [ExitOccurrence.readUses, eq] at h
-    exact ⟨u, h, rfl, rfl, rfl⟩
-
 /-- A common root check may dispense with the target only if *every*
 selection of this root at this version is a direct count. The separate
 domain obligations get their own occurrence lists. -/
@@ -1078,15 +1047,6 @@ def ExitOccurrence.onlyLengths (o : ExitOccurrence) (x : String) (early : Bool) 
   let uses := o.readUses.filter fun u => u.root == x && u.selection == some early
   !uses.isEmpty && uses.all fun u => u.term.directLength? == some (x, early) &&
     u.scope.all (·.var != x)
-
-theorem ExitOccurrence.direct_of_onlyLengths {o : ExitOccurrence} {u : ReadUse}
-    {early : Bool} (mem : u ∈ o.readUses) (sel : u.selection = some early)
-    (onlyCounts : o.onlyLengths u.root early = true) :
-    u.term.directLength? = some (u.root, early) ∧ ∀ b ∈ u.scope, b.var ≠ u.root := by
-  unfold onlyLengths at onlyCounts
-  have h := List.all_eq_true.mp (Bool.and_eq_true_iff.mp onlyCounts).2 u
-    (List.mem_filter.mpr ⟨mem, by simp [sel]⟩)
-  simpa [List.all_eq_true] using h
 
 namespace State
 

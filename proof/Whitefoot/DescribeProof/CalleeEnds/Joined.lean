@@ -57,7 +57,7 @@ theorem joined_gives (joins : JoinsReachTheirStarts) (returned : ReturnedReferen
       (inPlace supplied writes covered formed typed others rows ways references reads R w permits src env start received
         pr free n later atLast).1
     rw [same] at bound
-    exact source_result covered pr.accepts pr.reads pr.laws pr.sound
+    exact source_result covered pr.accepts pr.reads pr.laws pr.counted
       (returned covered formed typed others rows ways references R w permits src env start received pr free m prior so)
       ret ordinary source.mem name entrySig at_.into (callee.symm.trans source.callee) formedCall argsAt kept.named
       kept.returned kept.atEntry mem bound (newest_reached atFirst.execution) initialEntry own ends

@@ -136,15 +136,6 @@ theorem run_place {st : State σ} {v : SValuation} {s : Store} {tg : RefTarget} 
     {ty : σ.Ty} (at_ : targetAt σ st v s tg (.range b es ks) ty = true) : tg.capture.isRun = true :=
   (targetAt_run at_).1
 
-/-- At formation the argument has a selected target. Only the choice
-and its run kind are used to guard the count after a call. -/
-theorem count_selection {st : State σ} {v : SValuation} {s : Store} {ref : String}
-    {b : RunBase} {es ks : List Place} {ty : σ.Ty}
-    (source : SelectedSource σ st v s ref (.range b es ks) ty) :
-    CountSelection σ st v ref := by
-  obtain ⟨t, chosen, at_⟩ := source
-  exact ⟨t, chosen, run_place at_⟩
-
 theorem any_typed (laws : StateLaws σ) {o : Option σ.Ty} {ty ty' : σ.Ty}
     (h : (o.any fun s => (σ.referent ty).any (σ.sameTy s)) = true) (ref : σ.referent ty = some ty') : o = some ty' := by
   obtain ⟨s, eq, one⟩ := (Option.any_eq_true _ _).1 h

@@ -1481,33 +1481,6 @@ def underBinders (σ : RelSetting) (P : RelFrame σ → Prop) :
     ∀ lo hi, evalInt σ f b.lo = some lo → evalInt σ f b.hi = some hi →
       ∀ z, lo ≤ z → z < hi → underBinders σ P (f.bind b.var z) bs
 
-/-- At each tuple admitted by the preceding endpoints, a fresh
-binding preserves both the reference lookup and its count. Definedness
-of the endpoints themselves belongs to the scoped measure obligation. -/
-theorem contractCount_underBinders {σ : StateSetting} {c : Contract}
-    {f : RelFrame σ.toRelSetting} {x : String} {n : Int} {bs : List Binder}
-    (counts : ArgumentCounts) (fresh : ∀ b ∈ bs, b.var ≠ x)
-    (value : contractCount σ c f x = some n) :
-    underBinders σ.toRelSetting (fun g =>
-      g.lookup x = f.lookup x ∧ contractCount σ c g x = some n)
-      f (bindersWithCounts counts bs) := by
-  induction bs generalizing f counts with
-  | nil => exact ⟨rfl, value⟩
-  | cons b bs ih =>
-    rw [bindersWithCounts, underBinders]
-    intro lo hi _ _ z _ _
-    have other := fresh b List.mem_cons_self
-    have same : (f.bind b.var z).bound.lookup x = f.bound.lookup x := by
-      change List.lookup x ((b.var, z) :: f.bound) = _
-      rw [List.lookup_cons, beq_eq_false_iff_ne.2 (Ne.symm other)]
-      rfl
-    have kept : contractCount σ c (f.bind b.var z) x = some n := by
-      unfold contractCount RelFrame.retainedLength
-      rw [same]
-      exact value
-    exact ih (f := f.bind b.var z) (ArgumentCounts.under counts [b])
-      (fun a ha => fresh a (List.mem_cons_of_mem _ ha)) kept
-
 /-- Each of the places holds a value of the element type of `ty`. A step takes
 no value out of an element [OWN-1, WIN-3], so each element of a run a valid
 reference names has one, as the one place of a reference to a single place
@@ -1579,50 +1552,6 @@ theorem ReadUse.CountAvailable.contract {σ : StateSetting} {f : RelFrame σ.toR
   rw [found]
   simp [param, ref, captured, value]
 
-theorem ReadUse.CountAvailable.stores {σ : StateSetting} {f : RelFrame σ.toRelSetting} {u : ReadUse}
-    (h : u.CountAvailable σ f) (before after : Store) (trace : σ.History) :
-    u.CountAvailable σ { f with entry := before, now := after, history := trace } := h
-
-/-- Both normalized versions substitute the very same extent node. -/
-theorem Term.toValues_directLength {t : Term} {x len : String} {early : Bool}
-    {m : ReadMap} (direct : t.directLength? = some (x, early))
-    (length : m.length x = some len) (bound : List String) :
-    t.toValues m bound = .name len := by
-  unfold Term.directLength? at direct
-  split at direct
-  · unfold Term.throughParameter? at direct
-    split at direct
-    · cases direct
-      simp [Term.toValues, length]
-    · cases direct
-      simp [Term.toValues, length]
-    · cases direct
-  · cases direct
-
-/-- The argument recorded by the caller supplies the count used at exit.
-Only the reference node itself is read from the symbolic valuation. -/
-theorem ReadUse.CountAvailable.extent {σ : StateSetting} {f : RelFrame σ.toRelSetting}
-    {u : ReadUse} {c : Contract} {m : ReadMap} {len arg : String}
-    {memo : List (String × Option Held)} (v : SValuation) (tyOf : String → Option σ.Ty)
-    (h : u.CountAvailable σ f) (param : u.root ∈ c.params)
-    (free : List.lookup u.root f.bound = none) (length : m.length u.root = some len)
-    (same : ∀ e, f.lookup u.root = some e → contentIn memo arg = some e.held) :
-    ∃ n, contractCount σ c f u.root = some n ∧
-      (∀ bound, u.term.toValues m bound = .name len) ∧
-      nodeContent σ v memo tyOf ⟨len, .val (.extent arg), σ.int 64 false⟩ =
-        some (.owned (.int 64 false n)) ∧
-      inTypeRange σ (.owned (.int 64 false n)) (σ.int 64 false) = true := by
-  obtain ⟨_, e, _, _, es, _, _, direct, found, ref, plain, _, held, ordinary, fits⟩ := h
-  refine ⟨Int.ofNat es.length, ?_, Term.toValues_directLength direct length, ?_, fits⟩
-  · have count := RelFrame.retainedLength_of_range free found ref held ordinary
-    unfold contractCount
-    rw [found]
-    simp [param, ref, plain, count]
-  · unfold nodeContent
-    dsimp only
-    rw [same e found, held]
-    rfl
-
 /-- L3 and L4 evidence for a read, before any rewriting. The
 reference binding has a valid history, the appropriate store contains
 its plain target or ordered selection, each element place of a range holds
@@ -1651,29 +1580,6 @@ def ReadUse.available (σ : StateSetting) (f : RelFrame σ.toRelSetting) (u : Re
           (match e.held with | .range .. => true | _ => false)).all
             (fun p => p.support || p.typed) = true) f u.scope
 
-/-- The part of a reference selection used by an extent node. In
-particular the guard of a join must still resolve uniquely. No path
-through the current store is involved. -/
-def CountSelection (σ : StateSetting) (st : State σ) (v : SValuation) (ref : String) : Prop :=
-  ∃ t, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] ∧
-    t.capture.isRun = true
-
-theorem CountSelection.guarded {σ : StateSetting} {st : State σ} {v w : SValuation} {ref : String}
-    {memo : List (String × Option Held)} (picked : CountSelection σ st v ref)
-    (same : ∀ t ∈ st.targetsOf st.nodes.length ref,
-      t.selected w memo = t.selected v (evalAll σ v st))
-    (tyOf : String → Option σ.Ty) (name src : String) :
-    nodeContent σ w memo tyOf
-      ⟨name, .val (.guarded (st.targetsOf st.nodes.length ref) (some src)), σ.int 64 false⟩ =
-      contentIn memo src := by
-  obtain ⟨t, chosen, _⟩ := picked
-  have active : activeChoice w memo (st.targetsOf st.nodes.length ref) = true := by
-    unfold activeChoice
-    rw [List.filter_congr same, chosen]
-    rfl
-  change (if activeChoice w memo (st.targetsOf st.nodes.length ref) then contentIn memo src else none) = _
-  rw [if_pos active]
-
 /-- Ordinary contracts share the point-read rule. For a count, the
 formal must be free at this occurrence and its retained argument must
 supply the extent. The two source conditions describe the different
@@ -1683,40 +1589,6 @@ def ReadUse.ContractSource (σ : StateSetting) (c : Contract) (f : RelFrame σ.t
   (u.available σ f ∧ physical) ∨
     (u.root ∈ c.params ∧ f.bound.lookup u.root = none ∧
       (∀ b ∈ u.scope, b.var ≠ u.root) ∧ u.CountAvailable σ f ∧ selected)
-
-theorem ReadUse.ContractSource.physical_of_other {σ : StateSetting} {c : Contract}
-    {f : RelFrame σ.toRelSetting} {u : ReadUse} {physical selected : Prop}
-    (src : u.ContractSource σ c f physical selected)
-    (other : u.term.directLength? = none) : u.available σ f ∧ physical := by
-  rcases src with h | ⟨_, _, _, counted, _⟩
-  · exact h
-  obtain ⟨_, _, _, _, _, _, _, direct, _⟩ := counted
-  rw [other] at direct
-  cases direct
-
-theorem ReadUse.ContractSource.count_of_invalid {σ : StateSetting} {c : Contract}
-    {f : RelFrame σ.toRelSetting} {u : ReadUse} {physical selected : Prop}
-    {e : RootEntry σ.toRelSetting} {early : Bool}
-    (src : u.ContractSource σ c f physical selected)
-    (sel : u.selection = some early) (found : f.lookup u.root = some e)
-    (invalid : σ.refValid f.history e.root = false) :
-    selected ∧ ∃ n, contractCount σ c f u.root = some n ∧
-      u.term.withCounts (contractCount σ c f) = .lit 64 false n := by
-  rcases src with ⟨avail, _⟩ | ⟨param, free, _, counted, picked⟩
-  · unfold ReadUse.available at avail
-    rw [sel] at avail
-    obtain ⟨entry, _, _, eq, valid, _⟩ := avail
-    have same : entry = e := Option.some.inj (eq.symm.trans found)
-    subst entry
-    rw [invalid] at valid
-    cases valid
-  obtain ⟨n, read, _⟩ := counted.value free
-  obtain ⟨_, _, _, _, _, _, _, direct, lookup, ref, plain, _, _⟩ := counted
-  have value : contractCount σ c f u.root = some n := by
-    unfold contractCount
-    rw [lookup]
-    simp [param, ref, plain, read]
-  exact ⟨picked, n, value, Term.withCounts_direct direct value⟩
 
 /-- An arrival at a function's entry: each parameter's place holds a value of
 its type (`typedHeld`), each reference parameter's referent root is placed

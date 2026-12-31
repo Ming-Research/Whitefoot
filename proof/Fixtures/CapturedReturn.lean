@@ -61,19 +61,20 @@ def observe : Except String Seen := do
   let σ := tracedOf r.d
   let code : SourceCode := { source := r.src, params := r.prm }
   let some decl := r.params.declared "replace" | throw "missing declaration"
-  let some (store, passed, h, rs, last, back, caller) := r.carries.zipIdx.findSome? fun (k, i) => do
+  let some (store, passed, entered, h, rs, last, back, caller) := r.carries.zipIdx.findSome? fun (k, i) => do
     let g ← atPoint k.prev
     let strand ← k.prev.strand? []
     let .ok store _ (.call entry passed _ resume) :=
       execRow strand.reach (Code.rowAt code g.point g.act) k.prev.store [] | none
     guard (entry.fn == "replace")
     let later := r.carries.drop (i + 1)
+    let entered := (← later.head?).prev.trace
     let (h, rs, last) ← BodyReturns.calleeEnd code g.act later
     let (back, caller) ← later.findSome? fun n => do
       let f ← atPoint n.prev
       guard (f.act == g.act && f.point == resume)
       return (n, f)
-    return (store, passed, h, rs, last, back, caller)
+    return (store, passed, entered, h, rs, last, back, caller)
     | throw "no completed call of replace"
   let some sig := (r.src.fn? "replace").bind r.params.entry | throw "no entry signature"
   unless sig.captures "r" && !sig.captures "v" && (decl.sig "replace").captures "r" do
@@ -117,6 +118,7 @@ def observe : Except String Seen := do
   let root := Root.binding h.act (entryName "r")
   unless (lastBind last.trace root).isSome && !σ.refValid last.trace root do
     throw "expected a bound range invalidated by replacement"
+  unless σ.refValid entered root do throw "expected a valid range at the call"
   let len := countOfR
   let owed := owedAtExit c ⟨none⟩ false (fun _ => none)
   unless (ExitOccurrence.ofList owed).map (·.lengthPrefix) == [some ("r", false), none, none] do
@@ -152,8 +154,9 @@ def observe : Except String Seen := do
     emptyStore := evalCount { frame with entry := empty, now := empty } len
     missing := evalCount lost len
     reads := (ExitOccurrence.ofList owed).map (ExitOccurrence.readsHeld σ c frame)
-    holds := (ExitOccurrence.ofList owed).map fun o =>
-      (o.instantiate (contractCount σ c frame)).decideIn σ.toRelSetting frame }
+    -- Each obligation in the frame its derivation is read in, where the count's
+    -- argument is valid. It was at the call, so the call's history has it so.
+    holds := owed.map fun o => o.decideIn σ.toRelSetting { frame with history := entered } }
 
 #eval expectRun "captured count after whole replacement" (fun (s : Seen) =>
   s.count == some 2 && s.emptyStore == some 2 && s.missing.isNone &&

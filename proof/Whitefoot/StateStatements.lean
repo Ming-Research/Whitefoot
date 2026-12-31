@@ -278,30 +278,51 @@ fields, each read is available and each reference points where that state
 records. The valuation keeps the join choices, the values and the places the
 exit's own state gives, so an assembly reads the sources in that state. -/
 def ExitSources (σ : StateSetting) (sig : EntrySig σ) (st : State σ) (r : String) (v : SValuation)
-    (ret : RelFrame σ.toRelSetting) (o : Obligation) (purpose : Option (String × Bool) := none) : Prop :=
+    (ret : RelFrame σ.toRelSetting) (o : Obligation) : Prop :=
   ∀ w g, w.took = v.took → (∀ x, (st.rootVer x).isSome = true → w.place x = v.place x) →
     (∀ n ∈ st.nodes, contentIn (evalAll σ w (exitState sig st r o)) n.name = contentIn (evalAll σ v st) n.name) →
     ModelsUnder σ (exitState sig st r o) g w →
     ((exitRoute sig.contract o = none ∧ g = ret) ∨
       ∃ i rt, exitRoute sig.contract o = some (i, rt) ∧ payloadFrame σ ret sig.contract.result rt = some g) →
-    ExitFrameSources σ sig.contract (exitState sig st r o) w g (ExitOccurrence.mk o purpose).readUses
+    ExitFrameSources σ sig.contract (exitState sig st r o) w g o.readUses
+
+/-- What an obligation of an exit says of the return `f`: it holds there, or,
+where its postcondition has a route, in the frame of the route's fields wherever
+the returned value holds the variant. The history `h` has the arguments whose
+counts the contract may read valid (`CountHistory`), so a count, and the
+reference it is read through, have there what the argument kept [REF-4]. -/
+def ExitObligationHolds (σ : StateSetting) (c : Contract) (f : RelFrame σ.toRelSetting) (h : σ.History)
+    (o : Obligation) : Prop :=
+  match exitRoute c o with
+  | none => ObligationHolds σ.toRelSetting { f with history := h } o
+  | some (_, rt) => evalRel σ.toRelSetting f (.isV (.name c.result) false rt.variant) = some true →
+      ∃ g, payloadFrame σ { f with history := h } c.result rt = some g ∧ ObligationHolds σ.toRelSetting g o
 
 /-- CALL-6's written postconditions at a return, for a function whose body
 the program gives, which `CallContinuationCovered` takes as holding: where a
-sound derivation derives each obligation an exit owes [REL-6] in the state
+sound derivation derives what an exit owes [REL-6], each obligation in the state
 `exitState` gives it (the exit's state with the result binder reading the
 returned value `r` and each parameter its value at entry [REL-3], a routed
 postcondition's with `r` on its route), the exit's state covers the
 arrival at the exit under a valuation that keeps the activation's entry,
-`variantOf` numbers every route of the contract, each route's variant number
-is its variant's in the result's type, the reads of roots each owed
-obligation makes reach what the frame of the return holds, the references it
-reads through point where that state records (`ExitSources`), the stores hold
+the contract is formed, `variantOf` numbers every route of it, each route's
+variant number is its variant's in the result's type, the stores hold
 the named constants as folded, and the returned value holds a
 variant the exit admits, every written postcondition holds in the frame of
 the return read at that exit, between the activation's entry store and its
-store at the exit; a routed one the exit does not select holds because the
-returned value does not hold its variant. The type invariants REL-3 gives as
+store at the exit, with the counts the arguments captured in place
+(`returnClause`); a routed one the exit does not select holds because the
+returned value does not hold its variant. So does every obligation the exit
+owes, the definedness of each read included (`ExitObligationHolds`).
+
+Of the reads of each clause it takes that they reach what the frame of the
+return holds and that the references they go through point where the exit's state
+records (`ExitSources`), and that each read of the clause over the result has a
+source at the return: a valid reference or, for a direct count, the argument
+(`ReadUse.ContractSource`). Nothing is taken of the definedness obligations'
+reads: a clause that holds gives them.
+
+The type invariants REL-3 gives as
 postconditions are `ExitDerivedGivesInvariants`'s. Carrying that frame to the caller's
 stores, which differ only in the callee's own bindings, is the assembly's. A
 function whose definition the build supplies owes nothing at its exits
@@ -310,25 +331,27 @@ def ExitDerivedGivesReturn : Prop :=
   ∀ (σ : StateSetting) (derives : State σ → Obligation → Bool) (sig : EntrySig σ) (info : CallInfo σ)
     (ex : ExitInfo) (variantOf : Route → Option Nat) (st : State σ) (r : String) (a : ArrivalAt σ)
     (v : SValuation) (params : List (RootEntry σ.toRelSetting)) (result : RootEntry σ.toRelSetting),
-    DerivesSound σ derives → StateLaws σ → st.WellFormed = true → st.readsVal r = true →
-    info.contract = sig.contract →
+    DerivesCountedSound σ derives → StateLaws σ → st.WellFormed = true → st.readsVal r = true →
+    info.contract = sig.contract → info.clausesFormed = true →
     sig.contract.params = sig.params.map (·.1) →
     (sig.contract.result :: sig.contract.params).Nodup →
-    (∀ e ∈ sig.contract.ensures, ∀ rt, e.route = some rt →
-      routeFailure σ.toRelSetting sig.ctx rt = none ∧
-      statedFailure σ.toRelSetting (routedCtx σ.toRelSetting sig.ctx rt) .postcondition e.body = none) →
     ExitDerived sig derives (exitState sig st r)
       (owedAtExit sig.contract ex false variantOf ++ invariantsOwedAtExit info) →
-    (∀ o ∈ owedAtExit sig.contract ex false variantOf,
-      exitReads σ sig.contract (returnFrame σ params result a.entry a.store a.history) o = true) →
-    (∀ o ∈ owedAtExit sig.contract ex false variantOf, ExitSources σ sig st r v (returnFrame σ params result a.entry a.store a.history) o none) →
+    (∀ o ∈ owedAtExit sig.contract ex false variantOf, ExitOccurrence.domain o = none →
+      exitReads σ sig.contract (returnFrame σ params result a.entry a.store a.history) o = true ∧
+      ExitSources σ sig st r v (returnFrame σ params result a.entry a.store a.history) o) →
+    (∀ e ∈ sig.contract.ensures, ∀ u ∈ (e.atResult sig.contract.result).1.readUses,
+      u.ContractSource σ sig.contract (returnFrame σ params result a.entry a.store a.history) True True) →
     StoresFold a →
     CoversUnder σ st a v → EntryKept σ sig st a v →
     ExitReturnFrame σ sig st r a v params result →
     (∀ e ∈ sig.contract.ensures, ∀ rt, e.route = some rt → (variantOf rt).isSome = true) →
     (∀ rt n, variantOf rt = some n → ∃ vs, σ.variants result.ty = some vs ∧ indexIn rt.variant vs = some n) →
     (∀ ns, ex.mayHold = some ns → ∃ w n, result.held = .owned w ∧ w.tag? = some n ∧ n ∈ ns) →
-    PostconditionsAtReturn σ info (returnFrame σ params result a.entry a.store a.history)
+    PostconditionsAtReturn σ info (returnFrame σ params result a.entry a.store a.history) ∧
+      ∀ h, CountHistory σ sig.contract (returnFrame σ params result a.entry a.store a.history) h →
+        ∀ o ∈ owedAtExit sig.contract ex false variantOf,
+          ExitObligationHolds σ sig.contract (returnFrame σ params result a.entry a.store a.history) h o
 
 /-- REL-6's type invariants at a call, which `EntryCovered` takes as holding
 in the callee's entry frame (`InvariantsAtEntry`): where a sound derivation
@@ -349,23 +372,28 @@ def CallDerivedGivesInvariants : Prop :=
 as holding in the frame of the return (`InvariantsAtReturn`): where a sound
 derivation derives each one the exit owes (`invariantsOwedAtExit`) in the
 state `exitState` gives it, each holds in the frame of the return read at
-that exit. The premises are those of `ExitDerivedGivesReturn` for an unrouted
-postcondition; none says that a carried invariant holds. -/
+that exit, with the counts the arguments captured in place, and so does each
+obligation (`ExitObligationHolds`). The premises are those of
+`ExitDerivedGivesReturn` for an unrouted postcondition; none says that a carried
+invariant holds. -/
 def ExitDerivedGivesInvariants : Prop :=
   ∀ (σ : StateSetting) (derives : State σ → Obligation → Bool) (sig : EntrySig σ) (info : CallInfo σ)
     (st : State σ) (r : String) (a : ArrivalAt σ) (v : SValuation) (params : List (RootEntry σ.toRelSetting))
     (result : RootEntry σ.toRelSetting),
-    DerivesSound σ derives → StateLaws σ → st.WellFormed = true → st.readsVal r = true →
+    DerivesCountedSound σ derives → StateLaws σ → st.WellFormed = true → st.readsVal r = true →
+    info.contract = sig.contract → info.clausesFormed = true →
     sig.contract.params = sig.params.map (·.1) →
     (sig.contract.result :: sig.contract.params).Nodup →
     (∀ o ∈ invariantsOwedAtExit info, derives (exitState sig st r o) o = true) →
     (∀ o ∈ invariantsOwedAtExit info,
-      exitReads σ sig.contract (returnFrame σ params result a.entry a.store a.history) o = true) →
-    (∀ o ∈ invariantsOwedAtExit info, ExitSources σ sig st r v (returnFrame σ params result a.entry a.store a.history) o none) →
+      ExitSources σ sig st r v (returnFrame σ params result a.entry a.store a.history) o) →
     StoresFold a →
     CoversUnder σ st a v → EntryKept σ sig st a v →
     ExitReturnFrame σ sig st r a v params result →
-    InvariantsAtReturn σ info (returnFrame σ params result a.entry a.store a.history)
+    InvariantsAtReturn σ info (returnFrame σ params result a.entry a.store a.history) ∧
+      ∀ h, CountHistory σ sig.contract (returnFrame σ params result a.entry a.store a.history) h →
+        ∀ o ∈ invariantsOwedAtExit info,
+          ExitObligationHolds σ sig.contract (returnFrame σ params result a.entry a.store a.history) h o
 
 /-- A symbolic code's obligations at its loop headers are derived: the
 judgment of each header's batches rejects nothing. That the invariants are

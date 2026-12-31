@@ -74,10 +74,6 @@ theorem retainedLength_of_range {f : RelFrame σ} {x : String} {e : RootEntry σ
   rw [free, found]
   simp [guard, ref, held, ordinary]
 
-theorem retainedLength_stores (f : RelFrame σ) (x : String) (before after : Store) (trace : σ.History) :
-    ({ f with entry := before, now := after, history := trace } : RelFrame σ).retainedLength x =
-      f.retainedLength x := rfl
-
 /-- The frame with a range clause's bound variable taking a value. -/
 def bind (f : RelFrame σ) (x : String) (z : Int) : RelFrame σ :=
   { f with bound := (x, z) :: f.bound }

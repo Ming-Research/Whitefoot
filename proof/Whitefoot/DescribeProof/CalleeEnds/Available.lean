@@ -57,17 +57,13 @@ private theorem frame_roots {c : Contract} {f g : RelFrame σ.toRelSetting}
       have off := List.find?_eq_none.1 found fe (List.mem_append_left _ mem)
       simp [name] at off
 
-/-- Transfer the captured value, including its representable length,
-to a read of the same parameter in a routed or unrouted frame. The
-version of the new occurrence comes from its own syntax. -/
-theorem Mentions.count_source {f g : RelFrame σ.toRelSetting} {u : ReadUse}
-    (mention : Mentions info u.root) (absent : ¬ info.readsThrough u.root)
-    (counts : ReturnCounts σ info f) (free : g.bound = [])
+/-- A parameter that only counts are read of keeps its argument's count in the
+frame of a route's fields. The version comes from the read itself. -/
+theorem Mentions.counted {f g : RelFrame σ.toRelSetting} {u : ReadUse}
+    (mention : Mentions info u.root) (absent : ¬ info.readsThrough u.root) (counts : ReturnCounts σ info f)
     (keep : ∀ x e, f.lookup x = some e → g.lookup x = some e)
-    {early : Bool} (sel : u.selection = some early)
-    (direct : u.term.directLength? = some (u.root, early))
-    (fresh : ∀ b ∈ u.scope, b.var ≠ u.root) :
-    u.ContractSource σ info.contract g True True := by
+    {early : Bool} (sel : u.selection = some early) (direct : u.term.directLength? = some (u.root, early)) :
+    u.root ∈ info.contract.params ∧ u.CountAvailable σ g := by
   obtain ⟨s, tag, hc, v, hv, root, selected⟩ := mention
   have yes : info.capturedCount v = true := by
     cases h : info.capturedCount v with
@@ -75,10 +71,11 @@ theorem Mentions.count_source {f g : RelFrame σ.toRelSetting} {u : ReadUse}
     | false => exact False.elim (absent ⟨s, tag, hc, v, hv, root, selected, h⟩)
   obtain ⟨param, _, e, ty, base, es, ks, _, _, look, rest⟩ := counts s tag hc v hv yes
   rw [root] at param look
-  exact Or.inr ⟨param, by rw [free]; rfl, fresh,
-    ⟨early, e, ty, base, es, ks, sel, direct, keep _ _ look, rest⟩, trivial⟩
+  exact ⟨param, early, e, ty, base, es, ks, sel, direct, keep _ _ look, rest⟩
 
-theorem OwedReads.available (laws : StateLaws σ) (owed : OwedReads info o)
+/-- Each read of an exit's clause has its source at the return: an available
+value or place, or for a count the argument. -/
+theorem OwedReads.available (laws : StateLaws σ) (owed : OwedReads info o) (counted : OwedCounts info o)
     (names : params.map (fun e => (e.name, e.ty)) = info.ctx.params)
     (unique : (info.contract.result :: params.map (·.name)).Nodup)
     (named : result.name = info.contract.result) (value : ∃ w, result.held = .owned w)
@@ -89,14 +86,11 @@ theorem OwedReads.available (laws : StateLaws σ) (owed : OwedReads info o)
     {source : RelFrame σ.toRelSetting} (counts : ReturnCounts σ info source)
     (held : ∀ x e, source.lookup x = some e →
       (returnFrame σ params result a.entry a.store a.history).lookup x = some e)
-    (purpose : Option (String × Bool))
-    (classified : ∀ u ∈ (ExitOccurrence.mk o purpose).readUses, ∀ early, u.selection = some early →
-      ¬ info.readsThrough u.root → (ExitOccurrence.mk o purpose).onlyLengths u.root early = true)
     (g : RelFrame σ.toRelSetting)
     (which : (exitRoute info.contract o = none ∧ g = returnFrame σ params result a.entry a.store a.history) ∨
       ∃ i rt, exitRoute info.contract o = some (i, rt) ∧
         payloadFrame σ (returnFrame σ params result a.entry a.store a.history) info.contract.result rt = some g)
-    (u : ReadUse) (hu : u ∈ (ExitOccurrence.mk o purpose).readUses) :
+    (u : ReadUse) (hu : u ∈ o.readUses) :
     u.ContractSource σ info.contract g True True := by
   obtain ⟨entry, now, history, bound, keep, roots, binder⟩ := frame_roots (σ := σ) which
   have distinct : ((result :: params).map (·.name)).Nodup := by rwa [List.map_cons, named]
@@ -107,10 +101,7 @@ theorem OwedReads.available (laws : StateLaws σ) (owed : OwedReads info o)
     rw [← names] at h
     obtain ⟨e, he, eq⟩ := List.mem_map.1 h
     exact ⟨e, he, (Prod.mk.inj eq).1, (Prod.mk.inj eq).2⟩
-  obtain ⟨v, hv, root, version, _⟩ := ExitOccurrence.original_use hu
-  obtain ⟨begins, through⟩ := owed.uses v hv
-  rw [root] at begins
-  rw [root, version] at through
+  obtain ⟨begins, through⟩ := owed.uses u hu
   cases sel : u.selection with
   | none =>
     refine Or.inl ⟨?_, trivial⟩
@@ -136,8 +127,9 @@ theorem OwedReads.available (laws : StateLaws σ) (owed : OwedReads info o)
     obtain ⟨⟨ty, hp, refers⟩, mention⟩ := through (by rw [sel]; rfl)
     by_cases reads : info.readsThrough u.root
     case neg =>
-      obtain ⟨direct, fresh⟩ := ExitOccurrence.direct_of_onlyLengths hu sel (classified u hu early sel reads)
-      exact mention.count_source reads counts bound (fun x e h => keep x e (held x e h)) sel direct fresh
+      obtain ⟨direct, fresh⟩ := counted.counts u hu early sel reads
+      obtain ⟨param, count⟩ := mention.counted reads counts (fun x e h => keep x e (held x e h)) sel direct
+      exact Or.inr ⟨param, by rw [bound]; rfl, fresh, count, trivial⟩
     refine Or.inl ⟨?_, trivial⟩
     obtain ⟨e, he, eq, rfl⟩ := param _ _ hp
     have look := found e (List.mem_cons_of_mem _ he)

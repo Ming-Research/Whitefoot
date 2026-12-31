@@ -857,34 +857,6 @@ theorem obligations (os : List Obligation) : (ofList os).map (·.obligation) = o
   | nil => rfl
   | cons o os ih => exact congrArg (List.cons o) ih
 
-/-- Earlier reads, including repeated occurrences of the same term, cannot
-change the purpose assigned at this position. -/
-theorem drop_before (before rest : List Obligation) :
-    (ofList (before ++ rest)).drop before.length = ofList rest := by
-  induction before with
-  | nil => rfl
-  | cons o os ih =>
-    rw [List.cons_append, List.length_cons, ofList, List.drop_succ_cons]
-    exact ih
-
-/-- A direct count contributes two successive domain checks at the same
-scope. The first inherits the version of this count alone. -/
-theorem count_pair (refl : ∀ t : Term, Term.beq t t = true)
-    (bs : List Binder) (i : Nat) (t : Term) (p : String × Bool)
-    (root : t.throughParameter? = some p) (rest : List Obligation) :
-    let preCheck := ScopedRead.obligation .postcondition i ⟨bs, t⟩
-    let upper := ScopedRead.obligation .postcondition i ⟨bs, .measure t "len"⟩
-    ofList (preCheck :: upper :: rest) = ⟨preCheck, some p⟩ :: ofList (upper :: rest) := by
-  have same : sameScope bs bs = true := by
-    induction bs with
-    | nil => rfl
-    | cons b bs ih =>
-      have eq : ∀ u : Term, (u == u) = true := refl
-      simp [sameScope, eq, ih]
-  cases bs <;>
-    simp [ScopedRead.obligation, ofList, domain, sameClause, same, Term.directLength?, root, guard]
-
-
 end ExitOccurrence
 
 -- spec REL-4 4c64d03e05a3b335

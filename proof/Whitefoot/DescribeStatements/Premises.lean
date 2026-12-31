@@ -222,7 +222,9 @@ def ParameterClausesAgree {σ : StateSetting} (sig : EntrySig σ) (d : DeclaredF
 /-- What each piece takes of a program, and the composition with them: that
 it is accepted, by a reading that is true of its records and under a trusted
 base that is correct; the laws of the setting and the soundness of the
-derivation; that the setting reads the validity of references of the trace
+derivation, at an exit's clauses too, whose counts need no element
+(`counted`, which `exitDerivationSound` gives of the derivation of part L9 from
+`laws`); that the setting reads the validity of references of the trace
 (`validity`); and what the other chapters' statements take. `callsRead` says
 that chapter 9's boundaries are those of the source, one map giving each of its
 types the setting's: without it EFF-5's judgment says nothing of the calls the
@@ -312,7 +314,7 @@ structure SitePremises (w : Witness R) (permits : HostPermits) (src : SourceProg
     acts = pre ++ post → ConstantsVisible (st.applyAll pre)
   base : R.TrustedBase permits src env start
   laws : StateLaws (R.setting src)
-  sound : DerivesSound (R.setting src) (R.derives src)
+  counted : DerivesCountedSound (R.setting src) (R.derives src)
   validity : ReadsTrace (R.setting src) (R.history src)
   ownership : OwnershipPremises w src env start received
   calls : CallPremises w src env start received
@@ -369,6 +371,11 @@ structure SitePremises (w : Witness R) (permits : HostPermits) (src : SourceProg
   closeTypes : CloseHandleTyped w src env start received
   keeps : SuppliedKeepsParameters R src env start
   guards : SuppliedGuardsDefined R src env start
+
+/-- What every piece but the exit's takes of the derivation. -/
+theorem SitePremises.sound {w : Witness R} {permits : HostPermits} {src : SourceProgram} {env : Env}
+    {start : EntryStart} {received : start.Formed} (h : SitePremises w permits src env start received) :
+    DerivesSound (R.setting src) (R.derives src) := h.counted.sound
 
 /-- Each overlap site of a code is a run of calls. -/
 def SitesRunCalls (c : SiteCode) : Prop :=
