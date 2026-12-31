@@ -267,7 +267,9 @@ theorem selected_write {C P T : Type} [Code C P] [DecidableEq T] (r : RowDone C 
   exact ⟨e, he, cat, SRoot.refParam.inj (atRoot.symm.trans start), z, hz, covers⟩
 
 /-- The physical operand at this index selects a location named by a
-path of the actual site, even if the resulting element list is empty. -/
+path of the actual site, even if the resulting element list is empty.
+Where a join left the argument several paths, more than one can select the
+operand. The caller's row covers the write from the root of each that does. -/
 def HostSelections (caller callee : List RowEntry) {R : Reader} (w : Witness R) (src : SourceProgram) (m : Machine SourcePt)
     (g : Frame SourcePt) (store : Store) (fn : String) (i : Nat) (site : CallSite)
     (sig : EntrySig (R.setting src)) (params : List (RootEntry (R.setting src).toRelSetting)) : Prop :=
@@ -276,7 +278,9 @@ def HostSelections (caller callee : List RowEntry) {R : Reader} (w : Witness R) 
     ∃ paths path l ts, site.args[k]? = some (.ref paths) ∧ path ∈ paths ∧
       (R.nodeStates src fn i).resolve path = some l ∧ u.targets = some ts ∧
       argLocHolds (R.cells src) (w.callVal m g) store g.act l ts u.base = true ∧
-      HostSelectedWrite caller callee m.store g.act x u l.root ∧
+      (∀ other ∈ paths, ∀ place, (R.nodeStates src fn i).resolve other = some place →
+        argLocHolds (R.cells src) (w.callVal m g) store g.act place ts u.base = true →
+          HostSelectedWrite caller callee m.store g.act x u place.root) ∧
       ∀ actual, boundaryOf (R.functions src) site.callee = some actual →
         actual.params.findIdx? (·.name == x) = some k →
         (x, []) ∈ actual.entriesOf .writes → BareWrite callee x
@@ -290,15 +294,16 @@ theorem HostSelections.operands {caller callee : List RowEntry} {R : Reader} {w 
   obtain ⟨paths, path, l, ts, arg, mem, resolved, targets, holds, _⟩ := h k x ty rty u param refers at_ ref
   exact ⟨paths, path, l, ts, arg, mem, resolved, targets, holds⟩
 
-/-- Keep the path and the physical write together. The formal used by
-the symbolic target must still be identified with this location's root. -/
+/-- Each path of the argument that selects the operand carries the write to
+the caller's row, by the parameter of the caller it starts at. The formal of
+the symbolic target must still be the root of one of these paths. -/
 def HostWrittenArgument {R : Reader} (w : Witness R) (src : SourceProgram)
     (m : Machine SourcePt) (g : Frame SourcePt) (store : Store) (fn : String)
     (i : Nat) (site : CallSite) (params : List (RootEntry (R.setting src).toRelSetting))
     (e : RootEntry (R.setting src).toRelSetting) : Prop :=
-  ∃ k : Nat, ∃ paths path l ts, params[k]? = some e ∧ site.args[k]? = some (.ref paths) ∧ path ∈ paths ∧
-    (R.nodeStates src fn i).resolve path = some l ∧ e.held.targets = some ts ∧
-    argLocHolds (R.cells src) (w.callVal m g) store g.act l ts e.held.base = true ∧
+  ∃ k : Nat, ∃ paths ts, params[k]? = some e ∧ site.args[k]? = some (.ref paths) ∧ e.held.targets = some ts ∧
+    ∀ path ∈ paths, ∀ l, (R.nodeStates src fn i).resolve path = some l →
+    argLocHolds (R.cells src) (w.callVal m g) store g.act l ts e.held.base = true →
     ∀ d : FormalReads, l.root = .refParam d.parameter → HostCallerCoverage w src m g d e.held
 
 /-- Both rows belong to the completed host event. The callee index is
@@ -366,7 +371,7 @@ theorem HostSelections.written {R : Reader} {w : Witness R} {src : SourceProgram
     rw [← passed.1, List.getElem?_map, entry, Option.map_some, ref]
   obtain ⟨ty, refers⟩ := Option.isSome_iff_exists.mp
     (EntrySig.formed_refs formed _ (List.mem_of_getElem? param))
-  obtain ⟨paths, path, l, ts, arg, mem, loc, targetsAt, holds, writtenAt, bare⟩ :=
+  obtain ⟨paths, _, _, ts, arg, _, _, targetsAt, _, writtenAt, bare⟩ :=
     selected k e.name e.ty ty e.held param refers (by simp only [List.getElem?_map, entry, Option.map_some]) ref
   unfold Boundary.regionsRead at regions
   obtain ⟨steps, member, written⟩ := regionsWritten_left (Bool.and_eq_true_iff.mp regions).2 listed
@@ -378,8 +383,8 @@ theorem HostSelections.written {R : Reader} {w : Witness R} {src : SourceProgram
   have zero : steps = [] := by simpa using nil
   subst steps
   obtain ⟨item, inRow, write, name, emptyPath⟩ := bare actual lookup index member
-  exact ⟨k, paths, path, l, ts, entry, arg, mem, loc, targetsAt, holds, fun d root =>
-    writtenAt.bare (d := d) inRow write name emptyPath root node code same⟩
+  exact ⟨k, paths, ts, entry, arg, targetsAt, fun path mem l loc holds d root =>
+    (writtenAt path mem l loc holds).bare (d := d) inRow write name emptyPath root node code same⟩
 
 /-- Read the same argument by parameter name and by position. In particular,
 an empty range has a selection even though it has no first element. -/
@@ -543,7 +548,7 @@ theorem host_node {R : Reader} {w : Witness R} {permits : HostPermits}
   obtain ⟨j, p, pos, used, typed, selected, _⟩ := host_reference_at r hc ctl order slot at_ ref
   subst k
   obtain ⟨arg, found, same⟩ := view.same _ _ (index j p used)
-  obtain ⟨paths, rfl, names, _⟩ := ViewsProof.ref_arg same
+  obtain ⟨paths, rfl, names, back⟩ := ViewsProof.ref_arg same
   obtain ⟨ts, l, targets, loc, holds⟩ := selected.location
   obtain ⟨path, mem, resolved⟩ := names l loc
   refine ⟨paths, path, l, ts, found, mem, ?_, targets, ?_, ?_, ?_⟩
@@ -554,9 +559,15 @@ theorem host_node {R : Reader} {w : Witness R} {permits : HostPermits}
     rw [run] at holds
     rw [show w.callVal r.m r.f = w.ownVal r.m r.f from h.runs.2.2 _ _]
     exact holds
-  · apply selected_write r hc slot used typed selected loc
-    rw [show u.targets.getD [] = ts by rw [targets]; rfl]
-    exact holds
+  · intro other inside place leads selects
+    obtain ⟨same, loc, eq⟩ := back other inside
+    rw [num] at leads
+    rw [state] at eq
+    obtain rfl := Option.some.inj (eq.symm.trans leads)
+    apply selected_write r hc slot used typed selected loc
+    rw [show u.targets.getD [] = ts by rw [targets]; rfl, run]
+    rw [show w.callVal r.m r.f = w.ownVal r.m r.f from h.runs.2.2 _ _] at selects
+    exact selects
   · intro boundary lookup position written
     have eq := Option.some.inj (lookup.symm.trans view.calls)
     subst boundary

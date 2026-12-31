@@ -669,6 +669,8 @@ import Fixtures.EndedTemporariesTesting
 import Fixtures.KeptWays
 import Fixtures.WaysAcrossCalls
 import Fixtures.HostCallSpares
+import Fixtures.HostReading
+import Fixtures.HostTargetRoots
 import Fixtures.WrittenValues
 import Fixtures.FoundReads
 import Fixtures.OffsetReads
