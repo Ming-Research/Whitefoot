@@ -34,7 +34,7 @@ theorem Carries.waits {t : Store} (h : Carries t x) : x.mode.Settled EmptyRefs :
 
 theorem Carries.raw {t : Store} {g : Frame SourcePt} {gs : List (Frame SourcePt)}
     (h : Carries t x) (run : x.mode = .run) (fr : x.frames = g :: gs) :
-    Saved t (homeIn g.point.inside g.act) ((bundle g.point).getD []) := by
+    SavedRefs t (homeIn g.point.inside g.act) ((bundle g.point).getD []) := by
   rcases h with c | ⟨_, _, _, _, head, _, values⟩
   · have nil := c.running run g (by rw [fr]; exact List.mem_cons_self)
     unfold EmptyRefs at nil
@@ -45,7 +45,7 @@ theorem Carries.raw {t : Store} {g : Frame SourcePt} {gs : List (Frame SourcePt)
 
 theorem Carries.saved {t : Store} {g : Frame SourcePt} {gs : List (Frame SourcePt)}
     (h : Carries t x) (run : x.mode = .run) (fr : x.frames = g :: gs) :
-    Saved t (homeIn g.point.inside g.act) g.point.refs :=
+    SavedRefs t (homeIn g.point.inside g.act) g.point.refs :=
   fun z hz => h.raw run fr z (bundle_filtered g.point hz)
 
 private theorem pending {p : Pending} (good : Clean x) (h : pendingStep m x p = .next n e) :

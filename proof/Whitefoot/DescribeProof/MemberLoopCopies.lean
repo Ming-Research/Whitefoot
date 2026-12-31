@@ -19,9 +19,9 @@ variable {b : Started SiteCode} {env : Env}
 
 theorem backSaved {s : Store} {a : ActId} {inside : Option MemberAt}
     {refs : List (String × Held)} {bounds : Option (Int × Int)}
-    (h : Saved s (homeIn inside a) refs) (q : SourcePt) :
+    (h : SavedRefs s (homeIn inside a) refs) (q : SourcePt) :
     let p := backTo inside {q with caller := some (.launch bounds refs none)}
-    Saved s (homeIn p.inside a) p.refs := by
+    SavedRefs s (homeIn p.inside a) p.refs := by
   cases inside with
   | none => exact h.launch q bounds none
   | some w =>
@@ -47,7 +47,7 @@ theorem loopCopies (run : RunTo b env ms j) (lt : i < j)
     (upper : (ms i).store.root? (Loop.slot g (hiddenName "upper" g.point.pos)) = some (Loop.number hi))
     (more : lo < hi) :
     ∃ y f, (ms j).strand? x.id = some y ∧ y.frames = f :: fs ∧
-      Saved (ms j).store (homeIn f.point.inside f.act) f.point.refs := by
+      SavedRefs (ms j).store (homeIn f.point.inside f.act) f.point.refs := by
   have row := (Loop.atHeader (b := b) (g := g) role (.inl phase) body site).2
   rw [ite_eq_left phase] at row
   have plain := h.straight x (List.mem_of_find?_eq_some running.lookup)
@@ -55,7 +55,7 @@ theorem loopCopies (run : RunTo b env ms j) (lt : i < j)
     (Loop.guardStep running step plain row info binder upper).resolve_left (fun z => (Int.not_le.mpr more) z.1)
   let q : SourcePt := { fn := g.point.fn, pos := g.point.pos, phase := loopLaunchPhase }
   let f := {g with point := backTo g.point.inside {q with caller := some (.launch (some (lo, hi)) refs none)}}
-  have saved : Saved (ms (i+1)).store (homeIn f.point.inside f.act) f.point.refs := by
+  have saved : SavedRefs (ms (i+1)).store (homeIn f.point.inside f.act) f.point.refs := by
     rw [store]
     exact backSaved (a := g.act) (inside := g.point.inside) (bounds := some (lo, hi)) (refs := refs) reads q
   obtain ⟨here, now⟩ := savedAtLaunch run lt live waits found (g := f) (fs := fs) rfl saved

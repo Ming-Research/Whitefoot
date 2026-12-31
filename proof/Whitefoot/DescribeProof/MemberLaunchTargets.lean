@@ -21,7 +21,7 @@ open MemberInputs FrameReach
 variable {b : Started SiteCode} {env : Env} {m u last : Machine SourcePt} {src : StepSource}
   {f : Frame SourcePt} {v : Held} {p : Place} {n : String}
 
-private theorem fromArguments (saved : Saved m.store (homeIn f.point.inside f.act) f.point.refs)
+private theorem fromArguments (saved : SavedRefs m.store (homeIn f.point.inside f.act) f.point.refs)
     (hp : p ∈ v.places) (root : p.root = .binding f.act n) (old : ¬ Mentions m (.binding f.act n))
     {w : MemberAt} {ns : List String} (outer : w.outer = outerNames f.point.inside f.act ns)
     {arg : String × Held} (mem : arg ∈ w.inputs ++ f.point.refs) (val : arg.2 = v) :
@@ -38,7 +38,7 @@ private theorem fromArguments (saved : Saved m.store (homeIn f.point.inside f.ac
 
 theorem siteTarget {x : Strand SourcePt} {fs : Frames} (head : x.frames = f :: fs)
     {site : SourceSite} (at_ : b.code.siteAt f.point = some site)
-    (saved : Saved m.store (homeIn f.point.inside f.act) f.point.refs)
+    (saved : SavedRefs m.store (homeIn f.point.inside f.act) f.point.refs)
     (made : FrameReach.FromRow b m x v) (hp : p ∈ v.places) (root : p.root = .binding f.act n)
     (old : ¬ Mentions m (.binding f.act n)) :
     homeIn f.point.inside f.act n = f.act := by
@@ -115,7 +115,7 @@ theorem introduced (h : Located b.code m) (rows : RowsStayLocalIn b env last)
     (step : stepAt b env m src = some u) (rest : Reaches b env u last)
     (good : ∀ x ∈ m.strands, ∀ g ∈ x.frames, b.code.Good g.point)
     (saved : ∀ x ∈ m.strands, ∀ (g : Frame SourcePt) gs, x.frames = g :: gs → x.mode = .run → x.pending = [] →
-      b.code.siteAt g.point ≠ none → Saved m.store (homeIn g.point.inside g.act) g.point.refs)
+      b.code.siteAt g.point ≠ none → SavedRefs m.store (homeIn g.point.inside g.act) g.point.refs)
     {d : ActId} (new : Mentions u (.binding d n)) (old : ¬ Mentions m (.binding d n)) :
     ∃ x f fs, m.strand? src.concerns = some x ∧ x.frames = f :: fs ∧ f.act = d ∧
       x.mode = .run ∧ homeIn f.point.inside d n = d := by

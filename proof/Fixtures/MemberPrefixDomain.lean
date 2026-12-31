@@ -80,7 +80,7 @@ theorem nestedCopies {ms : Nat → Machine SourcePt} {i j : Nat} {s : StrandId}
     (nested : RunTurn Q.code Q.env (ms j) (ms (j+1)) s f' g' y tail inner body args after)
     (inside : g'.point.inside = some w) :
     ¬ EarlierEdges Q ms j ∧
-    MemberInputs.Saved (ms j).store (homeIn g'.point.inside g'.act) g'.point.refs ∧
+    MemberInputs.SavedRefs (ms j).store (homeIn g'.point.inside g'.act) g'.point.refs ∧
     ∀ r v, (ms j).store.root? r = some v → ∀ n, .binding g'.act n ∈ v.rootsNamed →
       w.home g'.act n = g'.act := by
   obtain ⟨excluded, copies, targets⟩ := copiesAfterRunTurn (Q := Q) turn lt accepts formed texts once

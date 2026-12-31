@@ -62,7 +62,7 @@ theorem preparation (h : Located b.code m)
     ∃ refs y fs, u.strand? s = some y ∧
       y.frames = {g with point := {g.point with caller := some (.launch none refs g.point.inside)}} :: fs ∧
       refs.map Prod.fst = usedRefs fn site.positions ∧
-      MemberInputs.Saved u.store (homeIn g.point.inside g.act) refs := by
+      MemberInputs.SavedRefs u.store (homeIn g.point.inside g.act) refs := by
   obtain ⟨live, z, hz, going, pending, mode, fs, frames⟩ := ready
   have zx := Option.some.inj (found.symm.trans hz)
   subst z

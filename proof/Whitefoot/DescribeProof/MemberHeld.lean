@@ -66,7 +66,7 @@ theorem Targets.next {a t : Machine SourcePt} {src : StepSource}
     (rows : RowsStayLocalIn b env last) (ra : Reaches b env (Machine.start b) a)
     (step : stepAt b env a src = some t) (rest : Reaches b env t last) (running : t.ended = none)
     (copies : ∀ x ∈ a.strands, ∀ (g : Frame SourcePt) gs, x.frames = g :: gs → x.mode = .run →
-      x.pending = [] → b.code.siteAt g.point ≠ none → Saved a.store (homeIn g.point.inside g.act) g.point.refs) :
+      x.pending = [] → b.code.siteAt g.point ≠ none → SavedRefs a.store (homeIn g.point.inside g.act) g.point.refs) :
     Targets b env t := by
   obtain ⟨refs, numbered, prior⟩ := current
   have given := supplied rows refs ra step rest
@@ -108,7 +108,7 @@ theorem homesFixed (accepts : sourceRejections b.code.base.params b.code.base.so
     (copies : ∀ m u src, Reaches b env (Machine.start b) m → stepAt b env m src = some u →
       Reaches b env u last → ∀ x ∈ m.strands, ∀ (g : Frame SourcePt) gs, x.frames = g :: gs →
         x.pending = [] → b.code.siteAt g.point ≠ none →
-        Saved m.store (homeIn g.point.inside g.act) g.point.refs) : HomesFixed last := by
+        SavedRefs m.store (homeIn g.point.inside g.act) g.point.refs) : HomesFixed last := by
   have settle := siteCode_rowsSettle (c := b) accepts formed (sitesFollow_of_formed formed) texts once
   suffices ∀ {a z : Machine SourcePt}, Reaches b env a z → Reaches b env (Machine.start b) a →
       z = last → Targets b env a → HomesFixed z from

@@ -54,7 +54,7 @@ theorem bundle_filtered (q : SourcePt) : q.refs ⊆ (bundle q).getD [] := by
 
 def Saves (code : SiteCode) (s : Store) (a : ActId) (ctl : Control SourcePt) : Prop :=
   ctl.Settled EmptyRefs ∨ ∃ q, ctl = .goto q ∧ Recorded code q ∧
-    Saved s (homeIn q.inside a) ((bundle q).getD [])
+    SavedRefs s (homeIn q.inside a) ((bundle q).getD [])
 
 variable {pt : SourcePt} {c : SiteCode} {a : ActId} {r : StrandReach} {t u : Store}
   {es : List RowEvent} {ctl : Control SourcePt}
@@ -116,7 +116,7 @@ private theorem headerSaves {code : SiteCode} {fn : SourceFn} {inside : Option M
       obtain ⟨rfl, refs, rfl, _, values⟩ := Loop.prepared (k := fun refs =>
         backTo inside {pt with phase := loopLaunchPhase, caller := some (.launch (some (lo, hi)) refs none)}) last
       rw [plain] at values
-      have saved : Saved u (homeIn inside a) refs :=
+      have saved : SavedRefs u (homeIn inside a) refs :=
         fun x hx => (values x hx).resolve_left List.not_mem_nil
       have filtered := backSaved (inside := inside) (a := a) (bounds := some (lo, hi))
         saved {pt with phase := loopLaunchPhase}
@@ -235,7 +235,7 @@ private theorem siteSaves {site : SourceSite} (good : c.Good pt) (at_ : c.siteAt
     · obtain ⟨rfl, refs, rfl, names, values⟩ := Loop.prepared
         (k := fun refs => {pt with caller := some (.launch none refs pt.inside)}) ran
       rw [plain] at values
-      have saved : Saved u (homeIn pt.inside a) refs :=
+      have saved : SavedRefs u (homeIn pt.inside a) refs :=
         fun x hx => (values x hx).resolve_left List.not_mem_nil
       refine .inr ⟨_, rfl, ?_, saved⟩
       intro rs w role z hit f found

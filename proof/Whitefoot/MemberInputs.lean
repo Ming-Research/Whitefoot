@@ -17,16 +17,16 @@ home at launch. A later hand-back may change the contents of that home.
 
 namespace Kernel.MemberInputs
 
-def Saved (s : Store) (home : String → ActId) (xs : List (String × Held)) : Prop :=
+def SavedRefs (s : Store) (home : String → ActId) (xs : List (String × Held)) : Prop :=
   ∀ x ∈ xs, s.root? (.binding (home x.1) x.1) = some x.2
 
 theorem read {r : StrandReach} (plain : r.redirect = []) {s t : Store} {before after : List RowEvent}
     {home : String → ActId} {names : List String} {seen : List (String × Held)}
     {next : List (String × Held) → SourcePt} {dest : SourcePt}
-    (prior : Saved s home seen)
+    (prior : SavedRefs s home seen)
     (ran : execRow r (readRefs home names seen fun refs => .finish (.goto (next refs))) s before =
       .ok t after (.goto dest)) :
-    t = s ∧ ∃ refs, dest = next refs ∧ refs.map Prod.fst = seen.map Prod.fst ++ names ∧ Saved t home refs := by
+    t = s ∧ ∃ refs, dest = next refs ∧ refs.map Prod.fst = seen.map Prod.fst ++ names ∧ SavedRefs t home refs := by
   obtain ⟨eq, refs, go, ns, reads⟩ := DescribeProof.Loop.prepared ran
   cases go
   subst t
@@ -42,18 +42,18 @@ theorem prepare {s t : Store} {before after : List RowEvent} {r : StrandReach}
     (prepare : site.ready f pt = false)
     (ran : execRow r (siteRow prm src site pt a) s before = .ok t after (.goto dest)) :
     t = s ∧ ∃ refs, dest = {pt with caller := some (.launch none refs pt.inside)} ∧
-      refs.map Prod.fst = usedRefs f site.positions ∧ Saved t (homeIn pt.inside a) refs := by
+      refs.map Prod.fst = usedRefs f site.positions ∧ SavedRefs t (homeIn pt.inside a) refs := by
   simp only [siteRow, fn, form, prepare, Bool.false_eq_true, ↓reduceIte] at ran
   exact read plain (by intro x hx; cases hx) ran
 
-theorem Saved.kept {s t : Store} {home : String → ActId} {refs : List (String × Held)}
-    (h : Saved s home refs)
+theorem SavedRefs.kept {s t : Store} {home : String → ActId} {refs : List (String × Held)}
+    (h : SavedRefs s home refs)
     (same : ∀ n ∈ refs.map Prod.fst, t.root? (.binding (home n) n) = s.root? (.binding (home n) n)) :
-    Saved t home refs := fun x hx => (same x.1 (List.mem_map_of_mem hx)).trans (h x hx)
+    SavedRefs t home refs := fun x hx => (same x.1 (List.mem_map_of_mem hx)).trans (h x hx)
 
-theorem Saved.launch {s : Store} {home : String → ActId} {refs : List (String × Held)}
-    (h : Saved s home refs) (pt : SourcePt) (bounds : Option (Int × Int)) (inside : Option MemberAt) :
-    Saved s home ({pt with caller := some (.launch bounds refs inside)} : SourcePt).refs :=
+theorem SavedRefs.launch {s : Store} {home : String → ActId} {refs : List (String × Held)}
+    (h : SavedRefs s home refs) (pt : SourcePt) (bounds : Option (Int × Int)) (inside : Option MemberAt) :
+    SavedRefs s home ({pt with caller := some (.launch bounds refs inside)} : SourcePt).refs :=
   fun x hx => h x (List.mem_filter.mp hx).1
 
 /-- Trace one link of a private input to its physical slot. -/

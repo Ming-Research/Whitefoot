@@ -26,7 +26,7 @@ structure Clean (x : Strand SourcePt) : Prop where
 
 def Carries (t : Store) (x : Strand SourcePt) : Prop :=
   Clean x ∨ x.mode = .run ∧ x.pending = [] ∧ ∃ f fs, x.frames = f :: fs ∧ Clear fs ∧
-    Saved t (homeIn f.point.inside f.act) ((bundle f.point).getD [])
+    SavedRefs t (homeIn f.point.inside f.act) ((bundle f.point).getD [])
 
 def Leaves (xs : List (Strand SourcePt)) (n : Machine SourcePt) : Prop :=
   ∀ y ∈ n.strands, y ∈ xs ∨ Carries n.store y

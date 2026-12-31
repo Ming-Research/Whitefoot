@@ -779,6 +779,7 @@ public import Whitefoot.DescribeProof.MemberRunPassed
 public import Whitefoot.DescribeProof.MemberRunLower
 public import Whitefoot.DescribeProof.MemberRunOrder
 public import Whitefoot.DescribeProof.MemberRunContext
+public import Whitefoot.DescribeProof.MemberRunWaiting
 public import Whitefoot.DescribeProof.MemberRunEntry
 public import Whitefoot.DescribeProof.MemberRunBinding
 public import Whitefoot.DescribeProof.MemberInputNames

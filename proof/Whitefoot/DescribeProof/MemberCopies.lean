@@ -56,8 +56,8 @@ theorem savedStep (h : Located b.code m)
     (reach : Reaches b env (Machine.start b) m) (rows : RowsStayLocalIn b env u)
     (step : stepAt b env m src = some u) (live : u.ended = none)
     (found : m.strand? s = some x) (same : u.strand? s = some x) (mode : x.mode = .run)
-    (head : x.frames = g :: fs) (saved : Saved m.store (homeIn g.point.inside g.act) refs) :
-    Saved u.store (homeIn g.point.inside g.act) refs := by
+    (head : x.frames = g :: fs) (saved : SavedRefs m.store (homeIn g.point.inside g.act) refs) :
+    SavedRefs u.store (homeIn g.point.inside g.act) refs := by
   have hx : x ∈ m.strands := List.mem_of_find?_eq_some found
   have other := Others.source_other (StrandSteps.steady reach) step live found (same.trans found.symm)
   have active : src ≠ .terminate := by
@@ -92,8 +92,8 @@ def Waiting (b : Started SiteCode) (env : Env) (ms : Nat → Machine SourcePt)
 theorem savedAtLaunch (run : RunTo b env ms j) (le : i ≤ j)
     (live : (ms j).ended = none) (waits : Waiting b env ms i j s)
     (found : (ms i).strand? s = some x) (head : x.frames = g :: fs)
-    (saved : Saved (ms i).store (homeIn g.point.inside g.act) refs) :
-    (ms j).strand? s = some x ∧ Saved (ms j).store (homeIn g.point.inside g.act) refs := by
+    (saved : SavedRefs (ms i).store (homeIn g.point.inside g.act) refs) :
+    (ms j).strand? s = some x ∧ SavedRefs (ms j).store (homeIn g.point.inside g.act) refs := by
   induction le with
   | refl => exact ⟨found, saved⟩
   | @step k le ih =>
@@ -121,7 +121,7 @@ theorem runPrepared (run : RunTo b env ms j) (lt : i < j)
         (ms i).store.root? (.binding (homeIn g.point.inside g.act arg.1) arg.1) = some arg.2) ∧
       ∃ y tail, (ms j).strand? s = some y ∧
         y.frames = {g with point := {g.point with caller := some (.launch none args g.point.inside)}} :: tail ∧
-        Saved (ms j).store (homeIn g.point.inside g.act) args := by
+        SavedRefs (ms j).store (homeIn g.point.inside g.act) args := by
   obtain ⟨store, _, args, y, tail, after, head, names, saved⟩ :=
     preparation h ready found at_ form fn_ reads step
   obtain ⟨here, now⟩ := savedAtLaunch run lt live waits after head (refs := args) saved
@@ -147,7 +147,7 @@ theorem runCopies (run : RunTo b env ms j) (lt : i < j)
     (form : site.form = .run) (fn_ : b.code.base.source.fn? site.fn = some fn)
     (reads : site.ready fn g.point = false) (step : stepBy b env (ms i) s = some (ms (i+1))) :
     ∃ y f fs, (ms j).strand? s = some y ∧ y.frames = f :: fs ∧
-      Saved (ms j).store (homeIn f.point.inside f.act) f.point.refs := by
+      SavedRefs (ms j).store (homeIn f.point.inside f.act) f.point.refs := by
   obtain ⟨_, _, _, args, _, _, y, tail, here, head, now⟩ :=
     runPrepared run lt live waits h ready found at_ form fn_ reads step
   exact ⟨y, _, tail, here, head, now.launch g.point none g.point.inside⟩
@@ -157,7 +157,7 @@ same suffix. Only the used subset of that suffix belongs to `given`. -/
 theorem runArguments {prm : RowParams} {source : Source} {site : SourceSite} {fn : SourceFn}
     {atPos : SPos} {e : SourcePt × List (String × Held)}
     (made : siteMember prm source site fn g.point.inside g.act g.point.refs atPos = .ok e)
-    (saved : Saved m.store (homeIn g.point.inside g.act) g.point.refs) :
+    (saved : SavedRefs m.store (homeIn g.point.inside g.act) g.point.refs) :
     ∃ privateArgs, e.2 = privateArgs ++ g.point.refs ∧
       ∀ x ∈ g.point.refs, m.store.root? (.binding (homeIn g.point.inside g.act x.1) x.1) = some x.2 := by
   unfold siteMember at made
