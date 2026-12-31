@@ -325,6 +325,12 @@ theorem cuts : ∀ i ≤ N, (ms i).ended = none → ∃ tracks vs, Cut Q ms ss b
 
 end Supply
 
+/-- A turn through which the activation waits: as a caller or for the host on
+both sides, or in a stack that stands at a join or a guard after it. -/
+def Rests (ms : Nat → Machine P) (a : ActId) (j : Nat) : Prop :=
+  (a ∈ waitingActs (ms j) ∧ a ∈ waitingActs (ms (j+1))) ∨
+    ∃ s y, (ms (j+1)).strand? s = some y ∧ Halted y ∧ ∃ g ∈ y.frames, g.act = a
+
 /-- One assignment for the whole prefix. `k` is the last machine that still
 runs: the end of the prefix, or the source of the step that ended it. -/
 structure Covered (Q : Realized C P Ty) (ms : Nat → Machine P) (ss : Nat → StepSource) (N : Nat) (b : Body Ty)
@@ -381,6 +387,38 @@ theorem shorter {j : Nat} (le : j ≤ k) (outside : Machine P → Frame P → Va
   intro l hl
   rw [h.held l (Nat.le_trans hl le)]
   exact valuation_at (h.inputs.path.cut (Nat.le_trans le h.last.1)).run hl _ _
+
+/-- An activation that waits through a stretch of turns has at its end the
+choice it had at its start. -/
+theorem rests {a : ActId} {i : Nat} : ∀ j, i ≤ j → j ≤ k → (∀ l, i ≤ l → l < j → Rests ms a l) →
+    vs j a = vs i a := by
+  intro j
+  induction j with
+  | zero =>
+    intro lo _ _
+    rw [Nat.eq_zero_of_le_zero lo]
+  | succ j ih =>
+    intro lo hk all
+    rcases Nat.lt_or_eq_of_le lo with lt | same
+    · have before := Nat.le_of_lt_succ lt
+      refine Eq.trans ?_ (ih before (Nat.le_of_succ_le hk) fun l from_ to => all l from_ (Nat.lt_succ_of_lt to))
+      rcases all j before (Nat.lt_succ_self j) with ⟨here, there⟩ | ⟨s, y, look, halted, g, mem, act⟩
+      · obtain ⟨_, renew, next, _⟩ := h.cut.chosen.edges j hk
+        rw [next]
+        exact nextValues_wait here there
+      · have fixed := (h.cut.steady j hk s y look halted g mem).1
+        rw [act] at fixed
+        exact fixed
+    · rw [same]
+
+/-- So a waiting frame reads one function until its activation resumes, at the
+symbols no reference names too. -/
+theorem waits {i j : Nat} {f g : Frame P} (le : i ≤ j) (hk : j ≤ k) (same : g.readAct = f.readAct)
+    (still : ∀ l, i ≤ l → l < j → Rests ms f.readAct l) : val (ms j) g = val (ms i) f := by
+  rw [h.held j hk, h.held i (Nat.le_trans le hk)]
+  change vs j g.readAct = vs i f.readAct
+  rw [same]
+  exact h.rests j le hk still
 
 /-- Both views read the prefix with this one function. The correspondence of
 nodes and linked points, `supplied` and `marked` included, is the program

@@ -240,7 +240,7 @@ theorem endpoints (right : Bool)
     exact ⟨rfl, by simpa [OwnFixture.nd] using goes3⟩
   obtain ⟨evs3, rfl⟩ := succ3
   -- The state at the loop head has `r`, and its path comes with the history.
-  obtain ⟨q, state, some_⟩ := Option.any_eq_true.1 rebinds
+  obtain ⟨q, state, some_⟩ := (Option.any_eq_true _ _).1 rebinds
   obtain ⟨x, mem, good⟩ := List.any_eq_true.1 some_
   obtain ⟨name, valid⟩ := Bool.and_eq_true_iff.1 good
   have name : x.name = "r" := by simpa using name

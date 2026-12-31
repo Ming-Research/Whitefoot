@@ -8,7 +8,7 @@ import Whitefoot.StateProof.Header.FreeAnswers
 namespace HeaderIdentity.TwoRoots
 
 open Kernel RelProbe StateProbe StateCounter Kernel.HeaderPaths
-open StateCounter.EqualExtents (operands)
+open StateCounter.EqualExtents (operands storage)
 
 def seed : Cx := operands.applyAll
   [.lit "dataY" (storage 8) T.wordStorage, .declare "ys" "ys" "dataY" "ys0",
@@ -80,9 +80,9 @@ example (next : Valuation) (Known : Sym → Prop) (k : Nat) :
   · rintro g _ _ l _ rfl i mem
     have same : i = symbol "xs" := by simpa [target, Loc.known, StepR.syms] using mem
     subst same
-    exact if_neg apart
+    exact ite_eq_right apart
   · intro i _ outer
-    exact if_neg fun same => outer "r" (.binding "ys") [.index] 0 same
+    exact ite_eq_right fun same => outer "r" (.binding "ys") [.index] 0 same
 
 /-- A change under the selected root is not such a freedom. -/
 example (next : Valuation) (Known : Sym → Prop) :
