@@ -6,7 +6,7 @@ namespace SelectedIndex
 
 open Kernel Fixture DeclaredPlaces StateJudgmentsProbe
 
-private def source := include_str "SelectedIndex.wf"
+def source := include_str "SelectedIndex.wf"
 
 open ObligationProblem in
 /-- Distinguish a missing observation, an unproved bound and a missing tag. -/
@@ -63,10 +63,10 @@ private def check (what text : String) (expected : Nat) : IO Unit := do
 Right after the branch `j` is `i` or `k`, and the invariant holds because the element at
 each has the variant. Without either requirement only the invariant is refused. -/
 
-private def chosen := include_str "SelectedJoin.wf"
+def chosen := include_str "SelectedJoin.wf"
 
 /-- The same with a binding between the branch and the invariant. -/
-private def later := chosen.replace "  invariant present" "  let after = b;\n  invariant present"
+def later := chosen.replace "  invariant present" "  let after = b;\n  invariant present"
 
 #guard later != chosen
 #eval check "the element each arm chooses, a binding later" later 0

@@ -49,7 +49,7 @@ def judged (call : String) : Option (Bool × Bool × Bool × Nat × Nat × Nat) 
 
 /-- Give the two inner offsets the same in-bounds value. The second
 row alone cannot distinguish the two sources of the offset. -/
-private def beside (offset : String) : String :=
+def beside (offset : String) : String :=
   (text s!"look(at: &v[s.lo..s.hi][{offset}], token: move s.token)").replace "number: 6_u64" "number: 1_u64"
 
 private def captured (offset : String) : Option (List String × List String) := do

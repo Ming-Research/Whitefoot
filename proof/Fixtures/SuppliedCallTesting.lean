@@ -86,7 +86,7 @@ private def placeOf (r v : String) : String := s!"  place_back(window: {r}, valu
 
 /-- A value placed and taken twice: the second place needs the room the take
 leaves, and the taken element is the placed one [OP-17], which the run compares. -/
-private def cycle : Prog := windowed "a value placed and taken" [slotsNew, place, take, place, take]
+def cycle : Prog := windowed "a value placed and taken" [slotsNew, place, take, place, take]
   [placeOf "&w" "7_u8", "  let x = take_back(window: &w);", placeOf "&w" "9_u8", "  let y = take_back(window: &w);"]
 
 /-- A reference variable names the window. -/
@@ -105,7 +105,7 @@ private def byParameter (owes : List String) : Prog := windowed "a window by a p
 
 #eval report "windows" [cycle, byVariable, byParameter ["  requires r^.len < r^.cap;"]]
 
-private def twoSlots : Prog :=
+def twoSlots : Prog :=
   let slot := Ty.prelude "Slots" [u8] [.lit 2]
   { what := "the last of two filled slots", env := ends 0 9
     picks := [("slots_new", [u8], [.lit 2]), ("place_back", [slot, u8], []),
@@ -115,6 +115,29 @@ private def twoSlots : Prog :=
     tys := owned ["w"] slot ++ owned ["x"] u8 }
 
 #eval report "last filled slot" [twoSlots]
+
+/-- The program with a claim about its last result written before its return. -/
+def claiming (p : Prog) (claim : String) : Prog :=
+  let what := s!"{p.what}, claiming {claim}"
+  { p with what, text := p.text.replace "  return std::process" s!"  invariant same: {claim};\n  return std::process" }
+
+def takenOnce : Prog := windowed "a value placed and taken once" [slotsNew, place, take]
+  [placeOf "&w" "7_u8", "  let x = take_back(window: &w);"]
+
+/-- Claims a source makes of what it took, each with the point that refuses it where it is wrong. -/
+def claims : List (Prog × String × Option String) := [
+  (takenOnce, "x == 7_u8", none), (takenOnce, "x == 9_u8", some "main at [3]"),
+  (byVariable, "x == 7_u8", none), (byVariable, "x == 9_u8", some "main at [4]"),
+  (cycle, "y == 9_u8", none), (cycle, "y == 7_u8", some "main at [5]"),
+  (twoSlots, "x == 9_u8", none), (twoSlots, "x == 7_u8", some "main at [4]")]
+
+#eval report "claims of a taken value" (claims.filterMap fun (p, claim, wrong) =>
+  if wrong.isNone then some (claiming p claim) else none)
+
+#eval FirstCaseCorners.expectNone "wrong claims of a taken value" <| claims.flatMap fun (p, claim, wrong) =>
+  match wrong with
+  | some point => refusedFor (claiming p claim) point
+  | none => []
 
 /-- Supply physical slots independently of View.slots so the oracle
 does not use the rotation being checked. -/

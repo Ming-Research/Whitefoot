@@ -694,6 +694,7 @@ import Fixtures.FormationCuts
 import Fixtures.SourceWaits
 import Fixtures.SelectionCuts
 import Fixtures.SelectedIndex
+import Fixtures.ComparedInputs
 import Fixtures.ActualPlaces
 import Fixtures.LocalRanges
 import Fixtures.ReadRegions
