@@ -190,7 +190,7 @@ theorem savedOrBound {T : Type} {ty : SourceTyping}
       BeginsAt c env (ms j) s₀ st₀ g (ms (j+1)) x ∧ ∀ v, (key, v) ∉ g.point.refs := by
   have occurrence := back
   obtain ⟨st, fr, _, owner, _, _, _, _, cut, act, key, _, _, _, write, dest⟩ := occurrence
-  obtain ⟨_, _, w, _, _, _, _, _, _, _, _, _, _, same, plainName,
+  obtain ⟨_, _, w, _, _, _, _, _, _, _, _, _, _, _, same, plainName,
     j, early, s₀, st₀, g, begins, homes, entries, cells, next, site, i, e, index, named, _⟩ :=
     HandBackHomes.receiverInitial inputs (run.before (Nat.le_of_lt lt))
       (fun _ _ _ _ _ _ _ _ _ _ _ h => HandBackHomes.identifyEnd ends h) back dest
@@ -239,7 +239,7 @@ theorem retainedAt {Q T : Type} [DecidableEq T] {J : Judges Q}
   obtain ⟨_, _, _, owner, _, _, _, _, _, _, key, _, _, _, _, dest⟩ := occurrence
   have off : ¬ BegunFrom c env ms p A (owner key) :=
     fun h => passed.not_own (congrArg Place.root dest) h
-  obtain ⟨st, fr, w, f, outside, active, act, role, phase, placed, fn, bound, mem, same, plainName,
+  obtain ⟨st, fr, w, f, outside, active, act, role, phase, placed, fn, bound, _, mem, same, plainName,
     j, early, s₀, st₀, g, begins, initial, _⟩ :=
     HandBackHomes.receiverInitial inputs (run.before (Nat.le_of_lt lt))
       (fun _ _ _ _ _ _ _ _ _ _ _ h => HandBackHomes.identifyEnd ends h) back dest

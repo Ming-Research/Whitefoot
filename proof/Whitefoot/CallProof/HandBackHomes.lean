@@ -24,10 +24,16 @@ open DescribeProof.MemberStacks RowReasons SourceJoins EndOf ReadyArrivalsProof
 variable {c : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt} {t j : Nat}
   {ty : SourceTyping} {g : Frame SourcePt} {a : ActId} {q : SourcePt}
 
+/-- The names in scope where a member's launch stands: a statement's own
+point, or the header of the loop whose body the region is. -/
+def LaunchScope (f : SourceFn) (region : SPos) (outside : List String) : Prop :=
+  (∃ pi, posInfo f region = some pi ∧ outside = pi.here) ∨
+    ∃ q pi, region = q ++ [0] ∧ posInfo f q = some pi ∧ outside = pi.header
+
 /-- Source of the names installed at a run or iteration. The iteration
 uses the full header here even though its outer map omits the counter. -/
 def Bound (src : Source) (w : MemberAt) : Prop :=
-  ∃ f outside, src.fn? w.fn = some f ∧ w.bound = boundRefs f w.region outside
+  ∃ f outside, src.fn? w.fn = some f ∧ w.bound = boundRefs f w.region outside ∧ LaunchScope f w.region outside
 
 /-- Retain the installing turn for this activation, including an
 ordered sibling waiting below the currently executing member. A name
@@ -219,10 +225,11 @@ private theorem siteControl (prm : RowParams) (src : Source) (s : SourceSite) (g
       intro w inside
       rw [next_inside] at inside
       cases inside
-      exact ⟨⟨body, pi.here, fn, rfl⟩, pi.here, namesOutside body p pi.here, rfl, rfl, ⟨[], rfl⟩,
+      exact ⟨⟨body, pi.here, fn, rfl, .inl ⟨pi, info, rfl⟩⟩, pi.here, namesOutside body p pi.here, rfl, rfl, ⟨[], rfl⟩,
         fun _ _ _ mem => selectedArg (pt := g.point) mem⟩
   · split
-    · refine .finish _ ⟨back _ rfl, ?_⟩
+    · rename_i info _ _
+      refine .finish _ ⟨back _ rfl, ?_⟩
       intro e he
       obtain ⟨k, _, rfl⟩ := List.mem_map.mp he
       refine ⟨.inr ⟨_, next_inside _ _⟩, ?_⟩
@@ -230,7 +237,7 @@ private theorem siteControl (prm : RowParams) (src : Source) (s : SourceSite) (g
       rw [next_inside] at inside
       cases inside
       unfold loopMember
-      refine ⟨⟨body, _, fn, rfl⟩, _, _, rfl, rfl, ⟨[_], rfl⟩, ?_⟩
+      refine ⟨⟨body, _, fn, rfl, .inr ⟨_, _, rfl, info, rfl⟩⟩, _, _, rfl, rfl, ⟨[_], rfl⟩, ?_⟩
       intro key outside v mem
       rcases List.mem_cons.mp mem with eq | rest
       · exact ((bne_iff_ne.mp (List.mem_filter.mp outside).2) (Prod.mk.inj eq).1).elim
@@ -512,21 +519,21 @@ theorem receiverInitial {T : Type} {r : Realization T SourcePt} {n : Nat}
     ∃ st fr w f outside, RunningFrame c env (ms t) s st fr ∧ fr.act = x ∧
       fr.point.caller = some (.member w) ∧ fr.point.phase = memberReturnPhase ∧
       c.code.hasMember w = true ∧ c.code.base.source.fn? w.fn = some f ∧
-      w.bound = boundRefs f w.region outside ∧ key ∈ w.bound ∧ w.owner x key = d ∧
-      PlainName key ∧ Initial c env ms t x w := by
+      w.bound = boundRefs f w.region outside ∧ LaunchScope f w.region outside ∧ key ∈ w.bound ∧
+      w.owner x key = d ∧ PlainName key ∧ Initial c env ms t x w := by
   obtain ⟨st, fr, name, owner, names, store, events, now, h, rfl,
     k, mem, _, _, _, physical⟩ := back
   obtain ⟨w, role, phase⟩ := identify _ _ _ _ _ _ _ _ _ _ _ h
   have homes := running inputs run h.running
   have inside : fr.point.inside = some w := by simp [SourcePt.inside, role]
-  obtain ⟨f, outer, fn, bound⟩ := (homes.2 w inside).1
+  obtain ⟨f, outer, fn, bound, scope⟩ := (homes.2 w inside).1
   have placed := homes.1.placed
   simp only [SiteCode.Placed, role] at placed
   have row := DescribeProof.Loop.returnRow (c := c.code) role placed phase fr.act
   obtain ⟨listed, same⟩ := handBack_owner_eq (h.shape.symm.trans row) k mem
   obtain ⟨target, keys⟩ := Root.binding.inj (congrArg Place.root (physical.symm.trans dest))
   subst key
-  refine ⟨st, fr, w, f, outer, h.running, rfl, role, phase, placed, fn, bound,
+  refine ⟨st, fr, w, f, outer, h.running, rfl, role, phase, placed, fn, bound, scope,
     (List.mem_filter.mp listed).1, same.symm.trans target, ?_, (homes.2 w inside).2.1⟩
   simpa [Place.outsideCopies, Place.binding, PlainName] using (List.mem_filter.mp listed).2
 
@@ -546,7 +553,7 @@ theorem receiver {T : Type} {r : Realization T SourcePt} {n : Nat}
       fr.point.caller = some (.member w) ∧ fr.point.phase = memberReturnPhase ∧
       c.code.hasMember w = true ∧ c.code.base.source.fn? w.fn = some f ∧
       w.bound = boundRefs f w.region outside ∧ key ∈ w.bound ∧ w.owner x key = d := by
-  obtain ⟨st, fr, w, f, outside, active, act, role, phase, placed, fn, bound, mem, same, _⟩ :=
+  obtain ⟨st, fr, w, f, outside, active, act, role, phase, placed, fn, bound, _, mem, same, _⟩ :=
     receiverInitial inputs run identify back dest
   exact ⟨st, fr, w, f, outside, active, act, role, phase, placed, fn, bound, mem, same⟩
 

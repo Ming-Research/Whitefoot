@@ -156,7 +156,7 @@ theorem callReturnsInside {T K : Type} [DecidableEq T] [TypeSys T] [ContractRead
   apply Classical.byContradiction
   intro outside
   by_cases actor : x = (y, 0)
-  · obtain ⟨_, _, w, f, names, _, _, _, _, _, fn, bound, mem, _, _,
+  · obtain ⟨_, _, w, f, names, _, _, _, _, _, fn, bound, _, mem, _, _,
       i, early, z, u, h, begins, _, entries, cs, pc, site, idx, e, index, named, inside⟩ :=
       HandBackHomes.receiverInitial inputs (run.before (Nat.le_of_lt lt))
         (fun _ _ _ _ _ _ _ _ _ _ _ h => HandBackHomes.identifyEnd (ends t lt) h) back place

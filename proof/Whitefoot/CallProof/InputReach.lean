@@ -95,7 +95,8 @@ theorem row_local (run : RunTo c env ms p) (stay : RowsStayLocalIn c env (ms p))
 
 /-- Place `q` is one that activation `A` was lent as it began, in the step to
 turn `j + 1`: it lies under a place that a reference one of its bindings held
-then names, or under one that a reference held at a lent binding names. -/
+then names, or under one that a reference held later at a lent binding, or in
+a member's copy of a cell, names. -/
 inductive Lent (ms : Nat → Machine P) (j p : Nat) (A : ActId) : Place → Prop
   | given {name : String} {h : Held} {z q : Place} (found : (ms (j + 1)).store.root? (.binding A name) = some h)
       (mem : z ∈ h.places) (over : z.covers q = true) : Lent ms j p A q
@@ -103,11 +104,15 @@ inductive Lent (ms : Nat → Machine P) (j p : Nat) (A : ActId) : Place → Prop
       (root : z.root = .binding b name) (after : j < t) (before : t < p)
       (found : (ms t).store.root? (.binding b name) = some h) (mem : w ∈ h.places) (over : w.covers q = true) :
       Lent ms j p A q
+  | copied {t i : Nat} {w q : Place} {b : ActId} {h : Held} (after : j < t) (before : t < p)
+      (found : (ms t).store.root? (.binding b (copyName i)) = some h) (mem : w ∈ h.places) (over : w.covers q = true) :
+      Lent ms j p A q
 
 theorem Lent.less {z q : Place} (h : Lent ms j p A z) (over : z.covers q = true) : Lent ms j p A q := by
   cases h with
   | given found mem cov => exact .given found mem (ov_covers_trans cov over)
   | through via root after before found mem cov => exact .through via root after before found mem (ov_covers_trans cov over)
+  | copied after before found mem cov => exact .copied after before found mem (ov_covers_trans cov over)
 
 /-- A binding that `A` or an activation begun from it reaches is one of theirs,
 a member's copy, or under a lent place. -/
@@ -150,10 +155,6 @@ theorem Holds.strand (H : Holds c env ms j p A t) (reach : Reaches c env (Machin
   · rw [e]
     exact H.near below (redirects_copies reach st mem) near
   · exact fun _ _ _ => .inr (.inl copy)
-
-/-- No member's copy holds a reference on the way to turn `p`. -/
-def CopiesPlain (ms : Nat → Machine P) (p : Nat) : Prop :=
-  ∀ t, t < p → ∀ b i h, (ms t).store.root? (.binding b (copyName i)) = some h → h.places = []
 
 theorem holds_first (run : RunTo c env ms p) {z : StrandId} {st : Strand P} {g : Frame P}
     (begins : BeginsAt c env (ms j) z st g (ms (j + 1)) A) (jp : j < p) : Holds c env ms j p A (j + 1) := by
@@ -227,7 +228,7 @@ theorem begun_running (run : RunTo c env ms p) (lt : t < p) (al : FrameStep.Allo
   · exact absurd (same ▸ al) fresh
   · exact is ▸ before
 
-theorem Holds.step (run : RunTo c env ms p) (stay : RowsStayLocalIn c env (ms p)) (copies : CopiesPlain ms p)
+theorem Holds.step (run : RunTo c env ms p) (stay : RowsStayLocalIn c env (ms p))
     (after : j < t) (lt : t < p) (al : FrameStep.Allocated (ms t) A) (H : Holds c env ms j p A t) :
     Holds c env ms j p A (t + 1) := by
   intro b i h below found q hq
@@ -254,8 +255,7 @@ theorem Holds.step (run : RunTo c env ms p) (stay : RowsStayLocalIn c env (ms p)
       · exact H d k h under held q hq
       · rw [root] at copy
         rw [copy] at held
-        rw [copies t lt d' n h held] at hq
-        cases hq
+        exact fun _ _ _ => .inr (.inr (.copied after lt held hq (ov_covers_refl q)))
       · exact fun _ _ _ => .inr (.inr (.through lent root after lt held hq (ov_covers_refl q)))
   rcases own with rfl | fresh | handed
   · exact passes below
@@ -266,7 +266,7 @@ theorem Holds.step (run : RunTo c env ms p) (stay : RowsStayLocalIn c env (ms p)
 
 /-- Each reference held under `A` names reached places, at every turn after
 `A` began. -/
-theorem holds (run : RunTo c env ms p) (stay : RowsStayLocalIn c env (ms p)) (copies : CopiesPlain ms p)
+theorem holds (run : RunTo c env ms p) (stay : RowsStayLocalIn c env (ms p))
     {z : StrandId} {st : Strand P} {g : Frame P} (begins : BeginsAt c env (ms j) z st g (ms (j + 1)) A)
     (after : j < t) (upto : t ≤ p) : Holds c env ms j p A t := by
   have jp : j < p := Nat.lt_of_lt_of_le after upto
@@ -278,7 +278,8 @@ theorem holds (run : RunTo c env ms p) (stay : RowsStayLocalIn c env (ms p)) (co
   | zero => exact holds_first run begins jp
   | succ k ih =>
     have less : j + 1 + k < p := upto
-    refine Holds.step run stay copies (by omega) less ?_ (ih (by omega) (by omega))
+    have since : j < j + 1 + k := Nat.lt_of_lt_of_le (Nat.lt_succ_self j) (Nat.le_add_right _ _)
+    refine Holds.step run stay since less ?_ (ih since (Nat.le_of_lt less))
     exact allocated_along (run.started jp) (run.reaches (Nat.le_add_right _ _) (Nat.le_of_lt less)) first
 
 /-! ## The places a later step still has to write or release -/
@@ -378,7 +379,6 @@ private theorem object_root {k : ObjKind} {o : ObjId} {d : ActId} {i : String} (
 structure Setting (c : C) (env : Env) (ms : Nat → Machine P) (j p : Nat) (A : ActId) : Prop where
   run : RunTo c env ms p
   stay : RowsStayLocalIn c env (ms p)
-  copies : CopiesPlain ms p
   begun : ∃ z st g, BeginsAt c env (ms j) z st g (ms (j + 1)) A
   before : j < p
 
@@ -389,7 +389,7 @@ include S
 
 theorem held (after : j < t) (upto : t ≤ p) : Holds c env ms j p A t := by
   obtain ⟨_, _, _, begins⟩ := S.begun
-  exact holds S.run S.stay S.copies begins after upto
+  exact holds S.run S.stay begins after upto
 
 theorem later {b : ActId} (below : BegunFrom c env ms p A b) (upto : t ≤ p) (al : FrameStep.Allocated (ms t) b) :
     j < t := by

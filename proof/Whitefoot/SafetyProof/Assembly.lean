@@ -1,9 +1,10 @@
 module
 
 public import Whitefoot.ReadProgram.WindowProof
-public import Whitefoot.CallProof.WrapperLaunch
+public import Whitefoot.CallProof.WrapperReads
 public import Whitefoot.CallProof.ReturnBindings
 public import Whitefoot.CallProof.HandBackPrivate
+public import Whitefoot.CallProof.HandBackNone
 public import Whitefoot.CallProof.HandBackListing
 public import Whitefoot.OwnProofs.ReadsTyped
 public import Whitefoot.SafetyProof.PrefixFrames
@@ -76,6 +77,7 @@ structure Static : Prop where
   words : WordCallsAreTold i.code i.env (R.judges i.src) (R.views i.src)
   permitted : SitesPermitted (R.code i.src)
   sites : SitesFormed (R.code i.src)
+  handed : (R.code i.src).handsNothing = true
   membersAt : ViewsHaveTheirMembers (R.code i.src) (R.judges i.src) (R.views i.src)
   launchCells : CellsStandForThemselves i.code i.env (R.views i.src) (launchDenotes (i.view d))
   names : ReaderNames (R.code i.src).base.params (R.code i.src).base.source
@@ -104,6 +106,17 @@ theorem Static.endsAt (s : i.Static d) (ms : Nat → Event) (t : Nat) :
     ∀ u st fr name, RunningFrame i.code i.env (ms t) u st fr →
       (i.calls d).memberEnd fr.point = some name → i.code.code.memberEnd fr.point = some name :=
   fun u st fr name run marked => s.ends (ms t) u st fr name run marked
+
+/-- The rows on the way to a turn name their own places, once no machine
+before it has a race. -/
+theorem Static.stays (s : i.Static d)
+    (free : ∀ m, Reaches i.code i.env (Machine.start i.code) m → ¬ Race m.trace)
+    {ms : Nat → Event} {p : Nat} (run : RunTo i.code i.env ms p) (pos : 0 < p) :
+    RowsStayLocalIn i.code i.env (ms p) := by
+  obtain ⟨q, rfl⟩ : ∃ q, p = q + 1 := ⟨p - 1, by omega⟩
+  obtain ⟨src, step⟩ := run.2 q (Nat.lt_succ_self q)
+  have reach := run.started (Nat.le_succ q)
+  exact s.places _ _ src reach (free _ reach) step
 
 /-- Keep the exact prior list for source arrivals. The incoming race
 evidence also excludes a member wait before any next turn is chosen. -/
@@ -181,13 +194,8 @@ structure Members : Prop where
   cells : CallProof.CellsAtLaunch i.code i.env (i.view d)
   row : letI := R.bodyTypes i.src;
         i.AtCut d (CallProof.RowInputsAt (R.functions i.src) i.code (i.calls d) i.env)
-  wrappers : letI := R.bodyTypes i.src;
-    i.AtCut d (CallProof.WrapperOperands (R.functions i.src) i.code i.env (i.calls d))
-  /-- A value handed back under a name the launch saved no reference for
-  is a reference once the member has changed it. -/
-  changed : i.AtCut d fun ms p => ∀ t, t < p → ∀ n s x a, MadeAt ms t n s x a →
-    CallProof.PassedHandBack i.code (i.calls d) i.env ms t n s x a →
-    CallProof.HandBackPrivate.ChangedSelection i.code i.env ms t s x a
+  reads : letI := R.bodyTypes i.src;
+    i.AtCut d (CallProof.WrapperReads (R.functions i.src) i.code i.env (i.calls d))
   states : i.AtCut d fun ms p => ∀ q, q ≤ p → PassedStatesHeldAt i.code i.env (i.calls d) ms q
   other : letI := R.bodyTypes i.src;
           i.AtCut d (CallProof.LayerStep false (R.functions i.src) i.code i.env (i.calls d) (i.view d))
@@ -290,6 +298,8 @@ theorem chapters (covered : StepStaysCovered) (s : i.Static d) (h : i.Local d i.
     exact fullHistory sites s.grounds rules b.taken ex
   have callee : CalleeRows.Inputs i.code (R.typing i.src) :=
     ⟨i.accepts.contexts, s.sites, h.texts, h.once⟩
+  have tokens : ∀ f ∈ i.code.code.base.source.fns, FnNamesOf CallProof.InputOperands.Unplaced f :=
+    fun f own => CallProof.InputOperands.reads_unplaced h.reads own
   have redirects : CallProof.RedirectInputs i.code i.env (R.judges i.src) (i.view d) := by
     have facts : LaunchFactsHold i.code i.env (R.judges i.src) (i.view d) :=
       fun m frame launch => (all m launch.reached).facts frame launch
@@ -393,17 +403,19 @@ theorem chapters (covered : StepStaysCovered) (s : i.Static d) (h : i.Local d i.
       launchCells := b.cells
       members := fun ms p run endpoint before last cut =>
         let inputs := b.row ms p run endpoint before last cut
-        let changed := b.changed ms p run endpoint before last cut
         have owners (t : Nat) (lt : t < p) : CallProof.ReturnOwners i.code (i.calls d) i.env ms t :=
           CallProof.HandBackPrivate.owners callee run lt (s.endsAt ms t)
         have separate (t : Nat) (lt : t < p) : CallProof.ReturnSeparation i.code (i.calls d) i.env ms p t :=
           CallProof.HandBackPrivate.separation callee s.places redirects run inputs.refs lt
-            (fun k kt => (all (ms k) (run.started (by omega))).order.1) (s.endsAt ms t) (changed t lt)
+            (fun k kt => (all (ms k) (run.started (by omega))).order.1) (s.endsAt ms t)
+            fun n u x a _ back => (CallProof.HandBackNone.noHandBack callee s.handed
+              (run.before (Nat.le_of_lt lt)) (s.endsAt ms t) back).elim
         have laid : CallProof.Laid (R.functions i.src) i.code (i.calls d) :=
           ⟨i.accepts.calls, s.nodes, s.structural, s.members, i.base.supplied⟩
         ⟨⟨inputs, run, laid,
             s.paths, s.written, CallProof.WrapperOperands.inputs callee run inputs.refs
-              (b.wrappers ms p run endpoint before last cut),
+              ((b.reads ms p run endpoint before last cut).operands callee run tokens
+                (s.stays (fun m reach => (all m reach).order.1) run)),
             fun t lt => CallProof.HandBackSource.of_separation
               (CallProof.HandBackSources.of_members (owners t lt)) inputs.refs lt (separate t lt)⟩,
           b.states ms p run endpoint before last cut,
