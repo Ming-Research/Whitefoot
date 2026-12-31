@@ -712,12 +712,9 @@ fn check_document(path: &Path, text: &str) -> Vec<String> {
     failures
 }
 
-fn documentation_files(root: &Path, failures: &mut Vec<String>) -> Vec<PathBuf> {
-    let mut files = vec![root.join("README.md"), root.join("README.zh-CN.md")];
-    let mut directories = vec![
-        root.join("docs").join("guide"),
-        root.join("docs").join("manual"),
-    ];
+fn documentation_files(directory: PathBuf, failures: &mut Vec<String>) -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    let mut directories = vec![directory];
     while let Some(directory) = directories.pop() {
         let entries = match std::fs::read_dir(&directory) {
             Ok(entries) => entries,
@@ -752,13 +749,45 @@ fn documentation_files(root: &Path, failures: &mut Vec<String>) -> Vec<PathBuf> 
     files
 }
 
-#[test]
-fn documentation_examples() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+fn documentation_root() -> &'static Path {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
-        .expect("compiler package lives directly under the repository root");
+        .expect("compiler package lives directly under the repository root")
+}
+
+#[test]
+fn readme_examples() {
+    let root = documentation_root();
+    check_documentation_paths(
+        root,
+        [root.join("README.md"), root.join("README.zh-CN.md")],
+        Vec::new(),
+    );
+}
+
+#[test]
+fn guide_examples() {
+    check_documentation_directory("docs/guide");
+}
+
+#[test]
+fn manual_examples() {
+    check_documentation_directory("docs/manual");
+}
+
+fn check_documentation_directory(directory: &str) {
+    let root = documentation_root();
     let mut failures = Vec::new();
-    for path in documentation_files(root, &mut failures) {
+    let files = documentation_files(root.join(directory), &mut failures);
+    check_documentation_paths(root, files, failures);
+}
+
+fn check_documentation_paths(
+    root: &Path,
+    files: impl IntoIterator<Item = PathBuf>,
+    mut failures: Vec<String>,
+) {
+    for path in files {
         let relative = path
             .strip_prefix(root)
             .expect("documentation is in the repository");

@@ -3235,7 +3235,7 @@ theorem complete_ext {p : Problem} {u : Use} {I : Interp} (hW : p.WellFormed) (h
   have hstated := statedImpls_hold hW hM schemas.length
   rcases h2b : belowRound (statedImpls p schemas.length ++ inst1) st2 (openAll p st0).reads
     with ⟨st2b, below1⟩
-  obtain ⟨J2b, hE2b, hb2b⟩ := belowRound_ext h2'.good (fun f hf => by
+  obtain ⟨J2b, hE2b, _⟩ := belowRound_ext h2'.good (fun f hf => by
       rcases List.mem_append.mp hf with hf | hf
       · exact (hstated f hf).ext h2'.agree h2'.le
       · exact hb2 f hf)
@@ -3245,20 +3245,14 @@ theorem complete_ext {p : Problem} {u : Use} {I : Interp} (hW : p.WellFormed) (h
   obtain ⟨J3, hE3⟩ := openAll_ext' hW hM h2b'
   have h3 := h2b'.ext hE3
   have hE23 := hE2b.trans hE3
-  have hfirst : ∀ i ∈ (inst1 ++ below1).map (·.2), Asserts (openAll p st2b).next J3 i := by
-    intro i hi
-    obtain ⟨f, hf, rfl⟩ := List.mem_map.mp hi
-    rcases List.mem_append.mp hf with hf | hf
-    · exact (hb2 f hf).ext hE23.agree hE23.le
-    · exact (hb2b f hf).ext hE3.agree hE3.le
   rcases h4 : instRound schemas (openAll p st2b)
     ((openAll p st2b).reads.filter
       (fun r => (implAtoms ((inst1 ++ below1).map (·.2))).contains r.atom))
-    (implLits ((inst1 ++ below1).map (·.2)))
+    (openAll p st2b).allLits
     with ⟨st4, inst2⟩
   obtain ⟨J4, hE4, hb4⟩ := instRound_ext hok h3
     (fun r hr => (h3.good.bnd.reads r (List.mem_filter.mp hr).1).2)
-    (implLits_lb (fun i hi => (hfirst i hi).1)) h4
+    (allLits_lb h3.good.bnd) h4
   have h4' := h3.ext hE4
   try dsimp only
   have hE24 := hE23.trans hE4

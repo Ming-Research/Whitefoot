@@ -1517,35 +1517,32 @@ fn main() -> status: ExitStatus pure {
 }
 "#;
 
-/// Whether any part of a split loop loads a pointer out of a pointer
-/// parameter it receives, as reloading a box's referent does.
+/// Every ordinary load of a Box owner carries its storage-role access tag.
 fn some_part_reloads_a_box(module: &str, base: &str, arms: usize) -> bool {
+    let owner = module
+        .lines()
+        .find_map(|line| {
+            let (id, value) = line.split_once(" = ")?;
+            value.starts_with(r#"!{!"Box owner","#).then_some(id)
+        })
+        .expect("Box owner metadata type");
+    let access = format!("!{{{owner}, {owner}, i64 0}}");
+    let tag = module
+        .lines()
+        .find_map(|line| {
+            let (id, value) = line.split_once(" = ")?;
+            (value == access).then_some(id)
+        })
+        .expect("Box owner metadata access tag");
     let mut symbols = vec![format!("{base}.dispatch")];
     symbols.extend((0..arms).map(|arm| format!("{base}.arm.{arm}")));
     symbols.iter().any(|symbol| {
-        let part = definition(module, symbol);
-        let header = part.lines().next().expect("a definition header");
-        // A reference reaches a part as a parameter or, past the registers,
-        // as a value its prelude loads from the shared frame.
-        let parameters = header
-            .split(", ")
-            .filter(|parameter| parameter.contains("ptr"))
-            .filter_map(|parameter| parameter.rsplit(' ').next())
-            .map(|name| name.trim_end_matches(')').trim_end_matches(" {"));
-        let spilled = part.lines().filter_map(|line| {
-            line.trim()
-                .split_once(" = load ptr, ptr %wf.slot.")
-                .map(|(name, _)| name)
-        });
-        parameters.chain(spilled).any(|name| {
-            let load = format!("load ptr, ptr {name}");
-            part.lines().any(|line| {
-                line.trim()
-                    .split_once(" = ")
-                    .is_some_and(|(_, instruction)| {
-                        instruction.split(", !tbaa !").next() == Some(load.as_str())
-                    })
-            })
+        definition(module, symbol).lines().any(|line| {
+            let Some((_, instruction)) = line.split_once(" = ") else {
+                return false;
+            };
+            instruction.starts_with("load ptr, ptr ")
+                && instruction.split(", ").any(|operand| operand.strip_prefix("!tbaa ") == Some(tag))
         })
     })
 }
@@ -1962,23 +1959,14 @@ fn a_reference_formed_from_a_parameter_before_the_loop_is_projected_once() {
 
 #[test]
 fn a_reference_to_a_local_owner_is_projected_once() {
-    // `owner` lives in the function's frame and `regs` is its address, so no
-    // part receives the reference as a parameter and `some_part_reloads_a_box`
-    // cannot see a load through it. The arms return from inside the loop, where
-    // the function drops `owner`; that drop frees the box and is no reload.
-    // Every ordinary load of the owner's box carries the box-owner tag, so the
-    // arms must hold none: they receive the box's projection the enclosing
-    // function formed.
+    // The reference names the local owner through the shared frame. The
+    // enclosing function projects its Box once, before dispatch.
     let source = LOCAL_REFERENCE.replace("NAME", "owned");
     let module = emit(source.as_bytes());
     assert_split(&module, "wf_owned", 4);
-    let reloads: Vec<&str> = (0..4)
-        .flat_map(|arm| definition(&module, &format!("wf_owned.arm.{arm}")).lines())
-        .filter(|line| line.contains("= load ptr, ptr ") && line.contains("!tbaa"))
-        .collect();
     assert!(
-        reloads.is_empty(),
-        "no arm loads the owner's box again: {reloads:?}\n{module}"
+        !some_part_reloads_a_box(&module, "wf_owned", 4),
+        "no arm loads the owner's box again: {module}"
     );
     let output = compile_and_run(&module);
     assert!(output.status.success(), "{output:?}");
@@ -2019,21 +2007,34 @@ fn a_reference_formed_before_the_loop_is_reloaded_when_an_arm_replaces_its_box()
 fn a_reference_to_a_local_owner_is_reloaded_when_an_arm_replaces_its_box() {
     // The owner is in the function's frame and `regs` is its address; the
     // `Dec` arm replaces the owner's box through `regs`. The arms that read
-    // the length afterwards must load the owner's box again, which an
-    // ordinary load of it (the tag `!tbaa`) shows, and the result must be that
+    // the length afterwards must load the owner's box again, which the Box
+    // owner access tag shows, and the result must be that
     // of the second box.
     let module = emit(replacing_reference(LOCAL_REFERENCE).as_bytes());
     assert_split(&module, "wf_swapped", 4);
-    let reloads = (0..4)
-        .flat_map(|arm| definition(&module, &format!("wf_swapped.arm.{arm}")).lines())
-        .filter(|line| line.contains("= load ptr, ptr ") && line.contains("!tbaa"))
-        .count();
     assert!(
-        reloads > 0,
+        some_part_reloads_a_box(&module, "wf_swapped", 4),
         "an arm loads the owner's box an arm replaces: {module}"
     );
     let output = compile_and_run(&module);
     assert!(output.status.success(), "{output:?}");
+}
+
+#[test]
+fn preserve_none_dispatch_has_no_conflicting_callee_saved_register_contract() {
+    if !cfg!(target_arch = "x86_64") || host_convention().0.is_empty() {
+        return;
+    }
+    let module = emit(replacing_reference(LOCAL_REFERENCE).as_bytes());
+    assert_split(&module, "wf_swapped", 4);
+    assert!(
+        module.contains("musttail call preserve_nonecc "),
+        "the generated dispatch must exercise this convention"
+    );
+    assert!(
+        !module.contains("no_callee_saved_registers"),
+        "the generated dispatch must not combine preserve_none with the former register attribute"
+    );
 }
 
 #[test]

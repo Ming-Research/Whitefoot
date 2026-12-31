@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.HeldReferences.Read
+public import Whitefoot.DescribeProof.HeldReferences.Named
 
 /-!
 # The acts of an edge

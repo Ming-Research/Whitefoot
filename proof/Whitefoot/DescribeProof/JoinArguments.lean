@@ -75,7 +75,7 @@ theorem join_arguments (h : DescribePremises w permits src env start received)
     simp only [execRow, RowResult.ok.injEq, Control.joinOne.injEq] at ran
     obtain ⟨storeEq, eventsEq, destEq, nextEq⟩ := ran
     refine ⟨?_, storeEq.symm, eventsEq.symm, nextEq ▸ phases, fn, here.mem, e, live, source, nextEq, acts, passed, _, k.2, ver,
-      state, inputs, call, ?_, rfl, ⟨into, here.state, here.traced, .nil _ _ _, rfl, rfl, rfl, here.started⟩,
+      state, inputs, call, ?_, rfl, ⟨into, here.state, here.walked, .nil _ _ _, rfl, rfl, rfl, here.started⟩,
       here.follows, caller, rd, fuel, expr, launch, r, site, args, read⟩
     · rw [(SourcePt.reading_plain here.caller).2.1]
       exact Opening.opens_away h.reads here.mem here.named fun _ => by rw [five]; decide

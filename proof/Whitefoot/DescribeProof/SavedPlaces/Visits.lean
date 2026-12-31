@@ -1,6 +1,5 @@
 module
 
-public import Whitefoot.DescribeProof.HeldReferences.NumberStanding
 public import Whitefoot.DescribeProof.ClauseReads.Invariants
 public import Whitefoot.DescribeProof.Headers.Apart
 public import Whitefoot.DescribeProof.Headers.Chain

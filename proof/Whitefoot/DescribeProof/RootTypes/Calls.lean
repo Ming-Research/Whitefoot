@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.RootTypes.Values
+public import Whitefoot.DescribeProof.RootTypes.Code
 
 /-!
 # A call's result has the type its declaration gives (#2031)

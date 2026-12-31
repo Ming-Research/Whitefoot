@@ -1,9 +1,9 @@
 module
 
-public import Whitefoot.DescribeStatements
 public import Whitefoot.ReadyArrivalsProof
 public import Whitefoot.FactsStep
 public import Whitefoot.ConcurrencyProof.MemberRestrict
+public import Whitefoot.DescribeStatements.Common
 
 /-!
 # Runs that read an execution, and the executions before it (part L8)
@@ -104,6 +104,12 @@ theorem traced_later {s : StrandId} {act : ActId} {p : SPt} {a : ArrivalAt (R.se
     ∀ more : List (Machine SourcePt), R.Traced src s act (more ++ ms) p a inputs
   | [] => h
   | m :: more => .later m (more ++ ms) p a inputs (traced_later h more)
+
+theorem walked_later {s : StrandId} {act : ActId} {p : SPt} {a : ArrivalAt (R.setting src)}
+    {inputs : SValuation → Prop} {ms : List (Machine SourcePt)} (h : R.Walked src s act ms p a inputs) :
+    ∀ more : List (Machine SourcePt), R.Walked src s act (more ++ ms) p a inputs
+  | [] => h
+  | m :: more => .later m (more ++ ms) p a inputs (walked_later h more)
 
 /-! ## No permission taken before -/
 

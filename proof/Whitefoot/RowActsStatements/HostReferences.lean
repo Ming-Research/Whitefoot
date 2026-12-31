@@ -3,6 +3,7 @@ module
 public import Whitefoot.DescribeStatements.Rows
 public import Whitefoot.DescribeStatements.Premises
 public import Whitefoot.OwnProofs.HostPlaces
+public import Whitefoot.OwnProofs.WholeRuns
 
 /-! # References at the last event of a returning host call (#2136) -/
 
