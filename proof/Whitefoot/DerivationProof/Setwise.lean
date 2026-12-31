@@ -1,6 +1,8 @@
-import Whitefoot.DerivationProof.Solve
-import Whitefoot.DerivationProof.FM
-import Whitefoot.DerivationProof.Theory
+module
+
+public import Whitefoot.DerivationProof.Solve
+public import Whitefoot.DerivationProof.FM
+public import Whitefoot.DerivationProof.Theory
 
 /-!
 # The proofs of the theory step over sets of literals
@@ -16,6 +18,9 @@ The route: solving a list that holds every literal of another, in any order,
 gives only valuations solving the other gives (`solve_sub`), and each test of
 the theory step then lifts from the one to the other (`tests_lift`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.Der.SetwiseProof
 

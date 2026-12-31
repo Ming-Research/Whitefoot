@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.Expressions.Atoms
-import Whitefoot.DescribeProof.Expressions.EdgeTypes
-import Whitefoot.DescribeProof.Expressions.OwnNames
-import Whitefoot.DescribeProof.Expressions.Operands
+module
+
+public import Whitefoot.DescribeProof.Expressions.Atoms
+public import Whitefoot.DescribeProof.Expressions.EdgeTypes
+public import Whitefoot.DescribeProof.Expressions.OwnNames
+public import Whitefoot.DescribeProof.Expressions.Operands
 
 /-!
 # The atoms that are a literal or a `move` (part L8, #2182)
@@ -12,6 +14,9 @@ gives it (`literal_taken`). A `move` has acts only where its place is a name
 (`moved_name`), which stands for an ordinary root of the function's own
 (`OnEdge.named`); the move takes the binding whole (`move_taken`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

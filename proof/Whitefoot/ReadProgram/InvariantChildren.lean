@@ -1,4 +1,9 @@
-import Whitefoot.ReadProgram.InvariantConstants
+module
+
+public import Whitefoot.ReadProgram.InvariantConstants
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram.Declarations.Transfer
 open ReadRecords DeliveryProof

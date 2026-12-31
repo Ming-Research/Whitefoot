@@ -1,6 +1,8 @@
-import Whitefoot.ObligationProblem.Theory
-import Whitefoot.DerivationProof.Compose
-import Whitefoot.StateProof.Bounds.Lin
+module
+
+public import Whitefoot.ObligationProblem.Theory
+public import Whitefoot.DerivationProof.Compose
+public import Whitefoot.StateProof.Bounds.Lin
 
 /-!
 # The theory step over relations is sound and its bound the least
@@ -18,6 +20,9 @@ contradictory where the smaller is (`theory_shift`): the solutions and the
 other tests do not read the constant, and a rational point of the row of the
 larger is one of the smaller's (`strict_shift`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.Der.TheoryProof
 

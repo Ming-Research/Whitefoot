@@ -1,4 +1,6 @@
-import Whitefoot.ReferenceWaiting
+module
+
+public import Whitefoot.ReferenceWaiting
 
 /-! # The input retained by a waiting starter
 
@@ -6,6 +8,9 @@ A delivery is indexed by the first activation, the machine's member key
 and the receiving activation. The old record belongs to the launch that
 created this delivery, even on a later visit to the same source site.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferenceDelivery
 

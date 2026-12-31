@@ -1,4 +1,6 @@
-import Whitefoot.SyntaxProof.DeliveryBasics
+module
+
+public import Whitefoot.SyntaxProof.DeliveryBasics
 
 /-!
 # The walks of GIVE-1's two judgments
@@ -9,6 +11,9 @@ failure exactly when no delivery is misplaced and every value form a binding
 holds passes `judgeInitializer`; and reachability and the initializers read
 each descendant. Nothing here reads the grammar.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

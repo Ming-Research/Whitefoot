@@ -1,5 +1,7 @@
-import Whitefoot.Modules.Selection
-import Whitefoot.Modules.Statements
+module
+
+public import Whitefoot.Modules.Selection
+public import Whitefoot.Modules.Statements
 
 /-! # The module graph of a formed unit is acyclic (part L13)
 
@@ -10,6 +12,9 @@ graph. The walk finishes a bound package before the package that binds it,
 because it refuses a binding to a package it is still visiting. The
 standard library binds no package and lists no `std` module, so it ranks
 below every other package. -/
+
+@[expose] public section
+
 
 namespace Kernel.Modules.Acyclic
 

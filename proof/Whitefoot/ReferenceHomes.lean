@@ -1,10 +1,15 @@
-import Whitefoot.ReferenceCleanup
+module
+
+public import Whitefoot.ReferenceCleanup
 
 /-! # The homes of root and selector names in nested runs
 
 A resolved name outside every member can be passed through multiple
 launches. Each level must see the name and must not replace it with a
 private reference binding. -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferenceRoots
 

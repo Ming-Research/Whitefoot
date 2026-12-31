@@ -1,7 +1,9 @@
-import Whitefoot.OwnProofs.RowHeldFit
-import Whitefoot.OpProof.WindowFacts
-import Whitefoot.Prelude.Storage
-import Whitefoot.TypeProof.Segments
+module
+
+public import Whitefoot.OwnProofs.RowHeldFit
+public import Whitefoot.OpProof.WindowFacts
+public import Whitefoot.Prelude.Storage
+public import Whitefoot.TypeProof.Segments
 
 /-!
 # The values the library builds are nodes of their types
@@ -12,6 +14,9 @@ A program's own writes keep that by their source; this file shows it of the
 values the library builds [PRE-1]: the constructions of OP-13, a new map, a key
 set, and what each window row stores (`windowRow_nodes`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace PreludeFit

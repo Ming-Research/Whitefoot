@@ -1,10 +1,15 @@
-import Whitefoot.ReferenceHomes
+module
+
+public import Whitefoot.ReferenceHomes
 
 /-! # Ordinary rows and reference output lifetimes
 
 Check each written binding after relocating the row into its member.
 Evaluation of an operand can take a value out of the store. Only a
 write can introduce a new reference at an output binding. -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferenceRoots
 

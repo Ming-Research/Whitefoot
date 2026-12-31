@@ -1,9 +1,11 @@
-import Whitefoot.ConcurrencyProof.CleanupBeside
-import Whitefoot.ConcurrencyProof.CleanupSettle
-import Whitefoot.ConcurrencyProof.CleanupsAfterStep
-import Whitefoot.ConcurrencyProof.CleanupsDone
-import Whitefoot.ConcurrencyProof.HostWaits
-import Whitefoot.ConcurrencyProof.StepReadings
+module
+
+public import Whitefoot.ConcurrencyProof.CleanupBeside
+public import Whitefoot.ConcurrencyProof.CleanupSettle
+public import Whitefoot.ConcurrencyProof.CleanupsAfterStep
+public import Whitefoot.ConcurrencyProof.CleanupsDone
+public import Whitefoot.ConcurrencyProof.HostWaits
+public import Whitefoot.ConcurrencyProof.StepReadings
 
 /-!
 # A step before or after the cleanups
@@ -19,6 +21,9 @@ it in the same way (`CleanupsAfterStep.follow`), which is the view of `n'`
 one view, in one view (`CleanupOrder.View.commuting`), whichever strand owes
 each cleanup. `cleanupProjects` follows, by `CleanupParts.projects`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace CleanupThenStep

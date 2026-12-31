@@ -1,10 +1,15 @@
-import Whitefoot.ReferenceWrites
+module
+
+public import Whitefoot.ReferenceWrites
 
 /-! # Ordinary outer frames
 
 A single result can be returned immediately or saved across the release
 of the local bindings. The saved result is private to the return row.
 The row that takes it back can only remove it or read it. -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferenceRoots
 

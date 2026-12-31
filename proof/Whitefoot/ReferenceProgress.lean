@@ -1,14 +1,19 @@
-import Whitefoot.ReferenceHistory
-import Whitefoot.ConcurrencyProof.ReplayPlaces
-import Whitefoot.ConcurrencyProof.SerialJoins
-import Whitefoot.SourceLaunches
-import Whitefoot.ConcurrencyProof.WaitOrigins
+module
+
+public import Whitefoot.ReferenceHistory
+public import Whitefoot.ConcurrencyProof.ReplayPlaces
+public import Whitefoot.ConcurrencyProof.SerialJoins
+public import Whitefoot.SourceLaunches
+public import Whitefoot.ConcurrencyProof.WaitOrigins
 
 /-! # Reference records between launches
 
 The executing frame may leave the stack when it owes no delivery.
 A writer instead stays on its strand or hands back its results.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.RefersAsListed
 
@@ -189,7 +194,7 @@ namespace SiteCode.noAccumulations
 
 variable {c : Started SiteCode} {env : Env} {m : Machine SourcePt}
 
-private def EmptyJoins (m : Machine SourcePt) : Prop :=
+def EmptyJoins (m : Machine SourcePt) : Prop :=
   ∀ s x, m.strand? s = some x → ∀ ids cells next, x.mode = .joining ids cells next → cells = []
 
 private theorem emptyJoins (check : c.code.noAccumulations = true)

@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.DeclaredCalls
-import Whitefoot.DescribeProof.KnownReferents.Evaluation
-import Whitefoot.DescribeProof.RootTypes.Names
+module
+
+public import Whitefoot.DescribeProof.DeclaredCalls
+public import Whitefoot.DescribeProof.KnownReferents.Evaluation
+public import Whitefoot.DescribeProof.RootTypes.Names
 
 /-!
 # The operands of expressions and calls (part L8, #2193)
@@ -11,6 +13,9 @@ including when the name is read without an explicit dereference. The
 arguments of a call are operands of its expression even when paired with
 formal parameters, or read specially for an in-place update.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.KnownReferents
 

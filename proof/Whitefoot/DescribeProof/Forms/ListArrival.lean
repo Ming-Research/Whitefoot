@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Forms.ResultOrigin
-import Whitefoot.DescribeProof.Forms.ListRows
+module
+
+public import Whitefoot.DescribeProof.Forms.ResultOrigin
+public import Whitefoot.DescribeProof.Forms.ListRows
 
 /-!
 # The phase naming a returned value (#2122)
@@ -9,6 +11,9 @@ expression. Only an incoming edge distinguishes the first expression
 from a later one and a held operand from a direct evaluation.
 -/
 
+@[expose] public section
+
+
 namespace Kernel.FormsProof.ListStage
 
 open DescribeProof DescribeProof.Formed DescribeProof.RootTypes
@@ -17,7 +22,7 @@ variable {σ : StateSetting} {prm : RowParams} {src : Source} {sp : SourceStateP
   {fn : SourceFn} {pt : SourcePt} {s0 e : Tree} {es : List Tree} {i : Nat} {second : Bool}
 
 /-- Where a direct evaluation can be reached from another point. -/
-private def DirectAt (fn : SourceFn) (pos : SPos) (phase : Nat) : Prop :=
+def DirectAt (fn : SourceFn) (pos : SPos) (phase : Nat) : Prop :=
   ∀ s, stmtAt fn.body pos = some s → s.stmt.prod = "return_stmt" → 20 ≤ phase →
     phase ≠ 20 ∧ ((phase - 20) % 2 = 1 → ∃ a,
       (s.stmt.kids.filter (·.prod == "expr"))[(phase - 20) / 2]? = some a ∧

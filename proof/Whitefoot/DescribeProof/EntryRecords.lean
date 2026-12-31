@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.CallerRecords
-import Whitefoot.DescribeProof.EntrySteps
-import Whitefoot.DescribeProof.Others
-import Whitefoot.OwnProofs.BegunFrames
+module
+
+public import Whitefoot.DescribeProof.CallerRecords
+public import Whitefoot.DescribeProof.EntrySteps
+public import Whitefoot.DescribeProof.Others
+public import Whitefoot.OwnProofs.BegunFrames
 
 /-!
 # The entry store of an activation holds no reference into it (part L8)
@@ -15,6 +17,9 @@ of the activation holds a reference into the activation there
 are in none of its own bindings. `frames_recorded` says so of each activation
 that has a frame.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

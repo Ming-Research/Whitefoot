@@ -1,12 +1,17 @@
-import Whitefoot.TypeProof.ApplicationConstructions
-import Whitefoot.TypeProof.ApplicationTrace
-import Whitefoot.TypeProof.ArgumentWitnesses
-import Whitefoot.TypeProof.BindingCycles
+module
+
+public import Whitefoot.TypeProof.ApplicationConstructions
+public import Whitefoot.TypeProof.ApplicationTrace
+public import Whitefoot.TypeProof.ArgumentWitnesses
+public import Whitefoot.TypeProof.BindingCycles
 
 /-! # Application reports and their sources, piece 2
 
 The two laws used below concern the reader and substitution. In particular
 no successful verdict on the enclosing declaration is needed. -/
+
+@[expose] public section
+
 
 namespace Kernel
 

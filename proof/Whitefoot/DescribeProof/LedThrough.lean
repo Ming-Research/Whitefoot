@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.LedRuns
+module
+
+public import Whitefoot.DescribeProof.LedRuns
 
 /-!
 # A known run reached only by a write through the reference (#2191)
@@ -7,6 +9,9 @@ The act need not mention the root. Both addresses use the projection's
 coordinates, even if the binding supplying the reference is a copy.
 Selecting a slot does not read its previous contents.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.LedAlike
 

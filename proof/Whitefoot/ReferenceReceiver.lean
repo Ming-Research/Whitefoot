@@ -1,4 +1,6 @@
-import Whitefoot.ReferenceControls
+module
+
+public import Whitefoot.ReferenceControls
 
 /-! # The continuation of a writer's immediate receiver
 
@@ -6,6 +8,9 @@ The same activation faces the continuation on the ordered stack and
 in a joining strand. No other activation can take its place while the
 writer is outstanding.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,6 +1,11 @@
-import Whitefoot.ReferenceReceiver
+module
+
+public import Whitefoot.ReferenceReceiver
 
 /-! # Holding the outgoing target until the member hands it back -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferenceDelivery
 

@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Expressions.Handles
+module
+
+public import Whitefoot.DescribeProof.Expressions.Handles
 
 /-!
 # An offset at the act that uses it (part L8, #2200)
@@ -9,6 +11,9 @@ still does there: the acts between are formed and change no value's content or t
 (`offset_later`). The name may be of a value an earlier read gave, so nothing is asked
 of a node the offset's own acts add.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

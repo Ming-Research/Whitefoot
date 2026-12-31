@@ -1,9 +1,14 @@
-import Whitefoot.DescribeProof.SiteBegins
-import Whitefoot.DescribeProof.ClauseReads.PassedReferences
-import Whitefoot.CallProof.KeyAnswers
-import Whitefoot.StateAnswers
+module
+
+public import Whitefoot.DescribeProof.SiteBegins
+public import Whitefoot.DescribeProof.ClauseReads.PassedReferences
+public import Whitefoot.CallProof.KeyAnswers
+public import Whitefoot.StateAnswers
 
 /-! # Ownership answers on one execution prefix [STATE-1, OWN-7, SAFE-2] -/
+
+@[expose] public section
+
 
 namespace Kernel.ArrivalValues
 

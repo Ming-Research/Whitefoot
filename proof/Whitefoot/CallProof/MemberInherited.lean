@@ -1,7 +1,12 @@
-import Whitefoot.CallProof.CopyOrigins
-import Whitefoot.CallProof.PhysicalLaunch
+module
+
+public import Whitefoot.CallProof.CopyOrigins
+public import Whitefoot.CallProof.PhysicalLaunch
 
 /-! # Redirects inherited from a member's starter [PAR-4] -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 

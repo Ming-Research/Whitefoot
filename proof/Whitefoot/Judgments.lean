@@ -1,5 +1,7 @@
-import Whitefoot.Constants
-import Whitefoot.CertSetting
+module
+
+public import Whitefoot.Constants
+public import Whitefoot.CertSetting
 
 /-!
 # The judgments of TYPE-9, MSR-1 and CONST-2
@@ -11,6 +13,9 @@ a function's type and const parameters take in its signature and typed body
 [FN-2], and the consts a lexical lookup sees [TYPE-6]; it runs each
 judgment over each module of a program.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

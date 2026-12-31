@@ -1,10 +1,15 @@
-import Whitefoot.ReferenceLaunchProof
+module
+
+public import Whitefoot.ReferenceLaunchProof
 
 /-! # A starter cannot execute past a pending member
 
 The witness is a position on the actual stack or an unfinished strand
 the starter is joining. No termination hypothesis is needed.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ReferenceDelivery

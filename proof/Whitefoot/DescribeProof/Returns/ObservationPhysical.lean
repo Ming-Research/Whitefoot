@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Returns.ObservationProtection
+module
+
+public import Whitefoot.DescribeProof.Returns.ObservationProtection
 
 /-!
 # Physical contents during a prefix of argument evaluation
@@ -7,6 +9,9 @@ The shape comparison is available before determining the address type
 of the window. Only the comparison of the auxiliary subtree needs that
 type. Both refer to the same saved capture throughout the activation.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

@@ -1,4 +1,6 @@
-import Whitefoot.ReferenceProgress
+module
+
+public import Whitefoot.ReferenceProgress
 
 /-! # Where the writer of a pending binding started
 
@@ -6,6 +8,9 @@ A member keeps the same recipient through preparation and nested launches.
 The source check below excludes the separate calling convention for a
 statement that launches a call in its starter's activation.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

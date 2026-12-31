@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.ClauseReads.RootsLive
-import Whitefoot.DescribeProof.RootTypes.Proved
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.RootsLive
+public import Whitefoot.DescribeProof.RootTypes.Proved
 
 /-!
 # A counted loop is entered with its binder at the lower endpoint (part L8, #2020)
@@ -11,6 +13,9 @@ binder have versions of one value in the state of the edge's end
 content at both (`binder_enters`). No act of the edge is looked at but the
 binding of the three.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof.Headers

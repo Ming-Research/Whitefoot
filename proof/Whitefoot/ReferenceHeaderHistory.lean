@@ -1,4 +1,6 @@
-import Whitefoot.ReferenceOuter
+module
+
+public import Whitefoot.ReferenceOuter
 
 /-! # Header keys on checked histories
 
@@ -6,6 +8,9 @@ The statement check for the outer code visits nested positions as well.
 Its current fragment has neither kind of loop. Derive the absence of
 fresh header keys from that check, including on a nested member's return.
 The general delivery equations also apply to programs with loops. -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferenceRoots
 

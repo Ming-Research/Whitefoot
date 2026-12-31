@@ -1,12 +1,17 @@
-import Whitefoot.ReferenceRoots
-import Whitefoot.OwnProofs.ExitControlSame
-import Whitefoot.OwnProofs.Receivers
+module
+
+public import Whitefoot.ReferenceRoots
+public import Whitefoot.OwnProofs.ExitControlSame
+public import Whitefoot.OwnProofs.Receivers
 
 /-! # Reference roots between source rows
 
 In the explicit runs, the only communication of reference bindings is
 through preparation and hand-back. In particular, joining a strand has
 no separate result destination. -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferenceRoots
 

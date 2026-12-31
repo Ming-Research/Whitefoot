@@ -1,5 +1,7 @@
-import Whitefoot.ReferenceDeliveryProof
-import Whitefoot.ConcurrencyProof.JoinLaunch
+module
+
+public import Whitefoot.ReferenceDeliveryProof
+public import Whitefoot.ConcurrencyProof.JoinLaunch
 
 /-! # Addressing reference deliveries by the launch that created them
 
@@ -7,6 +9,9 @@ An entry has the same origin and index whether it occupies a frame on the
 starter or runs on a child strand. The lookup uses the suffix added by the
 actual launch, also when an earlier execution reached the same source site.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace Launch

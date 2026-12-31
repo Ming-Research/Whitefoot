@@ -1,10 +1,12 @@
-import Whitefoot.DescribeProof.Expressions.RowReads
-import Whitefoot.DescribeProof.Forms.Binding
-import Whitefoot.DescribeProof.Forms.Closing
-import Whitefoot.DescribeProof.Forms.Holding
-import Whitefoot.DescribeProof.Forms.ListDelivery
-import Whitefoot.DescribeProof.Forms.Moving
-import Whitefoot.StateProof.Writes
+module
+
+public import Whitefoot.DescribeProof.Expressions.RowReads
+public import Whitefoot.DescribeProof.Forms.Binding
+public import Whitefoot.DescribeProof.Forms.Closing
+public import Whitefoot.DescribeProof.Forms.Holding
+public import Whitefoot.DescribeProof.Forms.ListDelivery
+public import Whitefoot.DescribeProof.Forms.Moving
+public import Whitefoot.StateProof.Writes
 
 /-!
 # The operand of an object event in a return list (part L8, #2122)
@@ -14,6 +16,9 @@ second row. It cannot consume a list slot. Its acts give the row's store
 before the control, including every earlier result. A share has one
 additional read, which leaves the validity of references unchanged.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof.ListStage
 

@@ -1,4 +1,6 @@
-import Whitefoot.ReferenceLaunchProof
+module
+
+public import Whitefoot.ReferenceLaunchProof
 
 /-! # Which member can owe a binding
 
@@ -6,6 +8,9 @@ Use resolved source names, including the names of declarations and the
 destinations of deliveries. Check both computations: the reference flow's
 outputs must agree with the bindings the actual member row will hand back.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace FnReads
@@ -425,7 +430,7 @@ namespace Kernel
 
 /-- All exit phases beyond the last block take the same default
 edge. The sum bounds each row's block count, including part moves. -/
-private def blockBound (ss : List Tree) : Nat :=
+def blockBound (ss : List Tree) : Nat :=
   (ss.map fun s => (blocksOf s).length).sum
 
 private theorem blockBound.le {s : Tree} {ss : List Tree} (mem : s ∈ ss) :
@@ -440,7 +445,7 @@ private theorem blockBound.le {s : Tree} {ss : List Tree} (mem : s ∈ ss) :
     · exact Nat.le_add_right _ _
     · exact Nat.le_trans (ih tail) (Nat.le_add_left _ _)
 
-private theorem FnReads.lastEdges {c : FnReads} {p : SPos} {t : Tree} {k : Nat}
+theorem FnReads.lastEdges {c : FnReads} {p : SPos} {t : Tree} {k : Nat}
     (found : stmtAt c.f.body p = some t)
     (late : leavePhase (blockBound (rowStmts c.f p t.stmt)) ≤ k) :
     c.flowEdges (p, k) = c.flowEdges (p, leavePhase (blockBound (rowStmts c.f p t.stmt))) := by

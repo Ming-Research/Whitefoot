@@ -1,4 +1,6 @@
-import Whitefoot.ReferenceExits
+module
+
+public import Whitefoot.ReferenceExits
 
 /-! # Lifetimes of returned references
 
@@ -6,6 +8,9 @@ In a run whose assignments only form references into the root context,
 copying such a reference cannot introduce an activation of a member.
 Check all places of a held value, including its base and selectors.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferenceRoots
 

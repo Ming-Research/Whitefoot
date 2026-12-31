@@ -1,11 +1,13 @@
-import Whitefoot.DescribeProof.KnownReferents.Places
-import Whitefoot.DescribeProof.RootTypes.Backed
-import Whitefoot.DescribeProof.ListLanding
-import Whitefoot.DescribeProof.SiteResume
-import Whitefoot.DescribeProof.InPlaceCalls
-import Whitefoot.DescribeProof.Forms.Start
-import Whitefoot.DescribeProof.Forms.Opening
-import Whitefoot.DescribeProof.Forms.Routes
+module
+
+public import Whitefoot.DescribeProof.KnownReferents.Places
+public import Whitefoot.DescribeProof.RootTypes.Backed
+public import Whitefoot.DescribeProof.ListLanding
+public import Whitefoot.DescribeProof.SiteResume
+public import Whitefoot.DescribeProof.InPlaceCalls
+public import Whitefoot.DescribeProof.Forms.Start
+public import Whitefoot.DescribeProof.Forms.Opening
+public import Whitefoot.DescribeProof.Forms.Routes
 
 /-!
 # Matching a body's result with its continuation (part L8, #2187)
@@ -15,6 +17,9 @@ a source function or a supplied instance. A row after a part
 move has the statement's phase-zero call, followed by the leaves of
 the names that held the moved values.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CallLanding
 
@@ -227,7 +232,7 @@ theorem EdgeLands.order {rd : ActReads σ} {fuel : Nat} {l : Landing}
       cases eq
       rfl
 
-private theorem Landed.not_atomic {pos : SPos} {l : Landing} (h : Landed prm src f pos s l) :
+theorem Landed.not_atomic {pos : SPos} {l : Landing} (h : Landed prm src f pos s l) :
     s.prod ≠ "atomic_stmt" := by
   intro kind
   cases h with

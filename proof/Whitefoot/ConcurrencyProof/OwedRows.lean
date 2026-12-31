@@ -1,7 +1,9 @@
-import Whitefoot.ConcurrencyProof.OwedPoints
-import Whitefoot.ConcurrencyProof.JoinsOwed
-import Whitefoot.SourceStarts
-import Whitefoot.SourceRowsProof
+module
+
+public import Whitefoot.ConcurrencyProof.OwedPoints
+public import Whitefoot.ConcurrencyProof.JoinsOwed
+public import Whitefoot.SourceStarts
+public import Whitefoot.SourceRowsProof
 
 /-!
 # What a source's rows change of the starts owed a join
@@ -17,6 +19,9 @@ the same, or by a return where nothing is owed (`stmtRow_onward`) [WAIT-3].
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over the construct table's rows.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

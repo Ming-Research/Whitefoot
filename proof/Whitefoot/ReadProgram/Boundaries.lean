@@ -1,8 +1,10 @@
-import Whitefoot.CellTypes
-import Whitefoot.Prelude.LinkedPoints
-import Whitefoot.ReadProgram.StateInputs
-import Whitefoot.RelLink
-import Whitefoot.Safety
+module
+
+public import Whitefoot.CellTypes
+public import Whitefoot.Prelude.LinkedPoints
+public import Whitefoot.ReadProgram.StateInputs
+public import Whitefoot.RelLink
+public import Whitefoot.Safety
 
 /-!
 # What chapter 9 and the machine read of a program's functions (FN-1, FN-2, HOST-3)
@@ -16,6 +18,9 @@ function with no source body is run by the build's definition, and
 The resolved bodies are an argument. They are numbered as chapter 7 numbers a
 body's points, which reads the rows' parameters.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram
 

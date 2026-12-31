@@ -1,6 +1,8 @@
-import Whitefoot.OwnProofs.CloseStep
-import Whitefoot.OwnProofs.StepSharesBinds
-import Whitefoot.OwnProofs.StepSharesOwed
+module
+
+public import Whitefoot.OwnProofs.CloseStep
+public import Whitefoot.OwnProofs.StepSharesBinds
+public import Whitefoot.OwnProofs.StepSharesOwed
 
 /-!
 # The shared targets across the row that closes a handle (#1899)
@@ -12,6 +14,9 @@ it holds valid selects it or depends on a key set in it
 binding of the closing frame. The strand goes on along the node's edge
 (`SharesKept.moved_lands`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StepShares

@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.AfterReturn
-import Whitefoot.DescribeProof.ArgumentVersions
-import Whitefoot.DescribeProof.DeliveryScope
-import Whitefoot.DescribeProof.CallWay
-import Whitefoot.DescribeProof.Entries
+module
+
+public import Whitefoot.DescribeProof.AfterReturn
+public import Whitefoot.DescribeProof.ArgumentVersions
+public import Whitefoot.DescribeProof.DeliveryScope
+public import Whitefoot.DescribeProof.CallWay
+public import Whitefoot.DescribeProof.Entries
 
 /-!
 # From a body's return to the caller's next arrival (part L8, #2187)
@@ -13,6 +15,9 @@ versions carried from the caller then agree at the continuation under
 each valuation it admits. Only the acts receiving the result depend on
 the form of the statement.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

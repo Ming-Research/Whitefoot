@@ -1,12 +1,14 @@
-import Whitefoot.SiteLaunches
-import Whitefoot.SourceLaunches
-import Whitefoot.ConcurrencyProof.Invariants
-import Whitefoot.ConcurrencyProof.ObjectEvents
-import Whitefoot.RaceByEvents
-import Whitefoot.SourceRowsProof
-import Whitefoot.SourceSitesFormed
-import Whitefoot.ConcurrencyProof.FlowRows
-import Whitefoot.ConcurrencyProof.StandingFrames
+module
+
+public import Whitefoot.SiteLaunches
+public import Whitefoot.SourceLaunches
+public import Whitefoot.ConcurrencyProof.Invariants
+public import Whitefoot.ConcurrencyProof.ObjectEvents
+public import Whitefoot.RaceByEvents
+public import Whitefoot.SourceRowsProof
+public import Whitefoot.SourceSitesFormed
+public import Whitefoot.ConcurrencyProof.FlowRows
+public import Whitefoot.ConcurrencyProof.StandingFrames
 
 /-!
 # What a reference variable was last bound to is one of its listed targets (REF-1)
@@ -29,6 +31,9 @@ strand that launches a run goes past its statements, which bind no reference a
 later one names (`FnReads.keepsReferences`), and a member finds the variables
 as the strand that launched it did.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -249,7 +254,7 @@ theorem passed_other (h : w.names.contains r = false) (all : List BoundTarget) (
       simp [this] at h
     · rfl
 
-private theorem Closes.transfer (C : Closes w) {now : String → BoundTarget}
+theorem Closes.transfer (C : Closes w) {now : String → BoundTarget}
     (edge : n' ∈ w.reads.flowEdges n) (r : String) (x : BoundTarget)
     (present : (w.at_ n r).isEmpty = false)
     (other : w.names.contains r = false → x = now r ∧ now r ∈ w.at_ n r)
@@ -537,7 +542,7 @@ section
 
 variable {prm : RowParams} {src : Source} {L : Ledger} {f0 : SourceFn} {act : ActId} {pt q : SourcePt}
 
-private abbrev flow (prm : RowParams) (src : Source) (f0 : SourceFn) : RefFlow := .of (.of prm src f0)
+abbrev flow (prm : RowParams) (src : Source) (f0 : SourceFn) : RefFlow := .of (.of prm src f0)
 
 private theorem flow_of (fn : src.fn? pt.fn = some f0) : flowOf prm src pt = some (flow prm src f0) := by
   unfold flowOf
@@ -1414,7 +1419,7 @@ theorem Followed.noOwed {c : Started SiteCode} {env : Env} {m : Machine SourcePt
           · rfl
     · exact ih a
 
-private theorem Ledger.row_other {L : Ledger} {a : ActId} {f : Frame SourcePt}
+theorem Ledger.row_other {L : Ledger} {a : ActId} {f : Frame SourcePt}
     (quiet : L.owed f.act = none) (other : a ≠ f.act) (c : SiteCode) (w : RefFlow) (st : Store) (r : String) :
     (L.row c w f st).refs a r = L.refs a r := by
   unfold Ledger.row

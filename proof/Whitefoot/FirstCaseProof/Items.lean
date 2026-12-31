@@ -1,5 +1,7 @@
-import Whitefoot.FirstCase
-import Whitefoot.SyntaxProof.WorkedChars
+module
+
+public import Whitefoot.FirstCase
+public import Whitefoot.SyntaxProof.WorkedChars
 
 /-!
 # The first case's items are derivations of `item`
@@ -8,6 +10,9 @@ The kernel runs the checker of derivation trees (`SyntaxProof/WorkedChars.lean`)
 on each item of the first case's tree, with the literal reserved words; its
 soundness is proved in `SyntaxProof/WorkedSound.lean`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

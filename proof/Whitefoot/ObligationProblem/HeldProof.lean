@@ -1,7 +1,9 @@
-import Whitefoot.ObligationProblem.ValuesProof
-import Whitefoot.ObligationProblem.Derives
-import Whitefoot.StateProof.ReadMap
-import Whitefoot.StateProof.ValuesFor
+module
+
+public import Whitefoot.ObligationProblem.ValuesProof
+public import Whitefoot.ObligationProblem.Derives
+public import Whitefoot.StateProof.ReadMap
+public import Whitefoot.StateProof.ValuesFor
 
 /-!
 # A read through a reference parameter that has a value
@@ -13,6 +15,9 @@ of the range one of the element type, and each field, and each element at an off
 inside the length, is a value of its own type there (`heldType_held`). So what
 `heldFacts` states of such a read holds (`heldFacts_true`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ObligationProblem
 

@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.Expressions.UpdateArguments
-import Whitefoot.DescribeProof.Expressions.Calls
-import Whitefoot.DescribeProof.Expressions.GuardPositions
-import Whitefoot.DescribeProof.Expressions.WaitingHandles
+module
+
+public import Whitefoot.DescribeProof.Expressions.UpdateArguments
+public import Whitefoot.DescribeProof.Expressions.Calls
+public import Whitefoot.DescribeProof.Expressions.GuardPositions
+public import Whitefoot.DescribeProof.Expressions.WaitingHandles
 
 /-!
 # Expression walks at a described machine (#2154)
@@ -11,11 +13,14 @@ consumer needs the place selected by the paths, while the induction also
 tracks the keys of each projection.
 -/
 
+@[expose] public section
+
+
 namespace Kernel.DescribeProof
 
 /-- Extend the checked lookup by the final read. A successful execution
 returning a handle cannot end in a reference read. -/
-private def ExtendsLookup (m : Machine SourcePt) (act : ActId) (t : Store) (r : StrandReach)
+def ExtendsLookup (m : Machine SourcePt) (act : ActId) (t : Store) (r : StrandReach)
     (i : ObjId) (x y : Row SourcePt) : Prop :=
   HandleReads m act t x → ∀ u acc events,
     execRow r y t acc = .ok u events (FormsProof.heldMark (.owned (.handle i))) → HandleReads m act t y

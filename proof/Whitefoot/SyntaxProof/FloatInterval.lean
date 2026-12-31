@@ -1,4 +1,6 @@
-import Whitefoot.Literals
+module
+
+public import Whitefoot.Literals
 
 /-!
 # The bits of a float value
@@ -8,6 +10,9 @@ of such a value (`FloatBits.lower`, `upper`, `closed` and `holds`, in
 `Literals.lean`, where `canonicalFloat` searches it), the terms in which
 `RoundBinaryExact` states `roundBinary`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

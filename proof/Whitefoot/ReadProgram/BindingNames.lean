@@ -1,9 +1,14 @@
-import Whitefoot.ReadProgram.SourceProof
-import Whitefoot.ReadRecords.Derived
-import Whitefoot.DescribeProof.RootTypes.Operands
+module
+
+public import Whitefoot.ReadProgram.SourceProof
+public import Whitefoot.ReadRecords.Derived
+public import Whitefoot.DescribeProof.RootTypes.Operands
 
 /-! Binding names can be recovered from the words of a header. Closed types
 cannot insert a colon, an arrow or the start of an effect row. -/
+
+@[expose] public section
+
 namespace Kernel.ReadProgram.Declarations.Header
 
 def visible : Word → String
@@ -157,7 +162,7 @@ theorem ident {t : Tok} (v : t.readable = true) (ok : satisfies t .ident = true)
     have bad := DescribeProof.RootTypes.readable_text (shape := .punct) (t := t)
       (by decide +kernel) (by decide) v h <;> rw [lo] at bad <;> contradiction
 
-private def safe : Terminal → Bool
+def safe : Terminal → Bool
   | .fixed s => quiet s
   | .digits | .ident | .typeid | .opname => true
   | _ => false
@@ -179,7 +184,7 @@ private theorem terminal {t : Tok} {y : Terminal} (v : t.readable = true) (ok : 
   | typeid | opname => unfold token; rw [eq_of_beq ok]; rfl
   | _ => cases h
 
-private def productions := ["type","type_path","targs","targ","const","infix_op",
+def productions := ["type","type_path","targs","targ","const","infix_op",
     "function_arg","callee","callee_path","pack_use"]
 
 private theorem grammarSafe :
@@ -465,7 +470,7 @@ end Kernel.ReadProgram.Declarations.Header
 namespace Kernel.ReadProgram.Declarations.Header
 open DeliveryProof ReadRecords Ebnf
 
-private def inside (m : Option Mode) (fuel : Nat) (n : Tree) : List Word :=
+def inside (m : Option Mode) (fuel : Nat) (n : Tree) : List Word :=
   match m with
   | none => n.tokens.map token
   | some e => (rewrite e.setting fuel {clause := true} n).toks.map token

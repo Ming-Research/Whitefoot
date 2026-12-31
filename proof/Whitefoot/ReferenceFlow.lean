@@ -1,6 +1,8 @@
-import Whitefoot.SiteStates
-import Whitefoot.Places
-import Whitefoot.References
+module
+
+public import Whitefoot.SiteStates
+public import Whitefoot.Places
+public import Whitefoot.References
 
 /-!
 # The places a reference variable may refer to (REF-1)
@@ -30,6 +32,9 @@ and not assumed. `referencesFollowed` (`ReferenceLedgerProof.lean`) proves from
 the check that a variable of any running execution refers to one of the places
 listed for its point.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

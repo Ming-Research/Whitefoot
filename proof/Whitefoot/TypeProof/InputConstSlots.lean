@@ -1,8 +1,10 @@
-import Whitefoot.TypeProof.InputConstants
-import Whitefoot.TypeProof.InputGroups
-import Whitefoot.TypeProof.InputCalls
-import Whitefoot.TypeProof.ExpansionReads
-import Whitefoot.TypeProof.ArgumentRoots
+module
+
+public import Whitefoot.TypeProof.InputConstants
+public import Whitefoot.TypeProof.InputGroups
+public import Whitefoot.TypeProof.InputCalls
+public import Whitefoot.TypeProof.ExpansionReads
+public import Whitefoot.TypeProof.ArgumentRoots
 
 /-! # The const slot reports on a module's restricted input (#1661)
 
@@ -15,6 +17,9 @@ record covers as a group when it is spelt as a type. That callee's lookup in
 the function role still agrees in both programs and finds only kept
 declarations (`FnHead`), because a path the record lists reads nothing beyond
 the record and a request's interface (`PathReads`). -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ModuleInput
 

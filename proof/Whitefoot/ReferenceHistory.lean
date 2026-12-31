@@ -1,4 +1,6 @@
-import Whitefoot.ReferenceListing
+module
+
+public import Whitefoot.ReferenceListing
 
 /-! # Reference inputs along actual steps
 
@@ -6,6 +8,9 @@ A step without a row keeps the ledger. A run site may still be
 preparing its inputs. Only a ready launch creates
 members and starts their delivery intervals.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferenceChecks
 

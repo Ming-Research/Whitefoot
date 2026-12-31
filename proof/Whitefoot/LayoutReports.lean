@@ -1,6 +1,8 @@
-import Whitefoot.LayoutSearch
-import Whitefoot.Generics
-import Whitefoot.Judgments
+module
+
+public import Whitefoot.LayoutSearch
+public import Whitefoot.Generics
+public import Whitefoot.Judgments
 
 /-! # TYPE-2 condition 4 at each declaration
 
@@ -13,6 +15,9 @@ module's own with its interfaces' (`ModuleInput.nominals`) for a module's
 input, whose bound unit need not form. `order` ranks their records as the
 bound unit does: `Program.unitOrdinal` for the original reader and
 `ModuleInput.order` for a module's input. -/
+
+@[expose] public section
+
 
 namespace Kernel
 

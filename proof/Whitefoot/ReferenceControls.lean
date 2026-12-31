@@ -1,10 +1,15 @@
-import Whitefoot.ReferenceOrigins
+module
+
+public import Whitefoot.ReferenceOrigins
 
 /-! # Control of a run member before hand-back
 
 The reference graph merges several machine phases. Check the phase of
 the actual successor separately, before applying MemberAt.next.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferenceControls
 

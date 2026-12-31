@@ -1,5 +1,7 @@
-import Whitefoot.StateProof.TypedPath
-import Whitefoot.StateProof.UnderRow
+module
+
+public import Whitefoot.StateProof.TypedPath
+public import Whitefoot.StateProof.UnderRow
 
 /-!
 # What another parameter observes part of the way along a row
@@ -16,6 +18,9 @@ new write, since the two lie under written entries of two parameters. A word of
 a window lies outside the window's slots, and a typed write that does not cover
 the window lies in its slots or apart from it.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof
