@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.ExitFrames
-import Whitefoot.OwnProofs.Narrowing
+module
+
+public import Whitefoot.OwnProofs.ExitFrames
+public import Whitefoot.OwnProofs.Narrowing
 
 /-!
 # Part L4, block F, part 4: the frames that wait on calls
@@ -16,6 +18,9 @@ state and the handle, with no hypothesis.
 
 See "Block F's parts" in `research/investigations/spec-redesign/LEAN-L4.md`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

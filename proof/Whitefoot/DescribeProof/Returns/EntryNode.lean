@@ -1,8 +1,10 @@
-import Whitefoot.CallProof.Climb
-import Whitefoot.DescribeProof.EntryArguments
-import Whitefoot.DescribeProof.Returns.Listed
-import Whitefoot.DescribeProof.Returns.Selection
-import Whitefoot.OwnProofs.ExitOthers
+module
+
+public import Whitefoot.CallProof.Climb
+public import Whitefoot.DescribeProof.EntryArguments
+public import Whitefoot.DescribeProof.Returns.Listed
+public import Whitefoot.DescribeProof.Returns.Selection
+public import Whitefoot.OwnProofs.ExitOthers
 
 /-!
 # What a called function's first node reads
@@ -11,6 +13,9 @@ The arguments' comparison already reads the callee's regions at the node it begi
 (`entry_node`), with the entry frame's list of parameters. A return reads the same
 arguments under the entry copies' bindings. The bindings do not matter to the reading.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

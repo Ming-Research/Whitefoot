@@ -1,4 +1,6 @@
-import Whitefoot.StateProof.Basics
+module
+
+public import Whitefoot.StateProof.Basics
 
 /-!
 # A run's stores hold the named constants as the setting folds them
@@ -9,6 +11,9 @@ folds it (`StoresFold`). The entry of a function gives it (`EntryArrival`),
 and each act, call and step of another source keeps the constants, so every
 arrival of a run has it (`storesFold_of_run`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.StateProof
 

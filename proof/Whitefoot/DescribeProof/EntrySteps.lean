@@ -1,7 +1,9 @@
-import Whitefoot.DescribeStatements.Began
-import Whitefoot.ConcurrencyProof.HeldLive
-import Whitefoot.DescribeProof.CallerRecords
-import Whitefoot.DescribeProof.Others
+module
+
+public import Whitefoot.DescribeStatements.Began
+public import Whitefoot.ConcurrencyProof.HeldLive
+public import Whitefoot.DescribeProof.CallerRecords
+public import Whitefoot.DescribeProof.Others
 
 /-!
 # The step that starts an activation (part L8, #1992)
@@ -24,6 +26,9 @@ is a hypothesis here: chapter 8's acceptance gives it at a described machine
 (`EntryRows.never_tails`).
 >>>>>>> de7dcff8b2
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

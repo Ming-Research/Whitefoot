@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.SiteBegins
-import Whitefoot.DescribeProof.SiteWays
-import Whitefoot.DescribeProof.VersionsKept
+module
+
+public import Whitefoot.DescribeProof.SiteBegins
+public import Whitefoot.DescribeProof.SiteWays
+public import Whitefoot.DescribeProof.VersionsKept
 
 /-!
 # The way of an edge that makes no act (part L8, #2024)
@@ -11,6 +13,9 @@ versions follow the store at its end where they did at its start. The record
 of an activation that arrives from a member's return takes the same edge at
 that join (`member_record`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

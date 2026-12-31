@@ -1,4 +1,6 @@
-import Whitefoot.ObligationProblem.RelProof
+module
+
+public import Whitefoot.ObligationProblem.RelProof
 
 /-!
 # The measures a relation reads have values
@@ -9,6 +11,9 @@ of the value measured holds in the frame. The relations it states read
 measures again; `closure_holds` follows them, so what `allMeasures` gathers
 from a true relation is all true.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ObligationProblem
 

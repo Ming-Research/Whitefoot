@@ -1,7 +1,9 @@
-import Whitefoot.DescribeStatements
-import Whitefoot.ReadyArrivalsProof
-import Whitefoot.FactsStep
-import Whitefoot.ConcurrencyProof.MemberRestrict
+module
+
+public import Whitefoot.DescribeStatements
+public import Whitefoot.ReadyArrivalsProof
+public import Whitefoot.FactsStep
+public import Whitefoot.ConcurrencyProof.MemberRestrict
 
 /-!
 # Runs that read an execution, and the executions before it (part L8)
@@ -11,6 +13,9 @@ reads every longer execution (`traced_later`). An execution that takes no
 parallel group's permission took none before (`noneTaken_before`), and its
 records are those of its beginning (`arrivalRecords_append`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

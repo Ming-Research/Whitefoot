@@ -1,9 +1,11 @@
-import Whitefoot.DescribeProof.CallerRecords
-import Whitefoot.DescribeProof.Expressions.ReadRoutes
-import Whitefoot.DescribeProof.Forms.Taken
-import Whitefoot.DescribeProof.ReferencesSelect.JoinNames
-import Whitefoot.DescribeProof.ReferencesSelect.JoinRecords
-import Whitefoot.DescribeProof.Transfers
+module
+
+public import Whitefoot.DescribeProof.CallerRecords
+public import Whitefoot.DescribeProof.Expressions.ReadRoutes
+public import Whitefoot.DescribeProof.Forms.Taken
+public import Whitefoot.DescribeProof.ReferencesSelect.JoinNames
+public import Whitefoot.DescribeProof.ReferencesSelect.JoinRecords
+public import Whitefoot.DescribeProof.Transfers
 
 /-!
 # A selected target names only inputs the state's joins record (#2196)
@@ -17,6 +19,9 @@ own joins may have the same names. A first arrival has taken none. Every record 
 later state has the inputs of the join's own (`records_headed`), so it has the one
 taken, wherever the run went since.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

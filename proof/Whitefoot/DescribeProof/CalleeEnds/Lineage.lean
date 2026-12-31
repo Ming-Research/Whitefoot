@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.CallPath
+module
+
+public import Whitefoot.DescribeProof.CallPath
 
 /-! # The bottom activation of a started strand
 
@@ -6,6 +8,9 @@ A child can return only if its stack stayed nonempty since birth. Record
 each change of the bottom activation at its position in the execution.
 Nested calls and their replacements preserve the bottom activation.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CalleeEnds
 

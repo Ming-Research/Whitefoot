@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.CallerRecords
-import Whitefoot.ConcurrencyProof.FrameReach
-import Whitefoot.OwnProofs.CallWrites
+module
+
+public import Whitefoot.DescribeProof.CallerRecords
+public import Whitefoot.ConcurrencyProof.FrameReach
+public import Whitefoot.OwnProofs.CallWrites
 
 /-!
 # The machines of a call in an execution (part L8)
@@ -14,6 +16,9 @@ strand reaches while it has more frames than the caller's (`ReachesAbove`).
 caller's frame waits under another (`Waits`), since a frame gets above the
 caller's only by a row the caller executes, and it executed none.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

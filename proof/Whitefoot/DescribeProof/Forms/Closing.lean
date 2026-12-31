@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Forms.EdgeEnd
-import Whitefoot.DescribeProof.Forms.Start
+module
+
+public import Whitefoot.DescribeProof.Forms.EdgeEnd
+public import Whitefoot.DescribeProof.Forms.Start
 
 /-!
 # What a row's trace gives the end of its edge (part L8, #2025)
@@ -11,6 +13,9 @@ goes to a binding nothing in the trace refers into (`away_unreferred`), and such
 a row starts no call (`quiet_starts`). The consumptions a strand owes after the
 row refer to nothing (`owed_unreferred`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

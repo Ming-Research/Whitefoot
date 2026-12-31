@@ -1,6 +1,8 @@
-import Whitefoot.OwnProofs.AttemptsRealized
-import Whitefoot.OwnProofs.FirstAccess
-import Whitefoot.OwnProofs.RowPart
+module
+
+public import Whitefoot.OwnProofs.AttemptsRealized
+public import Whitefoot.OwnProofs.FirstAccess
+public import Whitefoot.OwnProofs.RowPart
 
 /-!
 # The comparisons of a row up to a cut, access by access (part L4)
@@ -12,6 +14,9 @@ one form into the other. They speak of a node's events and of two families of
 snapshots that agree up to the cut: the row's own, and those of the row that
 makes the same accesses and ends there (`CutRow.lean`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace CutRow

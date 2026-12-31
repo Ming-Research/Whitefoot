@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.ReferentVersions.Separation
-import Whitefoot.DescribeProof.ReferencesSelect.WalksKept
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.Separation
+public import Whitefoot.DescribeProof.ReferencesSelect.WalksKept
 
 /-!
 # Read cuts through one edit before a call (#2315)
@@ -9,6 +11,9 @@ that the target held an owned value is used for typing in Values.lean.
 For a projection the only strict prefix of a cut is the empty path,
 whose shape the listed write at the call supplies.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

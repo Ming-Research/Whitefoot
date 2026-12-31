@@ -1,9 +1,14 @@
-import Whitefoot.ReadRecords.HeadersProof
-import Whitefoot.ReadRecords.Bodies
+module
+
+public import Whitefoot.ReadRecords.HeadersProof
+public import Whitefoot.ReadRecords.Bodies
 
 /-!
 # Statements meet the source format (GRAM-4)
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadRecords
 

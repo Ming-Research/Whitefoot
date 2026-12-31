@@ -1,7 +1,9 @@
-import Whitefoot.CallProof.Standing
-import Whitefoot.DescribeProof.EntryRows
-import Whitefoot.DescribeProof.FrameLevels
-import Whitefoot.DescribeProof.Returns.Turns
+module
+
+public import Whitefoot.CallProof.Standing
+public import Whitefoot.DescribeProof.EntryRows
+public import Whitefoot.DescribeProof.FrameLevels
+public import Whitefoot.DescribeProof.Returns.Turns
 
 /-! # The installation step used to identify a replacement's function
 
@@ -9,6 +11,9 @@ The argument store and the inherited result destinations belong to the
 transfer row. Locate its step in the same execution as the ready row,
 even if releases, a drop or another strand's steps separate them.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

@@ -1,4 +1,6 @@
-import Whitefoot.TypeProof.InputArgumentApplications
+module
+
+public import Whitefoot.TypeProof.InputArgumentApplications
 
 /-! # The argument reports of a module's input: function arguments (#1660)
 
@@ -7,6 +9,9 @@ A binding's entries and a raw function argument select a callable by
 parameters by one more lookup of the same path. For a path that names a member
 (`T::f`) the record covers the group alone; `fnHead_name` shows that the
 path's own lookup agrees and finds a kept declaration. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ModuleInput
 

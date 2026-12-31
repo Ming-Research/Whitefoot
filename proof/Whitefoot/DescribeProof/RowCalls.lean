@@ -1,6 +1,8 @@
-import Whitefoot.SuppliedSites
-import Whitefoot.ConcurrencyProof.OwedRows
-import Whitefoot.DescribeProof.DeclaredCalls
+module
+
+public import Whitefoot.SuppliedSites
+public import Whitefoot.ConcurrencyProof.OwedRows
+public import Whitefoot.DescribeProof.DeclaredCalls
 
 /-!
 # The call a source's row makes (part L8, #1992)
@@ -17,6 +19,9 @@ row that ends a part's owner (`holdRow_quiet`). A self-tail transfer is the
 row of a return whose expression is the marked call (`Transfers`). A row joins a started call only
 at the phase of a join.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Returns.ObservationResult
-import Whitefoot.DescribeProof.Returns.Body
+module
+
+public import Whitefoot.DescribeProof.Returns.ObservationResult
+public import Whitefoot.DescribeProof.Returns.Body
 
 /-!
 # The store after a call that ran a body and returned
@@ -8,6 +10,9 @@ The machine at which the callee returned, and the store edits up to it,
 come from the turns executed before the caller's arrival
 (`returned_edits`). `body_kept` builds the arrival after the call from them.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

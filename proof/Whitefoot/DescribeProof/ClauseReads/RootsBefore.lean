@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.ClauseReads.RootsHeld
-import Whitefoot.DescribeProof.ClauseReads.RootsKept
-import Whitefoot.DescribeProof.Moments
-import Whitefoot.DescribeProof.Transfers
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.RootsHeld
+public import Whitefoot.DescribeProof.ClauseReads.RootsKept
+public import Whitefoot.DescribeProof.Moments
+public import Whitefoot.DescribeProof.Transfers
 
 /-!
 # A read judged before the node an edge goes to (part L8, #2028)
@@ -18,6 +20,9 @@ That the machine stands at the node the relation is listed at is `stands_at`:
 the way from the relation's point ends at the point `Toward` names, and no frame
 at a row saves a caller (`Others.ready_plain`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof.RootsLive

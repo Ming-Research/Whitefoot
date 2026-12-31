@@ -1,10 +1,12 @@
-import Whitefoot.DescribeProof.CalmRows
-import Whitefoot.DescribeProof.ClauseReads.Invariants
-import Whitefoot.DescribeProof.Forms.Formals
-import Whitefoot.DescribeProof.Forms.Scopes
-import Whitefoot.DescribeProof.PassedStore
-import Whitefoot.DescribeProof.RangeOrigins
-import Whitefoot.OwnProofs.ExitHoldBase
+module
+
+public import Whitefoot.DescribeProof.CalmRows
+public import Whitefoot.DescribeProof.ClauseReads.Invariants
+public import Whitefoot.DescribeProof.Forms.Formals
+public import Whitefoot.DescribeProof.Forms.Scopes
+public import Whitefoot.DescribeProof.PassedStore
+public import Whitefoot.DescribeProof.RangeOrigins
+public import Whitefoot.OwnProofs.ExitHoldBase
 
 /-!
 # Each row that enters a function passes live references of their types (part L8, #2162)
@@ -24,6 +26,9 @@ conditions on the bindings moved among the arguments come from the completed row
 
 An empty range selects no place, and its base is compared by itself.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

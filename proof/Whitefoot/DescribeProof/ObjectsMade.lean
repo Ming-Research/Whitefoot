@@ -1,9 +1,11 @@
-import Whitefoot.DescribeProof.Executed
-import Whitefoot.ConcurrencyProof.FrameObjects
-import Whitefoot.ConcurrencyProof.CleanupOwned
-import Whitefoot.ConcurrencyProof.HeldLive
-import Whitefoot.DescribeProof.CallerRecords
-import Whitefoot.OwnProofs.WholeRuns
+module
+
+public import Whitefoot.DescribeProof.Executed
+public import Whitefoot.ConcurrencyProof.FrameObjects
+public import Whitefoot.ConcurrencyProof.CleanupOwned
+public import Whitefoot.ConcurrencyProof.HeldLive
+public import Whitefoot.DescribeProof.CallerRecords
+public import Whitefoot.OwnProofs.WholeRuns
 
 /-!
 # Where in an execution an object is made (#2011)
@@ -13,6 +15,9 @@ the execution made it (`born`): a machine records a walk for each object it
 records, and only a row that makes an object adds one (`WalkOrder.step_walks`).
 What a machine records a later one records too (`stays`) [SHARE-1].
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

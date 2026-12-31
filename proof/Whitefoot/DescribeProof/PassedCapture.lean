@@ -1,7 +1,9 @@
-import Whitefoot.OwnProofs.PassedFits
-import Whitefoot.DescribeProof.EntryFrame
-import Whitefoot.DescribeProof.ClauseReads.PassedTyped
-import Whitefoot.DescribeProof.ClauseReads.Shape
+module
+
+public import Whitefoot.OwnProofs.PassedFits
+public import Whitefoot.DescribeProof.EntryFrame
+public import Whitefoot.DescribeProof.ClauseReads.PassedTyped
+public import Whitefoot.DescribeProof.ClauseReads.Shape
 
 /-!
 # What a reference argument holds at a call (part L8)
@@ -10,6 +12,9 @@ Chapter 7 gives a fit at every selected place, including descriptor words.
 For a range, its distinct slots are also pairwise apart. The element type
 comes from the range type even when no slot was selected.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

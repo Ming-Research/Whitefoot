@@ -1,9 +1,11 @@
-import Whitefoot.DescribeProof.EntryReceived
-import Whitefoot.DescribeProof.EntryGiven
-import Whitefoot.DescribeProof.EntryRows
-import Whitefoot.DescribeProof.EntryWay
-import Whitefoot.StateProof.RunConstants
-import Whitefoot.SyntaxProof.ReferentOperand
+module
+
+public import Whitefoot.DescribeProof.EntryReceived
+public import Whitefoot.DescribeProof.EntryGiven
+public import Whitefoot.DescribeProof.EntryRows
+public import Whitefoot.DescribeProof.EntryWay
+public import Whitefoot.StateProof.RunConstants
+public import Whitefoot.SyntaxProof.ReferentOperand
 
 /-!
 # What a caller's row gives its callee's first arrival (part L8, #1992)
@@ -20,6 +22,9 @@ Between them the row writes nothing under a reference it passes
 (`ArgumentsPassed`), and binding the arguments writes only in the new
 activation, which no reference of the caller leads into (`Bound.kept`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.EntryRows
 

@@ -1,7 +1,9 @@
-import Whitefoot.HeaderIdentities
-import Whitefoot.CoverCheck
-import Whitefoot.StateProof.Extend
-import Whitefoot.StateProof.Selections
+module
+
+public import Whitefoot.HeaderIdentities
+public import Whitefoot.CoverCheck
+public import Whitefoot.StateProof.Extend
+public import Whitefoot.StateProof.Selections
 
 /-!
 # The identities of loop heads: proofs (REF-1, parts L4, L8 and L9)
@@ -12,6 +14,9 @@ call and invariant hands on a valuation that keeps the values before it
 head's summary selects (`summaryAgreement`), whose place was checked in the
 store, and gives the location that describes it the same place.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.StateProof.Identities
 

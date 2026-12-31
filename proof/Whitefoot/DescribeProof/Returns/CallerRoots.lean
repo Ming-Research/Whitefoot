@@ -1,10 +1,12 @@
-import Whitefoot.CallProof.CallWritten
-import Whitefoot.DescribeProof.Returns.EntryCopies
-import Whitefoot.DescribeProof.Returns.Restore
-import Whitefoot.OwnProofs.CountSteps
-import Whitefoot.OwnProofs.ExitHolding
-import Whitefoot.OwnProofs.FitEdit
-import Whitefoot.OwnProofs.OtherRoots
+module
+
+public import Whitefoot.CallProof.CallWritten
+public import Whitefoot.DescribeProof.Returns.EntryCopies
+public import Whitefoot.DescribeProof.Returns.Restore
+public import Whitefoot.OwnProofs.CountSteps
+public import Whitefoot.OwnProofs.ExitHolding
+public import Whitefoot.OwnProofs.FitEdit
+public import Whitefoot.OwnProofs.OtherRoots
 
 /-!
 # From the roots of a running call to all the caller's readable roots
@@ -14,6 +16,9 @@ waiting frames. At return these suffice. A younger activation on this
 strand has gone away, and any state still held is open in a caller.
 Constants are preserved even by a step on another strand.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

@@ -1,5 +1,7 @@
-import Whitefoot.DescribeStatements
-import Whitefoot.OwnProofs.Interface
+module
+
+public import Whitefoot.DescribeStatements
+public import Whitefoot.OwnProofs.Interface
 
 /-!
 # What a call leaves of the bindings its caller reads (part L8)
@@ -12,6 +14,9 @@ returned. On the described prefix up to that return, `CallsKeepReads` says that 
 - `Usable`: what the analysis says of a binding a relation may read.
 - `Stands`: what a machine has of it.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

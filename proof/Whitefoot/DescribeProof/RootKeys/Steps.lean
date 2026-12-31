@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.RootKeys.Transfers
-import Whitefoot.DescribeProof.KnownReferents.Code
-import Whitefoot.StateProof.Untouched
-import Whitefoot.DescribeProof.CallWriteApart
+module
+
+public import Whitefoot.DescribeProof.RootKeys.Transfers
+public import Whitefoot.DescribeProof.KnownReferents.Code
+public import Whitefoot.StateProof.Untouched
+public import Whitefoot.DescribeProof.CallWriteApart
 
 /-!
 # Key sets along the symbolic code of one activation
@@ -11,6 +13,9 @@ edge. Thus the invariant always refers to the same source bindings while
 following a step, even if the code contains several functions with equally
 named parameters.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.RootKeys
 

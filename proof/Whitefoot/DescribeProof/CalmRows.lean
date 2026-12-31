@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.OwedMoves
-import Whitefoot.OwnProofs.OccupiedReleases
+module
+
+public import Whitefoot.DescribeProof.OwedMoves
+public import Whitefoot.OwnProofs.OccupiedReleases
 
 /-!
 # A calling row writes nothing before its call (part L8, #2162)
@@ -9,6 +11,9 @@ argument reads and consumes and writes nothing (`Calm`). So a root the row empti
 is empty in the store the callee starts in (`calm_gone`), and so is each whole
 binding the listed acts of the call move (`owed_gone`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.MovedRows
 

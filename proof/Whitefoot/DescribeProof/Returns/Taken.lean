@@ -1,6 +1,8 @@
-import Whitefoot.CallProof.OutsideKept
-import Whitefoot.DescribeProof.BodyKept
-import Whitefoot.StateProof.CallWrites
+module
+
+public import Whitefoot.CallProof.OutsideKept
+public import Whitefoot.DescribeProof.BodyKept
+public import Whitefoot.StateProof.CallWrites
 
 /-!
 # The store the caller takes from a body call
@@ -10,6 +12,9 @@ root beside each such place. If a write covers a proper prefix of another
 write, separation makes their symbolic roots the same. Otherwise the head
 at the prefix survived the edits, including its variant and its size.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

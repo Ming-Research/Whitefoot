@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.ClauseReads.FirstReplacement
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.FirstReplacement
 
 /-!
 # Written targets over a returning chain of self transfers
@@ -8,6 +10,9 @@ transfer, type the outgoing activation's written targets in the actual
 argument store. Reconstruct them after the suffix using only the incoming
 activation's written targets. No postcondition is used.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ClauseReads
 

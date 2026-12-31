@@ -1,7 +1,14 @@
-import Whitefoot.FirstCaseFacts
-import Whitefoot.Literal
-import Whitefoot.FirstCaseProof.Fixed
-import Whitefoot.ValidityDigest
+module
+
+public meta import Whitefoot.ValidityDigest
+public meta import Whitefoot.MachineKey
+public meta import Whitefoot.FirstCaseState
+public meta import Whitefoot.FactsClosure
+public meta import Whitefoot.FirstCaseDivision
+public import Whitefoot.FirstCaseFacts
+public import Whitefoot.Literal
+public import Whitefoot.FirstCaseProof.Fixed
+public import Whitefoot.ValidityDigest
 
 /-!
 # The parts of the coverage checks of the first case and its guarded division
@@ -18,6 +25,9 @@ that a build checks at most one part of each closure at a time. The
 each; a tree cut short leaves a key that reaches none listed, which makes a
 part false.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

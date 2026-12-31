@@ -1,10 +1,15 @@
-import Whitefoot.TypeProof.ArgumentRoots
+module
+
+public import Whitefoot.TypeProof.ArgumentRoots
 
 /-! # The judgment of each written argument row
 
 Recover each row from the declaration that contains it. The same tokens
 can be subject to different placement rules as a parameter, a group
 qualifier and a trailing argument. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ArgumentExpansion
 

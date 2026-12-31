@@ -1,4 +1,6 @@
-import Whitefoot.DerivationProof.Elaborate
+module
+
+public import Whitefoot.DerivationProof.Elaborate
 
 /-!
 # The naming of a problem's combinations loses no model
@@ -16,6 +18,9 @@ The second half shows that every disjunction named stays opened by its
 members (`AnyDef`), and that the last relation of a conjunction is named after
 the others (`conj_snoc`), which the proof of `DerBasisWithinDerivation` reads.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.Der.NamesProof
 

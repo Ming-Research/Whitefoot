@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.EntryFrame
-import Whitefoot.StateProof.MeasuredArrival
+module
+
+public import Whitefoot.DescribeProof.EntryFrame
+public import Whitefoot.StateProof.MeasuredArrival
 
 /-!
 # From the contract's history to the caller's history
@@ -9,6 +11,9 @@ has supplied the result and clause inputs can the caller resume. Its
 region versions use the same captures and the same returned store in
 both views. No reference validity is transported here.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

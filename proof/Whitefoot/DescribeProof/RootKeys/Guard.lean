@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.RootKeys.Readings
-import Whitefoot.SourceGuards
+module
+
+public import Whitefoot.DescribeProof.RootKeys.Readings
+public import Whitefoot.SourceGuards
 
 /-!
 # The binding seen by an atomic guard (part L8)
@@ -10,6 +12,9 @@ this binding a root. On the entry edge the handles are read first, then
 the states are opened and their references declared. A guard cannot
 exchange two values, so no later act on this edge replaces the reference.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.RootKeys
 

@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.HeldReferences.Steps
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.Steps
 
 /-!
 # References at a standing point
@@ -8,6 +10,9 @@ references applies along the entire trace, even when an earlier machine
 was the one that supplied them. The two conclusions at the point use
 the same run induction.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HeldReferences
 

@@ -1,15 +1,17 @@
-import Whitefoot.DescribeProof.Formed.Order
-import Whitefoot.CallProof.Covers
-import Whitefoot.DescribeProof.Returns.Arrival
-import Whitefoot.DescribeProof.Returns.CallerRoots
-import Whitefoot.DescribeProof.Returns.Positions
-import Whitefoot.DescribeProof.Returns.Written
-import Whitefoot.EntryRegions
-import Whitefoot.RowCover
-import Whitefoot.StateProof.Entry
-import Whitefoot.StateProof.EntryApart
-import Whitefoot.StateProof.Writes.Contents
-import Whitefoot.StateProof.CallAttributed
+module
+
+public import Whitefoot.DescribeProof.Formed.Order
+public import Whitefoot.CallProof.Covers
+public import Whitefoot.DescribeProof.Returns.Arrival
+public import Whitefoot.DescribeProof.Returns.CallerRoots
+public import Whitefoot.DescribeProof.Returns.Positions
+public import Whitefoot.DescribeProof.Returns.Written
+public import Whitefoot.EntryRegions
+public import Whitefoot.RowCover
+public import Whitefoot.StateProof.Entry
+public import Whitefoot.StateProof.EntryApart
+public import Whitefoot.StateProof.Writes.Contents
+public import Whitefoot.StateProof.CallAttributed
 
 /-!
 # Finding a physical write in the caller's list
@@ -19,6 +21,9 @@ in (`StandsUnderRow`). Read the row at the callee's first node, where the
 state's entry and chapter 9's name the same path (`EntryReadings`). A caller's
 row that resolves already checks the types of all observations, including support.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

@@ -1,11 +1,13 @@
-import Whitefoot.ConcurrencyProof.ReplaySteps
-import Whitefoot.DescribeProof.CallPath
-import Whitefoot.DescribeProof.Since
-import Whitefoot.DescribeProof.Entries
-import Whitefoot.DescribeProof.Returns.Turns
-import Whitefoot.DescribeProof.ClauseReads.PassedReferences
-import Whitefoot.OwnProofs.ExitOthers
-import Whitefoot.OwnProofs.CallWrites
+module
+
+public import Whitefoot.ConcurrencyProof.ReplaySteps
+public import Whitefoot.DescribeProof.CallPath
+public import Whitefoot.DescribeProof.Since
+public import Whitefoot.DescribeProof.Entries
+public import Whitefoot.DescribeProof.Returns.Turns
+public import Whitefoot.DescribeProof.ClauseReads.PassedReferences
+public import Whitefoot.OwnProofs.ExitOthers
+public import Whitefoot.OwnProofs.CallWrites
 
 /-!
 # Finding the row that returned to a caller
@@ -16,6 +18,9 @@ step before the caller's next arrival executed the returning row, even
 if other strands took steps while that row was ready.
 -/
 
+@[expose] public section
+
+
 namespace Kernel.DescribeProof.Returns
 
 open ReadyArrivalsProof Others Strands
@@ -24,12 +29,12 @@ section Stack
 
 variable {P C Ty : Type} {s : StrandId} {m n : Machine P} {saved : Frame P}
 
-private def Suspended (m : Machine P) (s : StrandId) (saved : Frame P) : Prop :=
+def Suspended (m : Machine P) (s : StrandId) (saved : Frame P) : Prop :=
   ∃ st f fs, m.strand? s = some st ∧ st.frames = f :: fs ∧ saved ∈ fs
 
 variable [Code C P] {R : Realized C P Ty}
 
-private theorem Suspended.not_ready {c : C} {env : Env} (wait : Suspended m s saved)
+theorem Suspended.not_ready {c : C} {env : Env} (wait : Suspended m s saved)
     (reach : Reaches c env (Machine.start c) m)
     {f : Frame P} (ready : Ready m s f) (same : f.act = saved.act) : False := by
   obtain ⟨x, g, fs, look, frames, mem⟩ := wait
@@ -69,7 +74,7 @@ private theorem popped {st : Strand P} {k : Frame P} {rest : List (Frame P)} {rs
 
 variable [DecidableEq Ty]
 
-private theorem Suspended.step {from_ : StepSource} (wait : Suspended m s saved)
+theorem Suspended.step {from_ : StepSource} (wait : Suspended m s saved)
 <<<<<<< 6c9d83c1c266a7e79d2bc069bc311f24b2409bf9
     (reach : R.Reached m) (run : R.AgreedRun m) (next : R.Reached n)
 =======

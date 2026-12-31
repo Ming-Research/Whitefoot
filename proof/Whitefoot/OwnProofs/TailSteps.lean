@@ -1,8 +1,10 @@
-import Whitefoot.OwnProofs.EntryKeySets
-import Whitefoot.OwnProofs.OtherSteps
-import Whitefoot.OwnProofs.ReturnStep
-import Whitefoot.OwnProofs.StepSharesCalls
-import Whitefoot.OwnProofs.TailPassed
+module
+
+public import Whitefoot.OwnProofs.EntryKeySets
+public import Whitefoot.OwnProofs.OtherSteps
+public import Whitefoot.OwnProofs.ReturnStep
+public import Whitefoot.OwnProofs.StepSharesCalls
+public import Whitefoot.OwnProofs.TailPassed
 
 /-!
 # A self-tail transfer keeps the agreement of the frames
@@ -21,6 +23,9 @@ The frames below wait on the new activation as they waited on the replaced
 one. It returns to the same places, and it may write only under what the
 replaced one may (`narrow`), which each of them allows already.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace TailSteps

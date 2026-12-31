@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.EntryRows
-import Whitefoot.DescribeProof.Forms.Returning.ListTargets
-import Whitefoot.DescribeProof.Forms.Start
+module
+
+public import Whitefoot.DescribeProof.EntryRows
+public import Whitefoot.DescribeProof.Forms.Returning.ListTargets
+public import Whitefoot.DescribeProof.Forms.Start
 
 /-!
 # Which row an activation executed before it arrived in a returned list (#2124)
@@ -11,6 +13,9 @@ row that packs it, executed a stage of the same list last
 function is entered at phase 0 (`first_phase`), and the rows that read a
 run's references or a counted loop's range go on at no such point.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof.ListStage
 

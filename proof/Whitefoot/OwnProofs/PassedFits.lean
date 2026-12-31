@@ -1,6 +1,8 @@
-import Whitefoot.OwnProofs.CallMoves
-import Whitefoot.OwnProofs.CountRows
-import Whitefoot.OwnProofs.PassedApart
+module
+
+public import Whitefoot.OwnProofs.CallMoves
+public import Whitefoot.OwnProofs.CountRows
+public import Whitefoot.OwnProofs.PassedApart
 
 /-!
 # What a passed reference selects has its parameter's type (#2030)
@@ -20,6 +22,9 @@ target: of the read reference this is EFF-5's comparison (`passed_apart`), and
 of two written ones it is the comparison of the callee's row with itself
 (`Checked.written_apart`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace CallWrites

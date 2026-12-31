@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.EntryRows
-import Whitefoot.OwnProofs.PassedValid
+module
+
+public import Whitefoot.DescribeProof.EntryRows
+public import Whitefoot.OwnProofs.PassedValid
 
 /-!
 # Arguments at first readiness
@@ -8,6 +10,9 @@ The physical return proof and the symbolic arrival proof both need the
 bindings after cleanup. The evidence here comes from the executed rows
 and the protected roots during cleanup, before either proof uses it.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.EntryRows
 

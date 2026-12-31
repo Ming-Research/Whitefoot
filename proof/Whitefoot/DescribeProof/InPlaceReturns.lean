@@ -1,9 +1,11 @@
-import Whitefoot.CallProof.CallWritten
-import Whitefoot.DescribeProof.Moments
-import Whitefoot.DescribeProof.Returns.Turns
-import Whitefoot.DescribeProof.Since
-import Whitefoot.DescribeProof.InPlaceCalls
-import Whitefoot.DescribeProof.StartsPrecede
+module
+
+public import Whitefoot.CallProof.CallWritten
+public import Whitefoot.DescribeProof.Moments
+public import Whitefoot.DescribeProof.Returns.Turns
+public import Whitefoot.DescribeProof.Since
+public import Whitefoot.DescribeProof.InPlaceCalls
+public import Whitefoot.DescribeProof.StartsPrecede
 
 /-!
 # The return of a call that a row makes in place (part L8, #1995)
@@ -14,6 +16,9 @@ accepted program begins no overlap site, and a row that starts a call makes no
 other (`StartsPrecede.alone`). So the row evaluated the call's arguments, and
 what the call leaves its caller is `InPlaceCalls.kept`'s (`returned`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.InPlaceCalls
 

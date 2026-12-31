@@ -1,10 +1,12 @@
-import Whitefoot.DescribeProof.EntryRecords
-import Whitefoot.CallProof.Standing
-import Whitefoot.DescribeProof.CallPath
-import Whitefoot.DescribeProof.EntryRows
-import Whitefoot.DescribeProof.Returns.EntryCopies
-import Whitefoot.OwnProofs.StartBegun
-import Whitefoot.OwnProofs.StartStep
+module
+
+public import Whitefoot.DescribeProof.EntryRecords
+public import Whitefoot.CallProof.Standing
+public import Whitefoot.DescribeProof.CallPath
+public import Whitefoot.DescribeProof.EntryRows
+public import Whitefoot.DescribeProof.Returns.EntryCopies
+public import Whitefoot.OwnProofs.StartBegun
+public import Whitefoot.OwnProofs.StartStep
 
 /-!
 # How an activation of an execution began (part L8)
@@ -18,6 +20,9 @@ strand has more frames than wait under the frame at every machine up to the
 newest (`ReachesAbove`), which is what chapter 7's statements about an
 activation take. `entry_begins` gives that the entry store is that machine's.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

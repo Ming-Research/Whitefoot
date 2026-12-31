@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.ClauseReads.PassedAtEnd
-import Whitefoot.OwnProofs.WrittenFits
-import Whitefoot.DescribeProof.ClauseReads.WrittenChain
-import Whitefoot.DescribeProof.Returns.CallerRoots
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.PassedAtEnd
+public import Whitefoot.OwnProofs.WrittenFits
+public import Whitefoot.DescribeProof.ClauseReads.WrittenChain
+public import Whitefoot.DescribeProof.Returns.CallerRoots
 
 /-!
 # The arguments a call writes through, at its end
@@ -11,6 +13,9 @@ row in chapter 7 names the parameter (`writesParam`), so what the call passed
 for it holds values of its type at the callee's end (`written_chain`), and the
 values above it keep their shape (`ReadyArgs.written_shape`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

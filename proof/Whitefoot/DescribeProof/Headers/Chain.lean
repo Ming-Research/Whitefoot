@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.Executed
-import Whitefoot.DescribeProof.ClauseReads.RootsCounter
-import Whitefoot.DescribeProof.VersionsKept
-import Whitefoot.StateProof.Header.Iterations
-import Whitefoot.StateProof.Untouched
+module
+
+public import Whitefoot.DescribeProof.Executed
+public import Whitefoot.DescribeProof.ClauseReads.RootsCounter
+public import Whitefoot.DescribeProof.VersionsKept
+public import Whitefoot.StateProof.Header.Iterations
+public import Whitefoot.StateProof.Untouched
 
 /-!
 # Each arrival at a loop's header, from the one on entering the loop (part L8, #2020)
@@ -13,6 +15,9 @@ further iteration, or by what other sources do while the activation stands there
 the comparison with the arrival on entering the loop (`run_from_first`). So the versions of the header's state
 follow the store at every arrival (`Iterations.kept_from`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof.Headers

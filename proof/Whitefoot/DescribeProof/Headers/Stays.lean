@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Headers.Back
-import Whitefoot.DescribeProof.Headers.Took
+module
+
+public import Whitefoot.DescribeProof.Headers.Back
+public import Whitefoot.DescribeProof.Headers.Took
 
 /-!
 # What a stretch of a run keeps (part L8, #2183)
@@ -11,6 +13,9 @@ leaves a binding where it is. Each edge is read by its acts
 (`step_acts`, `return_stays`): what they do is known where the run admits a
 valuation, as it does at every arrival of the stretch (`StepStaysCovered`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Headers
 

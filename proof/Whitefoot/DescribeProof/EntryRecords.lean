@@ -1,8 +1,10 @@
-import Whitefoot.CallProof.Forwarding
-import Whitefoot.DescribeProof.CallerRecords
-import Whitefoot.DescribeProof.EntrySteps
-import Whitefoot.DescribeProof.Others
-import Whitefoot.OwnProofs.BegunFrames
+module
+
+public import Whitefoot.CallProof.Forwarding
+public import Whitefoot.DescribeProof.CallerRecords
+public import Whitefoot.DescribeProof.EntrySteps
+public import Whitefoot.DescribeProof.Others
+public import Whitefoot.OwnProofs.BegunFrames
 
 /-!
 # The entry store of an activation holds no reference into it (part L8)
@@ -12,6 +14,9 @@ frame the machine binds the arguments earlier, before it clears the outgoing
 activation. Those steps and steps of other strands leave the last binding
 events of the new activation unchanged.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

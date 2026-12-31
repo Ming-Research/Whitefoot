@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Expressions.InstanceGiven
-import Whitefoot.OwnProofs.TailPassed
+module
+
+public import Whitefoot.DescribeProof.Expressions.InstanceGiven
+public import Whitefoot.OwnProofs.TailPassed
 
 /-!
 # Arguments of a self-tail transfer
@@ -8,6 +10,9 @@ The machine walks the operands once and checks their modes in declaration
 order. Pairing the operands with those names lets the symbolic call use
 the same walk, including the evidence for direct borrows.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CallTaken
 

@@ -1,6 +1,8 @@
-import Whitefoot.Modules.ScopedReads
-import Whitefoot.TypeProof.EntryCongruence
-import Whitefoot.TypeProof.ModuleLookups
+module
+
+public import Whitefoot.Modules.ScopedReads
+public import Whitefoot.TypeProof.EntryCongruence
+public import Whitefoot.TypeProof.ModuleLookups
 
 /-!
 # What chapter 5's judgments of a module read (part L13)
@@ -13,6 +15,9 @@ change of entries does. A module verdict's scope and the standard library's
 part of a program hold of each record only its reader's typing results.
 They give `ScopedAgree`, which is enough for the same rejections.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.Modules
 

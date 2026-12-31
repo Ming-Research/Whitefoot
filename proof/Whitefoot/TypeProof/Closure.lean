@@ -1,4 +1,6 @@
-import Whitefoot.Chapter6Statements
+module
+
+public import Whitefoot.Chapter6Statements
 
 /-! # Entry checks, L3 piece 14
 
@@ -6,6 +8,9 @@ The closure fixes the list of callers. Both the nominal schedule and
 the heap answers refer to that list. Completion needs only a finite
 collection of individual bounds, including for entries that will fail.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 open Modules (Program Params Inst DeclRef EntryDecl BoundUnit)

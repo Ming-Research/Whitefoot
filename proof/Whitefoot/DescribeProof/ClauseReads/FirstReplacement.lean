@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.ClauseReads.Replaced
-import Whitefoot.CallProof.Forwarding
-import Whitefoot.OwnProofs.CallKeeps
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.Replaced
+public import Whitefoot.CallProof.Forwarding
+public import Whitefoot.OwnProofs.CallKeeps
 
 /-!
 # From a transfer to the first ready replacement
@@ -10,6 +12,9 @@ strand cannot run its next row until pending work is over. A return later
 on the strand therefore gives a first ready machine even when the frame
 has itself been replaced by the time of that return.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ClauseReads
 

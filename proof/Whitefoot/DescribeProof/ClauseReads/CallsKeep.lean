@@ -1,10 +1,12 @@
-import Whitefoot.CallReadStatements
-import Whitefoot.DescribeProof.CallPath
-import Whitefoot.DescribeProof.ClauseReads.PassedReferences
-import Whitefoot.DescribeProof.Others
-import Whitefoot.DescribeProof.Executed
-import Whitefoot.OwnProofs.CallBegins
-import Whitefoot.OwnProofs.HostLands
+module
+
+public import Whitefoot.CallReadStatements
+public import Whitefoot.DescribeProof.CallPath
+public import Whitefoot.DescribeProof.ClauseReads.PassedReferences
+public import Whitefoot.DescribeProof.Others
+public import Whitefoot.DescribeProof.Executed
+public import Whitefoot.OwnProofs.CallBegins
+public import Whitefoot.OwnProofs.HostLands
 
 /-!
 # A call leaves what its caller may read (part L8, #2135)
@@ -23,6 +25,9 @@ callee's return.
   call instead: `call_begins` at the callee's entry, `Tracked.steps` to its end
   and `Tracked.returned` over its return.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof.RootsLive

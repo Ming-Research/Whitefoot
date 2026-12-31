@@ -1,10 +1,12 @@
-import Whitefoot.OwnProofs.RowEntries
-import Whitefoot.OwnProofs.RowKept
-import Whitefoot.OwnProofs.ReleaseOwners
-import Whitefoot.OwnProofs.RowShares
-import Whitefoot.OwnProofs.RowOperands
-import Whitefoot.OwnProofs.WrittenRoots
-import Whitefoot.OwnProofs.ArgumentWords
+module
+
+public import Whitefoot.OwnProofs.RowEntries
+public import Whitefoot.OwnProofs.RowKept
+public import Whitefoot.OwnProofs.ReleaseOwners
+public import Whitefoot.OwnProofs.RowShares
+public import Whitefoot.OwnProofs.RowOperands
+public import Whitefoot.OwnProofs.WrittenRoots
+public import Whitefoot.OwnProofs.ArgumentWords
 
 /-!
 # Part L4, block D, part 4d (#1573): typed positions after a row
@@ -29,6 +31,9 @@ does not change:
   statement binding of any frame (`RowShares.access_types`), so the types
   are the entry's at each event boundary.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace EntriesTyped

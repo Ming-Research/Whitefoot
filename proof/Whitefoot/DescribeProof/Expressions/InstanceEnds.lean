@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Expressions.InstanceStarts
+module
+
+public import Whitefoot.DescribeProof.Expressions.InstanceStarts
 
 /-!
 # What a supplied or host call retains of its operands (#2154)
@@ -7,6 +9,9 @@ The check of the modes leaves the operands in declaration order. A supplied
 entry gets the bindings and their entry copies. A host gets the owned values
 in order, and a returning host also gets the places its writes select.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CallTaken
 

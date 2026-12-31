@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.EntryFrame
-import Whitefoot.DescribeProof.MeasureCallInputs
-import Whitefoot.DescribeProof.ReferentVersions.RunSupport
+module
+
+public import Whitefoot.DescribeProof.EntryFrame
+public import Whitefoot.DescribeProof.MeasureCallInputs
+public import Whitefoot.DescribeProof.ReferentVersions.RunSupport
 
 /-!
 # The cases of the version induction in a run (#2199)
@@ -13,6 +15,9 @@ that change several places at once: which cuts take in the places a call wrote
 version of a parameter's referent has a content of its type while the parameter
 lasts (`versions_from_cuts`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

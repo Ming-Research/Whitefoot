@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.Executed
-import Whitefoot.DescribeProof.ClauseReads.RootsKept
-import Whitefoot.DescribeProof.StartedCalls
-import Whitefoot.DescribeProof.Transfers
+module
+
+public import Whitefoot.DescribeProof.Executed
+public import Whitefoot.DescribeProof.ClauseReads.RootsKept
+public import Whitefoot.DescribeProof.StartedCalls
+public import Whitefoot.DescribeProof.Transfers
 
 /-!
 # A loop's counter after its header (part L8, #2028)
@@ -17,6 +19,9 @@ the header's arrival had (`counter_runs`).
 `header_formed`, `header_made` and `invariant_made` give what formation and the
 code's rules say of a header and of an invariant statement.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof.RootsLive

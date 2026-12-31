@@ -1,10 +1,15 @@
-import Whitefoot.TypeProof.ModuleReports
-import Whitefoot.Chapter6Statements
+module
+
+public import Whitefoot.TypeProof.ModuleReports
+public import Whitefoot.Chapter6Statements
 
 /-! # TYPE-6 lookup and declaration conditions
 
 A successful lookup can be traced back through the class filter and the
 removal of duplicate candidates to the resolution that supplied it. -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -414,7 +419,7 @@ private theorem distinct {α β γ : Type} {xs : List α} {f : α → β} {g : �
     obtain ⟨y, hy, eq⟩ := List.mem_map.mp bad
     exact fresh (List.mem_map.mpr ⟨y, hy, same y (List.mem_cons_of_mem _ hy) x List.mem_cons_self eq⟩)
 
-private def nominal (x : FileId × DeclView) : Bool :=
+def nominal (x : FileId × DeclView) : Bool :=
   x.2.kind == .struct || x.2.kind == .enum
 
 /-- Combining function declarations and definitions never discards a
@@ -444,8 +449,8 @@ private theorem moduleKeys {pr : Params} {l3 : L3Params} {p : Program} {m : ModI
     cases e : z.2.kind <;> rw [e] at k <;> first | rfl | contradiction
   simp only [key, typed x hx, typed y hy, (Prod.mk.inj same).2]
 
-private abbrev Source := ModId × FileId × DeclView
-private def sourceKey (x : Source) := (x.1, x.2.2.name)
+abbrev Source := ModId × FileId × DeclView
+def sourceKey (x : Source) := (x.1, x.2.2.name)
 
 private theorem nominalKeys {pr : Params} {l3 : L3Params} {p : Program}
     (ok : ∀ m ∈ p.unitModules, type6Inventory pr l3 p m = []) :
@@ -475,15 +480,15 @@ private theorem nominalKeys {pr : Params} {l3 : L3Params} {p : Program}
     Function.comp_def, sourceKey]
   exact all _ p.unitModules (Nat.le_refl _) (fun {_} h => h)
 
-private abbrev Own := ModId × String × Decl
+abbrev Own := ModId × String × Decl
 
-private def own (pr : Params) (l3 : L3Params) (p : Program) : Source → Option Own
+def own (pr : Params) (l3 : L3Params) (p : Program) : Source → Option Own
   | (m, f, d) =>
     match DeclId.ofRef p.stdRoot (.decl m d.name) with
     | .program n s => some (n, s, elaborate (NameScope.of pr l3 p m f d) d)
     | _ => none
 
-private def row (x : Own) := (DeclId.program x.1 x.2.1, x.2.2)
+def row (x : Own) := (DeclId.program x.1 x.2.1, x.2.2)
 
 private theorem rows (pr : Params) (l3 : L3Params) (p : Program) :
     (Inventory.ofProgram pr l3 p).decls = Prelude.decls ++ Host.decls ++

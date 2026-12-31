@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.ClauseReads.PassedAtEnd
-import Whitefoot.DescribeProof.Returns.CallerRoots
-import Whitefoot.DescribeProof.SuppliedEntry
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.PassedAtEnd
+public import Whitefoot.DescribeProof.Returns.CallerRoots
+public import Whitefoot.DescribeProof.SuppliedEntry
 
 /-!
 # The entry of a supplied frame that returned
@@ -9,6 +11,9 @@ The function of the first activation has no source body. A transfer of
 that activation would require a node of that body. Track it across the
 execution above the caller, allowing transfers elsewhere.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.EntryRows
 

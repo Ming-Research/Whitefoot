@@ -1,7 +1,9 @@
-import Whitefoot.ConcurrencyProof.SerialMemberEffect
-import Whitefoot.ConcurrencyProof.SerialMemberRebuilt
-import Whitefoot.ConcurrencyProof.SerialAbove
-import Whitefoot.ConcurrencyProof.SerialOthers
+module
+
+public import Whitefoot.ConcurrencyProof.SerialMemberEffect
+public import Whitefoot.ConcurrencyProof.SerialMemberRebuilt
+public import Whitefoot.ConcurrencyProof.SerialAbove
+public import Whitefoot.ConcurrencyProof.SerialOthers
 
 /-!
 # A whole step of a strand, matched a level down
@@ -14,6 +16,9 @@ leaves the member not completed and is given as `MemberLevelRebuilt` takes it.
 `like_running` and `like_shared` carry what the machines share from before the
 step to after it.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.SerialMemberClose
 

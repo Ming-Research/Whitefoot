@@ -1,9 +1,11 @@
-import Whitefoot.DescribeProof.ClauseReads.WrittenChain
-import Whitefoot.DescribeProof.Returns.CallerRoots
-import Whitefoot.DescribeProof.CallPath
-import Whitefoot.DescribeProof.EntryRows
-import Whitefoot.DescribeProof.Others
-import Whitefoot.DescribeProof.Returns.EntryCopies
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.WrittenChain
+public import Whitefoot.DescribeProof.Returns.CallerRoots
+public import Whitefoot.DescribeProof.CallPath
+public import Whitefoot.DescribeProof.EntryRows
+public import Whitefoot.DescribeProof.Others
+public import Whitefoot.DescribeProof.Returns.EntryCopies
 
 /-!
 # The references a call passed, where its callee ends (part L8)
@@ -15,6 +17,9 @@ original activation must still have a valid physical entry binding.
 A frame ready to execute a row is read in its own activation
 (`Others.read_ready`). This identifies the caller across the call.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

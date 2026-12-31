@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.Expressions.OperationTaken
-import Whitefoot.DescribeProof.Expressions.StageTaken
-import Whitefoot.DescribeProof.Expressions.TransferGiven
-import Whitefoot.DescribeProof.Expressions.UpdateGiven
-import Whitefoot.DescribeProof.InPlaceReturns
+module
+
+public import Whitefoot.DescribeProof.Expressions.OperationTaken
+public import Whitefoot.DescribeProof.Expressions.StageTaken
+public import Whitefoot.DescribeProof.Expressions.TransferGiven
+public import Whitefoot.DescribeProof.Expressions.UpdateGiven
+public import Whitefoot.DescribeProof.InPlaceReturns
 
 /-!
 # Calls and starts take the acts of their arguments (part L8, #2154)
@@ -11,6 +13,9 @@ A continuation identifies the calling statement. A start is listed at
 its own point, before any join. The machine's control distinguishes
 evaluating a call from reading the outer references of a site there.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Headers.Body
-import Whitefoot.DescribeProof.Runs
-import Whitefoot.HeaderStatements
+module
+
+public import Whitefoot.DescribeProof.Headers.Body
+public import Whitefoot.DescribeProof.Runs
+public import Whitefoot.HeaderStatements
 
 /-!
 # Valuations carried around a loop (part L8, #2183)
@@ -20,6 +22,9 @@ has that visit's values of what is outside the loop (`visits_next`), with what
 `IterationKeeps` says of that visit (`iteration_visited`). The valuation need
 not be the only one the run admits.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Headers
 

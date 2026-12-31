@@ -1,9 +1,11 @@
-import Whitefoot.OwnProofs.DirectRuns
-import Whitefoot.DescribeProof.WaysKept.Paths
-import Whitefoot.EntryReturnStatements
-import Whitefoot.ConcurrencyProof.StepCounts
-import Whitefoot.OwnProofs.PassedFits
-import Whitefoot.OwnProofs.RowFormedStep
+module
+
+public import Whitefoot.OwnProofs.DirectRuns
+public import Whitefoot.DescribeProof.WaysKept.Paths
+public import Whitefoot.EntryReturnStatements
+public import Whitefoot.ConcurrencyProof.StepCounts
+public import Whitefoot.OwnProofs.PassedFits
+public import Whitefoot.OwnProofs.RowFormedStep
 
 /-!
 # The paths of the callee's entry copies
@@ -12,6 +14,9 @@ The entry copy, including that of a temporary argument, is bound before
 the first row. The holder may disappear during a transfer. Apply REF-2
 to the selection through the returning row, using the original binding.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

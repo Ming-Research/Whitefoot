@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.ReferentVersions.Acts
-import Whitefoot.DescribeProof.ReferentVersions.Settles
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.Acts
+public import Whitefoot.DescribeProof.ReferentVersions.Settles
 
 /-!
 # At the destination of a symbolic transfer (#2199)
@@ -9,6 +11,9 @@ covers it. No property of an unexecuted arm is used beyond formation.
 Both header edges present the same input interface, but the entering
 state can differ from the input on a back edge.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.EntryRows
-import Whitefoot.DescribeProof.Forms.Came
-import Whitefoot.DescribeProof.Forms.Opening
-import Whitefoot.DescribeProof.Forms.RowEnd
-import Whitefoot.DescribeProof.SiteBegins
+module
+
+public import Whitefoot.DescribeProof.EntryRows
+public import Whitefoot.DescribeProof.Forms.Came
+public import Whitefoot.DescribeProof.Forms.Opening
+public import Whitefoot.DescribeProof.Forms.RowEnd
+public import Whitefoot.DescribeProof.SiteBegins
 
 /-!
 # The step that reads what a run's members are given keeps its activation's arrival
@@ -18,6 +20,9 @@ state, the edges the joins took and the slots are those of the machine before it
 Nothing here is asked of the row of the machine the step leads to, so it holds
 where the site is about to be launched, whether or not its members then overlap.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

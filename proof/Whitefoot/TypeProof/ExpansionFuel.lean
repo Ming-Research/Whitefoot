@@ -1,5 +1,7 @@
-import Whitefoot.BindingKeys
-import Whitefoot.TypeProof.BindingTable
+module
+
+public import Whitefoot.BindingKeys
+public import Whitefoot.TypeProof.BindingTable
 
 /-! # Depths past which the declaration readers read nothing new
 
@@ -9,6 +11,9 @@ read either repeats a key, and then reads nothing at any depth, or visits
 keys a shallower read already visited. A check given less of the program
 reads at a different depth, so this lets its reads be compared with the
 whole program's at one depth. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ExpansionFuel
 

@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Returns.Parameters
-import Whitefoot.DescribeProof.Returns.Restore
-import Whitefoot.DescribeProof.Returns.Taken
+module
+
+public import Whitefoot.DescribeProof.Returns.Parameters
+public import Whitefoot.DescribeProof.Returns.Restore
+public import Whitefoot.DescribeProof.Returns.Taken
 
 /-!
 # One arrival for every reading of a body call
@@ -9,6 +11,9 @@ Build the store once from the edits on the strand's roots. The argument
 valuation can affect the list of symbolic writes. For each valuation, use
 the cover of those same edits to compare the arrival to the machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

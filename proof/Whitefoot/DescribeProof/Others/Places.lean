@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.ArrivalReads
-import Whitefoot.DescribeProof.Forms.Formals
-import Whitefoot.DescribeProof.Others.Parameters
-import Whitefoot.DescribeProof.Others.Roots
+module
+
+public import Whitefoot.DescribeProof.ArrivalReads
+public import Whitefoot.DescribeProof.Forms.Formals
+public import Whitefoot.DescribeProof.Others.Parameters
+public import Whitefoot.DescribeProof.Others.Roots
 
 /-!
 # Where the roots of a strand's state are placed (part L8, #2021)
@@ -22,6 +24,9 @@ holds a reference, is at the binding of its own name (`RootsSit.named`).
 Nothing here formalizes a sentence of the specification: it is proof machinery
 over the symbolic code and the machine's steps.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

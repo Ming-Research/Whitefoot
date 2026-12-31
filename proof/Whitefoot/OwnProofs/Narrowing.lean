@@ -1,13 +1,15 @@
-import Whitefoot.OwnProofs.ArgumentWords
-import Whitefoot.OwnProofs.CallCover
-import Whitefoot.OwnProofs.ExitExclusive
-import Whitefoot.OwnProofs.Resolution
-import Whitefoot.OwnProofs.RowPrefixReferences
-import Whitefoot.OwnProofs.RowOperands
-import Whitefoot.OwnProofs.StackOrder
-import Whitefoot.OwnProofs.StateLanding
-import Whitefoot.OwnProofs.StructuralRow
-import Whitefoot.OwnProofs.WrittenRoots
+module
+
+public import Whitefoot.OwnProofs.ArgumentWords
+public import Whitefoot.OwnProofs.CallCover
+public import Whitefoot.OwnProofs.ExitExclusive
+public import Whitefoot.OwnProofs.Resolution
+public import Whitefoot.OwnProofs.RowPrefixReferences
+public import Whitefoot.OwnProofs.RowOperands
+public import Whitefoot.OwnProofs.StackOrder
+public import Whitefoot.OwnProofs.StateLanding
+public import Whitefoot.OwnProofs.StructuralRow
+public import Whitefoot.OwnProofs.WrittenRoots
 
 /-!
 # What a live activation may write only narrows
@@ -25,6 +27,9 @@ each structural substituted entry with structural entries
 proof follows a whole call with them (`Aliasing.lean`), and the proofs of the
 waiting frames one step (`Waiting.lean`, `Suspended.lean`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace CallScope
@@ -175,7 +180,7 @@ theorem plain_reference {s t : Store} (steps : StackOrder.Plain s t) {a : ActId}
       exact ih hr
 
 omit [DecidableEq Ty] in
-private theorem Within.plain (old : Within chosen b act s) (steps : StackOrder.Plain s t) :
+theorem Within.plain (old : Within chosen b act s) (steps : StackOrder.Plain s t) :
     Within chosen b act t := by
   intro e he hw h hr q hq
   obtain ⟨ts, ht⟩ := has_targets hq
@@ -405,7 +410,7 @@ def Deep (w : Call) (xs : List (Strand P)) : Prop :=
 def Stays (w : Call) (xs : List (Strand P)) : Prop :=
   ∀ y, strandAt xs w.strand = some y → w.depth < y.frames.length ∨ ∃ z ∈ y.frames, z.act = w.act
 
-private theorem Located.top (loc : Located w nodes xs) (hs : strandAt xs sid = some st)
+theorem Located.top (loc : Located w nodes xs) (hs : strandAt xs sid = some st)
     (fr : st.frames = f :: fs) (eq : f.act = w.act) : ∃ j, nodes f.point = some (w.fn, j) := by
   obtain ⟨mem, id⟩ := strandAt_some hs
   have same : sid = w.strand := by
@@ -440,7 +445,7 @@ theorem Located.allocated (loc : Located w R.nodeOf m.strands) (reach : R.Reache
 
 /-- How a control can change a stack. A pushed frame has a fresh
 activation. The depth bound below will rule out popping the marked frame. -/
-private inductive Move (w : Call) (nodes : P → Option (Nat × Nat)) :
+inductive Move (w : Call) (nodes : P → Option (Nat × Nat)) :
     List (Frame P) → List (Frame P) → Prop where
   | same {fs : List (Frame P)} : Move w nodes fs fs
   | top {f g : Frame P} {rest : List (Frame P)} (act : g.act = f.act)
@@ -452,7 +457,7 @@ private inductive Move (w : Call) (nodes : P → Option (Nat × Nat)) :
       (fresh : g.act ≠ w.act) : Move w nodes fs (g :: gs)
   | pop {f : Frame P} {rest : List (Frame P)} : Move w nodes (f :: rest) rest
 
-private theorem Move.away (move : Move w nodes fs gs) (old : Away w fs) : Away w gs := by
+theorem Move.away (move : Move w nodes fs gs) (old : Away w fs) : Away w gs := by
   induction move with
   | same => exact old
   | top act _ =>
@@ -473,7 +478,7 @@ private theorem Move.away (move : Move w nodes fs gs) (old : Away w fs) : Away w
     · exact ih old z hz
   | pop => exact fun z hz => old z (List.mem_cons_of_mem _ hz)
 
-private theorem Move.marked (move : Move w nodes fs gs) (old : Marked w nodes fs)
+theorem Move.marked (move : Move w nodes fs gs) (old : Marked w nodes fs)
     (deep : w.depth < gs.length ∨ ∃ z ∈ gs, z.act = w.act) : Marked w nodes gs := by
   induction move with
   | same => exact old
@@ -527,7 +532,7 @@ private theorem Move.marked (move : Move w nodes fs gs) (old : Marked w nodes fs
       cases shape
       exact ⟨tail, a, below, rfl, len, fun z hz => away z (List.mem_cons_of_mem _ hz), older, eq, here⟩
 
-private theorem Located.set (loc : Located w nodes xs) (hs : strandAt xs sid = some x)
+theorem Located.set (loc : Located w nodes xs) (hs : strandAt xs sid = some x)
     (id : y.id = x.id) (move : Move w nodes x.frames y.frames)
     (deep : Stays w (setL xs y)) : Located w nodes (setL xs y) := by
   obtain ⟨⟨z, hz, mark⟩, other⟩ := loc
@@ -547,7 +552,7 @@ private theorem Located.set (loc : Located w nodes xs) (hs : strandAt xs sid = s
       exact move.away (other x (strandAt_some hs).1 (by rwa [← id]))
     · exact other v hv
 
-private theorem Located.append (loc : Located w nodes xs) (away : Away w y.frames) :
+theorem Located.append (loc : Located w nodes xs) (away : Away w y.frames) :
     Located w nodes (xs ++ [y]) := by
   obtain ⟨⟨z, hz, mark⟩, other⟩ := loc
   refine ⟨⟨z, FrameStep.find?_append_some hz, mark⟩, ?_⟩

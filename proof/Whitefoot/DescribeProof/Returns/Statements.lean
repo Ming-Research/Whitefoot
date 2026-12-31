@@ -1,11 +1,13 @@
-import Whitefoot.DescribeProof.EntryCalls
-import Whitefoot.DescribeProof.EntryRows
-import Whitefoot.DescribeProof.Returns.Arrival
-import Whitefoot.DescribeProof.Returns.Physical
-import Whitefoot.DescribeProof.Returns.Shown
-import Whitefoot.DescribeProof.WaysKept.Slots
-import Whitefoot.EntryReturnStatements
-import Whitefoot.OwnProofs.CallWrites
+module
+
+public import Whitefoot.DescribeProof.EntryCalls
+public import Whitefoot.DescribeProof.EntryRows
+public import Whitefoot.DescribeProof.Returns.Arrival
+public import Whitefoot.DescribeProof.Returns.Physical
+public import Whitefoot.DescribeProof.Returns.Shown
+public import Whitefoot.DescribeProof.WaysKept.Slots
+public import Whitefoot.EntryReturnStatements
+public import Whitefoot.OwnProofs.CallWrites
 
 /-!
 # What the store after a call takes (#2179)
@@ -25,6 +27,9 @@ The last two are #2258's to prove. `ObservationResult.lean` proves
 `ShownPartsAlike` for the parts visible to the caller after the call
 that its writes through the same parameter do not cover.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

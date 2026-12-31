@@ -1,14 +1,19 @@
-import Whitefoot.DescribeProof.LedAlike
-import Whitefoot.DescribeProof.ReferencesSelect.WalksKept
-import Whitefoot.DescribeProof.ReferentVersions.Headers
-import Whitefoot.DescribeProof.ReferentVersions.Outer
-import Whitefoot.DescribeProof.MeasureCalls
-import Whitefoot.DescribeProof.MeasureRanges
-import Whitefoot.DescribeProof.MeasureTransfers
-import Whitefoot.DescribeProof.ReferentVersions.Stored
-import Whitefoot.DescribeProof.ReferentVersions.Separation
+module
+
+public import Whitefoot.DescribeProof.LedAlike
+public import Whitefoot.DescribeProof.ReferencesSelect.WalksKept
+public import Whitefoot.DescribeProof.ReferentVersions.Headers
+public import Whitefoot.DescribeProof.ReferentVersions.Outer
+public import Whitefoot.DescribeProof.MeasureCalls
+public import Whitefoot.DescribeProof.MeasureRanges
+public import Whitefoot.DescribeProof.MeasureTransfers
+public import Whitefoot.DescribeProof.ReferentVersions.Stored
+public import Whitefoot.DescribeProof.ReferentVersions.Separation
 
 /-! # Typed cuts and the completed versions around them -/
+
+@[expose] public section
+
 
 namespace Kernel.StateProof
 

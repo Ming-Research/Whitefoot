@@ -1,10 +1,15 @@
-import Whitefoot.TypeProof.Dependencies
+module
+
+public import Whitefoot.TypeProof.Dependencies
 
 /-! # Finite covers for the instance judgments
 
 A cover can include extra elements and repeat elements. Only the final
 enumeration of a judgment needs exact membership and no repetitions.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.L3
 

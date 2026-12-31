@@ -1,13 +1,18 @@
-import Whitefoot.DescribeProof.CalleeEnds.Lineage
-import Whitefoot.DescribeProof.EntrySteps
-import Whitefoot.OwnProofs.StepSharesBinds
-import Whitefoot.ConcurrencyProof.StepSquare
+module
+
+public import Whitefoot.DescribeProof.CalleeEnds.Lineage
+public import Whitefoot.DescribeProof.EntrySteps
+public import Whitefoot.OwnProofs.StepSharesBinds
+public import Whitefoot.ConcurrencyProof.StepSquare
 
 /-! # The bound launch observed at the end of a child
 
 Extend the start calculation of PR1581 with the child's actual execution
 interval. The binding and its validity belong to the launch frame.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CalleeEnds
 

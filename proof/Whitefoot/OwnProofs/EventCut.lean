@@ -1,7 +1,9 @@
-import Whitefoot.OwnProofs.FirstAccess
-import Whitefoot.OwnProofs.PartBoundaries
-import Whitefoot.OwnProofs.StateLanding
-import Whitefoot.OwnProofs.WriteSource
+module
+
+public import Whitefoot.OwnProofs.FirstAccess
+public import Whitefoot.OwnProofs.PartBoundaries
+public import Whitefoot.OwnProofs.StateLanding
+public import Whitefoot.OwnProofs.WriteSource
 
 /-!
 # A row cut inside an event (part L4)
@@ -17,6 +19,9 @@ targets, which the row may have changed. An access is under the row, so the
 place it names lies in a whole one at or below a selected place
 (`holder_way`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace EventCut

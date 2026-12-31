@@ -1,5 +1,7 @@
-import Whitefoot.OwnTypes
-import Whitefoot.StateProof.Basics
+module
+
+public import Whitefoot.OwnTypes
+public import Whitefoot.StateProof.Basics
 
 /-!
 # A clause over values, read in two stores (#2011)
@@ -11,6 +13,9 @@ depend on the store it is read in, nor on the history, only on the constants
 (`holds_values`). `holds_stable` says this of a clause that writes no referent
 selection; here one that is written reads nothing in either frame.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

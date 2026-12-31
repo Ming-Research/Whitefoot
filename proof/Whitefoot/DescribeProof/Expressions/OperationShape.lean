@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.DeclaredCalls
-import Whitefoot.DescribeProof.Expressions.CallShape
-import Whitefoot.OwnProofs.Store
+module
+
+public import Whitefoot.DescribeProof.DeclaredCalls
+public import Whitefoot.DescribeProof.Expressions.CallShape
+public import Whitefoot.OwnProofs.Store
 
 /-!
 # An operation at a call point (#2154)
@@ -10,6 +12,9 @@ the operation is the scrutinee of a value form. The same expression cannot
 also start a context or enter a function.
 -/
 
+@[expose] public section
+
+
 namespace Kernel.DescribeProof.CallShape
 
 open EntryCalls
@@ -17,7 +22,7 @@ open RootTypes (among letParts one_among)
 
 variable {s e : Tree} {prm : RowParams} {src : Source} {ck : List Tree} {op : String}
 
-private def right (ks : List Tree) (k : Tree) : Option Tree :=
+def right (ks : List Tree) (k : Tree) : Option Tree :=
   if k.prod == "call" then some (.node "expr" [k])
   else if letRights.contains k.prod then k.kids.find? (·.prod == "expr")
   else if k.prod == "place" && hasLeaf ks "move" then some (.node "expr" [.node "atom" [wordLeaf "move", k]])

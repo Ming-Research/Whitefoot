@@ -1,8 +1,10 @@
-import Whitefoot.ViewsProof.ReadApart
-import Whitefoot.DescribeProof.ClauseReads.Begins
-import Whitefoot.DescribeProof.EntryReceived
-import Whitefoot.OwnProofs.StartBegun
-import Whitefoot.OwnProofs.TailSteps
+module
+
+public import Whitefoot.ViewsProof.ReadApart
+public import Whitefoot.DescribeProof.ClauseReads.Begins
+public import Whitefoot.DescribeProof.EntryReceived
+public import Whitefoot.OwnProofs.StartBegun
+public import Whitefoot.OwnProofs.TailSteps
 
 /-!
 # The first running frame after a self transfer
@@ -12,6 +14,9 @@ entry copies. Cleanup may separate that reading from the row that checked
 the arguments. The caller's original write boundary continues to be tracked
 separately by `Ongoing.At.along`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.CallWrites
 

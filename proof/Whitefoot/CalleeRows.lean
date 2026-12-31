@@ -1,9 +1,14 @@
-import Whitefoot.CalleeCover
-import Whitefoot.SourceLaunches
-import Whitefoot.RowReasons
-import Whitefoot.Determinism
+module
+
+public import Whitefoot.CalleeCover
+public import Whitefoot.SourceLaunches
+public import Whitefoot.RowReasons
+public import Whitefoot.Determinism
 
 /-! # The head that executed a called body's statement -/
+
+@[expose] public section
+
 
 namespace Kernel
 

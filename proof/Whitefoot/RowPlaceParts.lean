@@ -1,7 +1,9 @@
-import Whitefoot.ContextParts
-import Whitefoot.SourceRowsProof
-import Whitefoot.ConcurrencyProof.GuardPoints
-import Whitefoot.ConcurrencyProof.OwnStep
+module
+
+public import Whitefoot.ContextParts
+public import Whitefoot.SourceRowsProof
+public import Whitefoot.ConcurrencyProof.GuardPoints
+public import Whitefoot.ConcurrencyProof.OwnStep
 
 /-! # What supplies the places of a row (#1921)
 
@@ -9,6 +11,9 @@ The frozen read witness is separate because a caller can retain the handle
 and lend the value. Object lifetime still has to be established at the read.
 The equivalences here keep the original chapter 12 premise in both directions.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.RowPlaces
 
