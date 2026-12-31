@@ -245,6 +245,27 @@ theorem Apart.down {fn r : Nat} {b : Body Ty} {a : AState Ty} {view : Body Ty �
       exact .inl ⟨q, ⟨fn, b, (by simp [NodeMap.functionAt, waits.point]), waits.body, hq⟩, ov_covers_trans hc over⟩
   · exact .inr fun foot => off foot.up
 
+/-- Each frame of a stack whose frames wait does so below the frame above it,
+and what the first one may write is under what the frame above may write, or in
+a root the frames below do not name. -/
+theorem stack_below (reach : R.Reached m) {frames : List (Frame P)} : ∀ (callers : List (Frame P)) (holes : List Place)
+    (f : Frame P), R.SuspendedAgree m frames holes f callers → Order R (f :: callers) → Apart R m id f callers p →
+      ∀ {above g : Frame P} {rest : List (Frame P)}, (above :: g :: rest) <:+ (f :: callers) →
+        (∃ fn r b a, Waits R m g above fn r b a) ∧ Apart R m id above (g :: rest) p
+  | [], _, _, _, _, _, _, _, _, suf => by
+    have len := suf.length_le
+    simp at len
+  | x :: callers, _, f, agree, order, place, _, _, _, suf => by
+    simp only [SeqRun.SuspendedAgree] at agree
+    obtain ⟨_, held, _, tail⟩ := agree
+    obtain ⟨fn, r, b, a, waits⟩ := waits_of reach held
+    rcases List.suffix_cons_iff.mp suf with eq | suf
+    · obtain ⟨rfl, eq⟩ := List.cons.inj eq
+      obtain ⟨rfl, rfl⟩ := List.cons.inj eq
+      exact ⟨⟨fn, r, b, a, waits⟩, place⟩
+    · exact stack_below reach callers _ x tail order.tail
+        (place.down waits (fun w hw => (waits.allows w hw).1) order.tail) suf
+
 /-- A root the callers name is no binding of the running activation and the
 state of no statement it holds a binding of. -/
 theorem foot_outside (d : RowDone C P Ty) (stack : d.st.frames = d.f :: callers) {r : Root}

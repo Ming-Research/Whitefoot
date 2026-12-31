@@ -539,7 +539,7 @@ theorem joinsAll_of {g : Frame P} (reach : R.run.Reached m) (ready : Ready m s g
   obtain ⟨live, z, hz, going, pending, mode, callers, frames⟩ := ready
   obtain rfl := Option.some.inj (running.symm.trans hz)
   obtain ⟨fn, j, b, node, a, out, at'⟩ :=
-    SharesKept.at_of reach ⟨⟨reach.2.2.1, rfl, Realized.run_calm⟩, live, running, pending, mode, callers, frames⟩ row
+    SharesKept.at_of_outside reach ⟨⟨reach.2.2.1, rfl, Realized.run_calm⟩, live, running, pending, mode, callers, frames⟩ row
   have last : node.evs.getLast? = some Ev.join := by
     have control := at'.control
     unfold controlMatches at control

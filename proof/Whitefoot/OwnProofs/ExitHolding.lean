@@ -109,7 +109,7 @@ theorem avoids_step {K : Machine P → Prop} (reach : R.ReachedWith K m) (hinv :
     cases same
     have mem : st ∈ m.strands := List.mem_of_find?_eq_some made.running.2.2.1
     have res : R.result m st f = .ok store evs (.host name args true dest writes next) := made.row
-    obtain ⟨fn, j, b, node, rf⟩ := row_facts reach made.running res
+    obtain ⟨fn, j, b, node, rf⟩ := row_facts_outside reach made.running res
     intro q hq whole a x opened
     refine host_avoids reach hinv made.running res rf made.frames ?_ q hq whole
     obtain ⟨g, hg, act, at'⟩ := opened
@@ -161,11 +161,10 @@ theorem hold_step {K : Machine P → Prop} (reach : R.ReachedWith K m) (hinv : H
             ⟨_, _, _, by simp only [Machine.noteClaims_strands, Machine.emit_strands],
               fun o => by rw [noteClaims_counts, StepWalk.counts_emit] <;> rfl,
               by simp only [Machine.noteClaims_store, Machine.emit_store], hss⟩
+          have ran : RowRan R m st f callers store ctl M1 := row_ran reach hinv hrun res hfr hM1s hM1t hM1c
           rcases row_facts_cases reach hrun res with ⟨fn, j, b, node, rf⟩ | library
           rotate_left
-          · have S : RowRan R m st f callers store ctl M1 :=
-              ⟨hmem, hfr, hmode, hshape.redirect, hp, fun a x hpr => library_roots reach hinv hrun res library hpr,
-                hM1s, hM1t, hM1c⟩
+          · have S := ran
             have goes : ∀ n ∈ ctl.continuations, Goes R f n := fun n mem =>
               .inl ⟨library.absent, (library.stays _ _ _ res n mem).1⟩
             have top : f ∈ st.frames := by rw [hfr]; exact List.mem_cons_self
@@ -184,8 +183,7 @@ theorem hold_step {K : Machine P → Prop} (reach : R.ReachedWith K m) (hinv : H
             | input dest n => exact input_inv hinv S (goes n (by simp [Control.continuations])) hss
             | _ => exact (Bool.false_ne_true (library.control res)).elim
           have S : RowStep R m st f callers store ctl M1 fn j b node :=
-            ⟨⟨hmem, hfr, hmode, hshape.redirect, hp,
-              fun a x hpr => row_roots reach hinv hrun res rf hfr hpr, hM1s, hM1t, hM1c⟩, rf⟩
+            ⟨ran, rf⟩
           cases ctl with
           | goto n => exact goto_inv hinv S.toRowRan (S.goes hinv rf.edge.1 rf.edge.2) hss
           | scopeExit es rs n =>

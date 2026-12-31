@@ -460,7 +460,7 @@ theorem begin_names (rows : R.RowsKeepHandleTypesAt m) (reach : R.ReachedWith (f
   obtain ⟨b', body', input, atNode', context⟩ := nodeAt?_some at_
   obtain rfl := Option.some.inj (body.symm.trans body')
   obtain rfl := Option.some.inj (atNode.symm.trans atNode')
-  obtain ⟨fn', j', b', node', rf⟩ := Hold.row_facts reach running res
+  obtain ⟨fn', j', b', node', rf⟩ := Hold.row_facts_outside reach running res
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans rf.point))
   obtain rfl := Option.some.inj (body.symm.trans rf.body)
   obtain rfl := Option.some.inj (atNode.symm.trans rf.hn)
@@ -509,7 +509,7 @@ theorem begin_typed (rows : R.RowsKeepHandleTypesAt m) (reach : R.ReachedWith (f
     · cases cap
   have running : R.Running m st.id st f := ⟨⟨reach.2.2.1, reach.2.2.1.busy_row ran, calm⟩, live, found, owed, mode, callers, frames⟩
   have res : R.result m st f = .ok after evs (.atomicBegin target hd n) := ran
-  obtain ⟨fn, j, b, node, rf⟩ := Hold.row_facts reach running res
+  obtain ⟨fn, j, b, node, rf⟩ := Hold.row_facts_outside reach running res
   have point := rf.point
   have body := rf.body
   obtain ⟨x, h, g, only, names, each⟩ := begin_names rows reach registry once typed running ran point body rf.hn

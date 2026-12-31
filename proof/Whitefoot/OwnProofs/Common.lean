@@ -1061,6 +1061,22 @@ theorem function (h : R.SuppliedRow m st f) :
   exact ⟨a.fn, b, by simp only [NodeMap.functionAt, h.absent, mark, Option.map_some], body⟩
 
 omit [DecidableEq Ty] in
+/-- It writes a binding of its own activation, or under a place its
+declaration lets it write. -/
+theorem under (h : R.SuppliedRow m st f) (res : R.result m st f = .ok store evs ctl) {a : Access}
+    (mem : a ∈ RowEvent.accesses evs) (written : a.kind ≠ .read) : (∃ x, a.place.root = .binding f.act x) ∨
+      ∃ fn b, R.nodeOf.functionAt f.point = some fn ∧ R.prog[fn]? = some b ∧
+        ∃ q ∈ writeEntryPlaces m.store b f.act, q.covers a.place = true := by
+  obtain ⟨fn, b, at_, body⟩ := h.function
+  have ok : suppliedWriteOk f.act m.store (writeEntryPlaces m.store b f.act) a = true :=
+    List.all_eq_true.mp (h.writes _ _ _ res fn b at_ body) a mem
+  simp only [suppliedWriteOk, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at ok
+  rcases ok with (read | own) | ⟨under, _⟩
+  · exact (written read).elim
+  · exact .inl (Root.bindingOf_eq own)
+  · exact .inr ⟨fn, b, at_, body, List.any_eq_true.mp under⟩
+
+omit [DecidableEq Ty] in
 /-- It replaces no reference that a root outside its activation holds. -/
 theorem spares (h : R.SuppliedRow m st f) (res : R.result m st f = .ok store evs ctl) {a : Access}
     (mem : a ∈ RowEvent.accesses evs) (written : a.kind ≠ .read) {r : Root}

@@ -869,8 +869,6 @@ theorem row_taken (keeps : R.RowsKeepHandlesAt m) (joins : Joins R m.strands) (r
     (frames : st.frames = f :: callers) (res : R.result m st f = .ok store evs ctl) :
     ∃ fn j b node, CountControls.Taken R m st f callers store evs ctl (m.afterRow st.id store evs) fn j b node
       hist hist' m₂ := by
-  have mem : st ∈ m.strands := List.mem_of_find?_eq_some running.2.2.1
-  have shape := (reached_inv1 reach.1 reach.2.2.1).1.2.2 st mem
   have strands : (m.afterRow st.id store evs).strands = m.strands := by
     simp only [Machine.afterRow, Machine.noteClaims_strands, Machine.emit_strands]
   have counts : ∀ o, (m.afterRow st.id store evs).counts o = m.counts o := fun o => by
@@ -878,9 +876,7 @@ theorem row_taken (keeps : R.RowsKeepHandlesAt m) (joins : Joins R m.strands) (r
     rw [noteClaims_counts, StepWalk.counts_emit] <;> rfl
   obtain ⟨fn, j, b, node, rf⟩ := Hold.row_facts reach running res
   have row : Hold.RowStep R m st f callers store ctl (m.afterRow st.id store evs) fn j b node :=
-    ⟨⟨mem, frames, running.2.2.2.2.1, shape.redirect, running.2.2.2.1,
-      fun a x hpr => row_roots reach (hold_inv reach) running res rf frames hpr, strands,
-      by rw [Machine.afterRow_store], counts⟩, rf⟩
+    ⟨row_ran reach (hold_inv reach) running res frames strands (by rw [Machine.afterRow_store]) counts, rf⟩
   have fresh_ : ∀ o ob, (o, ob) ∈ (m.afterRow st.id store evs).objects → o.2 < (m.counts o.1).creations := by
     intro o ob h
     obtain ⟨ob', h⟩ := claims_objects _ _ h

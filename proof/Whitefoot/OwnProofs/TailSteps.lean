@@ -567,7 +567,7 @@ theorem _root_.Kernel.tailStepShares : TailStepShares := by
   have shares := hfrom.2.2.2.2.1
   have run := running_of hfrom hp hm hfr
   have reached := hfrom.next_reached
-  obtain ⟨fn, j, b, node, a, out, at'⟩ := at_of reach run hres
+  obtain ⟨fn, j, b, node, a, out, at'⟩ := at_of_outside reach run hres
   let row : RowDone C P Ty := contextOf reach hfrom.2.2.2.2.2.1 run hfr hres at'
   have ctl : row.ctl = .tail entry args rel := rfl
   have after := after_row reach hfrom.2.2.2.2.2.1 run hfr hres at' (at'.unbegun fun _ _ _ eq => by cases eq)

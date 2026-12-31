@@ -345,7 +345,7 @@ theorem call_row (reach : R.run.Reached m) (agreed : R.run.AgreedRun m) (run : R
       R.prog[fa]? = some cb ∧ args.map Prod.fst = cb.boundNames ∧ (args.map Prod.fst).Nodup ∧
       ∀ x t, (x, t, BindMode.ref) ∈ cb.params → ∃ v z, (x, v) ∈ args ∧ (entryName x, v) ∈ args ∧ v.sel? = some z ∧
         argPlaced R.tc u (R.run.rootTy st.frames u) cb x t z = true := by
-  obtain ⟨fn, j, b, node, a, out, at'⟩ := SharesKept.at_of reach run res
+  obtain ⟨fn, j, b, node, a, out, at'⟩ := SharesKept.at_of_outside reach run res
   let d : RowDone C P Ty := SharesKept.contextOf reach agreed run stack res at'
   obtain ⟨k, fa, cb, next, enter, body, names, nodup, refs⟩ := call_binds d (entry := entry) (args := args)
     (dests := dests) (q := q) rfl

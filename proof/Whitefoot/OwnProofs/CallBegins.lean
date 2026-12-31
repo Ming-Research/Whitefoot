@@ -252,7 +252,7 @@ theorem call_begins (h : R.StepFrom m s st m') (reach' : R.Reached m') (hp : st.
   have ended := h.callEnded hp hm hs hr
   have history := h.2.2.2.2.2.1
   -- The row, its node and its call.
-  obtain ⟨fn₁, j₁, b₁, node, i, o₁, here⟩ := SharesKept.at_of reach run hr
+  obtain ⟨fn₁, j₁, b₁, node, i, o₁, here⟩ := SharesKept.at_of_outside reach run hr
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (here.point.symm.trans point))
   obtain rfl := Option.some.inj (here.body.symm.trans body)
   obtain rfl := Option.some.inj (here.left.symm.trans out)

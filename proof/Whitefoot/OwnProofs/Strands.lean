@@ -1305,6 +1305,20 @@ theorem row_onward {Ty : Type} [DecidableEq Ty] {C : Type} [Code C P] {R : SeqRu
   simp only [stepActs, Bool.and_eq_true] at acts
   exact (controlMatches_stays (cx := ctxAt R.tc (R.pr fn) b j) hnd acts.2).onward n mem
 
+/-- A row goes on in the function it is of, in a source body and in a library
+body. -/
+theorem row_stays {Ty : Type} [DecidableEq Ty] {C : Type} [Code C P] {R : SeqRun C P Ty}
+    {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
+    (hreal : R.RealizesOn on over) {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
+    {store : Store} {evs : List RowEvent} {ctl : Control P} (hrun : R.Running m s st f)
+    (res : R.result m st f = .ok store evs ctl) (here : R.At m → on m := by realized_here) :
+    ∀ n ∈ ctl.continuations, R.nodeOf.functionAt n = R.nodeOf.functionAt f.point := by
+  intro n mem
+  rcases row_cases hreal hrun here with ⟨fn, j, point, _⟩ | library
+  · obtain ⟨k, next⟩ := row_onward hreal hrun res here n mem fn j point
+    exact fst_eq next point
+  · exact (library.stays _ _ _ res n mem).2
+
 /-- A step of any strand from a machine a realized run reaches keeps the
 shape. -/
 theorem step_shape {Ty : Type} [DecidableEq Ty] {C : Type} [Code C P] {R : SeqRun C P Ty}

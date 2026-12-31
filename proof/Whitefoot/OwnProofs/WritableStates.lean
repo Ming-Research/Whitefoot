@@ -614,7 +614,7 @@ private theorem call_kept (readOnly : readOnlyStatesKept R.tc R.pr R.prog = true
     Kept R N.store N.trace
       { point := entry, act := (f.origin, (m.counts f.origin).acts), dests, origin := f.origin }
       ({ f with point := n } :: callers) := by
-  obtain ⟨fn, j, b, _, rf⟩ := Hold.row_facts reach run res
+  obtain ⟨fn, j, b, _, rf⟩ := Hold.row_facts_outside reach run res
   obtain ⟨node, a, o', atNode, state, out⟩ :=
     ExitOthers.row_node reach run res rf.point rf.body
   let d : RowWhole C P Ty := StepRow.whole
@@ -655,7 +655,7 @@ private theorem tail_kept (readOnly : readOnlyStatesKept R.tc R.pr R.prog = true
     Kept R N.store N.trace
       { point := entry, act := (f.origin, (m.counts f.origin).acts), dests := f.dests, origin := f.origin }
       callers := by
-  obtain ⟨fn, j, b, _, rf⟩ := Hold.row_facts reach run res
+  obtain ⟨fn, j, b, _, rf⟩ := Hold.row_facts_outside reach run res
   obtain ⟨node, a, o', atNode, state, out⟩ :=
     ExitOthers.row_node reach run res rf.point rf.body
   let d : RowWhole C P Ty := StepRow.whole

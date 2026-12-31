@@ -183,7 +183,7 @@ private theorem caller_closed {waits : Nat → Bool} (formed : WaitsFormed waits
     {args : List (String × Held)} {dests : List Place} (res : R.result m st f = .ok u es (.call entry args dests n))
     {callee i : Nat} (enters : R.nodeOf entry = some (callee, i)) (waiting : waits callee = true) :
     (∃ fn j, R.nodeOf f.point = some (fn, j) ∧ waits fn = true) ∧ StateRuns.Closed R { f with point := n } := by
-  obtain ⟨fn, j, b, node, rf⟩ := Hold.row_facts reach run res
+  obtain ⟨fn, j, b, node, rf⟩ := Hold.row_facts_outside reach run res
   obtain ⟨e, g, last, calls, entry0⟩ : ∃ e g, node.evs.getLast? = some e ∧ e.strandCallee? = some g ∧
       R.nodeOf entry = some (g, 0) := by
     have hz := realizes_at_node reach.1 run rf.point
@@ -410,7 +410,7 @@ theorem beginsUnheld_of_waits (waiting : ∃ waits, WaitsFormed waits R.prog) (r
   obtain ⟨waits, formed⟩ := waiting
   intro s st f run u es o hd n res
   obtain ⟨callers, stack⟩ := run.2.2.2.2.2
-  obtain ⟨fn, j, b, node, rf⟩ := Hold.row_facts reach run res
+  obtain ⟨fn, j, b, node, rf⟩ := Hold.row_facts_outside reach run res
   obtain ⟨x, h, gd, last, _⟩ := rf.opens o hd n rfl
   have mem := Ev.mem_of_getLast? last
   have closed : ∀ g ∈ callers, StateRuns.Closed R g :=
@@ -447,8 +447,7 @@ theorem outsideState_of_unheld (unheld : BeginsUnheld R m) (reach : R.ReachedWit
   have res : R.result m st f = .ok u es ctl := exec
   obtain ⟨callers, stack⟩ := run.2.2.2.2.2
   have here : f ∈ st.frames := by rw [stack]; exact List.mem_cons_self
-  obtain ⟨fn', j', b, node', rf⟩ := Hold.row_facts reach run res
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (rf.point.symm.trans point))
+  obtain ⟨b, node', rf⟩ := Hold.row_facts_at reach run res point
   obtain ⟨b', body, hi, hn, eq⟩ := nodeAt?_some hat
   obtain rfl := Option.some.inj (rf.body.symm.trans body)
   obtain rfl := Option.some.inj (rf.hn.symm.trans hn)

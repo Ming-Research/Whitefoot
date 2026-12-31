@@ -176,6 +176,15 @@ theorem row_facts_cases {s : StrandId} {st : Strand P} {f : Frame P} {u : Store}
     exact .inl ⟨fn, j, b, node, facts⟩
   · exact .inr library
 
+/-- A row whose control no library body has is a source node's. -/
+theorem row_facts_outside {s : StrandId} {st : Strand P} {f : Frame P} {u : Store} {es : List RowEvent}
+    {ctl : Control P} {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : R.Running m s st f)
+    (res : R.result m st f = .ok u es ctl) (outside : ctl.suppliedRow = false := by rfl) :
+    ∃ fn j b node, RowFacts R f u ctl fn j b node := by
+  obtain ⟨fn, j, point, _⟩ := source_of_control reach.1 run res outside
+  obtain ⟨b, node, facts⟩ := row_facts_at reach run res point
+  exact ⟨fn, j, b, node, facts⟩
+
 theorem row_facts {s : StrandId} {st : Strand P} {f : Frame P} {u : Store} {es : List RowEvent}
     {ctl : Control P} {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : R.Running m s st f)
     (res : R.result m st f = .ok u es ctl) : ∃ fn j b node, RowFacts R f u ctl fn j b node := by
@@ -328,6 +337,8 @@ structure RowRan (R : SeqRun C P Ty) (m : Machine P) (st : Strand P) (f : Frame 
   hM1s : M1.strands = m.strands
   hM1 : M1.store = u
   hM1c : ∀ o, M1.counts o = m.counts o
+  admitted : (ctl.realizable || ctl.concurrent) = true
+  closes : ∀ handle dest n, ctl = .close handle dest n → ∃ y, handle = Place.binding f.act y
 
 /-- What a row step at a source node leaves, as every control's proof reads it. -/
 structure RowStep (R : SeqRun C P Ty) (m : Machine P) (st : Strand P) (f : Frame P)
@@ -449,6 +460,30 @@ theorem library_roots {s : StrandId} {st : Strand P} {f : Frame P} {u : Store} {
   obtain ⟨y, rfl⟩ := library.dests res q mem
   have eq : Root.binding f.act y = .binding a x := eq
   exact ne (Root.binding.inj eq).1.symm
+
+/-- The handle a row closes is a binding of its activation. -/
+theorem closed_own {s : StrandId} {st : Strand P} {f : Frame P} {u : Store} {es : List RowEvent}
+    {handle dest : Place} {n : P} {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : R.Running m s st f)
+    (res : R.result m st f = .ok u es (.close handle dest n)) : ∃ y, handle = Place.binding f.act y := by
+  rcases row_facts_cases reach run res with ⟨fn, j, b, node, rf⟩ | library
+  · obtain ⟨y, eq, _⟩ := rf.closes _ _ _ rfl
+    exact ⟨y, eq⟩
+  · exact (library.closed res).1
+
+/-- What a completed row of a running strand leaves, whichever body it is of. -/
+theorem row_ran {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)} {u : Store}
+    {es : List RowEvent} {ctl : Control P} {M1 : Machine P} {K : Machine P → Prop} (reach : R.ReachedWith K m)
+    (hinv : HoldInv R m) (run : R.Running m s st f) (res : R.result m st f = .ok u es ctl)
+    (hfr : st.frames = f :: callers) (hM1s : M1.strands = m.strands) (hM1 : M1.store = u)
+    (hM1c : ∀ o, M1.counts o = m.counts o) : RowRan R m st f callers u ctl M1 := by
+  have hmem := List.mem_of_find?_eq_some run.2.2.1
+  refine ⟨hmem, hfr, run.2.2.2.2.1, ((reached_inv1 reach.1 reach.2.2.1).1.2.2 st hmem).redirect, run.2.2.2.1,
+    fun a x hpr => ?_, hM1s, hM1, hM1c, admitted_control reach.1 run res, ?_⟩
+  · rcases row_facts_cases reach run res with ⟨fn, j, b, node, rf⟩ | library
+    · exact row_roots reach hinv run res rf hfr hpr
+    · exact library_roots reach hinv run res library hpr
+  · rintro handle dest n rfl
+    exact closed_own reach run res
 
 omit [Code C P] [DecidableEq Ty] in
 /-- An edge out of a node that begins and ends no statement keeps the head frame's label. -/

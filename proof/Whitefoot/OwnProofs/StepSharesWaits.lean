@@ -254,7 +254,7 @@ theorem _root_.Kernel.atomicBeginStepShares : AtomicBeginStepShares := by
   rw [Machine.afterRow_store] at stored
   have reach := hfrom.1
   have run := running_of hfrom hp hm hfr
-  obtain ⟨fn, j, b, node, a, out, at'⟩ := at_of reach run hres
+  obtain ⟨fn, j, b, node, a, out, at'⟩ := at_of_outside reach run hres
   have id := ExitOthers.strand_id hfrom.2.2.1
   obtain ⟨x, p, guard, last⟩ : ∃ x p guard, node.evs.getLast? = some (.atomicBegin x p guard) := by
     have control := at'.control
