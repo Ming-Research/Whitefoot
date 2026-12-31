@@ -87,7 +87,9 @@ def tracking (R : Realized C P Ty) : FrameSteps.Tracking R.run R.run.SourceFacts
     exact StackOrder.targetsAt reach (Machine.start_arg (record := true) arg) targets
   landing {m s st f callers u es ctl} reach run stack res idle input := by
     have kept : Within (m.afterRow s u es).trace f.act := Within.row reach run res input s
-    obtain ⟨_, _, _, _, facts⟩ := Hold.row_facts reach run res
+    rcases Hold.row_facts_cases reach run res with ⟨_, _, _, _, facts⟩ | library
+    rotate_left
+    · exact FrameSteps.Lands.library (library.control res) fun _ _ => kept
     have edge := facts.edge
     cases ctl
     case goto => exact kept

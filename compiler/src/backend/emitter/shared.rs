@@ -24,7 +24,7 @@ use crate::{IrRecord, IrRecordKind, IrShared, IrWakeTest};
 /// The frame storage of one record, by its kind.
 fn record_storage(kind: IrRecordKind) -> String {
     match kind {
-        IrRecordKind::AtomicGroup { count } => format!("[{count} x {{ ptr, ptr, i32, i32 }}]"),
+        IrRecordKind::AtomicGroup { count } => format!("{{ i64, [{count} x ptr] }}"),
         IrRecordKind::TableEntry => format!("[{} x i8]", crate::backend::TABLE_ENTRY_SIZE),
         IrRecordKind::TableHold => format!("[{} x i8]", crate::backend::TABLE_HOLD_SIZE),
         IrRecordKind::Watch => format!("[{} x i8]", crate::backend::WATCH_SIZE),
@@ -73,8 +73,12 @@ pub(super) fn record_prelude(function: &IrFunction) -> String {
         else {
             continue;
         };
-        if let IrOperation::SharedWatch { test: Some(test), .. }
-        | IrOperation::WatchObject { test: Some(test), .. } = operation
+        if let IrOperation::SharedWatch {
+            test: Some(test), ..
+        }
+        | IrOperation::WatchObject {
+            test: Some(test), ..
+        } = operation
         {
             tests.push((*result, test));
         }
@@ -184,8 +188,6 @@ impl FunctionEmitter<'_, '_> {
         record: IrRecord,
         index: u32,
         object: IrValueId,
-        hold: Option<IrRecord>,
-        wrote: bool,
     ) -> Result<(), BackendFailure> {
         let IrRecordKind::AtomicGroup { count } = record.kind() else {
             return Err(BackendFailure::InvalidIr);
@@ -195,20 +197,20 @@ impl FunctionEmitter<'_, '_> {
         }
         let bare = self.bare(result);
         let storage = record_storage(record.kind());
-        writeln!(self.output,"  %{bare}.object = getelementptr {storage}, ptr {}, i64 0, i32 {index}, i32 0\n  store ptr {}, ptr %{bare}.object, align 8\n  %{bare}.hold = getelementptr {storage}, ptr {}, i64 0, i32 {index}, i32 1\n  store ptr {}, ptr %{bare}.hold, align 8",record_name(record),self.value_name(object),record_name(record),hold.map(record_name).unwrap_or_else(||"null".to_owned())).map_err(|_|BackendFailure::TextEmission)?;
-        // Whether the group's release gives the object or map up as written.
+        let name = record_name(record);
+        if index == 0 {
+            writeln!(self.output, "  store i64 0, ptr {name}, align 8")
+                .map_err(|_| BackendFailure::TextEmission)?;
+        }
         writeln!(
             self.output,
-            "  %{bare}.wrote = getelementptr {storage}, ptr {}, i64 0, i32 {index}, i32 2\n  store i32 {}, ptr %{bare}.wrote, align 8",
-            record_name(record),
-            u32::from(wrote)
+            "  %{bare}.object = getelementptr {storage}, ptr {name}, i64 0, i32 1, i32 {index}"
         )
         .map_err(|_| BackendFailure::TextEmission)?;
-        // How far the group's take has come with this target.
         writeln!(
             self.output,
-            "  %{bare}.step = getelementptr {storage}, ptr {}, i64 0, i32 {index}, i32 3\n  store i32 0, ptr %{bare}.step, align 4",
-            record_name(record),
+            "  store ptr {}, ptr %{bare}.object, align 8",
+            self.value_name(object)
         )
         .map_err(|_| BackendFailure::TextEmission)?;
         self.emit_constant(result, IrType::Unit, IrConstant::Unit)
@@ -217,21 +219,11 @@ impl FunctionEmitter<'_, '_> {
         &mut self,
         result: IrValueId,
         record: IrRecord,
-        nominal: Option<IrNominalId>,
     ) -> Result<(), BackendFailure> {
         let IrRecordKind::AtomicGroup { count } = record.kind() else {
             return Err(BackendFailure::InvalidIr);
         };
-        let tag_bytes = if let Some(nominal) = nominal {
-            self.entry_tag_width(nominal)?.div_ceil(8)
-        } else {
-            // An object-only group has no table entry tag to inspect.
-            0
-        };
-        let arguments = format!(
-            "ptr {}, i64 {count}, i64 0, i32 {tag_bytes}, i64 0",
-            record_name(record)
-        );
+        let arguments = format!("ptr {}, i64 {count}", record_name(record));
         self.emit_unit_call(result, "wf__atomic_group_release", &arguments)
     }
     /// The state type of a shared-object nominal.
@@ -434,7 +426,11 @@ impl FunctionEmitter<'_, '_> {
             || variants.iter().enumerate().any(|(tag, variant)| {
                 variant.tag() != tag as u32
                     || variant.fields().len() != 1
-                    || variant.fields()[0].ty() != (IrType::Integer { width: 64, signed: false })
+                    || variant.fields()[0].ty()
+                        != (IrType::Integer {
+                            width: 64,
+                            signed: false,
+                        })
             })
             || self.value_type(set) != Some(IrType::Address(IrAddressed::KeySet))
         {
@@ -458,7 +454,10 @@ impl FunctionEmitter<'_, '_> {
         let next = format!("scan.next.{}", result.index());
         let needs = format!("scan.needs.block.{}", result.index());
         let done = format!("scan.done.{}", result.index());
-        writeln!(self.output, "  br i1 %{is_next}, label %{next}, label %{needs}")?;
+        writeln!(
+            self.output,
+            "  br i1 %{is_next}, label %{next}, label %{needs}"
+        )?;
         self.output.open_block(next);
         self.construct_scalar_enum_at(result, 0, &format!("%{payload}"))?;
         writeln!(self.output, "  br label %{done}")?;
@@ -804,7 +803,14 @@ impl FunctionEmitter<'_, '_> {
         );
         let slot = record_slot_name(record);
         let answer = Parked::Null { slot: &slot };
-        self.emit_parking_call(result, "wf__table_lock_entry", &arguments, "entry", true, answer)
+        self.emit_parking_call(
+            result,
+            "wf__table_lock_entry",
+            &arguments,
+            "entry",
+            true,
+            answer,
+        )
     }
 
     /// The address of the entry a lock of one key holds.
@@ -900,7 +906,14 @@ impl FunctionEmitter<'_, '_> {
         }
         let flags = u32::from(first) * crate::backend::TABLE_FIRST;
         let arguments = format!("ptr {}, i32 {flags}, ptr {HANDLE}", record_name(record));
-        self.emit_parking_call(result, "wf__table_hold_take", &arguments, "hold", true, Parked::Word)
+        self.emit_parking_call(
+            result,
+            "wf__table_hold_take",
+            &arguments,
+            "hold",
+            true,
+            Parked::Word,
+        )
     }
 
     /// Gives up a hold, waking the map's guards when `wrote`: the runtime
@@ -1235,7 +1248,10 @@ impl FunctionEmitter<'_, '_> {
             return Err(BackendFailure::InvalidIr);
         }
         let retries = entry == "wf__shared_acquire";
-        let arguments = format!("ptr {}, i32 1, ptr {HANDLE}{extra}", self.value_name(object));
+        let arguments = format!(
+            "ptr {}, i32 1, ptr {HANDLE}{extra}",
+            self.value_name(object)
+        );
         self.emit_parking_call(result, entry, &arguments, prefix, retries, Parked::Word)
     }
 
@@ -1294,8 +1310,11 @@ impl FunctionEmitter<'_, '_> {
         self.emit_suspension(&format!("%{prefix}.saved"), &prefix, &resumed)?;
         self.output.open_block(format!("{prefix}.done"));
         if let Parked::Null { slot } = answer {
-            writeln!(self.output, "  store ptr %{prefix}.parked, ptr {slot}, align 8")
-                .map_err(|_| BackendFailure::TextEmission)?;
+            writeln!(
+                self.output,
+                "  store ptr %{prefix}.parked, ptr {slot}, align 8"
+            )
+            .map_err(|_| BackendFailure::TextEmission)?;
         }
         self.emit_constant(result, IrType::Unit, IrConstant::Unit)
     }
@@ -1367,7 +1386,14 @@ impl FunctionEmitter<'_, '_> {
             return Err(BackendFailure::InvalidIr);
         }
         let arguments = format!("ptr {}, i32 1, ptr {HANDLE}", self.value_name(object));
-        self.emit_parking_call(result, "wf__shared_take", &arguments, "take", true, Parked::Word)
+        self.emit_parking_call(
+            result,
+            "wf__shared_take",
+            &arguments,
+            "take",
+            true,
+            Parked::Word,
+        )
     }
 
     /// A guard's watch of its one object, registering the guard's wake test

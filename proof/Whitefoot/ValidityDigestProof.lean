@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.DescribeProof.History
+public import Whitefoot.Interface.PushedEvents
 public import Whitefoot.ValidityDigest
 
 /-!

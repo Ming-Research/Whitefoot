@@ -16,6 +16,7 @@ mod goal;
 pub(crate) mod kernel;
 pub(crate) mod model;
 mod obligations;
+mod order_key;
 pub(crate) mod overlap;
 mod place_graph;
 mod place_render;
@@ -23,16 +24,19 @@ mod places;
 #[cfg(test)]
 pub(crate) use places::sets::counted;
 pub(crate) use places::{
-    Places as CheckedPlaces, PlaceMap as CheckedPlaceMap, PlaceRoot as CheckedPlaceRoot, PlaceStep as CheckedResolvedStep,
-    ResolvedPlace as CheckedResolvedPlace,
+    PlaceMap as CheckedPlaceMap, PlaceRoot as CheckedPlaceRoot, PlaceStep as CheckedResolvedStep,
+    Places as CheckedPlaces, ResolvedPlace as CheckedResolvedPlace,
 };
 mod postcondition;
 mod range_facts;
 mod storage_depth;
 mod tree;
+pub(crate) mod type_display;
 
 #[cfg(test)]
 pub(crate) mod tests;
+#[cfg(test)]
+pub(crate) use check::instance_work;
 
 use crate::{NodePath, ResolutionIssue, SyntaxCoordinate};
 
@@ -41,17 +45,17 @@ pub use check::check_semantics;
 pub(crate) use check::check_semantics_arithmetic_obligations;
 #[cfg(test)]
 pub(crate) use check::check_semantics_division_obligations;
-#[cfg(test)]
-pub(crate) use check::{
-    contract_questions, decisions, judged_bindings, take_expansion_work, take_reads_met,
-};
-#[cfg(test)]
-pub(crate) use kernel::sources::own::withheld;
 pub(crate) use check::{
     ProofReceipts, check_semantics_with_receipts, executable_caller_repair,
     executable_runner_repair,
 };
+#[cfg(test)]
+pub(crate) use check::{
+    contract_questions, decisions, judged_bindings, take_expansion_work, take_reads_met,
+};
 pub(crate) use entry::{EntryRejection, EntryRequest};
+#[cfg(test)]
+pub(crate) use kernel::sources::own::withheld;
 
 /// Each checked function's analysis phase, built again for the rewrites
 /// that take it to the run phase.
@@ -71,10 +75,9 @@ pub(crate) use model::{
     CheckedMatchType, CheckedMeasure, CheckedMode, CheckedNominalKind, CheckedOwnedTakeCleanup,
     CheckedParameter, CheckedPlaceStep, CheckedProgramData, CheckedProjectedDrop,
     CheckedRangeElementPlace, CheckedRangeSource, CheckedReleaseClass, CheckedSegmentIndex,
-    CheckedSegmentSelect, CheckedSegmentSource, CheckedSetTarget, CheckedShared,
-    CheckedStateParts, CheckedStatement, CheckedTarget, CheckedTargetDomainObligation,
-    CheckedType, CheckedValue, FunctionId, FunctionMentions, MeasureCell, MeasuredKind,
-    NominalId, WindowShape,
+    CheckedSegmentSelect, CheckedSegmentSource, CheckedSetTarget, CheckedShared, CheckedStateParts,
+    CheckedStatement, CheckedTarget, CheckedTargetDomainObligation, CheckedType, CheckedValue,
+    FunctionId, FunctionMentions, MeasureCell, MeasuredKind, NominalId, WindowShape,
 };
 
 /// Numbered rule owning one post-resolution semantic rejection.
@@ -781,7 +784,7 @@ pub enum SemanticIssueKind {
     LinearValueNotConsumed {
         /// The binding whose value is linear here.
         binding: String,
-        /// The nominal whose `linear` declaration created the obligation.
+        /// The nominal whose `nodrop` declaration created the obligation.
         obligation: String,
         /// Exact restructuring required by PROV-6.
         mechanical_fix: String,
@@ -1759,7 +1762,7 @@ pub enum SemanticCompilerFailure {
     /// A function's obligation records and the entailment engine's judgments
     /// disagreed: a record no judgment answered, with no answered record
     /// undischarged, or a judgment that answered no record. The function is
-    /// not accepted (`design/compiler/acceptance-records.md`).
+    /// not accepted (`design/decisions/compiler/checker/acceptance-records.md`).
     ObligationContract,
     /// The analysis-phase IR built from a checked function broke an invariant
     /// of its phase: a builder defect, never a source verdict.
@@ -1789,7 +1792,10 @@ impl SemanticCompilerFailure {
     /// The failure of `function`'s state for `why`. It ends the check, so its
     /// words are kept for the rest of the process.
     pub(crate) fn state(function: model::FunctionId, why: kernel::state::StateFailure) -> Self {
-        Self::StateFormation { function: function.0, reason: why.0.leak() }
+        Self::StateFormation {
+            function: function.0,
+            reason: why.0.leak(),
+        }
     }
 }
 
@@ -1815,12 +1821,19 @@ impl CheckedProgram {
             .executable_functions()
             .filter(|function| functions.contains(&function.name))
         {
-            if matches!(function.body_disposition, CheckedBodyDisposition::Uninhabited) {
+            if matches!(
+                function.body_disposition,
+                CheckedBodyDisposition::Uninhabited
+            ) {
                 found.push(format!("the body of `{}`", function.name));
             }
         }
         for (id, goal) in &self.data.contradictions {
-            if let Some(function) = self.data.functions.iter().find(|function| function.id == *id)
+            if let Some(function) = self
+                .data
+                .functions
+                .iter()
+                .find(|function| function.id == *id)
                 && functions.contains(&function.name)
             {
                 found.push(format!("{goal} in `{}`", function.name));

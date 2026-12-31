@@ -2,7 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.Forms.Unreferred
 public import Whitefoot.DescribeProof.RootTypes.Restored
-public import Whitefoot.SourceRowsProof
+public import Whitefoot.SourceRowsProof.Operands
 
 /-!
 # The second row of a moved part consumes what the first one held (part L8, #2123)

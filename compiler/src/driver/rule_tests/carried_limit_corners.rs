@@ -14,7 +14,11 @@ const PAIR: &str = "struct Pair<T> {\n  left: T;\n  right: T;\n}\n\n";
 fn fork(levels: usize) -> String {
     (1..=levels)
         .map(|level| {
-            let part = if level == 1 { "Leaf".to_owned() } else { format!("Fork{}", level - 1) };
+            let part = if level == 1 {
+                "Leaf".to_owned()
+            } else {
+                format!("Fork{}", level - 1)
+            };
             format!("struct Fork{level} {{\n  left: {part};\n  right: {part};\n}}\n\n")
         })
         .collect()
@@ -32,7 +36,10 @@ fn refused(source: &str, cited: &str, line: &str) -> CompilationFailure {
     assert_eq!((failure.rule_id(), at), (Some("INV-2"), cited), "{failure}");
     let number = usize::try_from(failure.location().expect("a location").line()).expect("a line");
     let written = source.lines().nth(number - 1).expect("the line");
-    assert!(written.contains(line), "{written:?} holds {line:?}: {failure}");
+    assert!(
+        written.contains(line),
+        "{written:?} holds {line:?}: {failure}"
+    );
     failure
 }
 
@@ -41,7 +48,11 @@ fn refused(source: &str, cited: &str, line: &str) -> CompilationFailure {
 #[test]
 fn a_result_list_is_refused_at_the_result_over_the_limit() {
     let items = "fn share<fn make() -> tree: Fork9 pure>() -> (count: u64, tree: Fork9) pure {\n  let tree = make();\n  return 0_u64, tree;\n}\n";
-    refused(&format!("{LEAF}{}{items}{MAIN}", fork(9)), "Fork9", "-> (count: u64, tree: Fork9)");
+    refused(
+        &format!("{LEAF}{}{items}{MAIN}", fork(9)),
+        "Fork9",
+        "-> (count: u64, tree: Fork9)",
+    );
 }
 
 /// Any call of a function the build supplies is a position, a box's formation
@@ -49,7 +60,11 @@ fn a_result_list_is_refused_at_the_result_over_the_limit() {
 #[test]
 fn a_box_formed_of_a_type_over_the_limit_is_refused_at_the_call() {
     let items = "fn keep<fn make() -> tree: Fork9 pure>() -> r: unit pure {\n  let tree = make();\n  let owner = box_new::<Fork9>(value: tree);\n  return unit;\n}\n";
-    refused(&format!("{LEAF}{}{items}{MAIN}", fork(9)), "box_new::<Fork9>(value: tree)", "let owner");
+    refused(
+        &format!("{LEAF}{}{items}{MAIN}", fork(9)),
+        "box_new::<Fork9>(value: tree)",
+        "let owner",
+    );
 }
 
 /// A generic function no call instantiates is judged at its symbolic instance
@@ -57,7 +72,11 @@ fn a_box_formed_of_a_type_over_the_limit_is_refused_at_the_call() {
 #[test]
 fn a_generic_function_never_called_is_judged() {
     let items = "fn keep<T>(tree: &Fork9, item: &T) -> r: unit pure {\n  return unit;\n}\n";
-    refused(&format!("{LEAF}{}{items}{MAIN}", fork(9)), "Fork9", "tree: &Fork9");
+    refused(
+        &format!("{LEAF}{}{items}{MAIN}", fork(9)),
+        "Fork9",
+        "tree: &Fork9",
+    );
 }
 
 /// A generic function whose parameter is within the limit for one argument
@@ -83,11 +102,19 @@ fn a_generic_function_is_refused_at_the_instance_over_the_limit() {
     };
     assert_accepted(&within(3));
     assert_accepted(&program(4, ""));
-    let source = program(4, &format!("  keep::<{}>(tree: &tree^.inner);\n", pairs("Leaf", 4)));
+    let source = program(
+        4,
+        &format!("  keep::<{}>(tree: &tree^.inner);\n", pairs("Leaf", 4)),
+    );
     let failure = refused(&source, &written, "fn keep<T>");
     let text = format!("{failure}\n");
     let carrying = format!("\n  carrying: {}\n", pairs("Leaf", 9));
-    for field in [carrying.as_str(), "\n  declaring: Leaf\n", "\n  steps: 18\n", "\n  allowed_paths: 288\n"] {
+    for field in [
+        carrying.as_str(),
+        "\n  declaring: Leaf\n",
+        "\n  steps: 18\n",
+        "\n  allowed_paths: 288\n",
+    ] {
         assert!(text.contains(field), "{field:?} in {text}");
     }
 }
@@ -98,16 +125,25 @@ fn a_generic_function_is_refused_at_the_instance_over_the_limit() {
 fn a_const_of_generic_instances_is_a_position() {
     let trio = "struct Trio<T> {\n  a: T;\n  b: T;\n  c: T;\n}\n\n";
     let nested = |levels: usize| {
-        (0..levels).fold(("Leaf".to_owned(), "Leaf(v: 1_u64)".to_owned()), |(ty, value), _| {
-            (format!("Trio<{ty}>"), format!("Trio<{ty}>(a: {value}, b: {value}, c: {value})"))
-        })
+        (0..levels).fold(
+            ("Leaf".to_owned(), "Leaf(v: 1_u64)".to_owned()),
+            |(ty, value), _| {
+                (
+                    format!("Trio<{ty}>"),
+                    format!("Trio<{ty}>(a: {value}, b: {value}, c: {value})"),
+                )
+            },
+        )
     };
     let (ty, value) = nested(4);
     assert_accepted(&format!("{LEAF}{trio}const table: {ty} = {value};\n{MAIN}"));
     let (ty, value) = nested(5);
     let source = format!("{LEAF}{trio}const table: {ty} = {value};\n{MAIN}");
     let failure = refused(&source, &value, "const table");
-    assert!(format!("{failure}\n").contains(&format!("\n  carrying: {ty}\n")), "{failure}");
+    assert!(
+        format!("{failure}\n").contains(&format!("\n  carrying: {ty}\n")),
+        "{failure}"
+    );
 }
 
 /// Forty levels hold 2^40 paths: the whole check refuses the parameter, so no
@@ -115,9 +151,16 @@ fn a_const_of_generic_instances_is_a_position() {
 #[test]
 fn a_type_with_unlistable_paths_is_refused_by_the_whole_check() {
     let items = "fn keep(tree: &Fork40) -> r: unit pure {\n  return unit;\n}\n";
-    let failure = refused(&format!("{LEAF}{}{items}{MAIN}", fork(40)), "Fork40", "tree: &Fork40");
+    let failure = refused(
+        &format!("{LEAF}{}{items}{MAIN}", fork(40)),
+        "Fork40",
+        "tree: &Fork40",
+    );
     let text = format!("{failure}\n");
-    assert!(text.contains("\n  steps: 80\n") && text.contains("\n  allowed_paths: 1280\n"), "{text}");
+    assert!(
+        text.contains("\n  steps: 80\n") && text.contains("\n  allowed_paths: 1280\n"),
+        "{text}"
+    );
 }
 
 /// The run a `&Run<T>` names is a position as a slice's is, named by the
@@ -125,7 +168,11 @@ fn a_type_with_unlistable_paths_is_refused_by_the_whole_check() {
 #[test]
 fn a_run_of_a_segment_is_named_by_its_own_type() {
     let items = "fn keep(trees: &Run<Fork9>) -> r: unit pure {\n  return unit;\n}\n";
-    let failure = refused(&format!("{LEAF}{}{items}{MAIN}", fork(9)), "Run<Fork9>", "trees: &Run<Fork9>");
+    let failure = refused(
+        &format!("{LEAF}{}{items}{MAIN}", fork(9)),
+        "Run<Fork9>",
+        "trees: &Run<Fork9>",
+    );
     let text = format!("{failure}\n");
     for said in [
         "\n  carrying: &Run<Fork9>\n",

@@ -4,6 +4,7 @@ public import Whitefoot.ConcurrencyProof.ReplaySteps
 public import Whitefoot.DescribeProof.CallPath
 public import Whitefoot.DescribeProof.Since
 public import Whitefoot.DescribeProof.Entries
+public import Whitefoot.DescribeProof.FrameLevels
 public import Whitefoot.DescribeProof.Returns.Turns
 public import Whitefoot.DescribeProof.ClauseReads.PassedReferences
 public import Whitefoot.OwnProofs.ExitOthers
@@ -158,6 +159,69 @@ variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgr
   {prior earlier : List (Machine SourcePt)} {s : StrandId} {f g : Frame SourcePt}
   {strand : Strand SourcePt} {store : Store} {events : List RowEvent}
   {entry resume : SourcePt} {given : List (String × Held)} {dests : List Place}
+
+/-- A return to this caller cannot have a successor still in the prefix.
+The strand would either remain at its last ready frame or expose the caller
+before the caller's next arrival. -/
+private theorem last_return (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    {act : ActId} (row : CallRow R src prior s act made earlier g strand store events (.call entry given dests resume))
+    {n atEnd : Machine SourcePt} {later : List (Machine SourcePt)} {under : Strand SourcePt}
+    {k below : Frame SourcePt} {rest : List (Frame SourcePt)} {rs : List Owned}
+    (ret : FrameReturns R src prior s under n later k rs atEnd)
+    (lt : earlier.length < later.length) (stack : under.frames = k :: below :: rest)
+    (caller : below.act = g.act) : n :: later = prior := by
+  by_cases size : prior.length ≤ (n :: later).length
+  · exact ret.before.eq_of_length_le size
+  have sub := ret.before.trans (List.suffix_cons m prior)
+  obtain ⟨x, next, from_, step⟩ := next_machine _ n later so.execution sub (by
+    simp only [List.length_cons] at size ⊢
+    omega)
+  have past : (x :: n :: later) <:+ prior := by
+    rcases List.suffix_cons_iff.mp next with eq | suffix
+    · exact (size (Nat.le_of_eq (congrArg List.length (List.cons.inj eq).2.symm))).elim
+    · exact suffix
+  have live : x.ended = none := by
+    obtain ⟨_, _, _, move⟩ := next_machine _ x (n :: later) so.execution next (by
+      have := past.length_le
+      simp only [List.length_cons] at this ⊢
+      omega)
+    exact running_of_stepAt move
+  have changed : ¬ x.strand? s = n.strand? s := by
+    intro same
+    obtain ⟨_, y, found, ready⟩ := ret.ready
+    exact ret.last x _ past (Nat.lt_succ_self _) ⟨live, y, same.trans found, ready⟩
+  have own := FrameLevels.own_step (newest_reached (soFar_before so ret.before).execution) ret.ready step live changed
+  obtain ⟨_, y, found, _, due, mode, _⟩ := ret.ready
+  obtain rfl := Option.some.inj (ret.running.symm.trans found)
+  obtain ⟨_, _, ran, _⟩ := ret.row
+  have exposed := (popped (R := w.realized src env start received) own live ret.running due mode stack ran).2
+  exact False.elim (row.last x _ past (Nat.lt_trans lt (Nat.lt_succ_self _)) below
+    ((read_ready (h.lands free (soFar_before so past).execution) exposed).trans
+      (caller.trans ((read_ready (h.lands free (soFar_before so row.before).execution) row.ready).symm.trans row.own)))
+    exposed)
+
+/-- Two witnesses for the same call agree on the returning frame, results
+and machine after its row, before the result destinations are filled. -/
+theorem ending_unique (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    {act : ActId} (row : CallRow R src prior s act made earlier g strand store events (.call entry given dests resume))
+    {k k' : Frame SourcePt} {rs rs' : List Owned} {a b : Machine SourcePt}
+    (first : CalleeEnds R src prior s g.act earlier k rs a)
+    (second : CalleeEnds R src prior s g.act earlier k' rs' b) : k = k' ∧ rs = rs' ∧ a = b := by
+  obtain ⟨u, n, later, _, _, ret, lt, stack, caller⟩ := first.returns
+  obtain ⟨v, n', later', _, _, ret', lt', stack', caller'⟩ := second.returns
+  have same := (last_return h free so row ret lt stack caller).trans
+    (last_return h free so row ret' lt' stack' caller').symm
+  obtain rfl := (List.cons.inj same).1
+  obtain rfl := Option.some.inj (ret.running.symm.trans ret'.running)
+  obtain rfl := (List.cons.inj (stack.symm.trans stack')).1
+  obtain ⟨_, _, ran, rfl⟩ := ret.row
+  obtain ⟨_, _, ran', rfl⟩ := ret'.row
+  cases ran.symm.trans ran'
+  exact ⟨rfl, rfl, rfl⟩
 
 /-- The call must have run. Delaying it by a step would leave the same
 frame ready again before the arrival. -/

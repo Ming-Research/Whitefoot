@@ -6,8 +6,7 @@ public import Whitefoot.DescribeProof.Forms.Simple
 public import Whitefoot.DescribeProof.Transfers
 public import Whitefoot.ConcurrencyProof.SerialJoins
 public import Whitefoot.OwnProofs.RowOperands
-public import Whitefoot.RowActsStatements
-public import Whitefoot.SafetyProof
+public import Whitefoot.RowActsStatements.Storage
 public import Whitefoot.StateProof.CallWrites.Roots
 public import Whitefoot.StateProof.OwnEntry
 public import Whitefoot.StateProof.RowTrail
@@ -124,7 +123,7 @@ theorem nodeRow_of {m : Machine SourcePt} (h : RunsAt w permits src env start re
     rw [hf, Option.bind_some, hv]
     rfl
   have at_ := ViewsProof.node_at views hb hn view
-  have site := h.runs.1 f.point i j point
+  have site := h.runs.site f.point i j point
   have sig := ViewsProof.functionsAll_at cl.signatures hb hf
   have params : body.params = fn.boundary.bodyParams :=
     of_decide_eq_true (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp sig).1).2

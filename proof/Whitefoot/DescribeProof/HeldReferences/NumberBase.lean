@@ -1,8 +1,8 @@
 module
 
-public import Whitefoot.DescribeProof.HeldReferences.TypedOpen
 public import Whitefoot.DescribeProof.HeldReferences.ReturnTags
 public import Whitefoot.OwnProofs.WordPlaces
+public import Whitefoot.DescribeProof.HeldReferences.Settle
 
 /-! # The base of an incoming selection
 

@@ -19,8 +19,8 @@ use crate::{
 
 use super::super::super::model::{
     CheckedContainerRoot, CheckedExpression, CheckedMeasure, CheckedMode, CheckedNominalKind,
-    CheckedOwnedTakeCleanup, CheckedPlaceStep, CheckedType, ExclusiveContent,
-    IntegerType, NominalId,
+    CheckedOwnedTakeCleanup, CheckedPlaceStep, CheckedType, ExclusiveContent, IntegerType,
+    NominalId,
 };
 use super::super::super::places::{
     CapturedTerm, CapturedValue, PlaceRoot, PlaceStep, Places, ResolvedPlace, WindowPart,
@@ -29,10 +29,12 @@ use super::super::references::{
     OWN1_ROOTED_CONSUME, ReferenceSelection, SelectedType, WIN3_NO_TAKE,
 };
 use super::super::separations::BindingNames;
-use crate::semantic::kernel::sources::separations::OpenPlace;
 use super::super::write_admission::WriteAdmission;
+use crate::semantic::kernel::sources::separations::OpenPlace;
 
-use super::super::{AccessRole, CheckStop, Checker, EffectSet, LocalBinding, PlaceAccess, TypedExpression};
+use super::super::{
+    AccessRole, CheckStop, Checker, EffectSet, LocalBinding, PlaceAccess, TypedExpression,
+};
 use super::{PlaceUseContext, PlaceUseOptions, ResolvedPlaceSet};
 
 struct CheckerPlaceNames<'a, 'unit> {
@@ -54,7 +56,8 @@ impl crate::semantic::place_render::PlaceNames for CheckerPlaceNames<'_, '_> {
         let CheckedNominalKind::Struct { fields } = &self.types.nominal(nominal)?.kind else {
             return Err(SemanticCompilerFailure::InvalidResolution.into());
         };
-        let field = fields.get(field as usize)
+        let field = fields
+            .get(field as usize)
             .ok_or(SemanticCompilerFailure::InvalidResolution)?;
         Ok(Some((field.name.clone(), field.ty)))
     }
@@ -71,17 +74,17 @@ impl crate::semantic::place_render::PlaceNames for CheckerPlaceNames<'_, '_> {
         let CheckedNominalKind::Enum { variants } = &self.types.nominal(nominal)?.kind else {
             return Err(SemanticCompilerFailure::InvalidResolution.into());
         };
-        let variant = variants.get(variant as usize)
+        let variant = variants
+            .get(variant as usize)
             .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-        let field = variant.fields.get(field as usize)
+        let field = variant
+            .fields
+            .get(field as usize)
             .ok_or(SemanticCompilerFailure::InvalidResolution)?;
         Ok(Some((variant.name.clone(), field.name.clone(), field.ty)))
     }
 
-    fn deref(
-        &self,
-        ty: Option<CheckedType>,
-    ) -> Result<(bool, Option<CheckedType>), CheckStop> {
+    fn deref(&self, ty: Option<CheckedType>) -> Result<(bool, Option<CheckedType>), CheckStop> {
         if let Some(Some(referent)) = ty.map(|ty| self.types.box_content(ty)).transpose()? {
             return Ok((true, Some(referent)));
         }
@@ -329,11 +332,8 @@ impl<'unit> Checker<'_, 'unit> {
         // value itself.
         if let Some(measure) = place.measure {
             let mut effects = EffectSet::NONE;
-            for path in self.effect_paths_for_descriptor(
-                &place.resolved.members,
-                bindings,
-                measure,
-            ) {
+            for path in self.effect_paths_for_descriptor(&place.resolved.members, bindings, measure)
+            {
                 effects.add_read(path);
             }
             let (binding, path, proof_base) = self
@@ -472,12 +472,7 @@ impl<'unit> Checker<'_, 'unit> {
                         place.ty,
                         false,
                         None,
-                        if self
-                            .types
-                            .declarations
-                            .tree
-                            .place_has_dereference(node)?
-                        {
+                        if self.types.declarations.tree.place_has_dereference(node)? {
                             Some(OWN1_ROOTED_CONSUME.to_owned())
                         } else {
                             None
@@ -887,7 +882,6 @@ impl<'unit> Checker<'_, 'unit> {
             ResolvedPlace {
                 root: PlaceRoot::Binding(place.root.binding),
                 path: place.place_path(),
-                atomic_aliases: Vec::new(),
             }
         } else if let Some(named) = super::super::super::places::named_place(expression) {
             let mut path = named.steps;
@@ -895,7 +889,6 @@ impl<'unit> Checker<'_, 'unit> {
             ResolvedPlace {
                 root: named.root,
                 path,
-                atomic_aliases: Vec::new(),
             }
         } else {
             let (binding, path, _) = self
@@ -905,7 +898,6 @@ impl<'unit> Checker<'_, 'unit> {
             ResolvedPlace {
                 root: PlaceRoot::Binding(binding),
                 path: path.iter().map(CheckedPlaceStep::place_step).collect(),
-                atomic_aliases: Vec::new(),
             }
         };
         if let PlaceRoot::Binding(binding) = written.root
@@ -1113,7 +1105,8 @@ impl<'unit> TypeContext<'unit> {
                     .parent(suffix)?
                     .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?,
                 SemanticIssueKind::MissingDereference {
-                    mechanical_fix: "apply `^` only to a reference; name an owned place as itself".to_owned(),
+                    mechanical_fix: "apply `^` only to a reference; name an owned place as itself"
+                        .to_owned(),
                 },
             );
         }
@@ -1795,7 +1788,10 @@ impl<'unit> TypeContext<'unit> {
     }
 
     /// [SHARE-2] the `Option` entry type of a table's subscript.
-    pub(in crate::semantic::check) fn table_entry_of(&self, ty: Option<CheckedType>) -> Result<Option<CheckedType>, CheckStop> {
+    pub(in crate::semantic::check) fn table_entry_of(
+        &self,
+        ty: Option<CheckedType>,
+    ) -> Result<Option<CheckedType>, CheckStop> {
         let Some(CheckedType::Nominal(nominal)) = ty else {
             return Ok(None);
         };
@@ -2072,7 +2068,10 @@ impl<'unit> TypeContext<'unit> {
             PlaceRoot::Constant(_) => 0,
         };
         crate::semantic::place_render::render_place_projections(
-            &CheckerPlaceNames { types: self, bindings },
+            &CheckerPlaceNames {
+                types: self,
+                bindings,
+            },
             rendered,
             ty,
             range,
@@ -2212,7 +2211,10 @@ impl<'unit> TypeContext<'unit> {
     ) -> Result<String, CheckStop> {
         let (rendered, ty, range) = self.render_root(place.root, bindings)?;
         crate::semantic::place_render::render_place_projections(
-            &CheckerPlaceNames { types: self, bindings },
+            &CheckerPlaceNames {
+                types: self,
+                bindings,
+            },
             rendered,
             ty,
             range,
@@ -2240,24 +2242,20 @@ impl<'unit> TypeContext<'unit> {
             CapturedTerm::Const(declaration) => {
                 self.declarations.declaration_spelling(declaration)?
             }
-            CapturedTerm::Binding(binding) => {
-                match bindings.named(binding) {
-                    Some(local) => self.declarations.declaration_spelling(local.declaration)?,
-                    None => described("a binding with no source spelling"),
-                }
-            }
+            CapturedTerm::Binding(binding) => match bindings.named(binding) {
+                Some(local) => self.declarations.declaration_spelling(local.declaration)?,
+                None => described("a binding with no source spelling"),
+            },
             // The binding's spelling names a later value than the one this
             // index read, and no source spelling names that one, so the
             // value is described.
-            CapturedTerm::Superseded(binding) => {
-                match bindings.named(binding) {
-                    Some(local) => described(&format!(
-                        "the value of {} before it was rewritten",
-                        self.declarations.declaration_spelling(local.declaration)?
-                    )),
-                    None => described("a binding with no source spelling"),
-                }
-            }
+            CapturedTerm::Superseded(binding) => match bindings.named(binding) {
+                Some(local) => described(&format!(
+                    "the value of {} before it was rewritten",
+                    self.declarations.declaration_spelling(local.declaration)?
+                )),
+                None => described("a binding with no source spelling"),
+            },
             CapturedTerm::SupersededPlace(id) => described(&format!(
                 "the value of {} before it was rewritten",
                 self.render_resolved_place(&self.captured_places.get(id), bindings)?
@@ -2295,8 +2293,7 @@ impl<'unit> DeclarationInventory<'unit> {
                 // [MSR-1] the run's one measure ends the place.
                 PlaceSuffix::Member(_)
                     if rest.len() == 1
-                        && self.trailing_measure_member(rest)?
-                            == Some(CheckedMeasure::Length) =>
+                        && self.trailing_measure_member(rest)? == Some(CheckedMeasure::Length) =>
                 {
                     return Ok(());
                 }

@@ -9,7 +9,7 @@
 use crate::backend::emitter::{emit_prepared_llvm, prepare_dispatch_layout, type_collections};
 use crate::target::TargetLayout;
 
-use super::{compile, match_dispatch::HANDLER_CELLS, system::with_ir};
+use super::{compile, match_dispatch::handler_words::HANDLER_CELLS, system::with_ir};
 
 const MANY: usize = 20;
 
@@ -49,7 +49,10 @@ fn a_compilation_collects_the_program_types_the_same_number_of_times_for_any_num
 fn dispatch_source_with_releases(sites: usize) -> Vec<u8> {
     let source = String::from_utf8(HANDLER_CELLS.to_vec()).expect("the fixture is text");
     let anchor = "  let n = code^.inner.len;\n";
-    assert!(source.contains(anchor), "the fixture's `run` begins as expected");
+    assert!(
+        source.contains(anchor),
+        "the fixture's `run` begins as expected"
+    );
     let mut locals = String::from(anchor);
     for index in 0..sites {
         locals.push_str(&format!(
@@ -77,5 +80,8 @@ fn emitting_a_planned_dispatch_module_collects_the_program_types_once() {
     let one = emission(1);
     let many = emission(MANY);
     assert_eq!(one, 1, "emission with 1 release site: {one} collections");
-    assert_eq!(many, 1, "emission with {MANY} release sites: {many} collections");
+    assert_eq!(
+        many, 1,
+        "emission with {MANY} release sites: {many} collections"
+    );
 }

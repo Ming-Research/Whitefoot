@@ -124,7 +124,8 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    let window = judgment(source, "from_window").operations
+    let window = judgment(source, "from_window")
+        .operations
         .into_iter()
         .filter(|outcome| outcome.owed == Owed::Record(RecordKind::Bounds))
         .collect::<Vec<_>>();
@@ -138,13 +139,17 @@ fn main() -> status: std::process::ExitStatus pure {
         "each element of the filled array is the value it was filled with"
     );
 
-    let ranged = judgment(source, "from_range").operations
+    let ranged = judgment(source, "from_range")
+        .operations
         .into_iter()
         .filter(|outcome| outcome.owed == Owed::Record(RecordKind::Bounds))
         .collect::<Vec<_>>();
     assert_eq!(ranged.len(), 2, "the outer subscript, then the one in it");
     assert_eq!(ranged[1].residual.as_deref(), Some("0_u64 < order^.len"));
-    assert_eq!(ranged[0].residual.as_deref(), Some("order^[0_u64] < values.len"));
+    assert_eq!(
+        ranged[0].residual.as_deref(),
+        Some("order^[0_u64] < values.len")
+    );
 }
 
 #[test]
@@ -197,7 +202,10 @@ fn main() -> status: std::process::ExitStatus pure {
     };
     assert_eq!(subtraction.owed, Owed::Record(RecordKind::IntegerDomain));
     assert!(subtraction.refuted);
-    assert_eq!(downstream_addition.owed, Owed::Record(RecordKind::IntegerDomain));
+    assert_eq!(
+        downstream_addition.owed,
+        Owed::Record(RecordKind::IntegerDomain)
+    );
     assert!(!downstream_addition.discharged);
 
     let set = judgment(source, "continue_after_failed_set").operations;
@@ -312,7 +320,8 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
     assert_eq!(
-        judgment(source, "read").operations
+        judgment(source, "read")
+            .operations
             .into_iter()
             .filter(|outcome| outcome.owed == Owed::Record(RecordKind::Bounds))
             .map(|outcome| outcome.discharged)
@@ -578,7 +587,9 @@ fn wrapping_conversion_keeps_destination_bounds_without_input_equality() {
                 summary
                     .operations
                     .iter()
-                    .filter(|obligation| obligation.owed == Owed::Record(RecordKind::ConversionDomain))
+                    .filter(
+                        |obligation| obligation.owed == Owed::Record(RecordKind::ConversionDomain)
+                    )
                     .count(),
                 1,
                 "only the later exact widening has a conversion-domain obligation"
@@ -1009,7 +1020,6 @@ fn main() -> status: std::process::ExitStatus pure {
             "a stale goal cannot invent contradiction"
         );
     }
-
 }
 
 #[test]
@@ -1180,7 +1190,13 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
     assert_rule_kind(source, SemanticRule::Rel6, |kind| {
-        matches!(kind, SemanticIssueKind::UndischargedRelation { place: RelationPlace::Requirement, .. })
+        matches!(
+            kind,
+            SemanticIssueKind::UndischargedRelation {
+                place: RelationPlace::Requirement,
+                ..
+            }
+        )
     });
 }
 
@@ -1305,7 +1321,6 @@ fn main() -> status: std::process::ExitStatus pure {
     for function in ["direct", "delivered", "propagated"] {
         assert!(judgment(source, function).holds());
     }
-
 }
 
 #[test]
@@ -1367,7 +1382,6 @@ fn main() -> status: std::process::ExitStatus pure {
     for function in ["same_binding", "matched", "valued"] {
         assert!(judgment(source, function).holds());
     }
-
 }
 
 #[test]
@@ -1769,7 +1783,8 @@ fn main() -> status: std::process::ExitStatus pure {
 fn a_failed_endpoint_expression_is_reported_before_the_call_s_requirements() {
     let source = range_contract_source(
         "",
-        "  let no_deadline = None<std::time::Instant>();\n  let wait_cancel_1 = std::time::cancel_never();\n  let outcome = std::io::write_once(factory: factory, output: output, source: source, start: 0_u64, end: endpoints[2_u64], deadline: no_deadline, cancel: &wait_cancel_1);\n  std::time::close_cancel_watch(watch: move wait_cancel_1);\n");
+        "  let no_deadline = None<std::time::Instant>();\n  let wait_cancel_1 = std::time::cancel_never();\n  let outcome = std::io::write_once(factory: factory, output: output, source: source, start: 0_u64, end: endpoints[2_u64], deadline: no_deadline, cancel: &wait_cancel_1);\n  std::time::close_cancel_watch(watch: move wait_cancel_1);\n",
+    );
     let outcomes = judgment(source.as_bytes(), "publish").operations;
     let [endpoint_index] = outcomes.as_slice() else {
         panic!("one subscript owes a bound: {outcomes:?}");
@@ -1787,16 +1802,19 @@ fn a_failed_endpoint_expression_is_reported_before_the_call_s_requirements() {
 fn one_ordinary_call_keeps_two_independent_ordered_range_requirements() {
     let source = range_contract_source(
         "",
-        "  let no_deadline = None<std::time::Instant>();\n  let wait_cancel_1 = std::time::cancel_never();\n  let outcome = std::io::write_once(factory: factory, output: output, source: source, start: start, end: end, deadline: no_deadline, cancel: &wait_cancel_1);\n  std::time::close_cancel_watch(watch: move wait_cancel_1);\n");
+        "  let no_deadline = None<std::time::Instant>();\n  let wait_cancel_1 = std::time::cancel_never();\n  let outcome = std::io::write_once(factory: factory, output: output, source: source, start: start, end: end, deadline: no_deadline, cancel: &wait_cancel_1);\n  std::time::close_cancel_watch(watch: move wait_cancel_1);\n",
+    );
     let outcomes = judgment(source.as_bytes(), "publish").requirements;
     assert_eq!(outcomes.len(), 2);
-    assert!(
-        outcomes
-            .iter()
-            .all(|outcome| !outcome.discharged)
-    );
+    assert!(outcomes.iter().all(|outcome| !outcome.discharged));
     super::assert_rule_kind(source.as_bytes(), SemanticRule::Rel6, |kind| {
-        matches!(kind, SemanticIssueKind::UndischargedRelation { place: RelationPlace::Requirement, .. })
+        matches!(
+            kind,
+            SemanticIssueKind::UndischargedRelation {
+                place: RelationPlace::Requirement,
+                ..
+            }
+        )
     });
 }
 
@@ -1804,29 +1822,27 @@ fn one_ordinary_call_keeps_two_independent_ordered_range_requirements() {
 fn ordinary_source_relations_discharge_both_signature_ranges() {
     let source = range_contract_source(
         " contract {\n  requires start <= end;\n  requires end <= source^.len;\n}",
-        "  let no_deadline = None<std::time::Instant>();\n  let wait_cancel_1 = std::time::cancel_never();\n  let outcome = std::io::write_once(factory: factory, output: output, source: source, start: start, end: end, deadline: no_deadline, cancel: &wait_cancel_1);\n  std::time::close_cancel_watch(watch: move wait_cancel_1);\n");
+        "  let no_deadline = None<std::time::Instant>();\n  let wait_cancel_1 = std::time::cancel_never();\n  let outcome = std::io::write_once(factory: factory, output: output, source: source, start: start, end: end, deadline: no_deadline, cancel: &wait_cancel_1);\n  std::time::close_cancel_watch(watch: move wait_cancel_1);\n",
+    );
     let function = accepted_judgment(source.as_bytes(), "publish");
     let ranges = &function.requirements;
     assert_eq!(ranges.len(), 2);
-    assert!(
-        ranges
-            .iter()
-            .all(|range| range.discharged)
-    );
+    assert!(ranges.iter().all(|range| range.discharged));
 }
 
 #[test]
 fn indexed_guards_discharge_structurally_identical_signature_ranges() {
     let mut source = range_contract_source(
         "",
-        "  let no_deadline = None<std::time::Instant>();\n  let capacity = source^.len;\n  let limits = passed(value: endpoints);\n  if limits[0_u64] <= limits[1_u64] {\n    if limits[1_u64] <= capacity {\n      let wait_cancel_1 = std::time::cancel_never();\n      let outcome = std::io::write_once(factory: factory, output: output, source: source, start: limits[0_u64], end: limits[1_u64], deadline: no_deadline, cancel: &wait_cancel_1);\n      std::time::close_cancel_watch(watch: move wait_cancel_1);\n    }\n  }\n");
-    source.push_str("\nfn passed(value: Array<u64, 2>) -> result: Array<u64, 2> pure {\n  return value;\n}\n");
+        "  let no_deadline = None<std::time::Instant>();\n  let capacity = source^.len;\n  let limits = passed(value: endpoints);\n  if limits[0_u64] <= limits[1_u64] {\n    if limits[1_u64] <= capacity {\n      let wait_cancel_1 = std::time::cancel_never();\n      let outcome = std::io::write_once(factory: factory, output: output, source: source, start: limits[0_u64], end: limits[1_u64], deadline: no_deadline, cancel: &wait_cancel_1);\n      std::time::close_cancel_watch(watch: move wait_cancel_1);\n    }\n  }\n",
+    );
+    source.push_str(
+        "\nfn passed(value: Array<u64, 2>) -> result: Array<u64, 2> pure {\n  return value;\n}\n",
+    );
     let ranges = judgment(source.as_bytes(), "publish").requirements;
     assert_eq!(ranges.len(), 2);
     assert!(
-        ranges
-            .iter()
-            .all(|range| range.discharged),
+        ranges.iter().all(|range| range.discharged),
         "the indexed guards and actual values must retain the same goals: {ranges:#?}"
     );
 }
@@ -1835,10 +1851,12 @@ fn indexed_guards_discharge_structurally_identical_signature_ranges() {
 fn a_nonterm_endpoint_is_never_replaced_by_the_zero_term() {
     let source = range_contract_source(
         "",
-        "  let no_deadline = None<std::time::Instant>();\n  let wait_cancel_1 = std::time::cancel_never();\n  let outcome = std::io::write_once(factory: factory, output: output, source: source, start: 1_u64, end: endpoints[0_u64], deadline: no_deadline, cancel: &wait_cancel_1);\n  std::time::close_cancel_watch(watch: move wait_cancel_1);\n");
+        "  let no_deadline = None<std::time::Instant>();\n  let wait_cancel_1 = std::time::cancel_never();\n  let outcome = std::io::write_once(factory: factory, output: output, source: source, start: 1_u64, end: endpoints[0_u64], deadline: no_deadline, cancel: &wait_cancel_1);\n  std::time::close_cancel_watch(watch: move wait_cancel_1);\n",
+    );
     let ranges = judgment(source.as_bytes(), "publish").requirements;
     assert_eq!(ranges.len(), 2);
-    assert!(!ranges[0].discharged,
+    assert!(
+        !ranges[0].discharged,
         "the indexed end is unknown, not replaced by zero"
     );
 }
@@ -1937,7 +1955,8 @@ fn main(text: &std::text::HostString, destination: &[u8]) -> result: unit reads(
 }
 "#;
     assert_eq!(
-        judgment(source, "main").operations
+        judgment(source, "main")
+            .operations
             .into_iter()
             .filter(|outcome| outcome.owed == Owed::Record(RecordKind::Bounds))
             .map(|outcome| outcome.discharged)
@@ -1967,7 +1986,8 @@ fn main(text: &std::text::HostString, destination: &[u8]) -> result: unit reads(
 }
 "#;
     assert_eq!(
-        judgment(source, "main").operations
+        judgment(source, "main")
+            .operations
             .into_iter()
             .filter(|outcome| outcome.owed == Owed::Record(RecordKind::Bounds))
             .map(|outcome| outcome.discharged)
@@ -2024,7 +2044,8 @@ fn killed(factory: &std::io::HandleFactory, output: &std::io::OutputStream, sour
 }
 "#;
     assert_eq!(
-        judgment(source, "deferred").operations
+        judgment(source, "deferred")
+            .operations
             .into_iter()
             .filter(|outcome| outcome.owed == Owed::Record(RecordKind::Bounds))
             .map(|outcome| outcome.discharged)
@@ -2033,7 +2054,8 @@ fn killed(factory: &std::io::HandleFactory, output: &std::io::OutputStream, sour
         "the named outcome retains its proved endpoint"
     );
     assert_eq!(
-        judgment(source, "killed").operations
+        judgment(source, "killed")
+            .operations
             .into_iter()
             .filter(|outcome| outcome.owed == Owed::Record(RecordKind::Bounds))
             .map(|outcome| outcome.discharged)
@@ -2062,7 +2084,8 @@ fn main(factory: &std::io::HandleFactory, file: &std::fs::ReadFile, destination:
 }
 "#;
     assert_eq!(
-        judgment(source, "main").operations
+        judgment(source, "main")
+            .operations
             .into_iter()
             .filter(|outcome| outcome.owed == Owed::Record(RecordKind::Bounds))
             .map(|outcome| outcome.discharged)
@@ -2366,7 +2389,8 @@ fn main() -> status: std::process::ExitStatus pure {
             .operations
             .iter()
             .filter(|obligation| obligation.owed == Owed::Record(RecordKind::IntegerDomain))
-            .all(|obligation| obligation.discharged));
+            .all(|obligation| obligation.discharged)
+    );
     let summary = judgment(source, "caller");
     assert_eq!(summary.requirements.len(), 1);
     assert!(summary.requirements[0].discharged);
@@ -2617,7 +2641,8 @@ fn main() -> status: std::process::ExitStatus pure {
     let outcomes = judgment(source, "probe").requirements;
     assert_eq!(outcomes.len(), 2);
     assert!(outcomes[0].discharged);
-    assert!(outcomes[1].refuted,
+    assert!(
+        outcomes[1].refuted,
         "the set commit kills the old comparison origin, then the assignment establishes value = 20"
     );
 }
@@ -2687,7 +2712,10 @@ fn main() -> status: std::process::ExitStatus pure {
 "#;
     let outcomes = judgment(source, "caller").requirements;
     assert_eq!(outcomes.len(), 1);
-    assert!(outcomes[0].discharged, "`aliased` still holds the comparison's value");
+    assert!(
+        outcomes[0].discharged,
+        "`aliased` still holds the comparison's value"
+    );
 }
 
 #[test]
@@ -2786,7 +2814,6 @@ fn main() -> status: std::process::ExitStatus pure {
         assert_eq!(summary.requirements.len(), 1);
         assert!(summary.requirements[0].discharged);
     }
-
 }
 
 /// The contradiction comes from the caller's requirements, since an `if`
@@ -2919,7 +2946,9 @@ fn main() -> status: std::process::ExitStatus pure {
     // `value` is a parameter of `caller` its body never writes, so a clause
     // of `caller` can state the requirement [DIAG-1].
     assert!(
-        detail.mechanical_fix.contains("requires band(0_u64 < value, value <= 9_u64);"),
+        detail
+            .mechanical_fix
+            .contains("requires band(0_u64 < value, value <= 9_u64);"),
         "{}",
         detail.mechanical_fix
     );
@@ -2961,9 +2990,7 @@ fn main() -> status: std::process::ExitStatus pure {
     // The admitted element read is part of the goal's identity, so a
     // condition naming the same expression establishes it [STATE-2].
     assert!(
-        detail
-            .mechanical_fix
-            .contains("if values[0_u64] <= 9_u8"),
+        detail.mechanical_fix.contains("if values[0_u64] <= 9_u8"),
         "{}",
         detail.mechanical_fix
     );
@@ -3001,7 +3028,6 @@ fn main() -> status: std::process::ExitStatus pure {
     let failed = judgment(failed_actual, "caller");
     assert_eq!(failed.operations.len(), 1);
     assert!(!failed.operations[0].discharged);
-
 }
 
 #[test]
@@ -3168,7 +3194,6 @@ fn main() -> status: std::process::ExitStatus pure {
         assert_eq!(summary.requirements.len(), 1);
         assert!(summary.requirements[0].discharged);
     }
-
 }
 
 #[test]
@@ -3271,23 +3296,13 @@ fn an_integer_match_s_else_excludes_each_arm() {
         include_bytes!("../../../../tests/conformance/cases/ent3-pos-integer-else-exclusions.wf");
     let summary = accepted_judgment(direct, "selected");
     assert_eq!(summary.requirements.len(), 2);
-    assert!(
-        summary
-            .requirements
-            .iter()
-            .all(|goal| goal.discharged)
-    );
+    assert!(summary.requirements.iter().all(|goal| goal.discharged));
 
     let computed =
         include_bytes!("../../../../tests/conformance/cases/gram12-pos-temporary-scrutinee-run.wf");
     let summary = accepted_judgment(computed, "selected");
     assert_eq!(summary.requirements.len(), 2);
-    assert!(
-        summary
-            .requirements
-            .iter()
-            .all(|goal| goal.discharged)
-    );
+    assert!(summary.requirements.iter().all(|goal| goal.discharged));
 }
 
 #[test]
@@ -3379,7 +3394,10 @@ fn main() -> status: std::process::ExitStatus pure {
     let goals = judgment(source, "selected").requirements;
     assert_eq!(goals.len(), 2);
     assert!(goals[0].discharged);
-    assert!(goals[1].discharged, "`copied` still holds the value the pattern excluded");
+    assert!(
+        goals[1].discharged,
+        "`copied` still holds the value the pattern excluded"
+    );
     accepted(source);
 }
 
@@ -3394,7 +3412,8 @@ fn a_long_integer_match_excludes_each_arm() {
 
 fn selected(value: u64) -> result: unit pure {
   match value {
-"#);
+"#,
+    );
     for value in 0..130 {
         source.push_str(&format!(
             "    {value}_u64 => {{\n      return unit;\n    }}\n"
@@ -3411,7 +3430,8 @@ fn selected(value: u64) -> result: unit pure {
 fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
-"#);
+"#,
+    );
     let summary = accepted_judgment(source.as_bytes(), "selected");
     assert_eq!(summary.requirements.len(), 1);
     assert!(summary.requirements[0].discharged);

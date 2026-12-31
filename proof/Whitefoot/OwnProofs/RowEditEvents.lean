@@ -219,7 +219,7 @@ theorem useLeaf_steps (c : Ctx Ty) (a : AState Ty) (l : Leaf Ty) (clean : (useLe
       | move =>
         cases h1 : consumeRejection c p with
         | some r =>
-          have e : useLeaf c a (.use p .move) = (a, [r]) := by simp [useLeaf, hr, h1]
+          have e : useLeaf c a (.use p .move) = (a, [refusedMove c a p r]) := by simp [useLeaf, hr, h1]
           rw [e] at clean
           simp at clean
         | none =>
@@ -975,7 +975,7 @@ theorem update_shape (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) (f : Nat) (arg
     generalize hC : callStep c a args writes [] = C
     obtain ⟨st, rs⟩ := C
     dsimp only
-    cases h2 : accessRejection c st p with
+    cases h2 : placeRejection c st p with
     | some r =>
       intro clean
       simp only at clean

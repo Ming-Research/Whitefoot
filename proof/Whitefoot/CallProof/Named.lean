@@ -1,7 +1,6 @@
 module
 
 public import Whitefoot.CallProof.KeptPaths
-public import Whitefoot.CallProof.RowApart
 public import Whitefoot.ViewsProof.Written
 
 /-!

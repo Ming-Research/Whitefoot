@@ -1,7 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.HeldReferences.NumberSite
-public import Whitefoot.DescribeProof.HeldReferences.NumberQuiet
+public import Whitefoot.DescribeProof.HeldReferences.NumberTaken
 
 /-! # A new borrow takes the number at the incoming map -/
 

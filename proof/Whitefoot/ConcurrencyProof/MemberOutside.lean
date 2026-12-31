@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.ConcurrencyProof.MemberHolders
+public import Whitefoot.ConcurrencyProof.MemberFresh
 
 /-!
 # A step outside a member leaves what the member can reach (#1958)

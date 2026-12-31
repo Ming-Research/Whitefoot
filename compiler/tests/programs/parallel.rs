@@ -4,12 +4,15 @@
 use std::process::{Command, Output};
 
 use super::support::{
-    build_program, build_program_from_fragments, build_program_with_guard_counters, compile_program,
-    compile_program_with_overlap, compile_program_without_overlap, fixture_directory,
-    program_permission_ledger, read_program,
+    build_program, build_program_from_fragments, build_program_with_guard_counters,
+    compile_program, compile_program_with_overlap, compile_program_without_overlap,
+    fixture_directory, program_permission_ledger, read_program,
 };
 use crate::support::run_command;
-use whitefoot::{FragmentGranularity, module_requires_parallel_runtime, split_module};
+use whitefoot::{
+    CompilerLimits, FragmentGranularity, OverlapLowering, SourceInput, compile_with_overlap,
+    module_requires_parallel_runtime, split_module,
+};
 
 /// The recursive corpus program publishes one byte sequence whatever the
 /// recursion budget cuts, and whatever width it was cut for.
@@ -280,6 +283,875 @@ fn a_range_cut_from_a_per_iteration_origin_keeps_every_update() {
     }
 }
 
+/// What the programs below share.
+const ONE_WRITER_ITEMS: &str = r#"struct Pair {
+  left: u64;
+  right: u64;
+}
+
+fn put(out: &u64, value: u64) -> result: unit writes(out) {
+  set out^ = value;
+  return unit;
+}
+
+"#;
+
+/// Loops in which one iteration alone writes a place declared outside them,
+/// by each form a body can write one, and nested loops that write a local
+/// array's elements, with what source order gives for `n = 4096` and
+/// `at = 3000`.
+const ONE_WRITER_LOOPS: [(&str, u64, &str); 21] = [
+    (
+        "element",
+        3000,
+        r#"fn element(n: u64, at: u64) -> result: u64 pure {
+  let cells = array_filled::<u64, 2>(value: 5_u64);
+  for (i in 0_u64..n) {
+    if i == at {
+      set cells[0_u64] = i;
+    }
+  }
+  return cells[0_u64];
+}
+"#,
+    ),
+    (
+        "scalar_set",
+        3000,
+        r#"fn scalar_set(n: u64, at: u64) -> result: u64 pure {
+  let last = 5_u64;
+  for (i in 0_u64..n) {
+    if i == at {
+      set last = i;
+    }
+  }
+  return last;
+}
+"#,
+    ),
+    (
+        "scalar_call",
+        3000,
+        r#"fn scalar_call(n: u64, at: u64) -> result: u64 pure {
+  let last = 5_u64;
+  for (i in 0_u64..n) {
+    if i == at {
+      put(out: &last, value: i);
+    }
+  }
+  return last;
+}
+"#,
+    ),
+    (
+        "field_set",
+        3007,
+        r#"fn field_set(n: u64, at: u64) -> result: u64 pure {
+  let pair = Pair(left: 5_u64, right: 7_u64);
+  for (i in 0_u64..n) {
+    if i == at {
+      set pair.left = i;
+    }
+  }
+  return pair.left +wrap pair.right;
+}
+"#,
+    ),
+    (
+        "field_call",
+        3007,
+        r#"fn field_call(n: u64, at: u64) -> result: u64 pure {
+  let pair = Pair(left: 5_u64, right: 7_u64);
+  for (i in 0_u64..n) {
+    if i == at {
+      put(out: &pair.left, value: i);
+    }
+  }
+  return pair.left +wrap pair.right;
+}
+"#,
+    ),
+    (
+        "summed",
+        6010,
+        r#"fn summed(n: u64, at: u64) -> result: u64 pure {
+  let total = 5_u64;
+  let seen = array_filled::<u64, 1>(value: 0_u64);
+  for (i in 0_u64..n) {
+    if i == at {
+      set total = total +wrap i;
+      set seen[0_u64] = total;
+    }
+  }
+  return total +wrap seen[0_u64];
+}
+"#,
+    ),
+    (
+        "whole_array",
+        3000,
+        r#"fn whole_array(n: u64, at: u64) -> result: u64 pure {
+  let cells = array_filled::<u64, 4>(value: 5_u64);
+  for (i in 0_u64..n) {
+    if i == at {
+      set cells = array_filled::<u64, 4>(value: i);
+    }
+  }
+  return cells[2_u64];
+}
+"#,
+    ),
+    (
+        "exchanged",
+        0,
+        r#"fn exchanged(n: u64, at: u64) -> result: u64 pure {
+  let one = slots_new::<u64, 4>();
+  let two = slots_new::<u64, 4>();
+  place_back(window: &one, value: 5_u64);
+  for (i in 0_u64..n) {
+    if i == at {
+      swap(first: &one, second: &two);
+    }
+  }
+  return one.len;
+}
+"#,
+    ),
+    (
+        "placed",
+        1,
+        r#"fn placed(n: u64, at: u64) -> result: u64 pure {
+  let window = slots_new::<u64, 4>();
+  for (i in 0_u64..n) {
+    if i == at {
+      if window.len < 4_u64 {
+        place_back(window: &window, value: i);
+      }
+    }
+  }
+  return window.len;
+}
+"#,
+    ),
+    (
+        "nested",
+        3002,
+        r#"fn nested(n: u64, at: u64) -> result: u64 pure {
+  let cells = array_filled::<u64, 2>(value: 5_u64);
+  for (r in 0_u64..8_u64) {
+    for (i in 0_u64..n) {
+      if i == at {
+        if r == 2_u64 {
+          set cells[0_u64] = i +wrap r;
+        }
+      }
+    }
+  }
+  return cells[0_u64];
+}
+"#,
+    ),
+    (
+        "nested_call",
+        3002,
+        r#"fn nested_call(n: u64, at: u64) -> result: u64 pure {
+  let last = 5_u64;
+  for (r in 0_u64..8_u64) {
+    for (i in 0_u64..n) {
+      if i == at {
+        if r == 2_u64 {
+          let sum = i +wrap r;
+          put(out: &last, value: sum);
+        }
+      }
+    }
+  }
+  return last;
+}
+"#,
+    ),
+    (
+        "nested_rows",
+        3007,
+        r#"fn nested_rows(n: u64, at: u64) -> result: u64 pure {
+  let cells = array_filled::<u64, 8>(value: 5_u64);
+  for (r in 0_u64..8_u64) {
+    for (i in 0_u64..n) {
+      if i == at {
+        set cells[r] = i +wrap r;
+      }
+    }
+  }
+  return cells[7_u64];
+}
+"#,
+    ),
+    (
+        "loop_in_branch",
+        3007,
+        r#"fn loop_in_branch(n: u64, at: u64) -> result: u64 pure {
+  let cells = array_filled::<u64, 8>(value: 5_u64);
+  for (r in 0_u64..8_u64) {
+    if r == 2_u64 {
+      for (i in 0_u64..8_u64) {
+        set cells[i] = at +wrap i;
+      }
+    }
+  }
+  return cells[7_u64];
+}
+"#,
+    ),
+    (
+        "nested_field",
+        3009,
+        r#"fn nested_field(n: u64, at: u64) -> result: u64 pure {
+  let pair = Pair(left: 5_u64, right: 7_u64);
+  for (r in 0_u64..8_u64) {
+    for (i in 0_u64..n) {
+      if i == at {
+        if r == 2_u64 {
+          let sum = i +wrap r;
+          put(out: &pair.left, value: sum);
+        }
+      }
+    }
+  }
+  return pair.left +wrap pair.right;
+}
+"#,
+    ),
+    (
+        "nested_box",
+        3002,
+        r#"fn nested_box(n: u64, at: u64) -> result: u64 pure {
+  let cell = box_new::<u64>(value: 5_u64);
+  for (r in 0_u64..8_u64) {
+    for (i in 0_u64..n) {
+      if i == at {
+        if r == 2_u64 {
+          set cell.inner = i +wrap r;
+        }
+      }
+    }
+  }
+  return cell.inner;
+}
+"#,
+    ),
+    (
+        "nested_run",
+        3007,
+        r#"fn nested_run(n: u64, at: u64) -> result: u64 pure {
+  let cells = box_array_filled::<u64>(count: 8_u64, value: 5_u64);
+  for (r in 0_u64..8_u64) {
+    for (i in 0_u64..n) {
+      if i == at {
+        set cells.inner[r] = i +wrap r;
+      }
+    }
+  }
+  return cells.inner[7_u64];
+}
+"#,
+    ),
+    (
+        "nested_window",
+        1,
+        r#"fn nested_window(n: u64, at: u64) -> result: u64 pure {
+  let window = slots_new::<u64, 4>();
+  for (r in 0_u64..8_u64) {
+    for (i in 0_u64..n) {
+      if i == at {
+        if r == 2_u64 {
+          if window.len < 4_u64 {
+            place_back(window: &window, value: i);
+          }
+        }
+      }
+    }
+  }
+  return window.len;
+}
+"#,
+    ),
+    (
+        "three_deep",
+        3008,
+        r#"fn three_deep(n: u64, at: u64) -> result: u64 pure {
+  let cells = array_filled::<u64, 8>(value: 5_u64);
+  for (q in 0_u64..4_u64) {
+    for (r in 0_u64..8_u64) {
+      for (i in 0_u64..n) {
+        if i == at {
+          if q == 1_u64 {
+            let sum = i +wrap r;
+            set cells[r] = sum +wrap q;
+          }
+        }
+      }
+    }
+  }
+  return cells[7_u64];
+}
+"#,
+    ),
+    (
+        "grid_local",
+        14,
+        r#"fn grid_local(n: u64, at: u64) -> result: u64 pure {
+  let row = array_filled::<u64, 8>(value: 5_u64);
+  let cells = array_filled::<Array<u64, 8>, 8>(value: row);
+  for (r in 0_u64..8_u64) {
+    for (i in 0_u64..8_u64) {
+      set cells[r][i] = r +wrap i;
+    }
+  }
+  return cells[7_u64][7_u64];
+}
+"#,
+    ),
+    (
+        "grid_after",
+        14,
+        r#"fn grid_after(n: u64, at: u64) -> result: u64 pure {
+  let row = array_filled::<u64, 8>(value: 5_u64);
+  let cells = array_filled::<Array<u64, 8>, 8>(value: row);
+  for (r in 0_u64..8_u64) {
+    for (i in 0_u64..8_u64) {
+      set cells[r][i] = r +wrap i;
+    }
+    let extra = r +wrap 1_u64;
+  }
+  return cells[7_u64][7_u64];
+}
+"#,
+    ),
+    (
+        "straight_i",
+        7,
+        r#"fn straight_i(n: u64, at: u64) -> result: u64 pure {
+  let cells = array_filled::<u64, 8>(value: 5_u64);
+  for (r in 0_u64..8_u64) {
+    for (i in 0_u64..8_u64) {
+      if r == 2_u64 {
+        set cells[i] = i;
+      }
+    }
+  }
+  return cells[7_u64];
+}
+"#,
+    ),
+];
+
+/// Loops in which one iteration alone changes which storage a local `Box`
+/// owns: by an exchange, in the body, through a reference variable or in a
+/// function it calls, and by a growth that may move the storage. The owner
+/// may lie in a struct or another `Box`, stand beside a sum, or be read or
+/// counted through by inner loops after the change, or change in an inner loop
+/// that also sums or counts. `box_placed` changes only what the owner points
+/// to, and `counted_in_a_branch` counts into an array one iteration owns.
+const OWNER_LOOPS: [(&str, u64, &str); 21] = [
+    (
+        "box_swapped",
+        9,
+        r#"fn box_swapped(n: u64, at: u64) -> result: u64 pure {
+  let one = box_new::<u64>(value: 5_u64);
+  let two = box_new::<u64>(value: 9_u64);
+  for (i in 0_u64..n) {
+    if i == at {
+      swap(first: &one, second: &two);
+    }
+  }
+  return one.inner;
+}
+"#,
+    ),
+    (
+        "box_certified",
+        9,
+        r#"fn box_certified(n: u64, at: u64) -> result: u64 pure {
+  let one = box_new::<u64>(value: 5_u64);
+  let two = box_new::<u64>(value: 9_u64);
+  for (
+    i in 0_u64..n,
+    apart(a, b) {
+    }
+  ) {
+    if i == at {
+      swap(first: &one, second: &two);
+    }
+  }
+  return one.inner;
+}
+"#,
+    ),
+    (
+        "box_aliased",
+        9,
+        r#"fn box_aliased(n: u64, at: u64) -> result: u64 pure {
+  let one = box_new::<u64>(value: 5_u64);
+  let two = box_new::<u64>(value: 9_u64);
+  let named = &one;
+  for (i in 0_u64..n) {
+    if i == at {
+      swap(first: named, second: &two);
+    }
+  }
+  return one.inner;
+}
+"#,
+    ),
+    (
+        "box_traded",
+        9,
+        r#"fn trade(one: &Box<u64>, two: &Box<u64>) -> result: unit writes(one), writes(two) {
+  swap(first: one, second: two);
+  return unit;
+}
+
+fn box_traded(n: u64, at: u64) -> result: u64 pure {
+  let one = box_new::<u64>(value: 5_u64);
+  let two = box_new::<u64>(value: 9_u64);
+  for (i in 0_u64..n) {
+    if i == at {
+      trade(one: &one, two: &two);
+    }
+  }
+  return one.inner;
+}
+"#,
+    ),
+    (
+        "run_swapped",
+        9,
+        r#"fn run_swapped(n: u64, at: u64) -> result: u64 pure {
+  let one = box_array_filled::<u64>(count: 8_u64, value: 5_u64);
+  let two = box_array_filled::<u64>(count: 8_u64, value: 9_u64);
+  for (i in 0_u64..n) {
+    if i == at {
+      swap(first: &one, second: &two);
+    }
+  }
+  if 3_u64 < one.inner.len {
+    return one.inner[3_u64];
+  }
+  return 1_u64;
+}
+"#,
+    ),
+    (
+        "box_grown",
+        64,
+        r#"fn box_grown(n: u64, at: u64) -> result: u64 pure {
+  let small = box_slots_new::<u64>(capacity: 1_u64);
+  for (i in 0_u64..n) {
+    if i == at {
+      if small.inner.cap <= 64_u64 {
+        grow(cell: &small, capacity: 64_u64);
+      }
+    }
+  }
+  return small.inner.cap;
+}
+"#,
+    ),
+    (
+        "nested_swapped",
+        9,
+        r#"fn nested_swapped(n: u64, at: u64) -> result: u64 pure {
+  let one = box_new::<u64>(value: 5_u64);
+  let two = box_new::<u64>(value: 9_u64);
+  for (r in 0_u64..8_u64) {
+    for (i in 0_u64..n) {
+      if i == at {
+        if r == 2_u64 {
+          swap(first: &one, second: &two);
+        }
+      }
+    }
+  }
+  return one.inner;
+}
+"#,
+    ),
+    (
+        "swapped_then_read",
+        18,
+        r#"fn swapped_then_read(n: u64, at: u64) -> result: u64 pure {
+  let one = box_new::<u64>(value: 5_u64);
+  let two = box_new::<u64>(value: 9_u64);
+  let cells = array_filled::<u64, 8>(value: 0_u64);
+  for (r in 0_u64..8_u64) {
+    if r == 2_u64 {
+      swap(first: &one, second: &two);
+      for (i in 0_u64..8_u64) {
+        set cells[i] = one.inner;
+      }
+    }
+  }
+  return cells[7_u64] +wrap one.inner;
+}
+"#,
+    ),
+    (
+        "run_swapped_then_read",
+        9,
+        r#"fn run_swapped_then_read(n: u64, at: u64) -> result: u64 pure {
+  let one = box_array_filled::<u64>(count: 8_u64, value: 5_u64);
+  let two = box_array_filled::<u64>(count: 8_u64, value: 9_u64);
+  let cells = array_filled::<u64, 8>(value: 0_u64);
+  for (r in 0_u64..8_u64) {
+    if r == 2_u64 {
+      swap(first: &one, second: &two);
+      for (i in 0_u64..8_u64) {
+        if i < one.inner.len {
+          set cells[i] = one.inner[i];
+        }
+      }
+    }
+  }
+  return cells[7_u64];
+}
+"#,
+    ),
+    (
+        "swapped_beside_a_sum",
+        4105,
+        r#"fn swapped_beside_a_sum(n: u64, at: u64) -> result: u64 pure {
+  let one = box_new::<u64>(value: 5_u64);
+  let two = box_new::<u64>(value: 9_u64);
+  let total = 0_u64;
+  for (i in 0_u64..n) {
+    if i == at {
+      swap(first: &one, second: &two);
+    }
+    set total = total +wrap 1_u64;
+  }
+  return total +wrap one.inner;
+}
+"#,
+    ),
+    (
+        "swapped_in_a_struct",
+        9,
+        r#"struct Holder {
+  tag: u64;
+  cell: Box<u64>;
+}
+
+fn swapped_in_a_struct(n: u64, at: u64) -> result: u64 pure {
+  let first = box_new::<u64>(value: 5_u64);
+  let holder = Holder(tag: 1_u64, cell: move first);
+  let two = box_new::<u64>(value: 9_u64);
+  for (i in 0_u64..n) {
+    if i == at {
+      swap(first: &holder.cell, second: &two);
+    }
+  }
+  return holder.cell.inner;
+}
+"#,
+    ),
+    (
+        "swapped_in_a_box",
+        9,
+        r#"fn swapped_in_a_box(n: u64, at: u64) -> result: u64 pure {
+  let first = box_new::<u64>(value: 5_u64);
+  let holder = box_new::<Box<u64>>(value: move first);
+  let two = box_new::<u64>(value: 9_u64);
+  for (i in 0_u64..n) {
+    if i == at {
+      swap(first: &holder.inner, second: &two);
+    }
+  }
+  return holder.inner.inner;
+}
+"#,
+    ),
+    (
+        "swapped_through_either",
+        9,
+        r#"fn swapped_through_either(n: u64, at: u64) -> result: u64 pure {
+  let one = box_new::<u64>(value: 5_u64);
+  let two = box_new::<u64>(value: 9_u64);
+  let three = box_new::<u64>(value: 7_u64);
+  let named = &three;
+  if at < n {
+    set named = &one;
+  }
+  for (i in 0_u64..n) {
+    if i == at {
+      swap(first: named, second: &two);
+    }
+  }
+  return one.inner;
+}
+"#,
+    ),
+    (
+        "nested_run_swapped",
+        9,
+        r#"fn nested_run_swapped(n: u64, at: u64) -> result: u64 pure {
+  let one = box_array_filled::<u64>(count: 8_u64, value: 5_u64);
+  let two = box_array_filled::<u64>(count: 8_u64, value: 9_u64);
+  for (r in 0_u64..8_u64) {
+    for (i in 0_u64..n) {
+      if i == at {
+        if r == 2_u64 {
+          swap(first: &one, second: &two);
+        }
+      }
+    }
+  }
+  if 3_u64 < one.inner.len {
+    return one.inner[3_u64];
+  }
+  return 1_u64;
+}
+"#,
+    ),
+    (
+        "swapped_then_counted",
+        521,
+        r#"fn swapped_then_counted(n: u64, at: u64) -> result: u64 pure {
+  let one = box_array_filled::<u64>(count: 8_u64, value: 5_u64);
+  let two = box_array_filled::<u64>(count: 8_u64, value: 9_u64);
+  for (r in 0_u64..8_u64) {
+    if r == 2_u64 {
+      swap(first: &one, second: &two);
+      if 8_u64 <= one.inner.len {
+        for (i in 0_u64..n) {
+          let bucket = i % 8_u64;
+          set one.inner[bucket] = one.inner[bucket] +wrap 1_u64;
+        }
+      }
+    }
+  }
+  if 3_u64 < one.inner.len {
+    return one.inner[3_u64];
+  }
+  return 1_u64;
+}
+"#,
+    ),
+    (
+        "swapped_above_two",
+        18,
+        r#"fn swapped_above_two(n: u64, at: u64) -> result: u64 pure {
+  let one = box_new::<u64>(value: 5_u64);
+  let two = box_new::<u64>(value: 9_u64);
+  let cells = array_filled::<u64, 8>(value: 0_u64);
+  for (q in 0_u64..4_u64) {
+    if q == 1_u64 {
+      swap(first: &one, second: &two);
+      for (r in 0_u64..8_u64) {
+        for (i in 0_u64..n) {
+          if i == at {
+            set cells[r] = one.inner;
+          }
+        }
+      }
+    }
+  }
+  return cells[7_u64] +wrap one.inner;
+}
+"#,
+    ),
+    (
+        "box_placed",
+        1,
+        r#"fn box_placed(n: u64, at: u64) -> result: u64 pure {
+  let small = box_slots_new::<u64>(capacity: 4_u64);
+  for (i in 0_u64..n) {
+    if i == at {
+      if small.inner.len < small.inner.cap {
+        place_back(window: &small.inner, value: i);
+      }
+    }
+  }
+  return small.inner.len;
+}
+"#,
+    ),
+    (
+        "swapped_then_summed",
+        36873,
+        r#"fn swapped_then_summed(n: u64, at: u64) -> result: u64 pure {
+  let one = box_new::<u64>(value: 5_u64);
+  let two = box_new::<u64>(value: 9_u64);
+  let total = 0_u64;
+  for (r in 0_u64..8_u64) {
+    if r == 2_u64 {
+      swap(first: &one, second: &two);
+      for (i in 0_u64..n) {
+        set total = total +wrap one.inner;
+      }
+    }
+  }
+  return total +wrap one.inner;
+}
+"#,
+    ),
+    (
+        "counted_in_a_branch",
+        512,
+        r#"fn counted_in_a_branch(n: u64, at: u64) -> result: u64 pure {
+  let hist = array_filled::<u64, 8>(value: 0_u64);
+  for (r in 0_u64..8_u64) {
+    if r == 2_u64 {
+      for (i in 0_u64..n) {
+        let bucket = i % 8_u64;
+        set hist[bucket] = hist[bucket] +wrap 1_u64;
+      }
+    }
+  }
+  return hist[3_u64];
+}
+"#,
+    ),
+    (
+        "counted_and_swapped",
+        4105,
+        r#"fn counted_and_swapped(n: u64, at: u64) -> result: u64 pure {
+  let one = box_new::<u64>(value: 5_u64);
+  let two = box_new::<u64>(value: 9_u64);
+  let hist = array_filled::<u64, 8>(value: 0_u64);
+  for (r in 0_u64..8_u64) {
+    for (i in 0_u64..n) {
+      let bucket = i % 8_u64;
+      set hist[bucket] = hist[bucket] +wrap 1_u64;
+      if i == at {
+        if r == 2_u64 {
+          swap(first: &one, second: &two);
+        }
+      }
+    }
+  }
+  return hist[3_u64] +wrap one.inner;
+}
+"#,
+    ),
+    (
+        "summed_and_swapped",
+        32777,
+        r#"fn summed_and_swapped(n: u64, at: u64) -> result: u64 pure {
+  let one = box_new::<u64>(value: 5_u64);
+  let two = box_new::<u64>(value: 9_u64);
+  let total = 0_u64;
+  for (r in 0_u64..8_u64) {
+    for (i in 0_u64..n) {
+      set total = total +wrap 1_u64;
+      if i == at {
+        if r == 2_u64 {
+          swap(first: &one, second: &two);
+        }
+      }
+    }
+  }
+  return total +wrap one.inner;
+}
+"#,
+    ),
+];
+
+/// The program that runs `loops`: its status is one past the position of the
+/// first whose result is not the one source order gives.
+fn one_writer_program(loops: &[&(&str, u64, &str)]) -> String {
+    let mut program = ONE_WRITER_ITEMS.to_owned();
+    let mut main = String::from("fn main() -> status: std::process::ExitStatus pure {\n");
+    for (at, (name, expected, source)) in (1..).zip(loops) {
+        program.push_str(source);
+        program.push('\n');
+        main.push_str(&format!(
+            "  let v{at} = {name}(n: 4096_u64, at: 3000_u64);\n  if v{at} != {expected}_u64 {{\n    return std::process::exit_status(code: {at}_u8);\n  }}\n"
+        ));
+    }
+    program + &main + "  return std::process::exit_status(code: 0_u8);\n}\n"
+}
+
+/// [PAR-1, PAR-2] two iterations with `i == at` cannot both be, so these loops
+/// may overlap. Each compiles with that lowering, and every place then holds
+/// what source order leaves in it: a leaf of a split must not keep the write
+/// to itself. Those that compile alone still run beside one that does not.
+#[test]
+fn the_write_only_one_iteration_makes_outlives_a_split_loop() {
+    let mut wrong = Vec::new();
+    let mut compiled = Vec::new();
+    for item in &ONE_WRITER_LOOPS {
+        let source = one_writer_program(&[item]);
+        match compile_with_overlap(
+            &[SourceInput::new("one_writer.wf", source.as_bytes())],
+            CompilerLimits::default(),
+            OverlapLowering::OnWithCallGrain,
+        ) {
+            Ok(_) => compiled.push(item),
+            Err(failure) => wrong.push(format!("{} does not compile: {failure}", item.0)),
+        }
+    }
+    let source = one_writer_program(&compiled);
+    let module = super::support::compile_sources_with_cli_parallel_defaults(&[(
+        "one_writer.wf",
+        source.as_bytes(),
+    )]);
+    for name in [
+        "element",
+        "scalar_call",
+        "field_call",
+        "exchanged",
+        "placed",
+    ] {
+        if !definition(&module, name).contains("@wf__par_split_") {
+            wrong.push(format!("{name} is not split"));
+        }
+    }
+    let program = build_program(&module);
+    for workers in ["1", "4"] {
+        let output = program.run_with_settings(Some(workers), &[("WF_SPLIT_WORK", "1")]);
+        if output.status.code() != Some(0) || !output.stderr.is_empty() {
+            let names = compiled.iter().map(|item| item.0).collect::<Vec<_>>();
+            wrong.push(format!("workers={workers}, of {names:?}: {output:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// [PAR-1, PAR-2] as the test above, for the owner of a `Box`: a leaf that
+/// holds the owner as a value must not keep the change of it, or the function
+/// goes on with storage it no longer owns. Each loop must be split, or it
+/// would run in order and show nothing. Each runs in a process of its own, so
+/// that one that ends it hides no other.
+#[test]
+fn the_box_only_one_iteration_changes_is_the_one_the_function_goes_on_with() {
+    let mut wrong = Vec::new();
+    for item in &OWNER_LOOPS {
+        let source = one_writer_program(&[item]);
+        let module = match compile_with_overlap(
+            &[SourceInput::new("owner.wf", source.as_bytes())],
+            CompilerLimits::default(),
+            OverlapLowering::OnWithCallGrain,
+        ) {
+            Ok(module) => crate::support::sanitized(module),
+            Err(failure) => {
+                wrong.push(format!("{} does not compile: {failure}", item.0));
+                continue;
+            }
+        };
+        if !definition(&module, item.0).contains("@wf__par_split_") {
+            wrong.push(format!("{} is not split", item.0));
+        }
+        let program = build_program(&module);
+        for workers in ["1", "4"] {
+            let output = program.run_with_settings(Some(workers), &[("WF_SPLIT_WORK", "1")]);
+            if output.status.code() != Some(0) || !output.stderr.is_empty() {
+                wrong.push(format!("{}, workers={workers}: {output:?}", item.0));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 /// Loops and calls over the elements of one `s.all`: a map through a run
 /// formed before the loop and one formed in each round, and two calls on
 /// disjoint ranges. The segments have unequal lengths
@@ -390,7 +1262,11 @@ fn loops_and_calls_over_one_run_of_all_segments_keep_their_results() {
     ));
     for workers in ["1", "2", "4", "8"] {
         let output = parallel.run_with_workers(Some(workers));
-        assert_eq!(output.status.code(), Some(0), "workers={workers}: {output:?}");
+        assert_eq!(
+            output.status.code(),
+            Some(0),
+            "workers={workers}: {output:?}"
+        );
         assert!(output.stderr.is_empty(), "workers={workers}: {output:?}");
     }
 }
@@ -560,9 +1436,9 @@ fn full_helper_guard_callbacks_admit_relevant_writes_on_one_driver_and_on_two() 
     let registration = fragments
         .iter()
         .find(|fragment| {
-            fragment.lines().any(|line| {
-                line.contains("store ptr @") && line.contains(".wake_filter,")
-            })
+            fragment
+                .lines()
+                .any(|line| line.contains("store ptr @") && line.contains(".wake_filter,"))
         })
         .expect("one fragment registers the full guard callback");
     let adapter_symbol = registration
@@ -599,7 +1475,11 @@ fn full_helper_guard_callbacks_admit_relevant_writes_on_one_driver_and_on_two() 
     let program = build_program(&llvm);
     for drivers in ["1", "2"] {
         let output = program.run_with_settings(None, &[("WF_DRIVERS", drivers)]);
-        assert_eq!(output.status.code(), Some(0), "drivers {drivers}: {output:?}");
+        assert_eq!(
+            output.status.code(),
+            Some(0),
+            "drivers {drivers}: {output:?}"
+        );
         assert!(output.stdout.is_empty(), "drivers {drivers}: {output:?}");
         assert!(output.stderr.is_empty(), "drivers {drivers}: {output:?}");
     }
@@ -653,14 +1533,21 @@ uint64_t wf__monitor_clock_ns(void) { return 1; }
             .lines()
             .filter_map(|line| line.strip_prefix("guard_counters,"))
             .collect::<Vec<_>>();
-        assert_eq!(reports.len(), 1, "{mode}: one real counter report: {stderr}");
+        assert_eq!(
+            reports.len(),
+            1,
+            "{mode}: one real counter report: {stderr}"
+        );
         let counters = reports[0]
             .split(',')
             .map(|field| field.parse::<u64>().expect("guard counter is an integer"))
             .collect::<Vec<_>>();
         assert_eq!(counters.len(), 4, "{mode}: counter report shape: {stderr}");
         assert_eq!(counters[1], 0, "{mode}: no false re-parks: {stderr}");
-        assert_eq!(counters[0], 1, "{mode}: only the final write wakes: {stderr}");
+        assert_eq!(
+            counters[0], 1,
+            "{mode}: only the final write wakes: {stderr}"
+        );
     }
 }
 
@@ -726,8 +1613,7 @@ fn contexts_take_turns_appending_to_one_parked_file() {
             for record in log.chunks(5) {
                 let letter = record[0];
                 assert!(
-                    matches!(letter, b'a'..=b'c')
-                        && record == [letter, b'(', letter, b')', b'\n'],
+                    matches!(letter, b'a'..=b'c') && record == [letter, b'(', letter, b')', b'\n'],
                     "drivers {drivers}, round {round}: a record that two writers shared: {record:?}"
                 );
                 counts[usize::from(letter - b'a')] += 1;
@@ -947,6 +1833,26 @@ fn indexed_histogram_and_extrema_preserve_sequential_results() {
     }
 }
 
+/// [PAR-1, WAIT-2] an outer loop whose iterations own their elements overlaps
+/// together with its inner accumulations, under each of the eleven admitted
+/// operations, in the storage and call shapes the program names, with dense
+/// private cells and with private copies of the owner. The program compares
+/// with values from arithmetic, so no sequential build is needed beside it, and
+/// its exit code names the first wrong shape. A join that writes an element its
+/// leaf left alone gives a wrong value only in some runs; the ThreadSanitizer
+/// run of the corpus is to report the race.
+#[test]
+fn nested_accumulations_of_every_operation_keep_their_values() {
+    let program = build_program(&compile_program_with_overlap(
+        "parallel/nested_indexed_rows.wf",
+    ));
+    for workers in ["1", "4"] {
+        let output = program.run_with_workers(Some(workers));
+        assert_eq!(output.status.code(), Some(0), "{workers}: {output:?}");
+        assert!(output.stderr.is_empty(), "{workers}: {output:?}");
+    }
+}
+
 /// [SHARE-3, WAIT-2] a statement that writes a map wakes the guards on it,
 /// however it writes. In forms 0 to 3 two contexts take turns by a value they
 /// add to below an entry's payload, holding the map whole: the match stands in
@@ -964,9 +1870,16 @@ fn writes_below_an_entry_of_a_map_held_whole_wake_its_guards() {
     for form in 0..17 {
         let arguments = vec![b"form".as_slice(); form];
         for drivers in ["1", "4"] {
-            let output = program.run_with_settings_and_arguments(None, &[("WF_DRIVERS", drivers)], &arguments);
+            let output = program.run_with_settings_and_arguments(
+                None,
+                &[("WF_DRIVERS", drivers)],
+                &arguments,
+            );
             if output.status.code() != Some(0) {
-                failed.push(format!("form {form}, drivers {drivers}: {:?}", output.status));
+                failed.push(format!(
+                    "form {form}, drivers {drivers}: {:?}",
+                    output.status
+                ));
             }
         }
     }
@@ -993,14 +1906,21 @@ fn reads_of_a_map_wake_no_guard() {
     let mut woken = Vec::new();
     for form in 0..6 {
         let arguments = vec![b"form".as_slice(); form];
-        let output = program.run_with_settings_and_arguments(None, &[("WF_DRIVERS", "1")], &arguments);
+        let output =
+            program.run_with_settings_and_arguments(None, &[("WF_DRIVERS", "1")], &arguments);
         assert_eq!(output.status.code(), Some(0), "form {form}: {output:?}");
         let stderr = String::from_utf8(output.stderr).expect("guard counters are UTF-8");
         let counters = stderr
             .lines()
             .find_map(|line| line.strip_prefix("guard_counters,"))
             .expect("the bridge reports its guard counters");
-        woken.push(counters.split(',').next().expect("the count of woken guards").to_owned());
+        woken.push(
+            counters
+                .split(',')
+                .next()
+                .expect("the count of woken guards")
+                .to_owned(),
+        );
     }
     assert_eq!(
         woken,
@@ -1016,7 +1936,9 @@ fn reads_of_a_map_wake_no_guard() {
 #[test]
 fn a_split_loop_in_a_statement_reads_under_its_locks() {
     let parallel = build_program(&compile_program_with_overlap("split_loop_in_statement.wf"));
-    let sequential = build_program(&compile_program_without_overlap("split_loop_in_statement.wf"));
+    let sequential = build_program(&compile_program_without_overlap(
+        "split_loop_in_statement.wf",
+    ));
     for (build, program, drivers) in [
         ("parallel", &parallel, "1"),
         ("parallel", &parallel, "2"),
@@ -1024,8 +1946,15 @@ fn a_split_loop_in_a_statement_reads_under_its_locks() {
     ] {
         let settings = [("WF_SPLIT_WORK", "1"), ("WF_DRIVERS", drivers)];
         let output = program.run_with_settings(Some("4"), &settings);
-        assert_eq!(output.status.code(), Some(0), "{build}, drivers {drivers}: {output:?}");
-        assert!(output.stderr.is_empty(), "{build}, drivers {drivers}: {output:?}");
+        assert_eq!(
+            output.status.code(),
+            Some(0),
+            "{build}, drivers {drivers}: {output:?}"
+        );
+        assert!(
+            output.stderr.is_empty(),
+            "{build}, drivers {drivers}: {output:?}"
+        );
     }
 }
 
@@ -1035,7 +1964,12 @@ fn definition<'module>(module: &'module str, name: &str) -> &'module str {
     let start = module
         .match_indices("\ndefine ")
         .map(|(at, _)| at + 1)
-        .find(|at| module[*at..].lines().next().is_some_and(|line| line.contains(&symbol)))
+        .find(|at| {
+            module[*at..]
+                .lines()
+                .next()
+                .is_some_and(|line| line.contains(&symbol))
+        })
         .unwrap_or_else(|| panic!("the module defines {name}"));
     let length = module[start..].find("\n}").expect("a definition ends");
     &module[start..start + length]
@@ -1056,8 +1990,14 @@ fn failed_forms(program: &str, parallel: &str, forms: usize) -> Vec<String> {
             let output = program.run_with_settings_and_arguments(Some("4"), &settings, &arguments);
             if output.status.code() != Some(0) || !output.stderr.is_empty() {
                 let stderr = String::from_utf8_lossy(&output.stderr);
-                let report = stderr.lines().find(|line| line.starts_with("SUMMARY")).unwrap_or_default();
-                failed.push(format!("form {form}, {build}: {:?} {report}", output.status));
+                let report = stderr
+                    .lines()
+                    .find(|line| line.starts_with("SUMMARY"))
+                    .unwrap_or_default();
+                failed.push(format!(
+                    "form {form}, {build}: {:?} {report}",
+                    output.status
+                ));
             }
         }
     }
@@ -1073,7 +2013,13 @@ fn failed_forms(program: &str, parallel: &str, forms: usize) -> Vec<String> {
 fn a_statement_locks_what_its_split_loop_is_the_first_to_use() {
     let parallel = compile_program_with_overlap("split_loop_locks.wf");
     let mut unlocked = Vec::new();
-    for name in ["one_object", "one_map", "two_maps", "nested_loop", "in_branch"] {
+    for name in [
+        "one_object",
+        "one_map",
+        "two_maps",
+        "nested_loop",
+        "in_branch",
+    ] {
         let split = format!("@wf__par_split_{name}");
         let (before, _) = definition(&parallel, name)
             .split_once(&split)
@@ -1107,9 +2053,27 @@ fn a_statement_locks_what_its_split_loop_is_the_first_to_use() {
 fn a_whole_map_read_runs_beside_no_selection_that_writes() {
     let parallel = compile_program_with_overlap("read_beside_selection.wf");
     let failed = failed_forms("read_beside_selection.wf", &parallel, 6);
-    let handed_out = ["beside_count", "beside_scan", "beside_key_set", "around_written", "around_read", "before_named"]
-        .map(|name| (name, definition(&parallel, name).matches("@wf__par_acquire_lane(").count()));
-    assert!(failed.is_empty(), "handed out: {handed_out:?}\n{}", failed.join("\n"));
+    let handed_out = [
+        "beside_count",
+        "beside_scan",
+        "beside_key_set",
+        "around_written",
+        "around_read",
+        "before_named",
+    ]
+    .map(|name| {
+        (
+            name,
+            definition(&parallel, name)
+                .matches("@wf__par_acquire_lane(")
+                .count(),
+        )
+    });
+    assert!(
+        failed.is_empty(),
+        "handed out: {handed_out:?}\n{}",
+        failed.join("\n")
+    );
     assert_eq!(
         handed_out,
         [
@@ -1125,7 +2089,10 @@ fn a_whole_map_read_runs_beside_no_selection_that_writes() {
 
 /// The functions `names` of the module `parallel`, each with whether it hands
 /// a loop of its own out in parts.
-fn split_loops<const N: usize>(parallel: &str, names: [&'static str; N]) -> [(&'static str, bool); N] {
+fn split_loops<const N: usize>(
+    parallel: &str,
+    names: [&'static str; N],
+) -> [(&'static str, bool); N] {
     names.map(|name| (name, definition(parallel, name).contains("@wf__par_split_")))
 }
 
@@ -1163,7 +2130,14 @@ fn loops_over_a_window_of_key_sets_give_the_sequential_result() {
     let failed = failed_forms("key_set_window_loops.wf", &parallel, 3);
     let split = split_loops(&parallel, ["own_set", "last_set", "read_own_set"]);
     assert!(failed.is_empty(), "split: {split:?}\n{}", failed.join("\n"));
-    assert_eq!(split, [("own_set", true), ("last_set", false), ("read_own_set", true)]);
+    assert_eq!(
+        split,
+        [
+            ("own_set", true),
+            ("last_set", false),
+            ("read_own_set", true)
+        ]
+    );
 }
 
 /// Whether the function `name` of `module` takes a lock before its split
@@ -1172,9 +2146,15 @@ fn locks_before_split(module: &str, name: &str) -> bool {
     let (before, _) = definition(module, name)
         .split_once("@wf__par_split_")
         .unwrap_or_else(|| panic!("{name}'s loop is split"));
-    ["shared_acquire(", "shared_take(", "table_hold_take(", "atomic_group_acquire(", "atomic_group_take("]
-        .iter()
-        .any(|lock| before.contains(&format!("@wf__{lock}")))
+    [
+        "shared_acquire(",
+        "shared_take(",
+        "table_hold_take(",
+        "atomic_group_acquire(",
+        "atomic_group_take(",
+    ]
+    .iter()
+    .any(|lock| before.contains(&format!("@wf__{lock}")))
 }
 
 /// [SHARE-3, PAR-2] the lock comes before the split loop also where the loop
@@ -1185,11 +2165,26 @@ fn locks_before_split(module: &str, name: &str) -> bool {
 fn a_statement_holds_what_a_writing_or_guarded_split_loop_first_uses() {
     let parallel = compile_program_with_overlap("split_loop_first_uses.wf");
     let failed = failed_forms("split_loop_first_uses.wf", &parallel, 5);
-    let locked = ["write_cells", "after_exit"].map(|name| (name, locks_before_split(&parallel, name)));
-    let split = split_loops(&parallel, ["guarded_gate", "guarded_entry", "key_set_entries"]);
-    assert!(failed.is_empty(), "locked: {locked:?}, split: {split:?}\n{}", failed.join("\n"));
+    let locked =
+        ["write_cells", "after_exit"].map(|name| (name, locks_before_split(&parallel, name)));
+    let split = split_loops(
+        &parallel,
+        ["guarded_gate", "guarded_entry", "key_set_entries"],
+    );
+    assert!(
+        failed.is_empty(),
+        "locked: {locked:?}, split: {split:?}\n{}",
+        failed.join("\n")
+    );
     assert_eq!(locked, [("write_cells", true), ("after_exit", true)]);
-    assert_eq!(split, [("guarded_gate", true), ("guarded_entry", true), ("key_set_entries", true)]);
+    assert_eq!(
+        split,
+        [
+            ("guarded_gate", true),
+            ("guarded_entry", true),
+            ("key_set_entries", true)
+        ]
+    );
 }
 
 /// [SHARE-2, SHARE-3, PAR-2] loops over entries: of two maps in a loop in
@@ -1200,7 +2195,15 @@ fn a_statement_holds_what_a_writing_or_guarded_split_loop_first_uses() {
 fn split_loops_over_entries_give_the_sequential_result() {
     let parallel = compile_program_with_overlap("split_loop_entries.wf");
     let failed = failed_forms("split_loop_entries.wf", &parallel, 4);
-    let split = split_loops(&parallel, ["entries_in_branch", "total_nested", "fill_beside_other", "fill_beside_same"]);
+    let split = split_loops(
+        &parallel,
+        [
+            "entries_in_branch",
+            "total_nested",
+            "fill_beside_other",
+            "fill_beside_same",
+        ],
+    );
     assert!(failed.is_empty(), "split: {split:?}\n{}", failed.join("\n"));
     assert_eq!(
         split,
@@ -1234,10 +2237,17 @@ fn a_selection_writes_only_where_no_reader_of_the_map_runs() {
         (name, body.matches("@wf__par_acquire_lane(").count(), writes)
     });
     let split = split_loops(&parallel, ["looked_up_in_rounds"]);
-    assert!(failed.is_empty(), "handed out: {selections:?}, split: {split:?}\n{}", failed.join("\n"));
+    assert!(
+        failed.is_empty(),
+        "handed out: {selections:?}, split: {split:?}\n{}",
+        failed.join("\n")
+    );
     assert_eq!(
         selections,
-        [("beside_named", 0, vec![true, true]), ("beside_two", 2, vec![false, false, true])]
+        [
+            ("beside_named", 0, vec![true, true]),
+            ("beside_two", 2, vec![false, false, true])
+        ]
     );
     assert_eq!(split, [("looked_up_in_rounds", true)]);
 }

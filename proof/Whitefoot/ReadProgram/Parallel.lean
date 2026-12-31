@@ -1,8 +1,6 @@
 module
 
-public import Whitefoot.ReadProgram.ParallelTransfers
-public import Whitefoot.ReadProgram.Apart
-public import Whitefoot.ReadProgram.ParallelAccess
+public import Whitefoot.ReadProgram.Parallel.Defs
 public import Whitefoot.SafetyProof.MemberActions
 
 /-! Chapter 12 on the expanded program. The sites are chosen before the
@@ -13,130 +11,6 @@ of the very code whose launches and nodes are read here. -/
 
 
 namespace Kernel.ReadProgram
-
-def programSites (b : Built) (o : Outer) : List SourceSite :=
-  let prm := rowInputs b o (selectedOf b)
-  if prm.boundaries.isSome then sitesOf prm b.source else []
-
-theorem Points.readerSame (ps : Points) (R : Reader) (src : SourceProgram) :
-    ∀ p i j, ps.code.nodeOf ps.bodies p = some (i,j) →
-      ((ps.sourcePoint i j).bind fun pt => R.stateAt src (SPt.of pt)) = R.stateAt src (SPt.of p) :=
-  fun _ _ _ node => ps.stateAt (statesOf (R.symbolic src) (R.derives src)) node
-
-structure Parallel where
-  built : Built
-  outer : Outer
-  calls : CallReading
-  loops : Certificates
-  unread : List ReadRecords.Unread
-
-namespace Parallel
-
-variable (r : Parallel)
-def code := r.calls.points.code
-def input := chapterInput r.built r.outer r.code.base.params
-def params := stateParams r.built r.outer r.code.base.params r.input
-def symbolic := srcCode r.code.base.params r.params r.built.source
-def views := r.code.launchView
-def certified := r.loops.entries.map Prod.snd
-def judges := judgesOf r.code.base.params r.code.base.source (MemberEntry.table r.code)
-  (r.loops.entries.map Prod.fst ++ r.code.sites.flatMap (·.loops r.code.base.source))
-
-/-- Reachable points and terminal points use the same numbering as the calls. -/
-def inMember := r.code.inMember r.calls.points.bodies
-def memberEnd := r.code.memberEnd
-
-/-- Enter the same path on the chapter code. This projection retains the
-program's signatures, inventory, selected rows and measurement paths. -/
-def independent (s : SourceSite) (m : SoloMember) :=
-  (s.outer ++ [m]).foldl (fun c member => member.code s.fn c) r.symbolic
-
-def accesses (s : SourceSite) (k : Nat) : Option (List (MemberAccess (Loc Ty))) := do
-  let f ← r.code.base.source.fn? s.fn
-  let m ← s.solo[MemberEntry.slot s k]?
-  memberAccesses r.calls (MemberEntry.context r.code s f m)
-
-theorem accessesAt {s : SourceSite} {k : Nat} {pt : SourcePt} {f : SourceFn} {m : SoloMember}
-    (h : MemberEntry.Indexed r.code pt s k f m) :
-    r.accesses s k = memberAccesses r.calls (MemberEntry.context r.code s f m) := by
-  simp [accesses, h.fn, h.path]
-
-theorem obligations : r.judges.obligations = r.code.judges.obligations := rfl
-
-theorem row (st : State r.input.chapterSetting) (name : String) (args : List String) :
-    r.params.rowReading st name args =
-      (readOccurrence MT.ownedTy? st name args).map fun occ =>
-        .occurrence r.input.inv [] (withIntervals st args occ) := rfl
-
-theorem measure (ty : MT) (a : Owned) (m : String) :
-    r.input.chapterSetting.measurePath ty a m = r.input.measurePath ty m := rfl
-
-theorem noNode {pt : SourcePt} {name : String} (ended : r.memberEnd pt = some name) :
-    r.code.nodeOf r.calls.points.bodies pt = none ∧ r.inMember pt = none := by
-  have none : r.code.bodyPoint pt = none := by
-    change r.code.memberEnd pt = _ at ended
-    simp [SiteCode.bodyPoint, ended]
-  simp [inMember, SiteCode.inMember, SiteCode.nodeOf, none]
-
-end Parallel
-
-def equalParams (a z : List (String × MT × Bool)) := decide (a = z)
-def equalContext (a z : List (String × MT)) := decide (a = z)
-
-def entriesMatch (b : Built) (o : Outer) (prm : RowParams) (f : SourceFn) : Bool :=
-  let sp := stateParams b o prm (chapterInput b o prm)
-  match sp.entry f, (siteStateParams b.source prm).entry f with
-  | some a, some z =>
-    equalParams a.params z.params && a.fn == z.fn &&
-      equalContext a.ctx.params z.ctx.params
-  | _, _ => false
-
-def memberAccounted (b : Built) (o : Outer) (calls : CallReading) :
-    SourceSite → SourceFn → SoloMember → Bool :=
-  let c := calls.points.code
-  let prm := c.base.params
-  let input := chapterInput b o prm
-  let code := srcCode prm (stateParams b o prm input) b.source
-  fun s f m =>
-  let path := s.outer ++ [m]
-  let alone := path.foldl (fun acc member => member.code s.fn acc) code
-  let site := soloCode prm c.base.source f path
-  (accountsFor calls (MemberEntry.context c s f m) && entriesMatch b o prm f) &&
-    decide (memberTransfers id s.fn m alone = memberTransfers id s.fn m site)
-
-def siteAccounted (b : Built) (o : Outer) (calls : CallReading) : SourceSite → Bool :=
-  let check := memberAccounted b o calls
-  fun s =>
-  (calls.points.code.base.source.fn? s.fn).any fun f =>
-    s.solo.all (check s f)
-
-/-- Preserve a missing occurrence as a reader failure, without changing
-the view or adding a second copy of an argument access to the judgment. -/
-def unreadMembers (b : Built) (o : Outer) (calls : CallReading) : List ReadRecords.Unread :=
-  let check := siteAccounted b o calls
-  calls.points.code.sites.filterMap fun s =>
-    if check s then none else
-      some { site := ((b.callable? s.fn).map (·.site)).getD (programSite b.parts.raw)
-             form := .node s!"parallel accesses or transfers at {s.first}" }
-
-/-- Body and signature failures keep their original record diagnostics.
-The unread list must be empty before taking a verdict. -/
-def readParallel (g : Given) (p : SourceProgram) : Except (List ReadBodies.UnreadForm) Parallel := do
-  let b := builtOf g p
-  let o := outerOf b
-  let sites := programSites b o
-  let calls ← readCallsChecked b o sites
-  let prm := calls.points.code.base.params
-  let loops := certificates g p prm
-  let changed := calls.points.code.sites != sitesOf prm calls.points.code.base.source
-  let missing := (certifiedOf b.source).filterMap fun l =>
-    if entriesMatch b o prm l.f then none else
-      some ({ site := ((b.callable? l.f.name).map (·.site)).getD (programSite b.parts.raw)
-              form := .node "parallel entry signature" } : ReadRecords.Unread)
-  let extra := if changed || prm.boundaries.isNone then
-      [({ site := programSite b.parts.raw, form := .node "parallel site numbering" } : ReadRecords.Unread)]
-    else missing
-  return ⟨b, o, calls, loops, unreadSource g p ++ b.unread o (selectedOf b) ++ loops.unread ++ (extra ++ unreadMembers b o calls)⟩
 
 theorem derivedCode {g : Given} {p : SourceProgram} {r : Parallel}
     (read : readParallel g p = .ok r) (complete : r.unread = []) :
@@ -329,11 +203,6 @@ theorem atLaunch {given : Given} {source : SourceProgram} {r : Parallel}
   rw [same] at h
   exact ⟨s, f, m, h, r.accessesAt h, r.judgment h permission⟩
 
-/-- No certificate verdict is available for an incomplete reading.
-A successful result contains the actual PAR-3 answer for each loop. -/
-def Parallel.answers (r : Parallel) : Option (List (Option PermissionRejection)) :=
-  if r.unread.isEmpty then some (r.certified.map r.judges.certificate) else none
-
 theorem noAnswer {g : Given} {p : SourceProgram} {r : Parallel} {a : Apart}
     (read : readParallel g p = .ok r) (mem : a ∈ allApart g p)
     (inv : hasInvariant a.loop.f = true) : r.answers = none := by
@@ -391,29 +260,6 @@ theorem indexedChecks {g : Given} {p : SourceProgram} {r : Parallel}
     rw [h.fn] at test
     exact test
   exact List.all_eq_true.mp all m (List.mem_of_getElem? h.path)
-
-theorem indexedEntry {g : Given} {p : SourceProgram} {r : Parallel}
-    (read : readParallel g p = .ok r) (complete : r.unread = [])
-    {pt : SourcePt} {s : SourceSite} {k : Nat} {f : SourceFn} {m : SoloMember}
-    (h : MemberEntry.Indexed r.code pt s k f m) :
-    ∃ a z, r.params.entry f = some a ∧
-      (siteStateParams r.code.base.source r.code.base.params).entry f = some z ∧
-      (a.params : List (String × MT × Bool)) = z.params ∧ a.fn = z.fn ∧
-      (a.ctx.params : List (String × MT)) = z.ctx.params := by
-  have ok := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (indexedChecks read complete h)).1).2
-  change entriesMatch r.built r.outer r.code.base.params f = true at ok
-  have src : r.code.base.source = r.built.source := by
-    obtain ⟨b,_,s,_,_,_⟩ := parallelSource read
-    rw [b,s]
-    rfl
-  rw [src]
-  unfold entriesMatch at ok
-  dsimp only at ok
-  split at ok
-  · rename_i a z ha hz
-    simp only [equalParams, equalContext, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at ok
-    exact ⟨a,z,ha,hz,ok.1.1,ok.1.2,ok.2⟩
-  · contradiction
 
 theorem indexedReading {g : Given} {p : SourceProgram} {r : Parallel}
     (read : readParallel g p = .ok r) (complete : r.unread = [])

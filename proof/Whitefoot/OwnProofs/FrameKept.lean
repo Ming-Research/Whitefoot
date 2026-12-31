@@ -25,7 +25,7 @@ return makes to an update's target both go through it.
 namespace Kernel
 namespace WaitingKept
 
-open StoreEdits RowKept RowHeldFit
+open StoreEdits RowKept
 
 /-! ## Bindings with machine names -/
 

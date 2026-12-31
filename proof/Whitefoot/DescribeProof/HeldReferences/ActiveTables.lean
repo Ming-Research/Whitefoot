@@ -1,6 +1,7 @@
 module
 
-public import Whitefoot.DescribeProof.HeldReferences.NumberPoints
+public import Whitefoot.DescribeProof.HeldReferences.NumberTracking
+public import Whitefoot.DescribeProof.HeldReferences.ProjectedNumbers
 
 /-! # The fixed table of a range passed to an active invocation -/
 

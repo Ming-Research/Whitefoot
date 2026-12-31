@@ -413,7 +413,40 @@ theorem stood_of {last : Machine P} (entry : ∀ a, PointReading.act (Code.entry
               (st := windowStrand { x with steps := x.steps + 1 } fs ctl boundary) frames run ⟨_, _, _, _, row⟩ (fun a no al => no
                 ⟨by rw [same]; exact al.1, FrameStep.reservedGrow al.2 fun y => Nat.le_of_eq (by rw [same])⟩)
               control y there
-            rcases (rows u path more before old _ _ _ _ runs frames).2 with ⟨fn, j, c, a, node, _, inBody, ok⟩ | ⟨below, tail, rfl, ends⟩
+            have ordinary (own_ : f.readAct = f.act)
+                (group : ¬ ∃ ms cells next, ctl = .overlap ms cells next)
+                (calls : ¬ ∃ entry args dests resume, ctl = .call entry args dests resume) :
+                Standing R.nodeOf R.prog y.id y.frames ∧
+                  ∀ next, CallProof.next? y.mode = some next → Continues y next := by
+              rcases ran with there | ⟨move, _, idEq⟩ | ⟨born, began⟩
+              · rw [same_] at there
+                exact old y there
+              · have later : ∀ a : ActId, ¬ FrameStep.Allocated u a → a.1 = f.origin → a.2 ≠ 0 := by
+                  intro a no org zero
+                  refine no ⟨?_, ?_⟩
+                  · rw [zero]
+                    exact inv.first _
+                  · rw [org]
+                    exact owner.used
+                have homes := StrandOrigins.homes after _ _
+                  (strand?_of_nodup (distinct_of_reaches after).strands mem)
+                have opened : ∀ a, (¬ FrameStep.Allocated u a ∧ a.1 = f.origin) → a.2 ≠ 0 :=
+                  fun a h => later a h.1 h.2
+                have noGroup : ∀ ms cells next, ctl ≠ .overlap ms cells next :=
+                  fun a b c eq => group ⟨a, b, c, eq⟩
+                obtain ⟨stands, waits⟩ := row_stands stand own_ (fun a b c d eq => calls ⟨a, b, c, d, eq⟩)
+                  noGroup opened entryOwn (conts own_) (tighten noGroup homes move)
+                have idEq : y.id = x.id := idEq
+                rw [idEq]
+                exact ⟨stands, waits⟩
+              · rcases began with ⟨_, group'⟩ | ⟨p, args, dest, next, walk, eq, one⟩
+                · exact absurd group' group
+                · subst eq
+                  refine run_ ?_ ?_
+                  · exact born.1
+                  rw [one]
+                  exact .own (entryOwn _) (fun _ => rfl) .nil
+            rcases (rows u path more before old _ _ _ _ runs frames).2 with ⟨fn, j, c, a, node, _, inBody, ok⟩ | ⟨below, tail, rfl, ends⟩ | lib
             · rw [show R.result u x f = .ok store evs ctl from row] at ok
               obtain ⟨seen, read, _⟩ := checked_control ok
               by_cases group : ∃ ms cells next, ctl = .overlap ms cells next
@@ -491,34 +524,7 @@ theorem stood_of {last : Machine P} (entry : ∀ a, PointReading.act (Code.entry
                       | exact group ⟨_, _, _, rfl⟩
                       | exact calls ⟨_, _, _, _, rfl⟩
                       | simp [MemberControl.read, different] at read
-                  rcases ran with there | ⟨move, _, idEq⟩ | ⟨born, began⟩
-                  · rw [same_] at there
-                    exact old y there
-                  · have later : ∀ a : ActId, ¬ FrameStep.Allocated u a → a.1 = f.origin → a.2 ≠ 0 := by
-                      intro a no org zero
-                      refine no ⟨?_, ?_⟩
-                      · rw [zero]
-                        exact inv.first _
-                      · rw [org]
-                        exact owner.used
-                    have homes := StrandOrigins.homes after _ _
-                      (strand?_of_nodup (distinct_of_reaches after).strands mem)
-                    have opened : ∀ a, (¬ FrameStep.Allocated u a ∧ a.1 = f.origin) → a.2 ≠ 0 :=
-                      fun a h => later a h.1 h.2
-                    have noGroup : ∀ ms cells next, ctl ≠ .overlap ms cells next :=
-                      fun a b c eq => group ⟨a, b, c, eq⟩
-                    obtain ⟨stands, waits⟩ := row_stands stand own_ (fun a b c d eq => calls ⟨a, b, c, d, eq⟩)
-                      noGroup opened entryOwn (conts own_) (tighten noGroup homes move)
-                    have idEq : y.id = x.id := idEq
-                    rw [idEq]
-                    exact ⟨stands, waits⟩
-                  · rcases began with ⟨_, group'⟩ | ⟨p, args, dest, next, walk, eq, one⟩
-                    · exact absurd group' group
-                    · subst eq
-                      refine run_ ?_ ?_
-                      · exact born.1
-                      rw [one]
-                      exact .own (entryOwn _) (fun _ => rfl) .nil
+                  exact ordinary own_ group calls
             · have fin := (MemberControl.handover ends).1
               rw [fin] at row
               cases row
@@ -532,6 +538,14 @@ theorem stood_of {last : Machine P} (entry : ∀ a, PointReading.act (Code.entry
                 rw [shape.1, idEq]
                 exact stand.tail
               · rcases began with ⟨_, _, _, _, eq⟩ | ⟨_, _, _, _, _, eq, _⟩ <;> cases eq
+            · obtain ⟨kind, single⟩ := lib.ends (store := store) (events := evs) (ctl := ctl) row
+              apply ordinary lib.own
+              · rintro ⟨ms, cells, next, eq⟩
+                exact single ms cells next eq
+              · rintro ⟨entry, args, dests, resume, rfl⟩
+                rcases kind with bad | ⟨_, bad⟩
+                · exact bad
+                · cases bad
         · rcases CallProof.strand_moves (new := fun _ => False) here
               (fun _ _ _ _ md => run md) raw y mem with there | ⟨move, _, idEq⟩ | ⟨_, _, _, _, _, _, _, no, _⟩
           · exact old y there
@@ -612,7 +626,7 @@ theorem joins_plain {last : Machine P} (rows : ∀ u, Reaches R.code R.env (Mach
                 have runs : RunningFrame R.code R.env u x.id x f :=
                   ⟨path, going, here, ran.owes, ran.mode, fs, ran.frames⟩
                 rcases (rows u path more before _ _ _ _ runs ran.frames).2 with
-                  ⟨fn, j, c, a, node, _, _, ok⟩ | ⟨below, tail, rfl, ends⟩
+                  ⟨fn, j, c, a, node, _, _, ok⟩ | ⟨below, tail, rfl, ends⟩ | lib
                 · rw [show R.result u x f = .ok store evs (.overlap ms cells nx) from ran.row] at ok
                   obtain ⟨seen, read, _⟩ := checked_control ok
                   cases ms with
@@ -621,6 +635,8 @@ theorem joins_plain {last : Machine P} (rows : ∀ u, Reaches R.code R.env (Mach
                 · have row := ran.row
                   rw [(MemberControl.handover ends).1] at row
                   cases row
+                · exact ((lib.ends (store := store) (events := evs) (ctl := .overlap ms cells nx)
+                    ran.row).2 ms cells nx rfl).elim
               have choice := ((launch_choice running step some_).mp limit).2
               exact absurd (took.symm.trans choice) (by decide)
           · exact old x hx _ _ _ (late.joins ids cells next e).1

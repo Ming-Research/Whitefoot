@@ -225,13 +225,17 @@ theorem stores_same (t : Store) (events : List RowEvent) (c : Control SourcePt) 
     | exact fun _ _ => rfl
     | exact ⟨fun _ _ => rfl, rfl, fun _ _ => rfl⟩
 
+theorem single_destination {q : Place} {t store : Store} (same : SameOff q t store) :
+    BodyStoresAgree t store [q] :=
+  ⟨fun z off => same.holds z (off q List.mem_cons_self same.empty), same.acts,
+    fun z off => same.shape z (off q List.mem_cons_self same.empty)⟩
+
 /-- Reading an update's old value leaves it in the symbolic store, while
 a move empties the row's destination. -/
 theorem agrees_of_take {q : Place} {t store : Store} (same : SameOff q t store) {events : List RowEvent}
     {entry resume : SourcePt} {args : List (String × Held)} :
     ArgumentStoresAgree t store events (.call entry args [q] resume) :=
-  ⟨fun z off => same.holds z (off q List.mem_cons_self same.empty), same.acts,
-    fun z off => same.shape z (off q List.mem_cons_self same.empty)⟩
+  single_destination same
 
 /-- How a row that evaluates the arguments `as` first ends: each had a value, the
 acts before the call are taken to an arrival with a store agreeing where required, and
@@ -292,7 +296,7 @@ theorem arguments_read (H : Known w permits src env start received m prior) (rea
     (reading : (tree, rd, fuel, f.point.pos, written) ∈
       rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
     (state : R.stateAt src (SPt.of f.point) = some st)
-    (stands : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
+    (stands : R.StandingWalk src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
     (listed : (SPt.of f.point, before, info) ∈ (R.symbolic src).continuations ++ (R.symbolic src).starts)
     {dc : DeclaredCall (R.setting src)}
     (typed : ∀ n ∈ dc.args.map (·.2), n.prod = "atom" ∧ (f.point.pos, written (atomExpr n)) ∈ typedExprs fn)
@@ -331,7 +335,7 @@ among the acts of an argument. -/
 theorem arguments_row (H : Known w permits src env start received m prior) (ready : Ready m s f)
     (found : m.strand? s = some strand) (at_ : At R src f.point fn tree rd fuel written)
     (state : R.stateAt src (SPt.of f.point) = some st)
-    (stands : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
+    (stands : R.StandingWalk src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
     (listed : (SPt.of f.point, before, info) ∈ (R.symbolic src).continuations ++ (R.symbolic src).starts)
     {e : Tree} (call : RowCall tree e) {ck : List Tree} (kids : e.kids = [.node "call" ck])
     {dc : DeclaredCall (R.setting src)} (sub : ∀ n ∈ dc.args.map (·.2), n ∈ (callArgs ck).map (·.2))
@@ -542,7 +546,7 @@ theorem call_targets {C P Ty : Type} [Code C P] [DecidableEq Ty] {A : SeqRun C P
     {store : Store} {events : List RowEvent} {entry resume : P} {args : List (String × Held)} {dests : List Place}
     (res : A.result m strand f = .ok store events (.call entry args dests resume)) :
     ∀ x p keys, (x, Held.ref p keys) ∈ args → store.borrowedThere p = true := by
-  obtain ⟨fn, j, b, node, a, out, here⟩ := SharesKept.at_of reach run res
+  obtain ⟨fn, j, b, node, a, out, here⟩ := SharesKept.at_of_outside reach run res
   obtain ⟨_, fa, e, ws, _, _, enter, last, calls, _⟩ :=
     callEdge (R := A) (m := m) (f := f) here.atNode here.control
   obtain ⟨_, stack⟩ := run.2.2.2.2.2
@@ -605,7 +609,7 @@ theorem entered_present (H : Known w permits src env start received m prior) (re
 theorem entered_given (H : Known w permits src env start received m prior) (ready : Ready m s f)
     (found : m.strand? s = some strand) (at_ : At R src f.point fn tree rd fuel written)
     (state : R.stateAt src (SPt.of f.point) = some st)
-    (stands : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
+    (stands : R.StandingWalk src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
     (listed : (SPt.of f.point, before, info) ∈ (R.symbolic src).continuations ++ (R.symbolic src).starts)
     {e : Tree} (call : RowCall tree e) {dc : DeclaredCall (R.setting src)}
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = some dc) {g : SourceFn}

@@ -4,6 +4,7 @@ public import Whitefoot.ConcurrencyProof.CleanupMachines
 public import Whitefoot.ConcurrencyProof.MemberOtherSteps
 public import Whitefoot.ConcurrencyProof.StepEvents
 public import Whitefoot.ConcurrencyProof.FrameReach
+public import Whitefoot.ConcurrencyProof.ReplayCleanup
 
 /-!
 # The machines an execution reaches are ones the cleanups can be done of

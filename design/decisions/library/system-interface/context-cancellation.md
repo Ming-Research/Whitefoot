@@ -30,6 +30,10 @@ Cancellation is the payload-free IoError variant `Cancelled`, carried by `ReadFa
 - rejected: an agent proposed an atomic target made only for cancellation; the owner rejected it, because `SharedRead` gives the same protection through the ordinary shared-object abstraction.
 - rejected: an agent proposed that cancellation interrupt a pending statement without running its body; the owner rejected it, because it changes the chosen meaning of guard state and needs a new outcome and outgoing-edge model.
 
+### decision observing-cancellation-orders-an-initially-false-state
+Observing `fired` true implies a firing on that object and visibility of the shared updates preceding its first firing only if the object started false.
+- rejected: an agent proposed requiring every cancellation state to start false; the owner rejected it, because it would restrict entry arguments and generic creation even after a last close transfers the value to its caller.
+
 ### decision cancel-fire-is-a-waiting-transition
 `cancel_fire` declares `waits` and makes one held transition of the shared state, waking guard watches while host waits are still found at fire.
 - rejected: an agent proposed a nonwaiting firing inside an atomic block; the owner rejected it, because it would either acquire its held state again, hidden and nested, or change a state the block must observe stably.

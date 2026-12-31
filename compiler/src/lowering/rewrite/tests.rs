@@ -5,16 +5,15 @@
 use super::expand::Layout;
 use super::{RewriteFailure, RewriteStop, Storages, attach, expand, rewrite_checked, validated};
 use crate::lowering::tests::{NEUTRAL_MIDDLE, OVERLAP_MODES, byte_walk_source, with_checked};
-use crate::semantic::{ProgramAnalysis, counted};
 use crate::semantic::tests::shared_references::{field_steps, field_types};
+use crate::semantic::{ProgramAnalysis, counted};
 use crate::target::TargetLayout;
-use crate::{
-    IrAnalysisInstruction, IrFunction, IrInstruction, IrPhase, IrProof, OverlapLowering,
-};
+use crate::{IrAnalysisInstruction, IrFunction, IrInstruction, IrPhase, IrProof, OverlapLowering};
 
 /// A function that owes a requirement, a local invariant, a subscript and a
 /// postcondition at each of its two returns.
-const PROOFS: &[u8] = br#"fn bounded(values: &Array<u64, 4>, i: u64) -> result: u64 reads(values) contract {
+const PROOFS: &[u8] =
+    br#"fn bounded(values: &Array<u64, 4>, i: u64) -> result: u64 reads(values) contract {
   requires i < 4_u64;
   ensures result <= i;
 } {
@@ -74,7 +73,10 @@ fn main() -> status: std::process::ExitStatus pure {
 fn attaching_gives_an_atomic_binding_the_address_of_its_state() {
     let mut function = analysis_of(HELD, "raise");
     let storage = |function: &IrFunction, root: crate::IrRootId| {
-        matches!(function.analysis.roots[root.index()].key, crate::IrRootKey::Storage(_))
+        matches!(
+            function.analysis.roots[root.index()].key,
+            crate::IrRootKey::Storage(_)
+        )
     };
     let holds = |function: &IrFunction| {
         function
@@ -99,7 +101,11 @@ fn attaching_gives_an_atomic_binding_the_address_of_its_state() {
         panic!("one hold");
     };
     assert!(storage(&function, held));
-    assert_eq!(carried(&function, held), 1, "the join after the write carries the state");
+    assert_eq!(
+        carried(&function, held),
+        1,
+        "the join after the write carries the state"
+    );
     let count = |function: &IrFunction| {
         function
             .blocks
@@ -116,7 +122,11 @@ fn attaching_gives_an_atomic_binding_the_address_of_its_state() {
     };
     assert!(!storage(&function, binding));
     assert_eq!(carried(&function, held), 0);
-    assert_eq!(count(&function), before - 2, "the borrow and the rebinding are erased");
+    assert_eq!(
+        count(&function),
+        before - 2,
+        "the borrow and the rebinding are erased"
+    );
 }
 
 #[test]
@@ -140,7 +150,12 @@ fn attaching_erases_every_proof_instruction_and_nothing_else() {
         .collect::<std::collections::BTreeSet<_>>();
     assert_eq!(
         kinds.into_iter().collect::<Vec<_>>(),
-        vec!["local invariant", "obligation", "postcondition", "requirement"],
+        vec![
+            "local invariant",
+            "obligation",
+            "postcondition",
+            "requirement"
+        ],
         "the fixture owes each kind of proof but a loop invariant"
     );
 
@@ -164,7 +179,11 @@ fn attaching_erases_every_proof_instruction_and_nothing_else() {
             .filter(|(instruction, _)| !is_proof(instruction))
             .collect::<Vec<_>>();
         assert_eq!(
-            after.instructions.iter().zip(&after.origins).collect::<Vec<_>>(),
+            after
+                .instructions
+                .iter()
+                .zip(&after.origins)
+                .collect::<Vec<_>>(),
             kept
         );
         assert_eq!(after.instructions.len(), after.origins.len());
@@ -227,7 +246,12 @@ fn a_byte_walk_header_probes_and_steps_past_the_iterations_it_skips() {
         .blocks
         .iter()
         .enumerate()
-        .flat_map(|(index, block)| block.instructions.iter().map(move |instruction| (index, instruction)))
+        .flat_map(|(index, block)| {
+            block
+                .instructions
+                .iter()
+                .map(move |instruction| (index, instruction))
+        })
         .filter_map(|(index, instruction)| match instruction {
             IrInstruction::Analysis(IrAnalysisInstruction::ByteProbe {
                 result,
@@ -243,12 +267,22 @@ fn a_byte_walk_header_probes_and_steps_past_the_iterations_it_skips() {
         panic!("one loop probes: {probes:?}");
     };
     assert!(
-        matches!(needles.as_slice(), [IrProbeNeedle::Byte(10), IrProbeNeedle::Value(_)]),
+        matches!(
+            needles.as_slice(),
+            [IrProbeNeedle::Byte(10), IrProbeNeedle::Value(_)]
+        ),
         "the newline literal, then the binding `mark`: {needles:?}"
     );
     let run = &expanded.analysis.places[run.index()];
-    assert_eq!(run.steps, vec![IrStep::Deref], "the probe reads the run `data.inner`");
-    assert!(!expanded.blocks[*header].parameters.is_empty(), "the probe starts the loop header");
+    assert_eq!(
+        run.steps,
+        vec![IrStep::Deref],
+        "the probe reads the run `data.inner`"
+    );
+    assert!(
+        !expanded.blocks[*header].parameters.is_empty(),
+        "the probe starts the loop header"
+    );
     let IrTerminator::Match { targets, .. } = &expanded.blocks[*header].terminator else {
         panic!("the probe decides");
     };
@@ -306,10 +340,16 @@ fn byte_walks_are_rewritten_whether_or_not_they_probe() {
         ("probed", byte_walk()),
         (
             "an effect on the quiet path",
-            byte_walk_source(&format!("{NEUTRAL_MIDDLE}    set seen = seen +wrap 1_u64;\n"), "1_u64"),
+            byte_walk_source(
+                &format!("{NEUTRAL_MIDDLE}    set seen = seen +wrap 1_u64;\n"),
+                "1_u64",
+            ),
         ),
         ("a step of two", byte_walk_source(NEUTRAL_MIDDLE, "2_u64")),
-        ("a needle declared inside", byte_walk_source(inner_needle, "1_u64")),
+        (
+            "a needle declared inside",
+            byte_walk_source(inner_needle, "1_u64"),
+        ),
     ] {
         println!("{label}");
         assert_rewritten(&source, &["main"]);
@@ -343,7 +383,11 @@ fn wide_reduction() -> Vec<u8> {
         .join(", ");
     let mut body = String::from("    let bias1 = a0 +wrap a1;\n");
     for index in 2..32 {
-        let _ = writeln!(body, "    let bias{index} = bias{} +wrap a{index};", index - 1);
+        let _ = writeln!(
+            body,
+            "    let bias{index} = bias{} +wrap a{index};",
+            index - 1
+        );
     }
     format!(
         "fn folded({parameters}) -> result: u64 pure {{\n  let total = 0_u64;\n  for @items (i in 0_u64..2_u64) {{\n{body}    set total = total +wrap bias31;\n  }}\n  return total;\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
@@ -381,7 +425,8 @@ fn a_permitted_counted_loop_is_outlined_into_a_chunk_behind_a_placeholder() {
         (CHUNKS.to_vec(), "write_work", 3, false),
         (wide_reduction(), "folded", 32, true),
         (
-            include_bytes!("../../../../tests/conformance/cases/x-requires-output-capacity-run.wf").to_vec(),
+            include_bytes!("../../../../tests/conformance/cases/x-requires-output-capacity-run.wf")
+                .to_vec(),
             "copy_bytes",
             3,
             false,
@@ -394,13 +439,19 @@ fn a_permitted_counted_loop_is_outlined_into_a_chunk_behind_a_placeholder() {
             vec![(0, captures, reduction)],
             "{name}: every binding in scope is captured"
         );
-        assert!(layout.counted.is_empty(), "{name}: the loop left the function");
+        assert!(
+            layout.counted.is_empty(),
+            "{name}: the loop left the function"
+        );
         assert_eq!(layout.order.len(), parent.blocks.len());
         let [chunk] = layout.chunks.as_slice() else {
             panic!("{name}: one chunk");
         };
         assert_eq!(
-            matches!(chunk.actualization, crate::semantic::LoopActualization::Reduction { .. }),
+            matches!(
+                chunk.actualization,
+                crate::semantic::LoopActualization::Reduction { .. }
+            ),
             reduction
         );
         let function = &chunk.function;
@@ -412,7 +463,10 @@ fn a_permitted_counted_loop_is_outlined_into_a_chunk_behind_a_placeholder() {
             .instructions
             .iter()
             .filter(|instruction| {
-                matches!(instruction, IrInstruction::Analysis(IrAnalysisInstruction::EntryContent { .. }))
+                matches!(
+                    instruction,
+                    IrInstruction::Analysis(IrAnalysisInstruction::EntryContent { .. })
+                )
             })
             .count();
         assert!(entries >= captures, "{name}: each capture comes in");
@@ -428,7 +482,9 @@ fn a_permitted_counted_loop_is_outlined_into_a_chunk_behind_a_placeholder() {
             (counted.lower, counted.upper),
             (function.parameters[1].0, function.parameters[2].0)
         );
-        let IrTerminator::Return { value, .. } = &function.blocks[counted.continuation.index()].terminator else {
+        let IrTerminator::Return { value, .. } =
+            &function.blocks[counted.continuation.index()].terminator
+        else {
             panic!("{name}: the chunk's exit returns");
         };
         assert_eq!(
@@ -459,7 +515,11 @@ fn main() -> status: std::process::ExitStatus pure {
 fn chunk_borrows(layout: &Layout) -> Vec<bool> {
     let mut found = Vec::new();
     for chunk in &layout.chunks {
-        let instructions = chunk.function.blocks.iter().flat_map(|block| &block.instructions);
+        let instructions = chunk
+            .function
+            .blocks
+            .iter()
+            .flat_map(|block| &block.instructions);
         found.extend(instructions.filter_map(|instruction| match instruction {
             IrInstruction::Analysis(IrAnalysisInstruction::Borrow { writable, .. }) => *writable,
             _ => None,
@@ -489,7 +549,8 @@ fn a_split_loop_lists_no_path_of_a_joined_reference() {
             let source = format!(
                 "struct Leaf {{\n  source: Array<u64, 4>;\n  target: Array<u64, 4>;\n}}\n\n{types}struct Whole {{\n  tree: T{levels};\n  side: Array<u64, 4>;\n}}\n\nfn descents(whole: &Whole, n: u64) -> result: unit writes(whole) {{\n  let q{levels} = &whole^.tree;\n{steps}  for (i in 0_u64..4_u64) {{\n{body}  }}\n  return unit;\n}}\n\n{CELLS}"
             );
-            let (_, layout, work) = expanded_counting(source.as_bytes(), "descents", OverlapLowering::On);
+            let (_, layout, work) =
+                expanded_counting(source.as_bytes(), "descents", OverlapLowering::On);
             assert_eq!(chunk_borrows(&layout), borrows, "{name}, {levels} levels");
             assert_eq!(
                 (work.handed_over, work.own),
@@ -584,9 +645,15 @@ fn fitting_reduction(count: usize) -> Vec<u8> {
 }
 
 fn assert_split_helpers(program: &crate::IrProgram, name: &str) {
-    for helper in [format!("_par_split_{name}.0"), format!("_par_chunk_{name}.1")] {
+    for helper in [
+        format!("_par_split_{name}.0"),
+        format!("_par_chunk_{name}.1"),
+    ] {
         assert!(
-            program.functions().iter().any(|function| function.name() == helper),
+            program
+                .functions()
+                .iter()
+                .any(|function| function.name() == helper),
             "{helper} is rewritten"
         );
     }
@@ -618,7 +685,9 @@ fn reduction_with_unused_slot(source: Vec<u8>) -> crate::IrProgram {
 #[test]
 fn pruning_a_box_slot_keeps_the_chunk_sources_aligned() {
     let program = reduction_with_unused_slot(fitting_reduction(28));
-    let chunk = program.functions().iter()
+    let chunk = program
+        .functions()
+        .iter()
         .find(|function| function.synthesis == Some(crate::IrSynthesis::Chunk))
         .expect("the pruned frame fits");
     let entry = &chunk.blocks[0];
@@ -629,8 +698,17 @@ fn pruning_a_box_slot_keeps_the_chunk_sources_aligned() {
 #[test]
 fn a_refused_split_returns_the_pruned_sources_to_the_parent() {
     let program = reduction_with_unused_slot(wide_reduction());
-    assert!(program.actualization.iter().any(|line| line.contains("folded") && line.contains("declined:")));
-    let parent = program.functions().iter().find(|function| function.name() == "folded").unwrap();
+    assert!(
+        program
+            .actualization
+            .iter()
+            .any(|line| line.contains("folded") && line.contains("declined:"))
+    );
+    let parent = program
+        .functions()
+        .iter()
+        .find(|function| function.name() == "folded")
+        .unwrap();
     for block in &parent.blocks {
         assert_eq!(block.sources.len(), block.instructions.len());
     }
@@ -683,8 +761,16 @@ fn a_split_captures_a_read_only_parameter_only_before_any_join() {
             .readonly_reference_parameters
             .len()
     };
-    assert_eq!(readonly("_par_chunk_summed.1"), 1, "summed's chunk reads its range read-only");
-    assert_eq!(readonly("_par_chunk_biased.1"), 0, "biased's chunk takes a join parameter");
+    assert_eq!(
+        readonly("_par_chunk_summed.1"),
+        1,
+        "summed's chunk reads its range read-only"
+    );
+    assert_eq!(
+        readonly("_par_chunk_biased.1"),
+        0,
+        "biased's chunk takes a join parameter"
+    );
 }
 
 /// A reduction whose frame does not fit even with only the captures its
@@ -696,11 +782,16 @@ fn a_refused_range_split_is_rewritten() {
     let program = assert_rewritten(&source, &["folded"]);
     let ledger = &program.actualization;
     assert!(
-        ledger.iter().any(|line| line.contains("folded") && line.contains("declined:")),
+        ledger
+            .iter()
+            .any(|line| line.contains("folded") && line.contains("declined:")),
         "the split is declined: {ledger:?}"
     );
     assert!(
-        program.functions().iter().all(|function| function.synthesis.is_none()),
+        program
+            .functions()
+            .iter()
+            .all(|function| function.synthesis.is_none()),
         "no chunk or splitter is synthesized"
     );
 }
@@ -727,7 +818,8 @@ fn indexed_families_are_rewritten() {
 /// update one family, and a `Box`'s run behind a reference parameter whose
 /// length the loop reads. Each cell is matched to its family by the storage
 /// its run resolves to.
-const REFERENCED_FAMILIES: &[u8] = br#"fn mark(flags: &Box<Array<u8>>, size: u64, bits: u8) -> result: unit writes(flags) {
+const REFERENCED_FAMILIES: &[u8] =
+    br#"fn mark(flags: &Box<Array<u8>>, size: u64, bits: u8) -> result: unit writes(flags) {
   for (step in 0_u64..size) {
     let index = step % 8_u64;
     if index < flags^.inner.len {
@@ -756,17 +848,20 @@ fn indexed_families_behind_references_are_rewritten() {
     );
     let program = assert_rewritten(REFERENCED_FAMILIES, &["mark"]);
     assert!(
-        program.functions().iter().any(|function| function.blocks.iter().any(|block| {
-            block.instructions.iter().any(|instruction| {
-                matches!(
-                    instruction,
-                    crate::IrInstruction::Define {
-                        operation: crate::IrOperation::LoopSplit { indexed, .. },
-                        ..
-                    } if !indexed.is_empty()
-                )
-            })
-        })),
+        program
+            .functions()
+            .iter()
+            .any(|function| function.blocks.iter().any(|block| {
+                block.instructions.iter().any(|instruction| {
+                    matches!(
+                        instruction,
+                        crate::IrInstruction::Define {
+                            operation: crate::IrOperation::LoopSplit { indexed, .. },
+                            ..
+                        } if !indexed.is_empty()
+                    )
+                })
+            })),
         "the fixture's loop splits with an indexed family"
     );
 }
@@ -834,6 +929,25 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
 
+/// Two nested loops that write a local array, kept in a slot of the frame:
+/// the inner loop's chunk captures the slot's address, which the outer
+/// one's takes as a parameter [PAR-2].
+const NESTED_LOCAL_WRITES: &[u8] = br#"fn filled() -> result: u64 pure {
+  let row = array_filled::<u64, 8>(value: 5_u64);
+  let cells = array_filled::<Array<u64, 8>, 8>(value: row);
+  for (r in 0_u64..8_u64) {
+    for (i in 0_u64..8_u64) {
+      set cells[r][i] = i;
+    }
+  }
+  return cells[7_u64][7_u64];
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+
 /// The outer reduction of [`wide_reduction`] with an inner reduction in its
 /// body: the inner loop's chunk fits once its unused captures are pruned,
 /// and the outer one's does not, so the outer loop's chunk, the inner split
@@ -859,6 +973,12 @@ fn splits_inside_splits_are_rewritten() {
     };
     let nested = assert_rewritten(NESTED_SPLITS, &["nested"]);
     assert_eq!(chunks(&nested), 2, "both loops are split");
+    let local = assert_rewritten(NESTED_LOCAL_WRITES, &["filled"]);
+    assert_eq!(
+        chunks(&local),
+        2,
+        "both loops over the local array are split"
+    );
     let wide = assert_rewritten(&nested_in_a_wide_reduction(), &["folded"]);
     assert_eq!(chunks(&wide), 1, "only the inner loop is split");
     let ledger = wide.actualization;
@@ -871,6 +991,170 @@ fn splits_inside_splits_are_rewritten() {
     assert!(
         line("  declined: ") < line("  split "),
         "the outer loop's refusal is noted before the inner loop's split: {ledger:?}"
+    );
+}
+
+/// Nested loops over the owner of a local `Box`, one function for each way the
+/// two loops can capture it. Only `swapped_inside` changes an owner in the
+/// inner loop, and `counted` reaches the run through an indexed family.
+const NESTED_OWNERS: &str = r#"fn read() -> result: u64 pure {
+  let one = box_new::<u64>(value: 5_u64);
+  let cells = array_filled::<u64, 8>(value: 0_u64);
+  for (r in 0_u64..8_u64) {
+    if r == 2_u64 {
+      for (i in 0_u64..8_u64) {
+        set cells[i] = one.inner;
+      }
+    }
+  }
+  return cells[7_u64];
+}
+
+fn run_read() -> result: u64 pure {
+  let one = box_array_filled::<u64>(count: 8_u64, value: 5_u64);
+  let cells = array_filled::<u64, 8>(value: 0_u64);
+  for (r in 0_u64..8_u64) {
+    if r == 2_u64 {
+      for (i in 0_u64..8_u64) {
+        set cells[i] = one.inner[i];
+      }
+    }
+  }
+  return cells[7_u64];
+}
+
+fn swapped() -> result: u64 pure {
+  let one = box_new::<u64>(value: 5_u64);
+  let two = box_new::<u64>(value: 9_u64);
+  let cells = array_filled::<u64, 8>(value: 0_u64);
+  for (r in 0_u64..8_u64) {
+    if r == 2_u64 {
+      swap(first: &one, second: &two);
+      for (i in 0_u64..8_u64) {
+        set cells[i] = one.inner;
+      }
+    }
+  }
+  return cells[7_u64];
+}
+
+fn run_swapped() -> result: u64 pure {
+  let one = box_array_filled::<u64>(count: 8_u64, value: 5_u64);
+  let two = box_array_filled::<u64>(count: 8_u64, value: 9_u64);
+  let cells = array_filled::<u64, 8>(value: 0_u64);
+  for (r in 0_u64..8_u64) {
+    if r == 2_u64 {
+      swap(first: &one, second: &two);
+      for (i in 0_u64..8_u64) {
+        if i < one.inner.len {
+          set cells[i] = one.inner[i];
+        }
+      }
+    }
+  }
+  return cells[7_u64];
+}
+
+fn swapped_inside() -> result: u64 pure {
+  let one = box_new::<u64>(value: 5_u64);
+  let two = box_new::<u64>(value: 9_u64);
+  for (r in 0_u64..8_u64) {
+    for (i in 0_u64..8_u64) {
+      if i == 3_u64 {
+        if r == 2_u64 {
+          swap(first: &one, second: &two);
+        }
+      }
+    }
+  }
+  return one.inner;
+}
+
+fn counted() -> result: u64 pure {
+  let one = box_array_filled::<u64>(count: 8_u64, value: 5_u64);
+  let two = box_array_filled::<u64>(count: 8_u64, value: 9_u64);
+  for (r in 0_u64..8_u64) {
+    if r == 2_u64 {
+      swap(first: &one, second: &two);
+      if 8_u64 <= one.inner.len {
+        for (i in 0_u64..4096_u64) {
+          let bucket = i % 8_u64;
+          set one.inner[bucket] = one.inner[bucket] +wrap 1_u64;
+        }
+      }
+    }
+  }
+  if 3_u64 < one.inner.len {
+    return one.inner[3_u64];
+  }
+  return 1_u64;
+}
+"#;
+
+/// [PAR-1] An inner split takes a `Box` owner from the slot the outer loop's
+/// chunk has it in: one of the chunk's own where the outer loop leaves the
+/// owner alone, and the function's where it may replace it. An inner loop that
+/// replaces the owner makes the outer one do so too, so the pairs below are
+/// all there are.
+#[test]
+fn an_inner_split_takes_a_box_owner_from_where_the_outer_one_has_it() {
+    let functions = NESTED_OWNERS.split_inclusive("\n}\n").collect::<Vec<_>>();
+    let expected: [(&str, [&[&str]; 2]); 5] = [
+        ("read", [&["owner"], &["owner"]]),
+        ("run_read", [&["elements"], &["elements"]]),
+        ("swapped", [&["owner"], &["slot", "slot"]]),
+        // The small frame also keeps the captures the loop does not use: `two`.
+        (
+            "run_swapped",
+            [&["elements", "elements"], &["slot", "slot"]],
+        ),
+        ("swapped_inside", [&["slot", "slot"], &["slot", "slot"]]),
+    ];
+    let captured = |name: &str| {
+        let function = functions
+            .iter()
+            .find(|function| function.contains(&format!("fn {name}(")))
+            .expect("the function is there");
+        let source = format!(
+            "{}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n",
+            function.trim(),
+        );
+        let program = assert_rewritten(source.as_bytes(), &[name]);
+        // After the seed and the endpoints, how each chunk takes the owners.
+        let mut chunks = program
+            .functions()
+            .iter()
+            .filter(|function| function.synthesis == Some(crate::IrSynthesis::Chunk))
+            .map(|chunk| {
+                let mut kinds = chunk.parameters[3..]
+                    .iter()
+                    .filter_map(|(_, ty)| match ty {
+                        crate::IrType::Address(crate::IrAddressed::Nominal(_)) => Some("slot"),
+                        crate::IrType::Nominal(_) => Some("owner"),
+                        crate::IrType::RuntimeBoxPayload { .. } => Some("elements"),
+                        crate::IrType::Range { .. } => Some("range"),
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>();
+                kinds.sort_unstable();
+                kinds
+            })
+            .collect::<Vec<_>>();
+        chunks.sort_unstable();
+        chunks
+    };
+    for (name, kinds) in expected {
+        assert_eq!(
+            captured(name),
+            kinds,
+            "{name}: how the two chunks take the owners"
+        );
+    }
+    let counted = captured("counted");
+    assert_eq!(counted.len(), 2, "both loops are split: {counted:?}");
+    assert!(
+        counted.iter().any(|kinds| kinds.contains(&"range")),
+        "the inner split takes the run's range: {counted:?}"
     );
 }
 
@@ -889,8 +1173,10 @@ fn assert_rewritten(source: &[u8], names: &[&str]) -> crate::IrProgram {
         let target = TargetLayout::host().expect("the host has a layout");
         let mut all_offers = None;
         for overlap in OVERLAP_MODES {
-            let program = rewrite_checked(&checked, overlap, target, None)
-                .unwrap_or_else(|failure| panic!("{overlap:?}: the program is rewritten: {failure:?}"));
+            let program =
+                rewrite_checked(&checked, overlap, target, None).unwrap_or_else(|failure| {
+                    panic!("{overlap:?}: the program is rewritten: {failure:?}")
+                });
             assert_eq!(
                 program.recursion_budget().is_some(),
                 overlap != OverlapLowering::Off,
@@ -898,7 +1184,10 @@ fn assert_rewritten(source: &[u8], names: &[&str]) -> crate::IrProgram {
             );
             for name in names {
                 assert!(
-                    program.functions().iter().any(|function| function.name() == *name),
+                    program
+                        .functions()
+                        .iter()
+                        .any(|function| function.name() == *name),
                     "{overlap:?}: {name} is rewritten"
                 );
             }
@@ -938,11 +1227,17 @@ fn ordinary_statements_and_loops_keep_every_root_as_a_value() {
             .filter(|instruction| {
                 matches!(
                     instruction,
-                    IrInstruction::Define { operation: crate::IrOperation::AddressOf { .. }, .. }
+                    IrInstruction::Define {
+                        operation: crate::IrOperation::AddressOf { .. },
+                        ..
+                    }
                 )
             })
             .collect::<Vec<_>>();
-        assert!(addressed.is_empty(), "{name} takes no address: {addressed:?}");
+        assert!(
+            addressed.is_empty(),
+            "{name} takes no address: {addressed:?}"
+        );
     }
 }
 
@@ -1144,7 +1439,8 @@ fn writes_and_moves_below_a_root_are_rewritten() {
     // function's analysis phase holds.
     let below = |name: &str| {
         let function = analysis_of(PLACES, name);
-        let steps = |place: crate::IrPlaceId| !function.analysis.places[place.index()].steps.is_empty();
+        let steps =
+            |place: crate::IrPlaceId| !function.analysis.places[place.index()].steps.is_empty();
         let mut counts = (0, 0);
         for instruction in function.blocks.iter().flat_map(|block| &block.instructions) {
             match instruction {
@@ -1165,12 +1461,28 @@ fn writes_and_moves_below_a_root_are_rewritten() {
         counts
     };
     assert_eq!(below("written"), (2, 0), "written writes two field paths");
-    assert_eq!(below("stored"), (1, 0), "stored writes a field of a borrowed root");
-    assert_eq!(below("taken"), (1, 0), "taken moves a field and leaves one to release");
+    assert_eq!(
+        below("stored"),
+        (1, 0),
+        "stored writes a field of a borrowed root"
+    );
+    assert_eq!(
+        below("taken"),
+        (1, 0),
+        "taken moves a field and leaves one to release"
+    );
     // [STOR-3] each releases its struct's two `Box` fields one by one at the
     // scope's end, from a root held as a value and from one kept in a slot.
-    assert_eq!(below("partly"), (0, 2), "partly releases two fields of a root");
-    assert_eq!(below("partly_kept"), (0, 2), "partly_kept releases two fields of a slot");
+    assert_eq!(
+        below("partly"),
+        (0, 2),
+        "partly releases two fields of a root"
+    );
+    assert_eq!(
+        below("partly_kept"),
+        (0, 2),
+        "partly_kept releases two fields of a slot"
+    );
     // [WIN-3] each `replaced` function commits once over a live `Box`, or a
     // struct of two, which the commit releases: held as a value, kept in a
     // slot, a field, the whole struct, and through a reference.
@@ -1239,7 +1551,11 @@ fn a_root_keeps_a_slot_only_where_an_access_reaches_it_in_place() {
             let mut built = analysis.build(function).expect("builds");
             attach(&mut built).expect("attaches");
             let mut marked = 0;
-            for instruction in built.blocks.iter_mut().flat_map(|block| &mut block.instructions) {
+            for instruction in built
+                .blocks
+                .iter_mut()
+                .flat_map(|block| &mut block.instructions)
+            {
                 if let IrInstruction::Analysis(
                     IrAnalysisInstruction::Read { in_place, .. }
                     | IrAnalysisInstruction::Take { in_place, .. }
@@ -1257,14 +1573,28 @@ fn a_root_keeps_a_slot_only_where_an_access_reaches_it_in_place() {
                 other => panic!("{name} starts with a let: {other:?}"),
             };
             let slots = Storages::of(&built, function).slots().clone();
-            (marked, slots.into_iter().map(|binding| binding == first).collect::<Vec<_>>())
+            (
+                marked,
+                slots
+                    .into_iter()
+                    .map(|binding| binding == first)
+                    .collect::<Vec<_>>(),
+            )
         };
-        assert_eq!(slots("written", false).1, vec![], "written writes only fields");
+        assert_eq!(
+            slots("written", false).1,
+            vec![],
+            "written writes only fields"
+        );
         for name in ["stored", "element", "boxed_reads"] {
             let (marked, kept) = slots(name, false);
             assert!(marked > 0, "{name} reaches a root in place");
             assert_eq!(kept, vec![true], "{name} keeps its first binding in a slot");
-            assert_eq!(slots(name, true), (marked, vec![]), "{name} keeps no slot unmarked");
+            assert_eq!(
+                slots(name, true),
+                (marked, vec![]),
+                "{name} keeps no slot unmarked"
+            );
         }
     });
 }
@@ -1322,10 +1652,7 @@ fn main() -> status: std::process::ExitStatus pure {
 
 #[test]
 fn measures_references_and_constants_are_rewritten() {
-    assert_rewritten(
-        STORAGE,
-        &["measured", "whole", "constants", "given_range"],
-    );
+    assert_rewritten(STORAGE, &["measured", "whole", "constants", "given_range"]);
 }
 
 /// Borrows below a root: a field of a struct kept in a slot and one below a
@@ -1588,7 +1915,10 @@ fn enum_matches_are_rewritten() {
             matches!(instruction, IrInstruction::Analysis(IrAnalysisInstruction::Discard { drops, .. })
                 if !drops.is_empty())
         });
-    assert!(covered, "counted's arm releases the payload its `..` covers");
+    assert!(
+        covered,
+        "counted's arm releases the payload its `..` covers"
+    );
     let inspect = analysis_of(MATCHES, "inspect");
     let payload = inspect
         .blocks
@@ -1601,7 +1931,10 @@ fn enum_matches_are_rewritten() {
             ),
             _ => false,
         });
-    assert!(payload, "inspect's arm borrows a payload below a field of its referent");
+    assert!(
+        payload,
+        "inspect's arm borrows a payload below a field of its referent"
+    );
     assert_rewritten(
         MATCHES,
         &[
@@ -1741,10 +2074,13 @@ fn destructurings_and_propagations_are_rewritten() {
             .iter()
             .filter(|block| {
                 block.instructions.iter().any(|instruction| {
-                    matches!(instruction, IrInstruction::Analysis(IrAnalysisInstruction::Destructure {
-                        variant: Some(1),
-                        ..
-                    }))
+                    matches!(
+                        instruction,
+                        IrInstruction::Analysis(IrAnalysisInstruction::Destructure {
+                            variant: Some(1),
+                            ..
+                        })
+                    )
                 })
             })
             .map(|block| {
@@ -1752,14 +2088,25 @@ fn destructurings_and_propagations_are_rewritten() {
                     .instructions
                     .iter()
                     .filter(|instruction| {
-                        matches!(instruction, IrInstruction::Analysis(IrAnalysisInstruction::Release { .. }))
+                        matches!(
+                            instruction,
+                            IrInstruction::Analysis(IrAnalysisInstruction::Release { .. })
+                        )
                     })
                     .count()
             })
             .collect::<Vec<_>>()
     };
-    assert_eq!(errors("doubled"), [0], "doubled propagates once, releasing nothing");
-    assert_eq!(errors("guarded"), [1], "guarded's `Err` path releases its Box");
+    assert_eq!(
+        errors("doubled"),
+        [0],
+        "doubled propagates once, releasing nothing"
+    );
+    assert_eq!(
+        errors("guarded"),
+        [1],
+        "guarded's `Err` path releases its Box"
+    );
     assert_rewritten(
         DESTRUCTURES,
         &["two", "halves", "halves_kept", "doubled", "guarded"],
@@ -1850,10 +2197,16 @@ fn a_spawn_starts_a_context_awaited_and_joined_where_the_plan_says() {
     let mut awaits = 0;
     let mut joins = 0;
     for block in &expanded.blocks {
-        let instructions = block.instructions.iter().filter_map(analysis).collect::<Vec<_>>();
+        let instructions = block
+            .instructions
+            .iter()
+            .filter_map(analysis)
+            .collect::<Vec<_>>();
         for (position, instruction) in instructions.iter().enumerate() {
             match instruction {
-                IrAnalysisInstruction::Call { .. } => panic!("a spawned call is left: {instruction:?}"),
+                IrAnalysisInstruction::Call { .. } => {
+                    panic!("a spawned call is left: {instruction:?}")
+                }
                 IrAnalysisInstruction::Discard { .. } => panic!("a discarded result is left"),
                 IrAnalysisInstruction::ContextStart { bound, drops, .. } => {
                     assert!(drops.is_empty(), "no result here owns a release");
@@ -1862,16 +2215,18 @@ fn a_spawn_starts_a_context_awaited_and_joined_where_the_plan_says() {
                 IrAnalysisInstruction::ContextAwait { result, start, .. } => {
                     awaits += 1;
                     assert!(
-                        expanded.blocks.iter().flat_map(|block| &block.instructions).any(
-                            |instruction| matches!(
+                        expanded
+                            .blocks
+                            .iter()
+                            .flat_map(|block| &block.instructions)
+                            .any(|instruction| matches!(
                                 instruction,
                                 IrInstruction::Analysis(IrAnalysisInstruction::ContextStart {
                                     start: started,
                                     bound: true,
                                     ..
                                 }) if started == start
-                            )
-                        ),
+                            )),
                         "an await names a bound start"
                     );
                     assert!(
@@ -1886,13 +2241,20 @@ fn a_spawn_starts_a_context_awaited_and_joined_where_the_plan_says() {
                 IrAnalysisInstruction::ContextJoin { .. } => {
                     joins += 1;
                     assert_eq!(position + 1, instructions.len(), "a join ends its block");
-                    assert!(matches!(block.terminator, crate::IrTerminator::Return { .. }));
+                    assert!(matches!(
+                        block.terminator,
+                        crate::IrTerminator::Return { .. }
+                    ));
                 }
                 _ => {}
             }
         }
     }
-    assert_eq!(starts, vec![true, false, true, true], "three bound starts and one unbound");
+    assert_eq!(
+        starts,
+        vec![true, false, true, true],
+        "three bound starts and one unbound"
+    );
     assert_eq!(awaits, 3, "each bound start is awaited once");
     assert_eq!(joins, 2, "each return joins");
 }
@@ -1905,7 +2267,8 @@ fn spawns_are_rewritten() {
 /// A bound spawn nothing reads, before a loop that never ends: the plan
 /// awaits it at its block's end, which control never reaches, so the
 /// context is started and never awaited.
-const UNREACHED_AWAIT: &[u8] = include_bytes!("../../../../tests/conformance/cases/wait3-pos-unreached-join.wf");
+const UNREACHED_AWAIT: &[u8] =
+    include_bytes!("../../../../tests/conformance/cases/wait3-pos-unreached-join.wf");
 
 #[test]
 fn a_spawn_whose_block_never_reaches_its_end_is_never_awaited() {
@@ -1932,7 +2295,11 @@ fn a_spawn_whose_block_never_reaches_its_end_is_never_awaited() {
         .iter()
         .filter(|operation| matches!(operation, crate::IrOperation::ContextAwait { .. }))
         .count();
-    assert_eq!((starts, awaits), (1, 0), "the bound spawn starts and is never awaited");
+    assert_eq!(
+        (starts, awaits),
+        (1, 0),
+        "the bound spawn starts and is never awaited"
+    );
 }
 
 /// Sibling calls a permitted run hands out together [PAR-1]: two calls
@@ -2025,14 +2392,28 @@ fn main() -> status: std::process::ExitStatus pure waits {
 fn overlap_groups_are_rewritten() {
     let program = assert_rewritten(
         OVERLAPS,
-        &["pair", "kept_last", "kept_first", "awaited", "guarded", "both", "main"],
+        &[
+            "pair",
+            "kept_last",
+            "kept_first",
+            "awaited",
+            "guarded",
+            "both",
+            "main",
+        ],
     );
     let groups = |name: &str| {
         program
             .functions()
             .iter()
             .find(|function| function.name() == name)
-            .map(|function| function.overlaps.iter().map(|group| group.members.len()).collect::<Vec<_>>())
+            .map(|function| {
+                function
+                    .overlaps
+                    .iter()
+                    .map(|group| group.members.len())
+                    .collect::<Vec<_>>()
+            })
     };
     // The fixture gives the cases the groups they are about.
     assert_eq!(groups("pair"), Some(vec![2]));
@@ -2066,7 +2447,11 @@ fn expanded_with(source: &[u8], name: &str, overlap: OverlapLowering) -> (IrFunc
 }
 
 /// [`expanded_with`], and the work of the step on sets of places.
-fn expanded_counting(source: &[u8], name: &str, overlap: OverlapLowering) -> (IrFunction, Layout, counted::Work) {
+fn expanded_counting(
+    source: &[u8],
+    name: &str,
+    overlap: OverlapLowering,
+) -> (IrFunction, Layout, counted::Work) {
     with_checked(source, |checked| {
         let target = TargetLayout::host().expect("the host has a layout");
         let mut expanded = None;
@@ -2084,7 +2469,9 @@ fn expanded_counting(source: &[u8], name: &str, overlap: OverlapLowering) -> (Ir
                 let checked_function = setup.function(index)?;
                 let mut function = ProgramAnalysis::of(setup.data)
                     .build(checked_function)
-                    .unwrap_or_else(|failure| panic!("{name}'s analysis phase builds: {failure:?}"));
+                    .unwrap_or_else(|failure| {
+                        panic!("{name}'s analysis phase builds: {failure:?}")
+                    });
                 attach(&mut function).expect("attaches");
                 let storages = Storages::of(&function, checked_function);
                 let context = setup.context(index)?;
@@ -2118,7 +2505,9 @@ fn atomic_steps(function: &IrFunction) -> Vec<Vec<crate::IrAtomicStep>> {
                 .instructions
                 .iter()
                 .filter_map(|instruction| match instruction {
-                    IrInstruction::Analysis(IrAnalysisInstruction::Atomic(step)) => Some(step.clone()),
+                    IrInstruction::Analysis(IrAnalysisInstruction::Atomic(step)) => {
+                        Some(step.clone())
+                    }
                     _ => None,
                 })
                 .collect()
@@ -2133,10 +2522,14 @@ fn a_guarded_atomic_statement_retries_its_acquisition_and_watches_its_object() {
     assert_eq!(expanded.phase, IrPhase::Expanded);
     assert_eq!(validated(&expanded), Ok(()));
     assert!(
-        !expanded.blocks.iter().flat_map(|block| &block.instructions).any(|instruction| matches!(
-            instruction,
-            IrInstruction::Analysis(IrAnalysisInstruction::Await { .. })
-        )),
+        !expanded
+            .blocks
+            .iter()
+            .flat_map(|block| &block.instructions)
+            .any(|instruction| matches!(
+                instruction,
+                IrInstruction::Analysis(IrAnalysisInstruction::Await { .. })
+            )),
         "the guard's wait becomes the retried acquisition"
     );
     let steps = atomic_steps(&expanded);
@@ -2153,7 +2546,10 @@ fn a_guarded_atomic_statement_retries_its_acquisition_and_watches_its_object() {
         steps[acquire]
     );
     let watch = block_of(&|step| matches!(step, IrAtomicStep::Watch { .. }));
-    let Some(IrAtomicStep::Watch { test: Some(test), .. }) = steps[watch].first() else {
+    let Some(IrAtomicStep::Watch {
+        test: Some(test), ..
+    }) = steps[watch].first()
+    else {
         panic!("the watch carries a wake test: {:?}", steps[watch]);
     };
     assert_eq!(test.atoms.len(), 1, "`value^ != 0` is one atom");
@@ -2170,12 +2566,20 @@ fn a_guarded_atomic_statement_retries_its_acquisition_and_watches_its_object() {
     assert!(
         matches!(
             steps[proceed].as_slice(),
-            [IrAtomicStep::Release { watched: false, .. }, IrAtomicStep::End]
+            [
+                IrAtomicStep::Release { watched: false, .. },
+                IrAtomicStep::End
+            ]
         ),
         "the block runs, then releases its object and ends the statement: {:?}",
         steps[proceed]
     );
-    assert!(!steps.iter().flatten().any(|step| matches!(step, IrAtomicStep::Flag { .. })));
+    assert!(
+        !steps
+            .iter()
+            .flatten()
+            .any(|step| matches!(step, IrAtomicStep::Flag { .. }))
+    );
 }
 
 #[test]
@@ -2195,7 +2599,10 @@ fn an_atomic_block_takes_its_object_at_first_use_behind_a_taken_word() {
         .position(|steps| {
             matches!(
                 steps.as_slice(),
-                [IrAtomicStep::Take { first: true, .. }, IrAtomicStep::Mark { taken: true, .. }]
+                [
+                    IrAtomicStep::Take { first: true, .. },
+                    IrAtomicStep::Mark { taken: true, .. }
+                ]
             )
         })
         .unwrap_or_else(|| panic!("a block takes and marks: {steps:?}"));
@@ -2204,7 +2611,10 @@ fn an_atomic_block_takes_its_object_at_first_use_behind_a_taken_word() {
         .position(|steps| {
             matches!(
                 steps.as_slice(),
-                [IrAtomicStep::Release { watched: false, .. }, IrAtomicStep::Mark { taken: false, .. }]
+                [
+                    IrAtomicStep::Release { watched: false, .. },
+                    IrAtomicStep::Mark { taken: false, .. }
+                ]
             )
         })
         .unwrap_or_else(|| panic!("a block releases and clears: {steps:?}"));
@@ -2220,7 +2630,9 @@ fn an_atomic_block_takes_its_object_at_first_use_behind_a_taken_word() {
         assert_eq!(tests, 1, "one taken-word test leads to block {work}");
     }
     assert!(
-        steps.iter().any(|steps| matches!(steps.as_slice(), [IrAtomicStep::End])),
+        steps
+            .iter()
+            .any(|steps| matches!(steps.as_slice(), [IrAtomicStep::End])),
         "the statement ends where both paths meet"
     );
 }
@@ -2293,7 +2705,10 @@ fn groups_of_objects_and_their_watches_are_rewritten() {
         matches!(step, IrAtomicStep::Take { group, .. }
             if group.targets.len() == 2 && group.record.is_some())
     });
-    assert!(grouped, "agreed takes its two states as one group: {steps:?}");
+    assert!(
+        grouped,
+        "agreed takes its two states as one group: {steps:?}"
+    );
     // Each false guard enters both objects in one watch record, gives up
     // what it holds, and parks.
     for (name, groups) in [("unlike", 1), ("either", 2)] {
@@ -2306,7 +2721,15 @@ fn groups_of_objects_and_their_watches_are_rewritten() {
         let watched = steps[begin..]
             .iter()
             .take_while(|step| !matches!(step, IrAtomicStep::WatchPark { .. }))
-            .filter(|step| matches!(step, IrAtomicStep::Watch { record: Some(_), .. }))
+            .filter(|step| {
+                matches!(
+                    step,
+                    IrAtomicStep::Watch {
+                        record: Some(_),
+                        ..
+                    }
+                )
+            })
             .count();
         let released = steps[begin..]
             .iter()
@@ -2452,8 +2875,10 @@ const MARKS: &[u8] = include_bytes!("../../../../tests/programs/unit_set.wf");
 /// evaluates through a callback taking the state and a local; and one over
 /// an object and a cancellation state, which reads both and so gets no
 /// callback.
-const HELPER_GUARDS: &[u8] = include_bytes!("../../../../tests/programs/helper_guard_false_wakes.wf");
-const TWO_OBJECT_GUARD: &[u8] = br#"fn fire(source: std::time::CancelSource) -> result: unit pure waits {
+const HELPER_GUARDS: &[u8] =
+    include_bytes!("../../../../tests/programs/helper_guard_false_wakes.wf");
+const TWO_OBJECT_GUARD: &[u8] =
+    br#"fn fire(source: std::time::CancelSource) -> result: unit pure waits {
   std::time::cancel_fire(source: &source);
   return unit;
 }
@@ -2487,23 +2912,33 @@ fn helper_guards_are_rewritten() {
 
 /// A field of an element of one segment of a `Segments` run, read through a
 /// reference and written below a `Box`, each through the segment's range.
-const SEGMENTS: &[u8] = include_bytes!("../../../../tests/conformance/cases/eff1-pos-segments-indexed-field-row-in-order.wf");
+const SEGMENTS: &[u8] = include_bytes!(
+    "../../../../tests/conformance/cases/eff1-pos-segments-indexed-field-row-in-order.wf"
+);
 
 /// Measures and elements of segments below a `Box` and through a
 /// reference: one measure the element's type fixes, which forms no segment.
-const SEGMENT_MEASURES: &[u8] =
-    include_bytes!("../../../../tests/conformance/cases/op4-pos-segment-place-measure-and-element-test-undecided.wf");
+const SEGMENT_MEASURES: &[u8] = include_bytes!(
+    "../../../../tests/conformance/cases/op4-pos-segment-place-measure-and-element-test-undecided.wf"
+);
 
 /// Entries a key-set target names: one written, and one matched by
 /// reference through the entries' binding.
-const ENTRIES: &[u8] = include_bytes!("../../../../tests/conformance/cases/eff1-pos-entries-indexed-payload-row-one-object.wf");
+const ENTRIES: &[u8] = include_bytes!(
+    "../../../../tests/conformance/cases/eff1-pos-entries-indexed-payload-row-one-object.wf"
+);
 
 #[test]
 fn segment_and_entry_elements_are_rewritten() {
     assert_rewritten(SEGMENTS, &["read_byte", "main"]);
     assert_rewritten(
         SEGMENT_MEASURES,
-        &["segment_length", "edit_segment", "array_element_length", "main"],
+        &[
+            "segment_length",
+            "edit_segment",
+            "array_element_length",
+            "main",
+        ],
     );
     assert_rewritten(ENTRIES, &["replace_held", "main"]);
 }
@@ -2514,7 +2949,8 @@ fn segment_and_entry_elements_are_rewritten() {
 const BOX_MOVES: &[u8] = include_bytes!("../../../../tests/programs/owned_link_cursors.wf");
 
 /// A destructuring of a moved `Box`'s content, whose cell the move frees.
-const BOX_DESTRUCTURES: &[u8] = include_bytes!("../../../../tests/conformance/cases/msr3-pos-owned-descendant-measures.wf");
+const BOX_DESTRUCTURES: &[u8] =
+    include_bytes!("../../../../tests/conformance/cases/msr3-pos-owned-descendant-measures.wf");
 
 #[test]
 fn moves_out_of_a_box_are_rewritten() {
@@ -2534,8 +2970,12 @@ fn moves_out_of_a_box_are_rewritten() {
 /// Entries of a map a statement holds whole: matched, written and borrowed
 /// by key.
 const HELD_ENTRIES: [&[u8]; 3] = [
-    include_bytes!("../../../../tests/conformance/cases/share-pos-map-two-keys-one-entry-one-object.wf"),
-    include_bytes!("../../../../tests/conformance/cases/share-pos-map-count-after-writes-one-object.wf"),
+    include_bytes!(
+        "../../../../tests/conformance/cases/share-pos-map-two-keys-one-entry-one-object.wf"
+    ),
+    include_bytes!(
+        "../../../../tests/conformance/cases/share-pos-map-count-after-writes-one-object.wf"
+    ),
     include_bytes!("../../../../tests/conformance/cases/share-pos-map-clear-one-object.wf"),
 ];
 
@@ -2548,7 +2988,8 @@ fn entries_of_a_held_map_are_rewritten() {
 
 /// Exits that leave an atomic statement: a return, a loop exit to a loop
 /// around it, a value initializer's `give` and a propagation.
-const EXITS: &[u8] = include_bytes!("../../../../tests/conformance/cases/share-pos-exits-release-the-object.wf");
+const EXITS: &[u8] =
+    include_bytes!("../../../../tests/conformance/cases/share-pos-exits-release-the-object.wf");
 
 #[test]
 fn exits_that_leave_an_atomic_statement_are_rewritten() {
@@ -2613,9 +3054,9 @@ fn returns_from_an_atomic_block_over_two_objects_release_before_giving_them_up()
             let mut released = false;
             for instruction in &block.instructions {
                 match instruction {
-                    IrInstruction::Analysis(IrAnalysisInstruction::Atomic(crate::IrAtomicStep::Release {
-                        ..
-                    })) => {
+                    IrInstruction::Analysis(IrAnalysisInstruction::Atomic(
+                        crate::IrAtomicStep::Release { .. },
+                    )) => {
                         released_first += usize::from(released && !given_up);
                         given_up = true;
                     }
@@ -2631,7 +3072,10 @@ fn returns_from_an_atomic_block_over_two_objects_release_before_giving_them_up()
                 }
             }
         }
-        assert!(released_first > 0, "{overlap:?}: a return releases, then gives a group up");
+        assert!(
+            released_first > 0,
+            "{overlap:?}: a return releases, then gives a group up"
+        );
     }
     assert_rewritten(RETURNS_FROM_TWO_OBJECTS, &["input_take"]);
 }
@@ -2690,11 +3134,17 @@ fn an_exit_through_a_lazily_taken_group_releases_on_its_edge() {
     assert!(
         expanded.blocks.iter().any(|block| {
             matches!(block.terminator, crate::IrTerminator::Match { .. })
-                && block.instructions.iter().zip(&block.origins).any(|(instruction, origin)| {
-                    matches!(instruction, IrInstruction::Analysis(IrAnalysisInstruction::Release { .. }))
-                        && expanded.analysis.regions[origin.statement.index()].kind
+                && block
+                    .instructions
+                    .iter()
+                    .zip(&block.origins)
+                    .any(|(instruction, origin)| {
+                        matches!(
+                            instruction,
+                            IrInstruction::Analysis(IrAnalysisInstruction::Release { .. })
+                        ) && expanded.analysis.regions[origin.statement.index()].kind
                             == crate::IrRegionKind::Statement
-                })
+                    })
         }),
         "a return releases before a taken word's test"
     );
@@ -2703,7 +3153,8 @@ fn an_exit_through_a_lazily_taken_group_releases_on_its_edge() {
 
 /// A `continue` that leaves an atomic statement: the loop's update block
 /// comes before the blocks that give up the statement's object.
-const CONTINUES: &[u8] = include_bytes!("../../../../tests/conformance/cases/continue-pos-atomic-exit.wf");
+const CONTINUES: &[u8] =
+    include_bytes!("../../../../tests/conformance/cases/continue-pos-atomic-exit.wf");
 
 #[test]
 fn a_continue_that_leaves_an_atomic_statement_is_rewritten() {
@@ -2713,8 +3164,9 @@ fn a_continue_that_leaves_an_atomic_statement_is_rewritten() {
 /// The entries a key set names, borrowed in a statement that holds the
 /// whole map [SHARE-2], with the records numbered for them in statement
 /// order.
-const KEY_SET_ENTRIES: &[u8] =
-    include_bytes!("../../../../tests/conformance/cases/share-pos-map-whole-target-entries-over-set-one-object.wf");
+const KEY_SET_ENTRIES: &[u8] = include_bytes!(
+    "../../../../tests/conformance/cases/share-pos-map-whole-target-entries-over-set-one-object.wf"
+);
 
 #[test]
 fn entries_of_a_key_set_in_a_held_map_are_rewritten() {
@@ -2723,8 +3175,9 @@ fn entries_of_a_key_set_in_a_held_map_are_rewritten() {
 
 /// A split loop that writes the elements of an inline array kept in a slot,
 /// because a range of it is formed later [PAR-2, REF-4].
-const SLOT_WRITES: &[u8] =
-    include_bytes!("../../../../tests/conformance/cases/view2-pos-captured-relative-and-empty-ranges.wf");
+const SLOT_WRITES: &[u8] = include_bytes!(
+    "../../../../tests/conformance/cases/view2-pos-captured-relative-and-empty-ranges.wf"
+);
 
 #[test]
 fn a_split_loop_that_writes_a_root_kept_in_a_slot_is_rewritten() {
@@ -2751,7 +3204,10 @@ fn consecutive_split_loops_are_rewritten() {
         .iter()
         .filter(|function| function.synthesis == Some(crate::IrSynthesis::Chunk))
         .count();
-    assert!(chunks >= 2, "two of the fixture's loops are split: {chunks}");
+    assert!(
+        chunks >= 2,
+        "two of the fixture's loops are split: {chunks}"
+    );
 }
 
 /// Two split loops one after the other whose endpoints are bindings, so that
@@ -2794,7 +3250,9 @@ fn adjacent_split_loops_are_rewritten() {
 /// References to measure cells [MSR-1, STATE-1]: a runtime array's length, a
 /// window's capacity and the length of a run in a `Box`.
 const MEASURE_CELLS: [&[u8]; 2] = [
-    include_bytes!("../../../../tests/conformance/cases/ref1-pos-runtime-array-and-capacity-references.wf"),
+    include_bytes!(
+        "../../../../tests/conformance/cases/ref1-pos-runtime-array-and-capacity-references.wf"
+    ),
     include_bytes!("../../../../tests/conformance/cases/ref1-pos-boxed-measure-reference.wf"),
 ];
 
@@ -2807,7 +3265,9 @@ fn references_to_measure_cells_are_rewritten() {
 /// Elements of one page of a paged run, read, written and borrowed, and
 /// places that go on below a page's element [TYPE-9, OP-4].
 const PAGES: [&[u8]; 2] = [
-    include_bytes!("../../../../tests/conformance/cases/op4-pos-paged-page-place-test-undecided.wf"),
+    include_bytes!(
+        "../../../../tests/conformance/cases/op4-pos-paged-page-place-test-undecided.wf"
+    ),
     include_bytes!("../../../../tests/conformance/cases/op4-pos-nested-run-places-test-deleted.wf"),
 ];
 
@@ -2820,7 +3280,9 @@ fn places_through_a_page_are_rewritten() {
 /// The entries of a key set borrowed through a map reference outside any
 /// atomic statement, with the records numbered for them in statement order
 /// [SHARE-2].
-const CALLEE_ENTRIES: &[u8] = include_bytes!("../../../../tests/conformance/cases/share-pos-map-callee-key-and-set-one-object.wf");
+const CALLEE_ENTRIES: &[u8] = include_bytes!(
+    "../../../../tests/conformance/cases/share-pos-map-callee-key-and-set-one-object.wf"
+);
 
 #[test]
 fn entries_of_a_key_set_through_a_map_reference_are_rewritten() {
@@ -2830,7 +3292,9 @@ fn entries_of_a_key_set_through_a_map_reference_are_rewritten() {
 /// A split loop inside an atomic statement's block, and atomic statements
 /// after it: the chunk is a function of its own, whose records start again
 /// from the first [PAR-2, SHARE-2].
-const SPLIT_IN_ATOMIC: &[u8] = include_bytes!("../../../../tests/conformance/cases/share-pos-map-key-set-entries-one-object.wf");
+const SPLIT_IN_ATOMIC: &[u8] = include_bytes!(
+    "../../../../tests/conformance/cases/share-pos-map-key-set-entries-one-object.wf"
+);
 
 #[test]
 fn a_split_loop_in_an_atomic_statement_is_rewritten() {
@@ -2853,7 +3317,8 @@ fn a_split_loop_in_an_atomic_statement_is_rewritten() {
 /// Guarded calls before and after split loops in one function: each guard
 /// function and each split's helpers are numbered in the order of their
 /// statements [PAR-1, PAR-2].
-const GUARDS_AND_SPLITS: &[u8] = include_bytes!("../../../../tests/programs/containers/ordered-map-program.wf");
+const GUARDS_AND_SPLITS: &[u8] =
+    include_bytes!("../../../../tests/programs/containers/ordered-map-program.wf");
 
 #[test]
 fn guard_functions_and_split_helpers_are_synthesized_in_statement_order() {
@@ -2889,12 +3354,19 @@ fn helpers_are_numbered_in_the_order_of_their_statements() {
             .map(IrFunction::name)
             .filter_map(|name| {
                 let (stem, number) = name.rsplit_once('.')?;
-                (name.starts_with('_') && stem.ends_with(parent))
-                    .then(|| (number.parse::<u32>().expect("a helper is numbered"), name.to_owned()))
+                (name.starts_with('_') && stem.ends_with(parent)).then(|| {
+                    (
+                        number.parse::<u32>().expect("a helper is numbered"),
+                        name.to_owned(),
+                    )
+                })
             })
             .collect::<Vec<_>>();
         numbered.sort();
-        numbered.into_iter().map(|(_, name)| name).collect::<Vec<_>>()
+        numbered
+            .into_iter()
+            .map(|(_, name)| name)
+            .collect::<Vec<_>>()
     };
     assert_eq!(
         helpers("split_then_watch"),
@@ -2906,15 +3378,19 @@ fn helpers_are_numbered_in_the_order_of_their_statements() {
     );
     assert_eq!(
         helpers("guard_then_spawn"),
-        ["_par_cond_guard_then_spawn.0", "_ctx_start_guard_then_spawn.1"]
+        [
+            "_par_cond_guard_then_spawn.0",
+            "_ctx_start_guard_then_spawn.1"
+        ]
     );
 }
 
 /// A split loop in an atomic block past the block's take: the blocks of a
 /// take are entered with no parameter for each binding, so the chunk still
 /// gets the function's read-only reference parameters as such.
-const READ_ONLY_PAST_A_TAKE: &[u8] =
-    include_bytes!("../../../../tests/conformance/cases/share-pos-map-entries-through-a-set-reference-one-object.wf");
+const READ_ONLY_PAST_A_TAKE: &[u8] = include_bytes!(
+    "../../../../tests/conformance/cases/share-pos-map-entries-through-a-set-reference-one-object.wf"
+);
 
 #[test]
 fn a_split_loop_past_a_take_keeps_read_only_reference_parameters() {
@@ -2935,24 +3411,48 @@ fn a_split_loop_past_a_take_keeps_read_only_reference_parameters() {
 #[test]
 fn the_load_store_and_release_of_a_replacement_name_the_write() {
     let expanded = expanded_of(PLACES, "replaced_kept");
-    let write = expanded.blocks.iter()
+    let write = expanded
+        .blocks
+        .iter()
         .flat_map(|block| block.instructions.iter().zip(&block.origins))
         .find_map(|(instruction, origin)| match instruction {
-            IrInstruction::Analysis(IrAnalysisInstruction::Write { declares: false, .. }) =>
-                Some(&expanded.analysis.nodes[origin.node.index()]),
+            IrInstruction::Analysis(IrAnalysisInstruction::Write {
+                declares: false, ..
+            }) => Some(&expanded.analysis.nodes[origin.node.index()]),
             _ => None,
         })
         .expect("the assignment");
     let program = rewritten(PLACES, OverlapLowering::Off);
-    let function = program.functions().iter().find(|function| function.name() == "replaced_kept").unwrap();
-    let (block, start) = function.blocks.iter().find_map(|block| {
-        block.instructions.windows(3).position(|window| matches!(window, [
-            IrInstruction::Define { operation: crate::IrOperation::Load { .. }, .. },
-            IrInstruction::Store { .. },
-            IrInstruction::Drops(_),
-        ])).map(|start| (block, start))
-    }).expect("the replacement loads, stores and releases");
-    let sites = block.sources[start..start + 3].iter()
+    let function = program
+        .functions()
+        .iter()
+        .find(|function| function.name() == "replaced_kept")
+        .unwrap();
+    let (block, start) = function
+        .blocks
+        .iter()
+        .find_map(|block| {
+            block
+                .instructions
+                .windows(3)
+                .position(|window| {
+                    matches!(
+                        window,
+                        [
+                            IrInstruction::Define {
+                                operation: crate::IrOperation::Load { .. },
+                                ..
+                            },
+                            IrInstruction::Store { .. },
+                            IrInstruction::Drops(_),
+                        ]
+                    )
+                })
+                .map(|start| (block, start))
+        })
+        .expect("the replacement loads, stores and releases");
+    let sites = block.sources[start..start + 3]
+        .iter()
         .map(|node| node.map(|id| &function.analysis.nodes[id.index()]))
         .collect::<Vec<_>>();
     assert_eq!(sites, [Some(write); 3]);
@@ -2962,30 +3462,51 @@ fn the_load_store_and_release_of_a_replacement_name_the_write() {
 #[test]
 fn adjacent_splits_and_their_seeds_name_their_own_loops() {
     let (expanded, _) = expanded_with(ADJACENT_SPLITS, "write_twice", OverlapLowering::On);
-    let loops = expanded.blocks.iter()
+    let loops = expanded
+        .blocks
+        .iter()
         .flat_map(|block| block.instructions.iter().zip(&block.origins))
         .filter_map(|(instruction, origin)| match instruction {
-            IrInstruction::Analysis(IrAnalysisInstruction::LoopSplit { .. }) =>
-                Some(&expanded.analysis.nodes[origin.node.index()]),
+            IrInstruction::Analysis(IrAnalysisInstruction::LoopSplit { .. }) => {
+                Some(&expanded.analysis.nodes[origin.node.index()])
+            }
             _ => None,
         })
         .collect::<Vec<_>>();
     assert_eq!(loops.len(), 2);
     assert_ne!(loops[0], loops[1]);
     let program = rewritten(ADJACENT_SPLITS, OverlapLowering::On);
-    let function = program.functions().iter().find(|function| function.name() == "write_twice").unwrap();
+    let function = program
+        .functions()
+        .iter()
+        .find(|function| function.name() == "write_twice")
+        .unwrap();
     let mut sites = Vec::new();
     for block in &function.blocks {
         for (at, instruction) in block.instructions.iter().enumerate() {
-            if let IrInstruction::Define { operation: crate::IrOperation::LoopSplit { seed, .. }, .. } = instruction {
-                assert!(matches!(&block.instructions[at - 1], IrInstruction::Define { result, .. } if result == seed));
+            if let IrInstruction::Define {
+                operation: crate::IrOperation::LoopSplit { seed, .. },
+                ..
+            } = instruction
+            {
+                assert!(
+                    matches!(&block.instructions[at - 1], IrInstruction::Define { result, .. } if result == seed)
+                );
                 for node in &block.sources[at - 1..=at] {
                     sites.push(node.map(|id| &function.analysis.nodes[id.index()]));
                 }
             }
         }
     }
-    assert_eq!(sites, [Some(loops[0]), Some(loops[0]), Some(loops[1]), Some(loops[1])]);
+    assert_eq!(
+        sites,
+        [
+            Some(loops[0]),
+            Some(loops[0]),
+            Some(loops[1]),
+            Some(loops[1])
+        ]
+    );
 }
 
 /// Every call the run phase lists as a source call, and every call of a
@@ -3008,7 +3529,11 @@ fn every_source_call_of_the_run_phase_names_its_call_node() {
             .collect()
     };
     for (source, overlap, names) in [
-        (OVERLAPS, OverlapLowering::On, &["guarded", "both", "pair", "kept_last", "kept_first"][..]),
+        (
+            OVERLAPS,
+            OverlapLowering::On,
+            &["guarded", "both", "pair", "kept_last", "kept_first"][..],
+        ),
         (BASICS, OverlapLowering::Off, &["basics"][..]),
     ] {
         let sites = names
@@ -3026,10 +3551,13 @@ fn every_source_call_of_the_run_phase_names_its_call_node() {
                     .find(|function| function.name() == *name)
                     .unwrap_or_else(|| panic!("{name} is rewritten"));
                 let named = |result| {
-                    let path = function
-                        .call_source(result)
-                        .unwrap_or_else(|| panic!("{name}: the call defining {result:?} has no source"));
-                    assert!(sites[name].contains(path), "{name}: {path:?} is a call site of the analysis phase");
+                    let path = function.call_source(result).unwrap_or_else(|| {
+                        panic!("{name}: the call defining {result:?} has no source")
+                    });
+                    assert!(
+                        sites[name].contains(path),
+                        "{name}: {path:?} is a call site of the analysis phase"
+                    );
                 };
                 calls += function.source_calls.len();
                 for call in &function.source_calls {
@@ -3038,10 +3566,15 @@ fn every_source_call_of_the_run_phase_names_its_call_node() {
                 for instruction in function.blocks.iter().flat_map(|block| &block.instructions) {
                     if let IrInstruction::Define {
                         result,
-                        operation: crate::IrOperation::Call { function: callee, .. },
+                        operation:
+                            crate::IrOperation::Call {
+                                function: callee, ..
+                            },
                         ..
                     } = instruction
-                        && program.functions[*callee as usize].name().starts_with("_par_cond_")
+                        && program.functions[*callee as usize]
+                            .name()
+                            .starts_with("_par_cond_")
                     {
                         named(*result);
                         guard_calls += 1;
@@ -3050,7 +3583,10 @@ fn every_source_call_of_the_run_phase_names_its_call_node() {
             }
             assert!(calls > 0, "the fixture has source calls");
             let guarded = if overlap == OverlapLowering::On { 2 } else { 0 };
-            assert_eq!(guard_calls, guarded, "guarded and both each call a guard function");
+            assert_eq!(
+                guard_calls, guarded,
+                "guarded and both each call a guard function"
+            );
         });
     }
 }

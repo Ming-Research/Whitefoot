@@ -742,14 +742,6 @@ theorem projected {b : RunBase} {es : List Place}
       fun _ _ _ h => h⟩
     f roots ground opened hx hy dx dy (fun _ _ hy _ _ _ _ _ h sel => shorter roots hy h sel) hj w hw z hz
 
-omit [DecidableEq Ty] in
-/-- No row entry has a step that selects a slot. -/
-private theorem row_step_plain {a : StepR Ty} (slot : a.isSlot = true) (e : RowEntry) :
-    a ∉ (e.path.place (Ty := Ty)).steps := by
-  intro mem
-  obtain ⟨step, _, rfl⟩ := List.mem_map.mp mem
-  cases step <;> cases slot
-
 /-- Compare a selected place with one place on the way of a judged path, just
 before a step that selects a slot: it is not at or above that place. The path
 itself may select nothing. -/
@@ -775,22 +767,12 @@ theorem before_slot {q₀ : Place} {a : StepR Ty}
       obtain ⟨_, eq⟩ := inner
       simpa using congrArg List.head? eq
     simp only [entryCovers, Bool.and_eq_true, decide_eq_true_eq] at cover ⊢
-    let n := (e.path.place (Ty := Ty)).steps.length
-    have le : n ≤ q.steps.length := by
-      by_cases le : n ≤ q.steps.length
-      · exact le
-      have steps : (e.path.place (Ty := Ty)).steps = (q.steps ++ b :: ts).take n :=
-        congrArg RPlace.steps (ov_judge_same (beq_iff_eq.mp cover.2))
-      have found : (e.path.place (Ty := Ty)).steps[q.steps.length]? = some b := by
-        rw [steps, List.getElem?_take, ite_eq_left (show q.steps.length < n by omega),
-          List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
-        rfl
-      exact absurd (List.mem_of_getElem? found) (row_step_plain (by rw [same]; exact slot) e)
+    have whole := ov_judge_same (beq_iff_eq.mp cover.2)
+    obtain ⟨le, cut⟩ := rowPath_before_slot (p := q) (a := b) (rest := ts)
+      (by rw [same]; exact slot) whole cover.1.2
     refine ⟨⟨cover.1.1, le⟩, ?_⟩
-    have cut : (q.extend (b :: ts)).take n = q.take n := by
-      simp only [RPlace.take, RPlace.extend, List.take_append_of_le_length le]
     have near := cover.2
-    rw [cut] at near
+    rw [whole.symm.trans cut] at near
     exact near
 
 omit [DecidableEq Ty] in

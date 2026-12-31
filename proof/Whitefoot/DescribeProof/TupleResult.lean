@@ -64,6 +64,31 @@ private theorem set_other {s : Store} {r : Root} {h : Option Held} {q : Place} (
   unfold Store.get?
   rw [Store.root?_setRoot_other s h ne]
 
+/-- An owned declaration needs only the placement, the value and the
+change in validity. A symbolic binding can use the unchanged history. -/
+theorem owned_declaration (laws : StateLaws σ) (wf : T.WellFormed = true)
+    (rooted : T.formalsRooted = true) {x root val ver : String} {u : Owned}
+    (decl : (Act.declare x root val ver : Act σ).formedIn T = true)
+    (place : b.place root = some (Place.binding act root))
+    (fresh : FreshPlacement T b (Place.binding act root))
+    (value : ∀ v, prior v → CoversUnder σ T b v →
+      contentIn (evalAll σ v T) (T.canon val) = some (.owned u) ∧ ValueTyped T v val)
+    (past : σ.History) :
+    let b' : ArrivalAt σ :=
+      { b with store := b.store.setRoot (.binding act root) (some (.owned u)), history := past }
+    let d : Act σ := .declare x root val ver
+    historyAfter T b b' (Place.binding act root) (some (.owned u)) (.write (Place.binding act root)) = true →
+    ActsTaken σ T [d] b b' prior (FromAct T d b b' prior) := by
+  intro b' d changed
+  have put : b.store.put (Place.binding act root) (some (.owned u)) = some b'.store := rfl
+  refine taken_here fun v hv cover => ?_
+  obtain ⟨content, stands⟩ := value v hv cover
+  have stored := OwnWriteTyped.declare_typed (a1 := b') laws wf decl cover rooted place content.symm stands put
+    rfl rfl fresh
+  exact ⟨Place.binding act root, place, (congrArg (b.store.put (Place.binding act root)) content).trans put, rfl, rfl,
+    fun _ _ => rfl, OwnWriteTaken.kept_constants put rfl, fresh, stored, by rw [content]; exact changed, rfl,
+    fun _ loc => Option.some.inj (place.symm.trans loc)⟩
+
 /-- A binding takes an owned value. `t'` is the trace after, which has the
 write and may have events that concern none of the references. -/
 theorem Stands.declare (laws : StateLaws σ) (trace : ReadsTrace σ hist) (S : Stands hist act T b t prior)
@@ -119,12 +144,7 @@ theorem Stands.declare (laws : StateLaws σ) (trace : ReadsTrace σ hist) (S : S
     intro r mem
     rw [show (T.perform d).roots = _ from roots] at mem
     exact (List.mem_cons.1 mem).imp_right fun h => (List.mem_filter.1 h).1
-  refine ⟨taken_here fun v hv cover => ?_, ?_⟩
-  · obtain ⟨content, stands⟩ := value v hv cover
-    have stored := OwnWriteTyped.declare_typed (a1 := b') laws S.wf decl cover S.rooted place content.symm stands put
-      rfl rfl fresh
-    exact ⟨Place.binding act root, place, (congrArg (b.store.put (Place.binding act root)) content).trans put, rfl, rfl,
-      fun _ _ => rfl, OwnWriteTaken.kept_constants put rfl, fresh, stored, by rw [content]; exact changed, rfl, fun _ loc => Option.some.inj (place.symm.trans loc)⟩
+  refine ⟨owned_declaration laws S.wf S.rooted decl place fresh value (hist t') changed, ?_⟩
   · refine {
       wf := out.2.wellFormed
       rooted := rooted_more S.wf out.2.wellFormed out.1.kept known S.rooted (fun r mem => ?_) (fun r mem => ?_)

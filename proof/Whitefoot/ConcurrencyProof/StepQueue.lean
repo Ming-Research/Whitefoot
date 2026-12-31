@@ -1,11 +1,11 @@
 module
 
-public import Whitefoot.ConcurrencyProof.CleanupOrder
 public import Whitefoot.ConcurrencyProof.CleanupReached
 public import Whitefoot.ConcurrencyProof.Guards
-public import Whitefoot.ConcurrencyProof.OwedEnds
 public import Whitefoot.OwnProofs.RowSteps
 public import Whitefoot.Unrecorded
+public import Whitefoot.ConcurrencyProof.StepConditions
+public import Whitefoot.ConcurrencyProof.ChildQueue
 
 /-!
 # A step beside the cleanups the strands owe

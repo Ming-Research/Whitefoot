@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.MemberRows
 public import Whitefoot.RootNames
+public import Whitefoot.MemberExchange
 
 /-!
 # A statement's row in two activations
@@ -1113,10 +1114,6 @@ def inBase : Root → Root
     if a = own ∨ a = w.home own n then .binding w.base n
     else if a = w.base then .binding (w.home own n) n else .binding a n
   | r => r
-
-/-- The names a store has as the activation that reached the site: each
-binding the member names is exchanged with that activation's of its name. -/
-def exchange : Root → Root := swapOwner w.base (w.home own)
 
 theorem inBase_own (n : String) : w.inBase own (.binding own n) = .binding w.base n := by
   simp only [inBase, true_or, ite_true]

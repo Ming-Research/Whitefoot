@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.ConcurrencyProof.PartComparison
 public import Whitefoot.ConcurrencyProof.HeldEnds
+public import Whitefoot.ConcurrencyProof.JoinCopies
 
 /-! # From a common row to a common strand step
 

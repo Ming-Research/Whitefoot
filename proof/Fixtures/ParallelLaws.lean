@@ -1,4 +1,4 @@
-import Whitefoot.ReadProgram.Parallel
+import Whitefoot.ReadProgram.Parallel.Defs
 import Whitefoot.ViewsStatements
 import Whitefoot.QueryAnswers
 import Fixtures.ProgramSource

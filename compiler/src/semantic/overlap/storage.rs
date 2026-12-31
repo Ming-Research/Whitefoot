@@ -112,7 +112,12 @@ pub(crate) struct ConflictEnd {
 
 impl From<&StoragePlace> for ConflictEnd {
     fn from(end: &StoragePlace) -> Self {
-        let StoragePlace { place, source, owner, end } = end;
+        let StoragePlace {
+            place,
+            source,
+            owner,
+            end,
+        } = end;
         Self {
             known: place.is_some(),
             source: source.clone(),
@@ -133,7 +138,12 @@ pub(crate) trait EndsApart {
 
 /// [OWN-7]'s relation on the resolved places, with what the oracle proves.
 impl<Oracle: SeparationOracle> EndsApart for Oracle {
-    fn apart(&self, _releasing: PairSide, released: &StoragePlace, borrowed: &StoragePlace) -> bool {
+    fn apart(
+        &self,
+        _releasing: PairSide,
+        released: &StoragePlace,
+        borrowed: &StoragePlace,
+    ) -> bool {
         match (&released.place, &borrowed.place) {
             (Some(released), Some(borrowed)) => !places_overlap(self, released, borrowed),
             _ => false,
@@ -328,7 +338,8 @@ pub(in crate::semantic) fn statement_storage(
     boundaries: &[CalleeBoundary],
     statement: &CheckedStatement,
 ) -> CallStorageEffects {
-    let value = |value: &CheckedExpression, node: &NodePath| value_storage(places, boundaries, value, node);
+    let value =
+        |value: &CheckedExpression, node: &NodePath| value_storage(places, boundaries, value, node);
     match statement {
         // A source proof is erased before lowering.
         CheckedStatement::Proof(_) => CallStorageEffects::default(),
@@ -455,7 +466,13 @@ fn value_storage(
                         kind: EndKind::Argument(index),
                     };
                     if mode.is_reference() {
-                        extend_storage_places(&mut effects.borrowed, places, argument, source, &end);
+                        extend_storage_places(
+                            &mut effects.borrowed,
+                            places,
+                            argument,
+                            source,
+                            &end,
+                        );
                     }
                     // A range parameter's type is its element type. A
                     // write anywhere below a reference formal may release
@@ -474,7 +491,13 @@ fn value_storage(
                             .copied()
                             .unwrap_or(true)
                     {
-                        extend_storage_places(&mut effects.released, places, argument, source, &end);
+                        extend_storage_places(
+                            &mut effects.released,
+                            places,
+                            argument,
+                            source,
+                            &end,
+                        );
                     }
                 }
             } else {
@@ -534,12 +557,16 @@ fn value_storage(
                 // stays apart from every use of the map [SHARE-2].
                 effects
                     .released
-                    .extend(entered_maps(expression).into_iter().map(|map| StoragePlace {
-                        place: Some(map),
-                        source: source.clone(),
-                        owner: false,
-                        end: end(EndKind::EnteredMap),
-                    }));
+                    .extend(
+                        entered_maps(expression)
+                            .into_iter()
+                            .map(|map| StoragePlace {
+                                place: Some(map),
+                                source: source.clone(),
+                                owner: false,
+                                end: end(EndKind::EnteredMap),
+                            }),
+                    );
                 if let Some(named) = named_place(expression) {
                     let (mut prefix, mut loaded) = (Vec::new(), 0);
                     for step in named.steps.iter().chain(&named.suffix) {
@@ -667,7 +694,8 @@ pub(in crate::semantic) fn entered_maps(expression: &CheckedExpression) -> Vec<R
         _ => return Vec::new(),
     };
     // Of the bases a subscript has, only a map is a nominal type.
-    if !matches!(last, Some(CheckedPlaceStep::Subscript(index)) if matches!(index.base_type, CheckedType::Nominal(_))) {
+    if !matches!(last, Some(CheckedPlaceStep::Subscript(index)) if matches!(index.base_type, CheckedType::Nominal(_)))
+    {
         return Vec::new();
     }
     entries
@@ -726,13 +754,20 @@ mod storage_tests {
             place: Some(ResolvedPlace {
                 root: PlaceRoot::Binding(BindingId(0)),
                 path,
-                atomic_aliases: Vec::new(),
             }),
-            source: NodePath { components: vec![0] },
+            source: NodePath {
+                components: vec![0],
+            },
             owner,
             end: End {
-                node: NodePath { components: vec![0] },
-                kind: if owner { EndKind::OwnerSlot(0) } else { EndKind::Formation },
+                node: NodePath {
+                    components: vec![0],
+                },
+                kind: if owner {
+                    EndKind::OwnerSlot(0)
+                } else {
+                    EndKind::Formation
+                },
             },
         };
         let slot = || vec![PlaceStep::Field(0)];
@@ -766,7 +801,6 @@ mod storage_tests {
             place: Some(ResolvedPlace {
                 root: PlaceRoot::Binding(BindingId(0)),
                 path: vec![PlaceStep::Index(index)],
-                atomic_aliases: Vec::new(),
             }),
             source: NodePath {
                 components: vec![0],

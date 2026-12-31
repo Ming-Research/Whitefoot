@@ -106,12 +106,6 @@ theorem recordSet (S : Stage c outer b z v q current u w m n) (x x₂ : Strand P
 
 /-! ## New activations -/
 
-theorem none_of_absent (inv : FrameStep.Inv m) {act : ActId} (absent : act ∉ m.store.acts)
-    (name : String) : m.store.root? (.binding act name) = none := by
-  cases h : m.store.root? (.binding act name) with
-  | none => rfl
-  | some _ => exact absurd (inv.bound act name (by rw [h]; rfl)) absent
-
 /-- The same members begun in order on both sides, each a new activation of a
 new origin of the child's subtree. -/
 theorem inOrderStage {s : StrandId} {o : StrandId} (site : Nat)

@@ -296,9 +296,13 @@ impl FunctionOverlap {
                 .into_iter()
                 .map(|permitted| {
                     let split = match counted.get(&permitted.statement) {
-                        Some(&(binder, body)) => {
-                            splits.split(&places, binder, body, &permitted.shared, permitted.outlives)
-                        }
+                        Some(&(binder, body)) => splits.split(
+                            &places,
+                            binder,
+                            body,
+                            &permitted.shared,
+                            permitted.outlives,
+                        ),
                         None => Split::Undescribed,
                     };
                     LoopOverlap {
@@ -372,7 +376,11 @@ impl Site {
                 statement.statement_path(),
                 None,
                 call,
-                if call.is_some() { "a call statement" } else { form },
+                if call.is_some() {
+                    "a call statement"
+                } else {
+                    form
+                },
             )
         };
         let (node, binding, call, form) = match statement {

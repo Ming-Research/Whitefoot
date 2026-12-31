@@ -1,5 +1,5 @@
-/* Shared maps and key sets [SHARE-1], the entries an atomic statement names
- * in its header [SHARE-2, SHARE-3], and the guards that read them, over the
+/* Shared maps and key sets [SHARE-1], the entries an atomic statement reaches
+ * through its state [SHARE-2, SHARE-3], and the guards that read them, over the
  * runtime's concurrent map (concurrent_map.c), which this unit compiles in
  * with the completion runtime as its host (completion/bridge.h declares
  * this unit's functions).
@@ -13,7 +13,7 @@
  * statement holds lives in what its compiled code reserves in its frame: a
  * wf_table_entry for one key, a hold for several keys or the whole table,
  * and a watch for a guard. So one statement may hold entries of several
- * targets and several maps at once, and this unit keeps nothing per
+ * maps of its object at once, and this unit keeps nothing per
  * thread for a statement; it keeps each thread's spare key set memory, which
  * no statement holds.
  */
@@ -174,7 +174,7 @@ void *wf__table_held_entry(void *table, const unsigned char *key, uint64_t lengt
 void wf__table_held_entries(void *table, const wf_key_set *set, struct wf_table_selection *out) {
     wf_cmap *map = table;
     if (map->whole_hold == NULL)
-        abort(); /* Mutable selections require the enclosing whole hold. */
+        wf_cmap_refuse("concurrent map entry selections require a whole hold");
     out->base = map->whole_hold;
     out->first = wf_cmap_hold_keys(map->whole_hold, set);
 }
@@ -211,7 +211,7 @@ uint64_t wf__keyed_table_release_reserve(void *table) { return wf_cmap_release_r
 void wf__keyed_table_free(void *table) {
     wf_cmap *map = (wf_cmap *)table;
     if (__atomic_load_n(&map->watch.count, __ATOMIC_RELAXED) != 0u)
-        abort();
+        wf_cmap_refuse("concurrent map freed with a registered watch");
     wf_cmap_destroy(map);
 }
 
@@ -298,10 +298,7 @@ int wf__table_hold_take(void *hold, uint32_t flags, void *frame) {
 }
 
 void *wf__table_hold_slot(void *hold, uint64_t position) {
-    const wf_cmap_holding *selection = hold;
-    if (selection->primary != NULL)
-        return wf_cmap_hold_slot(selection->primary, selection->first + position);
-    return wf_cmap_hold_slot(selection, position);
+    return wf_cmap_hold_slot(hold, position);
 }
 
 void *wf__table_entries_slot(void *base, uint64_t first, const wf_key_set *set, uint64_t index) {
@@ -341,27 +338,13 @@ void wf__table_hold_release_written(void *hold, uint64_t tag_offset, uint32_t ta
 
 void wf__watch_table(void *watch, void *table) { wf__watch_unit(watch, &((wf_cmap *)table)->watch); }
 
-/* One type group, sorted by object identity before any of its objects is
- * held. Equal map handles combine their keys before taking the map once.
- * `wrote` says whether the statement may write the object or map; it
- * travels with its target through the sort. `step`, on a run's first target,
- * says how far the run's take has come: a statement that waits for a later
- * run suspends and asks for the group again. */
-enum { TARGET_NEW, TARGET_MERGED, TARGET_TAKEN };
-typedef struct wf_atomic_target {
-    void *object;
-    wf_cmap_holding *hold;
-    uint32_t wrote;
-    uint32_t step;
-} wf_atomic_target;
-
 /* Sorts the group by identity; a sorted group stays as it is, so a
  * statement that resumes and asks again sees the same order. */
-static void atomic_group_sort(wf_atomic_target *targets, uint64_t count) {
+static void atomic_group_sort(void **targets, uint64_t count) {
     for (uint64_t i = 1; i < count; ++i) {
-        wf_atomic_target item = targets[i];
+        void *item = targets[i];
         uint64_t j = i;
-        while (j != 0 && (uintptr_t)targets[j - 1].object > (uintptr_t)item.object) {
+        while (j != 0 && (uintptr_t)targets[j - 1] > (uintptr_t)item) {
             targets[j] = targets[j - 1];
             --j;
         }
@@ -369,56 +352,26 @@ static void atomic_group_sort(wf_atomic_target *targets, uint64_t count) {
     }
 }
 
-/* The end of the run of targets from `i` that name one object. */
-static uint64_t atomic_group_run(const wf_atomic_target *targets, uint64_t count, uint64_t i) {
-    uint64_t end = i + 1;
-    while (end < count && targets[end].object == targets[i].object) ++end;
-    return end;
+static void **group_objects(void *record) {
+    return (void **)((unsigned char *)record + sizeof(uint64_t));
 }
 
-/* Combines the keys of the run of targets from `i` to `end`, which name one
- * map, in the first one's hold. */
-static void atomic_group_merge(wf_atomic_target *targets, uint64_t i, uint64_t end) {
-    wf_cmap_holding *primary = targets[i].hold;
-    for (uint64_t j = i + 1; j < end; ++j) {
-        wf_cmap_holding *secondary = targets[j].hold;
-        uint64_t first = primary->count;
-        wf_cmap_held *keys = held_keys(secondary);
-        for (uint64_t k = 0; k < secondary->count; ++k)
-            wf_cmap_hold_key(primary, keys[k].key, keys[k].length);
-        primary->wants |= secondary->wants;
-        primary->read &= secondary->read;
-        /* Before take, user is NULL: release only preparatory scratch,
-         * never acquired entries, so no tag metadata is consumed. */
-        wf_cmap_hold_release(table_user(secondary->map), secondary, 0, 0, 0);
-        secondary->primary = primary;
-        secondary->first = first;
-    }
-}
-
-/* Takes the sorted group's objects, each once, from the first the statement
- * does not hold yet, or answers 1 when it is to suspend with those it holds.
- * `first` says that it held nothing before this group. */
-static int atomic_group_take(wf_atomic_target *targets, uint64_t count, int first, void *frame) {
-    atomic_group_sort(targets, count);
-    for (uint64_t i = 0, end; i < count; i = end) {
-        wf_atomic_target *target = &targets[i];
-        end = atomic_group_run(targets, count, i);
-        if (target->step == TARGET_TAKEN)
-            continue;
-        int alone = first && i == 0;
-        if (target->hold != NULL) {
-            if (target->step == TARGET_NEW) {
-                atomic_group_merge(targets, i, end);
-                target->step = TARGET_MERGED;
-            }
-            if (wf__table_hold_take(target->hold, alone ? WF_TABLE_FIRST : 0, frame))
-                return 1;
-        } else if (alone ? wf__shared_acquire(target->object, 1, frame)
-                         : wf__shared_take(target->object, 1, frame)) {
+/* Equal views share a lock. Before a miss the statement holds exactly
+ * the distinct identities before i, so one cursor survives suspension. */
+static int atomic_group_take(void *record, uint64_t count, int first, void *frame) {
+    uint64_t *cursor = record;
+    void **objects = group_objects(record);
+    uint64_t i = *cursor;
+    if (i == 0)
+        atomic_group_sort(objects, count);
+    while (i < count) {
+        void *object = objects[i];
+        if (first && i == 0 ? wf__shared_acquire(object, 1, frame)
+                            : wf__shared_take(object, 1, frame)) {
+            *cursor = i;
             return 1;
         }
-        target->step = TARGET_TAKEN;
+        do { ++i; } while (i < count && objects[i] == object);
     }
     return 0;
 }
@@ -436,22 +389,11 @@ int wf__atomic_group_acquire(void *record, uint64_t count, void *frame) {
     return atomic_group_take(record, count, 1, frame);
 }
 
-void wf__atomic_group_release(void *record, uint64_t count, uint64_t tag_offset,
-                              uint32_t tag_width, uint64_t none_tag) {
-    wf_atomic_target *targets = record;
+void wf__atomic_group_release(void *record, uint64_t count) {
+    void **objects = group_objects(record);
     while (count != 0) {
-        uint64_t first = count - 1;
-        while (first != 0 && targets[first - 1].object == targets[count - 1].object) --first;
-        /* An object several targets name is written if any may write it;
-         * one none may write starts no sweep of its watches. */
-        uint32_t wrote = 0;
-        for (uint64_t i = first; i < count; ++i) wrote |= targets[i].wrote;
-        if (targets[first].hold != NULL)
-            hold_release(targets[first].hold, wrote != 0, tag_offset, tag_width, none_tag);
-        else if (wrote)
-            wf__shared_unlock(targets[first].object, 1);
-        else
-            wf__shared_unlock_unwritten(targets[first].object, 1);
-        count = first;
+        void *object = objects[--count];
+        while (count != 0 && objects[count - 1] == object) --count;
+        wf__shared_unlock_unwritten(object, 1);
     }
 }

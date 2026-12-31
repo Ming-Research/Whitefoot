@@ -96,7 +96,7 @@ theorem projected_alike {row : List RowEntry} {s saved : Store} {act : ActId}
 
 end Kernel.DescribeProof.Returns
 
-namespace Kernel.DescribeProof.Returns.BodyReturn
+namespace Kernel.DescribeProof.Returns.ObservationCall
 
 open StateProof StateProof.CallWrites StateProof.Iterations ReferentVersions
 
@@ -105,7 +105,7 @@ captures with another declared writer need the static read comparison.
 The witness for a projection is the individual listed write itself. -/
 theorem partial_of_ordinary {R : Reader} {src : SourceProgram} {w : Witness R} {permits : HostPermits}
     {env : Env} {start : EntryStart} {received : start.Formed} {m : Machine SourcePt}
-    {prior : List (Machine SourcePt)} (b : BodyReturn R src m prior)
+    {prior : List (Machine SourcePt)} (b : ObservationCall R src m prior)
     (h : DescribePremises w permits src env start received)
     (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
@@ -151,4 +151,4 @@ theorem partial_of_ordinary {R : Reader} {src : SourceProgram} {w : Witness R} {
     exact different (agree.sole tracked fun f hf write => Classical.byContradiction fun ne =>
       absent ⟨f, hf, write, ne⟩)
 
-end Kernel.DescribeProof.Returns.BodyReturn
+end Kernel.DescribeProof.Returns.ObservationCall

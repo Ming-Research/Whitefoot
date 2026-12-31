@@ -2,7 +2,6 @@ module
 
 public import Whitefoot.OwnProofs.ConsumeKeeps
 public import Whitefoot.OwnProofs.HostCalls
-public import Whitefoot.OwnProofs.OtherSteps
 public import Whitefoot.OwnProofs.ShareStep
 public import Whitefoot.OwnProofs.StackWrites
 public import Whitefoot.OwnProofs.StepSharesReturns

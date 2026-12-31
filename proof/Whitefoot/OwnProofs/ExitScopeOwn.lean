@@ -51,20 +51,20 @@ theorem ordered_node (c : Ctx Ty) (k : Nat) (a : AState Ty) (es : List (Ev Ty)) 
 
 variable [Code C P] {R : SeqRun C P Ty} {m : Machine P}
 
-/-- A scope exit or self-tail transfer of a running frame releases only places that are bindings of the
+/-- A scope exit or self-tail transfer of a frame at a node releases only places that are bindings of the
 frame's activation, which no atomic statement binds. -/
 theorem scope_places_own {s : StrandId} {st : Strand P} {f : Frame P} {store : Store}
     {events : List RowEvent} {ctl : Control P} {rs : List (Place × (Owned → List ObjId))}
     {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : R.Running m s st f)
-    (res : R.result m st f = .ok store events ctl) (releases : ctl.exitReleases = some rs) :
-    ∃ fn j b, R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧
-      ∀ pw ∈ rs, ∃ x, pw.1.root = .binding f.act x ∧ x ∉ b.atomicBinders := by
-  obtain ⟨fn, j, point, hz⟩ := realizes_at reach.1 run
+    (res : R.result m st f = .ok store events ctl) (releases : ctl.exitReleases = some rs) {fn j : Nat}
+    (point : R.nodeOf f.point = some (fn, j)) :
+    ∃ b, R.prog[fn]? = some b ∧ ∀ pw ∈ rs, ∃ x, pw.1.root = .binding f.act x ∧ x ∉ b.atomicBinders := by
+  have hz := realizes_at_node reach.1 run point
   unfold Realized.result at res
   rw [res] at hz
   obtain ⟨c, input, node, atNode, acts, _⟩ := stepRealizes_ok hz
   obtain ⟨b, hb, hi, hn, rfl⟩ := nodeAt?_some atNode
-  refine ⟨fn, j, b, point, hb, ?_⟩
+  refine ⟨b, hb, ?_⟩
   let ctx := ctxAt R.tc (R.pr fn) b j
   have groups := ordered_node ctx 0 input node.evs
   simp only [stepActs, Bool.and_eq_true] at acts
@@ -91,8 +91,10 @@ theorem exit_places {s : StrandId} {st : Strand P} {f : Frame P} {store : Store}
     {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : R.Running m s st f)
     (res : R.result m st f = .ok store events ctl) (releases : ctl.exitReleases = some rs) :
     ∀ pw ∈ rs, ∃ x, pw.1.root = .binding f.act x := by
-  obtain ⟨_, _, _, _, _, own⟩ := scope_places_own reach run res releases
-  exact fun pw mem => (own pw mem).imp fun _ both => both.1
+  rcases running_cases reach.1 run with ⟨_, _, point, _⟩ | library
+  · obtain ⟨_, _, own⟩ := scope_places_own reach run res releases point
+    exact fun pw mem => (own pw mem).imp fun _ both => both.1
+  · exact fun pw mem => (library.exits res releases pw mem).imp fun _ eq => by rw [eq]; rfl
 
 end ScopeOwn
 end Kernel

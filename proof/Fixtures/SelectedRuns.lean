@@ -252,7 +252,156 @@ private def temporaryExchange := program ""
     | .range .. => elsewhere h
     | _ => h))
 
+private def nestedPart := "&grid[0_u64..2_u64][1_u64][1_u64..3_u64]"
+
+private def nestedWrite := program markDecl
+  (grid ++ ["  let x = mark(part: " ++ nestedPart ++ ");", "  let g = grid[1_u64][1_u64];"])
+
+-- A completed machine run alone does not check formation at the continuation.
+private def nestedFormation : Except String (List (Bool × Bool × Bool)) := do
+  let r ← followRun DeclaredPlaces.params nestedWrite
+  let states := Kernel.statesOf r.sym ObligationProblem.derives
+  return r.sym.table.filterMap fun (pt, input) => do
+    let .continuation p before info _ := input | none
+    guard (info.callee == "mark")
+    let st ← states.lookup p
+    return (st.actsFormed before, info.argumentsFormed (st.applyAll before),
+      SymCode.formedAt r.sym ObligationProblem.derives (fun q => states.lookup q) pt)
+
+#eval expectRun "forming the writable slice of a selected row" (· == [(true, true, true)]) nestedFormation
+
+private def boundedMark (elem : String) :=
+  "fn mark(part: &[" ++ elem ++ "]) -> made: u64 writes(part) contract {\n" ++
+  "  requires 0_u64 < part^.len;\n} {\n  set part^[0_u64] = 9_" ++ elem ++ ";\n  return 3_u64;\n}\n\n"
+
+/-- Check the argument before entering the callee. A wrong formal can
+fail before the comparison with the storage behind the slice. -/
+private def nestedTypes (decl : String) : Except String (Bool × Bool × Bool) := do
+  let some tree := treeOf (program decl (grid ++ ["  let x = mark(part: " ++ nestedPart ++ ");"]))
+    | throw "no source tree"
+  let code := symOf tree
+  let σ := sourceStateSettingOf (typeDeclsOf tree)
+  let [(point, before, info)] := code.table.filterMap (fun (_, input) => do
+      let .continuation p acts call _ := input | none
+      guard (call.callee == "mark")
+      return (p, acts, call)) | throw "expected one mark call"
+  let some start := stateAt code srcDerives point | throw "missing input"
+  unless start.actsFormed before do throw "unformed argument acts"
+  let st := start.applyAll before
+  let [(x, ty)] := info.ctx.params | throw "expected one formal"
+  let [write] := σ.rowWrites info.callee | throw "missing write"
+  let some (ref, row) := info.actualWrite st.canon write | throw "missing actual"
+  let [target] := st.targetsOf st.nodes.length ref | throw "expected one target"
+  let .interval .contiguous _ _ (some parent) := target.capture | throw "missing parent"
+  let some wrong := refTy (.array .u8 3) | throw "missing byte array reference type"
+  let changed := { st with nodes := st.nodes.map fun node =>
+    if node.name == parent then { node with ty := wrong } else node }
+  let some actual := st.tyOf ref | throw "missing actual type"
+  let some run := σ.referent actual | throw "missing run type"
+  let some backing := st.versionType target.root target.path | throw "missing backing storage"
+  let some base := (st.tyOf parent).bind σ.referent | throw "missing parent storage"
+  let some el := σ.element run | throw "missing actual element type"
+  unless write.1 == x && target.writable && row.typedAt σ run &&
+      st.tyOf parent == refTy (.array .u64 3) && changed.tyOf parent == some wrong &&
+      changed.tyOf ref == some actual && changed.placesKnown ref &&
+      changed.versionType target.root target.path == some backing &&
+      !(st.targetsOf st.nodes.length parent).isEmpty &&
+      !(changed.targetsOf changed.nodes.length parent).isEmpty &&
+      st.runBackingElement target backing == some el &&
+      changed.runBackingElement target backing == some (.int .u8) &&
+      !σ.sameTy el (.int .u8) do throw "invalid type control"
+  if σ.sameTy ty actual && !info.argumentsFormed st then
+    let names := fun t => (typeNames t).getD []
+    let elem := fun t => ((σ.element t).bind typeNames).getD []
+    throw (s!"mark writes {write.1} via {ref}, parent {parent}, root {target.root} " ++
+      s!"version {(st.rootVer target.root).getD "missing"}, path {pathText target.path}, " ++
+      s!"root path type {names backing} with element {elem backing}, " ++
+      s!"parent type {names base} with element {elem base}, argument element {names el}")
+  return (σ.sameTy ty actual, info.argumentsFormed st, info.argumentsFormed changed)
+
+#eval expectRun "only the parent has the wrong element type"
+  (· == (true, true, false)) (nestedTypes markDecl)
+#eval expectRun "a u64 slice passed to a bounded u64 slice parameter"
+  (· == (true, true, false)) (nestedTypes (boundedMark "u64"))
+#eval expectRun "a u64 slice passed to a bounded byte slice parameter"
+  (· == (false, false, false)) (nestedTypes (boundedMark "u8"))
+
+-- Keep the binding in both programs so only the actual argument changes.
+#eval show IO Unit from do
+  let decl := "fn mark(part: &[u64]) -> made: unit writes(part) {\n  set part^[0_u64] = 9_u64;\n  return unit;\n}\n\n"
+  let bad := [nestedPart, "tail"].flatMap fun arg =>
+    let text := program decl (grid ++ ["  let tail = " ++ nestedPart ++ ";",
+      "  mark(part: " ++ arg ++ ");", "  let e = 1_u64;"])
+    if (treeOf text).isSome then unfinished arg text else [arg ++ ": no source tree"]
+  unless bad.isEmpty do throw (IO.userError (" | ".intercalate bad))
+
+/-- Both actuals select row 1 at offset 0 of the outer interval. Compare
+the caller's capture and the callee's binding with the caller's grid. -/
+private def shiftedWrite (bound : Bool) : Except String Unit := do
+  let part := "&grid[1_u64..2_u64][0_u64][1_u64..3_u64]"
+  let arg := if bound then "tail" else part
+  let text := program (boundedMark "u64") (grid ++ ["  set grid[1_u64][2_u64] = 7_u64;",
+    "  let tail = " ++ part ++ ";", "  let x = mark(part: " ++ arg ++ ");",
+    "  let g = grid[1_u64][1_u64];"])
+  let r ← followRun DeclaredPlaces.params text
+  let σ := tracedOf r.d
+  let [(point, before, info)] := r.sym.table.filterMap (fun (_, input) => do
+      let .continuation p acts call _ := input | none
+      guard (call.callee == "mark")
+      return (p, acts, call)) | throw "expected one mark continuation"
+  let some (i, k, f) := r.carries.zipIdx.findSome? (fun (k, i) => do
+      let f ← atPoint k.prev
+      guard (SPt.of f.point == point)
+      return (i, k, f)) | throw "missing caller"
+  let later := r.carries.drop (i + 1)
+  let some (entry, g) := later.findSome? (fun k => do
+      let g ← atPoint k.prev
+      guard (g.point.fn == "mark")
+      return (k, g)) | throw "missing mark entry"
+  let some (next, h) := later.findSome? (fun k => do
+      let h ← atPoint k.prev
+      guard (h.act == f.act)
+      return (k, h)) | throw "missing caller after mark"
+  let st ← r.stateOf f
+  let some (a, v) := takeActsWith recorded (r.value next h) st before (r.read k f) (r.value k f)
+    | throw "argument acts not taken"
+  let now := st.applyAll before
+  let [(param, actual)] := info.refs | throw "expected one reference argument"
+  let ref := now.canon actual
+  let memo := evalAll σ v now
+  let [t] := (now.targetsOf now.nodes.length ref).filter (RefTarget.selected v memo)
+    | throw "expected one selected target"
+  let some ty := (now.tyOf ref).bind σ.referent | throw "missing referent type"
+  let base := Place.binding f.act (binderName "grid" [1])
+  let row := fun i => base.below [Layout.slots, i]
+  let cells := fun i => [1, 2].map fun j => (row i).below [Layout.slots, j]
+  let expected := Held.range ((row 1).run.advance 1) (cells 1)
+  let fits := fun held => t.fits σ v memo now.tyOf held
+  unless fits expected && targetAt σ now v a.store t expected ty &&
+      contentIn memo ref == some expected do throw "wrong caller selection"
+  if fits (.range ((row 0).run.advance 1) (cells 0)) || fits (.range (row 1).run (cells 1)) ||
+      fits (.range ((row 1).run.advance 1) (cells 1).reverse) then
+    throw "selection accepted another row, start or order"
+  let incoming := r.read entry g
+  let some p := incoming.place param | throw "missing part binding"
+  unless incoming.store.get? p == some expected do throw "wrong mark argument"
+  for i in [0, 1] do
+    for j in [0, 1, 2] do
+      let q := (row i).below [Layout.slots, j]
+      let old : Int := if i == 1 && j == 2 then 7 else 1
+      let new := if i == 1 && j == 1 then 9 else old
+      unless a.store.get? q == some (.owned (.int 64 false old)) &&
+          next.prev.store.get? q == some (.owned (.int 64 false new)) do
+        throw s!"unexpected write at grid[{i}][{j}]"
+
+#eval show IO Unit from do
+  for bound in [false, true] do
+    match shiftedWrite bound with
+    | .ok _ => pure ()
+    | .error why => throw (IO.userError s!"shifted slice, bound={bound}: {why}")
+
 private def programs : List (String × String) := [
+  ("writing a slice of a row selected inside a slice", nestedWrite),
   ("a slot outside the contract reads", boundOnly),
   ("a parent whose endpoint is a call result", fromResult),
   ("a parent rebound in a loop", program ""

@@ -183,14 +183,12 @@ fn main() -> status: std::process::ExitStatus pure {
             "]: BareAffineUse\n",
             "\n  mechanical_fix: keep the value in its box and use it through `b.inner`, naming the element or measure to read\n",
         ],
-        repaired: &[
-            br#"fn main() -> status: std::process::ExitStatus pure {
+        repaired: &[br#"fn main() -> status: std::process::ExitStatus pure {
   let b = box_slots_new::<u8>(capacity: 2_u64);
   let length = b.inner.len;
   return std::process::exit_status(code: 0_u8);
 }
-"#,
-        ],
+"#],
     },
     RepairPair {
         name: "writer-reference-copy-needs-no-move.wf",
@@ -281,14 +279,16 @@ fn main() -> status: std::process::ExitStatus pure {
             "\n  reason: `p` has type Result<Box<u8>, unit>; its Ok payload `value` has non-copy type Box<u8>\n",
             "\n  mechanical_fix: write `move p`\n",
         ],
-        repaired: &[br#"fn keep(p: Result<Box<u8>, unit>) -> result: Result<Box<u8>, unit> pure {
+        repaired: &[
+            br#"fn keep(p: Result<Box<u8>, unit>) -> result: Result<Box<u8>, unit> pure {
   return move p;
 }
 
 fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
-"#],
+"#,
+        ],
     },
     RepairPair {
         name: "writer-copy-result-needs-no-move.wf",
@@ -307,14 +307,16 @@ fn main() -> status: std::process::ExitStatus pure {
             "\n  reason: `p` has type Result<u8, unit>; every part is copy\n",
             "\n  mechanical_fix: write `p` without `move`\n",
         ],
-        repaired: &[br#"fn keep(p: Result<u8, unit>) -> result: Result<u8, unit> pure {
+        repaired: &[
+            br#"fn keep(p: Result<u8, unit>) -> result: Result<u8, unit> pure {
   return p;
 }
 
 fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
-"#],
+"#,
+        ],
     },
     RepairPair {
         name: "writer-first-noncopy-field-declaration-order.wf",
@@ -484,4 +486,38 @@ fn contradictory_conditions_do_not_remove_structural_ownership_edges() {
             }
         }
     }
+}
+
+/// A description in a type cannot be written in a release call [DIAG-5].
+pub(super) fn long_join() -> &'static RepairPair {
+    static PAIR: std::sync::OnceLock<RepairPair> = std::sync::OnceLock::new();
+    PAIR.get_or_init(|| {
+        let mut ty = "u8".to_owned();
+        for _ in 0..7 {
+            ty = format!("Pair<{ty}, {ty}>");
+        }
+        assert!(ty.len() > 1000);
+        let source = |body: &[u8]| -> &'static [u8] {
+            let body = std::str::from_utf8(body).unwrap().replace("Box<u8>", &format!("Box<{ty}>"));
+            let text = format!("struct Pair<A: copy, B: copy> {{\n  left: A;\n  right: B;\n}}\n\n{body}");
+            Box::leak(text.into_boxed_str()).as_bytes()
+        };
+        let neither = std::str::from_utf8(JOIN_REJECTED).unwrap()
+            .replace("  if flag {\n    let released_pool = move pool;\n  }\n", "");
+        RepairPair {
+            name: "writer-long-join.wf",
+            rejected: source(JOIN_REJECTED),
+            rule: "LIV-1",
+            sentences: &[
+                "\n  live_predecessor: the implicit false edge of this `if` (no `else` is written)\n",
+                "\n  dead_predecessor: the `if` branch\n",
+                "\n  mechanical_fix: every predecessor of a join agrees on a binding's live-or-dead status: consume it on every predecessor, on none, or commit a value back into it before the predecessor that consumed it reaches the join\n",
+            ],
+            repaired: Box::leak(Box::new([
+                source(JOIN_REPAIRED[0]),
+                source(neither.as_bytes()),
+                source(JOIN_REPAIRED[2]),
+            ])),
+        }
+    })
 }

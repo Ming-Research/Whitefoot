@@ -1,8 +1,9 @@
 module
 
-public import Whitefoot.DescribeProof.SiteRows
 public import Whitefoot.ConcurrencyProof.StrandOrigins
 public import Whitefoot.ConcurrencyProof.FirstFrames
+public import Whitefoot.ConcurrencyProof.SourceStops
+public import Whitefoot.DescribeStatements.Others
 
 /-!
 # What stands below the frames of a strand that ran members in order (part L8)

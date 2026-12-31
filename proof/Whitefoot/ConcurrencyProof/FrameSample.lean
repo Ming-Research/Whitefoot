@@ -1,9 +1,9 @@
 module
 
 public import Whitefoot.ConcurrencyProof.FrameReads
-public import Whitefoot.ConcurrencyProof.JoinChildWalk
 public import Whitefoot.OpenOrders
 public import Whitefoot.Unrecorded
+public import Whitefoot.ConcurrencyProof.HeldLive
 
 /-!
 # Two steps built side by side, and the frame of reads at two kinds of step (#1873)

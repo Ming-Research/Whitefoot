@@ -3097,3 +3097,29 @@ instance : Code SourceCodeK SourcePt where
   rowAt c pt act := sourceRowOf c.params c.source posInfo pt act
 
 end Kernel
+
+namespace Kernel
+
+namespace FormsProof
+
+variable {fn : SourceFn} {pt : SourcePt} {s0 : Tree}
+
+/-- What a position's data are of the statement there. -/
+theorem position_info (stands : stmtAt fn.body pt.pos = some s0) :
+    ∃ pi, posInfo fn pt.pos = some pi ∧ pi.stmt = s0.stmt ∧ pi.scope = scopeAt fn pt.pos ∧
+      pi.fuel = s0.stmt.tokens.length * 4 + 8 ∧ pi.next = followingWith fn.body pt.pos := by
+  cases known : posInfo fn pt.pos with
+  | none =>
+    unfold posInfo at known
+    rw [stands] at known
+    cases known
+  | some pi =>
+    unfold posInfo at known
+    rw [stands] at known
+    have known := Option.some.inj known
+    subst known
+    exact ⟨_, rfl, rfl, rfl, rfl, rfl⟩
+
+end FormsProof
+
+end Kernel

@@ -5,6 +5,7 @@ public import Whitefoot.DescribeProof.Forms.Formals
 public import Whitefoot.DescribeProof.Forms.ListArrival
 public import Whitefoot.DescribeProof.Forms.SecondStatement
 public import Whitefoot.DescribeProof.Forms.HeldOffsets
+public import Whitefoot.DescribeProof.Forms.ListArguments
 
 /-!
 # The source of an object argument in a returned list (#2122)

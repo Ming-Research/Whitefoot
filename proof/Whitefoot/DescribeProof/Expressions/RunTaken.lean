@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.Expressions.LaterUses
 public import Whitefoot.DescribeProof.Expressions.RunForms
+public import Whitefoot.DescribeProof.Expressions.Evaluated
 
 /-!
 # The act that forms a run names the run the row made (part L8, #2200)

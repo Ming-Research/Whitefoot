@@ -3,6 +3,8 @@ module
 public import Whitefoot.CallProof.RowSources
 public import Whitefoot.ConcurrencyProof.ReplayMatch
 public import Whitefoot.ConcurrencyProof.StepWalk
+public import Whitefoot.CallProof.AccessCauses
+public import Whitefoot.CallProof.RowPlaces
 
 /-!
 # Where the accesses at no passed place are [EXEC-2, CONST-2, SHARE-1]

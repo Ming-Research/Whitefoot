@@ -202,11 +202,11 @@ theorem transfer [PointReading P] (judged : ArgumentsApart r m fr fn i site form
   · simp [same] at exemption
     rcases inside a ha b hb same nd.1 nd.2 exemption.1.1 exemption.1.2 w exemption.2 e f g k hf hk with
       pair | ⟨p, pre, u, v, xs, ys, left, right, ne⟩
-    · exact selected_apart judged (sa f hf) (sb k hk) pair w
+    · exact selected_apart judged.toComparedPathsApart (sa f hf) (sb k hk) pair w
     · have result := window_compatible left right ne
       unfold ComparedPart.compatible at result
       rw [ite_eq_right wr, ite_eq_right desc, ite_eq_right noExemption] at result
       exact result
-  · exact selected_apart judged (sa f hf) (sb k hk) (cross hf hk same w) w
+  · exact selected_apart judged.toComparedPathsApart (sa f hf) (sb k hk) (cross hf hk same w) w
 
 end Kernel.StateProof.SuppliedComparison

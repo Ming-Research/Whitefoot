@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.HeldReferences.NumberTracking
+public import Whitefoot.DescribeProof.HeldReferences.ProjectedNumbers
 
 /-! # Recovering the length from an act on a transfer
 

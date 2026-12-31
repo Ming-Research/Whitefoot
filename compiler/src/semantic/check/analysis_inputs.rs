@@ -40,12 +40,21 @@ impl TypeContext<'_> {
             .map(|signature| self.supplied_definition(signature))
             .collect::<Result<Vec<_>, _>>()?;
         Ok(Shared {
-            contracts: Arc::new(self.contracts.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()),
+            contracts: Arc::new(
+                self.contracts
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .clone(),
+            ),
             supplied,
             judge_conditions,
             generics: self.generic_names(),
             #[cfg(test)]
-            cancel_state: if records_states() { standard_cancel_state(self) } else { None },
+            cancel_state: if records_states() {
+                standard_cancel_state(self)
+            } else {
+                None
+            },
         })
     }
 
@@ -76,7 +85,11 @@ impl TypeContext<'_> {
                 module: &|id: crate::ModuleId| names.module(id),
                 supplied: &|id: FunctionId| names.supplied(id),
                 judged_at_template: &|id: FunctionId| {
-                    !shared.judge_conditions.get(id.0 as usize).copied().unwrap_or(true)
+                    !shared
+                        .judge_conditions
+                        .get(id.0 as usize)
+                        .copied()
+                        .unwrap_or(true)
                 },
                 generics: &shared.generics,
             },
@@ -96,7 +109,11 @@ impl TypeContext<'_> {
     /// Opens the checker's permission group of this inventory where a compiler test records: its
     /// callee rows, types and each function's boundary.
     #[cfg(test)]
-    pub(super) fn open_permission_group(&self, functions: &[CheckedFunctionInventory], callees: &[EntailmentCallee]) {
+    pub(super) fn open_permission_group(
+        &self,
+        functions: &[CheckedFunctionInventory],
+        callees: &[EntailmentCallee],
+    ) {
         use crate::semantic::kernel::permission::{Boundary, recording};
         if !recording::active() {
             return;
@@ -107,7 +124,12 @@ impl TypeContext<'_> {
                 one_word: self.one_word_boundary(checked.function.id).unwrap_or(true),
             })
             .collect();
-        recording::open_group(callees, self.state_types(), boundaries, self.nominals_holding_handles());
+        recording::open_group(
+            callees,
+            self.state_types(),
+            boundaries,
+            self.nominals_holding_handles(),
+        );
     }
 
     /// The name each type and const generic of the unit is declared with.
@@ -115,9 +137,11 @@ impl TypeContext<'_> {
         GenericNames::new(
             self.generic_parameters()
                 .filter_map(|parameter| match parameter {
-                    GenericParameter::Type { declaration, .. } | GenericParameter::Const { declaration, .. } => {
-                        Some((*declaration, self.declarations.declaration_spelling(*declaration).ok()?))
-                    }
+                    GenericParameter::Type { declaration, .. }
+                    | GenericParameter::Const { declaration, .. } => Some((
+                        *declaration,
+                        self.declarations.declaration_spelling(*declaration).ok()?,
+                    )),
                     GenericParameter::Function { .. } => None,
                 })
                 .collect(),
@@ -163,7 +187,9 @@ impl<'t> CheckerNames<'t> {
     }
 
     pub(super) fn node(&self, path: &crate::NodePath) -> Option<String> {
-        self.tree.source_spelling(self.tree.node_with_path(path)?).ok()
+        self.tree
+            .source_spelling(self.tree.node_with_path(path)?)
+            .ok()
     }
 
     fn taken(&self, function: FunctionId) -> Taken {
@@ -186,12 +212,19 @@ impl<'t> CheckerNames<'t> {
 
     pub(super) fn module(&self, module: crate::ModuleId) -> Option<String> {
         let record = self.bundle.module(module)?;
-        Some(format!("{}{}", record.record_prefix(), record.path().join("/")))
+        Some(format!(
+            "{}{}",
+            record.record_prefix(),
+            record.path().join("/")
+        ))
     }
 
     /// Whether the build supplies the definition of `function` [SCOPE-3].
     fn supplied(&self, function: FunctionId) -> bool {
-        self.supplied.get(function.0 as usize).copied().unwrap_or(false)
+        self.supplied
+            .get(function.0 as usize)
+            .copied()
+            .unwrap_or(false)
     }
 }
 
@@ -207,12 +240,21 @@ fn records_states() -> bool {
 #[cfg(test)]
 fn standard_cancel_state(types: &TypeContext<'_>) -> Option<crate::semantic::model::CheckedType> {
     use crate::semantic::model::CheckedType;
-    let bundle = types.declarations.resolved.syntax().classified_bundle().source_bundle();
-    types.nominals.iter().filter(|nominal| nominal.name == "CancelState").find_map(|nominal| {
-        let module = bundle.module(types.nominal_module(nominal.id)?)?;
-        (module.package() == crate::Package::Standard && module.path() == ["time"])
-            .then_some(CheckedType::Nominal(nominal.id))
-    })
+    let bundle = types
+        .declarations
+        .resolved
+        .syntax()
+        .classified_bundle()
+        .source_bundle();
+    types
+        .nominals
+        .iter()
+        .filter(|nominal| nominal.name == "CancelState")
+        .find_map(|nominal| {
+            let module = bundle.module(types.nominal_module(nominal.id)?)?;
+            (module.package() == crate::Package::Standard && module.path() == ["time"])
+                .then_some(CheckedType::Nominal(nominal.id))
+        })
 }
 
 #[cfg(test)]

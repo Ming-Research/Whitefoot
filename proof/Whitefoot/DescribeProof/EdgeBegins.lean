@@ -2,7 +2,6 @@ module
 
 public import Whitefoot.DescribeProof.FormalsApart
 public import Whitefoot.DescribeProof.Transfers
-public import Whitefoot.RowActsStatements
 
 /-!
 # Where the acts of an edge begin (part L8)

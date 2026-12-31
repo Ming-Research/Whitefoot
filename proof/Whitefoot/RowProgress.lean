@@ -1,6 +1,5 @@
 module
 
-public import Whitefoot.RowTypeTables
 public import Whitefoot.TypingProof
 public import Whitefoot.WalkPrefix
 public import Whitefoot.ConcurrencyProof.OperandRows

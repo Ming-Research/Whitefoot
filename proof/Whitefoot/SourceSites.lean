@@ -789,3 +789,26 @@ theorem SiteCode.start_base (c : SiteCode) : (Machine.start c : Machine SourcePt
   rfl
 
 end Kernel
+
+namespace Kernel
+
+/-- An instance a call names is one the parameters give. -/
+theorem instanceOf?_target {prm : RowParams} {src : Source} {caller : String} {marked : Option String} {e : Tree}
+    {t : CallTarget} {as : List Tree} (h : instanceOf? prm src caller marked e = some (t, as)) :
+    ∃ at_, prm.target caller at_ = some t := by
+  unfold instanceOf? at h
+  repeat' split at h
+  all_goals first
+    | (cases h; done)
+    | (obtain ⟨t', found, eq⟩ := Option.map_eq_some_iff.mp h
+       cases eq
+       obtain ⟨tok, _, found⟩ := Option.bind_eq_some_iff.mp found
+       exact ⟨_, found⟩)
+
+theorem readRefs_finishes {Q : Control SourcePt → Prop} (home : String → ActId)
+    {k : List (String × Held) → Row SourcePt} (rest : ∀ refs, RowFinishes Q (k refs)) :
+    ∀ (names : List String) (read : List (String × Held)), RowFinishes Q (readRefs home names read k)
+  | [], read => rest read
+  | _ :: names, _ => .read _ _ fun _ => readRefs_finishes home rest names _
+
+end Kernel

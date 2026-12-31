@@ -8593,6 +8593,17 @@ def accepted (row : RowRegion) := (info row).formedIn (caller row)
   let t : RefTarget := { root := "xs", ver := "xs0", cond := [], path := [] }
   rowPlaces (env lastHi) (caller lastHi) (val a []) a.store "ptr" t lastHi ==
     some [(pl "xs").below [Layout.slots, 1, 1]]
+
+/-- The same empty interval resolves only when the captured base exists.
+Flattening the result into callPlaces would hide this difference. -/
+private def emptyWrite (store : Store) : Option (List Place) :=
+  let row : RowRegion := { path := [], selection := .interval "one" "one" }
+  let t : RefTarget := { root := "xs", ver := "xs0", cond := [], path := [] }
+  rowPlaces (env row) (caller row) (val (arriveCx []) []) store "ptr" t row
+
+#guard emptyWrite (storeOf [("xs", .owned OverlappingActuals.pairArray)]) == some []
+#guard emptyWrite (storeOf []) == none
+
 #guard accepted lastHi
 #guard accepted { lastHi with suffix := [] }
 #guard !accepted { lastHi with selection := .whole }

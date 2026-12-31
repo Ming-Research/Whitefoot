@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::backend::emitter::{emit_prepared_llvm, prepare_dispatch_layout};
 use crate::target::TargetLayout;
 
-use super::{compile, match_dispatch::HANDLER_CELLS, system::with_ir};
+use super::{compile, match_dispatch::handler_words::HANDLER_CELLS, system::with_ir};
 
 const PREFIX: &str = "@wf.drop.run.";
 
@@ -73,7 +73,8 @@ fn two_run_types(wide: usize, narrow: usize) -> String {
 #[test]
 fn every_called_run_release_helper_is_defined_once_and_added_sites_add_no_helper() {
     let one_each = assert_helpers_defined_once(&compile(two_run_types(1, 1).as_bytes()), "1+1");
-    let many_each = assert_helpers_defined_once(&compile(two_run_types(20, 20).as_bytes()), "20+20");
+    let many_each =
+        assert_helpers_defined_once(&compile(two_run_types(20, 20).as_bytes()), "20+20");
     assert!(
         !one_each.is_empty(),
         "the fixture must release through a run helper"
@@ -87,16 +88,23 @@ fn every_called_run_release_helper_is_defined_once_and_added_sites_add_no_helper
 #[test]
 fn a_second_run_type_adds_exactly_one_run_release_helper() {
     let wide = assert_helpers_defined_once(&compile(two_run_types(3, 0).as_bytes()), "wide only");
-    let narrow = assert_helpers_defined_once(&compile(two_run_types(0, 3).as_bytes()), "narrow only");
+    let narrow =
+        assert_helpers_defined_once(&compile(two_run_types(0, 3).as_bytes()), "narrow only");
     let both = assert_helpers_defined_once(&compile(two_run_types(3, 3).as_bytes()), "both");
     assert!(
         !wide.is_empty() && !narrow.is_empty(),
         "each fixture must release through a run helper"
     );
-    assert!(wide.is_disjoint(&narrow), "distinct run types, distinct helpers");
+    assert!(
+        wide.is_disjoint(&narrow),
+        "distinct run types, distinct helpers"
+    );
     // [MOD-8]: a helper keeps its name when other types come and go.
     let union: BTreeSet<String> = wide.union(&narrow).cloned().collect();
-    assert_eq!(both, union, "the two types' helpers are the same in either program");
+    assert_eq!(
+        both, union,
+        "the two types' helpers are the same in either program"
+    );
 }
 
 /// A resource enum whose variant owns a run of owned boxes, dropped `sites`
@@ -118,7 +126,10 @@ fn enum_owning_run(sites: usize) -> String {
 fn an_enum_release_helper_reaches_the_same_run_release_helper_at_any_number_of_sites() {
     let one = assert_helpers_defined_once(&compile(enum_owning_run(1).as_bytes()), "1 enum");
     let many = assert_helpers_defined_once(&compile(enum_owning_run(20).as_bytes()), "20 enums");
-    assert!(!one.is_empty(), "the enum's variant must release through a run helper");
+    assert!(
+        !one.is_empty(),
+        "the enum's variant must release through a run helper"
+    );
     assert_eq!(one, many);
 }
 
@@ -127,7 +138,10 @@ fn an_enum_release_helper_reaches_the_same_run_release_helper_at_any_number_of_s
 fn dispatch_with_releases(sites: usize) -> Vec<u8> {
     let source = String::from_utf8(HANDLER_CELLS.to_vec()).expect("the fixture is text");
     let anchor = "  let n = code^.inner.len;\n";
-    assert!(source.contains(anchor), "the fixture's `run` begins as expected");
+    assert!(
+        source.contains(anchor),
+        "the fixture's `run` begins as expected"
+    );
     let mut locals = String::from(anchor);
     for index in 0..sites {
         locals.push_str(&format!(
@@ -154,6 +168,9 @@ fn a_planned_dispatch_module_defines_every_run_release_helper_it_calls() {
     };
     let one = assert_helpers_defined_once(&emit(1), "dispatch, 1 site");
     let many = assert_helpers_defined_once(&emit(20), "dispatch, 20 sites");
-    assert!(!one.is_empty(), "the fixture must release through a run helper");
+    assert!(
+        !one.is_empty(),
+        "the fixture must release through a run helper"
+    );
     assert_eq!(one, many);
 }

@@ -93,8 +93,8 @@ theorem event_stands (h : d.Entered) (Ju : d.Judged) {pre post : List (Ev T)} {e
     (nw : sa.kind ≠ .write) (plain : sa.isWord = false) (M : EventMoves d r row s prior left row' u acc) :
     EventCut.Holds d (d.after pre) s prior ∧ Joins.Good (RowBinding.StateRoot d.b) (d.after pre) ∧
       (∀ l ∈ sa.locs, underRow d.tc (d.pr d.fn d.j) d.b.row (sa.kind != .read) l = true) ∧
-      ∃ b gone p, EventCut.Judges d.context (d.after pre) b gone p ∧ Bridge d gone p s u prior acc ∧
-        Names (keyWidths d.val) d.context (d.after pre) p sa := by
+      ∃ b gone p, EventCut.Judges d.context (d.after pre) b gone p ∧ Bridge d gone p s u prior acc (sa.place ≠ none) ∧
+        DirectNames (keyWidths d.val) d.context (d.after pre) p sa := by
   have J := event_judged h split
   have under := fun {x : SAccess T} (mem : x ∈ left ++ sa :: right) => site_under h split (sa := x) (made ▸ mem)
   have H := EventCut.BoundaryFacts.holds F J.inv.own
@@ -105,7 +105,7 @@ theorem event_stands (h : d.Entered) (Ju : d.Judged) {pre post : List (Ev T)} {e
   | emptied q A B eq quiet before struck apart captured =>
     subst eq
     exact bridge_emptied h F Ju J.inv.own J.good U M quiet before struck
-      (under (x := ⟨.consume, resolve (d.after pre) q, true, some q, none⟩) (by simp)) apart captured
+      (under (x := ⟨.consume, resolve (d.after pre) q, true, some q, none⟩) (by simp)) (fun named => apart ⟨rfl, named⟩) captured
 
 /-- The first part of `EventReadsTyped`. -/
 theorem event_read (h : d.Entered) (Ju : d.Judged) {pre post : List (Ev T)} {e : Ev T}
@@ -178,7 +178,8 @@ theorem guard_holds (h : d.Entered) (own : ∀ y ∈ (d.input.bindStates (guard.
         exact ⟨q, w, at_, held, ov_covers_refl q⟩ }
 
 /-- What the judgment says of a place a guard reads. -/
-theorem guard_judged (h : d.Entered) (only : d.node.evs = [.atomicBegin x p guard]) {q : RPlace T} (hq : q ∈ guard.guard) :
+theorem guard_judged (h : d.Entered) (only : d.node.evs = [.atomicBegin x p guard]) {base q : RPlace T}
+    (hb : base ∈ guard.guard) (inside : q ∈ base :: base.innerPlaces d.b) :
     Joins.Good (RowBinding.StateRoot d.b) (d.input.bindStates (guard.named x p)) ∧
       EventCut.Judges d.context (d.input.bindStates (guard.named x p)) (d.input.bindStates (guard.named x p)) [] q := by
   obtain ⟨node, ins⟩ := node_parts h
@@ -194,15 +195,6 @@ theorem guard_judged (h : d.Entered) (only : d.node.evs = [.atomicBegin x p guar
   have clean : (guard.named x p).filterMap (fun y => accessRejection d.context d.input y.2) ++
       guard.guard.filterMap (accessRejection d.context (d.input.bindStates (guard.named x p))) = [] :=
     event_not_rejected h.bodies.accepted h.atNode [] (.atomicBegin x p guard) [] only
-  have ok : accessRejection d.context (d.input.bindStates (guard.named x p)) q = none :=
-    List.filterMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp clean).2 q hq
-  have named := RowOwners.evs_check _ h.bodies.places h.body node ins (pre := []) (post := []) only
-  simp only [Bool.and_eq_true, List.all_eq_true] at named
-  obtain ⟨⟨⟨roots, captured⟩, _⟩, _⟩ := named
-  have begun := (callsTyped_at h.bodies.calls h.body (List.mem_of_getElem? node) here).1
-  have typed : stepsTyped d.tc d.b q = true := by
-    simp only [evTyped, Bool.and_eq_true, List.all_eq_true] at begun
-    exact begun.1.2 q hq
   -- Every binding preserves the readability of earlier symbols.
   have still : ∀ y, d.input.readable y = true → (d.input.bindStates (guard.named x p)).readable y = true := by
     intro y readable
@@ -229,6 +221,27 @@ theorem guard_judged (h : d.Entered) (only : d.node.evs = [.atomicBegin x p guar
           · simp [name]
         simp only [AState.bindRef, List.find?_append, same, Option.some_or]
         exact ok
+  have named := RowOwners.evs_check _ h.bodies.places h.body node ins (pre := []) (post := []) only
+  simp only [Bool.and_eq_true, List.all_eq_true] at named
+  obtain ⟨⟨⟨⟨nested, roots⟩, captured⟩, _⟩, _⟩ := named
+  rcases List.mem_cons.mp inside with eq | inner
+  case inr =>
+    have guards := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp nested).1).2
+    have hq : operandNamed d.context d.input (d.input.bindStates (guard.named x p)) q = true :=
+      List.all_eq_true.mp guards q (List.mem_flatMap.mpr ⟨base, hb, inner⟩)
+    have ok := (OffsetReads.facts hq).2.1
+    have direct := operand_named hq still
+    refine ⟨good, .start inv good.liveNodup, FirstEvent.access ok, access_keys ok, direct, ?_⟩
+    rintro y ⟨e, he, i, hi, z, found, rfl⟩
+    exact ⟨direct.syms e he i hi z found, List.not_mem_nil⟩
+  subst base
+  have hq := hb
+  have ok : accessRejection d.context (d.input.bindStates (guard.named x p)) q = none :=
+    List.filterMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp clean).2 q hq
+  have begun := (callsTyped_at h.bodies.calls h.body (List.mem_of_getElem? node) here).1
+  have typed : stepsTyped d.tc d.b q = true := by
+    simp only [evTyped, Bool.and_eq_true, List.all_eq_true] at begun
+    exact begun.1.2 q hq
   have syms : ∀ e ∈ q.steps, ∀ i ∈ e.syms, ∀ y, d.b.syms.find? (·.1 == i) = some y →
       (d.input.bindStates (guard.named x p)).readable y.2 = true := by
     intro e he i hi y hy
@@ -269,9 +282,10 @@ theorem guard_read (h : d.Entered) (only : d.node.evs = [.atomicBegin x p guard]
   obtain ⟨q, hq, mem⟩ := List.mem_flatMap.mp mem
   have mem : sa ∈ resolveAccesses (keyWidths d.val) d.context (d.input.bindStates (guard.named x p)) q ++
       valueRead (keyWidths d.val) d.context (d.input.bindStates (guard.named x p)) q := mem
-  obtain ⟨good, U⟩ := guard_judged h only hq
-  have names : Names (keyWidths d.val) d.context (d.input.bindStates (guard.named x p)) q sa := by
-    rcases List.mem_append.mp mem with resolving | itself
+  obtain ⟨src, hs, direct⟩ := OffsetReads.source mem
+  obtain ⟨good, U⟩ := guard_judged h only hq hs
+  have names : DirectNames (keyWidths d.val) d.context (d.input.bindStates (guard.named x p)) src sa := by
+    rcases List.mem_append.mp direct with resolving | itself
     · exact .resolves resolving
     · exact .itself .read false (by simp) (valueRead_mem itself)
   have under : ∀ l ∈ sa.locs, underRow d.tc (d.pr d.fn d.j) d.b.row (sa.kind != .read) l = true := by
@@ -285,7 +299,7 @@ theorem guard_read (h : d.Entered) (only : d.node.evs = [.atomicBegin x p guard]
     exact accessUnderRow_loc (c := d.context) (List.all_eq_true.mp covered sb (List.mem_flatMap.mpr ⟨q, hq, inside⟩))
       (locs ▸ hl)
   have H := guard_holds h U.operands.inv.own bound refs
-  exact read_kind h H U good ⟨fun _ _ => rfl, rfl, rfl, fun _ _ _ => rfl, fun _ at_ get _ => ⟨at_, get⟩⟩ names under makes get
+  exact read_kind h H U good ⟨fun _ _ => rfl, rfl, rfl, fun _ _ _ => rfl, fun _ {_ _ _} _ at_ get _ => ⟨at_, get⟩⟩ names under makes get
 
 /-! ## The handle an atomic statement begins on -/
 
@@ -316,7 +330,7 @@ theorem named_handle_read {target : RPlace T} {name : String} (named : (name, p)
     rw [handle] at no
     cases no
   obtain ⟨H, good, under, _, _, _, U, B, names⟩ := event_stands h Ju split F made (by simp) rfl M
-  obtain ⟨w, rfl, fit⟩ := read_value h H U good B names under makes get rfl ty nb
+  obtain ⟨w, rfl, fit⟩ := read_value h H U good (B.require (by simp)) names under makes get rfl ty nb
   rcases fits_cases fit with ⟨primitive, _⟩ | ⟨_, o, rfl⟩ | ⟨_, _, _, _, _, no, _⟩
   · have no := (law.2.2.2.2.2.1 th primitive).1
     rw [handle] at no
