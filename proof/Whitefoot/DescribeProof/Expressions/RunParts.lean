@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.Expressions.RunForms
 public import Whitefoot.DescribeProof.Expressions.Evaluated
+public import Whitefoot.DescribeProof.Expressions.RunTaken
 
 /-!
 # The acts of a run and where its walk may stop (part L8, #2200)
