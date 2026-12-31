@@ -143,7 +143,7 @@ theorem rangesDoNotInterfere {T K C P : Type} [DecidableEq T] [TypeSys T] [Contr
     obtain ⟨_, res', cut⟩ := paths.cut fn i y.access.path n ly hy
     obtain rfl := Option.some.inj (res.symm.trans res')
     exact parts lz z cut (paths.resolved _ _ _ _ hy)
-      (ViewsProof.comparedTargetsHeld targets paths run at_ hf hb call noSummary memY hy) (here res sz hz)
+      (ViewsProof.comparedTargetsHeld targets paths run at_ hf hb call noSummary (List.mem_append_left _ memY) hy) (here res sz hz)
 
 theorem argumentsDoNotInterfere : ArgumentsDoNotInterfere := by
   intro T K C P _ _ _ _ _ prog c r env m s st fr fn i f b site callee x y accepted paths cells written answers held
@@ -200,7 +200,7 @@ theorem argumentsDoNotInterfere : ArgumentsDoNotInterfere := by
       obtain rfl := Option.some.inj (res.symm.trans res')
       exact ViewsProof.cutClears facts clears j cut
         (paths.resolved _ _ _ _ hx)
-        (ViewsProof.comparedTargetsHeld targets paths run at_ hf hb call noSummary mem hx) hlz tlz hly tly
+        (ViewsProof.comparedTargetsHeld targets paths run at_ hf hb call noSummary (List.mem_append_left _ mem) hx) hlz tlz hly tly
         (selects res hZ) sY
 
 /-- EFF-5's judgment of an accepted call in the store of the machine that

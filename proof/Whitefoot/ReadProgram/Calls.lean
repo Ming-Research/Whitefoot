@@ -114,8 +114,9 @@ def callTarget (b : Built) (o : Outer) (caller : Inst) (call : CallW) : Option S
     guard (b.callable? name).isSome
     return name
 
-/-- The paths a place selects, the reads of its offsets and the key sets
-on which the selection depends [REF-1, PRE-1]. -/
+/-- The paths a place selects, the reads of the offsets written in it and the
+key sets on which the selection depends [REF-1, PRE-1]. The offsets of a
+reference formed earlier were read when it was formed and are not among them. -/
 structure ActualPlaces where
   paths : List CodePath
   offsets : List CodePath := []
@@ -243,7 +244,7 @@ def PlaceScope.read (sc : PlaceScope) : PlaceW → Option ActualPlaces
       | _, _ => some base.selectors
     return {
       paths := base.paths.map fun p => { p with steps := p.steps ++ below }
-      offsets := base.offsets ++ offsets
+      offsets
       selectors }
 
 def PlaceScope.offsets (sc : PlaceScope) : List Modules.PStep → Option (List CodePath)
@@ -262,21 +263,30 @@ def PlaceScope.offsetReads (sc : PlaceScope) : AtomW → Option (List CodePath)
     return q.offsets ++ q.paths
 end
 
+/-- One argument of a call, the key sets its selection depends on and the
+reads of the offsets and endpoints its borrow writes. -/
+structure ActualArg where
+  arg : CallArg
+  selectors : List CodePath := []
+  borrowOffsets : List CodePath := []
+
 /-- One argument at the point where its value has been captured. A copied
 place can have several targets. All are reads, whereas a move consumes the
-one place it names. A constant folded to a literal has no storage path. -/
+one place it names. A constant folded to a literal has no storage path. The
+offsets of a value's place are among the argument's own reads, and those of a
+borrow, which the callee never sees, are listed beside it [EFF-5]. -/
 def argumentAt (tc : TypeCells Ty) (concrete : Bool)
     (read : PlaceW → Option ActualPlaces) (value : AtomW → Option String)
-    (formal : BoundaryParam Ty) (a : AtomW) : Option (CallArg × List CodePath) := do
+    (formal : BoundaryParam Ty) (a : AtomW) : Option ActualArg := do
   if formal.mode != .owned then
     let p ← match a with
       | .read p | .borrow p => read p
       | _ => none
     guard (!p.paths.isEmpty)
-    return (.ref p.paths, p.selectors)
+    return { arg := .ref p.paths, selectors := p.selectors, borrowOffsets := p.offsets }
   let v ← value a
   match a with
-  | .lit .. => return (.byValue false none [] v, [])
+  | .lit .. => return { arg := .byValue false none [] v }
   | .borrow _ => none
   | .read p | .move p =>
     let actual ← read p
@@ -284,16 +294,18 @@ def argumentAt (tc : TypeCells Ty) (concrete : Bool)
     -- parameter. At a copy type a template's move denotes a read [FN-2].
     let consumes := a.isMove && !(concrete && tc.copy formal.type)
     guard (!consumes || actual.paths.length == 1)
-    return (.byValue consumes actual.paths.head? (actual.paths.drop 1 ++ actual.offsets) v, [])
+    return { arg := .byValue consumes actual.paths.head? (actual.paths.drop 1 ++ actual.offsets) v }
 
-/-- Arguments are already in parameter order [GRAM-8]. Each key-set read
-keeps its argument's ordinal, including where two arguments use one set. -/
+/-- Arguments are already in parameter order [GRAM-8]. Each key-set read and
+each read of a borrow's offset keeps its argument's ordinal, including where
+two arguments use one set. -/
 def callAt (tc : TypeCells Ty) (concrete : Bool) (target : String) (callee : Boundary Ty RelClause) (c : CallW)
     (read : PlaceW → Option ActualPlaces) (value : AtomW → Option String) : Option CallSite := do
   guard (c.args.length == callee.params.length)
   let args ← (callee.params.zip c.args).mapM fun (formal, _, a) => argumentAt tc concrete read value formal a
-  return { callee := target, args := args.map (·.1)
-           selectors := (Modules.indexed args).flatMap fun (i, _, sets) => sets.map (i, ·) }
+  return { callee := target, args := args.map (·.arg)
+           selectors := (Modules.indexed args).flatMap fun (i, a) => a.selectors.map (i, ·)
+           borrowOffsets := (Modules.indexed args).flatMap fun (i, a) => a.borrowOffsets.map (i, ·) }
 
 inductive CallKind where
   | boundary

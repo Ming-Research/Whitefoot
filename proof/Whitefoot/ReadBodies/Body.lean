@@ -162,6 +162,8 @@ structure ReadBody (Ty : Type) where
   body : Body Ty := {}
   points : List (BodyPt × Nat) := []
   captures : List (Sym × SPos × Nat × Tree) := []
+  /-- The atom the source writes for each symbol that a held value gives [WIN-3]. -/
+  written : List (Sym × Tree) := []
   selections : List (Sym × RPlace Ty) := []
   direct : List (Nat × List (Ev Ty)) := []
   life : LifePass := { ins := [], outs := [] }
@@ -209,11 +211,11 @@ def number (f : SourceFn) (sig : Body Ty) (pts : Drafts Ty) (m : Made Ty) :
     nodes := nodes ++ [{ evs := d.evs, succ := edges.filter (j < ·), back := backs.head?, counted := d.counted,
                          reads := ins.flatten.map (fun place => { place }) ++ outs.flatten }]
   let body : Body Ty := { sig with
-    locals := m.locals, consts := m.consts, syms := m.syms, nodes
+    locals := m.locals, consts := m.consts, syms := m.syms, offsetPlaces := m.offsetPlaces, nodes
     rowCalls := (all.zipIdx.filter fun ((_, _, d), _) => d.rowCall).map (·.2) }
   return {
     body, life := lifeOf body
-    points := starts, captures := m.captures, selections := m.selections
+    points := starts, captures := m.captures, written := m.written, selections := m.selections
     direct := all.zipIdx.filterMap fun ((_, _, d), j) => d.direct.map (j, ·) }
 
 /-- Scope and liveness where a node's scope exit stands, as a state of the

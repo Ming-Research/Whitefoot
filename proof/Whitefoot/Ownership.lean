@@ -247,7 +247,7 @@ structure HostSig where
 /-- A function body: its parameters and its other bindings with their types
 and modes (a reference variable's type is its referent's), the named
 constants it reads, the binding each captured symbol is read from at its
-formation, its nodes, node 0 its entry, and its signature's result types,
+formation, the place each captured offset is read from (`offsetPlaces`), its nodes, node 0 its entry, and its signature's result types,
 in order [FN-1], and effect row [EFF-1], facts of the signature its callers
 read. -/
 structure Body (Ty : Type) where
@@ -255,6 +255,11 @@ structure Body (Ty : Type) where
   locals : List (String × Ty × BindMode) := []
   consts : List (String × Ty) := []
   syms : List (Sym × String) := []
+  /-- The place each offset, endpoint and key of a written place is read from, or none for a
+  literal's or a constant's, which reads no place. A value that an earlier row of the statement
+  holds [WIN-3] has the place that row read. Unlike `syms` this lists every captured symbol, so
+  a symbol it does not list is a missing entry and no literal. -/
+  offsetPlaces : List (Sym × Option (RPlace Ty)) := []
   nodes : List (Node Ty) := []
   results : List Ty := []
   row : List RowEntry := []

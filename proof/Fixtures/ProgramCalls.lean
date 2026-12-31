@@ -1110,3 +1110,76 @@ private def twoOffsets (other : Nat) : SourceProgram :=
 #eval expectComparison (twoOffsets 1) ["EFF-5 copy_within(values: &values, i: first, j: 1_u64);"]
 
 end Kernel.ReadProgram.Fixtures
+
+namespace Kernel.ReadProgram.Fixtures
+
+/-! ## The reads of a borrow's offsets [GRAM-13, EFF-5] -/
+
+/-- `look(at: <borrow>, token: move <part>)` after arrays of indices and a record of them, one of
+which is a field of the token. -/
+private def besideMove (borrow part : String) : SourceProgram := bundle
+  ("nocopy struct Token {\n  number: u64;\n}\n\n" ++
+   "nocopy struct Slot {\n  lo: u64;\n  hi: u64;\n  k: u64;\n  token: Token;\n}\n\n" ++
+   "fn look(at: &u64, token: Token) -> made: u64 reads(at) {\n  return at^ +wrap token.number;\n}\n\n" ++
+   "fn main() -> result: u64 pure {\n  let v = array_filled::<u64, 3>(value: 1_u64);\n" ++
+   "  let i = 1_u64;\n  let other = Token(number: 1_u64);\n  let t = Token(number: 1_u64);\n" ++
+   "  let s = Slot(lo: 0_u64, hi: 3_u64, k: 1_u64, token: move t);\n  let r = &v[i];\n" ++
+   "  let x = look(at: " ++ borrow ++ ", token: move " ++ part ++ ");\n  return x;\n}\n")
+
+/-- What the site read from the source lists, whether the views agree on it, and whether they
+still do with each entry left out, or given to the other argument. -/
+private def listedOffsets (borrow part : String) (phase : Nat) :
+    Option (List (Nat × CodePath) × Bool × Bool × Bool) := do
+  let b := builtOf given (besideMove borrow part)
+  let o := outerOf b
+  let data ← readCalls b o []
+  let r ← recordBody b (← b.source.fn? "main")
+  let self ← b.boundary? r.caller
+  let pt : SourcePt := { fn := "main", pos := [6], phase }
+  let (fn, j, prior) ← data.points.callOccurrence pt
+  let (part, _) ← data.points.bodies.nodesOf pt
+  let site ← ((← data.readings.lookup "main").view.node j).callSite?
+  let I := chapterInput b o data.points.code.base.params
+  let st ← (data.points.inputs b o I r part self fn).flow.atOccurrence j prior
+  letI : DecidableEq Ty := Ty.decEq
+  let c : Ctx Ty := { tc := I.cells, pr := fun _ _ => false, body := part.body, node := j }
+  let (_, args, _) ← (← (← part.body.nodes[j]?).evs[prior]?).madeCall c
+  let agree := fun reads => (data.nodeStates "main" j).sameOffsets c st args { site with borrowOffsets := reads }
+  let reads := site.borrowOffsets
+  return (reads, agree reads, (List.range reads.length).any fun k => agree (reads.eraseIdx k),
+    (List.range reads.length).any fun k => agree (reads.modify k fun x => (1, x.2)))
+
+private def slot (steps : List String) : Nat × CodePath :=
+  (0, ⟨.binding (binderName "s" [4]), steps.map .field⟩)
+private def index : Nat × CodePath := (0, ⟨.binding (binderName "i" [1]), []⟩)
+
+/-- Where the call moves a part of the record its offsets are read from, the call is in the
+statement's second row and its offsets are held values. -/
+private def offsetCases : List (String × String × Nat × List (Nat × CodePath)) :=
+  [("&v[s.lo..s.hi][s.k]", "s.token", afterPartMove, [slot ["lo"], slot ["hi"], slot ["k"]]),
+    ("&v[s.lo..s.hi][s.token.number]", "s.token", afterPartMove, [slot ["lo"], slot ["hi"], slot ["token", "number"]]),
+    ("&v[i]", "s.token", afterPartMove, [index]),
+    ("&v[s.k]", "other", 0, [slot ["k"]]),
+    ("&v[0_u64..3_u64][i]", "other", 0, [index]),
+    -- A reference formed earlier read its offset then.
+    ("r", "other", 0, [])]
+
+#eval Kernel.Modules.Fixtures.Forms.demand <| offsetCases.flatMap fun (borrow, part, phase, reads) =>
+  let got := listedOffsets borrow part phase
+  if got == some (reads, true, false, false) then [] else [s!"{borrow} beside {part}: {reprStr got}"]
+
+-- The offset of an offset's own place is read before it.
+#eval Kernel.Modules.Fixtures.Forms.demand <|
+  match listedOffsets "&v[v[i]]" "other" 0 with
+  | some ([first, (0, ⟨.binding v, [.index _]⟩)], true, false, false) =>
+    if first == index && v == binderName "v" [0] then [] else [s!"another read first: {reprStr first}"]
+  | got => [s!"an offset under an offset: {reprStr got}"]
+
+#eval expectComparison (besideMove "&v[s.lo..s.hi][s.k]" "s.token") []
+#eval expectComparison (besideMove "&v[s.k]" "s.token") []
+#eval expectComparison (besideMove "&v[s.token.number]" "s.token")
+  ["EFF-5 look(at: &v[s.token.number], token: move s.token);"]
+#eval expectComparison (besideMove "&v[s.lo..s.hi][s.token.number]" "s.token")
+  ["EFF-5 look(at: &v[s.lo..s.hi][s.token.number], token: move s.token);"]
+
+end Kernel.ReadProgram.Fixtures

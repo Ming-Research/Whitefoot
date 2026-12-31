@@ -148,16 +148,18 @@ def memberAccesses (r : CallReading) (ctx : MemberCtx) : Option (List (MemberAcc
 #print axioms callPart_eq
 
 /-- Recover the actual operand evaluations in parameter order, including
-the spelling of each value passed and the numbered key-set dependencies. -/
+the spelling of each value passed, the numbered key-set dependencies and the
+numbered reads of the borrows' offsets. -/
 theorem evaluatedAt {σ : StateSetting} {tc : TypeCells Ty} {concrete : Bool} {target : String}
     {b : Boundary Ty RelClause} {c : Modules.CallW} {places : Modules.PlaceW → Option ActualPlaces}
     {value : Modules.AtomW → Option String} {site : CallSite}
     (made : callAt tc concrete target b c places value = some site)
     (info : CallInfo σ) (read : (List.range site.args.length).all (agrees b site.args) = true) :
-    ∃ inputs : List (CallArg × List CodePath),
+    ∃ inputs : List ActualArg,
       (b.params.zip c.args).mapM (fun (formal, _, a) => argumentAt tc concrete places value formal a) = some inputs ∧
-      site.callee = target ∧ site.args = inputs.map Prod.fst ∧
-      site.selectors = (Modules.indexed inputs).flatMap (fun (i, _, sets) => sets.map (i, ·)) ∧
+      site.callee = target ∧ site.args = inputs.map (·.arg) ∧
+      site.selectors = (Modules.indexed inputs).flatMap (fun (i, a) => a.selectors.map (i, ·)) ∧
+      site.borrowOffsets = (Modules.indexed inputs).flatMap (fun (i, a) => a.borrowOffsets.map (i, ·)) ∧
       Evaluated b (observedCall b site.args info) site.args operandPath (operand b site.args) := by
   unfold callAt at made
   simp only [bind, Option.bind] at made
@@ -167,7 +169,7 @@ theorem evaluatedAt {σ : StateSetting} {tc : TypeCells Ty} {concrete : Bool} {t
   · cases made
   rename_i inputs ok
   cases made
-  exact ⟨inputs, ok, rfl, rfl, rfl, evaluated info read⟩
+  exact ⟨inputs, ok, rfl, rfl, rfl, rfl, evaluated info read⟩
 
 theorem nodeCall {σ : StateSetting} {body : BodyView Ty} {site : CallSite} {r : CallReading}
     {ctx : MemberCtx} {j : Nat} {b : Boundary Ty RelClause} (info : CallInfo σ)

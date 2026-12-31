@@ -234,12 +234,13 @@ def OverlapAt.sameArg (o : OverlapAt T) (st : AState T) : Arg T → CallArg → 
   | .own (.lit _), .byValue move place _ _ => !move && place.isNone
   | _, _ => false
 
-/-- The paths a call names, with its callee's row substituted. -/
+/-- The paths a call names, with its callee's row substituted, and those its
+borrows' offsets are read from. -/
 def callPaths (callee : Boundary T K) (site : CallSite) : List CodePath :=
   site.args.flatMap (fun
     | .ref paths => paths
     | .byValue _ place offsets _ => place.toList ++ offsets) ++
-    (callee.cut.substRow site.args).map (·.access.path) ++ site.selectors.map (·.2)
+    (callee.cut.substRow site.args).map (·.access.path) ++ site.selectors.map (·.2) ++ site.borrowOffsets.map (·.2)
 
 /-- Whether the key sets the reference arguments depend on are the call's
 selectors [PRE-1]. -/
@@ -252,6 +253,46 @@ def OverlapAt.sameSelectors (o : OverlapAt T) (st : AState T) (args : List (Arg 
     site.selectors.all fun s =>
       match args[s.1]? with
       | some (.ref p) => (dependenciesOf st p).any fun d => o.resolve s.2 == some d.selector
+      | _ => false
+
+/-- The place a reference argument writes: the entries borrow that the call's own node formed
+for it (`ReadBodies.callArguments`), or the place itself. -/
+def Ctx.writtenArg (c : Ctx T) (p : RPlace T) : RPlace T :=
+  match p with
+  | ⟨.binding x, [.deref]⟩ => ((c.body.nodes[c.node]?).bind fun n => n.evs.findSome? fun
+      | .formEntries y m _ i => if y == x then some (m.extend [.keys i]) else none
+      | _ => none).getD p
+  | _ => p
+
+/-- The places that evaluating the offsets, endpoints and keys written in a place reads, those
+an offset's own place writes before it. An offset the body has no entry for leaves none. -/
+def Ctx.offsetReads (c : Ctx T) : Nat → RPlace T → Option (List (RPlace T))
+  | 0, _ => none
+  | n + 1, p => (((writtenSteps c p).2.flatMap StepR.syms).mapM fun i =>
+      match c.body.offsetPlaces.lookup i with
+      | none => none
+      | some none => some []
+      | some (some q) => (c.offsetReads n q).map (· ++ [q])).map List.flatten
+
+/-- The reads of a reference argument's offsets [GRAM-13]. An offset is captured after the ones
+its own place writes, so their number bounds the nesting. -/
+def Ctx.argumentReads (c : Ctx T) (p : RPlace T) : Option (List (RPlace T)) :=
+  c.offsetReads (c.body.offsetPlaces.length + 1) (c.writtenArg p)
+
+-- spec EFF-5 6976b8d963d284c0
+/-- Whether the reads the call lists for its borrows' offsets are those of its reference
+arguments, each under the argument that writes it: no read is left out, and none is another
+argument's or no argument's [EFF-5]. -/
+def OverlapAt.sameOffsets (o : OverlapAt T) (c : Ctx T) (st : AState T) (args : List (Arg T)) (site : CallSite) : Bool :=
+  ((List.range args.length).all fun i =>
+    match args[i]? with
+    | some (.ref p) => (c.argumentReads p).any fun reads => reads.all fun q => (Kernel.resolve st q).all fun l =>
+        site.borrowOffsets.any fun s => s.1 == i && o.resolve s.2 == some l
+    | _ => true) &&
+    site.borrowOffsets.all fun s =>
+      match args[s.1]? with
+      | some (.ref p) => (c.argumentReads p).any fun reads => reads.any fun q => (Kernel.resolve st q).any fun l =>
+          o.resolve s.2 == some l
       | _ => false
 
 /-- Whether the callee's row substituted at the call is one set of accesses in
@@ -486,8 +527,8 @@ def formationsAt (fn : Nat) (c : Ctx T) (st : AState T) (e : Ev T) : Bool :=
 def formationsAgree : Bool :=
   programEvsAll tc pr bodies fun fn _ c st e => formationsAt prog states vm fn c st e
 
-/-- The call an event makes has chapter 9's arguments, key sets and
-substituted row, over paths that resolve step by step to locations OWN-7
+/-- The call an event makes has chapter 9's arguments, key sets, reads of its
+borrows' offsets and substituted row, over paths that resolve step by step to locations OWN-7
 judges alike in either order (`Loc.plain`). -/
 def argumentsAt (fn : Nat) (c : Ctx T) (st : AState T) (e : Ev T) : Bool :=
   match e.madeCall c with
@@ -507,7 +548,7 @@ def argumentsAt (fn : Nat) (c : Ctx T) (st : AState T) (e : Ev T) : Bool :=
               match args[i]?, site.args[i]? with
               | some a, some b => o.sameArg st a b
               | _, _ => false) &&
-            o.sameSelectors st args site &&
+            o.sameSelectors st args site && o.sameOffsets c st args site &&
             ((callPaths callee site).all fun a => o.stepwise a && (o.resolve a).any (Loc.plain tc)) &&
             match e.calledRow bodies with
             | some (sub, _) => o.sameEffects st off (callee.cut.substRow site.args) sub

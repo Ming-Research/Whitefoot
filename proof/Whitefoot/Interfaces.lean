@@ -350,7 +350,9 @@ structure CallSite where
   which no path of this function names. -/
   selectors : List (Nat × CodePath) := []
   /-- Reads of borrow offsets and endpoints, in evaluation order,
-  identified by the supplying argument before held rewriting. -/
+  identified by the supplying argument before held rewriting. The views'
+  agreement refuses a site that leaves one out or gives it to another
+  argument (`OverlapAt.sameOffsets`). -/
   borrowOffsets : List (Nat × CodePath) := []
   deriving DecidableEq, Repr
 
@@ -440,14 +442,16 @@ def BodyView.node {T : Type} (b : BodyView T) (i : Nat) : NodeView T :=
 
 /-- The paths node `i` of a body names: those it contributes, and those its
 call names, its reference arguments', the places its by-value arguments
-consume or read, and the key sets its arguments depend on. -/
+consume or read, the key sets its arguments depend on, and the places its
+borrows' offsets are read from. -/
 def BodyView.pathsAt {T : Type} (b : BodyView T) (i : Nat) : List CodePath :=
   (b.contributes i).map (·.path) ++
     match (b.node i).callSite? with
     | some site =>
       site.args.flatMap (fun
         | .ref paths => paths
-        | .byValue _ place offsets _ => place.toList ++ offsets) ++ site.selectors.map (·.2)
+        | .byValue _ place offsets _ => place.toList ++ offsets) ++ site.selectors.map (·.2) ++
+        site.borrowOffsets.map (·.2)
     | none => []
 
 /-- Whether a body's vertices are numbered below its count (`vertices`): its

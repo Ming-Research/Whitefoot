@@ -77,6 +77,7 @@ structure CallAt (tc : TypeCells T) (bodies : OwnProgram T) (prog : Prog T K) (s
   count : args.length = site.args.length
   same : ∀ (i : Nat) (a : Arg T), args[i]? = some a → ∃ x, site.args[i]? = some x ∧ o.sameArg st a x = true
   selectors : o.sameSelectors st args site = true
+  offsets : ∃ c : Ctx T, c.node = j ∧ o.sameOffsets c st args site = true
   paths : ∀ a ∈ callPaths callee site, o.stepwise a = true ∧ (o.resolve a).any (Loc.plain tc) = true
   effects : ∀ sub ws, e.calledRow bodies = some (sub, ws) →
     o.sameEffects st off (callee.cut.substRow site.args) sub = true
@@ -106,8 +107,8 @@ theorem call_at {fn : Nat} {c : Ctx T} {st : AState T} {e : Ev T}
         rw [hc] at h
         dsimp only at h
         simp only [Bool.and_eq_true] at h
-        obtain ⟨⟨⟨⟨len, same⟩, sel⟩, paths⟩, eff⟩ := h
-        refine ⟨f, v, n, o, site, callee, hv, hs, hc, beq_iff_eq.mp len, ?_, sel, ?_, ?_⟩
+        obtain ⟨⟨⟨⟨⟨len, same⟩, sel⟩, reads⟩, paths⟩, eff⟩ := h
+        refine ⟨f, v, n, o, site, callee, hv, hs, hc, beq_iff_eq.mp len, ?_, sel, ⟨c, rfl, reads⟩, ?_, ?_⟩
         · intro i a ha
           obtain ⟨hi, _⟩ := List.getElem?_eq_some_iff.mp ha
           have here := List.all_eq_true.mp same i (List.mem_range.mpr hi)
@@ -196,6 +197,39 @@ theorem selector_of {o : OverlapAt T} {st : AState T} {args : List (Arg T)} {sit
   exact ⟨s, hs, beq_iff_eq.mp index, beq_iff_eq.mp same⟩
 
 omit [TypeSys T] [ContractReads K] in
+/-- Each read of an offset that a reference argument writes is one of the call's, under that
+argument. -/
+theorem offset_of {o : OverlapAt T} {c : Ctx T} {st : AState T} {args : List (Arg T)} {site : CallSite}
+    (h : o.sameOffsets c st args site = true) {i : Nat} {p : RPlace T} (hp : args[i]? = some (.ref p)) :
+    ∃ reads, c.argumentReads p = some reads ∧
+      ∀ q ∈ reads, ∀ l ∈ resolve st q, ∃ a, (i, a) ∈ site.borrowOffsets ∧ o.resolve a = some l := by
+  unfold OverlapAt.sameOffsets at h
+  have one := List.all_eq_true.mp (Bool.and_eq_true_iff.mp h).1 i
+    (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hp).1)
+  try dsimp only at one
+  rw [hp] at one
+  obtain ⟨reads, found, all⟩ := (Option.any_eq_true _ _).mp one
+  refine ⟨reads, found, fun q hq l hl => ?_⟩
+  obtain ⟨⟨j, a⟩, mem, eq⟩ := List.any_eq_true.mp (List.all_eq_true.mp (List.all_eq_true.mp all q hq) l hl)
+  obtain ⟨index, same⟩ := Bool.and_eq_true_iff.mp eq
+  have index : j = i := beq_iff_eq.mp index
+  subst index
+  exact ⟨a, mem, beq_iff_eq.mp same⟩
+
+/-- Where chapter 9 accepts a call that lists its borrows' offset reads as chapter 7 has them,
+every place that an argument's offsets read is apart from every write of another argument, a
+move included [EFF-5]. -/
+theorem offset_reads_apart {o : OverlapAt T} {c : Ctx T} {st : AState T} {args : List (Arg T)} {site : CallSite}
+    {callee : Boundary T K} (h : o.sameOffsets c st args site = true) (ok : (eff5Check o callee site).isNone = true)
+    {i : Nat} {p : RPlace T} (hp : args[i]? = some (.ref p)) :
+    ∃ reads, c.argumentReads p = some reads ∧ ∀ q ∈ reads, ∀ l ∈ resolve st q, ∃ a, o.resolve a = some l ∧
+      ∀ e ∈ callAccesses callee site.args, e.arg ≠ i → e.access.write = true → o.disjoint a e.access.path = true := by
+  obtain ⟨reads, found, listed⟩ := offset_of h hp
+  refine ⟨reads, found, fun q hq l hl => ?_⟩
+  obtain ⟨a, mem, res⟩ := listed q hq l hl
+  exact ⟨a, res, fun e effect other write => borrow_offset_apart ok mem effect other write⟩
+
+omit [TypeSys T] [ContractReads K] in
 /-- Each entry of the substituted row is an effect of the cut callee. -/
 theorem effect_of {o : OverlapAt T} {st : AState T} {off : Nat} {effects : List CallEffect}
     {sub : List (Nat × RowCat × RPlace T)} (h : o.sameEffects st off effects sub = true) {i : Nat} {k : RowCat}
@@ -212,10 +246,15 @@ theorem effect_of {o : OverlapAt T} {st : AState T} {off : Nat} {effects : List 
 omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 theorem row_path {callee : Boundary T K} {site : CallSite} {x : CallEffect} (h : x ∈ callee.cut.substRow site.args) :
     x.access.path ∈ callPaths callee site :=
-  List.mem_append_left _ (List.mem_append_right _ (List.mem_map.mpr ⟨x, h, rfl⟩))
+  List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ (List.mem_map.mpr ⟨x, h, rfl⟩)))
 
 omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 theorem selector_path {callee : Boundary T K} {site : CallSite} {s : Nat × CodePath} (h : s ∈ site.selectors) :
+    s.2 ∈ callPaths callee site :=
+  List.mem_append_left _ (List.mem_append_right _ (List.mem_map.mpr ⟨s, h, rfl⟩))
+
+omit [DecidableEq T] [TypeSys T] [ContractReads K] in
+theorem offset_path {callee : Boundary T K} {site : CallSite} {s : Nat × CodePath} (h : s ∈ site.borrowOffsets) :
     s.2 ∈ callPaths callee site :=
   List.mem_append_right _ (List.mem_map.mpr ⟨s, h, rfl⟩)
 
@@ -223,12 +262,14 @@ omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 theorem value_path {callee : Boundary T K} {site : CallSite} {i : Nat} {mv : Bool} {place : Option CodePath}
     {offsets : List CodePath} {val : String} (h : site.args[i]? = some (.byValue mv place offsets val)) {a : CodePath}
     (ha : a ∈ place.toList ++ offsets) : a ∈ callPaths callee site :=
-  List.mem_append_left _ (List.mem_append_left _ (List.mem_flatMap.mpr ⟨_, List.mem_of_getElem? h, ha⟩))
+  List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+    (List.mem_flatMap.mpr ⟨_, List.mem_of_getElem? h, ha⟩)))
 
 omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 theorem ref_path {callee : Boundary T K} {site : CallSite} {i : Nat} {paths : List CodePath}
     (h : site.args[i]? = some (.ref paths)) {a : CodePath} (ha : a ∈ paths) : a ∈ callPaths callee site :=
-  List.mem_append_left _ (List.mem_append_left _ (List.mem_flatMap.mpr ⟨_, List.mem_of_getElem? h, ha⟩))
+  List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+    (List.mem_flatMap.mpr ⟨_, List.mem_of_getElem? h, ha⟩)))
 
 omit [DecidableEq T] [TypeSys T] in
 /-- The reference arguments of a call and the ones its event lists. -/

@@ -120,6 +120,14 @@ structure Made (Ty : Type) where
   nextSym : Nat := 0
   /-- The binding each captured offset is read from, where it is one. -/
   syms : List (Sym × String) := []
+  /-- The place each symbol is read from, for every symbol (`Body.offsetPlaces`). -/
+  offsetPlaces : List (Sym × Option (RPlace Ty)) := []
+  /-- The atom whose value each held binding of a statement that moves a part has, with the place
+  it read, if it read one, the newest first: two expressions of a result list hold theirs under
+  one name, one after the other [WIN-3]. -/
+  heldFrom : List (String × Tree × Option (RPlace Ty)) := []
+  /-- The atom the source writes for each symbol that a held value gives. -/
+  written : List (Sym × Tree) := []
   /-- The atom each symbol captures, with the point that captures it. -/
   captures : List (Sym × SPos × Nat × Tree) := []
   /-- The key set each selection of a map's entries reads. -/
@@ -148,13 +156,28 @@ def access : Rd Ty Unit := modify fun m => { m with accessed := true }
 def declare (x : String) (t : Ty) (mode : BindMode) : Rd Ty Unit := modify fun m =>
   if m.locals.any (·.1 == x) then m else { m with locals := m.locals ++ [(x, t, mode)] }
 
+/-- The place a read of `p` reads: `p`, or, where `p` is a binding that holds an operand of a
+statement that moves a part, the place that operand was read from. -/
+def Made.origin (m : Made Ty) (p : RPlace Ty) : Option (RPlace Ty) :=
+  match p with
+  | ⟨.binding x, []⟩ => ((m.heldFrom.lookup x).map (·.2)).getD (some p)
+  | _ => some p
+
+/-- The atom whose value the binding `p` holds, where a statement that moves a part holds it. -/
+def Made.heldAtom (m : Made Ty) (p : RPlace Ty) : Option Tree :=
+  match p with
+  | ⟨.binding x, []⟩ => (m.heldFrom.lookup x).map (·.1)
+  | _ => none
+
 /-- A new symbol for the offset an atom gives, with the binding it is read
-from, if it is one. -/
-def capture (at_ : At Ty) (a : Tree) (x : Option String) : Rd Ty Sym := do
+from, if it is one, and the place it is read from, if it is read. -/
+def capture (at_ : At Ty) (a : Tree) (x : Option String) (read : Option (RPlace Ty)) : Rd Ty Sym := do
   let m ← get
   let i := Sym.at m.nextSym
   set { m with nextSym := m.nextSym + 1, captures := m.captures ++ [(i, at_.pos, at_.phase, a)],
-               syms := m.syms ++ (x.map (i, ·)).toList }
+               syms := m.syms ++ (x.map (i, ·)).toList
+               offsetPlaces := m.offsetPlaces ++ [(i, read.bind m.origin)]
+               written := m.written ++ ((read.bind m.heldAtom).map (i, ·)).toList }
   return i
 
 /-- An operand: a value, or a reference, by the place it is formed to; a
@@ -329,12 +352,12 @@ def stepsOf (at_ : At Ty) : Nat → Tree → Nat → RPlace Ty → List Tree →
             | .val _ => throw .key
           access
           if at_.inp.tc.keySet k then
-            let i ← capture at_ a none
+            let i ← capture at_ a none (some q)
             modify fun m => { m with selections := m.selections ++ [(i, q)] }
             go (.keys i)
           else
             match q.root, q.steps with
-            | .binding r, [.deref] => do go (.key (← capture at_ a (some r)))
+            | .binding r, [.deref] => do go (.key (← capture at_ a (some r) (some q)))
             | _, _ => throw .key
         else
           let i ← offsetOf at_ fuel a
@@ -353,21 +376,24 @@ def offsetOf (at_ : At Ty) : Nat → Tree → Rd Ty Sym
   | 0, _ => throw (.form "an offset nested deeper than its tokens")
   | fuel + 1, a =>
     match a.kids with
-    | [.leaf _] => capture at_ a none
+    | [.leaf _] => capture at_ a none none
     | [.node "place" [.node "pbase" [.leaf x]]] =>
       match at_.scope.lookup x.text with
       | some r => do
         access
-        capture at_ a (some r)
-      | none => capture at_ a none
+        capture at_ a (some r) (some ⟨.binding r, []⟩)
+      | none => capture at_ a none none
     | _ => do
       if (← get).accessed then throw .order
       match ← atomOf at_ fuel a with
-      | .val (.lit _) => pure ()
-      | .val (.use p .bare) => emit (.read p)
-      | .val (.use p .move) => emit (.destructure (.use p .move) [] [])
+      | .val (.lit _) => capture at_ a none none
+      | .val (.use p .bare) => do
+        emit (.read p)
+        capture at_ a none (some p)
+      | .val (.use p .move) => do
+        emit (.destructure (.use p .move) [] [])
+        capture at_ a none (some p)
       | .ref _ => throw (.form "an offset that is a reference")
-      capture at_ a none
 end
 
 /-- The fuel a tree's reading needs. -/

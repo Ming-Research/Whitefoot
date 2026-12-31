@@ -29,7 +29,7 @@ def ringFn (row : List RowEntry) (row9 : EffRow) (first : Ev T) (first9 : NodeVi
   low := { prog := [ringCaller,
       { params := [("r", "Ring<u64>", .ref), ("i", "u64", .own)],
         locals := [("e", "u64", .ref), ("g", "u64", .ref)],
-        row, syms := [(.at 100, "i")], nodes := nd [first] [1] :: rest }] ++ more.map (·.1),
+        row, syms := [(.at 100, "i")], offsetPlaces := [(.at 100, some (B "i"))], nodes := nd [first] [1] :: rest }] ++ more.map (·.1),
            facts := [(1, .ltLen (.at 100) (via "r"))] }
   prog := [
     fn 0 (bnd [] []) [step 1, (callTo 1 [.ref [own "w"], litArg], [2], []), step 3, done],
@@ -52,10 +52,10 @@ def renamed : Both :=
     [nd [.formRef "g" (via "e")] [2], nd [.scopeExit [["e", "g", "i"]]] [3], nd [retUnit] []]
     [step 2, step 3, done]
 
-/-- `f2(&r^[i])`, where `f2` has an empty row. -/
-def passed (contributes : List PathAccess) : Both :=
+/-- `f2(&r^[i])`, where `f2` has an empty row, and `offsets` the reads the call lists for `i`. -/
+def passed (contributes : List PathAccess) (offsets : List (Nat × CodePath) := [(0, own "i")]) : Both :=
   ringFn [rowReads "r"] readsElement (.call 2 [.ref element] [] [] false)
-    (callTo 2 [.ref [par "r" [.index "i"]]]) contributes
+    (.call { callee := fnName 2, args := [.ref [par "r" [.index "i"]]], borrowOffsets := offsets } 0) contributes
     [nd [.scopeExit [["i"]]] [2], nd [retUnit] []] [step 2, done]
     [({ params := [("x", "u64", .ref)], nodes := [nd [retUnit] []] }, fn 2 (bnd [refP "x" "u64"] []) [done])]
 
@@ -63,6 +63,11 @@ def passed (contributes : List PathAccess) : Both :=
   (formed [rowReads "r"] readsElement elementRead).failures
 #eval expectNone "a reference formed earlier, renamed without a further read" renamed.failures
 #eval expectNone "a reference to a ring's element formed as an argument" (passed elementRead).failures
+
+/- A call that lists no read of the offset, another place's, or one of an argument it has not. -/
+#eval expectEq "a call whose offset's read is left out or misattributed"
+  ([[], [(0, own "g")], [(1, own "i")], [(0, own "i"), (0, own "g")]].map fun reads => (passed elementRead reads).refusedBy)
+  [["arguments"], ["arguments"], ["arguments"], ["arguments"]]
 
 /- A view that gives another element's read, or none, is not one of the program. -/
 #eval expectEq "a formation whose node contributes a read of another element"

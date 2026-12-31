@@ -48,34 +48,40 @@ theorem kept_noSummary {σ : Term → Term} : ∀ {steps : List FootStep}, steps
       cases s <;> first | rfl | exact exact'
     · rfl
 
-/-- The paths of a call's arguments and key sets are among those its node
-names. -/
+/-- The paths of a call's arguments, key sets and borrow offsets are among
+those its node names. -/
 theorem site_paths {b : BodyView T} {i : Nat} {site : CallSite} (h : (b.node i).callSite? = some site) :
     (∀ (k : Nat) (paths : List CodePath) (p : CodePath), site.args[k]? = some (CallArg.ref paths) → p ∈ paths →
       p ∈ b.pathsAt i) ∧
     (∀ (k : Nat) (move : Bool) (place : Option CodePath) (offsets : List CodePath) (v : String) (p : CodePath),
       site.args[k]? = some (CallArg.byValue move place offsets v) → p ∈ place.toList ++ offsets →
       p ∈ b.pathsAt i) ∧
-    ∀ q ∈ site.selectors, q.2 ∈ b.pathsAt i := by
+    (∀ q ∈ site.selectors, q.2 ∈ b.pathsAt i) ∧ ∀ q ∈ site.borrowOffsets, q.2 ∈ b.pathsAt i := by
   unfold BodyView.pathsAt
   rw [h]
-  refine ⟨fun k paths p ha hp => ?_, fun k move place offsets v p ha hp => ?_, fun q hq => ?_⟩
-  · exact List.mem_append_right _ (List.mem_append_left _
-      (List.mem_flatMap.mpr ⟨_, List.mem_of_getElem? ha, hp⟩))
-  · exact List.mem_append_right _ (List.mem_append_left _
-      (List.mem_flatMap.mpr ⟨_, List.mem_of_getElem? ha, hp⟩))
+  refine ⟨fun k paths p ha hp => ?_, fun k move place offsets v p ha hp => ?_, fun q hq => ?_, fun q hq => ?_⟩
+  · exact List.mem_append_right _ (List.mem_append_left _ (List.mem_append_left _
+      (List.mem_flatMap.mpr ⟨_, List.mem_of_getElem? ha, hp⟩)))
+  · exact List.mem_append_right _ (List.mem_append_left _ (List.mem_append_left _
+      (List.mem_flatMap.mpr ⟨_, List.mem_of_getElem? ha, hp⟩)))
+  · exact List.mem_append_right _ (List.mem_append_left _ (List.mem_append_right _ (List.mem_map.mpr ⟨q, hq, rfl⟩)))
   · exact List.mem_append_right _ (List.mem_append_right _ (List.mem_map.mpr ⟨q, hq, rfl⟩))
 
 /-- Each path EFF-5 compares at a call is one its node names with steps
 appended, none an unknown descendant. -/
 theorem compared_path [TypeSys T] [ContractReads K] {b : BodyView T} {i : Nat} {site : CallSite} {callee : Boundary T K}
     (h : (b.node i).callSite? = some site) (written : callee.NamesNoSummary) {x : CallEffect}
-    (hx : x ∈ callAccesses callee site.args ++ footprint callee site.args ++ keySetReads site) :
+    (hx : x ∈ callAccesses callee site.args ++ footprint callee site.args ++ keySetReads site ++ borrowOffsetReads site) :
     ∃ a ∈ b.pathsAt i, ∃ ss : List RStep, ss.any RStep.isBelow = false ∧
       x.access.path = { a with steps := a.steps ++ ss } := by
-  obtain ⟨refs, values, selectors⟩ := site_paths h
+  obtain ⟨refs, values, selectors, reads⟩ := site_paths h
   have whole : ∀ p ∈ b.pathsAt i, ∃ a ∈ b.pathsAt i, ∃ ss : List RStep, ss.any RStep.isBelow = false ∧
       p = { a with steps := a.steps ++ ss } := fun p hp => ⟨p, hp, [], rfl, by rw [List.append_nil]⟩
+  rcases List.mem_append.mp hx with hx | hx
+  rotate_left
+  · unfold borrowOffsetReads at hx
+    obtain ⟨⟨j, p⟩, hq, rfl⟩ := List.mem_map.mp hx
+    exact whole p (reads (j, p) hq)
   rcases List.mem_append.mp hx with hx | hx
   · rcases List.mem_append.mp hx with hx | hx
     · unfold callAccesses at hx
@@ -133,7 +139,7 @@ theorem comparedTargetsHeld [TypeSys T] [ContractReads K] {C P : Type} [Code C P
     {fr : Frame P} {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T} {site : CallSite} {callee : Boundary T K}
     (run : RunningFrame c env m s st fr) (at' : r.site fr.point = some (fn, i)) (hf : prog.fn? fn = some f)
     (hb : f.body = some b) (h : (b.node i).callSite? = some site) (written : callee.NamesNoSummary) {x : CallEffect}
-    (hx : x ∈ callAccesses callee site.args ++ footprint callee site.args ++ keySetReads site) {l : Loc T}
+    (hx : x ∈ callAccesses callee site.args ++ footprint callee site.args ++ keySetReads site ++ borrowOffsetReads site) {l : Loc T}
     (hl : (r.states fn i).resolve x.access.path = some l) :
     l.targetHeld (r.states fn i).tc (r.val m fr) m.store fr.readAct (r.targets m fr) = true := by
   obtain ⟨a, ha, ss, known, eq⟩ := compared_path h written hx

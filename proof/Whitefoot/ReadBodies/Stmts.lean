@@ -853,7 +853,12 @@ are held, and what is left of each owner is released [WIN-3]. -/
 def holdNode [DecidableEq Ty] (at_ : At Ty) (m : PartMove) (second : Nat) : Rd Ty Unit := do
   declareHeld at_ m
   for (x, a) in m.held do
-    emit (.init (binderName x at_.pos) (.leaf (← (← atomOf at_ (fuelOf a) a).leaf)))
+    let l ← (← atomOf at_ (fuelOf a) a).leaf
+    emit (.init (binderName x at_.pos) (.leaf l))
+    let from_ := match l with
+      | .use p _ => some p
+      | .lit _ => none
+    modify fun m => { m with heldFrom := (binderName x at_.pos, a, from_) :: m.heldFrom }
   emit (ends [])
   goAt at_.pos second
 

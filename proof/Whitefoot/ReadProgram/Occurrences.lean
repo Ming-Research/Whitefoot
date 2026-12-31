@@ -111,6 +111,8 @@ def literalCapture (part : ReadBodies.ReadBody Ty) (k : Sym) : Option Term := do
 
 /-- Ownership numbers its captures consecutively from zero. Reserve
 the following numbers for entry parameters and then for argument sites.
+A statement's rows evaluate each of its atoms once, so an atom that another row
+of the statement captures has that row's symbol here too.
 A captured parameter can keep its spelling only at its entry version. -/
 structure PositionFacts where
   positions : List (String × Sym)
@@ -137,10 +139,13 @@ def positionFacts (r : RecordBody) (part : ReadBodies.ReadBody Ty)
   let mut positions : List (String × Sym) := []
   let mut captures : List (Modules.Site × Sym) := []
   let mut terms : List (Sym × Term) := []
+  let mut others : List (Modules.Site × Sym) := []
   let here := state pos phase
   for (k, p, ph, a) in part.captures do
-    if p == pos && ph == phase then
-      if let some site := r.built.siteOf a then captures := (site, k) :: captures
+    if p == pos then
+      -- The record knows the atom the source writes, and not the value that holds it.
+      if let some site := r.built.siteOf ((part.written.lookup k).getD a) then
+        if ph == phase then captures := (site, k) :: captures else others := others ++ [(site, k)]
     if let some x := part.body.syms.lookup k then
       if self.valueParams.contains x && (state p ph).any (fun st => st.rootVer x == some (entryVerName x)) then
         if p == pos && ph == phase then positions := (x, k) :: positions
@@ -158,7 +163,7 @@ def positionFacts (r : RecordBody) (part : ReadBodies.ReadBody Ty)
                   st.rootVer x == some (entryVerName x) then
                 positions := (x, k) :: positions
   let missing := defaults.filter fun p => (positions.lookup p.1).isNone
-  return ⟨positions ++ missing, captures, terms⟩
+  return ⟨positions ++ missing, captures ++ others, terms⟩
 
 def captureObligation (I : ChapterInput) (part : ReadBodies.ReadBody Ty)
     (j : Nat) (st : State I.chapterSetting) (facts : PositionFacts) (q : Query Ty) : Option Obligation :=
