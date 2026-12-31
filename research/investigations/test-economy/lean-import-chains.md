@@ -98,3 +98,22 @@ parts falls:
 
 These counts are of what a changed definition or statement can rebuild. A change
 inside a proof rebuilds its own file alone.
+
+## Would an import that is not public save more?
+
+No, while the library is precompiled. In a
+[trial](https://github.com/Ming-Research/Whitefoot/actions/runs/53000186929)
+a file A held a definition, B imported A and used it only inside a proof, and C
+imported B. After the definition in A changed, Lake built B, C and an ordinary
+file that imports C again, both with `public import` and with `import` of A in B.
+The likely cause (a guess) is that a file loads the compiled code of all it
+imports, directly or not, which is then part of what Lake compares.
+
+If Lake did not count that, imports that only proofs use would no longer be
+passed on, and the reach would be 1,299 for StackOrder, 1,112 for RowReasons and
+between 2,383 and 3,030 for the other five. The 726 ordinary files, the fixtures
+among them, still follow whatever they import. The kinds of use were read from
+the built library in the same run.
+
+Dropping every unused import in the model besides dividing the four slow files
+would shorten the modeled chain by 3 s more, from 570 s to 567 s.
