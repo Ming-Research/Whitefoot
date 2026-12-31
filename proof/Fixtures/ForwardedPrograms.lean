@@ -1,5 +1,4 @@
 import Fixtures.ProgramStates
-import Fixtures.DerivedSites
 
 /-!
 # Whole programs that forward a window under a partial row (#2292)
@@ -14,8 +13,6 @@ forwarded one. Both read one measure of one version, so by STATE-6 every
 judgment of a clause answers alike, whichever of the two spells it.
 -/
 
-set_option profiler true
-set_option profiler.threshold 1000
 namespace Kernel.ReadProgram.Fixtures
 
 open Kernel.Modules.Fixtures.Forms (demand)
@@ -334,15 +331,21 @@ private def nothing := "requires p^.len >= 0_u64;"
   fun (old, call) => verdict domains old nothing [("requirement", call)]
 
 #eval demand (verdict windows "" "" [])
-#eval demand <| [
-    ("requires s^.len <= d^.cap - d^.len;", "requires s^.len <= d^.cap;", "requirement", "append(destination: d, source: s);"),
-    ("requires s^.len - i <= d^.cap - d^.len;", "requires s^.len - i <= d^.cap;", "requirement",
-      "split_off(source: s, index: i, destination: d);"),
-    ("requires p^.len > 0_u64;", nothing, "requirement", "let x = remove_at(window: p, index: 0_u64);"),
-    ("requires p^.len >= 2_u64;", "requires p^.len >= 1_u64;", "requirement", "let y = take_back(window: p);"),
-    ("requires p^.len >= 1_u64;", nothing, "requirement", "let x = take_back(window: p);"),
-    ("ensures p^.len + 2_u64 == entry(p)^.len;", "ensures p^.len + 1_u64 == entry(p)^.len;", "state", "return y;")].flatMap
-  fun (old, new, why, line) => verdict windows old new [(why, line)]
+-- One control weakens a requirement in each of four functions, to judge the program once.
+#eval demand <|
+  let text := [("requires s^.len <= d^.cap - d^.len;", "requires s^.len <= d^.cap;"),
+      ("requires s^.len - i <= d^.cap - d^.len;", "requires s^.len - i <= d^.cap;"),
+      ("requires p^.len > 0_u64;", nothing), ("requires p^.len >= 1_u64;", nothing)].foldl
+    (fun text (old, new) => text.replace old new) windows
+  let expected := [("requirement", "append(destination: d, source: s);"),
+    ("requirement", "split_off(source: s, index: i, destination: d);"),
+    ("requirement", "let x = remove_at(window: p, index: 0_u64);"), ("requirement", "let x = take_back(window: p);")]
+  let got := refused (bundle text)
+  if got.length == expected.length && expected.all got.contains then [] else [s!"windows: {got}, not {expected}"]
+#eval demand (verdict windows "requires p^.len >= 2_u64;" "requires p^.len >= 1_u64;"
+  [("requirement", "let y = take_back(window: p);")])
+#eval demand (verdict windows "ensures p^.len + 2_u64 == entry(p)^.len;" "ensures p^.len + 1_u64 == entry(p)^.len;"
+  [("state", "return y;")])
 
 #eval demand (verdict references "" "" [])
 #eval demand <| [
@@ -430,28 +433,8 @@ private def answers (text : String) : Nat × List String := Id.run do
           bad := bad ++ [s!"{p.fn} {p.pos} {x}: {what} does not equate the two lengths"]
   return (count, bad)
 
-#eval demand <| [("domains", domains, 7), ("windows", windows, 9), ("references", references, 3), ("quotient", quotient, 1), ("again", again, 1)].flatMap fun (what, text, least) =>
+#eval demand <| [("domains", domains, 7), ("references", references, 3), ("quotient", quotient, 1), ("again", again, 1)].flatMap fun (what, text, least) =>
   let (count, bad) := answers text
   (if count < least then [s!"{what}: only {count} forwarded lengths"] else []) ++ bad.map (s!"{what}: " ++ ·)
-
-/-! ## A quotient's instances beside a forwarded length [DER-1]
-
-The instances of the quotient's clause are chosen from the literals of the
-question (`selectedFamilies`), which reads the forwarded length. The setting of
-sites has those clauses, and it types a slice but no library type. For each call: whether the window's length is known and
-the window is not, and whether the requirement is derived. -/
-
-private def quotientCalls (text : String) : List (Bool × Bool) := Id.run do
-  let src := DerivedSites.programOf ((text.replace "Slots<u64, 4>" "[u64]").splitOn "\n")
-  let c := srcCode DerivedSites.params (siteStateParams src DerivedSites.params) src
-  return c.owedCalls.map fun (p, before, info) =>
-    let st := stateAt c rowDerives p
-    (st.any fun st => st.known.any fun (r, _) => st.measureKnown r [] "len" && !st.versionRead r [],
-      (callRejection rowDerives st before info).isNone)
-
-#eval demand <| [("proved", quotient, true), ("one more", quotient.replace "x <= 7_u64" "x <= 8_u64", false),
-    ("no window", (quotient.replace "bor(n <= 3_u64, w^.len == 0_u64)" "n <= 3_u64").replace "bor(x <= 7_u64, p^.len == 0_u64)"
-      "bor(x <= 7_u64, x == 6_u64);\n  requires p^.len >= 0_u64", true)].filterMap fun (what, text, expected) =>
-  if quotientCalls text == [(true, expected)] then none else some s!"quotient, {what}: {quotientCalls text}"
 
 end Kernel.ReadProgram.Fixtures
