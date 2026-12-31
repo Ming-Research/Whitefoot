@@ -61,7 +61,7 @@ def resumed (c : SiteCode) (env : Env) : Nat → Ledger → Machine SourcePt →
   | n + 1, L, m => Id.run do
     let some (s, after) := (stepSources m).findSome? fun s => (stepAt c env m s).map (s, ·)
       | return false
-    let go := resumed c env n (L.step c.base.params c.base.source m s after) after
+    let go := resumed c env n (L.step c m s after) after
     if after.launches.length == m.launches.length then return go
     let some f := rowFrame? m s | return false
     if f.point.pos != [7] then return go
