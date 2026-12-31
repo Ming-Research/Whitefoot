@@ -12,29 +12,24 @@ namespace MemberProbe.CopyCases.Pending
 open Kernel DerivedSites
 open Probe.RowsRealized (sourceExpr listExpr)
 
-section
-open Lean
-
-def natsExpr (xs : List Nat) : Expr := listExpr (mkConst ``Nat) (xs.map mkNatLit)
-def soloExpr : SoloMember → Expr
-  | .statement first here => mkApp2 (mkConst ``SoloMember.statement) (natsExpr first) (natsExpr here)
-  | .iteration loop => mkApp (mkConst ``SoloMember.iteration) (natsExpr loop)
-def solosExpr (xs : List SoloMember) : Expr := listExpr (mkConst ``SoloMember) (xs.map soloExpr)
-def siteExpr (s : SourceSite) : Expr :=
+def natsExpr (xs : List Nat) : Lean.Expr := listExpr (Lean.mkConst ``Nat) (xs.map Lean.mkNatLit)
+def soloExpr : SoloMember → Lean.Expr
+  | .statement first here => Lean.mkApp2 (Lean.mkConst ``SoloMember.statement) (natsExpr first) (natsExpr here)
+  | .iteration loop => Lean.mkApp (Lean.mkConst ``SoloMember.iteration) (natsExpr loop)
+def solosExpr (xs : List SoloMember) : Lean.Expr := listExpr (Lean.mkConst ``SoloMember) (xs.map soloExpr)
+def siteExpr (s : SourceSite) : Lean.Expr :=
   let form := match s.form with
     | .run => ``SiteForm.run
     | .loop => ``SiteForm.loop
     | .certified => ``SiteForm.certified
-  mkAppN (mkConst ``SourceSite.mk) #[mkStrLit s.fn, natsExpr s.first, mkNatLit s.count, mkConst form, solosExpr s.outer,
-    listExpr (mkApp (mkConst ``List [.zero]) (mkConst ``SoloMember)) (s.inner.map solosExpr)]
+  Lean.mkAppN (Lean.mkConst ``SourceSite.mk) #[Lean.mkStrLit s.fn, natsExpr s.first, Lean.mkNatLit s.count, Lean.mkConst form, solosExpr s.outer,
+    listExpr (Lean.mkApp (Lean.mkConst ``List [Lean.Level.zero]) (Lean.mkConst ``SoloMember)) (s.inner.map solosExpr)]
 
-open Elab Term in
+open Lean Elab Term in
 elab "pending_source%" : term => return sourceExpr program.source
 
-open Elab Term in
-elab "pending_sites%" : term => return listExpr (mkConst ``SourceSite) (program.code.sites.map siteExpr)
-
-end
+open Lean Elab Term in
+elab "pending_sites%" : term => return listExpr (Lean.mkConst ``SourceSite) (program.code.sites.map siteExpr)
 
 def src : Source := pending_source%
 def sites : List SourceSite := pending_sites%
