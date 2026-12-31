@@ -183,7 +183,7 @@ theorem MemberInputs.cover_writers (I : MemberInputs c env r J view ms p)
   have ut : u ≤ t := by unfold Precedes at pre; omega
   have up := Nat.lt_of_le_of_lt ut lt
   have reach := run.started (Nat.le_of_lt up)
-  have root : d.place.root = a.place.root := (ov_covers_iff.mp cover).1
+  have root : d.place.root = a.place.root := (ov_covers_iff.mp cover).1.symm
   have pass : PassesThrough c env (ms p) (ms u) := ⟨reach, run.reaches (Nat.le_of_lt up) (Nat.le_refl _)⟩
   have good : MemberStands.Good c env (ms u) :=
     ⟨reach, I.counted _ pass, HeldLive.All.passed I.counted pass⟩
@@ -204,7 +204,7 @@ theorem MemberInputs.cover_writers (I : MemberInputs c env r J view ms p)
   obtain ⟨src, step⟩ := run.2 u up
   obtain ⟨who, live, _⟩ := cause reach step prior.listed
   rcases Nat.lt_or_eq_of_le ut with less | rfl
-  swap
+  rotate_left
   · obtain ⟨who', _⟩ := cause reach step made.listed
     rw [← who, who']
     exact ys

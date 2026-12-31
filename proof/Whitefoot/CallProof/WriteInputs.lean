@@ -69,7 +69,7 @@ theorem OrdinaryRun.source {J : Judges SitePlace}
   obtain ⟨loc, v, sel, base, suffix, found, value, stands, selected, reached, route, basis⟩ := resolved key at_
   refine ⟨loc, v, sel, base, suffix, found, value, stands, selected, reached, route, ?_⟩
   by_cases inherited : d = j ∧ CopyRoot b.place.root
-  swap
+  rotate_left
   · exact basis inherited
   obtain ⟨eq, copy⟩ := inherited
   rw [ite_eq_left eq]

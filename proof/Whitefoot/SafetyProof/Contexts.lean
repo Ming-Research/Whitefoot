@@ -100,12 +100,12 @@ theorem ContextFacts.copyLayer (h : ContextFacts w src env start received) (plai
   have L := h.members ms (t+1) run endpoint _ _ cut
   have I : CallProof.MemberInputs (R.started src start received) env (w.realization src)
       (R.judges src) (w.launchReading src) ms (t+1) :=
-    ⟨siteCode_startArgsAreValues (R.code src), facts.stayLocal, L.states, facts.counted, D,
+    ⟨siteCode_startArgsAreValues (R.code src), facts.stayLocal, L.states, facts.counted, D.rows,
       fun m f launch => (h.facts m f launch).grounds (h.apart m f launch)
         (own7_at_launch (c := R.started src start received) (r := w.launchReading src) h.own7 m f launch),
       h.spared, L.joint⟩
   exact I.result L.row cut endpoint facts.firstFrame
-    (I.copy_step L.row endpoint L.reserved L.callCopies L.otherCopies) L.other L.calls
+    (I.copy_step L.row endpoint.rows L.reserved L.callCopies L.otherCopies) L.other L.calls
 
 #print axioms ContextFacts.copyLayer
 
