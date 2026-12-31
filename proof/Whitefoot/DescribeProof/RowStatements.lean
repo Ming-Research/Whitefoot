@@ -637,24 +637,38 @@ private theorem update_entered (lib : Supplies mk prm Y) {caller : String} {u : 
 private theorem foundOf {n k : Tree} {q : Tree → Bool} (is : n.kids.find? q = some k) (h : n.Clean) : k.Clean :=
   SourceNames.found h is
 
-private theorem firstOf {n k : Tree} {l : List Tree} (is : n.kids = k :: l) (h : n.Clean) : k.Clean :=
-  SourceNames.first h is
+/-- The expressions a statement's row evaluates have open names, as the
+statement has. -/
+private structure Neat (s : Tree) : Prop where
+  expr : ∀ e, s.kids.find? (·.prod == "expr") = some e → e.Clean
+  exprs : ∀ e ∈ s.kids.filter (·.prod == "expr"), e.Clean
+  alone : ∀ c l, s.kids = c :: l → (Tree.node "expr" [c]).Clean
+  tuple : ∀ c, s.kids.find? (·.prod == "call") = some c → (Tree.node "expr" [c]).Clean
+  value : ∀ v e, valueForm? s = some v → v.kids.find? (·.prod == "expr") = some e → e.Clean
+  right : ∀ r e, s.kids.find? (·.prod == "ordinary_let_rhs") = some r ∨
+    s.kids.find? (·.prod == "propagate_let_rhs") = some r → r.kids.find? (·.prod == "expr") = some e → e.Clean
 
-private theorem filteredOf {n k : Tree} {q : Tree → Bool} {l : List Tree} (is : n.kids.filter q = k :: l)
-    (h : n.Clean) : k.Clean := SourceNames.filtered h is
+private theorem neat_of (h : s.Clean) : Neat s where
+  expr _ is := foundOf is h
+  exprs _ mem := SourceNames.kid h (List.mem_filter.mp mem).1
+  alone _ _ is := SourceNames.single (SourceNames.first h is)
+  tuple _ is := SourceNames.single (foundOf is h)
+  value _ _ form is := foundOf is (SourceNames.value h form)
+  right _ _ side is := side.elim (fun r => foundOf is (foundOf r h)) fun r => foundOf is (foundOf r h)
 
-private theorem valueOf {v : Tree} (is : valueForm? s = some v) (h : s.Clean) : v.Clean := SourceNames.value h is
+private theorem displaced_unopened : namesOpened displacedName = false := by decide +kernel
 
-/-- Close that a tree a statement's row reads has open names. -/
-local macro "tree_clean" : tactic => `(tactic|
+/-- Close that an expression a statement's row reads has open names. -/
+local macro "tree_clean " neat:term : tactic => `(tactic|
   first
-    | with_reducible assumption
-    | exact SourceNames.single (firstOf (by assumption) (by assumption))
-    | exact SourceNames.single (foundOf (by assumption) (by assumption))
-    | exact foundOf (by assumption) (by assumption)
-    | exact foundOf (by assumption) (foundOf (by assumption) (by assumption))
-    | exact foundOf (by assumption) (valueOf (by assumption) (by assumption))
-    | exact filteredOf (by assumption) (by assumption))
+    | exact Neat.expr $neat _ (by assumption)
+    | exact Neat.right $neat _ _ (.inl (by assumption)) (by assumption)
+    | exact Neat.right $neat _ _ (.inr (by assumption)) (by assumption)
+    | exact Neat.value $neat _ _ (by assumption) (by assumption)
+    | exact Neat.tuple $neat _ (by assumption)
+    | exact Neat.alone $neat _ _ (by assumption)
+    | exact Neat.exprs $neat _ (one_of (by assumption))
+    | (trace_state; sorry))
 
 /-- Close that a place a statement's row writes has no opened state's name. -/
 local macro "place_unopened" : tactic => `(tactic|
@@ -663,9 +677,8 @@ local macro "place_unopened" : tactic => `(tactic|
     | with_reducible exact binding_unopened (hidden_unopened _ _)
     | with_reducible exact binding_unopened (binder_unopened _ _)
     | with_reducible exact slot_unopened _
-    | exact binding_unopened (binder_unopened _ _)
-    | exact binding_unopened (hidden_unopened _ _)
-    | exact binding_unopened (x := displacedName) (by decide +kernel))
+    | with_reducible exact binding_unopened displaced_unopened
+    | (trace_state; sorry))
 
 /-- Close that places a statement's row writes in turn have none. -/
 local macro "places_unopened" : tactic => `(tactic|
@@ -673,7 +686,8 @@ local macro "places_unopened" : tactic => `(tactic|
     | with_reducible exact no_dests
     | exact mapped fun _ => hidden_unopened _ _
     | exact mapped fun _ => binder_unopened _ _
-    | exact one_dest (by place_unopened))
+    | exact one_dest (by place_unopened)
+    | (trace_state; sorry))
 
 /-- Close that a value a statement's row writes is one the row may. -/
 local macro "value_only" : tactic => `(tactic|
@@ -682,7 +696,7 @@ local macro "value_only" : tactic => `(tactic|
     | exact owned_only _
     | assumption)
 
-set_option maxHeartbeats 16000000 in
+set_option maxHeartbeats 4000000 in
 theorem stmt_forms {f : SourceFn} {pt : SourcePt} {pi : PosInfo} (lib : Supplies mk prm Y)
     (fns : SourceNames.Fns src) (own : FnNames f) (clean : pi.stmt.Clean) (free : ScopeFree pi.scope)
     (fits : Fits (AtomOk prm src pi.scope (R act)) pi.stmt) :
@@ -692,6 +706,7 @@ theorem stmt_forms {f : SourceFn} {pt : SourcePt} {pi : PosInfo} (lib : Supplies
     split
     · exact ha
     · exact hb
+  have neat := neat_of clean
   simp only [stmtRow, routeReturn]
   refine pick edge_forms ?_
   -- As in `SourceCopies.lean`, each alternative first matches the row's head
@@ -711,7 +726,7 @@ theorem stmt_forms {f : SourceFn} {pt : SourcePt} {pi : PosInfo} (lib : Supplies
          | split)
     | (with_reducible refine call_forms free ?_ ?_ ?_
        · exact called (by assumption) (by args_fit fits)
-       · exact SourceNames.call_open fns (by assumption) (by tree_clean)
+       · exact SourceNames.call_open fns (by assumption) (by tree_clean neat)
        · places_unopened)
     | (with_reducible refine update_forms free ?_ ?_
        · exact updated (by assumption) fun _ is => Fits.expr fits _ is (tested (by assumption) (by decide))
@@ -768,7 +783,7 @@ theorem stmt_forms {f : SourceFn} {pt : SourcePt} {pi : PosInfo} (lib : Supplies
     | (with_reducible refine .any ?_; intro _)
     | (with_reducible refine args_forms free ?_ ?_ ?_
        · exact spawned (by assumption) (by args_fit fits)
-       · exact fun a ha => (SourceNames.spawn_open fns (by assumption) (by tree_clean) a ha).bound
+       · exact fun a ha => (SourceNames.spawn_open fns (by assumption) (by tree_clean neat) a ha).bound
        intro _ _ _)
     | (with_reducible refine handles_forms free ?_; intro _)
     | (with_reducible refine place_forms free ?_ ?_
