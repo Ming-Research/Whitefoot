@@ -37,15 +37,15 @@ event's integer operands. It records a physical binding read, independently
 of any question or relation. -/
 def OffsetReads (b : Body T) (j : Nat) (act : ActId) (s : Store) (val : Valuation) : Prop :=
   ∀ node e, b.nodes[j]? = some node → node.evs.head? = some e →
-    ∀ n, e.capturesSymbol (.at n) = true → Sym.at n ∈ e.offsets →
+    ∀ n, e.capturesSymbol b (.at n) = true → Sym.at n ∈ (e.offsets ++ (e.writtenEvent.operandPlaces b).flatMap fun p => p.steps.flatMap StepR.offsets) →
       ∀ y, b.syms.find? (·.1 == Sym.at n) = some y →
       ∃ bits signed, s.get? (Place.binding act y.2) = some (.owned (.int bits signed (val (.at n))))
 
 /-- Static identification of an integer occurrence. Key lookups are
 captures too, but do not read an integer offset. -/
 def OffsetAt (b : Body T) (j : Nat) (st : State σ) (i : Sym) : Prop :=
-  ∀ node e, b.nodes[j]? = some node → node.evs.head? = some e → e.capturesSymbol i = true →
-    i ∈ e.offsets ∧ ∀ r, b.syms.lookup i = some r → ∃ ver ty, st.rootVer r = some ver ∧ st.tyOf ver = some ty
+  ∀ node e, b.nodes[j]? = some node → node.evs.head? = some e → e.capturesSymbol b i = true →
+    i ∈ (e.offsets ++ (e.writtenEvent.operandPlaces b).flatMap fun p => p.steps.flatMap StepR.offsets) ∧ ∀ r, b.syms.lookup i = some r → ∃ ver ty, st.rootVer r = some ver ∧ st.tyOf ver = some ty
 
 structure Formation (b : Body T) (j : Nat) (st : State σ) (a : ArrivalAt σ) (act : ActId)
     (val : Valuation) : Prop where
@@ -64,7 +64,7 @@ theorem offsetTerm (cover : CoversUnder σ st a u) (formation : Formation b j st
       cases he : node.evs.head? with
       | none => simp [symTerm, hn, he] at tr
       | some e =>
-        by_cases cap : e.capturesSymbol (.at n) = true
+        by_cases cap : e.capturesSymbol b (.at n) = true
         · obtain ⟨offset, typed⟩ := site node e hn he cap
           cases hs : b.syms.lookup (.at n) with
           | none => simp [symTerm, hn, hs] at tr

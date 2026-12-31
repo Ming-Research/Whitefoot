@@ -1,7 +1,7 @@
 module
 
 public import Whitefoot.ReadyArrivals
-public import Whitefoot.RowReasons
+public import Whitefoot.RowReasons.Defs
 public import Whitefoot.OwnProofs.Stops
 
 /-!
