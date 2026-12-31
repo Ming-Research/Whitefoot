@@ -68,7 +68,7 @@ private theorem owned_type {v : Owned} {ty : MT} (h : I.typed v ty = true) :
   | owned t => exact ⟨t, rfl⟩
   | _ => exact (Bool.false_ne_true h).elim
 
-private theorem int_type {ty : MT} {b : Nat} {s : Bool} {z : Int}
+theorem int_type {ty : MT} {b : Nat} {s : Bool} {z : Int}
     (h : I.typed (.int b s z) ty = true) : ty = .owned (.int b s) := by
   obtain ⟨t, rfl⟩ := owned_type h
   have fit : (t == Ty.int b s && inRange b s z) = true := proper_of_typed h
