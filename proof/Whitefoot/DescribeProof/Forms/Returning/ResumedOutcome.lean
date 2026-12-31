@@ -57,7 +57,7 @@ theorem Here.outcome_spared (h : Here R src m prior s f strand fn s0 st0 inputs)
 
 theorem result_slot_name (pos : SPos) : s!"{pos}.0 result" = RootTypes.takenName pos := by
   change toString pos ++ ".0 result" = (toString pos ++ ".0 ") ++ "result"
-  rw [String.append_assoc, show ".0 " ++ "result" = ".0 result" by decide]
+  rw [String.append_assoc, show ".0 " ++ "result" = ".0 result" by decide +kernel]
 
 theorem Here.resumed_outcome (h : Here R src m prior s f strand fn s0 st0 inputs)
     (premises : DescribePremises w permits src env start received)

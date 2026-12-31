@@ -1,5 +1,6 @@
 module
 
+import all Init.Data.Repr
 public import Whitefoot.DescribeProof.Forms.Returning.Direct
 public import Whitefoot.DescribeProof.Forms.RootNames
 
