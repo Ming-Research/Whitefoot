@@ -1,0 +1,8 @@
+fn f(r: &Array<u64, 8>) -> result: u64 reads(r) {
+  let run = &r^[2_u64..6_u64];
+  return run^.len;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

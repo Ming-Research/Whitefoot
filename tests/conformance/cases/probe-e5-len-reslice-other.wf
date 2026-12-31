@@ -6,9 +6,9 @@ fn g(n: u64, w: &Slots<u8, 4>) -> result: unit writes(w) contract {
 }
 
 fn f(r: &Array<Slots<u8, 4>, 4>) -> result: unit writes(r) contract {
-  requires r^[3_u64].len < 4_u64;
+  requires r^[0_u64].len < 4_u64;
 } {
-  g(n: r^[1_u64..4_u64][1_u64..3_u64][0_u64].len, w: &r^[3_u64]);
+  g(n: r^[1_u64..4_u64][1_u64..3_u64][0_u64].len, w: &r^[0_u64]);
   return unit;
 }
 

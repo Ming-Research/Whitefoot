@@ -1,5 +1,0 @@
-fn main() -> status: std::process::ExitStatus pure {
-  let q = 3_u64;
-  let x = q[0_u64..1_u64][0_u64];
-  return std::process::exit_status(code: 0_u8);
-}

@@ -1,3 +1,17 @@
+fn differs(got: u64, want: u64) -> result: u8 pure {
+  if got != want {
+    return 1_u8;
+  }
+  return 0_u8;
+}
+
+fn differs8(got: u8, want: u8) -> result: u8 pure {
+  if got != want {
+    return 1_u8;
+  }
+  return 0_u8;
+}
+
 fn first(p: &Run<u64>) -> result: u64 reads(p) {
   if 1_u64 < p^.len {
     return p^[1_u64];
@@ -17,16 +31,17 @@ fn main() -> status: std::process::ExitStatus pure {
   let q = &cell.inner[500_u64..600_u64];
   set q^[10_u64..20_u64][2_u64] = 9000_u64;
   let a = first(p: &q^[11_u64..20_u64]);
-  let got0 = a;
-  if got0 != 9000_u64 {
+  let n = q^[10_u64..20_u64].len;
+  let code0 = differs(got: a, want: 9000_u64);
+  if code0 != 0_u8 {
     return std::process::exit_status(code: 1_u8);
   }
-  let got1 = cell.inner[512_u64];
-  if got1 != 9000_u64 {
+  let code1 = differs(got: cell.inner[512_u64], want: 9000_u64);
+  if code1 != 0_u8 {
     return std::process::exit_status(code: 2_u8);
   }
-  let got2 = q^[10_u64..20_u64].len;
-  if got2 != 10_u64 {
+  let code2 = differs(got: n, want: 10_u64);
+  if code2 != 0_u8 {
     return std::process::exit_status(code: 3_u8);
   }
   return std::process::exit_status(code: 0_u8);

@@ -1,3 +1,17 @@
+fn differs(got: u64, want: u64) -> result: u8 pure {
+  if got != want {
+    return 1_u8;
+  }
+  return 0_u8;
+}
+
+fn differs8(got: u8, want: u8) -> result: u8 pure {
+  if got != want {
+    return 1_u8;
+  }
+  return 0_u8;
+}
+
 fn main() -> status: std::process::ExitStatus pure {
   let v = array_filled::<u8, 8>(value: 0_u8);
   for (i in 0_u64..8_u64) {
@@ -6,16 +20,16 @@ fn main() -> status: std::process::ExitStatus pure {
   }
   let e = &v[1_u64..7_u64][1_u64..5_u64][1_u64..3_u64][1_u64];
   let n = v[1_u64..7_u64][1_u64..5_u64][1_u64..3_u64].len;
-  let got0 = e^;
-  if got0 != 4_u8 {
+  let code0 = differs8(got: e^, want: 4_u8);
+  if code0 != 0_u8 {
     return std::process::exit_status(code: 1_u8);
   }
-  let got1 = v[1_u64..7_u64][1_u64..5_u64][1_u64..3_u64][0_u64];
-  if got1 != 3_u8 {
+  let code1 = differs8(got: v[1_u64..7_u64][1_u64..5_u64][1_u64..3_u64][0_u64], want: 3_u8);
+  if code1 != 0_u8 {
     return std::process::exit_status(code: 2_u8);
   }
-  let got2 = n;
-  if got2 != 2_u64 {
+  let code2 = differs(got: n, want: 2_u64);
+  if code2 != 0_u8 {
     return std::process::exit_status(code: 3_u8);
   }
   return std::process::exit_status(code: 0_u8);
