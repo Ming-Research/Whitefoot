@@ -1,3 +1,4 @@
+import Whitefoot.ReadProgram.LinkedSource
 import Fixtures.ProgramSource
 import Whitefoot.ReadProgram.BoundaryGraph
 import Whitefoot.SiteJudges

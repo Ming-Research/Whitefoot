@@ -42,7 +42,7 @@ def writtenApart (g : Given) (p : SourceProgram) : List Apart × List Unread :=
   (rows.flatMap Prod.fst, rows.flatMap Prod.snd)
 
 def allApart (g : Given) (p : SourceProgram) : List Apart :=
-  (certifiedOf (sourceOf g p)).map (expandedApart g p) ++ (writtenApart g p).1
+  (certifiedOf (builtOf g p).source).map (expandedApart g p) ++ (writtenApart g p).1
 
 def hasInvariant (f : SourceFn) : Bool :=
   (statementsOf f).any fun (_, n) =>
@@ -62,7 +62,7 @@ structure Certificates where
   unread : List Unread
 
 def certificates (g : Given) (p : SourceProgram) (prm : RowParams) : Certificates :=
-  let src := sourceOf g p
+  let src := (builtOf g p).source
   let found := (allApart g p).map fun a => (a, a.read prm src)
   { entries := found.filterMap Prod.snd
     unread := (writtenApart g p).2 ++ found.filterMap fun (a, result) =>
@@ -98,12 +98,12 @@ theorem expandedListed {g : Given} {p : SourceProgram} {f : SourceFn} {pos : SPo
 
 theorem readOrUnread {g : Given} {p : SourceProgram} {prm : RowParams} {a : Apart}
     (mem : a ∈ allApart g p) :
-    (∃ e ∈ (certificates g p prm).entries, a.read prm (sourceOf g p) = some e) ∨
-    (a.read prm (sourceOf g p) = none ∧
+    (∃ e ∈ (certificates g p prm).entries, a.read prm (builtOf g p).source = some e) ∨
+    (a.read prm (builtOf g p).source = none ∧
       ({ site := (a.origin.map Prod.snd).getD (programSite (typedProgram g p)), form := .unreadClause } :
         Unread) ∈ (certificates g p prm).unread) := by
-  have row := List.mem_map_of_mem (f := fun a : Apart => (a, a.read prm (sourceOf g p))) mem
-  cases h : a.read prm (sourceOf g p) with
+  have row := List.mem_map_of_mem (f := fun a : Apart => (a, a.read prm (builtOf g p).source)) mem
+  cases h : a.read prm (builtOf g p).source with
   | some e => exact .inl ⟨e, List.mem_filterMap.mpr ⟨_, row, h⟩, rfl⟩
   | none =>
     refine .inr ⟨rfl, List.mem_append_right _ (List.mem_filterMap.mpr ⟨_, row, ?_⟩)⟩
@@ -114,7 +114,7 @@ theorem concreteUnread {g : Given} {p : SourceProgram} {a : Apart}
     (mem : a ∈ allApart g p) (concrete : concreteOf g p a.loop.f.name = true) (prm : RowParams) :
     ({ site := (a.origin.map Prod.snd).getD (programSite (typedProgram g p)), form := .unreadClause } :
         Unread) ∈ (certificates g p prm).unread := by
-  have row := List.mem_map_of_mem (f := fun a : Apart => (a, a.read prm (sourceOf g p))) mem
+  have row := List.mem_map_of_mem (f := fun a : Apart => (a, a.read prm (builtOf g p).source)) mem
   exact List.mem_append_right _ (List.mem_filterMap.mpr ⟨_, row, by simp [concrete]⟩)
 
 theorem invariantUnread {a : Apart} (h : hasInvariant a.loop.f = true) (prm : RowParams) (src : Source) :
@@ -146,7 +146,7 @@ theorem declarationCovered {g : Given} {p : SourceProgram} {r : DeclRef}
 
 theorem certifiedOnComplete {g : Given} {p : SourceProgram} {prm : RowParams} {a : Apart}
     (complete : (certificates g p prm).unread = []) (mem : a ∈ allApart g p) :
-    ∃ e ∈ (certificates g p prm).entries, a.read prm (sourceOf g p) = some e ∧
+    ∃ e ∈ (certificates g p prm).entries, a.read prm (builtOf g p).source = some e ∧
       e.2 ∈ (certificates g p prm).entries.map Prod.snd := by
   rcases readOrUnread (prm := prm) mem with ⟨e, he, ok⟩ | ⟨_, fail⟩
   · exact ⟨e, he, ok, List.mem_map_of_mem he⟩

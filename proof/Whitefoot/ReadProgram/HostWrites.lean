@@ -25,7 +25,7 @@ private theorem written_entry (ok : (reader g std).Accepts p) {c : Callable}
     (listed : c ∈ (project g p).built.callables) {e : RowEntry} (mem : e ∈ c.row) :
     ∃ inv w, readEntry inv c.params w = some e := by
   rw [(parallelSource (projected ok).1).1] at listed
-  unfold builtOf at listed
+  unfold builtOf assembledOf at listed
   obtain ⟨i, _, read⟩ := List.mem_filterMap.mp listed
   obtain ⟨⟨m,f,d⟩, _, found⟩ := Option.bind_eq_some_iff.mp read
   exact written_at found mem

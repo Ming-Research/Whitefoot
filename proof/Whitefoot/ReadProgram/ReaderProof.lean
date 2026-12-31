@@ -35,7 +35,7 @@ theorem actual_code (g : Given) (std : Modules.DirId) (p : SourceProgram) :
   exact (show ∀ c : SiteCode, (⟨⟨c.base.source,c.base.params⟩, c.sites⟩ : SiteCode) = c from
     fun _ => rfl) (project g p).code
 
-theorem source_read (h : (reader g std).Accepts p) : (reader g std).source p = sourceOf g p :=
+theorem source_read (h : (reader g std).Accepts p) : (reader g std).source p = (builtOf g p).source :=
   (parallelSource (projected h).1).2.2.1
 
 theorem code_read (h : (reader g std).Accepts p) :
@@ -423,7 +423,7 @@ theorem indexed (h : (reader g std).Accepts p)
     (member : MemberEntry.Indexed ((reader g std).code p) pt s k f m) :
     let r := project g p
     accountsFor r.calls (MemberEntry.context r.code s f m) = true ∧
-      memberTransfers id s.fn m (r.independent s m) =
+      memberTransfers encodedMT s.fn m (r.independent s m) =
         memberTransfers id s.fn m (soloCode r.code.base.params r.code.base.source f (s.outer ++ [m])) :=
   indexedReading (projected h).1 (projected h).2 member
 
@@ -538,7 +538,7 @@ theorem source_node (ok : (reader g std).Accepts p) {pt : SourcePt} {k j : Nat}
     pt.fn ≠ suppliedFn := by
   obtain ⟨_,part,get⟩ := node_name (r := project g p) found
   have present := point_source (functions_read (calls_read ok)).2.1 (List.mem_of_getElem? get)
-  rw [(parallelSource (projected ok).1).1, builtOf_source] at present
+  rw [(parallelSource (projected ok).1).1, show (builtOf g p).source.fn? pt.fn = (sourceOf g p).fn? pt.fn from rfl] at present
   intro eq
   rw [eq, no_supplied_name] at present
   contradiction

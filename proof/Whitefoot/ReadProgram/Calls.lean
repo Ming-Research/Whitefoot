@@ -4,7 +4,7 @@ public import Whitefoot.Judge
 public import Whitefoot.Release
 public import Whitefoot.StateAnswers
 public import Whitefoot.ObligationProblem.Derives
-public import Whitefoot.ReadProgram.Boundaries
+public import Whitefoot.ReadProgram.LinkedSource
 public import Whitefoot.ReadRecords.Values
 
 /-!

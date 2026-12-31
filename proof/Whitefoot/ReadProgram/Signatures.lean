@@ -151,7 +151,7 @@ theorem callable_source (ok : (reader g std).Accepts p) {c : Callable}
       List.mem_flatMap.mpr ⟨c, mem, List.mem_append_left _ listed⟩
     rw [empty] at there
     contradiction
-  unfold builtOf at mem
+  unfold builtOf assembledOf at mem
   obtain ⟨i, inside, read⟩ := List.mem_filterMap.mp mem
   obtain ⟨⟨m,f,d⟩, _, found⟩ := Option.bind_eq_some_iff.mp read
   obtain ⟨name, inst, bodied, typed⟩ := readable_callable found clear

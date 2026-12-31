@@ -4,6 +4,7 @@ import all Init.Data.String.TakeDrop
 import all Init.Data.String.Slice
 import all Init.Data.String.Pattern.String
 import all Init.Data.String.Pattern.Basic
+public import Whitefoot.ReadProgram.LinkedSource
 public import Whitefoot.ReadProgram.StateInputs
 public import Whitefoot.ReadProgram.SourceProof
 public import Whitefoot.ChapterSettingProof.RowWindows
@@ -51,7 +52,7 @@ private theorem params {read : Modules.Param → Option (BoundaryParam Ty)}
     simp only [List.zipIdx_cons, List.filterMap_cons, mode, name, tail]
     cases k : x.kind == "&" <;> rfl
 
-private theorem specialized {op : WinOp} {ts : List Ty} {cs : List CArg} {inv : Inventory}
+theorem specialized {op : WinOp} {ts : List Ty} {cs : List CArg} {inv : Inventory}
     {s : Prelude.Specialization} (h : Prelude.specializationOf op.spelling ts cs inv = some s) :
     windowParams s = windowRefs op ∧ s.fn.boundary.row = effects op ∧
     (∀ e ∈ s.fn.boundary.row, ∃ t, (s.fn.boundary.params.map fun p => (p.name, p.type)).lookup e.root = some t) := by
@@ -180,9 +181,8 @@ private theorem kept (xs : List (Prelude.Application × Prelude.Specialization))
     · intro h
       exact List.mem_cons.mpr ((List.mem_cons.mp h).imp_right ih)
 
-private theorem origin {b : Built} {fn : String} {a : Prelude.Application} {s : Prelude.Specialization}
-    (found : (outerOf b).app? fn = some (a, s)) : FromPrelude b.parts a s := by
-  have mem := List.mem_of_find?_eq_some found
+theorem listedOrigin {b : Built} {a : Prelude.Application} {s : Prelude.Specialization}
+    (mem : (a, s) ∈ (outerOf b).apps) : FromPrelude b.parts a s := by
   simp only [outerOf] at mem
   obtain ⟨call, hcall, named⟩ := List.mem_filterMap.mp (kept _ _ mem)
   obtain ⟨z, hz, eq⟩ := List.mem_filterMap.mp hcall
@@ -195,6 +195,10 @@ private theorem origin {b : Built} {fn : String} {a : Prelude.Application} {s : 
     cases named
     exact inUnit hu e
 
+private theorem origin {b : Built} {fn : String} {a : Prelude.Application} {s : Prelude.Specialization}
+    (found : (outerOf b).app? fn = some (a, s)) : FromPrelude b.parts a s :=
+  listedOrigin (List.mem_of_find?_eq_some found)
+
 private theorem apart {g : Given} {src : SourceProgram} {i : Modules.Inst} {n : String}
     (pre : i.fn = .prel n) :
     (builtOf g src).callable? ((partsOf g src).name i) = none := by
@@ -203,7 +207,7 @@ private theorem apart {g : Given} {src : SourceProgram} {i : Modules.Inst} {n : 
   | some c =>
     have mem := List.mem_of_find?_eq_some h
     have name : c.name = (partsOf g src).name i := by simpa using List.find?_some h
-    simp only [builtOf] at mem
+    simp only [builtOf, assembledOf] at mem
     obtain ⟨j, _, got⟩ := List.mem_filterMap.mp mem
     obtain ⟨⟨_, _, _⟩, decl, read⟩ := Option.bind_eq_some_iff.mp got
     unfold callableAt at read

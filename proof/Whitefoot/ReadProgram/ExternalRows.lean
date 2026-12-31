@@ -124,7 +124,7 @@ private theorem present_of_decl (ok : (reader g std).Accepts p)
   have mem := List.mem_of_find?_eq_some decl
   have listed : readFn d ∈ (project g p).built.source.fns := by
     rw [(parallelSource (projected ok).1).1] at mem ⊢
-    change readFn d ∈ ((sourceOf g p).decls.filter (·.prod == "fn_decl")).map readFn
+    change readFn d ∈ ((builtOf g p).source.decls.filter (·.prod == "fn_decl")).map readFn
     exact List.mem_map_of_mem (List.mem_filter.mpr ⟨mem,h.1⟩)
   cases found : (project g p).built.source.fn? n with
   | some => rfl

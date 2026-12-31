@@ -24,7 +24,7 @@ theorem callable_unique (g : Given) (p : SourceProgram) :
     ((builtOf g p).callables.map Callable.name).Nodup := by
   have nd : ((partsOf g p).instances.map (partsOf g p).name).Nodup :=
     List.Pairwise.map _ (fun _ _ differ same => differ (name_injective same)) (instances_nodup (g := g))
-  unfold builtOf
+  unfold builtOf assembledOf
   refine List.Sublist.nodup (names_subset _ _ ?_) nd
   intro i c read
   obtain ⟨⟨m,f,d⟩, _, read⟩ := Option.bind_eq_some_iff.mp read
@@ -36,7 +36,7 @@ theorem callable_unique (g : Given) (p : SourceProgram) :
 private theorem callable_declared {g : Given} {p : SourceProgram} {c : Callable}
     (mem : c ∈ (builtOf g p).callables) :
     ∃ i, c.name = (partsOf g p).name i ∧ ∀ n, i.fn ≠ .prel n := by
-  unfold builtOf at mem
+  unfold builtOf assembledOf at mem
   obtain ⟨i, _, read⟩ := List.mem_filterMap.mp mem
   obtain ⟨⟨m,f,d⟩, found, read⟩ := Option.bind_eq_some_iff.mp read
   refine ⟨i, ?_, ?_⟩
@@ -171,7 +171,7 @@ theorem supplied_entry (ok : (reader g std).Accepts p) {fn : String} {off : Nat}
     exact freshApps _
   have idx : r.outer.indexOf? a.id = some i := listed_index nd app
   rw [name,source_read ok]
-  refine ⟨?_,?_,no_supplied_name⟩
+  refine ⟨?_,?_,no_supplied_name (g := g) (src := p)⟩
   · change (match r.outer.indexOf? a.id with
       | some j => some (Prelude.suppliedPt j)
       | none => (r.built.source.fn? a.id).map Kernel.entryOf) = _

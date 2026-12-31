@@ -68,7 +68,7 @@ private theorem first_callable (ok : (reader g std).Accepts p) {c : Callable}
     ∃ cs, (project g p).built.callables = c :: cs := by
   rw [(parallelSource (projected ok).1).1] at mem ⊢
   obtain ⟨first,tail,head,named⟩ := first_instance ok
-  unfold builtOf at mem ⊢
+  unfold builtOf assembledOf at mem ⊢
   dsimp only at mem ⊢
   obtain ⟨i,_,read⟩ := List.mem_filterMap.mp mem
   have eq : c.name = (partsOf g p).name i := by
@@ -87,7 +87,7 @@ theorem entry_index (ok : (reader g std).Accepts p)
     (source : (((reader g std).source p).fn? "main").isSome = true) :
     (project g p).mapping.name 0 = "main" := by
   have present : ((project g p).built.source.fn? "main").isSome = true := by
-    rw [(parallelSource (projected ok).1).1,builtOf_source,← source_read ok]
+    rw [(parallelSource (projected ok).1).1,← source_read ok]
     exact source
   obtain ⟨f,get⟩ := Option.isSome_iff_exists.mp present
   have fn : f.name = "main" := by simpa using List.find?_some get

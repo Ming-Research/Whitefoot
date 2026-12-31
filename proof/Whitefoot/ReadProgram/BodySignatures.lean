@@ -112,7 +112,7 @@ theorem source_signature (ok : (reader g std).Accepts p) {I : ChapterInput}
             ReadBodies.signatureOf b.parts.given.modules b.parts.given.types b.parts.raw I c.inst decl = some sig) :
     sig.params = bd.bodyParams ∧ sig.results = bd.results := by
   rw [(parallelSource (projected ok).1).1] at member inv boundary read
-  unfold builtOf at member
+  unfold builtOf assembledOf at member
   obtain ⟨i,_,found⟩ := List.mem_filterMap.mp member
   obtain ⟨⟨m,f,d⟩,origin,made⟩ := Option.bind_eq_some_iff.mp found
   exact signature_of_instance inv origin made boundary read

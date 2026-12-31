@@ -83,7 +83,7 @@ theorem callable_names (ok : (reader g std).Accepts p) {c : Callable}
     (c.params.map Prod.fst).Nodup := by
   obtain ⟨u,pass,_⟩ := composition ok
   rw [(parallelSource (projected ok).1).1] at mem
-  unfold builtOf at mem
+  unfold builtOf assembledOf at mem
   obtain ⟨i,inside,read⟩ := List.mem_filterMap.mp mem
   obtain ⟨⟨m,f,d⟩,get,found⟩ := Option.bind_eq_some_iff.mp read
   obtain ⟨home,decl⟩ := declaration_mem (instance_declared pass inside) get

@@ -23,8 +23,8 @@ private theorem generic_source {g : Given} {p : SourceProgram} {a : Apart}
 
 private theorem expanded_source {g : Given} {p : SourceProgram} {prm : RowParams}
     {a : Apart} {e : CertifiedAt × CertifiedLoop SitePlace}
-    (mem : a ∈ allApart g p) (read : a.read prm (sourceOf g p) = some e) :
-    a.loop ∈ certifiedOf (sourceOf g p) ∧ (a.loop.alone prm (sourceOf g p)).view prm (sourceOf g p) = some e.2 := by
+    (mem : a ∈ allApart g p) (read : a.read prm (builtOf g p).source = some e) :
+    a.loop ∈ certifiedOf (builtOf g p).source ∧ (a.loop.alone prm (builtOf g p).source).view prm (builtOf g p).source = some e.2 := by
   unfold Apart.read at read
   obtain ⟨_, good, rest⟩ := Option.bind_eq_some_iff.mp read
   obtain ⟨_, _, rest⟩ := Option.bind_eq_some_iff.mp rest

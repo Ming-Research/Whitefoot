@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.ReadProgram.LinkedSource
 public import Whitefoot.ReadingTables
 public import Whitefoot.TypeProof.Rows
 public import Whitefoot.TypeProof.TypingState
