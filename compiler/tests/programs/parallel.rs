@@ -366,14 +366,15 @@ fn whole_array(n: u64, at: u64) -> result: u64 pure {
 }
 
 fn exchanged(n: u64, at: u64) -> result: u64 pure {
-  let one = 5_u64;
-  let two = 9_u64;
+  let one = slots_new::<u64, 4>();
+  let two = slots_new::<u64, 4>();
+  place_back(window: &one, value: 5_u64);
   for (i in 0_u64..n) {
     if i == at {
       swap(first: &one, second: &two);
     }
   }
-  return one;
+  return one.len;
 }
 
 fn placed(n: u64, at: u64) -> result: u64 pure {
@@ -432,7 +433,7 @@ fn main() -> status: std::process::ExitStatus pure {
     return std::process::exit_status(code: 7_u8);
   }
   let v8 = exchanged(n: 4096_u64, at: 3000_u64);
-  if v8 != 9_u64 {
+  if v8 != 0_u64 {
     return std::process::exit_status(code: 8_u8);
   }
   let v9 = placed(n: 4096_u64, at: 3000_u64);

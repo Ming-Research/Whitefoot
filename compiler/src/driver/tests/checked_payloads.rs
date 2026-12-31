@@ -12,11 +12,17 @@ fn judge(items: &str) -> Result<(), CompilationFailure> {
 
 /// [OP-17, DER-1] The payload of `Ok` has the exact quotient's bounds, which
 /// `propagate` takes as a `match` does, at the word's width and at a byte's.
-/// With the weaker premise n = 4 * d reads one element past the array.
+/// With the weaker premise the payload is 4 at n = 4 * d.
 #[test]
 fn a_checked_payload_keeps_its_bound_past_a_match() {
     let program = |ty: &str, factor: u32, step: &str| {
-        format!("fn probe(n: {ty}, d: {ty}, a: &Array<u64, 4>) -> result: Result<u64, DivError> reads(a) contract {{
+        format!("fn small(value: {ty}) -> result: unit pure contract {{
+  requires value <= 3_{ty};
+}} {{
+  return unit;
+}}
+
+fn probe(n: {ty}, d: {ty}) -> result: Result<{ty}, DivError> pure contract {{
   requires 1_{ty} <= d;
   requires d <= 16_{ty};
   requires n < {factor}_{ty} * d;
@@ -25,29 +31,30 @@ fn a_checked_payload_keeps_its_bound_past_a_match() {
 }}
 ")
     };
-    let forwarded = "  let outcome = n /checked d;
+    for ty in ["u64", "u8"] {
+        let forwarded = format!("  let outcome = n /checked d;
   let k = propagate outcome;
-  let v = a^[k];
-  return Ok<u64, DivError>(value: v);";
-    let narrow = "  match n /checked d {
-    Ok(value: k) => {
-      let at = cvt::<u8, u64>(k);
-      let v = a^[at];
-      return Ok<u64, DivError>(value: v);
-    }
-    Err(error: refused) => {
-      return Err<u64, DivError>(error: refused);
-    }
-  }";
-    for (ty, step, site) in [("u64", forwarded, "[k]"), ("u8", narrow, "[at]")] {
-        let good = program(ty, 4, step);
-        let result = judge(&good);
-        assert!(result.is_ok(), "{good}{result:?}");
-        let bad = program(ty, 5, step);
-        let failure = judge(&bad).expect_err("an index past the array");
-        assert_eq!(failure.rule_id(), Some("OP-4"), "{bad}{failure:?}");
-        let at = failure.source_coordinate().expect("a source rejection cites the source");
-        let start = usize::try_from(at.start().value()).unwrap();
-        assert!(bad[start..].starts_with(site), "{bad}{failure}");
+  small(value: k);
+  return Ok<{ty}, DivError>(value: k);");
+        let matched = format!("  match n /checked d {{
+    Ok(value: k) => {{
+      small(value: k);
+      return Ok<{ty}, DivError>(value: k);
+    }}
+    Err(error: refused) => {{
+      return Err<{ty}, DivError>(error: refused);
+    }}
+  }}");
+        for step in [forwarded, matched] {
+            let good = program(ty, 4, &step);
+            let result = judge(&good);
+            assert!(result.is_ok(), "{good}{result:?}");
+            let bad = program(ty, 5, &step);
+            let failure = judge(&bad).expect_err("a payload past the bound");
+            assert_eq!(failure.rule_id(), Some("REL-6"), "{bad}{failure:?}");
+            let at = failure.source_coordinate().expect("a source rejection cites the source");
+            let start = usize::try_from(at.start().value()).unwrap();
+            assert!(bad[start..].starts_with("small(value: k)"), "{bad}{failure}");
+        }
     }
 }

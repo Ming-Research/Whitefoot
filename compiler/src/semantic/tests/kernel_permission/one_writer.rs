@@ -92,7 +92,7 @@ fn a_statement_does_not_contradict_what_the_one_before_it_left() {
         ("  let c = k;
   if c < 2_u64 {
     set out^[0_u64] = 1_u64;
-    set c = 9_u64;
+    set c = out^[1_u64];
   }
   if c >= 2_u64 {
     set out^[0_u64] = 2_u64;
