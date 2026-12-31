@@ -1,0 +1,68 @@
+name: tmp-lean-imports
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  imports:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: echo "tree=$(git rev-parse HEAD:proof)" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v6
+        id: times
+        with:
+          path: proof/whitefoot-times
+          key: proof-times-${{ runner.os }}-${{ env.tree }}
+          restore-keys: proof-times-${{ runner.os }}-
+      - uses: actions/cache/restore@v6
+        id: build
+        with:
+          path: proof/.lake
+          key: proof-lake-v2-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-${{ env.tree }}
+          restore-keys: proof-lake-v2-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-
+      - name: Print the kept timings
+        run: |
+          echo "tree $tree times ${{ steps.times.outputs.cache-matched-key }} build ${{ steps.build.outputs.cache-matched-key }}"
+          echo "BEGIN times"; gzip -9c proof/whitefoot-times | base64 -w 3000; echo "END times"
+      - name: Install Lean
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Print the modules each module uses
+        run: |
+          cat > uses.lean <<'L'
+          import Lean
+          import Whitefoot
+          import Fixtures
+          open Lean
+          run_cmd do
+            let env ← getEnv
+            let names := env.header.moduleNames
+            let ours := fun (n : Name) => (`Whitefoot).isPrefixOf n || (`Fixtures).isPrefixOf n
+            let out ← IO.FS.Handle.mk "../uses.txt" .write
+            for i in [0:names.size] do
+              unless ours names[i]! do continue
+              let mut used : Std.HashMap Nat (Nat × Name) := {}
+              for c in env.header.moduleData[i]!.constants do
+                for d in c.getUsedConstantsAsSet do
+                  if let some j := env.getModuleIdxFor? d then
+                    if j.toNat != i && ours names[j.toNat]! then
+                      let (n, first) := used.getD j.toNat (0, d)
+                      used := used.insert j.toNat (n + 1, first)
+              out.putStrLn s!"{names[i]!}|{" ".intercalate (used.toList.map fun (j, n, d) => s!"{names[j]!}:{n}:{d}")}"
+          L
+          (cd proof && perl ../.github/run-check.pl uses lake env lean ../uses.lean) || true
+          wc uses.txt
+          echo "BEGIN uses"; gzip -9c uses.txt | base64 -w 3000; echo "END uses"
+      - name: Ask Lake which imports are not needed
+        if: ${{ !cancelled() }}
+        run: |
+          cd proof
+          perl ../.github/run-check.pl shake lake shake --keep-implied --keep-public --keep-prefix Whitefoot > ../shake.txt 2>&1 || true
+          tail -5 ../shake.txt
+          echo "BEGIN shake"; gzip -9c ../shake.txt | base64 -w 3000; echo "END shake"
