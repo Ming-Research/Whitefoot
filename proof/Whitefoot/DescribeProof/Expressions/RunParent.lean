@@ -267,13 +267,13 @@ subscripts of the place evaluate other slices. Split the taken prefix
 at the base and both endpoints, before asking for the run target. -/
 theorem GivenCut.slice_operands (given : OperandPremises env start received m prior s f K fn rd q written)
     (targets : RunTargets R src m prior s f fn rd q written)
-    {p : Tree} {at_ : PlaceAt} {fuel : Nat} {init after later : List (Act (R.setting src))}
+    {p : Tree} {at_ : PlaceAt} {fuel : Nat} {init left more after later : List (Act (R.setting src))}
     {act : Act (R.setting src)} {S T : State (R.setting src)} {b a c : ArrivalAt (R.setting src)}
     {held inputs out : SValuation → Prop}
     (cut : GivenCut R src m prior s f fn rd q written p at_ ref after later T c out)
-    (found : placeActs rd name fuel p = some ((init ++ [act]) ++ after, at_))
+    (found : placeActs rd name fuel p = some ((init ++ [act]) ++ left, at_))
     (main : mainName act = some ref)
-    (edge : Kernel.OnEdge R src m prior s f ((init ++ [act]) ++ (after ++ later)) S b held)
+    (edge : Kernel.OnEdge R src m prior s f ((init ++ [act]) ++ (left ++ more)) S b held)
     (placed : NamesPlaced rd.names f.readAct S b held)
     (taken : ActsTaken (R.setting src) S init b a held inputs) :
     ∀ result len parent mode lower upper ty extent,
@@ -335,7 +335,7 @@ theorem GivenCut.slice_operands (given : OperandPremises env start received m pr
         suffices h : ActsMake bs parent ∧ SliceRuns ((S.applyAll bs).applyAll (ls ++ us)) a inputs parent from
           ⟨h.1.left, h.2⟩
         refine SliceRuns.of_parts given targets parts rfl borrowed mem origin
-          (later := after ++ later) ?_ placed base ends source rfl
+          (later := left ++ more) ?_ placed base ends source rfl
         simpa only [List.append_assoc] using edge
 
 /-- Recover the same parent, including its base and keys, for every

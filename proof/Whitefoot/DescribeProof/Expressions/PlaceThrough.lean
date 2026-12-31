@@ -156,7 +156,7 @@ theorem ref_base (given : OperandPremises env start received m prior s f K fn rd
         rcases selects.one with one | run
         · exact ⟨_, one ty refers⟩
         · exact (run_holds_run wf run (through_known given runTargets P thr holds covers content type refers still
-              fun empty => ⟨rfl, ordinary empty⟩).selected).elim
+              fun empty => ⟨rfl, cut.whole goes use empty, ordinary empty⟩).selected).elim
       obtain ⟨_, more, _, _, row, _⟩ := says
       refine ⟨still, single.leads prem.laws measured prem.laws.count_words.slotted typed
           (row w (ownedAt_get here)) settled,
@@ -207,7 +207,7 @@ theorem ref_base (given : OperandPremises env start received m prior s f K fn rd
         rw [here] at here'
         cases here'
         exact ⟨low, after, settled⟩
-  have K0 := through_known given runTargets P thr holds covers content type refers still fun empty => ⟨rfl, ordinary empty⟩
+  have K0 := through_known given runTargets P thr holds covers content type refers still fun empty => ⟨rfl, cut.whole goes use empty, ordinary empty⟩
   have plain : at_.path = at_.path ++ [] := (List.append_nil _).symm
   exact ⟨refTy, ty, {
     type
@@ -224,7 +224,7 @@ theorem ref_base (given : OperandPremises env start received m prior s f K fn rd
       through_alike P thr plain holds covers content type refers K0 selected got one
     address := fun t e u one other selected got => by
       by_cases empty : at_.path = []
-      · exact (whole_target P (thr.whole empty) empty holds covers content type refers (ordinary empty) one other).2 e u
+      · exact (whole_target P (cut.whole goes use empty) empty holds covers content type refers (ordinary empty) one other).2 e u
           selected got
       · exact P.alike.address thr plain v holds covers h refTy ty t e u content type refers one other
           (fun nowhere => absurd nowhere empty) selected got

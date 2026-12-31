@@ -52,16 +52,19 @@ structure StandCut (after later : List (Act (R.setting src))) (st : State (R.set
     InRow R src m prior s f recorded later (st.applyAll after) c' out'
 
 /-- A cut among the acts of the place `p`, that they reach as `at_`, where the reference `ref`
-it goes through has been given and a later act uses the place; `after` is what is left of the
-place's acts. -/
+it goes through has been given and a later act uses the place. Acts `ops` of operands may
+follow the place's own, as the endpoints of a run follow its base. `between` is what has
+been taken since the reference was given, of either, and `after` is what is left of both. -/
 structure ThroughCut (p : Tree) (at_ : PlaceAt) (ref : String) (after later : List (Act (R.setting src)))
     (st : State (R.setting src)) (c : ArrivalAt (R.setting src)) (out : SValuation → Prop) : Prop where
   is : p.prod = "place"
   walked : WalkedOn R src f fn rd q written p
   through : at_.through = some ref
-  acts : ∃ name fuel done st0 b held, placeActs rd name fuel p = some (done ++ after, at_) ∧ ActsMake done ref ∧
-    OnEdge R src m prior s f (done ++ (after ++ later)) st0 b held ∧ NamesPlaced rd.names f.readAct st0 b held ∧
-      ActsTaken (R.setting src) st0 done b c held out ∧ st = st0.applyAll done
+  acts : ∃ name fuel made between rest ops st0 b held, placeActs rd name fuel p = some (made ++ rest, at_) ∧
+    ActsMake made ref ∧ EmptiesAll rd.names ops ∧ rest ++ ops = between ++ after ∧
+      OnEdge R src m prior s f ((made ++ between) ++ (after ++ later)) st0 b held ∧
+        NamesPlaced rd.names f.readAct st0 b held ∧ ActsTaken (R.setting src) st0 (made ++ between) b c held out ∧
+          st = st0.applyAll (made ++ between)
   use : at_.InUse (st.applyAll after) later
   stands : StandCut R src m prior s f rd after later st c out
 
@@ -80,8 +83,8 @@ structure MadeCut (p : Tree) (at_ : PlaceAt) (ref : String) (after later : List 
 structure GivenCut (p : Tree) (at_ : PlaceAt) (ref : String) (after later : List (Act (R.setting src)))
     (st : State (R.setting src)) (c : ArrivalAt (R.setting src)) (out : SValuation → Prop) : Prop where
   cut : ThroughCut R src m prior s f fn rd q written p at_ ref after later st c out
-  last : ∃ name fuel init act, placeActs rd name fuel p = some ((init ++ [act]) ++ after, at_) ∧
-    mainName act = some ref ∧ ∃ st0 b held,
+  last : ∃ name fuel init act rest ops, placeActs rd name fuel p = some ((init ++ [act]) ++ rest, at_) ∧
+    mainName act = some ref ∧ EmptiesAll rd.names ops ∧ rest ++ ops = after ∧ ∃ st0 b held,
       OnEdge R src m prior s f ((init ++ [act]) ++ (after ++ later)) st0 b held ∧
       NamesPlaced rd.names f.readAct st0 b held ∧
       ActsTaken (R.setting src) st0 (init ++ [act]) b c held out ∧ st = st0.applyAll (init ++ [act])
@@ -375,9 +378,9 @@ run sources and #2259 the other sources. -/
 def SpotStarts : Prop :=
   ∀ {p at_ ref after later st c out}, GivenCut R src m prior s f fn rd q written p at_ ref after later st c out →
     ∀ v, out v → CoversUnder (R.setting src) st c v →
-    (∃ name fuel init act st0 b held a inputs,
-      placeActs rd name fuel p = some ((init ++ [act]) ++ after, at_) ∧
-      mainName act = some ref ∧ ¬ BoundInterval st0 init b a held act ∧
+    (∃ name fuel init act rest ops st0 b held a inputs,
+      placeActs rd name fuel p = some ((init ++ [act]) ++ rest, at_) ∧
+      mainName act = some ref ∧ EmptiesAll rd.names ops ∧ rest ++ ops = after ∧ ¬ BoundInterval st0 init b a held act ∧
       ¬ BoundSlice st0 init b a held act ∧
       ¬ ProjectedSlice st0 init b a held act v ∧
       ActsTaken (R.setting src) st0 init b a held inputs ∧
@@ -490,63 +493,72 @@ theorem RunTargets.after_operands (targets : RunTargets R src m prior s f fn rd 
   exact targets.carried cut hu cu kept.carried (ActsMake.known prem.laws wf formed.1 makes)
     (has_of_tyOf typed) value
 
+/-- No act up to a cut binds a root: each is of the place or of an operand after it. -/
+theorem cut_rootless {name : String} {fuel : Nat} {made rest ops between : List (Act (R.setting src))}
+    (found : placeActs rd name fuel p = some (made ++ rest, at_)) (empties : EmptiesAll rd.names ops)
+    (same : rest ++ ops = between ++ after) : Formed.Rootless (made ++ between) := by
+  intro x mem
+  rcases List.mem_append.1 mem with left | right
+  · exact Formed.place_rootless found x (List.mem_append_left _ left)
+  · have inside : x ∈ rest ++ ops := by
+      rw [same]
+      exact List.mem_append_left _ right
+    rcases List.mem_append.1 inside with left | right
+    · exact Formed.place_rootless found x (List.mem_append_right _ left)
+    · exact (empties x right).1
+
 /-- The names in scope are placed at each cut of a place's acts. -/
 theorem ThroughCut.placed (cut : ThroughCut R src m prior s f fn rd q written p at_ ref after later st c out) :
     NamesPlaced rd.names f.readAct st c out := by
-  obtain ⟨name, fuel, done, st0, b, held, found, _, _, placed, taken, rfl⟩ := cut.acts
-  exact placed.after taken fun x mem => (Formed.walks_rootless rd fuel).place _ _ _ found x (List.mem_append_left _ mem)
+  obtain ⟨name, fuel, made, between, rest, ops, st0, b, held, found, _, empties, same, _, placed, taken, rfl⟩ := cut.acts
+  exact placed.after taken (cut_rootless found empties same)
 
 /-- The reference has a type there. -/
 theorem ThroughCut.typed (given : OperandPremises env start received m prior s f K fn rd q written)
     (cut : ThroughCut R src m prior s f fn rd q written p at_ ref after later st c out) :
     ∃ ty, st.tyOf (st.canon ref) = some ty := by
   obtain ⟨_, _, prem⟩ := given.premises
-  obtain ⟨name, fuel, done, st0, b, held, found, makes, edge, _, _, rfl⟩ := cut.acts
+  obtain ⟨name, fuel, made, between, rest, ops, st0, b, held, found, makes, empties, same, edge, _, _, rfl⟩ := cut.acts
   obtain ⟨wf, formed⟩ := edge.formed prem.accepts prem.reads prem.laws
   rw [FormsProof.actsFormed_append, Bool.and_eq_true] at formed
-  exact made_typed prem.laws wf formed.1
-    (fun x mem => (Formed.walks_rootless rd fuel).place _ _ _ found x (List.mem_append_left _ mem)) makes
+  exact made_typed prem.laws wf formed.1 (cut_rootless found empties same) makes.left
 
 /-- The cut where the reference was given, and the acts of operands from it. -/
 theorem ThroughCut.given (cut : ThroughCut R src m prior s f fn rd q written p at_ ref after later st c out) :
     ∃ between st1 c1 mid, GivenCut R src m prior s f fn rd q written p at_ ref (between ++ after) later st1 c1 mid ∧
       st = st1.applyAll between ∧ ActsTaken (R.setting src) st1 between c1 c mid out := by
-  obtain ⟨name, fuel, done, st0, b, held, found, ⟨act, mem, main⟩, edge, placed, taken, rfl⟩ := cut.acts
-  obtain ⟨init, between, rfl⟩ := List.append_of_mem mem
-  have same : init ++ act :: between = (init ++ [act]) ++ between := by simp
-  rw [same] at found edge taken
+  obtain ⟨name, fuel, made, since, rest, ops, st0, b, held, found, ⟨act, mem, main⟩, empties, same, edge, placed, taken,
+    rfl⟩ := cut.acts
+  obtain ⟨init, tail, rfl⟩ := List.append_of_mem mem
+  have front : init ++ act :: tail = (init ++ [act]) ++ tail := by simp
+  have whole : (init ++ act :: tail) ++ since = (init ++ [act]) ++ (tail ++ since) := by simp
+  rw [whole] at edge taken
+  rw [front, List.append_assoc] at found
   obtain ⟨c1, mid, first, second⟩ := taken_split (init ++ [act]) taken
-  have found' : placeActs rd name fuel p = some ((init ++ [act]) ++ (between ++ after), at_) := by
-    rw [← List.append_assoc]
-    exact found
-  have edge' : OnEdge R src m prior s f ((init ++ [act]) ++ ((between ++ after) ++ later)) st0 b held := by
+  have left : (tail ++ rest) ++ ops = (tail ++ since) ++ after := by
+    rw [List.append_assoc, same, List.append_assoc]
+  have edge' : OnEdge R src m prior s f ((init ++ [act]) ++ (((tail ++ since) ++ after) ++ later)) st0 b held := by
     simpa only [List.append_assoc] using edge
-  have leads : (st0.applyAll (init ++ [act])).applyAll (between ++ after) =
-      (st0.applyAll (init ++ act :: between)).applyAll after := by
-    rw [State.applyAll_append, ← State.applyAll_append _ (init ++ [act]), ← same]
-  refine ⟨between, st0.applyAll (init ++ [act]), c1, mid, ⟨⟨cut.is, cut.walked, cut.through, ⟨name, fuel, init ++ [act],
-    st0, b, held, found', ⟨act, List.mem_append_right _ (List.mem_singleton_self _), main⟩, edge', placed, first, rfl⟩, ?_,
-    ⟨onEdge_after edge' first, fun x inside => (operands_empty rd fuel).place _ _ _ found' x
-      (List.mem_append_right _ inside), ?_⟩⟩,
-      ⟨name, fuel, init, act, found', main, st0, b, held, edge', placed, first, rfl⟩⟩, ?_, second⟩
+  have leads : (st0.applyAll (init ++ [act])).applyAll ((tail ++ since) ++ after) =
+      (st0.applyAll ((init ++ act :: tail) ++ since)).applyAll after := by
+    rw [State.applyAll_append, ← State.applyAll_append _ (init ++ [act]), ← whole]
+  refine ⟨tail ++ since, st0.applyAll (init ++ [act]), c1, mid, ⟨⟨cut.is, cut.walked, cut.through, ⟨name, fuel,
+    init ++ [act], [], tail ++ rest, ops, st0, b, held, found, ⟨act, List.mem_append_right _ (List.mem_singleton_self _), main⟩,
+    empties, left, by rw [List.append_nil]; exact edge', placed, by rw [List.append_nil]; exact first,
+    by rw [List.append_nil]⟩, ?_, ⟨onEdge_after edge' first, fun x inside => ?_, ?_⟩⟩,
+      ⟨name, fuel, init, act, tail ++ rest, ops, found, main, empties, left, st0, b, held, edge', placed, first, rfl⟩⟩,
+      ?_, second⟩
   · rw [leads]
     exact cut.use
+  · rw [← left] at inside
+    rcases List.mem_append.1 inside with own | other
+    · exact (operands_empty rd fuel).place _ _ _ found x (List.mem_append_right _ own)
+    · exact empties x other
   · obtain ⟨c', out', recorded, more, row⟩ := cut.stands.row
     refine ⟨c', out', recorded, second.append ?_, by rw [leads]; exact row⟩
-    rw [← State.applyAll_append, ← same]
+    rw [← State.applyAll_append, ← whole]
     exact more
-  · rw [same, State.applyAll_append]
-
-/-- Where no step follows the reference, the cut where a place was found is the one right
-after the act that gives it. -/
-theorem ThroughCut.whole (cut : ThroughCut R src m prior s f fn rd q written p at_ ref [] later st c out)
-    (empty : at_.path = []) : GivenCut R src m prior s f fn rd q written p at_ ref [] later st c out := by
-  refine ⟨cut, ?_⟩
-  obtain ⟨name, fuel, done, st0, b, held, found, _, edge, placed, taken, same⟩ := cut.acts
-  rw [List.append_nil] at found
-  obtain ⟨init, last, rfl, main⟩ := place_last found empty cut.through
-  exact ⟨name, fuel, init, last, by rw [List.append_nil]; exact found, main,
-    st0, b, held, edge, placed, taken, same⟩
+  · rw [whole, State.applyAll_append]
 
 /-- Split the actual generating prefix at its final act. The batch and
 the output agreement come from the same execution, including when the
@@ -554,8 +566,9 @@ row records extra knowledge of the result. -/
 theorem GivenCut.producer (given : OperandPremises env start received m prior s f K fn rd q written)
     (cut : GivenCut R src m prior s f fn rd q written p at_ ref after later st c out)
     {w : SValuation} (holds : out w) :
-    ∃ name fuel init act st0 b held a inputs,
-      placeActs rd name fuel p = some ((init ++ [act]) ++ after, at_) ∧ mainName act = some ref ∧
+    ∃ name fuel init act rest ops st0 b held a inputs,
+      placeActs rd name fuel p = some ((init ++ [act]) ++ rest, at_) ∧ mainName act = some ref ∧
+      EmptiesAll rd.names ops ∧ rest ++ ops = after ∧
       OnEdge R src m prior s f ((init ++ [act]) ++ (after ++ later)) st0 b held ∧
       NamesPlaced rd.names f.readAct st0 b held ∧
       ActsTaken (R.setting src) st0 init b a held inputs ∧
@@ -564,7 +577,8 @@ theorem GivenCut.producer (given : OperandPremises env start received m prior s 
       ActsTaken (R.setting src) (st0.applyAll init) [act] a c inputs out ∧
       FromAct (st0.applyAll init) act a c inputs w ∧ st = (st0.applyAll init).perform act := by
   obtain ⟨_, _, prem⟩ := given.premises
-  obtain ⟨name, fuel, init, act, found, main, st0, b, held, edge, placed, taken, same⟩ := cut.last
+  obtain ⟨name, fuel, init, act, rest, ops, found, main, empties, left, st0, b, held, edge, placed, taken, same⟩ :=
+    cut.last
   obtain ⟨a, inputs, before, last⟩ := taken_split init taken
   have full := edge
   rw [List.append_assoc] at edge
@@ -573,7 +587,7 @@ theorem GivenCut.producer (given : OperandPremises env start received m prior s 
   change (st0.applyAll init).actsFormed (act :: (after ++ later)) = true at formed
   rw [State.actsFormed, Bool.and_eq_true] at formed
   rw [State.applyAll_append] at same
-  exact ⟨name, fuel, init, act, st0, b, held, a, inputs, found, main, full, placed, before, here,
+  exact ⟨name, fuel, init, act, rest, ops, st0, b, held, a, inputs, found, main, empties, left, full, placed, before, here,
     wf, formed.1, last, from_one last w holds, same⟩
 
 /-- A cut where a place was found is one where the reference it goes through has been given. -/
@@ -582,9 +596,21 @@ theorem FoundCut.through (cut : FoundCut R src m prior s f fn rd q written p at_
     ThroughCut R src m prior s f fn rd q written p at_ ref [] later st c out := by
   obtain ⟨name, fuel, acts, st0, b, held, found, edge, placed, taken, rfl⟩ := cut.acts
   obtain ⟨recorded, row⟩ := cut.row
-  exact ⟨cut.is, cut.walked, goes, ⟨name, fuel, acts, st0, b, held, by rw [List.append_nil]; exact found,
-    (place_made found).2 _ goes, edge, placed, taken, rfl⟩, use,
+  exact ⟨cut.is, cut.walked, goes, ⟨name, fuel, acts, [], [], [], st0, b, held, by rw [List.append_nil]; exact found,
+    (place_made found).2 _ goes, EmptiesAll.nil, rfl, by rw [List.append_nil]; exact edge, placed,
+    by rw [List.append_nil]; exact taken, by rw [List.append_nil]⟩, use,
     ⟨onEdge_after edge taken, fun _ mem => (by cases mem), c, out, recorded, .nil _ _ _, row⟩⟩
+
+/-- Where no step follows the reference, the cut where a place was found is the one right
+after the act that gives it. -/
+theorem FoundCut.whole (cut : FoundCut R src m prior s f fn rd q written p at_ later st c out)
+    (goes : at_.through = some ref) (use : at_.InUse st later) (empty : at_.path = []) :
+    GivenCut R src m prior s f fn rd q written p at_ ref [] later st c out := by
+  refine ⟨cut.through goes use, ?_⟩
+  obtain ⟨name, fuel, acts, st0, b, held, found, edge, placed, taken, same⟩ := cut.acts
+  obtain ⟨init, last, rfl, main⟩ := place_last found empty goes
+  exact ⟨name, fuel, init, last, [], [], by rw [List.append_nil]; exact found, main, EmptiesAll.nil, rfl,
+    st0, b, held, edge, placed, taken, same⟩
 
 end Given
 

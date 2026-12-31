@@ -39,7 +39,7 @@ theorem cut_facts (given : OperandPremises env start received m prior s f K fn r
   through := fun cut _ _ goes use _ holds covers ordinary _ reached content =>
     ref_base given P.held (measures_of_reading given) P.settles P.through cut goes use holds covers ordinary reached content
   number := fun cut _ _ goes empty use _ holds covers n =>
-    number_read_of P.through ((cut.through goes use).whole empty) empty holds covers n
+    number_read_of P.through (cut.whole goes use empty) empty holds covers n
   formal := by
     intro p at_ later st c out cut ref r d goes root formal to use v holds covers kp reached _ _
     obtain ⟨_, _, prem⟩ := given.premises
@@ -53,7 +53,7 @@ theorem cut_facts (given : OperandPremises env start received m prior s f K fn r
         exact ⟨_, content⟩
     obtain ⟨refTy, ty, base⟩ :=
       ref_base given P.held (measures_of_reading given) P.settles P.through cut goes use holds covers (fun empty w n => by
-        have none_ := (number_read_of P.through ((cut.through goes use).whole empty) empty holds covers n).1.1
+        have none_ := (number_read_of P.through (cut.whole goes use empty) empty holds covers n).1.1
         rw [root] at none_
         cases none_) reached content
     exact formal_base P.through prem.laws cut goes use holds covers reached content base root formal to

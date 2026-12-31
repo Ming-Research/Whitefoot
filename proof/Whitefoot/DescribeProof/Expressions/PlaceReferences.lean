@@ -211,9 +211,12 @@ private theorem starts_at (given : OperandPremises env start received m prior s 
     (t : RefTarget) (one : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll (R.setting src) v st)) = [t]) :
     ∀ x ∈ h.typedPlaces ty, ∃ ver base, st.rootVer t.root = some ver ∧ st.tyOf ver = some base ∧
       ∃ u ∈ rootSpots (R.setting src) st v c t.root, LedFrom (R.setting src) c.store u.1 u.2 x.1 x.2 := by
-  obtain ⟨name, fuel, init, act, st0, b, held, a, inputs, found, main, full, placed, prefixTaken,
+  obtain ⟨name, fuel, init, act, rest, ops, st0, b, held, a, inputs, found, main, empties, left, full, placed, prefixTaken,
       edge, wf, formed, last, made, eq⟩ :=
     cut.producer given holds
+  have since : OnEdge R src m prior s f ((init ++ [act]) ++ (rest ++ (ops ++ later))) st0 b held := by
+    rw [← List.append_assoc rest, left]
+    exact full
   have evals : Formed.ArgumentActs init := fun x mem =>
     (Formed.argument_walks rd fuel).place name p _ found x
       (List.mem_append_left _ (List.mem_append_left _ mem))
@@ -254,7 +257,7 @@ private theorem starts_at (given : OperandPremises env start received m prior s 
             RunOrigins.interval_parent prem.laws wf ready kept formed refers found
           rw [← rootEq]
           refine RunOrigins.later ?_ supplied
-          obtain ⟨initial, checked⟩ := full.formed prem.accepts prem.reads prem.laws
+          obtain ⟨initial, checked⟩ := since.formed prem.accepts prem.reads prem.laws
           rw [← List.append_assoc] at checked
           have makes := interval_parent_made (parent := parent) prem.laws initial
             (RootTypes.formed_append checked).1 foundPlace cut.cut.through main rfl
@@ -274,7 +277,7 @@ private theorem starts_at (given : OperandPremises env start received m prior s 
       rw [source.canon, source.node] at type
       have resultEq : result = tr := Option.some.inj type
       subst result
-      obtain ⟨makes, runs⟩ := cut.slice_operands given runTargets found main full placed prefixTaken
+      obtain ⟨makes, runs⟩ := cut.slice_operands given runTargets found main since placed prefixTaken
         ref len parent mode lo hi tr e rfl
       rw [List.append_assoc] at full
       refine RunOrigins.at_selected one ?_ one
@@ -354,8 +357,8 @@ private theorem starts_at (given : OperandPremises env start received m prior s 
             exact given.divided_paths (act := .refPart parent source path partTy)
               full first preEvals makes List.mem_cons_self (.inr resolved) prem.laws well ready.plain
               valid places current input cover sourceValue sourceTy refer picked
-      · exact starts cut v holds covers ⟨name, fuel, init, act, st0, b, held, a, inputs, found, main, direct, slice,
-          projected, prefixTaken, edge, last, eq⟩ h tr ty content type refers ordinary t one
+      · exact starts cut v holds covers ⟨name, fuel, init, act, rest, ops, st0, b, held, a, inputs, found, main, empties,
+          left, direct, slice, projected, prefixTaken, edge, last, eq⟩ h tr ty content type refers ordinary t one
 
 /-- What a reference was found to be where it was given it still is, where storage it refers
 to is still there, or where no step follows it and it is to no number of selected entries. -/
@@ -367,11 +370,11 @@ theorem through_known (given : OperandPremises env start received m prior s f K 
     (content : contentIn (evalAll (R.setting src) v st) (st.canon ref) = some h)
     (type : st.tyOf (st.canon ref) = some refTy) (refers : (R.setting src).referent refTy = some ty)
     (still : ∃ e ∈ heldPlaces h, (c.store.root? e.root).isSome = true)
-    (ordinary : at_.path = [] → after = [] ∧ ∀ w, ¬ NumberRef (R.setting src) st v c.store ref w) :
+    (ordinary : at_.path = [] → after = [] ∧ GivenCut R src m prior s f fn rd q written p at_ ref after later st c out ∧
+      ∀ w, ¬ NumberRef (R.setting src) st v c.store ref w) :
     RefKnown (R.setting src) st c v ref h ty := by
   by_cases empty : at_.path = []
-  · obtain ⟨rfl, nonNumber⟩ := ordinary empty
-    have gcut := cut.whole empty
+  · obtain ⟨rfl, gcut, nonNumber⟩ := ordinary empty
     obtain ⟨selected, kept⟩ := P.live.selected gcut v holds covers h refTy ty content type refers
     exact ⟨P.live.valid cut v holds covers, P.live.typed cut v holds covers h refTy ty content type refers, selected, kept,
       fun _ t one x hx => by
@@ -572,7 +575,9 @@ theorem through_judged (given : OperandPremises env start received m prior s f K
     is := F.is
     walked := F.walked
     through := F.goes
-    acts := ⟨name, fuel, first, st0, b, held, found, makes, by rw [← List.append_assoc]; exact edge0, F.placed, taken1, isS⟩
+    acts := ⟨name, fuel, first, [], rest, [], st0, b, held, found, makes, EmptiesAll.nil, by rw [List.append_nil, List.nil_append],
+      by rw [List.append_nil, ← List.append_assoc]; exact edge0, F.placed, by rw [List.append_nil]; exact taken1,
+      by rw [List.append_nil]; exact isS⟩
     use
     stands }
   obtain ⟨ty1, typed1⟩ := thr.typed given
