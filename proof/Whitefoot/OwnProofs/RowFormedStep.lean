@@ -1592,7 +1592,7 @@ theorem frozen_present (d : RowInput C P Ty) {pre post : List (Ev Ty)} {e : Ev T
     intro len
     obtain ⟨_, _, _, _, _, _, value⟩ := lengthPlace_iff.mp len
     exact .of_length law len (value_exists F.roots value)
-  exact good_at ((walk (F := fun z => z.root = .frozen o) (R := True) law (fun _ _ h => h)
+  exact good_at ((FormedFit.walk (F := fun z => z.root = .frozen o) (R := True) law (fun _ _ h => h)
     (fun o' h => by
       obtain rfl : o' = o := Root.frozen.inj h
       exact ⟨trivial, good _ rfl (value_exists F.roots whole) (by simp [Store.holds, whole])⟩)

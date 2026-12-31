@@ -936,7 +936,7 @@ theorem rowSelectorsApartFromInput :
     · exact entry_apart d shared.2.2 x writes entry
     · have start := reads_iff.mp reads
       exact (RowKeyEdits.access_keeps events boundary atBoundary inside count
-        (walk (begin_obligations d G) events boundary atBoundary left.length le x.before snap) hc hk state vals
+        (RowShares.walk (begin_obligations d G) events boundary atBoundary left.length le x.before snap) hc hk state vals
         start (RowKeyEdits.event_keeps events boundary atBoundary hc hk state vals start notBegin _ le x.before
           snap).1 read notBegin).1
   · have bound : e.boundRefs ≠ [] := by
