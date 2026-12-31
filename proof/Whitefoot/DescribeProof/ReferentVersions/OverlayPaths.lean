@@ -331,7 +331,7 @@ theorem named_declared (declared : ∀ c ∈ cs, PathDeclared row d ty c ∨ Idl
 
 /-- The incoming version and the store are compared only at the declared
 cut itself, so another parameter may have changed the store beside it. -/
-theorem DeclaredAt.typed_cut (laws : StateLaws σ) (mode : d.mode.isSome = false)
+theorem DeclaredAt.typed_cut (laws : StateLaws σ)
     (old : σ.typed o ty = true) (new : σ.typed y ty = true)
     (agrees : ∀ e ∈ row, e.cat = .writes → e.path.param = d.parameter → AgreesAt s e (.ref base keys) (some y))
     (differs : DiffersAt (namedAt σ cs false ty) (roomsAt σ cs false ty) o y) {q : Path}
@@ -367,7 +367,7 @@ theorem overlay_changes (laws : StateLaws σ) {alive : String → Prop} {before 
   have ends : (∃ q, q <+: p ∧ (DeclaredAt σ row d ty (namedAt σ cs false ty) o q ∨ o.at? q = x.at? q)) →
       ∃ q, TypedCut σ row d ty (.ref base keys) o s q ∧ q <+: p := by
     rintro ⟨q, pre, at_ | same⟩
-    · exact ⟨q, at_.typed_cut laws mode (old o rfl) (new y rfl) incoming.agrees differs, pre⟩
+    · exact ⟨q, at_.typed_cut laws (old o rfl) (new y rfl) incoming.agrees differs, pre⟩
     obtain ⟨rest, rfl⟩ := pre
     have kept : o.at? (q ++ rest) = m.at? (q ++ rest) :=
       (mix.at_same (by rw [rel_at?_append, rel_at?_append x, same])).symm

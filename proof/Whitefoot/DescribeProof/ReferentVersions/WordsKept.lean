@@ -117,6 +117,7 @@ theorem slots_by_cap {t : T} {n : Nat} {a : Owned} {hp : Bool} {g : Nat} {ps : P
           exact slots.2.2.symm
         rw [here]
         exact ⟨b2, s2, cap, by simp [Owned.at?, Parts.get?, Layout.cap], shape.1.1.1⟩
+    | keyed => simp [fitsF] at fit
     | _ => simp [Owned.at?] at slots
 
 end Cells
