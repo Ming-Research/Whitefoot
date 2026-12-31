@@ -9,8 +9,8 @@ use crate::{
 };
 
 use super::super::model::{
-    CellContent, CheckedConstructor, CheckedField, CheckedNominal,
-    CheckedNominalKind, CheckedType, CheckedVariant, IntegerType, NominalId,
+    CellContent, CheckedConstructor, CheckedField, CheckedNominal, CheckedNominalKind, CheckedType,
+    CheckedVariant, IntegerType, NominalId,
 };
 use super::{CheckStop, Checker, PreludeType};
 
@@ -103,7 +103,10 @@ impl<'unit> TypeContext<'unit> {
     ///
     /// An element type's size and alignment are read at a constant capacity
     /// of zero too [TYPE-2, TYPE-12].
-    fn embedded_nominals(&self, mut pending: Vec<CheckedType>) -> Result<Vec<NominalId>, CheckStop> {
+    fn embedded_nominals(
+        &self,
+        mut pending: Vec<CheckedType>,
+    ) -> Result<Vec<NominalId>, CheckStop> {
         let mut visited = HashSet::new();
         let mut dependencies = Vec::new();
         while let Some(ty) = pending.pop() {
@@ -168,7 +171,9 @@ impl<'unit> TypeContext<'unit> {
                     // A pending head can acquire a back edge on completion.
                     // Cache only closed subgraphs, independent of the view.
                     if self.nominal_states[*current] == 2
-                        && dependencies.iter().all(|id| self.layout_complete.contains(id))
+                        && dependencies
+                            .iter()
+                            .all(|id| self.layout_complete.contains(id))
                     {
                         let fresh = self.layout_complete.insert(self.nominals[*current].id);
                         debug_assert!(fresh);
@@ -203,7 +208,9 @@ impl<'unit> TypeContext<'unit> {
             c.layout_slots += colors.len();
             c.layout_roots += self.view.layout_pending.len();
         });
-        self.view.layout_pending.retain(|id| !self.layout_complete.contains(id));
+        self.view
+            .layout_pending
+            .retain(|id| !self.layout_complete.contains(id));
         self.nominal_layouts_acyclic_at = Some(self.nominal_generation);
         Ok(())
     }
@@ -221,7 +228,9 @@ impl<'unit> TypeContext<'unit> {
                     .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
                 let coordinate = self.declarations.tree.coordinate(node)?;
                 let position = (coordinate.source(), coordinate.start());
-                if first.as_ref().is_some_and(|found| found.position <= position)
+                if first
+                    .as_ref()
+                    .is_some_and(|found| found.position <= position)
                     || !self.names_layout_nominal(check_context, written)?
                 {
                     continue;
@@ -239,8 +248,9 @@ impl<'unit> TypeContext<'unit> {
                 }
             }
         }
-        let LayoutCycle { node, field, path, .. } =
-            first.ok_or(SemanticCompilerFailure::InvalidResolution)?;
+        let LayoutCycle {
+            node, field, path, ..
+        } = first.ok_or(SemanticCompilerFailure::InvalidResolution)?;
         // The path runs from the nominal the field holds to the one that
         // declares the field, with which the payload begins.
         let mut cycle = Vec::with_capacity(path.len());
@@ -318,7 +328,10 @@ impl<'unit> TypeContext<'unit> {
         written: NodeId,
     ) -> Result<bool, CheckStop> {
         // The descendants leave the written type itself out.
-        let nested = self.declarations.tree.descendants_with(written, Production::Type)?;
+        let nested = self
+            .declarations
+            .tree
+            .descendants_with(written, Production::Type)?;
         for node in std::iter::once(written).chain(nested) {
             if !self.declarations.tree.names_nominal(node)? {
                 continue;
@@ -653,7 +666,9 @@ fn a_layout_cycle_shows_after_a_completion_and_after_a_view_change() {
     crate::semantic::tests::with_resolved_semantics(
         b"fn sample() -> result: unit pure {\n  return unit;\n}\n",
         |resolved, _| {
-            let declarations = super::DeclarationInventory::new(resolved).ok().expect("declarations");
+            let declarations = super::DeclarationInventory::new(resolved)
+                .ok()
+                .expect("declarations");
             let holding = |ids: &[u32]| CheckedNominalKind::Struct {
                 fields: ids
                     .iter()
@@ -681,19 +696,28 @@ fn a_layout_cycle_shows_after_a_completion_and_after_a_view_change() {
                 types
             };
             fn accepts(types: &mut TypeContext<'_>) -> bool {
-                types.reject_recursive_nominal_layouts(&CheckContext::default()).is_ok()
+                types
+                    .reject_recursive_nominal_layouts(&CheckContext::default())
+                    .is_ok()
             }
 
             // 0 is a head without fields yet, 1 holds it, and 2 is unrelated.
             for (part, accepted) in [(1, false), (2, true)] {
-                let mut types =
-                    table(vec![(holding(&[]), 1), (holding(&[0]), 2), (holding(&[]), 2)]);
+                let mut types = table(vec![
+                    (holding(&[]), 1),
+                    (holding(&[0]), 2),
+                    (holding(&[]), 2),
+                ]);
                 assert!(accepts(&mut types));
                 assert_eq!(types.layout_complete, HashSet::from([NominalId(2)]));
                 types.nominals[0].kind = holding(&[part]);
                 types.nominal_states[0] = 2;
                 types.nominal_table_changed();
-                assert_eq!(accepts(&mut types), accepted, "the head completed with {part}");
+                assert_eq!(
+                    accepts(&mut types),
+                    accepted,
+                    "the head completed with {part}"
+                );
             }
 
             // 1 and 2 hold each other, or 2 holds 1 through the box 3.
@@ -703,7 +727,13 @@ fn a_layout_cycle_shows_after_a_completion_and_after_a_view_change() {
                     (holding(&[]), 2),
                     (holding(&[2]), 2),
                     (holding(&[back]), 2),
-                    (CheckedNominalKind::Box { content, region: None }, 2),
+                    (
+                        CheckedNominalKind::Box {
+                            content,
+                            region: None,
+                        },
+                        2,
+                    ),
                 ]);
                 let whole = types.view.clone();
                 let mut small = super::inventory::InventoryView::default();

@@ -10,14 +10,13 @@ use crate::{
 };
 
 use super::super::model::{
-    CellContent, CheckedConstructor, CheckedElement, CheckedField, CheckedNominal, CheckedNominalKind,
-    CheckedNumericType, CheckedShared, CheckedType, CheckedVariant, IntegerType, NominalId,
+    CellContent, CheckedConstructor, CheckedElement, CheckedField, CheckedNominal,
+    CheckedNominalKind, CheckedNumericType, CheckedShared, CheckedType, CheckedVariant,
+    IntegerType, NominalId,
 };
 use super::generics::GenericSubstitution;
 use super::linearity::LinearityClass;
-use super::{
-    CheckStop, Checker, ConstructorTemplate, NominalTemplate, PreludeType,
-};
+use super::{CheckStop, Checker, ConstructorTemplate, NominalTemplate, PreludeType};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Family {
@@ -143,9 +142,14 @@ impl<'unit> Checker<'_, 'unit> {
                     GenericArgument::Type(ty) => GenericArgument::Type(
                         self.substitute_type_regions(check_context, *ty, regions)?,
                     ),
-                    GenericArgument::Function(value) => GenericArgument::Function(
-                        self.substitute_function_argument_regions(check_context, *value, regions, done)?,
-                    ),
+                    GenericArgument::Function(value) => {
+                        GenericArgument::Function(self.substitute_function_argument_regions(
+                            check_context,
+                            *value,
+                            regions,
+                            done,
+                        )?)
+                    }
                     GenericArgument::Const(value) => GenericArgument::Const(*value),
                 };
             bindings.push((*key, argument));
@@ -686,9 +690,13 @@ impl<'unit> Checker<'_, 'unit> {
             let index = id.0 as usize;
             types.nominal_states[index] != 2
                 || match types.nominals[index].kind {
-                    CheckedNominalKind::Shared { shape: CheckedShared::Object, .. } => true,
-                    CheckedNominalKind::Box { content, .. } => content.is_frozen()
-                        && !types.accepted_object_instances.contains(id),
+                    CheckedNominalKind::Shared {
+                        shape: CheckedShared::Object,
+                        ..
+                    } => true,
+                    CheckedNominalKind::Box { content, .. } => {
+                        content.is_frozen() && !types.accepted_object_instances.contains(id)
+                    }
                     _ => false,
                 }
         });
@@ -1268,22 +1276,21 @@ impl<'unit> Checker<'_, 'unit> {
         regions: &[(crate::DeclarationId, crate::DeclarationId)],
     ) -> Result<CheckedType, CheckStop> {
         if let Some(prelude) = self.types.prelude_type(id) {
-            let substituted = match prelude {
-                PreludeType::Option(value) => PreludeType::Option(self.substitute_type_regions(
-                    check_context,
-                    value,
-                    regions,
-                )?),
-                PreludeType::Result(ok, error) => PreludeType::Result(
-                    self.substitute_type_regions(check_context, ok, regions)?,
-                    self.substitute_type_regions(check_context, error, regions)?,
-                ),
-                PreludeType::Overflow
-                | PreludeType::DivError
-                | PreludeType::NarrowError
-                | PreludeType::ScanStep
-                | PreludeType::DecisionState => prelude,
-            };
+            let substituted =
+                match prelude {
+                    PreludeType::Option(value) => PreludeType::Option(
+                        self.substitute_type_regions(check_context, value, regions)?,
+                    ),
+                    PreludeType::Result(ok, error) => PreludeType::Result(
+                        self.substitute_type_regions(check_context, ok, regions)?,
+                        self.substitute_type_regions(check_context, error, regions)?,
+                    ),
+                    PreludeType::Overflow
+                    | PreludeType::DivError
+                    | PreludeType::NarrowError
+                    | PreludeType::ScanStep
+                    | PreludeType::DecisionState => prelude,
+                };
             if substituted == prelude {
                 return Ok(CheckedType::Nominal(id));
             }
@@ -1373,7 +1380,8 @@ impl<'unit> Checker<'_, 'unit> {
         }
         match self.types.nominal(id)?.kind {
             CheckedNominalKind::Box { content, .. } => {
-                let substituted = self.substitute_type_regions(check_context, content.read(), regions)?;
+                let substituted =
+                    self.substitute_type_regions(check_context, content.read(), regions)?;
                 if substituted == content.read() {
                     return Ok(CheckedType::Nominal(id));
                 }
@@ -1557,18 +1565,22 @@ impl<'unit> TypeContext<'unit> {
     /// their applications, even where a field points back to its owner.
     /// Equal buckets still need the complete field and release comparison.
     fn family_bucket(&self, id: NominalId, earlier: &[u64]) -> Result<u64, CheckStop> {
-        use std::hash::{DefaultHasher, Hash, Hasher};
         use super::generics::GenericArgument;
+        use std::hash::{DefaultHasher, Hash, Hasher};
 
         let mut hash = DefaultHasher::new();
         let child = |ty: CheckedType, hash: &mut DefaultHasher| -> Result<(), CheckStop> {
             std::mem::discriminant(&ty).hash(hash);
             match ty {
-                CheckedType::Nominal(id) => earlier.get(id.0 as usize)
-                    .ok_or(SemanticCompilerFailure::InvalidResolution)?.hash(hash),
+                CheckedType::Nominal(id) => earlier
+                    .get(id.0 as usize)
+                    .ok_or(SemanticCompilerFailure::InvalidResolution)?
+                    .hash(hash),
                 // Their element ids can differ within a physical family.
-                CheckedType::Array { .. } | CheckedType::Buffer { .. }
-                | CheckedType::Window { .. } | CheckedType::Segments { .. } => {}
+                CheckedType::Array { .. }
+                | CheckedType::Buffer { .. }
+                | CheckedType::Window { .. }
+                | CheckedType::Segments { .. } => {}
                 _ => ty.hash(hash),
             }
             Ok(())
@@ -2111,7 +2123,10 @@ impl<'unit> TypeContext<'unit> {
             nocopy: template.nocopy,
             result_list: false,
         });
-        let instances = self.nominals_by_declaration.entry(template.declaration).or_default();
+        let instances = self
+            .nominals_by_declaration
+            .entry(template.declaration)
+            .or_default();
         instances.by_arguments.insert(substitution, id);
         instances.ordered.push(id);
         Ok(id)
@@ -2270,17 +2285,31 @@ fn aliases_keep_the_first_match_for_each_release_policy() {
     crate::semantic::tests::with_resolved_semantics(
         b"fn sample() -> result: unit pure {\n  return unit;\n}\n",
         |resolved, _| {
-            let declarations = DeclarationInventory::new(resolved).ok().expect("declarations");
+            let declarations = DeclarationInventory::new(resolved)
+                .ok()
+                .expect("declarations");
             let mut types = TypeContext::new(&declarations, crate::VerdictScope::Bundle);
-            let cell = |content| CheckedNominalKind::Box { content, region: None };
-            let field = |name: &str, ty| CheckedField { name: name.into(), ty, readonly: false };
+            let cell = |content| CheckedNominalKind::Box {
+                content,
+                region: None,
+            };
+            let field = |name: &str, ty| CheckedField {
+                name: name.into(),
+                ty,
+                readonly: false,
+            };
             let nominal = |id| CheckedType::Nominal(NominalId(id));
             let mut add = |kind, source| {
                 let id = NominalId(u32::try_from(types.nominals.len()).unwrap());
                 types.source_nominal_instances.push(source);
                 types.prelude_types.push(None);
                 types.push_nominal(CheckedNominal {
-                    id, name: "Node".into(), kind, linear: false, nocopy: true, result_list: false,
+                    id,
+                    name: "Node".into(),
+                    kind,
+                    linear: false,
+                    nocopy: true,
+                    result_list: false,
                 });
             };
             add(cell(CellContent::owned(CheckedType::Bool)), None);
@@ -2294,13 +2323,16 @@ fn aliases_keep_the_first_match_for_each_release_policy() {
                 (7, 1, CheckedType::Unit),
                 (9, 2, CheckedType::Bool),
             ] {
-                add(CheckedNominalKind::Struct {
-                    fields: vec![
-                        field("tail", tail),
-                        field("payload", nominal(payload)),
-                        field("next", nominal(root + 1)),
-                    ],
-                }, Some((0, GenericSubstitution::default())));
+                add(
+                    CheckedNominalKind::Struct {
+                        fields: vec![
+                            field("tail", tail),
+                            field("payload", nominal(payload)),
+                            field("next", nominal(root + 1)),
+                        ],
+                    },
+                    Some((0, GenericSubstitution::default())),
+                );
                 add(cell(CellContent::owned(nominal(root))), None);
             }
             let (lowering, physical) = types.nominal_aliases().ok().expect("complete graphs");
@@ -2310,7 +2342,10 @@ fn aliases_keep_the_first_match_for_each_release_policy() {
                 let mut first = current.id;
                 let mut exact = current.id;
                 for other in types.nominals[..index].iter().rev() {
-                    let relation = types.nominal_family(current.id, other.id).ok().expect("pair");
+                    let relation = types
+                        .nominal_family(current.id, other.id)
+                        .ok()
+                        .expect("pair");
                     if relation != Family::Different {
                         first = other.id;
                     }

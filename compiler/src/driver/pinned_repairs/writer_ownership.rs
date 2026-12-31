@@ -183,14 +183,12 @@ fn main() -> status: std::process::ExitStatus pure {
             "]: BareAffineUse\n",
             "\n  mechanical_fix: keep the value in its box and use it through `b.inner`, naming the element or measure to read\n",
         ],
-        repaired: &[
-            br#"fn main() -> status: std::process::ExitStatus pure {
+        repaired: &[br#"fn main() -> status: std::process::ExitStatus pure {
   let b = box_slots_new::<u8>(capacity: 2_u64);
   let length = b.inner.len;
   return std::process::exit_status(code: 0_u8);
 }
-"#,
-        ],
+"#],
     },
     RepairPair {
         name: "writer-reference-copy-needs-no-move.wf",
@@ -281,14 +279,16 @@ fn main() -> status: std::process::ExitStatus pure {
             "\n  reason: `p` has type Result<Box<u8>, unit>; its Ok payload `value` has non-copy type Box<u8>\n",
             "\n  mechanical_fix: write `move p`\n",
         ],
-        repaired: &[br#"fn keep(p: Result<Box<u8>, unit>) -> result: Result<Box<u8>, unit> pure {
+        repaired: &[
+            br#"fn keep(p: Result<Box<u8>, unit>) -> result: Result<Box<u8>, unit> pure {
   return move p;
 }
 
 fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
-"#],
+"#,
+        ],
     },
     RepairPair {
         name: "writer-copy-result-needs-no-move.wf",
@@ -307,14 +307,16 @@ fn main() -> status: std::process::ExitStatus pure {
             "\n  reason: `p` has type Result<u8, unit>; every part is copy\n",
             "\n  mechanical_fix: write `p` without `move`\n",
         ],
-        repaired: &[br#"fn keep(p: Result<u8, unit>) -> result: Result<u8, unit> pure {
+        repaired: &[
+            br#"fn keep(p: Result<u8, unit>) -> result: Result<u8, unit> pure {
   return p;
 }
 
 fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
-"#],
+"#,
+        ],
     },
     RepairPair {
         name: "writer-first-noncopy-field-declaration-order.wf",

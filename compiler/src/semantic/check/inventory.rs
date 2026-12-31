@@ -8,10 +8,11 @@ use std::collections::HashSet;
 
 use super::generics::{GenericArgument, GenericSubstitution};
 use super::{
-    CheckContext, CheckStop, CheckedFunctionInventory, CheckedNominalKind, CheckedType, Checker, FunctionId, FunctionSignature, NominalId, TypeContext,
+    CheckContext, CheckStop, CheckedFunctionInventory, CheckedNominalKind, CheckedType, Checker,
+    FunctionId, FunctionSignature, NominalId, TypeContext,
 };
-use crate::semantic::model::CheckedShared;
 use crate::SemanticCompilerFailure;
+use crate::semantic::model::CheckedShared;
 
 #[derive(Clone, Default)]
 pub(super) struct InventoryView {
@@ -224,7 +225,11 @@ impl TypeContext<'_> {
                 }) => {
                     if seen.insert(reference) {
                         let below = self.function_reference(reference)?.substitution;
-                        let below = below.entries().iter().map(|(_, argument)| *argument).collect::<Vec<_>>();
+                        let below = below
+                            .entries()
+                            .iter()
+                            .map(|(_, argument)| *argument)
+                            .collect::<Vec<_>>();
                         self.activate_unseen(below, seen)?;
                     }
                 }

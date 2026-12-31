@@ -8,8 +8,8 @@ use crate::semantic::check::CheckContext;
 use crate::semantic::check::DeclarationInventory;
 use crate::semantic::check::FunctionContext;
 use crate::semantic::check::TypeContext;
-use std::collections::HashMap;
 use crate::semantic::type_display::{TypeDisplay, WRITTEN_ARGUMENTS, argument_description};
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::syntax::NodeId;
@@ -42,7 +42,10 @@ pub(super) struct DisplayMemo {
 
 impl DisplayMemo {
     pub(super) fn target_layout() -> Self {
-        Self { qualified: true, names: HashMap::new() }
+        Self {
+            qualified: true,
+            names: HashMap::new(),
+        }
     }
 }
 
@@ -1619,7 +1622,9 @@ impl<'unit> Checker<'_, 'unit> {
         let mut fields = Vec::with_capacity(operands.len());
         for ((value, atom), declared) in operands.into_iter().zip(atoms).zip(&declared_fields) {
             if self.types.declarations.is_no_implicit_read(&value) {
-                let expected = self.types.checked_value_name(CheckedMode::Own, declared.ty)?;
+                let expected = self
+                    .types
+                    .checked_value_name(CheckedMode::Own, declared.ty)?;
                 return self.types.reject_reference(atom, &value, &expected);
             }
             if value.expression.ty() != declared.ty {
@@ -1681,11 +1686,7 @@ impl<'unit> Checker<'_, 'unit> {
             // `generic_substitution` reads a source generic's, so both
             // classes cite TYPE-5 at the complete `construct`.
             crate::BuiltinPreludeId::NONE | crate::BuiltinPreludeId::SOME => {
-                let value = self.option_type_argument_with(
-                    check_context,
-                    node,
-                    substitution,
-                )?;
+                let value = self.option_type_argument_with(check_context, node, substitution)?;
                 Constructor::Enum {
                     nominal: self
                         .types
@@ -1694,11 +1695,8 @@ impl<'unit> Checker<'_, 'unit> {
                 }
             }
             crate::BuiltinPreludeId::OK | crate::BuiltinPreludeId::ERR => {
-                let (ok, error) = self.result_type_arguments_with(
-                    check_context,
-                    node,
-                    substitution,
-                )?;
+                let (ok, error) =
+                    self.result_type_arguments_with(check_context, node, substitution)?;
                 Constructor::Enum {
                     nominal: self
                         .types
@@ -1728,12 +1726,10 @@ impl<'unit> Checker<'_, 'unit> {
                     _ => 2,
                 },
             },
-            crate::BuiltinPreludeId::NEXT | crate::BuiltinPreludeId::NEEDS => {
-                Constructor::Enum {
-                    nominal: self.types.prelude_nominal(super::PreludeType::ScanStep)?,
-                    variant: u32::from(id == crate::BuiltinPreludeId::NEEDS),
-                }
-            }
+            crate::BuiltinPreludeId::NEXT | crate::BuiltinPreludeId::NEEDS => Constructor::Enum {
+                nominal: self.types.prelude_nominal(super::PreludeType::ScanStep)?,
+                variant: u32::from(id == crate::BuiltinPreludeId::NEEDS),
+            },
             crate::BuiltinPreludeId::NARROW_ERROR => Constructor::Enum {
                 nominal: self
                     .types
@@ -2001,7 +1997,9 @@ impl<'unit> Checker<'_, 'unit> {
                 .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
             let value = self.check_atom(context, atom, bindings, loop_depth)?;
             if self.types.declarations.is_no_implicit_read(&value) {
-                let expected = self.types.checked_value_name(CheckedMode::Own, declared.ty)?;
+                let expected = self
+                    .types
+                    .checked_value_name(CheckedMode::Own, declared.ty)?;
                 return self.types.reject_reference(atom, &value, &expected);
             }
             if value.expression.ty() != declared.ty {
@@ -2298,16 +2296,26 @@ impl<'unit> TypeContext<'unit> {
                 let nominal = self.nominal(id)?;
                 if let CheckedNominalKind::Box { content, .. } = nominal.kind {
                     let name = if content.is_frozen() { "Frozen" } else { "Box" };
-                    return Ok(Display::applied(name, vec![self.type_display(content.read(), memo)?]));
+                    return Ok(Display::applied(
+                        name,
+                        vec![self.type_display(content.read(), memo)?],
+                    ));
                 }
                 match self.prelude_type(id) {
                     Some(PreludeType::Option(value)) => {
-                        return Ok(Display::applied("Option", vec![self.type_display(value, memo)?]));
+                        return Ok(Display::applied(
+                            "Option",
+                            vec![self.type_display(value, memo)?],
+                        ));
                     }
                     Some(PreludeType::Result(ok, error)) => {
-                        return Ok(Display::applied("Result", vec![
-                            self.type_display(ok, memo)?, self.type_display(error, memo)?,
-                        ]));
+                        return Ok(Display::applied(
+                            "Result",
+                            vec![
+                                self.type_display(ok, memo)?,
+                                self.type_display(error, memo)?,
+                            ],
+                        ));
                     }
                     _ => {}
                 }
@@ -2318,12 +2326,15 @@ impl<'unit> TypeContext<'unit> {
                 {
                     if memo.qualified {
                         name = std::borrow::Cow::Owned(
-                            self.declarations.module_symbol_base(template.declaration, &template.name),
+                            self.declarations
+                                .module_symbol_base(template.declaration, &template.name),
                         );
                     }
                     if substitution.len() > 0
                         && let Some(written) = self.generic_argument_spellings(
-                            &template.generic_parameters, substitution, memo,
+                            &template.generic_parameters,
+                            substitution,
+                            memo,
                         )?
                     {
                         if !memo.qualified {
@@ -2342,23 +2353,40 @@ impl<'unit> TypeContext<'unit> {
                 return Ok(Display::applied(name, arguments));
             }
             CheckedType::Array { element, length } => {
-                return Ok(Display::applied("Array", vec![
-                    self.type_display(self.element_type(element)?, memo)?,
-                    Display::written(self.checked_const_name(length)?),
-                ]));
+                return Ok(Display::applied(
+                    "Array",
+                    vec![
+                        self.type_display(self.element_type(element)?, memo)?,
+                        Display::written(self.checked_const_name(length)?),
+                    ],
+                ));
             }
             CheckedType::KeySet => "KeySet".to_owned(),
             // [PRE-1] `Entries<V>` is written with the value type, and
             // its element is the `Option<V>` each entry is [SHARE-2].
             CheckedType::Entries { element } => {
                 let value = self.entries_value(element)?;
-                return Ok(Display::applied("Entries", vec![self.type_display(value, memo)?]));
+                return Ok(Display::applied(
+                    "Entries",
+                    vec![self.type_display(value, memo)?],
+                ));
             }
             CheckedType::Buffer { element } | CheckedType::Segments { element } => {
-                let name = if matches!(ty, CheckedType::Buffer { .. }) { "Array" } else { "Segments" };
-                return Ok(Display::applied(name, vec![self.type_display(self.element_type(element)?, memo)?]));
+                let name = if matches!(ty, CheckedType::Buffer { .. }) {
+                    "Array"
+                } else {
+                    "Segments"
+                };
+                return Ok(Display::applied(
+                    name,
+                    vec![self.type_display(self.element_type(element)?, memo)?],
+                ));
             }
-            CheckedType::Window { shape, element, capacity } => {
+            CheckedType::Window {
+                shape,
+                element,
+                capacity,
+            } => {
                 let mut args = vec![self.type_display(self.element_type(element)?, memo)?];
                 if let Some(capacity) = capacity {
                     args.push(Display::written(self.checked_const_name(capacity)?));
@@ -2407,10 +2435,12 @@ impl<'unit> TypeContext<'unit> {
             };
             spellings.push(match *argument {
                 super::generics::GenericArgument::Type(ty) => self.type_display(ty, memo)?,
-                super::generics::GenericArgument::Const(value) => TypeDisplay::written(self.checked_const_name(value)?),
-                super::generics::GenericArgument::Function(function) => {
-                    TypeDisplay::written(format!("fn {}", self.function_argument_spelling(function)?))
+                super::generics::GenericArgument::Const(value) => {
+                    TypeDisplay::written(self.checked_const_name(value)?)
                 }
+                super::generics::GenericArgument::Function(function) => TypeDisplay::written(
+                    format!("fn {}", self.function_argument_spelling(function)?),
+                ),
             });
         }
         Ok(Some(spellings))
@@ -2430,7 +2460,9 @@ impl<'unit> TypeContext<'unit> {
             super::behavior::FunctionArgument::Source { reference, .. } => Some(reference),
             super::behavior::FunctionArgument::Parameter(_) => None,
         };
-        if let Some(known) = reference.and_then(|id| self.behavior.spellings.borrow().get(&id).cloned()) {
+        if let Some(known) =
+            reference.and_then(|id| self.behavior.spellings.borrow().get(&id).cloned())
+        {
             return Ok(known);
         }
         if let Some(signature) = self
@@ -2448,7 +2480,10 @@ impl<'unit> TypeContext<'unit> {
             if let Some(id) = reference
                 && self.behavior.unnamed.get() == unnamed
             {
-                self.behavior.spellings.borrow_mut().insert(id, spelling.clone());
+                self.behavior
+                    .spellings
+                    .borrow_mut()
+                    .insert(id, spelling.clone());
             }
             return Ok(spelling);
         }
@@ -2519,10 +2554,20 @@ impl<'unit> TypeContext<'unit> {
             return Ok(name.to_owned());
         }
         Ok(
-            match self
-                .generic_argument_spellings(&template.generic_parameters, &signature.substitution, &mut DisplayMemo::default())?
-            {
-                Some(arguments) => format!("{}::<{}>", name, arguments.iter().map(TypeDisplay::text).collect::<Vec<_>>().join(", ")),
+            match self.generic_argument_spellings(
+                &template.generic_parameters,
+                &signature.substitution,
+                &mut DisplayMemo::default(),
+            )? {
+                Some(arguments) => format!(
+                    "{}::<{}>",
+                    name,
+                    arguments
+                        .iter()
+                        .map(TypeDisplay::text)
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
                 None => name.to_owned(),
             },
         )

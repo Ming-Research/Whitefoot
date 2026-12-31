@@ -6,14 +6,12 @@ mod atomic;
 mod mentions;
 mod separation;
 mod subscript;
-pub(crate) use atomic::{
-    CheckedStateParts, CheckedStateWrite, CheckedTarget, first_rebinding,
-};
+pub(crate) use atomic::{CheckedStateParts, CheckedStateWrite, CheckedTarget, first_rebinding};
 pub(crate) use mentions::{FunctionMentions, expression_children};
 pub(crate) use separation::{
     CheckedArgumentWindow, CheckedCallAccess, CheckedCallOffset, CheckedCallSeparation,
-    CheckedCallStep, CheckedPreservation, CheckedReferenceEvent,
-    CheckedReferenceHolder, CheckedReferencePreservationUse, CheckedSeparation, CheckedSeparationJudgment,
+    CheckedCallStep, CheckedPreservation, CheckedReferenceEvent, CheckedReferenceHolder,
+    CheckedReferencePreservationUse, CheckedSeparation, CheckedSeparationJudgment,
     CheckedSeparationOccasion, EventNames, NamedBinding,
 };
 pub(crate) use subscript::CheckedPlaceSubscript;
@@ -261,9 +259,16 @@ pub(crate) enum CheckedConversionMode {
 impl CheckedConversionMode {
     /// [OP-17] the endpoint domains: wrapping admits integer endpoints only,
     /// and rounding admits any numeric source with a float destination.
-    pub(crate) const fn takes(self, source: CheckedNumericType, destination: CheckedNumericType) -> bool {
+    pub(crate) const fn takes(
+        self,
+        source: CheckedNumericType,
+        destination: CheckedNumericType,
+    ) -> bool {
         const fn integer(endpoint: CheckedNumericType) -> bool {
-            matches!(endpoint, CheckedNumericType::Integer(_) | CheckedNumericType::GenericInteger(_))
+            matches!(
+                endpoint,
+                CheckedNumericType::Integer(_) | CheckedNumericType::GenericInteger(_)
+            )
         }
         match self {
             Self::Wrap => integer(source) && integer(destination),
@@ -635,7 +640,8 @@ impl CheckedMeasure {
             Self::Pages => Self::Length,
             Self::Capacity | Self::Bytes => return None,
         };
-        (self.cell(measured) != MeasureCell::Absent && beside.cell(measured) != MeasureCell::Absent).then_some(beside)
+        (self.cell(measured) != MeasureCell::Absent && beside.cell(measured) != MeasureCell::Absent)
+            .then_some(beside)
     }
 
     /// The [MSR-1] member spelling of this measure: a measure is read as a
@@ -1679,7 +1685,10 @@ impl CheckedSegmentSelect {
     /// `p.len` wherever it is written. A segment's length and, for `all`,
     /// `s.len` are read where the selection forms a reference, which captures
     /// its length, and by no direct access through the selection [OP-4].
-    pub(crate) fn length_read(&self, forms_reference: bool) -> Option<Vec<super::places::PlaceStep>> {
+    pub(crate) fn length_read(
+        &self,
+        forms_reference: bool,
+    ) -> Option<Vec<super::places::PlaceStep>> {
         let mut steps = match self {
             Self::Page(_) => Vec::new(),
             Self::One(_) if forms_reference => vec![self.place_step()],

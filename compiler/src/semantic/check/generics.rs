@@ -32,12 +32,9 @@ use crate::{
 };
 
 use super::super::model::{
-    CheckedConst, CheckedMode, CheckedNominalKind, CheckedType, IntegerType,
-    NominalId,
+    CheckedConst, CheckedMode, CheckedNominalKind, CheckedType, IntegerType, NominalId,
 };
-use super::{
-    CheckStop, Checker, FunctionSignature, FunctionTemplate, PreludeType,
-};
+use super::{CheckStop, Checker, FunctionSignature, FunctionTemplate, PreludeType};
 
 /// [FN-2, PROV-6] the at most one bound a type parameter carries.
 ///
@@ -1158,10 +1155,15 @@ impl<'unit> Checker<'_, 'unit> {
         // call graph by the ordinary effect walk.
         declared_effects.allocates |=
             HEAP_ALLOCATING_PRELUDE_FUNCTIONS.contains(&template.name.as_str());
-        let waits = self.types.declarations.tree.direct_token_with(
-            template.node,
-            crate::TerminalPredicate::Fixed(crate::FixedTerminal::Waits),
-        )?.is_some();
+        let waits = self
+            .types
+            .declarations
+            .tree
+            .direct_token_with(
+                template.node,
+                crate::TerminalPredicate::Fixed(crate::FixedTerminal::Waits),
+            )?
+            .is_some();
         // [MOD-3] functions of different modules may share a name, so a
         // module other than the root prefixes its path; a source bundle's
         // root-module symbols keep their plain names.
@@ -1348,11 +1350,8 @@ impl<'unit> Checker<'_, 'unit> {
         self.install_call_requirements(&mut phase_a)?;
         self.types.form_obligation_records(&mut phase_a)?;
         let callees = self.types.entailment_callees()?;
-        let range_stop = self.judge_symbolic(
-            &mut phase_a,
-            &canonical_generic_signatures,
-            &callees,
-        )?;
+        let range_stop =
+            self.judge_symbolic(&mut phase_a, &canonical_generic_signatures, &callees)?;
         self.analysis.symbolic_functions = phase_a;
         self.types.select_view(concrete_view);
         for (id, allocates) in concrete_allocations {
@@ -1501,9 +1500,7 @@ impl<'unit> Checker<'_, 'unit> {
         let written_list = self.types.declarations.tree.argument_list(node)?;
         // [FN-2] condition 4 refuses the written list itself at
         // the callee, whatever number of arguments it expands to.
-        if template.generic_parameters.is_empty()
-            && written_list.is_some()
-        {
+        if template.generic_parameters.is_empty() && written_list.is_some() {
             let callee = self
                 .types
                 .declarations
@@ -1733,14 +1730,14 @@ impl<'unit> Checker<'_, 'unit> {
                         self.check_const_argument(check_context, written, value, ty)?;
                         GenericArgument::Const(value)
                     }
-                    GenericParameter::Function { .. } => GenericArgument::Function(
-                        self.parse_function_argument(
+                    GenericParameter::Function { .. } => {
+                        GenericArgument::Function(self.parse_function_argument(
                             check_context,
                             source,
                             (argument_rule, site),
                             caller,
-                        )?,
-                    ),
+                        )?)
+                    }
                 },
             };
             match (parameter, value) {
@@ -1788,22 +1785,18 @@ impl<'unit> Checker<'_, 'unit> {
                     }
                     if let GenericBound::Class(required) = bound {
                         let spelling = self.types.declarations.declaration_spelling(declaration)?;
-                        let bound_site = if self.types.declarations.tree.production(node)?
-                            == Production::Call
-                        {
-                            node
-                        } else {
-                            site
-                        };
+                        let bound_site =
+                            if self.types.declarations.tree.production(node)? == Production::Call {
+                                node
+                            } else {
+                                site
+                            };
                         self.types.check_linearity_bound(
                             check_context,
                             &spelling,
                             required,
                             ty,
-                            (
-                                SemanticRule::Fn2,
-                                bound_site,
-                            ),
+                            (SemanticRule::Fn2, bound_site),
                         )?;
                     }
                 }
@@ -2231,8 +2224,13 @@ impl<'unit> TypeContext<'unit> {
                             let _ = write!(text, "{byte:02x}");
                         }
                         #[cfg(test)]
-                        super::behavior::counted::add(|counts| counts.identity_bytes += below.local.len());
-                        self.behavior.identities.borrow_mut().insert(id, text.clone());
+                        super::behavior::counted::add(|counts| {
+                            counts.identity_bytes += below.local.len()
+                        });
+                        self.behavior
+                            .identities
+                            .borrow_mut()
+                            .insert(id, text.clone());
                     }
                     out.push_str(&text);
                 }
@@ -2287,7 +2285,9 @@ impl<'unit> TypeContext<'unit> {
                     // Keep small names and module-qualified declarations readable.
                     // Never substitute a local inventory number into a stable key.
                     let mut text = child.into_string();
-                    if text.len() > 64 && let Some(start) = text.find('<') {
+                    if text.len() > 64
+                        && let Some(start) = text.find('<')
+                    {
                         #[cfg(test)]
                         super::instance_work::add(|c| c.identity_bytes += text.len());
                         let digest = crate::spec::sha256::digest(text.as_bytes());
@@ -2381,9 +2381,7 @@ impl<'unit> TypeContext<'unit> {
         visiting: &mut HashSet<NominalId>,
     ) -> Result<(), CheckStop> {
         use std::fmt::Write as _;
-        if let Some((template_index, substitution)) =
-            self.source_nominal_instance_entry(id)?
-        {
+        if let Some((template_index, substitution)) = self.source_nominal_instance_entry(id)? {
             if ordering {
                 let _ = write!(
                     out,
@@ -2715,32 +2713,77 @@ impl Checker<'_, '_> {
     /// A linked generic boundary can own an aggregate whose representation
     /// is fixed independently of its symbolic parameters. Pointer slots
     /// remain fixed; inline generic payloads do not.
-    pub(super) fn fixed_host_abi_type(&self, mode: CheckedMode, ty: CheckedType) -> Result<bool, CheckStop> {
-        if generic_host_abi_type(mode, ty) { return Ok(true); }
-        if mode != CheckedMode::Own { return Ok(false); }
+    pub(super) fn fixed_host_abi_type(
+        &self,
+        mode: CheckedMode,
+        ty: CheckedType,
+    ) -> Result<bool, CheckStop> {
+        if generic_host_abi_type(mode, ty) {
+            return Ok(true);
+        }
+        if mode != CheckedMode::Own {
+            return Ok(false);
+        }
         self.fixed_host_layout(ty, &mut HashSet::new())
     }
 
-    fn fixed_host_layout(&self, ty: CheckedType, seen: &mut HashSet<CheckedType>) -> Result<bool, CheckStop> {
-        if !seen.insert(ty) { return Ok(true); }
+    fn fixed_host_layout(
+        &self,
+        ty: CheckedType,
+        seen: &mut HashSet<CheckedType>,
+    ) -> Result<bool, CheckStop> {
+        if !seen.insert(ty) {
+            return Ok(true);
+        }
         Ok(match ty {
-            CheckedType::Generic(_) | CheckedType::GenericInt(_) | CheckedType::GenericFloat(_) => false,
+            CheckedType::Generic(_) | CheckedType::GenericInt(_) | CheckedType::GenericFloat(_) => {
+                false
+            }
             CheckedType::Nominal(id) => match &self.types.nominal(id)?.kind {
                 CheckedNominalKind::Struct { fields } => {
-                    for field in fields { if !self.fixed_host_layout(field.ty, seen)? { return Ok(false); } }
+                    for field in fields {
+                        if !self.fixed_host_layout(field.ty, seen)? {
+                            return Ok(false);
+                        }
+                    }
                     true
                 }
                 CheckedNominalKind::Enum { variants } => {
-                    for variant in variants { for field in &variant.fields { if !self.fixed_host_layout(field.ty, seen)? { return Ok(false); } } }
+                    for variant in variants {
+                        for field in &variant.fields {
+                            if !self.fixed_host_layout(field.ty, seen)? {
+                                return Ok(false);
+                            }
+                        }
+                    }
                     true
                 }
-                CheckedNominalKind::Box { .. } | CheckedNominalKind::Shared { .. } | CheckedNominalKind::Opaque => true,
+                CheckedNominalKind::Box { .. }
+                | CheckedNominalKind::Shared { .. }
+                | CheckedNominalKind::Opaque => true,
             },
-            CheckedType::Array { element, length } => length.is_concrete() && self.fixed_host_layout(self.types.element_type(element)?, seen)?,
-            CheckedType::Window { element, capacity: Some(capacity), .. } => capacity.is_concrete() && self.fixed_host_layout(self.types.element_type(element)?, seen)?,
+            CheckedType::Array { element, length } => {
+                length.is_concrete()
+                    && self.fixed_host_layout(self.types.element_type(element)?, seen)?
+            }
+            CheckedType::Window {
+                element,
+                capacity: Some(capacity),
+                ..
+            } => {
+                capacity.is_concrete()
+                    && self.fixed_host_layout(self.types.element_type(element)?, seen)?
+            }
             // Runtime storage owns descriptors, independently of slot layout.
-            CheckedType::Buffer { .. } | CheckedType::Window { capacity: None, .. } | CheckedType::Segments { .. } | CheckedType::Entries { .. } | CheckedType::KeySet => true,
-            CheckedType::Unit | CheckedType::Bool | CheckedType::Integer(_) | CheckedType::Float(_) => true,
+            CheckedType::Buffer { .. }
+            | CheckedType::Window { capacity: None, .. }
+            | CheckedType::Segments { .. }
+            | CheckedType::Entries { .. }
+            | CheckedType::KeySet => true,
+            CheckedType::Unit
+            | CheckedType::Bool
+            | CheckedType::Integer(_)
+            | CheckedType::Float(_) => true,
         })
     }
 }
@@ -2775,23 +2818,40 @@ fn entries_follow_the_value_identity_through_the_option_element() {
     crate::semantic::tests::with_resolved_semantics(
         b"fn sample() -> result: unit pure {\n  return unit;\n}\n",
         |resolved, _| {
-            let declarations = DeclarationInventory::new(resolved).ok().expect("declarations");
+            let declarations = DeclarationInventory::new(resolved)
+                .ok()
+                .expect("declarations");
             let mut types = TypeContext::new(&declarations, crate::VerdictScope::Bundle);
             let symbolic = CheckedType::Generic(crate::DeclarationId::from_index(0).unwrap());
             for seed in [CheckedType::Bool, symbolic] {
                 let mut value = seed;
                 for _ in 0..20 {
-                    let option = types.intern_prelude_nominal(PreludeType::Option(value)).ok().expect("Option");
+                    let option = types
+                        .intern_prelude_nominal(PreludeType::Option(value))
+                        .ok()
+                        .expect("Option");
                     value = CheckedType::Nominal(option);
                 }
-                let entry = types.intern_prelude_nominal(PreludeType::Option(value)).ok().expect("entry");
-                let element = types.intern_element(CheckedType::Nominal(entry)).ok().expect("element");
+                let entry = types
+                    .intern_prelude_nominal(PreludeType::Option(value))
+                    .ok()
+                    .expect("entry");
+                let element = types
+                    .intern_element(CheckedType::Nominal(entry))
+                    .ok()
+                    .expect("element");
                 let entries = CheckedType::Entries { element };
-                assert_eq!(types.concrete_type_identity(entries).ok(), Some(seed != symbolic));
+                assert_eq!(
+                    types.concrete_type_identity(entries).ok(),
+                    Some(seed != symbolic)
+                );
                 if seed != symbolic {
                     let stable = types.stable_type_spelling(value).unwrap();
                     assert_ne!(stable, types.checked_type_name(value).ok().unwrap());
-                    assert_eq!(types.stable_type_spelling(entries).unwrap(), format!("Entries<{stable}>"));
+                    assert_eq!(
+                        types.stable_type_spelling(entries).unwrap(),
+                        format!("Entries<{stable}>")
+                    );
                 }
             }
         },

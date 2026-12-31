@@ -31,7 +31,10 @@ impl TypeDisplay {
             bytes = bytes.saturating_add(2).saturating_add(argument.0.bytes);
         }
         Self(std::sync::Arc::new(Spelling {
-            name, arguments, bytes, digest: Default::default(),
+            name,
+            arguments,
+            bytes,
+            digest: Default::default(),
         }))
     }
 

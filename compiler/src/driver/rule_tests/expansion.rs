@@ -211,8 +211,7 @@ fn work_does_not_grow_with_a_terms_written_size() {
         };
         let source = doubled(&parameter, &twice, [&wrap[0], &wrap[1]]);
         take_expansion_work();
-        let failure =
-            judge(&source).expect_err("the last nine levels pass the limit");
+        let failure = judge(&source).expect_err("the last nine levels pass the limit");
         assert_eq!(failure.rule_id(), Some("FN-12"), "{failure}");
         // The first 97 declarations each meet one list at each doubling
         // level and under 1,024 below them, over arguments of at most five
@@ -304,7 +303,13 @@ impl Modules {
     /// One module's own verdict, or its interface's.
     fn module(&self, module: &str, interface_only: bool) -> Result<(), CompilationFailure> {
         self.with(|graph, inputs| {
-            crate::check_module(graph, inputs, module, interface_only, CompilerLimits::default())
+            crate::check_module(
+                graph,
+                inputs,
+                module,
+                interface_only,
+                CompilerLimits::default(),
+            )
         })
     }
 }
@@ -544,8 +549,8 @@ fn the_limit_keeps_the_cycles_order_beside_a_delayed_name() {
         .to_owned();
     let nine = levels(9).join("\n");
     for (items, rule) in [(deepen, "FN-6"), (nine, "FN-12")] {
-        let failure = judge(&format!("{items}{delayed}{MAIN}"))
-            .expect_err("each program has two faults");
+        let failure =
+            judge(&format!("{items}{delayed}{MAIN}")).expect_err("each program has two faults");
         assert_eq!(failure.rule_id(), Some(rule), "{failure}");
     }
 }
@@ -605,14 +610,16 @@ fn every_foreign_declaration_a_judgment_reaches_is_read() {
     });
 }
 
-
 #[test]
 fn nominal_work_within_the_limit() {
     let counts = [6, 7, 8].map(|depth| {
         let interface = structs(depth).trim_end().to_owned() + "\n";
         let modules = Modules::new(
             GRAPH,
-            &[("data/module.wfm", &interface), ("main.wf", MAIN.trim_start())],
+            &[
+                ("data/module.wfm", &interface),
+                ("main.wf", MAIN.trim_start()),
+            ],
         );
         take_expansion_work();
         crate::semantic::instance_work::take();
@@ -625,7 +632,8 @@ fn nominal_work_within_the_limit() {
     for pair in counts.windows(2) {
         let (small, large) = (pair[0], pair[1]);
         assert!(
-            small.buckets > 0 && large.buckets <= 3 * small.buckets
+            small.buckets > 0
+                && large.buckets <= 3 * small.buckets
                 && large.shapes <= 3 * small.shapes
                 && large.pairs <= 3 * small.pairs
                 && large.probes <= 3 * small.probes
@@ -670,7 +678,10 @@ fn repeated_state_order_ledger_and_receipts_stay_shared() {
         assert!(reused > 0 && kept.missed.lock().unwrap().is_empty());
         let changed = repeated_leaf(depth, "u16", body);
         kept.check(&changed).0.expect("the changed state checks");
-        assert!(!kept.missed.lock().unwrap().is_empty(), "the changed instance needs a new analysis");
+        assert!(
+            !kept.missed.lock().unwrap().is_empty(),
+            "the changed instance needs a new analysis"
+        );
         work
     });
     for (before, after) in [
@@ -682,7 +693,10 @@ fn repeated_state_order_ledger_and_receipts_stay_shared() {
         (small.receipt_nodes, large.receipt_nodes),
         (small.receipt_bytes, large.receipt_bytes),
     ] {
-        assert!(before > 0 && after > 0 && after <= 3 * before, "{small:?} {large:?}");
+        assert!(
+            before > 0 && after > 0 && after <= 3 * before,
+            "{small:?} {large:?}"
+        );
     }
 }
 
@@ -701,14 +715,24 @@ fn repeated_frozen_content_reports_only_the_first_forbidden_path() {
         assert_eq!(failure.rule_id(), Some("SHARE-1"), "{failure}");
         assert_eq!(cited, "T");
         let text = failure.to_string();
-        assert!(text.contains("Pair<") && text.contains(&".left".repeat(depth)), "{text}");
+        assert!(
+            text.contains("Pair<") && text.contains(&".left".repeat(depth)),
+            "{text}"
+        );
         assert_eq!(accepted.path_intermediate, 0);
         [
-            accepted.frozen_visits, refused.frozen_visits, refused.path_bytes,
-            refused.path_nodes, refused.path_intermediate, text.len(),
+            accepted.frozen_visits,
+            refused.frozen_visits,
+            refused.path_bytes,
+            refused.path_nodes,
+            refused.path_intermediate,
+            text.len(),
         ]
     });
     for (before, after) in small.into_iter().zip(large) {
-        assert!(before > 0 && after > 0 && after <= 3 * before, "{small:?} {large:?}");
+        assert!(
+            before > 0 && after > 0 && after <= 3 * before,
+            "{small:?} {large:?}"
+        );
     }
 }
