@@ -335,7 +335,7 @@ private theorem more {inv : Inventory} {t : Ty} {x : RStep} {rest : List EffStep
   obtain ⟨some_, spelt⟩ := ih u ys _ got
   refine ⟨fun _ => List.cons_ne_nil _ _, ?_⟩
   rw [eq, ← spelt]
-  cases p with
+  cases n with
   | false => rfl
   | true =>
     rw [ite_eq_left rfl, ite_eq_left rfl, List.dropLast_cons_of_ne_nil (some_ rfl), List.flatMap_cons, List.append_assoc]
@@ -506,7 +506,7 @@ theorem suffixes : ∀ (ss : List Tree), (∀ n ∈ ss, Shapes (.ref "epsuffix")
     obtain ⟨es, all, text, clear, joins, every⟩ := suffixes ss (fun n h => sh n (List.mem_cons_of_mem _ h))
       (fun n h => v n (List.mem_cons_of_mem _ h))
     refine ⟨e :: es, ?_, ?_, ?_, ?_, ?_⟩
-    · simp [List.filter_cons, prod, all]
+    · simp [prod, all]
     · rw [Tree.tokensList, List.map_append, words, text, List.flatMap_cons]
     · rw [List.flatMap_cons]
       exact fun h => (List.mem_append.mp h).elim free clear
@@ -560,10 +560,10 @@ theorem line {n : Tree} (sh : Shapes (.ref "effect") [n]) (v : Valid n) : ∃ l,
     · exact ⟨.writes, t, l, rfl, fixed (under v List.mem_cons_self) ok (by decide +kernel) (by decide), h⟩
   obtain ⟨c, t, _, rfl, word_, h⟩ := start
   obtain ⟨o, _, rfl, ho, h⟩ := seq_term h
-  obtain ⟨_, _, rfl, hp, h⟩ := inv_seqCons h
+  obtain ⟨_, _, rfl, hp, last⟩ := inv_seqCons h
   obtain ⟨_, ps, rfl, _, _⟩ := inv_ref hp
-  obtain ⟨z, _, rfl, hz, h⟩ := seq_term h
-  obtain rfl := inv_seqNil h
+  obtain ⟨z, _, rfl, hz, last⟩ := seq_term last
+  obtain rfl := inv_seqNil last
   have inner := rhs hp (e := .seq [r "epbase", .star (r "epsuffix")]) (by decide +kernel)
   obtain ⟨_, ss, rfl, hb, hs⟩ := inv_seqCons inner
   obtain ⟨_, bs, rfl, _, _⟩ := inv_ref hb
@@ -842,18 +842,18 @@ private theorem rowGrammar : ∀ q ∈ rowProductions,
       (refsE e).all fun q' => q' == "epsuffix" || rowProductions.contains q') = true := by
   decide +kernel
 
-private theorem inert (m : Mode) (i : Nat) (a : Around) {t : Tok} (h : t.shape = .lower ∨ t.shape = .punct) :
+private theorem inert (m : Header.Mode) (i : Nat) (a : Around) {t : Tok} (h : t.shape = .lower ∨ t.shape = .punct) :
     (rewrite m.setting i a (.leaf t)).toks.map token = [token t] := by
   have eq := leaf (some m) 0 h
   simpa [emit, rewrite] using eq
 
-private theorem through (m : Mode) (i : Nat) (a : Around) {q : String} (hq : q ∈ rowProductions) (ks : List Tree) :
+private theorem through (m : Header.Mode) (i : Nat) (a : Around) {q : String} (hq : q ∈ rowProductions) (ks : List Tree) :
     ∃ b, rewrite m.setting (i + 1) a (.node q ks) = Out.join (ks.map (rewrite m.setting i b)) := by
   refine ⟨if clauseProductions.contains q then { a with clause := true } else a, ?_⟩
   simp only [rowProductions, List.mem_cons, List.not_mem_nil, or_false] at hq
   rcases hq with rfl | rfl | rfl | rfl <;> simp [rewrite]
 
-theorem kept (m : Mode) : ∀ (i : Nat) (a : Around) (n : Tree), n.prod = "epsuffix" ∨ n.prod ∈ rowProductions →
+theorem kept (m : Header.Mode) : ∀ (i : Nat) (a : Around) (n : Tree), n.prod = "epsuffix" ∨ n.prod ∈ rowProductions →
     Shapes (.ref n.prod) [n] → Valid n → (rewrite m.setting i a n).toks.map token = n.tokens.map token := by
   intro i
   induction i with
@@ -899,7 +899,7 @@ theorem kept (m : Mode) : ∀ (i : Nat) (a : Around) (n : Tree), n.prod = "epsuf
         · exact .inl (eq_of_beq same)
         · exact .inr (List.contains_iff_mem.mp listed)
 
-theorem emit_row (m : Option Mode) (i : Nat) {ks : List Tree} (sh : Shapes (.ref "effects") [.node "effects" ks])
+theorem emit_row (m : Option Header.Mode) (i : Nat) {ks : List Tree} (sh : Shapes (.ref "effects") [.node "effects" ks])
     (v : Valid (.node "effects" ks)) : emit m i (.node "effects" ks) = (Tree.node "effects" ks).tokens.map token := by
   cases m with
   | none => rfl
@@ -921,7 +921,7 @@ private theorem stopped : ∀ (ws tail : List Word), (∃ w ∈ ws, Keyword w) �
         rcases List.mem_cons.mp hx with rfl | hx
         · exact absurd (List.contains_iff_mem.mpr hk) key
         · exact ⟨x, hx, hk⟩
-      simp only [List.cons_append, marks, key, stopped ws tail rest, ↓reduceIte]
+      simp only [List.cons_append, marks, key, stopped ws tail rest]
 
 /-- A scan that goes on past some words met no keyword of a row there. -/
 theorem before {ws : List Word} {ns : List (Option String)} (g : Gives ws ns) : ∀ w ∈ ws, ¬ Keyword w := by
@@ -947,7 +947,7 @@ private theorem front_cut : ∀ (a b x y : List Word), (∀ w ∈ a, ¬ Keyword 
     front_cut a b x y (fun z m => ha z (List.mem_cons_of_mem _ m)) (fun z m => hb z (List.mem_cons_of_mem _ m)) hx hy
       (List.cons.inj h).2
 
-private theorem headed (m : Option Mode) (i : Nat) {q : String} (hq : q = "contract_block" ∨ q = "doc") {t : Tok}
+private theorem headed (m : Option Header.Mode) (i : Nat) {q : String} (hq : q = "contract_block" ∨ q = "doc") {t : Tok}
     (lo : t.shape = .lower) (l : List Tree) :
     ∃ rest, emit m (i + 1) (.node q (.leaf t :: l)) = token t :: rest := by
   cases m with
@@ -958,7 +958,7 @@ private theorem headed (m : Option Mode) (i : Nat) {q : String} (hq : q = "contr
     rcases hq with rfl | rfl <;> simp [emit, rewrite, Out.join, out]
 
 /-- No word after a row is the comma that would continue it. -/
-theorem after (m : Option Mode) (i : Nat) {ks : List Tree} (sh : Shapes afterShape ks) (v : ∀ n ∈ ks, Valid n) :
+theorem after (m : Option Header.Mode) (i : Nat) {ks : List Tree} (sh : Shapes afterShape ks) (v : ∀ n ∈ ks, Valid n) :
     ((ks.flatMap (emit m (i + 1))).map Prod.snd).head? ≠ some "," := by
   have leafHead : ∀ {t : Tok} {l : List Tree} {s : String} {shape : Shape}, token t = (shape, s) →
       (shape = .lower ∨ shape = .punct) → s ≠ "," →
@@ -977,14 +977,14 @@ theorem after (m : Option Mode) (i : Nat) {ks : List Tree} (sh : Shapes afterSha
     obtain ⟨more, head⟩ := headed m i hq (congrArg Prod.fst eq) rest
     rw [List.flatMap_cons, head, eq]
     exact fun h => ne (Option.some.inj h)
-  obtain ⟨a, _, rfl, ha, sh⟩ := inv_seqCons sh
+  obtain ⟨a, _, rfl, ha, sb⟩ := inv_seqCons sh
   rcases inv_opt ha with rfl | ha
-  swap
+  rotate_left
   · obtain ⟨t, rfl, ok⟩ := inv_term ha
     exact leafHead (fixed (sh := .lower) (v _ (by simp)) ok (by decide +kernel) (by decide)) (.inl rfl) (by decide)
-  obtain ⟨b, _, rfl, hb, sh⟩ := inv_seqCons sh
+  obtain ⟨b, _, rfl, hb, sc⟩ := inv_seqCons sb
   rcases inv_opt hb with rfl | hb
-  swap
+  rotate_left
   · obtain ⟨_, cs, rfl, _, _⟩ := inv_ref hb
     have inner := rhs hb (e := .seq [k "contract", k "{", .star (r "contract_define"), .star (r "requires_clause"),
       .star (r "ensures_clause"), k "}"]) (by decide +kernel)
@@ -992,8 +992,8 @@ theorem after (m : Option Mode) (i : Nat) {ks : List Tree} (sh : Shapes afterSha
     refine nodeHead (.inl rfl) (s := "contract") (by decide) ⟨t, rest, rfl, ?_⟩
     exact fixed (under (v (.node "contract_block" (.leaf t :: rest)) (by simp)) List.mem_cons_self) ok
       (by decide +kernel) (by decide)
-  obtain ⟨c, _, rfl, hc, sh⟩ := inv_seqCons sh
-  obtain rfl := inv_seqNil sh
+  obtain ⟨c, _, rfl, hc, none_⟩ := inv_seqCons sc
+  obtain rfl := inv_seqNil none_
   obtain ⟨e, he, hc⟩ := inv_alt hc
   simp only [List.mem_cons, List.not_mem_nil, or_false] at he
   rcases he with rfl | rfl | rfl
@@ -1009,7 +1009,7 @@ theorem after (m : Option Mode) (i : Nat) {ks : List Tree} (sh : Shapes afterSha
     exact leafHead (fixed (sh := .punct) (v _ (by simp)) ok (by decide +kernel) (by decide)) (.inr rfl) (by decide)
 
 /-- The stream of a declaration, divided at its row. -/
-theorem divided (m : Option Mode) (w : Where) {ks : List Tree} (v : Valid (.node "fn_decl" ks))
+theorem divided (m : Option Header.Mode) (w : Where) {ks : List Tree} (v : Valid (.node "fn_decl" ks))
     (h : Shapes (.ref "fn_decl") [.node "fn_decl" ks]) :
     let n := Tree.node "fn_decl" ks
     (m = none → (stream m n).head? = some (.punct, "(")) →

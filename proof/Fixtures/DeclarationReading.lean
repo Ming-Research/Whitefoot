@@ -93,9 +93,11 @@ def pathName : SourceProgram :=
 def casesToRead := [constants, twice, generic, contracts, rows, mutual_, counting "5_u64" "3_u64", carrying "4_u64", sep,
   shifted "ishr.wrap", outside, goodCopy, dup, badMove, doubles, tooBig, collision, indexed, sliced, pathName]
 
+-- `indexed` names a constant in its row. EFF-1 refuses it (`Review2428.lean`),
+-- and the row is still read as it is written.
 #guard casesToRead.map probe == List.replicate 12 [] ++
   [["signatures", "keys", "entry"], ["used"], ["fieldNames", "variantNames"], ["constants"],
-   ["atParameters"], ["writes", "reads"], ["placed"], ["constNames"]]
+   ["atParameters"], [], ["placed"], ["constNames"]]
 
 -- Unsupported relation terms must leave a diagnostic in the ordinary read.
 def badContract := extra "fn f(x: u8) -> r: unit pure contract {\n  requires move x == x;\n} {\n  return unit;\n}"
