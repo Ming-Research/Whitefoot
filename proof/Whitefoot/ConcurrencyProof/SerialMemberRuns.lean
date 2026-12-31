@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.SerialMemberOwed
-import Whitefoot.ConcurrencyProof.SerialOutside
+module
+
+public import Whitefoot.ConcurrencyProof.SerialMemberOwed
+public import Whitefoot.ConcurrencyProof.SerialOutside
 
 /-!
 # The two runs beside a step of the running member
@@ -16,6 +18,9 @@ the member alone (`outer_acts`). So the cells and the copies of the members
 that completed hold what they held (`alike`), and the site stays open
 (`open_after`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.SerialMemberRuns
 

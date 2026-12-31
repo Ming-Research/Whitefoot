@@ -1,10 +1,12 @@
-import Whitefoot.DescribeProof.AlikeContents
-import Whitefoot.DescribeProof.StartedCalls
-import Whitefoot.StateProof.Extend.Join
-import Whitefoot.StateProof.Header
-import Whitefoot.StateProof.Header.Binder
-import Whitefoot.StateProof.Join
-import Whitefoot.StateProof.Measures
+module
+
+public import Whitefoot.DescribeProof.AlikeContents
+public import Whitefoot.DescribeProof.StartedCalls
+public import Whitefoot.StateProof.Extend.Join
+public import Whitefoot.StateProof.Header
+public import Whitefoot.StateProof.Header.Binder
+public import Whitefoot.StateProof.Join
+public import Whitefoot.StateProof.Measures
 
 /-!
 # The versions follow the store over a transfer (part L8, #2024)
@@ -27,6 +29,9 @@ transfer leads to (`versions_step`).
   overlays the entering version with what the store holds at the places the
   loop changes. Over a back edge the last case is `HeaderPartsFollow`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

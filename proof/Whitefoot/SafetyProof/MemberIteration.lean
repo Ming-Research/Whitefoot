@@ -1,8 +1,13 @@
-import Whitefoot.DescribeProof.ClauseReads.RootsSites
-import Whitefoot.SafetyProof.MemberLayers
-import Whitefoot.SafetyProof.MemberArguments
-import Whitefoot.DescribeProof.RootTypes.Placed
-import Whitefoot.ConcurrencyProof.OwedEdges
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.RootsSites
+public import Whitefoot.SafetyProof.MemberLayers
+public import Whitefoot.SafetyProof.MemberArguments
+public import Whitefoot.DescribeProof.RootTypes.Placed
+public import Whitefoot.ConcurrencyProof.OwedEdges
+
+@[expose] public section
+
 
 namespace Kernel.MemberEntry
 open CallProof DescribeProof.Formed

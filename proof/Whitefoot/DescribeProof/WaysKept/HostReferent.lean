@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.WaysKept.BelowArgument
-import Whitefoot.DescribeProof.WaysKept.HostLayout
-import Whitefoot.DescribeProof.WaysKept.ReturnedParts
+module
+
+public import Whitefoot.DescribeProof.WaysKept.BelowArgument
+public import Whitefoot.DescribeProof.WaysKept.HostLayout
+public import Whitefoot.DescribeProof.WaysKept.ReturnedParts
 
 /-!
 # Contents of a surviving reference after a host call [HOST-2, TYPE-12]
@@ -10,6 +12,9 @@ there. A write above a target of a surviving reference is at the target. Those
 below it lie at the ends of steps of its type, so the value they leave there
 has that type too.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.WaysKept
 

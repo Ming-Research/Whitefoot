@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Forms.AtomicStops
-import Whitefoot.DescribeProof.Forms.WaitingOrigin
+module
+
+public import Whitefoot.DescribeProof.Forms.AtomicStops
+public import Whitefoot.DescribeProof.Forms.WaitingOrigin
 
 /-!
 # The acts of an atomic statement's opening edge (part L8, #2123)
@@ -9,6 +11,9 @@ handle, then opens the state of each object the statement names, one after
 another (`ObjectOpening`), and the guard's acts follow. The edge also records which
 versions name the states it opens.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

@@ -1,4 +1,6 @@
-import Whitefoot.StateProof.Growing
+module
+
+public import Whitefoot.StateProof.Growing
 
 /-!
 # The value a referent read takes from a state (shared by pieces 4b and 9b)
@@ -20,6 +22,9 @@ follows the read's path (`Follows`). Two contents with the same observation
 along a path have the same part at the path's end (`follows_walk`), and so do
 two contents a range selects (`follows_slot`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

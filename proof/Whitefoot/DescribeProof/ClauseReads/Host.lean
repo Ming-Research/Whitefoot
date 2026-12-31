@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.ClauseReads.Return
-import Whitefoot.DescribeProof.ClauseReads.Declared
-import Whitefoot.DescribeProof.EntryRows
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.Return
+public import Whitefoot.DescribeProof.ClauseReads.Declared
+public import Whitefoot.DescribeProof.EntryRows
 
 /-!
 # The reads of a host call's return
@@ -8,6 +10,9 @@ import Whitefoot.DescribeProof.EntryRows
 The executed row identifies the host instance. Its declaration supplies
 only written postconditions, and none of their reads selects a referent.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ClauseReads
 

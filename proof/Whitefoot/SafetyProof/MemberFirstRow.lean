@@ -1,8 +1,13 @@
-import Whitefoot.OwnProofs.RowPrefixPositions
-import Whitefoot.ConcurrencyProof.StorePut
-import Whitefoot.SafetyProof.SourceBirth
-import Whitefoot.ConcurrencyProof.ReplayKeep
-import Whitefoot.OwnProofs.RowSteps
+module
+
+public import Whitefoot.OwnProofs.RowPrefixPositions
+public import Whitefoot.ConcurrencyProof.StorePut
+public import Whitefoot.SafetyProof.SourceBirth
+public import Whitefoot.ConcurrencyProof.ReplayKeep
+public import Whitefoot.OwnProofs.RowSteps
+
+@[expose] public section
+
 
 namespace Kernel.MemberEntry
 open CallProof

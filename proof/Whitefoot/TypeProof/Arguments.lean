@@ -1,7 +1,9 @@
-import Whitefoot.TypeProof.SelectedArguments
-import Whitefoot.TypeProof.Subst
-import Whitefoot.TypeProof.ArgumentEncoding
-import Whitefoot.TypeProof.ArgumentProjection
+module
+
+public import Whitefoot.TypeProof.SelectedArguments
+public import Whitefoot.TypeProof.Subst
+public import Whitefoot.TypeProof.ArgumentEncoding
+public import Whitefoot.TypeProof.ArgumentProjection
 
 /-! # Generic argument laws
 
@@ -9,6 +11,9 @@ FN-2 numbers the expanded header in two ways. The number of earlier
 parameters of a kind is both its substitution index and its position
 in the corresponding column of the actual arguments.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.L3
 
@@ -214,7 +219,7 @@ private theorem type_at {xs : List Argument} {j : Nat} {b : Argument}
   cases h : (typeParts xs)[j]? <;> simp [h] at eq
   exact eq.symm
 
-private def constPart : Argument → Option CArg
+def constPart : Argument → Option CArg
   | .constant c => some c
   | _ => none
 

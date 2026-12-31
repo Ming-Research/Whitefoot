@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Expressions.UpdateArguments
+module
+
+public import Whitefoot.DescribeProof.Expressions.UpdateArguments
 
 /-!
 # An operation stops while evaluating arguments (#2154)
@@ -9,6 +11,9 @@ target of an update the row can also be run up to its call directly.
 The latter test uses the row's store, even where the acts kept the
 target that the row took.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CallTaken
 

@@ -1,7 +1,12 @@
-import Whitefoot.StateProof.Header.Binder
-import Whitefoot.StateProof.Edges
-import Whitefoot.DescribeProof.RootTypes.Placed
-import Whitefoot.SourceSites
+module
+
+public import Whitefoot.StateProof.Header.Binder
+public import Whitefoot.StateProof.Edges
+public import Whitefoot.DescribeProof.RootTypes.Placed
+public import Whitefoot.SourceSites
+
+@[expose] public section
+
 
 namespace Kernel.MemberEntry
 open StateProof StateProof.HeaderBinder

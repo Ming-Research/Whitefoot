@@ -1,9 +1,11 @@
-import Whitefoot.OperandIntervals
-import Whitefoot.SiteTypes
-import Whitefoot.Prelude.Boundary
-import Whitefoot.StateReading
-import Whitefoot.StateJudgments
-import Whitefoot.Certificate
+module
+
+public import Whitefoot.OperandIntervals
+public import Whitefoot.SiteTypes
+public import Whitefoot.Prelude.Boundary
+public import Whitefoot.StateReading
+public import Whitefoot.StateJudgments
+public import Whitefoot.Certificate
 
 /-!
 # The state a member of an overlap site is judged in (PAR-1, PAR-2)
@@ -41,6 +43,9 @@ of [PRF-2] in `SiteJudges.lean`.
 fields and carried clauses. It shares the expression reader with
 `SecondCaseState.lean`. The functions' effect rows come from the source.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,6 +1,9 @@
-import Whitefoot.SyntaxProof.Shared
-import Whitefoot.SyntaxProof.LoweringNames
-import Std.Data.String.ToNat
+module
+
+import all Init.Data.String.Defs
+public import Whitefoot.SyntaxProof.Shared
+public import Whitefoot.SyntaxProof.LoweringNames
+public import Std.Data.String.ToNat
 
 /-!
 # The proof that the lowering keeps the derivations
@@ -10,6 +13,9 @@ the lowered grammar's trees of it. It takes no other statement as a premise.
 `research/investigations/spec-redesign/LEAN-L2.md`, "The pieces of the
 proofs", names every piece's statements and premises.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.OwnWriteTyped
-import Whitefoot.DescribeProof.HeldReferences.Given
+module
+
+public import Whitefoot.DescribeProof.OwnWriteTyped
+public import Whitefoot.DescribeProof.HeldReferences.Given
 
 /-!
 # The references an act makes
@@ -8,6 +10,9 @@ A reference value that an act forms, of a root's path (`named_form`, `named_form
 of what another reference refers to (`named_refPart`, `named_slice`), selects one target
 and is settled, where the reference it is taken of is.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

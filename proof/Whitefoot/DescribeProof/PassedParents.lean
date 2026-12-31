@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Expressions.LaterReads
-import Whitefoot.DescribeProof.PassedLive
+module
+
+public import Whitefoot.DescribeProof.Expressions.LaterReads
+public import Whitefoot.DescribeProof.PassedLive
 
 /-!
 # What a reference is taken of is live (part L8, #2162)
@@ -11,6 +13,9 @@ same statement formed. Of the second, `State.temporariesKept` says that no act
 between can have ended it (`kept_split`), so it is live by the act that formed it
 (`parent_live`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.PassedLive
 

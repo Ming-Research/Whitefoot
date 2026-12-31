@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.HeldLive
-import Whitefoot.ConcurrencyProof.MemberOrdinaryData
+module
+
+public import Whitefoot.ConcurrencyProof.HeldLive
+public import Whitefoot.ConcurrencyProof.MemberOrdinaryData
 
 /-! # Context boundaries on a path
 
@@ -9,6 +11,9 @@ context there. To compare a saved selection with a later write, use the
 context boundaries at the endpoint for both. The first induction below
 establishes persistence of the records independently of this choice.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.Ordinary
 

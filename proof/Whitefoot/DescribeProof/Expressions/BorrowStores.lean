@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.Forms.Taken
-import Whitefoot.ConcurrencyProof.MemberPlaceFrame
-import Whitefoot.ConcurrencyProof.ReplayEdits
-import Whitefoot.OwnProofs.EntryKeySets
+module
+
+public import Whitefoot.DescribeProof.Forms.Taken
+public import Whitefoot.ConcurrencyProof.MemberPlaceFrame
+public import Whitefoot.ConcurrencyProof.ReplayEdits
+public import Whitefoot.OwnProofs.EntryKeySets
 
 /-!
 # The target of a borrow at a binding (#2182)
@@ -13,6 +15,9 @@ a part move this can be a different store from the one left by the walk of
 the acts. Removing a value can lose places, but cannot create one. Keep
 this implication through the three changes of store in #2124.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

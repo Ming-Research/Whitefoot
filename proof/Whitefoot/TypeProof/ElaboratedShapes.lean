@@ -1,10 +1,15 @@
-import Whitefoot.TypeProof.BindingApplications
+module
+
+public import Whitefoot.TypeProof.BindingApplications
 
 /-! # A full type has its written shape
 
 The shape reader and the complete reader follow the same items. A written
 type's elaboration therefore differs from its shape only by the function
 arguments its nominals hold. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3
 

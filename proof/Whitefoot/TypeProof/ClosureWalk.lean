@@ -1,6 +1,8 @@
-import Whitefoot.TypeProof.Closure
-import Whitefoot.TypeProof.Instances
-import Whitefoot.TypeProof.ReadCongruence
+module
+
+public import Whitefoot.TypeProof.Closure
+public import Whitefoot.TypeProof.Instances
+public import Whitefoot.TypeProof.ReadCongruence
 
 /-! # The breadth-first walk of concrete calls (L3, piece 14.2)
 
@@ -10,14 +12,17 @@ remaining positions. The list already includes every call of the first
 test in `BreadthFirst` select the same batch, in the same order.
 -/
 
+@[expose] public section
+
+
 namespace Kernel
 open Modules (DeclRef Inst Params)
 open L3
 
 namespace ClosureWalk
 
-private abbrev Row := Inst × Option Nat
-private abbrev entryKey (r : DeclRef) : Inst := ⟨r, [], []⟩
+abbrev Row := Inst × Option Nat
+abbrev entryKey (r : DeclRef) : Inst := ⟨r, [], []⟩
 
 private theorem snoc {α : Type} {edge : α → α → Prop} {a b c : α}
     (w : Walk edge a b) (last : edge b c) : Walk edge a c := by
@@ -25,13 +30,13 @@ private theorem snoc {α : Type} {edge : α → α → Prop} {a b c : α}
   | refl => exact .next _ _ _ last (.refl _)
   | next x y _ e _ ih => exact .next x y c e (ih last)
 
-private def targets (next : Inst → List Inst) (vs : List Row) :=
+def targets (next : Inst → List Inst) (vs : List Row) :=
   vs.flatMap fun v => next v.1
 
-private def fresh (vs : List Row) (xs : List Inst) :=
+def fresh (vs : List Row) (xs : List Inst) :=
   xs.filter fun i => !(vs.any fun v => v.1 == i)
 
-private def children (c : Nat) (xs : List Inst) : List Row :=
+def children (c : Nat) (xs : List Inst) : List Row :=
   xs.map fun i => (i, some c)
 
 private theorem child_keys (vs : List Row) (c : Nat) (xs : List Inst) :
@@ -49,11 +54,11 @@ private theorem mem_fresh (vs : List Row) (xs : List Inst) (i : Inst) :
     i ∈ fresh vs xs ↔ i ∈ xs ∧ i ∉ vs.map Prod.fst := by
   rw [fresh, List.mem_filter, unseen]
 
-private def batch (next : Inst → List Inst) (r : DeclRef) (vs : List Row) :
+def batch (next : Inst → List Inst) (r : DeclRef) (vs : List Row) :
     Nat × Row → List Row := fun (k, v) =>
   children k ((next v.1).filter fun i => i != entryKey r && !(targets next (vs.take k)).contains i)
 
-private def replay (next : Inst → List Inst) (r : DeclRef) (vs : List Row) :=
+def replay (next : Inst → List Inst) (r : DeclRef) (vs : List Row) :=
   (Modules.indexed vs).flatMap (batch next r vs)
 
 /-- A new caller cannot affect the test made at any earlier position. -/
@@ -74,12 +79,12 @@ private theorem replay_append (next : Inst → List Inst) (r : DeclRef) (xs : Li
   rw [replay, idx, List.flatMap_append, same]
   simp [batch, List.take_append_of_le_length (Nat.le_refl xs.length)]
 
-private def Parents (next : Inst → List Inst) (vs : List Row) : Prop :=
+def Parents (next : Inst → List Inst) (vs : List Row) : Prop :=
   ∀ (k : Nat) i parent, vs[k]? = some (i, some parent) →
     parent < k ∧ ∃ j, (vs[parent]?).map Prod.fst = some j ∧ i ∈ next j ∧
       ∀ h x, h < parent → (vs[h]?).map Prod.fst = some x → i ∉ next x
 
-private structure Inv (next : Inst → List Inst) (r : DeclRef) (c : Nat) (vs : List Row) : Prop where
+structure Inv (next : Inst → List Inst) (r : DeclRef) (c : Nat) (vs : List Row) : Prop where
   head : vs.head? = some (entryKey r, none)
   unique : (vs.map Prod.fst).Nodup
   parents : Parents next vs
@@ -244,7 +249,7 @@ private theorem run (pr : Params) (p : Modules.Program) (r : DeclRef) (fuel : Na
     rw [Nat.zero_add] at lt
     exact lt
 
-private theorem Inv.closed (inv : Inv next r vs.length vs) :
+theorem Inv.closed (inv : Inv next r vs.length vs) :
     ∀ i ∈ vs.map Prod.fst, ∀ j ∈ next i, j ∈ vs.map Prod.fst := by
   intro i hi j hj
   obtain ⟨w, hw, rfl⟩ := List.mem_map.mp hi
@@ -252,7 +257,7 @@ private theorem Inv.closed (inv : Inv next r vs.length vs) :
   rw [List.take_length]
   exact .inr (List.mem_flatMap.mpr ⟨w, hw, hj⟩)
 
-private theorem Inv.breadthFirst (inv : Inv next r vs.length vs) : BreadthFirst next r vs := by
+theorem Inv.breadthFirst (inv : Inv next r vs.length vs) : BreadthFirst next r vs := by
   have order := inv.order
   rw [List.take_length] at order
   exact ⟨inv.head, inv.unique, inv.parents, order⟩
@@ -317,7 +322,7 @@ The cache is only defined on the walk. Each use of successors in the
 report stays on that list, including both searches for mutual reachability.
 -/
 
-private def cached (next : Inst → List Inst) (xs : List Inst) (i : Inst) :=
+def cached (next : Inst → List Inst) (xs : List Inst) (i : Inst) :=
   ((xs.map fun x => (x, (next x).filter xs.contains)).lookup i).getD []
 
 private theorem lookup_map (f : Inst → List Inst) (xs : List Inst) (i : Inst) (hi : i ∈ xs) :
@@ -356,7 +361,7 @@ private theorem requires_eq (agree : ∀ i ∈ xs, f i = g i) (users : List Inst
     rw [List.foldl_cons, List.foldl_cons, same]
     exact ih _
 
-private def grow (f : Inst → List Inst) (xs s : List Inst) (_ : Nat) :=
+def grow (f : Inst → List Inst) (xs s : List Inst) (_ : Nat) :=
   Modules.dedup (s ++ s.flatMap fun i => (f i).filter xs.contains)
 
 private theorem grow_eq (agree : ∀ i ∈ xs, f i = g i) (ns : List Nat) (s : List Inst)

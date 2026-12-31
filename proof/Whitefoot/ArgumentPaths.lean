@@ -1,6 +1,8 @@
-import Whitefoot.ReadyArrivals
-import Whitefoot.Realize
-import Whitefoot.ViewsAgree
+module
+
+public import Whitefoot.ReadyArrivals
+public import Whitefoot.Realize
+public import Whitefoot.ViewsAgree
 
 /-!
 # What an activation keeps of the paths it was passed [EFF-5, REF-1]
@@ -26,6 +28,9 @@ The caller may have gone on, or ended, since the call. Its references are read
 as they were at the call and every other root in the present store
 (`Store.recall`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

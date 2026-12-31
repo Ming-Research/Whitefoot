@@ -1,4 +1,6 @@
-import Whitefoot.SyntaxProof.WorkedChars
+module
+
+public import Whitefoot.SyntaxProof.WorkedChars
 
 /-!
 # What the kernel checks of a literal record mean
@@ -11,6 +13,9 @@ lower word a line begins with is the test a choice over a record's words
 gives, and a record whose segments each form, pass terminal membership and
 derive passes segment judgment.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,5 +1,7 @@
-import Whitefoot.StateProof.Untouched
-import Whitefoot.StateProof.FramesAlike
+module
+
+public import Whitefoot.StateProof.Untouched
+public import Whitefoot.StateProof.FramesAlike
 
 /-!
 # A frame read in one store or in another (part L8)
@@ -12,6 +14,9 @@ places (`Agree`): `holds_agree`, by `FramesAlike.holds_like`, and
 arguments are evaluated at and the callee's first arrival hold one content
 under each reference passed, and may differ elsewhere.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StoresAlike

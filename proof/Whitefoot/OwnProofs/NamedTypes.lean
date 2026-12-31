@@ -1,10 +1,15 @@
-import Whitefoot.OwnProofs.NamedBindings
+module
+
+public import Whitefoot.OwnProofs.NamedBindings
 
 /-! # Physical typing at an ordered access
 
 A declaration is needed only at the root being inspected. The parent
 values along the route are supplied by the store before this access.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.MemberSelections
 open RowEdit

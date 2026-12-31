@@ -1,6 +1,8 @@
-import Whitefoot.StateProof.Extend.Header
-import Whitefoot.StateProof.Header.Kept
-import Whitefoot.StateProof.PointReads
+module
+
+public import Whitefoot.StateProof.Extend.Header
+public import Whitefoot.StateProof.Header.Kept
+public import Whitefoot.StateProof.PointReads
 
 /-!
 # A loop's counted binder at its header: `HeaderBinderCovered` (#1745)
@@ -25,6 +27,9 @@ one that covers it with the binder [STATE-5].
 - `binder_covers` adds the binder's value, its version, its name and the two
   facts, over the valuation with the binder's content supplied.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.Forms.Edges
-import Whitefoot.DescribeProof.Forms.Owned
-import Whitefoot.OwnProofs.UnmadeObjects
-import Whitefoot.OwnProofs.WaitingCreate
+module
+
+public import Whitefoot.DescribeProof.Forms.Edges
+public import Whitefoot.DescribeProof.Forms.Owned
+public import Whitefoot.OwnProofs.UnmadeObjects
+public import Whitefoot.OwnProofs.WaitingCreate
 
 /-!
 # The edge that binds a handle its row made (part L8, #2123)
@@ -19,6 +21,9 @@ handle, a share's the share and the write (`historyAfter_create`,
 `historyAfter_share`). The write of the state ends no reference, since none
 names an object that was not made yet (`UnmadeObjects.lean`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

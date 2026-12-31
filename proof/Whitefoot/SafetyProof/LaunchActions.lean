@@ -1,6 +1,11 @@
-import Whitefoot.SafetyProof.LaunchPositions
-import Whitefoot.SafetyProof.Contexts
-import Whitefoot.SourceHandles
+module
+
+public import Whitefoot.SafetyProof.LaunchPositions
+public import Whitefoot.SafetyProof.Contexts
+public import Whitefoot.SourceHandles
+
+@[expose] public section
+
 
 namespace Kernel.MemberEntry
 

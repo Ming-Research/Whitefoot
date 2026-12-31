@@ -1,4 +1,7 @@
-import Whitefoot.FirstCase
+module
+
+public meta import Whitefoot.FirstCase
+public import Whitefoot.FirstCase
 
 /-!
 # The first case with a division in the started context's block
@@ -36,6 +39,9 @@ statements below speak of the tree their source derives.
 `Fixtures/FirstCaseDivision.lean` checks natively that the lines differ from
 the first case's only where said.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

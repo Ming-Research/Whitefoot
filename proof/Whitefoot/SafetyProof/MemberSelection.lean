@@ -1,7 +1,12 @@
-import Whitefoot.DescribeProof.Expressions.RowReads
-import Whitefoot.SafetyProof.MemberFirstRow
-import Whitefoot.SafetyProof.SourceValues
-import Whitefoot.OwnProofs.RowKept
+module
+
+public import Whitefoot.DescribeProof.Expressions.RowReads
+public import Whitefoot.SafetyProof.MemberFirstRow
+public import Whitefoot.SafetyProof.SourceValues
+public import Whitefoot.OwnProofs.RowKept
+
+@[expose] public section
+
 
 namespace Kernel.MemberEntry
 open CallProof Creation
@@ -52,7 +57,7 @@ theorem PrefixAction.window {e : Event} {node : Node R.BodyTy} {mid : AState R.B
 #print axioms PrefixAction.window
 
 /-- A read changes neither the selection's binding record nor its validity. -/
-private theorem Selected.read {t : History} {d : Nat} {y o : StrandId} {ev : RowEvent}
+theorem Selected.read {t : History} {d : Nat} {y o : StrandId} {ev : RowEvent}
     {root : Root} (initial : Selected root ts support d t) (read : ev.IsRead) :
     Selected root ts support d (t.push ⟨y,ev.toEvKind,o,false⟩) := by
   cases ev with

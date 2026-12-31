@@ -1,9 +1,14 @@
-import Whitefoot.OwnProofs.FormedFit
-import Whitefoot.RelProofs
-import Whitefoot.ConcurrencyProof.JoinCopies
-import Whitefoot.SafetyProof.SourceValues
-import Whitefoot.SafetyProof.MemberFirstRow
-import Whitefoot.SafetyProof.MemberBinder
+module
+
+public import Whitefoot.OwnProofs.FormedFit
+public import Whitefoot.RelProofs
+public import Whitefoot.ConcurrencyProof.JoinCopies
+public import Whitefoot.SafetyProof.SourceValues
+public import Whitefoot.SafetyProof.MemberFirstRow
+public import Whitefoot.SafetyProof.MemberBinder
+
+@[expose] public section
+
 
 namespace Kernel.MemberEntry
 open CallProof

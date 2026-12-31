@@ -1,10 +1,12 @@
-import Whitefoot.ConcurrencyProof.ReplaySteps
-import Whitefoot.OwnProofs.ConsumeKeeps
-import Whitefoot.OwnProofs.HostCalls
-import Whitefoot.OwnProofs.OtherRoots
-import Whitefoot.OwnProofs.WholeRuns
-import Whitefoot.ConcurrencyProof.FrameStep
-import Whitefoot.ConcurrencyProof.OwnStep
+module
+
+public import Whitefoot.ConcurrencyProof.ReplaySteps
+public import Whitefoot.OwnProofs.ConsumeKeeps
+public import Whitefoot.OwnProofs.HostCalls
+public import Whitefoot.OwnProofs.OtherRoots
+public import Whitefoot.OwnProofs.WholeRuns
+public import Whitefoot.ConcurrencyProof.FrameStep
+public import Whitefoot.ConcurrencyProof.OwnStep
 
 /-!
 # A strand lets go of an object only where an atomic statement completes (#2011)
@@ -14,6 +16,9 @@ statement to its completion. So where a strand held an object before a step and
 no strand holds it after, the step is the row that completes the statement, and
 the store after it is the one its row leaves (`ends_at`) [SHARE-2].
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace HoldingEnds

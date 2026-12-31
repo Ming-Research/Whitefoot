@@ -1,7 +1,12 @@
-import Whitefoot.ReadProgram.Parallel
-import Whitefoot.SafetyProof.LaunchPositions
-import Whitefoot.SafetyProof.SourceBirth
-import Whitefoot.SiteStates
+module
+
+public import Whitefoot.ReadProgram.Parallel
+public import Whitefoot.SafetyProof.LaunchPositions
+public import Whitefoot.SafetyProof.SourceBirth
+public import Whitefoot.SiteStates
+
+@[expose] public section
+
 
 namespace Kernel.MemberEntry
 

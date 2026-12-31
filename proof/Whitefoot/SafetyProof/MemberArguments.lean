@@ -1,12 +1,17 @@
-import Whitefoot.DescribeProof.RootTypes.Backed
-import Whitefoot.DescribeProof.RootTypes.Names
-import Whitefoot.DescribeProof.LoopRows
-import Whitefoot.DescribeProof.MemberFrames
-import Whitefoot.SafetyProof.MemberOldValue
-import Whitefoot.DescribeProof.Expressions.Borrows
-import Whitefoot.DescribeProof.Expressions.Operations
-import Whitefoot.RowPrefix
-import Whitefoot.SourceRowsProof
+module
+
+public import Whitefoot.DescribeProof.RootTypes.Backed
+public import Whitefoot.DescribeProof.RootTypes.Names
+public import Whitefoot.DescribeProof.LoopRows
+public import Whitefoot.DescribeProof.MemberFrames
+public import Whitefoot.SafetyProof.MemberOldValue
+public import Whitefoot.DescribeProof.Expressions.Borrows
+public import Whitefoot.DescribeProof.Expressions.Operations
+public import Whitefoot.RowPrefix
+public import Whitefoot.SourceRowsProof
+
+@[expose] public section
+
 
 namespace Kernel.MemberEntry
 
@@ -184,7 +189,7 @@ private theorem finishPrefix {r : StrandReach} {c : Control SourcePt} {s t : Sto
     rw [ih.1] at move
     cases move
 
-private theorem Arguments.control {r : StrandReach} {s t : Store} {events : List RowEvent}
+theorem Arguments.control {r : StrandReach} {s t : Store} {events : List RowEvent}
     {k : List Held → Control SourcePt} {start : Row SourcePt} {marked : Row (List Held)}
     {ctl : Control SourcePt} (same : Arguments (fun hs => .finish (k hs)) start marked)
     (path : RowPrefix r start s (.finish ctl) t events) :

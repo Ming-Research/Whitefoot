@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Forms.PartReads
+module
+
+public import Whitefoot.DescribeProof.Forms.PartReads
 
 /-!
 # A value taken with its parts (part L8, #2122)
@@ -9,6 +11,9 @@ then its parts, and consume the binding after that. `does_parts` takes both
 together: from where the row has found the place to where it goes on with the
 value, each name of a read having what the store held.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

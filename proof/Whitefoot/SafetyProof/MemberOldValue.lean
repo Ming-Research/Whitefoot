@@ -1,6 +1,11 @@
-import Whitefoot.DescribeProof.Forms.Opening
-import Whitefoot.SafetyProof.MemberOperands
-import Whitefoot.CellStatements
+module
+
+public import Whitefoot.DescribeProof.Forms.Opening
+public import Whitefoot.SafetyProof.MemberOperands
+public import Whitefoot.CellStatements
+
+@[expose] public section
+
 
 namespace Kernel.MemberEntry
 
