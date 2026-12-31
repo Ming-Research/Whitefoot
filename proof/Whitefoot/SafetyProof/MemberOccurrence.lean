@@ -31,7 +31,8 @@ private theorem silentControl (first : f.act = (st.id, 0))
     simp [applyControl, children, dest, held, free, Machine.lastReturn_first first] at ok
     split at ok
     · cases ok
-      exact Adds.emit (h.finish _) fun k hk => still_one hk ⟨fun _ e => (nomatch e), fun _ e => (nomatch e)⟩
+      exact Adds.emit (h.finish _) fun k hk => still_one hk
+        ⟨fun _ e => (nomatch e), fun _ e => (nomatch e), fun _ e => (nomatch e)⟩
     · cases ok
       exact h.set _
   case overlap =>

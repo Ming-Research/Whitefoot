@@ -30,7 +30,7 @@ private theorem eventTurn {q : Nat} {d : Event} (run : RunTo c env ms n)
     ∃ k, a ≤ k ∧ k < n ∧ (ms k).trace.size ≤ q ∧ (ms (k+1)).trace[q]? = some d := by
   induction le with
   | refl => exact absurd (inside seen) (Nat.not_lt_of_ge low)
-  | @step k _ ih =>
+  | @step k le ih =>
     by_cases early : q < (ms k).trace.size
     · have pre := prefix_of_reaches (run.started (Nat.le_succ k))
         (run.reaches (Nat.le_succ k) (Nat.le_refl _))
@@ -46,7 +46,7 @@ def BaseTake (c : C) (env : Env) (ms : Nat → Machine P) (a n i : Nat) (ls : Li
     ∃ j < n, ∃ s, LaterTake c env ms a j l.obj l.place s ∧ ¬ Comes (ms j) (ms (j+1)) i
 
 private theorem containerEnd {j : Nat} {s : StepSource} {l : Link}
-    (run : RunTo c env ms n) (g : Good c env J V den (ms n))
+    (run : RunTo c env ms n) (g : HolderOrder.Good c env J V den (ms n))
     (lead : LeadingUse (ms a) (ms (a+1)) i)
     (root : l.place.root = .frozen o) (live : (ms a).liveAt o = true)
     (lt : j < n) (take : LaterTake c env ms a j l.obj l.place s)
@@ -117,7 +117,7 @@ theorem Chain.life (chain : Chain ls o) (run : RunTo c env ms n)
     rcases borrow_life run t lead before live (decide_eq_true found) plain low seen ends with
       ordered | ⟨j, lt, s, take, bad⟩
     · exact .inl ordered
-    have g : Good c env J V den (ms n) :=
+    have g : HolderOrder.Good c env J V den (ms n) :=
       ⟨t.sound, t.permitted, t.values, t.reach, t.before, t.free, t.order⟩
     have kept : ∀ x ∈ tail, x.atStore (ms a).store ∧ (ms a).liveAt x.obj = true :=
       fun x hx => links x (List.mem_cons_of_mem _ hx)
@@ -206,7 +206,7 @@ theorem Source.inherited {ctx : Context P} {es store p route loan u bound}
     have split : history ctx es = history ctx r.prior ++ tail.toArray := by
       rw [eq]
       apply Array.ext'
-      simp only [history, Array.toList_append, List.toList_toArray, List.map_append, List.append_assoc, tail]
+      simp only [history, Array.toList_append, List.map_append, List.append_assoc, tail]
     have extra : Intact loan.links tail := by
       rw [split, Array.toList_append, List.toList_toArray, ← Array.length_toList,
         List.drop_left] at intact
