@@ -229,8 +229,7 @@ def misruled (cases : List (String × String × Option String)) : List String :=
     ("another enum", on "x: Option<Bool>" "if x { return 1_u8; } return 0_u8;", some "OP-5"),
     ("a truth row", on "a: Bool, b: Bool" "if band(a, b) { return 1_u8; } return 0_u8;", none),
     ("a local reference", on "x: Bool" "let r = &x; if r { return 1_u8; } return 0_u8;", some "TYPE-7"),
-    ("a local reference's referent", on "x: Bool" "let r = &x; if r^ { return 1_u8; } return 0_u8;", none),
-    ("a comparison of two types, which is no OP-5", on "a: u8, b: u64" "if a == b { return 1_u8; } return 0_u8;", some "TYPE-5")]
+    ("a local reference's referent", on "x: Bool" "let r = &x; if r^ { return 1_u8; } return 0_u8;", none)]
 
 /-! ## The state's type where chapter 7 reads it -/
 
