@@ -249,10 +249,10 @@ theorem stepWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
     StepWalk c env s (fun _ m : Machine P => Keyed m) where
   pending := fun h _ ok _ _ _ _ _ _ => h.pending ok
   row := by
-    intro a r code t evs ctl y _ h _ _ _
+    intro a r code t evs ctl y _ h _ _
     exact Keyed.claims _ (Keyed.emit (m := { a with store := t }) (h.keep rfl rfl) y _)
   set := fun h _ _ _ _ _ _ _ _ => h.keep rfl rfl
-  emit := fun h _ _ _ => h.emit _ _
+  emit := fun h _ _ => h.emit _ _
   ended := fun h => h.keep rfl rfl
   drop := fun h _ _ => h.keep rfl rfl
   note := fun h => h.keep rfl rfl

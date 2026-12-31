@@ -185,12 +185,12 @@ theorem keptWalk [Code C P] (c : C) (env : Env) (s : StrandId) : StepWalk c env 
     rw [owes] at none
     cases none
   row := by
-    intro a r code t evs ctl y stamp h _ _ _
+    intro a r code t evs ctl y stamp h _ _
     exact h.same (by rw [Machine.noteClaims_strands, Machine.emit_strands])
   set := by
     intro a m x st h _ id _ _ admitted _ _ _
     exact h.set id (admitted_rootless admitted)
-  emit := fun h _ _ _ => h.same (Machine.emit_strands _ _ _)
+  emit := fun h _ _ => h.same (Machine.emit_strands _ _ _)
   ended := fun h => h.same rfl
   drop := fun h _ _ => h.same rfl
   write := fun h ok _ => h.same (lifecycleWrite_strands ok)

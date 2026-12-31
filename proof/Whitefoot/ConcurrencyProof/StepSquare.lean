@@ -1,6 +1,5 @@
 module
 
-public import Whitefoot.ConcurrencyProof.NoticeOrder
 public import Whitefoot.ConcurrencyProof.FrameStep
 public import Whitefoot.ConcurrencyProof.MemberPlaceFrame
 public import Whitefoot.ConcurrencyProof.ObjectBirths

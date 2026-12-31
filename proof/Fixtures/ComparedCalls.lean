@@ -406,6 +406,13 @@ private def nextAccess (write : Bool) (path : Path) : Option Bool := do
 #guard nextAccess false [] == some false
 #guard nextAccess true (Layout.slotPath 2) == some true
 #guard nextAccess true [Layout.len] == some true
+-- `writes(b.next)` names the slot past the last element. A write of another
+-- slot, of another word or of the whole window is outside the declared part.
+#guard nextAccess true (Layout.slotPath 0) == some false
+#guard nextAccess true (Layout.slotPath 1) == some false
+#guard nextAccess true [Layout.head] == some false
+#guard nextAccess true [Layout.cap] == some false
+#guard nextAccess true [] == some false
 
 -- The final selection is whole. The index itself needs the ring words.
 private def indexedAccess (ring write : Bool) (word : Nat) : Option Bool := do

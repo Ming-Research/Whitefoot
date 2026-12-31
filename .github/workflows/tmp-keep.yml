@@ -15,9 +15,11 @@ jobs:
       fail-fast: false
       matrix:
         part:
-          - ConcurrencyProof
-          - OwnProofs
-          - CallProof SafetyProof StateProof
+          - Whitefoot/ConcurrencyProof Whitefoot/OwnProofs
+          - Whitefoot/CallProof Whitefoot/SafetyProof Whitefoot/StateProof
+          - Whitefoot/DescribeProof
+          - Whitefoot
+          - Fixtures
     steps:
       - uses: actions/checkout@v7
         with:
@@ -67,7 +69,7 @@ jobs:
           cp ../.github/tmp-keep.py "$lean"
           cp ../.github/tmp-keep.lean "$(dirname "$lean")/keep.lean"
           chmod 755 "$lean"
-          targets=$(for d in $PART; do find "Whitefoot/$d" -name '*.lean'; done | sed 's/\.lean$//; s,/,.,g')
+          targets=$(for d in $PART; do find "$d" -name '*.lean'; done | sed 's/\.lean$//; s,/,.,g')
           perl ../.github/run-check.pl tmp-keep lake build $targets > "$RUNNER_TEMP/build.log" 2>&1 || true
           grep -c Built "$RUNNER_TEMP/build.log" || true
           grep -v 'Built\|Replayed\|RUNNING' "$RUNNER_TEMP/build.log" | tail -n 60

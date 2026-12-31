@@ -664,7 +664,7 @@ theorem constantsWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
         exact (h.keeps ((Keeps.emit _ _ _ fun k hk => spares_of_still (StepWalk.stillExit _ _ k hk)).trans
           (Keeps.dropActivation _ _))).install tail
   row := by
-    intro a r code t evs ctl y stamp h ok _ _
+    intro a r code t evs ctl y stamp h ok _
     refine ⟨h.consts.trans ?_, h.before, ?_, fun s => ?_⟩
     · intro x
       simp only [Machine.noteClaims_store, Machine.emit_store]
@@ -689,7 +689,7 @@ theorem constantsWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
       exact Access.admitted_not_constant adm (by simp)
     | endOfLife o r => exact absurd he (owes o r)
     | drop _ => trivial
-  emit := fun h _ still _ => h.keeps (Keeps.emit _ _ _ fun k hk => spares_of_still (still k hk))
+  emit := fun h _ still => h.keeps (Keeps.emit _ _ _ fun k hk => spares_of_still (still k hk))
   ended := fun h => ⟨h.consts, h.before, h.now, fun c => h.clean c⟩
   drop := fun h _ _ => h.keeps (Keeps.dropActivation _ _)
   write := fun h ok _ => h.keeps (lifecycleWrite_keeps ok)

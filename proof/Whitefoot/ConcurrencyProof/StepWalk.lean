@@ -1,6 +1,5 @@
 module
 
-public import Whitefoot.ConcurrencyProof.WindowFrames
 public import Whitefoot.Determinism
 public import Whitefoot.OwnProofs.Common
 public import Whitefoot.OwnProofs.Store
@@ -299,8 +298,7 @@ structure ControlWalk [Code C P] (c : C) (env : Env) (s : StrandId)
   /-- Events that change no object's record, write no place and free
   nothing. -/
   emit : ∀ {a m : Machine P} {y : StrandId} {ks : List EvKind}, R a m →
-    (∀ k ∈ ks, k.touchesObject = false) → (∀ k ∈ ks, k.writes = false) →
-    (∀ k ∈ ks, WindowLocated a s k) → R a (m.emit y ks)
+    (∀ k ∈ ks, k.touchesObject = false) → (∀ k ∈ ks, k.writes = false) → R a (m.emit y ks)
   /-- The end of the execution. -/
   ended : ∀ {a m : Machine P} {v : List Held}, R a m → R a { m with ended := some v }
   /-- The end of an activation the step drops. -/
@@ -401,7 +399,6 @@ structure StepWalk [Code C P] (c : C) (env : Env) (s : StrandId)
     {ctl : Control P} {y : StrandId} {stamp : WindowStamp},
     R a a → execRow r code a.store [] = .ok t evs ctl →
     (∃ x, a.strand? s = some x ∧ r = x.reach) →
-    (∀ k ∈ stamp.kinds evs, WindowLocated a s k) →
     R a ((({ a with store := t } : Machine P).emit y (stamp.kinds evs)).noteClaims
       (RowEvent.accesses evs))
 
@@ -634,12 +631,6 @@ theorem stillArgs (act : ActId) (args : List (String × Held)) :
   obtain ⟨⟨x, v⟩, _, he⟩ := List.mem_filterMap.mp hk
   cases v <;> simp [Held.targets] at he <;> subst k <;> rfl
 
-theorem locatedArgs {a : Machine P} {s : StrandId} (act : ActId) (args : List (String × Held)) :
-    ∀ k ∈ bindEvents act args, WindowLocated a s k := by
-  intro k hk
-  obtain ⟨⟨x, v⟩, _, he⟩ := List.mem_filterMap.mp hk
-  cases v <;> simp [Held.targets] at he <;> subst k <;> trivial
-
 theorem fixedExit (m : Machine P) (act : ActId) : ∀ k ∈ activationEnd m act, k.touchesObject = false := by
   intro k hk
   obtain ⟨_, rfl⟩ := activationEnd_scope hk
@@ -649,11 +640,6 @@ theorem stillExit (m : Machine P) (act : ActId) : ∀ k ∈ activationEnd m act,
   intro k hk
   obtain ⟨_, rfl⟩ := activationEnd_scope hk
   rfl
-
-theorem locatedExit {a : Machine P} {s : StrandId} (m : Machine P) (act : ActId) : ∀ k ∈ activationEnd m act, WindowLocated a s k := by
-  intro k hk
-  obtain ⟨_, rfl⟩ := activationEnd_scope hk
-  trivial
 
 theorem fixedExits (m : Machine P) (acts : List ActId) :
     ∀ k ∈ acts.flatMap (activationEnd m), k.touchesObject = false := by
@@ -666,12 +652,6 @@ theorem stillExits (m : Machine P) (acts : List ActId) :
   intro k hk
   obtain ⟨act, _, mem⟩ := List.mem_flatMap.mp hk
   exact stillExit m act k mem
-
-theorem locatedExits {a : Machine P} {s : StrandId} (m : Machine P) (acts : List ActId) :
-    ∀ k ∈ acts.flatMap (activationEnd m), WindowLocated a s k := by
-  intro k hk
-  obtain ⟨act, _, mem⟩ := List.mem_flatMap.mp hk
-  exact locatedExit m act k mem
 
 /-- What holds of a plain read of any place holds of each access of a guard's
 test. -/
@@ -716,7 +696,7 @@ namespace ControlWalk
 
 open StepWalk (noLife_of_nil admitted_of_nil found_id goto_pending goto_id goto_resultRelease
   goto_holding counts_emit lifecycleWrite_counts fixedArgs fixedExit fixedExits stillArgs stillExit
-  stillExits locatedArgs locatedExit locatedExits testReads_claim evalTest_reads)
+  stillExits testReads_claim evalTest_reads)
 
 variable [Code C P] {c : C} {env : Env} {s : StrandId} {R Q : Machine P → Machine P → Prop}
   {a m n : Machine P} {st x : Strand P} {es : List Effect}
@@ -734,7 +714,7 @@ theorem lastReturn (w : ControlWalk c env s R Q) (h : R a m) (y : StrandId) (act
     (owed : Drops a s act) (left : act ≠ (y, 0) → DropChecked a s m.store act) : R a (m.lastReturn y act) := by
   rcases Machine.lastReturn_cases m y act with ⟨_, eq⟩ | ⟨ne, eq⟩ <;> rw [eq]
   · exact h
-  · exact w.drop (w.emit (y := y) (ks := activationEnd m act) h (fixedExit _ _) (stillExit _ _) (locatedExit _ _)) owed
+  · exact w.drop (w.emit (y := y) (ks := activationEnd m act) h (fixedExit _ _) (stillExit _ _)) owed
       (by rw [Machine.emit_store]; exact left ne)
 
 /-- The lifecycle writes of places in order (`writePairs`). -/
@@ -804,11 +784,11 @@ theorem controls (w : ControlWalk c env s R Q) (h : R a m) (hs : a.strand? s = s
     exact w.set (w.call h ho ⟨x, hs⟩) hs hid owesNone
       (.cons e rfl (.here e rfl)) (admitted rfl) (adv rfl) (.run running hp same) (take rfl)
   case ret results =>
-    have exit := w.emit (y := st.id) (ks := activationEnd m f.act) h (fixedExit _ _) (stillExit _ _) (locatedExit _ _)
+    have exit := w.emit (y := st.id) (ks := activationEnd m f.act) h (fixedExit _ _) (stillExit _ _)
     repeat' split at ok
     all_goals first
       | (cases ok; done)
-      | (cases ok; exact w.finish (w.emit (w.ended h) (by simp [EvKind.touchesObject]) (by simp [EvKind.writes]) (by simp [WindowLocated])))
+      | (cases ok; exact w.finish (w.emit (w.ended h) (by simp [EvKind.touchesObject]) (by simp [EvKind.writes])))
       | (rename_i hw; have out := w.write h hw own; cases ok
          refine w.set out hs hid (by simp [NoLifeOwed]) .nil ?_ (adv rfl) ?_ (take rfl)
          · intro p walk mem
@@ -880,16 +860,13 @@ theorem controls (w : ControlWalk c env s R Q) (h : R a m) (hs : a.strand? s = s
         (.of_eq hfr) (admitted rfl) (adv rfl) (.empty hp (by simp) same) (take rfl)
     · cases ok
       refine w.set ?_ hs hid owesNone ?_ (admitted rfl) (adv rfl) (.run running hp same) (take rfl)
-      · refine w.note (w.emit (w.inOrder g ho ⟨x, hs⟩) ?_ ?_ ?_)
+      · refine w.note (w.emit (w.inOrder g ho ⟨x, hs⟩) ?_ ?_)
         · intro k hk
           obtain ⟨⟨frame, _, args⟩, _, hb⟩ := List.mem_flatMap.mp hk
           exact fixedArgs frame.act args _ hb
         · intro k hk
           obtain ⟨⟨frame, _, args⟩, _, hb⟩ := List.mem_flatMap.mp hk
           exact stillArgs frame.act args _ hb
-        · intro k hk
-          obtain ⟨⟨frame, _, args⟩, _, hb⟩ := List.mem_flatMap.mp hk
-          exact locatedArgs frame.act args _ hb
       · rw [ho, Machine.noteLaunch_counts]
         exact StepWalk.FramesFrom.inOrder e _ _ _ _ _ _
   case create =>
@@ -919,7 +896,7 @@ theorem controls (w : ControlWalk c env s R Q) (h : R a m) (hs : a.strand? s = s
         else m.emit st.id [.scopeEnd (ends.map (Root.binding f.act))]) := by
         split
         · exact h
-        · exact w.emit h (by simp [EvKind.touchesObject]) (by simp [EvKind.writes]) (by simp [WindowLocated])
+        · exact w.emit h (by simp [EvKind.touchesObject]) (by simp [EvKind.writes])
       cases ok
       refine w.set g hs hid ?_ (.here e rfl) ?_ (adv rfl) ?_ (take rfl)
       · intro o r hr
@@ -966,7 +943,7 @@ theorem controls (w : ControlWalk c env s R Q) (h : R a m) (hs : a.strand? s = s
     · split at ok
       · cases ok
       · cases ok
-        exact w.set (w.emit g (by simp [EvKind.touchesObject]) (by simp [EvKind.writes]) (by simp [WindowLocated])) hs hid owesNone
+        exact w.set (w.emit g (by simp [EvKind.touchesObject]) (by simp [EvKind.writes])) hs hid owesNone
           (.here e rfl) (admitted rfl) (adv rfl) (.empty hp (by simp) same) (take rfl)
     · split at ok
       · cases ok
@@ -974,7 +951,7 @@ theorem controls (w : ControlWalk c env s R Q) (h : R a m) (hs : a.strand? s = s
         split at ok
         · rename_i _ hd
           cases ok
-          exact w.set (w.write (w.writes (w.emit g (by simp [EvKind.touchesObject]) (by simp [EvKind.writes]) (by simp [WindowLocated]))
+          exact w.set (w.write (w.writes (w.emit g (by simp [EvKind.touchesObject]) (by simp [EvKind.writes]))
             hw own) hd own) hs hid owesNone (.here e rfl) (admitted rfl) (adv rfl) (.run running hp same) (take rfl)
         · cases ok
   case input =>
@@ -989,7 +966,7 @@ theorem controls (w : ControlWalk c env s R Q) (h : R a m) (hs : a.strand? s = s
     split at ok
     · cases ok
     · cases ok
-      exact w.finish (w.counts (w.emit (w.ended h) (by simp [EvKind.touchesObject]) (by simp [EvKind.writes]) (by simp [WindowLocated])) ho
+      exact w.finish (w.counts (w.emit (w.ended h) (by simp [EvKind.touchesObject]) (by simp [EvKind.writes])) ho
         (by rw [counts_emit] <;> rfl) (by rw [counts_emit] <;> rfl)
         (by rw [counts_emit]; exact Nat.le_refl _))
 
@@ -1010,7 +987,7 @@ theorem atomicSteps (w : ControlWalk c env s R Q) (h : R a a) (hs : a.strand? s 
   split at ok
   · split at ok
     · cases ok
-      exact w.set (w.emit h (by simp [EvKind.touchesObject]) (by simp [EvKind.writes, Access.writes]) (by simp [WindowLocated])) hs hid
+      exact w.set (w.emit h (by simp [EvKind.touchesObject]) (by simp [EvKind.writes, Access.writes])) hs hid
         owesNone (.of_eq hfr) (admitted_of_nil (by exact hp)) adv (.again old rfl hfr hp same) (take rfl)
     · cases ok
   · split at ok
@@ -1021,7 +998,7 @@ theorem atomicSteps (w : ControlWalk c env s R Q) (h : R a a) (hs : a.strand? s 
       · rename_i reads test
         cases ok
         refine w.set ?_ hs ?_ ?_ ?_ ?_ (by apply Advances.goto; exact Advances.of_frames hsteps hfr) ?_ ?_
-        · refine w.emit h ?_ ?_ ?_
+        · refine w.emit h ?_ ?_
           · intro k hk
             rcases List.mem_append.mp hk with hk | hm
             · obtain ⟨_, _, _, rfl⟩ := Atomic.effects_of hk
@@ -1035,12 +1012,6 @@ theorem atomicSteps (w : ControlWalk c env s R Q) (h : R a a) (hs : a.strand? s 
             · obtain ⟨r, hr, rfl⟩ := List.mem_map.mp hm
               have read : r.kind = .read := evalTest_reads test (by simp) r hr
               simp [EvKind.writes, Access.writes, read]
-          · intro k hk
-            rcases List.mem_append.mp hk with hk | hm
-            · obtain ⟨_, _, _, rfl⟩ := Atomic.effects_of hk
-              trivial
-            · obtain ⟨_, _, rfl⟩ := List.mem_map.mp hm
-              trivial
         · rw [goto_id]; exact hid
         · rw [goto_pending]; exact owesNone
         · refine FramesFrom.goto ?_ _
@@ -1081,13 +1052,13 @@ theorem modes (w : ControlWalk c env s R Q) (h : R m m) (hs : m.strand? s = some
           rfl) (by
           intro k hk
           obtain ⟨_, _, rfl⟩ := List.mem_map.mp hk
-          rfl) (by simp [WindowLocated])) hr ⟨x, hs, rfl⟩
+          rfl)) hr ⟨x, hs, rfl⟩
         split at ok
         · rename_i d hj
           cases ok
           refine w.set ?_ hs ?_ ?_ ?_ ?_ (by apply Advances.goto; exact Advances.of_frames rfl rfl) ?_
             (fun o ho => .inl (by rw [goto_holding] at ho; exact ho))
-          · refine w.dropAll (w.emit (w.results g hj ⟨x, hs, rfl⟩) (fixedExits _ _) (stillExits _ _) (locatedExits _ _)) _ (fun act ha => ?_)
+          · refine w.dropAll (w.emit (w.results g hj ⟨x, hs, rfl⟩) (fixedExits _ _) (stillExits _ _)) _ (fun act ha => ?_)
               fun _ _ x' hx => ?_
             · obtain ⟨t, ht, rfl⟩ := List.mem_map.mp ha
               exact ⟨x, hs, .inr (.inl ⟨hp, ids, cells, next, mode, t, ht, rfl⟩)⟩
@@ -1111,7 +1082,7 @@ theorem modes (w : ControlWalk c env s R Q) (h : R m m) (hs : m.strand? s = some
     · split at ok
       · rename_i _ hw
         cases ok
-        refine w.set (w.write (w.emit h (by simp [EvKind.touchesObject]) (by simp [EvKind.writes]) (by simp [WindowLocated]))
+        refine w.set (w.write (w.emit h (by simp [EvKind.touchesObject]) (by simp [EvKind.writes]))
           hw ⟨x, hs, rfl⟩) hs ?_ ?_ ?_ ?_
           (by apply Advances.goto; exact Advances.of_frames rfl rfl) ?_
           (fun o ho => .inl (by rw [goto_holding] at ho; exact ho))
@@ -1151,8 +1122,7 @@ theorem rows (w : StepWalk c env s R Q) (h : R a a) (ok : rowStep c env a st = .
         simp only [Machine.originOf, hs, Strand.origin, e]
       let b := windowBoundary c a.store store st f callers ctl
       exact w.controls (st := windowStrand st callers ctl b)
-        (w.row (stamp := rowStamp c a store st f callers ctl) h hrow ⟨x, hs, hr⟩
-          (rowStamp_located c st store hs before hid f callers e ctl evs)) hs e ok hid hp hfr ho hsteps running same
+        (w.row (stamp := rowStamp c a store st f callers ctl) h hrow ⟨x, hs, hr⟩) hs e ok hid hp hfr ho hsteps running same
         (fun _ hall => own_execRow_finishes _ hall hrow) live hr hh
         (fun y => by rw [Strands.noteClaims_counts, counts_emit] <;> rfl) owed before redirect
 
@@ -1203,7 +1173,7 @@ theorem production (w : StepWalk c env s R Q) (hw : HostWalk s R) (h : R m m)
     change (Except.ok (u.markHost m.trace.size) : Except String (Machine P)) = .ok b at made
     cases made
     cases ok
-    have g := hw.mark (w.writes (w.emit h (by simp [EvKind.touchesObject]) (by simp [EvKind.writes]) (by simp [WindowLocated]))
+    have g := hw.mark (w.writes (w.emit h (by simp [EvKind.touchesObject]) (by simp [EvKind.writes]))
       hpairs ⟨t, get, rfl⟩)
     exact w.commit (w.finish <| hw.produced h g get (show u.strands = m.strands by
       rw [writePairs_strands hpairs, Machine.emit_strands]) ⟨_, _, _, _, _, rfl⟩)

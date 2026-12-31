@@ -1651,9 +1651,9 @@ theorem Progress.pending (h : Progress m m) {owed : Pending}
 /-- The invariant is closed under every operation a strand's step composes. -/
 theorem stepWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env s (Progress (P := P)) where
   pending := fun h _ ok _ _ _ _ _ _ => h.pending ok
-  row := fun h exec _ _ => h.row _ exec
+  row := fun h exec _ => h.row _ exec
   set := fun h _ _ _ _ _ _ _ _ => h.strand _
-  emit := fun h _ _ _ => h.emit _ _
+  emit := fun h _ _ => h.emit _ _
   ended := fun h => h.keep rfl rfl rfl rfl
   drop := fun h _ _ => h.drop _
   write := fun h ok _ => h.lifecycle ok

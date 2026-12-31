@@ -441,7 +441,6 @@ public import Whitefoot.ConcurrencyLemmas
 public import Whitefoot.CleanupTransfers
 public import Whitefoot.ConcurrencyProof.Judgments
 public import Whitefoot.ConcurrencyProof.FrameReads
-public import Whitefoot.ConcurrencyProof.WindowFrames
 public import Whitefoot.ConcurrencyProof.FrameRows
 public import Whitefoot.ConcurrencyProof.FrameObjects
 public import Whitefoot.ConcurrencyProof.FrameSites
@@ -518,7 +517,6 @@ public import Whitefoot.ConcurrencyProof.CleanupSettle
 public import Whitefoot.ConcurrencyProof.MoreHandles
 public import Whitefoot.ConcurrencyProof.OwedEnds
 public import Whitefoot.ConcurrencyProof.StepQueue
-public import Whitefoot.ConcurrencyProof.NoticeOrder
 public import Whitefoot.ConcurrencyProof.CleanupBeside
 public import Whitefoot.ConcurrencyProof.CleanedMachines
 public import Whitefoot.ConcurrencyProof.CleanupsAfterStep

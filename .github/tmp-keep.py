@@ -9,7 +9,7 @@ logs = os.environ.get('KEEP_LOGS', '/tmp/keep-logs')
 
 def report():
     names = sorted(os.listdir(logs), key=lambda n: os.path.getmtime(os.path.join(logs, n)))
-    print(len(names), 'modules with errors')
+    print(len(names), 'modules with errors or warnings')
     for name in names:
         rows = []
         for line in open(os.path.join(logs, name)):
@@ -18,7 +18,7 @@ def report():
             except ValueError:
                 rows.append((0, 0, line.strip()))
                 continue
-            if row.get('severity') == 'error':
+            if row.get('severity') in ('error', 'warning'):
                 rows.append((row['pos']['line'], row['pos']['column'], row['data']))
         print('#### %s: %d errors' % (name, len(rows)))
         for line, column, text in rows[:40]:
@@ -36,6 +36,10 @@ def main():
     source = next(a for a in args if a.endswith('.lean'))
     kept = os.path.join(logs, os.path.relpath(source).replace('/', '.'))
     if run.returncode == 0:
+        if b'"severity":"warning"' in run.stdout:
+            os.makedirs(logs, exist_ok=True)
+            with open(kept, 'wb') as out:
+                out.write(run.stdout)
         sys.stdout.buffer.write(run.stdout)
         return 0
     os.makedirs(logs, exist_ok=True)
