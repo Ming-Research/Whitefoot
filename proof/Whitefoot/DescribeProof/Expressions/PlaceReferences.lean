@@ -339,7 +339,9 @@ private theorem starts_at (given : OperandPremises env start received m prior s 
           unfold State.tyOf at parentType
           rw [node.canon, node.node] at parentType
           have refersPart : (R.setting src).referent partTy = some storage := by
-            rw [Option.some.inj parentType, parentRef]
+            have same : partTy = _ := Option.some.inj parentType
+            rw [same]
+            exact parentRef
           refine RunOrigins.projected_part prem.laws well partOk partOrdinary atPart
             produced before value refersPart selected ?_
           intro z input cover valid places parentTarget _ current g rt baseTy sourceValue sourceTy refer picked

@@ -150,6 +150,13 @@ theorem OperandCount.atom (laws : StateLaws σ) (entry : HasEntry st) {a : Tree}
           exact last_count laws entry ops formed fun e ok => OperandCount.entries laws e.1 (RootTypes.formed_one ok)
         · obtain ⟨⟨as, q⟩, _, gives⟩ := Option.bind_eq_some_iff.1 gives
           obtain ⟨_, _, gives⟩ := Option.bind_eq_some_iff.1 gives
+          split at gives
+          · obtain ⟨⟨_, _⟩, _, gives⟩ := Option.bind_eq_some_iff.1 gives
+            obtain ⟨⟨_, _⟩, _, gives⟩ := Option.bind_eq_some_iff.1 gives
+            cases gives
+            unfold descriptorActs at ops formed ⊢
+            rw [List.append_cons] at ops formed ⊢
+            exact last_count laws entry ops formed fun e ok => OperandCount.ranged laws e.1 (RootTypes.formed_one ok)
           obtain ⟨form, one, gives⟩ := Option.bind_eq_some_iff.1 gives
           cases gives
           exact last_count laws entry ops formed fun e ok => OperandCount.forming laws e.1 one (RootTypes.formed_one ok)

@@ -128,7 +128,7 @@ theorem StoreCounts.bind (counts : StoreCounts a.store) {act : Act σ} {x : Stri
 has an actual covered valuation. This condition does not require a
 future act to execute. -/
 def KeepsCounts (st : State σ) (acts : List (Act σ)) : Prop :=
-  ∀ {a b : ArrivalAt σ} {prior out : SValuation → Prop},
+  ∀ ⦃a b : ArrivalAt σ⦄ ⦃prior out : SValuation → Prop⦄,
     ActsTaken σ st acts a b prior out → (∃ v, out v ∧ CoversUnder σ (st.applyAll acts) b v) →
     StoreCounts a.store → StoreCounts b.store
 
@@ -147,7 +147,7 @@ theorem KeepsCounts.append {xs ys : List (Act σ)} (first : KeepsCounts st xs)
 /-- Only the operand placed in a new binding needs a count. A reference
 used inside its evaluation need not remain valid at the declaration. -/
 def OperandCount (st : State σ) (acts : List (Act σ)) (x : String) : Prop :=
-  ∀ {a b : ArrivalAt σ} {prior out : SValuation → Prop}, StoreCounts a.store →
+  ∀ ⦃a b : ArrivalAt σ⦄ ⦃prior out : SValuation → Prop⦄, StoreCounts a.store →
     ActsTaken σ st acts a b prior out → ∀ w, out w → CoversUnder σ (st.applyAll acts) b w →
     ∀ h, contentIn (evalAll σ w (st.applyAll acts)) ((st.applyAll acts).canon x) = some h → h.counted
 
@@ -187,6 +187,22 @@ theorem OperandCount.entries (laws : StateLaws σ) (well : st.WellFormed = true)
     (fun _ step => counted_entries laws formed step after) holds
   change contentIn (evalAll σ w (st.perform (.entries name len map set ty e)))
     ((st.perform (.entries name len map set ty e)).canon name) = some h at value
+  rw [canon_of_has after (has_of_isVal val), content] at value
+  cases value
+  exact counted
+
+/-- Any capture of a range formed from a root is counted by its own
+extent, whether endpoints or a descriptor gave it. -/
+theorem OperandCount.ranged (laws : StateLaws σ) (well : st.WellFormed = true)
+    {len root : String} {path : SPath} {sel : Capture} {ty : σ.Ty} {e : Term}
+    (formed : (Act.formRange name len root path ty sel e).formedIn st = true) :
+    OperandCount st [.formRange name len root path ty sel e] name := by
+  intro a b prior out _ taken w holds _ h value
+  have after := ((transfersExtend σ (fun _ _ => false) laws).2.1 st _ well formed).2
+  obtain ⟨val, g, content, counted⟩ := counted_output taken
+    (fun _ step => counted_formRange laws formed step after) holds
+  change contentIn (evalAll σ w (st.perform (.formRange name len root path ty sel e)))
+    ((st.perform (.formRange name len root path ty sel e)).canon name) = some h at value
   rw [canon_of_has after (has_of_isVal val), content] at value
   cases value
   exact counted
