@@ -800,6 +800,7 @@ public import Whitefoot.OverlapCaseProof.Judged
 public import Whitefoot.OverlapCaseProof.Parses
 public import Whitefoot.SourceSitesProof
 public import Whitefoot.SourceRowsProof
+public import Whitefoot.SourceRowsProof.Operands
 public import Whitefoot.SourceCallRows
 public import Whitefoot.SourceRowsRealize
 public import Whitefoot.SourceArguments
