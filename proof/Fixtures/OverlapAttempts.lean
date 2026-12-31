@@ -402,6 +402,10 @@ example {ctx : MemberCtx} (free : ctx.owesNothing = true) (d : MemberEntry.ActIn
   let ⟨_, _, node, suffix⟩ := d.suffix
   MemberCtx.noSuffix free node suffix
 
+/-- A formation is judged with nothing left to evaluate before it. -/
+example {ctx : MemberCtx} (d : MemberEntry.RangeInput ctx) : d.toAct.pre = d.before ∧ d.toAct.rest = [] :=
+  ⟨rfl, rfl⟩
+
 #print axioms DescribeProof.cutDefined
 #print axioms SoloMember.cutDefined
 end OverlapAttempts.Offsets
