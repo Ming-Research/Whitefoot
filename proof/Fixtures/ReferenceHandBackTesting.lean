@@ -267,8 +267,9 @@ def needsHeader (p : Program) (holder : String) : Bool :=
   match flowOf c.base.params p.source p.source.entryPt with
   | none => false
   | some w =>
-    let without := fun (L : Ledger) => { L with headers := fun act key =>
-      if act == ([], 0) && key.startsWith (holder ++ "@") then none else L.headers act key }
+    let cut := fun (L : Ledger) (act : ActId) (key : String) =>
+      if act == ([], 0) && key.startsWith (holder ++ "@") then none else L.headers act key
+    let without := fun (L : Ledger) => { L with headers := cut L }
     let rec go : Nat → Ledger → Machine SourcePt → Bool
       | 0, _, _ => false
       | n + 1, L, m =>
