@@ -375,7 +375,7 @@ theorem earlierRole (settle : RowsSettle b b.code.Good) (ok : Loop.PlainRows b.c
   induction path with
   | refl => exact ⟨y, hy, rfl, ha⟩
   | step m v t from_ step rest ih =>
-    obtain ⟨z, hz, same, mem⟩ := ih (reach.tail step) live hy ha
+    obtain ⟨z, hz, same, mem⟩ := ih (reach.tail step) live hy
       (FrameStep.allocated_grows (FrameReach.struct_reaches reach).inv step old)
     have running : v.ended = none := by
       cases rest with

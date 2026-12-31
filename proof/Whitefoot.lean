@@ -782,6 +782,8 @@ public import Whitefoot.DescribeProof.MemberRunContext
 public import Whitefoot.DescribeProof.MemberRunWaiting
 public import Whitefoot.DescribeProof.MemberRunBetween
 public import Whitefoot.DescribeProof.MemberRunSelf
+public import Whitefoot.DescribeProof.RowTargets
+public import Whitefoot.DescribeProof.RowStatements
 public import Whitefoot.DescribeProof.MemberRunEntry
 public import Whitefoot.DescribeProof.MemberRunBinding
 public import Whitefoot.DescribeProof.MemberInputNames

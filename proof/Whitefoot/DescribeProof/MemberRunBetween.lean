@@ -73,7 +73,7 @@ private theorem betweenRow (formed : SitesFormed b.code) (plain : k.point.caller
   · have row := (Loop.atHeader (b := b) (g := k) (.inl plain) (.inr phase) body site).2
     have two : k.point.phase ≠ 2 := by rw [phase]; decide
     have inside : k.point.inside = none := by simp only [SourcePt.inside, plain]
-    rw [row, if_neg two, inside] at ran
+    rw [row, ite_eq_right two, inside] at ran
     change execRow r (loopEndRow fn (Loop.localPoint k.point) k.act) t acc = _ at ran
     unfold loopEndRow at ran
     split at ran
@@ -81,7 +81,7 @@ private theorem betweenRow (formed : SitesFormed b.code) (plain : k.point.caller
     rename_i pi info
     obtain ⟨v, _, _, ran⟩ := Loop.read_ok ran
     split at ran
-    · rename_i upper
+    · rename_i upper _
       simp only [execRow, straight] at ran
       split at ran
       · rename_i store _ put
@@ -126,10 +126,10 @@ theorem betweenTurn {src : StepSource} (formed : SitesFormed b.code) (h : Locate
     (∀ q v, u.store.root? q = some v → v.places ≠ [] → m.store.root? q = some v) ∧
       ∃ x y, m.strand? s = some x ∧ u.strand? s = some y ∧ stackActs y = stackActs x := by
   have turn := readyStep ready step own live
-  obtain ⟨live, x, found, going, pending, mode, fs, frames⟩ := ready
+  obtain ⟨open_, x, found, going, pending, mode, fs, frames⟩ := ready
   obtain ⟨n, eff, raw, rfl⟩ := ConsumeKeeps.stepBy_commit turn
   obtain ⟨_, _, room⟩ := stepStrand_next_shape raw
-  rw [stepStrand_row live found going room pending mode] at raw
+  rw [stepStrand_row open_ found going room pending mode] at raw
   unfold rowStep at raw
   rw [show ({ x with steps := x.steps + 1 } : Strand SourcePt).reach = x.reach from rfl] at raw
   simp only [frames] at raw
