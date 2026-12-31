@@ -54,17 +54,32 @@ theorem liveRight : b ≠ .terminate := by
   rintro rfl
   exact StepSquare.stops F.right (silent_running F.reach F.right F.silent)
 
-theorem beside : IndependentReads.Beside c env.unordered a b m q m p q ∧
-    ∀ e ∈ stepEvents m p, e.kind ≠ .start b.concerns := by
+/-- The two strands run apart, and each takes its step at the machine. -/
+theorem pair : ∃ x y, Stepping c env.unordered m a.concerns x a m p ∧
+    Stepping c env.unordered m b.concerns y b m q ∧ Two c env.unordered m a.concerns b.concerns x y := by
   have rows := F.inputs.rows m p a F.reach F.free F.left
   obtain ⟨x, X, active⟩ := stepping F.reach F.left F.live rows
   obtain ⟨y, Y, active'⟩ := stepping F.reach F.right F.liveRight
     (F.inputs.rows m q b F.reach F.free F.right)
   have ne := CommutingSteps.concerned F.reach F.left F.right F.live F.liveRight F.different
-  have T : Two c env.unordered m a.concerns b.concerns x y :=
+  exact ⟨x, y, X, Y,
     ⟨F.reach, MemberRestriction.localRows (.step _ _ _ _ F.left (.refl _)) rows, ne,
       MemberBeside.separatedTogether F.reach F.left F.live F.right F.liveRight ne,
-      X.look, Y.look, active, active'⟩
+      X.look, Y.look, active, active'⟩⟩
+
+/-- An activation above the origin the one strand runs in, on its side of each
+context, is none the other's step compares. -/
+theorem spared {act : ActId} (pre : act.1 <+: m.originOf a.concerns)
+    (iso : ∀ d, d ≠ [] → IsContext m d → (d <+: a.concerns ↔ d <+: act.1)) :
+    act ∉ m.stepActs q b.concerns := by
+  obtain ⟨_, _, _, Y, T⟩ := F.pair
+  exact fun hit => T.symm.near (Y.compared hit) pre iso
+
+theorem beside : IndependentReads.Beside c env.unordered a b m q m p q ∧
+    ∀ e ∈ stepEvents m p, e.kind ≠ .start b.concerns := by
+  obtain ⟨x, y, X, Y, T⟩ := F.pair
+  have active' : y.completed = false := T.going'
+  have ne := T.ne
   have names : ∀ e ∈ stepEvents m p, ∀ act ∈ m.stepActs q b.concerns, ∀ name,
       ¬ e.names (.binding act name) :=
     fun _ he _ h _ => X.foreign T.symm F.inputs.values he (Y.compared h)
