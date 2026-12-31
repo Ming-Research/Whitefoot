@@ -104,7 +104,7 @@ theorem waiting_start (h : DescribePremises w permits src env start received)
     waiting_handle h free so.execution live look H kind first ran tail step idle
   obtain ⟨current, v, atState, holds, covers, _⟩ :=
     covered (R.setting src) (R.symbolic src) (R.derives src) _ _ inputs h.laws h.sound h.accepts.headers
-      (acceptedCodeFormed R src h.accepts h.reads) (standing_run stands)
+      (acceptedCodeFormed R src h.accepts h.reads) (standing_run stands.standing)
   have eq := Option.some.inj (atState.symm.trans H.state)
   subst current
   exact ⟨made, earlier, _, fn, tree, state, original, inputs, H, kind, first, atRow,

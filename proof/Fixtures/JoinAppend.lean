@@ -1,6 +1,7 @@
 import Whitefoot.DescribeProof.Returns.Supplied
 import Whitefoot.OwnProofs.SuppliedWaiting
 import Whitefoot.OwnProofs.WholeRuns
+import Fixtures.CallEntry
 import Fixtures.CalleeNames
 import Fixtures.SuppliedCallStates
 import Fixtures.SuppliedWaiting
@@ -17,19 +18,6 @@ open Kernel Kernel.Prelude Fixture CallForms CallFormsTesting SuppliedCallStates
 
 private def byte : Ty := .int 8 false
 private def slots2 := Ty.prelude "Slots" [byte] [.lit 2]
-
-private def program (direct : Bool) : Prog :=
-  let call := if direct then "append(destination: &a, source: &b);" else "join(to: &a, from: &b);"
-  { what := "two nonempty windows"
-    text := FirstCaseCorners.textOf (mainOf [
-      "  let a = slots_new::<u8, 2>();", "  let b = slots_new::<u8, 1>();",
-      "  place_back(window: &a, value: 5_u8);", "  place_back(window: &b, value: 7_u8);",
-      "  " ++ call, exits "0_u8"])
-    picks := [("slots_new", [byte], [.lit 2]), ("slots_new", [byte], [.lit 1]),
-      ("place_back", [slots2, byte], []), ("place_back", [slots1, byte], []), ("append", [slots2, slots1], [])]
-    typed := fun prm => { prm with callee := fun src path =>
-      if path == ["join"] then .external "append" else prm.callee src path }
-    env := ends 0 0 }
 
 local instance : DecidableEq Ty := Ty.decEq
 
@@ -128,7 +116,7 @@ private def waitingChecks (p : Prog) (direct : Bool) (name : String)
     !held s 2 (some { edge with formal := 3 })
 
 private def inspect (direct : Bool) : Option Bool := do
-  let p := program direct
+  let p := CallEntry.program direct false
   let l ← p.linked
   let layout := CalleeNames.layoutOf l
   let entry ← layout.entry "append#4"

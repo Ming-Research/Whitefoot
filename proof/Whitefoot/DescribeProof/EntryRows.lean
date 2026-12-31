@@ -344,12 +344,13 @@ theorem ready_state {w : Witness R} {permits : HostPermits} (h : StaticPremises 
     (covered : StepStaysCovered) {made : Machine SourcePt} {earlier : List (Machine SourcePt)}
     (described : R.Described src env entryStart (made :: earlier)) {s : StrandId} {f : Frame SourcePt}
     (ready : Ready made s f) (source : R.InSource src f.point) : ∃ inputs st,
-      R.Traced src s f.readAct (made :: earlier) (SPt.of f.point) (R.reading src made earlier s f) inputs ∧
+      R.Walked src s f.readAct (made :: earlier) (SPt.of f.point) (R.reading src made earlier s f) inputs ∧
         R.stateAt src (SPt.of f.point) = some st := by
-  obtain ⟨inputs, traced, _⟩ := described.1 s f ready source
+  obtain ⟨inputs, walked, _⟩ := described.1 s f ready source
+  have traced := walked.traced
   obtain ⟨st, _, state, _⟩ := covered (R.setting src) (R.symbolic src) (R.derives src) _ _
     inputs h.laws h.sound h.accepts.headers (acceptedCodeFormed R src h.accepts h.reads) (traced_run traced)
-  exact ⟨inputs, st, traced, state⟩
+  exact ⟨inputs, st, walked, state⟩
 
 /-- No row of the source at a described machine ends in a self-tail transfer:
 the arrival has a state, and acceptance leaves no such call at a point with one
@@ -462,7 +463,7 @@ theorem row_passes {w : Witness R} {permits : HostPermits} {made : Machine Sourc
     ∃ st before info inputs a1 values,
       PassedTo R src made earlier s f st0 store events c entry args st before info inputs a1 values := by
   have caller := Others.ready_plain h row.ready
-  obtain ⟨inputs, st, traced, state⟩ := ready_state h.static covered described row.ready stands
+  obtain ⟨inputs, st, walked, state⟩ := ready_state h.static covered described row.ready stands
   suffices given : ∃ marked, (∃ name, EntryOf (R.params src) (R.source src) f.point.fn entry name ∧
         EntryCalls.Gives R src f.point marked name) ∧
       ∀ before info,
@@ -475,21 +476,21 @@ theorem row_passes {w : Witness R} {permits : HostPermits} {made : Machine Sourc
     have transfer := owed_transfer h.reads owed state
     rw [← List.append_nil before] at transfer
     obtain ⟨wellFormed, folds, covers⟩ := transfer_covers covered R src h.accepts h.reads h.laws h.sound transfer state
-      (traced_run traced) taken.1
+      (traced_run walked.traced) taken.1
     exact ⟨st, before, info, inputs, a1, values, row.ready, row.found, row.ran, enters, by rw [callee]; exact at_,
-      state, traced, owed, given, taken, wellFormed, folds, covers⟩
+      state, walked.traced, owed, given, taken, wellFormed, folds, covers⟩
   rcases enters with ⟨dests, resume, rfl⟩ | ⟨dest, next, walk, rfl⟩
   · refine ⟨false, EntryCalls.row_begins h.accepts h.reads caller state
       (source_begins (ph := 0) caller (by exact fun no => no) row.ran), ?_⟩
     rintro before info (⟨_, q, after, into⟩ | ⟨no, _⟩)
-    · exact (calls.calls described s f st0 row.ready row.found q before info after st inputs into state traced store
+    · exact (calls.calls described s f st0 row.ready row.found q before info after st inputs into state walked store
         events _ row.ran rfl).2
     · cases no
   · refine ⟨true, EntryCalls.row_begins h.accepts h.reads caller state
       (source_begins (ph := 0) caller (by exact fun no => no) row.ran), ?_⟩
     rintro before info (⟨no, _⟩ | ⟨_, starts⟩)
     · cases no
-    · exact (calls.starts described s f st0 row.ready row.found before info st inputs starts state traced store events
+    · exact (calls.starts described s f st0 row.ready row.found before info st inputs starts state walked store events
         entry args dest next walk row.ran).2
 
 /-- Where the point entered is in the source, the row passes this to a function

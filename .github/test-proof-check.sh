@@ -133,10 +133,12 @@ for workflow in ('proof', 'map-sanitizers'):
             raise SystemExit('proof: a cache fill must skip an already kept build')
         if "WHITEFOOT_PROOF_BUILD_ONLY: ${{ needs.scope.outputs.build_only }}" not in text:
             raise SystemExit('proof: the build step must receive the cache fill decision')
-        for job in ('scope', 'cache'):
-            body = text.split(f'\n  {job}:\n', 1)[1].split('\n  #', 1)[0]
-            if "outputs.build_only != 'true'" not in body:
-                raise SystemExit(f'proof: a cache fill must skip the split and cleanup test ({job})')
+        cleanup = text.split('\n  cache:\n', 1)[1].split('\n  #', 1)[0]
+        if "outputs.build_only != 'true'" not in cleanup:
+            raise SystemExit('proof: a cache fill must skip the cleanup test')
+        divide = text.split('      - name: Divide the build over the machines\n', 1)[1].split('        run:', 1)[0]
+        if 'build_only' in divide:
+            raise SystemExit('proof: a cache fill must be divided as a check is')
         [steps] = junit['results_job_steps'](text, 'scope')
         [step] = [step for step in steps if step[0].strip() == '- name: Divide the build over the machines']
         (Path(sys.argv[1]) / 'proof-divide.sh').write_text(junit['step_run'](step))
@@ -1850,7 +1852,7 @@ fast_room() {
         bash -e "$work/fast-room.sh" > "$runner/log" 2>&1 || fail "$1: $(cat "$runner/log")"
     [ "$(cat "$runner/output")" = "$5" ] || fail "$1: said '$(cat "$runner/output")': $(cat "$runner/log")"
     [ "$(sed -n '/^parts<</{n;p;}' "$runner/split")" = "$6" ] || fail "$1: left the parts $(cat "$runner/split"): $(cat "$runner/log")"
-    if [ -n "$7" ]; then want="asked $7 30 8 6 3"; fi
+    if [ -n "$7" ]; then want="asked $7 300 8 6 3"; fi
     [ "$(grep '^asked ' "$runner/log" || true)" = "$want" ] || fail "$1: expected '$want': $(cat "$runner/log")"
 }
 # More modules than eight machines compile at once.
@@ -1859,9 +1861,9 @@ for extra in {10..50}; do
     echo "import Extra$extra" >> proof/Whitefoot.lean
     echo "4000000 Extra$extra.lean" >> proof/whitefoot-times
 done
-fast_room 'a large build with room for eight' 0 8 '' room=true '[0,1,2,3,4,5,6,7]' 96
-fast_room 'a large build with room for three' 0 3 '' room=true '[0,1,2]' 96
-fast_room 'a large build without room' 1 8 '' '' '[0,1,2,3,4,5,6,7]' 96
+fast_room 'a large build with room for eight' 0 8 '' room=true '[0,1,2,3,4,5,6,7]' 300
+fast_room 'a large build with room for three' 0 3 '' room=true '[0,1,2]' 300
+fast_room 'a large build without room' 1 8 '' '' '[0,1,2,3,4,5,6,7]' 300
 rm proof/Extra??.lean
 git checkout -q -- proof/Whitefoot.lean
 fast_room 'nothing to divide' 0 8 "proof-lake-v2-Linux-cfg-$(git rev-parse HEAD:proof)" '' '[]' ''

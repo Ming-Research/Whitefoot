@@ -292,7 +292,7 @@ theorem arguments_read (H : Known w permits src env start received m prior) (rea
     (reading : (tree, rd, fuel, f.point.pos, written) ∈
       rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
     (state : R.stateAt src (SPt.of f.point) = some st)
-    (stands : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
+    (stands : R.StandingWalk src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
     (listed : (SPt.of f.point, before, info) ∈ (R.symbolic src).continuations ++ (R.symbolic src).starts)
     {dc : DeclaredCall (R.setting src)}
     (typed : ∀ n ∈ dc.args.map (·.2), n.prod = "atom" ∧ (f.point.pos, written (atomExpr n)) ∈ typedExprs fn)
@@ -331,7 +331,7 @@ among the acts of an argument. -/
 theorem arguments_row (H : Known w permits src env start received m prior) (ready : Ready m s f)
     (found : m.strand? s = some strand) (at_ : At R src f.point fn tree rd fuel written)
     (state : R.stateAt src (SPt.of f.point) = some st)
-    (stands : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
+    (stands : R.StandingWalk src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
     (listed : (SPt.of f.point, before, info) ∈ (R.symbolic src).continuations ++ (R.symbolic src).starts)
     {e : Tree} (call : RowCall tree e) {ck : List Tree} (kids : e.kids = [.node "call" ck])
     {dc : DeclaredCall (R.setting src)} (sub : ∀ n ∈ dc.args.map (·.2), n ∈ (callArgs ck).map (·.2))
@@ -605,7 +605,7 @@ theorem entered_present (H : Known w permits src env start received m prior) (re
 theorem entered_given (H : Known w permits src env start received m prior) (ready : Ready m s f)
     (found : m.strand? s = some strand) (at_ : At R src f.point fn tree rd fuel written)
     (state : R.stateAt src (SPt.of f.point) = some st)
-    (stands : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
+    (stands : R.StandingWalk src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
     (listed : (SPt.of f.point, before, info) ∈ (R.symbolic src).continuations ++ (R.symbolic src).starts)
     {e : Tree} (call : RowCall tree e) {dc : DeclaredCall (R.setting src)}
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = some dc) {g : SourceFn}

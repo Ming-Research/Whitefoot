@@ -276,7 +276,14 @@ structure Past (strand : Strand SourcePt) (x : String) (row : Row SourcePt) (acc
     (done : List (Act (R.setting src))) (a : ArrivalAt (R.setting src)) (s0 : Store) : Prop where
   path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store row s0 acc
   valid : ValidAs m s f.readAct acc (st0.applyAll done) a
+  entries : EntriesValidAs m s f.readAct acc (st0.applyAll done) a
   emptied : Emptied (.binding f.readAct x) a.store s0
+
+/-- The row's store past its slot differs from the arrival's there alone. -/
+theorem Past.aside {row : Row SourcePt} (past : Past R src m s f st0 strand x row acc done a s0) :
+    Beside f.readAct [x] a.store s0 :=
+  ⟨fun r ne => past.emptied.same.root r (ne _ (List.mem_singleton.2 rfl)),
+    fun c n ne => past.emptied.same.act c n (ne _ (List.mem_singleton.2 rfl))⟩
 
 /-- What a row past its slot leaves for the end of its edge. -/
 theorem Past.leaves {row : Row SourcePt} (past : Past R src m s f st0 strand x row acc done a s0)
@@ -285,8 +292,7 @@ theorem Past.leaves {row : Row SourcePt} (past : Past R src m s f st0 strand x r
   valid := by
     rw [List.append_nil]
     exact past.valid
-  beside := ⟨fun r ne => past.emptied.same.root r (ne _ (List.mem_singleton.2 rfl)),
-    fun c n ne => past.emptied.same.act c n (ne _ (List.mem_singleton.2 rfl))⟩
+  beside := past.aside
   apart := fun y mem => .inr (by
     rw [List.mem_singleton.1 mem]
     exact ⟨reserved, unnamed⟩)
@@ -333,7 +339,8 @@ theorem past_place (row : AtRow R src env entryStart m prior s f st0 strand fn p
     unfold Does
     rw [one]
     exact rest h b out (acc ++ events) s1 along' taken
-      ⟨prefix_after past.path to, by rw [State.applyAll_append]; exact left.2 past.valid, em⟩
+      ⟨prefix_after past.path to, by rw [State.applyAll_append]; exact left.2.1 past.valid,
+        by rw [State.applyAll_append]; exact left.2.2 past.entries, em⟩
       (by rw [State.applyAll_append] at says ⊢; exact says)
 
 /-- A write whose act names its place and its content, as `does_write` takes it. -/
@@ -378,7 +385,8 @@ theorem past_write (row : AtRow R src env entryStart m prior s f st0 strand fn p
       have valid := left s1 (Or.inl ⟨_, _, _, _, past.path, move⟩) (em.references _ _)
       have rest := rest b out (acc ++ RowEvent.ofWrite { kind := .write, place := p } p h) s1
         (along.step taken fun _ => places)
-        ⟨.step past.path move, by rw [State.applyAll_append]; exact valid.2 past.valid, by rw [eqs]; exact em⟩
+        ⟨.step past.path move, by rw [State.applyAll_append]; exact valid.2.1 past.valid,
+          by rw [State.applyAll_append]; exact valid.2.2 past.entries, by rw [eqs]; exact em⟩
       refine ⟨fun t' events c eq => ?_, fun why eq => ?_⟩ <;> simp only [execRow, same, hd, hp] at eq
       · exact rest.1 t' events c eq
       · exact rest.2 why eq
@@ -514,7 +522,7 @@ theorem past_displaced (row : AtRow R src env entryStart m prior s f st0 strand 
               intro r mem h' there refers
               have e := root (.binding f.readAct r.1) fun same => unnamed' r mem (Root.binding.inj same).2
               exact e.trans (emptied.held there refers))
-            have valid := valid.2 kept
+            have valid := valid.2.1 kept
             have far := unreferred_emit (s := s) spare.trace (spare.records _ _ _ (path.step move))
             have rest := rest b out t2 _ (along.step taken fun _ => places) fun walk => by
               rw [owed_one row.plain]

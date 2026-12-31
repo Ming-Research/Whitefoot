@@ -314,7 +314,7 @@ theorem instance_read (borrows : HostArgumentBorrowsPresent) (matchHost : HostRe
     (reading : (tree, rd, fuel, f.point.pos, written) ∈
       rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
     (state : R.stateAt src (SPt.of f.point) = some st)
-    (stands : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
+    (stands : R.StandingWalk src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
     (listed : (SPt.of f.point, before, info) ∈ (R.symbolic src).continuations ++ (R.symbolic src).starts)
     {e : Tree} (inside : (f.point.pos, written e) ∈ typedExprs fn)
     (origin : RowOrigin R src f fn rd f.point.pos written e)
@@ -352,7 +352,7 @@ theorem instance_read (borrows : HostArgumentBorrowsPresent) (matchHost : HostRe
       obtain ⟨eq, _, given⟩ := (rest xs t' records).ok ended
       exact ⟨eq.symm, target_rest given⟩) True
   have ends := (arguments_read H ready found fn_ reading state stands listed typed origins read full rest present).ok ran
-  exact instance_arguments matchHost H described ready found ran stands state listed target
+  exact instance_arguments matchHost H described ready found ran stands.standing state listed target
     (CallEdges.given_of (CallEdges.rowReads_measure reading) (CallEdges.declared_of declared) read) callee ends order
 
 /-- The first row of an ordinary call of an instance gives it the arguments
@@ -361,7 +361,7 @@ theorem instance_given (borrows : HostArgumentBorrowsPresent) (matchHost : HostR
     (described : R.Described src env start (m :: prior)) (ready : Ready m s f)
     (found : m.strand? s = some strand) (at_ : At R src f.point fn tree rd fuel written)
     (state : R.stateAt src (SPt.of f.point) = some st)
-    (stands : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
+    (stands : R.StandingWalk src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
     (listed : (SPt.of f.point, before, info) ∈ (R.symbolic src).continuations ++ (R.symbolic src).starts)
     {e : Tree} (call : RowCall tree e)
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = some dc)
@@ -395,7 +395,7 @@ theorem instance_updated (borrows : HostArgumentBorrowsPresent) (matchHost : Hos
     (described : R.Described src env start (m :: prior)) (ready : Ready m s f)
     (found : m.strand? s = some strand) (at_ : At R src f.point fn tree rd fuel written)
     (state : R.stateAt src (SPt.of f.point) = some st)
-    (stands : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
+    (stands : R.StandingWalk src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
     (listed : (SPt.of f.point, before, info) ∈ (R.symbolic src).continuations ++ (R.symbolic src).starts)
     {e : Tree} (call : RowCall tree e)
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = some dc)
@@ -461,7 +461,7 @@ theorem instance_updated (borrows : HostArgumentBorrowsPresent) (matchHost : Hos
         refine ⟨eq, (target_rest given).imp id ?_⟩
         rintro ⟨entry, bindings, dests, next, is, all⟩
         exact ⟨entry, bindings, dests, next, is, fun x hx => all x (List.mem_cons_of_mem _ hx)⟩)
-  exact instance_arguments matchHost H described ready found ran stands state listed target
+  exact instance_arguments matchHost H described ready found ran stands.standing state listed target
     (CallEdges.given_update (CallEdges.rowReads_measure at_.listed) (CallEdges.declared_of declared)
       ⟨(param, a), by rw [args]; exact List.mem_cons_self, _, updated⟩ read) callee ends order
 

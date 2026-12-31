@@ -360,11 +360,11 @@ def selectedFamilies {σ : StateSetting} (st : State σ) (ps : List Stated) (g :
   let opened := Der.openAll p base
   let first := opened.allLits
   let (next, inst) := Der.instRound schemas opened opened.reads first
-  let (_, below) := Der.belowRound (Der.statedImpls p schemas.length ++ inst) next opened.reads
+  let (afterBelow, _) := Der.belowRound (Der.statedImpls p schemas.length ++ inst) next opened.reads
   -- Freeze the first round before inspecting its literals. In particular
   -- the order of two quotient rows cannot buy a third round [DER-1].
   let mut rows : List (Fact × RangeClause × String × Der.Atom × List Nat) := []
-  let mut produced : List Der.Impl := []
+  let mut expanded := afterBelow
   for (f, c, var, q) in families do
     let ctx : ObligationProblem.Ctx := { cond := f.cond }
     let some r := (termTr E ctx q).toOption | continue
@@ -374,9 +374,9 @@ def selectedFamilies {σ : StateSetting} (st : State σ) (ps : List Stated) (g :
     rows := (f, c, var, a, js) :: rows
     for j in js.filter (· < 2 ^ 64) do
       let some schema := (schemaTr E (quotientInstance f c var j)).toOption | continue
-      let (made, _) := Der.instantiate next (originSchema p.vers schema) []
-      produced := made ++ produced
-  let second := Der.implLits ((inst ++ below).map (·.2) ++ produced)
+      let (made, more) := Der.instantiate expanded (originSchema p.vers schema) []
+      expanded := { more with insts := more.insts ++ made }
+  let second := (Der.openAll p expanded).allLits
   let mut out := st
   for (f, c, var, a, js) in rows.reverse do
     -- DER-2 counts distinct instances of the original fact across both rounds.

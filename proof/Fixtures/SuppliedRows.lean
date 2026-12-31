@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.EntryArguments
 import Whitefoot.DescribeProof.SuppliedOccurrence
+import Fixtures.CallEntry
 import Fixtures.CalleeNames
 import Fixtures.SuppliedCallConditions
 import Fixtures.BoundAppend
@@ -72,19 +73,6 @@ open Kernel Kernel.Prelude Fixture CallForms CallFormsTesting SuppliedCallStates
 
 private def byte : Ty := .int 8 false
 private def slots2 := Ty.prelude "Slots" [byte] [.lit 2]
-
-private def program (direct : Bool) : SuppliedCallStates.Prog :=
-  let call := if direct then "append(destination: &a, source: &b);" else "join(to: &a, from: &b);"
-  { what := "two nonempty windows"
-    text := FirstCaseCorners.textOf (mainOf [
-      "  let a = slots_new::<u8, 2>();", "  let b = slots_new::<u8, 1>();",
-      "  place_back(window: &a, value: 5_u8);", "  place_back(window: &b, value: 7_u8);",
-      "  " ++ call, exits "0_u8"])
-    picks := [("slots_new", [byte], [.lit 2]), ("slots_new", [byte], [.lit 1]),
-      ("place_back", [slots2, byte], []), ("place_back", [slots1, byte], []), ("append", [slots2, slots1], [])]
-    typed := fun prm => { prm with callee := fun src path =>
-      if path == ["join"] then .external "append" else prm.callee src path }
-    env := ends 0 0 }
 
 local instance : DecidableEq Ty := Ty.decEq
 
@@ -176,7 +164,7 @@ private def appendBody (b : Boundary Ty RelClause) : Body Ty :=
 /-- The token lookup, arguments, caller store and entered roots all come
 from the transition that pushes append. The fixture supplies the binding. -/
 private def inspect (direct : Bool) : Option Bool := do
-  let p := program direct
+  let p := CallEntry.program direct false
   let l ← p.linked
   let main ← l.src.fn? "main"
   let name := if direct then "append" else "join"

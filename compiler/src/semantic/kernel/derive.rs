@@ -518,9 +518,9 @@ fn close_ranged(
         Closing::Alone | Closing::Clause(_) => Vec::new(),
     };
     let negated = negation.one_way(fails)?;
-    negation.open_families(&compared)?;
+    negation.open_values()?;
     negation.hold(negated.clone(), true);
-    let ceiling = negation.ceiling(clauses, most_atoms)?;
+    let ceiling = negation.ceiling(clauses, most_atoms, &compared)?;
     if negation.over_atoms {
         return Ok(Some(formed_over(&negation.problem, Ceiling::Atoms)));
     }
@@ -539,20 +539,20 @@ fn close_ranged(
         (Closing::Instance(clause, tuple), _) => former.instance_fails(clause, tuple)?,
         (_, held) => held.clone().unwrap_or_default(),
     };
-    former.open_families(&compared)?;
+    former.open_values()?;
     let ceiling = match closing {
         Closing::Alone => None,
         Closing::Relation(_) | Closing::Sides(_) => {
             former.hold(held.unwrap_or_default(), true);
-            former.ceiling(clauses, most_atoms)?
+            former.ceiling(clauses, most_atoms, &compared)?
         }
         Closing::Instance(clause, tuple) => {
             hold_written(&mut former, &[(clause, tuple)])?;
-            former.ceiling(clauses, most_atoms)?
+            former.ceiling(clauses, most_atoms, &compared)?
         }
         Closing::Clause(clause) => {
             let clauses = clauses.iter().cloned().chain([clause]).collect::<Vec<_>>();
-            former.ceiling(&clauses, most_atoms)?
+            former.ceiling(&clauses, most_atoms, &compared)?
         }
     };
     // One over a ceiling refutes nothing.
@@ -717,19 +717,18 @@ pub(crate) fn meeting(
     meeting_with(state, point, iterations, reached, &[], condition)
 }
 
-/// Whether two steps surely meet where `condition` holds, as [`meeting`]
-/// answers `Refuted`, asked first of the part of the problem connected to the
-/// condition: where that part does not derive the condition the answer is no,
-/// though the whole problem might. So a condition most problems leave open
-/// costs no search of the facts that do not name its operands.
+/// Whether steps of two adjacent statements surely meet at `point` where
+/// `condition` holds, as [`meeting`] answers `Refuted`, asked first of the
+/// part of the problem connected to the condition: where that part does not
+/// derive the condition the answer is no, though the whole problem might. So a
+/// condition most problems leave open costs no search of the facts that do not
+/// name its operands.
 pub(crate) fn surely_meeting(
     state: &mut State<'_>,
     point: Point,
-    iterations: Option<&CountedLoop>,
-    reached: &[(u8, Point)],
     condition: &(Condition, (u8, u8)),
 ) -> Result<bool, StateFailure> {
-    let (point, mut former) = meeting_former(state, point, iterations, reached, &[])?;
+    let (point, mut former) = meeting_former(state, point, None, &[], &[])?;
     let (all, failing) = meeting_sides(&mut former, condition)?;
     let formed = close(former, Closing::Sides((all, failing.clone())))?
         .ok_or_else(|| StateFailure("a permission problem has an unsupported range clause".to_owned()))?;
@@ -866,17 +865,18 @@ pub(crate) fn meeting_basis(
 }
 
 /// Whether the facts two accesses are judged with are contradictory, so that
-/// no two iterations of `iterations` make both [PAR-1, DER-1]: with the facts
+/// the members cannot make both [PAR-1, DER-1]: with the facts
 /// of `steps` as [`meeting_with`] forms them, and with none by the basis as
 /// [`meeting_basis`] asks it. Facts over a ceiling, which is given beside the
 /// answer, or with a range clause no problem expresses, are not [DER-2].
 pub(crate) fn never_together(
     state: &mut State<'_>,
-    iterations: &CountedLoop,
+    point: Point,
+    iterations: Option<&CountedLoop>,
     reached: &[(u8, Point)],
     steps: Option<&[Fact]>,
 ) -> Result<(bool, Option<Ceiling>), StateFailure> {
-    let (_, mut former) = meeting_former(state, iterations.entry, Some(iterations), reached, steps.unwrap_or_default())?;
+    let (_, mut former) = meeting_former(state, point, iterations, reached, steps.unwrap_or_default())?;
     if steps.is_none() {
         former.ranges()?;
         let theory = Theory {
