@@ -1,6 +1,7 @@
 import Whitefoot.DescribeProof.ReferentVersions.HeaderRuns
 import Whitefoot.DescribeProof.ReferentVersions.HeaderDeclarations
 import Whitefoot.DescribeProof.ReferentVersions.ListedPaths
+import Whitefoot.DescribeProof.ReferentVersions.OverlayAt
 import Whitefoot.DescribeProof.ReferentVersions.Remaining
 import Whitefoot.DescribeProof.ReferentVersions.LoopEntries
 
@@ -35,6 +36,9 @@ example : EveryRun fun R src s id fn row known used history =>
 #print axioms HeaderCuts.of_bare
 #print axioms CutAt.lands
 #print axioms overlay_changes
+#print axioms overlay_at
+#print axioms declared_overlay
+#print axioms HeaderCuts.of_declared
 #print axioms listed_entry
 #print axioms kept_declared
 #print axioms FnRow.listed_declared

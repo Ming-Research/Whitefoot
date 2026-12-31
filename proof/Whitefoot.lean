@@ -2753,6 +2753,7 @@ public import Whitefoot.DescribeProof.ReferentVersions.BackedgeCuts
 public import Whitefoot.DescribeProof.ReferentVersions.StoredWhole
 public import Whitefoot.DescribeProof.ReferentVersions.OverlayCuts
 public import Whitefoot.DescribeProof.ReferentVersions.OverlayPaths
+public import Whitefoot.DescribeProof.ReferentVersions.OverlayAt
 public import Whitefoot.DescribeProof.ReferentVersions.ListedPaths
 public import Whitefoot.DescribeProof.ReferentVersions.HeaderRuns
 public import Whitefoot.DescribeProof.ReferentVersions.HeaderDeclarations
