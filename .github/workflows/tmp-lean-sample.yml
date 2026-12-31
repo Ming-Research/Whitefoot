@@ -1,0 +1,51 @@
+name: tmp-lean-sample
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  bundle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build the action's bundle again
+        working-directory: .github/actions/proof-share
+        run: |
+          npm ci --ignore-scripts
+          npm run build
+          git diff --exit-code -- dist && echo "BUNDLE the committed dist is what the sources build"
+  speed:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: c5cdc6750795e943a4845e60c41bf66e653dc97f
+      - name: Install Lean
+        run: |
+          curl -sSfL --retry 5 https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/e.sh"
+          sh "$RUNNER_TEMP/e.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          cd proof; "$HOME/.elan/bin/lake" --version
+      - uses: actions/cache/restore@v6
+        with:
+          path: proof/whitefoot-times
+          key: proof-times-Linux-none
+          restore-keys: proof-times-Linux-
+      - name: Time the sample and then the model
+        run: |
+          git fetch --quiet --no-tags --depth=1 origin "$GITHUB_SHA"
+          for file in proof-sources.pl proof-share.pl; do git show "$GITHUB_SHA:.github/$file" > "$RUNNER_TEMP/$file"; done
+          mkdir "$RUNNER_TEMP/share"
+          perl "$RUNNER_TEMP/proof-sources.pl" share '' 8 300 "$RUNNER_TEMP/share/base"
+          cd proof
+          echo "CPU $(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2)"
+          perl "$RUNNER_TEMP/proof-share.pl" sample "$RUNNER_TEMP/share" "$(elan which lean)"
+          echo "SAMPLE sum $(cat "$RUNNER_TEMP/share/speed")"
+          timeout 480 lake build 2>&1 | grep -E 'Built' | grep -v ':' | cut -c1-160 | sed 's/^/REAL /' || true
