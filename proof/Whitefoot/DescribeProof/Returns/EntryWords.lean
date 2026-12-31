@@ -36,7 +36,7 @@ theorem entry_word (h : DescribePremises w permits src env start received)
     {name : String} {v : Held} {us : List Place} (given : (name, v) ∈ passed) (ht : v.targets = some us)
     {q p z : Place} (target : q ∈ us) (inRoot : p.root = q.root) (present : store.holds p = true) {T : R.BodyTy}
     (storage : RowEdit.storageAt (w.realized src env start received).tc store
-      ((w.realized src env start received).rootTy strand.frames store) p = some T)
+      ((w.realized src env start received).run.rootTy strand.frames store) p = some T)
     (above : p.covers z = true) (mem : (z ∈ ts ∧ p.path.length < z.path.length) ∨ z ∈ held.support.places)
     {i : Nat} (word : i ≠ Layout.slots) (notLen : i ≠ Layout.len) :
     RowKept.SameHead (store.get? (p.below [i])) (atEnd.store.get? (p.below [i])) := by
@@ -50,7 +50,7 @@ theorem entry_word (h : DescribePremises w permits src env start received)
   obtain ⟨storeₙ, evsₙ, resₙ, rfl⟩ := returns.row
   letI := R.bodyTypes src
   obtain ⟨fn, j, b, node, e, fa, ws, cb, _, point, caller, atNode, last, called, _, body, _⟩ :=
-    ClauseReads.call_sides h.static owned₀ run₀ (SharesKept.running_of from_ pending mode stack) stack row.row
+    ClauseReads.call_sides h.static owned₀ run₀ (Realized.run_running.mp (SharesKept.running_of from_ pending mode stack)) stack row.row
   obtain ⟨pos, begun, checked, _⟩ :=
     CallWrites.call_checked from_ owned₁ pending mode stack row.row point caller atNode last called body
   obtain ⟨_, _, _, _, copy⟩ := passed_reference begun checked given ht
@@ -61,14 +61,14 @@ theorem entry_word (h : DescribePremises w permits src env start received)
   have first : n₁.store.get? (p.below [i]) = store.get? (p.below [i]) :=
     FrameStep.get?_of_root (q := p.below [i]) moved
   rw [Machine.afterRow_store, ← first]
-  have began := CallWrites.callee_act from_ pending mode stack row.row point caller atNode last called path ownedₙ
+  have began := CallWrites.callee_act from_ pending mode stack row.row point caller atNode last called (path.onRun (w.realized src env start received)) ownedₙ
     returns.running frames waits
   rw [began] at valid
   by_cases constant : ∃ c, p.root = .constant c
   · obtain ⟨c, eq⟩ := constant
     have still : storeₙ.root? p.root = store.root? p.root := by
       rw [eq]
-      exact begun.consts path.above resₙ c
+      exact begun.consts ownedₙ resₙ c
     rw [FrameStep.get?_of_root (q := p.below [i]) (still.trans moved.symm)]
     exact .same _
   have there : n₁.store.holds p = true := by
@@ -76,7 +76,7 @@ theorem entry_word (h : DescribePremises w permits src env start received)
     rw [FrameStep.get?_of_root (q := p) moved]
     exact present
   have typed := calling_storage from_ pending mode stack row.row moved storage
-  rcases call_word begun checked path ownedₙ runₙ resₙ older (begun.standing there) (fun c eq => constant ⟨c, eq⟩)
+  rcases call_word begun checked path ownedₙ (Realized.run_running.mpr runₙ) resₙ older (begun.standing there) (fun c eq => constant ⟨c, eq⟩)
       typed word notLen with ⟨e, he, x, kind, writes, over⟩ | kept
   · obtain ⟨_, _, before, since⟩ := copy_bound begun path ownedₙ runₙ resₙ entryCopy refers
     rcases mem with ⟨isTarget, lt⟩ | support

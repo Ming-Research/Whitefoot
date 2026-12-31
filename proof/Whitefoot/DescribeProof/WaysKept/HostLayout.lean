@@ -319,13 +319,6 @@ theorem WalkStart.typed {σ : StateSetting} {idx : String → Option Int} {ty : 
     simp only [Held.typedPlaces, element, Option.toList_some, List.flatMap_singleton]
     exact List.mem_map.mpr ⟨p, List.mem_of_getElem? at_, rfl⟩
 
-/-- A nonempty walk above the reference starts in the aligned set
-or at a descriptor word. -/
-def WalkPlaced {σ : StateSetting} (st : State σ) (v : SValuation) (s : Store)
-    (A : Place → σ.Ty → Prop) (tg : RefTarget) (held : Held) : Prop :=
-  ∀ {base el path r}, WalkOrigin st v tg base el path → path ≠ [] → AboveAnchor held (base.below r) →
-    DescribeProof.HeldReferences.Placed σ s A (base, el)
-
 theorem walkPlaced_of_settled {σ : StateSetting} {st : State σ} {v : SValuation}
     {s : Store} {A : Place → σ.Ty → Prop} {tg : RefTarget} {held : Held} {ty : σ.Ty} (settled : DescribeProof.HeldReferences.Settled σ st v s A tg held ty) :
     WalkPlaced st v s A tg held := by

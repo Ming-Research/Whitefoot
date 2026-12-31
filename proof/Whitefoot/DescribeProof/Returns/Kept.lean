@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.Returns.ObservationResult
 public import Whitefoot.DescribeProof.Returns.Body
+public import Whitefoot.DescribeProof.Returns.Followed
 
 /-!
 # The store after a call that ran a body and returned
@@ -19,7 +20,7 @@ namespace Kernel
 open DescribeProof DescribeProof.Returns in
 /-- A call that ran a body leaves the caller an arrival that is `BodyKept`. -/
 theorem returnsKeepStore : ReturnsKeepStore := by
-  intro frames reach led transfer suppliedKept resolve lengths rowsPass argsApart entered writes covered
+  intro frames reach led transfer suppliedKept resolve paths rowsPass argsApart entered writes covered
     formed typed others rows ways references reads R w permits src env start received h free m prior so
     s f ready arrived made earlier g strand store events entry passed dests resume row q before info after st
     inputs a1 args at_ given
@@ -35,7 +36,7 @@ theorem returnsKeepStore : ReturnsKeepStore := by
     references R w permits src env start received h free m prior so b
   have alike := shownPartsAlike frames reach led rowsPass argsApart entered writes covered formed typed others rows ways
     references R w permits src env start received h free m prior so b
-  have words := lengths frames reach led rowsPass argsApart entered writes covered formed typed others rows ways
+  have words := lengthsFollowed paths frames reach led rowsPass argsApart entered writes covered formed typed others rows ways
     references R w permits src env start received h free m prior so b
   obtain ⟨a2, kept⟩ := body_kept h rowsPass covered formed typed others rows ways references free so
     (rowsPass covered formed typed others rows R w permits src env start received h free made earlier earlierSo)

@@ -3,7 +3,7 @@ import Fixtures.RowCover
 import Fixtures.States
 import Whitefoot.CallProof.Unopened
 import Whitefoot.DescribeProof.PointEdges
-import Whitefoot.DescribeProof.Returns.Statements
+import Whitefoot.DescribeProof.Returns.Kept
 import Whitefoot.DescribeProof.Returns.Restore
 import Whitefoot.DescribeProof.Returns.Written
 import Whitefoot.DescribeProof.WaysKept.Paths
@@ -429,14 +429,18 @@ end ReturnedStores
 
 namespace Kernel.DescribeProof.Returns
 
+/-- info: 'Kernel.returnsKeepStore' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Kernel.returnsKeepStore
+
 -- A caller supplies no separate proof about lengths along a passed reference.
 example (keep : ReturnsKeepStore) (frames : FramesAgree) (reach : ParametersReachStorage)
     (led : CallPlacesLed) (transfer : SuppliedTableTransfer) (supplied : SuppliedCallsKept)
-    (resolve : WrittenPartsResolve) (shown : ShownPartsAlike) (passed : RowsPassArguments)
+    (resolve : WrittenPartsResolve) (paths : EntrySelectionPaths) (passed : RowsPassArguments)
     (apart : EntryArgumentsApart)
     (entered : BeforeReads fun R src env start m _ => SuppliedEntered (R := R) src env start m)
-    (writes : CallWritesApart) : OfCalls ReturnKeepsStore :=
-  keep frames reach led transfer supplied resolve shown passed apart entered writes
+    (writes : CallWritesApart) : OfEntries ReturnKeepsStore :=
+  keep frames reach led transfer supplied resolve paths passed apart entered writes
 
 /-- Freeze the old CalleesNamed.functions premise. A node at a supplied
 entry refutes that premise, even when the call names the right function. -/

@@ -2510,6 +2510,7 @@ public import Whitefoot.DescribeProof.Returns.Lengths
 public import Whitefoot.DescribeProof.Returns.WindowPaths
 public import Whitefoot.DescribeProof.Returns.EntryWords
 public import Whitefoot.DescribeProof.Returns.WindowSlots
+public import Whitefoot.DescribeProof.Returns.ArgumentPaths
 public import Whitefoot.DescribeProof.Returns.ArgumentPlaces
 public import Whitefoot.DescribeProof.Returns.Followed
 public import Whitefoot.DescribeProof.Returns.Kept

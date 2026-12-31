@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.CallWriteApart
+public import Whitefoot.DescribeProof.HeldReferences.NumberArguments
 public import Whitefoot.DescribeProof.Returns.WindowSlots
 
 /-! # The written places belong to the same set as the entry paths
@@ -39,7 +40,7 @@ theorem entry_arguments {w : Witness R} {permits : HostPermits} {env : Env} {sta
 
 theorem written_aligned {σ : StateSetting} {st : State σ} {info : CallInfo σ} {a : ArrivalAt σ}
     {A : Place → σ.Ty → Prop} (wf : st.WellFormed = true) (formed : info.formedIn st = true)
-    (tracked : ∀ name r, (name, r) ∈ info.refs → HeldReferences.Tracked σ st v a.store A (st.canon r))
+    (tracked : ∀ name r, (name, r) ∈ info.refs → TracksEither st v a.store A (st.canon r))
     (attributed : ∀ w ∈ callPlaces σ st info v a.store, attributedWrite st a w.1 w.2 = true)
     {arg : Held} {t rty : σ.Ty} (refers : σ.referent t = some rty)
     {d : Place} (written : WritesPlace σ st info v a.store arg t d) :
@@ -47,6 +48,12 @@ theorem written_aligned {σ : StateSetting} {st : State σ} {info : CallInfo σ}
   obtain ⟨ref, row, mem, content, typed, tg, selected, qs, places, hd⟩ := written
   have known := (written_known wf formed mem).2
   have path : HeldReferences.Tracked σ st v a.store A ref := by
+    refine TracksEither.ordinary ?_ ?_
+    rotate_left
+    · intro tg one
+      exact call_writable formed mem (List.mem_filter.mp (show tg ∈
+        (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) by
+          rw [one]; exact List.mem_cons_self)).1
     obtain ⟨⟨name, _⟩, _, actual⟩ := List.mem_filterMap.mp mem
     obtain ⟨r, listed, canonical⟩ := Kernel.WaysKept.actual_ref actual
     change ref = st.canon r at canonical

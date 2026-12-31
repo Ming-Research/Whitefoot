@@ -72,7 +72,8 @@ theorem walk_slots (h : DescribePremises w permits src env start received)
       ∀ d, WritesPlace (R.setting src) b.state b.info v b.a1.store arg t d →
       ∀ p tp, (p, tp) ∈ arg.typedPlaces rty → A p tp)
     {tg : RefTarget} {ty : (R.setting src).Ty}
-    (settled : HeldReferences.Settled (R.setting src) b.state v b.a1.store A tg e.held ty)
+    (settled : WalkPlaced b.state v b.a1.store A tg e.held)
+    (target : targetAt (R.setting src) b.state v b.a1.store tg e.held ty = true)
     {p : Place} {a c : Owned} {el tp : (R.setting src).Ty} {path : SPath} {r : Path}
     (origin : WalkOrigin b.state v tg p el path)
     (here : ownedAt b.a1.store p = some a) (there : ownedAt a2.store p = some c)
@@ -115,7 +116,6 @@ theorem walk_slots (h : DescribePremises w permits src env start received)
       rw [← empty] at size
       simp [RelSetting.slotPath] at size
     have anchor : AboveAnchor e.held (p.below r) := by
-      have target := settled.at_
       cases val : e.held with
       | owned => rw [val, StateProof.HeaderBinder.targetAt_owned] at target; cases target
       | ref q ks =>

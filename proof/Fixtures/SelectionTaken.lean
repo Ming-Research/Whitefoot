@@ -5,6 +5,7 @@ import Fixtures.NumberChecks
 import Fixtures.RowActsInstances
 import Whitefoot.DescribeProof.Expressions.SelectedEntries
 import Whitefoot.DescribeStatements.References
+import Whitefoot.DescribeProof.HeldReferences.NumberBase
 
 /-!
 # The act that selects a map's entries, taken as the row takes it [PRE-1, REF-1, REF-2]
@@ -213,6 +214,26 @@ private def recorded (ks : Prelude.KeySet) : Option Held := do
     (rowGives (store MapMeasures.oneKey.owned held) == some (selection MapMeasures.oneKey),
       (stateAtEntry σ signature).formsNoLength xs, xs.dropLast.any Act.selectsEntries, xs.any Act.selectsEntries))
   (List.replicate 2 (true, true, false, true))
+
+-- A newly selected run has the map as its root. It cannot use the
+-- induction case for a run received through a projected formal.
+private def freshRun (known : Bool) (ks : Prelude.KeySet) : Option (Bool × Bool × Bool) := do
+  let st := (before known).perform pick
+  let v := values ks.owned held [("x", selection ks)]
+  let t ← NumberChecks.target st v "x"
+  let ty ← σ.referent view
+  return (contentIn (evalAll σ v st) "x" == some (selection ks),
+    targetAt σ st v (store ks.owned held) t (selection ks) ty, (st.projectionOf t.root).isSome)
+
+#eval OwnFixture.expectEq "fresh run without a projected root"
+  ([true, false].map fun known => sets.map (freshRun known))
+  (List.replicate 2 (List.replicate 3 (some (true, true, false))))
+
+open Kernel.DescribeProof.HeldReferences in
+example {st : State σ} {t : RefTarget} {v : SValuation} (direct : st.projectionOf t.root = none) :
+    ¬ KeyedRoot st v t table := by
+  rintro ⟨_, _, _, _, _, proj, _⟩
+  cases direct.symm.trans proj
 
 /-! ## What stops both -/
 

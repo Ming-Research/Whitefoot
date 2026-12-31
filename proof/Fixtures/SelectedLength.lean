@@ -464,6 +464,18 @@ example : CallReturned (ctx true) beforePause pause pauseValues atPause atPause 
     obtain rfl := WaysKept.MapPaths.held_inj eq
     rfl
 
+-- A hole at another index spares the selected zero and its reference,
+-- but the map no longer has the fixed table required at return.
+private def damagedTable := (store.put (m.below [Layout.lengths, 3]) none).getD store
+
+#guard countAgrees damagedTable m 0
+#guard !zero.held.endedBy (.write (m.below [Layout.lengths, 3]))
+
+example : ¬ WaysKept.TablesKept store damagedTable zero.held := by
+  intro keep
+  have fixed := keep zero rfl (.emptyMap 0) rfl rfl
+  cases fixed
+
 private def loopCheck (observes : Bool) (ks : Prelude.KeySet) : Option String := do
   let code := loopCode observes
   let hs ← code.settle 6

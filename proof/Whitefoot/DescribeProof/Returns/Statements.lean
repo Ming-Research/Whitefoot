@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.EntryCalls
 public import Whitefoot.DescribeProof.EntryRows
+public import Whitefoot.DescribeProof.Returns.ArgumentPaths
 public import Whitefoot.DescribeProof.Returns.Arrival
 public import Whitefoot.DescribeProof.Returns.Physical
 public import Whitefoot.DescribeProof.Returns.Shown
@@ -19,11 +20,11 @@ Each speaks of one call that ran a body and returned (`BodyReturn`).
   definition the build supplies.
 - `WrittenPartsResolve`: each entry the call writes selects places in the
   store and in the version, and the two lists are the same.
-- `LengthsFollowed`: a slot that a reference passed goes through is lost
-  only by an event that ends the reference, and a reference to the length
-  of a selection of a map's entries still selects it.
+- `EntrySelectionPaths` gives the common typing of argument places
+  for programs that form an entries view. `Followed.lean` proves
+  `LengthsFollowed` from this fact about the calling row.
 
-The last two are #2258's to prove. `ObservationResult.lean` proves
+`ObservationResult.lean` proves
 `ShownPartsAlike` for the parts visible to the caller after the call
 that its writes through the same parameter do not cover.
 -/
@@ -292,7 +293,7 @@ that executed the return row. The statements before those are what the
 proof takes that no work has proved. -/
 def ReturnsKeepStore : Prop :=
   FramesAgree → ParametersReachStorage → CallPlacesLed →
-  SuppliedTableTransfer → SuppliedCallsKept → WrittenPartsResolve → LengthsFollowed →
+  SuppliedTableTransfer → SuppliedCallsKept → WrittenPartsResolve → EntrySelectionPaths →
   RowsPassArguments → EntryArgumentsApart →
     (BeforeReads fun R src env start m _ => SuppliedEntered (R := R) src env start m) →
     OfCalls ReturnKeepsStore

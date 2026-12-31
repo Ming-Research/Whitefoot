@@ -112,15 +112,15 @@ theorem passed_roots (begun : CallWrites.Begun w first before args)
 
 /-- The last binding after the return row already belonged to the
 first machine of the callee. This also applies to temporary arguments. -/
-theorem copy_bound (begun : Begun w first before args)
+theorem copy_bound (begun : CallWrites.Begun w first before args)
     (path : DirectPath R.code R.env w.call.strand w.call.depth first n)
-    (reach : R.Reached n) (run : RunningFrame R.code R.env n w.call.strand st f)
+    (reach : R.run.Reached n) (run : RunningFrame R.code R.env n w.call.strand st f)
     (ran : R.result n st f = .ok store evs ctl)
     {x : String} {v : Held} {ts : List Place} (given : (entryName x, v) ∈ args) (ht : v.targets = some ts) :
     w.At n ∧ ∃ i, i < first.trace.size ∧
       lastBind (n.afterRow w.call.strand store evs).trace (.binding w.call.act (entryName x)) =
         some (i, ts, v.support) := by
-  obtain ⟨last, new, trace, spared⟩ := begun.under.through begun.reached path reach run ran
+  obtain ⟨last, new, trace, spared⟩ := begun.under.through begun.reached (path.onRun R) reach (Realized.run_running.mpr run) ran
   obtain ⟨i, _, bound, _⟩ := ExitHistory.recordedAt begun.reached _ v ts (begun.root given) ht
   have kept : lastBind (n.afterRow w.call.strand store evs).trace (.binding w.call.act (entryName x)) =
       some (i, ts, v.support) := by
@@ -143,20 +143,9 @@ theorem copy_heads (begun : CallWrites.Begun w first before args)
   have roots := begun.under.passed_old begun.reached ready act (begun.root given) ht
   have old : ∀ z ∈ ts ++ v.support.places, w.Old z.root := fun z hz =>
     (List.mem_append.mp hz).elim (roots.1 z) (roots.2 z)
-<<<<<<< HEAD
   obtain ⟨last, i, early, kept⟩ := copy_bound begun path reach run ran given ht
-  have start := inv_reaches begun.reached.2.2.1 (inv_start R.code)
-  have steps := StepHeads.reaches_path (CallScope.reaches_of_above path.above) start
-=======
-  obtain ⟨last, new, trace, spared⟩ := begun.under.through begun.reached (path.onRun R) reach (Realized.run_running.mpr run) ran
-  obtain ⟨i, _, bound, _⟩ := ExitHistory.recordedAt begun.reached _ v ts (begun.root given) ht
-  have kept : lastBind (n.afterRow w.call.strand store evs).trace (.binding w.call.act (entryName x)) =
-      some (i, ts, v.support) := by
-    rw [trace]
-    exact Ongoing.bound_through (w := w) (.inr ⟨x, rfl⟩) new bound spared
   have start := begun.reached.2.2.1.inv
   have steps := StepHeads.reaches_path path.reaches start
->>>>>>> de7dcff8b2
   have steps := steps.row start (inv_reaches run.1 (inv_start R.code)) ran w.call.strand
   intro under found
   rw [ExitOthers.afterRow_strand?] at found
