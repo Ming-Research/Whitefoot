@@ -175,7 +175,7 @@ fn main() -> status: std::process::ExitStatus pure {
 能过：
 
 ```whitefoot
-fn clear(state: Shared<u8>) -> result: unit pure waits {
+fn reset(state: Shared<u8>) -> result: unit pure waits {
   atomic value = &state {
     set value^ = 0_u8;
   }
@@ -183,7 +183,7 @@ fn clear(state: Shared<u8>) -> result: unit pure waits {
 }
 
 fn start(state: Shared<u8>) -> result: unit pure waits {
-  clear(state: move state);
+  reset(state: move state);
   return unit;
 }
 ```
@@ -191,7 +191,7 @@ fn start(state: Shared<u8>) -> result: unit pure waits {
 被拒：`start` 少写了 `waits`。
 
 ```whitefoot reject WAIT-1
-fn clear(state: Shared<u8>) -> result: unit pure waits {
+fn reset(state: Shared<u8>) -> result: unit pure waits {
   atomic value = &state {
     set value^ = 0_u8;
   }
@@ -199,7 +199,7 @@ fn clear(state: Shared<u8>) -> result: unit pure waits {
 }
 
 fn start(state: Shared<u8>) -> result: unit pure {
-  clear(state: move state);
+  reset(state: move state);
   return unit;
 }
 ```

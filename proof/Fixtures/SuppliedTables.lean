@@ -101,6 +101,7 @@ theorem linked_parts {p : SuppliedCallStates.Prog} {l : Linked} (linked : p.link
   obtain ⟨_, _, linked⟩ := Option.bind_eq_some_iff.mp linked
   obtain ⟨_, _, linked⟩ := Option.bind_eq_some_iff.mp linked
   obtain ⟨_, _, linked⟩ := Option.bind_eq_some_iff.mp linked
+  obtain ⟨_, _, linked⟩ := Option.bind_eq_some_iff.mp linked
   obtain ⟨_, made, linked⟩ := Option.bind_eq_some_iff.mp linked
   cases Option.some.inj linked
   exact ⟨_, _, _, _, _, _, _, _, made, rfl⟩

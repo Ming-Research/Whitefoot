@@ -807,7 +807,7 @@ fn main() -> status: std::process::ExitStatus pure waits {
 
 #[test]
 fn a_full_guard_reading_another_target_stays_unfiltered_for_both_objects() {
-    const HELPER: &str = r#"fn differing(left: &Left, fired: Bool) -> ready: Bool reads(left.ready) {
+    const HELPER: &str = r#"fn differing(left: &Left, fired: Bool) -> ready: Bool reads(left.ready) repeatable {
   let unlike = bxor(left^.ready, fired);
   if unlike {
     return True();
