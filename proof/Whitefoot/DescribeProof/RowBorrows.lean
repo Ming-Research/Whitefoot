@@ -118,7 +118,7 @@ theorem set_written (atoms : HeldAtoms m.held) (d : Each RootTypes.Derived (m.wr
     have written : m.written (.node pr [.leaf o, .node "atom" [.node "place" (.node "pbase" [.leaf x] :: ss)],
         .leaf c]) = .node pr [.leaf o, .node "atom" [m.written (.node "place" (.node "pbase" [.leaf x] :: ss))],
         .leaf c] := by
-      rw [written_kept (not_whole fun _ _ e => by cases e) callee, List.map_cons, List.map_cons, List.map_cons,
+      rw [written_kept (not_whole fun _ _ e => absurd (congrArg List.length e) (by simp)) callee, List.map_cons, List.map_cons, List.map_cons,
         List.map_nil, written_leaf, written_leaf, written_single]
     rw [written] at inside
     have fit : Each Fit (m.written (.node "place" (.node "pbase" [.leaf x] :: ss))) :=

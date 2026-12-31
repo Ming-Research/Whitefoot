@@ -34,16 +34,16 @@ private def again (borrow : String) : String := program pairDecl
 private def keyed (offset : String) : String := program pairDecl
   ["  let p = make_pair(first: 1_u64);", "  let r = &p;", "  let k = &p;", s!"  let s = &r^[{offset}];"]
 
-private def keys (kind : KeyOffset) : RowParams := { params with key := fun _ _ => some kind }
+private def keys (kind : KeyOffset) : RowParams := { DeclaredPlaces.params with key := fun _ _ => some kind }
 
 #eval show IO Unit from do
   let cases_ : List (String × RowParams × String × Bool × Bool) := [
-    ("through the referent", params, once "&r^.left", true, true),
-    ("the whole referent", params, once "&r^", true, true),
-    ("a field with no referent step", params, once "&r.left", false, false),
-    ("the variable", params, once "&r", false, false),
-    ("reassigned, through the referent", params, again "&r^.left", true, true),
-    ("reassigned, with no referent step", params, again "&r.left", false, true),
+    ("through the referent", DeclaredPlaces.params, once "&r^.left", true, true),
+    ("the whole referent", DeclaredPlaces.params, once "&r^", true, true),
+    ("a field with no referent step", DeclaredPlaces.params, once "&r.left", false, false),
+    ("the variable", DeclaredPlaces.params, once "&r", false, false),
+    ("reassigned, through the referent", DeclaredPlaces.params, again "&r^.left", true, true),
+    ("reassigned, with no referent step", DeclaredPlaces.params, again "&r.left", false, true),
     ("a key's bytes", keys .bytes, keyed "k", true, true),
     ("a key set at a reference variable", keys .set, keyed "k", false, true),
     ("a key set through a reference", keys .set, keyed "k^", true, true)]

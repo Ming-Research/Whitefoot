@@ -53,6 +53,13 @@ private theorem dropHead {A : Type} {a b : A} {xs ys : List A} (sub : a :: b :: 
       exact List.suffix_refl _
     · exact (List.suffix_cons _ _).trans shorter
 
+/-- A machine before a running one runs. -/
+private theorem live_before {C P : Type} [Code C P] {b : C} {env : Env} {t u : Machine P}
+    (path : Reaches b env t u) (live : u.ended = none) : t.ended = none := by
+  cases path with
+  | refl => exact live
+  | step _ _ _ _ next => exact running_of_stepAt next
+
 /-- What is given of an execution up to a strand's first arrival in `act`. -/
 structure FirstArrival (R : Reader) (src : SourceProgram) (start : EntryStart) (received : start.Formed)
     (env : Env) (z : Machine SourcePt) (prior : ReadOrigins.History) (s : StrandId) (act : ActId) : Prop where
@@ -78,7 +85,7 @@ namespace FirstArrival
 private theorem settle (h : FirstArrival R src start received env z prior s act) :
     RowsSettle (R.started src start received) (R.code src).Good := by
   obtain ⟨ty, accepts, texts, once⟩ := h.accepted
-  exact SourceJoins.siteCode_rowsSettle (c := R.started src start received) accepts h.formed
+  exact siteCode_rowsSettle (c := R.started src start received) accepts h.formed
     (sitesFollow_of_formed h.formed) texts once
 
 private theorem plainRows (h : FirstArrival R src start received env z prior s act) :
@@ -95,13 +102,13 @@ private theorem before (h : FirstArrival R src start received env z prior s act)
       Reaches (R.started src start received) env t z ∧ t.ended = none ∧ NoneTaken t ∧
       Located (R.code src) t := by
   obtain ⟨ty, accepts, texts, once⟩ := h.accepted
-  have reach := newest_reached (execution_suffix _ _ _ h.path sub)
-  have path := JoinStarts.suffix_reaches _ _ _ _ h.path sub
-  have none_ := h.ordered.before reach path
-  refine ⟨reach, path, ?_, none_, located accepts h.formed texts once reach none_⟩
-  cases path with
-  | refl => exact h.live
-  | step _ _ _ _ next => exact running_of_stepAt next
+  have reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) t :=
+    newest_reached (execution_suffix _ _ _ h.path sub)
+  have path : Reaches (R.started src start received) env t z :=
+    JoinStarts.suffix_reaches _ _ _ _ h.path sub
+  have none_ : NoneTaken t := h.ordered.before reach path
+  exact ⟨reach, path, live_before path h.live, none_,
+    located (b := R.started src start received) accepts h.formed texts once reach none_⟩
 
 /-- A row that the activation took before its first arrival stands between
 two statements. -/
