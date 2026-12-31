@@ -23,8 +23,6 @@ def selectionStep (w : Where) (s : Tree) : SelectionStep :=
 
 abbrev Roots := List (String × SelectionBase × List SelectionStep)
 
-/-- A routed binder continues at the selected payload. Its declaration
-already accounts for the payload field even if the binder is unused. -/
 /-- The place that a definition's right-hand side is, parentheses aside. The
 definition's name stands for it [REL-1], so a step after the name is a step
 after the place. No field follows any other right-hand side. -/
@@ -36,13 +34,19 @@ def definedPlace? (rhs : Tree) : Option Tree :=
 its steps. -/
 abbrev Defined := List (String × SelectionW)
 
+/-- The steps that a place or an effect path writes after its base. -/
+def writtenSteps (w : Where) (p : Tree) : List SelectionStep :=
+  let row := p.prod == "effect_path"
+  ((child? p (if row then "epbase" else "pbase")).toList.flatMap (children · "psuffix") ++
+    children p (if row then "epsuffix" else "psuffix")).map (selectionStep w)
+
 /-- A place or an effect path as a selection, with or without a field step. -/
 def path? (w : Where) (role : Role) (env : Roots) (defined : Defined) (p : Tree) : Option SelectionW := do
   let row := p.prod == "effect_path"
   guard (row || p.prod == "place")
   let b ← child? p (if row then "epbase" else "pbase")
   let x ← leaf? b .ident
-  let steps := (children b "psuffix" ++ children p (if row then "epsuffix" else "psuffix")).map (selectionStep w)
+  let steps := writtenSteps w p
   match defined.lookup x.text with
   | some d => return { d with role, steps := d.steps ++ steps }
   | none =>
@@ -51,9 +55,9 @@ def path? (w : Where) (role : Role) (env : Roots) (defined : Defined) (p : Tree)
              steps := before ++ (if row then [.deref] else []) ++ steps }
 
 def paths (w : Where) (role : Role) (env : Roots) (n : Tree) (defined : Defined := []) : List SelectionW :=
-  (n.subtrees.filterMap (path? w role env defined)).filter fun a => a.steps.any fun
+  (n.subtrees.filter fun p => (writtenSteps w p).any fun
     | .field .. => true
-    | _ => false
+    | _ => false).filterMap (path? w role env defined)
 
 /-- The definitions of a contract block that are places, the latest first. A
 definition reads those before it [REL-3]. -/
@@ -63,6 +67,8 @@ def definitions (w : Where) (role : Role) (env : Roots) (block : Tree) : Defined
     | some x, some a => (x.text, a) :: defined
     | _, _ => defined
 
+/-- A routed binder continues at the selected payload. Its declaration
+already accounts for the payload field even if the binder is unused. -/
 def signatureSelections (w : Where) (formal : Bool) (sig : Modules.FnSigW) (n : Tree) : List SelectionW :=
   let env : Roots := (sig.params ++ sig.results).map fun p => (p.name, .parameter p, [])
   let rows := (child? n "effects").toList.flatMap (paths w (if formal then .fnFormal else .effectRow) env)
