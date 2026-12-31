@@ -2,7 +2,7 @@ module
 
 import all Init.Data.String.Defs
 public import Whitefoot.DescribeProof.Expressions.PlaceRows
-public import Whitefoot.SafetyProof.FirstOperands
+public import Whitefoot.SafetyProof.FirstStops
 
 /-! # Where an operand can fail a bound
 
@@ -663,6 +663,155 @@ theorem operandsStop {fuel : Nat} {exprs : List Tree} {k : List Held → Row Sou
   · exact .inl stop
   · exact .inr ⟨hs, u, pre, rest, parts, marks, after⟩
 
+/-! ## The bound that failed -/
+
+/-- What the operands' values and the store say where a check fails: endpoints
+in the wrong order, or an endpoint, a selector or an offset past the elements
+there are. A descriptor is read at the place `reached` gives. -/
+def OperandCheck.Failed (reached : Place → Place) (s : Store) : OperandCheck → List Held → Prop
+  | .run (.run _ base), hs => ∃ lo hi, hs = [.owned (.int 64 false lo), .owned (.int 64 false hi)] ∧
+      (hi.toNat < lo.toNat ∨ ∃ b es keys, base = .range b es keys ∧ es.length < hi.toNat)
+  | .run (.descriptor d q), hs => ∃ i v, (hs = [] ∧ i = 0 ∨ ∃ h, hs = [h] ∧ selectorWord h = some i) ∧
+      s.get? (reached (q.place.below [d.selector.word])) = some v ∧ d.selector.extent i v = none
+  | .element held, hs => ∃ n, hs = [.owned (.int 64 false n)] ∧
+      ∀ q, derefStep held (.index n.toNat) ≠ some (.inl q)
+
+private theorem stoppedThere {Q : Type} {why other : String} {s t : Store} {events : List RowEvent}
+    (path : RowPrefix r (.outside other : Row Q) s (.outside why) t events) : other = why ∧ t = s := by
+  rcases firstMove path with ⟨eq, same, _⟩ | ⟨_, _, _, _, _, move, _⟩
+  · exact ⟨(Row.outside.inj eq).symm, same⟩
+  · cases move
+
+/-- A reason that no bound gives. -/
+private abbrev NoBound (why : String) : Prop := stuckOwner why ≠ some .operations
+
+private theorem quietStop {Q : Type} {row : Row Q} (quiet : RowEnds (fun _ => True) NoBound row)
+    (owner : stuckOwner why = some .operations) (path : RowPrefix r row s (.outside why) t events) : False :=
+  outsideAtCut quiet path owner
+
+private theorem runFailed {sub : Option Subscript} {base lo hi : Held}
+    (path : RowPrefix r (argumentHomes w own (withRun sub base lo hi fun h => .finish (.goto [h]))) s (.outside why) t
+      events) (owner : stuckOwner why = some .operations) :
+    (∃ a b, lo = .owned (.int 64 false a) ∧ hi = .owned (.int 64 false b) ∧
+      (b.toNat < a.toNat ∨ ∃ p es keys, base = .range p es keys ∧ es.length < b.toNat)) ∧ t = s := by
+  simp only [withRun] at path
+  split at path
+  · split at path
+    · rename_i less
+      exact ⟨⟨_, _, rfl, rfl, .inl less⟩, (stoppedThere path).2⟩
+    · split at path
+      · split at path
+        · rename_i short
+          exact ⟨⟨_, _, rfl, rfl, .inr ⟨_, _, _, rfl, short⟩⟩, (stoppedThere path).2⟩
+        · exact (quietStop (.finish _ trivial) owner path).elim
+      · refine (quietStop ?_ owner path).elim
+        repeat' first
+          | exact .finish _ trivial
+          | exact .outside _ (by decide +kernel)
+          | (refine .read _ _ ?_; intro)
+          | split
+      · exact (quietStop (.outside _ (by decide +kernel)) owner path).elim
+  · exact (quietStop (.outside _ (by decide +kernel)) owner path).elim
+
+/-- The elements a selector gives lie in order. -/
+private theorem extent_ordered {sel : RunSelector} {i lo hi : Nat} {v : Held} (h : sel.extent i v = some (lo, hi)) :
+    lo ≤ hi := by
+  unfold RunSelector.extent at h
+  cases sel with
+  | segment =>
+    dsimp only at h
+    split at h
+    · obtain ⟨x, _, h⟩ := Option.bind_eq_some_iff.1 h
+      obtain ⟨a, _, h⟩ := Option.bind_eq_some_iff.1 h
+      obtain ⟨y, _, h⟩ := Option.bind_eq_some_iff.1 h
+      obtain ⟨b, _, h⟩ := Option.bind_eq_some_iff.1 h
+      by_cases le : a ≤ b <;> simp [guard, le] at h
+      omega
+    · cases h
+  | all =>
+    obtain ⟨a, _, h⟩ := Option.bind_eq_some_iff.1 h
+    cases h
+    exact Nat.zero_le _
+  | page size =>
+    obtain ⟨n, _, h⟩ := Option.bind_eq_some_iff.1 h
+    by_cases ok : 0 < size ∧ i * size < n <;> simp [guard, ok] at h
+    obtain ⟨rfl, rfl⟩ := h
+    exact Nat.le_min.2 ⟨Nat.mul_le_mul_right _ (Nat.le_succ _), Nat.le_of_lt ok.2⟩
+
+private theorem descriptorFailed {d : DescriptorBorrow} {q : KeyedPlace} {h : Held}
+    (path : RowPrefix r (argumentHomes w own (withDescriptor d q h fun h => .finish (.goto [h]))) s (.outside why) t
+      events) (owner : stuckOwner why = some .operations) :
+    (∃ i v, selectorWord h = some i ∧
+      s.get? ((w.place own (q.place.below [d.selector.word])).redirectBy r.redirect) = some v ∧
+      d.selector.extent i v = none) ∧ t = s := by
+  unfold withDescriptor at path
+  split at path
+  · exact (quietStop (.outside _ (by decide +kernel)) owner path).elim
+  · rename_i i word
+    rcases firstMove path with ⟨eq, _⟩ | ⟨_, _, _, _, _, move, tail, _⟩
+    · cases eq
+    · cases move with
+      | read ha _ hg =>
+        rename_i v
+        subst ha
+        cases found : d.selector.extent i v with
+        | none =>
+          simp only [found] at tail
+          exact ⟨⟨i, v, word, hg, found⟩, (stoppedThere tail).2⟩
+        | some pair =>
+          obtain ⟨lo, hi⟩ := pair
+          simp only [found] at tail
+          obtain ⟨⟨a, b, low, high, bad⟩, _⟩ := runFailed tail owner
+          cases low
+          cases high
+          rcases bad with less | ⟨_, _, _, eq, _⟩
+          · have := extent_ordered found
+            simp only [Int.toNat_natCast] at less
+            omega
+          · cases eq
+
+/-- A check stops for a bound only where the bound fails, and before any
+change of the store. -/
+theorem OperandCheck.failed {c : OperandCheck} {hs : List Held}
+    (path : RowPrefix r (argumentHomes w own (c.alone hs)) s (.outside why) t events)
+    (owner : stuckOwner why = some .operations) :
+    c.Failed (fun p => (w.place own p).redirectBy r.redirect) s hs ∧ t = s := by
+  have other : ∀ {text : String}, stuckOwner text ≠ some .operations →
+      RowPrefix r (.outside text : Row (List Held)) s (.outside why) t events → False :=
+    fun apart path => quietStop (.outside _ apart) owner path
+  cases c with
+  | run form =>
+    cases form with
+    | descriptor d q =>
+      rcases hs with _ | ⟨h, _ | _⟩
+      · obtain ⟨⟨i, v, word, value, none_⟩, same⟩ := descriptorFailed path owner
+        refine ⟨⟨i, v, .inl ⟨rfl, ?_⟩, value, none_⟩, same⟩
+        have zero : selectorWord (.owned (.int 64 false 0)) = some 0 := by decide
+        exact (Option.some.inj (zero.symm.trans word)).symm
+      · obtain ⟨⟨i, v, word, value, none_⟩, same⟩ := descriptorFailed path owner
+        exact ⟨⟨i, v, .inr ⟨h, rfl, word⟩, value, none_⟩, same⟩
+      · exact (other (by decide +kernel) path).elim
+    | run sub base =>
+      rcases hs with _ | ⟨lo, _ | ⟨hi, _ | _⟩⟩
+      · exact (other (by decide +kernel) path).elim
+      · exact (other (by decide +kernel) path).elim
+      · obtain ⟨⟨a, b, rfl, rfl, bad⟩, same⟩ := runFailed path owner
+        exact ⟨⟨a, b, rfl, bad⟩, same⟩
+      · exact (other (by decide +kernel) path).elim
+  | element held =>
+    rcases hs with _ | ⟨i, _ | _⟩
+    · exact (other (by decide +kernel) path).elim
+    · simp only [OperandCheck.alone, OperandCheck.row] at path
+      split at path
+      · split at path
+        · exact (quietStop (.finish _ trivial) owner path).elim
+        · rename_i past
+          exact ⟨⟨_, rfl, past⟩, (stoppedThere path).2⟩
+      · exact (other (by decide +kernel) path).elim
+    · exact (other (by decide +kernel) path).elim
+
+/-! ## The first row -/
+
 /-- The first row of a member at a stop, where its statement begins with
 operands. -/
 theorem FirstCut.operandStop {R : Reader} {accepted : Witness R} {source : SourceProgram} {start : EntryStart}
@@ -687,3 +836,4 @@ end Kernel.MemberEntry
 #print axioms Kernel.MemberEntry.Located.stops
 #print axioms Kernel.MemberEntry.operandsStop
 #print axioms Kernel.MemberEntry.FirstCut.operandStop
+#print axioms Kernel.MemberEntry.OperandCheck.failed
