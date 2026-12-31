@@ -615,4 +615,13 @@ theorem theory_laws :
 theorem reads_trace : ReadsTrace I.chapterSetting ValidityDigest.ofTrace := ValidityDigest.answers
 
 end ChapterInput
+
+theorem chapterInts (I : ChapterInput) : I.chapterSetting.toRelSetting.IntsHaveNoParts := by
+  intro b s
+  refine ⟨ChapterInput.int_no_field (I := I) b s, ChapterInput.int_no_payload (I := I) b s,
+    rfl, rfl, ChapterInput.int_no_element (I := I) b s, fun m => ?_⟩
+  change ((measuresOf I.inv (.int b s)).find? (·.name == m)).isSome = false
+  unfold measuresOf rowOf
+  split <;> first | rfl | contradiction
+
 end Kernel

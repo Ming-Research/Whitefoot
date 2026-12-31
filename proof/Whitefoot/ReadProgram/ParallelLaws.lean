@@ -57,14 +57,6 @@ theorem sitePayload {src : Source} {t u : MT} {v f : String} {i : Nat}
     (.payload v f, u) ∈ (siteStateSetting src).partSteps t :=
   ChapterInput.steps_payloads (I := siteInput src) t v f i u read
 
-theorem chapterInts (I : ChapterInput) : I.chapterSetting.toRelSetting.IntsHaveNoParts := by
-  intro b s
-  refine ⟨ChapterInput.int_no_field (I := I) b s, ChapterInput.int_no_payload (I := I) b s,
-    rfl, rfl, ChapterInput.int_no_element (I := I) b s, fun m => ?_⟩
-  change ((measuresOf I.inv (.int b s)).find? (·.name == m)).isSome = false
-  unfold measuresOf rowOf
-  split <;> first | rfl | contradiction
-
 /-- This includes a source containing only the prelude types, even when
 it has functions, loops and arithmetic and the signature cache is empty. -/
 theorem siteInput_lawful {src : Source} (simple : src.structs = []) (enums : src.enums = [])

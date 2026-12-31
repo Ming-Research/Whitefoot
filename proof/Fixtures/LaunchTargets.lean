@@ -423,57 +423,12 @@ example (w old : Valuation) (e : LastBound) (L : Ledger)
   rw [numbers]
   exact ⟨[], rfl⟩
 
-/-- Follow the root strand to the first launch it takes. Observe the holder
-before the header row, separately from the offsets the ledger takes along. -/
-def check (c : Case) (w : RefFlow) (loop : SPos) (r : String) :
-    Nat → Machine SourcePt → Ledger → Option Sel → String
-  | 0, _, _, _ => "no launch"
-  | n + 1, m, L, saved =>
-    match rowFrame? m (.strand []), stepBy c.code env m [] with
-    | some f, some next =>
-      let h := (w.reads.stepAt w.names (w.nodeAt f.point)).header
-      let here := if h.any (fun pair => pair.1 == loop && pair.2.contains r) then
-          TargetIdentities.renew 0 m.store f.act (fun _ => none) (0, r)
-        else saved
-      if next.members.any (·.2.taken) then
-        let A := L.atLaunch params c.source f
-        let S := siteStore c.source A m f
-        let fromHead := here.map (·.capture [])
-        let fromSite := (headerTarget A S f.act (targetName loop r)).map (·.capture [])
-        let a := Place.binding f.act (binderName c.array.1 c.array.2)
-        let changed := (S.root? (.binding f.act r)).bind Held.sel?
-        let named := (c.code.outerReferences c.site).any fun (_, qs) => qs.any fun q =>
-            q.any fun p => p.current.any fun t => t.loop == loop && t.holder == r
-        let view := c.code.launchView f.point
-        let listed := match view with
-          | .loop it => it.accesses.any fun u => u.place.any fun p =>
-              p.offsets.any SiteOffset.isRead && p.current.any fun t => t.loop == loop && t.holder == r
-          | _ => false
-        let tests := [("iteration", listed), ("permission", view.permits c.code.judges),
-          ("first", !m.members.any (·.2.taken)), ("position", f.point.pos == c.site.first),
-          ("header", fromHead == some (.range a.run (c.places c.slots))), ("ledger", fromSite == fromHead),
-          ("rebound", changed.map (·.capture []) != fromHead), ("listed", named)]
-        let failed := (tests.filter fun x => !x.2).map Prod.fst
-        if failed.isEmpty then "" else
-          let targets := (c.code.outerReferences c.site).map fun z =>
-            (z.1, z.2.map fun (q : Option ResolvedPlace) => q.bind (·.current))
-          s!"failed {failed} at {f.point.pos}, targets {reprStr targets}, names {w.names}"
-      else check c w loop r n next (L.stepIn (flowAt c.code (some w)) m (.strand []) next) here
-    | none, some next => check c w loop r n next (L.stepIn (flowAt c.code (some w)) m (.strand []) next) saved
-    | _, none => s!"no step with {n} remaining"
-
-#eval show IO Unit from do
-  let some c := cases[5]? | throw <| IO.userError "missing alias case"
-  let some w := flowOf params c.source c.source.entryPt | throw <| IO.userError "missing flow"
-  let why := check c w [4] (binderName "r" [3]) 100 (Machine.start c.code) {} none
-  unless why.isEmpty do throw <| IO.userError why
-
 namespace AliasRun
 
 open Lean Elab Term in
 elab "alias_source%" : term => return Probe.RowsRealized.sourceExpr FormedReferences.alias
 
-/-- The same single-site code as the executable comparison, started with
+/-- The alias source with its inner loop as the only site, started with
 an empty entry. -/
 def code : Started SiteCode :=
   ⟨⟨{ source := alias_source%, params := DerivedSites.params }, [loop [4, 0, 2, 0, 0]]⟩,
@@ -512,6 +467,8 @@ theorem selected (values : Nat → Frame SourcePt → Valuation) :
       ∀ j ≤ turn, val (ms j) = values j :=
   Ledger.onPrefixWithValues (by rfl) (steps turn (by decide +kernel)) values
 
+private def inner := loop [4, 0, 2, 0, 0]
+
 def namesAlias : SiteView SitePlace → Bool
   | .loop it => it.accesses.any fun u => u.place.any fun p =>
       p.offsets.any SiteOffset.isRead && p.current.any fun t =>
@@ -523,9 +480,9 @@ def namesAlias : SiteView SitePlace → Bool
 -- here and prove the constructor and point independently below.
 #guard (rowFrame? (ms turn) (.strand [])).any fun f =>
   let view := code.code.launchView f.point
-  namesAlias view && view.permits code.code.judges
-
-private def inner := loop [4, 0, 2, 0, 0]
+  namesAlias view && view.permits code.code.judges &&
+    (code.code.outerReferences inner).any fun (_, qs) => qs.any fun q =>
+      q.any fun p => p.current.any fun t => t.loop == [4] && t.holder == binderName "r" [3]
 
 private def iteration : SiteView SitePlace → Bool
   | .loop _ => true

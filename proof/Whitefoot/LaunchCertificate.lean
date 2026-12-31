@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.ChapterSettingProof.Parts
 public import Whitefoot.LaunchQuotients
 public import Whitefoot.SiteViewsFormed
 
@@ -95,7 +96,6 @@ theorem certifiedAccess {base : SourceCodeK} {pt : SourcePt} {v : CertifiedLoop 
     (view : (siteCodeOf base).launchView pt = .certified v)
     (checked : judgeProofSteps ((siteCodeOf base).judges.steps v) b v.steps = .ok rels)
     (laws : StateLaws (siteStateSetting base.source))
-    (ints : (siteStateSetting base.source).toRelSetting.IntsHaveNoParts)
     (f : RelFrame (siteStateSetting base.source).toRelSetting) (w : SValuation)
     (roots : List (RootEntry (siteStateSetting base.source).toRelSetting))
     (constants : ConstantsInStore (siteStateSetting base.source).toRelSetting f)
@@ -120,7 +120,7 @@ theorem certifiedAccess {base : SourceCodeK} {pt : SourcePt} {v : CertifiedLoop 
   obtain ⟨model, families, inputs⟩ := supply l j reader st found judge read entry ok
   exact CertifiedAt.stepsAtAccess f roots
     (CertifiedAt.stepsAtEntry (l := l) (prm := base.params) (R := memberReads base.params base.source)
-      read entry judge ok laws ints model constants (by
+      read entry judge ok laws (chapterInts (siteInput base.source)) model constants (by
         intro formed formedAt step member active
         exact ⟨inputs formed formedAt step member active, fun _ _ selected _ =>
           LaunchQuotient.selectedTruth model selected families⟩)) names
