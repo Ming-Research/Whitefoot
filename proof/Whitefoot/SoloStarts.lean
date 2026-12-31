@@ -487,8 +487,9 @@ theorem in_place_without_posts {R : Reader} {src : SourceProgram} {st : State (R
   have returned : CallReturned (R.setting src) st info.withoutPosts v a b params result := by
     have projected := projected_formed formed
     unfold CallInfo.formedIn at projected
+    have none_ : info.valueAccesses = [] := accesses_none given
     refine returned_values (info := info.withoutPosts) (history := b.history) laws wf cover folds
-      (Bool.and_eq_true_iff.mp projected).1 (show info.withoutPosts.valueAccesses = [] from accesses_none given) args (values_owned helds) executed ?_
+      (Bool.and_eq_true_iff.mp projected).1 none_ args (values_owned helds) executed ?_
     intro clause tag mem
     rw [info.withoutPosts_clauses] at mem
     cases mem
@@ -657,6 +658,42 @@ theorem published_infix (prm : RowParams) (src : Source) (pt : SourcePt) (tag : 
 
 #print axioms published_infix
 
+/-- One numbered operand of a call, evaluated. -/
+private theorem numbered_operand {src : Source} (rd : ActReads (siteStateSetting src)) (fuel : Nat) (pt : SourcePt)
+    (tag : String) (atom : Tree) (i : Nat) :
+    Gives (atomActs rd s!"{s!"{pt.pos}.{pt.phase} {tag}"} operand {i}" fuel atom) fun pair =>
+      ArgumentActs pair.1 ∧ SoloArgumentNames.Named pair.1 := by
+  intro pair hit
+  have marked : SoloArgumentNames.Marked s!"{s!"{pt.pos}.{pt.phase} {tag}"} operand {i}" :=
+    ((phase_marked pt tag).more " operand ").more (toString i)
+  exact ⟨(argument_walks rd fuel).atom _ atom pair hit,
+    (SoloArgumentNames.named_walks rd fuel).atom _ marked atom pair hit⟩
+
+/-- The acts of a call that is an operation are those of its operands and the
+operation, under names that keep the position separator. -/
+private theorem operation_acts (prm : RowParams) (src : Source) (pt : SourcePt) (tag row : String)
+    (rd : ActReads (siteStateSetting src)) (fuel : Nat) (e : Tree) (ck : List Tree)
+    (acts : List (Act (siteStateSetting src))) (x : String) (kids : e.kids = [.node "call" ck])
+    (target : resolveCall prm src (.node "call" ck) = .operation row)
+    (made : exprActs prm (siteStateParams src prm) src rd (siteStateSetting src).truth fuel
+      s!"{pt.pos}.{pt.phase} {tag}" e = some (acts, x)) :
+    ∃ before args ty, acts = before ++ [.row s!"{pt.pos}.{pt.phase} {tag}" (rowKeyOf row (callTargs ck)) args ty] ∧
+      ArgumentActs before ∧ SoloArgumentNames.Named before := by
+  have each := numbered_operand rd fuel pt tag
+  generalize s!"{pt.pos}.{pt.phase} {tag}" = name at made each ⊢
+  simp only [exprActs, kids, target] at made
+  split at made
+  · cases made
+  obtain ⟨parts, evaluated, made⟩ := Option.bind_eq_some_iff.mp made
+  obtain ⟨ty, _, made⟩ := Option.bind_eq_some_iff.mp made
+  cases Option.some.inj made
+  have all := gives_mapM (f := fun ((a, i) : Tree × Nat) => atomActs rd s!"{name} operand {i}" fuel a)
+    (P := fun pair => ArgumentActs pair.1 ∧ SoloArgumentNames.Named pair.1)
+    ((callArgs ck).map (·.2)).zipIdx (by rintro ⟨atom, i⟩ _; exact each atom i) parts evaluated
+  refine ⟨_, _, ty, rfl, argument_flat (fun p mem => (all p mem).1), fun a mem => ?_⟩
+  obtain ⟨p, hp, ha⟩ := List.mem_flatMap.mp mem
+  exact (all p hp).2 a ha
+
 /-- Shifts use the call syntax. Preserve the position separator through
 each numbered operand, including any nested offset or reference walk. -/
 theorem published_shift (prm : RowParams) (src : Source) (pt : SourcePt) (tag : String)
@@ -671,39 +708,19 @@ theorem published_shift (prm : RowParams) (src : Source) (pt : SourcePt) (tag : 
     (free : st.has "%quotient bound" = false)
     (prior : QuotientProof.Published st.facts) :
     QuotientProof.Published (siteActs st acts).facts := by
-  let name := s!"{pt.pos}.{pt.phase} {tag}"
-  let walk : Tree × Nat → Option (List (Act (siteStateSetting src)) × String) :=
-    fun (a, i) => atomActs rd s!"{name} operand {i}" fuel a
-  have each : ∀ input : Tree × Nat, Gives (walk input) fun pair =>
-      ArgumentActs pair.1 ∧ SoloArgumentNames.Named pair.1 := by
-    rintro ⟨atom, i⟩ pair hit
-    have marked : SoloArgumentNames.Marked s!"{name} operand {i}" :=
-      ((phase_marked pt tag).more " operand ").more (toString i)
-    exact ⟨(argument_walks rd fuel).atom _ atom pair hit,
-      (SoloArgumentNames.named_walks rd fuel).atom _ marked atom pair hit⟩
-  simp only [exprActs, kids, target] at made
-  split at made
-  · cases made
-  obtain ⟨parts, evaluated, made⟩ := Option.bind_eq_some_iff.mp made
-  obtain ⟨ty, _, made⟩ := Option.bind_eq_some_iff.mp made
-  cases Option.some.inj made
-  have all := gives_mapM (f := walk)
-    (P := fun pair => ArgumentActs pair.1 ∧ SoloArgumentNames.Named pair.1)
-    ((callArgs ck).map (·.2)).zipIdx (fun input _ => each input) parts evaluated
-  let before := parts.flatMap (·.1)
-  have args : ArgumentActs before := argument_flat (fun p mem => (all p mem).1)
-  have names : SoloArgumentNames.Named before := by
-    intro a mem
-    obtain ⟨p, hp, ha⟩ := List.mem_flatMap.mp mem
-    exact (all p hp).2 a ha
+  obtain ⟨before, operands, ty, rfl, args, names⟩ :=
+    operation_acts prm src pt tag "ishr" rd fuel e ck acts x kids target made
+  have named := phase_name pt tag
+  generalize s!"{pt.pos}.{pt.phase} {tag}" = name at formed named ⊢
   obtain ⟨well, row⟩ := formed_after_arguments st laws wf before
-    (.row name (rowKeyOf "ishr" (callTargs ck)) (parts.map (·.2)) ty) args formed
+    (.row name (rowKeyOf "ishr" (callTargs ck)) operands ty) args formed
   have stillFree := SoloArgumentNames.preserve st free names
   have old := transfer_publication (arguments_rows st args) prior
-  unfold siteActs
+  have last := QuotientProof.published_shift_row (siteActs st before) name (callTargs ck)
+    operands ty well stillFree named row old
+  unfold siteActs at last ⊢
   rw [List.foldl_append]
-  exact QuotientProof.published_shift_row (siteActs st before) name (callTargs ck)
-    (parts.map (·.2)) ty well stillFree (phase_name pt tag) row old
+  exact last
 
 #print axioms published_shift
 

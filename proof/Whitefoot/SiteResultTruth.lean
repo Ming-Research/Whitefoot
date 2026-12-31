@@ -4,6 +4,9 @@ public import Whitefoot.SiteFactForms
 public import Whitefoot.QuotientRows
 public import Whitefoot.OperandTypes
 public import Whitefoot.SafetyProof.MemberIntervals
+public import Whitefoot.ChapterSettingProof.Values
+public import Whitefoot.ChapterSettingProof.Rows
+public import Whitefoot.StateReadingProof
 
 /-! # The result facts of an operation hold where it was performed [OP-17]
 
@@ -139,7 +142,7 @@ private theorem ok_type {rt : Ty} (row : RowTy rt) {y : Owned} (h : HasType (Inv
     have h : HasType (Inventory.of []) (.named (.prelude "Bool") [] [] []) (okValue y) := h
     obtain ⟨ps, variant, eq, held, typed⟩ := variant_parts namedRow_bool
       (Inventory.of_find?_prelude [] prelude_bool) rfl h (k := 0) rfl
-    have held : some ({ name := "True" } : Variant) = some variant := held
+    have held : some ({ name := "False" } : Variant) = some variant := held
     cases held
     cases eq
     have typed : PartsTyped (Inventory.of []) [] (.full y .nil) := typed
@@ -271,9 +274,11 @@ private theorem payload_read {fr : RelFrame (siteRelSetting src)} (free : fr.bou
   have read : readAt (siteRelSetting src) fr false (.name x) =
       some (.held root (.owned (okValue y)), MT.owned (Ty.result T E), false) := by
     simp only [readAt, none_, found]
+    rfl
   have type : fr.tyOf x = some (MT.owned (Ty.result T E)) := by
     unfold RelFrame.tyOf
     rw [none_, found]
+    rfl
   constructor
   · change (fr.tyOf x).bind (fun ty => ((siteRelSetting src).payloadField ty "Ok" "value").map (·.2)) = _
     rw [type]
@@ -304,6 +309,7 @@ private theorem selected_ok {fr : RelFrame (siteRelSetting src)} (free : fr.boun
   have read : readAt (siteRelSetting src) fr false (.name x) =
       some (.held root (.owned z), MT.owned rt, false) := by
     simp only [readAt, none_, found]
+    rfl
   have test : ((readAt (siteRelSetting src) fr false (.name x)).bind
       fun (c, ty, _) => c.value?.map fun w => (ty, w)).bind
         (holdsVariant (siteRelSetting src) false "Ok") = some true := route
@@ -325,14 +331,14 @@ private theorem selected_ok {fr : RelFrame (siteRelSetting src)} (free : fr.boun
     have found := site_prelude src prelude_bool
     have parts : (rowOf (siteInput src).inv (.named (.prelude "Bool") [] [] [])).parts = .payloadFieldsOwned :=
       rowOf_enum namedRow_bool found rfl
-    have names : (siteRelSetting src).variants (MT.owned Ty.bool) = some ["True", "False"] := by
+    have names : (siteRelSetting src).variants (MT.owned Ty.bool) = some ["False", "True"] := by
       change (if (rowOf (siteInput src).inv (.named (.prelude "Bool") [] [] [])).parts == .payloadFieldsOwned then
         ((siteInput src).inv.find? (.prelude "Bool")).map (·.variantsByTag (.prelude "Bool")) else none).map
           (·.map (·.name)) = _
       rw [parts, found]
       rfl
     rw [names] at test
-    have no : indexIn "Ok" ["True", "False"] = none := by simp [indexIn]
+    have no : indexIn "Ok" ["False", "True"] = none := by simp [indexIn]
     simp [no] at test
   | @checked T E prim _ =>
     rw [(result_cells src (E := E) prim).1] at test
@@ -360,7 +366,7 @@ private theorem application_reads {fr : RelFrame (siteRelSetting src)} {lay : La
   have first : OperandAt fr lay env ((Term.name "r").substMany (binding v terms ok)) (.name "r") := by
     have eq : (Term.name "r").substMany (binding v terms ok) =
         if ok then Term.payload (.name v) "Ok" "value" else .name v := by
-      simp [Term.substMany, List.lookup, binding]
+      simp [Term.substMany, binding]
     rw [eq]
     exact result.at_name at_r
   intro x mem

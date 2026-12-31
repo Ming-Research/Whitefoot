@@ -607,6 +607,65 @@ private theorem reads_of {fr : RelFrame (siteRelSetting src)} : ∀ {xs : List T
   | _, [], _ :: _, _, second, _ => absurd second (by simp)
   | _, _ :: _, [], _, second, _ => absurd second (by simp)
 
+/-- What a performed operation leaves for the facts beside it: a state that
+keeps the earlier nodes and facts, its operands' terms read there, and its
+result read under the name its value has. -/
+structure Left (st : SiteState src) (name r : String) (args : List String) (occ : Occurrence) (rt : Ty)
+    (b : ArrivalAt (siteStateSetting src)) (w : SValuation) (ws : List Owned) (z : Owned) : Prop where
+  wf : (st.perform (.row name r args (MT.owned rt))).WellFormed = true
+  nodes : ∀ n ∈ st.nodes, n ∈ (st.perform (.row name r args (MT.owned rt))).nodes
+  facts : ∀ f ∈ st.facts, f ∈ (st.perform (.row name r args (MT.owned rt))).facts
+  operands : ReadAll (frameOf _ (st.perform (.row name r args (MT.owned rt)))
+    (evalAll _ w (st.perform (.row name r args (MT.owned rt)))) b.entry b.store b.history)
+    (args.map st.termOf) ws occ.tys
+  result : Read (frameOf _ (st.perform (.row name r args (MT.owned rt)))
+    (evalAll _ w (st.perform (.row name r args (MT.owned rt)))) b.entry b.store b.history)
+    (.name ((st.perform (.row name r args (MT.owned rt))).canon name)) z rt
+
+theorem performed_left (laws : StateLaws (siteStateSetting src)) {st : SiteState src} {name r : String}
+    {args : List String} {occ : Occurrence} {row : ScalarRow} {rt : Ty}
+    (b : ArrivalAt (siteStateSetting src)) {v w : SValuation} {ws : List Owned} {z : Owned}
+    (wf : st.WellFormed = true) (formed : (Act.row name r args (MT.owned rt)).formedIn st = true)
+    (kept : KeepsInputs st v w)
+    (read : readOccurrence (σ := siteStateSetting src) MT.ownedTy? st r args = some occ)
+    (selected : occ.op.select? (Inventory.of []) [] occ.targs occ.tys = some (row, rt))
+    (loud : silent occ.op rt = false)
+    (run : Performed st name r args (MT.owned rt) occ row rt v w ws z) : Left st name r args occ rt b w ws z := by
+  obtain ⟨_, count, held, value, content⟩ := run
+  obtain ⟨sub, wf'⟩ := Identities.perform_ok laws wf formed
+  have parts : (st.fresh name && args.all st.readsVal && st.operandTypes r (args.map st.canon)) = true := formed
+  simp only [Bool.and_eq_true] at parts
+  obtain ⟨⟨fresh, reads⟩, operandTypes⟩ := parts
+  have more := (applyRow_wf (ty := MT.owned rt) laws (wellFormed_iff.1 wf) (fresh_name fresh)
+    (List.all_eq_true.1 reads) operandTypes).1.adds.facts
+  obtain ⟨n, ys, found⟩ := DescribeProof.applyRow_found laws wf fresh r args (MT.owned rt)
+  have foundMem : n ∈ (st.perform (.row name r args (MT.owned rt))).nodes := found.mem
+  have called : n.name = (st.perform (.row name r args (MT.owned rt))).canon name := found.called
+  have types := (readOccurrence_spec read).2.2.1
+  have loud_ : occ.op.isChecked = true ∨ rt ≠ Ty.bool := by
+    cases checked : occ.op.isChecked with
+    | true => exact .inl rfl
+    | false =>
+      refine .inr fun eq => ?_
+      rw [eq] at loud
+      have quiet : (!occ.op.isChecked && true) = false := loud
+      rw [checked] at quiet
+      cases quiet
+  have numeric := (loud_types selected loud_).1
+  have operands := operands_typed read numeric count held
+  refine ⟨wf', sub, more, ?_, ?_⟩
+  · refine reads_of (by rw [List.length_map, count]) operands.1 fun i t u T ht hu hT => ?_
+    rw [List.getElem?_map] at ht
+    obtain ⟨x, hx, rfl⟩ := Option.map_eq_some_iff.mp ht
+    obtain ⟨y, hy, type⟩ := mapM_get types hT
+    rw [hx] at hy
+    cases hy
+    exact ⟨operand_read wf wf' sub kept (List.all_eq_true.mp reads x (List.mem_of_getElem? hx))
+      (held x u (zip_mem hx hu)) type b.entry b.store b.history,
+      fits (numeric T (List.mem_of_getElem? hT)) (operands.2 (T, u) (zip_mem hT hu))⟩
+  · rw [← called] at content ⊢
+    exact node_read wf' foundMem found.kind content found.type b.entry b.store b.history
+
 /-- The recorded facts of a step are true in the state its ordinary act
 left. The caller gives the values of the operands and of the result. -/
 theorem records_true (laws : StateLaws (siteStateSetting src)) {st : SiteState src}
@@ -639,48 +698,17 @@ theorem records_true (laws : StateLaws (siteStateSetting src)) {st : SiteState s
     | @application i c app mem =>
       intro holds
       refine ⟨fun _ => ?_, fun bad => by cases bad⟩
-      obtain ⟨rfl, count, held, value, content⟩ := performed
-      obtain ⟨sub, wf'⟩ := Identities.perform_ok laws wf formed
-      have parts : (st.fresh name && args.all st.readsVal && st.operandTypes r (args.map st.canon)) = true := formed
-      simp only [Bool.and_eq_true] at parts
-      obtain ⟨⟨fresh, reads⟩, operandTypes⟩ := parts
-      have more := (applyRow_wf (ty := MT.owned rt) laws (wellFormed_iff.1 wf) (fresh_name fresh)
-        (List.all_eq_true.1 reads) operandTypes).1.adds.facts
-      obtain ⟨n, ys, found⟩ := DescribeProof.applyRow_found laws wf fresh r args (MT.owned rt)
-      have foundMem : n ∈ (st.perform (.row name r args (MT.owned rt))).nodes := found.mem
-      have called : n.name = (st.perform (.row name r args (MT.owned rt))).canon name := found.called
-      obtain ⟨spelled, names, types, _, _, _, _⟩ := readOccurrence_spec read
-      have loud_ : occ.op.isChecked = true ∨ rt ≠ Ty.bool := by
-        cases checked : occ.op.isChecked with
-        | true => exact .inl rfl
-        | false =>
-          refine .inr fun eq => ?_
-          rw [eq] at quiet
-          have quiet : (!occ.op.isChecked && true) = false := quiet
-          rw [checked] at quiet
-          cases quiet
-      have numeric := (loud_types selected loud_).1
-      have operands := operands_typed read numeric count held
-      have all : ReadAll (frameOf _ (st.perform (.row name r args (MT.owned rt)))
-          (evalAll _ w (st.perform (.row name r args (MT.owned rt)))) b.entry b.store b.history)
-          (args.map st.termOf) ws occ.tys := by
-        refine reads_of (by rw [List.length_map, count]) operands.1 fun i t u T ht hu hT => ?_
-        rw [List.getElem?_map] at ht
-        obtain ⟨x, hx, rfl⟩ := Option.map_eq_some_iff.mp ht
-        obtain ⟨y, hy, type⟩ := mapM_get types hT
-        rw [hx] at hy
-        cases hy
-        exact ⟨operand_read wf wf' sub kept (List.all_eq_true.mp reads x (List.mem_of_getElem? hx))
-          (held x u (zip_mem hx hu)) type b.entry b.store b.history,
-          fits (numeric T (List.mem_of_getElem? hT)) (operands.2 (T, u) (zip_mem hT hu))⟩
-      obtain ⟨known, _, here⟩ := application_read wf' typed sub more raw.2.2.2.2 spelled names selected value all mem
-      obtain ⟨k, integer⟩ := Applies.integer ⟨known, spelled, names, selected, value⟩
-      rw [← called] at content ⊢
-      have left := (node_read wf' foundMem found.kind content found.type b.entry b.store b.history).value
-      have right := (here holds).value
-      rw [integer] at left right
-      change evalRel (siteRelSetting src) _ (.cmp .eq (.name n.name) app) = some true
-      simp only [evalRel, left, right]
+      obtain rfl := performed.result
+      have left := performed_left laws b wf formed kept read selected quiet performed
+      obtain ⟨spelled, names, _⟩ := readOccurrence_spec read
+      obtain ⟨known, _, here⟩ := application_read left.wf typed left.nodes left.facts raw.2.2.2.2 spelled names
+        selected performed.value left.operands mem
+      obtain ⟨k, integer⟩ := Applies.integer ⟨known, spelled, names, selected, performed.value⟩
+      have first := left.result.value
+      have second := (here holds).value
+      rw [integer] at first second
+      change evalRel (siteRelSetting src) _ (.cmp .eq (.name _) app) = some true
+      simp only [evalRel, first, second]
       exact congrArg some (decide_eq_true rfl)
 
 #print axioms records_true

@@ -149,7 +149,7 @@ namespace Kernel.QuotientProof
 
 variable {σ : StateSetting}
 
-private theorem added {st : State σ} {f : Fact} {id : String} {cond : Cond}
+theorem added {st : State σ} {f : Fact} {id : String} {cond : Cond}
     {s : Stated} {source : FactSource} {route : Option (String × String)}
     (hit : f ∈ (st.addFact id cond s source route).facts) :
     f ∈ st.facts ∨ f = ⟨id, cond, s, source, route⟩ := by
@@ -327,14 +327,14 @@ theorem before_applyRow (st : State σ) (name r : String) (args : List String) (
   · exact before_value st name (.row r (args.map st.canon)) ty source
       (before_relations name _ _ shape hit)
 
-private theorem before_fold {α : Type} {step : State σ → α → State σ}
+theorem before_fold {α : Type} {step : State σ → α → State σ}
     (prior : ∀ s x, f ∈ (step s x).facts → f ∈ s.facts)
     {xs : List α} {st : State σ} (hit : f ∈ (xs.foldl step st).facts) : f ∈ st.facts := by
   induction xs generalizing st with
   | nil => exact hit
   | cons x xs ih => exact prior st x (ih (st := step st x) hit)
 
-private theorem before_measure_read {st : State σ} {name x m : String} {linked : Bool}
+theorem before_measure_read {st : State σ} {name x m : String} {linked : Bool}
     (row : f.source = .row) (hit : f ∈ (st.measureRead name x m linked).facts) :
     f ∈ st.facts := by
   unfold State.measureRead at hit
