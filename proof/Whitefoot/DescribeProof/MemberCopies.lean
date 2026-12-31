@@ -1,9 +1,11 @@
-import Whitefoot.DescribeProof.MemberPreparation
-import Whitefoot.DescribeProof.Others
-import Whitefoot.CallProof.Beginnings
-import Whitefoot.CallProof.SavedFailure
-import Whitefoot.ConcurrencyProof.MemberRestrict
-import Whitefoot.SourceRowsProof
+module
+
+public import Whitefoot.DescribeProof.MemberPreparation
+public import Whitefoot.DescribeProof.Others
+public import Whitefoot.CallProof.Beginnings
+public import Whitefoot.CallProof.SavedFailure
+public import Whitefoot.ConcurrencyProof.MemberRestrict
+public import Whitefoot.SourceRowsProof
 
 /-!
 # Saved reference values while another strand steps
@@ -12,6 +14,9 @@ The activation that owns a slot need not have the strand's id. Locate
 its frame, then exclude overlapping writes by the other strand. Stop at the
 launch: an unused sibling copy need not follow a later hand-back.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.MemberStacks
 

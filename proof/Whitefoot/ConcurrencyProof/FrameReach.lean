@@ -1,7 +1,9 @@
-import Whitefoot.ConcurrencyLemmas
-import Whitefoot.ConcurrencyProof.FrameStep
-import Whitefoot.ConcurrencyProof.OwnStep
-import Whitefoot.ConcurrencyProof.ReplaySteps
+module
+
+public import Whitefoot.ConcurrencyLemmas
+public import Whitefoot.ConcurrencyProof.FrameStep
+public import Whitefoot.ConcurrencyProof.OwnStep
+public import Whitefoot.ConcurrencyProof.ReplaySteps
 
 /-! # What a waiting frame can name stays while it waits (#828)
 
@@ -34,6 +36,9 @@ a step keeps it with no argument, and only a new frame needs one.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace FrameReach

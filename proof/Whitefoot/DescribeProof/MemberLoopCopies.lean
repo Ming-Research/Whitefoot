@@ -1,9 +1,14 @@
-import Whitefoot.DescribeProof.MemberCopies
-import Whitefoot.DescribeProof.LoopHeader
+module
+
+public import Whitefoot.DescribeProof.MemberCopies
+public import Whitefoot.DescribeProof.LoopHeader
 
 /-!
 # Ordered loop preparation and the lifetime of sibling copies
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.MemberStacks
 

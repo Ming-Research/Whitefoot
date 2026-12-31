@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.MemberDepth
-import Whitefoot.DescribeProof.MemberLaunchTargets
-import Whitefoot.ConcurrencyProof.MemberRestrict
+module
+
+public import Whitefoot.DescribeProof.MemberDepth
+public import Whitefoot.DescribeProof.MemberLaunchTargets
+public import Whitefoot.ConcurrencyProof.MemberRestrict
 
 /-!
 # All targets of values held during an ordered prefix
@@ -10,6 +12,9 @@ binding can only be introduced by the top frame of that activation. For
 older mentions trace the member tag back one step, using allocation before
 the step even for references in bindings that have left scope.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.MemberStacks
 

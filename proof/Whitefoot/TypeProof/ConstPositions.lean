@@ -1,7 +1,9 @@
-import Whitefoot.TypeProof.ConstApplications
-import Whitefoot.TypeProof.ConstPaths
-import Whitefoot.TypeProof.ForwardedTokens
-import Whitefoot.TypeProof.ModuleInputCompose
+module
+
+public import Whitefoot.TypeProof.ConstApplications
+public import Whitefoot.TypeProof.ConstPaths
+public import Whitefoot.TypeProof.ForwardedTokens
+public import Whitefoot.TypeProof.ModuleInputCompose
 
 /-! # Sources and positions of constant arguments in accepted modules
 
@@ -9,6 +11,9 @@ The name of a forwarded constant is visible throughout the declaration.
 A competing candidate would have produced a resolution report on that
 very token. Neither the receiving parameter nor evaluation of the slot
 is needed to determine its position. -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace L3

@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.SiteRows
-import Whitefoot.ConcurrencyProof.StrandOrigins
-import Whitefoot.ConcurrencyProof.FirstFrames
+module
+
+public import Whitefoot.DescribeProof.SiteRows
+public import Whitefoot.ConcurrencyProof.StrandOrigins
+public import Whitefoot.ConcurrencyProof.FirstFrames
 
 /-!
 # What stands below the frames of a strand that ran members in order (part L8)
@@ -25,6 +27,9 @@ Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
 
+@[expose] public section
+
+
 namespace Kernel
 
 namespace DescribeProof
@@ -36,7 +41,7 @@ open FrameStep Lineage StrandOrigins EndOf StepWalk ReadyArrivalsProof
 /-! ## The origins a strand runs -/
 
 /-- One member's turn in `Machine.originsRun`. -/
-private def also (os : List StrandId) (x : StrandId × MemberKey) : List StrandId :=
+def also (os : List StrandId) (x : StrandId × MemberKey) : List StrandId :=
   if !x.2.taken && os.contains x.2.origin then x.1 :: os else os
 
 private theorem also_keeps {o : StrandId} : ∀ (ms : List (StrandId × MemberKey)) (os : List StrandId),
@@ -50,7 +55,7 @@ private theorem also_keeps {o : StrandId} : ∀ (ms : List (StrandId × MemberKe
     · exact h
 
 /-- The members one site begins in order: `o` is the origin that reached it. -/
-private def Ordered (o : StrandId) (news : List (StrandId × MemberKey)) : Prop :=
+def Ordered (o : StrandId) (news : List (StrandId × MemberKey)) : Prop :=
   ∀ w ∈ news, w.2.origin = o ∧ w.2.taken = false ∧ w.1 ≠ o
 
 private theorem also_all {o : StrandId} : ∀ (news : List (StrandId × MemberKey)) (os : List StrandId),
@@ -260,13 +265,13 @@ structure Stands (K : Standing) (O : StrandId → List StrandId) (st : Strand So
 variable {O : StrandId → List StrandId} {st st' : Strand SourcePt} {f g : Frame SourcePt}
   {callers : List (Frame SourcePt)}
 
-private theorem Stands.mono {O' : StrandId → List StrandId} (h : Stands K O st) (more : ∀ t, O t ⊆ O' t) :
+theorem Stands.mono {O' : StrandId → List StrandId} (h : Stands K O st) (more : ∀ t, O t ⊆ O' t) :
     Stands K O' st :=
   ⟨fun act ha => more _ (h.owned act ha), h.homed, h.stack, h.mode, h.straight⟩
 
 /-- A record with the frames, or some off the top, and no activation the old one
 does not hold. -/
-private theorem Stands.fewer (h : Stands K O st) (id : st'.id = st.id) (frames : st'.frames <:+ st.frames)
+theorem Stands.fewer (h : Stands K O st) (id : st'.id = st.id) (frames : st'.frames <:+ st.frames)
     (drops : ∀ act ∈ dropsOf st'.pending, act ∈ heldOf st.frames st.pending)
     (mode : st'.mode.Settled (ResumesOn K st'.frames))
     (red : st'.redirect = st.redirect := by rfl) : Stands K O st' where
@@ -290,7 +295,7 @@ private theorem old_drops {ps : List Pending} (e : dropsOf ps = dropsOf st.pendi
   exact List.mem_append_right _ ha
 
 /-- A record whose running frame goes on at another point. -/
-private theorem Stands.top (h : Stands K O st) (fr : st.frames = f :: callers) (id : st'.id = st.id)
+theorem Stands.top (h : Stands K O st) (fr : st.frames = f :: callers) (id : st'.id = st.id)
     (frames : st'.frames = g :: callers) (act : g.act = f.act) (org : g.origin = f.origin)
     (stack : Stacked K (g :: callers)) (drops : dropsOf st'.pending = dropsOf st.pending)
     (mode : st'.mode.Settled (ResumesOn K st'.frames))
@@ -310,17 +315,17 @@ private theorem Stands.top (h : Stands K O st) (fr : st.frames = f :: callers) (
   stack := by rw [frames]; exact stack
   mode := mode
 
-private theorem Stands.rest (h : Stands K O st) (fr : st.frames = f :: callers) : Stacked K callers := by
+theorem Stands.rest (h : Stands K O st) (fr : st.frames = f :: callers) : Stacked K callers := by
   have stack := h.stack
   rw [fr] at stack
   exact stack.2
 
-private theorem Stands.home (h : Stands K O st) (fr : st.frames = f :: callers) : f.origin ∈ O st.id := by
+theorem Stands.home (h : Stands K O st) (fr : st.frames = f :: callers) : f.origin ∈ O st.id := by
   rw [← h.homed f (by rw [fr]; exact List.mem_cons_self)]
   exact h.owned f.act (by rw [heldOf, fr]; exact List.mem_cons_self)
 
 /-- A record with frames begun above the running one. -/
-private theorem Stands.above (h : Stands K O st) (fr : st.frames = f :: callers) (id : st'.id = st.id)
+theorem Stands.above (h : Stands K O st) (fr : st.frames = f :: callers) (id : st'.id = st.id)
     {fs : List (Frame SourcePt)} (frames : st'.frames = fs ++ g :: callers) (act : g.act = f.act)
     (org : g.origin = f.origin) (news : ∀ x ∈ fs, x.act.1 = x.origin ∧ x.act.1 ∈ O st.id)
     (stack : Stacked K (fs ++ g :: callers)) (drops : dropsOf st'.pending = dropsOf st.pending)
@@ -352,7 +357,7 @@ private theorem Stands.above (h : Stands K O st) (fr : st.frames = f :: callers)
 
 /-- A record whose running activation a self-tail transfer replaces with
 another of its origin, and owes the drop of. -/
-private theorem Stands.replaced (h : Stands K O st) (fr : st.frames = f :: callers) (id : st'.id = st.id)
+theorem Stands.replaced (h : Stands K O st) (fr : st.frames = f :: callers) (id : st'.id = st.id)
     (frames : st'.frames = g :: callers) (act : g.act.1 = f.origin) (org : g.origin = f.origin)
     (plain : BeginsAny K g.point) (drops : dropsOf st'.pending = dropsOf st.pending ++ [f.act])
     (mode : st'.mode.Settled (ResumesOn K st'.frames))
@@ -383,7 +388,7 @@ private theorem Stands.replaced (h : Stands K O st) (fr : st.frames = f :: calle
   mode := mode
 
 /-- A record that waited goes on, its running frame at the point its mode had. -/
-private theorem Stands.goto {next : SourcePt} (h : Stands K O st) (run : st.mode = .run)
+theorem Stands.goto {next : SourcePt} (h : Stands K O st) (run : st.mode = .run)
     (on : ResumesOn K st.frames next) : Stands K O (st.goto next) := by
   unfold Strand.goto
   split
@@ -398,7 +403,7 @@ private theorem Stands.goto {next : SourcePt} (h : Stands K O st) (run : st.mode
 variable {m n : Machine SourcePt}
 
 /-- Every record of a machine stands. -/
-private def AllStand (K : Standing) (O : StrandId → List StrandId) (m : Machine SourcePt) : Prop :=
+def AllStand (K : Standing) (O : StrandId → List StrandId) (m : Machine SourcePt) : Prop :=
   ∀ st ∈ m.strands, Stands K O st
 
 private theorem keep (h : AllStand K O m) (same : n.strands = m.strands) : AllStand K O n := by
@@ -649,13 +654,13 @@ end Controls
 /-- What a step of strand `s` leaves: it begins no member, or those of one
 site, in order, whose origin the strand held and whose first activations it
 holds after the step. -/
-private def Leaves (K : Standing) (s : StrandId) (a n : Machine SourcePt) : Prop :=
+def Leaves (K : Standing) (s : StrandId) (a n : Machine SourcePt) : Prop :=
   (n.members = a.members ∨ ∃ o news, n.members = a.members ++ news ∧ Ordered o news ∧
       (∃ x act, a.strand? s = some x ∧ act ∈ heldOf x.frames x.pending ∧ act.1 = o) ∧
       ∀ w ∈ news, ∃ y ∈ n.strands, y.id = s ∧ ∃ act ∈ heldOf y.frames y.pending, act.1 = w.1) ∧
     AllStand K n.originsRun n
 
-private theorem Leaves.same {s : StrandId} {a n : Machine SourcePt} (members : n.members = a.members)
+theorem Leaves.same {s : StrandId} {a n : Machine SourcePt} (members : n.members = a.members)
     (all : AllStand K a.originsRun n) : Leaves K s a n :=
   ⟨.inl members, by rw [runs_same members]; exact all⟩
 
@@ -880,7 +885,7 @@ private theorem present_mem {st : Strand SourcePt} (h : st ∈ m.strands) : Pres
   present_ids.mpr (List.mem_map.mpr ⟨st, h, rfl⟩)
 
 /-- The strands own the origins they run after a step too. -/
-private theorem Leaves.good {env : Env} {a : Machine SourcePt} {s : StrandId} {src : StepSource}
+theorem Leaves.good {env : Env} {a : Machine SourcePt} {s : StrandId} {src : StepSource}
     (reach : Reaches c env (Machine.start c) a) (step : stepAt c env a src = some n) (who : src.concerns = s)
     (acts : src ≠ .terminate) (good : GoodFor K a) (leaves : Leaves K s a n) : GoodFor K n := by
   obtain ⟨members, stands⟩ := leaves

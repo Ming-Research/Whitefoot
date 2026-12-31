@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.MemberReleaseRows
-import Whitefoot.OwnProofs.ExitHoldPend
+module
+
+public import Whitefoot.DescribeProof.MemberReleaseRows
+public import Whitefoot.OwnProofs.ExitHoldPend
 
 /-!
 # From a row's releases to execution of its pending queue
@@ -8,6 +10,9 @@ Keep the owning frame or the later drop through each intervening step.
 An atomic completion can add ends of life, whose own releases are on
 objects. A strand born during a step starts with no pending work.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.MemberStacks
 
@@ -136,7 +141,7 @@ private theorem strandQueue {s : StrandId}
         | (cases h; rw [ChildEvents.strand?_setStrand (goto_id _ _) found, goto_pending]; exact Owes.nil)
         | (cases h; rw [ChildEvents.strand?_setStrand rfl found]; exact Owes.nil)
 
-private theorem Queued.step {src : StepSource} (old : Queued m)
+theorem Queued.step {src : StepSource} (old : Queued m)
     (accepts : sourceRejections b.code.base.params b.code.base.source ty = [])
     (texts : ReaderTexts b.code.base.params b.code.base.source)
     (once : ty.SettlesAsRows b.code.base.params b.code.base.source)

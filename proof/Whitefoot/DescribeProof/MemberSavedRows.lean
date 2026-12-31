@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.MemberLoopCopies
-import Whitefoot.DescribeProof.MemberLaunchTargets
+module
+
+public import Whitefoot.DescribeProof.MemberLoopCopies
+public import Whitefoot.DescribeProof.MemberLaunchTargets
 
 /-!
 # Which controls can put saved references in a frame?
@@ -7,6 +9,9 @@ import Whitefoot.DescribeProof.MemberLaunchTargets
 Only a direct transfer after reading the referenced slots can do so.
 In particular neither a return address nor an entry can have saved copies.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.MemberStacks
 

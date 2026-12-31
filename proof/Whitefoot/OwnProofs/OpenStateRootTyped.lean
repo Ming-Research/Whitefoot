@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.RowShares
-import Whitefoot.OwnProofs.StatementBindingsTyped
+module
+
+public import Whitefoot.OwnProofs.RowShares
+public import Whitefoot.OwnProofs.StatementBindingsTyped
 
 /-!
 # Part L4, block D, part 6c2d (#1648, #1620): the type of the open state at a row's end
@@ -22,6 +24,9 @@ the entry agreement then says nothing of its type. A forward predecessor that
 no forward label reaches has no binding, so the join into a node inside the
 statement holds it invalid (`Fixtures/OpenBinderDeadPredecessor.lean`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace OpenStateRootTyped

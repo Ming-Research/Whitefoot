@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.MemberSavedRows
+module
+
+public import Whitefoot.DescribeProof.MemberSavedRows
 
 /-!
 # Saved references after a control
@@ -7,6 +9,9 @@ Below the current frame every return address has empty references.
 For a waiting strand the continuation replaces the top point on resumption.
 Only a running strand with no pending work can need the store comparison.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.MemberStacks.Copies
 

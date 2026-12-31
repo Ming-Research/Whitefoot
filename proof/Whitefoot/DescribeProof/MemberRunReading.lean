@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.MemberRunRoots
-import Whitefoot.SafetyProof.PrefixInduction
+module
+
+public import Whitefoot.DescribeProof.MemberRunRoots
+public import Whitefoot.SafetyProof.PrefixInduction
 
 /-!
 # Comparing the roots selected at a run
@@ -8,6 +10,9 @@ Separate questions about the source scope at the first statement from
 the effect of installation. Scope and reference classification concern
 only the predecessor. Neither requires a reading of the new machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.MemberStacks
 

@@ -1,6 +1,8 @@
-import Whitefoot.Types
-import Whitefoot.Lexer
-import Whitefoot.Modules.Composition
+module
+
+public import Whitefoot.Types
+public import Whitefoot.Lexer
+public import Whitefoot.Modules.Composition
 
 /-!
 # Name resolution (part L3)
@@ -25,6 +27,9 @@ heap classifications (part L5) and the effect-row subset judgment (EFF-2,
 part L6). Typing takes an operation's result from the operation table
 (`opRowType`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

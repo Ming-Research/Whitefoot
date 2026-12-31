@@ -1,5 +1,7 @@
-import Whitefoot.CallProof.NodeEnds
-import Whitefoot.Determinism
+module
+
+public import Whitefoot.CallProof.NodeEnds
+public import Whitefoot.Determinism
 
 /-!
 # Where a step is stuck for one of chapter 9's reasons
@@ -8,6 +10,9 @@ The machine gives none of the reasons `L6Stuck` names of itself but one: a
 return whose results are not one for each destination. Every other such reason
 is one a row, or the test of a guard, gives (`step_reason`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace CallProof

@@ -1,5 +1,7 @@
-import Whitefoot.SourceSites
-import Whitefoot.OwnProofs.Overlap
+module
+
+public import Whitefoot.SourceSites
+public import Whitefoot.OwnProofs.Overlap
 
 /-!
 # Two premises of part L12 for every code with sites from a source
@@ -19,6 +21,9 @@ member.
 A test reads the views' places by a function, `sitePlace?`, equal to the
 denotation (`sitePlace_eq_some_iff`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

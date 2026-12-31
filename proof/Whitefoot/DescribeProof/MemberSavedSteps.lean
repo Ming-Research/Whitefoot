@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.MemberSavedControl
+module
+
+public import Whitefoot.DescribeProof.MemberSavedControl
 
 /-!
 # Saved references after a machine step
@@ -7,6 +9,9 @@ A pending step cannot follow preparation. A strand resuming after a wait
 uses the saved continuation, whose reference list is empty. Only records
 already present in the previous machine need a separate preservation proof.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.MemberStacks.Copies
 

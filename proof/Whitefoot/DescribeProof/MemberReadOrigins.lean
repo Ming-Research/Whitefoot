@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.ArrivalReads
-import Whitefoot.DescribeProof.MemberPreparation
+module
+
+public import Whitefoot.DescribeProof.ArrivalReads
+public import Whitefoot.DescribeProof.MemberPreparation
 
 /-!
 # Origins of places selected by a source reading
@@ -8,6 +10,9 @@ An arrival record can select a binding from the activation's entry or
 from an earlier opening. Keep the machine that supplied the place, without
 requiring the machines in the list to execute against one another.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.MemberStacks
 

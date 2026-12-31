@@ -1,18 +1,23 @@
-import Whitefoot.SyntaxProof.FloatLeast
-import Whitefoot.SyntaxProof.GrammarData
-import Whitefoot.SyntaxProof.Lexer
-import Whitefoot.SyntaxProof.Lowering
-import Whitefoot.SyntaxProof.Recognize
-import Whitefoot.SyntaxProof.RenderInverse
-import Whitefoot.SyntaxProof.RenderLex
-import Whitefoot.SyntaxProof.Rounding
-import Whitefoot.SyntaxProof.Select
-import Whitefoot.SyntaxProof.Shape
-import Whitefoot.SyntaxProof.Spelling
-import Whitefoot.SyntaxProof.Tables
-import Whitefoot.SyntaxProof.Worked
+module
+
+public import Whitefoot.SyntaxProof.FloatLeast
+public import Whitefoot.SyntaxProof.GrammarData
+public import Whitefoot.SyntaxProof.Lexer
+public import Whitefoot.SyntaxProof.Lowering
+public import Whitefoot.SyntaxProof.Recognize
+public import Whitefoot.SyntaxProof.RenderInverse
+public import Whitefoot.SyntaxProof.RenderLex
+public import Whitefoot.SyntaxProof.Rounding
+public import Whitefoot.SyntaxProof.Select
+public import Whitefoot.SyntaxProof.Shape
+public import Whitefoot.SyntaxProof.Spelling
+public import Whitefoot.SyntaxProof.Tables
+public import Whitefoot.SyntaxProof.Worked
 
 /-! The L2 theorems obtained by applying each piece's proof to its premises. -/
+
+@[expose] public section
+
 
 namespace Kernel
 

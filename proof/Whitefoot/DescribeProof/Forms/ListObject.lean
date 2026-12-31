@@ -1,5 +1,8 @@
-import Whitefoot.DescribeProof.Forms.ObjectGoes
-import Whitefoot.DescribeProof.Forms.RootsApart
+module
+
+import all Init.Data.Repr
+public import Whitefoot.DescribeProof.Forms.ObjectGoes
+public import Whitefoot.DescribeProof.Forms.RootsApart
 
 /-!
 # The first object of a returned list (part L8, #2123)
@@ -8,6 +11,9 @@ The slot for the first result is separate from all named roots at the
 return statement. Its key has no position suffix and starts with a
 character no parameter can use.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

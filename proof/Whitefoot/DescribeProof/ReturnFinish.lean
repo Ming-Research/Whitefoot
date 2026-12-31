@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.CallWay
-import Whitefoot.DescribeProof.ReturnLeaves
-import Whitefoot.DescribeProof.RootTypes.Roots
+module
+
+public import Whitefoot.DescribeProof.CallWay
+public import Whitefoot.DescribeProof.ReturnLeaves
+public import Whitefoot.DescribeProof.RootTypes.Roots
 
 /-!
 # The scope ends after a result is taken (part L8, #2187)
@@ -11,6 +13,9 @@ that passes a loop header or a join leaves the others to the walk. No valid
 reference selects a binding that ends in either way, so one argument gives
 both.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Arrivals
 

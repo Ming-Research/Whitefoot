@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.MemberReadOrigins
-import Whitefoot.DescribeProof.MemberHeld
-import Whitefoot.ConcurrencyProof.JoinLaunch
+module
+
+public import Whitefoot.DescribeProof.MemberReadOrigins
+public import Whitefoot.DescribeProof.MemberHeld
+public import Whitefoot.ConcurrencyProof.JoinLaunch
 
 /-!
 # Allocation before a launch
@@ -9,6 +11,9 @@ A name in a saved entry or opening may outlive its activation. Use the
 allocation bound from the machine that supplied it, carried to the launching
 machine. An exchange only moves names of live activations.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.MemberStacks
 

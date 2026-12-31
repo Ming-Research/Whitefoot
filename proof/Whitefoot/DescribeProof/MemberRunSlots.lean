@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.MemberRunNames
-import Whitefoot.DescribeProof.MemberSavedPrefix
+module
+
+public import Whitefoot.DescribeProof.MemberRunNames
+public import Whitefoot.DescribeProof.MemberSavedPrefix
 
 /-!
 # The binding seen by a newly running statement
@@ -9,6 +11,9 @@ requested name in the saved suffix gives the same answer, even if a name
 occurred twice. An inherited name still uses the old slot. For a declaration
 not yet bound, a fresh empty slot can stand for an empty old one.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.MemberStacks
 

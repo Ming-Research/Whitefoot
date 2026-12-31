@@ -1,5 +1,7 @@
-import Whitefoot.StateProof.CallWrites.Mixed
-import Whitefoot.StateProof.Writes
+module
+
+public import Whitefoot.StateProof.CallWrites.Mixed
+public import Whitefoot.StateProof.Writes
 
 /-!
 # The paths of a root's version and the places of the store
@@ -12,6 +14,9 @@ above a written place keep their shapes. `alike_after` gives from these that
 the version with the written parts taken from the store after the call
 (`Mixed`) and that store are alike at an observed part.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.MemberHomes
-import Whitefoot.DescribeProof.RunLaunches
-import Whitefoot.DescribeProof.Since
+module
+
+public import Whitefoot.DescribeProof.MemberHomes
+public import Whitefoot.DescribeProof.RunLaunches
+public import Whitefoot.DescribeProof.Since
 
 /-!
 # Reading references before an ordered launch
@@ -9,6 +11,9 @@ Preparation changes the caller tag but preserves the member of the
 preparing frame. Thus the entire store has the same source reading, even
 at entry places and bindings the row did not read.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.MemberStacks
 

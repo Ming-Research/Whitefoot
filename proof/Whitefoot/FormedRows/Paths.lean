@@ -1,4 +1,6 @@
-import Whitefoot.FormedRows.Operands
+module
+
+public import Whitefoot.FormedRows.Operands
 
 /-!
 # The paths evaluated by an operand
@@ -7,11 +9,14 @@ A length, borrow or range may shorten the path before reading it. Track
 the tokens left in that path so each recursive reader has enough fuel.
 -/
 
+@[expose] public section
+
+
 namespace Kernel.FormedRows
 
 abbrev Other (why : String) := stuckOwner why ≠ some .form
 
-private def compatible (b a : String) : ReasonText → Bool
+def compatible (b a : String) : ReasonText → Bool
   | .exact t => (ReasonText.around b a).matches t
   | .around p s =>
     (p.toList.isPrefixOf b.toList || b.toList.isPrefixOf p.toList) &&

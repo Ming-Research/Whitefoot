@@ -1,6 +1,8 @@
-import Whitefoot.MemberInputs
-import Whitefoot.MemberRowReading
-import Whitefoot.ConcurrencyProof.SerialApart
+module
+
+public import Whitefoot.MemberInputs
+public import Whitefoot.MemberRowReading
+public import Whitefoot.ConcurrencyProof.SerialApart
 
 /-!
 # Where a member's names live
@@ -9,6 +11,9 @@ Classify a stack activation by the base of its innermost enclosing group.
 Following an inherited name goes down the stack within that class. A
 member that keeps a name is its own home even when a sibling has a copy.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.MemberStacks
 

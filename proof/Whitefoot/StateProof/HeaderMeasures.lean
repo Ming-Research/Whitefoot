@@ -1,7 +1,12 @@
-import Whitefoot.StateProof.MappedMeasures
-import Whitefoot.DescribeProof.MeasureTransfers
+module
+
+public import Whitefoot.StateProof.MappedMeasures
+public import Whitefoot.DescribeProof.MeasureTransfers
 
 /-! # Measures at the first and subsequent visits to a loop header -/
+
+@[expose] public section
+
 
 namespace Kernel.StateProof
 open Extend Growing HeaderInvariants

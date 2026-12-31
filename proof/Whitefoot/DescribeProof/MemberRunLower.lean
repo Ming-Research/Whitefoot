@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.MemberRunPassed
+module
+
+public import Whitefoot.DescribeProof.MemberRunPassed
 
 /-!
 # A lower frame cannot hold a reference into a frame above it
@@ -7,6 +9,9 @@ Read the order directly from the stack. A new upper activation cannot
 occur in any value yet. While both frames remain, a write into the lower
 one can name only its own roots or roots it already held.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.MemberStacks
 

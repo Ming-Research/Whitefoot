@@ -1,4 +1,6 @@
-import Whitefoot.ReadProgram.Applications
+module
+
+public import Whitefoot.ReadProgram.Applications
 
 /-! # Declared boundaries at a parallel call (PAR-1, TYPE-12)
 
@@ -8,17 +10,20 @@ so a walk can follow that argument's own bindings. A missing signature or type l
 the graph unread. No edge comes from an implementation body.
 -/
 
+@[expose] public section
+
+
 namespace Kernel.ReadProgram
 
 namespace BoundaryGraph
 
-private abbrev Formal := List Ty × FnTy
+abbrev Formal := List Ty × FnTy
 
-private structure Links where
+structure Links where
   types : List Ty
   formals : List Formal := []
 
-private def formalTypes (sc : NameScope) (ts : List Ty) (cs : List CArg) (fs : List FnTy) :
+def formalTypes (sc : NameScope) (ts : List Ty) (cs : List CArg) (fs : List FnTy) :
     Option (List Formal) := do
   let n := (fnBinders sc).length
   guard (n == fs.length)
@@ -28,7 +33,7 @@ private def formalTypes (sc : NameScope) (ts : List Ty) (cs : List CArg) (fs : L
     let actual ← fs[k]?
     return (types, actual)
 
-private def callable (b : Built) (c : Callable) : Option Links := do
+def callable (b : Built) (c : Callable) : Option Links := do
   let (m, f, d) ← declarationOf b.parts.raw c.inst.fn
   let sc := NameScope.of b.parts.given.modules b.parts.given.types b.parts.raw m f d
   let (ts, cs) ← instanceArgs b.parts.inv (typeBinders d.header.generics).length c.inst.tys
@@ -36,7 +41,7 @@ private def callable (b : Built) (c : Callable) : Option Links := do
   let types ← (c.params ++ c.results).mapM fun x => x.2.referent?
   return { types, formals := ← formalTypes sc ts cs fs }
 
-private def below (b : Built) (t : Ty) : Option Links := do
+def below (b : Built) (t : Ty) : Option Links := do
   let parts := ownedStepTys b.inv t
   match t with
   | .named id ts cs fs =>
@@ -50,21 +55,21 @@ private def below (b : Built) (t : Ty) : Option Links := do
   | .param _ => none
   | _ => return { types := parts }
 
-private def binding (b : Built) (a : Formal) : Option Links := do
+def binding (b : Built) (a : Formal) : Option Links := do
   let .fn r ts cs fs := a.2 | none
   if fs.isEmpty then return { types := a.1 }
   let (m, f, d) ← declarationOf b.parts.raw r
   let sc := NameScope.of b.parts.given.modules b.parts.given.types b.parts.raw m f d
   return { types := a.1, formals := ← formalTypes sc ts cs fs }
 
-private abbrev Key := Sum Ty Formal
+abbrev Key := Sum Ty Formal
 
-private def targets (l : Links) : List Key :=
+def targets (l : Links) : List Key :=
   l.types.map Sum.inl ++ l.formals.map Sum.inr
 
 /-- A type can bind a function and a bound function can mention that type.
 Visit each concrete key once in the finite instance inventory (FN-6). -/
-private def walk (b : Built) (seen : List (Key × Links)) (pending : List Key) :
+def walk (b : Built) (seen : List (Key × Links)) (pending : List Key) :
     Option (List (Key × Links)) :=
   match pending.dropWhile (fun k => seen.any (·.1 == k)) with
   | [] => some seen

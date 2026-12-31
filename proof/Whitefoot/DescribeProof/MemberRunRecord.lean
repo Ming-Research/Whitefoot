@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.MemberRunSelected
-import Whitefoot.DescribeProof.Others.Places
+module
+
+public import Whitefoot.DescribeProof.MemberRunSelected
+public import Whitefoot.DescribeProof.Others.Places
 
 /-!
 # The arrival record used at a run
@@ -7,6 +9,9 @@ import Whitefoot.DescribeProof.Others.Places
 Separate entry parameters from atomic openings before comparing stores.
 The record is obtained on the projection of the actual execution.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.MemberStacks
 

@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.MemberTargets
-import Whitefoot.MemberRowsProof
+module
+
+public import Whitefoot.DescribeProof.MemberTargets
+public import Whitefoot.MemberRowsProof
 
 /-!
 # References written by a member
@@ -8,6 +10,9 @@ A member maps a value it writes and each argument it passes through
 `held`. In particular a place rooted in its own activation after the map
 can only be a name that the member keeps there.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.MemberStacks
 

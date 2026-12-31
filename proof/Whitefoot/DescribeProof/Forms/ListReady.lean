@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Forms.ListDelivery
-import Whitefoot.DescribeProof.Moments
+module
+
+public import Whitefoot.DescribeProof.Forms.ListDelivery
+public import Whitefoot.DescribeProof.Moments
 
 /-!
 # Result slots through the cleanup after a row (#2122)
@@ -7,6 +9,9 @@ import Whitefoot.DescribeProof.Moments
 The row compares slots in the successor with its owed releases made.
 The predecessor induction of #2124 reads them at the next ready machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof.ListStage
 

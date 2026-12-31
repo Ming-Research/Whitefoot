@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.MemberInputNames
-import Whitefoot.DescribeProof.MemberRecorded
-import Whitefoot.DescribeProof.RootTypes.Proved
+module
+
+public import Whitefoot.DescribeProof.MemberInputNames
+public import Whitefoot.DescribeProof.MemberRecorded
+public import Whitefoot.DescribeProof.RootTypes.Proved
 
 /-!
 # Where a run's predecessor obtains a selected binding
@@ -8,6 +10,9 @@ import Whitefoot.DescribeProof.RootTypes.Proved
 Use the state at the first statement for a direct binding. A place
 obtained from an arrival record instead retains its earlier store.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.MemberStacks
 

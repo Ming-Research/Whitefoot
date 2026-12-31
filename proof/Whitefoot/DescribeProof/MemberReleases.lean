@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.MemberHomes
+module
+
+public import Whitefoot.DescribeProof.MemberHomes
 
 /-!
 # The name of a released place
@@ -7,6 +9,9 @@ A frame names its own bindings through its home map. A history can also
 mention older owners. Every link of that history stays within the same
 reaching activation, so a release at the current home has one source name.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.MemberStacks
 
@@ -116,7 +121,7 @@ theorem Located.release (h : Located c m) {s : Strand SourcePt} (hs : s ∈ m.st
   rw [slot]
   exact h.agree hs head n
 
-private def localRoot (a : ActId) : Root → Root
+def localRoot (a : ActId) : Root → Root
   | .binding _ n => .binding a n
   | _ => .binding a ""
 

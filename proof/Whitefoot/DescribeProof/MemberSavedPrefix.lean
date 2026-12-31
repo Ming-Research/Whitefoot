@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.MemberSavedSteps
-import Whitefoot.DescribeProof.MemberHeld
+module
+
+public import Whitefoot.DescribeProof.MemberSavedSteps
+public import Whitefoot.DescribeProof.MemberHeld
 
 /-!
 # The copies and held targets of a single execution prefix
@@ -8,6 +10,9 @@ Use only the physical steps of the prefix, including earlier launches.
 At a launch use the copies already obtained for its predecessor. The new
 targets at that launch are then known before taking another step.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.MemberStacks
 

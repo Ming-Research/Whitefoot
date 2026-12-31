@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.MemberRunRecord
+module
+
+public import Whitefoot.DescribeProof.MemberRunRecord
 
 /-!
 # The arrival that recorded an atomic opening
@@ -7,6 +9,9 @@ A later opening replaces its key even if its lookup failed. Trace the
 surviving pair to an arrival with that key, retaining the original step
 and the preceding record that selected the opening.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.MemberStacks
 

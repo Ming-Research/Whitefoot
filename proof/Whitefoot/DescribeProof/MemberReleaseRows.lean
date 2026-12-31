@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.MemberQueue
-import Whitefoot.DescribeProof.MemberSavedRows
-import Whitefoot.SourceRowsProof
+module
+
+public import Whitefoot.DescribeProof.MemberQueue
+public import Whitefoot.DescribeProof.MemberSavedRows
+public import Whitefoot.SourceRowsProof
 
 /-!
 # Physical roots of releases produced by rows
@@ -10,14 +12,17 @@ also builds releases directly for displaced values and discarded results.
 A member keeps only its share of a scope exit and cannot tail-transfer.
 -/
 
+@[expose] public section
+
+
 namespace Kernel.DescribeProof.MemberStacks
 
 open RowsAlong RowReasons SourceJoins
 
-private def Slots (a : ActId) (rel : List (Place × (Owned → List ObjId))) :=
+def Slots (a : ActId) (rel : List (Place × (Owned → List ObjId))) :=
   ∀ e ∈ rel, ∃ n, e.1.root = .binding a n
 
-private def LocalSlots (a : ActId) : Control SourcePt → Prop
+def LocalSlots (a : ActId) : Control SourcePt → Prop
   | .scopeExit _ rel _ | .tail _ _ rel => Slots a rel
   | _ => True
 

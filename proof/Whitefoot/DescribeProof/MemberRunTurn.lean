@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.MemberReadActs
-import Whitefoot.ConcurrencyProof.CellRuns
-import Whitefoot.OwnProofs.Strands
-import Whitefoot.SourceLaunches
+module
+
+public import Whitefoot.DescribeProof.MemberReadActs
+public import Whitefoot.ConcurrencyProof.CellRuns
+public import Whitefoot.OwnProofs.Strands
+public import Whitefoot.SourceLaunches
 
 /-!
 # The two steps at a run's first statement
@@ -10,6 +12,9 @@ Recover the launching row from a change to the ready strand. No arrival
 or readiness of the resulting machine is assumed. In the installation
 case keep the ordered list of actual arguments and the continuation.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.MemberStacks
 

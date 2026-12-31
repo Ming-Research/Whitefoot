@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.MemberRunOrder
-import Whitefoot.ConcurrencyProof.MemberLineage.Controls
-import Whitefoot.ConcurrencyProof.MemberLineage.Paths
-import Whitefoot.ConcurrencyProof.MemberLineage.Schedule
-import Whitefoot.ConcurrencyProof.MemberOrdinaryControl
+module
+
+public import Whitefoot.DescribeProof.MemberRunOrder
+public import Whitefoot.ConcurrencyProof.MemberLineage.Controls
+public import Whitefoot.ConcurrencyProof.MemberLineage.Paths
+public import Whitefoot.ConcurrencyProof.MemberLineage.Schedule
+public import Whitefoot.ConcurrencyProof.MemberOrdinaryControl
 
 /-!
 # The strand of an entry selection
@@ -11,6 +13,9 @@ Without taken launches every strand is a context. Apply the ordinary
 reference invariant at the first arrival, before following the caller
 stack forward. The target can name a waiting member's physical slot.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.MemberStacks
 

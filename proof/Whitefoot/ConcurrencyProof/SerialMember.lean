@@ -1,7 +1,9 @@
-import Whitefoot.ConcurrencyProof.SerialBelow
-import Whitefoot.ConcurrencyProof.SerialReduce
-import Whitefoot.ConcurrencyProof.MemberTransfer
-import Whitefoot.ConcurrencyProof.ReplayKeep
+module
+
+public import Whitefoot.ConcurrencyProof.SerialBelow
+public import Whitefoot.ConcurrencyProof.SerialReduce
+public import Whitefoot.ConcurrencyProof.MemberTransfer
+public import Whitefoot.ConcurrencyProof.ReplayKeep
 
 /-!
 # The member that runs, its two runs alone, and its starter below
@@ -15,6 +17,9 @@ record it reached (`solo_one`): the machine `varied` is the one that
 `memberStands` reads the starter's record below from the site put back and the
 member's from the launch.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.SerialMember
 

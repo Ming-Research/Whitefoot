@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.MemberRunSlots
+module
+
+public import Whitefoot.DescribeProof.MemberRunSlots
 
 /-!
 # Reading roots across a run installation
@@ -8,6 +10,9 @@ is compared at its old physical slot. A nonbinding root is fixed by every
 exchange and cannot hold a reference. These cases need no information about
 the scope of the first statement.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.MemberStacks
 

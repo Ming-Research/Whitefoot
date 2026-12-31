@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.StrandOrigins
-import Whitefoot.ReadyArrivalsProof
+module
+
+public import Whitefoot.ConcurrencyProof.StrandOrigins
+public import Whitefoot.ReadyArrivalsProof
 
 /-!
 # A strand with a row to run has a frame
@@ -12,6 +14,9 @@ end of that frame's activation, a step that completes it.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace RunningFrames

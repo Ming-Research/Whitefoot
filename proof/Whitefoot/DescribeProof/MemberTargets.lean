@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.MemberHomes
+module
+
+public import Whitefoot.DescribeProof.MemberHomes
 
 /-!
 # Allocation of every binding named by a stored value
@@ -7,6 +9,9 @@ A value may remain in a dropped frame's bindings after that frame has
 left the stack. Apply visibility at the step that introduces the value.
 For a value already there only the monotonicity of allocation is needed.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.MemberStacks
 

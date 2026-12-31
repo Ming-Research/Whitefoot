@@ -1,9 +1,12 @@
-import Whitefoot.DescribeProof.ClauseReads.Shape
-import Whitefoot.DescribeProof.ClauseReads.Uses
-import Whitefoot.StateProof.Entry
-import Whitefoot.OwnProofs.ConstantsKept
-import Whitefoot.ReadyArrivalsProof
-import Whitefoot.DescribeStatements
+module
+
+import all Whitefoot.DescribeProof.ClauseReads.Uses
+public import Whitefoot.DescribeProof.ClauseReads.Shape
+public import Whitefoot.DescribeProof.ClauseReads.Uses
+public import Whitefoot.StateProof.Entry
+public import Whitefoot.OwnProofs.ConstantsKept
+public import Whitefoot.ReadyArrivalsProof
+public import Whitefoot.DescribeStatements
 
 /-!
 # What an entry's clauses read is there (part L8)
@@ -19,6 +22,9 @@ constant holds its value (`constants_stand`). So the reads are available
 A passed range also has to have no more elements than a `u64` counts
 (`RangesCounted`), since the state names its length.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

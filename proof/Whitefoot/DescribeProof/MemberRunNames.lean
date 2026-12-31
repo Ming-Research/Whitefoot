@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.MemberRunTurn
+module
+
+public import Whitefoot.DescribeProof.MemberRunTurn
 
 /-!
 # The exchange changed by a run
@@ -8,6 +10,9 @@ entries when identifying the first exchange. All other new frames have the
 same reaching activation, so removing that family gives exactly the old
 list with that family removed.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.MemberStacks
 

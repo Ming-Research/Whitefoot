@@ -1,7 +1,12 @@
-import Whitefoot.DescribeProof.LoopSteps
+module
+
+public import Whitefoot.DescribeProof.LoopSteps
 
 /-! The identity of a member stays at its installed depth until the stack
 first drops below it. Use the saved continuation during waits. -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Loop
 
@@ -23,7 +28,7 @@ theorem size (mode : Mode SourcePt) (fs : List (Frame SourcePt)) :
     (view mode fs).length = fs.length := by
   cases mode <;> cases fs <;> simp [view]
 
-private def continues (inside : Option MemberAt) : Control SourcePt → Prop
+def continues (inside : Option MemberAt) : Control SourcePt → Prop
   | .tail q _ _ => inside = none ∧ q.inside = none
   | .ret _ | .endExecution .. => True
   | .goto q | .call _ _ _ q | .start _ _ _ q _ | .join q | .joinOne _ q
@@ -146,7 +151,7 @@ inductive Move (strict : Prop) : List Tag → List Tag → Prop
 private theorem emitEnd (u : Machine SourcePt) (id : StrandId) (ks : List EvKind) :
     (u.emit id ks).ended = u.ended := by unfold Machine.emit; split <;> rfl
 
-private def Changes (strict : Prop) (before : List Tag) (id : StrandId) (u : Machine SourcePt) :=
+def Changes (strict : Prop) (before : List Tag) (id : StrandId) (u : Machine SourcePt) :=
   u.ended.isSome = true ∨ ∃ M z, u = Machine.setStrand M z ∧ z.id = id ∧ Move strict before (view z.mode z.frames)
 
 private theorem rowMove {strict : Prop} {accs : List Access} {eff : List Effect}
@@ -299,7 +304,7 @@ theorem stepMove {src : StepSource} (settle : RowsSettle b b.code.Good)
       cases found
       exact .same _
 
-private theorem Move.keeps {strict : Prop} {u v tail : List Tag} {a : Tag} {w : MemberAt}
+theorem Move.keeps {strict : Prop} {u v tail : List Tag} {a : Tag} {w : MemberAt}
     (move : Move strict u v) (member : a.2.2 = some w)
     (sub : a :: tail <:+ u) (deep : tail.length < v.length) : a :: tail <:+ v := by
   cases move with

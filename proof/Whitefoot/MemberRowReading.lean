@@ -1,6 +1,8 @@
-import Whitefoot.MemberSelections
-import Whitefoot.MemberReaders
-import Whitefoot.ReadBodies.Releases
+module
+
+public import Whitefoot.MemberSelections
+public import Whitefoot.MemberReaders
+public import Whitefoot.ReadBodies.Releases
 
 /-!
 # Reading source rows at the activation that reached a site
@@ -8,6 +10,9 @@ import Whitefoot.ReadBodies.Releases
 The chapter 7 reader derives walks from the body. Only the places they
 release depend on the activation. Marking a cell changes neither fact.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.RowsAlong
 

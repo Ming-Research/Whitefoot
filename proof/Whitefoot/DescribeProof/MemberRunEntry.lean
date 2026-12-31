@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.MemberRunRecord
+module
+
+public import Whitefoot.DescribeProof.MemberRunRecord
 
 /-!
 # The first arrival supplying an entry reference
@@ -7,6 +9,9 @@ Follow an entry store back through the projected records, keeping the
 suffix of the original execution. At a noninitial arrival retain both
 the actual step and the absence of a previous record for the key.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.MemberStacks
 

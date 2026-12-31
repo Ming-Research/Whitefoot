@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.MemberRunScope
-import Whitefoot.SyntaxProof.RenderLex
+module
+
+public import Whitefoot.DescribeProof.MemberRunScope
+public import Whitefoot.SyntaxProof.RenderLex
 
 /-!
 # Private launch arguments cannot supply an unbound source variable
@@ -8,6 +10,9 @@ A token starting with the bytes of "%arg." would end at the dot. A
 binding key adds an @ after its token, so it cannot make up the missing
 part of that prefix. This also covers a declaration with no old value.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.MemberStacks
 

@@ -1,7 +1,13 @@
-import Whitefoot.SafetyPremises.Common
-import Whitefoot.SourceSitesFollow
-import Whitefoot.CallProof.SavedFailureSource
-import Whitefoot.DescribeProof.Forms.Walks
+module
+
+import all Init.Data.Repr
+public import Whitefoot.SafetyPremises.Common
+public import Whitefoot.SourceSitesFollow
+public import Whitefoot.CallProof.SavedFailureSource
+public import Whitefoot.DescribeProof.Forms.Walks
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 
@@ -75,17 +81,17 @@ structure PropagationPoint (c : Started SiteCode) (p : RowParams) (src : Source)
   phase : (pt.phase = 0 ∧ callOf p src e = none ∧ objectOf p src e = none ∧
     instanceOf? p src pt.fn none e = none) ∨ pt.phase = 1
 
-private def atomicControl (p : RowParams) (src : Source) (pt : SourcePt) (act : ActId)
+def atomicControl (p : RowParams) (src : Source) (pt : SourcePt) (act : ActId)
     (fn : SourceFn) (pi : PosInfo) : Control SourcePt :=
   let atPhase (phase : Nat) : SourcePt := { fn := fn.name, pos := pt.pos, phase }
   let ends := leavingRootsBy posInfo fn pt.pos pt.phase pt.pos 12
     (if pt.phase == 1 then takenNames p src pt.fn pi.stmt pt.pos else [])
   forwardingEdge ends (p.release (atPhase pt.phase) act ends) (atPhase 12)
 
-private def endingNames (p : RowParams) (src : Source) (pt : SourcePt) (fn : SourceFn) (pi : PosInfo) :=
+def endingNames (p : RowParams) (src : Source) (pt : SourcePt) (fn : SourceFn) (pi : PosInfo) :=
   returnScope posInfo fn pi.stmt pt.pos pt.phase (takenAt p src pt.fn fn.body pi.stmt pt.pos pt.phase)
 
-private def failureTail (p : RowParams) (src : Source) (pt : SourcePt) (act : ActId)
+def failureTail (p : RowParams) (src : Source) (pt : SourcePt) (act : ActId)
     (fn : SourceFn) (pi : PosInfo) (v : Owned) : Row SourcePt :=
   let q := Place.binding act (hiddenName "ret0" pt.pos)
   let ends := endingNames p src pt fn pi

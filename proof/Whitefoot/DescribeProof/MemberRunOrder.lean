@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.MemberRunLower
+module
+
+public import Whitefoot.DescribeProof.MemberRunLower
 
 /-!
 # Stack order under the current reading
@@ -7,6 +9,9 @@ The frames of a group down to its starter read the same activation.
 Consequently the exchanges in a strand preserve the cut strictly
 below the reading activation, in both directions.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.MemberStacks
 
@@ -130,13 +135,13 @@ theorem Cut.entry {b : Started SiteCode} {env : Env} {z : Machine SourcePt}
   · exact (List.cons.inj all).2
   exact False.elim ((List.nodup_cons.mp nd).1 (shorter.subset List.mem_cons_self))
 
-private theorem Cut.disjoint (cut : Cut x base pre post) (h : Located c m) (hx : x ∈ m.strands)
+theorem Cut.disjoint (cut : Cut x base pre post) (h : Located c m) (hx : x ∈ m.strands)
     (upper : d ∈ pre.map Frame.act) (lower : d ∈ post.map Frame.act) : False := by
   have nd := (List.nodup_append.mp (h.inv.once x hx)).1
   rw [FrameReach.keys, List.map_map, cut.split, List.map_append] at nd
   exact (List.nodup_append.mp nd).2.2 _ upper _ lower rfl
 
-private theorem Cut.family (cut : Cut x base pre post) (h : Located c m) (hx : x ∈ m.strands)
+theorem Cut.family (cut : Cut x base pre post) (h : Located c m) (hx : x ∈ m.strands)
     {b : ActId} (lower : a ∈ post.map Frame.act) (family : Family m b a) :
     b ∈ post.map Frame.act := by
   obtain ⟨f, hf, rfl⟩ := List.mem_map.mp lower
@@ -146,7 +151,7 @@ private theorem Cut.family (cut : Cut x base pre post) (h : Located c m) (hx : x
   obtain ⟨k, hk, act, _⟩ := (locations ((h.stack x hx).suffix sub) hf).1
   exact List.mem_map.mpr ⟨k, hk, act.trans (h.unique own family)⟩
 
-private theorem Cut.upper (cut : Cut x base pre post) (h : Located c m) (hx : x ∈ m.strands)
+theorem Cut.upper (cut : Cut x base pre post) (h : Located c m) (hx : x ∈ m.strands)
     {b : ActId} (family : Family m b d) (atBase : b ∈ (x.frames.map Frame.act)) :
     d ∈ pre.map Frame.act ∨ d ∈ post.map Frame.act := by
   obtain ⟨y, hy, f, hf, rfl, rfl⟩ := family
@@ -159,7 +164,7 @@ private theorem Cut.upper (cut : Cut x base pre post) (h : Located c m) (hx : x 
   rw [cut.split] at hf
   exact (List.mem_append.mp hf).imp (fun mem => List.mem_map_of_mem mem) (fun mem => List.mem_map_of_mem mem)
 
-private theorem Cut.preimage (cut : Cut x base pre post) (h : Located c m) (hx : x ∈ m.strands)
+theorem Cut.preimage (cut : Cut x base pre post) (h : Located c m) (hx : x ∈ m.strands)
     {n : String} (lower : a ∈ post.map Frame.act)
     (mapped : viewNames m.running (.binding d n) = .binding a n) : d ∈ post.map Frame.act := by
   by_cases has : ∃ b, Family m b d

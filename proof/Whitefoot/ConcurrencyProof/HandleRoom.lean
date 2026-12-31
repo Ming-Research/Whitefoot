@@ -1,7 +1,9 @@
-import Whitefoot.ConcurrencyProof.Guards
-import Whitefoot.ConcurrencyProof.HandleCounts
-import Whitefoot.ConcurrencyProof.HandleCells
-import Whitefoot.ConcurrencyProof.IndependentReads
+module
+
+public import Whitefoot.ConcurrencyProof.Guards
+public import Whitefoot.ConcurrencyProof.HandleCounts
+public import Whitefoot.ConcurrencyProof.HandleCells
+public import Whitefoot.ConcurrencyProof.IndependentReads
 
 /-! # A step beside another finds the handles it uses (#1964)
 
@@ -23,6 +25,9 @@ holds as many as the step ends (`HandleCells.count_le`).
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.HandleRoom
 

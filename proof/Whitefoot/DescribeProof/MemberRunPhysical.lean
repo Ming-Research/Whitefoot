@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.MemberRunBinding
-import Whitefoot.DescribeProof.MemberRunOpening
+module
+
+public import Whitefoot.DescribeProof.MemberRunBinding
+public import Whitefoot.DescribeProof.MemberRunOpening
 
 /-!
 # Physical sources of recorded selections
@@ -7,6 +9,9 @@ import Whitefoot.DescribeProof.MemberRunOpening
 Undo the exchange at the machine that supplied the record. In particular
 a range may supply its base even when the list of elements is empty.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.MemberStacks
 

@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.MemberSavedPrefix
+module
+
+public import Whitefoot.DescribeProof.MemberSavedPrefix
 
 /-!
 # Recovering the names read for a run
@@ -8,11 +10,14 @@ invariant tracks their values while other strands take steps. Apply the
 filter only at the ready frame, using plainness of the predecessor store.
 -/
 
+@[expose] public section
+
+
 namespace Kernel.DescribeProof.MemberStacks
 
 open MemberInputs SourceJoins RowReasons ReadyArrivalsProof
 
-private theorem Saves.recorded {c : SiteCode} {t : Store} {a : ActId} {ctl : Control SourcePt}
+theorem Saves.recorded {c : SiteCode} {t : Store} {a : ActId} {ctl : Control SourcePt}
     (h : Saves c t a ctl) : ctl.Settled (Recorded c) := by
   rcases h with clear | ⟨q, rfl, record, _⟩
   · cases ctl <;> simp only [Control.Settled] at clear ⊢

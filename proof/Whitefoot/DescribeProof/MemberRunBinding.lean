@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.MemberRunEntry
+module
+
+public import Whitefoot.DescribeProof.MemberRunEntry
 
 /-!
 # The step that supplied a stored reference
@@ -6,6 +8,9 @@ import Whitefoot.DescribeProof.MemberRunEntry
 Follow the slot itself. The row that changed it may have passed the
 value to a control, even when no source binding event names the slot.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.MemberStacks
 

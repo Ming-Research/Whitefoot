@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.EntryArrivals
+module
+
+public import Whitefoot.DescribeProof.EntryArrivals
 
 /-!
 # Comparing a call in the store in which its arguments were evaluated
@@ -8,6 +10,9 @@ uses the captured contents, and the terms that select positions are
 evaluated in an entry frame with the arguments and the named constants.
 Neither evaluation reads the callee's newly allocated bindings.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

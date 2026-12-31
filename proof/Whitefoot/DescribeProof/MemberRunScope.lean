@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.MemberRunReading
-import Whitefoot.DescribeProof.Forms.StartScope
+module
+
+public import Whitefoot.DescribeProof.MemberRunReading
+public import Whitefoot.DescribeProof.Forms.StartScope
 
 /-!
 # The first statement's scope across a run
@@ -8,6 +10,9 @@ The first statement need not be the one that installs a member exchange.
 A call may precede that member. Use the order of the site's statements to
 find each earlier binding in the actual member's scope.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.MemberStacks
 

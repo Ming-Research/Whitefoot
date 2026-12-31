@@ -1,4 +1,6 @@
-import Whitefoot.TypeProof.Domains
+module
+
+public import Whitefoot.TypeProof.Domains
 
 /-!
 # The statements of part L3
@@ -8,6 +10,9 @@ computed property with its definition, each written as a closed `Prop`. Both
 bundle and multi-module inventories have fixed prelude and host declarations.
 `lake exe theorems` says which are proved.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

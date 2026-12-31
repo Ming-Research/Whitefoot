@@ -1,5 +1,7 @@
-import Whitefoot.OpProof.Accumulate
-import Whitefoot.Concurrency
+module
+
+public import Whitefoot.OpProof.Accumulate
+public import Whitefoot.Concurrency
 
 /-!
 # The operands of a row with an accumulation identity [PAR-4, OP-17]
@@ -13,6 +15,9 @@ is the family's combination, and it has no value at an operand of another type
 no allocation (`accumulated_plain`). #2186 uses these to prove what the members
 of a derived site leave in the cells they accumulate.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

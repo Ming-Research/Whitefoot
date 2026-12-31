@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.MemberRunPhysical
+module
+
+public import Whitefoot.DescribeProof.MemberRunPhysical
 
 /-!
 # References received by a newly allocated frame
@@ -6,6 +8,9 @@ import Whitefoot.DescribeProof.MemberRunPhysical
 The binding did not exist before this step. Its row source is in the
 predecessor, as are the allocations of every target and support place.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.MemberStacks
 

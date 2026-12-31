@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.LoopIdentity
-import Whitefoot.DescribeProof.MemberHomes
+module
+
+public import Whitefoot.DescribeProof.LoopIdentity
+public import Whitefoot.DescribeProof.MemberHomes
 
 /-!
 # Tracing a member backwards through a machine step
@@ -7,6 +9,9 @@ import Whitefoot.DescribeProof.MemberHomes
 A tag above the old stack height must be fresh. At an old depth, the
 continuation of a plain frame cannot acquire a member identity.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.MemberStacks
 

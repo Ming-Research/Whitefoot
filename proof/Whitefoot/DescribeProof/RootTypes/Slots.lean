@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.RootTypes.Stmt
+module
+
+public import Whitefoot.DescribeProof.RootTypes.Stmt
 
 /-!
 # The rows that hold a part move's values, and those of a result list (#2031)
@@ -8,6 +10,9 @@ the atom it takes the value from (`parts_wanted`), and its second leaves them.
 A stage of a result list is one such row, or evaluates one value of the list
 (`listEdges_row`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.RootTypes
 

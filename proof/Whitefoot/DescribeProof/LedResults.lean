@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.LedCode
+module
+
+public import Whitefoot.DescribeProof.LedCode
 
 /-!
 # Comparing all paths at a reading cut (#2191)
@@ -6,6 +8,9 @@ import Whitefoot.DescribeProof.LedCode
 The transfer supplies the paths, the offset producers and the checks.
 Each read of an offset says that its value has its type.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.LedAlike
 

@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.MemberReleases
-import Whitefoot.ConcurrencyProof.ChildQueue
+module
+
+public import Whitefoot.DescribeProof.MemberReleases
+public import Whitefoot.ConcurrencyProof.ChildQueue
 
 /-!
 # Agreement at deferred releases
@@ -8,6 +10,9 @@ A release either names the continuing frame's home, precedes the drop
 of the activation owning its slot, or releases an object's root. Retain
 the order in the queue: an earlier drop cannot justify a later release.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.MemberStacks
 

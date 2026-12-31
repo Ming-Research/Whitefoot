@@ -1,6 +1,8 @@
-import Whitefoot.StateReading
-import Whitefoot.Calls
-import Whitefoot.RelLink
+module
+
+public import Whitefoot.StateReading
+public import Whitefoot.Calls
+public import Whitefoot.RelLink
 
 /-!
 # The two views of a call read one source (parts L6 and L8)
@@ -19,6 +21,9 @@ reads.
 The paths of the two are compared by the tokens that write them, as `RowsRead`
 compares the rows, and the entries also by what each selects.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.MemberWrites
-import Whitefoot.DescribeProof.MemberCopies
-import Whitefoot.SourceCopies
+module
+
+public import Whitefoot.DescribeProof.MemberWrites
+public import Whitefoot.DescribeProof.MemberCopies
+public import Whitefoot.SourceCopies
 
 /-!
 # New targets at sites
@@ -8,6 +10,9 @@ import Whitefoot.SourceCopies
 A saved value cannot be the first mention of a target. A private
 argument can be, but its place is determined by the starter's home.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.MemberStacks
 

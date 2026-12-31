@@ -1,6 +1,8 @@
-import Whitefoot.MemberSelections
-import Whitefoot.DescribeProof.LoopRows
-import Whitefoot.ConcurrencyProof.FrameReach
+module
+
+public import Whitefoot.MemberSelections
+public import Whitefoot.DescribeProof.LoopRows
+public import Whitefoot.ConcurrencyProof.FrameReach
 
 /-!
 # Sources of the names carried into a member
@@ -9,6 +11,9 @@ A saved read names a slot of its parent. Private arguments instead hold
 references to slots, including reference variables. Both use the parent's
 home at launch. A later hand-back may change the contents of that home.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.MemberInputs
 

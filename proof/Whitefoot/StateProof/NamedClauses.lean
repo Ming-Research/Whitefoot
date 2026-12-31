@@ -1,4 +1,6 @@
-import Whitefoot.RelSubstitution
+module
+
+public import Whitefoot.RelSubstitution
 
 /-!
 # A clause over its binder, read under another name (#2011)
@@ -11,6 +13,9 @@ the view's frame holds under its image, the clause holds where its image does.
 literals, and asks that no integer has a measure; here each image is a name, and
 no such premise is needed.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace NamedClauses

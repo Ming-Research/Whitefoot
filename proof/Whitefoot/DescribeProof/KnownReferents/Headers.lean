@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.KnownReferents.AtomicSyntax
-import Whitefoot.DescribeProof.KnownReferents.Atomic
+module
+
+public import Whitefoot.DescribeProof.KnownReferents.AtomicSyntax
+public import Whitefoot.DescribeProof.KnownReferents.Atomic
 
 /-!
 # The preheader of a counted loop and the opening of an atomic block (part L8, #2193)
@@ -7,6 +9,9 @@ import Whitefoot.DescribeProof.KnownReferents.Atomic
 Neither statement moves a part. Bounds and handles are evaluated in
 the original scope. The guard uses the bindings just declared.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.KnownReferents
 
