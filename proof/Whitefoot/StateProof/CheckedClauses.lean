@@ -331,7 +331,7 @@ theorem number_same (ok : Agrees f bs) : ∀ t : Term,
   | .field t fl => ⟨(number_same ok t).1.field fl, (number_same ok t).2.field fl⟩
   | .payload t v fl => ⟨(number_same ok t).1.payload v fl, (number_same ok t).2.payload v fl⟩
   | .index t i => ⟨(number_same ok t).1.index (number_same ok i).1, (number_same ok t).2.index (number_same ok i).2⟩
-  | .row q tys args => ⟨(numbers_same ok args).1.rows q tys, (numbers_same ok args).2.rows q tys⟩
+  | .row q tys args => ⟨.rows (numbers_same ok args).1 q tys, .rows (numbers_same ok args).2 q tys⟩
   | .add a b => ⟨(number_same ok a).1.add (number_same ok b).1, (number_same ok a).2.add (number_same ok b).2⟩
   | .sub a b => ⟨(number_same ok a).1.sub (number_same ok b).1, (number_same ok a).2.sub (number_same ok b).2⟩
   | .mul a b => ⟨(number_same ok a).1.mul (number_same ok b).1, (number_same ok a).2.mul (number_same ok b).2⟩
@@ -392,7 +392,7 @@ theorem Same.domain {a' a b' b : Term} (h : Same f a' a) (k : Same f b' b) (q : 
 private theorem variant_none {t : Term} (hr : t.isRow = true) (hv : evalVal τ f t = none) :
     variantOperand τ f t = none := by
   unfold variantOperand
-  rw [if_pos hr, hv]
+  rw [ite_eq_left hr, hv]
   cases typeOf τ f.tyOf t <;> rfl
 
 theorem Same.variant {n' n : Term} (h : Same f n' n) (neg : Bool) (v : String) :
@@ -405,7 +405,7 @@ theorem Same.variant {n' n : Term} (h : Same f n' n) (neg : Bool) (v : String) :
       | none => rw [variant_none hr hv, variant_none (h.row.trans hr) (h.value.trans hv)]
       | some x =>
         unfold variantOperand
-        rw [if_pos (h.row.trans hr), if_pos hr, h.type (.inl (by rw [hv]; rfl)), h.value]
+        rw [ite_eq_left (h.row.trans hr), ite_eq_left hr, h.type (.inl (by rw [hv]; rfl)), h.value]
     simp only [evalRel, operand]
 
 theorem bare_agrees (ok : Agrees f bs) (t : Term) :

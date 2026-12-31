@@ -770,7 +770,7 @@ theorem opaque_made (R : Reading E C f I) {t : Term} {e : Affine} {need : Option
     (hds : need = some ds) (hh : ∀ d ∈ ds, d.holds I) : ∃ z, evalInt σ.toRelSetting f t = some z := by
   obtain ⟨_, hb, free⟩ := opaque_free h
   unfold opaqueNeed at hneed
-  rw [if_pos hn] at hneed
+  rw [ite_eq_left hn] at hneed
   obtain ⟨a, ha, hneed⟩ := bind_ok hneed
   obtain ⟨es, hes, hneed⟩ := bind_ok hneed
   cases pure_ok hneed

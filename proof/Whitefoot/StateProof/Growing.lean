@@ -49,9 +49,7 @@ theorem scalarBase_type {st : State σ} {y m : String} (ne : st.scalarBase y m �
     split at ne
     · next checks =>
       refine ⟨ty, by unfold State.tyOf; rw [hnode]; rfl, ?_⟩
-      rw [hnode]
-      dsimp only
-      rw [if_pos checks]
+      rw [ite_eq_left checks]
       exact (Bool.and_eq_true_iff.1 checks).2
     · exact absurd rfl ne
   · exact absurd rfl ne
