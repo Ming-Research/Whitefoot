@@ -45,10 +45,10 @@ structure LoopsListed (R : Reader) (src : SourceProgram) (s : StrandId) (act : A
 open Classical in
 /-- The visits whose loops have the point `r` in their body. -/
 noncomputable def staying (inside : List (Visit (R.setting src))) (r : SPt) : List (Visit (R.setting src)) :=
-  inside.filter fun V => decide (InLoop V.point r)
+  inside.filter fun V => decide (Headers.InBody R src V.point r)
 
 private theorem mem_staying {inside : List (Visit (R.setting src))} {r : SPt} {V : Visit (R.setting src)} :
-    V ∈ staying inside r ↔ V ∈ inside ∧ InLoop V.point r := by
+    V ∈ staying inside r ↔ V ∈ inside ∧ Headers.InBody R src V.point r := by
   simp [staying]
 
 variable {s : StrandId} {act : ActId} {inside : List (Visit (R.setting src))} {ms : List (Machine SourcePt)}
@@ -80,7 +80,7 @@ theorem LoopsListed.stayOuter (rules : MeasureRules R src)
 /-- The visits of the loops a point is in stay listed in each list that keeps
 those loops. -/
 private theorem listed_in {new : List (Visit (R.setting src))}
-    (sub : ∀ V ∈ inside, InLoop V.point r → V ∈ new)
+    (sub : ∀ V ∈ inside, Headers.InBody R src V.point r → V ∈ new)
     (h : Headers.Visits R src s act (VisitListed R src inside) ms r b after anyValues) :
     Headers.Visits R src s act (VisitListed R src new) ms r b after anyValues := by
   intro q e eacts i est into state within

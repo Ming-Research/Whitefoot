@@ -238,3 +238,61 @@ fn a_wide_result_preserves_every_byte_and_leaves_refusal_empty() {
     assert!(output.stdout.is_empty());
     assert!(output.stderr.is_empty());
 }
+
+/// [STATE-3, STATE-4] A write below Held keeps its tag through a saved
+/// slice and a join. Replacing the enum invalidates a fresh tag assertion.
+#[test]
+fn subrun_writes_preserve_the_enclosing_variant() {
+    let source = include_str!("../../../tests/programs/payload_subruns.wf");
+    let directory = super::support::fixture_directory();
+    let mut failures = Vec::new();
+    let mut check = |name: &str, text: &str, exit: i32| {
+        let path = directory.write_nested(name, text.as_bytes());
+        let output = crate::support::run_command(
+            std::process::Command::new(crate::compiler_under_test())
+                .current_dir(directory.path())
+                .arg("--check")
+                .arg(path),
+        );
+        let message = String::from_utf8_lossy(&output.stderr);
+        let diagnostic = if exit == 0 {
+            message.is_empty()
+        } else {
+            message.contains("REL-6") && message.contains("held_tag")
+        };
+        if output.status.code() != Some(exit) || !diagnostic {
+            failures.push(format!("{name} expected exit {exit}, got {output:?}"));
+        }
+    };
+    check("payload.wf", source, 0);
+    for (name, write) in [
+        ("tail.wf", "        set rest^[0_u64].right = 5_u64;\n"),
+        ("rest.wf", "        set tail^[0_u64].left = 9_u64;\n"),
+    ] {
+        assert_eq!(source.matches(write).count(), 1);
+        check(name, &source.replace(write, ""), 0);
+    }
+
+    let end = "      set last^[0_u64].right = 4_u64;";
+    assert_eq!(source.matches(end).count(), 1);
+    for (name, update, exit) in [
+        ("kept.wf", "", 0),
+        ("bare.wf", "\n      set b.side = Side::Bare();", 1),
+        (
+            "first.wf",
+            "\n      if 0_u64 < flag.left {\n        set b.side = Side::Bare();\n      }",
+            1,
+        ),
+        (
+            "second.wf",
+            "\n      if 0_u64 < flag.left {\n      } else {\n        set b.side = Side::Bare();\n      }",
+            1,
+        ),
+    ] {
+        let body = format!(
+            "{end}\n      let flag = make_pair(first: 1_u64);{update}\n      invariant held_tag: b.side is Held;"
+        );
+        check(name, &source.replace(end, &body), exit);
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}

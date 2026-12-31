@@ -60,19 +60,11 @@ theorem callFormed_of {info : CallInfo σ} {st : State σ} (h : info.formedIn st
       cases h
     | some p =>
       obtain ⟨ref, row⟩ := p
-      rw [ha] at h
-      have h' : ((!(st.targetsOf st.nodes.length ref).isEmpty && row.positions.all st.isVal) &&
-        ((st.tyOf ref).bind σ.referent).any (fun ty =>
-          row.typedAt σ ty && (st.targetsOf st.nodes.length ref).all fun t =>
-            t.writable && (st.versionType t.root t.path).any fun backing =>
-              if t.capture.isSaved then !st.fromMap t
-              else if !t.capture.isRun then (st.placeTy (st.rootVer t.root |>.getD t.ver) t).any (σ.sameTy · ty)
-              else (σ.element ty).any fun el => (σ.element backing).any (σ.sameTy el))) = true := h
-      rw [Bool.and_eq_true, Bool.and_eq_true] at h'
-      refine ⟨ref, row, rfl, List.all_eq_true.1 h'.1.2, ?_⟩
+      simp only [ha, Option.any_some, Bool.and_eq_true] at h
+      refine ⟨ref, row, rfl, List.all_eq_true.1 h.1.2, ?_⟩
       cases ht : st.tyOf ref with
       | none =>
-        have h2 := h'.2
+        have h2 := h.2
         rw [ht] at h2
         cases h2
       | some ty => exact has_of_tyOf ht

@@ -211,9 +211,9 @@ noncomputable def siteLaunchStore (c : Started SiteCode) (env : Env) (m : Machin
 
 /-- At each launch, an outer reference that a member names holds one of the
 places its view has for it, so an access through the reference reaches a place
-the view names. It follows from what a reference selects in the states (#2161) once those
-describe the machine (#1881). The separation of a launch's places does not take
-it; that each access of a member is one its view lists does (#2158, #2144). -/
+the view names. ReferenceSelection.LocalInputs.formed derives this from
+the ledger and storage along the same history (#2360). Launch separation
+does not use this result. Access coverage does (#2158, #2144). -/
 def SiteReferencesFormed (c : Started SiteCode) (env : Env)
     (history : Machine SourcePt → Ledger := ledgerAt c env) : Prop :=
   ∀ m₀ f, LaunchingAt c env m₀ f → ∀ s, c.code.siteAt f.point = some s → ∀ x ∈ c.code.outerReferences s,
@@ -395,6 +395,7 @@ theorem siteCells_lawful : LawfulCells siteCells := by
   · exact (slotOf_lt (some h) c i hi).2
   · exact hi
 
+/-- A range is formed only over storage read at its logical offsets. -/
 theorem direct_of_range {t : String} (h : (siteRangeKind t).isSome = true) :
     siteCells.subscript t = directSubscript := by
   have ne : (t == "Ring") = false := by
