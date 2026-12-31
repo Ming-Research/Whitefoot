@@ -10,6 +10,10 @@ public import Whitefoot.CallPlaces
 
 namespace Kernel.ReadProgram
 
+private theorem inl_declared : ∀ p : SPath, p.flatMap (fun a => [(Sum.inl a : DeclaredStep)]) = p.map Sum.inl
+  | [] => rfl
+  | _ :: p => congrArg (List.cons _) (inl_declared p)
+
 theorem declared_under (sel : SRowSelection) (r : RowRegion) :
     (under sel r).declared = sel.declared ++ r.declared := by
   obtain ⟨path, here, suffix, rest⟩ := r
@@ -18,9 +22,9 @@ theorem declared_under (sel : SRowSelection) (r : RowRegion) :
   · next whole =>
     cases (show here = .whole from whole)
     simp [RowRegion.declared, RowRegion.after, DeclaredStep.declared, SRowSelection.declared, List.flatMap_append,
-      List.flatMap_map, List.flatMap_singleton']
+      List.flatMap_map, inl_declared]
   · simp [RowRegion.declared, RowRegion.after, DeclaredStep.declared, List.flatMap_append,
-      List.flatMap_map, List.flatMap_singleton']
+      List.flatMap_map, inl_declared]
 
 /-- A successful reading preserves every step, including a segment subscript. -/
 theorem regionOf_written {inv : Inventory} {t : Ty} {xs : List RStep} {r : RowRegion}
@@ -37,17 +41,17 @@ theorem regionOf_written {inv : Inventory} {t : Ty} {xs : List RStep} {r : RowRe
       rw [List.map_cons, ih found, one]
       rfl
     have selects {sel : SRowSelection} (one : [declaredStep a] = sel.declared.map some)
-        (h : (if xs.isEmpty then some ({ path := [], selection := sel } : RowRegion)
+        (taken : (if xs.isEmpty then some ({ path := [], selection := sel } : RowRegion)
           else ((l3Step inv t a).bind fun u => regionOf inv u xs).map (under sel)) = some r) :
         (a :: xs).map declaredStep = r.declared.map some := by
-      split at h
+      split at taken
       · next empty =>
         cases List.isEmpty_iff.mp empty
-        cases h
+        cases taken
         show [declaredStep a] = _
         rw [one]
         exact congrArg _ (List.append_nil _).symm
-      · obtain ⟨d, found, rfl⟩ := Option.map_eq_some_iff.mp h
+      · obtain ⟨d, found, rfl⟩ := Option.map_eq_some_iff.mp taken
         obtain ⟨u, _, found⟩ := Option.bind_eq_some_iff.mp found
         rw [declared_under, List.map_append, ← ih found, ← one]
         rfl
@@ -87,7 +91,7 @@ theorem regionOf_ends {inv : Inventory} {t : Ty} {xs : List RStep} {r : RowRegio
         obtain ⟨d, found, _⟩ := Option.map_eq_some_iff.mp h
         obtain ⟨u, _, found⟩ := Option.bind_eq_some_iff.mp found
         exact ih found
-      rw [List.dropLast_cons₂, List.mem_cons, not_or]
+      rw [List.dropLast_cons_cons, List.mem_cons, not_or]
       cases a with
       | below => cases h
       | measure => cases h
@@ -267,6 +271,29 @@ private theorem region_tokens : ∀ {ds : List DeclaredStep} {xs : List RStep}, 
     rw [first, ih]
     simp [stepTokens, List.flatMap_append]
 
+/-- Selections that take no step are written with no token. -/
+private theorem no_tokens : ∀ {ds : List DeclaredStep}, stepsCode ds = some [] →
+    regionTokens (ds.map (Sum.map id pageCounted)) = some []
+  | [], _ => rfl
+  | .inl s :: ds, tail => by
+    obtain ⟨_, _, e⟩ := Option.map_eq_some_iff.mp tail
+    cases e
+  | .inr sel :: ds, tail => by
+    obtain ⟨here, h1, code⟩ := Option.bind_eq_some_iff.mp tail
+    obtain ⟨zs, rest, e⟩ := Option.map_eq_some_iff.mp code
+    obtain ⟨rfl, rfl⟩ := List.append_eq_nil_iff.mp e
+    have whole : sel = .whole := by
+      cases sel with
+      | whole => rfl
+      | window p | reached p =>
+        obtain ⟨_, _, e⟩ := Option.map_eq_some_iff.mp h1
+        cases e
+      | _ => cases h1
+    subst whole
+    show (some []).bind (fun here => (regionTokens (ds.map (Sum.map id pageCounted))).map (here ++ ·)) = _
+    rw [no_tokens rest]
+    rfl
+
 /-- A region that ends at a measure is written with the page count at its end,
 where it is one. -/
 private theorem counted_tokens : ∀ {ds : List DeclaredStep} {xs : List RStep}, stepsCode ds = some xs → Written ds →
@@ -287,8 +314,8 @@ private theorem counted_tokens : ∀ {ds : List DeclaredStep} {xs : List RStep},
       | cons b ys =>
         rw [List.getLast?_cons_cons] at last
         have ih := counted_tokens tail more last fun m h => inner m (by
-          rw [List.dropLast_cons₂]; exact List.mem_cons_of_mem _ h)
-        rw [List.map_cons, first _ _ ih, List.dropLast_cons₂, tokens_cons a, List.append_assoc]
+          rw [List.dropLast_cons_cons]; exact List.mem_cons_of_mem _ h)
+        rw [List.map_cons, first _ _ ih, List.dropLast_cons_cons, tokens_cons a (b :: ys).dropLast, List.append_assoc]
     cases d with
     | inl s =>
       obtain ⟨ys, tail, eq⟩ := Option.map_eq_some_iff.mp code
@@ -324,31 +351,7 @@ private theorem counted_tokens : ∀ {ds : List DeclaredStep} {xs : List RStep},
           rw [← eq] at last
           cases last
           cases eq
-          have ended : regionTokens (ds.map (Sum.map id pageCounted)) = some [] := by
-            clear one kept
-            induction ds with
-            | nil => rfl
-            | cons d ds ih =>
-              cases d with
-              | inl s => obtain ⟨_, _, e⟩ := Option.map_eq_some_iff.mp tail; cases e
-              | inr sel =>
-                obtain ⟨here, h1, code⟩ := Option.bind_eq_some_iff.mp tail
-                obtain ⟨zs, rest, e⟩ := Option.map_eq_some_iff.mp code
-                obtain ⟨rfl, rfl⟩ := List.append_eq_nil_iff.mp e
-                have whole : sel = .whole := by
-                  cases sel with
-                  | whole => rfl
-                  | window p | reached p => obtain ⟨_, _, e⟩ := Option.map_eq_some_iff.mp h1; cases e
-                  | _ => cases h1
-                subst whole
-                have ih := ih (fun sel h => ok sel (by
-                    rcases List.mem_cons.mp h with h | h
-                    · exact h ▸ List.mem_cons_self
-                    · exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ h))) rest
-                  fun sel h => more sel (List.mem_cons_of_mem _ h)
-                show (some []).bind (fun here => (regionTokens (ds.map (Sum.map id pageCounted))).map (here ++ ·)) = _
-                rw [ih]
-                rfl
+          have ended := no_tokens tail
           show (some [".", "pages", ".", "len"]).bind (fun here =>
             (regionTokens (ds.map (Sum.map id pageCounted))).map (here ++ ·)) = _
           rw [ended]
@@ -433,7 +436,13 @@ theorem RowEntry.spelling {inv : Inventory} {e : RowEntry} (ok : e.formedAt inv)
       cases h : r.path.getLast? with
       | none => rw [h] at last; cases last
       | some s => rw [h] at last; cases s <;> cases last
-    rw [← steps, List.getLast?_append_of_ne_nil _ some_] at last
+    have last : ys.getLast? = some (.measure "len") := by
+      rw [← steps, List.getLast?_append] at last
+      cases h : ys.getLast? with
+      | none => exact absurd (List.getLast?_eq_none_iff.mp h) some_
+      | some y =>
+        rw [h] at last
+        exact last
     have cut : e.entry.steps.dropLast = r.path.map SStep.code ++ ys.dropLast := by
       rw [← steps, List.dropLast_append_of_ne_nil some_]
     have tokens := counted_tokens code written last fun m h => inner m (by

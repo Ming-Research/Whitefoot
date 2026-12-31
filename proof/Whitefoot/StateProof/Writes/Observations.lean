@@ -869,7 +869,7 @@ theorem Both.stored (laws : StateLaws σ) (B : Both σ ty t el a b a' b') (i : S
     rw [stored_whole i o base ty e a' j he, stored_whole i o base ty e b' j he, B.slot laws he j i o _ h2]
 
 theorem Both.slots (laws : StateLaws σ) (B : Both σ ty t el a b a' b') (i : String → Option Int)
-    (o : ObservationPath) (base : Path) (l l' : Option (List Nat))
+    (o : ObservationPath) (base : Path) (l l' : Option (List Nat × Option Nat))
     (h : slotsPart σ i o base ty a l = slotsPart σ i o base ty b l') :
     slotsPart σ i o base ty a' l = slotsPart σ i o base ty b' l' := by
   cases l with
