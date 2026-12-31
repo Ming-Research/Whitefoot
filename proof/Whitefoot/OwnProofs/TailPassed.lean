@@ -535,9 +535,9 @@ theorem RowDone.tailFormed (d : RowDone C P Ty) {entry : P} {bindings : List (St
       RowEdit.fresh d.context (d.R.val d.m d.f) s s rt d.f.act [] p = some z ∧
       ∀ q ∈ v.selectors, q ∈ formedSelectors d.R.tc d.b (d.R.val d.m d.f) s d.f.act p := by
   have early := d.tailAgree events exits cut
-  have total := RowOperands.tail_total d.toRowContext events exits
+  have total := RowOperands.tail_total d.toRowContext.toInput events exits
   have start := (d.toRowRun.position_of_boundary _ _ _ cut).2.2.2.1
-  have final := RowPrefixReferencesProof.final_snapshot d.toRowContext
+  have final := RowPrefixReferencesProof.final_snapshot d.toRowContext.toInput
   have sources : argumentSources d.context (d.R.val d.m d.f) d.m.store (d.R.rootTy d.st.frames) d.f.act
       d.snapshot (d.captures pre) (d.captures pre).accesses (paramTys d.R.prog d.fn) eargs = true :=
     d.event_source_checks events
@@ -559,14 +559,14 @@ theorem RowDone.tailFormed (d : RowDone C P Ty) {entry : P} {bindings : List (St
         (RowEvent.accesses d.events).length := by
     rw [total, RowOperands.call_accesses]
     omega
-  have first := RowOperands.agree_between d.toRowContext events total (Nat.le_refl _) (Nat.le_add_right _ _) limit
+  have first := RowOperands.agree_between d.toRowContext.toInput events total (Nat.le_refl _) (Nat.le_add_right _ _) limit
     start atNow
-  have late := RowOperands.agree_between d.toRowContext events total (Nat.le_add_right _ _) limit (Nat.le_refl _)
+  have late := RowOperands.agree_between d.toRowContext.toInput events total (Nat.le_add_right _ _) limit (Nat.le_refl _)
     atNow final
   obtain ⟨y, fresh, _⟩ := any_witness typedNow
   obtain ⟨rfl, _, before⟩ := outer.checkedAt cut early late fresh formed away cross
   refine ⟨_, y, fun r nf => ?_, before, fun q hq => ?_⟩
-  · rw [RowOperands.rootTy_agree d.toRowContext first]
+  · rw [RowOperands.rootTy_agree d.toRowContext.toInput first]
     exact d.toRowRun.typesIn_of nf
   · rw [arg.keys] at hq
     exact outer.keysAt early formed cross hq
@@ -704,7 +704,7 @@ theorem RowDone.tailValues (d : RowDone C P Ty) (selected : RowBoundarySelected)
         exact before.sameRoot under bound (first _ fun y _ => away y).symm
     have ranges : rangesWellFormed u = true := (Bool.and_eq_true_iff.mp
       (show (passedRefsOutside u d.f.act && rangesWellFormed u) = true from
-        RowPrefixReferencesProof.held_at_cut d.toRowContext (rowPrefixBindings C P Ty d.toRowContext).1 limit atNow)).2
+        RowPrefixReferencesProof.held_at_cut d.toRowContext.toInput (rowPrefixBindings C P Ty d.toRowContext).1 limit atNow)).2
     have constants : constantsHeld d.R.tc [d.b] u = true :=
       constantsHeld_same (fun n => (first _ fun _ _ no => by cases no).symm)
         (RowDone.constantsBefore (d := d) cut (List.mem_of_getElem? d.body))

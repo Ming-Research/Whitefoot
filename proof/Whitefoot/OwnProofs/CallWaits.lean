@@ -1190,7 +1190,7 @@ theorem RowDone.copyType {p : RPlace Ty} {actuals : List (Arg Ty)}
     have beforeHeld := RowDone.holderBefore (d := d) last callee cut held
     have walk : xs.foldl (fun o a => o.bind fun y => RowEdit.freshStep d.context.tc (d.R.val d.m d.f)
         before (d.R.rootTy d.st.frames before) y a) (some x) = some z := by
-      rcases RowBinding.bound_lookup (d := d.toRowContext) cut beforeHeld with missing | captured
+      rcases RowBinding.bound_lookup (d := d.toRowContext.toInput) cut beforeHeld with missing | captured
       · simpa [RowEdit.fresh, resolvePlaceWith, formationStore, isRef, missing, beforeHeld] using formed
       · simpa [RowEdit.fresh, resolvePlaceWith, formationStore, isRef, captured] using formed
     -- the target is of no frozen value, so its holder is at none

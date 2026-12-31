@@ -1071,7 +1071,7 @@ theorem row_keeps (hfrom : R.StepFrom m s st m') (run : R.Running m s st f)
     | ref _ => rfl
   · intro a mem takes mark o whole
     obtain ⟨x, rfl⟩ := SelectionKept.access_of d.toRowRun mem
-    rcases WriteSource.consume_origin d.toRowContext x takes mark with
+    rcases WriteSource.consume_origin d.toRowContext.toInput x takes mark with
       ⟨y, root⟩ | ⟨_, _, _, _, _, _, _, _, k, i, place⟩
     · rw [whole] at root
       cases root
