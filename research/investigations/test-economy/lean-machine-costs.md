@@ -32,7 +32,7 @@ from its first to its last line (`lean-part-costs-2026-12-31.tsv`):
 | runs | repeated seconds | of the capacity | median run |
 | --- | ---: | ---: | ---: |
 | 40 recent divided fast checks | 8,848 | 1.2% | 0.5% |
-| 75 divided formal checks | 89,085 | 3.6% | 0.6% |
+| 75 formal checks on six or more machines | 89,085 | 3.6% | 0.6% |
 | 52998463903, from nothing | 28,771 | 44% | |
 
 (Runs 53035901578 and 53039428391. Some of the formal checks predate #2436.) The
