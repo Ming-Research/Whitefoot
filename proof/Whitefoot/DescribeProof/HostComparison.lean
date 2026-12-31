@@ -542,7 +542,7 @@ theorem host_node {R : Reader} {w : Witness R} {permits : HostPermits}
   rw [run] at point
   refine ⟨w.views.name r.fn, i, f, b, site, ⟨?_, lookup, body⟩, view.makes, ?_⟩
   · rw [num]
-    exact h.runs.1 _ _ _ point
+    exact h.runs.site _ _ _ point
   intro k x ty rty u param refers at_ ref
   obtain ⟨t, slot, _⟩ := declared k x ty rty param refers
   obtain ⟨j, p, pos, used, typed, selected, _⟩ := host_reference_at r hc ctl order slot at_ ref
@@ -557,7 +557,7 @@ theorem host_node {R : Reader} {w : Witness R} {permits : HostPermits}
     exact resolved
   · change argLocHolds r.R.tc (r.R.val r.m r.f) r.store r.f.act l ts u.base = true at holds
     rw [run] at holds
-    rw [show w.callVal r.m r.f = w.ownVal r.m r.f from h.runs.2.2 _ _]
+    rw [show w.callVal r.m r.f = w.ownVal r.m r.f from h.runs.values _ _]
     exact holds
   · intro other inside place leads selects
     obtain ⟨same, loc, eq⟩ := back other inside
@@ -566,7 +566,7 @@ theorem host_node {R : Reader} {w : Witness R} {permits : HostPermits}
     obtain rfl := Option.some.inj (eq.symm.trans leads)
     apply selected_write r hc slot used typed selected loc
     rw [show u.targets.getD [] = ts by rw [targets]; rfl, run]
-    rw [show w.callVal r.m r.f = w.ownVal r.m r.f from h.runs.2.2 _ _] at selects
+    rw [show w.callVal r.m r.f = w.ownVal r.m r.f from h.runs.values _ _] at selects
     exact selects
   · intro boundary lookup position written
     have eq := Option.some.inj (lookup.symm.trans view.calls)
