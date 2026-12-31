@@ -71,7 +71,7 @@ theorem AtExit.ordinary (ok : ReferenceRun c.code) (tested : ReferenceControls.c
           (SiteCode.markingFlows (pt := f.point) (a := f.act) ok.rows ok.texts found))) row
   have next : ∀ p : SourcePt, ReferenceControls.phase p.phase = true → reads.LeadsFrom node p →
       Continues ctl → AtExit c.code n (L.step c.code m (.strand t.id) n) f.act (v.next p) := by
-    intro p valid lead goes _ _ last
+    intro p valid lead goes w tag last
     have leaves : v.region.isPrefixOf p.pos = false := by
       cases h : v.region.isPrefixOf p.pos with
       | false => rfl
@@ -79,6 +79,9 @@ theorem AtExit.ordinary (ok : ReferenceRun c.code) (tested : ReferenceControls.c
         simp only [MemberAt.next, h, ↓reduceIte, lead.1] at last
         rw [last] at valid
         cases valid
+    simp only [MemberAt.next, leaves, Bool.false_eq_true, ↓reduceIte, Option.some.injEq,
+      SiteCaller.member.injEq] at tag
+    subst tag
     refine Routed.exit (q := p) ok tested listed past run step live away role ordinary goes ?_ leaves
     intro w flow
     unfold flowOf at flow
