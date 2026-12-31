@@ -47,7 +47,7 @@ def machines : Nat → Machine SourcePt → List (Machine SourcePt)
       IO.println s!"  strand {y.id} origin {y.origin} pending {y.pending.length} redirect {y.redirect.length} frames"
       for f in y.frames do IO.println s!"    {reprStr f.act} {reprStr f.point}"
     IO.println s!"  members {reprStr m.members}"
-    for (r, h) in m.store.roots do IO.println s!"  {reprStr r} = {reprStr h}"
+    for (r, h) in m.store.roots do IO.println s!"  {reprStr r} = {reprStr h} keys {reprStr h.support.places}"
     IO.println s!"  holds a {m.store.holdsReference (.binding ([], 0) "a@[0]")} b {m.store.holdsReference (.binding ([], 0) "b@[1]")}"
     k := k + 1
   for p in [14, 16] do
