@@ -2799,6 +2799,8 @@ public import Whitefoot.DescribeProof.Expressions.ExchangeOperandTypes
 public import Whitefoot.DescribeProof.Expressions.ExchangeOneType
 public import Whitefoot.DescribeProof.Expressions.NoValuation
 public import Whitefoot.DescribeProof.Expressions.ReachedBase
+public import Whitefoot.DescribeProof.Expressions.RunElements
+public import Whitefoot.DescribeProof.Expressions.RunBaseTypes
 public import Whitefoot.DescribeProof.Expressions.ReachedTypes
 public import Whitefoot.DescribeProof.Expressions.ExchangePaths
 public import Whitefoot.DescribeProof.Expressions.ExchangeRange

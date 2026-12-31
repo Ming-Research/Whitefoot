@@ -107,6 +107,18 @@ theorem selected_size (types : TypesMatch sp tc ownType) (within : StepsWithin �
   · show (g.path ++ q).length = _
     rw [List.length_append, walk_size types within path W t u s q here walk]
 
+/-- What a path selects from a value of a place's type has one too. -/
+theorem selected_has (types : TypesMatch sp tc ownType) (within : StepsWithin σ tc placeTy) {w : Store} {t u : σ.Ty}
+    {s : Ty} {g a : Place} {ks : List Place} {path : SPath} (here : Same ownType placeTy t s)
+    (sel : selectedPlace σ w idx t (.ref g ks) path = some a) (last : pathTy σ t path = some u) :
+    ∃ v, Same ownType placeTy u v := by
+  rcases selected_from sel with ⟨rfl, _⟩ | ⟨_, W, q, u', _, walk, _⟩
+  · have eq : t = u := Option.some.inj last
+    exact ⟨s, eq ▸ here⟩
+  · have eq : u' = u := Option.some.inj ((walk_type walk).symm.trans last)
+    rw [← eq]
+    exact walk_same types within path W t u' s q here walk
+
 /-! ## A path in two parts -/
 
 /-- A walk of two paths is a walk of the second from what the first leads to. -/
@@ -189,7 +201,8 @@ theorem base_typed (types : TypesMatch sp tc ownType) (within : StepsWithin σ t
     (here : ∀ x ∈ h.typedPlaces t, x.1.covers pl = true → TypedHere σ tc ownType placeTy T e x.1 x.2)
     (row : Reached h (path ++ rest) pl) (some_ : path ≠ []) (sel : selectedPlace σ w idx top source (front ++ path) = some b)
     (fields : Unindexed front) (type : pathTy σ top front = some t) (last : pathTy σ t path = some u)
-    (over : b.covers pl = true) (long : pl.path.length = b.path.length + size rest) (tags : TagsAbove w e b) :
+    (over : b.covers pl = true)
+    (long : ∀ v, Same ownType placeTy u v → pl.path.length = b.path.length + size rest) (tags : TagsAbove w e b) :
     TypedHere σ tc ownType placeTy T e b u := by
   obtain ⟨from_, js, sel⟩ : ∃ from_ js, selectedPlace σ w idx t from_ path = some b ∧
       ((∃ m, from_ = .ref m js) ∨ ∃ base es, from_ = .range base es js) := by
@@ -229,6 +242,8 @@ theorem base_typed (types : TypesMatch sp tc ownType) (within : StepsWithin σ t
         exact ⟨x', [], sel⟩
     obtain ⟨v, same⟩ := typed.2
     have deep' := selected_size types within same sel
+    obtain ⟨v', ends⟩ := selected_has types within same sel last
+    have long := long v' ends
     rw [size_append] at deep
     obtain rfl : x' = x := place_same (covers_through (selected_over sel) over) above (by omega)
     exact TypedHere.selected types within law (h := .ref x' js') (fun y mem _ => by
@@ -243,6 +258,8 @@ theorem base_typed (types : TypesMatch sp tc ownType) (within : StepsWithin σ t
     have typed := here (g, t) (List.mem_singleton_self _) (below_covers _ _)
     obtain ⟨v, same⟩ := typed.2
     have deep := selected_size types within same sel
+    obtain ⟨v', ends⟩ := selected_has types within same sel last
+    have long := long v' ends
     have whole : (g.below rel).path.length = g.path.length + size ((step :: tail) ++ rest) := by
       simp only [Place.below, List.length_append, long']
     rw [size_append] at whole
