@@ -1481,8 +1481,11 @@ fn proof_place_below(
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct CheckedRangeRoot {
     pub(crate) binding: BindingId,
-    /// A directly selected run evaluates the same formation as `&s[i]` or
-    /// `&p.pages[k]`, without introducing a source binding or a new value kind.
+    /// A directly selected run evaluates the same formation as `&s[i]`,
+    /// `&p.pages[k]` or `&x[a..b]`, without introducing a source binding or a
+    /// new value kind. A range step forms its reference into `binding`, a
+    /// reference variable of the checker's own; the other two select their run
+    /// where it is stored, and `binding` is the source's.
     pub(crate) formation: Option<Box<CheckedExpression>>,
     /// The complete stored element type, interned in this checked program.
     pub(crate) element: CheckedElement,
@@ -1496,6 +1499,15 @@ pub(crate) struct CheckedRangeRoot {
 }
 
 impl CheckedRangeRoot {
+    /// Whether the run is selected where it is stored, rather than through a
+    /// reference variable that holds it.
+    pub(crate) fn selects_in_storage(&self) -> bool {
+        matches!(
+            self.formation.as_deref(),
+            Some(CheckedExpression::BorrowSegment { .. })
+        )
+    }
+
     /// The written storage path, shared by direct and borrowed run consumers.
     pub(crate) fn place_path(&self) -> Vec<super::places::PlaceStep> {
         match self.formation.as_deref() {

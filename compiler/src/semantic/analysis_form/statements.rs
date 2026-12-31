@@ -201,7 +201,7 @@ impl Builder<'_> {
                 // and a range a reference holds, are not.
                 let in_place = match target {
                     CheckedSetTarget::Place(_) => false,
-                    CheckedSetTarget::RangeIndex(element) => element.root.formation.is_some(),
+                    CheckedSetTarget::RangeIndex(element) => element.root.selects_in_storage(),
                     CheckedSetTarget::Storage(_) => true,
                 };
                 let commit = Commit {
@@ -457,7 +457,7 @@ impl Builder<'_> {
     }
 
     /// A reference variable takes the path `value`.
-    fn rebind(&mut self, binding: BindingId, value: IrValueId, node: IrNodeId, declares: bool) -> Built<()> {
+    pub(super) fn rebind(&mut self, binding: BindingId, value: IrValueId, node: IrNodeId, declares: bool) -> Built<()> {
         let root = self.root(IrRootKey::Holder(binding))?;
         if declares {
             self.introduce(root, node);

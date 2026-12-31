@@ -920,7 +920,9 @@ impl<'unit> Checker<'_, 'unit> {
                 options.explicit_move,
             )?;
         }
+        // A run a range step selects in a constant is read as every other run.
         if !suffixes.is_empty()
+            && !self.types.declarations.tree.has_range_step(&suffixes)?
             && self.types.declarations.tree.children(pbase)?.is_empty()
             && let ResolvedTarget::Source {
                 declaration,

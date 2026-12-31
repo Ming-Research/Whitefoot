@@ -248,27 +248,99 @@ fn named_reslice_selection() {
     assert_accepts(source.as_bytes());
 }
 
+/// [OP-4] a run selector is no base of a further range step: a re-slice goes
+/// through a reference to the run, as `named_reslice_selection` does.
 #[test]
 fn adjacent_reslice_selection() {
-    let source = reslice_selection("return v^[0_u64..3_u64][1_u64..3_u64][0_u64];");
-    assert_accepts(source.as_bytes());
+    for body in [
+        "return v^[0_u64..3_u64][1_u64..3_u64][0_u64];",
+        "let part = &v^[0_u64..3_u64][1_u64..3_u64];
+  return part^[0_u64];",
+    ] {
+        assert_run_selector_refused(&reslice_selection(body));
+    }
 }
 
+/// [OP-4] a run is no element: a range step read, written or projected as
+/// one is refused at the step, whether the run is a place's or a reference's.
 #[test]
-fn named_range_field_selection() {
-    let source = row_selection(
-        "let first = &rows^[1_u64..2_u64];
+fn a_run_selector_is_no_element() {
+    assert_run_selector_refused(&reslice_selection("return v^[1_u64..3_u64];"));
+    for body in [
+        "let run = &rows^[0_u64..2_u64];
+  let first = &run^[0_u64..1_u64].cells;
+  return first^[0_u64];",
+        "return rows^[1_u64..2_u64].cells[0_u64];",
+        "return rows^[1_u64..2_u64][0_u64].cells[0_u64..1_u64];",
+    ] {
+        assert_run_selector_refused(&row_selection(body));
+    }
+    let written = row_selection(
+        "set rows^[1_u64].cells[1_u64..3_u64] = 7_u64;
+  return 0_u64;",
+    )
+    .replace("reads(rows)", "writes(rows)");
+    assert_run_selector_refused(&written);
+}
+
+fn assert_run_selector_refused(source: &str) {
+    assert_rule_kind(source.as_bytes(), SemanticRule::Op4, |kind| {
+        matches!(kind, SemanticIssueKind::TypeMismatch { found, .. } if found == "a run of elements")
+    });
+}
+
+/// The bodies that select `rows^[1_u64].cells[1_u64]`, by one place and
+/// through references.
+const FIELD_SELECTIONS: [&str; 3] = [
+    "return rows^[1_u64..2_u64][0_u64].cells[1_u64..3_u64][0_u64];",
+    "let second = &rows^[1_u64..2_u64][0_u64].cells[1_u64..3_u64];
+  return second^[0_u64];",
+    "let first = &rows^[1_u64..2_u64];
   let second = &first^[0_u64].cells[1_u64..3_u64];
   return second^[0_u64];",
-    )
-    .replace(
-        "reads(rows) {",
-        "reads(rows) contract {
-  requires rows^[1_u64].cells[1_u64] == 7_u64;
+];
+
+/// [REF-4, STATE-3] The direct place reads the cell the named one reads: the
+/// contract knows that cell alone.
+#[test]
+fn a_direct_range_selects_the_named_cell() {
+    for body in FIELD_SELECTIONS {
+        let known = |cell: &str| {
+            row_selection(body).replace(
+                "reads(rows) {",
+                &format!(
+                    "reads(rows) contract {{
+  requires rows^[1_u64].cells[{cell}] == 7_u64;
   ensures result == 7_u64;
-} {",
+}} {{"
+                ),
+            )
+        };
+        assert_accepts(known("1_u64").as_bytes());
+        assert_rule_kind(known("2_u64").as_bytes(), SemanticRule::Rel6, |kind| {
+            matches!(
+                kind,
+                SemanticIssueKind::UndischargedRelation { place: RelationPlace::Postcondition, .. }
+            )
+        });
+    }
+}
+
+/// [REF-4, MSR-1] A direct run's `len` is its own, and no borrow names it.
+#[test]
+fn a_direct_range_has_its_own_length() {
+    let source = reslice_selection(
+        "let count = v^[1_u64..3_u64].len;
+  return v^[0_u64..count][1_u64];",
     );
     assert_accepts(source.as_bytes());
+    let past = reslice_selection(
+        "let count = v^[1_u64..3_u64].len;
+  return v^[1_u64..count][1_u64];",
+    );
+    assert_rule_kind(past.as_bytes(), SemanticRule::Op4, |kind| {
+        matches!(kind, SemanticIssueKind::UnprovedObligation { .. })
+    });
 }
 
 /// [REF-4] The field holds three integers. The second range cannot end at four.

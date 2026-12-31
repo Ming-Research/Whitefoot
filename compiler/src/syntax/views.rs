@@ -1084,16 +1084,13 @@ impl SyntaxView<'_> {
         Ok(last)
     }
 
-    pub(crate) fn range_suffix_position(
-        &self,
-        suffixes: &[NodeId],
-    ) -> Result<Option<usize>, SyntaxViewFailure> {
-        for (position, &suffix) in suffixes.iter().enumerate() {
+    pub(crate) fn has_range_step(&self, suffixes: &[NodeId]) -> Result<bool, SyntaxViewFailure> {
+        for &suffix in suffixes {
             if matches!(self.place_suffix(suffix)?, PlaceSuffix::Range { .. }) {
-                return Ok(Some(position));
+                return Ok(true);
             }
         }
-        Ok(None)
+        Ok(false)
     }
 
     pub(crate) fn graph(&self) -> Result<GraphForm, SyntaxViewFailure> {

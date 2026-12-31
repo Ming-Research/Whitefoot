@@ -1381,28 +1381,22 @@ impl<'unit> Checker<'_, 'unit> {
         {
             return self.derived_measure_borrow(place_node);
         }
-        // [REF-4] `&x[lo..hi]` forms a range reference. The range step is the
-        // whole of the formation and selects no element place, so it is
-        // resolved here rather than by the ordinary storage walk, and it is
-        // the last written `psuffix`: a range reference is not storage
-        // [TYPE-8], so nothing below it is written.
-        if let Some(position) = self
-            .types
-            .declarations
-            .tree
-            .range_suffix_position(suffixes)?
+        // [REF-4] `&x[lo..hi]` forms a range reference. The last range step is
+        // the whole of the formation and selects no element place, so it is
+        // resolved here rather than by the ordinary storage walk. A range step
+        // before it is a run selector, whose element the walks below select
+        // [OP-4].
+        if let Some(&last) = suffixes.last()
+            && matches!(
+                self.types.declarations.tree.place_suffix(last)?,
+                crate::syntax::views::PlaceSuffix::Range { .. }
+            )
         {
-            if position + 1 != suffixes.len() {
-                return self
-                    .types
-                    .declarations
-                    .unsupported(UnsupportedSemanticFeature::ReferenceFormation, place_node);
-            }
             return self.check_range_formation(
                 context,
                 carrier,
                 place_node,
-                suffixes[position],
+                last,
                 &written_suffixes[..written_suffixes.len() - 1],
                 root,
                 root_type,
@@ -1477,11 +1471,9 @@ impl<'unit> Checker<'_, 'unit> {
         };
         if let Some((range, bases, formation_operands, suffixes)) = range_base
             && let Some(first) = suffixes.first()
-            && let Some(offset_node) = self.types.declarations.tree.subscript_offset(*first)?
+            && let Some(offset_node) = self.element_offset(*first)?
         {
-            let local = root_binding
-                .as_ref()
-                .ok_or(SemanticCompilerFailure::InvalidResolution)?;
+            let local = root_binding.as_ref();
             let mut probe = bindings.clone();
             let offset = self.check_atom(context, offset_node, &mut probe, loop_depth)?;
             self.check_place_offset(offset_node, &offset)?;
@@ -1524,7 +1516,7 @@ impl<'unit> Checker<'_, 'unit> {
                     element,
                     carried,
                     forms_reference,
-                    Some(local),
+                    local,
                     bindings,
                     loop_depth,
                 );
@@ -1533,7 +1525,7 @@ impl<'unit> Checker<'_, 'unit> {
             let mut reference = ReferenceInfo::formed(
                 ReferenceKind::Single,
                 places.clone(),
-                local.reference.as_ref(),
+                local.and_then(|local| local.reference.as_ref()),
             );
             self.follow_key_set(&mut reference, &place.path, bindings)?;
             let expression = CheckedExpression::BorrowRangeIndex {
@@ -2017,8 +2009,7 @@ impl<'unit> Checker<'_, 'unit> {
             // [REF-4, OP-4] an indexable place below one element of the run
             // selected directly or named by a reference: select the element
             // as its borrow does, then continue the storage walk below it.
-            let Some(offset_node) = self.types.declarations.tree.subscript_offset(suffixes[0])?
-            else {
+            let Some(offset_node) = self.element_offset(suffixes[0])? else {
                 return self
                     .types
                     .declarations

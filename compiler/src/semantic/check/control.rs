@@ -108,12 +108,7 @@ impl GiveContext {
 }
 
 pub(super) struct ControlCounters<'state> {
-    pub(super) next_binding: &'state mut u32,
     pub(super) next_loop: &'state mut u32,
-    /// Source spelling of every allocated binding, indexed by [`BindingId`],
-    /// for ordinary proof and effect diagnostics. Every binding allocation
-    /// site pushes exactly one name.
-    pub(super) binding_names: &'state mut Vec<String>,
 }
 
 #[derive(Clone, Copy)]
@@ -494,14 +489,14 @@ impl<'unit> Checker<'_, 'unit> {
         scope: ControlScope<'_>,
     ) -> Result<StatementResult, CheckStop> {
         let FunctionContext { function, .. } = context;
-        let first_binding = *counters.next_binding;
+        let first_binding = self.body.binding_names.len();
         let result = self.check_let_body(context, node, bindings, counters, scope)?;
         // Every binding form shares the same destination judgment. In
         // particular, a value initializer can deliver storage allocated in
         // a region nested inside its own destination's scope.
         let mut destinations = bindings
             .values()
-            .filter(|local| local.binding.0 >= first_binding)
+            .filter(|local| local.binding.0 as usize >= first_binding)
             .collect::<Vec<_>>();
         destinations.sort_by_key(|local| local.binding.0);
         for local in destinations {
@@ -526,8 +521,7 @@ impl<'unit> Checker<'_, 'unit> {
             .tree
             .first_child_with(node, Production::Place)?
         {
-            return self
-                .check_destructuring_consume(context, node, place, bindings, counters, scope);
+            return self.check_destructuring_consume(context, node, place, bindings, scope);
         }
         // [GRAM-4, REL-3] a binder list takes its right-hand side's result
         // ordinals; a `call` directly under the `let_stmt` is that form and
@@ -538,7 +532,7 @@ impl<'unit> Checker<'_, 'unit> {
             .tree
             .first_child_with(node, Production::Call)?
         {
-            return self.check_destructuring_let(context, node, call, bindings, counters, scope);
+            return self.check_destructuring_let(context, node, call, bindings, scope);
         }
         // [TYPE-5] a `let` binder's mode and type are derived, never written:
         // exactly what its selected right-hand side produces. Each arm below
@@ -549,10 +543,7 @@ impl<'unit> Checker<'_, 'unit> {
             .declarations
             .declaration_at(node, DeclarationRole::Let)?;
         let declaration_id = declaration.id();
-        let binding = Checker::allocate_binding(counters.next_binding)?;
-        counters
-            .binding_names
-            .push(declaration.spelling().to_owned());
+        let binding = self.body.declare_binding(declaration.spelling().to_owned())?;
 
         // [GIVE-1] a value initializer is a `match` or an `if`. Both derive the
         // binder from their delivery set and share every judgment below, so
@@ -755,14 +746,6 @@ impl<'unit> Checker<'_, 'unit> {
             },
             value.effects,
         ))
-    }
-
-    fn allocate_binding(next_binding: &mut u32) -> Result<BindingId, CheckStop> {
-        let binding = BindingId(*next_binding);
-        *next_binding = next_binding
-            .checked_add(1)
-            .ok_or(SemanticCompilerFailure::CounterOverflow)?;
-        Ok(binding)
     }
 
     fn continuing_statement(statement: CheckedStatement, effects: EffectSet) -> StatementResult {

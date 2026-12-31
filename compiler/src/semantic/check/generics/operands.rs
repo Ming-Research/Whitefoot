@@ -607,14 +607,29 @@ impl<'unit> TypeContext<'unit> {
             }
             if self.declarations.tree.subscript_offset(suffix)?.is_some() {
                 // [REF-4] a range step selects a `&[T]`, which is a reference
-                // kind and not a type [TYPE-8]; no row here admits one.
+                // kind and not a type [TYPE-8]; no row here admits one, and
+                // a subscript written after it selects an element [OP-4].
                 if self
                     .declarations
                     .tree
                     .first_child_with(suffix, Production::RangeTail)?
                     .is_some()
                 {
-                    return Ok(None);
+                    let element = match ty {
+                        SelectedPlaceType::Range(element) => Some(element),
+                        SelectedPlaceType::Value(base) => base
+                            .storage_element()
+                            .map(|element| self.element_type(element))
+                            .transpose()?,
+                        SelectedPlaceType::UnresolvedWindowElement => None,
+                    };
+                    match element {
+                        Some(element) if position + 1 < suffixes.len() => {
+                            ty = SelectedPlaceType::Range(element);
+                            continue;
+                        }
+                        _ => return Ok(None),
+                    }
                 }
                 // [SHARE-2] a key selects the map's `Option<V>` entry and a
                 // key set the entries under its keys.

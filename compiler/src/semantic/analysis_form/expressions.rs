@@ -238,14 +238,14 @@ impl Builder<'_> {
                 let parts = self
                     .range_root_parts(root, node)?
                     .with(IrStep::Measure(*measure));
-                self.read(parts, ty, node, root.formation.is_some())
+                self.read(parts, ty, node, root.selects_in_storage())
             }
             CheckedExpression::RangeElementMeasure { measure, place, .. } => {
                 let parts = self
                     .range_element_parts(place, node)?
                     .with(IrStep::Measure(*measure));
                 self.owe_at_carrier(expression)?;
-                self.read(parts, ty, node, place.root.formation.is_some())
+                self.read(parts, ty, node, place.root.selects_in_storage())
             }
             CheckedExpression::BorrowRangeIndex {
                 place,
@@ -255,7 +255,7 @@ impl Builder<'_> {
             } => {
                 let parts = self.referent_parts(expression, node)?.ok_or(self.failure)?;
                 self.owe_at_carrier(expression)?;
-                let in_place = place.root.formation.is_some();
+                let in_place = place.root.selects_in_storage();
                 self.borrow(
                     parts,
                     ty,
@@ -290,7 +290,7 @@ impl Builder<'_> {
                 self.owe_at_carrier(expression)?;
                 let in_place = match root {
                     CheckedSegmentSource::Storage(_) => true,
-                    CheckedSegmentSource::Element(place) => place.root.formation.is_some(),
+                    CheckedSegmentSource::Element(place) => place.root.selects_in_storage(),
                 };
                 let reads_place = expression.formation_reads_place();
                 self.borrow(parts, ty, node, in_place, CheckedMode::Range, reads_place, None, Places::default())
@@ -713,7 +713,15 @@ impl Builder<'_> {
                 segment,
                 ..
             }) => self.segment_parts(source, segment, at),
-            _ => self.binding_parts(root.binding, root.proof_base.as_ref()),
+            // [REF-4, OP-4] a range step forms its reference first, and the
+            // run is reached through the variable that holds it.
+            Some(formation) => {
+                self.name_binding_type(root.binding, root.element_type);
+                let value = self.expression(formation, at)?;
+                self.rebind(root.binding, value, at, true)?;
+                self.binding_parts(root.binding, None)
+            }
+            None => self.binding_parts(root.binding, root.proof_base.as_ref()),
         }
     }
 
@@ -972,7 +980,7 @@ impl Builder<'_> {
 fn names_storage(expression: &CheckedExpression) -> bool {
     match expression {
         CheckedExpression::ReadStorage { .. } | CheckedExpression::BufferIndex { .. } => true,
-        CheckedExpression::RangeIndex { place, .. } => place.root.formation.is_some(),
+        CheckedExpression::RangeIndex { place, .. } => place.root.selects_in_storage(),
         CheckedExpression::BoxDeref { value, .. } | CheckedExpression::ProjectValue { value, .. } => {
             names_storage(value)
         }
@@ -987,7 +995,7 @@ fn names_storage(expression: &CheckedExpression) -> bool {
 fn range_source_in_place(source: &CheckedRangeSource) -> bool {
     match source {
         CheckedRangeSource::Storage(_) => true,
-        CheckedRangeSource::Range(root) => root.formation.is_some(),
-        CheckedRangeSource::Element(place) => place.root.formation.is_some(),
+        CheckedRangeSource::Range(root) => root.selects_in_storage(),
+        CheckedRangeSource::Element(place) => place.root.selects_in_storage(),
     }
 }
