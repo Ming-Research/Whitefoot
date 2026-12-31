@@ -8,6 +8,7 @@ mod accumulators;
 mod call_result_repairs;
 mod call_spellings;
 mod cancellation_lock_order;
+mod checked_payloads;
 mod conformance_walk;
 mod decided_conditions;
 mod doc_edit_differential;
