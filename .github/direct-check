@@ -468,12 +468,11 @@ def warm_one(q):
         seed = (work / "seed").read_text()
         for name in ("tree", "git"):
             subprocess.run(["cp", "-a", "--reflink=always", work / name, copy / name], check=True)
-        # The main this tree was begun from, not the one built since.
-        q["seed"] = seed
         with (ROOT / "main.lock").open("a") as main_lock:
             fcntl.flock(main_lock, fcntl.LOCK_SH)
-            if (MAIN / ".wf-revision").read_text().strip() != seed:
-                return "main has moved"
+            # As in a run: a branch that has not taken in the newest main keeps its own older tree beside it.
+            q["seed"] = (MAIN / ".wf-revision").read_text().strip()
+            q["behind"] = contains(repo, q["seed"], q["commit"]) is False
             fd = os.open(MAIN, os.O_DIRECTORY)
             fcntl.flock(fd, fcntl.LOCK_SH)
     q["deadline"] = time.monotonic() + WARM_LIMIT

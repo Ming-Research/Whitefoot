@@ -6,6 +6,17 @@ import Fixtures.Review2173Rules
 import Fixtures.Review2173Reading
 import Fixtures.Review2173Runs
 import Fixtures.StandardInterfaces
+import Fixtures.Review2427
+import Fixtures.Review2427Laws
+import Fixtures.Review2427Again
+import Fixtures.Review2427Third
+import Fixtures.Review2427Fourth
+import Fixtures.ReadingLaws
+import Fixtures.ReadingProbe
+import Fixtures.ReadingAdmission
+import Fixtures.ReadingAfter
+import Fixtures.ReadingEdges
+import Fixtures.ReadingRows
 import Fixtures.Review2428
 import Fixtures.Review2424Again
 import Fixtures.Review1926Again

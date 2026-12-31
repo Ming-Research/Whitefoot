@@ -1,4 +1,4 @@
-import Whitefoot.ReadProgram.Written
+import Whitefoot.ReadProgram.WrittenTypes
 
 namespace Kernel.ReadProgram
 attribute [local irreducible] project

@@ -167,14 +167,14 @@ def calleeAt (hosts : List String) (src : Source) : List String → Callee
       | some (.op _), _, _, _ => .operation n
       | _, some c, _, _ => .construction c.tag (c.variant.fields.map (·.name))
       | _, _, some fields, _ => .construction 0 fields
-      | _, _, _, some d => if d.fields.isEmpty then .unresolved s!"{n} is no construction"
+      | _, _, _, some d => if d.fields.isEmpty then .unresolved ("the name " ++ n ++ " is not in scope")
           else .construction 0 (d.fields.map (·.name))
-      | _, _, _, _ => .unresolved s!"{n} names nothing"
+      | _, _, _, _ => .unresolved ("the name " ++ n ++ " is not in scope")
   | [e, v] =>
     match (src.enums.lookup e).bind fun vs => (vs.findIdx? (·.1 == v)).bind fun k => (vs[k]?).map (k, ·.2) with
     | some (k, fields) => .construction k fields
-    | none => .unresolved s!"{e}::{v} names no variant"
-  | path => .unresolved ("::".intercalate path ++ " names nothing")
+    | none => .unresolved ("the name " ++ (e ++ "::" ++ v) ++ " is not in scope")
+  | path => .unresolved ("the name " ++ "::".intercalate path ++ " is not in scope")
 
 /-! ## The parameters -/
 

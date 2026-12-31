@@ -495,12 +495,13 @@ print('b'*50000)"""
             work = root / "works/i/7"
             for path in (root / "main", repo, work / "tree", work / "git"):
                 path.mkdir(parents=True)
-            (root / "main/.wf-revision").write_text("m1\n")
+            # A batch landed after this work's tree was begun.
+            (root / "main/.wf-revision").write_text("m2\n")
             (work / "seed").write_text("m1")
             (work / "tree/old").touch()
 
             def build(q, args, fd):
-                self.assertEqual(q["seed"], "m1")
+                self.assertEqual(q["seed"], "m2")
                 (root / "warming/tree/built").touch()
                 during(work)
                 return ET.fromstring("<testsuites/>")
@@ -508,6 +509,7 @@ print('b'*50000)"""
             real = subprocess.run
             copy = lambda args, **kwargs: real([a for a in args if not str(a).startswith("--reflink")], **kwargs)
             with patch.dict(warm_one.__globals__, ROOT=root, MAIN=root / "main", sandbox=Mock(), sandboxed=build,
+                            contains=Mock(return_value=False),
                             location=Mock(return_value=(repo, work, ""))), patch("subprocess.run", copy):
                 said = warm_one(dict(REQUEST, work=7, warm=True))
             return said, sorted(p.name for p in (work / "tree").glob("*")), (root / "warming").exists()
@@ -516,7 +518,7 @@ print('b'*50000)"""
         self.assertEqual(self.warmed(), ("built", ["built", "old"], False))
 
     def test_a_build_prepared_for_a_work_that_began_anew_is_not_used(self):
-        said, held, _ = self.warmed(lambda work: (work / "seed").write_text("m2"))
+        said, held, _ = self.warmed(lambda work: (work / "seed").write_text("m3"))
         self.assertIn("begun anew", said)
         self.assertEqual(held, ["old"])
 
