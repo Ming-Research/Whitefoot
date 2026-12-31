@@ -31,7 +31,9 @@ theorem declaration_agreement (ok : (reader g std).Accepts p)
         RelSubst.StatedOver (fun y => y = clause.1 ∨ y ≠ "closed state" ∧ y ≠ sig.contract.result) clause.2)
     (host : ∀ fn writes ends, t.kind = .host fn writes ends →
       (∀ w ∈ ((reader g std).setting p).rowWrites t.name, w.2 = { path := [] }) ∧
-      ∀ e ∈ sig.contract.ensures, ∀ u ∈ (e.atResult sig.contract.result).1.readUses, u.selection = none) :
+      ∀ e ∈ sig.contract.ensures, ∀ u ∈ (e.atResult sig.contract.result).1.readUses, u.selection = none)
+    (stable : ∀ fn writes ends, t.kind = .host fn writes ends →
+      ∀ e ∈ sig.contract.ensures, (e.atResult sig.contract.result).1.stable = true) :
     DeclarationAgrees (reader g std) p t sig ty written d := by
   obtain ⟨name,types,result,ctx⟩ := declaration_types ok found read decl
   obtain ⟨_,supplied,one,_⟩ := declaration_supplied ok read
@@ -42,7 +44,8 @@ theorem declaration_agreement (ok : (reader g std).Accepts p)
     (selected_modes ok found read).2,declaration_referents ok read,ranges,
     ⟨result,Or.inl (ctx ▸ one)⟩,types,?_,ctx ▸ supplied,contract,
     fun h i s hs => (close h i s hs).2,fun h i s hs => (close h i s hs).1,
-    fun _ k => supplied_entry ok found k,declaration_rows ok found read,?_⟩
+    fun _ k => supplied_entry ok found k,declaration_rows ok found read,?_,
+    stable,fun _ _ _ kind => host_no_row ok found kind⟩
   · rw [ctx]
     exact fun _ => Iff.rfl
   · intro fn writes ends kind
@@ -85,6 +88,7 @@ theorem host_fit (ok : (reader g std).Accepts p)
     {fn : String} {writes : List String} {ends : Bool} (kind : t.kind = .host fn writes ends) :
     (∀ w ∈ ((reader g std).setting p).rowWrites t.name, w.2 = { path := [] }) ∧
       (∀ e ∈ sig.contract.ensures, ∀ u ∈ (e.atResult sig.contract.result).1.readUses, u.selection = none) ∧
+      (∀ e ∈ sig.contract.ensures, (e.atResult sig.contract.result).1.stable = true) ∧
       ((((reader g std).setting p).rowWrites t.name).map Prod.fst).Pairwise
         fun x _ => (sig.ranges.lookup x).isSome = false := by
   have fit := declaration_fit ok found read
@@ -93,8 +97,10 @@ theorem host_fit (ok : (reader g std).Accepts p)
   have fit : hostFit ((reader g std).setting p) sig t.name = true := (Bool.and_eq_true_iff.mp fit).2
   unfold hostFit at fit
   obtain ⟨whole,last⟩ := Bool.and_eq_true_iff.mp fit
+  obtain ⟨whole,stable⟩ := Bool.and_eq_true_iff.mp whole
   obtain ⟨whole,posts⟩ := Bool.and_eq_true_iff.mp whole
-  refine ⟨fun w mem => of_decide_eq_true (List.all_eq_true.mp whole w mem),fun e he u hu => ?_,of_decide_eq_true last⟩
+  refine ⟨fun w mem => of_decide_eq_true (List.all_eq_true.mp whole w mem),fun e he u hu => ?_,
+    fun e he => List.all_eq_true.mp stable e he,of_decide_eq_true last⟩
   exact Option.isNone_iff_eq_none.mp (List.all_eq_true.mp (List.all_eq_true.mp posts e he) u hu)
 
 /-- Every write of a host before its last names a parameter that is no
@@ -109,7 +115,7 @@ theorem host_ranges_last (ok : (reader g std).Accepts p)
     ((((reader g std).setting p).rowWrites sig.fn).map Prod.fst).Pairwise
       fun x _ => (sig.ranges.lookup x).isSome = false := by
   rw [(declaration_supplied ok read).1]
-  exact (host_fit ok found read kind).2.2
+  exact (host_fit ok found read kind).2.2.2
 
 private theorem close_names {σ : StateSetting} {sig : EntrySig σ} {ty : σ.Ty}
     (fit : closeFit σ sig ty = true) {i : Nat} {state : σ.Ty}
@@ -154,7 +160,8 @@ theorem declarations_agree (ok : (reader g std).Accepts p) : DeclarationsAgree (
   obtain ⟨formed,ranges⟩ := Bool.and_eq_true_iff.mp fit
   refine ⟨sig,ty,written,d,read,decl,declaration_agreement ok found read decl formed
     (fun q mem => eq_of_beq (List.all_eq_true.mp ranges q mem)) (fun closes i state some' => ?_)
-    (fun _ _ _ kind => ⟨(host_fit ok found read kind).1,(host_fit ok found read kind).2.1⟩)⟩
+    (fun _ _ _ kind => ⟨(host_fit ok found read kind).1,(host_fit ok found read kind).2.1⟩)
+    (fun _ _ _ kind => (host_fit ok found read kind).2.2.1)⟩
   rw [closes] at close
   exact close_names (by simpa using close) some'
 

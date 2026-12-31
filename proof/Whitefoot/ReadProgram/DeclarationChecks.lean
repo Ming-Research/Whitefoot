@@ -27,11 +27,13 @@ def closeFit (σ : StateSetting) (sig : EntrySig σ) (ty : σ.Ty) : Bool :=
 
 /-- A host writes the whole referent of a parameter. Only its last write may go
 through a reference to a run, so the places it is given split among the
-parameters in one way. No postcondition reads through a reference [PRE-2]. -/
+parameters in one way. No postcondition reads through a reference, so each
+compares retained values alone [PRE-2]. -/
 def hostFit (σ : StateSetting) (sig : EntrySig σ) (name : String) : Bool :=
   (σ.rowWrites name).all (fun w => decide (w.2 = { path := [] })) &&
     sig.contract.ensures.all (fun e =>
       (e.atResult sig.contract.result).1.readUses.all fun u => u.selection.isNone) &&
+    sig.contract.ensures.all (fun e => (e.atResult sig.contract.result).1.stable) &&
     decide (((σ.rowWrites name).map Prod.fst).Pairwise fun x _ => (sig.ranges.lookup x).isSome = false)
 
 def declarationFit {σ : StateSetting} (t : CallTarget) (sig : EntrySig σ) (ty : σ.Ty) : Bool :=

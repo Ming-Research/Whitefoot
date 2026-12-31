@@ -65,6 +65,14 @@ def readAtFit (change : ∀ {σ : StateSetting}, EntrySig σ → EntrySig σ) : 
 #guard readAtFit (fun s => { s with ranges := ("file",.contiguous) :: s.ranges }) == some false
 -- A parameter the contract does not list.
 #guard readAtFit (fun s => { s with params := s.params.drop 1 }) == some false
+
+/-- A postcondition that reads through a reference held in a field. It selects
+no parameter's reference, so only its missing stability refuses it. -/
+def throughField : Ensures := ⟨none,.rel (.bare (.deref (.field (.name "file") "ref")))⟩
+
+#guard (throughField.atResult "result").1.readUses.all (·.selection.isNone)
+#guard readAtFit (fun s => { s with contract := { s.contract with ensures := throughField :: s.contract.ensures } }) ==
+  some false
 end ProgramReader
 
 #print axioms Kernel.ReadProgram.declarations_agree
