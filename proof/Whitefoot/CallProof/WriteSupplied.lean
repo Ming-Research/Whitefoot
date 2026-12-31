@@ -144,8 +144,12 @@ theorem supplied_syntax
       cases Option.some.inj (lookup.symm.trans chosen)
       obtain ⟨_, _, arity⟩ := Option.bind_eq_some_iff.mp checks
       obtain ⟨_, _, kind⟩ := Option.bind_eq_some_iff.mp arity
-      obtain ⟨_, _, result⟩ := Option.bind_eq_some_iff.mp kind
-      exact result.symm
+      dsimp only at kind
+      split at kind
+      · obtain ⟨_, _, result⟩ := Option.bind_eq_some_iff.mp kind
+        exact result.symm
+      · obtain ⟨_, _, result⟩ := Option.bind_eq_some_iff.mp kind
+        exact result.symm
   have effect := linkedWrite_at link part
   obtain ⟨parameter, atParam, paramName⟩ := Option.map_eq_some_iff.mp formal
   have arg : decl.params[j]? = some (name, parameter.mode, parameter.type) := by

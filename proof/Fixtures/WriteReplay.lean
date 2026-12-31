@@ -120,7 +120,7 @@ theorem indexedWrite_sound {ms : Nat → Machine SourcePt} {t n : Nat} {y : Stra
   cases result with
   | none => cases actor
   | some st =>
-    exact ⟨st, lookup, actor⟩
+    exact ⟨st, rfl, actor⟩
 
 theorem repeatedCover {ms : Nat → Machine SourcePt} {j i h t n : Nat} {y : StrandId}
     {x : ActId} {a b : Access} (after : j < i) (before : i < t)

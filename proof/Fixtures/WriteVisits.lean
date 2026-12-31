@@ -51,8 +51,8 @@ private def returning : Option Bool := do
   guard (readVisit code taking.unordered y q 32 birth 1)
   guard (!readVisit code taking.unordered y q 32 birth 0)
   let arr := Place.binding ([], 0) (binderName "a" [0])
-  guard (readPath parent f q 1 (arr.below (Layout.slotPath 1)))
-  guard (!readPath parent f q 1 (arr.below (Layout.slotPath 0)))
+  guard (readPath code parent f q 1 (arr.below (Layout.slotPath 1)))
+  guard (!readPath code parent f q 1 (arr.below (Layout.slotPath 0)))
   return (visitUntil code taking.unordered y { q with offsets := [] } 0 birth []).isNone &&
     (visitUntil code taking.unordered y q 0 children first).isNone
 
@@ -68,7 +68,7 @@ example {m birth : Machine SourcePt} {s y : StrandId} {k : MemberKey}
     (start : checkedBirth code taking.unordered m s y k = some (f, birth))
     (replay : readVisit code taking.unordered y q 32 birth 1 = true)
     (atIndex : ((code.code.launchView f.point).member k.index).accesses[h]? = some u)
-    (key : u.place = some q) (selected : readPath m f q 1 dest = true) :
+    (key : u.place = some q) (selected : readPath code m f q 1 dest = true) :
     launchDenotes (siteReading code taking.unordered) m f k.index q dest :=
   readPath_selection atIndex key (readVisit_value (checkedBirth_sound start) replay) selected
 

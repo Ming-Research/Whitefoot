@@ -136,11 +136,11 @@ theorem visit_selection {f : Frame SourcePt} {i h : Nat} {v : Valuation}
     {u : FootAccess SitePlace} {sel : Sel} {p : Place}
     (atIndex : ((c.code.launchView f.point).member i).accesses[h]? = some u)
     (key : u.place = some q) (value : SiteValue c env m f i q v)
-    (held : q.loc.duringCall.heldAt siteCells v (launchStore m f) f.act
+    (held : q.loc.duringCall.heldAt siteCells v (siteLaunchStore c env m f) f.act
       ((siteReading c env).targets m f) = true)
-    (target : q.loc.duringCall.targetHeld siteCells v (launchStore m f) f.act
+    (target : q.loc.duringCall.targetHeld siteCells v (siteLaunchStore c env m f) f.act
       ((siteReading c env).targets m f) = true)
-    (selected : q.loc.duringCall.select siteCells v (launchStore m f) f.act
+    (selected : q.loc.duringCall.select siteCells v (siteLaunchStore c env m f) f.act
       ((siteReading c env).targets m f) = some sel)
     (reach : p ∈ sel.reach) :
     launchDenotes (siteReading c env) m f i q
@@ -148,38 +148,45 @@ theorem visit_selection {f : Frame SourcePt} {i h : Nat} {v : Valuation}
   ⟨⟨u, List.mem_of_getElem? atIndex, key⟩, q.loc, v, rfl, value, ⟨held, target⟩,
     sel, selected, p, reach, rfl⟩
 
-/-- For an exact path the target ledger is not consulted. Check
+/-- For an exact path the target ledger is not consulted. Outside an
+atomic body the launch store has no added state references. Check
 the selected slot after the enclosing activation's owner mapping. -/
-def readPath (m : Machine SourcePt) (f : Frame SourcePt) (q : SitePlace)
+def readPath (c : Started SiteCode) (m : Machine SourcePt) (f : Frame SourcePt) (q : SitePlace)
     (value : Nat) (dest : Place) : Bool :=
   match q.loc.duringCall with
   | .cover .. => false
   | .path p =>
-    p.heldAt siteCells (fun _ => value) (launchStore m f) f.act &&
+    !inAtomicBody c.code.base.source f.point &&
+    (p.heldAt siteCells (fun _ => value) (launchStore m f) f.act &&
       (concretize siteCells (fun _ => value) (launchStore m f) f.act p).any fun sel =>
         sel.reach.any fun base =>
-          base.renamed (swapOwner f.act (homeIn f.point.inside f.act)) == dest
+          base.renamed (swapOwner f.act (homeIn f.point.inside f.act)) == dest)
 
 theorem readPath_selection {f : Frame SourcePt} {i h value : Nat} {dest : Place}
     {u : FootAccess SitePlace}
     (atIndex : ((c.code.launchView f.point).member i).accesses[h]? = some u)
     (key : u.place = some q) (visit : SiteValue c env m f i q (fun _ => value))
-    (selected : readPath m f q value dest = true) :
+    (selected : readPath c m f q value dest = true) :
     launchDenotes (siteReading c env) m f i q dest := by
   unfold readPath at selected
   cases loc : q.loc.duringCall with
   | cover => simp [loc] at selected
   | path p =>
     rw [loc] at selected
-    obtain ⟨held, hit⟩ := Bool.and_eq_true_iff.mp selected
+    obtain ⟨plain, chosen⟩ := Bool.and_eq_true_iff.mp selected
+    have outsideBody : inAtomicBody c.code.base.source f.point = false := by simpa using plain
+    have store : siteLaunchStore c env m f = launchStore m f := by
+      change siteStore c.code.base.source _ m f = _
+      simp [siteStore, outsideBody]
+    obtain ⟨held, hit⟩ := Bool.and_eq_true_iff.mp chosen
     cases result : concretize siteCells (fun _ => value) (launchStore m f) f.act p with
     | none => simp [result] at hit
     | some sel =>
       rw [result] at hit
       obtain ⟨base, reach, eq⟩ := List.any_eq_true.mp hit
       rw [← eq_of_beq eq]
-      exact visit_selection atIndex key visit (by rw [loc]; exact held)
-        (by rw [loc]; rfl) (sel := sel) (by rw [loc]; exact result) reach
+      exact visit_selection atIndex key visit (by rw [loc, store]; exact held)
+        (by rw [loc]; rfl) (sel := sel) (by rw [loc, store]; exact result) reach
 
 #print axioms readPath_selection
 #print axioms visitUntil_value

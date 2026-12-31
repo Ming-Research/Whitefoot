@@ -3,6 +3,8 @@ module
 public import Whitefoot.CallProof.FrameMoves
 public import Whitefoot.CallProof.Launches
 public import Whitefoot.ConcurrencyProof.JoinsOwed
+public import Whitefoot.ConcurrencyProof.ReplaySteps
+public import Whitefoot.ConcurrencyProof.StepUses
 public import Whitefoot.ConcurrencyProof.StrandTrace
 public import Whitefoot.MemberRowsProof
 public import Whitefoot.OwnProofs.Store
@@ -177,27 +179,18 @@ theorem goto_completes {ms : Nat → Machine SourcePt} {i : Nat} {x : Strand Sou
     · rw [ran.frames] at one
       cases one
       exact inside here
-  obtain ⟨u, es, raw⟩ := stepBy_next step
-  have eq := ReplaySteps.commitOf step raw
-  obtain ⟨going, ⟨x', here, live⟩, room⟩ := stepStrand_next_shape raw
-  obtain rfl := Option.some.inj (look.symm.trans here)
-  rw [stepStrand_row going look live room ran.owes ran.mode] at raw
-  unfold rowStep at raw
-  split at raw
-  · cases raw
-  rename_i f' fs' frames
-  cases ran.frames.symm.trans frames
-  split at raw
-  · cases raw
-  rename_i row
-  cases row.symm.trans ran.row
-  simp only [applyControl] at raw
-  cases raw
-  rw [eq]
-  refine ⟨_, FrameStep.strand?_setStrand_self _ (Lineage.foundId look) (y := x) ?_, ran.mode,
-    .inr ⟨_, rfl, next_outside outside⟩⟩
-  refine (StrandOrigins.strand?_same ?_ y).trans look
-  rw [Machine.noteClaims_strands, Machine.emit_strands]
+  obtain ⟨u, es, control, done⟩ :=
+    ReplaySteps.rowNextOf step look ran.owes ran.mode ran.frames ran.row
+  have kept : (ms (i + 1)).strand? y = u.strand? y := by
+    rw [done]
+    rfl
+  suffices now : u.strand? y =
+      some { x with steps := x.steps + 1, frames := [{ f with point := w.next q }] } from
+    ⟨_, kept.trans now, ran.mode, .inr ⟨_, rfl, next_outside outside⟩⟩
+  simp only [applyControl] at control
+  cases control
+  exact FrameStep.strand?_setStrand_self _ (y := x) (ReplaySteps.foundId look)
+    ((StrandOrigins.strand?_same (ReplaySteps.rowMachine_strands _ _ _ _) y).trans look)
 
 #print axioms Completes.once
 #print axioms goto_completes

@@ -12,7 +12,8 @@ example (p : CodePath) :
 
 example {args : List CallArg} {i : Nat} {p : CodePath} {offsets : List CodePath} {value : String}
     (atArg : args[i]? = some (.byValue true (some p) offsets value)) :
-    ∃ h, (byValueEffects args)[h]? = some { arg := i, declared := none, access := ⟨true, p⟩ } :=
+    ∃ h : Nat, (byValueEffects args)[h]? =
+      some ({ arg := i, declared := none, access := ⟨true, p⟩ } : CallEffect) :=
   ⟨_, byValueWrite_at atArg⟩
 
 example {c : MemberCtx} {p : SPos} {entry : Bool} {fn : String} {args : List (String × Tree)}
