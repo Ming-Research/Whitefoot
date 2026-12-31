@@ -532,7 +532,7 @@ private theorem OperandCheck.continued (c : OperandCheck) (hs : List Held) {Q : 
     cases form with
     | descriptor d q =>
       rcases hs with _ | ⟨h, _ | _⟩
-      · exact rel.descriptor d q _ _ _ each
+      · exact rel.descriptor d q (.owned (.int 64 false 0)) _ _ each
       · exact rel.descriptor d q h _ _ each
       · exact rel.outside _
     | run sub base =>
@@ -689,6 +689,16 @@ private theorem quietStop {Q : Type} {row : Row Q} (quiet : RowEnds (fun _ => Tr
     (owner : stuckOwner why = some .operations) (path : RowPrefix r row s (.outside why) t events) : False :=
   outsideAtCut quiet path owner
 
+private theorem quietHomes {ctl : Control (List Held) → Prop} {out : String → Prop} {row : Row (List Held)}
+    (quiet : RowEnds ctl out row) : RowEnds ctl out (argumentHomes w own row) := by
+  induction quiet with
+  | read _ _ _ ih => exact .read _ _ ih
+  | consume _ _ _ ih => exact .consume _ _ ih
+  | write p v _ rest => exact .write p v _ rest
+  | claim p u _ rest => exact .claim p u _ rest
+  | outside why h => exact .outside why h
+  | finish c h => exact .finish c h
+
 private theorem runFailed {sub : Option Subscript} {base lo hi : Held}
     (path : RowPrefix r (argumentHomes w own (withRun sub base lo hi fun h => .finish (.goto [h]))) s (.outside why) t
       events) (owner : stuckOwner why = some .operations) :
@@ -704,11 +714,12 @@ private theorem runFailed {sub : Option Subscript} {base lo hi : Held}
         · rename_i short
           exact ⟨⟨_, _, rfl, rfl, .inr ⟨_, _, _, rfl, short⟩⟩, (stoppedThere path).2⟩
         · exact (quietStop (.finish _ trivial) owner path).elim
-      · refine (quietStop ?_ owner path).elim
+      · refine (quietStop (quietHomes ?_) owner path).elim
         repeat' first
           | exact .finish _ trivial
           | exact .outside _ (by decide +kernel)
           | (refine .read _ _ ?_; intro)
+          | dsimp only
           | split
       · exact (quietStop (.outside _ (by decide +kernel)) owner path).elim
   · exact (quietStop (.outside _ (by decide +kernel)) owner path).elim
@@ -716,27 +727,31 @@ private theorem runFailed {sub : Option Subscript} {base lo hi : Held}
 /-- The elements a selector gives lie in order. -/
 private theorem extent_ordered {sel : RunSelector} {i lo hi : Nat} {v : Held} (h : sel.extent i v = some (lo, hi)) :
     lo ≤ hi := by
-  unfold RunSelector.extent at h
   cases sel with
   | segment =>
-    dsimp only at h
-    split at h
-    · obtain ⟨x, _, h⟩ := Option.bind_eq_some_iff.1 h
-      obtain ⟨a, _, h⟩ := Option.bind_eq_some_iff.1 h
-      obtain ⟨y, _, h⟩ := Option.bind_eq_some_iff.1 h
-      obtain ⟨b, _, h⟩ := Option.bind_eq_some_iff.1 h
-      by_cases le : a ≤ b <;> simp [guard, le] at h
-      omega
-    · cases h
+    unfold RunSelector.extent at h
+    repeat' split at h
+    all_goals try contradiction
+    obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨a, _, h⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨b, _, h⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨_, ok, eq⟩ := Option.bind_eq_some_iff.mp h
+    cases eq
+    by_cases valid : lo ≤ hi
+    · exact valid
+    · simp [guard, valid] at ok
   | all =>
-    obtain ⟨a, _, h⟩ := Option.bind_eq_some_iff.1 h
-    cases h
+    obtain ⟨a, _, eq⟩ := Option.bind_eq_some_iff.mp h
+    cases eq
     exact Nat.zero_le _
   | page size =>
-    obtain ⟨n, _, h⟩ := Option.bind_eq_some_iff.1 h
-    by_cases ok : 0 < size ∧ i * size < n <;> simp [guard, ok] at h
-    obtain ⟨rfl, rfl⟩ := h
-    exact Nat.le_min.2 ⟨Nat.mul_le_mul_right _ (Nat.le_succ _), Nat.le_of_lt ok.2⟩
+    obtain ⟨n, _, h⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨_, ok, eq⟩ := Option.bind_eq_some_iff.mp h
+    cases eq
+    by_cases valid : 0 < size ∧ i * size < n
+    · exact Nat.le_min.2 ⟨Nat.mul_le_mul_right _ (Nat.le_succ _), Nat.le_of_lt valid.2⟩
+    · simp [guard, valid] at ok
 
 private theorem descriptorFailed {d : DescriptorBorrow} {q : KeyedPlace} {h : Held}
     (path : RowPrefix r (argumentHomes w own (withDescriptor d q h fun h => .finish (.goto [h]))) s (.outside why) t
@@ -751,8 +766,7 @@ private theorem descriptorFailed {d : DescriptorBorrow} {q : KeyedPlace} {h : He
     rcases firstMove path with ⟨eq, _⟩ | ⟨_, _, _, _, _, move, tail, _⟩
     · cases eq
     · cases move with
-      | read ha _ hg =>
-        rename_i v
+      | @read _ _ _ _ v ha _ hg =>
         subst ha
         cases found : d.selector.extent i v with
         | none =>
@@ -784,7 +798,8 @@ theorem OperandCheck.failed {c : OperandCheck} {hs : List Held}
     cases form with
     | descriptor d q =>
       rcases hs with _ | ⟨h, _ | _⟩
-      · obtain ⟨⟨i, v, word, value, none_⟩, same⟩ := descriptorFailed path owner
+      · obtain ⟨⟨i, v, word, value, none_⟩, same⟩ :=
+          descriptorFailed (d := d) (q := q) (h := .owned (.int 64 false 0)) path owner
         refine ⟨⟨i, v, .inl ⟨rfl, ?_⟩, value, none_⟩, same⟩
         have zero : selectorWord (.owned (.int 64 false 0)) = some 0 := by decide
         exact (Option.some.inj (zero.symm.trans word)).symm
