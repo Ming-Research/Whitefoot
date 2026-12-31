@@ -474,7 +474,7 @@ theorem match_takes
       have atom := origin.kid (u := .node "atom" [.node "borrow_expr" [amp, q]]) (by rw [kids]; exact List.mem_cons_self)
       have borrow := atom.kid (u := .node "borrow_expr" [amp, q]) List.mem_cons_self
       exact borrow.kid (List.mem_cons_of_mem _ List.mem_cons_self)
-    · rename_i q kids
+    · rename_i q _ kids
       split at named
       · have equal := Option.some.inj named
         subst p

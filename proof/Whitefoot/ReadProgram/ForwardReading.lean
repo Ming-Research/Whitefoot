@@ -97,7 +97,7 @@ private theorem onePart {I : ChapterInput} {n : Nat} {u : Ty} {ps : Kernel.Parts
     have first : fitsF I.cells n u w [] = true := (Bool.and_eq_true_iff.mp fit).1
     have value : I.typed w (.owned u) = true := FitEdit.fits_fuel ⟨n,first⟩ (Nat.lt_succ_self _)
     have plain := ChapterInput.typed_no_run value
-    exact ⟨w,rfl,by cases u <;> first | rfl | cases plain,value⟩
+    exact ⟨w,rfl,(by cases u <;> first | rfl | cases plain),value⟩
 
 /-- The error an accepted propagation forwards is a value of the enclosing
 function's `Result`, as its payload fits the error type both share. -/

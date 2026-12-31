@@ -1,5 +1,6 @@
 module
 
+import all Init.Data.Repr
 public import Whitefoot.DescribeProof.Forms.RootsApart
 public import Whitefoot.DescribeProof.WaysKept.CallActs
 public import Whitefoot.DescribeProof.Forms.Eaten
@@ -24,6 +25,14 @@ Only a release adds consumption acts before the scope ends.
 
 
 namespace Kernel.FormsProof
+
+/-- The slot of a function's first result, spelled as the rows build it. -/
+theorem return_slot_name : (toString "ret" ++ toString (0 : Nat)) = "ret0" := by decide
+
+theorem return_slot_reserved (pos : SPos) : ¬ OpenName (hiddenName s!"ret{0}" pos) := by
+  show ¬ OpenName (hiddenName (toString "ret" ++ toString (0 : Nat)) pos)
+  rw [return_slot_name]
+  exact hidden_reserved (w := "#ret") (by decide +kernel) (by decide +kernel) pos
 
 /-- What a return's row does once it has the values `hs`. -/
 def returningRow (prm : RowParams) (src : Source) (fn : SourceFn) (pt : SourcePt) (act : ActId) (s : Tree)
@@ -262,7 +271,7 @@ theorem deferred_after_releases {act : ActId} {reach : StrandReach} {u store : S
   case scopeExit gone rel q =>
     obtain ⟨open_, at_, rfl⟩ := scope gone rel q rfl
     exact (reserved_after_release each at_ act open_ (name := hiddenName s!"ret{0}" pt.pos)
-      (hidden_reserved (w := "#ret") (by decide +kernel) (by decide +kernel) pt.pos) store).trans written
+      (return_slot_reserved pt.pos) store).trans written
 
 /-- The saved value is still present at the ready frame. The intermediate
 machine may have work pending, so compare its emptied store. -/
@@ -527,7 +536,7 @@ theorem deferred_consumptions {R : Reader} {source : SourceProgram} {env : Env} 
     obtain ⟨wf, typed⟩ := (RootTypes.coded R source h.accepts h.reads h.laws here.mem).rows
       f.point here.named initial here.state here.caller
     exact (root_apart_at h.reads here.mem (typed_root_kind wf typed r mem)
-      (key := "ret0") (.inr rfl)).2 f.point.pos eq
+      (.inr rfl)).2 f.point.pos (eq.trans (congrArg (hiddenName · f.point.pos) return_slot_name))
   have atCut := edge_has_root h.accepts h.reads h.laws here.state here.wellFormed along.edgeFrom
   have present : ∀ x ∈ scope, FormsProof.HasRoot (S.applyAll done) x := by
     intro x hx
@@ -551,7 +560,7 @@ theorem deferred_consumptions {R : Reader} {source : SourceProgram} {env : Env} 
   obtain ⟨beside, log, cleanup, _⟩ :=
     deferred_delivery_at each here.named plain phase later delivery via compared
   have reserved : ¬ OpenName (hiddenName s!"ret{0}" f.point.pos) :=
-    hidden_reserved (w := "#ret") (by decide +kernel) (by decide +kernel) f.point.pos
+    return_slot_reserved f.point.pos
   have valid := slot_write_valid_as (g := f) (strand := strand) h free reach ran reserved log before
   have apart : ∀ x ∈ aside, ¬ OpenName x ∧ ¬ FormsProof.HasRoot (S.applyAll done) x := by
     intro x hx
