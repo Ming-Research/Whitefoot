@@ -198,17 +198,37 @@ theorem Listed.back {origin : StrandId} (listed : Listed V den n origin p)
   · exact ⟨a, .inl own, over⟩
   · exact ⟨a, .inr ⟨fun z l h => outside z l (sub h), cover⟩, over⟩
 
-/-- The same retained chain supports both kinds of outside holder.
-Only the ordinary root needs layer evidence, with the actual
-interpretation fixed through the strict predecessor of the end. -/
-theorem layeredLife {ms : Nat → Machine P} {a n : Nat} {ls : List Link}
-    {o : ObjId} {src last : StepSource} {v : Machine P} {q : Nat} {b : Bool}
-    (run : RunTo c env ms n) (before : a < n)
+/-- The layers of every ordinary holder of a route, for the use `i`. A frozen
+link has its order from the end of its container instead. -/
+def Covers (c : C) (env : Env) (V : Views Q) (den : Denotes Q)
+    (bounds : MemberSite P → Frame P → List Place → Prop) (m : Machine P) (i : Nat)
+    (ls : List Link) : Prop :=
+  ∀ l ∈ ls, ((∃ act x, l.place.root = .binding act x) ∨ ∃ u, l.place.root = .state u) →
+    ∀ e, m.trace[i]? = some e → Layers c env V den bounds m e.origin l.place
+
+/-- An earlier prefix that has the use needs no new layer. -/
+theorem Covers.back {ls : List Link} (covers : Covers c env V den bounds n i ls)
+    (reach : Reaches c env (Machine.start c) m) (path : Reaches c env m n) :
+    Covers c env V den bounds m i ls :=
+  fun l mem base e he =>
+    (covers l mem base e (at_longer (prefix_of_reaches reach path) he)).back reach path
+
+/-- What the turn of the use supplies for a route: its actual holders, the
+states the actor reaches, and the ancestry of the bindings. None of these
+speaks of a later event. -/
+structure Retaining (m : Machine P) (actor : StrandId) (ls : List Link) (o : ObjId) : Prop where
+  path : Anchored m ls o
+  holding : ∀ l ∈ ls, ∀ u, l.place.root = .state u →
+    ∃ x, m.strand? actor = some x ∧ x.completed = false ∧ u ∈ x.reach.holding
+  origin : ∀ l ∈ ls, BindingOrigin m actor l.place
+
+/-- The layers of the ordinary holders exclude every first take that would not
+follow the use. The same chain supports both kinds of outside holder. -/
+theorem layeredClear {ms : Nat → Machine P} {a n : Nat} {ls : List Link} {src : StepSource}
+    (run : RunTo c env ms n) (g : HolderOrder.Good c env J V den (ms n))
     (lead : LeadingUse (ms a) (ms (a+1)) i)
     (move : stepAt c env (ms a) src = some (ms (a+1)))
-    (held : Anchored (ms a) ls o)
-    (listed : ∀ l ∈ ls, ((∃ act x, l.place.root = .binding act x) ∨ ∃ u, l.place.root = .state u) →
-      ∀ e, (ms n).trace[i]? = some e → Layers c env V den bounds (ms n) e.origin l.place)
+    (listed : Covers c env V den bounds (ms n) i ls)
     (holding : ∀ l ∈ ls, ∀ u, l.place.root = .state u →
       ∃ x, (ms a).strand? src.concerns = some x ∧ x.completed = false ∧ u ∈ x.reach.holding)
     (context : ∀ l ∈ ls, ∀ act name, l.place.root = .binding act name →
@@ -220,20 +240,14 @@ theorem layeredLife {ms : Nat → Machine P} {a n : Nat} {ls : List Link}
       ∀ j < n, a < j → ∀ e, (ms j).trace[i]? = some e → ∀ s r,
         stepAt c env (ms j) s = some (ms (j+1)) →
         HolderOrder.Joins (ms j) (ms (j+1)) s.concerns z r →
-        HolderOrder.Home (ms (j+1)) s.concerns z e.strand)
-    (t : Turn c env J V den (ms n) v last)
-    (low : (ms n).trace.size ≤ q) (seen : v.trace[q]? = some d)
-    (ends : d.kind = .endOfLife o b) : HappensBefore v.trace i q := by
-  rcases held.life run lead before t low seen ends with done | ⟨l, mem, base, j, lt, s, take, bad⟩
-  · exact done
-  have g : HolderOrder.Good c env J V den (ms n) :=
-    ⟨t.sound, t.permitted, t.values, t.reach, t.before, t.free, t.order⟩
+        HolderOrder.Home (ms (j+1)) s.concerns z e.strand) :
+    ¬ BaseTake c env ms a n i ls := by
+  rintro ⟨l, mem, base, j, lt, s, take, bad⟩
   have reach := run.started lt
   have path := run.reaches lt (Nat.le_refl _)
   have cover := listed l mem base
   rcases base with ⟨act, name, root⟩ | ⟨u, root⟩
-  · exfalso
-    apply bad
+  · apply bad
     refine layeredBinding (bounds := bounds) run g lead lt take root ?_ (context l mem act name root j lt take.later) ?_
     · intro e he
       have pre := prefix_of_reaches (run.started (Nat.le_of_lt lt))
@@ -254,36 +268,26 @@ theorem layeredLife {ms : Nat → Machine P} {a n : Nat} {ls : List Link}
 
 /-- At a binding the source gives context and ancestry once.
 No comparison with a future writer or join is an input. -/
-theorem originLife {ms : Nat → Machine P} {a n : Nat} {ls : List Link}
-    {o : ObjId} {src last : StepSource} {v : Machine P} {q : Nat} {b : Bool}
-    (run : RunTo c env ms n) (before : a < n)
-    (lead : LeadingUse (ms a) (ms (a+1)) i)
+theorem Retaining.clear {ms : Nat → Machine P} {a n : Nat} {ls : List Link} {o : ObjId} {src : StepSource}
+    (held : Retaining (ms a) src.concerns ls o) (run : RunTo c env ms n)
+    (g : HolderOrder.Good c env J V den (ms n)) (lead : LeadingUse (ms a) (ms (a+1)) i)
     (move : stepAt c env (ms a) src = some (ms (a+1)))
-    (held : Anchored (ms a) ls o)
-    (listed : ∀ l ∈ ls, ((∃ act x, l.place.root = .binding act x) ∨ ∃ u, l.place.root = .state u) →
-      ∀ e, (ms n).trace[i]? = some e → Layers c env V den bounds (ms n) e.origin l.place)
-    (holding : ∀ l ∈ ls, ∀ u, l.place.root = .state u →
-      ∃ x, (ms a).strand? src.concerns = some x ∧ x.completed = false ∧ u ∈ x.reach.holding)
-    (origin : ∀ l ∈ ls, BindingOrigin (ms a) src.concerns l.place)
-    (t : Turn c env J V den (ms n) v last)
-    (low : (ms n).trace.size ≤ q) (seen : v.trace[q]? = some d)
-    (ends : d.kind = .endOfLife o b) : HappensBefore v.trace i q := by
-  have g : HolderOrder.Good c env J V den (ms n) :=
-    ⟨t.sound, t.permitted, t.values, t.reach, t.before, t.free, t.order⟩
+    (covers : Covers c env V den bounds (ms n) i ls) : ¬ BaseTake c env ms a n i ls := by
   have atCut : ∀ l ∈ ls, ∀ act name, l.place.root = .binding act name →
       ∀ j < n, a < j → ∀ e, (ms j).trace[i]? = some e →
         (ms (j+1)).trace[i]? = some e ∧ e.kind.isUse = true ∧
         Ordinary.Same (ms (j+1)) e.strand act.1 ∧ ∃ q : Nat, act.1 <+: e.origin ++ [q] := by
     intro l mem act name root j lt later e he
+    have before : a < n := Nat.lt_trans later lt
     obtain ⟨lo, first, hi, use, _⟩ := lead
     have pre := prefix_of_reaches (run.started before) (run.reaches later (Nat.le_of_lt lt))
     cases Option.some.inj (he.symm.trans (at_longer pre hi))
     exact ⟨at_longer (prefix_of_reaches (run.started before)
       (run.reaches (Nat.le_trans later (Nat.le_succ j)) lt)) hi, use,
-      (origin l mem).atEvent (run.started (Nat.le_of_lt before)) move
+      (held.origin l mem).atEvent (run.started (Nat.le_of_lt before)) move
         (run.reaches (Nat.le_trans later (Nat.le_succ j)) lt)
-        (held.links l mem).1 root lo hi use⟩
-  refine layeredLife run before lead move held listed holding ?_ ?_ t low seen ends
+        (held.path.links l mem).1 root lo hi use⟩
+  refine layeredClear run g lead move covers held.holding ?_ ?_
   · intro l mem act name root j lt later e he r d w _ hd kind _ bind
     have same := (atCut l mem act name root j lt later e he).2.2.1
     exact writerContext (e := e) (g.back (run.started lt) (run.reaches lt (Nat.le_refl _)))
@@ -293,32 +297,36 @@ theorem originLife {ms : Nat → Machine P} {a n : Nat} {ls : List Link}
     have after := g.back (run.started lt) (run.reaches lt (Nat.le_refl _))
     exact bindingHome (after.turn (run.started (Nat.le_of_lt lt)) step) joins hi use same near
 
-/-- The original all-listed application needs no call boundary. -/
-theorem listedLife {ms : Nat → Machine P} {a n : Nat} {ls : List Link}
+/-- A leading use through a retained route happens before the end of the
+object it reaches. -/
+theorem Retaining.life {ms : Nat → Machine P} {a n : Nat} {ls : List Link}
     {o : ObjId} {src last : StepSource} {v : Machine P} {q : Nat} {b : Bool}
-    (run : RunTo c env ms n) (before : a < n)
+    (held : Retaining (ms a) src.concerns ls o) (run : RunTo c env ms n) (before : a < n)
     (lead : LeadingUse (ms a) (ms (a+1)) i)
     (move : stepAt c env (ms a) src = some (ms (a+1)))
-    (held : Anchored (ms a) ls o)
-    (listed : ∀ l ∈ ls, ((∃ act x, l.place.root = .binding act x) ∨ ∃ u, l.place.root = .state u) →
-      ∀ e, (ms n).trace[i]? = some e → Listed V den (ms n) e.origin l.place)
-    (holding : ∀ l ∈ ls, ∀ u, l.place.root = .state u →
-      ∃ x, (ms a).strand? src.concerns = some x ∧ x.completed = false ∧ u ∈ x.reach.holding)
-    (context : ∀ l ∈ ls, ∀ act name, l.place.root = .binding act name →
-      ∀ j < n, a < j → ∀ e, (ms j).trace[i]? = some e → ∀ r d w,
-        (ms j).trace.size ≤ r → (ms (j+1)).trace[r]? = some d → d.kind = .access w →
-        w.writes = true → w.place.root = .binding act name →
-        ∀ x, x ≠ [] → IsContext (ms (j+1)) x → (x <+: e.strand ↔ x <+: d.strand))
-    (home : ∀ l ∈ ls, ∀ z name, l.place.root = .binding (z, 0) name →
-      ∀ j < n, a < j → ∀ e, (ms j).trace[i]? = some e → ∀ s r,
-        stepAt c env (ms j) s = some (ms (j+1)) →
-        HolderOrder.Joins (ms j) (ms (j+1)) s.concerns z r →
-        HolderOrder.Home (ms (j+1)) s.concerns z e.strand)
+    (covers : Covers c env V den bounds (ms n) i ls)
     (t : Turn c env J V den (ms n) v last)
     (low : (ms n).trace.size ≤ q) (seen : v.trace[q]? = some d)
     (ends : d.kind = .endOfLife o b) : HappensBefore v.trace i q :=
-  layeredLife (bounds := fun _ _ _ => False) run before lead move held
-    (fun l mem base e he => (listed l mem base e he).layers)
-    holding context home t low seen ends
+  (held.path.life run lead before t low seen ends).resolve_right
+    (held.clear run ⟨t.sound, t.permitted, t.values, t.reach, t.before, t.free, t.order⟩ lead move covers)
+
+/-- At every running prefix after the use turn, each holder of the route whose
+object lives is untaken since the use and still holds its handle, or its first
+take has established the ordinary witness. -/
+theorem Retaining.cut {ms : Nat → Machine P} {a n k : Nat} {ls : List Link} {o : ObjId} {src : StepSource}
+    (held : Retaining (ms a) src.concerns ls o) (run : RunTo c env ms n)
+    (g : HolderOrder.Good c env J V den (ms n)) (lead : LeadingUse (ms a) (ms (a+1)) i)
+    (move : stepAt c env (ms a) src = some (ms (a+1)))
+    (covers : Covers c env V den bounds (ms n) i ls) (after : a ≤ k) (le : k ≤ n)
+    (running : (ms k).ended = none) :
+    ∀ l ∈ ls, (ms k).liveAt l.obj = true →
+      (HolderOrder.Untaken ms a k l.obj l.place ∧ (ms k).heldAt l.obj (.place l.place) = true) ∨
+        (a < k ∧ HolderOrder.Kept c env (ms k) l.obj i) := by
+  have reach := run.started le
+  have path := run.reaches le (Nat.le_refl _)
+  have short := g.back reach path
+  exact (held.path.chain.cut (run.before le) short lead after held.path.links running).resolve_left
+    (held.clear (run.before le) short lead move (covers.back reach path))
 
 end Kernel.FrozenBorrow.Order

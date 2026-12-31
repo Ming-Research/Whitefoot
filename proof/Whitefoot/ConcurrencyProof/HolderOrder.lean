@@ -521,11 +521,28 @@ theorem locate_from (start : Reaches c env (Machine.start c) m₀) (path : Reach
       exact ⟨b₀, b₁, s, path, step', after.tail step, rest⟩
     · exact ⟨x, y, src, before, step, .refl _, Nat.le_of_not_lt old, hi⟩
 
+/-- A holder is left, or the use comes before the end of a handle. The end of
+the object's life needs no record of who saw the use at that holder. -/
+def Lasting (m : Machine P) (o : ObjId) (i : Nat) : Prop :=
+  (∃ h, m.heldAt o h = true) ∨
+    ∃ (k : Nat) (e : Event), m.trace[k]? = some e ∧ e.kind = .handleEnd o ∧ AtOrBefore m.trace i k
+
+theorem Kept.lasting (kept : Kept c env m o i) : Lasting m o i :=
+  kept.imp (fun ⟨h, held, _⟩ => ⟨h, held⟩) id
+
+/-- Each leading use of a step that used a live object lasts. -/
+def UsesLast (c : C) (env : Env) (m : Machine P) : Prop :=
+  ∀ o, m.liveAt o = true → ∀ (m₀ m₁ : Machine P) (s : StepSource) (i : Nat), StepOn c env m m₀ m₁ s →
+    (∃ e ∈ stepEvents m₀ m₁, e.kind.usesObject o = true) → LeadingUse m₀ m₁ i → Lasting m o i
+
+theorem UsesKept.last (kept : UsesKept c env m) : UsesLast c env m :=
+  fun o live m₀ m₁ s i on uses lead => (kept o live m₀ m₁ s i on uses lead).lasting
+
 /-- What is seen at a frozen value by a use of its object happens before the
 release of the value. -/
 theorem released_after (g : Good c env J V den m') (t : Turn c env J V den m m' src)
     (shorter : ∀ b : Machine P, Good c env J V den b → b.trace.size < m'.trace.size → b.ended = none →
-      UsesKept c env b)
+      UsesLast c env b)
     (w : UsedUnended c env m u i) (low : m.trace.size ≤ l) (hl : m'.trace[l]? = some e)
     (kl : e.kind = .access a) (writes : a.writes = true) (root : a.place.root = .frozen u) :
     HappensBefore m'.trace i l := by
@@ -552,10 +569,9 @@ theorem released_after (g : Good c env J V den m') (t : Turn c env J V den m m' 
     have begin' := Lineage.append start path
     have T' : Turn c env J V den b₀ b₁ s' := (g.back (begin'.tail step) rest).turn begin' step
     have order : HappensBefore b₁.trace k q := by
-      refine life_from T' (fun live => ?_) lowq hq' ends
-      exact (shorter b₀ (g.back begin' (.step _ _ _ _ step rest)) (Nat.lt_of_le_of_lt lowq (inside hq)) T'.running
-        u live a₀ a₁ s k ⟨on.before, on.step, path⟩ ⟨v, mem, using'⟩ lead).imp
-          (fun ⟨h, held, _, w⟩ => ⟨h, held, w.1⟩) fun h => h
+      refine life_of_holder_or_end T' (fun live => ?_) lowq hq' ends
+      exact shorter b₀ (g.back begin' (.step _ _ _ _ step rest)) (Nat.lt_of_le_of_lt lowq (inside hq)) T'.running
+        u live a₀ a₁ s k ⟨on.before, on.step, path⟩ ⟨v, mem, using'⟩ lead
     exact hb_trans (before_longer (prefix_of_reaches (begin'.tail step) rest) order)
       (same_hb less hq hl (strand.trans own.symm))
 
@@ -585,7 +601,7 @@ theorem first_kept (t : Turn c env J V den m m' src) (runs : m'.ended = none) (l
 continuation no longer needs the path of the original borrow. -/
 theorem kept_next (g : Good c env J V den m') (t : Turn c env J V den m m' src)
     (shorter : ∀ b : Machine P, Good c env J V den b → b.trace.size < m'.trace.size → b.ended = none →
-      UsesKept c env b)
+      UsesLast c env b)
     (runs : m'.ended = none) (was : m.liveAt o = true) (live : m'.liveAt o = true)
     (first : (Machine.start c : Machine P).trace.size ≤ i) (old : i < m.trace.size)
     (kept : Kept c env m o i) : Kept c env m' o i := by
@@ -618,7 +634,7 @@ theorem uses_kept : ∀ (N : Nat) (m : Machine P), Good c env J V den m →
       have t := gy.turn begin' step
       have was := live_before begin' step live (stays start path there)
       have most := size_le (begin'.tail step) rest
-      refine kept_next gy t (fun b gb short => ih b gb (by omega)) runs was live
+      refine kept_next gy t (fun b gb short ended => (ih b gb (by omega) ended).last) runs was live
         (Nat.le_trans (start_size on.before) lead.1) ?_ (ih' (.step _ _ _ _ step rest) t.running was)
       obtain ⟨_, _, hi, _⟩ := lead
       exact Nat.lt_of_lt_of_le (inside hi) (size_le start path)

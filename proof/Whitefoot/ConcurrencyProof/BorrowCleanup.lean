@@ -133,6 +133,63 @@ theorem Chain.life (chain : Chain ls o) (run : RunTo c env ms n)
     · exact absurd hb unordered
     · exact .inr ⟨link, List.mem_cons_of_mem _ mem, base, j', Nat.lt_trans jk kn, rest⟩
 
+/-- At every later running cut, each holder of the chain is still untaken and
+holds its handle, or its first take has established `Kept`. The alternative is
+again a take of an ordinary holder. A container that ends moves the comparison
+to the strictly earlier cut of its end. -/
+theorem Chain.cut (chain : Chain ls o) (run : RunTo c env ms n)
+    (g : HolderOrder.Good c env J V den (ms n)) (lead : LeadingUse (ms a) (ms (a+1)) i) (before : a ≤ n)
+    (links : ∀ l ∈ ls, l.atStore (ms a).store ∧ (ms a).liveAt l.obj = true)
+    (running : (ms n).ended = none) :
+    BaseTake c env ms a n i ls ∨ ∀ l ∈ ls, (ms n).liveAt l.obj = true →
+      (Untaken ms a n l.obj l.place ∧ (ms n).heldAt l.obj (.place l.place) = true) ∨
+        (a < n ∧ Kept c env (ms n) l.obj i) := by
+  induction chain with
+  | first l base =>
+    obtain ⟨found, live⟩ := links l List.mem_cons_self
+    unfold Link.atStore at found
+    have plain : Plain (.place l.place) := by
+      apply plain_place
+      intro u
+      rcases base with ⟨act, x, h⟩ | ⟨z, h⟩ <;> rw [h] <;> exact nofun
+    refine Classical.or_iff_not_imp_left.mpr fun clear x mem alive => ?_
+    have eq := List.mem_singleton.mp mem
+    subst eq
+    rcases borrow_cut run g lead before live (decide_eq_true found) plain running alive with
+      here | kept | take
+    · exact .inl here
+    · exact .inr kept
+    · exact absurd ⟨_, List.mem_cons_self, base, take⟩ clear
+  | @inner tail u l outer root ih =>
+    obtain ⟨found, live⟩ := links l List.mem_cons_self
+    unfold Link.atStore at found
+    have plain : Plain (.place l.place) := plain_place fun _ => by rw [root]; exact nofun
+    have kept : ∀ x ∈ tail, x.atStore (ms a).store ∧ (ms a).liveAt x.obj = true :=
+      fun x hx => links x (List.mem_cons_of_mem _ hx)
+    refine Classical.or_iff_not_imp_left.mpr fun clear => ?_
+    have clearTail : ¬ BaseTake c env ms a n i tail :=
+      fun ⟨x, mem, rest⟩ => clear ⟨x, List.mem_cons_of_mem _ mem, rest⟩
+    have rest := (ih kept).resolve_left clearTail
+    intro x mem alive
+    rcases List.mem_cons.mp mem with eq | mem
+    · subst eq
+      rcases borrow_cut run g lead before live (decide_eq_true found) plain running alive with
+        here | kept' | ⟨j, lt, s, take, bad⟩
+      · exact .inl here
+      · exact .inr kept'
+      · obtain ⟨y, hy, obj⟩ := outer.last
+        have alive : (ms a).liveAt u = true := obj ▸ (kept y hy).2
+        obtain ⟨k, after, kn, r, e, flag, fresh, he, ended, unordered⟩ :=
+          containerEnd run g lead root alive lt take bad
+        obtain ⟨source, step⟩ := run.2 k kn
+        have turn := (g.back (run.started kn) (run.reaches kn (Nat.le_refl _))).turn
+          (run.started (Nat.le_of_lt kn)) step
+        rcases outer.life (run.before (Nat.le_of_lt kn)) lead after kept turn fresh he ended with
+          hb | ⟨link, mem, base, j', jk, rest⟩
+        · exact absurd hb unordered
+        · exact absurd ⟨link, mem, base, j', Nat.lt_trans jk kn, rest⟩ clearTail
+    · exact rest x mem alive
+
 /-- Keep each suffix, including the containing route of a fresh
 crossing. A supporting occurrence can have a different start store. -/
 structure Anchored (m : Machine P) (ls : List Link) (o : ObjId) : Prop where

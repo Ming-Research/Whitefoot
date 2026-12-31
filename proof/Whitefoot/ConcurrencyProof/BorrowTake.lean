@@ -192,7 +192,7 @@ theorem borrow_cut (run : RunTo c env ms n) (good : Good c env J V den (ms n))
       have old := Nat.lt_of_lt_of_le (StrandTrace.inside hi)
         (size_le (run.started (Nat.le_trans lt kn)) (run.reaches lt kn))
       exact .inr (.inl ⟨Nat.lt_succ_of_lt lt, kept_next g t
-        (fun b gb short => uses_kept _ b gb short) runs was alive first old kept⟩)
+        (fun b gb _ ended => (uses_kept _ b gb (Nat.lt_succ_self _) ended).last) runs was alive first old kept⟩)
     · exact .inr (.inr ⟨j, Nat.lt_succ_of_lt lt, w⟩)
 
 /-- At a lifetime end, either the use is ordered or a specific later
