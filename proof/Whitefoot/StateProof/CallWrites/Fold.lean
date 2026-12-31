@@ -1,5 +1,7 @@
-import Whitefoot.StateProof.CallWrites.Places
-import Whitefoot.StateProof.Extend.Call
+module
+
+public import Whitefoot.StateProof.CallWrites.Places
+public import Whitefoot.StateProof.Extend.Call
 
 /-!
 # The versions a call's writes leave
@@ -13,6 +15,9 @@ before the call with the parts at the written paths taken from the input
 (`Mixed`). `fold_reached` proves it along the fold, each step by
 `writeThrough_contents`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

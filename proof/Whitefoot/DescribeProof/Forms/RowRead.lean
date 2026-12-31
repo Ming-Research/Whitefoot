@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Expressions.AtomShapes
-import Whitefoot.DescribeProof.Forms.PlainTrees
-import Whitefoot.DescribeProof.RootTypes.Proved
+module
+
+public import Whitefoot.DescribeProof.Expressions.AtomShapes
+public import Whitefoot.DescribeProof.Forms.PlainTrees
+public import Whitefoot.DescribeProof.RootTypes.Proved
 
 /-!
 # A statement at the row that evaluates it (part L8, #2122)
@@ -11,6 +13,9 @@ says of either row how its trees stand for those the source wrote. What the
 grammar and the reading say of the source's statement then holds of the row's,
 so one lemma for a form serves both rows (`opening_takes`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

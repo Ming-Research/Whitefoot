@@ -1,7 +1,12 @@
-import Whitefoot.OwnProofs.CaptureRun
-import Whitefoot.OwnProofs.WholeRuns
+module
+
+public import Whitefoot.OwnProofs.CaptureRun
+public import Whitefoot.OwnProofs.WholeRuns
 
 /-! # From a frame's selected paths to the assignment of its activation -/
+
+@[expose] public section
+
 
 namespace Kernel.CaptureArrival
 

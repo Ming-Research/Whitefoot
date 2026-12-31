@@ -1,6 +1,11 @@
-import Whitefoot.OwnProofs.TargetIdentities
+module
+
+public import Whitefoot.OwnProofs.TargetIdentities
 
 /-! # Simultaneous renewal of references at a loop head [REF-1] -/
+
+@[expose] public section
+
 
 namespace Kernel.CaptureTransport
 

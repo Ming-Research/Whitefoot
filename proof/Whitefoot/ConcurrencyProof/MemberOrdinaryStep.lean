@@ -1,4 +1,6 @@
-import Whitefoot.ConcurrencyProof.MemberOrdinaryPath
+module
+
+public import Whitefoot.ConcurrencyProof.MemberOrdinaryPath
 
 /-! # Replacing the strand that took a step
 
@@ -6,6 +8,9 @@ Separate the data changes and any births from replacement of the
 strand. A still active member keeps its parent's join blocked, so an
 update of another strand cannot remove the source of its inherited reach.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.Ordinary
 
@@ -112,7 +117,7 @@ structure Resume (m u : Machine P) (a : Strand P) (v : Machine P) (b : Strand P)
   pending : ∀ p ∈ b.pending, Owed m v b p
   exclusive : ∀ d ∈ u.strands, ∀ o, o ∈ b.holding → o ∈ d.holding → b.id = d.id
 
-private theorem Current.parent (cur : Current m u a) (stage : Stage m u a v)
+theorem Current.parent (cur : Current m u a) (stage : Stage m u a v)
     (resume : Resume m u a v b) (mem : d ∈ u.strands) (active : d.completed = false)
     (member : d.member = true) :
     ∃ p ∈ (v.setStrand b).strands, Parent m d p := by
@@ -124,7 +129,7 @@ private theorem Current.parent (cur : Current m u a) (stage : Stage m u a v)
     exact cur.ready d mem active par
   exact ⟨p, untouched (stage.keep p hp) ne, par⟩
 
-private theorem Current.parents (cur : Current m u a) (stage : Stage m u a v)
+theorem Current.parents (cur : Current m u a) (stage : Stage m u a v)
     (resume : Resume m u a v b) (added : Added m u v b) :
     ∀ d ∈ (v.setStrand b).strands, d.completed = false → d.member = true →
       ∃ p ∈ (v.setStrand b).strands, Parent m d p := by
@@ -143,7 +148,7 @@ private theorem Current.parents (cur : Current m u a) (stage : Stage m u a v)
     · exact cur.parent stage resume old active member
     · exact ⟨b, inserted (stage.keep _ cur.mem) resume.id, fresh.parent member⟩
 
-private theorem Current.exclusive (cur : Current m u a) (resume : Resume m u a v b)
+theorem Current.exclusive (cur : Current m u a) (resume : Resume m u a v b)
     (added : Added m u v b) :
     ∀ e ∈ (v.setStrand b).strands, ∀ d ∈ (v.setStrand b).strands,
       ∀ o, o ∈ e.holding → o ∈ d.holding → e.id = d.id := by

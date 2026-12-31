@@ -1,5 +1,7 @@
-import Whitefoot.Interpreter
-import Whitefoot.Certificate
+module
+
+public import Whitefoot.Interpreter
+public import Whitefoot.Certificate
 
 /-!
 # Overlap permission (PAR-1 to PAR-4)
@@ -19,6 +21,9 @@ decides (part L4) and the type cells (part L3) are the parameter `Judges`;
 satisfy, and `Concurrency.lean` states it as the premises of the part's
 statements.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

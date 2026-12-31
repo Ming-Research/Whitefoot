@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.SelectorIdentities
-import Whitefoot.OwnProofs.Continuing
+module
+
+public import Whitefoot.OwnProofs.SelectorIdentities
+public import Whitefoot.OwnProofs.Continuing
 
 /-! # Excluding one captured symbol through an ownership row [REF-1]
 
@@ -7,6 +9,9 @@ Before the introduction point every holder is tracked. On paths returning
 to an earlier head only the names that loop cannot bind need tracking.
 A tracked binder therefore always has all its possible sources tracked.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.CaptureFresh
 

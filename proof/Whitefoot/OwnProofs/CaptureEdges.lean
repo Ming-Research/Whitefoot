@@ -1,8 +1,13 @@
-import Whitefoot.OwnProofs.CaptureArrival
-import Whitefoot.OwnProofs.CapturePrefix
-import Whitefoot.OwnProofs.HostSites
+module
+
+public import Whitefoot.OwnProofs.CaptureArrival
+public import Whitefoot.OwnProofs.CapturePrefix
+public import Whitefoot.OwnProofs.HostSites
 
 /-! # Captures at the destination of a selected edge -/
+
+@[expose] public section
+
 
 namespace Kernel.CaptureArrival
 

@@ -1,9 +1,14 @@
-import Whitefoot.QuerySites
-import Whitefoot.OwnProofs.Common
-import Whitefoot.StateProof.Header.SavedPaths
-import Whitefoot.StateProof.Header.Correspondence
+module
+
+public import Whitefoot.QuerySites
+public import Whitefoot.OwnProofs.Common
+public import Whitefoot.StateProof.Header.SavedPaths
+public import Whitefoot.StateProof.Header.Correspondence
 
 /-! # Header comparisons at the shared arrival valuation -/
+
+@[expose] public section
+
 
 namespace Kernel.ArrivalValues
 

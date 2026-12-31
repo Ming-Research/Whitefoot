@@ -1,6 +1,8 @@
-import Whitefoot.ObligationProblem.RelProof
-import Whitefoot.StateProof.Bounds.Places
-import Whitefoot.DerivationProof.Elaborate
+module
+
+public import Whitefoot.ObligationProblem.RelProof
+public import Whitefoot.StateProof.Bounds.Places
+public import Whitefoot.DerivationProof.Elaborate
 
 /-!
 # The values of a problem's atoms and versions at an arrival
@@ -11,6 +13,9 @@ no owned value there takes what its definition makes of the nodes it names
 (`fallback`), so a definition of a version holds whether or not the version
 has a value.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ObligationProblem
 

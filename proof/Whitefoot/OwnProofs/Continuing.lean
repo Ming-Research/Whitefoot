@@ -1,6 +1,11 @@
-import Whitefoot.References
+module
+
+public import Whitefoot.References
 
 /-! # Reverse reachability of continuing paths [REF-1] -/
+
+@[expose] public section
+
 
 namespace Kernel.Continuing
 
@@ -23,7 +28,7 @@ private theorem step {xs : List Nat} :
     | some k =>
       simp [continuingStep, hn, hb, Edge, and_comm, exists_or, and_or_left]
 
-private def Valid (b : Body T) (h : Nat) (xs : List Nat) : Prop :=
+def Valid (b : Body T) (h : Nat) (xs : List Nat) : Prop :=
   xs.Nodup ∧ ∀ i ∈ xs, i < b.nodes.length ∧ h ≤ i
 
 private theorem next_valid (b : Body T) (h : Nat) (xs : List Nat) :
@@ -42,7 +47,7 @@ private theorem mono {xs ys : List Nat} (sub : xs ⊆ ys) :
   · exact .inl (sub m)
   · exact .inr ⟨j, sub hj, e⟩
 
-private def rounds (b : Body T) (h : Nat) (k : Nat) :=
+def rounds (b : Body T) (h : Nat) (k : Nat) :=
   (List.range k).foldl (fun xs _ => continuingStep b h xs) (backPreds b h)
 
 /-- Each round either has closed the set or has added at least one node. -/

@@ -1,4 +1,6 @@
-import Whitefoot.OverlapCasePremises
+module
+
+public import Whitefoot.OverlapCasePremises
 
 /-!
 # Part L12's statements for every program, applied to the first case of automatic overlap
@@ -16,6 +18,9 @@ pieces' premises, the theorem takes an execution the host did not terminate
 (`HostTerminated`), as `OverlapCaseInOrderFinals`, `OverlapCaseSettled`
 and `OverlapCaseTakenFaithful` do.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

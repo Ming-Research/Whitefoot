@@ -1,6 +1,11 @@
-import Whitefoot.OwnProofs.CaptureCalls
+module
+
+public import Whitefoot.OwnProofs.CaptureCalls
 
 /-! # Choosing captures along one execution, with all its earlier cuts -/
+
+@[expose] public section
+
 
 namespace Kernel.CaptureArrival
 

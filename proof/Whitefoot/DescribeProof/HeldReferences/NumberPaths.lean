@@ -1,6 +1,11 @@
-import Whitefoot.DescribeProof.HeldReferences.NumberStanding
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.NumberStanding
 
 /-! # Write paths from a prefix that may have borrowed a count -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HeldReferences.WithNumbers
 

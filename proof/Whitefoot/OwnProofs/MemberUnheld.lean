@@ -1,4 +1,6 @@
-import Whitefoot.OwnProofs.MemberHandover
+module
+
+public import Whitefoot.OwnProofs.MemberHandover
 
 /-!
 # No second drop of an in-order member
@@ -7,6 +9,9 @@ Projection can remove an activation from the stack but cannot add one.
 At a member's end the projected stack uses only activations of the tail.
 The other strands and their pending drops are disjoint by origin.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.InOrder
 

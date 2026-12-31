@@ -1,9 +1,14 @@
-import Whitefoot.OwnProofs.CaptureHistory
-import Whitefoot.OwnProofs.Arrivals
-import Whitefoot.OwnProofs.OtherRoots
-import Whitefoot.OwnProofs.StartStep
+module
+
+public import Whitefoot.OwnProofs.CaptureHistory
+public import Whitefoot.OwnProofs.Arrivals
+public import Whitefoot.OwnProofs.OtherRoots
+public import Whitefoot.OwnProofs.StartStep
 
 /-! # Selections on strands other than the one taking the turn -/
+
+@[expose] public section
+
 
 namespace Kernel.CaptureArrival
 

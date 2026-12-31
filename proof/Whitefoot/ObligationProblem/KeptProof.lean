@@ -1,5 +1,7 @@
-import Whitefoot.ObligationProblem.Interp
-import Whitefoot.ObligationProblem.HeaderProof
+module
+
+public import Whitefoot.ObligationProblem.Interp
+public import Whitefoot.ObligationProblem.HeaderProof
 
 /-!
 # What a call's version keeps
@@ -14,6 +16,9 @@ length of a container (`lenPast`), leaves that so (`aligned_set`,
 place of the path's own steps (`aligned_hit`), so replacing it leaves a value's
 integers along every path that does not take them (`hit_leaf`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ObligationProblem
 

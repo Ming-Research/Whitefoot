@@ -1,4 +1,6 @@
-import Whitefoot.RelFrames
+module
+
+public import Whitefoot.RelFrames
 
 /-!
 # The names a clause reads through
@@ -9,6 +11,9 @@ alone it does not read through. The simulation between two frames
 (`RelSubst.sim_through`) asks that a reference leads alike in both only of
 these names.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

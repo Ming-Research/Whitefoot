@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.CallPath
-import Whitefoot.DescribeProof.EntrySteps
-import Whitefoot.OwnProofs.BegunFrames
+module
+
+public import Whitefoot.DescribeProof.CallPath
+public import Whitefoot.DescribeProof.EntrySteps
+public import Whitefoot.OwnProofs.BegunFrames
 
 /-!
 # The call that entered a frame above a waiting one (part L8, #2176)
@@ -14,6 +16,9 @@ the caller executed that row, and a started strand has no caller's frame.
 
 This takes nothing of what the callee's rows do.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

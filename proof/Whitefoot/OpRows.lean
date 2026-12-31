@@ -1,6 +1,8 @@
-import Whitefoot.OpFacts
-import Whitefoot.Summaries
-import Whitefoot.Equality
+module
+
+public import Whitefoot.OpFacts
+public import Whitefoot.Summaries
+public import Whitefoot.Equality
 
 /-!
 # The operation table's value rows (OP-17): their shape and the integer rows
@@ -17,6 +19,9 @@ identity cell `identity`. This file gives the shape and the integer rows;
 `OpRowsFloat.lean` the float, Boolean, equality and conversion rows, and
 `OpWindows.lean` the window rows.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

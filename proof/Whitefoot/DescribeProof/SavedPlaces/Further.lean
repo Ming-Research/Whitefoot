@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.SavedPlaces.Backedge
+module
+
+public import Whitefoot.DescribeProof.SavedPlaces.Backedge
 
 /-!
 # Bringing an input witness to a further iteration [STATE-5]
@@ -8,6 +10,9 @@ location. If there is a held place, the input version of that root
 contains an owned value. In particular the root cannot itself be
 one of the reference bindings summarized by the header.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.SavedPlaces
 

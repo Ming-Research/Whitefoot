@@ -1,19 +1,21 @@
-import Whitefoot.OwnProofs.HostSteps
-import Whitefoot.OwnProofs.Joins
-import Whitefoot.OwnProofs.OtherSteps
-import Whitefoot.OwnProofs.Owed
-import Whitefoot.OwnProofs.RowStepsAgree
-import Whitefoot.OwnProofs.ShiftsKeep
-import Whitefoot.OwnProofs.StartAgrees
-import Whitefoot.OwnProofs.StepShares
-import Whitefoot.OwnProofs.StepSharesBinds
-import Whitefoot.OwnProofs.StepSharesCalls
-import Whitefoot.OwnProofs.StepSharesClose
-import Whitefoot.OwnProofs.StepSharesOwed
-import Whitefoot.OwnProofs.StepSharesReturns
-import Whitefoot.OwnProofs.StepSharesWaits
-import Whitefoot.OwnProofs.TailSteps
-import Whitefoot.OwnProofs.TargetIdentities
+module
+
+public import Whitefoot.OwnProofs.HostSteps
+public import Whitefoot.OwnProofs.Joins
+public import Whitefoot.OwnProofs.OtherSteps
+public import Whitefoot.OwnProofs.Owed
+public import Whitefoot.OwnProofs.RowStepsAgree
+public import Whitefoot.OwnProofs.ShiftsKeep
+public import Whitefoot.OwnProofs.StartAgrees
+public import Whitefoot.OwnProofs.StepShares
+public import Whitefoot.OwnProofs.StepSharesBinds
+public import Whitefoot.OwnProofs.StepSharesCalls
+public import Whitefoot.OwnProofs.StepSharesClose
+public import Whitefoot.OwnProofs.StepSharesOwed
+public import Whitefoot.OwnProofs.StepSharesReturns
+public import Whitefoot.OwnProofs.StepSharesWaits
+public import Whitefoot.OwnProofs.TailSteps
+public import Whitefoot.OwnProofs.TargetIdentities
 
 /-!
 # Both invariants at the reached machines
@@ -23,6 +25,9 @@ Every obligation of both invariants is proved. The induction on a run
 (`ReturnAgrees`). `framesAgree` supplies that last premise with
 `returnAgrees` (`ReturnStep.lean`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,8 +1,10 @@
-import Whitefoot.OwnProofs.RowPrefixPositions
-import Whitefoot.OwnProofs.RowPrefixBindings
-import Whitefoot.OwnProofs.RowComparison
-import Whitefoot.OwnProofs.RowCreate
-import Whitefoot.OwnProofs.Resolution
+module
+
+public import Whitefoot.OwnProofs.RowPrefixPositions
+public import Whitefoot.OwnProofs.RowPrefixBindings
+public import Whitefoot.OwnProofs.RowComparison
+public import Whitefoot.OwnProofs.RowCreate
+public import Whitefoot.OwnProofs.Resolution
 
 /-!
 # One reference binding (part L4, block D, part 5c4d)
@@ -11,6 +13,9 @@ Every formation in an event reads the incoming snapshot. The writes of
 the event install the captured references while leaving their storage
 and the roots used to resolve their locations fixed.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -41,7 +46,7 @@ private theorem extend_append (l : Loc Ty) (xs ys : List (StepR Ty)) :
 /-- A projection retains its source dependencies. A set selection also
 pairs every possible target with the selecting path and its own
 dependencies, in the same state as the source. -/
-private def KeepsSources (a : AState Ty) (p : RPlace Ty) (e : Ev Ty) (h : Holder Ty) : Prop :=
+def KeepsSources (a : AState Ty) (p : RPlace Ty) (e : Ev Ty) (h : Holder Ty) : Prop :=
   (∀ d ∈ dependenciesOf a p, d ∈ h.dependencies) ∧
     match e with
     | .formEntries _ _ keys _ =>
@@ -321,7 +326,7 @@ theorem resolution_reads (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty)
     {access : SAccess Ty} (h : access ∈ resolveAccesses kw c a p) : access.kind = .read :=
   resolveAccesses_read h
 
-private def binderWrite (name : String) : SAccess Ty := ⟨.write, [bindingLoc name], false, none, none⟩
+def binderWrite (name : String) : SAccess Ty := ⟨.write, [bindingLoc name], false, none, none⟩
 
 /-- The binder writes come last in the event's accesses, after reads only.
 A selection of entries also reads its key set [PRE-1]. -/
@@ -892,7 +897,7 @@ variable {act : ActId} {G : TargetMap} {l : Loc Ty} {sel : Sel}
 private theorem selects_held (sel : Sel) (ks : List Place) : (sel.capture ks).selects sel = true := by
   cases sel <;> simp [Sel.capture, Held.selects]
 
-private theorem TypedLocation.extend (h : TypedLocation tc val s rt act G l sel)
+theorem TypedLocation.extend (h : TypedLocation tc val s rt act G l sel)
     {steps : List (StepR Ty)} {out : Sel} (nd : .deref ∉ steps)
     (fresh : steps.foldl (fun o a => o.bind fun x => RowEdit.freshStep tc val s rt x a) (some sel) = some out) :
     TypedLocation tc val s rt act G (l.extend steps) out := by
@@ -919,7 +924,7 @@ private theorem TypedLocation.extend (h : TypedLocation tc val s rt act G l sel)
       exact bases_append tail steps (G id) head
         (by rw [map, raw]; exact fresh_bases_prefix steps (Sel.matchesCapture_prefix captured) nd fresh)
 
-private theorem TypedLocation.finish (h : TypedLocation tc val s rt act G l sel)
+theorem TypedLocation.finish (h : TypedLocation tc val s rt act G l sel)
     (same : ∀ r, (rt r).isSome = true → u.root? r = s.root? r)
     (root : rootSel u act l.known.root = rootSel s act l.known.root)
     {b : Body Ty} {holder : Holder Ty} {t : Ty} (decl : b.decl? holder.name = some (t, .ref))

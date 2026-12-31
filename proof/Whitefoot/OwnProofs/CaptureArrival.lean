@@ -1,10 +1,15 @@
-import Whitefoot.OwnProofs.CaptureRenewal
-import Whitefoot.OwnProofs.RowBinding
-import Whitefoot.OwnProofs.EntryKeySets
-import Whitefoot.OwnProofs.RowLastBinding
-import Whitefoot.OwnProofs.CallEntry
+module
+
+public import Whitefoot.OwnProofs.CaptureRenewal
+public import Whitefoot.OwnProofs.RowBinding
+public import Whitefoot.OwnProofs.EntryKeySets
+public import Whitefoot.OwnProofs.RowLastBinding
+public import Whitefoot.OwnProofs.CallEntry
 
 /-! # Carrying the executed reference choices through ordinary joins -/
+
+@[expose] public section
+
 
 namespace Kernel.CaptureArrival
 
@@ -38,7 +43,7 @@ theorem choices_at_entry {tc : TypeCells Ty} {val : Valuation} {s : Store} {rt :
         rootSel, stored, Loc.boundedAt, Loc.known, boundedIn, shapedAlong]
 
 /-- An ordinary join keeps the actual incoming candidate without shortening. -/
-private def FromJoin (incoming : List (Holder Ty)) (x : Holder Ty) : Prop :=
+def FromJoin (incoming : List (Holder Ty)) (x : Holder Ty) : Prop :=
   ∃ y ∈ incoming, y.name = x.name ∧ y.invalid = none ∧ y.targets ⊆ x.targets
 
 private theorem fromJoinPair {left right : List (Holder Ty)} {x : Holder Ty}

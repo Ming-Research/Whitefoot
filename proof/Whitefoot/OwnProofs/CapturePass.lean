@@ -1,6 +1,11 @@
-import Whitefoot.OwnProofs.CaptureJoins
+module
+
+public import Whitefoot.OwnProofs.CaptureJoins
 
 /-! # Excluding a symbol at its introduction in the settled pass [REF-1] -/
+
+@[expose] public section
+
 
 namespace Kernel.CaptureFresh
 

@@ -1,5 +1,7 @@
-import Whitefoot.OverlapCaseWalk
-import Whitefoot.PremiseForms
+module
+
+public import Whitefoot.OverlapCaseWalk
+public import Whitefoot.PremiseForms
 
 /-!
 # What the walks of the overlap case with the premises' forms test
@@ -9,6 +11,9 @@ kernel checks the longer walk in. `PremisesPart0.lean` and `PremisesPart1.lean`
 check them and import none of each other; within a file the checks run one
 after another, so that a process holds one part's machines at once.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.ExitWholeNames
-import Whitefoot.OwnProofs.ExitLabels
+module
+
+public import Whitefoot.OwnProofs.ExitWholeNames
+public import Whitefoot.OwnProofs.ExitLabels
 
 /-!
 # What the program's form says of an atomic statement's binding (#1584)
@@ -10,6 +12,9 @@ binds, no parameter and no machine name (`Body.atomicsFormed`,
 (`Body.atomicsClosed`). A node's events but the last end no step
 (`nodeFormed`), so only the last can begin, end or return.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,4 +1,6 @@
-import Whitefoot.Derive
+module
+
+public import Whitefoot.Derive
 
 /-!
 # The lowered grammar's sets and trees
@@ -10,6 +12,9 @@ lookahead sets under which the recognizer's choice of an arm is stated.
 `research/investigations/spec-redesign/LEAN-L2.md`, "The pieces of the
 proofs", says which piece proves what of them.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

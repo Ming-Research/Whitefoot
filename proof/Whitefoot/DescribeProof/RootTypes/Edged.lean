@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.RootTypes.Stmt
+module
+
+public import Whitefoot.DescribeProof.RootTypes.Stmt
 
 /-!
 # Each edge of a statement's row gives its roots their types (#2031)
@@ -8,6 +10,9 @@ the statement's kind and the point's phase. Most of their acts make no root.
 The rest bind a name, a payload, a part or a reference, whose types `RowAt`
 gives, or fill a root of the machine's own.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.RootTypes
 

@@ -1,4 +1,6 @@
-import Whitefoot.ConcurrencyProof.ChildEventsControl
+module
+
+public import Whitefoot.ConcurrencyProof.ChildEventsControl
 
 /-! # What a member owes between its steps (#1600)
 
@@ -13,6 +15,9 @@ one case split over what a control queues).
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine for part L12's replay proofs.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ChildEvents

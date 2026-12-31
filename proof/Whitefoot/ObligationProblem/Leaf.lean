@@ -1,5 +1,7 @@
-import Whitefoot.StateCode
-import Whitefoot.Derivation
+module
+
+public import Whitefoot.StateCode
+public import Whitefoot.Derivation
 
 /-!
 # The integers a value holds along part L9's paths (parts L8 and L9)
@@ -10,6 +12,9 @@ integer at a path of fields, payload fields and offsets, a measure, or a
 tag, and 0 where the path reaches none of them. The labels of a path are
 numbers; `Labels` says which selection each is.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ObligationProblem
 

@@ -1,4 +1,6 @@
-import Whitefoot.Analysis
+module
+
+public import Whitefoot.Analysis
 
 /-!
 # Derivation and recognition (GRAM-1 to GRAM-5)
@@ -11,6 +13,9 @@ one node for each production it expands; a decision's arm adds its children
 to the node of its production. It keeps an explicit stack, so a long source
 needs no deep recursion.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

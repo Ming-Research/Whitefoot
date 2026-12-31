@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Forms.ReferenceMatched
-import Whitefoot.RowActsStatements.SecondRows
+module
+
+public import Whitefoot.DescribeProof.Forms.ReferenceMatched
+public import Whitefoot.RowActsStatements.SecondRows
 
 /-!
 # What a statement does at a place it has found (part L8, #2122)
@@ -11,6 +13,9 @@ statements here say it at every machine an execution reaches, for every place it
 row has found (`Found`), from what has run so far. The groups of `FormsReachEdges`
 are proved from them, so they take none of it. Their proofs belong to #2259.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
