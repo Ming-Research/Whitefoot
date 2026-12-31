@@ -1538,7 +1538,7 @@ private theorem candidates_plain {c : MemberCtx} (hf : FnNames c.f) {r : String}
     exact ((SourceNames.scopeAt hf _).lookup named).plain
 
 /-- The cells a site's launch lists are bindings of the source. -/
-private theorem launchCells_plain (rd : ReaderNames prm src) (s : SourceSite) (pt : SourcePt) (act : ActId) :
+theorem launchCells_plain (rd : ReaderNames prm src) (s : SourceSite) (pt : SourcePt) (act : ActId) :
     ∀ x ∈ s.launchCells prm src pt act, x.cell.outsideCopies = true := by
   intro x hx
   obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hx
