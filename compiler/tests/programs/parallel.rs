@@ -955,7 +955,7 @@ fn the_box_only_one_iteration_changes_is_the_one_the_function_goes_on_with() {
             CompilerLimits::default(),
             OverlapLowering::OnWithCallGrain,
         ) {
-            Ok(module) => module,
+            Ok(module) => crate::support::sanitized(module),
             Err(failure) => {
                 wrong.push(format!("{} does not compile: {failure}", item.0));
                 continue;
