@@ -83,14 +83,17 @@ async function exchange(directory, service) {
 
   const giving = async () => {
     let number = 0;
+    // When the last products and the last sign of life went out.
+    let given = 0;
     let last = 0;
     for (;;) {
       // Read before the products, so that none made before the end is left out.
       const ended = fs.existsSync(at('end'));
       const made = fs.readdirSync(at('out')).sort();
-      const waited = Date.now() - last;
-      if (made.length ? ended || waited >= PIECE_EVERY : !ended && waited >= SIGN_EVERY) {
-        last = Date.now();
+      const now = Date.now();
+      if (made.length ? ended || now - given >= PIECE_EVERY : !ended && now - last >= SIGN_EVERY) {
+        last = now;
+        if (made.length) given = now;
         const file = at('piece.tar.zst');
         if (made.length) {
           const packed = spawnSync('tar', ['-C', at('out'), '-I', 'zstd -T0 -1', '-cf', file, ...made]);

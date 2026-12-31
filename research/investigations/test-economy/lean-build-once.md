@@ -34,7 +34,18 @@ nothing over eight, and six lose about a minute.
 
 ## What was tried on GitHub
 
-TRIALS
+Two small changes on December 31, 2026, with the modules dealt out in turn
+over three machines, so that nearly every import comes from another machine:
+
+- [A change that passes](https://github.com/Ming-Research/Whitefoot/actions/runs/52914202853),
+  of 16 modules for the parts. Each was compiled on one machine and no module
+  was compiled for another machine. An upload took 0.6 to 1.2 s, and finding
+  and unpacking one 0.1 to 0.8 s after a look every 2 s. A machine uploads at
+  most every 10 s, which is most of the wait. Lake ran with 2,104 or more
+  threads and the stage used at most 534 MiB.
+- [A proof that fails on one machine](https://github.com/Ming-Research/Whitefoot/actions/runs/52914211180).
+  The other two reported the same error at the same place, left out what
+  imports the module, and built the rest.
 
 A complete large rebuild was not run for this. The first check that needs one
 gives the measured time:
