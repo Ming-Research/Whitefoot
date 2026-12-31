@@ -224,6 +224,7 @@ theorem laws (b : Bool) : StateLaws (setting b) where
   part_present := by intro _ _ _ _ _ _ h; rw [no_part] at h; cases h
   part_inside := by intro _ _ _ _ _ _ h; rw [no_part] at h; cases h
   slots_typed := by intro _ _ _ _ _ _ h; cases h
+  entries_typed := by intro _ _ _ _ _ _ h; cases h
   slot_inside := by intro _ _ _ _ _ _ h; cases h
   run_slots := by intro _ _ h; cases h
   slots_aligned := by intro _ _ _ _ _ _ _ _ _ _ h; cases h
@@ -257,7 +258,9 @@ theorem laws (b : Bool) : StateLaws (setting b) where
     obtain rfl := measured_value ha
     rcases hm with rfl | rfl <;> cases b <;> exact ⟨1, rfl, rfl⟩
   equal_values := by intro _ _ _ h; cases h
-  same_ty := by intro x y h; exact of_decide_eq_true (p := @Eq Kind x y) h
+  same_ty := by
+    have reflected : ∀ x y : Kind, decide (x = y) = true → x = y := fun _ _ => of_decide_eq_true
+    exact reflected
   same_ty_refl := by intro a; change Kind at a; exact decide_eq_true rfl
   const_names := by intro _ h; cases h
 
