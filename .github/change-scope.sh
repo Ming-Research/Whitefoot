@@ -1,8 +1,10 @@
 #!/bin/sh
-# Match changed paths to the checks that read them. For sanitizers.yml and
-# io-hosts.yml, print `needed=` and `why=` lines for
-# $GITHUB_OUTPUT, after .github/gate-scope.sh has decided by the event that
-# the run checks.
+# Match changed paths to the checks that read them. For the sanitizers, the
+# I/O hosts, the Lean model and the concurrent map's sanitizers, print
+# `needed=` and `why=` lines for $GITHUB_OUTPUT. The hosted workflows and the
+# build machine's check of a batch (.github/direct-check) both decide by it.
+# io-hosts-windows.yml and map-sanitizers-macos.yml take the column of their
+# Linux twin.
 #
 # A batch dispatch reads the change from its verified manifest base to HEAD,
 # including when the batch tail is already on main. An ordinary branch run
@@ -30,7 +32,8 @@
 #                                            BASE
 #   change-scope.sh --gate-groups            union for the gate from stdin
 #   change-scope.sh --rows                   the table, without its comments
-# WORKFLOW is a column of the table: sanitizers or io-hosts.
+# WORKFLOW is a column of the table: sanitizers, io-hosts, proof or
+# map-sanitizers.
 #
 # The script prints the changed paths it counted, each with its row, on
 # standard error. .github/test-change-scope.sh exercises it and holds the
@@ -43,65 +46,88 @@ rows() {
     awk '{ sub(/[[:space:]]*#.*/, "") }
     NF {
         if (!header++) { print $0, "gate"; next }
-        print $0 ($4 ? "" : " all")
+        print $0 ($6 ? "" : " all")
     }' <<'EOF'
-path                                      sanitizers  io-hosts
+path                                            sanitizers  io-hosts  proof  map-sanitizers
 #
-# The compiler package, which every job of both workflows builds with its
-# corpus test, and what the package reads outside itself as it builds and as
+# The compiler package, which every job of the sanitizers and the I/O hosts
+# builds with its corpus test, and what the package reads outside itself as it builds and as
 # that test runs. The test-change-scope.sh check finds these reads in the
 # package's sources; it cannot tell which of the corpus test's tests a job
-# runs, so both workflows read all of them.
-compiler                                  read        read
-rust-toolchain.toml                       read        read
-.cargo/config.toml                        read        read
-lib                                       read        read
-spec/kernel-spec.md                       read        read
-spec/kernel-appendix.md                   read        read
-tests/conformance                         read        read
-tests/programs                            read        read
-tests/package-fixtures                    read        read
-docs/guide                                read        read        corpus
-docs/manual                               read        read        corpus
-README.md                                 read        read        corpus
-README.zh-CN.md                           read        read        corpus
+# runs, so both read all of them. The map's sanitizers compile only the map,
+# its test and the headers named here.
+compiler                                        read        read      -      -
+compiler/Makefile                               read        read      -      read
+compiler/src/backend/completion/bridge.h        read        read      -      read
+compiler/src/backend/concurrent_map.c           read        read      -      read
+compiler/src/backend/concurrent_map.h           read        read      -      read
+compiler/src/backend/concurrent_map_layout.h    read        read      -      read
+compiler/src/backend/concurrent_map_test.c      read        read      -      read
+compiler/src/backend/keyed_table.c              read        read      -      read
+rust-toolchain.toml                             read        read      -      -
+.cargo/config.toml                              read        read      -      -
+lib                                             read        read      -      -
+lib/std/process/module.wfm                      read        read      read   -
+spec/kernel-spec.md                             read        read      read   -
+spec/kernel-appendix.md                         read        read      read   -
+tests/conformance                               read        read      read   -
+tests/programs                                  read        read      -      -
+tests/programs/bound_context_block_end.wf       read        read      read   -
+tests/programs/heap_run.wf                      read        read      read   -
+tests/package-fixtures                          read        read      -      -
+docs/guide                                      read        read      -      -               corpus
+docs/manual                                     read        read      -      -               corpus
+README.md                                       read        read      -      -               corpus
+README.zh-CN.md                                 read        read      -      -               corpus
 # A checkout writes each .wf, .wfm and .wfg file byte for byte by this file.
-.gitattributes                            read        read
+.gitattributes                                  read        read      -      -
 #
 # Each workflow's own file, the scripts its steps run and the data they read.
-.github/workflows/sanitizers.yml          read        -
-.github/workflows/io-hosts.yml            -           read
-.github/gate-scope.sh                     read        read
-.github/gate-matrix.sh                    read        read
-.github/change-scope.sh                   read        read
-.github/lot-check.py                      read        read
-.github/lot_manifest.py                   read        read
-.github/llvm-major                        read        read
-.github/host-toolchain.sh                 read        read
-.github/run-check.pl                      read        read
-.github/junit.py                          read        read
-.github/time-budgets.txt                  read        read
-.github/toolchain/fetch-llvm-mingw.sh     -           read
-.github/toolchain/llvm-assets.json        -           read
+.github/workflows/sanitizers.yml                read        -         -      -
+.github/workflows/io-hosts.yml                  -           read      -      -
+.github/workflows/io-hosts-windows.yml          -           read      -      -
+.github/workflows/map-sanitizers.yml            -           -         -      read
+.github/workflows/map-sanitizers-macos.yml      -           -         -      read
+.github/workflows/proof.yml                     -           -         read   -
+.github/gate-scope.sh                           read        read      -      -
+.github/gate-matrix.sh                          read        read      -      -
+.github/change-scope.sh                         read        read      -      -
+.github/lot-check.py                            read        read      -      -
+.github/lot_manifest.py                         read        read      -      -
+.github/llvm-major                              read        read      -      -
+.github/host-toolchain.sh                       read        read      -      -
+.github/run-check.pl                            read        read      -      -
+.github/junit.py                                read        read      -      -
+.github/time-budgets.txt                        read        read      -      -
+.github/toolchain/fetch-llvm-mingw.sh           -           read      -      -
+.github/toolchain/llvm-assets.json              -           read      -      -
+.github/proof-cache-modules.lean                -           -         read   -
+.github/proof-cache.pl                          -           -         read   -
+.github/proof-check.sh                          -           -         read   -
+.github/proof-join.sh                           -           -         read   -
+.github/proof-share.pl                          -           -         read   -
+.github/proof-sources.pl                        -           -         read   -
+.github/actions/proof-share                     -           -         read   -
+.github/test-proof-cache.sh                     -           -         read   -
 #
-# What no job of either workflow reads.
-.github                                   -           -
-.gitignore                                -           -
-.gitmodules                               -           -
-AGENTS.md                                 -           -
-LICENSE                                   -           -
-Makefile                                  -           -
-archive                                   -           -
-ci                                        -           -
-design                                    -           -
-docs                                      -           -
-governance                                -           -
-measure                                   -           -
-proof                                     -           -           static
-research                                  -           -           static
-spec                                      -           -
-tests                                     -           -
-wf-agents.toml                            read        read
+# What no job of the sanitizers or the I/O hosts reads.
+.github                                         -           -         -      -
+.gitignore                                      -           -         -      -
+.gitmodules                                     -           -         -      -
+AGENTS.md                                       -           -         -      -
+LICENSE                                         -           -         -      -
+Makefile                                        -           -         -      -
+archive                                         -           -         -      -
+ci                                              -           -         -      -
+design                                          -           -         -      -
+docs                                            -           -         -      -
+governance                                      -           -         -      -
+measure                                         -           -         -      -
+proof                                           -           -         read   -               static
+research                                        -           -         -      -               static
+spec                                            -           -         -      -
+tests                                           -           -         -      -
+wf-agents.toml                                  read        read      -      -
 EOF
 }
 
@@ -177,7 +203,7 @@ decide() {
                 print all ? "all" : corpus ? "static corpus" : "static"
                 exit
             }
-            name = workflow ".yml"
+            name = workflow
             if (unnamed)
                 printf "needed=true\nwhy=%s checks the change from %s: it touches %s, which no row of .github/change-scope.sh names\n", name, short(base), unnamed
             else if (reads == 1)
@@ -219,7 +245,7 @@ case "${1:-}" in
             if git merge-base --is-ancestor "$head" "$main"; then
                 # The table is read here too, so a broken table fails every run.
                 decide "$workflow" "$head" < /dev/null > /dev/null
-                printf 'needed=true\nwhy=%s.yml checks %s whole, a revision on main\n' \
+                printf 'needed=true\nwhy=%s checks %s whole, a revision on main\n' \
                     "$workflow" "$(printf '%.12s' "$head")"
                 exit 0
             fi
