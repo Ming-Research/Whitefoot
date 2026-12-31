@@ -5,14 +5,13 @@ struct Span {
 }
 
 interface Take {
-  fn take(window: &Slots<Span, 4>) -> value: Span writes(window) contract {
+  fn take(window: &Slots<Array<Span, 4>, 4>) -> value: Array<Span, 4> writes(window) contract {
     requires window^.len > 0_u64;
-    requires forall ordered(k in 0_u64..window^.len): window^[k].start <= window^[k].end;
   };
 }
 
 binding Bound : Take {
-  take = take_back::<Slots<Span, 4>, Span>;
+  take = take_back::<Slots<Array<Span, 4>, 4>, Array<Span, 4>>;
 }
 
 fn main() -> status: std::process::ExitStatus pure {

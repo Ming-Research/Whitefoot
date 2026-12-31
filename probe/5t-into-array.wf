@@ -1,0 +1,19 @@
+struct Span {
+  start: u64;
+  end: u64;
+  invariant ordered(s): s.start <= s.end;
+}
+
+interface Take {
+  fn take(values: Slots<Span, 4>) -> result: Array<Span, 4> pure contract {
+    requires values.len == 4_u64;
+  };
+}
+
+binding Bound : Take {
+  take = slots_into_array::<Span, 4>;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

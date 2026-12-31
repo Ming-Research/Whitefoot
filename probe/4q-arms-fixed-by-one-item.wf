@@ -22,13 +22,16 @@ fn probe(ws: &[Pair], i: u64, a: u64, b: u64) -> result: unit writes(ws) contrac
 } {
   let one = a < 10_u64;
   let other = b < 10_u64;
-  if one {
-    bump(p: &ws^[i]);
+  let odd = bxor(one, other);
+  if odd {
+    if one {
+      bump(p: &ws^[i]);
+    }
+    if other {
+      bump(p: &ws^[i]);
+    }
+    need(v: ws);
   }
-  if other {
-    bump(p: &ws^[i]);
-  }
-  need(v: ws);
   return unit;
 }
 

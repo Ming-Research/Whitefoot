@@ -5,14 +5,13 @@ struct Span {
 }
 
 interface Take {
-  fn take(window: &Slots<Span, 4>) -> value: Span writes(window) contract {
+  fn take(window: &Ring<Span, 4>) -> value: Span writes(window) contract {
     requires window^.len > 0_u64;
-    ensures value.start == 0_u64;
   };
 }
 
 binding Bound : Take {
-  take = take_back::<Slots<Span, 4>, Span>;
+  take = take_front::<Ring<Span, 4>, Span>;
 }
 
 fn main() -> status: std::process::ExitStatus pure {

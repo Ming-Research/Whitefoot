@@ -1,7 +1,19 @@
+struct Part {
+  p0: Array<u64, 500>;
+  p1: Array<u64, 500>;
+  p2: Array<u64, 500>;
+  p3: Array<u64, 500>;
+  p4: Array<u64, 500>;
+  p5: Array<u64, 500>;
+  p6: Array<u64, 500>;
+  p7: Array<u64, 500>;
+  p8: Array<u64, 500>;
+}
+
 struct Span {
-  start: u64;
-  end: u64;
-  invariant ordered(s): s.start <= s.end;
+  x: Part;
+  y: Part;
+  invariant same(s): s.x == s.y;
 }
 
 interface Take {
