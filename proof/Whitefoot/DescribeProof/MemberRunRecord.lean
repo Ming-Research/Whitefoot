@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.MemberRunSelected
 public import Whitefoot.DescribeProof.Others.Places
+public import Whitefoot.DescribeProof.ScopeTemps
 
 /-!
 # The arrival record used at a run
@@ -21,11 +22,15 @@ variable {R : Reader} {src : SourceProgram} {site : SourceSite} {fn : SourceFn}
   {m : Machine SourcePt} {prior : ReadOrigins.History} {s : StrandId} {f : Frame SourcePt}
   {a : ActId} {n : String}
 
-/-- A parameter uses the entry store even if a later statement has
-rebound it. Only an atomic root can use the list of opened locations. -/
+/-- A binding read at its own place is one the first statement keeps, and has a
+root in the state there. A parameter uses the entry store even if a later
+statement has rebound it. Only an atomic root can use the list of opened
+locations. -/
 def FromRecord (R : Reader) (src : SourceProgram) (fn : SourceFn) (site : SourceSite)
     (act : ActId) (r : ArrivalRecord SourcePt) (a : ActId) (n : String) : Prop :=
-  (a = act ∧ referentBinding n = none ∧ RootTypes.Named (R.params src) (R.source src) fn site.first 0 n) ∨
+  (a = act ∧ referentBinding n = none ∧ n ∈ bindingRoots fn ∧ ScopeRoots.Kept fn site.first 0 n ∧
+    ∃ st ver, stateAt (R.symbolic src) (R.derives src) (SPt.of { fn := site.fn, pos := site.first }) = some st ∧
+      st.rootVer n = some ver) ∨
   (∃ x ∈ fn.params, ∃ p, Parameters.PointsTo r.entry act x p ∧ p.root = .binding a n) ∨
   ∃ b key, AtomicPoints.RootAt fn b key ∧ AtomicPoints.Open fn.body b site.first 0 ∧
     (r.opened.lookup key = none ∧ a = act ∧ n = key ∨
@@ -59,7 +64,11 @@ private theorem fromRecord {r : ArrivalRecord SourcePt}
     obtain ⟨ha, hn⟩ := Root.binding.inj root
     subst a
     subst n
-    exact .inl ⟨rfl, ref, (RootTypes.roots_named R src accepts reads laws hf).1 pt name.symm rfl st state key v has⟩
+    rcases ScopeRoots.first_named R src accepts reads laws hf (pt := pt) name.symm rfl rfl state has with
+      ⟨root, kept⟩ | ⟨b, same⟩
+    · exact .inl ⟨rfl, ref, root, kept, st, v, state, has⟩
+    · rw [same, referentBinding_referentName] at ref
+      cases ref
   | some x =>
     rw [ref] at place
     dsimp only at place

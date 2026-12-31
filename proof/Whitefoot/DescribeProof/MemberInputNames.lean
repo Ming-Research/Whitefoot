@@ -32,11 +32,10 @@ private theorem beforeMark {xs ys zs tail : List Char} (free : '@' ∉ xs)
       obtain ⟨rest, same⟩ := ih (fun h => free (List.mem_cons_of_mem _ h)) more
       exact ⟨rest, by simp only [head, same, List.cons_append]⟩
 
-theorem tokenKey {t : Tok} (readable : t.readable = true) (q : SPos) (z : String) :
-    "%arg." ++ z ≠ binderName t.text q := by
-  intro same
-  have eq := congrArg String.toList same
-  rw [String.toList_append, binder_chars] at eq
+/-- A word of the source with a mark after it does not start as an argument's name. -/
+private theorem wordApart {t : Tok} (readable : t.readable = true) (zs tail : List Char) :
+    "%arg.".toList ++ zs ≠ t.text.toList ++ '@' :: tail := by
+  intro eq
   have shaped : t.shaped = true := by
     refine ReadTrees.readable_shaped readable fun given => ?_
     cases chars : t.text.toList with
@@ -59,6 +58,13 @@ theorem tokenKey {t : Tok} (readable : t.readable = true) (q : SPos) (z : String
   have size := (Formed.token.inj form).2
   simp only [List.length_cons] at size
   omega
+
+theorem tokenKey {t : Tok} (readable : t.readable = true) (q : SPos) (z : String) :
+    "%arg." ++ z ≠ binderName t.text q := by
+  intro same
+  have eq := congrArg String.toList same
+  rw [String.toList_append, binder_chars] at eq
+  exact wordApart readable _ _ eq
 
 variable {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
   {bound : List (String × Owned)} {fn : SourceFn} {n : String}
@@ -99,6 +105,35 @@ theorem bindingNotInput (reads : StateReading src prm sp bound) (hf : fn ∈ src
           cases head
       · cases captures
   · cases mem
+
+/-- Nor does one give the key under which an atomic statement's state is read. -/
+theorem stateNotInput (reads : StateReading src prm sp bound) (hf : fn ∈ src.fns) {a : SPos} {s : Tree}
+    (found : stmtAt fn.body a = some s) (kind : s.stmt.prod = "atomic_stmt") {x : String} {target : Tree}
+    (mem : (x, target) ∈ atomicTargets s.stmt) (z : String) :
+    "%arg." ++ z ≠ referentName (binderName x (a ++ [0])) := by
+  have bound : x ∈ bindsIn s 0 := by
+    unfold bindsIn
+    simp only [kind]
+    exact List.mem_map.mpr ⟨_, mem, rfl⟩
+  obtain ⟨u, below, t, ht, rfl⟩ := in_wrote x bound
+  have readable : t.readable = true := (((stmt_derived reads hf found).below below).kid ht).self
+  intro same
+  have eq := congrArg String.toList same
+  rw [String.toList_append, referentName, String.toList_append, binder_chars, List.append_assoc,
+    List.cons_append] at eq
+  exact wordApart readable _ _ eq
+
+theorem stateOpened (x : String) (q : SPos) : namesOpened (referentName (binderName x q)) = true := by
+  have chars : (referentName (binderName x q)).toList = (binderName x q).toList ++ ['^'] := by
+    rw [referentName, String.toList_append, show "^".toList = ['^'] by decide]
+  have marked : '@' ∈ (referentName (binderName x q)).toList := by
+    rw [chars, binder_chars]
+    exact List.mem_append_left _ (List.mem_append_right _ List.mem_cons_self)
+  have last : (referentName (binderName x q)).toList.getLast? = some '^' := by
+    rw [chars, List.getLast?_concat]
+  unfold namesOpened
+  rw [last, List.contains_iff_mem.mpr marked]
+  decide
 
 theorem InScope.unbound {m : Machine SourcePt} {g : Frame SourcePt} {p : SPos} {pi : PosInfo}
     (reads : StateReading src prm sp bound) (hf : fn ∈ src.fns) (root : n ∈ bindingRoots fn)

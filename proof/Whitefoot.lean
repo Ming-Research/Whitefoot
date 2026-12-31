@@ -796,6 +796,11 @@ public import Whitefoot.DescribeProof.ScopeEdges
 public import Whitefoot.DescribeProof.ScopeRows
 public import Whitefoot.DescribeProof.ScopeWalk
 public import Whitefoot.DescribeProof.ScopeTemps
+public import Whitefoot.DescribeProof.ReferenceTypes
+public import Whitefoot.DescribeProof.MemberRunAtomic
+public import Whitefoot.DescribeProof.MemberRunHomes
+public import Whitefoot.DescribeProof.MemberRunRebound
+public import Whitefoot.DescribeProof.MemberRunKept
 public import Whitefoot.DescribeProof.MemberRunEntry
 public import Whitefoot.DescribeProof.MemberRunBinding
 public import Whitefoot.DescribeProof.MemberInputNames

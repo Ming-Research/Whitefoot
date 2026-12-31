@@ -51,6 +51,7 @@ structure Under (c : SiteCode) (pt : SourcePt) (x : Frame SourcePt) : Prop where
     ∀ pi, posInfo fn w.region = some pi → ∀ n ∈ w.seen.map Prod.fst, n ∈ namesOutside fn w.region pi.here
   bound : ∀ fn, fnOf c x.point = some fn → ∀ w, pt.inside = some w →
     ∀ n ∈ w.bound, isReference fn ((fnPositions fn).length + 1) n = true
+  outer : ∀ o, regionOf x.point = some o → ∃ r, regionOf pt = some r ∧ o <+: r
 
 /-- A member's activation is not of the entry's origin, and its launcher waits
 below it. -/
@@ -65,7 +66,7 @@ theorem regionOf_uncalled (none_ : pt.callAct? = none) : regionOf pt = pt.inside
 theorem Under.on (u : Under c pt x) (same : q.memberOf = pt.memberOf) (inside : q.inside = pt.inside) :
     Under c q x := by
   have region : regionOf q = regionOf pt := by unfold regionOf; rw [same]
-  refine ⟨u.uncalled, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨u.uncalled, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · rw [same]
     exact u.near
   · rw [same, inside]
@@ -78,6 +79,8 @@ theorem Under.on (u : Under c pt x) (same : q.memberOf = pt.memberOf) (inside : 
     exact u.seen
   · rw [inside]
     exact u.bound
+  · rw [region]
+    exact u.outer
 
 theorem Statement.stands (formed : SitesFormed c) (found : c.base.source.fn? body.name = some body) {P : SPos}
     (h : Statement c body P) : ∃ t, stmtAt body.body P = some t := by
@@ -150,7 +153,7 @@ private theorem launched_under (good : c.Good f.point) (stay : Stay c.sites c.ba
     (act : x.act = f.act) (uncalled : x.point.callAct? = none) (inside : x.point.inside = f.point.inside)
     (near : fnOf c x.point = some body) : Under c e.1 x := by
   have nm := found_name found
-  obtain ⟨b, n, _, led, H⟩ := launched stay good site form found
+  obtain ⟨b, n, whole, led, H⟩ := launched stay good site form found
   rw [← nm] at H
   obtain ⟨k, lt, rfl⟩ := mem_run led.found hp
   have of := (member_begins made).1
@@ -164,7 +167,8 @@ private theorem launched_under (good : c.Good f.point) (stay : Stay c.sites c.ba
     · rw [entry, next_inside] at hw
       exact ⟨pi, info, (Option.some.inj hw).symm⟩
   refine ⟨uncalled, fun fn r a is => ?_, fun fn r a is none_ => ?_, fun w hw => ?_,
-    fun fn' found' r is P st under => ?_, fun fn' found' w hw _ pi' info' m hm => ?_, fun fn' found' w hw m hm => ?_⟩
+    fun fn' found' r is P st under => ?_, fun fn' found' w hw _ pi' info' m hm => ?_, fun fn' found' w hw m hm => ?_,
+    fun o at_ => ?_⟩
   · cases of.symm.trans is
     rw [near, name]
     exact found
@@ -189,8 +193,15 @@ private theorem launched_under (good : c.Good f.point) (stay : Stay c.sites c.ba
   · cases near.symm.trans found'
     obtain ⟨pi, _, rfl⟩ := mine w hw
     exact bound_reference hm
+  · rw [regionOf_uncalled uncalled, inside] at at_
+    obtain ⟨w, here, rfl⟩ := Option.map_eq_some_iff.mp at_
+    have low := ((launching site good).inside w here).2.2
+    rw [whole] at low
+    rcases List.prefix_concat_iff.mp low with same | low
+    · exact absurd (same.trans whole.symm) (run_strict site good form w here)
+    · exact ⟨_, region, low.trans (List.prefix_append b [n + k])⟩
 
-private theorem loop_under (formed : SitesFormed c) (stay : Stay c.sites c.base.source f.point)
+private theorem loop_under (formed : SitesFormed c) (good : c.Good f.point) (stay : Stay c.sites c.base.source f.point)
     (site : c.siteAt f.point = some s) (form : s.form ≠ .run) (name : s.fn = f.point.fn)
     (first : s.first = f.point.pos) (found : c.base.source.fn? f.point.fn = some body) {pi : PosInfo}
     (info : posInfo body s.first = some pi) {range : Int × Int} {refs : List (String × Held)}
@@ -210,8 +221,9 @@ private theorem loop_under (formed : SitesFormed c) (stay : Stay c.sites c.base.
   have of := memberOf_next (loopMember s.fn body f.point.inside f.act s.first pi names) { fn := s.fn, pos, phase := ph }
   have region : regionOf ((loopMember s.fn body f.point.inside f.act s.first pi names).next
       { fn := s.fn, pos, phase := ph }) = some (s.first ++ [0]) := by unfold regionOf; rw [of]; rfl
-  refine ⟨uncalled, fun fn r a eq => ?_, fun fn r a _ none_ => ?_, fun w hw => ?_, fun fn' found' r eq P st under => ?_,
-    fun fn' found' w hw st _ _ m hm => ?_, fun fn' found' w hw m hm => ?_⟩
+  refine ⟨uncalled, fun fn r a eq => ?_, fun fn r a _ none_ => ?_, fun w hw => ?_,
+    fun fn' found' r eq P st under => ?_, fun fn' found' w hw st _ _ m hm => ?_,
+    fun fn' found' w hw m hm => ?_, fun o at_ => ?_⟩
   · cases of.symm.trans eq
     rw [near]
     show c.base.source.fn? s.fn = some body
@@ -258,6 +270,11 @@ private theorem loop_under (formed : SitesFormed c) (stay : Stay c.sites c.base.
     rw [next_inside] at hw
     cases hw
     exact bound_reference hm
+  · rw [regionOf_uncalled uncalled, inside] at at_
+    obtain ⟨w, here, rfl⟩ := Option.map_eq_some_iff.mp at_
+    have low := ((launching site good).inside w here).2.2
+    rw [← first] at low
+    exact ⟨_, region, low.trans (List.prefix_append s.first [0])⟩
 
 private theorem nested_on {callers : List (Frame SourcePt)} (h : Nested c f callers)
     (same : q.memberOf = f.point.memberOf)
@@ -351,7 +368,7 @@ private theorem launch_nests (formed : SitesFormed c) (good : c.Good f.point)
         fun e he h below eq origin mem _ => ⟨origin, g, mem, ?_⟩
       obtain ⟨k, _, rfl⟩ := List.mem_map.mp he
       rw [eq]
-      exact loop_under formed stay site form name first found info role act un inside near
+      exact loop_under formed good stay site form name first found info role act un inside near
     · exact .outside _
 
 /-! ## Every stack -/
