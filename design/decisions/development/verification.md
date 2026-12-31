@@ -419,6 +419,10 @@ A fast Lean check estimated at 600 s or more that waited under 300 s tries eight
 - rejected: an agent proposed eight machines with six checks divided at once; the architect rejected it for the owner, because it saves about as much time as six with more jobs over the 120 GitHub runs at once (data: `research/investigations/test-economy/lean-split-fast.md`).
 - replaced: At most eight divided checks at once, six machines or one, was on main; the architect changed it for the owner, because 73 of 80 long checks met the limit while GitHub's machines were mostly free (data: `research/investigations/test-economy/lean-split-fast.md`).
 
+### decision a-lone-fast-proof-check-publishes-its-own-results
+A fast check of `proof` alone chooses its start in one job and publishes its results from the job `proof`; the job `results` runs only where that one published none.
+- rejected: an agent proposed one job that chooses and checks; the architect rejected it for the owner, because it saves only about 0.4% of the machine time more and would have to wait for a change of the engine (data: `research/investigations/test-economy/lean-machine-costs.md`).
+
 ### decision a-fast-lean-check-builds-nothing-after-a-failed-part
 Where a part of a divided fast Lean check did not pass, its last job builds nothing more and reports every part's errors and the modules that are not built.
 - replaced: Building what was left after a failed part was on main; the architect changed it for the owner, because the check had already failed and the step took 43 s at the median and up to 54 minutes in 323 failed checks (data: `research/investigations/test-economy/lean-split-fast.md`).

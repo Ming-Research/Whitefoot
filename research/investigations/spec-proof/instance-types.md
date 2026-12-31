@@ -324,20 +324,20 @@ classes found.
 
 Repeat this when the pinned Lean changes.
 
-## Conversions are not checked
+## Conversions
 
 `local instance : CoeSort Bool Prop := ⟨fun _ => True⟩` makes
 `(false : Bool)` a true statement, without an axiom, and so does a replaced
-`Coe Bool Prop`. The check passes both. The approved scope is literals,
-operators, order and `BEq`. A trial of the same rule on conversions between
-built-in types also rejected harmless new ones such as `Coe Nat (List Nat)`,
-for which Lean has no standard instance to compare with. Whether to restrict
-conversions, and how far, is a choice of its own.
+`Coe Bool Prop`. The check passed both until 2026-12-31. A trial of the rule for
+operators on conversions between built-in types also rejected harmless new ones
+such as `Coe Nat (List Nat)`, for which Lean has no standard instance to compare
+with. The rule below compares only where it has one.
 
 ## Loops and state
 
 On 2026-12-31 each of these compiled with the pinned Lean, in a file of its own,
-and `#print axioms` reported none. The check examines none of the classes.
+and `#print axioms` reported none. The check of that day examined none of the
+classes.
 
 | Replacement | What it proves by `rfl` |
 | --- | --- |
@@ -354,3 +354,39 @@ and `#print axioms` reported none. The check examines none of the classes.
 The last two matter most: the model's state and list elements are project types.
 A rule that leaves an instance out as soon as one operand is a project type
 would miss them.
+
+## The rule for every other class
+
+A list of names would leave the same gap in the next class. So for each class of
+the library that has no list of its own the check asks what the library supplies:
+
+- An instance counts if a type that chooses it (no `outParam`) is a library type or
+  can become one. An alias counts as what it unfolds to. An instance whose types
+  are all the project's is left out, and so are classes of propositions and
+  `Decidable`.
+- With every such instance erased, the library is asked for the same target, with
+  the declaration's own instance parameters at hand. Where it has an instance, the
+  declaration must be definitionally equal to it.
+- For a conversion the library is asked for the pair in all its conversion classes,
+  and the two must give the same value.
+- An instance for every type, as `Hashable α`, has no such reference. It is refused
+  where its form unifies with a library instance that names a type and applies
+  there. `CoeTail Int R` asks for a cast from `Int` to `R`, so it does not refuse
+  `Coe α (List α)`.
+- `ForIn` and `ForIn'` for every container are refused by name, since the library's
+  one instance of that form names no type.
+- Anything else is a meaning the library lacks, and is allowed.
+
+`proof/test-standard-instances.sh` holds 23 replaced instances, those of the table
+and the conversions among them, and 20 that must pass. At `cb11a02fe3` the check
+of main passed all 23, and at `17af767c2a` the new one refuses them
+([53048552823](https://github.com/Ming-Research/Whitefoot/actions/runs/53048552823)).
+The whole model passes with no exemption
+([53045390963](https://github.com/Ming-Research/Whitefoot/actions/runs/53045390963)).
+`StandardAxioms` took 47 s there. In six other fast checks of the same hours it took
+21 to 103 s, so what the rule adds is within the spread of the machines.
+
+Two gaps are left. All candidates are erased together, so an instance the library
+could build only from another one of the project's on library types finds no
+reference and is allowed. And a dictionary written inline has no declaration, as
+before.

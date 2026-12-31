@@ -121,7 +121,7 @@ With the filter the four files are missing after the fetch and `git show` gets t
 
 ## The jobs around a check on one machine
 
-A check of `proof` alone on one machine takes four jobs: the choice of the start
+A check of `proof` alone on one machine took four jobs: the choice of the start
 (21 s), the check (363 s), the results and, where a build was kept, the deletion
 of older ones. The check waited 12 s for its machine, and from the first job's
 creation to the last one's end 436 s passed.
@@ -131,15 +131,16 @@ job of a divided check, since the first job learns only while it runs whether
 the build is divided. The engine sorts the jobs of a run by name and keeps the
 first of each name (`Reading::normalised` in wf-agents), so its records would hold
 the short first job and lose the result of the last. Two jobs of different
-names need no change there.
+names need no change there. #2320 therefore keeps two jobs: `proof` publishes the
+results itself, and the job `results` runs only where it did not.
 
 A skipped job whose name is an expression is listed with the expression as its
 name (run 53041002556).
 
 ## Finding the commits of kept builds
 
-The deletion of superseded builds runs in the check that kept the new one, and so
-knows its commit. A deletion for several checks at once has to find the commit of
+The deletion of superseded builds ran in the check that kept the new one, and so
+knew its commit. A deletion for several checks at once has to find the commit of
 an entry by its `proof/` tree. The engine deletes the branch of a request after it
 has read the run. In run 53043642984 a dry run looked for the 48 fast entries
 (105 GB) among the commits of all remote branches: 34 were there, 2 had the sources
@@ -149,8 +150,30 @@ on the branch of an earlier request. Later the same afternoon run 53043923232
 found all of the seven on a remote branch. Of 52 commits that fast runs had checked
 over the eight hours before, all were on one (run 53043281671). So a commit
 is out of reach for a while, until its work's next request pushes it again. By
-the rule of today's deletion, one of the 48 entries was superseded. Whether GitHub
+the rule of that deletion, one of the 48 entries was superseded. Whether GitHub
 gives a commit that no branch holds by its id was not seen: none was left to try.
+
+After a divided check, whose machines keep a build together, a job still deletes the
+builds it supersedes. For the others the workflow of each push to main looks through
+the whole cache (`proof-sources.pl sweep`). An entry whose commit no branch holds
+stays until a later sweep finds it.
+
+## The longest chain of imports and `FlowRows`
+
+`Whitefoot.DescribeProof.FlowRows` was a candidate for a split, as one of the longest
+modules. The chain was computed with the script and the module times of #2434, which
+shortens the longest chain and had not merged:
+
+| sources | module times | longest chain, s | with `FlowRows` taking 1 s |
+| --- | --- | ---: | ---: |
+| with #2434 | both records | 552.7 | 552.7 |
+| without #2434 | first record | 727.1 | 727.1 |
+| without #2434 | second record, loaded machines | 1,266.7 | 1,073.5 |
+
+With #2434 the longest chain through `FlowRows` has 549.3 s, and another of 552.7 s
+does not pass through it. So no split of this module, however good, shortens the
+build by its chain, and none is made. Only the times of loaded machines, without
+#2434, say otherwise.
 
 ## To repeat it
 
