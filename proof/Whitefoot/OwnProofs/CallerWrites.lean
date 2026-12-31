@@ -102,7 +102,7 @@ theorem start_within (reach : R.Reached (Machine.start R.code)) (body : R.prog[0
   refine List.mem_flatMap.mpr ⟨e, he, ?_⟩
   show q ∈ if e.cat == .writes then
     heldRowPlaces e.path ((Code.entryStart (P := P) R.code).args.lookup e.path.param) else []
-  rw [if_pos (by rw [write]; rfl), lookup_mem names arg]
+  rw [ite_eq_left (by rw [write]; rfl), lookup_mem names arg]
   exact CallScope.held_places hq
 
 /-- At every machine of a run the frame at the bottom of the root context's

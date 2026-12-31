@@ -94,16 +94,17 @@ theorem ContextFacts.copyLayer (h : ContextFacts w src env start received) (plai
   have endpoint := D.endpoint m n source turn.before noRace turn.step
   have cut := CallProof.traceCut turn.before noRace turn.step
   have facts := h.faithful plain accepts texts choice m n source turn.before noRace turn.step
+  have layered := h.layered m n source turn.before noRace turn.step
   refine turn.layer (prog := R.functions src) (r := w.realization src) free ?_ mem kind root
   intro ms t run _ end_
-  rw [← end_] at endpoint cut facts
+  rw [← end_] at endpoint cut facts layered
   have L := h.members ms (t+1) run endpoint _ _ cut
   have I : CallProof.MemberInputs (R.started src start received) env (w.realization src)
       (R.judges src) (w.launchReading src) ms (t+1) :=
     ⟨siteCode_startArgsAreValues (R.code src), facts.stayLocal, L.states, facts.counted, D,
       fun m f launch => (h.facts m f launch).grounds (h.apart m f launch)
         (own7_at_launch (c := R.started src start received) (r := w.launchReading src) h.own7 m f launch),
-      h.spared, L.joint⟩
+      h.spared, L.joint, .of_layered layered run⟩
   exact I.result L.row cut endpoint facts.firstFrame
     (I.copy_step L.row endpoint L.reserved L.callCopies L.otherCopies) L.other L.calls
 
