@@ -1504,10 +1504,9 @@ fn require_same(left: Bool, right: Bool) -> result: unit pure contract {
 }
 
 fn put(object: &Shared<Row>, value: Row) -> result: unit reads(object) waits {
-  let fresh = value;
   let yes = True();
   atomic inside = &object^ when inside^.ready {
-    swap(first: inside, second: &fresh);
+    set inside^ = value;
     require_same(left: inside^.ready, right: yes);
   }
   return unit;
