@@ -3,6 +3,7 @@ module
 public import Whitefoot.ReadProgram.WindowProof
 public import Whitefoot.CallProof.WrapperInput
 public import Whitefoot.CallProof.ReturnBindings
+public import Whitefoot.CallProof.HandBackPrivate
 public import Whitefoot.OwnProofs.ReadsTyped
 public import Whitefoot.SafetyProof.PrefixFrames
 public import Whitefoot.CallProof.Progress
@@ -181,8 +182,10 @@ structure Members : Prop where
         i.AtCut d (CallProof.RowInputsAt (R.functions i.src) i.code (i.calls d) i.env)
   wrappers : letI := R.bodyTypes i.src;
     i.AtCut d (CallProof.WrapperOperands (R.functions i.src) i.code i.env (i.calls d) (i.view d))
-  owners : i.AtCut d fun ms p => ∀ t, t < p → CallProof.ReturnOwners i.code (i.calls d) i.env ms t
-  separate : i.AtCut d fun ms p => ∀ t, t < p → CallProof.ReturnSeparation i.code (i.calls d) i.env ms p t
+  /-- A value handed back that changed after its member began is a reference. -/
+  changed : i.AtCut d fun ms p => ∀ t, t < p → ∀ n s x a, MadeAt ms t n s x a →
+    CallProof.PassedHandBack i.code (i.calls d) i.env ms t n s x a →
+    CallProof.HandBackPrivate.ChangedSelection i.code i.env ms t s x a
   states : i.AtCut d fun ms p => ∀ q, q ≤ p → PassedStatesHeldAt i.code i.env (i.calls d) ms q
   other : letI := R.bodyTypes i.src;
           i.AtCut d (CallProof.LayerStep false (R.functions i.src) i.code i.env (i.calls d) (i.view d))
@@ -283,6 +286,17 @@ theorem chapters (covered : StepStaysCovered) (s : i.Static d) (h : i.Local d i.
       Finished i.code i.env (R.judges i.src) (i.view d) m := by
     obtain ⟨xs, ex⟩ := execution_of_reaches reach
     exact fullHistory sites s.grounds rules b.taken ex
+  have callee : CalleeRows.Inputs i.code (R.typing i.src) :=
+    ⟨i.accepts.contexts, s.sites, h.texts, h.once⟩
+  have redirects : CallProof.RedirectInputs i.code i.env (R.judges i.src) (i.view d) := by
+    have facts : LaunchFactsHold i.code i.env (R.judges i.src) (i.view d) :=
+      fun m frame launch => (all m launch.reached).facts frame launch
+    have positions := launchWordsApart (c := i.code) (r := i.view d)
+      s.grounds.own facts s.grounds.apart s.grounds.words
+    have fits := siteCode_launchesFit (c := i.code) s.sites s.membersAt
+      (launchDenotes (i.view d)) s.launchCells positions
+    exact ⟨fits, sites.waits, siteCode_copiesUnnamed (c := i.code) s.names sites.plain s.places,
+      sites.choice, b.cells⟩
   have unmapped (never : LaunchesNone i.code i.env) (m : Event)
       (reach : Reaches i.code i.env (Machine.start i.code) m) :
       ∀ st ∈ m.strands, ∀ frame ∈ st.frames, frame.point.inside = none := by
@@ -377,8 +391,12 @@ theorem chapters (covered : StepStaysCovered) (s : i.Static d) (h : i.Local d i.
       launchCells := b.cells
       members := fun ms p run endpoint before last cut =>
         let inputs := b.row ms p run endpoint before last cut
-        let owners := b.owners ms p run endpoint before last cut
-        let separate := b.separate ms p run endpoint before last cut
+        let changed := b.changed ms p run endpoint before last cut
+        have owners (t : Nat) (lt : t < p) : CallProof.ReturnOwners i.code (i.calls d) i.env ms t :=
+          CallProof.HandBackPrivate.owners callee run lt (s.endsAt ms t)
+        have separate (t : Nat) (lt : t < p) : CallProof.ReturnSeparation i.code (i.calls d) i.env ms p t :=
+          CallProof.HandBackPrivate.separation callee s.places redirects run lt
+            (fun k kt => (all (ms k) (run.started (by omega))).order.1) (s.endsAt ms t) (changed t lt)
         ⟨⟨inputs, run, ⟨i.accepts.calls, s.nodes, s.structural, s.members, i.base.supplied⟩,
             s.paths, s.written, CallProof.WrapperOperands.inputs run (b.wrappers ms p run endpoint before last cut),
             fun t lt => CallProof.HandBackSource.of_separation
