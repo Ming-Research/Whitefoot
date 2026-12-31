@@ -278,8 +278,16 @@ fn subrun_writes_preserve_the_enclosing_variant() {
     for (name, update, exit) in [
         ("kept.wf", "", 0),
         ("bare.wf", "\n      set b.side = Side::Bare();", 1),
-        ("first.wf", "\n      if 0_u64 < flag.left {\n        set b.side = Side::Bare();\n      }", 1),
-        ("second.wf", "\n      if 0_u64 < flag.left {\n      } else {\n        set b.side = Side::Bare();\n      }", 1),
+        (
+            "first.wf",
+            "\n      if 0_u64 < flag.left {\n        set b.side = Side::Bare();\n      }",
+            1,
+        ),
+        (
+            "second.wf",
+            "\n      if 0_u64 < flag.left {\n      } else {\n        set b.side = Side::Bare();\n      }",
+            1,
+        ),
     ] {
         let body = format!(
             "{end}\n      let flag = make_pair(first: 1_u64);{update}\n      invariant held_tag: b.side is Held;"
