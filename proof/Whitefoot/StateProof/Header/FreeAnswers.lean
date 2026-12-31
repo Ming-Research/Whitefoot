@@ -5,9 +5,11 @@ public import Whitefoot.StateProof.Header.ChosenVisits
 /-! # An answer does not depend on an alternative a visit did not select
 
 A visit fixes the integers of the paths its edge delivered. The ownership side
-keeps a number at each index of the header's other alternatives too, and no
-derived answer reads it: another number there is met by another valuation of the
-state that covers the same arrival, and the same derivation holds under it. -/
+keeps a number at each index of the header's other alternatives too. Another
+number there is met by another valuation of the state that covers the same
+arrival. `free_answer` applies this to the comparisons of two header identities
+at the header's own node. Fixed subscripts, lengths and the nodes of the loop's
+body are the subject of `Carried.inputs`, at the ownership side's own numbers. -/
 
 @[expose] public section
 
@@ -74,9 +76,11 @@ theorem Carried.visited_free (c : Carried heads I v val hs before Known saved)
     obtain ⟨t, picked, rooted, reads⟩ := others u inputs B g mem valid off L hL track
     exact ⟨t, picked, rooted, Positions.same reads (free.delivered g mem valid L hL track)⟩
 
-/-- A comparison of indices the state derives at a header holds of any integers
-at the alternatives not selected on the visit. The premises are those of the
-visit; none of them speaks of the answer. -/
+/-- A comparison of header identities that the state `headerSummaries E h`
+derives at the header's node holds of any integers at the alternatives not
+selected on the visit. It covers neither a fixed subscript nor a length, and no
+later node. The premises are those of the visit; none of them speaks of the
+answer. -/
 theorem free_answer (c : Carried heads I v val hs before Known saved)
     (read : Reading tc own b pr j heads E I h input)
     (A : Arrived E I h nexts a0 a v0 v (h.atArrival E I a v (h.indexValues I v)))

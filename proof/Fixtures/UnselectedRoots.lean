@@ -92,4 +92,101 @@ example (next : Valuation) (Known : Sym → Prop) :
     (by simp [target, Loc.known, StepR.syms])
   simp at same
 
+/-! ## A later node of the body
+
+A second holder `s` has one range, and the body binds `r` again before the
+node that asks. The index under the root the visit did not select keeps the
+ownership side's number there. -/
+
+namespace Body
+
+def opened : Cx := seed.applyAll
+  [.declare "hi" "hi" "i1" "hi0", .formRange "run" "size" "xs" [] EqualExtents.refTy EqualExtents.whole (lit 2),
+   .declare "s" "s" "run" "s0"]
+
+/-- The state on entering the loop, below a test that `hi` is less than the
+length of `s`. -/
+def entering : Cx :=
+  let (st, m) := opened.valuesFor ["s"]
+  st.applyAll [.row "c" "<" ["i1", (m.length "s").getD ""] T.bool, .branch "c" true "if"]
+
+/-- The loop, whose bound on `hi` may be left out. -/
+def loop (bounded : Bool) : HeaderInfo :=
+  { name := "H", writes := [("r", { path := [] }), ("s", { path := [] })],
+    summaries := [("r", [elementOf "xs", elementOf "ys"]), ("s", [runOf "xs"])],
+    invariants := if bounded then [.rel "bound" (.cmp .le (n "hi") (len (deref "s")))] else [] }
+
+def head (bounded : Bool) : Cx := header cx ObligationProblem.derives entering (loop bounded)
+
+def steps : List (Act cx) :=
+  [.form "next" "ys" [.index "i0"] (T.ref u64) none, .write "r" [] (.value "next") "r1"]
+
+def later (bounded : Bool) : Cx := (head bounded).applyAll steps
+
+def whole : Held := .range (pl "xs").run [EqualExtents.slot 0, EqualExtents.slot 1]
+
+def next : Held := .ref ((pl "ys").below [Layout.slots, 0])
+
+def arrival (r : Held) : ArrivalAt cx :=
+  { arriveCx [("xs", .owned (storage 7)), ("ys", .owned (storage 8)), ("r", r), ("s", whole), ("hi", o 1)] with
+    history := [rootOf "r", rootOf "s"] }
+
+/-- The visit of the header, which selects `xs[1]` for `r`. -/
+def visit : ArrivalAt cx := arrival (.ref EqualExtents.p1)
+
+/-- The arrival at the later node, after `r` was bound to `ys[0]`. -/
+def moved : ArrivalAt cx := arrival next
+
+def before : SValuation :=
+  let v := val visit [] [("first", .ref EqualExtents.p1), ("run", whole), ("size", o 2), ("next", next)]
+  v.supply ((opened.valuesFor ["s"]).2.batch cx (pointFrame cx opened v visit))
+
+/-- The valuation the visit gives, with the reads of the loop's bound. -/
+def during (bounded : Bool) : SValuation :=
+  let h := loop bounded
+  let v := h.atArrival entering entering visit before (h.indexValues entering before)
+  let values := headerValues cx ObligationProblem.derives entering h
+  let ss := h.invariants.map HeaderInvariant.stated
+  let m := (values.valuesFor (ss.flatMap Stated.names).eraseDups (requests := some (ss.flatMap Stated.readUses))).2
+  v.supply (m.batch cx (pointFrame cx values v visit))
+
+def index (bounded : Bool) : String := (identityIn (heads 0) (later bounded) (symbol "ys")).getD ""
+
+/-- The same visit with the integer `k` under the root it did not select. -/
+def supplied (bounded : Bool) (k : Int) : SValuation := (during bounded).supply [(index bounded, some (o k))]
+
+#guard entering.WellFormed && covers entering visit before
+#guard [true, false].all fun b => (loop b).formedIn entering [later b] && (head b).actsFormed steps &&
+  (later b).WellFormed && (identityIn (heads 0) (later b) (symbol "ys")).isSome
+
+-- The number reaches the later node, whether or not it is the least value.
+#guard [true, false].all fun b => [0, 7].all fun k =>
+  covers (head b) visit (supplied b k) && covers (later b) moved (supplied b k) &&
+    sameHeld (contentIn (evalAll cx (supplied b k) (later b)) (index b)) (some (o k))
+
+/-- An end of the range the head describes for `s`. -/
+def bound (e : Nat) : Sym := .header 2 "s" (.binding "xs") [.range] e
+
+def range : RPlace String := ⟨.binding "xs", [.range "Array<u64>" (bound 0) (bound 1)]⟩
+
+/-- The ownership side's numbers: `hi`, which symbol 5 reads, is 1, and `s`
+is `xs[0..2]`. -/
+def number (k : Nat) : Valuation := fun i => if i = 5 then 1 else if i = bound 1 then 2 else TwoRoots.number k i
+
+def holds (k : Nat) (q : Query String) : Bool := q.holds OwnFixture.cells (number k) moved.store ([], 0)
+
+-- Against the fixed subscript, a comparison that is true only of the least
+-- value is not derived.
+#guard holds 0 (.lt (symbol "ys") 5) && !holds 7 (.lt (symbol "ys") 5)
+#guard !answer (later true) (.lt (symbol "ys") 5)
+-- The derived comparison that names the index holds at the other number.
+#guard answer (later true) (.le (symbol "ys") (symbol "ys")) && holds 7 (.le (symbol "ys") (symbol "ys"))
+
+-- The fixed subscript is compared with the length of `s` at that same number.
+-- The answer comes from the loop's bound.
+#guard answer (later true) (.leLen 5 range) && holds 7 (.leLen 5 range)
+#guard !answer (later false) (.leLen 5 range)
+
+end Body
+
 end HeaderIdentity.TwoRoots
