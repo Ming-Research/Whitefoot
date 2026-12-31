@@ -140,6 +140,7 @@ theorem LaterTake.state_sibling {j : Nat} {s src : StepSource} {u : ObjId} {x : 
 /-- Reduce failure of the lifetime argument to the first intervening
 take on this very history. No later lookup can erase that take. -/
 theorem borrow_cut (run : RunTo c env ms n) (good : Good c env J V den (ms n))
+    (last : Shorter (P := P) c env J V den (ms n).trace.size)
     (lead : LeadingUse (ms a) (ms (a + 1)) i) (before : a ≤ n)
     (initial : (ms a).liveAt o = true) (held : (ms a).heldAt o (.place p) = true)
     (plain : Plain (.place p)) (running : (ms n).ended = none) (live : (ms n).liveAt o = true) :
@@ -192,13 +193,14 @@ theorem borrow_cut (run : RunTo c env ms n) (good : Good c env J V den (ms n))
       have old := Nat.lt_of_lt_of_le (StrandTrace.inside hi)
         (size_le (run.started (Nat.le_trans lt kn)) (run.reaches lt kn))
       exact .inr (.inl ⟨Nat.lt_succ_of_lt lt, kept_next g t
-        (fun b gb _ ended => (uses_kept _ b gb (Nat.lt_succ_self _) ended).last) runs was alive first old kept⟩)
+        (last.mono (size_le (run.started bound) (run.reaches bound (Nat.le_refl _)))) runs was alive first old kept⟩)
     · exact .inr (.inr ⟨j, Nat.lt_succ_of_lt lt, w⟩)
 
 /-- At a lifetime end, either the use is ordered or a specific later
 take on the strict prefix still needs a comparison. The end step itself
 needs neither race freedom nor an order assumption on its result. -/
 theorem borrow_life (run : RunTo c env ms n)
+    (last : Shorter (P := P) c env J V den (ms n).trace.size)
     {v : Machine P} {src : StepSource} (t : Turn c env J V den (ms n) v src)
     (lead : LeadingUse (ms a) (ms (a + 1)) i) (before : a < n)
     (initial : (ms a).liveAt o = true) (held : (ms a).heldAt o (.place p) = true)
@@ -211,7 +213,7 @@ theorem borrow_life (run : RunTo c env ms n)
   refine Or.symm (Classical.or_iff_not_imp_left.mpr ?_)
   intro no
   refine life_of_holder_or_end t (fun live => ?_) low hl ends
-  rcases borrow_cut run good lead (Nat.le_of_lt before) initial held plain t.running live with
+  rcases borrow_cut run good last lead (Nat.le_of_lt before) initial held plain t.running live with
     ⟨_, here⟩ | ⟨_, kept⟩ | bad
   · exact .inl ⟨_, here⟩
   · exact kept.imp (fun ⟨h, here, _⟩ => ⟨h, here⟩) id

@@ -535,6 +535,15 @@ def UsesLast (c : C) (env : Env) (m : Machine P) : Prop :=
   ∀ o, m.liveAt o = true → ∀ (m₀ m₁ : Machine P) (s : StepSource) (i : Nat), StepOn c env m m₀ m₁ s →
     (∃ e ∈ stepEvents m₀ m₁, e.kind.usesObject o = true) → LeadingUse m₀ m₁ i → Lasting m o i
 
+/-- The uses last at every shorter trace. A use can end a borrowed container,
+so the argument on one trace asks this of the traces before that end. -/
+def Shorter (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q) (N : Nat) : Prop :=
+  ∀ b : Machine P, Good c env J V den b → b.trace.size < N → b.ended = none → UsesLast c env b
+
+theorem Shorter.mono {N N' : Nat} (le : N ≤ N') (last : Shorter (P := P) c env J V den N') :
+    Shorter (P := P) c env J V den N :=
+  fun b g short => last b g (Nat.lt_of_lt_of_le short le)
+
 theorem UsesKept.last (kept : UsesKept c env m) : UsesLast c env m :=
   fun o live m₀ m₁ s i on uses lead => (kept o live m₀ m₁ s i on uses lead).lasting
 
@@ -613,6 +622,27 @@ theorem kept_next (g : Good c env J V den m') (t : Turn c env J V den m m' src)
       exact released_after g t shorter (w.2 p v eq r) low hl kl writes ((covers_root cov).symm.trans r)
   · exact .inr ⟨k, e, at_longer t.pre hk, kind, before.longer t.pre⟩
 
+/-- Follow a use that is kept at the end of its step along the rest of the
+execution. What made it so, a read or a take, no longer matters. -/
+theorem kept_after (g : Good c env J V den m) (last : Shorter (P := P) c env J V den m.trace.size)
+    {m₁ : Machine P} (on : StepOn c env m m₀ m₁ src) (there : m₁.obj? o ≠ none) (lead : LeadingUse m₀ m₁ i)
+    (now : m₁.ended = none → m₁.liveAt o = true → Kept c env m₁ o i) (runs : m.ended = none)
+    (live : m.liveAt o = true) : Kept c env m o i := by
+  have start := on.before.tail on.step
+  refine reaches_invariant (fun x : Machine P => Reaches c env x m → x.ended = none → x.liveAt o = true →
+    Kept c env x o i) ?_ ?_ on.after (.refl _) runs live
+  · exact fun _ => now
+  · intro x y src path ih' step rest runs live
+    have begin' := Lineage.append start path
+    have gy := g.back (begin'.tail step) rest
+    have t := gy.turn begin' step
+    have was := live_before begin' step live (stays start path there)
+    have most := size_le (begin'.tail step) rest
+    refine kept_next gy t (last.mono most) runs was live
+      (Nat.le_trans (start_size on.before) lead.1) ?_ (ih' (.step _ _ _ _ step rest) t.running was)
+    obtain ⟨_, _, hi, _⟩ := lead
+    exact Nat.lt_of_lt_of_le (inside hi) (size_le start path)
+
 theorem uses_kept : ∀ (N : Nat) (m : Machine P), Good c env J V den m →
     m.trace.size < N → m.ended = none → UsesKept c env m := by
   intro N
@@ -624,20 +654,8 @@ theorem uses_kept : ∀ (N : Nat) (m : Machine P), Good c env J V den m →
     have T := (g.back start on.after).turn on.before on.step
     obtain ⟨j, lowj, hj⟩ := step_index mem
     have there := there_after T lowj hj using'
-    refine reaches_invariant (fun x : Machine P => Reaches c env x m → x.ended = none → x.liveAt o = true →
-      Kept c env x o i) ?_ ?_ on.after (.refl _) runs live
-    · intro _ runs live
-      exact first_kept T runs live lowj hj using' lead
-    · intro x y src path ih' step rest runs live
-      have begin' := Lineage.append start path
-      have gy := g.back (begin'.tail step) rest
-      have t := gy.turn begin' step
-      have was := live_before begin' step live (stays start path there)
-      have most := size_le (begin'.tail step) rest
-      refine kept_next gy t (fun b gb short ended => (ih b gb (by omega) ended).last) runs was live
-        (Nat.le_trans (start_size on.before) lead.1) ?_ (ih' (.step _ _ _ _ step rest) t.running was)
-      obtain ⟨_, _, hi, _⟩ := lead
-      exact Nat.lt_of_lt_of_le (inside hi) (size_le start path)
+    exact kept_after g (fun b gb short ended => (ih b gb (by omega) ended).last) on there lead
+      (fun runs live => first_kept T runs live lowj hj using' lead) runs live
 
 /-- Both halves at a machine that meets the premises, the first for each
 creation a step made. -/

@@ -302,13 +302,14 @@ object it reaches. -/
 theorem Retaining.life {ms : Nat → Machine P} {a n : Nat} {ls : List Link}
     {o : ObjId} {src last : StepSource} {v : Machine P} {q : Nat} {b : Bool}
     (held : Retaining (ms a) src.concerns ls o) (run : RunTo c env ms n) (before : a < n)
+    (shorter : HolderOrder.Shorter (P := P) c env J V den (ms n).trace.size)
     (lead : LeadingUse (ms a) (ms (a+1)) i)
     (move : stepAt c env (ms a) src = some (ms (a+1)))
     (covers : Covers c env V den bounds (ms n) i ls)
     (t : Turn c env J V den (ms n) v last)
     (low : (ms n).trace.size ≤ q) (seen : v.trace[q]? = some d)
     (ends : d.kind = .endOfLife o b) : HappensBefore v.trace i q :=
-  (held.path.life run lead before t low seen ends).resolve_right
+  (held.path.life run shorter lead before t low seen ends).resolve_right
     (held.clear run ⟨t.sound, t.permitted, t.values, t.reach, t.before, t.free, t.order⟩ lead move covers)
 
 /-- At every running prefix after the use turn, each holder of the route whose
@@ -316,7 +317,8 @@ object lives is untaken since the use and still holds its handle, or its first
 take has established the ordinary witness. -/
 theorem Retaining.cut {ms : Nat → Machine P} {a n k : Nat} {ls : List Link} {o : ObjId} {src : StepSource}
     (held : Retaining (ms a) src.concerns ls o) (run : RunTo c env ms n)
-    (g : HolderOrder.Good c env J V den (ms n)) (lead : LeadingUse (ms a) (ms (a+1)) i)
+    (g : HolderOrder.Good c env J V den (ms n))
+    (shorter : HolderOrder.Shorter (P := P) c env J V den (ms n).trace.size) (lead : LeadingUse (ms a) (ms (a+1)) i)
     (move : stepAt c env (ms a) src = some (ms (a+1)))
     (covers : Covers c env V den bounds (ms n) i ls) (after : a ≤ k) (le : k ≤ n)
     (running : (ms k).ended = none) :
@@ -326,7 +328,7 @@ theorem Retaining.cut {ms : Nat → Machine P} {a n k : Nat} {ls : List Link} {o
   have reach := run.started le
   have path := run.reaches le (Nat.le_refl _)
   have short := g.back reach path
-  exact (held.path.chain.cut (run.before le) short lead after held.path.links running).resolve_left
+  exact (held.path.chain.cut (run.before le) short (shorter.mono (HolderOrder.size_le reach path)) lead after held.path.links running).resolve_left
     (held.clear (run.before le) short lead move (covers.back reach path))
 
 end Kernel.FrozenBorrow.Order

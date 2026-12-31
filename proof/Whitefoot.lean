@@ -711,6 +711,7 @@ public import Whitefoot.ConcurrencyProof.BorrowHome
 public import Whitefoot.ConcurrencyProof.BorrowEntry
 public import Whitefoot.ConcurrencyProof.BorrowOrder
 public import Whitefoot.ConcurrencyProof.BorrowCreation
+public import Whitefoot.ConcurrencyProof.BorrowLasting
 public import Whitefoot.ConcurrencyProof.BorrowMember
 public import Whitefoot.ConcurrencyProof.BorrowReplay
 public import Whitefoot.ConcurrencyProof.BorrowBinding

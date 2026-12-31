@@ -121,6 +121,29 @@ theorem seen_of_settled (reach : Reaches c env (Machine.start c) m) {h : HandleH
 
 /-! ## The holder a step reads -/
 
+/-- A step that reads a handle in a live frozen value is a use of that value.
+How it reached the value does not matter. -/
+theorem field_seen (t : Turn c env J V den m m' src) (root : p.root = .frozen u)
+    (seen : ∃ (l : Nat) (d : Event), m.trace.size ≤ l ∧ m'.trace[l]? = some d ∧
+      d.kind = .access { kind := .read, place := p })
+    (live : m.liveAt u = true) {h : Held} (get : m.store.get? p = some h) (has : o ∈ h.handleList) :
+    ∃ h, m.heldAt o h = true ∧ Plain h ∧ ∀ i, LeadingUse m m' i → Seen c env m' o i h := by
+  have on : StepOn c env m' m m' src := ⟨t.reach, t.step, .refl _⟩
+  obtain ⟨q, cov, held⟩ := handle_place get has
+  obtain ⟨l, d, low, hl, kl⟩ := seen
+  have r : q.root = .frozen u := (covers_root cov).trans root
+  have used : ∃ e ∈ stepEvents m m', e.kind.usesObject u = true :=
+    ⟨d, mem_events low hl, by rw [kl]; exact access_uses (.inl root)⟩
+  refine ⟨.place q, held, plain_place fun u r' => ?_, fun i lead => ⟨?_, fun p' u' same root' => ?_⟩⟩
+  · rw [r] at r'
+    cases r'
+  · simp only [SeenAt, r]
+    exact ⟨m, m', src, i, on, used, lead, .inl rfl⟩
+  · cases same
+    rw [r] at root'
+    cases root'
+    exact ⟨m, m', src, i, on, used, lead, .inl rfl, unended_live t.reach live⟩
+
 /-- A step whose reads select a handle of `o` read a holder of one, and each
 leading use of the step is seen there. -/
 theorem selected_seen (t : Turn c env J V den m m' src) {st : Strand P} {f : Frame P} {source : Place → Prop}
@@ -157,20 +180,7 @@ theorem selected_seen (t : Turn c env J V den m m' src) {st : Strand P} {f : Fra
         rw [r'] at root
         cases root
   | @frozen u p h o _ from' root get has _ =>
-    obtain ⟨q, cov, held⟩ := handle_place get has
-    obtain ⟨l, d, low, hl, kl⟩ := seen p from'
-    have r : q.root = .frozen u := (covers_root cov).trans root
-    have used : ∃ e ∈ stepEvents m m', e.kind.usesObject u = true :=
-      ⟨d, mem_events low hl, by rw [kl]; exact access_uses (.inl root)⟩
-    refine ⟨.place q, held, plain_place fun u r' => ?_, fun i lead => ⟨?_, fun p' u' same root' => ?_⟩⟩
-    · rw [r] at r'
-      cases r'
-    · simp only [SeenAt, r]
-      exact ⟨m, m', src, i, on, used, lead, .inl rfl⟩
-    · cases same
-      rw [r] at root'
-      cases root'
-      exact ⟨m, m', src, i, on, used, lead, .inl rfl, unended_live t.reach (links p _ from' root)⟩
+    exact field_seen t root (seen p from') (links p _ from' root) get has
 
 /-- A step that reads the word of `o` for a guard has a binding its frame
 selects that holds a handle of `o`, and each leading use of the step is seen

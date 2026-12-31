@@ -94,6 +94,7 @@ private theorem containerEnd {j : Nat} {s : StepSource} {l : Link}
 /-- Resolve cleanup at every immutable link. Only the binding or
 opened state at the outside of the chain needs a permission comparison. -/
 theorem Chain.life (chain : Chain ls o) (run : RunTo c env ms n)
+    (shorter : Shorter (P := P) c env J V den (ms n).trace.size)
     (lead : LeadingUse (ms a) (ms (a+1)) i) (before : a < n)
     (links : ∀ l ∈ ls, l.atStore (ms a).store ∧ (ms a).liveAt l.obj = true)
     {v : Machine P} {src : StepSource} (t : Turn c env J V den (ms n) v src)
@@ -108,13 +109,13 @@ theorem Chain.life (chain : Chain ls o) (run : RunTo c env ms n)
       apply plain_place
       intro u
       rcases base with ⟨act, x, h⟩ | ⟨z, h⟩ <;> rw [h] <;> exact nofun
-    exact (borrow_life run t lead before live (decide_eq_true found) plain low seen ends).imp_right
+    exact (borrow_life run shorter t lead before live (decide_eq_true found) plain low seen ends).imp_right
       fun bad => ⟨l, List.mem_cons_self, base, bad⟩
   | @inner tail u l outer root ih =>
     obtain ⟨found, live⟩ := links l List.mem_cons_self
     unfold Link.atStore at found
     have plain : Plain (.place l.place) := plain_place fun _ => by rw [root]; exact nofun
-    rcases borrow_life run t lead before live (decide_eq_true found) plain low seen ends with
+    rcases borrow_life run shorter t lead before live (decide_eq_true found) plain low seen ends with
       ordered | ⟨j, lt, s, take, bad⟩
     · exact .inl ordered
     have g : HolderOrder.Good c env J V den (ms n) :=
@@ -128,7 +129,8 @@ theorem Chain.life (chain : Chain ls o) (run : RunTo c env ms n)
     obtain ⟨source, step⟩ := run.2 k kn
     have turn := (g.back (run.started kn) (run.reaches kn (Nat.le_refl _))).turn
       (run.started (Nat.le_of_lt kn)) step
-    rcases ih (run.before (Nat.le_of_lt kn)) after kept turn fresh he ended with
+    rcases ih (run.before (Nat.le_of_lt kn))
+        (shorter.mono (HolderOrder.size_le (run.started (Nat.le_of_lt kn)) (run.reaches (Nat.le_of_lt kn) (Nat.le_refl _)))) after kept turn fresh he ended with
       hb | ⟨link, mem, base, j', jk, rest⟩
     · exact absurd hb unordered
     · exact .inr ⟨link, List.mem_cons_of_mem _ mem, base, j', Nat.lt_trans jk kn, rest⟩
@@ -138,7 +140,9 @@ holds its handle, or its first take has established `Kept`. The alternative is
 again a take of an ordinary holder. A container that ends moves the comparison
 to the strictly earlier cut of its end. -/
 theorem Chain.cut (chain : Chain ls o) (run : RunTo c env ms n)
-    (g : HolderOrder.Good c env J V den (ms n)) (lead : LeadingUse (ms a) (ms (a+1)) i) (before : a ≤ n)
+    (g : HolderOrder.Good c env J V den (ms n))
+    (shorter : Shorter (P := P) c env J V den (ms n).trace.size)
+    (lead : LeadingUse (ms a) (ms (a+1)) i) (before : a ≤ n)
     (links : ∀ l ∈ ls, l.atStore (ms a).store ∧ (ms a).liveAt l.obj = true)
     (running : (ms n).ended = none) :
     BaseTake c env ms a n i ls ∨ ∀ l ∈ ls, (ms n).liveAt l.obj = true →
@@ -155,7 +159,7 @@ theorem Chain.cut (chain : Chain ls o) (run : RunTo c env ms n)
     refine Classical.or_iff_not_imp_left.mpr fun clear x mem alive => ?_
     have eq := List.mem_singleton.mp mem
     subst eq
-    rcases borrow_cut run g lead before live (decide_eq_true found) plain running alive with
+    rcases borrow_cut run g shorter lead before live (decide_eq_true found) plain running alive with
       here | kept | take
     · exact .inl here
     · exact .inr kept
@@ -173,7 +177,7 @@ theorem Chain.cut (chain : Chain ls o) (run : RunTo c env ms n)
     intro x mem alive
     rcases List.mem_cons.mp mem with eq | mem
     · subst eq
-      rcases borrow_cut run g lead before live (decide_eq_true found) plain running alive with
+      rcases borrow_cut run g shorter lead before live (decide_eq_true found) plain running alive with
         here | kept' | ⟨j, lt, s, take, bad⟩
       · exact .inl here
       · exact .inr kept'
@@ -184,7 +188,9 @@ theorem Chain.cut (chain : Chain ls o) (run : RunTo c env ms n)
         obtain ⟨source, step⟩ := run.2 k kn
         have turn := (g.back (run.started kn) (run.reaches kn (Nat.le_refl _))).turn
           (run.started (Nat.le_of_lt kn)) step
-        rcases outer.life (run.before (Nat.le_of_lt kn)) lead after kept turn fresh he ended with
+        rcases outer.life (run.before (Nat.le_of_lt kn))
+            (shorter.mono (HolderOrder.size_le (run.started (Nat.le_of_lt kn)) (run.reaches (Nat.le_of_lt kn) (Nat.le_refl _))))
+            lead after kept turn fresh he ended with
           hb | ⟨link, mem, base, j', jk, rest⟩
         · exact absurd hb unordered
         · exact absurd ⟨link, mem, base, j', Nat.lt_trans jk kn, rest⟩ clearTail
@@ -330,11 +336,12 @@ theorem Protected.openings {ctx : Context P} {es : List RowEvent} {store loan}
     fun d hd _ mem _ state => scopeAtSource (safe.dependencies d hd).2.2.1 mem state⟩
 
 theorem Anchored.life (held : Anchored (ms a) ls o) (run : RunTo c env ms n)
+    (shorter : Shorter (P := P) c env J V den (ms n).trace.size)
     (lead : LeadingUse (ms a) (ms (a+1)) i) (before : a < n)
     {v : Machine P} {src : StepSource} (t : Turn c env J V den (ms n) v src)
     {q : Nat} {d : Event} {b : Bool} (low : (ms n).trace.size ≤ q)
     (seen : v.trace[q]? = some d) (ends : d.kind = .endOfLife o b) :
     HappensBefore v.trace i q ∨ BaseTake c env ms a n i ls :=
-  held.chain.life run lead before held.links t low seen ends
+  held.chain.life run shorter lead before held.links t low seen ends
 
 end Kernel.FrozenBorrow
