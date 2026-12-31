@@ -1,7 +1,7 @@
 module
 
-public import Whitefoot.CallProof.MemberLayer
 public import Whitefoot.ConcurrencyProof.HandlePlaces
+public import Whitefoot.CallProof.MemberLengths
 
 /-! # Following a frozen handle back to its mutable holder [EXEC-2, PAR-1] -/
 

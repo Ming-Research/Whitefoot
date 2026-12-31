@@ -3,6 +3,7 @@ module
 public import Whitefoot.DescribeProof.Forms.Counted
 public import Whitefoot.DescribeProof.Forms.Holes
 public import Whitefoot.DescribeProof.Forms.PlainTrees
+public import Whitefoot.DescribeProof.Forms.Writing
 
 /-!
 # A row that takes a result out of its slot (part L8, #2122)

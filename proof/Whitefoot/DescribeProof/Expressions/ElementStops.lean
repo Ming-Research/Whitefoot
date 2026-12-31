@@ -1,6 +1,8 @@
 module
 
 public import Whitefoot.DescribeProof.Expressions.RunStops
+public import Whitefoot.DescribeProof.Expressions.RunNames
+public import Whitefoot.DescribeProof.Expressions.PlaceWalks
 
 /-!
 # Where a subscript is past a run (part L8, #2200)

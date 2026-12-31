@@ -3,6 +3,7 @@ module
 public import Whitefoot.DescribeProof.Expressions.OperationRow
 public import Whitefoot.DescribeProof.Forms.Counted
 public import Whitefoot.DescribeProof.Forms.MovedRead
+public import Whitefoot.DescribeProof.Forms.Writing
 
 /-!
 # The update of a counted loop (part L8, #2122)

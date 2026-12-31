@@ -2,6 +2,7 @@ import Whitefoot.RowActsStatements.Forms
 import Fixtures.InPlaceResults
 import Whitefoot.StateRows
 import Whitefoot.StuckOwners
+import Whitefoot.RowPrefix
 
 /-!
 # A reference that a row ends after a call it makes in place

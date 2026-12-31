@@ -100,18 +100,92 @@ theorem ordered (ch : Chain c (f :: fs)) (o : StrandId) (base : o = f.origin)
 /-- A live member strand has a waiting starter. Its first frame can
 therefore use the starter's head as the next frame down. -/
 def Waiting (m : Machine SourcePt) (st : Strand SourcePt) (p : Option (Frame SourcePt)) : Prop :=
-  st.member = true → st.completed = false →
+  (st.member = false → p = none) ∧
+  (st.member = true → st.completed = false →
     st.starter ≠ st.id ∧ ∃ parent h rest ids cells next,
       m.strand? st.starter = some parent ∧ parent.completed = false ∧ parent.pending = [] ∧
-      parent.frames = h :: rest ∧ p = some h ∧ parent.mode = .joining ids cells next ∧ st.id ∈ ids
+      parent.frames = h :: rest ∧ p = some h ∧ parent.mode = .joining ids cells next ∧ st.id ∈ ids)
+
+/-- A saved name refers down the stack or to the same name at the
+waiting starter. In-order siblings need not refer to each other. -/
+def Below (p : Option (Frame SourcePt)) (fs : Frames) (name : String) (a : ActId) : Prop :=
+  (∃ f ∈ fs, f.act = a) ∨ ∃ g, p = some g ∧ homeIn g.point.inside g.act name = a
+
+def Homes (p : Option (Frame SourcePt)) : Frames → Prop
+  | [] => True
+  | f :: fs => (∀ w, f.point.inside = some w → ∀ name a, (name, a) ∈ w.seen →
+      Below p fs name a) ∧ Homes p fs
+
+theorem Homes.free (plain : f.point.memberOf = none) (tail : Homes p fs) :
+    Homes p (f :: fs) := by
+  refine ⟨?_, tail⟩
+  intro w eq
+  rw [outside_of_free plain] at eq
+  cases eq
+
+private theorem selected {name : String} {a : ActId} {xs : List (String × ActId)}
+    (hit : xs.lookup name = some a) : (name, a) ∈ xs := by
+  induction xs with
+  | nil => cases hit
+  | cons e xs ih =>
+    obtain ⟨key, value⟩ := e
+    cases eq : name == key
+    · simp only [List.lookup, eq] at hit
+      exact List.mem_cons_of_mem _ (ih hit)
+    · simp only [List.lookup, eq, Option.some.injEq] at hit
+      subst value
+      rw [beq_iff_eq.mp eq]
+      exact List.mem_cons_self
+
+theorem Homes.resolve (homes : Homes p (f :: fs)) (name : String) :
+    Below p (f :: fs) name (homeIn f.point.inside f.act name) := by
+  have own : Below p (f :: fs) name f.act := .inl ⟨f, List.mem_cons_self, rfl⟩
+  cases inside : f.point.inside with
+  | none => exact own
+  | some w =>
+    change Below _ _ _ (w.home f.act name)
+    unfold MemberAt.home
+    split
+    · exact own
+    cases hit : w.seen.lookup name with
+    | none => exact own
+    | some a =>
+      rcases homes.1 w inside name a (selected hit) with ⟨g, mem, eq⟩ | parent
+      · exact .inl ⟨g, List.mem_cons_of_mem _ mem, eq⟩
+      · exact .inr parent
+
+theorem SavedAt.fromStarter (saved : SavedAt f q) {w : MemberAt} (inside : q.inside = some w)
+    {name : String} {a : ActId} (mem : (name, a) ∈ w.seen) :
+    homeIn f.point.inside f.act name = a := by
+  obtain ⟨names, eq⟩ := saved w inside
+  rw [eq] at mem
+  obtain ⟨_, _, pair⟩ := List.mem_map.mp mem
+  cases pair
+  rfl
+
+theorem Homes.ordered (homes : Homes p (f :: fs)) (es : Launch.Entries SourcePt)
+    (saved : ∀ e ∈ es, SavedAt f e.1) (d : Nat) :
+    Homes p (ReplayEffects.orderedFrames f.origin d es ++ f :: fs) := by
+  induction es generalizing d with
+  | nil => exact homes
+  | cons e es ih =>
+    obtain ⟨q, args⟩ := e
+    simp only [ReplayEffects.orderedFrames, List.cons_append]
+    refine ⟨?_, ih (fun e he => saved e (List.mem_cons_of_mem _ he)) (d+1)⟩
+    intro w inside name a mem
+    rw [← (saved (q, args) List.mem_cons_self).fromStarter inside mem]
+    rcases homes.resolve name with ⟨g, here, eq⟩ | parent
+    · exact .inl ⟨g, List.mem_append_right _ here, eq⟩
+    · exact .inr parent
 
 structure Stack (ms : Ledger) (c : Started SiteCode) (p : Option (Frame SourcePt)) (xs : Frames) : Prop where
   extend : ∀ tail : Frames, (tail = [] ∨ ∃ h rest, tail = h :: rest ∧ p = some h) →
     Chain c tail → Chain c (xs ++ tail)
   tags : ∀ g ∈ xs, Tagged ms g
+  homes : Homes p xs
 
 def Onward (c : Started SiteCode) (xs : Frames) (q : SourcePt) : Prop :=
-  c.code.Good q ∧ ∀ h rest, xs = h :: rest → q.memberOf = h.point.memberOf
+  c.code.Good q ∧ ∀ h rest, xs = h :: rest → SameRole q h.point
 
 def Fits (ms : Ledger) (c : Started SiteCode) (p : Option (Frame SourcePt)) (st : Strand SourcePt) : Prop :=
   Stack ms c p st.frames ∧ st.mode.Onward (Onward c st.frames)
@@ -131,7 +205,7 @@ theorem Aligned.line (ok : Aligned ms c m) (fuel : Nat) (look : m.strand? s = so
     simp only [Machine.frameLine, look]
     split
     · rename_i member
-      obtain ⟨_, parent, h, rest, _, _, _, found, active, _, frames, eq, _⟩ := waits member live
+      obtain ⟨_, parent, h, rest, _, _, _, found, active, _, frames, eq, _⟩ := waits.2 member live
       refine stack.extend _ ?_ (ih found active)
       cases k with
       | zero => exact .inl rfl
