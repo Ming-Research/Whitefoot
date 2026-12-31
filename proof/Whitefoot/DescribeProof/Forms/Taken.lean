@@ -228,13 +228,13 @@ variable (R src m prior s f st0 inputs) in
 /-- A statement whose acts start at the point of its frame. -/
 abbrev Along := AlongFrom R src m prior s f st0 inputs none
 
-theorem Along.state (h : Along R src m prior s f st0 inputs done a held) :
+theorem AlongFrom.state (h : Along R src m prior s f st0 inputs done a held) :
     R.stateAt src (SPt.of f.point) = some st0 := h.basis.1
 
-theorem Along.stands (h : Along R src m prior s f st0 inputs done a held) :
+theorem AlongFrom.stands (h : Along R src m prior s f st0 inputs done a held) :
     R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs := h.basis.2.1
 
-theorem Along.admits (h : Along R src m prior s f st0 inputs done a held) :
+theorem AlongFrom.admits (h : Along R src m prior s f st0 inputs done a held) :
     ∃ v, inputs v ∧ CoversUnder (R.setting src) st0 (R.reading src m prior s f) v := h.basis.2.2
 
 theorem AlongFrom.edgeFrom (h : AlongFrom R src m prior s f st0 inputs origin done a held) :
@@ -268,7 +268,7 @@ theorem Along.start (state : R.stateAt src (SPt.of f.point) = some st0)
   ⟨⟨state, stands, admits⟩, .nil _ _ _, fun _ _ _ _ => .inl rfl⟩
 
 /-- Before any act the arrival is the reading of the newest machine. -/
-theorem Along.begins (h : Along R src m prior s f st0 inputs [] a held) : a = R.reading src m prior s f := by
+theorem AlongFrom.begins (h : Along R src m prior s f st0 inputs [] a held) : a = R.reading src m prior s f := by
   cases h.taken
   rfl
 

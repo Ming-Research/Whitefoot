@@ -825,7 +825,7 @@ theorem jump_takes (row : AtPoint R src m s f st0 strand fn pt pi rd fuel) {targ
     (fun q ph x mem => (row.bindings q ph x mem).1) (fun _ h => by cases h) DescribeProof.Formed.within_nil
     (fun r => by rw [begun.along.begins]) begun.along (.same begun.stood.valid []) fun _ mem => mem
   rw [List.append_nil] at goes
-  exact forget_cut goes
+  exact goes
 
 end Forms
 

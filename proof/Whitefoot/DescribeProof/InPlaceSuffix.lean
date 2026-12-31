@@ -4,6 +4,7 @@ public import Whitefoot.DescribeProof.Forms.SetResult
 public import Whitefoot.DescribeProof.Expressions.EdgeTypes
 public import Whitefoot.DescribeProof.Forms.RootsApart
 public import Whitefoot.DescribeProof.Forms.SpentRows
+public import Whitefoot.DescribeProof.Forms.Returning.SpentForms
 public import Whitefoot.DescribeProof.Forms.SecondRow
 public import Whitefoot.DescribeProof.InPlaceAssignment
 public import Whitefoot.DescribeProof.Forms.SecondValues
@@ -86,7 +87,7 @@ private theorem assignment_closes (straight : reach.redirect = [])
   · exact closes_operands.outside _
   · exact closes_write straight leaves_edge
   · refine closes_operands.read (l := fun _ => .outside "") _ fun saved => ?_
-    refine closes_temporary straight (by decide +kernel) ?_ (closes_write straight leaves_edge)
+    refine closes_temporary straight machine_displaced ?_ (closes_write straight leaves_edge)
     intro eq
     exact binder_ne_displaced x pt.pos (Root.binding.inj eq).2.symm
 
