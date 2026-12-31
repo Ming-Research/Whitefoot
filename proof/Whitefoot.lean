@@ -377,6 +377,7 @@ public import Whitefoot.LaunchPlaces
 public import Whitefoot.SideSymbols
 public import Whitefoot.SourceSitesFormed
 public import Whitefoot.SiteViewsFormed
+public import Whitefoot.SiteNesting
 public import Whitefoot.SourceSitesFollow
 public import Whitefoot.RowReasons
 public import Whitefoot.CopyNames
