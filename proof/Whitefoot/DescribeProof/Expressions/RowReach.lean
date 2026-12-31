@@ -213,7 +213,7 @@ theorem ends_offset (fuel : Nat) (base : KeyedPlace) (s : Tree) (rest : List Tre
         simp only [afterOffset, cell]
       rw [out]
       refine ends_of_upTo placeMark_names fun k => ?_
-      have next : ∀ q : Place, UpTo r k placeMark
+      have next : ∀ q : Place, FormsProof.UpTo r k placeMark
           (withSteps prm source act names fuel { place := q, keys := base.keys } rest k)
           (withSteps prm source act names fuel { place := q, keys := base.keys } rest fun h => .finish (placeMark h)) :=
         fun q => (UpTo.operands.operands prm source act names fuel).2.2.1 _ rest k _ fun h => UpTo.here h
@@ -575,7 +575,7 @@ theorem range_reach (key : ∀ s, rd.key s = prm.key source s) {name : String} {
     funext k
     exact withRangeStep_ends range fuel base steps k
   have ends_run : ∀ l h, Ends r (run l h) := fun l h => ends_of_upTo placeMark_names fun k => by
-    have next : ∀ x : Held, UpTo r k placeMark (withElement prm source act names fuel x steps k)
+    have next : ∀ x : Held, FormsProof.UpTo r k placeMark (withElement prm source act names fuel x steps k)
         (withElement prm source act names fuel x steps fun h => .finish (placeMark h)) := fun x =>
       (UpTo.operands.operands prm source act names fuel).2.2.2.2.2 x steps k _ fun h => UpTo.here h
     dsimp only [run]

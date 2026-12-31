@@ -324,7 +324,7 @@ theorem within_part : ∀ (n : Nat) (at_ : SPos) (r : String) (rp : ReferentPlac
               obtain ⟨last, isLast, ranges⟩ := run_ranged run
               have last := last_below hk below isLast (fun t h => by rw [h] at ranges; cases ranges)
               rw [below.1] at last
-              have no := List.any_eq_false.1 ranged last (List.mem_of_getLast? last)
+              have no := List.any_eq_false.1 ranged _ (List.mem_of_getLast? last)
               exact no ranges
           · exact arm_part reads hf map hs from_ hk hb below ht hu hv
         -- The three ways a place starts.
