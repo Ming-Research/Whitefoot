@@ -1,4 +1,4 @@
-import Fixtures.JoinedRanges
+import Fixtures.StateJudgments
 
 /-! Probe (#2305): what the join of `JoinedRanges.rebound 2 3` reads of each
 input's length, with the formation facts as they are and with each literal
@@ -7,6 +7,11 @@ they name written as its constant. -/
 namespace JoinedRangesProbe
 
 open Kernel Fixture DeclaredPlaces StateJudgmentsProbe
+
+def rebound : String :=
+  fnProgram "pick(a: u64) -> r: u64 pure" [] ["let v = array_filled::<u64, 4>(value: 1_u64);",
+    "let x = &v[1_u64..2_u64];", "if a == 1_u64 {", "  set x = &v[2_u64..3_u64];", "}",
+    "set x^[0_u64] = 5_u64;", "return a;"]
 
 def constants {σ : StateSetting} (st : State σ) : State σ :=
   { st with facts := st.facts.map fun f =>
@@ -18,7 +23,7 @@ def constants {σ : StateSetting} (st : State σ) : State σ :=
       | _ => f }
 
 def report : Except String String := do
-  let some tree := treeOf (JoinedRanges.rebound 2 3 ["set x^[0_u64] = 5_u64;"]) | .error "no tree"
+  let some tree := treeOf rebound | .error "no tree"
   let c := symOf tree none (paramsFor [])
   let σ := sourceStateSettingOf (typeDeclsOf tree)
   let x := binderName "x" [1]
