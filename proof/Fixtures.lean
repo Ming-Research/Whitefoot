@@ -664,6 +664,7 @@ import Fixtures.ProgramAccess
 import Fixtures.ProgramCallables
 import Fixtures.ProgramCalls
 import Fixtures.GenericBodies
+import Fixtures.ProgramBindings
 import Fixtures.ProgramRows
 import Fixtures.ProgramStates
 import Fixtures.DeclarationReading
