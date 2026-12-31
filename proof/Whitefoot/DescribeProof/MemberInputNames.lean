@@ -32,11 +32,21 @@ private theorem beforeMark {xs ys zs tail : List Char} (free : '@' ∉ xs)
       obtain ⟨rest, same⟩ := ih (fun h => free (List.mem_cons_of_mem _ h)) more
       exact ⟨rest, by simp only [head, same, List.cons_append]⟩
 
-private theorem tokenKey {t : Tok} (shaped : t.shaped = true) (q : SPos) (z : String) :
+private theorem tokenKey {t : Tok} (readable : t.readable = true) (q : SPos) (z : String) :
     "%arg." ++ z ≠ binderName t.text q := by
   intro same
   have eq := congrArg String.toList same
   rw [String.toList_append, binder_chars] at eq
+  have shaped : t.shaped = true := by
+    refine ReadTrees.readable_shaped readable fun given => ?_
+    cases chars : t.text.toList with
+    | nil => rw [chars] at given; cases given
+    | cons c cs =>
+      rw [chars] at given eq
+      cases given
+      have head := congrArg List.head? eq
+      change some '%' = some '@' at head
+      cases head
   obtain ⟨rest, starts⟩ := beforeMark (xs := "%arg.".toList) (by decide) eq
   have bytes : bytesOf t.text = 37 :: 97 :: 114 :: 103 :: 46 :: rest.map Char.toNat := by
     unfold bytesOf
@@ -68,8 +78,8 @@ theorem bindingNotInput (reads : StateReading src prm sp bound) (hf : fn ∈ src
     have key : ∀ x, Wrote s.stmt x → "%arg." ++ z ≠ binderName x q ∧
         ∀ k, "%arg." ++ z ≠ binderName x (q ++ [k]) := by
       rintro x ⟨u, below, t, ht, rfl⟩
-      have shaped : t.shaped = true := (((stmt_derived reads hf found).below below).kid ht).self
-      exact ⟨tokenKey shaped q z, fun k => tokenKey shaped _ z⟩
+      have readable : t.readable = true := (((stmt_derived reads hf found).below below).kid ht).self
+      exact ⟨tokenKey readable q z, fun k => tokenKey readable _ z⟩
     rcases List.mem_append.mp mem with declared | captures
     · rcases List.mem_append.mp declared with after | block
       · obtain ⟨x, hx, rfl⟩ := List.mem_map.mp after

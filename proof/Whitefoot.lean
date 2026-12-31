@@ -766,6 +766,7 @@ public import Whitefoot.DescribeProof.MemberReleasePrefix
 public import Whitefoot.DescribeProof.MemberReadOrigins
 public import Whitefoot.DescribeProof.MemberReadActs
 public import Whitefoot.DescribeProof.MemberRunTurn
+public import Whitefoot.DescribeProof.MemberRunKept
 public import Whitefoot.DescribeProof.MemberRunNames
 public import Whitefoot.DescribeProof.MemberRunSlots
 public import Whitefoot.DescribeProof.MemberRunRoots
