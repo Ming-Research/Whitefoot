@@ -231,15 +231,6 @@ def lastWriter : Program :=
     sites := some [run [3] 2, run [4, 0, 0] 2, run [6] 2]
     watch := [("r", [2], refToElement [0] 1), ("i", [1], u64V 2)] }
 
-/-- The inner group also ends its block. -/
-def endingWriter : Program :=
-  { name := "the last statement of a member's block hands back"
-    source := mainOf [array "a" 4, "  let i = 1_u64;", "  let r = &a[0_u64];", "  let z = 3_u64;",
-      "  if i == 1_u64 {", "    let k = 4_u64;", "    set r = &a[i];", "  }", "  set i = 2_u64;", "  let v = r^;",
-      "  let j = 5_u64;"]
-    sites := some [run [3] 2, run [4, 0, 0] 2, run [6] 2]
-    watch := [("r", [2], refToElement [0] 1), ("i", [1], u64V 2)] }
-
 /-- Two members hand back different names, beside one that hands back none. -/
 def twoWriters : Program :=
   { name := "two members of one group hand back two names"
@@ -249,15 +240,60 @@ def twoWriters : Program :=
     sites := some [run [4] 3, run [8] 2]
     watch := [("r", [2], refToElement [0] 1), ("q", [3], refToElement [0] 2)] }
 
+/-- No binding ends with the block, so the inner group resumes behind it,
+outside the member that launched it. -/
+def endingBare : Program :=
+  { name := "the last statement of a member's block hands back and no binding ends"
+    source := mainOf [array "a" 4, "  let i = 1_u64;", "  let r = &a[0_u64];", "  let u = 0_u64;", "  let z = 3_u64;",
+      "  if i == 1_u64 {", "    set u = 4_u64;", "    set r = &a[i];", "  }", "  set i = 2_u64;", "  let v = r^;",
+      "  let j = 5_u64;"]
+    sites := some [run [4] 2, run [5, 0, 0] 2, run [7] 2]
+    watch := [("r", [2], refToElement [0] 1), ("i", [1], u64V 2)] }
+
+/-- The same block in no member's group. -/
+def endingAlone : Program :=
+  { endingBare with
+    name := "the last statement of a block in no group hands back"
+    sites := some [run [5, 0, 0] 2, run [7] 2] }
+
 def within : List Case := [
   { program := threeLayers, returns := 3, launches := 1 },
   { program := bothArms, skipped := [([3, 0, 0], 2, .run)], returns := 2, launches := 1 },
   { program := lastWriter, returns := 2, launches := 1 },
+  { program := twoWriters, returns := 2, launches := 2 },
+  { program := endingAlone, returns := 1, launches := 1 }]
+
+/-! ## Groups that end their block with the writer
+
+The ledger follows them. The source checks refuse those whose block ends a
+binding, and those that stand in a member. -/
+
+/-- The inner group ends its block with the statement that binds `r`, and
+the block's end ends `k`. Control then resumes at that statement, to take its
+edge (`runLeavePhase`), a node the table reaches only from a statement that
+binds no reference declared outside it (`FnReads.keepsReferences`). The table
+has no target of `r` there, so `transfers` refuses the group. -/
+def endingWriter : Program :=
+  { name := "the last statement of a member's block hands back"
+    source := mainOf [array "a" 4, "  let i = 1_u64;", "  let r = &a[0_u64];", "  let z = 3_u64;",
+      "  if i == 1_u64 {", "    let k = 4_u64;", "    set r = &a[i];", "  }", "  set i = 2_u64;", "  let v = r^;",
+      "  let j = 5_u64;"]
+    sites := some [run [3] 2, run [4, 0, 0] 2, run [6] 2]
+    watch := [("r", [2], refToElement [0] 1), ("i", [1], u64V 2)] }
+
+/-- Without the outer group the block still leaves at the writer. -/
+def endingWriterAlone : Program :=
+  { endingWriter with
+    name := "the last statement of a block in no group hands back and a binding ends"
+    sites := some [run [4, 0, 0] 2, run [6] 2] }
+
+def ending : List Case := [
   { program := endingWriter, returns := 2, launches := 1 },
-  { program := twoWriters, returns := 2, launches := 2 }]
+  { program := endingWriterAlone, returns := 1, launches := 1 },
+  { program := endingBare, returns := 2, launches := 1 }]
 
 #eval show IO Unit from do
-  let problems := (outside ++ within).flatMap Case.wrong
+  let problems := (outside ++ within ++ ending).flatMap Case.wrong
   unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
 
 /-- Whether a launch notices that the starter lacks the header records named
@@ -306,10 +342,27 @@ theorem listings {p : Program} {roots : List String} (ok : accepted p.code roots
 
 def roots : List String := [binderName "a" [0], binderName "i" [1]]
 
-#guard accepted threeLayers.code roots
-#guard accepted bothArms.code roots
-#guard accepted lastWriter.code roots
-#guard accepted twoWriters.code roots
+/-- The conditions that fail, by name. -/
+def refusals (c : SiteCode) (roots : List String) : List String :=
+  [("separateOutputs", c.separateOutputs), ("siblingCopies", c.siblingCopies), ("transfers", c.transfers),
+    ("entryCopies", c.entryCopies), ("hasRunRows", c.hasRunRows), ("nestedOutputs", c.nestedOutputs),
+    ("localEntries", c.localEntries), ("noAccumulations", c.noAccumulations),
+    ("controls", ReferenceControls.checked c), ("visibleResume", c.visibleResume),
+    ("sourceNames", ReferenceRoots.sourceNames c), ("sharedNames", ReferenceRoots.sharedNames c roots),
+    ("memberWrites", ReferenceRoots.memberWrites c roots),
+    ("outerChecked", ReferenceRoots.outerChecked c roots)].filterMap fun (name, ok) =>
+      if ok then none else some name
+
+#guard within.all fun x => accepted x.program.code roots
+#guard ending.all fun x => !accepted x.program.code roots
+
+-- Each group of `ending` fails one condition and meets all the others.
+#eval show IO Unit from do
+  let problems := (within.map (fun x => (x.program, [])) ++
+      [(endingWriter, ["transfers"]), (endingWriterAlone, ["transfers"]), (endingBare, ["visibleResume"])]).filterMap fun (p, expected) =>
+    let got := refusals p.code roots
+    if got == expected then none else some s!"{p.name}: refused by {got}, expected {expected}"
+  unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
 
 -- The proof does not follow loops, copies of a reference or calls, so the
 -- source checks must refuse the programs above that have them.
