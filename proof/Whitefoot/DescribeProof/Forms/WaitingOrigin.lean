@@ -86,7 +86,8 @@ theorem waiting_start (h : DescribePremises w permits src env start received)
         ∃ i events place, (∀ e ∈ events, e.IsRead) ∧ Walks (Q := SourcePt) st.reach m.store
           (withPlace (R.params src) (R.source src) f.readAct (scopeAt fn f.point.pos)
             (tree.stmt.tokens.length * 4 + 8) z.2) (.gives m.store events place) ∧
-          m.store.placeExists place.place = true ∧ m.store.get? place.place = some (.owned (.handle i)) := by
+          st.reach.redirect = [] ∧
+          ({kind := .read, place := place.place} : Access).defined m.store st.reach.holding = true ∧ m.store.get? place.place = some (.owned (.handle i)) := by
   obtain ⟨made, earlier, x, store, evs, inputs, sub, ready, found, ran, ⟨after, tail, step⟩,
       idle, atRow, stands, _, follows, started⟩ := waiting_run (h.runsAt free (newest_reached so.execution)).toLandsAt so others look owes mode frames
   have before := soFar_before so sub

@@ -1,0 +1,30 @@
+?proof/Whitefoot/open/ChapterMeasureInside ParallelExact
+?proof/Whitefoot/open/ChapterProjectionRowSlots ParallelExact
+lib/std/process/module.wfm ProgramCalls
+proof/Fixtures/RunLengths/06-passed-A.wf StateJudgmentsTesting
+proof/Fixtures/RunLengths/06-past-len-R.wf StateJudgmentsTesting
+proof/Fixtures/RunLengths/06-up-to-len-A.wf StateJudgmentsTesting
+proof/Fixtures/RunLengths/06-up-to-n-A.wf StateJudgmentsTesting
+proof/Whitefoot/ArrayRows.lean StuckOwners
+proof/Whitefoot/Forward.lean StuckOwners
+proof/Whitefoot/Interpreter.lean StuckOwners
+proof/Whitefoot/MemberRows.lean StuckOwners
+proof/Whitefoot/Objects.lean StuckOwners
+proof/Whitefoot/OpTable.lean StuckOwners
+proof/Whitefoot/Prelude/MapRows.lean StuckOwners
+proof/Whitefoot/Rows.lean StuckOwners
+proof/Whitefoot/SourceSites.lean StuckOwners
+proof/Whitefoot/Step.lean StuckOwners
+tests/conformance/cases/call4-pos-indexed-writable-set-result.wf ProgramCalls
+tests/conformance/cases/eff1-pos-index-parameter-written-after-last-access.wf ProgramCalls
+tests/conformance/cases/eff5-neg-a-rebound-parameter-names-the-other-argument.wf ProgramCalls
+tests/conformance/cases/eff5-neg-one-argument-index-positions.wf ProgramCalls
+tests/conformance/cases/eff5-pos-window-operation-through-all.wf ProgramCalls
+tests/conformance/cases/fn10-pos-incoming-key-set-selection.wf ProgramCalls
+tests/conformance/cases/op4-pos-subscript-bound-by-caller-requirement.wf ProgramCalls
+tests/conformance/cases/own7-pos-index-outside-range-separate.wf ProgramCalls
+tests/conformance/cases/ref4-pos-loop-cursor-length-kept-across-a-field-write.wf StateJudgmentsTesting
+tests/conformance/cases/share2-pos-entries-length-reference-across-loop-rounds-one-object.wf KeySelections SelectionLoop
+tests/conformance/cases/state3-pos-a-parameter-reference-read-before-it-is-rebound.wf ProgramCalls
+tests/programs/bound_context_block_end.wf ProgramCalls
+tests/programs/heap_run.wf HeaderFactsTesting PartialWrites

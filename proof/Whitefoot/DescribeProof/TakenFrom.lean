@@ -333,11 +333,12 @@ theorem next_from {sig : EntrySig σ} (entry : sp.entry f = some sig) {y x : SPt
   have pos : y.pos = q := by rw [at']
   exact ⟨e, he, by rw [pos]; exact passes, by rw [pos]; exact at', last_from he last⟩
 
-/-- A call's continuation is taken from the source of an edge, which makes the
+/-- A call's continuation is taken from the source of an edge, which makes this
 call or ends its activation. -/
 theorem continuation_edge {sig : EntrySig σ} (entry : sp.entry f = some sig) {y p : SPt} {before after : List (Act σ)}
     {info : CallInfo σ} (mem : (y, .continuation p before info after) ∈ (buildFn prm sp src f settled).table) :
-    ∃ e ∈ (fnPoints f).flatMap (symEdgesOf prm sp src f), p = SPt.of e.src ∧ (e.call.isSome ∨ e.exit.isSome) := by
+    ∃ e ∈ (fnPoints f).flatMap (symEdgesOf prm sp src f), p = SPt.of e.src ∧
+      ((∃ c, e.call = some c ∧ c.info = info) ∨ e.exit.isSome) := by
   rcases table_cases entry mem with ⟨_, eq⟩ | mem | ⟨_, _, _, eq⟩ | ⟨e, he, mem⟩ | ⟨q, part, _, found, mem⟩ |
     ⟨t, r, found, eq⟩ | ⟨e, he, ⟨_, _, _, _, eq⟩ | ⟨_, _, _, eq⟩⟩
   · cases eq
@@ -356,7 +357,7 @@ theorem continuation_edge {sig : EntrySig σ} (entry : sp.entry f = some sig) {y
       rcases chain_kinds f (sp.localInvariant f) _ _ _ _ _ _ _ mem with h | ⟨_, _, _, _, eq⟩
       · have same := congrArg Prod.snd (List.mem_singleton.1 h)
         simp only [Into.continuation.injEq] at same
-        exact ⟨same.1, .inl rfl⟩
+        exact ⟨same.1, .inl ⟨c, rfl, same.2.2.1.symm⟩⟩
       · cases eq
   · obtain ⟨_, _, _, _, _, shape, _⟩ := headerPart_whole found
     rw [shape] at mem
