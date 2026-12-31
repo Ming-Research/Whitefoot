@@ -118,40 +118,6 @@ theorem prepared_posts_typed {info : CallInfo σ} {s t : State σ} {w : SValuati
   obtain ⟨x, ty, held, good⟩ := selected c member u used b y time mapped whole
   exact ⟨x, ty, held.kept_in ws.wellFormed wt.wellFormed grow.mem kept, good⟩
 
-open ContractMeasures in
-private theorem number_nil : ∀ x, number [] x = x
-  | .add a b => by simp only [number, number_nil a, number_nil b]
-  | .sub a b => by simp only [number, number_nil a, number_nil b]
-  | .mul a b => by simp only [number, number_nil a, number_nil b]
-  | .measure .. | .lit .. | .flt .. | .name .. | .entry .. => rfl
-  | .field .. | .payload .. | .index .. | .deref .. | .row .. => rfl
-
-open ContractMeasures in
-private theorem relation_nil : ∀ r, relation [] r = r
-  | .truth1 _ a => by rw [relation, relation_nil a]
-  | .truth2 _ a b => by simp only [relation, relation_nil a, relation_nil b]
-  | .cmp .. => by simp only [relation, number_nil]
-  | .paired .. => by simp only [relation, number_nil]
-  | .defined .. | .isV .. | .unchanged .. | .bare .. => rfl
-
-private theorem post_nil (s : State σ) (id : String) (c : Stated) (m : ReadMap)
-    (route : Option (String × String)) :
-    ContractMeasures.addPost s [] id c m route = s.addMapped id c m .call route := by
-  unfold ContractMeasures.addPost State.addMapped
-  cases c.checkedValues σ m (route.toList.map Prod.fst) with
-  | none => rfl
-  | some body =>
-    cases body with
-    | range => rfl
-    | rel r => simp only [ContractMeasures.stated, relation_nil]
-
-private theorem posts_nil (st : State σ) (info : CallInfo σ) :
-    ContractMeasures.posts (callReadMap σ st info).1 info (callReadMap σ st info).2 [] =
-      callContinuation σ st info := by
-  unfold ContractMeasures.posts callContinuation
-  cases callReadMap σ st info
-  simp only [post_nil]
-
 /-- Keep the actual write and clause supplies with the typed continuation. -/
 theorem call_measure_inputs {st : State σ} {info : CallInfo σ} {a a' : ArrivalAt σ}
     {v : SValuation} {prior : SValuation → Prop} {params : List (RootEntry σ.toRelSetting)}
@@ -174,7 +140,7 @@ theorem call_measure_inputs {st : State σ} {info : CallInfo σ} {a a' : Arrival
       FromCall st info a a' result.held prior w ∧ KeepsInputs st v w ∧
       CoversUnder σ (callContinuation σ st info) a' w ∧ MeasuresTyped σ (callContinuation σ st info) w :=
 by
-  obtain ⟨w, ⟨nodes, keep, sub, facts, delivery⟩, fromCall, raw, writes, selected⟩ :=
+  obtain ⟨w, ⟨keep, sub, observed, facts, delivery⟩, fromCall, raw, writes, _⟩ :=
     call_batches laws wf formed input covered returned args res posts invs
   refine ⟨w, writes, fromCall, keep, raw, ?_⟩
   let s := (callReadMap σ st info).1
@@ -190,21 +156,13 @@ by
   have clauses : info.clausesFormed = true := by
     simp only [CallInfo.formedIn, Bool.and_eq_true] at formed
     exact formed.2.1
-  have deliver : ∀ t bs, ContractMeasures.Prepared s m st.rootVer
-      (info.returnClauses.flatMap fun p => p.1.readUses) (t, bs) → WF t →
-      MeasuresTyped σ (ContractMeasures.posts t info m bs) w := by
-    intro t bs prepared wt
-    obtain ⟨_, _, realized, agrees⟩ := delivery t bs prepared wt.wellFormed
-    refine prepared_posts_typed laws ws wt base clauses prepared realized agrees ?_
-    intro c member u used b y time mapped single
-    obtain ⟨x, ty, held, good⟩ := selected c member u used b y time mapped single
-    refine ⟨x, ty, ⟨?_, ?_⟩, good⟩
-    · rw [← show (callContinuation σ st info).nodes = s.nodes from nodes]
-      exact held.node
-    · rw [← evalAll_of_nodes w (show (callContinuation σ st info).nodes = s.nodes from nodes)]
-      exact held.content
-  rw [← posts_nil st info]
-  exact deliver s [] ⟨Grow.refl _, rfl, fun _ h => nomatch h⟩ ws
+  let uses := info.returnClauses.flatMap fun p => p.1.readUses
+  let made := ContractMeasures.prepare s m st.rootVer uses
+  have prepared : ContractMeasures.Prepared s m st.rootVer uses (made.1, made.2) :=
+    ContractMeasures.prepare_spec laws s m st.rootVer uses
+  have wt : WF made.1 := (prepare_quiet laws ws m st.rootVer uses).2
+  obtain ⟨_, _, realized, agrees⟩ := delivery made.1 made.2 prepared wt.wellFormed
+  exact prepared_posts_typed laws ws wt base clauses prepared realized agrees observed
 
 theorem call_measures {st : State σ} {info : CallInfo σ} {a a' : ArrivalAt σ}
     {v : SValuation} {prior : SValuation → Prop} {params : List (RootEntry σ.toRelSetting)}

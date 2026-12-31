@@ -628,11 +628,11 @@ private def popTrace (separate : Bool) := do
   return (entryOK, ms.length, last.ended == some [Held.owned (OwnFixture.u 7)], stop,
     last.store.get? first == none)
 
-#guard [nullary, test false, test true].all fun p =>
+-- `pops` forwards `w` twice. Its own requirement gives the first removal's, and
+-- the first removal's postcondition the second's.
+#guard [nullary, test false, test true, pops].all fun p =>
   p.linked.any fun l => (p.refusals l (p.sym l)).isEmpty
 
-#guard pops.linked.any fun l => pops.refusals l (pops.sym l) ==
-  ["a requirement at [0].0 call is not derived", "a requirement at [1].0 call is not derived"]
 #print axioms frozen_rejected
 #print axioms no_creation_lists
 #print axioms stuck_entry

@@ -99,52 +99,8 @@ def declaredRegions (src : Source) (writes : Bool) (fn x : String) : List RowReg
 prelude payloads when the function has no explicit type signature table. -/
 def siteInput (src : Source) : ChapterInput :=
   let d := SiteTypes.read src
-<<<<<<< e0993632266df76b23fa75319961d169f105e75f
-  { d.base with Carried := Lifted MT, carries := d.byInstance }
-
-/-- The cells by which a run of the elements of an array or of another run is
-formed [REF-4]: the elements in the order of their offsets, one slot each. -/
-def siteRunCells : TypeCells MT where
-  copy _ := false
-  dropStatus _ := .unavailable
-  fields _ := []
-  variants _ := []
-  elem t := (elementOf? t).map MT.owned
-  window _ := false
-  subscript _ := directSubscript
-  rangeKind t := (elementOf? t).map fun _ => if isPagedRun t then .run else .contiguous
-  pageSize _ := 0
-  segmentExtent _ _ _ := none
-  segmented _ := false
-  handle _ := false
-  primitive t := (elementOf? t).isNone
-  scalar
-    | .owned (.int bits signed), v => v.isInt bits signed
-    | _, _ => false
-  releaseAction _ := false
-  word := .owned (.int 64 false)
-  size t := (arrayOf? t).map Prod.snd
-  noValue t := (runOf? t).isSome
-
-/-- What chapter 11 reads of a source: the second case's types, the runs of
-their elements, and the effect rows the source's functions declare. -/
-def siteStateSetting (src : Source) : StateSetting :=
-  let d := SiteTypes.read src
-  let σ := siteRelSetting src
-  { secondCaseStateSetting with
-    toRelSetting := σ
-    listedLayout := fun
-      | .owned (.run paged e) => some ⟨d.cellsOf.listedRunLayout paged e⟩
-      | _ => none
-    theoryContra := ObligationProblem.contra σ
-    theorySup := ObligationProblem.sup σ
-    carriedClause := Lifted.clause
-    typed := if d.signatures.isEmpty then secondCaseTyped else d.cellsOf.typed
-    partSteps := if d.signatures.isEmpty then fun _ => [] else d.cellsOf.partSteps
-=======
   { d.cellsOf with
     carries := d.byInstance
->>>>>>> de7dcff8b2
     partDepth := src.decls.foldl (fun n t => n + t.tokens.length) 0
     rowOp := fun fn => (src.linked.lookup fn).bind (·.operation)
     rowRefs := fun fn => ((src.linked.lookup fn).map fun decl =>

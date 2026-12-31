@@ -163,4 +163,120 @@ theorem prepare_wf (laws : StateLaws σ) {st : State σ} (wf : WF st)
       · contradiction
     exact prior.trans (checkedBase_wf laws prior.2 value indices checked)
 
+/-! ## The nodes preparation adds -/
+
+/-- What a private node of a returned measure is: the selected value, a
+snapshot of the observation, a part of that snapshot or the checked measure. -/
+inductive PrivateKind (st : State σ) : NodeKind → Prop where
+  | selected (selection : RefSelection) (reads : List RefRead) :
+    PrivateKind st (.val (State.refReadValue selection reads))
+  | snapshot (y : String) (seen : ObservedValue st y) : PrivateKind st (.ver (.value y))
+  | part (ver : String) (path : SPath) : PrivateKind st (.val (.read ver path))
+  | checked (x y m : String) : PrivateKind st (.val (.checkedMeasure x y m))
+
+private theorem measureSource_value {st : State σ} {versions : String → Option String} {ref label : String}
+    {suffix : SPath} {ty : σ.Ty} {sv : SVal} (source : st.measureSource versions ref suffix label = some (ty, sv)) :
+    ∃ selection reads, sv = State.refReadValue selection reads := by
+  unfold State.measureSource at source
+  obtain ⟨_, _, rest⟩ := Option.bind_eq_some_iff.1 source
+  obtain ⟨_, _, rest⟩ := Option.bind_eq_some_iff.1 rest
+  obtain ⟨⟨sel, targets⟩, _, rest⟩ := Option.bind_eq_some_iff.1 rest
+  obtain ⟨_, _, rest⟩ := Option.bind_eq_some_iff.1 rest
+  obtain ⟨reads, _, rest⟩ := Option.bind_eq_some_iff.1 rest
+  obtain ⟨_, _, result⟩ := Option.bind_eq_some_iff.1 rest
+  cases Option.some.inj result
+  exact ⟨sel, reads, rfl⟩
+
+private theorem inputKey_observed {st : State σ} {actual input : String}
+    (key : inputKey st actual = some input) : ObservedValue st actual := by
+  unfold inputKey at key
+  split at key
+  · next found =>
+    obtain ⟨mem, named⟩ := node?_mem found
+    exact ⟨_, mem, named, fun _ h => by cases h⟩
+  · next found =>
+    obtain ⟨mem, named⟩ := node?_mem found
+    exact ⟨_, mem, named, fun _ h => by cases h⟩
+  · next found =>
+    obtain ⟨mem, named⟩ := node?_mem found
+    exact ⟨_, mem, named, fun _ h => by cases h⟩
+  · contradiction
+
+theorem privateNode_keeps (st : State σ) (hint : String) (kind : NodeKind) (ty : σ.Ty) :
+    ∀ n ∈ st.nodes, n ∈ (st.privateNode hint kind ty).1.nodes := by
+  unfold State.privateNode
+  split
+  · exact fun _ h => h
+  · exact addNode_keeps _ _ _ _
+
+section Relation
+
+variable {R : State σ → State σ → Prop} (refl : ∀ s, R s s) (trans : ∀ {a b c}, R a b → R b c → R a c)
+  (node : ∀ (s : State σ) hint kind ty, PrivateKind s kind → R s (s.privateNode hint kind ty).1)
+
+include refl trans node
+
+private theorem checkedBase_rel {st t : State σ} {versions : String → Option String}
+    {ref actual label k : String} {suffix : SPath} (seen : ObservedValue st actual)
+    (made : st.checkedBase versions ref actual suffix label = some (t, k)) : R st t := by
+  unfold State.checkedBase at made
+  obtain ⟨⟨ty, sv⟩, source, made⟩ := Option.bind_eq_some_iff.1 made
+  obtain ⟨base, _, made⟩ := Option.bind_eq_some_iff.1 made
+  obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.1 made
+  obtain ⟨_, _, result⟩ := Option.bind_eq_some_iff.1 made
+  obtain ⟨selection, reads, eq⟩ := measureSource_value source
+  let path := suffix.canonical st.canon
+  let sel := st.privateNode ("selected for " ++ actual) (.val sv) ty
+  have first : R st sel.1 := node st _ (.val sv) ty (by rw [eq]; exact .selected selection reads)
+  have still : ObservedValue sel.1 actual := seen.mono (privateNode_keeps st _ _ _)
+  let obs := if path.isEmpty then (sel.1, actual) else
+    let (u, ver) := sel.1.privateNode ("snapshot of " ++ actual) (.ver (.value actual)) base
+    u.privateOperand ("part of " ++ actual) (.read ver path) ty
+  have middle : R sel.1 obs.1 := by
+    unfold obs
+    split
+    · exact refl _
+    · let snap := sel.1.privateNode ("snapshot of " ++ actual) (.ver (.value actual)) base
+      exact trans (node sel.1 ("snapshot of " ++ actual) (.ver (.value actual)) base (.snapshot actual still))
+        (node snap.1 ("part of " ++ actual) (.val (.read snap.2 path)) ty (.part snap.2 path))
+  have out : obs.1.privateNode ("checked " ++ label ++ " of " ++ actual)
+      (.val (.checkedMeasure obs.2 sel.2 label)) ty = (t, k) := Option.some.inj result
+  have last := node obs.1 ("checked " ++ label ++ " of " ++ actual)
+    (.val (.checkedMeasure obs.2 sel.2 label)) ty (.checked obs.2 sel.2 label)
+  rw [out] at last
+  exact trans first (trans middle last)
+
+/-- Preparation is a sequence of additions of private nodes, so it has every
+reflexive and transitive relation that each such addition has. -/
+theorem prepare_rel (st : State σ) (m : ReadMap) (versions : String → Option String) (uses : List ReadUse) :
+    R st (prepare st m versions uses).1 := by
+  unfold prepare
+  refine foldl_inv (fun acc : State σ × List Binding => R st acc.1) (g := step m versions) uses ?_ (st, []) (refl st)
+  intro acc u _ prior
+  unfold step
+  cases made : prepareOne acc.1 m versions u with
+  | none => exact prior
+  | some pair =>
+    obtain ⟨s, b⟩ := pair
+    obtain ⟨_, _, actual, _, _, _, _, ⟨_, key, _⟩, _, _, _, _, _, _, _, _, _, checked⟩ := prepareOne_spec made
+    exact trans prior (checkedBase_rel refl trans node (inputKey_observed key) checked)
+
+end Relation
+
+private theorem privateNode_quiet (st : State σ) (hint : String) (kind : NodeKind) (ty : σ.Ty)
+    (own : PrivateKind st kind) : Quiet st (st.privateNode hint kind ty).1 := by
+  unfold State.privateNode
+  split
+  · exact Quiet.refl st
+  · cases own with
+    | selected => exact addNode_quiet st _ _ ty
+    | snapshot _ seen => exact addSnapshot_quiet st _ ty seen
+    | part => exact addNode_quiet st _ _ ty
+    | checked => exact addNode_quiet st _ _ ty
+
+theorem prepare_quiet (laws : StateLaws σ) {st : State σ} (wf : WF st)
+    (m : ReadMap) (versions : String → Option String) (uses : List ReadUse) :
+    QuietWF st (prepare st m versions uses).1 :=
+  ⟨prepare_rel (R := Quiet) Quiet.refl Quiet.trans privateNode_quiet st m versions uses, (prepare_wf laws wf m versions uses).2⟩
+
 end Kernel.StateProof.Extend

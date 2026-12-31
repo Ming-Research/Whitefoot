@@ -347,20 +347,9 @@ def EntriesWord.inMap (w : EntriesWord) (v : Owned) : Bool :=
   | some (.keyed (.nil (.map true))) => v.at? [Layout.lengths, w.count] == some w.value
   | _ => false
 
-<<<<<<< e0993632266df76b23fa75319961d169f105e75f
-/-- Whether no value above the part at a path is a map. No step of a type
-leads through a map's entry: a type with elements holds them in a sequence
-[TYPE-12]. -/
-=======
-/-- The number of parts of a value. -/
-def Owned.partCount : Owned → Nat
-  | .agg _ _ ps => ps.length
-  | _ => 0
-
 /-- Whether the path avoids descending through keyed storage. Ordinary integer
 subscripts in `walkPath` select sequence elements [TYPE-12]. A map entry has a
 separate physical slot step in `TypeStep.entry`. -/
->>>>>>> de7dcff8b2
 def Owned.unmapped (w : Owned) (q : Path) : Bool :=
   (List.range q.length).all fun i =>
     match w.at? (q.take i) with

@@ -5611,8 +5611,8 @@ example (r : Bool) :
 
 /-! ### The two statements piece 9 composes, on real-shaped calls
 
-`CallWritesCovered` (piece 9a) and `CallReadMapAgrees` (piece 9b) are
-premises of `callContinuationCovered_of`. Their computable conclusions are
+`callContinuationCovered` composes `CallWritesCovered` (piece 9a) and
+`CallReadMapAgrees` (piece 9b). Their computable conclusions are
 checked here on `nested`, which writes through `q` at the site `inner`, and
 on `readOnly`, which writes nothing and whose postcondition reads `arg^`.
 Each check has a control: a wrong value of the new input is rejected.

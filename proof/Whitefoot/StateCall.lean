@@ -266,14 +266,15 @@ new version of each referent the call writes in place of a read at the exit
 [MSR-3], a routed postcondition holding where its result holds its variant,
 then each type invariant REL-3 gives as a postcondition, read as one over
 the result or the referent its binder names. Multiple ordinary header
-paths use a private observation of the selected argument. -/
+paths use a private observation of the selected argument. Only a measure of
+such an observation reads the measure of the version selected at its own time
+(`ContractMeasures.prepare`): an entry read the version before the writes, an
+exit read the one after them. -/
 def callContinuation (σ : StateSetting) (st : State σ) (info : CallInfo σ) : State σ :=
-  let (st, m) := callReadMap σ st info
-  let st := info.contract.ensures.zipIdx.foldl (fun (st : State σ) (e, k) =>
-    let (body, tag) := e.atResult info.contract.result
-    st.addMapped s!"{info.site} postcondition {k}" body m .call (tag.map fun v => (info.result, v))) st
-  info.carriedPosts.zipIdx.foldl (fun (st : State σ) (s, k) =>
-    st.addMapped s!"{info.site} invariant {k}" s m .call) st
+  let read := callReadMap σ st info
+  let prepared := ContractMeasures.prepare read.1 read.2 st.rootVer
+    (info.returnClauses.flatMap fun p => p.1.readUses)
+  ContractMeasures.posts prepared.1 info read.2 prepared.2
 
 /-- Check a routed clause where it was written. Replacing its binders
 by payload paths at the call can increase the size of the expression. -/

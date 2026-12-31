@@ -504,15 +504,39 @@ theorem keepsNames_callReadMap (st : State σ) (info : CallInfo σ) : KeepsNames
     · exact keepsNames_mapSelections _ _ _ _ _ _ _ _
     · exact keepsNames_mapAlternatives _ _ _ _ _
 
-theorem keepsNames_call (st : State σ) (info : CallInfo σ) : KeepsNames st (callContinuation σ st info) := by
-  unfold callContinuation
+theorem keepsNames_addPost (st : State σ) (bs : List ContractMeasures.Binding) (id : String) (s : Stated)
+    (m : ReadMap) (route : Option (String × String)) : KeepsNames st (ContractMeasures.addPost st bs id s m route) := by
+  unfold ContractMeasures.addPost
+  split
+  · exact keepsNames_addRead _ _ _ _ _ _
+  · exact .refl st
+
+theorem keepsNames_posts (st : State σ) (info : CallInfo σ) (m : ReadMap) (bs : List ContractMeasures.Binding) :
+    KeepsNames st (ContractMeasures.posts st info m bs) := by
+  unfold ContractMeasures.posts
   dsimp only
-  refine (keepsNames_callReadMap st info).trans (KeepsNames.trans (keepsNames_foldl (fun s a => ?_) _ _)
-    (keepsNames_foldl (fun s a => ?_) _ _))
+  refine KeepsNames.trans (keepsNames_foldl (fun s a => ?_) _ _) (keepsNames_foldl (fun s a => ?_) _ _)
   · obtain ⟨e, k⟩ := a
-    exact keepsNames_addMapped _ _ _ _ _ _
+    exact keepsNames_addPost _ _ _ _ _ _
   · obtain ⟨c, k⟩ := a
-    exact keepsNames_addMapped _ _ _ _ _ _
+    exact keepsNames_addPost _ _ _ _ _ _
+
+theorem keepsNames_prepare (st : State σ) (m : ReadMap) (versions : String → Option String) (uses : List ReadUse) :
+    KeepsNames st (ContractMeasures.prepare st m versions uses).1 := by
+  refine Extend.prepare_rel (R := KeepsNames) KeepsNames.refl KeepsNames.trans (fun s hint kind ty _ => ?_) st m versions uses
+  unfold State.privateNode
+  split
+  · exact .refl s
+  · exact keepsNames_addNode _ _ _ _
+
+/-- The clauses keep what the names of the state they are read in stand for. -/
+theorem keepsNames_clauses (st : State σ) (info : CallInfo σ) :
+    KeepsNames (callReadMap σ st info).1 (callContinuation σ st info) :=
+  (keepsNames_prepare (callReadMap σ st info).1 (callReadMap σ st info).2 st.rootVer
+    (info.returnClauses.flatMap fun p => p.1.readUses)).trans (keepsNames_posts _ info (callReadMap σ st info).2 _)
+
+theorem keepsNames_call (st : State σ) (info : CallInfo σ) : KeepsNames st (callContinuation σ st info) :=
+  (keepsNames_callReadMap st info).trans (keepsNames_clauses st info)
 
 /-! ## A join -/
 

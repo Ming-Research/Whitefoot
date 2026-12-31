@@ -670,7 +670,7 @@ theorem return_route {origin baseState initial : State σ} {info : CallInfo σ}
     {moment : Bool} {ref actual : String} {q : Place} {ks : List Place} {base : σ.Ty}
     {u : ReadUse} {m : ReadMap}
     (C : Around origin baseState st v w entry (fun a => if a then before else after))
-    (formed : Formed info origin) (args : ReturnArgs σ origin info v params)
+    (formed : CallReads.Formed info origin) (args : ReturnArgs σ origin info v params)
     (resultName : result.name = info.contract.result)
     (sources : CallReadSources σ origin info v (returnFrame σ params result before after history))
     (prior : Grow baseState initial)
@@ -687,7 +687,7 @@ theorem return_route {origin baseState initial : State σ} {info : CallInfo σ}
     (callRefs origin info) initial (startMap origin info)
   rw [fold] at names keep
   have listed : u.root ∈ (callRefs origin info).map (·.1) := by
-    by_contra absent
+    refine Classical.byContradiction fun absent => ?_
     obtain ⟨cur, old, _⟩ := keep _ absent
     obtain ⟨_, leg, _⟩ := mapped_selection time mapped
     change m.deref u.root = none at cur

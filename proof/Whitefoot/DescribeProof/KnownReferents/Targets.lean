@@ -678,15 +678,40 @@ theorem stores_callReadMap (st : State σ) (info : CallInfo σ) : Stores A st (c
     · exact stores_mapSelections _ _ _ _ _ _ _ _
     · exact stores_mapAlternatives _ _ _ _ _
 
-theorem stores_call (st : State σ) (info : CallInfo σ) : Stores A st (callContinuation σ st info) := by
-  unfold callContinuation
+theorem stores_addPost (st : State σ) (bs : List ContractMeasures.Binding) (id : String) (s : Stated)
+    (m : ReadMap) (route : Option (String × String)) :
+    Stores A st (ContractMeasures.addPost st bs id s m route) := by
+  unfold ContractMeasures.addPost
+  split
+  · exact stores_addRead _ _ _ _ _ _
+  · exact .refl st
+
+theorem stores_posts (st : State σ) (info : CallInfo σ) (m : ReadMap) (bs : List ContractMeasures.Binding) :
+    Stores A st (ContractMeasures.posts st info m bs) := by
+  unfold ContractMeasures.posts
   dsimp only
-  refine (stores_callReadMap st info).trans (Stores.trans (stores_foldl _ _ fun s a _ => ?_)
-    (stores_foldl _ _ fun s a _ => ?_))
+  refine Stores.trans (stores_foldl _ _ fun s a _ => ?_) (stores_foldl _ _ fun s a _ => ?_)
   · obtain ⟨e, k⟩ := a
-    exact stores_addMapped _ _ _ _ _ _
+    exact stores_addPost _ _ _ _ _ _
   · obtain ⟨c, k⟩ := a
-    exact stores_addMapped _ _ _ _ _ _
+    exact stores_addPost _ _ _ _ _ _
+
+/-- The private operands of a returned measure are no references. -/
+theorem stores_prepare (st : State σ) (m : ReadMap) (versions : String → Option String) (uses : List ReadUse) :
+    Stores A st (ContractMeasures.prepare st m versions uses).1 := by
+  refine Extend.prepare_rel (R := Stores A) Stores.refl Stores.trans (fun s hint kind ty own => ?_) st m versions uses
+  have plain : targetsIn kind = [] := by
+    cases own with
+    | selected selection reads => exact refReadValue_plain selection reads
+    | snapshot | part | checked => rfl
+  unfold State.privateNode
+  split
+  · exact .refl s
+  · exact stores_plain _ _ _ _ plain
+
+theorem stores_call (st : State σ) (info : CallInfo σ) : Stores A st (callContinuation σ st info) :=
+  (stores_callReadMap st info).trans ((stores_prepare (callReadMap σ st info).1 (callReadMap σ st info).2 st.rootVer
+    (info.returnClauses.flatMap fun p => p.1.readUses)).trans (stores_posts _ info (callReadMap σ st info).2 _))
 
 /-! ## A loop's header -/
 
