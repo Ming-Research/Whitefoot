@@ -17,13 +17,14 @@ variable {σ : StateSetting} {st : State σ} {info : CallInfo σ} {v : SValuatio
   {alive : String → Prop} {last : Store}
 
 /-- Only compare a measure when no other write to the same parameter
-covers a strict ancestor. The comparison concerns the actual place at
-the end of the call, independently of the supplied version. -/
+covers a strict ancestor, and only under the entry that a written region
+goes by to what the call wrote. The comparison concerns the actual place
+at the end of the call, independently of the supplied version. -/
 def MeasuresKeptAtReturn (row : List RowEntry) (st : State σ) (info : CallInfo σ)
     (v : SValuation) (a : ArrivalAt σ) (last : Store) : Prop :=
   ∀ r d z keys, st.formal? r = some d → a.capture d = some (.ref z keys) →
     ∀ e ∈ row, e.cat = .writes → e.path.param = d.parameter →
-      (∃ i, RowStep.measure i ∈ e.path.steps) →
+      (∃ i, RowStep.measure i ∈ e.path.steps) → WrittenCut σ st a r d z e.path.steps →
       (∀ other ∈ row, other.cat = .writes → other.path.param = d.parameter →
         other.path.below <+: e.path.below → other.path.below = e.path.below) →
       ∀ p, (r, p) ∈ callPlaces σ st info v a.store → (z.below e.path.below).covers p = true →
@@ -78,7 +79,7 @@ theorem RowStart.return_writes (S : RowStart known body act st a) (laws : StateL
     rw [ver] at value
     rcases S.field_or_measure laws selected formed cover ret formal cap root type
         (by rw [mode]; rfl) ver value ⟨y, actual, ok⟩ actual written first diff with
-      typed | ⟨e, he, write, param, pre, measured, isolated⟩
+      typed | ⟨e, he, write, param, pre, measured, selected, isolated⟩
     · exact typed
     obtain ⟨p, listed, physical, below⟩ := S.written_path laws selected formed cover ret formal cap root type written
     have over : (z.below e.path.below).covers p = true := by
@@ -92,7 +93,7 @@ theorem RowStart.return_writes (S : RowStart known body act st a) (laws : StateL
     have stored := content_placeOf b.store physical
     rw [actual, Option.bind_some] at stored
     exact (show w.at? x = ownedAt a.store p from below.window value.agrees).trans
-      ((kept r d z keys formal cap e he write param measured isolated p listed over).trans (by
+      ((kept r d z keys formal cap e he write param measured selected isolated p listed over).trans (by
         rw [stored, ownedAt_eq, ownedAt_eq]
         exact congrArg ownedOf (endStore (r, p) listed).symm))
 

@@ -2797,6 +2797,8 @@ public import Whitefoot.DescribeProof.ReferentVersions.UseTraces
 public import Whitefoot.DescribeProof.ReferentVersions.LocalEdits
 public import Whitefoot.DescribeProof.ReferentVersions.Ended
 public import Whitefoot.DescribeProof.ReferentVersions.CallValidity
+public import Whitefoot.DescribeProof.ReferentVersions.WrittenMeasures
+public import Whitefoot.DescribeProof.ReferentVersions.CallRuns
 public import Whitefoot.DescribeProof.ReferentVersions.Occupied
 public import Whitefoot.DescribeProof.ReferentVersions.Remaining
 public import Whitefoot.DescribeProof.Expressions.ObservedMeasures

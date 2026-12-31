@@ -48,7 +48,7 @@ theorem RowStart.measures_at_call {R : Reader} {src : SourceProgram} {w : Witnes
           ∃ b u, RowEdit.addressTy (R.cells src) a.entry rt c = some b ∧ (R.cells src).elem b = some u) ∧
         ownedAt a.store (c.below [j]) = ownedAt made.store (c.below [j])) :
     MeasuresKeptAtReturn body.row (st.applyAll pre) info v a atEnd.store := by
-  intro r d z keys formal cap e mem write param measured isolated p listed below
+  intro r d z keys formal cap e mem write param measured _ isolated p listed below
   have refs : info.refs ≠ [] := by
     intro empty
     rw [InPlaceCalls.places_none (st := st.applyAll pre) empty] at listed

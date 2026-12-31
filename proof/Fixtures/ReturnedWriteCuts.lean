@@ -9,12 +9,21 @@ import Whitefoot.DescribeProof.ReferentVersions.ReturnedPaths
 import Whitefoot.DescribeProof.ReferentVersions.ChangedPaths
 import Whitefoot.DescribeProof.ReferentVersions.ChangedRanges
 import Whitefoot.DescribeProof.ReferentVersions.OrdinaryReturns
+import Whitefoot.DescribeProof.ReferentVersions.CallRuns
 
 /-! # A call's writes under the caller's typed cuts (#2263) -/
 
 namespace ReturnedWriteCuts
 
 open Kernel Kernel.ReferentVersions Kernel.DescribeProof Kernel.StateProof Kernel.StateProof.CallWrites
+
+example : CallWritesUnderCuts := callWritesUnderCuts
+
+#print axioms callWritesUnderCuts
+#print axioms called_physical
+#print axioms called_spots
+#print axioms called_there
+#print axioms RowStart.measures_kept
 
 -- Apply both parts at the same argument arrival. Projected writes do
 -- not require validity of the parameter holder after the call.

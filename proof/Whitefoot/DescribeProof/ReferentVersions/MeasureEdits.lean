@@ -59,7 +59,7 @@ theorem RowStart.measures_of_typed_edits {σ : StateSetting} {st : State σ} {in
       ∃ p value ty, s.put p value = some t ∧ RowEdit.addressTy tc s rt p = some ty ∧
         ∃ q ∈ writeEntryPlaces a.entry body act, q.covers p = true) a.store last) :
     MeasuresKeptAtReturn body.row st info v a last := by
-  intro r d z keys formal cap e mem write param measured isolated p _ below
+  intro r d z keys formal cap e mem write param measured _ isolated p _ below
   obtain ⟨c, j, b, u, word, slot, addr, elem⟩ :=
     windows r d z keys formal cap e mem write param measured isolated
   have saved : a.entry.root? (.binding act (entryName e.path.param)) = some (.ref z keys) := by

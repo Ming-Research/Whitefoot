@@ -105,6 +105,42 @@ variable {m : Machine SourcePt} {prior ms : List (Machine SourcePt)}
   {s : StrandId} {act : ActId} {g : SourceFn} {body : Body R.BodyTy} {p : SPt}
   {a : ArrivalAt (R.setting src)} {inputs : SValuation → Prop}
 
+/-- **A call keeps what the parameters a row writes refer to typed.** -/
+theorem called_spots (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+    (free : RaceFreeRuns (R.started src start received) env) (so : DescribedSoFar (R := R) src env start received m prior)
+    (row : FnRow R w src g body) (hg : g ∈ (R.source src).fns) (name : p.fn = g.name) (within : ms <:+ m :: prior)
+    (filled : FilledAtSource R src env start received) (earlier : R.Traced src s act ms p a inputs)
+    {q : SPt} {a1 a2 : ArrivalAt (R.setting src)} {args : SValuation → Prop} {st : State (R.setting src)}
+    {pre post : List (Act (R.setting src))} {info : CallInfo (R.setting src)} {v : SValuation}
+    {params : List (RootEntry (R.setting src).toRelSetting)} {result : RootEntry (R.setting src).toRelSetting}
+    (ended : R.CallEnded src s act ms p q a a1 args a2)
+    (into : SymCode.into (R.symbolic src) q = .continuation p pre info post) (state : R.stateAt src p = some st)
+    (initial : RowStart (knownOf R src g) body act st a) (taken : ActsTaken (R.setting src) st pre a a1 inputs args)
+    (given : args v) (cover : CoversUnder (R.setting src) (st.applyAll pre) a1 v)
+    (returned : CallReturned (R.setting src) (st.applyAll pre) info v a1 a2 params result)
+    (spots : SpotsTyped R src g body act a) : SpotsTyped R src g body act a2 := by
+  have know := runsKnown covered acceptedCodeFormed h.static
+  obtain ⟨n, later, rfl⟩ := traced_some earlier
+  obtain ⟨listed, valid, call⟩ := call_transfer h.accepts h.reads into state
+  have first : (p, some st, pre ++ []) ∈ (R.symbolic src).transfers (R.derives src) := by
+    rw [List.append_nil]
+    exact listed
+  have old := spots_prefix h row initial hg name first taken
+    (fills_at (filled n later (so_at so within)) h.accepts h.reads h.laws hg name
+      (.standing s act state ⟨a, earlier, .inl rfl⟩) listed) spots v given cover
+  have S := initial.acts h.laws valid (known_along h hg first name).2 taken ⟨v, given⟩
+  have parented := parented_acts h.laws (Extend.wellFormed_iff.1 (know.states _ _ state)) valid
+    (states_parented h.accepts h.reads h.laws state)
+  have each := return_spots h covered free so.execution (ClauseReads.direct_before (h.lands free so.execution) covered so)
+    (callEnded_later within ended) into state taken given cover old.2
+    fun arg t rty x y tp writes refers named over => call_led S h.laws parented call
+      (row.selected h hg first name) cover returned
+      (fun _ _ formal => transfer_versions h.accepts h.reads h.laws first formal)
+      (referent_of h hg first name S) writes refers named over
+  unfold SpotsTyped
+  rw [returned.1.1]
+  exact spots_returned h.laws returned old.1 old.2 each
+
 /-- **What the parameters a row writes refer to is typed at every arrival** of the
 activation. -/
 theorem traced_spots (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
@@ -167,8 +203,7 @@ theorem traced_spots (h : DescribePremises w permits src env start received) (co
     obtain ⟨rule, made, eq⟩ := Option.map_eq_some_iff.mp (state_made know.formed.1 state)
     obtain ⟨_, _, formed⟩ := FormsProof.formed_nexts know.formed state
     subst eq
-    obtain ⟨n, later, rfl⟩ := traced_some earlier
-    have fills := filled n later (so_at so sub)
+    have spots := ih sub before
     cases back with
     | mk _ _ pre post info st _ _ _ _ _ _ _ params result into at_ taken ret entry posts invs rest =>
       rw [into] at made formed
@@ -180,27 +215,15 @@ theorem traced_spots (h : DescribePremises w permits src env start received) (co
         rw [List.append_nil]
         exact listed
       have initial := begins st at_
-      have acted := spots_prefix h row initial hg before first taken
-        (fills_at fills h.accepts h.reads h.laws hg before (.standing s act at_ ⟨a, earlier, .inl rfl⟩) listed)
-        (ih sub before)
       obtain ⟨_, ⟨v, hv, cov, _⟩, _⟩ := (unplaced_kept rest ⟨x, given⟩).1
       have S := initial.acts h.laws valid (known_along h hg first before).2 taken ⟨v, hv⟩
       have done := (ret v hv cov).1
       obtain ⟨kept, place, _⟩ := done.1
       have next := S.called h.laws call kept place
-      have old := acted v hv cov
-      have parented := parented_acts h.laws (Extend.wellFormed_iff.1 (know.states _ _ at_)) valid
-        (states_parented h.accepts h.reads h.laws at_)
-      have each := return_spots h covered free so.execution (ClauseReads.direct_before (h.lands free so.execution) covered so)
-        (callEnded_later sub ended) into at_ taken hv cov old.2
-        fun arg t rty x y tp writes refers named over => call_led S h.laws parented call
-          (row.selected h hg first before) cov done
-          (fun _ _ formal => transfer_versions h.accepts h.reads h.laws first formal)
-          (referent_of h hg first before S) writes refers named over
-      have passed : SpotsTyped R src g body act a2 := by
-        unfold SpotsTyped
-        rw [kept]
-        exact spots_returned h.laws done old.1 old.2 each
+      have passed := called_spots h covered free so row hg before sub filled earlier ended into at_ initial taken hv cov
+        done spots
+      obtain ⟨n, later, rfl⟩ := traced_some earlier
+      have fills := filled n later (so_at so sub)
       have posted := post_listed into at_
       exact spots_prefix (rest := []) h row next hg before (by rw [List.append_nil]; exact posted) rest
         (fills_at fills h.accepts h.reads h.laws hg before
@@ -219,8 +242,9 @@ theorem traced_spots (h : DescribePremises w permits src env start received) (co
 
 variable {st : State (R.setting src)} {v : SValuation} {r : String} {d : FormalReads} {ty : (R.setting src).Ty} {c : Held}
 
-/-- Such a parameter refers to values of its type. -/
-theorem SpotsTyped.there (spots : SpotsTyped R src g body act a) (laws : StateLaws (R.setting src))
+/-- Such a parameter refers to values of its type, at any arrival with the same entry. -/
+theorem SpotsTyped.there {b : ArrivalAt (R.setting src)} (spots : SpotsTyped R src g body act b)
+    (entry : b.entry = a.entry) (laws : StateLaws (R.setting src))
     (S : RowStart (knownOf R src g) body act st a) (cover : CoversUnder (R.setting src) st a v)
     (params : ∀ r d, st.formal? r = some d → ParameterRoot st d)
     (versions : ∀ r d, st.formal? r = some d → (st.rootVer r).isSome = true)
@@ -229,7 +253,7 @@ theorem SpotsTyped.there (spots : SpotsTyped R src g body act a) (laws : StateLa
     (formal : st.formal? r = some d) (type : st.tyOf (entryVerName r) = some ty)
     (content : contentIn (evalAll (R.setting src) v st) d.capture = some c)
     (written : ∃ e ∈ body.row, e.cat = .writes ∧ e.path.param = d.parameter ∧
-      (d.mode.isSome = true → e.path.steps = [])) : ReferentThere (R.setting src) a.store ty c := by
+      (d.mode.isSome = true → e.path.steps = [])) : ReferentThere (R.setting src) b.store ty c := by
   obtain ⟨ver, root⟩ := Option.isSome_iff_exists.mp (versions r d formal)
   have saved := (S.saved r d (S.formal formal)).trans (captured laws cover formal root (params r d formal) content)
   obtain ⟨_, _, agree⟩ := cover.2.2.2.1 (r, ver) (StateProof.mem_of_lookup _ root)
@@ -242,9 +266,10 @@ theorem SpotsTyped.there (spots : SpotsTyped R src g body act a) (laws : StateLa
   have mode := StateProof.Writes.capture_mode F.held
   obtain ⟨e, he, cat, param, bare⟩ := written
   have each : ∀ x tx, (x, tx) ∈ c.typedPlaces ty →
-      ∃ w, ownedAt a.store x = some w ∧ typedHeld (R.setting src) (.owned w) tx = true := by
+      ∃ w, ownedAt b.store x = some w ∧ typedHeld (R.setting src) (.owned w) tx = true := by
     intro x tx mem
-    obtain ⟨w, now, ok⟩ := spots.2 x tx ⟨r, d, ty, c, S.formal formal, types r d ver ty formal root F.verTy, saved,
+    obtain ⟨w, now, ok⟩ := spots.2 x tx ⟨r, d, ty, c, S.formal formal, types r d ver ty formal root F.verTy,
+      (by rw [entry]; exact saved),
       ⟨e, he, cat, param, fun range => bare (by rw [← mode]; exact range)⟩, mem⟩
     exact ⟨w, now, Bool.and_eq_true_iff.mpr ⟨inTypeRange_of_typed laws ok, ok⟩⟩
   have held := F.held
@@ -253,29 +278,29 @@ theorem SpotsTyped.there (spots : SpotsTyped R src g body act a) (laws : StateLa
   | ref z ks =>
     obtain ⟨w, now, ok⟩ := each z ty List.mem_cons_self
     exact ⟨w, now, ok⟩
-  | range b es ks =>
+  | range base es ks =>
     simp only [captureTyped, Bool.and_eq_true] at held
     obtain ⟨el, elem, all⟩ := (Option.any_eq_true _ _).1 held.2
-    exact ⟨projectRange a.store es, rfl, placesApart_nodup held.1.1.2,
+    exact ⟨projectRange b.store es, rfl, placesApart_nodup held.1.1.2,
       fun q hq => (Bool.and_eq_true_iff.1 (List.all_eq_true.1 all q hq)).1, el, elem,
       fun q hq => each q el (range_spot elem hq)⟩
 
-/-- **A parameter the function never assigns refers to values of its type while it is
-valid.** The binding holds what the activation was given, and its version there has the
-parameter's own type. -/
-theorem alive_there (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
-    (types : TypesReferents R src env start m prior) (trace : R.Traced src s act (m :: prior) p a inputs)
+/-- The binding of a parameter the function never assigns still holds what the activation
+was given, and its version there has the parameter's own type. -/
+theorem fixed_held (know : RunsKnown R src) (h : DescribePremises w permits src env start received)
     (name : p.fn = g.name) (state : R.stateAt src p = some st) {pre post : List (Act (R.setting src))}
     (listed : (p, some st, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src)) {b : ArrivalAt (R.setting src)}
-    {out : SValuation → Prop} (taken : ActsTaken (R.setting src) st pre a b inputs out) (given : out v)
-    (cover : CoversUnder (R.setting src) (st.applyAll pre) b v) (used : UsedIn R src g.name r) (valid : Unended b d)
+    (cover : CoversUnder (R.setting src) (st.applyAll pre) b v) (used : UsedIn R src g.name r)
     (formal : (st.applyAll pre).formal? r = some d) (type : (st.applyAll pre).tyOf (entryVerName r) = some ty)
     (content : contentIn (evalAll (R.setting src) v (st.applyAll pre)) d.capture = some c) :
-    ReferentThere (R.setting src) b.store ty c := by
-  have know := runsKnown covered acceptedCodeFormed h.static
+    referentBinding d.parameter = none ∧ (d.parameter, entryVerName d.parameter) ∈ (st.applyAll pre).roots ∧
+      (st.applyAll pre).formal? d.parameter = none ∧
+      contentIn (evalAll (R.setting src) v (st.applyAll pre)) (entryVerName d.parameter) = some c ∧
+      (st.applyAll pre).placesKnown (entryVerName d.parameter) = true ∧
+      ∃ t, (st.applyAll pre).tyOf (entryVerName d.parameter) = some t ∧ (R.setting src).referent t = some ty := by
   have use : FixedUse (R := R) (src := src) st pre r d :=
     SourceUse.fixed (p := p) (by unfold SourceUse; rw [name]; exact used) know h.accepts listed formal
-  obtain ⟨_, kept, _⟩ := use.roots pre [] (List.append_nil _).symm
+  obtain ⟨_, kept, plain⟩ := use.roots pre [] (List.append_nil _).symm
   obtain ⟨ver, root⟩ := Option.isSome_iff_exists.mp (transfer_versions h.accepts h.reads h.laws listed formal)
   obtain ⟨_, _, agree⟩ := cover.2.2.2.1 (r, ver) (StateProof.mem_of_lookup _ root)
   dsimp only at agree
@@ -288,11 +313,63 @@ theorem alive_there (h : DescribePremises w permits src env start received) (cov
   rw [FormsProof.actsFormed_append, Bool.and_eq_true] at formed
   obtain ⟨wf, sig, hf, nodes, known⟩ := (point_entry know p st state).acts h.laws formed.1
   obtain ⟨places, refers⟩ := formal_type_at h.laws hf wf cover nodes known r ver d ty root formal F.verTy
-  obtain ⟨t, declared, referent⟩ := Option.bind_eq_some_iff.1 refers
+  exact ⟨use.own, StateProof.mem_of_lookup _ kept, plain, F.parameter, places, Option.bind_eq_some_iff.1 refers⟩
+
+/-- **A parameter the function never assigns refers to values of its type while it is
+valid.** The binding holds what the activation was given (`fixed_held`). -/
+theorem alive_there (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+    (types : TypesReferents R src env start m prior) (trace : R.Traced src s act (m :: prior) p a inputs)
+    (name : p.fn = g.name) (state : R.stateAt src p = some st) {pre post : List (Act (R.setting src))}
+    (listed : (p, some st, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src)) {b : ArrivalAt (R.setting src)}
+    {out : SValuation → Prop} (taken : ActsTaken (R.setting src) st pre a b inputs out) (given : out v)
+    (cover : CoversUnder (R.setting src) (st.applyAll pre) b v) (used : UsedIn R src g.name r) (valid : Unended b d)
+    (formal : (st.applyAll pre).formal? r = some d) (type : (st.applyAll pre).tyOf (entryVerName r) = some ty)
+    (content : contentIn (evalAll (R.setting src) v (st.applyAll pre)) d.capture = some c) :
+    ReferentThere (R.setting src) b.store ty c := by
+  have know := runsKnown covered acceptedCodeFormed h.static
+  obtain ⟨_, kept, _, holds, places, t, declared, referent⟩ :=
+    fixed_held know h name state listed cover used formal type content
   unfold Unended at valid
   obtain ⟨q, place, live⟩ := (Option.any_eq_true _ _).1 valid
   exact types s act p a inputs ⟨a, trace, .inl rfl⟩ st (pre ++ post) pre post listed state rfl b out taken v given cover
-    d.parameter _ q c t ty (StateProof.mem_of_lookup _ kept) place live F.parameter declared referent places
+    d.parameter _ q c t ty kept place live holds declared referent places
+
+/-- **It refers to values of its type after a call too**, where it is valid on both sides:
+the call keeps what a valid reference of the caller refers to (`KeepsWays.returns`). -/
+theorem called_there (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+    (types : TypesReferents R src env start m prior) (ways : KeepsWays R src env start m prior)
+    (trace : R.Traced src s act (m :: prior) p a inputs) (name : p.fn = g.name) (state : R.stateAt src p = some st)
+    {q : SPt} {a1 a2 : ArrivalAt (R.setting src)} {args : SValuation → Prop}
+    {pre post : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    {params : List (RootEntry (R.setting src).toRelSetting)} {result : RootEntry (R.setting src).toRelSetting}
+    (ended : R.CallEnded src s act (m :: prior) p q a a1 args a2)
+    (into : SymCode.into (R.symbolic src) q = .continuation p pre info post)
+    (taken : ActsTaken (R.setting src) st pre a a1 inputs args)
+    (returned : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll pre) a1 v →
+      CallReturned (R.setting src) (st.applyAll pre) info v a1 a2 params result ∧
+        ReturnArgs (R.setting src) (st.applyAll pre) info v params)
+    (given : args v) (cover : CoversUnder (R.setting src) (st.applyAll pre) a1 v) (used : UsedIn R src g.name r)
+    (before : Unended a1 d) (after : Unended a2 d) (formal : (st.applyAll pre).formal? r = some d)
+    (type : (st.applyAll pre).tyOf (entryVerName r) = some ty)
+    (content : contentIn (evalAll (R.setting src) v (st.applyAll pre)) d.capture = some c) :
+    ReferentThere (R.setting src) a2.store ty c := by
+  have know := runsKnown covered acceptedCodeFormed h.static
+  have listed : (p, some st, pre ++ []) ∈ (R.symbolic src).transfers (R.derives src) := by
+    rw [List.append_nil]
+    exact (call_transfer h.accepts h.reads into state).1
+  have there := alive_there h covered types trace name state listed taken given cover used before formal type content
+  obtain ⟨own, kept, plain, holds, places, t, declared, referent⟩ :=
+    fixed_held know h name state listed cover used formal type content
+  have binding := DescribeProof.HeldReferences.call_binding h.reads ended into taken ⟨v, given, cover⟩ own
+  have stored := (DescribeProof.HeldReferences.ordinary_held cover kept plain binding).1.trans holds
+  have next : a2.place d.parameter = some (Place.binding act d.parameter) := by
+    rw [(returned v given cover).1.1.2.1]
+    exact binding
+  unfold Unended at before after
+  rw [binding] at before
+  rw [next] at after
+  exact (ways.returns s act p q a a1 a2 inputs args trace ended pre info post st into state taken params result returned
+    v given cover d.parameter _ c kept binding stored before after holds).2.1 places t ty declared referent there
 
 /-- **At each edge into a loop header the store holds values of their types** at what the
 parameters refer to that the header lists and the run follows. -/
@@ -341,7 +418,7 @@ theorem headersStored_of (written : WrittenReferentsThere) : EveryRun HeadersSto
       (.standing s id state ⟨a, trace, .inl rfl⟩) here)
     (traced_spots h covered free so filled (ways R w permits src env start received h free m prior so) row hg trace
       within name) v given cover
-  exact spots.there h.laws S cover (transfer_params h.accepts h.reads h.laws listed)
+  exact spots.there rfl h.laws S cover (transfer_params h.accepts h.reads h.laws listed)
     (fun _ _ formal => transfer_versions h.accepts h.reads h.laws listed formal)
     (referent_of h hg listed name S) formal type content written
 

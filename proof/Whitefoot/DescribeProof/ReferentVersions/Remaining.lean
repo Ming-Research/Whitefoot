@@ -50,8 +50,9 @@ def LoopsPassTheirEntry : Prop :=
 below what a parameter refers to finds it filled. -/
 def LoopHeadersUnderCuts : Prop := WrittenReferentsThere → EveryRun HeadersUnderCuts
 
-/-- What a call writes under a parameter is under the cuts of the row. -/
-def CallWritesUnderCuts : Prop := EveryRun CallsUnderCuts
+/-- What a call writes under a parameter is under the cuts of the row, where a write
+below what a parameter refers to finds it filled. -/
+def CallWritesUnderCuts : Prop := WrittenReferentsThere → EveryRun CallsUnderCuts
 
 /-- A parameter that ended before a call is not valid after it. -/
 def EndedStayEnded : Prop :=
@@ -89,7 +90,7 @@ theorem run_cuts {R : Reader} {w : Witness R} {permits : HostPermits} {src : Sou
     received h free m prior so s id g hg body row
   kept := ended covered acceptedCodeFormed roots ways selects refs R w permits src env start
     received h free m prior so s id g hg body row
-  returned := calls covered acceptedCodeFormed roots ways selects refs R w permits src env start
+  returned := calls written covered acceptedCodeFormed roots ways selects refs R w permits src env start
     received h free m prior so s id g hg body row
 
 /-- The version of the referent of each parameter the function never assigns has a

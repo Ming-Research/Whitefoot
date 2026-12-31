@@ -153,6 +153,32 @@ theorem FnRow.selected_static (row : FnRow R w src g body) (h : StaticPremises w
   obtain ⟨_, _, region'⟩ := listed_at_entry h hg listed name node code view formal root type
   exact signature_entry same region' held member eval
 
+/-- The entry of the row for one written region at any positions, with the way it goes in
+the type of an ordinary parameter. -/
+theorem FnRow.written_routes (row : FnRow R w src g body) (h : StaticPremises w permits src env start received)
+    (hg : g ∈ (R.source src).fns) {p : SPt} {st : State (R.setting src)} {pre post : List (Act (R.setting src))}
+    (listed : (p, some st, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src)) (name : p.fn = g.name)
+    {r ver : String} {d : FormalReads} {ty : (R.setting src).Ty}
+    (formal : (st.applyAll pre).formal? r = some d) (root : (st.applyAll pre).rootVer r = some ver)
+    (type : (st.applyAll pre).tyOf ver = some ty) {region : RowRegion} (member : region ∈ d.writes)
+    {store : Store} {z : Place} {c : Held} (held : captureTyped (R.setting src) ty d.mode store z c = true)
+    (eval : Term → Option Int) :
+    ∃ t, (d.parameter, t, BindMode.ref) ∈ body.params ∧
+      ∃ e ∈ body.row, e.cat = .writes ∧ e.path.param = d.parameter ∧
+        CutSelects (R.setting src) ty c (region.region eval) e.path ∧
+        CutSelects (R.setting src) ty c (region.reached.region eval) e.path ∧
+        (d.mode = none →
+          RegionReads.Seen (R.setting src) (R.cells src) (RegionReads.Shaped (R.cells src)) (fun _ => some 0) (fun _ => 0)
+            ty (region.region eval) (e.path.steps.map (RowStep.toStepR (Ty := R.BodyTy))) ∧
+          ∃ ts, RegionReads.PathTyped (R.cells src) t ts ∧ e.path.steps.map (RowStep.toStepR (Ty := R.BodyTy)) <+: ts) := by
+  letI := R.bodyTypes src
+  obtain ⟨i, j, fn, b, n, o, node, code, view, same⟩ := row
+  obtain ⟨t, param, region'⟩ := listed_at_entry h hg listed name node code view formal root type
+  obtain ⟨e, mem, cat, named, cut, reached, route⟩ := signature_route same region' held member eval
+  refine ⟨t, param, e, mem, cat, named, cut, reached, fun mode => ?_⟩
+  obtain ⟨seen, ts, typed, pre, _⟩ := route mode
+  exact ⟨seen, ts, typed, pre⟩
+
 /-- The entry of the row for one written region, with the way it goes in the type of an
 ordinary parameter. -/
 theorem FnRow.written_route (row : FnRow R w src g body) (h : StaticPremises w permits src env start received)
@@ -168,13 +194,9 @@ theorem FnRow.written_route (row : FnRow R w src g body) (h : StaticPremises w p
         RegionReads.Seen (R.setting src) (R.cells src) (RegionReads.Shaped (R.cells src)) (fun _ => some 0) (fun _ => 0) ty
           (region.region fun _ => none) (e.path.steps.map (RowStep.toStepR (Ty := R.BodyTy))) ∧
         ∃ ts, RegionReads.PathTyped (R.cells src) t ts ∧ e.path.steps.map (RowStep.toStepR (Ty := R.BodyTy)) <+: ts) := by
-  letI := R.bodyTypes src
-  obtain ⟨i, j, fn, b, n, o, node, code, view, same⟩ := row
-  obtain ⟨t, param, region'⟩ := listed_at_entry h hg listed name node code view formal root type
-  obtain ⟨e, mem, cat, named, cut, _, route⟩ := signature_route same region' held member fun _ => none
-  refine ⟨e, mem, cat, named, cut, fun mode => ?_⟩
-  obtain ⟨seen, ts, typed, pre, _⟩ := route mode
-  exact ⟨t, param, seen, ts, typed, pre⟩
+  obtain ⟨t, param, e, mem, cat, named, cut, _, route⟩ :=
+    row.written_routes h hg listed name formal root type member held fun _ => none
+  exact ⟨e, mem, cat, named, cut, fun mode => ⟨t, param, route mode⟩⟩
 
 theorem FnRow.selected (row : FnRow R w src g body) (h : DescribePremises w permits src env start received)
     (hg : g ∈ (R.source src).fns) {p : SPt} {st : State (R.setting src)} {pre post : List (Act (R.setting src))}

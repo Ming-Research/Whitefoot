@@ -38,7 +38,7 @@ theorem MeasuresKeptAtReturn.of_enclosing {last : Store}
       ∃ other ∈ row, other.cat = .writes ∧ other.path.param = e.path.param ∧
         other.path.below <+: e.path.below ∧ other.path.below ≠ e.path.below) :
     MeasuresKeptAtReturn row st info v a last := by
-  intro r d z keys _ _ e mem write param measured isolated
+  intro r d z keys _ _ e mem write param measured _ isolated
   obtain ⟨i, step⟩ := measured
   obtain ⟨other, listed, cat, same, pre, strict⟩ := enclosing e mem write i step
   exact False.elim (strict (isolated other listed cat (same.trans param) pre))
@@ -84,7 +84,8 @@ theorem calls_of_stores : EveryRun fun R src s id fn row known used history =>
     CallsUnderCuts R src s id fn row known used history := by
   intro covered _ _ _ _ _ R w permits src env start received h free m prior so s id g hg body fn stores
     ms p a inputs within trace name q a1 args a2 ended pre post info st into state taken alive lasts before
-    params result v hv cover ret entry
+    params result each v hv cover
+  obtain ⟨ret, entry⟩ := each v hv cover
   have windows := fn.windowCuts h.static hg trace name into state taken v hv cover
   by_cases empty : callWrites (R.setting src) info (st.applyAll pre).canon = []
   · exact ReturnWrites.of_empty empty windows
@@ -187,7 +188,7 @@ theorem RowStart.stores_with_reads {α : Type} {body : Body α} {act : ActId}
     (facts : SelectionsWithReads σ body.row alive st info v a b last) :
     ReturnStoreFacts body.row alive st info v a b last := by
   have kept : MeasuresKeptAtReturn body.row st info v a last := by
-    intro r d z keys formal cap e mem write param measured isolated
+    intro r d z keys formal cap e mem write param measured _ isolated
     have tracked : Tracked body.row alive r d := tracked_row mem write param fun range => by
       obtain ⟨_, _, _, root, _⟩ := before r d formal
       rw [← captured_mode laws cover formal root (parameter_root (call_rooted formed) formal root) cap] at range

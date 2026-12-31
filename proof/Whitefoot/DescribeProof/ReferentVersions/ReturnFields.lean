@@ -230,8 +230,19 @@ theorem returned_field_cut {steps : List RowStep} {o : ObservationPath} {part : 
   rw [← same]
   exact (returned_cut_at laws value mode member write param same ⟨y, actual, last⟩ actual left right).1
 
+/-- The steps are ones a written region of the parameter goes by, in the store of the
+arrival, to a part that is no word read on the way. -/
+def WrittenCut (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) (r : String) (d : FormalReads) (z : Place)
+    (steps : List RowStep) : Prop :=
+  ∃ old ty, st.rootVer r = some old ∧ st.tyOf old = some ty ∧ ∃ region ∈ d.writes, ∃ part,
+    CutAt σ ty (region.reached.region (frozenIndex st a.entry (a.inputs d) d)) steps ∧
+    part ∈ observePath σ (fun x => frozenIndex st a.entry (a.inputs d) d (.name x))
+      (region.reached.region (frozenIndex st a.entry (a.inputs d) d)) [] ty (ownedAt a.store z) false ∧
+    part.support = false
+
 /-- The remaining case is an actual difference below a declaration
-naming a measure. The declaration is kept even in this case. -/
+naming a measure. The declaration is kept even in this case, with the
+written region that goes by it. -/
 theorem RowStart.field_or_measure {st : State σ} {info : CallInfo σ} {v : SValuation}
     {a b : ArrivalAt σ} {r old : String} {d : FormalReads} {z : Place} {keys : List Place}
     {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
@@ -251,7 +262,7 @@ theorem RowStart.field_or_measure {st : State σ} {info : CallInfo σ} {v : SVal
     (diff : w.at? q ≠ y.at? q) :
     (∃ cut, TypedCut σ body.row d ty (.ref z keys) w b.store cut ∧ cut <+: q) ∨
     ∃ e ∈ body.row, e.cat = .writes ∧ e.path.param = d.parameter ∧ e.path.below <+: q ∧
-      (∃ i, RowStep.measure i ∈ e.path.steps) ∧
+      (∃ i, RowStep.measure i ∈ e.path.steps) ∧ WrittenCut σ st a r d z e.path.steps ∧
       ∀ other ∈ body.row, other.cat = .writes → other.path.param = d.parameter →
         other.path.below <+: e.path.below → other.path.below = e.path.below := by
   have rooted := call_rooted formed
@@ -276,7 +287,8 @@ theorem RowStart.field_or_measure {st : State σ} {info : CallInfo σ} {v : SVal
   by_cases measured : ∃ i, RowStep.measure i ∈ e.path.steps
   · by_cases isolated : ∀ other ∈ body.row, other.cat = .writes → other.path.param = d.parameter →
         other.path.below <+: e.path.below → other.path.below = e.path.below
-    · exact Or.inr ⟨e, he, write, param, prefixPath, measured, isolated⟩
+    · exact Or.inr ⟨e, he, write, param, prefixPath, measured,
+        ⟨old, ty, root, type, region, inRow, part, staticCut, observed, terminal⟩, isolated⟩
     simp only [Classical.not_forall] at isolated
     obtain ⟨other, ho, writesOther, sameRoot, preOther, ne⟩ := isolated
     obtain ⟨xs, walk, clean, same⟩ := staticCut.shorter preOther ne

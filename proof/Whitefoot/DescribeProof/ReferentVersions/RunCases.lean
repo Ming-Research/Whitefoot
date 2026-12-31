@@ -112,9 +112,10 @@ def CallsUnderCuts (R : Reader) (src : SourceProgram) (s : StrandId) (id : ActId
     ∀ pre post info st, SymCode.into (R.symbolic src) q = .continuation p pre info post →
     R.stateAt src p = some st → ActsTaken (R.setting src) st pre a a1 prior args →
     ∀ alive, Lasting known used alive a2 → ValuesUnder row alive (st.applyAll pre) a1 args →
-    ∀ params result v, args v → CoversUnder (R.setting src) (st.applyAll pre) a1 v →
-    CallReturned (R.setting src) (st.applyAll pre) info v a1 a2 params result →
-    ReturnArgs (R.setting src) (st.applyAll pre) info v params →
+    ∀ params result, (∀ v, args v → CoversUnder (R.setting src) (st.applyAll pre) a1 v →
+      CallReturned (R.setting src) (st.applyAll pre) info v a1 a2 params result ∧
+        ReturnArgs (R.setting src) (st.applyAll pre) info v params) →
+    ∀ v, args v → CoversUnder (R.setting src) (st.applyAll pre) a1 v →
     ReturnWrites row alive (st.applyAll pre) info v a1 a2
 
 /-- What is left to show of a run of one activation: the entry a loop's back edge
@@ -181,8 +182,7 @@ theorem trace_cases (h : DescribePremises w permits src env start received) (cov
     obtain ⟨back, args_⟩ := ret v given cover
     exact ⟨back, args_, S.returned h.laws (row.selected h hg whole name) call cover back (before v given cover)
       (cuts.returned _ _ _ _ within trace name q a1 args a2 ended pre post info st into state taken
-        alive (lasts.back since) before params result v
-        given cover back args_)⟩
+        alive (lasts.back since) before params result ret v given cover)⟩
 
 /-- A transfer's origin is a point of an activation of one function, whose row
 its entry's check gives. -/
