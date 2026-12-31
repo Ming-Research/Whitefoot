@@ -100,7 +100,7 @@ theorem LoanLayered.takenAfter {ms : Nat → Machine P} {a n : Nat} {b : Loan} {
   obtain ⟨l, mem, last⟩ := loan.selected.1.path.chain.last
   have there : (ms a).liveAt o = true := last ▸ (loan.selected.1.path.links l mem).2
   have lead := access_leads (run.started (Nat.le_of_lt before)) move low hj kind
-    ((ov_covers_iff.mp under).1.symm.trans loan.root) there
+    ((ov_covers_iff.mp under).1.trans loan.root) there
   exact ⟨loan.selected.takenAfter run g before lead move,
     fun d hd u root => (loan.others d hd u root).takenAfter run g before lead move⟩
 

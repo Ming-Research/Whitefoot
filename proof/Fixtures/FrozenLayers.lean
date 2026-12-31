@@ -104,12 +104,12 @@ theorem layers_b : Layers code env views reading launched (launched.originOf X) 
 theorem no_layers_a {p : Place} (root : p.root = A.root) :
     ¬ Layers code env views reading launched (launched.originOf X) p := by
   intro layers
-  have covers : A.covers p = true := ov_covers_iff.mpr ⟨root.symm, List.nil_prefix⟩
+  have covers : A.covers p = true := ov_covers_iff.mpr ⟨root, List.nil_prefix⟩
   rcases layers site X Y xKey yKey site_occurs starts_x starts_y (by decide) List.mem_cons_self
     (List.mem_cons_of_mem _ List.mem_cons_self) (List.prefix_refl _) with ⟨a, own | ⟨_, listed⟩, cover⟩ | own | caller
-  · rw [(ov_covers_iff.mp cover).1, root] at own
+  · rw [← (ov_covers_iff.mp cover).1, root] at own
     exact Bool.false_ne_true own
-  · rw [(ov_covers_iff.mp cover).1, root] at listed
+  · rw [← (ov_covers_iff.mp cover).1, root] at listed
     simp only [show A.root.immutableB = false from rfl, Bool.false_eq_true, ↓reduceIte] at listed
     obtain ⟨u, mem, _⟩ := listed
     exact List.not_mem_nil (show u ∈ ([] : List (FootAccess Place)) from mem)

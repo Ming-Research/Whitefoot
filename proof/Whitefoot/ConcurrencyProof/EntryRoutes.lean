@@ -25,7 +25,7 @@ route shows. Neither race freedom nor an order of the events is used.
 
 namespace Kernel.FrozenBorrow
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {c : C} {env : Env} {m n : Machine P}
+variable {C P Ty : Type} [Code C P] {c : C} {env : Env} {m n : Machine P}
   {s : EntryStart} {ws : List Place} {ls : List Link} {o : ObjId} {b : Body Ty}
 
 /-- Each frozen object a reference argument reaches has a route from a binding

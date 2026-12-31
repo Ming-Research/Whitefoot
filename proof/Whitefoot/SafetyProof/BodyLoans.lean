@@ -117,7 +117,7 @@ theorem BodyLoans.row {prior rest : List Access} {a : Access} (loans : BodyLoans
     HandleSource (Order.Keeps u st.id) u st f prior a.place := by
   obtain ⟨reach, v, step, on⟩ := row.taken
   have kept : Order.Keeps u st.id o :=
-    loans.keeps entry reach (.step _ _ _ (.strand st.id) step on) last at_ ((ov_covers_iff.mp under).1.trans root)
+    loans.keeps entry reach (.step _ _ _ (.strand st.id) step on) last at_ ((ov_covers_iff.mp under).1.symm.trans root)
       fun _ ⟨_, _, uses⟩ => (uses st f).1 evs ctl row reads ⟨a, by rw [split]; simp, under⟩
   simp only [HandleSource, root] at live ⊢
   exact ⟨.inr kept, live⟩
@@ -131,7 +131,7 @@ theorem BodyLoans.guard {reads prior : List Access} {a : Access} {held : List Ob
     HandleSource (Order.Keeps u st.id) u { st with holding := held } f prior a.place := by
   obtain ⟨reach, v, step, on⟩ := test.taken
   have kept : Order.Keeps u st.id o :=
-    loans.keeps entry reach (.step _ _ _ (.strand st.id) step on) last at_ ((ov_covers_iff.mp under).1.trans root)
+    loans.keeps entry reach (.step _ _ _ (.strand st.id) step on) last at_ ((ov_covers_iff.mp under).1.symm.trans root)
       fun _ ⟨_, _, uses⟩ => (uses st f).2 reads test ⟨a, mem, under⟩
   simp only [HandleSource, root] at live ⊢
   exact ⟨.inr kept, live⟩
