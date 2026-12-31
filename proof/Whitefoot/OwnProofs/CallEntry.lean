@@ -4056,10 +4056,7 @@ theorem SeqRun.StepFrom.realizesRow {rest : List (Frame P)} {ctl : Control P} {f
     (hnode : R.nodeOf f.point = some (fn, j)) :
     stepRealizes R.tc (R.val m f) R.prog R.nodeOf R.pr fn j m.store f.act (rowStoreBefore R.code m st f) st.frames
       (.ok store evs ctl) = true := by
-  obtain ⟨_, _, hn, hreal⟩ := realizes_at h.1.1 (h.running hp hm hs)
-  rw [hnode] at hn
-  simp only [Option.some.injEq, Prod.mk.injEq] at hn
-  obtain ⟨rfl, rfl⟩ := hn
+  have hreal := realizes_at_node h.1.1 (h.running hp hm hs) hnode
   unfold Realized.result at hr
   rw [hr] at hreal
   exact hreal
