@@ -1016,7 +1016,7 @@ theorem laws : StateLaws secondCaseStateSetting where
     { layout := fun _ _ h => nomatch h
       take := fun _ _ _ h => nomatch h
       place := fun _ _ _ _ _ h => nomatch h
-      elements := ⟨fun _ _ => [], fun _ _ _ _ _ _ h => nomatch h, fun _ _ _ _ h => nomatch h⟩ }
+      elements := ⟨fun _ _ => [], (fun _ _ _ _ _ _ h => nomatch h), fun _ _ _ _ h => nomatch h⟩ }
   measure_present := measure_present
   equal_values := fun ty a b equality ta tb _ same => equal_values ty a b equality ta tb same
   same_ty := secondCase_same_ty

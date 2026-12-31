@@ -5,8 +5,8 @@ proof/Fixtures/RunLengths/06-passed-A.wf StateJudgmentsTesting
 proof/Fixtures/RunLengths/06-past-len-R.wf StateJudgmentsTesting
 proof/Fixtures/RunLengths/06-up-to-len-A.wf StateJudgmentsTesting
 proof/Fixtures/RunLengths/06-up-to-n-A.wf StateJudgmentsTesting
-proof/Fixtures/SelectedIndex.wf ComparedInputs SelectedIndex
-proof/Fixtures/SelectedJoin.wf ComparedInputs SelectedIndex
+proof/Fixtures/SelectedIndex.wf SelectedIndex
+proof/Fixtures/SelectedJoin.wf SelectedIndex
 proof/Whitefoot/ArrayRows.lean StuckOwners
 proof/Whitefoot/Forward.lean StuckOwners
 proof/Whitefoot/Interpreter.lean StuckOwners

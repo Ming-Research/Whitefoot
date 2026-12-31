@@ -723,7 +723,6 @@ import Fixtures.FormationCuts
 import Fixtures.SourceWaits
 import Fixtures.SelectionCuts
 import Fixtures.SelectedIndex
-import Fixtures.ComparedInputs
 import Fixtures.MemberJudgments
 import Fixtures.MemberSelection
 import Fixtures.ActualPlaces
