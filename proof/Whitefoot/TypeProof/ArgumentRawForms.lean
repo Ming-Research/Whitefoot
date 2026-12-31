@@ -1,12 +1,17 @@
-import Whitefoot.TypeProof.ArgumentConstForms
-import Whitefoot.TypeProof.ArgumentItems
-import Whitefoot.TypeProof.ArgumentReplay
+module
+
+public import Whitefoot.TypeProof.ArgumentConstForms
+public import Whitefoot.TypeProof.ArgumentItems
+public import Whitefoot.TypeProof.ArgumentReplay
 
 /-! # TYPE-8 for raw callback arguments
 
 Use the ordinal to choose the same judgment as writtenType8Faults.
 A callback outside the const interval uses its own site. In the
 interval the token walk covers each run even under another nominal. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ArgumentExpansion
 
@@ -106,7 +111,7 @@ end ConstForms
 
 open ConstForms (offset interval)
 
-private def outside (sc : NameScope) (rows : List (Point × Site × Modules.Path × Nat × Nat × TyW)) :=
+def outside (sc : NameScope) (rows : List (Point × Site × Modules.Path × Nat × Nat × TyW)) :=
   rows.flatMap fun (pt, site, _, k, a, rest) =>
     ((((fnArgumentItems k a rest).map fun (_, items, _) => items).getD []).map
       fun w => (pt, w, site)).flatMap fun (pt, w, site) =>

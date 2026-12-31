@@ -1,7 +1,9 @@
-import Whitefoot.TypeProof.InputNominals
-import Whitefoot.TypeProof.RootCycles
-import Whitefoot.TypeProof.CycleReports
-import Whitefoot.TypeProof.EntryViews
+module
+
+public import Whitefoot.TypeProof.InputNominals
+public import Whitefoot.TypeProof.RootCycles
+public import Whitefoot.TypeProof.CycleReports
+public import Whitefoot.TypeProof.EntryViews
 
 /-! # TYPE-2's site order on a module's input (#1619)
 
@@ -13,6 +15,9 @@ then every library module's records in the library's row order; the
 program's bound unit keeps the selected library modules of those, in the
 same order, and distinct library modules have distinct records. So the
 two orders compare any two candidates' records alike. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ModuleInput
 

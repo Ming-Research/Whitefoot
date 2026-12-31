@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.DeclaredCalls
-import Whitefoot.DescribeProof.Forms.Writing
+module
+
+public import Whitefoot.DescribeProof.DeclaredCalls
+public import Whitefoot.DescribeProof.Forms.Writing
 
 /-!
 # A statement resumed with nothing left to write (part L8, #2122)
@@ -9,6 +11,9 @@ statement's end leaves (`stmtContinuation`): what it returned is in its place
 already. A binding, a result list and an in-place update then go on by the one
 edge of the point.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,4 +1,6 @@
-import Whitefoot.OpProof.Groups
+module
+
+public import Whitefoot.OpProof.Groups
 
 /-!
 # The proofs of part L5: the Result facts of the other rows
@@ -17,6 +19,9 @@ no fact, the operands each shape of total row decodes, the facts' relations
 read at an application's values, the rows' expressions monotone over a part,
 and the bit counts the rows' facts rest on.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

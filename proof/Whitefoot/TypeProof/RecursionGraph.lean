@@ -1,5 +1,7 @@
-import Whitefoot.TypeProof.GraphEdges
-import Whitefoot.TypeProof.ExpansionSteps
+module
+
+public import Whitefoot.TypeProof.GraphEdges
+public import Whitefoot.TypeProof.ExpansionSteps
 
 /-! # FN-6's written graph read in another program (#1561)
 
@@ -9,6 +11,9 @@ program (`ModuleInput.onto`) reads every such scope there too, as long as
 each template's written edges and calls through formals stay the same
 (`Same`). FN-6's reports read a scope only through its module and its
 expanded header, so they stay the same when the headers do. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.WrittenGraph
 

@@ -1,4 +1,6 @@
-import Whitefoot.Lexer
+module
+
+public import Whitefoot.Lexer
 
 /-!
 # Grammar facts the proof of GIVE-1's two judgments reads
@@ -13,6 +15,9 @@ raw formation of `{` gives one punctuation token. The module imports only the
 grammar and raw formation, so that the kernel's time reads from the build and
 a fix to the shared statements does not evaluate it again.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

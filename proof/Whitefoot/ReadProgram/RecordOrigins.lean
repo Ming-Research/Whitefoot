@@ -1,5 +1,10 @@
-import Whitefoot.ReadProgram.SourceProof
-import Whitefoot.ReadRecords.ProgramProof
+module
+
+public import Whitefoot.ReadProgram.SourceProof
+public import Whitefoot.ReadRecords.ProgramProof
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram.Declarations
 
@@ -7,7 +12,7 @@ open ReadRecords
 open Modules (FileId DeclView)
 open DeliveryProof
 
-private def segment (kind : RecordKind) (bs : Bytes) (p : Nat × Nat) :=
+def segment (kind : RecordKind) (bs : Bytes) (p : Nat × Nat) :=
   judgeSegment kind p.1 ((bs.drop p.1).take (p.2 - p.1))
 
 /-- The tokens of a record's segments are each there once and have distinct starts. -/

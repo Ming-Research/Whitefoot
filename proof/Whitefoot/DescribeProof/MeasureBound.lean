@@ -1,7 +1,12 @@
-import Whitefoot.DescribeProof.Transfers
-import Whitefoot.StateProof.JudgedViews
+module
+
+public import Whitefoot.DescribeProof.Transfers
+public import Whitefoot.StateProof.JudgedViews
 
 /-! # Comparing an operand with a measure in the view of its base -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 open DescribeProof StateProof StateProof.Growing StateProof.ValueActs StateProof.Extend

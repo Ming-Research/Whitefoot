@@ -1,4 +1,6 @@
-import Whitefoot.TypeProof.Interface
+module
+
+public import Whitefoot.TypeProof.Interface
 
 /-!
 # Part L3, piece 11, part 1 (#1059): assignment, the typed view and its parts
@@ -11,6 +13,9 @@ from the five statements of `TypeProof/Sources.lean` the later parts of
 piece 11 prove (`typedViewSources_of_parts`). None of them takes another
 piece's statement as a premise.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,6 +1,8 @@
-import Whitefoot.Arrivals
-import Whitefoot.MemberKinds
-import Whitefoot.StateCode
+module
+
+public import Whitefoot.Arrivals
+public import Whitefoot.MemberKinds
+public import Whitefoot.StateCode
 
 /-!
 # The strands that execute a row next, and the arrivals that reach them (part L8)
@@ -33,6 +35,9 @@ here; their proofs are in `ReadyArrivalsProof.lean`, which this file does
 not import, so a statement that reads these definitions needs none of part
 L12's proofs.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

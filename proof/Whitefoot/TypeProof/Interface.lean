@@ -1,6 +1,8 @@
-import Whitefoot.StatementsL3
-import Whitefoot.Chapter6Statements
-import Whitefoot.TypeProof.Storage
+module
+
+public import Whitefoot.StatementsL3
+public import Whitefoot.Chapter6Statements
+public import Whitefoot.TypeProof.Storage
 
 /-! # Shared statements of the type proofs
 
@@ -8,6 +10,9 @@ Each piece imports this module and takes the statements it uses as
 premises. The composition applies them to the same inventory, instance
 encoder and program as the module and entry checks.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

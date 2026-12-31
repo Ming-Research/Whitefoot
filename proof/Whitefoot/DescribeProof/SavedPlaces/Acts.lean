@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.HeldReferences.NumberStanding
-import Whitefoot.DescribeProof.HeldReferences.Standing
-import Whitefoot.DescribeProof.SavedPlaces.Captures
-import Whitefoot.DescribeProof.SavedPlaces.Edges
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.NumberStanding
+public import Whitefoot.DescribeProof.HeldReferences.Standing
+public import Whitefoot.DescribeProof.SavedPlaces.Captures
+public import Whitefoot.DescribeProof.SavedPlaces.Edges
 
 /-!
 # Names of places along a transfer [REF-1]
@@ -11,6 +13,9 @@ the edge ends. Keep the selected locations for the temporaries in the
 same induction that keeps their targets. At the destination only the
 bindings are needed.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.SavedPlaces
 

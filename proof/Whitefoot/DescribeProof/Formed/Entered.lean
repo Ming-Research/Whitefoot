@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Formed.Later
-import Whitefoot.DescribeProof.Formed.Targets
+module
+
+public import Whitefoot.DescribeProof.Formed.Later
+public import Whitefoot.DescribeProof.Formed.Targets
 
 /-!
 # How control gets past a statement
@@ -15,6 +17,9 @@ statement's position, which may be before the statement or be its own.
 No edge gets inside a statement but from the statement or from inside it: its
 later phases and its blocks are reached through it (`Inside`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Formed
 

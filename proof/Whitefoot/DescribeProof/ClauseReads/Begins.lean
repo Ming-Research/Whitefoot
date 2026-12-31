@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.ClauseReads.PassedReferences
-import Whitefoot.OwnProofs.StartBegun
-import Whitefoot.OwnProofs.StartStep
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.PassedReferences
+public import Whitefoot.OwnProofs.StartBegun
+public import Whitefoot.OwnProofs.StartStep
 
 /-!
 # How an activation of an execution began (part L8)
@@ -14,6 +16,9 @@ strand has more frames than wait under the frame at every machine up to the
 newest (`CallWrites.DirectPath`), which is what chapter 7's statements about an
 activation take. `entry_begins` gives that the entry store is that machine's.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

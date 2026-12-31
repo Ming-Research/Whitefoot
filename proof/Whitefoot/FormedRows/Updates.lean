@@ -1,14 +1,19 @@
-import Whitefoot.FormedRows.Statements
-import Whitefoot.DescribeProof.KnownReferents.SetTargets
-import Whitefoot.DescribeProof.KnownReferents.UpdateArgument
-import Whitefoot.DescribeProof.ObjectSites
-import Whitefoot.ReadRecords.ValuesProof
+module
+
+public import Whitefoot.FormedRows.Statements
+public import Whitefoot.DescribeProof.KnownReferents.SetTargets
+public import Whitefoot.DescribeProof.KnownReferents.UpdateArgument
+public import Whitefoot.DescribeProof.ObjectSites
+public import Whitefoot.ReadRecords.ValuesProof
 
 /-! # The place taken by an in-place update
 
 The update test compares spellings. A literal and a borrow are both
 single-child atoms, but neither starts with the target's identifier.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormedRows
 
@@ -34,7 +39,7 @@ private theorem literal_ne {x t : Tok} (lit : Word t .literal) (id : Word x .ide
     exact Bool.false_ne_true (no.symm.trans id.sat)
   · cases xs
 
-private def StartsIdent (target : Tree) : Prop :=
+def StartsIdent (target : Tree) : Prop :=
   ∃ x rest, Word x .ident ∧ target.tokens = x :: rest
 
 private theorem starts {ks : List Tree} (h : Checked (.node "place" ks)) :

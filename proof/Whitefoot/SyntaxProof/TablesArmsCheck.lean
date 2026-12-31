@@ -1,4 +1,6 @@
-import Whitefoot.SyntaxProof.TablesCert
+module
+
+public import Whitefoot.SyntaxProof.TablesCert
 
 /-!
 # The kernel's check that no two arms meet
@@ -7,6 +9,9 @@ A module of its own, so that its time is read from the build and a change to
 the statements does not pay it again
 (`research/investigations/spec-redesign/LEAN-L2.md`, "How a piece starts").
 -/
+
+@[expose] public section
+
 
 namespace Kernel.TablesProof
 

@@ -1,7 +1,9 @@
-import Whitefoot.Ownership
-import Whitefoot.StateRows
-import Whitefoot.StateSourceCode
-import Whitefoot.ViewsAgree
+module
+
+public import Whitefoot.Ownership
+public import Whitefoot.StateRows
+public import Whitefoot.StateSourceCode
+public import Whitefoot.ViewsAgree
 
 /-!
 # That the views list what the acts write through a reference
@@ -24,6 +26,9 @@ the continuation takes the callee's entries with the arguments in place of the
 parameters (`callWrites`). Chapter 9 substitutes them at the call's node.
 `CallWritesListed` says that each entry the continuation takes has its path there.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,4 +1,6 @@
-import Whitefoot.OwnProofs.StrandLocal
+module
+
+public import Whitefoot.OwnProofs.StrandLocal
 
 /-!
 # Stores that hold the same (part L8, #2000)
@@ -10,6 +12,9 @@ Two writes to different roots come out alike in either order (`put_comm`), a
 write keeps stores alike (`Alike.put`), and a guard's test answers alike in
 both (`Alike.evalTest`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

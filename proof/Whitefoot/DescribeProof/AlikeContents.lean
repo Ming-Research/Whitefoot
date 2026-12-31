@@ -1,5 +1,7 @@
-import Whitefoot.StateProof.Follows
-import Whitefoot.StateProof.Header.Observed
+module
+
+public import Whitefoot.StateProof.Follows
+public import Whitefoot.StateProof.Header.Observed
 
 /-!
 # Contents alike but at some paths (part L8, #2024)
@@ -12,6 +14,9 @@ loop's header does at the places the loop writes. Where the older content
 follows the store, so does the mix, with more paths free too (`follow_mix`): at
 each path where the two have one node, the mix has it (`mix_node`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

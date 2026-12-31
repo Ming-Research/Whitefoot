@@ -1,7 +1,9 @@
-import Whitefoot.OwnProofs.CallerShaped
-import Whitefoot.OwnProofs.HostPlaces
-import Whitefoot.OwnProofs.OtherRoots
-import Whitefoot.OwnProofs.UpdateReturn
+module
+
+public import Whitefoot.OwnProofs.CallerShaped
+public import Whitefoot.OwnProofs.HostPlaces
+public import Whitefoot.OwnProofs.OtherRoots
+public import Whitefoot.OwnProofs.UpdateReturn
 
 /-!
 # The places outside every frame that frames write on their return
@@ -28,6 +30,9 @@ call names, for its outcome and for what the host writes, are apart from them
 too (`call_clear`), and stay so while the strand waits for the host
 (`waiting_clear`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ReturnPlaces

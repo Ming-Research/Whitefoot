@@ -1,7 +1,12 @@
-import Whitefoot.FirstCaseProof.WalkPart0
-import Whitefoot.FirstCaseProof.WalkPart1
-import Whitefoot.FirstCaseProof.WalkPart2
-import Whitefoot.FirstCaseProof.WalkPart3
+module
+
+import all Init.Data.Repr
+import all Init.Data.ToString.Extra
+import all Init.Data.String.Defs
+public import Whitefoot.FirstCaseProof.WalkPart0
+public import Whitefoot.FirstCaseProof.WalkPart1
+public import Whitefoot.FirstCaseProof.WalkPart2
+public import Whitefoot.FirstCaseProof.WalkPart3
 
 /-!
 # The walk of every interleaving of the first concurrent case
@@ -54,6 +59,9 @@ tests only through a lemma that projects its own conjuncts
 proofs unchanged. What the walk costs is in
 `research/investigations/places-and-progress/FIRST-CASE.md`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

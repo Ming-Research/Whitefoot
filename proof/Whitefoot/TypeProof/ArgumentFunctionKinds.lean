@@ -1,10 +1,12 @@
-import Whitefoot.TypeProof.ArgumentParamScopes
-import Whitefoot.TypeProof.ArgumentRows
-import Whitefoot.TypeProof.ArgumentLists
-import Whitefoot.TypeProof.ArgumentCallables
-import Whitefoot.TypeProof.ApplicationHeaders
-import Whitefoot.TypeProof.ConstSources
-import Whitefoot.TypeProof.WrittenUses
+module
+
+public import Whitefoot.TypeProof.ArgumentParamScopes
+public import Whitefoot.TypeProof.ArgumentRows
+public import Whitefoot.TypeProof.ArgumentLists
+public import Whitefoot.TypeProof.ArgumentCallables
+public import Whitefoot.TypeProof.ApplicationHeaders
+public import Whitefoot.TypeProof.ConstSources
+public import Whitefoot.TypeProof.WrittenUses
 
 /-! # Kinds of the function arguments a declaration writes
 
@@ -15,6 +17,9 @@ does the same at the entry. A shaped record splits the token's items as
 the expansion does. A bare name, which a member's prefix reads, has no
 children. A member renamed into its receiver keeps the kinds of its
 interface's functions, since the forwarded binders hold no function. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3
 

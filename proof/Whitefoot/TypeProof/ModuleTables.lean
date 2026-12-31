@@ -1,6 +1,8 @@
-import Whitefoot.TypeProof.FixedPoint
-import Whitefoot.TypeProof.Interfaces
-import Whitefoot.TypeProof.Cycles
+module
+
+public import Whitefoot.TypeProof.FixedPoint
+public import Whitefoot.TypeProof.Interfaces
+public import Whitefoot.TypeProof.Cycles
 
 /-! # Property tables and layout reports on a module's input (#1558)
 
@@ -13,6 +15,9 @@ The summary and placement tables are iterated to different bounds,
 each stopping at its own fixed point. Both bounds are reached through
 `FieldParams`. The pure rounds agree at every depth on the closed set,
 so both results agree there. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ModuleTables
 

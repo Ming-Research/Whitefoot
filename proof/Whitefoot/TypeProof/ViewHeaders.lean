@@ -1,7 +1,9 @@
-import Whitefoot.TypeProof.ApplicationHeaders
-import Whitefoot.TypeProof.Generated
-import Whitefoot.TypeProof.SelectedCalls
-import Whitefoot.TypeProof.ViewResolution
+module
+
+public import Whitefoot.TypeProof.ApplicationHeaders
+public import Whitefoot.TypeProof.Generated
+public import Whitefoot.TypeProof.SelectedCalls
+public import Whitefoot.TypeProof.ViewResolution
 
 /-! # Headers of the functions named in written uses
 
@@ -9,6 +11,9 @@ Every function a use names is one a lookup found. It is a function of the
 unit, in its module's inventory, or one PRE-1 declares, so it has a header.
 A binding entry's function is found in the binding's own record, and a
 header is read from the program, so the reading scope does not matter. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ViewProof
 open Modules (BoundUnit CallW DeclRef Site TyW WTok)

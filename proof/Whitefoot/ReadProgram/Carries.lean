@@ -1,6 +1,8 @@
-import Whitefoot.CarriedLimit
-import Whitefoot.DeclaredInvariants
-import Whitefoot.ReadProgram.Applications
+module
+
+public import Whitefoot.CarriedLimit
+public import Whitefoot.DeclaredInvariants
+public import Whitefoot.ReadProgram.Applications
 
 /-!
 # The invariants the program's types carry (INV-1, INV-2, REL-3)
@@ -10,6 +12,9 @@ the source holds with its constants named as the program's table names them. A
 type instance carries those of its owned parts. `Carrying.carries` gives them
 for any type of the program, over the instances the type reaches.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram
 

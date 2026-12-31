@@ -1,5 +1,7 @@
-import Whitefoot.Interpreter
-import Whitefoot.Confluence
+module
+
+public import Whitefoot.Interpreter
+public import Whitefoot.Confluence
 
 /-!
 # Where a fair execution ends
@@ -29,6 +31,9 @@ Nothing here formalizes a sentence of the specification: it is proof
 machinery over L1's machine, which part L14's first case uses for its
 progress.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

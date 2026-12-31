@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.RootKeys.Guard
+module
+
+public import Whitefoot.DescribeProof.RootKeys.Guard
 
 /-!
 # The guard's declaration in a transfer
@@ -7,6 +9,9 @@ Only an untagged source point can start the guard. Splitting off
 invariants keeps the declaration in the first list. A call, a start
 or an exit at the same point would require another kind of statement.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.RootKeys
 

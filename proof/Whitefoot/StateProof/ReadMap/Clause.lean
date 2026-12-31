@@ -1,4 +1,6 @@
-import Whitefoot.StateProof.ReadMap.Read
+module
+
+public import Whitefoot.StateProof.ReadMap.Read
 
 /-!
 # A clause and its rewrite over values
@@ -10,6 +12,9 @@ take the same tuples, and at each tuple the bound variables have the same values
 frame under the names the renaming gives them (`Walk`). A read use agrees only at the tuples its
 binders reach, and the walk is at one of them.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ReadMapProof

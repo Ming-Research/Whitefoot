@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.Expressions.FoundMeasures
-import Whitefoot.DescribeProof.LedAlike
-import Whitefoot.DescribeProof.Operations
-import Whitefoot.StateProof.JudgedViews
+module
+
+public import Whitefoot.DescribeProof.Expressions.FoundMeasures
+public import Whitefoot.DescribeProof.LedAlike
+public import Whitefoot.DescribeProof.Operations
+public import Whitefoot.StateProof.JudgedViews
 
 /-!
 # What a derived bound says of a length no contract names (part L8, #2191)
@@ -13,6 +15,9 @@ that value is a new one of the base's type, so the bound holds whatever the valu
 contract names the length, the value is the part of the version, whose length the bound
 is then of.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

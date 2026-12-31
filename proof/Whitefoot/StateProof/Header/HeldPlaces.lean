@@ -1,5 +1,7 @@
-import Whitefoot.StateProof.Header.Locations
-import Whitefoot.StateProof.Header.SavedInput
+module
+
+public import Whitefoot.StateProof.Header.Locations
+public import Whitefoot.StateProof.Header.SavedInput
 
 /-!
 # Naming the places of references taken through other references [REF-1, REF-4]
@@ -9,6 +11,9 @@ its own location, together with the path from its root in each content.
 The root may be a range parameter. Its entry capture, unlike the binding
 of the intermediate reference, is fixed throughout the activation.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.StateProof.SavedInput
 

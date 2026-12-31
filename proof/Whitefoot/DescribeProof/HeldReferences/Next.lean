@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.HeldReferences.Apart
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.Apart
 
 /-!
 # From one arrival to the next
@@ -8,6 +10,9 @@ is in two parts: the references it spares keep their targets (`Carried`), and ea
 of the later state is an older one left as it was or one whose new version is accounted
 for (`Renewed`). `alive_next` puts the parts together.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

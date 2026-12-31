@@ -1,6 +1,8 @@
-import Whitefoot.FactsClosure
-import Whitefoot.FirstCaseDivisionFacts
-import Whitefoot.StateProof.Described
+module
+
+public import Whitefoot.FactsClosure
+public import Whitefoot.FirstCaseDivisionFacts
+public import Whitefoot.StateProof.Described
 
 /-!
 # The first case's facts (part L14)
@@ -24,6 +26,9 @@ rows give.
   hold of the code, `FirstCaseFacts` follows by `DescribedRunsCovered`.
   The kernel's walk proves `FirstCaseFacts` without that route.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

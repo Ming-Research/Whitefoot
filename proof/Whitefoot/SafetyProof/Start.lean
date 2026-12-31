@@ -1,17 +1,22 @@
-import Whitefoot.SafetyPremises
-import Whitefoot.SafetyMachine
-import Whitefoot.RaceByEvents
-import Whitefoot.TypingProof
-import Whitefoot.OwnProofs.CountedRuns
-import Whitefoot.OwnProofs.ReadsTyped
-import Whitefoot.StateProof.Described
-import Whitefoot.ReadyArrivalsProof
-import Whitefoot.SourceRowsProof
-import Whitefoot.SourceLaunches
-import Whitefoot.LaunchPlacesProof
-import Whitefoot.ViewsProof.Realized
-import Whitefoot.ConcurrencyProof.SourceJoins
-import Whitefoot.ConcurrencyProof.StatementStops
+module
+
+public import Whitefoot.SafetyPremises
+public import Whitefoot.SafetyMachine
+public import Whitefoot.RaceByEvents
+public import Whitefoot.TypingProof
+public import Whitefoot.OwnProofs.CountedRuns
+public import Whitefoot.OwnProofs.ReadsTyped
+public import Whitefoot.StateProof.Described
+public import Whitefoot.ReadyArrivalsProof
+public import Whitefoot.SourceRowsProof
+public import Whitefoot.SourceLaunches
+public import Whitefoot.LaunchPlacesProof
+public import Whitefoot.ViewsProof.Realized
+public import Whitefoot.ConcurrencyProof.SourceJoins
+public import Whitefoot.ConcurrencyProof.StatementStops
+
+@[expose] public section
+
 
 namespace Kernel
 

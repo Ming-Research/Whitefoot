@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Expressions.AtomForms
-import Whitefoot.DescribeProof.Expressions.RunNames
-import Whitefoot.DescribeProof.RootTypes.Referents
+module
+
+public import Whitefoot.DescribeProof.Expressions.AtomForms
+public import Whitefoot.DescribeProof.Expressions.RunNames
+public import Whitefoot.DescribeProof.RootTypes.Referents
 
 /-!
 # The offsets of the places a reading knows (part L8, #2200)
@@ -10,6 +12,9 @@ A reading gives the place a reference binding refers to by the borrows it was ma
 (`listed_wild`). A run is not formed below such a place, and the names of the paths that
 its acts use are those its own acts gave (`names_made`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

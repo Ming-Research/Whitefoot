@@ -1,4 +1,6 @@
-import Whitefoot.StateProof.ComparedCalls
+module
+
+public import Whitefoot.StateProof.ComparedCalls
 
 /-!
 # Comparing a selected implementation under a formal boundary
@@ -9,6 +11,9 @@ ordinal using the ordinary EFF-5 substitution, including both ends of a
 range. The same check on the actual operands handles the caller's paths
 and the positions the contract keeps or widens.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.StateProof.SuppliedComparison
 
