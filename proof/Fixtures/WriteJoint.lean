@@ -336,4 +336,50 @@ private def joint (program : Program) (count : Nat) : Option Bool := do
 #guard joint afterLoop 1 == some true
 #guard joint twice 2 == some true
 
+/-- The syntax and the evidence of one source, from the finite checks. -/
+theorem call_source {c : Started SiteCode} {ms : Nat → Machine SourcePt} {g : Frame SourcePt}
+    {ctx : MemberCtx} {pos : SPos} {number arg operand u m : Nat} {param : String}
+    {q : Option ResolvedPlace} {z : StrandId} {b : Access}
+    (target : callTargetAt ctx pos number arg operand = some (param, q))
+    (ran : wroteBy c ms g ctx pos u m z b (.passed param) q = true) :
+    ∃ stmt, ctx.stmt? pos = some stmt ∧ WriteSyntax ctx pos stmt (.passed param) q ∧
+      WroteAt c ms g ctx pos u m z b (.passed param) q := by
+  obtain ⟨stmt, lookup, syntax_⟩ := callTargetAt_sound target
+  exact ⟨stmt, lookup, syntax_, wroteBy_sound ran⟩
+
+#print axioms call_source
+
+/-- The second member of the run is a loop which accumulates `s` only by a
+call and `k` by an assignment. -/
+def reducing : Program :=
+  { name := "a nested loop which accumulates through a call"
+    source := programOf (["fn add(p: &u64, v: u64) -> result: unit writes(p) {", "  set p^ = p^ +wrap v;",
+        "  return unit;", "}", "fn main() -> result: u64 pure {", "  let s = 10_u64;", "  let k = 20_u64;",
+        "  let x = 0_u64;", "  set x = 5_u64;"] ++
+      times 2 ["    add(p: &s, v: i);", "    set k = k +wrap i;"] ++ ["  return s;", "}"])
+    watch := [] }
+
+-- The join writes `s` after every call has returned. The call in the loop
+-- is its source as the statement that accumulates the cell, with no call
+-- open. The statement outside the loop, the other cell and an operand the
+-- reduction does not name are refused.
+#eval show IO Unit from do
+  let L ← IO.ofExcept (launched reducing [3] 1)
+  let (s, k) := (binderName "s" [0], binderName "k" [1])
+  let some (param, some q) := callTargetAt L.ctx [4, 0, 0] 0 0 0 | throw <| IO.userError "no accumulating call"
+  expect "the operand" (param, q.place.root == .binding s) ("p", true)
+  let name := L.ctx.f.name
+  let sources := fun (e : Nat × Nat × StrandId × Access) =>
+    let (u, m, z, b) := e
+    [wroteBy L.c L.ms L.g L.ctx [4, 0, 0] u m z b (.passed param) (some q),
+      performedBy L.c L.ms L.g name [4, 0, 0] u m z b (.passed param),
+      wroteBy L.c L.ms L.g L.ctx [3] u m z b (.passed param) (some q),
+      wroteBy L.c L.ms L.g L.ctx [4, 0, 0] u m z b (.passed param) none,
+      wroteBy L.c L.ms L.g L.ctx [4, 0, 0] u m z b .consumed (some q),
+      reducedAt L.c L.ms L.g name [4, 0, 1] u z b k, noOpenCall L.ms u z]
+  expect "the join's write of the call's cell" ((L.writes s).map sources)
+    [[true, false, false, false, false, false, true]]
+  expect "the join's write of the other cell" ((L.writes k).map sources)
+    [[false, false, false, false, false, true, true]]
+
 end MemberProbe.CopyCases

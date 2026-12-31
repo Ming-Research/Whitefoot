@@ -13,10 +13,11 @@ run of that statement in the member's own activation.
 * A callee makes it while the call the statement issued is open, through
   a reference the call passed for the declared parameter.
 * The return of that callee writes the result where the call directed it.
-* The join of a nested site reduces into a cell. No assignment runs at
-  that turn. The evidence names the launch, the cell and the assignment
-  through which the site accumulates it, and says nothing about whether
-  that assignment ran.
+* The join of a nested site reduces into a cell. The site accumulates it
+  by an assignment or by a call which passes a reference to it, and
+  neither runs at that turn. The evidence names the launch, the cell and
+  the position of that statement in a member of the site. It says nothing
+  about whether the statement ran.
 
 A statement at another position that writes the same root has none of
 these for the same access. -/
@@ -126,27 +127,29 @@ def Performed (c : Started SiteCode) (ms : Nat → Machine SourcePt) (g : Frame 
 
 /-- The access is the reduction of a cell at the join of a nested site of
 the member. `root` is the binding the cell stands for, and `pos` a position
-in a member of that site. -/
+in a member of that site. From the launch to the access the strand waits
+for the members it launched there. -/
 structure Reduced (c : Started SiteCode) (ms : Nat → Machine SourcePt) (g : Frame SourcePt) (fn : String)
     (pos : SPos) (u : Nat) (z : StrandId) (b : Access) (root : String) : Prop where
   join : ∃ (i : Nat) (first : SPos) (x X : Strand SourcePt) (f : Frame SourcePt)
     (rest : List (Frame SourcePt)) (evs : List RowEvent) (members : List (SourcePt × List (String × Held)))
-    (cells : List Cell) (next : SourcePt) (ids : List StrandId) (site : SourceSite) (h : SourceFn)
+    (cells now : List Cell) (next : SourcePt) (ids : List StrandId) (site : SourceSite) (h : SourceFn)
     (part : CellPart) (cell : SiteCell),
     i < u ∧ Issues c ms g fn first i z x f rest evs (.overlap members cells next) ∧
     c.code.siteAt f.point = some site ∧ c.code.base.source.fn? site.fn = some h ∧
     (∃ solo ∈ site.solo, pos ∈ solo.positions h) ∧
-    (∀ t, i < t → t ≤ u → ∃ y, (ms t).strand? z = some y ∧ y.mode = .joining ids cells next) ∧
-    (ms u).strand? z = some X ∧ X.pending = [] ∧
-    part ∈ joinedParts (ms u).store (ids.map fun k => (k, 0)) 0 cells ∧ b.place = X.reached part.cell ∧
+    (∀ t, i < t → t ≤ u → ∃ y held, (ms t).strand? z = some y ∧ y.mode = .joining ids held next) ∧
+    (ms u).strand? z = some X ∧ X.pending = [] ∧ X.mode = .joining ids now next ∧
+    part ∈ joinedParts (ms u).store (ids.map fun k => (k, 0)) 0 now ∧ b.place = X.reached part.cell ∧
     (site.cells c.code.base.params c.code.base.source)[part.index]? = some cell ∧ cell.root = root
 
 /-- The write is the run of the statement, or a reduction into the cell its
-target names. -/
+target names or the reference its call passes refers to. A reduction says
+nothing about a run of that assignment or call. -/
 def WroteAt (c : Started SiteCode) (ms : Nat → Machine SourcePt) (g : Frame SourcePt) (ctx : MemberCtx)
     (pos : SPos) (u m : Nat) (z : StrandId) (b : Access) (how : WriteManner) (q : Option ResolvedPlace) : Prop :=
   Performed c ms g ctx.f.name pos u m z b how ∨
-    ∃ r root, how = .own ∧ q = some r ∧ r.place.root = .binding root ∧
+    ∃ r root, (how = .own ∨ ∃ param, how = .passed param) ∧ q = some r ∧ r.place.root = .binding root ∧
       Reduced c ms g ctx.f.name pos u z b root
 
 /-- The write installs the binding of the statement at `pos`: the statement

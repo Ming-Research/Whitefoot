@@ -496,7 +496,152 @@ theorem declaresAt_sound {ctx : MemberCtx} {name : String} (ok : declaresAt ctx 
       declares_sound node⟩, of_decide_eq_true bound, by simpa using outer⟩
   · cases ok
 
+def stillJoining (ms : Nat → Machine SourcePt) (i u : Nat) (z : StrandId) (ids : List StrandId)
+    (next : SourcePt) : Bool :=
+  (List.range (u + 1)).all fun t =>
+    if i < t then
+      match (ms t).strand? z with
+      | some y =>
+        match y.mode with
+        | .joining ids' _ n => decide (ids' = ids) && decide (n = next)
+        | _ => false
+      | none => false
+    else true
+
+theorem stillJoining_sound {ids : List StrandId} {next : SourcePt} (ok : stillJoining ms i u z ids next = true) :
+    ∀ t, i < t → t ≤ u → ∃ y held, (ms t).strand? z = some y ∧ y.mode = .joining ids held next := by
+  intro t after le
+  have here := List.all_eq_true.mp ok t (List.mem_range.mpr (by omega))
+  rw [ite_eq_left after] at here
+  split at here
+  · rename_i y look
+    split at here
+    · rename_i ids' held n mode
+      obtain ⟨same, there⟩ := Bool.and_eq_true_iff.mp here
+      rw [of_decide_eq_true same, of_decide_eq_true there] at mode
+      exact ⟨y, held, look, mode⟩
+    · cases here
+  · cases here
+
+/-- The access reduces the cell of `root` at the join of the site launched
+in turn `i`, and `pos` is in a member of that site. -/
+def reducedFrom (c : Started SiteCode) (ms : Nat → Machine SourcePt) (g : Frame SourcePt) (fn : String)
+    (pos : SPos) (u : Nat) (z : StrandId) (b : Access) (root : String) (first : SPos) (i : Nat) : Bool :=
+  match issuesAt c ms g fn first i z with
+  | some r =>
+    match r.ctl with
+    | .overlap _ _ next =>
+      match c.code.siteAt r.frame.point with
+      | some site =>
+        match c.code.base.source.fn? site.fn with
+        | some h =>
+          match (ms u).strand? z with
+          | some X =>
+            match X.mode with
+            | .joining ids now n =>
+              decide (n = next) && X.pending.isEmpty && stillJoining ms i u z ids next &&
+                (site.solo.any fun solo => decide (pos ∈ solo.positions h)) &&
+                (joinedParts (ms u).store (ids.map fun k => (k, 0)) 0 now).any fun part =>
+                  decide (b.place = X.reached part.cell) &&
+                    match (site.cells c.code.base.params c.code.base.source)[part.index]? with
+                    | some cell => decide (cell.root = root)
+                    | none => false
+            | _ => false
+          | none => false
+        | none => false
+      | none => false
+    | _ => false
+  | none => false
+
+theorem reducedFrom_sound {root : String} {first : SPos} (less : i < u)
+    (ok : reducedFrom c ms g fn pos u z b root first i = true) : Reduced c ms g fn pos u z b root := by
+  unfold reducedFrom at ok
+  split at ok
+  · rename_i r found
+    split at ok
+    · rename_i members cells next stop
+      split at ok
+      · rename_i site at_
+        split at ok
+        · rename_i h source
+          split at ok
+          · rename_i X look
+            split at ok
+            · rename_i ids now n mode
+              obtain ⟨front, some_⟩ := Bool.and_eq_true_iff.mp ok
+              obtain ⟨front, inside⟩ := Bool.and_eq_true_iff.mp front
+              obtain ⟨front, waits⟩ := Bool.and_eq_true_iff.mp front
+              obtain ⟨same, owes⟩ := Bool.and_eq_true_iff.mp front
+              obtain ⟨solo, member, there⟩ := List.any_eq_true.mp inside
+              obtain ⟨part, mem, here⟩ := List.any_eq_true.mp some_
+              obtain ⟨place, named⟩ := Bool.and_eq_true_iff.mp here
+              split at named
+              · rename_i cell listed
+                have issued := issuesAt_sound found
+                rw [stop] at issued
+                rw [of_decide_eq_true same] at mode
+                exact ⟨i, first, r.strand, X, r.frame, r.rest, r.evs, members, cells, now, next, ids, site, h,
+                  part, cell, less, issued, at_, source, ⟨solo, member, of_decide_eq_true there⟩,
+                  stillJoining_sound waits, look, List.isEmpty_iff.mp owes, mode, mem, of_decide_eq_true place,
+                  listed, of_decide_eq_true named⟩
+              · cases named
+            · cases ok
+          · cases ok
+        · cases ok
+      · cases ok
+    · cases ok
+  · cases ok
+
+def reducedAt (c : Started SiteCode) (ms : Nat → Machine SourcePt) (g : Frame SourcePt) (fn : String)
+    (pos : SPos) (u : Nat) (z : StrandId) (b : Access) (root : String) : Bool :=
+  (List.range u).any fun i =>
+    match (ms i).strand? z with
+    | some x =>
+      match x.frames with
+      | f :: _ => reducedFrom c ms g fn pos u z b root f.point.pos i
+      | [] => false
+    | none => false
+
+theorem reducedAt_sound {root : String} (ok : reducedAt c ms g fn pos u z b root = true) :
+    Reduced c ms g fn pos u z b root := by
+  obtain ⟨i, less, here⟩ := List.any_eq_true.mp ok
+  split at here
+  · split at here
+    · exact reducedFrom_sound (List.mem_range.mp less) here
+    · cases here
+  · cases here
+
+/-- A reduction needs an assignment or a call, and its operand's root. -/
+def reducedBy (c : Started SiteCode) (ms : Nat → Machine SourcePt) (g : Frame SourcePt) (fn : String)
+    (pos : SPos) (u : Nat) (z : StrandId) (b : Access) : WriteManner → Option ResolvedPlace → Bool
+  | .own, some r | .passed _, some r =>
+    match r.place.root with
+    | .binding root => reducedAt c ms g fn pos u z b root
+    | _ => false
+  | _, _ => false
+
+def wroteBy (c : Started SiteCode) (ms : Nat → Machine SourcePt) (g : Frame SourcePt) (ctx : MemberCtx)
+    (pos : SPos) (u m : Nat) (z : StrandId) (b : Access) (how : WriteManner) (q : Option ResolvedPlace) : Bool :=
+  performedBy c ms g ctx.f.name pos u m z b how || reducedBy c ms g ctx.f.name pos u z b how q
+
+theorem wroteBy_sound {ctx : MemberCtx} {how : WriteManner} {q : Option ResolvedPlace}
+    (ok : wroteBy c ms g ctx pos u m z b how q = true) : WroteAt c ms g ctx pos u m z b how q := by
+  rcases Bool.or_eq_true_iff.mp ok with ran | joined
+  · exact .inl (performedBy_sound ran)
+  · unfold reducedBy at joined
+    split at joined
+    · split at joined
+      · rename_i root named
+        exact .inr ⟨_, root, .inl rfl, rfl, named, reducedAt_sound joined⟩
+      · cases joined
+    · split at joined
+      · rename_i root named
+        exact .inr ⟨_, root, .inr ⟨_, rfl⟩, rfl, named, reducedAt_sound joined⟩
+      · cases joined
+    · cases joined
+
 #print axioms performedBy_sound
+#print axioms wroteBy_sound
 #print axioms installedAt_sound
 #print axioms inCallee_sound
 #print axioms noOpenCall_sound
