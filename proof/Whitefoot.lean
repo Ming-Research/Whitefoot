@@ -2814,6 +2814,7 @@ public import Whitefoot.QueryMeasures
 public import Whitefoot.QuerySites
 public import Whitefoot.StateProof.Header.CaptureAnswers
 public import Whitefoot.StateProof.Header.CapturePositions
+public import Whitefoot.StateProof.Header.VisitReads
 public import Whitefoot.QueryOperations
 public import Whitefoot.QueryOrigins
 public import Whitefoot.QueryAnswers

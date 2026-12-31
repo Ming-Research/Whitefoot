@@ -50,8 +50,7 @@ theorem turnInputs {B : ReaderCalls w src start received} (own : (w.realized src
 
 /-- The static and storage premises of one prefix of a source program, and its
 readings at each turn under the choices made so far. -/
-structure ReadPrefix (w : Witness R) (src : SourceProgram) (env : Env) (start : EntryStart)
-    (received : start.Formed) (sites : ArrivalValues.ReaderSites R src w.nodeOf.node atNode heads)
+structure ReadPrefix (env : Env) (sites : ArrivalValues.ReaderSites R src w.nodeOf.node atNode heads)
     (B : ∀ val, ReaderCalls (w.withValues val) src start received)
     (ms : Nat → Machine SourcePt) (ss : Nat → StepSource) (N : Nat) (b : Body R.BodyTy)
     (reads : Nat → ActId → List (Nat × Nat)) : Prop where
@@ -74,7 +73,7 @@ variable {B : ∀ val, ReaderCalls (w.withValues val) src start received} {b : B
   {reads : Nat → ActId → List (Nat × Nat)}
 
 /-- The readings of each turn meet the step premise of the prefix theorem. -/
-theorem ReadPrefix.supply (h : ReadPrefix w src env start received sites B ms ss N b reads) :
+theorem ReadPrefix.supply (h : ReadPrefix env sites B ms ss N b reads) :
     Supply (w.realized src env start received) ms ss N b reads where
   path := h.path
   free := h.free
@@ -90,13 +89,24 @@ theorem ReadPrefix.supply (h : ReadPrefix w src env start received sites B ms ss
     turnInputs (w := w.withValues val) own (h.turns i lt tracks vs cut val held own)
 
 /-- One assignment serves both views along the prefix. -/
-theorem ReadPrefix.covered (h : ReadPrefix w src env start received sites B ms ss N b reads) :
+theorem ReadPrefix.covered (h : ReadPrefix env sites B ms ss N b reads) :
     ∃ val tracks vs k, ((w.withValues val).realized src env start received).InputsOn ms ss N ∧
       Covered (w.realized src env start received) ms ss N b reads val tracks vs k := by
   obtain ⟨val, tracks, vs, k, result⟩ := h.supply.covered
   exact ⟨val, tracks, vs, k, result.inputs, result⟩
 
+/-- The prefix with its one assignment, as the call induction reads it. The
+program reading `static` is about source points and holds for any values. -/
+theorem ReadPrefix.lands (h : ReadPrefix env sites B ms ss N b reads) {permits : HostPermits}
+    (static : ∀ val, StaticPremises (w.withValues val) permits src env start received)
+    (counted : ∀ i ≤ N, ∀ p x, (ms i).store.get? p = some x → x.counted) :
+    ∃ val, LandsOn (w.withValues val) permits src env start received ms ss N ∧
+      ∃ tracks vs k, Covered (w.realized src env start received) ms ss N b reads val tracks vs k := by
+  obtain ⟨val, tracks, vs, k, inputs, result⟩ := h.covered
+  exact ⟨val, { toStaticPremises := static val, inputs, counted }, tracks, vs, k, result⟩
+
 #print axioms turnInputs
 #print axioms ReadPrefix.covered
+#print axioms ReadPrefix.lands
 
 end Kernel.JointInduction

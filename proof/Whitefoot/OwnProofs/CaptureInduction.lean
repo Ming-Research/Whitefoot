@@ -362,6 +362,21 @@ theorem shorter {j : Nat} (le : j ≤ k) (outside : Machine P → Frame P → Va
   rw [h.held l (Nat.le_trans hl le)]
   exact valuation_at (h.inputs.path.cut (Nat.le_trans le h.last.1)).run hl _ _
 
+/-- Both views read the prefix with this one function. The correspondence of
+nodes and linked points, `supplied` and `marked` included, is the program
+reading's and is asked for. -/
+theorem views {T : Type} (calls : Realization T P) (vm : ViewMap)
+    (ownToCall : ∀ pt fn j, Q.nodeOf pt = some (fn, j) → calls.site pt = some (vm.name fn, vm.node fn j))
+    (callToOwn : ∀ pt name i, calls.site pt = some (name, i) → ∃ fn j, Q.nodeOf pt = some (fn, j))
+    (supplied : ∀ pt a, Q.nodeOf.supplied pt = some a →
+      Q.nodeOf pt = none ∧ calls.supplied pt = some (vm.name a.fn) ∧
+        (a.entry = true ↔ calls.entry (vm.name a.fn) = some pt))
+    (marked : ∀ pt name, calls.supplied pt = some name → ∃ a, Q.nodeOf.supplied pt = some a) :
+    RunsAgree vm Q.nodeOf { calls with val } val ∧
+      (∀ i < N, CapturesKeptOn Q.code Q.env Q.tc Q.pr Q.prog Q.nodeOf val (ms i) (ms (i+1)) (ss i)) ∧
+      ∀ i ≤ k, ∀ f : Frame P, ∀ x z, (x, z) ∈ reads i f.readAct → val (ms i) f (.at x) = z :=
+  ⟨⟨ownToCall, callToOwn, fun _ _ => rfl, supplied, marked⟩, h.inputs.kept, h.operands⟩
+
 end Covered
 
 /-- The turn that gave an activation the histories it has: it starts from its
