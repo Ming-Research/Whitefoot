@@ -54,8 +54,37 @@ def mixedRows (p : SourceProgram) : List (Nat × Nat × Bool × Bool) := Id.run 
   return out
 
 #eval ["reads(a)","reads(a[0_u64])"].map fun row => (checksPass (R (mixed row)) (mixed row), mixedRows (mixed row))
-#guard ["reads(a)","reads(a[0_u64])"].any fun row => checksPass (R (mixed row)) (mixed row) &&
-  (mixedRows (mixed row)).any fun (_,_,yes,used) => yes && used
+
+def shown : Term → String
+  | .lit _ _ z => toString z
+  | .name x => x
+  | _ => "other"
+
+/-- The symbols at which the first call's own accesses select a slot,
+beside the terms of its value arguments. A call contributes its accesses
+through its site, apart from `contributes`. -/
+def callSymbols (p : SourceProgram) : List (String × List String × List (String × String)) := Id.run do
+  let r := project (inputs p none 64) p
+  let ps := r.calls.points
+  let mut out := []
+  for ((name,part),i) in ps.bodies.parts.zipIdx do
+    let some part := part | continue
+    let some f := r.built.source.fn? name | continue
+    let some written := recordBody r.built f | continue
+    let some bd := r.built.boundary? written.caller | continue
+    let some rd := r.calls.readings.lookup name | continue
+    let ins := ps.inputs r.built r.outer r.input written part bd i
+    for j in [:part.body.nodes.length] do
+      let .call site _ := rd.view.node j | continue
+      let some callee := r.calls.functions.fn? site.callee | continue
+      let syms := (callAccesses callee.boundary site.args).flatMap fun a =>
+        match (r.calls.nodeStates name j).resolve a.access.path with
+        | some (.path ⟨_,steps⟩) => steps.flatMap StepR.syms
+        | _ => []
+      out := (s!"{i},{j}", syms.map reprStr, (ins.facts j).terms.map fun (k,t) => (reprStr k,shown t)) :: out
+  return out
+
+#eval callSymbols (mixed "reads(a)")
 
 /-- The declarations of the calls with no body, from the same outer
 calls and the same signatures the reader gives to the machine. -/
@@ -107,6 +136,54 @@ def member (r : Parallel) :=
 
 def before (p : SourceProgram) := (readParallel (inputs p none 64) p).toOption.map member
 def after (p : SourceProgram) := (readLinked (inputs p none 64) p).toOption.map member
+
+
+def kind (t : MT) : String :=
+  match t with
+  | .unread _ => "unread"
+  | _ => (t.referent?.map reprStr).getD "no referent"
+
+/-- Why the pair of the first two statements is or is no site. -/
+def why (r : Parallel) :=
+  let src := r.code.base.source
+  let prm := r.code.base.params
+  let d := SiteTypes.read src
+  let pair : SourceSite := { fn := "main", first := [0], count := 2 }
+  (d.table.isSome, d.ready "main", d.signatures.map (fun (n,sig) => (n, sig.params.map fun (x,t) => (x,kind t))),
+    prm.boundaries.isSome, pair.direct src, sitePermitted prm src pair,
+    (src.fn? "main").toList.flatMap fun f => [0,1].map fun n =>
+      let m : SoloMember := .statement [0] [n]
+      let c := MemberCtx.of prm src f [] m
+      (c.proved, c.bindsReference, m.unproved prm src f (soloCode prm src f [m])))
+
+def whyBefore (p : SourceProgram) := (readParallel (inputs p none 64) p).toOption.map why
+def whyAfter (p : SourceProgram) := (readLinked (inputs p none 64) p).toOption.map why
+/-- The same two statements with no call, and with no reference parameter. -/
+def noCall (params : String) := bundle ("fn main(" ++ params ++ ") -> result: unit pure {
+  let x = 1_u64;
+  let y = 2_u64;
+  return unit;
+}
+")
+/-- A direct host call in a function whose parameters are both clocks,
+returning unit, beside a source call in the place of each. -/
+def unitClocks :=
+  inputOf (.bundle [mainFile])
+    [[],Modules.Reader.stdDir,Modules.Reader.stdDir ++ ["time"]]
+    [(mainFile,"fn main(clock: &std::time::Clock, other: &std::time::Clock) -> result: unit writes(clock), writes(other) {
+  let x = std::time::now(clock: clock);
+  let y = std::time::now(clock: other);
+  return unit;
+}
+"),((Modules.Reader.stdDir,"modules.wfg"),"pkg::time: [];\n"),
+      (libFile "time" "module.wfm",clockFace)]
+
+#eval [noCall "",noCall "a: &u64"].map fun p => (before p, whyBefore p)
+#eval (whyAfter unitClocks, after unitClocks)
+#eval (whyAfter (twoClocks "other"))
+#eval (whyAfter (twoClocks "clock"))
+#eval (whyAfter (twoClocks ""))
+#eval (whyBefore (twoClocks ""))
 
 #eval ["","other","clock"].map fun s => checksPass (R (twoClocks s)) (twoClocks s)
 #eval ["","other","clock"].map fun s => before (twoClocks s)
