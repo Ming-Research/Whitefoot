@@ -4,7 +4,7 @@ public import Whitefoot.ConcurrencyProof.MemberPlaceFrame
 public import Whitefoot.DescribeProof.Expressions.BindingKeys
 public import Whitefoot.DescribeProof.Expressions.AtomShapes
 public import Whitefoot.DescribeProof.Expressions.LaterUses
-public import Whitefoot.DescribeProof.Expressions.Operands
+public import Whitefoot.DescribeProof.Expressions.WholeEdge
 public import Whitefoot.DescribeProof.Expressions.SelectedEntries
 public import Whitefoot.DescribeProof.Expressions.PlaceWalks
 
@@ -1038,7 +1038,7 @@ theorem length_keys (given : OperandPremises env start received m prior s f K fn
       some (.range map es ks)) {root : String} (known : at_.root = some root)
     (before : formalValid st b root = true) (after : formalValid (st.applyAll as) c root = true) :
     rootKeys (st.applyAll as) c root = ks := by
-  refine BindingKeys.of_binding given found edge placed taken holds covers (fun ref' through' value read => ?_) ?_
+  refine BindingKeys.of_binding given.cut found edge.whole placed taken holds covers (fun ref' through' value read => ?_) ?_
     known before after
   · cases through.symm.trans through'
     cases content.symm.trans read
@@ -1167,7 +1167,7 @@ theorem formation_taken (forms : ReferencesForm)
             counted := facts.counted
             root := fun r known => by
               obtain ⟨before, valid, leads, whole, capture, tags⟩ := facts.root r known
-              have keys := BindingKeys.at_formation given found (given.edge edge).next placed taken holds covers
+              have keys := BindingKeys.at_formation given.cut found (given.edge edge).next.whole placed taken holds covers
                 is says.2 known before valid
               exact ⟨valid, leads, whole, keys, fun ref proj => (capture ref proj).trans keys, tags⟩
             through := fun unknown ref through => by
@@ -1513,9 +1513,9 @@ theorem atoms_taken (forms : ReferencesForm) (entries : EntriesForm) (selections
   obtain ⟨mv, held_, back, _, _⟩ := reading_written h.reads hf listed
   obtain ⟨ak, rfl⟩ := node_of is (by decide)
   rcases acts_kids gives with ⟨t, rfl⟩ | ⟨o, p, rfl⟩ | ⟨o, p, rfl⟩ | ⟨p, rfl, leaf, borrow⟩
-  · exact literal_taken given typed fuel' name acts x gives
+  · exact literal_taken given.cut typed fuel' name acts x gives
   · exact borrow_taken forms entries selections given le places typed origin fuel' name acts x gives
-  · exact move_taken given typed fuel' name acts x gives
+  · exact move_taken given.cut typed fuel' name acts x gives
   · have isPlace : p.prod = "place" := by
       rw [back, written_expr, written_single] at typed
       rcases atom_shape h.reads hf typed with ⟨t, e⟩ | ⟨_, _, e⟩ | ⟨_, e, is⟩ | ⟨o, p', e, _⟩

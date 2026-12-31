@@ -44,18 +44,8 @@ theorem _root_.Kernel.OnEdge.given_after (accepts : R.Accepts src) (reads : R.Re
     (gives : exprActs (R.params src) (R.stateParams src) (R.source src) rd (R.setting src).truth fuel' name e =
       some (acts, x)) :
     ∃ t, rd.exprTy e = some t ∧
-      ((st.applyAll pre).applyAll acts).tyOf (((st.applyAll pre).applyAll acts).canon x) = some t := by
-  have formed := (edge.formed accepts reads laws).2
-  rw [FormsProof.actsFormed_append, FormsProof.actsFormed_append, Bool.and_eq_true, Bool.and_eq_true] at formed
-  obtain ⟨st0, _, before, after, _, transfer, rfl, _⟩ := edge
-  have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some found
-  have named : (SPt.of f.point).fn = fn.name := (eq_of_beq (by have is := List.find?_some found; exact is)).symm
-  obtain ⟨wf, wanted⟩ := (coded R src accepts reads laws hf).along _ st0 _ (before ++ pre) (acts ++ (later ++ after))
-    transfer named (by simp only [List.append_assoc])
-  rw [State.applyAll_append] at wf wanted
-  obtain ⟨_, _, map⟩ := RootTypes.map_read reads hf
-  exact row_typed reads laws hf map listed (fun _ mem => held_at reads hf map wf wanted mem)
-    (roots_typed reads hf map.toMapGiven wf wanted) wf typed gives formed.2.1
+      ((st.applyAll pre).applyAll acts).tyOf (((st.applyAll pre).applyAll acts).canon x) = some t :=
+  edge.whole.given_after (wholeTyping accepts reads laws found) listed typed gives
 
 end Edge
 

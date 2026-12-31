@@ -2686,6 +2686,7 @@ public import Whitefoot.DescribeProof.Formed
 public import Whitefoot.DescribeProof.Expressions.AfterTaken
 public import Whitefoot.DescribeProof.Expressions.FoundBefore
 public import Whitefoot.DescribeProof.Expressions.Listed
+public import Whitefoot.DescribeProof.Expressions.EdgeSource
 public import Whitefoot.DescribeProof.Expressions.EdgeTypes
 public import Whitefoot.DescribeProof.Expressions.HoldersKept
 public import Whitefoot.DescribeProof.Expressions.ThroughMeasures
@@ -2837,6 +2838,7 @@ public import Whitefoot.DescribeProof.Expressions.RunNames
 public import Whitefoot.DescribeProof.Expressions.RunsFormed
 public import Whitefoot.DescribeProof.Expressions.RunStops
 public import Whitefoot.DescribeProof.Expressions.ElementStops
+public import Whitefoot.DescribeProof.Expressions.WholeEdge
 public import Whitefoot.DescribeProof.Expressions.WildNames
 public import Whitefoot.DescribeProof.Expressions.PlaceTypes
 public import Whitefoot.DescribeProof.Expressions.PlaceIs

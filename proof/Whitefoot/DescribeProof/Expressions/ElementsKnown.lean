@@ -107,7 +107,7 @@ theorem elements_known (given : OperandPremises env start received m prior s f K
     rootless x (List.mem_append_right _ (List.mem_append_left _ inside))
   have placed1 : NamesPlaced rd.names f.readAct ((st.applyAll before).applyAll pre) c1 mid :=
     (placed.after taken fun x inside => rootless x (List.mem_append_left _ inside)).after taken1 rootless1
-  obtain ⟨_, _, _, _, _, v1, holds1, covers1, _, A⟩ := operands_after given edge1 taken1
+  obtain ⟨_, _, _, _, _, v1, holds1, covers1, _, A⟩ := operands_after given.cut edge1.whole taken1
     (fun x inside => empties x (List.mem_append_right _ (List.mem_append_left _ inside))) placed1 holds covers
   have content1 := content v1 holds1 covers1
   obtain ⟨n, node, called⟩ := node_of_content content1

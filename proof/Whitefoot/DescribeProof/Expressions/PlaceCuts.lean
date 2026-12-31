@@ -8,6 +8,7 @@ public import Whitefoot.DescribeProof.Expressions.PlacesJoined
 public import Whitefoot.DescribeProof.Expressions.PlaceTypes
 public import Whitefoot.DescribeProof.Expressions.PlaceViews
 public import Whitefoot.DescribeProof.Transfers
+public import Whitefoot.DescribeProof.Expressions.WholeEdge
 
 /-!
 # The cuts where the steps of a place are judged (part L8, #2200)
@@ -18,7 +19,7 @@ Between the two an operand may take a binding (`AfterTaken`). Here what the late
 of a place below an ordinary root is taken back to the earlier one, and what was judged
 there holds of the value found:
 
-- `OnEdge.folds`: on an edge the stores hold the named constants as the setting folds them;
+- `EdgeSource.At.folds`: on an edge the stores hold the named constants as the setting folds them;
 - `place_captured`: an act formed at a place below a root finds a type at its path and
   values at its offsets;
 - `own_based`: the judgments of a place below an ordinary root read the value the walk found;
@@ -170,39 +171,6 @@ namespace DescribeProof
 
 open FormsProof StateProof StateProof.Growing StateProof.ValueActs StateProof.Extend RootTypes
 
-section Edge
-
-variable {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId}
-  {f : Frame SourcePt} {fn : SourceFn} {st : State (R.setting src)} {a : ArrivalAt (R.setting src)}
-  {held : SValuation → Prop}
-
-/-! ## The named constants on an edge -/
-
-/-- Where an edge starts the stores hold the named constants as the setting folds them. -/
-theorem _root_.Kernel.EdgeFrom.folds (covered : StepStaysCovered) (accepts : R.Accepts src) (reads : R.Reads src)
-    (laws : StateLaws (R.setting src)) (sound : DerivesSound (R.setting src) (R.derives src))
-    (origin : EdgeFrom R src m prior s f st a held) : StoresFold a := by
-  cases origin with
-  | point _ _ state stands =>
-    exact (taken_covers covered R src accepts reads laws sound (acts := []) rfl state (standing_run stands)
-      (.nil _ _ _)).2.1
-  | called _ before _ _ _ _ _ _ _ _ _ into state stands taken =>
-    obtain ⟨_, formed, _⟩ := call_continues_of_reads accepts reads laws into state
-    exact constantsInStore_stores
-      (taken_covers covered R src accepts reads laws sound formed state (standing_run stands) taken).2.1 rfl rfl
-
-/-- So they do at each cut of an edge that a run reaches. -/
-theorem _root_.Kernel.OnEdge.folds {acts : List (Act (R.setting src))} (covered : StepStaysCovered)
-    (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
-    (sound : DerivesSound (R.setting src) (R.derives src)) (edge : OnEdge R src m prior s f acts st a held)
-    (some_ : ∃ v, held v) : StoresFold a := by
-  obtain ⟨_, _, _, _, _, _, _, origin, taken⟩ := edge
-  obtain ⟨v, holds⟩ := some_
-  obtain ⟨_, entry, constants⟩ := acts_keepConstants taken holds
-  exact storesFold_kept (origin.folds covered accepts reads laws sound) entry constants
-
-end Edge
-
 /-! ## The value a judgment reads -/
 
 section Judged
@@ -210,12 +178,12 @@ section Judged
 variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
   {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt} {Q : Type} {E : Prop}
   {K : Walking (R.setting src) Q f.readAct E} {fn : SourceFn} {rd : ActReads (R.setting src)} {q : SPos}
-  {written : Tree → Tree}
+  {written : Tree → Tree} {W : EdgeSource (R.setting src)}
 
 /-- The acts of operands `rest` after a cut `S` of the edge leave what `AfterTaken` says. -/
-theorem operands_after (given : OperandPremises env start received m prior s f K fn rd q written)
+theorem operands_after (given : EdgePremises W K fn rd q written)
     {rest later : List (Act (R.setting src))} {S : State (R.setting src)}
-    {c1 c : ArrivalAt (R.setting src)} {mid out : SValuation → Prop} (edge : OnEdge R src m prior s f (rest ++ later) S c1 mid)
+    {c1 c : ArrivalAt (R.setting src)} {mid out : SValuation → Prop} (edge : W.At (rest ++ later) S c1 mid)
     (taken : ActsTaken (R.setting src) S rest c1 c mid out) (empties : EmptiesAll rd.names rest)
     (placed : NamesPlaced rd.names f.readAct (S.applyAll rest) c out) {v : SValuation}
     (holds : out v) (covers : CoversUnder (R.setting src) (S.applyAll rest) c v) :
@@ -223,9 +191,9 @@ theorem operands_after (given : OperandPremises env start received m prior s f K
       (∀ r, (S.applyAll rest).formal? r = S.formal? r) ∧ (∀ d, c.capture d = c1.capture d) ∧
       ∃ v1, mid v1 ∧ CoversUnder (R.setting src) S c1 v1 ∧ StoresFold c1 ∧
         AfterTaken f.readAct S (S.applyAll rest) c1.store c.store v1 v := by
-  obtain ⟨wit, permits, h⟩ := given.premises
+  have h := given.facts
   obtain ⟨tree, top, listed⟩ := given.reads
-  obtain ⟨wf, formed⟩ := edge.formed h.accepts h.reads h.laws
+  obtain ⟨wf, formed⟩ := edge.formed h.toEdgeTyping
   rw [FormsProof.actsFormed_append, Bool.and_eq_true] at formed
   have rootless : Formed.Rootless rest := fun act mem => (empties act mem).1
   have stay := places_stay taken rootless ⟨v, holds, covers⟩
@@ -238,17 +206,17 @@ theorem operands_after (given : OperandPremises env start received m prior s f K
     have formed0 := formed.1
     rw [FormsProof.actsFormed_append, Bool.and_eq_true] at formed0
     rw [BindingKeys.formal_after h.laws r' wf formed0.1 fun act mem => rootless act (List.mem_append_left _ mem)]
-    exact (edge.named h.accepts h.reads h.laws given.fn_ listed scope').1) placed1 v holds covers
+    exact (edge.named h.toEdgeTyping listed scope').1) placed1 v holds covers
   refine ⟨wf, formed.1, formed.2, fun r => BindingKeys.formal_after h.laws r wf formed.1 rootless, fun d => ?_, v1, holds1, covers1,
-    edge.folds given.covered h.accepts h.reads h.laws h.sound ⟨v1, holds1⟩, after⟩
+    edge.folds h ⟨v1, holds1⟩, after⟩
   unfold ArrivalAt.capture
   rw [stay, (acts_keepConstants taken holds).2.1]
 
 /-- The value at a place a root's path names is what a judgment of the place reads there,
 where a later act goes to the place or on from it. The offsets of its steps then have values. -/
-theorem root_based (given : OperandPremises env start received m prior s f K fn rd q written)
+theorem root_based (given : EdgePremises W K fn rd q written)
     {rest later : List (Act (R.setting src))} {S : State (R.setting src)} {c1 : ArrivalAt (R.setting src)}
-    {mid : SValuation → Prop} (edge : OnEdge R src m prior s f (rest ++ later) S c1 mid) {v1 : SValuation}
+    {mid : SValuation → Prop} (edge : W.At (rest ++ later) S c1 mid) {v1 : SValuation}
     (covers1 : CoversUnder (R.setting src) S c1 v1) {r : String} {front : SPath}
     (known : ∀ y ∈ SPath.subscripts front, ∃ ty, S.tyOf (S.canon y) = some ty)
     (use : ∃ l1 act l2 more, later = l1 ++ act :: l2 ∧ act.place? = some ⟨.root r, front ++ more⟩) {p : Place}
@@ -257,8 +225,8 @@ theorem root_based (given : OperandPremises env start received m prior s f K fn 
     (starts : ∀ d, S.formal? r = some d → d.mode.isNone = true ∨ ∃ i tail, front = .index i :: tail)
     (reads : ∀ d, S.formal? r = some d → FormalReadAt (R.setting src) S v1 c1 r front p U d) :
     PlaceBased (R.setting src) S c1 v1 ⟨.root r, front⟩ U t ∧ (SPath.subscripts front).all S.readsVal = true := by
-  obtain ⟨wit, permits, h⟩ := given.premises
-  obtain ⟨wf, formed⟩ := edge.formed h.accepts h.reads h.laws
+  have h := given.facts
+  obtain ⟨wf, formed⟩ := edge.formed h.toEdgeTyping
   rw [FormsProof.actsFormed_append, Bool.and_eq_true] at formed
   obtain ⟨l1, act, l2, more, rfl, place⟩ := use
   have next := formed.2
@@ -289,7 +257,7 @@ theorem root_based (given : OperandPremises env start received m prior s f K fn 
       rcases starts d formal with plain | ⟨i, tail, rfl⟩
       · rw [plain, Bool.true_or]
       · exact Bool.or_true _
-  refine ⟨based_root h.laws wf (edge.runs_listed h.accepts h.reads h.laws given.fn_) covers1
+  refine ⟨based_root h.laws wf (edge.runs_listed h.toEdgeTyping) covers1
     (q := { root := some r, path := front }) rfl
     (fun name fresh => ?_) (ownedAt_get got) ⟨fun r' same => ?_, fun none_ => ?_⟩ ⟨fun r' same d formal => ?_, fun none_ => ?_⟩ leads, offsets⟩
   · show (S.fresh name && S.capturePath r front && _) = true
@@ -304,24 +272,28 @@ theorem root_based (given : OperandPremises env start received m prior s f K fn 
     exact reads d formal
   · exact absurd (none_ : some r = none) (by simp)
 
-variable (R src m prior s f rd) in
+variable (W rd) in
 /-- A cut `S` of the edge where acceptance judges a step of a place that the acts `acts` from
 `st0` give: the acts `rest` of operands lead on from it to `T`, where the place has been found,
 the offsets of the steps `front` before the one judged are made, as is the reference the place
 is reached through, and a later act goes to the place by `base`. -/
-structure JudgedCut (acts later : List (Act (R.setting src))) (st0 : State (R.setting src))
+structure JudgedAt (acts later : List (Act (R.setting src))) (st0 : State (R.setting src))
     (b : ArrivalAt (R.setting src)) (held : SValuation → Prop) (T : State (R.setting src))
     (c : ArrivalAt (R.setting src)) (out : SValuation → Prop) (base : PathBase) (front : SPath)
     (S : State (R.setting src)) (rest : List (Act (R.setting src))) (c1 : ArrivalAt (R.setting src))
     (mid : SValuation → Prop) : Prop where
   is : T = S.applyAll rest
-  edge : OnEdge R src m prior s f (rest ++ later) S c1 mid
+  edge : W.At (rest ++ later) S c1 mid
   taken : ActsTaken (R.setting src) S rest c1 c mid out
   empties : EmptiesAll rd.names rest
   known : ∀ y ∈ SPath.subscripts front, ∃ ty, S.tyOf (S.canon y) = some ty
   own : ∀ ref, base = .through ref → ∃ first, acts = first ++ rest ∧ ActsMake first ref ∧ S = st0.applyAll first ∧
     ActsTaken (R.setting src) st0 first b c1 held mid
   use : ∃ l1 act l2 more, later = l1 ++ act :: l2 ∧ act.place? = some ⟨base, front ++ more⟩
+
+variable (R src m prior s f rd) in
+/-- Such a cut of an edge of the program's code. -/
+abbrev JudgedCut := JudgedAt (wholeEdge R src m prior s f) rd
 
 /-- What a judgment at the cut `S` reads at a place: the value `U` of type `t`, or a value of
 that type with the length of `U`, where it asks the length. -/
@@ -334,18 +306,18 @@ def Judged (σ : StateSetting) (act : ActId) (S T : State σ) (c1 c : ArrivalAt 
 
 /-- The judgments of a place below a root that holds a value of its own read the value the
 store has at the place. -/
-theorem own_judged (given : OperandPremises env start received m prior s f K fn rd q written)
+theorem own_judged (given : EdgePremises W K fn rd q written)
     {acts later : List (Act (R.setting src))} {st0 S T : State (R.setting src)}
     {b c1 c : ArrivalAt (R.setting src)} {held mid out : SValuation → Prop} {rest : List (Act (R.setting src))}
     {r : String} {front : SPath}
-    (cut : JudgedCut R src m prior s f rd acts later st0 b held T c out (.root r) front S rest c1 mid)
+    (cut : JudgedAt W rd acts later st0 b held T c out (.root r) front S rest c1 mid)
     (placed : NamesPlaced rd.names f.readAct T c out) (own : T.formal? r = none) {v : SValuation}
     (holds : out v) (covers : CoversUnder (R.setting src) T c v) {p0 : Place} (at_place : v.place r = some p0) {w : Owned}
     (here : ownedAt c.store p0 = some w) {ver : String} (at_ver : T.rootVer r = some ver)
     {base : (R.setting src).Ty} (type : T.tyOf ver = some base) {d : Path} {t : (R.setting src).Ty} {U : Owned}
     (walk : walkPath (R.setting src) (offsetAt (R.setting src) T v) w base front = some (d, t)) (there : w.at? d = some U) :
     Judged (R.setting src) f.readAct S T c1 c v mid (.root r) front U t := by
-  obtain ⟨wit, permits, h⟩ := given.premises
+  have h := given.facts
   obtain ⟨rfl, edge, taken, empties, known, _, use⟩ := cut
   obtain ⟨wf, _, _, formals, _, v1, holds1, covers1, folds, after⟩ := operands_after given edge taken empties placed holds covers
   have own1 : S.formal? r = none := (formals r).symm.trans own
@@ -391,21 +363,21 @@ theorem own_judged (given : OperandPremises env start received m prior s f K fn 
 
 /-- The offset of a subscript of a place is below the length of the value it selects in,
 where the judgment reads that value. -/
-theorem step_index (given : OperandPremises env start received m prior s f K fn rd q written)
+theorem step_index (given : EdgePremises W K fn rd q written)
     {p : Tree} {name : String} {fuel : Nat}
     {acts later : List (Act (R.setting src))} {at_ : PlaceAt} (found : placeActs rd name fuel p = some (acts, at_))
     {base : PathBase} (reach : (⟨base, at_.path⟩ : ActPath) ∈ at_.paths) {st0 T : State (R.setting src)}
     {b c : ArrivalAt (R.setting src)} {held out : SValuation → Prop}
-    (edge : OnEdge R src m prior s f (acts ++ later) st0 b held) (is : T = st0.applyAll acts)
+    (edge : W.At (acts ++ later) st0 b held) (is : T = st0.applyAll acts)
     (taken : ActsTaken (R.setting src) st0 acts b c held out)
     (use : ∃ act ∈ later, ∃ more, act.place? = some ⟨base, at_.path ++ more⟩) {v : SValuation}
     (offsets : ∀ y ∈ SPath.subscripts at_.path, OffsetTyped T v y)
     {front tail : SPath} {i : String} (split_ : at_.path = front ++ .index i :: tail) {t : (R.setting src).Ty}
     {U : Owned} (typedU : (R.setting src).typed U t = true)
-    (judges : ∀ {S rest c1 mid}, JudgedCut R src m prior s f rd acts later st0 b held T c out base front S rest c1 mid →
+    (judges : ∀ {S rest c1 mid}, JudgedAt W rd acts later st0 b held T c out base front S rest c1 mid →
       Judged (R.setting src) f.readAct S T c1 c v mid base front U t) :
     StepHolds (R.setting src) (offsetAt (R.setting src) T v) U t (.index i) := by
-  obtain ⟨wit, permits, h⟩ := given.premises
+  have h := given.facts
   have whole : at_.path = (front ++ [.index i]) ++ tail := by rw [split_, List.append_assoc] <;> rfl
   have among : ∀ y ∈ SPath.subscripts (front ++ [.index i]), y ∈ SPath.subscripts at_.path := fun y mem => by
     rw [whole, subscripts_append]
@@ -427,7 +399,7 @@ theorem step_index (given : OperandPremises env start received m prior s f K fn 
   obtain ⟨l1, l2, rfl⟩ := List.append_of_mem mem
   have place : act.place? = some ⟨base, front ++ .index i :: (tail ++ more)⟩ := by
     rw [place, split_, List.append_assoc] <;> rfl
-  obtain ⟨wf0, formed⟩ := edge.formed h.accepts h.reads h.laws
+  obtain ⟨wf0, formed⟩ := edge.formed h.toEdgeTyping
   rw [FormsProof.actsFormed_append, FormsProof.actsFormed_append, Bool.and_eq_true, Bool.and_eq_true] at formed
   have rootless : Formed.Rootless acts := (Formed.walks_rootless rd fuel).place _ _ _ found
   have wf1 : (st0.applyAll acts).WellFormed = true := acts_wellFormed h.laws wf0 formed.1
@@ -458,11 +430,8 @@ theorem step_index (given : OperandPremises env start received m prior s f K fn 
       exact ⟨i, lastName, one, inActs, main_gives main⟩)
     (fun x hx n' hn => not_given h.laws wf1 formed.2.1 (ActsMake.known h.laws wf0 formed.1 (made n' hn)) x hx)
   subst cutActs
-  have judged := h.accepts.states
-  unfold stateRejections at judged
-  simp only [List.append_eq_nil_iff] at judged
-  obtain ⟨len, long, asked⟩ := subscript_at judged.1.1.1.1.1.1.1.2 (pre := before ++ ((done ++ rest) ++ l1))
-    (post := l2 ++ after) (p := SPt.of f.point) (st := st00) (act := act)
+  obtain ⟨len, long, asked⟩ := h.subscripts (pre := before ++ ((done ++ rest) ++ l1))
+    (post := l2 ++ after) (st := st00) (act := act)
     (by simpa only [List.append_assoc, List.cons_append] using transfer) place
   rw [namesIs, cutIs, State.applyAll_append, ← start_] at long
   have formedDone := formed.1
@@ -480,10 +449,10 @@ theorem step_index (given : OperandPremises env start received m prior s f K fn 
       ∃ ty, (st0.applyAll done).tyOf ((st0.applyAll done).canon y) = some ty := fun y hy =>
     made_typed h.laws wf0 formedDone.1 rootless1 (inDone y (List.mem_append_right _ hy))
   obtain ⟨c1, mid, first, second⟩ := taken_split done taken
-  have cut : JudgedCut R src m prior s f rd (done ++ rest) (l1 ++ act :: l2) st0 b held T c out base front
+  have cut : JudgedAt W rd (done ++ rest) (l1 ++ act :: l2) st0 b held T c out base front
       (st0.applyAll done) rest c1 mid := {
     is := is.trans (State.applyAll_append _ _ _)
-    edge := onEdge_after (by rw [← List.append_assoc]; exact edge) first
+    edge := EdgeSource.At.after (by rw [← List.append_assoc]; exact edge) first
     taken := second
     empties := fun x mem => (operands_empty rd fuel).place _ _ _ found x (List.mem_append_right _ mem)
     known := fun y hy => typedAt y (by
@@ -506,10 +475,22 @@ theorem step_index (given : OperandPremises env start received m prior s f K fn 
     (madeName_of (by decide)) (madeName_of (by decide)) long asked
   exact of_decide_eq_true below
 
-variable (R src f rd) in
+variable (W rd) in
 /-- Where an act goes to a place with a payload step after the place's own acts, the acts
 from the last that can say which variant the enum has [REF-1] to the end of the place's are
 those of operands: none writes a part of a root or gives one a new value. -/
+def PayloadsSettledOn : Prop :=
+  ∀ {name fuel p acts at_ before later after st00}, placeActs rd name fuel p = some (acts, at_) →
+    W.edge st00 (before ++ (acts ++ later) ++ after) →
+      ∀ {base front u g tail}, (⟨base, at_.path⟩ : ActPath) ∈ at_.paths → at_.path = front ++ .payload u g :: tail →
+        (∃ act ∈ later, ∃ more, act.place? = some ⟨base, at_.path ++ more⟩) →
+          ∃ l1 act l2 more done rest, later = l1 ++ act :: l2 ∧ act.place? = some ⟨base, at_.path ++ more⟩ ∧
+            before ++ acts = done ++ rest ∧
+              (⟨base, at_.path ++ more⟩ : ActPath).settled front.length (before ++ (acts ++ l1)) = done ∧
+                EmptiesAll rd.names rest
+
+variable (R src f rd) in
+/-- The same of the edges of the program's code. -/
 def PayloadsSettled : Prop :=
   ∀ {name fuel p acts at_ before later after st00}, placeActs rd name fuel p = some (acts, at_) →
     (SPt.of f.point, some st00, before ++ (acts ++ later) ++ after) ∈ (R.symbolic src).transfers (R.derives src) →
@@ -522,29 +503,29 @@ def PayloadsSettled : Prop :=
 
 /-- A payload step of a place names the variant the enum has, where the judgment reads the
 enum. -/
-theorem step_payload (given : OperandPremises env start received m prior s f K fn rd q written)
-    (settles : PayloadsSettled R src f rd) {p : Tree} {name : String} {fuel : Nat}
+theorem step_payload (given : EdgePremises W K fn rd q written)
+    (settles : PayloadsSettledOn W rd) {p : Tree} {name : String} {fuel : Nat}
     {acts later : List (Act (R.setting src))} {at_ : PlaceAt} (found : placeActs rd name fuel p = some (acts, at_))
     {base : PathBase} (reach : (⟨base, at_.path⟩ : ActPath) ∈ at_.paths) {st0 T : State (R.setting src)}
     {b c : ArrivalAt (R.setting src)} {held out : SValuation → Prop}
-    (edge : OnEdge R src m prior s f (acts ++ later) st0 b held) (is : T = st0.applyAll acts)
+    (edge : W.At (acts ++ later) st0 b held) (is : T = st0.applyAll acts)
     (taken : ActsTaken (R.setting src) st0 acts b c held out)
     (use : ∃ act ∈ later, ∃ more, act.place? = some ⟨base, at_.path ++ more⟩) {v : SValuation}
     {front tail : SPath} {u g : String} (split_ : at_.path = front ++ .payload u g :: tail)
     {t : (R.setting src).Ty} {U : Owned} (typedU : (R.setting src).typed U t = true)
-    (judges : ∀ {S rest c1 mid}, JudgedCut R src m prior s f rd acts later st0 b held T c out base front S rest c1 mid →
+    (judges : ∀ {S rest c1 mid}, JudgedAt W rd acts later st0 b held T c out base front S rest c1 mid →
       Judged (R.setting src) f.readAct S T c1 c v mid base front U t) :
     StepHolds (R.setting src) (offsetAt (R.setting src) T v) U t (.payload u g) := by
-  obtain ⟨wit, permits, h⟩ := given.premises
+  have h := given.facts
   obtain ⟨st00, a0, before, after, inputs, transfer, start_, origin, first⟩ := edge
   subst start_
   obtain ⟨l1, act, l2, more, done, rest, rfl, place, cut, cutIs, empties⟩ := settles found transfer reach split_ use
   have pathIs : at_.path ++ more = front ++ .payload u g :: (tail ++ more) := by
     rw [split_, List.append_assoc] <;> rfl
   rw [pathIs] at place cutIs
-  have edge0 : OnEdge R src m prior s f (acts ++ (l1 ++ act :: l2)) (st00.applyAll before) b held :=
+  have edge0 : W.At (acts ++ (l1 ++ act :: l2)) (st00.applyAll before) b held :=
     ⟨st00, a0, before, after, inputs, transfer, rfl, origin, first⟩
-  obtain ⟨wf0, formed⟩ := edge0.formed h.accepts h.reads h.laws
+  obtain ⟨wf0, formed⟩ := edge0.formed h.toEdgeTyping
   rw [FormsProof.actsFormed_append, Bool.and_eq_true] at formed
   have rootless : Formed.Rootless acts := (Formed.walks_rootless rd fuel).place _ _ _ found
   -- What comes after the cut gives none of the names before the step.
@@ -617,20 +598,17 @@ theorem step_payload (given : OperandPremises env start received m prior s f K f
         cases two
         exact .nil _ _ _
   obtain ⟨c1, mid, first1, second, owns⟩ := split2
-  have edge1 : OnEdge R src m prior s f (rest ++ (l1 ++ act :: l2)) (st00.applyAll done) c1 mid :=
+  have edge1 : W.At (rest ++ (l1 ++ act :: l2)) (st00.applyAll done) c1 mid :=
     ⟨st00, a0, done, after, inputs, by
       have same : before ++ (acts ++ (l1 ++ act :: l2)) = done ++ (rest ++ (l1 ++ act :: l2)) := by
         rw [← List.append_assoc, cut, List.append_assoc]
       rw [← same]
       exact transfer, rfl, origin, first1⟩
-  have judged := h.accepts.states
-  unfold stateRejections at judged
-  simp only [List.append_eq_nil_iff] at judged
-  obtain ⟨view, enum, ty, bound, asked⟩ := payload_at judged.1.1.1.1.1.1.2 (pre := before ++ (acts ++ l1))
-    (post := l2 ++ after) (p := SPt.of f.point) (st := st00) (act := act)
+  obtain ⟨view, enum, ty, bound, asked⟩ := h.payloads (pre := before ++ (acts ++ l1))
+    (post := l2 ++ after) (st := st00) (act := act)
     (by simpa only [List.append_assoc, List.cons_append] using transfer) place
   rw [cutIs] at bound
-  have cut1 : JudgedCut R src m prior s f rd acts (l1 ++ act :: l2) (st00.applyAll before) b held T c out base front
+  have cut1 : JudgedAt W rd acts (l1 ++ act :: l2) (st00.applyAll before) b held T c out base front
       (st00.applyAll done) rest c1 mid := {
     is := by rw [is, ← State.applyAll_append, cut, State.applyAll_append]
     edge := edge1
@@ -648,13 +626,13 @@ theorem step_payload (given : OperandPremises env start received m prior s f K f
 
 /-- What acceptance settled of the steps of a place below a root that holds a value of its
 own holds where a later act goes to the place by the root. -/
-theorem own_holds (given : OperandPremises env start received m prior s f K fn rd q written)
-    (settles : PayloadsSettled R src f rd)
+theorem own_holds (given : EdgePremises W K fn rd q written)
+    (settles : PayloadsSettledOn W rd)
     {p : Tree} {name : String} {fuel : Nat}
     {acts later : List (Act (R.setting src))} {at_ : PlaceAt} (found : placeActs rd name fuel p = some (acts, at_))
     {r : String} (root : at_.root = some r) {st0 T : State (R.setting src)}
     {b c : ArrivalAt (R.setting src)} {held out : SValuation → Prop}
-    (edge : OnEdge R src m prior s f (acts ++ later) st0 b held) (is : T = st0.applyAll acts)
+    (edge : W.At (acts ++ later) st0 b held) (is : T = st0.applyAll acts)
     (taken : ActsTaken (R.setting src) st0 acts b c held out) (placed : NamesPlaced rd.names f.readAct T c out)
     (use : at_.path = [] ∨ ∃ act ∈ later, ∃ more, act.place? = some ⟨.root r, at_.path ++ more⟩)
     (own : T.formal? r = none) {v : SValuation}
@@ -664,7 +642,7 @@ theorem own_holds (given : OperandPremises env start received m prior s f K fn r
     (at_ver : T.rootVer r = some ver) {base : (R.setting src).Ty} (type : T.tyOf ver = some base)
     (typed : (R.setting src).typed w base = true) :
     StepsHold (R.setting src) (offsetAt (R.setting src) T v) w base at_.path := by
-  obtain ⟨wit, permits, h⟩ := given.premises
+  have h := given.facts
   intro front step tail split_ d t U walk there
   have use : ∃ act ∈ later, ∃ more, act.place? = some ⟨.root r, at_.path ++ more⟩ := use.resolve_left fun empty => by
     rw [split_] at empty
@@ -748,7 +726,7 @@ theorem own_base (given : OperandPremises env start received m prior s f K fn rd
   obtain ⟨_, walked⟩ := cut.walked.1
   obtain ⟨_, _, selects⟩ := edge1.own_selects h.accepts h.reads h.laws given.fn_ listed walked cut.walked.2 found direct root at_ver type
   have selects : StepsSelected _ _ _ _ _ := ⟨_, selects⟩
-  have settled := own_holds given settles found root edge is taken placed1 used own.1 holds covers offsets
+  have settled := own_holds given.cut settles found root edge.whole is taken placed1 used own.1 holds covers offsets
     (by rw [covers.2.1]; exact place) here at_ver type typed
   exact ⟨ver, base, {
     own := own.1

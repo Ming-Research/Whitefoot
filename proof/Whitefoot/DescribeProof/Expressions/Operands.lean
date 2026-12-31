@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.DescribeProof.Expressions.EdgeTypes
 public import Whitefoot.DescribeProof.Expressions.Evaluated
 public import Whitefoot.DescribeProof.Forms.Held
 public import Whitefoot.DescribeProof.Expressions.Conditions
@@ -50,7 +51,29 @@ def EvaluatingFrame (m : Machine SourcePt) (s : StrandId) (f : Frame SourcePt) :
     m.strand? s = some strand ∧ strand.pending = [] ∧ strand.mode = .atomic o header seen next ∧
     strand.frames = f :: callers)
 
-/-- What each case may use, whatever walks: the premises `ExpressionsTakeActs`
+/-- What each case may use, whatever walks and whatever edge it walks beside: what the
+source and its judgments give of the edges (`EdgeFacts`); that `rd`, with the position `q`
+its types are read at and the tree `written` the source has for one of its trees, is a
+reading of the statement at the point of the frame `f`; that the walker's edge is one of
+them; and the key sets a parameter's referent has, all along it. -/
+structure EdgePremises (W : EdgeSource (R.setting src)) (K : Walking (R.setting src) Q f.readAct E) (fn : SourceFn)
+    (rd : ActReads (R.setting src)) (q : SPos) (written : Tree → Tree) : Prop where
+  facts : EdgeFacts R src f fn W
+  reads : ∃ tree fuel, (tree, rd, fuel, q, written) ∈
+    rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point
+  edge : ∀ {acts st a held}, K.Edge acts st a held → W.At acts st a held
+  keys : ∀ {st0 a0 inputs pre post a1 out v}, W.begins st0 a0 inputs → W.edge st0 (pre ++ post) →
+    ActsTaken (R.setting src) st0 pre a0 a1 inputs out → out v →
+    CoversUnder (R.setting src) (st0.applyAll pre) a1 v →
+    ∀ r root p h, rd.referent r = some root → a1.place r = some p →
+      (R.setting src).refValid a1.history p.root = true → a1.store.get? p = some h →
+      ((st0.applyAll pre).rootVer r).isSome = true → formalValid (st0.applyAll pre) a1 root = true →
+      h.selectors = rootKeys (st0.applyAll pre) a1 root
+  /-- Where the row and the arrival can be at different stores, the row did not
+  read a key set with a part missing (`KeySetsWhole`). -/
+  sets : ¬ E → ∀ {acc st a}, ¬ K.Stands (.outside "the selecting key set is malformed") acc st a
+
+/-- What each case may use of the whole program, whatever walks: the premises `ExpressionsTakeActs`
 has, at the machine `m`, but for what the walker takes itself (`rowWalking`
 has the writes); and that `rd`, with the position `q` its types are read at and
 the tree `written` the source has for one of its trees, is a reading of the

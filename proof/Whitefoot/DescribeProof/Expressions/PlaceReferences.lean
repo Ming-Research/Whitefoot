@@ -224,7 +224,7 @@ theorem through_known (given : OperandPremises env start received m prior s f K 
   have edge1 : OnEdge R src m prior s f (between ++ (after ++ later)) st1 c1 mid := by
     rw [← List.append_assoc]
     exact gcut.cut.stands.edge
-  obtain ⟨wf1, _, _, _, _, v1, holds1, covers1, _, A⟩ := operands_after given edge1 taken
+  obtain ⟨wf1, _, _, _, _, v1, holds1, covers1, _, A⟩ := operands_after given.cut edge1.whole taken
     (fun x inside => gcut.cut.stands.empties x (List.mem_append_left _ inside)) placed holds covers
   obtain ⟨ty1, typed1⟩ := gcut.cut.typed given
   have has_ := has_of_tyOf typed1
@@ -372,7 +372,7 @@ theorem RefFound.stands (F : RefFound R src m prior s f fn rd q written p at_ re
     (cut : JudgedCut R src m prior s f rd acts later st0 b held T c out base front S rest c1 mid) :
     StandCut R src m prior s f rd rest later S c1 mid := by
   obtain ⟨recorded, row⟩ := F.row
-  refine ⟨cut.edge, cut.empties, c, out, recorded, cut.taken, ?_⟩
+  refine ⟨cut.edge.onEdge, cut.empties, c, out, recorded, cut.taken, ?_⟩
   rw [← cut.is]
   exact row
 
@@ -398,7 +398,7 @@ theorem through_judged (given : OperandPremises env start received m prior s f K
   have type := F.type
   have use := F.use
   rw [cutIs] at placed covers content type use selected
-  obtain ⟨wf, formedRest, formedLater, _, _, v1, holds1, covers1, folds, A⟩ := operands_after given cut.edge cut.taken
+  obtain ⟨wf, formedRest, formedLater, _, _, v1, holds1, covers1, folds, A⟩ := operands_after given.cut cut.edge cut.taken
     cut.empties placed F.holds covers
   have found := F.found
   have edge0 := F.edge
@@ -492,7 +492,7 @@ theorem through_judged (given : OperandPremises env start received m prior s f K
         rw [F.refers] at refers'
         cases refers'
         exact ⟨K1.there, fun _ _ => ⟨K1.selected, K1.kept⟩⟩
-  have runs := cut.edge.runs_listed prem.accepts prem.reads prem.laws given.fn_
+  have runs := cut.edge.runs_listed given.cut.facts.toEdgeTyping
   have refers1 : (S.tyOf (S.canon ref)).bind (R.setting src).referent = some ty := by
     rw [type1, Option.bind_some]
     exact F.refers
@@ -539,7 +539,7 @@ theorem root_judged (given : OperandPremises env start received m prior s f K fn
   have covers := F.covers
   have cutIs := cut.is
   subst cutIs
-  obtain ⟨wf, _, _, formals, captures, v1, holds1, covers1, folds, A⟩ := operands_after given cut.edge cut.taken cut.empties
+  obtain ⟨wf, _, _, formals, captures, v1, holds1, covers1, folds, A⟩ := operands_after given.cut cut.edge cut.taken cut.empties
     placed F.holds covers
   have formal1 : S.formal? r = some d := (formals r).symm.trans formal
   have at1 : S.rootVer r = some ver := by
@@ -599,7 +599,7 @@ theorem root_judged (given : OperandPremises env start received m prior s f K fn
     rw [formal1] at formal'
     cases formal'
     exact reads
-  obtain ⟨based, subs⟩ := root_based given cut.edge covers1 cut.known ⟨l1, act, l2, more, split_, place⟩ named got1 type_
+  obtain ⟨based, subs⟩ := root_based given.cut cut.edge covers1 cut.known ⟨l1, act, l2, more, split_, place⟩ named got1 type_
     (fun d' formal' => by
       rw [formal1] at formal'
       cases formal'
@@ -667,13 +667,13 @@ theorem ref_step (given : OperandPremises env start received m prior s f K fn rd
         have same := Writes.walk_type walk
         rw [leads] at same
         cases same
-        exact own_judged given cut F.placed_after formal F.holds F.covers at_place here at_ver type_ver walk there
+        exact own_judged given.cut cut F.placed_after formal F.holds F.covers at_place here at_ver type_ver walk there
   cases step with
   | field _ => trivial
   | payload u g =>
-    exact step_payload given settles F.found reach F.edge F.same F.taken ⟨act, mem, more, place⟩ split_ typedU judges
+    exact step_payload given.cut settles F.found reach F.edge.whole F.same F.taken ⟨act, mem, more, place⟩ split_ typedU judges
   | index i =>
-    exact step_index given F.found reach F.edge F.same F.taken ⟨act, mem, more, place⟩ offsets split_ typedU judges
+    exact step_index given.cut F.found reach F.edge.whole F.same F.taken ⟨act, mem, more, place⟩ offsets split_ typedU judges
 
 end Steps
 

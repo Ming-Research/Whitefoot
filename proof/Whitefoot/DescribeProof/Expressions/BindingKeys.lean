@@ -190,17 +190,16 @@ private theorem shape {rd : ActReads σ} {name : String} {fuel : Nat} {p : Tree}
           exact .inl ⟨rfl, Option.some.inj known⟩
     · cases found
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
-  {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt} {Q : Type} {E : Prop}
+variable {R : Reader} {src : SourceProgram} {W : EdgeSource (R.setting src)} {f : Frame SourcePt} {Q : Type} {E : Prop}
   {K : Walking (R.setting src) Q f.readAct E} {fn : SourceFn} {rd : ActReads (R.setting src)} {q : SPos}
   {written : Tree → Tree}
 
 /-- Use #2201 at the actual cut of this transfer. A continuation retains
 its own inputs and history, including the records of the intervening call. -/
-theorem of_binding (given : OperandPremises env start received m prior s f K fn rd q written)
+theorem of_binding (given : EdgePremises W K fn rd q written)
     {name : String} {fuel : Nat} {p : Tree} {acts : List (Act (R.setting src))} {at_ : PlaceAt}
     (found : placeActs rd name fuel p = some (acts, at_)) {st a c held out}
-    (edge : OnEdge R src m prior s f acts st a held) (placed : NamesPlaced rd.names f.readAct st a held)
+    (edge : W.At acts st a held) (placed : NamesPlaced rd.names f.readAct st a held)
     (taken : ActsTaken (R.setting src) st acts a c held out) {v : SValuation}
     (holds : out v) (covers : CoversUnder (R.setting src) (st.applyAll acts) c v)
     {keys} (isRef : ∀ ref, at_.through = some ref → ∀ value,
@@ -209,11 +208,11 @@ theorem of_binding (given : OperandPremises env start received m prior s f K fn 
     {root : String} (known : at_.root = some root)
     (before : formalValid st a root = true) (after_ : formalValid (st.applyAll acts) c root = true) :
     rootKeys (st.applyAll acts) c root = keys := by
-  obtain ⟨_, _, h⟩ := given.premises
+  have h := given.facts.toEdgeTyping
   obtain ⟨tree, n, listed⟩ := given.reads
-  obtain ⟨wf, formed⟩ := edge.formed h.accepts h.reads h.laws
+  obtain ⟨wf, formed⟩ := edge.formed h
   obtain ⟨x, r, scope, how⟩ := shape found known
-  have own := (edge.named h.accepts h.reads h.laws given.fn_ listed scope).1
+  have own := (edge.named h listed scope).1
   have roots := Formed.place_rootless found
   rw [keys_after h.laws wf formed roots taken ⟨v, holds, covers⟩ before after_]
   unfold PlaceAt.Keys at has
@@ -241,15 +240,15 @@ theorem of_binding (given : OperandPremises env start received m prior s f K fn 
     rw [read, Option.map_some] at says
     obtain ⟨st0, a0, pre, post, inputs, transfer, rfl, origin, ran⟩ := edge
     rw [List.append_assoc] at transfer
-    have same := given.keys s f st0 a0 inputs origin _ pre _ transfer rfl a held ran u admit first fn given.fn_
-      tree rd n q written listed r root _ value refers here live stored_ (by rw [version]; rfl) before
+    have same := given.keys origin transfer ran admit first r root _ value refers here live stored_
+      (by rw [version]; rfl) before
     exact same.symm.trans (Option.some.inj says)
 
 /-- An ordinary address already witnesses that the binding holds a reference. -/
-theorem at_formation (given : OperandPremises env start received m prior s f K fn rd q written)
+theorem at_formation (given : EdgePremises W K fn rd q written)
     {name : String} {fuel : Nat} {p : Tree} {acts : List (Act (R.setting src))} {at_ : PlaceAt}
     (found : placeActs rd name fuel p = some (acts, at_)) {st a c held out}
-    (edge : OnEdge R src m prior s f acts st a held) (placed : NamesPlaced rd.names f.readAct st a held)
+    (edge : W.At acts st a held) (placed : NamesPlaced rd.names f.readAct st a held)
     (taken : ActsTaken (R.setting src) st acts a c held out) {v : SValuation}
     (holds : out v) (covers : CoversUnder (R.setting src) (st.applyAll acts) c v)
     {place keys} (is_ : at_.Is (st.applyAll acts) c v place) (has : at_.Keys (st.applyAll acts) v keys)

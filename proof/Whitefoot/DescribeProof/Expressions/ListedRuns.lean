@@ -25,18 +25,15 @@ open DescribeProof DescribeProof.KnownReferents StateProof
 /-- At every place an edge of the code is taken up to, from the point or after a
 call in it, the version of an ordinary range parameter's referent lists the elements
 the parameter captured. -/
-theorem OnEdge.runs_listed {R : Reader} {src : SourceProgram} {m : Machine SourcePt}
-    {prior : List (Machine SourcePt)} {s : StrandId} {frame : Frame SourcePt}
-    {st : State (R.setting src)} {a : ArrivalAt (R.setting src)} {inputs : SValuation → Prop}
-    {acts : List (Act (R.setting src))} {f : SourceFn}
-    (edge : OnEdge R src m prior s frame acts st a inputs)
+theorem transfer_runs {R : Reader} {src : SourceProgram} {frame : Frame SourcePt}
+    {initial : State (R.setting src)} {all done rest : List (Act (R.setting src))} {f : SourceFn}
     (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
-    (fn : (R.source src).fn? frame.point.fn = some f) :
-    FormsProof.RunsListed (R.setting src) st := by
-  obtain ⟨initial, _, done, rest, _, transfer, rfl, _, _⟩ := edge
+    (fn : (R.source src).fn? frame.point.fn = some f)
+    (transfer : (SPt.of frame.point, some initial, all) ∈ (R.symbolic src).transfers (R.derives src))
+    (split : all = done ++ rest) :
+    FormsProof.RunsListed (R.setting src) (initial.applyAll done) := by
   have hf : f ∈ (R.source src).fns := List.mem_of_find?_eq_some fn
   have nameEq : (SPt.of frame.point).fn = f.name := (RootTypes.named_fn fn).symm
-  have split := List.append_assoc done acts rest
   obtain ⟨wf, good⟩ := good_along (G := sourceFixes (R.stateParams src)) accepts reads laws
     (source_sound accepts reads laws) (source_walks R src accepts reads laws) hf _ initial _ done _ transfer nameEq split
   obtain ⟨sig, entry, _, names, _⟩ := reads.entry f hf
@@ -63,5 +60,16 @@ theorem OnEdge.runs_listed {R : Reader} {src : SourceProgram} {m : Machine Sourc
   have referent := typed.referents x binding _ (.inl rfl) ver current
   rw [type, given.parameter entry param] at referent
   exact reads.listed f hf sig entry formed x t ty param mode referent.symm
+
+theorem OnEdge.runs_listed {R : Reader} {src : SourceProgram} {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)} {s : StrandId} {frame : Frame SourcePt}
+    {st : State (R.setting src)} {a : ArrivalAt (R.setting src)} {inputs : SValuation → Prop}
+    {acts : List (Act (R.setting src))} {f : SourceFn}
+    (edge : OnEdge R src m prior s frame acts st a inputs)
+    (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
+    (fn : (R.source src).fn? frame.point.fn = some f) :
+    FormsProof.RunsListed (R.setting src) st := by
+  obtain ⟨_, _, done, rest, _, transfer, rfl, _, _⟩ := edge
+  exact transfer_runs accepts reads laws fn transfer (List.append_assoc done acts rest)
 
 end Kernel
