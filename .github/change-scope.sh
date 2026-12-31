@@ -99,6 +99,7 @@ governance                                -           -
 measure                                   -           -
 proof                                     -           -           static
 research                                  -           -           static
+rustfmt.toml                              -           -           static
 spec                                      -           -
 tests                                     -           -
 wf-agents.toml                            read        read
