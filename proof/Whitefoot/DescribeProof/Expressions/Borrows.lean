@@ -246,8 +246,7 @@ and that the one target the reference selects is a run whose number its root's
 version gives (`EntriesFacts`). The word is there, as for `ReferencesForm`. Nothing
 is said of the act that forms the reference, or of what it makes. #2259 proves it. -/
 def EntriesFormAt {R : Reader} {src : SourceProgram} {f : Frame SourcePt} {Q : Type} {E : Prop}
-    (K : Walking (R.setting src) Q f.readAct E) (fn : SourceFn) (rd : ActReads (R.setting src)) (q : SPos)
-    (written : Tree → Tree) : Prop :=
+    (K : Walking (R.setting src) Q f.readAct E) (rd : ActReads (R.setting src)) : Prop :=
   ∀ x r, List.lookup x rd.names = some r →
   ∀ name ref step ty later st b held,
     K.Edge (.read ref r [] :: .refPart name ref [step] ty :: later) st b held →
@@ -269,7 +268,7 @@ def EntriesForm : Prop :=
     (Q : Type) (E : Prop) (K : Walking (R.setting src) Q f.readAct E)
     (fn : SourceFn) (rd : ActReads (R.setting src)) (q : SPos) (written : Tree → Tree),
     OperandPremises env start received m prior s f K fn rd q written →
-    EntriesFormAt K fn rd q written
+    EntriesFormAt K rd
 
 /-- What remains to be supplied for a borrow of the entries that a key set selects,
 beside `ReferencesForm`, which gives the two references.
@@ -935,7 +934,7 @@ theorem OperandPremises.formationCuts
 it too; what it holds is the selection, and the act forms the reference to its length
 through that, which names the same word with the same key sets. The word has no
 ordinary place in the state (`PlaceAt.Is`), so the proof is not that of a place. -/
-theorem length_taken (entries : EntriesFormAt K fn rd q written) (given : EdgePremises W K fn rd q written)
+theorem length_taken (entries : EntriesFormAt K rd) (given : EdgePremises W K fn rd q written)
     {fuel fuel' : Nat} {p base holder e : Tree} {name : String} {as : List (Act (R.setting src))} {at_ : PlaceAt}
     {ty : (R.setting src).Ty} {form : Act (R.setting src)}
     (measure : measured? (R.params src) (R.source src) p = some (base, .entries))
@@ -1370,7 +1369,7 @@ theorem selection_taken (forms : ReferencesFormAt K fn rd q written) (selections
   exact range_refers h.laws refers _ _ _
 
 /-- A borrow, of a run or of a place. -/
-theorem borrow_taken (forms : ReferencesFormAt K fn rd q written) (entries : EntriesFormAt K fn rd q written)
+theorem borrow_taken (forms : ReferencesFormAt K fn rd q written) (entries : EntriesFormAt K rd)
     (selections : SelectionFormAt K fn rd q written)
     (given : EdgePremises W K fn rd q written)
     {n fuel : Nat} (le : fuel ≤ n) (places : PlacesTo K fn rd q written n) {o p : Tree}
@@ -1523,7 +1522,7 @@ theorem borrow_taken (forms : ReferencesFormAt K fn rd q written) (entries : Ent
       exact says.2
 
 /-- Every atom is taken, walked with a fuel that gives the places. -/
-theorem atoms_taken (forms : ReferencesFormAt K fn rd q written) (entries : EntriesFormAt K fn rd q written)
+theorem atoms_taken (forms : ReferencesFormAt K fn rd q written) (entries : EntriesFormAt K rd)
     (selections : SelectionFormAt K fn rd q written)
     (given : EdgePremises W K fn rd q written) {n : Nat}
     (places : PlacesTo K fn rd q written n) : AtomsTo K fn rd q written n := by
@@ -1553,7 +1552,7 @@ theorem atoms_taken (forms : ReferencesFormAt K fn rd q written) (entries : Entr
 /-- Atoms and places are taken, whatever fuel they are walked with, along whatever edge the
 walker goes. -/
 theorem operands_taken_of (places : ∀ n, AtomsTo K fn rd q written n → PlacesTo K fn rd q written (n + 1))
-    (forms : ReferencesFormAt K fn rd q written) (entries : EntriesFormAt K fn rd q written)
+    (forms : ReferencesFormAt K fn rd q written) (entries : EntriesFormAt K rd)
     (selections : SelectionFormAt K fn rd q written) (given : EdgePremises W K fn rd q written) :
     ∀ n, PlacesTo K fn rd q written n ∧ AtomsTo K fn rd q written n
   | 0 => ⟨placesTo_zero, atoms_taken forms entries selections given placesTo_zero⟩
