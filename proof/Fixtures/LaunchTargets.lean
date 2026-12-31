@@ -3,6 +3,7 @@ import Whitefoot.Literal
 import Whitefoot.LaunchViewsProof
 import Fixtures.FormedReferences
 import Whitefoot.LaunchKeys
+import Whitefoot.LaunchFormations
 import Whitefoot.LaunchPrefix
 import Whitefoot.LaunchObservations
 import Whitefoot.LaunchAccessKeys
@@ -115,6 +116,34 @@ example {c : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt} {src 
     (path : ((history (ms n)).now d a r).whole = some q) :
     q.current = none ∧ q.place.steps.all isKept = true :=
   h.wholePath path
+
+private def element (steps : List (StepR String)) (ns : List Nat) : TargetPlace :=
+  { place := ⟨.refParam "p", steps⟩, offsets := ns.map SiteOffset.lit }
+
+/-- A projection below `p^[4]` keeps 4 for the old step. The new step
+reads 7 from the selection which the earlier reference has. -/
+example (st : Store) (act : ActId) :
+    concretize siteCells (LaunchTarget.numbersAs [4, 7]) st act
+        (element [.index "array" 0, .index "array" 1] [4, 7]).place =
+      (concretize siteCells (LaunchTarget.numbersAs [4]) st act (element [.index "array" 0] [4]).place).bind
+        fun x => selStep siteCells (LaunchTarget.numbersAs [4, 7]) st x (.index "array" 1) :=
+  LaunchTarget.wholeSelects (start := element [.index "array" 0] [4])
+    (q := element [.index "array" 0, .index "array" 1] [4, 7]) (added := [.index "array" 1])
+    [7] st act rfl rfl rfl
+
+/-- The two ends of a range are numbered in source order. Exchanging
+them, or reusing the old number for the new step, breaks the order. -/
+example : LaunchTarget.InOrder (element [.range "array" 0 1] [2, 2]) ∧
+    ¬ LaunchTarget.InOrder (element [.range "array" 1 0] [2, 2]) ∧
+    ¬ LaunchTarget.InOrder (element [.index "array" 0, .index "array" 0] [4, 7]) := by
+  unfold LaunchTarget.InOrder
+  decide
+
+example {c : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt} {src : Nat → StepSource}
+    {n : Nat} {history : Machine SourcePt → Ledger} (h : Ledger.OnPrefix c env ms src n history)
+    {d : FnReads} {a : ActId} {r : String} {q : TargetPlace}
+    (path : ((history (ms n)).now d a r).whole = some q) : LaunchTarget.InOrder q :=
+  h.wholeOrder path
 
 /-- A live empty range has no element to use as a storage witness. -/
 example {C P T : Type} [Code C P] [DecidableEq T] {d : RowRun C P T} {event : RowAccess d}

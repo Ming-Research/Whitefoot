@@ -1858,6 +1858,7 @@ public import Whitefoot.LaunchAnswers
 public import Whitefoot.LaunchHistory
 public import Whitefoot.LaunchTargets
 public import Whitefoot.LaunchKeys
+public import Whitefoot.LaunchFormations
 public import Whitefoot.LaunchPrefix
 public import Whitefoot.LaunchCertificate
 public import Whitefoot.LaunchQuotients

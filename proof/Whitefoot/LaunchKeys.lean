@@ -134,7 +134,7 @@ noncomputable def sharedReading (native : Machine SourcePt → Frame SourcePt �
 variable {c : Started SiteCode} {env : Env} {history : Machine SourcePt → Ledger}
     {m : Machine SourcePt} {f : Frame SourcePt}
 
-private theorem literals (ns : List Nat) (L : Ledger) (a : ActId) :
+theorem literals (ns : List Nat) (L : Ledger) (a : ActId) :
     ((ns.map SiteOffset.lit).map (launchOffset L a)).mapM id = some ns := by
   induction ns with
   | nil => rfl
