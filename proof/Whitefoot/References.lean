@@ -248,6 +248,21 @@ def consumeEffect (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : AState Ty :=
     let out := ws.foldl (fun s l => s.invalidate c (.consume l) "a consumption of a prefix of its path") st
     out.recordWrite ws
 
+/-- Attribute a refused move at its resolved use [OWN-1, SHARE-2]. The
+ownership transition still fails. The header lists bindings before any
+object identities are coalesced, so a reference can reach either alias. -/
+def refusedMove (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) (r : OwnRejection) : OwnRejection :=
+  let protectedRoot := fun (x : String) => c.body.nodes.any fun node => node.evs.any fun
+    | .atomicBegin y h g =>
+      g.externalSettling.contains x || (g.named y h).any fun (name, place) =>
+        name == x && (c.body.placeTy c.tc place).any c.tc.readOnly
+    | _ => false
+  if (resolve st p).any (fun l => match l.root with
+      | .state x => protectedRoot x
+      | _ => false) then
+    c.reject "SHARE-2" "a consumption through a read-only atomic binding; read the state without moving it"
+  else r
+
 /-- A use of an operand: a copy of a bare place, or a consumption. -/
 def useLeaf (c : Ctx Ty) (st : AState Ty) : Leaf Ty → AState Ty × List OwnRejection
   | .lit _ => (st, [])
@@ -259,7 +274,7 @@ def useLeaf (c : Ctx Ty) (st : AState Ty) : Leaf Ty → AState Ty × List OwnRej
       | .bare => (st, (spellingRejection c p .bare).toList)
       | .move =>
         match consumeRejection c p, countedRejection c c.counted ((resolve st p).map Loc.root) with
-        | some r, _ => (st, [r])
+        | some r, _ => (st, [refusedMove c st p r])
         | none, some r => (st, [r])
         | none, none => (consumeEffect c st p, [])
 

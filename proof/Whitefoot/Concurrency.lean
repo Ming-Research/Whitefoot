@@ -2291,7 +2291,7 @@ def GuardChangesOnlyByWrites : Prop :=
     stepStrand c env m' s = .stop (.waits (.atomic o))
 
 -- spec SHARE-1 00eb04b496506146
--- spec SHARE-2 18ef00b7a68701b6
+-- spec SHARE-2 7102ea1d0cbe7866
 /-- [SHARE-1, SHARE-2]: a strand executing a statement, or a member of a site
 in the statement's block, makes no step that writes, replaces, exchanges or
 consumes the state of an object the statement holds beside its target, whatever

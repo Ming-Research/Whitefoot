@@ -566,6 +566,54 @@ theorem atomic_of_accepted {prm : RowParams} {src : Source} {ty : SourceTyping}
     exact (List.append_eq_nil_iff.mp (List.append_eq_nil_iff.mp accepted).1).2
   exact List.filterMap_eq_nil_iff.mp silent a mem
 
+/-- The SHARE-2 check applies to each occurrence before any objects are
+deduplicated. Relating this list to the body's writes is a reader obligation. -/
+theorem readOnlyWrites_of_accepted {prm : RowParams} {src : Source} {ty : SourceTyping}
+    (accepted : sourceRejections prm src ty = []) {f : SourceFn} (hf : f ∈ src.fns) {p : SPos} {s : Tree}
+    (found : stmtAt f.body p = some s) {a : AtomicStmt} (view : atomicStmtAt prm src ty f p = some a)
+    {h : NamedHandle} (mem : h ∈ a.handles) (ro : h.kind = .sharedRead) :
+    h.readOnlyWrites = [] := by
+  have ok := atomic_of_accepted accepted hf found view
+  unfold atomicRejection at ok
+  cases waits : atomicInWaitingFunction a with
+  | some r => rw [waits] at ok; cases ok
+  | none =>
+    rw [waits] at ok
+    change atomicStatement ty.table a = none at ok
+    cases writes : a.handles.findSome? (fun t =>
+        if t.kind == .sharedRead then t.readOnlyWrites.head? else none) with
+    | some path =>
+      simp only [atomicStatement, writes] at ok
+      repeat' split at ok
+      all_goals cases ok
+    | none =>
+      have empty := List.findSome?_eq_none_iff.mp writes h mem
+      cases eq : h.readOnlyWrites <;> simp [ro, eq] at empty ⊢
+
+/-- The SHARE-2 check applies to each occurrence before any objects are
+deduplicated. Relating this list to the body's writes is a reader obligation. -/
+theorem externalWrites_of_accepted {prm : RowParams} {src : Source} {ty : SourceTyping}
+    (accepted : sourceRejections prm src ty = []) {f : SourceFn} (hf : f ∈ src.fns) {p : SPos} {s : Tree}
+    (found : stmtAt f.body p = some s) {a : AtomicStmt} (view : atomicStmtAt prm src ty f p = some a)
+    {h : NamedHandle} (mem : h ∈ a.handles) (ro : h.externalSettling = true) :
+    h.readOnlyWrites = [] := by
+  have ok := atomic_of_accepted accepted hf found view
+  unfold atomicRejection at ok
+  cases waits : atomicInWaitingFunction a with
+  | some r => rw [waits] at ok; cases ok
+  | none =>
+    rw [waits] at ok
+    change atomicStatement ty.table a = none at ok
+    cases writes : a.handles.findSome? (fun t =>
+        if t.externalSettling then t.readOnlyWrites.head? else none) with
+    | some path =>
+      simp only [atomicStatement, writes] at ok
+      repeat' split at ok
+      all_goals cases ok
+    | none =>
+      have empty := List.findSome?_eq_none_iff.mp writes h mem
+      cases eq : h.readOnlyWrites <;> simp [ro, eq] at empty ⊢
+
 /-- Where chapter 12's judgments reject nothing of a source, the guard of each
 of its atomic statements writes nothing [SHARE-2, EXEC-3]. -/
 theorem guard_of_accepted {prm : RowParams} {src : Source} {ty : SourceTyping}

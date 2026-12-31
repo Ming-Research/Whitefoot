@@ -245,6 +245,7 @@ public import Whitefoot.DescribeProof.MeasuredPoint
 public import Whitefoot.DescribeProof.MeasuredLoops
 public import Whitefoot.DescribeProof.MeasuredEdges
 public import Whitefoot.DescribeProof.MeasuredTrace
+public import Whitefoot.DescribeProof.MeasuredOccurrences
 public import Whitefoot.StateProof.BoundReads
 public import Whitefoot.StateProof.WholeMeasures
 public import Whitefoot.StateProof.Header
@@ -2010,6 +2011,7 @@ public import Whitefoot.SafetyProof.RaceInputs
 public import Whitefoot.SafetyProof.StatePath
 public import Whitefoot.SafetyProof.JointInduction
 public import Whitefoot.SafetyProof.ReaderAnswers
+public import Whitefoot.SafetyProof.ReaderBounds
 public import Whitefoot.SafetyProof.PinnedEdges
 public import Whitefoot.SafetyProof.ReaderPath
 public import Whitefoot.SafetyProof.WalkPath
@@ -3376,6 +3378,8 @@ public import Whitefoot.ReadRecords.ItemsProof
 public import Whitefoot.ReadRecords.GraphsProof
 public import Whitefoot.ReadRecords.ProgramProof
 public import Whitefoot.ReadRecords.InstanceNamesProof
+public import Whitefoot.ReadBodies.AtomicAuthority
+public import Whitefoot.ReadBodies.AtomicWrites
 public import Whitefoot.ReadBodies.Body
 public import Whitefoot.ReadBodies.Exprs
 public import Whitefoot.ReadBodies.Launches

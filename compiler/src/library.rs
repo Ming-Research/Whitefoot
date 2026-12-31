@@ -242,6 +242,28 @@ pub(crate) fn bundle_part<'input>(
     Some((all, modules))
 }
 
+/// The records of a source bundle that has `definitions` as one more
+/// implementation record of `std::time`, and a root module that uses none of
+/// them. Only that module may write a cancellation state [SHARE-2].
+#[cfg(test)]
+pub(crate) fn beside_cancellation(definitions: &str) -> [crate::SourceInput<'_>; 2] {
+    const MAIN: &str = "fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+";
+    // `bundle_part` places the root module first and the library after it.
+    let time = modules(1)
+        .iter()
+        .position(|module| module.is_at(crate::Package::Standard, &["time".to_owned()]))
+        .and_then(|index| crate::ModuleId::from_index(1 + index))
+        .expect("the library registers std::time");
+    [
+        crate::SourceInput::new("main.wf", MAIN.as_bytes()),
+        crate::SourceInput::new("std/time/update.wf", definitions.as_bytes())
+            .in_module(time, crate::SourceRole::Implementation),
+    ]
+}
+
 /// The records the compiler carries for the standard library modules of
 /// `modules` that `selected` admits, placed in their modules [MOD-10].
 pub(crate) fn records(
