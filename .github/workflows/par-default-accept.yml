@@ -128,10 +128,8 @@ jobs:
       - name: Build current main's compiler and the candidate compiler
         run: |
           set -euo pipefail
-          cargo fetch --locked --manifest-path compiler/Cargo.toml
-          cargo fetch --locked --manifest-path "$BASE_TREE/compiler/Cargo.toml"
-          make -C compiler build
-          make -C "$BASE_TREE/compiler" build
+          (cd compiler && cargo fetch --locked && make build)
+          (cd "$BASE_TREE/compiler" && cargo fetch --locked && make build)
       - name: Build every arm's images
         run: |
           set -euo pipefail

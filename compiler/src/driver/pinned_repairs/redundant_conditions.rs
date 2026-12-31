@@ -33,7 +33,9 @@ fn main() -> status: std::process::ExitStatus pure {
     // Decided False without an else: the whole statement goes.
     RepairPair {
         name: "op5-neg-redundant-refuted.wf",
-        rejected: include_bytes!("../../../../tests/conformance/cases/op5-neg-redundant-refuted.wf"),
+        rejected: include_bytes!(
+            "../../../../tests/conformance/cases/op5-neg-redundant-refuted.wf"
+        ),
         rule: "OP-5",
         sentences: &[
             "]: RedundantCondition\n",

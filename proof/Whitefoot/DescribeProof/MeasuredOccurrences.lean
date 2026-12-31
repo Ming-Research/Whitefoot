@@ -40,9 +40,10 @@ def MeasuredOccurrences (R : Reader) (src : SourceProgram) (ms : List (Machine S
   ∀ i m (prior : List (Machine SourcePt)), prior.length = i → m :: prior <:+ ms →
     ∀ s f, Ready (view m) s f → R.InSource src f.point → MeasuredAt R src (view m) (prior.map view) s f
 
-theorem measured_bounds (ex : Execution (R.started src start received) env ms)
-    (ids : ∀ m, (view m).strands.map (·.id) = m.strands.map (·.id))
-    (all : MeasuredOccurrences R src ms view) :
+/-- One valuation covers a ready arrival and makes true both the join bounds
+selected there and the forms its state carries. -/
+def OccurrenceBounds (R : Reader) (src : SourceProgram) (ms : List (Machine SourcePt))
+    (view : Machine SourcePt → Machine SourcePt) : Prop :=
     ∀ x ∈ readyArrivals (R.setting src) (R.history src) (R.symbolic src).joinOf
       (R.symbolic src).preds (R.symbolic src).opens referentBinding (fromStart (ms.map view)),
       R.InSource src x.1 →
@@ -52,7 +53,11 @@ theorem measured_bounds (ex : Execution (R.started src start received) env ms)
           fact.Selected (frameOf (R.setting src) st (evalAll (R.setting src) v st) x.2.entry x.2.store x.2.history) →
           Holds (R.setting src).toRelSetting
             (frameOf (R.setting src) st (evalAll (R.setting src) v st) x.2.entry x.2.store x.2.history) fact.stated) ∧
-        CarriedHold (R.setting src) st v x.2.entry x.2.store x.2.history := by
+        CarriedHold (R.setting src) st v x.2.entry x.2.store x.2.history
+
+theorem measured_bounds (ex : Execution (R.started src start received) env ms)
+    (ids : ∀ m, (view m).strands.map (·.id) = m.strands.map (·.id))
+    (all : MeasuredOccurrences R src ms view) : OccurrenceBounds R src ms view := by
   intro x hx source
   obtain ⟨i, machine, s, f, at_, pair, rfl⟩ := mem_readyArrivals_of hx
   obtain ⟨m, prior, rfl, size, sub, ready, records⟩ := ready_occurrence ex view ids i machine s f at_ pair

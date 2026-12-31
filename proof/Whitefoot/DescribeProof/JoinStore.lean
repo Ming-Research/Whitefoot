@@ -145,7 +145,7 @@ theorem parameters (h : DescribePremises w permits src env entryStart received) 
   have owed : (SPt.of g0.point, acts0, info0) ∈ (R.symbolic src).owedCalls := List.mem_append_right _ start.given
   have transfer := EntryRows.owed_transfer h.reads owed state0
   obtain ⟨_, _, v0, hv0, cov0⟩ := transfer_covers covered R src h.accepts h.reads h.laws h.sound
-    (post := []) (by rw [List.append_nil]; exact transfer) state0 (traced_run traced) taken.1
+    (post := []) (by rw [List.append_nil]; exact transfer) state0 (traced_run traced.traced) taken.1
   obtain ⟨params, original, passed⟩ := taken.2.2.2.2.2 v0 hv0 cov0
   obtain ⟨fn, _, edge, mem, _, began⟩ := StartsPrecede.start_listed h.accepts h.reads h.laws start.given
   obtain ⟨_, _, _, _, _, _, _, read⟩ := (start_edge (live_at _ _ _ fn mem).1 began).read

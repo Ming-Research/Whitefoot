@@ -213,9 +213,7 @@ fn more_than_sixty_four_entries_are_reported(program: &CompiledProgram) -> Resul
 }
 
 /// Exactly 64 entries fill the store without reaching its limit.
-fn exactly_sixty_four_entries_are_published_whole(
-    program: &CompiledProgram,
-) -> Result<(), String> {
+fn exactly_sixty_four_entries_are_published_whole(program: &CompiledProgram) -> Result<(), String> {
     let fixture = fixture_directory();
     let mut expected = String::new();
     for number in 0..64 {
@@ -270,9 +268,7 @@ fn a_path_of_126_bytes_is_published_whole(program: &CompiledProgram) -> Result<(
 
 /// Sixty-three one-byte directories and a file make a path of 127 bytes: the
 /// descent ends at the path limit, which is reported.
-fn a_tree_deeper_than_the_path_allows_is_reported(
-    program: &CompiledProgram,
-) -> Result<(), String> {
+fn a_tree_deeper_than_the_path_allows_is_reported(program: &CompiledProgram) -> Result<(), String> {
     let fixture = fixture_directory();
     fixture.write_nested(&format!("{}/x", chain(63)), b"x\n");
     let output = program.run(fixture.path(), &[]);
@@ -303,9 +299,7 @@ fn a_tree_as_deep_as_the_path_allows_is_published_whole(
 /// An empty directory yields no entry: the listing leaves out the self and
 /// parent entries [PRE-2], and the program, which no longer skips them, would
 /// otherwise descend into them.
-fn an_empty_tree_publishes_nothing(
-    program: &CompiledProgram,
-) {
+fn an_empty_tree_publishes_nothing(program: &CompiledProgram) {
     let fixture = fixture_directory();
     let output = program.run(fixture.path(), &[]);
     assert!(output.status.success());

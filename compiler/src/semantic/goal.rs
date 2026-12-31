@@ -1,9 +1,9 @@
 use crate::{DeclarationId, NodePath};
 
 use super::model::{
-    BindingId, CheckedConst, CheckedConversionMode, CheckedElement,
-    CheckedFloatOperation, CheckedIntegerOperation, CheckedMeasure, CheckedNumericType,
-    CheckedType, CheckedValue, FunctionId, MeasuredKind,
+    BindingId, CheckedConst, CheckedConversionMode, CheckedElement, CheckedFloatOperation,
+    CheckedIntegerOperation, CheckedMeasure, CheckedNumericType, CheckedType, CheckedValue,
+    FunctionId, MeasuredKind,
 };
 
 /// One requirement a function's calls and entry record: a written clause, or a
@@ -228,9 +228,7 @@ impl GoalProjection {
             Self::FormalSubscript { .. } | Self::FormalPlaceSubscript { .. } => {
                 PlaceStep::Index(CapturedValue::unknown())
             }
-            Self::FormalPlacePage { .. } => {
-                PlaceStep::Page(CapturedValue::unknown())
-            }
+            Self::FormalPlacePage { .. } => PlaceStep::Page(CapturedValue::unknown()),
         }
     }
 }

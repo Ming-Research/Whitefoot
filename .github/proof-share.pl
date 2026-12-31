@@ -1,9 +1,21 @@
 #!/usr/bin/env perl
-# Stands in for `lean` on one machine of a divided Lean build (proof.yml), so
-# that Lake builds this machine's modules and takes the others' while the build
-# goes on. The plan (`share` of .github/proof-sources.pl) names one machine for
-# each module to rebuild.
+# Stands in for `lean` on one machine of a divided Lean build (proof.yml and
+# fast.yml), so that Lake builds this machine's modules and takes the others'
+# while the build goes on. The plan (`assign` of .github/proof-sources.pl) names one machine for
+# each module to rebuild. One machine makes it from the speeds that all of them
+# measure, and the action proof-share brings it to each.
 #
+#   proof-share.pl sample DIR LEAN   Times LEAN over the small modules that
+#                       DIR/base names, from `proof/`, four of one at once, and
+#                       writes the seconds to DIR/speed. An error of Lean is time
+#                       like any other, as every machine compiles the same
+#                       source. Writes nothing where there is no such module or
+#                       they take over 30 s; the machine then tells no speed.
+#   proof-share.pl wait DIR          Waits for DIR/plan until 10 minutes after
+#                       DIR was made ready (the time of DIR/machine), and fails
+#                       where it does not come: the machine then builds
+#                       nothing, since a plan of its own could differ from the
+#                       others'.
 #   proof-share.pl install DIR LEAN  Puts this script in the place of the program
 #                       LEAN, which it keeps beside it as `lean-own`. DIR holds
 #                       `plan`, `machine` (this machine's number) and what the
@@ -30,7 +42,29 @@ use strict;
 use warnings;
 use Fcntl qw(:flock);
 
+use constant { SAMPLE_LIMIT => 30, PLAN_LIMIT => 600 };
+
 my $settings = $0 . '.share';
+if (($ARGV[0] // '') eq 'sample') {
+    sample(@ARGV[1, 2]);
+    exit;
+}
+if (($ARGV[0] // '') eq 'wait') {
+    my $share = $ARGV[1];
+    my $limit = $ENV{WHITEFOOT_PLAN_LIMIT} // PLAN_LIMIT;
+    my $began = (stat "$share/machine")[9] // die "read $share/machine: $!\n";
+    my $asked = time;
+    until (-e "$share/plan") {
+        if (time - $began > $limit) {
+            print read_file("$share/exchange.log") if -e "$share/exchange.log";
+            print "::error::No division of the build came within $limit s, so this machine built nothing. Machine 0 makes it for all; the exchange's lines above say what this machine saw.\n";
+            exit 1;
+        }
+        select undef, undef, undef, 0.25;
+    }
+    printf "The division was here after a wait of %d s, %d s after the exchange was made ready.\n", time - $asked, time - $began;
+    exit;
+}
 if (($ARGV[0] // '') eq 'install') {
     my (undef, $share, $lean) = @ARGV;
     require File::Copy;
@@ -144,6 +178,56 @@ sub plan {
     open my $in, '<', "$share/plan" or die "read $share/plan: $!\n";
     return map { my ($id, $machine, $kind, $path) = /\A([0-9]+) ([0-9]+) (\S+) (.+)\n\z/ or die "$share/plan has the line $_";
         { id => $id, machine => $machine, kind => $kind, path => $path } } <$in>;
+}
+
+# The wall seconds of four compilations at once of each module of the sample.
+sub sample {
+    my ($share, $lean) = @_;
+    require Time::HiRes;
+    open my $in, '<', "$share/base" or die "read $share/base: $!\n";
+    my @modules = map { /\Asample (.+)\n\z/ ? $1 : () } <$in>;
+    if (!@modules) {
+        print "There is no module to tell this machine's speed by.\n";
+        return;
+    }
+    my $limit = $ENV{WHITEFOOT_SAMPLE_LIMIT} // SAMPLE_LIMIT;
+    my $began = Time::HiRes::time();
+    for my $module (@modules) {
+        my %running;
+        for (1 .. 4) {
+            my $child = fork // die "fork: $!\n";
+            if (!$child) {
+                open STDOUT, '>', '/dev/null';
+                open STDERR, '>', '/dev/null';
+                exec {$lean} $lean, '-j1', $module or exit 127;
+            }
+            $running{$child} = 1;
+        }
+        while (%running) {
+            for my $child (keys %running) {
+                next unless waitpid($child, 1) == $child;    # 1 is WNOHANG
+                delete $running{$child};
+                if ($? >> 8 == 127) {
+                    kill 'KILL', keys %running;
+                    waitpid $_, 0 for keys %running;
+                    print "::warning::$lean did not start, so this machine tells no speed.\n";
+                    return;
+                }
+            }
+            if (%running && Time::HiRes::time() - $began > $limit) {
+                kill 'KILL', keys %running;
+                waitpid $_, 0 for keys %running;
+                print "::warning::The sample was stopped after $limit s in $module, so this machine tells no speed.\n";
+                return;
+            }
+            Time::HiRes::sleep(0.005) if %running;
+        }
+    }
+    my $seconds = sprintf '%.3f', Time::HiRes::time() - $began;
+    open my $out, '>', "$share/speed" or die "write $share/speed: $!\n";
+    print {$out} "$seconds\n";
+    close $out or die "write $share/speed: $!\n";
+    print "This machine compiled the sample, @modules, in $seconds s.\n";
 }
 
 sub read_file {

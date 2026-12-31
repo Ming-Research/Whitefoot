@@ -1,6 +1,8 @@
 import Whitefoot.DescribeProof.MeasuredOccurrences
 import Whitefoot.DescribeProof.TransferShapes
 import Whitefoot.SafetyProof.Composition
+import Whitefoot.SafetyProof.ReaderBounds
+import Whitefoot.SafetyProof.ReaderConclusions
 import Whitefoot.StateProof.Join
 
 /-! # Inputs and uses of measured occurrences, without generic run coverage -/
@@ -35,7 +37,7 @@ example {x : MeasureHistory R src} {m : Machine SourcePt} {prior : List (Machine
     {f : Frame SourcePt} {row alive inputs} (steps : MeasureSteps x row alive) (rules : MeasureRules R src)
     (sound : DerivesSound (R.setting src) (R.derives src)) (turns : x.turns = m :: prior) (act : x.act = f.readAct)
     (calls : ∀ n ∈ m :: prior, n.CallsOnly (R.code src))
-    (walk : Walked R src x.strand x.act x.turns (SPt.of f.point) (R.reading src m prior x.strand f) inputs) :
+    (walk : R.Walked src x.strand x.act x.turns (SPt.of f.point) (R.reading src m prior x.strand f) inputs) :
     MeasuredAt R src (Machine.asStatements (R.code src) m)
       (prior.map (Machine.asStatements (R.code src))) x.strand f := by
   obtain ⟨_, _, run⟩ := steps.measured rules sound walk
@@ -56,5 +58,22 @@ example (ex : Execution (R.started src start received) env (m :: prior)) (none_ 
     ∀ s why, RunsSource (R := R) src m s →
       stepStrand (R.started src start received) env m s = .stop (.stuck why) → stuckOwner why ≠ some .operations :=
   order.stops free m prior ex none_ (measured_coverage ex (Machine.asStatements_ids _) evidence)
+
+section Reader
+open Kernel.JointInduction Kernel.JointInduction.ReaderCalls
+
+/-- The parts the Reader installs give the bounds as well as coverage. Its
+local steps are an input here and may rest on further premises. -/
+example {w : Witness R} {B : ReaderCalls w src start received} {track : ActId → FormalTracking} {more : SourceStage}
+    (localSteps : JointSteps (B.parts track env more) (R.started src start received) env)
+    (rules : MeasureRules R src) (sound : DerivesSound (R.setting src) (R.derives src))
+    (ex : Execution (R.started src start received) env (m :: prior)) (none_ : NoneTaken m) :
+    OccurrenceBounds R src (m :: prior) (Machine.asStatements (R.code src)) :=
+  readerBounds (track := track) (frames := (B.parts track env more).frames)
+    (separate := B.Separated env) (incoming := Incoming R src env start track)
+    (answers := B.Answered env) (outgoing := (B.parts track env more).outgoing)
+    localSteps (rules.code sound) (fun _ _ h => asSource_callsOrLaunch h.plain h.described) ex none_
+
+end Reader
 
 end MeasuredOccurrencesFixture
