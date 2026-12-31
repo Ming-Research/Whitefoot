@@ -1,9 +1,14 @@
-import Whitefoot.FirstCase
-import Whitefoot.CallStatements
+module
+
+public import Whitefoot.FirstCase
+public import Whitefoot.CallStatements
 
 /-! Candidate waiting judgment for the specification. The source view supplies named
 conditions, signatures and facts about places and atomic exits. These are
 proof inputs, independent of the absence of an all-wait machine. -/
+
+@[expose] public section
+
 
 namespace Kernel.WaitRestoration
 
@@ -184,29 +189,29 @@ structure Interpretation (P : Type) where
   guardArguments : P → ActId → Store → List Owned
   hasWhen : P → Bool
 
-private def activeRow {C P : Type} [Code C P] (c : C) (m : Machine P)
+def activeRow {C P : Type} [Code C P] (c : C) (m : Machine P)
     (s : StrandId) (f : Frame P) (ctl : Control P) : Prop :=
   ∃ st store events, m.strand? s = some st ∧ st.frames.head? = some f ∧
     st.pending = [] ∧ st.mode = .run ∧
     execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store events ctl
 
-private def heldBy {P : Type} (m : Machine P) (s : StrandId) (o : ObjId) : Prop :=
+def heldBy {P : Type} (m : Machine P) (s : StrandId) (o : ObjId) : Prop :=
   ∃ st, m.strand? s = some st ∧ o ∈ st.holding
 
-private def placeValue {P : Type} (meaning : Interpretation P) (store : Store) (act : ActId)
+def placeValue {P : Type} (meaning : Interpretation P) (store : Store) (act : ActId)
     (p : Place) : Option Held :=
   store.get? (meaning.place store act p)
 
-private def handleAt {P : Type} (meaning : Interpretation P) (store : Store) (act : ActId)
+def handleAt {P : Type} (meaning : Interpretation P) (store : Store) (act : ActId)
     (p : Place) (o : ObjId) : Prop :=
   placeValue meaning store act p = some (.owned (.handle o))
 
-private def keepsPlace {P : Type} (meaning : Interpretation P) (before after : Store)
+def keepsPlace {P : Type} (meaning : Interpretation P) (before after : Store)
     (act : ActId) (p : Place) : Prop :=
   meaning.place before act p = meaning.place after act p ∧
     placeValue meaning before act p = placeValue meaning after act p
 
-private def keepsDutyPlaces {P : Type} (meaning : Interpretation P) (before after : Store)
+def keepsDutyPlaces {P : Type} (meaning : Interpretation P) (before after : Store)
     (act : ActId) (duties : List Duty) : Prop :=
   ∀ d ∈ duties, keepsPlace meaning before after act d.place
 
@@ -221,21 +226,21 @@ def StartedArgument {P : Type} (meaning : Interpretation P) (before after : Stor
 
 /-- The substituted signature lists the same duties in parameter order.
 Each entry resolves to the same object on either side of the call. -/
-private def dutiesAgree {P : Type} (meaning : Interpretation P)
+def dutiesAgree {P : Type} (meaning : Interpretation P)
     (caller callee : Store) (parentAct childAct : ActId) (actual formal : List Duty) : Prop :=
   actual.length = formal.length ∧ ∀ pair ∈ actual.zip formal, pair.1.condition = pair.2.condition ∧
     ∃ o, handleAt meaning caller parentAct pair.1.place o ∧ handleAt meaning callee childAct pair.2.place o
 
 /-- A returned duty reaches either an actual result destination or a
 caller place whose handle remains in place through the return step. -/
-private def returnedDutiesAgree {P : Type} (meaning : Interpretation P)
+def returnedDutiesAgree {P : Type} (meaning : Interpretation P)
     (before after : Store) (caller callee : Frame P) (dests : List Place)
     (actual formal : List Duty) : Prop :=
   dutiesAgree meaning after before caller.act callee.act actual formal ∧
   ∀ d ∈ actual, (∃ dest ∈ dests, dest.covers (meaning.place after caller.act d.place) = true) ∨
     keepsPlace meaning before after caller.act d.place
 
-private def callerSuspended {P : Type} (m : Machine P) (s : StrandId) (caller : Frame P) : Prop :=
+def callerSuspended {P : Type} (m : Machine P) (s : StrandId) (caller : Frame P) : Prop :=
   ∃ st, m.strand? s = some st ∧ caller ∈ st.frames.tail
 
 /-- An overlap site executed in order keeps its continuation below the
@@ -244,7 +249,7 @@ def inOrderMemberAbove {P : Type} (m : Machine P) (st : Strand P) (caller : Fram
   ∃ above member rest key, st.frames = above ++ member :: caller :: rest ∧
     m.members.lookup member.origin = some key ∧ key.origin = caller.origin ∧ key.taken = false
 
-private def excludesSourceWaits {P : Type} (st : Strand P) : Prop :=
+def excludesSourceWaits {P : Type} (st : Strand P) : Prop :=
   st.holding ≠ [] ∨ st.member = true
 
 /-- The proposed view must establish each of these local obligations over

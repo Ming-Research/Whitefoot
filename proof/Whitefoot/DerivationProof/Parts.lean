@@ -1,8 +1,13 @@
-import Whitefoot.DerivationProof.PartSettle
-import Whitefoot.DerivationParts
-import Whitefoot.DerivationProof.Compose
+module
+
+public import Whitefoot.DerivationProof.PartSettle
+public import Whitefoot.DerivationParts
+public import Whitefoot.DerivationProof.Compose
 
 /-! # Soundness of refuting a part of a completed problem -/
+
+@[expose] public section
+
 
 namespace Kernel
 

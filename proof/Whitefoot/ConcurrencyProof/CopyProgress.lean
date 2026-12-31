@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.CopyLifetime
-import Whitefoot.ConcurrencyProof.SourceStops
+module
+
+public import Whitefoot.ConcurrencyProof.CopyLifetime
+public import Whitefoot.ConcurrencyProof.SourceStops
 
 /-! # From a member's writes to the inputs of reduction [WAIT-2]
 
@@ -7,6 +9,9 @@ The induction follows the actual group, irrespective of the starter's
 own membership. Only a step within the active subtree needs to be
 classified. Outside that subtree the step does not touch the copy at all.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.JoinCopies
 open FrameStep

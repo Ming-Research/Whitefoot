@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.ClauseReads.PassedAtEnd
-import Whitefoot.DescribeProof.WaysKept.KeptFits
-import Whitefoot.DescribeProof.WaysKept.Returns
-import Whitefoot.DescribeProof.WaysKept.Written
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.PassedAtEnd
+public import Whitefoot.DescribeProof.WaysKept.KeptFits
+public import Whitefoot.DescribeProof.WaysKept.Returns
+public import Whitefoot.DescribeProof.WaysKept.Written
 
 /-!
 # Occupancy of a caller's targets through a call (#2136)
@@ -12,6 +14,9 @@ Thus at every target under a passed argument the callee begins with the
 same value as the arrival. If a reference of the caller to that target
 survives, the callee leaves it occupied [REF-2].
 -/
+
+@[expose] public section
+
 
 namespace Kernel.WaysKept
 

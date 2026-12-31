@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.MemberLineage.Lifecycle
-import Whitefoot.ConcurrencyProof.MemberLineage.Origins
+module
+
+public import Whitefoot.ConcurrencyProof.MemberLineage.Lifecycle
+public import Whitefoot.ConcurrencyProof.MemberLineage.Origins
 
 /-! # The private bindings of an unfinished strand
 
@@ -8,6 +10,9 @@ the activation a self-tail transfer replaced. A join can also touch
 the first activations of the children it joins, all of which have
 finished. A launch adds only fresh activations.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.Lineage
 

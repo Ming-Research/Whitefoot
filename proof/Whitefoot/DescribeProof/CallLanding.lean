@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.RootTypes.Edges
-import Whitefoot.DescribeProof.EntryCalls
+module
+
+public import Whitefoot.DescribeProof.RootTypes.Edges
+public import Whitefoot.DescribeProof.EntryCalls
 
 /-!
 # Where a call's result goes (part L8, #2187)
@@ -12,6 +14,9 @@ one thing does (`landed_same`). `stmtRow_lands` says so of the row and
 `stmtEdges_lands` of the edge, so what the machine writes and what the acts
 after the call declare or write are of one form.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CallLanding
 

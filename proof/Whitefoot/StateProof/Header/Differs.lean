@@ -1,5 +1,7 @@
-import Whitefoot.StateProof.CallWrites.Mixed
-import Whitefoot.StateProof.Header.Observed
+module
+
+public import Whitefoot.StateProof.CallWrites.Mixed
+public import Whitefoot.StateProof.Header.Observed
 
 /-!
 # Contents that differ only at listed places (STATE-5, #2128)
@@ -20,6 +22,9 @@ payload step names a part only of its own variant.
   part replaced, or a sequence of it made longer.
 - `TakesAt`, `Roomy`: what an overlay of the first content takes of a third.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

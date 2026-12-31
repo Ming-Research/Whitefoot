@@ -1,11 +1,16 @@
-import Whitefoot.TypeProof.ApplicationDirect
-import Whitefoot.TypeProof.ModuleFields
+module
+
+public import Whitefoot.TypeProof.ApplicationDirect
+public import Whitefoot.TypeProof.ModuleFields
 
 /-! # Outer construction reports
 
 The body walk consults the inventory before comparing the written kinds.
 The selected callee gives the module, and the header supplies a row there.
 Only existence is needed, even when two rows have the same identity. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ApplicationReports
 

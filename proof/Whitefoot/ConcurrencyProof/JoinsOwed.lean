@@ -1,4 +1,6 @@
-import Whitefoot.ConcurrencyProof.SourceStops
+module
+
+public import Whitefoot.ConcurrencyProof.SourceStops
 
 /-!
 # Every start is joined before its activation returns
@@ -15,6 +17,9 @@ its binding waits for (`Owing.joined`) [WAIT-3].
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

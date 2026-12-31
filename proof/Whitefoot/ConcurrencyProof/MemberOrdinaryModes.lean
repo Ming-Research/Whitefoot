@@ -1,4 +1,6 @@
-import Whitefoot.ConcurrencyProof.MemberOrdinaryStep
+module
+
+public import Whitefoot.ConcurrencyProof.MemberOrdinaryStep
 
 /-! # Releases, host outcomes, guards and completed joins
 
@@ -6,6 +8,9 @@ A successful join excludes every unfinished child before the machine
 drops its initial activation. The result receiver is the starting
 frame's selection. A reduction uses that frame's redirects.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.Ordinary
 
@@ -236,7 +241,7 @@ theorem Current.drop (cur : Current m u a) {act : ActId} {rest : List Pending}
     have old := cur.state.pending a cur.mem x (by rw [pending]; exact List.mem_cons_of_mem _ hx)
     exact old.move stage.zero rfl rfl rfl
 
-private theorem Current.pendingResult (cur : Current m u a) {p : Pending}
+theorem Current.pendingResult (cur : Current m u a) {p : Pending}
     {rest ps : List Pending} (pending : a.pending = p :: rest)
     (data : Built m u a v) (owed : ∀ x ∈ ps, Owed m v a x) :
     Move m u (v.setStrand { a with steps := a.steps + 1, pending := ps ++ rest }) a.id := by
@@ -394,7 +399,7 @@ theorem Current.join (cur : Current m u a) {cells : List Cell}
     exact .inr ⟨children _ mem, notActive ready mem⟩)
   exact cur.finish stage (cur.goto stage pending next) (.none endLog.strands)
 
-private theorem Current.atomicWait (cur : Current m u a) {o : ObjId} {header : Atomic}
+theorem Current.atomicWait (cur : Current m u a) {o : ObjId} {header : Atomic}
     {seen : List (Held × Nat)}
     (pending : a.pending = []) (framed : a.frames ≠ []) (bound : seen.length ≤ header.words.length)
     (data : Built m u a v) :
@@ -406,7 +411,7 @@ private theorem Current.atomicWait (cur : Current m u a) {o : ObjId} {header : A
       fun _ _ _ _ eq => by cases eq; exact ⟨framed, bound⟩⟩
   · simp [pending]
 
-private theorem Current.atomicEffect (cur : Current m u a) {o : ObjId} {header : Atomic}
+theorem Current.atomicEffect (cur : Current m u a) {o : ObjId} {header : Atomic}
     (pending : a.pending = []) (data : Built m u a v)
     (free : (header.held o).any (fun i => u.strands.any fun x => x.id != a.id && x.holding.contains i) = false) :
     Move m u (v.setStrand (Strand.goto { a with

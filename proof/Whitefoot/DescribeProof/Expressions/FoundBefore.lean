@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Expressions.AfterTaken
-import Whitefoot.DescribeProof.Expressions.PlaceViews
-import Whitefoot.DescribeProof.RootTypes.Code
+module
+
+public import Whitefoot.DescribeProof.Expressions.AfterTaken
+public import Whitefoot.DescribeProof.Expressions.PlaceViews
+public import Whitefoot.DescribeProof.RootTypes.Code
 
 /-!
 # What a later cut says of an earlier one (part L8, #2200)
@@ -13,6 +15,9 @@ the judgment found back to that cut:
 - a place selected in the store left was selected before the store lost any root
   (`selected_filled`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,10 +1,15 @@
-import Whitefoot.TypeArguments
+module
+
+public import Whitefoot.TypeArguments
 
 /-! # Finite layers of substitutions
 
 The generated-argument proof and the layout traversal both use a rank
 on declaration identities, with a finite set of vectors at each rank.
 These lemmas depend only on types and directed graphs. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3
 

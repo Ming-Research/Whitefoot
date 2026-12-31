@@ -1,4 +1,6 @@
-import Whitefoot.Realizes
+module
+
+public import Whitefoot.Realizes
 
 /-!
 # The accesses the source alone gives
@@ -10,6 +12,9 @@ reference it reads (`keyWidths`). Every access of the second is, up to which
 byte of a key it reads, one of the first, so a judgment of each access's kind, locations and written place
 carries from the static list to the realized one.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

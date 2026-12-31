@@ -1,4 +1,6 @@
-import Whitefoot.Derivation
+module
+
+public import Whitefoot.Derivation
 
 /-!
 # The algebra of part L9's expressions and literals
@@ -17,6 +19,9 @@ substitution in it mean.
 `research/investigations/spec-redesign/LEAN-L9.md` says which statements read
 them.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.Der
 

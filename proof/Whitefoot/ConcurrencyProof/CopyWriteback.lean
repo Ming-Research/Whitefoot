@@ -1,4 +1,6 @@
-import Whitefoot.ConcurrencyProof.JoinHistory
+module
+
+public import Whitefoot.ConcurrencyProof.JoinHistory
 
 /-! # Values installed at an outer copy by completed inner work [WAIT-2]
 
@@ -6,6 +8,9 @@ Keep the actual puts alongside their events. Only the writes to the
 selected binding need to be owned. In particular the final target of a
 nested reduction may be the copy in an enclosing activation.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.JoinCopies
 open FrameStep

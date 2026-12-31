@@ -1,6 +1,8 @@
-import Whitefoot.OwnProofs.RowKept
-import Whitefoot.RowPrefix
-import Whitefoot.LedPlaces
+module
+
+public import Whitefoot.OwnProofs.RowKept
+public import Whitefoot.RowPrefix
+public import Whitefoot.LedPlaces
 
 /-! # What a step keeps above a place it does not write
 
@@ -15,6 +17,9 @@ of a place ends every reference to the place [REF-2]; the heads above a place
 that no event ended are therefore the ones they were (`Path.above`), and so are
 those above each place a reference refers to that is still valid
 (`Path.valid`). -/
+
+@[expose] public section
+
 
 namespace Kernel
 

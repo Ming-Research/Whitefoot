@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.CopyRedirect
-import Whitefoot.CallProof.MemberFrozen
+module
+
+public import Whitefoot.ConcurrencyProof.CopyRedirect
+public import Whitefoot.CallProof.MemberFrozen
 
 /-! # Recovering the statement for a physical copy access [WAIT-2]
 
@@ -8,6 +10,9 @@ of the access induction is the successor of that turn. In particular
 there is no need to assume anything about a later reduction to get the
 statement of the write.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.JoinCopies
 open CallProof

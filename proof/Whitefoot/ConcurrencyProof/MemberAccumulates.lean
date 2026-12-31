@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.AccumulatingRow
-import Whitefoot.ConcurrencyProof.CellSteps
+module
+
+public import Whitefoot.ConcurrencyProof.AccumulatingRow
+public import Whitefoot.ConcurrencyProof.CellSteps
 
 /-! # The row at which a member accumulates a cell
 
@@ -16,6 +18,9 @@ Nothing here formalizes a sentence of the specification: it is proof machinery
 over part L2's rows for #2186, which proves of a derived site what
 `CellsAccumulate` and `MemberSite.Contributions` ask.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace Varied

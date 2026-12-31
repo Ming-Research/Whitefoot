@@ -1,4 +1,6 @@
-import Whitefoot.ConcurrencyProof.HandlePlaces
+module
+
+public import Whitefoot.ConcurrencyProof.HandlePlaces
 
 /-!
 # The order of the atomic statements on one object (#1932)
@@ -25,6 +27,9 @@ comes later than a creation or than a use in a statement is ordered after it
 cleanup (`cleanup_last`). `StateAccesses.lean` proves the history and the
 classification of every execution, and the two statements from them.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateOrder

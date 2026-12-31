@@ -1,6 +1,11 @@
-import Whitefoot.ReadProgram.DeclarationLaws
-import Whitefoot.DescribeProof.Forms.Params
-import Whitefoot.DescribeProof.RootTypes.Roots
+module
+
+public import Whitefoot.ReadProgram.DeclarationLaws
+public import Whitefoot.DescribeProof.Forms.Params
+public import Whitefoot.DescribeProof.RootTypes.Roots
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram.Declarations
 

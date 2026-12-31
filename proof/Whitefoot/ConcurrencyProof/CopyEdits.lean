@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.FrameStep
-import Whitefoot.ConcurrencyProof.MemberLineage.Origins
-import Whitefoot.StateProof.Writes.Contents
+module
+
+public import Whitefoot.ConcurrencyProof.FrameStep
+public import Whitefoot.ConcurrencyProof.MemberLineage.Origins
+public import Whitefoot.StateProof.Writes.Contents
 
 /-! # What a step preserves at a member's copy [WAIT-2]
 
@@ -8,6 +10,9 @@ The event for a write identifies its place but does not contain its value.
 A successful write below a root can install only owned contents or a hole.
 At the root itself the writer must also establish the form of the value.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.JoinCopies
 open FrameStep

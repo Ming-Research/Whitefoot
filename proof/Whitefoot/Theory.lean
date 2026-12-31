@@ -1,4 +1,7 @@
-import Whitefoot.Problem
+module
+
+public import Std.Data.HashSet
+public import Whitefoot.Problem
 
 /-!
 # The theory step of the one derivation (DER-1 step 3)
@@ -17,6 +20,9 @@ which atom an equality is solved for, and which atom is eliminated next.
 DER-1 says no such choice changes the outcome; the model does not fix one,
 and the statement `DerTheoryChoiceFree` says it.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.Der
 
@@ -45,6 +51,32 @@ def takeNthWhere {α : Type} (p : α → Bool) : Nat → (l : List α) → Optio
 /-- The list with each repeated element after its first left out. -/
 def dedup {α : Type} [DecidableEq α] (l : List α) : List α :=
   l.foldl (fun acc x => if acc.contains x then acc else acc ++ [x]) []
+
+/-- `dedup` with the elements met kept in a hash set, for compiled code: the
+list form compares each element with every one kept and copies the list to
+extend it. -/
+def dedupHashed {α : Type} [DecidableEq α] [Hashable α] (l : List α) : List α :=
+  (l.foldl (fun (s : Std.HashSet α × Array α) x =>
+    if s.1.contains x then s else (s.1.insert x, s.2.push x)) (∅, #[])).2.toList
+
+theorem dedupHashed_eq {α : Type} [DecidableEq α] [Hashable α] (l : List α) : dedupHashed l = dedup l := by
+  have step : ∀ (l : List α) (s : Std.HashSet α × Array α), (∀ y, s.1.contains y = s.2.toList.contains y) →
+      (l.foldl (fun (s : Std.HashSet α × Array α) x =>
+        if s.1.contains x then s else (s.1.insert x, s.2.push x)) s).2.toList =
+      l.foldl (fun acc x => if acc.contains x then acc else acc ++ [x]) s.2.toList := by
+    intro l
+    induction l with
+    | nil => intro s _; rfl
+    | cons x l ih =>
+      intro s same
+      simp only [List.foldl_cons, same x]
+      split
+      · exact ih s same
+      · have next := ih (s.1.insert x, s.2.push x) (fun y => by
+          simp only [Std.HashSet.contains_insert, Array.toList_push, List.contains_append, same y]
+          rw [Bool.or_comm, List.contains_cons, List.contains_nil, Bool.or_false, BEq.comm])
+        simpa only [Array.toList_push] using next
+  exact step l (∅, #[]) (fun y => by simp)
 
 /-- Insertion of a number into a sorted list without repeats. -/
 def insertSorted (n : Nat) : List Nat → List Nat
@@ -337,6 +369,21 @@ def elimRows (x : Atom) (rows : List Affine) : List Affine :=
   let rest := rows.filter (fun r => r.coeff x == 0)
   dedup (rest ++ pos.foldl (fun acc p =>
     acc ++ negs.map (fun n => Affine.scale (-(n.coeff x)) p + Affine.scale (p.coeff x) n)) [])
+
+deriving instance Hashable for Affine
+
+/-- `elimRows` for compiled code: the pairs appended once and the repeats
+found by hash. -/
+def elimRowsHashed (x : Atom) (rows : List Affine) : List Affine :=
+  let pos := rows.filter (fun r => decide (r.coeff x > 0))
+  let negs := rows.filter (fun r => decide (r.coeff x < 0))
+  let rest := rows.filter (fun r => r.coeff x == 0)
+  dedupHashed (rest ++ pos.flatMap (fun p =>
+    negs.map (fun n => Affine.scale (-(n.coeff x)) p + Affine.scale (p.coeff x) n)))
+
+@[csimp] theorem elimRows_eq_hashed : @elimRows = @elimRowsHashed := by
+  funext x rows
+  simp only [elimRows, elimRowsHashed, dedupHashed_eq, List.flatMap_eq_foldl]
 
 -- spec DER-1 083c747820effb84
 /-- Whether the rows `e <= 0` have no rational solution: each atom of `vars`

@@ -1,7 +1,9 @@
-import Whitefoot.StateAnswers
-import Whitefoot.ObligationProblem.DerivesProof
-import Whitefoot.StateProof.Bounds.Contents
-import Whitefoot.CertStatements
+module
+
+public import Whitefoot.StateAnswers
+public import Whitefoot.ObligationProblem.DerivesProof
+public import Whitefoot.StateProof.Bounds.Contents
+public import Whitefoot.CertStatements
 
 /-!
 # Answers about the identities of loop heads: proofs (OWN-7, OP-4, parts L8 and L9)
@@ -11,6 +13,9 @@ every valuation by which the state covers an arrival (`localValuesSound`),
 and makes the question it stands for hold where the question's symbols have
 the integers of their values (`headAnswersAgree`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.StateProof.Identities
 

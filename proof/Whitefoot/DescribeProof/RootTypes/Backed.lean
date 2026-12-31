@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.RootTypes.Wants
+module
+
+public import Whitefoot.DescribeProof.RootTypes.Wants
 
 /-!
 # A second row's trees as the source writes them (#2031)
@@ -8,6 +10,9 @@ names in place of the moves of their values, and `PartMove.written` gives the
 source's trees back. It keeps every production and word, so each tree a row
 finds in its statement is written back to the one the source has there.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.RootTypes
 

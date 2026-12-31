@@ -1,11 +1,16 @@
-import Whitefoot.ConcurrencyProof.CopyProgress
-import Whitefoot.ConcurrencyProof.CopyLayer
-import Whitefoot.ConcurrencyProof.CopyWriteback
-import Whitefoot.ConcurrencyProof.SourceStarts
-import Whitefoot.ConcurrencyProof.SourceTargets
-import Whitefoot.ConcurrencyProof.SourceCopyWrites
+module
+
+public import Whitefoot.ConcurrencyProof.CopyProgress
+public import Whitefoot.ConcurrencyProof.CopyLayer
+public import Whitefoot.ConcurrencyProof.CopyWriteback
+public import Whitefoot.ConcurrencyProof.SourceStarts
+public import Whitefoot.ConcurrencyProof.SourceTargets
+public import Whitefoot.ConcurrencyProof.SourceCopyWrites
 
 /-! # Copy progress for the sites selected by a reader [WAIT-2] -/
+
+@[expose] public section
+
 
 namespace Kernel.JoinCopies
 

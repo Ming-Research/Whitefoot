@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.ObjectEvents
-import Whitefoot.ConcurrencyProof.StorePut
+module
+
+public import Whitefoot.ConcurrencyProof.ObjectEvents
+public import Whitefoot.ConcurrencyProof.StorePut
 
 /-! # The frozen values after the last child (#1601)
 
@@ -29,6 +31,9 @@ sorts every object into one of three cases.
 
 The proofs read the one-step law of `MemberObjectPlaces.lean` through
 `ObjectRootSteps` and `ObjectEvents.lean`. -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace JoinFrozen

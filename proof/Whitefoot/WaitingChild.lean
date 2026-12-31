@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyLemmas
-import Whitefoot.FirstCase
+module
+
+public import Whitefoot.ConcurrencyLemmas
+public import Whitefoot.FirstCase
 
 /-!
 # The tests a walk runs for a context that waits at its guard
@@ -20,6 +22,9 @@ store holds.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine, for part L14's programs.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

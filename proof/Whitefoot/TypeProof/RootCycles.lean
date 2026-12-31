@@ -1,8 +1,10 @@
-import Whitefoot.TypeProof.Roots
-import Whitefoot.TypeProof.PartTypes
-import Whitefoot.TypeProof.Capabilities
-import Whitefoot.TypeProof.Instances
-import Whitefoot.TypeProof.ModuleReports
+module
+
+public import Whitefoot.TypeProof.Roots
+public import Whitefoot.TypeProof.PartTypes
+public import Whitefoot.TypeProof.Capabilities
+public import Whitefoot.TypeProof.Instances
+public import Whitefoot.TypeProof.ModuleReports
 
 /-! # A layout cycle below a root lies below an open instance
 
@@ -15,6 +17,9 @@ instance. The module verdicts exclude that cycle through
 `LayoutCyclesBelow`.
 -/
 
+@[expose] public section
+
+
 namespace Kernel.L3
 namespace RootCycles
 
@@ -25,7 +30,7 @@ variable {inv : Inventory} {t u : Ty} {n c : Nat}
 /-! ## Layout steps and owned steps -/
 
 /-- The parts cell a layout cell expands. -/
-private def cellsAgree (r : TypeRow) : Bool :=
+def cellsAgree (r : TypeRow) : Bool :=
   match r.layout with
   | .fieldsInSequence | .tagThenPayloads => r.parts == .fieldsOwned || r.parts == .payloadFieldsOwned
   | .elementsRepeated | .elementsRepeatedThenWord | .elementsRepeatedThenTwoWords =>

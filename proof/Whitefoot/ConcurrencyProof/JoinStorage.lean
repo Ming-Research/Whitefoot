@@ -1,7 +1,9 @@
-import Whitefoot.ConcurrencyProof.JoinSegments
-import Whitefoot.ConcurrencyProof.JoinReduce
-import Whitefoot.ConcurrencyProof.JoinInputs
-import Whitefoot.ConcurrencyProof.JoinSiblingsApart
+module
+
+public import Whitefoot.ConcurrencyProof.JoinSegments
+public import Whitefoot.ConcurrencyProof.JoinReduce
+public import Whitefoot.ConcurrencyProof.JoinInputs
+public import Whitefoot.ConcurrencyProof.JoinSiblingsApart
 
 /-! # Other protected places and whole records after the replay (#1164)
 
@@ -33,6 +35,9 @@ kinds.
 that their events are the child's own, for which `ObligationsSound` gives the
 cover.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

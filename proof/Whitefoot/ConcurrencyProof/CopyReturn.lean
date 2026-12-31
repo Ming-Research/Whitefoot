@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.CopyWriteback
-import Whitefoot.ConcurrencyProof.CellRuns
+module
+
+public import Whitefoot.ConcurrencyProof.CopyWriteback
+public import Whitefoot.ConcurrencyProof.CellRuns
 
 /-! # A return to a redirected destination [WAIT-2]
 
@@ -8,6 +10,9 @@ The row can use other bindings. It must spare this copy until the
 control writes it. Dropping the callee's activation cannot drop a root
 that is still active in the successor.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.JoinCopies
 open FrameStep Varied

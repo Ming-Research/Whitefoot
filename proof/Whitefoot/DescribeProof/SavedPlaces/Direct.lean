@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.SavedPlaces.TakenPart
+module
+
+public import Whitefoot.DescribeProof.SavedPlaces.TakenPart
 
 /-!
 # A reference to a path of a root [REF-1]
@@ -8,6 +10,9 @@ store have. A path of a parameter's referent is walked in both: `leadsAlike` ask
 for one place, and the steps along the symbolic path are the same (`tags_same`).
 A range's path starts with an index into its entry capture.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.SavedPlaces
 

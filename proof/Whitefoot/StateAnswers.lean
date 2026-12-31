@@ -1,8 +1,10 @@
-import Whitefoot.ReadyArrivals
-import Whitefoot.Realizes
-import Whitefoot.HeaderIdentities
-import Whitefoot.ObligationProblem.Translate
-import Whitefoot.StateProof.Basics
+module
+
+public import Whitefoot.ReadyArrivals
+public import Whitefoot.Realizes
+public import Whitefoot.HeaderIdentities
+public import Whitefoot.ObligationProblem.Translate
+public import Whitefoot.StateProof.Basics
 
 /-!
 # Chapter 7's questions answered by the state (OWN-7, OP-4, part L8)
@@ -42,6 +44,9 @@ means the question at each arrival, which `HeadAnswersAgree` gives from the
 integers of the identities and the length of the range. An identity
 inside a key set has no translation.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

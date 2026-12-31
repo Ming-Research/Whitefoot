@@ -1,4 +1,6 @@
-import Whitefoot.ConcurrencyProof.SerialJoins
+module
+
+public import Whitefoot.ConcurrencyProof.SerialJoins
 
 /-! # Copy isolation after return and reads before reduction [WAIT-2]
 
@@ -6,6 +8,9 @@ A missing child does not block the interpreter. Its presence follows
 from the waiting strand's history. Neither this nor the separation of
 the target roots requires that the joining strand is a member.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.JoinCopies
 
@@ -67,7 +72,7 @@ for a key that only another child stored. -/
 def Full (s : Store) (acts : List ActId) (x : CellPart) : Prop :=
   ∀ e f, x.family = .op e f → ∀ a ∈ acts, ∃ w, s.get? (x.copy a) = some (.owned w)
 
-private def values (s : Store) (x : CellPart) (a : ActId) : Option Owned :=
+def values (s : Store) (x : CellPart) (a : ActId) : Option Owned :=
   match s.get? (x.copy a) with
   | some (.owned v) => some v
   | _ => none

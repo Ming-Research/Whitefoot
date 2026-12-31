@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.JoinReads
-import Whitefoot.ConcurrencyProof.JoinAvailable
-import Whitefoot.ConcurrencyProof.CopyEdits
+module
+
+public import Whitefoot.ConcurrencyProof.JoinReads
+public import Whitefoot.ConcurrencyProof.JoinAvailable
+public import Whitefoot.ConcurrencyProof.CopyEdits
 
 /-! # The actual interval between launch and reduction [WAIT-2]
 
@@ -8,6 +10,9 @@ Keep the launch edge while the same record waits, even after the last
 child returns. A context joining a spawned call has no cells. The
 induction also applies to a context that launched an overlapped loop.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.JoinCopies
 

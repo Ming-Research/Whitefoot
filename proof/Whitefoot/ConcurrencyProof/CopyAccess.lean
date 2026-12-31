@@ -1,8 +1,13 @@
-import Whitefoot.ConcurrencyProof.JoinHistory
-import Whitefoot.ConcurrencyProof.StepEvents
-import Whitefoot.CallProof.CopyOrigins
+module
+
+public import Whitefoot.ConcurrencyProof.JoinHistory
+public import Whitefoot.ConcurrencyProof.StepEvents
+public import Whitefoot.CallProof.CopyOrigins
 
 /-! # Actors of copy accesses before and at reduction [WAIT-2] -/
+
+@[expose] public section
+
 
 namespace Kernel.JoinCopies
 

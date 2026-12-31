@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Forms.SecondOperands
-import Whitefoot.DescribeProof.Forms.Destructured
+module
+
+public import Whitefoot.DescribeProof.Forms.SecondOperands
+public import Whitefoot.DescribeProof.Forms.Destructured
 
 /-!
 # The expression evaluated on a part move's second row (#2122)
@@ -9,6 +11,9 @@ would have to name places by reference, and restoring a reference
 operand cannot produce a move. The remaining compound expressions
 that complete all deliver owned results.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

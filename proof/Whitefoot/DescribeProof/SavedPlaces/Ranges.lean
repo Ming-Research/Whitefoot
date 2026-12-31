@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.SavedPlaces.Direct
+module
+
+public import Whitefoot.DescribeProof.SavedPlaces.Direct
 
 /-!
 # A run of a root's path or of a referent [REF-4]
@@ -10,6 +12,9 @@ slots (`Fixtures/OlderVersionRuns.lean`), so the act asks that it has those of t
 already. Its target there inherits neither the parent's join inputs nor its header
 choice, and `Act.formedIn` asks that the parent has none.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.SavedPlaces
 

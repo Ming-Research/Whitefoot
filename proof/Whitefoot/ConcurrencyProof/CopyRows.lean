@@ -1,7 +1,9 @@
-import Whitefoot.ConcurrencyProof.CopyReturn
-import Whitefoot.ConcurrencyProof.CopyProgress
-import Whitefoot.ConcurrencyProof.CopyWriteback
-import Whitefoot.OwnProofs.ExitControlSame
+module
+
+public import Whitefoot.ConcurrencyProof.CopyReturn
+public import Whitefoot.ConcurrencyProof.CopyProgress
+public import Whitefoot.ConcurrencyProof.CopyWriteback
+public import Whitefoot.OwnProofs.ExitControlSame
 
 /-! # The last write of an accumulating row [PAR-4, WAIT-2]
 
@@ -10,6 +12,9 @@ continuation is used here. In either operand order its result comes
 from the operation table and is owned. The old value is saved before
 the final write, so the subsequent transfer leaves that write in place.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.JoinCopies
 open FrameStep Varied Operand

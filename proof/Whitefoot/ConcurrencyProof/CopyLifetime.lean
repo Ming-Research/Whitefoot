@@ -1,11 +1,16 @@
-import Whitefoot.ConcurrencyProof.JoinHistory
-import Whitefoot.ConcurrencyProof.SerialFirst
+module
+
+public import Whitefoot.ConcurrencyProof.JoinHistory
+public import Whitefoot.ConcurrencyProof.SerialFirst
 
 /-! # The lifetime of the first activation of a taken member [WAIT-2]
 
 An activation is needed on both sides of a step to use the store edits.
 The member's last return leaves its first activation for the starter.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.JoinCopies
 variable {C P Q : Type} [Code C P] {c : C} {env : Env} {last m n : Machine P}

@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.CopyAccess
-import Whitefoot.CallProof.MemberLayer
+module
+
+public import Whitefoot.ConcurrencyProof.CopyAccess
+public import Whitefoot.CallProof.MemberLayer
 
 /-! # The redirect used in the member's actual interval [WAIT-2]
 
@@ -7,6 +9,9 @@ The turn can be indexed on any execution through this step. Membership
 already holds before the turn, so its launch is strictly earlier. The
 numbered copy, rather than a choice of a denotation, fixes the owner.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.JoinCopies
 open CallProof

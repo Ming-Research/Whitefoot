@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.HeldReferences.Formed
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.Formed
 
 /-!
 # A part and a run taken of a settled reference are settled
@@ -11,6 +13,9 @@ import Whitefoot.DescribeProof.HeldReferences.Formed
 Each is of the places steps lead to from those the older reference resolves through
 (`Reached`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

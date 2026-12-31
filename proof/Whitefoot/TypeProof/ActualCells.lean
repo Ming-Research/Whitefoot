@@ -1,8 +1,10 @@
-import Whitefoot.OpProof.Values
-import Whitefoot.OpProof.Windows
-import Whitefoot.TypeProof.Cells
-import Whitefoot.TypeProof.Segments
-import Whitefoot.TypeProof.Subscripts
+module
+
+public import Whitefoot.OpProof.Values
+public import Whitefoot.OpProof.Windows
+public import Whitefoot.TypeProof.Cells
+public import Whitefoot.TypeProof.Segments
+public import Whitefoot.TypeProof.Subscripts
 
 /-! # The cells the machine is given
 
@@ -11,6 +13,9 @@ table. Its owned parts are the table's `ownedStepTys`, in the same order: a
 row whose release ends a handle owns no part, and the one enum whose tag
 order differs from its written order, `Bool`, has no payload. -/
 
+@[expose] public section
+
+
 namespace Kernel
 namespace L3.ActualCells
 
@@ -18,7 +23,7 @@ variable {inv : Inventory} {id : DeclId} {ts : List Ty} {cs : List CArg} {fs : L
   {lengths : Owned → Option (List Nat)}
 
 /-- A row releases a handle only where its value has no owned part. -/
-private def HandleRow (r : TypeRow) : Prop :=
+def HandleRow (r : TypeRow) : Prop :=
   r.release = .handle → r.parts = .stateReached ∨ r.parts = .valueReached ∨ r.parts = .noStep
 
 private theorem named_handle {r : TypeRow} (h : namedRow id cs = some r) : HandleRow r := by
