@@ -98,10 +98,7 @@ Whitefoot's extra merge preconditions:
    The weekly run on main runs the whole inventory, which covers the groups
    an engine merge left out.
 2. Each specification change is recorded in `spec/log.md`.
-3. When the merge changes the concurrent map's runtime or its test,
-   `map-sanitizers.yml` and `map-sanitizers-macos.yml` pass on the exact
-   revision being merged.
-4. `sanitizers.yml`, `io-hosts.yml` and `io-hosts-windows.yml` pass on the
+3. `sanitizers.yml`, `io-hosts.yml` and `io-hosts-windows.yml` pass on the
    exact revision being merged wherever its change from its merge base with `main` touches a path
    their jobs read; `.github/change-scope.sh` names those paths and decides,
    and a run whose change touches none passes saying so. The sanitizers
@@ -114,11 +111,11 @@ Whitefoot's extra merge preconditions:
    2026-11-26, because the sanitizers had failed in none of 38 merge checks,
    each check spent 6 to 7 minutes on each of the two workflows, and two of
    every three merges changed no compiler code.
-5. If the merge changes the active specification or conformance evidence, the
+4. If the merge changes the active specification or conformance evidence, the
    pull request states what changed and its selection ground, answered
    against the exact revision being merged. The specification's bytes are its
    identity, the released archives are immutable, and git is the history.
-6. When the merge changes the specification, `proof/`, the conformance
+5. When the merge changes the specification, `proof/`, the conformance
    cases, `lib/std/process/module.wfm` or either program whose bytes the Lean model states
    (`tests/programs/bound_context_block_end.wf` and `tests/programs/heap_run.wf`), `proof.yml` passes on the exact revision being merged.
 
@@ -283,13 +280,7 @@ program execution.
   batch's, version 2, every workflow declared in `ci.full.whole.workflows` ran
   on the machine whose SSH alias matches the repository variable `WF_AGENTS_PROOF_MACHINE`.
   Missing evidence makes the push run the checks.
-  `gate.yml`, `io-hosts.yml` and `io-hosts-windows.yml` check a push to `main` without a verified record, a
-  push to a branch with an open ready pull request, the opening or reopening
-  of a ready pull request, the event of marking one ready and a manual run;
-  any other push, a draft pull request's included, skips their checks, and
-  marking a pull request ready reuses a successful manual run of the same
-  workflow for its head. A push to one of the engine's trial branches
-  (`wf-try/**`) starts none of them. The gate also requires the same
+  The gate also requires the same
   merge base with main. `gate.yml` runs the selected groups
   on Linux only while macOS is off (wf-gate-no-macos), and on macOS as well in
   a manual run started with `-f macos=true`, which a compiler release requires
@@ -302,16 +293,8 @@ program execution.
   On a full run, the success of `Gate on both platforms` is that
   revision's `make check`. It needs `python3`, `jq` and LLD on Linux
   (`ld.lld`).
-- A push to a draft pull request skips the full check. While writing, use the
-  focused checks below. After review passes, remove any `tmp-` workflow files
-  before the full check. For a merge outside the engine, merge `main` into
-  the branch, push, and start the full check on that exact head with the
-  following commands.
-  `gh workflow run <workflow> --ref <branch>` for `gate.yml`,
-  `io-hosts.yml`, `io-hosts-windows.yml` and `sanitizers.yml`. Green
-  on that head and review base is reused when marking the pull request ready. If a full check
-  fails, verify the fix with a focused check as needed, have it reviewed, and
-  run the full check on the new head. Each new head needs its own full check.
+- Remove any `tmp-` workflow files before the full check, which fails while one
+  exists.
 - When a task calls for a performance measurement, use the affected build
   or check's own timings for compiler or CI speed. If the task needs fresh
   timings of generated programs on the compute kernels, request
@@ -336,10 +319,6 @@ program execution.
   concurrent map and the shared objects; its header says what a failure means,
   and a branch that changes those protocols runs it from a `tmp-` workflow whose
   job `uses: ./.github/workflows/runtime-model.yml`),
-  `map-sanitizers.yml` (Linux) and `map-sanitizers-macos.yml` on every push to
-  a PR that changes the concurrent map's
-  runtime or its test (that test under AddressSanitizer and ThreadSanitizer, on
-  the PR's head),
   `proof.yml` on every push to a PR that changes the specification, `proof/`,
   the conformance cases, `lib/std/process/module.wfm`, `tests/programs/bound_context_block_end.wf`,
   `tests/programs/heap_run.wf`, that
@@ -424,22 +403,8 @@ program execution.
   the engine also runs the workflows that `precheck` names in `[ci.full]` on a
   throw-away commit before its turn; a pass there never replaces the check on
   the commit to merge, and such a run keeps no Lean build or module timings.
-- Compiler releases: `compiler-release.yml`, dispatched when a downstream
-  project needs a main commit that has a successful gate run with macOS jobs
-  (started by `gh workflow run gate.yml --ref <branch whose tip is the commit>
-  -f macos=true`), publishes that commit's compiler as release
-  `wf-<12 hex digits>`, with `bundle_toolchain` as
-  `wf-<12 hex digits>-bundled`, which carries clang and lld, or an unmerged
-  commit's as experiment release `wf-exp-<12 hex digits>`, and
-  `compiler-release-cleanup.yml` removes releases older than 30 days each
-  week, keeping the newest lightweight release of main, every bundled
-  release of main and each release `.github/compiler-release-keep.txt` names;
-  each file's header gives the commands and contents
-  ([downstream releases](design/decisions/development/releases.md), decisions
-  `releases-are-made-by-hand-and-expire`, `bundled-main-releases-never-expire`
-  and `pinned-releases-are-kept-by-name`).
-Use the engine for direct checks and CI for all other builds, checks,
-tests and measurements. Use the existing named
+
+Use the existing named
 tests, checks and measurements where they give the result, including the
 `proof` check for the Lean model. For a focused result they cannot give,
 such as a compiler probe over a set of cases, commit a
@@ -481,13 +446,7 @@ time on Linux and macOS, and stops a command after 30 minutes unless
 earlier than that many seconds past the stage's budget, unless the Lean job's
 deadline comes first (`.github/proof-check.sh`). It compares each
 labeled stage with its budget in `.github/time-budgets.txt` without changing
-the command's status. For each Linux stage and CPU model, count only runs of
-that stage on that model that ended with `exit 0`. Once at least 20 such runs
-are recorded, use the latest 50 or all available if fewer. Add 1.1 times the
-maximum to its distance above the median, round up to 5 s, and apply a 10 s floor.
-Models with fewer than 20 eligible runs have no column unless the owner adds
-one. Unknown models use the stage's largest Linux budget, with a note.
-No overrun fails a job. Windows rows keep their rule.
+the command's status. No overrun fails a job.
 CI lists overruns in the budget step log. Gate also includes them in its job
 summary. A missing row, an unreadable table or a timing collection error
 fails the job. In a check requested by the engine, each stage job uploads
@@ -513,9 +472,7 @@ changes under these rules. Examine what the change adds to the stage, the
 job's slowest cases and its host. Fix any cause you can, and re-run once when
 the cause is unclear. Report an overrun as runner variance when the change
 plainly cannot account for it. Raise a budget only when the evidence justifies
-the new value, and keep actual slowdowns visible. Recompute Linux values from
-the recorded runs by the rule above. Windows raises add 10 s to the stage
-and its group, if any. Lower a budget when a change makes its stage much
+the new value, and keep actual slowdowns visible. Lower a budget when a change makes its stage much
 faster, and give a new labeled stage a budget.
 
 The `gate` Cargo profile builds the Rust compiler
