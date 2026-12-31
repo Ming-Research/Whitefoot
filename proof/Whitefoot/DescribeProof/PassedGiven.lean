@@ -26,23 +26,9 @@ open StateProof.Growing StateProof.ValueActs
 
 variable {σ : StateSetting}
 
-/-- The acts of an evaluation leave every root its place. -/
-theorem operands_place : ∀ {acts : List (Act σ)} {st : State σ} {a b : ArrivalAt σ} {prior out : SValuation → Prop},
-    ArgumentActs acts → st.actsFormed acts = true → ActsTaken σ st acts a b prior out → (∃ v, out v) →
-      b.place = a.place
-  | [], _, _, _, _, _, _, _, taken, _ => by
-    cases taken
-    rfl
-  | act :: acts, st, a, b, prior, out, evals, formed, taken, some_ => by
-    obtain ⟨one, rest⟩ := formed_cons formed
-    obtain ⟨a', mid, head, later⟩ := FormsProof.taken_split [act] (ys := acts) taken
-    obtain ⟨v, batch, _, covers, _, took⟩ := one_covered head (taken_from later some_)
-    exact (operands_place (fun x mem => evals x (List.mem_cons_of_mem _ mem)) rest later some_).trans
-      (operand_act_place (evals act List.mem_cons_self) one took (show v.place = a.place from covers.2.1))
-
 /-- A reference one of the acts of an evaluation gives is live after them, where
 the bindings they move end nothing it selects or depends on (`spare`), and none of
-them is the binding that held it (`own`). -/
+them is the binding that held it (`own`) or lies where another does (`apart`). -/
 theorem passed_live (laws : StateLaws σ) {st : State σ} (w : WF st) {acts : List (Act σ)} {a0 a : ArrivalAt σ}
     {inputs out : SValuation → Prop} {r : String} {v : SValuation} {h : Held} {ty rty : σ.Ty}
     (formed : st.actsFormed acts = true) (evals : ArgumentActs acts) (kept : st.temporariesKept [] acts = true)
@@ -54,7 +40,9 @@ theorem passed_live (laws : StateLaws σ) {st : State σ} (w : WF st) {acts : Li
     (spare : Spared h a0 acts)
     (whole : ∀ root ver p, Act.write root [] .consumed ver ∈ acts → a0.place root = some p → p.path = [])
     (own : ∀ root ver p s q, Act.write root [] .consumed ver ∈ acts → a0.place root = some p →
-      Act.read r s [] ∈ acts → a0.place s = some q → a0.store.get? q = some h → p.root ≠ q.root) :
+      Act.read r s [] ∈ acts → a0.place s = some q → a0.store.get? q = some h → p.root ≠ q.root)
+    (apart : ∀ root ver r p q, Act.write root [] .consumed ver ∈ acts → referentBinding r = none →
+      root ≠ r → a0.place root = some p → a0.place r = some q → p.root ≠ q.root) :
     LiveReference st a0 inputs acts a out v r := by
   obtain ⟨before, act, since, rfl, named⟩ := gives
   obtain ⟨b, there, first, tail⟩ := FormsProof.taken_split before taken
@@ -94,7 +82,7 @@ theorem passed_live (laws : StateLaws σ) {st : State σ} (w : WF st) {acts : Li
       rw [split_, ← called]
       exact has_of_mem (stay n mem)
     refine live_made laws w formed first step rest givesRef new now
-      (fun ref isParent => parent_live laws w (before.length + 1) (Nat.lt_succ_self _) ranges formed evals kept first step
+      (fun ref isParent => parent_live laws w (before.length + 1) (Nat.lt_succ_self _) ranges formed evals kept apart first step
         isParent) (by rw [wf.canon known] at content; exact content) evals2 fun _ _ _ => ?_
     exact fun root ver p mem at_ => spare root ver p (by simp [mem]) (by rw [← place2]; exact at_)
   cases act with

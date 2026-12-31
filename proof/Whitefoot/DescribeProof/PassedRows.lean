@@ -217,7 +217,7 @@ theorem passed_spared (accepts : R.Accepts src) (reads : R.Reads src) (laws : St
     exact clear y moved
   refine ⟨PassedLive.passed_live laws wf formed evals (PassedLive.continuation_kept accepts reads member state) ranges
     taken (gives x r ref) holds covers content isRef type referent
-    (fun y mem => (FormsProof.states_referents laws codeFormed wellFormed _ _ state).own (readOwn y mem)) spare ?_ ?_,
+    (fun y mem => (FormsProof.states_referents laws codeFormed wellFormed _ _ state).own (readOwn y mem)) spare ?_ ?_ ?_,
     evals, spare⟩
   · intro y ver p mem at_
     exact (congrArg Place.path (placed y p (movedOwn y ⟨ver, mem⟩) at_)).trans rfl
@@ -228,6 +228,10 @@ theorem passed_spared (accepts : R.Accepts src) (reads : R.Reads src) (laws : St
     obtain rfl : y = z := (Root.binding.inj same).2
     rw [owners y moved u stored] at isRef
     cases isRef
+  · intro y ver z p q mem plain ne at_ at' same
+    obtain rfl := placed y p (movedOwn y ⟨ver, mem⟩) at_
+    obtain rfl := placed z q plain at'
+    exact ne (Root.binding.inj same).2
 
 end Passed
 

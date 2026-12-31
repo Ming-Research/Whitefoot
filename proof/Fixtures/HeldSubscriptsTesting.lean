@@ -12,9 +12,10 @@ evaluated in the first row whole. The arguments of a started call are of this ki
 parameter of its callee is a value parameter [WAIT-3], so what acceptance asks of the acts
 before a start (`State.temporariesKept`) refuses none of these programs.
 
-An ordinary call that borrows an element or a run of a run is refused: the move comes
-between the run and the act that divides it (`Act.divides`). Nothing here says that the
-draft refuses such a call.
+An ordinary call that borrows an element or a run of a run is one of them too, though the
+move of a held subscript comes between the run and the act that divides it
+(`Act.divides`): the run is of another binding (`State.nextRuns`). With the run's own
+binding moved there instead, the act that divides it is refused.
 -/
 
 namespace HeldSubscriptsTesting
@@ -121,11 +122,39 @@ def cases : List (String × (Bool × Bool × Bool × Nat × Nat × Nat)) := [
   ("look(at: &v[s.lo..s.hi][s.k], token: move s.token)", (true, true, true, 0, 0, 0)),
   ("peek(run: &v[s.lo..s.hi], token: move s.token)", (true, true, true, 0, 0, 0)),
   ("peek(run: &v[s.lo..s.hi][1_u64..2_u64], token: move s.token)", (true, true, true, 0, 0, 0)),
-  ("peek(run: &v[s.lo..s.hi][s.k..s.top], token: move s.token)", (true, true, true, 0, 0, 0))]
+  ("peek(run: &v[s.lo..s.hi][s.k..s.top], token: move s.token)", (true, true, true, 0, 0, 0)),
+  -- An empty run, and an empty run of it. Neither has an element to compare with a move.
+  ("peek(run: &v[s.lo..s.lo][s.lo..s.lo], token: move s.token)", (true, true, true, 0, 0, 0))]
 
 #eval show IO Unit from do
   let wrong := cases.filter fun (call, want) => judged call != some want
   unless wrong.isEmpty do
     throw (IO.userError ("\n".intercalate (wrong.map fun (call, want) => s!"{call}: found {repr (judged call)}, not {repr want}")))
+
+/-! ## The binding moved between a run and its part [REF-2] -/
+
+/-- On the edge that moves a binding before it divides a run: whether each use there is of a
+reference that has not ended, the same with `v` in place of each binding moved, and that
+again without the acts that divide a run. The last tells a refusal of the division from one
+of the move. -/
+def movedBetween (call : String) : Option (Bool × Bool × Bool) := do
+  let tree ← treeOf (text call)
+  let c := symOf tree
+  let states := Kernel.statesOf c srcDerives
+  let (p, acts) ← (c.table.flatMap (·.2.edges)).find? fun (_, acts) =>
+    ((acts.dropWhile (·.makesReference?.isNone)).dropWhile (·.consumes?.isNone)).any fun act => !act.divides.isEmpty
+  let st ← states.lookup p
+  let moved := acts.map fun act => match act with
+    | .write _ [] .consumed ver => .write "v" [] .consumed ver
+    | act => act
+  return (st.temporariesKept [] acts, st.temporariesKept [] moved,
+    st.temporariesKept [] (moved.filter (·.divides.isEmpty)))
+
+#eval show IO Unit from do
+  for call in ["look(at: &v[0_u64..3_u64][s.k], token: move s.token)",
+      "peek(run: &v[s.lo..s.hi][s.k..s.top], token: move s.token)",
+      "peek(run: &v[s.lo..s.lo][s.lo..s.lo], token: move s.token)"] do
+    unless movedBetween call == some (true, false, true) do
+      throw (IO.userError s!"{call}: found {repr (movedBetween call)}")
 
 end HeldSubscriptsTesting

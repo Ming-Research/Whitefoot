@@ -80,7 +80,8 @@ def eitherTag (arms : List String) : Bool :=
   let st := stateAtEntry σ {
     fn := "f", ctx := {}, params := [("r", T.ref (.arr .insn), true),
       ("i", u64, false), ("k", u64, false), ("choice", u64, false)]
-    contract := { params := ["r", "i", "k", "choice"], result := "result",
+    contract := {
+      params := ["r", "i", "k", "choice"], result := "result",
       requires := .rel (.truth2 .bor (eq "i") (eq "k")) ::
         arms.map (fun x => .rel (tag (.index ref (n x)))), ensures := [] } }
   let act : Act σ := .form "made" "r^" [.index "j", payload] (T.ref u64) none
@@ -92,7 +93,8 @@ def overwritten (old : Bool) : Bool :=
   let σ := setting false false []
   let st := stateAtEntry σ {
     fn := "f", ctx := {}, params := [("r", T.ref (.arr .insn), true), ("i", u64, false), ("k", u64, false)]
-    contract := { params := ["r", "i", "k"], result := "result",
+    contract := {
+      params := ["r", "i", "k"], result := "result",
       requires := [.rel (tag (.index ref (n "i")))], ensures := [] } }
   let act : Act σ := .form "made" "r^" [.index (if old then "first" else "last"), payload] (T.ref u64) none
   let before := st.applyAll [.read "first" "i" [], .read "other" "k" [], .write "i" [] (.value "other") "next"]
@@ -105,7 +107,8 @@ def diagonal (second : String) : Bool :=
   let diagonalTag := fun x => Stated.rel (tag (.index (.index ref (n x)) (n x)))
   let st := stateAtEntry σ {
     fn := "f", ctx := {}, params := [("r", T.ref (.arr (.arr .insn)), true), ("i", u64, false), ("k", u64, false)]
-    contract := { params := ["r", "i", "k"], result := "result",
+    contract := {
+      params := ["r", "i", "k"], result := "result",
       requires := [diagonalTag "i", diagonalTag "k"], ensures := [] } }
   let act : Act σ := .form "made" "r^" [.index "first", .index second, payload] (T.ref u64) none
   act.partsListed ObligationProblem.derives st [.read "first" "i" [], .read "second" "k" []]
@@ -119,7 +122,8 @@ private def candidates (replaceIndex replaceRef : Bool) : Bool :=
   let st := entryRoots σ {
     fn := "f", ctx := {}, params := [("r", T.ref (.arr .insn), true),
       ("s", T.ref (.arr .insn), true), ("i", u64, false), ("k", u64, false)]
-    contract := { params := ["r", "s", "i", "k"], result := "result",
+    contract := {
+      params := ["r", "s", "i", "k"], result := "result",
       requires := ["i", "k"].map fun x => .rel (tag (slot x)), ensures := [] } }
   let st := if replaceIndex then st.setRoot "i" (entryVerName "k") else st
   let st := if replaceRef then st.setRoot "r" (entryVerName "s") else st

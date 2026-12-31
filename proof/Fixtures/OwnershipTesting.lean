@@ -94,6 +94,39 @@ in different activations and never overlap. -/
 #guard !mpp (apartOnly (rp "p" [.field 0, .field 0]) (rp "r")) (rp "p" [.field 0, .field 0]) (rp "r")
 #guard !mayPrefixOrSelf cells (apartOnly (rp "p" [.field 0]) (rp "r")) (.path (rp "p" [.field 0])) (.path (rp "r"))
 
+/-! ## A move beside a run (REF-2, OWN-17)
+
+A run of `v.0`, of `hi` elements, is formed before a binding is moved, and a place is read
+after the move. The run outlives the move of another binding. It ends with the move of its
+own, an empty run too. What was moved is dead whatever was borrowed beside it. -/
+
+def runAcross (hi : Sym) (moved : String) (after : RPlace T) : Case where
+  id := none
+  kind := "probe"
+  modelRule := none
+  low := {
+    prog := [{
+      locals := [("values", "Array<u64>", .own), ("v", "Owner", .own), ("w", "Owner", .own), ("part", "Range<u64>", .ref),
+        ("gone", "Owner", .own), ("seen", "u64", .own)],
+      nodes := [
+        nd [.init "values" (.leaf (lit (full [u 6, u 6, u 6, u 6])))] [1],
+        nd [.init "v" (.agg false 0 [bare (B "values")])] [2],
+        nd [.init "w" (.agg false 0 [bare (B "values")])] [3],
+        nd [.formRange "part" (at_ "v" [.field 0]) 0 hi] [4],
+        nd [.init "gone" (.leaf (mv (B moved)))] [5],
+        nd [.init "seen" (.leaf (bare after))] [6],
+        nd [.scopeExit [["values", "v", "w", "part", "gone", "seen"]]] [7],
+        nd [retStatus 0] []] }],
+    facts := [(0, .le 0 hi), (0, .leLen hi (at_ "v" [.field 0]))] }
+
+#eval show IO Unit from do
+  for hi in ([0, 2] : List Sym) do
+    let length := via "part" [.measure Layout.len]
+    expectEq s!"another binding moved, {hi}" (runAcross hi "w" length).verdict none
+    expectEq s!"the run's binding moved, {hi}" (runAcross hi "v" length).verdict (some "REF-2")
+    expectEq s!"the moved binding read, {hi}"
+      (runAcross hi "w" (at_ "w" [.field 0, .index "Array<u64>" 1])).verdict (some "OWN-17")
+
 /-! ## WIN-1: a window's shape
 
 Of a window's `cap` logical slots, the initialized storage is exactly the

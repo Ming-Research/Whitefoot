@@ -165,6 +165,50 @@ theorem Puts.outside {S : State σ} (wS : S.WellFormed = true) {u : SValuation} 
     ∀ z, z ∈ anchors h ∨ z ∈ heldPlaces h → z.root ≠ p.root := by
   exact PutsWith.outside wS cover al hr ht ref under apart asks hasS one settled.at_
 
+/-- A reference to places of the function's own bindings, none of them in the one a
+consumption takes, refers to nothing in that binding's store root. -/
+theorem beside_outside {S : State σ} {u : SValuation} {a : ArrivalAt σ} (cover : CoversUnder σ S a u)
+    {A : Place → σ.Ty → Prop} {track : String → Prop} (al : AliveWith σ S u a A track) {r old x : String} {ty : σ.Ty}
+    (hr : S.rootVer r = some old) (ht : S.tyOf old = some ty) (own : S.formal? r = none) {p : Place}
+    (under : placeUnder σ S u r [] = some p) (apart : PlaceApart S a r p) (beside : S.beside r x = true) {h : Held}
+    (source : ∀ t el, S.tyOf x = some t → σ.referent t = some el → S.placesKnown x = true →
+      SelectedSource σ S u a.store x h el) :
+    ∀ z, z ∈ anchors h ∨ z ∈ heldPlaces h → z.root ≠ p.root := by
+  have memOld := mem_of_lookup _ hr
+  unfold State.beside at beside
+  rw [Bool.and_eq_true, Bool.and_eq_true] at beside
+  obtain ⟨⟨refers, known⟩, others⟩ := beside
+  obtain ⟨el, is⟩ := Option.isSome_iff_exists.1 refers
+  obtain ⟨t, typed, ref⟩ := Option.bind_eq_some_iff.1 is
+  obtain ⟨tg, one, hit⟩ := source t el typed ref known
+  have among : tg ∈ S.targetsOf S.nodes.length x := (List.mem_filter.1 (by rw [one]; exact List.mem_cons_self :
+    tg ∈ (S.targetsOf S.nodes.length x).filter (RefTarget.selected u (evalAll σ u S)))).1
+  have off := List.all_eq_true.1 others tg among
+  rw [Bool.and_eq_true] at off
+  have ne : tg.root ≠ r := bne_iff_ne.1 off.1
+  obtain ⟨p', ver', at', hv', inside⟩ := target_root cover hit
+  have atRoot : a.place r = some p := by
+    obtain ⟨p0, at0, _⟩ := cover.2.2.2.1 (r, old) memOld
+    have at0 : a.place r = some p0 := at0
+    have proj : S.projectionOf r = none := by
+      unfold State.projectionOf
+      rw [own]
+      rfl
+    rw [ValueActs.placeUnder_eq, cover.2.1, at0, hr] at under
+    dsimp only at under
+    rw [proj] at under
+    have under : some p0 = some p := under
+    rw [at0]
+    exact under
+  have empty := (al.root r old p ty memOld own atRoot ht).1
+  have between := List.all_eq_true.1 apart (tg.root, ver') (mem_of_lookup _ hv')
+  dsimp only at between
+  rw [Option.isNone_iff_eq_none.1 off.2] at between
+  have rootsApart : p'.root ≠ p.root := apart_roots empty (by simpa [ne, at'] using between)
+  intro z mem
+  rw [inside z mem]
+  exact rootsApart
+
 abbrev Tracking (σ : StateSetting) :=
   State σ → SValuation → Store → (Place → σ.Ty → Prop) → String → Prop
 
@@ -173,6 +217,23 @@ def AfterWith (tr : Tracking σ) (S : State σ) (u : SValuation) (a : ArrivalAt 
   AliveWith σ (S.perform act) w b B (tr (S.perform act) w b.store B) ∧ ∀ x, S.has x = true →
     (∀ h, contentIn (evalAll σ u S) x = some h → ∀ ev, act.ends S u a = some ev → h.endedBy ev = false) →
     tr S u a.store A x → tr (S.perform act) w b.store B x
+
+/-- The act consumes a binding whole, and `x` refers to nothing there (`State.beside`). -/
+def BesideMoved (S : State σ) (act : Act σ) (x : String) : Prop :=
+  ∃ root ver, act = .write root [] .consumed ver ∧ S.beside root x = true
+
+/-- The places left by the act are ones each reference beside its consumption keeps its
+target among. What the act ends is not asked: the key sets such a reference carries have no
+part in where its target is. -/
+def StaysBeside (tr : Tracking σ) (S : State σ) (u : SValuation) (a : ArrivalAt σ) (A : Place → σ.Ty → Prop)
+    (act : Act σ) (w : SValuation) (b : ArrivalAt σ) (B : Place → σ.Ty → Prop) : Prop :=
+  ∀ x, S.has x = true → BesideMoved S act x → tr S u a.store A x → tr (S.perform act) w b.store B x
+
+theorem StaysBeside.of_none {tr : Tracking σ} {S : State σ} {u w : SValuation} {a b : ArrivalAt σ} {A B : Place → σ.Ty → Prop}
+    {act : Act σ} (none_ : act.consumes? = none) : StaysBeside tr S u a A act w b B := by
+  rintro x _ ⟨root, ver, eq, _⟩
+  rw [eq] at none_
+  exact absurd none_ (by simp [Act.consumes?])
 
 /-- Existing names survive an event. For a value being assigned, the
 destination binding is outside the target's root instead. -/
@@ -211,12 +272,13 @@ theorem write_ordinary (laws : StateLaws σ) : WriteRules (σ := σ) (Tracked σ
 
 theorem aliveWith_write {tr : Tracking σ} (rules : WriteRules tr) (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = true) {root ver : String} {place : SPath}
     {wk : WriteKind} (formed : (Act.write root place wk ver).formedIn S = true) (known_ : wk ≠ .effect)
+    (own : wk = .consumed → S.formal? root = none)
     {u w : SValuation} {a b : ArrivalAt σ} (cover : CoversUnder σ S a u) {A : Place → σ.Ty → Prop}
     (al : AliveWith σ S u a A (tr S u a.store A)) (taken : ActTaken σ S u a b (.write root place wk ver))
     (output : ActOutput S (.write root place wk ver) u w) (coverT : CoversUnder σ (S.perform (.write root place wk ver)) b w)
     (puts : ∀ x t, wk = .value x → S.tyOf (S.canon x) = some t → (σ.referent t).isSome = true →
       PutsWith S (tr S u a.store A) root place x) :
-    ∃ B, AfterWith tr S u a A (.write root place wk ver) w b B := by
+    ∃ B, AfterWith tr S u a A (.write root place wk ver) w b B ∧ StaysBeside tr S u a A (.write root place wk ver) w b B := by
   have wf := wellFormed_iff.1 wS
   have wT := (perform_addsWF laws wf _ formed).2
   obtain ⟨p, c, valid, under, gives, put, same, attributed, apart, typed, hist, alike, _⟩ := taken
@@ -257,7 +319,7 @@ theorem aliveWith_write {tr : Tracking σ} (rules : WriteRules tr) (laws : State
     show (placeUnder σ S u root place).map wk.event = _
     rw [under]
     rfl
-  unfold AfterWith
+  unfold AfterWith StaysBeside
   generalize S.perform (.write root place wk ver) = T at *
   have sub := rooted.adds.nodes
   have formals : ∀ r, T.formal? r = S.formal? r := formal?_of_eq rooted.known rooted.names
@@ -278,9 +340,15 @@ theorem aliveWith_write {tr : Tracking σ} (rules : WriteRules tr) (laws : State
         rw [tyOf_cases wS wT.wellFormed sub (.inl (has_of_isVer (wf_rootVer wS _ (mem_of_lookup _ hk))))]
         exact hty⟩
   have move := rules.move wS wT.wellFormed sub formals output.1 took places cover same.1 types al.aligned led put gone
-  refine ⟨Spared p A, aliveWith_put laws wS wT.wellFormed sub formals output.1 took places cover same al types led put apart
+  have stays : ∀ x, S.has x = true → BesideMoved S (.write root place wk ver) x → tr S u a.store A x →
+      tr T w b.store (Spared p A) x := by
+    rintro x has ⟨_, _, eq, beside⟩ was
+    cases eq
+    exact move x has (.inr fun h content => beside_outside cover al hr ht (own rfl) under apart beside
+      fun t el typed ref known => rules.source was h t el content typed ref known) was
+  refine ⟨Spared p A, ⟨aliveWith_put laws wS wT.wellFormed sub formals output.1 took places cover same al types led put apart
     gone hist ?_ ?_ ?_ (fun _ => rules.ordinary) (fun x has keep => move x has (.inl keep)),
-    fun x has kept => move x has (.inl fun h content => kept h content _ ends)⟩
+    fun x has kept => move x has (.inl fun h content => kept h content _ ends)⟩, stays⟩
   · intro x here has
     by_cases eq : x = root
     · subst eq
@@ -360,13 +428,15 @@ theorem aliveWith_write {tr : Tracking σ} (rules : WriteRules tr) (laws : State
 
 theorem alive_write (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = true) {root ver : String} {place : SPath}
     {wk : WriteKind} (formed : (Act.write root place wk ver).formedIn S = true) (known_ : wk ≠ .effect)
+    (own : wk = .consumed → S.formal? root = none)
     {u w : SValuation} {a b : ArrivalAt σ} (cover : CoversUnder σ S a u) {A : Place → σ.Ty → Prop}
     (al : Alive σ S u a A) (taken : ActTaken σ S u a b (.write root place wk ver))
     (output : ActOutput S (.write root place wk ver) u w) (coverT : CoversUnder σ (S.perform (.write root place wk ver)) b w)
     (puts : ∀ x t, wk = .value x → S.tyOf (S.canon x) = some t → (σ.referent t).isSome = true →
       Puts σ S u a.store A root place x) :
-    ∃ B, After σ S u a A (.write root place wk ver) w b B := by
-  exact aliveWith_write (write_ordinary laws) laws wS formed known_ cover al taken output coverT puts
+    ∃ B, After σ S u a A (.write root place wk ver) w b B ∧
+      StaysBeside (Tracked σ) S u a A (.write root place wk ver) w b B := by
+  exact aliveWith_write (write_ordinary laws) laws wS formed known_ own cover al taken output coverT puts
 
 /-! ## A write through a reference -/
 

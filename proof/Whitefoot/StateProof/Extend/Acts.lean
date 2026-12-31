@@ -703,7 +703,7 @@ theorem formRef_added (hl : StateLaws σ) {st : State σ} (w : WF st) {name root
       | false => rfl
       | true =>
         rcases hold selected hh with h | h
-        · exact absurd (by rw [h]; exact List.mem_singleton_self name) hne
+        · exact (hne (List.mem_singleton.2 h)).elim
         · rw [hsel0.new] at h
           cases h
     have hcan : W.canon = st.canon := by

@@ -58,4 +58,15 @@ private def check (what text : String) (expected : Nat) : IO Unit := do
 #eval check "whole observation" (source.replace "pure contract" "reads(v) contract") 0
 #eval check "the same element" source 0
 
+/-! ## The index that a branch chooses
+
+Right after the branch `j` is `i` or `k`, and the invariant holds because the element at
+each has the variant. Without either requirement only the invariant is refused. -/
+
+private def chosen := include_str "SelectedJoin.wf"
+
+#eval check "the element each arm chooses" chosen 0
+#eval check "the second arm's element unknown" (chosen.replace "  requires v^[k] is Some;\n" "") 1
+#eval check "the first arm's element unknown" (chosen.replace "  requires v^[i] is Some;\n" "") 1
+
 end SelectedIndex

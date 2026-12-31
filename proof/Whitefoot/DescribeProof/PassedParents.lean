@@ -1,7 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.Expressions.LaterReads
-public import Whitefoot.DescribeProof.PassedLive
+public import Whitefoot.DescribeProof.PassedApart
 
 /-!
 # What a reference is taken of is live (part L8, #2162)
@@ -10,8 +10,9 @@ A reference to a part, to a run or to selected entries of what another reference
 names, or selected by it, is live only where that other one was live when it was taken (`LiveReference.made`). The other is
 one a variable holds, whose validity taking it asks (`holder_valid_of`), or one the
 same statement formed. Of the second, `State.temporariesKept` says that no act
-between can have ended it (`kept_split`), so it is live by the act that formed it
-(`parent_live`).
+between can have ended it, or that it is a run of an own binding and only other bindings
+were moved between, which end nothing of it (`kept_split`, `runs_split`). So it is live by
+the act that formed it (`parent_live`).
 -/
 
 @[expose] public section
@@ -33,18 +34,20 @@ def Unended (st : State σ) (acts : List (Act σ)) (x : String) : Prop :=
     (∀ s ∈ since, s.mayEnd = false) ∧ ((st.applyAll before).perform act).canon name = x
 
 /-- The references `State.temporariesKept` takes as made after some acts are ones
-it began with, where none of the acts can end one, or made by the acts. -/
-theorem kept_split : ∀ (first : List (Act σ)) {rest : List (Act σ)} {st : State σ} {made : List String},
-    st.temporariesKept made (first ++ rest) = true →
-      ∃ now, (st.applyAll first).temporariesKept now rest = true ∧
+it began with, where none of the acts can end one, or made by the acts. The runs it
+lists beside them are `runsAfter`. -/
+theorem kept_split : ∀ (first : List (Act σ)) {rest : List (Act σ)} {st : State σ} {made : List String}
+    {runs : List (String × String)}, st.temporariesKept made (first ++ rest) runs = true →
+      ∃ now, (st.applyAll first).temporariesKept now rest (runsAfter st runs first) = true ∧
         ∀ x ∈ now, (x ∈ made ∧ ∀ s ∈ first, s.mayEnd = false) ∨ Unended st first x
-  | [], _, _, made, h => ⟨made, h, fun _ mem => .inl ⟨mem, fun _ h => by cases h⟩⟩
-  | act :: first, rest, st, made, h => by
+  | [], _, _, made, _, h => ⟨made, h, fun _ mem => .inl ⟨mem, fun _ h => by cases h⟩⟩
+  | act :: first, rest, st, made, runs, h => by
     simp only [List.cons_append, State.temporariesKept, Bool.and_eq_true] at h
     obtain ⟨now, kept, each⟩ := kept_split first h.2
     refine ⟨now, kept, fun x mem => ?_⟩
     rcases each x mem with ⟨old, quiet⟩ | ⟨before, act', since, name, rfl, makes, still, is⟩
-    · cases ends : act.mayEnd with
+    · unfold State.nextMade at old
+      cases ends : act.mayEnd with
       | true =>
         rw [ends] at old
         simp at old
@@ -410,11 +413,14 @@ theorem parent_live (laws : StateLaws σ) {st : State σ} (w : WF st) {a0 : Arri
       {ref : String}, first.length < n → RangeParents st (first ++ act :: rest) →
       st.actsFormed (first ++ act :: rest) = true →
       ArgumentActs (first ++ act :: rest) →
-      st.temporariesKept [] (first ++ act :: rest) = true → ActsTaken σ st first a0 b inputs there →
+      st.temporariesKept [] (first ++ act :: rest) = true →
+      (∀ root ver r p q, Act.write root [] .consumed ver ∈ first ++ act :: rest → referentBinding r = none →
+        root ≠ r → a0.place root = some p → a0.place r = some q → p.root ≠ q.root) →
+      ActsTaken σ st first a0 b inputs there →
       ActsTaken σ (st.applyAll first) [act] b c there after → ref ∈ act.divides →
       ∀ u, there u → CoversUnder σ (st.applyAll first) b u → LiveReference st a0 inputs first b there u ref
-  | 0, _, _, _, _, _, _, _, _, short, _, _, _, _, _, _, _ => absurd short (Nat.not_lt_zero _)
-  | n + 1, first, rest, act, b, c, there, after, ref, short, ranges, formed, evals, kept, taken, step, parent => by
+  | 0, _, _, _, _, _, _, _, _, short, _, _, _, _, _, _, _, _ => absurd short (Nat.not_lt_zero _)
+  | n + 1, first, rest, act, b, c, there, after, ref, short, ranges, formed, evals, kept, apart, taken, step, parent => by
     intro u holds covers
     obtain ⟨formedFirst, tail⟩ := formed_append formed
     have wf := applyAll_wf laws w formedFirst
@@ -430,18 +436,58 @@ theorem parent_live (laws : StateLaws σ) {st : State σ} (w : WF st) {a0 : Arri
     by_cases empty : (st.applyAll first).holdersOf ref = []
     case neg => exact byHolder empty
     have typed := parent_type laws ranges (formed_cons tail).1 took parent empty
-    have asked : (st.applyAll first).holdersOf ref ≠ [] ∨ (st.applyAll first).canon ref ∈ now := by
+    have asked : (st.applyAll first).holdersOf ref ≠ [] ∨ (st.applyAll first).canon ref ∈ now ∨
+        ∃ x ∈ runsAfter st [] first, x.1 = (st.applyAll first).canon ref := by
       simp only [State.temporariesKept, Bool.and_eq_true] at keptThere
       have divided := List.all_eq_true.1 keptThere.1.1.2 ref parent
       simp only [Bool.or_eq_true, Bool.not_eq_true', List.contains_iff_mem] at divided
       unfold valueTy at typed
       rw [typed] at divided
       simp only [Bool.true_eq_false, false_or] at divided
-      refine divided.imp_left fun some_ none_ => ?_
-      rw [none_] at some_
-      cases some_
-    rcases asked with holders | made
+      rcases divided with (some_ | made) | run
+      · refine .inl fun none_ => ?_
+        rw [none_] at some_
+        cases some_
+      · exact .inr (.inl made)
+      · obtain ⟨x, mem, same⟩ := List.any_eq_true.1 run
+        exact .inr (.inr ⟨x, mem, beq_iff_eq.1 same⟩)
+    rcases asked with holders | made | ⟨x, listed, same⟩
     · exact byHolder holders
+    rotate_left
+    · -- a run of an own binding, with only other bindings moved since
+      have evalsFirst : ArgumentActs first := fun x mem => evals x (List.mem_append_left _ mem)
+      obtain ⟨_, own, q, at_, within⟩ :=
+        runs_within laws w formedFirst evalsFirst taken (fun _ _ _ _ h => nomatch h) u holds covers x listed
+      rcases runs_split listed with ⟨none_, _⟩ | ⟨before, name, len, root, path, ty, sel, e, since, rfl, moves, is⟩
+      · cases none_
+      obtain ⟨b', mid, taken1, taken2⟩ := FormsProof.taken_split before taken
+      obtain ⟨c', mid', step', taken3⟩ := FormsProof.taken_split [.formRange name len root path ty sel e] (ys := since) taken2
+      obtain ⟨formed1, tail1⟩ := formed_append formedFirst
+      obtain ⟨one, formed3⟩ := formed_cons tail1
+      have w2 := RootTypes.perform_wf laws (applyAll_wf laws w formed1) one
+      have evalsSince : ArgumentActs since := fun x mem => evalsFirst x (by simp [mem])
+      obtain ⟨gives, new, has⟩ := form_names one (.inr (.inl ⟨len, root, path, ty, sel, e, rfl⟩))
+      have named : (st.applyAll (before ++ .formRange name len root path ty sel e :: since)).canon ref = name := by
+        rw [← same, ← is]
+        exact w2.canon has
+      obtain ⟨h, content⟩ := valid.content idem
+      have places := operands_place evalsFirst formedFirst taken ⟨u, holds⟩
+      have placesThere := (operands_place evalsSince formed3 taken3 ⟨u, holds⟩).symm.trans places
+      have spare : Spared h c' since := by
+        intro moved ver p mem there_
+        obtain ⟨_, _, eq, ne⟩ := moves _ mem rfl
+        cases eq
+        exact (within h (by rw [same]; exact content)).spared (apart moved ver x.2 p q (by simp [mem]) own ne
+          (by rw [← placesThere]; exact there_) (by rw [← places]; exact at_))
+      refine .made before since (.formRange name len root path ty sel e) b' c' b mid mid' there u ref h taken1 step' gives
+        (by rw [named]; exact new) (by rw [named]; exact has) (fun ref' isParent u' holds' covers' => ?_) content
+        (taken_sparing evalsSince formed3 (fun _ _ _ => spare) taken3)
+      have shape : (before ++ .formRange name len root path ty sel e :: since) ++ act :: rest =
+          before ++ .formRange name len root path ty sel e :: (since ++ act :: rest) := by simp
+      rw [shape] at formed evals kept ranges apart
+      refine parent_live laws w n ?_ ranges formed evals kept apart taken1 step' isParent u' holds' covers'
+      simp only [List.length_append, List.length_cons] at short
+      omega
     rcases each _ made with ⟨none_, _⟩ | ⟨before, act', since, name, rfl, makes, still, is⟩
     · cases none_
     obtain ⟨b', mid, taken1, taken2⟩ := FormsProof.taken_split before taken
@@ -475,8 +521,8 @@ theorem parent_live (laws : StateLaws σ) {st : State σ} (w : WF st) {a0 : Arri
       refine .made before since act' b' c' b mid mid' there u ref h taken1 step' gives (by rw [named]; exact new)
         (by rw [named]; exact has) (fun ref' isParent u' holds' covers' => ?_) content (taken_unended still taken3)
       have shape : (before ++ act' :: since) ++ act :: rest = before ++ act' :: (since ++ act :: rest) := by simp
-      rw [shape] at formed evals kept ranges
-      refine parent_live laws w n ?_ ranges formed evals kept taken1 step' isParent u' holds' covers'
+      rw [shape] at formed evals kept ranges apart
+      refine parent_live laws w n ?_ ranges formed evals kept apart taken1 step' isParent u' holds' covers'
       simp only [List.length_append, List.length_cons] at short
       omega
     · -- an older value a read names

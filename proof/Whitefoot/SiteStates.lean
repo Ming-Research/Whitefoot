@@ -102,17 +102,6 @@ def siteInput (src : Source) : ChapterInput :=
   { d.cellsOf with
     carries := d.byInstance
     partDepth := src.decls.foldl (fun n t => n + t.tokens.length) 0
-<<<<<<< fface613d2fd3c6731e2b50db4a1f2b34503e7e6
-    rangeCells := some siteRunCells
-    measureFacts := d.cellsOf.chapterSetting.measureFacts
-    measurePath := d.cellsOf.chapterSetting.measurePath
-    rowSlots := d.cellsOf.rowSlots
-    layoutSupport := d.cellsOf.chapterSetting.layoutSupport
-    lookupReads := d.cellsOf.chapterSetting.lookupReads
-    backAdmits := if d.signatures.isEmpty then fun _ _ => false else d.cellsOf.backAdmits
-    rowStored := d.cellsOf.rowStored
-=======
->>>>>>> de7dcff8b2
     rowOp := fun fn => (src.linked.lookup fn).bind (·.operation)
     rowRefs := fun fn => ((src.linked.lookup fn).map fun decl =>
       decl.params.zipIdx.filterMap fun ((x, mode, _), i) => if mode == .owned then none else some (x, i)).getD []

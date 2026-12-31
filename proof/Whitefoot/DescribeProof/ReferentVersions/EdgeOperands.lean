@@ -76,35 +76,14 @@ theorem ReadyOperands.advance (laws : StateLaws σ) (wf : WF S)
   refine ⟨⟨was.plain.after wf wt adds.nodes change, was.parameters.move wf wt known,
     bindings.after wf wt adds.nodes known output.1 choices unchanged temps kept change, ?_⟩, makes⟩
   intro x mem
-  unfold madeNext at mem
-  split at mem
-  · cases mem
-  · rcases List.mem_append.mp mem with new | old
-    · obtain ⟨name, eq, rfl⟩ := Option.map_eq_some_iff.mp (Option.mem_toList.mp new)
-      exact makes name eq
-    · exact move x (was.temps x old)
+  rcases mem_madeNext mem with ⟨old, _⟩ | ⟨_, ⟨name, eq, rfl⟩ | old⟩
+  · exact move x (was.temps x old)
+  · exact makes name eq
+  · exact move x (was.temps x old)
 
-private theorem kept_head (kept : S.temporariesKept made (act :: acts) = true) :
-    ActKept S made act ∧ S.edgeAct act = true ∧
-    (S.perform act).temporariesKept (madeNext S made act) acts = true := by
-  simp only [State.temporariesKept, Bool.and_eq_true] at kept
-  obtain ⟨⟨⟨binds, divides⟩, whole, edge⟩, rest⟩ := kept
-  refine ⟨⟨fun x eq refers => ?_, fun x eq refers => ?_, whole⟩, edge, rest⟩
-  · rw [eq] at binds
-    have one : (!((S.tyOf (S.canon x)).bind σ.referent).isSome || made.contains (S.canon x)) = true := binds
-    rw [refers] at one
-    exact List.contains_iff_mem.mp one
-  · have parent := List.all_eq_true.mp divides x eq
-    have one : (!((S.tyOf (S.canon x)).bind σ.referent).isSome || !(S.holdersOf x).isEmpty ||
-        made.contains (S.canon x)) = true := parent
-    rw [refers] at one
-    have one : (!(S.holdersOf x).isEmpty || made.contains (S.canon x)) = true := one
-    rcases Bool.or_eq_true_iff.mp one with one | one
-    · exact .inl fun nil => by rw [nil] at one; cases one
-    · exact .inr (List.contains_iff_mem.mp one)
-
-theorem edge_operands (laws : StateLaws σ) (taken : ActsTaken σ S acts a b prior out)
-    (wf : WF S) (formed : S.actsFormed acts = true) (kept : S.temporariesKept made acts = true)
+private theorem edge_operands_with (laws : StateLaws σ) (taken : ActsTaken σ S acts a b prior out)
+    (wf : WF S) (formed : S.actsFormed acts = true) {listed : List String} {runs : List (String × String)}
+    (kept : S.temporariesKept listed acts runs = true) (bound : ∀ x ∈ listed, x ∈ made) (parted : ∀ x ∈ runs, x.1 ∈ made)
     (known : ∀ pre post, acts = pre ++ post → (S.applyAll pre).known = S.known)
     (admits : out w) (took : w.took = b.took) (place : w.place = b.place) :
     ∃ v, prior v ∧ (CoversUnder σ S a v ∨ (acts = [] ∧ a = b ∧ v = w)) ∧
@@ -112,7 +91,7 @@ theorem edge_operands (laws : StateLaws σ) (taken : ActsTaken σ S acts a b pri
       (ReadyOperands S v made → ReadyOperands (S.applyAll acts) w (madeAfter S made acts) ∧
         ∀ pre one post name, acts = pre ++ one :: post → one.makesReference? = some name →
           OperandName (S.applyAll acts) w (((S.applyAll pre).perform one).canon name)) := by
-  induction acts generalizing S a prior made with
+  induction acts generalizing S a prior made listed runs with
   | nil =>
     cases taken
     refine ⟨w, admits, .inr ⟨rfl, rfl, rfl⟩, fun _ h => h, fun was => ⟨was, ?_⟩⟩
@@ -121,9 +100,10 @@ theorem edge_operands (laws : StateLaws σ) (taken : ActsTaken σ S acts a b pri
   | cons act acts ih =>
     obtain ⟨mid, _, source, remaining⟩ := taken_cons taken
     obtain ⟨head, tail⟩ := Bool.and_eq_true_iff.mp formed
-    obtain ⟨first, edge, rest⟩ := kept_head kept
+    obtain ⟨first, edge, rest⟩ := kept_first kept bound parted
+    obtain ⟨bound, parted⟩ := listed_next (S := S) (act := act) bound parted
     have after : (S.perform act).known = S.known := known [act] acts rfl
-    obtain ⟨u, from_, covered, move, next_⟩ := ih remaining (perform_addsWF laws wf act head).2 tail rest
+    obtain ⟨u, from_, covered, move, next_⟩ := ih remaining (perform_addsWF laws wf act head).2 tail rest bound parted
       (fun pre post eq => (known (act :: pre) post (by rw [eq]; rfl)).trans after.symm)
     have same : u.took = mid.took ∧ u.place = mid.place := by
       rcases covered with c | ⟨_, eq, same⟩
@@ -145,5 +125,16 @@ theorem edge_operands (laws : StateLaws σ) (taken : ActsTaken σ S acts a b pri
     | cons hd pre =>
       obtain ⟨rfl, tailEq⟩ := List.cons.inj eq
       exact madeHere pre one post name tailEq gives
+
+theorem edge_operands (laws : StateLaws σ) (taken : ActsTaken σ S acts a b prior out)
+    (wf : WF S) (formed : S.actsFormed acts = true) (kept : S.temporariesKept made acts = true)
+    (known : ∀ pre post, acts = pre ++ post → (S.applyAll pre).known = S.known)
+    (admits : out w) (took : w.took = b.took) (place : w.place = b.place) :
+    ∃ v, prior v ∧ (CoversUnder σ S a v ∨ (acts = [] ∧ a = b ∧ v = w)) ∧
+      (∀ x, OperandName S v x → OperandName (S.applyAll acts) w x) ∧
+      (ReadyOperands S v made → ReadyOperands (S.applyAll acts) w (madeAfter S made acts) ∧
+        ∀ pre one post name, acts = pre ++ one :: post → one.makesReference? = some name →
+          OperandName (S.applyAll acts) w (((S.applyAll pre).perform one).canon name)) :=
+  edge_operands_with laws taken wf formed kept (fun _ h => h) (fun _ h => nomatch h) known admits took place
 
 end Kernel.ReferentVersions

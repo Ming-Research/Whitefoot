@@ -666,8 +666,10 @@ def firstStop (text : String) : String := Id.run do
 
 /-! ## A temporary write argument followed by a move (#2161)
 
-Replay the accumulator of State.temporariesKept without depending on
-the tracking proof. It forgets even a temporary spared by a move. -/
+Replay what State.temporariesKept lets a later act bind (State.nextMade)
+without depending on the tracking proof. It forgets even a temporary
+spared by a move. The runs that a later act may still take a part of
+are listed apart (State.nextRuns), and no place formed here is one. -/
 
 private def madeAfter {σ : StateSetting} : State σ → List String → List (Act σ) → List String
   | _, made, [] => made

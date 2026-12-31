@@ -628,24 +628,88 @@ def State.edgeAct {σ : StateSetting} (st : State σ) : Act σ → Bool
   | .declare _ root .. => (referentBinding root).isNone
   | _ => true
 
+/-- The binding an act consumes whole. -/
+def Act.consumes? {σ : StateSetting} : Act σ → Option String
+  | .write root [] .consumed _ => some root
+  | _ => none
+
+theorem Act.consumes_write {σ : StateSetting} {act : Act σ} {root : String} (h : act.consumes? = some root) :
+    ∃ ver, act = .write root [] .consumed ver := by
+  unfold Act.consumes? at h
+  split at h
+  · cases h
+    exact ⟨_, rfl⟩
+  · cases h
+
+/-- Whether the reference value `x` refers to known places of the function's own
+bindings, none of them in `root`. A consumption of `root` whole leaves such a value its
+target. What a parameter's referent is placed under is not compared, so a reference into
+one does not pass. -/
+def State.beside {σ : StateSetting} (st : State σ) (root x : String) : Bool :=
+  ((st.tyOf x).bind σ.referent).isSome && st.placesKnown x &&
+    (st.targetsOf st.nodes.length x).all fun t => t.root != root && (st.formal? t.root).isNone
+
+/-- The run an act forms of a binding of the function's own, with that binding: of its
+storage, or of another run that `runs` lists there. -/
+def State.ownRun? {σ : StateSetting} (st : State σ) (runs : List (String × String)) : Act σ → Option (String × String)
+  | .formRange name _ root _ _ sel _ =>
+    if (st.formal? root).isNone && (referentBinding root).isNone &&
+        sel.parent?.all (fun x => runs.contains (st.canon x, root)) then some (name, root) else none
+  | _ => none
+
+theorem State.ownRun_formed {σ : StateSetting} {st : State σ} {runs : List (String × String)} {act : Act σ}
+    {x : String × String} (h : st.ownRun? runs act = some x) :
+    ∃ len path ty sel e, act = .formRange x.1 len x.2 path ty sel e ∧ st.formal? x.2 = none ∧
+      referentBinding x.2 = none ∧ ∀ y, sel.parent? = some y → (st.canon y, x.2) ∈ runs := by
+  unfold State.ownRun? at h
+  split at h
+  · split at h
+    · next ok =>
+      cases h
+      rw [Bool.and_eq_true, Bool.and_eq_true] at ok
+      refine ⟨_, _, _, _, _, rfl, Option.isNone_iff_eq_none.1 ok.1.1, Option.isNone_iff_eq_none.1 ok.1.2, fun y is => ?_⟩
+      have listed := ok.2
+      rw [is] at listed
+      have listed : runs.contains (st.canon y, _) = true := listed
+      exact List.contains_iff_mem.1 listed
+    · cases h
+  · cases h
+
+/-- The references made that the acts after `act` may bind: none where the act can end one. -/
+def State.nextMade {σ : StateSetting} (st : State σ) (made : List String) (act : Act σ) : List String :=
+  if act.mayEnd then [] else (act.makesReference?.map (st.perform act).canon).toList ++ made
+
+/-- The runs that the acts after `act` may take a part of though a consumption came between,
+each with the binding it is formed of. The consumption of another binding whole leaves a
+run where it is, and any other act that can end a reference leaves none listed. -/
+def State.nextRuns {σ : StateSetting} (st : State σ) (runs : List (String × String)) (act : Act σ) :
+    List (String × String) :=
+  match act.consumes? with
+  | some root => runs.filter fun x => x.2 != root && st.beside root x.1
+  | none => if act.mayEnd then [] else
+      ((st.ownRun? runs act).map fun x => ((st.perform act).canon x.1, x.2)).toList ++ runs
+
 /-- Whether each reference value the acts bind is one of `made`: those the acts before
 made or read under a name, with no act since that can end one. A binding that already
 holds the value does not do, for it may have ended, and nothing asks its validity of
-an act that binds. What the acts take a part or a run of is one of `made` or held by a
+an act that binds. What the acts take a part or a run of is one of `made`, one of `runs`,
+which only consumptions of other bindings came after (`State.nextRuns`), or held by a
 binding of the state, whose validity `ActTaken` asks (`referenceValid`, `rangeAt`,
 `sliceAt`, `mapEntriesAt`). Of a reference no binding holds that says nothing, so a use of one that
 ended would pass for a live one's. The write through one has a condition of its own
 (`TemporaryResolves`), since an exchange writes one place before it writes through the
 reference to the other [OP-11]. Each act is one that an edge has. -/
-def State.temporariesKept {σ : StateSetting} (st : State σ) (made : List String) : List (Act σ) → Bool
+def State.temporariesKept {σ : StateSetting} (st : State σ) (made : List String) (acts : List (Act σ))
+    (runs : List (String × String) := []) : Bool :=
+  match acts with
   | [] => true
   | act :: acts =>
-    let next := st.perform act
     let refers := fun (x : String) => ((st.tyOf (st.canon x)).bind σ.referent).isSome
     act.binds?.all (fun x => !refers x || made.contains (st.canon x)) &&
-      act.divides.all (fun x => !refers x || !(st.holdersOf x).isEmpty || made.contains (st.canon x)) &&
+      act.divides.all (fun x => !refers x || !(st.holdersOf x).isEmpty || made.contains (st.canon x) ||
+        runs.any (·.1 == st.canon x)) &&
       (st.bindsWhole act && st.edgeAct act) &&
-      next.temporariesKept (if act.mayEnd then [] else (act.makesReference?.map next.canon).toList ++ made) acts
+      (st.perform act).temporariesKept (st.nextMade made act) acts (st.nextRuns runs act)
 
 /-- A named reference uses the history and content of its binding.
 A run's parent still held as a temporary (`rangeAt`) can instead have its

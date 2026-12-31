@@ -2437,6 +2437,7 @@ public import Whitefoot.DescribeProof.Forms.SharingGroup
 public import Whitefoot.DescribeProof.CallerRecords
 public import Whitefoot.DescribeProof.CallPath
 public import Whitefoot.DescribeProof.PassedArguments
+public import Whitefoot.DescribeProof.PassedApart
 public import Whitefoot.DescribeProof.PassedParents
 public import Whitefoot.DescribeProof.PassedGiven
 public import Whitefoot.DescribeProof.PassedCapture
