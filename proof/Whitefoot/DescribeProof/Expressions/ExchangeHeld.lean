@@ -84,7 +84,7 @@ theorem exchange_chosen_misses (laws : StateLaws σ) (wf : S.WellFormed = true)
       cases (List.cons.inj (only.symm.trans one)).1
       exact at_
     · have tracked := numbers_ref laws wf cv alive (referenceValid_held valid empty) empty
-      obtain ⟨_,one,at_⟩ := selected_name laws (canon_of_has wf (has_of_tyOf typed)) tracked content typed refer known
+      obtain ⟨_,one,at_⟩ := WithNumbers.selected_name laws (canon_of_has wf (has_of_tyOf typed)) tracked content typed refer known
       cases (List.cons.inj (only.symm.trans one)).1
       exact at_
   obtain ⟨_,_,there,_,roots⟩ := HeldReferences.target_root cv hit
