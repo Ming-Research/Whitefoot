@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.DescribeProof.CallPath
 public import Whitefoot.DescribeProof.EntryCalls
 public import Whitefoot.DescribeProof.EntryRows
 public import Whitefoot.DescribeProof.Returns.Arrival
@@ -13,7 +14,10 @@ public import Whitefoot.OwnProofs.CallWrites
 # What the store after a call takes (#2179)
 
 `ReturnsKeepStore` and the statements it takes that no work has proved.
-Each speaks of one call that ran a body and returned (`BodyReturn`).
+Each speaks of one call that ran a body and returned (`BodyReturn`). The last
+two speak also of a self-tail transfer whose activation, or one that replaced
+it, returned (`TransferReturn`): the same is asked of the writes and lengths
+in the replaced activation's own versions.
 
 - `SuppliedCallsKept` and `SuppliedTableTransfer` (#2274): a call of a
   definition the build supplies.
@@ -155,6 +159,16 @@ def OriginalRead (prior : List (Machine SourcePt)) (s : StrandId) (made : Machin
     lastBind first.trace r = some (i, heldPlaces v, v.support) ∧
     CallWrites.ContractSelection first.trace finish r (heldPlaces v) v.support
 
+/-- `OriginalRead` for a given first turn `first` of the activation `a`. A
+transfer's activation begins later than the step after the transfer, when the
+releases it owes have run. -/
+def OriginalReadAt (first : Machine SourcePt) (a : ActId) (finish : History) (name : String) (v : Held)
+    (i : Nat) : Prop :=
+  let r := Root.binding a (entryName name)
+  first.store.root? r = some v ∧
+    lastBind first.trace r = some (i, heldPlaces v, v.support) ∧
+    CallWrites.ContractSelection first.trace finish r (heldPlaces v) v.support
+
 /-- The arguments of a call where they are evaluated, whatever the control of
 its row: a call the callee returns to, or a self-tail transfer, after which the
 activation runs no more. -/
@@ -188,6 +202,54 @@ def ShownAlike (b : ArgumentsMade R src) : Prop :=
       ReplayedWrites (callPlaces (R.setting src) b.state b.info v b.a1.store) b.a1 a2 finish) →
     ∀ v, b.args v → CoversUnder (R.setting src) b.state b.a1 v →
       PartialObservations b.state v b.a1 a2 (callPlaces (R.setting src) b.state b.info v b.a1.store)
+
+/-- Each entry the call writes resolves (`ResolveParts`), given the target
+its reference selects and that the row passed a typed capture. -/
+def Resolves (b : ArgumentsMade R src) (entry : SourcePt) (store : Store) (act : ActId)
+    (passed : List (String × Held)) : Prop :=
+  ∀ v, b.args v → CoversUnder (R.setting src) b.state b.a1 v →
+    ∀ x ∈ callWrites (R.setting src) b.info b.state.canon,
+      ∀ w ∈ (R.setting src).rowWrites b.info.callee, b.info.actualWrite b.state.canon w = some x →
+      ∀ e ∈ parameters act b.info passed, e.name = w.1 → ∀ t ty, (R.setting src).referent e.ty = some ty →
+        chosenTargets b.state v x = [t] →
+        targetAt (R.setting src) b.state v b.a1.store t e.held ty = true →
+        ∀ sig, R.SignatureOf src entry b.info.callee sig → ∀ p,
+        captureTyped (R.setting src) ty (sig.ranges.lookup e.name) b.a1.store p e.held = true →
+        ∀ actual, captureContents b.a1.store e.held = some actual → captureContents store e.held = some actual →
+        ResolveParts b.state v b.a1.store x t e.held ty actual
+
+/-- For a reference a clause of the return reads through, still valid in the
+history `view` those clauses are read in, each slot on its way has the layout
+words it had, and a shorter length lost the slot by a consumption
+(`WaysKept.LengthChange`). Where the reference is to the length of a selection of
+a map's entries, its target also reads the number the map's table holds for that
+length, and it is the reference's in the store after the call as well: no
+program writes the table [TYPE-2]. `read` gives the record the callee's own
+copy of the reference was made by. -/
+def Lengths (b : ArgumentsMade R src) (act : ActId) (passed : List (String × Held))
+    (view : (R.setting src).History) (read : String → Held → Nat → Prop) (finish : History)
+    (a2 : ArrivalAt (R.setting src)) : Prop :=
+  ∀ v, b.args v → CoversUnder (R.setting src) b.state b.a1 v →
+    ∀ e ∈ parameters act b.info passed, b.info.readsThrough e.name →
+      (R.setting src).refValid view e.root = true →
+      ∀ ty, (R.setting src).referent e.ty = some ty → (∀ p ∈ heldPlaces e.held, (ownedAt a2.store p).isSome = true) →
+      ∀ r, b.info.refs.lookup e.name = some r → b.state.readsTarget r = true →
+      ∀ t, (b.state.targetsOf b.state.nodes.length r).filter
+        (RefTarget.selected v (evalAll (R.setting src) v b.state)) = [t] →
+        targetAt (R.setting src) b.state v b.a1.store t e.held ty = true →
+        (t.entriesLength = true → targetAt (R.setting src) b.state v a2.store t e.held ty = true) ∧
+        ∀ (p : Place) (a c : Owned) (el tp : (R.setting src).Ty) (path : SPath) (r : Path),
+          WaysKept.WalkOrigin b.state v t p el path →
+          ownedAt b.a1.store p = some a → ownedAt a2.store p = some c → WaysKept.LiesAlong e.held (p.below r) →
+          walkPath (R.setting src) (contentIndex (evalAll (R.setting src) v b.state)) a el path = some (r, tp) →
+          ∀ i, read e.name e.held i →
+          ∀ (u : Path) (storage : (R.setting src).Ty) (x y : Owned) (z : Int) (n : Nat),
+            TypeLeads (R.setting src) (tagsIn a) el u storage → a.at? u = some x → c.at? u = some y →
+            ((R.setting src).element storage).isSome = true → (R.setting src).slot storage x z = some n →
+            (u ++ (R.setting src).toRelSetting.slotPath storage n) <+: r →
+            (∀ path ∈ (R.setting src).layoutSupport storage x (.slot z), x.at? path = y.at? path) ∧
+            WaysKept.LengthChange (R.setting src) finish i
+              (p.below (u ++ (R.setting src).toRelSetting.slotPath storage n)) storage x y z
 
 end ArgumentsMade
 
@@ -280,19 +342,9 @@ def SuppliedKept (b : BodyReturn R src m prior) : Prop :=
             rowPlaces (R.setting src) b.state v b.a1.store x.1 t x.2 = some qs) →
         ListedAt D b.state b.info b.a1 v
 
-/-- Each entry the call writes resolves (`ResolveParts`), given the target
-its reference selects and that the row passed a typed capture. -/
+/-- The entries the call writes resolve (`ArgumentsMade.Resolves`). -/
 def Resolves (b : BodyReturn R src m prior) : Prop :=
-  ∀ v, b.args v → CoversUnder (R.setting src) b.state b.a1 v →
-    ∀ x ∈ callWrites (R.setting src) b.info b.state.canon,
-      ∀ w ∈ (R.setting src).rowWrites b.info.callee, b.info.actualWrite b.state.canon w = some x →
-      ∀ e ∈ b.params, e.name = w.1 → ∀ t ty, (R.setting src).referent e.ty = some ty →
-        chosenTargets b.state v x = [t] →
-        targetAt (R.setting src) b.state v b.a1.store t e.held ty = true →
-        ∀ sig, R.SignatureOf src b.entry b.info.callee sig → ∀ p,
-        captureTyped (R.setting src) ty (sig.ranges.lookup e.name) b.a1.store p e.held = true →
-        ∀ actual, captureContents b.a1.store e.held = some actual → captureContents b.store e.held = some actual →
-        ResolveParts b.state v b.a1.store x t e.held ty actual
+  b.calling.Resolves b.entry b.store (b.g.origin, (b.made.counts b.g.origin).acts) b.passed
 
 /-- The parts the caller observes only after the call agree with its
 versions (`PartialObservations`). -/
@@ -300,36 +352,92 @@ def ShownAlike (b : BodyReturn R src m prior) : Prop :=
   ∀ D a2, b.Restores D a2 → ∀ v, b.args v → CoversUnder (R.setting src) b.state b.a1 v →
     PartialObservations b.state v b.a1 a2 (callPlaces (R.setting src) b.state b.info v b.a1.store)
 
-/-- For a reference a clause of the return reads through, still valid at the
-callee's end, each slot on its way has the layout words it had, and a
-shorter length lost the slot by a consumption (`WaysKept.LengthChange`). Where
-the reference is to the length of a selection of a map's entries, its target also
-reads the number the map's table holds for that length, and it is the reference's
-in the store after the call as well: no program writes the table [TYPE-2]. -/
+/-- The slots and lengths of the references the return's clauses read through
+(`ArgumentsMade.Lengths`). -/
 def Lengths (b : BodyReturn R src m prior) : Prop :=
-  ∀ D a2, b.Restores D a2 → ∀ v, b.args v → CoversUnder (R.setting src) b.state b.a1 v →
-    ∀ e ∈ b.params, b.info.readsThrough e.name →
-      (R.setting src).refValid (ClauseReads.bodyHistory R src (m :: prior) b.made b.earlier b.g b.k b.atEnd) e.root = true →
-      ∀ ty, (R.setting src).referent e.ty = some ty → (∀ p ∈ heldPlaces e.held, (ownedAt a2.store p).isSome = true) →
-      ∀ r, b.info.refs.lookup e.name = some r → b.state.readsTarget r = true →
-      ∀ t, (b.state.targetsOf b.state.nodes.length r).filter
-        (RefTarget.selected v (evalAll (R.setting src) v b.state)) = [t] →
-        targetAt (R.setting src) b.state v b.a1.store t e.held ty = true →
-        (t.entriesLength = true → targetAt (R.setting src) b.state v a2.store t e.held ty = true) ∧
-        ∀ (p : Place) (a c : Owned) (el tp : (R.setting src).Ty) (path : SPath) (r : Path),
-          WaysKept.WalkOrigin b.state v t p el path →
-          ownedAt b.a1.store p = some a → ownedAt a2.store p = some c → WaysKept.LiesAlong e.held (p.below r) →
-          walkPath (R.setting src) (contentIndex (evalAll (R.setting src) v b.state)) a el path = some (r, tp) →
-          ∀ i, OriginalRead prior b.s b.made b.earlier b.g b.atEnd.trace e.name e.held i →
-          ∀ (u : Path) (storage : (R.setting src).Ty) (x y : Owned) (z : Int) (n : Nat),
-            TypeLeads (R.setting src) (tagsIn a) el u storage → a.at? u = some x → c.at? u = some y →
-            ((R.setting src).element storage).isSome = true → (R.setting src).slot storage x z = some n →
-            (u ++ (R.setting src).toRelSetting.slotPath storage n) <+: r →
-            (∀ path ∈ (R.setting src).layoutSupport storage x (.slot z), x.at? path = y.at? path) ∧
-            WaysKept.LengthChange (R.setting src) b.atEnd.trace i
-              (p.below (u ++ (R.setting src).toRelSetting.slotPath storage n)) storage x y z
+  ∀ D a2, b.Restores D a2 →
+    b.calling.Lengths (b.g.origin, (b.made.counts b.g.origin).acts) b.passed
+      (ClauseReads.bodyHistory R src (m :: prior) b.made b.earlier b.g b.k b.atEnd)
+      (OriginalRead prior b.s b.made b.earlier b.g b.atEnd.trace) b.atEnd.trace a2
 
 end BodyReturn
+
+/-- A self-tail transfer whose call returned [CALL-6]: the row that made it,
+the first turn of the activation that replaced the caller's, and the return row
+of the activation that ran last at the same depth. Nothing says that the
+replaced activation runs again. -/
+structure TransferReturn (R : Reader) (src : SourceProgram) (prior : List (Machine SourcePt)) where
+  calling : ArgumentsMade R src
+  strand : Strand SourcePt
+  callers : List (Frame SourcePt)
+  store : Store
+  events : List RowEvent
+  entry : SourcePt
+  passed : List (String × Held)
+  rel : List (Place × (Owned → List ObjId))
+  next : Machine SourcePt
+  first : Machine SourcePt
+  since : List (Machine SourcePt)
+  begun : Strand SourcePt
+  fresh : Frame SourcePt
+  under : Strand SourcePt
+  n : Machine SourcePt
+  later : List (Machine SourcePt)
+  k : Frame SourcePt
+  rs : List Owned
+  atEnd : Machine SourcePt
+  row : RanRow (R.code src) calling.made calling.s strand calling.g callers store events (.tail entry passed rel)
+  given : ArgumentsGiven R src calling.made calling.s calling.g calling.st calling.before calling.info
+    (R.reading src calling.made calling.earlier calling.s calling.g) calling.inputs store events
+    (.tail entry passed rel) calling.a1 calling.args
+  segment : AboveIn calling.s callers.length next calling.made calling.earlier (n :: later)
+  starts : (next :: calling.made :: calling.earlier) <:+ (first :: since)
+  within : (first :: since) <:+ (n :: later)
+  ready : Ready first calling.s fresh
+  unready : ∀ x l, (x :: l) <:+ since → ∀ y, Ready x calling.s y → y.act ≠ fresh.act
+  found : first.strand? calling.s = some begun
+  frames : begun.frames = fresh :: callers
+  returns : FrameReturns R src prior calling.s under n later k rs atEnd
+  level : under.frames = k :: callers
+
+namespace TransferReturn
+
+variable {R : Reader} {src : SourceProgram} {prior : List (Machine SourcePt)}
+
+/-- The history the clauses of the replaced activation's return are read in:
+its replacement's own first turn if that transferred again, else the end. -/
+def view (b : TransferReturn R src prior) : (R.setting src).History :=
+  R.history src (ClauseReads.contractHistory b.fresh.act b.k.act b.first.trace b.atEnd.trace)
+
+/-- An arrival whose store is the replaced activation's with the places the
+transfer lists taken from the end. No later turn of that activation is meant. -/
+structure Restores (b : TransferReturn R src prior) (a2 : ArrivalAt (R.setting src)) : Prop where
+  same : b.calling.a1.sameBut a2
+  replayed : ∀ v, b.calling.args v → CoversUnder (R.setting src) b.calling.state b.calling.a1 v →
+    ReplayedWrites (callPlaces (R.setting src) b.calling.state b.calling.info v b.calling.a1.store)
+      b.calling.a1 a2 b.atEnd.store
+
+/-- The entries the transfer writes resolve (`ArgumentsMade.Resolves`). -/
+def Resolves (b : TransferReturn R src prior) : Prop :=
+  b.calling.Resolves b.entry b.store b.fresh.act b.passed
+
+/-- The slots and lengths of the references the return's clauses read through
+(`ArgumentsMade.Lengths`). -/
+def Lengths (b : TransferReturn R src prior) : Prop :=
+  ∀ a2, b.Restores a2 →
+    b.calling.Lengths b.fresh.act b.passed b.view (OriginalReadAt b.first b.fresh.act b.atEnd.trace) b.atEnd.trace a2
+
+/-- The writes stay apart in the store after them, and the lookups that place
+them answer as before (`CallWriteApartAfter` of a call). -/
+def WritesApart (b : TransferReturn R src prior) : Prop :=
+  ∀ a2, b.Restores a2 → ∀ v, b.calling.args v →
+    CoversUnder (R.setting src) b.calling.state b.calling.a1 v →
+    (∀ w ∈ callPlaces (R.setting src) b.calling.state b.calling.info v b.calling.a1.store,
+      PlaceApart b.calling.state a2 w.1 w.2 (atCall := true)) ∧
+    lookupsKept b.calling.state b.calling.a1 a2
+      (callPlaces (R.setting src) b.calling.state b.calling.info v b.calling.a1.store) = true
+
+end TransferReturn
 
 /-- What a statement of a returned call takes: what `ReturnsKeepStore` takes
 of the entry and of the writes of a call, and what every part takes. -/
@@ -339,13 +447,26 @@ def AtBodyReturns (S : ∀ {R : Reader} {src : SourceProgram} {m : Machine Sourc
     (BeforeReads fun R src env start m _ => SuppliedEntered (R := R) src env start m) → CallWritesApart →
     BeforeReads fun R src _ _ m prior => ∀ b : BodyReturn R src m prior, S b
 
+/-- `AtBodyReturns` for a self-tail transfer whose call returned. -/
+def AtTransferReturns (S : ∀ {R : Reader} {src : SourceProgram} {prior : List (Machine SourcePt)},
+    TransferReturn R src prior → Prop) : Prop :=
+  FramesAgree → ParametersReachStorage → CallPlacesLed → RowsPassArguments → EntryArgumentsApart →
+    (BeforeReads fun R src env start m _ => SuppliedEntered (R := R) src env start m) → CallWritesApart →
+    BeforeReads fun R src _ _ _ prior => ∀ b : TransferReturn R src prior, S b
+
 def SuppliedCallsKept : Prop := AtBodyReturns BodyReturn.SuppliedKept
 
-def WrittenPartsResolve : Prop := AtBodyReturns BodyReturn.Resolves
+def WrittenPartsResolve : Prop :=
+  AtBodyReturns BodyReturn.Resolves ∧ AtTransferReturns TransferReturn.Resolves
 
 def ShownPartsAlike : Prop := AtBodyReturns BodyReturn.ShownAlike
 
-def LengthsFollowed : Prop := AtBodyReturns BodyReturn.Lengths
+def LengthsFollowed : Prop :=
+  AtBodyReturns BodyReturn.Lengths ∧ AtTransferReturns TransferReturn.Lengths
+
+/-- `CallWritesApartAfter` for the transfers of a call, whose writes no later
+turn of the replaced activation observes. -/
+def TransferWritesApartAfter : Prop := AtTransferReturns TransferReturn.WritesApart
 
 end Kernel.DescribeProof.Returns
 

@@ -31,11 +31,11 @@ theorem returnsKeepStore : ReturnsKeepStore := by
       a1, args, k, under, rs, atEnd, ready, arrived, row, at_, given, ends, running }
   have lib := suppliedKept frames reach led rowsPass argsApart entered writes covered formed typed others rows ways
     references R w permits src env start received h free m prior so b
-  have parts := resolve frames reach led rowsPass argsApart entered writes covered formed typed others rows ways
+  have parts := resolve.1 frames reach led rowsPass argsApart entered writes covered formed typed others rows ways
     references R w permits src env start received h free m prior so b
   have alike := shownPartsAlike frames reach led rowsPass argsApart entered writes covered formed typed others rows ways
     references R w permits src env start received h free m prior so b
-  have words := lengths frames reach led rowsPass argsApart entered writes covered formed typed others rows ways
+  have words := lengths.1 frames reach led rowsPass argsApart entered writes covered formed typed others rows ways
     references R w permits src env start received h free m prior so b
   obtain ⟨a2, kept⟩ := body_kept h rowsPass covered formed typed others rows ways references free so
     (rowsPass covered formed typed others rows R w permits src env start received h free made earlier earlierSo)
