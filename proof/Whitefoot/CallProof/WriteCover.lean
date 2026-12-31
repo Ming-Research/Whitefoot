@@ -1,9 +1,14 @@
-import Whitefoot.CallProof.MemberLayer
-import Whitefoot.CallProof.WriteTurns
-import Whitefoot.CallProof.WriteOccurrences
-import Whitefoot.OwnProofs.RowKept
+module
+
+public import Whitefoot.CallProof.MemberLayer
+public import Whitefoot.CallProof.WriteTurns
+public import Whitefoot.CallProof.WriteOccurrences
+public import Whitefoot.OwnProofs.RowKept
 
 /-! # The first shortest covering write and the store it sees [PAR-1] -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 

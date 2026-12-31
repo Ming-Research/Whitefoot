@@ -1,8 +1,13 @@
-import Whitefoot.CallProof.WriteContributions
-import Whitefoot.DescribeProof.Forms.Selection
-import Whitefoot.Prelude.LinkedSource
+module
+
+public import Whitefoot.CallProof.WriteContributions
+public import Whitefoot.DescribeProof.Forms.Selection
+public import Whitefoot.Prelude.LinkedSource
 
 /-! # Recover supplied contributions before footprint projection [PAR-1] -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 

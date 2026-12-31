@@ -1,6 +1,11 @@
-import Whitefoot.ConcurrencyProof.MemberLineage.Allocation
+module
+
+public import Whitefoot.ConcurrencyProof.MemberLineage.Allocation
 
 /-! # Overlap members executed on the starter's own strand -/
+
+@[expose] public section
+
 
 namespace Kernel.Lineage
 

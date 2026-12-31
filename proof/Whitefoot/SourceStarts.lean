@@ -1,6 +1,8 @@
-import Whitefoot.SourceViews
-import Whitefoot.BodyPositions
-import Whitefoot.DescribeProof.Formed.Arrivals
+module
+
+public import Whitefoot.SourceViews
+public import Whitefoot.BodyPositions
+public import Whitefoot.DescribeProof.Formed.Arrivals
 
 /-!
 # The starting calls of an accepted source
@@ -17,6 +19,9 @@ starts the call its first would (`moved_binding`).
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over the judgment of starting calls.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.SourceStarts
 
@@ -586,7 +591,7 @@ theorem Carries.prod {s s' : Tree} (h : Carries scope s s') : s'.prod = s.prod :
       cases moved
       rfl
 
-private theorem Carries.single {s s' : Tree} (prod : s.prod = "let_stmt") (h : Carries scope s s') :
+theorem Carries.single {s s' : Tree} (prod : s.prod = "let_stmt") (h : Carries scope s s') :
     s' = s ∨ ∃ e ops, rowExprs s = [e] ∧ s' = .node s.prod (withRowExprs s [withOperands e ops]).kids ∧
       ∀ x ∈ ops, x.prod = "atom" ∨ x ∈ operandsOf e := by
   rcases h with rfl | ⟨m, moved, rfl⟩
@@ -633,7 +638,7 @@ theorem let_call {s s' rhs e : Tree} {ck : List Tree} (prod : s.prod = "let_stmt
         (by simp [Tree.prod]) (by simp [Tree.prod])).own (by omega), alike⟩
 
 /-- A call alike a marked one is marked. -/
-private theorem SameCall.marked {a b : List Tree} (h : SameCall a b) (marked : hasLeaf a "spawn" = true) :
+theorem SameCall.marked {a b : List Tree} (h : SameCall a b) (marked : hasLeaf a "spawn" = true) :
     isSpawnCall (.node "call" b) = true := by
   simp [isSpawnCall, Tree.prod, Tree.kids, ← h.1, marked]
 

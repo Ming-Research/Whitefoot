@@ -1,8 +1,13 @@
-import Whitefoot.CallProof.MemberInherited
-import Whitefoot.CallProof.WriteCopies
-import Whitefoot.CallProof.WriteCover
+module
+
+public import Whitefoot.CallProof.MemberInherited
+public import Whitefoot.CallProof.WriteCopies
+public import Whitefoot.CallProof.WriteCover
 
 /-! # Transport the chosen contribution and its physical path [PAR-1, PAR-4] -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 

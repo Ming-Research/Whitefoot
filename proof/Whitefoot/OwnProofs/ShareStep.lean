@@ -1,7 +1,9 @@
-import Whitefoot.OwnProofs.RowControl
-import Whitefoot.OwnProofs.RowCreate
-import Whitefoot.OwnProofs.RowShares
-import Whitefoot.OwnProofs.WaitingCreate
+module
+
+public import Whitefoot.OwnProofs.RowControl
+public import Whitefoot.OwnProofs.RowCreate
+public import Whitefoot.OwnProofs.RowShares
+public import Whitefoot.OwnProofs.WaitingCreate
 
 /-!
 # Part L4: the step that gives a further handle (#1799)
@@ -17,6 +19,9 @@ handle type, which is no primitive, so the write leaves valid no reference
 into it but one to the whole binding, and no atomic statement is named by it.
 `createStepAgrees` (`RowStepsAgree.lean`) uses both.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

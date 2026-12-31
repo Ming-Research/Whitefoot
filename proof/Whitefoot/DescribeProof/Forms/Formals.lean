@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Forms.Narrowing
-import Whitefoot.DescribeProof.RootTypes.Code
-import Whitefoot.SyntaxProof.ReferentOperand
+module
+
+public import Whitefoot.DescribeProof.Forms.Narrowing
+public import Whitefoot.DescribeProof.RootTypes.Code
+public import Whitefoot.SyntaxProof.ReferentOperand
 
 /-!
 # The reference parameters of a state (part L8, #2025)
@@ -10,6 +12,9 @@ A state knows some paths of a reference parameter's referent from the entry on
 finds is the referent of the parameter it was captured at (`states_referents`), and
 a root of another name is none (`FormalsNamed.own`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,7 +1,12 @@
-import Whitefoot.SiteProgress
-import Whitefoot.PrefixExecution
+module
+
+public import Whitefoot.SiteProgress
+public import Whitefoot.PrefixExecution
 
 /-! # Type progress for ordinary rows, atomic guards and dispatch operands -/
+
+@[expose] public section
+
 
 namespace Kernel.RowProgress
 variable {T : Type} [Journal T] {tc : TypeCells T} {x : SourceTypes T} {input : Input T}

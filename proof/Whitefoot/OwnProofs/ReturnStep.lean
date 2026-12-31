@@ -1,10 +1,12 @@
-import Whitefoot.OwnProofs.HostSites
-import Whitefoot.OwnProofs.HostWrites
-import Whitefoot.OwnProofs.OtherStrands
-import Whitefoot.OwnProofs.RowControl
-import Whitefoot.OwnProofs.SavedKeys
-import Whitefoot.OwnProofs.StepSharesReturns
-import Whitefoot.OwnProofs.UpdateReturn
+module
+
+public import Whitefoot.OwnProofs.HostSites
+public import Whitefoot.OwnProofs.HostWrites
+public import Whitefoot.OwnProofs.OtherStrands
+public import Whitefoot.OwnProofs.RowControl
+public import Whitefoot.OwnProofs.SavedKeys
+public import Whitefoot.OwnProofs.StepSharesReturns
+public import Whitefoot.OwnProofs.UpdateReturn
 
 /-!
 # A return keeps the invariant (#1797)
@@ -29,6 +31,9 @@ others' places as they were (`write_results`).
 
 The frames of the other strands keep their agreement by `otherStrandsAgree`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ReturnStep
@@ -67,7 +72,7 @@ private theorem same_type (h : Here d callers above g rest fn r b a) {x : Root} 
   exact callers_type h.stack (h.outside foot)
 
 /-- The limits of no edit. -/
-private def unedited : StoreEdits.Limits where
+def unedited : StoreEdits.Limits where
   kept _ := True
   apart _ := True
   under := []

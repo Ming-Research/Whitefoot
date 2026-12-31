@@ -1,4 +1,6 @@
-import Whitefoot.Interpreter
+module
+
+public import Whitefoot.Interpreter
 
 /-!
 # Where an arrival at a point is read
@@ -11,6 +13,9 @@ point belongs to. What an arrival reads (`Arrivals.lean`) goes through it, so
 that a member is read as the statement it is, and nowhere else is a member
 told apart.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

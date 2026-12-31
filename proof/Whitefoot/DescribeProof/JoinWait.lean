@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.ChildReturn
-import Whitefoot.DescribeProof.Moments
+module
+
+public import Whitefoot.DescribeProof.ChildReturn
+public import Whitefoot.DescribeProof.Moments
 
 /-!
 # The wait for a bound result (part L8, #2187)
@@ -10,6 +12,9 @@ has completed, with the destination still the same, and the caller has not
 run since the row of the join. Thus the first machine where the caller runs
 again is the machine of the next arrival.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

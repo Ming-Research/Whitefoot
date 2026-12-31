@@ -1,9 +1,14 @@
-import Whitefoot.CallProof.WriteDefinitions
-import Whitefoot.CallProof.WriteCalls
-import Whitefoot.CallProof.WriteTransport
-import Whitefoot.CallProof.WriteVisits
+module
+
+public import Whitefoot.CallProof.WriteDefinitions
+public import Whitefoot.CallProof.WriteCalls
+public import Whitefoot.CallProof.WriteTransport
+public import Whitefoot.CallProof.WriteVisits
 
 /-! # Apply ordinary and defining contributions to a physical write [PAR-1] -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 

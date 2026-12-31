@@ -1,4 +1,9 @@
-import Whitefoot.DescribeStatements.Formed
+module
+
+public import Whitefoot.DescribeStatements.Formed
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,6 +1,11 @@
-import Whitefoot.SoloOffsets
+module
+
+public import Whitefoot.SoloOffsets
 
 /-! # Read a writing member's offsets on its own solo prefix [PAR-1] -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 

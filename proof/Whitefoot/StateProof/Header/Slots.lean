@@ -1,8 +1,13 @@
-import Whitefoot.StateProof.Header.Walk
-import Whitefoot.StateProof.PlacesAgree
-import Whitefoot.ChapterSettingProof.Windows
+module
+
+public import Whitefoot.StateProof.Header.Walk
+public import Whitefoot.StateProof.PlacesAgree
+public import Whitefoot.ChapterSettingProof.Windows
 
 /-! # The slot at a header's recorded offset (REF-1, WIN-1) -/
+
+@[expose] public section
+
 
 namespace Kernel.HeaderPaths
 

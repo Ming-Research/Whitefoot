@@ -1,5 +1,7 @@
-import Whitefoot.TypeProof.InstanceChecks
-import Whitefoot.TypeProof.SelectedItems
+module
+
+public import Whitefoot.TypeProof.InstanceChecks
+public import Whitefoot.TypeProof.SelectedItems
 
 /-! # Reading the full written argument list (L3, piece 14.4)
 
@@ -7,6 +9,9 @@ The type projection forgets functions nested inside nominal types.
 Use the elaborated head for its identity and the written children for
 its arguments. A binding changes both the scope and the source of tokens.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.FullArguments
 
@@ -36,10 +41,10 @@ private theorem destination_iff {q : Modules.Path} {dst : NameScope} :
   · rintro ⟨r, i, hg, hs⟩
     simp [destination, hg, hs]
 
-private def Sound (sc : NameScope) (t : Table) : Prop :=
+def Sound (sc : NameScope) (t : Table) : Prop :=
   ∀ k zs, t.get k = some zs → Body (k.scope sc) zs
 
-private theorem Sound.inside (h : Sound sc t) (k : Key) : Sound (k.scope sc) t := h
+theorem Sound.inside (h : Sound sc t) (k : Key) : Sound (k.scope sc) t := h
 
 theorem binding_expands {q : Modules.Path}
     (hg : groupTarget sc pt s q = some (.binding r b))
@@ -51,7 +56,7 @@ theorem binding_expands {q : Modules.Path}
   exact .binding _ _ _ _ _ _ _ _ _ _ _ _ hg hs ha ht hx hk hm he
 
 /-- Even a demand made while reading an ill-formed list has a real source. -/
-private def Valid (sc : NameScope) (P : List Argument → Prop) : Answer → Prop
+def Valid (sc : NameScope) (P : List Argument → Prop) : Answer → Prop
   | .ok zs => P zs
   | .need k => k ∈ keys sc.p
   | .bad => True
@@ -242,16 +247,16 @@ private theorem body_valid (ok : Sound sc t) : Valid sc (Body sc) (body t sc) :=
 
 /-! ## The bound counts progress, including discovery before completion -/
 
-private structure Inv (sc : NameScope) (t : Table) : Prop where
+structure Inv (sc : NameScope) (t : Table) : Prop where
   sound : Sound sc t
   unique : t.known.Nodup
   covered : t.known ⊆ keys sc.p
   once : (t.done.map Prod.fst).Nodup
   seen : t.done.map Prod.fst ⊆ t.known
 
-private def score (t : Table) := t.known.length + t.done.length
+def score (t : Table) := t.known.length + t.done.length
 
-private theorem Inv.limit (h : Inv sc t) : score t ≤ 2 * bound sc.p := by
+theorem Inv.limit (h : Inv sc t) : score t ≤ 2 * bound sc.p := by
   have hk := h.unique.length_le_of_subset h.covered
   have hd := h.once.length_le_of_subset h.seen
   rw [key_count] at hk
@@ -268,7 +273,7 @@ private theorem unseen (miss : t.get k = none) : k ∉ t.done.map Prod.fst := by
   have e := List.find?_eq_none.mp (Option.map_eq_none_iff.mp miss) (k, zs) hm
   simp at e
 
-private theorem Inv.push (h : Inv sc t) (miss : t.get k = none) (seen : k ∈ t.known)
+theorem Inv.push (h : Inv sc t) (miss : t.get k = none) (seen : k ∈ t.known)
     (hb : Body (k.scope sc) xs) : Inv sc { t with done := (k, xs) :: t.done } := by
   refine ⟨?_, h.unique, h.covered, List.nodup_cons.mpr ⟨unseen miss, h.once⟩, ?_⟩
   · intro j ys get
@@ -346,7 +351,7 @@ private theorem advance_progress {a : Answer} {P : List Argument → Prop}
         (by simpa [advance, hd] using step)
       exact attempt_progress h hi e
 
-private def Settled (sc : NameScope) (root : Table → Answer) (out : Answer × Table) : Prop :=
+def Settled (sc : NameScope) (root : Table → Answer) (out : Answer × Table) : Prop :=
   out.1 = root out.2 ∧ Sound sc out.2 ∧ advance sc out.2 out.1 = none
 
 private theorem settled {root : Table → Answer} {P : List Argument → Prop}
@@ -390,20 +395,20 @@ A blocked root makes every known declaration available for an attempt.
 Under that condition a pending derivable binding would itself be able to
 make progress. This argument needs no global acyclicity premise. -/
 
-private def Still (sc : NameScope) (t : Table) : Prop :=
+def Still (sc : NameScope) (t : Table) : Prop :=
   ∀ j ∈ t.known, attempt sc t j = none
 
-private def Gives (sc : NameScope) (t : Table) (a : Answer) (xs : List Argument) : Prop :=
+def Gives (sc : NameScope) (t : Table) (a : Answer) (xs : List Argument) : Prop :=
   a = .ok xs ∨ ∃ j, a = .need j ∧ (Still sc t → j ∉ t.known)
 
-private theorem Gives.bind {a : Answer} {f : List Argument → Answer}
+theorem Gives.bind {a : Answer} {f : List Argument → Answer}
     (h : Gives sc t a xs) (hnext : Gives sc t (f xs) ys) :
     Gives sc t (a.thenRead f) ys := by
   rcases h with rfl | ⟨j, rfl, hj⟩
   · exact hnext
   · exact .inr ⟨j, rfl, hj⟩
 
-private theorem Gives.node {a : Answer} (h : Gives sc t a xs) (f : List Argument → Argument) :
+theorem Gives.node {a : Answer} (h : Gives sc t a xs) (f : List Argument → Argument) :
     Gives sc t (a.thenRead fun zs => .ok [f zs]) [f xs] :=
   h.bind (.inl rfl)
 

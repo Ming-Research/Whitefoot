@@ -1,4 +1,6 @@
-import Whitefoot.ConcurrencyProof.ReorderPairs
+module
+
+public import Whitefoot.ConcurrencyProof.ReorderPairs
 
 /-!
 # The serial part and the late steps of a rearranged execution (#1870)
@@ -15,6 +17,9 @@ that takes no item owes no cleanup of its own.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ReorderRuns

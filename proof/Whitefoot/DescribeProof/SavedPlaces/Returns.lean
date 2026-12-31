@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.HeldReferences.Returns
-import Whitefoot.DescribeProof.SavedPlaces.Slots
-import Whitefoot.DescribeProof.SavedPlaces.Sources
-import Whitefoot.StateProof.Header.ReturnedPlaces
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.Returns
+public import Whitefoot.DescribeProof.SavedPlaces.Slots
+public import Whitefoot.DescribeProof.SavedPlaces.Sources
+public import Whitefoot.StateProof.Header.ReturnedPlaces
 
 /-!
 # Saved locations after a call [STATE-6, REF-1]
@@ -13,6 +15,9 @@ row. No intermediate reference is needed at the return. The run a part was
 taken of need not be valid then. What the return keeps above the part it
 keeps above the run (`SourceUnder`), so both are shown the same way.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.SavedPlaces
 

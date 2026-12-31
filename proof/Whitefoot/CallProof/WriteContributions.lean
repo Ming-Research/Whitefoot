@@ -1,6 +1,11 @@
-import Whitefoot.CellStatements
+module
+
+public import Whitefoot.CellStatements
 
 /-! # Tracking an ordinary source contribution into a member view [PAR-1] -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 

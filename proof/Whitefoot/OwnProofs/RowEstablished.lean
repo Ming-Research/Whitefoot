@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.RowPrefixBindings
-import Whitefoot.OwnProofs.RowPrefixReferences
+module
+
+public import Whitefoot.OwnProofs.RowPrefixBindings
+public import Whitefoot.OwnProofs.RowPrefixReferences
 
 /-!
 # Part L4, block D, part 4a (#921): the facts a row's checks give
@@ -12,6 +14,9 @@ own-mode bindings and of the entry targets the row reaches after the row are
 its two parts. `RowHeldWellFormed` is
 part 5c4c3's `RowPrefixReferences` at the row's end.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

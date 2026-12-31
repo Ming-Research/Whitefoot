@@ -1,4 +1,9 @@
-import Whitefoot.ThirdCaseExecution
+module
+
+public import Whitefoot.ThirdCaseExecution
+
+@[expose] public section
+
 
 namespace Kernel
 namespace HeapCase

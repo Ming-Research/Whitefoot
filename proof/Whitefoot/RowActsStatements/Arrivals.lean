@@ -1,4 +1,9 @@
-import Whitefoot.RowActsStatements.Forms
+module
+
+public import Whitefoot.RowActsStatements.Forms
+
+@[expose] public section
+
 
 namespace Kernel
 

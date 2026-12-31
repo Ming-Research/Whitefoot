@@ -1,10 +1,15 @@
-import Whitefoot.DescribeProof.LoopRows
-import Whitefoot.CallProof.MemberInitial
-import Whitefoot.CallProof.WriteContributions
-import Whitefoot.CallProof.WriteTransport
-import Whitefoot.DescribeProof.Formed.Arrivals
+module
+
+public import Whitefoot.DescribeProof.LoopRows
+public import Whitefoot.CallProof.MemberInitial
+public import Whitefoot.CallProof.WriteContributions
+public import Whitefoot.CallProof.WriteTransport
+public import Whitefoot.DescribeProof.Formed.Arrivals
 
 /-! # External binding installations and the launch transition [PAR-2] -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 

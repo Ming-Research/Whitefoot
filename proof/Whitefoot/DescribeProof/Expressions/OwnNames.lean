@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.EdgeBegins
-import Whitefoot.DescribeProof.RootTypes.Proved
-import Whitefoot.DescribeProof.RootsFrom
-import Whitefoot.DescribeProof.VersionsKept
+module
+
+public import Whitefoot.DescribeProof.EdgeBegins
+public import Whitefoot.DescribeProof.RootTypes.Proved
+public import Whitefoot.DescribeProof.RootsFrom
+public import Whitefoot.DescribeProof.VersionsKept
 
 /-!
 # The roots of the names a statement reads (part L8, #2182)
@@ -11,6 +13,9 @@ Its root is distinct from the referents of reference parameters. These
 referents account for all the formals of a state (`referents_known`),
 so the root is ordinary throughout the edge (`OnEdge.named`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

@@ -1,11 +1,13 @@
-import Whitefoot.DescribeProof.Forms.EdgeRoots
-import Whitefoot.DescribeProof.Forms.Landing
-import Whitefoot.DescribeProof.Forms.ObjectArgs
-import Whitefoot.DescribeProof.Forms.ObjectEdge
-import Whitefoot.DescribeProof.Forms.ObjectForms
-import Whitefoot.DescribeProof.Forms.ObjectRows
-import Whitefoot.DescribeProof.Forms.ReferencesHome
-import Whitefoot.DescribeProof.Forms.SecondRow
+module
+
+public import Whitefoot.DescribeProof.Forms.EdgeRoots
+public import Whitefoot.DescribeProof.Forms.Landing
+public import Whitefoot.DescribeProof.Forms.ObjectArgs
+public import Whitefoot.DescribeProof.Forms.ObjectEdge
+public import Whitefoot.DescribeProof.Forms.ObjectForms
+public import Whitefoot.DescribeProof.Forms.ObjectRows
+public import Whitefoot.DescribeProof.Forms.ReferencesHome
+public import Whitefoot.DescribeProof.Forms.SecondRow
 
 /-!
 # A statement that makes an object took its edge (part L8, #2123)
@@ -18,6 +20,9 @@ references are the last the trace put (`making_ran`). A handle that goes to a
 binding is declared there (`bound_goes`); one that goes to the statement's hidden
 slot is the content of the value its edge names (`kept_goes`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

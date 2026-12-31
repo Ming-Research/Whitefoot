@@ -1,8 +1,13 @@
-import Whitefoot.CallProof.AccessCauses
-import Whitefoot.CallProof.WriteCalls
-import Whitefoot.DescribeProof.EntryArguments
+module
+
+public import Whitefoot.CallProof.AccessCauses
+public import Whitefoot.CallProof.WriteCalls
+public import Whitefoot.DescribeProof.EntryArguments
 
 /-! # Keep the supplied row entry alongside the indexed operation [PAR-1] -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 

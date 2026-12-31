@@ -1,6 +1,11 @@
-import Whitefoot.CallProof.WriteSources
+module
+
+public import Whitefoot.CallProof.WriteSources
 
 /-! # Writes contributed by the target of an assignment [PAR-1] -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 

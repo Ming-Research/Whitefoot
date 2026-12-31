@@ -1,4 +1,6 @@
-import Whitefoot.CallProof.MatchArms
+module
+
+public import Whitefoot.CallProof.MatchArms
 
 /-!
 # A covered match has an arm for every value of its scrutinee's type (ERR-2)
@@ -10,6 +12,9 @@ many distinct labels in the range as it has integers, so each is one of them
 selects, and for that takes that the labels are of the type's kind; that some
 arm selects needs no such premise.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace CallProof

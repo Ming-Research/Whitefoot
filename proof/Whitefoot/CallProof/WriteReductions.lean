@@ -1,7 +1,12 @@
-import Whitefoot.CallProof.AccessCauses
-import Whitefoot.OwnProofs.RowNext
+module
+
+public import Whitefoot.CallProof.AccessCauses
+public import Whitefoot.OwnProofs.RowNext
 
 /-! # The write of a joined part in the reduction trace [PAR-4, WAIT-2] -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 

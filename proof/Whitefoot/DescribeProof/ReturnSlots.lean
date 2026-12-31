@@ -1,23 +1,25 @@
-import Whitefoot.DescribeProof.Forms.Landing
-import Whitefoot.DescribeProof.BodyWrites
-import Whitefoot.DescribeProof.BoundRoots
-import Whitefoot.DescribeProof.JoinDelivery
-import Whitefoot.DescribeProof.Forms.Hidden
-import Whitefoot.DescribeProof.Others.Places
-import Whitefoot.DescribeProof.BodyEdges
-import Whitefoot.DescribeProof.ReturnTrace
-import Whitefoot.DescribeProof.Forms.Closing
-import Whitefoot.DescribeProof.CallWriteApart
-import Whitefoot.DescribeProof.BodyKept
-import Whitefoot.DescribeProof.Forms.ListSlots
-import Whitefoot.DescribeProof.ListLanding
-import Whitefoot.DescribeProof.AfterReturn
-import Whitefoot.DescribeProof.CallWay
-import Whitefoot.DescribeProof.EntryCalls
-import Whitefoot.DescribeProof.RootTypes.Arrive
-import Whitefoot.DescribeProof.Forms.Carrying
-import Whitefoot.DescribeProof.ResultDeclaration
-import Whitefoot.DescribeProof.SitePlaces
+module
+
+public import Whitefoot.DescribeProof.Forms.Landing
+public import Whitefoot.DescribeProof.BodyWrites
+public import Whitefoot.DescribeProof.BoundRoots
+public import Whitefoot.DescribeProof.JoinDelivery
+public import Whitefoot.DescribeProof.Forms.Hidden
+public import Whitefoot.DescribeProof.Others.Places
+public import Whitefoot.DescribeProof.BodyEdges
+public import Whitefoot.DescribeProof.ReturnTrace
+public import Whitefoot.DescribeProof.Forms.Closing
+public import Whitefoot.DescribeProof.CallWriteApart
+public import Whitefoot.DescribeProof.BodyKept
+public import Whitefoot.DescribeProof.Forms.ListSlots
+public import Whitefoot.DescribeProof.ListLanding
+public import Whitefoot.DescribeProof.AfterReturn
+public import Whitefoot.DescribeProof.CallWay
+public import Whitefoot.DescribeProof.EntryCalls
+public import Whitefoot.DescribeProof.RootTypes.Arrive
+public import Whitefoot.DescribeProof.Forms.Carrying
+public import Whitefoot.DescribeProof.ResultDeclaration
+public import Whitefoot.DescribeProof.SitePlaces
 
 /-!
 # A call whose result the next row takes (part L8, #2187)
@@ -26,6 +28,9 @@ The machine writes one slot. The symbolic edge leaves the result in
 the call's own node. Even when temporary bindings leave before the next
 row, the valuation there still gives that node the value written.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

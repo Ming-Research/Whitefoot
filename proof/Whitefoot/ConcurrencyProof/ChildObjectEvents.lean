@@ -1,4 +1,6 @@
-import Whitefoot.ConcurrencyProof.ChildQueue
+module
+
+public import Whitefoot.ConcurrencyProof.ChildQueue
 
 /-! # The accesses of a child's run at frozen values and words (#1600)
 
@@ -13,6 +15,9 @@ the release step that the member's own end of life queued, which
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine for part L12's replay proofs.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ChildEvents

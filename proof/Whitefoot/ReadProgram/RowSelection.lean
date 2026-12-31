@@ -1,7 +1,12 @@
-import Whitefoot.OpFit
-import Whitefoot.OpProof.JudgedDomain
+module
+
+public import Whitefoot.OpFit
+public import Whitefoot.OpProof.JudgedDomain
 
 /-! # Type and value selection in the scalar table -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram.Laws
 

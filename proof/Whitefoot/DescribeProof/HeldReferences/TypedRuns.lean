@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.HeldReferences.Typed
-import Whitefoot.DescribeProof.EntryArguments
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.Typed
+public import Whitefoot.DescribeProof.EntryArguments
 
 /-!
 # The contents of a run just captured
@@ -7,6 +9,9 @@ import Whitefoot.DescribeProof.EntryArguments
 The valuation supplies the run at formation. Each target the new node
 can select reads that same run, whose elements the act has checked.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HeldReferences
 

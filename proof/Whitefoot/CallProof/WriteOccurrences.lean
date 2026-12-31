@@ -1,14 +1,19 @@
-import Whitefoot.OwnProofs.RowNext
-import Whitefoot.ConcurrencyProof.ReleasePrefix
-import Whitefoot.CallProof.MemberTrace
+module
+
+public import Whitefoot.OwnProofs.RowNext
+public import Whitefoot.ConcurrencyProof.ReleasePrefix
+public import Whitefoot.CallProof.MemberTrace
 
 /-! # Identify a step access by the event's position [EXEC-3] -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 
 variable {P : Type}
 
-private def recordedAccess (e : Event) : Option (StrandId × Access) :=
+def recordedAccess (e : Event) : Option (StrandId × Access) :=
   match e.kind with
   | .access a => some (e.strand, a)
   | _ => none
@@ -73,7 +78,7 @@ theorem destination_at {ds : List Place} {vs : List Held} {st : Strand P}
   obtain ⟨q, at_, eq⟩ := Option.map_eq_some_iff.mp target
   exact ⟨q, at_, value, eq⟩
 
-private def pairAccess (pair : Place × Held) : Access :=
+def pairAccess (pair : Place × Held) : Access :=
   { kind := .write, place := pair.1 }
 
 /-- Reference binding records following a write do not use a result slot. -/

@@ -1,8 +1,10 @@
-import Whitefoot.ReferentVersions
-import Whitefoot.DescribeProof.Expressions.RowReads
-import Whitefoot.DescribeProof.EntryWay
-import Whitefoot.DescribeProof.Expressions.LedPlaces
-import Whitefoot.StateProof.Header.Iterations
+module
+
+public import Whitefoot.ReferentVersions
+public import Whitefoot.DescribeProof.Expressions.RowReads
+public import Whitefoot.DescribeProof.EntryWay
+public import Whitefoot.DescribeProof.Expressions.LedPlaces
+public import Whitefoot.StateProof.Header.Iterations
 
 /-!
 # Reading parameter versions at entry (#2199)
@@ -11,6 +13,9 @@ The snapshot clause of formal agreement is independent of the observations
 of the contract. It types the current version as long as the root keeps its
 entry version. For a projected range we use the type of each captured element.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,7 +1,12 @@
-import Whitefoot.ChapterSettingProof.Inside
-import Whitefoot.ChapterSettingProof.TableRows
+module
+
+public import Whitefoot.ChapterSettingProof.Inside
+public import Whitefoot.ChapterSettingProof.TableRows
 
 /-! # Operation table laws of the chapters' setting -/
+
+@[expose] public section
+
 
 namespace Kernel
 

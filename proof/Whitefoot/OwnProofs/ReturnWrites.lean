@@ -1,11 +1,13 @@
-import Whitefoot.ConcurrencyProof.FrameReach
-import Whitefoot.ConcurrencyProof.StepActs
-import Whitefoot.OwnProofs.CountRows
-import Whitefoot.OwnProofs.ReturnPlaces
-import Whitefoot.OwnProofs.ReturnStep
-import Whitefoot.OwnProofs.SlotOfFit
-import Whitefoot.OwnProofs.WritableStates
-import Whitefoot.OwnProofs.RunStops
+module
+
+public import Whitefoot.ConcurrencyProof.FrameReach
+public import Whitefoot.ConcurrencyProof.StepActs
+public import Whitefoot.OwnProofs.CountRows
+public import Whitefoot.OwnProofs.ReturnPlaces
+public import Whitefoot.OwnProofs.ReturnStep
+public import Whitefoot.OwnProofs.SlotOfFit
+public import Whitefoot.OwnProofs.WritableStates
+public import Whitefoot.OwnProofs.RunStops
 
 /-!
 # The place a return writes takes its result (part L4)
@@ -26,6 +28,9 @@ of the entry's caller (`caller_fit`), or the state of an object a frame below
 has a statement open on (`OpenStates.row_fit`). In the last case the statement's handle is not
 read-only (`WritableStates.dest_writable`), so neither is the strand.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ReturnWrites

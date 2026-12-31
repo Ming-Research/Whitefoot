@@ -1,8 +1,13 @@
-import Whitefoot.StateProof.CallReads
-import Whitefoot.CallProof.WriteAssignments
-import Whitefoot.Effects
+module
+
+public import Whitefoot.StateProof.CallReads
+public import Whitefoot.CallProof.WriteAssignments
+public import Whitefoot.Effects
 
 /-! # Keep both indices of a call's contribution [EFF-5, PAR-1] -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 

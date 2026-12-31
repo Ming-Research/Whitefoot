@@ -1,6 +1,9 @@
-import Whitefoot.TypeProof.Capabilities
-import Whitefoot.TypeProof.Sources
-import Whitefoot.OpProof.Values
+module
+
+import all Init.Data.Repr
+public import Whitefoot.TypeProof.Capabilities
+public import Whitefoot.TypeProof.Sources
+public import Whitefoot.OpProof.Values
 
 /-! # Result types at an operation or prelude use
 
@@ -8,6 +11,9 @@ A template can only introduce fixed heads. The caller supplies every
 variable type and constant. A scalar row either returns one input or
 constructs one of the same fixed templates.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.RootRows
 
@@ -124,7 +130,7 @@ theorem fixedField (program : ProgramInventory inv) {id : DeclId} {d : Decl} {f 
 /-! ## The results of a prelude signature -/
 
 /-- The declarations every program's inventory begins with. -/
-private def fixedDecls : Inventory := { decls := Prelude.decls ++ Host.decls }
+def fixedDecls : Inventory := { decls := Prelude.decls ++ Host.decls }
 
 private theorem find_fixed (program : ProgramInventory inv) {id : DeclId} {d : Decl}
     (h : fixedDecls.find? id = some d) : inv.find? id = some d := by
@@ -154,7 +160,7 @@ private theorem template_fixed (program : ProgramInventory inv) {nt nc : Nat} {t
   | _ => exact ok
 
 /-- Read a signature's results in its own scope, where a call reads them. -/
-private def resultsFit (n : String) (sig : Modules.Sig) : Bool :=
+def resultsFit (n : String) (sig : Modules.Sig) : Bool :=
   let sc := preludeScope n sig
   sig.results.all fun x =>
     x.kind != "&" && (elabTy sc none default x.ty).toOption.any
@@ -208,7 +214,7 @@ theorem fixed (build : Builders inv P C) (program : ProgramInventory inv) :
     simp only [resultTemplate, Inventory.find?, decls]
     rfl
 
-private def Preserves (P : Ty → Prop)
+def Preserves (P : Ty → Prop)
     (cell : Inventory → List Bound → Op → List Ty → List Ty → Option Ty) : Prop :=
   ∀ inv ctx op ts us t, cell inv ctx op ts us = some t →
     (∀ u ∈ ts, P u) → (∀ u ∈ us, P u) → P t
