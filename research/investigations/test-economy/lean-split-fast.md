@@ -682,3 +682,17 @@ checks would have been divided. Jobs other than fast waited 3 s at the median,
 So 96 trades a wait of some formal jobs in a few minutes for more divided
 checks. After it is on main, take the same counts again. Return to 81 if
 the jobs of checks before a merge often wait two minutes or more.
+
+## A limit of 300 (2026-12-31)
+
+At 15:36 UTC fifteen works began at once, and five checks of 10,969 to 20,334 s
+of estimated work were left on one machine each, because 95 fast jobs were held
+(for example run 52992277648). Work of that size does not end on one machine
+within the job's 80 minutes.
+
+The limit of 96 was set for an organisation that could run 120 jobs. It may now
+run 500. From 13:10 to 16:10 UTC the two repositories ran up to 136 jobs at once,
+and no job waited more than 17 s for its machine, the median 3 s (every job's
+`created_at`, `started_at` and `completed_at` from GitHub). At 300 the formal
+checks and the other workflows keep 200. A check that waited 30 s or more for
+its own machine is still not divided, which holds should GitHub give fewer.
