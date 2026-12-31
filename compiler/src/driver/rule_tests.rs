@@ -1576,3 +1576,20 @@ fn main() -> status: std::process::ExitStatus pure {
 ",
     );
 }
+
+/// [OP-5, OWN-7] the guard's fact about the cancellation outlives the write of
+/// the generic state beside it, so a test of the flag after the write is
+/// decided and is rejected.
+#[test]
+fn a_test_of_the_cancellation_after_a_write_to_a_generic_state_is_decided() {
+    let kept = "    require_same(left: state^.fired, right: yes);\n";
+    let source = update_beside_a_cancellation("", "state^.fired").replace(
+        kept,
+        "    if state^.fired {\n      require_same(left: state^.fired, right: yes);\n    }\n",
+    );
+    let (failure, cited) = rejected(&source);
+    assert_eq!(failure.rule_id(), Some("OP-5"), "{failure}");
+    assert_eq!(cited, "state^.fired", "{failure}");
+    let test = source.find("if state^.fired").unwrap() + "if ".len();
+    assert_eq!(span(&failure).start, test, "{failure}");
+}
