@@ -86,12 +86,13 @@ theorem CallTurns.of_transfer {k : Nat} {le : w.call.act.2 ≤ k} {s : StrandId}
     (plain : StorePlain (ms (j + 1)).store) (after : j < e) (last : e < p)
     (deep : ∀ i, j + 1 < i → i ≤ e → FrameReach.Deep (ms i) w.call.strand w.call.depth)
     {vm : ViewMap} (agree : RunsAgree vm R.nodeOf.node r R.val) (waiting : WaitsDeclared R.prog prog vm)
-    (opens : OpensOnlyWhereWaiting prog r) (first : FirstRuns R.code R.env ms j (w.call.act.1, k) a₀) (ap : a₀ ≤ p)
+    (opens : OpensOnlyWhereWaiting prog r) (first : FirstRuns R.code R.env ms j (w.call.act.1, k) a₀) (ae : a₀ ≤ e)
     {z : Strand P} {h : Frame P} (running : RunningFrame R.code R.env (ms a₀) w.call.strand z h)
     (act : h.act = (w.call.act.1, k)) (top : z.frames = h :: w.below) {i₀ : Nat}
     (point : R.nodeOf h.point = some (w.call.fn, i₀)) {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T}
     (node : AtNode prog r h.point fn i f b) :
     CallTurns (w.transferred k le (ms (j + 1)).store) prog r ms p j a₀ e := by
+  have ap : a₀ ≤ p := Nat.le_trans ae (Nat.le_of_lt last)
   obtain ⟨⟨f₀, _, starts⟩, _⟩ := transfer_delivery le premises.run jp step change_ now
   have starts : BeginsAt R.code R.env (ms j) s st f₀ (ms (j + 1)) (w.transferred k le (ms (j + 1)).store).call.act :=
     starts
@@ -99,7 +100,7 @@ theorem CallTurns.of_transfer {k : Nat} {le : w.call.act.2 ≤ k} {s : StrandId}
   have there := now.transferred found stack mode
   have atFirst : R.run.Reached (ms a₀) := reached.earlier (Realized.run_at.mpr running.1)
     (Realized.run_passes.mpr (premises.run.reaches ap (Nat.le_refl p)))
-  refine ⟨premises, untouched, source, reached, rows, ⟨s, st, f₀, starts⟩, first, after, last, there, deep, ?_, counted,
+  refine ⟨premises, untouched, source, reached, rows, ⟨s, st, f₀, starts⟩, first, after, ae, last, there, deep, ?_, counted,
     fun d hd => ⟨(selected_refers hd).1, (selected_refers hd).2 plain⟩, ?_, standing⟩
   · obtain ⟨number, _, old, _, _, _, _, _, _, is, going, _⟩ := change_
     have reserved := (running_allocated (Realized.run_running.mp going)).2

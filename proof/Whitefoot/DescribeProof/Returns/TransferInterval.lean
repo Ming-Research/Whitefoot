@@ -296,6 +296,7 @@ theorem replacement_edits {W : Ongoing (w.realized src env start received).run}
   have atNext : turn last history (later.length + 1) = next := turn_eq within
   have exN := execution_suffix _ _ _ ex sub
   have edits := transfer_roots F (by rw [atV]; exact P.stored)
+    (fun q old_ => by rw [atA]; exact P.old_kept (h.runsAt free P.first.1).source old_)
     (by rw [atV, atN]; exact segment.path exN) (by rw [atN]; exact run) (by rw [atN, atNext]; exact step)
     (by rw [atN]; exact ran)
   refine edits.widen fun d hd old_ => ⟨d, ?_, ov_covers_refl d⟩
@@ -304,18 +305,7 @@ theorem replacement_edits {W : Ongoing (w.realized src env start received).run}
   · have covered : StandsUnderRow (R.started src start received) env (R.functions src) (w.realization src)
         (turn last history prior.length) (W.call.act.1, k) d := covered
     rwa [atA, ← P.act] at covered
-  · rw [atV] at parents
-    intro c l nonempty over
-    have same : c.root = d.root := (ov_covers_iff.mp over).1
-    have kept' : a.store.root? c.root = v.store.root? c.root := by
-      rw [same, P.old_kept (h.runsAt free P.first.1).source old_, P.stored]
-      refine (bindArgs_other _ _ _ _ ?_).symm
-      rintro x eq
-      rw [eq] at old_
-      exact Ongoing.young (w := W) (a := (W.call.act.1, k)) (x := x) (Nat.le_of_lt P.later) old_
-    have there := parents c l nonempty over
-    unfold ownedAt at there ⊢
-    rwa [FrameStep.get?_of_root kept']
+  · rwa [atA] at parents
   · exact kept.1
 
 /-- Each edit of `replacement_edits` lies under a place the transfer's row

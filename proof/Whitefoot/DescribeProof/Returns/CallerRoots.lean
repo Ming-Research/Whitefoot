@@ -287,18 +287,19 @@ theorem caller_roots {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
 
 /-- From the store a transfer's arguments were evaluated in to the end of the
 last row, the edits at the roots older than the activation replaced lie under
-the new activation's row as it selected when it first ran. The replaced
-activation's bindings go away between, and are among no such root. Nothing is
+the new activation's row as it selected when it first ran. The cleanup between
+leaves those roots alone (`cleaned`). Nothing is
 delivered here, so nothing is vacated. -/
 theorem transfer_roots {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
     {prog : Prog T K} {r : Realization T P} {ms : Nat → Machine P} {p j a₀ e : Nat}
     {before : Store} {args : List (String × Held)} {ctl : Control P}
     (F : CallTurns w prog r ms p j a₀ e) (stored : (ms (j + 1)).store = bindArgs before w.call.act args)
+    (cleaned : ∀ q, w.Old q → (ms a₀).store.root? q = before.root? q)
     (path : ReachesAbove R.code R.env w.call.strand w.call.depth (ms (j + 1)) (ms e))
     (run : RunningFrame R.code R.env (ms e) w.call.strand st f)
     (step : stepBy R.code R.env (ms e) w.call.strand = some (ms (e + 1)))
     (ran : R.result (ms e) st f = .ok store evs ctl) :
-    KeptOutside w.Old (fun q => (F.Covered q ∧ ParentsThere (ms (j + 1)).store q) ∧ F.Kept q.root) before store := by
+    KeptOutside w.Old (fun q => (F.Covered q ∧ ParentsThere (ms a₀).store q) ∧ F.Kept q.root) before store := by
   have jp : j + 1 ≤ p := Nat.le_trans F.after (Nat.le_of_lt F.last)
   have first : R.run.Reached (ms (j + 1)) := F.reached.earlier (Realized.run_at.mpr (F.run.started jp))
     (Realized.run_passes.mpr (F.run.reaches jp (Nat.le_refl p)))
@@ -308,7 +309,7 @@ theorem transfer_roots {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K
     rw [stored, (FrameStep.bindArgs_roots _ _ _).1]
     exact List.mem_cons_self
   have edits := (keep_with_parents (F.keeps_outside run step ran)).widen
-    (B := fun q => (F.Covered q ∧ ParentsThere (ms (j + 1)).store q) ∧ F.Kept q.root)
+    (B := fun q => (F.Covered q ∧ ParentsThere (ms a₀).store q) ∧ F.Kept q.root)
     fun q covered kept => ⟨q, ⟨covered, kept⟩, ov_covers_refl q⟩
   intro root old
   have entry : (ms (j + 1)).store.root? root = before.root? root := by
@@ -316,7 +317,8 @@ theorem transfer_roots {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K
     apply bindArgs_other
     rintro x rfl
     exact Ongoing.young (w := w) (a := w.call.act) (x := x) (Nat.le_refl _) old
-  refine FrameStep.Edits.trans (t := (ms (j + 1)).store) (.same .refl entry) ?_
+  refine FrameStep.Edits.trans (t := (ms a₀).store) (.same .refl (cleaned root old)) ?_
+  have between : (ms a₀).store.root? root = (ms (j + 1)).store.root? root := (cleaned root old).trans entry.symm
   cases root with
   | frozen _ | word _ => exact False.elim old
   | state o =>
@@ -325,7 +327,7 @@ theorem transfer_roots {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K
     have firstC := (reaches_keeps_constants (Realized.run_at.mp first.2.2.1)).1 k
     have endC := (reaches_keeps_constants run.1).1 k
     have rowC := ConstantsKept.execRow_consts st.reach (Code.rowAt R.code f.point f.act) ran k
-    exact .same .refl (rowC.trans (endC.trans firstC.symm))
+    exact .same .refl (rowC.trans (endC.trans (firstC.symm.trans between.symm)))
   | binding b x =>
     have start := first.2.2.1.inv
     have finish := FrameStep.inv_reaches run.1 (FrameStep.inv_start R.code)
@@ -333,6 +335,6 @@ theorem transfer_roots {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K
     rcases alive_or_absent F.initial first active path reach run ran steps (z := ⟨.binding b x, []⟩) old
         (ov_covers_refl _) with live | ⟨empty, gone⟩
     · exact edits (.binding b x) ⟨old, ⟨(fun _ eq => by cases eq), fun u y eq => (live u y eq).1⟩⟩
-    · exact .same .refl (gone.trans empty.symm)
+    · exact .same .refl (gone.trans (empty.symm.trans between.symm))
 
 end Kernel.DescribeProof.Returns
