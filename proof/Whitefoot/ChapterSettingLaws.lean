@@ -207,6 +207,14 @@ theorem ChapterInput.stateLaws {I : ChapterInput} (L : I.Lawful)
   entries_no_field := ChapterInput.entries_no_field
   projection_row_slots := projectionRowSlots I L
   projection_slots := ChapterInput.projection_slots
+  validity_extends d r :=
+    ⟨⟨r, [], ⟨none, []⟩, true⟩ :: d, by
+      show ValidityDigest.valid _ r = true
+      simp [ValidityDigest.valid], fun r' h => by
+      show ValidityDigest.valid _ r' = true
+      have h' : ValidityDigest.valid d r' = true := h
+      unfold ValidityDigest.valid at h' ⊢
+      rw [List.any_cons, h', Bool.or_true]⟩
   referent_no_value := ChapterInput.referent_no_value
   int_no_referent := ChapterInput.int_no_referent
   referent_not_reference := ChapterInput.referent_not_reference

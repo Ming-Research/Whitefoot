@@ -422,7 +422,7 @@ theorem derivesStated_sound (laws : StateLaws σ) {st : State σ} {hs ps : List 
       · obtain ⟨_, _, _, W, _, hW, _⟩ := hs
         rw [hW] at hcn
         exact ⟨W, Growing.contentValue_of hcn⟩
-      · have h1 := hs.2.2.2.1
+      · have h1 := hs.2.1
         rw [hc.2] at h1
         cases h1
     · cases hx

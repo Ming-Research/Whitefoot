@@ -1726,32 +1726,64 @@ theorem result_fresh {st : State σ} {info : CallInfo σ} (Fm : Formed info st)
       rw [he, hr1] at h1
       cases h1
 
+/-- A selection the map gives a name has a leg in the map. -/
+theorem leg_used {m : ReadMap} {u : ReadUse} {a : Bool} {y : String} (sel : u.selection = some a)
+    (mapped : u.mapped m = some y) : (m.deref u.root).isSome = true ∨ (m.entryDeref u.root).isSome = true := by
+  obtain ⟨leg, resolved, _⟩ := mapped_selection sel mapped
+  cases a with
+  | false =>
+    change m.deref u.root = some leg at resolved
+    exact Or.inl (by rw [resolved]; rfl)
+  | true =>
+    change m.entryDeref u.root = some leg at resolved
+    exact Or.inr (by rw [resolved]; rfl)
+
+/-- The map of a range has its length. -/
+theorem mapped_length {s : State σ} {w : SValuation} {S : Bool → Store} {m : ReadMap} {u : ReadUse} {h : Held}
+    {ty : σ.Ty} {P : Bool → Owned → Prop} {a : Bool} {y : String} {b : RunBase} {es ks : List Place}
+    (legs : Mapped s w S m u.root h ty P) (sel : u.selection = some a) (mapped : u.mapped m = some y)
+    (held : h = .range b es ks) : ∃ z, m.length u.root = some z := by
+  obtain ⟨_, _, _, _, len⟩ := legs
+  rw [held] at len
+  obtain ⟨z, length, _⟩ := len (leg_used sel mapped)
+  exact ⟨z, length⟩
+
 /-- The actual checked map must resolve the requested leg. For a
 direct count its mapped name must be the length node, independently
-of the contents of either projection. -/
+of the contents of either projection. The history only has to have the
+argument's binding valid: the count is asked of no store. -/
 theorem count_agrees {s : State σ} {w : SValuation} {m : ReadMap} {u : ReadUse}
     {f : RelFrame σ.toRelSetting} {contract : Contract} {S : Bool → Store} {y : String}
     (wf : s.WellFormed = true) (param : u.root ∈ contract.params) (free : f.bound.lookup u.root = none)
-    (fresh : ∀ b ∈ u.scope, b.var ≠ u.root) (count : u.CountAvailable σ f)
-    (mapped : u.mapped m = some y)
+    (count : u.CountAvailable σ f) (mapped : u.mapped m = some y)
     (selected : ∀ a, u.selection = some a → ∀ e ty, f.lookup u.root = some e → σ.referent e.ty = some ty →
       (∀ x, e.held ≠ .owned x) → Mapped s w S m u.root e.held ty (fun _ _ => False))
-    (entry now : Store) (history : σ.History) :
-    u.CountAgrees σ contract m f (frameOf σ s (evalAll σ w s) entry now history) := by
-  refine ⟨count, fresh, ?_⟩
-  obtain ⟨a, e, ty, b, es, ks, sel, direct, he, ref, ordinary, _, held, key, _⟩ := count
+    {h : σ.History} (revalidated : CountHistory σ contract f h) (entry now : Store) (history : σ.History) :
+    u.Agrees σ m { f with history := h } (frameOf σ s (evalAll σ w s) entry now history) := by
+  obtain ⟨n, value, _⟩ := count.value free
+  obtain ⟨a, e, ty, b, es, ks, sel, direct, he, ref, ordinary, element, held, key, _⟩ := count
+  have read : contractCount σ contract f u.root = some n := by
+    unfold contractCount
+    rw [he]
+    simp [param, ref, ordinary, value]
   obtain ⟨_, _, _, _, len⟩ := selected a sel e ty he ref (by simp [held])
   rw [held] at len
   obtain ⟨leg, resolved, name⟩ := mapped_selection sel mapped
-  have used : (m.deref u.root).isSome = true ∨ (m.entryDeref u.root).isSome = true := by
-    cases a with
-    | false =>
-      change m.deref u.root = some leg at resolved
-      exact Or.inl (by rw [resolved]; rfl)
-    | true =>
-      change m.entryDeref u.root = some leg at resolved
-      exact Or.inr (by rw [resolved]; rfl)
-  obtain ⟨z, hz, value⟩ := len used
+  have used := leg_used sel mapped
+  obtain ⟨z, hz, node⟩ := len used
+  have shape : ∃ t, u.term = .measure (.deref t) "len" := by
+    revert direct
+    generalize u.term = t
+    intro direct
+    unfold Term.directLength? at direct
+    split at direct
+    · unfold Term.throughParameter? at direct
+      split at direct
+      · exact ⟨_, rfl⟩
+      · exact ⟨_, rfl⟩
+      · cases direct
+    · cases direct
+  obtain ⟨t, shape⟩ := shape
   have same : y = z := by
     rcases name with ⟨none_, _⟩ | ⟨z', found, h⟩
     · rw [hz] at none_
@@ -1759,20 +1791,16 @@ theorem count_agrees {s : State σ} {w : SValuation} {m : ReadMap} {u : ReadUse}
     cases Option.some.inj (hz.symm.trans found)
     rcases h with ⟨eq, _⟩ | ⟨_, _, notLen⟩
     · exact eq
-    unfold Term.directLength? at direct
-    split at direct
-    · unfold Term.throughParameter? at direct
-      split at direct
-      · exact False.elim (notLen _ rfl)
-      · exact False.elim (notLen _ rfl)
-      · cases direct
-    · cases direct
-  obtain ⟨out, found, val, tp⟩ := holds1_lookup wf value entry now history
-  refine ⟨Int.ofNat es.length, z, out, ?_, hz, same ▸ mapped, found, val, tp⟩
-  have retained := RelFrame.retainedLength_of_range free he ref held key
-  unfold contractCount
-  rw [he]
-  simp [param, ref, ordinary, retained]
+    · exact absurd shape (notLen t)
+  obtain ⟨out, found, val, tp⟩ := holds1_lookup wf node entry now history
+  unfold ReadUse.Agrees
+  rw [sel, mapped]
+  refine ⟨e, ty, out, he, revalidated.2 _ e n he read, ref, same ▸ found, ?_⟩
+  unfold ReadUse.selectionAgrees
+  rw [held]
+  refine ⟨element, by rw [hz]; rfl, ?_⟩
+  rw [shape]
+  exact ⟨tp, val⟩
 
 /-- Keep the result and the physical return inputs with the selections
 of the very valuation that witnesses agreement. Both legs refer to
@@ -2019,16 +2047,13 @@ theorem returned_reads (htr : TransfersExtend) (hrow : TableReads) :
     rfl
   · obtain ⟨e, h1, h2, h3⟩ := holds1_lookup hs hresult a'.entry a'.store a'.history
     exact ⟨e, h1, h2.trans hheld.symm, h3.trans hrty.symm⟩
-  · intro c hcm _ avoid body hbody
+  · intro c hcm _ avoid body hbody h revalidated
     refine ⟨rfl, rfl, fun u hu => ?_⟩
     have hok := checked_reads hbody u hu
     have huR : u ∈ info.returnClauses.flatMap fun p => p.1.readUses := List.mem_flatMap.2 ⟨c, hcm, hu⟩
     cases hsel : u.selection with
     | none =>
-      left
-      unfold ReadUse.PhysicalAgrees
-      rw [hsel]
-      refine name_agrees C Fm hargs ⟨hrname, hrty, W, hheld, hWt⟩ hheld hresult k2 k4 hsel ?_ ?_ a'.history
+      refine name_agrees C Fm hargs ⟨hrname, hrty, W, hheld, hWt⟩ hheld hresult k2 k4 hsel ?_ ?_ h
       · rcases hok with h | ⟨_, h⟩
         · exact Or.inl h
         · exact Or.inr h
@@ -2042,21 +2067,11 @@ theorem returned_reads (htr : TransfersExtend) (hrow : TableReads) :
           cases h
       obtain ⟨y, hy⟩ := Option.isSome_iff_exists.1 hsome
       obtain ⟨s0, tag⟩ := c
-      rcases hsrc s0 tag hcm u hu with ⟨hav, _⟩ | ⟨param, free, fresh, count, _⟩
+      rcases hsrc s0 tag hcm u hu with ⟨hav, _⟩ | ⟨param, free, _, count, _⟩
       case inr =>
-        exact Or.inr (count_agrees hs param free fresh count hy (selected u huR) a'.entry a'.store a'.history)
-      left
-      unfold ReadUse.PhysicalAgrees
-      rw [hsel]
-      obtain ⟨e, ty, _, he, hvalid, hty, _⟩ := available_selection hsel hav
-      refine ⟨y, e, ty, hy, he, hvalid, hty, fun scope term leg => ?_⟩
-      have av := available_reindexed hl hav scope term
-      obtain ⟨e0, ty0, W0, he0, _, hty0, hW0, hmatch, hbind⟩ :=
-        available_selection (u := { u with scope, term }) hsel av
-      have eq : e0 = e := Option.some.inj (he0.symm.trans he)
-      subst e0
-      have eq : ty0 = ty := Option.some.inj (hty0.symm.trans hty)
-      subst ty0
+        exact count_agrees hs param free count hy (selected u huR) revalidated a'.entry a'.store a'.history
+      have av := available_revalidated hl hav (h := h) fun e _ live => revalidated.1 _ live
+      obtain ⟨e, ty, W0, he, hvalid, hty, hW0, hmatch, hbind⟩ := available_selection hsel av
       have M := selected u huR at0 hsel e ty he hty (by
         intro x hx
         rw [hx] at hmatch
@@ -2064,9 +2079,11 @@ theorem returned_reads (htr : TransfersExtend) (hrow : TableReads) :
       have hW1 : captureContents ((fun b : Bool => if b then a.store else a'.store) at0) e.held = some W0 := by
         cases at0 <;> exact hW0
       obtain ⟨e', h4, h5⟩ := selection_agrees (S := fun b : Bool => if b then a.store else a'.store)
-        (target := ty) hs k3 huR hsel hy hW1 hmatch scope term leg hbind M
+        (target := ty) hs k3 huR hsel hy hW1 (by cases at0 <;> exact hmatch) hbind M
         (fun _ h => nomatch h) a'.entry a'.store a'.history
-      refine ⟨e', h4, ?_⟩
+      unfold ReadUse.Agrees
+      rw [hsel, hy]
+      refine ⟨e, ty, e', he, hvalid, hty, h4, ?_⟩
       cases at0 <;> exact h5
 
 /-- **The reads of a call's continuation agree with the frame of its return**

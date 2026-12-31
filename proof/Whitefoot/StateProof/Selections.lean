@@ -4954,19 +4954,18 @@ theorem selection_agrees {s : State σ} (hs : s.WellFormed = true) {w : SValuati
           (∀ p ∈ es, ((S a).get? p).isSome = (ownedAt (S a) p).isSome) ∧ (σ.element target).isSome = true ∧
           inTypeRange σ (.owned (.int 64 false (Int.ofNat es.length))) (σ.int 64 false) = true
        | _ => False)
-    (scope : List Binder) (term : Term) (leg : u.SameLeg term)
     (hbind : underBinders σ.toRelSetting (fun env =>
-        (observePath σ (fun _ => none) (term.observation fun t =>
+        (observePath σ (fun _ => none) (u.term.observation fun t =>
           ((evalInt σ.toRelSetting env t).map ObservationStep.index).getD .missing) [] target (some W)
           (match (generalizing := false) h with | .range .. => true | _ => false)).all
-            (fun p => p.support || p.typed) = true) f scope)
+            (fun p => p.support || p.typed) = true) f u.scope)
     {P : Bool → Owned → Prop} (M : Mapped s w S m u.root h target P)
     (hP : ∀ W', P a W' →
-      ReadUse.sameObservation σ { u with scope, term } target f W W' (match (generalizing := false) h with | .range .. => true | _ => false) ∧
+      u.sameObservation σ target f W W' (match (generalizing := false) h with | .range .. => true | _ => false) ∧
         ∀ b es ks, h = .range b es ks → ∃ ps : Parts, W' = .agg false 0 ps ∧ ps.length = es.length)
     (entry now : Store) (history : σ.History) :
     ∃ e, (frameOf σ s (evalAll σ w s) entry now history).lookup y = some e ∧
-      ReadUse.selectionAgrees σ m { u with scope, term } f (S a) target h e := by
+      u.selectionAgrees σ m f (S a) target h e := by
   obtain ⟨range, hr, hc, hi, hlen⟩ := M
   obtain ⟨y0, h0, hcase⟩ := mapped_selection hsel hy
   have hWW : readW S h a = W := by
@@ -5036,8 +5035,8 @@ theorem selection_agrees {s : State σ} (hs : s.WellFormed = true) {w : SValuati
       cases h1
       rcases hcase with ⟨rfl, bb, hb⟩ | ⟨rfl, hbelow, hb⟩
       · obtain ⟨e, h1, h2, h3⟩ := holds1_lookup hs Hz entry now history
-        refine ⟨e, h1, hnd, hplaces, hel, hzs, ?_⟩
-        cases (leg.1 bb).mp hb
+        refine ⟨e, h1, hel, hzs, ?_⟩
+        rw [hb]
         exact ⟨h3, h2⟩
       · rw [hyes] at hleg
         rcases hleg with ⟨_, us, hus, hall⟩ | ⟨W', hW', H⟩
@@ -5047,18 +5046,19 @@ theorem selection_agrees {s : State σ} (hs : s.WellFormed = true) {w : SValuati
           exact absurd h1 (hb bb)
         · cases hW
           obtain ⟨e, h1, h2, h3⟩ := holds1_lookup hs H entry now history
-          refine ⟨e, h1, hnd, hplaces, hel, hzs, ?_⟩
-          have hB : term.belowSlot = true ∧ e.ty = σ.projectionTy target ∧
+          refine ⟨e, h1, hel, hzs, ?_⟩
+          have hB : es.Nodup ∧ (∀ p ∈ es, ((S a).get? p).isSome = (ownedAt (S a) p).isSome) ∧
+              u.term.belowSlot = true ∧ e.ty = σ.projectionTy target ∧
               ∃ ps : Parts, e.held = .owned (.agg false 0 ps) ∧ ps.length = es.length ∧
-                ReadUse.sameObservation σ { u with scope, term } target f (projectRange (S a) es) (.agg false 0 ps) true := by
+                u.sameObservation σ target f (projectRange (S a) es) (.agg false 0 ps) true := by
             rcases hW' with rfl | hW'
-            · exact ⟨leg.2 hbelow, h3, projectSlots (S a) es, h2, projectRange_count (S a) es,
+            · exact ⟨hnd, hplaces, hbelow, h3, projectSlots (S a) es, h2, projectRange_count (S a) es,
                 underBinders_mono (fun env h => ⟨h, rfl⟩) _ _ hbind⟩
             · obtain ⟨hsame, hshape⟩ := hP W' hW'
               obtain ⟨ps, rfl, hps⟩ := hshape b es ks rfl
-              exact ⟨leg.2 hbelow, h3, ps, h2, hps, hsame⟩
+              exact ⟨hnd, hplaces, hbelow, h3, ps, h2, hps, hsame⟩
           split
-          · next bb ht => exact absurd ((leg.1 bb).mpr ht) (hb bb)
+          · next bb ht => exact absurd ht (hb bb)
           · exact hB
 
 /-- What `Stated.checkedValues` asks of each read of a clause it rewrites. -/

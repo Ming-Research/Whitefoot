@@ -216,33 +216,6 @@ structure TermMeans (f g : RelFrame σ.toRelSetting) (n n' : Term) : Prop where
   means : Means f g n n'
   normal : n'.normAt false = n'
 
-/-- At each tuple the original checked rewrite still names its extent
-node. Renaming keeps that name free. The source reads the retained
-count, so neither the value nor the domain proof needs a dereference. -/
-theorem count_means {F G : RelFrame σ.toRelSetting} {c : Contract} {m : ReadMap}
-    {u : ReadUse} (h : u.CountAgrees σ c m F G)
-    (fb gb : List (String × Int)) (bound : List String)
-    (apart : ∀ z, u.mapped m = some z → List.lookup z gb = none) :
-    TermMeans (fr F fb) (fr G gb)
-      (u.term.withCounts (ArgumentCounts.under (contractCount σ c F) u.scope))
-      (u.term.toValues m bound) := by
-  obtain ⟨available, fresh, n, z, e, retained, len, mapped, found, held, ty⟩ := h
-  obtain ⟨early, _, _, _, _, _, _, direct, _⟩ := available
-  have outside : u.scope.any (·.var == u.root) = false := by
-    simp [List.any_eq_false, fresh]
-  have count : ArgumentCounts.under (contractCount σ c F) u.scope u.root = some n := by
-    simpa only [ArgumentCounts.under, outside, Bool.false_eq_true, ↓reduceIte] using retained
-  rw [Term.withCounts_direct direct count, Term.toValues_directLength direct len]
-  have free : List.lookup z (fr G gb).bound = none := apart z mapped
-  have look : (fr G gb).lookup z = some e := found
-  refine ⟨⟨?_, ?_, fun neg v => ?_, ?_⟩, rfl⟩
-  · rw [evalVal, evalVal, free, look, held]
-    rfl
-  · rw [typeOf, typeOf, RelFrame.tyOf, free, look, ty]
-  · rw [readAt, readAt, free, look, held]
-    exact (isV_int (σ := σ) neg v e.root 64 false n e.ty false).symm
-  · simp [Term.formedReads, Term.definedIn, Term.hasStep]
-
 theorem TermMeans.defined {f g : RelFrame σ.toRelSetting} {n n' : Term} (h : TermMeans f g n n') :
     (∀ r ∈ n.formedReads, r.definedIn σ.toRelSetting f = true) ↔
       ∀ r ∈ n'.reads, r.definedIn σ.toRelSetting g = true := by

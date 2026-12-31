@@ -272,20 +272,31 @@ theorem available_range (laws : StateLaws σ) {f : RelFrame σ.toRelSetting} {u 
     cases hw.symm.trans hx
     exact typed_of_typedHeld typed
 
-/-- Substituting a retained length can make a formerly undefined
-endpoint or index evaluable. Re-establish the observations for the
-new tuples from the typed storage, without assuming that they occurred
-under the original binders. The root and version are unchanged. -/
-theorem available_reindexed (laws : StateLaws σ) {f : RelFrame σ.toRelSetting} {u : ReadUse}
-    (available : u.available σ f) (scope : List Binder) (term : Term) :
-    ReadUse.available σ f { u with scope, term } := by
+/-- A selection a valid reference makes is available at any other scope and
+term, and under any history that has the reference valid. -/
+theorem available_elsewhere (laws : StateLaws σ) {f : RelFrame σ.toRelSetting} {u : ReadUse}
+    (available : u.available σ f) (scope : List Binder) (term : Term) {h : σ.History}
+    (keep : ∀ e, f.lookup u.root = some e → σ.refValid f.history e.root = true → σ.refValid h e.root = true) :
+    ReadUse.available σ { f with history := h } { u with scope, term } := by
   unfold ReadUse.available at available
   cases sel : u.selection with
   | none =>
     rw [sel] at available
     unfold ReadUse.available
     simp only [sel]
-    exact available
+    refine ⟨?_, available.2⟩
+    have read := available.1
+    unfold readHolds at read ⊢
+    have same : readAt σ.toRelSetting { f with history := h } false (.name u.root) =
+        readAt σ.toRelSetting f false (.name u.root) := by
+      simp only [readAt]
+      rfl
+    have value : evalVal σ.toRelSetting { f with history := h } (.name u.root) =
+        evalVal σ.toRelSetting f (.name u.root) := by
+      simp only [evalVal]
+      rfl
+    rw [same, value]
+    exact read
   | some early =>
     rw [sel] at available
     obtain ⟨e, ty, w, root, live, ref, content, shape, _⟩ := available
@@ -296,10 +307,27 @@ theorem available_reindexed (laws : StateLaws σ) {f : RelFrame σ.toRelSetting}
       cases content
     | ref p ks =>
       rw [held] at content shape
-      exact available_place laws chosen root live ref held content (typed_of_typedHeld shape)
+      exact available_place (f := { f with history := h }) laws chosen root (keep e root live) ref held content (typed_of_typedHeld shape)
     | range b es ks =>
       rw [held] at shape
-      exact available_range laws chosen root live ref held shape.1 shape.2.1 shape.2.2.1 shape.2.2.2
+      exact available_range (f := { f with history := h }) laws chosen root (keep e root live) ref held shape.1 shape.2.1 shape.2.2.1 shape.2.2.2
+
+/-- Substituting a retained length can make a formerly undefined
+endpoint or index evaluable. Re-establish the observations for the
+new tuples from the typed storage, without assuming that they occurred
+under the original binders. The root and version are unchanged. -/
+theorem available_reindexed (laws : StateLaws σ) {f : RelFrame σ.toRelSetting} {u : ReadUse}
+    (available : u.available σ f) (scope : List Binder) (term : Term) :
+    ReadUse.available σ f { u with scope, term } :=
+  available_elsewhere laws available scope term fun _ _ live => live
+
+/-- What a valid reference selects does not depend on which history has it
+valid. -/
+theorem available_revalidated (laws : StateLaws σ) {f : RelFrame σ.toRelSetting} {u : ReadUse}
+    (available : u.available σ f) {h : σ.History}
+    (keep : ∀ e, f.lookup u.root = some e → σ.refValid f.history e.root = true → σ.refValid h e.root = true) :
+    u.available σ { f with history := h } :=
+  available_elsewhere laws available u.scope u.term keep
 
 end StateProof
 end Kernel

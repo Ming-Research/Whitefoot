@@ -1257,7 +1257,7 @@ theorem values_of_versions (hl : StateLaws σ) (hw : st.WellFormed = true) (hev 
         rintro W' ⟨rfl, h1, _⟩
         exact h1.1 u (mem_reqs.2 ⟨hu, rfl, hsel⟩) W hW1
       obtain ⟨e', h4, h5⟩ := selection_agrees (S := legStore a) (target := ty) hwt hreq hu hsel hy hW1
-        (by cases b <;> exact hmatch) u.scope u.term u.sameLeg_self hbind M hP a.entry a.store a.history
+        (by cases b <;> exact hmatch) hbind M hP a.entry a.store a.history
       obtain ⟨W1, ty1, ⟨n, hn, hnn, _, sv, hk⟩, hcn⟩ := mapped_holds hreq hu hsel hy M
       subst hnn
       obtain ⟨_, _, _, _, h6⟩ := mapped_value hwt hn hk hcn a.entry a.store a.history

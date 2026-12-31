@@ -6114,7 +6114,7 @@ def frame : RelFrame cx.toRelSetting :=
 /-- What the statement asks of the call's clauses holds here, whatever the
 frame of the state's values. -/
 theorem clauses_agree (g : RelFrame cx.toRelSetting) : ∀ c ∈ info.returnClauses,
-    ReturnClauseAgrees cx (callReadMap cx before info).2 frame g "out" c := by
+    ReturnClauseAgrees cx (callReadMap cx before info).2 frame g info.contract c := by
   intro c hc
   have hc' : c ∈ [(clause, (none : Option String))] := hc
   obtain rfl := List.mem_singleton.mp hc'

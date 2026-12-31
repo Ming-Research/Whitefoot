@@ -2696,6 +2696,11 @@ structure StateLaws (σ : StateSetting) : Prop where
     ∀ (ps : Parts) (z : Int),
       (σ.slot (σ.projectionTy ty) (.agg false 0 ps) z).map (σ.toRelSetting.slotPath (σ.projectionTy ty)) =
         if 0 ≤ z ∧ z.toNat < ps.length then some [z.toNat] else none
+  /-- Some history answers as another does and also has one more binding valid.
+  A contract's captured count is explained by such a history: it changes the
+  answer for that binding, and neither a store nor what a root holds. -/
+  validity_extends : ∀ (h : σ.History) (r : Root), ∃ h' : σ.History, σ.refValid h' r = true ∧
+    ∀ r', σ.refValid h r' = true → σ.refValid h' r' = true
   /-- A reference type has no owned value: what a binding of it holds is a
   reference or a run (L3). -/
   referent_no_value : ∀ (ty u : σ.Ty) (w : Owned), σ.referent ty = some u → σ.typed w ty = false
@@ -2830,6 +2835,62 @@ structure StateLaws (σ : StateSetting) : Prop where
   same_ty : ∀ a b : σ.Ty, σ.sameTy a b = true → a = b
   same_ty_refl : ∀ a : σ.Ty, σ.sameTy a a = true
   const_names : ∀ x, (σ.constant x).isSome = true → ∀ c ∈ x.toList, c ∉ [' ', '#', '?', '^', '&']
+
+/-- A history in which every binding `f` has valid is valid, and so is each
+argument whose count a contract may read. A clause read under it has the
+meaning its counted form has in `f` (`StateProof/ReadMap/Counts.lean`). -/
+def CountHistory (σ : StateSetting) (c : Contract) (f : RelFrame σ.toRelSetting) (h : σ.History) : Prop :=
+  (∀ r, σ.refValid f.history r = true → σ.refValid h r = true) ∧
+  ∀ x e n, f.lookup x = some e → contractCount σ c f x = some n → σ.refValid h e.root = true
+
+theorem countHistory_exists {σ : StateSetting} (laws : StateLaws σ) (c : Contract) (f : RelFrame σ.toRelSetting) :
+    ∃ h, CountHistory σ c f h := by
+  have all : ∀ (rs : List Root) (h0 : σ.History), ∃ h : σ.History,
+      (∀ r, σ.refValid h0 r = true → σ.refValid h r = true) ∧ ∀ r ∈ rs, σ.refValid h r = true := by
+    intro rs
+    induction rs with
+    | nil => exact fun h0 => ⟨h0, fun _ h => h, fun _ hr => absurd hr List.not_mem_nil⟩
+    | cons r rs ih =>
+      intro h0
+      obtain ⟨h1, now, kept⟩ := laws.validity_extends h0 r
+      obtain ⟨h, old, new⟩ := ih h1
+      refine ⟨h, fun x hx => old x (kept x hx), fun x hx => ?_⟩
+      rcases List.mem_cons.1 hx with rfl | hx
+      · exact old _ now
+      · exact new x hx
+  obtain ⟨h, old, new⟩ := all (f.roots.map (·.root)) f.history
+  exact ⟨h, old, fun x e _ found _ =>
+    new _ (List.mem_map_of_mem (f := fun e : RootEntry σ.toRelSetting => e.root) (List.mem_of_find?_eq_some found))⟩
+
+theorem contractCount_spec {σ : StateSetting} {c : Contract} {f : RelFrame σ.toRelSetting} {x : String} {n : Int}
+    (h : contractCount σ c f x = some n) :
+    List.lookup x f.bound = none ∧ ∃ e ty b es ks, f.lookup x = some e ∧ σ.referent e.ty = some ty ∧
+      σ.capturesLength ty = true ∧ e.held = .range b es ks ∧ b.keyed = false ∧ n = Int.ofNat es.length := by
+  unfold contractCount RelFrame.retainedLength at h
+  cases hp : c.params.contains x with
+  | false => simp [hp, guard] at h
+  | true =>
+    cases hl : f.lookup x with
+    | none => simp [hp, hl, guard] at h
+    | some e =>
+      cases hr : σ.referent e.ty with
+      | none => simp [hp, hl, hr, guard] at h
+      | some ty =>
+        cases hk : σ.capturesLength ty with
+        | false => simp [hp, hl, hr, hk, guard] at h
+        | true =>
+          cases hb : List.lookup x f.bound with
+          | some z => simp [hp, hl, hr, hk, hb, guard] at h
+          | none =>
+            cases hh : e.held with
+            | owned _ => simp [hp, hl, hr, hk, hb, hh, guard] at h
+            | ref _ _ => simp [hp, hl, hr, hk, hb, hh, guard] at h
+            | range b es ks =>
+              cases hq : b.keyed with
+              | true => simp [hp, hl, hr, hk, hb, hh, hq, guard] at h
+              | false =>
+                simp [hp, hl, hr, hk, hb, hh, hq, guard] at h
+                exact ⟨rfl, e, ty, b, es, ks, rfl, hr, hk, hh, hq, h.symm⟩
 
 /-- A symbolic code's order lists no point twice, lists each point after the
 points its state is computed from, includes the entries and is closed

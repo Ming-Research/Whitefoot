@@ -577,8 +577,8 @@ def ReadUse.sameObservation (σ : StateSetting) (u : ReadUse) (ty : σ.Ty)
       parts = observePath σ (fun _ => none) path [] ty (some target) projected) f u.scope
 
 /-- A range has its captured length and a private vector for indexed
-selections, and each of its element places holds an owned value or nothing,
-as the vector reads them. The projection type has the logical slot map of
+selections, for which each of its element places holds an owned value or
+nothing, as the vector reads them. The length asks nothing of the store. The projection type has the logical slot map of
 `StateLaws.projection_slots`. A plain selection reads its own type.
 Only the selected store is used, even in the presence of both maps. -/
 def ReadUse.selectionAgrees (σ : StateSetting) (m : ReadMap) (u : ReadUse)
@@ -591,12 +591,12 @@ def ReadUse.selectionAgrees (σ : StateSetting) (m : ReadMap) (u : ReadUse)
     ∃ w w', s.get? p = some (.owned w) ∧ target.held = .owned w' ∧
       u.sameObservation σ ty f w w' false
   | .range _ es _ =>
-    es.Nodup ∧ (∀ p ∈ es, (s.get? p).isSome = (ownedAt s p).isSome) ∧
     (σ.element ty).isSome = true ∧ (m.length u.root).isSome = true ∧
     match u.term with
     | .measure (.deref _) "len" =>
       target.ty = σ.int 64 false ∧ target.held = .owned (.int 64 false (Int.ofNat es.length))
     | _ =>
+      es.Nodup ∧ (∀ p ∈ es, (s.get? p).isSome = (ownedAt s p).isSome) ∧
       u.term.belowSlot = true ∧ target.ty = σ.projectionTy ty ∧
       ∃ ps : Parts, target.held = .owned (.agg false 0 ps) ∧ ps.length = es.length ∧
         u.sameObservation σ ty f (projectRange s es) (.agg false 0 ps) true
@@ -790,64 +790,18 @@ def CallWritesCovered : Prop :=
     ∃ w, CoversUnder σ (callValued σ st info) a' w ∧ KeepsInputs st v w ∧ CallInputs st info a' w ∧
       ∀ n ∈ (callValued σ st info).nodes, n ∈ st.nodes ∨ n.name.startsWith (info.site ++ " ") = true
 
-/-- A counted occurrence maps to the exact unsigned extent of the
-argument. Its binder prefix must leave the argument visible. -/
-def ReadUse.CountAgrees (σ : StateSetting) (contract : Contract) (m : ReadMap)
-    (f g : RelFrame σ.toRelSetting) (u : ReadUse) : Prop :=
-  u.CountAvailable σ f ∧ (∀ b ∈ u.scope, b.var ≠ u.root) ∧
-  ∃ n z e, contractCount σ contract f u.root = some n ∧ m.length u.root = some z ∧
-    u.mapped m = some z ∧ g.lookup z = some e ∧ e.held = .owned (.int 64 false n) ∧ e.ty = σ.int 64 false
-
-/-- A substituted index can become defined when a captured count is
-available. The original request still chooses the map leg. Only the
-observations use the new binders and indices. -/
-def ReadUse.SameLeg (u : ReadUse) (t : Term) : Prop :=
-  (∀ b, u.term = .measure (.deref b) "len" ↔ t = .measure (.deref b) "len") ∧
-    (u.term.belowSlot = true → t.belowSlot = true)
-
-theorem ReadUse.sameLeg_self (u : ReadUse) : u.SameLeg u.term :=
-  ⟨fun _ => Iff.rfl, id⟩
-
-def ReadUse.PhysicalAgrees (σ : StateSetting) (m : ReadMap)
-    (f g : RelFrame σ.toRelSetting) (u : ReadUse) : Prop :=
-  match u.selection with
-  | none => u.Agrees σ m f g
-  | some early =>
-    ∃ y e ty, u.mapped m = some y ∧ f.lookup u.root = some e ∧
-      σ.refValid f.history e.root = true ∧ σ.referent e.ty = some ty ∧
-      ∀ scope term, u.SameLeg term → ∃ target, g.lookup y = some target ∧
-        ReadUse.selectionAgrees σ m { u with scope, term } f
-          (if early then f.entry else f.now) ty e.held target
-
-theorem ReadUse.PhysicalAgrees.original {σ : StateSetting} {m : ReadMap}
-    {f g : RelFrame σ.toRelSetting} {u : ReadUse} (h : u.PhysicalAgrees σ m f g) :
-    u.Agrees σ m f g := by
-  unfold PhysicalAgrees at h
-  cases sel : u.selection with
-  | none => rw [sel] at h; exact h
-  | some early =>
-    rw [sel] at h
-    obtain ⟨y, e, ty, mapped, found, valid, ref, obs⟩ := h
-    obtain ⟨target, look, agrees⟩ := obs u.scope u.term u.sameLeg_self
-    unfold Agrees
-    rw [sel, mapped]
-    exact ⟨e, ty, target, found, valid, ref, look, agrees⟩
-
-def ContractMapAgrees (σ : StateSetting) (contract : Contract) (m : ReadMap) (s : Stated)
-    (f g : RelFrame σ.toRelSetting) : Prop :=
-  f.bound = [] ∧ g.bound = [] ∧
-    ∀ u ∈ s.readUses, u.PhysicalAgrees σ m f g ∨ u.CountAgrees σ contract m f g
-
 /-- What the statement of a call's reads asks of one clause of its
 continuation, with the variant its route names: where the return frame's
 result holds that variant and the map rewrites the clause, it reads the same
-in the frame of the state's values as in the frame of the return. A clause
-the map leaves a read of without a value, such as the referent of a
+in the frame of the state's values as in the frame of the return, whose
+history has the arguments of its captured counts valid (`CountHistory`). The
+stores and what each root holds stay those of the return. A clause the map leaves a read of without a value, such as the referent of a
 reference of several paths, adds no fact, so nothing is asked of it. -/
 def ReturnClauseAgrees (σ : StateSetting) (m : ReadMap) (f g : RelFrame σ.toRelSetting)
     (contract : Contract) (c : Stated × Option String) : Prop :=
   (∀ variant ∈ c.2, evalRel σ.toRelSetting f (.isV (.name contract.result) false variant) = some true) →
-    ∀ avoid body, c.1.checkedValues σ m avoid = some body → ContractMapAgrees σ contract m c.1 f g
+    ∀ avoid body, c.1.checkedValues σ m avoid = some body → ∀ h, CountHistory σ contract f h →
+      ReadMapAgrees σ m c.1 { f with history := h } g
 
 /-- The reads of a call's continuation agree with the frame of its return:
 where the state after the writes covers the returned arrival, the state of
