@@ -402,6 +402,14 @@ impl State<'_> {
     pub(crate) fn leaf(&mut self, content: IrValueId, path: Path) -> Result<ValueId, StateFailure> {
         if let Some((step @ Step::Measure(_), prefix)) = path.split_last() {
             let measured = self.place_named(content, prefix)?;
+            // A loop header can name the length of a reference holder.
+            // Read its incoming reference at formation [REF-4], since the
+            // holder itself has no storage beneath it.
+            if measured.is_none() && let [Step::Measure(measure)] = path.as_slice()
+                && let Some(length) = self.reference_measure(content, *measure)?
+            {
+                return Ok(length);
+            }
             if let Some(constant) = self.fixed_constant(measured, step)? {
                 return Ok(constant);
             }

@@ -1180,7 +1180,7 @@ fn two_cells_accumulated_by_different_rows_are_permitted() {
 /// [FN-1], so splitting the inner loop is sound whatever the outer one does.
 #[test]
 fn a_nested_endpoint_reading_the_accumulator_denies_only_the_outer_loop() {
-    let source = b"fn main() -> status: std::process::ExitStatus pure {
+    let source = "fn main() -> status: std::process::ExitStatus pure {
   let total = 0_u64;
   for @rows (r in 0_u64..8_u64) {
     for @cols (c in 0_u64..total) {
@@ -1190,13 +1190,18 @@ fn a_nested_endpoint_reading_the_accumulator_denies_only_the_outer_loop() {
   return std::process::exit_status(code: 0_u8);
 }
 ";
-    let nonempty = std::str::from_utf8(source).unwrap().replace("total = 0_u64", "total = 2_u64");
-    let control = permission_of(nonempty.as_bytes());
-    eprintln!("nonempty {:?}", loops(&control, "main"));
-    let table = permission_of(source);
+    // With an empty inner range the write cannot meet the endpoint
+    // read [PAR-1]. The outer loop then also has permission.
+    let empty = permission_of(source.as_bytes());
+    let empty_loops = loops(&empty, "main");
+    assert_eq!(empty_loops.len(), 2);
+    assert!(empty_loops.iter().all(|item| item.verdict == Verdict::Granted));
+
+    let nonempty = source.replace("total = 0_u64", "total = 2_u64");
+    let table = permission_of(nonempty.as_bytes());
     let judged = loops(&table, "main");
     assert_eq!(judged.len(), 2);
-    assert!(left_overlapping(&judged[0]), "{judged:?}");
+    assert!(left_overlapping(&judged[0]));
     assert_eq!(judged[1].verdict, Verdict::Granted);
 }
 
