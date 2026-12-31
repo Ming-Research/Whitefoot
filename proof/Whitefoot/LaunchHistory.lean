@@ -130,10 +130,10 @@ theorem OnPrefix.handoff (h : OnPrefix c env ms src (n + 1) history)
   rw [h.recorded _ (Nat.le_refl _), along, ← h.recorded n (Nat.le_succ n)]
   refine ⟨?_, ?_, ?_⟩
   · funext key
-    simp only [step, stepIn, live, row, atLaunch, flow, fresh, born, ↓reduceIte]
+    simp only [step, stepIn, stepFrame, live, row, atLaunch, flow, fresh, born, ↓reduceIte]
   · funext key
-    simp only [step, stepIn, live, row, atLaunch, flow, fresh, born, ↓reduceIte]
-  · simp only [step, stepIn, live, row, atLaunch, flow, leave, fresh, born, ↓reduceIte]
+    simp only [step, stepIn, stepFrame, live, row, atLaunch, flow, fresh, born, ↓reduceIte]
+  · simp only [step, stepIn, stepFrame, live, row, atLaunch, flow, leave, fresh, born, ↓reduceIte]
 
 #print axioms OnPrefix.handoff
 
@@ -197,7 +197,7 @@ private theorem stepHeader {L : Ledger} {m next : Machine SourcePt} {s : StepSou
     (∃ b, L.headers b key = some e) ∨
     ∃ f w, rowFrame? m s = some f ∧ flow f.point = some w ∧
       w.arrives (w.nodeAt f.point) (L.now w.reads f.act) key = some e := by
-  unfold stepIn at saved
+  unfold stepIn stepFrame at saved
   by_cases live : next.ended = none
   case neg => rw [ite_eq_right live] at saved; exact .inl ⟨a, saved⟩
   rw [ite_eq_left live] at saved
@@ -356,7 +356,7 @@ private theorem stepWhole (dflt : FnReads) {L : Ledger} {m next : Machine Source
       (w.reads.stepAt w.names (w.nodeAt f.point)).forms.lookup r = some t ∧
       (w.binds (w.nodeAt f.point) m.store f (L.now w.reads f.act) r).whole = some q ∧
       ∃ ns : List Nat, q.offsets = ns.map SiteOffset.lit := by
-  unfold stepIn at ref
+  unfold stepIn stepFrame at ref
   by_cases live : next.ended = none
   case neg =>
     rw [ite_eq_right live] at ref
