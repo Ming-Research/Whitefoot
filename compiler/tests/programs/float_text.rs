@@ -1,7 +1,9 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use super::support::{build_program, compile_and_run, compile_program, fixture_directory};
+use super::support::{
+    build_program, compile_and_run, compile_program, fixture_directory, run_command,
+};
 
 const ORACLE_FAMILIES: [&str; 7] = [
     "named_read",
@@ -66,13 +68,13 @@ fn first_difference_names_the_first_wrong_line() {
 /// protect the value oracle at ties, binade carry, range endpoints and zero.
 #[test]
 fn the_exact_read_oracle_matches_hand_derived_rounding_landmarks() {
-    let output = Command::new("python3")
-        .arg("-I")
-        .arg("-B")
-        .arg(float_text_directory().join("reference.py"))
-        .arg("selfcheck")
-        .output()
-        .expect("run the exact read oracle landmarks");
+    let output = run_command(
+        Command::new("python3")
+            .arg("-I")
+            .arg("-B")
+            .arg(float_text_directory().join("reference.py"))
+            .arg("selfcheck"),
+    );
     assert!(
         output.status.success(),
         "{}",
@@ -106,14 +108,14 @@ fn reads_and_writes_agree_with_the_exact_rational_oracle() {
     // The oracle and the compiler share nothing, so they run side by side.
     let (program, generated) = std::thread::scope(|scope| {
         let oracle = scope.spawn(|| {
-            Command::new("python3")
-                .arg("-I")
-                .arg("-B")
-                .arg(float_text_directory().join("reference.py"))
-                .arg("generate")
-                .arg(directory.path())
-                .output()
-                .expect("run the oracle")
+            run_command(
+                Command::new("python3")
+                    .arg("-I")
+                    .arg("-B")
+                    .arg(float_text_directory().join("reference.py"))
+                    .arg("generate")
+                    .arg(directory.path()),
+            )
         });
         let program = build_program(&compile_program("float_text/driver.wf"));
         (program, oracle.join().expect("the oracle's thread"))

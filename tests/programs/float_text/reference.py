@@ -83,18 +83,26 @@ def shortest(d):
     """(c, n, q) for finite nonzero d: least n, then nearest, then even c."""
     x, low, high, inclusive = interval(d)
     k = floor_log10(x)
+    # The three denominators are powers of two, so the largest is common.
+    common = max(value.denominator for value in (x, low, high))
     for n in range(1, 18):
+        # Over one denominator, x, low, high and 10^(k - n) are integers.
+        unit = power10(k - n)
+        exact = x.numerator * (common // x.denominator) * unit.denominator
+        least = low.numerator * (common // low.denominator) * unit.denominator
+        most = high.numerator * (common // high.denominator) * unit.denominator
+        step = unit.numerator * common
         best = None
         for q in (k - n, k - n + 1, k - n + 2):
-            p = power10(q)
-            first = max(-((-low) // p), 10 ** (n - 1))
-            last = min(high // p, 10 ** n - 1)
-            for c in range(int(first), int(last) + 1):
-                v = c * p
-                if inside(v, low, high, inclusive):
-                    key = (abs(v - x), c % 2)
+            first = max(-(-least // step), 10 ** (n - 1))
+            last = min(most // step, 10 ** n - 1)
+            for c in range(first, last + 1):
+                v = c * step
+                if inside(v, least, most, inclusive):
+                    key = (abs(v - exact), c % 2)
                     if best is None or key < best[0]:
                         best = (key, c, q)
+            step *= 10
         if best:
             return best[1], n, best[2]
     raise AssertionError('no 17-digit candidate')
@@ -287,7 +295,7 @@ def read_result(text):
         return 'overflow', sign | 0x7ff0000000000000
     if size <= -324:
         return 'underflow', sign
-    value = F(significand) * F(10) ** scale
+    value = significand * power10(scale)
     kind, pattern = round_binary64(value)
     return kind, sign | pattern
 
