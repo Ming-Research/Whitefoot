@@ -353,7 +353,20 @@ private theorem closed_operands (cl : WalkClosed G) (prm : RowParams) (src : Sou
               · exact place _ _ fun q hq => cl.read (ref_place hq) fun h hh =>
                   plain_entries cl (fun _ _ hm hks => hk _ (ref_plain_keys hm hks)) hh
               · exact cl.outside _
-            · exact place _ _ fun q hq => hk _ hq
+            · split
+              · rename_i d _
+                refine place _ _ fun q hq => ?_
+                have next (i : Held) : G (withDescriptor d q i k) := by
+                  unfold withDescriptor
+                  repeat' first
+                    | exact cl.outside _
+                    | exact plain_run cl hq hk
+                    | (refine cl.read (Place.open_of_root (p := q.place) rfl (ref_place hq)) ?_; intro _ _)
+                    | split
+                split
+                · exact atom _ _ fun i _ => next i
+                · exact next _
+              · exact place _ _ fun q hq => hk _ hq
         | some r => exact runOf _ _ hk
       · repeat' first
           | exact cl.outside _

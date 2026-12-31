@@ -94,6 +94,12 @@ private theorem run {sub? : Option Subscript} {base lo hi : Held} {k : Held → 
     | (apply outside; decide)
     | split
 
+private theorem throughDescriptor {d : DescriptorBorrow} {q : KeyedPlace} {i : Held}
+    {k : Held → Row P} {l : Held → Row Q} :
+    Through R keep k l (withDescriptor d q i k) (withDescriptor d q i l) := by
+  simp only [withDescriptor]
+  repeat' first | exact run | (apply reading; intro) | (apply outside; decide) | split
+
 private theorem consuming {p : Place} {k : Held → Row P} {l : Held → Row Q} (move : keep ≠ true) :
     Through R keep k l (.consume p k) (.consume p l) := by
   intro s acc
@@ -313,9 +319,32 @@ private theorem paths (prm : RowParams) (src : Source) (act : ActId) (scope : Li
               | none => true) = true := by
             have ok := safe h
             simp only [atomKeepsStore, kids, found] at ok
-            exact Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp ok).1
-          have whole := via (place p (fun q => k q.borrowed) (fun q => l q.borrowed) fun h => (keeps h).1)
+            exact Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp ok).1).1
+          have singlePlace := via (place p (fun q => k q.borrowed) (fun q => l q.borrowed) fun h => (keeps h).1)
             (fun q => doneAt (k := k) (l := l) q.borrowed)
+          have whole : Through R keep k l
+              (match descriptorBorrow? (prm.storage src) p with
+              | some d => withPlace prm src act scope n d.base fun q =>
+                match d.index with
+                | some a => withAtom prm src act scope n a fun h => withDescriptor d q h k
+                | none => withDescriptor d q (.owned (.int 64 false 0)) k
+              | none => withPlace prm src act scope n p fun q => k q.borrowed)
+              (match descriptorBorrow? (prm.storage src) p with
+              | some d => withPlace prm src act scope n d.base fun q =>
+                match d.index with
+                | some a => withAtom prm src act scope n a fun h => withDescriptor d q h l
+                | none => withDescriptor d q (.owned (.int 64 false 0)) l
+              | none => withPlace prm src act scope n p fun q => l q.borrowed) := by
+            cases desc : descriptorBorrow? (prm.storage src) p with
+            | none => exact singlePlace
+            | some d =>
+              dsimp only
+              have ok := fun h => keeps_descriptor kids found desc (safe h)
+              refine via (place d.base _ _ fun h => (ok h).1) fun q => ?_
+              cases ei : d.index with
+              | some i =>
+                exact via (atom i _ _ fun h => (ok h).2 _ ei) fun _ => throughDescriptor
+              | none => exact throughDescriptor
           dsimp only
           cases chosen : entriesBorrow? (prm.key src) p with
           | some ends =>
@@ -324,7 +353,7 @@ private theorem paths (prm : RowParams) (src : Source) (act : ActId) (scope : Li
               have ok := safe h
               simp only [atomKeepsStore, kids, found] at ok
               obtain ⟨step, last⟩ := entries_last chosen
-              have kept := (Bool.and_eq_true_iff.mp ok).2
+              have kept := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp ok).1).2
               rw [last] at kept
               exact Bool.and_eq_true_iff.mp kept
             exact via (place m _ _ fun h => (parts h).1) fun _ => via (place set _ _ fun h => (parts h).2)
@@ -512,7 +541,11 @@ private theorem referent (prm : RowParams) (src : Source) (act : ActId) (scope :
         unfold entriesBorrow? placedLast?
         rw [step]
         rfl
-      cases n <;> simp only [withAtom, kids, whole, single, unmeasured, withPlace, step, execRow] <;>
+      have desc : descriptorBorrow? (prm.storage src) suffix = none := by
+        unfold descriptorBorrow?
+        rw [step]
+        rfl
+      cases n <;> simp only [withAtom, kids, whole, single, desc, unmeasured, withPlace, step, execRow] <;>
         left <;> apply other <;> decide
     have unmeasured : measured? prm src (.node name [.node "pbase" [.leaf x], suffix]) = none := by
       cases suffix with

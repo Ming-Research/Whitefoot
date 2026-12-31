@@ -247,7 +247,7 @@ variable {st : State σ} {v : SValuation} {act : Act σ} {lo hi : String} {paren
 theorem reversed_site (ends : act.interval? = some (lo, hi, parent))
     (lower : OperandHolds σ st v lo (.owned (.int 64 false z))) (upper : OperandHolds σ st v hi (.owned (.int 64 false u)))
     (reversed : u.toNat < z.toNat) : SiteUndefined σ st v act :=
-  .inr ⟨lo, hi, parent, z, u, ends, lower, upper, .inl (by omega)⟩
+  .inr (.inr ⟨lo, hi, parent, z, u, ends, lower, upper, .inl (by omega)⟩)
 
 /-- So is one past the elements of the run it is taken of. -/
 theorem over_site {ref : String} {b : RunBase} {es keys : List Place} (ends : act.interval? = some (lo, hi, some ref))
@@ -255,7 +255,7 @@ theorem over_site {ref : String} {b : RunBase} {es keys : List Place} (ends : ac
     (runs : st.startsInRun (.through ref) = true)
     (held : contentIn (evalAll σ v st) (st.canon ref) = some (.range b es keys)) (over : es.length < u.toNat) :
     SiteUndefined σ st v act := by
-  refine .inr ⟨lo, hi, some ref, z, u, ends, lower, upper, .inr ⟨ref, es, rfl, runs, ?_, by omega⟩⟩
+  refine .inr (.inr ⟨lo, hi, some ref, z, u, ends, lower, upper, .inr ⟨ref, es, rfl, runs, ?_, by omega⟩⟩)
   show (match contentIn (evalAll σ v st) (st.canon ref) with
     | some (.range _ es _) => some es
     | _ => none) = some es

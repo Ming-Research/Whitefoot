@@ -1,3 +1,4 @@
+import Whitefoot.DescriptorShape
 import Whitefoot.DescribeProof.Forms.HeldSlots
 
 /-!
@@ -291,6 +292,14 @@ private theorem offset_last {ks : List Tree} (used : OffsetIn x (ks.drop 1)) (la
     · rw [List.mem_singleton.1 final] at hit
       exact .inr hit
 
+private theorem offset_field {ks : List Tree} (used : OffsetIn x (ks.drop 1)) (last : ks.getLast? = some s)
+    {o f : Tok} (kids : s.kids = [.leaf o,.leaf f]) : OffsetIn x (ks.dropLast.drop 1) := by
+  refine (offset_last used last).resolve_right ?_
+  rintro ⟨_, _, _, shape, atom, _⟩
+  rw [kids] at shape
+  cases shape
+  exact absurd (show "" = "atom" from atom) (by decide)
+
 private theorem offset_holder {ks : List Tree} (used : OffsetIn x (ks.drop 1))
     (ref : (ks.drop 1).getLast?.any isReferentStep = true) : OffsetIn x (ks.dropLast.drop 1) := by
   obtain ⟨last, at_, is⟩ := (Option.any_eq_true _ _).1 ref
@@ -444,7 +453,27 @@ theorem spends_slot (straight : r.redirect = []) (there : scope.lookup x = some 
               quiet_operands.read (l := fun _ => .outside "") q.place
                 (quiet_operands.entriesLength _ (fun _ _ => .outside "") fun _ _ => rest _)
           · exact (stops_outside _).spends _
-        · exact spends_place_offset straight there used fun q => rest q.borrowed
+        · split
+          · rename_i d desc
+            have after : ∀ q i, Quiet r (withDescriptor d q i k) :=
+              fun _ _ => quiet_operands.descriptor _ _ _ _ (fun _ => .outside "") rest
+            obtain ⟨s,last,shape⟩ := descriptor_shape desc
+            rcases shape with ⟨_,_,pair,e,b⟩ | ⟨_,a,_,kids,e,b⟩
+            · rw [b,e]
+              exact spends_place_offset (p := .node "place" (base :: steps).dropLast) straight there (offset_field used last pair) fun q => after q _
+            · rw [e]
+              rcases offset_last used last with earlier | hit
+              · have prior : OffsetIn x (d.base.kids.drop 1) := by
+                  rcases b with b | ⟨_,_,_,prev,pair,b⟩
+                  · rw [b]; exact earlier
+                  · rw [b]; exact offset_field earlier prev pair
+                exact spends_place_offset straight there prior fun q =>
+                  (quiet_operands.operands prm src act scope fuel).1 _ _ (fun _ => .outside "") (after q)
+              · have moved := hit.index kids (by simp [hasNode, Tree.prod])
+                simp only [moved]
+                exact ((spends_operands _).operands prm src act scope fuel).2.1 _ _ (fun _ => .outside "")
+                  fun q => spends_move straight there (after q)
+          · exact spends_place_offset straight there used fun q => rest q.borrowed
 
 theorem spends_slots (straight : r.redirect = []) (there : scope.lookup x = some y) :
     ∀ {ns : List Tree}, (∃ a ∈ ns, UsesSlot x a) → ∀ {k : List Held → Row P}, (∀ hs, Quiet r (k hs)) →
