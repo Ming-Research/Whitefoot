@@ -2,7 +2,8 @@ module
 
 public import Whitefoot.DescribeProof.Expressions.RowReads
 public import Whitefoot.DescribeProof.Forms.Scopes
-public import Whitefoot.DescribeProof.Forms.Writing
+public import Whitefoot.DescribeProof.Forms.Emptied
+public import Whitefoot.DescribeProof.Forms.Names
 
 /-!
 # The preheader of a counted loop (part L8, #2122)

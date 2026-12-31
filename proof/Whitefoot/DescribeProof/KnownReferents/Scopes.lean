@@ -1,6 +1,8 @@
 module
 
 public import Whitefoot.DescribeProof.KnownReferents.Atomic
+public import Whitefoot.DescribeProof.JoinSitePoints
+public import Whitefoot.DescribeProof.RootTypes.Rowed
 
 /-!
 # What can leave scope on an edge (part L8, #2193)
@@ -141,11 +143,6 @@ theorem scope_only (f : SourceFn) (q : SPos) (ph : Nat) :
        exact fun mem => here _ _ (by assumption) (List.mem_of_mem_drop mem))
 
 end Nonlocal
-
-/-- Phases 5 and 6 read the scope of the join site. -/
-def AtSite (f : SourceFn) (q : SPos) (ph : Nat) : Prop :=
-  ph = 5 ∨ ph = 6 → ∀ s, stmtAt f.body q = some s →
-    (spawnBinding? s).isSome = true ∧ (blockAt f.body q.dropLast).isSome = true
 
 variable (reads : StateReading src prm sp consts) (hf : f ∈ src.fns)
 include reads hf

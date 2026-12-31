@@ -1,10 +1,10 @@
 module
 
-public import Whitefoot.OwnProofs.CallWrites
 public import Whitefoot.RelSubstitution
 public import Whitefoot.DescribeStatements.Began
-public import Whitefoot.SafetyPremises
 public import Whitefoot.Prelude.Boundary
+public import Whitefoot.SafetyPremises.States
+public import Whitefoot.OwnProofs.PlaceConditions
 
 /-!
 # What calls of library and host functions rest on (part L8)

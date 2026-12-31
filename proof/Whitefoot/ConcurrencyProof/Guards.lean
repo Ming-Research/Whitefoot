@@ -1,8 +1,8 @@
 module
 
 public import Whitefoot.ConcurrencyProof.FrameReach
-public import Whitefoot.ConcurrencyProof.JoinChildWalk
 public import Whitefoot.RelProofs
+public import Whitefoot.ConcurrencyProof.HeldLive
 
 /-!
 # Block G1 of part L12's proofs (#828)

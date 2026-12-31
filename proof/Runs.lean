@@ -346,8 +346,9 @@ end Kernel.Modules.Runs
 
 open Kernel
 
-/-- The steps a case may take, as the fragment reader's comparison allows. -/
-def budget : Nat := 10000000
+/-- The steps a case may take. No case that ends takes 100; one loops without
+end and takes them all, each repeating an arrival decided before. -/
+def budget : Nat := 10000
 
 def stopText : Stop → String
   | .waits _ => "waits"
