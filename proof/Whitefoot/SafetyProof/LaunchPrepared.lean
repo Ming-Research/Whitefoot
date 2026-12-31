@@ -125,12 +125,12 @@ theorem orderedValues {b : Started SiteCode} {env : Env} {ty : SourceTyping}
 /-- The step of a preparation saves every name with the value it read, and steps
 of other sources until turn `j` leave the strand there. So the launch at `j` has
 the evidence `Copies.installOrdered` asks for, whatever ran in between. -/
-theorem PreparedReads.preparation {b : Started SiteCode} {env : Env}
+theorem SavedReads.preparation {b : Started SiteCode} {env : Env}
     {ms : Nat → Machine SourcePt} {n j : Nat} {id : StrandId} {parent : Strand SourcePt} {f : Frame SourcePt}
     {names : List String} {value : String → Held}
     (frame : RunningFrame b env (ms n) id parent f)
     (prepares : b.code.preparationNames f.point = some names)
-    (reads : PreparedReads parent.reach (ms n).store (homeIn f.point.inside f.act) names value)
+    (reads : SavedReads parent.reach (ms n).store (homeIn f.point.inside f.act) names value)
     (straight : parent.reach.redirect = [])
     (step : stepBy b env (ms n) id = some (ms (n + 1))) (later : n < j)
     (others : ∀ l, n < l → l < j → ∃ src, src ≠ .strand id ∧ stepAt b env (ms l) src = some (ms (l + 1))) :
@@ -200,7 +200,49 @@ theorem PreparedReads.preparation {b : Started SiteCode} {env : Env}
       rw [straight]
       rfl
 
-#print axioms PreparedReads.preparation
+#print axioms SavedReads.preparation
+
+/-- The evidence a preparation of an ordered prefix runs on, from the prefix
+alone. -/
+theorem SavedReads.ofPrefix {b : Started SiteCode} {env : Env} {ty : SourceTyping}
+    (inputs : CalleeRows.Inputs b ty) (owned : OwnershipStopsIn b env NoneTaken)
+    {ms : Nat → Machine SourcePt} {n : Nat} {id : StrandId} {st : Strand SourcePt} {f : Frame SourcePt}
+    (run : RunTo b env ms n) (frame : OrderedFrame b env (ms n) id st f)
+    (room : (ms n).exhausted env = false) {names : List String}
+    (prepares : b.code.preparationNames f.point = some names) :
+    ∃ value, SavedReads st.reach (ms n).store (homeIn f.point.inside f.act) names value := by
+  obtain ⟨straight, live, bound⟩ := orderedValues inputs owned run frame room prepares
+  refine ⟨fun x =>
+    ((ms n).store.root? (.binding (homeIn f.point.inside f.act x) x)).getD (.ref (Place.binding f.act x)),
+    .ofBindings straight (fun x _ => live x) fun x mem => ?_⟩
+  obtain ⟨v, got⟩ := bound x mem
+  simp [got]
+
+/-- From an ordered prefix that takes the preparation's step at turn `n`, with
+steps of other sources alone after it, to the launch at turn `j`: the starter
+still stands there with every name saved, and each saved value has the read that
+gave it. -/
+theorem Preparation.ofPrefix {b : Started SiteCode} {env : Env} {ty : SourceTyping}
+    (inputs : CalleeRows.Inputs b ty) (owned : OwnershipStopsIn b env NoneTaken)
+    {ms : Nat → Machine SourcePt} {n j : Nat} {id : StrandId} {st : Strand SourcePt} {f : Frame SourcePt}
+    (run : RunTo b env ms n) (frame : OrderedFrame b env (ms n) id st f) {names : List String}
+    (prepares : b.code.preparationNames f.point = some names)
+    (step : stepBy b env (ms n) id = some (ms (n + 1))) (later : n < j)
+    (others : ∀ l, n < l → l < j → ∃ src, src ≠ .strand id ∧ stepAt b env (ms l) src = some (ms (l + 1))) :
+    ∃ after g, (ms j).strand? id = some after ∧ after.frames = g :: st.frames.tail ∧ g.act = f.act ∧
+      (∃ value : String → Held, g.point = { f.point with
+        caller := some (.launch none (names.map fun x => (x, value x)) f.point.inside) }) ∧
+      Preparation b env ms j after g := by
+  obtain ⟨_, _, taken, _⟩ := ConsumeKeeps.stepBy_commit step
+  have room := (stepStrand_next_shape taken).2.2
+  obtain ⟨straight, _⟩ := orderedValues inputs owned run frame room prepares
+  obtain ⟨value, reads⟩ := SavedReads.ofPrefix inputs owned run frame room prepares
+  obtain ⟨after, g, there, _, _, act_, frames, saved, prep⟩ :=
+    reads.preparation frame.1 prepares straight step later others
+  exact ⟨after, g, there, frames, act_, ⟨value, saved⟩, prep⟩
+
+#print axioms SavedReads.ofPrefix
+#print axioms Preparation.ofPrefix
 
 section Kinds
 
@@ -272,7 +314,7 @@ theorem references_of_attempts (straight : r.redirect = [])
 
 /-- The evidence a preparation needs, at any such frame whose node prepares
 references: the values are the ones the machine holds, so the row runs to its end
-and saves the whole list (`PreparedReads.run`, `PreparedReads.saved`). -/
+and saves the whole list (`SavedReads.run`, `PreparedReads.saved`). -/
 theorem PreparedReads.ofPrefix {R : Realized (Started SiteCode) SourcePt Ty} {ty : SourceTyping}
     (inputs : CalleeRows.Inputs R.code ty) (owned : OwnershipStopsIn R.code R.env NoneTaken)
     (attempts : RowsAttemptTheirNode R)
@@ -285,49 +327,16 @@ theorem PreparedReads.ofPrefix {R : Realized (Started SiteCode) SourcePt Ty} {ty
     (alone : ∀ e ∈ node.evs, e.preparedName.isSome = true) :
     ∃ value, PreparedReads st.reach (ms n).store (homeIn f.point.inside f.act) names value := by
   obtain ⟨straight, live, bound⟩ := orderedValues inputs owned run frame room prepares
+  obtain ⟨value, reads⟩ := SavedReads.ofPrefix inputs owned run frame room prepares
   obtain ⟨_, _, _, _, _, row⟩ := preparation_row (act := f.act) prepares
   have tried := (attempts (ms n) id st f fn j c a node frame point found).1
   change (R.code.code.rowAt f.point f.act).attemptsAll _ _ _ _ = true at tried
   rw [row] at tried
   have kinds := references_of_attempts straight alone (fun x _ => live x) bound tried
-  let value := fun x =>
-    ((ms n).store.root? (.binding (homeIn f.point.inside f.act x) x)).getD (.ref (Place.binding f.act x))
-  have held : ∀ x ∈ names,
-      (ms n).store.root? (.binding (homeIn f.point.inside f.act x) x) = some (value x) := by
-    intro x mem
-    obtain ⟨v, got⟩ := bound x mem
-    simp [value, got]
-  exact ⟨value, .ofBindings straight (fun x _ => live x) held fun x mem => kinds x mem _ (held x mem)⟩
-
-/-- From an ordered prefix that takes the preparation's step at turn `n`, with
-steps of other sources alone after it, to the launch at turn `j`: the starter
-still stands there with every name saved, and each saved value has the read that
-gave it. -/
-theorem Preparation.ofPrefix {R : Realized (Started SiteCode) SourcePt Ty} {ty : SourceTyping}
-    (inputs : CalleeRows.Inputs R.code ty) (owned : OwnershipStopsIn R.code R.env NoneTaken)
-    (attempts : RowsAttemptTheirNode R)
-    {ms : Nat → Machine SourcePt} {n j : Nat} {id : StrandId} {st : Strand SourcePt} {f : Frame SourcePt}
-    (run : RunTo R.code R.env ms n) (frame : OrderedFrame R.code R.env (ms n) id st f) {names : List String}
-    (prepares : R.code.code.preparationNames f.point = some names)
-    {fn i : Nat} (point : R.nodeOf f.point = some (fn, i))
-    (found : nodeAt? R.tc R.prog R.pr fn i = some (c, a, node))
-    (alone : ∀ e ∈ node.evs, e.preparedName.isSome = true)
-    (step : stepBy R.code R.env (ms n) id = some (ms (n + 1))) (later : n < j)
-    (others : ∀ l, n < l → l < j → ∃ src, src ≠ .strand id ∧
-      stepAt R.code R.env (ms l) src = some (ms (l + 1))) :
-    ∃ after g, (ms j).strand? id = some after ∧ after.frames = g :: st.frames.tail ∧ g.act = f.act ∧
-      (∃ value : String → Held, g.point = { f.point with
-        caller := some (.launch none (names.map fun x => (x, value x)) f.point.inside) }) ∧
-      Preparation R.code R.env ms j after g := by
-  obtain ⟨_, _, taken, _⟩ := ConsumeKeeps.stepBy_commit step
-  have room := (stepStrand_next_shape taken).2.2
-  obtain ⟨straight, _⟩ := orderedValues inputs owned run frame room prepares
-  obtain ⟨value, reads⟩ := PreparedReads.ofPrefix inputs owned attempts run frame room prepares point found alone
-  obtain ⟨after, g, there, _, _, act_, frames, saved, prep⟩ :=
-    reads.preparation frame.1 prepares straight step later others
-  exact ⟨after, g, there, frames, act_, ⟨value, saved⟩, prep⟩
-
-#print axioms Preparation.ofPrefix
+  refine ⟨value, reads, fun x mem => kinds x mem _ ?_⟩
+  have got := reads.lookup x mem
+  rw [holderRead, straight] at got
+  exact got
 
 end Kinds
 

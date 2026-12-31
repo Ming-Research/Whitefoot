@@ -322,11 +322,16 @@ namespace Kernel.MemberEntry
 def holderRead (r : StrandReach) (home : String → ActId) (x : String) : Access :=
   { kind := .read, place := (Place.binding (home x) x).redirectBy r.redirect }
 
-/-- Evidence at entry, before the first attempt. -/
-structure PreparedReads (r : StrandReach) (s : Store) (home : String → ActId)
+/-- Each name has a value the strand may read, at entry, before the first
+attempt. -/
+structure SavedReads (r : StrandReach) (s : Store) (home : String → ActId)
     (names : List String) (value : String → Held) : Prop where
   allowed : ∀ x ∈ names, (holderRead r home x).defined s r.holding = true
   lookup : ∀ x ∈ names, s.get? (holderRead r home x).place = some (value x)
+
+/-- And each of the values is a reference. -/
+structure PreparedReads (r : StrandReach) (s : Store) (home : String → ActId)
+    (names : List String) (value : String → Held) : Prop extends SavedReads r s home names value where
   reference : ∀ x ∈ names, (value x).targets.isSome = true
 
 variable {r : StrandReach} {s : Store} {home : String → ActId} {names : List String}
@@ -334,16 +339,15 @@ variable {r : StrandReach} {s : Store} {home : String → ActId} {names : List S
 
 /-- On an ordered strand only the holder needs to be present.
 No assumption about the validity of its target enters the permission. -/
-theorem PreparedReads.ofBindings (straight : r.redirect = [])
+theorem SavedReads.ofBindings (straight : r.redirect = [])
     (live : ∀ x ∈ names, home x ∈ s.acts)
-    (bound : ∀ x ∈ names, s.root? (.binding (home x) x) = some (value x))
-    (refs : ∀ x ∈ names, (value x).targets.isSome = true) :
-    PreparedReads r s home names value := by
+    (bound : ∀ x ∈ names, s.root? (.binding (home x) x) = some (value x)) :
+    SavedReads r s home names value := by
   have get : ∀ x ∈ names, s.get? (holderRead r home x).place = some (value x) := by
     intro x hx
     rw [holderRead, straight]
     exact bound x hx
-  refine ⟨?_, get, refs⟩
+  refine ⟨?_, get⟩
   intro x hx
   have exists_ : s.placeExists (holderRead r home x).place = true := by
     rw [holderRead, straight]
@@ -385,9 +389,9 @@ theorem returnedLookup {w : MemberAt} {own a : ActId}
 
 /-- A missing binding cannot provide preparation evidence, even at a
 later index whose predecessors have already been read. -/
-theorem PreparedReads.missing {x : String} (mem : x ∈ names)
+theorem SavedReads.missing {x : String} (mem : x ∈ names)
     (absent : s.get? (holderRead r home x).place = none) :
-    ¬ PreparedReads r s home names value := by
+    ¬ SavedReads r s home names value := by
   intro h
   rw [h.lookup x mem] at absent
   cases absent
@@ -401,8 +405,8 @@ theorem PreparedReads.prepared (h : PreparedReads r s home names value)
     have hx : x ∈ x :: xs := List.mem_cons_self
     rw [readRefs]
     refine .read (h.allowed x hx) (h.lookup x hx) (h.reference x hx) (ih ?_ _)
-    exact ⟨fun y hy => h.allowed y (List.mem_cons_of_mem _ hy),
-      fun y hy => h.lookup y (List.mem_cons_of_mem _ hy),
+    exact ⟨⟨fun y hy => h.allowed y (List.mem_cons_of_mem _ hy),
+      fun y hy => h.lookup y (List.mem_cons_of_mem _ hy)⟩,
       fun y hy => h.reference y (List.mem_cons_of_mem _ hy)⟩
 
 /-- All cuts use the entry store, including a cut after repeated reads. -/
@@ -413,7 +417,7 @@ theorem PreparedReads.starts (h : PreparedReads r s home names value)
   exact (h.prepared next []).starts path
 
 /-- The continuation receives exactly the values read, in source order. -/
-theorem PreparedReads.run (h : PreparedReads r s home names value)
+theorem SavedReads.run (h : SavedReads r s home names value)
     (next : List (String × Held) → SourcePt) (seen : List (String × Held)) (before : List RowEvent) :
     execRow r (readRefs home names seen fun xs => .finish (.goto (next xs))) s before =
       .ok s (before ++ names.map (fun x => RowEvent.access (holderRead r home x) none))
@@ -422,10 +426,9 @@ theorem PreparedReads.run (h : PreparedReads r s home names value)
   | nil => simp [readRefs, execRow]
   | cons x xs ih =>
     have hx : x ∈ x :: xs := List.mem_cons_self ..
-    have tail : PreparedReads r s home xs value :=
+    have tail : SavedReads r s home xs value :=
       ⟨fun y hy => h.allowed y (List.mem_cons_of_mem _ hy),
-       fun y hy => h.lookup y (List.mem_cons_of_mem _ hy),
-       fun y hy => h.reference y (List.mem_cons_of_mem _ hy)⟩
+       fun y hy => h.lookup y (List.mem_cons_of_mem _ hy)⟩
     have allowed := h.allowed x hx
     have lookup := h.lookup x hx
     unfold holderRead at allowed lookup
@@ -496,9 +499,9 @@ theorem memberInputs {prm : RowParams} {src : Source} {f : SourceFn} {site : Sou
 
 #print axioms PreparedReads.saved
 #print axioms memberInputs
-#print axioms PreparedReads.ofBindings
+#print axioms SavedReads.ofBindings
 #print axioms PreparedReads.starts
-#print axioms PreparedReads.run
+#print axioms SavedReads.run
 #print axioms PreparedReads.not_stuck
 
 end Kernel.MemberEntry
