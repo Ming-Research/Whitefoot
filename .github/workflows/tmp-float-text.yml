@@ -15,43 +15,6 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Build whitefootc
         run: cargo build --manifest-path compiler/Cargo.toml --locked --profile gate --bin whitefootc
-      - name: Check the reduced witnesses
-        shell: bash
-        run: |
-          set +e
-          out="$RUNNER_TEMP/witness"
-          mkdir -p "$out"/{quotient,least,shifted}
-          printf 'pkg::least: [];\npkg::quotient: [];\npkg::shifted: [];\n' > "$out/modules.wfg"
-          for m in quotient least shifted; do printf '\n' > "$out/$m/module.wfm"; done
-          cat > "$out/quotient/a.wf" <<'WF'
-          fn first_quotient(prefix: u64, divisor: u64) -> result: u64 pure contract {
-            requires 1_u64 <= divisor;
-            requires divisor <= prefix;
-            ensures 1_u64 <= result;
-          } {
-            return prefix / divisor;
-          }
-          WF
-          cat > "$out/least/a.wf" <<'WF'
-          fn least(left: u64, right: u64) -> result: u64 pure contract {
-            ensures bor(result == left, result == right);
-          } {
-            return imin(left, right);
-          }
-          WF
-          cat > "$out/shifted/a.wf" <<'WF'
-          fn scale(amount: u32) -> factor: u64 pure contract {
-            requires amount <= 60_u32;
-            ensures bor(9_u32 < amount, factor <= 1000_u64);
-          } {
-            return ishl(1_u64, amount);
-          }
-          WF
-          for m in quotient least shifted; do
-            compiler/target/gate/whitefootc --graph "$out/modules.wfg" --check-module "pkg::$m" --report --diagnostic-format json > "$out/$m.json" 2> "$out/$m.err"
-            echo "$m exit $?"
-            jq . "$out/$m.json" || cat "$out/$m.json" "$out/$m.err"
-          done || true
       - name: Check the module
         shell: bash
         run: |
@@ -70,3 +33,36 @@ jobs:
           echo 'Driver diagnostics:'
           jq . "$out/driver.jsonl" || cat "$out/driver.jsonl"
           exit "$status"
+      - name: Time each function with what it calls
+        if: always()
+        shell: bash
+        run: |
+          python3 -I - <<'PY'
+          import re, subprocess, time, os, pathlib
+          lib = pathlib.Path('lib/std/float_text')
+          text = ''.join((lib / f).read_text() + '\n' for f in ('decimal.wf', 'digits.wf', 'read.wf', 'write.wf'))
+          items = re.split(r'(?m)^(?=(?:fn|struct|const) )', text)
+          fns = {re.match(r'fn (\w+)', i).group(1): i for i in items if i.startswith('fn ')}
+          rest = ''.join(i for i in items if not i.startswith('fn '))
+          types = re.split(r'(?m)^(?=public fn )', (lib / 'module.wfm').read_text())[0]
+          calls = {n: {m for m in fns if m != n and re.search(r'\b%s\(' % m, b)} for n, b in fns.items()}
+          root = pathlib.Path(os.environ['RUNNER_TEMP']) / 'each'
+          def closure(n, seen):
+              if n not in seen:
+                  seen.add(n)
+                  for m in calls[n]:
+                      closure(m, seen)
+              return seen
+          for n in fns:
+              d = root / n
+              (d / 'm').mkdir(parents=True)
+              (d / 'modules.wfg').write_text('pkg::m: [];\n')
+              (d / 'm' / 'module.wfm').write_text(types)
+              keep = closure(n, set())
+              (d / 'm' / 'a.wf').write_text(rest + ''.join(b for m, b in fns.items() if m in keep))
+              start = time.time()
+              r = subprocess.run(['compiler/target/gate/whitefootc', '--graph', str(d / 'modules.wfg'), '--check-module', 'pkg::m'], capture_output=True, text=True, timeout=300)
+              print('%7.2f s  exit %d  %s  (with %s)' % (time.time() - start, r.returncode, n, ' '.join(sorted(keep - {n}))), flush=True)
+              if r.returncode:
+                  print((r.stdout + r.stderr)[:600])
+          PY

@@ -406,6 +406,7 @@ fn decimal_right(decimal: &Decimal, shift: u32) -> result: unit writes(decimal) 
     let scaled = remainder * 10_u64;
     let total = scaled + wide;
     let quotient = ishr(total, shift);
+    invariant quotient_small: quotient <= 9_u64;
     let narrow = cvt::<u64, u8>(quotient);
     set remainder = iand(total, mask);
     set decimal^.digits[written] = narrow;
@@ -426,6 +427,7 @@ fn decimal_right(decimal: &Decimal, shift: u32) -> result: unit writes(decimal) 
     }
     let total = remainder * 10_u64;
     let quotient = ishr(total, shift);
+    invariant quotient_small: quotient <= 9_u64;
     let narrow = cvt::<u64, u8>(quotient);
     let kept = iand(total, mask);
     set remainder = kept;

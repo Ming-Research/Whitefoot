@@ -340,17 +340,17 @@ fn decimal_binary_bits(decimal: &Decimal) -> result: u64 writes(decimal) contrac
       if first <= 1_u8 {
         decimal_left(decimal: decimal, multiplier: 4_u64);
         set exponent = exponent - 2_i64;
-      } else {
-        decimal_left(decimal: decimal, multiplier: 2_u64);
-        set exponent = exponent - 1_i64;
+        continue @up;
       }
-    } else {
-      let depth = 0_i64 - decimal^.point;
-      let (shift, factor) = read_decimal_scale(depth: depth);
-      decimal_left(decimal: decimal, multiplier: factor);
-      let change = cvt::<u32, i64>(shift);
-      set exponent = exponent - change;
+      decimal_left(decimal: decimal, multiplier: 2_u64);
+      set exponent = exponent - 1_i64;
+      continue @up;
     }
+    let depth = 0_i64 - decimal^.point;
+    let (shift, factor) = read_decimal_scale(depth: depth);
+    decimal_left(decimal: decimal, multiplier: factor);
+    let change = cvt::<u32, i64>(shift);
+    set exponent = exponent - change;
   }
   set exponent = exponent - 1_i64;
   loop @subnormal (
