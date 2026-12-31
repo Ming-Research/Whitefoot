@@ -3747,7 +3747,9 @@ impl Representation<'_, '_> {
                         false,
                     ),
                     Some((_, false)) => (CaptureSource::BoxSlot { address, referent }, referent.ty(), false),
-                    None => (CaptureSource::Direct(address), IrType::Address(referent), false),
+                    // In a chunk, the slot of a root it captured is the
+                    // address it was given.
+                    None => (CaptureSource::Direct(self.resolve(address)), IrType::Address(referent), false),
                 }
             }
             Storage::Memory => return Err(RewriteFailure::malformed()),
