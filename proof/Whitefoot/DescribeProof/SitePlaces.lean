@@ -82,7 +82,7 @@ def Recorded (w : ArrivalState P) : Prop := ∀ s act r, w.get (s, act) = some r
 
 section Records
 
-variable [BEq P] [PointReading P] {joinOf : P → Option String} {preds : P → List P}
+variable [BEq P] [PointReading P] {joinOf : JoinMap P} {preds : P → List P}
   {opens : P → List (String × String)}
 
 theorem step_local {w : ArrivalState P} {m : Machine P} (ok : Lineage.Roots m.store) (h : Recorded w)

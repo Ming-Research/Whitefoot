@@ -189,8 +189,7 @@ theorem finish_agrees {r : StrandReach} {t : CallTarget} {dest : Place} {resume 
     | dsimp only at ran
   all_goals first
     | (cases ran; done)
-    | (cases ran; exact agrees_of_take off)
-    | (cases ran; exact fun z away => off.holds z (away off.empty))
+    | (cases ran; exact single_destination off)
     | (cases ran
        obtain ⟨a, mem, kind, _, place⟩ := took
        exact fun z away => off.holds z (by

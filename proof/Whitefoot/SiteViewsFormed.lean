@@ -502,19 +502,29 @@ theorem SourceSite.view_index {src : Source} {s : SourceSite} {ms : List (Member
       · cases view
     · cases view
 
+/-- Keep the particular member produced by the indexed source lookup.
+All dynamic iterations use the single iteration view. -/
+theorem launchView_memberOf {base : SourceCodeK} {pt : SourcePt} {s : SourceSite}
+    {f : SourceFn} {m : SoloMember} {i : Nat}
+    (here : (siteCodeOf base).siteAt pt = some s) (fn : base.source.fn? s.fn = some f)
+    (atIndex : s.solo[if s.form = .run then i else 0]? = some m) :
+    ∃ x, memberOf base.params base.source f s.outer m ((s.cells base.params base.source).map (·.root))
+      s.inner = some x ∧ ((siteCodeOf base).launchView pt).member i = x.1 := by
+  obtain ⟨ms, v, made, view, read, _⟩ := siteCode_launchView here
+  obtain ⟨g, found, mapped⟩ := SourceSite.members_some made
+  have eq := Option.some.inj (found.symm.trans fn)
+  subst g
+  obtain ⟨x, pos, member⟩ := memberAtIndex mapped atIndex
+  rw [read]
+  exact ⟨x, member, SourceSite.view_index view (by rw [List.getElem?_map, pos]; rfl)⟩
+
 /-- The launch reads the flag of the same source member at each index,
 including every iteration represented by a single loop body. -/
 theorem launchView_tellsWaits (base : SourceCodeK) :
     ViewsTellWaits (siteCodeOf base) (siteCodeOf base).launchView := by
   intro pt s here f fn i m atIndex waits
-  obtain ⟨ms, v, made, view, read, _⟩ := siteCode_launchView here
-  obtain ⟨g, found, mapped⟩ := SourceSite.members_some made
-  change base.source.fn? s.fn = some f at fn
-  have eq := Option.some.inj (found.symm.trans fn)
-  subst g
-  obtain ⟨x, pos, member⟩ := memberAtIndex mapped atIndex
-  have same : v.member i = x.1 := SourceSite.view_index view (by rw [List.getElem?_map, pos]; rfl)
-  rw [read, same, ← (memberOf_control member).1]
+  obtain ⟨x, member, same⟩ := launchView_memberOf here fn (i := i) atIndex
+  rw [same, ← (memberOf_control member).1]
   exact waits
 
 /-- The views a source's derived sites are read by at their launches are of the

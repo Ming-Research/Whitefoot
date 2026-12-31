@@ -95,6 +95,22 @@ theorem held_decl {scope : List (String × String)} {move : PartMove}
 
 open SourceNames MovedRows
 
+/-- The names used for a list item include its saved operands only
+when the original expression has a partial move. -/
+theorem stage_scope {pt : SourcePt} {pi : PosInfo} {es : List Tree} {i : Nat} {second : Bool}
+    (plain : InfoPlain pi) (stage : listStage? prm src pt.fn pi.stmt pt.phase = some (es, i, second))
+    (item : es[i]? = some e) : ScopePlain (stageNames pi.scope pt.pos es i) := by
+  simp only [stageNames, item, Option.bind_some]
+  cases moves : partMove? pi.scope (.node "return_stmt" [e]) with
+  | none => exact plain.scope
+  | some m =>
+    have inside : e ∈ pi.stmt.kids.filter (·.prod == "expr") := by
+      rw [← (EntryCalls.stage_facts stage).2.1]
+      exact List.mem_of_getElem? item
+    have clean := kid plain.stmt (List.mem_filter.1 inside).1
+    have held := (partMove_plain plain.scope (single clean) moves).2.1
+    exact (SourceNames.heldNames held pt.pos).append plain.scope
+
 /-- At the stage that evaluates the item, the machine and the symbolic
 edge read the same expression under the same names. The earlier stage
 that only holds operands has no listed expression. -/
@@ -119,17 +135,14 @@ theorem read_item {fn : SourceFn} {pt : SourcePt} {pi : PosInfo} {es : List Tree
     simpa [rowExprs, Tree.prod, Tree.kids] using written.prod
   | some m =>
     obtain ⟨x, dc', rows, made, same⟩ := held_decl moves written decl
-    have inside : e ∈ pi.stmt.kids.filter (·.prod == "expr") := by
-      rw [← (EntryCalls.stage_facts stage).2.1]
-      exact List.mem_of_getElem? item
-    have clean := kid plain.stmt (List.mem_filter.1 inside).1
-    have held := (partMove_plain plain.scope (single clean) moves).2.1
+    have scopePlain := stage_scope (pt := pt) plain stage item
+    simp only [stageNames, item, Option.bind_some, moves] at scopePlain
     cases second with
     | false => simp [moves] at listed
     | true =>
       simp [moves, rows] at listed
       subst value
-      exact ⟨_, dc', rfl, by rw [rows]; rfl, (SourceNames.heldNames held pt.pos).append plain.scope, made, same⟩
+      exact ⟨_, dc', rfl, by rw [rows]; rfl, scopePlain, made, same⟩
 
 /-- A row without a listed expression only holds operands. Its successor
 is the second row of this item, before the stage for the next item. -/
