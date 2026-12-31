@@ -1,10 +1,15 @@
-import Whitefoot.CallProof.MemberPairs
-import Whitefoot.CallProof.RowCovered
-import Whitefoot.CallProof.RowOutside
-import Whitefoot.SourceSiblings
-import Whitefoot.CalleeCover
+module
+
+public import Whitefoot.CallProof.MemberPairs
+public import Whitefoot.CallProof.RowCovered
+public import Whitefoot.CallProof.RowOutside
+public import Whitefoot.SourceSiblings
+public import Whitefoot.CalleeCover
 
 /-! # Earlier writes in the member induction [PAR-1, EFF-5] -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 

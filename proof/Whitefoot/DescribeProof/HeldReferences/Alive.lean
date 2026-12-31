@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.HeldReferences.Targets
-import Whitefoot.DescribeProof.HeldReferences.Known
-import Whitefoot.DescribeProof.ClauseReads.Selected
-import Whitefoot.StateProof.Values
-import Whitefoot.StateProof.Writes
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.Targets
+public import Whitefoot.DescribeProof.HeldReferences.Known
+public import Whitefoot.DescribeProof.ClauseReads.Selected
+public import Whitefoot.StateProof.Values
+public import Whitefoot.StateProof.Writes
 
 /-!
 # What a run keeps of the references an activation holds
@@ -18,6 +20,9 @@ their targets (`settled_put`).
   words, to which a parameter that is only read may refer.
 - `settled_move` carries it to another state and valuation that read the target alike.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof
@@ -223,7 +228,7 @@ theorem word_before {s t : Store} {A : Place → σ.Ty → Prop} {p : Place} {x 
     have := word x.1 x.2 still
     rw [covers_self] at this
     cases this
-  · exact one
+  · exact one.beside
 
 theorem settled_put (laws : StateLaws σ) {st : State σ} {v : SValuation} {s t : Store} {A : Place → σ.Ty → Prop}
     (al : Aligned σ s A) {p : Place} {tp : σ.Ty} (led : Reached σ s A p tp) {y : Option Held}
@@ -308,6 +313,18 @@ def Tracked (σ : StateSetting) (st : State σ) (v : SValuation) (s : Store) (A 
     st.placesKnown x = true → ∃ tg,
       (st.targetsOf st.nodes.length x).filter (RefTarget.selected v (evalAll σ v st)) = [tg] ∧ Settled σ st v s A tg h ty
 
+/-- The name does not yet hold a reference whose places are known. -/
+def Inactive (st : State σ) (v : SValuation) (x : String) : Prop :=
+  ∀ h t ty, contentIn (evalAll σ v st) x = some h → st.tyOf x = some t → σ.referent t = some ty →
+    st.placesKnown x = true → False
+
+theorem Inactive.tracked {st : State σ} {v : SValuation} {s : Store} {A : Place → σ.Ty → Prop} {x : String}
+    (no : Inactive st v x) : Tracked σ st v s A x :=
+  fun h t ty hv ht hr hk => (no h t ty hv ht hr hk).elim
+
+theorem inactive_unknown {st : State σ} {v : SValuation} {x : String} (no : st.placesKnown x = false) :
+    Inactive st v x := fun _ _ _ _ _ _ known => by cases no.symm.trans known
+
 /-- A name tracked in a state is so in one that grew from it, under a valuation that keeps
 what the state held, where the target's root has a version of one type in both. -/
 theorem tracked_move {S T : State σ} (wS : S.WellFormed = true) (wT : T.WellFormed = true)
@@ -343,7 +360,7 @@ theorem settled_more {st : State σ} {v : SValuation} {s : Store} {A B : Place �
   have placed : ∀ x, Placed σ s A x → Placed σ s B x := by
     rintro x (one | word)
     · exact .inl (sub _ _ one)
-    · exact .inr fun y ty at_ => word y ty (up y ty at_)
+    · exact .inr (word.map fun _ _ one y ty at_ => one y ty (up y ty at_))
   exact ⟨was.at_, fun x mem => placed x (was.places x mem),
     fun x mem word => was.word x mem fun y ty at_ => word y ty (down y ty at_),
     fun ne p ver baseTy parent hp hr hty hb y hy over => placed y (was.base ne p ver baseTy parent hp hr hty hb y hy over),
@@ -375,7 +392,8 @@ through, and each valid reference it holds is settled among them.
 - `own`: a parameter's binding is no referent root, nor has the name of one.
 - `apart`: no parameter was passed a reference into a binding of a reference type.
 - `filled`: the version of a binding of a reference type has a content, valid or not. -/
-structure Alive (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ) (A : Place → σ.Ty → Prop) :
+structure AliveWith (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ) (A : Place → σ.Ty → Prop)
+    (track : String → Prop) :
     Prop where
   aligned : Aligned σ a.store A
   inside : ∀ x tx, A x tx → ∃ y ∈ coverPlaces σ st v a, y.covers x = true
@@ -386,7 +404,7 @@ structure Alive (σ : StateSetting) (st : State σ) (v : SValuation) (a : Arriva
     σ.refValid a.history p.root = true → a.capture d = some h → st.tyOf ver = some ty →
     ∀ x ∈ h.typedPlaces ty, Placed σ a.store A x ∧ (Wordlike σ a.store A x.1 → d.writes = [])
   held : ∀ r ver p, (r, ver) ∈ st.roots → a.place r = some p → σ.refValid a.history p.root = true →
-    Tracked σ st v a.store A ver
+    track ver
   refers : ∀ r ver t, (r, ver) ∈ st.roots → st.tyOf ver = some t → (σ.referent t).isSome = true →
     st.placesKnown ver = true → ∀ w, contentIn (evalAll σ v st) ver ≠ some (.owned w)
   clean : ∀ r ver t, (r, ver) ∈ st.roots →
@@ -398,6 +416,9 @@ structure Alive (σ : StateSetting) (st : State σ) (v : SValuation) (a : Arriva
     (σ.referent t).isSome = true → (r', ver') ∈ st.roots → (st.formal? r').isSome = true → a.place r = some p →
     a.place r' = some p' → p.root ≠ p'.root
   filled : ∀ r ver, (r, ver) ∈ st.roots → Present σ st v ver
+
+abbrev Alive (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ) (A : Place → σ.Ty → Prop) :=
+  AliveWith σ st v a A (Tracked σ st v a.store A)
 
 /-- What a path selects from what a reference holds is a place steps lead to from one it
 selects. -/
@@ -436,7 +457,7 @@ theorem ownedAt_some {s : Store} {p : Place} {w : Owned} (h : s.get? p = some (.
 
 /-- The place a write names is one steps of types lead to. -/
 theorem write_led {st : State σ} (wf : st.WellFormed = true) {a : ArrivalAt σ} {v : SValuation}
-    {A : Place → σ.Ty → Prop} (alive : Alive σ st v a A) (covers : CoversUnder σ st a v) {root ver : String}
+    {A : Place → σ.Ty → Prop} {track : String → Prop} (alive : AliveWith σ st v a A track) (covers : CoversUnder σ st a v) {root ver : String}
     {place : SPath} {w : WriteKind} (formed : (Act.write root place w ver).formedIn st = true)
     (valid : formalValid st a root = true) {p : Place} (under : placeUnder σ st v root place = some p)
     (attributed : attributedWrite st a root p true = true) (alike : leadsAlike σ st v a root place = true) :
@@ -526,7 +547,7 @@ theorem write_led {st : State σ} (wf : st.WellFormed = true) {a : ArrivalAt σ}
       y mem
     rcases spot with one | one
     · exact ⟨el, y.1, y.2, one, led⟩
-    · exact absurd (word one) writes
+    · exact absurd (word one.beside) writes
 
 end HeldReferences
 end DescribeProof

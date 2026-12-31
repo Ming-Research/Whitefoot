@@ -1,8 +1,10 @@
-import Whitefoot.BodyPositions
-import Whitefoot.RowReasons
-import Whitefoot.SourceRowsProof
-import Whitefoot.SourceViews
-import Whitefoot.SyntaxProof.ReferentOperand
+module
+
+public import Whitefoot.BodyPositions
+public import Whitefoot.RowReasons
+public import Whitefoot.SourceRowsProof
+public import Whitefoot.SourceViews
+public import Whitefoot.SyntaxProof.ReferentOperand
 
 /-!
 # A guard of an accepted source only reads
@@ -20,6 +22,9 @@ same matches as the proof in `SyntaxProof/ReferentOperand.lean`, and Lean
 generates the lemmas of a split under one name in each file, so this file
 imports that one.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -88,6 +93,11 @@ private theorem reads_run {sub? : Option Subscript} {base lo hi : Held} {k : Hel
     | exact hk _
     | (apply OnlyReads.read; intro)
     | split
+
+private theorem reads_descriptor {d : DescriptorBorrow} {q : KeyedPlace} {i : Held}
+    {k : Held → Row P} (hk : ∀ h, OnlyReads (k h)) : OnlyReads (withDescriptor d q i k) := by
+  unfold withDescriptor
+  repeat' first | exact reads_run hk | exact .outside _ (by decide +kernel) | (apply OnlyReads.read; intro) | split
 
 private theorem reads_count {k : Held → Row P} (hk : ∀ h, OnlyReads (k h)) (h : Held) :
     OnlyReads (withCount k h) := by
@@ -230,9 +240,24 @@ private theorem reads_operands (prm : RowParams) (src : Source) (act : ActId) (s
         | none =>
           have ok := safe
           simp only [atomKeepsStore, kids, found] at ok
-          have both := Bool.and_eq_true_iff.mp ok
+          have both := Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp ok).1
           have keeps := Bool.and_eq_true_iff.mp both.1
-          have whole := place p (fun q => k q.borrowed) keeps.1 fun q => hk q.borrowed
+          have singlePlace := place p (fun q => k q.borrowed) keeps.1 fun q => hk q.borrowed
+          have whole : OnlyReads (match descriptorBorrow? (prm.storage src) p with
+              | some d => withPlace prm src act scope n d.base fun q =>
+                match d.index with
+                | some a => withAtom prm src act scope n a fun h => withDescriptor d q h k
+                | none => withDescriptor d q (.owned (.int 64 false 0)) k
+              | none => withPlace prm src act scope n p fun q => k q.borrowed) := by
+            cases desc : descriptorBorrow? (prm.storage src) p with
+            | none => exact singlePlace
+            | some d =>
+              dsimp only
+              have ok := keeps_descriptor kids found desc safe
+              refine place d.base _ ok.1 fun q => ?_
+              cases ei : d.index with
+              | some i => exact atom i _ (ok.2 _ ei) fun _ => reads_descriptor hk
+              | none => exact reads_descriptor hk
           dsimp only
           cases chosen : entriesBorrow? (prm.key src) p with
           | some ends =>

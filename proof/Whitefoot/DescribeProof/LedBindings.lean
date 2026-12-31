@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.LedArms
+module
+
+public import Whitefoot.DescribeProof.LedArms
 
 /-!
 # Offset sources when a statement binds several values (#2191)
@@ -7,6 +9,9 @@ Destructuring evaluates the place once for all the fields. Its reads
 use that same prefix. The payload of an outcome and the fields of a
 result tuple are read from local binders.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.LedAlike
 

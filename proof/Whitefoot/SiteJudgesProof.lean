@@ -1,9 +1,14 @@
-import Whitefoot.SiteJudges
-import Whitefoot.SiteTypesProof
-import Whitefoot.SiteHeldProof
-import Whitefoot.SourceHandles
+module
+
+public import Whitefoot.SiteJudges
+public import Whitefoot.SiteTypesProof
+public import Whitefoot.SiteHeldProof
+public import Whitefoot.SourceHandles
 
 /-! # What a named step of a source certificate reads -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -93,10 +98,10 @@ theorem collision {name : String} {args : List Term} {a b : NamedFact}
   simp only [lookupNamed, lexical, typed]
 
 /-- A failed formation remains a failure. Filtering active instances
-retains the original indices and leaves the written-body checks enabled. -/
+retains the original indices and the distinction between an instance and its template. -/
 theorem judge_formation {R : SoloReader src}
     {j : StepJudge} (got : l.judge prm src R = some j) :
-    j.written = true ∧ ∃ reader st, R (l.pair.key false) = some reader ∧
+    j.written = (!prm.concrete l.f.name) ∧ ∃ reader st, R (l.pair.key false) = some reader ∧
       l.stateWith prm src reader = some st ∧ ∀ steps,
         j.form steps = (formSteps (l.settingWith prm src reader) (l.scope prm src) steps).map
           (fun ss => ss.filter fun s => !inactiveStep src (SiteTypes.read src) (l.scope prm src) s) := by
@@ -104,7 +109,10 @@ theorem judge_formation {R : SoloReader src}
   obtain ⟨reader, hr, got⟩ := Option.bind_eq_some_iff.mp got
   obtain ⟨st, hs, got⟩ := Option.bind_eq_some_iff.mp got
   cases got
-  exact ⟨rfl, reader, st, hr, hs, fun _ => rfl⟩
+  refine ⟨?_, reader, st, hr, hs, fun _ => rfl⟩
+  change (l.scope prm src).concrete.isNone = _
+  simp only [scope]
+  cases prm.concrete l.f.name <;> rfl
 
 /-- Both the step state and each access comparison pass through this
 check after merging. Every captured read must still have its version. -/

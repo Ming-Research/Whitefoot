@@ -1,11 +1,16 @@
-import Whitefoot.FormedRows.Begin
-import Whitefoot.FormedRows.Discard
+module
+
+public import Whitefoot.FormedRows.Begin
+public import Whitefoot.FormedRows.Discard
 
 /-! # From the statement at a position to all its rows
 
 The source's position supplies the fuel and the following edge. Saving
 operands changes the statement and the scope, but preserves both facts.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormedRows
 
@@ -15,7 +20,7 @@ open DescribeProof.RootTypes (node_of)
 variable {prm : RowParams} {src : Source} {f : SourceFn} {pos : SPos} {ph : Nat}
   {pi : PosInfo} {tail : Prop} {act : ActId}
 
-private structure Prepared (prm : RowParams) (src : Source) (f : SourceFn) (pos : SPos)
+structure Prepared (prm : RowParams) (src : Source) (f : SourceFn) (pos : SPos)
     (pi : PosInfo) (tail : Prop) : Prop where
   original : ∀ e ∈ rowExprs pi.stmt, Original pi.fuel e
   run : ∀ (scope : List (String × String)) (ph : Nat), Phase prm src f pos ph → ∀ act,

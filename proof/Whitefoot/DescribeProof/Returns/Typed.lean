@@ -1,12 +1,14 @@
-import Whitefoot.DescribeProof.BodyKept
-import Whitefoot.DescribeProof.ClauseReads.PassedTyped
-import Whitefoot.DescribeProof.Returns.Arrival
-import Whitefoot.DescribeProof.Returns.Covering
-import Whitefoot.DescribeProof.Returns.TypedStore
-import Whitefoot.DescribeProof.Returns.Written
-import Whitefoot.DescribeProof.Returns.WrittenArguments
-import Whitefoot.DescribeProof.Returns.Supplied
-import Whitefoot.StateProof.Follows
+module
+
+public import Whitefoot.DescribeProof.BodyKept
+public import Whitefoot.DescribeProof.ClauseReads.PassedTyped
+public import Whitefoot.DescribeProof.Returns.Arrival
+public import Whitefoot.DescribeProof.Returns.Covering
+public import Whitefoot.DescribeProof.Returns.TypedStore
+public import Whitefoot.DescribeProof.Returns.Written
+public import Whitefoot.DescribeProof.Returns.WrittenArguments
+public import Whitefoot.DescribeProof.Returns.Supplied
+public import Whitefoot.StateProof.Follows
 
 /-!
 # The store a body call leaves holds values of its types
@@ -18,6 +20,9 @@ the parameter's referent type at the call and at the callee's end
 argument's target names, so the whole root holds a value of its type
 (`store_typed`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 
@@ -154,10 +159,11 @@ theorem passed_part (h : DescribePremises w permits src env start received) (cov
     (roots : ∀ p ∈ heldPlaces v, KeptRoot s under.holding k.act p.root ∧
       ∀ d ∈ dests, store.get? d = none → d.overlaps p = false) :
     ReferentThere (R.setting src) a1.store rty v ∧ ∀ y ∈ v.typedPlaces rty, Part a1.store a2.store y := by
+  obtain ⟨counted, t, ts, own, targets, fits, _, shapes⟩ :=
+    written_passed h (acceptedCodeFormed R src h.accepts h.reads) free so.execution
+      (ClauseReads.direct_before (h.lands free so.execution) covered so) row into state ends writes param referent given
   exact part_of_fit (under := under) (k := k) (s := s) (a1 := a1) (a2 := a2) h.static stores kept
-    (written_passed h (acceptedCodeFormed R src h.accepts h.reads) free so.execution
-      (ClauseReads.direct_before (h.lands free so.execution) covered so) row into state ends writes param referent given)
-    roots
+    ⟨counted, t, ts, own, targets, fits, shapes⟩ roots
 
 /-- The acts that evaluate a call's arguments are formed in the state they start from. -/
 theorem arguments_formed (h : DescribePremises w permits src env start received)

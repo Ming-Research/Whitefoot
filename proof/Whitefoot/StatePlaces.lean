@@ -1,5 +1,7 @@
-import Whitefoot.Delivery
-import Whitefoot.StateTypes
+module
+
+public import Whitefoot.Delivery
+public import Whitefoot.StateTypes
 
 /-!
 # The rows and a reading's setting select the same places
@@ -22,6 +24,9 @@ rows ask for a field, an arm's variant, a subscript cell and a measure by
 where the source writes it, and the reader answers by the type there, so one
 name may stand at different places of two types.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -272,6 +277,16 @@ A step keeps its bracket, by which the source tells it from every other. -/
 def HeldCells (prm : RowParams) (src : Source) (f : SourceFn) : Prop :=
   ∀ pos ∈ fnPositions f, ∀ row ∈ heldRows prm src f pos, row.2.SameCells prm src
 
+/-- A descriptor is read from the owner, before the final selector.
+Its subscript translates element offsets after the extent is known.
+A segment number itself has no individual slot. -/
+def DescriptorCellsRead (src : Source) (prm : RowParams) (sp : SourceStateParams σ) : Prop :=
+  ∀ f ∈ src.fns, ∀ x ∈ typedExprs f, ∀ p d, borrowedOutright x.2 = some p →
+    descriptorBorrow? (prm.storage src) p = some d →
+    ∃ t tc, sp.exprTy f x.1 (placeExpr d.base) = some t ∧ σ.rangeCells = some tc ∧
+      prm.storage src d.base = some (tc.selectorCells t) ∧
+      (d.selector = .segment → p.kids.getLast?.bind (prm.subscript src) = none)
+
 /-- The rows and the setting select the same places.
 
 - `places`: under the types `TypesRead` gives a function's bindings, each
@@ -302,6 +317,7 @@ structure PlacesRead (src : Source) (prm : RowParams) (sp : SourceStateParams σ
   places : ∀ f ∈ src.fns, ∃ (rootTy : String → Option σ.Ty) (pageTy : σ.Ty → Option σ.Ty),
     PageTypes pageTy ∧ AllGiven (typeEquations prm sp src f rootTy pageTy) ∧
     ∀ x ∈ typedExprs f, ∀ p, x.2 = placeExpr p → PlaceSelects prm src f rootTy x.1 p
+  descriptors : DescriptorCellsRead src prm sp
   heldCells : ∀ f ∈ src.fns, HeldCells prm src f
   keys : ∀ f ∈ src.fns, ∀ x ∈ typedExprs f, ∀ p, x.2 = placeExpr p → ∀ s ∈ p.kids, KeyOperand prm src sp f x.1 s
   sets : ∀ f ∈ src.fns, ∀ x ∈ typedExprs f, ∀ p, x.2 = placeExpr p → ∀ (above : List Tree) (s next : Tree)

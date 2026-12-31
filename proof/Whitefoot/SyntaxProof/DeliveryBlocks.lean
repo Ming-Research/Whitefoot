@@ -1,5 +1,7 @@
-import Whitefoot.SyntaxProof.DeliveryShape
-import Whitefoot.SyntaxProof.DeliveryWalk
+module
+
+public import Whitefoot.SyntaxProof.DeliveryShape
+public import Whitefoot.SyntaxProof.DeliveryWalk
 
 /-!
 # What the two judgments agree on, statement by statement and block by block
@@ -13,6 +15,9 @@ or in none and inside the loops it names (`PInv`). A block agrees where each
 statement before its last reaches its end, which FN-11's reachability and the
 place of deliveries give.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

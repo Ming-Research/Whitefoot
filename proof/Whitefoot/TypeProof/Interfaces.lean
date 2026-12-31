@@ -1,11 +1,16 @@
-import Whitefoot.ExpansionLimit
-import Whitefoot.TypeProof.EntryChecks
+module
+
+public import Whitefoot.ExpansionLimit
+public import Whitefoot.TypeProof.EntryChecks
 
 /-! # Chapter 6 on a module's own records and reachable interfaces
 
 The comparison of arbitrary inputs, entry replacement and recovery of
 the source program's reports have different hypotheses. Only recovery
 requires a successful unit check. -/
+
+@[expose] public section
+
 
 namespace Kernel
 

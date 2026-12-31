@@ -1,7 +1,9 @@
-import Whitefoot.StateStatements
-import Whitefoot.RelSubstitution
-import Whitefoot.OwnProofs.Store
-import Whitefoot.PartUpdates
+module
+
+public import Whitefoot.StateStatements
+public import Whitefoot.RelSubstitution
+public import Whitefoot.OwnProofs.Store
+public import Whitefoot.PartUpdates
 
 /-!
 # What part L8's proof pieces share
@@ -53,6 +55,9 @@ pieces of the proofs".
 - `DerivesSound` gives part L7's `DerivationSound` of the derivation whose
   states pair a state with the reads held (`derivesSound_derivationSound`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

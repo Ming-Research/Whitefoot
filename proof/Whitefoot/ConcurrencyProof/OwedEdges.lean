@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.OwedJoins
-import Whitefoot.BodyPositions
+module
+
+public import Whitefoot.ConcurrencyProof.OwedJoins
+public import Whitefoot.BodyPositions
 
 /-!
 # An edge that leaves a block leaves no call unjoined
@@ -13,6 +15,9 @@ the initializer it goes to does (`loop_owed`, `init_owed`). A walk past a
 statement inside an atomic block stays in the block or arrives at its end
 (`resume_stays`), so no join lies on the way out of one.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.OwedJoins
 

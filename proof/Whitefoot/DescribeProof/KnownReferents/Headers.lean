@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.KnownReferents.AtomicSyntax
-import Whitefoot.DescribeProof.KnownReferents.Atomic
+module
+
+public import Whitefoot.DescribeProof.KnownReferents.AtomicSyntax
+public import Whitefoot.DescribeProof.KnownReferents.Atomic
 
 /-!
 # The preheader of a counted loop and the opening of an atomic block (part L8, #2193)
@@ -7,6 +9,9 @@ import Whitefoot.DescribeProof.KnownReferents.Atomic
 Neither statement moves a part. Bounds and handles are evaluated in
 the original scope. The guard uses the bindings just declared.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.KnownReferents
 
@@ -16,19 +21,21 @@ variable {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateP
   {consts : List (String × Owned)} {f : SourceFn} {q : SPos} {m : PartMove} {rd : ActReads σ}
   {s s0 fb g a : Tree} {x : String} {fuel : Nat} {acts : List (Act σ)} {tag : Nat → String → String}
 
-theorem handle_walks {F : Fixes} {A : Tree → Prop} (I : Inputs F rd A) :
+theorem handle_walks {inner : List (String × String)} {F : Fixes} {A : Tree → Prop} (I : Inputs F rd A) :
     ∀ l : List (Tree × Nat), (∀ t ∈ l, PathInput F rd A true t.1) →
-      ∀ as_, handleReads rd fuel tag l = some as_ → Walks F as_
+      ∀ as_, handleReads inner rd fuel tag l = some as_ → Walks F as_
   | [], _, _, h => by rw [handleReads] at h; cases h; exact .nil
   | (t, i) :: rest, all, _, h => by
     rw [handleReads] at h
     obtain ⟨⟨_, _⟩, made, h⟩ := Option.bind_eq_some_iff.1 h
     dsimp only at h
     split at h
-    · obtain ⟨_, tail, h⟩ := Option.bind_eq_some_iff.1 h
-      cases h
+    · obtain ⟨_, hr, restRead⟩ := Option.bind_eq_some_iff.mp h
+      obtain ⟨_, tail, eq⟩ := Option.bind_eq_some_iff.mp restRead
+      cases eq
       have w := (evaluations I fuel).place _ _ (all _ List.mem_cons_self) _ made
-      exact w.1.append (.calm trivial (handle_walks I rest (fun y hy => all y (List.mem_cons_of_mem _ hy)) _ tail))
+      exact w.1.append (.calm (reading_calm _ _ _ hr)
+        (handle_walks I rest (fun y hy => all y (List.mem_cons_of_mem _ hy)) _ tail))
     · cases h
 
 variable (reads : StateReading src prm sp consts) (hf : f ∈ src.fns)
@@ -64,8 +71,8 @@ theorem counted_atom (b : Back s0 m s) (is : s.prod = "for_stmt")
   exact stmt_seen reads hf hs (by rw [original]; decide) (by rw [original]; decide)
     (own.kid R inside (by rw [kind]; decide))
 
-theorem atomic_handles (is : s0.stmt.prod = "atomic_stmt")
-    (made : handleReads (scopeReads prm sp src f q) fuel tag ((atomicTargets s0.stmt).map (·.2)).zipIdx = some acts) :
+theorem atomic_handles {inner : List (String × String)} (is : s0.stmt.prod = "atomic_stmt")
+    (made : handleReads inner (scopeReads prm sp src f q) fuel tag ((atomicTargets s0.stmt).map (·.2)).zipIdx = some acts) :
     Walks (sourceFixes sp f) acts := by
   have names := scope_names reads hf q
   refine handle_walks (source_inputs reads hf names) _ ?_ _ made

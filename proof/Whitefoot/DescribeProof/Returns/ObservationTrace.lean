@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Returns.ObservationCalls
-import Whitefoot.DescribeProof.Returns.ObservationEdges
-import Whitefoot.DescribeProof.ReferentVersions.RunCases
+module
+
+public import Whitefoot.DescribeProof.Returns.ObservationCalls
+public import Whitefoot.DescribeProof.Returns.ObservationEdges
+public import Whitefoot.DescribeProof.ReferentVersions.RunCases
 
 /-!
 # Read cuts along an activation
@@ -8,6 +10,9 @@ import Whitefoot.DescribeProof.ReferentVersions.RunCases
 A settlement preserves each capture. For completed calls the table
 operand fact is required only on the earlier trace under consideration.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

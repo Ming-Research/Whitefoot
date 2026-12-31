@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Formed.Inputs
-import Whitefoot.DescribeProof.Forms.Points
-import Whitefoot.DescribeProof.SiteEdges
+module
+
+public import Whitefoot.DescribeProof.Formed.Inputs
+public import Whitefoot.DescribeProof.Forms.Points
+public import Whitefoot.DescribeProof.SiteEdges
 
 /-!
 # The points an edge passes once its acts are made (part L8, #2024)
@@ -12,6 +14,9 @@ those transfers makes an act, so an arrival goes along them as it is
 (`Onward`), and the join's input is the one the edge's source names
 (`SrcCode.preds`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Formed
 

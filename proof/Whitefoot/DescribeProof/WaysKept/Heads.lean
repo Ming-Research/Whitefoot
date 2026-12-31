@@ -1,6 +1,8 @@
-import Whitefoot.OwnProofs.RowKept
-import Whitefoot.RowPrefix
-import Whitefoot.LedPlaces
+module
+
+public import Whitefoot.OwnProofs.RowKept
+public import Whitefoot.RowPrefix
+public import Whitefoot.LedPlaces
 
 /-! # What a step keeps above a place it does not write
 
@@ -15,6 +17,9 @@ of a place ends every reference to the place [REF-2]; the heads above a place
 that no event ended are therefore the ones they were (`Path.above`), and so are
 those above each place a reference refers to that is still valid
 (`Path.valid`). -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -72,7 +77,7 @@ structure Path (m n : Machine P) : Prop where
   numbered : ∀ act ∈ n.store.acts, act ∈ m.store.acts ∨ ¬ Allocated m act
   grow : ∀ act, Allocated m act → Allocated n act
   edits : ∀ r, (∀ act name, r = .binding act name → act ∈ m.store.acts ∧ act ∈ n.store.acts) →
-    Edits (WrittenAt (stepEvents m n)) r m.store n.store
+    Edits (FrameStep.WrittenAt (stepEvents m n)) r m.store n.store
 
 theorem Path.refl (m : Machine P) : Path m m :=
   ⟨List.prefix_refl _, fun _ ha => .inl ha, fun _ al => al, fun _ _ => .refl⟩

@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.ReferencesSelect.Leads
-import Whitefoot.DescribeProof.ReferentVersions.Writes
+module
+
+public import Whitefoot.DescribeProof.ReferencesSelect.Leads
+public import Whitefoot.DescribeProof.ReferentVersions.Writes
 
 /-!
 # Complete values at call and loop cuts (#2199, #2240)
@@ -8,6 +10,9 @@ The physical edits can be smaller than a typed part. In particular a
 window can acquire an element and a length in separate edits. Compare
 the completed window with the input before replacing it in its parent.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.EdgeBegins
-import Whitefoot.DescribeProof.FormalsApart
-import Whitefoot.DescribeProof.Transfers
-import Whitefoot.RowActsStatements
+module
+
+public import Whitefoot.DescribeProof.EdgeBegins
+public import Whitefoot.DescribeProof.FormalsApart
+public import Whitefoot.DescribeProof.Transfers
+public import Whitefoot.RowActsStatements
 
 /-!
 # The versions follow the store after each write (part L8, #2010)
@@ -13,6 +15,9 @@ it, whichever arrival the act leaves. What that asks of the activation's own
 bindings, that a write at one reaches no referent, is
 `FormalsApart.Separate.beside`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

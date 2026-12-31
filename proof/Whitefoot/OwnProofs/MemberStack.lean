@@ -1,4 +1,6 @@
-import Whitefoot.OwnProofs.MemberRows
+module
+
+public import Whitefoot.OwnProofs.MemberRows
 
 /-!
 # The stack seen by the ownership induction
@@ -8,6 +10,9 @@ belong to the one frame that speaks for the activation. The member supplies
 the point and origin. Keeping the queued frames in the point lets the
 valuation recover the machine's exact stack, including in a called function.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.InOrder
 

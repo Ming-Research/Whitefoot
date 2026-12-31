@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Forms.Taken
-import Whitefoot.DescribeProof.History
+module
+
+public import Whitefoot.DescribeProof.Forms.Taken
+public import Whitefoot.DescribeProof.History
 
 /-!
 # A root that no reference selects a place of (part L8, #2025)
@@ -13,6 +15,9 @@ as valid as it was (`valid_access_apart`), and so do a row's records there
 references into it, and then none of them is valid (`Unselected`), which is all
 that a leaving asks.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -58,6 +63,14 @@ root `x`, or has its range base or a selecting key set there. -/
 def Unselected (t : History) (x : Root) : Prop :=
   ∀ (b : Root) (i : Nat) (ts : List Place) (base : RefSupport), lastBind t b = some (i, ts, base) →
     refValid t b = true → ∀ q, q ∈ ts ∨ q ∈ base.places → q.root ≠ x
+
+/-- No valid reference in a binding of the activation selects a place of the
+root `x`, or has its range base or a selecting key set there. -/
+def OwnUnselected (t : History) (act : ActId) (x : Root) : Prop :=
+  ∀ (y : String) (i : Nat) (ts : List Place) (base : RefSupport), lastBind t (.binding act y) = some (i, ts, base) →
+    refValid t (.binding act y) = true → ∀ q, q ∈ ts ∨ q ∈ base.places → q.root ≠ x
+
+theorem Unselected.own (un : Unselected t x) {act : ActId} : OwnUnselected t act x := fun y => un (.binding act y)
 
 /-- What no reference refers to, no valid one does. -/
 theorem Unreferred.unselected (un : Unreferred t x) : Unselected t x := by

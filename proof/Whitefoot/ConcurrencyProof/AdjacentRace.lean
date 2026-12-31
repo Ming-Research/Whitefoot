@@ -1,4 +1,6 @@
-import Whitefoot.RaceByEvents
+module
+
+public import Whitefoot.RaceByEvents
 
 /-!
 # A race of two neighbouring runs of events
@@ -13,6 +15,9 @@ link that crosses from the first step to the second (`crossing`).
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over L1's traces.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.AdjacentRace
 

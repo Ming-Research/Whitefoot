@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Expressions.Borrows
-import Whitefoot.DescribeProof.Forms.ObjectRows
-import Whitefoot.DescribeProof.StartsPrecede
+module
+
+public import Whitefoot.DescribeProof.Expressions.DescriptorCuts
+public import Whitefoot.DescribeProof.Forms.ObjectRows
+public import Whitefoot.DescribeProof.StartsPrecede
 
 /-!
 # The arguments of a started call (part L8, #2123)
@@ -12,6 +14,9 @@ acts of the later arguments place no root, so they change no name's content
 (`rootless_kept`). A start is formed only where each name is a value's, so the
 content is the same under every valuation the last act admits (`start_gives`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -105,7 +110,18 @@ theorem borrow_typed {rd : ActReads σ} {fuel : Nat} {name x : String} {a : Tree
         rw [State.applyAll_append]
         exact ⟨ty, target, RootTypes.value_entries last.2.1, refers⟩
       | none =>
-        obtain ⟨named, as, at_, ty, form, _, _, forming, rfl⟩ := atomActs_borrow none_ chosen gives
+        cases sel : rd.descriptorFor p with
+        | some d =>
+          obtain ⟨named, as, _, ty, _, _, _, _, _, _, _, _, rfl⟩ := atomActs_descriptor none_ chosen sel gives
+          subst named
+          rw [actsFormed_append, Bool.and_eq_true] at formed
+          obtain ⟨r,ref⟩ := descriptor_refers formed.2
+          have last := formed.2
+          simp only [descriptorActs, State.actsFormed, Bool.and_eq_true] at last
+          rw [State.applyAll_append]
+          exact ⟨ty,r,RootTypes.value_formRange last.2.1,ref⟩
+        | none =>
+        obtain ⟨named, as, at_, ty, form, _, _, forming, rfl⟩ := atomActs_borrow none_ chosen sel gives
         subst named
         rw [actsFormed_append, Bool.and_eq_true] at formed
         have one := formed.2

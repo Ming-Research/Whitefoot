@@ -1,6 +1,8 @@
-import Whitefoot.TypeProof.ExpansionRuns
-import Whitefoot.TypeProof.InputCalls
-import Whitefoot.TypeProof.RecursionGraph
+module
+
+public import Whitefoot.TypeProof.ExpansionRuns
+public import Whitefoot.TypeProof.InputCalls
+public import Whitefoot.TypeProof.RecursionGraph
 
 /-! # FN-6's readers on a module's restricted input (#1561)
 
@@ -12,6 +14,9 @@ program as in the original. `FullArguments.read` is the fuel-free relation
 `Expands` (`FullArguments.reads`), which carries over between a scope and
 its reading in the other program (`ReadPair`) token by token, since every
 token a kept declaration writes is covered in its record. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ModuleInput
 

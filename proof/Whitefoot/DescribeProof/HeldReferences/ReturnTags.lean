@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.HeldReferences.Alive
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.Alive
 
 /-!
 # Paths that survive a call
@@ -8,6 +10,9 @@ out a new typed place below a word, follow the new path just until
 it enters the word. This works even for a slot step that crosses
 several physical path components at once.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HeldReferences
 
@@ -62,11 +67,11 @@ theorem placed_return {x : Place × σ.Ty} (same : TagsAbove s t x.1) (was : Pla
     have off := w x.1 x.2 ⟨_, _, ⟨one, same⟩, ledFrom_self t _ _⟩
     rw [covers_self] at off
     cases off
-  refine ⟨.inr ?_, fun _ => word⟩
+  refine ⟨.inr (word.map fun x up one => ?_), fun _ => word.beside⟩
   rintro y ty ⟨u, tu, hu, q, rfl, way⟩
   refine Bool.eq_false_iff.2 fun over => ?_
-  obtain ⟨z, tz, path, hz⟩ := reached_prefix same way u rfl over
-  exact absurd hz (by rw [word z tz ⟨u, tu, hu.1, path⟩]; decide)
+  obtain ⟨z, tz, path, hz⟩ := reached_prefix (same.upper up) way u rfl over
+  exact absurd hz (by rw [one z tz ⟨u, tu, hu.1, path⟩]; decide)
 
 theorem settled_return {S : State σ} {v : SValuation} {tg : RefTarget} {h : Held} {ty : σ.Ty}
     (was : Settled σ S v s A tg h ty) (now : targetAt σ S v t tg h ty = true)

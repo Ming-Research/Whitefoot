@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.Forms.AsideParts
-import Whitefoot.DescribeProof.Forms.PlaceMatched
-import Whitefoot.DescribeProof.Forms.PlainTrees
-import Whitefoot.DescribeProof.RootTypes.Operands
-import Whitefoot.DescribeProof.RootTypes.Roots
+module
+
+public import Whitefoot.DescribeProof.Forms.AsideParts
+public import Whitefoot.DescribeProof.Forms.PlaceMatched
+public import Whitefoot.DescribeProof.Forms.PlainTrees
+public import Whitefoot.DescribeProof.RootTypes.Operands
+public import Whitefoot.DescribeProof.RootTypes.Roots
 
 /-!
 # The trees of a match (part L8, #2122)
@@ -14,6 +16,9 @@ the scrutinee each arm is read as the rows read it (`arms_read`) and selects a
 value by what its pattern says (`arms_fit`). A value of a type holds each part a
 step leads to (`value_full`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -217,8 +222,8 @@ theorem arms_fit (laws : StateLaws σ) (v : Owned) (typed : σ.typed v ty = true
     rfl
   other a there t rest kids word := by
     obtain ⟨_, _, derived⟩ := arm_derived reads hf stands self there
-    have shaped : t.shaped = true := (derived.kid (k := .leaf t) (by rw [kids]; exact List.mem_cons_self)).self
-    rw [RootTypes.shaped_text else_formed shaped word]
+    have readable : t.readable = true := (derived.kid (k := .leaf t) (by rw [kids]; exact List.mem_cons_self)).self
+    rw [RootTypes.readable_text else_formed (by decide) readable word]
     decide
 
 end Arms

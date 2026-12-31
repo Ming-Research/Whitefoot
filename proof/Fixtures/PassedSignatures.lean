@@ -28,7 +28,7 @@ variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgr
   {start : EntryStart} {received : start.Formed}
 
 def copied (w : Witness R) (fn x : String) : Witness (shadow R fn x) :=
-  ⟨w.nodeOf, w.views, w.inMember, w.memberEnd, w.ownVal, w.callVal, w.targets, w.variantOf, w.okTag,
+  ⟨w.nodeOf, w.views, w.inMember, w.memberEnd, w.keyOrigins, w.ownVal, w.callVal, w.targets, w.variantOf, w.okTag,
     w.errTag, w.types, w.atLaunch⟩
 
 structure SourceOnly (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart) : Prop where
@@ -199,9 +199,15 @@ private theorem traced (only : SourceOnly R src env start) (h : R.Traced src s a
   | returned _ _ _ _ _ _ _ _ _ _ _ ret ended ih =>
     refine .returned _ _ _ _ _ _ _ _ _ _ ih ret ?_
     obtain ⟨now, prior, made, earlier, g, strand, store, events, c, atEnd, params, suf, row, point,
-      read, ends, args, left⟩ := ended
+      read, ends, args, leaves, body, host⟩ := ended
     refine ⟨now, prior, made, earlier, g, strand, store, events, c, atEnd, params, suf,
-      ⟨row.before, row.ready, row.own, row.last, row.running, row.row⟩, point, read, ?_, args, left⟩
+      ⟨row.before, row.ready, row.own, row.last, row.running, row.row⟩, point, read, ?_, args, leaves,
+      fun entry passed dests resume eq => ⟨(body entry passed dests resume eq).1, ?_⟩, host⟩
+    case refine_2 =>
+      obtain ⟨top, rs, callee, same⟩ := (body entry passed dests resume eq).2
+      obtain ⟨under, n, later, below, callers, fr, rest⟩ := callee.returns
+      exact ⟨top, rs, ⟨under, n, later, below, callers,
+        ⟨fr.before, fr.ready, fr.last, fr.running, fr.row⟩, rest⟩, same⟩
     cases ends with
     | body _ _ _ _ f rs returned bound =>
       obtain ⟨under, n, later, below, callers, fr, rest⟩ := returned.returns

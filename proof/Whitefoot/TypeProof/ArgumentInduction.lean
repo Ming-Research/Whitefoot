@@ -1,11 +1,16 @@
-import Whitefoot.TypeProof.ArgumentCallables
-import Whitefoot.TypeProof.BindingApplications
+module
+
+public import Whitefoot.TypeProof.ArgumentCallables
+public import Whitefoot.TypeProof.BindingApplications
 
 /-! # Expansion in the declaring scope of every binding
 
 The induction is on references. At each reference we quantify over the
 actual records in its module, so no uniqueness of an arbitrary file
 or equality of declarations with the same spelling is required. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ArgumentExpansion
 
@@ -72,7 +77,7 @@ theorem Checked.supplier (h : Checked u sc) (reports : ApplicationReportChecks)
 
 /-- Only after construction of the complete body do we use the checker's
 application projection to justify publication of its interface. -/
-private theorem Supplied.application {src : NameScope} {zs : List Argument}
+theorem Supplied.application {src : NameScope} {zs : List Argument}
     (body : Supplied src zs) (loc : scopeOf sc r b = some src) :
     ∃ app memo, (bindingShapes (FullArguments.bound sc.p) sc r b).run [] = .ok (app, memo) := by
   have decl : src.d = b := by
@@ -107,7 +112,7 @@ theorem Checked.can_enter (h : Checked u sc) (reports : ApplicationReportChecks)
     (prior path mem ref decl group)
   exact ⟨zs, FullArguments.binding_expands group loc done.body⟩
 
-private theorem Checked.binding_step (h : Checked u sc) (kind : sc.d.kind = .binding)
+theorem Checked.binding_step (h : Checked u sc) (kind : sc.d.kind = .binding)
     (list : BindingList sc.d s ws) (token : WTok.name q 0 ∈ ws.flatten)
     (target : groupTarget sc none s q = some (.binding r b)) :
     BindingStep sc.pr sc.l3 sc.p (.decl sc.m sc.d.name) r := by

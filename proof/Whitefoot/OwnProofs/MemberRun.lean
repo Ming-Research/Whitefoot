@@ -1,4 +1,6 @@
-import Whitefoot.OwnProofs.MemberEnter
+module
+
+public import Whitefoot.OwnProofs.MemberEnter
 
 /-!
 # An execution in order as a run of the induction
@@ -7,6 +9,9 @@ Where the rows of an execution pass the check of the reading in order, its path
 to a machine that has taken no site is a run of the induction: every step is a
 step of the run, but a launch and a member's return, which are pieces.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.InOrder
 

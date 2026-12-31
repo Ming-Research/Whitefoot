@@ -1,8 +1,13 @@
-import Whitefoot.DescribeProof.MeasureCuts
-import Whitefoot.DescribeProof.ReferentVersions.Trace
-import Whitefoot.DescribeProof.EntryWay
+module
+
+public import Whitefoot.DescribeProof.MeasureCuts
+public import Whitefoot.DescribeProof.ReferentVersions.Trace
+public import Whitefoot.DescribeProof.EntryWay
 
 /-! # Version reads on a prefix of an activation -/
+
+@[expose] public section
+
 
 namespace Kernel
 open ReferentVersions

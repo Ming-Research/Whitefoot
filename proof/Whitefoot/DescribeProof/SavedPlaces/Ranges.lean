@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.SavedPlaces.Direct
+module
+
+public import Whitefoot.DescribeProof.SavedPlaces.Direct
 
 /-!
 # A run of a root's path or of a referent [REF-4]
@@ -10,6 +12,9 @@ slots (`Fixtures/OlderVersionRuns.lean`), so the act asks that it has those of t
 already. Its target there inherits neither the parent's join inputs nor its header
 choice, and `Act.formedIn` asks that the parent has none.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.SavedPlaces
 
@@ -235,8 +240,13 @@ theorem formRange_names (laws : StateLaws σ) (params : FormalTypes S) (name len
     have valid : S.holdersOf ref ≠ [] → heldReferenceValid S a v ref = true := fun held =>
       rangeAt_parent ranged rfl canon held
     obtain ⟨A, al, follows⟩ := lasts
-    have tracked := HeldReferences.divided laws wf kept cover al (fun x hx => (follows x hx).2) (ref := ref) List.mem_cons_self valid
-    obtain ⟨u, memU, one, _⟩ := tracked_target wf isRef known tracked content typed0 refers
+    have track := numbers_divided laws wf kept cover al (fun x hx => (follows x hx).2) (ref := ref) List.mem_cons_self valid
+    have tracked : Tracked σ S v a.store A (S.canon ref) := by
+      rcases track with ⟨ok, _⟩ | ⟨_, _, val, _⟩
+      · exact ok
+      rw [content] at val
+      cases val
+    obtain ⟨u, memU, one, settled⟩ := tracked_target wf isRef known tracked content typed0 refers
     have alike := List.all_eq_true.1 each u memU
     simp only [Bool.and_eq_true, beq_iff_eq] at alike
     obtain ⟨⟨⟨⟨sameRoot, _⟩, _⟩, noCond⟩, noChoice⟩ := alike
@@ -252,13 +262,13 @@ theorem formRange_names (laws : StateLaws σ) (params : FormalTypes S) (name len
       · exact was.named.1.held laws wf al (valid held) held
       · exact was.named.2 _ made
     rw [← targetsOf_canon _ canon] at one
-    obtain ⟨ev, rootVer, names⟩ := (source known' refer u one _ content).quiet wf wt q output.1 placeKept has
-    rw [sameRoot] at rootVer names
-    refine ⟨ev, rootVer, ?_⟩
+    obtain ⟨⟨ev, rootVer, names⟩, level, _⟩ := (source known' refer u one _ content |>.ordinary settled.fixed.noLength).quiet wf wt q output.1 placeKept has
+    rw [sameRoot] at rootVer names level
     have cap : tg.capture = .interval mode (S.canon lo) (S.canon hi) (some (S.canon ref)) := rfl
     have fixedU : u.cond = [] ∧ u.choice = none :=
       ⟨List.isEmpty_iff.1 noCond, Option.isNone_iff_eq_none.1 noChoice⟩
     rw [some_]
+    refine ⟨⟨ev, rootVer, ?_⟩, sourced_run rfl (Under.part level fun _ h => run_part h)⟩
     refine NamesHeld.sliced (y := S.canon ref) wt hasT member cap (names.weaken ?_ fun _ h => h) ?_ _ _
     · rw [Locations.locations_in u wf wt q.adds.nodes has, Locations.locations_in tg wf wt q.adds.nodes has]
       refine Locations.filtered_mono (f := State.onTargetPath u) (g := State.onTargetPath tg) wf has fun x ok => ?_
@@ -328,10 +338,15 @@ theorem formRange_names (laws : StateLaws σ) (params : FormalTypes S) (name len
         have form := (leads (by rw [formal]; rfl) path).trans chosen
         simp only [formalPlace, formal, hr, hty, captured, Option.bind_eq_bind, Option.bind_some] at form
         exact ⟨g1, formal_starts cover was.captured hr formal captured, there, form⟩
+    have runs : tg.capture.mode?.isSome = true := by
+      rw [show tg.capture.mode? = some mode from isMode]
+      rfl
+    have level : Sourced (S.perform (.formRange name len root path ty sel e)) w a tg (.range b1 es ks) :=
+      sourced_run runs (under_run below)
     -- Nothing is to be named of an empty run, whose version may have no content.
     by_cases empty : es = []
     · subst empty
-      refine ⟨ver, (q.rootVer root).trans hr, ?_⟩
+      refine ⟨⟨ver, (q.rootVer root).trans hr, ?_⟩, level⟩
       intro z hz
       cases (show z ∈ [] from hz)
     obtain ⟨e0, some0⟩ := List.exists_mem_of_ne_nil _ empty
@@ -365,7 +380,7 @@ theorem formRange_names (laws : StateLaws σ) (params : FormalTypes S) (name len
     obtain ⟨q1, lands, walk⟩ := direct_walk laws wf cover was.captured hr hty starts named sel1 there value typed1
     have present := run_present laws cover was.captured captured
       (typed_selection laws ks sel1 typed1 there) elem0 fits tags
-    refine NamedReference.after wf wt q output.1 placeKept (root := root) hr ?_
+    refine ⟨NamedReference.after wf wt q output.1 placeKept (root := root) hr ?_, level⟩
     rw [hty, tyOf_of_mem (wf_parts wt).1 mem]
     refine NamesHeld.direct_run (t := tg) (mode := mode) (steps := tg.capture.steps)
       (keyed := Locations.keyedRef (S.perform (.formRange name len root path ty sel e)) name) ?_ (capture_apart laws cover hr) lands

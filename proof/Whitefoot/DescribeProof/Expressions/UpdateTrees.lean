@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Expressions.CallTaken
+module
+
+public import Whitefoot.DescribeProof.Expressions.CallTaken
 
 /-!
 # Where the first argument of an update was written (part L8, #2154)
@@ -9,6 +11,9 @@ the call gives both the atom inspected by `isInPlaceUpdate` and the first
 one passed by `callOf`. Its place starts with the same word as the assignment
 target, and no source word starts with the marker of a held value.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CallTaken
 
@@ -61,7 +66,7 @@ private theorem target_word {target : Tree} (atoms : HeldAtoms m.held) (is : tar
     | cons b bk =>
       have first := (List.cons.inj (Tree.node.inj head).2).1
       obtain rfl := written_word atoms first
-      exact ⟨t, Tree.tokensList bk ++ Tree.tokensList ks, rfl, shaped_head
+      exact ⟨t, Tree.tokensList bk ++ Tree.tokensList ks, rfl, readable_head
         (base.kid (k := .leaf t) List.mem_cons_self).self⟩
 
 private theorem only_args (atoms : HeldAtoms m.held) (d : Each RootTypes.Derived (.node "call" (ck.map m.written)))
@@ -84,7 +89,7 @@ private theorem only_args (atoms : HeldAtoms m.held) (d : Each RootTypes.Derived
     rw [same] at yes
     rw [one_among few (List.mem_of_find?_eq_some h) hk yes is]
 
-private def firstArg : Tree → Option Tree
+def firstArg : Tree → Option Tree
   | .node "atom_list" (a :: _) => some a
   | .node "fieldinit_list" (.node _ [_, _, a] :: _) => some a
   | _ => none

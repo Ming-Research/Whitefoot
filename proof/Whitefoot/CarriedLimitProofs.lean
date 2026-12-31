@@ -1,6 +1,8 @@
-import Whitefoot.CarriedLimitCosts
-import Whitefoot.CarriedLimitCompletion
-import Whitefoot.CarriedLimitFork
+module
+
+public import Whitefoot.CarriedLimitCosts
+public import Whitefoot.CarriedLimitCompletion
+public import Whitefoot.CarriedLimitFork
 
 /-!
 # The proofs of the limit on carried invariants
@@ -11,6 +13,9 @@ pruned levels), `CarriedLimitLink` (the graph's paths are INV-2's),
 `CarriedLimitDecide`, `CarriedLimitCompletion`, `CarriedLimitCosts` and
 `CarriedLimitFork`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

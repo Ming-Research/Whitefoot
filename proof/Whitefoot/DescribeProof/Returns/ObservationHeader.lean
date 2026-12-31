@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.ReferentVersions.HeaderEdges
-import Whitefoot.DescribeProof.Returns.ObservationEdits
-import Whitefoot.DescribeProof.Returns.ObservationOverlay
-import Whitefoot.DescribeProof.Returns.BeforeCall
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.HeaderEdges
+public import Whitefoot.DescribeProof.Returns.ObservationEdits
+public import Whitefoot.DescribeProof.Returns.ObservationOverlay
+public import Whitefoot.DescribeProof.Returns.BeforeCall
 
 /-!
 # Reading a partial loop overlay at a protected cut
@@ -9,6 +11,9 @@ import Whitefoot.DescribeProof.Returns.BeforeCall
 The incoming comparison supplies shapes for ordinary references.
 For a range, the entering valuation supplies the original slot count.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

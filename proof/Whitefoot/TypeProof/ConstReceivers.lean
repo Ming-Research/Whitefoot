@@ -1,13 +1,15 @@
-import Whitefoot.TypeProof.ApplicationChecks
-import Whitefoot.TypeProof.ArgumentFunctionKinds
-import Whitefoot.TypeProof.ArgumentHeaders
-import Whitefoot.TypeProof.BoundaryNames
-import Whitefoot.TypeProof.ConstExpansions
-import Whitefoot.TypeProof.ConstPositions
-import Whitefoot.TypeProof.ConstructionHeaders
-import Whitefoot.TypeProof.InitializerValues
-import Whitefoot.TypeProof.RootFields
-import Whitefoot.TypeProof.ScopeTypes
+module
+
+public import Whitefoot.TypeProof.ApplicationChecks
+public import Whitefoot.TypeProof.ArgumentFunctionKinds
+public import Whitefoot.TypeProof.ArgumentHeaders
+public import Whitefoot.TypeProof.BoundaryNames
+public import Whitefoot.TypeProof.ConstExpansions
+public import Whitefoot.TypeProof.ConstPositions
+public import Whitefoot.TypeProof.ConstructionHeaders
+public import Whitefoot.TypeProof.InitializerValues
+public import Whitefoot.TypeProof.RootFields
+public import Whitefoot.TypeProof.ScopeTypes
 
 /-! # The parameter that receives a const argument (#1385)
 
@@ -20,6 +22,9 @@ The const parameter comes from the kinds of the whole expanded list, which
 FN-2, FN-3, FN-5 and TYPE-5 compare with the header of its head. The
 `_receives` lemmas read it from that comparison for each form of head, and
 `head_place` finds the form of a head from its place in the declaration. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ConstReceivers
 
@@ -2198,9 +2203,9 @@ theorem Known.callee_found (K : Known pr l3 p m f d u) (hc : (i, k) ∈ d.writte
       rw [get] at same
       simp only [same] at call
       by_cases noOp : (k.callee.single?.isSome &&
-          ⟪sc⟫.l3.opNames.contains (k.callee.comps.getLast?.getD "")) = true
+          ⟪sc⟫.l3.namesOperation (k.callee.comps.getLast?.getD "")) = true
       · change (Id.run (StateT.run (@ite (TM (Option CalleeIs))
-          ((k.callee.single?.isSome && ⟪sc⟫.l3.opNames.contains (k.callee.comps.getLast?.getD "")) = true)
+          ((k.callee.single?.isSome && ⟪sc⟫.l3.namesOperation (k.callee.comps.getLast?.getD "")) = true)
           (instDecidableEqBool _ _) _ _) {})).1 = none at call
         rw [ite_eq_left noOp] at call
         cases call

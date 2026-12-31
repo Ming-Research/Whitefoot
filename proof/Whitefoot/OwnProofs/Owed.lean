@@ -1,11 +1,13 @@
-import Whitefoot.OwnProofs.ExitHistory
-import Whitefoot.OwnProofs.OwedBinding
-import Whitefoot.OwnProofs.OwedDelivery
-import Whitefoot.OwnProofs.OwedNoStore
-import Whitefoot.OwnProofs.OwedObject
-import Whitefoot.OwnProofs.OwedRetire
-import Whitefoot.OwnProofs.ReferenceNames
-import Whitefoot.OwnProofs.StateHeld
+module
+
+public import Whitefoot.OwnProofs.ExitHistory
+public import Whitefoot.OwnProofs.OwedBinding
+public import Whitefoot.OwnProofs.OwedDelivery
+public import Whitefoot.OwnProofs.OwedNoStore
+public import Whitefoot.OwnProofs.OwedObject
+public import Whitefoot.OwnProofs.OwedRetire
+public import Whitefoot.OwnProofs.ReferenceNames
+public import Whitefoot.OwnProofs.StateHeld
 
 /-!
 # Part L4, block E (#1072, #1630): the steps a strand owes keep the frame invariant
@@ -30,6 +32,9 @@ formed through a statement's binding to an object's state, so a frame may
 select a state a release then consumes, unless a frame selects only states its
 strand holds.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

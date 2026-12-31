@@ -1,6 +1,8 @@
-import Whitefoot.TypeProof.InputElab
-import Whitefoot.TypeProof.BindingTable
-import Whitefoot.TypeProof.ElaboratedShapes
+module
+
+public import Whitefoot.TypeProof.InputElab
+public import Whitefoot.TypeProof.BindingTable
+public import Whitefoot.TypeProof.ElaboratedShapes
 
 /-! # The scopes a retained declaration's lookups lead to (#1560)
 
@@ -9,6 +11,9 @@ gives. A module's interface record comes first among its records, so a
 found interface declaration is read in its interface record, and the
 scope is again a retained declaration's. Binding expansion follows such
 scopes only, and so expands to known arguments. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ModuleInput
 

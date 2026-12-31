@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.ClauseReads.Entry
-import Whitefoot.StateProof.CarriedOwed
-import Whitefoot.StateProof.Header.Invariants
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.Entry
+public import Whitefoot.StateProof.CarriedOwed
+public import Whitefoot.StateProof.Header.Invariants
 
 /-!
 # What a clause with no entry former reads (part L8)
@@ -12,6 +14,9 @@ the store at the activation's entry (`uses_plain`). A caller's frame shows the
 instance of a callee's clause by its own names, which this says of the
 instance too.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -134,7 +139,7 @@ theorem rootReads_plain {Ok : String → Prop} {s : Stated} (h : StatedRooted A 
 
 /-! ## No use is of the entry store -/
 
-private def NowUses (us : List ReadUse) : Prop := ∀ u ∈ us, u.selection ≠ some true
+def NowUses (us : List ReadUse) : Prop := ∀ u ∈ us, u.selection ≠ some true
 
 private theorem now_append {as bs : List ReadUse} (ha : NowUses as) (hb : NowUses bs) : NowUses (as ++ bs) :=
   fun u hu => (List.mem_append.1 hu).elim (ha u) (hb u)

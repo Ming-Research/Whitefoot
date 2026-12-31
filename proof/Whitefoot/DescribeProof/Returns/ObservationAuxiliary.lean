@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Returns.ObservationPhysical
+module
+
+public import Whitefoot.DescribeProof.Returns.ObservationPhysical
 
 /-!
 # Auxiliary cuts in the symbolic comparison
@@ -8,6 +10,9 @@ the actual selection even though the declaration lists only its
 sibling. If another parameter can write there, compare the two
 physical stores via the common entry instead.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

@@ -1,10 +1,15 @@
-import Whitefoot.ConcurrencyProof.WaitPoints
+module
+
+public import Whitefoot.ConcurrencyProof.WaitPoints
 
 /-! # Numbered wait flags at launches
 
 A run keeps the order of its source positions. Every iteration of a
 loop reads the same static member. Both cases also carry each reason
 to the enclosing member or function. -/
+
+@[expose] public section
+
 
 namespace Kernel.WaitPoints
 

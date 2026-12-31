@@ -1,7 +1,9 @@
-import Whitefoot.ConcurrencyProof.SerialLaunchSite
-import Whitefoot.ConcurrencyProof.SerialLaunchMember
-import Whitefoot.ConcurrencyProof.SerialAbove
-import Whitefoot.ConcurrencyProof.SerialOthers
+module
+
+public import Whitefoot.ConcurrencyProof.SerialLaunchSite
+public import Whitefoot.ConcurrencyProof.SerialLaunchMember
+public import Whitefoot.ConcurrencyProof.SerialAbove
+public import Whitefoot.ConcurrencyProof.SerialOthers
 
 /-!
 # Launches between two adjacent levels
@@ -20,6 +22,9 @@ starter's stack gives `q` (`newSite_lower`). So the new site joins the open
 ones (`Began.related`). `SerialLaunchMember.member_launch` proves the second
 case, in which both levels execute the site in order.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

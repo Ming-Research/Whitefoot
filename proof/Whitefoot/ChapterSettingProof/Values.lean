@@ -1,6 +1,8 @@
-import Whitefoot.ChapterSettingProof.Parts
-import Whitefoot.OwnProofs.RowSteps
-import Whitefoot.StateProof.Beside
+module
+
+public import Whitefoot.ChapterSettingProof.Parts
+public import Whitefoot.OwnProofs.RowSteps
+public import Whitefoot.StateProof.Beside
 
 /-!
 # What the fit of a value says of it in the chapters' setting
@@ -12,6 +14,9 @@ row of the type property table. The words of a storage are within the bounds of
 its Measures cell (`storage_admits`), and a run of segments has the boundaries
 of its segments (`bounds_lengths`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -163,7 +168,7 @@ theorem boundaried_of_fit {heap : Bool} {tag : Nat} {l c d : Int} {slots : Owned
 
 /-! ## What the rows say of a storage -/
 
-private abbrev ElementRow (r : TypeRow) : Bool :=
+abbrev ElementRow (r : TypeRow) : Bool :=
   let ms := r.measures.filter (· != .noMeasure)
   !(r.parts == .elementsOwned) ||
     ((!ms.contains .capConstant || !r.subscript.contains .segmentOffset) &&

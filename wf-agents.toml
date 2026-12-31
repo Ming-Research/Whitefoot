@@ -30,7 +30,7 @@ research = "research/"
 # tool follow with the name of this setting. Only the compiler's Rust tests
 # have names. The measurements ([ci.measure.<name>] below) are named to
 # `run_tests` by their own names, and have no test names.
-test_names = "a Rust test of the compiler by its full name as `cargo test` prints it, its module path and function joined by `::`, such as `programs::wfgrep::wfgrep_searches_a_real_tree_and_agrees_with_grep`, with no test binary; a module, a binary or a part of a name names none; one conformance case as `conformance/` and its id in `tests/conformance/manifest.jsonl`, such as `conformance/type11-pos-formal-written-length-publication`; a test that walks the whole corpus, or takes more than 10 s on its own, is not named in a fast request: the fast check refuses it and, where it has a part, says which `conformance/<id>` to name for the part changed, and the full check before a merge runs the test whole (the tests refused are listed in `.github/fast-whole-walks.txt`); the C runtime's tests, the static checks and the Lean model's proofs have no names and run as the checks `runtime`, `static` and `proof`; the check `proof` runs the Lean stages of `proof/` on the commit of its request and, where one fails, lists each Lean error with its file, line and column"
+test_names = "a Rust test of the compiler by its full name as `cargo test` prints it, its module path and function joined by `::`, such as `programs::wfgrep::wfgrep_searches_a_real_tree_and_agrees_with_grep`, with no test binary; a module, a binary or a part of a name names none; one conformance case as `conformance/` and its id in `tests/conformance/manifest.jsonl`, such as `conformance/type11-pos-formal-written-length-publication`; a test that walks the whole corpus, or takes more than 10 s on its own, is not named in a fast request: the fast check refuses it and, where it has a part, says which `conformance/<id>` to name for the part changed, and the full check before a merge runs the test whole (the tests refused are listed in `.github/fast-whole-walks.txt`); the C runtime's tests, the static checks and the Lean model's proofs have no names and run as the checks `runtime`, `static` and `proof`; direct `proof` builds the changed Lean modules and their imports, while hosted `proof` runs all the Lean stages. Both report each Lean error with its file, line and column"
 
 # Where the tests are, as git pathspecs: the files a line that changes only
 # the tests may change. They are the compiler's Rust test modules (each
@@ -62,6 +62,7 @@ paths = [
   ":(glob)proof/Fixtures/**",
   "proof/Fixtures.lean",
   ":(glob).github/test-*.sh",
+  ".github/test-direct-check.py",
 ]
 # The data the tests expect: the verdict each conformance case requires, which
 # changes only with the specification (AGENTS.md, "Specification and test integrity").
@@ -81,6 +82,9 @@ lot_input = "batch_manifest"
 # test, and of every job that runs no test, as JUnit XML in the artifact
 # `test-results`.
 [ci.fast]
+# The installed command on the builder answers the batch item's requests over
+# ssh. The engine uses the workflow below for every other work's requests.
+direct = "wf-direct/direct-check"
 # Builds the compiler's test binaries and runs only the tests it is given by
 # name; runs the gate's groups `static` and `runtime` and the Lean model's
 # check `proof` only when they are named as checks. A check is a job of
@@ -118,9 +122,11 @@ too_long = "170m"
 workflows = [
   "gate.yml",
   "io-hosts.yml",
+  "io-hosts-windows.yml",
   "sanitizers.yml",
   "proof.yml",
   "map-sanitizers.yml",
+  "map-sanitizers-macos.yml",
   "design-readiness.yml",
 ]
 ahead = ["proof.yml"]
@@ -149,14 +155,9 @@ kind_input = "kind"
 # request, so for a while more than this many may run. A check before its turn
 # keeps no Lean build or module timings (proof.yml).
 precheck_most = 8
-# The fast workflow runs this check beside the workflows above, on the same
-# commit; where it fails, the engine cancels those still running and runs it
-# again on the commit and on main's head to judge the work by it. Only
-# `static` is listed: it reports long before the workflows end.
-first_checks = ["static"]
 # On GitHub's machines, as Whitefoot's checks run: `ubuntu-24.04`, and
-# `windows-latest` in io-hosts.yml and `macos-15` in map-sanitizers.yml beside
-# it.
+# `windows-latest` in io-hosts-windows.yml and `macos-15` in
+# map-sanitizers-macos.yml beside it.
 runners = ["github"]
 # As for the fast workflow: libtest cannot stop one test, and the results carry
 # each test's seconds.
@@ -173,6 +174,21 @@ too_long = "215m"
 # filter. Set this to false to recognize engine merges by shape (see `lot_most`).
 publish_runs = true
 
+# For a batch the builder runs these workflows' jobs, all of them on Linux, in
+# one request that goes on from the build the batch kept. The others need
+# Windows or macOS and run hosted beside it. No hosted run takes the builder's
+# place: where it gives no verdict, the engine waits and asks it again.
+[ci.full.whole]
+workflows = [
+  "gate.yml",
+  "io-hosts.yml",
+  "sanitizers.yml",
+  "proof.yml",
+  "map-sanitizers.yml",
+  "design-readiness.yml",
+]
+too_long = "40m"
+
 # The workflow the engine starts once a week: the gate, the I/O hosts, the
 # sanitizers and the runtime's model check, which no merge runs, on main's head
 # (`.github/workflows/weekly.yml`). The first three check what
@@ -180,8 +196,9 @@ publish_runs = true
 # checked that commit by hand before it merged it: the gate's groups and the
 # I/O hosts and the sanitizers where the merged change touched no path they
 # read. The gate runs every group on Linux there. It judges no stage's time
-# budget: the engine does, before a merge, from the files of seconds and
-# budgets that each job uploads. The engine starts it when its latest run on
+# budget: the engine does, from the files of seconds and budgets that each job
+# of a work's own hosted check uploads. The build machine's check of a batch
+# reports none. The engine starts it when its latest run on
 # main began a week ago (`start_every`), and reads its runs on main, so no
 # other workflow may be named here: the runs the engine asks of `ci.full` are
 # on main too. It reports no JUnit file, and the engine says so where a run
@@ -223,7 +240,7 @@ start_every = { "weekly.yml" = "7d" }
 # The manual timing workflows that are none of these run on hosted machines:
 # the scoreboard of `compute-bench`, and `par-suite`, which is a trend there and
 # gives no verdict. The competitor comparison and the echo sweep have scripts
-# and no workflow. Nothing is timed on the 14900K.
+# and no workflow. The 14900K runs no measurement workflow.
 
 [ci.measure.compute-regression]
 about = """whether a change makes one of the five compute kernels (`tests/programs/compute`) slower or faster: the piece `KERNEL-wWIDTH`, a kernel's image at 1, 2 and (on four CPUs) 4 workers, each side built from its own commit with its own compiler (`measure/compute-regression`); `arguments`: `kernels=a,b`, and `control=slow`, the known-slowdown control, whose candidate repeats real work in each call and so must read slower than the base"""
@@ -437,6 +454,11 @@ delete_branch = false
 # (for example, the GitHub App lacks Checks write permission), no lot merges.
 # Fix publication or have the owner merge the rollback outside the engine.
 lot_most = 6
+# Once the project has an item on the flow `batch`, works whose reviews passed
+# go into the branch `mq`, are checked together, and an agent mends what fails;
+# main moves by one push. The way back is in wf-agents'
+# docs/direct-checks-and-batches.md: this line alone does not undo it.
+batches = true
 
 # The paths that govern the project's agents and checks, which the owner
 # changes: where a work's change touches one, the work says why, and the

@@ -1,4 +1,6 @@
-import Whitefoot.StatementCover
+module
+
+public import Whitefoot.StatementCover
 
 /-! # An operand's row apart from the row that uses its value
 
@@ -13,6 +15,9 @@ Nothing here formalizes a sentence of the specification: it is proof machinery
 over part L2's rows for #2186, which proves of a derived site what
 `CellsAccumulate` and `MemberSite.Contributions` ask.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace Operand
@@ -261,7 +266,21 @@ private theorem graft_operands (prm : RowParams) (src : Source) (act : ActId) (s
               · refine (place _ _).trans (congrArg _ (funext fun q => ?_))
                 simp only [graft, graft_entries]
               · rfl
-            · exact place _ _
+            · split
+              · refine (place _ _).trans (congrArg _ (funext fun q => ?_))
+                split
+                · refine (atom _ _).trans (congrArg _ (funext fun i => ?_))
+                  unfold withDescriptor
+                  split <;> simp only [graft]
+                  congr 1
+                  funext v
+                  split <;> first | rfl | exact graft_run k _ _ _ _ g
+                · unfold withDescriptor
+                  split <;> simp only [graft]
+                  congr 1
+                  funext v
+                  split <;> first | rfl | exact graft_run k _ _ _ _ g
+              · exact place _ _
       · split
         · exact place _ _
         · exact place _ _

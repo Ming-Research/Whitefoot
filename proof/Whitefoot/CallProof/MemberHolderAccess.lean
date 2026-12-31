@@ -1,6 +1,11 @@
-import Whitefoot.CallProof.MemberHolderStates
+module
+
+public import Whitefoot.CallProof.MemberHolderStates
 
 /-! # Accesses that can take or share a stored handle [EXEC-2] -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 

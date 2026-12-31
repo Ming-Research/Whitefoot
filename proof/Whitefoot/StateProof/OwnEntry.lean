@@ -1,5 +1,7 @@
-import Whitefoot.StateProof.RowPlaces
-import Whitefoot.ViewsProof.Written
+module
+
+public import Whitefoot.StateProof.RowPlaces
+public import Whitefoot.ViewsProof.Written
 
 /-!
 # A function's own write lies under an entry of its row
@@ -13,6 +15,9 @@ row of the parameter (`ParameterListed.counted`), and its places cover the write
 (`written_attributed`), in the store at the write and of no comparison made when the
 call began.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof
@@ -108,6 +113,49 @@ theorem stands_over : ∀ {ts : List (StepR T)} {x z : Sel}, StandsFrom tc val s
       (fun m eq => nm m (by rw [eq]; exact List.mem_cons_self)) c hc
     exact ⟨c', hc', ov_covers_trans cov' cov⟩
 
+/-- Renaming the captured positions preserves the formation and selection
+of the prefix in the store of the write. -/
+theorem projected_stands {ts us : List (StepR T)} {x y : Sel}
+    (sh : SameShapes ts us) (vs : SamePositions val val ts us) (nd : .deref ∉ ts)
+    (h : StandsFrom tc val st x ts y) : StandsFrom tc val st x us y := by
+  have raw := ViewsProof.stepsFrom_of_held h.1 h.2
+  have named := CallProof.steps_alike (u := st) (CallProof.from_shapes sh false) vs
+    (fun no => by cases no) nd ⟨fun _ _ => rfl, fun _ _ => rfl⟩ raw
+  exact ⟨CallProof.held_steps named, CallProof.fold_steps named⟩
+
+omit [DecidableEq T] in
+theorem projected_fits {ts us : List (StepR T)} {x : Sel} {Fit : T → Owned → Prop}
+    (sh : SameShapes ts us) (vs : SamePositions val val ts us)
+    (tags : VariantsHeld tc val st x ts) (fits : FitsAlong tc val st Fit x ts) :
+    VariantsHeld tc val st x us ∧ FitsAlong tc val st Fit x us := by
+  induction ts generalizing us x with
+  | nil =>
+    cases us with
+    | nil => exact ⟨tags, fits⟩
+    | cons => cases sh
+  | cons a ts ih =>
+    cases us with
+    | nil => cases sh
+    | cons b us =>
+      obtain ⟨ab, rest⟩ := List.cons.inj (show a.shape :: ts.map StepR.shape = b.shape :: us.map StepR.shape from sh)
+      unfold SamePositions at vs
+      rw [List.map_cons, List.map_cons] at vs
+      obtain ⟨vals, later⟩ := List.cons.inj vs
+      have tag : tagHeld st x b := by
+        have eq : ∀ s : StepR T, tagHeld st x s.shape = tagHeld st x s := by
+          intro s; cases x <;> cases s <;> rfl
+        rw [← eq b, ← ab, eq]
+        exact tags.1
+      have base : b.baseTy? = a.baseTy? := by
+        have eq : ∀ s : StepR T, s.shape.baseTy? = s.baseTy? := by intro s; cases s <;> rfl
+        rw [← eq b, ← ab, eq]
+      have next (y : Sel) (hy : selStep tc val st x b = some y) :
+          VariantsHeld tc val st y us ∧ FitsAlong tc val st Fit y us := by
+        have raw := (CallProof.sel_alike (tc := tc) (st := st) (z := x) ab vals).trans hy
+        exact ih (us := us) rest later (tags.2 y raw) (fits.2 tags.1 y raw)
+      exact ⟨⟨tag, fun y hy => (next y hy).1⟩,
+        fun q t u h ht => fits.1 q t u h (base.symm.trans ht), fun _ y hy => (next y hy).2⟩
+
 variable [TypeSys T] [ContractReads K]
 
 /-! ## The entry -/
@@ -118,18 +166,35 @@ theorem written_entry {prog : Prog T K} {self : Boundary T K} {v : BodyView T} (
     {n : Nat} (bound : n < v.nodes.length) {y : PathAccess} (hy : y ∈ nodeContributes prog v n)
     (write : y.write = true) {x : String} (root : y.path.root = .refParam x) {o : OverlapAt T}
     (steps : o.stepwise y.path = true) {l : Loc T} (res : o.resolve y.path = some l) :
-    ∃ c k, (true, c) ∈ comparedCovers self ∧ o.resolve c = some (.path (l.known.take k)) := by
+    ∀ val : Valuation, (∀ k ≤ (anchorSteps y.path.steps).length,
+      ProjectedCut o val (y.path.upTo k) ((v.rowAccess n y).path.upTo k)) →
+    ∃ c k us, (true, c) ∈ comparedCovers self ∧ o.resolve c = some (.path ⟨.refParam x, us⟩) ∧
+      SameShapes (l.known.steps.take k) us ∧ SamePositions val val (l.known.steps.take k) us := by
+  intro val projection
   obtain ⟨e, member, same, cuts⟩ := ViewsProof.exhibited_cut (self := self) bound hy root
   obtain ⟨w, hw, cat, len, path⟩ := ViewsProof.entry_states eff2 member
   obtain ⟨anchored, cut⟩ := cuts w.steps.length len
-  refine ⟨⟨.refParam w.root, w.steps⟩, w.steps.length, ?_, ?_⟩
-  · unfold comparedCovers
+  have aligned := projection _ anchored
+  have named : (v.rowAccess n y).path.upTo w.steps.length = ⟨.refParam w.root, w.steps⟩ := cut.symm.trans path
+  rw [named] at aligned
+  have raw : o.resolve (y.path.upTo w.steps.length) =
+      some (.path ⟨.refParam x, l.known.steps.take w.steps.length⟩) := by
+    have same : l.known.root = .refParam x := by
+      have eq : l.known.root = l.root := by cases l <;> rfl
+      exact eq.trans ((ViewsProof.stepwise_at steps res).1.trans root)
+    rw [← same]
+    exact (ViewsProof.stepwise_at steps res).2.2 _ anchored
+  have member' : (true, (⟨.refParam w.root, w.steps⟩ : CodePath)) ∈ comparedCovers self := by
+    unfold comparedCovers
     refine List.mem_append_left _ (List.mem_map.2 ⟨w, hw, ?_⟩)
     show (w.cat == .writes, (⟨.refParam w.root, w.steps⟩ : CodePath)) = _
     rw [cat (same.trans write)]
     rfl
-  · rw [← path, cut]
-    exact (ViewsProof.stepwise_at steps res).2.2 _ anchored
+  rcases aligned with eq | ⟨r, ts, us, before, after, sh, vs⟩
+  · exact ⟨_, w.steps.length, _, member', eq.symm.trans raw, rfl, rfl⟩
+  · have eq := Option.some.inj (before.symm.trans raw)
+    obtain ⟨rfl, rfl⟩ := RPlace.mk.inj (Loc.path.inj eq)
+    exact ⟨_, w.steps.length, us, member', after, sh, vs⟩
 
 theorem region_mem {d : FormalReads} {row : RowRegion} (mem : row ∈ d.writes) (eval : Term → Option Int) :
     row.region eval ∈ d.regions σ eval false := by
@@ -144,7 +209,8 @@ theorem written_attributed {self : Boundary T K} {o : OverlapAt T} {S : State σ
     {d : FormalReads} {ty : σ.Ty} {t : T} {h : Held} (listed : ParameterListed σ tc self o d ty t)
     (read : CoversRead self o (positionTerms σ d) (frozenIndex S a.entry (a.inputs d) d) val)
     {c : CodePath} {ts : List (StepR T)} {k : Nat} (entry : (true, c) ∈ comparedCovers self)
-    (res : o.resolve c = some (.path ⟨.refParam d.parameter, ts.take k⟩)) (hd : S.formal? root = some d)
+    {us : List (StepR T)} (res : o.resolve c = some (.path ⟨.refParam d.parameter, us⟩))
+    (sh : SameShapes (ts.take k) us) (vals : SamePositions val val (ts.take k) us) (hd : S.formal? root = some d)
     (capture : a.capture d = some h) (rootVer : S.rootVer root = some ver) (hty : S.tyOf ver = some ty)
     (hmode : heldRange h = d.mode.isSome)
     (typed : ∀ y ∈ observed S d (a.inputs d) a.entry ty (captureContents a.store h), y.typed = true)
@@ -159,7 +225,13 @@ theorem written_attributed {self : Boundary T K} {o : OverlapAt T} {S : State σ
     | false => rfl
     | true =>
       obtain ⟨m, hm⟩ := measured hm
-      exact absurd (List.mem_of_mem_take hm) (nm m)
+      have mapped : StepR.measure m ∈ (ts.take k).map StepR.shape := by
+        rw [show (ts.take k).map StepR.shape = us.map StepR.shape from sh]
+        exact List.mem_map.mpr ⟨_, hm, rfl⟩
+      obtain ⟨s, hs, eq⟩ := List.mem_map.mp mapped
+      have same : s = .measure m := by cases s <;> first | exact eq | cases eq
+      rw [same] at hs
+      exact absurd (List.mem_of_mem_take hs) (nm m)
   obtain ⟨Y, one, two⟩ := stands_take k stands
   obtain ⟨c', hc', cov⟩ := stands_over two (fun hm => nd (List.mem_of_mem_drop hm))
     (fun m hm => nm m (List.mem_of_mem_drop hm)) e he
@@ -169,8 +241,10 @@ theorem written_attributed {self : Boundary T K} {o : OverlapAt T} {S : State σ
     intro y hy
     rw [hmode] at hy
     exact typed y (List.mem_flatten.2 ⟨_, List.mem_map.2 ⟨_, region_mem mem _, rfl⟩, hy⟩)
-  obtain ⟨ps, places, under⟩ := row_covers goes (whole plain) hmode sel (fits_take k fits) (.inl one)
-    (variants_take k vs) hc' (ov_covers_trans cov hc) above parts
+  have named := projected_stands sh vals (fun h => nd (List.mem_of_mem_take h)) one
+  obtain ⟨tags, shaped⟩ := projected_fits sh vals (variants_take k vs) (fits_take k fits)
+  obtain ⟨ps, places, under⟩ := row_covers goes (whole plain) hmode sel shaped (.inl named)
+    tags hc' (ov_covers_trans cov hc) above parts
   exact attributed_of hd capture (by rw [rootVer]; exact hty) mem plain places under
 
 end OwnEntry

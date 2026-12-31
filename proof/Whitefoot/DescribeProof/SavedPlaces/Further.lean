@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.SavedPlaces.Backedge
+module
+
+public import Whitefoot.DescribeProof.SavedPlaces.Backedge
 
 /-!
 # Bringing an input witness to a further iteration [STATE-5]
@@ -8,6 +10,9 @@ location. If there is a held place, the input version of that root
 contains an owned value. In particular the root cannot itself be
 one of the reference bindings summarized by the header.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.SavedPlaces
 
@@ -170,9 +175,14 @@ theorem further_placed (laws : StateLaws σ) (wf : E.WellFormed = true) (wi : I.
     (formed : h.formedIn E nexts = true) (kept : h.keptByNexts E nexts = true) (next : I ∈ nexts)
     (empty : NoSuffix h) (describes : h.describesInput I = true) (cover : CoversUnder σ I a v)
     {a0 : ArrivalAt σ} {v0 : SValuation} (from_ : FromFirst E h a0 v0 a v)
-    (alive : ∃ A, HeldReferences.Alive σ I v a A) (n : PlacesNamed I v a) : HeaderPlaced σ E I h v a := by
+    (alive : ∃ A, HeldReferences.AliveNumbers I v a A) (n : PlacesNamed I v a) : HeaderPlaced σ E I h v a := by
+  have parts := headerParts_of laws formed
+  have A : Arrived E I h nexts a0 a v0 v (h.atArrival E I a v (h.indexValues I v)) :=
+    ⟨laws, wf, formed, kept, .inr next, ⟨wi, parts.known _ next, parts.roots _ next,
+      fun k hk y hy => (parts.params k hk y hy).2.2 _ next⟩,
+      next_types laws formed next, cover, from_, describes, rfl⟩
   apply placed_of_named laws wf wi formed empty describes (next_types laws formed next)
-    ((headerParts_of laws formed).known I next) cover alive n
+    ((headerParts_of laws formed).known I next) cover alive n A
   rintro x root g ⟨ev, first⟩ ref
   obtain ⟨ty, typed⟩ := HeaderInvariants.root_typed (Extend.wellFormed_iff.1 wf) first
   obtain ⟨bv, summed, type⟩ := HeaderBinder.summaries_typed laws wf formed first typed
@@ -201,11 +211,6 @@ theorem further_placed (laws : StateLaws σ) (wf : E.WellFormed = true) (wi : I.
     (fun other found formal unsummed => by
       have eq := Option.some.inj (summed.symm.trans found)
       subst other
-      have parts := headerParts_of laws formed
-      have A : Arrived E I h nexts a0 a v0 v w :=
-        ⟨laws, wf, formed, kept, .inr next, ⟨wi, parts.known _ next, parts.roots _ next,
-          fun k hk y hy => (parts.params k hk y hy).2.2 _ next⟩,
-          next_types laws formed next, cover, from_, describes, rfl⟩
       obtain ⟨b, hb, same⟩ := A.follows summed formal unsummed
       have stored : contentValue (evalAll σ w (headerSummaries E h)) bv = ownedOf (rootContent I a root) := by
         rw [Writes.contentValue_eq, ← same]

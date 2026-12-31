@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.SerialOutside
-import Whitefoot.ConcurrencyProof.MemberPending
+module
+
+public import Whitefoot.ConcurrencyProof.SerialOutside
+public import Whitefoot.ConcurrencyProof.MemberPending
 
 /-!
 # The strands of two adjacent levels
@@ -18,6 +20,9 @@ completed (`Between.first`), since a starter waits for its members in the order
 it started them. It gives `serialTurnKept`, and `outsideKeepsBelow` follows
 from `Covers.kept` at the starter's strand of `m`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.SerialSites
 

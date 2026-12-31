@@ -1,8 +1,10 @@
-import Whitefoot.Chapter6
-import Whitefoot.ChapterSetting
-import Whitefoot.Ownership
-import Whitefoot.ReadRecords.Bodies
-import Whitefoot.Rows
+module
+
+public import Whitefoot.Chapter6
+public import Whitefoot.ChapterSetting
+public import Whitefoot.Ownership
+public import Whitefoot.ReadRecords.Bodies
+public import Whitefoot.Rows
 
 /-!
 # The types a reader of bodies asks for (TYPE-5, FN-2)
@@ -16,6 +18,9 @@ and gives every type at the actuals of one instance.
 A question without an answer is `none`: no type is made up for it. The record
 keeps nothing of an `atomic` statement, so nothing inside one has a type here.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadBodies
 
@@ -138,6 +143,12 @@ def BodyTypes.through {Ty : Type} (bt : BodyTypes Ty) (f : FileId) (body : List 
   { bt with
     place := fun pos p n => (written p).bind fun p => bt.place pos p n
     atom := fun pos a => (written a).bind (bt.atom pos)
-    expr := fun pos e => (written e).bind (bt.expr pos) }
+    -- An expression statement contains a call directly. The body reader
+    -- wraps it in an expression for typing. Only the call has a source node.
+    expr := fun pos e => match e with
+      | .node "expr" [c] =>
+        if c.prod == "call" then (written c).bind fun call => bt.expr pos (.node "expr" [call])
+        else (written e).bind (bt.expr pos)
+      | _ => (written e).bind (bt.expr pos) }
 
 end Kernel.ReadBodies

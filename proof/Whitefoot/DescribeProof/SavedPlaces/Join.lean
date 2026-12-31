@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.HeldReferences.Join
-import Whitefoot.DescribeProof.SavedPlaces.Quiet
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.Join
+public import Whitefoot.DescribeProof.SavedPlaces.Sources
 
 /-!
 # Locations on the input a join took [REF-1, STATE-3]
@@ -8,6 +10,9 @@ The root that holds the reference and the root it selects can each
 get a joined version. The former inherits the input's locations, the
 latter its content. Both use the same input number.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.SavedPlaces
 
@@ -52,14 +57,14 @@ theorem PlacesNamed.joinWhole (take : Take j fork inputs i k S first J (v.atJoin
   rw [type, tyOf_cases wf take.jwf take.sub (.inl hy)] at ref
   have carry : ∀ u, J.placesKnown y = true →
       (J.targetsOf J.nodes.length y).filter (RefTarget.selected w (evalAll σ w J)) = [u] →
-      NamedReference J w b y u.root g (J.locationsOf u y) := by
+      NamedCase J w b y u g := by
     intro u ok selected
     rw [known_in wf take.jwf take.sub hy] at ok
     have incoming : (S.targetsOf S.nodes.length y).filter (RefTarget.selected v (evalAll σ v S)) = [u] := by
       rw [← selected_atJoin wf take.jwf take.sub fresh i v a hy]
       exact selected
     have n := was r y (mem_of_lookup _ old) ok ref p here live u incoming g held
-    refine n.carried wf take.jwf take.sub (Identities.keeps_atJoin fresh v a i) hy rfl (formal _) ?_
+    refine n.map fun z => z.carried wf take.jwf take.sub (Identities.keeps_atJoin fresh v a i) hy rfl (formal _) ?_
       (joined_version take common _)
     simp only [rootContent, formal, b, ArrivalAt.capture]
   rcases which with same | ⟨_, ins, ty, input, node⟩
@@ -69,7 +74,7 @@ theorem PlacesNamed.joinWhole (take : Take j fork inputs i k S first J (v.atJoin
   · obtain ⟨ok, selected⟩ := joined_selected take.jwf node input take.took (evalAll σ w J) known
     rw [selected] at one
     obtain ⟨u, oldOne, rfl⟩ := List.map_eq_singleton_iff.mp one
-    exact (carry u ok oldOne).joined take.jwf present type node input
+    refine Or.imp (fun n => n.joined take.jwf present type node input) (fun h => h) (carry u ok oldOne)
 
 /-- The parts and measures added after joining versions change no
 binding, root content or selected alternative. -/

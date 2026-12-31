@@ -1,5 +1,7 @@
-import Whitefoot.ReferentOperand
-import Whitefoot.OpProof.DomainFailure
+module
+
+public import Whitefoot.ReferentOperand
+public import Whitefoot.OpProof.DomainFailure
 
 /-!
 # The value of a referent operand
@@ -8,6 +10,9 @@ Follow the row to the operation and then, for an assignment, follow its
 continuation to the edge. Neither an access failure nor the control at
 that edge can report an operation's Domain failure.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -35,7 +40,7 @@ private theorem other {why : String} (h : why.toList.take 5 ≠ "the d".toList) 
 /-- Run the same accesses with two continuations. If the first run gets
 past them, both continuations receive the same value, store and events.
 The second continuation can then observe the value in isolation. -/
-private def Through (R : StrandReach) (keep : Bool) (k : α → Row P) (l : α → Row Q)
+def Through (R : StrandReach) (keep : Bool) (k : α → Row P) (l : α → Row Q)
     (row : Row P) (otherRow : Row Q) : Prop :=
   ∀ s acc, OtherStuck (execRow R row s acc) ∨
     ∃ x s' acc', (keep = true → s' = s) ∧
@@ -93,6 +98,12 @@ private theorem run {sub? : Option Subscript} {base lo hi : Held} {k : Held → 
     | (apply reading; intro)
     | (apply outside; decide)
     | split
+
+private theorem throughDescriptor {d : DescriptorBorrow} {q : KeyedPlace} {i : Held}
+    {k : Held → Row P} {l : Held → Row Q} :
+    Through R keep k l (withDescriptor d q i k) (withDescriptor d q i l) := by
+  simp only [withDescriptor]
+  repeat' first | exact run | (apply reading; intro) | (apply outside; decide) | split
 
 private theorem consuming {p : Place} {k : Held → Row P} {l : Held → Row Q} (move : keep ≠ true) :
     Through R keep k l (.consume p k) (.consume p l) := by
@@ -313,9 +324,32 @@ private theorem paths (prm : RowParams) (src : Source) (act : ActId) (scope : Li
               | none => true) = true := by
             have ok := safe h
             simp only [atomKeepsStore, kids, found] at ok
-            exact Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp ok).1
-          have whole := via (place p (fun q => k q.borrowed) (fun q => l q.borrowed) fun h => (keeps h).1)
+            exact Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp ok).1).1
+          have singlePlace := via (place p (fun q => k q.borrowed) (fun q => l q.borrowed) fun h => (keeps h).1)
             (fun q => doneAt (k := k) (l := l) q.borrowed)
+          have whole : Through R keep k l
+              (match descriptorBorrow? (prm.storage src) p with
+              | some d => withPlace prm src act scope n d.base fun q =>
+                match d.index with
+                | some a => withAtom prm src act scope n a fun h => withDescriptor d q h k
+                | none => withDescriptor d q (.owned (.int 64 false 0)) k
+              | none => withPlace prm src act scope n p fun q => k q.borrowed)
+              (match descriptorBorrow? (prm.storage src) p with
+              | some d => withPlace prm src act scope n d.base fun q =>
+                match d.index with
+                | some a => withAtom prm src act scope n a fun h => withDescriptor d q h l
+                | none => withDescriptor d q (.owned (.int 64 false 0)) l
+              | none => withPlace prm src act scope n p fun q => l q.borrowed) := by
+            cases desc : descriptorBorrow? (prm.storage src) p with
+            | none => exact singlePlace
+            | some d =>
+              dsimp only
+              have ok := fun h => keeps_descriptor kids found desc (safe h)
+              refine via (place d.base _ _ fun h => (ok h).1) fun q => ?_
+              cases ei : d.index with
+              | some i =>
+                exact via (atom i _ _ fun h => (ok h).2 _ ei) fun _ => throughDescriptor
+              | none => exact throughDescriptor
           dsimp only
           cases chosen : entriesBorrow? (prm.key src) p with
           | some ends =>
@@ -324,7 +358,7 @@ private theorem paths (prm : RowParams) (src : Source) (act : ActId) (scope : Li
               have ok := safe h
               simp only [atomKeepsStore, kids, found] at ok
               obtain ⟨step, last⟩ := entries_last chosen
-              have kept := (Bool.and_eq_true_iff.mp ok).2
+              have kept := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp ok).1).2
               rw [last] at kept
               exact Bool.and_eq_true_iff.mp kept
             exact via (place m _ _ fun h => (parts h).1) fun _ => via (place set _ _ fun h => (parts h).2)
@@ -512,7 +546,11 @@ private theorem referent (prm : RowParams) (src : Source) (act : ActId) (scope :
         unfold entriesBorrow? placedLast?
         rw [step]
         rfl
-      cases n <;> simp only [withAtom, kids, whole, single, unmeasured, withPlace, step, execRow] <;>
+      have desc : descriptorBorrow? (prm.storage src) suffix = none := by
+        unfold descriptorBorrow?
+        rw [step]
+        rfl
+      cases n <;> simp only [withAtom, kids, whole, single, desc, unmeasured, withPlace, step, execRow] <;>
         left <;> apply other <;> decide
     have unmeasured : measured? prm src (.node name [.node "pbase" [.leaf x], suffix]) = none := by
       cases suffix with
@@ -602,7 +640,7 @@ variable {P : Type}
 
 /-- Where the row can report this stop, including through its control
 after the accesses are complete. -/
-private def Reports (sp : String) : RowResult P → Prop
+def Reports (sp : String) : RowResult P → Prop
   | .stuck why => why = domainFailureText sp
   | .ok _ _ ctl => ∃ env m st f callers accs eff,
       applyControl env m st f callers ctl accs eff = .stop (.stuck (domainFailureText sp))
@@ -665,7 +703,7 @@ private theorem edge_not_report (mk : SourcePt → List Passed → P) (prm : Row
 
 /-- An assignment's write over its target `q`, with the read of the value it
 displaces. -/
-private def displace (prm : RowParams) (src : Source) (pt : SourcePt) (act : ActId)
+def displace (prm : RowParams) (src : Source) (pt : SourcePt) (act : ActId)
     (jump : List (Place × (Owned → List ObjId)) → Row P) (v : Held) (q : KeyedPlace) : Row P :=
   match prm.displaced src pt act with
   | none => .outside "whether an assignment's target holds a value waits for part L4"
@@ -675,7 +713,7 @@ private def displace (prm : RowParams) (src : Source) (pt : SourcePt) (act : Act
       (.write q.place v (jump [(Place.binding act displacedName, walk)]))
 
 /-- The continuation of the right side of an assignment. -/
-private def assign (prm : RowParams) (src : Source) (pt : SourcePt) (act : ActId) (pi : PosInfo)
+def assign (prm : RowParams) (src : Source) (pt : SourcePt) (act : ActId) (pi : PosInfo)
     (jump : List (Place × (Owned → List ObjId)) → Row P) (v : Held) : Row P :=
   match pi.stmt.kids.find? (·.prod == "place") with
   | some p => withPlace prm src act pi.scope pi.fuel p (displace prm src pt act jump v)

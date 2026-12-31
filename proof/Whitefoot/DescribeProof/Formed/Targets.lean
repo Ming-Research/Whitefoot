@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Formed.Arrivals
+module
+
+public import Whitefoot.DescribeProof.Formed.Arrivals
 
 /-!
 # Which way a walk goes
@@ -9,6 +11,9 @@ statement (`Onto`). Going on past a statement arrives at no point inside it
 nor at one of its own later phases (`Past`). So the ways out of one statement
 arrive at different points.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Formed
 
@@ -372,9 +377,10 @@ theorem next_past {body : List Tree} {pos : SPos} {a : Arrival} {s : Tree} (at' 
   rw [List.length_dropLast] at short own
   exact ⟨by omega, fun e => own (by rw [e]; omega)⟩
 
-/-- A statement's own position leaves no atomic statement's block. -/
-theorem own_stays {body : List Tree} {pos : SPos} {s : Tree} (at' : stmtAt body pos = some s) (p : Nat) :
-    leavesAtomic body pos pos p = false := by
+/-- A move between positions in one block cannot leave an atomic statement. -/
+theorem same_block_stays {body : List Tree} {pos q : SPos} {s : Tree}
+    (at' : stmtAt body pos = some s) (block : q.dropLast = pos.dropLast) (len : q.length = pos.length) (p : Nat) :
+    leavesAtomic body pos q p = false := by
   unfold leavesAtomic
   cases around : atomicAround body pos with
   | none => rfl
@@ -391,20 +397,34 @@ theorem own_stays {body : List Tree} {pos : SPos} {s : Tree} (at' : stmtAt body 
     have lt : (c ++ [0]).length < pos.length := by
       rw [List.length_append, List.length_singleton]
       omega
-    have inside : inBlock (c ++ [0]) pos = true := by
+    have pre : (c ++ [0]) <+: q := by
+      have small := List.prefix_of_prefix_length_le under (List.dropLast_prefix pos) (by
+        rw [List.length_dropLast]; omega)
+      rw [← block] at small
+      exact small.trans (List.dropLast_prefix q)
+    have inside : inBlock (c ++ [0]) q = true := by
       unfold inBlock
       rw [Bool.and_eq_true]
-      exact ⟨decide_eq_true lt, beq_iff_eq.2 (List.prefix_iff_eq_take.1 under).symm⟩
-    show (!inBlock (c ++ [0]) pos && !(pos == c && p == 7)) = false
+      exact ⟨decide_eq_true (len.symm ▸ lt), beq_iff_eq.2 (List.prefix_iff_eq_take.1 pre).symm⟩
+    show (!inBlock (c ++ [0]) q && !(q == c && p == 7)) = false
     rw [inside]
     rfl
 
-/-- So an edge to a phase of its own goes there. -/
+theorem own_stays {body : List Tree} {pos : SPos} {s : Tree} (at' : stmtAt body pos = some s) (p : Nat) :
+    leavesAtomic body pos pos p = false :=
+  same_block_stays at' rfl rfl p
+
+theorem stays_in_block {body : List Tree} {pos q : SPos} {phase p : Nat} {passed : List Passed} {s : Tree}
+    (at' : stmtAt body pos = some s) (block : q.dropLast = pos.dropLast) (len : q.length = pos.length) :
+    throughCompletion body pos phase ((q, p), passed) = ((q, p), passed) := by
+  unfold throughCompletion
+  simp [same_block_stays at' block len p]
+
+/-- A statement's own position leaves no atomic statement's block. -/
 theorem stays_here {body : List Tree} {pos : SPos} {phase p : Nat} {passed : List Passed} {s : Tree}
     (at' : stmtAt body pos = some s) :
-    throughCompletion body pos phase ((pos, p), passed) = ((pos, p), passed) := by
-  unfold throughCompletion
-  simp [own_stays at' p]
+    throughCompletion body pos phase ((pos, p), passed) = ((pos, p), passed) :=
+  stays_in_block at' rfl rfl
 
 /-- Where the row that makes a test goes on its edge `k`. -/
 theorem target_onto {f : SourceFn} {pos : SPos} {phase k : Nat} {established : List String} {s s1 : Tree}

@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.FormalsApart
-import Whitefoot.DescribeProof.RootTypes.Kept
-import Whitefoot.DescribeProof.VersionsKept
+module
+
+public import Whitefoot.DescribeProof.FormalsApart
+public import Whitefoot.DescribeProof.RootTypes.Kept
+public import Whitefoot.DescribeProof.VersionsKept
 
 /-!
 # A state lists each root once (part L8, #2179)
@@ -10,6 +12,9 @@ Each state of an accepted program's symbolic code gives a root one version
 (`listed_ver`). What is shown of a root's one type, `State.tyOf` of the version
 `State.rootVer` gives, holds then of each root `State.roots` lists.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof.RootsMade

@@ -1,4 +1,6 @@
-import Whitefoot.StateSourceEdges
+module
+
+public import Whitefoot.StateSourceEdges
 
 /-!
 # The types a reading gives are those the source writes
@@ -22,6 +24,9 @@ form says so (`fixedType`).
 A name `σ.named` does not give, of a struct or a host type for one, is tied
 by its uses alone: the same type node has one type at each.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -200,7 +205,10 @@ def entryTy (σ : StateSetting) (t : σ.Ty) : Option σ.Ty :=
 /-- The type one step reaches from a type: the setting's, or a map's entry where
 the step is a subscript. -/
 def reachTy (σ : StateSetting) (t : σ.Ty) (s : SStep) : Option σ.Ty :=
-  (pathTy σ t [s]).or (match s with | .index _ => entryTy σ t | _ => none)
+  (pathTy σ t [s]).or (match s with
+    | .index _ => entryTy σ t
+    | .field "all" => σ.rangeCells.bind fun tc => if tc.segmented t then tc.elem t else none
+    | _ => none)
 
 theorem reachTy_of_path {t u : σ.Ty} {s : SStep} (h : pathTy σ t [s] = some u) : reachTy σ t s = some u := by
   unfold reachTy
@@ -365,8 +373,9 @@ def calledDecl (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (cal
   | _ => none
 
 /-- The type the source fixes of an expression at a position, `rootTy` giving
-each binding's and `pageTy` a page's: a comparison's and a truth row's is `Bool`; any other infix
-row's its left operand's [OP-17]; a call's its callee's declared result
+each binding's and `pageTy` a page's: a comparison, domain query or truth row gives `Bool`.
+A checked infix must have a type. Its row determines the result.
+Other infix arithmetic gives the left operand's type [OP-17]; a call's its callee's declared result
 [CALL-6]; an exchange's `unit`; a literal's its spelling's; a measure's `u64`
 [OP-15]; and any other place's what it reaches (`sourcePlaceTy`), a page count
 that the rows give no reading of, an element of a run and an entry of a map
@@ -383,7 +392,13 @@ known, a word that is no literal, and a place `selectedTy` does not read. -/
 def fixedType (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (rootTy : String → Option σ.Ty)
     (pageTy : σ.Ty → Option σ.Ty) (f : SourceFn) (pos : SPos) (e : Tree) : Option (Option σ.Ty) :=
   match e.kids with
-  | [a, .node "infix_tail" (op :: _)] => some (if op.prod == "compare_op" then some σ.truth else operandTy sp f pos a)
+  | [a, .node "infix_tail" (op :: _)] =>
+    if op.prod == "compare_op" then some (some σ.truth)
+    else match OpFamily.ofSpelling? (String.join (op.tokens.map (·.text))) with
+      | some (.op o) =>
+        if o.isQuery then some (some σ.truth)
+        else if o.isChecked then some (sp.exprTy f pos e) else some (operandTy sp f pos a)
+      | _ => some (operandTy sp f pos a)
   | [.node "truth_apply" _] => some (some σ.truth)
   | [.node "call" ck] =>
     match resolveCall prm src (.node "call" ck) with
@@ -571,6 +586,22 @@ def EntriesTyped (sp : SourceStateParams σ) (f : SourceFn) (pos : SPos) (m set 
 
 /-! ## The condition -/
 
+/-- A descriptor borrow refers to a contiguous run. In particular,
+a paged container with the same elements is no such referent. -/
+def contiguousTarget (σ : StateSetting) (t : σ.Ty) : Bool :=
+  σ.rangeCells.any fun tc => tc.run t && tc.rangeKind t == some .contiguous
+
+/-- The synthetic storage projection of a segment is its element.
+Page paths already carry a run type. The source borrow itself always
+refers to a contiguous run for either kind of descriptor. -/
+def BorrowTarget (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
+    (pos : SPos) (p : Tree) (target : σ.Ty) : Prop :=
+  match descriptorBorrow? (prm.storage src) p with
+  | none => sp.exprTy f pos (placeExpr p) = some target
+  | some d =>
+    contiguousTarget σ target = true ∧ ∃ el, σ.element target = some el ∧
+      sp.exprTy f pos (placeExpr p) = some (match d.selector with | .page _ => target | _ => el)
+
 /-- The types a reading gives are the source's.
 
 - `signatures`: one map gives each type node of a signature a type, by which a
@@ -599,7 +630,7 @@ structure TypesRead (src : Source) (prm : RowParams) (sp : SourceStateParams σ)
     PageTypes pageTy ∧ AllGiven (typeEquations prm sp src f rootTy pageTy)
   borrows : ∀ f ∈ src.fns, ∀ x ∈ typedExprs f, ∀ (p : Tree) (ty : σ.Ty),
     borrowedOutright x.2 = some p → sp.exprTy f x.1 x.2 = some ty →
-    ∃ t, σ.referent ty = some t ∧ sp.exprTy f x.1 (placeExpr p) = some t
+    ∃ t, σ.referent ty = some t ∧ BorrowTarget prm sp src f x.1 p t
   entries : ∀ f ∈ src.fns, ∀ x ∈ typedExprs f, ∀ (p m set : Tree) (ty : σ.Ty),
     borrowedOutright x.2 = some p → entriesBorrow? (prm.key src) p = some (m, set) → sp.exprTy f x.1 x.2 = some ty →
     EntriesTyped sp f x.1 m set ty

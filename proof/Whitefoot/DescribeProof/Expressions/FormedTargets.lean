@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Expressions.FoundForms
-import Whitefoot.DescribeProof.Expressions.ReadRoutes
-import Whitefoot.StateProof.EntriesWord
+module
+
+public import Whitefoot.DescribeProof.Expressions.FoundForms
+public import Whitefoot.DescribeProof.Expressions.ReadRoutes
+public import Whitefoot.StateProof.EntriesWord
 
 /-!
 # What a reference to a part takes of the selected target (part L8, #2226)
@@ -19,6 +21,9 @@ the other selects (`refPart_taken`). Two facts of that target are asked for.
 Neither asks where the acts that found the place end, what act forms the
 reference, or what the new reference is named.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

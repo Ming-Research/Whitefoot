@@ -79,6 +79,16 @@ _check:
 	@cat "$(STAGE_DIR)/summary"
 	@echo "== WHITEFOOT ALL TESTS GREEN =="
 
+# A temporary workflow (`tmp-` file) is the author's quick check while writing.
+# It never merges, so the gate fails while one exists.
+no-temporary-workflow:
+	@leftover=$$(find .github/workflows -maxdepth 1 -name 'tmp-*' | sort); \
+	if [ -n "$$leftover" ]; then \
+		echo "A temporary workflow is still in the head; delete it before the full check: $$leftover" >&2; \
+		exit 1; \
+	fi; \
+	echo "No tmp- workflow in .github/workflows"
+
 # JSON is consumed directly by the GitHub Actions matrix. This is a view of
 # CHECK_GROUPS, not generated source or another list to maintain. It stays a
 # list of group names: the wf-agents engine runs main's gate.yml against a
@@ -155,15 +165,21 @@ _check-runtime:
 STATIC_STAGES := repository-invariants test-fast-state test-change-scope spec-archives spec-form reference-table readme-translation spec-prose-integrity guidance source-size design-lint safety-claims
 .PHONY: _check-static
 static _check-static:
-	@failed=; \
+	@failed=; pending=; parallel=$${WHITEFOOT_PARALLEL_STATIC:-}; unset WHITEFOOT_PARALLEL_STATIC; \
+	run_stage() { \
+		label=$$1; shift; \
+		if [ "$$parallel" = 1 ]; then \
+			"$$@" & pending="$$pending $$!:$$label"; \
+		else "$$@" || failed="$$failed $$label"; fi; \
+	}; \
 	$(SELECT_REVIEW_BASE_SH) || base=; \
 	for stage in $(STATIC_STAGES) $(if $(filter _check-static,$@),conformance performance-instrument); do \
-		$(CHECK_RUN) "$$stage" $(MAKE) --no-print-directory "$$stage" REVIEW_BASE="$$base" STATIC_BASE_SELECTED=1 \
-			|| failed="$$failed $$stage"; \
+		run_stage "$$stage" $(CHECK_RUN) "$$stage" $(MAKE) --no-print-directory "$$stage" REVIEW_BASE="$$base" STATIC_BASE_SELECTED=1; \
 	done; \
 	if [ "$@" = _check-static ]; then \
-		$(MAKE) -C compiler lint || failed="$$failed compiler/lint"; \
+		run_stage compiler/lint $(MAKE) -C compiler lint; \
 	fi; \
+	for job in $$pending; do wait "$${job%%:*}" || failed="$$failed $${job#*:}"; done; \
 	if [ -n "$$failed" ]; then echo "Failed stages:$$failed" >&2; exit 1; fi
 
 # The checks that compare the branch with main read one base: the merge base of
@@ -199,7 +215,7 @@ DESIGN_BASE_SH = base='$(DESIGN_REVIEW_BASE)'; \
 # the design tree is recorded by its decisions and by git history, and no
 # build or check reads `archive/`.
 design-lint:
-	@$(PY) -m unittest discover -s design/skill -p 'test_lint.py'
+	@$(PY) -m unittest discover -s design/skill -p test_lint.py
 
 design-log-archived:
 	@if [ -e design/log.md ]; then \
@@ -211,46 +227,58 @@ design-ready: design-log-archived
 	@$(DESIGN_BASE_SH); \
 	sh .github/check-spec-archives.sh --require-approval "$$base"
 
-# The tools and measurement cache tests use isolated temporary state.
-# Run them alongside the file checks in three independent recipes. The recipes
-# are balanced by wall time: the longest is the one with test-proof-check.sh.
-# The recursive make propagates a failure from any recipe.
-.PHONY: _repository-tools _repository-files _repository-cache
+# Each recipe has its own temporary state. Start the long tests first.
+INVARIANTS := proof locks junit checks cache files workflows scope tools
+INVARIANT_TARGETS := $(addprefix _repository-,$(INVARIANTS))
+.PHONY: $(INVARIANT_TARGETS)
 repository-invariants:
-	@$(MAKE) --no-print-directory -j3 _repository-tools _repository-files _repository-cache
+	@$(MAKE) --no-print-directory -k -j$(if $(filter 1,$(WHITEFOOT_PARALLEL_INVARIANTS)),9,3) $(INVARIANT_TARGETS)
+
+_repository-proof:
+	@bash .github/test-proof-check.sh
+
+_repository-checks:
+	@sh .github/test-run-check.sh
+
+_repository-cache:
+	@bash .github/test-measure-build-cache.sh
+
+_repository-locks:
+	@if [ "$$(uname -s)" = Linux ]; then $(PY) .github/test-measure-lock.py; fi
+
+_repository-junit:
+	@$(PY) .github/junit.py --self-test
 
 _repository-tools:
 	@sh .github/host-toolchain.sh --self-test
-	@bash .github/test-proof-check.sh
-
-_repository-cache:
-	@sh .github/test-run-check.sh
-	@bash .github/test-measure-build-cache.sh
-	@if [ "$$(uname -s)" = Linux ]; then $(PY) .github/test-measure-lock.py; fi
-
-_repository-files:
 	@$(PY) .github/check-research-inputs.py --self-test
 	@$(PY) .github/check-research-inputs.py
 	@$(PY) .github/check-measure-declaration.py --self-test
 	@$(PY) .github/check-measure-declaration.py
 	@bash .github/test-measurement-details.sh
+
+_repository-workflows:
 	@$(PY) .github/measure-firn.py --self-test
 	@$(PY) .github/recompute-time-budgets.py --self-test
 	@perl .github/shard-tests.pl --self-test
 	@sh .github/test-gate-matrix.sh
 	@sh .github/test-static.sh
+	@$(PY) .github/test-direct-check.py
 	@# The self-tests build their own fixture repositories, so they must not read
 	@# the batch an engine check names in WHITEFOOT_LOT_MANIFEST; a value that no
 	@# fixture satisfies makes a self-test that reads it fail.
 	@WHITEFOOT_LOT_MANIFEST=not-a-batch sh .github/merge-base.sh --self-test
 	@WHITEFOOT_LOT_MANIFEST=not-a-batch sh .github/test-merge-base.sh
+
+_repository-scope:
 	@sh .github/test-gate-scope.sh
 	@sh .github/test-completion-scratch.sh
 	@sh .github/test-gate-both-platforms.sh
 	@sh .github/test-compiler-release-retention.sh
 	@bash .github/test-check-runtime-frames.sh
 	@$(PY) .github/toolchain/corpus-windows.py --self-test
-	@$(PY) .github/junit.py --self-test
+
+_repository-files:
 	@perl .github/check-english.pl --self-test
 	@perl .github/check-english.pl
 	@perl .github/check-manual-size.pl --self-test
@@ -291,8 +319,8 @@ test-fast-state:
 	@$(PY) .github/actions/fast-cache/test_input_times.py
 	@bash .github/test-fast-state.sh
 
-# The test of .github/change-scope.sh, which decides whether sanitizers.yml
-# and io-hosts.yml check a change, and of its table against what their jobs
+# The test of .github/change-scope.sh, which decides which checks a change
+# needs, and of its table against what their jobs
 # read. It is a stage of its own, so that its time is budgeted apart from
 # repository-invariants'.
 test-change-scope:
@@ -384,16 +412,14 @@ source-size:
 			echo "$$where: $$1 has $$lines lines, no longer over $(SOURCE_LINE_LIMIT); remove its line and update board item $$2" >&2; status=1; \
 		fi; \
 	done < "$$list"; \
-	for file in $$sources; do \
-		checked=$$((checked + 1)); \
-		lines="$$(wc -l < "$$file" | tr -d ' ')"; \
-		if test "$$lines" -gt $(SOURCE_LINE_LIMIT); then \
-			case "$$listed" in *" $$file "*) ;; *) \
-				echo "source size: $$file has $$lines lines, over $(SOURCE_LINE_LIMIT); split it along its responsibilities, or list it in $$list with the key of the status board item that records the split you would make" >&2; \
-				status=1 ;; \
-			esac; \
-		fi; \
-	done; \
+	perl -e 'my ($$limit, $$listed) = splice @ARGV, 0, 2; my $$bad = 0;' \
+		-e 'for my $$file (@ARGV) {' \
+		-e '	open my $$fh, "<", $$file or die "$$file: $$!"; local $$/;' \
+		-e '	my $$text = <$$fh> // ""; my $$lines = $$text =~ tr/\n//;' \
+		-e '	next if $$lines <= $$limit || index($$listed, " $$file ") >= 0;' \
+		-e '	warn "source size: $$file has $$lines lines, over $$limit; split it or list it in $(SOURCE_SIZE_LIST) with the status board key\n"; $$bad = 1;' \
+		-e '} exit $$bad' $(SOURCE_LINE_LIMIT) "$$listed" $$sources || status=1; \
+	set -- $$sources; checked=$$#; \
 	test "$$status" -ne 0 || echo "source size: $$checked compiler sources checked; every one over $(SOURCE_LINE_LIMIT) lines is listed in $$list"; \
 	exit $$status
 
@@ -463,4 +489,4 @@ install-hooks:
 	git config core.hooksPath governance/hooks
 	@echo "installed governance/hooks (pre-commit, pre-merge-commit)"
 
-.PHONY: historical-tool-tests _historical-tool-tests check _check check-groups check-parts check-group static repository-invariants test-fast-state test-change-scope spec-archives spec-form reference-table readme-translation guidance safety-claims source-size spec-append-only-staged spec-prose-integrity design-lint design-log-archived design-ready conformance compiler performance-instrument conformance-run install-hooks
+.PHONY: historical-tool-tests _historical-tool-tests check _check check-groups check-parts check-group no-temporary-workflow static repository-invariants test-fast-state test-change-scope spec-archives spec-form reference-table readme-translation guidance safety-claims source-size spec-append-only-staged spec-prose-integrity design-lint design-log-archived design-ready conformance compiler performance-instrument conformance-run install-hooks
