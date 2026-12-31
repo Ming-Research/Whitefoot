@@ -120,7 +120,7 @@ theorem outlives_take {c : Ctx Ty} {h : Holder Ty} {l : Loc Ty} (kept : h.endedB
     (∀ t ∈ h.targets, mayPrefixOrSelf c.tc c.proves l t = false ∨
       (namesRun c h.name = true ∧ mayProperPrefix c.tc c.proves l t = false)) ∧
     ∀ k ∈ h.dependencies, mayPrefixOrSelf c.tc c.proves l k.selector = false := by
-  unfold Holder.endedByTake at kept
+  unfold Holder.endedByTake takeEnds at kept
   obtain ⟨targets, keys⟩ := Bool.or_eq_false_iff.mp kept
   refine ⟨fun t ht => ?_, fun k hk => by simpa using List.any_eq_false.mp keys k hk⟩
   have one := List.any_eq_false.mp targets t ht

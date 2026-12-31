@@ -1621,17 +1621,24 @@ def namesRun (c : Ctx Ty) (x : String) : Bool :=
   | some (t, .ref) => c.tc.run t && (c.tc.rangeElem? t).any fun u => !c.tc.primitive u
   | _ => false
 
+/-- Whether the take of an update's target at `l` ends a reference to
+`targets` with the key sets `dependencies`: `l` may be its path or a prefix of
+it, or select a key set [REF-2, OP-12]. One element is neither a run that
+holds it nor a prefix of the run, though it lies at the run's own level
+(`levelsOf`), so a reference that names a `run` is ended by a possible proper
+prefix alone. -/
+def takeEnds (c : Ctx Ty) (l : Loc Ty) (run : Bool) (targets : List (Loc Ty))
+    (dependencies : List (SelectionDep Ty)) : Bool :=
+  (targets.any fun t => mayPrefixOrSelf c.tc c.proves l t &&
+    (!run || mayProperPrefix c.tc c.proves l t)) ||
+  dependencies.any fun d => mayPrefixOrSelf c.tc c.proves l d.selector
+
 /-- Whether the take of an update's target at `l` ends the reference `h` for
-the later arguments: `l` may be its path or a prefix of it, or select its key
-set [REF-2, OP-12]. One element is neither the run a reference names nor a
-prefix of it, though it lies at the run's own level (`levelsOf`), so a run is
-ended by a possible proper prefix alone. What an argument reads through the
-run is then compared with the target itself (`updateSourcesLive`,
-`argumentsApart`). -/
+the later arguments. Where a run stays valid, a reference an argument forms
+through it is judged on its own (`laterReferenceRejection`), and so is what
+the argument's offsets read (`updateSourcesLive`). -/
 def Holder.endedByTake (h : Holder Ty) (c : Ctx Ty) (l : Loc Ty) : Bool :=
-  (h.targets.any fun t => mayPrefixOrSelf c.tc c.proves l t &&
-    (!namesRun c h.name || mayProperPrefix c.tc c.proves l t)) ||
-  h.dependencies.any fun d => mayPrefixOrSelf c.tc c.proves l d.selector
+  takeEnds c l (namesRun c h.name) h.targets h.dependencies
 
 /-- The state in which an update's later arguments are evaluated, for one
 location its target may be. -/
@@ -1709,6 +1716,24 @@ def updateSourcesLive (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) (args : List
     | .own (.use q _) => check q false
     | .own (.lit _) => true
 
+/-- Whether a written place selects a run of elements: its last step does, or
+it is what a reference to a run names. -/
+def referentIsRun (c : Ctx Ty) (q : RPlace Ty) : Bool :=
+  match (writtenSteps c q).2.getLast? with
+  | some step => step.selectsElems
+  | none => (holderOf c q).any (namesRun c)
+
+/-- The rejection of a reference to `q` as a later argument of an update of
+`p`. Its place exists only where the take of the target does not end a
+reference to it [REF-2, OP-12], whatever the callee's row says. A place
+certainly in the target has no value left [OWN-17]. -/
+def laterReferenceRejection (c : Ctx Ty) (st : AState Ty) (p q : RPlace Ty) : Option OwnRejection :=
+  if (resolve st p).any fun l => (resolve st q).any (definitelyWithin c l) then
+    some (c.reject "OWN-17" "a later argument refers into the taken update target")
+  else if (resolve st p).any fun l => takeEnds c l (referentIsRun c q) (resolve st q) (dependenciesOf st q) then
+    some (c.reject "REF-2" "the update may have taken the place a later argument refers to")
+  else none
+
 /-- What an in-place update's later arguments are judged by, in the state
 before the update. Its first argument takes the target before they are
 evaluated [OP-12], so a reference whose path or a prefix of it was taken is
@@ -1716,16 +1741,21 @@ invalid there [REF-2]: they are judged as a call's arguments after that take
 (`AState.takeTarget`). The callee's result then goes to the target, so no
 place holds no value after the update, and its effect on the state after it is
 a write (`evStep`). A target whose type has copy is only read. The later selectors also check
-for a read of the absent value. A by-value argument still contributes its
-offset reads to the EFF-5 comparison. -/
+for a read of the absent value, and a reference argument's own place is
+compared with the target (`laterReferenceRejection`). A by-value argument
+contributes its reads to the EFF-5 comparison. -/
 def laterArgumentRejections (c : Ctx Ty) (st : AState Ty) : Ev Ty → List OwnRejection
   | .update p _ args _ =>
     if targetConsumed c p then
       let taken := (resolve st p).foldl (fun s l =>
         s.takeTarget c l "the update took its path or a prefix of it before this argument") st
       let errors := (callStep c taken args [] []).2
-      if errors.isEmpty && !updateSourcesLive c st p args then
-        [c.reject "OWN-17" "a later argument reads an offset from the taken update target"]
+      if errors.isEmpty then
+        if !updateSourcesLive c st p args then
+          [c.reject "OWN-17" "a later argument reads an offset from the taken update target"]
+        else args.flatMap fun
+          | .ref q => (laterReferenceRejection c st p q).toList
+          | .own _ => []
       else errors
     else []
   | _ => []
@@ -1738,10 +1768,13 @@ theorem later_clean {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty} {f : Nat}
       args [] []).2 = [] ∧ updateSourcesLive c st p args = true := by
   simp only [laterArgumentRejections, take, ↓reduceIte] at h
   split at h
-  · cases h
-  · rename_i notBoth
-    rw [h] at notBoth
-    exact ⟨h, by simpa using notBoth⟩
+  · rename_i clean
+    split at h
+    · cases h
+    · rename_i live
+      exact ⟨List.isEmpty_iff.mp clean, by simpa using live⟩
+  · rename_i errors
+    exact (errors (List.isEmpty_iff.mpr h)).elim
 
 /-- The rejections of the later arguments of a body's in-place updates, each
 at the state its event is reached in, over the settled pass. -/
