@@ -415,9 +415,11 @@ example {R : Reader} {src : SourceProgram} {p : SourcePt} {act : ActId}
     {reach : StrandReach} {store : Store} {ctl : Control SourcePt}
     {m : Machine SourcePt} {s : StrandId} {f : Frame SourcePt} {sig : EntrySig (R.setting src)}
     (decls : DeclarationsAgree R src) (i : Issue R src p act reach store ctl f.point)
-    (t : EntryTransfer (R.setting src) (R.history src) m s f sig) (args : t.args = i.args) :
+    (signed : DescribeProof.EntryRows.Signed R src f.point i.info sig)
+    (t : EntryTransfer (R.setting src) (R.history src) m s f sig)
+    (info : t.info = i.info) (args : t.args = i.args) :
     EntryMeets (R.setting src) sig (arrivalRead (R.setting src) (R.history src) referentBinding none s f m) :=
-  t.meets (by rw [args]; exact i.distinct decls)
+  i.meets decls signed t info args
 
 #print axioms Issue.distinct
 #print axioms EntryTransfer.meets
