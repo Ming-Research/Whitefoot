@@ -148,7 +148,7 @@ theorem Here.second_apart (h : Here R src m prior s f strand fn s0 st0 inputs)
   have found := place_found top kind mem place
   refine destructure_takes row reads (by rw [stmt, Formed.partMove_prod moves, kind]) (by rw [stmt]; exact test)
     (k := "let_stmt") (by rw [stmt]; exact form) (p := .node "place" [.node "pbase" [wordLeaf z.1]])
-    (by rw [stmt]; exact target) (.inr rfl) rfl (by rw [stmt]; exact one) (fun tag fields callee some_ => ?_)
+    (by rw [stmt]; exact target) (.inr (.inl rfl)) rfl (by rw [stmt]; exact one) (fun tag fields callee some_ => ?_)
     (fun _ acts q root gives edge direct at_ => ?_) begun
   · rw [stmt, path] at callee
     rw [stmt, fieldsEq] at some_ ⊢
