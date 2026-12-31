@@ -849,7 +849,7 @@ def reach_checks(base):
     paths = ["spec/kernel-spec.md", "spec/kernel-appendix.md", "proof", "tests/conformance",
              "lib/std/process/module.wfm", "tests/programs/bound_context_block_end.wf", "tests/programs/heap_run.wf",
              ".github/workflows/proof.yml", ".github/proof-check.sh", ".github/proof-sources.pl",
-             ".github/proof-join.sh", ".github/proof-cache.pl", ".github/proof-cache-modules.lean",
+             ".github/proof-join.sh", ".github/proof-share.pl", ".github/actions/proof-share", ".github/proof-cache.pl", ".github/proof-cache-modules.lean",
              ".github/test-proof-cache.sh"]
     if git("diff", "--name-only", "--no-renames", "-z", base, "HEAD", "--", *paths):
         groups.append("proof")

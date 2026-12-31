@@ -375,9 +375,9 @@ A formal Lean check estimated at 300 s or more builds on eight machines; a last 
 - rejected: a reviewer agent proposed GitHub's `fail-fast` to stop the other parts; the architect rejected it for the owner, because a download or machine fault would stop them too and lose what they built (data: `research/investigations/test-economy/lean-split-build.md`).
 - rejected: an agent proposed cancelling the other parts only on a Lean rejection; the architect rejected it for the owner, because the job running checked code would need write access to cancel the run (data: `research/investigations/test-economy/lean-split-build.md`).
 
-### decision formal-lean-parts-group-shared-imports
-With at least half the rebuilt library modules timed, formal splits try up to ten caps to group shared imports, accepting eight nonempty parts only with a lower peak and no more total estimated work.
-- replaced: Balancing only by resulting load and moving single targets was on main; the architect changed it for the owner, because grouping targets can avoid building their imports on several machines (data: `research/investigations/test-economy/lean-formal-load.md`).
+### decision formal-lean-parts-make-each-module-once
+Each module of a divided formal Lean build is given to one machine; the others' `lean` waits for its files through the run's artifacts, or compiles it where that machine is given up.
+- replaced: Building on each machine all that its targets import, with targets grouped by shared imports, was on main; the owner changed it, because the complete check must end as soon as it can (data: `research/investigations/test-economy/lean-build-once.md`).
 - rejected: an agent proposed tuning only target order and single moves; the architect rejected it for the owner, because moving one target can leave its dependencies on both machines, and the replay showed a gain for grouping (data: `research/investigations/test-economy/lean-formal-load.md`).
 
 ### decision wide-fast-lean-checks-build-on-the-machines-that-are-free

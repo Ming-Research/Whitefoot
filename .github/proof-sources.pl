@@ -67,7 +67,14 @@
 #                       only, of which the most complete left S seconds
 #                       unfinished) or none. `cost` is the seconds of work left
 #                       after the first entry, empty where that is not known.
-#   formal-split KEY MACHINES SECONDS  Also tries grouping shared imports on eight machines.
+#   share KEY MACHINES SECONDS PLAN
+#                       Divides the build as `split` does, but gives each module to
+#                       one machine, which takes what it imports from the others
+#                       while they build (.github/proof-share.pl). Writes a line
+#                       `ID MACHINE KIND PATH` for each module to PLAN, the most
+#                       urgent first; KIND is `shared` where another machine needs
+#                       it, or `own`. The outputs are those of `split`, and an
+#                       estimate is when the machine's last module ends.
 #   split KEY MACHINES SECONDS
 #                       Divides the build that starts from the entry KEY, or from
 #                       nothing where KEY is empty, over at most MACHINES machines
@@ -136,14 +143,13 @@ use Time::HiRes ();
 
 my $record = 'proof/.lake/whitefoot-sources';
 my $times = 'proof/whitefoot-times';
-my %arguments = (record => 0, classify => 1, cold => 1, partial => 4, joined => 1, failed => 4, select => 2, split => 3, 'formal-split' => 3,
-    keep => 5, supersede => 2,
-    share => 4);
+my %arguments = (record => 0, classify => 1, cold => 1, partial => 4, joined => 1, failed => 4, select => 2, split => 3,
+    keep => 5, supersede => 2, share => 4);
 my $mode = shift @ARGV // '';
 defined $arguments{$mode} && @ARGV == $arguments{$mode}
     or die "usage: proof-sources.pl record | classify PLAN | cold PLAN | partial CHECK BUILD PLAN LOG | joined PLAN"
         . " | failed BEGAN PLAN LAKE PARTS"
-        . " | select CONFIG USE | (split|formal-split) KEY MACHINES SECONDS | keep LOGS CONFIG USE KEPT MATCHED | supersede KEY COMMIT\n";
+        . " | select CONFIG USE | split KEY MACHINES SECONDS | share KEY MACHINES SECONDS PLAN | keep LOGS CONFIG USE KEPT MATCHED | supersede KEY COMMIT\n";
 
 my %sha;
 sub read_sources {
@@ -740,38 +746,6 @@ sub library {
     return %library;
 }
 
-# Under each cap, prefer the machine that needs the fewest additional
-# milliseconds, breaking ties by current load, then machine number. All
-# unused machines are equivalent. A cap below the old peak guarantees
-# a strict improvement if the placement succeeds.
-sub pack_shared {
-    my ($baseline, $leaves, $largest, $added, $put) = @_;
-    my $peak = max(map { $_->{load} } @$baseline);
-    return @$baseline if $largest >= $peak;
-    my $total = sum0(map { $_->{load} } @$baseline);
-    CAP: for my $k (0 .. 9) {
-        my $cap = $largest + int($k * ($peak - $largest) / 10);
-        my @bins = map { +{ leaves => {}, needs => {}, load => 0 } } @$baseline;
-        for my $leaf (@$leaves) {
-            my ($best, $cost);
-            for my $bin (@bins) {
-                my $load = $added->($bin, $leaf);
-                my $extra = $load - $bin->{load};
-                if ($load <= $cap && (!defined $best || $extra < $cost
-                        || ($extra == $cost && $bin->{load} < $best->{load}))) {
-                    ($best, $cost) = ($bin, $extra);
-                }
-                last unless $bin->{load};
-            }
-            next CAP unless $best;
-            $put->($best, $leaf);
-        }
-        next if grep { !$_->{load} } @bins;
-        return @bins if sum0(map { $_->{load} } @bins) <= $total;
-    }
-    return @$baseline;
-}
-
 # A machine builds the modules assigned to it and every module to rebuild that
 # they import, so one may be built on several machines. Of the modules not left
 # to the last machine, only those that no other such module imports are assigned,
@@ -779,7 +753,7 @@ sub pack_shared {
 # away from the fullest machine follow while they help. Ties go by name and
 # number, so that the same model always gives the same division.
 sub divide {
-    my ($rebuilt, $machines, $weight, $timings) = @_;
+    my ($rebuilt, $machines, $weight) = @_;
     my %last = left_to_last();
     my %closure;
     my $close;
@@ -840,14 +814,6 @@ sub divide {
     }
 
     my %left = map { $_ => 1 } grep { !$last{$_} } keys %$rebuilt;
-    if ($mode eq 'formal-split' && $machines == 8 && @leaves >= $machines) {
-        # A median stand-in for most modules can favor a misleading peak.
-        my $known = grep { exists $timings->{$_} } keys %left;
-        if (2 * $known >= keys %left) {
-            @machine = pack_shared(\@machine, \@leaves, $whole{$leaves[0]}, $added, $put);
-        }
-    }
-
     # A machine with no module is left out: a build that names no target
     # builds everything.
     @machine = grep { %{ $_->{leaves} } } @machine;
@@ -907,7 +873,7 @@ sub split_build {
     my @machines;
     if (!defined $why) {
         my %weight = weights(%interval);
-        @machines = divide(\%rebuilt, $machines, \%weight, \%interval);
+        @machines = divide(\%rebuilt, $machines, \%weight);
         $why = 'only files that the last machine builds changed';
     }
     print "One machine builds it all: $why.\n" unless @machines;
@@ -979,7 +945,11 @@ sub share {
         };
         @order = sort { $tail->($b) <=> $tail->($a) || $a cmp $b } sort keys %needs;
         ($machine, $end) = place($machines, \%weight, \@order, \%needs);
-        $why = 'only files that the last machine builds changed';
+        # One machine would only be a stop before the last one, which builds all.
+        if (keys %{ { reverse %$machine } } < 2) {
+            $why = @order ? 'a second machine would not end it sooner' : 'only files that the last machine builds changed';
+            @order = ();
+        }
     }
     # Lean reads what a module imports through others too, so a machine takes
     # every module that its own import, directly or not.
@@ -1153,7 +1123,7 @@ if ($mode eq 'record') {
     failed(@ARGV);
 } elsif ($mode eq 'select') {
     choose(@ARGV);
-} elsif ($mode eq 'split' || $mode eq 'formal-split') {
+} elsif ($mode eq 'split') {
     split_build(@ARGV);
 } elsif ($mode eq 'share') {
     share(@ARGV);

@@ -1648,98 +1648,141 @@ expect_split 'a failed build that was not restored' "fast-proof-v3-Linux-cfg-$fa
 rm proof/whitefoot-times
 expect_split 'no module timings' '' 2 5 '[]' '[]' '[]'
 
-# In units of 2 s the eight largest closures cost 100 each except B
-# (80). X, Z, Y cost 75, 73, 70. The ordinary split places them with
-# B, A, C, peaking at 173 and saving only Q. Packing with C, B, A
-# peaks at 165 and saves P + S + R = 25. The first cap that fits is
-# 165.7. Keep all closure costs fixed while changing Q by just 1 ms.
+# How the formal check divides it (`share`): each module on one machine. The
+# checker reads the imports itself. A module needs a machine that makes it or
+# takes it, and `shared` says exactly what another machine takes.
+cat > "$work/check-plan.py" <<'PY'
+import json, pathlib, re, sys
+proof, plan, output, wanted = pathlib.Path(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[4].split()
+rows = [line.split() for line in open(plan)]
+place = {row[3]: (int(row[1]), number) for number, row in enumerate(rows)}
+if len(place) != len(rows) or [int(row[0]) for row in rows] != list(range(len(rows))):
+    sys.exit(f'a module is given to two machines: {rows}')
+if sorted(place) != sorted(wanted):
+    sys.exit(f'the plan makes {sorted(place)}, not {sorted(wanted)}')
+imports = {name: [path for path in (found.replace('.', '/') + '.lean' for found in
+                  re.findall(r'^import (\S+)', (proof / name).read_text(), re.M)) if path in place] for name in place}
+for name, needed in imports.items():
+    for path in needed:
+        if place[path][1] >= place[name][1]:
+            sys.exit(f'{name} is before {path}, which it imports')
+lists = [json.loads(line) for line in open(output) if line.startswith('[')]
+parts, targets, _ = lists
+if parts != sorted({machine for machine, _ in place.values()}):
+    sys.exit(f'the parts are {parts}')
+taken = set()
+for part, names in zip(parts, targets):
+    queue = [name[1:].replace('.', '/') + '.lean' for name in names.split()]
+    reached = set()
+    while queue:
+        name = queue.pop()
+        if name not in reached:
+            reached.add(name)
+            queue += imports[name]
+    if not {name for name in place if place[name][0] == part} <= reached:
+        sys.exit(f'the targets of machine {part} leave out a module of its own')
+    taken |= {name for name in reached if place[name][0] != part}
+if taken != {row[3] for row in rows if row[2] == 'shared'}:
+    sys.exit(f'machines take {taken}, which is not what is marked shared')
+print(len(parts), len(taken))
+PY
+# expect_share CASE KEY MACHINES SECONDS ANSWER MODULE...
+expect_share() {
+    local case=$1 key=$2 machines=$3 seconds=$4 want=$5 got seed
+    shift 5
+    for seed in 1 2; do
+        rm -f "$work/share-output" "$work/share-plan-$seed"
+        PERL_HASH_SEED=$seed GITHUB_OUTPUT=$work/share-output perl "$sources" share "$key" "$machines" "$seconds" "$work/share-plan-$seed" \
+            > "$work/share.txt" 2>&1 || fail "$case: the division failed: $(cat "$work/share.txt")"
+        got=$(python3 -B "$work/check-plan.py" proof "$work/share-plan-$seed" "$work/share-output" "$*") \
+            || fail "$case: $(cat "$work/share-plan-$seed")"
+        [ "$got" = "$want" ] || fail "$case: machines and modules taken are $got, not $want: $(cat "$work/share-plan-$seed")"
+    done
+    cmp "$work/share-plan-1" "$work/share-plan-2" || fail "$case: the plan depends on the order of a hash"
+}
+divided_times
+# Four processors build what is ready beside the longest chain, so nothing gains
+# from a second machine.
+expect_share 'a build that one machine ends as soon' '' 2 5 '0 0'
+# Sixteen modules of 100 s that import one of 10 s: more than one
+# machine has processors for, so the second takes Base from the first.
 (
-    mkdir -p "$work/overlap/proof" "$work/overlap/.github"
-    cd "$work/overlap"
-    cp "$script" .github/proof-check.sh
-    cp "$sources" proof-start.pl
-    for name in P Q R S D E F G H; do
-        echo 'def x := 1' > "proof/$name.lean"
+    mkdir -p "$work/shared/proof"
+    cd "$work/shared"
+    echo 'def x := 1' > proof/Base.lean
+    echo '10000 Base.lean' > proof/whitefoot-times
+    for leaf in A B C D E F G H I J K L M N O P; do
+        echo 'import Base' > "proof/$leaf.lean"
+        echo "import $leaf" >> proof/Whitefoot.lean
+        echo "100000 $leaf.lean" >> proof/whitefoot-times
     done
-    printf 'import P\nimport Q\n' > proof/C.lean
-    echo 'import S' > proof/B.lean
-    echo 'import R' > proof/A.lean
-    echo 'import P' > proof/X.lean
-    echo 'import S' > proof/Z.lean
-    printf 'import Q\nimport R\n' > proof/Y.lean
-    printf 'import %s\n' A B C D E F G H X Y Z > proof/Whitefoot.lean
-    ordinary='["+A +Z","+C +Y","+D","+E","+F","+G","+H","+B +X"]'
-    packed='["+A +Y","+C +X","+D","+E","+F","+G","+H","+B +Z"]'
-    for extra in 1 0; do
-        {
-            printf '200000 %s.lean\n' D E F G H
-            printf '20000 %s.lean\n' P S
-            printf '10000 R.lean\n140000 B.lean\n190000 A.lean\n130000 X.lean\n126000 Z.lean\n'
-            printf '%s Q.lean\n%s C.lean\n%s Y.lean\n' "$((50000 + extra))" "$((130000 - extra))" "$((80000 - extra))"
-        } > proof/whitefoot-times
-        want=$ordinary
-        if [ "$extra" = 0 ]; then want=$packed; fi
-        rm -f split output
-        KIND=check RUNNER_TEMP=$PWD GITHUB_OUTPUT=$PWD/output KEY='' bash -e "$work/proof-divide.sh" > log
-        got=$(sed -n '/^targets<</{n;p;}' split)
-        [ "$got" = "$want" ] || fail "formal split with $extra ms extra total work: $got, expected $want"
-    done
+    expect_share 'modules that share an import' '' 2 5 '2 1' Base.lean {A..P}.lean
+    git -c init.defaultBranch=main init -q
+    git add proof/*.lean
+    git -c user.name=test -c user.email=test@example.invalid -c commit.gpgsign=false commit -q -m base
+    kept=$(git rev-parse HEAD:proof)
+    for leaf in A B C D E F; do echo '-- changed' >> "proof/$leaf.lean"; done
+    git -c user.name=test -c user.email=test@example.invalid -c commit.gpgsign=false commit -q -a -m leaves
+    expect_share 'a rebuild whose import is kept' "proof-lake-v2-Linux-cfg-$kept" 2 5 '2 0' {A..F}.lean
+    expect_share 'a rebuild under the limit' "proof-lake-v2-Linux-cfg-$kept" 2 201 '0 0'
 )
 
-# Eight pairs of leaves, each pair importing its own dependency. At
-# 100 s per module, balancing by resulting load spreads the pairs across
-# machines (400 s each, 3200 total). Packing by added cost keeps each
-# pair together (300 s each, 2400 total). Every chain still costs 200 s.
+# The program that stands in for Lean on a machine of a divided build
+# (.github/proof-share.pl), over a Lean that writes its files, speaks on both
+# streams and ends with 3. What machine 0 gives, machine 1 puts where its Lake
+# asked, with the same words and status, and does not count as made there. A
+# module of a machine that is given up is compiled.
 (
-    mkdir -p "$work/pairs/proof" "$work/pairs/.github"
-    cd "$work/pairs"
-    cp "$script" .github/proof-check.sh
-    cp "$sources" proof-start.pl
-    for group in A B C D E F G H; do
-        echo 'def x := 1' > "proof/$group.lean"
-        for leaf in "${group}a" "${group}b"; do
-            echo "import $group" > "proof/$leaf.lean"
-            echo "import $leaf" >> proof/Whitefoot.lean
-        done
-        printf '100000 %s.lean\n' "$group" "${group}a" "${group}b" >> times
-    done
-    parts='[0,1,2,3,4,5,6,7]'
-    spread='["+Aa +Ea","+Ab +Eb","+Ba +Fa","+Bb +Fb","+Ca +Ga","+Cb +Gb","+Da +Ha","+Db +Hb"]'
-    paired='["+Aa +Ab","+Ba +Bb","+Ca +Cb","+Da +Db","+Ea +Eb","+Fa +Fb","+Ga +Gb","+Ha +Hb"]'
-    estimates='["200.000","200.000","200.000","200.000","200.000","200.000","200.000","200.000"]'
-    cp times proof/whitefoot-times
-    expect_split 'ordinary split keeps the existing placement' '' 8 300 "$parts" "$spread" "$estimates"
-    for known in 24 12 11; do
-        head -n "$known" times > proof/whitefoot-times
-        want=$paired
-        if [ "$known" -lt 12 ]; then want=$spread; fi
-        for seed in 1 2; do
-            rm -f split output
-            PERL_HASH_SEED=$seed KIND=check RUNNER_TEMP=$PWD GITHUB_OUTPUT=$PWD/output KEY='' \
-                bash -e "$work/proof-divide.sh" > log 2>&1 || fail "formal division failed: $(cat log)"
-            got=$(sed -n '/<<END_OF_KEYS$/{n;p;}' split)
-            [ "$got" = "$parts
-$want
-$estimates" ] || fail "formal split with $known timings and seed $seed: $got"
-        done
-    done
-    # Aa alone now determines the peak. No placement can improve it.
-    sed 's/^100000 Aa.lean$/3000000 Aa.lean/' times > proof/whitefoot-times
-    GITHUB_OUTPUT=$PWD/control perl "$sources" split '' 8 300 > log
-    rm -f split output
-    KIND=check RUNNER_TEMP=$PWD GITHUB_OUTPUT=$PWD/output KEY='' bash -e "$work/proof-divide.sh" > log
-    cmp control split || fail 'formal split moved an indivisible peak'
-
-    # With seven pairs, every feasible cap groups each pair on one
-    # machine. That cuts the peak from 400 to 300 s but leaves one idle.
-    sed '/^import H/d' proof/Whitefoot.lean > roots
-    mv roots proof/Whitefoot.lean
-    head -n 21 times > proof/whitefoot-times
-    rm -f control split output
-    GITHUB_OUTPUT=$PWD/control perl "$sources" split '' 8 300 > log
-    [ "$(sed -n '/^parts<</{n;p;}' control)" = "$parts" ] || fail 'seven pairs need an eight-part control'
-    KIND=check RUNNER_TEMP=$PWD GITHUB_OUTPUT=$PWD/output KEY='' bash -e "$work/proof-divide.sh" > log
-    cmp control split || fail "formal split accepted an empty part: $(cat split)"
+    share=$(dirname "$script")/proof-share.pl
+    mkdir -p "$work/stand-in/bin" "$work/stand-in/share"
+    cd "$work/stand-in"
+    cat > bin/lean <<'STANDIN'
+#!/bin/sh
+echo "$*" >> "$FAKE_LEAN"
+while [ $# -gt 0 ]; do
+    case $1 in
+    -o) echo olean > "$2"; echo private > "$2.private" ;;
+    -i) echo ilean > "$2" ;;
+    -c) echo code > "$2" ;;
+    esac
+    shift
+done
+echo said
+echo warned >&2
+exit 3
+STANDIN
+    chmod +x bin/lean
+    export FAKE_LEAN=$PWD/calls
+    printf '%s\n' '00000 0 shared Sub/A.lean' '00001 0 own Sub/B.lean' '00002 2 shared Sub/C.lean' > share/plan
+    perl "$share" install "$PWD/share" "$PWD/bin/lean"
+    # compile MACHINE STEM: prints what Lake would see, and what Lean was asked.
+    compile() {
+        local status=0
+        rm -rf .lake; mkdir -p .lake/build/lib/lean/Sub .lake/build/ir/Sub; : > calls
+        printf '%s' "$1" > share/machine
+        bin/lean "$PWD/proof/Sub/$2.lean" -o "$PWD/.lake/build/lib/lean/Sub/$2.olean" \
+            -i "$PWD/.lake/build/lib/lean/Sub/$2.ilean" -c "$PWD/.lake/build/ir/Sub/$2.c" --json > said 2> warned || status=$?
+        printf '%s ' "$status" "$(cat said)" "$(cat warned)" "$(wc -l < calls | tr -d ' ')"
+        find .lake -type f | LC_ALL=C sort | xargs cat | tr '\n' ' '
+    }
+    expect_stand_in() {
+        local got
+        got=$(compile "$2" "$3")
+        [ "$got" = "3 said warned $4 code ilean olean private " ] || fail "the stand-in for Lean, $1: $got"
+    }
+    touch share/alive
+    expect_stand_in 'a module of its own that another needs' 0 A 1
+    [ -f share/out/00000/status ] || fail 'the stand-in for Lean gave nothing to the other machines'
+    expect_stand_in 'a module that no other needs' 0 B 1
+    [ ! -e share/out/00001 ] || fail 'the stand-in for Lean gave a module that none needs'
+    mv share/out/00000 share/in/
+    expect_stand_in 'a module of another machine' 1 A 0
+    got=$(printf '.lake/build/%s\0' lib/lean/Sub/A.olean.hash ir/Sub/A.setup.json lib/lean/Sub/B.trace \
+        | perl "$share" made "$PWD/share" | tr '\0' ' ')
+    [ "$got" = '.lake/build/lib/lean/Sub/B.trace ' ] || fail "the files of this machine's own modules are $got"
+    : > share/gone/2
+    expect_stand_in 'a module of a machine that is given up' 1 C 1
+    [ "$(cat share/compiled-here)" = Sub/C.lean ] || fail 'the module compiled for another machine is not named'
 )
 
 # The workflow's own step: a waiting work's check before its turn, which the
@@ -1768,11 +1811,19 @@ cp "$script" .github/proof-check.sh
 # The cases here and below commit; the reset after them returns to this commit,
 # as later cases count commits back from it.
 before_kinds=$(git rev-parse HEAD)
+# More modules than one machine compiles at once.
+for extra in 1 2 3 4 5; do
+    echo 'def x := 1' > "proof/Extra$extra.lean"
+    echo "import Extra$extra" >> proof/Whitefoot.lean
+    echo "4000000 Extra$extra.lean" >> proof/whitefoot-times
+done
 expect_divided 0 precheck 'Land a lot (#1)'
 expect_divided 1 check 'Check of W12 before its turn; never merged'
 expect_divided 1 ahead 'Check of W12 before its turn; never merged'
 expect_divided 1 ahead 'Run of W12 before its turn; never merged'
 expect_divided 1 '' 'Check of W12 before its turn; never merged'
+rm proof/Extra?.lean
+git checkout -q -- proof/Whitefoot.lean
 
 # The step that names the build to keep: a check before its turn names none,
 # and every other run asks for one, whatever the commit's subject says.

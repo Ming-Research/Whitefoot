@@ -40,11 +40,12 @@
 # (decision `wide-lean-checks-build-on-eight-machines` in
 # design/decisions/development/verification.md):
 #
-#   scope   chooses the kept build to start from and divides the modules to
-#           rebuild (`split` of .github/proof-sources.pl)
-#   part    on each machine, restores that build, builds the modules assigned to
-#           the machine with all that they import, as `proof-build-part`, and
-#           uploads the files it made
+#   scope   chooses the kept build to start from and gives each module to
+#           rebuild to one machine (`share` of .github/proof-sources.pl)
+#   part    on each machine, restores that build and builds the machine's
+#           modules as `proof-build-part`. What they import from another
+#           machine's modules comes from that machine while both build
+#           (.github/proof-share.pl). It uploads the files it made
 #   proof   restores the same build, puts the files of every part over it
 #           (.github/proof-join.sh) and runs the five stages, the whole
 #           `lake build --wfail` first among Lean's. Lake compares hashes, so it
@@ -89,6 +90,8 @@ on:
       - .github/proof-check.sh
       - .github/proof-sources.pl
       - .github/proof-join.sh
+      - .github/proof-share.pl
+      - .github/actions/proof-share/**
       - .github/proof-cache.pl
       - .github/proof-cache-modules.lean
       - .github/test-proof-cache.sh
@@ -105,6 +108,8 @@ on:
       - .github/proof-check.sh
       - .github/proof-sources.pl
       - .github/proof-join.sh
+      - .github/proof-share.pl
+      - .github/actions/proof-share/**
       - .github/proof-cache.pl
       - .github/proof-cache-modules.lean
       - .github/test-proof-cache.sh
@@ -224,7 +229,7 @@ jobs:
               tests/programs/bound_context_block_end.wf \
               tests/programs/heap_run.wf \
               .github/workflows/proof.yml .github/proof-check.sh \
-              .github/proof-sources.pl .github/proof-join.sh .github/proof-cache.pl .github/proof-cache-modules.lean \
+              .github/proof-sources.pl .github/proof-join.sh .github/proof-share.pl .github/actions/proof-share .github/proof-cache.pl .github/proof-cache-modules.lean \
               .github/test-proof-cache.sh; then
             echo "The change from $base touches none of the model's paths."
             echo "run=false" >> "$GITHUB_OUTPUT"
