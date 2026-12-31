@@ -6,6 +6,7 @@ public import Whitefoot.ConcurrencyProof.HostTermination
 public import Whitefoot.ConcurrencyProof.StepsPass
 public import Whitefoot.OwnProofs.ConsumeKeeps
 public import Whitefoot.Walk
+public import Whitefoot.OwnProofs.Exits
 
 @[expose] public section
 

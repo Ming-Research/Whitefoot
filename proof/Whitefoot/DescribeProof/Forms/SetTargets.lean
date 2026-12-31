@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.Forms.Returning.ListTargets
+public import Whitefoot.DescribeProof.RootTypes.RowStatement
 
 /-!
 # The rows that go on at phase 1 of an assignment (#2122)

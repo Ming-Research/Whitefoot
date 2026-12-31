@@ -1,6 +1,8 @@
 module
 
-public import Whitefoot.CallProof.MemberHolderLayers
+public import Whitefoot.CallProof.MemberBesideCall
+public import Whitefoot.CallProof.MemberHandleMoves
+public import Whitefoot.CallProof.MemberReleases
 
 /-! # The state enclosing a handle written by a member [WAIT-2] -/
 

@@ -11,7 +11,6 @@ public import Whitefoot.ConcurrencyProof.MemberPlaceFrame
 public import Whitefoot.ConcurrencyProof.MemberPlaces
 public import Whitefoot.ConcurrencyProof.MemberTakes
 public import Whitefoot.ConcurrencyProof.ReplayCleanup
-public import Whitefoot.ConcurrencyProof.ReplayRelease
 public import Whitefoot.ConcurrencyProof.SoloHeld
 public import Whitefoot.ConcurrencyProof.StorePut
 

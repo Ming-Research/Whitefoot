@@ -2,9 +2,9 @@ module
 
 public import Whitefoot.DescribeProof.Forms.AsideParts
 public import Whitefoot.DescribeProof.Forms.Destructured
-public import Whitefoot.DescribeProof.Forms.ResultMatched
-public import Whitefoot.DescribeProof.Forms.ResumedMatch
 public import Whitefoot.DescribeProof.Forms.TupleNames
+public import Whitefoot.DescribeProof.Forms.MatchTrees
+public import Whitefoot.DescribeProof.Forms.ResumedRows
 
 /-!
 # A result list a library or host function returned (part L8, #2122)

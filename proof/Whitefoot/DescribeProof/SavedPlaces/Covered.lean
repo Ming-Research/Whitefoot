@@ -5,6 +5,7 @@ public import Whitefoot.DescribeProof.SavedPlaces.Slots
 public import Whitefoot.DescribeProof.SavedPlaces.Sources
 public import Whitefoot.DescribeProof.HeldReferences.HeaderPaths
 public import Whitefoot.StateProof.Header.SummaryPlaces
+public import Whitefoot.DescribeProof.SavedPlaces.Further
 
 /-!
 # A header passed earlier in the run [STATE-5]

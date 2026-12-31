@@ -17,8 +17,7 @@
 #
 # .github/gate-scope.sh defines which revisions this workflow checks.
 # The weekly call checks main's head in full. .github/change-scope.sh defines
-# the base and path scope for ordinary runs and batch dispatches (AGENTS.md,
-# "Branch and main boundary", item 4). The first job reads both deciding
+# the base and path scope for ordinary runs and batch dispatches. The first job reads both deciding
 # scripts from this workflow's own revision. The scope decision is reported
 # even when it calls for no checks.
 #
