@@ -156,7 +156,7 @@ def report : IO Unit := do
       sized := sized.push ((← IO.FS.readFile path).length, id)
     else absent := absent + 1
   let ids := (sized.qsort fun a b => a.1 < b.1).map (·.2)
-  let found ← IO.mkRef { absent : Found }
+  let found ← IO.mkRef ({ absent := absent } : Found)
   let workers ← (List.range 4).mapM fun _ => IO.asTask (prio := .dedicated) (work ids found)
   let start ← IO.monoMsNow
   while (← IO.monoMsNow) - start < 600000 && !(← workers.allM fun w => IO.hasFinished w) do
@@ -164,9 +164,9 @@ def report : IO Unit := do
   let f ← found.get
   let text := s!"of {ids.size}: taken {f.next}, absent {f.absent}, not read {f.failed}, unread {f.unread}, hold {f.good}\n" ++
     s!"running {f.running}\n" ++ "\n".intercalate f.lines.toList
-  let printed ← IO.asTask (prio := .dedicated) do
+  let printed ← IO.asTask (prio := .dedicated) (do
     IO.eprintln text
-    IO.Process.exit 1
+    IO.Process.exit 1 : IO Unit)
   discard <| IO.wait printed
 
 #eval report
