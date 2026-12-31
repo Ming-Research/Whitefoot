@@ -481,7 +481,7 @@ theorem definedIn_selected {f : RelFrame σ.toRelSetting} (hb : f.bound = []) {x
     rfl
 
 theorem rangeReferent_shape {st : State σ} {t : Term} (h : rangeReferent st t = true) :
-    ∃ x a, t = .deref (if a then .entry (.name x) else .name x) := by
+    ∃ (x : String) (a : Bool), t = .deref (if a then .entry (.name x) else .name x) := by
   unfold rangeReferent at h
   dsimp only at h
   split at h
@@ -577,7 +577,8 @@ theorem derives_counted_sound (laws : StateLaws σ) : DerivesCountedSound σ der
         cases a <;> exact List.mem_singleton.2 rfl
       rcases (hsrc.2 _ use).1 with av | ⟨⟨_, _, _, _, _, _, _, direct, _⟩, _⟩
       · exact definedIn_selected hm.2.1 av
-      · cases direct
+      · have none_ : (none : Option (String × Bool)) = some _ := direct
+        cases none_
     · refine defined_of_paired
         (derivesStated_sound laws h1 hm (sources fun u hu => ?_) hfold (fun _ h => by cases h) fun _ h => by cases h).holds
       obtain ⟨s, hs, hu⟩ := List.mem_flatMap.1 hu
