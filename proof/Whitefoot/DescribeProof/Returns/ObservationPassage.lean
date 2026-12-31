@@ -112,7 +112,8 @@ theorem support_passage (h : DescribePremises w permits src env start received)
     (into : SymCode.into (R.symbolic src) q = .continuation p pre info post)
     (state : R.stateAt src p = some st) (given : args v)
     (cover : CoversUnder (R.setting src) (st.applyAll pre) a1 v)
-    (returned : CallReturned (R.setting src) (st.applyAll pre) info v a1 a2 params result)
+    {view : (R.setting src).History}
+    (returned : CallReturned (R.setting src) (st.applyAll pre) info v a1 { a2 with history := view } params result)
     {base c : Place} {j : Nat}
     (site : SupportSite (R.cells src) a.entry act body base c j)
     (initial : RowStart (knownOf R src g) body act st a)

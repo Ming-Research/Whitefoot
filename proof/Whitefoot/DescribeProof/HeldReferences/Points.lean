@@ -92,11 +92,7 @@ theorem entry_points {w : Witness R} {permits : HostPermits}
     (begins : R.BeginsAt src s act (m :: prior) p a) :
     HoldsInState R src (AtPoint P) p a (fun _ => True) := by
   intro S state v hv cover
-<<<<<<< 6c9d83c1c266a7e79d2bc069bc311f24b2409bf9
-  obtain ⟨A, al, _⟩ := entry_holds h free ex know ways into arrival begins S state v hv cover
-=======
-  obtain ⟨A, al, _⟩ := entry_holds h free noTail ex know enters into arrival begins S state v hv cover
->>>>>>> de7dcff8b2
+  obtain ⟨A, al, _⟩ := entry_holds h free ex know enters into arrival begins S state v hv cover
   exact ⟨⟨A, al⟩, fun _ => typed_entry_holds know into arrival S state v hv cover⟩
 
 theorem settled_points (know : FormalsApart.RunsKnown R src)

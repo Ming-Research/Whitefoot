@@ -298,7 +298,7 @@ theorem call_begins (h : R.StepFrom m s st m') (reach' : R.Reached m') (hp : st.
   let act : ActId := (f.origin, (m.counts f.origin).acts)
   let caller : Frame P := { f with point := resume }
   let w : Ongoing R :=
-    { call := ⟨s, st.frames.length, act, fa⟩, positive := .inl pos, body := cb
+    { call := ⟨s, st.frames.length, act, fa⟩, rising := pos, body := cb
       chosen := fun c => c ∈ writeEntryPlaces m'.store cb act, held := st.holding, below := caller :: callers }
   let S : Place → Prop := fun c => c ∈ writeEntryPlaces m'.store (cb.structuralRow R.tc) act
   have writes : ∀ c, w.chosen c → WaitingWrites.Writes R m' id

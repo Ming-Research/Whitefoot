@@ -121,16 +121,10 @@ theorem row_compared {R : Reader} {w : Witness R} {permits : HostPermits} {src :
     ClauseReads.call_sides h.static owned run running stack row.row
   have nextOwned := (h.runsAt free (newest_reached ex)).source
   have lastOwned := (h.runsAt free (newest_reached (soFar_before so returns.before).execution)).source
-<<<<<<< 6c9d83c1c266a7e79d2bc069bc311f24b2409bf9
-  have from_ : (w.realized src env start received).StepFrom made s strand next :=
-    ⟨owned, run.agree, row.running, step, run.share, run, nextOwned.edge owned.2.2.1 step⟩
-=======
   have from_ : (w.realized src env start received).run.StepFrom made s strand next :=
     ⟨owned, run.agree, row.running, step, run.share, run, nextOwned.edge owned.2.2.1 (src := .strand s) step, step⟩
-  have runPath := path.onRun (w.realized src env start received)
-  have lastAct := CallWrites.callee_act from_ pending mode stack row.row here body atNode last called runPath
-    lastOwned returns.running frames waits
->>>>>>> de7dcff8b2
+  have runPath := (Realized.run_passesAbove (R := w.realized src env start received)).mpr path
+
   obtain ⟨_, begun, checked, clear, _⟩ :=
     CallWrites.call_checked_with_destinations from_ nextOwned pending mode stack row.row here body atNode last called
       calleeBody
@@ -185,15 +179,10 @@ theorem row_compared {R : Reader} {w : Witness R} {permits : HostPermits} {src :
   obtain rfl := Option.some.inj (returns.running.symm.trans hy)
   have lastRun : RunningFrame (R.started src start received) env n s under lastFrame :=
     ⟨newest_reached (soFar_before so returns.before).execution, alive, returns.running, noPending, mode', tailFrames⟩
-<<<<<<< 6c9d83c1c266a7e79d2bc069bc311f24b2409bf9
-  obtain ⟨_, le, current⟩ := begun.under.along nextOwned.2.2.1 path lastOwned
+  obtain ⟨_, le, current⟩ := begun.under.along nextOwned.2.2.1 runPath lastOwned
   obtain ⟨lastAct, _, offset, point⟩ := waiting_top current lastOwned lastRun
     ⟨below, callers, frames, { g with point := resume }, List.mem_cons_self, waits⟩
   have order : f.act.2 ≤ lastFrame.act.2 := by rw [lastAct]; exact le
-=======
-  obtain ⟨endStore, endEvents, ran, _⟩ := returns.row
-  obtain ⟨offset, point⟩ := begun.point runPath lastOwned (Realized.run_running.mpr lastRun) ran lastAct
->>>>>>> de7dcff8b2
   refine ⟨gives, declared, comparison.1, ⟨_, _, h.runs.1 lastFrame.point fa offset point⟩,
     comparison.2.1, ?_, bound.distinct,
     ⟨under, n, later, next, y, f, returns, rfl, segment.starts, step, firstRun, rfl, order, bound, fresh, path⟩,

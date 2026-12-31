@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.OwnProofs.DirectRuns
+public import Whitefoot.OwnProofs.WholeRuns
 public import Whitefoot.OwnProofs.CallBegins
 public import Whitefoot.DescribeProof.Returns.ObservationInterval
 

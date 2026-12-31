@@ -46,7 +46,8 @@ def BodyTakesResult (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
   ∀ a2 params result atEnd k rs,
     BodyKept R src (m :: prior) s made earlier g store events (.call entry given dests resume) (st.applyAll e.acts)
       c.info a1 args a2 params result atEnd k rs →
-    ResultGiven R src c.info a1 a2 params result →
+    ResultGiven R src c.info a1
+      { a2 with history := ClauseReads.bodyHistory R src (m :: prior) made earlier g k atEnd } params result →
     let S := callContinuation (R.setting src) (st.applyAll e.acts) c.info
     let vs := FromCall (st.applyAll e.acts) c.info a1 a2 result.held args
     (∀ v, vs v → CoversUnder (R.setting src) S a2 v → versionsFollow (R.setting src) S v a2 = true) →
@@ -76,7 +77,7 @@ theorem body_goes_on (h : DescribePremises w permits src env start received)
   intro st inputs a1 args at_ initial slots argued a2 params result atEnd k rs kept
   have post := gives s f ready arrives made earlier g strand store events entry given dests resume row
     _ _ _ _ st inputs a1 args at_ argued a2 params result atEnd k rs kept
-  have returned := (return_arguments reads row at_ (fun _ => argued) kept.toStoreKept post).2.2
+  have returned := (return_arguments reads row at_ (fun _ => argued) kept.toStoreKept kept.contract post).2.2
   have follow := ReturnVersions.arguments_follow h covered formed free so row at_ landed.properties.1 initial kept.given
     (windows s f ready arrives made earlier g strand store events entry given dests resume row _ _ _ _ st inputs a1 args at_)
     (params := params) (result := result) (a2 := a2) (fun v hv cov => (returned v hv cov).1)

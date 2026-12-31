@@ -713,7 +713,6 @@ theorem stmtEdges_sited {s : Tree} (measure : rd.measure = measured? prm src) :
   split
   all_goals
     with_reducible repeat' first
-<<<<<<< 6c9d83c1c266a7e79d2bc069bc311f24b2409bf9
       | (apply ordinary
          first
          | exact hNil
@@ -726,14 +725,14 @@ theorem stmtEdges_sited {s : Tree} (measure : rd.measure = measured? prm src) :
          | exact (hApart _ rfl).sited
          | exact (quiet_append (hEdge _ _ _ _) (hReturning _ _)).sited
          | exact (quiet_append (hEdge _ _ _ _) (hEdge _ _ _ _)).sited
-         | exact hJoins _ _ _ _ _ (by assumption)
-         | exact (hCall _ _ _ _ (by making)).sited (by assumption)
-         | exact (hReturningCall _ _ _ (by making)).sited (by assumption)
-         | exact (calling_append (hCall _ _ _ _ (by making)) (hReturningCall _ _ _ (by making))).sited (by assumption)
-         | exact (calling_append (hCall _ _ _ _ (by making)) (hCall _ _ _ _ (by making))).sited (by assumption)
+         | exact hJoins _ _ _ _ (by assumption)
+         | exact (hCall _ _ _ _ (by call_placed)).sited (by assumption)
+         | exact (hReturningCall _ _ _ (by call_placed)).sited (by assumption)
+         | exact (calling_append (hCall _ _ _ _ (by call_placed)) (hReturningCall _ _ _ (by call_placed))).sited (by assumption)
+         | exact (calling_append (hCall _ _ _ _ (by call_placed)) (hCall _ _ _ _ (by call_placed))).sited (by assumption)
          | (refine Calling.sited (calling_flat ?_) (by assumption)
             rintro ⟨⟨_, _⟩, _⟩
-            exact hWith _ _ _ _ _ (by making))
+            exact hWith _ _ _ _ _ (by call_placed))
          | exact (hUpdate _ _ _ _ _ _ (make_update (nm := nm) (by assumption)
              (by first | assumption | with_unfolding_all assumption) (by assumption) (by assumption)
              (by assumption) distinct)).sited
@@ -754,40 +753,6 @@ theorem stmtEdges_sited {s : Tree} (measure : rd.measure = measured? prm src) :
            (Option.isNone_iff_eq_none.mp outside) (by rw [ite_eq_left join]; assumption))
       | exact transfer _ (by assumption) (by assumption) (by assumption)
           (Option.not_isSome_iff_eq_none.mp (by assumption)) (by rw [ite_eq_right (by assumption)]; assumption)
-=======
-      | exact hNil
-      | exact (hEdge _ _ _ _).sited
-      | exact (hBranches _ _).sited
-      | exact (hArms _ _ _ _).sited
-      | exact (hEnding _ _).sited
-      | exact (hReturning _ _).sited
-      | exact (hObject _ _ _ _ _).sited
-      | exact (hApart _ rfl).sited
-      | exact (quiet_append (hEdge _ _ _ _) (hReturning _ _)).sited
-      | exact (quiet_append (hEdge _ _ _ _) (hEdge _ _ _ _)).sited
-      | exact hJoins _ _ _ _ (by assumption)
-      | exact (hCall _ _ _ _ (by call_placed)).sited (by assumption)
-      | exact (hReturningCall _ _ _ (by call_placed)).sited (by assumption)
-      | exact (calling_append (hCall _ _ _ _ (by call_placed)) (hReturningCall _ _ _ (by call_placed))).sited (by assumption)
-      | exact (calling_append (hCall _ _ _ _ (by call_placed)) (hCall _ _ _ _ (by call_placed))).sited (by assumption)
-      | (refine Calling.sited (calling_flat ?_) (by assumption)
-         rintro ⟨⟨_, _⟩, _⟩
-         exact hWith _ _ _ _ _ (by call_placed))
-      | exact (hUpdate _ _ _ _ _ _ (make_update (nm := nm) (by assumption)
-          (by first | assumption | with_unfolding_all assumption) (by assumption) (by assumption)
-          (by assumption) distinct)).sited
-          (by assumption)
-      | exact hStart _ _ (by assumption)
-          (.alone (kind_of (by assumption) (by decide) (by decide)).1 (by assumption))
-          (fun is => absurd (is.symm.trans (kind_of (k := "expr_stmt") (by assumption) (by decide) (by decide)).1)
-            (by decide))
-      | (have kind := kind_of (s := s) (k := "let_stmt") (by assumption) (by decide) (by decide)
-         have pass : propagated? s = none := by
-           first | assumption | exact Option.eq_none_iff_forall_ne_some.2 (by assumption)
-         exact hStart _ _ (by assumption) (bound_start kind.1 (no_value kind.2)
-             (by first | assumption | with_unfolding_all assumption)) fun _ =>
-           ⟨no_value kind.2, pass, Bool.eq_false_iff.2 (by assumption)⟩)
->>>>>>> de7dcff8b2
       | split
       | (dsimp only)
 
@@ -946,7 +911,7 @@ def TailEdge (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : S
     (pt : SourcePt) (s0 : Tree) (ed : SymEdge σ) : Prop :=
   listStage? prm src f.name s0.stmt pt.phase = none ∧
     ∃ s, ∃ rd : ActReads σ, ∃ fuel written, (Rowed f pt s0 s ∨ pt.phase = 16 ∧ Rewritten f pt s0 s) ∧
-      rd.place = referentPlaceAt f pt.pos ∧ rd.measure = measured? prm src ∧
+      rd.place = selectedReferent (prm.storage src) f pt.pos ∧ rd.measure = measured? prm src ∧
       NamedAt f pt s0 rd written ∧
       ((SPt.of pt).phase = pt.phase → (s, rd, fuel, pt.pos, written) ∈ rowReads prm sp src f pt) ∧
       s.prod = "return_stmt" ∧ atomicAround f.body pt.pos = none ∧
@@ -960,14 +925,9 @@ stage of a result list among them, but for the join that binds a start's result,
 and evaluates them by what the point's walks read names by (`rowReads`). -/
 theorem symEdges_sited {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) {ed : SymEdge σ}
     (h : ed ∈ symEdgesOf prm sp src f pt) (has : ed.call ≠ none ∨ ed.start ≠ none) :
-<<<<<<< 6c9d83c1c266a7e79d2bc069bc311f24b2409bf9
     TailEdge prm sp src f pt s0 ed ∨
-    (pt.phase = 5 ∧ ed.start = none) ∨ (listStage? prm src f.name s0.stmt pt.phase = none ∧
-      ∃ s rd fuel, Rowed f pt s0 s ∧ (rd.place = referentPlaceAt f pt.pos ∧ rd.measure = measured? prm src) ∧
-=======
     (pt.phase = 5 ∧ ed.start = none ∧ ed.acts = []) ∨ (listStage? prm src f.name s0.stmt pt.phase = none ∧
       ∃ s rd fuel, Rowed f pt s0 s ∧ (rd.place = selectedReferent (prm.storage src) f pt.pos ∧ rd.measure = measured? prm src) ∧
->>>>>>> de7dcff8b2
         (∃ written, NamedAt f pt s0 rd written ∧ ((SPt.of pt).phase = pt.phase →
           (s, rd, fuel, pt.pos, written) ∈ rowReads prm sp src f pt)) ∧
         ∃ x : SymEdge σ, Sited prm sp src f.name rd fuel s 0 x ∧ x.start = ed.start ∧

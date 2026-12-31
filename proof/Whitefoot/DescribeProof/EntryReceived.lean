@@ -41,12 +41,12 @@ theorem Received.kept {m : Machine SourcePt} {store : Store} {act : ActId} {args
 /-- The same entry evidence supports physical return validity and the
 selection needed by the contract of an activation that transfers. -/
 theorem Received.readyArgs {C Ty : Type} [Code C SourcePt] [DecidableEq Ty] {A : Realized C SourcePt Ty}
-    {W : CallWrites.Ongoing A} {m : Machine SourcePt} {store : Store} {args : List (String × Held)}
+    {W : CallWrites.Ongoing A.run} {m : Machine SourcePt} {store : Store} {args : List (String × Held)}
     (h : Received m store W.call.act args) (under : W.At m) (first : W.first.val = W.call.act.2)
-    (reach : A.Reached m) {y : Strand SourcePt} {g : Frame SourcePt}
+    (reach : A.run.Reached m) {y : Strand SourcePt} {g : Frame SourcePt}
     (running : RunningFrame A.code A.env m W.call.strand y g) (act : g.act = W.call.act) :
     CallWrites.ReadyArgs W m store args := by
-  refine ⟨under, first, reach, ⟨y, g, running, act⟩, fun mem => h.bindings.placed _ _ mem, h.valid, ?_⟩
+  refine ⟨under, first, reach, ⟨y, g, .of_running (Realized.run_running.mpr running), act⟩, fun mem => h.bindings.placed _ _ mem, h.valid, ?_⟩
   intro x v ts mem targets p hp old
   refine h.selected x v ts mem targets p hp fun z eq => ?_
   rw [eq] at old

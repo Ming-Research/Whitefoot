@@ -8,23 +8,10 @@ public import Whitefoot.DescribeProof.Others
 /-!
 # The step that starts an activation (part L8, #1992)
 
-<<<<<<< 6c9d83c1c266a7e79d2bc069bc311f24b2409bf9
 A call or start can execute its first row immediately. A transfer installs
 the frame with releases and a drop pending. `first_origin` follows the
 frame back to its creation, including intervening steps of other strands.
-The overlap exclusion is the existing `PlainPoints.overlap_unrealized`.
-=======
-An activation executes a row for the first time at the start of the program,
-or in the machine the row of a call or a start leads to (`first_began`). A step
-keeps the activation of each frame of each strand but for the frame a call
-puts on its strand and the frame of a strand a start adds, which execute their
-first rows next (`step_frames`). So every frame of a strand is of an activation
-that has executed a row, or does so next (`frames_arrived`). A self-tail
-transfer and an overlap site begin activations too. No row of a described
-program begins a site (`DescribePremises.unlaunched`). That no row transfers
-is a hypothesis here: chapter 8's acceptance gives it at a described machine
-(`EntryRows.never_tails`).
->>>>>>> de7dcff8b2
+The overlap exclusion is the existing `DescribePremises.unlaunched`.
 -/
 
 @[expose] public section

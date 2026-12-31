@@ -216,14 +216,9 @@ private theorem direct_unallocated {c : C} {m n : Machine P} {s : StrandId} {g :
 /-- A frame either has an actual first ready machine or is still waiting
 for cleanup after its installation. -/
 theorem began : ∀ (before : List (Machine P)) (n : Machine P), Execution R.code R.env (n :: before) →
-<<<<<<< 6c9d83c1c266a7e79d2bc069bc311f24b2409bf9
     (∀ k l, (k :: l) <:+ before → ∀ {s st f callers store events ms cells next},
       ¬ RanRow R.code k s st f callers store events (.overlap ms cells next)) →
-    (∀ k l, (k :: l) <:+ (n :: before) → R.Reached k ∧ R.AgreedRun k) → n.ended = none →
-=======
-    (∀ k l, (k :: l) <:+ before → CallWrites.Direct R.code R.env k) →
     (∀ k l, (k :: l) <:+ (n :: before) → R.run.Reached k ∧ R.run.AgreedRun k) → n.ended = none →
->>>>>>> de7dcff8b2
     ∀ {s : StrandId} {x : Strand P}, n.strand? s = some x → ∀ {pre : List (Frame P)} {k : Frame P}
       {below : List (Frame P)}, x.frames = pre ++ k :: below →
       Began R (n :: before) n s k.act below.length ∨
@@ -331,14 +326,9 @@ theorem began : ∀ (before : List (Machine P)) (n : Machine P), Execution R.cod
       have byStep : stepBy R.code R.env m t = some n := step
       obtain ⟨_, _, taken, _⟩ := ConsumeKeeps.stepBy_commit byStep
       obtain ⟨_, ⟨st, here, _⟩, _⟩ := stepStrand_next_shape taken
-<<<<<<< 6c9d83c1c266a7e79d2bc069bc311f24b2409bf9
-      have from_ : R.StepFrom m t st n := ⟨reach, run.agree, here, byStep, run.share, run, next.edge reach.2.2.1 byStep⟩
-      obtain ⟨⟨X, now, move⟩, starts⟩ := CallWrites.step_strands from_
-=======
       have from_ : R.run.StepFrom m t st n :=
         ⟨reach, run.agree, here, byStep, run.share, run, next.edge reach.2.2.1 step, step⟩
-      obtain ⟨⟨X, now, move⟩, starts⟩ := CallWrites.step_strands from_ ((direct m before (List.suffix_refl _)).onRun R)
->>>>>>> de7dcff8b2
+      obtain ⟨⟨X, now, move, _⟩, starts⟩ := CallWrites.step_strands from_
       by_cases same : s = t
       · subst s
         have eqX : x = X := Option.some.inj (found.symm.trans now)
@@ -384,19 +374,12 @@ theorem began : ∀ (before : List (Machine P)) (n : Machine P), Execution R.cod
           | nil =>
             obtain ⟨rfl, rfl⟩ := List.cons.inj shape
             obtain ⟨_, y, g₁, running, began⟩ := CallWrites.call_entered from_ pending mode was res
-<<<<<<< 6c9d83c1c266a7e79d2bc069bc311f24b2409bf9
+            have actual : RunningFrame R.code R.env n s y g₁ := ⟨Realized.run_at.mp running.1, running.2⟩
             obtain rfl : X = y := Option.some.inj (found.symm.trans running.2.2.1)
             obtain ⟨rest, frames⟩ := running.2.2.2.2.2
             obtain ⟨rfl, _⟩ := List.cons.inj (pushed.symm.trans frames)
             left
-            refine .called ⟨List.suffix_refl _, ⟨_, ready_of_running running, rfl⟩, first_of_fresh older (.inr ?_)⟩ from_
-=======
-            have actual : RunningFrame R.code R.env n s y g₁ := ⟨Realized.run_at.mp running.1, running.2⟩
-            obtain rfl : x = y := Option.some.inj (found.symm.trans running.2.2.1)
-            obtain ⟨rest, frames⟩ := running.2.2.2.2.2
-            obtain ⟨rfl, _⟩ := List.cons.inj (pushed.symm.trans frames)
-            refine .called ⟨List.suffix_refl _, ⟨_, ready_of_running actual, rfl⟩, fun made older eq => .inr ?_⟩ from_
->>>>>>> de7dcff8b2
+            refine .called ⟨List.suffix_refl _, ⟨_, ready_of_running actual, rfl⟩, first_of_fresh older (.inr ?_)⟩ from_
               pending mode was res began (by rw [was]; rfl) (.refl _)
             rw [began]
             exact fun old => Nat.lt_irrefl _ old.1
@@ -437,42 +420,6 @@ section Entry
 variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram} {env : Env} {start : EntryStart}
   {received : start.Formed}
 
-<<<<<<< 6c9d83c1c266a7e79d2bc069bc311f24b2409bf9
-=======
-private theorem entry_kept {s : StrandId} {a : ActId} {n₁ : Machine SourcePt} {earlier : List (Machine SourcePt)}
-    {E : Store} (first : ∃ r, (R.recordsOf src (n₁ :: earlier)).bind (·.get (s, a)) = some r ∧ r.entry = E) :
-    ∀ (later : List (Machine SourcePt)) (n : Machine SourcePt),
-      Execution (R.started src start received) env (n :: later) → (n₁ :: earlier) <:+ (n :: later) →
-      ∃ r, (R.recordsOf src (n :: later)).bind (·.get (s, a)) = some r ∧ r.entry = E := by
-  intro later
-  induction later with
-  | nil =>
-    intro n _ sub
-    rcases List.suffix_cons_iff.mp sub with eq | shorter
-    · rw [← eq]
-      exact first
-    · exact absurd (List.suffix_nil.mp shorter) (List.cons_ne_nil _ _)
-  | cons m before ih =>
-    intro n ex sub
-    rcases List.suffix_cons_iff.mp sub with eq | shorter
-    · rw [← eq]
-      exact first
-    obtain ⟨r, record, entry⟩ := ih m (execution_tail ex).2 shorter
-    have nd := strandIds_nodup (newest_reached ex)
-    obtain ⟨w, hw⟩ := recordsAt_some (joinOf := (R.symbolic src).joinOf) (preds := (R.symbolic src).preds)
-      (opens := (R.symbolic src).opens) before m
-    have hw' : R.recordsOf src (m :: before) = some w := hw
-    rw [hw', Option.bind_some] at record
-    have e : R.recordsOf src (n :: m :: before) = _ := recordsAt_cons (m := n) hw
-    rw [e, Option.bind_some]
-    by_cases arr : ∃ z ∈ stepArrivals m n, (s, a) = (z.strand, z.frame.readAct)
-    · obtain ⟨z, hz, eq⟩ := arr
-      obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
-      rw [into_get_self _ w (stepArrivals_strands nd) hz, step_get_self, record]
-      exact ⟨_, rfl, entry⟩
-    · rw [into_get_other _ w fun z hz eq => arr ⟨z, hz, eq⟩]
-      exact ⟨r, record, entry⟩
-
 /-- The first ready machine records the entry even if another strand
 runs before the first row of this activation. -/
 theorem begins_record {n : Machine SourcePt} (h : LandsAt w permits src env start received n)
@@ -480,7 +427,7 @@ theorem begins_record {n : Machine SourcePt} (h : LandsAt w permits src env star
     {s : StrandId} {a : ActId} {n₁ : Machine SourcePt} {earlier : List (Machine SourcePt)}
     (begins : Begins (n :: later) s a n₁ earlier) :
     ∃ r, (R.recordsOf src (n₁ :: earlier)).bind (·.get (s, a)) = some r ∧ r.entry = n₁.store := by
-  obtain ⟨sub, ⟨g, now, act⟩, fresh⟩ := begins
+  obtain ⟨sub, ⟨g, now, act⟩, unseen⟩ := begins
   have ex₁ := execution_suffix _ n₁ earlier ex sub
   have own₁ : g.readAct = a := (Others.read_ready (h.suffix ex sub) now).trans act
   have nd := strandIds_nodup (newest_reached ex₁)
@@ -496,17 +443,8 @@ theorem begins_record {n : Machine SourcePt} (h : LandsAt w permits src env star
   | cons made older =>
     obtain ⟨⟨from_, step⟩, ex₀⟩ := execution_tail ex₁
     have reach := newest_reached ex₀
-    have new : ¬ ((∃ x, made.strand? s = some x) ∧ FrameStep.Allocated made a) := by
-      rintro ⟨⟨x, there⟩, old⟩
-      rcases fresh made older rfl with absent | unborn
-      · rw [there] at absent
-        cases absent
-      · exact unborn old
-    have changed : ¬ n₁.strand? s = made.strand? s := by
-      intro same
-      refine new ?_
-      rw [← act]
-      exact ready_there reach (ready_of_same (running_of_stepAt step) now same)
+    have changed : ¬ n₁.strand? s = made.strand? s := fun same =>
+      unseen made older (List.suffix_refl _) g (ready_of_same (running_of_stepAt step) now same) act
     obtain ⟨z, hz, strand, frame⟩ := stepArrives reach step now changed
     obtain ⟨w, hw⟩ := recordsAt_some (joinOf := (R.symbolic src).joinOf) (preds := (R.symbolic src).preds)
       (opens := (R.symbolic src).opens) older made
@@ -518,16 +456,14 @@ theorem begins_record {n : Machine SourcePt} (h : LandsAt w permits src env star
         obtain ⟨made', earlier', k, ⟨sub', ready', own', _⟩, _, _⟩ :=
           left_from (joinOf := (R.symbolic src).joinOf) (preds := (R.symbolic src).preds)
             (opens := (R.symbolic src).opens) older made ex₀ s a r (by rw [hw]; exact got)
-        have reach' := newest_reached (execution_suffix _ made' earlier' ex₀ sub')
-        have there := ready_there reach' ready'
-        rw [← Others.read_ready ((h.suffix ex sub).suffix ex₁ (sub'.trans (List.suffix_cons _ _))) ready', own'] at there
-        exact new (there_from older made ex₀ sub' there)
+        exact unseen made' earlier' sub' k ready'
+          ((Others.read_ready ((h.suffix ex sub).suffix ex₁ (sub'.trans (List.suffix_cons _ _))) ready').symm.trans own')
     have e : R.recordsOf src (n₁ :: made :: older) = _ := recordsAt_cons (m := n₁) hw
     rw [← own₁, ← strand, ← frame] at none_ ⊢
     rw [e, Option.bind_some, into_get_self _ w (stepArrivals_strands nd) hz, step_get_self, none_]
     exact ⟨_, rfl, rfl⟩
 
-/-- An activation with no previous record starts exactly at its fresh
+/-- An activation with no previous record starts exactly at its first ready
 machine. The two descriptions need only share the execution. -/
 theorem same_first {n m k : Machine SourcePt} (h : LandsAt w permits src env start received n)
     {later before prior : List (Machine SourcePt)} (ex : Execution (R.started src start received) env (n :: later))
@@ -542,74 +478,22 @@ theorem same_first {n m k : Machine SourcePt} (h : LandsAt w permits src env sta
     | nil => cases lt
     | cons y ys =>
       have runs := (execution_tail (execution_suffix _ k _ ex sub)).2
-      obtain ⟨r, record, _⟩ := entry_kept (begins_record h ex begins) ys y runs older
+      obtain ⟨r, record, _⟩ := EntryRecords.entry_kept_since (begins_record h ex begins) ys y runs older
       simp [Reader.lastPoint, recordKey, record] at first
   · exact (List.cons.inj ((List.suffix_of_suffix_length_le begins.sub sub
       (by simp [eq])).eq_of_length (by simp [eq]))).1
   · have older := List.suffix_of_suffix_length_le sub ((List.suffix_cons _ _).trans begins.sub)
       (by simpa only [List.length_cons] using Nat.succ_le_of_lt gt)
-    cases before with
-    | nil => cases gt
-    | cons y ys =>
-      have runs := (execution_tail (execution_suffix _ m _ ex begins.sub)).2
-      have there := ready_there (newest_reached (execution_suffix _ k _ ex sub)) ready
-      rw [← Others.read_ready (h.suffix ex sub) ready] at there
-      obtain ⟨⟨st, found⟩, old⟩ := there_from ys y runs older there
-      rcases begins.fresh y ys rfl with missing | fresh
-      · rw [found] at missing
-        cases missing
-      · exact (fresh old).elim
+    exact (begins.first k prior older f ready (Others.read_ready (h.suffix ex sub) ready).symm).elim
 
->>>>>>> de7dcff8b2
 /-- **The entry store of an activation** is that of the machine it began
 in. -/
 theorem entry_begins {n : Machine SourcePt} (h : LandsAt w permits src env start received n) {later : List (Machine SourcePt)}
     (ex : Execution (R.started src start received) env (n :: later)) {s : StrandId} {f : Frame SourcePt}
     (ready : Ready n s f) {n₁ : Machine SourcePt} {earlier : List (Machine SourcePt)}
     (begins : Begins (n :: later) s f.act n₁ earlier) : (R.reading src n later s f).entry = n₁.store := by
-<<<<<<< 6c9d83c1c266a7e79d2bc069bc311f24b2409bf9
-  obtain ⟨sub, ⟨g, now, act⟩, unseen⟩ := begins
-  have ex₁ := execution_suffix _ n₁ earlier ex sub
   have own : f.readAct = f.act := Others.read_ready h ready
-  have own₁ : g.readAct = f.act := (Others.read_ready (h.suffix ex sub) now).trans act
-  have nd := strandIds_nodup (newest_reached ex₁)
-  obtain ⟨_, st, found, _, _, _, rest, frames⟩ := id now
-  have first : ∃ r, (R.recordsOf src (n₁ :: earlier)).bind (·.get (s, f.act)) = some r ∧ r.entry = n₁.store := by
-    cases earlier with
-    | nil =>
-      obtain ⟨z, hz, strand, frame⟩ := startArrivals_of found frames
-      have e : R.recordsOf src [n₁] = _ := recordsAt_one (joinOf := (R.symbolic src).joinOf)
-        (preds := (R.symbolic src).preds) (opens := (R.symbolic src).opens) n₁
-      rw [← own₁, ← strand, ← frame, e, Option.bind_some, into_get_self _ [] (startArrivals_strands nd) hz,
-        step_get_self]
-      exact ⟨_, rfl, rfl⟩
-    | cons made older =>
-      obtain ⟨⟨from_, step⟩, ex₀⟩ := execution_tail ex₁
-      have reach := newest_reached ex₀
-      have changed : ¬ n₁.strand? s = made.strand? s := fun same =>
-        unseen made older (List.suffix_refl _) g (ready_of_same (running_of_stepAt step) now same) act
-      obtain ⟨z, hz, strand, frame⟩ := stepArrives reach step now changed
-      obtain ⟨w, hw⟩ := recordsAt_some (joinOf := (R.symbolic src).joinOf) (preds := (R.symbolic src).preds)
-        (opens := (R.symbolic src).opens) older made
-      have none_ : w.get (s, f.act) = none := by
-        cases got : w.get (s, f.act) with
-        | none => rfl
-        | some r =>
-          exfalso
-          obtain ⟨made', earlier', k, ⟨sub', ready', own', _⟩, _, _⟩ :=
-            left_from (joinOf := (R.symbolic src).joinOf) (preds := (R.symbolic src).preds)
-              (opens := (R.symbolic src).opens) older made ex₀ s f.act r (by rw [hw]; exact got)
-          exact unseen made' earlier' sub' k ready'
-            ((Others.read_ready ((h.suffix ex sub).suffix ex₁ (sub'.trans (List.suffix_cons _ _))) ready').symm.trans own')
-      have e : R.recordsOf src (n₁ :: made :: older) = _ := recordsAt_cons (m := n₁) hw
-      rw [← own₁, ← strand, ← frame] at none_ ⊢
-      rw [e, Option.bind_some, into_get_self _ w (stepArrivals_strands nd) hz, step_get_self, none_]
-      exact ⟨_, rfl, rfl⟩
-  obtain ⟨r, record, entry⟩ := EntryRecords.entry_kept_since first later n ex sub
-=======
-  have own : f.readAct = f.act := Others.read_ready h ready
-  obtain ⟨r, record, entry⟩ := entry_kept (begins_record h ex begins) later n ex begins.sub
->>>>>>> de7dcff8b2
+  obtain ⟨r, record, entry⟩ := EntryRecords.entry_kept_since (begins_record h ex begins) later n ex begins.sub
   rw [← own] at record
   unfold Reader.reading arrivalRead recordKey
   simp only [record, Option.map_some, Option.getD_some]

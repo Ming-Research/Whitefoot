@@ -120,9 +120,8 @@ theorem call_given (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt
       ∃ names dc, ScopeOwn names ∧ GivenBy (R.params src) (R.source src) names (selectedReferent ((R.params src).storage (R.source src)) f p.pos)
         (R.stateParams src) dc before info := by
   obtain ⟨f, hf, named, s0, stands, fired⟩ := row_fired accepts reads caller state ran
-<<<<<<< 6c9d83c1c266a7e79d2bc069bc311f24b2409bf9
   have placed : (∃ q after, SymCode.into (R.symbolic src) q = .continuation (SPt.of p) before info after) ∧
-      ∃ names dc, ScopeOwn names ∧ GivenBy (R.params src) (R.source src) names (referentPlaceAt f p.pos)
+      ∃ names dc, ScopeOwn names ∧ GivenBy (R.params src) (R.source src) names (selectedReferent ((R.params src).storage (R.source src)) f p.pos)
         (R.stateParams src) dc before info := by
     cases ctl with
     | call =>
@@ -134,18 +133,7 @@ theorem call_given (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt
       exact ⟨into, _, dc, rowNames_own (params_own reads hf) _ _, given⟩
     | _ => exact (calls True.intro).elim
   obtain ⟨⟨q, after, into⟩, given⟩ := placed
-  refine ⟨?_, f, hf, named, given⟩
-  have mem := into_mem into fun _ _ is => nomatch is
-  have reached : q ∈ topo (R.symbolic src).table :=
-    (Formed.topo_spec _ (Formed.table_nodup R src reads)).2.2.2 _ mem fun d hd =>
-      Formed.table_fed R src accepts reads _ mem d hd
-  refine List.mem_filterMap.2 ⟨q, reached, ?_⟩
-  rw [into]
-=======
-  obtain ⟨e, enters, placed⟩ := fired
-  obtain ⟨⟨q, after, into⟩, given⟩ := call_by reads caller hf named stands enters placed listed
   exact ⟨continuation_member accepts reads into, f, hf, named, given⟩
->>>>>>> de7dcff8b2
 
 end Source
 
@@ -287,57 +275,12 @@ theorem passes_at {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
   · intro y p none_ at_
     rw [← act]
     exact Option.some.inj (at_.symm.trans (FormsProof.reading_place none_))
-<<<<<<< 6c9d83c1c266a7e79d2bc069bc311f24b2409bf9
-  have gone : ∀ y, MovedRows.MovedAmong y before → store.root? (.binding f.act y) = none := fun y moved =>
-    OwedMoves.owed_gone h.reads caller listed moved redirect calls ran'
-  have spare : PassedLive.Spared u (R.reading src m prior s f) before := by
-    intro y ver p mem at_
-    have moved : MovedRows.MovedAmong y before := ⟨ver, mem⟩
-    obtain rfl := placed y p (movedOwn y moved) at_
-    have none_ := gone y moved
-    have empty : ∀ q : Place, (Place.binding f.act y).covers q = true → store.get? q = none := fun q cover =>
-      FrameStep.get?_of_root?_none (by rw [(ov_covers_iff.1 cover).1]; exact none_)
-    refine Bool.eq_false_iff.2 fun ends => ?_
-    unfold Held.endedBy at ends
-    rw [targets] at ends
-    rcases Bool.or_eq_true_iff.1 ends with ends | ends
-    · obtain ⟨q, hq, cover⟩ := List.any_eq_true.1 ends
-      obtain ⟨_, there⟩ := CallWrites.occupied_of fit targets q hq
-      rw [empty q cover] at there
-      cases there
-    · have ends : (u.base.toList.map (·.toPlace) ++ u.selectors).any
-          (fun q => (Place.binding f.act y).covers q) = true := ends
-      obtain ⟨q, hq, cover⟩ := List.any_eq_true.1 ends
-      rcases List.mem_append.1 hq with hq | hq
-      · obtain ⟨b, hb, rfl⟩ := List.mem_map.1 hq
-        exact based b (Option.mem_toList.1 hb) y (ov_covers_iff.1 cover).1 none_
-      · have live : selectorBacked (store.get? q) = true := List.all_eq_true.1
-          (show (u.selectors.all fun q => selectorBacked (store.get? q)) = true from selectors) q hq
-        rw [empty q cover] at live
-        exact absurd (show false = true from live) Bool.false_ne_true
-  refine PassedLive.passed_live h.laws wf formed evals
-    (PassedLive.continuation_kept h.accepts h.reads member state) ranges given.1
-    (gives x r (StateProof.mem_of_lookup _ ref)) holds covers content isRef type referent
-    (fun y mem => (FormsProof.states_referents h.laws codeFormed wellFormed _ _ state).own (readOwn y mem)) spare ?_ ?_
-  · intro y ver p mem at_
-    exact (congrArg Place.path (placed y p (movedOwn y ⟨ver, mem⟩) at_)).trans rfl
-  · intro y ver p z q mem at_ read at' stored same
-    have moved : MovedRows.MovedAmong y before := ⟨ver, mem⟩
-    obtain rfl := placed y p (movedOwn y moved) at_
-    obtain rfl := placed z q (readOwn z read) at'
-    obtain rfl : y = z := (Root.binding.inj same).2
-    obtain ⟨a, hm, take, lies⟩ := OwedMoves.owed_consumes h.reads caller listed moved calls ran'
-    have none_ := owners y ⟨a, hm, take, by simpa [redirect, Place.redirectBy] using lies⟩ u stored
-    rw [none_] at isRef
-    cases isRef
-=======
   · exact fun y moved => empty_spares fit targets selectors based
-      (OwedMoves.owed_gone h.reads caller listed moved redirect ran')
+      (OwedMoves.owed_gone h.reads caller listed moved redirect calls ran')
   · intro y moved held stored
-    obtain ⟨a, hm, take, lies⟩ := OwedMoves.owed_consumes h.reads caller listed moved ran'
+    obtain ⟨a, hm, take, lies⟩ := OwedMoves.owed_consumes h.reads caller listed moved calls ran'
     exact owners y
       ⟨a, hm, take, by simpa [redirect, Place.redirectBy] using lies⟩ held stored
->>>>>>> de7dcff8b2
 
 /-- The same of every row of a run. -/
 theorem _root_.Kernel.rowsPassArguments : RowsPassArguments := by

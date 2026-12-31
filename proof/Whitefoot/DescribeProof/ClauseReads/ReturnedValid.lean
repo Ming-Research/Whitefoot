@@ -84,21 +84,12 @@ theorem owed_read_named (h : StaticPremises w permits src env start received)
 exits read through, from how it began and what its maker checked. -/
 private theorem returned_of (h : StaticPremises w permits src env start received)
     (code : CodeFormed (R.setting src) (R.symbolic src) (R.derives src))
-<<<<<<< 6c9d83c1c266a7e79d2bc069bc311f24b2409bf9
-    {W : CallWrites.Ongoing (w.realized src env start received)} {n₁ n : Machine SourcePt} {before store : Store}
+    {W : CallWrites.Ongoing (w.realized src env start received).run} {n₁ n : Machine SourcePt} {before store : Store}
     {args : List (String × Held)} {rt : Root → Option R.BodyTy} (begun : CallWrites.ReadyArgs W n₁ before args)
     (checked : CallWrites.Checked W before args rt) {under : Strand SourcePt} {k : Frame SourcePt}
     {evs : List RowEvent} {rs : List Owned}
     (path : ReachesAbove (w.realized src env start received).code (w.realized src env start received).env W.call.strand
-      W.call.depth n₁ n) (reach : (w.realized src env start received).Reached n)
-=======
-    {W : CallWrites.Ongoing (w.realized src env start received).run} {n₁ n : Machine SourcePt} {before store : Store}
-    {args : List (String × Held)} {rt : Root → Option R.BodyTy} (begun : CallWrites.Begun W n₁ before args)
-    (checked : CallWrites.Checked W before args rt) {under : Strand SourcePt} {k : Frame SourcePt}
-    {evs : List RowEvent} {rs : List Owned}
-    (path : CallWrites.DirectPath (w.realized src env start received).code (w.realized src env start received).env W.call.strand
       W.call.depth n₁ n) (reach : (w.realized src env start received).run.Reached n)
->>>>>>> de7dcff8b2
     (running : RunningFrame (w.realized src env start received).code (w.realized src env start received).env n
       W.call.strand under k)
     (res : (w.realized src env start received).result n under k = .ok store evs (.ret rs)) (ours : k.act = W.call.act)
@@ -116,7 +107,7 @@ private theorem returned_of (h : StaticPremises w permits src env start received
     refValid (n.afterRow W.call.strand store evs).trace (.binding k.act (entryName x)) = true ∧
       ∀ q ks, held = .ref q ks → (n₁.store.get? q).isSome = true ∧ (store.get? q).isSome = true := by
   letI := R.bodyTypes src
-  have path := CallWrites.DirectPath.onRun (w.realized src env start received) path
+  have path := (Realized.run_passesAbove (R := w.realized src env start received)).mpr path
   have running := (Realized.run_running (R := w.realized src env start received)).mpr running
   -- The function the activation runs, in the three views.
   have body : (R.bodies src)[W.call.fn]? = some W.body := begun.under.body
@@ -217,7 +208,7 @@ theorem returned_valid {m : Machine SourcePt} (h : LandsAt w permits src env sta
     rw [depth] at path
     have atReady := runsₙ.suffix ex' sub
     have ex₁ := execution_suffix _ n₁ earlier ex' sub
-    obtain ⟨begins, made, older, st, old, callers, before, events, args, rel, rest₁, fn, b, pos,
+    obtain ⟨begins, made, older, st, old, callers, before, events, args, rel, rest₁, fn, b,
       left, row, _, frames₁, body, point, begun, checked⟩ := clearing_checked atReady ex₁ cleared ready
     have erest : rest₁ = below := (List.cons.inj (frames₁.symm.trans stack)).2
     subst rest₁
@@ -231,12 +222,12 @@ theorem returned_valid {m : Machine SourcePt} (h : LandsAt w permits src env sta
     let A := w.realized src env start received
     obtain ⟨live₀, z, here, _, empty, run, _⟩ := row.ready
     obtain rfl := Option.some.inj (row.found.symm.trans here)
-    have running₀ : RunningFrame A.code A.env made y.id st old :=
-      ⟨madeAt.reaches, live₀, row.found, empty, run, callers, row.frames⟩
-    have result : A.result made st old = .ok before events (.tail g.point args rel) := row.ran
+    have running₀ : A.run.Running made y.id st old :=
+      ⟨⟨madeAt.source.2.2.1, rfl, Realized.run_calm⟩, live₀, row.found, empty, run, callers, row.frames⟩
+    have result : A.run.result made st old = .ok before events (.tail g.point args rel) := row.ran
     obtain ⟨fn₀, j, b₀, node, a, out, at'⟩ := SharesKept.at_of madeAt.source running₀ result
     let d := SharesKept.contextOf madeAt.source madeAt.owned.2 running₀ row.frames result at'
-    have enter : A.nodeOf g.point = some (fn₀, 0) := TailSteps.enters (d := d) rfl
+    have enter : A.run.nodeOf g.point = some (fn₀, 0) := TailSteps.enters (d := d) rfl
     have efn : fn₀ = fn := (Prod.mk.inj (Option.some.inj (enter.symm.trans point))).1
     subst fn₀
     have eb : b₀ = b := Option.some.inj (at'.body.symm.trans body)
@@ -254,7 +245,7 @@ theorem returned_valid {m : Machine SourcePt} (h : LandsAt w permits src env sta
       simp [mode']
     refine CallWrites.tail_apart d rfl byRef given targets ?_ e inRow cat a₀ copied c hc
     intro pre post ws dest actual splitAt located
-    have arg := ReleaseOwners.check_at (R := A) _ (ViewsProof.clauses va.program).arguments
+    have arg := ReleaseOwners.check_at (R := A.run) _ (ViewsProof.clauses va.program).arguments
       at'.body at'.atNode at'.state splitAt
     have atCall : Ev.call fn actual ws dest true ∈ node.evs := by
       change node.evs = pre ++ Ev.call fn actual ws dest true :: post at splitAt
@@ -277,12 +268,8 @@ theorem returned_valid {m : Machine SourcePt} (h : LandsAt w permits src env sta
       compared⟩ := call_sides h.static from_.1 from_.2.2.2.2.2.1
         (Realized.run_running.mp (SharesKept.running_of from_ pending₀ mode₀ stack)) stack row
     obtain ⟨pos, begun, checked, clear⟩ :=
-<<<<<<< 6c9d83c1c266a7e79d2bc069bc311f24b2409bf9
-      CallWrites.call_checked from_ (ownedₙ.earlier from_.next_reached.2.2.1 (CallScope.reaches_of_above path))
-=======
       CallWrites.call_checked from_ (ownedₙ.earlier from_.next_reached.2.2.1
-        (CallScope.reaches_of_above (Realized.run_passesAbove.mpr path.above)))
->>>>>>> de7dcff8b2
+        (CallScope.reaches_of_above (Realized.run_passesAbove.mpr path)))
         pending₀ mode₀ stack row point caller atNode last called body
     refine returned_of h.static code begun.ready checked path ownedₙ running res act hf name entered owed ht through param apart
       (fun boundary' of' i' p' hi mode' rd hrd eq u ts given targets => ?_) root refers

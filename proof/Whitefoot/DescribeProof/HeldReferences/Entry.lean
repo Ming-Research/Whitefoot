@@ -456,14 +456,9 @@ theorem entry_holds {R : Reader} {src : SourceProgram} {w : Witness R} {permits 
   cases found'
   have own : ∀ x ∈ sig.params, referentBinding x.1 = none := fun x mem =>
     (FormsProof.params_own know.reads hg x.1 (by rw [← names]; exact List.mem_map_of_mem mem)).1
-<<<<<<< 6c9d83c1c266a7e79d2bc069bc311f24b2409bf9
-  refine lasts_entry know.laws arrival cover (ways.enters s act p sig a into arrival begins) own ?_
-  obtain ⟨place, outside⟩ := begins_outside h free ex begins
-=======
   obtain ⟨_, types⟩ := h.places
   refine lasts_entry know.laws types.apart arrival cover (enters s act p sig a into arrival begins) own ?_
-  obtain ⟨place, outside⟩ := begins_outside h free noTail ex begins
->>>>>>> de7dcff8b2
+  obtain ⟨place, outside⟩ := begins_outside h free ex begins
   exact FormalsApart.entry_separate arrival place outside own
 
 end HeldReferences

@@ -783,7 +783,8 @@ theorem transfer_listed (reads : R.Reads src) {p : SourcePt} (caller : p.caller 
     (listed : (SPt.of p, before, info) ∈ (R.symbolic src).owedCalls) :
     info.callee = f.name ∧
       (∃ q after, SymCode.into (R.symbolic src) q = .continuation (SPt.of p) before info after) ∧
-      ∃ dc, GivenBy (R.params src) (R.source src) (rowNames f p.pos s0) (referentPlaceAt f p.pos)
+      ∃ dc, GivenBy (R.params src) (R.source src) (rowNames f p.pos s0)
+        (selectedReferent ((R.params src).storage (R.source src)) f p.pos)
         (R.stateParams src) dc before info := by
   obtain ⟨_, s', rowed', ⟨dc, q, after, into, made, given⟩ | ⟨_, _, _, start, _⟩⟩ :=
     placed_listed reads caller hf named stands ⟨s, rowed, at_⟩ listed

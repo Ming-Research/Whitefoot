@@ -78,18 +78,12 @@ theorem written_passed (h : DescribePremises w permits src env start received)
       under k := ⟨reachₙ, liveₙ, returns.running, pendingₙ, modeₙ, restₙ, stackₙ⟩
   obtain ⟨fn, j, b, node, e, fa, ws, cb, boundary, at_, caller, atNode, last, called, enter, callee, ⟨_, bound⟩,
     of_name, params, _⟩ := call_sides h.static owned₀ run₀ running stack row.row
-<<<<<<< 6c9d83c1c266a7e79d2bc069bc311f24b2409bf9
+  have runsAbove := (Realized.run_passesAbove (R := w.realized src env start received)).mpr path
   obtain ⟨_, begun, checked, clear, _⟩ := CallWrites.call_checked_with_destinations from_ owned₁ pending mode stack
     row.row at_ caller atNode last called callee
-  obtain ⟨number, le, current⟩ := begun.under.along owned₁.2.2.1 path ownedₙ
+  obtain ⟨number, le, current⟩ := begun.under.along owned₁.2.2.1 runsAbove ownedₙ
   obtain ⟨lastAct, lastStack, i, inside⟩ := waiting_top current ownedₙ runₙ
     ⟨below, callers, frames, { g with point := resume }, List.mem_cons_self, waits⟩
-=======
-  have path := path.onRun (w.realized src env start received)
-  have runₙ := (Realized.run_running (R := w.realized src env start received)).mpr runₙ
-  have began := CallWrites.callee_act from_ pending mode stack row.row at_ caller atNode last called path ownedₙ
-    returns.running frames waits
->>>>>>> de7dcff8b2
   -- The function the symbolic code declares, and its boundary.
   have readyAt : g.point.caller = none := Others.ready_plain (h.runsAt free reach₀) row.ready
   obtain ⟨calledName, enters, _⟩ := EntryCalls.row_begins h.accepts h.reads readyAt state
@@ -142,14 +136,8 @@ theorem written_passed (h : DescribePremises w permits src env start received)
   obtain ⟨rfl, _⟩ := Prod.mk.inj eq
   obtain ⟨g₉, hg, rfl⟩ := Option.map_eq_some_iff.mp of_name
   have here := ViewsProof.functionsAll_at (ViewsProof.clauses h.ownership.views.agree.program).rows callee hg
-  obtain ⟨_, begun, checked, _⟩ := CallWrites.call_checked_with_destinations from_ owned₁ pending mode stack row.row at_ caller atNode
-    last called callee
   have written : cb.writesParam e₉.root = true := by
-<<<<<<< 6c9d83c1c266a7e79d2bc069bc311f24b2409bf9
-=======
-    obtain ⟨i, inside⟩ := begun.point path ownedₙ runₙ resₙ began
->>>>>>> de7dcff8b2
-    obtain ⟨_, _, _, _, _, _, place⟩ := SharesKept.at_of ownedₙ runₙ resₙ
+    obtain ⟨_, _, _, _, _, _, place⟩ := SharesKept.at_of ownedₙ (Realized.run_running.mpr runₙ) resₙ
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (inside.symm.trans place.point))
     obtain rfl := Option.some.inj (callee.symm.trans place.body)
     have rows := List.all_eq_true.mp here _ (List.mem_range.mpr (List.getElem?_eq_some_iff.mp place.atNode).1)
@@ -169,27 +157,19 @@ theorem written_passed (h : DescribePremises w permits src env start received)
   have counted := h.ownership.counted free n₁ (reach₀.tail (s := .strand s) step) ⟨_, []⟩ v
     ((Store.get?_root _ _).trans (begun.root given))
   rw [Machine.afterRow_store]
-<<<<<<< 6c9d83c1c266a7e79d2bc069bc311f24b2409bf9
   have endEx := execution_suffix _ n later ex (returns.before.trans (List.suffix_cons m prior))
   have fits := written_chain (h.runsAt free reachₙ) endEx segment begun.ready checked runₙ lastStack resₙ rfl
     e₉.root a.type inBody written v two
   obtain ⟨value, ranged⟩ := checked.values.reference e₉.root a.type inBody v one
   refine ⟨counted, a.type, ts, own, targets, ⟨clear _ _ inBody v ts two targets,
-    ⟨.binding g.act e₉.root, checked.whole _ two _⟩, value.fits ranged, fits⟩, ?_⟩
+    ⟨.binding g.act e₉.root, checked.whole _ two _⟩, value.fits ranged, fits⟩, value, ?_⟩
   intro p hp z above strict
   have present : store.holds p = true := by
     obtain ⟨u, held⟩ := CallWrites.occupied_of value targets p hp
     unfold Store.holds
     rw [held]
     rfl
-  exact begun.ready.written_shape checked path ownedₙ runₙ resₙ rfl ⟨number, le, current, lastAct⟩
+  exact begun.ready.written_shape checked runsAbove ownedₙ (Realized.run_running.mpr runₙ) resₙ rfl ⟨number, le, current, lastAct⟩
     two targets written hp present above strict
-=======
-  exact ⟨counted, a.type, ts, own, targets, CallWrites.written_fits from_ pending mode stack row.row at_ caller atNode
-    last called callee path ownedₙ runₙ resₙ began inBody two targets written,
-    (checked.values.reference _ _ inBody v given).1, fun p hp z above strict =>
-      CallWrites.written_above from_ pending mode stack row.row at_ caller atNode last called callee path ownedₙ runₙ
-        resₙ began inBody two targets written hp above strict⟩
->>>>>>> de7dcff8b2
 
 end Kernel.DescribeProof.Returns

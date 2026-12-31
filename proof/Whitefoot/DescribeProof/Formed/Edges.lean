@@ -891,7 +891,8 @@ theorem symEdges_fine (prm : RowParams) (sp : SourceStateParams σ) (src : Sourc
               obtain ⟨e1, mem', rfl⟩ := List.mem_map.1 he'
               have one := inner.2.2 e0 mem e1 mem'
               revert none1 none2 same
-              split <;> split <;> exact one
+              try dsimp only
+              cases e0.call <;> cases e1.call <;> exact one
           · exact stmtEdges_fine _ _ _ _ _ _ (same ▸ prod) binds
 
 end Kernel.DescribeProof.Formed

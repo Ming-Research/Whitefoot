@@ -93,9 +93,9 @@ private theorem clearing_until {v u : Machine P} {earlier later : List (Machine 
 /-- Installation and the eventual running row bracket the first ready
 point. The retained suffix starts at the actual argument evaluation. -/
 theorem first_replacement {Ty : Type} [DecidableEq Ty] {R : Realized C P Ty}
-    {w : CallWrites.Ongoing R} {v : Machine P} {st last : Strand P} {k : Nat}
+    {w : CallWrites.Ongoing R.run} {v : Machine P} {st last : Strand P} {k : Nat}
     {earlier later : List (Machine P)}
-    (made : R.StepFrom m w.call.strand st v) (transfer : w.Transfer m w.call.strand st k)
+    (made : R.run.StepFrom m w.call.strand st v) (transfer : w.Transfer m w.call.strand st k)
     (segment : AboveIn w.call.strand w.call.depth v m earlier (n :: later))
     (ex : Execution R.code R.env (n :: later))
     (run : RunningFrame R.code R.env n w.call.strand last g) :
@@ -105,6 +105,7 @@ theorem first_replacement {Ty : Type} [DecidableEq Ty] {R : Realized C P Ty}
       Clearing R.code R.env h a (b :: prior) y ∧ y.id = w.call.strand ∧
       y.frames = h :: w.below ∧ Ready a y.id h ∧ h.act = (w.call.act.1, k) := by
   obtain ⟨number, _, f, store, evs, entry, args, rel, frames, act, running, res⟩ := transfer
+  have running := Realized.run_running.mp running
   have found := running.2.2.1
   have empty := running.2.2.2.1
   have mode := running.2.2.2.2.1
@@ -174,18 +175,18 @@ open CallWrites
 /-- At readiness the replacement writes only under the earlier selection.
 The earlier activation's external roots are outside both activations. -/
 theorem replacement_kept {Ty : Type} [DecidableEq Ty] {A : Realized C P Ty}
-    {w : Ongoing A} {before store : Store} {args : List (String × Held)} {k : Nat}
+    {w : Ongoing A.run} {before store : Store} {args : List (String × Held)} {k : Nat}
     (h : ReadyArgs w m before args)
     (path : ReachesAbove A.code A.env w.call.strand w.call.depth m n)
-    (reach : A.Reached n) (run : RunningFrame A.code A.env n w.call.strand x g)
+    (reach : A.run.Reached n) (run : RunningFrame A.code A.env n w.call.strand x g)
     (stack : x.frames = g :: w.below) (act : g.act = (w.call.act.1, k))
-    (lt : w.call.act.2 < k) (pos : 0 < g.act.2)
+    (lt : w.call.act.2 < k)
     (kept : ∀ r, EntryRecords.Survives x.id x.holding w.call.act r → (∀ z, r ≠ .binding g.act z) →
       n.store.root? r = store.root? r)
     {q : Place} (old : w.Old q.root) (safe : WritesUnder.Spared w.chosen q) :
-    let next := replacing A n w.call.strand x g w.below w.call.fn w.body pos
+    let next := replacing A n w.call.strand x g w.below w.call.fn w.body
     next.Old q.root ∧ n.store.root? q.root = store.root? q.root ∧ WritesUnder.Spared next.chosen q := by
-  obtain ⟨j, le, now, current⟩ := h.current path reach run (by simp [stack])
+  obtain ⟨j, le, now, current⟩ := h.current (Realized.run_passesAbove.mpr path) reach (Realized.run_running.mpr run) (by simp [stack])
   obtain ⟨_, _, _, _, _, _, holding⟩ := now.parts run.2.2.1
   have actor := ExitHistory.frame_ids reach run.2.1 (List.mem_of_find?_eq_some run.2.2.1)
     g (by rw [stack]; simp)

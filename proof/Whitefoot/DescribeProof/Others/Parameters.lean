@@ -992,18 +992,8 @@ theorem given :
         rfl
       obtain ⟨_, ⟨z', here, going⟩, _⟩ := stepStrand_next_shape raw
       obtain rfl := Option.some.inj (hz.symm.trans here)
-<<<<<<< 6c9d83c1c266a7e79d2bc069bc311f24b2409bf9
-      have look := strand_listed (R := w.realized src env entryStart received) reach.2.2.1 mem rfl
-      rcases row_after (st := { z with steps := z.steps + 1 }) frames (row_passes reach0 running res).2 control y hy with
-=======
       have look := strand_listed (R := w.realized src env entryStart received) (Realized.run_at.mp reach.2.2.1) mem rfl
-      have ordinary : ∀ entry args rel, ctl ≠ .tail entry args rel := by
-        rintro entry args rel rfl
-        exact noTail m0 before (List.suffix_refl _) (s := t) (st := z) (f := f) (callers := fs)
-          (store := store) (events := evs) (entry := entry) (args := args) (rel := rel)
-          ⟨⟨live0, z, hz, going, owes, mode, fs, frames⟩, hz, frames, exec⟩
-      rcases row_after (st := { z with steps := z.steps + 1 }) frames ordinary (row_passes reach0 running res).2 control y hy with
->>>>>>> de7dcff8b2
+      rcases row_after (st := { z with steps := z.steps + 1 }) frames (row_passes reach0 running res).2 control y hy with
         old | after
       · rw [ReplaySteps.rowMachine_strands] at old
         exact kept y old (.refl _)
@@ -1063,12 +1053,8 @@ theorem given :
             ⟨live, y, look, by rw [eqy]; exact going, owes', mode', _, framed_⟩
           have running' : (w.realized src env entryStart received).run.Running m y.id y
               { point := entry, act := (f.origin, (m0.counts f.origin).acts), dests, origin := f.origin } :=
-<<<<<<< 6c9d83c1c266a7e79d2bc069bc311f24b2409bf9
-            ⟨reach.2.2.1, live, look, owes', mode', _, framed_⟩
-          left
-=======
             ⟨⟨reach.2.2.1, rfl, Realized.run_calm⟩, live, look, owes', mode', _, framed_⟩
->>>>>>> de7dcff8b2
+          left
           refine born_given h ex ready (fun m1 before' e => ?_) fun x p at_ => ?_
           · cases e
             exact fun al => Nat.lt_irrefl _ al.1

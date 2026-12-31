@@ -74,11 +74,7 @@ theorem selectsSources_of (covered : StepStaysCovered) (formed : AcceptedCodeFor
     (arguments_held h covered formed free so.execution) entries none_ (returning_validity h covered formed free so.execution)
   intro s act p a inputs stands st acts pre post transfer state split a1 out taken v hv cover
   subst split
-<<<<<<< 6c9d83c1c266a7e79d2bc069bc311f24b2409bf9
-  have points := standing_points h free so know keeps plain none_ returns stands
-=======
-  have points := WithNumbers.standing_points h covered free so know waits entries none_ returns stands
->>>>>>> de7dcff8b2
+  have points := WithNumbers.standing_points h free so know waits entries none_ returns stands
   have wf := know.states p st state
   obtain ⟨made, kept, init, here⟩ := WithNumbers.prefix_points know h.accepts entries none_ transfer wf taken (points st state)
   obtain ⟨⟨A, al⟩, _⟩ := here v hv cover
@@ -118,13 +114,8 @@ theorem typesReferents_of (covered : StepStaysCovered) (formed : AcceptedCodeFor
     (arguments_held h covered formed free so.execution) entries types (returning_validity h covered formed free so.execution)
   intro s act p a inputs stands st acts pre post transfer state split a1 out taken v hv cover
   subst split
-<<<<<<< 6c9d83c1c266a7e79d2bc069bc311f24b2409bf9
-  have points := standing_points h free so know keeps plain types returns stands
-  obtain ⟨_, _, _, here⟩ := prefix_points know h.accepts plain types transfer (know.states p st state) taken (points st state)
-=======
-  have points := WithNumbers.standing_points h covered free so know waits entries types returns stands
+  have points := WithNumbers.standing_points h free so know waits entries types returns stands
   obtain ⟨_, _, _, here⟩ := WithNumbers.prefix_points know h.accepts entries types transfer (know.states p st state) taken (points st state)
->>>>>>> de7dcff8b2
   exact (here v hv cover).2 trivial
 
 end Kernel

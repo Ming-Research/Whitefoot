@@ -228,12 +228,13 @@ omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 the old frame must therefore pass through this new frame. -/
 theorem transfer_delivery {s : StrandId} {st : Strand P} {k : Nat} (le : w.call.act.2 ≤ k)
     (run : RunTo R.code R.env ms p) (jp : j < p)
-    (h : R.StepFrom (ms j) s st (ms (j + 1))) (change_ : w.Transfer (ms j) s st k)
+    (h : R.run.StepFrom (ms j) s st (ms (j + 1))) (change_ : w.Transfer (ms j) s st k)
     (now : (w.atNumber k le).At (ms (j + 1))) :
     (∃ f : Frame P, f.act = w.call.act ∧ BeginsAt R.code R.env (ms j) s st f (ms (j + 1)) (w.atNumber k le).call.act) ∧
     ∀ t n, t < p → Leaves R.code R.env ms t n w.call.act →
       Leaves R.code R.env ms t n (w.atNumber k le).call.act := by
-  obtain ⟨rfl, rfl, f, store, evs, entry, args, rel, frames, act, here, tail⟩ := change_
+  obtain ⟨rfl, rfl, f, store, evs, entry, args, rel, frames, act, going, tail⟩ := change_
+  have here := Realized.run_running.mp going
   obtain ⟨y, above, g, look, shape, fresh, _⟩ := now.stack
   have hy := List.mem_of_find?_eq_some look
   have hg : g ∈ y.frames := by rw [shape]; simp
@@ -314,7 +315,7 @@ used for the effect proof. The call itself allocates the next number of
 its origin, and a written place is selected by an actual entry binding. -/
 theorem CallTurns.of_begun {s : StrandId} {st : Strand P} {g : Frame P} {callers : List (Frame P)}
     {store : Store} {resume : P} {args : List (String × Held)} {writes : List (RPlace Ty)} {callee : Nat}
-    {body : Body Ty} {pos : 0 < ((ms j).counts g.origin).acts}
+    {body : Body Ty} {pos : Rising R.run (g.origin, ((ms j).counts g.origin).acts)}
     (premises : RowPremises prog R.code r R.env ms p)
     (untouched : ∀ i s st g A, BeginsAt R.code R.env (ms i) s st g (ms (i + 1)) A → i < p → ¬ SuppliedRun r ms p A →
       RowUntouchedFromOutside R.code R.env r ms p i A) (standing : WritesStandAtEntry R.code R.env prog r ms p)
@@ -322,12 +323,7 @@ theorem CallTurns.of_begun {s : StrandId} {st : Strand P} {g : Frame P} {callers
     (rows : RowsStayLocalIn R.code R.env (ms p)) (counted : ∀ i, i ≤ p → MemberStands.Good R.code R.env (ms i))
     (running : RunningFrame R.code R.env (ms j) s st g)
     (step : stepBy R.code R.env (ms j) s = some (ms (j + 1)))
-<<<<<<< 6c9d83c1c266a7e79d2bc069bc311f24b2409bf9
-    (begun : Begun (calling R (ms j) s st g callers store resume args writes callee body pos) (ms (j + 1)) store args)
-=======
     (begun : CallWrites.Begun (calling R.run (ms j) s st g callers store resume args writes callee body pos) (ms (j + 1)) store args)
-    (direct : ∀ i, i < p → Direct R.code R.env (ms i))
->>>>>>> de7dcff8b2
     (plain : StorePlain (ms (j + 1)).store) (after : j < e) (last : e < p)
     (deep : ∀ i, j + 1 < i → i ≤ e → FrameReach.Deep (ms i) s st.frames.length)
     {vm : ViewMap} (agree : RunsAgree vm R.nodeOf.node r R.val)
@@ -369,23 +365,23 @@ theorem CallTurns.of_begun {s : StrandId} {st : Strand P} {g : Frame P} {callers
 def CallTurns.Covered (_ : CallTurns w prog r ms p j e) (d : Place) : Prop :=
   StandsUnderRow R.code R.env prog r (ms (j + 1)) w.call.act d
 
-<<<<<<< 6c9d83c1c266a7e79d2bc069bc311f24b2409bf9
-/-- The activation now at the original depth descends from the first.
-Any result delivery owed by the first is still owed by this activation. -/
-=======
 /-- A step inside the call keeps its strand above the caller's depth. -/
 theorem CallTurns.more (F : CallTurns w prog r ms p j e) {i : Nat} (gt : j < i) (lt : i < e) :
-    RunDirectPath R.run w.call.strand w.call.depth (ms i) (ms (i + 1)) ∧
+    R.run.PassesAbove w.call.strand w.call.depth (ms i) (ms (i + 1)) ∧ R.run.Reached (ms i) ∧
     R.run.Reached (ms (i + 1)) ∧ (ms (i + 1)).ended = none := by
   have ip : i + 1 < p := Nat.lt_of_le_of_lt lt F.last
-  obtain ⟨src, step⟩ := F.run.2 i (Nat.lt_trans lt F.last)
+  have bound : i < p := Nat.lt_trans lt F.last
+  obtain ⟨src, step⟩ := F.run.2 i bound
   obtain ⟨_, next⟩ := F.run.2 _ ip
-  exact ⟨.step _ _ _ src step (F.deep _ (Nat.succ_lt_succ gt) lt) ((F.direct i (Nat.lt_trans lt F.last)).onRun R) (.refl _),
-    F.reached.earlier (Realized.run_at.mpr (F.run.started (Nat.le_of_lt ip))) (Realized.run_passes.mpr (F.run.reaches (Nat.le_of_lt ip) (Nat.le_refl p))),
+  exact ⟨.step _ _ _ src step (F.deep _ (Nat.succ_lt_succ gt) lt) (.refl _),
+    F.reached.earlier (Realized.run_at.mpr (F.run.started (Nat.le_of_lt bound)))
+      (Realized.run_passes.mpr (F.run.reaches (Nat.le_of_lt bound) (Nat.le_refl p))),
+    F.reached.earlier (Realized.run_at.mpr (F.run.started (Nat.le_of_lt ip)))
+      (Realized.run_passes.mpr (F.run.reaches (Nat.le_of_lt ip) (Nat.le_refl p))),
     LateSteps.goingBefore next⟩
 
-/-- The callee stays on the stack and the older bindings' activations remain. -/
->>>>>>> de7dcff8b2
+/-- The activation now at the original depth descends from the first.
+Any result delivery owed by the first is still owed by this activation. -/
 theorem CallTurns.progress (F : CallTurns w prog r ms p j e) (i : Nat) (gt : j < i) :
     i ≤ e → (∃ k le, (w.atNumber k le).At (ms i) ∧
       BegunFrom R.code R.env ms p w.call.act (w.atNumber k le).call.act ∧
@@ -397,89 +393,34 @@ theorem CallTurns.progress (F : CallTurns w prog r ms p j e) (i : Nat) (gt : j <
   | refl => exact fun _ => ⟨⟨_, Nat.le_refl _, F.initial, .self, fun _ _ _ h => h⟩, fun _ _ h => h⟩
   | @step i gt ih =>
     intro lt
-<<<<<<< 6c9d83c1c266a7e79d2bc069bc311f24b2409bf9
     obtain ⟨⟨k, le, at_, from_, delivery⟩, stays⟩ := ih (Nat.le_of_succ_le lt)
     have ip : i + 1 < p := Nat.lt_of_le_of_lt lt F.last
     have bound : i < p := Nat.lt_trans (Nat.lt_succ_self i) ip
-    have start := F.run.started (Nat.le_of_lt bound)
-    have here := F.reached.earlier start (F.run.reaches (Nat.le_of_lt bound) (Nat.le_refl p))
-    have next := F.reached.earlier (F.run.started (Nat.le_of_lt ip)) (F.run.reaches (Nat.le_of_lt ip) (Nat.le_refl p))
+    obtain ⟨path, here, next, live⟩ := F.more (i := i) gt lt
     obtain ⟨src, step⟩ := F.run.2 i bound
-    obtain ⟨_, later⟩ := F.run.2 _ ip
-    have live := LateSteps.goingBefore later
     have deep := F.deep _ (Nat.succ_lt_succ gt) lt
-    have path : ReachesAbove R.code R.env w.call.strand w.call.depth (ms i) (ms (i + 1)) :=
-      .step _ _ _ src step deep (.refl _)
-    refine ⟨?_, fun q old was => (at_.moves start path next (fun _ => live) old (stays q old was)).1⟩
-    cases src with
-    | host s => exact ⟨k, le, (at_.production here step).1, from_, delivery⟩
-    | terminate =>
-      obtain ⟨_, ended, _⟩ := stepAt_terminate step
-      rw [live] at ended
-      cases ended
-    | strand s =>
-      have byStep : stepBy R.code R.env (ms i) s = some (ms (i + 1)) := step
-      obtain ⟨_, _, taken, _⟩ := ConsumeKeeps.stepBy_commit byStep
-      obtain ⟨_, ⟨st, found, _⟩, _⟩ := stepStrand_next_shape taken
-      have run := allAgree_of_agreeing returnAgrees R (ms i) here
-      have h : R.StepFrom (ms i) s st (ms (i + 1)) :=
-        ⟨here, run.agree, found, byStep, run.share, run, next.edge start step⟩
-      rcases at_.follow h deep with same | ⟨l, more, transfer, now⟩
-      · exact ⟨k, le, same, from_, delivery⟩
-      obtain ⟨⟨f, act, begins⟩, pass⟩ := transfer_delivery (w := w.atNumber k le) (Nat.le_of_lt more) F.run bound h transfer now
-      refine ⟨l, Nat.le_trans le (Nat.le_of_lt more), now, .step ?_ begins bound,
-        fun t n tp leaves => pass t n tp (delivery t n tp leaves)⟩
-      rw [act]
-      exact from_
-=======
-    obtain ⟨at_, stays⟩ := ih (Nat.le_of_succ_le lt)
-    obtain ⟨path, reach, live⟩ := F.more (i := i) gt lt
-    have start := F.run.started (Nat.le_of_lt (Nat.lt_trans (show i < e from lt) F.last))
-    exact ⟨(at_.steps (Realized.run_at.mpr start) path reach (fun _ => live)).1, fun q old was =>
-      (at_.moves (Realized.run_at.mpr start) path reach (fun _ => live) old (stays q old was)).1⟩
-
-theorem CallTurns.under (F : CallTurns w prog r ms p j e) (i : Nat) (gt : j < i) (le : i ≤ e) : w.At (ms i) :=
-  (F.progress i gt le).1
->>>>>>> de7dcff8b2
+    refine ⟨?_, fun q old was => (at_.moves here.2.2.1 path next (fun _ => live) old (stays q old was)).1⟩
+    rcases at_.advance here (next.edge here.2.2.1 (src := src) step) step deep with
+      same | ⟨s, st, l, more, rfl, h, transfer, now⟩
+    · exact ⟨k, le, same, from_, delivery⟩
+    obtain ⟨⟨f, act, begins⟩, pass⟩ :=
+      transfer_delivery (w := w.atNumber k le) (Nat.le_of_lt more) F.run bound h transfer now
+    refine ⟨l, Nat.le_trans le (Nat.le_of_lt more), now, .step ?_ begins bound,
+      fun t n tp leaves => pass t n tp (delivery t n tp leaves)⟩
+    rw [act]
+    exact from_
 
 /-- Between turns the original roots stay protected, even if the
 entry bindings of a replaced activation are dropped. -/
 theorem CallTurns.spares (F : CallTurns w prog r ms p j e) (i : Nat) (gt : j < i) (lt : i < e) :
-<<<<<<< 6c9d83c1c266a7e79d2bc069bc311f24b2409bf9
     ∃ k le, ∀ ev ∈ stepEvents (ms i) (ms (i + 1)), (w.atNumber k le).Spares ev := by
   obtain ⟨k, le, at_, _⟩ := (F.progress i gt (Nat.le_of_lt lt)).1
-  have ip : i + 1 < p := Nat.lt_of_le_of_lt lt F.last
-  have bound : i < p := Nat.lt_trans (Nat.lt_succ_self i) ip
-  have start := F.run.started (Nat.le_of_lt bound)
-  have here := F.reached.earlier start (F.run.reaches (Nat.le_of_lt bound) (Nat.le_refl p))
-  have next := F.reached.earlier (F.run.started (Nat.le_of_lt ip)) (F.run.reaches (Nat.le_of_lt ip) (Nat.le_refl p))
-  obtain ⟨src, step⟩ := F.run.2 i bound
-  obtain ⟨_, later⟩ := F.run.2 _ ip
-  have live := LateSteps.goingBefore later
-  have events : ∃ new : List Event, (ms (i + 1)).trace = (ms i).trace ++ new.toArray ∧
-      ∀ ev ∈ new, (w.atNumber k le).Leaves (ms i) (ms (i + 1)) ev := by
-    cases src with
-    | host s => exact (at_.production here step).2
-    | terminate =>
-      obtain ⟨_, ended, _⟩ := stepAt_terminate step
-      rw [live] at ended
-      cases ended
-    | strand s =>
-      have byStep : stepBy R.code R.env (ms i) s = some (ms (i + 1)) := step
-      obtain ⟨_, _, taken, _⟩ := ConsumeKeeps.stepBy_commit byStep
-      obtain ⟨_, ⟨st, found, _⟩, _⟩ := stepStrand_next_shape taken
-      have run := allAgree_of_agreeing returnAgrees R (ms i) here
-      exact at_.events (s := s) (st := st) ⟨here, run.agree, found, byStep, run.share, run, next.edge start step⟩
-        (F.deep _ (Nat.succ_lt_succ gt) lt) (fun _ => live)
-  obtain ⟨new, grows, all⟩ := events
-=======
-    ∀ ev ∈ stepEvents (ms i) (ms (i + 1)), w.Spares ev := by
-  obtain ⟨path, reach, live⟩ := F.more (i := i) gt lt
-  have start := F.run.started (Nat.le_of_lt (Nat.lt_trans lt F.last))
-  obtain ⟨_, new, grows, all⟩ := (F.under i gt (Nat.le_of_lt lt)).steps (Realized.run_at.mpr start) path reach (fun _ => live)
->>>>>>> de7dcff8b2
+  obtain ⟨_, here, next, live⟩ := F.more gt lt
+  obtain ⟨src, step⟩ := F.run.2 i (Nat.lt_trans lt F.last)
+  obtain ⟨new, grows, all⟩ := at_.once here (next.edge here.2.2.1 (src := src) step) step
+    (F.deep _ (Nat.succ_lt_succ gt) lt) (fun _ => live)
   rw [StepCounts.stepEvents_append (m := ms i) (n := ms (i + 1)) (new := new) (by rw [grows]; simp)]
-  exact ⟨k, le, fun ev he => (all ev he).spares⟩
+  exact ⟨k, le, all⟩
 
 /-- **A write of the call's strand at a root of before the call** lies under an
 entry of the callee's row, up to the callee's last row and through its own
@@ -510,16 +451,10 @@ theorem CallTurns.write_covered (F : CallTurns w prog r ms p j e) {t n : Nat} (g
   have held : ∀ {o : ObjId}, a.place.root = .state o → ∀ {i : Nat}, j < i → i ≤ e → HeldLive.Counted (ms i) o := by
     intro o is i gt le
     rw [is] at old
-<<<<<<< 6c9d83c1c266a7e79d2bc069bc311f24b2409bf9
-    obtain ⟨mem, opened⟩ : o ∈ w.held ∧ ∃ x ∈ w.below, StateHeld.Opened R x := old
+    obtain ⟨mem, opened⟩ : o ∈ w.held ∧ ∃ x ∈ w.below, StateHeld.Opened R.run x := old
     obtain ⟨_, _, at_i, _⟩ := (F.progress i gt le).1
     obtain ⟨z, _, _, there, _⟩ := at_i.stack
     obtain ⟨_, _, _, _, _, _, holding⟩ := at_i.parts there
-=======
-    obtain ⟨mem, opened⟩ : o ∈ w.held ∧ ∃ x ∈ w.below, StateHeld.Opened R.run x := old
-    obtain ⟨z, _, _, there, _⟩ := (F.under i gt le).stack
-    obtain ⟨_, _, _, _, _, _, holding⟩ := (F.under i gt le).parts there
->>>>>>> de7dcff8b2
     have mem : o ∈ z.holding := by
       rw [holding opened]
       exact mem
@@ -683,14 +618,9 @@ theorem CallTurns.keeps_outside (F : CallTurns w prog r ms p j e)
     cases ev with
     | access b v => cases same; rfl
     | refBind => cases same
-<<<<<<< 6c9d83c1c266a7e79d2bc069bc311f24b2409bf9
-  have run := allAgree_of_agreeing returnAgrees R (ms e) here
-  obtain ⟨_, _, last, _⟩ := (F.progress e F.after (Nat.le_refl e)).1
-  obtain ⟨d, hd, over, _⟩ := (last.row here run running ran mem
-=======
   have run := allAgree_of_agreeing returnAgrees R.run (ms e) here
-  obtain ⟨d, hd, over, _⟩ := ((F.under e F.after (Nat.le_refl e)).row here run (Realized.run_running.mpr running) ran mem
->>>>>>> de7dcff8b2
+  obtain ⟨_, _, last, _⟩ := (F.progress e F.after (Nat.le_refl e)).1
+  obtain ⟨d, hd, over, _⟩ := (last.row here run (Realized.run_running.mpr running) ran mem
     (e := ⟨w.call.strand, ev.toEvKind, w.call.strand, false⟩) rfl).changes a kind
       (fun read => by simp [Access.writes, read] at writes) old.1
   refine F.write_covered F.after (Nat.le_refl e) ⟨listed, st, look, actor⟩ writes old.1 old.2.1 ⟨d, hd, over⟩

@@ -75,78 +75,44 @@ theorem passed_selection {m : Machine SourcePt} (h : LandsAt w permits src env s
   obtain ⟨n₁, step, path, segment⟩ := callee_segment ex row returns after frames waits same
   obtain ⟨owned₀, run₀⟩ := runs₀.owned
   have ownedₙ := (h.earlier ex returns.before).source
-<<<<<<< 6c9d83c1c266a7e79d2bc069bc311f24b2409bf9
   have before := segment.starts.trans returns.before
   have owned₁ := (h.earlier ex before).source
-  have from_ : (w.realized src env start received).StepFrom made s strand n₁ :=
-    ⟨owned₀, run₀.agree, row.running, step, run₀.share, run₀, owned₁.edge reach₀ (src := .strand s) step⟩
-=======
-  have at₁ : UpTo (R.started src start received) env m n₁ := .of_path (reach₀.tail (s := .strand s) step)
-    (path.reaches.trans
-      (reaches_newest ex (returns.before.trans (List.suffix_cons m prior))))
   have from_ : (w.realized src env start received).run.StepFrom made s strand n₁ :=
-    ⟨owned₀, run₀.agree, row.running, step, run₀.share, run₀, (h.landed.upTo at₁).edge reach₀ (src := .strand s) step, step⟩
->>>>>>> de7dcff8b2
+    ⟨owned₀, run₀.agree, row.running, step, run₀.share, run₀, owned₁.edge reach₀ (src := .strand s) step, step⟩
   obtain ⟨_, st₀, found₀, _, pending, mode, rest, stack⟩ := row.ready
   obtain rfl := Option.some.inj (row.running.symm.trans found₀)
   obtain ⟨liveₙ, stₙ, foundₙ, _, pendingₙ, modeₙ, restₙ, stackₙ⟩ := returns.ready
   have sameStrand := Option.some.inj (returns.running.symm.trans foundₙ)
   subst stₙ
   obtain ⟨storeₙ, evsₙ, resₙ, rfl⟩ := returns.row
-<<<<<<< 6c9d83c1c266a7e79d2bc069bc311f24b2409bf9
   obtain ⟨_, begun, checked, clear⟩ := CallWrites.call_checked from_ owned₁ pending mode stack row.row point caller
     atNode last called body
   obtain ⟨_, f, running, act₁⟩ := begun.running
   have bound : n₁.store.root? (.binding a (entryName x)) = some v := begun.root given
   have safe := (clear param given ht read).2
   have at₁ : UpTo (R.started src start received) env m n₁ :=
-    .of_path owned₁.2.2.1 (reaches_newest ex (before.trans (List.suffix_cons _ _)))
+    .of_path (Realized.run_at.mp owned₁.2.2.1) (reaches_newest ex (before.trans (List.suffix_cons _ _)))
   have endEx := execution_suffix _ n later ex (returns.before.trans (List.suffix_cons m prior))
   have runₙ : RunningFrame (R.started src start received) env n s under k :=
     ⟨newest_reached endEx, liveₙ, returns.running, pendingₙ, modeₙ, restₙ, stackₙ⟩
-  have selection := begun.ready.selection path ownedₙ runₙ resₙ given ht
+  have runsAbove := (Realized.run_passesAbove (R := w.realized src env start received)).mpr path
+  have runs := (Realized.run_running (R := w.realized src env start received)).mpr runₙ
+  have selection := begun.ready.selection runsAbove ownedₙ runs resₙ given ht
     (fun c hc => (safe c hc).1) (fun c hc => (safe c hc).2)
-  obtain ⟨number, le, current⟩ := begun.under.along owned₁.2.2.1 path ownedₙ
+  obtain ⟨number, le, current⟩ := begun.under.along owned₁.2.2.1 runsAbove ownedₙ
   obtain ⟨lastAct, lastStack, _⟩ := Returns.waiting_top current ownedₙ runₙ
     ⟨below, callers, frames, { g with point := resume }, List.mem_cons_self, waits⟩
   have endsFit := written_chain (h.earlier ex returns.before) endEx segment begun.ready checked runₙ lastStack resₙ rfl
-  have fits := begun.ready.fits_of_written checked path ownedₙ runₙ resₙ rfl
+  have fits := begun.ready.fits_of_written checked runsAbove ownedₙ runs resₙ rfl
     ⟨number, le, current, lastAct⟩ (List.mem_of_getElem? param) given ht endsFit (fun c hc => (safe c hc).1)
   rw [Machine.afterRow_store]
-  exact ⟨n₁, f, before, ready_of_running running, act₁, bound,
+  exact ⟨n₁, f, before, ready_of_running ⟨Realized.run_at.mp running.1, running.2⟩, act₁, bound,
     h.counted n₁ at₁ ⟨.binding a (entryName x), []⟩ v ((Store.get?_root _ _).trans bound),
-    selection, fun sameAct => (begun.ready.kept path ownedₙ runₙ resₙ sameAct given ht
+    selection, fun sameAct => (begun.ready.kept runsAbove ownedₙ runs resₙ sameAct given ht
       (fun c hc => (safe c hc).1) (fun c hc => (safe c hc).2)).2,
     ⟨(clear param given ht read).1, ⟨.binding g.act x, checked.whole _ given _⟩, fits.1, fits.2⟩,
     Returns.copy_heads (st := under) (f := k) begun path ownedₙ
       runₙ resₙ given ht selection⟩
-=======
-  have running := (Realized.run_running (R := w.realized src env start received)
-    (m := n) (s := s) (st := under) (f := k)).mpr
-    ⟨reachₙ, liveₙ, returns.running, pendingₙ, modeₙ, restₙ, stackₙ⟩
-  have directPath := path
-  have path := CallWrites.DirectPath.onRun (w.realized src env start received) path
-  have began := CallWrites.callee_act from_ pending mode stack row.row point caller atNode last called path ownedₙ
-    returns.running frames waits
-  have kept := CallWrites.passed_kept from_ pending mode stack row.row point caller atNode last called body
-    path ownedₙ running resₙ param given ht read
-  obtain ⟨⟨r, bound⟩, fits⟩ := CallWrites.passed_fits from_ pending mode stack row.row point caller atNode last called
-    body path ownedₙ
-    running resₙ began param given ht read
-  have counted := h.counted n₁ at₁ ⟨r, []⟩ v
-    ((Store.get?_root _ _).trans bound)
-  have runsₙ := h.earlier ex returns.before
-  have owned₁ : (w.realized src env start received).run.Reached n₁ := by
-    rcases UpTo.of_path (reach₀.tail (s := .strand s) step)
-        directPath.reaches with before | ⟨_, eq⟩
-    · exact (runsₙ.toLandsAt.before before).source
-    · exact eq ▸ runsₙ.source
-  rw [began, Machine.afterRow_store]
-  obtain ⟨_, begun, _⟩ := CallWrites.call_checked from_ owned₁ pending mode stack row.row point caller atNode last called
-    body
-  exact ⟨kept.1, kept.2, counted, fits, Returns.copy_heads begun directPath ownedₙ
-    ⟨reachₙ, liveₙ, returns.running, pendingₙ, modeₙ, restₙ, stackₙ⟩ resₙ given ht kept.2⟩
->>>>>>> de7dcff8b2
 
 end ClauseReads
 end Kernel

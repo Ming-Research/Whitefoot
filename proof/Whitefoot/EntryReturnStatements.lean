@@ -831,7 +831,8 @@ def CallWritesBack (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
     ∀ a2 params result atEnd h rs,
       BodyKept R src (m :: prior) s made earlier g store events (.call entry given [q] resume) (st.applyAll before) info
         a1 args a2 params result atEnd h rs →
-      ResultGiven R src info a1 a2 params result →
+      ResultGiven R src info a1
+        { a2 with history := ClauseReads.bodyHistory R src (m :: prior) made earlier g h atEnd } params result →
       act.WritesTyped (callContinuation (R.setting src) (st.applyAll before) info) ∧
         ∀ v, FromCall (st.applyAll before) info a1 a2 result.held args v →
           CoversUnder (R.setting src) (callContinuation (R.setting src) (st.applyAll before) info) a2 v →

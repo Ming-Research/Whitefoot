@@ -1744,7 +1744,6 @@ public import Whitefoot.ConcurrencyProof.SourceJoins
 public import Whitefoot.OwnProofs.ReleaseStops
 public import Whitefoot.OwnProofs.RunStops
 public import Whitefoot.OwnProofs.WholeRuns
-public import Whitefoot.OwnProofs.DirectRuns
 public import Whitefoot.OwnProofs.MemberFrames
 public import Whitefoot.OwnProofs.MemberRows
 public import Whitefoot.OwnProofs.MemberControls
@@ -2386,11 +2385,6 @@ public import Whitefoot.DescribeProof.Forms.EdgeEnd
 public import Whitefoot.DescribeProof.Forms.EdgeRoots
 public import Whitefoot.DescribeProof.Forms.Closing
 public import Whitefoot.DescribeProof.Forms.Hidden
-public import Whitefoot.DescribeProof.Forms.HeldOffsets
-public import Whitefoot.DescribeProof.Forms.HeldSlots
-public import Whitefoot.DescribeProof.Forms.ObjectArgs
-public import Whitefoot.DescribeProof.Forms.SecondOperands
-public import Whitefoot.DescribeProof.Forms.SecondStatement
 public import Whitefoot.DescribeProof.Forms.RootNames
 public import Whitefoot.DescribeProof.Forms.ListSlots
 public import Whitefoot.DescribeProof.Forms.PlainTrees
@@ -3003,8 +2997,6 @@ public import Whitefoot.ChapterSettingProof.WindowSpare
 public import Whitefoot.ChapterSettingProof.WindowOperands
 public import Whitefoot.ChapterSettingProof.RowWindows
 public import Whitefoot.ChapterSettingLaws
-public import Whitefoot.DescribeProof.WaysKept.Bridge
-public import Whitefoot.ChapterSettingProof.OwnSteps
 public import Whitefoot.DescribeProof.WaysKept.Arguments
 public import Whitefoot.DescribeProof.WaysKept.BelowArgument
 public import Whitefoot.DescribeProof.WaysKept.BodyReferent
@@ -3126,15 +3118,6 @@ public import Whitefoot.ReadProgram.RecordOrigins
 public import Whitefoot.ReadProgram.SignatureLaws
 public import Whitefoot.ReadProgram.SignatureNames
 public import Whitefoot.ReadBodies.Unread
-public import Whitefoot.SourceCallRows
-public import Whitefoot.DescribeProof.WaysKept.CallActs
-public import Whitefoot.DescribeProof.WaysKept.Callers
-public import Whitefoot.DescribeProof.WaysKept.HostEvents
-public import Whitefoot.DescribeProof.WaysKept.Operands
-public import Whitefoot.DescribeProof.WaysKept.Returned
-public import Whitefoot.DescribeProof.WaysKept.Returns
-public import Whitefoot.DescribeProof.WaysKept.Stack
-public import Whitefoot.DescribeProof.WaysKept.Waiting
 public import Whitefoot.StateProof.Header.HeadsAbove
 public import Whitefoot.DescribeProof.SavedPlaces.Sources
 public import Whitefoot.DescribeProof.SavedPlaces.SourceNames

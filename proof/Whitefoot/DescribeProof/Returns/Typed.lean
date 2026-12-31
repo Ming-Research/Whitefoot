@@ -191,15 +191,9 @@ theorem passed_part (h : DescribePremises w permits src env start received)
     ReferentThere (R.setting src) a1.store rty v ∧ ∀ y ∈ v.typedPlaces rty, Part a1.store a2.store y := by
   obtain ⟨counted, t, ts, own, targets, fits, _, shapes⟩ :=
     written_passed h (acceptedCodeFormed R src h.accepts h.reads) free so.execution
-      (ClauseReads.direct_before (h.lands free so.execution) covered so) row into state ends writes param referent given
+      row into state ends writes param referent given
   exact part_of_fit (under := under) (k := k) (s := s) (a1 := a1) (a2 := a2) h.static stores kept
-<<<<<<< 6c9d83c1c266a7e79d2bc069bc311f24b2409bf9
-    (written_passed h (acceptedCodeFormed R src h.accepts h.reads) free so.execution
-      row into state ends writes param referent given)
-    roots
-=======
     ⟨counted, t, ts, own, targets, fits, shapes⟩ roots
->>>>>>> de7dcff8b2
 
 /-- The acts that evaluate a call's arguments are formed in the state they start from. -/
 theorem arguments_formed (h : DescribePremises w permits src env start received)

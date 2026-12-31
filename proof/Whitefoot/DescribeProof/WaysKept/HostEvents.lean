@@ -321,22 +321,8 @@ theorem return_heads (h : DescribePremises w permits src env start received)
       sent, value, values, last, within, row, _, rfl, given, wrote, _, leaves, _⟩ := host
     have know := FormalsApart.runsKnown covered formed h.static
     obtain ⟨_, acts, _⟩ := call_continues know h.accepts into state
-<<<<<<< 6c9d83c1c266a7e79d2bc069bc311f24b2409bf9
-    intro z d above hz
-    exact body_heads (a2 := a2) (view := view) h free ex sub row ends (a := R.reading src made earlier s g) rfl taken
-      (wellFormed_iff.1 (know.states _ _ state)) acts
-      (call_operands h.reads into) admits covers returned leaves.1 (leaves.2 _ _ _ _ into state v admits covers)
-      mem place holds valid1 valid2 above hz
-  | host fn inputs waits dest writes next running result values found host wrote =>
-    obtain rfl := Option.some.inj (row.running.symm.trans found)
-    obtain ⟨_, acts, _⟩ := call_continues know h.accepts into state
-    have history : a2.history = R.history src atEnd.trace := leaves.1
-    have still : refValid atEnd.trace (.binding act root) = true := by
-      rw [← (h.validity atEnd.trace _).1, ← history]
-=======
     have still : refValid last.trace (.binding act root) = true := by
       rw [← (h.validity last.trace _).1, ← leaves.1]
->>>>>>> de7dcff8b2
       exact valid2
     intro z d above hz
     by_cases over : ∃ x ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store, x.2.covers d = true

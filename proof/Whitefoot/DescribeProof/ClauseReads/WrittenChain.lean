@@ -19,7 +19,7 @@ namespace Kernel.ClauseReads
 open DescribeProof CallWrites ReadyArrivalsProof
 
 private theorem top_at_depth {C P T : Type} [Code C P] {A : Realized C P T}
-    {W : Ongoing A} {m : Machine P} {st : Strand P} {f : Frame P}
+    {W : Ongoing A.run} {m : Machine P} {st : Strand P} {f : Frame P}
     (now : W.At m) (run : RunningFrame A.code A.env m W.call.strand st f)
     (stack : st.frames = f :: W.below) :
     f.act = W.call.act ∧ ∃ j, A.nodeOf f.point = some (W.call.fn, j) := by
@@ -42,7 +42,7 @@ private theorem written_chain_aux (runs : RunsAt w permits src env start receive
     (ex : Execution (R.started src start received) env (n :: later))
     (res : (w.realized src env start received).result n last f = .ok store events ctl)
     (empty : ctl.pendingDest = []) (fuel : Nat) :
-    ∀ {W : Ongoing (w.realized src env start received)} {a b : Machine SourcePt}
+    ∀ {W : Ongoing (w.realized src env start received).run} {a b : Machine SourcePt}
       {prior : List (Machine SourcePt)} {before : Store} {args : List (String × Held)} {rt},
       later.length < prior.length + fuel →
       AboveIn W.call.strand W.call.depth a b prior (n :: later) →
@@ -60,10 +60,11 @@ private theorem written_chain_aux (runs : RunsAt w permits src env start receive
     omega
   | succ fuel ih =>
     intro W a b prior before args rt len segment h checked run stack y T param writes u copy
+    have runs_ := (Realized.run_running (R := A)).mpr run
     rcases segment.first_transfer ex runs.source h.under with endAt |
       ⟨m, earlier, v, st, k, lt, pre, _, made, transfer, _, post⟩
     · have act := (top_at_depth endAt run stack).1
-      exact (h.last_written checked (segment.path ex) runs.source run res empty act y T param writes u copy).1
+      exact (h.last_written checked (Realized.run_passesAbove.mpr (segment.path ex)) runs.source runs_ res empty act y T param writes u copy).1
     obtain ⟨a', b', prior', z, g, rest, since, frame, clearing, sid, top, ready, act⟩ :=
       first_replacement made transfer post ex run
     have fresh : ¬ FrameStep.Allocated m g.act := by
@@ -81,7 +82,6 @@ private theorem written_chain_aux (runs : RunsAt w permits src env start receive
     subst fr
     rw [oldAct] at kept
     have ran : A.result m st old = .ok argStore evs (.tail g.point passed rel) := row.ran
-    have pos : 0 < g.act.2 := by rw [act]; exact Nat.lt_of_le_of_lt (Nat.zero_le _) lt
     have found := strand?_of_nodup (strandIds_nodup (newest_reached exA)) (EntryRecords.clearing_top clearing).1
     obtain ⟨live, z', there, _, pending, mode, _⟩ := ready
     have eq : z' = z := Option.some.inj (there.symm.trans found)
@@ -90,12 +90,13 @@ private theorem written_chain_aux (runs : RunsAt w permits src env start receive
     have first : RunningFrame A.code A.env a' W.call.strand z g :=
       ⟨newest_reached exA, live, found, pending, mode, _, top⟩
     obtain ⟨fn, body, decl, point, next, check⟩ :=
-      replacement_checked (A := A) made.1 made.2.2.2.2.2.1 row atA.source first top pos receivedAt
+      replacement_checked (A := A) made.1 made.2.2.2.2.2.1 row atA.source first top receivedAt
     have through : AboveIn W.call.strand W.call.depth a b prior (a' :: b' :: prior') :=
       ⟨pre.starts.trans ((List.suffix_cons _ _).trans since),
         fun x l sub => segment.deep x l (sub.trans rest.starts)⟩
     have path := through.path exA
-    obtain ⟨j, le, now, _⟩ := h.current path atA.source first (by simp [top])
+    obtain ⟨j, le, now, _⟩ := h.current (Realized.run_passesAbove.mpr path) atA.source
+      (Realized.run_running.mpr first) (by simp [top])
     obtain ⟨i, node⟩ := (top_at_depth now first top).2
     have sameFn : fn = W.call.fn := (Prod.mk.inj (Option.some.inj (point.symm.trans node))).1
     subst fn
@@ -108,12 +109,12 @@ private theorem written_chain_aux (runs : RunsAt w permits src env start receive
       omega
     have depth := h.under.depth
     rw [← depth] at rest
-    have ends := ih (W := replacing A a' W.call.strand z g W.below W.call.fn W.body pos) shorter rest next check run stack
+    have ends := ih (W := replacing A a' W.call.strand z g W.below W.call.fn W.body) shorter rest next check run stack
     have exM := execution_suffix _ m earlier ex ((List.suffix_cons _ _).trans post.starts)
     obtain ⟨fit, typed⟩ :=
-      h.last_written checked (pre.path exM) made.1 running ran rfl oldAct y T param writes u copy
-    exact next.written_after check (rest.path ex) runs.source run res empty
-      (next.current (rest.path ex) runs.source run (by simp [stack, replacing])) ends fit typed (by
+      h.last_written checked (Realized.run_passesAbove.mpr (pre.path exM)) made.1 running ran rfl oldAct y T param writes u copy
+    exact next.written_after check (Realized.run_passesAbove.mpr (rest.path ex)) runs.source runs_ res empty
+      (next.current (Realized.run_passesAbove.mpr (rest.path ex)) runs.source runs_ (by simp [stack, replacing])) ends fit typed (by
         intro q hq
         cases ht : u.targets with
         | none => simp [ht] at hq
@@ -121,14 +122,14 @@ private theorem written_chain_aux (runs : RunsAt w permits src env start receive
           have inside : q ∈ ts := by simpa [ht] using hq
           obtain ⟨_, _, startRun, startAct⟩ := h.running
           have older := (h.under.passed_old h.first h.reached startRun startAct (h.root copy) ht).1 q inside
-          exact replacement_kept h path atA.source first top act lt pos kept older
+          exact replacement_kept h path atA.source first top act lt kept older
             (fun c hc => checked.written_apart copy ht writes c hc q inside))
 
 /-- At a return or another transfer at the same depth, the actual values
 selected by every original written reference still fit. -/
 theorem written_chain (runs : RunsAt w permits src env start received n)
     (ex : Execution (R.started src start received) env (n :: later))
-    {W : Ongoing (w.realized src env start received)} {a b : Machine SourcePt}
+    {W : Ongoing (w.realized src env start received).run} {a b : Machine SourcePt}
     {prior : List (Machine SourcePt)} {before : Store} {args : List (String × Held)} {rt}
     (segment : AboveIn W.call.strand W.call.depth a b prior (n :: later))
     (h : ReadyArgs W a before args) (checked : Checked W before args rt)

@@ -75,12 +75,8 @@ private theorem popped {st : Strand P} {k : Frame P} {rest : List (Frame P)} {rs
 variable [DecidableEq Ty]
 
 theorem Suspended.step {from_ : StepSource} (wait : Suspended m s saved)
-<<<<<<< 6c9d83c1c266a7e79d2bc069bc311f24b2409bf9
-    (reach : R.Reached m) (run : R.AgreedRun m) (next : R.Reached n)
-=======
-    (direct : CallWrites.Direct R.code R.env m)
     (reach : R.run.Reached m) (run : R.run.AgreedRun m) (next : R.run.Reached n)
->>>>>>> de7dcff8b2
+
     (step : stepAt R.code R.env m from_ = some n) (live : n.ended = none) :
     Suspended n s saved ∨
       Ready n s saved ∧ stepBy R.code R.env m s = some n ∧
@@ -98,15 +94,9 @@ theorem Suspended.step {from_ : StepSource} (wait : Suspended m s saved)
     exact strandAt_setL_self look rfl
   by_cases own : from_ = .strand s
   · subst from_
-<<<<<<< 6c9d83c1c266a7e79d2bc069bc311f24b2409bf9
-    have taken : R.StepFrom m s st n :=
-      ⟨reach, run.agree, look, step, run.share, run, next.edge reach.2.2.1 step⟩
-    obtain ⟨z, found, moved⟩ := CallWrites.own_move taken
-=======
     have taken : R.run.StepFrom m s st n :=
       ⟨reach, run.agree, look, step, run.share, run, next.edge reach.2.2.1 (src := .strand s) step, step⟩
-    obtain ⟨z, found, moved⟩ := CallWrites.own_move taken (direct.onRun R)
->>>>>>> de7dcff8b2
+    obtain ⟨z, found, moved⟩ := CallWrites.own_move taken
     cases moved with
     | same kept => exact .inl ⟨z, f, fs, found, kept.trans frames, mem⟩
     | top was now =>

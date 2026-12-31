@@ -63,8 +63,9 @@ theorem arguments_follow (h : DescribePremises w permits src env entry received)
       ReturnArgs (R.setting src) (st.applyAll before) info v params)
     (windows : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
       WindowsHeld (R.setting src) (st.applyAll before) info v a1.store)
+    {view : (R.setting src).History}
     (returned : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
-      CallReturned (R.setting src) (st.applyAll before) info v a1 a2 params result)
+      CallReturned (R.setting src) (st.applyAll before) info v a1 { a2 with history := view } params result)
     (u : SValuation) (input : FromCall (st.applyAll before) info a1 a2 result.held args u)
     (cover : CoversUnder (R.setting src) (callContinuation (R.setting src) (st.applyAll before) info) a2 u) :
     versionsFollow (R.setting src) (callContinuation (R.setting src) (st.applyAll before) info) u a2 = true := by

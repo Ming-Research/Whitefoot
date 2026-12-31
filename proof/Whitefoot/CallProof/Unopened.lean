@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.OwnProofs.DirectRuns
+public import Whitefoot.OwnProofs.WholeRuns
 public import Whitefoot.CallProof.ClosedStates
 public import Whitefoot.CallProof.RowClimb
 public import Whitefoot.CallRuns
