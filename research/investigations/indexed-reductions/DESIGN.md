@@ -625,5 +625,9 @@ once under ThreadSanitizer. One worker was right throughout.
 | Three nested loops | 0 | 205 | 0 | 0 | 53035014653 |
 | Adjacent calls | 26 | 2 | 0 | 0 | 53039312628 |
 
+`tests/programs/parallel/nested_indexed_rows.wf` holds these shapes together.
+On four workers it was wrong in 20 of 20 runs with 83 races before the repair,
+and in none of 20 with no race after it (run 53046354833).
+
 Marks, paged storage and an outer loop that runs in order were right before.
 What the extra branch costs a dense join was not measured.
