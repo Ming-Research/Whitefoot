@@ -1008,29 +1008,33 @@ private def forwarded (append : Bool) : SuppliedCallStates.Prog :=
 /-! ## Every form a clause reads a forwarded measure in
 
 The call of `take_back` in `f` gives the read of the window through the
-parameter and the forwarded one. Each clause below is asked of the forwarded
-read under the same clause of the direct one, so nothing but the length the two
-share relates them. The direct goal is asked beside it, and neither is derived
-without the premise. -/
+parameter and the forwarded one. Each form below is asked of the forwarded
+length from the same form over the direct length and the other way round, so
+only the length that the two share relates them. The direct goal is asked beside
+it, and none is derived without the premise. An element is read through one of
+the two in premise and goal alike, as only measures are shared. -/
 
 private def lengthOf (s : Stated) : Option Term := s.reads.findSome? fun
   | .measure b "len" => some b
   | _ => none
 
-/-- The clauses over the window a term reads. -/
-private def lengthForms (b : Term) : List (String × Stated) :=
+/-- Each form with its premise and its goal, over the window whose length and the
+window whose elements they read. -/
+private def lengthForms (b e : Term) : List (String × Stated × Stated) :=
   let len := Term.measure b "len"
   let n (k : Int) := Term.lit 64 false k
   let i := Term.name "i"
+  let least := Term.row "imin" [] (.cons len (.cons (n 3) .nil))
   let over (hi : Term) (guards : List Rel) (r : Rel) : Stated := .range ⟨"", [⟨"i", n 0, hi⟩], guards, [r]⟩
-  [("a domain atom", .rel (.defined "-defined" len (n 1))),
-   ("a domain query", .rel (.bare (.row "cvt.defined" ["u64", "u8"] (.cons len .nil)))),
-   ("a row", .rel (.cmp .lt (.row "imin" [] (.cons len (.cons (n 3) .nil))) (n 2))),
-   ("a row of a row", .rel (.cmp .lt (.row "imax" [] (.cons (.row "imin" [] (.cons len (.cons (n 3) .nil)))
-     (.cons len .nil))) (n 2))),
-   ("the end of a range", over len [] (.cmp .lt i (n 3))),
-   ("the elements of a range", over len [] (.cmp .lt (.index b i) (n 5))),
-   ("a guard of a range", over (n 4) [.cmp .lt i len] (.cmp .lt (.index b i) (n 5)))]
+  let small : Rel := .cmp .lt (.index e i) (n 5)
+  let alike (what : String) (s : Stated) := (what, s, s)
+  [alike "a domain atom" (.rel (.defined "-defined" len (n 1))),
+   alike "a domain query" (.rel (.bare (.row "cvt.defined" ["u64", "u8"] (.cons len .nil)))),
+   alike "a row" (.rel (.cmp .lt least (n 2))),
+   alike "a row of a row" (.rel (.cmp .lt (.row "imax" [] (.cons least (.cons len .nil))) (n 2))),
+   ("the end of a range", .rel (.cmp .lt len (n 3)), over len [] (.cmp .lt i (n 3))),
+   alike "the elements of a range" (over len [] small),
+   alike "a guard of a range" (over (n 4) [.cmp .lt i len] small)]
 
 /-- What is not as it should be of the forwarded and of the direct reads. -/
 private def formProblems (p : SuppliedCallStates.Prog) : Option (List String) := do
@@ -1046,17 +1050,18 @@ private def formProblems (p : SuppliedCallStates.Prog) : Option (List String) :=
   let passed ← lengthOf forwarded
   guard (!own.beq passed)
   let ask := ObligationProblem.derivesHeld view
-  return ((lengthForms own).zip (lengthForms passed)).flatMap fun ((what, o), (_, q)) =>
-    (if ask [o] o then [] else [s!"{what}: the direct read is not derived"]) ++
-    (if ask [o] q then [] else [s!"{what}: the forwarded read is not derived"]) ++
-    (if ask [q] q then [] else [s!"{what}: the forwarded read is not derived from itself"]) ++
-    (if ask [q] o then [] else [s!"{what}: the direct read is not derived from the forwarded one"]) ++
-    (if ask [] o || ask [] q then [s!"{what}: derived from nothing"] else [])
+  let forms := lengthForms own own |>.zip (lengthForms own passed) |>.zip (lengthForms passed passed)
+  return forms.flatMap fun (((what, p1, g1), (_, p2, g2)), (_, p3, g3)) =>
+    (if ask [p1] g1 then [] else [s!"{what}: the direct read is not derived"]) ++
+    (if ask [p2] g3 then [] else [s!"{what}: the forwarded read is not derived"]) ++
+    (if ask [p3] g2 then [] else [s!"{what}: the direct read is not derived from the forwarded one"]) ++
+    (if ask [] g1 || ask [] g3 then [s!"{what}: derived from nothing"] else [])
 
 #eval show IO Unit from do
-  for p in [takingStates, takingWhole] do
-    let some bad := formProblems p | throw (IO.userError s!"{p.what}: no forwarded length")
-    unless bad.isEmpty do throw (IO.userError s!"{p.what}:\n{"\n".intercalate bad}")
+  let bad := [takingStates, takingWhole].flatMap fun p => match formProblems p with
+    | some bad => bad.map (s!"{p.what}: " ++ ·)
+    | none => [s!"{p.what}: no forwarded length"]
+  unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
 
 /-- Whether the basis alone decides what a call requires of the direct and of the
 forwarded read, which a certificate for it would be redundant by [DER-3]. -/
