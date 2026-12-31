@@ -1924,6 +1924,8 @@ public import Whitefoot.SafetyProof.FirstStops
 public import Whitefoot.SafetyProof.OperandStops
 public import Whitefoot.SafetyProof.LaunchBinder
 public import Whitefoot.SafetyProof.LaunchTurn
+public import Whitefoot.SafetyProof.StarterFacts
+public import Whitefoot.SafetyProof.StarterLanded
 public import Whitefoot.SafetyProof.MemberFirstRow
 public import Whitefoot.SafetyProof.MemberOperands
 public import Whitefoot.SafetyProof.MemberArguments

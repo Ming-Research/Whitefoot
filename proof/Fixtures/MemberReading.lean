@@ -748,7 +748,7 @@ example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
       execRow parent.reach (Code.rowAt code frame.point frame.act) (ms n.val).store [] =
         .ok (ms n.val).store events (.goto g.point)) := by
   refine ⟨SavedTurn.runPreparation inputs run L atSite, fun loop => ?_⟩
-  obtain ⟨n, parent, frame, fs, events, look, stack, _, _, name, pos, phase, _, ran⟩ :=
+  obtain ⟨n, parent, frame, fs, events, look, stack, _, _, _, _, name, pos, phase, _, ran⟩ :=
     SavedTurn.guardBefore inputs run L atSite loop
   exact ⟨n, parent, frame, fs, events, look, stack, name, pos, phase, ran⟩
 
@@ -762,7 +762,7 @@ theorem historyFromRun {R : Reader} {src : SourceProgram} {start : EntryStart}
     (names : ReaderNames (R.code src).base.params (R.code src).base.source)
     (rest : ∀ ms p j st g es cs q, ms p = m → ms (j+1) = b →
       ∀ L : MemberLaunch (R.started src start received) env ms p j st g es cs q y k,
-      EndpointsTyped (R.started src start received) ms j st g ∧
+      StarterRows w src (R.started src start received) env ms j st ∧
       (∀ x v prior rest, g.point.refs = prior ++ (x,v)::rest → x ∉ rest.map Prod.fst →
         ∀ c a place, Uses w src (es[k.index]'L.index).1 c a place x → ∀ ts, v.targets = some ts →
         ∃ root i, (ms j).store.rootExists root = true ∧
@@ -773,7 +773,7 @@ theorem historyFromRun {R : Reader} {src : SourceProgram} {start : EntryStart}
     BeforeLaunch w src start received env m b y k := by
   intro ms p j run last post st g es cs q L _ _ _
   obtain ⟨typed, trail⟩ := rest ms p j st g es cs q last post L
-  exact starterHistory w (CalleeRows.inputs rows accepted.contexts formed) run L reads names typed trail
+  exact starterHistory w (CalleeRows.inputs rows accepted.contexts formed) run L reads names rows.typed typed trail
 
 #print axioms historyFromRun
 end Probe.MemberReading
