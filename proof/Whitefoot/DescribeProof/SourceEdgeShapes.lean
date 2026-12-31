@@ -41,11 +41,14 @@ def Rowless (acts : List (Act σ)) : Prop := ∀ a ∈ acts, operates a = false
 theorem of_rowless {acts : List (Act σ)} (h : Rowless acts) : Batch acts := by
   intro a ha
   have eq := h a ha
+  have out : outsideEvaluation a = false := by
+    cases a <;> first | exact eq | cases eq
+  have shape := (Bool.or_eq_false_iff.mp out).2
+  rw [Bool.not_eq_false'] at shape
   cases a <;> first
-    | (have eq := (Bool.or_eq_false_iff.mp eq).2
-       rw [Bool.not_eq_false'] at eq
-       first | exact eq | cases eq)
-    | cases eq
+    | exact shape
+    | (cases shape; done)
+    | (cases eq; done)
 
 theorem rowless_append {xs ys : List (Act σ)} (h : Rowless xs) (h' : Rowless ys) : Rowless (xs ++ ys) :=
   fun a mem => (List.mem_append.1 mem).elim (h a) (h' a)

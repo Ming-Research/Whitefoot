@@ -154,13 +154,16 @@ private theorem applications_differ {s : SiteState src} {name : String} (point :
     rw [List.forIn_cons]
     exact ih (h.addRight ((point.append ":application").append (toString i)) _ _ _ _)
 
+/-- A total row that gives no integer has no facts. -/
+private def silent (op : Op) (rt : Ty) : Bool := !op.isChecked && !(rt matches .int ..)
+
 /-- The state an operation leaves, with its four outcomes named. -/
 private theorem siteAct_eq {st : SiteState src} {name r : String} {args : List String}
     {ty : (siteStateSetting src).Ty} {occ : Occurrence} {row : ScalarRow} {rt : Ty}
     (read : readOccurrence (σ := siteStateSetting src) MT.ownedTy? st r args = some occ)
     (selected : occ.op.select? (Inventory.of []) [] occ.targs occ.tys = some (row, rt)) :
     siteAct st (.row name r args ty) =
-      if (!occ.op.isChecked && !(rt matches .int ..)) = true then st.perform (.row name r args ty)
+      if silent occ.op rt = true then st.perform (.row name r args ty)
       else if (!occ.op.totalAt [] occ.targs &&
           !(siteRowFaults (siteStateParams src) rowDerives st r args).isEmpty) = true then
         st.perform (.own name (.owned rt))
@@ -237,7 +240,7 @@ theorem siteActs_formed {acts : List (Act (siteStateSetting src))} {s t : SiteSt
       act.formedIn (siteActs t before) = true ∧ FactsDiffer (s.applyAll before) (siteActs t before)) ∧
       FactsDiffer (s.applyAll acts) (siteActs t acts) := by
   induction acts generalizing s t with
-  | nil => exact ⟨fun before act after eq => by cases before <;> cases eq, start⟩
+  | nil => exact ⟨fun before act after eq => (by cases before <;> cases eq), start⟩
   | cons act acts ih =>
     unfold State.actsFormed at formed
     rw [Bool.and_eq_true] at formed
@@ -253,8 +256,8 @@ theorem siteActs_formed {acts : List (Act (siteStateSetting src))} {s t : SiteSt
       obtain ⟨rfl, rfl⟩ := List.cons.inj eq
       exact ⟨(start.formedIn act).trans formed.1, start⟩
     | cons b before =>
-      obtain ⟨rfl, eq⟩ := List.cons.inj eq
-      exact each before act' after eq
+      obtain ⟨rfl, tail⟩ := List.cons.inj eq
+      exact each before act' after tail
 
 #print axioms siteActs_formed
 #print axioms edge_formed
