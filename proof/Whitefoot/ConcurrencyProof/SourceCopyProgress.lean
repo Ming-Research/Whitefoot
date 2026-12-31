@@ -6,6 +6,7 @@ public import Whitefoot.ConcurrencyProof.CopyWriteback
 public import Whitefoot.ConcurrencyProof.SourceStarts
 public import Whitefoot.ConcurrencyProof.SourceTargets
 public import Whitefoot.ConcurrencyProof.SourceCopyWrites
+public import Whitefoot.ConcurrencyProof.SourceCopyValues
 
 /-! # Copy progress for the sites selected by a reader [WAIT-2] -/
 
@@ -38,6 +39,30 @@ theorem IntervalStep.exactPart {Q T : Type} [DecidableEq T] {J : Judges Q}
   exact SourceCopyWrites.writesAt endpoint run launch early (Nat.lt_succ_self t) part actors source
 
 #print axioms IntervalStep.exactPart
+
+/-- What the source still has to say of a step in the active subtree of
+`z`. Only writes that this member's redirection can carry to its copy of
+`x` need a statement. The values matter where the copy is a whole binding. -/
+structure SourceWrites (x : CellPart) (z : StrandId) (m n : Machine SourcePt) : Prop where
+  whole : ∀ e ∈ stepEvents m n, ∀ a, e.kind = .access a → a.writes = true →
+    CopyOrigin m z e.strand a → x.cell.covers (m.standsFor a.place) = true →
+    SourceCopyValues.WholeWrite m x e.strand a
+  edits : (x.copy (z, 0)).path = [] →
+    FrameStep.Edits (fun p w => FrameStep.WrittenAt (stepEvents m n) p w ∧
+      (p = x.copy (z, 0) → ∃ v, w = some (.owned v) ∧ Varied.sourceDomain x v))
+      (x.copy (z, 0)).root m.store n.store
+
+theorem IntervalStep.sourceWrites {Q T : Type} [DecidableEq T] {J : Judges Q}
+    {view : LaunchReading SourcePt Q T} {b : MemberSite SourcePt} {z : StrandId}
+    {k : MemberKey} {m n : Machine SourcePt} {src : StepSource} {x : CellPart}
+    (h : IntervalStep c env last b z k m n src)
+    (endpoint : MemberEndpoint c env J view n) (part : x.In b.cells)
+    (source : SourceWrites x z m n) : Writes m n (x.copy (z, 0)) :=
+  ⟨h.exactPart endpoint part fun e mem a kind write origin cover =>
+      SourceCopyValues.original origin write cover (source.whole e mem a kind write origin cover),
+    fun whole _ _ => SourceCopyValues.ownedEdits (source.edits whole)⟩
+
+#print axioms IntervalStep.sourceWrites
 
 /-- The initial machine cannot be joining. Every other candidate for
 failure only needs faithfulness at the successor of a race-free prefix. -/
