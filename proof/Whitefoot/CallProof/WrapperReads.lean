@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.CallProof.InputOperands
+public import Whitefoot.CallProof.GivenNames
 public import Whitefoot.CallProof.InputReach
 
 /-! # The operands of installed members, from the names their launch gave
@@ -8,8 +8,9 @@ public import Whitefoot.CallProof.InputReach
 An access of a member outside what it began is at a binding that the launch
 gave it by name, or under a place that a reference it was lent names. The
 launch gives the operand of the first kind: the input with its home, the value
-the entry binds and the selection of the whole binding (`InputOperands`). For
-the second kind the reading resolves the reference (`WrapperReads.lent`), and
+the entry binds and the selection of the whole binding (`InputOperands`), with
+the reading of that name at the launch's point (`NamesWhole`). For the second
+kind the reading resolves the reference (`WrapperReads.lent`), and
 the execution shows where the reference was held (`InputReach.Lent`).
 -/
 
@@ -26,19 +27,12 @@ variable {T K : Type} [DecidableEq T] {prog : Prog T K} {c : Started SiteCode} {
 /-- What the source reading says of the accesses that installed members make
 outside themselves.
 
-- `bare`: a name the launch gave a member resolves, unprojected, to its whole
-  binding, where the member accesses the binding.
-- `lent`: any other access has an operand at the launch. One at a binding lies
-  under a place the member was lent.
+- `lent`: an access at no binding the launch gave by name has an operand at the
+  launch. One at a binding lies under a place the member was lent.
 - `parents`: the launch's node contributes the access to the row of the function
   that launched the member. -/
 structure WrapperReads (prog : Prog T K) (c : Started SiteCode) (env : Env)
     (r : Realization T SourcePt) (ms : Nat → Machine SourcePt) (p : Nat) : Prop where
-  bare : ∀ t n s x a j st g entries cells next y i entry name d, t < p → MadeAt ms t n s x a →
-    BegunFrom c env ms p (y, 0) x → WrapperInput.InstalledAt c env ms p j st g entries cells next y i →
-    entries[i]? = some entry → Supplied g entry name d → a.place.root = .binding d name →
-    ∃ fn k raw, r.site g.point = some (fn, k) ∧
-      (r.states fn k).resolve ⟨.binding name, raw⟩ = some (.path ⟨.binding name, []⟩)
   lent : ∀ t n s x a j z st g entries cells next y i entry, t < p → MadeAt ms t n s x a →
     ¬ OwnRelease (ms t) s a → ¬ PassedHandBack c r env ms t n s x a →
     BeginsAt c env (ms j) z st g (ms (j + 1)) (y, 0) → j < p →
@@ -69,7 +63,7 @@ theorem launched_noResult (run : RunTo c env ms p) {j : Nat} (jp : j < p) {z : S
 /-- **The operands of the installed members.** The launch and the execution
 give each part that does not rest on how the source reads a reference. -/
 theorem WrapperReads.operands {ty : SourceTyping} (reads : WrapperReads prog c env r ms p)
-    (callee : CalleeRows.Inputs c ty) (run : RunTo c env ms p)
+    (whole : NamesWhole c.code r) (callee : CalleeRows.Inputs c ty) (run : RunTo c env ms p)
     (tokens : ∀ f ∈ c.code.base.source.fns, FnNamesOf Unplaced f)
     (stay : 0 < p → RowsStayLocalIn c env (ms p)) : WrapperOperands prog c env r ms p := by
   intro t n s x a j z st g A lt made named ordinary begins jp below passed wrapper
@@ -77,11 +71,10 @@ theorem WrapperReads.operands {ty : SourceTyping} (reads : WrapperReads prog c e
   rintro entries cells next y i entry at_ index rfl
   by_cases given : ∃ name d, Supplied g entry name d ∧ a.place.root = .binding d name
   · obtain ⟨name, d, given, root⟩ := given
-    obtain ⟨fn, k, raw, site, resolved⟩ := reads.bare t n s x a j st g entries cells next y i entry name d lt made
-      below at_ index given root
-    exact ofBinding at_ index given
-      (fun arg mem => saved_apart callee (run.before (Nat.le_of_lt jp)) begins.running tokens arg mem name)
-      site resolved root
+    have fresh : ∀ arg ∈ g.point.refs, arg.1 ≠ "%arg." ++ name := fun arg mem =>
+      saved_apart callee (run.before (Nat.le_of_lt jp)) begins.running tokens arg mem name
+    obtain ⟨fn, k, site, resolved⟩ := whole _ _ (GivenNames.supplied_given at_ index given fresh)
+    exact ofBinding at_ index given fresh site resolved root
   · refine reads.lent t n s x a j z st g entries cells next y i entry lt made named ordinary begins jp below passed
       wrapper at_ index (fun name d supplied root => given ⟨name, d, supplied, root⟩) ?_
     intro d name root

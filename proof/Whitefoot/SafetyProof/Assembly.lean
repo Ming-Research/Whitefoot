@@ -5,6 +5,7 @@ public import Whitefoot.CallProof.WrapperReads
 public import Whitefoot.CallProof.ReturnBindings
 public import Whitefoot.CallProof.HandBackPrivate
 public import Whitefoot.CallProof.HandBackNone
+public import Whitefoot.CallProof.PermittedHandBack
 public import Whitefoot.CallProof.HandBackListing
 public import Whitefoot.OwnProofs.ReadsTyped
 public import Whitefoot.SafetyProof.PrefixFrames
@@ -77,7 +78,8 @@ structure Static : Prop where
   words : WordCallsAreTold i.code i.env (R.judges i.src) (R.views i.src)
   permitted : SitesPermitted (R.code i.src)
   sites : SitesFormed (R.code i.src)
-  handed : (R.code i.src).handsNothing = true
+  variables : CallProof.PermittedHandBack.ReferenceTypes (R.code i.src).base.params (R.code i.src).base.source
+  whole : CallProof.NamesWhole (R.code i.src) (i.calls d)
   membersAt : ViewsHaveTheirMembers (R.code i.src) (R.judges i.src) (R.views i.src)
   launchCells : CellsStandForThemselves i.code i.env (R.views i.src) (launchDenotes (i.view d))
   names : ReaderNames (R.code i.src).base.params (R.code i.src).base.source
@@ -300,6 +302,8 @@ theorem chapters (covered : StepStaysCovered) (s : i.Static d) (h : i.Local d i.
     ⟨i.accepts.contexts, s.sites, h.texts, h.once⟩
   have tokens : ∀ f ∈ i.code.code.base.source.fns, FnNamesOf CallProof.InputOperands.Unplaced f :=
     fun f own => CallProof.InputOperands.reads_unplaced h.reads own
+  have handed : i.code.code.handsNothing = true :=
+    CallProof.PermittedHandBack.handsNothing h.reads s.variables s.sites s.permitted
   have redirects : CallProof.RedirectInputs i.code i.env (R.judges i.src) (i.view d) := by
     have facts : LaunchFactsHold i.code i.env (R.judges i.src) (i.view d) :=
       fun m frame launch => (all m launch.reached).facts frame launch
@@ -408,13 +412,13 @@ theorem chapters (covered : StepStaysCovered) (s : i.Static d) (h : i.Local d i.
         have separate (t : Nat) (lt : t < p) : CallProof.ReturnSeparation i.code (i.calls d) i.env ms p t :=
           CallProof.HandBackPrivate.separation callee s.places redirects run inputs.refs lt
             (fun k kt => (all (ms k) (run.started (by omega))).order.1) (s.endsAt ms t)
-            fun n u x a _ back => (CallProof.HandBackNone.noHandBack callee s.handed
+            fun n u x a _ back => (CallProof.HandBackNone.noHandBack callee handed
               (run.before (Nat.le_of_lt lt)) (s.endsAt ms t) back).elim
         have laid : CallProof.Laid (R.functions i.src) i.code (i.calls d) :=
           ⟨i.accepts.calls, s.nodes, s.structural, s.members, i.base.supplied⟩
         ⟨⟨inputs, run, laid,
             s.paths, s.written, CallProof.WrapperOperands.inputs callee run inputs.refs
-              ((b.reads ms p run endpoint before last cut).operands callee run tokens
+              ((b.reads ms p run endpoint before last cut).operands s.whole callee run tokens
                 (s.stays (fun m reach => (all m reach).order.1) run)),
             fun t lt => CallProof.HandBackSource.of_separation
               (CallProof.HandBackSources.of_members (owners t lt)) inputs.refs lt (separate t lt)⟩,

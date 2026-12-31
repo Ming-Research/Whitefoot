@@ -24,4 +24,13 @@ def permitted (p : Program) : Bool :=
 #guard ({ delivered with sites := none } : Program).code.handsNothing
 #guard ({ exchanged with sites := none } : Program).code.handsNothing
 
+/-- Whether the type table gives no reference variable of a source an owned
+type (`PermittedHandBack.ReferenceTypes`), of the names its statements bind. -/
+def referenceTypes (p : Program) : Bool :=
+  p.source.fns.all fun f =>
+    let tys := siteBindings p.source f p.code.base.params
+    tys.all fun (n, _) => !(isReference f ((fnPositions f).length + 1) n) || !(tys.lookup n matches some (.owned _))
+
+#guard [delivered, exchanged, moved 3, branched 1 2 (refTo "y" [1])].all referenceTypes
+
 end HandBackNone
