@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.FrameSample
-import Whitefoot.ConcurrencyProof.StepSquare
+module
+
+public import Whitefoot.ConcurrencyProof.FrameSample
+public import Whitefoot.ConcurrencyProof.StepSquare
 
 /-!
 # The frame of reads at the class of objects: block F2 of part L12's proofs (#1859)
@@ -26,6 +28,9 @@ conclusion of the frame of reads for a step so built. The share is
 It takes no premise. The plan of part L12's proofs is
 `research/investigations/spec-redesign/LEAN-L12-PROOF.md`, section 7.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace FrameObjects

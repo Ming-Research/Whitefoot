@@ -1,4 +1,6 @@
-import Whitefoot.Modules.Correspondence
+module
+
+public import Whitefoot.Modules.Correspondence
 
 /-!
 # The places a written signature names
@@ -10,6 +12,9 @@ reads both kinds of place from written tokens [GRAM-5, EFF-1, REL-1]. Part
 L6's `footprint` gives the same places of a clause part L7 has read, and
 `Fixtures/ContractPlaces.lean` compares the two.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.Modules
 

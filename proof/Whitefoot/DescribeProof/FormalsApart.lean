@@ -1,9 +1,11 @@
-import Whitefoot.DescribeProof.EntryRecords
-import Whitefoot.DescribeProof.Forms.Held
-import Whitefoot.DescribeProof.Forms.Params
-import Whitefoot.DescribeProof.RootsFrom
-import Whitefoot.DescribeProof.StartedCalls
-import Whitefoot.StateProof.Follows
+module
+
+public import Whitefoot.DescribeProof.EntryRecords
+public import Whitefoot.DescribeProof.Forms.Held
+public import Whitefoot.DescribeProof.Forms.Params
+public import Whitefoot.DescribeProof.RootsFrom
+public import Whitefoot.DescribeProof.StartedCalls
+public import Whitefoot.StateProof.Follows
 
 /-!
 # An activation's own bindings are apart from its referents (part L8, #2010)
@@ -23,6 +25,9 @@ reference parameter was given to refer to (`Separate`).
 - `Separate.beside`: a write at a root that stands for no referent reaches
   none (`FollowsProof.Beside`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof.FormalsApart

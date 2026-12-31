@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Forms.Unreferred
-import Whitefoot.DescribeProof.RootTypes.Restored
-import Whitefoot.SourceRowsProof
+module
+
+public import Whitefoot.DescribeProof.Forms.Unreferred
+public import Whitefoot.DescribeProof.RootTypes.Restored
+public import Whitefoot.SourceRowsProof
 
 /-!
 # The second row of a moved part consumes what the first one held (part L8, #2123)
@@ -14,6 +16,9 @@ row puts a reference anywhere (`Quiet`, `Spends`). An operand that is a borrow
 may use a held value as an offset; a row that asks for owned values stops there
 (`Stops`), so it consumes each held value or does not end (`restated_moved`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

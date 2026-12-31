@@ -1,6 +1,8 @@
-import Whitefoot.StateProof.OperandViews
-import Whitefoot.StateProof.ReadKey
-import Whitefoot.StateProof.ExitView
+module
+
+public import Whitefoot.StateProof.OperandViews
+public import Whitefoot.StateProof.ReadKey
+public import Whitefoot.StateProof.ExitView
 
 /-!
 # The targets of a reference a view binds (part L8)
@@ -12,6 +14,9 @@ leads to in the state (`targetAt_same`). So where the state selects one source
 of the reference, the view selects it of the bound name
 (`OperandView.selectedSource`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,7 +1,9 @@
-import Whitefoot.ConcurrencyProof.HolderJoins
-import Whitefoot.ConcurrencyProof.HolderSources
-import Whitefoot.ConcurrencyProof.StateAccesses
-import Whitefoot.OwnProofs.ConstantsKept
+module
+
+public import Whitefoot.ConcurrencyProof.HolderJoins
+public import Whitefoot.ConcurrencyProof.HolderSources
+public import Whitefoot.ConcurrencyProof.StateAccesses
+public import Whitefoot.OwnProofs.ConstantsKept
 
 /-! # The orders follow the holders of a handle (#1950)
 
@@ -26,6 +28,9 @@ induction on the size of the trace first, and then along the execution.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace HolderOrder

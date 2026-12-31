@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.BorrowCleanup
-import Whitefoot.ConcurrencyProof.MemberOrdinaryMachine
-import Whitefoot.ConcurrencyProof.MemberScopes
+module
+
+public import Whitefoot.ConcurrencyProof.BorrowCleanup
+public import Whitefoot.ConcurrencyProof.MemberOrdinaryMachine
+public import Whitefoot.ConcurrencyProof.MemberScopes
 
 /-! # Context and join of a borrowed binding [EXEC-4]
 
@@ -8,6 +10,9 @@ A binding may be absent from the row's accesses. Its physical holder
 and the actor are already reserved at the source. A later start cannot
 insert a context between them. The write side still has a real event.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FrozenBorrow
 

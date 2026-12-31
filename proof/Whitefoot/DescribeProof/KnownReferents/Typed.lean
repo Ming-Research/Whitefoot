@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.KnownReferents.Places
+module
+
+public import Whitefoot.DescribeProof.KnownReferents.Places
 
 /-!
 # A reference whose place the code knows is of a reference's type (part L8, #2162)
@@ -9,6 +11,9 @@ match through a reference. The source gives each of these a type of
 references, and a `let` that copies a reference the type of the one it copies
 (`known_typed`). Each is a binding of the function (`known_bound`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.KnownReferents
 

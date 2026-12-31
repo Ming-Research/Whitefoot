@@ -1,6 +1,8 @@
-import Whitefoot.TypeProof.InputDeclReports
-import Whitefoot.TypeProof.InputNominals
-import Whitefoot.TypeProof.ModuleEnvironments
+module
+
+public import Whitefoot.TypeProof.InputDeclReports
+public import Whitefoot.TypeProof.InputNominals
+public import Whitefoot.TypeProof.ModuleEnvironments
 
 /-! # CONST-2 on a module's restricted input (#1661)
 
@@ -11,6 +13,9 @@ written. The two inventories agree at every type a const item names
 (`InventoryAgreement`), so `judgeConst2` accepts in the original program
 whenever it accepts in the restricted one. The module's CONST-2 report is
 empty exactly when `judgeConst2` accepts. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ModuleInput
 

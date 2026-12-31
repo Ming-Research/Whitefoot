@@ -1,8 +1,10 @@
-import Whitefoot.ConcurrencyProof.Guards
-import Whitefoot.ConcurrencyProof.HeldApart
-import Whitefoot.ConcurrencyProof.MemberStands
-import Whitefoot.ConcurrencyProof.OwedReceivers
-import Whitefoot.ConcurrencyProof.StateOrder
+module
+
+public import Whitefoot.ConcurrencyProof.Guards
+public import Whitefoot.ConcurrencyProof.HeldApart
+public import Whitefoot.ConcurrencyProof.MemberStands
+public import Whitefoot.ConcurrencyProof.OwedReceivers
+public import Whitefoot.ConcurrencyProof.StateOrder
 
 /-!
 # The accesses to an object's state (#1932)
@@ -25,6 +27,9 @@ up to the end of a statement is in that statement (`reached_in`).
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateOrder

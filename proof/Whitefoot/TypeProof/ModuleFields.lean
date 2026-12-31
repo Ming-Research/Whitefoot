@@ -1,13 +1,19 @@
-import Whitefoot.TypeProof.PartTypes
-import Whitefoot.TypeProof.ElaboratedShapes
-import Whitefoot.TypeProof.TypingState
-import Whitefoot.TypeProof.Sources
+module
+
+import all Init.Data.Repr
+public import Whitefoot.TypeProof.PartTypes
+public import Whitefoot.TypeProof.ElaboratedShapes
+public import Whitefoot.TypeProof.TypingState
+public import Whitefoot.TypeProof.Sources
 
 /-! # Field types from module verdicts
 
 Fields enter the inventory from the fixed declarations or from a written
 struct or enum. Their types must already be applied and scoped before
 the inventory can be used as a well-formed one. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ModuleFields
 
@@ -31,7 +37,7 @@ theorem fixed_find {id : DeclId} {d : Decl}
 /-- The fixed rows use type parameters, u64 and applications of fixed
 declarations with no const arguments. Check every nested application
 against the same prefix, including those inside the host fields. -/
-private def fixedHead (n : Nat) : Ty → Bool
+def fixedHead (n : Nat) : Ty → Bool
   | .param j => decide (j < n)
   | .int b s => b == 64 && !s
   | .named id ts cs fs =>

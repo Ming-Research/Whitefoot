@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.KnownReferents.Holds
-import Whitefoot.DescribeProof.RootTypes.Evaluated
+module
+
+public import Whitefoot.DescribeProof.KnownReferents.Holds
+public import Whitefoot.DescribeProof.RootTypes.Evaluated
 
 /-!
 # The inputs of an evaluation that keeps fixed references (part L8, #2193)
@@ -9,6 +11,9 @@ through it. Cutting off a measure or a range step preserves this distinction,
 since neither step can be the initial dereference. The index and both
 endpoints are themselves operands, to which the same rules apply.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.KnownReferents
 

@@ -1,5 +1,7 @@
-import Whitefoot.TypeProof.ModuleResolution
-import Whitefoot.TypeProof.SelectedItems
+module
+
+public import Whitefoot.TypeProof.ModuleResolution
+public import Whitefoot.TypeProof.SelectedItems
 
 /-! # The written kinds of forwarded arguments
 
@@ -7,16 +9,19 @@ An introduction compares spellings. The source format also distinguishes
 a type token from a constant expression of the same spelling. The first
 token of a reconstructed root may be synthetic, so inspect its tail. -/
 
+@[expose] public section
+
+
 namespace Kernel.L3.ForwardedTokens
 
 open Modules (DeclView WTok TyW Param)
 open SourceRecord
 
-private def Tagged (w : TyW) : Prop := ∀ t ∈ w, SourceToken t
+def Tagged (w : TyW) : Prop := ∀ t ∈ w, SourceToken t
 
 variable {w : TyW} {d : DeclView}
 
-private theorem Tagged.tail (h : Tagged w) : Tagged w.tail := by
+theorem Tagged.tail (h : Tagged w) : Tagged w.tail := by
   cases w with
   | nil => exact h
   | cons _ _ => exact fun t m => h t (List.mem_cons_of_mem _ m)

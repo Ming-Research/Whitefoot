@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.KnownReferents.Inputs
-import Whitefoot.DescribeProof.KnownReferents.Places
+module
+
+public import Whitefoot.DescribeProof.KnownReferents.Inputs
+public import Whitefoot.DescribeProof.KnownReferents.Places
 
 /-!
 # Operands of the source and of a row over held values (part L8, #2193)
@@ -10,6 +12,9 @@ reading checks a node, so that the same check applies to every subscript
 and both endpoints. `source_inputs` supplies the hypotheses of the induction
 over evaluations, also for a row that uses the generated variables.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.KnownReferents
 

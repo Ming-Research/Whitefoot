@@ -1,4 +1,6 @@
-import Whitefoot.ConcurrencyProof.BorrowMember
+module
+
+public import Whitefoot.ConcurrencyProof.BorrowMember
 
 /-! # Inserting outside events after formation [REF-1, EXEC-4]
 
@@ -6,6 +8,9 @@ The common prefix includes formation. Replay keeps the suffix of the
 operand evaluation. Inserting events in between requires checking each
 holder and the statement that opened its state.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FrozenBorrow
 

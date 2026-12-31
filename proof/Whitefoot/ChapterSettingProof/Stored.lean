@@ -1,7 +1,12 @@
-import Whitefoot.ChapterSetting
-import Whitefoot.Prelude.Storage
+module
+
+public import Whitefoot.ChapterSetting
+public import Whitefoot.Prelude.Storage
 
 /-! # What the state reads from a supplied operation -/
+
+@[expose] public section
+
 
 namespace Kernel.ChapterInput
 

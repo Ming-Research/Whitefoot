@@ -1,4 +1,6 @@
-import Whitefoot.OwnProofs.Strands
+module
+
+public import Whitefoot.OwnProofs.Strands
 
 /-!
 # A strand that waits on the host
@@ -9,6 +11,9 @@ gives the induction that carries a fact from that row to the machine
 (`hostCall_induction`): the row's step makes it, a step of another strand and
 the host's production keep it.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.BorrowCleanup
-import Whitefoot.ConcurrencyProof.MemberPlaces
-import Whitefoot.ConcurrencyProof.ReplayStorage
+module
+
+public import Whitefoot.ConcurrencyProof.BorrowCleanup
+public import Whitefoot.ConcurrencyProof.MemberPlaces
+public import Whitefoot.ConcurrencyProof.ReplayStorage
 
 /-! # Prospective frozen paths at a member position
 
@@ -8,6 +10,9 @@ The first holder uses the enclosing launches. Each inside holder uses
 the preceding object's lifetime. A reference inherited at birth need
 not have produced an access to any of these holders.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FrozenBorrow
 

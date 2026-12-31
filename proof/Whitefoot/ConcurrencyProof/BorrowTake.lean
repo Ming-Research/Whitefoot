@@ -1,5 +1,7 @@
-import Whitefoot.CallProof.Beginnings
-import Whitefoot.ConcurrencyProof.HolderOrder
+module
+
+public import Whitefoot.CallProof.Beginnings
+public import Whitefoot.ConcurrencyProof.HolderOrder
 
 /-! # The first take of a borrowed handle [EXEC-4]
 
@@ -7,6 +9,9 @@ A leading use can depend on a holder that the turn never reads. Follow
 that particular place until a take. Only then can the ordinary transfer
 proof use a newly placed handle or an ordered handle end.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.HolderOrder
 

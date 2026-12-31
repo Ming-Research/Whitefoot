@@ -1,8 +1,13 @@
-import Whitefoot.StateProof.JoinParts
-import Whitefoot.ReadProgram.Aggregates
-import Whitefoot.ReadProgram.Functions
+module
+
+public import Whitefoot.StateProof.JoinParts
+public import Whitefoot.ReadProgram.Aggregates
+public import Whitefoot.ReadProgram.Functions
 
 /-! # Checks performed at a written statement -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram.Laws
 open ReadBodies

@@ -1,5 +1,7 @@
-import Whitefoot.StateProof.Extend.ValuesFor
-import Whitefoot.StateProof.Header.Observed
+module
+
+public import Whitefoot.StateProof.Extend.ValuesFor
+public import Whitefoot.StateProof.Header.Observed
 
 /-!
 # Piece 8 of part L8's proofs: a loop's header (#901)
@@ -17,6 +19,9 @@ covering (`HeaderBinderCovered`, proved in `Header/Binder.lean`, and
 `research/investigations/spec-redesign/LEAN-L8.md`, "Piece 8 split (item
 901)", gives each part its file and what it can read.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

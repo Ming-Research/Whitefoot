@@ -1,7 +1,12 @@
-import Whitefoot.DescribeProof.MeasureHeaders
-import Whitefoot.StateProof.MeasuredArrival
+module
+
+public import Whitefoot.DescribeProof.MeasureHeaders
+public import Whitefoot.StateProof.MeasuredArrival
 
 /-! # The entering values carried between actual header arrivals -/
+
+@[expose] public section
+
 
 namespace Kernel.StateProof
 open Extend ReferentVersions

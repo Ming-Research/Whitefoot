@@ -1,8 +1,10 @@
-import Whitefoot.SafetyProof.PrefixInduction
-import Whitefoot.ConcurrencyProof.MemberPrefixInduction
-import Whitefoot.ConcurrencyProof.MemberTransfer
-import Whitefoot.ConcurrencyProof.MemberBirths
-import Whitefoot.ConcurrencyProof.ReplayControl
+module
+
+public import Whitefoot.SafetyProof.PrefixInduction
+public import Whitefoot.ConcurrencyProof.MemberPrefixInduction
+public import Whitefoot.ConcurrencyProof.MemberTransfer
+public import Whitefoot.ConcurrencyProof.MemberBirths
+public import Whitefoot.ConcurrencyProof.ReplayControl
 
 /-! # A local induction from a taken launch (#2326)
 
@@ -11,6 +13,9 @@ backwards in the actual execution. From a birth run forwards on one strand,
 with the other strands still in the machine. The second induction includes
 the launch itself and never asks that an earlier member return.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.MemberEntry
 

@@ -1,12 +1,17 @@
-import Whitefoot.ConcurrencyProof.MemberLineage.History
-import Whitefoot.ConcurrencyProof.MemberLineage.Schedule
-import Whitefoot.ConcurrencyProof.MemberLineage.Controls
+module
+
+public import Whitefoot.ConcurrencyProof.MemberLineage.History
+public import Whitefoot.ConcurrencyProof.MemberLineage.Schedule
+public import Whitefoot.ConcurrencyProof.MemberLineage.Controls
 
 /-! # Taken launches, joining ancestors and the lifetime of frame bindings (#1119)
 
 Recover the actual launch and its suspended ancestors at the birth
 step. Transport this history along each interval in the statement.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,10 +1,12 @@
-import Whitefoot.TypeProof.FullTypes
-import Whitefoot.TypeProof.PartTypes
-import Whitefoot.TypeProof.ModuleResolution
-import Whitefoot.TypeProof.ModuleReports
-import Whitefoot.TypeProof.ConstSources
-import Whitefoot.TypeProof.SelectedItems
-import Whitefoot.TypeProof.SelectedNames
+module
+
+public import Whitefoot.TypeProof.FullTypes
+public import Whitefoot.TypeProof.PartTypes
+public import Whitefoot.TypeProof.ModuleResolution
+public import Whitefoot.TypeProof.ModuleReports
+public import Whitefoot.TypeProof.ConstSources
+public import Whitefoot.TypeProof.SelectedItems
+public import Whitefoot.TypeProof.SelectedNames
 
 /-! # Paths of the direct calls in the typed view
 
@@ -12,6 +14,9 @@ A lexical lookup searches both callables and values. The record reader
 searches only callables. A declaration contributes its own classes. A
 prelude name can contribute classes from more than one row.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ViewProof
 

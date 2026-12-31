@@ -1,9 +1,14 @@
-import Whitefoot.TypeProof.TypingState
+module
+
+public import Whitefoot.TypeProof.TypingState
 
 /-! # The stage filters of chapter 6
 
 Inventory is a separate judgment. Every report of moduleChecks must reach
 one of the other two judgments, including reports from nested checks. -/
+
+@[expose] public section
+
 
 namespace Kernel.ReportStages
 
@@ -12,9 +17,9 @@ open Modules (DeclView ModId)
 
 variable {α : Type} {xs ys : List Staged}
 
-private abbrev AtStage (x : Staged) : Prop := x.1 = .resolution ∨ x.1 = .semantic
+abbrev AtStage (x : Staged) : Prop := x.1 = .resolution ∨ x.1 = .semantic
 
-private abbrev Optional (o : Option Staged) : Prop :=
+abbrev Optional (o : Option Staged) : Prop :=
   ∀ x, o = some x → AtStage x
 
 private theorem empty : Stages [] := by simp [Stages]

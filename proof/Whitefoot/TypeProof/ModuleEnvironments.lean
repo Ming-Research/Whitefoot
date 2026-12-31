@@ -1,4 +1,6 @@
-import Whitefoot.TypeProof.ExpansionRuns
+module
+
+public import Whitefoot.TypeProof.ExpansionRuns
 
 /-! # CONST-2's interface environments on a module's restricted input
 
@@ -12,6 +14,9 @@ type and IDENTs alike in its kept scope (`ExpansionReads`,
 module or of one of its requested interfaces (`Lookups.reached`), so an
 induction on the depth over those modules gives `Environments`, both
 programs taking the same depth (`depthEq`). -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ModuleInput
 
@@ -136,7 +141,7 @@ end
 end Evaluation
 
 /-- One pass of `evalConsts` over one const. -/
-private def passStep (inv : Inventory) (env : ConstEnv) (c : ConstItem) : ConstEnv :=
+def passStep (inv : Inventory) (env : ConstEnv) (c : ConstItem) : ConstEnv :=
   if env.any (·.1 == c.name) then env
   else if c.value.idents.all (fun x => env.any (·.1 == x)) then
     (match evalCV inv env c.value c.ty with

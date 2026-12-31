@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.StepQueue
-import Whitefoot.ConcurrencyProof.CleanupBeside
+module
+
+public import Whitefoot.ConcurrencyProof.StepQueue
+public import Whitefoot.ConcurrencyProof.CleanupBeside
 
 /-!
 # What a machine keeps through cleanups and further steps
@@ -11,6 +13,9 @@ A machine some of whose cleanups are done need not be reached; what the
 comparison with the machine it was cleaned from asks of it follows from
 `Sound`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace CleanedMachines

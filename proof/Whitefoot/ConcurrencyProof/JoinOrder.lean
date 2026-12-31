@@ -1,4 +1,6 @@
-import Whitefoot.ConcurrencyLemmas
+module
+
+public import Whitefoot.ConcurrencyLemmas
 
 /-! # Ordered child segments and the protected storage comparison (#1131)
 
@@ -14,6 +16,9 @@ with the actual launch and the child's isolated return from it; the replay
 moves them to the varied start. The protected comparison splits on
 `OrdinaryRoot` at the one completed prefix the replay gives.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

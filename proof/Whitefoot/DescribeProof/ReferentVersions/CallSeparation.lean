@@ -1,11 +1,16 @@
-import Whitefoot.DescribeProof.ReferentVersions.Separation
-import Whitefoot.DescribeProof.ReferentVersions.Regions
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.Separation
+public import Whitefoot.DescribeProof.ReferentVersions.Regions
 
 /-! # Other roots at a call (#2199)
 
 The caller authorizes nested writes with the reached row, including
 measures. Compare these writes with the saved cut of the other parameter.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

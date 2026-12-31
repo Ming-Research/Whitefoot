@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.KnownReferents.Edges
-import Whitefoot.DescribeProof.KnownReferents.Parts
+module
+
+public import Whitefoot.DescribeProof.KnownReferents.Edges
+public import Whitefoot.DescribeProof.KnownReferents.Parts
 
 /-!
 # Evaluating a list of results (part L8, #2193)
@@ -8,6 +10,9 @@ The first row can end owners and hold operands. On the second row the
 expression read over those held values restores to the same member of
 the original return. Only the temporary bindings leave on this edge.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.KnownReferents
 

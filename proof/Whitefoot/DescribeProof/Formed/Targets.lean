@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Formed.Arrivals
+module
+
+public import Whitefoot.DescribeProof.Formed.Arrivals
 
 /-!
 # Which way a walk goes
@@ -9,6 +11,9 @@ statement (`Onto`). Going on past a statement arrives at no point inside it
 nor at one of its own later phases (`Past`). So the ways out of one statement
 arrive at different points.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Formed
 

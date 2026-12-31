@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.BorrowReplay
-import Whitefoot.OwnProofs.OtherSteps
+module
+
+public import Whitefoot.ConcurrencyProof.BorrowReplay
+public import Whitefoot.OwnProofs.OtherSteps
 
 /-! # Binding ordinals across a replay insertion
 
@@ -8,13 +10,16 @@ particular root would replace the inherited reference. Row-local
 bindings move with their row, including repeated equal values.
 -/
 
+@[expose] public section
+
+
 namespace Kernel.FrozenBorrow
 
 variable {P : Type} {r : Root} {pre extra tail : History}
 
 def shifted (cut count i : Nat) := if i < cut then i else i + count
 
-private def relocate (cut count : Nat) (x : Nat × List Place × RefSupport) :=
+def relocate (cut count : Nat) (x : Nat × List Place × RefSupport) :=
   (shifted cut count x.1, x.2)
 
 private theorem lastSame (xs : List Event) (t : History)

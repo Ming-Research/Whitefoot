@@ -1,6 +1,8 @@
-import Whitefoot.SafetyProof.RowDeliveries
-import Whitefoot.SafetyProof.SelectedLanding
-import Whitefoot.CallProof.MemberTrace
+module
+
+public import Whitefoot.SafetyProof.RowDeliveries
+public import Whitefoot.SafetyProof.SelectedLanding
+public import Whitefoot.CallProof.MemberTrace
 
 /-! # Delivery on a selected history
 
@@ -9,6 +11,9 @@ execution reached it. Only earlier steps need completed ownership
 inputs. The last edge fixes the source even when several sources
 can produce the same machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.RowPlaces
 

@@ -1,11 +1,13 @@
-import Whitefoot.DescribeProof.Expressions.ResolutionWalk
-import Whitefoot.DescribeProof.Forms.BeginApart
-import Whitefoot.OwnProofs.ExitSeparate
-import Whitefoot.OwnProofs.RowSelection
-import Whitefoot.DescribeProof.Forms.AtomicPhases
-import Whitefoot.DescribeProof.Forms.Plain
-import Whitefoot.DescribeProof.Forms.Walks
-import Whitefoot.OwnProofs.StrandLocal
+module
+
+public import Whitefoot.DescribeProof.Expressions.ResolutionWalk
+public import Whitefoot.DescribeProof.Forms.BeginApart
+public import Whitefoot.OwnProofs.ExitSeparate
+public import Whitefoot.OwnProofs.RowSelection
+public import Whitefoot.DescribeProof.Forms.AtomicPhases
+public import Whitefoot.DescribeProof.Forms.Plain
+public import Whitefoot.DescribeProof.Forms.Walks
+public import Whitefoot.OwnProofs.StrandLocal
 
 /-!
 # The handle reads of a successful begin (#2225)
@@ -14,6 +16,9 @@ The header names one object or several. Its row reads the handles in
 turn, then writes the bindings. Recover each handle's walk with the
 instructions before it, and the writes after all of them.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

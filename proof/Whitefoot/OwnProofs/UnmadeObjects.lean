@@ -1,6 +1,8 @@
-import Whitefoot.OwnProofs.WholeRuns
-import Whitefoot.ConcurrencyProof.ObjectRoots
-import Whitefoot.OwnProofs.StackOrder
+module
+
+public import Whitefoot.OwnProofs.WholeRuns
+public import Whitefoot.ConcurrencyProof.ObjectRoots
+public import Whitefoot.OwnProofs.StackOrder
 
 /-!
 # No reference names an object that is not made yet (part L8, #2123)
@@ -14,6 +16,9 @@ the store selects a place in its state, or has a base or a key set there
 not; nor does one in the store that the row of the object's creation leaves
 (`unmade_after`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StackOrder

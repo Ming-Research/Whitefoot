@@ -1,9 +1,11 @@
-import Whitefoot.ConcurrencyProof.BorrowHome
-import Whitefoot.ConcurrencyProof.BorrowReplay
-import Whitefoot.OwnProofs.Overlap
-import Whitefoot.ConcurrencyProof.MemberOrdinaryPlaces
-import Whitefoot.ConcurrencyProof.MemberPlaceFrame
-import Whitefoot.ConcurrencyProof.StorePut
+module
+
+public import Whitefoot.ConcurrencyProof.BorrowHome
+public import Whitefoot.ConcurrencyProof.BorrowReplay
+public import Whitefoot.OwnProofs.Overlap
+public import Whitefoot.ConcurrencyProof.MemberOrdinaryPlaces
+public import Whitefoot.ConcurrencyProof.MemberPlaceFrame
+public import Whitefoot.ConcurrencyProof.StorePut
 
 /-! # Entry holder paths and outward writes
 
@@ -11,6 +13,9 @@ Use the physical binding in the chosen entry chain. A write bound
 which does not cover a handle is disjoint from it when that bound
 exists in the same store. A handle has no writable children.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FrozenBorrow
 

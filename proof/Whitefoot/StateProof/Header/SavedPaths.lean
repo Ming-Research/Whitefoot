@@ -1,5 +1,7 @@
-import Whitefoot.StateProof.Beside
-import Whitefoot.StateProof.Fits
+module
+
+public import Whitefoot.StateProof.Beside
+public import Whitefoot.StateProof.Fits
 
 /-!
 # The path a loop's header saves of a reference's target (part L8, #2020)
@@ -15,6 +17,9 @@ along such a path, for any two paths of one shape whose subscripts have the same
 - an element of a run lies in a slot of the storage the prefix names, where that storage has elements
   (`inSlot_saved`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

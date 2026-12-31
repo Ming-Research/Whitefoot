@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.HeldReferences.Points
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.Points
 
 /-!
 # The arrival at the end of a transfer
@@ -6,6 +8,9 @@ import Whitefoot.DescribeProof.HeldReferences.Points
 A join and a loop header take the valuation of one actual input.
 For the back edge, the entering state supplies only static information.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HeldReferences
 

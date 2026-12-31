@@ -1,4 +1,6 @@
-import Whitefoot.SyntaxProof.TablesPacked
+module
+
+public import Whitefoot.SyntaxProof.TablesPacked
 
 /-!
 # Checking the two helper masks of each set
@@ -8,6 +10,9 @@ reproduce the one-symbol mask. Filling each listed row with ones must cover
 all pairs, and each listed row must contain a pair. Thus the witness proves
 both inclusions even when the same index occurs more than once.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.TablesProof
 

@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.BorrowTake
-import Whitefoot.FrozenBorrow
+module
+
+public import Whitefoot.ConcurrencyProof.BorrowTake
+public import Whitefoot.FrozenBorrow
 
 /-! # Following cleanup through a frozen borrow [EXEC-2, EXEC-4]
 
@@ -7,6 +9,9 @@ A cleanup takes a handle inside a frozen value only after ending the
 container. Follow the same leading use back through the containing
 objects, without requiring a use event for any of those objects.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FrozenBorrow
 
@@ -166,7 +171,7 @@ theorem Route.inherited_links {route : Route} {loan u bound}
     exact fun _ mem => mem
   | nested _ _ _ ih => exact fun l mem => List.mem_cons_of_mem _ (ih via l mem)
 
-private theorem Route.inherited_safe {route : Route} {loan u bound}
+theorem Route.inherited_safe {route : Route} {loan u bound}
     {m : Machine P} {s h} (via : route.inherited o = some (loan, u, bound))
     (safe : route.protectedAt m s h) : Protected m s h loan := by
   induction route generalizing o with

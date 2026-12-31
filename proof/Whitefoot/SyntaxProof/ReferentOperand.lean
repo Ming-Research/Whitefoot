@@ -1,5 +1,7 @@
-import Whitefoot.ReferentOperand
-import Whitefoot.OpProof.DomainFailure
+module
+
+public import Whitefoot.ReferentOperand
+public import Whitefoot.OpProof.DomainFailure
 
 /-!
 # The value of a referent operand
@@ -8,6 +10,9 @@ Follow the row to the operation and then, for an assignment, follow its
 continuation to the edge. Neither an access failure nor the control at
 that edge can report an operation's Domain failure.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -35,7 +40,7 @@ private theorem other {why : String} (h : why.toList.take 5 ≠ "the d".toList) 
 /-- Run the same accesses with two continuations. If the first run gets
 past them, both continuations receive the same value, store and events.
 The second continuation can then observe the value in isolation. -/
-private def Through (R : StrandReach) (keep : Bool) (k : α → Row P) (l : α → Row Q)
+def Through (R : StrandReach) (keep : Bool) (k : α → Row P) (l : α → Row Q)
     (row : Row P) (otherRow : Row Q) : Prop :=
   ∀ s acc, OtherStuck (execRow R row s acc) ∨
     ∃ x s' acc', (keep = true → s' = s) ∧
@@ -635,7 +640,7 @@ variable {P : Type}
 
 /-- Where the row can report this stop, including through its control
 after the accesses are complete. -/
-private def Reports (sp : String) : RowResult P → Prop
+def Reports (sp : String) : RowResult P → Prop
   | .stuck why => why = domainFailureText sp
   | .ok _ _ ctl => ∃ env m st f callers accs eff,
       applyControl env m st f callers ctl accs eff = .stop (.stuck (domainFailureText sp))
@@ -698,7 +703,7 @@ private theorem edge_not_report (mk : SourcePt → List Passed → P) (prm : Row
 
 /-- An assignment's write over its target `q`, with the read of the value it
 displaces. -/
-private def displace (prm : RowParams) (src : Source) (pt : SourcePt) (act : ActId)
+def displace (prm : RowParams) (src : Source) (pt : SourcePt) (act : ActId)
     (jump : List (Place × (Owned → List ObjId)) → Row P) (v : Held) (q : KeyedPlace) : Row P :=
   match prm.displaced src pt act with
   | none => .outside "whether an assignment's target holds a value waits for part L4"
@@ -708,7 +713,7 @@ private def displace (prm : RowParams) (src : Source) (pt : SourcePt) (act : Act
       (.write q.place v (jump [(Place.binding act displacedName, walk)]))
 
 /-- The continuation of the right side of an assignment. -/
-private def assign (prm : RowParams) (src : Source) (pt : SourcePt) (act : ActId) (pi : PosInfo)
+def assign (prm : RowParams) (src : Source) (pt : SourcePt) (act : ActId) (pi : PosInfo)
     (jump : List (Place × (Owned → List ObjId)) → Row P) (v : Held) : Row P :=
   match pi.stmt.kids.find? (·.prod == "place") with
   | some p => withPlace prm src act pi.scope pi.fuel p (displace prm src pt act jump v)

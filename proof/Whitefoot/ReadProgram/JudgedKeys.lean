@@ -1,7 +1,12 @@
-import Whitefoot.ReadProgram.Released
-import Whitefoot.DescribeProof.Operations
+module
+
+public import Whitefoot.ReadProgram.Released
+public import Whitefoot.DescribeProof.Operations
 
 /-! # A decoded operation cannot have gained a type argument -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram.Laws
 

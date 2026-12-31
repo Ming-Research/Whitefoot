@@ -1,4 +1,9 @@
-import Whitefoot.DescribeStatements.Rows
+module
+
+public import Whitefoot.DescribeStatements.Rows
+
+@[expose] public section
+
 
 namespace Kernel
 

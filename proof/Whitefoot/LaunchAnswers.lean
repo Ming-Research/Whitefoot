@@ -1,5 +1,7 @@
-import Whitefoot.LaunchFrames
-import Whitefoot.ObligationProblem.DerivesProof
+module
+
+public import Whitefoot.LaunchFrames
+public import Whitefoot.ObligationProblem.DerivesProof
 
 /-! # Answers from the two members' states [STATE-3, PAR-1, PAR-2]
 
@@ -7,6 +9,9 @@ The two solo runs give numbers to offsets. Only equal value numbers in
 the joint numbering share a symbol. The derivation uses the state for the
 actual order of the two iterations. A missing state gives no positive answer.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.LaunchFrame
 

@@ -1,4 +1,6 @@
-import Whitefoot.ViewsAgree
+module
+
+public import Whitefoot.ViewsAgree
 
 /-!
 # OWN-7 judges two plain locations alike in either order
@@ -9,6 +11,9 @@ reads its first place's prefix as the base of both, which only a window's
 part or a storage with equal slots would tell from the second's. Neither
 stands in a location a call compares (`Loc.plain`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ViewsProof

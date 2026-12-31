@@ -1,11 +1,13 @@
-import Whitefoot.ConcurrencyProof.CopiesUnnamed
-import Whitefoot.ConcurrencyProof.OwnStep
-import Whitefoot.Determinism
-import Whitefoot.EntryHandleTypes
-import Whitefoot.OwnProofs.HostCalls
-import Whitefoot.OwnProofs.MemberConclusions
-import Whitefoot.SafetyProof.PrefixInduction
-import Whitefoot.SourceCopies
+module
+
+public import Whitefoot.ConcurrencyProof.CopiesUnnamed
+public import Whitefoot.ConcurrencyProof.OwnStep
+public import Whitefoot.Determinism
+public import Whitefoot.EntryHandleTypes
+public import Whitefoot.OwnProofs.HostCalls
+public import Whitefoot.OwnProofs.MemberConclusions
+public import Whitefoot.SafetyProof.PrefixInduction
+public import Whitefoot.SourceCopies
 
 /-! # Deliveries before a row-locality proof
 
@@ -13,6 +15,9 @@ Only the machine before a delivery needs the ownership realization.
 A waiting outcome is checked on its production edge, even if the
 destination machine is the last machine of the execution.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.RowPlaces
 

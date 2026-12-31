@@ -1,9 +1,14 @@
-import Whitefoot.CallProof.MemberTouches
-import Whitefoot.ConcurrencyProof.IndependentReads
-import Whitefoot.ConcurrencyProof.StepKeeps
-import Whitefoot.ConcurrencyProof.StepSquare
+module
+
+public import Whitefoot.CallProof.MemberTouches
+public import Whitefoot.ConcurrencyProof.IndependentReads
+public import Whitefoot.ConcurrencyProof.StepKeeps
+public import Whitefoot.ConcurrencyProof.StepSquare
 
 /-! # A change of length in a sibling's step [EFF-1, PAR-4] -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 
