@@ -15,9 +15,11 @@ open Kernel Kernel.ReadBodies Kernel.ReadBodies.Fixtures
 open Kernel.Modules.Fixtures.Forms (headText mainText)
 open OwnFixture (expectEq expectNone)
 
+local instance : DecidableEq Ty := Ty.decEq
+
 /-! ## The order of the reads, against the rows -/
 
-private def f (row body : String) (result : String := "u64") : String :=
+private def f (row body : String) (result : String := "result: u64") : String :=
   s!"fn f(xs: &Array<u64, 4>, r: &u64) -> {result} {row} \{ {body} } "
 
 private def reading := f "reads(xs), reads(r)"
