@@ -519,14 +519,24 @@ theorem Reading.from_contributed (F : Reading prog c r env ms p t n s x a) {j : 
   rw [← eq] at aligned
   exact aligned.during here
 
+/-- The substituted entry chosen while climbing a real function call.
+Keep the declared steps and the actual argument before node projection. -/
+def SubstitutedFrom (prog : Prog T K) (site : CallSite) (a : PathAccess) : Prop :=
+  ∃ b, boundaryOf prog site.callee = some b ∧
+    ∃ e ∈ b.row, ∃ paths : List CodePath, ∃ path ∈ paths, ∃ X ∈ b.substRow site.args,
+      b.params.findIdx? (·.name == e.root) = some X.arg ∧ site.args[X.arg]? = some (.ref paths) ∧
+      X.declared = some e.steps ∧ X.access =
+        ⟨e.cat == .writes, { path with steps := path.steps ++ e.steps.map (substStep b site.args) }⟩ ∧
+      a = X.access
+
 /-- An entry of a callee's row covers a place as the call began it: so does a path
 that the call puts for the entry in its node. -/
-theorem RowPremises.call_over (R : RowPremises prog c r env ms p) {q t : Nat} (lt : q < p) (less : q < t) (upto : t ≤ p)
+theorem RowPremises.call_over_source (R : RowPremises prog c r env ms p) {q t : Nat} (lt : q < p) (less : q < t) (upto : t ≤ p)
     {s₁ : StrandId} {st₁ : Strand P} {g : Frame P} {next : ActId} (begins : BeginsAt c env (ms q) s₁ st₁ g (ms (q + 1)) next)
     {gn : String} {k : Nat} {gf : Fn T K} {gb : BodyView T} (at₀ : AtNode prog r g.point gn k gf gb) {site : CallSite}
     (node : (gb.node k).callSite? = some site) {w : Bool} {d : Place} (passed : PassedTo c env r ms p g.act t d)
     (h : RowCovers c env prog r ms t next (ms (q + 1)).store w d) :
-    ∃ X ∈ nodeContributes prog gb k, (w = true → X.write = true) ∧ (∃ y, X.path.root = .refParam y) ∧
+    ∃ X, SubstitutedFrom prog site X ∧ X ∈ nodeContributes prog gb k ∧ (w = true → X.write = true) ∧ (∃ y, X.path.root = .refParam y) ∧
       (r.states gn k).CoversDuring (r.val (ms q) g) (rootStore (ms q).store (ms (q + 1)).store g.act X.path) g.act
         (r.targets (ms q) g) w X.path d := by
   have qp : q ≤ p := by omega
@@ -580,7 +590,17 @@ theorem RowPremises.call_over (R : RowPremises prog c r env ms p) {q t : Nat} (l
       (wr w) arg chm res target)
     shapes vals E.plain (List.length_map _) (.inr rfl) E.cuts
     (fun m _ => R.paths.cut gn k (ch en.root) m l res) (fun m => by rw [Nat.zero_add]; exact cuts m) cov
-  obtain ⟨X, hX, eq⟩ := row_access he arg chm
+  have supplied := arg
+  unfold Boundary.argument at supplied
+  obtain ⟨idx, found, actual⟩ := Option.bind_eq_some_iff.mp supplied
+  let X : CallEffect :=
+    { arg := idx, declared := some en.steps, access := ⟨en.cat == .writes, { ch en.root with
+      steps := (ch en.root).steps ++ en.steps.map (substStep f.boundary site.args) }⟩ }
+  have eq : X.access = ⟨en.cat == .writes, { ch en.root with
+      steps := (ch en.root).steps ++ en.steps.map (substStep f.boundary site.args) }⟩ := rfl
+  have row : X ∈ f.boundary.substRow site.args :=
+    ViewsProof.mem_substRow.mpr ⟨en, he, idx, found, paths, actual, ch en.root, chm, rfl⟩
+  have hX : X ∈ callAccesses f.boundary site.args := List.mem_append_left _ row
   have mem := call_contributes node bo hX
   have writes : w = true → X.access.write = true := fun k => by
     rw [eq]
@@ -593,7 +613,8 @@ theorem RowPremises.call_over (R : RowPremises prog c r env ms p) {q t : Nat} (l
   have over : ∀ ok : Root → Prop, v.RootsIn ok → ok d.root := fun ok hv => ur ok (prefix_roots pre (vr ok hv))
   obtain ⟨y, root⟩ := R.passed_root qp (Nat.le_of_lt less) begins.running at₀ node argm chm hv over passed
   rw [root] at hv known path hits res''
-  refine ⟨X.access, mem, writes, ⟨y, by rw [path]⟩, ?_⟩
+  refine ⟨X.access, ⟨f.boundary, bo, en, he, paths, ch en.root, chm, X, row, found,
+    actual, rfl, eq, rfl⟩, mem, writes, ⟨y, by rw [path]⟩, ?_⟩
   rw [path]
   -- The two views of the store the call left hold the same where the path goes.
   have same : v.RootsIn fun R' =>
@@ -632,6 +653,19 @@ theorem RowPremises.call_over (R : RowPremises prog c r env ms p) {q t : Nat} (l
       rw [show k₁.root = .refParam y from known] at hv'
       obtain rfl := Option.some.inj (there.symm.trans hv')
       exact roots' _ same
+
+/-- An entry of a callee's row covers a place as the call began it: so does a path
+that the call puts for the entry in its node. -/
+theorem RowPremises.call_over (R : RowPremises prog c r env ms p) {q t : Nat} (lt : q < p) (less : q < t) (upto : t ≤ p)
+    {s₁ : StrandId} {st₁ : Strand P} {g : Frame P} {next : ActId} (begins : BeginsAt c env (ms q) s₁ st₁ g (ms (q + 1)) next)
+    {gn : String} {k : Nat} {gf : Fn T K} {gb : BodyView T} (at₀ : AtNode prog r g.point gn k gf gb) {site : CallSite}
+    (node : (gb.node k).callSite? = some site) {w : Bool} {d : Place} (passed : PassedTo c env r ms p g.act t d)
+    (h : RowCovers c env prog r ms t next (ms (q + 1)).store w d) :
+    ∃ X ∈ nodeContributes prog gb k, (w = true → X.write = true) ∧ (∃ y, X.path.root = .refParam y) ∧
+      (r.states gn k).CoversDuring (r.val (ms q) g) (rootStore (ms q).store (ms (q + 1)).store g.act X.path) g.act
+        (r.targets (ms q) g) w X.path d := by
+  obtain ⟨X, _, mem, facts⟩ := R.call_over_source lt less upto begins at₀ node passed h
+  exact ⟨X, mem, facts⟩
 
 /-- An entry of the row covers the access as the run of members began one: so
 does the same entry for the frame that began it. -/

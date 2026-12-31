@@ -995,8 +995,7 @@ theorem table_call_after {settled : List (SPt × HeaderInfo)} {sig : EntrySig σ
               · exact absurd is (h _ _ _ _)
           · obtain rfl := List.mem_singleton.1 h
             cases is
-        · obtain ⟨chain, hc, h⟩ := List.mem_flatMap.1 h
-          obtain ⟨e, he, rfl⟩ := List.mem_map.1 hc
+        · obtain ⟨e, he, h⟩ := continuation_origin entry h is
           refine ⟨e, .inl he, ?_⟩
           have h : x ∈ (chainOf f (sp.localInvariant f) e).2.1 := h
           cases called : e.call with

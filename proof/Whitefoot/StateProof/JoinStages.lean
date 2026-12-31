@@ -140,6 +140,11 @@ theorem fact_same_eq (f g : Fact) (h : Fact.same f g = true) : f = g := by
   obtain ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩ := h
   rw [h1, h2, stated_same_eq s s' h3, h4, h5]
 
+theorem mem_same_fact {f : Fact} {fs : List Fact} (h : fs.any (Fact.same f) = true) : f ∈ fs := by
+  obtain ⟨g, hg, he⟩ := List.any_eq_true.1 h
+  rw [fact_same_eq f g he]
+  exact hg
+
 theorem formals_same_eq (a b : FormalReads) (h : FormalReads.same a b = true) : a = b := by
   obtain ⟨p, c, m, ps, bv, r, rd, wr, rq, po⟩ := a
   obtain ⟨p', c', m', ps', bv', r', rd', wr', rq', po'⟩ := b
@@ -851,8 +856,6 @@ structure InputsFormed (j : String) (fork : State σ) (inputs : List (State σ))
   entry : ∀ s ∈ inputs, ∀ x,
     (∃ n, (n ∈ fork.nodes ∨ ∃ t ∈ inputs, n ∈ t.nodes) ∧ n.name = entryVerName x) →
       s.has (entryVerName x) = true
-  fact : ∀ s ∈ inputs, ∀ t ∈ inputs, ∀ f ∈ s.facts, t.facts.any (·.id == f.id) = true → f ∈ t.facts
-  joins : ∀ s ∈ inputs, ∀ t ∈ inputs, ∀ e ∈ s.joins, t.joins.any (·.2.1 == e.2.1) = true → e ∈ t.joins
   rootTy : ∀ s ∈ inputs, ∀ t ∈ inputs, ∀ p ∈ s.roots, ∀ ver, t.rootVer p.1 = some ver →
     ∃ a b, s.tyOf p.2 = some a ∧ t.tyOf ver = some b ∧ σ.sameTy a b = true
   newNodes : ∀ s ∈ inputs, ∀ n ∈ s.nodes, ¬ Prefixed j n.name
@@ -874,7 +877,7 @@ theorem joinFormed_parts {j : String} {fork : State σ} {inputs : List (State σ
     simp only [Bool.and_eq_true, beq_iff_eq] at he
     rw [← he.1.1]
     exact has_of_mem (List.mem_of_mem_drop hn)
-  refine ⟨?_, by simpa using h2, ?_, ?_, hfork, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, by simpa using h2, ?_, ?_, hfork, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro he
     simp [he] at h1
   · intro s hs
@@ -905,14 +908,6 @@ theorem joinFormed_parts {j : String} {fork : State σ} {inputs : List (State σ
         simp only [Bool.and_eq_true, beq_iff_eq] at he
         rw [he.1.1]
         exact hfork s hs m hm
-  · intro s hs t ht f hf hany
-    have h := List.all_eq_true.1 (List.all_eq_true.1 h6 s hs) t ht
-    simp only [Bool.and_eq_true] at h
-    exact find_same (List.all_eq_true.1 h.1.1.1.1.2 f hf) hany (fun g hg => (fact_same_eq f g hg).symm)
-  · intro s hs t ht e he hany
-    have h := List.all_eq_true.1 (List.all_eq_true.1 h6 s hs) t ht
-    simp only [Bool.and_eq_true] at h
-    exact find_same (List.all_eq_true.1 h.1.1.1.2 e he) hany (fun g hg => beq_iff_eq.1 hg)
   · intro s hs t ht p hp ver hv
     have h := List.all_eq_true.1 (List.all_eq_true.1 h6 s hs) t ht
     simp only [Bool.and_eq_true] at h

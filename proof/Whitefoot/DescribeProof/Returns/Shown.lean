@@ -20,7 +20,7 @@ open StateProof StateProof.CallWrites StateProof.Iterations
 variable {σ : StateSetting} {st : State σ} {v : SValuation} {a b : ArrivalAt σ}
   {ws : List (String × Place)}
 
-private theorem part_alike {x y : Option Owned} {part : ObservedPart} (h : Alike x y part) :
+theorem part_alike {x y : Option Owned} {part : ObservedPart} (h : Alike x y part) :
     partAlike x y part = true := by
   unfold partAlike
   refine Bool.and_eq_true_iff.mpr ⟨List.all_eq_true.mpr fun i hi => ?_, ?_⟩

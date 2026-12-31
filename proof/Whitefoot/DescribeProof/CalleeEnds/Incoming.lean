@@ -107,12 +107,14 @@ theorem inputs_of_finish {settled : List (SPt × HeaderInfo)} {c : SrcCode σ}
   · rcases joined_shape prm sp src f joined with ⟨e, he, dst, _, one⟩ | ⟨j, fk, ins, one, each, _⟩
     · rw [one] at eq
       cases eq
-      exact ⟨e, he, dst, rfl⟩
+      obtain ⟨u, hu, to_, last⟩ := Formed.end_origin entry he
+      exact ⟨u, hu, to_.trans dst, last⟩
     · rw [one] at eq
       cases eq
       intro x hx
       obtain ⟨e, he, dst, _, same⟩ := each x hx
-      exact ⟨e, he, dst, same⟩
+      obtain ⟨u, hu, to_, last⟩ := Formed.end_origin entry he
+      exact ⟨u, hu, to_.trans dst, same.trans last⟩
 
 /-- Without an intervening invariant the entire suffix belongs to
 the continuation. The final step has no acts left in this case. -/
@@ -134,6 +136,8 @@ theorem incoming_call {settled : List (SPt × HeaderInfo)} {c : SrcCode σ}
   apply P.into (e.callPoint, .continuation (SPt.of e.src) e.acts call.info call.after)
   rw [Formed.buildFn_table prm sp src f settled entry]
   refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ ?_)))
+  unfold Formed.fnPointsOnEdges EdgeLayout.chainPoints
+  refine List.mem_filterMap.2 ⟨(e.callPoint, .continuation (SPt.of e.src) e.acts call.info call.after), ?_, rfl⟩
   refine List.mem_flatMap.2 ⟨chainOf f (sp.localInvariant f) e, List.mem_map.2 ⟨e, he, rfl⟩, ?_⟩
   rw [shape]
   exact List.mem_cons_self
