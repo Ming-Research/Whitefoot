@@ -21,7 +21,7 @@ the parameter ended or was given another reference.
 
 namespace Kernel.ReferentVersions
 
-open StateProof DescribeProof DescribeProof.FormalsApart
+open StateProof FormsProof DescribeProof DescribeProof.FormalsApart
 
 /-- What is known of one arrival of a run: its entry store is `saved`, and there
 the parameters the row does not write have their contents. -/
