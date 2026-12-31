@@ -38,12 +38,12 @@ theorem reference_at (agree : CallViewsAgree name sig tyOf b) {ty : σ.Ty}
   exact ⟨p, atParam, same, by simpa using mode.symm, agree.types _ hs p hp same.symm⟩
 
 /-- Keep the category of the row entry and its declared steps as well
-as the path after substitution. -/
+as the path after substitution. A read is at its descriptor word. -/
 theorem row_access (agree : CallViewsAgree name sig tyOf b)
     (ref : x ∈ b.refParams) (index : b.params.findIdx? (·.name == x) = some i)
     (arg : args[i]? = some (.ref paths)) (path : q ∈ paths) {cat : Cat} {r : RowRegion}
     (listed : match cat with
-      | .reads => r ∈ σ.rowPaths name x
+      | .reads => r ∈ (σ.rowPaths name x).map RowRegion.readWord
       | .writes => (x, r) ∈ σ.rowWrites name) :
     ∃ steps, writtenAs r steps = true ∧
       ({ arg := i, declared := some steps,
@@ -153,7 +153,8 @@ namespace Kernel.CallViewsAgree
 
 /-- Transport the selected host signature to the numbered ownership
 body. The table is used only at declared range parameters. In particular
-the argument need not contain a first element to determine its kind. -/
+the argument need not contain a first element to determine its kind, and
+selected entries are recorded with the runs. -/
 theorem host_declared {σ : StateSetting} {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
     {sig : EntrySig σ} {tyOf : T → σ.Ty} {ownType : σ.Ty → Option T}
     {tc : TypeCells T} {pr : Nat → Nat → Query T → Bool} {bodies : OwnProgram T}
@@ -162,9 +163,9 @@ theorem host_declared {σ : StateSetting} {T K : Type} [DecidableEq T] [TypeSys 
     (va : ViewsAgree tc pr bodies prog states vm) (body : bodies[f]? = some cb)
     (selected : boundaryOf prog (vm.name f) = some b)
     (agree : CallViewsAgree sig.fn sig tyOf b)
-    (ranges : ∀ p ∈ b.params, (p.mode == .rangeRef) = (sig.ranges.lookup p.name).isSome)
+    (ranges : ∀ p ∈ b.params, p.overRun σ tyOf = (sig.ranges.lookup p.name).isSome)
     (translate : ∀ p ∈ b.params, p.mode ≠ .owned → ownType (tyOf p.type) = some p.type)
-    (recorded : ∀ p ∈ b.params, p.mode = .rangeRef →
+    (recorded : ∀ p ∈ b.params, p.overRun σ tyOf = true →
       runs f p.name = some (σ.entryElement (tyOf p.type)).isSome)
     (k : Nat) (x : String) (ty rty : σ.Ty)
     (atSig : sig.params[k]? = some (x, ty, true)) (refers : σ.referent ty = some rty) :
@@ -181,6 +182,6 @@ theorem host_declared {σ : StateSetting} {T K : Type} [DecidableEq T] [TypeSys 
   · rw [layout, Boundary.bodyParams, List.getElem?_map, atParam]
     simp [name, mode]
   · rw [← name, ← ranges p hp]
-    exact fun h => recorded p hp (beq_iff_eq.mp h)
+    exact recorded p hp
 
 end Kernel.CallViewsAgree

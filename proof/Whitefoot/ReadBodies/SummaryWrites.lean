@@ -162,7 +162,7 @@ theorem targetsAtWrite_bindRef (st : AState T) (x r : String) (ls : List (Loc T)
       by_cases name : g.name = r
       · simp [name, eq]
       · simp [name]
-    simp only [bindRef, List.find?_append, same, if_neg eq]
+    simp only [bindRef, List.find?_append, same, ite_eq_right eq]
     cases st.holders.find? (·.name == r) <;> simp [Ne.symm eq]
 
 theorem targetsAtWrite_formed [DecidableEq T] {c : Ctx T} {st next : AState T}
@@ -174,22 +174,24 @@ theorem targetsAtWrite_formed [DecidableEq T] {c : Ctx T} {st next : AState T}
   · cases formed
     exact targetsAtWrite_bindRef _ _ _ _ _ _ _
 
+private theorem targets_kept (f : Holder T → Holder T) (name : ∀ h, (f h).name = h.name)
+    (targets : ∀ h, (f h).targets = h.targets) (r : String) : ∀ hs : List (Holder T),
+    ((hs.map f).find? (·.name == r)).map (·.targets) = (hs.find? (·.name == r)).map (·.targets)
+  | [] => rfl
+  | h :: hs => by
+    rw [List.map_cons, List.find?_cons, List.find?_cons, name]
+    cases h.name == r with
+    | true => exact congrArg some (targets h)
+    | false => exact targets_kept f name targets r hs
+
 /-- Invalidation changes the status, not the alternatives returned by
 lookup. This says nothing about permission to use an invalid reference. -/
 theorem targetsAtWrite_invalidate [DecidableEq T] (st : AState T) (c : Ctx T)
     (e : InvEv (Loc T) String) (why r : String) :
-    (st.invalidate c e why).targetsAtWrite r = st.targetsAtWrite r := by
-  simp only [targetsAtWrite, invalidate]
-  generalize st.holders = hs
-  induction hs with
-  | nil => rfl
-  | cons g gs ih =>
-    simp only [List.map_cons, List.find?_cons]
-    by_cases ended : (g.invalid.isNone && g.endedBy c e) = true
-    · simp only [if_pos ended]
-      cases h : g.name == r <;> simp [h, ih]
-    · simp only [if_neg ended]
-      cases h : g.name == r <;> simp [h, ih]
+    (st.invalidate c e why).targetsAtWrite r = st.targetsAtWrite r :=
+  congrArg (fun ls : Option (List (Loc T)) => ls.getD [])
+    (targets_kept (fun h : Holder T => if h.invalid.isNone && h.endedBy c e then { h with invalid := some why } else h)
+      (fun h => by (try dsimp only); split <;> rfl) (fun h => by (try dsimp only); split <;> rfl) r st.holders)
 
 end AState
 
@@ -369,7 +371,7 @@ theorem summary_prefix (va : ViewsAgree tc pr bodies prog states vm) (accepts : 
   refine ⟨l, loc, matched, resolved, ?_⟩
   intro x root
   have form := matched.form
-  rw [cover, if_pos rfl] at form
+  rw [cover, ite_eq_left rfl] at form
   obtain ⟨m, eq⟩ := form
   have same : (l.extend tail).known = l.known ∧ (l.extend tail).root = l.root := by
     rw [eq]

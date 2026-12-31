@@ -74,10 +74,11 @@ private theorem names_kept {α β γ : Type} {F : α → Option β} {ka : α →
 /-! ## Lists read element by element -/
 
 private theorem read_at {α β : Type} {F : α → Option β} : ∀ (xs : List α) (ys : List β), xs.mapM F = some ys →
-    ∀ k, (∀ y, ys[k]? = some y → ∃ x, xs[k]? = some x ∧ F x = some y) ∧
+    ∀ k : Nat, (∀ y, ys[k]? = some y → ∃ x, xs[k]? = some x ∧ F x = some y) ∧
       ∀ x, xs[k]? = some x → ∃ y, ys[k]? = some y ∧ F x = some y
   | [], ys, h => by
-    cases h
+    simp only [List.mapM_nil, Option.pure_def, Option.some.injEq] at h
+    subst h
     exact fun k => ⟨fun y no => by simp at no, fun x no => by simp at no⟩
   | x :: xs, ys, h => by
     rw [List.mapM_cons] at h
@@ -108,10 +109,10 @@ theorem callableOf {g : Given} {p : SourceProgram} {c : Callable} (mem : c ∈ (
         callableAt (builtOf g p).parts c.inst m file d c.bodied tree = some c := by
   obtain ⟨i, _, got⟩ := List.mem_filterMap.mp mem
   obtain ⟨⟨m, file, d⟩, dec, call⟩ := Option.bind_eq_some_iff.mp got
-  obtain ⟨name, _, body, inst, _⟩ := keyOf call
+  obtain ⟨name, tree, body, inst, _⟩ := keyOf call
   subst inst
-  refine ⟨name, body, m, file, d, _, dec, ?_⟩
-  rw [body]
+  refine ⟨name, body, m, file, d, c.tree, dec, ?_⟩
+  rw [tree, body]
   exact call
 
 theorem callableNames (g : Given) (p : SourceProgram) : ((builtOf g p).callables.map (·.name)).Nodup := by
@@ -124,7 +125,7 @@ theorem callableNames (g : Given) (p : SourceProgram) : ((builtOf g p).callables
 /-- The callable a name finds is the one that has it. -/
 theorem callable_at {g : Given} {p : SourceProgram} {c : Callable} (mem : c ∈ (builtOf g p).callables) :
     (builtOf g p).callable? c.name = some c :=
-  find_named (·.name) _ (callableNames g p) c mem
+  find_named Callable.name _ (callableNames g p) c mem
 
 theorem callable_mem {b : Built} {x : String} {c : Callable} (found : b.callable? x = some c) :
     c ∈ b.callables ∧ c.name = x :=
@@ -373,10 +374,8 @@ theorem Passed.type {t : MT} {q : BoundaryParam Ty} (h : Passed t q) (J : Chapte
     (if t.isRef then J.chapterSetting.referent t else some t) = some (MT.owned q.type) := by
   cases h <;> rfl
 
-private def Matches (x : String × MT) (q : BoundaryParam Ty) : Prop := q.name = x.1 ∧ Passed x.2 q
-
 theorem boundaryParams {b : Built} {c : Callable} {bd : Boundary Ty RelClause} (h : b.boundary? c = some bd) :
-    bd.row = c.row.map (·.entry) ∧ ∀ k,
+    bd.row = c.row.map (·.entry) ∧ ∀ k : Nat,
       (∀ q, bd.params[k]? = some q → ∃ t, c.params[k]? = some (q.name, t) ∧ Passed t q) ∧
       ∀ x t, c.params[k]? = some (x, t) → ∃ q, bd.params[k]? = some q ∧ q.name = x ∧ Passed t q := by
   unfold Built.boundary? Callable.boundary at h
@@ -389,14 +388,12 @@ theorem boundaryParams {b : Built} {c : Callable} {bd : Boundary Ty RelClause} (
   have each := read_at _ _ params k
   refine ⟨fun q hq => ?_, fun x t hx => ?_⟩
   · obtain ⟨⟨x, t⟩, hx, made⟩ := each.1 q hq
-    dsimp only at made
-    split at made <;> cases made
+    rcases t with t | ⟨t | ⟨p, e⟩⟩ | _ <;> cases made
     · exact ⟨_, hx, .owned _ _⟩
     · exact ⟨_, hx, .one _ _⟩
     · exact ⟨_, hx, .run _ _ _⟩
   · obtain ⟨q, hq, made⟩ := each.2 (x, t) hx
-    dsimp only at made
-    split at made <;> cases made
+    rcases t with t | ⟨t | ⟨p, e⟩⟩ | _ <;> cases made
     · exact ⟨_, hq, rfl, .owned _ _⟩
     · exact ⟨_, hq, rfl, .one _ _⟩
     · exact ⟨_, hq, rfl, .run _ _ _⟩
@@ -435,14 +432,17 @@ theorem referenceAt {b : Built} {o : Outer} {J : ChapterInput} {c : Callable} {s
     (atSig : s.params[k]? = some (x, ty, true)) (refers : J.chapterSetting.referent ty = some rty) :
     ∃ q, bd.params[k]? = some q ∧ q.name = x ∧ q.mode ≠ .owned ∧ Passed ty q ∧ rty = .owned q.type ∧
       bd.bodyParams[k]? = some (x, q.type, BindMode.ref) := by
-  rw [(signatureParams sig).2, List.getElem?_map] at atSig
-  obtain ⟨⟨y, t⟩, at_, eq⟩ := Option.map_eq_some_iff.mp atSig
+  have listed : (c.params.map fun y => (y.1, y.2, y.2.isRef))[k]? = some (x, ty, true) := by
+    rw [(signatureParams sig).2] at atSig
+    exact atSig
+  rw [List.getElem?_map] at listed
+  obtain ⟨⟨y, t⟩, at_, eq⟩ := Option.map_eq_some_iff.mp listed
   simp only [Prod.mk.injEq] at eq
   obtain ⟨rfl, rfl, flag⟩ := eq
   obtain ⟨q, hq, name, passed⟩ := ((boundaryParams boundary).2 k).2 _ _ at_
   have mode : q.mode ≠ .owned := bne_iff_ne.mp (passed.isRef.trans flag)
   have type := passed.type J
-  rw [flag, ite_eq_left rfl] at type
+  rw [flag] at type
   refine ⟨q, hq, name, mode, passed, Option.some.inj (refers.symm.trans type), ?_⟩
   rw [Boundary.bodyParams, List.getElem?_map, hq]
   simp [name, mode]

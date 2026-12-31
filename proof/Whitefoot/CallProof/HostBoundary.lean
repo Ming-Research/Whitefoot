@@ -8,7 +8,8 @@ public import Whitefoot.DescribeStatements.Premises
 # Reading a host boundary at the selected call
 
 The caller and token offset select a host function before any arguments are
-installed. Its parameter order and range modes come from that function and
+installed, alone or at an instance that has a name of its own. Its parameter
+order and range modes come from that function and
 the declaration at the same lookup.
 -/
 
@@ -22,8 +23,9 @@ theorem Prelude.linked_host {prm : RowParams} {tc : TypeCells Ty} {apps : List P
     {caller : String} {offset : Nat} {t : CallTarget} {fn : HostFn} {names : List String}
     (target : (Prelude.linkedParams prm tc apps fns calls).target caller offset = some t)
     (host : t.kind = .host fn names false) :
-    ∃ f, calls.lookup (caller, offset) = some (.host f false) ∧
-      t = Prelude.hostTarget tc f false ∧ f.name = fn ∧
+    ∃ f, ((calls.lookup (caller, offset) = some (.host f false) ∧ t = Prelude.hostTarget tc f false) ∨
+        ∃ app : Prelude.HostInstance, calls.lookup (caller, offset) = some (.hostInstance app false) ∧ app.fn = f ∧
+          t = { Prelude.hostTarget tc f false with name := app.id }) ∧ f.name = fn ∧
       (f.boundary.row.filter (·.cat == .writes)).map (·.root) = names := by
   simp only [Prelude.linkedParams] at target
   split at target
@@ -35,7 +37,14 @@ theorem Prelude.linked_host {prm : RowParams} {tc : TypeCells Ty} {apps : List P
       .host fn names false at host
     obtain ⟨name, writes, done⟩ := TargetKind.host.inj host
     subst ends
-    exact ⟨f, found, rfl, name, writes⟩
+    exact ⟨f, .inl ⟨found, rfl⟩, name, writes⟩
+  · rename_i app ends found
+    cases target
+    change TargetKind.host app.fn.name ((app.fn.boundary.row.filter (·.cat == .writes)).map (·.root)) ends =
+      .host fn names false at host
+    obtain ⟨name, writes, done⟩ := TargetKind.host.inj host
+    subst ends
+    exact ⟨app.fn, .inr ⟨app, found, rfl, rfl⟩, name, writes⟩
   · cases target
 
 namespace DeclarationAgrees

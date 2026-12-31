@@ -49,10 +49,11 @@ theorem part_source (read : readBodies inp place = .ok r)
           rw [hb] at body
           have same : b = part := Option.some.inj body
           subst b
-          refine ⟨?_, sig, f, rfl, hf, hb⟩
+          refine ⟨?_, sig, f, rfl, rfl, hb⟩
           simp [hf, hb]
   · cases read
 
+omit [DecidableEq Ty] in
 theorem ReadBodies.point_part {p : BodyPt} (node : r.nodeAt fn p = some (k, j)) :
     ∃ b, r.parts[k]? = some (fn, some b) ∧ b.points.lookup p = some j := by
   unfold ReadBodies.nodeAt at node
@@ -70,12 +71,16 @@ theorem ReadBodies.point_part {p : BodyPt} (node : r.nodeAt fn p = some (k, j)) 
 
 theorem node_source {c : SiteCode} {pt : SourcePt} (read : readBodies inp place = .ok r)
     (node : c.nodeOf r pt = some (k, j)) :
-    ∃ p (b : ReadBody Ty) sig f, c.bodyPoint pt = some p ∧ b.points.lookup p = some j ∧
+    ∃ p, ∃ b : ReadBody Ty, ∃ sig f, c.bodyPoint pt = some p ∧ b.points.lookup p = some j ∧
       r.parts[k]? = some (pt.fn, some b) ∧ r.prog[k]? = some b.body ∧
       inp.sigs[k]? = some (pt.fn, sig) ∧ inp.src.fn? pt.fn = some f ∧
       readBody inp f place = .ok b := by
   unfold SiteCode.nodeOf at node
-  obtain ⟨p, point, atNode⟩ := Option.bind_eq_some_iff.mp node
+  obtain ⟨n, found, node⟩ := Option.bind_eq_some_iff.mp node
+  obtain ⟨_, _, node⟩ := Option.bind_eq_some_iff.mp node
+  obtain ⟨_, _, node⟩ := Option.bind_eq_some_iff.mp node
+  cases node
+  obtain ⟨p, point, atNode⟩ := Option.bind_eq_some_iff.mp found
   obtain ⟨b, partAt, loc⟩ := ReadBodies.point_part atNode
   obtain ⟨body, sig, f, source⟩ := part_source read partAt
   exact ⟨p, b, sig, f, point, loc, partAt, body, source⟩
