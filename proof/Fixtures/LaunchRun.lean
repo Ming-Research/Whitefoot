@@ -497,10 +497,43 @@ theorem entries {x : Found} {lower upper : Int} (h : ok x lower upper = true) (r
         lower ≤ z → z < upper → 0 ≤ z → z < 2 ^ 64 →
         ∃ w, CoversUnder (siteStateSetting source) start (launchedAt b y n z) w := by
   obtain ⟨e, acts, info, st, a, b, prior, out, loops, n, l⟩ := launched h (fun _ => True) ([], 0)
-  obtain ⟨_, start, look, _, each⟩ := iteration_entries rules ordered sound l.listed l.into l.look l.run l.edge l.range
+  obtain ⟨_, start, look, _, _, each⟩ := iteration_entries rules ordered sound l.listed l.into l.look l.run l.edge l.range
   refine ⟨start, siteActs st acts, b, n.root, look, l.store, fun y z fresh low high zero bound => ?_⟩
   obtain ⟨w, cover, _⟩ := each y z fresh low high zero bound
   exact ⟨w, cover⟩
+
+/-- Two iterations of that launch go on along their own paths. At any two
+arrivals, one on each path, both states are covered and give one content to
+each value computed before the loop. -/
+theorem shares {x : Found} {lower upper : Int} (h : ok x lower upper = true) (rules : SiteRules source)
+    (ordered : SymCode.Ordered x.code) (sound : DerivesSound _ x.derive) :
+    ∃ (enter : SiteState source) (b : ArrivalAt (siteStateSetting source)) (n : String), b.store = x.last.store ∧
+      ∀ (y₁ y₂ : StrandId) (z₁ z₂ : Int), FreshPlacement enter b (.binding (y₁, 0) n) →
+        FreshPlacement enter b (.binding (y₂, 0) n) → lower ≤ z₁ → z₁ < upper → 0 ≤ z₁ → z₁ < 2 ^ 64 →
+        lower ≤ z₂ → z₂ < upper → 0 ≤ z₂ → z₂ < 2 ^ 64 →
+        ∃ m₁ m₂ : Entered source, m₁.point = x.loop ∧ m₂.point = x.loop ∧
+          m₁.at_ = launchedAt b y₁ n z₁ ∧ m₂.at_ = launchedAt b y₂ n z₂ ∧
+          ∀ {p₁ p₂ a₁ a₂ prior₁ prior₂ loops₁ loops₂},
+            RunFrom x.code x.derive [] (fun _ => True) (y₁, 0) (some m₁) p₁ a₁ prior₁ loops₁ →
+            RunFrom x.code x.derive [] (fun _ => True) (y₂, 0) (some m₂) p₂ a₂ prior₂ loops₂ →
+            ∃ s₁ s₂ v₁ v₂, siteAt x.code x.derive p₁ = some s₁ ∧ siteAt x.code x.derive p₂ = some s₂ ∧
+              CoversUnder (siteStateSetting source) s₁ a₁ v₁ ∧ CoversUnder (siteStateSetting source) s₂ a₂ v₂ ∧
+              ∀ n ∈ enter.nodes, contentIn (evalAll _ v₁ s₁) n.name = contentIn (evalAll _ v₂ s₂) n.name := by
+  obtain ⟨e, acts, info, st, a, b, prior, out, loops, n, l⟩ := launched h (fun _ => True) ([], 0)
+  obtain ⟨v, start, look, wf, _, each⟩ := iteration_entries rules ordered sound l.listed l.into l.look l.run l.edge l.range
+  refine ⟨siteActs st acts, b, n.root, l.store, ?_⟩
+  intro y₁ y₂ z₁ z₂ fresh₁ fresh₂ low₁ high₁ zero₁ bound₁ low₂ high₂ zero₂ bound₂
+  obtain ⟨w₁, _, _, from₁, enters₁, in₁⟩ := each y₁ z₁ fresh₁ low₁ high₁ zero₁ bound₁
+  obtain ⟨w₂, _, _, from₂, enters₂, in₂⟩ := each y₂ z₂ fresh₂ low₂ high₂ zero₂ bound₂
+  refine ⟨⟨x.loop, start, launchedAt b y₁ n.root z₁, FromLaunch (siteActs st acts) b out, w₁⟩,
+    ⟨x.loop, start, launchedAt b y₂ n.root z₂, FromLaunch (siteActs st acts) b out, w₂⟩,
+    rfl, rfl, rfl, rfl, ?_⟩
+  intro p₁ p₂ a₁ a₂ prior₁ prior₂ loops₁ loops₂ run₁ run₂
+  obtain ⟨s₁, v₁, found₁, point₁, sub₁, kept₁⟩ := member_covered rules ordered sound look enters₁ run₁
+  obtain ⟨s₂, v₂, found₂, point₂, sub₂, kept₂⟩ := member_covered rules ordered sound look enters₂ run₂
+  exact ⟨s₁, s₂, v₁, v₂, found₁, found₂, point₁.measured.covered, point₂.measured.covered,
+    members_share wf enters₁.measured.wf.wellFormed enters₂.measured.wf.wellFormed point₁.measured.wf.wellFormed
+      point₂.measured.wf.wellFormed in₁ in₂ from₁ from₂ sub₁ sub₂ kept₁ kept₂⟩
 
 def declares {σ : StateSetting} : Act σ → Bool
   | .declare .. => true
@@ -519,5 +552,6 @@ def declares {σ : StateSetting} : Act σ → Bool
 
 #print axioms launched
 #print axioms entries
+#print axioms shares
 
 end LaunchRun

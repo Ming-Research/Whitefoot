@@ -84,7 +84,7 @@ theorem statement_entries (rules : SiteRules src) {base : SrcCode (siteStateSett
           some ({ fn := f.name, pos := here }, i)) →
       ∃ start, siteAt code (siteDerivationFor src code) { fn := f.name, pos := here } = some start ∧
         CoversUnder (siteStateSetting src) start a v ∧ StoresFold a ∧ SitePoint row alive start a prior v := by
-  obtain ⟨s, v, look, point, _⟩ := run_covered rules ordered sound run
+  obtain ⟨s, v, look, point, _⟩ := run_covered rules ordered sound run nofun
   refine ⟨v, ?_⟩
   intro here w code formed same edge
   have found : siteAt code (siteDerivationFor src code) { fn := f.name, pos := first } = some s :=
@@ -143,7 +143,8 @@ theorem SitePoint.launched (rules : SiteRules src) {row : List RowEntry} {alive 
     (fresh : FreshPlacement enter a (.binding (y,0) b.root)) (low : lower ≤ z) (high : z < upper) (zero : 0 ≤ z)
     (bound : z < 2^64) :
     ∃ w, SitePoint row alive (header _ derive enter (alone info)).readMeasures (launchedAt a y b.root z)
-        (FromLaunch enter a prior) w ∧ KeepsInputs enter v w := by
+        (FromLaunch enter a prior) w ∧ KeepsInputs enter v w ∧
+      ∀ n ∈ enter.nodes, n ∈ (header _ derive enter (alone info)).readMeasures.nodes := by
   obtain ⟨formed, counter, ⟨rl, ru, pl, pu, nameL, nameU, lowerTy, placeL, placeU, getL, getU⟩, noEntry, free⟩ := range
   have laws := rules.laws
   have wfE := h.measured.wf
@@ -241,7 +242,8 @@ theorem SitePoint.launched (rules : SiteRules src) {row : List RowEntry} {alive 
     exact RelSubst.lookup_filter_ne ne enter.roots
   have point : SitePoint row alive (header _ derive enter (alone info)) model (FromLaunch enter a prior) w :=
     ⟨final, (h.typed.took rfl).of_rows (RowsFrom.header derive enter (alone info)) wf.wellFormed inside, values⟩
-  exact ⟨w, point.close rules, keeps⟩
+  exact ⟨w, point.close rules, keeps,
+    fun n hn => (readMeasures_more laws final.wf).quiet.adds.nodes n (inside n hn)⟩
 
 /-- One valuation covers the arrival at a counted loop, and each index of its
 range enters its iteration under a valuation that keeps every value of it. The
@@ -255,24 +257,66 @@ theorem iteration_entries (rules : SiteRules src) {code : SrcCode (siteStateSett
     (look : siteAt code derive e = some st) (run : SiteRun code derive row alive id e a prior loops)
     (taken : SiteEdge row id st acts a b prior out) {n : Counted} {lower upper : Int}
     (range : CountedRange derive (siteActs st acts) b info n lower upper) :
-    ∃ v start, siteAt code derive p = some start ∧ CoversUnder _ (siteActs st acts) b v ∧
+    ∃ v start, siteAt code derive p = some start ∧ (siteActs st acts).WellFormed = true ∧
+      CoversUnder _ (siteActs st acts) b v ∧
       ∀ (y : StrandId) (z : Int), FreshPlacement (siteActs st acts) b (.binding (y,0) n.root) →
         lower ≤ z → z < upper → 0 ≤ z → z < 2^64 →
         ∃ w, CoversUnder (siteStateSetting src) start (launchedAt b y n.root z) w ∧
           StoresFold (launchedAt b y n.root z) ∧ KeepsInputs (siteActs st acts) v w ∧
-          SitePoint row alive start (launchedAt b y n.root z) (FromLaunch (siteActs st acts) b out) w := by
-  obtain ⟨s, u, here, point, _⟩ := run_covered rules ordered sound run
+          SitePoint row alive start (launchedAt b y n.root z) (FromLaunch (siteActs st acts) b out) w ∧
+          ∀ n ∈ (siteActs st acts).nodes, n ∈ start.nodes := by
+  obtain ⟨s, u, here, point, _⟩ := run_covered rules ordered sound run nofun
   obtain rfl := Option.some.inj (look.symm.trans here)
   obtain ⟨v, entering, _, _⟩ := point.acts rules taken
   refine ⟨v, _, made_at ordered listed into (raw := header _ derive (siteActs st acts) (alone info)) ?_,
-    entering.measured.covered, fun y z fresh low high zero bound => ?_⟩
+    entering.measured.wf.wellFormed, entering.measured.covered, fun y z fresh low high zero bound => ?_⟩
   · change ((siteAt code derive e).map (fun st => siteActs st acts)).map _ = _
     rw [look]
     rfl
-  · obtain ⟨w, done, keeps⟩ := entering.launched rules range fresh low high zero bound
-    exact ⟨w, done.measured.covered, done.measured.stores, keeps, done⟩
+  · obtain ⟨w, done, keeps, sub⟩ := entering.launched rules range fresh low high zero bound
+    exact ⟨w, done.measured.covered, done.measured.stores, keeps, done, sub⟩
+
+/-! ## Two members from one launch -/
+
+/-- Every arrival of a member's own path is covered in the member's code, by
+a valuation that keeps what the member began with. -/
+theorem member_covered (rules : SiteRules src) {code : SrcCode (siteStateSetting src)}
+    {derive : SiteState src → Obligation → Bool} (ordered : SymCode.Ordered code)
+    (sound : DerivesSound (siteStateSetting src) derive) {row : List RowEntry} {alive : String → Prop} {id : ActId}
+    {m : Entered src} (look : siteAt code derive m.point = some m.state)
+    (enters : SitePoint row alive m.state m.at_ m.prior m.value) {p : SPt} {a : ArrivalAt (siteStateSetting src)}
+    {prior : SValuation → Prop} {loops : List (OpenLoop src)}
+    (run : RunFrom code derive row alive id (some m) p a prior loops) :
+    ∃ s v, siteAt code derive p = some s ∧ SitePoint row alive s a prior v ∧
+      (∀ n ∈ m.state.nodes, n ∈ s.nodes) ∧ KeepsInputs m.state m.value v := by
+  obtain ⟨s, v, found, point, open_⟩ := run_covered rules ordered sound run fun k eq => by
+    obtain rfl := Option.some.inj eq
+    exact ⟨look, enters⟩
+  obtain ⟨_, sub, keeps⟩ := open_.begun m rfl
+  exact ⟨s, v, found, point, sub, keeps⟩
+
+/-- What two members share. Each began with the nodes of `enter` and with the
+values `v` gives them; at any two states later on their paths, each node of
+`enter` has one content. The nodes only one member has are not compared. -/
+theorem members_share {enter : SiteState src} {v : SValuation} (wf : enter.WellFormed = true)
+    {m₁ m₂ : Entered src} {s₁ s₂ : SiteState src} {v₁ v₂ : SValuation}
+    (wf₁ : m₁.state.WellFormed = true) (wf₂ : m₂.state.WellFormed = true)
+    (ws₁ : s₁.WellFormed = true) (ws₂ : s₂.WellFormed = true)
+    (in₁ : ∀ n ∈ enter.nodes, n ∈ m₁.state.nodes) (in₂ : ∀ n ∈ enter.nodes, n ∈ m₂.state.nodes)
+    (from₁ : KeepsInputs enter v m₁.value) (from₂ : KeepsInputs enter v m₂.value)
+    (sub₁ : ∀ n ∈ m₁.state.nodes, n ∈ s₁.nodes) (sub₂ : ∀ n ∈ m₂.state.nodes, n ∈ s₂.nodes)
+    (kept₁ : KeepsInputs m₁.state m₁.value v₁) (kept₂ : KeepsInputs m₂.state m₂.value v₂) :
+    ∀ n ∈ enter.nodes, contentIn (evalAll _ v₁ s₁) n.name = contentIn (evalAll _ v₂ s₂) n.name := by
+  intro n hn
+  have one := Identities.keeps_trans from₁ (Identities.keeps_down wf wf₁ in₁ kept₁) n hn
+  have two := Identities.keeps_trans from₂ (Identities.keeps_down wf wf₂ in₂ kept₂) n hn
+  have up₁ := content_sub v₁ wf ws₁ (fun n hn => sub₁ n (in₁ n hn)) n hn
+  have up₂ := content_sub v₂ wf ws₂ (fun n hn => sub₂ n (in₂ n hn)) n hn
+  exact up₁.trans (one.symm.trans (two.trans up₂.symm))
 
 #print axioms run_covered
+#print axioms member_covered
+#print axioms members_share
 #print axioms statement_entries
 #print axioms iteration_entries
 
