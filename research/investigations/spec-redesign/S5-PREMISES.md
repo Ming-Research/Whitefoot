@@ -323,7 +323,7 @@ owners read their conclusions, and they take these.
 | #1910 | `AcceptedCodeFormed`, proved with the order of `srcCode`'s points (`SymCode.Ordered`), and `accepted_states` | none |
 | #1911 | `RowTakesActs` and `ClauseReadsAvailable` from their parts ([its record](LEAN-L8/1911.md)); the statement of `AcceptedOperationsDefined` | #1998 to #2001: the parts; #2002: `AcceptedOperationsDefined`; #2021: what they take of other sources |
 | #1998 | `ExpressionsTakeActs`, which gives `RowsTake.calls` | #1999, #2021 |
-| [#2224](S5-PREMISES/2224.md#joined-status), [#2416](S5-PREMISES/2416.md#joined-results) | `exchange_second_of_sources` and `exchanges_of_prefixes` connect the cuts and both writes conditionally. `ExchangeDescriptorWalk`, `ExchangeSourceFacts` and `ExchangeSecondTarget` remain open | #2080 event alignment, #2169 exchange equations, #2203 paths, #2257 selectors, #2259 prefix facts, #2263 parameter histories, descriptor operands and the holder and projection cases listed in the joined record |
+| [#2416](S5-PREMISES/2416.md#combined-proof) including [#2224](S5-PREMISES/2224.md#final-selector) | `exchange_second_of_sources` and `exchanges_of_prefixes` connect the cuts and both writes conditionally. `ExchangeDescriptorWalk`, `ExchangeSourceFacts` and `ExchangeSecondTarget` remain open | #2416 owns the operand, prefix and final exchange proofs for #2259. Check event alignment with #2080, type equations with #2169, paths with #2203, selectors with #2257, projections with #2228 and parameter histories with #2263 |
 | #1999 | `ReferencesSelect`, `WritesTakeActs` | #2021 |
 | #2000 | `FormsTakeActs` | #1998, #1999, #2021 |
 | #2001 | `SelectedReadsAvailable` | #1999: `ReferencesSelect` |
