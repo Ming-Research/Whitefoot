@@ -297,7 +297,15 @@ theorem declarations_fit (h : (reader g std).Accepts p) : (project g p).declarat
   have pass := (Bool.and_eq_true_iff.mp base).2
   unfold complete at pass
   rw [(projected h).1] at pass
-  exact (Bool.and_eq_true_iff.mp pass).2
+  exact (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp pass).2).1
+
+theorem references_fit (h : (reader g std).Accepts p) : (project g p).referencesFit = true := by
+  have base : (decide (p.stdRoot = std) && complete g p) = true :=
+    (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h.read).1).1
+  have pass := (Bool.and_eq_true_iff.mp base).2
+  unfold complete at pass
+  rw [(projected h).1] at pass
+  exact (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp pass).2).2
 
 theorem members_checked (h : (reader g std).Accepts p) :
     (project g p).memberFailures = some [] := by

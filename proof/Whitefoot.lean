@@ -774,6 +774,7 @@ public import Whitefoot.OwnProofs.NamedFrame
 public import Whitefoot.MemberReaders
 public import Whitefoot.MergedStates
 public import Whitefoot.SiteCells
+public import Whitefoot.BorrowRoots
 public import Whitefoot.SiteJudges
 public import Whitefoot.ReferenceFlow
 public import Whitefoot.ReferenceLedger
@@ -3098,6 +3099,8 @@ public import Whitefoot.ReadProgram.HostLookup
 public import Whitefoot.ReadProgram.Selected
 public import Whitefoot.ReadProgram.HostParameters
 public import Whitefoot.ReadProgram.DeclarationChecks
+public import Whitefoot.ReadProgram.ReferenceChecks
+public import Whitefoot.ReadProgram.ReferenceReading
 public import Whitefoot.ReadProgram.EncodedTypes
 public import Whitefoot.ReadProgram.LinkedSource
 public import Whitefoot.ReadProgram.SuppliedReading

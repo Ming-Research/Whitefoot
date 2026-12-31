@@ -52,7 +52,8 @@ def RecordBody.boundaryCalls (r : RecordBody) (i : Nat) (stmt : Modules.StmtW) :
   return (stmt.calls.zip kinds).filterMap fun (c, k) => if k == .boundary then some c else none
 
 /-- The call marker, the result list and the row that discards unused
-results determine how many bindings the call establishes. -/
+results determine how many bindings the call establishes. A call that is a
+member of a run ends with its return and establishes none. -/
 def destinations (ps : Points) (pt : SourcePt) (stmt : Modules.StmtW)
     (site : CallSite) : Nat :=
   match stmt.kind with
@@ -60,7 +61,9 @@ def destinations (ps : Points) (pt : SourcePt) (stmt : Modules.StmtW)
   | .call _ =>
     if site.starts then 0 else
     match ps.code.base.source.fn? site.callee with
-    | some g => if (ps.code.base.params.discarded pt g).isSome then g.results.length else 0
+    | some g =>
+      if ReadBodies.callMember ps.code.sites pt then 0 else
+      if (ps.code.base.params.discarded pt g).isSome then g.results.length else 0
     | none => 1
   | _ => 1
 

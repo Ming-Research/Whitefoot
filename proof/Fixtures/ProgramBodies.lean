@@ -78,7 +78,7 @@ fn main(a: Pair, b: Pair) -> result: unit pure {
 #guard ([leafCall true, leafCall false, writePair true, writePair false, fieldCall "b"].map
   fun p => (checks p, callVerdicts p)) ==
   [((true,false,[22]),some ["EFF-1"]),((true,false,[22]),some ["EFF-1"]),
-   ((false,false,[]),some []),((false,false,[]),some []),((true,false,[22]),some ["EFF-1"])]
+   ((true,true,[]),some []),((true,true,[]),some []),((true,false,[22]),some ["EFF-1"])]
 end ProgramReader
 
 namespace ProgramReader

@@ -728,6 +728,8 @@ import Fixtures.ProgramFileTypes
 import Fixtures.ProgramEntryPoints
 import Fixtures.ProgramRanges
 import Fixtures.ProgramWindows
+import Fixtures.ProgramBorrows
+import Fixtures.ProgramNested
 import Fixtures.RangeInterference
 import Fixtures.Review2391SecondSource
 import Fixtures.Review2391SecondVariants
