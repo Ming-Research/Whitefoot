@@ -1,6 +1,0 @@
-fn main() -> status: std::process::ExitStatus pure {
-  let v = array_filled::<u64, 8>(value: 0_u64);
-  let n = v[2_u64..6_u64].len;
-  let x = v[n];
-  return std::process::exit_status(code: 0_u8);
-}
