@@ -149,7 +149,7 @@ def why (r : Parallel) :=
   let prm := r.code.base.params
   let d := SiteTypes.read src
   let pair : SourceSite := { fn := "main", first := [0], count := 2 }
-  (d.table.isSome, d.ready "main", d.signatures.map (fun (n,sig) => (n, sig.params.map fun (x,t) => (x,kind t))),
+  (d.table.isSome, d.ready "main", d.signatures.map (fun (e : String × SiteSignature) => (e.1, e.2.params.map fun (x : String × MT) => (x.1,kind x.2))),
     prm.boundaries.isSome, pair.direct src, sitePermitted prm src pair,
     (src.fn? "main").toList.flatMap fun f => [0,1].map fun n =>
       let m : SoloMember := .statement [0] [n]
