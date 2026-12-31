@@ -102,6 +102,7 @@ end Probe
 LEAN
 cat > Fixtures.lean <<'LEAN'
 import Whitefoot
+def ordinary := (1 : Nat)
 #print axioms Probe.Field.altered
 #print axioms Probe.Family.altered
 #print axioms Probe.ClassField.altered
