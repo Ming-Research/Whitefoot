@@ -851,7 +851,7 @@ def EntryCallKeptAt [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c 
 execution that call `e` starts: each activation in use there (`InUse`) keeps
 its arguments (`ActivationKeepsArguments`), and the entry those of `e`
 (`EntryCallKeptAt`). -/
-structure ArgumentsStillSelectAt [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
+structure ArgumentsStillSelectAt [FrameNaming P] [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
     (r : Realization T P) (e : EntryCall T) (ms : Nat → Machine P) (p : Nat) : Prop where
   called : ∀ act, InUse c env ms p act → ActivationKeepsArguments c env prog r ms p act
   entry : EntryCallKeptAt c env prog r e ms p
