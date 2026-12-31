@@ -291,6 +291,53 @@ theorem Kind.admits_value {t : T} {h : Held} (admits : (Kind.value t).admits tc 
   | ref => exact admits.elim
   | range => exact admits.elim
 
+/-- TYPE rules: at a node chapter 9 dispatches at, the operand a row evaluates
+in a store is of its type, where what the row's reads give there is of the
+kinds of the node's accesses. The row's keys are compared only where the row is
+read as an operand and its continuation. -/
+theorem handsTyped_of {r : Realization T SourcePt} (rows : TypedRowsEnd)
+    (typed : SourceTyped x b.code tc pr bodies nodeOf fns r.site) (operand : r.operand = sourceOperand b.code)
+    {pt : SourcePt} {act : ActId} {reach : StrandReach} {store : Store} {fn : String} {i : Nat} {f : Fn T K}
+    {body : BodyView T} {t : T} (at_ : r.site pt = some (fn, i)) (named : fns.fn? fn = some f)
+    (hasBody : f.body = some body) (notExit : i ≠ body.normalExit) (notSink : i ≠ body.returnSink)
+    (dispatches : operandType (body.node i) = some t) (realized : NodeRealized b fns r f body pt act i)
+    {n j : Nat} {cx : Ctx T} {a : AState T} {node : Node T} (there : nodeOf pt = some (n, j))
+    (found : nodeAt? tc bodies pr n j = some (cx, a, node)) {flat : Tape T}
+    (keys : ∀ k, b.code.rowAt pt act = sourceOperand b.code pt act k → ∃ widths,
+      KeyExpansion pt act (Walk.sites (operandWalk x tc b.code pt) (nodeTape sourceWidths cx (x.runs n) a node))
+        (Row.keyInputs reach (b.code.rowAt pt act) store) (nodeTape sourceWidths cx (x.runs n) a node) flat widths)
+    (answers : RowAnswers tc reach (b.code.rowAt pt act) flat store) :
+    HandsTyped tc t (r.operand pt act) reach store := by
+  have walked := typed.operands pt n j cx a node fn i f body t there found at_ named hasBody notExit
+    notSink dispatches
+  have hands := (rows T x tc b.code pt act _ typed.sound typed.tables).2.2 (.value t) walked
+  have both : ∃ k₀, b.code.rowAt pt act = r.operand pt act k₀ ∧
+      ∀ why, (∀ k, execRow reach (r.operand pt act k) store [] = .stuck why) → ¬ L6Stuck why := by
+    unfold NodeRealized at realized
+    simp only [notExit, notSink, ↓reduceIte] at realized
+    cases shape : body.node i with
+    | matchOn t' arms hasElse =>
+      rw [shape] at realized
+      obtain ⟨sel, eq, evaluates, _⟩ := realized
+      exact ⟨sel, eq, fun why stuck => evaluates.stuck stuck⟩
+    | propagate g t' =>
+      rw [shape] at realized
+      obtain ⟨onOk, onErr, eq, evaluates, _⟩ := realized
+      exact ⟨_, eq, fun why stuck => evaluates.stuck fun k => stuck fun x => k x.2⟩
+    | call => rw [shape] at dispatches; cases dispatches
+    | ret => rw [shape] at dispatches; cases dispatches
+    | tail => rw [shape] at dispatches; cases dispatches
+    | other => rw [shape] at dispatches; cases dispatches
+  obtain ⟨k₀, eq, excluded⟩ := both
+  rw [operand] at eq
+  obtain ⟨_, expansion⟩ := keys k₀ eq
+  rw [eq] at answers expansion
+  rw [operand] at excluded ⊢
+  rcases hands k₀ _ _ _ _ expansion answers [] with ⟨⟨q, h⟩, admits, middle, events, passes⟩ | ⟨why, stuck⟩
+  · obtain ⟨v, rfl, fits⟩ := Kind.admits_value admits
+    exact .inl ⟨q, v, ⟨middle, events, passes⟩, fits⟩
+  · exact .inr ⟨why, excluded why stuck, stuck⟩
+
 /-- TYPE rules: the value a match or a forwarding construct dispatches on is
 of its operand's type, where the code realizes chapter 9's nodes. -/
 theorem valuesWellTyped_of {r : Realization T SourcePt} (rows : TypedRowsEnd)
@@ -304,39 +351,10 @@ theorem valuesWellTyped_of {r : Realization T SourcePt} (rows : TypedRowsEnd)
     | cons g fs => rw [hf] at head; cases head; exact ⟨fs, rfl⟩
   obtain ⟨_, _, reads, keys⟩ := reads
   obtain ⟨n, j, c, a, node, there, found, answers⟩ := (reads m s st fr fs reach running look live none' frames).1 run
-  have walked := typed.operands fr.point n j c a node fn i f body t there found at_ named hasBody notExit
-    notSink dispatches
-  have hands := (rows T x tc b.code fr.point fr.act _ typed.sound typed.tables).2.2 (.value t) walked
-  have node' := realizes.1 fr.point fr.act fn i f body at_ named hasBody
-  have both : ∃ k₀, Code.rowAt b fr.point fr.act = r.operand fr.point fr.act k₀ ∧
-      ∀ why, (∀ k, execRow st.reach (r.operand fr.point fr.act k) m.store [] = .stuck why) → ¬ L6Stuck why := by
-    unfold NodeRealized at node'
-    simp only [notExit, notSink, ↓reduceIte] at node'
-    cases shape : body.node i with
-    | matchOn t' arms hasElse =>
-      rw [shape] at node'
-      obtain ⟨sel, eq, evaluates, _⟩ := node'
-      exact ⟨sel, eq, fun why stuck => evaluates.stuck stuck⟩
-    | propagate g t' =>
-      rw [shape] at node'
-      obtain ⟨onOk, onErr, eq, evaluates, _⟩ := node'
-      exact ⟨_, eq, fun why stuck => evaluates.stuck fun k => stuck fun x => k x.2⟩
-    | call => rw [shape] at dispatches; cases dispatches
-    | ret => rw [shape] at dispatches; cases dispatches
-    | tail => rw [shape] at dispatches; cases dispatches
-    | other => rw [shape] at dispatches; cases dispatches
-  obtain ⟨k₀, eq, excluded⟩ := both
-  rw [operand] at eq
-  have aligned := ((keys m s st fr fs n j c a node reach running look live none' frames there found).1 run).2 k₀ eq
-  have expansion := aligned.expansion
-  change b.code.rowAt fr.point fr.act = _ at eq
-  change RowAnswers tc st.reach (b.code.rowAt fr.point fr.act) _ m.store at answers
-  rw [eq] at answers expansion
-  rw [operand] at excluded ⊢
-  rcases hands k₀ _ _ _ _ expansion answers [] with ⟨⟨q, h⟩, admits, middle, events, passes⟩ | ⟨why, stuck⟩
-  · obtain ⟨v, rfl, fits⟩ := Kind.admits_value admits
-    exact .inl ⟨q, v, ⟨middle, events, passes⟩, fits⟩
-  · exact .inr ⟨why, excluded why stuck, stuck⟩
+  exact handsTyped_of rows typed operand at_ named hasBody notExit notSink dispatches
+    (realizes.1 fr.point fr.act fn i f body at_ named hasBody) there found
+    (fun k eq => ⟨_, (((keys m s st fr fs n j c a node reach running look live none' frames there found).1 run).2
+      k eq).expansion⟩) answers
 
 end
 

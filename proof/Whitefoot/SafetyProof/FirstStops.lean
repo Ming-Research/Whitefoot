@@ -1,10 +1,15 @@
 module
 
+public import Whitefoot.CallProof.Progress
+public import Whitefoot.CellTypes
+public import Whitefoot.CodeProgress
 public import Whitefoot.ConcurrencyProof.SourceJoins
 public import Whitefoot.DescribeProof.Expressions.OperationRest
 public import Whitefoot.FormedRows.Arrival
+public import Whitefoot.OwnProofs.ReadsTyped
 public import Whitefoot.SafetyProof.Contexts
 public import Whitefoot.SafetyProof.FirstOperands
+public import Whitefoot.TypingProof
 
 /-! # Why a member's first row can stop
 
@@ -208,6 +213,19 @@ theorem FirstCut.operationStop (c : FirstCut w source start received env m b y k
 
 /-! ## The reasons of every other part -/
 
+/-- The member's strand and its frame stand in a machine the run reaches. -/
+theorem FirstCut.standing {row : Row SourcePt} (c : FirstCut w source start received env m b y k row) :
+    Reaches (R.started source start received) env (Machine.start (R.started source start received)) b ∧
+      c.child ∈ b.strands ∧ c.f ∈ c.child.frames :=
+  ⟨c.edge.reached.tail (s := .strand _) c.edge.step, List.mem_of_find?_eq_some c.lookup,
+    by rw [c.frames]; exact List.mem_cons_self⟩
+
+/-- A cut that stands outside is where the whole row stops. -/
+theorem FirstCut.stops (c : FirstCut w source start received env m b y k (.outside why)) :
+    execRow c.child.reach (Code.rowAt (R.started source start received) c.f.point c.f.act) b.store [] =
+      .stuck why :=
+  (CutRow.path_runs c.path).trans (by rw [execRow])
+
 /-- The parts whose judgments may still have to exclude a stop of the row.
 The grammar's reasons and those of contexts are excluded at every row the
 code leads to, and every reason has a part. -/
@@ -216,10 +234,7 @@ theorem FirstCut.outsideOwner (c : FirstCut w source start received env m b y k 
     (sites : SitesFormed (R.code source)) (permitted : SitesPermitted (R.code source)) :
     stuckOwner why = some .operations ∨ stuckOwner why = some .typing ∨ stuckOwner why = some .ownership ∨
       stuckOwner why = some .calls ∨ stuckOwner why = some .unmodeled := by
-  have reach : Reaches (R.started source start received) env (Machine.start (R.started source start received)) b :=
-    c.edge.reached.tail (s := .strand _) c.edge.step
-  have listed : c.child ∈ b.strands := List.mem_of_find?_eq_some c.lookup
-  have framed : c.f ∈ c.child.frames := by rw [c.frames]; exact List.mem_cons_self
+  obtain ⟨reach, listed, framed⟩ := c.standing
   have arrives : Arrives (R.started source start received) c.f.point :=
     (RowPoints.placed_reaches reach c.child listed).1 c.f framed
   have settle := siteCode_rowsSettle (c := R.started source start received) (sourceJudged accepts) sites
@@ -258,15 +273,13 @@ theorem FirstCut.stuckStep (c : FirstCut w source start received env m b y k (.o
   obtain ⟨st, _, found, _, done, mode, pending, _⟩ := c.edge.entry.ready
   cases Option.some.inj (c.lookup.symm.trans found)
   have live : b.ended = none := (c.edge.runningFrom c.lookup c.frames).2.1
-  have ran : execRow c.child.reach (Code.rowAt (R.started source start received) c.f.point c.f.act) b.store [] =
-      .stuck why := (CutRow.path_runs c.path).trans (by rw [execRow])
-  have row : ∀ st : Strand R.source.sig, st.frames = [c.f] → st.reach = c.child.reach →
+  have row : ∀ st : Strand SourcePt, st.frames = [c.f] → st.reach = c.child.reach →
       rowStep (R.started source start received) env b st = .stop (.stuck why) := by
     intro st frames reach
     unfold rowStep
     rw [frames]
     dsimp only
-    rw [reach, ran]
+    rw [reach, c.stops]
   simp only [stepStrand, live, c.lookup, done, room, pending, mode, Bool.false_eq_true, ↓reduceIte]
   exact row _ c.frames rfl
 
@@ -275,7 +288,90 @@ could take the step. -/
 theorem FirstCut.outsideModeled (c : FirstCut w source start received env m b y k (.outside why))
     (rows : RowPremises w source env start received) (room : b.exhausted env = false) :
     stuckOwner why ≠ some .unmodeled :=
-  rows.modeled b y why (c.edge.reached.tail (s := .strand _) c.edge.step) (c.stuckStep room)
+  rows.modeled b y why c.standing.1 (c.stuckStep room)
+
+/-! ## The reasons the types of the reads exclude -/
+
+/-- The accesses of the member's first node in chapter 7's view, and the row's
+reads as reads of them. It speaks of this row in the store the member begins
+with, and of no other step. `typed` is of each cut, so the value a later access
+finds is the one the earlier ones of the same row leave. -/
+structure FirstAccesses {row : Row SourcePt} (c : FirstCut w source start received env m b y k row) where
+  fn : Nat
+  j : Nat
+  cx : Ctx R.BodyTy
+  input : AState R.BodyTy
+  node : Node R.BodyTy
+  there : w.nodeOf c.f.point = some (fn, j)
+  found : nodeAt? (R.cells source) (R.bodies source) (R.answers source) fn j = some (cx, input, node)
+  accesses : List (SAccess R.BodyTy)
+  keys : ∃ widths, KeyExpansion c.f.point c.f.act
+    (Walk.sites (codeWalk w.types (R.cells source) (R.code source) c.f.point c.f.act)
+      (nodeTape sourceWidths cx (w.types.runs fn) input node))
+    (Row.keyInputs c.child.reach ((R.code source).rowAt c.f.point c.f.act) b.store)
+    (nodeTape sourceWidths cx (w.types.runs fn) input node) (tapeOf cx (w.types.runs fn) accesses) widths
+  operandKeys : ∀ next, (R.code source).rowAt c.f.point c.f.act =
+      sourceOperand (R.code source) c.f.point c.f.act next → ∃ widths, KeyExpansion c.f.point c.f.act
+    (Walk.sites (operandWalk w.types (R.cells source) (R.code source) c.f.point)
+      (nodeTape sourceWidths cx (w.types.runs fn) input node))
+    (Row.keyInputs c.child.reach ((R.code source).rowAt c.f.point c.f.act) b.store)
+    (nodeTape sourceWidths cx (w.types.runs fn) input node) (tapeOf cx (w.types.runs fn) accesses) widths
+  typed : ∀ {row' : Row SourcePt} {s : Store} {events : List RowEvent},
+    RowPrefix c.child.reach ((R.code source).rowAt c.f.point c.f.act) b.store row' s events →
+    ∀ {a : Access} {value : Option Held}, row'.attempt c.child.reach = .access a value →
+      ∃ sa, accesses[(RowEvent.accesses events).length]? = some sa ∧ a.kind = sa.kind ∧
+        (sa.kind ≠ .write → ∀ (holding : List ObjId) (h : Held), a.defined s holding = true →
+          s.get? a.place = some h → Kind.admitsAt (R.cells source) (accessKind cx (w.types.runs fn) sa) h)
+
+theorem FirstAccesses.answers {row : Row SourcePt} {c : FirstCut w source start received env m b y k row}
+    (d : FirstAccesses c) :
+    RowAnswers (R.cells source) c.child.reach ((R.code source).rowAt c.f.point c.f.act)
+      (tapeOf d.cx (w.types.runs d.fn) d.accesses) b.store :=
+  ReadsTyped.answers_of_cuts d.typed _ _ [] .entry
+
+/-- Where each read of the first row gives a value of its access's kind, the
+row stops for no reason of chapter 6. -/
+theorem FirstCut.outsideTyped (c : FirstCut w source start received env m b y k (.outside why))
+    (rows : RowPremises w source env start received) (d : FirstAccesses c) : stuckOwner why ≠ some .typing := by
+  obtain ⟨_, keys⟩ := d.keys
+  exact (typedRowsEnd R.BodyTy w.types (R.cells source) (R.code source) c.f.point c.f.act _ rows.typed.sound
+    rows.typed.tables).1 (rows.typed.rows c.f.point c.f.act d.fn d.j d.cx d.input d.node d.there d.found)
+    _ _ _ _ keys d.answers [] why c.stops
+
+/-- Nor for one of chapter 9. The layout is a fact of the code, so this asks
+nothing of the other steps of the run. -/
+theorem FirstCut.outsideCalls (c : FirstCut w source start received env m b y k (.outside why))
+    (rows : RowPremises w source env start received) (d : FirstAccesses c)
+    (laid : letI := R.bodyTypes source
+      CallProof.Laid (R.functions source) (R.started source start received) (w.realization source))
+    (cells : letI := R.bodyTypes source; CellsMatchTypes (R.cells source) w.variantOf w.okTag w.errTag) :
+    stuckOwner why ≠ some .calls := by
+  letI := R.bodyTypes source
+  intro owner
+  obtain ⟨reach, listed, framed⟩ := c.standing
+  obtain ⟨fn, at_, _⟩ := CallProof.chained_all (laid.chained reach c.child listed) c.f framed
+  have exact_ : TypeValuesExact (R.cells source) (w.realization source) := cells.exact
+  refine laid.row_typed exact_ at_ (reach := c.child.reach) (store := b.store)
+    (fun i fd body t site named has exit sink operand => ?_) c.stops (l6Stuck_of_owner owner)
+  exact handsTyped_of (b := R.started source start received) (r := w.realization source) typedRowsEnd rows.typed rfl
+    site named has exit sink operand (laid.nodes _ _ _ _ _ _ site named has) d.there d.found d.operandKeys d.answers
+
+/-- What is left is an operation's domain, a bound, or a return that gives a
+reference back. -/
+theorem FirstCut.outsideRemaining (c : FirstCut w source start received env m b y k (.outside why))
+    (accepts : R.Accepts source) (rows : RowPremises w source env start received)
+    (sites : SitesFormed (R.code source)) (permitted : SitesPermitted (R.code source))
+    (room : b.exhausted env = false) (d : FirstAccesses c)
+    (laid : letI := R.bodyTypes source
+      CallProof.Laid (R.functions source) (R.started source start received) (w.realization source))
+    (cells : letI := R.bodyTypes source; CellsMatchTypes (R.cells source) w.variantOf w.okTag w.errTag) :
+    stuckOwner why = some .operations ∨ stuckOwner why = some .ownership := by
+  rcases c.outsideOwner accepts rows sites permitted with owner | owner | owner | owner | owner
+  · exact .inl owner
+  · exact absurd owner (c.outsideTyped rows d)
+  · exact .inr owner
+  · exact absurd owner (c.outsideCalls rows d laid cells)
+  · exact absurd owner (c.outsideModeled rows room)
 
 end Kernel.MemberEntry
 
@@ -283,3 +379,6 @@ end Kernel.MemberEntry
 #print axioms Kernel.MemberEntry.FirstCut.operationStop
 #print axioms Kernel.MemberEntry.FirstCut.outsideOwner
 #print axioms Kernel.MemberEntry.FirstCut.outsideModeled
+#print axioms Kernel.MemberEntry.FirstCut.outsideTyped
+#print axioms Kernel.MemberEntry.FirstCut.outsideCalls
+#print axioms Kernel.MemberEntry.FirstCut.outsideRemaining

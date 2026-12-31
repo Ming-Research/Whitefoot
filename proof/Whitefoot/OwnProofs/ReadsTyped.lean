@@ -279,22 +279,18 @@ theorem tape_step [DecidableEq Ty] {c : Ctx Ty} {runs : String → Option Bool} 
   unfold tapeOf
   by_cases write : sa.kind = .write <;> simp [write]
 
-/-- From every cut on, what a row's reads give is of the kinds of its node's
-accesses from there on. -/
-theorem row_answers (d : RowPart C P Ty) (boundaries : PartBoundariesHold)
-    (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true) {runs : String → Option Bool}
-    (refs : RowKinded d runs) :
-    ∀ (row : Row P) (s : Store) (acc : List RowEvent),
-      RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row s acc →
-      RowAnswers d.R.tc d.st.reach row (tapeOf d.context runs
-        ((nodeAccesses d.widths d.context d.input d.node.evs).drop (RowEvent.accesses acc).length)) s := by
-  have each : ∀ {row : Row P} {s : Store} {acc : List RowEvent},
-      RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row s acc →
-      ∀ {a : Access} {value : Option Held}, row.attempt d.st.reach = .access a value →
-        ∃ sa, (nodeAccesses d.widths d.context d.input d.node.evs)[(RowEvent.accesses acc).length]? = some sa ∧
-        a.kind = sa.kind ∧ (sa.kind ≠ .write → ∀ (holding : List ObjId) (h : Held), a.defined s holding = true →
-          s.get? a.place = some h → Kind.admitsAt d.R.tc (accessKind d.context runs sa) h) :=
-    fun path => read_typed (d.cut path) boundaries named refs
+/-- What a row's reads give is of the kinds of a list of accesses, in order,
+from every cut on, where at each cut the next access is the list's next. The
+row and the store it starts from are any. -/
+theorem answers_of_cuts {tc : TypeCells Ty} {c : Ctx Ty} {runs : String → Option Bool} {accs : List (SAccess Ty)}
+    {r : StrandReach} {first : Row P} {store : Store}
+    (each : ∀ {row : Row P} {s : Store} {acc : List RowEvent}, RowPrefix r first store row s acc →
+      ∀ {a : Access} {value : Option Held}, row.attempt r = .access a value →
+        ∃ sa, accs[(RowEvent.accesses acc).length]? = some sa ∧ a.kind = sa.kind ∧
+          (sa.kind ≠ .write → ∀ (holding : List ObjId) (h : Held), a.defined s holding = true →
+            s.get? a.place = some h → Kind.admitsAt tc (accessKind c runs sa) h)) :
+    ∀ (row : Row P) (s : Store) (acc : List RowEvent), RowPrefix r first store row s acc →
+      RowAnswers tc r row (tapeOf c runs (accs.drop (RowEvent.accesses acc).length)) s := by
   intro row
   induction row with
   | read p k ih =>
@@ -304,7 +300,7 @@ theorem row_answers (d : RowPart C P Ty) (boundaries : PartBoundariesHold)
     rw [tape_step index, ite_eq_right reads, List.singleton_append]
     unfold RowAnswers
     intro h defined got
-    have move : RowAdvance d.st.reach (.read p k) s _ _ (k h) s := .read rfl defined got
+    have move : RowAdvance r (.read p k) s _ _ (k h) s := .read rfl defined got
     have rest := ih h s _ (path.step move)
     rw [count_step acc move] at rest
     exact ⟨typed reads _ h defined got, rest⟩
@@ -315,7 +311,7 @@ theorem row_answers (d : RowPart C P Ty) (boundaries : PartBoundariesHold)
     rw [tape_step index, ite_eq_right reads, List.singleton_append]
     unfold RowAnswers
     intro h t defined got put
-    have move : RowAdvance d.st.reach (.consume p k mark) s _ _ (k h) t := .consume rfl defined got put
+    have move : RowAdvance r (.consume p k mark) s _ _ (k h) t := .consume rfl defined got put
     have rest := ih h t _ (path.step move)
     rw [count_step acc move] at rest
     exact ⟨typed reads _ h defined got, rest⟩
@@ -326,7 +322,7 @@ theorem row_answers (d : RowPart C P Ty) (boundaries : PartBoundariesHold)
     rw [tape_step index, ite_eq_left writes, List.nil_append]
     unfold RowAnswers
     intro t defined put
-    have move : RowAdvance d.st.reach (.write p v next) s _ _ next t := .write rfl defined put
+    have move : RowAdvance r (.write p v next) s _ _ next t := .write rfl defined put
     have rest := ih t _ (path.step move)
     rw [count_step acc move] at rest
     exact rest
@@ -342,6 +338,17 @@ theorem row_answers (d : RowPart C P Ty) (boundaries : PartBoundariesHold)
     intro _ _ _
     unfold RowAnswers
     trivial
+
+/-- From every cut on, what a row's reads give is of the kinds of its node's
+accesses from there on. -/
+theorem row_answers (d : RowPart C P Ty) (boundaries : PartBoundariesHold)
+    (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true) {runs : String → Option Bool}
+    (refs : RowKinded d runs) :
+    ∀ (row : Row P) (s : Store) (acc : List RowEvent),
+      RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row s acc →
+      RowAnswers d.R.tc d.st.reach row (tapeOf d.context runs
+        ((nodeAccesses d.widths d.context d.input d.node.evs).drop (RowEvent.accesses acc).length)) s :=
+  answers_of_cuts fun path => read_typed (d.cut path) boundaries named refs
 
 /-! ## Guards -/
 

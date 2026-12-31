@@ -24,21 +24,18 @@ namespace CallProof
 variable {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] {prog : Prog T K} {c : C}
   {r : Realization T P} {env : Env} {tc : TypeCells T}
 
-/-- The row of a frame whose strand runs its row next gives no reason of
-chapter 9. -/
-theorem Laid.row_defined (h : Laid prog c r) (values : ValuesWellTyped tc c prog r env)
-    (exact_ : TypeValuesExact tc r) {m : Machine P} (reach : Reaches c env (Machine.start c) m) {s : StrandId}
-    {st : Strand P} (here : m.strand? s = some st)
-    (next : m.ended = none ∧ st.completed = false ∧ st.pending = []) (mode : st.mode = .run) {f : Frame P}
-    {fs : List (Frame P)} (frames : st.frames = f :: fs) {fn : String} (at_ : At prog r f.point fn) {why : String}
-    (stuck : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .stuck why) : ¬ L6Stuck why := by
+/-- A row at a point of the program gives no reason of chapter 9, where the
+value its dispatch is on has the operand's type in the store it runs in. -/
+theorem Laid.row_typed (h : Laid prog c r) (exact_ : TypeValuesExact tc r) {store : Store} {reach : StrandReach}
+    {f : Frame P} {fn : String} (at_ : At prog r f.point fn)
+    (typed : ∀ (i : Nat) (fd : Fn T K) (b : BodyView T) (t : T), r.site f.point = some (fn, i) →
+      prog.fn? fn = some fd → fd.body = some b → i ≠ b.normalExit → i ≠ b.returnSink →
+      operandType (b.node i) = some t → HandsTyped tc t (r.operand f.point f.act) reach store) {why : String}
+    (stuck : execRow reach (Code.rowAt c f.point f.act) store [] = .stuck why) : ¬ L6Stuck why := by
   cases at_ with
   | @node fd b i hf hb hs hi =>
     obtain ⟨ni, ok⟩ := h.node hf hb hi
     have real := h.nodes f.point f.act fn i fd b hs hf hb
-    have typed : ∀ t, i ≠ b.returnSink → operandType (b.node i) = some t →
-        HandsTyped tc t (r.operand f.point f.act) st.reach m.store := fun t ns operand =>
-      values m s st f fn i fd b t reach next.1 here next.2.1 next.2.2 mode (by rw [frames]; rfl) hs hf hb ni ns operand
     rcases row_reason (h.ends f.act hf hb hs hi) stuck with (other | ⟨_, t, arms, hasElse, node⟩ | ⟨_, how, t, node⟩) |
         other
     · exact other
@@ -46,20 +43,32 @@ theorem Laid.row_defined (h : Laid prog c r) (values : ValuesWellTyped tc c prog
       have ok : err2Check t arms hasElse = none := by simpa [nodeCheck] using ok
       rcases node_match real ni node with calm | ⟨ns, sel, row⟩
       · exact (row_reason calm stuck).elim id id
-      · exact matchDefined exact_ ok row (typed t ns (by rw [node]; rfl)) stuck
+      · exact matchDefined exact_ ok row (typed i fd b t hs hf hb ni ns (by rw [node]; rfl)) stuck
     · rw [node] at ok
       obtain ⟨good, bad, parts⟩ := forwards_parts ok
       rcases node_forward real ni node with calm | ⟨ns, onOk, onErr, row⟩
       · exact (row_reason calm stuck).elim id id
       · exact forwardingDefined (ev := r.operand f.point f.act) exact_ parts (forwards_one ok) row
-          (typed t ns (by rw [node]; rfl)) stuck
+          (typed i fd b t hs hf hb ni ns (by rw [node]; rfl)) stuck
     · exact other
   | ended e =>
     rw [(h.members.1 f.point fn e).2.2.2 f.act] at stuck
-    have stuck : (RowResult.ok m.store [] (.ret []) : RowResult P) = .stuck why := stuck
+    have stuck : (RowResult.ok store [] (.ret []) : RowResult P) = .stuck why := stuck
     cases stuck
   | @supplied fd hf hb host hs =>
     exact (row_reason ((h.supplied.2 fn fd hf hb host).2 f.point f.act hs) stuck).elim id id
+
+/-- The row of a frame whose strand runs its row next gives no reason of
+chapter 9. -/
+theorem Laid.row_defined (h : Laid prog c r) (values : ValuesWellTyped tc c prog r env)
+    (exact_ : TypeValuesExact tc r) {m : Machine P} (reach : Reaches c env (Machine.start c) m) {s : StrandId}
+    {st : Strand P} (here : m.strand? s = some st)
+    (next : m.ended = none ∧ st.completed = false ∧ st.pending = []) (mode : st.mode = .run) {f : Frame P}
+    {fs : List (Frame P)} (frames : st.frames = f :: fs) {fn : String} (at_ : At prog r f.point fn) {why : String}
+    (stuck : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .stuck why) : ¬ L6Stuck why :=
+  h.row_typed exact_ at_ (fun i fd b t hs hf hb ni ns operand =>
+    values m s st f fn i fd b t reach next.1 here next.2.1 next.2.2 mode (by rw [frames]; rfl) hs hf hb ni ns operand)
+    stuck
 
 /-- No strand is stuck for a reason of chapter 9, where each start with a
 destination enters a function that returns one value. -/
