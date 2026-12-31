@@ -189,7 +189,8 @@ theorem entry_frozen (agree : HandleTypeAgreement tc table number valid decision
 theorem chosen_lists (law : LawfulCells tc) (agree : HandleTypeAgreement tc table number valid decision)
     {ct : String → T} {ot : Nat → T} {H : CreationList T}
     (formed : (Code.entryStart (P := P) c).Formed)
-    (typed : StartTyped tc entry (Code.entryStart c) ct ot)
+    {constants : List (String × T × Owned)}
+    (typed : StartTyped tc entry constants (Code.entryStart c) ct ot)
     (types : EntryCreationTypes (Code.entryStart c) nodes ot H)
     (held : EntryHandleTypes tc (Code.entryStart c) H ct ot entry)
     (checked : ∀ i x, (Code.entryStart c).objects[i]? = some x → x.kind = .frozen →
@@ -216,8 +217,9 @@ theorem chosen_lists (law : LawfulCells tc) (agree : HandleTypeAgreement tc tabl
 derived walks. Nothing about those checks is added to StartFormed. -/
 theorem start_lists (law : LawfulCells tc) (agree : HandleTypeAgreement tc table number valid decision)
     {meets : (Nat → T) → Prop}
-    (formed : StartFormed tc entry (Code.entryStart (P := P) c) meets)
-    (source : ∃ ct ot H, StartTyped tc entry (Code.entryStart c) ct ot ∧ meets ot ∧
+    {constants : List (String × T × Owned)}
+    (formed : StartFormed tc entry (Code.entryStart (P := P) c) meets constants)
+    (source : ∃ ct ot H, StartTyped tc entry constants (Code.entryStart c) ct ot ∧ meets ot ∧
       EntryCreationTypes (Code.entryStart c) nodes ot H ∧
         EntryHandleTypes tc (Code.entryStart c) H ct ot entry ∧
         ∀ i x, (Code.entryStart c).objects[i]? = some x → x.kind = .frozen →

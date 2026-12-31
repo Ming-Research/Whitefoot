@@ -842,7 +842,7 @@ def Resume (c : C) (env : Env) (y : StrandId) (k : MemberKey)
 /-- `MemberJoinTransfers` as it was, over the old waiting and resume. -/
 def JoinTransfers : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
-    (T : Place → Owned → Prop) (m : Machine P), MemberFacts c env J V den T m →
+    (T : CellDomain) (m : Machine P), MemberFacts c env J V den T m →
     ∀ y k st b ids n, (y, k) ∈ m.members → k.taken = true → m.ended = none →
       Waiting c env m y k st b ids n → st.completed = false →
       waitingAtJoin m ids = none → TargetsProtected c env m y b →

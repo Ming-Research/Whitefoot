@@ -311,6 +311,15 @@ def keySet (tc : TypeCells T) : Walk T Unit := do
   | .value t => if tc.keySet t then pure () else outside "the selecting key set is malformed"
   | _ => outside "the selector must name a key set"
 
+/-- Segment boundaries have no scalar kind in the tape. Both the total
+element count and the initialized page length are words. -/
+def descriptor (tc : TypeCells T) (d : DescriptorBorrow) : Walk T (Kind T) := do
+  match d.selector with
+  | .segment => skip
+  | _ => word tc "a run endpoint that is no u64"
+  slot tc d.sub
+  pure (.run false)
+
 variable (x : SourceTypes T) (tc : TypeCells T) (prm : RowParams) (src : Source) (scope : List (String × String))
 
 /-- The place being walked, before any of its steps. The steps still
@@ -373,7 +382,14 @@ def atom : Nat → Tree → Walk T (Kind T)
             match referentHolder? b with
             | some holder => do place fuel holder; selected; pure .ref
             | none => outside "a length of a place that selects no entries"
-          | _ => do place fuel p; pure .ref
+          | _ =>
+            match descriptorBorrow? (prm.storage src) p with
+            | some d => do
+              place fuel d.base
+              if let some a := d.index then
+                if (← atom fuel a) != .value tc.word then outside "a subscript offset that is no u64"
+              descriptor tc d
+            | none => do place fuel p; pure .ref
     | [p] =>
       match measured? prm src p with
       | some (b, .constant n) => do place fuel b; wordOf tc n
@@ -701,10 +717,14 @@ def dispatch : Kind T → Walk T Unit
 /-- The evaluation of a match's scrutinee, then its dispatch. -/
 def matchOn (caller : String) (fuel : Nat) (e : Tree) : Walk T Unit :=
   match scrutineeThrough? e with
-  | some p => do
-    place x tc prm src scope fuel p
-    let κ ← next
-    dispatch κ
+  | some p =>
+    if (measured? prm src p).isSome then do
+      let κ ← expr x tc prm src scope fuel (dispatchedExpr e)
+      dispatch κ
+    else do
+      place x tc prm src scope fuel p
+      let κ ← next
+      dispatch κ
   | none => evalThen x tc prm src scope caller fuel e dispatch
 
 /-- A starting call's arguments [WAIT-3]. -/
@@ -1087,7 +1107,10 @@ def sourceOperand (code : SiteCode) (pt : SourcePt) (act : ActId)
     | some (isMatch, e) =>
       if pt'.phase = 0 then
         match if isMatch then scrutineeThrough? e else none with
-        | some p => withPlace prm src act pi.scope pi.fuel p fun q => .read q.place fun h => k (some q.place, h)
+        | some p =>
+          if (measured? prm src p).isSome then
+            withExpr prm src act pi.scope pi.fuel (dispatchedExpr e) fun h => k (none, h)
+          else withPlace prm src act pi.scope pi.fuel p fun q => .read q.place fun h => k (some q.place, h)
         | none => withExpr prm src act pi.scope pi.fuel e fun h => k (none, h)
       else takeOne (Place.binding act (hiddenName "result" pt'.pos)) (resultCopy prm src pt'.fn pi.stmt) fun h => k (none, h)
 
@@ -1104,7 +1127,9 @@ def operandWalk {T : Type} [DecidableEq T] (x : SourceTypes T) (tc : TypeCells T
     | some (isMatch, e) =>
       if pt'.phase = 0 then
         match if isMatch then scrutineeThrough? e else none with
-        | some p => do Walk.place x tc prm src pi.scope pi.fuel p; Walk.next
+        | some p =>
+          if (measured? prm src p).isSome then Walk.expr x tc prm src pi.scope pi.fuel (dispatchedExpr e)
+          else do Walk.place x tc prm src pi.scope pi.fuel p; Walk.next
         | none => Walk.expr x tc prm src pi.scope pi.fuel e
       else Walk.takeOne (resultCopy prm src pt'.fn pi.stmt)
 

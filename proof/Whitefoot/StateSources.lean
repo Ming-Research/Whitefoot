@@ -1208,10 +1208,10 @@ def atomicInvariant? (σ : StateSetting) (ty : σ.Ty) (value : String)
   guard (carriedFormed σ { consts := s.names } ty c)
   s.checkedValues σ { name := fun y => if y == binder then some value else none }
 
--- spec STATE-2 940ecf60246802cb
+-- spec STATE-2 333a951f2f75fcfe
 -- spec STATE-3 52421a05c886f5e5
-/-- The entry of an atomic statement's block, the statement's object's state
-being the root `root` of type `ty`: at each arrival the state is a root of
+/-- An atomic statement takes hold of its object, before its guard is evaluated,
+the object's state being the root `root` of type `ty`: at each arrival the state is a root of
 its own, `ver`, a version with no cases whose content the valuation gives,
 like a reference parameter's referent at entry, but known along no path: an
 ordinary root, compared whole with the store at each arrival, and no formal
@@ -1786,7 +1786,8 @@ def Act.formedIn {σ : StateSetting} (st : State σ) : Act σ → Bool
       | .interval mode _ _ (some parent) =>
         let ts := st.targetsOf st.nodes.length parent
         !ts.isEmpty && st.placesKnown parent && (st.tyOf (st.canon parent)).any (σ.sameTy ty) && ts.all fun t =>
-          t.root == root && t.path == path.canonical st.canon && t.capture.mode? == some mode
+          t.root == root && t.path == path.canonical st.canon && t.capture.mode? == some mode &&
+            t.cond.isEmpty && t.choice.isNone
       | _ => (st.formal? root).isNone || st.formalsRooted && ((st.projectionOf root).isNone || !path.isEmpty))
   | .refPart name ref path ty =>
     let targets := st.targetsOf st.nodes.length ref
@@ -1913,7 +1914,7 @@ def WellFormed (st : State σ) : Bool :=
     st.nodes.all (fun n => (σ.constant n.name).isNone) &&
     st.facts.all (fun f => st.readsValues f.stated && f.stated.scoped) &&
     ((st.nodeKinds && st.nodes.all readNamed && st.facts.all (fun f => st.routeReads f.route &&
-      (f.stated.stable && (f.route.isNone || f.source == .call || f.source == .join)))) &&
+      (f.stated.stable && (f.route.isNone || f.source == .call || f.source == .join || f.source == .row)))) &&
       (st.carried.all (fun c => c.rel.stable && st.readsValues (.rel c.rel)) &&
         noRepeat (st.known.map (·.1)) &&
         (st.aliases.all (fun a => !st.has a.1) &&

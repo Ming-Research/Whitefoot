@@ -289,7 +289,7 @@ def row : String := "+wrap"
 /-- Even a missing result and the right types do not suffice. The
 operand contents force the one pair at which the Domain is true. -/
 theorem inside_domain : ¬ SiteUndefined cx st v (.row "c" row ["a", "b"] u64) := by
-  rintro (⟨_, _, _, _, ws, eq, len, holds, _, outside⟩ | ⟨_, _, _, _, _, interval, _⟩)
+  rintro (⟨_, _, _, _, ws, eq, len, holds, _, outside⟩ | past | ⟨_, _, _, _, _, interval, _⟩)
   · cases eq
     rcases ws with _ | ⟨x, _ | ⟨y, rest⟩⟩
     · cases len
@@ -307,6 +307,7 @@ theorem inside_domain : ¬ SiteUndefined cx st v (.row "c" row ["a", "b"] u64) :
     cases right
     have bad := outside .addWrap [] (by decide +kernel) rfl
     exact absurd bad (by decide +kernel)
+  · exact past
   · cases interval
 
 end RowWithoutResult

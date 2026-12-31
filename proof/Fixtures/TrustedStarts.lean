@@ -71,7 +71,7 @@ theorem hiddenStart (b : Body Ty) (params : b.params = [])
 /-- At this root the path is empty, so only the table's agreement
 on the type itself is needed. Any earlier rejection also persists. -/
 theorem frozen_rejected {entry : Option (Body Ty)} {ct : String → Ty} {ot : Nat → Ty}
-    (typed : StartTyped actual entry (retained true) ct ot)
+    {constants : List (String × Ty × Owned)} (typed : StartTyped actual entry constants (retained true) ct ot)
     (table : TypeTable) (number : Ty → Nat) (loc : String) (xs : List Nat)
     (member : number (ot 1) ∈ xs)
     (self : number (ot 1) ∈ table.parts (number (ot 1)))
@@ -206,7 +206,7 @@ private def inspectRetained (hidden : Bool) : Bool := Id.run do
   let ms := traceFrom (siteCodeOf ⟨l.src, l.prm⟩) nullary.env input
   let some m := ms.head? | return false
   let some last := ms.getLast? | return false
-  return sourceEntry nullary l input m && last.ended == some (.owned (OwnFixture.u 0)) &&
+  return sourceEntry nullary l input m && last.ended == some [.owned (OwnFixture.u 0)] &&
     last.store.get? ⟨.frozen ([], if hidden then 1 else 0), []⟩ ==
       some (.owned (if hidden then .handle ([], 0) else OwnFixture.u 7))
 
@@ -625,7 +625,7 @@ private def popTrace (separate : Bool) := do
     (pair separate).args arrival
   let entryOK := valid "v" && valid "w" && apart && req == [true] && params && validDigest &&
     SafetyControls.writesChecked sig arrival && roots.length == 2
-  return (entryOK, ms.length, last.ended == some (Held.owned (OwnFixture.u 7)), stop,
+  return (entryOK, ms.length, last.ended == some [Held.owned (OwnFixture.u 7)], stop,
     last.store.get? first == none)
 
 #guard [nullary, test false, test true].all fun p =>

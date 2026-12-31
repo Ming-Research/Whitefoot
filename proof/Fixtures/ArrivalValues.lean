@@ -1,8 +1,10 @@
+import Whitefoot.ConcurrencyProof.PlainPoints
 import Fixtures.Examples
 import Fixtures.HeaderIdentities
 import Whitefoot.ArrivalValues
+import Fixtures.LaunchedRuns
+import Whitefoot.SafetyProof.SelectedLanding
 import Whitefoot.QueryReads
-import Whitefoot.SafetyProof.PrefixInduction
 import Whitefoot.WalkClosure
 
 /-! # Reading captured values at an arrival -/
@@ -10,38 +12,6 @@ import Whitefoot.WalkClosure
 namespace Kernel.ArrivalValues
 
 open ReadyArrivalsProof
-
-/-- The ordinal of a turn on a given execution can be recovered from
-its machine. This makes no uniqueness claim about histories. -/
-theorem oneRun {C P : Type} [Code C P] {c : C} {env : Env} {ms : Nat → Machine P} {n : Nat}
-    (run : RunTo c env ms n) (v : Nat → Frame P → Valuation) :
-    ∃ val : Machine P → Frame P → Valuation, ∀ i ≤ n, val (ms i) = v i := by
-  classical
-  have inc : ∀ i < n, (ms i).taken < (ms (i + 1)).taken := by
-    intro i hi
-    obtain ⟨s, step⟩ := run.2 i hi
-    have earlier : RunTo c env ms i := ⟨run.1, fun j hj => run.2 j (Nat.lt_trans hj hi)⟩
-    exact StrandSteps.taken_lt (execution_reaches (PrefixInduction.actual earlier) _ _ (fromStart_last _ _)) step
-  have grows : ∀ j ≤ n, ∀ i < j, (ms i).taken < (ms j).taken := by
-    intro j
-    induction j with
-    | zero => intro _ i hi; omega
-    | succ j ih =>
-      intro hj i hi
-      have lt := inc j hj
-      rcases Nat.lt_or_eq_of_le (Nat.le_of_lt_succ hi) with h | rfl
-      · exact Nat.lt_trans (ih (by omega) i h) lt
-      · exact lt
-  refine ⟨fun m => v (Classical.epsilon fun j => j ≤ n ∧ ms j = m), ?_⟩
-  intro i hi
-  have unique : ∀ j, j ≤ n ∧ ms j = ms i → j = i := by
-    rintro j ⟨hj, eq⟩
-    rcases Nat.lt_trichotomy j i with h | h | h
-    · exact False.elim ((Nat.ne_of_lt (grows i hi j h)) (congrArg Machine.taken eq))
-    · exact h
-    · exact False.elim ((Nat.ne_of_lt (grows j hj i h)) (congrArg Machine.taken eq.symm))
-  have ex : ∃ j, j ≤ n ∧ ms j = ms i := ⟨i, hi, rfl⟩
-  exact congrArg v (unique _ (Classical.epsilon_spec ex))
 
 /-- The established ownership interface can consume the rows and
 transports on just the steps that were taken. -/
@@ -57,7 +27,6 @@ theorem onRun {C P T : Type} [Code C P] [DecidableEq T] {R : Realized C P T}
     exact rows i hi
   · rintro _ src _ ⟨i, hi, rfl, rfl, step⟩
     exact edges i hi src step
-
 open Probe
 
 /-- Two different predecessors even with no overlap. The child's
@@ -79,6 +48,46 @@ def sameEnd : Option Bool := do
 
 #guard sameEnd == some true
 #guard (walk [[], []]).map (·.trace.size) != (walk [[], [0]]).map (·.trace.size)
+
+private def order (parentFirst : Bool) : Nat → StrandId
+  | 0 => []
+  | 1 => if parentFirst then [] else [0]
+  | _ => if parentFirst then [0] else []
+
+private def turn (first : Bool) (i : Nat) : Machine Pt :=
+  (walk ((List.range i).map (order first))).getD (Machine.start fork)
+
+private theorem scheduled (first : Bool) :
+    SelectedPrefix fork {} (turn first) (fun i => .strand (order first i)) 3 := by
+  refine ⟨rfl, fun i lt => ?_⟩
+  have cases' : i = 0 ∨ i = 1 ∨ i = 2 := by omega
+  rcases cases' with rfl | rfl | rfl <;> cases first <;> rfl
+
+/-- Use the earlier trace size as a test value, without claiming that
+the script captures it. Giving both final turns the same new value
+must not change what a cut of either history reads. -/
+theorem retained (first : Bool) :
+    ∃ v : Machine Pt → Frame Pt → Valuation,
+      v (Machine.start fork) = (fun _ _ => (turn first 0).trace.size) ∧
+      (∀ f x, v (turn first 2) f x = (turn first 2).trace.size) ∧
+      (∀ f x, v (turn first 3) f x = 0) ∧
+      (∀ f x, v (turn first 2) f x ≠ (turn (!first) 2).trace.size) := by
+  have path := scheduled first
+  have earlier := path.cut (k := 2) (by decide)
+  have initial := earlier.cut (k := 0) (by decide)
+  obtain ⟨old, saved⟩ := oneRun earlier.run (fun i _ _ => (turn first i).trace.size)
+  obtain ⟨v, same, last⟩ := extendValues (earlier.extend (path.taken 2 (by decide))) old (fun _ _ => 0)
+  have kept := (same 2 (by decide)).trans (saved 2 (by decide))
+  have start := (same 0 (by decide)).trans (saved 0 (by decide))
+  refine ⟨v, ?_, ?_, ?_, ?_⟩
+  · rw [← initial.start]; exact start
+  · rw [kept]; exact fun _ _ => rfl
+  · rw [last]; exact fun _ _ => rfl
+  · rw [kept]
+    intro f x
+    change (turn first 2).trace.size ≠ (turn (!first) 2).trace.size
+    cases first <;> decide +kernel
+
 
 def a : ActId := ([], 0)
 def xs := Place.binding a "xs"
@@ -238,5 +247,71 @@ open HeaderIdentity in
 #guard answer Element.head (.le Element.subscript Element.subscript) &&
   (Query.le Element.subscript Element.subscript : Query String).holds OwnFixture.cells
     (changeKeys (values 0)) (store 0) a
+
+/-- Even in-order execution can launch a group. -/
+example : (∀ m, Reaches ParallelCaseRealizes.code {} (Machine.start ParallelCaseRealizes.code) m →
+    NoneTaken m) ∧ ¬ LaunchesNone ParallelCaseRealizes.code {} :=
+  ⟨LaunchedRuns.case_inOrder.1, LaunchedRuns.case_launches⟩
+
+/-- Every predecessor edge in the ownership run must be the indexed edge. -/
+example {C P T : Type} [Code C P] {R : Realized C P T} {ms : Nat → Machine P}
+    {ss : Nat → StepSource} {n : Nat} (path : SelectedPrefix R.code R.env ms ss n)
+    {u v : Machine P} {src : StepSource} (edge : (R.selected ms ss n).Crossed (ms n) u src v) :
+    SelectedPrefix.Edge ms ss n u src v :=
+  Realized.Selected.crossed path (Nat.le_refl _) edge
+
+example (first : Bool) :
+    ¬ SelectedPrefix.Edge (turn first) (fun i => .strand (order first i)) 3
+      (turn first 2) (.strand (order (!first) 2)) (turn first 3) := by
+  rintro ⟨j, lt, eq, src, _⟩
+  have same := ArrivalValues.index_eq (scheduled first).run (i := 2) (by decide) (Nat.le_of_lt lt) eq.symm
+  subst j
+  cases first <;> cases src
+
+/-- The provider supplies rows and captures on this schedule only. -/
+example {C P T : Type} [Code C P] [PointReading P] [DecidableEq T] {Q : Realized C P T}
+    {ms : Nat → Machine P} {ss : Nat → StepSource} {n : Nat}
+    (path : SelectedPrefix Q.code Q.env ms ss n) (free : Q.MemberFree)
+    (checks : Q.run.Static)
+    (constants : constantsHeld Q.tc Q.prog (Machine.start Q.code).store = true)
+    (turns : ∀ i < n, Q.TurnInputs (ms i))
+    (kept : ∀ i < n, CapturesKeptOn Q.code Q.env Q.tc Q.pr Q.prog Q.nodeOf Q.val (ms i) (ms (i+1)) (ss i))
+    (entries : ∀ i < n, Q.run.EntryNodes (ms (i+1))) :
+    ∀ i ≤ n, (Q.selected ms ss i).Arrival (ms i) := by
+  have inputs : Q.InputsOn ms ss n := ⟨path, free, checks, constants, turns, kept, entries⟩
+  exact fun i le => (inputs.cut le).arrival (Nat.le_refl i)
+
+#print axioms Kernel.PlainPoints.overlap_unrealized
+#print axioms Kernel.Realized.Selected.crossed_iff
+#print axioms Kernel.Realized.InputsOn.frame
+
+end Kernel.ArrivalValues
+
+namespace Kernel.ArrivalValues
+open PrefixInduction ReadyArrivalsProof DescribeProof
+
+theorem reader {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram} {env : Env}
+    {start : EntryStart} {received : start.Formed} {ms : Nat → Machine SourcePt} {ss : Nat → StepSource}
+    {n : Nat} (static : StaticPremises w permits src env start received)
+    (inputs : (w.realized src env start received).InputsOn ms ss n)
+    (ranges : ∀ i, i ≤ n → ∀ p h, (ms i).store.get? p = some h → h.counted) :
+    (∀ s act made earlier g strand store events c,
+      CallRow R src (prior ms n) s act made earlier g strand store events c → R.InSource src g.point) ∧
+    (∀ u ∈ ms n :: prior ms n, ∀ p x, u.store.get? p = some x → x.counted) ∧
+    (∀ m xs, (m :: xs) <:+ ms n :: prior ms n → HandlesCountedIn m) := by
+  have land : LandsOn w permits src env start received ms ss n := ⟨static, inputs, ranges⟩
+  exact ⟨land.source, land.stored, fun _ _ sub => land.handles sub⟩
+
+#print axioms Kernel.Realized.InputsOn.normalReturn
+#print axioms Kernel.Realized.InputsOn.delivery
+#print axioms Kernel.Realized.InputsOn.releases
+#print axioms Kernel.Realized.InputsOn.dropClean
+#print axioms Kernel.terminalHandles
+#print axioms Kernel.SeqRun.releaseStopsExcluded
+#print axioms Kernel.ArrivalValues.reader
+#print axioms Kernel.Witness.jointOn
+#print axioms Kernel.Witness.extendJoint
+#print axioms Kernel.Realized.InputsOn.otherEffects
+#print axioms Kernel.Realized.InputsOn.extendValues
 
 end Kernel.ArrivalValues

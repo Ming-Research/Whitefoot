@@ -1,3 +1,4 @@
+import Whitefoot.LaunchSteps
 import Whitefoot.CertProofs
 import Fixtures.Certificates
 
@@ -552,5 +553,126 @@ def impossibleAt (i j : Term) : Bool :=
 #guard impossibleAt (l64 0) (v "first")
 #guard !impossibleAt (v "other") (l64 0)
 #guard !impossibleAt (v "first") (l64 1)
+
+/- Only the second step survives. The first comparison is false in every
+frame, and the derivation here has no soundness premise for other steps. -/
+private def comparisons : List ProofUse :=
+  [.cmp .lt (l64 1) (l64 0), .cmp .lt (l64 0) (l64 1)]
+
+private def formedComparisons : List FormedStep :=
+  [.of 0 (rel .lt (l64 1) (l64 0)), .of 1 (rel .lt (l64 0) (l64 1))]
+
+private def surviving := formedComparisons.filter (fun s => s.index == 1)
+
+example (f : RelFrame cs) : Holds cs f (rel .lt (l64 0) (l64 1)) := by
+  have form : formSteps toyC sc comparisons = .ok formedComparisons := by rfl
+  have subset : ∀ s ∈ surviving, s ∈ formedComparisons :=
+    fun _ h => (List.mem_filter.mp h).1
+  let st : Toy := { derives := fun _ => true }
+  have derived : deriveSteps toyC st surviving = .ok [rel .lt (l64 0) (l64 1)] := by rfl
+  refine cert_steps_of_subset toyC sc st f form subset derived ?_ _ (List.mem_singleton_self _)
+  intro s hs
+  change s ∈ [FormedStep.of 1 (rel .lt (l64 0) (l64 1))] at hs
+  obtain rfl := List.mem_singleton.mp hs
+  constructor
+  · intro _ _ _ h
+    cases h
+  · intro _ _
+    rfl
+  · intro _ _ _ h
+    cases h
+
+example (f : RelFrame cs) : ¬ Holds cs f (rel .lt (l64 1) (l64 0)) := by
+  change ¬ (some false : Option Bool) = some true
+  decide
+
+section Access
+
+open RelProbe (fr setting u)
+
+private def lower : Stated := rel .lt (v "i") (v "j")
+
+private def extra := RelProbe.entryOf "unrelated" u64 (.owned (u 0))
+
+example : Holds setting { fr with roots := extra :: fr.roots } lower := by
+  refine CertifiedAt.stepsAtAccess fr (extra :: fr.roots) (rels := [lower]) ?_ ?_ lower (by simp)
+  · intro q h
+    obtain rfl := List.mem_singleton.mp h
+    rfl
+  · intro q h
+    obtain rfl := List.mem_singleton.mp h
+    refine ⟨rfl, ?_⟩
+    intro x hx
+    change x ∈ ["i", "j"] at hx
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
+    rcases hx with rfl | rfl <;> rfl
+
+/-- A later binding can shadow the lower iteration. -/
+example : ¬ Holds setting { fr with roots := RelProbe.entryOf "i" u64 (.owned (u 5)) :: fr.roots } lower := by
+  change ¬ (some false : Option Bool) = some true
+  decide
+
+end Access
+
+section Product
+
+-- The product table uses a state node. Only p is a frame binding.
+private def productState : State secondCaseStateSetting :=
+  boundTo (({} : State secondCaseStateSetting).addNode "%binder" (.val .own)
+    (.owned (.int 64 false))) "p" "%binder"
+
+private def productSetting : CertSetting cs toyD := { toyC with same := fun _ => sameValue productState }
+private def productTable : Toy := { products := [(v "words", v "%binder", v "product")] }
+private def productFrame (z : Int) := CertProbe.frameOf [("words", 3), ("p", 2), ("product", z)]
+
+example : ¬ FoldAt productSetting productTable (productFrame 6) := by
+  intro all
+  have bad := all.2 (v "p") (v "%binder") rfl
+  change (some (.int 2) : Option Val) = none at bad
+  cases bad
+
+example : scaleTerm productSetting productTable "words" (v "p") = .ok (v "product") := by rfl
+
+example : FoldInputs productSetting productTable (productFrame 6) "words" (v "p") := by
+  intro t used r found z x hz hx
+  change t = v "p" ∧ _ at used
+  obtain ⟨rfl, _⟩ := used
+  change some (v "product") = some r at found
+  cases found
+  change (some 3 : Option Int) = some z at hz
+  change (some 2 : Option Int) = some x at hx
+  cases hz
+  cases hx
+  rfl
+
+example : ¬ FoldInputs productSetting productTable (productFrame 7) "words" (v "p") := by
+  intro folds
+  have bad := folds (v "p") ⟨rfl, rfl⟩ (v "product") rfl 3 2 rfl rfl
+  change (some 7 : Option Int) = some 6 at bad
+  cases bad
+
+end Product
+
+section Selection
+
+variable {σ : StateSetting} {st : State σ} {f : RelFrame σ.toRelSetting}
+  {skip use later : LaunchRange} {arg : Term} {args : List Term} {out : Stated}
+  {pick : LaunchRange → Option Stated}
+
+/-- Neither an earlier miss nor a later duplicate needs any sources. -/
+example (miss : pick skip = none) (hit : pick use = some out)
+    (inputs : LaunchRange.RangeInputs st f arg args use) :
+    LaunchRange.SelectedInputs st f arg args [skip, use, later] pick := by
+  intro h chosen
+  simp [List.find?, miss, hit] at chosen
+  cases chosen
+  exact inputs
+
+example (hit : pick use = some out) (missing : ¬ LaunchRange.BoundReads σ f use) :
+    ¬ LaunchRange.SelectedInputs st f arg args [use, later] pick := by
+  intro inputs
+  exact missing (inputs use (by simp [List.find?, hit])).1
+
+end Selection
 
 end CertTesting

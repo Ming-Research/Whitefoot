@@ -39,7 +39,7 @@ theorem argument_act_cases {act : Act σ} (h : argumentAct act = true) :
       | consumed => exact .inl ⟨root, ver, rfl⟩
       | value x => simp [argumentAct] at h
       | effect => simp [argumentAct] at h
-  | lit | read | readThrough | measureAt | measureThrough | lengthOf | form | formRange | refPart | slice | entries =>
+  | own | lit | read | readThrough | measureAt | measureThrough | lengthOf | form | formRange | refPart | slice | entries =>
     exact .inr ⟨rfl, fun st v a b => ⟨rfl, fun t => And.left t⟩⟩
   | _ => simp [argumentAct] at h
 
@@ -116,20 +116,19 @@ theorem taken_sparing {h : Held} : ∀ {acts : List (Act σ)} {st : State σ} {a
     exact .nil _ _ _
   | act :: acts, st, a, b, prior, out, evals, formed, spare, taken => by
     obtain ⟨one, rest⟩ := formed_cons formed
-    cases taken with
-    | cons _ _ _ _ a' _ _ _ here later =>
-      refine .cons st act acts a a' b prior (FromAct st act a a' prior) out ?_
-        (.cons st act [] a a' a' prior _ here (.nil _ _ _))
-        (taken_sparing (fun x mem => evals x (List.mem_cons_of_mem _ mem)) rest ?_ later)
-      · intro v holds covers ev ends
-        rcases argument_act_cases (evals act List.mem_cons_self) with ⟨root, ver, rfl⟩ | ⟨_, keeps⟩
-        · obtain ⟨p, at_, rfl⟩ := move_ends one ends
-          exact spare v holds covers root ver p List.mem_cons_self (by rw [← covers.2.1]; exact at_)
-        · rw [(keeps st v a a).1] at ends
-          cases ends
-      · rintro w ⟨v, batch, holds, covers, _, took, _⟩ _
-        exact (spare v holds covers).later
-          (operand_act_place (evals act List.mem_cons_self) one took (show v.place = a.place from covers.2.1))
+    obtain ⟨a', mid, head, later⟩ := FormsProof.taken_split [act] (ys := acts) taken
+    refine .cons st act acts a a' b prior mid out ?_ head
+      (taken_sparing (fun x mem => evals x (List.mem_cons_of_mem _ mem)) rest ?_ later)
+    · intro v holds covers ev ends
+      rcases argument_act_cases (evals act List.mem_cons_self) with ⟨root, ver, rfl⟩ | ⟨_, keeps⟩
+      · obtain ⟨p, at_, rfl⟩ := move_ends one ends
+        exact spare v holds covers root ver p List.mem_cons_self (by rw [← covers.2.1]; exact at_)
+      · rw [(keeps st v a a).1] at ends
+        cases ends
+    · intro w admitted _
+      obtain ⟨v, batch, holds, covers, _, took, _⟩ := FormsProof.from_one head w admitted
+      exact (spare v holds covers).later
+        (operand_act_place (evals act List.mem_cons_self) one took (show v.place = a.place from covers.2.1))
 
 /-! ## A reference an act of the statement made -/
 
@@ -231,6 +230,18 @@ theorem taken_from {acts : List (Act σ)} {st : State σ} {a b : ArrivalAt σ} {
   | cons _ _ _ _ _ _ _ _ _ _ ih =>
     obtain ⟨_, v, _, holds, _⟩ := ih some_
     exact ⟨v, holds⟩
+  | known _ _ _ _ _ _ _ _ _ _ _ _ _ ih =>
+    obtain ⟨_, ⟨v, _, holds, _⟩, _⟩ := ih some_
+    exact ⟨v, holds⟩
+
+/-- An act that led to some valuation was taken from a covered one. -/
+theorem one_covered {st : State σ} {act : Act σ} {a b : ArrivalAt σ} {prior out : SValuation → Prop}
+    (taken : ActsTaken σ st [act] a b prior out) (some_ : ∃ v, out v) :
+    ∃ v, ∃ batch : List (String × Option Held), prior v ∧ CoversUnder σ st a v ∧
+      (∀ n ∈ st.nodes, batch.lookup n.name = none) ∧ ActTaken σ st (v.supply batch) a b act := by
+  obtain ⟨w, admitted⟩ := some_
+  obtain ⟨v, batch, holds, covers, fresh, took, _⟩ := FormsProof.from_one taken w admitted
+  exact ⟨v, batch, holds, covers, fresh, took⟩
 
 /-- Another root keeps its version where a whole binding is moved. -/
 theorem move_rootVer (st : State σ) {root r ver : String} (ne : r ≠ root) :
@@ -263,29 +274,28 @@ theorem operands_back {q : Place} {h : Held} : ∀ {acts : List (Act σ)} {st : 
     exact stored
   | act :: acts, st, a, b, prior, out, evals, formed, taken, some_, whole, stored => by
     obtain ⟨one, rest⟩ := formed_cons formed
-    cases taken with
-    | cons _ _ _ _ a' _ _ _ here later =>
-      obtain ⟨_, v, batch, _, covers, _, took, _⟩ := taken_from later some_
-      have same : v.place = a.place := covers.2.1
-      have places := operand_act_place (evals act List.mem_cons_self) one took same
-      have stored := operands_back (fun x mem => evals x (List.mem_cons_of_mem _ mem)) rest later some_
-        (fun root ver p mem at_ => whole root ver p (List.mem_cons_of_mem _ mem) (by rw [← places]; exact at_)) stored
-      rcases argument_act_cases (evals act List.mem_cons_self) with ⟨moved, ver, rfl⟩ | ⟨_, keeps⟩
-      · obtain ⟨p, there, put, _⟩ := move_taken one took same
-        by_cases eq : p.root = q.root
-        · exfalso
-          obtain ⟨r, path⟩ := p
-          obtain rfl : path = [] := whole moved ver _ List.mem_cons_self there
-          have after : a.store.setRoot r none = a'.store := Option.some.inj put
-          have eq : r = q.root := eq
-          have gone : a'.store.root? q.root = none := by
-            rw [← after, ← eq]
-            exact Store.root?_setRoot_self _ _ _
-          rw [FrameStep.get?_of_root?_none gone] at stored
-          cases stored
-        · exact (get?_put_apart put (ov_overlaps_of_root eq)).symm.trans stored
-      · rw [← (keeps st _ a a').2 took]
-        exact stored
+    obtain ⟨a', mid, head, later⟩ := FormsProof.taken_split [act] (ys := acts) taken
+    obtain ⟨v, batch, _, covers, _, took⟩ := one_covered head (taken_from later some_)
+    have same : v.place = a.place := covers.2.1
+    have places := operand_act_place (evals act List.mem_cons_self) one took same
+    have stored := operands_back (fun x mem => evals x (List.mem_cons_of_mem _ mem)) rest later some_
+      (fun root ver p mem at_ => whole root ver p (List.mem_cons_of_mem _ mem) (by rw [← places]; exact at_)) stored
+    rcases argument_act_cases (evals act List.mem_cons_self) with ⟨moved, ver, rfl⟩ | ⟨_, keeps⟩
+    · obtain ⟨p, there, put, _⟩ := move_taken one took same
+      by_cases eq : p.root = q.root
+      · exfalso
+        obtain ⟨r, path⟩ := p
+        obtain rfl : path = [] := whole moved ver _ List.mem_cons_self there
+        have after : a.store.setRoot r none = a'.store := Option.some.inj put
+        have eq : r = q.root := eq
+        have gone : a'.store.root? q.root = none := by
+          rw [← after, ← eq]
+          exact Store.root?_setRoot_self _ _ _
+        rw [FrameStep.get?_of_root?_none gone] at stored
+        cases stored
+      · exact (get?_put_apart put (ov_overlaps_of_root eq)).symm.trans stored
+    · rw [← (keeps st _ a a').2 took]
+      exact stored
 
 /-- A binding that holds a reference keeps it, valid, while the acts of an
 evaluation move only bindings that the reference has nothing in, and not it. -/
@@ -302,43 +312,42 @@ theorem holder_kept (laws : StateLaws σ) {r : String} {q : Place} {h : Held} :
     exact ⟨rfl, stored, valid, rfl⟩
   | act :: acts, st, a, c, prior, out, w, formed, evals, taken, some_, root, at_, stored, refers, valid, spare, own => by
     obtain ⟨one, rest⟩ := formed_cons formed
-    cases taken with
-    | cons _ _ _ _ a' _ _ _ here later =>
-      obtain ⟨_, v, batch, holds, covers, _, took, _⟩ := taken_from later some_
-      have places := operand_act_place (evals act List.mem_cons_self) one took
-        (show v.place = a.place from covers.2.1)
-      have step : a'.store.get? q = some h ∧ σ.refValid a'.history q.root = true ∧
-          (st.perform act).rootVer r = st.rootVer r := by
-        rcases argument_act_cases (evals act List.mem_cons_self) with ⟨moved, ver, rfl⟩ | ⟨quiet, keeps⟩
-        · obtain ⟨p, there, put, _, after⟩ := move_taken one took (show v.place = a.place from covers.2.1)
-          have ne : p.root ≠ q.root := own moved ver p List.mem_cons_self there
-          have other : r ≠ moved := by
-            rintro rfl
-            rw [at_] at there
-            exact ne (congrArg Place.root (Option.some.inj there)).symm
-          refine ⟨(get?_put_apart put (ov_overlaps_of_root ne)).trans stored, ?_, move_rootVer st other⟩
-          obtain ⟨ver', isVer⟩ := Option.isSome_iff_exists.1 root
-          have mem : (r, ver') ∈ st.roots := mem_of_lookup _ isVer
-          unfold historyAfter validAfter at after
-          have each := List.all_eq_true.1 (Bool.and_eq_true_iff.1 after).1 (r, ver') mem
-          simp only [at_, Option.all_some, stored] at each
-          have skip : (q == p) = false := by
-            rw [beq_eq_false_iff_ne]
-            exact fun eq => ne (by rw [eq])
-          have some_ : h.targets.isNone = false := by
-            cases is : h.targets with
-            | none => rw [is] at refers; cases refers
-            | some _ => rfl
-          rw [skip, some_, Bool.false_or, Bool.false_or, beq_iff_eq] at each
-          rw [each]
-          simp [valid, spare moved ver p List.mem_cons_self there]
-        · obtain rfl := (keeps st _ a a').2 took
-          exact ⟨stored, valid, (perform_quiet laws w act one quiet).1.rootVer r⟩
-      obtain ⟨h1, h2, h3, h4⟩ := holder_kept laws (RootTypes.perform_wf laws w one) rest
-        (fun x mem => evals x (List.mem_cons_of_mem _ mem)) later some_ (by rw [step.2.2]; exact root)
-        (by rw [places]; exact at_) step.1 refers step.2.1 (spare.later places)
-        (fun root ver p mem there => own root ver p (List.mem_cons_of_mem _ mem) (by rw [← places]; exact there))
-      exact ⟨h1.trans places, h2, h3, h4.trans step.2.2⟩
+    obtain ⟨a', mid, head, later⟩ := FormsProof.taken_split [act] (ys := acts) taken
+    obtain ⟨v, batch, _, covers, _, took⟩ := one_covered head (taken_from later some_)
+    have places := operand_act_place (evals act List.mem_cons_self) one took
+      (show v.place = a.place from covers.2.1)
+    have step : a'.store.get? q = some h ∧ σ.refValid a'.history q.root = true ∧
+        (st.perform act).rootVer r = st.rootVer r := by
+      rcases argument_act_cases (evals act List.mem_cons_self) with ⟨moved, ver, rfl⟩ | ⟨quiet, keeps⟩
+      · obtain ⟨p, there, put, _, after⟩ := move_taken one took (show v.place = a.place from covers.2.1)
+        have ne : p.root ≠ q.root := own moved ver p List.mem_cons_self there
+        have other : r ≠ moved := by
+          rintro rfl
+          rw [at_] at there
+          exact ne (congrArg Place.root (Option.some.inj there)).symm
+        refine ⟨(get?_put_apart put (ov_overlaps_of_root ne)).trans stored, ?_, move_rootVer st other⟩
+        obtain ⟨ver', isVer⟩ := Option.isSome_iff_exists.1 root
+        have mem : (r, ver') ∈ st.roots := mem_of_lookup _ isVer
+        unfold historyAfter validAfter at after
+        have each := List.all_eq_true.1 (Bool.and_eq_true_iff.1 after).1 (r, ver') mem
+        simp only [at_, Option.all_some, stored] at each
+        have skip : (q == p) = false := by
+          rw [beq_eq_false_iff_ne]
+          exact fun eq => ne (by rw [eq])
+        have some_ : h.targets.isNone = false := by
+          cases is : h.targets with
+          | none => rw [is] at refers; cases refers
+          | some _ => rfl
+        rw [skip, some_, Bool.false_or, Bool.false_or, beq_iff_eq] at each
+        rw [each]
+        simp [valid, spare moved ver p List.mem_cons_self there]
+      · obtain rfl := (keeps st _ a a').2 took
+        exact ⟨stored, valid, (perform_quiet laws w act one quiet).1.rootVer r⟩
+    obtain ⟨h1, h2, h3, h4⟩ := holder_kept laws (RootTypes.perform_wf laws w one) rest
+      (fun x mem => evals x (List.mem_cons_of_mem _ mem)) later some_ (by rw [step.2.2]; exact root)
+      (by rw [places]; exact at_) step.1 refers step.2.1 (spare.later places)
+      (fun root ver p mem there => own root ver p (List.mem_cons_of_mem _ mem) (by rw [← places]; exact there))
+    exact ⟨h1.trans places, h2, h3, h4.trans step.2.2⟩
 
 section Read
 
@@ -558,56 +567,54 @@ theorem held_at_end (laws : StateLaws σ) {st : State σ} (w : WF st) {before si
   obtain ⟨ver, k, isVer, foundVer⟩ := read_version one
   have held := read_heldBy laws wb one plain isVer
   -- what the binding's place holds there
-  cases read with
-  | cons _ _ _ _ _ _ _ _ _ nil_ =>
-    cases nil_
-    obtain ⟨u, u0, batch, prior, covers0, fresh, took, _⟩ := taken_from rest ⟨v, holds⟩
-    obtain ⟨rfl, _, _, valid, _, some_, _⟩ := took
-    obtain ⟨h', content'⟩ := Option.isSome_iff_exists.1 some_
-    have quiet := (perform_quiet laws wb _ one rfl).1
-    have there_ : c.store.get? q = some h' := by
-      obtain ⟨p, atp, agrees⟩ := (coversUnder_supply batch fresh covers0).2.2.2.1 (r, ver)
-        (StateProof.mem_of_lookup _ isVer)
-      rw [at_] at atp
-      cases atp
-      unfold RootAgreement at agrees
-      rw [plain] at agrees
-      have inside := held.content ws.wellFormed content'
-      obtain ⟨memk, called⟩ := node_of_node? foundVer
-      rw [agrees.1, ← called, ← content_sub (u0.supply batch) wb.wellFormed ws.wellFormed quiet.adds.nodes k memk, called]
-      exact inside
-    -- every valuation gives the name that value, there and at the call
-    have named := (named_after (a := c) (prior := there) fun v' _ covers' =>
-      whole_named laws wb.wellFormed one plain isVer covers' at_ there_ valid).2
-    have kept := FormsProof.value_kept laws rest ws.wellFormed later (fun act mem => argument_naming (evals act mem))
-      (fun w' from_ _ => (named w' from_).1) v holds covers
-    obtain rfl : h' = h := Option.some.inj (kept.symm.trans content)
-    have isValid : σ.refValid c.history q.root = true := by
-      unfold holderValid at valid
-      rw [at_] at valid
-      simp only [Option.all_some, there_, Bool.or_eq_true] at valid
-      rcases valid with none_ | valid
-      · cases is : h'.targets with
-        | none => rw [is] at refers; cases refers
-        | some _ => rw [is] at none_; cases none_
-      · exact valid
-    obtain ⟨places, stored, still, version⟩ := holder_kept laws ws later evals rest ⟨v, holds⟩
-      (by rw [quiet.rootVer r, isVer]; rfl) at_ there_ refers isValid spare (own there_)
-    obtain ⟨_, _, nodes, canon⟩ := operands_keep laws ws later evals
-    have known : FormsProof.Known (s.perform (.read name r [])) name := by
-      cases alias_ : (s.perform (.read name r [])).aliases.lookup name with
-      | some z => exact .inr (by rw [alias_]; rfl)
-      | none =>
-        obtain ⟨n, mem, called, _⟩ := held
-        rw [canon_unaliased alias_] at called
-        have has := has_of_mem mem
-        rw [called] at has
-        exact .inl has
-    have holder := heldBy_holder wf.wellFormed (ref := name) (by rw [canon name known]; exact held.later nodes)
-      (StateProof.mem_of_lookup _ (version.trans ((quiet.rootVer r).trans isVer)))
-    exact ⟨holder_valid holder (by rw [places]; exact at_) still stored content, fun none_ => by
-      rw [none_] at holder
-      cases holder⟩
+  have after_ := taken_from rest ⟨v, holds⟩
+  obtain ⟨u0, batch, _, covers0, fresh, took⟩ := one_covered read after_
+  obtain ⟨rfl, _, _, valid, _, some_, _⟩ := took
+  obtain ⟨h', content'⟩ := Option.isSome_iff_exists.1 some_
+  have quiet := (perform_quiet laws wb _ one rfl).1
+  have there_ : c.store.get? q = some h' := by
+    obtain ⟨p, atp, agrees⟩ := (coversUnder_supply batch fresh covers0).2.2.2.1 (r, ver)
+      (StateProof.mem_of_lookup _ isVer)
+    rw [at_] at atp
+    cases atp
+    unfold RootAgreement at agrees
+    rw [plain] at agrees
+    have inside := held.content ws.wellFormed content'
+    obtain ⟨memk, called⟩ := node_of_node? foundVer
+    rw [agrees.1, ← called, ← content_sub (u0.supply batch) wb.wellFormed ws.wellFormed quiet.adds.nodes k memk, called]
+    exact inside
+  -- every valuation gives the name that value, there and at the call
+  have named := (named_after (a := c) (prior := there) fun v' _ covers' =>
+    whole_named laws wb.wellFormed one plain isVer covers' at_ there_ valid).2
+  have kept := FormsProof.value_kept laws rest ws.wellFormed later (fun act mem => argument_naming (evals act mem))
+    (fun w' admitted _ => (named w' (FormsProof.from_one read w' admitted)).1) v holds covers
+  obtain rfl : h' = h := Option.some.inj (kept.symm.trans content)
+  have isValid : σ.refValid c.history q.root = true := by
+    unfold holderValid at valid
+    rw [at_] at valid
+    simp only [Option.all_some, there_, Bool.or_eq_true] at valid
+    rcases valid with none_ | valid
+    · cases is : h'.targets with
+      | none => rw [is] at refers; cases refers
+      | some _ => rw [is] at none_; cases none_
+    · exact valid
+  obtain ⟨places, stored, still, version⟩ := holder_kept laws ws later evals rest ⟨v, holds⟩
+    (by rw [quiet.rootVer r, isVer]; rfl) at_ there_ refers isValid spare (own there_)
+  obtain ⟨_, _, nodes, canon⟩ := operands_keep laws ws later evals
+  have known : FormsProof.Known (s.perform (.read name r [])) name := by
+    cases alias_ : (s.perform (.read name r [])).aliases.lookup name with
+    | some z => exact .inr (by rw [alias_]; rfl)
+    | none =>
+      obtain ⟨n, mem, called, _⟩ := held
+      rw [canon_unaliased alias_] at called
+      have has := has_of_mem mem
+      rw [called] at has
+      exact .inl has
+  have holder := heldBy_holder wf.wellFormed (ref := name) (by rw [canon name known]; exact held.later nodes)
+    (StateProof.mem_of_lookup _ (version.trans ((quiet.rootVer r).trans isVer)))
+  exact ⟨holder_valid holder (by rw [places]; exact at_) still stored content, fun none_ => by
+    rw [none_] at holder
+    cases holder⟩
 
 /-- The reference a variable holds, read whole, is live after later acts of the
 evaluation that spare it and leave its binding. -/

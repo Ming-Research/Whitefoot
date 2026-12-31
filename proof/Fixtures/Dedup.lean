@@ -1519,7 +1519,7 @@ private def copyEnd := nthRoot pairDeduped pairEnv' 4
 
 private def pairAgrees : Bool :=
   pairEnd.ended.isSome && copyEnd.ended.isSome &&
-    decide (pairEnd.ended = some (exitStatus (.owned (u8 2)))) &&
+    decide (pairEnd.ended = some [exitStatus (.owned (u8 2))]) &&
     decide (SameObserved Renaming.refl pairEnd.trace copyEnd.trace pairEnd.ended copyEnd.ended)
 
 private theorem pair_check : pairAgrees = true := by decide +kernel
@@ -1529,7 +1529,7 @@ theorem pair_observed :
     ∃ m n : Machine Pt,
       Reaches pairTwice pairEnv (Machine.start pairTwice) m ∧ Final pairTwice pairEnv m ∧
       Reaches pairDeduped pairEnv' (Machine.start pairDeduped) n ∧ Final pairDeduped pairEnv' n ∧
-      m.ended = some (exitStatus (.owned (u8 2))) ∧
+      m.ended = some [exitStatus (.owned (u8 2))] ∧
       SameObserved Renaming.refl m.trace n.trace m.ended n.ended := by
   have h := pair_check
   simp only [pairAgrees, Bool.and_eq_true, decide_eq_true_eq] at h
