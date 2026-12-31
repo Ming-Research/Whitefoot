@@ -873,7 +873,7 @@ private theorem step_at (h : R.Reached m)
           · obtain ⟨entry, args, rel, rfl⟩ := tail
             refine transfer (w := w) (b := b) (chosen := chosen) (sid := sid) (st := st)
               (m := M) (x := { st with frames := f :: callers, steps := st.steps + 1 })
-              (by rw [hMt]; exact post) (by rw [hMs]; exact loc) (by rw [hMc]; exact loc.counted h)
+              (by rw [hMt]; exact post) (by rw [hMs]; exact loc) (by rw [hMc]; exact (loc.allocated h).1)
               ?_ ?_ (by rw [hMs]; exact hs) hfr rfl point stays applyCtl deep
             · intro same gone
               have hb := hb gone

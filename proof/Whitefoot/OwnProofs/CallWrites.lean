@@ -965,7 +965,7 @@ theorem Ongoing.At.follow (at' : w.At m) (h : R.StepFrom m s st m')
           run.2.2.2.2.1 f _ was (StackOrder.frameOrigin reach (List.mem_of_find?_eq_some found) f
             (by rw [was]; exact List.mem_cons_self)) _ _ _ _ _ row).trans (congrArg Prod.fst act)
         rw [origin] at fresh
-        refine ⟨_, at'.live.2.counted reach, ⟨rfl, rfl, f, store, evs, f'.point, args, rel, was, act,
+        refine ⟨_, (at'.live.2.allocated reach).1, ⟨rfl, rfl, f, store, evs, f'.point, args, rel, was, act,
           SharesKept.running_of h run.2.2.2.1 run.2.2.2.2.1 was, row⟩, X, [], f', there, now, fresh,
           (fun _ hk => by cases hk), fun o => (kept o).trans (holding o), hosts⟩
       | cons k above =>
