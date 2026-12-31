@@ -1,7 +1,12 @@
-import Whitefoot.DescribeProof.Returns.WindowOrigins
-import Whitefoot.DescribeProof.Returns.WindowResultReads
+module
+
+public import Whitefoot.DescribeProof.Returns.WindowOrigins
+public import Whitefoot.DescribeProof.Returns.WindowResultReads
 
 /-! # Descriptor and slot origins after a partial write -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

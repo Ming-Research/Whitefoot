@@ -1,10 +1,15 @@
-import Whitefoot.DescribeProof.Returns.ConstructionRanges
-import Whitefoot.DescribeProof.Returns.PartialAgreement
-import Whitefoot.Prelude.Supplied
-import Whitefoot.ReadProgram.StateInputs
-import Whitefoot.ReadRecords.InstanceNamesProof
+module
+
+public import Whitefoot.DescribeProof.Returns.ConstructionRanges
+public import Whitefoot.DescribeProof.Returns.PartialAgreement
+public import Whitefoot.Prelude.Supplied
+public import Whitefoot.ReadProgram.StateInputs
+public import Whitefoot.ReadRecords.InstanceNamesProof
 
 /-! # The operation selected by a supplied application -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

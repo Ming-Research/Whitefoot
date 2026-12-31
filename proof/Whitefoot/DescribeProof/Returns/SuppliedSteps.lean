@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Returns.SuppliedTurn
-import Whitefoot.DescribeProof.Returns.SuppliedEffects
-import Whitefoot.DescribeProof.Others
+module
+
+public import Whitefoot.DescribeProof.Returns.SuppliedTurn
+public import Whitefoot.DescribeProof.Returns.SuppliedEffects
+public import Whitefoot.DescribeProof.Others
 
 /-! # Replaying a supplied call across interleavings
 
@@ -9,6 +11,9 @@ strand keeps its readable roots even if the strand is waiting. Only
 steps changing the strand have to account for edits and for which of
 the caller's states are still held.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns.SuppliedInput
 

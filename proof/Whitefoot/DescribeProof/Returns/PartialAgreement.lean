@@ -1,13 +1,18 @@
-import Whitefoot.DescribeProof.CallWriteApart
-import Whitefoot.DescribeProof.Returns.TableStores
-import Whitefoot.DescribeProof.Returns.PairedOperands
-import Whitefoot.DescribeProof.Returns.WindowComparison
-import Whitefoot.DescribeProof.Returns.PartialObservations
-import Whitefoot.DescribeProof.Returns.WindowDeclaration
-import Whitefoot.DescribeProof.Returns.WindowShapes
-import Whitefoot.DescribeProof.Returns.WindowWrites
+module
+
+public import Whitefoot.DescribeProof.CallWriteApart
+public import Whitefoot.DescribeProof.Returns.TableStores
+public import Whitefoot.DescribeProof.Returns.PairedOperands
+public import Whitefoot.DescribeProof.Returns.WindowComparison
+public import Whitefoot.DescribeProof.Returns.PartialObservations
+public import Whitefoot.DescribeProof.Returns.WindowDeclaration
+public import Whitefoot.DescribeProof.Returns.WindowShapes
+public import Whitefoot.DescribeProof.Returns.WindowWrites
 
 /-! # Comparing table calls that may retain different hidden elements -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

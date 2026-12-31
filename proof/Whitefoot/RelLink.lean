@@ -1,6 +1,8 @@
-import Whitefoot.Boundary
-import Whitefoot.Carried
-import Whitefoot.Contract
+module
+
+public import Whitefoot.Boundary
+public import Whitefoot.Carried
+public import Whitefoot.Contract
 
 /-!
 # The interface layer between calls and the relation language
@@ -22,6 +24,9 @@ parameters with their types, the reference parameters whose declared row
 writes the referent, its result binders and whether the build supplies its
 definition (`Boundary.toPlaceCtx`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

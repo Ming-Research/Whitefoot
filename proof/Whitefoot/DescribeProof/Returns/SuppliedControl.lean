@@ -1,8 +1,10 @@
-import Whitefoot.ConcurrencyProof.ReplaySteps
-import Whitefoot.DescribeProof.Returns.SuppliedEdits
-import Whitefoot.Prelude.Linked
-import Whitefoot.OwnProofs.ExitControlSame
-import Whitefoot.OwnProofs.ExitHolding
+module
+
+public import Whitefoot.ConcurrencyProof.ReplaySteps
+public import Whitefoot.DescribeProof.Returns.SuppliedEdits
+public import Whitefoot.Prelude.Linked
+public import Whitefoot.OwnProofs.ExitControlSame
+public import Whitefoot.OwnProofs.ExitHolding
 
 /-! # A continuing supplied row leaves the caller's roots alone in its control
 
@@ -10,6 +12,9 @@ Creation also writes the new object's root. In the shared case the
 object number is fresh, so no previously held state is that root.
 Close and scope exit can queue work, dealt with on its own turn.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

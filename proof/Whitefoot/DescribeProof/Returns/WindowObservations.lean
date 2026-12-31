@@ -1,8 +1,13 @@
-import Whitefoot.DescribeProof.Returns.Shown
-import Whitefoot.DescribeProof.Returns.WholeAgreement
-import Whitefoot.StateProof.Extend.Call
+module
+
+public import Whitefoot.DescribeProof.Returns.Shown
+public import Whitefoot.DescribeProof.Returns.WholeAgreement
+public import Whitefoot.StateProof.Extend.Call
 
 /-! # Reading a returned window through the caller's formal capture -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Forms.AtomicEnters
+module
+
+public import Whitefoot.DescribeProof.Forms.AtomicEnters
 
 /-!
 # The edges of the sharing group (part L8, #2123)
@@ -6,6 +8,9 @@ import Whitefoot.DescribeProof.Forms.AtomicEnters
 `SharingFormsReachEdges`: the rows of the group (`sharing_row`) and the step from a
 guard into its block (`waiting_enters`, `waiting_guards`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

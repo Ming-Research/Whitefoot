@@ -1,4 +1,6 @@
-import Whitefoot.Derivation
+module
+
+public import Whitefoot.Derivation
 
 /-!
 # The statements of part L9
@@ -19,6 +21,9 @@ depends on the set and grows with it (`DerTheorySetMonotone`), and what its
 solutions fix is kept as literals are added (`DerSolvedSetMonotone`).
 `research/investigations/spec-redesign/LEAN-L9.md` says which item proves each.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

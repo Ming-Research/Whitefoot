@@ -1,5 +1,7 @@
-import Whitefoot.WalkChoice
-import Whitefoot.Concurrency
+module
+
+public import Whitefoot.WalkChoice
+public import Whitefoot.Concurrency
 
 /-!
 # Tests of machines a walk evaluates, and what they prove
@@ -33,6 +35,9 @@ code, each with the fact it proves:
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine, for part L14's cases.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

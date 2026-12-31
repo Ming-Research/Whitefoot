@@ -1,9 +1,14 @@
-import Whitefoot.DescribeProof.Returns.SuppliedEffects
-import Whitefoot.DescribeProof.Returns.PairedOperands
-import Whitefoot.StateProof.ExitView
-import Whitefoot.WindowRecords
+module
+
+public import Whitefoot.DescribeProof.Returns.SuppliedEffects
+public import Whitefoot.DescribeProof.Returns.PairedOperands
+public import Whitefoot.StateProof.ExitView
+public import Whitefoot.WindowRecords
 
 /-! # Reference positions and writes of a returning retained operation -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 
@@ -11,7 +16,7 @@ open WindowRecords
 
 variable {σ : StateSetting} {info : CallInfo σ}
 
-private def signatureRefs (ps : List (String × σ.Ty × Bool)) (base : Nat) : List (String × Nat) :=
+def signatureRefs (ps : List (String × σ.Ty × Bool)) (base : Nat) : List (String × Nat) :=
   (ps.zipIdx base).filterMap fun p => if p.1.2.2 then some (p.1.1, p.2) else none
 
 private theorem context_refs (ps : List (String × σ.Ty)) (base : Nat) :

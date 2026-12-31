@@ -1,6 +1,8 @@
-import Whitefoot.TypeProof.BoundaryScopes
-import Whitefoot.TypeProof.InputConstSlots
-import Whitefoot.TypeProof.ApplicationChecks
+module
+
+public import Whitefoot.TypeProof.BoundaryScopes
+public import Whitefoot.TypeProof.InputConstSlots
+public import Whitefoot.TypeProof.ApplicationChecks
 
 /-! # The const slots of an interface declaration and of its definition (#1672)
 
@@ -12,6 +14,9 @@ meaning in the two scopes, where their lookups succeed. The lookups of a
 checked root succeed (`root_reads`): a function argument with arguments of
 its own selects its function because binding members are acyclic. The walk
 then takes both roots through `constSteps` and `slotsIn` together. -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace L3

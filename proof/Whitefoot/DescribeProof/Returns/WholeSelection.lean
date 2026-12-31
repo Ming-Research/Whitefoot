@@ -1,7 +1,12 @@
-import Whitefoot.DescribeProof.Returns.OrderedOperands
-import Whitefoot.StateProof.Header.Binder
+module
+
+public import Whitefoot.DescribeProof.Returns.OrderedOperands
+public import Whitefoot.StateProof.Header.Binder
 
 /-! # From the selected targets to whole operands -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

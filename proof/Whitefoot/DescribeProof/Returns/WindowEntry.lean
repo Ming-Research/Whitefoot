@@ -1,6 +1,11 @@
-import Whitefoot.DescribeProof.Returns.WindowElements
+module
+
+public import Whitefoot.DescribeProof.Returns.WindowElements
 
 /-! # The retained operation at the same entry as its operands -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

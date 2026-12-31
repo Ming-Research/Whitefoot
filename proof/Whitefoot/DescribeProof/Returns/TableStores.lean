@@ -1,9 +1,14 @@
-import Whitefoot.DescribeProof.BodyKept
-import Whitefoot.DescribeProof.EntriesProof
-import Whitefoot.DescribeProof.Returns.Compared
-import Whitefoot.DescribeProof.Returns.WindowEvaluation
+module
+
+public import Whitefoot.DescribeProof.BodyKept
+public import Whitefoot.DescribeProof.EntriesProof
+public import Whitefoot.DescribeProof.Returns.Compared
+public import Whitefoot.DescribeProof.Returns.WindowEvaluation
 
 /-! # Table evaluation across entry bindings and restored caller storage -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

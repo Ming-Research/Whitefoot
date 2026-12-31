@@ -1,7 +1,12 @@
-import Whitefoot.TypeProof.ArgumentExpansion
-import Whitefoot.TypeProof.ConstSources
+module
+
+public import Whitefoot.TypeProof.ArgumentExpansion
+public import Whitefoot.TypeProof.ConstSources
 
 /-! # Reading the chapter 6 checks at a written argument head -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ArgumentExpansion
 
@@ -89,7 +94,7 @@ structure Head (sc : NameScope) (pt : Point) (s : Site) (root : Nat) (pre : TyW)
 
 variable {root : Nat} {pre : TyW}
 
-private theorem Head.checked (o : Head sc pt s root pre q k rest) (h : Clean sc) :
+theorem Head.checked (o : Head sc pt s root pre q k rest) (h : Clean sc) :
     (match groupTarget sc pt s q with
      | some (.iface r _) => introductionFault sc (sc.d.sitesAt root pre.length s).argument r q k rest
      | some (.binding ..) =>

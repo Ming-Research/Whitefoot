@@ -1,8 +1,13 @@
-import Whitefoot.DescribeProof.Returns.WindowStorage
-import Whitefoot.DescribeProof.Returns.WindowElements
-import Whitefoot.ChapterSettingProof.WindowOperands
+module
+
+public import Whitefoot.DescribeProof.Returns.WindowStorage
+public import Whitefoot.DescribeProof.Returns.WindowElements
+public import Whitefoot.ChapterSettingProof.WindowOperands
 
 /-! # The aggregate shape of every returned window -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

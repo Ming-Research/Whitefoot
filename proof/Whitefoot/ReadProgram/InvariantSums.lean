@@ -1,5 +1,10 @@
-import Whitefoot.ReadProgram.InvariantCalls
-import Whitefoot.DescribeProof.Forms.Params
+module
+
+public import Whitefoot.ReadProgram.InvariantCalls
+public import Whitefoot.DescribeProof.Forms.Params
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram.Declarations.Transfer
 open RelRead DeliveryProof

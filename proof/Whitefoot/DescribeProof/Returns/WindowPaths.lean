@@ -1,7 +1,12 @@
-import Whitefoot.DescribeProof.Returns.WindowLevels
-import Whitefoot.StateProof.Header.WindowPlaces
+module
+
+public import Whitefoot.DescribeProof.Returns.WindowLevels
+public import Whitefoot.StateProof.Header.WindowPlaces
 
 /-! # Paths below each window delivered by a table row -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 
@@ -11,7 +16,7 @@ variable {σ : StateSetting} {st : State σ} {v : SValuation} {a : ArrivalAt σ}
   {root : String} {p : Place} {old actual out : Owned}
 
 /-- Retain the entire integer, including its width and signedness. -/
-private def integerPart : Option Owned → Option Owned
+def integerPart : Option Owned → Option Owned
   | some (.int b s n) => some (.int b s n)
   | _ => none
 
@@ -40,7 +45,7 @@ def windowLevel (w : Option Owned) (s : Path) (i : Nat) : Option (Option Nat × 
     (x.tag?, x.partCount, if i + 1 < s.length then
       (List.range x.partCount).map fun k => integerPart (x.at? [k]) else [])
 
-private theorem LevelFrom.equal {s : Path} {i : Nat} {k : Nat}
+theorem LevelFrom.equal {s : Path} {i : Nat} {k : Nat}
     (level : LevelFrom out old (s.take i) k (s.drop (i + 1))) :
     windowLevel (some out) s i = windowLevel (some old) s i := by
   obtain ⟨h, g, tag, xs, ys, left, right, _, size, words⟩ := level

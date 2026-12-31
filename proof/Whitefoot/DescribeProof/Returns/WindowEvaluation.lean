@@ -1,7 +1,12 @@
-import Whitefoot.StateCode
-import Whitefoot.ChapterSettingProof.Stored
+module
+
+public import Whitefoot.StateCode
+public import Whitefoot.ChapterSettingProof.Stored
 
 /-! # Evaluation and output count for retained windows -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

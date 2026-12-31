@@ -1,9 +1,14 @@
-import Whitefoot.DescribeProof.Returns.ComparedWrites
-import Whitefoot.DescribeProof.Returns.Positions
-import Whitefoot.DescribeProof.Returns.Written
-import Whitefoot.ChapterSetting
+module
+
+public import Whitefoot.DescribeProof.Returns.ComparedWrites
+public import Whitefoot.DescribeProof.Returns.Positions
+public import Whitefoot.DescribeProof.Returns.Written
+public import Whitefoot.ChapterSetting
 
 /-! # The caller's physical places for supplied writes -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

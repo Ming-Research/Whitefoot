@@ -1,13 +1,18 @@
-import Whitefoot.DescribeProof.Returns.WindowEvaluation
-import Whitefoot.Safety
+module
+
+public import Whitefoot.DescribeProof.Returns.WindowEvaluation
+public import Whitefoot.Safety
 
 /-! # Reading the ordered operands at a retained-window entry -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 
 variable {σ : StateSetting} {sig : EntrySig σ} {a : ArrivalAt σ}
 
-private def bindingAt (a : ArrivalAt σ) : String × σ.Ty × Bool → Option (RootEntry σ.toRelSetting)
+def bindingAt (a : ArrivalAt σ) : String × σ.Ty × Bool → Option (RootEntry σ.toRelSetting)
   | (x, ty, _) =>
     match a.place x with
     | some p => (a.store.get? p).map fun h => { name := x, root := p.root, held := h, ty }

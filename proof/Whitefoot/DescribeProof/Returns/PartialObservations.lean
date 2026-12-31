@@ -1,8 +1,13 @@
-import Whitefoot.DescribeProof.Returns.WindowObservations
-import Whitefoot.DescribeProof.Returns.WindowOutputs
-import Whitefoot.StateProof.ValuesFor
+module
+
+public import Whitefoot.DescribeProof.Returns.WindowObservations
+public import Whitefoot.DescribeProof.Returns.WindowOutputs
+public import Whitefoot.StateProof.ValuesFor
 
 /-! # Observations below a partially written window -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

@@ -1,7 +1,12 @@
-import Whitefoot.ChapterSettingProof.WindowLayout
-import Whitefoot.OwnProofs.Consequences
+module
+
+public import Whitefoot.ChapterSettingProof.WindowLayout
+public import Whitefoot.OwnProofs.Consequences
 
 /-! # The stored descriptor and slot array of a typed window -/
+
+@[expose] public section
+
 
 namespace Kernel.ChapterInput
 

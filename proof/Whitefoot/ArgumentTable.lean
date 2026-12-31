@@ -1,4 +1,6 @@
-import Whitefoot.TypeArguments
+module
+
+public import Whitefoot.TypeArguments
 
 /-! # Computing once per distinct expanded argument
 
@@ -7,12 +9,15 @@ puts each parent before its children. Evaluate it from the end, so that
 every child result is available at all its positions in the parent.
 -/
 
+@[expose] public section
+
+
 namespace Kernel.L3
 
 namespace Argument
 
 mutual
-private def equal (a b : Argument) : Decidable (a = b) := by
+def equal (a b : Argument) : Decidable (a = b) := by
   cases a <;> cases b <;> try (apply isFalse; intro h; contradiction)
   · rename_i x y
     exact decidable_of_iff (x = y) (by simp)
@@ -32,7 +37,7 @@ private def equal (a b : Argument) : Decidable (a = b) := by
     letI := equalList xs ys
     exact decidable_of_iff (d = e ∧ xs = ys) (by simp)
 
-private def equalList : (xs ys : List Argument) → Decidable (xs = ys)
+def equalList : (xs ys : List Argument) → Decidable (xs = ys)
   | [], [] => isTrue rfl
   | [], _ :: _ | _ :: _, [] => isFalse (fun e => nomatch e)
   | a :: xs, b :: ys =>

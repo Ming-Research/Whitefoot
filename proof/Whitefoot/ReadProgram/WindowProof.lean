@@ -1,18 +1,27 @@
-import Whitefoot.ReadProgram.StateInputs
-import Whitefoot.ReadProgram.SourceProof
-import Whitefoot.ChapterSettingProof.RowWindows
-import Whitefoot.WriteActs
+module
+
+import all Init.Data.String.TakeDrop
+import all Init.Data.String.Slice
+import all Init.Data.String.Pattern.String
+import all Init.Data.String.Pattern.Basic
+public import Whitefoot.ReadProgram.StateInputs
+public import Whitefoot.ReadProgram.SourceProof
+public import Whitefoot.ChapterSettingProof.RowWindows
+public import Whitefoot.WriteActs
 
 /-! # The PRE-1 record of each application (OP-17) -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram
 
 open WindowRecords
 
-private def refIndices (ps : List Modules.Param) (n : Nat := 0) :=
+def refIndices (ps : List Modules.Param) (n : Nat := 0) :=
   (ps.zipIdx n).filterMap fun (p, i) => if p.kind == "&" then some (p.name, i) else none
 
-private def effects (op : WinOp) : EffRow :=
+def effects (op : WinOp) : EffRow :=
   (windowWrites op).map fun (x, r) => { cat := .writes, root := x, steps := r.code.getD [] }
 
 set_option maxRecDepth 8192 in
@@ -22,7 +31,7 @@ private theorem records (op : WinOp) :
       some (windowRefs op, some (effects op)) := by
   cases op <;> decide +kernel
 
-private def refsAt (ps : List (BoundaryParam Ty)) (n : Nat) :=
+def refsAt (ps : List (BoundaryParam Ty)) (n : Nat) :=
   (ps.zipIdx n).filterMap fun (p, i) => if p.mode == .owned then none else some (p.name, i)
 
 private theorem params {read : Modules.Param → Option (BoundaryParam Ty)}
@@ -86,7 +95,7 @@ private theorem specialized {op : WinOp} {ts : List Ty} {cs : List CArg} {inv : 
       simp at off
   · contradiction
 
-private def project (inv : Inventory) (ps : List (String × Ty)) (es : EffRow) :=
+def project (inv : Inventory) (ps : List (String × Ty)) (es : EffRow) :=
   (es.filter (·.cat == .writes)).filterMap fun e =>
     ((ps.lookup e.root).bind (regionOf inv · e.steps)).map (e.root, ·)
 
@@ -117,7 +126,7 @@ private theorem project_effects (inv : Inventory) (ps : List (String × Ty)) (op
          List.filter_cons, List.filter_nil, List.filterMap_cons, List.filterMap_nil, h, k, beq_self_eq_true, ↓reduceIte]
        rfl)
 
-private def FromPrelude (b : Parts) (a : Prelude.Application) (s : Prelude.Specialization) : Prop :=
+def FromPrelude (b : Parts) (a : Prelude.Application) (s : Prelude.Specialization) : Prop :=
   (∃ i : Modules.Inst, i.fn = .prel a.name ∧ a.id = b.name i) ∧
   ∃ z, Prelude.specializationOf a.name a.types a.consts b.inv = some z ∧
     s.fn.boundary = z.fn.boundary

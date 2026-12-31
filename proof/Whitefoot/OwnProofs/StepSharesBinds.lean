@@ -1,7 +1,9 @@
-import Whitefoot.OwnProofs.CallWaits
-import Whitefoot.OwnProofs.SharesBound
-import Whitefoot.OwnProofs.StatementBindingsTyped
-import Whitefoot.OwnProofs.WaitingCreate
+module
+
+public import Whitefoot.OwnProofs.CallWaits
+public import Whitefoot.OwnProofs.SharesBound
+public import Whitefoot.OwnProofs.StatementBindingsTyped
+public import Whitefoot.OwnProofs.WaitingCreate
 
 /-!
 # The shared targets where a row's control writes after the row
@@ -13,6 +15,9 @@ reference, but for the handle's own binding (`SharesKept.bound_lands`), so what
 the row left shared (`SharesKept.after_row`) carries to the machine after the
 step (`across_row`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StepShares

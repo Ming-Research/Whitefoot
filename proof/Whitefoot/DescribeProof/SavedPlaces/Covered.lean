@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.HeldReferences.NumberHeaders
-import Whitefoot.DescribeProof.SavedPlaces.Slots
-import Whitefoot.DescribeProof.SavedPlaces.Sources
-import Whitefoot.DescribeProof.HeldReferences.HeaderPaths
-import Whitefoot.StateProof.Header.SummaryPlaces
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.NumberHeaders
+public import Whitefoot.DescribeProof.SavedPlaces.Slots
+public import Whitefoot.DescribeProof.SavedPlaces.Sources
+public import Whitefoot.DescribeProof.HeldReferences.HeaderPaths
+public import Whitefoot.StateProof.Header.SummaryPlaces
 
 /-!
 # A header passed earlier in the run [STATE-5]
@@ -11,6 +13,9 @@ At an earlier visit the full header covers the arrival. This determines
 an ordinary root even when the binder has changed its version. A formal
 cannot be the binder, so its version still comes from the overlay.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.SavedPlaces
 

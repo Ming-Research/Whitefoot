@@ -1,9 +1,11 @@
-import Whitefoot.ConcurrencyProof.SerialRows
-import Whitefoot.ConcurrencyProof.SerialCalls
-import Whitefoot.ConcurrencyProof.SerialPending
-import Whitefoot.ConcurrencyProof.SerialLaunch
-import Whitefoot.ConcurrencyProof.SerialJoin
-import Whitefoot.ConcurrencyProof.SerialOthers
+module
+
+public import Whitefoot.ConcurrencyProof.SerialRows
+public import Whitefoot.ConcurrencyProof.SerialCalls
+public import Whitefoot.ConcurrencyProof.SerialPending
+public import Whitefoot.ConcurrencyProof.SerialLaunch
+public import Whitefoot.ConcurrencyProof.SerialJoin
+public import Whitefoot.ConcurrencyProof.SerialOthers
 
 /-!
 # From a level to the one above, and the ends of executions
@@ -16,6 +18,9 @@ same source, which the other parts match below. That step is not stuck, since
 no strand is where the choice is faithful (`ChoiceFaithful`). None of the six
 parts takes this one.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

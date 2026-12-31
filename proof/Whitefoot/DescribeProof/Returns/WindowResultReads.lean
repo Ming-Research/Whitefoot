@@ -1,7 +1,12 @@
-import Whitefoot.DescribeProof.Returns.WindowResults
-import Whitefoot.ChapterSettingProof.WindowLayout
+module
+
+public import Whitefoot.DescribeProof.Returns.WindowResults
+public import Whitefoot.ChapterSettingProof.WindowLayout
 
 /-! # Comparing the physical reads that determine a row's return value -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 
@@ -16,7 +21,7 @@ def resultIndex (op : WinOp) (vs : List Owned) (len : Nat) : Option Nat :=
 
 /-- The result comes from one slot of the first operand, or is unit
 for operations with no result index. -/
-private def ResultRead (ts : List Ty) (op : WinOp) (vs : List Owned) (r : Owned) : Prop :=
+def ResultRead (ts : List Ty) (op : WinOp) (vs : List Owned) (r : Owned) : Prop :=
   ((∀ n, resultIndex op vs n = none) ∧ r = .unit) ∨
   ∃ w ring v k, (ts[0]?.bind shapeOf).map WinShape.isRing = some ring ∧
     vs[0]? = some w ∧ (WindowLayout.machine ring).view w = some v ∧

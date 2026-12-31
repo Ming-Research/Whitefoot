@@ -1,6 +1,11 @@
-import Whitefoot.DescribeProof.Returns.WindowOutputs
+module
+
+public import Whitefoot.DescribeProof.Returns.WindowOutputs
 
 /-! # Comparing the two evaluations at a retained operand -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

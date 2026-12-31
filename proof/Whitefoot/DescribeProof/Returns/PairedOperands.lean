@@ -1,7 +1,12 @@
-import Whitefoot.DescribeProof.Returns.OrderedOperands
-import Whitefoot.StateProof.DomainAtom
+module
+
+public import Whitefoot.DescribeProof.Returns.OrderedOperands
+public import Whitefoot.StateProof.DomainAtom
 
 /-! # Aligning successful version and store lookups -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 
@@ -89,7 +94,7 @@ theorem PairedOperands.types (pair : PairedOperands σ st v s args params xs ys)
   | nil => rfl
   | value _ _ ih | ref _ _ _ _ _ _ _ ih => simp only [List.map_cons, ih]
 
-private def refs (args : List TableOperand) : List (List TableTarget) :=
+def refs (args : List TableOperand) : List (List TableTarget) :=
   args.filterMap fun
     | .ref ts => some ts
     | .value _ => none

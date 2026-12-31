@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Entries
-import Whitefoot.DescribeProof.JoinStarts
-import Whitefoot.DescribeProof.StartedInterval
+module
+
+public import Whitefoot.DescribeProof.Entries
+public import Whitefoot.DescribeProof.JoinStarts
+public import Whitefoot.DescribeProof.StartedInterval
 
 /-!
 # Arguments of the particular start named by a join
@@ -8,6 +10,9 @@ import Whitefoot.DescribeProof.StartedInterval
 The join supplies a symbolic start. Recover the entry for that occurrence,
 keeping both its arguments and the valuation that covers their evaluation.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.EntryRows
 

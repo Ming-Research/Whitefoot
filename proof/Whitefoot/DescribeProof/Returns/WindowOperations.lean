@@ -1,6 +1,11 @@
-import Whitefoot.DescribeProof.Returns.WindowPairs
+module
+
+public import Whitefoot.DescribeProof.Returns.WindowPairs
 
 /-! # Comparing successful partial writes in operation-table order -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns.WindowPair
 

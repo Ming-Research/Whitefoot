@@ -1,7 +1,12 @@
-import Whitefoot.DescribeProof.Returns.Written
-import Whitefoot.DescribeProof.Returns.WholeInputs
+module
+
+public import Whitefoot.DescribeProof.Returns.Written
+public import Whitefoot.DescribeProof.Returns.WholeInputs
 
 /-! # Table operands in the order of the actual parameters -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 
@@ -10,7 +15,7 @@ open StateProof
 variable {σ : StateSetting} {st : State σ} {info : CallInfo σ} {v : SValuation}
   {s : Store} {params : List (RootEntry σ.toRelSetting)}
 
-private def toTarget (st : State σ) (r : String) (t : RefTarget) : Option TableTarget :=
+def toTarget (st : State σ) (r : String) (t : RefTarget) : Option TableTarget :=
   (st.rootVer t.root).map fun before =>
     ⟨t, st.writeSource (st.locationsOf t) t.root r, before⟩
 

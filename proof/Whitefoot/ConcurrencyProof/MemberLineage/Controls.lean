@@ -1,7 +1,12 @@
-import Whitefoot.ConcurrencyProof.MemberLineage.Context
-import Whitefoot.ConcurrencyProof.MemberLineage.Taken
+module
+
+public import Whitefoot.ConcurrencyProof.MemberLineage.Context
+public import Whitefoot.ConcurrencyProof.MemberLineage.Taken
 
 /-! # The control after a successful row -/
+
+@[expose] public section
+
 
 namespace Kernel.Lineage
 

@@ -1,9 +1,14 @@
-import Whitefoot.DescribeProof.Returns.TableArguments
-import Whitefoot.DescribeProof.PassedLive
-import Whitefoot.DescribeProof.Returns.TableMoves
-import Whitefoot.DescribeProof.SavedPlaces.Steps
+module
+
+public import Whitefoot.DescribeProof.Returns.TableArguments
+public import Whitefoot.DescribeProof.PassedLive
+public import Whitefoot.DescribeProof.Returns.TableMoves
+public import Whitefoot.DescribeProof.SavedPlaces.Steps
 
 /-! # Locations of earlier operands throughout argument evaluation -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

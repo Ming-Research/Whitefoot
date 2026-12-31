@@ -1,6 +1,11 @@
-import Whitefoot.DescribeProof.Returns.WindowOperations
+module
+
+public import Whitefoot.DescribeProof.Returns.WindowOperations
 
 /-! # The window comparison at the chapter evaluator -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

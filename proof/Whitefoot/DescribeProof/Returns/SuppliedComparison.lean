@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.ReturnEntry
-import Whitefoot.DescribeProof.Returns.Selection
+module
+
+public import Whitefoot.DescribeProof.ReturnEntry
+public import Whitefoot.DescribeProof.Returns.Selection
 
 /-!
 # The declaration and comparison at a direct supplied call
@@ -8,6 +10,9 @@ Find the declaration from the actual calling row and its own continuation.
 The returning frame identifies the successor at which to read the comparison.
 This argument needs no source node for the frame running the definition.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

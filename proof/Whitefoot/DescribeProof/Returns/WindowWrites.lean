@@ -1,10 +1,15 @@
-import Whitefoot.DescribeProof.Returns.TableBounds
-import Whitefoot.DescribeProof.Returns.WindowObservations
-import Whitefoot.DescribeProof.Returns.SuppliedRegions
-import Whitefoot.StateProof.ExitView
-import Whitefoot.WindowRecords
+module
+
+public import Whitefoot.DescribeProof.Returns.TableBounds
+public import Whitefoot.DescribeProof.Returns.WindowObservations
+public import Whitefoot.DescribeProof.Returns.SuppliedRegions
+public import Whitefoot.StateProof.ExitView
+public import Whitefoot.WindowRecords
 
 /-! # The write that lists each retained window's root -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 
@@ -13,8 +18,8 @@ open StateProof StateProof.Extend StateProof.CallWrites WindowRecords
 variable {σ : StateSetting} {st : State σ} {info : CallInfo σ} {v : SValuation}
   {a : ArrivalAt σ} {params : List (RootEntry σ.toRelSetting)} {op : WinOp}
 
-private def lengthRow : RowRegion := { path := [], selection := .measure "len" }
-private def wholeRow : RowRegion := { path := [] }
+def lengthRow : RowRegion := { path := [], selection := .measure "len" }
+def wholeRow : RowRegion := { path := [] }
 
 /-- Even an empty transfer has a length write on both operands. -/
 private theorem window_write {name : String} {i : Nat} (mem : (name, i) ∈ windowRefs op) :
@@ -78,7 +83,7 @@ theorem WindowParameters.of_context (formed : info.formedIn st = true)
   exact ⟨i, List.mem_filterMap.mpr ⟨((name, e.ty), i), List.mk_mem_zipIdx_iff_getElem?.mpr atIndex,
     by simp [refers]⟩⟩
 
-private theorem WindowParameters.anchor (rows : WindowParameters info op)
+theorem WindowParameters.anchor (rows : WindowParameters info op)
     {name r : String} (mem : (name, r) ∈ info.refs) :
     ∃ row, (name, row) ∈ σ.rowWrites info.callee ∧ (row = wholeRow ∨ row = lengthRow) := by
   obtain ⟨_, ref⟩ := rows.2 name r mem

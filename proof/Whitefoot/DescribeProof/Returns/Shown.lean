@@ -1,4 +1,6 @@
-import Whitefoot.StateProof.CallWrites
+module
+
+public import Whitefoot.StateProof.CallWrites
 
 /-!
 # Parts exposed by a returning call
@@ -7,6 +9,9 @@ A root observed as a whole already agrees at every path, including
 ones the caller will see only after the call. For a projection the empty
 path observes its elements separately, so retain that case.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

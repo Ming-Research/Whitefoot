@@ -1,6 +1,11 @@
-import Whitefoot.DescribeProof.Returns.WindowElements
+module
+
+public import Whitefoot.DescribeProof.Returns.WindowElements
 
 /-! # Which input observation determines the result of a window operation -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

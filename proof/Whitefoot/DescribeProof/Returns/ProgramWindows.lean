@@ -1,8 +1,13 @@
-import Whitefoot.DescribeProof.Returns.TableOperation
-import Whitefoot.ReadProgram.Boundaries
-import Whitefoot.ReadProgram.WindowProof
+module
+
+public import Whitefoot.DescribeProof.Returns.TableOperation
+public import Whitefoot.ReadProgram.Boundaries
+public import Whitefoot.ReadProgram.WindowProof
 
 /-! # Operation and write evidence at the program reader -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram
 

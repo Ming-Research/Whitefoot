@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.WaysKept.Callers
-import Whitefoot.DescribeProof.SuppliedEntry
+module
+
+public import Whitefoot.DescribeProof.WaysKept.Callers
+public import Whitefoot.DescribeProof.SuppliedEntry
 
 /-!
 # The library activation from a particular call or start to its return
@@ -7,6 +9,9 @@ import Whitefoot.DescribeProof.SuppliedEntry
 The caller fixes the entering row and its immediate successor. Use the
 last frame to identify the definition throughout that same interval.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.EntryRows
 

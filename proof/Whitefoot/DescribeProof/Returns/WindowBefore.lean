@@ -1,7 +1,12 @@
-import Whitefoot.DescribeProof.ReferentVersions.WindowOperands
-import Whitefoot.DescribeProof.Returns.ObservationRestored
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.WindowOperands
+public import Whitefoot.DescribeProof.Returns.ObservationRestored
 
 /-! # Selected windows at the caller's argument valuation -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns.BodyReturn
 

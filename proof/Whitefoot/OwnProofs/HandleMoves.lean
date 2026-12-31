@@ -1,4 +1,6 @@
-import Whitefoot.OwnProofs.OpenStateShaped
+module
+
+public import Whitefoot.OwnProofs.OpenStateShaped
 
 /-!
 # Where the parts of a step move handles
@@ -13,6 +15,9 @@ owed its end of life. An object's state or value is at the root of its kind;
 `Home` says that the store has it. With them a part keeps a statement about what the store's
 roots hold (`Says`), where the values it writes do.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace HandleMoves

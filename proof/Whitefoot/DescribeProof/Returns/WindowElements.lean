@@ -1,8 +1,13 @@
-import Whitefoot.TypeProof.Domains
-import Whitefoot.DescribeProof.Returns.WindowOperands
-import Whitefoot.OpProof.WindowFacts
+module
+
+public import Whitefoot.TypeProof.Domains
+public import Whitefoot.DescribeProof.Returns.WindowOperands
+public import Whitefoot.OpProof.WindowFacts
 
 /-! # The element lookup at each reference ordinal of an admitted row -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

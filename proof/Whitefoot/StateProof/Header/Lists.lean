@@ -1,4 +1,6 @@
-import Whitefoot.StateProof.Header.Stored
+module
+
+public import Whitefoot.StateProof.Header.Stored
 
 /-!
 # The versions a listed version is made of (STATE-5, #2265)
@@ -9,6 +11,9 @@ relates each version to the older ones its description rests on, and the
 lemmas here give, for a write through a reference and for a call, the version
 before it and the places it was asked to be listed at.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

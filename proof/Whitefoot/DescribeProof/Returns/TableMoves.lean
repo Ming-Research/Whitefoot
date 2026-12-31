@@ -1,7 +1,12 @@
-import Whitefoot.DescribeProof.HeldReferences.WriteTyped
-import Whitefoot.DescribeProof.SavedPlaces.Written
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.WriteTyped
+public import Whitefoot.DescribeProof.SavedPlaces.Written
 
 /-! # Saved table operands across a later whole binding move -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

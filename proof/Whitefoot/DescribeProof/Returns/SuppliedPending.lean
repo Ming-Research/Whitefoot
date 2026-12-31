@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.Returns.SuppliedControl
-import Whitefoot.ConcurrencyProof.ChildQueue
-import Whitefoot.ConcurrencyProof.ReplayOwed
-import Whitefoot.OwnProofs.ConsumeKeeps
+module
+
+public import Whitefoot.DescribeProof.Returns.SuppliedControl
+public import Whitefoot.ConcurrencyProof.ChildQueue
+public import Whitefoot.ConcurrencyProof.ReplayOwed
+public import Whitefoot.OwnProofs.ConsumeKeeps
 
 /-! # Pending work between rows of a supplied definition
 
@@ -9,6 +11,9 @@ A release can queue ends of life without receivers. Such an end can
 queue a release of the dead object's root. A close can instead deliver
 to the private result binding. No step in this queue drops a frame.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

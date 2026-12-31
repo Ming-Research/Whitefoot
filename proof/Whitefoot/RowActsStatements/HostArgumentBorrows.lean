@@ -1,6 +1,8 @@
-import Whitefoot.ArgumentCuts
-import Whitefoot.DescribeProof.Forms.ArgumentPrefix
-import Whitefoot.DescribeProof.RowCalls
+module
+
+public import Whitefoot.ArgumentCuts
+public import Whitefoot.DescribeProof.Forms.ArgumentPrefix
+public import Whitefoot.DescribeProof.RowCalls
 
 /-!
 # Direct borrows on a row reaching the host (#2154, #2231)
@@ -10,6 +12,9 @@ Identify the operands at the actual cut instead. For a target update
 the cut follows the target read or take. For a list it belongs to the
 selected item, with the held names on the second row of a part move.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,6 +1,11 @@
-import Whitefoot.DescribeProof.Returns.WindowEvaluation
+module
+
+public import Whitefoot.DescribeProof.Returns.WindowEvaluation
 
 /-! # Value arguments, whole observations and ranges at a table call -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

@@ -1,11 +1,16 @@
-import Whitefoot.DescribeProof.StartedInterval
-import Whitefoot.DescribeProof.Returns.SuppliedComparison
-import Whitefoot.DescribeProof.Returns.SuppliedRegions
-import Whitefoot.DescribeProof.ClauseReads.Return
-import Whitefoot.DescribeProof.Returns.Restore
-import Whitefoot.OwnProofs.ConstantsKept
+module
+
+public import Whitefoot.DescribeProof.StartedInterval
+public import Whitefoot.DescribeProof.Returns.SuppliedComparison
+public import Whitefoot.DescribeProof.Returns.SuppliedRegions
+public import Whitefoot.DescribeProof.ClauseReads.Return
+public import Whitefoot.DescribeProof.Returns.Restore
+public import Whitefoot.OwnProofs.ConstantsKept
 
 /-! # Listing edits of a supplied call independently of the valuation -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns.SuppliedInput
 

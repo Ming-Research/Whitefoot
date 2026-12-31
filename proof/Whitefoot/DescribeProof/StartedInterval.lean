@@ -1,8 +1,10 @@
-import Whitefoot.ConcurrencyProof.JoinsOwed
-import Whitefoot.CallProof.Progress
-import Whitefoot.DescribeProof.ObjectsMade
-import Whitefoot.DescribeProof.ReturnEntry
-import Whitefoot.DescribeProof.SuppliedInterval
+module
+
+public import Whitefoot.ConcurrencyProof.JoinsOwed
+public import Whitefoot.CallProof.Progress
+public import Whitefoot.DescribeProof.ObjectsMade
+public import Whitefoot.DescribeProof.ReturnEntry
+public import Whitefoot.DescribeProof.SuppliedInterval
 
 /-!
 # The activation of a started call at its return
@@ -11,6 +13,9 @@ A new child starts at activation zero. While a frame lives its stack
 level is fixed. A call in that strand therefore cannot supply the frame
 returning at level zero, even if the child made other calls.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.EntryRows
 

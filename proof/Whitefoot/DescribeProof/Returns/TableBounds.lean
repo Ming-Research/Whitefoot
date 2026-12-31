@@ -1,8 +1,13 @@
-import Whitefoot.DescribeProof.Returns.Written
-import Whitefoot.DescribeProof.HeldReferences.Known
-import Whitefoot.DescribeProof.SavedPlaces.Acts
+module
+
+public import Whitefoot.DescribeProof.Returns.Written
+public import Whitefoot.DescribeProof.HeldReferences.Known
+public import Whitefoot.DescribeProof.SavedPlaces.Acts
 
 /-! # Location checks for all selected table operands -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

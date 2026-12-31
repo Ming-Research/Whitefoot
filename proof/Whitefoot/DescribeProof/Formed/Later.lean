@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Formed.Arrivals
+module
+
+public import Whitefoot.DescribeProof.Formed.Arrivals
 
 /-!
 # No transfer goes back to a function's first point
@@ -8,6 +10,9 @@ inside a statement of the body: never at the first statement that runs, at its
 first phase (`Later`). So the state of a function's first point comes from its
 entry alone.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Formed
 

@@ -1,6 +1,11 @@
-import Whitefoot.DescribeProof.Returns.WindowStorage
+module
+
+public import Whitefoot.DescribeProof.Returns.WindowStorage
 
 /-! # Physical origins of elements in a partial window write -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

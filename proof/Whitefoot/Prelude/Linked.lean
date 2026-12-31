@@ -1,4 +1,6 @@
-import Whitefoot.Prelude.Statements
+module
+
+public import Whitefoot.Prelude.Statements
 
 /-!
 # Supplied definitions stay in their function (PRE-1)
@@ -9,6 +11,9 @@ operations are built from a few row builders, each of which ends as its
 continuation does, so the proof follows the builders and then the table of
 supplied functions.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.Prelude
 
@@ -27,10 +32,10 @@ inductive PrivateControl (a : ActId) (next : P) : Control P → Prop where
 
 /-- A supplied row returns a single value or uses a private control
 with an existing continuation. -/
-private def Ends (next : P) (cont : Prop) (a : ActId) (ctl : Control P) : Prop :=
+def Ends (next : P) (cont : Prop) (a : ActId) (ctl : Control P) : Prop :=
   (PrivateControl a next ctl ∧ cont) ∨ ∃ v, ctl = .ret [v]
 
-private abbrev Fine (ctl : Control P → Prop) (row : Row P) : Prop :=
+abbrev Fine (ctl : Control P → Prop) (row : Row P) : Prop :=
   RowEnds ctl (fun why => ¬ L6Stuck why) row
 
 /-- Take the row apart until a builder with its own lemma is met. -/
@@ -409,7 +414,7 @@ end operations
 
 /-- What `supply` gives: the function's own definition at its entry, whose
 rows end at its continuation, if it has one, or in a return. -/
-private structure Stays (d : Definition P) (fn : Fn Ty RelClause) (entry next : P) : Prop where
+structure Stays (d : Definition P) (fn : Fn Ty RelClause) (entry next : P) : Prop where
   same : d.fn = fn
   at_ : d.entry = entry
   results : fn.boundary.results.length = 1

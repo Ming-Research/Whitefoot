@@ -1,7 +1,12 @@
-import Whitefoot.DescribeProof.Returns.SuppliedPending
-import Whitefoot.CallProof.CallWritten
+module
+
+public import Whitefoot.DescribeProof.Returns.SuppliedPending
+public import Whitefoot.CallProof.CallWritten
 
 /-! # One turn of the supplied activation before its return -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns.SuppliedInput
 

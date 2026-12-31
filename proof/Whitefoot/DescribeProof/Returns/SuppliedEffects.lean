@@ -1,9 +1,14 @@
-import Whitefoot.DescribeProof.Returns.SuppliedRegions
-import Whitefoot.Prelude.Boundary
-import Whitefoot.OpTable
-import Whitefoot.StateRows
+module
+
+public import Whitefoot.DescribeProof.Returns.SuppliedRegions
+public import Whitefoot.Prelude.Boundary
+public import Whitefoot.OpTable
+public import Whitefoot.StateRows
 
 /-! # Write selections of the prelude's instantiated declarations -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

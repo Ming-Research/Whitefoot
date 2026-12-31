@@ -1,5 +1,7 @@
-import Whitefoot.SafetyPremises.Composition
-import Whitefoot.Unlaunched
+module
+
+public import Whitefoot.SafetyPremises.Composition
+public import Whitefoot.Unlaunched
 
 /-!
 # What the safety theorem takes of executions with parallel groups (#1890)
@@ -16,6 +18,9 @@ before its first taken one, are under the same statement as the later ones.
 
 Nothing here formalizes a sentence of the specification.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

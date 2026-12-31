@@ -1,13 +1,18 @@
-import Whitefoot.DescribeProof.Returns.WindowDeclaration
-import Whitefoot.Prelude.Storage
+module
+
+public import Whitefoot.DescribeProof.Returns.WindowDeclaration
+public import Whitefoot.Prelude.Storage
 
 /-! # Reference parameters in a construction application -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 
 open Prelude
 
-private def constructionName (name : String) : Bool :=
+def constructionName (name : String) : Bool :=
   ["box_new", "array_filled", "slots_new", "ring_new", "slots_from_array", "slots_into_array",
     "box_array_filled", "box_segments_filled", "box_slots_new", "box_ring_new", "box_paged_new",
     "paged_page_len"].contains name

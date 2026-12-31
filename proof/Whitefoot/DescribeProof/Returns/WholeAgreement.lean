@@ -1,9 +1,14 @@
-import Whitefoot.DescribeProof.Returns.WindowOperands
-import Whitefoot.DescribeProof.Returns.WindowPaths
-import Whitefoot.DescribeProof.Returns.WholeSelection
-import Whitefoot.DescribeProof.Returns.WholePositions
+module
+
+public import Whitefoot.DescribeProof.Returns.WindowOperands
+public import Whitefoot.DescribeProof.Returns.WindowPaths
+public import Whitefoot.DescribeProof.Returns.WholeSelection
+public import Whitefoot.DescribeProof.Returns.WholePositions
 
 /-! # Row agreement when the observed operands agree whole -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

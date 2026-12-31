@@ -1,7 +1,9 @@
-import Whitefoot.EntryReturnStatements
-import Whitefoot.StateProof.CallAttributed
-import Whitefoot.StateProof.EntryApart
-import Whitefoot.StateProof.ExitView
+module
+
+public import Whitefoot.EntryReturnStatements
+public import Whitefoot.StateProof.CallAttributed
+public import Whitefoot.StateProof.EntryApart
+public import Whitefoot.StateProof.ExitView
 
 /-!
 # Writes in a physical argument comparison
@@ -10,6 +12,9 @@ The comparison includes the reads needed to select each region and
 the reads of contracts. Only a terminal part of a written region can
 cover a supplied write.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

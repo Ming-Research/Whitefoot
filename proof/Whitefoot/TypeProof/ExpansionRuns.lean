@@ -1,6 +1,8 @@
-import Whitefoot.TypeProof.ExpansionReads
-import Whitefoot.TypeProof.ReaderTransport
-import Whitefoot.TypeProof.ArgumentResolution
+module
+
+public import Whitefoot.TypeProof.ExpansionReads
+public import Whitefoot.TypeProof.ReaderTransport
+public import Whitefoot.TypeProof.ArgumentResolution
 
 /-! # FN-3's expansion on a module's restricted input
 
@@ -17,6 +19,9 @@ enter a binding, whatever their bounds, and they enter the same bindings.
 The memo does not name the program, and every list it publishes has its raw
 function arguments resolved (`Plain`), so the runs agree from every memo an
 expansion reaches (`Twin`). -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ModuleInput
 

@@ -1,8 +1,13 @@
-import Whitefoot.DescribeProof.HeldReferences.Continuation
-import Whitefoot.DescribeProof.PassedLive
-import Whitefoot.DescribeProof.Returns.TableBounds
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.Continuation
+public import Whitefoot.DescribeProof.PassedLive
+public import Whitefoot.DescribeProof.Returns.TableBounds
 
 /-! # Which table arguments need a witness across later moves -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

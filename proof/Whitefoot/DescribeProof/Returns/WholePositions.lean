@@ -1,6 +1,11 @@
-import Whitefoot.DescribeProof.Returns.WholeInputs
+module
+
+public import Whitefoot.DescribeProof.Returns.WholeInputs
 
 /-! # Reference ordinals for a successful whole-operand call -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns.WholeInputs
 
@@ -8,7 +13,7 @@ variable {σ : StateSetting} {v : SValuation} {memo : List (String × Option Hel
   {tyOf : String → Option σ.Ty} {s : Store} {params : List (RootEntry σ.toRelSetting)}
   {call : TableCall} {k : Nat} {t : TableTarget}
 
-private def refs (args : List TableOperand) : List (List TableTarget) :=
+def refs (args : List TableOperand) : List (List TableTarget) :=
   args.filterMap fun
     | .ref ts => some ts
     | .value _ => none

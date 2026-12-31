@@ -1,6 +1,11 @@
-import Whitefoot.DescribeProof.Returns.WindowOutputs
+module
+
+public import Whitefoot.DescribeProof.Returns.WindowOutputs
 
 /-! # Paths through the old version, the stored window and the new version -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

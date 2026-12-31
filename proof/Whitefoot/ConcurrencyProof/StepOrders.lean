@@ -1,7 +1,9 @@
-import Whitefoot.ConcurrencyProof.StepCounts
-import Whitefoot.OpenOrders
-import Whitefoot.OwnProofs.Common
-import Whitefoot.WalkSafe
+module
+
+public import Whitefoot.ConcurrencyProof.StepCounts
+public import Whitefoot.OpenOrders
+public import Whitefoot.OwnProofs.Common
+public import Whitefoot.WalkSafe
 
 /-!
 # The orders an execution took, read back from its trace (#832)
@@ -18,6 +20,9 @@ for, and the execution is one under those inputs (`readsBack`).
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.StepOrders
 
