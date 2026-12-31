@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.OwnProofs.CallWrites
 public import Whitefoot.OwnProofs.CallerShaped
+public import Whitefoot.StartTyped
 
 /-!
 # What a run writes in the storage of the entry's caller
@@ -60,7 +61,7 @@ theorem Bounded.of_apart {e : Event} (h : EvApart Outside e) : Bounded R b e whe
   stays rs kind x mem := h.2.2.1 rs kind _ mem ⟨x, rfl⟩
 
 omit [DecidableEq Ty] in
-theorem Bounded.of_only {ps : List Place} {e : Event} (h : OnlyAt Outside ps e)
+theorem Bounded.of_only {ps : List Place} {e : Event} (h : Quiet.OnlyAt Outside ps e)
     (bound : ∀ q ∈ ps, ∀ x, q.root = callerRoot x → CallScope.Under (Chosen R b) q) : Bounded R b e := by
   rcases h with apart | ⟨q, mem, kind⟩
   · exact .of_apart apart
@@ -285,8 +286,10 @@ theorem host_bound (reach : R.Reached m) (lent : CallerAct R ([], 0)) (body : R.
     mode
   cases same
   have reach₀ : R.Reached m₀ := reach.passed made.running.1.1 step path
-  obtain rfl : s₀ = [] :=
-    (ExitOthers.strand_id made.running.2.2.1).symm.trans (ExitOthers.strand_id found)
+  have home : st₀.id = [] := by
+    have named := ExitOthers.strand_id found
+    exact named
+  obtain rfl : s₀ = [] := (ExitOthers.strand_id made.running.2.2.1).symm.trans home
   exact named_bound reach₀ (allAgree_of_agreeing returnAgrees R m₀ reach₀) lent body made.running made.frames made.row
 
 /-! ## The steps -/

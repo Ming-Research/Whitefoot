@@ -45,7 +45,7 @@ theorem EntryChain.of_kept (kept : HandleKept s ws o) : ∃ ls, EntryChain s ws 
     exact ⟨_, .inner path get kind there has⟩
 
 theorem entryPaths_of_kept (kept : FrozenKept b s) : EntryPaths b s :=
-  fun x t h param arg p at_ o root => .of_kept (kept x t h param arg p at_ o root)
+  fun x t h param arg p at_ o root => EntryChain.of_kept (kept x t h param arg p at_ o root)
 
 /-- An entry's route starts in a binding of the caller, so the caller lends
 storage. -/
