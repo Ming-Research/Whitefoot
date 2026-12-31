@@ -1,5 +1,7 @@
 module
 
+public import Whitefoot.DescribeProof.Expressions.OperationShape
+public import Whitefoot.MemberRowsProof
 public import Whitefoot.SafetyProof.LaunchHomes
 public import Whitefoot.SafetyProof.SourceFirst
 
@@ -275,4 +277,119 @@ theorem starterTurn {code : Started SiteCode} {env : Env} {ms : Nat → Machine 
   · exact ⟨n,parent,frame,fs,old,stack,turn,count,fun l lt h => stable l lt (Nat.le_of_lt h),move⟩
 
 #print axioms starterTurn
+end Kernel.MemberEntry
+
+namespace Kernel.MemberEntry
+open DescribeProof DescribeProof.RootTypes
+
+/-- Relocation changes destinations and continuations but preserves
+the identity and waiting flag of a host call. -/
+private theorem hostBeforeRelocation {Q : Control SourcePt → Prop}
+    {row : Row SourcePt} {w : MemberAt} {act : ActId}
+    {reach : StrandReach} {s t : Store} {events : List RowEvent} {fn args dest ps q}
+    (all : RowFinishes Q row)
+    (path : RowPrefix reach (w.row act row) s (.finish (.host fn args false dest ps q)) t events) :
+    ∃ d writes next, Q (.host fn args false d writes next) ∧
+      dest = w.place act d ∧ ps = writes.map (w.place act) ∧ q = w.next next := by
+  let P := fun c => ∃ original, Q original ∧ c = w.control act original
+  have lifted : RowFinishes P (w.row act row) :=
+    w.row_finishes act (fun c h => ⟨c,h,rfl⟩) all
+  cases finishesAtCut lifted path with
+  | finish _ h =>
+    obtain ⟨original,ok,eq⟩ := h
+    cases original <;> simp only [MemberAt.control] at eq <;> cases eq
+    exact ⟨_,_,_,ok,rfl,rfl,rfl⟩
+
+private theorem hostToken {prm : RowParams} {src : Source} {name : String}
+    {e : Tree} {target : CallTarget} {args : List Tree}
+    (selected : instanceOf? prm src name none e = some (target,args)) :
+    ∃ ck tok, e.kids = [.node "call" ck] ∧
+      ((ck.find? (·.prod == "callee")).bind fun c => c.tokens.head?) = some tok := by
+  unfold instanceOf? at selected
+  split at selected
+  · rename_i ck kids
+    refine ⟨ck,?_⟩
+    repeat' split at selected
+    all_goals first
+      | (cases selected; done)
+      | (obtain ⟨_,found,_⟩ := Option.map_eq_some_iff.mp selected
+         obtain ⟨tok,token,_⟩ := Option.bind_eq_some_iff.mp found
+         exact ⟨tok,kids,token⟩)
+  · cases selected
+
+/-- At phase zero a list stage evaluates the original first expression
+or holds a moved part. The holding row cannot issue a host call. -/
+private theorem initialHost {prm : RowParams} {src : Source} {pt : SourcePt} {w : MemberAt}
+    {act : ActId} {reach : StrandReach} {s t : Store} {events : List RowEvent}
+    {f : SourceFn} {pi : PosInfo} {fn args dest ps q}
+    (caller : pt.caller = none) (phase : pt.phase = 0)
+    (found : src.fn? pt.fn = some f) (atPos : posInfo f pt.pos = some pi)
+    (one : pi.stmt.prod = "let_stmt" → (among letParts pi.stmt.kids).length ≤ 1)
+    (outside : pi.stmt.prod ≠ "value_match")
+    (path : RowPrefix reach (w.row act (sourceRowOf prm src posInfo pt act)) s
+      (.finish (.host fn args false dest ps q)) t events) :
+    ∃ e, hostExpression prm src pt pi = some e ∧ HostRow prm src pt.fn e fn false false := by
+  simp only [sourceRowOf, sourceRowWith, caller, found, atPos] at path
+  simp only [hostExpression, SourcePt.sourcePhase, caller]
+  cases stage : listStage? prm src pt.fn pi.stmt pt.phase with
+  | none =>
+    rw [stage] at path
+    cases part : partMove? pi.scope pi.stmt with
+    | none =>
+      simp only [part] at path
+      obtain ⟨_,_,_,called,_⟩ := hostBeforeRelocation stmtRow_called path
+      obtain ⟨e,atExpr,host⟩ := called
+      exact ⟨e,CallShape.first_expression one atExpr outside,host⟩
+    | some m =>
+      simp only [part,phase,↓reduceIte] at path
+      obtain ⟨_,_,_,bad,_⟩ := hostBeforeRelocation (holdRow_quiet (ph := 0)) path
+      exact False.elim bad
+  | some item =>
+    obtain ⟨es,i,second⟩ := item
+    have first : second = false := by
+      unfold listStage? at stage
+      rw [phase] at stage
+      split at stage <;> try contradiction
+      split at stage <;> try contradiction
+      simp only [↓reduceIte, Option.some.injEq, Prod.mk.injEq] at stage
+      exact stage.2.2.symm
+    subst second
+    simp only [stage] at path
+    obtain ⟨_,_,_,called,_⟩ := hostBeforeRelocation listRow_called path
+    obtain ⟨e,listed,host⟩ := called
+    obtain ⟨x,there,ok⟩ := Option.bind_eq_some_iff.mp listed
+    split at ok
+    · cases ok
+      exact ⟨_,there,host⟩
+    · cases ok
+
+/-- Locate the actual host declaration at the callee token, before
+asking for any argument or result slot evidence. -/
+theorem memberHostSite {code : SiteCode} {pt : SourcePt} {w : MemberAt}
+    {act : ActId} {reach : StrandReach} {s t : Store} {events : List RowEvent}
+    {f : SourceFn} {pi : PosInfo} {fn args dest ps q}
+    (plain : code.siteAt pt = none) (member : pt.caller = some (.member w))
+    (inside : code.hasMember w = true) (phase : pt.phase = 0)
+    (found : code.base.source.fn? pt.fn = some f) (atPos : posInfo f pt.pos = some pi)
+    (one : pi.stmt.prod = "let_stmt" → (among letParts pi.stmt.kids).length ≤ 1)
+    (outside : pi.stmt.prod ≠ "value_match")
+    (path : RowPrefix reach (code.rowAt pt act) s (.finish (.host fn args false dest ps q)) t events) :
+    ∃ offset target writes, HostSite code.base.params code.base.source pt offset target ∧
+      target.kind = .host fn writes false ∧ target.waits = false := by
+  let p := {pt with caller := none}
+  have row : code.rowAt pt act = w.row act
+      (sourceRowOf code.marking.base.params code.base.source posInfo p act) := by
+    simp [SiteCode.rowAt, plain, member, inside, phase, memberReturnPhase,
+      SiteCode.plainRow, SiteCode.marking, found, loopLaunchPhase, runLeavePhase, p]
+  rw [row] at path
+  obtain ⟨e,chosen,target,as_,writes,selected,kind,waits⟩ :=
+    initialHost (pt := p) (prm := code.marking.base.params) rfl phase found atPos one outside path
+  obtain ⟨ck,tok,kids,token⟩ := hostToken selected
+  have expr : hostExpression code.base.params code.base.source pt pi = some e := by
+    simp only [hostExpression, SourcePt.sourcePhase, member]
+    exact chosen
+  exact ⟨tok.start,target,writes,⟨f,pi,e,ck,as_,tok,found,atPos,expr,kids,selected,token,rfl⟩,
+    kind,waits rfl⟩
+
+#print axioms memberHostSite
 end Kernel.MemberEntry

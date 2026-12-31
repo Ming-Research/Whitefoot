@@ -241,7 +241,7 @@ end Kernel.MemberEntry
 
 namespace Kernel.MemberEntry
 
-private theorem finishesAtCut {P : Type} {Q : Control P → Prop} {r : StrandReach}
+theorem finishesAtCut {P : Type} {Q : Control P → Prop} {r : StrandReach}
     {start row : Row P} {s t : Store} {events : List RowEvent}
     (all : RowFinishes Q start) (path : RowPrefix r start s row t events) :
     RowFinishes Q row := by
