@@ -109,6 +109,7 @@ private def decls : String :=
   "fn keep(old: Row, seen: u64) -> result: Row pure { return move old; } " ++
   "fn keeps(old: Row, seen: &u64) -> result: Row pure { return move old; } " ++
   "fn kept(old: Row, seen: &[u64]) -> result: Row pure { return move old; } " ++
+  "fn one(old: Row, seen: &Row) -> result: Row pure { return move old; } " ++
   "fn over(old: Row, seen: &[Row]) -> result: Row pure { return move old; } " ++
   "fn hold(old: Box<Array<u64, 2>>, seen: &[u64]) -> result: Box<Array<u64, 2>> pure { return move old; } "
 
@@ -178,8 +179,10 @@ row compares nothing. A place known to be the taken slot's is OWN-17's. -/
   -- ref2-pos-update-beside-references-through-a-range-past-its-slot
   ("a borrow through a range past the slot", "let part = &w[1_u64..2_u64]; set w[0_u64] = hold(old: move w[0_u64], seen: &part^[0_u64].inner[0_u64..2_u64]);", [], []),
   ("an update and a borrow through one range", "let part = &w[0_u64..2_u64]; set part^[i] = hold(old: move part^[i], seen: &part^[j].inner[0_u64..2_u64]);", ["REF-2"], []),
-  -- ref2-neg-update-forms-a-later-reference-to-an-unproved-slot
-  ("a direct borrow of a slot", "set w[i] = hold(old: move w[i], seen: &w[j].inner[0_u64..2_u64]);", ["REF-2"], []),
+  -- ref2-neg-update-forms-a-later-reference-to-an-unproved-slot: one slot is
+  -- no run, so a place that may equal the target already ends it.
+  ("a direct borrow of a slot", "set v[i] = one(old: move v[i], seen: &v[j]);", ["REF-2"], []),
+  ("a direct borrow in a slot", "set w[i] = hold(old: move w[i], seen: &w[j].inner[0_u64..2_u64]);", ["REF-2"], []),
   -- own1-neg-update-forms-a-later-reference-in-its-taken-field
   ("a direct borrow in the taken slot", "set w[0_u64] = hold(old: move w[0_u64], seen: &w[0_u64].inner[0_u64..2_u64]);", ["OWN-17"], ["OWN-17"]),
   -- The taken slot is neither the range nor a prefix of it.
