@@ -1,7 +1,7 @@
 import Whitefoot.InvariantReads
 import Fixtures.OwnershipCases
 import Fixtures.StateCounterexamples
-import Whitefoot.DescribeStatements
+import Whitefoot.DescribeStatements.ClauseReads
 
 /-!
 # What a clause reads that is not there (#2001)

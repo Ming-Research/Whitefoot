@@ -1,5 +1,5 @@
 import Fixtures.ElementCells
-import Fixtures.MemberProbe
+import Fixtures.MemberProbe.Programs
 import Whitefoot.CellStatements
 import Whitefoot.StatementCover
 

@@ -20,7 +20,7 @@ Only names actually required by that node need an original holder. -/
 def Uses (w : Witness R) (src : SourceProgram) (pt : SourcePt)
     (c : Ctx R.BodyTy) (a : AState R.BodyTy) (place : RPlace R.BodyTy) (x : String) : Prop :=
   (∃ f j body node ev, w.nodeOf pt = some (f,j) ∧ (R.bodies src)[f]? = some body ∧
-    body.nodes[j]? = some node ∧ ev ∈ node.evs ∧ place ∈ ev.places ∧
+    body.nodes[j]? = some node ∧ ev ∈ node.evs ∧ place ∈ ev.memberPlaces body ∧
     c = ctxAt (R.cells src) (R.answers src f) body j ∧
     ((analyzeBody (R.cells src) (R.answers src f) body).pass.ins[j]?).bind id = some a) ∧
   holderOf c place = some x ∧ placeRejection c a place = none

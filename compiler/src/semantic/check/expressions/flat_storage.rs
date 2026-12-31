@@ -286,7 +286,6 @@ impl<'unit> Checker<'_, 'unit> {
         let (path, ty, offsets) =
             self.resolve_storage_path(context, suffixes, value.ty, bindings, loop_depth)?;
         let mut resolved = ResolvedPlace {
-            atomic_aliases: Vec::new(),
             root: PlaceRoot::Constant(constant),
             path: Vec::new(),
         };
@@ -1560,7 +1559,6 @@ impl<'unit> Checker<'_, 'unit> {
                     let mut written = ResolvedPlace {
                         root: named.root,
                         path: named.steps,
-                        atomic_aliases: Vec::new(),
                     };
                     written.path.extend(named.suffix);
                     self.require_payload_variant(
@@ -2260,11 +2258,7 @@ impl<'unit> Checker<'_, 'unit> {
             }
         };
         path.push(step);
-        let identity = reference.paths.single().unwrap_or(ResolvedPlace {
-            root,
-            path,
-            atomic_aliases: Vec::new(),
-        });
+        let identity = reference.paths.single().unwrap_or(ResolvedPlace { root, path });
         let resolved = ResolvedPlaceSet {
             identity,
             members: reference.paths,

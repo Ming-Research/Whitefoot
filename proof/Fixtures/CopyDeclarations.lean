@@ -1,4 +1,4 @@
-import Fixtures.MemberProbe
+import Fixtures.MemberProbe.Programs
 import Fixtures.EntryStartTesting
 import Whitefoot.CallProof.CopyReadings
 

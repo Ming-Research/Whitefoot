@@ -498,8 +498,8 @@ theorem run_steps (reads : StateReading src prm sp bound) (laws : StateLaws σ) 
       have full : p.kids = .node "pbase" [.leaf x] :: (front ++ first :: k :: (mid ++ s :: next :: more)) := by
         rw [hk, List.append_assoc] <;> rfl
       have shorter : size = front.length + (mid.length + 2) := by
-        rw [hsize]
-        simp only [List.length_append, List.length_cons]
+        simp only [List.length_append, List.length_cons] at hsize
+        omega
       obtain ⟨t', el', ref', element, _, sel⟩ :=
         run_steps reads laws hf map typed full hb prior ranged initial index previous
       rw [refers] at ref'

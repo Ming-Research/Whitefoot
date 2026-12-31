@@ -2,7 +2,7 @@ module
 
 public import Whitefoot.CalleeCover
 public import Whitefoot.SourceLaunches
-public import Whitefoot.RowReasons
+public import Whitefoot.RowReasons.Sites
 public import Whitefoot.Determinism
 
 /-! # The head that executed a called body's statement -/

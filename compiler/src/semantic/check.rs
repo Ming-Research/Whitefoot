@@ -267,10 +267,11 @@ struct ConstructorShape {
     determining_field: Vec<Option<usize>>,
 }
 
-#[derive(Clone)]
-struct NominalInstance {
-    id: NominalId,
-    substitution: GenericSubstitution,
+#[derive(Default)]
+struct NominalInstances {
+    by_arguments: HashMap<GenericSubstitution, NominalId>,
+    // Generic invariant formation follows discovery order.
+    ordered: Vec<NominalId>,
 }
 
 #[derive(Clone, Copy)]
@@ -598,6 +599,8 @@ struct TypeContext<'unit> {
     /// Changing the selected view separately invalidates the layout judgment
     /// in [`TypeContext::reject_recursive_nominal_layouts`].
     nominal_generation: u64,
+    /// Completed roots with an immutable acyclic inline closure.
+    layout_complete: std::collections::HashSet<NominalId>,
     /// The generation at which the table was last judged to hold no
     /// recursive layout.
     nominal_layouts_acyclic_at: Option<u64>,
@@ -630,7 +633,8 @@ struct TypeContext<'unit> {
     prelude_types: Vec<Option<PreludeType>>,
     nominal_templates: Vec<NominalTemplate>,
     nominal_templates_by_declaration: HashMap<DeclarationId, usize>,
-    nominals_by_declaration: HashMap<DeclarationId, Vec<NominalInstance>>,
+    identities: generics::TypeIdentities,
+    nominals_by_declaration: HashMap<DeclarationId, NominalInstances>,
     constructor_templates_by_declaration: HashMap<DeclarationId, ConstructorTemplate>,
     signatures: Vec<FunctionSignature>,
     function_templates: Vec<FunctionTemplate>,
@@ -1078,22 +1082,34 @@ impl<'unit> DeclarationInventory<'unit> {
         declaration: DeclarationId,
         name: &str,
     ) -> String {
-        match self.declaration_home(declaration) {
-            Some((crate::PackageKey::Standard, path)) => format!("std.{}.{name}", path.join(".")),
-            // [MOD-11] `package` is reserved, so no program module path
-            // begins with it and a bound package's symbols stay apart.
-            Some((crate::PackageKey::Bound(label), path)) => {
-                let mut base = format!("package.{label}.");
-                for component in path {
-                    base.push_str(component);
-                    base.push('.');
-                }
-                base.push_str(name);
-                base
-            }
-            Some((_, path)) if !path.is_empty() => format!("{}.{name}", path.join(".")),
-            _ => name.to_owned(),
+        let Some((package, path)) = self.declaration_home(declaration) else {
+            return name.to_owned();
+        };
+        // Build the name in one buffer, including the module path. Target
+        // diagnostics extend this same string with the displayed arguments.
+        let prefix = match package {
+            crate::PackageKey::Standard => "std.",
+            // [MOD-11] No program module path begins with reserved `package`.
+            crate::PackageKey::Bound(_) => "package.",
+            crate::PackageKey::Program => "",
+        };
+        let mut base = String::with_capacity(
+            prefix.len() + name.len() + path.iter().map(|part| part.len() + 1).sum::<usize>(),
+        );
+        base.push_str(prefix);
+        if let crate::PackageKey::Bound(label) = package {
+            base.push_str(label);
+            base.push('.');
+        } else if matches!(package, crate::PackageKey::Standard) && path.is_empty() {
+            // Preserve the separator after the empty standard module path.
+            base.push('.');
         }
+        for part in path {
+            base.push_str(part);
+            base.push('.');
+        }
+        base.push_str(name);
+        base
     }
     /// The package and path of the module whose records declare a
     /// declaration, as its key names them; `None` for a PRE-1 declaration
@@ -1484,7 +1500,21 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             .declarations
             .wait_report_sources(&functions, &executable_functions);
 
+        let (nominal_lowering_alias, nominal_physical_alias) = self.types.nominal_aliases()?;
+        let mut displays = expressions::DisplayMemo::target_layout();
+        let mut nominal_spellings = vec![None; self.types.nominals.len()];
+        let mut nominal_displays = vec![None; self.types.nominals.len()];
+        for &id in &executable_nominals {
+            nominal_spellings[id.0 as usize] =
+                self.types.stable_type_spelling(CheckedType::Nominal(id));
+            nominal_displays[id.0 as usize] = Some(
+                self.types
+                    .type_display(CheckedType::Nominal(id), &mut displays)?,
+            );
+        }
         Ok(CheckedProgramData {
+            nominal_spellings,
+            nominal_displays,
             nominals: self.types.nominals.clone(),
             nominal_confinement: self
                 .types
@@ -1497,17 +1527,9 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                 .collect::<Result<_, _>>()?,
             elements: self.types.elements.clone(),
             executable_nominals,
-            nominal_lowering_alias: self.types.nominal_lowering_aliases()?,
-            nominal_physical_alias: self.types.nominal_physical_aliases()?,
+            nominal_lowering_alias,
+            nominal_physical_alias,
             constants: self.types.checked_constants.clone(),
-            nominal_spellings: (0..self.types.nominals.len())
-                .map(|index| {
-                    u32::try_from(index).ok().and_then(|index| {
-                        self.types
-                            .stable_type_spelling(CheckedType::Nominal(NominalId(index)))
-                    })
-                })
-                .collect(),
             constant_spellings: self
                 .types
                 .checked_constants
@@ -3249,6 +3271,7 @@ impl<'unit> TypeContext<'unit> {
             nominal_templates: Default::default(),
             prelude_nominals: Default::default(),
             nominal_layouts_acyclic_at: Default::default(),
+            layout_complete: Default::default(),
             nominals: Default::default(),
             templates_by_declaration: Default::default(),
             element_ids: Default::default(),
@@ -3285,6 +3308,7 @@ impl<'unit> TypeContext<'unit> {
             #[cfg(test)]
             contradictions: Default::default(),
             functions_by_declaration: Default::default(),
+            identities: Default::default(),
             nominals_by_declaration: Default::default(),
             signatures: Default::default(),
         }

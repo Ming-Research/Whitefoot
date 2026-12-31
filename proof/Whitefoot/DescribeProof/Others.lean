@@ -3,7 +3,6 @@ module
 public import Whitefoot.DescribeProof.Executed
 public import Whitefoot.DescribeProof.Formed
 public import Whitefoot.DescribeProof.History
-public import Whitefoot.DescribeStatements
 public import Whitefoot.ReadyArrivalsProof
 public import Whitefoot.StateProof.Untouched
 public import Whitefoot.ConcurrencyProof.PlainPoints
