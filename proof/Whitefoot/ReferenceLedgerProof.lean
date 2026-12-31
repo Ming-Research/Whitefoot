@@ -881,6 +881,20 @@ theorem of_siteRow (A : LaunchMoves prm src L L' f f0 begun) {s : SourceSite} (k
       rw [← first, eq, List.dropLast_concat, List.getLast?_concat]
       rfl
     obtain ⟨keep0, t0, at0, _⟩ := keeps _ here
+    let passed := fun r => ((FnReads.of prm src f0).stepAt (flow prm src f0).names
+      ((FnReads.of prm src f0).node f.point.pos f.point.phase)).passed r
+        ((flow prm src f0).at_ ((FnReads.of prm src f0).node f.point.pos f.point.phase) r)
+        (L.now (FnReads.of prm src f0) f.act r).target
+    have beginning (closed : (flow prm src f0).closed = true) (n' : FlowNode)
+        (same : n'.1 = f.point.pos) (edge : n' ∈ (FnReads.of prm src f0).flowEdges (f.point.pos, 0)) :
+        ∀ r, passed r ∈ (flow prm src f0).at_ n' r := by
+      intro r
+      have h := (RefFlow.of_closes closed).skip (now := fun r => (L.now (FnReads.of prm src f0) f.act r).target)
+        (holds closed) (n' := n') (by rw [RefFlow.of_reads, node0]; exact edge)
+        (by simp [RefFlow.bypass, node0, same])
+        (by rw [RefFlow.of_reads, node0]; exact keeps_forms at0 keep0) r
+      rw [RefFlow.of_reads] at h
+      exact h
     dsimp only
     split
     · split
@@ -890,19 +904,7 @@ theorem of_siteRow (A : LaunchMoves prm src L L' f f0 begun) {s : SourceSite} (k
           intro p hp
           obtain ⟨_, entry⟩ := (mapM_ok made).2 p hp
           exact (entry_shape entry).1
-        have past := fun closed => along (f := f) keeps leads first placed closed
-          (x := fun r => ((FnReads.of prm src f0).stepAt (flow prm src f0).names
-            ((FnReads.of prm src f0).node f.point.pos f.point.phase)).passed r
-              ((flow prm src f0).at_ ((FnReads.of prm src f0).node f.point.pos f.point.phase) r)
-              (L.now (FnReads.of prm src f0) f.act r).target)
-          (by
-            intro n' same edge r
-            have h := (RefFlow.of_closes closed).skip (now := fun r => (L.now (FnReads.of prm src f0) f.act r).target)
-              (holds closed) (n' := n') (by rw [RefFlow.of_reads, node0]; exact edge)
-              (by simp [RefFlow.bypass, node0, same])
-              (by rw [RefFlow.of_reads, node0]; exact keeps_forms at0 keep0) r
-            rw [RefFlow.of_reads] at h
-            exact h)
+        have past := fun closed => along (f := f) keeps leads first placed closed (x := passed) (beginning closed)
         split
         · exact .outside _
         · rename_i last target ends
@@ -949,8 +951,9 @@ theorem of_siteRow (A : LaunchMoves prm src L L' f f0 begun) {s : SourceSite} (k
       have stays : HoldsAt prm src f0 L' f.act ((FnReads.of prm src f0).node f.point.pos f.point.phase) := by
         intro closed r
         rw [A.member f.act (.inl rfl) r]
-        simpa only [node0] using past closed _ here (f.point.pos, 0)
-          (.inl ⟨rfl, (FlowRows.to_kept (c := FnReads.of prm src f0) at0 keep0).1⟩) r
+        have h := beginning closed (f.point.pos, 0) rfl (FlowRows.to_kept (c := FnReads.of prm src f0) at0 keep0).1 r
+        rw [← node0] at h
+        exact h
       exact listed (q := { f.point with caller := some (.launch none refs f.point.inside) }) A.fn
         ⟨fun v eq => before.1.1 v eq, fun _ _ _ eq => by cases eq⟩ stays
   | loop | certified =>
