@@ -404,6 +404,37 @@ def writes (m : Machine SourcePt) (who : StrandId) (root : Root) : Bool :=
     | .access a => a.kind == .write && a.place.root == root
     | _ => false
 
+/-- The same inner call gets the loop index from its starter and the
+array from the enclosing function. Check the physical write against
+the launch view with and without its change of activation. -/
+private def nestedInputs (code : Started SiteCode) (steps : List Turn) (y : StrandId)
+    (k : MemberKey) (a : Access) : Bool := Id.run do
+  let some (turn, g) := starts steps y k | return false
+  let some st := turn.pre.strand? turn.who | return false
+  let .ok _ _ (.overlap entries _ _) :=
+    execRow st.reach (Code.rowAt code g.point g.act) turn.pre.store [] | return false
+  let some (pt, args) := entries[k.index]? | return false
+  let some w := pt.inside | return false
+  let top : ActId := ([], 0)
+  let arr := binderName "a" [0]
+  let idx := binderName "i" [2, 0]
+  let child := (y, 0)
+  let installed := fun name home =>
+    let slot := Root.binding child ("%arg." ++ name)
+    let value := some (Held.ref (Place.binding home name))
+    w.outer.lookup name == some home && homeIn g.point.inside g.act name == home &&
+    (bindArgs {} child args).root? slot == value && turn.post.store.root? slot == value
+  unless g.act != top && pt.callAct?.isNone && noEntries turn.post.store child &&
+    installed idx g.act && installed arr top &&
+    turn.post.store.root? (.binding child ("%arg." ++ arr)) !=
+      some (Held.ref (Place.binding g.act arr)) do return false
+  return ((code.code.launchView g.point).member k.index).accesses.any fun u =>
+    u.use.writes && !u.own && u.place.any fun q =>
+      q.place.root == .binding arr && [0, 1].any fun i =>
+        reachesWrite code taking.unordered turn.pre turn.post g y q i a &&
+        !(concretize siteCells (fun _ => i) turn.pre.store g.act q.place.duringCall).any
+          fun sel => sel.reach.any fun d => d.covers a.place
+
 /-- With both sites taken, the assignment writes its own copy and
 the inner join writes its starter's copy. The call writes the array.
 Only the outer join sends the mark to the original binding. -/
@@ -428,7 +459,8 @@ def checkLayers (code : Started SiteCode) (steps : List Turn) (m : Machine Sourc
           !writes m z copy && !writes m z mark && ownRootB z target == !call &&
           ownRootB y target == !call &&
           (!call || (writesOf steps arr).any fun (actor, a) =>
-            actor == z && checkEvent code taking.unordered steps m actor a true)
+            actor == z && checkEvent code taking.unordered steps m actor a true &&
+              nestedInputs code steps actor l a)
 
 #eval show IO Unit from do
   let errors := wrong mixed

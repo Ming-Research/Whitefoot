@@ -639,7 +639,7 @@ example (r : StrandReach) (s : Store) (why : String)
 private theorem checked (tc : TypeCells Unit) (act : ActId) (after : Store) (es : List RowEvent)
     (steps : HandBack.Steps child owner {} ["r"] (beforeRow act) [] after es) :
     execRow {} row (beforeRow act) [] = .ok after es (.ret []) ∧
-      ReturnReads tc [body] (fun _ _ => none) {} child (beforeRow act) row := by
+      HandBackReads tc [body] (fun _ _ => none) {} child (beforeRow act) row := by
   refine ⟨HandBack.Steps.run rfl steps, .inr ⟨owner, "r", [], after, es, 0, body, rfl, rfl, steps, rfl, ?_, ?_⟩⟩
   · intro x hx
     obtain rfl := List.mem_singleton.mp hx
@@ -656,7 +656,7 @@ private theorem checked (tc : TypeCells Unit) (act : ActId) (after : Store) (es 
 
 example (tc : TypeCells Unit) :
     execRow {} row (beforeRow child) [] = .ok (beforeRow child) reads (.ret []) ∧
-      ReturnReads tc [body] (fun _ _ => none) {} child (beforeRow child) row :=
+      HandBackReads tc [body] (fun _ _ => none) {} child (beforeRow child) row :=
   checked tc child _ _ (.skip (v := target child) rfl rfl rfl (.done _ _))
 
 private def written := (beforeRow parent).setRoot (.binding parent "r") (some (target parent))
@@ -680,11 +680,11 @@ example : CallProof.HandBackVisit {} child parent "r" events 1
 
 example (tc : TypeCells Unit) :
     execRow {} row (beforeRow parent) [] = .ok written events (.ret []) ∧
-      ReturnReads tc [body] (fun _ _ => none) {} child (beforeRow parent) row :=
+      HandBackReads tc [body] (fun _ _ => none) {} child (beforeRow parent) row :=
   checked tc parent _ _ (.put (v := target parent) rfl rfl rfl rfl (.done _ _))
 
 example (tc : TypeCells Unit) :
-    ReturnReads tc [body] (fun _ _ => none) {} child {} (Row.handBackEach (P := SourcePt) child owner []) :=
+    HandBackReads tc [body] (fun _ _ => none) {} child {} (Row.handBackEach (P := SourcePt) child owner []) :=
   .inl rfl
 
 /-- The common result control does not erase the first read or

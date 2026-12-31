@@ -128,6 +128,9 @@ structure Effects : Prop where
   constants : constantsHeld (R.cells i.src) (R.bodies i.src)
     (Machine.start i.code : Machine SourcePt).store = true
   attempts : RaceFreeRuns i.code i.env → RowsAttemptTheirNode (i.real d)
+  keys : RaceFreeRuns i.code i.env →
+    KeysFollowTheirNode i.code i.env (R.cells i.src) (R.answers i.src) (R.bodies i.src)
+      d.nodes d.types d.ownVal d.keyOrigins
   borrows : RaceFreeRuns i.code i.env →
     BorrowsFollowTheirNode i.src (i.real d)
   headers : RaceFreeRuns i.code i.env → HeadersMatchTheirStatements (i.real d)
@@ -322,6 +325,7 @@ theorem chapters (covered : StepStaysCovered) (s : i.Static d) (h : i.Local d i.
       counted := a.counted
       constants := a.constants
       attempts := a.attempts
+      keys := a.keys
       borrows := a.borrows
       headers := a.headers
       named := a.named
@@ -460,8 +464,10 @@ structure OrderedLaunchParts : Prop where
 theorem OrderedLaunchParts.readTapes (p : OrderedLaunchParts) :
     OnLaunch false fun {R} i w =>
       ReadsWithReturns i.code i.env (R.cells i.src) (R.answers i.src) (R.bodies i.src)
-        w.nodeOf w.types.runs (R.functions i.src) (R.layout i.src).site := by
-  intro R i w h free launched mode m s st f fs reach live lookup active pending frames
+        w.nodeOf w.types (R.functions i.src) (R.layout i.src).site := by
+  intro R i w h free launched mode
+  refine ⟨w.ownVal, w.keyOrigins, ?_, h.ownership.keys free⟩
+  intro m s st f fs reach live lookup active pending frames
   have limit : NoneTaken m := mode m reach
   obtain ⟨xs, ex⟩ := execution_of_reaches reach
   have origin := h.ownership.origins m xs ex limit
@@ -471,11 +477,11 @@ theorem OrderedLaunchParts.readTapes (p : OrderedLaunchParts) :
     rcases origin.row s st f fs running frames with ⟨fn, j, c, a, node, point, found⟩ |
         ⟨below, tail, name, stack, ends, marked⟩
     · have tried := h.ownership.attempts free m s st f fn j c a node ⟨running, limit⟩ point found
-      exact .inl ⟨fn, j, c, a, node, (keyWidths (w.ownVal m f)).key, point, found,
+      exact .inl ⟨fn, j, c, a, node, point, found,
         p.row i w h free launched mode m s st f fn j c a node ⟨running, limit⟩ active point found tried⟩
     · have member := h.calls.members.1 f.point name marked
       have returned : MemberControl.resumes w.nodeOf f below = true ∧
-          ReturnReads (R.cells i.src) (R.bodies i.src) w.types.runs st.reach f.act m.store
+          HandBackReads (R.cells i.src) (R.bodies i.src) w.types.runs st.reach f.act m.store
             (Code.rowAt i.code f.point f.act) := by
         rcases ends with ⟨empty, ends⟩ | ⟨a, role, placed, phase, resumes, plain, n, ns, u, es, names, steps⟩
         · rw [empty] at ends
@@ -506,7 +512,7 @@ theorem OrderedLaunchParts.readTapes (p : OrderedLaunchParts) :
       origin.header s st f fs o hd seen next live lookup active pending frames atomic words others
     have header := h.ownership.headers free m s st f fs o hd seen next fn j c a node
       ⟨reach, limit⟩ live lookup pending atomic words others frames point found
-    refine ⟨fn, j, c, a, node, (keyWidths (w.ownVal m f)).key, point, found, begins, ?_⟩
+    refine ⟨fn, j, c, a, node, point, found, begins, ?_⟩
     refine ReadsTyped.test_answers (accs := guardReads (keyWidths (w.ownVal m f)) c a node)
       (fun q k acc ok => ?_) _ [] header.2
     have read := p.guard i w h free launched mode m s st f fs o hd seen next fn j c a node

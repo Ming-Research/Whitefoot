@@ -155,6 +155,9 @@ attribute [local instance] PointReading.own
 set_option allowUnsafeReducibility true
 attribute [local reducible] Frame.readAct
 
+private theorem ownAct {P : Type} (f : Frame P) :
+    @Frame.readAct P (PointReading.own P) f = f.act := rfl
+
 /-- With no saved formal a plain path cannot supply the bare cut,
 even via a position read. A cover can use the target table instead. -/
 theorem needsCover {P T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
@@ -197,7 +200,7 @@ theorem needsCover {P T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
         | some sel =>
           obtain ⟨_, found, _⟩ := rooted_walk result
           simp [same, root, formationStore, rootSel, Store.root?_setRoot_self, empty] at found
-      simp only [Loc.select, Loc.root, Frame.readAct, PointReading.own] at selected
+      simp only [Loc.select, Loc.root, ownAct] at selected
       rw [missing] at selected
       cases selected
 
@@ -233,7 +236,7 @@ theorem uncheckedCut {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
   | some sel =>
     obtain ⟨_, selected, _⟩ := target_roots held valid lookup
     have root : base.root = .refParam name := (paths.rooted fn i _ _ res).trans formal
-    simp only [Frame.readAct, PointReading.own] at selected
+    simp only [ownAct] at selected
     simp [root, rootSel, empty] at selected
 
 #print axioms uncheckedCut

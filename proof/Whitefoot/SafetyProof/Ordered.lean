@@ -57,6 +57,7 @@ structure Reading (R : Reader) where
   views : ViewMap
   inMember : SourcePt → Option String
   memberEnd : SourcePt → Option String
+  keyOrigins : KeyOrigins
   ownVal : Machine SourcePt → Frame SourcePt → Valuation
   callVal : Machine SourcePt → Frame SourcePt → Valuation
   targets : Machine SourcePt → Frame SourcePt → Nat × String → Option Sel
@@ -71,7 +72,7 @@ structure Reading (R : Reader) where
 variable {R : Reader}
 
 def Reading.witness (d : Reading R) : Witness R :=
-  ⟨d.nodes, d.views, d.inMember, d.memberEnd, d.ownVal, d.callVal, d.targets, d.variant,
+  ⟨d.nodes, d.views, d.inMember, d.memberEnd, d.keyOrigins, d.ownVal, d.callVal, d.targets, d.variant,
     d.okTag, d.errTag, d.types, d.launch⟩
 
 structure Input (R : Reader) where
