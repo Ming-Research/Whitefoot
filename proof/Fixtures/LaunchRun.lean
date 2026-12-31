@@ -79,6 +79,8 @@ end Closed
 
 variable {src : Source}
 
+instance : DecidableEq (siteStateSetting src).Ty := inferInstanceAs (DecidableEq MT)
+
 theorem noConstants (x : String) : (siteStateSetting src).constant x = none := rfl
 
 /-! ## An edge -/
@@ -148,7 +150,7 @@ theorem edge_each {hist : (siteStateSetting src).History} :
         exact ⟨c.1.1.1.1.1, c.2⟩
       | cons y pre =>
         obtain ⟨rfl, tail⟩ := List.cons.inj eq
-        exact edge_each rest pre act post tail
+        exact edge_each (hist := hist) rest pre act post tail
     · cases h
 
 /-- A passing edge meets the premises of a run's edge, under any constraint on
@@ -414,11 +416,68 @@ example {x : Found} (h : ok x = true) (rules : SiteRules source) (ordered : SymC
   obtain ⟨s, v, look, point, _⟩ := run_covered rules ordered sound run
   exact ⟨s, b, v, look, store, point.measured.covered⟩
 
+def declares {σ : StateSetting} : Act σ → Bool
+  | .declare .. => true
+  | _ => false
+
+def actNamed {σ : StateSetting} : Act σ → String
+  | .lit name .. => s!"lit {name}"
+  | .declare y root .. => s!"declare {y} {root}"
+  | .row name .. => s!"row {name}"
+  | .own name .. => s!"own {name}"
+  | .write root .. => s!"write {root}"
+  | _ => "other"
+
+def intoNamed : Into (siteStateSetting source) SPt → String
+  | .entry _ => "entry"
+  | .step p acts => s!"step {repr p} {acts.map actNamed}"
+  | .header p acts h =>
+    s!"header {repr p} {acts.map actNamed} writes {h.writes.map (·.1)} summaries {h.summaries.map (·.1)}"
+  | .join .. => "join"
+  | _ => "other"
+
+def report (s : Source) : List String := Id.run do
+  let some f := source.fn? "main" | return ["no main"]
+  let sites := sitesOf secondCaseParams s
+  let some site := siteIn source | return [s!"no site among {repr sites}"]
+  let c := soloOf f site
+  let code := codeOf s site
+  let ms := toLaunch code 100 (Machine.start code)
+  let runs := arrivals c ms
+  let mut out := [s!"sites {repr sites}", s!"machines {ms.length}, arrivals {runs.length}",
+    s!"points {repr (runs.map fun x => SPt.of x.1.point)}"]
+  for (p, i) in c.table do
+    out := out ++ [s!"{repr p}: {intoNamed i}"]
+  let some x := foundIn s | return out ++ ["not found"]
+  let derive := siteDerivationFor source c
+  out := out ++ [s!"start {repr x.start} points {repr x.points}"]
+  let mut p := x.start
+  let mut a := x.first
+  for q in x.points do
+    let some st := siteAt c derive p | return out ++ [s!"no state at {repr p}"]
+    let acts := (((SymCode.into c q : Into (siteStateSetting source) SPt).edges.head?).map (·.2)).getD []
+    let mut st := st
+    for act in acts do
+      out := out ++ [s!"{actNamed act}: plain {plainAct act} closed {closed st} {closed (st.perform act)} formed {act.formedIn st} known {st.known.length} place {repr (st.roots.map fun r => (r.1, (a.place r.1).isSome))}"]
+      match edgeB x.last.history st [act] a with
+      | some b => a := b
+      | none => out := out ++ ["  not taken"]
+      st := siteAct st act
+    if let .header _ _ info := (SymCode.into c q : Into (siteStateSetting source) SPt) then
+      let ns := nextStates c derive q
+      out := out ++ [s!"header {headerB derive st info ns} overlay {info.overlayRoots} formed {info.formedIn st ns} kept {info.keptByNexts st ns} wf {ns.all (·.WellFormed)} accepted {(headerRejection derive info st ns).isNone}"]
+    p := q
+  return out ++ [s!"store {EntryReturnInstances.sameStore a.store x.last.store} entry {EntryReturnInstances.sameStore a.entry x.last.entry}",
+    s!"ok {ok x}"]
+
+#eval (report source).forM IO.println
+
 #guard (foundIn source).any ok
 -- The run binds `a` and enters the header of the `loop`.
 #guard (foundIn source).any fun x =>
   x.points.any fun q => match (SymCode.into (soloOf x.f x.site) q : Into (siteStateSetting source) SPt) with
-    | .step _ acts | .header _ acts _ => acts.any fun a => a matches .declare ..
+    | .step _ acts => acts.any declares
+    | .header _ acts _ => acts.any declares
     | _ => false
 #guard (foundIn source).any fun x => (entered (soloOf x.f x.site) x.points).map (·.pos) == [[1]]
 -- The machine of another program leaves another store.
