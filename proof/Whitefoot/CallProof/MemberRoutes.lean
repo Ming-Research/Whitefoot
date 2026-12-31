@@ -57,7 +57,7 @@ theorem MemberInputs.layered_apart (I : MemberInputs c env r J view ms p)
   have actual := ((history u m (.inl ut) z h d made write named).2 _ _ _ _ _ _ _ _ B iu clear bz).actual
   rcases actual.ofWrite write with own | ⟨_, e, mem, external, mode, hit⟩
   · apply far.externalRoot
-    rw [← (ov_covers_iff.mp cov).1]
+    rw [(ov_covers_iff.mp cov).1]
     exact own
   obtain ⟨place, named', away⟩ := far.apart e (by rw [B.view run clear]; exact mem) external (mode write)
   rcases hit with unknown | ⟨place', found, eq, selected, over⟩
