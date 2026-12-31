@@ -1940,6 +1940,7 @@ public import Whitefoot.WrittenPaths
 public import Whitefoot.ViewsProof.Order
 public import Whitefoot.ViewsProof.Program
 public import Whitefoot.ViewsProof.Pairs
+public import Whitefoot.ArgumentOffsets
 public import Whitefoot.ViewsProof.Arguments
 public import Whitefoot.ViewsProof.Consumed
 public import Whitefoot.ViewsProof.Constants

@@ -1,6 +1,6 @@
 import Fixtures.DeclaredPlaces
 import Fixtures.Calls
-import Whitefoot.StateReading
+import Whitefoot.ArgumentOffsets
 
 /-!
 # A run of a run beside a part that the statement moves (#2161)
@@ -69,20 +69,23 @@ private def captured (offset : String) : Option (List String × List String) := 
 section
 open Probe.Calls
 
-/-- The saved atoms in this pair name fields of a local record.
-Reject any other kind of step instead of dropping it. -/
+/-- The path of an atom that names fields of a local record or elements of an array, each
+element by the text of its offset. Reject any other kind of step instead of dropping it. -/
 private def localFields (atom : Tree) : Option CodePath := do
   let some p := atom.kids.getLast? | none
   let .node "pbase" [.leaf root] :: steps := p.kids | none
   let fields ← steps.mapM fun step => do
-    let some (.field field) := wildStep step | none
-    return RStep.field field
+    match ← wildStep step with
+    | .field field => some (RStep.field field)
+    | .index _ => some (.index (" ".intercalate (step.tokens.map (·.text))))
+    | _ => none
   return loc root.text fields
 
 /-- Restore this occurrence before resolving the paths. The selected
 target is held fixed so that only the original reads can distinguish
 the calls. Failure to recover the call is distinct from acceptance. -/
-private def compared (offset : String) : Option (List (Nat × CodePath) × Option Eff5Fail) := do
+private def compared (offset : String) (change : List (Nat × CodePath) → List (Nat × CodePath) := id) :
+    Option (List (Nat × CodePath) × Bool × Option Eff5Fail) := do
   let tree ← treeOf (beside offset)
   let src := readSource tree
   let f ← src.fn? "main"
@@ -94,20 +97,37 @@ private def compared (offset : String) : Option (List (Nat × CodePath) × Optio
   guard (movedPart? moved == some "s")
   let consumed ← localFields moved
   guard (consumed == loc "s" [.field "token"])
-  let reads ← (borrowOccurrences args).mapM fun (i, a) => do
-    return (i, ← localFields a)
+  let path := fun (_ : Nat) (a : Tree) => localFields a
+  let recover := fun phase => sourceReads path DeclaredPlaces.params src f [3] phase e "look"
+  let reads ← recover afterPartMove
+  guard ((recover 0).isNone && (recover 21).isNone)
   let site : CallSite :=
     { callee := "look", args := [.ref [loc "v" [.range "lo" "hi", .index "k"]],
-        .byValue true (some consumed) [] "token"], borrowOffsets := reads }
+        .byValue true (some consumed) [] "token"], borrowOffsets := change reads }
   let boundary := bnd [refP "at", valP "token" .record] [ent .reads "at" []]
-  return (reads, eff5Check (overlapAt []) boundary site)
+  return (reads, site.readsSource path DeclaredPlaces.params src f [3] afterPartMove e, eff5Check (overlapAt []) boundary site)
 
 #guard
   let ends := [(0, loc "s" [.field "lo"]), (0, loc "s" [.field "hi"])]
   let inner := loc "s" [.field "token", .field "number"]
-  compared "s.k" == some (ends ++ [(0, loc "s" [.field "k"])], none) &&
+  compared "s.k" == some (ends ++ [(0, loc "s" [.field "k"])], true, none) &&
     compared "s.token.number" == some (ends ++ [(0, inner)],
-      some ⟨{ write := false, path := inner }, { write := true, path := loc "s" [.field "token"] }⟩)
+      true, some ⟨{ write := false, path := inner }, { write := true, path := loc "s" [.field "token"] }⟩)
+
+/-- What a list says of the call: whether it is the source's, and whether EFF-5 refuses. -/
+private def listed (offset : String) (change : List (Nat × CodePath) → List (Nat × CodePath)) : Option (Bool × Bool) :=
+  (compared offset change).map fun (_, same, fail) => (same, fail.isSome)
+
+-- EFF-5 alone accepts a list that omits the read or gives it to the moved argument. Neither is the source's list.
+#guard listed "s.token.number" id == some (true, true)
+#guard listed "s.token.number" (·.dropLast) == some (false, false)
+#guard listed "s.token.number" (·.map fun x => (1, x.2)) == some (false, false)
+#guard listed "s.token.number" (·.reverse) == some (false, true)
+
+-- An offset that subscripts another place reads that place's own offset first.
+#guard (compared "v[s.token.number]").map (·.1.drop 2) ==
+  some [(0, loc "s" [.field "token", .field "number"]), (0, loc "v" [.index "[ s . token . number ]"])]
+#guard (compared "v[s.token.number]").bind (·.2.2.map (·.first.path)) == some (loc "s" [.field "token", .field "number"])
 
 end
 

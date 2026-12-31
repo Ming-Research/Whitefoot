@@ -1,0 +1,255 @@
+module
+
+public import Whitefoot.StateReading
+public import Whitefoot.ViewsProof.Pairs
+
+/-!
+# The reads a call's borrow offsets make, from the source
+
+A borrow evaluates the offsets and range endpoints written in its place, and each of them
+may subscript another place [GRAM-13, OP-4]. A second row that goes on from held values no
+longer writes these reads, so two calls that differ in them can have one row [WIN-3]. Here
+they are read from the call the source writes at that point and stage (`writtenCallAt`),
+each with the argument that supplies it.
+
+`mem_borrowReads` says that the list has every read of every argument's offsets and nothing
+else. `source_offsets_apart` says what the acceptance of [EFF-5] gives of a site whose list
+is the source's: no read is left out, none is another argument's, and each is apart from
+every write of the other arguments.
+-/
+
+@[expose] public section
+
+namespace Kernel
+
+/-! ## The atoms under an offset -/
+
+/-- The offset of a subscript, or both endpoints of a range. -/
+def stepAtoms (step : Tree) : List Tree :=
+  step.kids.flatMap fun k =>
+    if k.prod == "atom" then [k]
+    else if k.prod == "range_tail" then k.kids.filter (·.prod == "atom")
+    else []
+
+/-- The offset atoms written in the place an atom names. -/
+def nestedAtoms (a : Tree) : List Tree :=
+  match a.kids.find? (·.prod == "place") with
+  | some p => p.kids.flatMap stepAtoms
+  | none => []
+
+/-- An atom of one token reads no place. -/
+def literalAtom (a : Tree) : Bool :=
+  a.kids.all fun
+    | .leaf _ => true
+    | .node .. => false
+
+/-- `ReadIn a t`: evaluating the offset `a` reads what the atom `t` names. -/
+inductive ReadIn : Tree → Tree → Prop where
+  | self {a : Tree} (named : literalAtom a = false) : ReadIn a a
+  | inner {a u t : Tree} (mem : u ∈ nestedAtoms a) (read : ReadIn u t) : ReadIn a t
+
+/-- The atoms an offset reads, the ones that choose its place first. -/
+def atomReads : Nat → Tree → List Tree
+  | 0, _ => []
+  | n + 1, a => (nestedAtoms a).flatMap (atomReads n) ++ if literalAtom a then [] else [a]
+
+private theorem size_le_list : ∀ {ts : List Tree} {k : Tree}, k ∈ ts → k.size ≤ Tree.sizeList ts
+  | [], _, h => by cases h
+  | t :: ts, k, h => by
+    rcases List.mem_cons.mp h with rfl | h
+    · simp only [Tree.sizeList]
+      omega
+    · have small := size_le_list h
+      simp only [Tree.sizeList]
+      omega
+
+private theorem kid_lt {t k : Tree} (h : k ∈ t.kids) : k.size < t.size := by
+  cases t with
+  | leaf => cases h
+  | node p ks =>
+    have small := size_le_list (ts := ks) h
+    simp only [Tree.size]
+    omega
+
+private theorem size_pos (t : Tree) : 0 < t.size := by
+  cases t <;> simp [Tree.size]
+
+private theorem stepAtoms_lt {step u : Tree} (h : u ∈ stepAtoms step) : u.size < step.size := by
+  obtain ⟨k, mem, inside⟩ := List.mem_flatMap.mp h
+  have small := kid_lt mem
+  split at inside
+  · rw [List.mem_singleton.mp inside]
+    exact small
+  · split at inside
+    · exact Nat.lt_trans (kid_lt (List.mem_filter.mp inside).1) small
+    · cases inside
+
+private theorem nestedAtoms_lt {a u : Tree} (h : u ∈ nestedAtoms a) : u.size < a.size := by
+  unfold nestedAtoms at h
+  split at h
+  · next p found =>
+    obtain ⟨step, mem, inside⟩ := List.mem_flatMap.mp h
+    exact Nat.lt_trans (stepAtoms_lt inside) (Nat.lt_trans (kid_lt mem) (kid_lt (List.mem_of_find?_eq_some found)))
+  · cases h
+
+theorem mem_atomReads : ∀ (n : Nat) (a t : Tree), a.size ≤ n → (t ∈ atomReads n a ↔ ReadIn a t)
+  | 0, a, _, small => absurd (size_pos a) (Nat.not_lt.mpr small)
+  | n + 1, a, t, small => by
+    unfold atomReads
+    constructor
+    · intro h
+      rcases List.mem_append.mp h with h | h
+      · obtain ⟨u, mem, h⟩ := List.mem_flatMap.mp h
+        have less := nestedAtoms_lt mem
+        exact .inner mem ((mem_atomReads n u t (by omega)).mp h)
+      · split at h
+        · cases h
+        · next named =>
+          rw [List.mem_singleton.mp h]
+          exact .self (by simpa using named)
+    · intro h
+      cases h with
+      | self named => exact List.mem_append_right _ (by simp [named])
+      | inner mem read =>
+        have less := nestedAtoms_lt mem
+        exact List.mem_append_left _ (List.mem_flatMap.mpr ⟨_, mem, (mem_atomReads n _ t (by omega)).mpr read⟩)
+
+/-! ## The reads of a call's arguments -/
+
+/-- Each read the offsets of a call's borrows make, with the index of the argument. -/
+def borrowReads (args : List Tree) : List (Nat × Tree) :=
+  (borrowOccurrences args).flatMap fun (i, o) => (atomReads o.size o).map (i, ·)
+
+theorem mem_borrowReads {args : List Tree} {i : Nat} {t : Tree} :
+    (i, t) ∈ borrowReads args ↔ ∃ a o, args[i]? = some a ∧ o ∈ offsetsOf a ∧ ReadIn o t := by
+  unfold borrowReads
+  constructor
+  · intro h
+    obtain ⟨⟨j, o⟩, occurs, h⟩ := List.mem_flatMap.mp h
+    obtain ⟨u, mem, eq⟩ := List.mem_map.mp h
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
+    obtain ⟨a, arg, offset⟩ := mem_borrowOccurrences.mp occurs
+    exact ⟨a, o, arg, offset, (mem_atomReads _ _ _ (Nat.le_refl _)).mp mem⟩
+  · rintro ⟨a, o, arg, offset, read⟩
+    exact List.mem_flatMap.mpr ⟨(i, o), mem_borrowOccurrences.mpr ⟨a, arg, offset⟩,
+      List.mem_map.mpr ⟨t, (mem_atomReads _ _ _ (Nat.le_refl _)).mpr read, rfl⟩⟩
+
+/-- The paths of the reads. `path` names the place of an argument's read as it is where the
+read is evaluated. A read it cannot name leaves the call without a list. -/
+def resolvedReads (path : Nat → Tree → Option CodePath) (args : List Tree) : Option (List (Nat × CodePath)) :=
+  (borrowReads args).mapM fun x => (path x.1 x.2).map (x.1, ·)
+
+private theorem mapM_both {α β : Type} {f : α → Option β} : ∀ {xs : List α} {ys : List β}, xs.mapM f = some ys →
+    (∀ x ∈ xs, ∃ y ∈ ys, f x = some y) ∧ ∀ y ∈ ys, ∃ x ∈ xs, f x = some y
+  | [], ys, h => by
+    rw [List.mapM_nil] at h
+    cases h
+    exact ⟨fun _ h => (List.not_mem_nil h).elim, fun _ h => (List.not_mem_nil h).elim⟩
+  | x :: xs, ys, h => by
+    rw [List.mapM_cons] at h
+    obtain ⟨y, here, h⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨zs, rest, h⟩ := Option.bind_eq_some_iff.mp h
+    cases h
+    obtain ⟨there, back⟩ := mapM_both rest
+    constructor
+    · intro u mem
+      rcases List.mem_cons.mp mem with rfl | mem
+      · exact ⟨y, List.mem_cons_self, here⟩
+      · obtain ⟨z, inside, eq⟩ := there u mem
+        exact ⟨z, List.mem_cons_of_mem _ inside, eq⟩
+    · intro z mem
+      rcases List.mem_cons.mp mem with rfl | mem
+      · exact ⟨x, List.mem_cons_self, here⟩
+      · obtain ⟨u, inside, eq⟩ := back z mem
+        exact ⟨u, List.mem_cons_of_mem _ inside, eq⟩
+
+/-- The list has the read of every offset, under its own argument. -/
+theorem resolvedReads_complete {path : Nat → Tree → Option CodePath} {args : List Tree} {reads : List (Nat × CodePath)}
+    (found : resolvedReads path args = some reads) {i : Nat} {a o t : Tree} (arg : args[i]? = some a)
+    (offset : o ∈ offsetsOf a) (read : ReadIn o t) : ∃ p, path i t = some p ∧ (i, p) ∈ reads := by
+  obtain ⟨y, mem, eq⟩ := (mapM_both found).1 (i, t) (mem_borrowReads.mpr ⟨a, o, arg, offset, read⟩)
+  obtain ⟨p, named, same⟩ := Option.map_eq_some_iff.mp eq
+  subst same
+  exact ⟨p, named, mem⟩
+
+/-- Each entry of the list is a read of an offset of the argument it names. -/
+theorem resolvedReads_attributed {path : Nat → Tree → Option CodePath} {args : List Tree} {reads : List (Nat × CodePath)}
+    (found : resolvedReads path args = some reads) {i : Nat} {p : CodePath} (mem : (i, p) ∈ reads) :
+    ∃ a o t, args[i]? = some a ∧ o ∈ offsetsOf a ∧ ReadIn o t ∧ path i t = some p := by
+  obtain ⟨⟨j, t⟩, inside, eq⟩ := (mapM_both found).2 (i, p) mem
+  obtain ⟨q, named, same⟩ := Option.map_eq_some_iff.mp eq
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj same
+  obtain ⟨a, o, arg, offset, read⟩ := mem_borrowReads.mp inside
+  exact ⟨a, o, t, arg, offset, read, named⟩
+
+/-! ## The call a source point makes -/
+
+/-- The call recovered at a point and stage is the one expression the source writes there:
+the statement's, or that of the result item the stage evaluates. -/
+theorem writtenCallAt_source {prm : RowParams} {src : Source} {fn : SourceFn} {pos : SPos} {phase : Nat}
+    {expr written : Tree} (found : writtenCallAt prm src fn pos phase expr = some written) :
+    ∃ s original, stmtAt fn.body pos = some s ∧ rowExprs original = [written] ∧
+      (original = s.stmt ∨ ∃ es i second e, listStage? prm src fn.name s.stmt phase = some (es, i, second) ∧
+        es[i]? = some e ∧ original = .node "return_stmt" [e]) := by
+  unfold writtenCallAt at found
+  obtain ⟨s, here, found⟩ := Option.bind_eq_some_iff.mp found
+  obtain ⟨⟨original, stage⟩, form, found⟩ := Option.bind_eq_some_iff.mp found
+  refine ⟨s, original, here, ?_, ?_⟩
+  · dsimp only at found
+    split at found
+    · next w one =>
+      have same : w = written := by
+        repeat' first
+          | (obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.mp found)
+          | split at found
+        all_goals first
+          | exact Option.some.inj found
+          | cases found
+      rw [one, same]
+    · cases found
+  · split at form
+    · cases form
+      exact .inl rfl
+    · obtain ⟨⟨es, i, second⟩, stage_, form⟩ := Option.bind_eq_some_iff.mp form
+      obtain ⟨e, item, form⟩ := Option.bind_eq_some_iff.mp form
+      obtain ⟨_, _, form⟩ := Option.bind_eq_some_iff.mp form
+      cases form
+      exact .inr ⟨es, i, second, e, stage_, item, rfl⟩
+
+/-- The borrow reads of the call of `callee` that the source writes at a point, from the
+expression `expr` its row at `phase` evaluates. -/
+def sourceReads (path : Nat → Tree → Option CodePath) (prm : RowParams) (src : Source) (fn : SourceFn) (pos : SPos)
+    (phase : Nat) (expr : Tree) (callee : String) : Option (List (Nat × CodePath)) := do
+  let written ← writtenCallAt prm src fn pos phase expr
+  let args ← suppliedOperands prm src callee written
+  resolvedReads path args
+
+/-- Whether a site lists exactly the borrow reads of the call the source writes, in order. -/
+def CallSite.readsSource (site : CallSite) (path : Nat → Tree → Option CodePath) (prm : RowParams) (src : Source)
+    (fn : SourceFn) (pos : SPos) (phase : Nat) (expr : Tree) : Bool :=
+  sourceReads path prm src fn pos phase expr site.callee == some site.borrowOffsets
+
+-- spec EFF-5 6976b8d963d284c0
+/-- Where a site lists the source's borrow reads and [EFF-5] accepts the call, each offset
+and endpoint an argument evaluates is listed under that argument and apart from every write
+of another, a move included, and the site lists no other read. -/
+theorem source_offsets_apart {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K] {callee : Boundary T K}
+    {o : OverlapAt T} {site : CallSite} {path : Nat → Tree → Option CodePath} {prm : RowParams} {src : Source}
+    {fn : SourceFn} {pos : SPos} {phase : Nat} {expr : Tree}
+    (reads : site.readsSource path prm src fn pos phase expr = true) (ok : (eff5Check o callee site).isNone = true) :
+    ∃ written, writtenCallAt prm src fn pos phase expr = some written ∧
+      (∀ i a off t, (operandsOf written)[i]? = some a → off ∈ offsetsOf a → ReadIn off t →
+        ∃ p, path i t = some p ∧ (i, p) ∈ site.borrowOffsets ∧
+          ∀ e ∈ callAccesses callee site.args, e.arg ≠ i → e.access.write = true → o.disjoint p e.access.path = true) ∧
+      ∀ i p, (i, p) ∈ site.borrowOffsets →
+        ∃ a off t, (operandsOf written)[i]? = some a ∧ off ∈ offsetsOf a ∧ ReadIn off t ∧ path i t = some p := by
+  have found := beq_iff_eq.mp reads
+  unfold sourceReads at found
+  obtain ⟨written, recovered, found⟩ := Option.bind_eq_some_iff.mp found
+  obtain ⟨args, supplied, found⟩ := Option.bind_eq_some_iff.mp found
+  obtain ⟨_, _, _, _, _, _, rfl⟩ := suppliedOperands_at supplied
+  refine ⟨written, recovered, fun i a off t arg offset read => ?_, fun i p mem => resolvedReads_attributed found mem⟩
+  obtain ⟨p, named, mem⟩ := resolvedReads_complete found arg offset read
+  exact ⟨p, named, mem, fun e effect other write => ViewsProof.borrow_offset_apart ok mem effect other write⟩
+
+end Kernel
