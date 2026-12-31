@@ -1,4 +1,5 @@
 import Fixtures.ProgramStates
+import Fixtures.DerivedSites
 
 /-!
 # Whole programs that forward a window under a partial row (#2292)
@@ -251,14 +252,15 @@ fn main() -> result: unit pure {
 }
 "
 
-/-- A quotient and a forwarded length in one requirement. -/
-private def quotient := "fn need(n: u64, w: &Slots<u64, 4>) -> r: u64 reads(w.len) contract {
+/-- A quotient and a forwarded length in one requirement. Only the contracts
+name the window, so its length alone is known. -/
+private def quotient := "fn need(n: u64, w: &Slots<u64, 4>) -> r: u64 pure contract {
   requires bor(n <= 3_u64, w^.len == 0_u64);
 } {
-  return w^.len;
+  return n;
 }
 
-fn by(x: u64, p: &Slots<u64, 4>) -> r: u64 reads(p.len) contract {
+fn by(x: u64, p: &Slots<u64, 4>) -> r: u64 pure contract {
   requires bor(x <= 7_u64, p^.len == 0_u64);
 } {
   let n = x / 2_u64;
@@ -350,13 +352,12 @@ private def nothing := "requires p^.len >= 0_u64;"
     ("requires p^[i].len >= 1_u64;", "requires p^[i].len >= 0_u64;", "let x = inner(w: p, j: i);")].flatMap
   fun (old, new, line) => verdict references old new [("requirement", line)]
 
--- The direct read of the row, before the forwarded one.
+-- The direct read of the row, before the forwarded one, and each alone.
 #eval demand (verdict again "" "" [])
+#eval demand (verdict again "reads(p.len)" "reads(p)" [])
+#eval demand (verdict again "  invariant kept: imin(p^.len, 3_u64) < 2_u64;\n" "" [])
 #eval demand (verdict again "requires imin(p^.len, 3_u64) < 2_u64;" nothing
   [("requirement", "let n = least(w: p);"), ("state", "invariant kept: imin(p^.len, 3_u64) < 2_u64;")])
-#eval demand <| [again.replace "  let n = least(w: p);\n  return n;" "  return p^.len;",
-    again.replace "  invariant kept: imin(p^.len, 3_u64) < 2_u64;\n" ""].flatMap fun t =>
-  verdict t "" "" [] ++ verdict (t.replace "reads(p.len)" "reads(p)") "" "" []
 
 /-! ## A step that the basis makes redundant [PRF-1, DER-3] -/
 
@@ -427,7 +428,7 @@ private def answers (text : String) : Nat × List String := Id.run do
           bad := bad ++ [s!"{p.fn} {p.pos} {x}: {what} does not equate the two lengths"]
   return (count, bad)
 
-#eval demand <| [("domains", domains, 7), ("windows", windows, 9), ("references", references, 3), ("quotient", quotient, 1),
+#eval demand <| [("domains", domains, 7), ("windows", windows, 9), ("references", references, 3), ("quotient", quotient, 1), ("again", again, 1),
     ("whole", windows.replace "writes(p.last), writes(p.len)" "writes(p)", 9)].flatMap fun (what, text, least) =>
   let (count, bad) := answers text
   (if count < least then [s!"{what}: only {count} forwarded lengths"] else []) ++ bad.map (s!"{what}: " ++ ·)
@@ -435,28 +436,21 @@ private def answers (text : String) : Nat × List String := Id.run do
 /-! ## A quotient's instances beside a forwarded length [DER-1]
 
 The instances of the quotient's clause are chosen from the literals of the
-question (`selectedFamilies`), which reads the forwarded length. -/
+question (`selectedFamilies`), which reads the forwarded length. The setting of
+sites has those clauses. For each call: whether the window's length is known and
+the window is not, and whether the requirement is derived. -/
 
-private def quotientCalls (text : String) : List Bool := Id.run do
-  let b := builtOf given (bundle text)
-  let o := outerOf b
-  let .ok ps := readPointsChecked b o [] | return []
-  let prm := ps.code.base.params
-  let I := chapterInput b o prm
-  let c := srcCode prm (stateParams b o prm I) b.source
+private def quotientCalls (text : String) : List (Bool × Bool) := Id.run do
+  let src := readSource (.node "program" (judgedItems (linesBytes (text.splitOn "\n"))))
+  let c := srcCode DerivedSites.params (siteStateParams src DerivedSites.params) src
   return c.owedCalls.map fun (p, before, info) =>
-    (callRejection rowDerives (stateAt c rowDerives p) before info).isNone
+    let st := stateAt c rowDerives p
+    (st.any fun st => st.known.any fun (r, _) => st.measureKnown r [] "len" && !st.versionRead r [],
+      (callRejection rowDerives st before info).isNone)
 
-#eval demand <| [(quotient, [true]), (quotient.replace "x <= 7_u64" "x <= 8_u64", [false])].filterMap fun (text, expected) =>
-  if quotientCalls text == expected then none else some s!"quotient: {quotientCalls text}, not {expected}"
-
-#eval show IO Unit from do
-  let alone := (quotient.replace "bor(n <= 3_u64, w^.len == 0_u64)" "n <= 3_u64").replace "bor(x <= 7_u64, p^.len == 0_u64)" "x <= 7_u64"
-  let whole := quotient.replace "reads(p.len)" "reads(p)"
-  let half := quotient.replace "bor(n <= 3_u64, w^.len == 0_u64)" "bor(n <= 3_u64, n == 90_u64)" |>.replace "bor(x <= 7_u64, p^.len == 0_u64)" "x <= 7_u64"
-  let fwd := quotient.replace "bor(x <= 7_u64, p^.len == 0_u64)" "x <= 7_u64"
-  let got := [("partial", quotient), ("whole", whole), ("alone", alone), ("either", half), ("no premise", fwd)].map fun (n, t) =>
-    (n, quotientCalls t, refused (bundle t))
-  throw (IO.userError s!"diagnostic: {got}")
+#eval demand <| [("proved", quotient, true), ("one more", quotient.replace "x <= 7_u64" "x <= 8_u64", false),
+    ("no window", (quotient.replace "bor(n <= 3_u64, w^.len == 0_u64)" "n <= 3_u64").replace "bor(x <= 7_u64, p^.len == 0_u64)"
+      "bor(x <= 7_u64, x == 6_u64);\n  requires p^.len >= 0_u64", true)].filterMap fun (what, text, expected) =>
+  if quotientCalls text == [(true, expected)] then none else some s!"quotient, {what}: {quotientCalls text}"
 
 end Kernel.ReadProgram.Fixtures
