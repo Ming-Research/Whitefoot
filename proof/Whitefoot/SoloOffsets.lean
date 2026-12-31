@@ -181,9 +181,9 @@ def Arrival.observed (a : Arrival c env m f k p history) (launch : Ledger) (i : 
     memberOffset c.code.base.params c.code.base.source a.last a.ledger a.strand a.seen i o
   else launchOffset launch f.act o
 
-theorem arrival {v : Valuation} (h : SiteValue c env m f k p v) :
-    ∃ a : Arrival c env m f k p (ledgerAt c env m), ∀ i o, p.offsets[i]? = some o →
-      a.observed (launchLedger c env m f) i o = some (v (.at i)) := by
+theorem arrival {v : Valuation} {record : Machine SourcePt → Ledger} (h : SiteValue c env m f k p v record) :
+    ∃ a : Arrival c env m f k p (record m), ∀ i o, p.offsets[i]? = some o →
+      a.observed (launchLedger c env m f record) i o = some (v (.at i)) := by
   obtain ⟨fixed, x, first, s, last, xs, birth, l, path, here, localRead⟩ := h
   refine ⟨⟨x, first, s, last, xs, l, birth, path, here⟩, ?_⟩
   intro i o hit
@@ -195,9 +195,10 @@ theorem arrival {v : Valuation} (h : SiteValue c env m f k p v) :
     exact fixed i o hit (by simpa using other)
 
 /-- Where the access lies in no inner member, one strand makes the visit. -/
-theorem actual {v : Valuation} (flat : p.nestedRegions = []) (h : SiteValue c env m f k p v) :
-    ∃ a : Visit c env m f k p (ledgerAt c env m), ∀ i o, p.offsets[i]? = some o →
-      a.observed (launchLedger c env m f) i o = some (v (.at i)) := by
+theorem actual {v : Valuation} {record : Machine SourcePt → Ledger} (flat : p.nestedRegions = [])
+    (h : SiteValue c env m f k p v record) :
+    ∃ a : Visit c env m f k p (record m), ∀ i o, p.offsets[i]? = some o →
+      a.observed (launchLedger c env m f record) i o = some (v (.at i)) := by
   obtain ⟨⟨x, first, s, last, xs, l, birth, path, here⟩, values⟩ := arrival h
   have one := path
   rw [flat] at one
@@ -205,9 +206,9 @@ theorem actual {v : Valuation} (flat : p.nestedRegions = []) (h : SiteValue c en
   exact ⟨⟨_, first, last, xs, l, birth, one, here⟩, values⟩
 
 /-- What one strand reads at an access is a value of the access. -/
-theorem Visit.value (a : Visit c env m f k p (ledgerAt c env m)) {v : Valuation}
-    (values : ∀ i o, p.offsets[i]? = some o → a.observed (launchLedger c env m f) i o = some (v (.at i))) :
-    SiteValue c env m f k p v := by
+theorem Visit.value {record : Machine SourcePt → Ledger} (a : Visit c env m f k p (record m)) {v : Valuation}
+    (values : ∀ i o, p.offsets[i]? = some o → a.observed (launchLedger c env m f record) i o = some (v (.at i))) :
+    SiteValue c env m f k p v record := by
   refine ⟨fun i o hit given => ?_, a.strand, a.first, a.strand, a.last, a.seen, a.begins, a.ledger,
     a.path.visit, a.here, fun i o hit own => ?_⟩
   · have read := values i o hit
@@ -239,11 +240,11 @@ theorem Visit.origin (a : Visit c env m f k p history) {launch : Ledger} {i v : 
   apply a.path.lastRead hit
   simpa only [Visit.observed, own, ite_true, memberOffset, read] using value
 
-theorem fixed {j : Nat} {q : SitePlace} (a : Visit c env m f k p history)
-    (b : Visit c env m f j q history) (launch : Ledger) (i t : Nat) (o : SiteOffset)
+theorem fixed {j : Nat} {q : SitePlace} (a : Arrival c env m f k p history)
+    (b : Arrival c env m f j q history) (launch : Ledger) (i t : Nat) (o : SiteOffset)
     (left : p.localOffset o = false) (right : q.localOffset o = false) :
     a.observed launch i o = b.observed launch t o := by
-  simp [Visit.observed, left, right]
+  simp [Arrival.observed, left, right]
 
 #print axioms MemberStarts.entryAt
 #print axioms fixed
