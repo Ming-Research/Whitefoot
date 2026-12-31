@@ -177,9 +177,25 @@ def bodyPoint (pt : SourcePt) : Option BodyPt :=
       | .run => (c.base.source.fn? pt.fn).map fun f => (pt.pos, if s.ready f pt then runLaunchPoint else runReadPoint)
       | _ => some (pt.pos, loopLaunchPhase)
 
+/-- The phase represented by each ownership node. A placed loop has
+the upper-bound assignment of resumption in place of the serial update. -/
+def sourceAtNode (r : ReadBodies Ty) (fn j : Nat) : Option SourcePt := do
+  let (name, some part) ← r.parts[fn]? | none
+  guard (j < part.body.nodes.length)
+  let ((pos, phase), _) ← part.points.reverse.find? (fun p => p.2 ≤ j)
+  let phase := if (phase == runReadPoint || phase == runLaunchPoint) && c.inRun name pos then 0
+    else if phase == loopLaunchPhase then 2
+    else if phase == 3 && c.isLoop name pos then loopLaunchPhase
+    else phase
+  return { fn := name, pos, phase }
+
 /-- The function and the node of a point, among the bodies read with the
 launches of the code's sites. -/
-def nodeOf (r : ReadBodies Ty) (pt : SourcePt) : Option (Nat × Nat) := (c.bodyPoint pt).bind (r.nodeAt pt.fn)
+def nodeOf (r : ReadBodies Ty) (pt : SourcePt) : Option (Nat × Nat) := do
+  let n ← (c.bodyPoint pt).bind (r.nodeAt pt.fn)
+  let back ← c.sourceAtNode r n.1 n.2
+  guard (SPt.of back == SPt.of pt)
+  return n
 
 /-- The function a point is of when members execute at it: a member's own
 points and the launches inside it, and never its end. -/
@@ -199,7 +215,7 @@ def afterMember (pt : SourcePt) : Option SourcePt := do
     | some (.member w) => some w.region
     | _ => none
   if region.getLast? == some 0 && c.isLoop pt.fn region.dropLast then
-    return { fn := pt.fn, pos := region.dropLast, phase := 3 }
+    return { fn := pt.fn, pos := region.dropLast, phase := loopLaunchPhase }
   let s ← c.sites.find? fun s => s.fn == pt.fn && s.form == .run && s.positions.contains region
   if s.positions.getLast? != some region then
     return { fn := pt.fn, pos := region.dropLast ++ [region.getLast?.getD 0 + 1], caller := pt.caller }
