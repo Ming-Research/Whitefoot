@@ -242,7 +242,7 @@ theorem apply_call (I : MemberInputs c env r c.code.judges (siteReading c env) m
   rw [beq_iff_eq.mpr actor, Bool.and_true] at checked
   simp only [checkedWrite, Bool.and_eq_true, Bool.not_eq_true'] at probe
   have mutable := probe.1.1.2
-  have call := I.mutable_step R cut end_ tails (M.keeps I.redirects cut end_ facts own7) lt made named history mutable inputs
+  have call := I.mutable_step R cut end_ tails (M.keeps cut end_ (M.run.launchFacts I.redirects.cells facts) own7) lt made named history mutable inputs
   have other : LayerStepAt false prog c env r (siteReading c env) ms p t n s x a := by
     intro i z f entries cells pc v l M _ _ under _ _ _ _
     have listed := write_of_check R.run M (event_at R.run recorded M under ok).2

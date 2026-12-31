@@ -19,13 +19,19 @@ variable {Q T : Type} [DecidableEq T] {c : Started SiteCode} {env : Env}
   {members : List (SourcePt × List (String × Held))} {cells : List Cell} {next : SourcePt}
   {z : StrandId} {l : MemberKey} {d : Access}
 
-/-- Reader correspondence (#762) for the actual launch on this path.
-The endpoint's choice of a launch need not give this store. -/
-def CellsAtLaunch (c : Started SiteCode) (env : Env) (r : LaunchReading SourcePt Q T) : Prop :=
-  ∀ m st g members cells next, Reaches c env (Machine.start c) m → ¬ Race m.trace →
+/-- Reader correspondence (#762) at one launching machine: a listed cell
+stands for the cell the launch names. -/
+def CellsNamedAt (c : Started SiteCode) (env : Env) (r : LaunchReading SourcePt Q T)
+    (m : Machine SourcePt) : Prop :=
+  ∀ st g members cells next,
     AtSite c m st g members cells next → env.overlap g.origin (m.counts g.origin).sites = true →
     ∀ (i : Nat) (cl : Cell), cells[i]? = some cl → ∀ k u, u ∈ ((r.views g.point).member k).accesses →
       u.use.cell? = some i → ∀ q, u.place = some q → ∀ x, launchDenotes r m g k q x → x = cl.cell
+
+/-- `CellsNamedAt` for the actual launch on this path.
+The endpoint's choice of a launch need not give this store. -/
+def CellsAtLaunch (c : Started SiteCode) (env : Env) (r : LaunchReading SourcePt Q T) : Prop :=
+  ∀ m, Reaches c env (Machine.start c) m → ¬ Race m.trace → CellsNamedAt c env r m
 
 structure RedirectInputs (c : Started SiteCode) (env : Env) (J : Judges Q)
     (r : LaunchReading SourcePt Q T) : Prop where
@@ -83,13 +89,12 @@ def MemberEndpoint (c : Started SiteCode) (env : Env) (J : Judges Q)
 /-- Use the endpoint's site and copy facts even when this occurrence
 is in the single-strand suffix of the trace cut. -/
 theorem MemberEndpoint.writer (end_ : MemberEndpoint c env J r (ms p))
-    (D : RedirectInputs c env J r) (run : RunTo c env ms p)
+    (atLaunch : CellsNamedAt c env r (ms j)) (run : RunTo c env ms p)
     (L : MemberLaunch c env ms p j st g members cells next z l)
-    {i : Nat} {e : Event} (clear : ¬ Race (ms j).trace)
+    {i : Nat} {e : Event}
     (seen : (ms p).trace[i]? = some e) (kind : e.kind = .access d) (below : z <+: e.strand) :
     WriterFacts J r (ms j) g members.length cells z l d := by
   obtain ⟨sites, names, permitted⟩ := end_
-  have start := L.begins.begins.running.1
   obtain ⟨b, occurs, starts, _, _, entries, targets⟩ :=
     L.occurs run L.begins.lt (Nat.le_refl _)
   obtain ⟨fits, ok, active, named⟩ := JoinSiblingsApart.siteFacts sites permitted occurs starts
@@ -102,7 +107,7 @@ theorem MemberEndpoint.writer (end_ : MemberEndpoint c env J r (ms p))
     obtain ⟨q, place, _⟩ := named index cl found l.index v mem use
     refine ⟨q, place, fun x selected => ?_⟩
     have whole := (L.binding_cell (List.mem_of_getElem? found)).2
-    have same := D.cells _ _ _ _ _ _ start clear L.site L.choice index cl found l.index v mem use q place x selected
+    have same := atLaunch _ _ _ _ _ L.site L.choice index cl found l.index v mem use q place x selected
     simp [CellPlaces.Part, Cell.places, whole, same]
   · by_cases own : OwnRoot z d.place.root
     · exact .inl own
@@ -136,7 +141,7 @@ theorem RedirectInputs.writer (D : RedirectInputs c env J r) (run : RunTo c env 
   have clear : ¬ Race (ms j).trace :=
     fun h => free (race_of_prefix h (prefix_of_reaches start (run.reaches (Nat.le_of_lt earlier) (Nat.le_of_lt lt))))
   have end_ : MemberEndpoint c env J r (ms (u + 1)) := ⟨sites, names, permitted⟩
-  exact end_.writer D path (L.within (Nat.lt_succ_of_lt earlier)) clear event.seen kind below
+  exact end_.writer (D.cells _ start clear) path (L.within (Nat.lt_succ_of_lt earlier)) event.seen kind below
 
 theorem WriterFacts.ordinary {D : PlaceReading Q} {m : Machine SourcePt} {count : Nat}
     (W : WriterFacts J r m g count cells z l d) (outside : ¬ OwnRoot z d.place.root)

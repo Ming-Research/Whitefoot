@@ -193,7 +193,7 @@ theorem MemberInputs.result (I : MemberInputs c env r J view ms p)
     (other : LayerStep false prog c env r view ms p)
     (inputs : CallLocal prog c env r view ms p) :
     MemberResult prog c env r view ms p :=
-  I.induct R cut copies (I.callStep R cut end_ tails (M.keeps I.redirects cut end_ facts own7) copies other inputs) other
+  I.induct R cut copies (I.callStep R cut end_ tails (M.keeps cut end_ (M.run.launchFacts I.redirects.cells facts) own7) copies other inputs) other
 
 /-- Check an indexed write or consumption at its common launch with
 a sibling. The sibling listing may be prospective. The writer's
@@ -215,7 +215,7 @@ theorem MemberResult.physical_write (joint : MemberResult prog c env r view ms p
   refine ⟨layer.origin, ?_⟩
   intro z l B ne d listed
   obtain ⟨_, _, turn, kind, strand⟩ := turn_of_made made
-  have W := end_.writer I.redirects run L free (turn.endpoint run lt) kind (by rw [strand]; exact under)
+  have W := end_.writer (I.redirects.cells _ (run.started (Nat.le_of_lt L.begins.lt)) free) run L (turn.endpoint run lt) kind (by rw [strand]; exact under)
   have launch : LaunchingAt c env (ms j) g :=
     ⟨run.started (Nat.le_of_lt L.begins.lt), free, _, _, _, _, L.site⟩
   exact listed_apart run W (I.grounds _ _ launch) (I.spared _ _ launch) B L ne listed layer.actual writes

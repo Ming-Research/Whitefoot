@@ -458,12 +458,23 @@ structure MixedInputs (prog : Prog T K) (c : Started SiteCode) (env : Env)
   align : ∀ j st g members cells next y k, MemberLaunch c env ms p j st g members cells next y k →
     ¬ Race (ms j).trace → ComparisonAt prog r J view (ms j) g
 
+/-- What the launches of one execution before machine `p` supply: the cells
+they name, and the facts of their views. No other execution is asked. -/
+structure RunLaunchFacts (c : Started SiteCode) (env : Env) (J : Judges Q)
+    (view : LaunchReading SourcePt Q T) (ms : Nat → Machine SourcePt) (p : Nat) : Prop where
+  cells : ∀ j, j < p → ¬ Race (ms j).trace → CellsNamedAt c env view (ms j)
+  facts : ∀ j g, j < p → LaunchingAt c env (ms j) g → LaunchFactsHoldAt J view (ms j) g
+
+theorem RunTo.launchFacts (run : RunTo c env ms p) (cells : CellsAtLaunch c env view)
+    (facts : LaunchFactsHold c env J view) : RunLaunchFacts c env J view ms p :=
+  ⟨fun _ lt free => cells _ (run.started (Nat.le_of_lt lt)) free, fun _ _ _ launch => facts _ _ launch⟩
+
 /-- While a call is in use, the arguments its row names keep their places. The
 cut and the endpoint are fixed throughout the prefix induction. Only a changing
 turn needs the comparison at its common launch. -/
-theorem MixedInputs.keeps (M : MixedInputs prog c env r J view ms p) (redirects : RedirectInputs c env J view)
+theorem MixedInputs.keeps (M : MixedInputs prog c env r J view ms p)
     {before last} (cut : TraceCut (ms p) before last) (end_ : MemberEndpoint c env J view (ms p))
-    (facts : LaunchFactsHold c env J view) (own7 : SeparatesAsOwn7 c.code J view) :
+    (launches : RunLaunchFacts c env J view ms p) (own7 : SeparatesAsOwn7 c.code J view) :
     ∀ u, u ≤ p → ∀ act, InUse c env ms u act → ActivationKeepsArguments c env prog r ms u act := by
   obtain ⟨entry, made, changes⟩ := M.entry
   have G : ArgumentPrefix prog c r env entry ms p :=
@@ -493,11 +504,11 @@ theorem MixedInputs.keeps (M : MixedInputs prog c env r J view ms p) (redirects 
     ⟨act, id, root, below⟩ | ⟨free, index, x, access, _, event, _, _, _⟩
   · exact L.not_old (old act id root) id (List.isPrefixOf_iff_prefix.mpr below)
   have launch : LaunchingAt c env (ms j) g := ⟨L.begins.begins.running.1, free, _, _, _, _, L.site⟩
-  have F := facts _ _ launch
+  have F := launches.facts _ _ (Nat.lt_trans L.begins.lt np) launch
   have sep := own7_at_launch (c := c) own7 _ _ launch
   have align := M.align _ _ _ _ _ _ _ _ left free
   obtain ⟨_, _, turn, kind, strand⟩ := turn_of_made event
-  have W := end_.writer redirects M.run left free (turn.endpoint M.run np) kind (by rw [strand]; exact under)
+  have W := end_.writer (launches.cells _ (Nat.lt_trans L.begins.lt np) free) M.run left (turn.endpoint M.run np) kind (by rw [strand]; exact under)
   have distinct : k.index ≠ l.index := fun eq => ne (by rw [L.id, B.id, eq])
   obtain ⟨judge, valid, forward, backward⟩ :=
     Ordinary.permittedPairs _ W.fits W.permits L.index B.index distinct
