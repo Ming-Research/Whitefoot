@@ -1,9 +1,14 @@
-import Whitefoot.CallProof.MemberHandleReads
-import Whitefoot.ConcurrencyProof.HolderSteps
-import Whitefoot.ConcurrencyProof.HandleMoves
-import Whitefoot.ConcurrencyProof.MemberSharedHandles
+module
+
+public import Whitefoot.CallProof.MemberHandleReads
+public import Whitefoot.ConcurrencyProof.HolderSteps
+public import Whitefoot.ConcurrencyProof.HandleMoves
+public import Whitefoot.ConcurrencyProof.MemberSharedHandles
 
 /-! # Where a handle created under a member can move [EXEC-2] -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 

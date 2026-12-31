@@ -1,10 +1,12 @@
-import Whitefoot.ConcurrencyLemmas
-import Whitefoot.ConcurrencyProof.StepWalk
-import Whitefoot.ConcurrencyProof.OwnStep
-import Whitefoot.ConcurrencyProof.MemberLineage
-import Whitefoot.ConcurrencyProof.MemberPlaceFrame
-import Whitefoot.OwnProofs.Strands
-import Whitefoot.OwnProofs.RowNext
+module
+
+public import Whitefoot.ConcurrencyLemmas
+public import Whitefoot.ConcurrencyProof.StepWalk
+public import Whitefoot.ConcurrencyProof.OwnStep
+public import Whitefoot.ConcurrencyProof.MemberLineage
+public import Whitefoot.ConcurrencyProof.MemberPlaceFrame
+public import Whitefoot.OwnProofs.Strands
+public import Whitefoot.OwnProofs.RowNext
 
 /-! # Accesses of the strands below a launch's children (#1128, #830)
 
@@ -19,6 +21,9 @@ form. The identities a step adds are children of its running origin.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace JoinWrites

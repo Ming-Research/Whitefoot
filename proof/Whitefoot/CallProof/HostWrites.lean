@@ -1,12 +1,17 @@
-import Whitefoot.CallStatements
-import Whitefoot.ConcurrencyProof.ReplaySides
-import Whitefoot.ConcurrencyProof.ReplaySteps
+module
+
+public import Whitefoot.CallStatements
+public import Whitefoot.ConcurrencyProof.ReplaySides
+public import Whitefoot.ConcurrencyProof.ReplaySteps
 
 /-! # What a host step writes (HOST-3)
 
 A production writes the places the call named, as the waiting strand reaches
 them, and makes no other access; a termination makes none.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace HostWrites

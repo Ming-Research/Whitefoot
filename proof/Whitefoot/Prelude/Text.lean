@@ -1,5 +1,10 @@
+module
+
 /-! The function fence of appendix A. The syntax check compares these lines
 with the current appendix, including the order of the declarations. -/
+
+@[expose] public section
+
 namespace Kernel.Prelude
 
 def functionLines : List String :=

@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.StartedCalls
-import Whitefoot.DescribeProof.KnownReferents.Transfers
-import Whitefoot.DescribeProof.RootTypes.Calls
-import Whitefoot.DescribeProof.CalleeEnds.Tags
+module
+
+public import Whitefoot.DescribeProof.StartedCalls
+public import Whitefoot.DescribeProof.KnownReferents.Transfers
+public import Whitefoot.DescribeProof.RootTypes.Calls
+public import Whitefoot.DescribeProof.CalleeEnds.Tags
 
 /-!
 # Keeping the type of a return value until the exit (part L8, #2189)
@@ -10,6 +12,9 @@ The return may still have scopes to leave. Follow the valuation of the
 actual acts backwards to the one at production. Its canonical node keeps
 both its type and its content, even over acts that change the roots.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CalleeEnds
 

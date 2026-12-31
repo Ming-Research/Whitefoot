@@ -1,8 +1,10 @@
-import Whitefoot.StateProof.Entry
-import Whitefoot.DescribeProof.EntryArrivals
-import Whitefoot.DescribeProof.PassedCapture
-import Whitefoot.DescribeProof.TakenFrom
-import Whitefoot.ViewsProof.ReadApart
+module
+
+public import Whitefoot.StateProof.Entry
+public import Whitefoot.DescribeProof.EntryArrivals
+public import Whitefoot.DescribeProof.PassedCapture
+public import Whitefoot.DescribeProof.TakenFrom
+public import Whitefoot.ViewsProof.ReadApart
 
 /-!
 # The signature at a completed entering row (part L8)
@@ -11,6 +13,9 @@ The caller already identifies the entry node. In the present linkage that
 node has a site, so a supplied point cannot be entered. This argument needs
 neither a step to a new frame nor the invariant of such a frame.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.EntryRows
 

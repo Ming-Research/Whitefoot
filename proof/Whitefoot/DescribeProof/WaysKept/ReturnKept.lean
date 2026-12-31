@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.HeldReferences.Numbers
-import Whitefoot.DescribeProof.WaysKept.BodyReferent
-import Whitefoot.DescribeProof.WaysKept.HostReferent
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.Numbers
+public import Whitefoot.DescribeProof.WaysKept.BodyReferent
+public import Whitefoot.DescribeProof.WaysKept.HostReferent
 
 /-!
 # What one return keeps of a caller's reference (#2136)
@@ -12,6 +14,9 @@ its type. How the call ended tells which proof gives it: a host's writes
 (`host_settled_target`, `host_referent`), the end of a body (`body_settled_target`,
 `body_referent`), or a call that passes no reference (`return_cases`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.WaysKept
 

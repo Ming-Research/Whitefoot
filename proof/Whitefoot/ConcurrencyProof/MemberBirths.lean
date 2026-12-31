@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyLemmas
-import Whitefoot.ConcurrencyProof.StepWalk
-import Whitefoot.Reachability
+module
+
+public import Whitefoot.ConcurrencyLemmas
+public import Whitefoot.ConcurrencyProof.StepWalk
+public import Whitefoot.Reachability
 
 /-! # The birth of a taken member
 
@@ -14,19 +16,22 @@ taken. The host's steps add no key, and the step at a taken launch adds
 only taken keys.
 -/
 
+@[expose] public section
+
+
 namespace Kernel
 namespace Birth
 
 variable {C P : Type} {a m n u : Machine P} {s o y : StrandId} {x : Strand P}
 
-private def ids (m : Machine P) := m.strands.map (·.id)
-private def starts (m : Machine P) (o : StrandId) := (m.counts o).started
+def ids (m : Machine P) := m.strands.map (·.id)
+def starts (m : Machine P) (o : StrandId) := (m.counts o).started
 
 /-- What an operation that adds no strand or member key and advances no
 count of starts keeps. -/
-private def index (m : Machine P) := (m.strands, m.members, starts m)
+def index (m : Machine P) := (m.strands, m.members, starts m)
 
-private def Bounded (m : Machine P) : Prop :=
+def Bounded (m : Machine P) : Prop :=
   ∀ y ∈ ids m, y = [] ∨ ∃ o i, y = o ++ [i] ∧ i < starts m o
 
 private theorem absent (h : y ∉ ids m) : m.strand? y = none := by
@@ -55,7 +60,7 @@ private theorem lookup_append {extra : List (Strand P)} (found : m.strand? y = s
   unfold Machine.strand? at found ⊢
   simp [e, List.find?_append, found]
 
-private def Initial (m : Machine P) (y : StrandId) : Prop :=
+def Initial (m : Machine P) (y : StrandId) : Prop :=
   ∃ st, m.strand? y = some st ∧ st.id = y ∧ st.completed = false ∧
     st.pending = [] ∧ st.mode = .run ∧ st.member = true ∧ st.resultTo = none ∧ st.holding = [] ∧
     ∃ g : Frame P, st.frames = [g] ∧ g.origin = y ∧ g.act.1 = y
@@ -63,17 +68,17 @@ private def Initial (m : Machine P) (y : StrandId) : Prop :=
 /-- From the machine `a` a step starts at to a machine `m` the step has
 built so far: the identities and keys of `a` stay, and each new taken key
 names a strand that is not at `a` and has its initial record in `m`. -/
-private structure Kept (a m : Machine P) : Prop where
+structure Kept (a m : Machine P) : Prop where
   bound : Bounded m
   grow : ∀ y ∈ ids a, y ∈ ids m
   old : ∀ p ∈ a.members, p ∈ m.members
   added : ∀ y k, (y, k) ∈ m.members → (y, k) ∉ a.members → k.taken = true →
     y ∉ ids a ∧ Initial m y
 
-private theorem Kept.refl (h : Bounded m) : Kept m m :=
+theorem Kept.refl (h : Bounded m) : Kept m m :=
   ⟨h, fun _ hy => hy, fun _ hp => hp, fun _ _ hp hn => (hn hp).elim⟩
 
-private theorem Kept.same (h : Kept a m) (e : index n = index m) : Kept a n := by
+theorem Kept.same (h : Kept a m) (e : index n = index m) : Kept a n := by
   simp only [index, Prod.mk.injEq] at e
   obtain ⟨strands, members, counts⟩ := e
   have eids : ids n = ids m := by simp only [ids, strands]
@@ -110,11 +115,11 @@ private theorem members_emit (m : Machine P) (s : StrandId) (ks : List EvKind) :
   unfold Machine.emit
   split <;> rfl
 
-private theorem Kept.emit (h : Kept a m) (s : StrandId) (ks : List EvKind) :
+theorem Kept.emit (h : Kept a m) (s : StrandId) (ks : List EvKind) :
     Kept a (m.emit s ks) :=
   h.same (index_emit m s ks)
 
-private theorem Kept.store (h : Kept a m) (t : Store) : Kept a { m with store := t } :=
+theorem Kept.store (h : Kept a m) (t : Store) : Kept a { m with store := t } :=
   h.same rfl
 
 private theorem ids_set (m : Machine P) (st : Strand P) : ids (m.setStrand st) = ids m := by
@@ -139,7 +144,7 @@ private theorem set_other (m : Machine P) (st : Strand P) (ne : y ≠ st.id) :
     · simp [e]
 
 /-- The record of a strand that was at `a` replaced. -/
-private theorem Kept.set (h : Kept a m) {st : Strand P} (present : st.id ∈ ids a) :
+theorem Kept.set (h : Kept a m) {st : Strand P} (present : st.id ∈ ids a) :
     Kept a (m.setStrand st) := by
   refine ⟨?_, ?_, h.old, ?_⟩
   · unfold Bounded
@@ -170,7 +175,7 @@ private theorem starts_set (m : Machine P) (o : StrandId) (c : Counts) (b : Stra
   simp [starts, Machine.setCounts, Machine.counts, e, skip]
 
 /-- New counts of an origin that start no fewer strands. -/
-private theorem Kept.counts (h : Kept a m) (o : StrandId) (k : Counts)
+theorem Kept.counts (h : Kept a m) (o : StrandId) (k : Counts)
     (le : (m.counts o).started ≤ k.started) : Kept a (m.setCounts o k) := by
   refine ⟨?_, h.grow, h.old, h.added⟩
   intro y hy
@@ -205,7 +210,7 @@ private theorem reserve (h : Bounded m) (o : StrandId)
 /-! ## Starts and members -/
 
 /-- A started context: a new strand at the origin's next number. -/
-private theorem Kept.child (h : Kept a m) (o : StrandId) (t : Strand P) (store : Store)
+theorem Kept.child (h : Kept a m) (o : StrandId) (t : Strand P) (store : Store)
     (id : t.id = o ++ [(m.counts o).started]) :
     Kept a (({ m with store, strands := m.strands ++ [t] } : Machine P).setCounts o
       { m.counts o with started := (m.counts o).started + 1 }) := by
@@ -224,7 +229,7 @@ private theorem Kept.child (h : Kept a m) (o : StrandId) (t : Strand P) (store :
 
 /-- A member of a taken site: a new strand at the origin's next number, in
 its initial record, and its key. -/
-private theorem Kept.member (h : Kept a m) (o : StrandId) (t : Strand P) (key : MemberKey)
+theorem Kept.member (h : Kept a m) (o : StrandId) (t : Strand P) (key : MemberKey)
     (store : Store) (id : t.id = o ++ [(m.counts o).started])
     (running : t.completed = false ∧ t.pending = [] ∧ t.mode = .run ∧
       t.member = true ∧ t.resultTo = none ∧ t.holding = [] ∧
@@ -256,7 +261,7 @@ private theorem Kept.member (h : Kept a m) (o : StrandId) (t : Strand P) (key : 
     · obtain ⟨rfl, rfl⟩ := Prod.mk.inj (List.mem_singleton.mp last)
       exact ⟨fun hy => miss (h.grow _ hy), t, lookup, rfl, running⟩
 
-private theorem Kept.taken (h : Kept a m) (s o : StrandId) (site : Nat) (cells : List Cell)
+theorem Kept.taken (h : Kept a m) (s o : StrandId) (site : Nat) (cells : List Cell)
     (r : StrandReach) (i : Nat) (entry : P) (args : List (String × Held)) :
     Kept a (startNext m s o site cells r i entry args) := by
   apply Kept.emit
@@ -264,7 +269,7 @@ private theorem Kept.taken (h : Kept a m) (s o : StrandId) (site : Nat) (cells :
   · rfl
   · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, _, rfl, rfl, rfl⟩
 
-private theorem Kept.ordered (h : Kept a m) (o : StrandId) (site i : Nat)
+theorem Kept.ordered (h : Kept a m) (o : StrandId) (site i : Nat)
     (args : List (String × Held)) : Kept a (inOrderNext m o site i args) := by
   refine ⟨reserve h.bound o (by rfl) (by intro y hy; exact .inl hy), h.grow, ?_, ?_⟩
   · intro p hp
@@ -276,7 +281,7 @@ private theorem Kept.ordered (h : Kept a m) (o : StrandId) (site i : Nat)
     · obtain ⟨rfl, rfl⟩ := Prod.mk.inj (List.mem_singleton.mp last)
       simp at tk
 
-private theorem Kept.launch (s o : StrandId) (site : Nat) (cells : List Cell) (r : StrandReach) :
+theorem Kept.launch (s o : StrandId) (site : Nat) (cells : List Cell) (r : StrandReach) :
     ∀ (entries : List (P × List (String × Held))) (m : Machine P) (i : Nat),
       Kept a m → Kept a (startMembers m s o site cells r i entries).1
   | [], _, _, h => h
@@ -284,7 +289,7 @@ private theorem Kept.launch (s o : StrandId) (site : Nat) (cells : List Cell) (r
     rw [startMembers_cons]
     exact Kept.launch s o site cells r rest _ (i + 1) (h.taken s o site cells r i entry args)
 
-private theorem Kept.inOrder (o : StrandId) (site : Nat) :
+theorem Kept.inOrder (o : StrandId) (site : Nat) :
     ∀ (entries : List (P × List (String × Held))) (m : Machine P) (i : Nat),
       Kept a m → Kept a (inOrderMembers m o site i entries).1
   | [], _, _, h => h
@@ -447,7 +452,7 @@ end
 
 /-- A step the strand owes keeps the index, and then replaces the strand's
 record. -/
-private theorem Kept.pending (h : Kept a m) {st : Strand P} {p : Pending} {es : List Effect}
+theorem Kept.pending (h : Kept a m) {st : Strand P} {p : Pending} {es : List Effect}
     (present : st.id ∈ ids a) (ok : pendingStep m st p = .next n es) : Kept a n := by
   cases p with
   | release q w =>

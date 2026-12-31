@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.WaysKept.CallWords
-import Whitefoot.DescribeProof.WaysKept.Occupancy
+module
+
+public import Whitefoot.DescribeProof.WaysKept.CallWords
+public import Whitefoot.DescribeProof.WaysKept.Occupancy
 
 /-!
 # Where a caller's window starts after a call (#2136)
@@ -10,6 +12,9 @@ through what it was passed, its length included, but it leaves the two words
 that place the slots (`body_word`): the events that could change them would have
 ended the reference [REF-2].
 -/
+
+@[expose] public section
+
 
 namespace Kernel.WaysKept
 

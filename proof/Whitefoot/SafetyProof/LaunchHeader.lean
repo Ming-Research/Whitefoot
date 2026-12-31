@@ -1,4 +1,9 @@
-import Whitefoot.SafetyProof.LaunchSelection
+module
+
+public import Whitefoot.SafetyProof.LaunchSelection
+
+@[expose] public section
+
 
 namespace Kernel.MemberEntry
 
@@ -71,12 +76,20 @@ def HeaderInput (code : Started SiteCode) (env : Env) (ms : Nat → Machine Sour
     UnsignedAt (ms i).store (parent.reached lower) ∧
     UnsignedAt (ms i).store (parent.reached upper)
 
-theorem HeaderInput.saved {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+/-- Retain the strict predecessor and the selected physical reads of the
+two endpoints and all saved references, including enclosing redirects. -/
+theorem HeaderInput.reads {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
     {j : Nat} {st : Strand SourcePt} {g : Frame SourcePt}
     (input : HeaderInput code env ms j st g) :
-    ∃ lo hi refs inside, g.point.caller = some (.launch (some (lo,hi)) refs inside) ∧
+    ∃ i parent lower upper, ∃ home : String → ActId, ∃ lo hi refs inside,
+      i < j ∧ (ms i).strand? st.id = some parent ∧
+      stepBy code env (ms i) st.id = some (ms (i+1)) ∧
+      (ms i).store.get? (parent.reached lower) = some (.owned (.int 64 false lo)) ∧
+      (ms i).store.get? (parent.reached upper) = some (.owned (.int 64 false hi)) ∧
+      g.point.caller = some (.launch (some (lo,hi)) refs inside) ∧
+      (∀ x v, (x,v) ∈ refs → (ms i).store.get? (parent.reached (Place.binding (home x) x)) = some v) ∧
       0 ≤ lo ∧ hi < 2 ^ 64 := by
-  obtain ⟨i, parent, frame, fs, lower, upper, home, names, leave, after, next, _, _, _, _,
+  obtain ⟨i, parent, frame, fs, lower, upper, home, names, leave, after, next, lt, strand, _, step,
     row, ran, distinct, saves, low, high⟩ := input
   rw [row, headerReads, execRow] at ran
   split at ran
@@ -87,9 +100,11 @@ theorem HeaderInput.saved {code : Started SiteCode} {env : Env} {ms : Nat → Ma
       split at ran
       · rename_i lo hi
         split at ran
-        · obtain ⟨more, dest, _, _⟩ := prepared ran
+        · obtain ⟨more, dest, _, reads⟩ := prepared ran
           obtain ⟨inside, eq⟩ := saves lo hi ([] ++ more)
-          exact ⟨lo, hi, _, inside, dest ▸ eq, (low lo a).1, (high hi b).2⟩
+          rw [List.nil_append] at dest eq
+          exact ⟨i, parent, lower, upper, home, lo, hi, more, inside, lt, strand, step,
+            a, b, dest ▸ eq, reads, (low lo a).1, (high hi b).2⟩
         · simp only [execRow] at ran
           cases ran
           exact absurd rfl distinct
@@ -97,6 +112,15 @@ theorem HeaderInput.saved {code : Started SiteCode} {env : Env} {ms : Nat → Ma
     · cases ran
   · cases ran
 
+theorem HeaderInput.saved {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {j : Nat} {st : Strand SourcePt} {g : Frame SourcePt}
+    (input : HeaderInput code env ms j st g) :
+    ∃ lo hi refs inside, g.point.caller = some (.launch (some (lo,hi)) refs inside) ∧
+      0 ≤ lo ∧ hi < 2 ^ 64 := by
+  obtain ⟨_, _, _, _, _, lo, hi, refs, inside, _, _, _, _, _, caller, _, bounds⟩ := input.reads
+  exact ⟨lo, hi, refs, inside, caller, bounds⟩
+
+#print axioms HeaderInput.reads
 #print axioms ordinaryHeader
 #print axioms nestedRefs
 #print axioms nestedHeader

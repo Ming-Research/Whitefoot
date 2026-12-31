@@ -1,6 +1,8 @@
-import Whitefoot.TypeProof.ArgumentTable
-import Whitefoot.TypeProof.InstanceChecks
-import Whitefoot.TypeProof.EntryChecks
+module
+
+public import Whitefoot.TypeProof.ArgumentTable
+public import Whitefoot.TypeProof.InstanceChecks
+public import Whitefoot.TypeProof.EntryChecks
 
 /-! # The sources of entry requests (L3, piece 14.4)
 
@@ -8,6 +10,9 @@ Enumerate one step at a time. A call site belongs to a written call,
 a request site to the use that first demanded the nominal. Descending
 through its fields keeps that site.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 open Modules (Params Site DeclRef CallW TyW withEntries)

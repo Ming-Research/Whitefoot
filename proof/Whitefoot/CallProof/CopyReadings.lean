@@ -1,7 +1,12 @@
-import Whitefoot.CallProof.CopyDeclarations
-import Whitefoot.ConcurrencyProof.MemberRestrict
+module
+
+public import Whitefoot.CallProof.CopyDeclarations
+public import Whitefoot.ConcurrencyProof.MemberRestrict
 
 /-! # Declaration and selection of a member's inherited binding [PAR-4, WAIT-2] -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 open MemberEntry

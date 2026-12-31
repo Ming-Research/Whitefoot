@@ -1,4 +1,6 @@
-import Whitefoot.TypeProof.Interface
+module
+
+public import Whitefoot.TypeProof.Interface
 
 /-!
 # Part L3, piece 19 (#1067): subscript, range and page position maps
@@ -10,6 +12,9 @@ facts of the position maps of TYPE-12's Subscript column and of the segment
 extent `L3.checkedExtent` computes, and take no other piece's statement as
 a premise.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.KnownReferents.Expressions
-import Whitefoot.DescribeProof.KnownReferents.Operands
+module
+
+public import Whitefoot.DescribeProof.KnownReferents.Expressions
+public import Whitefoot.DescribeProof.KnownReferents.Operands
 
 /-!
 # Where the source checks a row's arguments (part L8, #2193)
@@ -9,6 +11,9 @@ keeps the children of expressions and argument lists in order. Follow those
 children to the original atom, including a named argument's value and the
 operands of a call that stands alone as a statement.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.KnownReferents
 

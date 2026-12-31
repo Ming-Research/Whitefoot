@@ -90,6 +90,7 @@ def unimported (rootFile root : String) (files : Array System.FilePath) (why : S
   let imports := (root.splitOn "\n").filterMap fun line =>
     match words line with
     | ["import", m] => some m
+    | ["public", "import", m] => some m
     | _ => none
   files.filterMap fun file =>
     if file.extension == some "lean" && !imports.contains (moduleOf file) then
@@ -103,7 +104,9 @@ a conflict, so a branch that edited a long description removed from the root
 would bring all of it back. -/
 def rootProse (root : String) : Array String :=
   let other := (root.splitOn "\n").filter fun line =>
-    !(words line).isEmpty && (words line).head? != some "import"
+    match words line with
+    | [] | ["module"] | "import" :: _ | "public" :: "import" :: _ => false
+    | _ => true
   if other.length ≤ 7 then #[]
   else #[s!"Whitefoot.lean holds {other.length} lines other than imports, over the 7 of its header: " ++
     "it only imports its modules (#1802). A merge by union brings back a description " ++

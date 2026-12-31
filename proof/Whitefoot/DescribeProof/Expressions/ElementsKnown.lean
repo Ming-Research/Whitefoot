@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Expressions.PlacePremises
+module
+
+public import Whitefoot.DescribeProof.Expressions.PlacePremises
 
 /-!
 # The run a place starts in (part L8, #2200)
@@ -8,6 +10,9 @@ through it starts in a run of the same elements at every cut of the acts after, 
 acts of operands and keep each name's value. A walk that stops at a subscript past the run
 is judged at such a cut, before the act that uses the place (`offset_past`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

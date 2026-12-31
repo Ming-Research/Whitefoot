@@ -1,6 +1,11 @@
-import Whitefoot.DescribeProof.MeasuredPoint
+module
+
+public import Whitefoot.DescribeProof.MeasuredPoint
 
 /-! # Local invariants, returns and other strands on the same history -/
+
+@[expose] public section
+
 
 namespace Kernel.StateProof.MeasuredPoint
 open Extend DescribeProof ReferentVersions

@@ -1,10 +1,12 @@
-import Whitefoot.DescribeProof.Forms.ObjectStatements
-import Whitefoot.DescribeProof.Forms.Inside
-import Whitefoot.DescribeProof.Forms.Edges
-import Whitefoot.DescribeProof.Forms.StartScope
-import Whitefoot.DescribeProof.Forms.Landing
-import Whitefoot.DescribeProof.KnownReferents.AtomicSyntax
-import Whitefoot.ConcurrencyProof.AtomicInside
+module
+
+public import Whitefoot.DescribeProof.Forms.ObjectStatements
+public import Whitefoot.DescribeProof.Forms.Inside
+public import Whitefoot.DescribeProof.Forms.Edges
+public import Whitefoot.DescribeProof.Forms.StartScope
+public import Whitefoot.DescribeProof.Forms.Landing
+public import Whitefoot.DescribeProof.KnownReferents.AtomicSyntax
+public import Whitefoot.ConcurrencyProof.AtomicInside
 
 /-!
 # Atomic state bindings at a delivery's destination (part L8, #2123)
@@ -13,6 +15,9 @@ A normal successor outside an atomic block has lost its state binding,
 except at the statement's own completion. A join sees the scope at its
 site, which is in the same block as the statement that started the call.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

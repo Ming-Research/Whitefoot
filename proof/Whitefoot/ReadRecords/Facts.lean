@@ -1,5 +1,7 @@
-import Whitefoot.ReadRecords.Derived
-import Whitefoot.ReadRecords.Types
+module
+
+public import Whitefoot.ReadRecords.Derived
+public import Whitefoot.ReadRecords.Types
 
 /-!
 # What a reader leaves behind, and the paths it writes
@@ -9,6 +11,9 @@ own file, each name it met is one word or a use, and what it reports unread
 is one of the three forms the view has no place for. `Within` puts the uses
 in a record, where the source format looks for them.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadRecords
 

@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Forms.NamesKept
+module
+
+public import Whitefoot.DescribeProof.Forms.NamesKept
 
 /-!
 # The roots a state's references are to (part L8, #2193)
@@ -11,6 +13,9 @@ refers to (`Clear`, `targetsVia_clear`), whichever way it goes, and no write
 through a reference changes another root. This asks no formation of the acts, so
 it holds of the states a function's headers are settled from too.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.KnownReferents
 

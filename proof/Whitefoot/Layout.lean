@@ -1,5 +1,7 @@
-import Whitefoot.Summaries
-import Whitefoot.Heap
+module
+
+public import Whitefoot.Summaries
+public import Whitefoot.Heap
 
 /-!
 # Allocation sizes and layout ceilings (OP-9)
@@ -8,6 +10,9 @@ A size a construction or a growth computes is computed at run time, and a
 size the target cannot allocate is heap exhaustion; a stored type has fixed
 language layout ceilings, which its Layout ceiling cell gives.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

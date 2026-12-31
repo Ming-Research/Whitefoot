@@ -1,13 +1,18 @@
-import Whitefoot.CallProof.MemberRedirect
-import Whitefoot.ConcurrencyProof.JoinAvailable
-import Whitefoot.ConcurrencyProof.MemberLineage.Controls
-import Whitefoot.ConcurrencyProof.MemberLineage.Schedule
-import Whitefoot.SafetyProof.LaunchCopies
-import Whitefoot.ConcurrencyProof.MemberLineage.Paths
-import Whitefoot.CallProof.MemberHistory
-import Whitefoot.LiveRootTypes
+module
+
+public import Whitefoot.CallProof.MemberRedirect
+public import Whitefoot.ConcurrencyProof.JoinAvailable
+public import Whitefoot.ConcurrencyProof.MemberLineage.Controls
+public import Whitefoot.ConcurrencyProof.MemberLineage.Schedule
+public import Whitefoot.SafetyProof.LaunchCopies
+public import Whitefoot.ConcurrencyProof.MemberLineage.Paths
+public import Whitefoot.CallProof.MemberHistory
+public import Whitefoot.LiveRootTypes
 
 /-! # First matching accumulation copies on a run [WAIT-2, PAR-4] -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 open MemberEntry

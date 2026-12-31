@@ -1,4 +1,6 @@
-import Whitefoot.Store
+module
+
+public import Whitefoot.Store
 
 /-!
 # What the entry receives (PROG-3)
@@ -8,6 +10,9 @@ implementation prepares as a caller does. `EntryStart` holds what that call
 brings: the arguments, the storage of the caller they reach and the objects
 their handles name. `Machine.start` binds them.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,5 +1,7 @@
-import Whitefoot.Interfaces
-import Whitefoot.Judgments
+module
+
+public import Whitefoot.Interfaces
+public import Whitefoot.Judgments
 
 /-!
 # The callable boundary, the stage of chapter 9's judgments, and the entry
@@ -10,6 +12,9 @@ by name, each with its boundary and, for a Whitefoot definition, its resolved
 body; a definition the build supplies, a host function's among them, has no
 body here, since no call reads one.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

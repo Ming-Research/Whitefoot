@@ -1,4 +1,6 @@
-import Whitefoot.StateProof.CallWrites.Stored
+module
+
+public import Whitefoot.StateProof.CallWrites.Stored
 
 /-!
 # A call's writes keep the returned arrival covered: `CallWritesCovered` (piece 9a)
@@ -21,6 +23,9 @@ there (`callValued`). The store holds what the row gives at the store's
 operands, so each window keeps what a written root's version holds
 (`storing_step`, by `Stored.lean`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

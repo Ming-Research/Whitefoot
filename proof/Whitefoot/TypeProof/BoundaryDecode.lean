@@ -1,4 +1,6 @@
-import Whitefoot.TypeProof.BoundaryConsts
+module
+
+public import Whitefoot.TypeProof.BoundaryConsts
 
 /-! # Decoding a normalized type stream (#1659)
 
@@ -13,6 +15,9 @@ continuation literal (`<k>`, `qualifier<a>` or an operator of `infix_op`)
 never starts an image, so a stream splits into images at the only places a
 head token can stand. `decode_images` takes equal streams of valid tokens to
 pointwise equal images. -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace L3

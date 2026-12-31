@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.CalleeEnds.Operation
-import Whitefoot.DescribeProof.CalleeEnds.ReturnTypes
-import Whitefoot.DescribeProof.Expressions.Values
+module
+
+public import Whitefoot.DescribeProof.CalleeEnds.Operation
+public import Whitefoot.DescribeProof.CalleeEnds.ReturnTypes
+public import Whitefoot.DescribeProof.Expressions.Values
 
 /-!
 # The type of a returned expression (part L8, #2189)
@@ -9,6 +11,9 @@ A move can leave a write after the act that read its value. The same
 argument that types the operands of a row applies to that earlier read.
 An exchange instead gives a unit literal after both writes.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CalleeEnds
 

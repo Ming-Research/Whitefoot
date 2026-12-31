@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Forms.Holes
+module
+
+public import Whitefoot.DescribeProof.Forms.Holes
 
 /-!
 # A row whose store lacks one binding of its own (part L8, #2122)
@@ -9,6 +11,9 @@ it, while the store of the acts still has it: `Emptied` compares the two, and
 from both (`beside_emptied`), and so the acts of a place (`past_place`) and of a
 write (`past_write`, `past_displaced`) are taken as where the stores are equal.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
