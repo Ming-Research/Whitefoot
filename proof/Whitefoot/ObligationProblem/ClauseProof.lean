@@ -597,7 +597,7 @@ theorem Base.schema_holds (B : Base E v entry now hist) {I : Interp} (hI : Below
       split at h
       · next hord =>
         cases pure_ok h
-        obtain ⟨ls, hbase, hcl⟩ := ownReads_ok 64 [] (fun r hr => by cases hr) hcl
+        obtain ⟨ls, hbase, hcl⟩ := ownReads_ok _ [] (fun r hr => by cases hr) hcl
         unfold clauseWith at hcl
         obtain ⟨q, hb, hcl⟩ := bind_ok hcl
         obtain ⟨vars, C'⟩ := q
@@ -924,7 +924,7 @@ theorem Base.held_holds (B : Base E v entry now hist) {I : Interp} (hI : Below E
   split at h
   · next hord =>
     cases pure_ok h
-    obtain ⟨ls, hbase, hcl⟩ := ownReads_ok 64 [] (fun r hr => by cases hr) hcl
+    obtain ⟨ls, hbase, hcl⟩ := ownReads_ok _ [] (fun r hr => by cases hr) hcl
     unfold heldWith at hcl
     obtain ⟨q, hb, hcl⟩ := bind_ok hcl
     obtain ⟨vars, C'⟩ := q
@@ -1045,7 +1045,7 @@ theorem Base.clause_holds (B : Base E v entry now hist) {I : Interp} (hI : Below
       (frameOf σ E.st (evalAll σ v E.st) entry now hist) c.binders) (hord : readsOrdered s = true)
     (hnd : (s.vars.map (·.atom) ++ s.reads.map (·.atom)).Nodup) (hs : s.holds I) :
     ReadMapProof.Owed σ.toRelSetting (frameOf σ E.st (evalAll σ v E.st) entry now hist) c := by
-  obtain ⟨ls, hbase, hcl⟩ := ownReads_ok 64 [] (fun r hr => by cases hr) h
+  obtain ⟨ls, hbase, hcl⟩ := ownReads_ok _ [] (fun r hr => by cases hr) h
   unfold clauseWith at hcl
   obtain ⟨q, hb, hcl⟩ := bind_ok hcl
   obtain ⟨vars, C'⟩ := q

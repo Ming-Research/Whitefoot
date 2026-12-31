@@ -369,6 +369,17 @@ def parts (pred : Nat) (l r : List Step → Atom) : EqShape → List Step → Li
     else (List.range (length.getD 0)).flatMap fun i =>
       element.parts pred l r (p ++ [.sub (Affine.ofConst (i : Int))])
 
+/-- The paths at which `parts` compares the two values. The tag that guards a
+payload is among them, since an enum lists it before its payloads. -/
+def paths : EqShape → List Step → List (List Step)
+  | .empty, _ => []
+  | .int, p => [p]
+  | .field label part rest, p => part.paths (p ++ [.sel label]) ++ rest.paths p
+  | .payload _ _ part rest, p => part.paths p ++ rest.paths p
+  | .array length element, p =>
+    if whole length element then [p]
+    else (List.range (length.getD 0)).flatMap fun i => element.paths (p ++ [.sub (Affine.ofConst (i : Int))])
+
 end EqShape
 
 /-- What a write puts at its place [STATE-3]: an integer value, an aggregate
