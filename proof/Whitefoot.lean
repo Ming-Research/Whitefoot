@@ -2776,6 +2776,7 @@ public import Whitefoot.DescribeProof.ReferentVersions.EntryKept
 public import Whitefoot.DescribeProof.ReferentVersions.EvaluatedFields
 public import Whitefoot.DescribeProof.ReferentVersions.OwnWrites
 public import Whitefoot.DescribeProof.ReferentVersions.ActivationRows
+public import Whitefoot.DescribeProof.ReferentVersions.WrittenSpots
 public import Whitefoot.DescribeProof.ReferentVersions.ParameterRoots
 public import Whitefoot.DescribeProof.ReferentVersions.RunSupport
 public import Whitefoot.DescribeProof.ReferentVersions.ArgumentCuts
