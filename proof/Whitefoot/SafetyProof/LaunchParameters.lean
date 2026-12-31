@@ -1,6 +1,11 @@
-import Whitefoot.SafetyProof.LaunchRecord
-import Whitefoot.SafetyProof.LaunchActions
-import Whitefoot.ConcurrencyProof.ReplaySteps
+module
+
+public import Whitefoot.SafetyProof.LaunchRecord
+public import Whitefoot.SafetyProof.LaunchActions
+public import Whitefoot.ConcurrencyProof.ReplaySteps
+
+@[expose] public section
+
 
 namespace Kernel.MemberEntry
 open Creation DescribeProof

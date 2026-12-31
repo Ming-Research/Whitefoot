@@ -1,7 +1,9 @@
-import Whitefoot.CoverCheck
-import Whitefoot.StateProof.Header
-import Whitefoot.StateProof.Extend.Header
-import Whitefoot.StateProof.Extend.Join
+module
+
+public import Whitefoot.CoverCheck
+public import Whitefoot.StateProof.Header
+public import Whitefoot.StateProof.Extend.Header
+public import Whitefoot.StateProof.Extend.Join
 
 /-!
 # A loop header's summaries agree with every arrival (#1744)
@@ -30,6 +32,9 @@ gives it the proof of `HeaderExtends`.
   is the one the incoming state gives the root, for a dead holder too, and the
   root's version at entry is the entering state's.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

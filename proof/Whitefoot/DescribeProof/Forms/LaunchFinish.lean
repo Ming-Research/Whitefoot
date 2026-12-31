@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.ClauseReads.InPlace
-import Whitefoot.DescribeProof.Forms.HeldSlots
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.InPlace
+public import Whitefoot.DescribeProof.Forms.HeldSlots
 
 /-!
 # The control after a start's arguments (part L8, #2123)
@@ -8,6 +10,9 @@ A supplied function checks parameter modes and builds the entry copies of
 reference parameters. A start requires owned arguments, so if it succeeds
 there are no such copies. The check happens after all operands are read.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

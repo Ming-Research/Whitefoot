@@ -1,6 +1,8 @@
-import Whitefoot.LaunchViews
-import Whitefoot.SourceSites
-import Whitefoot.StopStatements
+module
+
+public import Whitefoot.LaunchViews
+public import Whitefoot.SourceSites
+public import Whitefoot.StopStatements
 
 /-!
 # What chapter 12's race statement takes, part by part (part L12)
@@ -24,6 +26,9 @@ source and the reader's instances use and on the releases it gives
 (`ReaderNames`), and proves from it and `RowsNameTheirPlaces` that no step
 names a copy.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

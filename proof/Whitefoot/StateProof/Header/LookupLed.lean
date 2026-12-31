@@ -1,10 +1,15 @@
-import Whitefoot.StateProof.Header.LookupBackedge
+module
+
+public import Whitefoot.StateProof.Header.LookupBackedge
 
 /-! # From a resolved incoming path to the selected summary [STATE-5]
 
 The caller can establish resolution on the actual header version directly.
 Only this last step mentions the holder's new summary or its opaque indices.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.StateProof.HeaderLookup
 

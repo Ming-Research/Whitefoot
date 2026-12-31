@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.EntryCalls
+module
+
+public import Whitefoot.DescribeProof.EntryCalls
 
 /-!
 # A calling row consumes what its call's arguments move (part L8, #2162)
@@ -10,6 +12,9 @@ an access that consumes it (`owed_consumes`). The row and the list agree on the 
 expression the row evaluates (`EntryCalls.placed_listed`, `CallEdges.symEdges_stage`),
 and `MovedRows` relates the two walks over that expression's arguments.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.OwedMoves
 
@@ -76,7 +81,7 @@ theorem stage_moves (reads : R.Reads src) (caller : p.caller = none) (hf : f ∈
 consumes it before it ends in a call. -/
 theorem owed_moves (reads : R.Reads src) (caller : p.caller = none)
     (listed : (SPt.of p, before, info) ∈ (R.symbolic src).owedCalls) (moved : MovedAmong root before) (act : ActId) :
-    Taken (Place.binding act root) (sourceRowOf (R.params src) (R.source src) posInfo p act) := by
+    MovedRows.Taken (Place.binding act root) (sourceRowOf (R.params src) (R.source src) posInfo p act) := by
   obtain ⟨f, hf, ed, mem, lies, _⟩ := owed_edge reads listed
   obtain ⟨here, edgeFn, edgeCaller⟩ := edge_from mem
   rw [SPt.of_plain caller, SPt.of_plain edgeCaller] at lies
@@ -99,7 +104,7 @@ theorem owed_moves (reads : R.Reads src) (caller : p.caller = none)
   have fn_ : (R.source src).fn? p.fn = some f := by
     rw [named]
     exact Formed.found_fn reads hf
-  have quiet : ∀ {ph : Nat} {row : Row SourcePt}, RowFinishes (BeginsNone ph) row → Taken (Place.binding act root) row :=
+  have quiet : ∀ {ph : Nat} {row : Row SourcePt}, RowFinishes (BeginsNone ph) row → MovedRows.Taken (Place.binding act root) row :=
     fun h => .of_quiet (h.mono fun c h => by cases c <;> first | exact True.intro | exact h.elim)
   unfold sourceRowOf sourceRowWith
   simp only [caller, fn_, at_]
@@ -133,7 +138,7 @@ theorem owed_moves (reads : R.Reads src) (caller : p.caller = none)
       dsimp only
       have parts' := parts
       rw [sc, st] at parts'
-      refine Taken.of_ite (fun _ => quiet (holdRow_quiet (ph := 0))) fun notZero => ?_
+      refine MovedRows.Taken.of_ite (fun _ => quiet (holdRow_quiet (ph := 0))) fun notZero => ?_
       rcases phase with zero | later | ⟨eleven, _⟩
       · exact absurd zero notZero
       · have other : p.phase ≠ afterPartMove := fun h => later_eleven (h ▸ later)

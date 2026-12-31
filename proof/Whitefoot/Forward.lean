@@ -1,4 +1,6 @@
-import Whitefoot.Interpreter
+module
+
+public import Whitefoot.Interpreter
 
 /-!
 # Forwarding: how the forwarding construct reads and dispatches its operand (ERR-3)
@@ -8,6 +10,9 @@ dispatch on it (`propagateCont`). Part L2's construct rows run them at the
 forwarding construct (`Rows.lean`), and chapter 9's realization asks the
 forwarding node's row to be that dispatch (`Realize.lean`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

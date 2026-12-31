@@ -1,7 +1,12 @@
-import Whitefoot.ReadProgram.Functions
-import Whitefoot.ReadProgram.InstancesProof
+module
+
+public import Whitefoot.ReadProgram.Functions
+public import Whitefoot.ReadProgram.InstancesProof
 
 /-! The certificate inventory is independent of the choice to overlap a site. -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram
 

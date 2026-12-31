@@ -1,4 +1,9 @@
-import Whitefoot.ReadProgram.DeclarationLaws
+module
+
+public import Whitefoot.ReadProgram.DeclarationLaws
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram.Declarations
 
@@ -38,7 +43,7 @@ private theorem traverse {α β : Type} (k : α → Option β) (xs : List α)
 section
 variable {b : Built} {o : Outer} {prm : RowParams} {J : ChapterInput}
 local notation "A" => (stateParams b o prm J)
-private def cached (b : Built) (prm : RowParams) {J : ChapterInput} (sp : SourceStateParams J.chapterSetting)
+def cached (b : Built) (prm : RowParams) {J : ChapterInput} (sp : SourceStateParams J.chapterSetting)
     (f : SourceFn) (scope : List (String × String)) (x : String) : Option MT :=
   let bound := b.source.fns.map fun y => (y.name, Thunk.mk fun _ => bindingTypes b.source prm sp y)
   match scope.lookup x with

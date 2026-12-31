@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.ClauseReads.Selected
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.Selected
 
 /-!
 # The names, roots and versions of a loop's header (part L8)
@@ -12,6 +14,9 @@ at its type (`summary_root`). The version of a summarized root follows the
 summary, whose selected target the agreement with the arrival checked
 (`summary_selected`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ClauseReads

@@ -1,7 +1,12 @@
-import Whitefoot.ChapterSettingProof.Inside
-import Whitefoot.ChapterSettingProof.WindowOverlay
+module
+
+public import Whitefoot.ChapterSettingProof.Inside
+public import Whitefoot.ChapterSettingProof.WindowOverlay
 
 /-! # Reading the operand window in the chapter setting -/
+
+@[expose] public section
+
 
 namespace Kernel.ChapterInput
 open WinFacts StateProof.WindowChanges

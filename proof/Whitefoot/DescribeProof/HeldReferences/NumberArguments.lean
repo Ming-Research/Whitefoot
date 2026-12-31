@@ -1,7 +1,12 @@
-import Whitefoot.DescribeProof.HeldReferences.NumberQuiet
-import Whitefoot.DescribeProof.HeldReferences.Returns
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.NumberQuiet
+public import Whitefoot.DescribeProof.HeldReferences.Returns
 
 /-! # A call can write only through an ordinary target -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HeldReferences
 

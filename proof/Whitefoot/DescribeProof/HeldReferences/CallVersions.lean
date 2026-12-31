@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.HeldReferences.Written
-import Whitefoot.StateProof.Extend.Call
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.Written
+public import Whitefoot.StateProof.Extend.Call
 
 /-!
 # Versions made by a call
@@ -9,6 +11,9 @@ operation may then store a window. None of these three kinds supplies
 a reference target. A root with a known target therefore keeps its
 earlier version, even when other roots change.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HeldReferences
 

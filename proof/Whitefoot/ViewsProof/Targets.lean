@@ -1,4 +1,6 @@
-import Whitefoot.ArgumentPaths
+module
+
+public import Whitefoot.ArgumentPaths
 
 /-!
 # The loop-header summaries a call compares have their targets
@@ -11,6 +13,9 @@ the paths a node names. `comparedTargetsHeld` carries it to every path EFF-5
 compares at the node's call, the callee's row and contract substituted: each
 is a path the node names with steps appended, and those keep the target.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

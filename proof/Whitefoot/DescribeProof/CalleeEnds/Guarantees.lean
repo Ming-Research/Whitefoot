@@ -1,6 +1,11 @@
-import Whitefoot.DescribeProof.CalleeEnds.Joined
+module
+
+public import Whitefoot.DescribeProof.CalleeEnds.Joined
 
 /-! # What a returning frame guarantees its caller (#2189) -/
+
+@[expose] public section
+
 
 namespace Kernel
 

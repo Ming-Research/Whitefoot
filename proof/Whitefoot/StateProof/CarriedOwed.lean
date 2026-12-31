@@ -1,6 +1,8 @@
-import Whitefoot.StateProof.ReadMap.Source
-import Whitefoot.StateProof.Entry
-import Whitefoot.StateProof.Exit
+module
+
+public import Whitefoot.StateProof.ReadMap.Source
+public import Whitefoot.StateProof.Entry
+public import Whitefoot.StateProof.Exit
 
 /-!
 # The type invariants a call and an exit owe hold where they are assumed
@@ -19,6 +21,9 @@ keeps it (`statedOver_subst`), whatever the size of the clause it makes. An
 exit owes a type invariant as it owes an unrouted postcondition, in the exit's
 view, which describes the frame of the return (`exitView_modelsUnder`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace CarriedOwed

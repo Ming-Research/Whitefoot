@@ -1,14 +1,19 @@
-import Whitefoot.ConcurrencyProof.WordOrigins
-import Whitefoot.ConcurrencyProof.SourceWaits
-import Whitefoot.SourceCellHandles
-import Whitefoot.CallProof.MemberHistory
-import Whitefoot.CallProof.MemberRedirect
+module
+
+public import Whitefoot.ConcurrencyProof.WordOrigins
+public import Whitefoot.ConcurrencyProof.SourceWaits
+public import Whitefoot.SourceCellHandles
+public import Whitefoot.CallProof.MemberHistory
+public import Whitefoot.CallProof.MemberRedirect
 
 /-! # What remains after locating the operands of decision operations
 
 The creation check persists even if the word has never been read.
 Keep it separate from the argument for the origin of a read or claim.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.WordOrigins
 

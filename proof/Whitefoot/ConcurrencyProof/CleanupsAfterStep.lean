@@ -1,4 +1,6 @@
-import Whitefoot.ConcurrencyProof.CleanupOrder
+module
+
+public import Whitefoot.ConcurrencyProof.CleanupOrder
 
 /-!
 # The cleanups of one view done in another
@@ -13,6 +15,9 @@ end at `V₀` is the last at `W₀` too.
 Nothing here formalizes a sentence of the specification: it is proof machinery
 for part L12's simulation (`StepBesideCleanup`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace CleanupsAfterStep

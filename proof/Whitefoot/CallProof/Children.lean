@@ -1,7 +1,9 @@
-import Whitefoot.CallProof.FrameMoves
-import Whitefoot.OwnProofs.HostCalls
-import Whitefoot.ReadyArrivals
-import Whitefoot.StateCode
+module
+
+public import Whitefoot.CallProof.FrameMoves
+public import Whitefoot.OwnProofs.HostCalls
+public import Whitefoot.ReadyArrivals
+public import Whitefoot.StateCode
 
 /-!
 # Where an activation's contexts come from
@@ -16,6 +18,9 @@ row of the frame's activation, and the frame has had it ever since
 Nothing here formalizes a sentence of the specification: it is proof machinery
 over the machine's steps.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace CallProof

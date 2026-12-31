@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Forms.AtomicNodes
-import Whitefoot.StateProof.ReadMap
+module
+
+public import Whitefoot.DescribeProof.Forms.AtomicNodes
+public import Whitefoot.StateProof.ReadMap
 
 /-!
 # The facts an atomic entry adds (part L8, #2123)
@@ -10,6 +12,9 @@ content in a frame with one root, the invariant's binder. Their rewrite
 reads that content by the name of the whole read.
 -/
 
+@[expose] public section
+
+
 namespace Kernel.FormsProof
 
 open StateProof Growing
@@ -17,7 +22,7 @@ open StateProof Growing
 variable {σ : StateSetting} {st : State σ} {root ver site : String} {ty : σ.Ty}
 
 /-- The map from an invariant's binder to the value it is read over. -/
-private def binderMap (binder value : String) : ReadMap :=
+def binderMap (binder value : String) : ReadMap :=
   { name := fun y => if y == binder then some value else none }
 
 /-- The frame in which an object's content stands for an invariant's binder. -/

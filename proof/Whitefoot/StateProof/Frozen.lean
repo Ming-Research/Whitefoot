@@ -1,5 +1,7 @@
-import Whitefoot.StateProof.Selections
-import Whitefoot.StateProof.ReadMap
+module
+
+public import Whitefoot.StateProof.Selections
+public import Whitefoot.StateProof.ReadMap
 
 /-!
 # A read a formal observes at its frozen positions
@@ -18,6 +20,9 @@ first shows that such a list can be taken apart in one way (`blocks_inj`):
 each offset's list is some layout words, a mark at the place it starts from,
 and parts below that place, the last of them no layout word.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

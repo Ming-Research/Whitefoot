@@ -1,7 +1,9 @@
-import Whitefoot.ConcurrencyProof.JoinAvailable
-import Whitefoot.ConcurrencyProof.JoinLaunch
-import Whitefoot.ConcurrencyProof.MemberPlaces
-import Whitefoot.ConcurrencyProof.MemberRestrict
+module
+
+public import Whitefoot.ConcurrencyProof.JoinAvailable
+public import Whitefoot.ConcurrencyProof.JoinLaunch
+public import Whitefoot.ConcurrencyProof.MemberPlaces
+public import Whitefoot.ConcurrencyProof.MemberRestrict
 
 /-! # The launch on the isolated stack and the actual launch (#1159)
 
@@ -9,6 +11,9 @@ The join protects each target back to the launch row. To compare that row
 with the isolated one, follow the enclosing member's protection back to
 its own birth. Counts outside the new branches stay fixed until readiness.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

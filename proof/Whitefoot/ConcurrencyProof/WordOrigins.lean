@@ -1,9 +1,11 @@
-import Whitefoot.ConcurrencyProof.CleanupOwned
-import Whitefoot.ConcurrencyProof.GuardPoints
-import Whitefoot.CreationTypes
-import Whitefoot.ConcurrencyProof.HandleMoves
-import Whitefoot.ConcurrencyProof.MemberWords
-import Whitefoot.ConcurrencyProof.LateSteps
+module
+
+public import Whitefoot.ConcurrencyProof.CleanupOwned
+public import Whitefoot.ConcurrencyProof.GuardPoints
+public import Whitefoot.CreationTypes
+public import Whitefoot.ConcurrencyProof.HandleMoves
+public import Whitefoot.ConcurrencyProof.MemberWords
+public import Whitefoot.ConcurrencyProof.LateSteps
 
 /-! # Tracing a decision operand back to its creation
 
@@ -11,6 +13,9 @@ Follow actual holders, including moves and shares. A call can receive
 a handle through a part of an argument or through a reference. The type
 test below uses the occupied path, including its actual variant.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.WordOrigins
 

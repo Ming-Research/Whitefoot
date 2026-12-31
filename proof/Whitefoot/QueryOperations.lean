@@ -1,7 +1,12 @@
-import Whitefoot.QuerySites
-import Whitefoot.ViewsAgree
+module
+
+public import Whitefoot.QuerySites
+public import Whitefoot.ViewsAgree
 
 /-! # Positions read by an ownership question -/
+
+@[expose] public section
+
 
 namespace Kernel.ArrivalValues.QueryOrigins
 
@@ -182,17 +187,17 @@ def Site.recorded (s : Site b j) (tc : TypeCells T) (pr : Nat → Query T → Bo
 
 /-- A previously recorded write can be compared with a length subject
 when a formation checks its bounds across the preceding writes. -/
-private def writtenAt (p : RPlace T) : BoundWrite T → Prop
+def writtenAt (p : RPlace T) : BoundWrite T → Prop
   | .write ws => ∃ w ∈ ws, w.known = p
   | .exchange l r => ∃ w ∈ l.subjects ++ r.subjects, w.1.known = p
 
-private def formationChanged (c off : Ctx T) (st : AState T) (p : RPlace T) : Prop :=
+def formationChanged (c off : Ctx T) (st : AState T) (p : RPlace T) : Prop :=
   rangeRejection c st p ≠ rangeRejection off st p ∨
   indexAtFormationRejection c st p ≠ indexAtFormationRejection off st p
 
 /-- Check the role of each path. A new write encounters a live holder,
 or a bound on a newly formed place crosses an earlier write. -/
-private def Site.encounter (s : Site b j) (c off : Ctx T) (st : AState T)
+def Site.encounter (s : Site b j) (c off : Ctx T) (st : AState T)
     (x y : RPlace T) : Prop :=
   let out := (evStep c st s.event).1
   let changed := (evStep off st s.event).1
@@ -206,7 +211,7 @@ private def Site.encounter (s : Site b j) (c off : Ctx T) (st : AState T)
 
 /-- The path judgment must reach this step. In particular identical
 steps bypass the separation primitives even for an empty interval. -/
-private def Site.comparison (s : Site b j) (c off : Ctx T) (st : AState T)
+def Site.comparison (s : Site b j) (c off : Ctx T) (st : AState T)
     (x y : Position T) : Prop :=
   let base := x.place.take x.atStep
   x.step ≠ y.step ∧ x.place.root = y.place.root ∧ x.atStep = y.atStep ∧

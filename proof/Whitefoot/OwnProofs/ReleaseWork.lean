@@ -1,6 +1,11 @@
-import Whitefoot.Realizes
+module
+
+public import Whitefoot.Realizes
 
 /-! # Release work at a subplace and at its owning root [STOR-3] -/
+
+@[expose] public section
+
 
 namespace Kernel.RowOwners
 

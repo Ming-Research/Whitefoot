@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.KeptEnds
-import Whitefoot.ConcurrencyProof.ReorderPairs
+module
+
+public import Whitefoot.ConcurrencyProof.KeptEnds
+public import Whitefoot.ConcurrencyProof.ReorderPairs
 
 /-!
 # An execution the host terminates (#2091)
@@ -15,6 +17,9 @@ took (`movedReach`), and there the termination is allowed. The statement stays
 open (`open/`) until `HostEffectsFollowSharedState` is proved; block Z (#822)
 then writes its theorem from this one.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace HostTermination

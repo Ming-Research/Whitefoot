@@ -1,10 +1,12 @@
-import Whitefoot.EntryReturnStatements
-import Whitefoot.DescribeProof.EntryCalls
-import Whitefoot.DescribeProof.EntryRecords
-import Whitefoot.DescribeProof.EntrySteps
-import Whitefoot.DescribeProof.Runs
-import Whitefoot.DescribeProof.Transfers
-import Whitefoot.OwnProofs.Overlap
+module
+
+public import Whitefoot.EntryReturnStatements
+public import Whitefoot.DescribeProof.EntryCalls
+public import Whitefoot.DescribeProof.EntryRecords
+public import Whitefoot.DescribeProof.EntrySteps
+public import Whitefoot.DescribeProof.Runs
+public import Whitefoot.DescribeProof.Transfers
+public import Whitefoot.OwnProofs.Overlap
 
 /-!
 # The row that starts an activation, and what its edge gives (part L8, #1992)
@@ -20,6 +22,9 @@ it of each activation a step begins, whose store is the row's with the arguments
 bound (`Bound`). `Passed` and `entered` say it of a function of the source, of a
 first arrival.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.EntryRows
 

@@ -1,7 +1,9 @@
-import Whitefoot.ConcurrencyProof.ReplaySides
-import Whitefoot.ConcurrencyProof.JoinSegments
-import Whitefoot.ConcurrencyProof.StorePut
-import Whitefoot.ConcurrencyProof.ObjectRoots
+module
+
+public import Whitefoot.ConcurrencyProof.ReplaySides
+public import Whitefoot.ConcurrencyProof.JoinSegments
+public import Whitefoot.ConcurrencyProof.StorePut
+public import Whitefoot.ConcurrencyProof.ObjectRoots
 
 /-! # The position at the child's turn on the starter's stack (#1166)
 
@@ -30,6 +32,9 @@ and the stored handles of both machines name live objects
 The starter's machine is still `q`, so every place it observes and every
 older word are as at `q` (`observed`, `words`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ReplayEntry

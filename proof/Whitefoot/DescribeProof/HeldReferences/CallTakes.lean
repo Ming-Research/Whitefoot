@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.EntryCalls
-import Whitefoot.DescribeProof.HeldReferences.Consumed
+module
+
+public import Whitefoot.DescribeProof.EntryCalls
+public import Whitefoot.DescribeProof.HeldReferences.Consumed
 
 /-!
 # The arguments a call's edge and its row evaluate
@@ -8,6 +10,9 @@ The acts of an edge with a call evaluate the arguments of the call the row of
 its point makes. Where they consume a binding whole, the evaluation of one of
 those arguments takes the binding's place (`edge_takes`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HeldReferences
 

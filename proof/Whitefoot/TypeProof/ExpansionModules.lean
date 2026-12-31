@@ -1,5 +1,7 @@
-import Whitefoot.TypeProof.ExpansionCover
-import Whitefoot.TypeProof.RecursionSources
+module
+
+public import Whitefoot.TypeProof.ExpansionCover
+public import Whitefoot.TypeProof.RecursionSources
 
 /-! # A module's limit read by the modules that use its interface
 
@@ -10,6 +12,9 @@ applications lead only to `n` and the interfaces `n` reads. `m` reads all of
 those, and `m` itself is none of them, since the module graph has no cycle.
 So both graphs hold the same applications wherever such a declaration
 leads. -/
+
+@[expose] public section
+
 
 namespace Kernel
 
