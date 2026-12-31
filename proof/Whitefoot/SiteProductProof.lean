@@ -65,7 +65,8 @@ theorem after_origin {st : SiteState src} {acts : List (Act (siteStateSetting sr
       (rowKeyParts r).1 = "*" ∧
       (siteRowFaults (siteStateParams src) rowDerives here r [a, b]).isEmpty = true ∧
       (x, y, v) = (here.canon a, here.canon b, (here.perform (.row name r [a, b] ty)).canon name) := by
-  unfold productsAfter at product
+  -- `productsAfter` has its own matcher for selecting rows.
+  change (x, y, v) ∈ List.foldl _ _ (siteInputsFor st acts (fun act => act matches .row ..)) at product
   generalize siteInputsFor st acts (fun act => act matches .row ..) = inputs at product ⊢
   induction inputs generalizing made with
   | nil => exact Or.inl product
@@ -216,8 +217,7 @@ variable {src : Source} {st : SiteState src} {ty : (siteStateSetting src).Ty}
 
 private theorem multiply (key : rowKeyParts r = ("*", ts)) (a b : Owned) :
     (siteStateSetting src).apply r [a, b] = (tableOperation "*" ts [a, b]).toOption := by
-  change (let (op, args) := rowKeyParts r
-          (secondCaseParams.operation op args [a, b]).toOption) = _
+  change (tableOperation (rowKeyParts r).1 (rowKeyParts r).2 [a, b]).toOption = _
   rw [key]
   rfl
 
@@ -286,7 +286,7 @@ private theorem evaluated_mul {args : List String} {a b w : Owned}
         obtain ⟨t,i,j⟩ := triple
         rw [got] at applied
         change (if rowMul.domain .mul (t,i,j) then some (t.val (i*j)) else none) =
-          some value at applied
+          some w at applied
         have result := (Option.ite_none_right_eq_some.mp applied).2
         obtain ⟨inputs, _, _⟩ := int2?_some got
         obtain ⟨ha, hb⟩ : a = t.val i ∧ b = t.val j := by simpa using inputs

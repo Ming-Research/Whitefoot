@@ -27,7 +27,7 @@ theorem Marked.more {x : String} (h : Marked x) (tail : String) : Marked (x ++ t
   exact List.mem_append_left _ h
 
 def named : Act σ → Prop
-  | .lit n .. | .read n .. | .readThrough n .. | .measureAt n .. | .measureThrough n ..
+  | .lit n .. | .own n .. | .read n .. | .readThrough n .. | .measureAt n .. | .measureThrough n ..
   | .lengthOf n .. | .form n _ _ _ none | .refPart n .. | .write _ _ _ n => Marked n
   | .formRange n len .. | .slice n len .. | .entries n len .. => Marked n ∧ Marked len
   | _ => False
@@ -104,7 +104,13 @@ theorem named_walks (rd : ActReads σ) : ∀ fuel, Walks rd fuel
             exact gives_bind (selecting_named _ _ hn _ _ _ _ _ h h') fun _ all => gives_some all
           refine gives_bind (ih.place _ hn _) fun ⟨_, _⟩ h => ?_
           refine gives_bind (gives_any _) fun _ _ => ?_
-          exact gives_bind (forming_named _ _ hn _ _) fun _ h' => gives_some (named_append h (named_one h'))
+          dsimp only
+          split
+          · refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
+            refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
+            exact gives_some (named_append h
+              (named_cons (hn.more " extent") (named_one ⟨hn, hn.more " length"⟩)))
+          · exact gives_bind (forming_named _ _ hn _ _) fun _ h' => gives_some (named_append h (named_one h'))
       · exact gives_none
       · refine gives_bind (ih.place _ hn _) fun ⟨_, _⟩ h => ?_
         dsimp only
@@ -174,9 +180,8 @@ theorem named_walks (rd : ActReads σ) : ∀ fuel, Walks rd fuel
             · exact gives_none
             split
             · rename_i one two
-              have offset : Marked s!"{name} offset {j}" := by
-                unfold Marked at hn ⊢
-                simp only [String.toList_append, List.mem_append, hn, true_or]
+              have offset : Marked s!"{name} offset {j}" :=
+                (hn.more " offset ").more (toString j)
               exact gives_some (named_append (ih.atom _ offset _ _ one) (ih.steps _ hn _ _ _ two))
             · exact gives_none
           · split
@@ -323,6 +328,7 @@ theorem step {src : Source} (s : SiteState src) (h : Free s)
     (a : Act (siteStateSetting src)) (ok : named a) : Free (siteAct s a) := by
   cases a with
   | lit => exact h.value ok _ _
+  | own => exact h.value ok _ _
   | read => exact h.place ok _ _
   | readThrough => exact h.through ok _ _
   | measureAt n root path m =>

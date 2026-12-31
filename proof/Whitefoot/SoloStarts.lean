@@ -72,7 +72,6 @@ private theorem enter_starts {src : Source} (fn : String) (c : SrcCode (siteStat
     | iteration => rfl
     | statement => simp only [SoloMember.code]; split <;> rfl
   refine SoloTable.enterAlone_cases (fun k => k.starts = c.starts) original fun d => ?_
-  dsimp only
   unfold SrcCode.without
   split <;> exact original
 

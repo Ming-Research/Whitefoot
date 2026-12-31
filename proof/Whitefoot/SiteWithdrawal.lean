@@ -111,6 +111,27 @@ def AtomicStarts (c : SrcCode σ) : Prop :=
 def names (c : SrcCode σ) : List String :=
   (body c).filterMap fun | .row n .. => some n | _ => none
 
+private theorem surviving {c : SrcCode (siteStateSetting src)} {w : Withheld}
+    {states : List (SPt × SiteState src)} {p : SPt} {st : Option (SiteState src)}
+    {acts : List (Act (siteStateSetting src))} {n r : String} {args : List String}
+    {ty : (siteStateSetting src).Ty} (atom : AtomicStarts c)
+    (edge : (p, st, acts) ∈ siteEdges (c.withholding w) states)
+    (mem : Act.row n r args ty ∈ acts) : n ∈ names c ∧ n ∉ w.rows := by
+  rcases edge_mem edge mem with old | ⟨q, bs, info, start, inArgs⟩
+  · rw [body_map] at old
+    obtain ⟨act, h, eq⟩ := List.mem_map.mp old
+    cases act with
+    | row name s ops kind =>
+      simp only [Act.withholding] at eq
+      split at eq
+      · cases eq
+      · rename_i no
+        cases eq
+        exact ⟨List.mem_filterMap.mpr ⟨_, h, rfl⟩, fun hn => no (List.contains_iff_mem.mpr hn)⟩
+    | _ => cases eq
+  · rw [starts_eq] at start
+    exact False.elim (atom _ _ _ start _ _ _ _ inArgs)
+
 private theorem refused_row {m : SoloMember} {fn : String} {c : SrcCode (siteStateSetting src)}
     {w : Withheld} {n : String} (atom : AtomicStarts c)
     (mem : n ∈ (m.refuses src fn c w).rows) : n ∈ names c ∧ n ∉ w.rows := by
@@ -127,20 +148,14 @@ private theorem refused_row {m : SoloMember} {fn : String} {c : SrcCode (siteSta
   have member := act_mem input
   rw [List.mem_reverse] at member
   have atEdge := List.mem_reverse.mp ((List.dropWhile_sublist _).subset member)
-  cases a <;> simp only at got <;> try contradiction
-  have eq := (Prod.mk.inj (Option.some.inj (Option.ite_none_left_eq_some.mp got).2)).1
-  subst eq
-  rcases edge_mem (List.mem_filter.mp edge).1 atEdge with old | ⟨q, bs, info, start, inArgs⟩
-  · rw [body_map] at old
-    obtain ⟨act, h, eq⟩ := List.mem_map.mp old
-    cases act <;> simp only [Act.withholding] at eq <;> try contradiction
-    split at eq
-    · cases eq
-    · rename_i no
-      cases eq
-      exact ⟨List.mem_filterMap.mpr ⟨_, h, rfl⟩, fun hn => no (List.contains_iff_mem.mpr hn)⟩
-  · rw [starts_eq] at start
-    exact False.elim (atom _ _ _ start _ _ _ _ inArgs)
+  -- Other acts give no row. Do not reduce the judgment of a row here.
+  cases a with
+  | row name' r args ty =>
+    dsimp only at got
+    generalize siteRowFaults (siteStateParams src) derives here r args = faults at got
+    obtain rfl := (Prod.mk.inj (Option.some.inj (Option.ite_none_left_eq_some.mp got).2)).1
+    exact surviving atom (List.mem_filter.mp edge).1 atEdge
+  | _ => cases got
 
 def pred (i : Into σ SPt) : Option SPt :=
   match i with
@@ -292,7 +307,11 @@ theorem stable_of_atoms (m : SoloMember) (fn : String) (c : SrcCode (siteStateSe
   have bound : (names c).length ≤ (body c).length := List.length_filterMap_le _ _
   have room : left (names c) [] + left (c.owedCalls.map Prod.fst) [] <
       (body c ++ c.starts.flatMap (·.2.1)).length + c.owedCalls.length + 1 := by
-    simp [left]
+    have rows : left (names c) [] ≤ (names c).length := List.length_filter_le _ _
+    have calls : left (c.owedCalls.map Prod.fst) [] ≤ c.owedCalls.length := by
+      have := List.length_filter_le (fun p => decide (p ∉ ([] : List SPt))) (c.owedCalls.map Prod.fst)
+      rwa [List.length_map] at this
+    rw [List.length_append]
     omega
   unfold body at room
   rw [table] at room

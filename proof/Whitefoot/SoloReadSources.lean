@@ -23,7 +23,7 @@ lookup that produced the visit, including its activation and arguments. -/
 theorem indexed {ms : Nat → Machine SourcePt} {n j : Nat}
     (a : Visit c env (ms j) f k p history) (run : RunTo c env ms n) (lt : j < n)
     (first : a.first = ms (j+1)) :
-    ∃ (key : MemberKey) st es cs next, key.index = k ∧ MemberEntry.Entry a.first a.strand key ∧
+    ∃ key : MemberKey, ∃ st es cs next, key.index = k ∧ MemberEntry.Entry a.first a.strand key ∧
       MemberLaunch c env ms n j st f es cs next a.strand key := by
   obtain ⟨launcher, lookup, top, step⟩ := a.begins.launch
   obtain ⟨key, listed, fresh, taken, index⟩ := a.begins.member
@@ -58,7 +58,7 @@ theorem local_header {loop : SPos} {holder : String} {root : SRoot} {pos : Nat}
   obtain ⟨e, lookup, value⟩ := Option.bind_eq_some_iff.mp saved
   split at value
   · rename_i eq
-    exact ⟨g, frame, e, lookup, eq_of_beq eq, value⟩
+    exact ⟨g, frame, e, lookup, eq, value⟩
   · cases value
 
 /-- Direct offsets may be observed before a pending row becomes ready.
@@ -161,7 +161,7 @@ private theorem indexed_at {c : Started SiteCode} {env : Env} {path : Nat → Ma
     {j : Nat} {m : Machine SourcePt} {f : Frame SourcePt} {k : Nat} {p : SitePlace} {h : Ledger}
     (a : Visit c env m f k p h) (run : RunTo c env path (j+1))
     (atCut : path j = m) (first : a.first = path (j+1)) :
-    ∃ (key : MemberKey) st es cs next, key.index = k ∧ MemberEntry.Entry a.first a.strand key ∧
+    ∃ key : MemberKey, ∃ st es cs next, key.index = k ∧ MemberEntry.Entry a.first a.strand key ∧
       MemberLaunch c env path (j+1) j st f es cs next a.strand key := by
   subst m
   exact a.indexed run (Nat.lt_succ_self j) first
@@ -358,7 +358,7 @@ theorem pending_source {prm : RowParams} {src : Source} {act : ActId} {i z : Nat
   · rename_i w flow
     by_cases owner : act = f.act
     · subst act
-      simp only [leave, ite_eq_left rfl] at observed
+      simp only [leave] at observed
       cases arr : w.arrives (w.nodeAt f.point) (L.now w.reads f.act) key with
       | none => rw [arr] at observed; exact .inl observed
       | some saved =>

@@ -448,7 +448,6 @@ theorem ordered_path (prm : RowParams) (src : Source) (f : SourceFn) (path : Lis
       apply ih
       · exact enterAlone_cases SymCode.Ordered ordered fun d => without_order ordered d
       · refine enterAlone_cases (fun k => ∀ n ∈ rest, Entrance f.name k.order n) tail fun d => ?_
-        dsimp only
         rw [without_points]
         exact tail
   exact withholding_order (walkOrder path _ old start) w
