@@ -315,8 +315,10 @@ theorem wrapper_before_exit (F : Reading prog c r env ms p t n s x a)
   have start := L.begins.begins
   have no := F.all.member_body L
   rcases F.climb layer.1 below .self passed (F.over_base layer.1 (passed.under below))
-      j st.id st g start L.begins.lt with ⟨function, _⟩ | ⟨supplied, _⟩ | ⟨_, path⟩
+      j st.id st g start L.begins.lt with ⟨function, _⟩ | ⟨supplied, _⟩ |
+      ⟨supplied, _⟩ | ⟨_, path⟩
   · exact (layer.not_function start L.begins.lt function).elim
+  · exact (no supplied).elim
   · exact (no supplied).elim
   · exact path
 

@@ -245,6 +245,7 @@ def ParentPath (prog : Prog T K) (c : C) (r : Realization T P) (env : Env)
   FunctionAt c env ms p g.act → PassedTo c env r ms p g.act t a.place →
     LaunchPath prog r ms q g a ∨ MemberPath prog c r env ms p t s x g.act a
 
+omit [TypeSys T] [ContractReads K] in
 /-- A path of the launch's node suffices. -/
 theorem ParentPath.of_launch {prog : Prog T K} {c : C} {r : Realization T P} {env : Env} {ms : Nat → Machine P}
     {p q t : Nat} {s : StrandId} {x : ActId} {g : Frame P} {a : Access}

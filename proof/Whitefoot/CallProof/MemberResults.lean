@@ -45,18 +45,6 @@ def NestedEntry (prog : Prog T K) (c : Started SiteCode) (env : Env) (r : Realiz
       FunctionAt c env ms p B ∧ InUse c env ms u B ∧ B ≠ (y, 0) ∧
       CurrentEntry prog c env r ms u B a.place
 
-/-- Either schedule installs members from a node that makes no call. -/
-theorem installer (laid : Laid prog c r) (paths : PathsResolveByStep prog r) (run : RunTo c env ms p)
-    (site : AtSite c (ms j) st g members cells next) (lt : j < p) {e : SourcePt × List (String × Held)}
-    (mem : e ∈ members) (at_ : AtNode prog r g.point fn i f b) : (b.node i).callSite? = none := by
-  obtain ⟨look, _, _, ⟨_, frames⟩, store, evs, ran⟩ := site
-  obtain ⟨fn', known, _⟩ := (laid.frames_known paths.selfTail run j (Nat.le_of_lt lt) st
-    (List.mem_of_find?_eq_some look)).1 g (by rw [frames]; exact List.mem_cons_self)
-  obtain ⟨_, _, _, there, _, quiet, _⟩ := laid.overlaps known ⟨_, _, _, _, ran⟩
-    (List.mem_map.mpr ⟨e, mem, rfl⟩)
-  obtain ⟨_, rfl, _, rfl⟩ := at_.same there
-  exact quiet
-
 /-- Climb the wrappers above the actor to the first function that
 launched one. Its launching node contributes the access, or a node that
 a member ran for it does, so its row states an entry for it. The descent from a call member starts with a
