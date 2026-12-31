@@ -54,8 +54,9 @@
 # engine's, and is decided as any other.
 #
 # With run publication enabled, a push to main skips only after lot-check.py
-# verifies the engine's adopted runs from a successful record completed before
-# the push. A missing or unverified record makes the push check. Before publication
+# verifies the engine's adopted runs from a successful record completed in
+# the same second as the push or earlier. A missing or unverified record
+# makes the push check. Before publication
 # is enabled, an engine merge is a commit with two parents, the tree of its
 # second parent, and a merged pull request onto main from a `work-*` branch
 # of this repository. The three conditions show that the push holds a pull

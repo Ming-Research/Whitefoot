@@ -166,7 +166,23 @@ private theorem operandEnds (ctl : Control P → Prop) (prm : RowParams) (src : 
             · split
               · exact place _ _ fun _ => .read _ _ (entriesEnds fun q ks => hk (.ref q ks))
               · exact .outside _ (by unfold L6Stuck; decide)
-            · exact place _ _ fun q => hk q.borrowed
+            · split
+              · refine place _ _ fun q => ?_
+                split
+                · refine atom _ _ fun _ => ?_
+                  unfold withDescriptor
+                  repeat' first
+                    | exact .outside _ (by unfold L6Stuck; decide)
+                    | exact runEnds hk
+                    | refine RowEnds.read _ _ fun _ => ?_
+                    | split
+                · unfold withDescriptor
+                  repeat' first
+                    | exact .outside _ (by unfold L6Stuck; decide)
+                    | exact runEnds hk
+                    | refine RowEnds.read _ _ fun _ => ?_
+                    | split
+              · exact place _ _ fun q => hk q.borrowed
         | some r => exact runOf _ _ hk
       · repeat' first
           | exact .outside _ (by unfold L6Stuck; decide)

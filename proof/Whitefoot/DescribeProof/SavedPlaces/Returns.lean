@@ -67,7 +67,7 @@ theorem PlacesNamed.returned {info : CallInfo σ} {A : Place → σ.Ty → Prop}
     (laws : StateLaws σ) (wf : S.WellFormed = true) (formed : info.formedIn S = true)
     (cover : CoversUnder σ S a v) (after : CoversUnder σ (callContinuation σ S info) b w)
     (keeps : KeepsInputs S v w) (place : b.place = a.place) (took : b.took = a.took)
-    (al : Alive σ S v a A) (valid : ValidBefore S a b) (kept : Survives P S v a b A) (hp : P)
+    (al : AliveNumbers S v a A) (valid : ValidBefore S a b) (kept : NumberSurvives P S v a b) (hp : P)
     (above : ReturnedHeads S v a b)
     (writes : ∀ r x p t g ty ev, (r, x) ∈ S.roots → S.placesKnown x = true → b.place r = some p →
       σ.refValid b.history p.root = true →
@@ -120,8 +120,9 @@ theorem PlacesNamed.returned {info : CallInfo σ} {A : Place → σ.Ty → Prop}
   rw [content_kept wf wt sub keeps hx] at content
   have live := valid.known cover al old localRoot posA content typed refer known still
   rw [selected_shared wf wt sub keeps (after.1.trans (took.trans cover.1.symm)) hx] at one
-  obtain ⟨own, level, source⟩ :=
-    n r x old known ref p posA live t one g ((ordinary_held cover old plain posA).1.trans content)
+  refine (
+    n r x old known ref p posA live t one g ((ordinary_held cover old plain posA).1.trans content)).map ?_
+  rintro ⟨own, level, source⟩
   have heads := above r x p g old plain localRoot posA live still content
   obtain ⟨_, there, _⟩ := kept r x p g u ty old posA live still content typed refer known
   obtain ⟨ev, ver, names⟩ := id own
