@@ -1,6 +1,8 @@
-import Whitefoot.OwnProofs.ExitTrace
-import Whitefoot.OwnProofs.StoreEdits
-import Whitefoot.OwnProofs.WriteSource
+module
+
+public import Whitefoot.OwnProofs.ExitTrace
+public import Whitefoot.OwnProofs.StoreEdits
+public import Whitefoot.OwnProofs.WriteSource
 
 /-!
 # The edits a row makes
@@ -18,6 +20,9 @@ for the structural entries only: the other writes and the windows of end
 takes lie under those (`WriteSource.write_structural`,
 `WriteSource.take_structural`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace RowEdits
@@ -157,7 +162,7 @@ private theorem protected_below {q : Place} (h : Protected q z) (cover : q.cover
 /-- The invariant of the row's run: outside a begin the root types are those
 at the start, the entry targets keep their types, and the edits so far form a
 chain. -/
-private structure Reach (d : RowDone C P Ty) (k : Limits) (u : Store) : Prop where
+structure Reach (d : RowDone C P Ty) (k : Limits) (u : Store) : Prop where
   types : d.node.beginsAtomic = false → d.R.rootTy d.st.frames u = startTy d.toRowContext.toInput
   typed : TargetsTyped d u
   chain : Chain k d.R.tc (startTy d.toRowContext.toInput) d.m.store u
@@ -241,9 +246,9 @@ private theorem step_at (respects : Respects d k) (x : RowAccess d.toRowRun) (nr
           fun z kept => protected_below (away z kept) (by rw [place]; exact ov_covers_below _ _), clear, under,
           .inr (.inr ⟨take.window, t, place, storage, away⟩)⟩
 
-private theorem Reach.start : Reach d k d.m.store := ⟨fun _ => rfl, fun _ _ _ typed => typed, .refl⟩
+theorem Reach.start : Reach d k d.m.store := ⟨fun _ => rfl, fun _ _ _ typed => typed, .refl⟩
 
-private theorem Reach.advance (respects : Respects d k) (x : RowAccess d.toRowRun) (reach : Reach d k x.before) :
+theorem Reach.advance (respects : Respects d k) (x : RowAccess d.toRowRun) (reach : Reach d k x.before) :
     Reach d k x.after := by
   refine ⟨fun noBegin => (RowShares.access_types d.toRowContext.toInput noBegin x).trans (reach.types noBegin),
     targets_step x reach.typed, ?_⟩

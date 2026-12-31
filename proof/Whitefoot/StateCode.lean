@@ -1,8 +1,10 @@
-import Whitefoot.StateListed
-import Whitefoot.TypeSteps
-import Whitefoot.Interpreter
-import Whitefoot.Realizes
-import Whitefoot.Interface.Relations
+module
+
+public import Whitefoot.StateListed
+public import Whitefoot.TypeSteps
+public import Whitefoot.Interpreter
+public import Whitefoot.Realizes
+public import Whitefoot.Interface.Relations
 
 /-!
 # A program's symbolic code and the states its points hold (part L8)
@@ -21,6 +23,9 @@ that a symbolic code is faithful to the machine in one execution, which
 SAFE-2's assembly concludes of those that overlap no members. `StateLaws` is what part L8 takes from the parts that define the
 setting.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

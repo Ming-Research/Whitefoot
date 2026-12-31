@@ -1,6 +1,8 @@
-import Whitefoot.StateCode
-import Whitefoot.Rows
-import Whitefoot.OpJudgments
+module
+
+public import Whitefoot.StateCode
+public import Whitefoot.Rows
+public import Whitefoot.OpJudgments
 
 /-!
 # What the symbolic code of a source reads, and the acts of its expressions
@@ -20,6 +22,9 @@ reference binding whose referent root the code knows reads that root. Through
 any other reference it is read, and referred to again, by the reference's
 value. A write of either is a write through the reference (`Act.through`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -834,6 +839,11 @@ atomic binding. -/
 def referentPlaceAt (f : SourceFn) (pos : SPos) (r : String) : Option ReferentPlace :=
   referentWithin f (fnPositions f) ((fnPositions f).length + 1) pos r
 
+theorem take_drop_sub {a b path : SPath} {k : Nat} (h : a ⊆ path.take k) (t : b ⊆ path.drop k) : a ++ b ⊆ path := by
+  intro x mem
+  rw [← List.take_append_drop k path]
+  exact List.mem_append.mpr ((List.mem_append.mp mem).imp (fun m => h m) (fun m => t m))
+
 /-- Correct the owner at each binding in turn. The suffix below a
 dereference belongs to the current formation. Only the preceding path
 comes from the earlier reference. Intervals contribute no wildcard step. -/
@@ -859,10 +869,7 @@ def bindingOwner (storage : Tree → Option SelectorCells) (f : SourceFn) :
       | some _ => ⟨_,List.dropLast_subset _⟩
     let ends := below.getLast?.any fun s => hasNode s.kids "range_tail"
     let elements := payload.isEmpty && (d.isSome || ends || (below.isEmpty && prior.any Prod.snd))
-    return (⟨head.val ++ tail.val, by
-      intro x mem
-      rw [← List.take_append_drop split path]
-      exact List.mem_append.mpr ((List.mem_append.mp mem).imp (fun h => head.property h) (fun h => tail.property h))⟩, elements)
+    return (⟨head.val ++ tail.val, take_drop_sub head.property tail.property⟩, elements)
 
 /-- Use the stable root and retain every ordinary step along its path. -/
 def selectedReferent (storage : Tree → Option SelectorCells) (f : SourceFn) (pos : SPos) (r : String) :

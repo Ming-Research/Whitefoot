@@ -1,6 +1,11 @@
-import Whitefoot.ChapterSettingProof.Inside
+module
+
+public import Whitefoot.ChapterSettingProof.Inside
 
 /-! # Scalar bounds, measure paths and private projections -/
+
+@[expose] public section
+
 
 namespace Kernel.ChapterInput
 

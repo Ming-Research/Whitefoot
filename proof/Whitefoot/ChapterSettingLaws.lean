@@ -1,9 +1,11 @@
-import Whitefoot.ChapterSettingProof.RangeWords
-import Whitefoot.ChapterSettingProof.CountWords
-import Whitefoot.ChapterSettingProof.Rows
-import Whitefoot.ChapterSettingProof.Equality
-import Whitefoot.ChapterSettingProof.Presence
-import Whitefoot.CarriedNames
+module
+
+public import Whitefoot.ChapterSettingProof.RangeWords
+public import Whitefoot.ChapterSettingProof.CountWords
+public import Whitefoot.ChapterSettingProof.Rows
+public import Whitefoot.ChapterSettingProof.Equality
+public import Whitefoot.ChapterSettingProof.Presence
+public import Whitefoot.CarriedNames
 
 /-! # The chapters' state laws
 
@@ -11,6 +13,9 @@ import Whitefoot.CarriedNames
 in `ChapterSettingProof/Rows.lean`, the type and storage laws in
 `ChapterSettingProof` and the measure facts below.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

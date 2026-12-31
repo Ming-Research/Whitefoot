@@ -1,7 +1,12 @@
-import Whitefoot.CallProof.MemberLayer
-import Whitefoot.ConcurrencyProof.HandlePlaces
+module
+
+public import Whitefoot.CallProof.MemberLayer
+public import Whitefoot.ConcurrencyProof.HandlePlaces
 
 /-! # Following a frozen handle back to its mutable holder [EXEC-2, PAR-1] -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 

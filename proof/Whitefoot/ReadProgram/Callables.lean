@@ -1,8 +1,10 @@
-import Whitefoot.Boundary
-import Whitefoot.CellTypes
-import Whitefoot.ReadProgram.Constants
-import Whitefoot.StateReading
-import Whitefoot.StateRows
+module
+
+public import Whitefoot.Boundary
+public import Whitefoot.CellTypes
+public import Whitefoot.ReadProgram.Constants
+public import Whitefoot.StateReading
+public import Whitefoot.StateRows
 
 /-!
 # What a caller reads of each function (FN-1, EFF-1, REL-3)
@@ -17,6 +19,9 @@ tree, whose names are the source's.
 A function without a body in the source, as a host module declares, is read
 the same way from its interface. One of the prelude has no declaration here.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram
 

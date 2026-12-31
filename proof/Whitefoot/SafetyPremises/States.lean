@@ -1,4 +1,9 @@
-import Whitefoot.SafetyPremises.Common
+module
+
+public import Whitefoot.SafetyPremises.Common
+
+@[expose] public section
+
 
 namespace Kernel
 

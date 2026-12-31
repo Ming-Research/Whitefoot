@@ -1,8 +1,13 @@
-import Whitefoot.ChapterSettingProof.Measures
-import Whitefoot.ChapterSettingProof.Occupied
-import Whitefoot.OwnProofs.SlotOfFit
+module
+
+public import Whitefoot.ChapterSettingProof.Measures
+public import Whitefoot.ChapterSettingProof.Occupied
+public import Whitefoot.OwnProofs.SlotOfFit
 
 /-! # Presence of each part reached by a single observation -/
+
+@[expose] public section
+
 
 namespace Kernel.ChapterInput
 

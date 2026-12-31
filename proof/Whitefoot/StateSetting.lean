@@ -1,5 +1,7 @@
-import Whitefoot.Contract
-import Whitefoot.TypeCells
+module
+
+public import Whitefoot.Contract
+public import Whitefoot.TypeCells
 
 /-!
 # What the state is made of, and what it reads from other chapters (part L8)
@@ -14,6 +16,9 @@ program's is `ChapterInput.chapterSetting` (`ChapterSetting.lean`), built from
 those parts' definitions; `research/investigations/spec-redesign/LEAN-L8/1880.md`
 says where each field comes from. A fixture may give a setting of its own.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

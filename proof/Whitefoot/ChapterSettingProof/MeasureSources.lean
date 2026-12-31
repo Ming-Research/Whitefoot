@@ -1,5 +1,10 @@
-import Whitefoot.ChapterSetting
-import Whitefoot.StateProof.Measures
+module
+
+public import Whitefoot.ChapterSetting
+public import Whitefoot.StateProof.Measures
+
+@[expose] public section
+
 
 namespace Kernel
 

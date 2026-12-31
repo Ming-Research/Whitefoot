@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.FrameReach
-import Whitefoot.OpProof.WindowFacts
-import Whitefoot.OwnProofs.MemberStanding
+module
+
+public import Whitefoot.ConcurrencyProof.FrameReach
+public import Whitefoot.OpProof.WindowFacts
+public import Whitefoot.OwnProofs.MemberStanding
 
 /-!
 # The machines between two boundaries
@@ -10,6 +12,9 @@ and comes to the next with another. Between them every other strand has the
 record of the boundary left, and so have the values its captured symbols take
 (`Mid`). A step beside such a machine is a `Piece`. A member's return is two.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.InOrder
 

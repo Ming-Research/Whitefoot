@@ -1,9 +1,14 @@
-import Whitefoot.SiteJudges
-import Whitefoot.SiteTypesProof
-import Whitefoot.SiteHeldProof
-import Whitefoot.SourceHandles
+module
+
+public import Whitefoot.SiteJudges
+public import Whitefoot.SiteTypesProof
+public import Whitefoot.SiteHeldProof
+public import Whitefoot.SourceHandles
 
 /-! # What a named step of a source certificate reads -/
+
+@[expose] public section
+
 
 namespace Kernel
 

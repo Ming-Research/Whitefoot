@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.BodyKept
-import Whitefoot.DescribeProof.EdgeArrivals
-import Whitefoot.DescribeProof.Forms.EdgeEnd
+module
+
+public import Whitefoot.DescribeProof.BodyKept
+public import Whitefoot.DescribeProof.EdgeArrivals
+public import Whitefoot.DescribeProof.Forms.EdgeEnd
 
 /-!
 # From the caller's continuation to its next arrival (part L8, #2187)
@@ -11,6 +13,9 @@ The same argument as for a row without a call carries the arrival along those
 transfers. Here the caller is running again, so the moment is the newest
 machine's view and no scope ends remain for the machine to perform.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Arrivals
 

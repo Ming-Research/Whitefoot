@@ -1,4 +1,9 @@
-import Whitefoot.SyntaxProof.TablesCert
+module
+
+public import Whitefoot.SyntaxProof.TablesCert
+
+@[expose] public section
+
 
 namespace Kernel.TablesProof
 

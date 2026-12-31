@@ -1,4 +1,6 @@
-import Whitefoot.TypeProof.FullArguments
+module
+
+public import Whitefoot.TypeProof.FullArguments
 
 /-! # The memo for expansion through binding entries
 
@@ -6,6 +8,9 @@ The newest record for a key either marks a binding on the current path
 or gives its complete result. A reading of an expansion along the path
 enters no binding already on it (`Avoids`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ExpansionMemo
 
@@ -50,7 +55,7 @@ theorem Projects.append (a : Projects as xs) (b : Projects bs ys) :
     rw [List.filterMap_append, List.filterMap_append, ca, cb]
   · rw [List.map_append, List.map_append, ka, kb]
 
-private theorem Projects.cons {x : XArg} {a : Argument} (one : Projects [x] [a]) (h : Projects as xs) :
+theorem Projects.cons {x : XArg} {a : Argument} (one : Projects [x] [a]) (h : Projects as xs) :
     Projects (x :: as) (a :: xs) := one.append h
 
 theorem Done.toProjects (h : Done O as xs) : Projects as xs := by

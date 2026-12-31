@@ -1,7 +1,9 @@
-import Whitefoot.OwnProofs.Overlap
-import Whitefoot.StateProof.Entry
-import Whitefoot.StateProof.Writes.Observations
-import Whitefoot.StateProof.TypedPath
+module
+
+public import Whitefoot.OwnProofs.Overlap
+public import Whitefoot.StateProof.Entry
+public import Whitefoot.StateProof.Writes.Observations
+public import Whitefoot.StateProof.TypedPath
 
 /-!
 # A place chapter 9 selects is one the state's row names
@@ -17,6 +19,9 @@ Nothing is asked of the type of the referent as a whole, since a row may have
 written part of it already: a window the path passes has its shape (`FitsAlong`),
 and the parts the state observes are typed.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

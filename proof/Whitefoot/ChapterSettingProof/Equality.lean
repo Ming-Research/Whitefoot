@@ -1,7 +1,12 @@
-import Whitefoot.ChapterSettingProof.Occupied
-import Whitefoot.ChapterSettingProof.Bounds
+module
+
+public import Whitefoot.ChapterSettingProof.Occupied
+public import Whitefoot.ChapterSettingProof.Bounds
 
 /-! # Equality from all the active integer and variant observations -/
+
+@[expose] public section
+
 
 namespace Kernel.ChapterInput
 

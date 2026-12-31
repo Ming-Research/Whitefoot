@@ -1,6 +1,8 @@
-import Whitefoot.Chapter6
-import Whitefoot.ReadRecords.InstanceNames
-import Whitefoot.ReadRecords.Program
+module
+
+public import Whitefoot.Chapter6
+public import Whitefoot.ReadRecords.InstanceNames
+public import Whitefoot.ReadRecords.Program
 
 /-!
 # The functions a program is judged and run by (FN-2, FN-6, MOD-8)
@@ -16,6 +18,9 @@ A generic function has a body for each instance of it here. No chapter judges
 its body as written from these data (`uninstantiated` names those of which
 there is no instance at all).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram
 

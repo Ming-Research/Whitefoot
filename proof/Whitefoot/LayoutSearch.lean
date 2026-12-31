@@ -1,7 +1,12 @@
-import Whitefoot.Declarations
-import Whitefoot.TypeLayers
+module
+
+public import Whitefoot.Declarations
+public import Whitefoot.TypeLayers
 
 /-! # Returning paths through layout cells (TYPE-2) -/
+
+@[expose] public section
+
 
 namespace Kernel.L3
 
@@ -44,7 +49,7 @@ def dependencies (inv : Inventory) (x : DeclId) : List DeclId :=
 
 def Arc (inv : Inventory) (x y : DeclId) := y ∈ dependencies inv x
 
-private def vertices (inv : Inventory) :=
+def vertices (inv : Inventory) :=
   inv.decls.flatMap fun row => row.2.allFields.flatMap targets
 
 private theorem target_mem (h : Arc inv x y) : y ∈ vertices inv := by
@@ -61,7 +66,7 @@ abbrev Routes := List (DeclId × List DeclId)
 def frontier (inv : Inventory) (rs : Routes) : Routes :=
   rs.flatMap fun (v, prev) => (dependencies inv v).map fun w => (w, v :: prev)
 
-private def fresh (rs : Routes) (x : DeclId) := !(rs.map Prod.fst).contains x
+def fresh (rs : Routes) (x : DeclId) := !(rs.map Prod.fst).contains x
 
 private theorem fewer {rs : Routes} {r : DeclId × List DeclId}
     (get : (frontier inv rs).find? (fun a => fresh rs a.1) = some r) :

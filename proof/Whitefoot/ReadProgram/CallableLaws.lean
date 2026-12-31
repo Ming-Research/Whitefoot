@@ -1,4 +1,9 @@
-import Whitefoot.ReadProgram.DeclarationLaws
+module
+
+public import Whitefoot.ReadProgram.DeclarationLaws
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram.Declarations
 

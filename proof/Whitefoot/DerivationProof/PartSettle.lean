@@ -1,10 +1,15 @@
-import Whitefoot.DerivationProof.PartTrials
+module
+
+public import Whitefoot.DerivationProof.PartTrials
 
 /-! # Dropping trials of pairs settled at the root
 
 Simulate a larger collection of pairs against a settled set of the ordinary
 decision. No choice is probed in this comparison, since an additional pair
 can make a join near. -/
+
+@[expose] public section
+
 
 namespace Kernel.Der.Parts
 

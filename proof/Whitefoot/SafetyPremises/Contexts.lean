@@ -1,6 +1,11 @@
-import Whitefoot.ConcurrencyProof.WaitCalls
-import Whitefoot.SafetyPremises.Common
-import Whitefoot.CallProof.MemberFrozen
+module
+
+public import Whitefoot.ConcurrencyProof.WaitCalls
+public import Whitefoot.SafetyPremises.Common
+public import Whitefoot.CallProof.MemberFrozen
+
+@[expose] public section
+
 
 namespace Kernel
 

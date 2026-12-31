@@ -1,7 +1,9 @@
-import Whitefoot.ConcurrencyLemmas
-import Whitefoot.ConcurrencyProof.IndependentReads
-import Whitefoot.ConcurrencyProof.StepOrders
-import Whitefoot.ConcurrencyProof.StepSquare
+module
+
+public import Whitefoot.ConcurrencyLemmas
+public import Whitefoot.ConcurrencyProof.IndependentReads
+public import Whitefoot.ConcurrencyProof.StepOrders
+public import Whitefoot.ConcurrencyProof.StepSquare
 
 /-!
 # Block X of part L12's proofs (#832)
@@ -30,6 +32,9 @@ which `StepOrders.lean` reads the orders back; `StepKeeps.lean` compares the
 record of the strand that steps before and after; and `WordAccess.lean` follows
 a word that holds nothing. The walks of `StepWalk.lean` carry none of these.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

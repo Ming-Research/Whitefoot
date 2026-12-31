@@ -1,5 +1,7 @@
-import Whitefoot.Realize
-import Whitefoot.OwnProofs.RowCuts
+module
+
+public import Whitefoot.Realize
+public import Whitefoot.OwnProofs.RowCuts
 
 /-!
 # OWN-7's judgment at the paths chapter 9 names
@@ -12,6 +14,9 @@ the target is; any other pair with a summary is separated in the known
 prefixes, which enclose what the locations select. `cutClears` is the same for
 a path that ends sooner than one of the two.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ViewsProof

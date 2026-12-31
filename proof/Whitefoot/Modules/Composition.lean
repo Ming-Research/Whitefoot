@@ -1,6 +1,9 @@
-import Whitefoot.Modules.Correspondence
-import Whitefoot.Step
-import Whitefoot.Types
+module
+
+import all Init.ShareCommon
+public import Whitefoot.Modules.Correspondence
+public import Whitefoot.Step
+public import Whitefoot.Types
 
 /-!
 # Module verdicts, composition and the no-heap requirement (part L13)
@@ -15,6 +18,9 @@ requirement holds [MOD-8, MOD-9, MOD-17]. Execution starts at the selected
 function [PROG-3]; a source bundle's heap declaration withdraws the heap
 [PROG-5].
 -/
+
+@[expose] public section
+
 
 namespace Kernel.Modules
 
@@ -238,7 +244,7 @@ instance : DecidableEq Inst := fun a b =>
     if a.fn != b.fn || a.fns.isEmpty || b.fns.isEmpty then Inst.decEq a b
     else
       let pair := ShareCommon.shareCommon' (a, b)
-      Inst.decEq pair.1 pair.2
+      cast (by rfl) (Inst.decEq pair.1 pair.2)
 
 mutual
 /-- An instance as the tokens of a function argument inside a type. -/

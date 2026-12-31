@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.Continued
-import Whitefoot.DescribeProof.Entries
-import Whitefoot.DescribeProof.Forms.AtomicPhases
-import Whitefoot.DescribeProof.Forms.Start
-import Whitefoot.OwnProofs.ExitHoldWait
+module
+
+public import Whitefoot.DescribeProof.Continued
+public import Whitefoot.DescribeProof.Entries
+public import Whitefoot.DescribeProof.Forms.AtomicPhases
+public import Whitefoot.DescribeProof.Forms.Start
+public import Whitefoot.OwnProofs.ExitHoldWait
 
 /-!
 # How an activation comes into the block of an atomic statement (part L8, #2123)
@@ -16,6 +18,9 @@ wait writes nothing, and the other sources write elsewhere.
 Nothing here formalizes a sentence of the specification: it is proof machinery
 over the machine's steps.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

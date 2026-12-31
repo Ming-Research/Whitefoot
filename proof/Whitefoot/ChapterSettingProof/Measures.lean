@@ -1,7 +1,12 @@
-import Whitefoot.TypeProof.Subst
-import Whitefoot.ChapterSettingProof.Bounds
+module
+
+public import Whitefoot.TypeProof.Subst
+public import Whitefoot.ChapterSettingProof.Bounds
 
 /-! # Measures of values with a storage layout -/
+
+@[expose] public section
+
 
 namespace Kernel.ChapterInput
 

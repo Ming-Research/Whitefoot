@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.Expressions.FoundMeasures
-import Whitefoot.DescribeProof.Expressions.FoundPlaces
-import Whitefoot.DescribeProof.Expressions.PlaceSteps
-import Whitefoot.DescribeProof.Operations
-import Whitefoot.StateProof.JudgedViews
+module
+
+public import Whitefoot.DescribeProof.Expressions.FoundMeasures
+public import Whitefoot.DescribeProof.Expressions.FoundPlaces
+public import Whitefoot.DescribeProof.Expressions.PlaceSteps
+public import Whitefoot.DescribeProof.Operations
+public import Whitefoot.StateProof.JudgedViews
 
 /-!
 # The variant a payload step selects in (part L8, #2200)
@@ -12,6 +14,9 @@ step's variant [REF-1], once the enum has been evaluated (`judgePayloads`,
 `payload_at`). A value named in the state then has the variant that is derived of it
 (`asked_variant`), which is what a walk along the place takes of the step (`StepHolds`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

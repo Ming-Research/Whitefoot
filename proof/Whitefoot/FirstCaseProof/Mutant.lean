@@ -1,4 +1,6 @@
-import Whitefoot.FirstCaseProof.Parses
+module
+
+public import Whitefoot.FirstCaseProof.Parses
 
 /-!
 # A tree of the first case with one production renamed
@@ -8,6 +10,9 @@ production of `wait_until_set`'s atomic statement renamed `loop_stmt`, its
 tokens unchanged. The kernel's checker of derivation trees refuses its item,
 and it is not the tree the first case's bytes derive.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

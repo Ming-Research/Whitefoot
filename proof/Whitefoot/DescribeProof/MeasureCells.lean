@@ -1,6 +1,11 @@
-import Whitefoot.StateProof.SourceMeasures
-import Whitefoot.ChapterSettingProof.MeasureSources
-import Whitefoot.SecondCaseState
+module
+
+public import Whitefoot.StateProof.SourceMeasures
+public import Whitefoot.ChapterSettingProof.MeasureSources
+public import Whitefoot.SecondCaseState
+
+@[expose] public section
+
 
 namespace Kernel.StateProof
 

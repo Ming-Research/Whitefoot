@@ -1,7 +1,9 @@
-import Whitefoot.ConcurrencyProof.CleanupMachines
-import Whitefoot.ConcurrencyProof.ReplayOwed
-import Whitefoot.ConcurrencyProof.StepCounts
-import Whitefoot.OwnProofs.Strands
+module
+
+public import Whitefoot.ConcurrencyProof.CleanupMachines
+public import Whitefoot.ConcurrencyProof.ReplayOwed
+public import Whitefoot.ConcurrencyProof.StepCounts
+public import Whitefoot.OwnProofs.Strands
 
 /-!
 # A step where objects have other handle counts (`StepsIgnoreHandleCounts`)
@@ -15,6 +17,9 @@ runs. An operation that reads no count gives the recounted machine or the same
 failure (`Write`); one that does is taken where the new count covers its ends.
 Only the ends of life it queues differ.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace HandleCounts
@@ -290,10 +295,10 @@ theorem Re.life (h : Re u d a b) (s : StrandId) (o : ObjId) (r : Option Place) {
 
 /-! ## Members, joins and cells -/
 
-private def Together (u d : ObjId → Nat) {α : Type} (x y : Machine P × List α) : Prop :=
+def Together (u d : ObjId → Nat) {α : Type} (x y : Machine P × List α) : Prop :=
   Re u d x.1 y.1 ∧ y.2 = x.2
 
-private theorem Together.cons {α : Type} {x y : Machine P × List α} {v : α} (h : Together u d x y) :
+theorem Together.cons {α : Type} {x y : Machine P × List α} {v : α} (h : Together u d x y) :
     Together u d (x.1, v :: x.2) (y.1, v :: y.2) :=
   ⟨h.1, congrArg (List.cons v) h.2⟩
 
@@ -748,7 +753,7 @@ theorem works_release (h : Re u d a b) (w : Owned → List ObjId) (p : Place) :
   · rename_i v t there put
     have out : releasedAt a.store w p = match (some v : Option Held) with
         | some (.owned v) => w v
-        | _ => [] := by rw [releasedAt, there]
+        | _ => [] := by rw [releasedAt, there]; rfl
     have he := (h.withStore t).emit s [.access { kind := .consume, place := p }]
     try simp only [there, put]
     cases v with

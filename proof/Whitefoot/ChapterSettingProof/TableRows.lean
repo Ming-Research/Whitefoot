@@ -1,7 +1,9 @@
-import Whitefoot.OpProof.AccumulateOperands
-import Whitefoot.OpProof.FactsExact
-import Whitefoot.StateProof.Bounds.Lin
-import Whitefoot.StateSource
+module
+
+public import Whitefoot.OpProof.AccumulateOperands
+public import Whitefoot.OpProof.FactsExact
+public import Whitefoot.StateProof.Bounds.Lin
+public import Whitefoot.StateSource
 
 /-!
 # What a row of the operation table says of a relation
@@ -13,6 +15,9 @@ computes [OP-17]. These lemmas are over any such setting: a comparison's operand
 are of one type and a query's hold values of the types their terms have, which
 the two laws ask.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace TableRows

@@ -1,4 +1,6 @@
-import Whitefoot.SyntaxProof.WorkedData
+module
+
+public import Whitefoot.SyntaxProof.WorkedData
 
 /-!
 # The functions the kernel checks of a literal record evaluate
@@ -18,6 +20,9 @@ model's, and evaluated by the kernel with the literal tables. With them, the
 checker of derivation trees whose soundness `WorkedSound.lean` proves, and a
 literal record's diagnostic segments.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

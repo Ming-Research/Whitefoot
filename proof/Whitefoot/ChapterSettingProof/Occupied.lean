@@ -1,7 +1,12 @@
-import Whitefoot.ChapterSettingProof.OwnSteps
-import Whitefoot.DescribeProof.WaysKept.ContainerTypes
+module
+
+public import Whitefoot.ChapterSettingProof.OwnSteps
+public import Whitefoot.DescribeProof.WaysKept.ContainerTypes
 
 /-! # Reading and replacing occupied parts of a typed value -/
+
+@[expose] public section
+
 
 namespace Kernel.ChapterInput
 
