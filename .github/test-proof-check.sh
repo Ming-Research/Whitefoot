@@ -2922,6 +2922,7 @@ LEAN
 for file in Whitefoot/Low Whitefoot/High Whitefoot/Axioms Fixtures/Case; do
     "$(dirname "$0")/lean" $file.lean --setup x > /dev/null || exit 1
 done
+[ -z "${FAKE_PAST_LATE:-}" ] || { setsid bash -c 'sleep 2; echo late > .lake/build/late' & sleep 9; }
 [ -z "${FAKE_PAST_LEFT:-}" ] || { echo "✖ [2/3] Building $FAKE_PAST_LEFT (1s)"; exit 1; }
 LAKE
     chmod +x "$past/bin/elan" "$past/real/bin/lean" "$past/real/bin/lake"
@@ -2937,6 +2938,11 @@ error: Whitefoot/High.lean:4:2: type mismatch' ] || fail "the errors past a fail
     [ ! -e "$past/checkout/proof/.lake/build/written" ] || fail 'a file written past a failed module is left in the build directory'
     past_failed FAKE_PAST_LEFT=Whitefoot.Top | grep -qx 'proof-past: not compiled, nor what imports them: Whitefoot.Top' \
         || fail 'a module that could not be compiled past a failed one is not named'
+    # A build stopped at its limit leaves no process that writes later.
+    past_failed FAKE_PAST_LATE=1 WHITEFOOT_PROOF_PAST_SECONDS=1 | grep -qx 'proof-past: stopped at its time limit; modules it did not reach may have more' \
+        || fail 'going on past a failed module does not say that it was stopped'
+    sleep 1.5
+    [ -z "$(find "$past/checkout/proof/.lake/build" "$past/tmp" -mindepth 1)" ] || fail 'a stopped build past a failed module left a file or a mount'
     echo 'proof-theorems 1' > "$past/logs/stages"
     [ -z "$(past_failed A=1)" ] || fail 'a check whose build passed goes on past a failed module'
 else

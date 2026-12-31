@@ -10,9 +10,10 @@
 # file for one. Here a stand-in for `lean` has .github/proof-past.lean write
 # what such a module still holds: a proof with an error counts as given, and a
 # definition with one is missing. An error printed here may therefore only
-# follow from one above it. What is built lies over the build directory on a
-# mount of its own, which is dropped: a file written past an error never gets
-# into the directory that is kept.
+# follow from one above it. The build runs in namespaces of its own, where what
+# it writes lies over the build directory. No other process sees that, and none
+# of the build's outlives it, so that a file written past an error never gets into
+# the directory that is kept.
 #
 # The check has failed already. This changes no verdict: it prints and exits 0,
 # also where the host cannot mount or Lean cannot write a module. It takes at
@@ -50,16 +51,25 @@ rm -rf "${own:?}"
 exit "$status"
 LEAN
 chmod +x "$past/lean/bin/lean"
-sudo -n mount -t overlay overlay -o "lowerdir=$PWD/proof/.lake,upperdir=$past/over,workdir=$past/work" "$PWD/proof/.lake" || exit 0
 # The mount leaves a directory of root's in the work directory.
-trap 'sudo -n umount "$PWD/proof/.lake" && sudo -n rm -rf "${past:?}"' EXIT
-export PAST_REAL=$real PAST_WRITER=$here/proof-past.lean PAST_ERRORS=$past/errors
+trap 'sudo -n rm -rf "${past:?}"' EXIT
 # The model and each example, without the two files that only gather them.
 mapfile -t examples < <(cd proof && find Fixtures -name '*.lean' | sed 's#\.lean$##; s#/#.#g; s#^#+#; s#$#:olean#' | sort)
 echo
 echo "proof-past: compiling on past the modules that failed"
-(cd proof && timeout "${WHITEFOOT_PROOF_PAST_SECONDS:-300}" "$past/lean/bin/lake" build +Whitefoot:olean ${examples[@]+"${examples[@]}"}) > "$past/log" 2>&1
+# sudo drops the environment.
+mapfile -d "" -t environment < <(env -0)
+sudo -n unshare --mount --pid --fork --kill-child --mount-proc bash -c '
+    mount -t overlay overlay -o "lowerdir=$1/.lake,upperdir=$2/over,workdir=$2/work" "$1/.lake" || exit 125
+    cd "$1" && user=$3 group=$4 && shift 4 && exec setpriv --reuid="$user" --regid="$group" --init-groups "$@"
+' past "$PWD/proof" "$past" "$(id -u)" "$(id -g)" \
+    env -i "${environment[@]}" PAST_REAL="$real" PAST_WRITER="$here/proof-past.lean" PAST_ERRORS="$past/errors" \
+    timeout "${WHITEFOOT_PROOF_PAST_SECONDS:-300}" "$past/lean/bin/lake" build +Whitefoot:olean ${examples[@]+"${examples[@]}"} > "$past/log" 2>&1
 status=$?
+if [ "$status" -eq 125 ]; then
+    echo "proof-past: this host cannot lay a build over the kept one: $(tail -1 "$past/log")"
+    exit 0
+fi
 python3 -B - "$logs/$build.log" "$past/errors" "$PWD/proof" "$status" "$past/log" <<'PRINT'
 import json
 import pathlib
