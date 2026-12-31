@@ -101,6 +101,35 @@ directories preserve independent histories. The inactive cache directory is
 caller-owned and can be removed as a unit. A size limit or a linker pruning
 policy still needs per-family evidence from the fragmented workload.
 
+### File counts for build and check edits
+
+[Family counts](https://github.com/Ming-Research/Whitefoot/actions/runs/52994764627)
+at 5a1fed7c2f, Ubuntu 24.04, gate compiler: the same one-module graph, its
+exit code edited from 1 through 10. After each edit it was built with
+function fragments, checked with its entry and checked without one, each in
+its own cache. Every built program returned its exit code. Entries are file
+count / bytes after the first and the tenth edit.
+
+| Family | Build | Check with entry | Check without entry |
+| --- | --- | --- | --- |
+| entry-modules | 1 / 6399, 1 / 6401 | none | none |
+| program-objects | 4 / 9212, 4 / 9212 | none | none |
+| runtime-objects | 14 / 480987, 14 / 480987 | none | none |
+| module-verdicts | 17 / 154140, 35 / 403118 | 17 / 154140, 35 / 403118 | 7 / 58717, 25 / 307695 |
+| proof-receipts | 2 / 1909, 20 / 19092 | 2 / 1909, 20 / 19092 | 1 / 1718, 10 / 17182 |
+| record-meanings | 7 / 1253, 16 / 2864 | 7 / 1253, 16 / 2864 | 2 / 358, 11 / 1969 |
+| thinlto | 19 / 123872, 55 / 217616 | none | none |
+| composition-verdicts | none | 2 / 29509, 20 / 295091 | none |
+
+The first three families keep their slots. The other five add records for
+each distinct edit and nothing removes them: module-verdicts about 28 kB,
+composition-verdicts about 30 kB, thinlto about 10 kB, proof-receipts about
+2 kB and record-meanings under 200 bytes per edit in this program. These
+rates belong to this program only. The treatment for all five is the one
+above: the cache is the caller's, and an inactive cache directory can be
+removed as a unit. This answers the check-only workload for a small program,
+not for a large one.
+
 ## Runtime storage boundaries
 
 The concurrent map retains spare cell arrays only after the last table user
@@ -117,7 +146,11 @@ payload is marked. Reuse clears the mark before filling the node, and chunk
 teardown clears shadow state before unmapping. The large-node pool owns its
 own return boundary. The new map test holds and releases a valid entry
 reader, then exercises both the returned payload access and reuse of the
-same slot. It still needs a sanitizer run on the candidate.
+same slot.
+[The sanitizer run](https://github.com/Ming-Research/Whitefoot/actions/runs/52992989849)
+passed the map test under AddressSanitizer and ThreadSanitizer on Linux and
+reported use-after-poison for the returned entry read. With the marking
+removed, that read returned the old value and the check failed.
 
 Linux io_uring maps its submission, completion and request-entry areas as
 shared kernel mappings. Their teardown releases the mappings rather than
@@ -142,5 +175,7 @@ runtime tree.
 | Documentation examples | README, guide and manual examples have separate discovery checks. A multi-file example is checked as one program. |
 | Receipt coverage and decided conditions | The receipt check compares a reused population over host spellings. The decided-condition scan filters runnable cases by the conditions their compiler actually decides and checks the resulting population. Its focused tests still cover individual edge rules. |
 
-Timing eligibility for the new selections requires a candidate CI run. The
-indivisible checks remain in the full suite.
+[A fast run of the selections](https://github.com/Ming-Research/Whitefoot/actions/runs/52992060107)
+ran 73 and skipped three by their earlier recorded times: the mid-stream read
+failure, the forced short write and the self/parent batch followed by
+entries. The indivisible checks remain in the full suite.
