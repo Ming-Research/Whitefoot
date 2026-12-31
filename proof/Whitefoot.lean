@@ -3086,7 +3086,9 @@ public import Whitefoot.ReadProgram.Apart
 public import Whitefoot.ReadProgram.ParallelAccess
 public import Whitefoot.ReadProgram.ParallelLaws
 public import Whitefoot.ReadProgram.ParallelTransfers
+public import Whitefoot.ReadProgram.Parallel.Defs
 public import Whitefoot.ReadProgram.Parallel
+public import Whitefoot.ReadProgram.Parallel.Entry
 public import Whitefoot.ReadProgram.IndexNames
 public import Whitefoot.ReadProgram.MemberCalls
 public import Whitefoot.SafetyProof.MemberTable

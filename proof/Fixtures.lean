@@ -16,6 +16,7 @@ import Fixtures.Review2424Third
 import Fixtures.Review2268Runs
 import Fixtures.Review2268Tables
 import Fixtures.DescriptorBorrows
+import Fixtures.DescriptorPrograms.Programs
 import Fixtures.DescriptorPrograms
 import Fixtures.Provisional
 import Fixtures.Prelude

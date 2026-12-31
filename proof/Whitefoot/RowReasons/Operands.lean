@@ -24,6 +24,8 @@ private theorem fine_instance (x : String) : RowFine s!"no instance of {x} at a 
 
 /-! ## Evaluating operands -/
 
+variable {P : Type}
+
 namespace RowReasons
 
 section Operands

@@ -1,6 +1,6 @@
 import Whitefoot.ReadProgram.ParallelLaws
 import Fixtures.SuppliedSites
-import Whitefoot.ReadProgram.Parallel
+import Whitefoot.ReadProgram.Parallel.Defs
 import Fixtures.ProgramSource
 import Fixtures.SharedOffsets
 import Whitefoot.LaunchSteps
