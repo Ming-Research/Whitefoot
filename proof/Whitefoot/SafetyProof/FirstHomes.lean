@@ -391,3 +391,109 @@ theorem memberHostSite {code : SiteCode} {pt : SourcePt} {w : MemberAt}
 
 #print axioms memberHostSite
 end Kernel.MemberEntry
+
+namespace Kernel.MemberEntry
+open CallProof DescribeProof.RootTypes
+
+variable {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
+  {env : Env} {m b : Machine SourcePt} {y : StrandId} {k : MemberKey}
+  {w : Witness R} {fn : HostFn} {args : List Owned} {dest : Place} {ps : List Place} {q : SourcePt}
+
+private theorem nextRole (u : MemberAt) (name : String) (pos : SPos) (phase : Nat) :
+    (u.next {fn := name,pos,phase}).caller = some (.member u) := by
+  unfold MemberAt.next
+  split <;> rfl
+
+/-- A loop with no executable body can only return. In either live
+branch the host point is at the first phase, before any continuation. -/
+private theorem hostEntry
+    (c : FirstCut w src start received env m b y k (.finish (.host fn args false dest ps q)))
+    (formed : SitesFormed (R.code src)) :
+    c.f.point.phase = 0 ∧ ((∃ caller, c.f.point.caller = some (.call caller)) ∨
+      ∃ u, c.f.point.caller = some (.member u)) := by
+  obtain ⟨site,here,_⟩ := c.batch.source
+  have lookup := (congrArg (fun m => Machine.strand? m y) c.post).trans c.lookup
+  have batch : SourceBatch (R.started src start received) (c.ms c.j) (c.ms (c.j+1))
+      c.st c.g c.es c.cs c.q := by rw [c.post]; exact c.batch
+  obtain ⟨_,_,_,_,_,group | loop⟩ := indexedEntry c.launch batch lookup c.frames here
+  · obtain ⟨pos,_,_,_,made⟩ := group
+    obtain ⟨_,_,⟨_,_,eq⟩ | eq⟩ := RowReasons.siteMember_entry made
+    · change c.f.point = _ at eq
+      rw [eq]
+      exact ⟨rfl,.inl ⟨_,rfl⟩⟩
+    · change c.f.point = _ at eq
+      rw [eq]
+      refine ⟨?_,.inr ⟨_,nextRole _ _ _ _⟩⟩
+      have under : pos.isPrefixOf pos = true := List.isPrefixOf_iff_prefix.mpr (List.prefix_refl _)
+      simp only [MemberAt.next, runMember, under, ↓reduceIte]
+  · obtain ⟨notRun,_, _,_,_,_,_,_,_,_, _,_,_,_, entry,_⟩ := loop
+    have path : RowPrefix c.child.reach c.initial (c.ms (c.j+1)).store
+        (.finish (.host fn args false dest ps q)) c.t c.events := by rw [c.post]; exact c.path
+    obtain ⟨_,_,_,⟨_,_,_,_,_,phase⟩ | ⟨bad,_⟩⟩ :=
+      formedIterationCut c.launch batch lookup c.frames here notRun formed path
+    · refine ⟨phase,.inr ?_⟩
+      rw [entry]
+      exact ⟨_,nextRole _ _ _ _⟩
+    · cases bad
+
+private theorem relocatedHost {code : SiteCode} {pt : SourcePt} {act : ActId}
+    {reach : StrandReach} {s t : Store} {events : List RowEvent}
+    (zero : pt.phase = 0) (role : (∃ caller, pt.caller = some (.call caller)) ∨
+      ∃ u, pt.caller = some (.member u))
+    (path : RowPrefix reach (code.rowAt pt act) s (.finish (.host fn args false dest ps q)) t events) :
+    code.siteAt pt = none ∧ ∃ u, pt.caller = some (.member u) ∧ code.hasMember u = true ∧
+      ∃ f pi, code.base.source.fn? pt.fn = some f ∧ posInfo f pt.pos = some pi := by
+  have ran : execRow reach (code.rowAt pt act) s [] = .ok t events (.host fn args false dest ps q) :=
+    (CutRow.path_runs path).trans (by rw [execRow])
+  unfold SiteCode.rowAt at ran
+  cases site : code.siteAt pt with
+  | some nested =>
+    rw [site] at ran
+    rcases own_execRow_finishes reach (RowReasons.siteRow_controls site act) ran with
+      ⟨_,_,_,eq⟩ | ⟨_,eq,_⟩ <;> cases eq
+  | none =>
+    refine ⟨rfl,?_⟩
+    rcases role with ⟨caller,atCall⟩ | ⟨u,atMember⟩
+    · have off : pt.returnsMember = false := by
+        simp [SourcePt.returnsMember, zero, memberReturnPhase, discardPhase]
+      cases active : code.inRun pt.fn pt.pos with
+      | false => simp [site,atCall,active,sourceRowOf,sourceRowWith,execRow] at ran
+      | true =>
+        simp only [site,atCall,active,off,zero,beq_self_eq_true,Bool.false_eq_true,↓reduceIte] at ran
+        let Q : Control SourcePt → Prop := fun | .call .. => True | _ => False
+        exact False.elim (own_execRow_finishes reach
+          (memberCallRow_finishes (Q := Q) _ _ _ _ fun _ _ _ _ _ => True.intro) ran)
+    · cases active : code.hasMember u with
+      | false => simp [site,atMember,active,sourceRowOf,sourceRowWith,execRow] at ran
+      | true =>
+        refine ⟨u,atMember,active,?_⟩
+        cases found : code.base.source.fn? pt.fn with
+        | none =>
+          simp [site,atMember,active,zero,memberReturnPhase,SiteCode.plainRow,SiteCode.marking,
+            found,sourceRowOf,sourceRowWith,MemberAt.row,execRow] at ran
+        | some f =>
+          cases loc : posInfo f pt.pos with
+          | some pi => exact ⟨f,pi,rfl,loc⟩
+          | none =>
+            simp [site,atMember,active,zero,memberReturnPhase,SiteCode.plainRow,SiteCode.marking,
+              found,loopLaunchPhase,runLeavePhase,sourceRowOf,sourceRowWith,loc,MemberAt.row,execRow] at ran
+
+/-- Resolve the call on the installed child's prefix. The remaining
+syntax checks concern the statement at this one source position. -/
+theorem FirstCut.hostSite
+    (c : FirstCut w src start received env m b y k (.finish (.host fn args false dest ps q)))
+    (formed : SitesFormed (R.code src))
+    (shape : ∀ f pi, (R.source src).fn? c.f.point.fn = some f →
+      posInfo f c.f.point.pos = some pi →
+      (pi.stmt.prod = "let_stmt" → (among letParts pi.stmt.kids).length ≤ 1) ∧
+        pi.stmt.prod ≠ "value_match") :
+    ∃ offset target writes, HostSite (R.params src) (R.source src) c.f.point offset target ∧
+      target.kind = .host fn writes false ∧ target.waits = false := by
+  obtain ⟨phase,role⟩ := hostEntry c formed
+  obtain ⟨plain,u,member,inside,f,pi,found,atPos⟩ :=
+    relocatedHost (code := R.code src) (act := c.f.act) phase role c.path
+  obtain ⟨one,outside⟩ := shape f pi found atPos
+  exact memberHostSite plain member inside phase found atPos one outside c.path
+
+#print axioms FirstCut.hostSite
+end Kernel.MemberEntry
