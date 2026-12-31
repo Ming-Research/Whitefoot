@@ -69,7 +69,8 @@ SCHED_SOURCES := $(SCHED_DIR)/core.c $(SCHED_DIR)/prim_host.c $(SCHED_DIR)/entry
 # inside the checkout, git-ignored (/compiler/.scratch/ in .gitignore) and
 # removed with the checkout, and a hosted job's `git clean -x` clears it as it
 # clears the rest of what a run leaves. A caller that names COMPLETION_TMP
-# (io-hosts.yml does on Windows) gets that directory as given.
+# (io-hosts-windows.yml does, and the build machine
+# for each part it runs side by side) gets that directory as given.
 COMPLETION_TMP ?= $(CURDIR)/.scratch/completion-test
 COMPLETION_DEFINES := \
 	-DWF_COMPLETION_GETDIRENTRIES64=wf_completion_test_getdirentries64 \
@@ -261,6 +262,36 @@ test-corpus-asan:
 	$(call sanitized_corpus,address,corpus-asan)
 test-corpus-tsan:
 	$(call sanitized_corpus,thread,corpus-tsan)
+
+# The parts of the sanitized corpus: each sanitizer takes the conformance walk
+# in three shards and the other tests in one part. sanitizers.yml makes a job
+# of each and the build machine's check of a batch (.github/direct-check) runs
+# the same ones, so the list is written here alone.
+SANITIZED_PARTS := $(foreach sanitizer,asan tsan,$(addprefix $(sanitizer)-,1/3 2/3 3/3 programs))
+.PHONY: sanitized-parts test-sanitized-part
+sanitized-parts:
+	@printf '['; separator=''; \
+	for part in $(SANITIZED_PARTS); do \
+		unit="$${part%%-*} conformance $${part#*-}"; \
+		case "$$part" in *-programs) unit="$${part%%-*} programs" ;; esac; \
+		name=$$(printf '%s' "$$unit" | sed 's|/| of |'); \
+		printf '%s{"part":"%s","unit":"%s","name":"%s"}' "$$separator" "$$part" "$$unit" "$$name"; \
+		separator=,; \
+	done; printf ']\n'
+
+# The part `programs` is every test of the target but the conformance walk,
+# which the shards run, and the tests that only check source and build no
+# program, which the gate's corpus parts run and a sanitizer has nothing to
+# report on.
+test-sanitized-part:
+	@$(if $(and $(filter 1,$(words $(PART))),$(filter $(SANITIZED_PARTS),$(PART))),:,$(error PART must be one of: $(SANITIZED_PARTS)))
+	@case "$(PART)" in \
+		*-programs) stage=programs; \
+			filter='--skip the_corpus_reaches_its_declared_verdict --skip a_shared_proof_receipt_cache_reaches --skip canonical_corpus:: --skip receipt_coverage::' ;; \
+		*) stage=conformance; filter=the_corpus_reaches_its_declared_verdict; \
+			export WHITEFOOT_CONFORMANCE_SHARD='$(lastword $(subst -, ,$(PART)))' ;; \
+	esac; \
+	$(MAKE) --no-print-directory test-corpus-$(firstword $(subst -, ,$(PART))) SANITIZER_FILTER="$$filter" SANITIZER_STAGE="$$stage"
 
 docs:
 	RUSTDOCFLAGS="-D warnings" $(CARGO) doc --no-deps --locked --offline
@@ -909,6 +940,47 @@ completion-tsan: $(COMPLETION_TMP)/harness-tsan driver-service-tsan frame-pool-p
 	$(NO_CORE_DUMPS) env -u WF_REQUIRE_LINUX_IO_URING WF_IO_NO_NATIVE_RING=1 TSAN_OPTIONS=halt_on_error=1 WF_IO_HELPERS=4 \
 		"$(COMPLETION_TMP)/harness-tsan" "$(COMPLETION_TMP)" bridge
 
+# The stages of the Linux job of io-hosts.yml, which the build machine's check
+# of a batch runs too (.github/direct-check). A stage that fails does not stop
+# the ones after it. completion-test also builds and runs the close-loop
+# fallback image. ThreadSanitizer observes actual threads in the default-policy,
+# deque and main runtime groups; the isolated core/read case has no concurrent
+# work.
+.PHONY: linux-io-native linux-io-witnesses map-sanitizers
+linux-io-native:
+	@failed=; \
+	stage() { \
+		label=$$1; shift; \
+		WHITEFOOT_CHECK_TIMEOUT=180 $(CHECK_RUN) "$$label" $(MAKE) --no-print-directory -j2 "$$@" || failed="$$failed $$label"; \
+	}; \
+	stage linux-runtime completion-test REQUIRE_NATIVE=1; \
+	stage linux-asan-ubsan completion-sanitize REQUIRE_NATIVE=1; \
+	stage linux-default-tsan completion-default-route-tsan REQUIRE_NATIVE=1; \
+	stage linux-deque-tsan sched-deque-tsan; \
+	stage linux-runtime-tsan completion-tsan REQUIRE_NATIVE=1; \
+	if [ -n "$$failed" ]; then echo "Failed stages:$$failed" >&2; exit 1; fi
+
+# The driver count case uses taskset with three CPUs from its allowed set,
+# prints Inputs.drivers, and compares it with reports published after actual
+# driver executors started. The busy-ring receive needs the native ring as
+# well. No unavailable ring and no fewer CPUs satisfy either.
+linux-io-witnesses:
+	@failed=; export WF_REQUIRE_LINUX_IO_URING=1; \
+	test='$(CARGO) test --profile gate --locked --offline --test corpus'; \
+	$(CHECK_RUN) compiler/test-build-driver-count $$test --no-run || exit 1; \
+	$(CHECK_RUN) compiler/test-driver-count $$test \
+		programs::driver_count::driver_count_matches_started_roles_under_three_cpu_affinity -- --ignored --exact || failed="$$failed driver-count"; \
+	$(CHECK_RUN) compiler/test-busy-ring $$test \
+		programs::busy_ring_receive::a_tcp_receive_releases_an_atomic_computation_with_an_idle_driver -- --exact || failed="$$failed busy-ring"; \
+	if [ -n "$$failed" ]; then echo "Failed witnesses:$$failed" >&2; exit 1; fi
+
+# The two stages of map-sanitizers.yml and map-sanitizers-macos.yml.
+map-sanitizers:
+	@failed=; \
+	$(CHECK_RUN) map-asan $(MAKE) --no-print-directory concurrent-map-test-sanitized || failed="$$failed map-asan"; \
+	$(CHECK_RUN) map-tsan $(MAKE) --no-print-directory concurrent-map-test-tsan || failed="$$failed map-tsan"; \
+	if [ -n "$$failed" ]; then echo "Failed stages:$$failed" >&2; exit 1; fi
+
 # The Windows link set, in the same three groups the driver stages: the
 # scheduler core with its Windows leaf, the completion runtime with its Windows
 # wait, host leaf and ring, and the Windows host runtime beside them. It is the
@@ -1082,7 +1154,7 @@ completion-windows-wine:
 	if grep -q 'tcp-ring=[1-9]' "$(COMPLETION_TMP)/windows-ring.txt"; then \
 		echo "wine's Winsock carried the connect, the receive and the send on the completion port"; \
 	else \
-		echo "wine's Winsock ran the loopback round trip but carried none of it on the completion port; a real Windows host is what judges that (.github/workflows/io-hosts.yml, completion-windows)"; \
+		echo "wine's Winsock ran the loopback round trip but carried none of it on the completion port; a real Windows host is what judges that (.github/workflows/io-hosts-windows.yml)"; \
 	fi; \
 	if ! grep -q 'tcp-ring=0' "$(COMPLETION_TMP)/windows-adapter.txt"; then \
 		echo "the refused-ring run still reached the completion port" >&2; \
