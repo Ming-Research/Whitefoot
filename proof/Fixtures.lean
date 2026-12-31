@@ -384,6 +384,12 @@ import Fixtures.MemberEntry
 import Fixtures.MemberFirst
 import Fixtures.FirstWrite
 import Fixtures.FirstLaunch
+import Fixtures.MemberFirstRow
+import Fixtures.MemberOperands
+import Fixtures.MemberArguments
+import Fixtures.MemberOldValue
+import Fixtures.MemberBinder
+import Fixtures.MemberLayers
 import Fixtures.LaunchValues
 import Fixtures.LaunchRows
 import Fixtures.MemberLaunch
