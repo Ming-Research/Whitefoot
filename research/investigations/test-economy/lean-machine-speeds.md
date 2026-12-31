@@ -137,15 +137,21 @@ it, median and 90th percentile:
 | begun after | before | after |
 | ---: | ---: | ---: |
 | 0 s | 10.6 / 15.7 s | 17.5 / 30.4 s |
+| 200 s | 12.2 / 23.0 s | 19.1 / 41.5 s |
 | 400 s | 14.4 / 21.6 s | 17.6 / 30.5 s |
+| 600 s | 17.0 / 26.9 s | 15.3 / 27.1 s |
 | 800 s | 21.6 / 32.6 s | 14.8 / 22.9 s |
+| 1,000 s | 28.7 / 41.9 s | 15.2 / 24.3 s |
 | 1,200 s | 29.2 / 46.4 s | 14.4 / 24.5 s |
+| 1,400 s | 30.7 / 50.6 s | 13.2 / 23.6 s |
 | 1,600 s | 34.1 / 59.1 s | 15.4 / 24.6 s |
 | 1,800 s | 36.0 / 63.5 s | 8.5 / 21.1 s |
+| 2,000 s | 47.1 / 67.8 s | 4.7 / 8.3 s |
 
-It no longer grows. With room for about 109 pieces in 2,050 s a machine sends one
-every 19 s at best, so the median stays near 15 s, and it was over it in the
-first 800 s. A smaller spread than 1.25 gives no earlier end in the replays, and
+It no longer grows. In the first 600 s it is longer than before, as the room is now
+spread evenly over the build. With room for about 109 pieces in 2,050 s a machine
+sends one every 19 s at best, so the median stays near 15 s. The aim had been at
+most 15 s in every window, which 6 of the 11 windows miss. A smaller spread than 1.25 gives no earlier end in the replays, and
 with 1.0 the pieces run out and the build ends 300 to 700 s later.
 
 **The sample** ([run 52998463962](https://github.com/Ming-Research/Whitefoot/actions/runs/52998463962)):
@@ -186,8 +192,21 @@ the 2,206 and 2,056 s measured. With a module's time off by 15% and a sample by
 | eight 7763 | 2,572 / 2,624 s | 2,337 / 2,547 s | 2,493 / 2,586 s |
 | eight 9V45 | 1,668 / 1,696 s | 1,435 / 1,569 s | 1,522 / 1,584 s |
 
-The run after was slower than its replay, so these compare ways to divide and do
-not forecast a time.
+The replay favours the new way: it was 3% slower than the run before and 7% faster
+than the run after. Scaled by these two ratios, which rest on one run a side, the
+medians are:
+
+| machines | before | speeds and progress | change |
+| --- | ---: | ---: | ---: |
+| those of the run after | 2,420 s | 2,000 s | -17% |
+| those of the run before | 2,240 s | 2,080 s | -7% |
+| those of run 52986134722 | 2,540 s | 1,990 s | -22% |
+| six 7763, two 9V74 | 2,530 s | 2,300 s | -9% |
+| eight 7763 | 2,490 s | 2,680 s | +8% |
+| eight 9V45 | 1,610 s | 1,640 s | +2% |
+
+So the division by speeds gains where the machines differ. Where all are equal it
+gains nothing and may lose, up to 8% here on eight 7763.
 
 Counting the C code in the division was tried in the same replay, one trial a mix.
 With 0.5 s a module it ended 4% to 5% earlier on the machines of the two runs and about
