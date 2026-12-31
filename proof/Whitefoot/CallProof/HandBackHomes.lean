@@ -39,7 +39,8 @@ def Initial (c : Started SiteCode) (env : Env) (ms : Nat → Machine SourcePt)
       w.owner a key = homeIn g.point.inside g.act key ∧
       ∀ v, (ms (j+1)).store.root? (.binding a key) = some v → ∃ z, v.sel? = some z) ∧
     ∃ entries cells next, AtSite c (ms j) st g entries cells next ∧
-      ∃ (i : Nat) (e : SourcePt × Launch.Args), entries[i]? = some e ∧ a = (g.origin ++ [((ms j).counts g.origin).started + i], 0)
+      ∃ (i : Nat) (e : SourcePt × Launch.Args), entries[i]? = some e ∧
+        a = (g.origin ++ [((ms j).counts g.origin).started + i], 0) ∧ e.1.inside = some w
 
 private theorem selectedArg {pt : SourcePt} {w : MemberAt} {key : String} {v : Held}
     (mem : (key, v) ∈ w.inputs ++ pt.refs) : ∃ z, v.sel? = some z := by
@@ -141,12 +142,13 @@ private theorem child (h : Homes c env ms t g.act g.point) (good : c.code.Good q
     (begins : BeginsAt c env (ms j) s st g (ms (j+1)) a)
     (site : AtSite c (ms j) st g entries cells next) (early : j < t)
     {i : Nat} {e : SourcePt × Launch.Args} (index : entries[i]? = some e)
-    (named : a = (g.origin ++ [((ms j).counts g.origin).started + i], 0)) :
+    (named : a = (g.origin ++ [((ms j).counts g.origin).started + i], 0)) (point : e.1 = q) :
     Homes c env ms t a q := by
   refine ⟨good, ?_⟩
   intro w inside
   obtain ⟨bound, outer, seen, out, view, _, selected⟩ := from_ w inside
-  refine ⟨bound, ⟨j, early, _, _, _, begins, ?_, _, _, _, site, _, _, index, named⟩, ?_⟩
+  refine ⟨bound, ⟨j, early, _, _, _, begins, ?_, _, _, _, site, _, _, index, named,
+    (congrArg SourcePt.inside point).trans inside⟩, ?_⟩
   · intro key other plainName
     refine ⟨outer_home out other, fun v get => ?_⟩
     exact selected key (outer_mem (g := g) out other) v (installedArg ((installed key plainName).symm.trans get))
@@ -393,7 +395,7 @@ private theorem advance (inputs : CalleeRows.Inputs c ty) (early : j < t)
       obtain ⟨_, _, batch⟩ := installed
       exact child old (settled.1 e mem) (shape.2 e mem).2
         (fun key h => (batch.entry i e at_).2.2.2 key h) (launch reach ready step at_)
-        ⟨look, pend, mode, ⟨fs, top⟩, u, evs, exec⟩ early at_ rfl
+        ⟨look, pend, mode, ⟨fs, top⟩, u, evs, exec⟩ early at_ rfl rfl
 
 theorem running (inputs : CalleeRows.Inputs c ty) (run : RunTo c env ms t)
     {s st} (active : RunningFrame c env (ms t) s st g) : Homes c env ms t g.act g.point := by

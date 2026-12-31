@@ -4,6 +4,7 @@ public import Whitefoot.ReadProgram.WindowProof
 public import Whitefoot.CallProof.WrapperInput
 public import Whitefoot.CallProof.ReturnBindings
 public import Whitefoot.CallProof.HandBackPrivate
+public import Whitefoot.CallProof.HandBackListing
 public import Whitefoot.OwnProofs.ReadsTyped
 public import Whitefoot.SafetyProof.PrefixFrames
 public import Whitefoot.CallProof.Progress
@@ -398,14 +399,17 @@ theorem chapters (covered : StepStaysCovered) (s : i.Static d) (h : i.Local d i.
         have separate (t : Nat) (lt : t < p) : CallProof.ReturnSeparation i.code (i.calls d) i.env ms p t :=
           CallProof.HandBackPrivate.separation callee s.places redirects run inputs.refs lt
             (fun k kt => (all (ms k) (run.started (by omega))).order.1) (s.endsAt ms t) (changed t lt)
-        ⟨⟨inputs, run, ⟨i.accepts.calls, s.nodes, s.structural, s.members, i.base.supplied⟩,
+        have laid : CallProof.Laid (R.functions i.src) i.code (i.calls d) :=
+          ⟨i.accepts.calls, s.nodes, s.structural, s.members, i.base.supplied⟩
+        ⟨⟨inputs, run, laid,
             s.paths, s.written, CallProof.WrapperOperands.inputs run (b.wrappers ms p run endpoint before last cut),
             fun t lt => CallProof.HandBackSource.of_separation
               (CallProof.HandBackSources.of_members (owners t lt)) inputs.refs lt (separate t lt)⟩,
           b.states ms p run endpoint before last cut,
           b.other ms p run endpoint before last cut, b.calls ms p run endpoint before last cut,
           b.copies true ms p run endpoint before last cut, b.copies false ms p run endpoint before last cut,
-          b.reserved ms p run endpoint before last cut, b.joint ms p run endpoint before last cut⟩
+          b.reserved ms p run endpoint before last cut, b.joint ms p run endpoint before last cut,
+          CallProof.callReturnsInside callee run laid s.paths fun t _ => s.endsAt ms t⟩
       places := s.places
       tellsWaits := s.tellsWaits
       callsWait := s.callsWait

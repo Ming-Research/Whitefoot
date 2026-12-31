@@ -191,7 +191,7 @@ theorem savedOrBound {T : Type} {ty : SourceTyping}
   have occurrence := back
   obtain ⟨st, fr, _, owner, _, _, _, _, cut, act, key, _, _, _, write, dest⟩ := occurrence
   obtain ⟨_, _, w, _, _, _, _, _, _, _, _, _, _, same, plainName,
-    j, early, s₀, st₀, g, begins, homes, entries, cells, next, site, i, e, index, named⟩ :=
+    j, early, s₀, st₀, g, begins, homes, entries, cells, next, site, i, e, index, named, _⟩ :=
     HandBackHomes.receiverInitial inputs (run.before (Nat.le_of_lt lt))
       (fun _ _ _ _ _ _ _ _ _ _ _ h => HandBackHomes.identifyEnd ends h) back dest
   by_cases saved : ∃ v, (key, v) ∈ g.point.refs

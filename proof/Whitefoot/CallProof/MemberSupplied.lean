@@ -102,6 +102,16 @@ def ReceiverListing (c : Started SiteCode) (env : Env) (r : Realization T Source
         (u.place = none ∨ ∃ q dest, u.place = some q ∧ launchDenotes view (ms j) g index q dest ∧
           dest.covers (Place.binding (w.owner x name) name) = true)
 
+/-- A member that is a whole call statement hands back no binding of an
+activation outside it. A call ends no row of the member that could, and
+the statement itself binds no reference. -/
+def CallReturnsInside (prog : Prog T K) (c : Started SiteCode) (env : Env) (r : Realization T SourcePt)
+    (ms : Nat → Machine SourcePt) (p : Nat) : Prop :=
+  ∀ j st g members cells next y k, ∀ L : MemberLaunch c env ms p j st g members cells next y k,
+    SourceMember c.code g members k.index L.index true → CallNodes prog c env r ms p y →
+    ∀ t n s x a, t < p → BegunFrom c env ms p (y, 0) x → PassedHandBack c r env ms t n s x a →
+      ∀ d name, a.place = Place.binding d name → BegunFrom c env ms p (y, 0) d
+
 /-- The call induction step for a place passed to the member. Neither
 the ordinary body nor the supplied definition assumes the row claim
 of the current access in order to establish its read witness. -/
