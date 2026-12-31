@@ -54,13 +54,16 @@ theorem ranRow_sound {m : Machine SourcePt} {r : RowRun} (found : ranRow c m s =
       · cases found
     · cases found
 
-/-- Launching activation for a call, or a member of this launch. -/
+/-- Launching activation for a call, or a member of this launch, which also
+stands at the launch of a site nested in it. -/
 def standsFor (g f : Frame SourcePt) (fn : String) (pos : SPos) : Bool :=
   decide (f.point.fn = fn) && decide (f.point.pos = pos) &&
     match f.point.caller with
     | some (.call a) => decide (a = g.act)
-    | some (.member w) => decide (w.base = reaching g.point.inside g.act)
-    | _ => false
+    | _ =>
+      match f.point.inside with
+      | some w => decide (w.base = reaching g.point.inside g.act)
+      | none => false
 
 theorem standsFor_sound {f : Frame SourcePt} (ok : standsFor g f fn pos = true) : RunsAt ms g fn pos f := by
   unfold standsFor at ok
@@ -71,9 +74,10 @@ theorem standsFor_sound {f : Frame SourcePt} (ok : standsFor g f fn pos = true) 
   · rename_i a caller
     cases of_decide_eq_true role
     exact .inl ⟨_, caller, .launching⟩
-  · rename_i w caller
-    exact .inr ⟨w, by simp [SourcePt.inside, caller], of_decide_eq_true role⟩
-  · cases role
+  · split at role
+    · rename_i w inside
+      exact .inr ⟨w, inside, of_decide_eq_true role⟩
+    · cases role
 
 def issuesAt (c : Started SiteCode) (ms : Nat → Machine SourcePt) (g : Frame SourcePt) (fn : String)
     (pos : SPos) (i : Nat) (s : StrandId) : Option RowRun :=
