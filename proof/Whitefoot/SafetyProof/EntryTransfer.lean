@@ -33,7 +33,9 @@ structure EntryTransfer (σ : StateSetting) (hist : Array Event → σ.History)
   given : ReturnArgs σ st info v params
   plain : ∀ p ∈ sig.params, referentBinding p.1 = none ∧ declaredInBody p.1 = false
   own : f.readAct = f.act
-  bound : DescribeProof.EntryRows.Bound m store f.act args
+  stored : m.store = bindArgs store f.act args
+  fresh : ∀ x, store.root? (.binding f.act x) = none
+  valid : ∀ x v ts, (x, v) ∈ args → v.targets = some ts → refValid m.trace (.binding f.act x) = true
   passed : ∀ e ∈ params, (e.name, e.held) ∈ args
   captures : ∀ e ∈ params, ∀ rty, σ.referent e.ty = some rty →
     ∃ q, captureTyped σ rty (sig.ranges.lookup e.name) store q e.held = true
@@ -48,16 +50,18 @@ structure EntryTransfer (σ : StateSetting) (hist : Array Event → σ.History)
 
 theorem EntryTransfer.meets {σ : StateSetting} {hist : Array Event → σ.History}
     {m : Machine SourcePt} {s : StrandId} {f : Frame SourcePt} {sig : EntrySig σ}
-    (t : EntryTransfer σ hist m s f sig) :
+    (t : EntryTransfer σ hist m s f sig) (distinct : (t.args.map (·.1)).Nodup) :
     EntryMeets σ sig (arrivalRead σ hist referentBinding none s f m) := by
+  have bound : DescribeProof.EntryRows.Bound m t.store f.act t.args :=
+    ⟨t.stored, distinct, t.fresh, t.valid⟩
   let a := arrivalRead σ hist referentBinding none s f m
   have place : a.place = placesAt m.store [] f.act referentBinding := by
     change placesAt m.store [] f.readAct referentBinding = _
     rw [t.own]
   have held : ∀ e ∈ t.params, m.store.get? (Place.binding f.act e.name) = some e.held := by
     intro e he
-    rw [t.bound.stored]
-    exact bindArgs_lookup t.store f.act t.args t.bound.distinct (t.passed e he)
+    rw [bound.stored]
+    exact bindArgs_lookup t.store f.act t.args bound.distinct (t.passed e he)
   have kept : ∀ e ∈ t.params, ∀ q ∈ heldPlaces e.held, t.store.get? q = m.store.get? q := by
     intro e he q hq
     obtain ⟨_, passes⟩ := EntryFrame.given t.formed t.given
@@ -68,7 +72,7 @@ theorem EntryTransfer.meets {σ : StateSetting} {hist : Array Event → σ.Histo
     · obtain ⟨rty, ref_⟩ := Option.isSome_iff_exists.1 refers
       obtain ⟨_, cap⟩ := t.captures e he rty ref_
       obtain ⟨_, there⟩ := EntryFrame.captured_present cap q hq
-      exact t.bound.kept there
+      exact bound.kept there
   have arrived : EntryFrame.Arrived t.params sig a := by
     refine ⟨rfl, ?_, ?_⟩
     · intro e he
@@ -85,7 +89,7 @@ theorem EntryTransfer.meets {σ : StateSetting} {hist : Array Event → σ.Histo
           | ref p _ => exact ⟨[p], rfl⟩
           | range _ es _ => exact ⟨es, rfl⟩
         obtain ⟨ts, selected⟩ := targets
-        exact (t.validity m.trace _).1.trans (t.bound.valid _ _ ts (t.passed e he) selected)
+        exact (t.validity m.trace _).1.trans (bound.valid _ _ ts (t.passed e he) selected)
     · intro e he rty ref_
       obtain ⟨_, listed⟩ := t.entered.listed t.given he
       obtain ⟨q, cap⟩ := t.captures e he rty ref_

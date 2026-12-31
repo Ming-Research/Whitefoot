@@ -263,9 +263,9 @@ theorem excluded {R : Reader} {w : Witness R} {src : SourceProgram}
       (installed edge row tail site began same)
   obtain ⟨sig, _, _, declared, entry, marked, signed⟩ :=
     DescribeProof.EntryRows.supplied_signed decls i.given i.site.lookup i.site.kind i.site.named
-  obtain ⟨t, _⟩ := transfer sig signed
+  obtain ⟨t, _, args, _⟩ := transfer sig signed
   exact through (w := w) (j := j) run base laid paths placed lt began now same outside
-    entry marked declared t.meets
+    entry marked declared (t.meets (by rw [args]; exact i.distinct decls))
 
 /-- An operation failure must be in the source once the linked entry
 and guard obligations are supplied. Neither case needs a sequential

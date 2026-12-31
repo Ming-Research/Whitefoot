@@ -36,6 +36,12 @@ structure Issue (R : Reader) (src : SourceProgram) (p : SourcePt) (act : ActId)
     p offset path target entry before info
   given : CallEdges.Given (R.stateParams src) before info
 
+theorem Issue.distinct {R : Reader} {src : SourceProgram} {p entry : SourcePt} {act : ActId}
+    {reach : StrandReach} {store : Store} {ctl : Control SourcePt}
+    (i : Issue R src p act reach store ctl entry) (decls : DeclarationsAgree R src) :
+    (i.args.map (·.1)).Nodup :=
+  EntryRows.target_distinct decls i.site.lookup i.binds
+
 /-- For a plain caller, recover the token from the row that actually
 ran. The declaration at this token and the declaration read from the
 listed call must label the very same supplied entry. -/
