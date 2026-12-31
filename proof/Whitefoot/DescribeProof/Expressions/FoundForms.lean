@@ -390,18 +390,20 @@ private theorem number_given {st : State σ} {v : SValuation} {u : RefTarget} {p
     simp only [(leads r address).1, number_keys number, EntriesWord.held]
   · exact congrArg (Option.map EntriesWord.held) number
 
-/-- A reference to the length of selected entries, formed below the selection or below
-another reference to its length, refers to the map's number and has the key sets of the
-selection, though two selections have the same length. -/
-theorem number_form (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = true) {a : ArrivalAt σ}
+/-- Formation only needs the selected source and physical lookup.
+The join record used to read through a temporary is independent. -/
+theorem number_form_at (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = true) {a : ArrivalAt σ}
     {v : SValuation} {name ref ver : String} {path : SPath} {ty : σ.Ty} {t : RefTarget} {w : EntriesWord}
-    (formed : (Act.refPart name ref path ty : Act σ).formedIn st = true) (found : NumberFound st a v ref path t ver w)
+    (formed : (Act.refPart name ref path ty : Act σ).formedIn st = true)
+    (one : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t])
+    (valid : referenceValid st a v ref = true) (other : t.capture ≠ .plain)
+    (recorded : t.capture.isRun = false → t.capture.isSaved = false → t.projection = st.projectionOf t.root)
+    (n : NumberAt st v a.store ref t path ver w)
     (counted : PathCounted σ st v path) :
     ActTaken σ st v a a (.refPart name ref path ty) ∧
       contentIn (evalAll σ v (st.perform (.refPart name ref path ty)))
         ((st.perform (.refPart name ref path ty)).canon name) = some w.held ∧
       (st.perform (.refPart name ref path ty)).isVal ((st.perform (.refPart name ref path ty)).canon name) = true := by
-  obtain ⟨one, valid, _, other, recorded, n⟩ := found
   obtain ⟨mem, chosen⟩ := List.mem_filter.1 (one.symm ▸ List.mem_singleton.2 rfl :
     t ∈ (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)))
   obtain ⟨h, _, held, _, _, keys⟩ := n.physical
@@ -432,6 +434,19 @@ theorem number_form (laws : StateLaws σ) {st : State σ} (well : st.WellFormed 
   obtain ⟨taken, content, isVal⟩ := part_given_taken laws well formed one (n.place chosen) valid made given_ carried
     (fun leads => nomatch n.immutable.symm.trans leads) counted
   exact ⟨taken.2 rfl, content, isVal⟩
+
+/-- A reference to the length of selected entries, formed below the selection or below
+another reference to its length, refers to the map's number and has the key sets of the
+selection, though two selections have the same length. -/
+theorem number_form (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = true) {a : ArrivalAt σ}
+    {v : SValuation} {name ref ver : String} {path : SPath} {ty : σ.Ty} {t : RefTarget} {w : EntriesWord}
+    (formed : (Act.refPart name ref path ty : Act σ).formedIn st = true) (found : NumberFound st a v ref path t ver w)
+    (counted : PathCounted σ st v path) :
+    ActTaken σ st v a a (.refPart name ref path ty) ∧
+      contentIn (evalAll σ v (st.perform (.refPart name ref path ty)))
+        ((st.perform (.refPart name ref path ty)).canon name) = some w.held ∧
+      (st.perform (.refPart name ref path ty)).isVal ((st.perform (.refPart name ref path ty)).canon name) = true := by
+  exact number_form_at laws well formed found.one found.valid found.other found.recorded found.number counted
 
 /-- A reference formed below what another refers to, whose one target leads to a place,
 names the place, and the act is taken exactly where the reference carries the other's
