@@ -1,0 +1,29 @@
+fn first(p: &Run<u64>) -> result: u64 reads(p) {
+  if 1_u64 < p^.len {
+    return p^[1_u64];
+  }
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let cell = box_paged_new::<u64>(capacity: 1027_u64);
+  for (
+    i in 0_u64..1027_u64,
+    invariant length: cell.inner.len == i
+  ) {
+    place_back(window: &cell.inner, value: i);
+  }
+  invariant length: cell.inner.len == 1027_u64;
+  let n = cell.inner.pages.len;
+  if 1_u64 < n {
+    let k = cell.inner.pages[1_u64].len;
+    if 8_u64 <= k {
+      set cell.inner.pages[1_u64][2_u64..8_u64][1_u64] = 9000_u64;
+      let x = cell.inner.pages[1_u64][1_u64..8_u64][2_u64..5_u64][0_u64];
+      if x != 9000_u64 {
+        return std::process::exit_status(code: 9_u8);
+      }
+    }
+  }
+  return std::process::exit_status(code: 0_u8);
+}

@@ -1,0 +1,47 @@
+fn first(p: &Run<u64>) -> result: u64 reads(p) {
+  if 1_u64 < p^.len {
+    return p^[1_u64];
+  }
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let cell = box_paged_new::<u64>(capacity: 1027_u64);
+  for (
+    i in 0_u64..1027_u64,
+    invariant length: cell.inner.len == i
+  ) {
+    place_back(window: &cell.inner, value: i);
+  }
+  invariant length: cell.inner.len == 1027_u64;
+  let p = &cell.inner[500_u64..600_u64][10_u64..20_u64];
+  let a = first(p: p);
+  let b = first(p: &cell.inner[500_u64..600_u64][11_u64..20_u64]);
+  let c = cell.inner[500_u64..600_u64][10_u64..20_u64][2_u64..5_u64].len;
+  let e = &cell.inner[500_u64..600_u64][10_u64..20_u64][3_u64];
+  let got0 = a;
+  if got0 != 511_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let got1 = b;
+  if got1 != 512_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  let got2 = c;
+  if got2 != 3_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  let got3 = p^[5_u64];
+  if got3 != 515_u64 {
+    return std::process::exit_status(code: 4_u8);
+  }
+  let got4 = e^;
+  if got4 != 513_u64 {
+    return std::process::exit_status(code: 5_u8);
+  }
+  let got5 = p^.len;
+  if got5 != 10_u64 {
+    return std::process::exit_status(code: 6_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}

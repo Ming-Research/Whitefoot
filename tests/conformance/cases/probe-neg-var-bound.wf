@@ -1,0 +1,11 @@
+fn f(r: &Array<u8, 8>, i: u64, j: u64, k: u64) -> result: u8 reads(r) contract {
+  requires i <= j;
+  requires j <= 8_u64;
+  requires k < j;
+} {
+  return r^[i..j][k];
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
