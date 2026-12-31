@@ -187,7 +187,8 @@ theorem edge_listed {p q : SPt} {acts : List (Act (siteStateSetting src))}
     (edge : (p, acts) ∈ (SymCode.into c q : Into (siteStateSetting src) SPt).edges ++ SymCode.nextInputs c q) :
     acts = [] ∨ (p, states.lookup p, acts) ∈ siteEdges c states := by
   rcases List.mem_append.1 edge with edge | edge
-  · have edge : (p, acts) ∈ (((c.table.find? (·.1 == q)).map (·.2)).getD (.step q [])).edges := edge
+  · have edge : (p, acts) ∈ Into.edges (σ := siteStateSetting src) (P := SPt)
+        (((c.table.find? fun x => x.1 == q).map fun x => x.2).getD (.step q [])) := edge
     cases found : c.table.find? (·.1 == q) with
     | none =>
       rw [found] at edge
