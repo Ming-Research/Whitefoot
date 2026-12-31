@@ -79,6 +79,7 @@ theorem readPoint_nodes {inp : Inputs Ty} {f : SourceFn} {types : BodyTypes Ty} 
 
 /-! ## The points of a body -/
 
+omit [DecidableEq Ty] in
 private theorem starts_keys {pts : Drafts Ty} : ∀ {acc : List (BodyPt × Nat)} {n : Nat},
     ((pts.foldl (init := (acc, n)) fun (acc, n) (p, ds) => (acc ++ [(p, n)], n + ds.length)).1).map Prod.fst =
       acc.map Prod.fst ++ pts.map Prod.fst := by
@@ -120,8 +121,12 @@ theorem readBody_first {inp : Inputs Ty} {f : SourceFn} {place : Placing Ty} (ke
   rename_i types _
   split at ok
   case h_2 => cases ok
-  obtain ⟨_, _, ok⟩ := bind_ok ok
-  obtain ⟨_, _, ok⟩ := bind_ok ok
+  split at ok
+  · obtain ⟨_, bad, _⟩ := bind_ok ok
+    cases bad
+  split at ok
+  · obtain ⟨_, bad, _⟩ := bind_ok ok
+    cases bad
   obtain ⟨state, loop, ok⟩ := bind_ok ok
   obtain ⟨placed, put, ok⟩ := bind_ok ok
   obtain ⟨kept, first, ok⟩ := bind_ok ok
@@ -138,6 +143,18 @@ theorem readBody_first {inp : Inputs Ty} {f : SourceFn} {place : Placing Ty} (ke
   exact ⟨types, all.1 _ mem⟩
 
 /-! ## The bodies of a program -/
+
+private theorem lookup_mem {α β : Type} [BEq α] [LawfulBEq α] {a : α} {b : β} :
+    ∀ {xs : List (α × β)}, xs.lookup a = some b → (a, b) ∈ xs
+  | [], h => nomatch h
+  | (x, y) :: xs, h => by
+    rw [List.lookup_cons] at h
+    split at h
+    · rename_i same
+      obtain rfl := eq_of_beq same
+      obtain rfl := Option.some.inj h
+      exact List.mem_cons_self
+    · exact List.mem_cons_of_mem _ (lookup_mem h)
 
 /-- A function with a node at a point was read from its source. -/
 theorem readBodies_part {inp : Inputs Ty} {place : Placing Ty} {r : ReadBodies Ty}
@@ -172,7 +189,7 @@ theorem readBodies_part {inp : Inputs Ty} {place : Placing Ty} {r : ReadBodies T
   | ok b' =>
     rw [read] at res_ok
     obtain rfl := Option.some.inj res_ok
-    exact ⟨f, _, fnd, read, List.mem_map.mpr ⟨(p, j), List.mem_of_lookup_eq_some point, rfl⟩⟩
+    exact ⟨f, _, fnd, read, List.mem_map.mpr ⟨(p, j), lookup_mem point, rfl⟩⟩
 
 /-- Every atomic statement whose first point has a node has a target, for the
 parameters and the source the bodies were read from. -/
@@ -189,6 +206,10 @@ theorem readBodies_chosen {inp : Inputs Ty} {place : Placing Ty} (keeps : place.
 
 /-! ## Bodies with launches -/
 
+private theorem later_phase {p q : SPos} {k : Nat} (later : k ≠ 0) (eq : (p, k) = (q, 0)) : False :=
+  later (congrArg Prod.snd eq)
+
+omit [DecidableEq Ty] in
 private theorem redirect_keys {to : BodyPt → BodyPt} {ds : Drafts Ty} :
     (redirect to ds).map Prod.fst = ds.map Prod.fst := by
   simp [redirect, List.map_map, Function.comp_def]
@@ -198,7 +219,9 @@ private theorem launchRun_first {f : SourceFn} {s : SourceSite} {ds : Drafts Ty}
   unfold launchRun at mem
   obtain ⟨y, inside, eq⟩ := List.mem_map.mp mem
   obtain ⟨x, old, inside⟩ := List.mem_flatMap.mp inside
-  have kept : x.1 ∈ ds.map Prod.fst := redirect_keys ▸ List.mem_map.mpr ⟨x, old, rfl⟩
+  have moved := List.mem_map_of_mem (f := Prod.fst) old
+  rw [redirect_keys] at moved
+  have kept : x.1 ∈ ds.map Prod.fst := moved
   split at inside
   · rcases List.mem_append.mp inside with new | same
     · exfalso
@@ -206,9 +229,9 @@ private theorem launchRun_first {f : SourceFn} {s : SourceSite} {ds : Drafts Ty}
       · rcases new with rfl | rfl
         · have phase := congrArg Prod.snd eq
           simp_all [runReadPoint, runLaunchPoint]
-        · exact absurd (congrArg Prod.snd eq) (by decide)
+        · exact later_phase (k := runLaunchPoint) (by decide) eq
       · subst new
-        exact absurd (congrArg Prod.snd eq) (by decide)
+        exact later_phase (k := runLaunchPoint) (by decide) eq
     · rw [List.mem_singleton.mp same] at eq
       exact eq ▸ kept
   · rw [List.mem_singleton.mp inside] at eq
@@ -234,9 +257,10 @@ private theorem leaveRun_first {prm : RowParams} {src : Source} {f : SourceFn} {
         rcases List.mem_append.mp inside with before | after
         · exact eq ▸ old y _ (same _ _) (List.mem_of_mem_take before)
         · rcases List.mem_cons.mp after with rfl | after
-          · exact absurd (congrArg Prod.snd eq) (by decide)
+          · exact (later_phase (k := runLeavePhase) (by decide) eq).elim
           · exact eq ▸ old y _ (same _ _) (List.mem_of_mem_drop after)
 
+omit [DecidableEq Ty] in
 private theorem intoLoop_keys {entry : BodyPt} {ds : Drafts Ty} {e : Next} {p : BodyPt}
     (mem : p ∈ (intoLoop entry ds e).2.map Prod.fst) : p ∈ ds.map Prod.fst := by
   unfold intoLoop at mem
@@ -260,9 +284,9 @@ private theorem launchLoop_first {s : SourceSite} {ds ds' : Drafts Ty} (ok : lau
       have kept : x.1 ∈ ds.map Prod.fst := intoLoop_keys (List.mem_map.mpr ⟨x, old, rfl⟩)
       split at inside
       · rcases List.mem_cons.mp inside with rfl | inside
-        · exact absurd (congrArg Prod.snd eq) (by decide)
+        · exact (later_phase (k := 2) (by decide) eq).elim
         · rw [List.mem_singleton.mp inside] at eq
-          exact absurd (congrArg Prod.snd eq) (by decide)
+          exact (later_phase (k := loopLaunchPhase) (by decide) eq).elim
       · split at inside
         · rw [List.mem_singleton.mp inside] at eq
           exact eq ▸ kept
