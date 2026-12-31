@@ -225,13 +225,9 @@ theorem SitePoint.launched (rules : SiteRules src) {row : List RowEntry} {alive 
     dsimp only at at_ agree
     unfold RootAgreement at agree
     simp only [formal] at agree
-    have still : captureContents model.store c = captureContents a.store c :=
-      captureContents_same (fun q hq => get?_put_apart (h := some value)
+    exact captureContents_same (fun q hq => get?_put_apart (h := some value)
         (rfl : a.store.put (.binding (y,0) b.root) (some value) = some model.store)
         (apart_of_covers (fresh _ (mem_of_lookup _ root) p at_) hq)) (formalAgreement_capture agree cap type).1
-    intro e _ _ _ q x cut
-    rw [← ReferentVersions.agrees_entry model.store e c q x cut, still,
-      ReferentVersions.agrees_entry a.store e c q x cut]
   have known : (headerValues _ derive enter (alone info)).known = enter.known := added.known.trans kept.known
   have values : ReferentVersions.AtFormals (header _ derive enter (alone info)) w
       (ReferentVersions.ValueAt _ row alive model.store) := by

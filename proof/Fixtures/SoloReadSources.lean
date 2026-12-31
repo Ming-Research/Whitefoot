@@ -228,7 +228,7 @@ open Kernel
 
 /-- A nested group on the solo path runs on the member's strand. Its frames
 have origins below the member's, never a sibling's. -/
-example {c : Started SiteCode} {env : Env} {y : StrandId} {fn : String} {os : List SiteOffset}
+example {c : Started SiteCode} {env : Env} {fn : String} {os : List SiteOffset}
     {start last : Machine SourcePt} {initial final : Ledger} {seen : List (Option Nat)}
     {f : Frame SourcePt} {o : StrandId} {i j : Nat} (born : OffsetsSeen.Born start (o ++ [i]))
     (path : OffsetsSeen c env (o ++ [i]) fn os start initial last seen final)

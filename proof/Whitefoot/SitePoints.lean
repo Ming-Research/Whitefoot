@@ -64,13 +64,14 @@ theorem row_taken {σ : StateSetting} {j : String} {fork st first : State σ} {i
     ∃ g ∈ st.facts, u.holds g.cond = true ∧ g.source = f.source ∧ g.route = f.route ∧ g.stated = f.stated := by
   have prior := RowsFrom.joined j fork inputs f mem source
   have some_ : inputs ≠ [] := List.ne_nil_of_mem take.mem
-  obtain ⟨_, first', live, _, _, _, facts⟩ := JoinStages.join_grows (j := j) (fork := fork) some_
+  obtain ⟨_, first', _, _, _, _, facts⟩ := JoinStages.join_grows (j := j) (fork := fork) some_
   rcases facts f prior with placed | bound
   · have base := RowsFrom.placed j fork inputs first' f placed source
     rcases List.mem_append.mp base with common | arm
-    · obtain ⟨here, all⟩ := List.mem_filter.mp common
-      exact ⟨f, take.formed.fact first' (List.mem_of_getElem? (JoinStages.mem_liveInputs live)) st take.mem f here
-        (List.all_eq_true.mp all (i, st) take.taken), holds, rfl, rfl, rfl⟩
+    · obtain ⟨_, all⟩ := List.mem_filter.mp common
+      obtain ⟨g, inside, eq⟩ := List.any_eq_true.mp (List.all_eq_true.mp all (i, st) take.taken)
+      obtain rfl := JoinStages.fact_same_eq f g eq
+      exact ⟨f, inside, holds, rfl, rfl, rfl⟩
     · obtain ⟨⟨i', other⟩, hit, mapped⟩ := List.mem_flatMap.mp arm
       obtain ⟨g, kept, eq⟩ := List.mem_map.mp mapped
       subst eq
