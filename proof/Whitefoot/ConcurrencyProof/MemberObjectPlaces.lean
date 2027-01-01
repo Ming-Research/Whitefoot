@@ -1778,26 +1778,37 @@ private theorem atomic {t : Strand P} {i : ObjId} {header : Atomic} {seen : List
       ⟨good.1, good.2.1, good.2.2.atomic mode rfl rfl rfl⟩
   · split at move <;> try contradiction
     split at move <;> try contradiction
-    · rename_i reads test
-      cases move
-      have good' : Thread r (life m o)
-          {t with mode := .run, holding := header.held i, readOnly := header.readOnly} := by
-        refine ⟨good.1, good.2.1, ?_⟩
-        intro z hz hl
-        obtain ⟨_, b, c⟩ := good.2.2 z hz hl
-        rw [mode] at c
-        exact ⟨fun mem => Bool.false_ne_true (c.symm.trans (List.contains_iff_mem.mpr mem)), b, rfl⟩
-      refine Quiet.set (Quiet.emit t.id ?_) _ (Thread.goto good' next)
-      intro k hk
-      rcases List.mem_append.mp hk with effect | access
-      · obtain ⟨_, _, _, rfl⟩ := Atomic.effects_of effect
-        simp [NoWrite]
-      obtain ⟨a, ha, rfl⟩ := List.mem_map.mp access
-      have read := StepWalk.evalTest_reads test (by simp) a ha
-      simp [NoWrite, read]
     · split at move <;> try contradiction
+      split at move <;> try contradiction
       cases move
-      exact Quiet.strand _ ⟨good.1, good.2.1, good.2.2.atomic mode rfl rfl rfl⟩
+      apply Quiet.strand
+      apply Thread.goto
+      refine ⟨good.1, good.2.1, ?_⟩
+      intro z hz hl
+      obtain ⟨_, b, c⟩ := good.2.2 z hz hl
+      rw [mode] at c
+      exact ⟨fun mem => Bool.false_ne_true (c.symm.trans (List.contains_iff_mem.mpr mem)), b, rfl⟩
+    · split at move <;> try contradiction
+      · rename_i reads test
+        cases move
+        have good' : Thread r (life m o)
+            {t with mode := .run, holding := header.held i, readOnly := header.readOnly} := by
+          refine ⟨good.1, good.2.1, ?_⟩
+          intro z hz hl
+          obtain ⟨_, b, c⟩ := good.2.2 z hz hl
+          rw [mode] at c
+          exact ⟨fun mem => Bool.false_ne_true (c.symm.trans (List.contains_iff_mem.mpr mem)), b, rfl⟩
+        refine Quiet.set (Quiet.emit t.id ?_) _ (Thread.goto good' next)
+        intro k hk
+        rcases List.mem_append.mp hk with effect | access
+        · obtain ⟨_, _, _, rfl⟩ := Atomic.effects_of effect
+          simp [NoWrite]
+        obtain ⟨a, ha, rfl⟩ := List.mem_map.mp access
+        have read := StepWalk.evalTest_reads test (by simp) a ha
+        simp [NoWrite, read]
+      · split at move <;> try contradiction
+        cases move
+        exact Quiet.strand _ ⟨good.1, good.2.1, good.2.2.atomic mode rfl rfl rfl⟩
 
 private theorem joined {t : Strand P} {ids : List StrandId} {cells : List Cell}
     {u v : Machine P} (next : P) (target : RootTarget o r) (away : Away r t.reach.writeHolding)
