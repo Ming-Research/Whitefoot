@@ -85,11 +85,11 @@ theorem execution_arrival (args : start.args = []) (full : comparison l env star
   | cons m tail =>
     cases compareExecution (fun _ _ p => (prefix_properties args full p).2.1) ex with
     | ordinary pre => exact prefix_arrival args full pre h
-    | @terminated a b xs pre stop =>
+    | @terminated a _ xs pre stop =>
       apply prefix_arrival args full pre
-      change x ∈ projected l ((b :: a :: xs).reverse.map machineOf) at h
+      change x ∈ projected l ((m :: a :: xs).reverse.map machineOf) at h
       rw [List.reverse_cons, List.map_append, List.map_singleton] at h
-      exact project_ended l ((a :: xs).reverse.map machineOf) (by simp) (machineOf b)
+      exact project_ended l ((a :: xs).reverse.map machineOf) (by simp) (machineOf m)
         (terminate_shape stop).1 h
 
 end Kernel.HeapCase

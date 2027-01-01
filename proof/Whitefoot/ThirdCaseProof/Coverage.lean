@@ -91,6 +91,16 @@ def coverage (l : Linked) (start : EntryStart) (run : List M) :=
   checkPoints l ((run.map (extend start)).reverse.map machineOf)
     (witnesses l (run.reverse.map machineOf))
 
+theorem execution_covered {env : Env} {start : EntryStart} {l : Linked} {run : List M}
+    (args : start.args = []) (full : comparison l env start = some run)
+    (checked : coverage l start run = true) {ms : List M}
+    (ex : ExecutionFrom l.code env (startWith l.code start) ms)
+    {x} (mem : x ∈ arrivals l ms) (source : l.src.has x.1) :
+    ∃ st, stateAt (sym l) derives (SPt.of x.1) = some st ∧ Covers setting st x.2 :=
+  checkPoints_sound (l := l) (xs := (run.map (extend start)).reverse.map machineOf)
+    (ws := witnesses l (run.reverse.map machineOf)) checked
+    (execution_arrival args full ex mem) source
+
 set_option maxHeartbeats 0 in
 set_option maxRecDepth 32768 in
 theorem constructorCoverage (env : Env) (z : Int)
