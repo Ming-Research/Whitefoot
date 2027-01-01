@@ -588,7 +588,7 @@ theorem readOnlyWrites_of_accepted {prm : RowParams} {src : Source} {ty : Source
   | some r => rw [waits] at ok; cases ok
   | none =>
     rw [waits] at ok
-    change atomicStatement ty.table a = none at ok
+    change atomicStatement a = none at ok
     cases writes : a.handles.findSome? (fun t =>
         if t.kind == .sharedRead then t.readOnlyWrites.head? else none) with
     | some path =>
@@ -612,7 +612,7 @@ theorem externalWrites_of_accepted {prm : RowParams} {src : Source} {ty : Source
   | some r => rw [waits] at ok; cases ok
   | none =>
     rw [waits] at ok
-    change atomicStatement ty.table a = none at ok
+    change atomicStatement a = none at ok
     cases writes : a.handles.findSome? (fun t =>
         if t.externalSettling then t.readOnlyWrites.head? else none) with
     | some path =>
