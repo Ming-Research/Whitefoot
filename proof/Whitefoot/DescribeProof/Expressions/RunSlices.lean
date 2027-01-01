@@ -743,7 +743,7 @@ theorem SliceAt.slots {σ : StateSetting} (laws : StateLaws σ) {S : State σ}
     rw [value] at part
     have part : V.partAt k = true := part
     rw [current, Option.bind_some] at value
-    have stands : Stands (some V) k := SavedPlaces.stands_of_present (fun _ same => by
+    have stands : NamedPlaces.Stands (some V) k := SavedPlaces.stands_of_present (fun _ same => by
       cases same
       exact partAt_unmapped part) (Option.isSome_iff_exists.2 ⟨w, atV⟩)
     have tags := SavedPlaces.tags_kept laws covers current formal tagged List.mem_cons_self lands
@@ -757,7 +757,7 @@ theorem SliceAt.slots {σ : StateSetting} (laws : StateLaws σ) {S : State σ}
     · rw [value] at tags
       refine LedAlike.tags_append tags ?_
       rw [stored]
-      show TagsKept (some w) (V.at? k) _
+      show NamedPlaces.TagsKept (some w) (V.at? k) _
       rw [atV]
       exact LedAlike.slot_tags laws storage.typed storage.typed storage.element j
   have captured : c.capture d = contentIn (evalAll σ v S) d.capture :=

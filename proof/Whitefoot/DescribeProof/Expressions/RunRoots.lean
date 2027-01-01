@@ -142,7 +142,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
   {written : Tree → Tree}
 
 /-- Evaluating the endpoints gives no payload step an enum or a variant. -/
-theorem RunActsOf.ends_quiet {rd : ActReads σ} {name : String} {fuel : Nat} {run : RunBorrow} {e : Tree}
+theorem RunActsOf.ends_quiet {σ : StateSetting} {rd : ActReads σ} {name : String} {fuel : Nat} {run : RunBorrow} {e : Tree}
     {bs ls us form : List (Act σ)} {q : PlaceAt} {lo hi : String} {ty : σ.Ty} {made : RunSource}
     (parts : RunActsOf rd name fuel run e bs q ls lo us hi ty made form) :
     ∀ a ∈ ls ++ us, ∀ base, a.opensPayload base = false := fun a mem base =>
@@ -158,7 +158,8 @@ theorem direct_at (given : OperandPremises env start received m prior s f K fn r
     (edge : Kernel.OnEdge R src m prior s f (bs ++ (rest ++ later)) st b held)
     (placed : NamesPlaced rd.names f.readAct st b held) (base : ActsTaken (R.setting src) st bs b c0 held out0)
     (ends : ActsTaken (R.setting src) (st.applyAll bs) rest c0 c out0 out) (empties : EmptiesAll rd.names rest)
-    (quiet : ∀ a ∈ rest, ∀ base, a.opensPayload base = false) {h : Held} {above : List Tree} (of_ : above = p.kids.drop 1 ∨ above = reachedSteps (p.kids.drop 1))
+    (quiet : ∀ a ∈ rest, ∀ base, a.opensPayload base = false) {h : Held} {above : List Tree}
+    (of_ : above = p.kids.drop 1 ∨ above = reachedSteps (p.kids.drop 1))
     (says : ∀ v, out0 v → CoversUnder (R.setting src) (st.applyAll bs) c0 v →
       BaseSays (R.params src) (R.source src) f.readAct at_ above (st.applyAll bs) c0 v h)
     (direct : at_.through = none) {r : String} (root : at_.root = some r)

@@ -292,7 +292,8 @@ theorem version_part (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
         ((st.projectionOf root).bind (contentIn (evalAll σ v st))) ⟨q0.root, q0.path ++ r0⟩ (z.toNat :: r0) := by
       rw [some_]
       exact ⟨_, es, ks, z.toNat, q0, r0, content, slot, rfl, rfl⟩
-    obtain ⟨typedU, tags⟩ : σ.typed u t' = true ∧ TagsKept (some (projectRange a.store es)) (some V) (z.toNat :: r0) := by
+    obtain ⟨typedU, tags⟩ : σ.typed u t2 = true ∧
+        TagsKept (some (projectRange a.store es)) (some V) (z.toNat :: r0) := by
       rcases there _ content with ⟨_, _, _, _, el', element', each⟩ | ⟨alike, typed⟩
       · obtain rfl := Option.some.inj (element.symm.trans element')
         obtain ⟨c0, atC0, typedC⟩ := each q0 (List.mem_of_getElem? slot)

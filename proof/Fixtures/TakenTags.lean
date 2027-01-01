@@ -15,7 +15,7 @@ value is strictly above the place, and in no other case.
 
 namespace TakenTags
 
-open Kernel Fixture DeclaredPlaces SelectedReferences DescribeProof PlacePremises
+open Kernel Fixture DeclaredPlaces StatementInstances ArrivalMoments SelectedReferences DescribeProof PlacePremises
 
 variable {d : TypeDecls}
 

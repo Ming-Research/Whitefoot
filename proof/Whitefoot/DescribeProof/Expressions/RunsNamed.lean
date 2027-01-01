@@ -43,12 +43,12 @@ theorem RunForm.parent_use {at1 : PlaceAt} {later : List (Act σ)}
     | below y _ _ same _ _ =>
       have eq : y = x := Option.some.inj (same.symm.trans from_)
       subst y
-      refine .inr ⟨_, List.mem_cons_self, ⟨.through x, at1.path⟩, ?_, [], ?_⟩
+      refine .inr ⟨⟨.through x, at1.path⟩, ?_, ActPath.UsedIn.head ?_⟩
       · unfold PlaceAt.paths
         rw [through]
         exact List.mem_append_right _ List.mem_cons_self
-      · change some (ActPath.mk (.through x) made.below) = some ⟨.through x, at1.path ++ []⟩
-        rw [List.append_nil, path]
+      · change some (ActPath.mk (.through x) made.below) = some ⟨.through x, at1.path⟩
+        rw [path]
   · intro _ y same
     have eq : y = x := Option.some.inj (same.symm.trans through)
     subst y
