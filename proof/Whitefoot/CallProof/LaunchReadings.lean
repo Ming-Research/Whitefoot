@@ -35,7 +35,7 @@ def RoutesOnPath (c : C) (env : Env) (views : P → SiteView Q) (den : Machine P
   ∃ D : Denotes Q, ReadsPath c env den ms p D ∧
     RowsKeptBy (FrozenBorrow.Order.Supported c env (viewsAt c views (ms p)) D (ms p)) c env (ms p)
 
-theorem MemberLaunch.launched (L : MemberLaunch c env ms p j st g members cells next y k)
+theorem MemberLaunch.launched_at_end (L : MemberLaunch c env ms p j st g members cells next y k)
     (run : RunTo c env ms p) (free : ¬ Race (ms j).trace) : Launched c env (ms p) k.origin k.site (ms j) g where
   reached := run.started (Nat.le_of_lt L.begins.lt)
   raceFree := free
@@ -48,7 +48,7 @@ theorem MemberLaunch.view (L : MemberLaunch c env ms p j st g members cells next
     (run : RunTo c env ms p) (free : ¬ Race (ms j).trace) :
     viewsAt c views (ms p) k.origin k.site = views g.point := by
   unfold viewsAt
-  rw [LaunchViews.launched_point (L.launched run free)]
+  rw [LaunchViews.launched_point (L.launched_at_end run free)]
 
 /-- A cover by the views of the endpoint is one at the launch. -/
 theorem ReadsPath.listed (reads : ReadsPath c env den ms p D)
@@ -86,7 +86,7 @@ theorem RoutesOnPath.of_layered
     by_cases h : ∃ z, OnPath c env ms p o n z
     · obtain ⟨j', st', members', cells', next', y', k', L', free, eq, origin, site⟩ := h.choose_spec
       refine ⟨h.choose, ?_, dite_eq_left h⟩
-      have here := L'.launched run free
+      have here := L'.launched_at_end run free
       rw [origin, site, ← eq] at here
       exact here
     · exact ⟨launched.choose, launched.choose_spec, (dite_eq_right h).trans (denotesAt_launched launched)⟩
