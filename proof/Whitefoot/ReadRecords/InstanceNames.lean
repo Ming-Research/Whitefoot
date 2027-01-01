@@ -52,9 +52,12 @@ def keyChar (c : Char) : List Char :=
   if c = '$' then ['~','6'] else
   [c]
 
-def safeInstance (i : Inst) : List Char :=
-  let xs := instanceChars i []
+/-- Ordinary component frames begin with `+` or `.`. Mark an escaped frame
+only when a delimiter would prevent the generated token from being read. -/
+def safeFrame (xs : List Char) : List Char :=
   if xs.any (['#','^','$'].contains ·) then '~' :: xs.flatMap keyChar else xs
+
+def safeInstance (i : Inst) : List Char := safeFrame (instanceChars i [])
 
 /-- The one name of a concrete instance, whatever program and entry reach
 it. -/

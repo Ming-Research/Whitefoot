@@ -39,6 +39,6 @@ def constantName : ConstId → String
 def nominalName : DeclId → String
   | .prelude n => n
   | .host path => String.ofList ('@' :: 'h' :: Modules.component path [])
-  | .program m n => String.ofList ('@' :: 'n' :: Modules.component (Modules.declarationKey m n) [])
+  | .program m n => String.ofList ('@' :: 'n' :: ReadRecords.safeFrame (Modules.component (Modules.declarationKey m n) []))
 
 end Kernel.ReadProgram

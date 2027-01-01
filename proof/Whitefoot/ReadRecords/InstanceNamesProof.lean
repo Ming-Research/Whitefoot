@@ -154,30 +154,43 @@ theorem instance_second (i : Inst) : ∃ c rest, instanceChars i [] = c :: rest 
 theorem instance_unmarked (i : Inst) (cs : List Char) : instanceChars i [] ≠ '~' :: cs := by
   obtain ⟨c, rest, h, rfl | rfl⟩ := instance_second i <;> simp [h]
 
-theorem safeInstance_inj {i j : Inst} (h : safeInstance i = safeInstance j) :
-    instanceChars i [] = instanceChars j [] := by
-  unfold safeInstance at h
-  dsimp only at h
+theorem safeFrame_inj {xs ys : List Char}
+    (left : ∀ cs, xs ≠ '~' :: cs) (right : ∀ cs, ys ≠ '~' :: cs)
+    (h : safeFrame xs = safeFrame ys) : xs = ys := by
+  unfold safeFrame at h
   split at h <;> split at h
   · exact key_inj (List.cons.inj h).2
-  · exact (instance_unmarked _ _ h.symm).elim
-  · exact (instance_unmarked _ _ h).elim
+  · exact (right _ h.symm).elim
+  · exact (left _ h).elim
   · exact h
 
+theorem component_unmarked (s : String) (cs : List Char) : component s [] ≠ '~' :: cs := by
+  unfold component
+  cases s.toList <;> simp [frame]
+
+theorem safeInstance_inj {i j : Inst} (h : safeInstance i = safeInstance j) :
+    instanceChars i [] = instanceChars j [] :=
+  safeFrame_inj (instance_unmarked i) (instance_unmarked j) h
+
 /-- Preserve the old spelling whenever its payload meets the generated
-token restriction of Tok.given. The initial @ meets it unconditionally. -/
-theorem instanceName_unchanged (i : Inst)
-    (ok : (instanceChars i []).all (fun c => c != '#' && c != '^' && c != '$') = true) :
-    instanceName i = String.ofList ('@' :: instanceChars i []) := by
-  have safe : (instanceChars i []).any (['#','^','$'].contains ·) = false := by
-    apply Bool.eq_false_iff.mpr
-    intro bad
+token restriction of Tok.given. -/
+theorem safeFrame_unchanged (xs : List Char)
+    (ok : xs.all (fun c => c != '#' && c != '^' && c != '$') = true) :
+    safeFrame xs = xs := by
+  unfold safeFrame
+  split
+  · rename_i bad
     obtain ⟨c, mem, hit⟩ := List.any_eq_true.mp bad
     have free := List.all_eq_true.mp ok c mem
     have member := List.contains_iff_mem.mp hit
     simp only [List.mem_cons, List.not_mem_nil, or_false] at member
     rcases member with rfl | rfl | rfl <;> contradiction
-  simp [instanceName, safeInstance, safe]
+  · rfl
+
+theorem instanceName_unchanged (i : Inst)
+    (ok : (instanceChars i []).all (fun c => c != '#' && c != '^' && c != '$') = true) :
+    instanceName i = String.ofList ('@' :: instanceChars i []) := by
+  rw [instanceName, safeInstance, safeFrame_unchanged _ ok]
 
 theorem instanceName_chars (i : Inst) : (instanceName i).toList = '@' :: safeInstance i := by
   unfold instanceName
