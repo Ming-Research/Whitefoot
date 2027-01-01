@@ -287,6 +287,18 @@ def constantText : String :=
     | _ => none)
   (some "the name limit is not in scope")
 
+-- Forming the reference needs no load of limit. The first read is b.
+#eval expectEq "borrow a declared constant before reading the next argument"
+  (match judgeRecord .source (bytesOf constantText) with
+    | .derived tree _ =>
+      let q := { prm with constant := fun _ x => if x == "limit" then some (u 2) else none }
+      match sourceRowOf q (readSource tree) posInfo { fn := "f", pos := [0], phase := 0 } ([], 0) with
+      | .read p _ => if p == Place.binding ([], 0) "b" then "reads b" else "other read"
+      | .outside why => why
+      | _ => "other row"
+    | _ => "source did not parse")
+  "reads b"
+
 #eval expectEq "the return's first row" (firstAt 0) (some "joins, then phase 16")
 #eval expectEq "the return's row after the join" (firstAt 16) (some "reads a")
 
