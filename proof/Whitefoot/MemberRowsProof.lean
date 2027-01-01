@@ -145,7 +145,7 @@ private theorem target_open {n : Row SourcePt} (h : n.TargetOpen) : (w.row own n
   | finish c => cases c <;> exact True.intro
   | _ => exact True.intro
 
-private theorem held_places {h : Held} {p : Place} (hp : p ∈ (w.held own h).places) :
+theorem held_places {h : Held} {p : Place} (hp : p ∈ (w.held own h).places) :
     ∃ q ∈ h.places, p = w.place own q := by
   cases h with
   | owned v =>
@@ -243,7 +243,7 @@ private theorem args_moved {as : List (String × Held)} {v : Held} (h : v ∈ (w
   obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hx
   exact ⟨y.2, List.mem_map_of_mem hy, rfl⟩
 
-private theorem passes_moved (c : Control SourcePt) :
+theorem passes_moved (c : Control SourcePt) :
     ∀ v ∈ (w.control own c).passes, ∃ u ∈ c.passes, v = w.held own u := by
   intro v hv
   cases c with
