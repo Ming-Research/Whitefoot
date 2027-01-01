@@ -83,7 +83,9 @@ theorem steps_lead {projected : Bool} {ty t : σ.Ty} {P : SPath} {s : Tagged} (h
       simp [slotsBelow, RelSetting.slotPath, two]
     have way := ih rfl (List.append_inj eq long).2
     rw [← tagsOf_below] at way
-    exact .cons _ _ _ _ (.slot e.2 _ he) way
+    rcases StateSetting.wild_cases he with elem | entry
+    · exact .cons _ _ _ _ (.slot e.2 _ elem) way
+    · exact .cons _ _ _ _ (.entry e.2 _ entry) way
 
 /-- The version of a range formal holds the elements of its run. -/
 theorem steps_projected (laws : StateLaws σ) {o : Option Owned} {ty t : σ.Ty} {P : SPath} {q : Path}
@@ -110,17 +112,25 @@ theorem steps_projected (laws : StateLaws σ) {o : Option Owned} {ty t : σ.Ty} 
     | nil => cases eq
     | cons k q =>
       obtain ⟨_, tail⟩ := List.cons.inj ((tagsTo_cons o k q).symm.trans eq)
-      exact .inr ⟨k, q, el, rfl, he, steps_lead rest rfl tail.symm⟩
+      rcases StateSetting.wild_cases he with elem | entry
+      · exact .inr ⟨k, q, el, rfl, elem, steps_lead rest rfl tail.symm⟩
+      · rw [(laws.entry_alone _ _ entry).1] at run
+        cases run
 
-/-- A path a location names is reached by one way of tagged steps. -/
-theorem named_way (laws : StateLaws σ) {l : HeaderLoc} {projected : Bool} {w : Owned} {ty at_ : σ.Ty} {q : Path}
-    (h : l.names σ projected w ty at_ q = true) : ∃ P, TagSteps σ projected ty P (tagsTo (some w) q) at_ := by
-  have steps := names_steps laws h
+/-- A covered location contributes its prefix and the suffix from
+the same choice, also when the last step is a selected map entry. -/
+theorem location_way {l : HeaderLoc} {projected : Bool} {ty at_ : σ.Ty} {s : Tagged} {last : SPath}
+    (steps : LocSteps σ l last projected ty s at_) : ∃ P, TagSteps σ projected ty P s at_ := by
   unfold LocSteps at steps
   split at steps
   · obtain ⟨T, s1, s2, t, eq, one, two⟩ := steps
     rw [eq]
     exact ⟨_, one.append two⟩
   · exact ⟨_, steps⟩
+
+/-- A path a location names is reached by one way of tagged steps. -/
+theorem named_way (laws : StateLaws σ) {l : HeaderLoc} {projected : Bool} {w : Owned} {ty at_ : σ.Ty} {q : Path}
+    (h : l.names σ projected w ty at_ q = true) : ∃ P, TagSteps σ projected ty P (tagsTo (some w) q) at_ := by
+  exact location_way (names_steps laws h)
 
 end Kernel.ReferentVersions

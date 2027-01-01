@@ -119,7 +119,7 @@ theorem NamedMap.within (laws : StateLaws σ) {src : RangeSource}
   rw [Option.any_some]
   refine List.all_eq_true.mpr fun e mem => ?_
   obtain ⟨key, _, rfl⟩ := List.mem_map.mp (show e ∈ keys.keys.map p.entry from mem)
-  apply Bool.or_eq_true.mpr
+  apply Bool.or_eq_true_iff.mpr
   right
   have atKey : src.versionPath base parent (p.entry key) = some (q ++ [Layout.slots, Sparse.index key]) :=
     versionPath_append apart path _

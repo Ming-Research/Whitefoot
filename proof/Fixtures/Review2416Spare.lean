@@ -298,7 +298,29 @@ private def cutProblems : Option (List String) := do
   let b := arrival mid (i + 1)
   let check := fun (st : State σ) (atCut : ArrivalAt σ) (live : Bool) =>
     let memo := evalAll σ v st
+    let t := cuts.target
+    let r := st.canon cuts.ref
+    let source := t.capture.source r
+    let src := st.rangeSource t.root source
+    let path := cuts.path.canonical st.canon
+    let steps := t.capture.below ++ path
+    let version := (st.rootVer src.root).bind (contentValue memo)
+    let raw := src.address σ (contentIndex memo) (v.place src.root)
+      (src.projection.bind (contentIn memo)) (contentIn memo src.ref) (st.tyOf src.ref) version steps
+    let selected := ((st.tyOf r).bind σ.referent).bind fun ty =>
+      selectedPlace σ atCut.store (contentIndex memo) ty held path
+    let slot := [Layout.slots, Sparse.index [97]]
+    let address := rangeAddress σ st v src steps
     let tests := [
+      ("target", t.selected v memo),
+      ("machine slot", selected == some right),
+      ("version slot", raw == some (right, slot)),
+      ("named location", heldWithin σ st v t source),
+      ("typed entry replacement", version.any fun w =>
+        (w.writeAt slot (some spare)).any fun new =>
+          new.at? slot == some spare && new.at? [Layout.slots, Sparse.index []] == some empty),
+      (if version.any (·.partAt slot) then "range address" else "range address rejected by partAt",
+        address == some (right, slot)),
       ("left value", contentIn memo (st.canon "swap operand 0") == some (.owned spare)),
       ("right value", contentIn memo (st.canon "swap operand 1") == some old),
       ("selection", contentIn memo (st.canon cuts.ref) == some held),
