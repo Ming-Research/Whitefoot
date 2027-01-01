@@ -842,6 +842,25 @@ theorem changeSteps_reached (st : Strand P) (k : Nat) (ws : Carried) :
 theorem Congr.states (h : R a b) (os : List ObjId) : guardStates a os = guardStates b os := by
   simp only [guardStates, (c.like h).root?]
 
+theorem Congr.settle (h : R a b) (order : List StrandId) (es : List Effect)
+    (st : Strand P) (hid : st.id = s) (k : Nat) (ws : Carried)
+    (hk : ok k st.steps) (hw : wk ws st.windows) (g : GuardAttempt P) (answer : Bool) :
+    StepLike R (settleGuard order es a { st with steps := k, windows := ws } g answer)
+      (settleGuard order es b st g answer) := by
+  subst hid
+  simp only [settleGuard, c.states h, c.shared h]
+  split
+  · have point : Plain (g.header.effects g.target) := by
+      intro e mem
+      obtain ⟨_, _, _, rfl⟩ := Atomic.effects_of mem
+      rfl
+    refine c.install (c.emit h _ point) ?_ ?_
+    · exact ⟨k, ws, rfl, hk, hw⟩
+    · rfl
+  · refine c.install (c.retire h g) ?_ ?_
+    · exact ⟨k, ws, rfl, hk, hw⟩
+    · rfl
+
 theorem Congr.finishTest (h : R a b) (order : List StrandId) (es : List Effect)
     (st : Strand P) (hid : st.id = s) (k : Nat) (ws : Carried)
     (hk : ok k st.steps) (hw : wk ws st.windows) (g : GuardAttempt P) :
@@ -861,14 +880,7 @@ theorem Congr.finishTest (h : R a b) (order : List StrandId) (es : List Effect)
       rfl
     have emitted := c.emit h _ plain
     have cleared := c.withStore emitted (c.stores.setRoot (c.store emitted) g.result none)
-    rw [c.states cleared, c.shared cleared]
-    split
-    · have point : Plain (g.header.effects g.target) := by
-        intro e mem
-        obtain ⟨_, _, _, rfl⟩ := Atomic.effects_of mem
-        rfl
-      exact c.install (c.emit cleared _ point) ⟨_, _, rfl, hk, hw⟩ rfl
-    · exact c.install (c.retire cleared g) ⟨_, _, rfl, hk, hw⟩ rfl
+    exact c.settle cleared order es st rfl k ws hk hw g answer
 
 theorem Congr.resume (h : R a b) (order : List StrandId) (es : List Effect)
     {x y : Strand P} (hs : Steps ok wk x y) (hid : y.id = s) (dests : List Place) :

@@ -657,6 +657,24 @@ def GuardAttempt.retire (a : GuardAttempt P) (m : Machine P) : Machine P :=
 def guardStates (m : Machine P) (objects : List ObjId) : List (Option Held) :=
   objects.map fun o => m.store.root? (.state o)
 
+/-- Publish the reservation or restore the waiting caller after the
+result binding has been removed. -/
+def settleGuard (order : List StrandId) (eff : List Effect) (m : Machine P)
+    (st : Strand P) (a : GuardAttempt P) (answer : Bool) : StrandStep P :=
+  let st := { st with attempt := none }
+  if answer && (order[m.shared + eff.count .shared]?).all (· == a.origin) then
+    .next ((m.emit st.id (a.header.effects a.target)).setStrand
+      { st with readOnly := a.header.readOnly }) (eff ++ [.shared])
+  else
+    let retry := { st with
+      frames := a.frames
+      mode := .atomic a.target a.header [] a.entry
+      holding := []
+      readOnly := false
+      waitStates := if answer then none else some (guardStates m st.holding)
+      waitTurn := if answer then some m.shared else none }
+    .next ((a.retire m).setStrand retry) eff
+
 /-- The caller has received the guard result. A true answer out of turn
 must release the reservation so the ordered winner can take effect. -/
 def finishGuard (order : List StrandId) (eff : List Effect) (m : Machine P) (st : Strand P) (a : GuardAttempt P) : StrandStep P :=
@@ -665,19 +683,7 @@ def finishGuard (order : List StrandId) (eff : List Effect) (m : Machine P) (st 
   | .ok (answer, reads) =>
     let m := m.emit st.id (reads.map EvKind.access ++ [.scopeEnd [a.result]])
     let m := { m with store := m.store.setRoot a.result none }
-    let st := { st with attempt := none }
-    if answer && (order[m.shared + eff.count .shared]?).all (· == a.origin) then
-      .next ((m.emit st.id (a.header.effects a.target)).setStrand
-        { st with readOnly := a.header.readOnly }) (eff ++ [.shared])
-    else
-      let retry := { st with
-        frames := a.frames
-        mode := .atomic a.target a.header [] a.entry
-        holding := []
-        readOnly := false
-        waitStates := if answer then none else some (guardStates m st.holding)
-        waitTurn := if answer then some m.shared else none }
-      .next ((a.retire m).setStrand retry) eff
+    settleGuard order eff m st a answer
 
 /-- A return to the guard's result binding decides the attempt. Every other
 return, including one nested inside the guard, resumes its caller. -/
@@ -685,7 +691,7 @@ def resumeCaller (order : List StrandId) (eff : List Effect) (m : Machine P)
     (st : Strand P) (dests : List Place) : StrandStep P :=
   match st.attempt with
   | some a =>
-    if dests.any (fun d => d.root == a.result) then finishGuard order eff m st a
+    if !st.member && dests.any (fun d => d.root == a.result) then finishGuard order eff m st a
     else .next (m.setStrand st) eff
   | none => .next (m.setStrand st) eff
 

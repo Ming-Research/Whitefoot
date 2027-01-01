@@ -318,7 +318,9 @@ structure ControlWalk [Code C P] (c : C) (env : Env) (s : StrandId)
     R a m → a.strand? s = some x → st.id = s → x.attempt = some g →
     st.attempt = x.attempt → x.frames = f :: st.frames → st.pending = [] →
     st.steps = x.steps + 1 → st.mode = .run → st.resultRelease = x.resultRelease →
-    st.holding = x.holding → finishGuard env.inputs.sharedOrder eff m st g = .next n es → Q a n
+    st.holding = x.holding → st.member = false →
+    f.dests.any (fun d => d.root == g.result) = true →
+    finishGuard env.inputs.sharedOrder eff m st g = .next n es → Q a n
   /-- The activation a call begins, its events and its counts. -/
   call : ∀ {a m : Machine P} {y o : StrandId} {args : List (String × Held)}, R a m → a.originOf s = o →
     (∃ x, a.strand? s = some x) → R a ((({ m with store := bindArgs m.store (o, (m.counts o).acts) args } : Machine P).emit y
@@ -558,7 +560,8 @@ private theorem find_survivor {α : Type} (g : GuardAttempt P) (id : α → Stra
   | cons x xs ih =>
     by_cases same : id x = s
     · cases hx : g.child s <;> simp [List.find?, same, hx, ih]
-    · cases hx : g.child (id x) <;> simp [List.find?, same, hx, ih]
+    · have miss : (id x == s) = false := beq_eq_false_iff_ne.mpr same
+      cases hx : g.child (id x) <;> simp [List.find?, miss, hx, ih]
 
 /-- A retired member cannot be looked up, even if its number appears
 more than once. Every other strand retains its previous record. -/
@@ -581,6 +584,33 @@ theorem counts_retire (g : GuardAttempt P) (m : Machine P) (s : StrandId) :
     · subst s
       exact counts_setCounts _ _ _
     · exact counts_setCounts_other _ _ (by assumption)
+
+/-- Publication keeps the provisional counts, including advances by
+other origins. A retry removes only the attempt's subtree and rewinds
+the initiating origin. The decision itself consumes no host input. -/
+theorem settle_counts {m n : Machine P} {order : List StrandId} {eff es : List Effect}
+    {st : Strand P} {g : GuardAttempt P} {answer : Bool}
+    (ok : settleGuard order eff m st g answer = .next n es) :
+    n.hostDone = m.hostDone ∧ n.store = m.store ∧
+      ((es = eff ++ [.shared] ∧ answer = true ∧ ∀ s, n.counts s = m.counts s) ∨
+       (es = eff ∧ n.trace = m.trace ∧
+        (∀ x, x ∈ n.members ↔ x ∈ m.members ∧ g.child x.1 = false) ∧
+        ∀ s, n.counts s =
+          if g.child s then {} else if s = g.origin then g.base else m.counts s)) := by
+  unfold settleGuard at ok
+  split at ok
+  · rename_i turn
+    cases ok
+    refine ⟨?_, Machine.emit_store _ _ _, .inl ⟨rfl, (Bool.and_eq_true_iff.mp turn).1,
+      fun s => counts_emit _ _ _ s⟩⟩
+    change (m.emit st.id (g.header.effects g.target)).hostDone = m.hostDone
+    unfold Machine.emit
+    split <;> rfl
+  · cases ok
+    refine ⟨rfl, rfl, .inr ⟨rfl, rfl, ?_, counts_retire g m⟩⟩
+    intro x
+    change x ∈ m.members.filter (fun y => !g.child y.1) ↔ _
+    simp only [List.mem_filter, Bool.not_eq_true']
 
 theorem lifecycleWrite_counts {m n : Machine P} {y : StrandId} {hs : List ObjId} {p : Place} {v : Held}
     (ok : lifecycleWrite m y hs p v = .ok n) (o : StrandId) : n.counts o = m.counts o := by
@@ -785,8 +815,8 @@ private theorem redirected_release {st : Strand P} {p : Place} {w : Owned → Li
   exact ⟨_, h⟩
 
 theorem resume (w : ControlWalk c env s R Q) (h : R a m)
-    (hs : a.strand? s = some x) {f : Frame P} {eff : List Effect} {dests : List Place}
-    (ok : resumeCaller env.inputs.sharedOrder eff m st dests = .next n es)
+    (hs : a.strand? s = some x) {f : Frame P} {eff : List Effect}
+    (ok : resumeCaller env.inputs.sharedOrder eff m st f.dests = .next n es)
     (hid : st.id = s) (e : x.frames = f :: st.frames) (hp : st.pending = [])
     (steps : st.steps = x.steps + 1) (mode : st.mode = .run)
     (release : st.resultRelease = x.resultRelease) (held : st.holding = x.holding)
@@ -799,7 +829,10 @@ theorem resume (w : ControlWalk c env s R Q) (h : R a m)
   split at ok
   · rename_i g current
     split at ok
-    · exact w.guardReturn h hs hid current attempt e hp steps mode release held ok
+    · rename_i deciding
+      obtain ⟨owner, dest⟩ := Bool.and_eq_true_iff.mp deciding
+      exact w.guardReturn h hs hid current attempt e hp steps mode release held
+        (by simpa using owner) dest ok
     · cases ok; exact ordinary
   · cases ok; exact ordinary
 
