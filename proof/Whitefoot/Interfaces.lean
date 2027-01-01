@@ -351,6 +351,8 @@ structure CallSite where
   selectors : List (Nat × CodePath) := []
   /-- Places read by offset or endpoint atoms in a borrow at this call. -/
   borrowOffsets : List (Nat × CodePath) := []
+  /-- An in-place call takes only the updated place from its first argument. -/
+  updates : Bool := false
   deriving DecidableEq, Repr
 
 /-- What the parts that own them give of a call marked as a guaranteed

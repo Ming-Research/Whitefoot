@@ -55,7 +55,9 @@ def RecordBody.callNode (r : RecordBody) (ps : Points) (o : Outer)
   let target ← callTarget r.built o r.caller.inst c
   let callee ← boundaryOf prog target
   let site ← callAt I.cells (concreteInstance r.caller.inst) target callee c use.places.read use.places.value
-  let site := { site with starts := (spawnBinding? tree).isSome || (spawnStatement? tree).isSome }
+  let updates := (updateOf ps.code.base.params r.built.source tree.stmt).isSome ||
+    (targetUpdateOf? ps.code.base.params r.built.source pt.fn tree.stmt).isSome
+  let site := { site with starts := (spawnBinding? tree).isSome || (spawnStatement? tree).isSome, updates }
   let (tail, sole, direct) ← r.transferShape i c
   if tail then
     return .tail site (← tailAt I.cells I.partDepth flow.body use.state sole direct)

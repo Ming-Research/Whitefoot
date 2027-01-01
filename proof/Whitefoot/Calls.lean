@@ -311,7 +311,7 @@ def callOperandCheck [DecidableEq T] [TypeSys T] [ContractReads K]
   let offsets := site.borrowOffsets.map fun (i, p) =>
     ({ arg := i, declared := none, access := { write := false, path := p } } : CallEffect)
   let owners := (byValueEffects site.args).filterMap fun e =>
-    if e.access.write && !e.access.path.steps.isEmpty then
+    if e.access.write && !e.access.path.steps.isEmpty && !(site.updates && e.arg == 0) then
       some { e with access := { e.access with path := { e.access.path with steps := [] } } }
     else none
   let offsetPairs := offsets.flatMap fun read =>

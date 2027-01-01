@@ -539,13 +539,12 @@ impl<'unit> Checker<'_, 'unit> {
                     .first_child_with(atom, Production::BorrowExpr)?
                     .is_some()
             {
-                let offsets = Places::join(
-                    argument
-                        .accesses
-                        .iter()
-                        .filter(|access| access.role == AccessRole::Operand)
-                        .map(|access| access.place.clone()),
-                );
+                let offsets = argument
+                    .accesses
+                    .iter()
+                    .filter(|access| access.role == AccessRole::Operand && !access.place.is_empty())
+                    .map(|access| access.place.clone())
+                    .collect::<Vec<_>>();
                 if !offsets.is_empty() {
                     borrow_offsets.push((ordinal, offsets));
                 }
@@ -670,16 +669,21 @@ impl<'unit> Checker<'_, 'unit> {
         // Compare a borrow's evaluated offsets as reads. Put them before the
         // row so the exchange exception can apply only to its two targets.
         for (argument, offsets) in borrow_offsets {
+            let offsets_checked_after_take = offsets.iter().all(|read| {
+                after_take.iter().any(|checked| {
+                    checked == read || (read.single().is_some() && checked.contains(read))
+                })
+            });
             compared.push(SubstitutedEntry {
                 stated: CheckedCallAccess::Offsets {
                     argument: parameter_position(argument)?,
                 },
-                after_take: after_take.contains(&offsets),
+                after_take: offsets_checked_after_take,
                 contract_read: false,
                 stop: None,
                 key_set: false,
                 contract_indices: Vec::new(),
-                place: offsets,
+                place: Places::join(offsets),
                 access: EntryAccess::Read,
                 argument,
                 origin: origin_start,
