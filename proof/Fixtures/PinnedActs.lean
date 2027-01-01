@@ -84,6 +84,25 @@ theorem pinAct_sound (constants : ∀ x, σ.constant x = none) (laws : StateLaws
       exact pinned.act laws wf formed (pinsB_sound pins)
         (fun u alike one => made_of alike wf wfT sub makes one taken) (keepsB_sound keeps) taken
 
+/-- A checked act is an ordinary one under every valuation the path admits. -/
+theorem pinAct_ordinary {history : HistoryOf σ} {later : SValuation} {st : State σ} {act : Act σ} {a b : ArrivalAt σ}
+    {prior : SValuation → Prop} {c d : SValuation} (wf : st.WellFormed = true) (pinned : Pinned st a prior c)
+    (h : pinAct history later st act a c = some (b, d)) : ExchangeOrigin.Ordinary st a prior act := by
+  cases act with
+  | through ref place w ver =>
+    unfold pinAct at h
+    dsimp only at h
+    split at h
+    case isFalse => cases h
+    case isTrue ok =>
+      obtain ⟨_, took, _⟩ := Option.bind_eq_some_iff.1 h
+      intro v holds cover
+      have alike := (pinned.alike wf holds cover).trans
+        (Alike.supply (st := st) c (pinsB_sound (Bool.and_eq_true_iff.1 ok).1).fresh).symm
+      rw [alike.reference]
+      exact takeAct_valid took
+  | _ => trivial
+
 /-- **A checked list of acts is taken from the arrival under every valuation the
 path admits**, and the valuation it ends with pins the state after them. -/
 theorem pinActs_sound (constants : ∀ x, σ.constant x = none) (laws : StateLaws σ) {history : HistoryOf σ}
@@ -100,6 +119,6 @@ theorem pinActs_sound (constants : ∀ x, σ.constant x = none) (laws : StateLaw
     obtain ⟨taken, next⟩ := pinAct_sound constants laws wf formed.1 pinned one
     obtain ⟨out, tail, last⟩ := pinActs_sound constants laws (Identities.perform_ok laws wf formed.1).2 formed.2
       next rest
-    exact ⟨out, .cons st act acts a m b prior out taken tail, last⟩
+    exact ⟨out, .cons st act acts a m b prior out (permit := .ordinary (pinAct_ordinary wf pinned one)) taken tail, last⟩
 
 end StatementInstances

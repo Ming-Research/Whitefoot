@@ -46,8 +46,10 @@ theorem captured_parent {S : State σ} {v : SValuation} {a : ArrivalAt σ}
   | none =>
     obtain ⟨q, g, ty, place, value, _, typed⟩ := formal_captured cover (mem_of_lookup _ hr) formal
     rw [cover.2.1, place] at hp
-    obtain rfl := Option.some.inj hp
-    obtain rfl := Option.some.inj (content.symm.trans value)
+    have samePlace : p = q := (Option.some.inj hp).symm
+    subst samePlace
+    have sameHeld_ : g = cap := Option.some.inj (value.symm.trans content)
+    subst sameHeld_
     rw [mode] at hb typed
     have eq : Held.ref p = parent := Option.some.inj hb
     rw [← eq]

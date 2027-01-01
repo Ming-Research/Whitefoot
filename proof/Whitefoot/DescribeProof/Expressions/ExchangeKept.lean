@@ -106,9 +106,36 @@ theorem exchange_reference_after {act : ActId} {S T : State σ} {s u : Store} {v
       obtain ⟨_, _, rest⟩ := Option.bind_eq_some_iff.1 rest
       exact Option.some.inj rest
   subst q
-  exact Option.bind_eq_some_iff.2 ⟨a, ha, Option.bind_eq_some_iff.2 ⟨g', hg,
+  have sameRoot : u.root? p.root = s.root? p.root := (after.store.roots p.root).resolve_right fun gone => by
+    rw [gone] at there
+    cases there
+  have backed : ∀ ver k, slotBacked ver u p k = slotBacked ver s p k := fun ver k => by
+    unfold slotBacked
+    rw [sameRoot]
+  refine Option.bind_eq_some_iff.2 ⟨a, ha, Option.bind_eq_some_iff.2 ⟨g', hg,
     Option.bind_eq_some_iff.2 ⟨ty', ht, Option.bind_eq_some_iff.2 ⟨p,
-      selected_emptied after.store selected there, rest⟩⟩⟩⟩
+      selected_emptied after.store selected there, ?_⟩⟩⟩⟩
+  by_cases plain : (tg.capture == .plain) = true
+  · rw [if_pos plain] at rest ⊢
+    exact rest
+  · rw [if_neg plain] at rest ⊢
+    obtain ⟨q, found, tail⟩ := Option.bind_eq_some_iff.1 rest
+    obtain ⟨⟨a1, k⟩, address, slot⟩ := Option.bind_eq_some_iff.1 found
+    dsimp only at slot
+    split at slot
+    · next held =>
+      obtain rfl : a1 = q := Option.some.inj slot
+      obtain ⟨_, same, _⟩ := Option.bind_eq_some_iff.1 tail
+      have eq : p = a1 := by
+        unfold guard at same
+        split at same
+        · next eq => exact eq
+        · cases same
+      subst eq
+      refine Option.bind_eq_some_iff.2 ⟨p, Option.bind_eq_some_iff.2 ⟨(p, k), address, ?_⟩, tail⟩
+      dsimp only
+      rw [if_pos (by rw [backed]; exact held)]
+    · cases slot
 
 /-- The read after the intervening acts witnesses use of the place
 at the end of its own walk. The key evidence identifies the earlier

@@ -391,7 +391,7 @@ abbrev HistoryOf (σ : StateSetting) := Act σ → Option Place → Option Held 
 /-- An arrival whose store an act changed at `p`, to `h` there. -/
 abbrev changed (history : HistoryOf σ) (a : ArrivalAt σ) (act : Act σ) (p : Place) (h : Option Held) (s : Store) :
     ArrivalAt σ :=
-  { a with store := s, history := history act (some p) h a.history }
+  { a with store := s, history := history act (some p) h a.history, saved := none }
 
 /-- The arrival after an act, where `ActTaken` holds of it. An atomic entry
 places its state where `later` does and leaves the store as it is, so the
@@ -490,14 +490,14 @@ def takeAct (history : HistoryOf σ) (later : SValuation) (st : State σ) (v : S
         sameHeld (a.store.get? p) (contentIn (evalAll σ v (st.perform (.atomic root ver ty site))) ver) &&
         newNodesB st v (.atomic root ver ty site) &&
         storeTyped σ (st.perform (.atomic root ver ty site))
-          { a with place := fun r => if r = root then some p else a.place r } &&
+          { a with place := fun r => if r = root then some p else a.place r, saved := none } &&
         ((st.perform (.atomic root ver ty site)).facts.all fun fact =>
           !(st.facts.all (·.id != fact.id)) ||
             decideStated σ.toRelSetting
               (frameOf σ (st.perform (.atomic root ver ty site))
                 (evalAll σ v (st.perform (.atomic root ver ty site))) a.entry a.store a.history) fact.stated) &&
         p.path.isEmpty
-      then some { a with place := fun r => if r = root then some p else a.place r } else none
+      then some { a with place := fun r => if r = root then some p else a.place r, saved := none } else none
   | .arm s arms k site =>
     if (st.perform (.arm s arms k site)).facts.all fun fact =>
         !(st.facts.all (·.id != fact.id)) ||
@@ -550,6 +550,21 @@ def takeAct (history : HistoryOf σ) (later : SValuation) (st : State σ) (v : S
     if newNodesB st v (.leave r) && historyLeft st a { a with history := history (.leave r) (a.place r) none a.history } r
     then some { a with history := history (.leave r) (a.place r) none a.history } else none
 
+/-- A checked write through a reference goes through a valid one. -/
+theorem takeAct_valid {history : HistoryOf σ} {later : SValuation} {st : State σ} {v : SValuation}
+    {a b : ArrivalAt σ} {ref : String} {place : SPath} {w : WriteKind} {ver : String}
+    (h : takeAct history later st v a (.through ref place w ver) = some b) : referenceValid st a v ref = true := by
+  simp only [takeAct] at h
+  split at h
+  · simp only [Option.bind_eq_some_iff] at h
+    obtain ⟨_, _, _, _, h⟩ := h
+    split at h
+    · rename_i c
+      simp only [Bool.and_eq_true] at c
+      exact c.1.1.1.1.1.1.2
+    · cases h
+  · cases h
+
 theorem takeAct_sound (constants : ∀ x, σ.constant x = none)
     {history : HistoryOf σ}
     {later : SValuation} {st : State σ} {v : SValuation}
@@ -568,7 +583,7 @@ theorem takeAct_sound (constants : ∀ x, σ.constant x = none)
       simp only [Bool.and_eq_true] at c
       obtain ⟨⟨⟨⟨⟨⟨⟨c0, c1⟩, c2⟩, c3⟩, c4⟩, c5⟩, c6⟩, c7⟩ := c
       exact ⟨p, written st v w, c1, hp, written_gives c0, hs, ⟨rfl, rfl, rfl, kept _ _⟩, c2, c3, c4, c5, c6,
-        leavesB_sound c7⟩
+        leavesB_sound c7, savedAfter_none rfl, fun _ => rfl⟩
     · cases h
   | through ref place w ver =>
     simp only [takeAct] at h
@@ -585,8 +600,8 @@ theorem takeAct_sound (constants : ∀ x, σ.constant x = none)
           rw [ht]
           exact List.mem_singleton.mpr rfl
         obtain ⟨hm, sel⟩ := List.mem_filter.mp hm
-        exact ⟨t, p, written st v w, hm, sel, ht, c1, hp, written_gives c0, hs, ⟨rfl, rfl, rfl, kept _ _⟩, c2, c3,
-          c4, c5, resolvesB_sound c6, leavesB_sound c7⟩
+        exact ⟨t, p, written st v w, hm, sel, ht, .inl c1, hp, written_gives c0, hs, ⟨rfl, rfl, rfl, kept _ _⟩, c2, c3,
+          c4, c5, resolvesB_sound c6, leavesB_sound c7, savedAfter_none rfl, fun _ => rfl⟩
       · cases h
     · cases h
   | declare y root x ver =>
@@ -597,7 +612,7 @@ theorem takeAct_sound (constants : ∀ x, σ.constant x = none)
       cases h
       simp only [Bool.and_eq_true] at c
       exact ⟨p, hp, hs, rfl, rfl, fun _ _ => rfl, kept _ _, freshB_sound c.1.1.1, c.1.1.2, c.1.2,
-        List.isEmpty_iff.1 c.2, fun q at_q => Option.some.inj (hp.symm.trans at_q)⟩
+        List.isEmpty_iff.1 c.2, fun q at_q => Option.some.inj (hp.symm.trans at_q), rfl⟩
     · cases h
   | branch c truth site =>
     simp only [takeAct] at h
@@ -673,7 +688,7 @@ theorem takeAct_sound (constants : ∀ x, σ.constant x = none)
       obtain ⟨⟨⟨⟨⟨c1, c2⟩, c3⟩, c4⟩, c5⟩, c6⟩ := c
       obtain ⟨matches_, c1⟩ := c1
       refine ⟨p, ⟨ite_eq_left rfl, c1, .inr rfl⟩, sameHeld_eq c2, rfl, rfl, fun r hr => ite_eq_right hr, fun _ _ => rfl, kept _ _,
-        newNodesB_sound c3, c4, fun fact hf new => ?_, ?_, List.isEmpty_iff.1 c6, ?_⟩
+        newNodesB_sound c3, c4, fun fact hf new => ?_, ?_, List.isEmpty_iff.1 c6, ?_, rfl⟩
       · have d := List.all_eq_true.mp c5 fact hf
         simp only [new, Bool.not_true, Bool.false_or] at d
         exact decideStated_holds d

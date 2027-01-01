@@ -172,9 +172,10 @@ theorem exchange_selector_blocks {a b : ArrivalAt σ} {r ver ref : String} {y : 
   · exact nonempty (temporary_unheld (Bool.and_eq_true_iff.1 temp).1)
 
 /-- Specialize the obstruction to the two successive write acts. The
-first act determines the history and the placement at the second cut.
-The two acts can use different supplies of fresh values. -/
-theorem exchange_selector_pair {a b c : ArrivalAt σ} {r ver ref root x y first last : String}
+first act determines the history and the placement at the second cut, where the reference
+is valid under no valuation, so only the permit of an exchange's second write lets a run
+go on (`ExchangeOrigin.Permit`). -/
+theorem exchange_selector_pair {a b : ArrivalAt σ} {r ver ref root x y first last : String}
     (left : ActTaken σ S v a b (.write root [] (.value y) first))
     (dest : placeUnder σ S v root [] = some p)
     (mem : (r, ver) ∈ S.roots) (loc : a.place r = some q) (off : q ≠ p)
@@ -183,17 +184,15 @@ theorem exchange_selector_pair {a b c : ArrivalAt σ} {r ver ref root x y first 
     {key : Place} (selector : key ∈ g.selectors) (hit : p.covers key = true)
     (path : SPath) :
     (¬ WriteStands (S.perform (.write root [] (.value y) first)) w b (.through ref path (.value x) last)) ∧
-    (¬ ActTaken σ (S.perform (.write root [] (.value y) first)) w b c (.through ref path (.value x) last)) := by
+    referenceValid (S.perform (.write root [] (.value y) first)) b w ref ≠ true := by
   obtain ⟨_, h, _, found, gives, _, same, _, _, _, history, _⟩ := left
   cases Option.some.inj (found.symm.trans dest)
   obtain ⟨value, eq⟩ := Option.isSome_iff_exists.1 gives.2
   rw [eq] at history
   have blocked := exchange_selector_blocks history mem loc off held targets holder same.2.1 selector hit w
-  constructor
-  · rintro ⟨_, valid, _⟩
-    exact blocked valid
-  · rintro ⟨_, _, _, _, _, _, valid, _⟩
-    exact blocked valid
+  refine ⟨?_, blocked⟩
+  rintro ⟨_, valid, _⟩
+  exact blocked valid
 
 /-- For an unchanged holder use the actual history of the first
 write, including the selectors of the second operand. -/

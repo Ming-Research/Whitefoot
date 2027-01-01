@@ -5,155 +5,98 @@ namespace Review2416Pending
 open Kernel Kernel.ExchangeOrigin
 
 variable {σ : StateSetting} {s : Site σ} {mid : ArrivalAt σ} {out : SValuation → Prop}
-  (p : ExchangeOrigin.Pending s mid out) (b : ArrivalAt σ)
 
-theorem finish (step : Prepare p.cut (.finish s) b (fun _ => True)) :
-    Runs p.cut [.finish s] (.plain (p.cut.st.perform s.last) b (From p.cut (.finish s) b)) :=
-  Runs.taken_one (.finish s p b _) rfl step
-
-theorem finish_known (x : String) (h : Held) (value : (p.cut.st.perform s.last).isVal x = true)
-    (step : Prepare p.cut (.finish s) b (fun v => contentIn (evalAll σ v (p.cut.st.perform s.last)) x = some h)) :
-    Runs p.cut [.finish s] (.plain (p.cut.st.perform s.last) b (Known p.cut (.finish s) b x h)) :=
-  .known x h (.finish s p b _) rfl value step (.nil _)
-
-/-- This excludes both constructors for every output predicate, even
-when the input still supplies every batch needed by the local step. -/
-theorem missing (st : State σ) (a : ArrivalAt σ) (prior : SValuation → Prop)
-    (last : Cut σ) (rest : List (Instruction σ)) :
-    ¬ Runs (.plain st a prior) (.finish s :: rest) last := by
+/-- Without a record of this cut, a write through a reference that is not valid under some
+admitted valuation starts no run, whichever constructor the run uses. -/
+theorem missing {st : State σ} {act : Act σ} {a b : ArrivalAt σ} {prior res : SValuation → Prop} {rest : List (Act σ)}
+    (ended : ¬ Ordinary st a prior act)
+    (none_ : ∀ s : Site σ, st = s.written → act = s.last → ¬ Nonempty (Pending s a prior)) :
+    ¬ ActsTaken σ st (act :: rest) a b prior res := by
+  have no : ∀ {b : ArrivalAt σ}, ¬ Permit st act a b prior := by
+    intro b permit
+    rcases permit.pending with valid | ⟨s, cut, last, pending, _⟩
+    · exact ended valid
+    · exact none_ s cut last pending
   intro run
-  obtain ⟨_, advance, _⟩ := run.head
-  exact ordinary_rejected s st a prior s.last advance.matches.1
+  cases run with
+  | @cons _ _ _ _ _ _ _ _ permit _ _ => exact no permit
+  | @known _ _ _ _ _ _ _ _ _ _ permit _ _ _ => exact no permit
 
-theorem strip (last : Cut σ) (run : Runs p.cut [.finish s] last) (v : SValuation) :
-    Prepare p.cut (.finish s) last.arrival (fun _ => True) ∧
-    ¬ Runs (.plain p.cut.st mid out) [.finish s] last ∧
-    ¬ Runs (.plain p.cut.st mid (fun w => w = v)) [.finish s] last :=
-  ⟨run.prepare_one, missing _ _ _ _ _, missing _ _ _ _ _⟩
+/-- A record is of one store and one placement: an arrival that the first write did not
+make has none. -/
+theorem other_store (diff : s.atReads.store.put s.p (some (.owned s.y)) ≠ some mid.store) :
+    ¬ Nonempty (Pending s mid out) := fun ⟨p⟩ => diff p.put
 
-theorem no_intervening (act : Act σ) (rest : List (Instruction σ)) (last : Cut σ) :
-    ¬ Runs p.cut (.act act :: rest) last := by
-  intro run
-  obtain ⟨_, advance, _⟩ := run.head
-  have impossible : some s = none := advance.expected
-  cases impossible
+theorem other_placement (diff : mid.place ≠ s.atReads.place) : ¬ Nonempty (Pending s mid out) :=
+  fun ⟨p⟩ => diff p.placed
 
-theorem different_site (other : Site σ) (diff : s ≠ other) (last : Cut σ) :
-    ¬ Runs p.cut [.finish other] last := by
-  intro run
-  obtain ⟨_, advance, _⟩ := run.head
-  exact diff (Option.some.inj (show some s = some other from advance.expected))
-
-theorem no_reuse (last : Cut σ) : ¬ Runs p.cut [.finish s, .finish s] last := by
-  intro run
-  obtain ⟨cut, first, tail⟩ := run.head
-  obtain ⟨_, second, _⟩ := tail.head
-  have bad := second.matches.1
-  rw [first.matches.2] at bad
-  exact ordinary_rejected s cut.st cut.arrival cut.admits s.last bad
-
-theorem ordinary_iff (st : State σ) (a : ArrivalAt σ) (prior : SValuation → Prop) (acts : List (Act σ)) :
-    ActsTaken σ st acts a b prior out ↔
-      Runs (.plain st a prior) (acts.map Instruction.act) (.plain (st.applyAll acts) b out) :=
-  ⟨Runs.ordinary, fun run => run.forget⟩
-
-theorem crossed (last : Cut σ) (run : Runs p.cut [.finish s] last) {w : SValuation} (hw : last.admits w) :
+/-- The two writes put each old value in the other place, and the reference was valid when
+both places were read. -/
+theorem crossed {last b : ArrivalAt σ} {res : SValuation → Prop} (p : Pending s mid out)
+    (run : ActsTaken σ s.written [s.last] mid last out res) {w : SValuation} (hw : res w)
+    {st : State σ} {v : SValuation} (write : SecondWrite s st v mid b) :
     s.atReads.store.put s.p (some (.owned s.y)) = some mid.store ∧
-    mid.store.put s.q (some (.owned s.x)) = some last.arrival.store ∧
-    historyAfter p.cut.st mid last.arrival s.q (some (.owned s.x)) (.write s.q) = true ∧
+    mid.store.put s.q (some (.owned s.x)) = some b.store ∧
+    historyAfter st mid b s.q (some (.owned s.x)) (.write s.q) = true ∧
     ∃ v, p.afterRight v ∧ referenceValid s.read s.atReads v s.ref = true := by
-  obtain ⟨v, _, _, _, input, _, captured, _, _, _, _, _, _, write, _⟩ := p.transitions run hw
-  exact ⟨p.put, write.put, write.history, v, input, captured.valid⟩
+  obtain ⟨u, _, _, _, input, _, captured, _⟩ := p.transitions run hw
+  exact ⟨p.put, write.put, write.history, u, input, captured.valid⟩
 
-theorem wrong_target (other : Site σ) (diff : s.q ≠ other.q) (last : Cut σ) :
-    ¬ Runs p.cut [.finish other] last :=
-  different_site p other (fun h => diff (congrArg Site.q h)) last
-
-theorem wrong_first_write (other : Site σ) (diff : s.put ≠ other.put) (last : Cut σ) :
-    ¬ Runs p.cut [.finish other] last :=
-  different_site p other (fun h => diff (congrArg Site.put h)) last
-
-/-- With current validity the very same edit is an ordinary step.
-Without it the pending record does not grant an ordinary access. -/
-theorem ordinary_boundary {st : State σ} {v : SValuation}
-    (write : SecondWrite s st v mid b) :
-    ActTaken σ st v mid b s.last ↔ referenceValid st mid v s.ref = true := by
-  refine ⟨?_, write.ordinary⟩
-  rintro ⟨_, _, _, _, _, _, valid, _⟩
-  exact valid
-
-theorem stripped_at (last : Cut σ) {v : SValuation} (input : out v)
-    (cover : CoversUnder σ p.cut.st mid v)
-    (ended : ∀ batch : List (String × Option Held), (∀ n ∈ p.cut.st.nodes, batch.lookup n.name = none) →
-      referenceValid p.cut.st mid (v.supply batch) s.ref = false) :
-    ¬ ActsTaken.At (.plain p.cut.st mid out) [s.last] last := by
-  intro run
-  obtain ⟨batch, fresh, step, _⟩ := (Runs.ordinary run.plain_one).prepare_one v input cover
-  have ordinary : ActTaken σ p.cut.st (v.supply batch) mid last.arrival s.last := step
-  obtain ⟨_, _, _, _, _, _, valid, _⟩ := ordinary
-  exact Bool.noConfusion ((ended batch fresh).symm.trans valid)
-
-/-- Splitting at the actual intermediate arrival cannot let the finish
-restore the pre-write history of the holder of entries. -/
-theorem stale_history (last : Cut σ) {action : Act σ} (run : ActsTaken.At p.cut [action] last)
-    {w : SValuation} (hw : last.admits w) {r : String × String} (mem : r ∈ p.cut.st.roots)
-    {q : Place} (place : mid.place r.1 = some q) (away : q ≠ s.q)
-    {h : Held} (held : mid.store.get? q = some h) (refers : h.targets.isNone = false)
-    (live : σ.refValid s.atReads.history q.root = true)
-    (ended : σ.refValid mid.history q.root = false) :
-    action = s.last ∧ last.origin = .ordinary ∧ last.arrival.history ≠ s.atReads.history := by
-  obtain ⟨eq, finish, clear⟩ := run.pending_one
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, write, _⟩ := p.transitions finish hw
-  have dead := write.ended mem place away held refers ended
-  refine ⟨eq, clear, ?_⟩
-  intro stale
-  rw [stale, live] at dead
-  cases dead
-
-theorem overwritten {st : State σ} {v : SValuation}
+theorem overwritten {b : ArrivalAt σ} {st : State σ} {v : SValuation}
     (changed : contentIn (evalAll σ v st) (st.canon (s.name ++ " operand 0")) ≠ some (.owned s.x)) :
     ¬ SecondWrite s st v mid b :=
   fun write => changed write.saved.1.symm
 
-/-- Even equal old values and equal addresses cannot license a finish
-from a different placement or a different position in the row. -/
-theorem wrong_placement (other : Site σ)
-    (diff : s.atReads.place ≠ other.atReads.place) (last : Cut σ) :
-    ¬ Runs p.cut [.finish other] last :=
-  different_site p other (fun h => diff (congrArg (fun site : Site σ => site.atReads.place) h)) last
+/-- The second write cannot restore the history of a holder that the first write ended. -/
+theorem stale_history {b : ArrivalAt σ} {st : State σ} {v : SValuation} (write : SecondWrite s st v mid b)
+    {r : String × String} (mem : r ∈ st.roots) {q : Place} (place : mid.place r.1 = some q) (away : q ≠ s.q)
+    {h : Held} (held : mid.store.get? q = some h) (refers : h.targets.isNone = false)
+    (live : σ.refValid s.atReads.history q.root = true)
+    (ended : σ.refValid mid.history q.root = false) : b.history ≠ s.atReads.history := by
+  have dead := write.ended mem place away held refers ended
+  intro stale
+  rw [stale, live] at dead
+  cases dead
 
-theorem wrong_prefix (other : Site σ) (diff : s.records ≠ other.records) (last : Cut σ) :
-    ¬ Runs p.cut [.finish other] last :=
-  different_site p other (fun h => diff (congrArg Site.records h)) last
+/-! ## The version the first write saves -/
 
-#print axioms wrong_placement
-#print axioms wrong_prefix
-#print axioms ActsTaken.At.exchange
-#print axioms stale_history
-#print axioms overwritten
-#print axioms stripped_at
-#print axioms ActsTaken.At.split
-#print axioms ActsTaken.At.append
-#print axioms ActsTaken.At.pending
-#print axioms ordinary_boundary
-#print axioms SecondWrite.of_written
-#print axioms Pending.take
-#print axioms wrong_target
-#print axioms wrong_first_write
-#print axioms pending_of_steps
-#print axioms Site.erased
-#print axioms Pending.complete
-#print axioms ordinary_iff
+/-- An arrival that saved nothing says nothing of an ended reference. -/
+theorem nothing_saved {st : State σ} {a : ArrivalAt σ} {v : SValuation} {ref : String} (none_ : a.saved = none) :
+    ¬ SavedTarget st a v ref := by
+  rintro ⟨⟨_, _, saved, _⟩, _⟩
+  rw [none_] at saved
+  cases saved
+
+/-- A write saves a version only where a root of its state holds it, validly before the
+write. -/
+theorem saved_was_valid {st : State σ} {a b : ArrivalAt σ} {p : Place} {h : Option Held} {x : String}
+    {rs : List String} (after : savedAfter st a b p h = true) (saved : b.saved = some (x, rs)) :
+    ∃ r q, (r, x) ∈ st.roots ∧ a.place r = some q ∧ σ.refValid a.history q.root = true := by
+  unfold savedAfter at after
+  rw [saved] at after
+  obtain ⟨_, some_⟩ := Bool.and_eq_true_iff.1 after
+  obtain ⟨⟨r, ver⟩, mem, held⟩ := List.any_eq_true.1 some_
+  simp only [Bool.and_eq_true, beq_iff_eq, Option.any_eq_true] at held
+  obtain ⟨⟨same, _⟩, q, place, valid, _⟩ := held
+  subst same
+  exact ⟨r, q, mem, place, valid⟩
+
+/-- Nothing is saved past the second write. -/
+theorem nothing_left {b : ArrivalAt σ} {st : State σ} {v w : SValuation} {ref : String} {T : State σ}
+    (write : SecondWrite s st v mid b) : ¬ SavedTarget T b w ref := nothing_saved write.unmarked
+
+#print axioms missing
+#print axioms other_store
+#print axioms other_placement
 #print axioms crossed
-#print axioms finish
-#print axioms finish_known
-#print axioms strip
-#print axioms no_intervening
-#print axioms different_site
-#print axioms no_reuse
+#print axioms overwritten
+#print axioms stale_history
+#print axioms saved_was_valid
+#print axioms nothing_left
+#print axioms SecondWrite.of_written
+#print axioms pending_of_steps
 #print axioms Pending.prefix_run
-#print axioms Runs.ordinary
-#print axioms Runs.split
-#print axioms Runs.append
+#print axioms Pending.finish
+#print axioms Pending.pair_run
 
 end Review2416Pending

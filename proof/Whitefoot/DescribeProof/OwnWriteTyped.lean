@@ -840,9 +840,9 @@ theorem _root_.Kernel.writesTakeActs : WritesTakeActs := by
   · intro s f strand ready found site a held p acc row known target resolved saved t store made kept put
     have outside := EntryRecords.reading_outside runs.toLandsAt noTail ex ready
     obtain ⟨i, j, body, fn, b, n, o, rt, K⟩ := facts s f ready
-    have typed : ∀ v, held v → CoversUnder (R.setting src) p.cut.st a v →
+    have typed : ∀ v, held v → CoversUnder (R.setting src) site.written a v →
         ∀ a1 : ArrivalAt (R.setting src), a1.store = store → a1.entry = a.entry → a1.place = a.place →
-          StoreTyped (R.setting src) (p.cut.st.perform site.last) a1 := by
+          StoreTyped (R.setting src) (site.written.perform site.last) a1 := by
       intro v hv cover a1 stored entry place
       obtain ⟨content, value⟩ := saved v hv cover
       have d := resolved v hv cover
@@ -851,15 +851,7 @@ theorem _root_.Kernel.writesTakeActs : WritesTakeActs := by
         (x := site.name ++ " operand 0") (ver := site.name ++ " second written")
         K outside row.1 (row.2.2 v hv cover) known hv cover written value d.storage
         (by rw [stored]; exact put) entry place
-    obtain ⟨a1, out, run, stored, placed, valid⟩ := exchange_taken K ready found outside p row known target
-      (fun v hv cover => (resolved v hv cover).destination) saved made kept put typed
-    refine ⟨a1, out, run, stored, placed, valid, ?_⟩
-    intro before u input cover
-    obtain ⟨v, _, hv, cv, _⟩ := run.from_one input
-    obtain ⟨wf, formed, sep, _⟩ := trail_on K outside row.1 ⟨v, hv⟩
-    simp only [State.actsFormed, Bool.and_true] at formed
-    exact FollowsProof.follows_finish p runs.laws wf formed
-      (sep.beside runs.laws wf cv (formed_rooted formed rfl)) run before input cover
+    exact exchange_taken K ready found outside p row known target resolved saved made kept put typed
 
 end DescribeProof.OwnWriteTyped
 end Kernel

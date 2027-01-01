@@ -112,40 +112,39 @@ structure Destination (st : State σ) (a : ArrivalAt σ) (v : SValuation)
     (RefTarget.selected v (evalAll σ v st)) = [t] ∧ throughPlace σ st v a.store ref t path = some q
   resolves : TemporaryResolves σ st v a ref
 
-/-- Storage evidence for the selected target in the actual intermediate
-store. A captured address alone does not supply the current type paths. -/
+/-- What the second write needs of the store between the writes: the target it selects there,
+the storage of that target, and that the reference is valid there or that the arrival saved it
+from before the first write ended it. A captured address alone gives none of these. -/
 structure Resolved (s : Site σ) (st : State σ) (a : ArrivalAt σ) (v : SValuation) : Prop where
   destination : Destination st a v s.ref s.right.path s.q
   storage : ∀ t, (st.targetsOf st.nodes.length s.ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] →
     TargetStorage st a v s.ref t.root
+  stands : referenceValid st a v s.ref = true ∨ SavedTarget st a v s.ref
 
 end ExchangeOrigin
 
-/-- The second indirect edit uses the placement and validity of this
-exchange's captured reads. Its storage, history and version comparison
-all start at the intermediate arrival. -/
+/-- The second write of an exchange is taken from the arrival between the writes, by the
+record of the reads and the first write (`ExchangeOrigin.Pending`), into the store with its
+change and every root's place as before it. -/
 def FinishWrites (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
     (prior : List (Machine SourcePt)) : Prop :=
   ∀ s f strand, Ready m s f → m.strand? s = some strand →
-    ∀ (site : ExchangeOrigin.Site (R.setting src)) a held (p : ExchangeOrigin.Pending site a held) acc,
-    InRow R src m prior s f acc [site.last] p.cut.st a held → site.last.WritesTyped p.cut.st →
-    (∀ v, held v → CoversUnder (R.setting src) p.cut.st a v →
-      ((p.cut.st.tyOf (p.cut.st.canon site.ref)).bind (R.setting src).referent).bind
+    ∀ (site : ExchangeOrigin.Site (R.setting src)) a held (_ : ExchangeOrigin.Pending site a held) acc,
+    InRow R src m prior s f acc [site.last] site.written a held → site.last.WritesTyped site.written →
+    (∀ v, held v → CoversUnder (R.setting src) site.written a v →
+      ((site.written.tyOf (site.written.canon site.ref)).bind (R.setting src).referent).bind
       (pathTy (R.setting src) · site.right.path) = some site.ty) →
-    (∀ v, held v → CoversUnder (R.setting src) p.cut.st a v → ExchangeOrigin.Resolved site p.cut.st a v) →
-    (∀ v, held v → CoversUnder (R.setting src) p.cut.st a v →
-      contentIn (evalAll (R.setting src) v p.cut.st) (p.cut.st.canon (site.name ++ " operand 0")) =
-        some (.owned site.x) ∧ ValueTyped p.cut.st v (site.name ++ " operand 0")) →
+    (∀ v, held v → CoversUnder (R.setting src) site.written a v → ExchangeOrigin.Resolved site site.written a v) →
+    (∀ v, held v → CoversUnder (R.setting src) site.written a v →
+      contentIn (evalAll (R.setting src) v site.written) (site.written.canon (site.name ++ " operand 0")) =
+        some (.owned site.x) ∧ ValueTyped site.written v (site.name ++ " operand 0")) →
     ∀ t store, RowMakes strand.reach (Code.rowAt (R.code src) f.point f.act) m.store acc site.q (some (.owned site.x)) t →
-    KeepsReferences (p.cut.st.perform site.last) f.readAct t store →
+    KeepsReferences (site.written.perform site.last) f.readAct t store →
     a.store.put site.q (some (.owned site.x)) = some store →
-    ∃ a1 out, ExchangeOrigin.Runs p.cut [.finish site] (.plain (p.cut.st.perform site.last) a1 out) ∧
+    ∃ a1 out, ActsTaken (R.setting src) site.written [site.last] a a1 held out ∧
       a1.store = store ∧ a1.place = a.place ∧
-      ValidOn m s f.readAct acc (changeRecords site.q (some (.owned site.x))) p.cut.st a
-        (p.cut.st.perform site.last) a1 ∧
-      ((∀ v, held v → CoversUnder (R.setting src) p.cut.st a v → versionsFollow (R.setting src) p.cut.st v a = true) →
-        ∀ u, out u → CoversUnder (R.setting src) (p.cut.st.perform site.last) a1 u →
-          versionsFollow (R.setting src) (p.cut.st.perform site.last) u a1 = true)
+      ValidOn m s f.readAct acc (changeRecords site.q (some (.owned site.x))) site.written a
+        (site.written.perform site.last) a1
 
 /-- The writes of a row.
 
@@ -164,7 +163,7 @@ def FinishWrites (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
   (`ValidOn`).
 - `follows`: the versions follow the store after each act that changes it
   (`Act.changesStore`). `FormsTakeActs` owes the same of the acts that do not.
-- `finish`: the exchange-specific write and its version comparison. -/
+- `finish`: the second write of an exchange. -/
 structure WritesTake (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
     (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop where
   takes : ∀ s f strand, Ready m s f → m.strand? s = some strand →

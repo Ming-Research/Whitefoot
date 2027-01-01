@@ -3366,6 +3366,7 @@ public import Whitefoot.DescribeProof.Expressions.ExchangeProved
 public import Whitefoot.DescribeProof.Expressions.ExchangeReads
 public import Whitefoot.DescribeProof.Expressions.ExchangeRecords
 public import Whitefoot.DescribeProof.Expressions.ExchangeStore
+public import Whitefoot.DescribeProof.Expressions.ExchangeMark
 public import Whitefoot.DescribeProof.Expressions.ExchangeFinish
 public import Whitefoot.DescribeProof.Expressions.ExchangeStops
 public import Whitefoot.DescribeProof.Expressions.ExchangeTaken

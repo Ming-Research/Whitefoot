@@ -213,7 +213,7 @@ open HeldReferences
 /-- Both the selected referent and any enclosing parameter capture
 are checked against the same edit. A change to a selecting key can
 end a holder without replacing the places selected by that holder. -/
-theorem exchange_storage (laws : StateLaws σ) (wf : S.WellFormed = true)
+theorem exchange_edit_storage (laws : StateLaws σ) (wf : S.WellFormed = true)
     (write : Writes.Wrote S T a w root old bt base p steps (some (.owned y)))
     (same : a.sameBut b) (put : a.store.put p (some (.owned y)) = some b.store)
     {A : Place → σ.Ty → Prop} {tp : σ.Ty} (aligned : Aligned σ a.store A)

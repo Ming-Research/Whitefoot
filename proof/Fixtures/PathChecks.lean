@@ -176,7 +176,9 @@ variable {α : Type} (history : HistoryOf σ) (later : SValuation) (c : SrcCode 
 /-- The acts of an edge from the state `st`, with what their writes need. -/
 def actsFrom (st : State σ) (acts : List (Act σ)) (a : ArrivalAt σ) (v : SValuation) :
     Option (ArrivalAt σ × SValuation) :=
-  if acts.all rooted && supportB history later body id st acts a v then pinActs history later st acts a v else none
+  if acts.all rooted && supportB history later body id st acts a v then
+    (pinActs history later st acts a v).filter (·.1.saved.isNone)
+  else none
 
 /-- The arrival at an activation's entry, in the store `s`. -/
 def entryArrival (s : Store) (h : σ.History) : ArrivalAt σ :=
@@ -336,13 +338,14 @@ theorem actsFrom_sound (constants : ∀ x, σ.constant x = none) (laws : StateLa
     {acts : List (Act σ)} {a b : ArrivalAt σ} {v d : SValuation} {prior : SValuation → Prop}
     (wf : st.WellFormed = true) (formed : st.actsFormed acts = true) (pinned : Pinned st a prior v)
     (separate : Separate st a) (h : actsFrom history later body id st acts a v = some (b, d)) :
-    SameBase a b ∧ ActsSupport body.row id st acts a prior ∧
+    b.saved = none ∧ SameBase a b ∧ ActsSupport body.row id st acts a prior ∧
       ∃ out, ActsTaken σ st acts a b prior out ∧ Pinned (st.applyAll acts) b out d := by
   unfold actsFrom at h
   split at h
   · rename_i ok
     obtain ⟨plain, support⟩ := Bool.and_eq_true_iff.1 ok
-    exact ⟨pinActs_base plain h, supportB_sound constants laws wf formed pinned separate support,
+    obtain ⟨h, unmarked⟩ := Option.filter_eq_some_iff.1 h
+    exact ⟨Option.isNone_iff_eq_none.1 unmarked, pinActs_base plain h, supportB_sound constants laws wf formed pinned separate support,
       pinActs_sound constants laws wf formed pinned h⟩
   · cases h
 
@@ -452,7 +455,7 @@ theorem stepTo_sound (at_ : Stands c derive body.row id base z)
         have formed := rules.intoFormed atQ
         rw [into] at formed
         simp only [Into.formedIn, atP, Option.map_some, Option.getD_some] at formed
-        obtain ⟨same, support, out, taken, next⟩ :=
+        obtain ⟨unmarked, same, support, out, taken, next⟩ :=
           actsFrom_sound constants rules.laws wf formed r.pinned r.separate run
         obtain ⟨grown, wf'⟩ := Identities.acts_ok rules.laws acts st wf formed
         have eq := made_here (st.applyAll acts) rules atQ (by rw [into, transferRule, atP, Option.map_some])
@@ -492,7 +495,7 @@ theorem enterTo_sound (at_ : Stands c derive body.row id base z)
         have formed := rules.intoFormed atQ
         rw [into] at formed
         simp only [Into.formedIn, atP, Option.map_some, Option.getD_some, Bool.and_eq_true] at formed
-        obtain ⟨same, support, out, taken, next⟩ :=
+        obtain ⟨unmarked, same, support, out, taken, next⟩ :=
           actsFrom_sound constants rules.laws wf formed.1.1.1 r.pinned r.separate run
         have wf' := (Identities.acts_ok rules.laws acts st wf formed.1.1.1).2
         have fact : LoopEntered body.row (fun _ => False) derive (st.applyAll acts) h (headerInputs c derive q) b out :=
@@ -503,7 +506,7 @@ theorem enterTo_sound (at_ : Stands c derive body.row id base z)
           taken fact.binder fact.summary formed.1.2 fact.available fact.ends fact.batch fact.sources
           (path_seen rules path)
         have apart := (step_apart rules.laws rules.formed rules.wellFormed own
-          (SymStep.headerEnter q z.point acts h st z.arrival b prior out into atP taken) atQ
+          (SymStep.headerEnter q z.point acts h st z.arrival b prior out into atP taken unmarked) atQ
           (some_covers rules path atQ)).2 fun s at' => Option.some.inj (atP.symm.trans at') ▸ r.separate
         exact header_stands rules path run_ atQ into atP rfl wf' (fun _ hn => hn) next apart
           (r.shares.trans same) pins
@@ -541,7 +544,7 @@ theorem repeatTo_sound (at_ : Stands c derive body.row id base z)
         obtain rfl := Option.some.inj (atE.symm.trans atE')
         have wf := rules.wellFormed _ _ atP
         have formed := (FormsProof.formed_into rules.formed atQ).1 z.point acts next st atP
-        obtain ⟨same, support, out, taken, after⟩ :=
+        obtain ⟨unmarked, same, support, out, taken, after⟩ :=
           actsFrom_sound constants rules.laws wf formed r.pinned r.separate run
         obtain ⟨grown, wf'⟩ := Identities.acts_ok rules.laws acts st wf formed
         obtain ⟨sub, wfE⟩ := inside_nodes rules r.path r.state _ old
@@ -554,7 +557,7 @@ theorem repeatTo_sound (at_ : Stands c derive body.row id base z)
           r.path old atP atQ atE taken support into next (fact _)
           (fun _ no => absurd no List.not_mem_nil) fun _ no => absurd no List.not_mem_nil
         have apart := (step_apart rules.laws rules.formed rules.wellFormed own
-          (SymStep.headerNext _ z.point e acts eacts h st est z.arrival b prior out into next atE atP taken) atQ
+          (SymStep.headerNext _ z.point e acts eacts h st est z.arrival b prior out into next atE atP taken unmarked) atQ
           (some_covers rules path atQ)).2 fun s at' => Option.some.inj (atP.symm.trans at') ▸ r.separate
         -- The valuation the record has of the last visit stands for every one admitted here,
         -- since the edge pins the values the loop was entered with.
@@ -611,7 +614,7 @@ theorem returnTo_sound {s : Store} {w : Owned} (at_ : Stands c derive body.row i
           rw [into] at formed
           simp only [Into.formedIn, atP, Option.map_some, Option.getD_some, Bool.and_eq_true] at formed
           obtain ⟨⟨formedBefore, formedCall⟩, formedAfter⟩ := formed
-          obtain ⟨same, support, args, taken, arg⟩ :=
+          obtain ⟨_, same, support, args, taken, arg⟩ :=
             actsFrom_sound constants rules.laws wf formedBefore r.pinned r.separate run
           have wfMid := (Identities.acts_ok rules.laws before st wf formedBefore).2
           have wfCont := ((transfersExtend σ derive rules.laws).2.2.2.2.1 (st.applyAll before) info wfMid formedCall).2

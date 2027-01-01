@@ -44,10 +44,10 @@ theorem Pending.destination (p : Pending s mid out) {z : SValuation} (hz : out z
       ∀ batch : List (String × Option Held), (∀ n ∈ s.read.nodes, batch.lookup n.name = none) →
         ActTaken σ s.read (v.supply batch) s.atReads mid s.put →
         ActOutput s.read s.put (v.supply batch) z →
-        Destination p.cut.st mid z s.ref s.right.path s.q)
-    (saved : contentIn (evalAll σ z p.cut.st) (p.cut.st.canon (s.name ++ " operand 0")) = some (.owned s.x)) :
-    WrittenAt p.cut.st z mid s.q (some (.owned s.x)) s.last ∧
-      TemporaryResolves σ p.cut.st z mid s.ref ∧
+        Destination s.written mid z s.ref s.right.path s.q)
+    (saved : contentIn (evalAll σ z s.written) (s.written.canon (s.name ++ " operand 0")) = some (.owned s.x)) :
+    WrittenAt s.written z mid s.q (some (.owned s.x)) s.last ∧
+      TemporaryResolves σ s.written z mid s.ref ∧
       ∃ v, p.afterRight v ∧ CoversUnder σ s.read s.atReads v ∧ referenceValid s.read s.atReads v s.ref = true := by
   obtain ⟨v, batch, input, cover, captured, fresh, step, output⟩ := p.before hz
   have d := resolve v input cover captured batch fresh step output

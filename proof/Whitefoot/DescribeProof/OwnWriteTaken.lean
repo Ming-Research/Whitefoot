@@ -388,51 +388,52 @@ theorem exchange_taken (K : RowFacts R w permits src env start received m prior 
     (outside : EntryRecords.OutsideRefs (R.reading src m prior s f).entry f.readAct)
     {site : Site (R.setting src)} {held : SValuation → Prop} (pending : ExchangeOrigin.Pending site a held)
     {acc : List RowEvent}
-    (row : InRow R src m prior s f acc [site.last] pending.cut.st a held)
-    (known : site.last.WritesTyped pending.cut.st)
-    (target : ∀ v, held v → CoversUnder (R.setting src) pending.cut.st a v →
-      ((pending.cut.st.tyOf (pending.cut.st.canon site.ref)).bind (R.setting src).referent).bind
+    (row : InRow R src m prior s f acc [site.last] site.written a held)
+    (known : site.last.WritesTyped site.written)
+    (target : ∀ v, held v → CoversUnder (R.setting src) site.written a v →
+      ((site.written.tyOf (site.written.canon site.ref)).bind (R.setting src).referent).bind
       (pathTy (R.setting src) · site.right.path) = some site.ty)
-    (destination : ∀ v, held v → CoversUnder (R.setting src) pending.cut.st a v →
-      Destination pending.cut.st a v site.ref site.right.path site.q)
-    (saved : ∀ v, held v → CoversUnder (R.setting src) pending.cut.st a v →
-      contentIn (evalAll (R.setting src) v pending.cut.st) (pending.cut.st.canon (site.name ++ " operand 0")) =
-        some (.owned site.x) ∧ ValueTyped pending.cut.st v (site.name ++ " operand 0"))
+    (resolved : ∀ v, held v → CoversUnder (R.setting src) site.written a v →
+      Resolved site site.written a v)
+    (saved : ∀ v, held v → CoversUnder (R.setting src) site.written a v →
+      contentIn (evalAll (R.setting src) v site.written) (site.written.canon (site.name ++ " operand 0")) =
+        some (.owned site.x) ∧ ValueTyped site.written v (site.name ++ " operand 0"))
     {t store : Store}
     (made : RowMakes strand.reach (Code.rowAt (R.code src) f.point f.act) m.store acc site.q (some (.owned site.x)) t)
-    (kept : KeepsReferences (pending.cut.st.perform site.last) f.readAct t store)
+    (kept : KeepsReferences (site.written.perform site.last) f.readAct t store)
     (put : a.store.put site.q (some (.owned site.x)) = some store)
-    (typed : ∀ v, held v → CoversUnder (R.setting src) pending.cut.st a v →
+    (typed : ∀ v, held v → CoversUnder (R.setting src) site.written a v →
       ∀ a1 : ArrivalAt (R.setting src), a1.store = store → a1.entry = a.entry → a1.place = a.place →
-        StoreTyped (R.setting src) (pending.cut.st.perform site.last) a1) :
-    ∃ a1 out, Runs pending.cut [.finish site] (.plain (pending.cut.st.perform site.last) a1 out) ∧
+        StoreTyped (R.setting src) (site.written.perform site.last) a1) :
+    ∃ a1 out, ActsTaken (R.setting src) site.written [site.last] a a1 held out ∧
       a1.store = store ∧ a1.place = a.place ∧
-      ValidOn m s f.readAct acc (changeRecords site.q (some (.owned site.x))) pending.cut.st a
-        (pending.cut.st.perform site.last) a1 := by
-  have written : ∀ v, held v → CoversUnder (R.setting src) pending.cut.st a v →
-      WrittenAt pending.cut.st v a site.q (some (.owned site.x)) site.last ∧
-      TemporaryResolves (R.setting src) pending.cut.st v a site.ref ∧
-      ValueTyped pending.cut.st v (site.name ++ " operand 0") := by
+      ValidOn m s f.readAct acc (changeRecords site.q (some (.owned site.x))) site.written a
+        (site.written.perform site.last) a1 := by
+  have written : ∀ v, held v → CoversUnder (R.setting src) site.written a v →
+      WrittenAt site.written v a site.q (some (.owned site.x)) site.last ∧
+      TemporaryResolves (R.setting src) site.written v a site.ref ∧
+      ValueTyped site.written v (site.name ++ " operand 0") := by
     intro v hv cv
     obtain ⟨content, value⟩ := saved v hv cv
     obtain ⟨at_, resolves, _⟩ := pending.destination hv
-      (fun _ _ _ _ _ _ _ _ => destination v hv cv) content
+      (fun _ _ _ _ _ _ _ _ => (resolved v hv cv).destination) content
     exact ⟨at_, resolves, value⟩
   obtain ⟨a1, stored, entry, place, took, unmarked, after, valid⟩ :=
     change_arrival K ready found outside row (fun v hv cv => (written v hv cv).1) put
-  refine ⟨a1, _, pending.take (last := a1) ?_, stored, place, valid t made kept⟩
+  refine ⟨a1, _, pending.finish (last := a1) ?_, stored, place, valid t made kept⟩
   intro v hv cover
   obtain ⟨at_, resolves, value⟩ := written v hv cover
   have edit := put.trans (congrArg some stored.symm)
   refine SecondWrite.of_written at_ known (target v hv cover) value resolves ?_ edit
     ⟨entry, place, took, kept_constants edit (makes_no_constant made rfl)⟩
-    (typed v hv cover a1 stored entry place) (after v hv cover)
+    (typed v hv cover a1 stored entry place) (after v hv cover) unmarked
   intro tg only
-  have into : WritesInto pending.cut.st v tg.root site.last := ⟨tg, only, rfl⟩
+  have into : WritesInto site.written v tg.root site.last := ⟨tg, only, rfl⟩
   obtain ⟨wf, formed, _⟩ := trail_on K outside row.1 ⟨v, hv⟩
   simp only [State.actsFormed, Bool.and_true] at formed
   have attr := attributed_through K row.1 hv cover wf formed at_ into put
-  exact ⟨attr, write_apart K outside row.1 (row.2.2 v hv cover) hv cover rfl at_ into put attr⟩
+  exact ⟨attr, write_apart K outside row.1 (row.2.2 v hv cover) hv cover rfl at_ into put attr,
+    (resolved v hv cover).stands⟩
 
 end DescribeProof.OwnWriteTaken
 end Kernel
