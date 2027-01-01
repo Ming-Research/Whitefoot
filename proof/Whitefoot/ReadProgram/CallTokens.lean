@@ -109,7 +109,7 @@ theorem built_span {g : Given} {src : SourceProgram} {u : Piece} {d : Tree}
     simp only [builtUnits, List.getElem?_map, index, Option.map_some, tree]
   simp only [Built.origin, decoded, picked, Option.map_some]
 
-private theorem subtree_token {n d : Tree} {t : Tok} {fuel : Nat}
+theorem subtree_token {n d : Tree} {t : Tok} {fuel : Nat}
     (sub : n ∈ d.all fuel) (mem : t ∈ n.tokens) : t ∈ d.tokens := by
   induction fuel generalizing d with
   | zero => simp [Tree.all] at sub

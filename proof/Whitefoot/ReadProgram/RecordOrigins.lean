@@ -56,7 +56,7 @@ private theorem ordered (kind : RecordKind) (bs : Bytes) (ss : List (Nat × Nat)
         Nat.lt_of_lt_of_le (bounds a ha).2.1 (Nat.le_trans (bounds a ha).2.2 (later b hb).1)⟩
       exact sorted.imp_of_mem fun {a b} ha _ e => Nat.lt_of_lt_of_le (bounds a ha).2.1 e
 
-private theorem starts {kind : RecordKind} {bs : Bytes} {tree : Tree} {toks : List Tok}
+theorem starts {kind : RecordKind} {bs : Bytes} {tree : Tree} {toks : List Tok}
     (derived : judgeRecord kind bs = .derived tree toks) :
     tree.tokens.Pairwise (fun t u => t.start < u.start) := by
   obtain ⟨all, flat, der⟩ := RenderInv.judgeRecord_derived derived
@@ -71,7 +71,7 @@ private theorem starts {kind : RecordKind} {bs : Bytes} {tree : Tree} {toks : Li
   rw [same, ← flat]
   exact ord.2
 
-private theorem flat (xs : List Tree) : Tree.tokensList xs = xs.flatMap Tree.tokens := by
+theorem flat (xs : List Tree) : Tree.tokensList xs = xs.flatMap Tree.tokens := by
   induction xs <;> simp_all [Tree.tokensList]
 
 private theorem flatten (xs : List Tree) (items : ∀ i ∈ xs, i.prod = "item") :
@@ -86,15 +86,10 @@ private theorem flatten (xs : List Tree) (items : ∀ i ∈ xs, i.prod = "item")
       | node => exact (flat _).symm
     rw [List.flatMap_cons, List.flatMap_append, e, ih (fun j hj => items j (List.mem_cons_of_mem _ hj)), Tree.tokensList]
 
-private theorem distinct (f : FileId) (xs : List Tree)
+theorem same_child (xs : List Tree)
     (order : (xs.flatMap Tree.tokens).Pairwise (fun t u => t.start < u.start))
     (n m : Tree) (hn : n ∈ xs) (hm : m ∈ xs) (a b : Tok)
-    (ha : n.tokens.head? = some a) (hb : m.tokens.head? = some b)
-    (eq : nodeSpan f n = nodeSpan f m) : n = m := by
-  have same := congrArg Modules.Site.start eq
-  simp only [nodeSpan, spanOf, ha, hb, Option.map_some, Option.getD_some] at same
-  have an := List.mem_of_mem_head? (show a ∈ n.tokens.head? from ha)
-  have bm := List.mem_of_mem_head? (show b ∈ m.tokens.head? from hb)
+    (an : a ∈ n.tokens) (bm : b ∈ m.tokens) (same : a.start = b.start) : n = m := by
   induction xs with
   | nil => cases hn
   | cons x xs ih =>
@@ -302,7 +297,10 @@ private theorem recordData {p : SourceProgram} {f : FileId} {d : DeclView}
       obtain ⟨b, hb⟩ := childInfo (every j hj) hk (by simpa using hm)
       have order := starts run
       rw [Tree.tokens, ← flatten items (fun l hl => (good_item (every l hl)).2)] at order
-      exact congrArg some (distinct f _ order m n found mem b a hb ha ((eq_of_beq hs).trans span))
+      have same := congrArg Modules.Site.start ((eq_of_beq hs).trans span)
+      simp only [nodeSpan, spanOf, hb, ha, Option.map_some, Option.getD_some] at same
+      exact congrArg some (same_child _ order m n found mem b a
+        (List.mem_of_head? hb) (List.mem_of_head? ha) same)
   · cases hb
 
 theorem recordStatement {p : SourceProgram} {f : FileId} {d : DeclView}
