@@ -1022,8 +1022,8 @@ private def joinedExpansion (twice : Bool) : Option Bool :=
     let i : CodePath := ⟨.binding (binderName "i" [1]), []⟩
     let j : CodePath := ⟨.binding (binderName "j" [2]), []⟩
     let holder : Arg Ty := .ref ⟨.binding (binderName "r" [4]), [.deref]⟩
-    letI : DecidableEq Ty := Ty.decEq
     let some paths := joinedRoots st | return false
+    letI : DecidableEq Ty := Ty.decEq
     let expected := paths.map (0, ·)
     return node.sameArg st holder (.ref paths) && paths.contains i && paths.contains j &&
       site.borrowOffsets == (if twice then expected ++ expected else expected) &&

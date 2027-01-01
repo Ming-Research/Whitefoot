@@ -217,20 +217,56 @@ theorem resolvedReads_complete {path : OffsetTargets} {args : List Tree} {reads 
   obtain ⟨ps, named, same⟩ := Option.map_eq_some_iff.mp eq
   exact ⟨ps, named, hg.trans (congrArg some same.symm), fun _ => List.getElem?_map⟩
 
-/-- Each listed read comes from an indexed occurrence and one of its targets. -/
+private theorem flatten_position {α : Type} (groups : List (List α)) {n : Nat} {x : α}
+    (atOutput : groups.flatten[n]? = some x) :
+    ∃ (k j : Nat) g, groups[k]? = some g ∧ g[j]? = some x ∧
+      n = (groups.take k).flatten.length + j := by
+  induction groups generalizing n with
+  | nil => simp at atOutput
+  | cons g gs ih =>
+    rw [List.flatten_cons] at atOutput
+    by_cases early : n < g.length
+    · rw [List.getElem?_append_left early] at atOutput
+      exact ⟨0, n, g, rfl, atOutput, by simp⟩
+    · have later := Nat.le_of_not_lt early
+      rw [List.getElem?_append_right later] at atOutput
+      obtain ⟨k, j, group, atGroup, inside, pos⟩ := ih atOutput
+      refine ⟨k + 1, j, group, atGroup, inside, ?_⟩
+      simp only [List.take_succ_cons, List.flatten_cons, List.length_append]
+      omega
+
+/-- The output position determines a group and a position within it, even
+when equal reads occur several times or an earlier group has no targets. -/
+theorem resolvedReads_position {path : OffsetTargets} {args : List Tree} {reads : List (Nat × CodePath)}
+    (found : resolvedReads path args = some reads) {n i : Nat} {p : CodePath}
+    (atOutput : reads[n]? = some (i, p)) :
+    ∃ (groups : List (List (Nat × CodePath))) (k j : Nat) t ps,
+      reads = groups.flatten ∧ (borrowReads args)[k]? = some (i, t) ∧
+      path k i t = some ps ∧ groups[k]? = some (ps.map (i, ·)) ∧
+      ps[j]? = some p ∧ n = (groups.take k).flatten.length + j := by
+  obtain ⟨groups, flat, len, complete⟩ := resolvedReads_complete found
+  rw [flat] at atOutput
+  obtain ⟨k, j, g, group, inside, pos⟩ := flatten_position groups atOutput
+  obtain ⟨bound, _⟩ := List.getElem?_eq_some_iff.mp group
+  have within : k < (borrowReads args).length := by omega
+  have h := List.getElem?_eq_getElem within
+  generalize (borrowReads args)[k]'within = pair at h
+  obtain ⟨a, t⟩ := pair
+  obtain ⟨ps, named, eq, targets⟩ := complete k a t h
+  rw [eq] at group
+  cases group
+  rw [targets] at inside
+  obtain ⟨q, target, same⟩ := Option.map_eq_some_iff.mp inside
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj same
+  exact ⟨groups, k, j, t, ps, flat, h, named, eq, target, pos⟩
+
+/-- Membership projection for the separation judgment. -/
 theorem resolvedReads_attributed {path : OffsetTargets} {args : List Tree} {reads : List (Nat × CodePath)}
     (found : resolvedReads path args = some reads) {i : Nat} {p : CodePath} (mem : (i, p) ∈ reads) :
     ∃ k t ps, ∃ j : Nat, (borrowReads args)[k]? = some (i, t) ∧ path k i t = some ps ∧ ps[j]? = some p := by
-  unfold resolvedReads at found
-  obtain ⟨groups, mapped, rfl⟩ := Option.map_eq_some_iff.mp found
-  obtain ⟨g, inside, target⟩ := List.mem_flatten.mp mem
-  obtain ⟨⟨⟨a, t⟩, k⟩, occurs, eq⟩ := (mapM_both mapped).2 g inside
-  unfold targetGroup at eq
-  obtain ⟨ps, named, rfl⟩ := Option.map_eq_some_iff.mp eq
-  obtain ⟨q, hq, same⟩ := List.mem_map.mp target
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj same
-  obtain ⟨j, hj⟩ := List.mem_iff_getElem?.mp hq
-  exact ⟨k, t, ps, j, List.mk_mem_zipIdx_iff_getElem?.mp occurs, named, hj⟩
+  obtain ⟨_, atOutput⟩ := List.mem_iff_getElem?.mp mem
+  obtain ⟨_, k, j, t, ps, _, atSource, named, _, target, _⟩ := resolvedReads_position found atOutput
+  exact ⟨k, t, ps, j, atSource, named, target⟩
 
 /-! ## The call a source point makes -/
 
@@ -480,9 +516,12 @@ theorem argument_groups {tc : TypeCells Ty} {concrete : Bool} {sc : PlaceScope}
   · next own =>
     rw [ite_eq_right own]
     obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.mp made
-    cases a <;> try contradiction
-    all_goals
-      repeat' obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.mp made
+    cases a with
+    | lit .. => cases made; rfl
+    | borrow _ => contradiction
+    | read _ | move _ =>
+      obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.mp made
+      obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.mp made
       cases made
       rfl
 
@@ -516,7 +555,7 @@ theorem callAt_groups {tc : TypeCells Ty} {concrete : Bool} {sc : PlaceScope}
   obtain ⟨bp, ep⟩ := List.getElem?_eq_some_iff.mp hp
   obtain ⟨bound, ea⟩ := List.getElem?_eq_some_iff.mp ha
   have h := atIndex i (formal, label, a) (by
-    rw [List.getElem?_eq_getElem (by simp [bp, bound]), List.getElem_zip, ep, ea])
+    rw [List.getElem?_eq_getElem (by rw [List.length_zip]; omega), List.getElem_zip, ep, ea])
   have inside : i < inputs.length := by simpa [len, count] using bound
   rw [List.getElem?_eq_getElem inside] at h
   exact ⟨_, List.getElem?_eq_getElem inside, argument_groups h⟩
@@ -542,9 +581,9 @@ theorem RecordBody.callNode_groups {r : RecordBody} {ps : Points} {o : Outer}
   · obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.mp made
     cases made
     cases atSite
-    exact callAt_groups read
+    exact callAt_groups (site := raw) read
   · cases made
     cases atSite
-    exact callAt_groups read
+    exact callAt_groups (site := raw) read
 
 end Kernel.ReadProgram
