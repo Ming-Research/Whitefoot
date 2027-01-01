@@ -1,4 +1,4 @@
-import Whitefoot.SafetyProof.MemberRuns
+import Whitefoot.SafetyProof.MemberValues
 import Fixtures.PinnedActs
 import Fixtures.LaunchRun
 
@@ -281,5 +281,45 @@ def agrees (b : Binding) : Bool := Id.run do
 #guard (binding 0).any agrees
 
 #print axioms replay_sound
+
+end MemberBinding
+
+namespace MemberBinding
+open Kernel
+
+theorem index_read (b : Binding) :
+    SiteEdges.ReadsMachine (arrival source b) b.before b.frame b.q :=
+  ⟨memberBinding b.frame b.q, rfl, rfl⟩
+
+/-- The accumulated target and its temporary have one symbolic value.
+Only the actual uses of a binding can justify reading it as an offset. -/
+def copied (initial : Nat) : Option (Nat × Nat × Bool) := do
+  let src := DerivedSites.mainOf ([s!"  let s = {initial}_u64;"] ++
+    DerivedSites.times 4 ["    let t = s;", "    set s = t +wrap 1_u64;"])
+  let site : SourceSite := { fn := "main", first := [1], form := .loop }
+  guard ((sitesOf secondCaseParams src).contains site)
+  let c : SiteCode := ⟨{ source := src, params := secondCaseParams }, [site]⟩
+  let (m, _) ← SharedOffsets.launched c
+  let b ← stepBy c SharedOffsets.env m []
+  let (y, _) ← b.members.find? fun x => !m.members.contains x && x.2.taken && x.2.index == 0
+  let s ← b.strand? y
+  let before ← rowFrame? b (.strand y)
+  let u ← stepBy c SharedOffsets.env.solo b y
+  let g ← rowFrame? u (.strand y)
+  let r := binderName "s" [0]
+  let t := binderName "t" before.point.pos
+  let f ← src.fn? "main"
+  let code := soloCode secondCaseParams src f [.iteration site.first]
+  let st ← (siteStatesOf code (siteDerivationFor src code)).lookup (SPt.of g.point)
+  guard ((st.formal? r).isNone && (st.formal? t).isNone)
+  let x ← (st.rootVer r).bind st.valueOf
+  let z ← (st.rootVer t).bind st.valueOf
+  guard (x == z && standsAt y "main" [1,0,1] u)
+  let target ← offsetAt y "main" u (.value r [1,0,1])
+  let temp ← offsetAt y "main" u (.value t [1,0,1])
+  return (target, temp, b.store.get? (s.reached (memberBinding before r)) == some (.owned (.int 64 false 0)))
+
+#guard copied 10 == some (10, 0, true)
+#guard copied 0 == some (0, 0, true)
 
 end MemberBinding
