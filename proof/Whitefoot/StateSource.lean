@@ -385,7 +385,9 @@ def atomActs {σ : StateSetting} (rd : ActReads σ) (name : String) : Nat → Tr
 named `name` of the type of the borrow `e`, with what it is formed from: its
 base's, both endpoints' values, then the formation [REF-4]. A base below what a
 reference names, whose place the code does not know, is named first by a
-reference of its own, which no name of the source stands for. -/
+reference of its own. The reserved `%` prefix separates its name from
+the activation's bindings, and the operand name distinguishes nested
+projections and siblings. -/
 def runActs {σ : StateSetting} (rd : ActReads σ) (name : String) : Nat → RunBorrow → Tree → Option (List (Act σ) × RunSource)
   | 0, _, _ => none
   | fuel + 1, run, e => do
@@ -401,8 +403,8 @@ def runActs {σ : StateSetting} (rd : ActReads σ) (name : String) : Nat → Run
       | none, some parent =>
         if src.below.isEmpty then some [.slice name (name ++ " length") parent src.mode lo hi ty extent]
         else (rd.exprTy (borrowOf run.base)).map fun baseTy =>
-          [.refPart (name ++ " base") parent src.below baseTy,
-            .slice name (name ++ " length") (name ++ " base") src.mode lo hi ty extent]
+          [.refPart ("%" ++ name ++ " base") parent src.below baseTy,
+            .slice name (name ++ " length") ("%" ++ name ++ " base") src.mode lo hi ty extent]
       | none, none => none
     return (as ++ ls ++ us ++ form, src)
 

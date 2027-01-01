@@ -163,8 +163,8 @@ inductive RunForm (rd : ActReads σ) (name : String) (run : RunBorrow) (made : R
   | below (parent : String) (baseTy : σ.Ty) : made.place = none → made.parent = some parent → made.below ≠ [] →
       rd.exprTy (borrowOf run.base) = some baseTy →
       RunForm rd name run made lo hi ty
-        [.refPart (name ++ " base") parent made.below baseTy,
-          .slice name (name ++ " length") (name ++ " base") made.mode lo hi ty (.sub (.name hi) (.name lo))]
+        [.refPart ("%" ++ name ++ " base") parent made.below baseTy,
+          .slice name (name ++ " length") ("%" ++ name ++ " base") made.mode lo hi ty (.sub (.name hi) (.name lo))]
 
 /-- The acts of a run, part by part: its base's, its endpoints' and those that form it. -/
 structure RunActsOf (rd : ActReads σ) (name : String) (fuel : Nat) (run : RunBorrow) (e : Tree) (bs : List (Act σ))

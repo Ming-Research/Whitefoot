@@ -153,7 +153,7 @@ theorem RunForm.counted (forms : RunForm rd name run made lo hi ty form)
       counted_slice laws (Bool.and_eq_true_iff.1 formed).1 step after) holds
   | below parent baseTy _ _ _ _ =>
     obtain ⟨_, _, _, last⟩ := taken_split
-      [.refPart (name ++ " base") parent made.below baseTy] taken
+      [.refPart ("%" ++ name ++ " base") parent made.below baseTy] taken
     exact counted_output last (fun _ step =>
       counted_slice laws (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 formed).2).1 step after) holds
 

@@ -519,7 +519,9 @@ private def stem (name part : String) : String := (name.dropEnd part.length).toS
 from the name of the part's reference. -/
 private def elementAt (offset : String → String) {σ : StateSetting} : Act σ → Act σ
   | .refPart name ref [.index i] ty =>
-    .refPart name ref [.index (if name.endsWith " base" then offset (stem name " base") else i)] ty
+    -- The lower endpoint belongs to the slice, outside the reserved projection name.
+    let slice := stem (name.drop 1).toString " base"
+    .refPart name ref [.index (if name.startsWith "%" && name.endsWith " base" then offset slice else i)] ty
   | a => a
 
 /-- `inOneBorrow`'s formation of the part, with the upper endpoint `upper`
@@ -534,7 +536,7 @@ private def partRunWith (change : {σ : StateSetting} → Act σ → Act σ) : L
 -- The part is formed through a reference to the element, of the reference's value alone.
 #guard (treeOf inOneBorrow).any fun tree => (symOf tree).table.any fun (_, i) => match i with
   | .step _ acts => acts.any fun
-    | .slice _ _ ref .. => ref.endsWith " base"
+    | .slice name _ ref .. => ref == "%" ++ name ++ " base"
     | _ => false
   | _ => false
 #guard (partRunWith id).isEmpty

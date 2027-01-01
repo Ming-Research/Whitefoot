@@ -158,10 +158,10 @@ def formationPrefix (before : List (Cut d)) (last : Cut d) : Bool := Id.run do
   if start.isEmpty || upper.isEmpty || lo == hi then return false
   let rest := upper.tail.dropWhile fun c => takesHeld c.act
   match rest with
-  | [] => return parent != some (name ++ " base")
+  | [] => return parent != some ("%" ++ name ++ " base")
   | [c] =>
     let .refPart x .. := c.act | return false
-    return x == name ++ " base" && parent == some x && !Formed.rooting c.act &&
+    return x == "%" ++ name ++ " base" && parent == some x && !Formed.rooting c.act &&
       c.st.roots == last.st.roots
   | _ => return false
 
@@ -779,7 +779,7 @@ def trial (src : String) (visits : Option (List RangeVisit) := none) : Except St
       let route := match c.act with
         | .formRange _ _ _ path _ (.interval _ _ _ parent) _ =>
           if parent.isSome then "parent" else s!"path {path.length}"
-        | .slice _ _ x .. => if x == ref ++ " base" then "projected" else "slice"
+        | .slice _ _ x .. => if x == "%" ++ ref ++ " base" then "projected" else "slice"
         | _ => "unexpected"
       kinds := kinds ++ [s!"{route} size {slots.length}"]
     if let .lengthOf name _ := c.act then
@@ -900,7 +900,7 @@ def sliceSnapshots (text : String) : Except String (List (String × Bool × Bool
   unless stops.isEmpty do throw s!"not taken: {stops}"
   let reports ← cuts.mapM fun c => do
     let .slice name _ ref .. := c.act | return none
-    if ref == name ++ " base" then return none
+    if ref == "%" ++ name ++ " base" then return none
     let some t := c.target? | throw "slice has no selected parent"
     let some ver := c.st.rootVer t.root | throw "slice has no current version"
     let current := contentValue c.memo ver
