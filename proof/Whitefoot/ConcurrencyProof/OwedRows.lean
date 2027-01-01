@@ -2,7 +2,7 @@ module
 
 public import Whitefoot.ConcurrencyProof.OwedPoints
 public import Whitefoot.SourceStarts
-public import Whitefoot.SourceRowsProof
+public import Whitefoot.SourceRowsProof.Operands
 public import Whitefoot.ConcurrencyProof.CalleeEntries
 public import Whitefoot.ConcurrencyProof.Owing
 

@@ -1,6 +1,6 @@
 import Whitefoot.PremiseFormsProof
 import Whitefoot.SourceCopies
-import Whitefoot.RowReasons
+import Whitefoot.RowReasons.Defs
 import Fixtures.SiteViews
 
 /-!

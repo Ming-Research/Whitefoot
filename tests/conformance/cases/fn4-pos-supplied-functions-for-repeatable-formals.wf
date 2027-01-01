@@ -1,0 +1,21 @@
+alias Instant = std::time::Instant;
+
+fn counted<fn count(map: &ConcurrentHashMap<u64>) -> count: u64 reads(map) repeatable>(map: &ConcurrentHashMap<u64>) -> result: u64 reads(map) repeatable {
+  return count(map: map);
+}
+
+fn compared<fn reached(deadline: Instant, instant: Instant) -> result: Bool pure repeatable>(first: Instant, second: Instant) -> result: Bool pure repeatable {
+  return reached(deadline: first, instant: second);
+}
+
+fn entries(map: &ConcurrentHashMap<u64>) -> result: u64 reads(map) repeatable {
+  return counted::<fn map_count::<u64>>(map: map);
+}
+
+fn after(first: Instant, second: Instant) -> result: Bool pure repeatable {
+  return compared::<fn std::time::instant_reached>(first: first, second: second);
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

@@ -23,11 +23,11 @@ open ClauseReads StateProof
 
 variable {σ : StateSetting}
 
-private theorem all_derived {derives : State σ → Obligation → Bool} {asked : Obligation → State σ}
-    {os : List Obligation} (ok : firstRefused derives asked os = []) :
-    ∀ o ∈ os, derives (asked o) o = true := by
-  unfold firstRefused at ok
-  cases found : os.find? (fun o => !derives (asked o) o) with
+private theorem all_derived {sig : EntrySig σ} {derives : State σ → Obligation → Bool}
+    {asked : Obligation → State σ} {os : List Obligation} (ok : firstExitRefused sig derives asked os = []) :
+    ExitDerived sig derives asked os := by
+  unfold firstExitRefused at ok
+  cases found : (ExitOccurrence.ofList os).find? (fun o => !o.derived sig derives asked) with
   | some o => rw [found] at ok; cases ok
   | none =>
     intro o ho
@@ -65,9 +65,9 @@ theorem checked_exit (accepts : R.Accepts src) (reads : R.Reads src) (hf : f ∈
     {x : ExitPoint (R.setting src)} (hx : x ∈ (R.symbolic src).exits) (fn : x.point.fn = f.name)
     {st : State (R.setting src)} (hs : R.stateAt src x.point = some st) (wf : st.WellFormed = true) :
     st.readsVal (st.canon x.value) = true ∧
-      ∀ o ∈ owedAtExit sig.contract x.info false (fun rt => ((R.setting src).variants info.resultTy).bind
-          (indexIn rt.variant)) ++ invariantsOwedAtExit info,
-        R.derives src (exitState sig st (st.canon x.value) o) o = true := by
+      ExitDerived sig (R.derives src) (exitState sig st (st.canon x.value))
+        (owedAtExit sig.contract x.info false (fun rt => ((R.setting src).variants info.resultTy).bind
+          (indexIn rt.variant)) ++ invariantsOwedAtExit info) := by
   obtain ⟨d, declared, -, ctx, ty⟩ := given
   rw [callee] at declared
   have judged := accepts.states

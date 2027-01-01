@@ -290,7 +290,8 @@ theorem staysOnStack {f : Frame SourcePt} {fs : List (Frame SourcePt)}
     rw [commits]
     exact ⟨after, ReplaySteps.found (n := u) run.lookup id strands, stays⟩
   have pushed : ∀ after S : Strand SourcePt, after.id = st.id →
-      u.strands = Strands.setL (m.strands ++ [S]) after → f.act ∈ Stack after → ∃ after, n.strand? st.id = some after ∧ f.act ∈ Stack after := by
+      u.strands = Strands.setL (m.strands ++ [S]) after → f.act ∈ Stack after →
+      ∃ after, n.strand? st.id = some after ∧ f.act ∈ Stack after := by
     intro after S id strands stays
     rw [commits]
     refine ⟨after, ?_, stays⟩

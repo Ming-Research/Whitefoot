@@ -2,7 +2,7 @@ module
 
 public import Whitefoot.ConcurrencyProof.OwedPoints
 public import Whitefoot.ReaderTexts
-public import Whitefoot.SourceRowsProof
+public import Whitefoot.SourceRowsProof.Operands
 
 /-!
 # The functions a source's calls enter

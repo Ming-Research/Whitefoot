@@ -153,11 +153,11 @@ theorem receives_test {w : Witness R} {permits : HostPermits} {env : Env}
 /-- The target chosen by the test already accounts for completion of a
 block. Any roots to leave belong to a later row, even for an empty arm. -/
 theorem test_edge {σ : StateSetting} {fn : SourceFn} {pt : SourcePt} {stmt : Tree}
-    {k : Nat} {target : Option Arrival} {q : Arrival} {acts : List (Act σ)} {c : SymCall σ}
+    {established : List String} {k : Nat} {target : Option Arrival} {q : Arrival} {acts : List (Act σ)} {c : SymCall σ}
     (stays : leavesAtomic fn.body pt.pos pt.pos (leavePhase k) = false)
-    (quiet : leavingRootsBy posInfo fn pt.pos pt.phase pt.pos (leavePhase k) [] = [])
-    (chosen : testTarget posInfo fn pt.pos pt.phase [] stmt k target = some q) :
-    ∃ e ∈ mkEdge fn pt [] k (testTarget posInfo fn pt.pos pt.phase [] stmt k target) acts (some c) [],
+    (quiet : leavingRootsBy posInfo fn pt.pos pt.phase pt.pos (leavePhase k) established = [])
+    (chosen : testTarget posInfo fn pt.pos pt.phase established stmt k target = some q) :
+    ∃ e ∈ mkEdge fn pt established k (testTarget posInfo fn pt.pos pt.phase established stmt k target) acts (some c) [],
       e.dst = { fn := pt.fn, pos := q.1.1, phase := q.1.2 } ∧ e.call = some c ∧ e.exit = none := by
   have fixed := target_through stays chosen
   have empty := target_quiet quiet chosen
@@ -213,7 +213,7 @@ theorem chosen_test {σ : StateSetting} {prm : RowParams} {sp : SourceStateParam
     {src : Source} {fn : SourceFn} {pt : SourcePt} {s0 cond : Tree}
     {rd : ActReads σ} {fuel : Nat} {dc : DeclaredCall σ} {truth : Bool} {q : Arrival}
     (phase : pt.phase = 0) (stands : stmtAt fn.body pt.pos = some s0)
-    (form : s0.stmt.prod = "if_stmt" ∨ (valueForm? s0.stmt).isSome = true)
+    (form : (s0.stmt.prod = "if_stmt" ∨ (valueForm? s0.stmt).isSome = true) ∨ s0.stmt.prod = "value_if")
     (kind : testKind? s0.stmt = some "if_stmt")
     (expr : ((valueForm? s0.stmt).getD s0.stmt).kids.find? (·.prod == "expr") = some cond)
     (decl : declaredCall? prm sp src fn.name cond = some dc) (inside : dc.endsRow = false)
@@ -226,19 +226,23 @@ theorem chosen_test {σ : StateSetting} {prm : RowParams} {sp : SourceStateParam
   obtain ⟨name, pos, ph, caller⟩ := pt
   obtain rfl : ph = 0 := phase
   obtain ⟨acts, info, ty, edges⟩ := test_edges kind expr decl inside some_
+  have quiet : ∀ k, leavingRootsBy posInfo fn pos 0 pos (leavePhase k) [] = [] := by
+    rcases form with usual | chained
+    · exact test_quiet stands usual
+    · exact choice_quiet stands (by simp [chained]) (by simp [chained])
   rw [edges]
   cases truth with
   | false =>
     let c : SymCall σ := { info, after := [.branch info.result false s!"{pos}.{0} {"false"}"], applies := dc.applies }
     obtain ⟨e, mem, dst, call, exit⟩ := test_edge (fn := fn) (pt := ⟨name, pos, 0, caller⟩) (k := 1)
       (stmt := s0.stmt) (target := testEdge fn.body pos s0.stmt (followingWith fn.body pos) 1)
-      (acts := acts) (c := c) (Formed.own_stays stands _) (test_quiet stands form 1) target
+      (acts := acts) (c := c) (Formed.own_stays stands _) (quiet 1) target
     exact ⟨e, List.mem_append.2 (.inr mem), dst, exit, c, call, ty, _, rfl⟩
   | true =>
     let c : SymCall σ := { info, after := [.branch info.result true s!"{pos}.{0} {"true"}"], applies := dc.applies }
     obtain ⟨e, mem, dst, call, exit⟩ := test_edge (fn := fn) (pt := ⟨name, pos, 0, caller⟩) (k := 0)
       (stmt := s0.stmt) (target := testEdge fn.body pos s0.stmt (followingWith fn.body pos) 0)
-      (acts := acts) (c := c) (Formed.own_stays stands _) (test_quiet stands form 0) target
+      (acts := acts) (c := c) (Formed.own_stays stands _) (quiet 0) target
     exact ⟨e, List.mem_append.2 (.inl mem), dst, exit, c, call, ty, _, rfl⟩
 
 open _root_.Kernel.DescribeProof.Formed (liveEdges edge_live call_route)
@@ -253,7 +257,7 @@ theorem live_test (accepts : R.Accepts src) (reads : R.Reads src)
     (phase : g.point.phase = 0)
     (edges : symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn g.point =
       stmtEdges (R.params src) (R.stateParams src) (R.source src) fn g.point s0.stmt rd fuel)
-    (form : s0.stmt.prod = "if_stmt" ∨ (valueForm? s0.stmt).isSome = true)
+    (form : (s0.stmt.prod = "if_stmt" ∨ (valueForm? s0.stmt).isSome = true) ∨ s0.stmt.prod = "value_if")
     (kind : testKind? s0.stmt = some "if_stmt")
     (expr : ((valueForm? s0.stmt).getD s0.stmt).kids.find? (·.prod == "expr") = some cond)
     (decl : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name cond = some dc)

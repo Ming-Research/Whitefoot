@@ -31,7 +31,7 @@ fn new_board() -> result: Board pure {
   return move board;
 }
 
-fn worth(slot: &Option<u64>) -> value: u64 reads(slot) {
+fn worth(slot: &Option<u64>) -> value: u64 reads(slot) repeatable {
   match slot^ {
     Some(value: seen) => {
       return seen^;
@@ -42,12 +42,12 @@ fn worth(slot: &Option<u64>) -> value: u64 reads(slot) {
   }
 }
 
-fn counted(count: &u64, stopped: &Bool) -> result: Bool reads(count), reads(stopped) {
+fn counted(count: &u64, stopped: &Bool) -> result: Bool reads(count), reads(stopped) repeatable {
   let enough = count^ >= 3_u64;
   return bor(enough, stopped^);
 }
 
-fn any(slot: &Option<u64>, count: &u64, stopped: &Bool) -> result: Bool reads(slot), reads(count), reads(stopped) {
+fn any(slot: &Option<u64>, count: &u64, stopped: &Bool) -> result: Bool reads(slot), reads(count), reads(stopped) repeatable {
   let found = worth(slot: slot);
   let made = found != 0_u64;
   let many = count^ >= 100_u64;

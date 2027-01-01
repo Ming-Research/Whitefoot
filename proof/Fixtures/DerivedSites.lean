@@ -353,7 +353,7 @@ def nested : Source :=
 no other member touches `s`, and the run is a site whatever is done with it. The
 read of `s` in `z` keeps the formation of `r` out of that run. -/
 def beside (inside other : List String) : Source :=
-  mainOf (["  let c = 0_u64;", "  let s = 1_u64;", "  let y = 0_u64;", "  let r = &s;", "  let z = r^;",
+  mainOf (["  let c = 0_u64;", "  let s = 1_u64;", "  let y = 0_u64;", "  let r = &s;", "  let z = r^ +wrap 4_u64;",
     "  if c == 0_u64 {"] ++ inside ++ ["  }"] ++ other)
 
 def addOne : String := "    set s = s +wrap 1_u64;"

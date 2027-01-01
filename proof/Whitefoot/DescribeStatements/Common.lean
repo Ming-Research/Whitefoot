@@ -568,7 +568,8 @@ did is in it, as of a row that returns what a call it makes in place gives, and
 the end of the activation's bindings, which its control makes next, is not.
 
 `last` says that the row was executed at `n`: at no later machine before the
-newest is the frame about to execute it. Other strands may step while it is, and
+newest is this same installation about to execute it. A later installation
+may have the identical frame after this one retires. Other strands may step while it is, and
 a row that reads a one-word cell can then return another value [SHARE-3]
 (`Fixtures/PreludeCalls.lean`). -/
 structure FrameReturns (R : Reader) (src : SourceProgram) (prior : List (Machine SourcePt)) (s : StrandId)
@@ -576,7 +577,8 @@ structure FrameReturns (R : Reader) (src : SourceProgram) (prior : List (Machine
     (rs : List Owned) (atEnd : Machine SourcePt) : Prop where
   before : (n :: later) <:+ prior
   ready : Ready n s h
-  last : ∀ n' later', (n' :: later') <:+ prior → later.length < later'.length → ¬ Ready n' s h
+  last : ∀ n' later', (n' :: later') <:+ prior → later.length < later'.length →
+    (FrameSlot.mk s under.frames.tail.length h.act).Through (n :: later) (n' :: later') → ¬ Ready n' s h
   running : n.strand? s = some under
   row : ∃ store events,
     execRow under.reach (Code.rowAt (R.code src) h.point h.act) n.store [] = .ok store events (.ret rs) ∧
@@ -1463,6 +1465,19 @@ def ComparedCallsApart (w : Witness R) (src : SourceProgram) (env : Env) (start 
     execRow st.reach (Code.rowAt (R.code src) fr.point fr.act) m.store [] = .ok store evs ctl →
     ctl.passed = some args →
     letI := R.bodyTypes src; ArgumentsApart (w.realization src) m fr fn i site callee args
+
+/-- At a host call there are no entry bindings. Use the path judgment
+at the executing frame, with the boundary looked up at this node. -/
+def ComparedHostPaths (w : Witness R) (src : SourceProgram) (env : Env) (start : EntryStart)
+    (received : start.Formed) (m : Machine SourcePt) : Prop :=
+  ∀ s st fr fn i f b site actual store events host args waits dest writes next,
+    RunningFrame (R.started src start received) env m s st fr →
+    AtNode (R.functions src) (w.realization src) fr.point fn i f b →
+    (b.node i).callSite? = some site →
+    boundaryOf (R.functions src) site.callee = some actual →
+    execRow st.reach (Code.rowAt (R.code src) fr.point fr.act) m.store [] =
+      .ok store events (.host host args waits dest writes next) →
+    letI := R.bodyTypes src; ComparedPathsApart (w.realization src) m fr fn i site actual
 
 /-- What an activation that a row entered finds at its first arrival, of the regions a
 caller compares: each position has one value in the entry's reading and in chapter 9's

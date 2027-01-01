@@ -3,6 +3,7 @@ module
 public import Whitefoot.DescribeProof.Expressions.HolderReads
 public import Whitefoot.DescribeProof.Forms.Walks
 public import Whitefoot.DescribeProof.History
+public import Whitefoot.RowActsStatements.Writes
 
 /-!
 # A row and its acts go through a read together (part L8, #2033)
@@ -160,6 +161,7 @@ structure RowAt (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (s : S
   stands : ∃ u, RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store row u acc ∧
     KeepsComplete u a.store ∧ (E → a.store = u)
   valid : ValidWith m s f.readAct acc st a
+  ordinary : (R.code src).preparationNames f.point = none
 
 /-- What the arrival's walk found, `x`, and what the row found at the same
 place, `y`. The two are one where either says enough of the other, or the
@@ -190,7 +192,7 @@ theorem RowAt.read (h : RunsAt w permits src env start received m) (tries : Atte
         (acc ++ [.access { kind := .read, place := p.redirectBy strand.reach.redirect } none]) st a := by
   obtain ⟨u, path, keeps, same⟩ := at_.stands
   obtain ⟨y, there, next⟩ := row_reads h tries ready found path
-  refine ⟨y, fun x here => alike_at keeps same there here, ⟨u, next, keeps, same⟩, ?_⟩
+  refine ⟨y, fun x here => alike_at keeps same there here, ⟨u, next, keeps, same⟩, ?_, at_.ordinary⟩
   refine (validWith_reads fun e mem => ?_).mpr at_.valid
   rw [List.mem_singleton] at mem
   subst mem

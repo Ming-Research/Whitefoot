@@ -94,7 +94,11 @@ theorem premises (h : DescribePremises w permits src env start received) (only :
       definitions := by
         intro _ _ _ _ _ _ f _ _ _ _ _ _ _ first
         cases (only.points f.point).symm.trans first }
-    ownership := { h.ownership with borrows := fun free => borrows_of (h.ownership.borrows free) }
+    ownership := { h.ownership with
+      origins := fun m xs ex limit =>
+        let origin := h.ownership.origins m xs ex limit
+        ⟨origin.row, origin.header⟩
+      borrows := fun free => borrows_of (h.ownership.borrows free) }
     calls := { h.calls with }
     contexts := { h.contexts with }
     rows := { h.rows with }
@@ -104,6 +108,12 @@ theorem premises (h : DescribePremises w permits src env start received) (only :
       refine ⟨tyOf, reading, ?_⟩
       intro p offset path t _ target
       cases (only.targets p.fn offset).symm.trans target
+    hostRead := {
+      declared := by
+        intro caller offset t target
+        cases (only.targets caller offset).symm.trans target
+      interpreted := fun _ _ _ _ _ _ run _ _ _ _ _ _ _ _ row =>
+        (only.host _ _ _ _ _ _ _ _ _ _ _ _ ⟨reaches_started.1 run.1, run.2⟩ row).elim }
     placed := { h.placed with }
     declarations := by
       intro caller offset t target

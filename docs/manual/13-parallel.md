@@ -26,10 +26,6 @@ fn mark(out: &[u64]) -> result: unit writes(out) {
   }
   return unit;
 }
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
 ```
 
 被拒：下标换成 `done`。`done == k` 靠前面每次迭代都给 `done` 加了一才成立，一次迭代自己证不出来，两次迭代的 `done` 就分不开。
@@ -49,10 +45,6 @@ fn mark(out: &[u64]) -> result: unit writes(out) {
     set done = done +wrap 1_u64;
   }
   return unit;
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
 }
 ```
 

@@ -1538,6 +1538,26 @@ theorem selectionHas {P : Ty → Prop} {inv : Inventory} {e : Modules.ExprW} {m 
   · cases eq
   · cases eq
 
+private theorem atomicValid {i scope} {hs : List Modules.HandleW}
+    (rules : Rules cx.inv P) (ext : Extends cx last) (locals : Valid P cx.locals)
+    (source : ∀ h ∈ hs, ExprSource P cx.sc cx.inv last (some i) (.atom (.borrow h.source))) :
+    Returns (atomicTy cx i scope hs) (Valid P) := by
+  induction hs with
+  | nil => rw [atomicTy]; exact returnsPure (fun _ h => nomatch h)
+  | cons h hs ih =>
+    rw [atomicTy]
+    refine returnsBind (expression rules ext locals (source h List.mem_cons_self)) fun m ok =>
+      returnsBind (ih fun a ha => source a (List.mem_cons_of_mem _ ha)) fun rest valid => ?_
+    split
+    · rename_i t eq
+      obtain ⟨n, rfl⟩ := atomicState_source eq
+      have state : P t := rules.first ok
+      refine returnsPure fun x hx => ?_
+      rcases List.mem_cons.mp hx with rfl | hx
+      · exact state
+      · exact valid x hx
+    · exact returnsPure valid
+
 set_option maxHeartbeats 1100000 in
 private theorem matchArms {i scope e arms}
     (rules : Rules cx.inv P) (ext : Extends cx last)
@@ -1562,7 +1582,7 @@ private theorem matchArms {i scope e arms}
         split
         · split
           · exact returnsAfter fun _ => returnsPure ok
-          · refine returnsYield (returnsLoop ok ?_)
+          · refine returnsAfter fun _ => returnsYield (returnsLoop ok ?_)
             rintro ⟨fld, b⟩ _ acc valid
             try dsimp only
             split
@@ -1674,6 +1694,10 @@ private theorem body (rules : Rules inv P) (h : Inputs P sc inv last) :
     case letDestr q bare bs rest src moved =>
       have source := h.destr i s mem q bare bs rest src moved k
       exact returnsBind (ifExtended fun ext => destructure (cx := cx) rules (ok ext) source)
+        fun _ valid => returnsPure ⟨rfl, rfl, rfl, added (cx := cx) ok valid⟩
+    case atomicS hs inner =>
+      exact returnsBind (ifExtended fun ext => atomicValid (cx := cx) rules ext (ok ext)
+        fun a ha => expressions _ (List.mem_map.mpr ⟨a, ha, rfl⟩) ext.context)
         fun _ valid => returnsPure ⟨rfl, rfl, rfl, added (cx := cx) ok valid⟩
     case matchS e arms =>
       exact returnsBind (ifExtended fun ext => matchArms (cx := cx) rules ext (ok ext)

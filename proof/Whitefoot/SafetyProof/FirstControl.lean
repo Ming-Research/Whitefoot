@@ -2,7 +2,7 @@ module
 
 public import Whitefoot.SafetyProof.FirstLaunch
 public import Whitefoot.OwnProofs.AtomicEnds
-public import Whitefoot.RowReasons
+public import Whitefoot.RowReasons.Sites
 
 @[expose] public section
 

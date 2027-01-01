@@ -173,6 +173,7 @@ theorem allWhole_event (c : Ctx Ty) (st : AState Ty) (k : Nat) (e : Ev Ty) :
     simp only [evAccesses]
     exact .append (.append (.of_reads (allReads_resolve _ _ _)) (.of_reads (allReads_resolve _ _ _)))
       (.cons wholeIn_placed (.cons wholeIn_placed (.cons wholeIn_placed (.cons wholeIn_placed .nil))))
+  | prepareRef _ => exact .of_reads (by intro sa h; obtain rfl := List.mem_singleton.mp h; rfl)
   | read p =>
     simp only [evAccesses]
     exact .append (.of_reads (allReads_resolve _ _ _)) (.of_reads fun _ h => valueRead_read h)

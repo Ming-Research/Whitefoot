@@ -210,10 +210,7 @@ def LastBound.usesHeader (e : LastBound) (key : String) : Bool :=
 /-- The names for which the last row writes a binding in the owner. -/
 def MemberAt.delivers (v : MemberAt) (own : ActId) (st : Store) (r : String) : Bool :=
   v.bound.contains r && (Place.binding own r).outsideCopies &&
-    (st.get? (Place.binding own r)).any fun h =>
-      !h.places.any fun p => match p.root with
-        | .binding a _ => a == own
-        | _ => false
+    (st.get? (Place.binding own r)).any fun h => !HandBack.departing own h
 
 /-- Whether a recorded target lies outside the member. `seen` lists the
 names declared outside it. A reference that the member keeps, and a binding

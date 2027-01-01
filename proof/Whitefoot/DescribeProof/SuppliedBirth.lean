@@ -209,7 +209,7 @@ theorem received_value (h : RunsAt w permits src env start received m)
     ⟨atStart.reaches, lib.run.began.2⟩
   obtain ⟨y, k, now, same, phase⟩ := until_create (A := w.realized src env start received)
     (first := g) (next := next) (walk := walk) (by rw [pt]; exact ⟨flow.distinct, flow.first, flow.after⟩)
-    began x prior m ex h.landed lib.within run.2.1 lib.stays
+    began x prior m ex h.landed lib.within run.2.1 lib.framed
   have owner : ∀ (i : StrandId) (u : Strand SourcePt) (j : Frame SourcePt),
       RunningFrame (R.started src start received) env m i u j → j.act.1 = i := by
     rintro i u j ⟨_, live, found, _, _, fs, stack⟩
