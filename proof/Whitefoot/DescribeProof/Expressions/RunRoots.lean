@@ -9,12 +9,12 @@ public import Whitefoot.DescribeProof.Expressions.RunTypes
 /-!
 # A run of the storage of an ordinary root, whole (#2272)
 
-`RunActsOf.of_root` is what the walk of a run asks of the acts that form it, where the run
-is taken of a place that no reference leads to. The walk found the place before the
-endpoints were evaluated, and the act that forms the run comes after them. The root still
-has its value there (`DividedRootsHeld`), so the path leads to the place found
-(`DirectAt`), from the same version. The upper endpoint is at most the length the storage
-has, by the judgment of the act itself.
+`RunActsOf.of_storage` is what the walk of a run asks of the act that forms it, where the run
+is taken of storage below an ordinary root. The walk found the place before the endpoints
+were evaluated, and the act comes after them. The root still has its value there
+(`DividedRootsHeld`), so the path leads to the place found (`storage_after`), from the same
+version. The upper endpoint is at most the length the storage has, by the judgment of the act
+itself. `RunActsOf.of_root` is this for a place that no reference leads to.
 -/
 
 @[expose] public section
@@ -36,13 +36,13 @@ theorem below_own {steps : List Tree} {path : SPath} (as_ : StepsAs steps path) 
     rw [first] <;> rfl
 
 /-- What the cut after a run's endpoints has of the storage at the end of `path` below the
-ordinary root `r`, where the walk found the base `h` of the run. -/
-structure DirectAt {σ : StateSetting} (act : ActId) (r : String) (path : SPath) (T : State σ) (a : ArrivalAt σ)
+ordinary root `r`, which is at `p0`, where the walk found the base `h` of the run. -/
+structure StorageAt {σ : StateSetting} (p0 : Place) (r : String) (path : SPath) (T : State σ) (a : ArrivalAt σ)
     (v : SValuation) (h : Held) (ver : String) (base t : σ.Ty) (w part : Owned) (more : Path) : Prop where
-  found : h = .ref ⟨(Place.binding act r).root, (Place.binding act r).path ++ more⟩ []
+  found : h = .ref ⟨p0.root, p0.path ++ more⟩ []
   own : T.formal? r = none
-  placed : v.place r = some (Place.binding act r)
-  here : ownedAt a.store (Place.binding act r) = some w
+  placed : v.place r = some p0
+  here : ownedAt a.store p0 = some w
   version : T.rootVer r = some ver
   type : T.tyOf ver = some base
   walk : walkPath σ (offsetAt σ T v) w base path = some (more, t)
@@ -51,11 +51,11 @@ structure DirectAt {σ : StateSetting} (act : ActId) (r : String) (path : SPath)
   offsets : ∀ y ∈ SPath.subscripts path, OffsetTyped T v y
 
 /-- Its path leads to the place found. -/
-theorem DirectAt.leads {σ : StateSetting} {act : ActId} {r : String} {path : SPath} {T : State σ} {a : ArrivalAt σ}
+theorem StorageAt.leads {σ : StateSetting} {p0 : Place} {r : String} {path : SPath} {T : State σ} {a : ArrivalAt σ}
     {v : SValuation} {h : Held} {ver : String} {base t : σ.Ty} {w part : Owned} {more : Path}
-    (at_ : DirectAt act r path T a v h ver base t w part more) :
-    ∀ ver', T.rootVer r = some ver' → runBase σ T v a ver' (Place.binding act r) (.ref (Place.binding act r) [])
-      (path.canonical T.canon) = some ⟨(Place.binding act r).root, (Place.binding act r).path ++ more⟩ := by
+    (at_ : StorageAt p0 r path T a v h ver base t w part more) :
+    ∀ ver', T.rootVer r = some ver' → runBase σ T v a ver' p0 (.ref p0 []) (path.canonical T.canon) =
+      some ⟨p0.root, p0.path ++ more⟩ := by
   intro ver' version
   obtain rfl := Option.some.inj (at_.version.symm.trans version)
   have walk : walkPath σ (contentIndex (evalAll σ v T)) w base (path.canonical T.canon) = some (more, t) := by
@@ -70,6 +70,60 @@ theorem DirectAt.leads {σ : StateSetting} {act : ActId} {r : String} {path : SP
     rfl
   · rw [ite_eq_right bare, at_.type, Option.bind_some]
     exact selected_of_walk at_.here walk
+
+/-- The storage the walk found below an ordinary root is there after the acts of operands,
+where the root still has its value. -/
+theorem storage_after {act : ActId} {σ : StateSetting} (laws : StateLaws σ) {prm : RowParams} {source : Source}
+    {S T : State σ} {a c : ArrivalAt σ} {u v : SValuation} (after : AfterTaken act S T a.store c.store u v)
+    {r : String} (formals : T.formal? r = S.formal? r) (own : S.formal? r = none) {p0 : Place}
+    (place : u.place r = some p0) {w : Owned} (here : ownedAt c.store p0 = some w) {ver : String} {base : σ.Ty}
+    (version : S.rootVer r = some ver) (type : S.tyOf ver = some base) (typed : σ.typed w base = true)
+    {steps : List Tree} {path : SPath} (selects : StepsSelected prm source σ base steps)
+    (leads : (pathTy σ base path).isSome = true) (holds : StepsHold σ (offsetAt σ S u) w base path) {more : Path}
+    (row : RowLeads prm source (offsetAt σ S u) w steps path more)
+    (offsets : ∀ y ∈ SPath.subscripts path, OffsetTyped S u y) :
+    ∃ t part, StorageAt p0 r path T c v (.ref ⟨p0.root, p0.path ++ more⟩ []) ver base t w part more := by
+  -- The root has the version that it had where the place was found.
+  have same : T.rootVer r = S.rootVer r := by
+    rcases after.roots r with same | ⟨gone, _, at_⟩
+    · exact same
+    · obtain rfl := Option.some.inj (place.symm.trans at_)
+      have some_ := owned_root here
+      rw [gone] at some_
+      cases some_
+  obtain ⟨t, part, walk, there, typed⟩ := selects.walk laws typed row leads holds
+  have known : ∀ y ∈ SPath.subscripts path, ∃ ty, S.tyOf (S.canon y) = some ty := fun y mem => by
+    obtain ⟨_, content, _⟩ := offsets y mem
+    exact tyOf_of_node (node_of_content content)
+  have index : ∀ y ∈ SPath.subscripts path, offsetAt σ T v y = offsetAt σ S u y := by
+    intro y mem
+    obtain ⟨ty, typed⟩ := known y mem
+    unfold offsetAt
+    rw [after.carried.names y (RootTypes.known_of_ty typed)]
+    exact after.carried.index (has_of_tyOf typed)
+  refine ⟨t, part, {
+    found := rfl
+    own := formals.trans own
+    placed := by
+      rw [after.carried.place]
+      exact place
+    here
+    version := same.trans version
+    type := (after.carried.type (after.carried.version version)).trans type
+    walk := (walkPath_congr w base path index).trans walk
+    there
+    typed
+    offsets := fun y mem => ?_ }⟩
+  obtain ⟨z, content, valued⟩ := offsets y mem
+  obtain ⟨ty, typedY⟩ := known y mem
+  have names := after.carried.names y (RootTypes.known_of_ty typedY)
+  have has_ := has_of_tyOf typedY
+  refine ⟨z, ?_, fun h' t' content' type' => ?_⟩
+  · rw [names, after.carried.content has_]
+    exact content
+  · rw [names, after.carried.content has_] at content'
+    rw [names, after.carried.type has_] at type'
+    exact valued h' t' content' type'
 
 variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
   {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt} {Q : Type} {E : Prop}
@@ -93,7 +147,8 @@ theorem direct_at (given : OperandPremises env start received m prior s f K fn r
     (use : ∃ act ∈ later, act.place? = some ⟨.root r, at_.path⟩) {v : SValuation} (holds : out v)
     (covers : CoversUnder (R.setting src) ((st.applyAll bs).applyAll rest) c v)
     (there : ∃ p w, v.place r = some p ∧ ownedAt c.store p = some w) :
-    ∃ ver base t w part more, DirectAt f.readAct r at_.path ((st.applyAll bs).applyAll rest) c v h ver base t w part more := by
+    ∃ ver base t w part more, StorageAt (Place.binding f.readAct r) r at_.path ((st.applyAll bs).applyAll rest) c v h ver
+      base t w part more := by
   obtain ⟨_, _, prem⟩ := given.premises
   obtain ⟨_, _, listed⟩ := given.reads
   have rootless0 : Formed.Rootless bs := (Formed.walks_rootless rd fuel).place _ _ _ found
@@ -168,42 +223,115 @@ theorem direct_at (given : OperandPremises env start received m prior s f K fn r
       exact says
     · rw [direct] at goes
       cases goes
-  obtain ⟨t, part, walk, there, typed⟩ := B.selects.walk prem.laws B.typed (row w (ownedAt_get B.here)) B.leads B.holds
-  have known : ∀ y ∈ SPath.subscripts at_.path, ∃ ty, (st.applyAll bs).tyOf ((st.applyAll bs).canon y) = some ty :=
-    fun y mem => by
-      obtain ⟨_, content, _⟩ := offsets y mem
+  obtain ⟨t, part, A⟩ := storage_after prem.laws after (formals r) own (by rw [← after.carried.place]; exact place) here
+    B.version B.type B.typed B.selects B.leads B.holds (row w (ownedAt_get B.here)) offsets
+  rw [is]
+  unfold KeyedPlace.borrowed
+  rw [place_, keys]
+  exact ⟨ver, baseTy, t, w, part, more, A⟩
+
+/-- The act that forms a run of storage below an ordinary root is taken, and forms the run
+the row makes, where the cut before it has the storage the walk found. -/
+theorem RunActsOf.of_storage (given : OperandPremises env start received m prior s f K fn rd q written) {h : Held}
+    {name lo hi root : String} {fuel : Nat} {run : RunBorrow} {e : Tree} {mode : RangeMode}
+    {bs ls us later : List (Act (R.setting src))} {at1 : PlaceAt} {ty : (R.setting src).Ty} {made : RunSource}
+    (parts : RunActsOf rd name fuel run e bs at1 ls lo us hi ty made [.formRange name (name ++ " length") root at1.path ty
+      (.interval mode lo hi none) (.sub (.name hi) (.name lo))])
+    (is : e.prod = "expr") (borrowed : borrowedRun e = some run)
+    (mem : (q, written e) ∈ typedExprs fn) (origin : RowOrigin R src f fn rd q written e) {x : Tok} {steps : List Tree}
+    (kids : run.base.kids = .node "pbase" [.leaf x] :: steps) {into : Bool} (as_ : RootTypes.Below steps into at1.path)
+    {T : State (R.setting src)} {c : ArrivalAt (R.setting src)} {out : SValuation → Prop}
+    (edgeT : Kernel.OnEdge R src m prior s f ([.formRange name (name ++ " length") root at1.path ty
+      (.interval mode lo hi none) (.sub (.name hi) (.name lo))] ++ later) T c out)
+    (placedT : NamesPlaced rd.names f.readAct T c out)
+    (starts : ∀ (B : String → Option (R.setting src).Ty) ver base, RootTypes.Rooted rd B T → T.rootVer root = some ver →
+      T.tyOf ver = some base → startTy (B x.text) into = some base)
+    {z u : Int} {tl tu : (R.setting src).Ty} (words : RunEnds T c out lo hi z u tl tu)
+    (input : ∃ v, out v ∧ CoversUnder (R.setting src) T c v)
+    (at_ : ∀ v, out v → CoversUnder (R.setting src) T c v →
+      ∃ p0 ver base t w part more, StorageAt p0 root at1.path T c v h ver base t w part more)
+    {baseTy : (R.setting src).Ty} {tc : TypeCells (R.setting src).Ty}
+    (exprTy : rd.exprTy (.node "expr" [.node "atom" [run.base]]) = some baseTy)
+    (cells : (R.setting src).rangeCells = some tc) (kind : tc.rangeKind baseTy = some mode) :
+    NamedOf T [.formRange name (name ++ " length") root at1.path ty (.interval mode lo hi none)
+        (.sub (.name hi) (.name lo))] lo hi c out h ∧
+      ∀ r, z.toNat ≤ u.toNat → RunMade ((R.params src).subscript (R.source src) run.step) c.store z u h r →
+        RunFormed T [.formRange name (name ++ " length") root at1.path ty (.interval mode lo hi none)
+          (.sub (.name hi) (.name lo))] name r c out := by
+  obtain ⟨_, _, prem⟩ := given.premises
+  obtain ⟨_, _, listed⟩ := given.reads
+  have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some given.fn_
+  obtain ⟨v0, holds0, covers0⟩ := input
+  obtain ⟨p0, ver, base0, t, w, part, more, A⟩ := at_ v0 holds0 covers0
+  refine ⟨⟨[], _, none, c, out, rfl, rfl, fun _ mem => (by cases mem), .nil _ _ _, fun rb es keys bad => ?_⟩,
+    fun result order step => ?_⟩
+  · rw [A.found] at bad
+    cases bad
+  -- The types.
+  obtain ⟨wellT, formedT⟩ := edgeT.formed prem.accepts prem.reads prem.laws
+  have one := (RootTypes.formed_cons formedT).1
+  obtain ⟨mv, atoms, back, types, _⟩ := reading_written prem.reads hf listed
+  obtain ⟨target, el, refers, elements, ordinary⟩ := run_referent prem.reads hf atoms is borrowed
+    (by rw [← back]; exact mem) ((types e).symm.trans parts.type)
+  have leads := Writes.walk_type A.walk
+  have type : T.versionType root at1.path = some t := (versionType_at wellT A.version A.type at1.path).trans leads
+  obtain ⟨t', type', element⟩ := formed_elements prem.laws one refers elements
+  obtain rfl := Option.some.inj (type.symm.trans type')
+  obtain ⟨sameTy, cell⟩ := edgeT.run_base_types prem.accepts prem.reads prem.laws given.fn_ listed is borrowed mem origin
+    kids as_ (fun B rooted => starts B ver base0 rooted A.version A.type) leads exprTy cells kind
+  subst sameTy
+  -- The storage, with its length.
+  obtain ⟨least, ordered, counted⟩ := words.count prem.reads prem.laws ⟨v0, holds0, covers0⟩ order step
+  have stored : c.store.get? ⟨p0.root, p0.path ++ more⟩ = some (.owned part) := get_part (ownedAt_get A.here) A.there
+  have judged := root_interval_judged prem.accepts edgeT
+  have cut : JudgedCut R src m prior s f rd [] (.formRange name (name ++ " length") root at1.path ty
+      (.interval mode lo hi none) (.sub (.name hi) (.name lo)) :: later) T c out T c out (.root root) at1.path T [] c out := {
+    is := rfl
+    edge := edgeT
+    taken := .nil _ _ _
+    empties := .nil
+    known := fun y mem => by
+      obtain ⟨_, content, _⟩ := A.offsets y mem
       exact tyOf_of_node (node_of_content content)
-  have index : ∀ y ∈ SPath.subscripts at_.path, offsetAt (R.setting src) ((st.applyAll bs).applyAll rest) v y =
-      offsetAt (R.setting src) (st.applyAll bs) u y := by
-    intro y mem
-    obtain ⟨ty, typed⟩ := known y mem
-    unfold offsetAt
-    rw [after.carried.names y (RootTypes.known_of_ty typed)]
-    exact after.carried.index (has_of_tyOf typed)
-  refine ⟨ver, baseTy, t, w, part, more, {
-    found := ?_
-    own := (formals r).trans own
-    placed := place
-    here
-    version := same.trans B.version
-    type := (after.carried.type (after.carried.version B.version)).trans B.type
-    walk := (walkPath_congr w baseTy at_.path index).trans walk
-    there
-    typed
-    offsets := fun y mem => ?_ }⟩
-  · rw [is]
-    unfold KeyedPlace.borrowed
-    rw [place_, keys]
-  · obtain ⟨z, content, valued⟩ := offsets y mem
-    obtain ⟨ty, typedY⟩ := known y mem
-    have names := after.carried.names y (RootTypes.known_of_ty typedY)
-    have has_ := has_of_tyOf typedY
-    refine ⟨z, ?_, fun h' t' content' type' => ?_⟩
-    · rw [names, after.carried.content has_]
-      exact content
-    · rw [names, after.carried.content has_] at content'
-      rw [names, after.carried.type has_] at type'
-      exact valued h' t' content' type'
+    own := fun _ bad => by cases bad
+    use := ⟨[], _, later, [], rfl, by rw [List.append_nil]; rfl⟩ }
+  obtain ⟨v1, holds1, covers1, folds, _, _, long⟩ :=
+    own_judged given cut placedT A.own holds0 covers0 A.placed A.here A.version A.type A.walk A.there
+  obtain ⟨_, lengthAt, _⟩ := interval_upper_asked judged
+  obtain ⟨whole, long⟩ := long (by rw [lengthAt]; rfl)
+  obtain ⟨_, upper, upperTyped⟩ := words.values v1 holds1 covers1
+  have storage : Storage tc c.store ⟨p0.root, p0.path ++ more⟩ baseTy el mode u part :=
+    Storage.of_judged prem.laws prem.sound folds judged ⟨upper, tu, words.upper, upperTyped⟩ kind element stored A.typed rfl
+      whole fun n => long n A.typed
+  have placeC : c.place root = some p0 := by
+    rw [← covers0.2.1]
+    exact A.placed
+  have from_ : rootSource T c root = some (.ref p0 []) := by
+    unfold rootSource
+    rw [A.own]
+    dsimp only
+    rw [placeC]
+    rfl
+  have made' : RunMade (some (tc.subscript baseTy)) c.store z u
+      (.ref ⟨p0.root, p0.path ++ more⟩ (Held.ref p0 []).selectors) result := by
+    rw [A.found] at step
+    obtain ⟨sub, h', c', isSub, rest⟩ := step
+    obtain rfl := cell sub isSub
+    exact ⟨_, h', c', rfl, rest⟩
+  exact RunForm.finish parts.forms (pre := []) rfl (.nil _ _ _)
+    (root_run prem.laws wellT cells one refers elements ordinary type storage placeC from_ least ordered made' counted
+      (fun v holds covers => by
+        obtain ⟨_, _, _, _, _, _, _, B⟩ := at_ v holds covers
+        exact counted_offsets prem.laws prem.reads.lengths B.offsets)
+      (fun _ _ _ => ordinary_run_version A.own at1.path result)
+      fun v holds covers => by
+        obtain ⟨p1, _, _, _, _, _, _, B⟩ := at_ v holds covers
+        obtain rfl : p0 = p1 := Option.some.inj (placeC.symm.trans (by rw [← covers.2.1]; exact B.placed))
+        have same := B.found.symm.trans A.found
+        injection same with same _
+        refine ⟨⟨(words.values v holds covers).1.1, (words.values v holds covers).2.1⟩, fun ver' version' => ?_⟩
+        rw [← same]
+        exact B.leads ver' version')
 
 /-- The acts that form a run of a place no reference leads to are taken, and form the run
 the row makes. -/
@@ -232,7 +360,6 @@ theorem RunActsOf.of_root (given : OperandPremises env start received m prior s 
         RunFormed ((st.applyAll bs).applyAll (ls ++ us)) form name r c out := by
   obtain ⟨_, _, prem⟩ := given.premises
   obtain ⟨_, _, listed⟩ := given.reads
-  have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some given.fn_
   obtain ⟨_, walked⟩ := base_walked given is borrowed mem origin
   have empties : EmptiesAll rd.names (ls ++ us) := fun act inside => (List.mem_append.1 inside).elim
     ((operands_empty rd fuel).atom _ _ _ parts.lower act) ((operands_empty rd fuel).atom _ _ _ parts.upper act)
@@ -281,7 +408,7 @@ theorem RunActsOf.of_root (given : OperandPremises env start received m prior s 
   have placedT := (placed.after base rootless0).after ends fun act mem => (empties act mem).1
   obtain ⟨tl, tu, words⟩ := ends_at_cut given is borrowed mem parts.lower parts.upper edge stand
   have at_ : ∀ v, out v → CoversUnder (R.setting src) ((st.applyAll bs).applyAll (ls ++ us)) c v →
-      ∃ ver base t w part more, DirectAt f.readAct root at1.path ((st.applyAll bs).applyAll (ls ++ us)) c v h ver base t w
+      ∃ p0 ver base t w part more, StorageAt p0 root at1.path ((st.applyAll bs).applyAll (ls ++ us)) c v h ver base t w
         part more := by
     intro v holds covers
     obtain ⟨_, row⟩ := row
@@ -289,82 +416,9 @@ theorem RunActsOf.of_root (given : OperandPremises env start received m prior s 
     have one := (RootTypes.formed_cons (edgeT.formed prem.accepts prem.reads prem.laws).2).1
     obtain ⟨_, type⟩ := Option.isSome_iff_exists.1 (place_captured rfl one).1
     obtain ⟨_, _, version, _⟩ := versionType_spec type
-    exact direct_at given measured settles walked parts.base edge placed base ends empties of_ says direct known
-      (by rw [version]; rfl) ⟨_, List.mem_cons_self, rfl⟩ holds covers (divided row formals v holds covers)
-  obtain ⟨v0, holds0, covers0⟩ := input
-  obtain ⟨ver, base0, t, w, part, more, A⟩ := at_ v0 holds0 covers0
-  obtain ⟨T, eqT⟩ : ∃ T, T = (st.applyAll bs).applyAll (ls ++ us) := ⟨_, rfl⟩
-  rw [← eqT] at edgeT placedT words at_ covers0 A ⊢
-  refine ⟨⟨[], _, none, c, out, rfl, rfl, fun _ mem => (by cases mem), .nil _ _ _, fun rb es keys bad => ?_⟩,
-    fun result order step => ?_⟩
-  · rw [A.found] at bad
-    cases bad
-  -- The types.
-  obtain ⟨wellT, formedT⟩ := edgeT.formed prem.accepts prem.reads prem.laws
-  have one := (RootTypes.formed_cons formedT).1
-  obtain ⟨mv, atoms, back, types, _⟩ := reading_written prem.reads hf listed
-  obtain ⟨target, el, refers, elements, ordinary⟩ := run_referent prem.reads hf atoms is borrowed
-    (by rw [← back]; exact mem) ((types e).symm.trans parts.type)
-  have leads := Writes.walk_type A.walk
-  have type : T.versionType root at1.path = some t := (versionType_at wellT A.version A.type at1.path).trans leads
-  obtain ⟨t', type', element⟩ := formed_elements prem.laws one refers elements
-  obtain rfl := Option.some.inj (type.symm.trans type')
-  obtain ⟨sameTy, cell⟩ := edgeT.run_base_types prem.accepts prem.reads prem.laws given.fn_ listed is borrowed mem origin
-    kids scope as_ A.version A.type leads exprTy cells kind
-  subst sameTy
-  -- The storage, with its length.
-  obtain ⟨least, ordered, counted⟩ := words.count prem.reads prem.laws ⟨v0, holds0, covers0⟩ order step
-  have stored : c.store.get? ⟨(Place.binding f.readAct root).root, (Place.binding f.readAct root).path ++ more⟩ =
-      some (.owned part) := get_part (ownedAt_get A.here) A.there
-  have judged := root_interval_judged prem.accepts edgeT
-  have cut : JudgedCut R src m prior s f rd [] (.formRange name (name ++ " length") root at1.path ty
-      (.interval mode lo hi none) (.sub (.name hi) (.name lo)) :: later) T c out T c out (.root root) at1.path T [] c out := {
-    is := rfl
-    edge := edgeT
-    taken := .nil _ _ _
-    empties := .nil
-    known := fun y mem => by
-      obtain ⟨_, content, _⟩ := A.offsets y mem
-      exact tyOf_of_node (node_of_content content)
-    own := fun _ bad => by cases bad
-    use := ⟨[], _, later, [], rfl, by rw [List.append_nil]; rfl⟩ }
-  obtain ⟨v1, holds1, covers1, folds, _, _, long⟩ :=
-    own_judged given cut placedT A.own holds0 covers0 A.placed A.here A.version A.type A.walk A.there
-  obtain ⟨_, lengthAt, _⟩ := interval_upper_asked judged
-  obtain ⟨whole, long⟩ := long (by rw [lengthAt]; rfl)
-  obtain ⟨_, upper, upperTyped⟩ := words.values v1 holds1 covers1
-  have storage : Storage tc c.store ⟨(Place.binding f.readAct root).root, (Place.binding f.readAct root).path ++ more⟩
-      baseTy el mode u part :=
-    Storage.of_judged prem.laws prem.sound folds judged ⟨upper, tu, words.upper, upperTyped⟩ kind element stored A.typed rfl
-      whole fun n => long n A.typed
-  have placeC : c.place root = some (Place.binding f.readAct root) := by
-    rw [← covers0.2.1]
-    exact A.placed
-  have from_ : rootSource T c root = some (.ref (Place.binding f.readAct root) []) := by
-    unfold rootSource
-    rw [A.own]
-    dsimp only
-    rw [placeC]
-    rfl
-  have made' : RunMade (some (tc.subscript baseTy)) c.store z u
-      (.ref ⟨(Place.binding f.readAct root).root, (Place.binding f.readAct root).path ++ more⟩
-        (Held.ref (Place.binding f.readAct root) []).selectors) result := by
-    rw [A.found] at step
-    obtain ⟨sub, h', c', isSub, rest⟩ := step
-    obtain rfl := cell sub isSub
-    exact ⟨_, h', c', rfl, rest⟩
-  exact RunForm.finish parts.forms (pre := []) rfl (.nil _ _ _)
-    (root_run prem.laws wellT cells one refers elements ordinary type storage placeC from_ least ordered made' counted
-      (fun v holds covers => by
-        obtain ⟨_, _, _, _, _, _, B⟩ := at_ v holds covers
-        exact counted_offsets prem.laws prem.reads.lengths B.offsets)
-      (fun _ _ _ => ordinary_run_version A.own at1.path result)
-      fun v holds covers => by
-        obtain ⟨_, _, _, _, _, _, B⟩ := at_ v holds covers
-        have same := B.found.symm.trans A.found
-        injection same with same _
-        refine ⟨⟨(words.values v holds covers).1.1, (words.values v holds covers).2.1⟩, fun ver' version' => ?_⟩
-        rw [← same]
-        exact B.leads ver' version')
+    exact ⟨_, direct_at given measured settles walked parts.base edge placed base ends empties of_ says direct known
+      (by rw [version]; rfl) ⟨_, List.mem_cons_self, rfl⟩ holds covers (divided row formals v holds covers)⟩
+  exact parts.of_storage given is borrowed mem origin kids (into := false) ⟨(reached_own as_).1, as_⟩ edgeT placedT
+    (fun _ _ _ rooted version type => (rooted _ _ scope).1 _ (rootTyOf_some version type)) words input at_ exprTy cells kind
 
 end Kernel.DescribeProof

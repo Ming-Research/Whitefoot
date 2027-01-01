@@ -177,6 +177,7 @@ def RunCut (K : Walking (R.setting src) Q f.readAct E) (rd : ActReads (R.setting
   ∀ h c0 out0 z u c out row evs, ActsTaken (R.setting src) st bs b c0 held out0 →
     (∀ v, out0 v → CoversUnder (R.setting src) (st.applyAll bs) c0 v →
       BaseSays (R.params src) (R.source src) f.readAct q above (st.applyAll bs) c0 v h) →
+    (∃ row0 evs0, K.Stands row0 evs0 (st.applyAll bs) c0) →
     ActsTaken (R.setting src) (st.applyAll bs) (ls ++ us) c0 c out0 out →
     K.Edge (form ++ later) ((st.applyAll bs).applyAll (ls ++ us)) c out →
     K.Stands row evs ((st.applyAll bs).applyAll (ls ++ us)) c →
@@ -434,7 +435,7 @@ theorem place_taken (given : OperandPremises env start received m prior s f K fn
         refine formed_run given lower upper parts.lower parts.upper parts.forms.rootless
           (V := fun run' k => withElement (R.params src) (R.source src) f.readAct rd.names left run' rest k) edge1 placed1
           stands0 (fun z u c out row evs taken edge2 stands2 stand =>
-            cut h c0 out0 z u c out row evs taken0 value0 taken edge2 stands2 stand) ?_
+            cut h c0 out0 z u c out row evs taken0 value0 ⟨_, _, stands0⟩ taken edge2 stands2 stand) ?_
         rintro evs1 _ c out taken1 ⟨rb, es, rfl⟩ named edge2 stands2
         have rootless1 : Formed.Rootless ((ls ++ us) ++ form) :=
           Formed.rootless_append (Formed.rootless_append ((Formed.walks_rootless rd fuel').atom _ _ _ parts.lower)
@@ -530,7 +531,7 @@ theorem run_taken (given : OperandPremises env start received m prior s f K fn r
     obtain ⟨lower, upper⟩ := ends_atoms (fuel := left) given atoms small is borrowed mem origin
     refine formed_run given lower upper parts.lower parts.upper parts.forms.rootless
       (V := fun r k => k r) edge1 placed1 stands0 (fun z u c out row evs taken edge2 stands2 stand =>
-        needs.cut above of_ h c0 out0 z u c out row evs taken0 value0 taken edge2 stands2 stand) ?_
+        needs.cut above of_ h c0 out0 z u c out row evs taken0 value0 ⟨_, _, stands0⟩ taken edge2 stands2 stand) ?_
     intro evs1 r c out taken1 range named edge2 stands2
     exact .here (x := r) (y := r) stands2 rfl (.nil _ _ _) rfl fun v holds covers =>
       ⟨range.imp fun _ => Exists.imp fun _ is_ => ⟨_, is_⟩, named v holds covers⟩

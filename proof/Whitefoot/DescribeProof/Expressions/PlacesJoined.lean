@@ -116,6 +116,7 @@ structure CutFacts : Prop where
     (above = run.base.kids.drop 1 ∨ above = reachedSteps (run.base.kids.drop 1)) →
     (∀ v, out0 v → CoversUnder (R.setting src) (st.applyAll bs) c0 v →
       BaseSays (R.params src) (R.source src) f.readAct at1 above (st.applyAll bs) c0 v h) →
+    (∃ recorded, InRow R src m prior s f recorded ((ls ++ us) ++ (form ++ later)) (st.applyAll bs) c0 out0) →
     ActsTaken (R.setting src) (st.applyAll bs) (ls ++ us) c0 c out0 out →
     (∃ recorded, InRow R src m prior s f recorded (form ++ later) ((st.applyAll bs).applyAll (ls ++ us)) c out) →
     EndsStand rd run lo hi z u ((st.applyAll bs).applyAll (ls ++ us)) c out →
@@ -310,12 +311,13 @@ theorem runCut_of (given : OperandPremises env start received m prior s f K fn r
     (edge : K.Edge (bs ++ ((ls ++ us) ++ (form ++ later))) st b held) (placed : NamesPlaced rd.names f.readAct st b held)
     {above : List Tree} (of_ : above = run.base.kids.drop 1 ∨ above = reachedSteps (run.base.kids.drop 1)) :
     RunCut K rd name run above at1 bs ls lo us hi form later st b held := by
-  intro h c0 out0 z u c out row evs taken0 says taken edge2 stands stand
+  rintro h c0 out0 z u c out row evs taken0 says ⟨row0, evs0, stands0⟩ taken edge2 stands stand
   -- A continuation can start with an independent constraint. Without
   -- a covered input the walk needs no identification of a parent.
   by_cases input : ∃ v, out v ∧ CoversUnder (R.setting src) ((st.applyAll bs).applyAll (ls ++ us)) c v
-  · obtain ⟨named, formed⟩ := facts.runs parts borrowed mem origin is (given.edge edge) placed taken0 of_ says taken
-      (given.inRow edge2 stands) stand input
+  · have rootless : Formed.Rootless bs := (Formed.walks_rootless rd fuel).place _ _ _ parts.base
+    obtain ⟨named, formed⟩ := facts.runs parts borrowed mem origin is (given.edge edge) placed taken0 of_ says
+      (given.inRow (K.edge_after rootless edge taken0) stands0) taken (given.inRow edge2 stands) stand input
     exact asks_of_named given is borrowed mem parts.lower parts.upper edge stand named formed
   · exact parts.forms.uncovered input _ h z u
 

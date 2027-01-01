@@ -252,7 +252,9 @@ def RunTargets : Prop :=
 
 /-- The acts that form a run of storage name what the run is taken of and the run made, after
 its base and its endpoints (#2272). Of a run that a reference holds this is proved
-(`RunActsOf.of_run`), and of a place reached with no reference (`RunActsOf.of_root`). -/
+(`RunActsOf.of_run`), of a place reached with no reference (`RunActsOf.of_root`), and of one
+that a reference leads to where the acts know it below an ordinary root
+(`RunActsOf.of_known`). -/
 def RunsNamed : Prop :=
   ∀ {name fuel run e bs at1 ls lo us hi ty made form later st b c0 c held out0 out above h z u},
     RunActsOf rd name fuel run e bs at1 ls lo us hi ty made form → borrowedRun e = some run →
@@ -262,11 +264,13 @@ def RunsNamed : Prop :=
     (above = run.base.kids.drop 1 ∨ above = reachedSteps (run.base.kids.drop 1)) →
     (∀ v, out0 v → CoversUnder (R.setting src) (st.applyAll bs) c0 v →
       BaseSays (R.params src) (R.source src) f.readAct at1 above (st.applyAll bs) c0 v h) →
+    (∃ recorded, InRow R src m prior s f recorded ((ls ++ us) ++ (form ++ later)) (st.applyAll bs) c0 out0) →
     ActsTaken (R.setting src) (st.applyAll bs) (ls ++ us) c0 c out0 out →
     (∃ recorded, InRow R src m prior s f recorded (form ++ later) ((st.applyAll bs).applyAll (ls ++ us)) c out) →
     EndsStand rd run lo hi z u ((st.applyAll bs).applyAll (ls ++ us)) c out →
     (∃ v, out v ∧ CoversUnder (R.setting src) ((st.applyAll bs).applyAll (ls ++ us)) c v) →
     (∀ rb es ks, h ≠ .range rb es ks) → at1.through ≠ none →
+    ¬ (made.parent = none ∧ ∃ r, at1.root = some r ∧ ((st.applyAll bs).applyAll (ls ++ us)).formal? r = none) →
     NamedOf ((st.applyAll bs).applyAll (ls ++ us)) form lo hi c out h ∧
       ∀ r, z.toNat ≤ u.toNat → RunMade ((R.params src).subscript (R.source src) run.step) c.store z u h r →
         RunFormed ((st.applyAll bs).applyAll (ls ++ us)) form name r c out

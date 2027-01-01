@@ -9,7 +9,8 @@ public import Whitefoot.DescribeProof.Expressions.PlaceTypes
 
 The act that forms a run of storage says which kind of run it is by the type the source
 gives the base, and the row picks the slots by the subscript cell of the range step. The
-state types the storage by the path below its root's version. The three agree
+state types the storage by the path below its root's version, which is of the binding the
+base starts at or of what that binding refers to (`startTy`). The three agree
 (`OnEdge.run_base_types`): the source types the base as the path does, and the place that
 the run is written in, which the source types too (`run_whole`), takes the range step from
 that type.
@@ -224,9 +225,17 @@ variable {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List
   {f : Frame SourcePt} {fn : SourceFn} {acts : List (Act (R.setting src))} {st : State (R.setting src)}
   {a : ArrivalAt (R.setting src)} {held : SValuation → Prop}
 
-/-- The source gives the base of a run the type that its steps lead to from the type of the
-version of its root, where the steps read no reference, and it takes the range step from
-that type. -/
+/-- What a name in scope starts a place at is what the source starts it at. -/
+theorem start_bound {σ : StateSetting} {rootTy : String → Option σ.Ty} {o : Option String} {into : Bool} {base : σ.Ty}
+    (bound : startTy (o.bind rootTy) into = some base) :
+    ∃ b, o = some b ∧ baseTy σ rootTy b into = some base := by
+  cases o with
+  | none => cases into <;> cases bound
+  | some b => exact ⟨b, rfl, bound⟩
+
+/-- The source gives the base of a run the type that its steps lead to from the type its
+name starts it at, which `into` says is the one the name refers to, and it takes the range
+step from that type. -/
 theorem _root_.Kernel.OnEdge.run_base_types (accepts : R.Accepts src) (reads : R.Reads src)
     (laws : StateLaws (R.setting src)) (found : (R.source src).fn? f.point.fn = some fn)
     (edge : OnEdge R src m prior s f acts st a held) {tree : Tree} {rd : ActReads (R.setting src)} {fuel : Nat}
@@ -234,9 +243,9 @@ theorem _root_.Kernel.OnEdge.run_base_types (accepts : R.Accepts src) (reads : R
     (listed : (tree, rd, fuel, q, written) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
     {e : Tree} {run : RunBorrow} (is : e.prod = "expr") (borrowed : borrowedRun e = some run)
     (mem : (q, written e) ∈ typedExprs fn) (origin : RowOrigin R src f fn rd q written e) {x : Tok} {steps : List Tree}
-    (kids : run.base.kids = .node "pbase" [.leaf x] :: steps) {r : String}
-    (scope : List.lookup x.text rd.names = some r) {path : SPath} (as_ : StepsAs steps path) {ver : String}
-    {base t baseTy : (R.setting src).Ty} (at_ver : st.rootVer r = some ver) (type : st.tyOf ver = some base)
+    (kids : run.base.kids = .node "pbase" [.leaf x] :: steps) {into : Bool} {path : SPath} (as_ : RootTypes.Below steps into path)
+    {base t baseTy : (R.setting src).Ty}
+    (starts : ∀ B : String → Option (R.setting src).Ty, RootTypes.Rooted rd B st → startTy (B x.text) into = some base)
     (leads : pathTy (R.setting src) base path = some t) (given : rd.exprTy (placeExpr run.base) = some baseTy)
     {tc : TypeCells (R.setting src).Ty} {mode : RangeMode} (cells : (R.setting src).rangeCells = some tc)
     (kind : tc.rangeKind baseTy = some mode) :
@@ -249,12 +258,11 @@ theorem _root_.Kernel.OnEdge.run_base_types (accepts : R.Accepts src) (reads : R
   obtain ⟨rootTy, pageTy, map⟩ := RootTypes.map_read reads hf
   obtain ⟨mv, B, rfl, walk, rooted⟩ := row_walks reads hf listed (fun _ mem => held_at reads hf map wf wanted mem)
     (roots_typed reads hf map.toMapGiven wf wanted)
-  have fromName : B x.text = some base := (rooted x.text r scope).1 base (rootTyOf_some at_ver type)
+  have fromName := starts B rooted
   obtain ⟨_, based, prod, _⟩ := run_seen reads hf walk.atoms is borrowed mem
   have based : (q, atomExpr (mv.written (.node "atom" [run.base]))) ∈ typedExprs fn := by
     rw [← written_expr]
     exact based
-  have first := (reached_own as_).1
   refine ⟨?_, ?_⟩
   · -- The source reads the base as a place, for no run is taken of a measure.
     have atom := atom_typed reads laws hf map walk (ak := [run.base]) based
@@ -266,8 +274,7 @@ theorem _root_.Kernel.OnEdge.run_base_types (accepts : R.Accepts src) (reads : R
       rw [laws.int_no_range tc 64 false cells] at kind
       cases kind
     | none =>
-      have below := (atom.place run.base rfl measure).below x steps false path base t kids
-        ⟨first, by rw [ite_eq_right (by decide)]; exact as_⟩ fromName leads
+      have below := (atom.place run.base rfl measure).below x steps into path base t kids as_ fromName leads
       exact Option.some.inj (given.symm.trans below)
   · intro sub cell
     obtain ⟨o, p, shape, run_⟩ := borrowed_shape borrowed
@@ -294,27 +301,38 @@ theorem _root_.Kernel.OnEdge.run_base_types (accepts : R.Accepts src) (reads : R
         List.mem_cons_self
     obtain ⟨_, suffix, baseW, word⟩ := place_shape walk.atoms fit kids
     have rooted_ := walk.free x.text (not_held walk.atoms word)
-    rw [fromName] at rooted_
-    obtain ⟨b, bound, typeB⟩ := Option.bind_eq_some_iff.1 rooted_.symm
+    rw [rooted_] at fromName
+    obtain ⟨b, bound, typeB⟩ := start_bound fromName
     have wholeKids : (Tree.node "place" ((mv.written run.base).kids ++ mv.written run.step :: more)).kids =
         .node "pbase" [.leaf x] :: (steps.map mv.written ++ mv.written run.step :: more) := by
       rw [baseW] <;> rfl
-    have asW := StepsAs.written walk.atoms suffix as_
-    have firstW : ((steps.map mv.written ++ mv.written run.step :: more).take 1).any isReferentStep = false := by
+    have asW := RootTypes.Below.written walk.atoms suffix as_
+    have firstW : ((steps.map mv.written ++ mv.written run.step :: more).take 1).any isReferentStep = into := by
       cases steps with
       | nil =>
+        rw [show into = false from as_.1.symm]
         show (isReferentStep (mv.written run.step) || false) = false
         unfold isReferentStep
         rw [kidsW] <;> rfl
-      | cons k rest => exact (reached_own asW).1
+      | cons k rest => exact asW.1
     have selects := map.selects _ whole _ rfl _ _ _ (base_steps (f := fn) (q := q) wholeKids bound)
     rw [firstW] at selects
     obtain ⟨t0, fromB, selects⟩ := selects
-    have fromB : rootTy b = some t0 := fromB
-    rw [typeB] at fromB
-    cases fromB
-    rw [ite_eq_right (by decide)] at selects
-    have cut := steps_range kidsW rangeW _ selects asW leads sub cellW
+    obtain rfl := Option.some.inj (typeB.symm.trans fromB)
+    have cut : SubscriptSelects (R.params src) (R.source src) (R.setting src) t (mv.written run.step) := by
+      cases into with
+      | false =>
+        have selects : StepsSelect (R.params src) (R.source src) (R.setting src) base
+          (steps.map mv.written ++ mv.written run.step :: more) := selects
+        exact steps_range kidsW rangeW (steps.map mv.written) selects asW.2 leads
+      | true =>
+        cases steps with
+        | nil => exact nomatch (show false = true from as_.1)
+        | cons k rest =>
+          have selects : StepsSelect (R.params src) (R.source src) (R.setting src) base
+            (rest.map mv.written ++ mv.written run.step :: more) := selects
+          exact steps_range kidsW rangeW (rest.map mv.written) selects asW.2 leads
+    have cut := cut sub cellW
     rw [ite_eq_left rangeW] at cut
     obtain ⟨tc', cells', same⟩ := cut
     rw [cells] at cells'
