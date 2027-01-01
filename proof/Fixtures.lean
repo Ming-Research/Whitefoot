@@ -509,6 +509,7 @@ import Fixtures.OwnershipStopsTesting
 import Fixtures.OffsetOrder
 import Fixtures.OffsetPrograms
 import Fixtures.UpdateOffset
+import Fixtures.BoundPathsTesting
 import Fixtures.DecisionCells
 import Fixtures.StatedFormsTesting
 import Fixtures.OwnershipHostTesting
@@ -675,6 +676,7 @@ import Fixtures.ReadRecordsTesting
 import Fixtures.ReadRecordsRoundTesting
 import Fixtures.ReadBodies
 import Fixtures.ReadBodyLaunches
+import Fixtures.PreparedReferenceShapesTesting
 import Fixtures.ReadBodyRows
 import Fixtures.ReadBodyTypes
 import Fixtures.ProgramAccess
@@ -691,6 +693,7 @@ import Fixtures.RecordSites
 import Fixtures.CallRowCover
 import Fixtures.ArgumentRuns
 import Fixtures.MeasureContents
+import Fixtures.MeasureLiteral
 import Fixtures.MeasureCuts
 import Fixtures.OwnWrites
 import Fixtures.WritePremises
@@ -746,6 +749,7 @@ import Fixtures.OuterReferencesRunTesting
 import Fixtures.ReferenceHandBackTesting
 import Fixtures.KnownReferents
 import Fixtures.MeasureJoin
+import Fixtures.MeasuredOccurrences
 import Fixtures.MeasuredSelections
 import Fixtures.ReferentVersions
 import Fixtures.ReferentCombinations
@@ -789,3 +793,4 @@ import Fixtures.CertificatePrograms
 import Fixtures.Review2400
 import Fixtures.Review2400Lookup
 import Fixtures.Review2400Trace
+import Fixtures.DeclarationFormsTesting

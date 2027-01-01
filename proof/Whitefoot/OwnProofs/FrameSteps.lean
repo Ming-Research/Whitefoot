@@ -31,8 +31,9 @@ the saved calls (`CallHistory.lean`), the statement bindings no caller holds
 (`OpenBelow.lean`), the callers of a function that waits
 (`WaitingAbove.lean`), the authority to write a state
 (`WritableStates.lean`), the reference variables that hold a run
-(`ReferenceTracking.lean`) and the bindings that hold the key sets a reference
-depends on (`LocalKeySets.lean`) are instances of this induction.
+(`ReferenceTracking.lean`), the bindings that hold the key sets a reference
+depends on (`LocalKeySets.lean`) and the records of the bound reference variables
+(`BoundRecords.lean`) are instances of this induction.
 -/
 
 @[expose] public section
@@ -450,7 +451,7 @@ private theorem life_silent {o : ObjId} {recv : Option Place} {sid : StrandId} {
        refine emit_then ?_ _ _ (by simp)
        exact Silent.refl _)
 
-private theorem drop_silent (m : Machine P) (sid : StrandId) (act : ActId) :
+theorem drop_silent (m : Machine P) (sid : StrandId) (act : ActId) :
     Silent m.trace ((m.emit sid (activationEnd m act)).dropActivation act).trace := by
   unfold Machine.dropActivation
   rw [drops_trace]

@@ -241,6 +241,21 @@ theorem tail_refs {entry : P} {args : List (String × Held)} {rel : List (Place 
 
 /-! ## One row -/
 
+/-- A reference a row records is bound to a reference variable. -/
+theorem recorded_declared (d : RowWhole C P Ty) (w : RowAccess d.toRowRun) {r : Root} {ts : List Place}
+    {base : RefSupport} (record : RowEvent.refBind r ts base ∈ w.added) :
+    ∃ y t, r = .binding d.f.act y ∧ d.b.decl? y = some (t, .ref) := by
+  rcases d.source_records.2 w _ _ _ record with atomic |
+      ⟨pre, e, post, i, y, split, binder, eq, _⟩
+  · obtain ⟨y, e, last, begun, eq⟩ := atomicBindMatches_root atomic
+    have binder : y ∈ d.b.atomicBinders :=
+      Body.mem_atomicBinders.mpr ⟨d.node, List.mem_of_getElem? d.atNode, e, Ev.mem_of_getLast? last, begun⟩
+    obtain ⟨t, decl⟩ := RowEditEvents.atomic_ref d.toRowRun binder
+    exact ⟨y, t, eq, decl⟩
+  · obtain ⟨t, decl⟩ :=
+      RowBinding.binding_declared (d := d.toRowRun) (e := e) (by simp [split]) (List.mem_of_getElem? binder)
+    exact ⟨y, t, eq, decl⟩
+
 /-- An ordinary row keeps the names of its activation's references. -/
 theorem ordinary_names (d : RowWhole C P Ty) (input : Names d.m.store d.f.act d.b) :
     Names d.store d.f.act d.b := by
@@ -262,15 +277,9 @@ theorem ordinary_names (d : RowWhole C P Ty) (input : Names d.m.store d.f.act d.
     exact check.1
   rcases step.reference_origin claims hv ht with prior | record
   · exact ih name r ⟨held, ts, prior, ht, sel⟩
-  rcases d.source_records.2 w _ _ _ record with atomic |
-      ⟨pre, e, post, i, y, split, binder, eq, _⟩
-  · obtain ⟨y, e, last, begun, eq⟩ := atomicBindMatches_root atomic
-    rw [(Root.binding.inj eq).2]
-    have binder : y ∈ d.b.atomicBinders :=
-      Body.mem_atomicBinders.mpr ⟨d.node, List.mem_of_getElem? d.atNode, e, Ev.mem_of_getLast? last, begun⟩
-    exact .inl (RowEditEvents.atomic_ref d.toRowRun binder)
-  · rw [(Root.binding.inj eq).2]
-    exact .inl (RowBinding.binding_declared (d := d.toRowRun) (e := e) (by simp [split]) (List.mem_of_getElem? binder))
+  obtain ⟨y, t, eq, decl⟩ := recorded_declared d w record
+  rw [(Root.binding.inj eq).2]
+  exact .inl ⟨t, decl⟩
 
 /-- A row of a source node keeps the names of its activation's references, and
 goes on in the same function. -/

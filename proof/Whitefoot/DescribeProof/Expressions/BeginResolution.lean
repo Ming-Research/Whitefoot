@@ -64,7 +64,7 @@ theorem resolution_holder (d : RowPart C P Ty) (headers : d.R.HeadersMatchTheirS
       takes := by
         rintro q kind mark _ ready parts named reads rfl
         exact .inl ((bare_usable I eq count reads ready parts named).reads_owned read (by rw [eq]; simp) T (by simp)) }
-  exact binding_event I.judged (fun _ _ h => by cases h) (fun _ _ _ _ h => by cases h) (fun _ _ h => by cases h)
+  exact binding_event I.judged rfl (fun _ _ h => by cases h) (fun _ _ _ _ h => by cases h) (fun _ _ h => by cases h)
     (fun _ _ h => by cases h) eq cases_
 
 /-- The point and activation are unchanged across the wait. The

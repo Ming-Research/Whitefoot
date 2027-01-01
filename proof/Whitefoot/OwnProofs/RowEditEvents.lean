@@ -219,7 +219,7 @@ theorem useLeaf_steps (c : Ctx Ty) (a : AState Ty) (l : Leaf Ty) (clean : (useLe
       | move =>
         cases h1 : consumeRejection c p with
         | some r =>
-          have e : useLeaf c a (.use p .move) = (a, [r]) := by simp [useLeaf, hr, h1]
+          have e : useLeaf c a (.use p .move) = (a, [refusedMove c a p r]) := by simp [useLeaf, hr, h1]
           rw [e] at clean
           simp at clean
         | none =>
@@ -1240,6 +1240,7 @@ theorem ev_cert (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev Ty) (facts : EvFa
   | assign p s => exact cert_assign c a k p s facts clean
   | update p f args ws => exact cert_update c a k p f args ws facts clean
   | swap p q => exact cert_swap c a k p q facts clean
+  | prepareRef _ => exact cert_reads c a k _ (by intro sa h; obtain rfl := List.mem_singleton.mp h; rfl)
   | read p => exact cert_reads c a k _ ((allRead_resolveAccesses c a p).append fun _ h => valueRead_read h)
   | formRef r p => exact cert_formRef c a k r p facts
   | formEntries r m ks i => exact cert_formEntries c a k r m ks i facts

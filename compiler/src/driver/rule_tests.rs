@@ -1551,17 +1551,18 @@ fn main() -> status: std::process::ExitStatus pure {
 
 /// [OWN-7, SHARE-2] two states of one type are apart too: a write through a
 /// writable cancellation formal keeps the guard's fact of the view beside it.
-/// No program obtains the handle such a formal takes.
+/// Only `std::time` may write such a state, so the definition is one of that
+/// module's.
 #[test]
 fn a_write_to_a_cancellation_formal_keeps_the_guards_fact_of_another() {
-    assert_accepted(
+    let inputs = crate::library::beside_cancellation(
         "fn require_same(left: Bool, right: Bool) -> result: unit pure contract {
   requires left == right;
 } {
   return unit;
 }
 
-fn update(a: Shared<std::time::CancelState>, b: SharedRead<std::time::CancelState>) -> result: unit pure waits {
+fn update(a: Shared<CancelState>, b: SharedRead<CancelState>) -> result: unit pure waits {
   let yes = True();
   atomic x = &a, y = &b when y^.fired {
     set x^.fired = False();
@@ -1569,12 +1570,9 @@ fn update(a: Shared<std::time::CancelState>, b: SharedRead<std::time::CancelStat
   }
   return unit;
 }
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
 ",
     );
+    check(&inputs, CompilerLimits::default()).expect("the fact of the other state is kept");
 }
 
 /// [OP-5, OWN-7] the guard's fact about the cancellation outlives the write of

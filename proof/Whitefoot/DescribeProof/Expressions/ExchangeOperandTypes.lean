@@ -232,7 +232,7 @@ theorem referent_placed (h : DescribePremises w permits src env start received)
       .access { kind := .read, place := Place.binding f.readAct r } none := by
     show Attempt.access { kind := .read, place := (Place.binding f.readAct r).redirectBy strand.reach.redirect } none = _
     rw [direct]
-  rcases row_reads_typed (h.runsAt free reach) (h.tries free) ready found path (by decide) starts here with
+  rcases row_reads_typed (h.runsAt free reach) (h.tries free) stands.ordinary ready found path (by decide) starts here with
     none_ | ⟨n, j, b, t, z, point, body, decl, sel, placed⟩
   · rw [none_] at ref
     cases ref

@@ -63,9 +63,11 @@ def CertifiedStepsWritten {Q : Type} {σ : StateSetting} (sp : SourceStateParams
 - `constants`: the code gives each named constant a value of its declared
   type (part L3, #762) [CONST-2].
 - `attempts`: each access a row attempts, whether or not it completes, is its
-  node's next (`RowsAttemptTheirNode`). `RealizesProgram` says so of the rows
-  that complete (`attempts_of_realized`) and nothing of a stuck one. The
-  construct table's rows owe it as they owe `realizes` (part L2, #1225).
+  node's next, and the row of a node that prepares references ends at a point
+  that saves exactly those, each with the value its variable holds
+  (`savesPrepared`); both are `RowsAttemptTheirNode`. `RealizesProgram` says the
+  first of the rows that complete (`attempts_of_realized`) and nothing of a stuck
+  one, and does not say the second. The construct table's rows owe it as they owe `realizes` (part L2, #1225).
 - `exchanges`: a row that exchanges two places does so at its node's exchange
   event (`ExchangesAtTheirEvents`), so that OP-11's judgment of the event, that
   the two are equal or disjoint, is of the places the row writes [OP-11]. The

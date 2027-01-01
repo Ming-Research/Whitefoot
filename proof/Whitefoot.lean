@@ -245,6 +245,7 @@ public import Whitefoot.DescribeProof.MeasuredPoint
 public import Whitefoot.DescribeProof.MeasuredLoops
 public import Whitefoot.DescribeProof.MeasuredEdges
 public import Whitefoot.DescribeProof.MeasuredTrace
+public import Whitefoot.DescribeProof.MeasuredOccurrences
 public import Whitefoot.StateProof.BoundReads
 public import Whitefoot.StateProof.WholeMeasures
 public import Whitefoot.StateProof.Header
@@ -388,6 +389,7 @@ public import Whitefoot.BodyPositions
 public import Whitefoot.StatementNodes
 public import Whitefoot.SourceNames
 public import Whitefoot.OperandMoves
+public import Whitefoot.EffectEntries
 public import Whitefoot.SourceViews
 public import Whitefoot.SourceStarts
 public import Whitefoot.SourceGuards
@@ -1137,6 +1139,9 @@ public import Whitefoot.OwnProofs.StateLanding
 public import Whitefoot.OwnProofs.StateRuns
 public import Whitefoot.OwnProofs.StateHeld
 public import Whitefoot.OwnProofs.BegunFrames
+public import Whitefoot.OwnProofs.BoundHolders
+public import Whitefoot.OwnProofs.BoundRecords
+public import Whitefoot.OwnProofs.BoundValues
 public import Whitefoot.OwnProofs.ReferenceNames
 public import Whitefoot.OwnProofs.OpenBelow
 public import Whitefoot.OwnProofs.WaitingAbove
@@ -1989,6 +1994,7 @@ public import Whitefoot.SafetyProof.RaceInputs
 public import Whitefoot.SafetyProof.StatePath
 public import Whitefoot.SafetyProof.JointInduction
 public import Whitefoot.SafetyProof.ReaderAnswers
+public import Whitefoot.SafetyProof.ReaderBounds
 public import Whitefoot.SafetyProof.PinnedEdges
 public import Whitefoot.SafetyProof.ReaderPath
 public import Whitefoot.SafetyProof.WalkPath
@@ -2037,6 +2043,7 @@ public import Whitefoot.SafetyProof.LaunchResources
 public import Whitefoot.SafetyProof.LaunchBatch
 public import Whitefoot.SafetyProof.SourceBirth
 public import Whitefoot.SafetyProof.LaunchHomes
+public import Whitefoot.SafetyProof.LaunchPrepared
 public import Whitefoot.SafetyProof.FirstHomes
 public import Whitefoot.SafetyProof.MemberFirstRow
 public import Whitefoot.SafetyProof.MemberOperands
@@ -3403,6 +3410,7 @@ public import Whitefoot.ReadRecords.Exprs
 public import Whitefoot.ReadRecords.Clauses
 public import Whitefoot.ReadRecords.Headers
 public import Whitefoot.ReadRecords.Bodies
+public import Whitefoot.ReadRecords.Selections
 public import Whitefoot.ReadRecords.Items
 public import Whitefoot.ReadRecords.Graphs
 public import Whitefoot.ReadRecords.Program
@@ -3420,6 +3428,8 @@ public import Whitefoot.ReadRecords.ItemsProof
 public import Whitefoot.ReadRecords.GraphsProof
 public import Whitefoot.ReadRecords.ProgramProof
 public import Whitefoot.ReadRecords.InstanceNamesProof
+public import Whitefoot.ReadBodies.AtomicAuthority
+public import Whitefoot.ReadBodies.AtomicWrites
 public import Whitefoot.ReadBodies.Body
 public import Whitefoot.ReadBodies.Exprs
 public import Whitefoot.ReadBodies.Launches

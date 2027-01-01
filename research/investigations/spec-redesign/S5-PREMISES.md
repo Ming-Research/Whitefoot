@@ -151,7 +151,7 @@ own and those of controls the relation does not admit.
 | `overlapped` | for an execution that takes a group's permission, only that no strand is stuck for a reason of an operation's. SAFE-2 does not speak of such an execution, and nothing says that its arrivals are symbolic runs' | #893 |
 
 `DescribedRunsCovered` (L8, proved) then covers every ready strand of an
-execution that `inOrder` describes, given `StepStaysCovered` (L8, open).
+execution that `inOrder` describes, given `StepStaysCovered` (L8, false as stated: [2415](LEAN-L8/2415.md)).
 
 ### The pieces of `ordered` and `noMember`
 
@@ -162,7 +162,7 @@ and nothing else.
 
 | Premise | What it says or what gives it | Owner |
 | --- | --- | --- |
-| `StepStaysCovered` | the state of the next point covers an arrival a step reaches (L8, open) | #893 |
+| `StepStaysCovered` | the state of the next point covers an arrival a step reaches (L8, false as stated: [2415](LEAN-L8/2415.md)) | a separate work under #551 |
 | `AcceptedCodeFormed` | the symbolic code of an accepted program is formed (proved, `acceptedCodeFormed` in `DescribeProof/Formed.lean`): `srcCode` orders its points, and acceptance asks that each transfer is formed | #1910 |
 | `RowTakesActs` | a row executed is a symbolic run over the acts of its edge, each write apart from what another root reads (`PlaceApart`); a row that returns is at an end that names its value; a strand stuck for a reason of an operation's reached a site that is undefined; and the arguments of a call are evaluated by the acts before it (`CallsTake`) (open). `rowTakesActs_of_parts` proves it from `ExpressionsTakeActs`, `WritesTakeActs`, `FormsTakeActs` and `ReferencesSelect` | #1998, #1999, #2000: the parts |
 | `ClauseReadsAvailable` | what the clauses of an entry, a return, a header and an invariant statement read is there (`ReadUse.available`, `ReadsHeld`), and each reference the clauses of a header, in both batches, and of an invariant statement read through points where the state records (`ReadSources`) (open). `clauseReadsAvailable_of_parts` proves it from `ReferencesSelect` and `SelectedReadsAvailable` | #1999, #2001: the parts |
@@ -214,7 +214,7 @@ needs. Each goes to the item whose statement or proof has what gives it.
 | `FrameSources`, at the frames of a run (`LocalDerivationSound`) | the reads of chapter 7's questions, and the lemma that proves `ReadSources` | #1880 |
 | `WriteGives`, a part of `ActTaken` | `RowTakesActs` for a row's writes, those that evaluate a call's arguments among them, `EntriesAndReturns` for what a call gives | #1998, #1999, #1912 |
 | `TransfersFormed` | `Accepts.complete`, whose part `unformedSteps` asks it at every point of the order, with the order. `acceptedCodeFormed` gives `CodeFormed`, and `accepted_states` that under `StateLaws` every point of the order has a well-formed state | #1910 gives both; #1967 states `TransfersFormed` from them, unless the statement is on main when #1910 merges |
-| `MeasuresTyped` | the types of the values a covered state names, along the induction that proves `StepStaysCovered`, whose every point ends with the measures its relations read | #1967 |
+| `MeasuresTyped` | the types of the values a covered state names, along the induction over a source execution (`MeasureSteps.measured`), whose every point ends with the measures its relations read | #1967 |
 
 Three boundaries go with these statements.
 

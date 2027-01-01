@@ -1973,6 +1973,79 @@ theorem takenCommit
     exact choice
   exact run.result step (takenStep (t := tick t) (f := f) (fs := fs) (es := es) taken)
 
+/-- The ordered branch emits the bindings of the entire frame column on
+the starter. No child start event intervenes between these bindings. -/
+theorem orderedTrace
+    (run : Running c env m t f fs store evs (.overlap es cells next))
+    (choice : env.overlap f.origin (m.counts f.origin).sites = false)
+    (step : stepBy c env m t.id = some n) :
+    let site := ((m.afterRow t.id store evs).counts f.origin).sites
+    let out := inOrderMembers (prepare m t.id f.origin store evs) f.origin site 0 es
+    let ks := (out.2.zip es).flatMap fun (g, (_, args)) => bindEvents g.act args
+    n.trace = (out.1.emit t.id ks).trace := by
+  have orderedChoice : env.overlap f.origin ((m.afterRow t.id store evs).counts f.origin).sites = false := by
+    rw [Machine.afterRow_counts]
+    exact choice
+  let site := ((m.afterRow t.id store evs).counts f.origin).sites
+  let out := inOrderMembers (prepare m t.id f.origin store evs) f.origin site 0 es
+  let ks := (out.2.zip es).flatMap fun (g, (_, args)) => bindEvents g.act args
+  let parent := { tick t with frames := out.2 ++ { f with point := next } :: fs }
+  have result : applyControl env (m.afterRow t.id store evs) (tick t) f fs (.overlap es cells next)
+      (RowEvent.accesses evs) (effects evs) =
+      .next (((out.1.emit t.id ks).noteLaunch f.origin site f.point).setStrand parent) (effects evs) := by
+    simp only [applyControl, orderedChoice, Bool.false_eq_true, ↓reduceIte]
+    rfl
+  rw [run.result step result]
+  rfl
+
+private theorem orderRecording (m : Machine P) (o : StrandId) (site k : Nat) (es : Entries P) :
+    (inOrderMembers m o site k es).1.record = m.record := by
+  induction es generalizing m k with
+  | nil => rfl
+  | cons pair rest ih =>
+    obtain ⟨entry, args⟩ := pair
+    rw [inOrderMembers]
+    exact ih _ _
+
+def orderedBindings (o : StrandId) (d : Nat) (es : Entries P) : List EvKind :=
+  ((column (childFrame o) d es).zip es).flatMap fun (g, (_, args)) => bindEvents g.act args
+
+theorem orderedHistory
+    (run : Running c env m t f fs m.store [] (.overlap es cells next))
+    (choice : env.overlap f.origin (m.counts f.origin).sites = false)
+    (step : stepBy c env m t.id = some n) (on_ : m.record = true) :
+    ∃ origin, n.trace = m.trace ++
+      ((orderedBindings f.origin (m.counts f.origin).started es).map fun k =>
+        (⟨t.id, k, origin, false⟩ : Event)).toArray := by
+  let base := prepare m t.id f.origin m.store []
+  let site := ((m.afterRow t.id m.store []).counts f.origin).sites
+  let out := inOrderMembers base f.origin site 0 es
+  have same : m.afterRow t.id m.store [] = m := by
+    simp only [Machine.afterRow, List.map_nil, Machine.emit_nil]
+    rfl
+  have trace : out.1.trace = m.trace := by
+    rw [show out.1.trace = base.trace from orderTrace base f.origin site 0 es]
+    unfold base prepare
+    rw [same]
+    rfl
+  have recOn : out.1.record = true := by
+    rw [show out.1.record = base.record from orderRecording base f.origin site 0 es]
+    unfold base prepare
+    rw [same]
+    exact on_
+  have frames : out.2 = column (childFrame f.origin) (m.counts f.origin).started es := by
+    have eq := (ordered base f.origin site 0 es).2.2
+    have count : (base.counts f.origin).started = (m.counts f.origin).started :=
+      (congrArg Counts.started (preparedCount m t.id f.origin m.store [])).trans rfl
+    rw [count] at eq
+    exact eq
+  refine ⟨out.1.originOf t.id, ?_⟩
+  have result := orderedTrace run choice step
+  change n.trace = (out.1.emit t.id ((out.2.zip es).flatMap fun (g, (_, args)) =>
+    bindEvents g.act args)).trace at result
+  rw [result, frames, Machine.emit, ite_eq_left recOn]
+  simp only [trace, orderedBindings]
+
 /-- The taken choice in full. -/
 theorem takenExact
     (run : Running c env m t f fs store evs (.overlap es cells next))
