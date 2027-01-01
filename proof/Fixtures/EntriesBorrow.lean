@@ -52,6 +52,7 @@ private def keySet := Place.binding act "keys"
 private def walkSetting : StateSetting :=
   { ChapterSettingCases.input.chapterSetting with
     constant := fun _ => none
+    theorySup := ObligationProblem.sup { ChapterSettingCases.input.relSetting with constant := fun _ => none }
     rowPaths := fun fn x =>
       if fn == "walk" && x == "before" then [{ path := [], selection := .measure "len" }] else [] }
 

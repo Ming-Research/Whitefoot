@@ -57,8 +57,11 @@ def EdgesSeen (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior :
 
 /-- A transfer on the way to an arrival is one of a run: what a run asks of a
 header and of an invariant statement is what the pieces say of the way, and
-`has`, what the run keeps there. -/
-theorem step_onward {good : SPt → ArrivalAt (R.setting src) → (SValuation → Prop) → Prop} {m : Machine SourcePt} {prior : List (Machine SourcePt)} (reads : ReadsThere R src m prior)
+`has`, what the run keeps there. The header's last visit ends a run of the
+program, which keeps no less (`keeps`). -/
+theorem step_onward {good : SPt → ArrivalAt (R.setting src) → (SValuation → Prop) → Prop}
+    (keeps : ∀ p a inputs, R.Seen src p a inputs → good p a inputs) {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)} (reads : ReadsThere R src m prior)
     (joins : JoinsTake R src m prior) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f)
     (arrives : Reader.Arrives (m :: prior) s f) {p q : SPt} {a b : ArrivalAt (R.setting src)}
     {before after : SValuation → Prop} (step : SymStep (R.symbolic src) (R.derives src) p a before q b after)
@@ -80,7 +83,8 @@ theorem step_onward {good : SPt → ArrivalAt (R.setting src) → (SValuation �
       joins.goesOn s f ready arrives q p e acts eacts h st est a b before out into next entering at_ taken way
     obtain ⟨available, held, sources⟩ :=
       reads.goesOn s f ready arrives q p e acts eacts h st est a b before out into next entering at_ taken way
-    exact .headerNext q p e acts eacts h st est previous a b earlier before out into next entering at_ before_ run
+    exact .headerNext q p e acts eacts h st est previous a b earlier before out into next entering at_
+      (before_.weaken keeps) run
       taken kept binder counts took available summaries held sources has
   | invariant _ _ acts inv site st _ _ _ out into at_ taken =>
     obtain ⟨available, held⟩ :=
@@ -97,8 +101,8 @@ theorem step_run {m : Machine SourcePt} {prior : List (Machine SourcePt)} (reads
     (step : SymStep (R.symbolic src) (R.derives src) p a before q b after)
     (way : R.OnTheWay src m prior s f p a before q b after) : R.Run src q b after := by
   have run := traced_run walked.traced
-  exact step_onward reads joins ready arrives step way run (seen s f ready arrives p q a b before after walked step way
-    (step_onward reads joins ready arrives step way (run.weaken fun _ _ _ _ => trivial) trivial))
+  exact step_onward (fun _ _ _ has => has) reads joins ready arrives step way run (seen s f ready arrives p q a b before after walked step way
+    (step_onward (fun _ _ _ _ => trivial) reads joins ready arrives step way (run.weaken fun _ _ _ _ => trivial) trivial))
 
 /-- The transfers on the way to an arrival continue a walk that stands where
 the way begins (`Reader.Begins`). -/
@@ -581,7 +585,7 @@ theorem arrivals_in_view {ms : List (Machine SourcePt)} (ex : Execution (R.start
       (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens referentBinding SPt.of (R.InSource src)
       (ms.map view) := by
   refine property_in_view ex view keepsIds (fun pt a =>
-    ∃ inputs, SymRun (R.setting src) (R.symbolic src) (R.derives src) (SPt.of pt) a inputs) ?_
+    ∃ inputs, SymRun (R.setting src) (R.symbolic src) (R.derives src) (fun _ _ _ => True) (SPt.of pt) a inputs) ?_
   intro m prior sub s f ready source
   obtain ⟨inputs, walked, _⟩ := all m prior sub s f ready source
   exact ⟨inputs, (traced_run walked.traced).weaken fun _ _ _ _ => trivial⟩
