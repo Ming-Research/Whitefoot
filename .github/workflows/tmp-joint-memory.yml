@@ -1,0 +1,70 @@
+name: tmp-joint-memory
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  memory:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: [1ff13c92e382c93f271c0218e162a923f96d96d5, 8a940baf8d56944ccd8278371768b718c120983f]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ matrix.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install the pinned Lean toolchain
+        working-directory: proof
+        run: |
+          curl -sSfL --retry 5 https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lake" --version
+      - name: Choose the kept build
+        id: start
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CONFIG: ${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}
+        run: |
+          perl .github/proof-sources.pl select "$CONFIG" fast
+          cat "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v6
+        with:
+          path: proof/.lake
+          key: ${{ steps.start.outputs.key }}
+          restore-keys: ${{ steps.start.outputs.restore_keys }}
+      - name: Build what the module imports
+        working-directory: proof
+        run: perl ../.github/run-check.pl deps lake build Fixtures.EntryReturnChecks Fixtures.SecondCasePath Fixtures.SecondCaseQuiet Whitefoot.CertStatements Whitefoot.SecondCaseOwnership | tail -5
+      - name: Peak memory of each check alone
+        working-directory: proof
+        run: |
+          mkdir "$RUNNER_TEMP/m"
+          export D="$RUNNER_TEMP/m"
+          python3 -I - <<'P'
+          import os
+          d = os.environ['D'] + '/'
+          s = open('Fixtures/SecondCaseJoint.lean').read()
+          whole = 'theorem enumerated : Enumerated := by\n  unfold Enumerated\n  decide +kernel\n'
+          assert s.count(whole) == 1
+          head = s[:s.index(whole)]
+          end = '\nend SecondCaseRuns.LoweredWalk\n'
+          nodes = 'theorem nodesWalked :\n    walk secondCaseLowered inputs nodeB (fun _ _ => ()) (fun _ _ => true) 128 () start = true := by\n  decide +kernel\n'
+          history = 'theorem historyWalked :\n    walk secondCaseLowered inputs (fun _ => true) nextMoment lastMoment 128 firstMoment start = true := by\n  decide +kernel\n'
+          steps = 'theorem stepsWalked :\n    walk secondCaseLowered inputs (fun _ => true) (fun _ _ => ()) (fun _ _ => true) 128 () start = true := by\n  decide +kernel\n'
+          for name, text in [('a-original', s), ('b-head', head + end), ('c-enumerated', head + whole + end),
+                             ('d-nodes', head + nodes + end), ('e-history', head + history + end),
+                             ('f-steps', head + steps + end),
+                             ('g-rest', s.replace(whole, 'theorem enumerated : Enumerated := sorry\n'))]:
+              open(d + name + '.lean', 'w').write(text)
+          P
+          for f in "$D"/*.lean; do
+            perl ../.github/run-check.pl "$(basename "$f" .lean)" /usr/bin/time -f 'PEAK %M KiB, %e s, exit %x' lake env lean -j1 "$f" > "$f.log" 2>&1 || true
+            echo "$(basename "$f"): $(grep PEAK "$f.log")"; grep -m3 'error' "$f.log" || true
+          done

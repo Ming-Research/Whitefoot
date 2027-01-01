@@ -781,7 +781,9 @@ the general statements for the rows in `Whitefoot/SecondCaseWalk.lean`.
 
 ### Part 4. Ownership on the lowered execution
 
-`Fixtures/SecondCaseJoint.lean` proves `enumerated` by kernel reduction.
+`Fixtures/SecondCaseJoint.lean` proves `enumerated` by kernel reduction, in
+two walks of the same execution: `nodesWalked` in `Fixtures/SecondCaseNodes.lean`
+checks the rows and `historyWalked` the evidence that reads the history.
 The walk checks local rows, bindings, symbolic edges, records and operands
 through the calls to `fill` and `total` and their resumptions. The last
 machine must have returned status 0 without host termination. Each visit
