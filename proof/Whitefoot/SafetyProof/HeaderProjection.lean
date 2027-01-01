@@ -110,6 +110,10 @@ renaming at the time of that lookup, even across later rebindings. -/
 def RetainedAt (ms : Nat → Machine SourcePt) (n : Nat) (k : InOrder.Kept) : Prop :=
   ∀ e ∈ k.roots, ∃ i < n, (ms i).asSource.store.root? e.1 = some e.2
 
+theorem RetainedAt.initial (ms : Nat → Machine SourcePt) : RetainedAt ms 0 {} := by
+  intro e mem
+  cases mem
+
 theorem RetainedAt.step {old : InOrder.Kept} (earlier : RetainedAt ms n old)
     (part : k.roots.Sublist old.roots) : RetainedAt ms (n + 1) k := by
   intro e mem
@@ -131,7 +135,7 @@ theorem RetainedAt.counts (earlier : RetainedAt ms n k)
     ∀ e ∈ k.roots, e.2.counted := by
   rintro ⟨r, h⟩ mem
   obtain ⟨i, lt, hit⟩ := earlier _ mem
-  exact renamedRootCount (m := ms i) (physical i lt.le) hit
+  exact renamedRootCount (m := ms i) (physical i (Nat.le_of_lt lt)) hit
 
 /-- A projection boundary and the intervening stores during a change of
 iteration. Dropping an activation and writing the next binder need no
@@ -143,6 +147,16 @@ inductive HeaderStore (ms : Nat → Machine SourcePt) (n : Nat) : Store → Prop
   | drop {s : Store} (act : ActId) (old : HeaderStore ms n s) : HeaderStore ms n (s.dropActivation act)
   | binder {s : Store} (r : Root) (v : Int) (old : HeaderStore ms n s) :
       HeaderStore ms n (s.setRoot r (some (.owned (.int 64 false v))))
+
+/-- Extending the physical prefix keeps the renaming of each old store
+at its own turn, including stores between iterations. -/
+theorem HeaderStore.extend {s : Store} {j : Nat} (history : HeaderStore ms n s) (le : n ≤ j) :
+    HeaderStore ms j s := by
+  induction history with
+  | boundary before view carry kept =>
+    exact .boundary (Nat.lt_of_lt_of_le before le) view carry kept
+  | drop act _ ih => exact .drop act ih
+  | binder root v _ ih => exact .binder root v ih
 
 theorem HeaderStore.counts {s : Store} (history : HeaderStore ms n s)
     (physical : ∀ i ≤ n, ∀ p h, (ms i).store.get? p = some h → h.counted) :
@@ -157,8 +171,8 @@ theorem HeaderStore.counts {s : Store} (history : HeaderStore ms n s)
   induction history with
   | boundary before view carry kept =>
     intro r h hit
-    exact projectedCounts view carry (physical _ before.le)
-      (kept.counts fun i le => physical i (le.trans before.le)) ⟨r, []⟩ h hit
+    exact projectedCounts view carry (physical _ (Nat.le_of_lt before))
+      (kept.counts fun i le => physical i (Nat.le_trans le (Nat.le_of_lt before))) ⟨r, []⟩ h hit
   | drop act _ ih =>
     intro r h hit
     exact ih r h (Store.root?_of_dropActivation hit)
