@@ -508,9 +508,9 @@ theorem replacement_positions (stack : d.st.frames = d.f :: callers) (ctl : d.ct
 
 /-- A tail transfer removes the old top before typing the new frame.
 A handle of the discarded activation cannot supply a surviving route. -/
-theorem replacement_bindings (h : d.R.StepFrom d.m d.strand d.st m') (stack : d.st.frames = d.f :: callers)
+theorem replacement_frame_positions (h : d.R.StepFrom d.m d.strand d.st m') (stack : d.st.frames = d.f :: callers)
     (ctl : d.ctl = .tail entry bindings rel) :
-    EntriesTyped.FrameBindings d.R.tc m'.store (d.R.rootTy (next d entry :: callers) m'.store)
+    EntriesTyped.FramePositions d.R.tc m'.store (d.R.rootTy (next d entry :: callers) m'.store)
       d.b (fresh d) (entryState d.b) := by
   have ran := d.ran
   rw [ctl] at ran
@@ -519,8 +519,29 @@ theorem replacement_bindings (h : d.R.StepFrom d.m d.strand d.st m') (stack : d.
   have low : ∀ w ∈ callers, d.R.order.rank w.act < d.R.order.rank (fresh d) := fun w hw =>
     lower h stack w (List.mem_cons_of_mem _ hw)
   rw [stored]
-  exact bind.frameBindings (replacement_values stack ctl) (replacement_positions stack ctl)
+  exact bind.framePositions (replacement_values stack ctl) (replacement_positions stack ctl)
     (fun r out => entered_types rfl rfl (enters ctl) bind low out)
+
+theorem replacement_bindings (h : d.R.StepFrom d.m d.strand d.st m') (stack : d.st.frames = d.f :: callers)
+    (ctl : d.ctl = .tail entry bindings rel) :
+    EntriesTyped.FrameBindings d.R.tc m'.store (d.R.rootTy (next d entry :: callers) m'.store)
+      d.b (fresh d) (entryState d.b) := by
+  exact (replacement_frame_positions h stack ctl).bindings
+
+/-- Read the frame and its supporting positions from the actual strand
+after the tail step. -/
+theorem tail_positions (h : d.R.StepFrom d.m d.strand d.st m') (stack : d.st.frames = d.f :: callers)
+    (ctl : d.ctl = .tail entry bindings rel) :
+    ∃ st g, m'.strand? d.strand = some st ∧ st.frames = g :: callers ∧
+      g.point = entry ∧ d.R.nodeOf entry = some (d.fn, 0) ∧
+      EntriesTyped.FramePositions d.R.tc m'.store (d.R.rootTy st.frames m'.store) d.b g.act (entryState d.b) := by
+  have ran := d.ran
+  rw [ctl] at ran
+  obtain ⟨_, _, st, strands, id, _, _, frames⟩ :=
+    h.tailControl d.running.2.2.2.1 d.running.2.2.2.2.1 stack ran
+  refine ⟨st, next d entry, SharesKept.own_strand h strands id, frames, rfl, enters ctl, ?_⟩
+  rw [frames]
+  exact replacement_frame_positions h stack ctl
 
 /-- The new frame agrees with the entry state of its function. -/
 theorem entry_agrees (h : d.R.StepFrom d.m d.strand d.st m') (stack : d.st.frames = d.f :: callers)

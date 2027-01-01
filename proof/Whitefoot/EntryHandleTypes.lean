@@ -453,6 +453,21 @@ theorem frozen_bindings {b : Body T} {s : Store} {rt : Root → Option T}
 
 /-- Supply both classes of starting routes directly from the original
 entry. All reference holders are initially valid, even for unused formals. -/
+theorem frame_positions {b : Body T} {s : Store} {rt : Root → Option T}
+    {support : String → Held → Prop}
+    (formed : start.Formed) (typed : StartTyped tc (some b) constants start callerTy objectTy)
+    (kept : FrozenKept b start)
+    (roots : ∀ r h, start.Holds r h → s.root? r = some h)
+    (decl : ∀ x v, (x, v) ∈ start.caller → rt (.binding ([], 0) x) = some (callerTy x))
+    (args : EntryInputs tc s rt b start.act start.args support) :
+    EntriesTyped.FramePositions tc s rt b start.act (entryState b) := by
+  refine EntriesTyped.BindingsAt.entry (by rw [← args.names]; exact formed.args) ?_
+  intro x t param
+  obtain ⟨h, z, arg, copy, sel, shape, _⟩ := inherited_selection formed typed kept roots decl args param
+  have position := entry_positions formed typed kept roots decl x t param h arg z sel
+  exact ⟨⟨h, z, roots _ _ (.arg arg), sel, shape, position⟩,
+    ⟨h, z, roots _ _ (.arg copy), sel, shape, position⟩⟩
+
 theorem frozen_frame {b : Body T} {s : Store} {rt : Root → Option T}
     {support : String → Held → Prop}
     (formed : start.Formed) (typed : StartTyped tc (some b) constants start callerTy objectTy)
@@ -461,8 +476,7 @@ theorem frozen_frame {b : Body T} {s : Store} {rt : Root → Option T}
     (decl : ∀ x v, (x, v) ∈ start.caller → rt (.binding ([], 0) x) = some (callerTy x))
     (args : EntryInputs tc s rt b start.act start.args support) :
     EntriesTyped.FrameBindings tc s rt b start.act (entryState b) :=
-  EntriesTyped.FrameBindings.entry (by rw [← args.names]; exact formed.args)
-    (fun _ _ param => frozen_bindings formed typed kept roots decl args param)
+  (frame_positions formed typed kept roots decl args).bindings
 
 /-- Supply the entry frame and its typed positions from one argument
 list. The caller keeps the original handle. Its address need not occur

@@ -326,11 +326,25 @@ def FrozenBinding (tc : TypeCells Ty) (st : Store) (rt : Root → Option Ty)
 
 /-- The occupants consulted by a path start. Invalid holders and unused
 saved copies impose no requirement on a current frozen address. -/
-def FrameBindings (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty)
-    (b : Body Ty) (act : ActId) (a : AState Ty) : Prop :=
+def BindingsAt (b : Body Ty) (a : AState Ty) (check : String → Ty → Prop) : Prop :=
   ∀ x u, ((∃ h ∈ a.holders, h.invalid = none ∧ h.name = x ∧ b.decl? x = some (u, .ref)) ∨
     ∃ y, x = entryName y ∧ (y, u, BindMode.ref) ∈ b.params ∧ b.inRow y = true) →
-    FrozenBinding tc s rt act x u
+    check x u
+
+def FrameBindings (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty)
+    (b : Body Ty) (act : ActId) (a : AState Ty) : Prop :=
+  BindingsAt b a (FrozenBinding tc s rt act)
+
+/-- Retain the head used at formation for replay after an edit. Empty
+ranges use their base. The head need not be a machine selector. -/
+def BindingPosition (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty)
+    (act : ActId) (x : String) (t : Ty) : Prop :=
+  ∃ h z, s.root? (.binding act x) = some h ∧ h.sel? = some z ∧ z.wellFormed = true ∧
+    (z.inFrozen = true → ∃ q k a, PositionAt tc s rt q k a t z)
+
+def FramePositions (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty)
+    (b : Body Ty) (act : ActId) (a : AState Ty) : Prop :=
+  BindingsAt b a (BindingPosition tc s rt act)
 
 omit [DecidableEq Ty] in
 theorem FrozenBinding.of_selection {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty}
@@ -354,6 +368,37 @@ theorem FrozenBinding.of_selection {tc : TypeCells Ty} {s : Store} {rt : Root �
     obtain ⟨_, eq⟩ := (ov_range_ok (r := base.root) (b := base) (es := es) (keys := []) shape).1 q mem
     rw [eq] at frozen
     exact frozen
+
+section
+variable {tc : TypeCells Ty} {s u : Store} {rt rt' : Root → Option Ty}
+  {act : ActId} {b : Body Ty} {a : AState Ty} {x : String} {t : Ty}
+
+omit [DecidableEq Ty] in
+theorem BindingPosition.binding (pos : BindingPosition tc s rt act x t) :
+    FrozenBinding tc s rt act x t := by
+  obtain ⟨_, _, get, sel, shape, replay⟩ := pos
+  apply FrozenBinding.of_selection get sel shape
+  intro frozen
+  obtain ⟨_, _, _, head⟩ := replay frozen
+  exact head.current
+
+omit [DecidableEq Ty] in
+theorem FramePositions.bindings (pos : FramePositions tc s rt b act a) :
+    FrameBindings tc s rt b act a :=
+  fun _ _ needed => BindingPosition.binding (pos _ _ needed)
+
+omit [DecidableEq Ty] in
+/-- A sibling edit must spare the particular supporting head, even if
+another handle names the same object. -/
+theorem PositionAt.binding_after_edit {p q : Place} {k : ObjId} {v : Ty} {z : Sel}
+    (head : PositionAt tc s rt q k v t z)
+    (kept : Anchors.ValuesKept s u) (edit : RowKept.Edit s u p)
+    (clear : p.covers q ≠ true) (decl : rt' q.root = rt q.root)
+    {h : Held} (get : u.root? (.binding act x) = some h) (sel : h.sel? = some z)
+    (shape : z.wellFormed = true) : BindingPosition tc u rt' act x t :=
+  ⟨h, z, get, sel, shape, fun _ => ⟨q, k, v, (head.edited kept edit clear decl).2⟩⟩
+
+end
 
 theorem SupportedPosition.of_addresses {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty}
     {fromStore : Store} {source : Root → Option Ty} {t : Ty} {z : Sel}

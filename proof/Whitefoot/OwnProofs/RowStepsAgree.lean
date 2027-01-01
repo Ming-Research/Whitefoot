@@ -43,13 +43,13 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 /-- Every ordinary call and update installs both typed bindings for each
 reference parameter. Obtain positions from the evaluation cuts and use
 the actual successor strand, including when the new machine stops. -/
-theorem call_bindings {d : RowDone C P Ty} {out : Machine P} {entry resume : P}
+theorem call_positions {d : RowDone C P Ty} {out : Machine P} {entry resume : P}
     {args : List (String × Held)} {dests : List Place} {rest : List (Frame P)}
     (step : d.R.StepFrom d.m d.strand d.st out) (stack : d.st.frames = d.f :: rest)
     (ctl : d.ctl = .call entry args dests resume) :
     ∃ st g fa cb, out.strand? d.strand = some st ∧ st.frames = g :: { d.f with point := resume } :: rest ∧
       g.point = entry ∧ d.R.nodeOf entry = some (fa, 0) ∧ d.R.prog[fa]? = some cb ∧
-      EntriesTyped.FrameBindings d.R.tc out.store (d.R.rootTy st.frames out.store) cb g.act (entryState cb) := by
+      EntriesTyped.FramePositions d.R.tc out.store (d.R.rootTy st.frames out.store) cb g.act (entryState cb) := by
   have acts := d.stepChecks.1
   simp only [stepActs, Bool.and_eq_true] at acts
   have ctrl := acts.2
@@ -69,8 +69,18 @@ theorem call_bindings {d : RowDone C P Ty} {out : Machine P} {entry resume : P}
   obtain ⟨_, _, _, st, found, frames⟩ := step.callControl pending mode stack ran
   refine ⟨st, _, fa, cb, found, frames, rfl, enter, body, ?_⟩
   rw [frames]
-  exact step.calleeBindings pending mode stack ran d.point next enter body values positions
+  exact step.calleePositions pending mode stack ran d.point next enter body values positions
     ⟨(step.callFresh pending mode stack ran).2.2.1, bind.distinct, bind.names, bind.copies⟩
+
+theorem call_bindings {d : RowDone C P Ty} {out : Machine P} {entry resume : P}
+    {args : List (String × Held)} {dests : List Place} {rest : List (Frame P)}
+    (step : d.R.StepFrom d.m d.strand d.st out) (stack : d.st.frames = d.f :: rest)
+    (ctl : d.ctl = .call entry args dests resume) :
+    ∃ st g fa cb, out.strand? d.strand = some st ∧ st.frames = g :: { d.f with point := resume } :: rest ∧
+      g.point = entry ∧ d.R.nodeOf entry = some (fa, 0) ∧ d.R.prog[fa]? = some cb ∧
+      EntriesTyped.FrameBindings d.R.tc out.store (d.R.rootTy st.frames out.store) cb g.act (entryState cb) := by
+  obtain ⟨st, g, fa, cb, found, frames, point, target, body, pos⟩ := call_positions step stack ctl
+  exact ⟨st, g, fa, cb, found, frames, point, target, body, pos.bindings⟩
 
 /-- A step that goes on at a node of the same function keeps the invariant
 where the stack it leaves its strand agrees. -/

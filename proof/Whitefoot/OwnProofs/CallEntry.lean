@@ -319,11 +319,10 @@ theorem entry_holder {b : Body Ty} {h : Holder Ty}
     · exact ha _ (List.mem_filter.mp hm).1
     · exact ⟨x, t, hp, List.mem_singleton.mp hm⟩
 
-theorem EntriesTyped.FrameBindings.entry {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty}
-    {b : Body Ty} {act : ActId} (distinct : b.boundNames.Nodup)
-    (bound : ∀ x t, (x, t, BindMode.ref) ∈ b.params →
-      EntriesTyped.FrozenBinding tc s rt act x t ∧ EntriesTyped.FrozenBinding tc s rt act (entryName x) t) :
-    EntriesTyped.FrameBindings tc s rt b act (entryState b) := by
+theorem EntriesTyped.BindingsAt.entry {b : Body Ty} {check : String → Ty → Prop}
+    (distinct : b.boundNames.Nodup)
+    (bound : ∀ x t, (x, t, BindMode.ref) ∈ b.params → check x t ∧ check (entryName x) t) :
+    EntriesTyped.BindingsAt b (entryState b) check := by
   rintro x t (⟨h, mem, _, rfl, decl⟩ | ⟨y, rfl, param, _⟩)
   · obtain ⟨y, u, param, rfl⟩ := entry_holder mem
     change b.decl? y = some (t, .ref) at decl
@@ -331,6 +330,13 @@ theorem EntriesTyped.FrameBindings.entry {tc : TypeCells Ty} {s : Store} {rt : R
     obtain rfl := (Prod.mk.inj (Option.some.inj decl)).1
     exact (bound _ _ param).1
   · exact (bound _ _ param).2
+
+theorem EntriesTyped.FrameBindings.entry {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty}
+    {b : Body Ty} {act : ActId} (distinct : b.boundNames.Nodup)
+    (bound : ∀ x t, (x, t, BindMode.ref) ∈ b.params →
+      EntriesTyped.FrozenBinding tc s rt act x t ∧ EntriesTyped.FrozenBinding tc s rt act (entryName x) t) :
+    EntriesTyped.FrameBindings tc s rt b act (entryState b) := by
+  exact EntriesTyped.BindingsAt.entry distinct bound
 
 /-- A fold of bindings removes old entries only at their own roots. -/
 theorem bindArgs_roots (store : Store) (act : ActId) (args : List (String × Held)) :
@@ -943,12 +949,12 @@ def ArgumentPositions (tc : TypeCells Ty) (store : Store) (rt : Root → Option 
 
 /-- Binding arguments preserves the actual head, including a caller
 handle absent from the selector list. Replay it once for both copies. -/
-theorem EntryBindings.frameBindings {support : String → Held → Prop}
+theorem EntryBindings.framePositions {support : String → Held → Prop}
     (h : EntryBindings b store act args) (values : ArgumentValues tc store rt b args support)
     (positions : ArgumentPositions tc store rt b args)
     (types : ∀ r, (∀ x, r ≠ .binding act x) → rt' r = rt r) :
-    EntriesTyped.FrameBindings tc (bindArgs store act args) rt' b act (entryState b) := by
-  apply EntriesTyped.FrameBindings.entry h.distinct
+    EntriesTyped.FramePositions tc (bindArgs store act args) rt' b act (entryState b) := by
+  apply EntriesTyped.BindingsAt.entry h.distinct
   intro x t param
   obtain ⟨v, arg, copy, _⟩ := entry_pair h.names h.copies param
   have ref := (values.reference x t param v arg).1
@@ -958,7 +964,7 @@ theorem EntryBindings.frameBindings {support : String → Held → Prop}
     | ref q => exact ⟨.one q, rfl, rfl⟩
     | range base es => exact ⟨.elems base es, rfl, ref.1⟩
   have replay : z.inFrozen = true →
-      EntriesTyped.SupportedPosition tc (bindArgs store act args) rt' t z := by
+      ∃ q k a, EntriesTyped.PositionAt tc (bindArgs store act args) rt' q k a t z := by
     intro frozen
     obtain ⟨q, k, a, position⟩ := positions x t param v arg z sel frozen
     have outside : ∀ y, q.root ≠ .binding act y := by
@@ -968,11 +974,18 @@ theorem EntryBindings.frameBindings {support : String → Held → Prop}
       · rename_i _ _ get _
         exact held_outside h.fresh get
       · cases head
-    exact (position.kept_root (.of_all fun o => bindArgs_other store act args (.frozen o) (by simp))
-      (bindArgs_other store act args q.root outside) (types q.root outside)).current
+    exact ⟨q, k, a, position.kept_root (.of_all fun o => bindArgs_other store act args (.frozen o) (by simp))
+      (bindArgs_other store act args q.root outside) (types q.root outside)⟩
   have names : (args.map Prod.fst).Nodup := h.names.symm ▸ h.distinct
-  exact ⟨.of_selection (bindArgs_lookup store act args names arg) sel shape replay,
-    .of_selection (bindArgs_lookup store act args names copy) sel shape replay⟩
+  exact ⟨⟨v, z, bindArgs_lookup store act args names arg, sel, shape, replay⟩,
+    ⟨v, z, bindArgs_lookup store act args names copy, sel, shape, replay⟩⟩
+
+theorem EntryBindings.frameBindings {support : String → Held → Prop}
+    (h : EntryBindings b store act args) (values : ArgumentValues tc store rt b args support)
+    (positions : ArgumentPositions tc store rt b args)
+    (types : ∀ r, (∀ x, r ≠ .binding act x) → rt' r = rt r) :
+    EntriesTyped.FrameBindings tc (bindArgs store act args) rt' b act (entryState b) := by
+  exact (h.framePositions values positions types).bindings
 
 /-- The caller supplies the arguments in its store. Binding them preserves
 their targets, whereas the new binding events establish validity and the
