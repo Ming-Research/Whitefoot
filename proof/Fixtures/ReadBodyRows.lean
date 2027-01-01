@@ -369,27 +369,45 @@ def unrun : List (String × String) :=
 #eval expectNone "rows that differ from the nodes read from the source" <| programs.flatMap fun (what, text) =>
   ((compared text).filter fun d => !unrun.contains (what, d)).map fun d => s!"{what}: {d}\n"
 
-/-- Probe the release walks at the exact saving nodes. Each field has its
-own handle, so walking a moved field or the other owner changes the result. -/
-private def siblingWalks : Option (List (List ObjId)) := do
+/-- Each walk sees the store left by its predecessors. In particular the
+owner is empty by the time its own release follows its last sibling. -/
+private def walkedHandles (st : Store) :
+    List (Place × (Owned → List ObjId)) → Option (List (List ObjId))
+  | [] => some []
+  | (p, walk) :: rest => do
+    let some (.owned v) := st.get? p | none
+    let next ← st.put p none
+    return walk v :: (← walkedHandles next rest)
+
+/-- The two saving rows release distinct siblings, then their empty owners.
+Changing the walk list must fail even if the same handles would be released. -/
+private def siblingWalks : Option Bool := do
   let text ← programs.lookup "two parts passed to successive calls"
   let inp ← inputsFrom (headText ++ text)
   let r ← (readBodies inp).toOption
   let act : ActId := ([], 0)
-  let fields : List (Place × ObjId) := [
-    ((Place.binding act "p").below [0], ([], 11)),
-    ((Place.binding act "p").below [1], ([], 22)),
-    ((Place.binding act "q").below [0], ([], 33)),
-    ((Place.binding act "q").below [1], ([], 44))]
-  [0, 21, 22, 23, 17].mapM fun phase => do
-    let walks ← r.remaining inp.tc { fn := "f", pos := [0], phase } act
-    let ids ← walks.mapM fun (p, walk) => do
-      let id ← fields.lookup p
-      return walk (.handle id)
-    return ids.flatten
+  let p := Place.binding act "p"
+  let q := Place.binding act "q"
+  let pair := fun (a b : Nat) => Held.owned (.agg false 0
+    (.full (.handle ([], a)) (.full (.handle ([], b)) .nil)))
+  let initial : Store := { roots := [(p.root, pair 11 22), (q.root, pair 33 44)], acts := [act] }
+  let st ← initial.put (p.below [0]) none
+  let st ← st.put (q.below [1]) none
+  let atPhase := fun phase => r.remaining inp.tc { fn := "f", pos := [0], phase } act
+  let first ← atPhase 0
+  let second ← atPhase 22
+  for ph in [21, 23, 17] do
+    guard (← atPhase ph).isEmpty
+  let matchesSave := fun root field id (ws : List (Place × (Owned → List ObjId))) =>
+    ws.map Prod.fst == [Place.below root [field], root] &&
+      walkedHandles st ws == some [[([], id)], []]
+  let left := matchesSave p 1 22
+  let right := matchesSave q 0 33
+  return left first && right second && !left (first.drop 1) &&
+    !left (first ++ first) && !left second && !right first && !right second.reverse
 
 #eval expectEq "only the two saves release siblings, once each"
-  siblingWalks (some [[([], 22)], [], [([], 33)], [], []])
+  siblingWalks (some true)
 
 /-- A loop that nothing leaves: the run is cut after its steps, and what comes
 after the call is not run. -/
