@@ -42,12 +42,13 @@ theorem started_child {st : Strand P} {g : Frame P} {rest : List (Frame P)} {sto
   have same : ({ st with steps := st.steps + 1 } : Strand P).reach = st.reach := rfl
   rw [same] at raw
   simp only [row.frames, row.ran] at raw
+  obtain ⟨stamp, windows, raw⟩ := Machine.stamped raw
   obtain ⟨accs, eff, raw⟩ : ∃ (accs : List Access) (eff : List Effect),
-      applyControl env (launch.afterRow st.id store events) { st with steps := st.steps + 1, frames := g :: rest } g rest
+      applyControl env (launch.afterStampedRow st.id store events stamp) { st with steps := st.steps + 1, frames := g :: rest, windows } g rest
         (.start entry passed (some dest) next rel) accs eff = .next m₂ e := ⟨_, _, raw⟩
   obtain ⟨stored, strands⟩ := start_grown raw
-  rw [Machine.afterRow_strands, Machine.afterRow_counts] at strands
-  rw [Machine.afterRow_store, Machine.afterRow_counts] at stored
+  rw [Machine.afterStampedRow_strands, Machine.afterStampedRow_counts] at strands
+  rw [Machine.afterStampedRow_store, Machine.afterStampedRow_counts] at stored
   obtain ⟨child, held⟩ := Option.isSome_iff_exists.1 present
   rw [ExitOthers.commit_strand?] at held
   have parent := ExitOthers.strand_id look
@@ -60,8 +61,8 @@ theorem started_child {st : Strand P} {g : Frame P} {rest : List (Frame P)} {sto
   have valid : launch.record = true → ∀ x v ts, (x, v) ∈ passed → v.targets = some ts →
       refValid m₂.trace (.binding (g.origin ++ [(launch.counts g.origin).started], 0) x) = true := by
     intro record x v ts mem targets
-    have now := start_valid raw (afterRow_record record _ _ _) mem targets
-    rwa [Machine.afterRow_counts] at now
+    have now := start_valid raw ((Machine.afterStampedRow_record _ _ _ _ _).trans record) mem targets
+    rwa [Machine.afterStampedRow_counts] at now
   let id := g.origin ++ [(launch.counts g.origin).started]
   let f : Frame P := { point := entry, act := (id, 0), origin := id }
   refine ⟨f, ?_, rfl, rfl, .start row stored valid, stored, valid, _, held, rfl⟩
