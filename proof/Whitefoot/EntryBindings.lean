@@ -136,3 +136,46 @@ theorem of_received [DecidableEq T] {ps : List (String × U × Bool)} {b : Body 
 
 end EntryBindings
 end Kernel
+
+namespace Kernel.EntryBindings
+
+variable {T U : Type} [DecidableEq T] {ps : List (String × U × Bool)} {b : Body T}
+  {tc : TypeCells T} {s : EntryStart} {ct : String → T} {ot : Nat → T}
+  {constants : List (String × T × Owned)}
+
+/-- The only two parameter lists of [PROG-3], after resolving Inputs. -/
+def processParams (inputs : T) (params : List (String × T × BindMode)) : Prop :=
+  params = [] ∨ ∃ x, params = [(x, inputs, .own)]
+
+/-- Reception determines the entire list, including its suffix of saved
+references. In the unary case the argument is the very value checked by
+the joint caller and object typing. -/
+theorem process_args {inputs : T} (shape : processParams inputs b.params)
+    (modes : sameModes ps b.params) (received : Receives ps s.args)
+    (typed : StartTyped tc (some b) constants s ct ot) :
+    (b.params = [] ∧ s.args = []) ∨
+    ∃ x v, b.params = [(x, inputs, .own)] ∧ s.args = [(x, .owned v)] ∧
+      startValue tc s.objects ot inputs v = true := by
+  have names := (of_received modes received typed).1
+  rcases shape with empty | ⟨x, single⟩
+  · exact .inl ⟨empty, by simpa [Body.boundNames, empty] using names⟩
+  obtain ⟨v, mem, ok⟩ := typed.args b rfl x inputs (by simp [single])
+  refine .inr ⟨x, v, single, ?_, ok⟩
+  have len : s.args.length = 1 := by
+    simpa [Body.boundNames, single] using congrArg List.length names
+  obtain ⟨a, eq⟩ := List.length_eq_one_iff.mp len
+  rw [eq] at mem ⊢
+  rw [List.mem_singleton.mp mem]
+
+omit [DecidableEq T] in
+theorem process_row {inputs : T} {prog : OwnProgram T} (shape : processParams inputs b.params)
+    (rows : rowsOnRefParams prog = true) (member : b ∈ prog) : b.row = [] := by
+  have all := List.all_eq_true.mp rows b member
+  cases h : b.row with
+  | nil => rfl
+  | cons e es =>
+    rcases shape with empty | ⟨x, single⟩
+    · simp [h, empty] at all
+    · simp [h, single] at all
+
+end Kernel.EntryBindings
