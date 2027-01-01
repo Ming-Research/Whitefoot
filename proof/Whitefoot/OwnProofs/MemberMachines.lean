@@ -35,12 +35,28 @@ def mode (p : P → Q) : Mode P → Mode Q
   | .host k dest writes next produced => .host k dest writes (p next) produced
   | .atomic o h seen next => .atomic o h seen (p next)
 
+/-- The waiting caller has a saved stack as well as the running one.
+Project both through the same member representation. -/
+def guardAttempt (p : P → Q) (frames : List (Frame P) → List (Frame Q))
+    (a : GuardAttempt P) : GuardAttempt Q where
+  target := a.target
+  header := a.header
+  entry := p a.entry
+  frames := frames a.frames
+  receiver := a.receiver
+  name := a.name
+  origin := a.origin
+  base := a.base
+
 def strand (p : P → Q) (frames : List (Frame P) → List (Frame Q)) (steps : StrandId → Nat → Nat)
     (st : Strand P) : Strand Q where
   id := st.id
   frames := frames st.frames
   mode := mode p st.mode
   pending := st.pending
+  attempt := st.attempt.map (guardAttempt p frames)
+  waitStates := st.waitStates
+  waitTurn := st.waitTurn
   holding := st.holding
   readOnly := st.readOnly
   completed := st.completed
@@ -70,6 +86,7 @@ def machine (p : P → Q) (frames : List (Frame P) → List (Frame Q)) (steps : 
   walks := m.walks
   origins := m.origins
   members := m.members
+  retiredOverlap := m.retiredOverlap
   endedBindings := m.endedBindings
   memberWindows := m.memberWindows
   launches := m.launches.map fun x => (x.1, p x.2)
@@ -111,7 +128,12 @@ def project (clock : Numbering) (n : NodeMap P Ty) : Machine P → Machine (Poin
 theorem recover_strand (clock : Numbering) (n : NodeMap P Ty) (st : Strand P) :
     strand point restore clock.recover (strand Point.own (stack n) clock.number st) = st := by
   have mode_eq : mode point (mode Point.own st.mode) = st.mode := by cases st.mode <;> rfl
-  simp only [strand, restore_stack, mode_eq, clock.back]
+  have saved : (st.attempt.map (guardAttempt Point.own (stack n))).map
+      (guardAttempt point restore) = st.attempt := by
+    cases st.attempt with
+    | none => rfl
+    | some a => simp only [Option.map_some, guardAttempt, point, restore_stack]
+  simp only [strand, restore_stack, mode_eq, clock.back, saved]
 
 theorem recover_project (clock : Numbering) (n : NodeMap P Ty) (m : Machine P) :
     recover clock (project clock n m) = m := by

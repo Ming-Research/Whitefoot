@@ -350,6 +350,77 @@ theorem strand?_setStrand_self (m : Machine P) {st y : Strand P} {t : StrandId} 
   rw [mapped, hy']
   simp
 
+/-- Ordinary returns and successful guards keep the remaining stack
+exactly. A retry restores the saved points, with the very same activation
+and origin at each depth. -/
+def ReturnedTo (attempt : Option (GuardAttempt P)) (below : List (Frame P)) (next : Strand P) : Prop :=
+  next.frames = below ∨ ∃ g, attempt = some g ∧ next.frames = g.frames ∧
+    next.mode = .atomic g.target g.header [] g.entry ∧ next.attempt = none ∧ next.holding = [] ∧
+    below.map Frame.act = g.frames.map Frame.act ∧ below.map Frame.origin = g.frames.map Frame.origin
+
+theorem ReturnedTo.length {a : Option (GuardAttempt P)} {fs : List (Frame P)} {next : Strand P}
+    (h : ReturnedTo a fs next) : next.frames.length = fs.length := by
+  rcases h with eq | ⟨g, _, eq, _, _, _, acts, _⟩
+  · rw [eq]
+  · rw [eq]
+    simpa using congrArg List.length acts.symm
+
+theorem ReturnedTo.ordinary {fs : List (Frame P)} {next : Strand P}
+    (h : ReturnedTo none fs next) : next.frames = fs := by
+  rcases h with eq | ⟨_, bad, _⟩
+  · exact eq
+  · cases bad
+
+theorem resume_stack {m n : Machine P} {st x : Strand P} {s : StrandId}
+    {order : List StrandId} {eff es : List Effect} {ds : List Place}
+    (found : m.strand? s = some x) (id : st.id = s)
+    (ok : resumeCaller order eff m st ds = .next n es) :
+    ∃ y, n.strand? s = some y ∧ ReturnedTo st.attempt st.frames y := by
+  unfold resumeCaller at ok
+  split at ok
+  · rename_i g active
+    split at ok
+    · rename_i test
+      have pair := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp test).1).2
+      obtain ⟨acts, origins⟩ := Bool.and_eq_true_iff.mp pair
+      unfold finishGuard at ok
+      split at ok
+      · cases ok
+      · rename_i answer reads evaluated
+        let v := ({ m with store := m.store.setRoot g.result none } : Machine P).emit st.id
+          (g.resultEvents reads)
+        have here : v.strand? s = some x := by
+          unfold Machine.strand? v
+          rw [Machine.emit_strands]
+          exact found
+        simp only [settleGuard] at ok
+        split at ok
+        · cases ok
+          have keep : (v.emit st.id (g.header.effects g.target)).strand? s = some x := by
+            unfold Machine.strand?
+            rw [Machine.emit_strands]
+            exact here
+          refine ⟨_, strand?_setStrand_self _ ?_ keep, .inl rfl⟩
+          exact id
+        · by_cases ready : g.canRetire v st.id = true
+          · rw [ite_eq_left ready] at ok
+            cases ok
+            have keep : (g.retire v).strand? s = some x := by
+              simp only [GuardAttempt.canRetire, Bool.and_eq_true, Bool.not_eq_true'] at ready
+              have outside : g.child s = false := by rw [← id]; exact ready.1.1.1.2
+              rw [StepWalk.strand_retire, outside]
+              exact here
+            refine ⟨_, strand?_setStrand_self _ ?_ keep, .inr ⟨g, active, rfl, rfl, rfl, rfl, ?_, ?_⟩⟩
+            · exact id
+            · exact beq_iff_eq.mp acts
+            · exact beq_iff_eq.mp origins
+          · rw [ite_eq_right ready] at ok
+            cases ok
+    · cases ok
+      exact ⟨st, strand?_setStrand_self _ id found, .inl rfl⟩
+  · cases ok
+    exact ⟨st, strand?_setStrand_self _ id found, .inl rfl⟩
+
 theorem setStrand_mem {m : Machine P} {st y : Strand P} (h : y ∈ (m.setStrand st).strands) :
     y = st ∨ y ∈ m.strands := by
   obtain ⟨z, hz, e⟩ := List.mem_map.mp h

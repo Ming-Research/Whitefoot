@@ -37,7 +37,8 @@ theorem Returning.other {src : StepSource} (atRow : Returning c s st f below)
     obtain ⟨_, eq⟩ := atRow.returns _ _ _ _ ran
     rw [eq] at ran
     obtain ⟨next, found, frames⟩ := pop step look atRow.empty atRow.mode atRow.stack ran atRow.inner
-    simp [live, frame?, found, frames] at survives
+    simp [live, frame?, found, List.getElem?_eq_none (show next.frames.reverse.length ≤ below.length by
+      rw [List.length_reverse, frames.length])] at survives
   · rintro rfl
     simp [stepAt, produceStep, look, atRow.mode] at step
 

@@ -1085,8 +1085,8 @@ theorem joining_strands {C : Type} [Code C P] {c : C} {env : Env} {m m₂ : Mach
   · cases h
 
 /-- A step of a strand waiting at an atomic statement reads a word of its
-guard or tries the guard again, waiting still, or takes effect: it then holds
-the statement's objects and runs rows at the statement's next point. -/
+guard, waits to try again, reserves the states for a guard call or takes
+effect. In both running cases it holds the states at the next point. -/
 theorem atomic_record {C : Type} [Code C P] {c : C} {env : Env} {m m₂ : Machine P} {s : StrandId}
     {st : Strand P} {e : List Effect} {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next : P}
     {g : Frame P} {rest : List (Frame P)} (hend : m.ended = none) (hs : m.strand? s = some st)
@@ -1108,14 +1108,20 @@ theorem atomic_record {C : Type} [Code C P] {c : C} {env : Env} {m m₂ : Machin
   · split at h
     · cases h
     · split at h
-      · cases h
-      · cases h
-        refine pick (Machine.emit_strands _ _ _) ?_
-        simp [Strand.goto, hfr]
       · split at h
         · cases h
-          exact pick rfl ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, .inl ⟨rfl, rfl, _, rfl⟩⟩
+        · simp only [hfr] at h
+          cases h
+          exact pick rfl ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, .inr ⟨rfl, rfl, rfl⟩⟩
+      · split at h
         · cases h
+        · cases h
+          refine pick (Machine.emit_strands _ _ _) ?_
+          simp [Strand.goto, hfr]
+        · split at h
+          · cases h
+            exact pick rfl ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, .inl ⟨rfl, rfl, _, rfl⟩⟩
+          · cases h
 
 theorem atomic_strands {C : Type} [Code C P] {c : C} {env : Env} {m m₂ : Machine P} {s : StrandId}
     {st : Strand P} {e : List Effect} {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next : P}
