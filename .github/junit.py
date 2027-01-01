@@ -1742,7 +1742,7 @@ class Tests(unittest.TestCase):
                                       env={**os.environ, "RUNNER_TEMP": directory, "PROOF_CHECK": tools,
                                            "GITHUB_SHA": "HEAD", "GITHUB_OUTPUT": os.path.join(directory, "outputs"),
                                            "STAGE": "success", "WHITEFOOT_TIME_BUDGET_RECORD": record,
-                                           "CHOSEN": "skipped", "JOIN": "skipped", "REPORT": "skipped", "PARTS": "skipped",
+                                           "CHOSEN": "skipped", "WAITED": "success", "JOIN": "skipped", "REPORT": "skipped", "PARTS": "skipped",
                                            "SAID": "",
                                            **env})
 
@@ -1780,6 +1780,8 @@ class Tests(unittest.TestCase):
             self.assertIn("overruns are listed and do not fail the job", overrun.stdout)
             self.assertIsNone(report("success", "success", "success"))
             self.assertIsNone(report("success", "success", "success", JOIN="success", PARTS="success"))
+            self.assertIn("the step Wait for the parts failed",
+                          report("skipped", "skipped", "skipped", WAITED="failure").get("message"))
             self.assertIn("the step Require the choice of the kept build failed",
                           report("skipped", "skipped", "skipped", CHOSEN="failure").get("message"))
 
@@ -1787,7 +1789,7 @@ class Tests(unittest.TestCase):
             # pass or whose products are not there, and says which.
             [require] = [step for step in proof if step[0].strip() == "- name: Require every part"]
             self.assertLess(proof.index(require), proof.index(report_step))
-            self.assertIn("          RESULT: ${{ needs.proof-part.result }}", require)
+            self.assertIn("          RESULT: ${{ steps.waited.outputs.result }}", require)
             for result, listed, missing, said in (
                     ("success", "0 success 70\n1 success 71\n", "", None),
                     ("success", "0 success 70\n1 unknown -\n", "", "not every Lean part passed: 1 ended in unknown"),
@@ -2831,7 +2833,7 @@ class Tests(unittest.TestCase):
             [asked] = [line.strip() for line in steps[name] if line.startswith("        if: ")]
             asked = asked.removeprefix("if: ${{ ").removesuffix(" }}")
             asked = asked.replace("!cancelled()", "True").replace("&&", " and ").replace("||", " or ")
-            asked = asked.replace("needs.proof-part.result", repr(part))
+            asked = asked.replace("steps.waited.outputs.result", repr(part))
             asked = asked.replace("steps.join.outputs.failed", repr(outcomes.get("failed", "")))
             asked = re.sub(r"steps\.([a-z]+)\.outcome", lambda found: repr(outcomes[found.group(1)]), asked)
             return eval(asked, {"__builtins__": {}})
@@ -2883,7 +2885,7 @@ class Tests(unittest.TestCase):
             subprocess.run(git + arguments, check=True)
         env = {**os.environ, "RUNNER_TEMP": temp, "GITHUB_ENV": os.path.join(temp, "env"),
                "GITHUB_OUTPUT": os.path.join(temp, "output"), "GITHUB_SHA": "new", "RESULT": "failure",
-               "CHOSEN": "skipped", "JOIN": "success", "REPORT": "success", "PARTS": "failure", "STAGE": "skipped",
+               "CHOSEN": "skipped", "WAITED": "success", "JOIN": "success", "REPORT": "success", "PARTS": "failure", "STAGE": "skipped",
                "TIMING": "skipped", "BUDGET": "skipped"}
 
         def step(name, **more):

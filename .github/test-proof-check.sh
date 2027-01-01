@@ -201,8 +201,11 @@ for steps, workflow, use, start in ((proof_part, 'proof', 'formal', 'scope'), (f
                         'key: ${{ needs.START.outputs.key }}', 'anchor: ${{ needs.START.outputs.anchor }}'):
             if setting not in [line.strip() for line in lines]:
                 raise SystemExit(f'{use} restore lacks {setting}')
+    # The fast join restores beside the parts, before there is a copy, unless the
+    # job is run again or is `lean-files`, which starts after the parts.
+    late = "(needs.proof-part.result || github.run_attempt != 1) && " if use == 'fast' else ''
     if '      copy: proof-start-${{ github.run_attempt }}' not in source or \
-            "          copy: ${{ needs.START.outputs.parts != '[]' && needs.START.outputs.copy || '' }}" not in join:
+            "          copy: ${{ " + late + "needs.START.outputs.parts != '[]' && needs.START.outputs.copy || '' }}" not in join:
         raise SystemExit(f'{use} join does not request the copy from the planning attempt')
     carry = steps['Send the starting difference to the join'][1]
     zero = [line.replace('matrix.part', '0').replace('false', 'False') for line in carry]
@@ -217,7 +220,7 @@ for setting in ('name: ${{ inputs.copy }}', 'path: proof-difference', 'github-to
 for step in before:
     if step == restore:
         continue
-    if step != 'Wait for the division' and told(proof_part[step][1]) != told(fast_part[step][1]):
+    if told(proof_part[step][1]) != told(fast_part[step][1]):
         raise SystemExit(f"the step '{step}' of a divided build differs between proof.yml and fast.yml")
 for name, steps in (('proof', proof_part), ('fast', fast_part)):
     for step, script in (('Wait for the division', 'wait'), ("Build this machine's modules", 'build')):
@@ -2502,7 +2505,6 @@ expect_share 'a build that one machine ends as soon' '' 2 5 0
         touch -d '1 minute ago' share/machine 2>/dev/null || touch -t 200001010000 share/machine
         ! WHITEFOOT_PLAN_LIMIT=5 bash -e "$work/$workflow-wait.sh" > log 2>&1 || fail "$workflow: no division came, and the step passed: $(cat log)"
         grep -q '^::error::No division of the build came' log && grep -q 'what the exchange said' log || fail "$workflow: no division came: $(cat log)"
-        [ "$workflow" = proof ] || grep -qx 'undivided=true' output || fail 'the fast check is not told that no division came'
         printf '%s\n' '00000 0 own A.lean' '00001 1 own B.lean' > share/plan
         echo '+A' > share/targets
         echo 12.5 > share/estimate
@@ -2820,6 +2822,42 @@ expect_room 'a wait at the limit' 30 '' 1 'waited 30 s'
 for listing in jobs-100 rate queued running jobs-90; do
     FAKE_ROOM_FAILS=$listing expect_room "no answer of $listing" 3 '90:alone' 1 'could not be'
 done
+}
+
+wait_cases() {
+# The wait for the parts of a fast build (.github/proof-wait.sh), with a stand-in
+# for `gh` that gives the next listing at each look, in two pages.
+local at=$work/wait said want
+mkdir -p "$at/bin"
+cat > "$at/bin/gh" <<'STANDIN'
+#!/usr/bin/env bash
+case "$*" in 'api --paginate --slurp repos/o/r/actions/runs/100/jobs?filter=latest&per_page=100') ;; *) echo "gh $*" >&2; exit 1 ;; esac
+look=$(( $(cat "$FAKE_WAIT/look") + 1 ))
+echo "$look" > "$FAKE_WAIT/look"
+[ "$(sed -n "${look}p" "$FAKE_WAIT/looks")" != fails ] || { echo 'HTTP 503' >&2; exit 1; }
+sed -n "${look}p" "$FAKE_WAIT/looks" | jq -R '
+    [split(" ")[] | split(":") | {name: "Lean part (\(.[0]))", status: (if .[1] == "runs" then "in_progress" else "completed" end),
+        conclusion: (if .[1] == "runs" then null elif .[1] == "undivided" then "failure" else .[1] end),
+        steps: [{name: "Wait for the division", conclusion: (if .[1] == "undivided" then "failure" else "success" end)}]}]
+    | [{jobs: ([{name: "tests", status: "in_progress", conclusion: null, steps: []}] + .[:1])}, {jobs: .[1:]}]'
+STANDIN
+chmod +x "$at/bin/gh"
+# expect_wait SAID PARTS LOOK..., the last look the one that ends the wait.
+expect_wait() {
+    want=$1; said=$at/output
+    : > "$said"; echo 0 > "$at/look"
+    printf '%s\n' "${@:3}" > "$at/looks"
+    FAKE_WAIT=$at PATH=$at/bin:$PATH RUNNER_TEMP=$at GITHUB_OUTPUT=$said GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=100 PARTS=$2 \
+        WHITEFOOT_LOOK_EVERY=0 perl -e 'alarm 20; exec @ARGV' bash "$(dirname "$script")/proof-wait.sh" > "$at/log" 2>&1 || fail "the wait for $2: $(cat "$at/log")"
+    [ "$(paste -sd' ' "$said")" = "$want" ] || fail "the wait for $2 over '${*:3}' said '$(cat "$said")', not '$want'"
+    [ "$(cat "$at/look")" = $(($# - 2)) ] || fail "the wait for $2 looked $(cat "$at/look") times over '${*:3}'"
+}
+expect_wait result=skipped '[]'
+expect_wait result=success '[0,1]' 0:runs '0:success 1:runs' fails '0:success 1:success'
+expect_wait result=failure '[0,1,2]' '0:failure 1:runs 2:success' '0:failure 1:cancelled 2:success'
+expect_wait result=failure '[0,1]' '0:timed_out 1:success'
+expect_wait result=cancelled '[0,1]' '0:success 1:cancelled'
+expect_wait 'result=failure undivided=true' '[0,1]' '0:undivided 1:success'
 }
 
 join_cases() {
@@ -3216,7 +3254,7 @@ STANDIN
         export SAID=$(sed -n 's/^said=//p' "$GITHUB_OUTPUT")
         [[ $SAID = *"$2"* ]] || fail "expected $2 in $SAID"
         grep -Fq 'Modules not built: 0' "$RUNNER_TEMP/required" || fail 'missing Lake answer'
-        CHOSEN=skipped JOIN=success REPORT=success PARTS=failure STAGE=skipped TIMING=skipped BUDGET=skipped \
+        CHOSEN=skipped WAITED=success JOIN=success REPORT=success PARTS=failure STAGE=skipped TIMING=skipped BUDGET=skipped \
             bash -e "$work/fast-result.sh"
         python3 -B - "$RUNNER_TEMP/junit" "$3" <<'PY_RESULT'
 import os
@@ -3449,8 +3487,10 @@ wait_limit() {
 [ "$(wait_limit full)" = 215 ] && [ "$serial" -le 205 ] \
     || fail "workflow waits do not leave room for the $serial minute formal path"
 workflow=$(dirname "$script")/workflows/fast.yml
-serial=$(( $(job_minutes proof-start) + $(job_minutes proof-part) + $(job_minutes proof) + $(job_minutes results) ))
-[ "$(wait_limit fast)" = 435 ] && [ "$serial" = 415 ] && [ "$(job_minutes proof-part)" = 160 ] && [ "$(job_minutes proof)" = 240 ] \
+# The job `proof` runs beside the parts and keeps three hours after the longest
+# of them, within the six that GitHub gives a job. `lean-files` comes after them.
+serial=$(( $(job_minutes proof-start) + $(job_minutes proof-part) + $(job_minutes lean-files) + $(job_minutes results) ))
+[ "$(wait_limit fast)" = 435 ] && [ "$serial" = 415 ] && [ "$(job_minutes proof-part)" = 160 ] && [ "$(job_minutes proof)" = 350 ] \
     || fail "fast workflow has the wrong wait or serial path ($serial minutes)"
 fast_deadline() {
     sed -n "/^  $1:$/,/^  [a-z]/s/^        run: \(echo .*WHITEFOOT_PROOF_DEADLINE=.*\)$/\1/p" "$workflow" > "$work/set-fast.sh"
@@ -3476,7 +3516,7 @@ for sample in '4642.921 98 11749' '4267.710 55 10830' '9999 55 cap' '1 0 1260'; 
     WHITEFOOT_PROOF_DEADLINE=$(( $(fast_deadline proof) - prep )) BUDGET_TABLE=$work/slow-fast \
         WHITEFOOT_PROOF_CACHE=restored WHITEFOOT_PROOF_UNESTIMATED_TIMEOUT=$floor WHITEFOOT_PROOF_BUILD_TIMEOUT=1260 run_model "fast-$estimate"
     limit=$(limit_of "$work/fast-$estimate.txt" proof-build-cached)
-    if [ "$expected" = cap ]; then within "$limit" $((225 * 60 - prep)); else [ "$limit" = "$expected" ]; fi \
+    if [ "$expected" = cap ]; then within "$limit" $((335 * 60 - prep)); else [ "$limit" = "$expected" ]; fi \
         || fail "fast proof $estimate allowed $limit s"
 done
 for cache in cold restored; do
@@ -3758,7 +3798,7 @@ difference_cases() { bash "$(dirname "$script")/test-proof-difference.sh"; }
 
 pending=
 for cases in difference_cases join_cases timing_cases stage_cases history_cases sweep_cases restored_cases unfinished_cases \
-             split_cases room_cases cold_cases failure_cases part_cases past_cases memory_cases; do
+             split_cases room_cases wait_cases cold_cases failure_cases part_cases past_cases memory_cases; do
     run_cases "$cases" &
     pending="$pending $!:$cases"
 done
