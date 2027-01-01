@@ -33,23 +33,40 @@ section Facts
 
 variable {σ : StateSetting} {s t u w : State σ}
 
+theorem Alike.places (h : Alike s t) : t.placesKnown = s.placesKnown := by
+  have node : t.node? = s.node? := by obtain ⟨F, rfl⟩ := h; rfl
+  have canon : t.canon = s.canon := by obtain ⟨F, rfl⟩ := h; rfl
+  have nodes : t.nodes = s.nodes := by obtain ⟨F, rfl⟩ := h; rfl
+  have targets : ∀ n, t.targetsKnown n = s.targetsKnown n := by
+    intro n
+    induction n with
+    | zero => rfl
+    | succ n ih =>
+      funext x
+      simp only [State.targetsKnown, node, canon, ih]
+  funext x
+  unfold State.placesKnown
+  rw [nodes, targets]
+
 theorem Alike.known (h : Alike s t) (names : List String) : t.namedPlacesKnown names = s.namedPlacesKnown names := by
-  obtain ⟨F, rfl⟩ := h
-  rfl
+  have places := h.places
+  have named : t.names = s.names := by obtain ⟨F, rfl⟩ := h; rfl
+  have rootVer : t.rootVer = s.rootVer := by obtain ⟨F, rfl⟩ := h; rfl
+  have tyOf : t.tyOf = s.tyOf := by obtain ⟨F, rfl⟩ := h; rfl
+  simp only [State.namedPlacesKnown, places, named, rootVer, tyOf]
 
-theorem Alike.described (h : Alike s t) (info : HeaderInfo) : info.describesInput t = info.describesInput s := by
-  obtain ⟨F, rfl⟩ := h
-  rfl
+theorem described_beside (h : FactsDiffer s t) (info : HeaderInfo) : info.describesInput t = info.describesInput s := by
+  simp only [HeaderInfo.describesInput, State.readsTarget, State.singleTarget, State.hasAlternatives,
+    State.allLocations, h.rootVer, h.placesKnown, h.targetsOf, h.nodes, h.projectionOf, h.locationsIn]
 
-theorem Alike.binderOwn (h : Alike s t) (info : HeaderInfo) (names : List String) :
+theorem binder_beside (h : FactsDiffer s t) (info : HeaderInfo) (names : List String) :
     info.binderOwn t names = info.binderOwn s names := by
-  obtain ⟨F, rfl⟩ := h
+  obtain ⟨⟨F, rfl⟩, _⟩ := h
   rfl
 
-theorem Alike.keptBy (h : Alike s t) (h' : Alike u w) (info : HeaderInfo) : info.keptBy t w = info.keptBy s u := by
-  obtain ⟨F, rfl⟩ := h
-  obtain ⟨G, rfl⟩ := h'
-  rfl
+theorem references_beside (h : FactsDiffer s t) (h' : FactsDiffer u w) (info : HeaderInfo) :
+    info.keptBy t w = info.keptBy s u := by
+  simp only [HeaderInfo.keptBy, h.roots, h.tyOf, h.rootVer, h.targetsOf, h.nodes, h'.rootVer]
 
 /-- Each reference an arrival brings selects its target where its state says so of the version. -/
 theorem selecting_of {a : ArrivalAt σ} {v : SValuation} (K : InputSelects s a v) (covers : CoversUnder σ s a v) :
@@ -99,24 +116,24 @@ theorem judged_visit {bound : List (String × Owned)} (reads : SiteReads src prm
   have pairs := Bool.and_eq_true_iff.1 owned.2
   have kept := List.all_eq_true.1 pairs.1
   have described := List.all_eq_true.1 pairs.2
-  have alike := enter.differ.facts.1
+  have alike := enter.differ.facts
   refine ⟨⟨wf, formed, fun s mem => ?_, ?_, fun t mem => ?_, stay, fun s mem => ⟨_, _, (stated s mem).1⟩,
     fun s mem => ClauseReads.judged_uses laws (fun x ty k is => (reads.constants x ty k is).1) (.inl rfl)
       (stated s mem).1 (stated s mem).2⟩, fun s mem => ?_⟩
   · rcases List.mem_cons.1 mem with rfl | mem
     · exact ((values_alike enter.differ _ derive info).known _).trans (known _ List.mem_cons_self)
     rcases List.mem_cons.1 mem with rfl | mem
-    · exact (Alike.known alike _).trans (known _ (List.mem_cons_of_mem _ List.mem_cons_self))
+    · exact (Alike.known alike.1 _).trans (known _ (List.mem_cons_of_mem _ List.mem_cons_self))
     · obtain ⟨t, among, beside⟩ := same.source s mem
       exact (Alike.known beside.differ.facts.1 _).trans
         (known _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ among)))
-  · exact (Alike.binderOwn alike info _).trans owned.1
+  · exact (binder_beside alike info _).trans owned.1
   · obtain ⟨s, among, beside⟩ := same.source t mem
-    exact (Alike.keptBy alike beside.differ.facts.1 info).trans (kept s among)
+    exact (references_beside alike beside.differ.facts info).trans (kept s among)
   · rcases List.mem_cons.1 mem with rfl | mem
-    · exact (Alike.described alike info).trans (described _ List.mem_cons_self)
+    · exact (described_beside alike info).trans (described _ List.mem_cons_self)
     · obtain ⟨t, among, beside⟩ := same.source s mem
-      exact (Alike.described beside.differ.facts.1 info).trans (described _ (List.mem_cons_of_mem _ among))
+      exact (described_beside beside.differ.facts info).trans (described _ (List.mem_cons_of_mem _ among))
 
 /-! ## A visit -/
 
